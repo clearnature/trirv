@@ -289,3 +289,32 @@ C++ 前端 = 独立的预处理层（.cpp → .c），trirv_cc 只看到合法 C
 - 套件：trirv_cpp_cport_types.py（0.1.2 起）→ 后续每层追加差分套件
 - 诊断：SemaError/ParseError 对应 exit 2 + stderr（类别码恒等，
   文案不要求逐字节）
+
+### 十.四 lower 移植实施计划（2026-11-29 勘误与重排）
+
+**勘误**：规划期逐文件核实发现 0.1.5 S2c「check_expr 全分支」实况只覆盖
+11 个节点种类；`ClassInfo.methods/ctors` 从未赋值（方法/ctor 查找、隐式
+this、chain_impl、is_abstract 全走空链）、`sema_find_free_func` 为空桩、
+`sema_check_all` 只声明未定义、NK_NAMEDCAST 分支缺失、operator=/binop
+绑定缺失、默认实参补全是死代码、check_args 把 bind 写进 f2（与 up_base
+碰撞）、物化通道 `_mat_*`/hoists 缺失、fn_dtors 不落节点、类模板实例化
+未移植（S3 仅函数模板）。**lower 的输入不齐，直接写 lower 必重演
+「编译过、产物不存在」**——这是 0.1.6 此前 0% 的结构性根因之一（另一
+部分=会话上下文耗尽与无验收声明）。
+
+**重排**：0.1.6 拆为 P0–P9 十步（P0/P1=sema 注记补齐与物化通道；
+P2–P9=lower 本体，按语料特性闸门推进，每步可推送可中断）。
+**执行清单（参考物行号锚定/函数映射/验收命令/风险表）**：
+`cpp/c/LOWER-PORT-PLAN.md`。每步 DoD=字节恒等或 exit 恒等实测数字
++ 门禁不回归 + `verify:` 行对账，不接受无产物声明。
+
+**P0 已交付（2026-11-29）**：sema 注记补齐 A——ClassInfo.methods/ctors
+落链、find_free_func/check_defaults 实体化、sema_check_all 编排、
+NamedCast+dc_kind、operator=/binop 绑定、默认实参补全、bind→Node.bind、
+up_base 专用字段、fn_dtors/main_dtors 落节点、类模板注册（实例化=P8）。
+新增 `selftest-check`/`selftest-check-dump` + tests/_sema_dump.py +
+trirv_cpp_cport_sema.py（**43 PASS/0 DIFF**；SKIP=28 反例+3 类模板）；
+check 接受/拒绝 **71/74**；ASAN 74 语料 0 崩溃；门禁 **79 套全绿**。
+规划外修复 10 项（main 体丢弃/token kind 指针比较/优先级表 NULL 截断/
+多基序二次反转/ctor 名与静态分配器标志/类体链截断/NULL 基类段错误/
+多基二义漏拒/限定名切分/模板默认补全），详见计划附录 C。

@@ -84,6 +84,11 @@ struct Node {
     Node *defaults;           /* 方法/函数默认实参链（d 槽复用） */
     char *base_key;           /* Phase B 位 0 基类键（parse 层 base 字串） */
     Node *bases_keys;         /* 多基键链（NK_BASE） */
+    /* ---- lower 输入面（0.1.6 P0/P1）---- */
+    Node *hoists;             /* 物化清单链（NK_INIT: s=临时名, a=源表达式） */
+    int dc_kind;              /* dynamic_cast：0=非 1=up/same 2=down */
+    int up_base;              /* 上转型子对象序（0=无；专用字段，停用 f2） */
+    Node *main_body;          /* TU 根专用：main 语句链 */
 };
 
 Node *ast_new(NKind k, int line);

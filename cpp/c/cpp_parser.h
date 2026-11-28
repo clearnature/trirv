@@ -31,6 +31,7 @@ jmp_buf *P_try_buf(int lvl);
 
 Node *p_funcdef(int c_link);
 Node *p_classdef(const char *kind, const char *name);
+void p_inner_push(Node *n);                  /* 嵌套类冒泡收集（0.0.22） */
 Node *p_ctordef(const char *clsname, int explicit_);
 const char *p_op_name(void);
 Node *p_methoddef(int acc);

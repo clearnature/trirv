@@ -87,8 +87,34 @@ int main(int argc, char **argv) {
         free(src);
         return 0;
     }
+    if (argc == 3 && !strcmp(argv[1], "selftest-check-dump")) {
+        extern Node *cpp_parse_tu(const char *, int, int *);
+        extern void sema_dump_all(Sema *, Node *);
+        int len;
+        char *src = read_file(argv[2], &len);
+        int hm = 0;
+        Node *tu = cpp_parse_tu(src, len, &hm);
+        (void)hm;
+        Sema S;
+        sema_init(&S);
+        sema_dump_all(&S, tu);
+        return 0;
+    }
+    if (argc == 3 && !strcmp(argv[1], "selftest-check")) {
+        extern Node *cpp_parse_tu(const char *, int, int *);
+        int len;
+        char *src = read_file(argv[2], &len);
+        int hm = 0;
+        Node *tu = cpp_parse_tu(src, len, &hm);
+        (void)hm;
+        Sema S;
+        sema_init(&S);
+        sema_check_all(&S, tu);
+        printf("check OK (classes=%d funcs=%d)\n", S.nclasses, S.nfuncs);
+        return 0;
+    }
     fprintf(stderr,
             "usage: tricpp selftest-types | selftest-lex file.cpp | "
-            "input.cpp output.c (v0.1.3)\n");
+            "selftest-check file.cpp | input.cpp output.c (v0.1.6 P0)\n");
     return 2;
 }

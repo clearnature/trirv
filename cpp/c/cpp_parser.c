@@ -66,8 +66,17 @@ PTok *P_expect(const char *kind, const char *val) {
 }
 
 /* ---- 顶层 ---- */
-static Node *ch_tail(Node *head, Node *n) {
-    /* 幂等尾插：同节点重复入链=自环（外联 return 的 TCLASS 曾三次
+static Node *P_inner_head = NULL;              /* 嵌套类冒泡链（0.0.22） */
+
+void p_inner_push(Node *n) {
+    n->next = NULL;
+    if (!P_inner_head) { P_inner_head = n; return; }
+    Node *e = P_inner_head;
+    while (e->next) e = e->next;
+    e->next = n;
+}
+
+static Node *ch_tail(Node *head, Node *n) {    /* 幂等尾插：同节点重复入链=自环（外联 return 的 TCLASS 曾三次
      * 入 templates 链——ct->next=ct 自环挂死，sample 实证） */
     if (!head) { n->next = NULL; return n; }
     Node *e = head;
@@ -81,6 +90,7 @@ static Node *ch_tail(Node *head, Node *n) {
 Node *cpp_parse_tu(const char *src, int srclen, int *has_main) {
     P_toks = cpp_lex(src, srclen, &P_n);
     P_i = 0;
+    P_inner_head = NULL;                       /* 复解析（selftest 双跑）复位 */
     Node *classes = NULL, *funcs = NULL, *globals = NULL, *sdefs = NULL,
          *templates = NULL, *main_body = NULL;
     int dbg_it = 0;
@@ -89,10 +99,10 @@ Node *cpp_parse_tu(const char *src, int srclen, int *has_main) {
             fprintf(stderr, "[dbg] it=%d i=%d peek=%s/%s\n", dbg_it, P_i,
                     P_peek(0)->kind, P_peek(0)->val);
         PTok *t = P_peek(0);
-        if (t->kind == (const char *)"KW" &&
+        if (!strcmp(t->kind, "KW") &&
             (!strcmp(t->val, "int") || !strcmp(t->val, "char")) &&
-            P_peek(1)->kind == (const char *)"ID" &&
-            !strcmp(P_peek(2)->val, "::") && P_peek(2)->kind == (const char *)"PUNCT") {
+            !strcmp(P_peek(1)->kind, "ID") &&
+            !strcmp(P_peek(2)->val, "::") && !strcmp(P_peek(2)->kind, "PUNCT")) {
             P_next();                                 /* int/char 吃掉 */
             const char *cn = P_expect("ID", NULL)->val;   /* 类名 */
             P_expect("PUNCT", "::");
@@ -105,9 +115,9 @@ Node *cpp_parse_tu(const char *src, int srclen, int *has_main) {
             sdefs = ch_tail(sdefs, sd);
             continue;
         }
-        if (t->kind == (const char *)"KW" &&
+        if (!strcmp(t->kind, "KW") &&
             (!strcmp(t->val, "int") || !strcmp(t->val, "char")) &&
-            P_peek(1)->kind == (const char *)"ID" &&
+            !strcmp(P_peek(1)->kind, "ID") &&
             (!strcmp(P_peek(2)->val, ";") || !strcmp(P_peek(2)->val, "="))) {
             CType *ty = !strcmp(t->val, "char") ? ctype_char(0) : ctype_int(0);
             P_next();
@@ -119,26 +129,26 @@ Node *cpp_parse_tu(const char *src, int srclen, int *has_main) {
             globals = ch_tail(globals, g);
             continue;
         }
-        if (t->kind == (const char *)"KW" && !strcmp(t->val, "extern")) {
+        if (!strcmp(t->kind, "KW") && !strcmp(t->val, "extern")) {
             p_extern_c(&funcs);
             continue;
         }
-        if (t->kind == (const char *)"KW" && !strcmp(t->val, "template")) {
+        if (!strcmp(t->kind, "KW") && !strcmp(t->val, "template")) {
             Node *ft = p_templatedef();
             templates = ch_tail(templates, ft);
             continue;
         }
-        if (t->kind == (const char *)"KW" && !strcmp(t->val, "namespace")) {
+        if (!strcmp(t->kind, "KW") && !strcmp(t->val, "namespace")) {
             p_nsdef(&classes, &funcs);
             continue;
         }
-        if (t->kind == (const char *)"KW" &&
+        if (!strcmp(t->kind, "KW") &&
             (!strcmp(t->val, "class") || !strcmp(t->val, "struct"))) {
             Node *cd = p_classdef(NULL, NULL);
             if (cd) classes = ch_tail(classes, cd);
             continue;
         }
-        if (t->kind == (const char *)"KW" && !strcmp(t->val, "int") &&
+        if (!strcmp(t->kind, "KW") && !strcmp(t->val, "int") &&
             !strcmp(P_peek(1)->val, "main")) {
             if (main_body) parse_err(t->line, "main 重定义");
             P_next(); P_next();
@@ -146,7 +156,7 @@ Node *cpp_parse_tu(const char *src, int srclen, int *has_main) {
             main_body = p_parse_block();
             continue;
         }
-        if (t->kind == (const char *)"KW" &&
+        if (!strcmp(t->kind, "KW") &&
             (!strcmp(t->val, "void") || !strcmp(t->val, "bool") ||
              !strcmp(t->val, "const") || !strcmp(t->val, "int") ||
              !strcmp(t->val, "char") || !strcmp(t->val, "operator"))) {
@@ -154,7 +164,7 @@ Node *cpp_parse_tu(const char *src, int srclen, int *has_main) {
             funcs = ch_tail(funcs, f);
             continue;
         }
-        if (t->kind == (const char *)"ID") {
+        if (!strcmp(t->kind, "ID")) {
             Node *f = p_funcdef(0);
             funcs = ch_tail(funcs, f);
             continue;
@@ -165,9 +175,12 @@ Node *cpp_parse_tu(const char *src, int srclen, int *has_main) {
         parse_err(P_peek(0)->line,
                   "缺 main（可执行 TU 必需——0.1.1 G5）");
     (void)templates; (void)sdefs; (void)globals; (void)classes;
+    for (Node *in2 = P_inner_head; in2; in2 = in2->next)
+        classes = ch_tail(classes, in2);       /* 嵌套类并回类表（Python extend） */
     Node *tu = ast_new(NK_BLOCK, 1);
     tu->a = classes; tu->b = funcs; tu->c = globals; tu->d = sdefs;
     tu->items = templates; tu->num = 1;
+    tu->main_body = main_body;                 /* 0.1.6 P0：main 体不再丢弃 */
     if (has_main) *has_main = 1;
     return tu;
 }
@@ -178,10 +191,13 @@ static void p_extern_c(Node **funcs) {
     if (strcmp(st->val, "\"C\"") && strcmp(st->val, "\"C \""))
         parse_err(st->line, "extern 语言链接仅支持 \"C\"");
     if (P_accept("PUNCT", "{")) {
-        while (!P_accept("PUNCT", "}"))
-            p_funcdef(1);
+        while (!P_accept("PUNCT", "}")) {
+            Node *f = p_funcdef(1);
+            *funcs = ch_tail(*funcs, f);
+        }
     } else {
-        p_funcdef(1);
+        Node *f = p_funcdef(1);
+        *funcs = ch_tail(*funcs, f);
     }
 }
 
@@ -191,22 +207,22 @@ static void p_nsdef(Node **classes, Node **funcs) {
     P_expect("PUNCT", "{");
     while (!P_accept("PUNCT", "}")) {
         PTok *t = P_peek(0);
-        if (t->kind == (const char *)"KW" && !strcmp(t->val, "namespace"))
+        if (!strcmp(t->kind, "KW") && !strcmp(t->val, "namespace"))
             parse_err(t->line, "嵌套命名空间=子集外（扁平化）");
-        if (t->kind == (const char *)"KW" &&
+        if (!strcmp(t->kind, "KW") &&
             (!strcmp(t->val, "class") || !strcmp(t->val, "struct"))) {
             Node *cd = p_classdef(NULL, NULL);
             cd->ns = strdup(nst->val);
-            cd->next = *classes; *classes = cd;
+            *classes = ch_tail(*classes, cd);   /* 声明序（0.1.6 P0 勘误） */
             continue;
         }
-        if ((t->kind == (const char *)"KW" &&
+        if ((!strcmp(t->kind, "KW") &&
              (!strcmp(t->val, "void") || !strcmp(t->val, "bool") ||
               !strcmp(t->val, "const") || !strcmp(t->val, "int") ||
-              !strcmp(t->val, "char"))) || t->kind == (const char *)"ID") {
+              !strcmp(t->val, "char"))) || !strcmp(t->kind, "ID")) {
             Node *f = p_funcdef(0);
             f->ns = strdup(nst->val);
-            f->next = *funcs; *funcs = f;
+            *funcs = ch_tail(*funcs, f);
             continue;
         }
         parse_err(t->line, "命名空间内不支持");
@@ -218,7 +234,7 @@ Node *p_funcdef(int c_link) {
     CType *ty = p_parse_type();
     PTok *t = P_peek(0);
     const char *nm;
-    if (t->kind == (const char *)"KW" && !strcmp(t->val, "operator"))
+    if (!strcmp(t->kind, "KW") && !strcmp(t->val, "operator"))
         nm = p_op_name();
     else
         nm = P_expect("ID", NULL)->val;

@@ -36,6 +36,8 @@ struct Scope {
     Scope *parent;
     struct ScopeEnt vars[64];
     int nvars;
+    const char *cls;       /* lower 上下文：当前类键 */
+    int is_const;          /* lower 上下文：const 方法 */
 };
 
 typedef struct {
@@ -59,6 +61,8 @@ typedef struct {
     Node *gdecls;                          /* 全局链（NK_VARDECL） */
     struct ScopeEnt gvars[64]; int ngvars;
     struct { char *cls, *nm; CType *ty; } sdefs[64]; int nsdefs;
+    Node *main_dtors;                      /* 0.1.6 P0：main 的 RAII 清单 */
+    int tmpn;                              /* 0.1.6 P1：__tmpN 计数 */
 } Sema;
 
 void sema_init(Sema *S);
@@ -79,5 +83,16 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const);
 void sema_check_args(Sema *S, Node *args, Node *meth, Scope *sc, int is_const);
 CType *sema_sc_find(Scope *sc, const char *name);
 void sema_sc_declare(Scope *sc, const char *name, CType *ty);
+/* 0.1.6 P0：lower 输入面 */
+void sema_check_all(Sema *S, Node *tu);                    /* build+check+RAII 编排 */
+void sema_check_defaults(Sema *S, Node *decl);             /* 后缀规则/常量表达式 */
+Node *sema_find_free_func(Sema *S, const char *name, int nargs,
+                          const char *cur_ns);
+Node *sema_find_method_owner(Sema *S, const char *cname, const char *name,
+                             int nargs, char **owner_out);
+void sema_rewrite_this(Sema *S, Node *body, const char *cls_key);
+Scope *sema_scope_new(Scope *parent);
+int sema_class_size(Sema *S, const char *ckey);            /* tryte 单位（G2） */
+int sema_is_copy_ctor(Node *ctor, const char *ckey);       /* 单参 const Own& */
 
 #endif /* CPP_SEMA_H */

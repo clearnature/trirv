@@ -36,16 +36,12 @@ static Node *p_class_body(const char *kind, const char *name) {
     P_expect("PUNCT", "{");
     Node *cd = ast_new(NK_CLASSDECL, 0);
     cd->s = strdup(name);
-    /* bases 声明序链 */
-    Node *rev = NULL;
-    for (Node *b = bases; b; b = b->next) {
-        Node *c = ast_new(NK_BASE, 0); c->s = strdup(b->s);
-        c->next = rev; rev = c;
-    }
-    cd->items = rev;                              /* 暂存 bases 声明序 */
+    /* bases 前插序=声明逆序；类体结束 rev2 整体反转后恢复声明序
+     * （0.1.6 P0 勘误：曾先反转再被 rev2 二次反转 → 多基序 B,A） */
+    cd->items = bases;
     while (!P_accept("PUNCT", "}")) {
         PTok *t = P_peek(0);
-        if (t->kind == (const char *)"KW" &&
+        if (!strcmp(t->kind, "KW") &&
             (!strcmp(t->val, "public") || !strcmp(t->val, "private") ||
              !strcmp(t->val, "protected"))) {
             P_next();
@@ -54,7 +50,7 @@ static Node *p_class_body(const char *kind, const char *name) {
                   !strcmp(t->val, "private") ? ACC_PRIVATE : ACC_PROTECTED;
             continue;
         }
-        if (t->kind == (const char *)"KW" && !strcmp(t->val, "virtual")) {
+        if (!strcmp(t->kind, "KW") && !strcmp(t->val, "virtual")) {
             P_next();
             CType *ty = p_parse_type();
             const char *nm = P_expect("ID", NULL)->val;
@@ -77,10 +73,10 @@ static Node *p_class_body(const char *kind, const char *name) {
             md->next = cd->items; cd->items = md; /* 反序收集 */
             continue;
         }
-        if (t->kind == (const char *)"KW" && !strcmp(t->val, "static")) {
+        if (!strcmp(t->kind, "KW") && !strcmp(t->val, "static")) {
             P_next();
             CType *ty = p_parse_type();
-            if (P_peek(0)->kind == (const char *)"KW" &&
+            if (!strcmp(P_peek(0)->kind, "KW") &&
                 !strcmp(P_peek(0)->val, "operator")) {
                 P_next();
                 PTok *nxt = P_next();
@@ -94,13 +90,14 @@ static Node *p_class_body(const char *kind, const char *name) {
                 char buf[64]; snprintf(buf, sizeof(buf), "operator %s",
                                        nxt->val);
                 md->s = strdup(buf); md->ty = ty; md->items = params;
-                md->f2 = 1; md->s2 = strdup(nxt->val); md->f1 = acc;
+                md->f2 = 1; md->s2 = strdup(nxt->val);
+                md->f1 = acc | F_STATIC;       /* 分配器=静态（Python is_static） */
                 md->b = p_parse_block();
                 md->next = cd->items; cd->items = md;
                 continue;
             }
             const char *nm = P_expect("ID", NULL)->val;
-            if (P_peek(0)->kind == (const char *)"PUNCT" &&
+            if (!strcmp(P_peek(0)->kind, "PUNCT") &&
                 !strcmp(P_peek(0)->val, "(")) {
                 Node *md = p_methoddef_static(nm, ty, acc);
                 md->next = cd->items; cd->items = md;
@@ -112,26 +109,26 @@ static Node *p_class_body(const char *kind, const char *name) {
             }
             continue;
         }
-        if (t->kind == (const char *)"KW" && !strcmp(t->val, "explicit")) {
+        if (!strcmp(t->kind, "KW") && !strcmp(t->val, "explicit")) {
             P_next();
             Node *ct = p_ctordef(name, 1);
             ct->next = cd->items; cd->items = ct;
             continue;
         }
-        if (t->kind == (const char *)"ID" && !strcmp(t->val, name) &&
-            P_peek(1)->kind == (const char *)"PUNCT" &&
+        if (!strcmp(t->kind, "ID") && !strcmp(t->val, name) &&
+            !strcmp(P_peek(1)->kind, "PUNCT") &&
             !strcmp(P_peek(1)->val, "(")) {
             Node *ct = p_ctordef(name, 0);
             ct->next = cd->items; cd->items = ct;
             continue;
         }
-        if (t->kind == (const char *)"KW" && !strcmp(t->val, "int")) {
-            if ((P_peek(1)->kind == (const char *)"ID" &&
-                 P_peek(2)->kind == (const char *)"PUNCT" &&
+        if (!strcmp(t->kind, "KW") && !strcmp(t->val, "int")) {
+            if ((!strcmp(P_peek(1)->kind, "ID") &&
+                 !strcmp(P_peek(2)->kind, "PUNCT") &&
                  !strcmp(P_peek(2)->val, "(")) ||
-                (P_peek(1)->kind == (const char *)"PUNCT" &&
+                (!strcmp(P_peek(1)->kind, "PUNCT") &&
                  !strcmp(P_peek(1)->val, "&")) ||
-                (P_peek(1)->kind == (const char *)"KW" &&
+                (!strcmp(P_peek(1)->kind, "KW") &&
                  !strcmp(P_peek(1)->val, "operator"))) {
                 Node *md = p_methoddef(acc);
                 md->next = cd->items; cd->items = md;
@@ -141,33 +138,33 @@ static Node *p_class_body(const char *kind, const char *name) {
             }
             continue;
         }
-        if ((t->kind == (const char *)"KW" &&
+        if ((!strcmp(t->kind, "KW") &&
              (!strcmp(t->val, "char") || !strcmp(t->val, "void") ||
               !strcmp(t->val, "bool") || !strcmp(t->val, "const"))) ||
-            (t->kind == (const char *)"KW" && !strcmp(t->val, "operator"))) {
+            (!strcmp(t->kind, "KW") && !strcmp(t->val, "operator"))) {
             Node *md = p_methoddef(acc);
             md->next = cd->items; cd->items = md;
             continue;
         }
-        if (t->kind == (const char *)"ID" &&
-            P_peek(1)->kind == (const char *)"PUNCT" &&
+        if (!strcmp(t->kind, "ID") &&
+            !strcmp(P_peek(1)->kind, "PUNCT") &&
             !strcmp(P_peek(1)->val, "*")) {
             Node *md = p_memberdecl(acc);          /* B* p; 指针成员 */
             md->next = cd->items; cd->items = md;
             continue;
         }
-        if ((t->kind == (const char *)"ID" &&
-             P_peek(1)->kind == (const char *)"ID" &&
-             P_peek(2)->kind == (const char *)"PUNCT" &&
+        if ((!strcmp(t->kind, "ID") &&
+             !strcmp(P_peek(1)->kind, "ID") &&
+             !strcmp(P_peek(2)->kind, "PUNCT") &&
              !strcmp(P_peek(2)->val, "(")) ||
-            (t->kind == (const char *)"ID" &&
-             P_peek(1)->kind == (const char *)"KW" &&
+            (!strcmp(t->kind, "ID") &&
+             !strcmp(P_peek(1)->kind, "KW") &&
              !strcmp(P_peek(1)->val, "operator"))) {
             Node *md = p_methoddef(acc);
             md->next = cd->items; cd->items = md;
             continue;
         }
-        if (t->kind == (const char *)"KW" &&
+        if (!strcmp(t->kind, "KW") &&
             (!strcmp(t->val, "class") || !strcmp(t->val, "struct"))) {
             Node *inner = p_classdef(NULL, NULL);   /* 嵌套类冒泡（0.0.22） */
             char key[256];
@@ -175,25 +172,25 @@ static Node *p_class_body(const char *kind, const char *name) {
                      cd->ns ? "::" : "", name);
             inner->nested_in = strdup(key);
             inner->ns = strdup(key);
-            inner->next = cd->items; cd->items = inner;
+            p_inner_push(inner);                /* 冒泡收集（不改类体链） */
             continue;
         }
-        if (t->kind == (const char *)"KW" && !strcmp(t->val, "friend")) {
+        if (!strcmp(t->kind, "KW") && !strcmp(t->val, "friend")) {
             P_next(); p_parse_type();
             P_expect("ID", NULL);
             P_expect("PUNCT", ";");                 /* friend：语义 no-op */
             continue;
         }
-        if (t->kind == (const char *)"ID" &&
-            P_peek(1)->kind == (const char *)"ID" &&
-            (P_peek(2)->kind == (const char *)"PUNCT" &&
+        if (!strcmp(t->kind, "ID") &&
+            !strcmp(P_peek(1)->kind, "ID") &&
+            (!strcmp(P_peek(2)->kind, "PUNCT") &&
              (!strcmp(P_peek(2)->val, ";") || !strcmp(P_peek(2)->val, "=") ||
               !strcmp(P_peek(2)->val, "[")))) {
             Node *md = p_memberdecl(acc);           /* 类类型成员 T v; */
             md->next = cd->items; cd->items = md;
             continue;
         }
-        if (t->kind == (const char *)"PUNCT" && !strcmp(t->val, "~")) {
+        if (!strcmp(t->kind, "PUNCT") && !strcmp(t->val, "~")) {
             P_next();
             const char *dn = P_expect("ID", NULL)->val;
             if (strcmp(dn, name))

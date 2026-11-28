@@ -30,7 +30,7 @@ static Node *p_forstmt(void) {
     P_expect("KW", "for");
     P_expect("PUNCT", "(");
     Node *init = NULL;
-    if (P_peek(0)->kind == (const char *)"KW" &&
+    if (!strcmp(P_peek(0)->kind, "KW") &&
         (!strcmp(P_peek(0)->val, "const") || !strcmp(P_peek(0)->val, "int") ||
          !strcmp(P_peek(0)->val, "char"))) {
         CType *ty = p_parse_type();
@@ -38,16 +38,16 @@ static Node *p_forstmt(void) {
         Node *ie = P_accept("PUNCT", "=") ? p_parse_expr() : NULL;
         init = ast_new(NK_VARDECL, t0->line);
         init->s = strdup(nm); init->ty = ty; init->a = ie;
-    } else if (!(P_peek(0)->kind == (const char *)"PUNCT" &&
+    } else if (!(!strcmp(P_peek(0)->kind, "PUNCT") &&
                  !strcmp(P_peek(0)->val, ";"))) {
         init = ast_new(NK_EXPRSTMT, t0->line);
         init->a = p_parse_expr();
     }
     P_expect("PUNCT", ";");
-    Node *cond = (P_peek(0)->kind == (const char *)"PUNCT" &&
+    Node *cond = (!strcmp(P_peek(0)->kind, "PUNCT") &&
                   !strcmp(P_peek(0)->val, ";")) ? NULL : p_parse_expr();
     P_expect("PUNCT", ";");
-    Node *step = (P_peek(0)->kind == (const char *)"PUNCT" &&
+    Node *step = (!strcmp(P_peek(0)->kind, "PUNCT") &&
                   !strcmp(P_peek(0)->val, ")")) ? NULL : p_parse_expr();
     P_expect("PUNCT", ")");
     Node *f = ast_new(NK_FOR, t0->line);
@@ -57,17 +57,17 @@ static Node *p_forstmt(void) {
 
 Node *p_parse_stmt(void) {
     PTok *t = P_peek(0);
-    if (t->kind == (const char *)"PUNCT" && !strcmp(t->val, "{"))
+    if (!strcmp(t->kind, "PUNCT") && !strcmp(t->val, "{"))
         return p_parse_block();
-    if (t->kind == (const char *)"KW" && !strcmp(t->val, "return")) {
+    if (!strcmp(t->kind, "KW") && !strcmp(t->val, "return")) {
         P_next();
-        Node *e = (P_peek(0)->kind == (const char *)"PUNCT" &&
+        Node *e = (!strcmp(P_peek(0)->kind, "PUNCT") &&
                    !strcmp(P_peek(0)->val, ";")) ? NULL : p_parse_expr();
         P_expect("PUNCT", ";");
         Node *n = ast_new(NK_RETURN, t->line); n->a = e;
         return n;
     }
-    if (t->kind == (const char *)"KW" && !strcmp(t->val, "if")) {
+    if (!strcmp(t->kind, "KW") && !strcmp(t->val, "if")) {
         P_next();
         P_expect("PUNCT", "(");
         Node *c = p_parse_expr();
@@ -78,7 +78,7 @@ Node *p_parse_stmt(void) {
         n->a = c; n->b = th; n->c = el;
         return n;
     }
-    if (t->kind == (const char *)"KW" && !strcmp(t->val, "while")) {
+    if (!strcmp(t->kind, "KW") && !strcmp(t->val, "while")) {
         P_next();
         P_expect("PUNCT", "(");
         Node *c = p_parse_expr();
@@ -87,19 +87,19 @@ Node *p_parse_stmt(void) {
         n->a = c; n->b = p_parse_stmt();
         return n;
     }
-    if (t->kind == (const char *)"KW" && !strcmp(t->val, "throw")) {
+    if (!strcmp(t->kind, "KW") && !strcmp(t->val, "throw")) {
         P_next();
-        Node *e = (P_peek(0)->kind == (const char *)"PUNCT" &&
+        Node *e = (!strcmp(P_peek(0)->kind, "PUNCT") &&
                    !strcmp(P_peek(0)->val, ";")) ? NULL : p_parse_expr();
         P_expect("PUNCT", ";");
         Node *n = ast_new(NK_THROW, t->line); n->a = e;
         return n;
     }
-    if (t->kind == (const char *)"KW" && !strcmp(t->val, "try")) {
+    if (!strcmp(t->kind, "KW") && !strcmp(t->val, "try")) {
         P_next();
         Node *tbody = p_parse_block();
         Node *catches = NULL, *ctail = NULL;
-        while (P_peek(0)->kind == (const char *)"KW" &&
+        while (!strcmp(P_peek(0)->kind, "KW") &&
                !strcmp(P_peek(0)->val, "catch")) {
             P_next();
             P_expect("PUNCT", "(");
@@ -125,16 +125,16 @@ Node *p_parse_stmt(void) {
         n->a = tbody; n->items = catches;
         return n;
     }
-    if (t->kind == (const char *)"KW" && !strcmp(t->val, "for"))
+    if (!strcmp(t->kind, "KW") && !strcmp(t->val, "for"))
         return p_forstmt();
-    if (t->kind == (const char *)"KW" && !strcmp(t->val, "delete")) {
+    if (!strcmp(t->kind, "KW") && !strcmp(t->val, "delete")) {
         P_next();
         Node *e = p_parse_expr();
         P_expect("PUNCT", ";");
         Node *n = ast_new(NK_DELETESTMT, t->line); n->a = e;
         return n;
     }
-    if (t->kind == (const char *)"KW" &&
+    if (!strcmp(t->kind, "KW") &&
         (!strcmp(t->val, "const") || !strcmp(t->val, "int") ||
          !strcmp(t->val, "char") || !strcmp(t->val, "void") ||
          !strcmp(t->val, "bool"))) {
@@ -146,8 +146,8 @@ Node *p_parse_stmt(void) {
         n->s = strdup(nm); n->ty = ty; n->a = init;
         return n;
     }
-    if (t->kind == (const char *)"ID" &&
-        P_peek(1)->kind == (const char *)"PUNCT" &&
+    if (!strcmp(t->kind, "ID") &&
+        !strcmp(P_peek(1)->kind, "PUNCT") &&
         !strcmp(P_peek(1)->val, "*")) {
         CType *ty = p_parse_type();       /* Box* p = ... */
         const char *nm = P_expect("ID", NULL)->val;
@@ -157,7 +157,7 @@ Node *p_parse_stmt(void) {
         n->s = strdup(nm); n->ty = ty; n->a = init;
         return n;
     }
-    if (t->kind == (const char *)"ID" && P_peek(1)->kind == (const char *)"PUNCT" &&
+    if (!strcmp(t->kind, "ID") && !strcmp(P_peek(1)->kind, "PUNCT") &&
         !strcmp(P_peek(1)->val, "<")) {
         /* 0.1.1 类模板实例声明：Box<int> var; / var(args); / var = expr; */
         const char *cls = p_qual_name(P_next()->val);
@@ -166,8 +166,8 @@ Node *p_parse_stmt(void) {
         if (!ok)
             parse_err(t->line, "语句级 < 后非类型形态（Box<int> var; 系=子集）");
         cls = ty->name;
-        if (P_peek(0)->kind == (const char *)"ID" &&
-            P_peek(1)->kind == (const char *)"PUNCT" &&
+        if (!strcmp(P_peek(0)->kind, "ID") &&
+            !strcmp(P_peek(1)->kind, "PUNCT") &&
             !strcmp(P_peek(1)->val, "=")) {
             const char *var = P_next()->val;
             P_expect("PUNCT", "=");
@@ -177,8 +177,8 @@ Node *p_parse_stmt(void) {
             n->s = strdup(cls); n->s2 = strdup(var); n->a = init;
             return n;
         }
-        if (P_peek(0)->kind == (const char *)"ID" &&
-            P_peek(1)->kind == (const char *)"PUNCT" &&
+        if (!strcmp(P_peek(0)->kind, "ID") &&
+            !strcmp(P_peek(1)->kind, "PUNCT") &&
             !strcmp(P_peek(1)->val, ";")) {
             const char *var = P_next()->val;
             P_expect("PUNCT", ";");
@@ -186,13 +186,13 @@ Node *p_parse_stmt(void) {
             n->s = strdup(cls); n->s2 = strdup(var);
             return n;
         }
-        if (P_peek(0)->kind == (const char *)"ID" &&
-            P_peek(1)->kind == (const char *)"PUNCT" &&
+        if (!strcmp(P_peek(0)->kind, "ID") &&
+            !strcmp(P_peek(1)->kind, "PUNCT") &&
             !strcmp(P_peek(1)->val, "(")) {
             const char *var = P_next()->val;
             P_expect("PUNCT", "(");
             Node *args = NULL, *tail = NULL;
-            if (!(P_peek(0)->kind == (const char *)"PUNCT" &&
+            if (!(!strcmp(P_peek(0)->kind, "PUNCT") &&
                   !strcmp(P_peek(0)->val, ")"))) {
                 for (;;) {
                     Node *e = p_parse_expr();
@@ -210,8 +210,8 @@ Node *p_parse_stmt(void) {
         }
         parse_err(t->line, "声明形态限 var;/var(args);/var = expr;");
     }
-    if (t->kind == (const char *)"ID" && P_peek(1)->kind == (const char *)"ID" &&
-        P_peek(2)->kind == (const char *)"PUNCT" &&
+    if (!strcmp(t->kind, "ID") && !strcmp(P_peek(1)->kind, "ID") &&
+        !strcmp(P_peek(2)->kind, "PUNCT") &&
         !strcmp(P_peek(2)->val, "=")) {
         const char *cls = p_qual_name(P_next()->val);   /* X var = expr; */
         const char *var = P_next()->val;
@@ -222,8 +222,8 @@ Node *p_parse_stmt(void) {
         n->s = strdup(cls); n->s2 = strdup(var); n->a = init;
         return n;
     }
-    if (t->kind == (const char *)"ID" && P_peek(1)->kind == (const char *)"ID" &&
-        P_peek(2)->kind == (const char *)"PUNCT" &&
+    if (!strcmp(t->kind, "ID") && !strcmp(P_peek(1)->kind, "ID") &&
+        !strcmp(P_peek(2)->kind, "PUNCT") &&
         !strcmp(P_peek(2)->val, ";")) {
         const char *cls = p_qual_name(P_next()->val);   /* X var; 无参构造 */
         const char *var = P_next()->val;
@@ -232,9 +232,9 @@ Node *p_parse_stmt(void) {
         n->s = strdup(cls); n->s2 = strdup(var);
         return n;
     }
-    if (t->kind == (const char *)"ID" && P_peek(1)->kind == (const char *)"PUNCT" &&
-        !strcmp(P_peek(1)->val, "::") && P_peek(2)->kind == (const char *)"ID" &&
-        P_peek(3)->kind == (const char *)"ID" && P_peek(4)->kind == (const char *)"PUNCT" &&
+    if (!strcmp(t->kind, "ID") && !strcmp(P_peek(1)->kind, "PUNCT") &&
+        !strcmp(P_peek(1)->val, "::") && !strcmp(P_peek(2)->kind, "ID") &&
+        !strcmp(P_peek(3)->kind, "ID") && !strcmp(P_peek(4)->kind, "PUNCT") &&
         !strcmp(P_peek(4)->val, ";")) {
         const char *cls = p_qual_name(P_next()->val);
         const char *var = P_next()->val;
@@ -243,13 +243,13 @@ Node *p_parse_stmt(void) {
         n->s = strdup(cls); n->s2 = strdup(var);
         return n;
     }
-    if (t->kind == (const char *)"ID" && P_peek(1)->kind == (const char *)"ID" &&
-        P_peek(2)->kind == (const char *)"PUNCT" && !strcmp(P_peek(2)->val, "(")) {
+    if (!strcmp(t->kind, "ID") && !strcmp(P_peek(1)->kind, "ID") &&
+        !strcmp(P_peek(2)->kind, "PUNCT") && !strcmp(P_peek(2)->val, "(")) {
         const char *cls = p_qual_name(P_next()->val);   /* X var(args); */
         const char *var = P_next()->val;
         P_expect("PUNCT", "(");
         Node *args = NULL, *tail = NULL;
-        if (!(P_peek(0)->kind == (const char *)"PUNCT" &&
+        if (!(!strcmp(P_peek(0)->kind, "PUNCT") &&
               !strcmp(P_peek(0)->val, ")"))) {
             for (;;) {
                 Node *e = p_parse_expr();
@@ -265,15 +265,15 @@ Node *p_parse_stmt(void) {
         n->s = strdup(cls); n->s2 = strdup(var); n->items = args;
         return n;
     }
-    if (t->kind == (const char *)"ID" && P_peek(1)->kind == (const char *)"PUNCT" &&
-        !strcmp(P_peek(1)->val, "::") && P_peek(2)->kind == (const char *)"ID" &&
-        P_peek(3)->kind == (const char *)"ID" && P_peek(4)->kind == (const char *)"PUNCT" &&
+    if (!strcmp(t->kind, "ID") && !strcmp(P_peek(1)->kind, "PUNCT") &&
+        !strcmp(P_peek(1)->val, "::") && !strcmp(P_peek(2)->kind, "ID") &&
+        !strcmp(P_peek(3)->kind, "ID") && !strcmp(P_peek(4)->kind, "PUNCT") &&
         !strcmp(P_peek(4)->val, "(")) {
         const char *cls = p_qual_name(P_next()->val);
         const char *var = P_next()->val;
         P_expect("PUNCT", "(");
         Node *args = NULL, *tail = NULL;
-        if (!(P_peek(0)->kind == (const char *)"PUNCT" &&
+        if (!(!strcmp(P_peek(0)->kind, "PUNCT") &&
               !strcmp(P_peek(0)->val, ")"))) {
             for (;;) {
                 Node *e = p_parse_expr();

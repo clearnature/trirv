@@ -9,6 +9,33 @@
 CType *sema_check_expr(Sema *, Node *, Scope *, int);
 void sema_check_stmt(Sema *, Node *, Scope *, int);
 void sema_check_args(Sema *, Node *args, Node *meth, Scope *, int is_const);
+void sema_note_upcast(Sema *, Node *rhs, CType *lt);
+
+/* 重载候选辅助（0.1.6 P0：默认实参以 N_PARAM.c 判定） */
+static int trailing_defaults(Node *decl, int nargs) {
+    int n = 0;
+    for (Node *p = decl->items; p; p = p->next, n++)
+        if (n >= nargs && !p->c) return 0;
+    return 1;
+}
+
+static void ctor_arg_append(Node *call, Node *arg) {
+    arg->next = NULL;
+    if (!call->items) { call->items = arg; return; }
+    Node *t = call->items;
+    while (t->next) t = t->next;
+    t->next = arg;
+}
+
+static void fill_ctor_defaults(Node *call, Node *decl) {
+    int nargs = ast_count(call->items), n = 0;
+    Node *p = decl->items;
+    for (; p && n < nargs; p = p->next, n++) { }
+    for (; p; p = p->next) {
+        if (!p->c) sema_error("E0", "实参不足且缺省位无默认");
+        ctor_arg_append(call, p->c);
+    }
+}
 
 /* ---- Scope ---- */
 static Scope *scope_new(Scope *parent) {
@@ -16,6 +43,8 @@ static Scope *scope_new(Scope *parent) {
     sc->parent = parent;
     return sc;
 }
+
+Scope *sema_scope_new(Scope *parent) { return scope_new(parent); }
 
 CType *sema_sc_find(Scope *sc, const char *name) {
     for (Scope *s = sc; s; s = s->parent)
@@ -30,93 +59,6 @@ void sema_sc_declare(Scope *sc, const char *name, CType *ty) {
         sc->vars[sc->nvars].ty = ty;
         sc->nvars++;
     }
-}
-
-/* ---- rewrite_implicit_this：裸 name(args) 在方法内= this 调用 ---- */
-extern Sema *GS;   /* 全局当前 Sema（单 TU 单线程——rw 家族上下文） */
-static int name_in_visible(ClassInfo *ci, const char *name) {
-    for (; ci; ) {
-        for (Node *m = ci->methods; m; m = m->next)
-            if (!strcmp(m->s, name)) return 1;
-        ci = sema_find_class(GS, ci->base);
-    }
-    return 0;
-}
-
-static void rw_expr(Node *e, ClassInfo *vis_ci);
-static void rw_stmt(Node *s, ClassInfo *vis_ci) {
-    if (!s) return;
-    switch (s->k) {
-    case NK_VARDECL: if (s->a) rw_expr(s->a, vis_ci); break;
-    case NK_CTORSTMT:
-        for (Node *a = s->items; a; a = a->next) rw_expr(a, vis_ci);
-        break;
-    case NK_EXPRSTMT: rw_expr(s->a, vis_ci); break;
-    case NK_RETURN:   if (s->a) rw_expr(s->a, vis_ci); break;
-    case NK_ASSIGN:
-        if (s->a->k == NK_FREECALL && vis_ci &&
-            name_in_visible(vis_ci, s->a->s)) {
-            Node *mc = ast_new(NK_METHODCALL, s->line);
-            mc->s = strdup(s->a->s); mc->items = s->a->items;
-            Node *th = ast_new(NK_THIS, s->line);
-            mc->a = th;
-            s->a = mc;
-        } else rw_expr(s->a, vis_ci);
-        rw_expr(s->b, vis_ci);
-        break;
-    case NK_IF:
-        rw_expr(s->a, vis_ci); rw_stmt(s->b, vis_ci);
-        if (s->c) rw_stmt(s->c, vis_ci);
-        break;
-    case NK_WHILE:
-        rw_expr(s->a, vis_ci); rw_stmt(s->b, vis_ci);
-        break;
-    case NK_FOR:
-        if (s->a) rw_stmt(s->a, vis_ci);
-        if (s->b) rw_expr(s->b, vis_ci);
-        if (s->c) rw_expr(s->c, vis_ci);
-        rw_stmt(s->d, vis_ci);
-        break;
-    case NK_BLOCK:
-        for (Node *x = s->items; x; x = x->next) rw_stmt(x, vis_ci);
-        break;
-    default: break;
-    }
-}
-
-static void rw_expr(Node *e, ClassInfo *vis_ci) {
-    if (!e) return;
-    switch (e->k) {
-    case NK_BIN:  rw_expr(e->a, vis_ci); rw_expr(e->b, vis_ci); break;
-    case NK_UN:   rw_expr(e->a, vis_ci); break;
-    case NK_ASSIGN:
-        if (e->a->k == NK_FREECALL && vis_ci &&
-            name_in_visible(vis_ci, e->a->s)) {
-            Node *mc = ast_new(NK_METHODCALL, e->line);
-            mc->s = strdup(e->a->s); mc->items = e->a->items;
-            Node *th = ast_new(NK_THIS, e->line);
-            mc->a = th;
-            e->a = mc;
-        } else rw_expr(e->a, vis_ci);
-        rw_expr(e->b, vis_ci);
-        break;
-    case NK_MEMBER: rw_expr(e->a, vis_ci); break;
-    case NK_METHODCALL:
-        rw_expr(e->a, vis_ci);
-        for (Node *a = e->items; a; a = a->next) rw_expr(a, vis_ci);
-        break;
-    case NK_FREECALL:
-        for (Node *a = e->items; a; a = a->next) rw_expr(a, vis_ci);
-        break;
-    case NK_NAMEDCAST: rw_expr(e->a, vis_ci); break;
-    default: break;
-    }
-}
-
-void sema_rewrite_this(Sema *S, Node *body, const char *cls_key) {
-    ClassInfo *ci = sema_find_class(S, cls_key);
-    if (!ci) return;
-    rw_stmt(body, ci);
 }
 
 /* ---- check_return：R1/K1（引用返回面）---- */
@@ -145,6 +87,7 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
         } else if (s->a) {
             CType *it = sema_check_expr(S, s->a, sc, is_const);
             sema_guard_ptr_int(S, s->ty, it, s->a);   /* 审计 F6 */
+            sema_note_upcast(S, s->a, s->ty);         /* 0.0.43 声明类型为准 */
         }
         sema_sc_declare(sc, s->s, s->ty);
         break;
@@ -158,11 +101,17 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
         Node *hit = NULL; int nhit = 0;
         int nargs = ast_count(s->items);
         for (Node *c = sema_find_class(S, ckey)->ctors; c; c = c->next) {
+            if (sema_is_copy_ctor(c, ckey)) continue;   /* 拷贝 ctor 不参与 */
             int n = ast_count(c->items);
-            if (n == nargs || (n > nargs && c->c)) { hit = c; nhit++; }
+            if (n == nargs ||
+                (n > nargs && trailing_defaults(c, nargs))) {
+                hit = c; nhit++;
+            }
         }
         if (nhit > 1) sema_error("E0", "构造歧义");
         if (!hit) sema_error("E0", "无匹配参构造");
+        s->sig = hit;
+        fill_ctor_defaults(s, hit);                /* 0.1.6 P0：默认补全 */
         for (Node *a = s->items; a; a = a->next)
             sema_check_expr(S, a, sc, is_const);
         sema_sc_declare(sc, s->s2, ctype_class(ckey, 0));
@@ -178,9 +127,15 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
             break;
         }
         sema_check_expr(S, s->a, sc, is_const);
-        if (s->a->sty->kind == TY_CLASS && s->a->lval)
+        if (s->a->sty->kind == TY_CLASS && s->a->lval) {
             s->throw_cls = strdup(s->a->sty->name);  /* 0.0.38 类对象抛出 */
-        else if (s->a->sty->kind != TY_INT && s->a->sty->kind != TY_CHAR)
+            const char *tck = sema_resolve_class(S, s->a->sty->name,
+                                                 S->cur_ns);
+            if (!tck) tck = s->a->sty->name;
+            int sz = sema_class_size(S, tck);
+            if (sz > 72)                             /* 0.1.1 G2：__ex_buf 容量 */
+                sema_error("E0", "throw 对象尺寸超 __ex_buf 容量 72（≤8 int 槽）");
+        } else if (s->a->sty->kind != TY_INT && s->a->sty->kind != TY_CHAR)
             sema_error("E0", "throw 操作数限 int/char/类左值");
         break;
     case NK_TRY: {
@@ -230,7 +185,10 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
             }
             sema_error("E0", "拷贝初始化类型不匹配");
         }
-        s->f2 = 1;                                 /* user_copy（有拷贝 ctor） */
+        int uc = 0;
+        for (Node *c2 = sema_find_class(S, ckey)->ctors; c2; c2 = c2->next)
+            if (sema_is_copy_ctor(c2, ckey)) { uc = 1; break; }
+        s->f2 = uc;                                /* user_copy（有拷贝 ctor） */
         s->ty = ctype_class(ckey, 0);
         if (sema_find_class(S, ckey)->dtor)
             sema_fn_dtor_push(S, s->s2, ckey);     /* 0.0.37 RAII */

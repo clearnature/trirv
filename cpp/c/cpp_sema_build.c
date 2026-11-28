@@ -12,6 +12,7 @@ void sema_error(const char *code, const char *msg) {
 
 void sema_init(Sema *S) {
     memset(S, 0, sizeof(*S));
+    GS = S;                                /* 0.1.6 P0：rw 家族上下文就位 */
 }
 
 ClassInfo *sema_find_class(Sema *S, const char *key) {
@@ -55,7 +56,7 @@ const char *sema_resolve_class(Sema *S, const char *name, const char *ns) {
         if (sema_find_class(S, key)) return strdup(key);
     }
     if (S->cur_cls) {
-        const char *k = S->cur_cls->s;
+        const char *k = S->cur_cls->s2 ? S->cur_cls->s2 : S->cur_cls->s;
         snprintf(key, sizeof(key), "%s::%s", k, name);
         if (sema_find_class(S, key)) return strdup(key);
     }
@@ -86,12 +87,30 @@ static void phase_b(Sema *S, Node *classes) {
     }
 }
 
-/* Phase C：ClassInfo 成员/方法/ctor/dtor/vslots 构建 */
+/* Phase C：ClassInfo 成员/方法/ctor/dtor/vslots 构建（0.1.6 P0 补全） */
+static void chain_append(Node **head, Node **tail, Node *n) {
+    n->next = NULL;
+    if (*tail) (*tail)->next = n; else *head = n;
+    *tail = n;
+}
+
+/* 链表包装：ClassInfo 链不得复用 cd->items 的 next（会截断类体链——
+ * 实证：methods 链尾插把 cd->items 第一项 next 清空，类体只剩一项）。
+ * 浅拷贝节点=Python 同对象双列语义的 C 等价物（body/b 指针共享）。 */
+static Node *link_wrap(Node *src) {
+    Node *n = malloc(sizeof(Node));
+    *n = *src;
+    n->next = NULL;
+    return n;
+}
+
 static void phase_c(Sema *S, Node *classes) {
     for (Node *cd = classes; cd; cd = cd->next) {
         if (cd->forward) continue;
         ClassInfo *ci = sema_find_class(S, cd->s2 ? cd->s2 : cd->s);
         if (!ci) continue;
+        Node *mhead = NULL, *mtail = NULL, *chead = NULL, *ctail = NULL;
+        Node *dt = NULL;
         for (Node *m = cd->items; m; m = m->next) {
             if (m->k == NK_MEMBERDECL) {
                 ci->mems[ci->nmems].name = strdup(m->s);
@@ -103,24 +122,59 @@ static void phase_c(Sema *S, Node *classes) {
                 ci->statics[ci->nstatics].ty = m->ty;
                 ci->statics[ci->nstatics].acc = m->f1 & 3;
                 ci->nstatics++;
+            } else if (m->k == NK_METHOD) {
+                chain_append(&mhead, &mtail, link_wrap(m));
+                if (m->f2 == 1 && m->s2) {          /* operator new/delete */
+                    if (!strcmp(m->s2, "new")) ci->has_op_new = 1;
+                    if (!strcmp(m->s2, "delete")) ci->has_op_delete = 1;
+                }
+            } else if (m->k == NK_CTOR) {
+                chain_append(&chead, &ctail, link_wrap(m));
+            } else if (m->k == NK_DTOR) {
+                if (dt) sema_error("E0", "多个析构（至多一个）");
+                dt = m;
             }
         }
-        Node *dt = NULL;
-        for (Node *m = cd->items; m; m = m->next) {
-            if (m->k == NK_METHOD) {
-                if (!strcmp(m->s, ci->name)) continue;   /* ctor 形态不入 methods */
-                if (m->f1 & F_VIRTUAL) {
+        ci->methods = mhead;
+        ci->ctors = chead;
+        ci->dtor = dt;
+        /* 虚槽并集：多基=位序并集（同名=E0 二义）；单基=继承副本 */
+        if (ci->nbases) {
+            ci->nvslots = 0;
+            for (int b = 0; b < ci->nbases; b++) {
+                ClassInfo *bi = sema_find_class(S, ci->bases[b]);
+                if (!bi) continue;
+                for (int k = 0; k < bi->nvslots; k++) {
+                    const char *sl = bi->vslots[k];
                     int dup = 0;
-                    for (int i = 0; i < ci->nvslots; i++)
-                        if (!strcmp(ci->vslots[i], m->s)) { dup = 1; break; }
-                    if (!dup && ci->nvslots < S_MAX_MEMBERS)
-                        ci->vslots[ci->nvslots++] = m->s;
+                    for (int j = 0; j < ci->nvslots; j++)
+                        if (!strcmp(ci->vslots[j], sl)) { dup = 1; break; }
+                    if (dup)
+                        sema_error("E0", "多基类同名虚槽（子集拒绝——二义分派）");
+                    if (ci->nvslots < S_MAX_MEMBERS)
+                        ci->vslots[ci->nvslots++] = (char *)sl;
                 }
             }
-            if (m->k == NK_DTOR) dt = dt ? dt : m;
+        } else if (ci->base) {
+            ClassInfo *bi = sema_find_class(S, ci->base);
+            ci->nvslots = 0;
+            if (bi)
+                for (int k = 0; k < bi->nvslots && ci->nvslots < S_MAX_MEMBERS; k++)
+                    ci->vslots[ci->nvslots++] = bi->vslots[k];
         }
-        ci->dtor = dt;
-        (void)dt;
+        for (Node *m = ci->methods; m; m = m->next) {
+            int invs = 0;
+            for (int k = 0; k < ci->nvslots; k++)
+                if (!strcmp(ci->vslots[k], m->s)) { invs = 1; break; }
+            if (invs) m->f1 |= F_VIRTUAL;       /* 重写虚槽=隐式虚（C++ 法） */
+            if ((m->f1 & F_VIRTUAL) && !invs && !m->s2 &&
+                ci->nvslots < S_MAX_MEMBERS)
+                ci->vslots[ci->nvslots++] = m->s;
+        }
+        for (Node *c = ci->ctors; c; c = c->next)
+            sema_check_defaults(S, c);
+        for (Node *m = ci->methods; m; m = m->next)
+            if (m->f2 != 1) sema_check_defaults(S, m);  /* 分配器免默认检查 */
     }
 }
 
@@ -148,6 +202,6 @@ void sema_build_funcs(Sema *S, Node *funcs) {
         if (f->ty && f->ty->kind == TY_CLASS &&
             !sema_resolve_class(S, f->ty->name, f->ns))
             sema_error("E0", "返回类型未定义");
-        S->funcs[S->nfuncs++] = f;
+        if (S->nfuncs < S_MAX_FUNCS) S->funcs[S->nfuncs++] = f;
     }
 }

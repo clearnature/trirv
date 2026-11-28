@@ -127,7 +127,8 @@ static void subst_decl(Sema *S, Node *m, const char *tvar, CType *conc,
 }
 
 /* 函数模板实例化（S3）：deepcopy+subst+重 check+funcs 注册。
- * 返回实例 NK_TFUNC/MethodDecl 形态节点（funcs 链成员）。 */
+ * 0.1.6 P0 勘误：parser 的 NK_TFUNC 本体即声明形态（s/ty/items/b），
+ * 不再取 tmpl->b（那是函数体）——旧版把语句链当声明深拷贝。 */
 Node *sema_instantiate_func(Sema *S, Node *tmpl, CType **concs, int nconcs,
                             const char *fname) {
     char inst_name[256];
@@ -135,24 +136,27 @@ Node *sema_instantiate_func(Sema *S, Node *tmpl, CType **concs, int nconcs,
     for (int i = 0; i < S->nfuncs; i++)
         if (S->funcs[i]->mname && !strcmp(S->funcs[i]->mname, inst_name))
             return S->funcs[i];                /* 缓存复用（每类型一实例） */
-    Node *clone = ast_deep_copy(tmpl->b);      /* TFUNC.b = decl */
+    Node *clone = ast_deep_copy(tmpl);         /* TK_FUNC 本体=声明 */
     clone->s = strdup(inst_name);
     clone->ns = NULL;
+    clone->next = NULL;
+    clone->c = NULL;                           /* 清 tvars（实例已具体） */
     Node *tv = tmpl->c;                        /* tvars 链（NK_PARAM: s=name） */
-    for (int i = 0; i < nconcs && tv; i++, tv = tv->next) {
+    for (int i = 0; i < nconcs && tv; i++, tv = tv->next)
         subst_decl(S, clone, tv->s, concs[i], fname, inst_name);
-    }
     clone->mname = strdup(inst_name);          /* 约定名（单态化） */
     /* 重 check（cur_method=实例，scope 声明 params） */
-    Node *saved_cls = S->cur_cls;
+    Node *saved_cls = S->cur_cls, *saved_meth = S->cur_method;
     const char *saved_ns = S->cur_ns;
-    S->cur_cls = NULL; S->cur_ns = NULL;
-    Scope *sc = calloc(1, sizeof(Scope));
+    S->cur_cls = NULL; S->cur_ns = NULL; S->cur_method = clone;
+    Scope *sc = sema_scope_new(NULL);
     for (Node *p = clone->items; p; p = p->next)
         sema_sc_declare(sc, p->s, p->ty);
     S->fn_dtors = NULL;
     sema_check_stmts(S, clone->b, sc, 0);
+    clone->fn_dtors = S->fn_dtors;
     S->cur_cls = saved_cls; S->cur_ns = saved_ns;
+    S->cur_method = saved_meth;
     if (S->nfuncs < S_MAX_FUNCS) S->funcs[S->nfuncs++] = clone;
     return clone;
 }

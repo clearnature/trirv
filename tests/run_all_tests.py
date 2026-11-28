@@ -198,6 +198,7 @@ SUITES = [
     ("trirv_cpp_cport_types.py", "cpp cport types 7 项",  False, None),
     ("trirv_cpp_cport_lexer.py", "cpp cport lexer 差分 89 项",  False, None),
     ("trirv_cpp_cport_parse.py", "cpp cport parse 75 项",  False, None),
+    ("trirv_cpp_cport_sema.py", "cpp cport sema 注记差分 43 项",  False, None),
     ("trirv_mdiff.py",            "M 扩展差分 700 项",        True,  None),
     ("trirv_wasm_e2e.py",         "Wasm 三路差分 112 例(含 P3 浮点 19)", True, None),
     ("trirv_tritref_test.py",     "tryte 参考实现 46164 项",  True,  None),

@@ -7,7 +7,7 @@
 const char *p_op_name(void) {
     P_expect("KW", "operator");
     PTok *t = P_next();
-    if (t->kind == (const char *)"PUNCT" &&
+    if (!strcmp(t->kind, "PUNCT") &&
         (!strcmp(t->val, "+") || !strcmp(t->val, "=") ||
          !strcmp(t->val, "==") || !strcmp(t->val, "-") ||
          !strcmp(t->val, "<") || !strcmp(t->val, ">") ||
@@ -15,7 +15,7 @@ const char *p_op_name(void) {
         char buf[32]; snprintf(buf, sizeof(buf), "operator%s", t->val);
         return strdup(buf);
     }
-    if (t->kind == (const char *)"KW" &&
+    if (!strcmp(t->kind, "KW") &&
         (!strcmp(t->val, "new") || !strcmp(t->val, "delete"))) {
         char buf[32]; snprintf(buf, sizeof(buf), "operator %s", t->val);
         return strdup(buf);
@@ -28,7 +28,7 @@ Node *p_methoddef(int acc) {
     CType *ty = p_parse_type();
     const char *nm;
     int special = 0;
-    if (P_peek(0)->kind == (const char *)"KW" &&
+    if (!strcmp(P_peek(0)->kind, "KW") &&
         !strcmp(P_peek(0)->val, "operator")) {
         nm = p_op_name();
         if (!strcmp(nm, "operator new") || !strcmp(nm, "operator delete")) {
@@ -88,7 +88,7 @@ Node *p_ctordef(const char *clsname, int explicit_) {
             const char *tgt = P_expect("ID", NULL)->val;
             P_expect("PUNCT", "(");
             Node *args = NULL, *atail = NULL;
-            if (!(P_peek(0)->kind == (const char *)"PUNCT" &&
+            if (!(!strcmp(P_peek(0)->kind, "PUNCT") &&
                   !strcmp(P_peek(0)->val, ")"))) {
                 for (;;) {
                     Node *e = p_parse_expr();
@@ -112,6 +112,7 @@ Node *p_ctordef(const char *clsname, int explicit_) {
         body = p_parse_block();
     }
     Node *cd = ast_new(NK_CTOR, 0);
+    cd->s = strdup(clsname);               /* 0.1.6 P0：ctor 名=类名（sig dump/lower 用） */
     cd->items = params; cd->c = inits; cd->b = body;
     cd->f1 = explicit_ ? F_EXPLICIT : 0;
     return cd;

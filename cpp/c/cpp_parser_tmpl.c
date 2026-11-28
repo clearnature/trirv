@@ -15,7 +15,7 @@ Node *p_templatedef(void) {
     CType *dfls[16];
     int ntvars = 0;
     for (;;) {
-        if (P_peek(0)->kind == (const char *)"PUNCT" &&
+        if (!strcmp(P_peek(0)->kind, "PUNCT") &&
             !strcmp(P_peek(0)->val, ">"))
             break;                                /* template<> = 全特化头 */
         P_expect("KW", "typename");
@@ -30,14 +30,14 @@ Node *p_templatedef(void) {
     }
     P_expect("PUNCT", ">");
     PTok *t = P_peek(0);
-    if (t->kind == (const char *)"KW" &&
+    if (!strcmp(t->kind, "KW") &&
         (!strcmp(t->val, "class") || !strcmp(t->val, "struct"))) {
         /* 0.0.41 类模板：template<typename T> class X {...} */
         const char *kind = P_next()->val;
         const char *cname = P_expect("ID", NULL)->val;
         if (P_accept("PUNCT", ":"))
             parse_err(t->line, "类模板继承=0.0.43 多继承面，暂不支持");
-        if (ntvars == 0 && P_peek(0)->kind == (const char *)"PUNCT" &&
+        if (ntvars == 0 && !strcmp(P_peek(0)->kind, "PUNCT") &&
             !strcmp(P_peek(0)->val, "<")) {
             /* 0.0.42 全特化：template<> class Desc<int> {...} */
             P_next();
@@ -60,7 +60,7 @@ Node *p_templatedef(void) {
                 if (!strcmp(P_ctempls[i].name, cname)) { ct = P_ctempls[i].ct; break; }
             if (!ct)
                 parse_err(t->line, "全特化须在主模板之后");
-            if (P_peek(0)->kind == (const char *)"PUNCT" &&
+            if (!strcmp(P_peek(0)->kind, "PUNCT") &&
                 !strcmp(P_peek(0)->val, ";")) {
                 P_next();
                 return ct;                        /* 特化声明（须完整定义） */
@@ -85,7 +85,7 @@ Node *p_templatedef(void) {
     }
     CType *ty = p_parse_type();
     PTok *t2 = P_peek(0);
-    if (t2->kind == (const char *)"PUNCT" && !strcmp(t2->val, "::")) {
+    if (!strcmp(t2->kind, "PUNCT") && !strcmp(t2->val, "::")) {
         /* 0.0.41 ctor 外联：Box<T>::Box(...)（ty=parse_type 吃的 Box<T>） */
         P_next();
         char cls_short[256];
@@ -93,13 +93,13 @@ Node *p_templatedef(void) {
         char *dd = strstr(cls_short, "__");
         if (dd) *dd = 0;
         PTok *t3 = P_peek(0);
-        if (t3->kind != (const char *)"ID" || strcmp(t3->val, cls_short))
+        if (strcmp(t3->kind, "ID") || strcmp(t3->val, cls_short))
             parse_err(t->line, "外联 ctor 形态限 类名::类名(...)");
         Node *ct = p_ctordef(t3->val, 0);         /* ctordef 自行消费 ID+体 */
         return p_ext_class_member(tvars, ntvars, ty->name, 0, ct);
     }
-    if (t2->kind == (const char *)"ID" &&
-        P_peek(1)->kind == (const char *)"PUNCT" &&
+    if (!strcmp(t2->kind, "ID") &&
+        !strcmp(P_peek(1)->kind, "PUNCT") &&
         !strcmp(P_peek(1)->val, "<")) {
         /* 0.0.41 方法外联：T Box<T>::get(...)（ty=ret） */
         CType *cls_ty = p_parse_type();

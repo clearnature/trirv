@@ -10,7 +10,7 @@
 const char *p_qual_name(const char *first) {
     /* ID (:: ID)* → "a::b"（strdup 串） */
     char *nm = strdup(first);
-    while (P_peek(0)->kind == (const char *)"PUNCT" &&
+    while (!strcmp(P_peek(0)->kind, "PUNCT") &&
            !strcmp(P_peek(0)->val, "::")) {
         P_next();
         const char *seg = P_expect("ID", NULL)->val;
@@ -26,21 +26,21 @@ CType *p_parse_type(void) {
     int is_const = P_accept("KW", "const") ? 1 : 0;
     PTok *t = P_next();
     CType *ty = NULL;
-    if (t->kind == (const char *)"KW" && !strcmp(t->val, "int"))
+    if (!strcmp(t->kind, "KW") && !strcmp(t->val, "int"))
         ty = ctype_int(is_const);
-    else if (t->kind == (const char *)"KW" && !strcmp(t->val, "char"))
+    else if (!strcmp(t->kind, "KW") && !strcmp(t->val, "char"))
         ty = ctype_char(is_const);
-    else if (t->kind == (const char *)"KW" && !strcmp(t->val, "bool"))
+    else if (!strcmp(t->kind, "KW") && !strcmp(t->val, "bool"))
         ty = ctype_bool(is_const);
-    else if (t->kind == (const char *)"KW" && !strcmp(t->val, "void"))
+    else if (!strcmp(t->kind, "KW") && !strcmp(t->val, "void"))
         ty = ctype_void();
-    else if (t->kind == (const char *)"ID") {
+    else if (!strcmp(t->kind, "ID")) {
         if (!strcmp(t->val, "size_t")) {
             ty = ctype_int(is_const);         /* 0.0.30 别名 */
         } else {
             const char *qn = p_qual_name(t->val);
             ty = ctype_class(qn, is_const);   /* geo::Box 限定类型 */
-            if (P_peek(0)->kind == (const char *)"PUNCT" &&
+            if (!strcmp(P_peek(0)->kind, "PUNCT") &&
                 !strcmp(P_peek(0)->val, "<")) {
                 int ok = 0;
                 CType *spec = p_try_tspec(ty, &ok);   /* 0.1.1 Box<int> */
@@ -100,7 +100,7 @@ CType *p_try_tspec(CType *base, int *ok) {
 /* params：N_PARAM 链（ty/s=name/c=默认实参|NULL），保持声明序 */
 Node *p_parse_params(void) {
     Node *head = NULL, *tail = NULL;
-    if (P_peek(0)->kind == (const char *)"PUNCT" &&
+    if (!strcmp(P_peek(0)->kind, "PUNCT") &&
         !strcmp(P_peek(0)->val, ")"))
         return NULL;
     for (;;) {

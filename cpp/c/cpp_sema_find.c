@@ -23,33 +23,36 @@ int sema_visible_method(Sema *S, const char *cname, const char *name) {
     return 0;
 }
 
-/* find_member_owner：多基 DFS，两分支同名=E0 二义（审计口径） */
-static CType *fmo(Sema *S, const char *cname, const char *name,
-                  char **owner_out, char **seen, int *nseen) {
+/* find_member_owner：多基 DFS 全量收集；两分支同名=E0 二义（Python 703） */
+static void fmo(Sema *S, const char *cname, const char *name,
+                char **owner_out, char **seen, int *nseen,
+                CType **out, int *nhit) {
+    if (!cname) return;
     for (int i = 0; i < *nseen; i++)
-        if (!strcmp(seen[i], cname)) return NULL;
-    seen[*nseen] = strdup(cname); (*nseen)++;
+        if (!strcmp(seen[i], cname)) return;
+    if (*nseen < 64) seen[(*nseen)++] = strdup(cname);
     ClassInfo *ci = ci_of(S, cname);
-    if (!ci) return NULL;
+    if (!ci) return;
     for (int i = 0; i < ci->nmems; i++) {
         if (!strcmp(ci->mems[i].name, name)) {
-            *owner_out = ci->key;
-            return ci->mems[i].ty;
+            if (*nhit == 0) { *out = ci->mems[i].ty; *owner_out = ci->key; }
+            (*nhit)++;
         }
     }
-    for (int b = 0; b < ci->nbases; b++) {
-        CType *r = fmo(S, ci->bases[b], name, owner_out, seen, nseen);
-        if (r) return r;
-    }
-    return NULL;
+    for (int b = 0; b < ci->nbases; b++)
+        fmo(S, ci->bases[b], name, owner_out, seen, nseen, out, nhit);
 }
 
 CType *sema_find_member_owner(Sema *S, const char *cname, const char *name,
                               char **owner_out) {
     char *seen[64]; int ns = 0;
-    CType *ty = fmo(S, cname, name, owner_out, seen, &ns);
-    /* 二义检测：多分支命中同一名字面（简化——首个命中后再查一次他分支） */
-    return ty;
+    CType *out = NULL; int nhit = 0;
+    char *owner = NULL;
+    fmo(S, cname, name, &owner, seen, &ns, &out, &nhit);
+    if (nhit > 1)
+        sema_error("E0", "成员二义（多基类同名字面——子集拒绝）");
+    if (owner_out) *owner_out = owner;
+    return out;
 }
 
 CType *sema_find_member(Sema *S, const char *cname, const char *name) {
@@ -124,25 +127,110 @@ Node *sema_find_method(Sema *S, const char *cname, const char *name,
     return m;
 }
 
-/* find_free_func：限定名直查；裸名 → cur_ns::name → 全局 */
+/* find_free_func：限定名直查；裸名 → cur_ns::name → 全局。
+ * 0.1.6 P0 实体化（对齐 Python build_funcs/find_free_func）：
+ * 形参后缀默认实参可补全；同键多候选=E0 歧义。 */
+static int nargs_ok(Node *decl, int nargs) {
+    int n = ast_count(decl->items);
+    if (n == nargs) return 1;
+    if (n < nargs) return 0;
+    int cnt = 0;
+    for (Node *p = decl->items; p; p = p->next, cnt++)
+        if (cnt >= nargs && !p->c) return 0;
+    return 1;
+}
+
 Node *sema_find_free_func(Sema *S, const char *name, int nargs,
                           const char *cur_ns) {
     char key[256];
-    Node *hit = NULL;
     const char *tried[2] = { name, NULL };
     if (cur_ns && !strstr(name, "::")) {
         snprintf(key, sizeof(key), "%s::%s", cur_ns, name);
-        tried[1] = strdup(key);
+        tried[1] = key;
     }
-    for (int t = 0; t < 2 && !hit; t++) {
+    for (int t = 0; t < 2; t++) {
         if (!tried[t]) continue;
-        for (Node *f = S->funcs[0]; f; f = f->next) {
-            /* funcs 扁平链：按 call_key 匹配（f->s2 存 key） */
-            (void)f;
+        Node *hit = NULL; int nhit = 0;
+        for (int i = 0; i < S->nfuncs; i++) {
+            Node *f = S->funcs[i];
+            char fkey[256];
+            snprintf(fkey, sizeof(fkey), "%s%s%s", f->ns ? f->ns : "",
+                     f->ns ? "::" : "", f->s);
+            if (strcmp(fkey, tried[t])) continue;
+            if (!nargs_ok(f, nargs)) continue;
+            hit = f; nhit++;
         }
-        (void)nargs;
+        if (nhit > 1)
+            sema_error("E0", "自由函数重载歧义");
+        if (hit) return hit;                  /* 内层 ns 优先（C++ 查找序） */
     }
-    return hit;
+    return NULL;
+}
+
+/* 拷贝 ctor 判定：单参 const Own&（0.0.29，非 const 形态=子集外） */
+int sema_is_copy_ctor(Node *ctor, const char *ckey) {
+    if (!ctor || ast_count(ctor->items) != 1) return 0;
+    CType *pty = ctor->items->ty;
+    return pty && pty->kind == TY_REF && pty->pointee &&
+           pty->pointee->kind == TY_CLASS &&
+           !strcmp(pty->pointee->name, ckey) &&
+           pty->pointee->is_const;
+}
+
+/* 常量表达式（字面量/算术）——默认实参限制 */
+static int is_const_expr(Node *e) {
+    if (!e) return 0;
+    if (e->k == NK_NUM) return 1;
+    if (e->k == NK_BIN) return is_const_expr(e->a) && is_const_expr(e->b);
+    if (e->k == NK_UN) return is_const_expr(e->a);
+    return 0;
+}
+
+/* check_defaults：后缀规则 + 常量表达式 + 形参类别限制（0.0.11） */
+void sema_check_defaults(Sema *S, Node *decl) {
+    (void)S;
+    if (!decl) return;
+    int seen_default = 0;
+    int i = 0;
+    for (Node *p = decl->items; p; p = p->next, i++) {
+        if (!p->c) {
+            if (seen_default)
+                sema_error("E0", "形参默认实参后缀规则要求一旦有默认，后续必须全有");
+            continue;
+        }
+        seen_default = 1;
+        if (!is_const_expr(p->c))
+            sema_error("E0", "默认实参限常量表达式（字面量/算术）");
+        if (p->ty->kind == TY_REF && !p->ty->pointee->is_const)
+            sema_error("E0", "非 const 引用形参默认实参=左值需求，子集外拒绝");
+        if (p->ty->kind == TY_CLASS)
+            sema_error("E0", "对象形参默认实参（拷贝构造语义）= 后续版本");
+    }
+}
+
+/* 类尺寸（tryte）：每成员一槽 9；嵌套类/基子对象递归；虚根头 +18。
+ * 与 trirv_cc sizeof 逐项对齐（0.1.1 G2）——throw 容量检查用。 */
+static int class_size_r(Sema *S, const char *ckey, char **seen, int nseen) {
+    for (int i = 0; i < nseen; i++)
+        if (!strcmp(seen[i], ckey)) return 0;
+    if (nseen < 64) seen[nseen++] = (char *)ckey;
+    ClassInfo *ci = sema_find_class(S, ckey);
+    if (!ci) return 0;
+    int sz = 0;
+    if (ci->nvslots && !ci->base) sz += 18;
+    for (int b = 0; b < ci->nbases; b++)
+        sz += class_size_r(S, ci->bases[b], seen, nseen);
+    for (int m = 0; m < ci->nmems; m++) {
+        CType *mt = ci->mems[m].ty;
+        if (mt->kind == TY_CLASS) sz += class_size_r(S, mt->name, seen, nseen);
+        else sz += 9;
+    }
+    return sz;
+}
+
+int sema_class_size(Sema *S, const char *ckey) {
+    char *seen[64]; int ns = 0;
+    return class_size_r(S, ckey, seen, ns);
 }
 
 /* 链上查找槽 impl——body NULL（纯虚）不算 impl */
@@ -159,11 +247,7 @@ Node *sema_chain_impl(Sema *S, const char *ckey, const char *slot) {
 }
 
 
-/* check_defaults：N_PARAM.c（默认实参）全量 check 在 check 主面做；
- * 此处仅存在性占位（S3 扩展）。 */
-void sema_check_defaults(Sema *S, Node *params) {
-    (void)S; (void)params;
-}
+/* check_defaults 实体见上（0.1.6 P0 替换占位桩）。 */
 
 /* fn_dtors RAII 对链（NK_INIT: s=var, s2=ckey） */
 void sema_fn_dtor_push(Sema *S, const char *var, const char *ckey) {

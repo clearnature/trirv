@@ -6,7 +6,8 @@
 #include <stdio.h>
 
 extern int P_prim_depth;
-static const char *BINLV[][3] = {
+static const char *BINLV[][5] = {     /* 每层最多 4 算子 + NULL 终止
+                                       * （旧 [3] 截断 NULL——ASAN 越界实证） */
     {"||", NULL}, {"&&", NULL}, {"|", NULL}, {"^", NULL}, {"&", NULL},
     {"==", "!=", NULL}, {"<", ">", "<=", ">=", NULL},
     {"<<", ">>", NULL}, {"+", "-", NULL}, {"*", "/", "%", NULL},
@@ -15,7 +16,7 @@ static const char *BINLV[][3] = {
 
 static Node *p_exprlist_chain(void) {
     Node *head = NULL, *tail = NULL;
-    if (P_peek(0)->kind == (const char *)"PUNCT" &&
+    if (!strcmp(P_peek(0)->kind, "PUNCT") &&
         !strcmp(P_peek(0)->val, ")"))
         return NULL;                      /* 空实参 f()（Python args=[] 同口径） */
     for (;;) {
@@ -33,7 +34,7 @@ Node *p_primary_pub(void);
 
 static Node *p_unary(void) {
     PTok *t = P_peek(0);
-    if (t->kind == (const char *)"PUNCT" &&
+    if (!strcmp(t->kind, "PUNCT") &&
         (!strcmp(t->val, "!") || !strcmp(t->val, "-") ||
          !strcmp(t->val, "+"))) {
         P_next();
@@ -41,13 +42,13 @@ static Node *p_unary(void) {
         n->s = strdup(t->val); n->a = p_unary();
         return n;
     }
-    if (t->kind == (const char *)"PUNCT" && !strcmp(t->val, "&")) {
+    if (!strcmp(t->kind, "PUNCT") && !strcmp(t->val, "&")) {
         P_next();                         /* 消费 &（缺它=无限递归） */
         Node *n = ast_new(NK_UN, t->line);
         n->s = strdup("&"); n->a = p_unary();   /* 0.0.21 &lvalue */
         return n;
     }
-    if (t->kind == (const char *)"PUNCT" && !strcmp(t->val, "*")) {
+    if (!strcmp(t->kind, "PUNCT") && !strcmp(t->val, "*")) {
         P_next();
         Node *n = ast_new(NK_UN, t->line);
         n->s = strdup("*"); n->a = p_unary();   /* 0.0.23 解引用 */
@@ -61,7 +62,7 @@ static Node *p_unary(void) {
     }
     for (;;) {
         PTok *t = P_peek(0);
-        if (t->kind == (const char *)"PUNCT" &&
+        if (!strcmp(t->kind, "PUNCT") &&
             (!strcmp(t->val, ".") || !strcmp(t->val, "->"))) {
             P_next();
             const char *nm = P_expect("ID", NULL)->val;
@@ -79,9 +80,9 @@ static Node *p_unary(void) {
             }
             continue;
         }
-        if (t->kind == (const char *)"PUNCT" && !strcmp(t->val, "++"))
+        if (!strcmp(t->kind, "PUNCT") && !strcmp(t->val, "++"))
             parse_err(t->line, "后缀 ++ 暂不支持（i += 1 替代）");
-        if (t->kind == (const char *)"PUNCT" && !strcmp(t->val, "--"))
+        if (!strcmp(t->kind, "PUNCT") && !strcmp(t->val, "--"))
             parse_err(t->line, "后缀 -- 暂不支持");
         return e;
     }
@@ -104,7 +105,7 @@ Node *p_primary_pub(void) {
 
 static Node *p_primary_body(void) {
     PTok *t = P_next();
-    if (t->kind == (const char *)"NUM") {
+    if (!strcmp(t->kind, "NUM")) {
         const char *sv = t->val;
         if (strchr(sv, '.') || strchr(sv, 'e') || strchr(sv, 'E'))
             parse_err(t->line, "浮点字面量暂不支持");
@@ -133,12 +134,12 @@ static Node *p_primary_body(void) {
         Node *n = ast_new(NK_NUM, t->line); n->num = (long)v;
         return n;
     }
-    if (t->kind == (const char *)"STR") {
+    if (!strcmp(t->kind, "STR")) {
         Node *n = ast_new(NK_STRLIT, t->line);
         n->s = strdup(t->val);
         return n;
     }
-    if (t->kind == (const char *)"ID") {
+    if (!strcmp(t->kind, "ID")) {
         const char *nm = p_qual_name(t->val);   /* geo::area → 单一名 */
         /* 0.0.40 <T>(…) 形态（_try_tcall：失败游标复原——L3 恢复栈
          * 承载 ParseError 试探语义，p_parse_type 失败长跳至此） */
@@ -162,7 +163,7 @@ static Node *p_primary_body(void) {
                     }
                     P_try_pop();
                     if (ntargs <= 64 && P_accept("PUNCT", ">") &&
-                        P_peek(0)->kind == (const char *)"PUNCT" &&
+                        !strcmp(P_peek(0)->kind, "PUNCT") &&
                         !strcmp(P_peek(0)->val, "(")) {
                         P_next();
                         Node *args = p_exprlist_chain();
@@ -181,7 +182,7 @@ static Node *p_primary_body(void) {
                 }
             }
         }
-        if (P_peek(0)->kind == (const char *)"PUNCT" &&
+        if (!strcmp(P_peek(0)->kind, "PUNCT") &&
             !strcmp(P_peek(0)->val, "(")) {
             P_next();
             Node *args = p_exprlist_chain();
@@ -194,7 +195,7 @@ static Node *p_primary_body(void) {
         n->s = strdup(nm);
         return n;
     }
-    if (t->kind == (const char *)"KW" &&
+    if (!strcmp(t->kind, "KW") &&
         (!strcmp(t->val, "static_cast") || !strcmp(t->val, "reinterpret_cast") ||
          !strcmp(t->val, "const_cast") || !strcmp(t->val, "dynamic_cast"))) {
         P_expect("PUNCT", "<");
@@ -207,11 +208,11 @@ static Node *p_primary_body(void) {
         n->s = strdup(t->val); n->ty = ty; n->a = e;
         return n;
     }
-    if (t->kind == (const char *)"KW" && !strcmp(t->val, "this")) {
+    if (!strcmp(t->kind, "KW") && !strcmp(t->val, "this")) {
         Node *n = ast_new(NK_THIS, t->line);
         return n;
     }
-    if (t->kind == (const char *)"KW" && !strcmp(t->val, "new")) {
+    if (!strcmp(t->kind, "KW") && !strcmp(t->val, "new")) {
         const char *cn = p_qual_name(P_expect("ID", NULL)->val);
         Node *args = NULL;
         if (P_accept("PUNCT", "(")) {
@@ -222,9 +223,9 @@ static Node *p_primary_body(void) {
         n->s = strdup(cn); n->items = args;
         return n;
     }
-    if (t->kind == (const char *)"KW" && !strcmp(t->val, "delete"))
+    if (!strcmp(t->kind, "KW") && !strcmp(t->val, "delete"))
         parse_err(t->line, "delete 是语句：delete p;（表达式位置不支持）");
-    if (t->kind == (const char *)"PUNCT" && !strcmp(t->val, "(")) {
+    if (!strcmp(t->kind, "PUNCT") && !strcmp(t->val, "(")) {
         Node *e = p_parse_expr();
         P_expect("PUNCT", ")");
         return e;
@@ -238,7 +239,7 @@ static Node *p_binary(int lv) {
     int n_ops = 0;
     for (;;) {
         PTok *t = P_peek(0);
-        if (t->kind != (const char *)"PUNCT") break;
+        if (strcmp(t->kind, "PUNCT")) break;
         int in = 0;
         for (int i = 0; BINLV[lv][i]; i++)
             if (!strcmp(t->val, BINLV[lv][i])) { in = 1; break; }
