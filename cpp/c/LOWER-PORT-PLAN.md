@@ -292,7 +292,7 @@ tricpp selftest-hoists f.cpp  # 新增：hoists dump（P1）
 
 中断点：本步完成即可推送，不影响既有门禁（新增字段默认 0）。
 
-### P1（S2e）物化通道 `_mat_*`（~160 行）
+### P1（S2e）物化通道 `_mat_*`（~160 行）——✅ 已交付（2026-11-29）
 
 参考：`cpp_sema.py:1766-1898`（`_mat_body/_mat_stmt/_mat_expr`，逐行直译）。
 
@@ -310,6 +310,9 @@ dump + `tests/_sema_dump.py` 扩展。
 
 验收：上述语料 hoists dump 恒等（`__tmpN` 序号与顺序一致）；
 `test02/10/17/18/23` 的 hoist 段字节恒等留给 P4 验证。
+
+**P1 实测**：sema 注记差分在“双侧启用物化”下 43 PASS / 0 DIFF
+（hoists 名/次序/改写后 AST 全量比对）；ASAN 74 语料 0 崩溃。
 
 ### P2（S4a）lower 基座 + 主形态 + 骨架（~330 行）
 

@@ -318,3 +318,6 @@ check 接受/拒绝 **71/74**；ASAN 74 语料 0 崩溃；门禁 **79 套全绿*
 规划外修复 10 项（main 体丢弃/token kind 指针比较/优先级表 NULL 截断/
 多基序二次反转/ctor 名与静态分配器标志/类体链截断/NULL 基类段错误/
 多基二义漏拒/限定名切分/模板默认补全），详见计划附录 C。
+**P1 已交付（2026-11-29）**：物化通道 `_mat_body/_mat_stmt/_mat_expr`
+（cpp_sema_mat.c，227 行）双通道落 `Node.hoists`；sema 注记差分在
+双侧启用物化下仍 **43 PASS/0 DIFF**；ASAN 74 语料 0 崩溃。

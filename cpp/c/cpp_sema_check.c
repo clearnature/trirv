@@ -143,5 +143,8 @@ void sema_check_all(Sema *S, Node *tu) {
     if (tu->main_body) sema_check_stmts(S, tu->main_body, msc, 0);
     S->main_dtors = S->fn_dtors;
     S->cur_method = NULL;
+    /* P1 物化阶段（Python check 1006-1022 顺序） */
+    S->tmpn = 0;
+    sema_mat_run(S, tu);
     (void)sema_find_static_owner;
 }

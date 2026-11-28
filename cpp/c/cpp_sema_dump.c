@@ -54,6 +54,7 @@ static char bind_c(int b) {
 
 static void dump_expr(Node *e, int d);
 static void dump_stmt(Node *s, int d);
+static void ind(int d);
 static void dump_chain(Node *s, int d) {
     for (; s; s = s->next) dump_stmt(s, d);
 }
@@ -128,6 +129,10 @@ static void dump_expr(Node *e, int d) {
 
 static void dump_stmt(Node *s, int d) {
     if (!s) return;
+    for (Node *hh = s->hoists; hh; hh = hh->next) {
+        ind(d);
+        printf("H %s k=%d\n", hh->s, hh->a ? (int)hh->a->k : -1);
+    }
     head("S", s, d);
     printf(" k=%d ty=%s", (int)s->k, ty_s(s->ty));
     switch (s->k) {

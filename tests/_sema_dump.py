@@ -14,11 +14,6 @@ from cpp_parser import (parse, Num, StrLit, Id, This, Member, MethodCall,  # noq
                         BlockStmt, Throw, Try, DeleteStmt, ParseError)
 from cpp_sema import Sema, SemaError  # noqa: E402
 
-# P0：物化阶段（P1）前先关掉，保证两侧 AST 形态可比
-Sema._mat_body = lambda self, body: None
-Sema._mat_stmt = lambda self, s: None
-Sema._mat_expr = lambda self, e, h: None
-
 KIND = {
     "Num": 0, "StrLit": 1, "Id": 2, "This": 3, "Member": 4, "MethodCall": 5,
     "FreeCall": 6, "New": 7, "DeleteStmt": 8, "CopyInit": 9, "NamedCast": 10,
@@ -123,6 +118,8 @@ def dump_chain(ss, d):
 
 def dump_stmt(s, d):
     ind = "  " * d
+    for (tn, ee) in (getattr(s, "hoists", None) or []):
+        print(f"{ind}H {tn} k={KIND[type(ee).__name__]}")
     print(f"{ind}S k={KIND[type(s).__name__]} ty={ty_s(g(s, 'ty'))}", end="")
     if isinstance(s, VarDecl):
         print(f" name={s.name}")

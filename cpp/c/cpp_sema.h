@@ -94,5 +94,6 @@ void sema_rewrite_this(Sema *S, Node *body, const char *cls_key);
 Scope *sema_scope_new(Scope *parent);
 int sema_class_size(Sema *S, const char *ckey);            /* tryte 单位（G2） */
 int sema_is_copy_ctor(Node *ctor, const char *ckey);       /* 单参 const Own& */
+void sema_mat_run(Sema *S, Node *tu);                      /* P1：物化通道 */
 
 #endif /* CPP_SEMA_H */
