@@ -91,7 +91,7 @@ def make_trv(prog):
     return d
 
 def run_py(prog, steps):
-    vm = VM(prog); vm.run(max_steps=steps); return bytes(vm.output)
+    vm = VM(prog, mem_size=MEMSZ); vm.run(max_steps=steps); return bytes(vm.output)
 
 def run_c(prog):
     with tempfile.NamedTemporaryFile(suffix=".trv", delete=False) as f:

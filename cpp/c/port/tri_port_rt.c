@@ -15,11 +15,13 @@
 #include <ctype.h>
 
 int openat(int dirfd, const char *path, int flags, int mode);
+int write8(int fd, const void *buf, int n_octets);
 
 struct __TRI_FILE {
     int fd;
     int eof;
     int err;
+    int binary;      /* 0.1.20：octet 通道（"wb"/"rb" 的 b） */
 };
 
 static int fd_of(FILE *f) {
@@ -27,6 +29,11 @@ static int fd_of(FILE *f) {
     if (f == (FILE *)1) return 1;
     if (f == (FILE *)2) return 2;
     return f->fd;
+}
+
+static int file_binary(FILE *f) {
+    if (!f || f == (FILE *)0 || f == (FILE *)1 || f == (FILE *)2) return 0;
+    return f->binary;
 }
 
 /* ---------------- stdio ---------------- */
@@ -41,6 +48,7 @@ FILE *fopen(const char *path, const char *mode) {
     FILE *f = (FILE *)malloc(sizeof(struct __TRI_FILE));
     if (!f) { close(fd); return NULL; }
     f->fd = fd; f->eof = 0; f->err = 0;
+    f->binary = strchr(mode, 'b') != NULL;
     return f;
 }
 
@@ -73,6 +81,24 @@ int fwrite(const void *p, int size, int n, FILE *f) {
     int total = size * n;
     const char *q = (const char *)p;
     int put = 0;
+    if (file_binary(f)) {
+        /* octet 通道：guest char 只能装 0..242，243..255 必须按
+         * [lo=o%243, hi=o/243] 两 tryte 交给 write8 解码。 */
+        char pairs[1024];
+        while (put < total) {
+            int chunk = total - put;
+            if (chunk > 512) chunk = 512;
+            for (int i = 0; i < chunk; i++) {
+                unsigned c = (unsigned)(unsigned char)q[put + i];
+                pairs[2 * i] = (char)(c % 243);
+                pairs[2 * i + 1] = (char)((c / 243) % 3);
+            }
+            int r = write8(fd_of(f), pairs, chunk);
+            if (r <= 0) { f->err = 1; break; }
+            put += r;
+        }
+        return put / size;
+    }
     while (put < total) {
         int r = write(fd_of(f), q + put, total - put);
         if (r <= 0) { f->err = 1; break; }
@@ -113,6 +139,14 @@ char *fgets(char *buf, int n, FILE *f) {
 }
 
 int fputc(int c, FILE *f) {
+    if (file_binary(f)) {
+        char pair[2];
+        if (c < 0 || c > 255) return -1;
+        pair[0] = (char)(c % 243);
+        pair[1] = (char)((c / 243) % 3);
+        if (write8(fd_of(f), pair, 1) != 1) { f->err = 1; return -1; }
+        return c;
+    }
     char ch = (char)c;
     return fwrite(&ch, 1, 1, f) == 1 ? c : -1;
 }
@@ -177,10 +211,15 @@ int vsnprintf(char *buf, int n, const char *fmt, va_list ap) {
     while (*fmt) {
         if (*fmt != '%') { emit_ch(buf, n, &pos, *fmt++); continue; }
         fmt++;
-        int zero = 0, width = 0;
+        int zero = 0, width = 0, prec = -1;
         if (*fmt == '-') fmt++;
         if (*fmt == '0') { zero = 1; fmt++; }
         while (*fmt >= '0' && *fmt <= '9') { width = width * 10 + (*fmt - '0'); fmt++; }
+        if (*fmt == '.') {
+            fmt++;
+            if (*fmt == '*') { fmt++; prec = va_arg(ap, int); }
+            else { prec = 0; while (*fmt >= '0' && *fmt <= '9') { prec = prec * 10 + (*fmt - '0'); fmt++; } }
+        }
         while (*fmt == 'l' || *fmt == 'z' || *fmt == 'h') fmt++;
         char spec = *fmt;
         if (spec) fmt++;
@@ -188,6 +227,7 @@ int vsnprintf(char *buf, int n, const char *fmt, va_list ap) {
             char *s = va_arg(ap, char *);
             if (!s) s = "(null)";
             int len = strlen(s);
+            if (prec >= 0 && len > prec) len = prec;
             if (width > len) emit_pad(buf, n, &pos, ' ', width - len);
             for (int i = 0; i < len; i++) emit_ch(buf, n, &pos, s[i]);
         } else if (spec == 'c') {

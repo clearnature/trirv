@@ -56,6 +56,19 @@ CASES = [
                       "int main(void){return g();}\n", 6),
     ("static_2d", "static char b[2][3];\n"
                   "int main(void){b[1][2]=7;return b[1][2];}\n", 7),
+    # 0.1.20：p++/p-- 必须按 pointee 大小缩放（曾直接 +1，typedef struct 表
+    # 遍历每次都错位 → find_inst 全 miss，自举汇编器 8/8 条指令 unknown）
+    ("ptr_postinc_struct",
+     "typedef struct { const char *n; int op; } E;\n"
+     "static E T[] = {{\"A\",1},{\"B\",2},{\"C\",3},{0,0}};\n"
+     "int main(void){ E *p=T; p++; p++; if(p->op!=3) return 9; p--; return p->op; }\n", 2),
+    ("ptr_postinc_int",
+     "int main(void){ int a[3]; a[0]=4; a[1]=5; a[2]=6; int *p=a; p++; p++; return *p; }\n", 6),
+    # 0.1.20：全局负初值必须编成 3^45-1 全 2（曾因 enc_word 直接 /243 截断，
+    # -1 变成 {242,0,...}，static int x=-1; x<0 为假）
+    ("global_neg_init",
+     "static int x = -1;\n"
+     "int main(void){ if(x < 0) return 7; return 9; }\n", 7),
 ]
 
 

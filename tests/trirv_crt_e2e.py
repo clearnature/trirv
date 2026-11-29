@@ -50,7 +50,7 @@ def compile_trv(src):
 
 def run_py(src, argv=None, stdin=b"", max_steps=50000):
     prog, mem = compile_trv(src)
-    c = vm.VM(prog, mem_init=mem, stdin=stdin, argv=argv or []).run(max_steps=max_steps)
+    c = vm.VM(prog, mem_init=mem, stdin=stdin, argv=argv or [], mem_size=vm.MEMSZ).run(max_steps=max_steps)
     return c.exit_code, bytes(c.output)
 
 
@@ -192,12 +192,12 @@ if _os.path.exists(CVM):
     r = subprocess.run([CVM, "-o", "0", tf, "--", "a", "b", "c"], capture_output=True)
     cvm_argc_bytes = r.stdout
     prog, mem = compile_trv(src)
-    p = vm.VM(prog, mem_init=mem, argv=["x", "a", "b", "c"])
+    p = vm.VM(prog, mem_init=mem, argv=["x", "a", "b", "c"], mem_size=vm.MEMSZ)
     py_argc_bytes = bytes(p.mem[0:9])
     check("ABI/零页argc一致", list(cvm_argc_bytes), list(py_argc_bytes))
     r = subprocess.run([CVM, "-o", "9", tf, "--", "a", "b", "c"], capture_output=True)
     check("ABI/零页argv一致",
-          list(r.stdout), list(bytes(vm.VM(prog, mem_init=mem, argv=["x", "a", "b", "c"]).mem[9:18])))
+          list(r.stdout), list(bytes(vm.VM(prog, mem_init=mem, argv=["x", "a", "b", "c"], mem_size=vm.MEMSZ).mem[9:18])))
     os.unlink(cf)
     os.unlink(tf)
 else:

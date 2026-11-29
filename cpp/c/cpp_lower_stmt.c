@@ -140,6 +140,8 @@ static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
         if (ci && ci->dtor) fs_push_dtor(c, s->s2, ci->key);
         char *cp = (c->tryd == 0 && c->eh_flag && !c->eh_suppress)
             ? lo_printf(" if (__ex_active) { %s }", l_eh_ret(c)) : "";
+        if (l_ctor_hoisted(s->s2))
+            return lo_printf("%s%s", call, cp);
         return lo_printf("struct %s %s; %s%s", cf, s->s2, call, cp);
     }
     case NK_EXPRSTMT: {

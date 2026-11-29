@@ -28,7 +28,7 @@
 /* ---------------- ISA 常量 ---------------- */
 #define XLEN 45
 #define NREG 32   /* 4-trit 寄存器字段 (0..31)，对齐 RISC-V x0-x31 */
-#define MEMSZ (1u << 20)
+#define MEMSZ (64u << 20)
 /* ---- T11 AMP：共享页窗口 + 邮箱参数（与 vm/trirv_vm.py 逐常量一致）----
  * 共享窗在地址空间顶部，guest 以保留符号 __amp_shared 引用；
  * 调度 = 单步协作轮转 + 步间窗口同步（顺序一致性由调度器保证）。 */
@@ -831,7 +831,10 @@ static int syscall_vm(VM *v,__int128_t oldpc){
             v->stdin_pos+=n;ret=(__int128_t)n;
         } else ret=0;
     } else if(num==SYS_WRITE8){
-        /* a0=fd(1=stdout,2=stderr) a1=tryte缓冲地址 a2=octet数；[lo,hi] 解 1 octet */
+        /* a0=fd(1=stdout,2=stderr,>=3 vdisk 文件) a1=tryte缓冲地址
+         * a2=octet数；每 2 tryte [lo,hi] 解 1 octet。
+         * 0.1.20：fd>=3 允许写文件（TRV 容器头部 243..255 的 octet 必须
+         * 经此通道落到宿主文件；路径仍来自沙箱 openat，未扩大访问面）。 */
         if(a2<0) ret=E_INVAL;
         else if((a0==1||a0==2)&&a1>=0&&a1+2*a2<=MEMSZ){
             for(__int128_t i=0;i<a2;i++){
@@ -839,6 +842,21 @@ static int syscall_vm(VM *v,__int128_t oldpc){
                 vm_out(v,(uint8_t)(lo+243*hi));      /* hi∈{0,1}：合法视图要求，越界值截断 */
             }
             ret=a2;
+        } else if(a0>=3&&a1>=0&&a1+2*a2<=MEMSZ){
+            uint8_t tmp[512];
+            __int128_t done=0;
+            while(done<a2){
+                int chunk=(a2-done>512)?512:(int)(a2-done);
+                for(int i=0;i<chunk;i++){
+                    uint32_t lo=v->mem_ref[a1+2*(done+i)]%243;
+                    uint32_t hi=v->mem_ref[a1+2*(done+i)+1]%243;
+                    tmp[i]=(uint8_t)(lo+243*hi);
+                }
+                ssize_t got=write((int)a0,tmp,(size_t)chunk);
+                if(got<=0){ ret=done?done:-5; break; }
+                done+=got;
+            }
+            if(done==a2) ret=a2;
         } else ret=E_BADF;
     } else if(num==SYS_COREID){
         ret=v->core_id;                                     /* 单实例（amp=NULL）恒 0 */
@@ -1515,7 +1533,7 @@ static void vm_init_ex(VM *v,Inst *prog,int n,uint8_t *segmem,uint8_t *stdin_dat
     v->shared=shared_mem?1:0; v->sync=sync;
     v->prog=prog;v->nprog=n;v->reg[2]=262144;
     if(!shared_mem) memcpy(v->mem_ref,segmem,MEMSZ);  /* 共享镜像已由调用方初始化一次，避免逐核清零 */
-    v->heap_base=1<<19;v->brk_ptr=v->heap_base;v->mmap_ptr=(1<<20)-(1<<16);
+    v->heap_base=1<<19;v->brk_ptr=v->heap_base;v->mmap_ptr=MEMSZ-(1<<16);
     v->clock_sec=0;v->clock_nsec=0;v->rng_state=0x12345678;v->next_fd=3;
     v->priv=3;v->irq_timer=0;memset(v->csr,0,sizeof(v->csr));   /* Zicsr: 复位 M 态, CSR 清零 */
     v->lr_addr=-1;v->lr_valid=0;v->lr_version=0;                /* A 扩展保留集复位 */
@@ -1561,17 +1579,21 @@ static void vm_init(VM *v,Inst *prog,int n,uint8_t *segmem,uint8_t *stdin_data,s
 }
 
 /* ---------------- CLI ---------------- */
-static void usage(const char *p){fprintf(stderr,"用法: %s [-n 次数] [-t 线程数] [-s] [-o 地址] <prog.trv> [stdin文件] [-- guest参数...]\n"
+static void usage(const char *p){fprintf(stderr,"用法: %s [-n 次数] [-t 线程数] [-m 步数] [-s] [-o 地址] <prog.trv> [stdin文件] [-- guest参数...]\n"
     "  -s  共享内存 SMP 模式：所有实例共享同一内存与原子锁\n"
     "  -a  AMP 模式：N 实例各持私有内存 + mailbox/共享窗，单步轮转调度\n"
+    "  -m  最大执行步数（默认 50000000）\n"
     "  -o  运行后把该 tryte 地址的 8-tryte word 以 9 字节写到 stdout\n"
     "  --  之后的参数作为 guest 程序的 argv（argv[0]=.trv 路径）\n",p);}
 int main(int argc,char**argv){
     init_consts();init_trit_tab();
     int repeat=1,nthreads=0,argi=1,shared=0,amp_mode=0,outaddr=-1;
+    long max_steps=50000000;
     while(argi<argc&&argv[argi][0]=='-'){
         if(!strcmp(argv[argi],"-n")){repeat=atoi(argv[++argi]);argi++;
             if(repeat<1){fprintf(stderr,"-n 必须 ≥1\n");return 1;}}
+        else if(!strcmp(argv[argi],"-m")){max_steps=atol(argv[++argi]);argi++;
+            if(max_steps<1){fprintf(stderr,"-m 必须 ≥1\n");return 1;}}
         else if(!strcmp(argv[argi],"-t")){nthreads=atoi(argv[++argi]);argi++;
             if(nthreads<0){fprintf(stderr,"-t 必须 ≥0\n");return 1;}}
         else if(!strcmp(argv[argi],"-s")){shared=1;argi++;}
@@ -1671,9 +1693,9 @@ int main(int argc,char**argv){
         vm_init_ex(&vms[r],prog,nprog,shared_mem?shared_mem:segmem,stdin_data,stdin_len,shared_mem,&sync,gargc,gargv);
         vm_attach_offs(&vms[r],offs,nprog);
 #ifdef TRIRV_SWITCH
-        vm_run(&vms[r],50000000);
+        vm_run(&vms[r],max_steps);
 #else
-        vm_run_cg(&vms[r],50000000);
+        vm_run_cg(&vms[r],max_steps);
 #endif
     }
     clock_gettime(CLOCK_MONOTONIC,&t1);
@@ -1685,8 +1707,13 @@ int main(int argc,char**argv){
     long total_steps=0;for(int r=0;r<repeat;r++)total_steps+=vms[r].steps;
     fprintf(stderr,"\n[TriRV C VM] 实例=%d 指令=%d 步数=%ld 时间=%.4fs 吞吐=%.2f MIPS exit=%lld halted=%d shared=%d\n",
             repeat,nprog,total_steps,sec,sec>0?total_steps/sec/1e6:0,(long long)vms[0].exit_code,vms[0].halted,shared);
-    if(!vms[0].halted)
+    if(!vms[0].halted){
         fprintf(stderr,"[TriRV] 警告: 步数耗尽未停机（halted=0）——死循环或步数不足\n");
+        /* 未停机 ≠ 成功：返回 124（timeout 惯例）。曾返回 exit_code（通常 0），
+           调用方/门禁会把死循环误判为通过（stage2 步数耗尽实证）。 */
+        if(amp_mode) return 124;
+        return 124;
+    }
     if(amp_mode) return 0;    /* AMP 多实例：不传播（各核独立退出码在 stderr） */
     return (int)(vms[0].exit_code & 0xFF);
 }

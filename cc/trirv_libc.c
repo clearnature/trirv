@@ -51,6 +51,9 @@ int* malloc(int n) {
             else *(prev + 1) = nxt;
             if (sz - need >= 3) {    /* 剩余够放一个最小块则切分 */
                 rest = cur + need;
+                *cur = need;          /* 0.1.20：切分后分配块头必须改成 need。
+                                       * 旧实现保留整块 sz，free 时按 sz 合并会
+                                       * 跨过 rest 空闲块 → 链表重叠/成环。 */
                 *rest = sz - need;
                 *(rest + 1) = 0;
                 insert_free(rest);
@@ -72,6 +75,7 @@ int* malloc(int n) {
 /* 释放并与相邻空闲块合并 */
 void free(int *p) {
     int *blk; int *fh; int *prev; int *cur; int sz; int *nxt;
+    if (p == 0) return;
     blk = p - 2;
     fh = &TRI_FREE_HEAD;
     prev = 0;

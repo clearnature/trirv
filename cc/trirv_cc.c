@@ -265,8 +265,13 @@ static const char* regname(int r){
  * 原生 45-trit long（9 tryte）。0.1.20 去 tri_wide 依赖的抽象层。 */
 #ifdef __TRIRV__
 typedef long tri_wide;
+/* guest 的 45-trit 无符号容器：max = 3^45-1（全 trit 2）。
+ * 3^45 本身在 long 里会回绕成 0，故字面量溢出必须在累加前判。 */
+typedef unsigned long tri_uw;
+#define TRI_UMAX ((tri_uw)-1)
 #else
 typedef __int128 tri_wide;
+typedef unsigned __int128 tri_uw;
 #endif
 
 typedef enum { TK_EOF,TK_ID,TK_NUM,TK_STR,TK_KW,TK_OP } TokKind;
@@ -348,6 +353,7 @@ static char* pp_readfile(const char*path){
     FILE*fp=fopen(path,"r"); if(!fp) return NULL;
     fseek(fp,0,SEEK_END); long sz=ftell(fp); fseek(fp,0,SEEK_SET);
     char*buf=malloc((size_t)sz+2);
+    if(!buf){ fclose(fp); return NULL; }
     if(fread(buf,1,(size_t)sz,fp)!=(size_t)sz){ fclose(fp); free(buf); return NULL; }
     buf[sz]=0; fclose(fp); return buf;
 }
@@ -718,8 +724,10 @@ static void lex(const char*src){
         }
         Token t={0};
         if(isdigit((unsigned char)*p)){
-            /* 45-trit 字面量超出 long long：用 tri_wide 累加 */
-            tri_wide v=0; int base=10;
+            /* 45-trit 字面量超出 long long：用 tri_wide 累加。
+             * guest 的 3^45 在 long 里回绕成 0，不能先算 lim 再比较——
+             * 必须在每次乘加前用 3^45-1 做溢出预判。 */
+            tri_wide v=0; int ovf=0; int base=10;
             if(p[0]=='0'&&(p[1]=='x'||p[1]=='X')){ base=16; p+=2; }
             char*end=p; char*lit_start=p;   /* C1 报错文本锚 */
             for(;;){
@@ -729,17 +737,30 @@ static void lex(const char*src){
                 else if(ch>='a'&&ch<='f') d=ch-'a'+10;
                 else if(ch>='A'&&ch<='F') d=ch-'A'+10;
                 if(d<0||d>=base) break;
-                v=v*base+d; end++;
+#ifdef __TRIRV__
+                {   tri_uw uv=(tri_uw)v, ud=(tri_uw)d, ub=(tri_uw)base;
+                    if(uv > (TRI_UMAX - ud)/ub) ovf=1;
+                    else v=(tri_wide)(uv*ub+ud); }
+#else
+                v=v*base+d; (void)ovf;
+#endif
+                end++;
             }
             /* C 整型后缀 U/L/LL（宿主源码与自举互编都要） */
             while(*end=='u'||*end=='U'||*end=='l'||*end=='L') end++;
             {   /* 0.1.1a C1：45-trit 字值域检查（回审——超域字面量曾静默
                  * 损坏且与 tri-tcc 不一致 132 vs 255；cpp 前端 G3 已挡
                  * 直发 C 通道） */
+#ifdef __TRIRV__
+                if(ovf){ fprintf(stderr,
+                    "literal overflow: %.*s exceeds 45-trit word (3^45)\n",
+                    (int)(end-lit_start), lit_start); exit(1); }
+#else
                 tri_wide lim=1; for(int i=0;i<45;i++) lim*=3;
                 if(v>=lim){ fprintf(stderr,
                     "literal overflow: %.*s exceeds 45-trit word (3^45)\n",
                     (int)(end-lit_start), lit_start); exit(1); }
+#endif
             }
             t.kind=TK_NUM; t.num=(long long)v; t.numw=v; tok_push(t); p=end; continue;
         }
@@ -812,6 +833,9 @@ struct Node {
     int deref;          /* parse 辅助 */
     int sret_off;       /* 本调用点的 sret 返回缓冲在帧内的偏移；-1 = 不需要 */
     int argblk;         /* 0.1.18：调用嵌套深度→实参暂存块号（防嵌套调用互踩 ARG_OFF） */
+    int scope;          /* 0.1.20：块作用域 id（collect_decls 分配；0=未分配/根） */
+    int is_static;      /* 0.1.20：局部声明带 static */
+    char **dgnames;     /* 0.1.20：static 局部提升后的全局名（与 dnames 平行） */
 };
 static Node* nnew(NodeKind k){
     Node*n=calloc(1,sizeof(Node)); n->k=k; n->sret_off=-1; n->argblk=0; return n;
@@ -857,9 +881,17 @@ static void skip_attr(void){
                 if(atk(TK_EOF)) break; take(); }while(d>0); }
     }
 }
+/* parse_type 最近一次是否吃到 static。parse_decl 读它决定局部 static
+ * 是否走“提升为唯一 BSS 全局”（文件级 static 由全局路径处理，忽略此标志）。 */
+static int LAST_TYPE_STATIC;
 static char* parse_type(void){
     skip_attr();
-    while(accept("static")||accept("inline")||accept("register")){ }
+    LAST_TYPE_STATIC=0;
+    for(;;){
+        if(accept("static")){ LAST_TYPE_STATIC=1; continue; }
+        if(accept("inline")||accept("register")) continue;
+        break;
+    }
     if(!(atk(TK_KW)||atk(TK_ID))){ fprintf(stderr,"L%d: parse_type: bad token '%s'\n",cur()->line,cur()->s); exit(1); }
     while(accept("const")){ }               /* 限定符：解析后丢弃（无写保护检查） */
     while(accept("extern")){ }              /* 存储类说明符：纯引用语义（2026-11-22 A3）——
@@ -1238,12 +1270,14 @@ static int DECL_KEEP_SEMI;
 static Node* parse_decl(void){
     /* 声明: type name[=init], name[=init], ... ; */
     char*ty=parse_type();
+    int is_static=LAST_TYPE_STATIC;
     /* base = ty 去掉全部尾部 '*'：后续声明符各自的星号独立叠加
      * （int *a, *b 的 b 也是 int*；若叠加则会错成 int**） */
     char base[256]; snprintf(base,sizeof(base),"%s",ty);
     { int bl=strlen(base);
       while(bl>0&&base[bl-1]=='*') base[--bl]=0; }
     Node*n=nnew(N_DECL);
+    n->is_static=is_static;
     n->dnames=malloc(sizeof(char*)*64);
     n->dtypes=malloc(sizeof(char*)*64);
     n->dinit =malloc(sizeof(Node*)*64);
@@ -1690,7 +1724,10 @@ static void weakg_add(const char*n){
 /* T11 AMP 共享页窗口：guest 以 `int __amp_shared[N];`（N*9 ≤ 64 tryte）
  * 声明保留符号，地址固定在地址空间顶部窗口（双 VM 常量一致）。
  * 非 AMP 运行（单实例）窗口照常可读写——语义退化为普通内存。 */
-#define AMP_SHARED_BASE (((int)1<<20)-64)
+/* 0.1.20：不能用 1<<20 表示 2^20——本征方言 << 是 ×3^k。
+ * VM 内存 64 MiB（C/PyVM 同），AMP 共享窗固定地址空间顶部 64 tryte；
+ * 编译器保留符号地址必须与 vm 的 MEMSZ-64 同步。 */
+#define AMP_SHARED_BASE (67108864-64)
 #define AMP_SHARED_SZ   64
 static int amp_reserved(const char*n){ return !strcmp(n,"__amp_shared"); }
 
@@ -1726,13 +1763,20 @@ static Global* global_add(const char*name,char*ty,int size,Node*init){
     if(amp_reserved(name)) g->addr=AMP_SHARED_BASE;   /* 保留符号：地址固定，见 assign_glob_addrs */
     return g;
 }
-/* 3^45 装不进任何整型字面量，运行时算。TRV_P45V = 3^45（模数本体）。 */
-static tri_wide TRV_P45V;              /* main 里初始化为 3^45 */
-static tri_wide TRV_WT[9];             /* 权重表 3^(5b)，b=0..8（p3 是 int，这里必须 128 位） */
+/* 45-trit 字 -> 9 tryte 数据。不能用 v % 3^45 归一：guest 的 tri_wide=long
+ * 是 45-trit 有符号容器，3^45 本身会回绕成 0（stage2 在第一个数值全局
+ * PW 的 enc_word 处 SIGFPE 的根因）。逐位除 243 取余，负值按 C 截断
+ * 余数归一，等价于 45-trit 补码的低 9 位。 */
 static void enc_word(tri_wide v,unsigned char*d,int nbytes){
-    tri_wide pv = v % TRV_P45V;
-    if(pv<0) pv += TRV_P45V;              /* [0,3^45) */
-    for(int b=0;b<nbytes&&b<9;b++) d[b]=(unsigned char)((pv/TRV_WT[b])%243);
+    tri_wide vv=v;
+    for(int b=0;b<nbytes&&b<9;b++){
+        tri_wide r=vv%243;
+        if(r<0) r+=243;                 /* C 余数向零截断，负数要归一到 [0,243) */
+        d[b]=(unsigned char)r;
+        vv=(vv-r)/243;                  /* 关键：不能直接 vv/243——-1/243=0，
+                                         * 会把 -1 编成 {242,0,...} 而不是全 2
+                                         * （全局 static int x=-1; x<0 曾为假）。 */
+    }
 }
 /* 初始化表达式 -> tryte 数据。只接受编译期常量：
  *   标量/指针：整数常量（可负）；指针也可为字符串（strinit=1，地址后填）
@@ -1790,6 +1834,8 @@ static void init_encode(const char*ty,Node*init,unsigned char*d,int size,
 static void global_init_data(const char*ty,Node*init,unsigned char**out_data,
                              int size,int *strinit,char **addrsym){
     unsigned char*d=calloc(1,(size_t)size);
+    if(!d && size>0){ fprintf(stderr,"out of memory for global data (%s)\n",
+                                current_glob_name?current_glob_name:"?"); exit(2); }
     *strinit=0;
     *addrsym=NULL;
     init_encode(ty,init,d,size,strinit,addrsym);
@@ -2106,16 +2152,54 @@ static void parse_program(void){
     }
 }
 
+/* ===================== 局部 static 提升（0.1.20） =====================
+ * C 语义：函数内 static 对象是**唯一**的、零初始化/常量初始化在 main 前完成。
+ * trirv_cc 没有“函数静态区”，因此把每个声明提升为一个唯一命名的 BSS 全局：
+ *   __static_<函数名>_<序号>
+ * 声明点不再执行初始化（初值已进全局数据），名字解析仍由块作用域 LocVar
+ * 负责（可见性=块；对象=全局）。这样递归/循环/多次调用共享同一对象，
+ * 且自编译时不会退化成“每次调用重新初始化的自动变量”。 */
+static int STATIC_SEQ;
+static void hoist_static_walk(Node*n,const char*fn){
+    if(!n) return;
+    if(n->k==N_DECL && n->is_static){
+        n->dgnames=calloc(64,sizeof(char*));
+        for(int i=0;i<n->ndecls;i++){
+            char gname[256];
+            snprintf(gname,sizeof(gname),"__static_%s_%d",fn?fn:"g",STATIC_SEQ++);
+            /* 初值所有权转移给 Global；strings_walk(GLOBS[i].init) 负责字符串
+             * 地址分配。非常量初值由 global_init_data 诚实拒绝。 */
+            global_add(gname,n->dtypes[i],0,n->dinit[i]);
+            n->dgnames[i]=strdup(gname);
+            n->dinit[i]=NULL;
+        }
+    }
+    Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
+    for(int i=0;i<10;i++) hoist_static_walk(all[i],fn);
+    if(n->body) for(int i=0;i<n->nitems;i++) hoist_static_walk(n->body[i],fn);
+    if(n->args) for(int i=0;i<n->nargs;i++) hoist_static_walk(n->args[i],fn);
+    if(n->items) for(int i=0;i<n->nitems;i++) hoist_static_walk(n->items[i],fn);
+    if(n->dinit) for(int i=0;i<n->ndecls;i++) hoist_static_walk(n->dinit[i],fn);
+}
+static void hoist_static_decls(void){
+    for(int i=0;i<NFN;i++) if(FNS[i]->fbody) hoist_static_walk(FNS[i]->fbody,FNS[i]->s);
+}
+
 /* ===================== 寄存器式代码生成 =====================
  * 核心：局部标量变量静态分配到物理寄存器；表达式值在寄存器间传递。
  * 与栈式编译器（trirv_cc.py）的本质区别：不产生 SW/LW/ADDI sp 的压栈弹栈。
  */
-typedef struct { char*name; int reg; int spilled; int off; char*ty; } LocVar;
+typedef struct { char*name; int reg; int spilled; int off; char*ty;
+                 int scope; int is_static; Global*g; } LocVar;
 
 /* 输出缓冲：每条指令一行文本，最后统一汇编 */
 static char **OUT; static int NOUT, CAPOUT;
 static int LBL;
 static LocVar *LOC; static int NLOC, CAPLOC;   /* 动态：单函数局部数不设上限 */
+/* 0.1.20 块作用域：scope 树 + 当前节点。scope 0=函数根，1=形参，
+ * 2=函数体块，其后每个 N_BLOCK/N_FOR/N_SWITCH 一个子节点。
+ * 名字解析 = 沿当前节点父链可见的 LocVar（后声明者优先）。 */
+static int *SCOPE_PARENT; static int NSCOPE, CAPSCOPE, CUR_SCOPE;
 static int USEDREG[32];          /* 当前函数占用的寄存器 */
 static int SPILL_TOP;            /* 溢出区 tryte 偏移(相对 sp) */
 static char **FNRETS; static int *FNVARGS; static char **FNEYS;
@@ -2263,8 +2347,37 @@ static int tmp_alloc(void){
 }
 static int is_tmp(int r){ for(int i=0;i<NTMP;i++) if(TMPREG[i]==r) return 1; return 0; }
 
+static int scope_new(int parent){
+    GROW(SCOPE_PARENT,CAPSCOPE,NSCOPE,int);
+    SCOPE_PARENT[NSCOPE]=parent;
+    return NSCOPE++;
+}
+/* s 是否在当前节点 cur 的祖先链上（含自身）。根 0 的 parent=-1。 */
+static int scope_visible(int s,int cur){
+    while(cur>=0){ if(cur==s) return 1; if(cur==0) break; cur=SCOPE_PARENT[cur]; }
+    return 0;
+}
+/* 当前作用域可见的最后一个（最内层）同名局部 */
+static LocVar* findloc_at(const char*name,int scope){
+    for(int i=NLOC-1;i>=0;i--)
+        if(!strcmp(LOC[i].name,name)&&scope_visible(LOC[i].scope,scope)) return &LOC[i];
+    return NULL;
+}
+static LocVar* findloc_any(const char*name);
+/* 严格 C 作用域：只按当前节点祖先链可见性解析；块外引用必须由前端
+ * 生成合法 C（0.1.20 根修：cpp lowering 已提升 RAII 存储/包裹 try 块）。 */
 static LocVar* findloc(const char*name){
-    for(int i=0;i<NLOC;i++) if(!strcmp(LOC[i].name,name)) return &LOC[i];
+    return findloc_at(name,CUR_SCOPE);
+}
+/* 同一作用域内已有同名（C 非法重声明）；跨层同名是合法遮蔽 */
+static LocVar* findloc_exact(const char*name,int scope){
+    for(int i=NLOC-1;i>=0;i--)
+        if(!strcmp(LOC[i].name,name)&&LOC[i].scope==scope) return &LOC[i];
+    return NULL;
+}
+/* 链接期未定义检测用：本函数任意作用域的局部都算已知 */
+static LocVar* findloc_any(const char*name){
+    for(int i=NLOC-1;i>=0;i--) if(!strcmp(LOC[i].name,name)) return &LOC[i];
     return NULL;
 }
 /* 取一个可写的局部变量槽（必要时扩容） */
@@ -2556,6 +2669,7 @@ static int is_known_fn(const char*name){
  * - (*fp) -> 求值 fp 变量（里面是函数地址） */
 static void load_mem(int dst,int base,int off,const char*ty);   /* forward：实现在下 */
 static void load_off(int dst,int base,int off,const char*ty);   /* 任意偏移（0.1.16） */
+static void load_glob(int dst,Global*g);
 static void store_off(int src,int base,int off,const char*ty);
 static void eval_target_into(int reg,const char*callee){
     const char*p=callee;
@@ -2566,7 +2680,7 @@ static void eval_target_into(int reg,const char*callee){
         while(*q&&*q!=')'&&i<127) name[i++]=*q++;
         name[i]=0;
         LocVar*v=findloc(name);
-        if(v){ load_off(reg,8,v->off,v->ty); return; }
+        if(v){ if(v->is_static) load_glob(reg,v->g); else load_off(reg,8,v->off,v->ty); return; }
         fprintf(stderr,"UNSUPPORTED: 间接调用目标 '%s' 不是局部变量\n",name);
         exit(2);
     }
@@ -2803,6 +2917,11 @@ static int addr_of(Node*n){
             fprintf(stderr,"UNSUPPORTED: undeclared identifier '%s'\n",lv->s);
             exit(2);
         }
+        if(v->is_static){
+            int r=tacq();
+            emitf("ADDI %s, zero, &%s",regname(r),v->g->name);
+            return r;
+        }
         if(!v->spilled){
             fprintf(stderr,"UNSUPPORTED: address of register-allocated local '%s'\n",lv->s);
             exit(2);
@@ -2889,6 +3008,13 @@ static int eval(Node*n){
     }
     case N_VAR: {
         LocVar*v=findloc(n->s);
+        /* 局部 static：对象在全局区，名字仍按块作用域解析。 */
+        if(v&&v->is_static){
+            if(is_array(v->ty)||struct_find(v->ty)) return addr_of(n);
+            int r=tacq();
+            load_glob(r,v->g);
+            return r;
+        }
         /* 全局优先级：局部遮蔽全局（C 作用域规则）。
          * 数组/结构体全局：值=地址；标量/指针全局：按类型 LW/LB。 */
         if(!v){
@@ -3132,7 +3258,8 @@ static int eval(Node*n){
         if(lv->k==N_VAR){
             LocVar*l=findloc(lv->s);
             Global*gg=!l?global_find(lv->s):NULL;
-            if(gg) store_glob(v,gg);
+            if(l&&l->is_static) store_glob(v,l->g);
+            else if(gg) store_glob(v,gg);
             else if(!l){
                 /* 赋值目的未声明：store 静默丢弃比零页更隐蔽，必须报错 */
                 fprintf(stderr,"UNSUPPORTED: undeclared identifier '%s'\n",lv->s);
@@ -3156,7 +3283,9 @@ static int eval(Node*n){
         return v;
     }
     case N_POSTINC: {
-        /* 后缀：表达式值为【旧值】，副作用是 +d 写回。 */
+        /* 后缀：表达式值为【旧值】，副作用是 +d 写回。
+         * 0.1.20：指针 ++/-- 必须按 pointee 大小缩放（p++ 曾直接 +1，
+         * 指针到 typedef struct 的表遍历每次只走 1 tryte → find_inst 全 miss）。 */
         Node*lv=n->e; int d=(int)n->num;
         int oldv;
         if(lv->k==N_VAR){
@@ -3169,29 +3298,40 @@ static int eval(Node*n){
                     exit(2);
                 }
                 {
+                    int step=is_ptr(gg->ty)?d*ty_bytes(pointee(gg->ty)):d;
                     load_glob(oldv,gg);
                     int r2=tacq();
-                    emitf("ADDI %s, %s, %d",regname(r2),regname(oldv),d);
+                    emitf("ADDI %s, %s, %d",regname(r2),regname(oldv),step);
                     store_glob(r2,gg);
                     return oldv;
                 }
+            } else if(l->is_static){
+                int step=is_ptr(l->ty)?d*ty_bytes(pointee(l->ty)):d;
+                load_glob(oldv,l->g);
+                int r2=tacq();
+                emitf("ADDI %s, %s, %d",regname(r2),regname(oldv),step);
+                store_glob(r2,l->g);
+                return oldv;
             } else if(!l->spilled){
+                int step=is_ptr(l->ty)?d*ty_bytes(pointee(l->ty)):d;
                 emitf("ADDI %s, %s, 0",regname(oldv),regname(l->reg));
-                emitf("ADDI %s, %s, %d",regname(l->reg),regname(l->reg),d);
+                emitf("ADDI %s, %s, %d",regname(l->reg),regname(l->reg),step);
             } else {
+                int step=is_ptr(l->ty)?d*ty_bytes(pointee(l->ty)):d;
                 load_off(oldv,8,l->off,l->ty);
                 int r2=tacq();
-                emitf("ADDI %s, %s, %d",regname(r2),regname(oldv),d);
+                emitf("ADDI %s, %s, %d",regname(r2),regname(oldv),step);
                 store_off(r2,8,l->off,l->ty);
             }
             return oldv;
         }
         char*ty=expr_type(lv);
+        int step=is_ptr(ty)?d*ty_bytes(pointee(ty)):d;
         int pa=(lv->k==N_MEMBER||lv->k==N_INDEX||lv->k==N_DEREF)?addr_of(lv):eval(lv);
         oldv=tacq();
         load_mem(oldv,pa,0,ty);
         int r2=tacq();
-        emitf("ADDI %s, %s, %d",regname(r2),regname(oldv),d);
+        emitf("ADDI %s, %s, %d",regname(r2),regname(oldv),step);
         store_mem(r2,pa,0,ty);
         return oldv;
     }
@@ -3206,24 +3346,33 @@ static int eval(Node*n){
                     fprintf(stderr,"UNSUPPORTED: undeclared identifier '%s'\n",lv->s);
                     exit(2);
                 }
+                int step=is_ptr(gg->ty)?d*ty_bytes(pointee(gg->ty)):d;
                 load_glob(r,gg);
-                emitf("ADDI %s, %s, %d",regname(r),regname(r),d);
+                emitf("ADDI %s, %s, %d",regname(r),regname(r),step);
                 store_glob(r,gg); return r;
+            } else if(l->is_static){
+                int step=is_ptr(l->ty)?d*ty_bytes(pointee(l->ty)):d;
+                load_glob(r,l->g);
+                emitf("ADDI %s, %s, %d",regname(r),regname(r),step);
+                store_glob(r,l->g); return r;
             } else if(!l->spilled){
-                emitf("ADDI %s, %s, %d",regname(l->reg),regname(l->reg),d);
+                int step=is_ptr(l->ty)?d*ty_bytes(pointee(l->ty)):d;
+                emitf("ADDI %s, %s, %d",regname(l->reg),regname(l->reg),step);
                 if(l->reg!=r) emitf("ADDI %s, %s, 0",regname(r),regname(l->reg));
             } else {
+                int step=is_ptr(l->ty)?d*ty_bytes(pointee(l->ty)):d;
                 load_off(r,8,l->off,l->ty);
-                emitf("ADDI %s, %s, %d",regname(r),regname(r),d);
+                emitf("ADDI %s, %s, %d",regname(r),regname(r),step);
                 store_off(r,8,l->off,l->ty);
             }
             return r;
         }
         char*ty=expr_type(lv);
+        int step=is_ptr(ty)?d*ty_bytes(pointee(ty)):d;
         int pa=(lv->k==N_MEMBER||lv->k==N_INDEX||lv->k==N_DEREF)?addr_of(lv):eval(lv);
         int r=tacq();
         load_mem(r,pa,0,ty);
-        emitf("ADDI %s, %s, %d",regname(r),regname(r),d);
+        emitf("ADDI %s, %s, %d",regname(r),regname(r),step);
         store_mem(r,pa,0,ty);
         return r;
     }
@@ -3302,6 +3451,7 @@ static int eval(Node*n){
                         exit(2);
                     }
                 }
+                else if(v->is_static) load_glob(10+abase+i, v->g);
                 else if(!v->spilled&&v->reg>0){ if(v->reg!=10+abase+i) emitf("ADDI a%d, %s, 0",abase+i,regname(v->reg)); }
                 else load_off(10+abase+i, 8, v->off, v->ty);
             }
@@ -3645,13 +3795,21 @@ static void goto_check(void){
 static void gen_stmt(Node*n){
     if(!n) return;
     switch(n->k){
-    case N_BLOCK: for(int i=0;i<n->nitems;i++) gen_stmt(n->body[i]); break;
+    case N_BLOCK: {
+        int save=CUR_SCOPE;
+        if(n->scope) CUR_SCOPE=n->scope;
+        for(int i=0;i<n->nitems;i++) gen_stmt(n->body[i]);
+        CUR_SCOPE=save;
+        break;
+    }
     case N_LABEL: lbl(n->s); ngtlbl(GOTOL,n->s); break;
     case N_GOTO:  emitf("JAL zero, %s",n->s); ngtlbl(GOTOG,n->s); break;
     case N_SWITCH: {
         /* switch 生成：cond 求值 → 逐 case BEQ 跳转；无匹配跳 default/end；
          * case 体顺序生成（fall-through）；break 落 end。 */
+        int save=CUR_SCOPE;
         int cv=eval(n->cond);
+        if(n->scope) CUR_SCOPE=n->scope;   /* case 体声明属于 switch 作用域 */
         int cbase=TDN;              /* 保持 cv 存活；case 常量临时用深层槽 */
         char*end=newlbl("swend");
         GROW(LOOPEND,CAPLOOP,NLOOP,char*); LOOPEND[NLOOP]=end; NLOOP++;
@@ -3689,6 +3847,7 @@ static void gen_stmt(Node*n){
         }
         lbl(end);
         NLOOP--;
+        CUR_SCOPE=save;
         break;
     }
     case N_DECL:
@@ -3791,6 +3950,8 @@ static void gen_stmt(Node*n){
         lbl(end); break;
     }
     case N_FOR: {
+        int save=CUR_SCOPE;
+        if(n->scope) CUR_SCOPE=n->scope;   /* for-init 声明的作用域覆盖 init/cond/step/body */
         TDN=0;
         if(n->init){
             if(n->init->k==N_DECL) gen_stmt(n->init);
@@ -3808,7 +3969,9 @@ static void gen_stmt(Node*n){
             for(Node*s=n->step; s; s=s->els){ TDN=0; eval(s); TDN=0; }
         }
         NLOOP--;
-        emitf("JAL zero, %s",start); lbl(end); break;
+        emitf("JAL zero, %s",start); lbl(end);
+        CUR_SCOPE=save;
+        break;
     }
     case N_RETURN:
         TDN=0;
@@ -3842,18 +4005,30 @@ static void gen_stmt(Node*n){
     }
 }
 
-static void collect_decls(Node*n){
+static void collect_decls(Node*n,int scope){
     if(!n) return;
     switch(n->k){
     case N_DECL:
         for(int i=0;i<n->ndecls;i++){
-            /* 0.1.1c F8c 回退：同名=槽复用是扁平局部模型的**块级遮蔽
-             * 实现**（test35-38/45/time 全依赖——catch 体内 e、try 体
-             * 内 r 与外层同名）。同块重声明与跨块遮蔽在无块作用域
-             * 模型下不可区分——C 非法但方言容忍，偏差文档化（块作用
-             * 域=0.1.x+ 面）。 */
-            if(findloc(n->dnames[i])) continue;
-            LocVar*v=loc_new(); v->name=n->dnames[i]; v->ty=n->dtypes[i];
+            /* 严格 C：同一作用域内重声明非法，诚实拒绝；父链同名是合法遮蔽，
+             * 分配独立槽/类型。cpp 前端已根修为生成合法的 try 块/RAII 前导。 */
+            if(findloc_exact(n->dnames[i],scope)){
+                fprintf(stderr,"redeclaration of '%s' in same scope\n",n->dnames[i]);
+                exit(1);
+            }
+            LocVar*v=loc_new(); v->name=n->dnames[i]; v->ty=n->dtypes[i]; v->scope=scope;
+            if(n->dgnames&&n->dgnames[i]){
+                /* 0.1.20：局部 static 已提升为唯一 BSS 全局；名字解析仍按
+                 * 块作用域可见，存取走全局地址，不占帧槽/寄存器。 */
+                v->is_static=1;
+                v->g=global_find(n->dgnames[i]);
+                if(!v->g){
+                    fprintf(stderr,"internal: hoisted static '%s' missing global '%s'\n",
+                            n->dnames[i],n->dgnames[i]);
+                    exit(2);
+                }
+                continue;
+            }
             int isarr; ty_size(v->ty,&isarr);
             /* 1-tryte 整数必须落栈：赋值要按 tryte 截断（SB mod 243），读取要按符号性
              * 扩展（LB/LBU）。放在寄存器里就没有这个归一化点，signed char c=200
@@ -3862,33 +4037,49 @@ static void collect_decls(Node*n){
                        || is_char_ty(v->ty);
         }
         /* 初始化式里可能取址/调用，需要继续扫描（&x 必须把 x 赶到栈上） */
-        for(int i=0;i<n->ndecls;i++) collect_decls(n->dinit[i]);
+        for(int i=0;i<n->ndecls;i++) collect_decls(n->dinit[i],scope);
         break;
-    case N_BLOCK: for(int i=0;i<n->nitems;i++) collect_decls(n->body[i]); break;
-    case N_IF: collect_decls(n->cond);collect_decls(n->then);collect_decls(n->els); break;
-    case N_WHILE: collect_decls(n->cond);collect_decls(n->stmt); break;
-    case N_DOWHILE: collect_decls(n->cond);collect_decls(n->stmt); break;
-    case N_FOR: collect_decls(n->init);collect_decls(n->cond);collect_decls(n->step);collect_decls(n->stmt); break;
-    case N_EXPR: collect_decls(n->expr); break;
-    case N_RETURN: collect_decls(n->expr); break;
+    case N_BLOCK: {
+        int s=scope_new(scope); n->scope=s;
+        for(int i=0;i<n->nitems;i++) collect_decls(n->body[i],s);
+        break;
+    }
+    case N_IF: collect_decls(n->cond,scope);collect_decls(n->then,scope);collect_decls(n->els,scope); break;
+    case N_WHILE: collect_decls(n->cond,scope);collect_decls(n->stmt,scope); break;
+    case N_DOWHILE: collect_decls(n->cond,scope);collect_decls(n->stmt,scope); break;
+    case N_FOR: {
+        /* C99：for-init 声明的 i 属于 for 自己的作用域，循环体是子作用域 */
+        int s=scope_new(scope); n->scope=s;
+        collect_decls(n->init,s);collect_decls(n->cond,s);
+        collect_decls(n->step,s);collect_decls(n->stmt,s);
+        break;
+    }
+    case N_EXPR: collect_decls(n->expr,scope); break;
+    case N_RETURN: collect_decls(n->expr,scope); break;
     /* 取址的局部变量必须落栈：寄存器里的变量没有地址 */
     case N_ADDR:
-        if(n->e&&n->e->k==N_VAR){ LocVar*v=findloc(n->e->s); if(v) v->spilled=1; }
-        collect_decls(n->e);
+        if(n->e&&n->e->k==N_VAR){ LocVar*v=findloc_at(n->e->s,scope); if(v) v->spilled=1; }
+        collect_decls(n->e,scope);
         break;
-    case N_ASSIGN: collect_decls(n->l); collect_decls(n->r); break;
-    case N_BIN: collect_decls(n->l); collect_decls(n->r); break;
-    case N_UN: collect_decls(n->e); break;
-    case N_PREINC: collect_decls(n->e); break;
-    case N_SWITCH: collect_decls(n->cond); for(int i=0;i<n->nitems;i++) collect_decls(n->items[i]); break;
-    case N_POSTINC: collect_decls(n->e); break;
-    case N_DEREF: collect_decls(n->e); break;
-    case N_CAST: collect_decls(n->e); break;   /* *(int*)&x：取址藏在 cast 里，漏扫则 x 留寄存器 → 取址 UNSUPPORTED */
-    case N_INDEX: collect_decls(n->l); collect_decls(n->r); break;
-    case N_MEMBER: collect_decls(n->l); break;
-    case N_SIZEOF: if(n->e) collect_decls(n->e); break;
-    case N_CALL: for(int i=0;i<n->nargs;i++) collect_decls(n->args[i]); break;
-    case N_VASTART: case N_VAARG: case N_VAEND: collect_decls(n->e); break;
+    case N_ASSIGN: collect_decls(n->l,scope); collect_decls(n->r,scope); break;
+    case N_BIN: collect_decls(n->l,scope); collect_decls(n->r,scope); break;
+    case N_UN: collect_decls(n->e,scope); break;
+    case N_PREINC: collect_decls(n->e,scope); break;
+    case N_SWITCH: {
+        /* switch 体一个作用域（case 标签不另开）；控制表达式在外层求值 */
+        int s=scope_new(scope); n->scope=s;
+        collect_decls(n->cond,scope);
+        for(int i=0;i<n->nitems;i++) collect_decls(n->items[i],s);
+        break;
+    }
+    case N_POSTINC: collect_decls(n->e,scope); break;
+    case N_DEREF: collect_decls(n->e,scope); break;
+    case N_CAST: collect_decls(n->e,scope); break;   /* *(int*)&x：取址藏在 cast 里，漏扫则 x 留寄存器 → 取址 UNSUPPORTED */
+    case N_INDEX: collect_decls(n->l,scope); collect_decls(n->r,scope); break;
+    case N_MEMBER: collect_decls(n->l,scope); break;
+    case N_SIZEOF: if(n->e) collect_decls(n->e,scope); break;
+    case N_CALL: for(int i=0;i<n->nargs;i++) collect_decls(n->args[i],scope); break;
+    case N_VASTART: case N_VAARG: case N_VAEND: collect_decls(n->e,scope); break;
     default: break;
     }
 }
@@ -3950,6 +4141,8 @@ static int has_call(Node*n){
 static void gen_func(Node*f){
     NLOC=0; memset(USEDREG,0,sizeof(USEDREG)); NLOOP=0; CURFN=f->s; NFIXED=f->nparams;
     NGOTOL=NGOTOG=0;                                /* C2：per-function 标签集 */
+    /* 0.1.20：函数级作用域树。0=根，1=形参，2=函数体块，其后动态子节点。 */
+    NSCOPE=0; scope_new(-1); int pscope=scope_new(0); CUR_SCOPE=pscope;
 
     FUNC_EPILOGUE=newlbl("epi");
     int anycall=has_any_call(f->fbody);
@@ -3961,7 +4154,7 @@ static void gen_func(Node*f){
     int abase = FUNC_SRET?1:0;
     pp_set(!anycall&&!f->variadic, f->nparams);   /* 必须在寄存器分配之前定池 */
     for(int i=0;i<f->nparams;i++){
-        LocVar*v=loc_new(); v->name=f->params[i]; v->ty=f->ptypes[i];
+        LocVar*v=loc_new(); v->name=f->params[i]; v->ty=f->ptypes[i]; v->scope=pscope;
         int isarr; ty_size(v->ty,&isarr);
         /* 形参同理：char 类形参必须在入口按 tryte 归一化，故落栈后用 LB/LBU 读回。
          * struct 形参按值传：入口从 aN（= 源地址）逐字拷进本地副本，之后它就是
@@ -3975,18 +4168,20 @@ static void gen_func(Node*f){
             v->reg=10+abase+i; reg_take(v->reg);
         }
     }
-    if(f->variadic){ LocVar*vb=loc_new(); vb->name="__argbase"; vb->ty="int"; vb->spilled=1; }
+    if(f->variadic){ LocVar*vb=loc_new(); vb->name="__argbase"; vb->ty="int"; vb->spilled=1; vb->scope=pscope; }
     FUNC_SRET_LOC=-1;
-    if(FUNC_SRET){ LocVar*vb=loc_new(); vb->name="__sretptr"; vb->ty="int*"; vb->spilled=1;
+    if(FUNC_SRET){ LocVar*vb=loc_new(); vb->name="__sretptr"; vb->ty="int*"; vb->spilled=1; vb->scope=pscope;
                    FUNC_SRET_LOC=NLOC-1; }   /* 必须排在形参之后：下面按 LOC[i] 索引形参 */
-    collect_decls(f->fbody);
+    collect_decls(f->fbody,pscope);
+    CUR_SCOPE=pscope;
     /* __tint2 局部强制落槽（2026-11-23 C2 方案 A）：存取即窄化语义只在
        SW4/LW4 路径上，寄存器驻留值会绕过截断/符号扩展（x=4000000000
        寄存器驻留直比 513215599 失败实证）——与 char/struct 同款处理 */
     for(int i=0;i<NLOC;i++)
-      if(!LOC[i].spilled && (!strcmp(LOC[i].ty,"__tint2") || !strcmp(LOC[i].ty,"__tbool")))
+      if(!LOC[i].is_static && !LOC[i].spilled && (!strcmp(LOC[i].ty,"__tint2") || !strcmp(LOC[i].ty,"__tbool")))
         LOC[i].spilled=1;   /* 存取即窄化口径：tint2/tbool 必经 LW4|LB / SW4|SB */
     for(int i=0;i<NLOC;i++){
+        if(LOC[i].is_static) continue;                                /* 全局存储，不占帧/寄存器 */
         if(LOC[i].spilled){
             if(LOC[i].reg>0){ USEDREG[LOC[i].reg]=0; LOC[i].reg=0; }   /* 取址后已落栈，归还寄存器 */
             continue;
@@ -3995,7 +4190,7 @@ static void gen_func(Node*f){
         int r=reg_alloc_persistent();
         if(r<0) LOC[i].spilled=1; else LOC[i].reg=r;
     }
-    int spill=0; for(int i=0;i<NLOC;i++) if(LOC[i].spilled){ LOC[i].off=spill; spill+=ty_size(LOC[i].ty,NULL); }
+    int spill=0; for(int i=0;i<NLOC;i++) if(!LOC[i].is_static&&LOC[i].spilled){ LOC[i].off=spill; spill+=ty_size(LOC[i].ty,NULL); }
     /* 位运算/移位不再占任何 callee-saved 工作寄存器（2026-11-22 本征直发，
        方案 A 的 s7-s11 + s2-s6/s1 抢占机制退役）——工作寄存器需求归零。 */
     /* 大常量预装到空闲的 callee-saved 寄存器（仅叶子函数：那里 s 系是空的） */
@@ -4117,17 +4312,65 @@ static void gen_func(Node*f){
 /* ===================== 汇编器：文本 -> 20-trit 机器码 ===================== */
 typedef struct { char*name; int idx; } Label;
 static Label *LABS; static int NLAB, CAPLAB;
+/* 0.1.20：标签名→LABS 下标开放寻址哈希。自举 stage2 的 assemble_all
+ * 旧实现每次分支/&符号都线性扫 7 万标签 → O(n²)，guest 5e9 步仍未
+ * 汇编完；哈希后每次 O(1)。 */
+typedef struct { int *slot; int cap; } LHash;
+static LHash LBL_H, PL_H;
+static unsigned lbl_hash(const char*s){
+    unsigned h=5381;
+    while(*s) h=h*33u+(unsigned char)*s++;
+    return h;
+}
+static void lh_build(LHash*h,Label*arr,int n){
+    int cap=16; while(cap < n*2+1) cap*=2;
+    if(cap!=h->cap){
+        free(h->slot);
+        h->slot=malloc((size_t)cap*sizeof(int));
+        if(!h->slot){ fprintf(stderr,"out of memory: label hash\n"); exit(2); }
+        h->cap=cap;
+    }
+    for(int z=0;z<cap;z++) h->slot[z]=0;
+    for(int i=0;i<n;i++){
+        unsigned k=lbl_hash(arr[i].name)%(unsigned)cap;
+        while(h->slot[k]) k=(k+1)%(unsigned)cap;
+        h->slot[k]=i+1;
+    }
+}
+static int lh_get(LHash*h,Label*arr,const char*n){
+    if(!h->cap) return -1;
+    unsigned cap=(unsigned)h->cap, k=lbl_hash(n)%cap;
+    int guard=0;
+    while(h->slot[k]){
+        if(++guard>cap+2) exit(90);           /* 哈希环：内部错误，诚实停机 */
+        int i=h->slot[k]-1;
+        if(!strcmp(arr[i].name,n)) return i;
+        k=(k+1)%cap;
+    }
+    return -1;
+}
+static void lh_put(LHash*h,Label*arr,int i){
+    if(h->cap < (i+1)*2+1){ lh_build(h,arr,i+1); return; }
+    unsigned cap=(unsigned)h->cap, k=lbl_hash(arr[i].name)%cap;
+    while(h->slot[k]){
+        if(!strcmp(arr[h->slot[k]-1].name,arr[i].name)) return;   /* 先到先得 */
+        k=(k+1)%cap;
+    }
+    h->slot[k]=i+1;
+}
 /* 0.1.16：上一轮计数标签（前向 &func 引用在当轮 LABS 尚未出现——
  * 旧实现按 7 槽保守上界，编码期实际 2 槽 → 后续标签整体偏移，
  * 跳转落到函数中间。计数期用上一轮位置即可收敛到编码布局。） */
 static Label *PLABS; static int NPLAB, CAPPLAB;
 static int prev_label(const char*n){
-    for(int i=0;i<NPLAB;i++) if(!strcmp(PLABS[i].name,n)) return PLABS[i].idx;
-    return -1;
+    int i=lh_get(&PL_H,PLABS,n);
+    return i>=0?PLABS[i].idx:-1;
 }
 static void add_label(const char*n,int idx){
     GROW(LABS,CAPLAB,NLAB,Label);
-    LABS[NLAB].name=strdup(n); LABS[NLAB].idx=idx; NLAB++;
+    LABS[NLAB].name=strdup(n); LABS[NLAB].idx=idx;
+    lh_put(&LBL_H,LABS,NLAB);
+    NLAB++;
 }
 /* 弱别名表（2026-11-22 A6 最小弱符号）：ALIAS a → b（#pragma weak a = b）。
  * 语义=名称映射：引用 a 在汇编期解析到 b 的地址；若合并符号空间另有 a 的
@@ -4146,12 +4389,16 @@ static const char*alias_follow(const char*n){
     return NULL;
 }
 static int find_label(const char*n){
-    for(int i=0;i<NLAB;i++) if(!strcmp(LABS[i].name,n)) return LABS[i].idx;
+    int i=lh_get(&LBL_H,LABS,n);
+    if(i>=0) return LABS[i].idx;
     const char*r=alias_follow(n);                       /* 弱别名链式跟随 */
-    if(r){ for(int i=0;i<NLAB;i++) if(!strcmp(LABS[i].name,r)) return LABS[i].idx; }
+    if(r){ i=lh_get(&LBL_H,LABS,r); if(i>=0) return LABS[i].idx; }
     return -1;
 }
-static int find_label_exact(const char*n){ for(int i=0;i<NLAB;i++) if(!strcmp(LABS[i].name,n)) return LABS[i].idx; return -1; }
+static int find_label_exact(const char*n){
+    int i=lh_get(&LBL_H,LABS,n);
+    return i>=0?LABS[i].idx:-1;
+}
 
 static int need_reg(void){ return 0; }
 
@@ -4177,7 +4424,17 @@ static uint32_t asm_line(const char*line,int idx){
             if(la<0){ fprintf(stderr,"[asm] unknown symbol &%s (line: %s)\n",sym,line); return 0; }
             char repl[64]; snprintf(repl,sizeof(repl),"%d",la*4);
             size_t off=(size_t)(amp-line);
-            snprintf(fixed,sizeof(fixed),"%.*s%s%s",(int)off,line,repl,amp+1+strlen(sym));
+            /* 0.1.20：不用 "%.*s"——guest 运行时 vsnprintf 曾不支持精度，
+             * 会把 (int)off 当 char* 读（stage2 汇编首轮每行数万步的根因）。
+             * 手工拼接并显式截断到 fixed 容量。 */
+            size_t cap=sizeof(fixed)-1, w=0;
+            if(off>cap) off=cap;
+            memcpy(fixed,line,off); w=off;
+            { size_t rl=strlen(repl); if(w+rl>cap) rl=cap-w;
+              memcpy(fixed+w,repl,rl); w+=rl; }
+            { const char*tail=amp+1+strlen(sym); size_t tl=strlen(tail);
+              if(w+tl>cap) tl=cap-w; memcpy(fixed+w,tail,tl); w+=tl; }
+            fixed[w]=0;
             line=fixed;                          /* 后续切分用替换后的行 */
         }
     }
@@ -4269,8 +4526,11 @@ static uint32_t asm_line(const char*line,int idx){
         if(tc_compact() && rs2==0 && lt>=0 && tc_reg(rs1)>=0
            && imm>=-lim && imm<=lim)
           return enc_tc(!strcmp(op,"BEQ")?3:4, tc_reg(rs1), imm);
-        /* ADR-16 长分支弛豫：全宽超窗 → 反条件(funct^1 成对反转) imm=2，
-           assemble_all 在 idx+1 插 JAL zero 承担长跳（fu 0-5 相异或 1 恰好成对） */
+        /* ADR-16 长分支弛豫：全宽超窗 → 反条件 imm=2，assemble_all 在
+           idx+1 插 JAL zero 承担长跳。
+           成对反转必须用算术：本征方言的 ^ 是逐 trit XOR（1^1=2），
+           宿主 gcc 的 d->fu^1 自举后把 BNE 编成 BLT（stage2 实证）。
+           分支 funct 对：BEQ(0)↔BNE(1)、BLT(2)↔BGE(3)、BLTU(4)↔BGEU(5)。 */
         if(lt>=0 && (imm>lim || imm<-lim)){
             if(!RELAX[RELAX_CUR]){ RELAX[RELAX_CUR]=1; RELAX_HIT=1; }
             /* 坑实录（批次 8 strftime 6 分支 TRV2 实证）：RELAX_LBLV 只在首次
@@ -4278,7 +4538,8 @@ static uint32_t asm_line(const char*line,int idx){
              * 陈旧目标（差 2 槽=8 tryte，恰好跳过循环头检查 → 死循环）。
              * 每次发射都必须刷新为当前标签表取值。 */
             RELAX_LBLV[RELAX_CUR]=lt;
-            return encS(d->op,RELAX_MODE?2:imm,rs2,rs1,d->fu^1);
+            int rev = (d->fu%2) ? d->fu-1 : d->fu+1;
+            return encS(d->op,RELAX_MODE?2:imm,rs2,rs1,rev);
         }
         return encS(d->op,imm,rs2,rs1,d->fu);
     }
@@ -4487,7 +4748,9 @@ static void scan_undef_node(Node*n,int *nundef,char (*names)[64]){
             if(!known && global_find(n->s)) known=1;   /* 全局变量（函数指针表） */
             /* 扫描运行于 gen_func 之后：findloc 恰覆盖本函数形参+局部——
                fn-ptr 局部（如 int (*lp)(int)）作被调目标由此合法化 */
-            if(!known && findloc(n->s)) known=1;
+            /* 扫描运行于 gen_func 之后：本函数任意作用域的局部都算已知
+               （不能只用当前 CUR_SCOPE——块内局部在 gen_stmt 返回后已离开视野） */
+            if(!known && findloc_any(n->s)) known=1;
             if(!known && (*nundef)<60){
                 snprintf(names[*nundef],64,"%s",n->s);
                 (*nundef)++;
@@ -4655,7 +4918,10 @@ static uint32_t* assemble_all(int*pn){
             if(NPLAB>=CAPPLAB){CAPPLAB=CAPPLAB?CAPPLAB*2:16;PLABS=realloc(PLABS,sizeof(Label)*CAPPLAB);}
             PLABS[NPLAB].name=LABS[q].name; PLABS[NPLAB].idx=LABS[q].idx; NPLAB++;
         }
+        lh_build(&PL_H,PLABS,NPLAB);
         prev=idx; idx=0; NLAB=0; rounds++;
+        lh_build(&LBL_H,LABS,0);
+        lh_build(&LBL_H,LABS,0);
         for(int i=0;i<NOUT;i++){
             char line[512]; strncpy(line,OUT[i],sizeof(line)-1); line[sizeof(line)-1]=0;
             char*s=line; while(*s==' '||*s=='\t')s++;
@@ -4686,7 +4952,9 @@ static uint32_t* assemble_all(int*pn){
         for(int i=0;i<NLAB;i++) fprintf(lf,"%s %d\n",LABS[i].name,LABS[i].idx);
         fclose(lf);
     }
-    prog=calloc(idx?idx:1,sizeof(uint32_t));
+    int progcap=idx+NOUT+64;
+    prog=calloc((size_t)progcap,sizeof(uint32_t));
+    if(!prog){ fprintf(stderr,"[asm] prog alloc failed idx=%d cap=%d\n",idx,progcap); exit(3); }
     idx=0;
     for(int i=0;i<NOUT;i++){
         RELAX_CUR=i;
@@ -4704,23 +4972,29 @@ static uint32_t* assemble_all(int*pn){
             }
             if(is_lbl){
                 int e0=idx; idx = sym_emit(prog,idx,rd,v);
+                if(idx>progcap){ fprintf(stderr,"[asm] prog overflow sym idx=%d cap=%d\n",idx,progcap); exit(3); }
                 if(NSYM>=CAPSYM){CAPSYM=CAPSYM?CAPSYM*2:16;SYM_S=realloc(SYM_S,sizeof(int)*CAPSYM);SYM_E=realloc(SYM_E,sizeof(int)*CAPSYM);SYM_LBL=realloc(SYM_LBL,sizeof(int)*CAPSYM);}
                 SYM_S[NSYM]=e0; SYM_E[NSYM]=idx; SYM_LBL[NSYM]=v/4; NSYM++;
-            } else
+            } else {
                 idx = sym_emit(prog,idx,rd,v);
+                if(idx>progcap){ fprintf(stderr,"[asm] prog overflow sym idx=%d cap=%d\n",idx,progcap); exit(3); }
+            }
             continue;
         }
         if(*s){
             if(RELAX[i]){                          /* 弛豫行：反条件词 + JAL zero 长跳 */
+                if(idx+2>progcap){ fprintf(stderr,"[asm] prog overflow relax idx=%d cap=%d\n",idx,progcap); exit(3); }
                 RELAX_MODE=1;
                 prog[idx]=asm_line(s,idx); RELAX_MODE=0; idx++;
                 prog[idx]=encU(O_JAL,RELAX_LBLV[i]-idx,ZERO); idx++;
             } else {
+                if(idx+1>progcap){ fprintf(stderr,"[asm] prog overflow idx=%d cap=%d\n",idx,progcap); exit(3); }
                 prog[idx]=asm_line(s,idx); idx++;
             }
         }
     }
     if(!RELAX_HIT) break;
+    free(prog); prog=NULL;          /* 外层重迭代：上一版布局不再需要，避免堆泄漏 */
     RELAX_HIT=0;
     } /* outer：弛豫布局再迭代 */
     if(MAPF) fclose(MAPF);
@@ -4826,14 +5100,22 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
             if(nz) nseg++; }
         put_u32(f,nseg);
     }
-    for(int i=0;i<n;i++){
-        int ww=((prog[i]%243)%27>=23)?3:4;               /* 用重编后的最终词取宽 */
-        uint32_t p=1;
-        for(int j=0;j<ww;j++){
-            uint32_t t=((uint32_t)prog[i]/p)%243u;       /* 每 tryte 5 trit */
-            fputc((int)t,f);
-            p*=243u;
+    /* 0.1.20：先把整个指令流填进内存再一次 fwrite——guest stdio 无缓冲，
+     * 逐 tryte fputc 会退化成每字节一次 write 系统调用（318KB → 318k 次）。 */
+    {
+        unsigned char *stream=malloc((size_t)(off[n]?off[n]:1));
+        long long sp=0;
+        for(int i=0;i<n;i++){
+            int ww=((prog[i]%243)%27>=23)?3:4;               /* 用重编后的最终词取宽 */
+            uint32_t p=1;
+            for(int j=0;j<ww;j++){
+                uint32_t t=((uint32_t)prog[i]/p)%243u;       /* 每 tryte 5 trit */
+                stream[sp++]=(unsigned char)t;
+                p*=243u;
+            }
         }
+        fwrite(stream,1,(int)sp,f);
+        free(stream);
     }
     /* 段表（与 TRV1 同构）：字符串段 + 非零初始化全局段 */
     {
@@ -4888,12 +5170,17 @@ static int ty_is_struct_val(const char*ty){
 /* gate_check（位运算/移位工作寄存器预扫描）已于 2026-11-22 随方案 A 退役：
  * 本征直发零工作寄存器，无需按函数预扫 AST 抢占 callee-saved。 */
 
-static void put_u32(FILE*f,uint32_t v){ fputc(v&0xff,f);fputc((v>>8)&0xff,f);fputc((v>>16)&0xff,f);fputc((v>>24)&0xff,f); }
+/* 0.1.20：TRV 容器是 octet 口径；本征三进制方言里 & 是 TAND、>> 是 ÷3^k，
+ * 不能拿来做字节拆分。改为纯整数除法（宿主 32-bit / guest 45-trit 同结果）。
+ * 243..255 的 octet 由 binary stdio 的 fputc 编码成 2 tryte 写文件。 */
+static void put_u32(FILE*f,uint32_t v){
+    fputc((int)(v % 256u),f);
+    fputc((int)((v / 256u) % 256u),f);
+    fputc((int)((v / 65536u) % 256u),f);
+    fputc((int)((v / 16777216u) % 256u),f);
+}
 
 int main(int argc,char**argv){
-    { tri_wide p=1; for(int i=0;i<45;i++) p*=3; TRV_P45V=p;   /* 3^45（模数本体） */
-      { tri_wide w=1; for(int b=0;b<9;b++){ TRV_WT[b]=w; w*=243; } }  /* W[b]=3^(5b) 低->高 */
-    }
     if(argc<3){ fprintf(stderr,"usage: %s <src.c> <out.trv> [out.asm] [-l lib.c ...]\n",argv[0]); return 1; }
     /* 0.1.16：位置参数与选项顺序无关——把前两个非选项挪到 argv[1]/[2]，
      * 第三个（可选汇编 dump）挪到 argv[3]。-l/-I 及其值不参与定位。 */
@@ -4985,6 +5272,9 @@ int main(int argc,char**argv){
     /* TRVO 目标文件导入：FNS/GLOBS/STRSEG 追加（在地址分配之前，
      * 让导入的全局/字符串参与统一布局；函数汇编体在 assemble 前 append）。 */
     for(int ti=0;ti<NTVOP;ti++) tvo_import(TRVO_PATHS[ti]);
+
+    /* 0.1.20：局部 static 必须在全局地址分配之前提升为 BSS 全局 */
+    hoist_static_decls();
 
     /* 全局变量：地址分配 -> 字符串段接在其后 -> 数据生成（依赖字符串地址） */
     assign_glob_addrs();
@@ -5111,9 +5401,10 @@ int main(int argc,char**argv){
      * 必须在 asm dump / peephole / assemble_all 之前。 */
     for(int i=0;i<NTVO;i++) OUT=grow(OUT,&CAPOUT,NOUT,sizeof(char*)),OUT[NOUT++]=TVO_OUT[i];
     if(getenv("TRV_DUMP_ASM")){ for(int i=0;i<NOUT;i++) fprintf(stderr,"%s\n",OUT[i]); }
-    /* 第三个参数（可选）：把汇编文本写入文件，供统一后端/差分测试读取，
-       避免与 stderr 上的诊断信息混流。 */
-    if(argc>=4){
+    /* 第三个位置参数（可选）：把汇编文本写入文件。必须确认 argv[3] 不是
+     * 选项——`-I cpp/c/port` 会把 "-I" 放在 argv[3]，旧实现遂在 cwd
+     * 生成名为 "-I" 的 asm 垃圾文件（全量门禁多套件踩到）。 */
+    if(argc>=4 && argv[3][0]!='-'){
         FILE*af=fopen(argv[3],"w");
         if(af){ for(int i=0;i<NOUT;i++) fprintf(af,"%s\n",OUT[i]); fclose(af); }
     }

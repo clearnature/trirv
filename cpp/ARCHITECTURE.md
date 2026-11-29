@@ -385,3 +385,26 @@ VM 文件 syscall 齐备。决策：**主路线=trirv_cc 自举**（0.1.15–0.1
 补能力）；tri-tcc 仅第二编译器差分对照；去 setjmp（显式错误传播）+
 去 __int128（上限算法）+ 最小 libc 补齐。原子分解 0.1.13–0.1.20 见
 `cpp/c/SELFHOST-PLAN.md`。
+
+**0.1.20 终态（2026-11-29）**：L3 自举冒烟已闭——宿主 trirv_cc 编自身得
+stage1 TRV，VM 上的 stage1 编译样例与宿主产物逐字节一致并正确运行；
+`tests/trirv_selfhost_l3.py` 入册。收口时清掉的自举根因：
+- **块作用域**：`LocVar` 每函数扁平表（首声明赢）→ scope 树；
+  同名异型 `q` 截断导致 `memcpy` 巨量循环的 0.1.20 挂死根因。
+  cpp lowering 同步根修：try 体生成独立 C 块，RAII 存储声明提升到函数
+  前导；`findloc` 作用域外回退/同块重声明容忍已删除，后端恢复严格 C；
+- **局部 static**：提取为唯一 BSS 全局（`__static_<fn>_<seq>`），
+  不再退化成自动变量；
+- **octet 容器**：`put_u32` 的 `&/>>` 是 TAND/÷3^k → 纯除法；guest
+  `fputc/fwrite` 经 `write8` 两 tryte 编码；C/PyVM `write8` 支持 fd≥3；
+- **分配器**：切分后未把分配块头改成 `need`，free 跨过 rest 合并成环；
+  `enc_word` 负数直接 `/243` 截断，全局 `-1` 编错；VM 内存 64 MiB；
+- **汇编**：标签线性查找 O(n²) → 哈希（注意本征方言 `&` 不是位与，
+  取模用 `%`）；指令流批量写；`asm_line` 字段复制已删除（stage2 失败
+  真因是全局负数初值 `COMPACT_MODE=-1` 编错，不是活动指针）。
+- **长分支弛豫反条件**：`d->fu^1` 依赖二进制 XOR，但本征方言 `^` 是
+  逐 trit XOR（1⊕1=2）。宿主 gcc 编出的 stage1 行为正确，自举后的
+  stage2 把 14 条弛豫 BNE 编成 BLT → `putf` 越界。改为算术成对反转
+  （偶数 +1 / 奇数 −1）后，stage1 与 stage2 **逐字节固定点一致**
+  （339659 B / 76524 指令），stage2 编 t42 与宿主逐字节一致。
+- tri-tcc 第二列对照、guest 二进制读顺延 0.1.21。

@@ -125,21 +125,36 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 - VM tricpp 转译 46 正例：与 L0 产物逐字节恒等 + 退出码一致；
   28 反例类/码一致；tri-tcc 构建的同源 tricpp 产物作第二列对照。
 - 验收：trirv_cc 路 46/46 + 74/74；tri-tcc 对照同样全绿（或记录差异）。
-### 0.1.20 L3 C 编译器自举收口——◐ WIP（自编译到汇编，未完成）
-- 目标改为 **trirv_cc 自编译**：trirv_cc 编译自身 4581 行源码 →
-  自举 TRV；在 VM 上运行自举编译器编译样例并与宿主产物行为对照。
+### 0.1.20 L3 C 编译器自举收口——✅ 已交付（2026-11-29）
+- 目标：**trirv_cc 自编译**：trirv_cc 编译自身源码 → 自举 TRV；
+  在 VM 上运行自举编译器编译样例，并与宿主产物逐字节/行为对照。
 - tricpp 是 C++ 前端，不承担 C 编译器自举；cpp 前端自举在 L2 已完成。
-- tri-tcc 自编译作为第二编译器独立证明（0.1.21+），不混入本版。
-- 若成本过高，顺延 0.1.21+，不改变主路线。
-- **WIP 实测（2026-11-29）**：`tri_wide` 抽象（宿主 __int128 /
-  guest 45-trit long）去掉自举源 __int128 阻断；整型后缀 U/L/LL、
-  `sizeof(long long)`、`(*p)[N]` 形参、switch >64 项动态化、guest
-  getenv/sscanf/strncpy/fgetc/fgets/atol；栈基 64K→256K（自举数据 126K）。
-  host trirv_cc 编自身已过解析/代码生成到汇编；IMM7 长分支问题
-  定位为计数期未标记弛豫 + 前向标签无上一轮回退，修复后**自编译
-  成功产出 71,952 指令 / 318KB 的 trirv_cc.trv**。但 VM 运行自编译
-  产物在内存拷贝处挂死（50M 步耗尽的诊断：计数 -1 被当无符号巨值），
-  0.1.20 运行面未闭，不宣称完成。L1/L2 与 46/74 反例仍全绿。
+- **20a 块作用域（根修）**：`LocVar.scope` + Node scope 树（函数/形参/
+  块/for/switch 作用域）；同名异型/同型/兄弟块/for/switch/形参遮蔽契约
+  `tests/trirv_cc_scope.py` **10/10**；`p++/p--` 按 pointee 缩放。
+  cpp lowering 同步根修：try 体生成独立 C 块，RAII 存储声明提升到函数
+  前导（dtor 仍函数级粒度），Python/C 双实现逐字节一致；
+  `findloc` 作用域外回退与同块重声明容忍已删除，后端恢复严格 C。
+- **20b 局部 static**：`parse_type` 保留 static 标志，声明提升为唯一
+  BSS 全局 `__static_<fn>_<seq>`；零初始化/常量初值/递归共享/兄弟块独立
+  `tests/trirv_cc_static.py` **8/8**；`enc_word` 负数地板除修正
+  （全局 `static int x=-1; x<0` 曾为假）。
+- **20c octet 容器**：`put_u32` 纯整数除法拆分；guest binary stdio
+  （`fputc/fwrite` 经 `[lo,hi]` + `write8`）；C/PyVM `write8` 支持 fd≥3；
+  TRV2 指令流批量 `fwrite`；VM 内存 64 MiB。
+  `tests/trirv_cc_binout.py` **4/4**（C VM + PyVM，0..255 octet）。
+- **20d L3 门禁**：宿主 gcc 构建 stage0 → 编译自身得 stage1
+  （76K 指令级 TRV）→ VM 上编译样例与宿主**逐字节一致**、运行 exit 正确、
+  坏语法拒绝；`tests/trirv_selfhost_l3.py` 入册（慢套件）。
+- **固定点（已达成）**：stage1 编译自身得 stage2，两者**逐字节一致**
+  （339659 B / 76524 指令，20.79e9 步、halted=1）；stage2 再编 t42 与
+  宿主逐字节一致。根因是长分支弛豫的反条件 `d->fu^1`：宿主 gcc 的 `^`
+  是二进制 XOR，本征方言的 `^` 是逐 trit XOR（1⊕1=2），自举后 14 条
+  弛豫 BNE 被编成 BLT。改为算术成对反转（偶 +1 / 奇 −1）后固定点收敛。
+- **顺延**：tri-tcc 第二列对照；guest 二进制读；重复 RAII 对象名的
+  前导声明（当前显式拒绝）。`asm_line` 字段复制（dfmt/dop/dfu/df2）
+  已删除——真实根因是全局负初值 `COMPACT_MODE=-1` 的 `enc_word`
+  负数编码，与跨调用活动指针无关。
 
 ## 5. 原子任务分解（0.1.14–0.1.20，可执行粒度）
 
@@ -213,13 +228,17 @@ ifdef/ifndef/#if/undef、相对/include/-I/头保护/缺失头/字符串内不�
 - **19e 套件**：`tests/trirv_selfhost_e2e.py` 入册门禁。
 - 验收：trirv_cc 路 46/46 + 74/74；tri-tcc 对照同口径。
 
-### 0.1.20 L3 C 编译器自举（依赖 19；可顺延 0.1.21+）——◐ WIP
-- **20a 自编译尝试**：trirv_cc（宿主）编译 cc/trirv_cc.c（4581 行）
-  → 自举 TRV；红项归入 15/16 能力面。
-- **20b 自举编译器冒烟**：VM 上自举 trirv_cc 编译 test01 C 源，
-  产物与宿主 trirv_cc 产物语义/exit 对照。
-- **20c 固定点（可选）**：自举编译器再编译自身；不稳定则明确顺延。
-- 验收：20a/20b 通过；固定点失败不算 0.1.20 失败（顺延项）。
+### 0.1.20 L3 C 编译器自举（依赖 19）——✅ 已交付（2026-11-29）
+- **20a 自编译**：trirv_cc（宿主）编译 cc/trirv_cc.c → stage1 TRV
+  （76K 指令级）；宿主/guest 编译器语言面已齐（块作用域/局部 static/
+  octet 容器）。
+- **20b 自举编译器冒烟**：VM 上 stage1 编译样例，产物与宿主 trirv_cc
+  **逐字节一致**，VM 运行 exit 正确；缺文件/坏语法诚实拒绝。
+- **20c 固定点**：stage1/stage2 逐字节一致（339659 B / 76524 指令）；
+  stage2 编 t42 与宿主一致。`TRV_L3_STAGE2=1` 走「VM 里 stage1 编
+  stage2」的真实两代路径（步数上限 60e9，halted=1 才验收）。
+- 验收：20a/20b 通过；`tests/trirv_selfhost_l3.py` 入册（普通门禁
+  跑 stage1；`TRV_L3_STAGE2=1` 跑固定点诊断）。
 
 ## 6. 风险
 

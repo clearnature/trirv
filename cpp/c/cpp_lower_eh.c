@@ -133,8 +133,10 @@ static char *try_stmt(Node *s, LowerCtx *c, int is_const) {
     }
     if (c->terminate && c->tryd == 0)
         chain = lo_printf("%s else { return 134; }", chain);
-    return parts[0] ? lo_printf("%sif (__ex_active) { %s }", parts, chain)
-                    : lo_printf("if (__ex_active) { %s }", chain);
+    /* 0.1.20 根修：try 体生成独立 C 块，块内声明不再平铺到函数级。 */
+    return parts[0]
+        ? lo_printf("{ %s }if (__ex_active) { %s }", parts, chain)
+        : lo_printf("{ }if (__ex_active) { %s }", chain);
 }
 
 char *l_stmt_eh(Node *s, LowerCtx *c, int is_const) {

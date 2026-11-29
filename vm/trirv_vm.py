@@ -58,7 +58,8 @@ SYS_MRECVW       = 5013                # ADR-23①：阻塞收（空邮箱挂起
 SYS_MIPI         = 5014                # ADR-23①：核间中断（CLINT MSIP 模型）
 # AMP 共享页窗口：地址空间顶部固定 64 tryte（与 C VM 逐常量一致）。
 # 调度 = 单步协作轮转 + 步间窗口同步（顺序一致性由调度器保证）。
-AMP_SHARED_BASE  = (1 << 20) - 64
+MEMSZ = 1 << 26                         # 64 MB：自举 stage2 的 AST/代码生成峰值
+AMP_SHARED_BASE  = MEMSZ - 64
 AMP_SHARED_SZ    = 64
 AMP_MBOX_SLOTS   = 8
 AMP_MSG_MAX      = 64
@@ -90,7 +91,13 @@ class StreamProg(list):
 class VM:
     WORD_TRYTES = 9                    # int = 45 trit = 9 tryte（每 tryte 5 trit）
 
-    def __init__(self, program, mem_init=None, stdin=b"", argv=None, core_id=0, amp=None):
+    def __init__(self, program, mem_init=None, stdin=b"", argv=None, core_id=0, amp=None,
+                 mem_size=None):
+        # 非 AMP 的参考 PyVM 默认 4 MiB（测试小程序快；地址 >4MiB 的差分
+        # 套件显式传 mem_size=MEMSZ）。AMP 共享窗必须用全局 64 MiB。
+        if mem_size is None:
+            mem_size = MEMSZ if amp is not None else (1 << 22)
+        self.mem_size = mem_size
         self.regs = [0] * isa.NREG
         # --- T11 AMP：核号 + 邮箱/共享窗枢纽（单实例 core_id=0, amp=None）---
         self.core_id = core_id
@@ -110,7 +117,7 @@ class VM:
             # 传入 trytes，不走这里——init 时 packed 仍为 False）
             self.imem_offs = isa.stream_offsets(isa.pack_stream(self.imem))
         # 统一内存：tryte 编址，每格存 1 tryte(0..242)；bytearray 容量足够
-        self.mem = bytearray(1 << 20)
+        self.mem = bytearray(mem_size)
         if mem_init:
             for addr, data in mem_init.items():
                 for k, ch in enumerate(data):
@@ -130,7 +137,7 @@ class VM:
         self.pid = 1                          # getpid() 返回值（单进程 VM）
         self.tid = 1                          # gettid() / set_tid_address()
         self.clear_tid_addr = 0               # set_tid_address 记录的清除地址
-        self.mmap_ptr = (1 << 20) - (1 << 16) # mmap 区域从高位向下分配，与 brk 反向
+        self.mmap_ptr = mem_size - (1 << 16) # mmap 区域从高位向下分配，与 brk 反向
         self.clock_ns = 0                     # clock_gettime 单调时钟（每次 +1ms）
         self.rng_state = 0x12345678           # getrandom 确定性 PRNG 状态
         self.open_files = {}                  # fd -> 名称（openat 分配）
@@ -420,13 +427,30 @@ class VM:
                 ret = 0
         elif num == SYS_WRITE8:
             # write8(fd, buf, n_octets)：每 2 tryte [lo,hi] 解 1 octet
-            if a0 in (1, 2) and 0 <= a1 and a1 + 2 * a2 <= len(self.mem):
+            # 0.1.20：fd>=3 = sandbox 文件（TRV 容器 octet 落盘）
+            if a2 >= 0 and a0 in (1, 2) and 0 <= a1 and a1 + 2 * a2 <= len(self.mem):
                 for i in range(a2):
                     lo = self.mem[a1 + 2 * i] % 243
                     hi = self.mem[a1 + 2 * i + 1] % 243
                     o = lo + 243 * hi
                     self.output.append(o & 0xFF)   # 视图契约：非法 hi 截断到 octet
                 ret = a2
+            elif a2 >= 0 and a0 >= 3 and 0 <= a1 and a1 + 2 * a2 <= len(self.mem):
+                data = bytearray(a2)
+                for i in range(a2):
+                    lo = self.mem[a1 + 2 * i] % 243
+                    hi = self.mem[a1 + 2 * i + 1] % 243
+                    data[i] = (lo + 243 * hi) & 0xFF
+                off = 0
+                try:
+                    while off < a2:
+                        got = os.write(a0, bytes(data[off:]))
+                        if got <= 0:
+                            break
+                        off += got
+                    ret = off
+                except OSError:
+                    ret = off if off else -5
             else:
                 ret = -9               # E_BADF
         elif num == SYS_COREID:

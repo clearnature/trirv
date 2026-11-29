@@ -24,6 +24,65 @@ static void tu_declare_params(Scope *sc, Node *params, int as_ref) {
         sema_sc_declare(sc, p->s, as_ref ? l_obj_as_ref(p->ty) : p->ty);
 }
 
+/* ---- 0.1.20 根修：RAII 存储声明提升 ----
+ * cpp 的 dtor 语义是函数级粒度，对象存储必须覆盖整个函数；但 CtorStmt
+ * 原先把 struct 声明留在 try/if 块内，块外 dtor 就会引用越界变量。
+ * 按源码顺序收集所有 CtorStmt，排序后生成函数前导声明；声明点只留
+ * ctor 调用。同名 RAII 对象在函数内重复 = 当前 C 前导无法无歧义表达，
+ * 诚实拒绝（0.1.21 做符号绑定级重命名）。 */
+static char **HO_V; static char **HO_C; static int NHO, CAPHO;
+
+static void ho_add(const char *var, const char *cls) {
+    if (NHO >= CAPHO) {
+        CAPHO = CAPHO ? CAPHO * 2 : 8;
+        HO_V = realloc(HO_V, sizeof(char *) * (size_t)CAPHO);
+        HO_C = realloc(HO_C, sizeof(char *) * (size_t)CAPHO);
+    }
+    HO_V[NHO] = lo_strdup(var);
+    HO_C[NHO] = lo_strdup(cls);
+    NHO++;
+}
+
+static void ho_walk(Node *n) {
+    for (; n; n = n->next) {
+        switch (n->k) {
+        case NK_CTORSTMT: ho_add(n->s2, n->s); break;
+        case NK_BLOCK: ho_walk(n->items); break;
+        case NK_IF: ho_walk(n->b); ho_walk(n->c); break;
+        case NK_WHILE: ho_walk(n->b); break;
+        case NK_FOR: ho_walk(n->a); ho_walk(n->b); ho_walk(n->c); ho_walk(n->d); break;
+        case NK_TRY:
+            ho_walk(n->a);
+            for (Node *arm = n->items; arm; arm = arm->next) ho_walk(arm->a);
+            break;
+        default: break;
+        }
+    }
+}
+
+int l_ctor_hoisted(const char *var) {
+    for (int i = 0; i < NHO; i++) if (!strcmp(HO_V[i], var)) return 1;
+    return 0;
+}
+
+char *l_ctor_prelude(Node *body) {
+    NHO = 0;
+    ho_walk(body);
+    for (int i = 0; i < NHO; i++)
+        for (int j = i + 1; j < NHO; j++)
+            if (strcmp(HO_V[i], HO_V[j]) > 0) {
+                char *tv = HO_V[i]; HO_V[i] = HO_V[j]; HO_V[j] = tv;
+                char *tc = HO_C[i]; HO_C[i] = HO_C[j]; HO_C[j] = tc;
+            }
+    for (int i = 1; i < NHO; i++)
+        if (!strcmp(HO_V[i - 1], HO_V[i]))
+            l_bug("lower: RAII 同名对象在同一函数内重复，C 前导无法无歧义提升");
+    char *out = lo_strdup("");
+    for (int i = 0; i < NHO; i++)
+        out = lo_printf("%sstruct %s %s; ", out, l_flat(HO_C[i]), HO_V[i]);
+    return out;
+}
+
 static char *tu_value_args(Node *args, LowerCtx *c) {
     char *out = lo_strdup("");
     for (Node *a = args; a; a = a->next) {
@@ -88,7 +147,9 @@ static void emit_methods(Sema *S, Node *cd, Scope *root) {
         c.is_const = (FBIT(m->f1, F_CONST)) ? 1 : 0;
         c.ret_void = (m->ty && m->ty->kind == TY_VOID) ? 1 : 0;
         c.method = m; c.fs = &fs; c.eh_flag = S->eh_flag;
+        char *pre = l_ctor_prelude(l_body_first(m->b));
         char *body = l_stmts(l_body_first(m->b), &c, c.is_const);
+        if (pre[0]) body = lo_printf("%s%s", pre, body);
         char *ret = l_render_ret(m->ty);
         const char *mn = m->mname ? m->mname : m->s;
         char *fname = sp ? lo_printf("%s_%s", cname, sp) : lo_strdup(mn);
@@ -139,9 +200,11 @@ static void emit_ctors(Sema *S, Node *cd, Scope *root) {
             char *vset = l_ctor_vset(S, cd, ci);
             if (vset[0]) body = body[0] ? lo_printf("%s %s", body, vset) : vset;
         }
+        char *pre = l_ctor_prelude(l_body_first(ct->b));
         char *ustmts = l_stmts(l_body_first(ct->b), &c, 0);
         if (ustmts[0]) body = body[0] ? lo_printf("%s %s", body, ustmts)
                                       : ustmts;
+        if (pre[0]) body = lo_printf("%s%s", pre, body);
         char *cfname = is_copy ? lo_printf("%s_ctor_copy", cname)
                                : lo_printf("%s_ctor", cname);
         if (!body[0])
@@ -161,7 +224,9 @@ static void emit_dtor(Sema *S, Node *cd, Scope *root) {
     LowerCtx c;
     memset(&c, 0, sizeof(c));
     c.sc = sc; c.cls = ci->key; c.fs = &fs; c.eh_flag = S->eh_flag;
+    char *pre = l_ctor_prelude(l_body_first(ci->dtor->b));
     char *body = l_stmts(l_body_first(ci->dtor->b), &c, 0);
+    if (pre[0]) body = lo_printf("%s%s", pre, body);
     if (!body[0])
         lo_emit_unit(lo_printf("void %s_dtor(struct %s *this_) { }",
                                cname, cname));
@@ -186,7 +251,9 @@ static void emit_free_funcs(Sema *S, Scope *root) {
         memset(&c, 0, sizeof(c));
         c.sc = sc; c.method = f; c.fs = &fs; c.eh_flag = S->eh_flag;
         c.ret_void = (f->ty && f->ty->kind == TY_VOID) ? 1 : 0;
+        char *pre = l_ctor_prelude(l_body_first(f->b));
         char *body = l_stmts(l_body_first(f->b), &c, 0);
+        if (pre[0]) body = lo_printf("%s%s", pre, body);
         for (Node *n = f->fn_dtors; n; n = n->next) {
             char *dt = lo_printf("%s_dtor(&%s);", l_flat(n->s2), n->s);
             body = body[0] ? lo_printf("%s %s", body, dt) : dt;
@@ -205,7 +272,9 @@ static char *build_main(Sema *S, Node *tu, Scope *root) {
     LowerCtx c;
     memset(&c, 0, sizeof(c));
     c.sc = sc; c.terminate = 1; c.fs = &fs; c.eh_flag = S->eh_flag;
+    char *pre = l_ctor_prelude(l_body_first(tu->main_body));
     char *body = l_stmts(l_body_first(tu->main_body), &c, 0);
+    if (pre[0]) body = lo_printf("%s%s", pre, body);
     /* 参考实现 lower_main 收 main_dtors=None（list 不可挂属性——0.0.37
      * 实录），main 尾 dtor 不发射；main 的 RAII 由 Return 前 so_far 承担。
      * bug-for-bug 对齐（字节恒等验收）。 */

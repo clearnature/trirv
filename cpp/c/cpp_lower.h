@@ -39,6 +39,9 @@ char *l_render_ret(CType *ty);
 char *l_decl_param(CType *pty, const char *pn);
 CType *l_obj_as_ref(CType *ty);
 int l_has_call(Node *e);
+/* 0.1.20 根修：RAII 存储声明提升到函数前导（返回声明串并置 hoist 表）。 */
+int l_ctor_hoisted(const char *var);
+char *l_ctor_prelude(Node *body);
 void l_bug(const char *what) __attribute__((noreturn));
 
 /* ---- meta ---- */

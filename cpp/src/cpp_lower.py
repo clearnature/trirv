@@ -238,6 +238,74 @@ def _eh_ret(scope):
     return f"{dt}return {';' if scope.get('__ret_void__') else '0;'}"
 
 
+# 0.1.20 根修：RAII 对象的**存储声明**提升到函数前导。当前 dtor 语义是
+# 函数级粒度（test37 规格），因此对象存储必须覆盖整个函数；声明点只留
+# 构造调用。这样 cpp 生成的 C 不再需要后端容忍“块内声明、块外析构”。
+HOISTED_CTORS = [frozenset()]
+
+
+def collect_ctor_vars(ss):
+    """按源码顺序收集 CtorStmt 的 (变量, 类键)，用于函数前导存储声明。
+
+    不依赖 fn_dtors 链的顺序/main 属性缺失；遍历语句结构本身。"""
+    out = []
+
+    def walk(x):
+        if x is None:
+            return
+        if isinstance(x, list):
+            for y in x:
+                walk(y)
+            return
+        if isinstance(x, CtorStmt):
+            out.append((x.var, x.cls))
+            for a in x.args:
+                walk(getattr(a, "hoists", None))
+            return
+        if isinstance(x, BlockStmt):
+            walk(x.stmts)
+            return
+        if isinstance(x, If):
+            walk(x.then)
+            walk(x.els)
+            return
+        if isinstance(x, While):
+            walk(x.body)
+            return
+        if isinstance(x, For):
+            walk(x.init)
+            walk(x.body)
+            return
+        if isinstance(x, Try):
+            walk(x.try_body)
+            for (_cty, _cvar, cbody) in x.catches:
+                walk(cbody)
+            return
+
+    walk(ss)
+    return out
+
+
+def ctor_prelude(dtors):
+    """返回函数前导声明串，并登记本函数已提升的 RAII 变量名。
+
+    同一函数内同名 RAII 对象不能共存于同一 C 函数前导；遇到时报错，
+    不静默生成错误 C（0.1.21 再做符号绑定级重命名）。"""
+    items = {}
+    for (v, ck) in (dtors or []):
+        if v in items:
+            raise AssertionError(
+                f"lower: RAII 同名对象 '{v}' 在同一函数内重复，"
+                f"当前 C 前导无法无歧义提升")
+        items[v] = ck
+    HOISTED_CTORS[0] = frozenset(items)
+    return [f"struct {flat(ck)} {v};" for (v, ck) in sorted(items.items())]
+
+
+def body_with_prelude(ss, scope, is_const, dtors=None):
+    return ctor_prelude(collect_ctor_vars(ss)) + stmts(ss, scope, is_const)
+
+
 def aug_try_body(body):
     """try 体循环条件增补：cond && !__ex_active（中段 throw 退出循环）。
     不下探嵌套 Try（其体由自身机制守卫）。AST 级原位修改——sema 已完成。"""
@@ -350,8 +418,9 @@ def lower_ctors(cd, classes_meta=None):
                 body.append(f"{flat(bk)}_ctor({recv}, {rargs});")
             else:
                 body.append(f"this_->{tgt} = {rargs};")
+        pre = ctor_prelude(collect_ctor_vars(ctor.body))
         ustmts = stmts(ctor.body, scope, False)
-        body = body + vset + ustmts  # 序：base_ctor/成员初始化 → vtbl 设定 → 用户体
+        body = pre + body + vset + ustmts  # 序：存储前导 → base/member init → vtbl → 用户体
         out.append(f"void {cfname}({', '.join(params)}) "
                    f"{{ {' '.join(body)} }}" if body else
                    f"void {cfname}({', '.join(params)}) {{ }}")
@@ -368,7 +437,8 @@ def lower_free_func(f):
     scope["__method__"] = f
     scope["__ret_void__"] = f.ret.kind == "void"
     scope["__fn_dtors__"] = getattr(f, "fn_dtors", [])   # 0.0.37
-    body = stmts(f.body, scope, False)
+    body = body_with_prelude(f.body, scope, False,
+                             getattr(f, "fn_dtors", []))
     body = body + [f"{flat(ck)}_dtor(&{v});"
                    for (v, ck) in reversed(getattr(f, "fn_dtors", []))]
     return [f"{sig} {{ {' '.join(body)} }}" if body else f"{sig} {{ }}"]
@@ -511,7 +581,8 @@ def lower_dtor(cd, dt):
     cname = flat(getattr(cd, "key", cd.name))
     scope = {"__cls__": getattr(cd, "key", cd.name), "__const__": False,
              "__method__": None}
-    body = stmts(dt.body, scope, False)
+    pre = ctor_prelude(collect_ctor_vars(dt.body))
+    body = pre + stmts(dt.body, scope, False)
     return [f"void {cname}_dtor(struct {cname} *this_) "
             f"{{ {' '.join(body)} }}" if body else
             f"void {cname}_dtor(struct {cname} *this_) {{ }}"]
@@ -531,7 +602,8 @@ def lower_methods(cd):
             scope = {n: p for (p, n) in meth.params}
             scope["__cls__"], scope["__const__"] = cd.key, False
             scope["__method__"] = meth
-            body = stmts(meth.body, scope, False)
+            body = body_with_prelude(meth.body, scope, False,
+                                     getattr(meth, "fn_dtors", []))
             fname = f"{cname}_{'new' if sp == 'new' else 'delete'}"
             out.append(f"{render_ret(meth.ret)} {fname}({', '.join(params)}) "
                        f"{{ {' '.join(body)} }}")
@@ -548,7 +620,8 @@ def lower_methods(cd):
         scope["__ret_void__"] = meth.ret.kind == "void"   # 0.0.35 EH 上浮
         scope["__fn_dtors__"] = getattr(meth, "fn_dtors", [])   # 0.0.37
         scope["__method__"] = meth
-        body = stmts(meth.body, scope, meth.is_const)
+        body = body_with_prelude(meth.body, scope, meth.is_const,
+                                 getattr(meth, "fn_dtors", []))
         out.append(f"{render_ret(meth.ret)} {meth.mname}({', '.join(params)}) "
                    f"{{ {' '.join(body)} }}" if body else
                    f"{render_ret(meth.ret)} {meth.mname}({', '.join(params)}) "
@@ -678,6 +751,8 @@ def _stmt(s, scope, is_const):
         eh_cp = (f" if (__ex_active) {{ {_eh_ret(scope)} }}"
                  if TRYD[0] == 0 and EH_FLAG[0]
                  and not scope.get("__eh_suppress__") else "")
+        if s.var in HOISTED_CTORS[0]:
+            return f"{call}{eh_cp}"
         return f"struct {cf} {s.var}; {call}{eh_cp}"
     if isinstance(s, Throw):
         if s.expr is None:
@@ -767,7 +842,10 @@ def _stmt(s, scope, is_const):
             #（TRYD>0=有外层 try：fall-through——外层 catch 接续）
         if cm_needed:
             CM_HELPERS[0] = (CM_HELPERS[0] or []) + cm_needed   # 0.0.38 flush
-        return " ".join(parts) + f"if (__ex_active) {{ {chain} }}"
+        # 0.1.20 根修：try 体是 C++ 作用域，生成独立 C 块；不再把 try 体
+        # 声明平铺到函数级（同块重声明/跨块引用曾靠后端扁平模型容忍）。
+        body_block = ("{ " + " ".join(parts) + " }") if parts else "{ }"
+        return body_block + f"if (__ex_active) {{ {chain} }}"
     if isinstance(s, DeleteStmt):
         c = expr(s.expr, {"value"}, scope)
         parts = []
@@ -1131,7 +1209,8 @@ def lower_main(main, main_dtors=None):
     scope = {"__cls__": None, "__const__": False, "__method__": None,
              "__ret_void__": False, "__terminate__": True,
              "__fn_dtors__": main_dtors or []}
-    body = " ".join(stmt(s, scope, False) for s in main)
+    parts = body_with_prelude(main, scope, False, main_dtors or [])
+    body = " ".join(parts)
     body = body + "".join(f"{flat(ck)}_dtor(&{v}); "
                           for (v, ck) in reversed(main_dtors or []))
     return f"int main(void) {{ {body} }}"
