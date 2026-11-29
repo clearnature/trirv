@@ -76,10 +76,15 @@
 ASAN 容量用例 0 错误；模糊 N=500 双接受 136（字节恒等）双拒绝 364、
 分歧/崩溃/挂死 0；行覆盖 82.0%（新增 cpp_sema_vec.c 100%）。
 
-### 0.1.9 驱动/IO 契约
+### 0.1.9 驱动/IO 契约——✅ 已交付（2026-11-29）
 - CLI 矩阵（无参/少参/多参/未知子命令）、缺文件、坏输出路径、
   空文件、NUL/二进制输入、`input==output`；统一 exit 码与 stdout
   静默；usage/版本文案；全部入册 `trirv_cpp_cport_cli.py`。
+
+**实测**：12 项契约全绿（no_arg/one_arg/three_args/unknown_mode/
+--version/--help/缺文件/坏输出/空文件/NUL/input==output/成功静默）；
+新增 `--version`（cpp_constants.h 单头）与 `--help`；成功路径 stdout
+静默；空文件 `[ParseError]`、NUL `[LexError]`。
 
 ### 0.1.10 覆盖与单测
 - helper 单测：ctype 不变式（已有）、mangle 编码表、class_size、

@@ -7,6 +7,7 @@
 #include "cpp_parser.h"
 #include "cpp_sema.h"
 #include "cpp_lower.h"
+#include "cpp_constants.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,7 +29,24 @@ static char *read_file(const char *path, int *len_out) {
     return buf;
 }
 
+static void usage(FILE *fp) {
+    fprintf(fp,
+            "usage: tricpp --version | --help | selftest-types | "
+            "selftest-lex file.cpp | selftest-check[-dump] file.cpp | "
+            "input.cpp output.c\n");
+}
+
 int main(int argc, char **argv) {
+    if (argc == 2 && (!strcmp(argv[1], "--version") ||
+                      !strcmp(argv[1], "-v"))) {
+        printf("tricpp %s\n", TRICPP_VERSION);
+        return 0;
+    }
+    if (argc == 2 && (!strcmp(argv[1], "--help") ||
+                      !strcmp(argv[1], "-h"))) {
+        usage(stdout);
+        return 0;
+    }
     if (argc >= 2 && !strcmp(argv[1], "selftest-types"))
         return ctype_selftest();
     if (argc == 3 && !strcmp(argv[1], "selftest-build")) {
@@ -126,8 +144,6 @@ int main(int argc, char **argv) {
         sema_check_all(&S, tu);
         return lower_tu_run(&S, tu, argv[2]);
     }
-    fprintf(stderr,
-            "usage: tricpp selftest-types | selftest-lex file.cpp | "
-            "selftest-check[-dump] file.cpp | input.cpp output.c\n");
+    usage(stderr);
     return 2;
 }
