@@ -168,7 +168,8 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   0.1.21：`heap_base` 524288→16 MiB（栈 ~16 MiB，堆 ~48 MiB——stage2
   编译自身需 >32 MiB，堆不能再小）；PyVM 默认内存统一 64 MiB；
   C/PyVM 在 `sp ≥ heap_base-64K` 时 **exit 135** 诚实停机（不再踩堆）；
-  新增 `AST_DEPTH_MAX=4096`：parse/initval/eval/gen_stmt 四处包装帽 +
+  新增 `AST_DEPTH_MAX=4320`（12×2×3×12×5，高合成数、含 3 因子——
+  不用 2^12 这类二进制口径）：parse/initval/eval/gen_stmt 四处包装帽 +
   解析后**显式栈 DFS 总闸**（左深链是迭代解析出来的，但 collect_decls/
   strings_walk/eval 都按 AST 深度递归，必须总闸）。
 - **验收**：`tests/trirv_cc_deep.py` **8/8**（20KB 字面量、1500 链、

@@ -16,6 +16,8 @@
      exit≠135——不是栈溢出踩堆）
   5) 无限递归：C VM 与 PyVM 均 exit 135 停机（栈溢出陷阱）
   6) 1500 层块：仍被接受并正确运行（帽不误伤合法嵌套）
+  7) 帽边界：AST_DEPTH_MAX=4320（12×2×3×12×5，三进制口径）——
+     链 4315 接受/4321 拒绝、括号 4318 接受/4320 拒绝
 """
 import os
 import subprocess
@@ -134,6 +136,27 @@ def main():
     bigparen = os.path.join(d, "paren10000.c")
     open(bigparen, "w").write("int main(void){ return " + "(" * 10000 + "7" + ")" * 10000 + "; }\n")
     reject_both(cc, stage1, bigparen, "paren-10000", d, results)
+
+    # 4b) 帽边界：AST_DEPTH_MAX=4320（12×2×3×12×5，三进制口径）。
+    # 实测链 4315 接受 / 4321 拒绝；括号 4318 接受 / 4320 拒绝。
+    cap_ok = os.path.join(d, "cap_chain_4315.c")
+    open(cap_ok, "w").write("int main(void){ return " + "+".join(["1"] * 4315) + "; }\n")
+    r = host_build(cc, cap_ok, os.path.join(d, "cap_chain_4315.trvo"))
+    results.append((r.returncode == 0, f"cap-chain-4315 接受 rc={r.returncode}"))
+    cap_bad = os.path.join(d, "cap_chain_4321.c")
+    open(cap_bad, "w").write("int main(void){ return " + "+".join(["1"] * 4321) + "; }\n")
+    r = host_build(cc, cap_bad, os.path.join(d, "cap_chain_4321.trvo"))
+    results.append((r.returncode != 0 and "too deep" in (r.stderr or ""),
+                    f"cap-chain-4321 拒绝 rc={r.returncode}"))
+    cap_pok = os.path.join(d, "cap_paren_4318.c")
+    open(cap_pok, "w").write("int main(void){ return " + "(" * 4318 + "7" + ")" * 4318 + "; }\n")
+    r = host_build(cc, cap_pok, os.path.join(d, "cap_paren_4318.trvo"))
+    results.append((r.returncode == 0, f"cap-paren-4318 接受 rc={r.returncode}"))
+    cap_pbad = os.path.join(d, "cap_paren_4320.c")
+    open(cap_pbad, "w").write("int main(void){ return " + "(" * 4320 + "7" + ")" * 4320 + "; }\n")
+    r = host_build(cc, cap_pbad, os.path.join(d, "cap_paren_4320.trvo"))
+    results.append((r.returncode != 0 and "too deep" in (r.stderr or ""),
+                    f"cap-paren-4320 拒绝 rc={r.returncode}"))
 
     # 5) 无限递归：栈溢出陷阱（C VM 与 PyVM）
     rec = os.path.join(d, "deepcall.c")

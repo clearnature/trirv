@@ -1259,11 +1259,13 @@ static Node* parse_expr_r(void){  /* F8f 包装式：体在此，帽在包装 */
     return c;
 }
 
-/* 0.1.21：AST 递归深度帽统一口径。旧 20000 只按宿主 8MB 栈校准；自举
- * 编译器在 guest 栈上运行（0.1.21 扩到 16 MiB），4096 层 × 实测 ~2.1KB/层
- * ≈8.6 MiB，留约 2× 余量。解析/初始化器/表达式生成/语句生成四处同帽，超帽诚实报错，
- * 绝不靠栈溢出（曾静默破坏 TOKS/AST → 乱码 token/duplicate main）。 */
-#define AST_DEPTH_MAX 4096
+/* 0.1.21/0.1.22：AST 递归深度帽统一口径。旧 20000 只按宿主 8MB 栈校准；
+ * 自举编译器在 guest 栈上运行（16 MiB）。帽取 4320 = 12×2×3×12×5：
+ * 高合成数且含 3 因子，不用 2^12=4096 这类二进制口径。4320 层 × 实测
+ * ~2.1KB/层 ≈9.1 MiB，16 MiB 栈留约 1.75× 余量。解析/初始化器/表达式
+ * 生成/语句生成四处同帽，超帽诚实报错，绝不靠栈溢出（曾静默破坏
+ * TOKS/AST → 乱码 token/duplicate main）。 */
+#define AST_DEPTH_MAX 4320
 static int PDEPTH=0;  /* 语句/表达式解析深度（包装式计数防平级累加） */
 static int EDEPTH=0;
 static int GDEPTH=0;  /* 表达式生成（eval）递归深度 */

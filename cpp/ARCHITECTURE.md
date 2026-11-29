@@ -414,7 +414,7 @@ C 语料各产 .trvo 逐字节比较）挖出两类静默错码并根修：
 - guest 栈仅 256 KiB，400 层括号/500 项链式表达式越过堆基踩 TOKS/AST
   （乱码 token、duplicate main、空产物）→ 栈 ~16 MiB（`heap_base=1<<24`）、
   堆 ~48 MiB（stage2 编译自身需 >32 MiB）；C/PyVM 在 `sp ≥ heap_base-64K`
-  时 exit 135 诚实停机；`AST_DEPTH_MAX=4096` 四处包装帽 + 解析后显式栈
+  时 exit 135 诚实停机；`AST_DEPTH_MAX=4320`（12×2×3×12×5，非 2^12 二进制口径）四处包装帽 + 解析后显式栈
   DFS 总闸（左深链迭代解析、递归遍历必须总闸）。
 固定点保持：stage1≡stage2（343566 B / 77427 指令）；`trirv_cc_deep.py`
 8/8、语料差分 600 例 0 差异/0 错误、malloc e2e 16/16。tri-tcc 第二列、
