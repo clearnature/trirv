@@ -7,10 +7,10 @@
 #include <string.h>
 #include <stdio.h>
 
+static char TY_S_BUFS[8][256];
+static int TY_S_K = 0;
 static const char *ty_s(CType *t) {
-    static char bufs[8][256];
-    static int k = 0;
-    char *b = bufs[k = (k + 1) % 8];
+    char *b = TY_S_BUFS[TY_S_K = (TY_S_K + 1) % 8];
     if (!t) { snprintf(b, 256, "-"); return b; }
     const char *pre = t->is_const ? "k" : "";
     switch (t->kind) {

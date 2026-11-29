@@ -15,11 +15,11 @@ static const char *cls_key(Node *cd) {
     return cd->s2 ? cd->s2 : cd->s;
 }
 
-static ClassInfo *ci_of(Sema *S, Node *cd) {
+static ClassInfo *check_ci_of(Sema *S, Node *cd) {
     return sema_find_class(S, cls_key(cd));
 }
 
-static void declare_params(Scope *sc, Node *params) {
+static void check_declare_params(Scope *sc, Node *params) {
     for (Node *p = params; p; p = p->next)
         sema_sc_declare(sc, p->s, p->ty);
 }
@@ -77,7 +77,7 @@ void sema_check_all(Sema *S, Node *tu) {
     /* 每类：rewrite → ctor inits/body → methods（RAII 落节点）→ dtor */
     for (Node *cd = classes; cd; cd = cd->next) {
         if (cd->forward) continue;
-        ClassInfo *ci = ci_of(S, cd);
+        ClassInfo *ci = check_ci_of(S, cd);
         if (!ci) continue;
         S->cur_cls = cd;
         S->cur_ns = cd->ns;
@@ -89,7 +89,7 @@ void sema_check_all(Sema *S, Node *tu) {
             sema_rewrite_this(S, ci->dtor->b, ci->key);
         for (Node *c = ci->ctors; c; c = c->next) {
             Scope *sc = sema_scope_new(root);
-            declare_params(sc, c->items);
+            check_declare_params(sc, c->items);
             S->cur_method = NULL;
             S->cur_catch = 0;
             check_ctor_inits(S, cd, ci, c, sc);
@@ -102,7 +102,7 @@ void sema_check_all(Sema *S, Node *tu) {
         }
         for (Node *m = ci->methods; m; m = m->next) {
             Scope *sc = sema_scope_new(root);
-            declare_params(sc, m->items);
+            check_declare_params(sc, m->items);
             S->cur_method = m;
             S->cur_catch = 0;
             S->fn_dtors = NULL;
@@ -129,7 +129,7 @@ void sema_check_all(Sema *S, Node *tu) {
         S->cur_catch = 0;
         S->fn_dtors = NULL;
         Scope *sc = sema_scope_new(root);
-        declare_params(sc, f->items);
+        check_declare_params(sc, f->items);
         sema_check_stmts(S, f->b, sc, 0);
         f->fn_dtors = S->fn_dtors;
     }

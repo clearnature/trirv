@@ -14,7 +14,7 @@ char *l_stmts(Node *body, LowerCtx *c, int is_const) {
     return out;
 }
 
-static char *value_args(Node *args, LowerCtx *c) {
+static char *stmt_value_args(Node *args, LowerCtx *c) {
     char *out = lo_strdup("");
     for (Node *a = args; a; a = a->next) {
         char *p = l_expr(a, c, 0);
@@ -55,7 +55,7 @@ static char *hoist_pre(Node *s, LowerCtx *c) {
         if (e->sty && e->sty->kind == TY_CLASS) {
             if (e->k == NK_FREECALL && e->sig && e->sig->k == NK_CTOR) {
                 char *cf = l_flat(e->s);
-                char *args = value_args(e->items, c);
+                char *args = stmt_value_args(e->items, c);
                 part = lo_printf("struct %s %s; %s_ctor(&%s, %s);",
                                  cf, tn, cf, tn, args);
             } else {
@@ -65,7 +65,7 @@ static char *hoist_pre(Node *s, LowerCtx *c) {
             }
         } else if (e->k == NK_NEW) {
             char *cf = l_flat(e->s);
-            char *args = value_args(e->items, c);
+            char *args = stmt_value_args(e->items, c);
             char *alloc = l_alloc_expr(cf);
             char *ctor = e->sig
                 ? (args[0] ? lo_printf(" %s_ctor(%s, %s);", cf, tn, args)
@@ -113,7 +113,7 @@ static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
         if (!s->a) return lo_printf("%s%s %s;", cpre, base, s->s);
         if (s->ty && s->ty->kind == TY_PTR && s->a->k == NK_NEW) {
             char *cf = l_flat(s->a->s);
-            char *args = value_args(s->a->items, c);
+            char *args = stmt_value_args(s->a->items, c);
             char *alloc = l_alloc_expr(cf);
             char *ctor = s->a->sig
                 ? (args[0] ? lo_printf(" %s_ctor(%s, %s);", cf, s->s, args)
@@ -132,7 +132,7 @@ static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
     }
     case NK_CTORSTMT: {
         char *cf = l_flat(s->s);
-        char *args = value_args(s->items, c);
+        char *args = stmt_value_args(s->items, c);
         char *call = args[0]
             ? lo_printf("%s_ctor(&%s, %s);", cf, s->s2, args)
             : lo_printf("%s_ctor(&%s);", cf, s->s2);
@@ -203,7 +203,7 @@ static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
         sema_sc_declare(c->sc, s->s2, s->ty);
         if (s->a && s->a->k == NK_FREECALL && s->a->sig &&
             s->a->sig->k == NK_CTOR) {
-            char *args = value_args(s->a->items, c);
+            char *args = stmt_value_args(s->a->items, c);
             return lo_printf("struct %s %s; %s_ctor(&%s, %s);",
                              cf, s->s2, cf, s->s2, args);
         }

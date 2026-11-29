@@ -7,7 +7,7 @@
 #include <string.h>
 #include <stdio.h>
 
-static const char *ckey_of(Node *cd) { return cd->s2 ? cd->s2 : cd->s; }
+static const char *tu_ckey_of(Node *cd) { return cd->s2 ? cd->s2 : cd->s; }
 
 static char *join_params(Node *params, int as_ref) {
     char *out = lo_strdup("");
@@ -19,12 +19,12 @@ static char *join_params(Node *params, int as_ref) {
     return out;
 }
 
-static void declare_params(Scope *sc, Node *params, int as_ref) {
+static void tu_declare_params(Scope *sc, Node *params, int as_ref) {
     for (Node *p = params; p; p = p->next)
         sema_sc_declare(sc, p->s, as_ref ? l_obj_as_ref(p->ty) : p->ty);
 }
 
-static char *value_args(Node *args, LowerCtx *c) {
+static char *tu_value_args(Node *args, LowerCtx *c) {
     char *out = lo_strdup("");
     for (Node *a = args; a; a = a->next) {
         char *p = l_expr(a, c, 0);
@@ -35,7 +35,7 @@ static char *value_args(Node *args, LowerCtx *c) {
 
 /* ---- class → struct（Python decl_class 64-84）---- */
 static char *decl_class(Sema *S, Node *cd) {
-    ClassInfo *ci = sema_find_class(S, ckey_of(cd));
+    ClassInfo *ci = sema_find_class(S, tu_ckey_of(cd));
     if (!ci) return lo_strdup("");
     char *cname = l_flat(ci->key);
     char *parts = lo_strdup("");
@@ -60,7 +60,7 @@ static char *decl_class(Sema *S, Node *cd) {
 
 /* ---- 方法（Python lower_methods 521-556）---- */
 static void emit_methods(Sema *S, Node *cd, Scope *root) {
-    ClassInfo *ci = sema_find_class(S, ckey_of(cd));
+    ClassInfo *ci = sema_find_class(S, tu_ckey_of(cd));
     if (!ci) return;
     char *cname = l_flat(ci->key);
     for (Node *m = ci->methods; m; m = m->next) {
@@ -80,7 +80,7 @@ static void emit_methods(Sema *S, Node *cd, Scope *root) {
             if (ps[0]) params = lo_printf("%s, %s", params, ps);
         }
         Scope *sc = sema_scope_new(root);
-        declare_params(sc, m->items, sp ? 0 : 1);
+        tu_declare_params(sc, m->items, sp ? 0 : 1);
         FnState fs = { m->fn_dtors, NULL };
         LowerCtx c;
         memset(&c, 0, sizeof(c));
@@ -102,7 +102,7 @@ static void emit_methods(Sema *S, Node *cd, Scope *root) {
 
 /* ---- ctor（Python lower_ctors 275-358 的非虚/单基面）---- */
 static void emit_ctors(Sema *S, Node *cd, Scope *root) {
-    ClassInfo *ci = sema_find_class(S, ckey_of(cd));
+    ClassInfo *ci = sema_find_class(S, tu_ckey_of(cd));
     if (!ci) return;
     char *cname = l_flat(ci->key);
     for (Node *ct = ci->ctors; ct; ct = ct->next) {
@@ -111,7 +111,7 @@ static void emit_ctors(Sema *S, Node *cd, Scope *root) {
         char *ps = join_params(ct->items, 1);
         if (ps[0]) params = lo_printf("%s, %s", params, ps);
         Scope *sc = sema_scope_new(root);
-        declare_params(sc, ct->items, 1);
+        tu_declare_params(sc, ct->items, 1);
         FnState fs = { NULL, NULL };
         LowerCtx c;
         memset(&c, 0, sizeof(c));
@@ -119,7 +119,7 @@ static void emit_ctors(Sema *S, Node *cd, Scope *root) {
         char *body = lo_strdup("");
         int is_copy = l_ctor_is_copy(ct, ci->key);
         for (Node *in = ct->c; in; in = in->next) {
-            char *rargs = value_args(in->items, &c);
+            char *rargs = tu_value_args(in->items, &c);
             int bi = -1;
             for (int i = 0; i < ci->nbases; i++)
                 if (!strcmp(ci->bases[i], in->s)) { bi = i; break; }
@@ -153,7 +153,7 @@ static void emit_ctors(Sema *S, Node *cd, Scope *root) {
 }
 
 static void emit_dtor(Sema *S, Node *cd, Scope *root) {
-    ClassInfo *ci = sema_find_class(S, ckey_of(cd));
+    ClassInfo *ci = sema_find_class(S, tu_ckey_of(cd));
     if (!ci || !ci->dtor) return;
     char *cname = l_flat(ci->key);
     Scope *sc = sema_scope_new(root);
@@ -180,7 +180,7 @@ static void emit_free_funcs(Sema *S, Scope *root) {
         char *sig = lo_printf("%s %s(%s)", ret, mn, params);
         if (!f->b) { lo_emit_unit(lo_printf("%s;", sig)); continue; }
         Scope *sc = sema_scope_new(root);
-        declare_params(sc, f->items, 1);
+        tu_declare_params(sc, f->items, 1);
         FnState fs = { f->fn_dtors, NULL };
         LowerCtx c;
         memset(&c, 0, sizeof(c));
@@ -218,7 +218,7 @@ int lower_tu_run(Sema *S, Node *tu, const char *out_path) {
     /* mname 赋值（Python lower_tu 95-101 的兜底面） */
     for (Node *cd = tu->a; cd; cd = cd->next) {
         if (cd->forward) continue;
-        ClassInfo *ci = sema_find_class(S, ckey_of(cd));
+        ClassInfo *ci = sema_find_class(S, tu_ckey_of(cd));
         if (!ci) continue;
         for (Node *m = ci->methods; m; m = m->next) {
             if (m->mname) continue;
@@ -239,10 +239,10 @@ int lower_tu_run(Sema *S, Node *tu, const char *out_path) {
     int tiid = 0;
     for (int i = 0; i < n; i++) {
         tiid++;
-        ClassInfo *ci = sema_find_class(S, ckey_of(order[i]));
+        ClassInfo *ci = sema_find_class(S, tu_ckey_of(order[i]));
         if (ci && ci->nvslots) continue;
-        char *fk = l_flat(ckey_of(order[i]));
-        char *key = lo_strdup(ckey_of(order[i]));
+        char *fk = l_flat(tu_ckey_of(order[i]));
+        char *key = lo_strdup(tu_ckey_of(order[i]));
         lo_emit_unit(lo_printf("char %s_ti[] = \"%s\";", fk, key));
         lo_emit_unit(lo_printf("int %s_tiid = %d;", fk, tiid * 11));
     }

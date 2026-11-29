@@ -35,22 +35,10 @@ PTok *P_accept(const char *kind, const char *val) {
     return NULL;
 }
 
-/* L3 试探恢复栈（_try_tcall/_try_tspec 的 try/except ParseError 对应物）：
- * parse_err 在栈非空时 longjmp 到最近试探点（游标由试探点 mark 复原） */
-#include <setjmp.h>
-static jmp_buf P_JBS[32];
-static int P_NJB = 0;
-int P_try_push(void) {
-    if (P_NJB >= 32) return 0;
-    P_NJB++;
-    return P_NJB;                          /* 层号（1 起） */
-}
-void P_try_pop(void) { if (P_NJB > 0) P_NJB--; }
-jmp_buf *P_try_buf(int lvl) { return &P_JBS[lvl - 1]; }
-
+/* 0.1.17：试探恢复栈退役（去 setjmp/longjmp）。_try_tcall/_try_tspec
+ * 改为 p_scan_targs 纯 token 预扫描：形态不成立时不消费任何 token，
+ * 成立时才提交解析；解析错误一律是真实错误（不再静默回退）。 */
 void parse_err(int line, const char *msg) {
-    if (P_NJB > 0) longjmp(P_JBS[P_NJB - 1], 1);   /* 试探内=静默回退
-                                                    * （Python except 同口径） */
     fprintf(stderr, "[ParseError] L%d: %s\n", line, msg);
     exit(2);
 }

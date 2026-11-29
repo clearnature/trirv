@@ -4,7 +4,6 @@
 
 #include "cpp_ast.h"
 #include "cpp_lexer.h"
-#include <setjmp.h>
 
 typedef struct { const char *kind; char *val; int line; } PTok;
 
@@ -25,9 +24,7 @@ int P_at(const char *kind, const char *val);
 PTok *P_accept(const char *kind, const char *val);
 PTok *P_expect(const char *kind, const char *val);
 void parse_err(int line, const char *msg);
-int P_try_push(void);                       /* 试探恢复点（0=栈满） */
-void P_try_pop(void);
-jmp_buf *P_try_buf(int lvl);
+int p_scan_targs(int *after_gt);            /* 0.1.17：<…> 试探=纯 token 扫描（去 setjmp） */
 
 Node *p_funcdef(int c_link);
 Node *p_classdef(const char *kind, const char *name);

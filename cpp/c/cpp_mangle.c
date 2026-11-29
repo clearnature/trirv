@@ -15,6 +15,7 @@ static const struct { const char *op, *enc; } OP_ENC[] = {
 };
 
 static char M_BUF[512];
+static char NAME_BUF[280];
 
 static void enc_type_r(char *out, size_t cap, CType *ty) {
     if (ty->kind == TY_REF) {
@@ -46,16 +47,15 @@ static void enc_type_r(char *out, size_t cap, CType *ty) {
 }
 
 static const char *name_enc(const char *name) {
-    static char buf[280];
     if (!strncmp(name, "operator", 8)) {
         const char *op = name + 8;
         for (int i = 0; OP_ENC[i].op; i++)
             if (!strcmp(op, OP_ENC[i].op)) return OP_ENC[i].enc;
-        snprintf(buf, sizeof(buf), "%zu%s", strlen(op), op);
-        return buf;
+        snprintf(NAME_BUF, sizeof(NAME_BUF), "%zu%s", strlen(op), op);
+        return NAME_BUF;
     }
-    snprintf(buf, sizeof(buf), "%zu%s", strlen(name), name);
-    return buf;
+    snprintf(NAME_BUF, sizeof(NAME_BUF), "%zu%s", strlen(name), name);
+    return NAME_BUF;
 }
 
 static void enc_components(char *out, size_t cap, const char *qname) {

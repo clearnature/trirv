@@ -115,8 +115,12 @@ static Node *p_primary_body(void) {
         if (q[0] == '0' && (q[1] == 'x' || q[1] == 'X')) { base = 16; q += 2; }
         else if (q[0] == '0' && (q[1] == 'b' || q[1] == 'B')) { base = 2; q += 2; }
         else if (q[0] == '0' && q[1] != 0) { base = 8; q++; }
-        __int128 v = 0;                   /* 0.1.1 G3：__int128 累加（long long
-                                           * 会先溢出——值域检查失效勘误） */
+        /* 0.1.16：去 __int128——十进制字符串大数累加 + 上限字面比较
+         * （3^45 = 2954312706550833698643；值域判定与 Python 原型同口径） */
+        char big[64]; int blen = 1;
+        big[0] = '0'; big[1] = 0;
+        unsigned long v = 0;   /* 无符号累加：超域值在范围检查前回绕（有定义），
+                                * 避免 64 位宿主 long 乘法 UB（UBSAN 实证） */
         for (; *q; q++) {
             int d;
             if (*q >= '0' && *q <= '9') d = *q - '0';
@@ -125,11 +129,23 @@ static Node *p_primary_body(void) {
             else if (base == 10) d = *q - '0';
             else break;
             if (d >= base) break;
+            int carry = d;
+            for (int i = blen - 1; i >= 0; i--) {
+                int x = (big[i] - '0') * base + carry;
+                big[i] = (char)('0' + x % 10);
+                carry = x / 10;
+            }
+            while (carry) {
+                if (blen >= 40)
+                    parse_err(t->line, "字面量超 45-trit 字值域（<3^45）");
+                memmove(big + 1, big, (size_t)blen + 1);
+                big[0] = (char)('0' + carry % 10);
+                carry /= 10;
+                blen++;
+            }
             v = v * base + d;
         }
-        __int128 lim = 1;
-        for (int i = 0; i < 45; i++) lim *= 3;
-        if (v >= lim)
+        if (blen > 22 || (blen == 22 && strcmp(big, "2954312706550833698643") >= 0))
             parse_err(t->line, "字面量超 45-trit 字值域（<3^45）");
         Node *n = ast_new(NK_NUM, t->line); n->num = (long)v;
         return n;
@@ -141,45 +157,32 @@ static Node *p_primary_body(void) {
     }
     if (!strcmp(t->kind, "ID")) {
         const char *nm = p_qual_name(t->val);   /* geo::area → 单一名 */
-        /* 0.0.40 <T>(…) 形态（_try_tcall：失败游标复原——L3 恢复栈
-         * 承载 ParseError 试探语义，p_parse_type 失败长跳至此） */
+        /* 0.0.40 <T>(…) 形态；0.1.17：p_scan_targs 预扫描代替 setjmp 试探 */
         {
-            int mark = P_i;
-            int lvl = P_try_push();
-            if (setjmp(*P_try_buf(lvl))) {
-                P_try_pop();
-                P_i = mark;
-            } else {
-                if (!P_accept("PUNCT", "<")) {
-                    P_try_pop(); P_i = mark;
-                } else {
-                    CType *arr[64];
-                    int ntargs = 0;
-                    for (;;) {
-                        CType *a = p_parse_type();
-                        if (ntargs < 64) arr[ntargs] = ctype_copy(a);
-                        ntargs++;
-                        if (!P_accept("PUNCT", ",")) break;
-                    }
-                    P_try_pop();
-                    if (ntargs <= 64 && P_accept("PUNCT", ">") &&
-                        !strcmp(P_peek(0)->kind, "PUNCT") &&
-                        !strcmp(P_peek(0)->val, "(")) {
-                        P_next();
-                        Node *args = p_exprlist_chain();
-                        P_expect("PUNCT", ")");
-                        CType **tarr = malloc(sizeof(CType *) * (size_t)ntargs);
-                        for (int i = 0; i < ntargs; i++)
-                            tarr[i] = ctype_copy(arr[i]);
-                        Node *fc = ast_new(NK_FREECALL, t->line);
-                        fc->s = strdup(nm); fc->items = args;
-                        fc->targs = tarr; fc->ntargs = ntargs;
-                        P_try_pop();          /* 0.1.5 成功路径 pop（泄漏曾致
-                                              * 后续 parse_err 跳死帧挂死） */
-                        return fc;
-                    }
-                    P_i = mark;           /* 失配复原回退比较层 */
+            int after = 0;
+            if (p_scan_targs(&after) &&
+                !strcmp(P_toks[after].kind, "PUNCT") &&
+                !strcmp(P_toks[after].val, "(")) {
+                P_expect("PUNCT", "<");
+                CType *arr[64];
+                int ntargs = 0;
+                for (;;) {
+                    CType *a = p_parse_type();
+                    if (ntargs < 64) arr[ntargs] = ctype_copy(a);
+                    ntargs++;
+                    if (!P_accept("PUNCT", ",")) break;
                 }
+                P_expect("PUNCT", ">");
+                P_expect("PUNCT", "(");
+                Node *args = p_exprlist_chain();
+                P_expect("PUNCT", ")");
+                CType **tarr = malloc(sizeof(CType *) * (size_t)ntargs);
+                for (int i = 0; i < ntargs; i++)
+                    tarr[i] = ctype_copy(arr[i]);
+                Node *fc = ast_new(NK_FREECALL, t->line);
+                fc->s = strdup(nm); fc->items = args;
+                fc->targs = tarr; fc->ntargs = ntargs;
+                return fc;
             }
         }
         if (!strcmp(P_peek(0)->kind, "PUNCT") &&

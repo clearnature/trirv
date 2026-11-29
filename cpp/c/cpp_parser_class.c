@@ -26,8 +26,8 @@ static Node *p_class_body(const char *kind, const char *name) {
         cd->s = strdup(name); cd->forward = 1;
         /* bases 反序 → 声明序 */
         Node *rev = NULL;
-        for (Node *b = bases; b; b = b->next) {
-            Node *c = ast_new(NK_BASE, 0); c->s = strdup(b->s);
+        for (Node *pb = bases; pb; pb = pb->next) {
+            Node *c = ast_new(NK_BASE, 0); c->s = strdup(pb->s);
             c->next = rev; rev = c;
         }
         cd->items = rev;

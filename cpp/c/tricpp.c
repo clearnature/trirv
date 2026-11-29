@@ -56,8 +56,6 @@ int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "selftest-build")) {
         extern Node *cpp_parse_tu(const char *, int, int *);
 
-        static char dummy[16];
-        (void)dummy;
         int len;
         FILE *fp = fopen(argv[2], "rb");
         if (!fp) { perror(argv[2]); return 2; }

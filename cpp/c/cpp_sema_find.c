@@ -8,17 +8,17 @@
 
 extern void sema_error(const char *code, const char *msg);
 
-static ClassInfo *ci_of(Sema *S, const char *key) {
+static ClassInfo *find_ci_of(Sema *S, const char *key) {
     return key ? sema_find_class(S, key) : NULL;
 }
 
 /* visible_method_names：本类链全部方法名（隐式 this 判定集） */
 int sema_visible_method(Sema *S, const char *cname, const char *name) {
-    ClassInfo *ci = ci_of(S, cname);
+    ClassInfo *ci = find_ci_of(S, cname);
     for (; ci; ) {
         for (Node *m = ci->methods; m; m = m->next)
             if (!strcmp(m->s, name)) return 1;
-        ci = ci->base ? ci_of(S, ci->base) : NULL;
+        ci = ci->base ? find_ci_of(S, ci->base) : NULL;
     }
     return 0;
 }
@@ -31,7 +31,7 @@ static void fmo(Sema *S, const char *cname, const char *name,
     for (int i = 0; i < *nseen; i++)
         if (!strcmp(seen[i], cname)) return;
     if (*nseen < 64) seen[(*nseen)++] = strdup(cname);
-    ClassInfo *ci = ci_of(S, cname);
+    ClassInfo *ci = find_ci_of(S, cname);
     if (!ci) return;
     for (int i = 0; i < ci->nmems; i++) {
         if (!strcmp(ci->mems[i].name, name)) {
@@ -65,7 +65,7 @@ CType *sema_find_static_owner(Sema *S, const char *cname, const char *name,
                               char **owner_out) {
     const char *c = cname;
     while (c) {
-        ClassInfo *ci = ci_of(S, c);
+        ClassInfo *ci = find_ci_of(S, c);
         if (!ci) return NULL;
         for (int i = 0; i < ci->nstatics; i++) {
             if (!strcmp(ci->statics[i].name, name)) {
@@ -94,7 +94,7 @@ Node *sema_find_method_owner(Sema *S, const char *cname, const char *name,
             if (!strcmp(seen[i], c)) { dup = 1; break; }
         if (dup) continue;
         seen[seen_n++] = strdup(c);
-        ClassInfo *ci = ci_of(S, c);
+        ClassInfo *ci = find_ci_of(S, c);
         if (!ci) continue;
         int found_here = 0;
         for (Node *m = ci->methods; m; m = m->next) {
@@ -237,7 +237,7 @@ int sema_class_size(Sema *S, const char *ckey) {
 Node *sema_chain_impl(Sema *S, const char *ckey, const char *slot) {
     const char *c = ckey;
     while (c) {
-        ClassInfo *ci = ci_of(S, c);
+        ClassInfo *ci = find_ci_of(S, c);
         if (!ci) return NULL;
         for (Node *m = ci->methods; m; m = m->next)
             if (!strcmp(m->s, slot) && m->b) return m;

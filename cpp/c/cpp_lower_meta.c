@@ -6,7 +6,7 @@
 
 extern Sema *GS;
 
-static const char *ckey_of(Node *cd) {
+static const char *meta_ckey_of(Node *cd) {
     return cd->s2 ? cd->s2 : cd->s;
 }
 
@@ -14,7 +14,7 @@ typedef struct { Node **v; int n, cap; char **seen; int ns, scap; } Ord;
 
 static void visit(Sema *S, Node *classes, Node *cd, Ord *o) {
     (void)S;
-    const char *k = ckey_of(cd);
+    const char *k = meta_ckey_of(cd);
     for (int i = 0; i < o->ns; i++)
         if (!strcmp(o->seen[i], k)) return;
     if (o->ns < o->scap) o->seen[o->ns++] = (char *)k;
@@ -22,7 +22,7 @@ static void visit(Sema *S, Node *classes, Node *cd, Ord *o) {
     if (ci && ci->base) {
         for (Node *d = classes; d; d = d->next) {
             if (d->forward) continue;
-            if (!strcmp(ckey_of(d), ci->base)) { visit(S, classes, d, o); break; }
+            if (!strcmp(meta_ckey_of(d), ci->base)) { visit(S, classes, d, o); break; }
         }
     }
     if (o->n < o->cap) o->v[o->n++] = cd;

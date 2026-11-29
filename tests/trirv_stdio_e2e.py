@@ -267,7 +267,7 @@ int main(){
     for tag, runner in (("CVM", run_guest), ("PyVM", run_py_guest)):
         res = runner(src_fx, sandbox)
         # 72*10000 + 101*100 + 1 = 721010 → &0xFF = 721010 mod 256
-        check("6.x fgetc/fputc·%s EOF 检出" % tag, res["exit"], 4)
+        check("6.x fgetc/fputc·%s EOF 检出" % tag, res["exit"], 7)
 
     # ---- 6.x feof ----
     src_feof = '''

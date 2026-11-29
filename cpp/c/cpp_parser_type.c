@@ -57,18 +57,14 @@ CType *p_parse_type(void) {
     return ty;
 }
 
-/* ID 后 <类型序列> → 平化实例类型（Box<int>→Box__int）；
- * 失配游标复原 ok=0（嵌套 Box<Box<int>>=子集边界拒绝——>> 单 token）。 */
+/* ID 后 <类型序列> → 平化实例类型（Box<int>→Box__int）。
+ * 0.1.17：setjmp 试探退役——先 p_scan_targs 纯 token 预扫描，
+ * 形态不成立则不消费；成立后真实解析（错误不再被吞）。 */
 CType *p_try_tspec(CType *base, int *ok) {
-    int mark = P_i;
+    int after = 0;
     *ok = 0;
-    int lvl = P_try_push();                   /* 试探恢复点（ParseError 对应） */
-    if (setjmp(*P_try_buf(lvl))) {
-        P_try_pop();
-        P_i = mark;
-        return NULL;
-    }
-    if (!P_accept("PUNCT", "<")) { P_try_pop(); P_i = mark; return NULL; }
+    if (!p_scan_targs(&after)) return NULL;
+    P_expect("PUNCT", "<");
     CType *arr[64];
     int nargs = 0;
     for (;;) {
@@ -77,11 +73,8 @@ CType *p_try_tspec(CType *base, int *ok) {
         nargs++;
         if (!P_accept("PUNCT", ",")) break;
     }
-    P_try_pop();
-    if (nargs > 64 || !P_accept("PUNCT", ">")) {
-        P_i = mark;
-        return NULL;                          /* 形态失配——回退比较层 */
-    }
+    P_expect("PUNCT", ">");
+    if (nargs > 64) return NULL;
     char flat[512] = {0};
     for (int i = 0; i < nargs; i++) {
         const char *seg = type_name(arr[i]);
@@ -95,6 +88,87 @@ CType *p_try_tspec(CType *base, int *ok) {
     snprintf(nm, sizeof(nm), "%s__%s", base->name ? base->name : "", flat);
     *ok = 1;
     return ctype_class(nm, base->is_const);
+}
+
+/* ---- 0.1.17 模板实参 token 预扫描（无副作用）----
+ * 只回答「当前 token 起是否构成 <类型{,类型}>」；不构造类型、不移动游标。
+ * 语法面与 p_parse_type 对齐：const/unsigned 等修饰、struct tag、
+ * ID[::ID]*、嵌套 <>、*、&、[dim]。`>>` 单 token=嵌套边界拒绝。 */
+static int scan_angle_at(int i, int *after_gt);
+static int scan_type_at(int i, int *after) {
+    int n = P_n;
+    if (i >= n) return 0;
+    /* 限定符/内建类型修饰 */
+    while (i < n && !strcmp(P_toks[i].kind, "KW") &&
+           (!strcmp(P_toks[i].val, "const") || !strcmp(P_toks[i].val, "unsigned") ||
+            !strcmp(P_toks[i].val, "signed") || !strcmp(P_toks[i].val, "long") ||
+            !strcmp(P_toks[i].val, "short") || !strcmp(P_toks[i].val, "typename")))
+        i++;
+    if (i >= n) return 0;
+    if (!strcmp(P_toks[i].kind, "KW") && !strcmp(P_toks[i].val, "struct")) {
+        i++;
+        if (i >= n) return 0;
+        if (!strcmp(P_toks[i].kind, "ID")) i++;
+        else return 0;
+    } else if (!strcmp(P_toks[i].kind, "KW") &&
+               (!strcmp(P_toks[i].val, "int") || !strcmp(P_toks[i].val, "char") ||
+                !strcmp(P_toks[i].val, "void") || !strcmp(P_toks[i].val, "bool"))) {
+        i++;
+    } else if (!strcmp(P_toks[i].kind, "ID")) {
+        i++;
+        while (i + 1 < n && !strcmp(P_toks[i].kind, "PUNCT") &&
+               !strcmp(P_toks[i].val, "::") &&
+               !strcmp(P_toks[i + 1].kind, "ID"))
+            i += 2;
+        while (i < n && !strcmp(P_toks[i].kind, "PUNCT") &&
+               !strcmp(P_toks[i].val, "<")) {
+            int j = 0;
+            if (!scan_angle_at(i, &j)) return 0;
+            i = j;
+        }
+    } else {
+        return 0;
+    }
+    while (i < n && !strcmp(P_toks[i].kind, "PUNCT") &&
+           (!strcmp(P_toks[i].val, "*") || !strcmp(P_toks[i].val, "&")))
+        i++;
+    while (i < n && !strcmp(P_toks[i].kind, "PUNCT") && !strcmp(P_toks[i].val, "[")) {
+        i++;
+        while (i < n && strcmp(P_toks[i].val, "]")) {
+            if (!strcmp(P_toks[i].kind, "PUNCT")) return 0;
+            i++;
+        }
+        if (i >= n) return 0;
+        i++;
+    }
+    *after = i;
+    return 1;
+}
+
+/* 嵌套 <> 扫描：从任意下标 i（指向 '<'）开始，成功返回 after_gt */
+static int scan_angle_at(int i, int *after_gt) {
+    int n = P_n;
+    if (i >= n || strcmp(P_toks[i].val, "<")) return 0;
+    i++;
+    for (;;) {
+        int j = 0;
+        if (!scan_type_at(i, &j)) return 0;
+        i = j;
+        if (i >= n) return 0;
+        if (!strcmp(P_toks[i].kind, "PUNCT") && !strcmp(P_toks[i].val, ",")) {
+            i++;
+            continue;
+        }
+        if (!strcmp(P_toks[i].kind, "PUNCT") && !strcmp(P_toks[i].val, ">")) {
+            *after_gt = i + 1;
+            return 1;
+        }
+        return 0;
+    }
+}
+
+int p_scan_targs(int *after_gt) {
+    return scan_angle_at(P_i, after_gt);
 }
 
 /* params：N_PARAM 链（ty/s=name/c=默认实参|NULL），保持声明序 */
