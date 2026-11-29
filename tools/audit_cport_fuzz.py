@@ -25,7 +25,7 @@ KWS = ["class", "struct", "public", "private", "protected", "virtual",
 def build_asan(tmp):
     srcs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "*.c")))
     out = os.path.join(tmp, "tricpp_asan")
-    r = subprocess.run(["gcc", "-std=gnu11", "-O1", "-fsanitize=address",
+    r = subprocess.run(["gcc", "-std=gnu11", "-O1", "-fsanitize=address,undefined",
                         "-I", os.path.join(ROOT, "cpp", "c"), "-o", out]
                        + srcs, capture_output=True, text=True, timeout=180)
     if r.returncode != 0:
@@ -93,7 +93,8 @@ def main():
             stats["timeout"] += 1
             diffs.append((tag, "timeout"))
             continue
-        if "AddressSanitizer" in c.stderr or c.returncode in (134, 139):
+        if ("AddressSanitizer" in c.stderr or
+                "runtime error:" in c.stderr) or c.returncode in (134, 139):
             stats["crash"] += 1
             diffs.append((tag, f"crash rc={c.returncode}"))
             continue

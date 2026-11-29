@@ -207,6 +207,7 @@ SUITES = [
     ("trirv_cpp_cport_cli.py", "cpp cport 驱动契约 12 项",  False, None),
     ("trirv_cpp_cport_units.py", "cpp cport helper 单测 15 项",  False, None),
     ("trirv_cpp_cport_diagcodes.py", "cpp cport 诊断码矩阵 6 项",  False, None),
+    ("trirv_cpp_cport_scale.py", "cpp cport 规模基准 2500 行",  False, None),
     ("trirv_mdiff.py",            "M 扩展差分 700 项",        True,  None),
     ("trirv_wasm_e2e.py",         "Wasm 三路差分 112 例(含 P3 浮点 19)", True, None),
     ("trirv_tritref_test.py",     "tryte 参考实现 46164 项",  True,  None),

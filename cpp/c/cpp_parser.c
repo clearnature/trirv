@@ -93,11 +93,7 @@ Node *cpp_parse_tu(const char *src, int srclen, int *has_main) {
     P_inner_head = NULL;                       /* 复解析（selftest 双跑）复位 */
     Node *classes = NULL, *funcs = NULL, *globals = NULL, *sdefs = NULL,
          *templates = NULL, *main_body = NULL;
-    int dbg_it = 0;
     while (strcmp(P_peek(0)->kind, "EOF")) {
-        if (++dbg_it % 1000 == 0)
-            fprintf(stderr, "[dbg] it=%d i=%d peek=%s/%s\n", dbg_it, P_i,
-                    P_peek(0)->kind, P_peek(0)->val);
         PTok *t = P_peek(0);
         if (!strcmp(t->kind, "KW") &&
             (!strcmp(t->val, "int") || !strcmp(t->val, "char")) &&
