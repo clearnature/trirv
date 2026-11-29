@@ -80,15 +80,9 @@ void sema_cl_fill_check(Sema *S, Node *clone, const char *inst_name) {
     Node *dt = NULL;
     for (Node *m = clone->items; m; m = m->next) {
         if (m->k == NK_MEMBERDECL) {
-            ci->mems[ci->nmems].name = strdup(m->s);
-            ci->mems[ci->nmems].ty = m->ty;
-            ci->mems[ci->nmems].acc = m->f1 & 3;
-            ci->nmems++;
+            sema_mem_push(ci, m->s, m->ty, m->f1 & 3);
         } else if (m->k == NK_STATDECL) {
-            ci->statics[ci->nstatics].name = strdup(m->s);
-            ci->statics[ci->nstatics].ty = m->ty;
-            ci->statics[ci->nstatics].acc = m->f1 & 3;
-            ci->nstatics++;
+            sema_static_push(ci, m->s, m->ty, m->f1 & 3);
         } else if (m->k == NK_METHOD) {
             wrap_append(&mhead, &mtail, m);
             if (m->f2 == 1 && m->s2) {
@@ -109,12 +103,12 @@ void sema_cl_fill_check(Sema *S, Node *clone, const char *inst_name) {
             int dup = 0;
             for (int k = 0; k < ci->nvslots; k++)
                 if (!strcmp(ci->vslots[k], m->s)) { dup = 1; break; }
-            if (!dup && ci->nvslots < S_MAX_MEMBERS)
-                ci->vslots[ci->nvslots++] = m->s;
+            if (!dup) sema_vslot_push(ci, m->s);
         }
     for (Node *c = ci->ctors; c; c = c->next) sema_check_defaults(S, c);
     for (Node *m = ci->methods; m; m = m->next)
         if (m->f2 != 1) sema_check_defaults(S, m);
-    if (S->nclasses < S_MAX_CLASSES) S->classes[S->nclasses++] = ci;
+    sema_ptrs_push((void ***)&S->classes, &S->nclasses,
+                   &S->classes_cap, ci);
     check_body(S, clone, ci);
 }

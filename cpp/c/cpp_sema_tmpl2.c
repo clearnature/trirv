@@ -157,6 +157,7 @@ Node *sema_instantiate_func(Sema *S, Node *tmpl, CType **concs, int nconcs,
     clone->fn_dtors = S->fn_dtors;
     S->cur_cls = saved_cls; S->cur_ns = saved_ns;
     S->cur_method = saved_meth;
-    if (S->nfuncs < S_MAX_FUNCS) S->funcs[S->nfuncs++] = clone;
+    sema_ptrs_push((void ***)&S->funcs, &S->nfuncs, &S->funcs_cap,
+                   clone);
     return clone;
 }

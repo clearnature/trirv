@@ -64,7 +64,7 @@ def mutate(text, rng):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--n", type=int, default=300)
+    ap.add_argument("--n", type=int, default=500)
     ap.add_argument("--seed", type=int, default=20261129)
     args = ap.parse_args()
     rng = random.Random(args.seed)

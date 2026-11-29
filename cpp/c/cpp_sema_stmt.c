@@ -54,11 +54,15 @@ CType *sema_sc_find(Scope *sc, const char *name) {
 }
 
 void sema_sc_declare(Scope *sc, const char *name, CType *ty) {
-    if (sc->nvars < 64) {
-        sc->vars[sc->nvars].name = strdup(name);
-        sc->vars[sc->nvars].ty = ty;
-        sc->nvars++;
+    if (sc->nvars >= sc->vars_cap) {
+        sc->vars_cap = sc->vars_cap ? sc->vars_cap * 2 : 8;
+        sc->vars = realloc(sc->vars,
+                           sizeof(struct ScopeEnt) * (size_t)sc->vars_cap);
+        if (!sc->vars) abort();
     }
+    sc->vars[sc->nvars].name = strdup(name);
+    sc->vars[sc->nvars].ty = ty;
+    sc->nvars++;
 }
 
 /* ---- check_return：R1/K1（引用返回面）---- */

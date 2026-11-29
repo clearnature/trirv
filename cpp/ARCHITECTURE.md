@@ -354,3 +354,8 @@ typeid+dynamic_cast（P6）、异常检查点展开（P7）、类模板惰性实
 - **0.1.7 已交付（2026-11-29）**：诊断类前缀（`[SemaError]/[ParseError]/
   [LexError]`）+ test41b 文案补类名 + `trirv_cpp_cport_reject.py`
   **74 PASS/0 FAIL**（类+码逐条）；门禁 83 套；46/46 零回归。
+- **0.1.8 已交付（2026-11-29）**：D1 动态容器落地（cpp_sema_vec.c：
+  Sema 五容器/ClassInfo mems·statics·vslots/Scope.vars）；消除
+  65 成员类 SIGBUS 与容量静默截断；容量套件 **12 PASS/0 FAIL**
+  （与原型逐字节恒等）；模糊 N=500 全 0 异常；行覆盖 82.0%；
+  门禁 84 套；46/46 零回归。

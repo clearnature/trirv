@@ -15,7 +15,8 @@ static int seen_inst(Sema *S, const char *n) {
     return 0;
 }
 static void mark_inst(Sema *S, const char *n) {
-    if (S->ncls_insts < S_MAX_CLASSES) S->cls_insts[S->ncls_insts++] = strdup(n);
+    sema_ptrs_push((void ***)&S->cls_insts, &S->ncls_insts,
+                   &S->cls_insts_cap, strdup(n));
 }
 
 /* "int__char" → ["int","char"]（按精确 "__" 切分） */

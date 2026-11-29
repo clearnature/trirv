@@ -24,25 +24,26 @@
 | `cpp/c/cpp_parser_expr.c` | 187/205 | 91.2% |
 | `cpp/c/cpp_parser_method.c` | 91/111 | 82.0% |
 | `cpp/c/cpp_parser_stmt.c` | 204/260 | 78.5% |
-| `cpp/c/cpp_parser_tmpl.c` | 119/126 | 94.4% |
+| `cpp/c/cpp_parser_tmpl.c` | 121/128 | 94.5% |
 | `cpp/c/cpp_parser_type.c` | 84/89 | 94.4% |
-| `cpp/c/cpp_sema_build.c` | 164/173 | 94.8% |
+| `cpp/c/cpp_sema_build.c` | 158/167 | 94.6% |
 | `cpp/c/cpp_sema_call.c` | 128/135 | 94.8% |
 | `cpp/c/cpp_sema_canon.c` | 0/70 | 0.0% |
 | `cpp/c/cpp_sema_check.c` | 118/119 | 99.2% |
-| `cpp/c/cpp_sema_clcheck.c` | 83/107 | 77.6% |
-| `cpp/c/cpp_sema_clinst.c` | 167/180 | 92.8% |
+| `cpp/c/cpp_sema_clcheck.c` | 81/101 | 80.2% |
+| `cpp/c/cpp_sema_clinst.c` | 168/181 | 92.8% |
 | `cpp/c/cpp_sema_dump.c` | 0/190 | 0.0% |
 | `cpp/c/cpp_sema_expr.c` | 177/208 | 85.1% |
 | `cpp/c/cpp_sema_find.c` | 180/207 | 87.0% |
 | `cpp/c/cpp_sema_mat.c` | 141/164 | 86.0% |
 | `cpp/c/cpp_sema_op.c` | 159/179 | 88.8% |
 | `cpp/c/cpp_sema_rewrite.c` | 46/72 | 63.9% |
-| `cpp/c/cpp_sema_stmt.c` | 169/193 | 87.6% |
-| `cpp/c/cpp_sema_tmpl2.c` | 71/107 | 66.4% |
+| `cpp/c/cpp_sema_stmt.c` | 173/197 | 87.8% |
+| `cpp/c/cpp_sema_tmpl2.c` | 72/108 | 66.7% |
+| `cpp/c/cpp_sema_vec.c` | 40/40 | 100.0% |
 | `cpp/c/cpp_types.c` | 61/104 | 58.7% |
 | `cpp/c/tricpp.c` | 36/89 | 40.4% |
-| **合计** | **3952/4830** | **81.8%** |
+| **合计** | **3992/4866** | **82.0%** |
 
 口径说明：
 - 行覆盖率=gcov 可执行行命中数/可执行行数；非分支覆盖率。

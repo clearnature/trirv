@@ -52,11 +52,11 @@ void sema_check_all(Sema *S, Node *tu) {
     /* 模板注册（函数模板=P0 可用；类模板实例化=P8） */
     for (Node *t = tu->items; t; t = t->next) {
         if (t->k == NK_TCLASS) {
-            if (S->nclass_templates < S_MAX_CLASSES)
-                S->class_templates[S->nclass_templates++] = t;
+            sema_ptrs_push((void ***)&S->class_templates,
+                           &S->nclass_templates, &S->class_templates_cap, t);
         } else {
-            if (S->ntemplates < S_MAX_CLASSES)
-                S->templates[S->ntemplates++] = t;
+            sema_ptrs_push((void ***)&S->templates, &S->ntemplates,
+                           &S->templates_cap, t);
         }
     }
     Scope *root = sema_scope_new(NULL);

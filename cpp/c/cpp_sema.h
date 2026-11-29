@@ -7,24 +7,29 @@
 #include "cpp_ast.h"
 #include "cpp_types.h"
 
-#define S_MAX_CLASSES 256
+#define S_MAX_CLASSES 256              /* 其它局部数组沿用；动态容器不受限 */
 #define S_MAX_FUNCS 256
 #define S_MAX_MEMBERS 64
+
+/* 0.1.8：容量动态化（D1）。mems/statics/vslots/Scope.vars/Sema 五容器
+ * 全部堆块增长；增长只发生在 build/check、lower 只读。 */
+typedef struct { char *name; CType *ty; int acc; } SemaMem;
+typedef struct { char *name; CType *ty; int acc; } SemaStatic;
 
 typedef struct ClassInfo {
     char *key, *name;
     char *base;                            /* 位 0 基类键 */
-    char *bases[S_MAX_MEMBERS];            /* 多基键（声明序） */
+    char *bases[S_MAX_MEMBERS];            /* 多基键（声明序，v1 上限 64） */
     int nbases;
-    struct { char *name; CType *ty; int acc; } mems[S_MAX_MEMBERS];
-    int nmems;
-    struct { char *name; CType *ty; int acc; } statics[S_MAX_MEMBERS];
-    int nstatics;
+    SemaMem *mems;
+    int nmems, mems_cap;
+    SemaStatic *statics;
+    int nstatics, statics_cap;
     Node *methods;                         /* 声明序链（NK_METHOD） */
     Node *ctors;                           /* 链（NK_CTOR） */
     Node *dtor;                            /* NK_DTOR | NULL */
-    char *vslots[S_MAX_MEMBERS];
-    int nvslots;
+    char **vslots;
+    int nvslots, vslots_cap;
     int has_op_new, has_op_delete;
     int incomplete;
 } ClassInfo;
@@ -34,25 +39,25 @@ typedef struct Scope Scope;
 struct ScopeEnt { char *name; CType *ty; };
 struct Scope {
     Scope *parent;
-    struct ScopeEnt vars[64];
-    int nvars;
+    struct ScopeEnt *vars;
+    int nvars, vars_cap;
     const char *cls;       /* lower 上下文：当前类键 */
     int is_const;          /* lower 上下文：const 方法 */
 };
 
 typedef struct {
-    ClassInfo *classes[S_MAX_CLASSES];
-    int nclasses;
-    Node *funcs[S_MAX_FUNCS];
-    int nfuncs;
+    ClassInfo **classes;
+    int nclasses, classes_cap;
+    Node **funcs;
+    int nfuncs, funcs_cap;
     Node *decls_list;
     int ndefls;
-    Node *templates[S_MAX_CLASSES];
-    int ntemplates;
-    Node *class_templates[S_MAX_CLASSES];
-    int nclass_templates;
-    char *cls_insts[S_MAX_CLASSES];
-    int ncls_insts;
+    Node **templates;
+    int ntemplates, templates_cap;
+    Node **class_templates;
+    int nclass_templates, class_templates_cap;
+    char **cls_insts;
+    int ncls_insts, cls_insts_cap;
     Node *cur_cls;
     char *cur_ns;
     Node *cur_method;                      /* 检查上下文（NK_METHOD） */
@@ -94,6 +99,11 @@ void sema_rewrite_this(Sema *S, Node *body, const char *cls_key);
 Scope *sema_scope_new(Scope *parent);
 int sema_class_size(Sema *S, const char *ckey);            /* tryte 单位（G2） */
 int sema_is_copy_ctor(Node *ctor, const char *ckey);       /* 单参 const Own& */
+/* 0.1.8 动态容器 */
+void sema_ptrs_push(void ***arr, int *n, int *cap, void *item);
+void sema_mem_push(ClassInfo *ci, const char *name, CType *ty, int acc);
+void sema_static_push(ClassInfo *ci, const char *name, CType *ty, int acc);
+void sema_vslot_push(ClassInfo *ci, const char *slot);
 void sema_mat_run(Sema *S, Node *tu);                      /* P1：物化通道 */
 /* P8：类模板惰性实例化 */
 const char *sema_try_class_inst(Sema *S, const char *name);

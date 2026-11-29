@@ -43,7 +43,8 @@ static void phase_a(Sema *S, Node *classes) {
         if (!prev) {
             ClassInfo *ci = classinfo_new(cd->s, key);
             ci->incomplete = cd->forward ? 1 : 0;
-            S->classes[S->nclasses++] = ci;
+            sema_ptrs_push((void ***)&S->classes, &S->nclasses,
+                           &S->classes_cap, ci);
         }
     }
 }
@@ -117,15 +118,9 @@ static void phase_c(Sema *S, Node *classes) {
         Node *dt = NULL;
         for (Node *m = cd->items; m; m = m->next) {
             if (m->k == NK_MEMBERDECL) {
-                ci->mems[ci->nmems].name = strdup(m->s);
-                ci->mems[ci->nmems].ty = m->ty;
-                ci->mems[ci->nmems].acc = m->f1 & 3;
-                ci->nmems++;
+                sema_mem_push(ci, m->s, m->ty, m->f1 & 3);
             } else if (m->k == NK_STATDECL) {
-                ci->statics[ci->nstatics].name = strdup(m->s);
-                ci->statics[ci->nstatics].ty = m->ty;
-                ci->statics[ci->nstatics].acc = m->f1 & 3;
-                ci->nstatics++;
+                sema_static_push(ci, m->s, m->ty, m->f1 & 3);
             } else if (m->k == NK_METHOD) {
                 chain_append(&mhead, &mtail, link_wrap(m));
                 if (m->f2 == 1 && m->s2) {          /* operator new/delete */
@@ -155,25 +150,23 @@ static void phase_c(Sema *S, Node *classes) {
                         if (!strcmp(ci->vslots[j], sl)) { dup = 1; break; }
                     if (dup)
                         sema_error("E0", "多基类同名虚槽（子集拒绝——二义分派）");
-                    if (ci->nvslots < S_MAX_MEMBERS)
-                        ci->vslots[ci->nvslots++] = (char *)sl;
+                    sema_vslot_push(ci, sl);
                 }
             }
         } else if (ci->base) {
             ClassInfo *bi = sema_find_class(S, ci->base);
             ci->nvslots = 0;
             if (bi)
-                for (int k = 0; k < bi->nvslots && ci->nvslots < S_MAX_MEMBERS; k++)
-                    ci->vslots[ci->nvslots++] = bi->vslots[k];
+                for (int k = 0; k < bi->nvslots; k++)
+                    sema_vslot_push(ci, bi->vslots[k]);
         }
         for (Node *m = ci->methods; m; m = m->next) {
             int invs = 0;
             for (int k = 0; k < ci->nvslots; k++)
                 if (!strcmp(ci->vslots[k], m->s)) { invs = 1; break; }
             if (invs) m->f1 |= F_VIRTUAL;       /* 重写虚槽=隐式虚（C++ 法） */
-            if ((m->f1 & F_VIRTUAL) && !invs && !m->s2 &&
-                ci->nvslots < S_MAX_MEMBERS)
-                ci->vslots[ci->nvslots++] = m->s;
+            if ((m->f1 & F_VIRTUAL) && !invs && !m->s2)
+                sema_vslot_push(ci, m->s);
         }
         for (Node *c = ci->ctors; c; c = c->next)
             sema_check_defaults(S, c);
@@ -206,6 +199,7 @@ void sema_build_funcs(Sema *S, Node *funcs) {
         if (f->ty && f->ty->kind == TY_CLASS &&
             !sema_resolve_class(S, f->ty->name, f->ns))
             sema_error("E0", "返回类型未定义");
-        if (S->nfuncs < S_MAX_FUNCS) S->funcs[S->nfuncs++] = f;
+        sema_ptrs_push((void ***)&S->funcs, &S->nfuncs,
+                       &S->funcs_cap, f);
     }
 }
