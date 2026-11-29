@@ -2,7 +2,9 @@
 
 > 版本管理：0.0.1 → 0.0.2 → ... → 0.0.100 → 0.1.0 → ...
 > 每个增量版本 = 一个可编译可验证的功能点。
-> 语言：前端用 **C** 写（cfront-3 同构——无鸡生蛋问题，trirv_cc 自举即可编）。
+> 语言：前端用 **C** 写（cfront-3 同构）。**1.0 勘察修正**：trirv_cc
+> 方言不支持宏/文件级 static/stdio，自举路线改 **tri-tcc+musl**
+> （见 `cpp/c/SELFHOST-PLAN.md` 与 tools/probe_selfhost.py 实测）。
 > 现状：v0.0.8 起 Python 原型按五层模块落地（cpp/src/），**C 移植=逐层直译**
 > ——本文件的层/类型模型即 Python 原型的验收规格。
 
@@ -362,3 +364,13 @@ typeid+dynamic_cast（P6）、异常检查点展开（P7）、类模板惰性实
 - **0.1.9 已交付（2026-11-29）**：CLI/IO 契约套件 12 项全绿；
   `--version/--help`（cpp_constants.h 单头）；usage/退出码/空文件/
   NUL/input==output/成功静默全部锁定；门禁 85 套。
+
+### 十.六 1.0 自举路线（2026-11-29 立项勘察）
+
+L0 宿主构建（0.1.12 完成）→ L1 tri-tcc+musl 构建 tricpp.trv →
+L2 VM 自译校验（46 语料字节恒等）→ L3 自托管（可留 1.1）。
+实测结论：**trirv_cc 自举旧断言不成立**（无 #define/文件级 static/
+unsigned long/__attribute__/setjmp/stdio）；tri-tcc 除 `__int128` 外
+最小构造全通过，libc 缺 setjmp/longjmp/strtok_r/abort；VM 文件 syscall
+齐备。决策：去 setjmp 重构（显式错误传播）+ 去 __int128（上限算法）+
+最小 libc 补齐。原子分解 1.0.0–1.0.7 见 `cpp/c/SELFHOST-PLAN.md`。
