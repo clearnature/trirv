@@ -298,6 +298,359 @@ static int is_kw(const char*s){
 static void alias_add(const char*a,const char*b);
 static void weakg_add(const char*n);   /* 弱别名注册（定义见 find_label 区）*/
 static const char*alias_follow(const char*n);       /* 弱别名跟随：a → b 的体（find_label 区）*/
+
+/* ===================== 0.1.15 预处理器 =====================
+ * 行指令：define/undef/include/ifdef/ifndef/if/else/elif/endif/pragma。
+ * 对象宏/函数宏展开（深度帽 64）；#include 相对当前文件 + -I 搜索；
+ * 找不到的头文件静默跳过（保留 trirv_cc 既有"忽略系统头"行为）。
+ * 宏状态按源文件重置（每个源文件=独立预处理单元）。 */
+typedef struct { char *name; char *body; int funclike;
+                 char *params[16]; int nparams; } PMacro;
+static PMacro PMACROS[512];
+static int NPMAC;
+static char *PP_INC[16];
+static int NPPINC;
+
+static char* pp_strdup(const char*s){
+    int n=strlen(s); char*p=malloc(n+1); memcpy(p,s,n+1); return p;
+}
+static void pp_putc(char **out,int *n,int *cap,char c){
+    if(*n+1>=*cap){ *cap=*cap?*cap*2:4096; *out=realloc(*out,*cap); }
+    (*out)[(*n)++]=c; (*out)[*n]=0;
+}
+static void pp_puts(char **out,int *n,int *cap,const char*s){
+    while(*s) pp_putc(out,n,cap,*s++);
+}
+static PMacro* pp_find(const char*name){
+    for(int i=NPMAC-1;i>=0;i--) if(!strcmp(PMACROS[i].name,name)) return &PMACROS[i];
+    return NULL;
+}
+static void pp_undef(const char*name){
+    for(int i=NPMAC-1;i>=0;i--) if(!strcmp(PMACROS[i].name,name)){
+        free(PMACROS[i].name); free(PMACROS[i].body);
+        for(int k=0;k<PMACROS[i].nparams;k++) free(PMACROS[i].params[k]);
+        PMACROS[i]=PMACROS[--NPMAC]; return;
+    }
+}
+static char* pp_readfile(const char*path){
+    FILE*fp=fopen(path,"r"); if(!fp) return NULL;
+    fseek(fp,0,SEEK_END); long sz=ftell(fp); fseek(fp,0,SEEK_SET);
+    char*buf=malloc((size_t)sz+2);
+    if(fread(buf,1,(size_t)sz,fp)!=(size_t)sz){ fclose(fp); free(buf); return NULL; }
+    buf[sz]=0; fclose(fp); return buf;
+}
+static char* pp_dirname(const char*path){
+    const char*sl=strrchr(path,'/');
+    if(!sl) return pp_strdup(".");
+    int n=(int)(sl-path); char*d=malloc(n+1); memcpy(d,path,n); d[n]=0; return d;
+}
+static int pp_isid0(int c){ return isalpha(c)||c=='_'; }
+static int pp_isidc(int c){ return isalnum(c)||c=='_'; }
+
+static void pp_expand(const char *s, int depth, char **out, int *n, int *cap);
+
+/* 函数宏实参：按顶层逗号切分（字符串/括号感知） */
+static int pp_split_args(const char *s, char **args, int max){
+    int n=0; const char *p=s;
+    while(*p && n<max){
+        char *a=malloc(strlen(p)+1); int k=0, dep=0; char q=0;
+        while(*p){
+            char c=*p;
+            if(q){ a[k++]=c; if(c=='\\'&&p[1]){ a[k++]=*++p; } else if(c==q) q=0; p++; continue; }
+            if(c=='"'||c=='\''){ q=c; a[k++]=c; p++; continue; }
+            if(c=='('){ dep++; a[k++]=c; p++; continue; }
+            if(c==')'){ dep--; a[k++]=c; p++; continue; }
+            if(c==','&&dep==0){ p++; break; }
+            a[k++]=c; p++;
+        }
+        a[k]=0; args[n++]=a;
+    }
+    return n;
+}
+static void pp_subst(const char *body, char **params, int np, char **args,
+                     char **out, int *n, int *cap, int depth){
+    const char *p=body;
+    while(*p){
+        if(pp_isid0((unsigned char)*p)){
+            const char *q=p; while(pp_isidc((unsigned char)*q)) q++;
+            int len=(int)(q-p); char name[256];
+            if(len<255){ memcpy(name,p,len); name[len]=0;
+                int hit=-1;
+                for(int i=0;i<np;i++) if(!strcmp(params[i],name)){ hit=i; break; }
+                if(hit>=0){ pp_expand(args[hit], depth+1, out, n, cap); p=q; continue; }
+            }
+        }
+        pp_putc(out,n,cap,*p++);
+    }
+}
+static void pp_expand(const char *s, int depth, char **out, int *n, int *cap){
+    if(depth>64){ fprintf(stderr,"macro expansion too deep\n"); exit(1); }
+    const char *p=s;
+    while(*p){
+        if(*p=='"'||*p=='\''){
+            char q=*p; pp_putc(out,n,cap,*p++);
+            while(*p){ pp_putc(out,n,cap,*p);
+                if(*p=='\\'&&p[1]){ p++; pp_putc(out,n,cap,*p); }
+                else if(*p==q){ p++; break; }
+                p++;
+            }
+            continue;
+        }
+        if(p[0]=='/'&&p[1]=='/'){ while(*p&&*p!='\n') pp_putc(out,n,cap,*p++); continue; }
+        if(p[0]=='/'&&p[1]=='*'){ pp_putc(out,n,cap,*p++); pp_putc(out,n,cap,*p++);
+            while(*p&&!(p[0]=='*'&&p[1]=='/')) pp_putc(out,n,cap,*p++);
+            if(*p){ pp_putc(out,n,cap,*p++); pp_putc(out,n,cap,*p++); } continue; }
+        if(pp_isid0((unsigned char)*p)){
+            const char *q=p; while(pp_isidc((unsigned char)*q)) q++;
+            int len=(int)(q-p); char name[256];
+            if(len>=255){ while(p<q) pp_putc(out,n,cap,*p++); continue; }
+            memcpy(name,p,len); name[len]=0;
+            PMacro *m=pp_find(name);
+            if(!m){ while(p<q) pp_putc(out,n,cap,*p++); continue; }
+            if(!m->funclike){
+                pp_expand(m->body, depth+1, out, n, cap); p=q; continue;
+            }
+            const char *r=q; while(*r==' '||*r=='\t') r++;
+            if(*r!='('){ while(p<q) pp_putc(out,n,cap,*p++); continue; }
+            /* 解析实参（括号平衡） */
+            r++; const char *argstart=r; int dep=1; char qq=0;
+            while(*r&&dep>0){
+                char c=*r;
+                if(qq){ if(c=='\\'&&r[1]) r++; else if(c==qq) qq=0; r++; continue; }
+                if(c=='"'||c=='\''){ qq=c; r++; continue; }
+                if(c=='(') dep++; else if(c==')'){ dep--; if(!dep) break; }
+                r++;
+            }
+            if(dep!=0){ while(p<q) pp_putc(out,n,cap,*p++); continue; }
+            char *argtext=malloc((size_t)(r-argstart)+1);
+            memcpy(argtext,argstart,(size_t)(r-argstart)); argtext[r-argstart]=0;
+            char *args[16]; int na=0;
+            if(*argtext) na=pp_split_args(argtext,args,16);
+            if(na!=m->nparams){ while(p<q) pp_putc(out,n,cap,*p++); free(argtext); continue; }
+            char *sub=NULL; int sn=0, scap=0; pp_putc(&sub,&sn,&scap,0); sn=0;
+            pp_subst(m->body,m->params,m->nparams,args,&sub,&sn,&scap,depth+1);
+            pp_expand(sub,depth+1,out,n,cap);
+            free(sub); free(argtext);
+            for(int i=0;i<na;i++) free(args[i]);
+            p=r; if(*p==')') p++;
+            continue;
+        }
+        pp_putc(out,n,cap,*p++);
+    }
+}
+
+/* #if 表达式：defined(X) → 1/0；宏展开；四则/比较/逻辑 */
+static long long pp_expr(const char **pp);
+static long long pp_primary(const char **pp){
+    const char *p=*pp;
+    while(*p==' '||*p=='\t') p++;
+    if(*p=='('){ p++; long long v=pp_expr(&p); while(*p==' ')p++; if(*p==')')p++; *pp=p; return v; }
+    if(*p=='!'){ p++; *pp=p; return !pp_primary(pp); }
+    if(*p=='-'){ p++; *pp=p; return -pp_primary(pp); }
+    if(isdigit((unsigned char)*p)){ long long v=0; while(isdigit((unsigned char)*p)){ v=v*10+(*p-'0'); p++; } *pp=p; return v; }
+    if(pp_isid0((unsigned char)*p)){
+        const char*q=p; while(pp_isidc((unsigned char)*q))q++;
+        char nm[256]; int len=(int)(q-p); if(len>255)len=255; memcpy(nm,p,len); nm[len]=0;
+        *pp=q; PMacro*m=pp_find(nm); if(!m) return 0;
+        char*sub=NULL; int sn=0,scap=0; pp_putc(&sub,&sn,&scap,0); sn=0;
+        pp_expand(m->body,1,&sub,&sn,&scap);
+        const char*sp=sub; long long v=pp_expr(&sp); free(sub); return v;
+    }
+    *pp=p; return 0;
+}
+static long long pp_mul(const char **pp){
+    long long v=pp_primary(pp); for(;;){ const char*p=*pp; while(*p==' ')p++;
+        if(*p=='*'){ p++; *pp=p; v*=pp_primary(pp); }
+        else if(*p=='/'){ p++; *pp=p; long long b=pp_primary(pp); if(b) v/=b; }
+        else if(*p=='%'){ p++; *pp=p; long long b=pp_primary(pp); if(b) v%=b; }
+        else break; }
+    return v;
+}
+static long long pp_add(const char **pp){
+    long long v=pp_mul(pp); for(;;){ const char*p=*pp; while(*p==' ')p++;
+        if(*p=='+'){ p++; *pp=p; v+=pp_mul(pp); }
+        else if(*p=='-'){ p++; *pp=p; v-=pp_mul(pp); }
+        else break; }
+    return v;
+}
+static long long pp_cmp(const char **pp){
+    long long v=pp_add(pp); for(;;){ const char*p=*pp; while(*p==' ')p++;
+        if(!strncmp(p,"<=",2)){ p+=2; *pp=p; v=v<=pp_add(pp); }
+        else if(!strncmp(p,">=",2)){ p+=2; *pp=p; v=v>=pp_add(pp); }
+        else if(*p=='<'){ p++; *pp=p; v=v<pp_add(pp); }
+        else if(*p=='>'){ p++; *pp=p; v=v>pp_add(pp); }
+        else if(!strncmp(p,"==",2)){ p+=2; *pp=p; v=v==pp_add(pp); }
+        else if(!strncmp(p,"!=",2)){ p+=2; *pp=p; v=v!=pp_add(pp); }
+        else break; }
+    return v;
+}
+static long long pp_and(const char **pp){
+    long long v=pp_cmp(pp); for(;;){ const char*p=*pp; while(*p==' ')p++;
+        if(!strncmp(p,"&&",2)){ p+=2; *pp=p; long long b=pp_cmp(pp); v=v&&b; } else break; }
+    return v;
+}
+static long long pp_expr(const char **pp){
+    long long v=pp_and(pp); for(;;){ const char*p=*pp; while(*p==' ')p++;
+        if(!strncmp(p,"||",2)){ p+=2; *pp=p; long long b=pp_and(pp); v=v||b; } else break; }
+    return v;
+}
+static long long pp_eval(const char *expr){
+    /* defined(X)/defined X 先行替换 */
+    char *buf=NULL; int n=0,cap=0; pp_putc(&buf,&n,&cap,0); n=0;
+    const char *p=expr;
+    while(*p){
+        if(!strncmp(p,"defined",7)&&!pp_isidc((unsigned char)p[7])){
+            const char*q=p+7; while(*q==' ')q++;
+            int paren=0; if(*q=='('){ paren=1; q++; while(*q==' ')q++; }
+            const char*s2=q; while(pp_isidc((unsigned char)*q))q++;
+            char nm[256]; int len=(int)(q-s2); if(len>255)len=255; memcpy(nm,s2,len); nm[len]=0;
+            while(*q==' ')q++; if(paren&&*q==')')q++;
+            pp_puts(&buf,&n,&cap, pp_find(nm)?"1":"0");
+            p=q; continue;
+        }
+        pp_putc(&buf,&n,&cap,*p++);
+    }
+    char *exp=NULL; int en=0,ecap=0; pp_putc(&exp,&en,&ecap,0); en=0;
+    pp_expand(buf,0,&exp,&en,&ecap);
+    const char *ep=exp; long long v=pp_expr(&ep);
+    free(buf); free(exp); return v;
+}
+
+static char *PP_OUT; static int PP_N, PP_CAP;
+typedef struct { int active, taken, parent; } PCond;
+static void pp_process(const char *src, const char *dir, int depth){
+    PCond st[64]; int sp=0;
+    st[0].active=1; st[0].taken=0; st[0].parent=1;
+    const char *p=src;
+    char *line=malloc(8192); int ln=0; int lcap=8192;
+    while(*p||ln){
+        /* 逻辑行（续行 \\ + \n 合并） */
+        ln=0;
+        while(*p && *p!='\n'){
+            if(*p=='\\' && p[1]=='\n'){ p+=2; continue; }
+            if(ln+1>=lcap){ lcap*=2; line=realloc(line,(size_t)lcap); }
+            line[ln++]=*p++;
+        }
+        if(*p=='\n') p++;
+        line[ln]=0;
+        const char *q=line; while(*q==' '||*q=='\t')q++;
+        int active=st[sp].active;
+        if(*q=='#'){
+            q++; while(*q==' '||*q=='\t')q++;
+            char d[32]; int dn=0;
+            while(*q&&!isspace((unsigned char)*q)&&dn<31) d[dn++]=*q++;
+            d[dn]=0;
+            if(!strcmp(d,"define")&&active){
+                while(*q==' ')q++;
+                char name[256]; int nn=0;
+                while(*q&&(pp_isidc((unsigned char)*q))&&nn<255) name[nn++]=*q++;
+                name[nn]=0;
+                int funclike=(*q=='(');
+                char *params[16]; int np=0;
+                if(funclike){
+                    q++;
+                    while(*q&&*q!=')'){
+                        while(*q==' ')q++;
+                        if(*q==')')break;
+                        char pn[128]; int k=0;
+                        while(*q&&(pp_isidc((unsigned char)*q))&&k<127) pn[k++]=*q++;
+                        pn[k]=0; if(k&&np<16) params[np++]=pp_strdup(pn);
+                        while(*q==' ')q++;
+                        if(*q==',')q++;
+                    }
+                    if(*q==')')q++;
+                }
+                while(*q==' '||*q=='\t')q++;
+                char body[4096]; int bn=0;
+                while(*q&&bn<4095) body[bn++]=*q++;
+                body[bn]=0;
+                pp_undef(name);
+                if(NPMAC<512){
+                    PMacro*m=&PMACROS[NPMAC++];
+                    m->name=pp_strdup(name); m->body=pp_strdup(body);
+                    m->funclike=funclike; m->nparams=np;
+                    for(int i=0;i<np;i++) m->params[i]=params[i];
+                }
+            } else if(!strcmp(d,"undef")&&active){
+                while(*q==' ')q++; char name[256]; int nn=0;
+                while(*q&&pp_isidc((unsigned char)*q)&&nn<255) name[nn++]=*q++;
+                name[nn]=0; pp_undef(name);
+            } else if(!strcmp(d,"include")&&active){
+                while(*q==' ')q++;
+                char path[1024]; int pn=0;
+                if(*q=='"'||*q=='<'){
+                    int quoted=(*q=='"');
+                    char close=quoted?'"':'>'; q++;
+                    while(*q&&*q!=close&&pn<1023) path[pn++]=*q++;
+                    path[pn]=0; if(*q)q++;
+                    char full[2048]; FILE*fp=NULL;
+                    if(quoted||path[0]=='/'||path[0]=='.'){
+                        snprintf(full,sizeof(full),"%s/%s",dir,path);
+                        fp=fopen(full,"r");
+                    }
+                    for(int di=0;!fp&&di<NPPINC;di++){
+                        snprintf(full,sizeof(full),"%s/%s",PP_INC[di],path);
+                        fp=fopen(full,"r");
+                    }
+                    if(fp){ fclose(fp);
+                        char*sub=pp_readfile(full);
+                        if(sub){ pp_process(sub,dir?dir:".",depth+1); free(sub); }
+                    }
+                }
+            } else if(!strcmp(d,"ifdef")||!strcmp(d,"ifndef")){
+                while(*q==' ')q++; char name[256]; int nn=0;
+                while(*q&&pp_isidc((unsigned char)*q)&&nn<255) name[nn++]=*q++;
+                name[nn]=0;
+                int cond=pp_find(name)!=NULL;
+                if(!strcmp(d,"ifndef")) cond=!cond;
+                if(sp<63){ sp++; st[sp].parent=active; st[sp].taken=active&&cond;
+                    st[sp].active=active&&cond; }
+            } else if(!strcmp(d,"if")){
+                int cond=(int)pp_eval(q);
+                if(sp<63){ sp++; st[sp].parent=active; st[sp].taken=active&&cond;
+                    st[sp].active=active&&cond; }
+            } else if(!strcmp(d,"else")){
+                if(sp>0){ st[sp].active=st[sp].parent&&!st[sp].taken;
+                    if(st[sp].active) st[sp].taken=1; }
+            } else if(!strcmp(d,"elif")){
+                if(sp>0){ int cond=(int)pp_eval(q);
+                    st[sp].active=st[sp].parent&&!st[sp].taken&&cond;
+                    if(st[sp].active) st[sp].taken=1; }
+            } else if(!strcmp(d,"endif")){
+                if(sp>0) sp--;
+            } else if(!strcmp(d,"pragma")){
+                /* 保留给词法器（#pragma weak 等） */
+                pp_puts(&PP_OUT,&PP_N,&PP_CAP,"#pragma ");
+                pp_puts(&PP_OUT,&PP_N,&PP_CAP,q);
+                pp_putc(&PP_OUT,&PP_N,&PP_CAP,'\n');
+            }
+            /* 其它指令忽略 */
+            if(!*p && !ln) break;
+            continue;
+        }
+        if(active){
+            pp_expand(line,0,&PP_OUT,&PP_N,&PP_CAP);
+        }
+        pp_putc(&PP_OUT,&PP_N,&PP_CAP,'\n');
+        if(!*p&&!ln) break;
+    }
+    free(line);
+}
+static char* pp_file(const char*path){
+    char*src=pp_readfile(path);
+    if(!src){ fprintf(stderr,"cannot read %s\n",path); exit(1); }
+    char*dir=pp_dirname(path);
+    PP_OUT=NULL; PP_N=0; PP_CAP=0; pp_putc(&PP_OUT,&PP_N,&PP_CAP,0); PP_N=0;
+    pp_process(src,dir,0);
+    free(src); free(dir);
+    return PP_OUT;
+}
+static void pp_reset(void){
+    for(int i=0;i<NPMAC;i++){ free(PMACROS[i].name); free(PMACROS[i].body);
+        for(int k=0;k<PMACROS[i].nparams;k++) free(PMACROS[i].params[k]); }
+    NPMAC=0;
+}
+
 static void lex(const char*src){
     const char*p=src;
     while(*p){
@@ -4274,6 +4627,14 @@ int main(int argc,char**argv){
      *   - 重复函数定义：parse_program 检测 FNS 重名 -> 报错
      *   - 调用先于定义：两遍代码生成兜底（前向引用已解决） */
     static char **TRVO_PATHS; static int NTVOP, CAPTVOP;   /* 待导入的 .trvo */
+    /* 0.1.15：-I 先全量收集（源文件在其后处理，顺序无关） */
+    for(int ii=1;ii<argc;ii++){
+        if(!strcmp(argv[ii],"-I")&&ii+1<argc){
+            if(NPPINC<16) PP_INC[NPPINC++]=pp_strdup(argv[ii+1]);
+        } else if(argv[ii][0]=='-'&&argv[ii][1]=='I'&&argv[ii][2]){
+            if(NPPINC<16) PP_INC[NPPINC++]=pp_strdup(argv[ii]+2);
+        }
+    }
     {   /* 拼接所有源文件 */
         long total=0;
         int *sizes=malloc(sizeof(int)*(size_t)argc);
@@ -4282,6 +4643,9 @@ int main(int argc,char**argv){
         for(int ai=1;ai<argc;ai++){
             if(!strcmp(argv[ai],"-l")){ ai++;
                 if(ai>=argc){ fprintf(stderr,"-l needs file\n"); return 1; }
+            } else if(!strcmp(argv[ai],"-I")){ ai++; continue;
+            } else if(argv[ai][0]=='-'&&argv[ai][1]=='I'){
+                continue;
             } else if(ai!=1) continue;   /* 只认 argv[1]（主文件）与 -l */
             {   /* .trvo 输入：不入拼接缓冲，登记延后导入 */
                 size_t L=strlen(argv[ai]);
@@ -4291,11 +4655,10 @@ int main(int argc,char**argv){
                     continue;
                 }
             }
-            FILE*fp=fopen(argv[ai],"r"); if(!fp){perror(argv[ai]);return 1;}
-            fseek(fp,0,SEEK_END); long sz=ftell(fp); fseek(fp,0,SEEK_SET);
-            char*src=malloc((size_t)sz+2);
-            fread(src,1,(size_t)sz,fp); src[sz]=0; fclose(fp);
-            if(sz==0||src[sz-1]!='\n'){ src[sz]='\n'; sz++; }   /* 拼接边界保证 */
+            pp_reset();
+            char*src=pp_file(argv[ai]);
+            long sz=(long)strlen(src);
+            if(sz==0||src[sz-1]!='\n'){ src[sz]='\n'; src[sz+1]=0; sz++; }   /* 拼接边界保证 */
             bufs[nf]=src; sizes[nf]=(int)sz; total+=sz; nf++;
         }
         char*src=malloc((size_t)total+1); long off=0;
