@@ -6,7 +6,7 @@
 #include <stdio.h>
 
 void sema_error(const char *code, const char *msg) {
-    fprintf(stderr, "%s: %s\n", code, msg);
+    fprintf(stderr, "[SemaError] %s: %s\n", code, msg);
     exit(2);
 }
 

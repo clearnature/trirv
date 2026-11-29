@@ -27,7 +27,7 @@ static const char *PUNCTS[] = {
 };
 
 static void lex_error(int line, const char *what) {
-    fprintf(stderr, "L%d: %s\n", line, what);
+    fprintf(stderr, "[LexError] L%d: %s\n", line, what);
     exit(2);
 }
 

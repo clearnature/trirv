@@ -151,7 +151,12 @@ Node *p_ext_class_member(char **tvars, int ntvars, const char *cls_flat,
     for (Node *tv = ct->items; tv; tv = tv->next)
         strncat(flat_tvars, tv->s, sizeof(flat_tvars) - strlen(flat_tvars) - 1);
     if (strcmp(cls_flat, flat_tvars))
-        parse_err(0, "外联定义限模板参数形态（具体实参外联=E0）");
+    {
+        char eb[512];
+        snprintf(eb, sizeof(eb),
+                 "外联定义限模板参数形态 %s（具体实参外联=E0）", cls_flat);
+        parse_err(0, eb);
+    }
     Node *wrap = ast_new(NK_BASE, 0);
     wrap->s = strdup(cls_flat); wrap->a = member;
     if (is_method) { wrap->next = ct->b; ct->b = wrap; }

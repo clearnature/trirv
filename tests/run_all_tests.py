@@ -199,6 +199,7 @@ SUITES = [
     ("trirv_cpp_cport_lexer.py", "cpp cport lexer 差分 88 项",  False, None),
     ("trirv_cpp_cport_parse.py", "cpp cport parse 74 项",  False, None),
     ("trirv_cpp_cport_sema.py", "cpp cport sema 注记差分 46 项",  False, None),
+    ("trirv_cpp_cport_reject.py", "cpp cport 诊断类别 74 项",  False, None),
     ("trirv_cpp_cport_lower.py", "cpp cport lower 字节恒等 46 项",  False, None),
     ("trirv_cpp_cport_e2e.py", "cpp cport 端到端差分 46 项",  False, None),
     ("tools/audit_cport_fuzz.py", "cpp cport 变异模糊 300 例",  False, None),

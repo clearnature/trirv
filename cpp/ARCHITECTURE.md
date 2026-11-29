@@ -253,15 +253,10 @@ C++ 前端 = 独立的预处理层（.cpp → .c），trirv_cc 只看到合法 C
 | 0.1.5 | parser 声明/类/成员 | 同上 |
 | 0.1.6 | parser 模板/EH/cast（全 TU 解析完） | 同上 |
 | **0.1.4c 合并** | **（2026-11-28 计划修订）0.1.4–6 三版合并一次交付**——通用槽 tagged union AST（cfront 式）+ 全语法解析器六文件（ast.h/ast.c/parser.c/type.c/class.c/method.c/tmpl.c/stmt.c/expr.c ~1500 行）+ **setjmp 恢复栈**（L3 试探语义——_try_tcall/_try_tspec 的 ParseError 回退对应物；p_parse_type 错误出口统一走 parse_err 入栈）+ **入口硬编码常量表**；parse 差分 **75/75 恒等一次通过**（70 ok + 5 双拒；空实参守卫/测试47c 值域/测试42 特化 expect(">") 均实测挖出） | ✓ 已验证（门禁 78 套全绿；L8 重演——lexer/types 套件构建 glob 修正） |
-| 0.1.7 | sema 符号表/canon/重载 | 符号表投影+诊断码恒等 |
 | **0.1.5 S2c** | **（2026-11-28 追加交付）sema 检查核心集成**：cpp_sema_stmt.c（check_stmt 全分支——VarDecl N8/ref 规则/CtorStmt 歧义+RAII fn_dtors/Throw CUR_CATCH+类左值/Try catch 类型限/CopyInit 转换 ctor+explicit 拒绝+user_copy 左值限/DeleteStmt/If/While/For/Block/Return R1/K1）+ cpp_sema_expr.c（check_expr 全分支——This/static 无 this/Id 四态 var-member-static-class/Member ref-ptr 穿透+arrow 限/MethodCall 多基 DFS+recv_base 标注+K2/FreeCall 显式构造+typeid 四态/Assign ptr_int-const_obj-upcast 三守卫/Bin 算子子集/Un 解引用）+ check_args（bind 五态 ref-addr-deref-value-mat）。Node 扩展：sty/lval/ref_kind/bind/sig/sig_owner/recv_base/ti 面/dtor_key/mname。语义勘误：CType 无 lval（属 Node——三处误用实证修正）| ✓ 已验证（门禁 78 套全绿） |
 | **0.1.5 S3** | **（2026-11-28 追加交付）模板实例化全套**：ast_deep_copy（通用递归深拷贝——ty 复用 ctype_copy；items 链逐元素截 next 防环）+ sema_instantiate_func（deepcopy 模板体→tvars/concs 逐对 subst→约定名 mname→重 check→funcs 注册缓存复用）+ subst_stmt/expr（VarDecl.ty/CtorStmt.cls/New.cls/全表达式遍历 tvar→concrete）+ FreeCall 模板分支（显式实参 targs/按参数位推导）。test39/40 parse+build 全通过 | ✓ 已验证（72a5f20 已推） |
 | **0.1.5 S1 WIP** | **（2026-11-28 断点）sema S1 落地**：cpp_sema.h（Sema 态/ClassInfo）+ cpp_sema_build.c（Phase A 键注册 key 存 s2/Phase B 基类解析【NK_BASE 混链采集修正——成员 side 曾被当基类实证】/Phase C 构建【strdup 勘误——snprintf 写 char* 指针曾 segv】）+ build_funcs（F7 签名检查）+ tricpp selftest-build。**test45 parse 挂死已修**——根因=**ch_tail 链表自环**（外联定义的 TCLASS 节点三次尾插 templates 链——ct->next=ct 自环挂死，sample 栈实证 ch_tail+52；Python list append 同对象引用无环故原型无此问题——**链表幂等尾插**（尾遍历遇自身即返回）修正，Python list 语义的 C 链表等价物）。parse 差分套件回归门禁。S2-S6（canon/check/模板/lower/emit）待移植 | ⏳ WIP（parse 面已治愈） |
-| 0.1.8 | sema 类构建/检查点/EH 面 | 同上 |
-| 0.1.9 | sema 模板实例化/惰性 | 同上 |
-| 0.1.10 | lower 表达式/语句 | C 产物恒等 |
-| 0.1.11 | lower EH/类布局/ctor 序 | 同上 |
-| 0.1.12 | mangle.c + emit.c + driver 集成 | 74 语料端到端恒等+双 VM |
+| ~~0.1.7–0.1.12~~ | **（2026-11-29 作废重排）** 原 sema/lower/mangle 分解已在 0.1.6 P0–P9 提前交付（46/46 字节恒等、双 VM exit 恒等）；**新 0.1.7–0.1.12 = 诊断/容量/契约/覆盖/规模/收口硬化**，见 `cpp/c/HARDENING-PLAN.md` 与 §十.五 | 见硬化计划 |
 
 ### 十.二 教训转规格（回审七条，移植时强制）
 
@@ -338,3 +333,24 @@ typeid+dynamic_cast（P6）、异常检查点展开（P7）、类模板惰性实
 （P8）、多继承 up_base/thunk（P9）。**0.1.6 收口实测：lower_diff
 46/46 逐字节恒等；gate_diff 46 PASS/0 FAIL/28 SKIP；cport e2e
 46 PASS/0 FAIL；ASAN 全量 0 错误**；门禁 81 套（新增 lower/e2e）。
+
+### 十.五 0.1.7+ 硬化架构（2026-11-29 定稿）
+
+0.1.6 功能面收口后，0.1.7 起不新增语言功能，按原子版本做硬化
+（0.1.7→0.1.12 连续排，不跳 0.2）。执行清单与缺口实证见
+`cpp/c/HARDENING-PLAN.md`；核心决策：
+
+- **D1 容量=动态容器**：Sema 五容器/ClassInfo mems·statics·vslots/
+  Scope.vars 全部动态扩容（实测：65 成员类曾 SIGBUS、65 局部/形参
+  被静默截断报未声明；静态上限不可接受）。ClassInfo 内嵌数组改堆块，
+  增长只在 build/check 发布前。
+- **D2 诊断类名对齐**：C stderr 统一 `[SemaError]/[ParseError]/
+  [LexError]` 前缀 + SemaError 码逐字对齐；文案内容仍不逐字节。
+- **D3 版本原子性**：每版红测试先行→实现→46/46 与 gate/e2e 零回归
+  →ASAN/模糊→`verify:` 实测→推送。
+- **D4 版本映射**：0.1.7 诊断收口；0.1.8 容量与内存安全；0.1.9
+  驱动/IO 契约；0.1.10 覆盖与单测；0.1.11 规模/性能/终审模糊；
+  0.1.12 0.1.x 收口（功能冻结；自举/三进制原生运行留 1.0 立项）。
+- **0.1.7 已交付（2026-11-29）**：诊断类前缀（`[SemaError]/[ParseError]/
+  [LexError]`）+ test41b 文案补类名 + `trirv_cpp_cport_reject.py`
+  **74 PASS/0 FAIL**（类+码逐条）；门禁 83 套；46/46 零回归。

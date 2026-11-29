@@ -51,14 +51,14 @@ jmp_buf *P_try_buf(int lvl) { return &P_JBS[lvl - 1]; }
 void parse_err(int line, const char *msg) {
     if (P_NJB > 0) longjmp(P_JBS[P_NJB - 1], 1);   /* 试探内=静默回退
                                                     * （Python except 同口径） */
-    fprintf(stderr, "L%d: %s\n", line, msg);
+    fprintf(stderr, "[ParseError] L%d: %s\n", line, msg);
     exit(2);
 }
 
 PTok *P_expect(const char *kind, const char *val) {
     PTok *t = P_next();
     if (strcmp(t->kind, kind) || (val && strcmp(t->val, val))) {
-        fprintf(stderr, "L%d: 期望 %s，得 '%s'\n", t->line,
+        fprintf(stderr, "[ParseError] L%d: 期望 %s，得 '%s'\n", t->line,
                 val ? val : kind, t->val);
         exit(2);
     }
