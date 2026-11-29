@@ -143,9 +143,9 @@ char *l_call(Node *e, LowerCtx *c, int want_ref) {
     Node *meth = e->sig;
     int is_mc = e->k == NK_METHODCALL;
     if (!meth) l_bug("调用缺 sig 注记");
-    if ((meth->f1 & F_VIRTUAL) && is_mc)
+    if ((FBIT(meth->f1, F_VIRTUAL)) && is_mc)
         return virtual_call(e, c, meth, want_ref);
-    if (meth->f1 & F_STATIC) {
+    if (FBIT(meth->f1, F_STATIC)) {
         char *args = l_args(e->items, c);
         char *s = lo_printf("%s(%s)", meth->mname ? meth->mname : meth->s,
                             args);

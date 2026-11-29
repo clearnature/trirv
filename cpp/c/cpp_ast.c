@@ -21,7 +21,7 @@ int ast_count(Node *chain) {
 }
 
 const char *acc_name(int f1) {
-    switch (f1 & 3) {
+    switch (f1 % 4) {
     case ACC_PRIVATE:   return "private";
     case ACC_PROTECTED: return "protected";
     default:            return "public";

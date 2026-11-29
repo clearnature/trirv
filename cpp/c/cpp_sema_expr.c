@@ -54,7 +54,7 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
         return e->sty;
     case NK_THIS:
         if (!S->cur_cls) sema_error("E0", "this 在类外");
-        if (S->cur_method && (S->cur_method->f1 & F_STATIC))
+        if (S->cur_method && (FBIT(S->cur_method->f1, F_STATIC)))
             sema_error("E0", "static 方法无 this");
         e->sty = ctype_class(S->cur_cls->s2 ? S->cur_cls->s2
                                        : S->cur_cls->s, is_const);
@@ -76,7 +76,7 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
                                                   ? S->cur_cls->s2 : S->cur_cls->s, e->s,
                                                  &sowner);
             if (mt) {
-                if (S->cur_method && (S->cur_method->f1 & F_STATIC))
+                if (S->cur_method && (FBIT(S->cur_method->f1, F_STATIC)))
                     sema_error("E0", "静态方法引用非静态成员");
                 sema_guard_access(S, owner, e->s,
                                   sema_member_acc(S, owner, e->s), "member");
@@ -168,16 +168,16 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
                                             ast_count(e->items), &mowner);
         if (!meth) sema_error("E0", "无重载");
         sema_guard_access(S, mowner ? mowner : ot->name, e->s,
-                          meth->f1 & 3, "method");
+                          meth->f1 % 4, "method");
         e->sig = meth; e->sig_owner = strdup(mowner ? mowner : ot->name);
         /* 0.1.1a 接收者子对象调整（位>0 非虚） */
         if (strcmp(ot->name, e->sig_owner) &&
-            !(meth->f1 & F_STATIC) && !(meth->f1 & F_VIRTUAL)) {
+            !(FBIT(meth->f1, F_STATIC)) && !(FBIT(meth->f1, F_VIRTUAL))) {
             int idx = sema_base_index(S, ot->name, e->sig_owner);
             if (idx > 0) e->recv_base = idx;
         }
-        if (meth->f1 & F_STATIC) e->f2 = 1;
-        if (is_const && !(meth->f1 & F_CONST) &&
+        if (FBIT(meth->f1, F_STATIC)) e->f2 = 1;
+        if (is_const && !(FBIT(meth->f1, F_CONST)) &&
             e->a->k == NK_THIS)
             sema_error("K2", "const 方法经 this 调非 const 方法");
         sema_fill_defaults(e, meth);                /* 0.1.6 P0：默认实参补全 */

@@ -69,10 +69,10 @@ static void emit_methods(Sema *S, Node *cd, Scope *root) {
         char *params = lo_strdup("");
         if (sp) {
             params = join_params(m->items, 0);
-        } else if (m->f1 & F_STATIC) {
+        } else if (FBIT(m->f1, F_STATIC)) {
             params = join_params(m->items, 1);
         } else {
-            char *this_t = (m->f1 & F_CONST)
+            char *this_t = (FBIT(m->f1, F_CONST))
                 ? lo_printf("const struct %s *this_", cname)
                 : lo_printf("struct %s *this_", cname);
             params = this_t;
@@ -85,7 +85,7 @@ static void emit_methods(Sema *S, Node *cd, Scope *root) {
         LowerCtx c;
         memset(&c, 0, sizeof(c));
         c.sc = sc; c.cls = ci->key;
-        c.is_const = (m->f1 & F_CONST) ? 1 : 0;
+        c.is_const = (FBIT(m->f1, F_CONST)) ? 1 : 0;
         c.ret_void = (m->ty && m->ty->kind == TY_VOID) ? 1 : 0;
         c.method = m; c.fs = &fs; c.eh_flag = S->eh_flag;
         char *body = l_stmts(l_body_first(m->b), &c, c.is_const);

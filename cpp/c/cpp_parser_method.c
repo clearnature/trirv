@@ -60,7 +60,7 @@ Node *p_methoddef(int acc) {
     }
     Node *md = ast_new(NK_METHOD, t0->line);
     md->s = strdup(nm); md->ty = ty; md->items = params; md->b = body;
-    md->f1 = acc | is_const;
+    md->f1 = acc + is_const;
     return md;
 }
 
@@ -72,7 +72,7 @@ Node *p_methoddef_static(const char *nm, CType *ty, int acc) {
         parse_err(0, "static 方法无 const（无 this 可限定）");
     Node *md = ast_new(NK_METHOD, 0);
     md->s = strdup(nm); md->ty = ty; md->items = params; md->b = p_parse_block();
-    md->f1 = acc | F_STATIC;
+    md->f1 = acc + F_STATIC;
     return md;
 }
 

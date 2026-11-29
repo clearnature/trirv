@@ -201,7 +201,7 @@ CType *sema_resolve_binop(Sema *S, Node *e, Scope *sc, int is_const) {
     Node *meth = sema_find_method_owner(S, e->a->sty->name, name, 1, &o);
     Node *node;
     if (meth) {
-        if (is_const && !(meth->f1 & F_CONST) && is_this_receiver(e->a))
+        if (is_const && !(FBIT(meth->f1, F_CONST)) && is_this_receiver(e->a))
             sema_error("K2", "const 方法经 this 调非 const 方法");
         node = ast_new(NK_METHODCALL, e->line);
         node->a = e->a;

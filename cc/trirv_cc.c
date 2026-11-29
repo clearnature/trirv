@@ -802,9 +802,10 @@ struct Node {
     int arrow;          /* member -> */
     int deref;          /* parse 辅助 */
     int sret_off;       /* 本调用点的 sret 返回缓冲在帧内的偏移；-1 = 不需要 */
+    int argblk;         /* 0.1.18：调用嵌套深度→实参暂存块号（防嵌套调用互踩 ARG_OFF） */
 };
 static Node* nnew(NodeKind k){
-    Node*n=calloc(1,sizeof(Node)); n->k=k; n->sret_off=-1; return n;
+    Node*n=calloc(1,sizeof(Node)); n->k=k; n->sret_off=-1; n->argblk=0; return n;
 }
 static void *grow(void*p,int*cap,int need,int sz){
     if(need>=*cap){ *cap=(*cap?*cap*2:8); while(need>=*cap)*cap*=2; p=realloc(p,*cap*sz); }
@@ -969,10 +970,11 @@ static Node* parse_primary(void){
         Token*t=take(); Node*n=nnew(N_STR); n->s=t->s; n->slen=t->slen;
         while(atk(TK_STR)){                        /* 相邻字符串字面量拼接 */
             Token*s2=take();
-            int total=n->slen+s2->slen;
+            int l1=n->slen>0?n->slen-1:0;          /* 前段去掉结尾 NUL */
+            int total=l1+s2->slen;                 /* s2->slen 含 NUL */
             char*buf=malloc((size_t)total+1);
-            memcpy(buf,n->s,(size_t)n->slen);
-            memcpy(buf+n->slen,s2->s,(size_t)s2->slen);
+            memcpy(buf,n->s,(size_t)l1);
+            memcpy(buf+l1,s2->s,(size_t)s2->slen);
             buf[total]=0; n->s=buf; n->slen=total;
         }
         return n;
@@ -2328,6 +2330,7 @@ static int TPOOL[TPOOL_CAP]={5,6,7,28,29,30,27};  /* t0 t1 t2 t3 t4 t5 s11 + 空
 static int TN=7;                                  /* 当前函数可用临时槽数 */
 static int TDN;                                   /* 已占用的临时深度 */
 static int CSAVE_OFF, ARG_OFF;                    /* 跨调用保存区 / 实参暂存区基址 */
+static int ARG_SZ;                                /* 每个嵌套深度实参块字节数（gen_func 设） */
 static int NFIXED;                                /* 当前函数固定参数个数（va_start 用） */
 static int A0_DIRECT;                             /* 调用结果就要留在 a0，别再拷回临时（return f() 用） */
 /* sret（struct 按值返回）状态：当前函数是否 sret、隐藏返回缓冲指针存在哪个局部槽、
@@ -2407,6 +2410,24 @@ static void copy_words(int dstReg,int srcReg,int bytes){
     }
 }
 
+/* 0.1.18：调用实参暂存块编号。嵌套调用（f(g(x))）若共用同一个 ARG_OFF 区，
+ * 内层 g 的实参写回会把外层已暂存的 x 覆盖（自举运行面根因：chain(f,mk())）。
+ * 每个调用按嵌套深度用独立块；深度在 AST 上确定，帧大小先于代码生成。 */
+static void call_argblk_walk(Node*n,int depth,int *maxd){
+    if(!n) return;
+    if(n->k==N_CALL){
+        n->argblk=depth;
+        if(depth>*maxd) *maxd=depth;
+        depth++;
+    }
+    Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
+    for(int i=0;i<10;i++) call_argblk_walk(all[i],depth,maxd);
+    if(n->body) for(int i=0;i<n->nitems;i++) call_argblk_walk(n->body[i],depth,maxd);
+    if(n->args) for(int i=0;i<n->nargs;i++) call_argblk_walk(n->args[i],depth,maxd);
+    if(n->items) for(int i=0;i<n->nitems;i++) call_argblk_walk(n->items[i],depth,maxd);
+    if(n->dinit) for(int i=0;i<n->ndecls;i++) call_argblk_walk(n->dinit[i],depth,maxd);
+    /* 复合语句体/分支等已由 all[] 覆盖；switch 的 items 单独走 */
+}
 /* sret 调用点缓冲编号：每个"返回 struct 的调用"各占一块独立缓冲，避免
  * f(g(),h()) 里两个缓冲互相覆盖。帧大小必须先于代码生成确定，所以先走一遍 AST
  * 编号；字段固定在节点上（每个节点只生成一次代码），循环里复用同一块是安全的。 */
@@ -3144,12 +3165,13 @@ static int eval(Node*n){
             }
             return oldv;
         }
-        int pa=eval(lv);
+        char*ty=expr_type(lv);
+        int pa=(lv->k==N_MEMBER||lv->k==N_INDEX||lv->k==N_DEREF)?addr_of(lv):eval(lv);
         oldv=tacq();
-        emitf("LW %s, 0(%s)",regname(oldv),regname(pa));
+        load_mem(oldv,pa,0,ty);
         int r2=tacq();
         emitf("ADDI %s, %s, %d",regname(r2),regname(oldv),d);
-        emitf("SW %s, 0(%s)",regname(r2),regname(pa));
+        store_mem(r2,pa,0,ty);
         return oldv;
     }
     case N_PREINC: {
@@ -3176,10 +3198,12 @@ static int eval(Node*n){
             }
             return r;
         }
-        int pa=eval(lv); int r=tacq();
-        emitf("LW %s, 0(%s)",regname(r),regname(pa));
+        char*ty=expr_type(lv);
+        int pa=(lv->k==N_MEMBER||lv->k==N_INDEX||lv->k==N_DEREF)?addr_of(lv):eval(lv);
+        int r=tacq();
+        load_mem(r,pa,0,ty);
         emitf("ADDI %s, %s, %d",regname(r),regname(r),d);
-        emitf("SW %s, 0(%s)",regname(r),regname(pa));
+        store_mem(r,pa,0,ty);
         return r;
     }
     case N_DEREF: {
@@ -3283,18 +3307,19 @@ static int eval(Node*n){
                 } else emitf("JAL ra, %s",n->s);
             }
         } else {
+            int ab = ARG_OFF + n->argblk * ARG_SZ;   /* 本调用深度的独立暂存块 */
             /* 2) 实参逐个求值后暂存（嵌套调用会破坏 a0-a7，故不能直接放进 a 寄存器）。
                 struct 实参求值结果就是首地址（C 的按值传参由被调方入口拷贝实现）。 */
             for(int i=0;i<nargs;i++){
                 int r=eval(n->args[i]);
-                store_off(r, 8, ARG_OFF+i*9, "int");
+                store_off(r, 8, ab+i*9, "int");
                 TDN=d0;
             }
             /* 变参或被调函数形参超过寄存器窗口：参数块在帧内连续排布，块基址进 t6。
                块放在帧内（而不是 sp 之下）是为了不与已求值的实参暂存区互相踩踏。 */
             int need_block = (sn<0) && (fn_is_variadic(n->s)||nargs>nreg);
-            if(need_block) addr_add_off(31, 8, ARG_OFF);
-            for(int i=0;i<nargs&&i<nreg;i++) load_off(10+abase+i, 8, ARG_OFF+i*9, "int");
+            if(need_block) addr_add_off(31, 8, ab);
+            for(int i=0;i<nargs&&i<nreg;i++) load_off(10+abase+i, 8, ab+i*9, "int");
             if(sn>=0){ load_imm(A7,sn); emitf("ECALL"); }
             else {
                 if(sret){ addr_add_off(10, 8, SRET_BASE+n->sret_off); }
@@ -3606,7 +3631,7 @@ static void gen_stmt(Node*n){
         /* switch 生成：cond 求值 → 逐 case BEQ 跳转；无匹配跳 default/end；
          * case 体顺序生成（fall-through）；break 落 end。 */
         int cv=eval(n->cond);
-        TDN=0;
+        int cbase=TDN;              /* 保持 cv 存活；case 常量临时用深层槽 */
         char*end=newlbl("swend");
         GROW(LOOPEND,CAPLOOP,NLOOP,char*); LOOPEND[NLOOP]=end; NLOOP++;
         /* 建 case 值→标签 映射 */
@@ -3627,10 +3652,12 @@ static void gen_stmt(Node*n){
                 emitf("ADDI %s, zero, %d",regname(t2),(int)n->items[i]->num);
                 emitf("SUB %s, %s, %s",regname(t2),regname(cv),regname(t2));
                 emitf("BEQ %s, zero, %s",regname(t2),clbl[k]);
+                TDN=cbase;          /* 比较用临时回收；cv 不被后续 case 覆写 */
                 k++;
             }
         }
         emitf("JAL zero, %s",deflbl?deflbl:end);
+        TDN=0;                      /* 分发结束，case 体各自从零水位生成 */
         /* 体：N_CASE 输出对应标签，N_DEFAULT 输出 default 标签 */
         k=0;
         for(int i=0;i<n->nitems;i++){
@@ -3977,14 +4004,16 @@ static void gen_func(Node*f){
     CSAVE_OFF = spillbase + spill;
     ARG_OFF   = CSAVE_OFF + TPOOL_CAP*9;
     int narg_slots = 8; { int ma=max_args(f->fbody); if(ma>narg_slots) narg_slots=ma+2; }
+    int arg_maxd=0; call_argblk_walk(f->fbody,0,&arg_maxd);
+    int argsz=narg_slots*9; ARG_SZ=argsz;
     /* sret 缓冲跟在实参暂存区之后：每个返回 struct 的调用点各占一块。 */
     /* sret_slot_walk 无条件走：除调用返回缓冲外，复合字面量
      * (TYPE){...} 的匿名临时缓冲也在此分配（与调用无关）。 */
     int sret_bytes=0; sret_slot_walk(f->fbody,&sret_bytes);
     /* 无调用的叶子函数：实参暂存区/跨调用区不存在，sret/compound
      * 缓冲直接从 CSAVE_OFF 起（不必留 ARG 区） */
-    SRET_BASE = hascall ? (ARG_OFF + narg_slots*9) : CSAVE_OFF;
-    int call_bytes = (hascall ? (TPOOL_CAP*9 + narg_slots*9) : 0) + sret_bytes;
+    SRET_BASE = hascall ? (ARG_OFF + (arg_maxd+1)*argsz) : CSAVE_OFF;
+    int call_bytes = (hascall ? (TPOOL_CAP*9 + (arg_maxd+1)*argsz) : 0) + sret_bytes;
     int framesize=18+ns*9+spill+call_bytes;   /* sp 抬到帧顶 */
     if(need_frame){
         emitf("SW s0, 0(sp)");

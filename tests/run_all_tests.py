@@ -210,6 +210,7 @@ SUITES = [
     ("trirv_cpp_cport_scale.py", "cpp cport 规模基准 2500 行",  False, None),
     ("trirv_selfhost_compile.py", "cpp selfhost 缺口矩阵 38 项",  False, None),
     ("trirv_selfhost_build.py",   "L1 自举构建 tricpp.trv",      True, None),
+    ("trirv_selfhost_l2.py",      "L2 自译 46 正例+28 反例",      True, None),
     ("trirv_cc_pp.py", "trirv_cc 预处理契约 14 项",  False, None),
     ("trirv_mdiff.py",            "M 扩展差分 700 项",        True,  None),
     ("trirv_wasm_e2e.py",         "Wasm 三路差分 112 例(含 P3 浮点 19)", True, None),

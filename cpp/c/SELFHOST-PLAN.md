@@ -117,12 +117,11 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   `cpp/c/port/tri_port_rt.c` 提供 stdio 全量 + strdup/strtok(_r)/strncat/
   strstr/strrchr/memmove/ctype/abort/perror/snprintf/vsnprintf；
   `cpp/c/port/stdint.h` 最小整数类型。host 46/46 字节恒等保持。
-### 0.1.18 trirv_cc 构建 tricpp.trv（L1 主路线）——◐ 构建面绿/运行面红
-- 实测：amalgam → **tricpp.trv 60.4K 指令**；VM `--version`
+### 0.1.18 trirv_cc 构建 tricpp.trv（L1 主路线）——✅ 已交付
+- 实测：amalgam → **tricpp.trv 60.5K 指令**；VM `--version`
   → `tricpp 0.1.9` exit 0；`selftest-types` 7/0；`selftest-units`
-  **3/15**（size/mangle/render 红）；语料转译仍 ParseError。
-- 验收中「TRV 产物/--version」✅；「units 15/0」❌——不宣称完成。
-### 0.1.19 L2 全量自译校验（双编译器对照）——❌ 未开始
+  **15/0**；`tests/trirv_selfhost_build.py` 入册。
+### 0.1.19 L2 全量自译校验（双编译器对照）——✅ trirv_cc 路全绿（2026-11-29）
 - VM tricpp 转译 46 正例：与 L0 产物逐字节恒等 + 退出码一致；
   28 反例类/码一致；tri-tcc 构建的同源 tricpp 产物作第二列对照。
 - 验收：trirv_cc 路 46/46 + 74/74；tri-tcc 对照同样全绿（或记录差异）。
@@ -183,7 +182,7 @@ ifdef/ifndef/#if/undef、相对/include/-I/头保护/缺失头/字符串内不�
   `abort`（l_bug）落 exit(134)；不引入新语义。
 - 验收：源码无 jmp_buf/setjmp；宿主全部套件零回归。
 
-### 0.1.18 trirv_cc 构建 tricpp.trv（依赖 15/16/17）
+### 0.1.18 trirv_cc 构建 tricpp.trv（依赖 15/16/17）——✅ 已交付
 - **18a 运行库符号矩阵**：tricpp 实际 undefined 符号 vs
   trirv_libc/trirv_stdio；缺口清单（snprintf/vsnprintf/strdup/
   strtok_r/perror/abort/…）。
@@ -195,7 +194,7 @@ ifdef/ifndef/#if/undef、相对/include/-I/头保护/缺失头/字符串内不�
   在 VM 上通过；`tests/trirv_selfhost_build.py` 入册（可先报告模式）。
 - 验收：VM 二进制存在；units 15/0；--version 正确。
 
-### 0.1.19 L2 全量自译（依赖 18）——❌ 未开始（前置 units 红）
+### 0.1.19 L2 全量自译（依赖 18）——✅ trirv_cc 路全绿（tri-tcc 第二列顺延）
 - **19a 文件 I/O 路径**：VM tricpp 读 `.cpp` 写 `.c`（fopen/fread/
   fseek/ftell/fclose）三语料 test01/06/11 字节恒等。
 - **19b 46 正例**：与 L0 产物逐字节恒等 + VM exit 一致。

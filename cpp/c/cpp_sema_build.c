@@ -118,9 +118,9 @@ static void phase_c(Sema *S, Node *classes) {
         Node *dt = NULL;
         for (Node *m = cd->items; m; m = m->next) {
             if (m->k == NK_MEMBERDECL) {
-                sema_mem_push(ci, m->s, m->ty, m->f1 & 3);
+                sema_mem_push(ci, m->s, m->ty, m->f1 % 4);
             } else if (m->k == NK_STATDECL) {
-                sema_static_push(ci, m->s, m->ty, m->f1 & 3);
+                sema_static_push(ci, m->s, m->ty, m->f1 % 4);
             } else if (m->k == NK_METHOD) {
                 chain_append(&mhead, &mtail, link_wrap(m));
                 if (m->f2 == 1 && m->s2) {          /* operator new/delete */
@@ -164,8 +164,8 @@ static void phase_c(Sema *S, Node *classes) {
             int invs = 0;
             for (int k = 0; k < ci->nvslots; k++)
                 if (!strcmp(ci->vslots[k], m->s)) { invs = 1; break; }
-            if (invs) m->f1 |= F_VIRTUAL;       /* 重写虚槽=隐式虚（C++ 法） */
-            if ((m->f1 & F_VIRTUAL) && !invs && !m->s2)
+            if (invs) m->f1 = FSET(m->f1, F_VIRTUAL);       /* 重写虚槽=隐式虚（C++ 法） */
+            if ((FBIT(m->f1, F_VIRTUAL)) && !invs && !m->s2)
                 sema_vslot_push(ci, m->s);
         }
         for (Node *c = ci->ctors; c; c = c->next)

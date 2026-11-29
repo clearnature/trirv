@@ -3,8 +3,9 @@
 
    设计约束：
      - tryte 编址；int/指针 = 9 tryte（1 字）；char = 1 tryte
-     - 编译器无全局变量：跨调用状态存固定 tryte 地址 META=65536
-       [META] = 空闲链表头（块字地址，0=空链表）
+     - 空闲链表头存本文件全局 TRI_FREE_HEAD（块字地址，0=空链表）。
+       旧实现固定 META=65536；0.1.16 栈基升到 65536 后该地址落入栈帧，
+       链表头被栈数据踩踏 → malloc 返回数据段地址（自举运行面根因）。
      - 块头 2 字：blk[0]=size（整块字数，含头），blk[1]=next（空闲块地址）
        数据区从 blk+2 起（字地址）
      - 空闲链表按地址升序；free 时主动与前后相邻空闲块合并
@@ -16,10 +17,13 @@
      int*  realloc(int *p,int n)
    ============================================================ */
 
+/* 跨调用状态：空闲链表头（BSS，0=空链表） */
+int TRI_FREE_HEAD;
+
 /* 按地址升序把 blk 插入空闲链表 */
 void insert_free(int *blk) {
     int *fh; int *prev; int *cur;
-    fh = 65536;
+    fh = &TRI_FREE_HEAD;
     prev = 0;
     cur = *fh;
     while (cur != 0 && cur < blk) {
@@ -36,7 +40,7 @@ int* malloc(int n) {
     int need; int *fh; int *prev; int *cur; int sz; int *nxt; int *rest;
     int baddr; int total;
     need = 2 + (n + 8) / 9;          /* 2 字头 + ceil(n/9) 数据字 */
-    fh = 65536;
+    fh = &TRI_FREE_HEAD;
     prev = 0;
     cur = *fh;
     while (cur != 0) {
@@ -69,7 +73,7 @@ int* malloc(int n) {
 void free(int *p) {
     int *blk; int *fh; int *prev; int *cur; int sz; int *nxt;
     blk = p - 2;
-    fh = 65536;
+    fh = &TRI_FREE_HEAD;
     prev = 0;
     cur = *fh;
     while (cur != 0 && cur < blk) {  /* 定位插入点：cur 是首个 > blk 的空闲块 */

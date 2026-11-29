@@ -56,7 +56,7 @@ static void check_body(Sema *S, Node *cd, ClassInfo *ci) {
         S->cur_catch = 0;
         S->fn_dtors = NULL;
         if (m->b)
-            sema_check_stmts(S, m->b, sc, (m->f1 & F_CONST) ? 1 : 0);
+            sema_check_stmts(S, m->b, sc, (FBIT(m->f1, F_CONST)) ? 1 : 0);
         m->fn_dtors = S->fn_dtors;
     }
     if (ci->dtor) {
@@ -80,9 +80,9 @@ void sema_cl_fill_check(Sema *S, Node *clone, const char *inst_name) {
     Node *dt = NULL;
     for (Node *m = clone->items; m; m = m->next) {
         if (m->k == NK_MEMBERDECL) {
-            sema_mem_push(ci, m->s, m->ty, m->f1 & 3);
+            sema_mem_push(ci, m->s, m->ty, m->f1 % 4);
         } else if (m->k == NK_STATDECL) {
-            sema_static_push(ci, m->s, m->ty, m->f1 & 3);
+            sema_static_push(ci, m->s, m->ty, m->f1 % 4);
         } else if (m->k == NK_METHOD) {
             wrap_append(&mhead, &mtail, m);
             if (m->f2 == 1 && m->s2) {
@@ -99,7 +99,7 @@ void sema_cl_fill_check(Sema *S, Node *clone, const char *inst_name) {
     ci->ctors = chead;
     ci->dtor = dt;
     for (Node *m = ci->methods; m; m = m->next)
-        if (m->f1 & F_VIRTUAL) {
+        if (FBIT(m->f1, F_VIRTUAL)) {
             int dup = 0;
             for (int k = 0; k < ci->nvslots; k++)
                 if (!strcmp(ci->vslots[k], m->s)) { dup = 1; break; }

@@ -72,7 +72,7 @@ static void check_return(Sema *S, Node *meth, Node *expr) {
         if (expr->sty->kind == TY_REF) return;         /* 引用转发 */
         if (!expr->lval)
             sema_error("R1", "引用返回绑非左值——临时量物化=0.0.9 生命周期扩展");
-        if (meth->f1 & F_CONST)
+        if (FBIT(meth->f1, F_CONST))
             sema_error("K1", "const 方法引用返回绑自身成员——写通道穿透 const");
     }
     /* VALUE 返回 ← REF 表达式：自动解引用（lower 落 *(…)） */
@@ -180,7 +180,7 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
                     if (ast_count(c->items) == 1) { c->next = NULL; hits = c; break; }
                 if (!hits || hits->next)
                     sema_error("E0", "拷贝初始化无唯一转换构造");
-                if (hits->f1 & F_EXPLICIT)
+                if (FBIT(hits->f1, F_EXPLICIT))
                     sema_error("E0", "explicit 构造禁止隐式转换");
                 s->conv = hits; s->f2 = 0;         /* user_copy=0 */
                 s->ty = ctype_class(ckey, 0);

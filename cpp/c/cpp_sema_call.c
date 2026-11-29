@@ -118,7 +118,7 @@ CType *sema_check_freecall(Sema *S, Node *e, Scope *sc, int is_const) {
             ClassInfo *ci2 = ck2 ? sema_find_class(S, ck2) : NULL;
             if (ci2)
                 for (Node *m = ci2->methods; m; m = m->next)
-                    if (!strcmp(m->s, mname) && (m->f1 & F_STATIC) &&
+                    if (!strcmp(m->s, mname) && (FBIT(m->f1, F_STATIC)) &&
                         ast_count(m->items) == ast_count(e->items)) {
                         f = m; break;
                     }

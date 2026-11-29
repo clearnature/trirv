@@ -131,7 +131,7 @@ static const char *inst_class(Sema *S, Node *tmpl, CType **concs, int n,
         if (hit) {
             hit->b = md->b;
             hit->items = md->items;
-            hit->f1 = (hit->f1 & ~F_CONST) | (md->f1 & F_CONST);
+            hit->f1 = FCLR(hit->f1, F_CONST) + FBIT(md->f1, F_CONST) * F_CONST;
         } else {
             items_append(clone, md);
         }

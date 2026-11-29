@@ -107,7 +107,7 @@ void sema_check_all(Sema *S, Node *tu) {
             S->cur_catch = 0;
             S->fn_dtors = NULL;
             if (m->b)
-                sema_check_stmts(S, m->b, sc, (m->f1 & F_CONST) ? 1 : 0);
+                sema_check_stmts(S, m->b, sc, (FBIT(m->f1, F_CONST)) ? 1 : 0);
             m->fn_dtors = S->fn_dtors;
         }
         if (ci->dtor) {

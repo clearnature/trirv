@@ -72,7 +72,7 @@ static void enc_components(char *out, size_t cap, const char *qname) {
 
 char *mangle_method(const char *cls_name, Node *meth) {
     char out[512] = "_ZN";
-    if (meth->f1 & F_CONST) strcpy(out, "_ZNK");
+    if (FBIT(meth->f1, F_CONST)) strcpy(out, "_ZNK");
     enc_components(out + strlen(out), sizeof(out) - strlen(out), cls_name);
     strncat(out, name_enc(meth->s), sizeof(out) - strlen(out) - 1);
     strncat(out, "E", sizeof(out) - strlen(out) - 1);
@@ -94,7 +94,7 @@ char *mangle_function(Node *f) {
         has = 1;
     }
     if (!has) strcpy(enc, "v");
-    if (f->f1 & 1) return strdup(f->s);       /* c_link：裸名直出 */
+    if (f->f1 % 2) return strdup(f->s);       /* c_link：裸名直出 */
     const char *nenc = name_enc(f->s);
     if (f->ns) {
         snprintf(out, sizeof(out), "_ZN%zu%s%sE%s", strlen(f->ns), f->ns,

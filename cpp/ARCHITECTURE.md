@@ -372,9 +372,12 @@ typeid+dynamic_cast（P6）、异常检查点展开（P7）、类模板惰性实
 
 L0 宿主构建（0.1.12 完成）→ L1 **trirv_cc + trirv_libc/stdio** 构建
 tricpp.trv → L2 VM 自译校验（46 语料字节恒等）→ L3 自托管（可顺延
-0.1.21+）。**2026-11-29 实测**：L1 构建闭环已打通（60.4K 指令，
-VM `--version` → `tricpp 0.1.9`）；运行期 selftest-units 3/15 红，
-L2 未开始——0.1.18 只记「构建面绿/运行面红」，不宣称完成。
+0.1.21+）。**2026-11-29 终态**：L1 构建（60.5K 指令，VM
+`--version` → `tricpp 0.1.9`，types 7/0，units 15/0）与 L2 全量自译
+（46 正例逐字节恒等 + 28 反例类/码一致，`tests/trirv_selfhost_l2.py`）
+均绿；仅 tri-tcc 第二列对照顺延。运行面根因：嵌套调用实参暂存互踩/
+成员 ++ 当值当地址/switch cond 临时被覆盖/相邻字符串拼接/标志位
+`& | ~` 在三值方言中是 TAND/TOR/TNOT（改用 FBIT/FSET/FCLR）。
 实测结论：trirv_cc 当前缺 #define/文件级 static/unsigned long/
 __attribute__/setjmp/stdio——**是自举能力清单，不是路线否定**；tri-tcc
 除 `__int128` 外最小构造全通过，libc 缺 setjmp/longjmp/strtok_r/abort；

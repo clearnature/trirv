@@ -60,12 +60,12 @@ static Node *p_class_body(const char *kind, const char *name) {
             int is_const = P_accept("KW", "const") ? F_CONST : 0;
             Node *md = ast_new(NK_METHOD, t->line);
             md->s = strdup(nm); md->ty = ty; md->items = params;
-            md->f1 = acc | is_const | F_VIRTUAL;
+            md->f1 = acc + is_const + F_VIRTUAL;
             if (P_accept("PUNCT", "=")) {         /* 0.0.27 纯虚 = 0 */
                 PTok *z = P_expect("NUM", NULL);
                 if (strcmp(z->val, "0"))
                     parse_err(t->line, "纯虚声明限 = 0");
-                md->f1 |= F_PURE;
+                md->f1 = FSET(md->f1, F_PURE);
                 P_expect("PUNCT", ";");
             } else {
                 md->b = p_parse_block();
@@ -91,7 +91,7 @@ static Node *p_class_body(const char *kind, const char *name) {
                                        nxt->val);
                 md->s = strdup(buf); md->ty = ty; md->items = params;
                 md->f2 = 1; md->s2 = strdup(nxt->val);
-                md->f1 = acc | F_STATIC;       /* 分配器=静态（Python is_static） */
+                md->f1 = acc + F_STATIC;       /* 分配器=静态（Python is_static） */
                 md->b = p_parse_block();
                 md->next = cd->items; cd->items = md;
                 continue;

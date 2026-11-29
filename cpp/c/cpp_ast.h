@@ -44,6 +44,11 @@ enum { ACC_PUBLIC = 0, ACC_PRIVATE = 1, ACC_PROTECTED = 2 };
 /* 方法/构造标志位（f1 高位） */
 enum { F_CONST = 4, F_STATIC = 8, F_VIRTUAL = 16, F_PURE = 32,
        F_EXPLICIT = 64 };
+/* TriRV C 方言的 & | ~ 是逐 trit 本征（TAND/TOR/TNOT），不是位运算。
+ * 方法标志=互斥 2 的幂的**和**；用除法取位/置位宏（等价二进制 bit 操作）。 */
+#define FBIT(x,f)  (((x) / (f)) % 2)
+#define FSET(x,f)  ((x) + (1 - FBIT(x,f)) * (f))
+#define FCLR(x,f)  ((x) - FBIT(x,f) * (f))
 
 typedef struct Node Node;
 struct Node {
