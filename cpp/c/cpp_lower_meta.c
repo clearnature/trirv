@@ -60,6 +60,144 @@ char *l_alloc_expr(const char *cf) {
     return lo_printf("malloc(sizeof(struct %s))", cf);
 }
 
+/* ---- 虚根/槽族（Python 383-507）---- */
+const char *l_root_of(Sema *S, const char *cname) {
+    const char *c = cname;
+    char *seen[64]; int ns = 0;
+    while (c) {
+        int dup = 0;
+        for (int i = 0; i < ns; i++)
+            if (!strcmp(seen[i], c)) return c;
+        if (ns < 64) seen[ns++] = (char *)c;
+        ClassInfo *ci = sema_find_class(S, c);
+        if (!ci || !ci->base) return c;
+        c = ci->base;
+    }
+    return c;
+}
+
+int l_is_ancestor(Sema *S, const char *anc, const char *cur) {
+    const char *c = cur;
+    while (c) {
+        if (!strcmp(c, anc)) return 1;
+        ClassInfo *ci = sema_find_class(S, c);
+        c = ci ? ci->base : NULL;
+    }
+    return 0;
+}
+
+Node *l_slot_decl(Sema *S, Node *cd, ClassInfo *ci, const char *slot) {
+    (void)cd;
+    for (Node *m = ci->methods; m; m = m->next)
+        if (!strcmp(m->s, slot)) return m;
+    const char *c = ci->base;
+    while (c) {
+        ClassInfo *bi = sema_find_class(S, c);
+        if (!bi) break;
+        for (Node *m = bi->methods; m; m = m->next)
+            if (!strcmp(m->s, slot)) return m;
+        c = bi->base;
+    }
+    return NULL;
+}
+
+Node *l_slot_impl(Sema *S, Node *cd, ClassInfo *ci, const char *slot) {
+    (void)cd;
+    for (Node *m = ci->methods; m; m = m->next)
+        if (!strcmp(m->s, slot) && m->b) return m;
+    const char *c = ci->base;
+    while (c) {
+        ClassInfo *bi = sema_find_class(S, c);
+        if (!bi) break;
+        for (Node *m = bi->methods; m; m = m->next)
+            if (!strcmp(m->s, slot) && m->b) return m;
+        c = bi->base;
+    }
+    return NULL;
+}
+
+static Node *owner_info(Sema *S, const char *c, ClassInfo *info,
+                        const char *slot, const char **owner_out) {
+    for (Node *m = info->methods; m; m = m->next)
+        if (!strcmp(m->s, slot) && m->b) { *owner_out = c; return m; }
+    for (int b = 0; b < info->nbases; b++) {
+        ClassInfo *bi = sema_find_class(S, info->bases[b]);
+        if (!bi) continue;
+        Node *r = owner_info(S, info->bases[b], bi, slot, owner_out);
+        if (r) return r;
+    }
+    return NULL;
+}
+
+Node *l_slot_impl_owner(Sema *S, Node *cd, ClassInfo *ci, const char *slot,
+                        const char **owner_out) {
+    (void)cd;
+    return owner_info(S, ci->key, ci, slot, owner_out);
+}
+
+/* ---- RTTI helper 注册（Python DC_HELPERS 209-217）---- */
+static char *DC_H[64][64];
+static char *DC_T[64][16];
+static int DC_NT[64];
+static int DC_N, DC_SEQ;
+
+void l_cm_reset(void);
+void l_dc_reset(void) { DC_N = 0; DC_SEQ = 0; l_cm_reset(); }
+int l_dc_next_seq(void) { return ++DC_SEQ; }
+void l_dc_add(const char *hname, const char *ti_sym) {
+    if (DC_N >= 64) l_bug("DC helper 超限");
+    DC_H[DC_N][0] = 0;
+    strncat(DC_H[DC_N], hname, 63);
+    DC_NT[DC_N] = 0;
+    if (ti_sym && DC_NT[DC_N] < 16) {
+        DC_T[DC_N][DC_NT[DC_N]] = lo_strdup(ti_sym);
+        DC_NT[DC_N]++;
+    }
+    DC_N++;
+}
+void l_dc_flush(void) {
+    for (int i = 0; i < DC_N; i++) {
+        char *ifs = lo_strdup("");
+        for (int k = 0; k < DC_NT[i]; k++)
+            ifs = lo_printf("%sif (dyn == (void *)&%s) { return obj; } ",
+                            ifs, DC_T[i][k]);
+        lo_emit_unit(lo_printf(
+            "void *%s(void *obj, void *dyn) { if (obj == 0) { return 0; } "
+            "%sreturn 0; }", DC_H[i], ifs));
+    }
+}
+
+/* ---- 类 catch 匹配 helper（Python CM_HELPERS 209-217）---- */
+static char *CM_H[64][64];
+static char *CM_T[64][16];
+static int CM_NT[64];
+static int CM_N;
+void l_cm_add(const char *hname, const char *tiid_sym) {
+    /* 同名 helper 聚合（Python cm_needed 一次追加 target∪descendants） */
+    int idx;
+    if (CM_N > 0 && !strcmp(CM_H[CM_N - 1], hname)) idx = CM_N - 1;
+    else {
+        if (CM_N >= 64) l_bug("CM helper 超限");
+        idx = CM_N++;
+        CM_H[idx][0] = 0;
+        strncat(CM_H[idx], hname, 63);
+        CM_NT[idx] = 0;
+    }
+    if (tiid_sym && CM_NT[idx] < 16)
+        CM_T[idx][CM_NT[idx]++] = lo_strdup(tiid_sym);
+}
+void l_cm_flush(void) {
+    for (int i = 0; i < CM_N; i++) {
+        char *ifs = lo_strdup("");
+        for (int k = 0; k < CM_NT[i]; k++)
+            ifs = lo_printf("%sif (dyn == %s) { return 1; } ",
+                            ifs, CM_T[i][k]);
+        lo_emit_unit(lo_printf("int %s(int dyn) { %sreturn 0; }",
+                               CM_H[i], ifs));
+    }
+}
+void l_cm_reset(void) { CM_N = 0; }
+
 Node *l_body_first(Node *b) {
     return (b && b->k == NK_BLOCK) ? b->items : b;
 }

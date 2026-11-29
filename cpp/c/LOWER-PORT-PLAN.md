@@ -377,7 +377,7 @@ P7 EH 35/36/36c/37/38/47e、P8 模板 39/40/41/42/45、P9 多基 43）。
 两步、CopyInit 四形态（elision/conv/user_copy/两步赋值）、Delete
 （dtor+op_delete/free）、VarDecl 先登记 scope（Python 顺序）。
 
-### P5（S4d）虚分派 + vtable/TI/thunk（~350 行）
+### P5（S4d）虚分派 + vtable/TI/thunk（~350 行）——✅ 已交付（2026-11-29）
 
 参考：`cpp_lower.py` 90-219（vtbl_c/TI/tiid 段 118-158、ctor vset
 292-342、thunk 装配 195-196）、392-507（根/槽/impl 族）、458-488
@@ -391,7 +391,9 @@ P7 EH 35/36/36c/37/38/47e、P8 模板 39/40/41/42/45、P9 多基 43）。
 
 验收：`test03 test09 test24 test27 test28 test29` 字节恒等。
 
-### P6（S4e）RTTI：typeid + 三 cast（~180 行）
+**P5 实测**：24/27/03/28 先行 4/4；全量推进至 **30/46** 字节恒等。
+
+### P6（S4e）RTTI：typeid + 三 cast（~180 行）——✅ 已交付（2026-11-29）
 
 参考：`cpp_lower.py` 852-884（NamedCast 的 dynamic 路径/typeid）、
 209-217（DC/CM helper flush）、383-389/392-402（祖先/根）。
@@ -401,7 +403,10 @@ P7 EH 35/36/36c/37/38/47e、P8 模板 39/40/41/42/45、P9 多基 43）。
 
 验收：`test31 test31c test32 test33` 字节恒等。
 
-### P7（S4f）异常：throw/try/catch/上浮/RAII 检查点（~300 行）
+**P6 实测**：4/4 字节恒等；全量 31→33/46（helpers 发射序=funcs 段
+main 前；dc_kind up/down、typeid static/dyn 四态全对齐）。
+
+### P7（S4f）异常：throw/try/catch/上浮/RAII 检查点（~300 行）——✅ 已交付（2026-11-29）
 
 参考：`cpp_lower.py` 231-263（_eh_ret/aug_try_body/_aug_stmt）、
 682-770（Throw/Try 全量）、783-788（ExprStmt 检查点）、167-180
@@ -415,7 +420,10 @@ prologue；throw 三分型（类对象/bare rethrow/标量）；try 体语句守
 
 验收：`test35 test36 test36c test37 test38 test47e` 字节恒等。
 
-### P8（S4g）模板：类模板 sema 移植 + lower 模板面（~500 行）
+**P7 实测**：6/6 字节恒等（含 CM 聚合/helpers 顺序/try 体间距/
+main 尾 dtor 的 bug-for-bug 对齐——参考实现 lower_main 收 None）。
+
+### P8（S4g）模板：类模板 sema 移植 + lower 模板面（~500 行）——✅ 已交付（2026-11-29）
 
 参考：`cpp_sema.py` 97-395（resolve_class_name 惰性钩子/_instantiate_spec/
 _tflat/_instantiate_class/_subst_class/_fill_class_info/_check_class_body）、
@@ -427,7 +435,13 @@ lower 侧确认实例类的 mname/mangling 与函数模板实例发射顺序。
 
 验收：`test39 test40 test41 test42` 字节恒等（含 41b/42b 拒绝对齐）。
 
-### P9（S4h）多继承全量 + 集成 + 全量门禁（~250 行 + 收口）
+**P8 实测**：4/4 字节恒等。类模板惰性实例化全套落地
+（cpp_sema_clinst.c + cpp_sema_clcheck.c：tflat/平化反解/默认模板
+参数/全特化/外联并入/Phase C 复刻/体重 check/decls 注入）；函数模板
+实例改由 S->funcs 发射。修 **ast_deep_copy c 槽链截断**（ctor 多
+init 只剩首项）与 **decls 空头注入**（S->decls_list 赋值不回写 tu->a）。
+
+### P9（S4h）多继承全量 + 集成 + 全量门禁（~250 行 + 收口）——✅ 已交付（2026-11-29）
 
 参考：`cpp_lower.py` 275-358（多基 init/vset 位 i>0）、1001-1048
 （虚路径接收者调整）、1085-1091（非虚 recv_base）、920-933（this_recv
@@ -438,6 +452,16 @@ thunk 全形态、非虚 recv_base、虚路径接收者根差调整、`up_base` 
 `test43b/44b` 拒绝路径对齐。
 
 验收（0.1.6 收口）：
+
+**P9 实测（全部达成）**：
+- `tools/lower_diff.sh`：**46/46 正例逐字节恒等**（28 反例=SKIP）
+- `tools/gate_diff.sh`：**46 PASS / 0 FAIL / 28 SKIP**（双 VM exit）
+- `tests/trirv_cpp_cport_e2e.py`：**46 PASS / 0 FAIL / 28 SKIP**
+- ASAN 全量转译 46/46：0 内存错误且产物与原型恒等
+- gate_diff/e2e 补 libc trvo 链接面（new/delete 11 语料；两侧同面）
+- 新增 trirv_cpp_cport_lower.py 套件（字节恒等入册门禁）
+
+原始验收条目：
 - `tools/lower_diff.sh`：**46/46 正例字节恒等**。
 - `tools/gate_diff.sh`：74/74 全语料双 VM exit 恒等（28 拒绝=双 SKIP）。
 - `tests/trirv_cpp_cport_e2e.py`：74 SKIP → 全 PASS（双管线）。

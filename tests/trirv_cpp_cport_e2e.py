@@ -16,6 +16,26 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 sys.path.insert(0, os.path.join(ROOT, "vm"))
 
 
+LIBC_NEEDS = {"test15_new", "test19_dtor", "test23_ops_ptr", "test24_virtual",
+              "test27_purevirtual", "test30_newdel", "test31_casts",
+              "test32_typeid", "test31c_dynamic", "test33_dyncast",
+              "test37_raii"}
+
+
+def libc_args(tag, tmpdir):
+    base = tag[:-3] if tag.endswith("_py") else tag
+    if base not in LIBC_NEEDS:
+        return []
+    trvo = os.path.join(tmpdir, "trirv_libc.trvo")
+    if not os.path.exists(trvo):
+        cc = os.path.join(ROOT, "cc", "bin", "trirv_cc")
+        r = subprocess.run([cc, os.path.join(ROOT, "cc", "trirv_libc.c"),
+                            trvo], capture_output=True, text=True, timeout=60)
+        if r.returncode != 0:
+            return []
+    return ["-l", trvo]
+
+
 def run_py_pipeline(cfile, tag, tmpdir):
     """Python transpiler 通路 → exit code"""
     c_out = os.path.join(tmpdir, f"{tag}_py.c")
@@ -26,7 +46,8 @@ def run_py_pipeline(cfile, tag, tmpdir):
     if r1.returncode != 0:
         return ("skip", None)
     cc = os.path.join(ROOT, "cc", "bin", "trirv_cc")
-    r2 = subprocess.run([cc, c_out, t_out], capture_output=True,
+    r2 = subprocess.run([cc, c_out, t_out] + libc_args(tag, tmpdir),
+                        capture_output=True,
                         text=True, timeout=30, errors="replace")
     if r2.returncode != 0:
         return ("skip", None)
@@ -49,7 +70,8 @@ def run_c_pipeline(tricpp_bin, cfile, tag, tmpdir):
     if r1.returncode != 0:
         return ("skip", None)
     cc = os.path.join(ROOT, "cc", "bin", "trirv_cc")
-    r2 = subprocess.run([cc, c_out, t_out], capture_output=True,
+    r2 = subprocess.run([cc, c_out, t_out] + libc_args(tag, tmpdir),
+                        capture_output=True,
                         text=True, timeout=30, errors="replace")
     if r2.returncode != 0:
         return ("skip", None)

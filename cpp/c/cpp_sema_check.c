@@ -143,6 +143,8 @@ void sema_check_all(Sema *S, Node *tu) {
     if (tu->main_body) sema_check_stmts(S, tu->main_body, msc, 0);
     S->main_dtors = S->fn_dtors;
     S->cur_method = NULL;
+    /* P8：实例类就地注入后者可能成为新头（原 decls 为空） */
+    tu->a = S->decls_list;
     /* P1 物化阶段（Python check 1006-1022 顺序） */
     S->tmpn = 0;
     sema_mat_run(S, tu);

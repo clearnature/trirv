@@ -38,14 +38,50 @@ char *l_expr(Node *e, LowerCtx *c, int want_ref) {
         return lo_printf("%s%s%s", form, ptr ? "->" : ".", e->s);
     }
     case NK_NAMEDCAST:
-        if (e->dc_kind) l_bug("dynamic_cast（P6）");
+        if (e->dc_kind) {
+            /* 0.0.33 dynamic_cast（Python 852-873） */
+            if (!e->ty || !e->ty->pointee) l_bug("dynamic_cast 目标类型");
+            char *src = l_expr(e->a, c, 0);
+            char *cf = l_flat(e->ty->pointee->name);
+            if (e->dc_kind == 1)
+                return lo_printf("(%s)(%s)", l_type_c(e->ty), src);
+            const char *src_cls = (e->a->sty && e->a->sty->pointee)
+                ? e->a->sty->pointee->name : NULL;
+            const char *root = src_cls ? l_root_of(GS, src_cls) : NULL;
+            char *ti = lo_strdup("");
+            for (int i = 0; i < GS->nclasses; i++) {
+                const char *k = GS->classes[i]->key;
+                if (!strcmp(k, e->ty->pointee->name) ||
+                    l_is_ancestor(GS, e->ty->pointee->name, k))
+                    ti = ti[0] ? lo_printf("%s;%s_ti", ti, l_flat(k))
+                               : lo_printf("%s_ti", l_flat(k));
+            }
+            char *hname = lo_printf("__dc_%d", l_dc_next_seq());
+            /* 逐个注册（分隔符拆分） */
+            char *tmp = lo_strdup(ti);
+            char *save = NULL;
+            for (char *t = strtok_r(tmp, ";", &save); t;
+                 t = strtok_r(NULL, ";", &save))
+                l_dc_add(hname, t);
+            char *dyn = lo_printf("((struct %s *)%s)->__vtbl->__ti",
+                                  root ? l_flat(root) : "Object", src);
+            return lo_printf("((struct %s *)%s(%s, %s))", cf, hname, src, dyn);
+        }
         return lo_printf("(%s)(%s)", l_type_c(e->ty),
                          l_expr(e->a, c, 0));
     case NK_NEW:
         l_bug("裸 New 未经物化改写（sema/_mat 通道缺失）");
         break;
     case NK_FREECALL:
-        if (e->ti_kind) l_bug("typeid（P6）");
+        if (e->s && !strcmp(e->s, "typeid")) {
+            if (!e->ti_class) l_bug("typeid 缺类注记");
+            if (!e->ti_kind)
+                return lo_printf("%s_ti", l_flat(e->ti_class));
+            char *recv = l_recv_expr(e->items, c);
+            const char *root = l_root_of(GS, e->ti_class);
+            return lo_printf("((struct %s *)%s)->__vtbl->__ti",
+                             root ? l_flat(root) : "Object", recv);
+        }
         return l_call(e, c, want_ref);
     case NK_METHODCALL:
         return l_call(e, c, want_ref);
@@ -59,7 +95,9 @@ char *l_expr(Node *e, LowerCtx *c, int want_ref) {
                          l_expr(e->b, c, 0));
     case NK_UN:
         if (!strcmp(e->s, "&")) {
-            if (e->up_base) l_bug("上转型 __base 偏移（P9）");
+            if (e->up_base)
+                return lo_printf("&(%s.__base%d)", l_expr(e->a, c, 0),
+                                 e->up_base);
             return lo_printf("&(%s)", l_expr(e->a, c, 0));
         }
         if (!strcmp(e->s, "*"))

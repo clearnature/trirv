@@ -95,5 +95,12 @@ Scope *sema_scope_new(Scope *parent);
 int sema_class_size(Sema *S, const char *ckey);            /* tryte 单位（G2） */
 int sema_is_copy_ctor(Node *ctor, const char *ckey);       /* 单参 const Own& */
 void sema_mat_run(Sema *S, Node *tu);                      /* P1：物化通道 */
+/* P8：类模板惰性实例化 */
+const char *sema_try_class_inst(Sema *S, const char *name);
+void sema_cl_fill_check(Sema *S, Node *clone, const char *inst_name);
+void sema_subst_decl(Sema *S, Node *m, const char *tvar, CType *conc,
+                     const char *prefix, const char *inst_flat);
+void sema_subst_stmt(Sema *S, Node *s, const char *tvar, CType *conc,
+                     const char *prefix, const char *inst_flat);
 
 #endif /* CPP_SEMA_H */

@@ -61,7 +61,18 @@ Node *ast_deep_copy(Node *n) {
     }
     if (n->a) c->a = ast_deep_copy(n->a);
     if (n->b) c->b = ast_deep_copy(n->b);
-    if (n->c) c->c = ast_deep_copy(n->c);
+    /* c 槽可为链（ctor inits）——逐元素深拷否则只留首项 */
+    if (n->c) {
+        Node *src = n->c, *tail = NULL;
+        c->c = NULL;
+        while (src) {
+            Node *cp = ast_deep_copy(src);
+            cp->next = NULL;
+            if (tail) { tail->next = cp; tail = cp; }
+            else { c->c = cp; tail = cp; }
+            src = src->next;
+        }
+    }
     if (n->d) c->d = ast_deep_copy(n->d);
     /* items 链逐元素拷贝（deep_copy 递归已截 next——尾置 NULL 兜底） */
     if (n->items) {

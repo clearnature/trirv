@@ -33,8 +33,8 @@ static void inst_name_of(char *out, size_t cap, const char *fname,
 }
 
 /* subst_stmt：VarDecl.ty / CtorStmt.cls / New.cls / Try 遍历（同前缀限） */
-static void subst_stmt_r(Sema *S, Node *s, const char *tvar, CType *conc,
-                         const char *prefix, const char *inst_flat);
+void sema_subst_stmt(Sema *S, Node *s, const char *tvar, CType *conc,
+                    const char *prefix, const char *inst_flat);
 
 static void subst_expr_r(Sema *S, Node *e, const char *tvar, CType *conc,
                          const char *prefix, const char *inst_flat) {
@@ -65,8 +65,8 @@ static void subst_expr_r(Sema *S, Node *e, const char *tvar, CType *conc,
     if (e->k == NK_NAMEDCAST) subst_expr_r(S, e->a, tvar, conc, prefix, inst_flat);
 }
 
-static void subst_stmt_r(Sema *S, Node *s, const char *tvar, CType *conc,
-                         const char *prefix, const char *inst_flat) {
+void sema_subst_stmt(Sema *S, Node *s, const char *tvar, CType *conc,
+                    const char *prefix, const char *inst_flat) {
     if (!s) return;
     switch (s->k) {
     case NK_VARDECL:
@@ -86,27 +86,27 @@ static void subst_stmt_r(Sema *S, Node *s, const char *tvar, CType *conc,
     case NK_RETURN:   if (s->a) subst_expr_r(S, s->a, tvar, conc, prefix, inst_flat); break;
     case NK_IF:
         subst_expr_r(S, s->a, tvar, conc, prefix, inst_flat);
-        subst_stmt_r(S, s->b, tvar, conc, prefix, inst_flat);
-        if (s->c) subst_stmt_r(S, s->c, tvar, conc, prefix, inst_flat);
+        sema_subst_stmt(S, s->b, tvar, conc, prefix, inst_flat);
+        if (s->c) sema_subst_stmt(S, s->c, tvar, conc, prefix, inst_flat);
         break;
     case NK_WHILE:
         subst_expr_r(S, s->a, tvar, conc, prefix, inst_flat);
-        subst_stmt_r(S, s->b, tvar, conc, prefix, inst_flat);
+        sema_subst_stmt(S, s->b, tvar, conc, prefix, inst_flat);
         break;
     case NK_FOR:
-        if (s->a) subst_stmt_r(S, s->a, tvar, conc, prefix, inst_flat);
+        if (s->a) sema_subst_stmt(S, s->a, tvar, conc, prefix, inst_flat);
         if (s->b) subst_expr_r(S, s->b, tvar, conc, prefix, inst_flat);
         if (s->c) subst_expr_r(S, s->c, tvar, conc, prefix, inst_flat);
-        subst_stmt_r(S, s->d, tvar, conc, prefix, inst_flat);
+        sema_subst_stmt(S, s->d, tvar, conc, prefix, inst_flat);
         break;
     case NK_BLOCK:
         for (Node *x = s->items; x; x = x->next)
-            subst_stmt_r(S, x, tvar, conc, prefix, inst_flat);
+            sema_subst_stmt(S, x, tvar, conc, prefix, inst_flat);
         break;
     case NK_TRY:
-        subst_stmt_r(S, s->a, tvar, conc, prefix, inst_flat);
+        sema_subst_stmt(S, s->a, tvar, conc, prefix, inst_flat);
         for (Node *arm = s->items; arm; arm = arm->next)
-            subst_stmt_r(S, arm->b, tvar, conc, prefix, inst_flat);
+            sema_subst_stmt(S, arm->b, tvar, conc, prefix, inst_flat);
         break;
     case NK_NAMEDCAST: subst_expr_r(S, s->a, tvar, conc, prefix, inst_flat); break;
     case NK_DELETESTMT: subst_expr_r(S, s->a, tvar, conc, prefix, inst_flat); break;
@@ -115,15 +115,15 @@ static void subst_stmt_r(Sema *S, Node *s, const char *tvar, CType *conc,
 }
 
 /* 方法/函数体级 subst：ret/params/defaults + 体 */
-static void subst_decl(Sema *S, Node *m, const char *tvar, CType *conc,
-                       const char *prefix, const char *inst_flat) {
+void sema_subst_decl(Sema *S, Node *m, const char *tvar, CType *conc,
+                    const char *prefix, const char *inst_flat) {
     if (m->ty && m->ty->kind == TY_CLASS && !strcmp(m->ty->name, tvar))
         m->ty = ctype_copy(conc);
     for (Node *p = m->items; p; p = p->next)
         if (p->ty && p->ty->kind == TY_CLASS && !strcmp(p->ty->name, tvar))
             p->ty = ctype_copy(conc);
     for (Node *ss = m->b; ss; ss = ss->next)
-        subst_stmt_r(S, ss, tvar, conc, prefix, inst_flat);
+        sema_subst_stmt(S, ss, tvar, conc, prefix, inst_flat);
 }
 
 /* 函数模板实例化（S3）：deepcopy+subst+重 check+funcs 注册。
@@ -143,7 +143,7 @@ Node *sema_instantiate_func(Sema *S, Node *tmpl, CType **concs, int nconcs,
     clone->c = NULL;                           /* 清 tvars（实例已具体） */
     Node *tv = tmpl->c;                        /* tvars 链（NK_PARAM: s=name） */
     for (int i = 0; i < nconcs && tv; i++, tv = tv->next)
-        subst_decl(S, clone, tv->s, concs[i], fname, inst_name);
+        sema_subst_decl(S, clone, tv->s, concs[i], fname, inst_name);
     clone->mname = strdup(inst_name);          /* 约定名（单态化） */
     /* 重 check（cur_method=实例，scope 声明 params） */
     Node *saved_cls = S->cur_cls, *saved_meth = S->cur_method;

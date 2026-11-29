@@ -11,6 +11,17 @@ CC_A="cc/bin/trirv_cc"
 TCC="tinycc/trirv-tcc"
 
 mkdir -p tmp/gate_diff
+# libc trvo（malloc/free——new/delete 语料依赖；两侧同一链接面）
+LIBC_TRVO="tmp/gate_diff/trirv_libc.trvo"
+if [ ! -f "$LIBC_TRVO" ]; then
+    cc/bin/trirv_cc cc/trirv_libc.c "$LIBC_TRVO" >/dev/null 2>&1 || true
+fi
+needs_libc() {
+    case "$1" in
+        test15_new|test19_dtor|test23_ops_ptr|test24_virtual|test27_purevirtual|test30_newdel|test31_casts|test32_typeid|test31c_dynamic|test33_dyncast|test37_raii) return 0 ;;
+        *) return 1 ;;
+    esac
+}
 
 PASS=0; FAIL=0; SKIP=0
 FAILED=""
@@ -22,7 +33,9 @@ for f in cpp/tests/*.cpp; do
     if ! python3 cpp/transpiler.py "$f" tmp/gate_diff/${tag}_py.c 2>/dev/null; then
         SKIP=$((SKIP+1)); continue
     fi
-    if ! cc/bin/trirv_cc tmp/gate_diff/${tag}_py.c tmp/gate_diff/${tag}_py.trv 2>/dev/null; then
+    LINK=""
+    if needs_libc "$tag"; then LINK="-l $LIBC_TRVO"; fi
+    if ! cc/bin/trirv_cc tmp/gate_diff/${tag}_py.c tmp/gate_diff/${tag}_py.trv $LINK 2>/dev/null; then
         SKIP=$((SKIP+1)); continue
     fi
     # ---- 2. tricpp 产物 ----
@@ -34,7 +47,7 @@ for f in cpp/tests/*.cpp; do
         echo "FAIL [$tag] tricpp emit"
         FAIL=$((FAIL+1)); continue
     fi
-    if ! cc/bin/trirv_cc tmp/gate_diff/${tag}_c.c tmp/gate_diff/${tag}_c.trv 2>/dev/null; then
+    if ! cc/bin/trirv_cc tmp/gate_diff/${tag}_c.c tmp/gate_diff/${tag}_c.trv $LINK 2>/dev/null; then
         echo "FAIL [$tag] tricpp C compile"
         FAIL=$((FAIL+1)); continue
     fi

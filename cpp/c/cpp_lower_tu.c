@@ -135,7 +135,10 @@ static void emit_ctors(Sema *S, Node *cd, Scope *root) {
             }
             body = body[0] ? lo_printf("%s %s", body, part) : part;
         }
-        if (ci->nvslots) l_bug("ctor vtable 设定（P5）");
+        if (ci->nvslots) {
+            char *vset = l_ctor_vset(S, cd, ci);
+            if (vset[0]) body = body[0] ? lo_printf("%s %s", body, vset) : vset;
+        }
         char *ustmts = l_stmts(l_body_first(ct->b), &c, 0);
         if (ustmts[0]) body = body[0] ? lo_printf("%s %s", body, ustmts)
                                       : ustmts;
@@ -168,8 +171,9 @@ static void emit_dtor(Sema *S, Node *cd, Scope *root) {
 }
 
 /* ---- 自由函数（Python lower_free_func 361-374）---- */
-static void emit_free_funcs(Sema *S, Node *funcs, Scope *root) {
-    for (Node *f = funcs; f; f = f->next) {
+static void emit_free_funcs(Sema *S, Scope *root) {
+    for (int i = 0; i < S->nfuncs; i++) {
+        Node *f = S->funcs[i];
         char *params = join_params(f->items, 1);
         char *ret = l_render_ret(f->ty);
         const char *mn = f->mname ? f->mname : f->s;
@@ -195,44 +199,22 @@ static void emit_free_funcs(Sema *S, Node *funcs, Scope *root) {
 }
 
 /* ---- main（Python lower_main 1130-1137）---- */
-static void emit_main(Sema *S, Node *tu, Scope *root) {
+static char *build_main(Sema *S, Node *tu, Scope *root) {
     Scope *sc = sema_scope_new(root);
     FnState fs = { S->main_dtors, NULL };
     LowerCtx c;
     memset(&c, 0, sizeof(c));
     c.sc = sc; c.terminate = 1; c.fs = &fs; c.eh_flag = S->eh_flag;
     char *body = l_stmts(l_body_first(tu->main_body), &c, 0);
-    char *tail = lo_strdup("");
-    for (Node *n = S->main_dtors; n; n = n->next)
-        tail = lo_printf("%s%s_dtor(&%s); ", tail, l_flat(n->s2), n->s);
-    lo_emit_unit(lo_printf("int main(void) { %s%s }", body, tail));
-}
-
-static void emit_globals(Node *gdecls, Node *sdefs) {
-    LowerCtx c;
-    memset(&c, 0, sizeof(c));
-    for (Node *g = gdecls; g; g = g->next) {
-        if (g->k != NK_VARDECL) continue;
-        char *base = lo_strdup(type_name(g->ty));
-        if (g->a)
-            lo_emit_unit(lo_printf("%s %s = %s;", base, g->s,
-                                   l_expr(g->a, &c, 0)));
-        else
-            lo_emit_unit(lo_printf("%s %s;", base, g->s));
-    }
-    for (Node *sd = sdefs; sd; sd = sd->next) {
-        char *base = lo_strdup(type_name(sd->ty));
-        char *nm = lo_printf("%s_%s", l_flat(sd->s2), sd->s);
-        if (sd->a)
-            lo_emit_unit(lo_printf("%s %s = %s;", base, nm,
-                                   l_expr(sd->a, &c, 0)));
-        else
-            lo_emit_unit(lo_printf("%s %s;", base, nm));
-    }
+    /* 参考实现 lower_main 收 main_dtors=None（list 不可挂属性——0.0.37
+     * 实录），main 尾 dtor 不发射；main 的 RAII 由 Return 前 so_far 承担。
+     * bug-for-bug 对齐（字节恒等验收）。 */
+    return lo_printf("int main(void) { %s }", body);
 }
 
 int lower_tu_run(Sema *S, Node *tu, const char *out_path) {
     lo_reset_out();
+    l_dc_reset();
     /* mname 赋值（Python lower_tu 95-101 的兜底面） */
     for (Node *cd = tu->a; cd; cd = cd->next) {
         if (cd->forward) continue;
@@ -244,19 +226,16 @@ int lower_tu_run(Sema *S, Node *tu, const char *out_path) {
                                              : mangle_method(ci->key, m);
         }
     }
-    for (Node *f = tu->b; f; f = f->next)
-        if (!f->mname) f->mname = mangle_function(f);
-    if (S->eh_flag) l_bug("EH 序言（P7）");
+    for (int i = 0; i < S->nfuncs; i++)
+        if (!S->funcs[i]->mname) S->funcs[i]->mname = mangle_function(S->funcs[i]);
     Scope *root = sema_scope_new(NULL);
     for (Node *g = tu->c; g; g = g->next)
         if (g->k == NK_VARDECL) sema_sc_declare(root, g->s, g->ty);
     int n = 0;
     Node **order = l_class_order(S, tu->a, &n);
-    for (int i = 0; i < n; i++) {
-        ClassInfo *ci = sema_find_class(S, ckey_of(order[i]));
-        if (ci && ci->nvslots) l_bug("虚表（P5）");
+    l_emit_vtbls(S, order, n);                 /* vtbl_c 先于 struct（原型序） */
+    for (int i = 0; i < n; i++)
         lo_emit_unit(decl_class(S, order[i]));
-    }
     int tiid = 0;
     for (int i = 0; i < n; i++) {
         tiid++;
@@ -267,16 +246,23 @@ int lower_tu_run(Sema *S, Node *tu, const char *out_path) {
         lo_emit_unit(lo_printf("char %s_ti[] = \"%s\";", fk, key));
         lo_emit_unit(lo_printf("int %s_tiid = %d;", fk, tiid * 11));
     }
-    emit_globals(tu->c, tu->d);
-    for (Node *cd = tu->a; cd; cd = cd->next)
-        if (!cd->forward) emit_methods(S, cd, root);
+    l_emit_globals(S, tu);
+    l_emit_eh_prologue(S);
+    for (Node *cd = tu->a; cd; cd = cd->next) {
+        if (cd->forward) continue;
+        emit_methods(S, cd, root);
+        l_emit_thunks(S, cd, root);
+    }
     for (Node *cd = tu->a; cd; cd = cd->next) {
         if (cd->forward) continue;
         emit_ctors(S, cd, root);
         emit_dtor(S, cd, root);
     }
-    emit_free_funcs(S, tu->b, root);
-    emit_main(S, tu, root);
+    emit_free_funcs(S, root);
+    char *main_u = build_main(S, tu, root);    /* 先算 main（收集 DC 注册） */
+    l_dc_flush();                              /* Python：helper 在 funcs 段、main 前 */
+    l_cm_flush();
+    lo_emit_unit(main_u);
     FILE *fp = fopen(out_path, "w");
     if (!fp) { perror(out_path); return 2; }
     fputs(lo_out(), fp);

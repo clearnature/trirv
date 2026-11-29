@@ -218,7 +218,7 @@ static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
     }
     case NK_THROW:
     case NK_TRY:
-        l_bug("异常降级（P7）");
+        return l_stmt_eh(s, c, is_const);
     default:
         l_bug("未知语句节点");
     }

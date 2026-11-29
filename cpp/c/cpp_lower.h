@@ -45,6 +45,24 @@ void l_bug(const char *what) __attribute__((noreturn));
 Node **l_class_order(Sema *S, Node *classes, int *n_out);
 int l_ctor_is_copy(Node *ctor, const char *ckey);
 char *l_alloc_expr(const char *cf);
+const char *l_root_of(Sema *S, const char *cname);
+int l_is_ancestor(Sema *S, const char *anc, const char *cur);
+Node *l_slot_decl(Sema *S, Node *cd, ClassInfo *ci, const char *slot);
+Node *l_slot_impl(Sema *S, Node *cd, ClassInfo *ci, const char *slot);
+Node *l_slot_impl_owner(Sema *S, Node *cd, ClassInfo *ci, const char *slot,
+                        const char **owner_out);
+/* vtbl/ctor vset/thunk（P5） */
+void l_emit_vtbls(Sema *S, Node **order, int n);
+char *l_ctor_vset(Sema *S, Node *cd, ClassInfo *ci);
+void l_emit_thunks(Sema *S, Node *cd, Scope *root);
+/* RTTI 辅助（P6）：__dc_N 注册/序号/后置 flush */
+int l_dc_next_seq(void);
+void l_dc_add(const char *hname, const char *ti_sym);
+void l_dc_flush(void);
+void l_dc_reset(void);
+void l_cm_add(const char *hname, const char *tiid_sym);
+void l_cm_flush(void);
+char *l_stmt_eh(Node *s, LowerCtx *c, int is_const);   /* Throw/Try（P7） */
 
 /* ---- expr/call（跨文件互递归） ---- */
 char *l_expr(Node *e, LowerCtx *c, int want_ref);
@@ -62,6 +80,8 @@ char *l_stmt(Node *s, LowerCtx *c, int is_const);
 
 /* ---- tu ---- */
 int lower_tu_run(Sema *S, Node *tu, const char *out_path);
+void l_emit_globals(Sema *S, Node *tu);
+void l_emit_eh_prologue(Sema *S);
 
 /* 函数体顶层：parser 产 NK_BLOCK 包装（Python 侧为语句 list） */
 Node *l_body_first(Node *b);

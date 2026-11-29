@@ -328,3 +328,8 @@ ASAN 转译 0 错误；门禁 79 套全绿。
 **P3/P4 已交付（2026-11-29）**：P3 七语料由 P2 基座覆盖（7/7）；
 P4 new/CopyInit/Delete/生命周期 **10/10 字节恒等**；累计全量正例
 **28/46** 字节恒等（余=P5–P9 特性）。
+**P5–P9 已交付（2026-11-29）**：虚分派/vtable/thunk（P5）、RTTI
+typeid+dynamic_cast（P6）、异常检查点展开（P7）、类模板惰性实例化
+（P8）、多继承 up_base/thunk（P9）。**0.1.6 收口实测：lower_diff
+46/46 逐字节恒等；gate_diff 46 PASS/0 FAIL/28 SKIP；cport e2e
+46 PASS/0 FAIL；ASAN 全量 0 错误**；门禁 81 套（新增 lower/e2e）。

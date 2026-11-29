@@ -90,11 +90,61 @@ static char *deref_wrap(char *s, Node *e, int want_ref) {
     return lo_printf("*(%s)", s);
 }
 
+/* 虚分派（Python 969-1053）：根=持有槽名的虚根；接收者子对象调整 */
+static char *virtual_call(Node *e, LowerCtx *c, Node *meth, int want_ref) {
+    const char *saved = c->recv_owner;
+    c->recv_owner = e->sig_owner;
+    CType *rc = e->a ? e->a->sty : NULL;
+    const char *rn = rc ? ((rc->kind == TY_REF || rc->kind == TY_PTR)
+                           ? rc->pointee->name : rc->name) : NULL;
+    const char *root = NULL;
+    ClassInfo *rinfo = rn ? sema_find_class(GS, rn) : NULL;
+    if (rinfo) {
+        for (int b = 0; b < rinfo->nbases; b++) {
+            const char *r = l_root_of(GS, rinfo->bases[b]);
+            ClassInfo *ri = r ? sema_find_class(GS, r) : NULL;
+            if (!ri) continue;
+            int hit = 0;
+            for (int k = 0; k < ri->nvslots; k++)
+                if (!strcmp(ri->vslots[k], meth->s)) { hit = 1; break; }
+            if (hit) { root = r; break; }
+        }
+    }
+    if (!root && rn) root = l_root_of(GS, rn);
+    if (!root && e->sig_owner) root = l_root_of(GS, e->sig_owner);
+    if (!root && c->cls) root = l_root_of(GS, c->cls);
+    char *recv = l_recv_expr(e->a, c);
+    if (rc && root) {
+        const char *rroot = rn ? l_root_of(GS, rn) : NULL;
+        if (rroot && strcmp(rroot, root)) {
+            ClassInfo *info = rn ? sema_find_class(GS, rn) : NULL;
+            int idx = -1;
+            if (info)
+                for (int i = 0; i < info->nbases; i++)
+                    if (!strcmp(l_root_of(GS, info->bases[i]), root)) {
+                        idx = i; break;
+                    }
+            if (idx > 0)
+                recv = lo_printf("&(%s.__base%d)", l_expr(e->a, c, 0), idx);
+        }
+    }
+    char *args = l_args(e->items, c);
+    c->recv_owner = saved;
+    char *s = args[0]
+        ? lo_printf("(*(struct %s_v **)%s)->%s(%s, %s)",
+                    root ? l_flat(root) : "Object", recv, meth->s, recv, args)
+        : lo_printf("(*(struct %s_v **)%s)->%s(%s)",
+                    root ? l_flat(root) : "Object", recv, meth->s, recv);
+    if (want_ref || !e->sty || e->sty->kind != TY_REF) return s;
+    return lo_printf("*(%s)", s);
+}
+
 char *l_call(Node *e, LowerCtx *c, int want_ref) {
     Node *meth = e->sig;
     int is_mc = e->k == NK_METHODCALL;
     if (!meth) l_bug("调用缺 sig 注记");
-    if ((meth->f1 & F_VIRTUAL) && is_mc) l_bug("虚分派（P5）");
+    if ((meth->f1 & F_VIRTUAL) && is_mc)
+        return virtual_call(e, c, meth, want_ref);
     if (meth->f1 & F_STATIC) {
         char *args = l_args(e->items, c);
         char *s = lo_printf("%s(%s)", meth->mname ? meth->mname : meth->s,

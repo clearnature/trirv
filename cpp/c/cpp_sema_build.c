@@ -60,7 +60,11 @@ const char *sema_resolve_class(Sema *S, const char *name, const char *ns) {
         snprintf(key, sizeof(key), "%s::%s", k, name);
         if (sema_find_class(S, key)) return strdup(key);
     }
-    return NULL;                               /* 0.0.41 惰性实例化=S5 */
+    {   /* 0.0.41 惰性实例化：平化名 Box__int 前缀匹配类模板 */
+        const char *inst = sema_try_class_inst(S, name);
+        if (inst) return inst;
+    }
+    return NULL;
 }
 
 /* Phase B：基类解析（键/自继承拒绝）；canon（ns 短名→键）恒等退化版
