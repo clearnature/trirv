@@ -1,106 +1,117 @@
-# 1.0 自举/三进制原生运行——可行性与原子计划（架构先行）
+# 0.1.13+ 自举/三进制原生运行——可行性与原子计划（架构先行）
 
-> 2026-11-29 立项勘察。0.1.x C 移植带已冻结（门禁 88 套）。
-> 本文只定路线与分解；实现按版本推进。复现：
-> `python3 tools/probe_selfhost.py`
+> 2026-11-29 立项勘察（2026-11-29 修订：主路线改回 trirv_cc）。
+> 0.1.x C 移植带已冻结（门禁 88 套）。复现：`python3 tools/probe_selfhost.py`
 
-## 0. 目标分层（避免把「自举」当单一开关）
+## 0. 前端与后端的关系（先澄清架构）
+
+- `cpp/` 是**独立前端**：lexer → parser → sema → lower → mangle/emit，
+  输出 C。它**没有自己的中端/后端**。
+- 后端是项目共用的 C 后端：**trirv_cc（自研，主）** 与 **tri-tcc
+  （TinyCC fork，第二编译器，对照）**，两者都产出 TRV，VM 执行。
+- 因此「自举」= 用项目自己的 C 后端把 cpp 前端本身编译成 TRV 并运行；
+  trirv_cc 是自研编译器，自举主路线必须是它。tri-tcc 用于双编译器
+  差分/对照，不能替代 trirv_cc 自举。
+
+## 1. 目标分层
 
 | 层 | 定义 | 现状 |
 |---|---|---|
 | L0 宿主构建 | gcc/clang 构建 tricpp，产物 C 交 trirv_cc | ✅ 0.1.12 |
-| L1 三进制构建 | tri-tcc+musl 把 tricpp 编成 TRV，VM 运行单命令 | ❌ 未开始 |
+| L1 主路线 | **trirv_cc + trirv_libc/stdio** 把 tricpp 编成 TRV | ❌ 未开始 |
+| L1′ 对照路线 | tri-tcc + musl 编 tricpp（第二编译器交叉验证） | ❌ |
 | L2 自译校验 | VM 上的 tricpp 转译 46 语料，产物与 L0 逐字节恒等 | ❌ |
-| L3 自托管 | tricpp 编译 tricpp 自身（完整 libc/stdio） | ❌（可留 1.1） |
+| L3 自托管 | tricpp 编译 tricpp 自身 | ❌（可顺延 0.1.21+） |
 
-## 1. 可行性实测（探针矩阵）
+## 2. 可行性实测（`tools/probe_selfhost.py`）
 
-**trirv_cc 路线（ARCHITECTURE 旧断言「trirv_cc 自举即可编」）：不成立。**
-8 个最小构造里 4 个直接失败：`#define` 宏（undeclared identifier）、
-文件级 `static` 函数/数组（expect ';'）、`unsigned long`、`__attribute__`；
-且无 setjmp/longjmp、无 stdio 文件 API。当前 35 个 `cpp/c/*.c` 全部
-无法被 trirv_cc 编译（逐文件实测）。→ 该路线需先扩编译器能力。
+**trirv_cc（主路线）当前缺口——是能力待补，不是路线否定：**
+8 个最小构造中 4 个失败：`#define` 宏、文件级 `static` 函数/数组、
+`unsigned long`、`__attribute__`；另有 setjmp/longjmp 与 stdio 文件
+API 缺失。当前 35 个 `cpp/c/*.c` 全部无法被 trirv_cc 编译（逐文件
+实测）。这些是自研编译器的自举能力清单，按 0.1.15–0.1.18 逐项补齐。
 
-**tri-tcc 路线：可行，缺口可枚举。** `-nostdlib` 链接形态下
-`#define/static/unsigned long/__attribute__/varargs/fn-ptr member`
-全部通过；唯一硬缺口 **`__int128` 不支持**（type defaults to int）。
+**tri-tcc（对照路线）：** `-nostdlib` 下 `#define/static/unsigned long/
+__attribute__/varargs/fn-ptr` 全通过；缺 `__int128`。它可用于第二
+编译器交叉验证，但**不作为自举替代**。
+
+**TCC 自举事实**：上游 TinyCC 源码本身可自举（tcc 编 tcc）；但本仓
+tri-tcc 是三元后端 fork，能否在 TriRV 上自举未验证，且需要目标侧
+tcc 二进制 + 完整 libc/stdio/文件 I/O。riscv 后端的存在不等于
+TriRV 自举已成立。它是有价值的第二路证明，不是 trirv_cc 自举的替代。
 
 **运行面**：VM 具备 OPENAT/READ/LSEEK/CLOSE/FSTAT；crt 支持 argc/argv。
-**libc 面**（仓内实现存在性）：fopen/fread/fseek/ftell/fclose/fprintf/
-printf/snprintf/vsnprintf/strdup/perror/malloc/realloc/calloc 已有；
-**缺 setjmp/longjmp、strtok_r、abort**。
+**libc 面**：fopen/fread/fseek/ftell/fclose/fprintf/printf/snprintf/
+vsnprintf/strdup/perror/malloc/realloc/calloc 已有；缺
+setjmp/longjmp、strtok_r、abort。
 
-## 2. 架构决策
+## 3. 架构决策（修订）
 
-- **D1 路线 = tri-tcc + musl（musl_pp/musl_tri 管线）**。trirv_cc 方言
-  扩展不作为 1.0 前置；ARCHITECTURE 旧断言修正。
-- **D2 解析器去 setjmp**（而非在 TriRV 实现 jmp_buf）。现状 setjmp
-  只服务 `_try_tcall/_try_tspec` 两个前瞻试探；改为「错误标志 +
-  返回 NULL + 游标恢复」显式传播。理由：TriRV 无 arch setjmp，汇编
-  上下文保存风险高；显式传播可 host 侧先验收（46/46 零回归）。
-- **D3 去 __int128**：字面量 3^45 值域判定改「逐位乘 3 累加 + 上限
-  早期拒绝」，用 long long + 上限分段或 bignum_tri，不依赖 128 位。
-- **D4 libc 缺口补齐按最小面**：setjmp 若 D2 落地则不需要；
-  strtok_r/abort 自实现；stdio 只在 L2/L3 需要完整文件 API。
-- **D5 构建形态**：musl_pp 预处理上游 musl 源 + musl_tri 手写层 +
-  tri-tcc -nostdlib 单命令；tricpp 源码尽量零改动，改动集中
-  `__int128`/setjmp 两处。
+- **D1 自举主路线 = trirv_cc**（自研编译器），指标与门禁以它为准；
+  tri-tcc 仅作第二编译器差分对照（双编译器纪律），不得替代主路线。
+- **D2 trirv_cc 能力按自举缺口增量补齐**：预处理器（宏/条件/include）、
+  文件级 static/数组、unsigned long、__attribute__、声明符/初始化；
+  每项先入红测试再实现，改编译器不得破坏既有 88 套门禁。
+- **D3 解析器去 setjmp**：`_try_tcall/_try_tspec` 改显式错误码 +
+  游标恢复；host 侧先验收 46/46。这样两个编译器都不依赖 jmp_buf；
+  若后续仍要支持 setjmp，则作为 trirv_cc 运行时单独立项，不是绕过。
+- **D4 去 __int128**：字面量 3^45 改上限算法（long long 分段/
+  bignum_tri），trirv_cc 与 tri-tcc 都受益；test47c 双向锁定。
+- **D5 运行库**：trirv_cc 路线用 trirv_libc/trirv_stdio 补最小面
+  （strtok_r/abort/文件 API）；tri-tcc 路线继续 musl_pp/musl_tri，
+  两路在 L2 产物上逐字节对照。
 
-## 3. 原子版本
+## 4. 原子版本（0.1.13 → 0.1.20，不跳号）
 
-### 1.0.0 立项（本文 + ARCHITECTURE 修正）——本轮
-验收：探针脚本可复现矩阵；旧断言修正；版本路线入档。
+### 0.1.13 立项（本文 + ARCHITECTURE 修正）——✅ 已交付（2026-11-29）
+验收：探针矩阵可复现；前端/后端关系与主路线入档。
 
-### 1.0.1 tri-tcc 编译矩阵红测试
-- 生成 `tests/trirv_selfhost_compile.py`：逐 `cpp/c/*.c` 用 tri-tcc
-  `-nostdlib -I …` 编译（含 musl bits/alltypes 头配置），输出每文件
-  红/绿；当前预期全红或头文件缺失（可作 XFAIL 报告模式入册）。
-- 目标：把「头文件配置 + 错误清单」变成可重复数字。
-验收：套件输出矩阵；不以全绿为门槛（红是基线）。
+### 0.1.14 trirv_cc 自举缺口矩阵（红测试）
+- `tests/trirv_selfhost_compile.py`：8 个最小构造 × trirv_cc/tri-tcc
+  两列 + 35 个 `cpp/c/*.c` 逐文件编译尝试；错误分类（宏/静态/类型/
+  属性/链接面）。
+- 当前预期 trirv_cc 全红；作为报告模式入册，不阻断门禁。
+验收：矩阵数字可复现；0.1.15–0.1.18 的任务清单由红项生成。
 
-### 1.0.2 去 setjmp 重构（host 侧）
-- parser 试探恢复改为显式错误码/游标回退；删除 jmp_buf/P_try_* API。
+### 0.1.15 trirv_cc 预处理器
+- `#define` 对象/函数式宏、`#include` 语义、`#ifdef/#ifndef/#endif`
+  的最小实现；宏展开作用于 token 流。
+- 红测试：宏/条件/include 构造先红后绿；88 套零回归。
+### 0.1.16 trirv_cc 声明与类型面
+- 文件级 `static` 函数/数组、`unsigned long`、`__attribute__`
+  （解析并忽略）、二维数组、初始化器形态。
+- 红测试：构造矩阵转绿；既有 C 端 e2e/差分零回归。
+### 0.1.17 去 setjmp + libc 最小面
+- parser 显式错误传播（host 侧）；strtok_r/abort 补齐（若仍需）。
 - 验收：46/46 字节恒等 + 88 套零回归 + 模糊 500 零异常。
-
-### 1.0.3 去 __int128（host 侧）
-- 字面量 3^45 判定改可移植算法；test47c 边界双向锁定。
-- 验收：同上 + test47c PASS。
-
-### 1.0.4 libc 缺口与最小运行面
-- strtok_r/abort（若仍需）；setjmp 已由 D2 移除；
-  `--version/selftest-units/selftest-check` 在 VM 上可跑。
-- 验收：tri-tcc 构建 tricpp.trv；VM `--version` 输出 0.1.9+；
-  `selftest-units` 15/0。
-
-### 1.0.5 L1 转译能力
-- VM tricpp 转译 test01/06/11（含文件读写）；产物与 L0 逐字节恒等。
-- 验收：3/3 byte-identical；stderr/stdout 契约一致。
-
-### 1.0.6 L2 全量自译校验
+### 0.1.18 trirv_cc 构建 tricpp.trv（L1 主路线）
+- trirv_cc + trirv_libc/trirv_stdio 编 35 文件；VM 运行
+  `--version`/`selftest-units`/`selftest-check`。
+- 验收：TRV 产物存在；VM --version 输出正确；units 15/0。
+### 0.1.19 L2 全量自译校验（双编译器对照）
 - VM tricpp 转译 46 正例：与 L0 产物逐字节恒等 + 退出码一致；
-  28 反例诊断类/码一致。
-- 验收：46/46 + 74/74；可入册为 `trirv_selfhost_e2e.py`。
+  28 反例类/码一致；tri-tcc 构建的同源 tricpp 产物作第二列对照。
+- 验收：trirv_cc 路 46/46 + 74/74；tri-tcc 对照同样全绿（或记录差异）。
+### 0.1.20 L3 自托管收口（可顺延 0.1.21+）
+- tricpp(trirv_cc 构建) 编译 tricpp 源码 → 二次 TRV；行为恒等；
+  tri-tcc 路作为第二证明。
+- 若成本过高，明确顺延 0.1.21+，不改变主路线。
 
-### 1.0.7 L3 自托管（可留 1.1）
-- tricpp(VM) 编译 tricpp 源码 → 二次 TRV；与一次构建行为恒等。
-- 依赖完整 stdio/动态内存；若成本过高，明确 1.1 里程碑。
-
-## 4. 风险
+## 5. 风险
 
 | # | 风险 | 对策 |
 |---|---|---|
-| R1 | tri-tcc 对 tricpp 真实代码的 C 支持边界（大结构/长文件） | 1.0.1 逐文件矩阵先把边界数字钉住 |
-| R2 | musl include 配置（bits/alltypes.h 生成） | 复用 libc-musl 管线；先固定最小头集 |
-| R3 | setjmp 重构改变试探语义 | host 侧差分 46/46 + 变异模糊作为回归闸 |
-| R4 | VM 步数/内存上限（大 TU 转译） | 1.0.5 起按规模分层；必要时调 max_steps/堆 |
-| R5 | 虚拟盘文件路径/权限模型 | 先用仓库内相对路径与既有虚拟磁盘透传契约 |
-| R6 | 自托管依赖编译器自身（鸡生蛋） | L3 用「一次构建产物编译源码」验证，不要求同源固定点 |
+| R1 | trirv_cc 方言扩展量大（预处理器/声明/类型） | 0.1.14 红矩阵驱动，按构造逐项闭环；每项独立提交 |
+| R2 | 扩 trirv_cc 影响既有 C 端语义/门禁 | 每步全量 88 套 + 双编译器差分零回归 |
+| R3 | setjmp 重构改变解析试探语义 | host 侧 46/46 + 变异模糊；与 Python 原型差分 |
+| R4 | trirv_cc 无文件 I/O/stdio | 0.1.18 前补 trirv_stdio 最小面，VM syscall 已具备 |
+| R5 | tri-tcc 对照路 include/libc 配置 | 只作第二列，不阻塞主路线；musl_pp/musl_tri 复用 |
+| R6 | 自托管鸡生蛋 | L3 用「一次构建产物编译源码」验证，不要求同源固定点 |
 
-## 5. 首个会话执行单（1.0.1）
+## 6. 首个会话执行单（0.1.14）
 
 1. 跑 `tools/probe_selfhost.py` 存基线。
-2. 解析 tri-tcc include 需求（musl bits/alltypes.h 从 musl_pp 管线生成
-   或最小头集）。
-3. 写 `tests/trirv_selfhost_compile.py`：逐文件编译矩阵（报告模式）。
-4. 记录每文件首个错误（头缺失/方言/链接面分列）。
-5. 提交 1.0.1（红测试入册，不阻断门禁）。
+2. 写 `tests/trirv_selfhost_compile.py`：8 构造 × 2 编译器 + 35 文件
+   逐文件矩阵（错误分类：预处理器/静态/类型/属性/链接）。
+3. 报告模式入册（红项不阻断门禁）；输出 0.1.15–0.1.18 红项清单。
+4. 提交 0.1.14。

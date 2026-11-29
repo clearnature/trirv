@@ -2,9 +2,10 @@
 
 > 版本管理：0.0.1 → 0.0.2 → ... → 0.0.100 → 0.1.0 → ...
 > 每个增量版本 = 一个可编译可验证的功能点。
-> 语言：前端用 **C** 写（cfront-3 同构）。**1.0 勘察修正**：trirv_cc
-> 方言不支持宏/文件级 static/stdio，自举路线改 **tri-tcc+musl**
-> （见 `cpp/c/SELFHOST-PLAN.md` 与 tools/probe_selfhost.py 实测）。
+> 语言：前端用 **C** 写（cfront-3 同构）。**0.1.13 勘察**：trirv_cc 当前
+> 缺宏/文件级 static/unsigned long/__attribute__/setjmp/stdio——这是
+> 自举能力清单（0.1.15–0.1.18 逐项补齐），**自举主路线仍是 trirv_cc**；
+> tri-tcc 仅作第二编译器差分对照（不替代）。
 > 现状：v0.0.8 起 Python 原型按五层模块落地（cpp/src/），**C 移植=逐层直译**
 > ——本文件的层/类型模型即 Python 原型的验收规格。
 
@@ -352,7 +353,7 @@ typeid+dynamic_cast（P6）、异常检查点展开（P7）、类模板惰性实
   →ASAN/模糊→`verify:` 实测→推送。
 - **D4 版本映射**：0.1.7 诊断收口；0.1.8 容量与内存安全；0.1.9
   驱动/IO 契约；0.1.10 覆盖与单测；0.1.11 规模/性能/终审模糊；
-  0.1.12 0.1.x 收口（功能冻结；自举/三进制原生运行留 1.0 立项）。
+  0.1.12 0.1.x 收口（功能冻结；自举/三进制原生运行从 0.1.13 起另开自举带）。
 - **0.1.7 已交付（2026-11-29）**：诊断类前缀（`[SemaError]/[ParseError]/
   [LexError]`）+ test41b 文案补类名 + `trirv_cpp_cport_reject.py`
   **74 PASS/0 FAIL**（类+码逐条）；门禁 83 套；46/46 零回归。
@@ -365,12 +366,14 @@ typeid+dynamic_cast（P6）、异常检查点展开（P7）、类模板惰性实
   `--version/--help`（cpp_constants.h 单头）；usage/退出码/空文件/
   NUL/input==output/成功静默全部锁定；门禁 85 套。
 
-### 十.六 1.0 自举路线（2026-11-29 立项勘察）
+### 十.六 0.1.13+ 自举路线（2026-11-29 立项勘察）
 
 L0 宿主构建（0.1.12 完成）→ L1 tri-tcc+musl 构建 tricpp.trv →
-L2 VM 自译校验（46 语料字节恒等）→ L3 自托管（可留 1.1）。
-实测结论：**trirv_cc 自举旧断言不成立**（无 #define/文件级 static/
-unsigned long/__attribute__/setjmp/stdio）；tri-tcc 除 `__int128` 外
-最小构造全通过，libc 缺 setjmp/longjmp/strtok_r/abort；VM 文件 syscall
-齐备。决策：去 setjmp 重构（显式错误传播）+ 去 __int128（上限算法）+
-最小 libc 补齐。原子分解 1.0.0–1.0.7 见 `cpp/c/SELFHOST-PLAN.md`。
+L2 VM 自译校验（46 语料字节恒等）→ L3 自托管（可顺延 0.1.21+）。
+实测结论：trirv_cc 当前缺 #define/文件级 static/unsigned long/
+__attribute__/setjmp/stdio——**是自举能力清单，不是路线否定**；tri-tcc
+除 `__int128` 外最小构造全通过，libc 缺 setjmp/longjmp/strtok_r/abort；
+VM 文件 syscall 齐备。决策：**主路线=trirv_cc 自举**（0.1.15–0.1.18
+补能力）；tri-tcc 仅第二编译器差分对照；去 setjmp（显式错误传播）+
+去 __int128（上限算法）+ 最小 libc 补齐。原子分解 0.1.13–0.1.20 见
+`cpp/c/SELFHOST-PLAN.md`。
