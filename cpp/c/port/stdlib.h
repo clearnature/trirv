@@ -7,4 +7,7 @@ void free(void *p);
 void exit(int code);
 void abort(void);
 int atoi(const char *s);
+long atol(const char *s);
+char *getenv(const char *name);
+int sscanf(const char *s, const char *fmt, ...);
 #endif

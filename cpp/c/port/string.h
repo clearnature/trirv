@@ -6,6 +6,7 @@ int strncmp(const char *a, const char *b, int n);
 char *strcpy(char *d, const char *s);
 char *strncpy(char *d, const char *s, int n);
 char *strcat(char *d, const char *s);
+char *strncpy(char *d, const char *s, int n);
 char *strncat(char *d, const char *s, int n);
 char *strchr(const char *s, int c);
 char *strrchr(const char *s, int c);

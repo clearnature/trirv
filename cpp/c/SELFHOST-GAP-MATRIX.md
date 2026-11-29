@@ -42,6 +42,6 @@
 | `cpp_sema_vec.c` | LINK | link error: undefined reference to 'realloc' (in sema_ptrs_push) |
 | `cpp_types.c` | LINK | link error: undefined reference to 'fprintf' (in ctype_fail) |
 | `tricpp.c` | LINK | link error: undefined reference to 'fopen' (in read_file) |
-| `trirv_cc.c` | OTHER | L730: expect ';' got 'v' |
+| `trirv_cc.c` | LINK | link error: undefined reference to 'fprintf' (in putf) |
 
-合计：语法/代码面 37 / RED 1
+合计：语法/代码面 38 / RED 0

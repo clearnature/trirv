@@ -92,6 +92,26 @@ int ftell(FILE *f) {
     return lseek(fd_of(f), 0, 1);
 }
 
+int fgetc(FILE *f) {
+    char c;
+    if (!f) return -1;
+    if (fread(&c, 1, 1, f) != 1) return -1;
+    return (unsigned char)c;
+}
+
+char *fgets(char *buf, int n, FILE *f) {
+    int i = 0;
+    if (!buf || n <= 0) return NULL;
+    while (i < n - 1) {
+        int c = fgetc(f);
+        if (c < 0) { if (i == 0) return NULL; break; }
+        buf[i++] = (char)c;
+        if (c == '\n') break;
+    }
+    buf[i] = 0;
+    return buf;
+}
+
 int fputc(int c, FILE *f) {
     char ch = (char)c;
     return fwrite(&ch, 1, 1, f) == 1 ? c : -1;
@@ -230,6 +250,70 @@ int fprintf(FILE *f, const char *fmt, ...) {
     return n;
 }
 
+/* 极简 sscanf：%s（宽度）/ %d / %x（宽度）与字面量/空白匹配。
+ * trirv_cc 自举源只用这几种（TRVO 行解析/寄存器解析）。 */
+int sscanf(const char *s, const char *fmt, ...) {
+    va_list ap;
+    int cnt = 0;
+    va_start(ap, fmt);
+    while (*fmt) {
+        if (*fmt == ' ' || *fmt == '\t') {
+            while (*s == ' ' || *s == '\t') s++;
+            fmt++;
+            continue;
+        }
+        if (*fmt != '%') {
+            if (*s != *fmt) break;
+            s++; fmt++;
+            continue;
+        }
+        fmt++;
+        int width = 0;
+        while (*fmt >= '0' && *fmt <= '9') { width = width * 10 + (*fmt - '0'); fmt++; }
+        char spec = *fmt;
+        if (!spec) break;
+        fmt++;
+        if (spec == 's') {
+            char *d = va_arg(ap, char *);
+            int n = 0;
+            while (*s && *s != ' ' && *s != '\t' && *s != '\n' &&
+                   (width == 0 || n < width)) d[n++] = *s++;
+            d[n] = 0;
+            cnt++;
+        } else if (spec == 'd') {
+            int neg = 0, v = 0, n = 0;
+            if (*s == '-') { neg = 1; s++; }
+            while (*s >= '0' && *s <= '9' && (width == 0 || n < width)) {
+                v = v * 10 + (*s - '0'); s++; n++;
+            }
+            int *p = va_arg(ap, int *);
+            *p = neg ? -v : v;
+            cnt++;
+        } else if (spec == 'x' || spec == 'X') {
+            unsigned v = 0;
+            int n = 0;
+            for (;;) {
+                int d;
+                char c = *s;
+                if (c >= '0' && c <= '9') d = c - '0';
+                else if (c >= 'a' && c <= 'f') d = c - 'a' + 10;
+                else if (c >= 'A' && c <= 'F') d = c - 'A' + 10;
+                else break;
+                if (width && n >= width) break;
+                v = v * 16 + (unsigned)d; s++; n++;
+            }
+            unsigned *p = va_arg(ap, unsigned *);
+            *p = v;
+            cnt++;
+        } else if (spec == '%') {
+            if (*s != '%') break;
+            s++;
+        } else break;
+    }
+    va_end(ap);
+    return cnt;
+}
+
 void perror(const char *s) {
     if (s && *s) { fprintf(stderr, "%s: ", s); }
     fprintf(stderr, "syscall error\n");
@@ -257,6 +341,13 @@ char *strdup(const char *s) {
     if (!p) return NULL;
     memcpy(p, s, n);
     return p;
+}
+
+char *strncpy(char *d, const char *s, int n) {
+    int i = 0;
+    while (i < n && s[i]) { d[i] = s[i]; i++; }
+    while (i < n) d[i++] = 0;
+    return d;
 }
 
 char *strncat(char *d, const char *s, int n) {
@@ -311,4 +402,16 @@ int islower(int c) { return c >= 'a' && c <= 'z'; }
 int toupper(int c) { return islower(c) ? c - 32 : c; }
 int tolower(int c) { return isupper(c) ? c + 32 : c; }
 
+long atol(const char *s) {
+    long sign = 1, v = 0;
+    while (*s == ' ' || *s == '\t') s++;
+    if (*s == '-') { sign = -1; s++; } else if (*s == '+') s++;
+    while (*s >= '0' && *s <= '9') { v = v * 10 + (*s - '0'); s++; }
+    return sign * v;
+}
+
 void abort(void) { exit(134); }
+
+/* 自举环境无环境变量：返回 NULL（trirv_cc 的调试开关全部退化为关闭，
+ * TRV_FORMAT 未设 → 默认 TRV2）。 */
+char *getenv(const char *name) { (void)name; return NULL; }
