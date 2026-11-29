@@ -4260,7 +4260,9 @@ static uint32_t asm_line(const char*line,int idx){
         }
         /* branch: op rs1, rs2, label */
         int rs1=find_reg(ops[0]),rs2=find_reg(ops[1]);
-        int lt=find_label(ops[2]); int imm=(lt>=0)?(lt-idx):atoi(ops[2]);
+        int lt=find_label(ops[2]);
+        if(lt<0 && RELAX_MODE) lt=prev_label(ops[2]);   /* 计数期前向标签用上一轮布局 */
+        int imm=(lt>=0)?(lt-idx):atoi(ops[2]);
         /* T10d：BEQ/BNE rs, zero, lbl → C-BEQ/C-BNE（vs zero 形态；
            步距只在 label 已解析时压缩，数字操作数路径保持全宽） */
         int lim = br_window_slots();
@@ -4666,7 +4668,16 @@ static uint32_t* assemble_all(int*pn){
                     idx += 7;                     /* 未命中（首轮前向引用）：保守上界 */
                 else
                     idx = sym_emit(NULL,idx,rd,v); /* 仅计数 */
-            } else if(*s) idx += 1 + RELAX[i];    /* 弛豫行占 2 槽（ADR-16） */
+            } else if(*s){
+                /* 计数期也必须跑一遍分支判距：长分支在首次编码前就标记
+                 * RELAX，否则第一轮 encode 直接 IMM7 overflow（自举源实证）。
+                 * asm_line 在 prog 未分配时只算不写；RELAX_MODE=1 让超窗分支
+                 * 不再触发 imm7ok（标记后按 2 槽计）。 */
+                RELAX_CUR=i; RELAX_MODE=1;
+                asm_line(s,idx);
+                RELAX_MODE=0;
+                idx += 1 + RELAX[i];             /* 弛豫行占 2 槽（ADR-16） */
+            }
         }
     }
     *pn=idx;
