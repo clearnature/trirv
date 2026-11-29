@@ -370,8 +370,11 @@ typeid+dynamic_cast（P6）、异常检查点展开（P7）、类模板惰性实
 
 ### 十.六 0.1.13+ 自举路线（2026-11-29 立项勘察）
 
-L0 宿主构建（0.1.12 完成）→ L1 tri-tcc+musl 构建 tricpp.trv →
-L2 VM 自译校验（46 语料字节恒等）→ L3 自托管（可顺延 0.1.21+）。
+L0 宿主构建（0.1.12 完成）→ L1 **trirv_cc + trirv_libc/stdio** 构建
+tricpp.trv → L2 VM 自译校验（46 语料字节恒等）→ L3 自托管（可顺延
+0.1.21+）。**2026-11-29 实测**：L1 构建闭环已打通（60.4K 指令，
+VM `--version` → `tricpp 0.1.9`）；运行期 selftest-units 3/15 红，
+L2 未开始——0.1.18 只记「构建面绿/运行面红」，不宣称完成。
 实测结论：trirv_cc 当前缺 #define/文件级 static/unsigned long/
 __attribute__/setjmp/stdio——**是自举能力清单，不是路线否定**；tri-tcc
 除 `__int128` 外最小构造全通过，libc 缺 setjmp/longjmp/strtok_r/abort；

@@ -82,18 +82,47 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 - `#define` 对象/函数式宏、`#include` 语义、`#ifdef/#ifndef/#endif`
   的最小实现；宏展开作用于 token 流。
 - 红测试：宏/条件/include 构造先红后绿；88 套零回归。
-### 0.1.16 trirv_cc 声明与类型面
+### 0.1.16 trirv_cc 声明与类型面——✅ 已交付（2026-11-29）
 - 文件级 `static` 函数/数组、`unsigned long`、`__attribute__`
   （解析并忽略）、二维数组、初始化器形态。
 - 红测试：构造矩阵转绿；既有 C 端 e2e/差分零回归。
-### 0.1.17 去 setjmp + libc 最小面
+- **实测**：`tests/trirv_selfhost_compile.py` 语法/代码面 **37/38**
+  （37 个 cpp/c 文件全部编译到 LINK 阶段＝语言面 OK，仅因逐文件
+  无 libc 而缺符号；trirv_cc.c 自编译仍红＝L3 面）。`trirv_cc_lang`
+  8/8、`trirv_cc_pp` 14/14；46/46 字节恒等 + reject 74/74 + capacity
+  12/12 + cli 12/12 + gate 46/0/28 全绿。
+- 本版顺带挖出并修复（均为实测根因，非推测）：
+  - `extern T *p;` 的 typedef 解析顺序（曾退化成裸 `T*`，结构体数组
+    下标按 9 缩放 → token 表全错）；
+  - 结构体/全局多声明符 `T *a, *b;` 星号叠加（b 曾变 `T**`）；
+  - 空第一维推断 `T[][N]` 曾变 `T[N][10]`（BINLV 运算符表全错）；
+  - 字符字面量 `'\r'` 未解码（cpp lexer 把标识符首字母 r 当空白吃掉）；
+  - 赋值右侧三目 `x = c ? a : b`（RHS 曾用 parse_assign）；
+  - 全局指针初值/字符串段：导入单元字符串未预留 STRBASE（全局
+    指针整体偏 30 字节）；数组/结构体嵌套初始化器递归编码；
+  - 长分支前向引用标签计数（`&func` 未命中按 7 槽保守，编码 2 槽 →
+    后续标签整体偏移，JAL 落函数中部）；
+  - 调用点临时池 7→15（空闲 a0-a7 动态加入；CSAVE 15 槽）；
+  - 任意栈帧偏移 >1093（自举帧 3K+）的 load/store/地址物化；
+  - `has_call` 未递归 syscall 实参（`lseek(fd_of(f),…)` 漏存 ra →
+    fseek 返回跳回函数中部死循环）；
+  - 调用点实参寄存器号补 10（曾把 `LW a0` 编成 `LW zero`）；
+  - 原型返回类型/变参登记（per-file 编译与 imported 变参调用）；
+  - `calloc` 标准双参（`n*sz`；cpp 全量 calloc(n,sizeof) 曾只分配 n 字节）。
+### 0.1.17 去 setjmp + libc 最小面——✅ 已交付（2026-11-29）
 - parser 显式错误传播（host 侧）；strtok_r/abort 补齐（若仍需）。
 - 验收：46/46 字节恒等 + 88 套零回归 + 模糊 500 零异常。
-### 0.1.18 trirv_cc 构建 tricpp.trv（L1 主路线）
-- trirv_cc + trirv_libc/trirv_stdio 编 35 文件；VM 运行
-  `--version`/`selftest-units`/`selftest-check`。
-- 验收：TRV 产物存在；VM --version 输出正确；units 15/0。
-### 0.1.19 L2 全量自译校验（双编译器对照）
+- **实测**：`cpp_parser.c` 无 `setjmp/longjmp/jmp_buf`；`_try_tcall/_try_tspec`
+  改 `p_scan_targs` 纯 token 预扫描（只读、零副作用）。guest 运行库
+  `cpp/c/port/tri_port_rt.c` 提供 stdio 全量 + strdup/strtok(_r)/strncat/
+  strstr/strrchr/memmove/ctype/abort/perror/snprintf/vsnprintf；
+  `cpp/c/port/stdint.h` 最小整数类型。host 46/46 字节恒等保持。
+### 0.1.18 trirv_cc 构建 tricpp.trv（L1 主路线）——◐ 构建面绿/运行面红
+- 实测：amalgam → **tricpp.trv 60.4K 指令**；VM `--version`
+  → `tricpp 0.1.9` exit 0；`selftest-types` 7/0；`selftest-units`
+  **3/15**（size/mangle/render 红）；语料转译仍 ParseError。
+- 验收中「TRV 产物/--version」✅；「units 15/0」❌——不宣称完成。
+### 0.1.19 L2 全量自译校验（双编译器对照）——❌ 未开始
 - VM tricpp 转译 46 正例：与 L0 产物逐字节恒等 + 退出码一致；
   28 反例类/码一致；tri-tcc 构建的同源 tricpp 产物作第二列对照。
 - 验收：trirv_cc 路 46/46 + 74/74；tri-tcc 对照同样全绿（或记录差异）。
@@ -166,7 +195,7 @@ ifdef/ifndef/#if/undef、相对/include/-I/头保护/缺失头/字符串内不�
   在 VM 上通过；`tests/trirv_selfhost_build.py` 入册（可先报告模式）。
 - 验收：VM 二进制存在；units 15/0；--version 正确。
 
-### 0.1.19 L2 全量自译（依赖 18）
+### 0.1.19 L2 全量自译（依赖 18）——❌ 未开始（前置 units 红）
 - **19a 文件 I/O 路径**：VM tricpp 读 `.cpp` 写 `.c`（fopen/fread/
   fseek/ftell/fclose）三语料 test01/06/11 字节恒等。
 - **19b 46 正例**：与 L0 产物逐字节恒等 + VM exit 一致。

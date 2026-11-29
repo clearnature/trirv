@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CC = os.path.join(ROOT, "cc", "bin", "trirv_cc")
+CC_SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
 
 
 def classify(msg):
@@ -32,13 +32,26 @@ def classify(msg):
     return "OTHER"
 
 
-def compile_one(src, tmp):
+def build_cc(tmp):
+    out = os.path.join(tmp, "trirv_cc")
+    r = subprocess.run(["gcc", "-std=gnu11", "-O2", "-o", out, CC_SRC],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        print(f"trirv_cc 构建失败: {r.stderr[:300]}")
+        sys.exit(1)
+    return out
+
+
+def compile_one(cc, src, tmp):
     text = open(src, errors="replace").read()
-    if not re.search(r"\bint\s+main\s*\(", text):
+    base = os.path.basename(src)
+    if base not in ("tricpp.c", "trirv_cc.c"):
         text += "\nint main(void){return 0;}\n"
     cf = os.path.join(tmp, "m.c")
     open(cf, "w").write(text)
-    r = subprocess.run([CC, cf, os.path.join(tmp, "m.trv")],
+    r = subprocess.run([cc, cf, os.path.join(tmp, "m.trv"),
+                        "-I", os.path.join(ROOT, "cpp", "c", "port"),
+                        "-I", os.path.join(ROOT, "cpp", "c")],
                        capture_output=True, text=True, timeout=120)
     msg = (r.stdout + r.stderr).strip().splitlines()
     first = msg[0] if msg else ""
@@ -47,28 +60,31 @@ def compile_one(src, tmp):
 
 def main():
     tmp = tempfile.mkdtemp(prefix="selfhost_compile_")
+    cc = build_cc(tmp)
     srcs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "*.c")))
     srcs.append(os.path.join(ROOT, "cc", "trirv_cc.c"))
     rows = []
     for f in srcs:
-        rc, cat, msg = compile_one(f, tmp)
+        rc, cat, msg = compile_one(cc, f, tmp)
         rows.append((os.path.basename(f), cat, rc, msg))
-    ok = sum(1 for r in rows if r[1] == "OK")
-    print(f"selfhost 编译矩阵：{ok} OK / {len(rows)-ok} RED")
+    syn = sum(1 for r in rows if r[1] in ("OK", "LINK"))
+    print(f"selfhost 编译矩阵：语法/代码面 {syn}/{len(rows)} "
+          f"（其中纯 LINK {sum(1 for r in rows if r[1]=='LINK')}）；"
+          f"RED {len(rows)-syn}")
     for name, cat, rc, msg in rows:
         if cat != "OK":
             print(f"  {name:26s} {cat:6s} {msg}")
     # 基线文档（报告模式）
     out = os.path.join(ROOT, "cpp", "c", "SELFHOST-GAP-MATRIX.md")
     with open(out, "w") as fp:
-        fp.write("# trirv_cc 自举缺口矩阵（0.1.14 基线）\n\n")
+        fp.write("# trirv_cc 自举缺口矩阵（0.1.16 复跑）\n\n")
         fp.write("> 生成：`python3 tests/trirv_selfhost_compile.py`\n")
         fp.write("> 口径：逐文件编译（缺 main 追加 dummy main；"
                  "LINK=语法通过但跨文件符号未解）\n\n")
         fp.write("| 文件 | 分类 | 首个错误 |\n|---|---|---|\n")
         for name, cat, rc, msg in rows:
             fp.write(f"| `{name}` | {cat} | {msg.replace('|','\\|')} |\n")
-        fp.write(f"\n合计：OK {ok} / RED {len(rows)-ok}\n")
+        fp.write(f"\n合计：语法/代码面 {syn} / RED {len(rows)-syn}\n")
     print(f"基线写入 {os.path.relpath(out, ROOT)}")
     # 报告模式：不阻断门禁
     sys.exit(0)
