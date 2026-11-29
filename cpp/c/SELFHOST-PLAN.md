@@ -21,7 +21,7 @@
 | L1 主路线 | **trirv_cc + trirv_libc/stdio** 把 tricpp 编成 TRV | ❌ 未开始 |
 | L1′ 对照路线 | tri-tcc + musl 编 tricpp（第二编译器交叉验证） | ❌ |
 | L2 自译校验 | VM 上的 tricpp 转译 46 语料，产物与 L0 逐字节恒等 | ❌ |
-| L3 自托管 | tricpp 编译 tricpp 自身 | ❌（可顺延 0.1.21+） |
+| L3 C 编译器自举 | **trirv_cc 自编译**（tricpp 是 C++ 前端，不能编 C 自身；L2 即 cpp 前端自举完成） | ❌（可顺延 0.1.21+） |
 
 ## 2. 可行性实测（`tools/probe_selfhost.py`）
 
@@ -92,12 +92,89 @@ setjmp/longjmp、strtok_r、abort。
 - VM tricpp 转译 46 正例：与 L0 产物逐字节恒等 + 退出码一致；
   28 反例类/码一致；tri-tcc 构建的同源 tricpp 产物作第二列对照。
 - 验收：trirv_cc 路 46/46 + 74/74；tri-tcc 对照同样全绿（或记录差异）。
-### 0.1.20 L3 自托管收口（可顺延 0.1.21+）
-- tricpp(trirv_cc 构建) 编译 tricpp 源码 → 二次 TRV；行为恒等；
-  tri-tcc 路作为第二证明。
-- 若成本过高，明确顺延 0.1.21+，不改变主路线。
+### 0.1.20 L3 C 编译器自举收口（可顺延 0.1.21+）
+- 目标改为 **trirv_cc 自编译**：trirv_cc 编译自身 4581 行源码 →
+  自举 TRV；在 VM 上运行自举编译器编译样例并与宿主产物行为对照。
+- tricpp 是 C++ 前端，不承担 C 编译器自举；cpp 前端自举在 L2 已完成。
+- tri-tcc 自编译作为第二编译器独立证明（0.1.21+），不混入本版。
+- 若成本过高，顺延 0.1.21+，不改变主路线。
 
-## 5. 风险
+## 5. 原子任务分解（0.1.14–0.1.20，可执行粒度）
+
+> 每个任务=一个可提交单元：红测试先行 → 实现 → 该套件绿 →
+> 46/46 + 88 套零回归 → `verify:` 实测 → 推送。任务编号 `<版本><字母>`。
+
+### 0.1.14 缺口矩阵
+- **14a 探针扩展**：`tools/probe_selfhost.py` 增「35 个 cpp/c/*.c 逐文件
+  编译」与「trirv_cc 自编译 cc/trirv_cc.c」两列；错误按
+  预处理/静态/类型/属性/链接分类。验收：输出稳定可复现。
+- **14b 矩阵套件**：`tests/trirv_selfhost_compile.py`（报告模式，
+  rc=0 不阻断门禁），输出每构造/每文件 红|绿 + 错误类；基线存
+  `cpp/c/SELFHOST-GAP-MATRIX.md`。验收：数字与 14a 一致。
+- **14c 红项清单**：由矩阵生成 0.1.15–0.1.18 的任务勾选表（文档），
+  作为后续版本验收锚。验收：每红项有归属任务。
+
+### 0.1.15 trirv_cc 预处理器（依赖 14）
+- **15a 指令扫描器**：行首 `#` 指令、字符串/注释跳过、续行 `\`。
+- **15b 对象宏**：`#define NAME token-list`；递归展开+自递归/环守卫。
+- **15c 函数宏**：参数替换、嵌套调用、`#`/`##` 最小面（若 tricpp 用到）。
+- **15d 条件编译**：`#ifdef/#ifndef/#else/#endif`；`#if` 限
+  `defined`/数值/`&&/||/!` 最小面。
+- **15e include**：`#include "x"`/`<x>` + `-I` 搜索路径；头文件保护
+  由 15b 宏支撑。
+- **15f 套件**：`tests/trirv_cc_pp.py`（每构造先红后绿）+ 全量门禁回归。
+- 验收：tricpp 头文件依赖的宏/保护/include 全可预处理；无静默错展开。
+
+### 0.1.16 trirv_cc 声明与类型面（依赖 15）
+- **16a 文件级 static 函数**：内部链接符号 + 代码生成。
+- **16b 文件级数组/指针数组**：`static char b[8]`、`static const char *K[]`
+  （含字符串初始化）。
+- **16c unsigned long**：词法/类型/45-trit 字宽/算术与比较。
+- **16d __attribute__**：声明位解析并忽略（不吞后续声明符）。
+- **16e 多维/聚合初始化**：文件级 2D 数组、结构体/数组初始化器最小面。
+- **16f 套件**：扩展 `trirv_cc_pp.py` 或新 `trirv_cc_lang.py`；每项红→绿。
+- 验收：35 文件中因「语言面」失败项全部转绿（矩阵复跑）。
+
+### 0.1.17 去 setjmp + 库缺口（与 15/16 可并行）
+- **17a 试探 API 设计**：`p_try_mark/p_try_restore` + 错误标志；替换
+  setjmp/longjmp 栈。
+- **17b 调用点迁移**：`_try_tcall/_try_tspec`、`parse_err` 长跳。
+- **17c 回归**：46/46 字节恒等 + reject 74/74 + 模糊 500 零异常。
+- **17d libc 最小面**：`strtok_r`（lower 两处）自实现或改手写切分；
+  `abort`（l_bug）落 exit(134)；不引入新语义。
+- 验收：源码无 jmp_buf/setjmp；宿主全部套件零回归。
+
+### 0.1.18 trirv_cc 构建 tricpp.trv（依赖 15/16/17）
+- **18a 运行库符号矩阵**：tricpp 实际 undefined 符号 vs
+  trirv_libc/trirv_stdio；缺口清单（snprintf/vsnprintf/strdup/
+  strtok_r/perror/abort/…）。
+- **18b 头文件最小集**：为 trirv_cc 建 `cpp/c/port/` 头（stddef/stdarg/
+  stdlib/stdio/string），声明与 trirv_libc/stdio 一致；`-I` 使用。
+- **18c 编译闭环**：35 文件 + libc/stdio + crt 用 trirv_cc 编成
+  `tricpp.trv`；错误清零。
+- **18d VM 冒烟**：`--version`/`selftest-units`/`selftest-check`
+  在 VM 上通过；`tests/trirv_selfhost_build.py` 入册（可先报告模式）。
+- 验收：VM 二进制存在；units 15/0；--version 正确。
+
+### 0.1.19 L2 全量自译（依赖 18）
+- **19a 文件 I/O 路径**：VM tricpp 读 `.cpp` 写 `.c`（fopen/fread/
+  fseek/ftell/fclose）三语料 test01/06/11 字节恒等。
+- **19b 46 正例**：与 L0 产物逐字节恒等 + VM exit 一致。
+- **19c 28 反例**：异常类 + SemaError 码一致。
+- **19d 第二列**：tri-tcc 构建同源 tricpp 跑 19b/19c，记录两列差异
+  （差异必须零或逐条文档化）。
+- **19e 套件**：`tests/trirv_selfhost_e2e.py` 入册门禁。
+- 验收：trirv_cc 路 46/46 + 74/74；tri-tcc 对照同口径。
+
+### 0.1.20 L3 C 编译器自举（依赖 19；可顺延 0.1.21+）
+- **20a 自编译尝试**：trirv_cc（宿主）编译 cc/trirv_cc.c（4581 行）
+  → 自举 TRV；红项归入 15/16 能力面。
+- **20b 自举编译器冒烟**：VM 上自举 trirv_cc 编译 test01 C 源，
+  产物与宿主 trirv_cc 产物语义/exit 对照。
+- **20c 固定点（可选）**：自举编译器再编译自身；不稳定则明确顺延。
+- 验收：20a/20b 通过；固定点失败不算 0.1.20 失败（顺延项）。
+
+## 6. 风险
 
 | # | 风险 | 对策 |
 |---|---|---|
@@ -108,7 +185,7 @@ setjmp/longjmp、strtok_r、abort。
 | R5 | tri-tcc 对照路 include/libc 配置 | 只作第二列，不阻塞主路线；musl_pp/musl_tri 复用 |
 | R6 | 自托管鸡生蛋 | L3 用「一次构建产物编译源码」验证，不要求同源固定点 |
 
-## 6. 首个会话执行单（0.1.14）
+## 7. 首个会话执行单（0.1.14）
 
 1. 跑 `tools/probe_selfhost.py` 存基线。
 2. 写 `tests/trirv_selfhost_compile.py`：8 构造 × 2 编译器 + 35 文件
