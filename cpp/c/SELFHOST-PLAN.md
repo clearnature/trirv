@@ -66,12 +66,17 @@ setjmp/longjmp、strtok_r、abort。
 ### 0.1.13 立项（本文 + ARCHITECTURE 修正）——✅ 已交付（2026-11-29）
 验收：探针矩阵可复现；前端/后端关系与主路线入档。
 
-### 0.1.14 trirv_cc 自举缺口矩阵（红测试）
+### 0.1.14 trirv_cc 自举缺口矩阵（红测试）——✅ 已交付（2026-11-29）
 - `tests/trirv_selfhost_compile.py`：8 个最小构造 × trirv_cc/tri-tcc
   两列 + 35 个 `cpp/c/*.c` 逐文件编译尝试；错误分类（宏/静态/类型/
   属性/链接面）。
 - 当前预期 trirv_cc 全红；作为报告模式入册，不阻断门禁。
 验收：矩阵数字可复现；0.1.15–0.1.18 的任务清单由红项生成。
+
+**实测基线**：35 个 `cpp/c/*.c` + `cc/trirv_cc.c` 共 38 文件，
+trirv_cc 编译 **0 OK / 38 RED**；基线表落
+`cpp/c/SELFHOST-GAP-MATRIX.md`（每文件首个错误 + 分类）；
+报告模式套件入册（不阻断门禁）。
 
 ### 0.1.15 trirv_cc 预处理器
 - `#define` 对象/函数式宏、`#include` 语义、`#ifdef/#ifndef/#endif`

@@ -35,6 +35,21 @@ def probe(cc, tri):
     return out
 
 
+def per_file_matrix():
+    import glob
+    rows = []
+    srcs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "*.c")))
+    srcs.append(os.path.join(ROOT, "cc", "trirv_cc.c"))
+    for f in srcs:
+        dst = os.path.join("/tmp", "pf.trv")
+        r = subprocess.run([TRIRV_CC, f, dst], capture_output=True,
+                           text=True, timeout=120)
+        msg = (r.stdout + r.stderr).strip().splitlines()
+        rows.append((os.path.basename(f), r.returncode,
+                     msg[0][:70] if msg else ""))
+    return rows
+
+
 def main():
     print("== trirv_cc（-c 不可用，走完整编译；失败=方言不支持）==")
     a = probe(TRIRV_CC, False)
@@ -60,6 +75,9 @@ def main():
                         pass
     for s in need:
         print(f"  {s:10s} {'YES' if s in corpus else 'NO '}")
+    print("== trirv_cc 逐文件矩阵（cpp/c + trirv_cc.c）==")
+    for name, rc, msg in per_file_matrix():
+        print(f"  {name:28s} rc={rc} {msg}")
     print("== VM 文件 syscall 面 ==")
     vm = open(os.path.join(ROOT, "vm", "trirv_vm.c"), errors="replace").read()
     for s in ("SYS_OPENAT", "SYS_READ", "SYS_LSEEK", "SYS_CLOSE", "SYS_FSTAT"):
