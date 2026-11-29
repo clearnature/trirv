@@ -337,7 +337,7 @@ expr/call 非虚路径、stmt 子集+hoist_pre 四通道、TU 装配（struct+TI
 tiid+globals/sdefs+methods/ctors/dtor/free/main）、tricpp input.cpp
 output.c 主形态。未覆盖命中即 l_bug（P5 虚表/P7 EH/P8 模板），不静默错编。
 
-### P3（S4b）表达式/调用/接收者全分支（~420 行）
+### P3（S4b）表达式/调用/接收者全分支（~420 行）——✅ P2 基座已覆盖（2026-11-29）
 
 参考：`cpp_lower.py` 826-909（expr 全量）、912-966（this_member/
 this_recv/member_obj/form_is_ptr）、969-1104（call 非虚路径）、1107-1126
@@ -351,7 +351,10 @@ Assign 的 `e->call` 直发、Bin/Un 的 `e->call`、bind 五态实参发射
 
 验收：`test04 test05 test07 test12 test16 test20 test22` 字节恒等。
 
-### P4（S4c）语句全分支 + 生命周期（~420 行）
+**P3 实测**：7/7 字节恒等——P2 基座已把 ref/ptr 通道、bind 五态、
+静态/成员/自由调用、跨类 cast 一并实现，P3 无需新增代码（复跑为证）。
+
+### P4（S4c）语句全分支 + 生命周期（~420 行）——✅ 已交付（2026-11-29）
 
 参考：`cpp_lower.py` 581-619（hoist_pre 四通道全量）、622-808（CopyInit/
 CtorStmt/DeleteStmt/ExprStmt/Return/If/While/For/Block 全量；Throw/Try
@@ -366,6 +369,13 @@ CtorStmt 两步 + RAII 登记 + EH 检查点（无 EH 门控时为空）；Delet
 
 验收：`test02 test08b test10 test15 test17 test18 test19 test23 test30`
 字节恒等。
+
+**P4 实测**：上述语料 + test29_copy **10/10 字节恒等**；全量正例
+**28/46** 字节恒等（余=P5 虚分派 24/27/44、P6 RTTI 31c/32/33、
+P7 EH 35/36/36c/37/38/47e、P8 模板 39/40/41/42/45、P9 多基 43）。
+交付：l_alloc_expr（op new 接管）、hoist New 物化、`T* p = new`
+两步、CopyInit 四形态（elision/conv/user_copy/两步赋值）、Delete
+（dtor+op_delete/free）、VarDecl 先登记 scope（Python 顺序）。
 
 ### P5（S4d）虚分派 + vtable/TI/thunk（~350 行）
 

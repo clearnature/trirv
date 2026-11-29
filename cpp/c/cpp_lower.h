@@ -44,6 +44,7 @@ void l_bug(const char *what) __attribute__((noreturn));
 /* ---- meta ---- */
 Node **l_class_order(Sema *S, Node *classes, int *n_out);
 int l_ctor_is_copy(Node *ctor, const char *ckey);
+char *l_alloc_expr(const char *cf);
 
 /* ---- expr/call（跨文件互递归） ---- */
 char *l_expr(Node *e, LowerCtx *c, int want_ref);

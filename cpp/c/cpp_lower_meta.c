@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+extern Sema *GS;
+
 static const char *ckey_of(Node *cd) {
     return cd->s2 ? cd->s2 : cd->s;
 }
@@ -48,6 +50,14 @@ int l_ctor_is_copy(Node *ctor, const char *ckey) {
            pty->pointee->kind == TY_CLASS &&
            !strcmp(pty->pointee->name, ckey) &&
            pty->pointee->is_const;
+}
+
+/* new 分配形态（Python _alloc_expr 223-228）：类专属 op new 接管 */
+char *l_alloc_expr(const char *cf) {
+    ClassInfo *ci = GS ? sema_find_class(GS, cf) : NULL;
+    if (ci && ci->has_op_new)
+        return lo_printf("%s_new(sizeof(struct %s))", cf, cf);
+    return lo_printf("malloc(sizeof(struct %s))", cf);
 }
 
 Node *l_body_first(Node *b) {

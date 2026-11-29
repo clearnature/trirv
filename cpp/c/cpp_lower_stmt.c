@@ -64,7 +64,14 @@ static char *hoist_pre(Node *s, LowerCtx *c) {
                 part = lo_printf("struct %s %s; %s = %s;", cf, tn, tn, ce);
             }
         } else if (e->k == NK_NEW) {
-            l_bug("new 物化（P4）");
+            char *cf = l_flat(e->s);
+            char *args = value_args(e->items, c);
+            char *alloc = l_alloc_expr(cf);
+            char *ctor = e->sig
+                ? (args[0] ? lo_printf(" %s_ctor(%s, %s);", cf, tn, args)
+                           : lo_printf(" %s_ctor(%s);", cf, tn))
+                : lo_strdup("");
+            part = lo_printf("struct %s *%s = %s;%s", cf, tn, alloc, ctor);
         } else if (e->sty && e->sty->kind == TY_PTR) {
             char *rf = l_flat(type_name(e->sty->pointee));
             char *ce = l_expr(e, c, 0);
@@ -84,6 +91,7 @@ static char *hoist_pre(Node *s, LowerCtx *c) {
 static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
     switch (s->k) {
     case NK_VARDECL: {
+        sema_sc_declare(c->sc, s->s, s->ty);   /* Python 先登记再发射 */
         if (s->ty && s->ty->kind == TY_REF) {
             CType *pt = s->ty->pointee;
             const char *pre = pt->is_const ? "const " : "";
@@ -103,8 +111,16 @@ static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
             cpre = (s->ty && s->ty->is_const) ? "const " : "";
         }
         if (!s->a) return lo_printf("%s%s %s;", cpre, base, s->s);
-        if (s->ty && s->ty->kind == TY_PTR && s->a->k == NK_NEW)
-            l_bug("T* p = new（P4）");
+        if (s->ty && s->ty->kind == TY_PTR && s->a->k == NK_NEW) {
+            char *cf = l_flat(s->a->s);
+            char *args = value_args(s->a->items, c);
+            char *alloc = l_alloc_expr(cf);
+            char *ctor = s->a->sig
+                ? (args[0] ? lo_printf(" %s_ctor(%s, %s);", cf, s->s, args)
+                           : lo_printf(" %s_ctor(%s);", cf, s->s))
+                : lo_strdup("");
+            return lo_printf("struct %s *%s = %s;%s", cf, s->s, alloc, ctor);
+        }
         char *val = l_expr(s->a, c, 0);
         if (l_has_call(s->a)) {
             char *cp = (c->eh_flag && !c->eh_suppress)
@@ -172,18 +188,34 @@ static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
     }
     case NK_DELETESTMT: {
         char *ce = l_expr(s->a, c, 0);
-        char *out = lo_strdup("");
+        char *out = NULL;
         if (s->s2)
-            out = lo_printf("%s%s_dtor(%s); ", out, l_flat(s->s2), ce);
+            out = lo_printf("%s_dtor(%s);", l_flat(s->s2), ce);
+        char *last;
         if (s->f2 && s->ty && s->ty->pointee)
-            out = lo_printf("%s%s_delete(%s); ", out,
-                            l_flat(s->ty->pointee->name), ce);
+            last = lo_printf("%s_delete(%s);", l_flat(s->ty->pointee->name), ce);
         else
-            out = lo_printf("%sfree(%s);", out, ce);
-        return out;
+            last = lo_printf("free(%s);", ce);
+        return out ? lo_printf("%s %s", out, last) : last;
     }
-    case NK_COPYINIT:
-        l_bug("CopyInit（P4）");
+    case NK_COPYINIT: {
+        char *cf = l_flat(s->s);
+        sema_sc_declare(c->sc, s->s2, s->ty);
+        if (s->a && s->a->k == NK_FREECALL && s->a->sig &&
+            s->a->sig->k == NK_CTOR) {
+            char *args = value_args(s->a->items, c);
+            return lo_printf("struct %s %s; %s_ctor(&%s, %s);",
+                             cf, s->s2, cf, s->s2, args);
+        }
+        char *rhs = l_expr(s->a, c, 0);
+        if (s->conv)
+            return lo_printf("struct %s %s; %s_ctor(&%s, %s);",
+                             cf, s->s2, cf, s->s2, rhs);
+        if (s->f2)
+            return lo_printf("struct %s %s; %s_ctor_copy(&%s, &(%s));",
+                             cf, s->s2, cf, s->s2, rhs);
+        return lo_printf("struct %s %s; %s = %s;", cf, s->s2, s->s2, rhs);
+    }
     case NK_THROW:
     case NK_TRY:
         l_bug("异常降级（P7）");
