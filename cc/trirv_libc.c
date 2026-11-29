@@ -12,7 +12,7 @@
    对外 API：
      int* malloc(int n)        n = 请求 tryte 数，返回数据区字指针
      void  free(int *p)
-     int*  calloc(int n)       零初始化
+     int*  calloc(int n,int sz) 零初始化（标准双参：n*sz 字节）
      int*  realloc(int *p,int n)
    ============================================================ */
 
@@ -95,12 +95,13 @@ void free(int *p) {
     }
 }
 
-/* 零初始化分配 */
-int* calloc(int n) {
-    int *p; int words; int i;
-    p = malloc(n);
+/* 零初始化分配（标准 C 双参数面：cpp 前端自举依赖） */
+int* calloc(int n, int sz) {
+    int *p; int words; int i; int total;
+    total = n * sz;
+    p = malloc(total);
     if (p == 0) return 0;
-    words = (n + 8) / 9;
+    words = (total + 8) / 9;
     i = 0;
     while (i < words) { *(p + i) = 0; i = i + 1; }
     return p;

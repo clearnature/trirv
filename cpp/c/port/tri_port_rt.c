@@ -1,0 +1,314 @@
+/* tri_port_rt.c —— cpp 前端自举的 guest 运行库（0.1.16/0.1.18）。
+ *
+ * trirv_cc 编译 tricpp 时链接：trirv_libc(malloc) + trirv_musl(string)
+ * + 本文件（stdio 全量 + cpp 实际用到而两个库缺失的符号）。
+ *
+ * stdio 为无缓冲实现：FILE 结构只有 fd/EOF/ERR；stdin/stdout/stderr
+ * 用保留指针 0/1/2 表示（port/stdio.h 的宏），不落内存对象。
+ * 格式化只覆盖 cpp 语料实际用到的面：%s %c %d %u %x %% + 宽度/0 填充
+ * + l/z 长度修饰（一律按 9-tryte 字读取）。
+ * 依赖 syscall 内建：openat/read/write/lseek/close。
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+
+int openat(int dirfd, const char *path, int flags, int mode);
+
+struct __TRI_FILE {
+    int fd;
+    int eof;
+    int err;
+};
+
+static int fd_of(FILE *f) {
+    if (f == (FILE *)0) return 0;
+    if (f == (FILE *)1) return 1;
+    if (f == (FILE *)2) return 2;
+    return f->fd;
+}
+
+/* ---------------- stdio ---------------- */
+FILE *fopen(const char *path, const char *mode) {
+    int flags = 0;
+    if (!path || !mode) return NULL;
+    if (mode[0] == 'w') flags = 577;          /* O_WRONLY|O_CREAT|O_TRUNC */
+    else if (mode[0] == 'a') flags = 1153;    /* O_WRONLY|O_CREAT|O_APPEND */
+    else flags = 0;                           /* O_RDONLY */
+    int fd = openat(0, path, flags, 420);     /* 0644 十进制 */
+    if (fd < 0) return NULL;
+    FILE *f = (FILE *)malloc(sizeof(struct __TRI_FILE));
+    if (!f) { close(fd); return NULL; }
+    f->fd = fd; f->eof = 0; f->err = 0;
+    return f;
+}
+
+int fclose(FILE *f) {
+    if (!f) return -1;
+    if (f == (FILE *)0 || f == (FILE *)1 || f == (FILE *)2) return 0;
+    int r = close(f->fd);
+    free(f);
+    return r;
+}
+
+int fflush(FILE *f) { (void)f; return 0; }
+
+int fread(void *p, int size, int n, FILE *f) {
+    if (!f || size <= 0 || n <= 0) return 0;
+    if (f->eof || f->err) return 0;
+    int total = size * n;
+    char *q = (char *)p;
+    int got = 0;
+    while (got < total) {
+        int r = read(fd_of(f), q + got, total - got);
+        if (r <= 0) { f->eof = 1; break; }
+        got += r;
+    }
+    return got / size;
+}
+
+int fwrite(const void *p, int size, int n, FILE *f) {
+    if (!f || size <= 0 || n <= 0) return 0;
+    int total = size * n;
+    const char *q = (const char *)p;
+    int put = 0;
+    while (put < total) {
+        int r = write(fd_of(f), q + put, total - put);
+        if (r <= 0) { f->err = 1; break; }
+        put += r;
+    }
+    return put / size;
+}
+
+int fseek(FILE *f, int off, int whence) {
+    if (!f) return -1;
+    f->eof = 0;
+    return lseek(fd_of(f), off, whence) < 0 ? -1 : 0;
+}
+
+int ftell(FILE *f) {
+    if (!f) return -1;
+    return lseek(fd_of(f), 0, 1);
+}
+
+int fputc(int c, FILE *f) {
+    char ch = (char)c;
+    return fwrite(&ch, 1, 1, f) == 1 ? c : -1;
+}
+
+int fputs(const char *s, FILE *f) {
+    int n = strlen(s);
+    fwrite(s, 1, n, f);
+    return n;
+}
+
+int puts(const char *s) {
+    fputs(s, (FILE *)1);
+    fputc('\n', (FILE *)1);
+    return 0;
+}
+
+int putchar(int c) { return fputc(c, (FILE *)1); }
+
+/* ---------------- 格式化 ---------------- */
+static int emit_ch(char *buf, int n, int *pos, char c) {
+    int p = *pos;
+    if (buf && p < n - 1) buf[p] = c;
+    *pos = p + 1;
+    return 0;
+}
+
+static int emit_pad(char *buf, int n, int *pos, char c, int k) {
+    while (k-- > 0) emit_ch(buf, n, pos, c);
+    return 0;
+}
+
+static int emit_uint(char *buf, int n, int *pos, unsigned v, int base,
+                     int upper, int width, int zero) {
+    char tmp[48];
+    int k = 0;
+    if (v == 0) tmp[k++] = '0';
+    while (v > 0) {
+        int d = (int)(v % (unsigned)base);
+        v = v / (unsigned)base;
+        tmp[k++] = (char)(d < 10 ? '0' + d : (upper ? 'A' : 'a') + d - 10);
+    }
+    if (width > k) emit_pad(buf, n, pos, zero ? '0' : ' ', width - k);
+    while (k > 0) emit_ch(buf, n, pos, tmp[--k]);
+    return 0;
+}
+
+static int emit_int(char *buf, int n, int *pos, int v, int width, int zero) {
+    unsigned m;
+    int neg = 0;
+    if (v < 0) { neg = 1; m = (unsigned)(-v); } else m = (unsigned)v;
+    int digits = 1;
+    unsigned t = m;
+    while (t >= 10) { t /= 10; digits++; }
+    if (width > digits + neg) emit_pad(buf, n, pos, zero ? '0' : ' ', width - digits - neg);
+    if (neg) emit_ch(buf, n, pos, '-');
+    return emit_uint(buf, n, pos, m, 10, 0, 0, 0);
+}
+
+int vsnprintf(char *buf, int n, const char *fmt, va_list ap) {
+    int pos = 0;
+    if (!fmt) return 0;
+    while (*fmt) {
+        if (*fmt != '%') { emit_ch(buf, n, &pos, *fmt++); continue; }
+        fmt++;
+        int zero = 0, width = 0;
+        if (*fmt == '-') fmt++;
+        if (*fmt == '0') { zero = 1; fmt++; }
+        while (*fmt >= '0' && *fmt <= '9') { width = width * 10 + (*fmt - '0'); fmt++; }
+        while (*fmt == 'l' || *fmt == 'z' || *fmt == 'h') fmt++;
+        char spec = *fmt;
+        if (spec) fmt++;
+        if (spec == 's') {
+            char *s = va_arg(ap, char *);
+            if (!s) s = "(null)";
+            int len = strlen(s);
+            if (width > len) emit_pad(buf, n, &pos, ' ', width - len);
+            for (int i = 0; i < len; i++) emit_ch(buf, n, &pos, s[i]);
+        } else if (spec == 'c') {
+            emit_ch(buf, n, &pos, (char)va_arg(ap, int));
+        } else if (spec == 'd' || spec == 'i') {
+            emit_int(buf, n, &pos, va_arg(ap, int), width, zero);
+        } else if (spec == 'u') {
+            emit_uint(buf, n, &pos, (unsigned)va_arg(ap, int), 10, 0, width, zero);
+        } else if (spec == 'x' || spec == 'X') {
+            emit_uint(buf, n, &pos, (unsigned)va_arg(ap, int), 16, spec == 'X', width, zero);
+        } else if (spec == '%') {
+            emit_ch(buf, n, &pos, '%');
+        } else if (spec) {
+            emit_ch(buf, n, &pos, '%');
+            emit_ch(buf, n, &pos, spec);
+        }
+    }
+    if (buf && n > 0) {
+        if (pos < n) buf[pos] = 0;
+        else buf[n - 1] = 0;
+    }
+    return pos;
+}
+
+int snprintf(char *buf, int n, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int r = vsnprintf(buf, n, fmt, ap);
+    va_end(ap);
+    return r;
+}
+
+int sprintf(char *buf, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int r = vsnprintf(buf, 1 << 28, fmt, ap);
+    va_end(ap);
+    return r;
+}
+
+int printf(const char *fmt, ...) {
+    char buf[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf, 1024, fmt, ap);
+    va_end(ap);
+    if (n > 1023) n = 1023;
+    write(1, buf, n);
+    return n;
+}
+
+int fprintf(FILE *f, const char *fmt, ...) {
+    char buf[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf, 1024, fmt, ap);
+    va_end(ap);
+    if (n > 1023) n = 1023;
+    write(fd_of(f), buf, n);
+    return n;
+}
+
+void perror(const char *s) {
+    if (s && *s) { fprintf(stderr, "%s: ", s); }
+    fprintf(stderr, "syscall error\n");
+}
+
+/* ---------------- cpp 用到的缺失符号 ---------------- */
+int strlen(const char *s) {
+    int n = 0;
+    while (s[n]) n++;
+    return n;
+}
+
+void *memmove(void *d, const void *s, int n) {
+    char *dd = (char *)d;
+    const char *ss = (const char *)s;
+    if (dd < ss) { for (int i = 0; i < n; i++) dd[i] = ss[i]; }
+    else if (dd > ss) { for (int i = n - 1; i >= 0; i--) dd[i] = ss[i]; }
+    return d;
+}
+
+char *strdup(const char *s) {
+    if (!s) return NULL;
+    int n = strlen(s) + 1;
+    char *p = (char *)malloc(n);
+    if (!p) return NULL;
+    memcpy(p, s, n);
+    return p;
+}
+
+char *strncat(char *d, const char *s, int n) {
+    char *p = d + strlen(d);
+    while (n-- > 0 && *s) *p++ = *s++;
+    *p = 0;
+    return d;
+}
+
+char *strstr(const char *s, const char *sub) {
+    if (!*sub) return (char *)s;
+    for (; *s; s++) {
+        const char *a = s, *b = sub;
+        while (*a && *b && *a == *b) { a++; b++; }
+        if (!*b) return (char *)s;
+    }
+    return NULL;
+}
+
+char *strrchr(const char *s, int c) {
+    const char *last = NULL;
+    for (;; s++) {
+        if (*s == (char)c) last = s;
+        if (!*s) break;
+    }
+    return (char *)last;
+}
+
+char *strtok_r(char *s, const char *delim, char **save) {
+    char *p = s ? s : *save;
+    if (!p) return NULL;
+    while (*p && strchr(delim, *p)) p++;
+    if (!*p) { *save = p; return NULL; }
+    char *start = p;
+    while (*p && !strchr(delim, *p)) p++;
+    if (*p) { *p = 0; p++; }
+    *save = p;
+    return start;
+}
+
+static char *STOK_SAVE;
+char *strtok(char *s, const char *delim) {
+    return strtok_r(s, delim, &STOK_SAVE);
+}
+
+int isalpha(int c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); }
+int isdigit(int c) { return c >= '0' && c <= '9'; }
+int isalnum(int c) { return isalpha(c) || isdigit(c); }
+int isspace(int c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
+int isupper(int c) { return c >= 'A' && c <= 'Z'; }
+int islower(int c) { return c >= 'a' && c <= 'z'; }
+int toupper(int c) { return islower(c) ? c - 32 : c; }
+int tolower(int c) { return isupper(c) ? c + 32 : c; }
+
+void abort(void) { exit(134); }

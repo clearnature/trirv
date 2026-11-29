@@ -29,9 +29,9 @@ CASES = [
      "free(a); free(b); int *c=malloc(36); c[0]=40; "
      "return c[0]+(c==aa); }", 41),  # 合并成功则 c 复用 a 起点: c==aa 为真 -> 40+1=41
     ("calloc 零初始化",
-     "int main(){ int *p=calloc(27); return p[0]+p[1]+p[2]; }", 0),
+     "int main(){ int *p=calloc(27,1); return p[0]+p[1]+p[2]; }", 0),
     ("calloc 后写入",
-     "int main(){ int *p=calloc(18); p[0]=3; p[1]=4; return p[0]+p[1]; }", 7),
+     "int main(){ int *p=calloc(18,1); p[0]=3; p[1]=4; return p[0]+p[1]; }", 7),
     ("realloc 保留前值",
      "int main(){ int *p=malloc(18); p[0]=13; p[1]=17; "
      "p=realloc(p,36); return p[0]+p[1]; }", 30),
