@@ -544,6 +544,23 @@ test33b test35b test36b test39b test40b test41b test42b test43b test44b
 test46a test46b test46c test46d test46e test46f test47a test47b test47c
 test47d
 
+## 附录 D：0.1.7 首批（2026-11-29）
+
+- **C 端模糊器入册**：`tools/audit_cport_fuzz.py`（种子 20261129，默认
+  300 例：截断/删行/复制行/改数字/换关键字/删片段；ASAN 构建 tricpp；
+  判定=接受拒绝一致 + 双接受字节恒等 + 0 崩溃/0 挂死）。
+  实测：双接受 85（字节恒等 85/85）、双拒绝 215、分歧/崩溃/字节差/
+  挂死全 0。门禁第 82 套。
+- **覆盖率报告**：`tools/coverage_cport.py` → `cpp/c/COVERAGE.md`；
+  构建 gcc --coverage，运行面 74 语料（46 translate + 28 检查错误面）；
+  行覆盖 **3952/4830 = 81.8%**（lower 各文件 74.8%–98.2%；
+  tricpp 主入口 40.4%——selftest 分支未计入运行面，报告已注明口径）。
+- **陈旧标签修正**：门禁显示名 lexer 88/parse 74/sema 46；
+  ARCHITECTURE §十 语料口径 63→74（46 正例+28 反例）。
+- **覆盖期挖出的真实 bug**：`cpp_lower_meta.c` 的 `DC_H/CM_H` 误声明为
+  `char *[64][64]`（指针数组当字符缓冲）→ 改 `char[64][64]`；
+  差分 46/46 与模糊复跑仍全绿。
+
 ## 附录 C：P0 完成回填（2026-11-29）
 
 **验收实测**：`trirv_cpp_cport_sema` 43 PASS / 0 DIFF（SKIP 31=28 反例

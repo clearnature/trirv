@@ -240,7 +240,7 @@ C++ 前端 = 独立的预处理层（.cpp → .c），trirv_cc 只看到合法 C
 ## 十、0.1.x C 移植架构（2026-11-28 定稿）
 
 **验收主武器：差分恒等**（L1）——每层完成后，C 移植层输出 vs Python
-原型层输出恒等比对（63 个 e2e 语料为差分语料）。最终端到端：tricpp
+原型层输出恒等比对（74 个语料=46 正例+28 反例为差分语料）。最终端到端：tricpp
 产物 C 与 transpiler.py 产物 C 逐字节恒等 + 双 VM 期望值全绿。
 
 ### 十.一 原子分解表
@@ -248,7 +248,7 @@ C++ 前端 = 独立的预处理层（.cpp → .c），trirv_cc 只看到合法 C
 | 版本 | 内容 | 差分验收 |
 |---|---|---|
 | 0.1.2 | tricpp 骨架 + types ADT（tagged union+构造不变式） | selftest-types | ✓ 已验证（cpp/c/{cpp_types.h,cpp_types.c,tricpp.c}；ADT 不变式 7 项 C 镜像——匿名类/ref-of-ref abort 经 fork 验证；门禁第 76 套套件内动态构建 L8） |
-| 0.1.3 | lexer.c（token 流） | 63 语料 token 流恒等 vs cpp_lexer.py | ✓ 已验证（141 行 ≤300；差分 **89/89 恒等一次通过**——63 语料+26 探针[PUNCTS 最长前缀/字符串转义/块注释跨行/错误行号/NUL 字节]；显式长度遍历+`strchr` NUL 陷阱守卫+≥0x80 字母近似已文档化；L8 全量 glob 构建——types 套件连坐修正） |
+| 0.1.3 | lexer.c（token 流） | 74 语料 token 流恒等 vs cpp_lexer.py | ✓ 已验证（141 行 ≤300；差分 **88/88 恒等一次通过**——74 语料+14 探针[PUNCTS 最长前缀/字符串转义/块注释跨行/错误行号/NUL 字节]；显式长度遍历+`strchr` NUL 陷阱守卫+≥0x80 字母近似已文档化；L8 全量 glob 构建——types 套件连坐修正） |
 | 0.1.4 | ast.h + parser 表达式/语句 | parse 结果恒等 |
 | 0.1.5 | parser 声明/类/成员 | 同上 |
 | 0.1.6 | parser 模板/EH/cast（全 TU 解析完） | 同上 |
@@ -261,7 +261,7 @@ C++ 前端 = 独立的预处理层（.cpp → .c），trirv_cc 只看到合法 C
 | 0.1.9 | sema 模板实例化/惰性 | 同上 |
 | 0.1.10 | lower 表达式/语句 | C 产物恒等 |
 | 0.1.11 | lower EH/类布局/ctor 序 | 同上 |
-| 0.1.12 | mangle.c + emit.c + driver 集成 | 63 语料全量端到端恒等+双 VM |
+| 0.1.12 | mangle.c + emit.c + driver 集成 | 74 语料端到端恒等+双 VM |
 
 ### 十.二 教训转规格（回审七条，移植时强制）
 
@@ -328,6 +328,11 @@ ASAN 转译 0 错误；门禁 79 套全绿。
 **P3/P4 已交付（2026-11-29）**：P3 七语料由 P2 基座覆盖（7/7）；
 P4 new/CopyInit/Delete/生命周期 **10/10 字节恒等**；累计全量正例
 **28/46** 字节恒等（余=P5–P9 特性）。
+**0.1.7 首批已交付（2026-11-29）**：C 端变异模糊器入册
+（`tools/audit_cport_fuzz.py`，300 例确定性变异，ASAN；门禁第 82 套）；
+覆盖率报告 `cpp/c/COVERAGE.md`（`tools/coverage_cport.py` 生成，
+74 语料运行面，行覆盖 **81.8%**=3952/4830）；门禁标签/语料口径陈旧
+项修正（lexer 88/parse 74/sema 46；63→74 语料）。
 **P5–P9 已交付（2026-11-29）**：虚分派/vtable/thunk（P5）、RTTI
 typeid+dynamic_cast（P6）、异常检查点展开（P7）、类模板惰性实例化
 （P8）、多继承 up_base/thunk（P9）。**0.1.6 收口实测：lower_diff

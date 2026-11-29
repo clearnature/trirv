@@ -136,7 +136,7 @@ Node *l_slot_impl_owner(Sema *S, Node *cd, ClassInfo *ci, const char *slot,
 }
 
 /* ---- RTTI helper 注册（Python DC_HELPERS 209-217）---- */
-static char *DC_H[64][64];
+static char DC_H[64][64];
 static char *DC_T[64][16];
 static int DC_NT[64];
 static int DC_N, DC_SEQ;
@@ -168,7 +168,7 @@ void l_dc_flush(void) {
 }
 
 /* ---- 类 catch 匹配 helper（Python CM_HELPERS 209-217）---- */
-static char *CM_H[64][64];
+static char CM_H[64][64];
 static char *CM_T[64][16];
 static int CM_NT[64];
 static int CM_N;
