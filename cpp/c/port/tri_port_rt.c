@@ -263,7 +263,9 @@ int snprintf(char *buf, int n, const char *fmt, ...) {
 int sprintf(char *buf, const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
-    int r = vsnprintf(buf, 1 << 28, fmt, ap);
+    /* sprintf 无界：显式大上限。勿写 1<<28——本征方言 << 是 ×3^k，
+       宿主/guest 语义不同（虽都足够大，但意图必须无歧义）。 */
+    int r = vsnprintf(buf, 1000000000, fmt, ap);
     va_end(ap);
     return r;
 }

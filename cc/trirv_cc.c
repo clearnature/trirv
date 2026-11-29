@@ -765,16 +765,27 @@ static void lex(const char*src){
             t.kind=TK_NUM; t.num=(long long)v; t.numw=v; tok_push(t); p=end; continue;
         }
         if(*p=='"'){
-            p++; char*buf=malloc(1024); int n=0;
+            /* 0.1.21 根修：字面量缓冲原为 malloc(1024) 无界写入——>1KB 的
+               字符串直接踩坏堆（20KB 字面量 stage0 rc=133、stage1 静默
+               损坏实证）。改为倍增扩容 + 1 MiB 帽，超帽诚实报错。
+               帽用十进制：本征方言里 1<<20 是 3^20（×3^k），不是 2^20。 */
+            p++; int scap=1024; char *sbuf=malloc(scap); int sn=0;
             while(*p&&*p!='"'){
-                if(*p=='\\'&&p[1]){ p++; char c=*p;
-                    if(c=='n')buf[n++]='\n'; else if(c=='t')buf[n++]='\t';
-                    else if(c=='r')buf[n++]='\r'; else if(c=='0')buf[n++]='\0';
-                    else buf[n++]=c; p++;
-                } else buf[n++]=*p++;
+                char c;
+                if(*p=='\\'&&p[1]){ p++; c=*p;
+                    if(c=='n')c='\n'; else if(c=='t')c='\t';
+                    else if(c=='r')c='\r'; else if(c=='0')c='\0';
+                    p++;
+                } else c=*p++;
+                if(sn+1>=scap){
+                    if(scap>=1048576){ fprintf(stderr,"string literal too long (>1 MiB)\n"); exit(1); }
+                    scap*=2; sbuf=realloc(sbuf,(size_t)scap);
+                }
+                sbuf[sn++]=c;
             }
             if(*p)p++;
-            buf[n++]='\0'; t.kind=TK_STR; t.s=buf; t.slen=n; tok_push(t); continue;
+            if(sn+1>=scap){ scap*=2; sbuf=realloc(sbuf,(size_t)scap); }
+            sbuf[sn++]='\0'; t.kind=TK_STR; t.s=sbuf; t.slen=sn; tok_push(t); continue;
         }
         if(*p=='\''){
             p++; char c=*p;
@@ -1248,8 +1259,26 @@ static Node* parse_expr_r(void){  /* F8f 包装式：体在此，帽在包装 */
     return c;
 }
 
-/* initlist or expr */
+/* 0.1.21：AST 递归深度帽统一口径。旧 20000 只按宿主 8MB 栈校准；自举
+ * 编译器在 guest 栈上运行（0.1.21 扩到 16 MiB），4096 层 × 实测 ~2.1KB/层
+ * ≈8.6 MiB，留约 2× 余量。解析/初始化器/表达式生成/语句生成四处同帽，超帽诚实报错，
+ * 绝不靠栈溢出（曾静默破坏 TOKS/AST → 乱码 token/duplicate main）。 */
+#define AST_DEPTH_MAX 4096
+static int PDEPTH=0;  /* 语句/表达式解析深度（包装式计数防平级累加） */
+static int EDEPTH=0;
+static int GDEPTH=0;  /* 表达式生成（eval）递归深度 */
+static Node* parse_stmt_r(void);
+static Node* parse_initval_r(void);
+static int eval_r(Node*n);
+static void gen_stmt_r(Node*n);
+
+/* initlist or expr（嵌套初始化器也受 AST_DEPTH_MAX 约束） */
 static Node* parse_initval(void){
+    if(++EDEPTH>AST_DEPTH_MAX){
+        fprintf(stderr,"initializer nesting too deep (>%d)\n",AST_DEPTH_MAX); exit(1); }
+    Node*n=parse_initval_r(); EDEPTH--; return n;
+}
+static Node* parse_initval_r(void){
     if(accept("{")){
         Node*n=nnew(N_INITLIST); int cap=0;
         if(!at("}")){
@@ -1378,17 +1407,15 @@ static int is_decl_start(void){
     return 0;
 }
 
-static int PDEPTH=0;  /* 0.1.1c F8f：解析深度帽（50000 括号 segv 实证——
-                          20000 帽留 2.5× 余量；包装式计数防平级累加） */
-static int EDEPTH=0;
-static Node* parse_stmt_r(void);
 static Node* parse_stmt(void){
-    if(++PDEPTH>20000){ fprintf(stderr,"statement nesting too deep\n"); exit(1); }
+    if(++PDEPTH>AST_DEPTH_MAX){
+        fprintf(stderr,"statement nesting too deep (>%d)\n",AST_DEPTH_MAX); exit(1); }
     Node*n=parse_stmt_r(); PDEPTH--; return n;
 }
 static Node* parse_expr_r(void);
 static Node* parse_expr(void){
-    if(++EDEPTH>20000){ fprintf(stderr,"expression nesting too deep\n"); exit(1); }
+    if(++EDEPTH>AST_DEPTH_MAX){
+        fprintf(stderr,"expression nesting too deep (>%d)\n",AST_DEPTH_MAX); exit(1); }
     Node*n=parse_expr_r(); EDEPTH--; return n;
 }
 static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
@@ -2977,6 +3004,13 @@ static int addr_of(Node*n){
 }
 
 static int eval(Node*n){
+    if(++GDEPTH>AST_DEPTH_MAX){
+        fprintf(stderr,"expression AST too deep on eval (>%d)\n",AST_DEPTH_MAX); exit(1); }
+    int r=eval_r(n);
+    GDEPTH--;
+    return r;
+}
+static int eval_r(Node*n){
     if(!n){ int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }
     int d0=TDN;
     switch(n->k){
@@ -3793,6 +3827,12 @@ static void goto_check(void){
 }
 
 static void gen_stmt(Node*n){
+    if(++PDEPTH>AST_DEPTH_MAX){
+        fprintf(stderr,"statement AST too deep on gen (>%d)\n",AST_DEPTH_MAX); exit(1); }
+    gen_stmt_r(n);
+    PDEPTH--;
+}
+static void gen_stmt_r(Node*n){
     if(!n) return;
     switch(n->k){
     case N_BLOCK: {
@@ -5180,6 +5220,71 @@ static void put_u32(FILE*f,uint32_t v){
     fputc((int)((v / 16777216u) % 256u),f);
 }
 
+/* 0.1.21：解析后一次性 AST 深度检查（显式栈 DFS，零递归）。
+ * parse 深度帽只约束嵌套语法；左深链（1+1+…）是迭代解析出来的，但后续
+ * collect_decls/strings_walk/eval/gen_stmt 都按 AST 深度递归。在任何递归
+ * 遍历之前用本检查统一拒绝，guest 栈不再承担未定义深度（旧行为：深链
+ * 溢出踩堆 → 乱码 token / duplicate main 静默错码）。 */
+typedef struct { Node *n; int d; } AstFrame;
+/* 子节点入栈（显式栈，不递归；扩容倍增） */
+static void ast_push(AstFrame **st, int *sp, int *cap, Node *c, int d){
+    if (!c) return;
+    if (*sp >= *cap) {
+        *cap *= 2;
+        *st = realloc(*st, (size_t)(*cap) * sizeof(AstFrame));
+    }
+    (*st)[*sp].n = c;
+    (*st)[*sp].d = d;
+    (*sp)++;
+}
+static int ast_depth_ok(Node *root){
+    int cap = 256, sp = 0;
+    AstFrame *st = malloc((size_t)cap * sizeof(AstFrame));
+    ast_push(&st, &sp, &cap, root, 1);
+    while (sp > 0) {
+        AstFrame f = st[--sp];
+        Node *n = f.n;
+        if (!n) continue;
+        if (f.d > AST_DEPTH_MAX) { free(st); return 0; }
+        ast_push(&st, &sp, &cap, n->l, f.d + 1);
+        ast_push(&st, &sp, &cap, n->r, f.d + 1);
+        ast_push(&st, &sp, &cap, n->e, f.d + 1);
+        ast_push(&st, &sp, &cap, n->cond, f.d + 1);
+        ast_push(&st, &sp, &cap, n->then, f.d + 1);
+        ast_push(&st, &sp, &cap, n->els, f.d + 1);
+        ast_push(&st, &sp, &cap, n->init, f.d + 1);
+        ast_push(&st, &sp, &cap, n->step, f.d + 1);
+        ast_push(&st, &sp, &cap, n->expr, f.d + 1);
+        ast_push(&st, &sp, &cap, n->stmt, f.d + 1);
+        ast_push(&st, &sp, &cap, n->fbody, f.d + 1);
+        for (int i = 0; i < n->nitems; i++) {
+            ast_push(&st, &sp, &cap, n->body ? n->body[i] : 0, f.d + 1);
+            ast_push(&st, &sp, &cap, n->items ? n->items[i] : 0, f.d + 1);
+        }
+        for (int i = 0; i < n->nargs; i++)
+            ast_push(&st, &sp, &cap, n->args ? n->args[i] : 0, f.d + 1);
+        for (int i = 0; i < n->ndecls; i++)
+            ast_push(&st, &sp, &cap, n->dinit ? n->dinit[i] : 0, f.d + 1);
+    }
+    free(st);
+    return 1;
+}
+static int ast_deep_check(void){
+    for (int i = 0; i < NFN; i++)
+        if (!ast_depth_ok(FNS[i])) {
+            fprintf(stderr, "AST too deep (>%d) in function '%s'\n",
+                    AST_DEPTH_MAX, FNS[i]->s ? FNS[i]->s : "?");
+            return 0;
+        }
+    for (int i = 0; i < NGLOB; i++)
+        if (!ast_depth_ok(GLOBS[i].init)) {
+            fprintf(stderr, "AST too deep (>%d) in global '%s'\n",
+                    AST_DEPTH_MAX, GLOBS[i].name);
+            return 0;
+        }
+    return 1;
+}
+
 int main(int argc,char**argv){
     if(argc<3){ fprintf(stderr,"usage: %s <src.c> <out.trv> [out.asm] [-l lib.c ...]\n",argv[0]); return 1; }
     /* 0.1.16：位置参数与选项顺序无关——把前两个非选项挪到 argv[1]/[2]，
@@ -5242,6 +5347,7 @@ int main(int argc,char**argv){
         src[total]=0;
         lex(src); IPOS=0;
         parse_program();
+        if (!ast_deep_check()) exit(1);   /* 0.1.21：递归遍历前的总闸 */
     }
     /* 能力闸门：未实现特性直接拒绝，交由统一后端回退到 Python 参考实现。
      * struct 按值传参/返回已于 2026-11-19 实现（见 gen_func 的 prologue 拷贝与

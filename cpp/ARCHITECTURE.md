@@ -407,4 +407,15 @@ stage1 TRV，VM 上的 stage1 编译样例与宿主产物逐字节一致并正�
   stage2 把 14 条弛豫 BNE 编成 BLT → `putf` 越界。改为算术成对反转
   （偶数 +1 / 奇数 −1）后，stage1 与 stage2 **逐字节固定点一致**
   （339659 B / 76524 指令），stage2 编 t42 与宿主逐字节一致。
-- tri-tcc 第二列对照、guest 二进制读顺延 0.1.21。
+**0.1.21 深度/栈安全（2026-11-30）**：语料差分（stage0 与 stage1 对同一
+C 语料各产 .trvo 逐字节比较）挖出两类静默错码并根修：
+- lexer 字符串字面量 `malloc(1024)` 无界写入（20KB 字面量 stage0 rc=133）
+  → 倍增扩容 + 1 MiB 帽，超帽诚实报错；
+- guest 栈仅 256 KiB，400 层括号/500 项链式表达式越过堆基踩 TOKS/AST
+  （乱码 token、duplicate main、空产物）→ 栈 ~16 MiB（`heap_base=1<<24`）、
+  堆 ~48 MiB（stage2 编译自身需 >32 MiB）；C/PyVM 在 `sp ≥ heap_base-64K`
+  时 exit 135 诚实停机；`AST_DEPTH_MAX=4096` 四处包装帽 + 解析后显式栈
+  DFS 总闸（左深链迭代解析、递归遍历必须总闸）。
+固定点保持：stage1≡stage2（343566 B / 77427 指令）；`trirv_cc_deep.py`
+8/8、语料差分 600 例 0 差异/0 错误、malloc e2e 16/16。tri-tcc 第二列、
+guest 二进制读顺延 0.1.22。

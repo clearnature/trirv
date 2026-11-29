@@ -5,6 +5,7 @@
 - 数据内存：byte(tryte) 编址，dict 存储
 """
 import os
+import sys
 import time as _time_mod
 import trirv_isa as isa
 import trirv_float as tf
@@ -93,10 +94,11 @@ class VM:
 
     def __init__(self, program, mem_init=None, stdin=b"", argv=None, core_id=0, amp=None,
                  mem_size=None):
-        # 非 AMP 的参考 PyVM 默认 4 MiB（测试小程序快；地址 >4MiB 的差分
-        # 套件显式传 mem_size=MEMSZ）。AMP 共享窗必须用全局 64 MiB。
+        # 0.1.21：默认内存统一为 MEMSZ（64 MiB）——堆基升到 32 MiB 后，
+        # 4 MiB 默认会让 brk/malloc 全部越界。参考 VM 与 C VM 同 ABI；
+        # 需要小内存的测试显式传 mem_size。
         if mem_size is None:
-            mem_size = MEMSZ if amp is not None else (1 << 22)
+            mem_size = MEMSZ
         self.mem_size = mem_size
         self.regs = [0] * isa.NREG
         # --- T11 AMP：核号 + 邮箱/共享窗枢纽（单实例 core_id=0, amp=None）---
@@ -126,7 +128,10 @@ class VM:
         self.stdin = bytearray(stdin)         # read() 的输入源
         self.output = bytearray()             # write() 的输出（stdout）
         self.exit_code = 0
-        self.heap_base = 1 << 19              # 堆起始 tryte 地址（收缩下限）
+        # 0.1.21：栈 262144..16 MiB（自举编译器深递归），堆 16 MiB 起。
+        # 旧堆基 512 KiB → 栈仅 256 KiB，深输入会踩堆静默破坏编译器状态。
+        self.heap_base = 1 << 24              # 堆起始 tryte 地址（收缩下限）
+        self.stack_limit = self.heap_base - (1 << 16)   # 栈耗尽安全带
         self.brk_ptr = self.heap_base         # brk 堆顶（内存中段）
         self.pc = 0
         self.halted = False
@@ -1133,7 +1138,18 @@ class VM:
         return res
 
     def run(self, max_steps=10000, trace=False):
+        # 栈守卫只在 sp 从合法栈区起步时武装：编译产物 sp 恒为 262144，
+        # 而裸 ISA 测试会把 x2 当普通数据寄存器预装任意值（如 MULH(-1,2)
+        # 的 -1 → 3^45-1），不能误判为栈溢出。
+        sp_armed = 262144 <= self.regs[2] < self.stack_limit
         while not self.halted and self.steps < max_steps:
+            if sp_armed and self.regs[2] >= self.stack_limit:
+                sys.stderr.write(
+                    f"[TriRV] 栈溢出：sp={self.regs[2]} 越过上限 "
+                    f"{self.stack_limit}（栈区耗尽；exit=135）\n")
+                self.exit_code = 135
+                self.halted = True
+                break
             if trace:
                 pc = self.pc
                 idx = (self._stream_slot(pc)
@@ -1205,6 +1221,13 @@ def run_amp(prog, ncores, mem_init=None, stdin=b"", argv=None, max_steps=300000)
     while any(not c.halted for c in cores) and steps < max_steps:
         for i, c in enumerate(cores):
             if c.halted or hub.blocked[i]:
+                continue
+            if c.regs[2] >= c.stack_limit:
+                sys.stderr.write(
+                    f"[TriRV] 核{i} 栈溢出：sp={c.regs[2]} 越过上限 "
+                    f"{c.stack_limit}（栈区耗尽；exit=135）\n")
+                c.exit_code = 135
+                c.halted = True
                 continue
             c.step()
             steps += 1

@@ -34,14 +34,19 @@
 | --- | --- | --- |
 | 保留 | 0 | 空指针/null；crt 的 argc/argv 零页 |
 | 全局区 | 200 .. 262143 | `GBASE=200` 起；含导入单元全局/字符串；链接期检查 `STRBASE ≤ 262144` |
-| 栈 | 262144+，向高地址增长 | 函数栈帧 + 局部变量（`TRI_STACK_BASE=262144`） |
-| 堆 (brk) | 524288 .. `MEMSZ-65536` | `brk`；0.1.20 起 `MEMSZ=64 MiB` |
+| 栈 | 262144 .. `heap_base-65536`，向高地址增长 | 函数栈帧 + 局部变量；0.1.21 起 16 MiB 栈 |
+| 堆 (brk) | 16777216 .. `MEMSZ-65536` | `brk`；0.1.20 起 `MEMSZ=64 MiB`，0.1.21 堆基升到 16 MiB |
 | mmap | 高位向下 | 与 brk 反向，9 tryte 对齐 |
 | AMP 共享窗 | `MEMSZ-64 .. MEMSZ-1` | 顶部固定 64 tryte（C/PyVM 同常量） |
 
 - 所有数据（字符串、局部变量、指针目标、栈）在同一 tryte 地址空间，指针可指向任意区域。
 - **0.1.20 内存扩容**：`MEMSZ` 1 MiB→64 MiB（32 MiB 实测在自举 stage2 汇编期 `prog` 分配失败）；
-  `heap_base` 保持 524288，`mmap_ptr=MEMSZ-65536`。地址仍是 45-trit tryte 地址。
+  `mmap_ptr=MEMSZ-65536`。地址仍是 45-trit tryte 地址。
+- **0.1.21 栈扩容**：`heap_base` 524288→16777216（16 MiB）。旧布局栈仅 256 KiB，
+  自举编译器 400 层括号/500 项链式表达式即踩进堆区静默破坏 TOKS/AST
+  （语料差分实证）。新栈约 16 MiB，配合 `AST_DEPTH_MAX=4096`（实测 ~2.1 KB/层，
+  峰值 ≈8.6 MiB）；VM 在 `sp ≥ heap_base-65536` 时以 exit 135 诚实停机，不再静默踩堆。
+  堆 16 MiB..64 MiB（~48 MiB）：stage2 编译自身需 >32 MiB，堆不能再小。
 
 ## 3. 字存储格式（SW/LW）
 
@@ -108,9 +113,9 @@ word     = Σ tryte[i] * 3^(5i)          (mod 3^45)
 
 ## 7. brk 语义（精确堆）
 
-- `brk(0)`：查询当前堆顶，返回 `brk_ptr`（初始 = `1<<19` = 524288 tryte）。
+- `brk(0)`：查询当前堆顶，返回 `brk_ptr`（0.1.21 初始 = `1<<24` = 16777216 tryte）。
 - `brk(addr)`：`heap_base <= addr < mmap_ptr` 时精确增长/收缩，返回新堆顶；否则返回旧堆顶（失败）。
-  0.1.20：`heap_base=524288`，`mmap_ptr=MEMSZ-65536=64 MiB-64 KiB`。
+  0.1.21：`heap_base=16777216`，`mmap_ptr=MEMSZ-65536=64 MiB-64 KiB`。
 - 地址单位为 tryte；`heap_base` 是收缩下限，防止覆盖 rodata/栈。
 
 ## 8. 最小 malloc（`trirv_libc.c`，C 子集实现）
@@ -261,7 +266,7 @@ TriRV 双 VM 的实现细节：
   guest 通过 LW/SW/SB 等读写。
 
 这一分离是**实现约束**而非架构选择：
-- 链接布局（全局 GBASE=200、栈基址 TRI_STACK_BASE=4096、堆 1<<19）
+- 链接布局（全局 GBASE=200、栈基址 TRI_STACK_BASE=262144、堆 1<<24）
   的计算隐含假设代码区与数据区不重叠；
 - .trv 文件格式（TRV1）的 prog[] 与 seg[] 也是独立字段。
 

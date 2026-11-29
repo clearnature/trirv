@@ -359,7 +359,7 @@ typedef struct {
     int halted;
     long steps;
     __int128_t exit_code;
-    __int128_t brk_ptr, heap_base, mmap_ptr;
+    __int128_t brk_ptr, heap_base, mmap_ptr, stack_limit;
     __int128_t clock_sec, clock_nsec;   /* 分存秒/纳秒，避免 clock_ns/1e9 的 128 位除法 */
     uint32_t rng_state;
     int next_fd;
@@ -1270,7 +1270,21 @@ static void vm_attach_offs(VM *v,int *offs,int nprog){
     for(unsigned i=0;i<cap;i++){v->dc[i].pc=-1;v->dc[i].si=-1;}
     v->dc_mask=cap-1;
 }
-static void vm_run(VM *v,long max_steps){while(!v->halted&&v->steps<max_steps)step(v);}
+/* 0.1.21 栈溢出陷阱：栈向上增长，sp 越过 stack_limit 即诚实停机。
+ * 旧行为：继续执行踩进堆区，静默破坏 TOKS/AST/函数表（自举编译器
+ * 400 层括号→乱码 token、500 项链→duplicate main 实证）。 */
+static int stack_overflow(VM *v){
+    if(v->reg[2] < (__uint128_t)v->stack_limit) return 0;
+    fprintf(stderr,"[TriRV] 栈溢出：sp=%llu 越过上限 %llu（栈区耗尽；exit=135）\n",
+            (unsigned long long)v->reg[2], (unsigned long long)v->stack_limit);
+    v->exit_code=135; v->halted=1; return 1;
+}
+static void vm_run(VM *v,long max_steps){
+    while(!v->halted&&v->steps<max_steps){
+        if(stack_overflow(v)) break;
+        step(v);
+    }
+}
 
 /* ---------------- computed goto（直接线程化）执行引擎 ----------------
  * 消除 switch 的跳转表索引 + 范围检查：goto *dispatch[op] 一次间接跳转直达 handler。
@@ -1331,6 +1345,7 @@ static void vm_run_cg(VM *v, long max_steps){
     if(__builtin_expect(v->irq_mipi&&(v->csr[CSR_MSTATUS]&MSTATUS_MIE),0)){ \
         v->irq_mipi=0; take_trap(v,((__uint128_t)1<<63)|CAUSE_MSI_LO,0,v->pc_); \
     } \
+    if(__builtin_expect(v->reg[2]>=(__uint128_t)v->stack_limit,0)&&stack_overflow(v)) goto L_DONE; \
     { int si=cvm_fetch_slot(v); \
       if(v->halted||si<0||v->steps>=max_steps) goto L_DONE;   /* PC=tryte 地址（流制按偏移表解析） */ \
       v->slot_hint=si; \
@@ -1533,7 +1548,13 @@ static void vm_init_ex(VM *v,Inst *prog,int n,uint8_t *segmem,uint8_t *stdin_dat
     v->shared=shared_mem?1:0; v->sync=sync;
     v->prog=prog;v->nprog=n;v->reg[2]=262144;
     if(!shared_mem) memcpy(v->mem_ref,segmem,MEMSZ);  /* 共享镜像已由调用方初始化一次，避免逐核清零 */
-    v->heap_base=1<<19;v->brk_ptr=v->heap_base;v->mmap_ptr=MEMSZ-(1<<16);
+    /* 0.1.21：栈 262144..16 MiB（自举编译器深递归需要），堆 16 MiB 起。
+       旧布局堆基 512 KiB → 栈仅 256 KiB：400 层括号/500 项链式表达式
+       即踩进堆区静默破坏 TOKS/AST（stage2 语料差分实证）。实测解析/
+       生成约 2.1 KB/层，AST_DEPTH_MAX=4096 峰值 ≈8.6 MiB，16 MiB 留
+       约 2× 余量；堆仍有 ~48 MiB（stage2 编译自身需 >32 MiB，实测）。 */
+    v->heap_base=1<<24;v->brk_ptr=v->heap_base;v->mmap_ptr=MEMSZ-(1<<16);
+    v->stack_limit=v->heap_base-(1<<16);   /* 栈耗尽安全带：留 64K 不碰堆 */
     v->clock_sec=0;v->clock_nsec=0;v->rng_state=0x12345678;v->next_fd=3;
     v->priv=3;v->irq_timer=0;memset(v->csr,0,sizeof(v->csr));   /* Zicsr: 复位 M 态, CSR 清零 */
     v->lr_addr=-1;v->lr_valid=0;v->lr_version=0;                /* A 扩展保留集复位 */

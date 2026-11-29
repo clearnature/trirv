@@ -71,7 +71,7 @@ def brk_tests():
     p = []
     # a7=214
     p.append(e("ADDI", rd=17, rs1=0, imm=214))
-    # 1) brk(0) 查询 -> a0 应为 heap_base=524288
+    # 1) brk(0) 查询 -> a0 应为 heap_base=16 MiB（0.1.21 栈扩容到 16 MiB）
     p.append(e("ADDI", rd=10, rs1=0, imm=0))
     p.append(e("ECALL"))
     p.append(e("SW", rs2=10, rs1=0, imm=0))       # mem[0]=初始brk
@@ -97,10 +97,10 @@ def brk_tests():
     shrink = cpu._load_word(18)
     fail = cpu._load_word(27)
     results = [
-        ("查询 brk(0)", base, 524288),
-        ("增长 brk(base+90)", grow, 524288 + 90),
-        ("收缩 brk(base)", shrink, 524288),
-        ("越界 brk(1) 返回旧值", fail, 524288),
+        ("查询 brk(0)", base, 1 << 24),
+        ("增长 brk(base+90)", grow, (1 << 24) + 90),
+        ("收缩 brk(base)", shrink, 1 << 24),
+        ("越界 brk(1) 返回旧值", fail, 1 << 24),
     ]
     ok = 0
     for name, got, exp in results:

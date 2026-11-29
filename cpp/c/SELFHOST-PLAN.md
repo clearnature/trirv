@@ -156,6 +156,29 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   已删除——真实根因是全局负初值 `COMPACT_MODE=-1` 的 `enc_word`
   负数编码，与跨调用活动指针无关。
 
+### 0.1.21 深度/栈安全（根修，2026-11-30）——✅ 已交付
+由语料差分（`tools/selfhost_corpus_diff.py`：同一 C 语料交 stage0
+（gcc 语义）与 stage1（自举、方言语义）各产 .trvo，逐字节比较）挖出的
+两类**静默错码**，均已从根上修掉：
+- **字符串字面量堆溢出**：lexer `malloc(1024)` 无界写入；20KB 字面量
+  实测 stage0 rc=133、stage1 静默损坏。改倍增扩容 + 1 MiB 帽，超帽
+  诚实报错（`string literal too long`）。
+- **guest 栈溢出踩堆**：旧栈仅 256 KiB（堆基 524288）；400 层括号 →
+  乱码 token，500 项链式表达式 → duplicate main / 空产物 / 静默空函数。
+  0.1.21：`heap_base` 524288→16 MiB（栈 ~16 MiB，堆 ~48 MiB——stage2
+  编译自身需 >32 MiB，堆不能再小）；PyVM 默认内存统一 64 MiB；
+  C/PyVM 在 `sp ≥ heap_base-64K` 时 **exit 135** 诚实停机（不再踩堆）；
+  新增 `AST_DEPTH_MAX=4096`：parse/initval/eval/gen_stmt 四处包装帽 +
+  解析后**显式栈 DFS 总闸**（左深链是迭代解析出来的，但 collect_decls/
+  strings_walk/eval 都按 AST 深度递归，必须总闸）。
+- **验收**：`tests/trirv_cc_deep.py` **8/8**（20KB 字面量、1500 链、
+  400 括号 stage0≡stage1；10000 链/括号双侧「too deep」拒绝；
+  C/PyVM 无限递归 exit 135；1500 层块正常）；语料差分 **600 例：
+  471 恒等 / 0 差异 / 0 错误 / 129 stage0 拒绝**；
+  `trirv_malloc_e2e.py` **16/16**（brk 基址 16777216）。
+- **固定点保持**：stage1 ≡ stage2 逐字节一致（343566 B / 77427 指令，
+  21.09e9 步、halted=1）；stage2 编样例与宿主一致。
+
 ## 5. 原子任务分解（0.1.14–0.1.20，可执行粒度）
 
 > 每个任务=一个可提交单元：红测试先行 → 实现 → 该套件绿 →

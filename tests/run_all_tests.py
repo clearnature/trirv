@@ -216,6 +216,7 @@ SUITES = [
     ("trirv_cc_scope.py", "trirv_cc 块作用域契约 10 项", False, None),
     ("trirv_cc_static.py", "trirv_cc 局部 static 契约 8 项", False, None),
     ("trirv_cc_binout.py", "trirv_cc octet 输出契约 4 项", False, None),
+    ("trirv_cc_deep.py", "trirv_cc 深度/栈安全契约 8 项", False, None),
     ("trirv_mdiff.py",            "M 扩展差分 700 项",        True,  None),
     ("trirv_wasm_e2e.py",         "Wasm 三路差分 112 例(含 P3 浮点 19)", True, None),
     ("trirv_tritref_test.py",     "tryte 参考实现 46164 项",  True,  None),
