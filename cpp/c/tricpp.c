@@ -47,6 +47,10 @@ int main(int argc, char **argv) {
         usage(stdout);
         return 0;
     }
+    if (argc == 2 && !strcmp(argv[1], "selftest-units")) {
+        extern int cpp_selftest_units(void);
+        return cpp_selftest_units();
+    }
     if (argc >= 2 && !strcmp(argv[1], "selftest-types"))
         return ctype_selftest();
     if (argc == 3 && !strcmp(argv[1], "selftest-build")) {

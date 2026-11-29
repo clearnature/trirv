@@ -42,8 +42,15 @@ def build():
 
 def exercise(binp):
     ok = 0
+    sh([binp, "selftest-types"])
+    sh([binp, "selftest-units"])
     for f in sorted(glob.glob(os.path.join(ROOT, "cpp", "tests", "*.cpp"))):
         out = os.path.join(COV, "out.c")
+        # 自检入口（lexer/parser/build/dump）扩大运行面
+        sh([binp, "selftest-lex", f])
+        sh([binp, "selftest-parse", f])
+        sh([binp, "selftest-build", f])
+        sh([binp, "selftest-check-dump", f])
         r = sh([sys.executable, os.path.join(ROOT, "cpp", "transpiler.py"), f, out])
         if r.returncode == 0:
             sh([binp, f, out])
@@ -55,45 +62,60 @@ def exercise(binp):
 
 def gcov(srcs):
     rows = []
-    total_all = run_all = 0
+    total_all = run_all = ball = btotal_all = 0
     for s in srcs:
         rel = os.path.relpath(s, ROOT)
-        sh(["gcov", "-o", os.path.join(COV, "obj"), rel])
+        sh(["gcov", "-b", "-o", os.path.join(COV, "obj"), rel])
         gfile = os.path.join(ROOT, os.path.basename(s) + ".gcov")
-        run = total = 0
+        run = total = brun = btotal = 0
         if os.path.exists(gfile):
             for line in open(gfile, errors="replace"):
                 m = re.match(r"\s*([0-9]+|#####):\s*(\d+):", line)
-                if not m:
+                if m:
+                    total += 1
+                    if m.group(1) != "#####":
+                        run += 1
                     continue
-                total += 1
-                if m.group(1) != "#####":
-                    run += 1
+                b = re.match(r"\s*branch\s+\d+\s+taken\s+(\d+)%", line)
+                if b:
+                    btotal += 1
+                    if int(b.group(1)) > 0:
+                        brun += 1
+                elif re.match(r"\s*branch\s+\d+\s+never executed", line):
+                    btotal += 1
             os.remove(gfile)
-        rows.append((rel, run, total))
+        rows.append((rel, run, total, brun, btotal))
         total_all += total
         run_all += run
-    return rows, run_all, total_all
+        ball += brun
+        btotal_all += btotal
+    return rows, run_all, total_all, ball, btotal_all
 
 
 def main():
     binp, srcs = build()
     npos = exercise(binp)
-    rows, run_all, total_all = gcov(srcs)
+    rows, run_all, total_all, ball, btotal_all = gcov(srcs)
     print("# cpp C 移植层覆盖率报告（0.1.7 首批）\n")
     print("> 生成：`python3 tools/coverage_cport.py > cpp/c/COVERAGE.md`")
     print("> 构建：宿主 `gcc --coverage`（Apple clang，与门禁同构，L8）")
-    print("> 运行面：74 语料 —— 46 正例 translate + 28 反例 selftest-check")
+    print("> 运行面：selftest-types/units + 74 语料 × lex/parse/build/dump "
+          "+ 46 translate/28 check")
     print(f">（本次正例 translate 成功 {npos} 个）\n")
-    print("| 文件 | 命中/可执行行 | 行覆盖率 |")
-    print("|---|---:|---:|")
-    for rel, run, total in rows:
+    print("| 文件 | 行命中/可执行 | 行覆盖率 | 分支命中/总数 | 分支覆盖率 |")
+    print("|---|---:|---:|---:|---:|")
+    for rel, run, total, brun, btotal in rows:
         pct = (100.0 * run / total) if total else 0.0
-        print(f"| `{rel}` | {run}/{total} | {pct:.1f}% |")
+        bpct = (100.0 * brun / btotal) if btotal else 0.0
+        print(f"| `{rel}` | {run}/{total} | {pct:.1f}% | "
+              f"{brun}/{btotal} | {bpct:.1f}% |")
     pct = (100.0 * run_all / total_all) if total_all else 0.0
-    print(f"| **合计** | **{run_all}/{total_all}** | **{pct:.1f}%** |\n")
+    bpct = (100.0 * ball / btotal_all) if btotal_all else 0.0
+    print(f"| **合计** | **{run_all}/{total_all}** | **{pct:.1f}%** | "
+          f"**{ball}/{btotal_all}** | **{bpct:.1f}%** |\n")
     print("口径说明：")
-    print("- 行覆盖率=gcov 可执行行命中数/可执行行数；非分支覆盖率。")
+    print("- 行覆盖率=gcov 可执行行命中/可执行行；分支覆盖率=gcov -b "
+          "branch taken>0 的比例。")
     print("- 覆盖来自端到端语料（含错误路径），不是单元测试；"
           "lower 辅助函数无独立单测。")
     print("- 反例只走 selftest-check（check 全通+错误面），不进入 lower；")

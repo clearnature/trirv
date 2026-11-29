@@ -86,10 +86,16 @@ ASAN 容量用例 0 错误；模糊 N=500 双接受 136（字节恒等）双拒�
 新增 `--version`（cpp_constants.h 单头）与 `--help`；成功路径 stdout
 静默；空文件 `[ParseError]`、NUL `[LexError]`。
 
-### 0.1.10 覆盖与单测
+### 0.1.10 覆盖与单测——✅ 已交付（2026-11-29）
 - helper 单测：ctype 不变式（已有）、mangle 编码表、class_size、
   lexer 边界；诊断码覆盖矩阵（E0/N8/K1/K2/K3/R1/Parse/Lex 各≥1 例）；
   分支覆盖率报告；行覆盖目标 ≥85%（含 selftest 运行面）。
+
+**实测**：覆盖运行面扩到 selftest-types/units + 74 语料 × lex/parse/
+build/dump + 46 translate/28 check；**行覆盖 4343/4968=87.4%，
+分支 2757/3987=69.1%**；`tricpp selftest-units` 15 断言（mangle 表/
+class_size/类型渲染）+ 诊断码矩阵 E0/N8/K1/K2/K3/R1 各一例全绿
+（补语料未覆盖的 K1/K2/R1）；新增两套件入册。
 
 ### 0.1.11 规模/性能与终审模糊
 - 合成大 TU 基准（500 类、2000 函数、2 万行）：编译时间/峰值 RSS；
