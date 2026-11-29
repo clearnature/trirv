@@ -6,6 +6,7 @@
 #include "cpp_lexer.h"
 #include "cpp_parser.h"
 #include "cpp_sema.h"
+#include "cpp_lower.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -113,8 +114,20 @@ int main(int argc, char **argv) {
         printf("check OK (classes=%d funcs=%d)\n", S.nclasses, S.nfuncs);
         return 0;
     }
+    if (argc == 3 && strncmp(argv[1], "selftest-", 9)) {
+        /* 0.1.6 P2 主形态：input.cpp output.c */
+        int len;
+        char *src = read_file(argv[1], &len);
+        int hm = 0;
+        Node *tu = cpp_parse_tu(src, len, &hm);
+        (void)hm;
+        Sema S;
+        sema_init(&S);
+        sema_check_all(&S, tu);
+        return lower_tu_run(&S, tu, argv[2]);
+    }
     fprintf(stderr,
             "usage: tricpp selftest-types | selftest-lex file.cpp | "
-            "selftest-check file.cpp | input.cpp output.c (v0.1.6 P0)\n");
+            "selftest-check[-dump] file.cpp | input.cpp output.c\n");
     return 2;
 }

@@ -1,0 +1,125 @@
+/* cpp_lower_call.c —— 0.1.6 P2：调用/接收者（对齐 cpp_lower.py
+ * 912-966 / 969-1126 的非虚路径；虚分派=P5、多基偏移=P9）。 */
+#include "cpp_lower.h"
+#include <stdlib.h>
+#include <string.h>
+
+char *l_this_member(const char *name, const char *owner, LowerCtx *c) {
+    if (!owner || !c->cls || !strcmp(owner, c->cls))
+        return lo_printf("this_->%s", name);
+    return lo_printf("((%sstruct %s *)this_)->%s",
+                     c->is_const ? "const " : "", l_flat(owner), name);
+}
+
+char *l_this_recv(const char *owner, LowerCtx *c) {
+    if (!owner || !c->cls || !strcmp(owner, c->cls))
+        return lo_strdup("this_");
+    /* 多基位 i>0 子对象取址=P9；P2 单基/同类 */
+    return lo_printf("(%sstruct %s *)this_",
+                     c->is_const ? "const " : "", l_flat(owner));
+}
+
+char *l_recv_expr(Node *o, LowerCtx *c) {
+    if (!o) return lo_strdup("this_");
+    if (o->k == NK_THIS)
+        return l_this_recv(c->recv_owner, c);
+    if (o->k == NK_ID) {
+        if (o->ref_kind == RK_MEMBER) {
+            if (o->sty && o->sty->kind == TY_PTR)
+                return l_this_member(o->s, o->owner, c);
+            return l_this_recv(o->owner, c);
+        }
+        CType *ty = c->sc ? sema_sc_find(c->sc, o->s) : NULL;
+        if (ty && (ty->kind == TY_REF || ty->kind == TY_PTR))
+            return lo_strdup(o->s);
+        return lo_printf("&%s", o->s);
+    }
+    if (o->k == NK_METHODCALL)
+        return l_expr(o, c, o->sty && o->sty->kind == TY_REF);
+    return lo_printf("&(%s)", l_expr(o, c, 0));
+}
+
+char *l_member_obj(Node *o, LowerCtx *c) {
+    if (!o) return lo_strdup("");
+    if (o->k == NK_THIS)
+        return l_this_recv(NULL, c);
+    if (o->k == NK_ID) {
+        if (o->ref_kind == RK_MEMBER) {
+            if (o->sty && o->sty->kind == TY_PTR)
+                return l_this_member(o->s, o->owner, c);
+            return l_this_recv(o->owner, c);
+        }
+        return lo_strdup(o->s);
+    }
+    int ref = o->sty && (o->sty->kind == TY_REF || o->sty->kind == TY_PTR);
+    return l_expr(o, c, ref);
+}
+
+int l_form_is_ptr(const char *form, Node *o, LowerCtx *c) {
+    (void)form;
+    if (!o) return 0;
+    if (o->k == NK_THIS) return 1;
+    if (o->k == NK_ID) {
+        CType *ty = c->sc ? sema_sc_find(c->sc, o->s) : NULL;
+        return o->ref_kind == RK_MEMBER ||
+               (ty && (ty->kind == TY_REF || ty->kind == TY_PTR)) ||
+               (o->sty && o->sty->kind == TY_PTR);
+    }
+    if (o->k == NK_METHODCALL)
+        return o->sty && o->sty->kind == TY_REF;
+    return 0;
+}
+
+char *l_args(Node *args, LowerCtx *c) {
+    char *out = lo_strdup("");
+    for (Node *a = args; a; a = a->next) {
+        char *part;
+        if (a->bind == BIND_ADDR)
+            part = lo_printf("&(%s)", l_expr(a, c, 0));
+        else if (a->bind == BIND_REF)
+            part = l_expr(a, c, 1);
+        else
+            part = l_expr(a, c, 0);
+        out = out[0] ? lo_printf("%s, %s", out, part) : part;
+    }
+    return out;
+}
+
+static char *deref_wrap(char *s, Node *e, int want_ref) {
+    if (want_ref || !e->sty || e->sty->kind != TY_REF) return s;
+    return lo_printf("*(%s)", s);
+}
+
+char *l_call(Node *e, LowerCtx *c, int want_ref) {
+    Node *meth = e->sig;
+    int is_mc = e->k == NK_METHODCALL;
+    if (!meth) l_bug("调用缺 sig 注记");
+    if ((meth->f1 & F_VIRTUAL) && is_mc) l_bug("虚分派（P5）");
+    if (meth->f1 & F_STATIC) {
+        char *args = l_args(e->items, c);
+        char *s = lo_printf("%s(%s)", meth->mname ? meth->mname : meth->s,
+                            args);
+        return deref_wrap(s, e, want_ref);
+    }
+    if (!is_mc) {                              /* 自由函数 */
+        char *args = l_args(e->items, c);
+        char *s = lo_printf("%s(%s)", meth->mname ? meth->mname : meth->s,
+                            args);
+        return deref_wrap(s, e, want_ref);
+    }
+    /* 普通成员：recv + args（Python 969-1104 非虚路径） */
+    const char *saved = c->recv_owner;
+    c->recv_owner = e->sig_owner;
+    char *recv;
+    if (e->recv_base)
+        recv = lo_printf("&(%s.__base%d)", l_expr(e->a, c, 0), e->recv_base);
+    else
+        recv = l_recv_expr(e->a, c);
+    char *args = l_args(e->items, c);
+    c->recv_owner = saved;
+    char *s = args[0]
+        ? lo_printf("%s(%s, %s)", meth->mname ? meth->mname : meth->s,
+                    recv, args)
+        : lo_printf("%s(%s)", meth->mname ? meth->mname : meth->s, recv);
+    return deref_wrap(s, e, want_ref);
+}

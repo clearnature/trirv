@@ -314,7 +314,7 @@ dump + `tests/_sema_dump.py` 扩展。
 **P1 实测**：sema 注记差分在“双侧启用物化”下 43 PASS / 0 DIFF
 （hoists 名/次序/改写后 AST 全量比对）；ASAN 74 语料 0 崩溃。
 
-### P2（S4a）lower 基座 + 主形态 + 骨架（~330 行）
+### P2（S4a）lower 基座 + 主形态 + 骨架（~330 行）——✅ 已交付（2026-11-29）
 
 参考：`cpp_lower.py` 27-268（emit/类型/decl_class/lower_tu 骨架/
 lower_methods 基础/lower_free_func/lower_main）、572-620（stmts/stmt/
@@ -329,6 +329,13 @@ Un/Assign（内置）、FreeCall（含原型）、MethodCall（静态非虚、�
 
 验收（字节恒等）：`test01 test06 test11 test13 test14 test21 test48`。
 若某语料需要 P3/P4 特性则移出本步，**不允许改参考实现迁就**。
+
+**P2 实测**：7/7 语料**逐字节恒等**（tools/lower_diff.sh 7 PASS/0 FAIL）；
+ASAN 转译 7/7 无内存错误且产物与原型一致；门禁 79 套全绿。
+交付面：arena/emit 基座（cpp_lower_emit.c）、类序/拷贝 ctor（meta）、
+expr/call 非虚路径、stmt 子集+hoist_pre 四通道、TU 装配（struct+TI/
+tiid+globals/sdefs+methods/ctors/dtor/free/main）、tricpp input.cpp
+output.c 主形态。未覆盖命中即 l_bug（P5 虚表/P7 EH/P8 模板），不静默错编。
 
 ### P3（S4b）表达式/调用/接收者全分支（~420 行）
 

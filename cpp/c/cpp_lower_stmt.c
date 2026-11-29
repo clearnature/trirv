@@ -1,0 +1,200 @@
+/* cpp_lower_stmt.c —— 0.1.6 P2：语句降级（对齐 cpp_lower.py
+ * 572-822 子集：VarDecl/CtorStmt/ExprStmt/Return/If/While/For/Block/
+ * DeleteStmt + hoist_pre 四通道；Throw/Try=P7、CopyInit=P4）。 */
+#include "cpp_lower.h"
+#include <stdlib.h>
+#include <string.h>
+
+char *l_stmts(Node *body, LowerCtx *c, int is_const) {
+    char *out = lo_strdup("");
+    for (Node *s = body; s; s = s->next) {
+        char *u = l_stmt(s, c, is_const);
+        out = out[0] ? lo_printf("%s %s", out, u) : u;
+    }
+    return out;
+}
+
+static char *value_args(Node *args, LowerCtx *c) {
+    char *out = lo_strdup("");
+    for (Node *a = args; a; a = a->next) {
+        char *p = l_expr(a, c, 0);
+        out = out[0] ? lo_printf("%s, %s", out, p) : p;
+    }
+    return out;
+}
+
+static void fs_push_dtor(LowerCtx *c, const char *var, const char *ckey) {
+    Node *n = ast_new(NK_INIT, 0);
+    n->s = lo_strdup(var);
+    n->s2 = lo_strdup(ckey);
+    n->next = c->fs->dtors_so_far;
+    c->fs->dtors_so_far = n;
+}
+
+/* Python 逆序列表；C 链 front=最新=析构序 → 正序遍历 */
+static char *dtor_prefix(LowerCtx *c) {
+    char *out = lo_strdup("");
+    for (Node *n = c->fs ? c->fs->dtors_so_far : NULL; n; n = n->next)
+        out = lo_printf("%s%s_dtor(&%s); ", out, l_flat(n->s2), n->s);
+    return out;
+}
+
+static char *l_eh_ret(LowerCtx *c) {
+    char *dt = dtor_prefix(c);
+    if (c->terminate) return lo_printf("%sreturn 134;", dt);
+    return lo_printf("%s%s", dt, c->ret_void ? "return;" : "return 0;");
+}
+
+static char *hoist_pre(Node *s, LowerCtx *c) {
+    if (!s->hoists) return lo_strdup("");
+    char *out = lo_strdup("");
+    for (Node *h = s->hoists; h; h = h->next) {
+        const char *tn = h->s;
+        Node *e = h->a;
+        char *part = NULL;
+        if (e->sty && e->sty->kind == TY_CLASS) {
+            if (e->k == NK_FREECALL && e->sig && e->sig->k == NK_CTOR) {
+                char *cf = l_flat(e->s);
+                char *args = value_args(e->items, c);
+                part = lo_printf("struct %s %s; %s_ctor(&%s, %s);",
+                                 cf, tn, cf, tn, args);
+            } else {
+                char *cf = l_flat(type_name(e->sty));
+                char *ce = l_expr(e, c, 0);
+                part = lo_printf("struct %s %s; %s = %s;", cf, tn, tn, ce);
+            }
+        } else if (e->k == NK_NEW) {
+            l_bug("new 物化（P4）");
+        } else if (e->sty && e->sty->kind == TY_PTR) {
+            char *rf = l_flat(type_name(e->sty->pointee));
+            char *ce = l_expr(e, c, 0);
+            part = lo_printf("struct %s_v *%s = %s;", rf, tn, ce);
+        } else {
+            char *ce = l_expr(e, c, 0);
+            if (l_has_call(e))
+                part = lo_printf("int %s; %s = %s;", tn, tn, ce);
+            else
+                part = lo_printf("const int %s = %s;", tn, ce);
+        }
+        out = out[0] ? lo_printf("%s %s", out, part) : part;
+    }
+    return out[0] ? lo_printf("%s ", out) : out;
+}
+
+static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
+    switch (s->k) {
+    case NK_VARDECL: {
+        if (s->ty && s->ty->kind == TY_REF) {
+            CType *pt = s->ty->pointee;
+            const char *pre = pt->is_const ? "const " : "";
+            char *rhs;
+            if (s->a && s->a->sty && s->a->sty->kind == TY_REF)
+                rhs = l_expr(s->a, c, 1);
+            else
+                rhs = lo_printf("&(%s)", l_expr(s->a, c, 0));
+            return lo_printf("%s%s *%s = %s;", pre, type_name(pt), s->s, rhs);
+        }
+        char *base;
+        const char *cpre = "";
+        if (s->ty && s->ty->kind == TY_PTR) {
+            base = l_type_c(s->ty);
+        } else {
+            base = lo_strdup(type_name(s->ty));
+            cpre = (s->ty && s->ty->is_const) ? "const " : "";
+        }
+        if (!s->a) return lo_printf("%s%s %s;", cpre, base, s->s);
+        if (s->ty && s->ty->kind == TY_PTR && s->a->k == NK_NEW)
+            l_bug("T* p = new（P4）");
+        char *val = l_expr(s->a, c, 0);
+        if (l_has_call(s->a)) {
+            char *cp = (c->eh_flag && !c->eh_suppress)
+                ? lo_printf(" if (__ex_active) { %s }", l_eh_ret(c)) : "";
+            return lo_printf("%s%s %s; %s = %s;%s", cpre, base, s->s,
+                             s->s, val, cp);
+        }
+        return lo_printf("%s%s %s = %s;", cpre, base, s->s, val);
+    }
+    case NK_CTORSTMT: {
+        char *cf = l_flat(s->s);
+        char *args = value_args(s->items, c);
+        char *call = args[0]
+            ? lo_printf("%s_ctor(&%s, %s);", cf, s->s2, args)
+            : lo_printf("%s_ctor(&%s);", cf, s->s2);
+        ClassInfo *ci = sema_find_class(GS, s->s);
+        if (ci && ci->dtor) fs_push_dtor(c, s->s2, ci->key);
+        char *cp = (c->tryd == 0 && c->eh_flag && !c->eh_suppress)
+            ? lo_printf(" if (__ex_active) { %s }", l_eh_ret(c)) : "";
+        return lo_printf("struct %s %s; %s%s", cf, s->s2, call, cp);
+    }
+    case NK_EXPRSTMT: {
+        char *ce = lo_printf("%s;", l_expr(s->a, c, 0));
+        if (l_has_call(s->a) && c->tryd == 0 && c->eh_flag &&
+            !c->eh_suppress)
+            ce = lo_printf("%s if (__ex_active) { %s }", ce, l_eh_ret(c));
+        return ce;
+    }
+    case NK_RETURN: {
+        char *dt = dtor_prefix(c);
+        if (!s->a) return lo_printf("%sreturn;", dt);
+        if (c->method && c->method->ty && c->method->ty->kind == TY_REF) {
+            if (s->a->sty && s->a->sty->kind == TY_REF)
+                return lo_printf("%sreturn %s;", dt, l_expr(s->a, c, 1));
+            return lo_printf("%sreturn &(%s);", dt, l_expr(s->a, c, 0));
+        }
+        return lo_printf("%sreturn %s;", dt, l_expr(s->a, c, 0));
+    }
+    case NK_IF: {
+        char *els = "";
+        char *then_u = l_stmt(s->b, c, is_const);
+        char *out = lo_printf("if (%s) %s", l_expr(s->a, c, 0), then_u);
+        if (s->c) {
+            els = l_stmt(s->c, c, is_const);
+            out = lo_printf("%s else %s", out, els);
+        }
+        return out;
+    }
+    case NK_WHILE:
+        return lo_printf("while (%s) %s", l_expr(s->a, c, 0),
+                         l_stmt(s->b, c, is_const));
+    case NK_FOR: {
+        char *init = s->a ? l_stmt(s->a, c, is_const) : lo_strdup(";");
+        char *init_c = lo_strdup(init);
+        size_t n = strlen(init_c);
+        if (n && init_c[n - 1] == ';') init_c[n - 1] = 0;
+        char *cond = s->b ? l_expr(s->b, c, 0) : lo_strdup("1");
+        char *step = s->c ? l_expr(s->c, c, 0) : lo_strdup("");
+        return lo_printf("for (%s; %s; %s) %s", init_c, cond, step,
+                         l_stmt(s->d, c, is_const));
+    }
+    case NK_BLOCK: {
+        char *inner = l_stmts(s->items, c, is_const);
+        return lo_printf("{ %s }", inner);
+    }
+    case NK_DELETESTMT: {
+        char *ce = l_expr(s->a, c, 0);
+        char *out = lo_strdup("");
+        if (s->s2)
+            out = lo_printf("%s%s_dtor(%s); ", out, l_flat(s->s2), ce);
+        if (s->f2 && s->ty && s->ty->pointee)
+            out = lo_printf("%s%s_delete(%s); ", out,
+                            l_flat(s->ty->pointee->name), ce);
+        else
+            out = lo_printf("%sfree(%s);", out, ce);
+        return out;
+    }
+    case NK_COPYINIT:
+        l_bug("CopyInit（P4）");
+    case NK_THROW:
+    case NK_TRY:
+        l_bug("异常降级（P7）");
+    default:
+        l_bug("未知语句节点");
+    }
+    return NULL;
+}
+
+char *l_stmt(Node *s, LowerCtx *c, int is_const) {
+    char *pre = hoist_pre(s, c);
+    char *body = l_stmt1(s, c, is_const);
+    return pre[0] ? lo_printf("%s%s", pre, body) : body;
+}

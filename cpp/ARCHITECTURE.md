@@ -321,3 +321,7 @@ check 接受/拒绝 **71/74**；ASAN 74 语料 0 崩溃；门禁 **79 套全绿*
 **P1 已交付（2026-11-29）**：物化通道 `_mat_body/_mat_stmt/_mat_expr`
 （cpp_sema_mat.c，227 行）双通道落 `Node.hoists`；sema 注记差分在
 双侧启用物化下仍 **43 PASS/0 DIFF**；ASAN 74 语料 0 崩溃。
+**P2 已交付（2026-11-29）**：lower 基座全链（emit/arena/meta/expr/call/
+stmt/tu 七文件）+ tricpp `input.cpp output.c` 主形态；验收语料
+test01/06/11/13/14/21/48 **7/7 字节恒等**（tools/lower_diff.sh），
+ASAN 转译 0 错误；门禁 79 套全绿。

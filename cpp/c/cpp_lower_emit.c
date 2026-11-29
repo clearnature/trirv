@@ -1,0 +1,125 @@
+/* cpp_lower_emit.c —— 0.1.6 P2：arena/类型渲染/输出装配基座。
+ * 对齐 cpp_lower.py 27-62 / 559-568 + cpp_emit.py 装配规则。 */
+#include "cpp_lower.h"
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+#include <stdarg.h>
+
+char *lo_alloc(size_t n) {
+    char *p = malloc(n ? n : 1);
+    if (!p) { fprintf(stderr, "lower: OOM\n"); abort(); }
+    return p;
+}
+
+char *lo_strdup(const char *s) {
+    if (!s) return NULL;
+    size_t n = strlen(s) + 1;
+    char *p = lo_alloc(n);
+    memcpy(p, s, n);
+    return p;
+}
+
+char *lo_printf(const char *fmt, ...) {
+    va_list ap, ap2;
+    va_start(ap, fmt);
+    va_copy(ap2, ap);
+    int n = vsnprintf(NULL, 0, fmt, ap);
+    va_end(ap);
+    char *p = lo_alloc((size_t)n + 1);
+    vsnprintf(p, (size_t)n + 1, fmt, ap2);
+    va_end(ap2);
+    return p;
+}
+
+void l_bug(const char *what) {
+    fprintf(stderr, "lower: 内部不变式违反：%s\n", what);
+    abort();
+}
+
+/* ---- 输出装配（cpp_emit.py：parts 以 "\n\n" 连接）---- */
+static char *OUT;
+static size_t OUT_N, OUT_CAP;
+
+void lo_reset_out(void) {
+    OUT = NULL;
+    OUT_N = OUT_CAP = 0;
+}
+
+static void sb_put(const char *s, size_t n) {
+    if (OUT_N + n + 1 > OUT_CAP) {
+        size_t cap = OUT_CAP ? OUT_CAP : 65536;
+        while (cap < OUT_N + n + 1) cap *= 2;
+        OUT = realloc(OUT, cap);
+        OUT_CAP = cap;
+    }
+    memcpy(OUT + OUT_N, s, n);
+    OUT_N += n;
+    OUT[OUT_N] = 0;
+}
+
+void lo_emit_unit(const char *unit) {
+    if (!unit) return;
+    if (OUT_N) sb_put("\n\n", 2);
+    sb_put(unit, strlen(unit));
+}
+
+const char *lo_out(void) { return OUT ? OUT : ""; }
+
+/* ---- 名字/类型渲染 ---- */
+char *l_flat(const char *n) {
+    const char *in = n ? n : "";
+    char *b = lo_alloc(strlen(in) + 1);
+    char *o = b;
+    for (const char *q = in; *q; q++) {
+        if (q[0] == ':' && q[1] == ':') { *o++ = '_'; q++; }
+        else *o++ = *q;
+    }
+    *o = 0;
+    return b;
+}
+
+char *l_type_c(CType *ty) {
+    if (!ty) return lo_strdup("void");
+    if (ty->kind == TY_PTR)
+        return lo_printf("%s *", l_type_c(ty->pointee));
+    char *s;
+    if (ty->kind == TY_CLASS)
+        s = lo_printf("struct %s", l_flat(ty->name));
+    else
+        s = lo_strdup(ty->kind == TY_INT ? "int"
+                      : ty->kind == TY_CHAR ? "char"
+                      : ty->kind == TY_BOOL ? "bool" : "void");
+    return ty->is_const ? lo_printf("const %s", s) : s;
+}
+
+char *l_render_ret(CType *ty) {
+    if (ty && ty->kind == TY_REF)
+        return lo_printf("%s *", l_type_c(ty->pointee));
+    return l_type_c(ty);
+}
+
+char *l_decl_param(CType *pty, const char *pn) {
+    if (pty && pty->kind == TY_REF)
+        return lo_printf("%s *%s", l_type_c(pty->pointee), pn);
+    return lo_printf("%s %s", l_type_c(pty), pn);
+}
+
+CType *l_obj_as_ref(CType *ty) {
+    return ty && ty->kind == TY_CLASS ? ctype_ref(ty) : ty;
+}
+
+/* 对齐 cpp_lower.py has_call：物化两步发射判定 */
+int l_has_call(Node *e) {
+    if (!e) return 0;
+    switch (e->k) {
+    case NK_NAMEDCAST: return l_has_call(e->a);
+    case NK_NEW: return e->sig != NULL;
+    case NK_METHODCALL:
+    case NK_FREECALL: return 1;
+    case NK_BIN: return l_has_call(e->a) || l_has_call(e->b);
+    case NK_UN: return l_has_call(e->a);
+    case NK_ASSIGN: return l_has_call(e->a) || l_has_call(e->b);
+    default: return 0;
+    }
+}
