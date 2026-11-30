@@ -18,18 +18,22 @@
 | 层 | 定义 | 现状 |
 |---|---|---|
 | L0 宿主构建 | gcc/clang 构建 tricpp，产物 C 交 trirv_cc | ✅ 0.1.12 |
-| L1 主路线 | **trirv_cc + trirv_libc/stdio** 把 tricpp 编成 TRV | ❌ 未开始 |
-| L1′ 对照路线 | tri-tcc + musl 编 tricpp（第二编译器交叉验证） | ❌ |
-| L2 自译校验 | VM 上的 tricpp 转译 46 语料，产物与 L0 逐字节恒等 | ❌ |
-| L3 C 编译器自举 | **trirv_cc 自编译**（tricpp 是 C++ 前端，不能编 C 自身；L2 即 cpp 前端自举完成） | ❌（可顺延 0.1.21+） |
+| L1 主路线 | **trirv_cc + trirv_libc/stdio** 把 tricpp 编成 TRV | ✅ 0.1.18（tricpp.trv **62,459 指令**；`--version`=tricpp 0.1.9；types 7/0、units 15/0） |
+| L1′ 对照路线 | tri-tcc + musl 编 tricpp（第二编译器交叉验证） | ❌ 顺延（第二列，不阻塞主路线） |
+| L2 自译校验 | VM 上的 tricpp 转译 46 语料，产物与 L0 逐字节恒等 | ✅ 0.1.19（**46 正例逐字节恒等 / 28 反例类码一致 / 0 FAIL**） |
+| L3 C 编译器自举 | **trirv_cc 自编译**（tricpp 是 C++ 前端，不能编 C 自身；L2 即 cpp 前端自举完成） | ✅ 0.1.20（stage1 与宿主一致；0.1.21 起 **stage1≡stage2 固定点 343566 B / 77427 指令**） |
 
 ## 2. 可行性实测（`tools/probe_selfhost.py`）
 
-**trirv_cc（主路线）当前缺口——是能力待补，不是路线否定：**
+**trirv_cc（主路线）0.1.13 基线缺口——是能力待补，不是路线否定：**
 8 个最小构造中 4 个失败：`#define` 宏、文件级 `static` 函数/数组、
 `unsigned long`、`__attribute__`；另有 setjmp/longjmp 与 stdio 文件
-API 缺失。当前 35 个 `cpp/c/*.c` 全部无法被 trirv_cc 编译（逐文件
+API 缺失。当时 35 个 `cpp/c/*.c` 全部无法被 trirv_cc 编译（逐文件
 实测）。这些是自研编译器的自举能力清单，按 0.1.15–0.1.18 逐项补齐。
+
+> **0.1.16 起已转绿**：语法/代码面 **37/38**（37 个 cpp/c 文件编译到
+> LINK 阶段；trirv_cc.c 自编译在 0.1.20 闭合）。上表为立项基线，保留
+> 作对照；当前状态以 §1 表与 §4 各版本实测为准。
 
 **tri-tcc（对照路线）：** `-nostdlib` 下 `#define/static/unsigned long/
 __attribute__/varargs/fn-ptr` 全通过；缺 `__int128`。它可用于第二
