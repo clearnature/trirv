@@ -9,7 +9,8 @@ copy ctor + 参数 dtor 实现前，前端必须明确拒绝，而不是静默�
   - 普通类按值传参：接受且结果正确；
   - 用户拷贝构造类按值传参：E0 拒绝；
   - 用户析构类按值传参：E0 拒绝；
-  - 普通拷贝初始化 T b = a（非形参）：仍接受，copy ctor 生效。
+  - 普通拷贝初始化 T b = a（非形参）：仍接受，copy ctor 生效；
+  - 局部构造 W w(a) 的 CtorStmt 路径：同样拒绝（不可绕过）。
 """
 import glob
 import os
@@ -47,6 +48,12 @@ class T { int t; public: T(int v) { t = v; }
     T(const T& o) { t = o.t * 10; } int get() { return t; } };
 int main() { T a(5); T b = a; return b.get(); }
 """, 50),
+    ("ctorstmt_value_reject", """
+class T { int t; public: T(int v) { t = v; }
+    T(const T& o) { t = o.t * 10; } int get() { return t; } };
+class W { public: W(T v) { } };
+int main() { T a(5); W w(a); return 0; }
+""", "REJECT"),
 ]
 
 

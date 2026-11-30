@@ -226,10 +226,10 @@ L6 64 例 0 REAL_DIFF；L7 57/57 一致。
 |---|---|
 | 问题 | `struct T p` 按值复制不调用用户 copy ctor、无参数 dtor（探针 5 vs clang 50） |
 | 守卫 | Python/C sema `check_args` + 显式构造/`new` 路径：类值形参的类型含用户拷贝构造或析构 → `E0` 明确拒绝 |
-| TDD | `tests/trirv_cpp_byvalue_guard.py` **4/4**：普通类按值 exit 7；用户 copy ctor / dtor 按值 Python+C 端口双拒绝；`T b=a` copy-init 仍 exit 50 |
+| TDD | `tests/trirv_cpp_byvalue_guard.py` **5/5**：普通类按值 exit 7；用户 copy ctor / dtor 按值 Python+C 端口双拒绝；`T b=a` copy-init 仍 exit 50；`W w(a)` CtorStmt 路径同样拒绝 |
 | 回归 | cpp e2e 161/161；cport e2e 57/0/33；L2 57/33/0；cport reject 90/90 |
 | 定位 | 这是**前端语义缺口**，不是 tri-tcc 后端；exact support 需 pointer-arg + 局部 copy ctor + 参数 dtor |
-| 验收 | 全量门禁 **119/119（1107.4s）** |
+| 验收 | 全量门禁 **119/119（1107.4s）**；0.1.43 CtorStmt 路径补洞后 **119/119（1112.9s）** |
 
 ## 1. 验收证据（0.1.31 基线）
 

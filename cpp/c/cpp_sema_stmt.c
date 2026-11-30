@@ -124,8 +124,11 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
         if (!hit) sema_error("E0", "无匹配参构造");
         s->sig = hit;
         fill_ctor_defaults(s, hit);                /* 0.1.6 P0：默认补全 */
-        for (Node *a = s->items; a; a = a->next)
+        Node *pp = hit->items;
+        for (Node *a = s->items; a; a = a->next, pp = pp ? pp->next : NULL) {
             sema_check_expr(S, a, sc, is_const);
+            if (pp) sema_guard_value_class_param(S, pp->ty, pp->s);
+        }
         sema_sc_declare(sc, s->s2, ctype_class(ckey, 0));
         if (sema_find_class(S, ckey)->dtor)
             sema_fn_dtor_push(S, s->s2, ckey);     /* 0.0.37 RAII 追踪 */

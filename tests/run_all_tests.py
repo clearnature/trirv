@@ -227,7 +227,7 @@ SUITES = [
     ("trirv_cc_array_size.py", "trirv_cc 数组尺寸上限 17 项", False, None),
     ("trirv_tcc_case_biglit.py", "case/enum 大字面量双列差异 5 项", False, None),
     ("trirv_tcc_deadcode.py", "tri-tcc 死代码/补丁契约 5 项", False, None),
-    ("trirv_cpp_byvalue_guard.py", "类值形参语义守卫 4 项", False, None),
+    ("trirv_cpp_byvalue_guard.py", "类值形参语义守卫 5 项", False, None),
     ("trirv_cc_static.py", "trirv_cc 局部 static 契约 8 项", False, None),
     ("trirv_cc_binout.py", "trirv_cc octet 输出契约 4 项", False, None),
     ("trirv_cc_binread.py", "guest 二进制读 read8/fread8", False, None),

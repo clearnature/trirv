@@ -1074,8 +1074,11 @@ class Sema:
             s.sig = hits[0]
             while len(s.args) < len(s.sig.params):      # 默认补全
                 s.args.append(s.sig.defaults[len(s.args)])
-            for a in s.args:
+            for i, a in enumerate(s.args):
                 self.check_expr(a, sc, is_const)
+                if i < len(s.sig.params):
+                    pty, pn = s.sig.params[i]
+                    self._guard_value_class_param(pty, pn)
             sc.declare(s.var, tobj(s.cls))
             if self.classes[ckey].dtor:
                 self.fn_dtors.append((s.var, ckey))    # 0.0.37 RAII 追踪
