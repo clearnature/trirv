@@ -5,6 +5,38 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* RAII 唯一存储名作用域链（对齐 Python __store__）。 */
+struct LStore {
+    LStore *parent;
+    struct { char *name, *store; } *v;
+    int n, cap;
+};
+
+LStore *l_store_child(LStore *parent) {
+    LStore *s = calloc(1, sizeof(LStore));
+    s->parent = parent;
+    return s;
+}
+
+void l_store_declare(LowerCtx *c, const char *name, const char *store) {
+    if (!c->store) c->store = l_store_child(NULL);
+    LStore *s = c->store;
+    if (s->n >= s->cap) {
+        s->cap = s->cap ? s->cap * 2 : 8;
+        s->v = realloc(s->v, sizeof(*s->v) * (size_t)s->cap);
+    }
+    s->v[s->n].name = lo_strdup(name);
+    s->v[s->n].store = lo_strdup(store);
+    s->n++;
+}
+
+const char *l_store_find(LowerCtx *c, const char *name) {
+    for (LStore *s = c ? c->store : NULL; s; s = s->parent)
+        for (int i = 0; i < s->n; i++)
+            if (!strcmp(s->v[i].name, name)) return s->v[i].store;
+    return NULL;
+}
+
 char *l_stmts(Node *body, LowerCtx *c, int is_const) {
     char *out = lo_strdup("");
     for (Node *s = body; s; s = s->next) {
@@ -132,17 +164,19 @@ static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
     }
     case NK_CTORSTMT: {
         char *cf = l_flat(s->s);
+        const char *store = s->mname ? s->mname : s->s2;
+        l_store_declare(c, s->s2, store);
         char *args = stmt_value_args(s->items, c);
         char *call = args[0]
-            ? lo_printf("%s_ctor(&%s, %s);", cf, s->s2, args)
-            : lo_printf("%s_ctor(&%s);", cf, s->s2);
+            ? lo_printf("%s_ctor(&%s, %s);", cf, store, args)
+            : lo_printf("%s_ctor(&%s);", cf, store);
         ClassInfo *ci = sema_find_class(GS, s->s);
-        if (ci && ci->dtor) fs_push_dtor(c, s->s2, ci->key);
+        if (ci && ci->dtor) fs_push_dtor(c, store, ci->key);
         char *cp = (c->tryd == 0 && c->eh_flag && !c->eh_suppress)
             ? lo_printf(" if (__ex_active) { %s }", l_eh_ret(c)) : "";
-        if (l_ctor_hoisted(s->s2))
+        if (l_ctor_hoisted(store))
             return lo_printf("%s%s", call, cp);
-        return lo_printf("struct %s %s; %s%s", cf, s->s2, call, cp);
+        return lo_printf("struct %s %s; %s%s", cf, store, call, cp);
     }
     case NK_EXPRSTMT: {
         char *ce = lo_printf("%s;", l_expr(s->a, c, 0));
@@ -162,30 +196,42 @@ static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
         return lo_printf("%sreturn %s;", dt, l_expr(s->a, c, 0));
     }
     case NK_IF: {
+        LowerCtx tc = *c, ec = *c;
+        tc.store = l_store_child(c->store);
+        ec.store = l_store_child(c->store);
         char *els = "";
-        char *then_u = l_stmt(s->b, c, is_const);
+        char *then_u = l_stmt(s->b, &tc, is_const);
         char *out = lo_printf("if (%s) %s", l_expr(s->a, c, 0), then_u);
         if (s->c) {
-            els = l_stmt(s->c, c, is_const);
+            els = l_stmt(s->c, &ec, is_const);
             out = lo_printf("%s else %s", out, els);
         }
         return out;
     }
-    case NK_WHILE:
+    case NK_WHILE: {
+        LowerCtx bc = *c;
+        bc.store = l_store_child(c->store);
         return lo_printf("while (%s) %s", l_expr(s->a, c, 0),
-                         l_stmt(s->b, c, is_const));
+                         l_stmt(s->b, &bc, is_const));
+    }
     case NK_FOR: {
-        char *init = s->a ? l_stmt(s->a, c, is_const) : lo_strdup(";");
+        LowerCtx fc = *c;
+        fc.store = l_store_child(c->store);
+        char *init = s->a ? l_stmt(s->a, &fc, is_const) : lo_strdup(";");
         char *init_c = lo_strdup(init);
         size_t n = strlen(init_c);
         if (n && init_c[n - 1] == ';') init_c[n - 1] = 0;
-        char *cond = s->b ? l_expr(s->b, c, 0) : lo_strdup("1");
-        char *step = s->c ? l_expr(s->c, c, 0) : lo_strdup("");
+        char *cond = s->b ? l_expr(s->b, &fc, 0) : lo_strdup("1");
+        char *step = s->c ? l_expr(s->c, &fc, 0) : lo_strdup("");
+        LowerCtx bc = fc;
+        bc.store = l_store_child(fc.store);
         return lo_printf("for (%s; %s; %s) %s", init_c, cond, step,
-                         l_stmt(s->d, c, is_const));
+                         l_stmt(s->d, &bc, is_const));
     }
     case NK_BLOCK: {
-        char *inner = l_stmts(s->items, c, is_const);
+        LowerCtx bc = *c;
+        bc.store = l_store_child(c->store);
+        char *inner = l_stmts(s->items, &bc, is_const);
         return lo_printf("{ %s }", inner);
     }
     case NK_DELETESTMT: {

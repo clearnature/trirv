@@ -7,7 +7,7 @@ tests/trirv_selfhost_l2_tcc.py，执行
   2. tri-tcc + cpp/c/port_tcc + guest 运行库 → tricpp_tcc.trv
   3. --version / selftest-types / selftest-units
   4. ABI 尺寸探针：int/long/llong/short=9、char=1、ptr=9；short≡int
-  5. L2 全语料：56 正例字节恒等 + 28 反例类码一致
+  5. L2 全语料：57 正例字节恒等 + 28 反例类码一致
 
 语义背景与剩余边界见 docs/TCC-SECOND-COLUMN.md 与
 docs/TCC-BACKEND-PLAN.md。

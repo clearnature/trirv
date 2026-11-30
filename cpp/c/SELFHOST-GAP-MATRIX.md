@@ -13,7 +13,7 @@
 | `cpp_lower_expr.c` | LINK | link error: undefined reference to 'lo_strdup' (in l_expr) |
 | `cpp_lower_globals.c` | LINK | link error: undefined reference to 'memset' (in emit_globals) |
 | `cpp_lower_meta.c` | LINK | link error: undefined reference to 'strcmp' (in visit) |
-| `cpp_lower_stmt.c` | LINK | link error: undefined reference to 'lo_strdup' (in l_stmts) |
+| `cpp_lower_stmt.c` | LINK | link error: undefined reference to 'calloc' (in l_store_child) |
 | `cpp_lower_tu.c` | LINK | link error: undefined reference to 'lo_strdup' (in join_params) |
 | `cpp_lower_vtbl.c` | LINK | link error: undefined reference to 'lo_printf' (in vappend) |
 | `cpp_mangle.c` | LINK | link error: undefined reference to 'strncat' (in enc_type_r) |

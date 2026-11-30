@@ -439,5 +439,8 @@ T2 >8 栈参数与变参参数块（t6）、T3 45-trit 字面量（侧表+VT_BIG
 L2 仍 46/28/0。0.1.33 再收 T4（位域/_BitInt 明确拒绝）、T5（语料
 84，第二列 56/28/0）、T6a（tri-tcc 从源码双构建 tricpp+运行库逐字节
 一致，无 trirv_cc 产物）；T6b guest tri-tcc 自举 blocked（见文档）。
+0.1.34：RAII 同名对象唯一存储名（test60），并根修 trirv_cc
+`eval(N_DEREF)` 对 struct/数组误 load 首字段 → `struct S b=*p` 丢高
+偏移字段；语料 85（57+28），双列 57/28/0，deref 套件 2/2。
 详见 `docs/TCC-SECOND-COLUMN.md` 与 `docs/TCC-BACKEND-PLAN.md`。
 guest 二进制读顺延。

@@ -31,22 +31,25 @@ static void tu_declare_params(Scope *sc, Node *params, int as_ref) {
  * ctor 调用。同名 RAII 对象在函数内重复 = 当前 C 前导无法无歧义表达，
  * 诚实拒绝（0.1.21 做符号绑定级重命名）。 */
 static char **HO_V; static char **HO_C; static int NHO, CAPHO;
+static int RAII_SEQ;
 
-static void ho_add(const char *var, const char *cls) {
+static void ho_add(Node *n) {
     if (NHO >= CAPHO) {
         CAPHO = CAPHO ? CAPHO * 2 : 8;
         HO_V = realloc(HO_V, sizeof(char *) * (size_t)CAPHO);
         HO_C = realloc(HO_C, sizeof(char *) * (size_t)CAPHO);
     }
-    HO_V[NHO] = lo_strdup(var);
-    HO_C[NHO] = lo_strdup(cls);
+    RAII_SEQ++;
+    n->mname = lo_printf("__raii_%d_%s", RAII_SEQ, n->s2);
+    HO_V[NHO] = n->mname;
+    HO_C[NHO] = lo_strdup(n->s);
     NHO++;
 }
 
 static void ho_walk(Node *n) {
     for (; n; n = n->next) {
         switch (n->k) {
-        case NK_CTORSTMT: ho_add(n->s2, n->s); break;
+        case NK_CTORSTMT: ho_add(n); break;
         case NK_BLOCK: ho_walk(n->items); break;
         case NK_IF: ho_walk(n->b); ho_walk(n->c); break;
         case NK_WHILE: ho_walk(n->b); break;
@@ -67,6 +70,7 @@ int l_ctor_hoisted(const char *var) {
 
 char *l_ctor_prelude(Node *body) {
     NHO = 0;
+    RAII_SEQ = 0;
     ho_walk(body);
     for (int i = 0; i < NHO; i++)
         for (int j = i + 1; j < NHO; j++)
@@ -74,9 +78,6 @@ char *l_ctor_prelude(Node *body) {
                 char *tv = HO_V[i]; HO_V[i] = HO_V[j]; HO_V[j] = tv;
                 char *tc = HO_C[i]; HO_C[i] = HO_C[j]; HO_C[j] = tc;
             }
-    for (int i = 1; i < NHO; i++)
-        if (!strcmp(HO_V[i - 1], HO_V[i]))
-            l_bug("lower: RAII 同名对象在同一函数内重复，C 前导无法无歧义提升");
     char *out = lo_strdup("");
     for (int i = 0; i < NHO; i++)
         out = lo_printf("%sstruct %s %s; ", out, l_flat(HO_C[i]), HO_V[i]);
@@ -254,7 +255,7 @@ static void emit_free_funcs(Sema *S, Scope *root) {
         char *pre = l_ctor_prelude(l_body_first(f->b));
         char *body = l_stmts(l_body_first(f->b), &c, 0);
         if (pre[0]) body = lo_printf("%s%s", pre, body);
-        for (Node *n = f->fn_dtors; n; n = n->next) {
+        for (Node *n = fs.dtors_so_far; n; n = n->next) {
             char *dt = lo_printf("%s_dtor(&%s);", l_flat(n->s2), n->s);
             body = body[0] ? lo_printf("%s %s", body, dt) : dt;
         }

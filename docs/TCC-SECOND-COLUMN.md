@@ -1,6 +1,6 @@
 # L1′ 第二列：tri-tcc 构建 tricpp（语义可用）
 
-> 2026-11-30（0.1.33 更新）。目标：`cpp/c/*.c` + guest 运行库 → tri-tcc → TRV，
+> 2026-11-30（0.1.34 更新）。目标：`cpp/c/*.c` + guest 运行库 → tri-tcc → TRV，
 > 在 VM 上跑全语料，作为 trirv_cc 主路线之外的第二编译器交叉验证列。
 > 结论：**第二列语义可用**——46 正例与 Python 原型逐字节恒等、28 反例
 > 类/码一致；ABI 尺寸与 trirv_cc 逐项对齐。0.1.30 的「编译可达、语义
@@ -29,6 +29,17 @@
 | T6a hermetic H1 | tri-tcc 从源码构建 tricpp+全部运行库；两次构建逐字节一致（234,119 B）；无 trirv_cc 产物 |
 | T6b guest tri-tcc 自举 | **blocked**：探针第一阻塞 `errno.h` 缺失；属独立自编译工程 |
 | 门禁 | 新增 `trirv_tcc_hermetic.py` / `trirv_tcc_cpp_fuzz.py` |
+
+## 0.1.34 增量：RAII 同名对象 + struct 解引用根修
+
+| 检查 | 0.1.34 结果 |
+|---|---|
+| 语料 | **85（57 正 + 28 反）**；新增 test60 兄弟作用域同名 RAII |
+| 第二列 | **57 正例字节恒等 / 28 反例类码一致 / 0 FAIL** |
+| cport e2e | 57 PASS / 0 FAIL / 28 SKIP |
+| 根修 | `trirv_cc eval(N_DEREF)`：struct/数组解引用返回地址，修
+  `struct S b=*p` 丢高偏移字段；`tests/trirv_cc_deref.py` 2/2 |
+| 模糊 | C++ 变异模糊 40 例（含 test60）0 分歧 |
 
 ## 1. 验收证据（0.1.31 基线）
 

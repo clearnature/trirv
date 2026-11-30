@@ -7,6 +7,8 @@
 #include "cpp_sema.h"
 #include <stddef.h>
 
+typedef struct LStore LStore;
+
 typedef struct FnState {
     Node *fn_dtors;         /* 函数级 RAII（sema 落节点链，front=最新） */
     Node *dtors_so_far;     /* 语句走查中已构造对象（front=最新=析构序） */
@@ -24,6 +26,7 @@ typedef struct LowerCtx {
     const char *recv_owner; /* __recv_owner__ */
     Node *method;           /* __method__ */
     FnState *fs;            /* 共享可变段（浅拷贝只复制指针） */
+    LStore *store;          /* RAII 源码名→唯一存储名（块作用域链） */
 } LowerCtx;
 
 /* ---- emit/arena ---- */
@@ -41,6 +44,9 @@ CType *l_obj_as_ref(CType *ty);
 int l_has_call(Node *e);
 /* 0.1.20 根修：RAII 存储声明提升到函数前导（返回声明串并置 hoist 表）。 */
 int l_ctor_hoisted(const char *var);
+LStore *l_store_child(LStore *parent);
+void l_store_declare(LowerCtx *c, const char *name, const char *store);
+const char *l_store_find(LowerCtx *c, const char *name);
 char *l_ctor_prelude(Node *body);
 void l_bug(const char *what) __attribute__((noreturn));
 

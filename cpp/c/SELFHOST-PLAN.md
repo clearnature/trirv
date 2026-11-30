@@ -279,6 +279,19 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 - **T3 余项**：大字面量→浮点改为先物化 raw 45-trit 再 FCVT.F；
   常量上下文（case/enum/数组长度）仍明确拒绝（主路线同样不支持）。
 
+### 0.1.34 RAII 同名对象 + struct 解引用根修（✅ 2026-11-30）
+- **RAII 唯一存储名**：`collect_ctor_vars` 为每个 CtorStmt 分配
+  `__raii_<seq>_<name>`；lower 作用域维护“源码名→存储名”映射，块/分支
+  复制作用域；前导声明、ctor/dtor、Id、成员接收者/方法接收者全走映射。
+  兄弟作用域同名 RAII 对象合法（test60，exit 33）。
+- **根因（trirv_cc）**：`eval(N_DEREF)` 对 struct/数组也 `load_mem`，
+  把 `*p` 的“值=首地址”读成首字段 → `struct S b=*p;` 整块拷贝从首字段
+  值当地址源，丢高偏移字段。修复：struct/array 解引用返回 `addr_of`
+  （与 N_VAR/N_MEMBER 同规则）；新套件 `tests/trirv_cc_deref.py` 2/2。
+- **验收**：语料 **85（57+28）**；主路线 L2 57/28/0；cport e2e
+  57/0/28；tri-tcc 第二列 57/28/0；C++ 变异模糊 40 例（含 test60）
+  0 分歧。
+
 ## 5. 原子任务分解（0.1.14–0.1.20，可执行粒度）
 
 > 每个任务=一个可提交单元：红测试先行 → 实现 → 该套件绿 →

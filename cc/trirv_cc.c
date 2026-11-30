@@ -3428,6 +3428,10 @@ static int eval_r(Node*n){
     }
     case N_DEREF: {
         char*ty=(char*)pointee(expr_type(n->e));
+        /* 0.1.34 根修：struct/数组的“值”=首地址（与 N_VAR/N_MEMBER 同规则），
+           *p 不得按标量 load_mem 读首字段——否则 `struct S b=*p;` 整块拷贝
+           从首字段值当地址源，丢高偏移字段（RAII 同名用例挖出）。 */
+        if(struct_find(ty)||is_array(ty)) return addr_of(n);
         int a=eval(n->e);
         int d=dstof(a);
         load_mem(d,a,0,ty);

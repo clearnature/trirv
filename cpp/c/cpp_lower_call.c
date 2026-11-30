@@ -29,10 +29,12 @@ char *l_recv_expr(Node *o, LowerCtx *c) {
                 return l_this_member(o->s, o->owner, c);
             return l_this_recv(o->owner, c);
         }
+        const char *st = l_store_find(c, o->s);
+        const char *nm = st ? st : o->s;
         CType *ty = c->sc ? sema_sc_find(c->sc, o->s) : NULL;
         if (ty && (ty->kind == TY_REF || ty->kind == TY_PTR))
-            return lo_strdup(o->s);
-        return lo_printf("&%s", o->s);
+            return lo_strdup(nm);
+        return lo_printf("&%s", nm);
     }
     if (o->k == NK_METHODCALL)
         return l_expr(o, c, o->sty && o->sty->kind == TY_REF);
@@ -49,7 +51,10 @@ char *l_member_obj(Node *o, LowerCtx *c) {
                 return l_this_member(o->s, o->owner, c);
             return l_this_recv(o->owner, c);
         }
-        return lo_strdup(o->s);
+        {
+            const char *st = l_store_find(c, o->s);
+            return lo_strdup(st ? st : o->s);
+        }
     }
     int ref = o->sty && (o->sty->kind == TY_REF || o->sty->kind == TY_PTR);
     return l_expr(o, c, ref);
