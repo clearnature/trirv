@@ -39,7 +39,7 @@ def main():
     rng = random.Random(seed)
     base_dir = os.path.join(ROOT, "cpp", "tests")
     bases = sorted(f for f in os.listdir(base_dir)
-                   if f.startswith(("test5", "test60")) and f.endswith(".cpp"))
+                   if f.startswith(("test5", "test6")) and f.endswith(".cpp"))
     if not bases:
         print("  FAIL [corpus] test5*.cpp 不存在")
         return 1

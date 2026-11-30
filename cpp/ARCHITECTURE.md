@@ -442,5 +442,7 @@ L2 仍 46/28/0。0.1.33 再收 T4（位域/_BitInt 明确拒绝）、T5（语料
 0.1.34：RAII 同名对象唯一存储名（test60），并根修 trirv_cc
 `eval(N_DEREF)` 对 struct/数组误 load 首字段 → `struct S b=*p` 丢高
 偏移字段；语料 85（57+28），双列 57/28/0，deref 套件 2/2。
-详见 `docs/TCC-SECOND-COLUMN.md` 与 `docs/TCC-BACKEND-PLAN.md`。
+0.1.35：块级 RAII 析构（作用域链）+ return 先求值后析构；顺带修值类
+形参成员访问/指针成员接收者/catch 内再抛；语料 86（58+28），双列
+58/28/0，可比正例与 clang++ oracle 一致。详见 `docs/TCC-SECOND-COLUMN.md` 与 `docs/TCC-BACKEND-PLAN.md`。
 guest 二进制读顺延。

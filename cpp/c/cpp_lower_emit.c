@@ -106,7 +106,8 @@ char *l_decl_param(CType *pty, const char *pn) {
 }
 
 CType *l_obj_as_ref(CType *ty) {
-    return ty && ty->kind == TY_CLASS ? ctype_ref(ty) : ty;
+    /* 按值类形参保持值语义；引用形参本身是 TY_REF（对齐 Python 0.1.35）。 */
+    return ty;
 }
 
 /* 对齐 cpp_lower.py has_call：物化两步发射判定 */

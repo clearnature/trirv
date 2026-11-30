@@ -1,6 +1,6 @@
 # L1′ 第二列：tri-tcc 构建 tricpp（语义可用）
 
-> 2026-11-30（0.1.34 更新）。目标：`cpp/c/*.c` + guest 运行库 → tri-tcc → TRV，
+> 2026-11-30（0.1.35 更新）。目标：`cpp/c/*.c` + guest 运行库 → tri-tcc → TRV，
 > 在 VM 上跑全语料，作为 trirv_cc 主路线之外的第二编译器交叉验证列。
 > 结论：**第二列语义可用**——46 正例与 Python 原型逐字节恒等、28 反例
 > 类/码一致；ABI 尺寸与 trirv_cc 逐项对齐。0.1.30 的「编译可达、语义
@@ -40,6 +40,18 @@
 | 根修 | `trirv_cc eval(N_DEREF)`：struct/数组解引用返回地址，修
   `struct S b=*p` 丢高偏移字段；`tests/trirv_cc_deref.py` 2/2 |
 | 模糊 | C++ 变异模糊 40 例（含 test60）0 分歧 |
+
+## 0.1.35 增量：块级 RAII 析构 + return 求值序
+
+| 检查 | 0.1.35 结果 |
+|---|---|
+| 语料 | **86（58 正 + 28 反）**；新增 test61 块级 dtor |
+| 第二列 | **58 正例字节恒等 / 28 反例类码一致 / 0 FAIL** |
+| cport e2e | 58 PASS / 0 FAIL / 28 SKIP |
+| 语义 | 作用域退出逆序 dtor；return 先求值入临时再析构；try/catch dtor |
+| 顺带根修 | 值类形参成员访问 `h.p`、指针成员方法接收者、catch 内再抛
+  `__ex_new`（rethrow 14→24） |
+| oracle | 可比正例全部与 clang++ 一致（test37=13、test58=63、61=66） |
 
 ## 1. 验收证据（0.1.31 基线）
 

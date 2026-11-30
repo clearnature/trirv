@@ -12,6 +12,58 @@ struct LStore {
     int n, cap;
 };
 
+struct LDtor {
+    LDtor *parent;
+    Node *head, *tail;      /* 本作用域对象，构造序 */
+};
+
+LDtor *l_dtor_child(LDtor *parent) {
+    LDtor *d = calloc(1, sizeof(LDtor));
+    d->parent = parent;
+    return d;
+}
+
+void l_dtor_add(LowerCtx *c, const char *store, const char *ckey) {
+    if (!c->dtors) c->dtors = l_dtor_child(NULL);
+    Node *n = ast_new(NK_INIT, 0);
+    n->s = lo_strdup(store);
+    n->s2 = lo_strdup(ckey);
+    if (c->dtors->tail) c->dtors->tail->next = n;
+    else c->dtors->head = n;
+    c->dtors->tail = n;
+}
+
+static char *dtor_rev(Node *n) {
+    if (!n) return lo_strdup("");
+    char *rest = dtor_rev(n->next);
+    char *cur = lo_printf("%s_dtor(&%s); ", l_flat(n->s2), n->s);
+    return rest[0] ? lo_printf("%s%s", rest, cur) : cur;
+}
+
+char *l_scope_dtors(LowerCtx *c) {
+    return dtor_rev(c && c->dtors ? c->dtors->head : NULL);
+}
+
+char *l_live_dtors(LowerCtx *c) {
+    char *out = lo_strdup("");
+    for (LDtor *s = c ? c->dtors : NULL; s; s = s->parent) {
+        char *d = dtor_rev(s->head);
+        if (d[0]) out = out[0] ? lo_printf("%s %s", out, d) : d;
+    }
+    return out;
+}
+
+/* 单语句子作用域：BlockStmt 自带；有 dtor 才包 C 块（对齐 Python）。 */
+static char *l_body_scope(Node *s, LowerCtx *c, int is_const) {
+    if (s->k == NK_BLOCK) return l_stmt(s, c, is_const);
+    LowerCtx bc = *c;
+    bc.store = l_store_child(c->store);
+    bc.dtors = l_dtor_child(c->dtors);
+    char *inner = l_stmt(s, &bc, is_const);
+    char *dt = l_scope_dtors(&bc);
+    return dt[0] ? lo_printf("{ %s %s}", inner, dt) : inner;
+}
+
 LStore *l_store_child(LStore *parent) {
     LStore *s = calloc(1, sizeof(LStore));
     s->parent = parent;
@@ -37,6 +89,8 @@ const char *l_store_find(LowerCtx *c, const char *name) {
     return NULL;
 }
 
+static int LRET_SEQ;
+
 char *l_stmts(Node *body, LowerCtx *c, int is_const) {
     char *out = lo_strdup("");
     for (Node *s = body; s; s = s->next) {
@@ -55,21 +109,7 @@ static char *stmt_value_args(Node *args, LowerCtx *c) {
     return out;
 }
 
-static void fs_push_dtor(LowerCtx *c, const char *var, const char *ckey) {
-    Node *n = ast_new(NK_INIT, 0);
-    n->s = lo_strdup(var);
-    n->s2 = lo_strdup(ckey);
-    n->next = c->fs->dtors_so_far;
-    c->fs->dtors_so_far = n;
-}
-
-/* Python 逆序列表；C 链 front=最新=析构序 → 正序遍历 */
-static char *dtor_prefix(LowerCtx *c) {
-    char *out = lo_strdup("");
-    for (Node *n = c->fs ? c->fs->dtors_so_far : NULL; n; n = n->next)
-        out = lo_printf("%s%s_dtor(&%s); ", out, l_flat(n->s2), n->s);
-    return out;
-}
+static char *dtor_prefix(LowerCtx *c) { return l_live_dtors(c); }
 
 static char *l_eh_ret(LowerCtx *c) {
     char *dt = dtor_prefix(c);
@@ -171,7 +211,7 @@ static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
             ? lo_printf("%s_ctor(&%s, %s);", cf, store, args)
             : lo_printf("%s_ctor(&%s);", cf, store);
         ClassInfo *ci = sema_find_class(GS, s->s);
-        if (ci && ci->dtor) fs_push_dtor(c, store, ci->key);
+        if (ci && ci->dtor) l_dtor_add(c, store, ci->key);
         char *cp = (c->tryd == 0 && c->eh_flag && !c->eh_suppress)
             ? lo_printf(" if (__ex_active) { %s }", l_eh_ret(c)) : "";
         if (l_ctor_hoisted(store))
@@ -188,51 +228,57 @@ static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
     case NK_RETURN: {
         char *dt = dtor_prefix(c);
         if (!s->a) return lo_printf("%sreturn;", dt);
+        char *rexpr;
+        const char *rty;
         if (c->method && c->method->ty && c->method->ty->kind == TY_REF) {
-            if (s->a->sty && s->a->sty->kind == TY_REF)
-                return lo_printf("%sreturn %s;", dt, l_expr(s->a, c, 1));
-            return lo_printf("%sreturn &(%s);", dt, l_expr(s->a, c, 0));
+            rexpr = (s->a->sty && s->a->sty->kind == TY_REF)
+                ? l_expr(s->a, c, 1) : lo_printf("&(%s)", l_expr(s->a, c, 0));
+            rty = l_render_ret(c->method->ty);
+        } else {
+            rexpr = l_expr(s->a, c, 0);
+            rty = c->method ? l_render_ret(c->method->ty) : "int";
         }
-        return lo_printf("%sreturn %s;", dt, l_expr(s->a, c, 0));
+        if (!dt[0]) return lo_printf("return %s;", rexpr);
+        LRET_SEQ++;
+        char *tmp = lo_printf("__ret_tmp_%d", LRET_SEQ);
+        return lo_printf("%s %s = %s; %sreturn %s;", rty, tmp, rexpr, dt, tmp);
     }
     case NK_IF: {
-        LowerCtx tc = *c, ec = *c;
-        tc.store = l_store_child(c->store);
-        ec.store = l_store_child(c->store);
         char *els = "";
-        char *then_u = l_stmt(s->b, &tc, is_const);
+        char *then_u = l_body_scope(s->b, c, is_const);
         char *out = lo_printf("if (%s) %s", l_expr(s->a, c, 0), then_u);
         if (s->c) {
-            els = l_stmt(s->c, &ec, is_const);
+            els = l_body_scope(s->c, c, is_const);
             out = lo_printf("%s else %s", out, els);
         }
         return out;
     }
-    case NK_WHILE: {
-        LowerCtx bc = *c;
-        bc.store = l_store_child(c->store);
+    case NK_WHILE:
         return lo_printf("while (%s) %s", l_expr(s->a, c, 0),
-                         l_stmt(s->b, &bc, is_const));
-    }
+                         l_body_scope(s->b, c, is_const));
     case NK_FOR: {
         LowerCtx fc = *c;
         fc.store = l_store_child(c->store);
+        fc.dtors = l_dtor_child(c->dtors);
         char *init = s->a ? l_stmt(s->a, &fc, is_const) : lo_strdup(";");
         char *init_c = lo_strdup(init);
         size_t n = strlen(init_c);
         if (n && init_c[n - 1] == ';') init_c[n - 1] = 0;
         char *cond = s->b ? l_expr(s->b, &fc, 0) : lo_strdup("1");
         char *step = s->c ? l_expr(s->c, &fc, 0) : lo_strdup("");
-        LowerCtx bc = fc;
-        bc.store = l_store_child(fc.store);
-        return lo_printf("for (%s; %s; %s) %s", init_c, cond, step,
-                         l_stmt(s->d, &bc, is_const));
+        char *fbody = lo_printf("for (%s; %s; %s) %s", init_c, cond, step,
+                                l_body_scope(s->d, &fc, is_const));
+        char *dt = l_scope_dtors(&fc);
+        return dt[0] ? lo_printf("{ %s %s}", fbody, dt) : fbody;
     }
     case NK_BLOCK: {
         LowerCtx bc = *c;
         bc.store = l_store_child(c->store);
+        bc.dtors = l_dtor_child(c->dtors);
         char *inner = l_stmts(s->items, &bc, is_const);
-        return lo_printf("{ %s }", inner);
+        char *dt = l_scope_dtors(&bc);
+        return dt[0] ? lo_printf("{ %s %s}", inner, dt)
+                     : lo_printf("{ %s }", inner);
     }
     case NK_DELETESTMT: {
         char *ce = l_expr(s->a, c, 0);

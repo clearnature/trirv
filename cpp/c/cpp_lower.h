@@ -8,6 +8,7 @@
 #include <stddef.h>
 
 typedef struct LStore LStore;
+typedef struct LDtor LDtor;
 
 typedef struct FnState {
     Node *fn_dtors;         /* 函数级 RAII（sema 落节点链，front=最新） */
@@ -27,6 +28,7 @@ typedef struct LowerCtx {
     Node *method;           /* __method__ */
     FnState *fs;            /* 共享可变段（浅拷贝只复制指针） */
     LStore *store;          /* RAII 源码名→唯一存储名（块作用域链） */
+    LDtor *dtors;           /* 本作用域 RAII 对象（构造序，块退出逆序析构） */
 } LowerCtx;
 
 /* ---- emit/arena ---- */
@@ -47,6 +49,10 @@ int l_ctor_hoisted(const char *var);
 LStore *l_store_child(LStore *parent);
 void l_store_declare(LowerCtx *c, const char *name, const char *store);
 const char *l_store_find(LowerCtx *c, const char *name);
+LDtor *l_dtor_child(LDtor *parent);
+void l_dtor_add(LowerCtx *c, const char *store, const char *ckey);
+char *l_scope_dtors(LowerCtx *c);
+char *l_live_dtors(LowerCtx *c);
 char *l_ctor_prelude(Node *body);
 void l_bug(const char *what) __attribute__((noreturn));
 

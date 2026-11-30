@@ -42,9 +42,10 @@ def has_call(e):
 
 
 def obj_param_as_ref(ty):
-    """对象 VALUE 形参按指针形降级（trirv_cc 结构体按值传参子集外）——
-    scope 里改记 ref 形态，body 的成员访问/传对象自动走指针。"""
-    return tref(ty) if ty.kind == "class" else ty
+    """形参作用域类型：按值类形参保持值语义（C 签名 struct T p 本就复制）；
+    引用形参已是 TRef，不做转换。0.1.35 修正：曾把值形参标成 ref，
+    导致 `h.p` 发成 `h->p`（test57 oracle 差分挖出）。"""
+    return ty
 
 
 def flat(n):
@@ -169,7 +170,8 @@ def lower_tu(decls, funcs, gdecls, sdefs, main, classes_meta):
         gdecls_c.append("int __ex_active = 0;")
         gdecls_c.append("int __ex_obj = 0;")
         gdecls_c.append("int __ex_ti = 0;")
-        gdecls_c.append("int __ex_rth = 0;")
+        gdecls_c.append("int __ex_rth = 0;");
+        gdecls_c.append("int __ex_new = 0;")
         eh_prologue.append("void __throw(int v, int ti) { __ex_obj = v; "
                            "__ex_ti = ti; __ex_active = 1; }")
         gdecls_c.append("char __ex_buf[72];")
@@ -231,8 +233,7 @@ def _alloc_expr(cf, classes_meta):
 def _eh_ret(scope):
     """函数级上浮返回面：main=terminate 134 / 非 main 按签名。
     0.0.37 RAII：return 前插已声明 dtor 对象逆序（so_far 展开）。"""
-    dt = "".join(f"{flat(ck)}_dtor(&{v}); "
-                 for (v, ck) in reversed(scope.get("__dtors_so_far__", [])))
+    dt = live_dtors(scope)
     if scope.get("__terminate__"):
         return f"{dt}return 134;"
     return f"{dt}return {';' if scope.get('__ret_void__') else '0;'}"
@@ -357,6 +358,7 @@ def lower_ctors(cd, classes_meta=None):
         scope = {pn: obj_param_as_ref(pty) for (pty, pn) in ctor.params}
         scope["__cls__"] = getattr(cd, "key", cd.name)
         scope["__const__"] = False
+        scope["__dtors__"], scope["__chain__"] = [], []
         body = []
         vset = []
         if classes_meta.get(cd.key) and classes_meta[cd.key].vslots:
@@ -422,6 +424,9 @@ def lower_ctors(cd, classes_meta=None):
                 body.append(f"this_->{tgt} = {rargs};")
         pre = ctor_prelude(collect_ctor_vars(ctor.body))
         ustmts = stmts(ctor.body, scope, False)
+        dt = scope_dtors(scope)
+        if dt:
+            ustmts = ustmts + [dt]
         body = pre + body + vset + ustmts  # 序：存储前导 → base/member init → vtbl → 用户体
         out.append(f"void {cfname}({', '.join(params)}) "
                    f"{{ {' '.join(body)} }}" if body else
@@ -439,11 +444,12 @@ def lower_free_func(f):
     scope["__method__"] = f
     scope["__ret_void__"] = f.ret.kind == "void"
     scope["__fn_dtors__"] = getattr(f, "fn_dtors", [])   # 0.0.37
-    scope.setdefault("__dtors_so_far__", [])
+    scope["__dtors__"], scope["__chain__"] = [], []
     body = body_with_prelude(f.body, scope, False,
                              getattr(f, "fn_dtors", []))
-    body = body + [f"{flat(ck)}_dtor(&{v});"
-                   for (v, ck) in reversed(scope["__dtors_so_far__"])]
+    dt = scope_dtors(scope)
+    if dt:
+        body = body + [dt]
     return [f"{sig} {{ {' '.join(body)} }}" if body else f"{sig} {{ }}"]
 
 
@@ -583,9 +589,12 @@ def find_slot_impl(cd, info, slot, classes_meta):
 def lower_dtor(cd, dt):
     cname = flat(getattr(cd, "key", cd.name))
     scope = {"__cls__": getattr(cd, "key", cd.name), "__const__": False,
-             "__method__": None}
+             "__method__": None, "__dtors__": [], "__chain__": []}
     pre = ctor_prelude(collect_ctor_vars(dt.body))
     body = pre + stmts(dt.body, scope, False)
+    dtx = scope_dtors(scope)
+    if dtx:
+        body = body + [dtx]
     return [f"void {cname}_dtor(struct {cname} *this_) "
             f"{{ {' '.join(body)} }}" if body else
             f"void {cname}_dtor(struct {cname} *this_) {{ }}"]
@@ -605,9 +614,12 @@ def lower_methods(cd):
             scope = {n: p for (p, n) in meth.params}
             scope["__cls__"], scope["__const__"] = cd.key, False
             scope["__method__"] = meth
-            scope.setdefault("__dtors_so_far__", [])
+            scope["__dtors__"], scope["__chain__"] = [], []
             body = body_with_prelude(meth.body, scope, False,
                                      getattr(meth, "fn_dtors", []))
+            dt = scope_dtors(scope)
+            if dt:
+                body = body + [dt]
             fname = f"{cname}_{'new' if sp == 'new' else 'delete'}"
             out.append(f"{render_ret(meth.ret)} {fname}({', '.join(params)}) "
                        f"{{ {' '.join(body)} }}")
@@ -624,9 +636,12 @@ def lower_methods(cd):
         scope["__ret_void__"] = meth.ret.kind == "void"   # 0.0.35 EH 上浮
         scope["__fn_dtors__"] = getattr(meth, "fn_dtors", [])   # 0.0.37
         scope["__method__"] = meth
-        scope.setdefault("__dtors_so_far__", [])
+        scope["__dtors__"], scope["__chain__"] = [], []
         body = body_with_prelude(meth.body, scope, meth.is_const,
                                  getattr(meth, "fn_dtors", []))
+        dt = scope_dtors(scope)
+        if dt:
+            body = body + [dt]
         out.append(f"{render_ret(meth.ret)} {meth.mname}({', '.join(params)}) "
                    f"{{ {' '.join(body)} }}" if body else
                    f"{render_ret(meth.ret)} {meth.mname}({', '.join(params)}) "
@@ -651,11 +666,41 @@ def stmts(ss, scope, is_const):
     return [stmt(s, scope, is_const) for s in ss]
 
 
+RET_SEQ = [0]
+
+
 def child_scope(scope):
-    """块作用域副本：类型/存储映射隔离；dtors_so_far 列表共享（函数级）。"""
+    """块作用域副本：类型/存储映射隔离；dtors 按作用域链聚合。"""
     c = dict(scope)
     c["__store__"] = dict(scope.get("__store__", {}))
+    c["__chain__"] = scope.get("__chain__", []) + [scope]
+    c["__dtors__"] = []
     return c
+
+
+def scope_dtors(scope):
+    """当前作用域退出时逆序析构（函数级帧尾/块尾共用）。"""
+    return "".join(f"{flat(ck)}_dtor(&{v}); "
+                   for (v, ck) in reversed(scope.get("__dtors__", [])))
+
+
+def live_dtors(scope):
+    """所有活跃作用域按构造序聚合，逆序析构（return/上浮）。"""
+    objs = []
+    for sc in scope.get("__chain__", []) + [scope]:
+        objs.extend(sc.get("__dtors__", []))
+    return "".join(f"{flat(ck)}_dtor(&{v}); "
+                   for (v, ck) in reversed(objs))
+
+
+def body_scope(s, scope, is_const):
+    """单语句子作用域（BlockStmt 自带作用域）；有 dtor 才包 C 块。"""
+    if isinstance(s, BlockStmt):
+        return stmt(s, scope, is_const)
+    csc = child_scope(scope)
+    inner = stmt(s, csc, is_const)
+    dt = scope_dtors(csc)
+    return ("{ " + inner + " " + dt + "}") if dt else inner
 
 
 def stmt(s, scope, is_const):
@@ -761,7 +806,7 @@ def _stmt(s, scope, is_const):
         call = f"{cf}_ctor(&{store}{', ' + args if args else ''});"
         info = CLASSES_META[0].get(s.cls) if CLASSES_META[0] else None
         if info is not None and info.dtor:
-            scope.setdefault("__dtors_so_far__", []).append((store, s.cls))
+            scope.setdefault("__dtors__", []).append((store, s.cls))
         eh_cp = (f" if (__ex_active) {{ {_eh_ret(scope)} }}"
                  if TRYD[0] == 0 and EH_FLAG[0]
                  and not scope.get("__eh_suppress__") else "")
@@ -778,8 +823,9 @@ def _stmt(s, scope, is_const):
             cf = flat(s.throw_cls)
             ti_expr = f"{cf}_tiid"
             if TRYD[0] > 0:
+                nw = " __ex_new = 1;" if scope.get("__eh_suppress__") else ""
                 return (f"__throw_obj(&({expr(s.expr, {'value'}, scope)}), "
-                        f"sizeof(struct {cf}), {ti_expr});")
+                        f"sizeof(struct {cf}), {ti_expr});{nw}")
             retz = "return;" if scope.get("__ret_void__") else "return 0;"
             return (f"__throw_obj(&({expr(s.expr, {'value'}, scope)}), "
                     f"sizeof(struct {cf}), {ti_expr}); {retz}"
@@ -788,7 +834,8 @@ def _stmt(s, scope, is_const):
         if TRYD[0] > 0:
             # 同帧 try 体内：设异常即 fall-through——守卫跳过后续语句，
             # try 尾 catch 检查接住（0.0.37：无 goto 的结构化等价）
-            return f"__throw({expr(s.expr, {'value'}, scope)}, {ti});"
+            nw = " __ex_new = 1;" if scope.get("__eh_suppress__") else ""
+            return f"__throw({expr(s.expr, {'value'}, scope)}, {ti});{nw}"
         retz = "return;" if scope.get("__ret_void__") else "return 0;"
         return (f"__throw({expr(s.expr, {'value'}, scope)}, {ti}); {retz}"
                 f"  /* throw 即返——本帧展开起点 */")
@@ -796,6 +843,7 @@ def _stmt(s, scope, is_const):
         # 方案 C 检查点展开（docs/EXCEPTION-DESIGN.md）
         aug_try_body(s.try_body)               # 循环条件增补
         TRYD[0] += 1                           # 体期间：函数级上浮停用
+        tsc = child_scope(scope)
         parts = []
         for x in s.try_body:
             if isinstance(x, VarDecl) and x.init is not None \
@@ -803,23 +851,26 @@ def _stmt(s, scope, is_const):
                 # 声明提升（不守卫）+ 赋值守卫——decl/uses 作用域割裂防御
                 base = type_name(x.ty)
                 cpre = "const " if x.ty.is_const else ""
-                c = expr(x.init, {"value"}, scope)
+                c = expr(x.init, {"value"}, tsc)
                 parts.append(f"{cpre}{base} {x.name};")
                 parts.append(f"if (!__ex_active) {{ {x.name} = {c}; }}")
                 continue
             if isinstance(x, VarDecl):
-                parts.append(stmt(x, scope, is_const))   # 纯声明不守卫
+                parts.append(stmt(x, tsc, is_const))   # 纯声明不守卫
                 continue
-            parts.append(f"if (!__ex_active) {{ {stmt(x, scope, is_const)} }}")
+            parts.append(f"if (!__ex_active) {{ {stmt(x, tsc, is_const)} }}")
         TRYD[0] -= 1                           # arms 属 try 语句层（else 深度判定）
         arms = []
         cm_needed = []
         for (cty, cvar, cbody) in s.catches:
             if cty is None:
                 # catch(...)：无条件匹配（if(1) 化——bare 块不可接 else）
-                body_c = " ".join(stmt(x, scope, is_const) for x in cbody)
-                arms.append(f"if (1) {{ {body_c} if (!__ex_rth) "
-                           f"{{ __ex_active = 0; }} __ex_rth = 0; }}")
+                csc = child_scope(scope)
+                csc["__eh_suppress__"] = True
+                body_c = " ".join(stmt(x, csc, is_const) for x in cbody)
+                dt = scope_dtors(csc)
+                arms.append(f"if (1) {{ {body_c} {dt} if (!__ex_rth && !__ex_new) "
+                           f"{{ __ex_active = 0; }} __ex_rth = 0; __ex_new = 0; }}")
                 continue
             if cty.kind == "ref":
                 # 0.0.38 类引用捕获：__cm_N 匹配（target∪descendants）+
@@ -833,23 +884,25 @@ def _stmt(s, scope, is_const):
                     if k != cf and _lower_is_ancestor(cf, k, meta):
                         acc.append(flat(k) + "_tiid")
                 cm_needed.append((hname, acc))
-                csc = dict(scope)
+                csc = child_scope(scope)
                 csc["__eh_suppress__"] = True   # catch 体：上浮检查点停用
                 csc[cvar] = tref(cty.pointee)
                 cbody_c = " ".join(stmt(x, csc, is_const) for x in cbody)
+                dt = scope_dtors(csc)
                 arms.append(f"if ({hname}(__ex_ti)) {{ "
                             f"struct {cf} *{cvar} = (struct {cf} *)__ex_obj; "
-                            f"{cbody_c} if (!__ex_rth) {{ __ex_active = 0; }} "
-                            f"__ex_rth = 0; }}")
+                            f"{cbody_c} {dt} if (!__ex_rth && !__ex_new) "
+                            f"{{ __ex_active = 0; }} __ex_rth = 0; __ex_new = 0; }}")
                 continue
             ti = 2 if cty.kind == "char" else 1
-            csc = dict(scope)
+            csc = child_scope(scope)
             csc["__eh_suppress__"] = True       # catch 体：上浮检查点停用
             csc[cvar] = TInt() if cty.kind == "int" else TChar()
             cbody_c = " ".join(stmt(x, csc, is_const) for x in cbody)
+            dt = scope_dtors(csc)
             arms.append(f"if (__ex_ti == {ti}) {{ int {cvar} = __ex_obj; "
-                        f"{cbody_c} if (!__ex_rth) {{ __ex_active = 0; }} "
-                        f"__ex_rth = 0; }}")
+                        f"{cbody_c} {dt} if (!__ex_rth && !__ex_new) "
+                        f"{{ __ex_active = 0; }} __ex_rth = 0; __ex_new = 0; }}")
         chain = " else ".join(arms)
         if scope.get("__terminate__") and TRYD[0] == 0:
             chain += " else { return 134; }"   # main 顶层未匹配 = terminate
@@ -858,7 +911,9 @@ def _stmt(s, scope, is_const):
             CM_HELPERS[0] = (CM_HELPERS[0] or []) + cm_needed   # 0.0.38 flush
         # 0.1.20 根修：try 体是 C++ 作用域，生成独立 C 块；不再把 try 体
         # 声明平铺到函数级（同块重声明/跨块引用曾靠后端扁平模型容忍）。
-        body_block = ("{ " + " ".join(parts) + " }") if parts else "{ }"
+        tdt = scope_dtors(tsc)
+        body_block = ("{ " + " ".join(parts) + (" " + tdt if tdt else "") + " }") \
+            if parts else "{ }"
         return body_block + f"if (__ex_active) {{ {chain} }}"
     if isinstance(s, DeleteStmt):
         c = expr(s.expr, {"value"}, scope)
@@ -881,40 +936,50 @@ def _stmt(s, scope, is_const):
     if isinstance(s, Return):
         return ret_stmt(s, scope)
     if isinstance(s, If):
-        els = (f" else {stmt(s.els, child_scope(scope), is_const)}"
+        els = (f" else {body_scope(s.els, scope, is_const)}"
                if s.els else "")
         return (f"if ({expr(s.cond, {'value'}, scope)}) "
-                f"{stmt(s.then, child_scope(scope), is_const)}{els}")
+                f"{body_scope(s.then, scope, is_const)}{els}")
     if isinstance(s, While):
         return (f"while ({expr(s.cond, {'value'}, scope)}) "
-                f"{stmt(s.body, child_scope(scope), is_const)}")
+                f"{body_scope(s.body, scope, is_const)}")
     if isinstance(s, For):
         fsc = child_scope(scope)
         init = stmt(s.init, fsc, is_const) if s.init else ";"
         cond = expr(s.cond, {"value"}, fsc) if s.cond else "1"
         step = expr(s.step, {"value"}, fsc) if s.step else ""
         init_c = init[:-1] if init.endswith(";") else init
-        return f"for ({init_c}; {cond}; {step}) " \
-               f"{stmt(s.body, child_scope(fsc), is_const)}"
+        fbody = f"for ({init_c}; {cond}; {step}) " \
+                f"{body_scope(s.body, fsc, is_const)}"
+        dt = scope_dtors(fsc)
+        return ("{ " + fbody + " " + dt + "}") if dt else fbody
     if isinstance(s, BlockStmt):
         csc = child_scope(scope)
         inner = " ".join(stmt(x, csc, is_const) for x in s.stmts)
-        return "{ " + inner + " }"
+        dt = scope_dtors(csc)
+        return ("{ " + inner + " " + dt + "}") if dt else ("{ " + inner + " }")
     raise AssertionError(f"lower: 未知语句 {type(s).__name__}")
 
 
 def ret_stmt(s, scope):
     meth = scope.get("__method__")
     e = s.expr
-    dt = "".join(f"{flat(ck)}_dtor(&{v}); "
-                 for (v, ck) in reversed(scope.get("__dtors_so_far__", [])))
+    dt = live_dtors(scope)
     if e is None:
         return f"{dt}return;"
     if meth is not None and meth.ret.kind == "ref":
-        if e.ty.kind == "ref":
-            return f"{dt}return {expr(e, {'ref'}, scope)};"      # 转发指针本体
-        return f"{dt}return &({expr(e, {'value'}, scope)});"     # 左值取址
-    return f"{dt}return {expr(e, {'value'}, scope)};"
+        rexpr = (expr(e, {"ref"}, scope) if e.ty.kind == "ref"
+                 else f"&({expr(e, {'value'}, scope)})")
+        rty = render_ret(meth.ret)
+    else:
+        rexpr = expr(e, {"value"}, scope)
+        rty = "int" if meth is None else render_ret(meth.ret)
+    if not dt:
+        return f"return {rexpr};"
+    # C++ 求值序：return 表达式先算入临时，再析构局部对象
+    RET_SEQ[0] += 1
+    tmp = f"__ret_tmp_{RET_SEQ[0]}"
+    return f"{rty} {tmp} = {rexpr}; {dt}return {tmp};"
 
 
 # ============ 表达式（ctx：value=读值 / ref=要指针本体） ============
@@ -1226,6 +1291,10 @@ def recv_expr(o, scope):
         return f"&{nm}"
     if isinstance(o, MethodCall):
         return expr(o, {"ref" if o.ty.kind == "ref" else "value"}, scope)
+    if isinstance(o, Member) and getattr(o, "ty", None) is not None \
+            and o.ty.kind in ("ref", "ptr"):
+        # 指针/引用成员作接收者：值本身即目标指针，不能再取 &
+        return expr(o, {"ref" if o.ty.kind == "ref" else "value"}, scope)
     return f"&({expr(o, {'value'}, scope)})"
 
 
@@ -1234,9 +1303,10 @@ def lower_main(main, main_dtors=None):
     scope = {"__cls__": None, "__const__": False, "__method__": None,
              "__ret_void__": False, "__terminate__": True,
              "__fn_dtors__": main_dtors or [],
-             "__dtors_so_far__": []}
+             "__dtors__": [], "__chain__": []}
     parts = body_with_prelude(main, scope, False, main_dtors or [])
+    dt = scope_dtors(scope)
+    if dt:
+        parts = parts + [dt]
     body = " ".join(parts)
-    body = body + "".join(f"{flat(ck)}_dtor(&{v}); "
-                          for (v, ck) in reversed(main_dtors or []))
     return f"int main(void) {{ {body} }}"

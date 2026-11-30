@@ -18,22 +18,21 @@ public:
 int f() {
     Res r1(1);
     Res r2(2);
-    return r1.get() + r2.get();          // 3——函数尾 dtor 逆序：r2(2), r1(1)
+    return r1.get() + r2.get();          // 3；return 先求值入临时，再 dtor
 }
 int main() {
     int a;
-    a = f();                             // 3；g_log = 2+1 = 3
+    a = f();                             // 3；f 返回求值后 dtor：+2+1 → g_log=3
     Res* p = new Res(4);
     delete p;                            // 手动 dtor：+4 → 7
     try {
-        Res r3(5);                       // try 体 dtor 对象
-        throw 9;                         // → catch else 上浮：r3 dtor +5 → 12
+        Res r3(5);                       // try 体对象
+        throw 9;                         // 块退出 dtor +5 → 12；catch 接住
     } catch (int e) { }
     int b;
     b = g_log;                           // 12
     try {
-        Res r4(6);                       // 正常完成：函数尾 main dtor 序列
+        Res r4(6);                       // try 体正常退出：dtor +6 → 18
     } catch (int e) { }
-    return b + (g_log == 18);            // 7 + 1 = 8（b=g_log@7：r3 dtor 于 main
-                                         //   尾触发在 b 之后——g_log 终值 3+4+6+5=18 ✓）
+    return b + (g_log == 18);            // 12 + 1 = 13
 }

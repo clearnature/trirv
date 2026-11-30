@@ -215,7 +215,7 @@ SUITES = [
     ("trirv_selfhost_compile.py", "cpp selfhost 缺口矩阵 38 项",  False, None),
     ("trirv_selfhost_build.py",   "L1 自举构建 tricpp.trv",      True, None),
     ("trirv_selfhost_l2.py",      "L2 自译 46 正例+28 反例",      True, None),
-    ("trirv_selfhost_l2_tcc.py",  "L1′ tri-tcc 第二列 57+28+ABI", True, None),
+    ("trirv_selfhost_l2_tcc.py",  "L1′ tri-tcc 第二列 58+28+ABI", True, None),
     ("trirv_selfhost_l3.py",      "L3 trirv_cc 自编译冒烟",      True, None),
     ("trirv_cc_pp.py", "trirv_cc 预处理契约 14 项",  False, None),
     ("trirv_cc_scope.py", "trirv_cc 块作用域契约 10 项", False, None),

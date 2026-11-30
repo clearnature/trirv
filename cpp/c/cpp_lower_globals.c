@@ -19,6 +19,7 @@ static void emit_globals(Sema *S, Node *gdecls, Node *sdefs) {
         lo_emit_unit("int __ex_obj = 0;");
         lo_emit_unit("int __ex_ti = 0;");
         lo_emit_unit("int __ex_rth = 0;");
+        lo_emit_unit("int __ex_new = 0;");
         lo_emit_unit("char __ex_buf[72];");
     }
     for (Node *sd = sdefs; sd; sd = sd->next) {

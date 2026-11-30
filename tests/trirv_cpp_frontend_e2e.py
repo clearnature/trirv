@@ -73,7 +73,7 @@ BEHAVIOR = [
     ("test35_eh.cpp", 89),           # 0.0.35 throw/catch 基础（方案 C 检查点展开）
     ("test36_multicatch.cpp", 146),  # 0.0.36 多 catch/rethrow/catch(...)/函数级上浮
     ("test36c_terminate.cpp", 134),  # 0.0.36 main 未捕获 = terminate 134
-    ("test37_raii.cpp", 8),          # 需链 libc——0.0.37 RAII 栈展开
+    ("test37_raii.cpp", 13),         # 需链 libc——0.1.35 块级 dtor + return 求值序
     ("test38_exinherit.cpp", 11),    # 0.0.38 异常×继承（Phase C 收官）
     ("test39_template.cpp", 81),     # 0.0.39 函数模板按需实例化（Phase D 首任务）
     ("test40_template.cpp", 74),     # 0.0.40 显式模板实参 + 多类型参数
@@ -84,6 +84,11 @@ BEHAVIOR = [
     ("test45_integration.cpp", 173),  # 0.1.0 里程碑：五带混合集成回归
     ("test47e_eh_eightint.cpp", 36),  # 0.1.1 G2 边界：8 int 槽恰满通过
     ("test48_div_zero.cpp", 136),    # 0.1.1b 除零 trap=136（SIGFPE 惯例）
+    ("test54_eh_rethrow.cpp", 24),   # 0.1.35 catch 内再抛 __ex_new
+    ("test57_fwd_method.cpp", 5),    # 0.1.35 值类形参/指针成员接收者
+    ("test58_ctor_dtor_log.cpp", 63),# 0.1.35 return 先求值后析构
+    ("test60_raii_dup.cpp", 33),     # 0.1.35 块级 dtor 同名对象
+    ("test61_block_dtor.cpp", 66),   # 0.1.35 块级 dtor 顺序
 ]
 # (文件, stderr 必含码)——拒绝性用例
 # (文件, stderr 必含码)——拒绝性用例

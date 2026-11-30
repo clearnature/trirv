@@ -292,6 +292,22 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   57/0/28；tri-tcc 第二列 57/28/0；C++ 变异模糊 40 例（含 test60）
   0 分歧。
 
+### 0.1.35 块级 RAII 析构 + return 求值序（✅ 2026-11-30）
+- **作用域链 dtor**：lower 每作用域维护构造序对象链（Python `__dtors__`
+  + `__chain__`；C `LDtor`）；块/if/while/for/try-body/catch 作用域退出
+  逆序析构；函数帧尾析构根作用域剩余对象。
+- **return 求值序**：先算 return 表达式入 `__ret_tmp_N`，再析构活跃
+  对象，最后 return 临时（C++ 语义）。修旧行为“先析构再求值”。
+- **oracle 校验**：用 clang++ 对全部可比正例做 exit 差分；test37 8→13、
+  test58 66→63、test60/61 与 oracle 一致；顺带修：
+  - 按值类形参 lower 作用域误标 ref → `h.p` 发成 `h->p`（test57）；
+  - 指针成员作方法接收者多取 `&`；
+  - catch 内 `throw e+1` 被 catch 收尾清 active 吞掉 → `__ex_new` 标志
+    （test54 rethrow 14→24）。
+- **验收**：语料 **86（58+28）**；主路线 L2 58/28/0；cport e2e
+  58/0/28；tri-tcc 第二列 58/28/0；C++ 变异模糊（含 test61）0 分歧；
+  可比正例全部与 clang++ oracle 一致。
+
 ## 5. 原子任务分解（0.1.14–0.1.20，可执行粒度）
 
 > 每个任务=一个可提交单元：红测试先行 → 实现 → 该套件绿 →

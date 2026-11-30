@@ -148,8 +148,11 @@ static void emit_methods(Sema *S, Node *cd, Scope *root) {
         c.is_const = (FBIT(m->f1, F_CONST)) ? 1 : 0;
         c.ret_void = (m->ty && m->ty->kind == TY_VOID) ? 1 : 0;
         c.method = m; c.fs = &fs; c.eh_flag = S->eh_flag;
+        c.dtors = l_dtor_child(NULL);
         char *pre = l_ctor_prelude(l_body_first(m->b));
         char *body = l_stmts(l_body_first(m->b), &c, c.is_const);
+        char *mdt = l_scope_dtors(&c);
+        if (mdt[0]) body = body[0] ? lo_printf("%s %s", body, mdt) : mdt;
         if (pre[0]) body = lo_printf("%s%s", pre, body);
         char *ret = l_render_ret(m->ty);
         const char *mn = m->mname ? m->mname : m->s;
@@ -178,6 +181,7 @@ static void emit_ctors(Sema *S, Node *cd, Scope *root) {
         LowerCtx c;
         memset(&c, 0, sizeof(c));
         c.sc = sc; c.cls = ci->key; c.fs = &fs; c.eh_flag = S->eh_flag;
+        c.dtors = l_dtor_child(NULL);
         char *body = lo_strdup("");
         int is_copy = l_ctor_is_copy(ct, ci->key);
         for (Node *in = ct->c; in; in = in->next) {
@@ -203,6 +207,8 @@ static void emit_ctors(Sema *S, Node *cd, Scope *root) {
         }
         char *pre = l_ctor_prelude(l_body_first(ct->b));
         char *ustmts = l_stmts(l_body_first(ct->b), &c, 0);
+        char *cdt = l_scope_dtors(&c);
+        if (cdt[0]) ustmts = ustmts[0] ? lo_printf("%s %s", ustmts, cdt) : cdt;
         if (ustmts[0]) body = body[0] ? lo_printf("%s %s", body, ustmts)
                                       : ustmts;
         if (pre[0]) body = lo_printf("%s%s", pre, body);
@@ -225,8 +231,11 @@ static void emit_dtor(Sema *S, Node *cd, Scope *root) {
     LowerCtx c;
     memset(&c, 0, sizeof(c));
     c.sc = sc; c.cls = ci->key; c.fs = &fs; c.eh_flag = S->eh_flag;
+    c.dtors = l_dtor_child(NULL);
     char *pre = l_ctor_prelude(l_body_first(ci->dtor->b));
     char *body = l_stmts(l_body_first(ci->dtor->b), &c, 0);
+    char *ddt = l_scope_dtors(&c);
+    if (ddt[0]) body = body[0] ? lo_printf("%s %s", body, ddt) : ddt;
     if (pre[0]) body = lo_printf("%s%s", pre, body);
     if (!body[0])
         lo_emit_unit(lo_printf("void %s_dtor(struct %s *this_) { }",
@@ -252,13 +261,12 @@ static void emit_free_funcs(Sema *S, Scope *root) {
         memset(&c, 0, sizeof(c));
         c.sc = sc; c.method = f; c.fs = &fs; c.eh_flag = S->eh_flag;
         c.ret_void = (f->ty && f->ty->kind == TY_VOID) ? 1 : 0;
+        c.dtors = l_dtor_child(NULL);
         char *pre = l_ctor_prelude(l_body_first(f->b));
         char *body = l_stmts(l_body_first(f->b), &c, 0);
+        char *fdt = l_scope_dtors(&c);
+        if (fdt[0]) body = body[0] ? lo_printf("%s %s", body, fdt) : fdt;
         if (pre[0]) body = lo_printf("%s%s", pre, body);
-        for (Node *n = fs.dtors_so_far; n; n = n->next) {
-            char *dt = lo_printf("%s_dtor(&%s);", l_flat(n->s2), n->s);
-            body = body[0] ? lo_printf("%s %s", body, dt) : dt;
-        }
         if (!body[0])
             lo_emit_unit(lo_printf("%s { }", sig));
         else
@@ -273,12 +281,12 @@ static char *build_main(Sema *S, Node *tu, Scope *root) {
     LowerCtx c;
     memset(&c, 0, sizeof(c));
     c.sc = sc; c.terminate = 1; c.fs = &fs; c.eh_flag = S->eh_flag;
+    c.dtors = l_dtor_child(NULL);
     char *pre = l_ctor_prelude(l_body_first(tu->main_body));
     char *body = l_stmts(l_body_first(tu->main_body), &c, 0);
+    char *mdt = l_scope_dtors(&c);
+    if (mdt[0]) body = body[0] ? lo_printf("%s %s", body, mdt) : mdt;
     if (pre[0]) body = lo_printf("%s%s", pre, body);
-    /* 参考实现 lower_main 收 main_dtors=None（list 不可挂属性——0.0.37
-     * 实录），main 尾 dtor 不发射；main 的 RAII 由 Return 前 so_far 承担。
-     * bug-for-bug 对齐（字节恒等验收）。 */
     return lo_printf("int main(void) { %s }", body);
 }
 

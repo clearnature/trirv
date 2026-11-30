@@ -38,6 +38,9 @@ char *l_recv_expr(Node *o, LowerCtx *c) {
     }
     if (o->k == NK_METHODCALL)
         return l_expr(o, c, o->sty && o->sty->kind == TY_REF);
+    if (o->k == NK_MEMBER && o->sty &&
+        (o->sty->kind == TY_REF || o->sty->kind == TY_PTR))
+        return l_expr(o, c, o->sty->kind == TY_REF);
     return lo_printf("&(%s)", l_expr(o, c, 0));
 }
 
