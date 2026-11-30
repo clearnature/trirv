@@ -222,6 +222,65 @@ TriRV VM（45-trit 字 = 9 tryte；Little-endian tryte 地址）
   （探针：位域 `L1: expect ';' got ':'`，`_BitInt` `expect ';' got 'x'`）。
   第二列跟随**已声明 C 子集**：解析层明确拒绝，不发明三进制位域、
   不静默错值、不内部断言。
+
+#### T4 复核：地址可映射 ≠ 语义可映射（2026-12-01）
+
+**当前行为（实测）**：
+
+| 前端 | `struct { unsigned a:1; }` | `_BitInt(16)` |
+|---|---|---|
+| trirv_cc | `L1: expect ';' got ':'` | `L1: expect ';' got 'x'` |
+| tri-tcc | `TriRV: bit-fields are not supported` | `TriRV: _BitInt is not supported` |
+| cpp 前端 | 类成员限 int/char，`unsigned a:1` ParseError | — |
+
+**二进制 bit vs 三进制 trit**：bit=2 状态、步长 2^k；trit=3 状态、步长 3^k。
+N 个二进制位需要 `t=ceil(N·log_3 2)` 个 trit 才装得下 2^N 个状态：
+
+| N bit | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 16 | 32 | 64 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 最少 trit | 1 | 2 | 2 | 3 | 4 | 4 | 5 | 6 | 11 | 21 | 41 |
+
+3^t 个状态中只有 2^N 个合法：读写必须按 2^N 掩码，有符号域还要符号扩展。
+若“一 bit 一 trit”平铺，N 位占 N trit，但二进制移位仍须乘 2^k，不能用
+SLL ×3^k。
+
+**方言运算符实测（0/1 值，trirv_cc）**：
+
+| 表达式 | 三值本征结果 | 二进制 C 期望 |
+|---|---|---|
+| `1 ^ 1` | 2 | 0 |
+| `1 << 1` | 3 | 2 |
+| `7 >> 1` | 2 | 3 |
+| `6 & 3` | 3 | 2 |
+| `6 | 3` | 6 | 7 |
+| `6 ^ 3` | 0 | 5 |
+
+因此 C 位域的二进制 `& | ^ ~ << >>` **不能**直接映射到本征 TAND/TOR/
+XOR/TNOT/SLL；需要掩码、×2^k 移位、二进制 NOT 的软件模拟层。
+
+**地址/布局映射**：VM 地址单位=1 tryte（5 trit），字=9 tryte，
+int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
+`(容器 tryte 偏移, trit/bit 偏移, 宽度)`，或用 octet 视图
+（8-bit byte = 2 tryte，`[lo=o%243, hi=o/243]`，见
+`docs/trirv-octet-read-abi.md`）。C 禁止 `&bitfield` 与
+`offsetof(bitfield)`，无需字段指针；load/store 是容器读改写。
+**所以地址映射是可行的，也不是 blocker**；blocker 是宽度/值域/运算符/
+提升规则与 ABI 布局的二进制语义。
+
+**三条路线**：
+
+1. **C 兼容二进制位域**：按上表装 2^N 状态，软件模拟二进制运算。
+   技术可行，但这是二进制兼容层（与已退役方案 A 同源），与本征三值
+   运算符冲突，必须显式开关/类型并文档化，不能静默改变语义。
+2. **三进制字段 `_TritInt(N)`**：宽度按 trit，值域 3^N，运算就是本征
+   TAND/TOR/XOR/TNOT/SLL；这是**新语言扩展**，不是 C 位域，需另定
+   打包（5-trit tryte、trit 小端）、对齐、RMW、跨编译器 ABI。
+3. **维持拒绝（当前）**：声明子集不含 C 位域/_BitInt，明确报错。
+
+建议：C 位域保持拒绝；若需要三进制打包，另立 `_TritInt` 扩展；
+若必须移植二进制结构体，另做显式二进制兼容层。不要把
+`unsigned a:3` 静默重定义为 3 个 trit（C 程序员期望 0..7，三 trit
+是 0..26）。
 - 修复前证据：tri-tcc 位域静默接受且结果错（`s.a=5;s.b=20` 返回 31，
   期望 25）；`_BitInt(16)` 直接触发 `TRI_ADDI imm7` 断言。
 - 落地：`struct_decl` 遇 `:` → `TriRV: bit-fields are not supported`；
