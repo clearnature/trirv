@@ -156,9 +156,10 @@ TriRV VM（45-trit 字 = 9 tryte；Little-endian tryte 地址）
     **0.1.37 后审计更正**：此目标未完全达成——tri-tcc 的 case/enum
     >2^64 明确拒绝，但数组长度在 2^63/2^64/3^45−1 仍被接受；
     trirv_cc 的 case 2^31 失败 / 2^63..2^64 静默不匹配已于 **0.1.38
-    根修**（45-trit `numw` + `load_imm128`）；数组长度两列仍多处
-    静默接受（开放缺口）。见 `docs/TCC-SECOND-COLUMN.md`
-    §0.1.37 后审计 与 §0.1.38。
+    根修**（45-trit `numw` + `load_imm128`）；数组长度 trirv_cc 已于
+    **0.1.39 根修**（正整数字面量 + 单对象 ≤3^14 + 逐维乘积检查），
+    tri-tcc 仍多处接受（CValue/尺寸通道，开放缺口）。见
+    `docs/TCC-SECOND-COLUMN.md` §0.1.37 后审计、§0.1.38、§0.1.39。
 - 验收：边界探针两列一致；超域字面量两列都拒绝（类/码一致）。
 
 ### T-FUZZ 差分模糊（T1/T2/T3 共用，P0，✅ 0.1.32）
@@ -202,7 +203,8 @@ TriRV VM（45-trit 字 = 9 tryte；Little-endian tryte 地址）
   1. `(double)big` 大字面量→浮点转换明确报错；
   2. tri-tcc 的 **case/enum** >2^64 明确拒绝（`expr_const64` 对
      BIGLIT 拒绝）；但 **数组长度**并非全部拒绝：2^63/2^64/3^45−1
-     实测接受并运行，属真实缺口；
+     实测接受并运行，属第二列真实缺口。trirv_cc 已于 0.1.39 改为
+     正整数字面量 + 单对象 ≤3^14 + 逐维乘积检查，超限明确拒绝；
   3. trirv_cc 的 case 2^31 编译失败 / 2^63..2^64 静默不匹配——
      **0.1.38 已根修**（`N_CASE` 存 45-trit `numw`，分发走
      `load_imm128`；`trirv_cc_case_const.py` 11/11）；enum 实际支持到

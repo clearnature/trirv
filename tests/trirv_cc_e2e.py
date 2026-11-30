@@ -154,7 +154,9 @@ def main():
     def _tee(*a, **k):
         _rp(*a, **k)
         with open(_bootstrap.project_tmp("logs", "cc_e2e_debug.log"), "a") as f:
-            _rp(*a, file=f, **k)
+            k2 = dict(k)
+            k2["file"] = f          # 调用方已带 file= 时不得重复传参
+            _rp(*a, **k2)
     builtins.print = _tee
     print("=" * 60)
     print("TriRV C 编译器端到端验证")

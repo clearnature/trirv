@@ -453,5 +453,9 @@ L2 仍 46/28/0。0.1.33 再收 T4（位域/_BitInt 明确拒绝）、T5（语料
 `numw`，分发用 `load_imm128` 物化，禁止 `(int)` 窄化；修 2^31 编译
 失败（IMM7 overflow）与 2^63..2^64 静默不匹配。新套件
 `trirv_cc_case_const.py` 11/11、双列能力差异 `trirv_tcc_case_biglit.py` 5/5。
+0.1.39：数组尺寸 45-trit 解析 + 对象上限——维度只接受正整数字面量，
+单对象 ≤3^14=4,782,969 trytes，`ty_bytes` 逐维乘积检查；修 2^31/2^63
+静默小帧、2^64 误报 zero-size、3^45−1 运行期栈溢出。
+`trirv_cc_array_size.py` 17/17（含 typedef 数组）。
 详见 `docs/TCC-SECOND-COLUMN.md` 与 `docs/TCC-BACKEND-PLAN.md`。
 guest 二进制读顺延。

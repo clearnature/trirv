@@ -863,12 +863,34 @@ static int atk(TokKind k){ return cur()->kind==k; }
 static Token* take(){ return &TOKS[IPOS++]; }
 static Token* expect(const char*v){ if(!at(v)){ fprintf(stderr,"L%d: expect '%s' got '%s'\n",cur()->line,v,cur()->s); exit(1);} return take(); }
 static int accept(const char*v){ if(at(v)){IPOS++;return 1;} return 0; }
-/* 数组维度可能是数字 token（只有 num）也可能是符号 */
-static void dim_text(char*out,size_t cap){
+/* 数组维度：子集只接受正整数字面量（45-trit 全精度）。
+ * 上限 3^14=4782969 trytes：16MiB 栈的约 29%，给多对象留余量；
+ * 禁止 atoi/int 截断造成静默小帧。 */
+#define TRI_MAX_OBJ_BYTES 4782969
+static void tri_wide_dec(tri_wide v,char*out,size_t cap){
+    char tmp[64]; int n=0, neg=v<0;
+    tri_uw u = neg ? (tri_uw)(-(v+1)) + 1 : (tri_uw)v;
+    do { tmp[n++]=(char)('0'+(int)(u%10)); u/=10; } while(u);
+    if(neg) tmp[n++]='-';
+    if((size_t)n>=cap) n=(int)cap-1;
+    for(int i=0;i<n;i++) out[i]=tmp[n-1-i];
+    out[n]=0;
+}
+static void array_dim_text(char*out,size_t cap){
     Token*t=cur();
-    if(t->kind==TK_NUM) snprintf(out,cap,"%lld",t->num);
-    else snprintf(out,cap,"%s",t->s?t->s:"0");
+    if(t->kind!=TK_NUM){
+        fprintf(stderr,"L%d: array size must be a positive integer literal\n",t->line);
+        exit(1);
+    }
     take();
+    tri_wide v=t->numw;
+    if(v<=0 || v>TRI_MAX_OBJ_BYTES){
+        char vs[64]; tri_wide_dec(v,vs,sizeof(vs));
+        fprintf(stderr,"L%d: array size %s outside [1, %d]\n",
+                t->line,vs,TRI_MAX_OBJ_BYTES);
+        exit(1);
+    }
+    tri_wide_dec(v,out,cap);
 }
 
 
@@ -1372,7 +1394,7 @@ static Node* parse_decl(void){
         int had_empty=0;
         while(at("[")){
             take(); char cnt[32]=""; 
-            if(!at("]")) dim_text(cnt,sizeof(cnt)); else had_empty=1;  /* [] 空维度 */
+            if(!at("]")) array_dim_text(cnt,sizeof(cnt)); else had_empty=1;  /* [] 空维度 */
             expect("]");
             if(!strcmp(cnt,"0")){ if(!had_empty){ fprintf(stderr,  /* 0.1.1c F8e */
                 "zero-size array\n"); exit(1); } }
@@ -1657,7 +1679,7 @@ static void struct_def_semi(const char*name,int semi){
              * cur()->s 直取会得到 "char[(null)]"→bytes=0，审计侧案发点） */
             while(accept("[")){
                 char cnt[32]="";
-                if(!at("]")) dim_text(cnt,sizeof(cnt));
+                if(!at("]")) array_dim_text(cnt,sizeof(cnt));
                 expect("]");
                 char buf[96]; snprintf(buf,sizeof(buf),"%s[%s]",mty2,cnt);
                 mty2=strdup(buf);
@@ -1712,17 +1734,53 @@ static const char* pointee(const char*ty){
     buf[strlen(buf)-1]=0;
     return buf;
 }
-static int ty_bytes(const char*ty){
+/* 十进制串 → tri_wide；只接受纯数字（维度由 array_dim_text 校验生成）。
+ * 超 TRI_MAX_OBJ_BYTES 即视为非法，防 int 截断/乘积溢出。 */
+static int dec_tri(const char*p,tri_wide*out){
+    tri_wide v=0; const char*start=p;
+    if(!p||!*p) return 0;
+    for(;*p&&*p!=']';p++){
+        if(*p<'0'||*p>'9') return 0;
+        int d=*p-'0';
+        if(v > (TRI_MAX_OBJ_BYTES-d)/10) return 0;
+        v=v*10+d;
+    }
+    if(p==start) return 0;
+    *out=v; return 1;
+}
+static tri_wide ty_bytes_w(const char*ty,int*ok){
     if(!ty) return 9;
     if(is_ptr(ty)) return 9;
-    if(is_array(ty)){ char*el=array_elem(ty); int n=array_count(ty); return n*ty_bytes(el); }
+    if(is_array(ty)){
+        char*el=array_elem(ty);
+        const char*b=strchr(ty,'[');
+        tri_wide n=0;
+        if(!b || !dec_tri(b+1,&n) || n<=0 || n>TRI_MAX_OBJ_BYTES){
+            *ok=0; return 0;
+        }
+        tri_wide es=ty_bytes_w(el,ok);
+        if(!*ok || es<=0 || n > TRI_MAX_OBJ_BYTES/es){ *ok=0; return 0; }
+        return n*es;
+    }
     if(is_char_ty(ty)) return 1;
     if(!strcmp(ty,"__tint2")) return 4;    /* __tint2 = 4 tryte（C2 方案 A） */
     if(!strcmp(ty,"__tbool")) return 1;    /* __tbool = 1 tryte（批B） */
     /* __tint = 9 tryte（默认分支同 int） */
     StructDef*sd=struct_find(ty);
-    if(sd) return sd->size;
+    if(sd){
+        if(sd->size<0 || sd->size>TRI_MAX_OBJ_BYTES){ *ok=0; return 0; }
+        return sd->size;
+    }
     return 9;
+}
+static int ty_bytes(const char*ty){
+    int ok=1; tri_wide n=ty_bytes_w(ty,&ok);
+    if(!ok || n<0 || n>TRI_MAX_OBJ_BYTES){
+        fprintf(stderr,"object size exceeds limit %d (or invalid array dimension)\n",
+                TRI_MAX_OBJ_BYTES);
+        exit(1);
+    }
+    return (int)n;
 }
 static int ty_size(const char*ty,int *isarr){
     if(isarr) *isarr=is_array(ty)?1:0;
@@ -1927,11 +1985,15 @@ static void parse_program(void){
             if(getenv("TRV_TOP")) fprintf(stderr,"[alias] real='%s' nm='%s'\n",real,cur()->s);
             char*nm=take()->s;
             while(accept("[")){
-                Token*dim=take();
-                char buf[128];
-                snprintf(buf,sizeof(buf),"%s[%s]",real,dim->s);
-                real=strdup(buf);
+                /* 坑实录：TK_NUM 的 s 为 NULL，直取 dim->s 会生成
+                 * "int[(null)]"（typedef 数组静默 0 尺寸）。走统一
+                 * 维度通道：45-trit 字面量 + 上限校验。 */
+                char cnt[32]="";
+                if(!at("]")) array_dim_text(cnt,sizeof(cnt));
                 expect("]");
+                char buf[128];
+                snprintf(buf,sizeof(buf),"%s[%s]",real,cnt);
+                real=strdup(buf);
             }
             expect(";");
             GROW(TYPEDEFS,CAPTDEF,NTDEF,Typedef);
@@ -2043,7 +2105,7 @@ static void parse_program(void){
                 }
                 while(at("[")){
                     take(); char cnt[32]="";
-                    if(!at("]")) dim_text(cnt,sizeof(cnt));   /* 空维度 [] */
+                    if(!at("]")) array_dim_text(cnt,sizeof(cnt));   /* 空维度 [] */
                     expect("]");
                     char buf[256]; snprintf(buf,sizeof(buf),"%s[%s]",gty,cnt);
                     gty=strdup(buf);
@@ -2124,7 +2186,7 @@ static void parse_program(void){
                         }
                         while(at("[")){                   /* (*p)[N] 指向数组：维度不参与布局 */
                             take(); char cnt[32]="";
-                            if(!at("]")) dim_text(cnt,sizeof(cnt));
+                            if(!at("]")) array_dim_text(cnt,sizeof(cnt));
                             expect("]");
                         }
                         pt=strdup("int*");
@@ -2153,7 +2215,7 @@ static void parse_program(void){
                         char dims[128]=""; 
                         while(accept("[")){
                             char cnt[32]="";
-                            if(!at("]")) dim_text(cnt,sizeof(cnt));
+                            if(!at("]")) array_dim_text(cnt,sizeof(cnt));
                             expect("]");
                             char tmp[160]; snprintf(tmp,sizeof(tmp),"[%s]",cnt);
                             strncat(dims,tmp,sizeof(dims)-strlen(dims)-1);
