@@ -174,6 +174,19 @@ int sema_trailing_defaults_ok(Node *decl, int nargs) {
 }
 
 /* ---- check_args：bind 注记（N8 落点；0.1.6 P0 写 Node.bind）---- */
+/* 类值形参：用户拷贝构造/析构类暂不支持，拒绝静默 C 结构复制。
+ * exact support 需 callee pointer-arg + 局部 copy ctor + 参数 dtor。 */
+void sema_guard_value_class_param(Sema *S, CType *pty, const char *pn) {
+    if (!pty || pty->kind != TY_CLASS) return;
+    ClassInfo *ci = sema_find_class(S, pty->name);
+    if (!ci) return;
+    int user_copy = 0;
+    for (Node *c = ci->ctors; c; c = c->next)
+        if (sema_is_copy_ctor(c, ci->key)) { user_copy = 1; break; }
+    if (user_copy || ci->dtor)
+        sema_error("E0", "类值形参含用户拷贝构造/析构：按值语义暂不支持");
+}
+
 void sema_check_args(Sema *S, Node *args, Node *meth, Scope *sc,
                      int is_const) {
     Node *pp = meth->items;
@@ -186,6 +199,7 @@ void sema_check_args(Sema *S, Node *args, Node *meth, Scope *sc,
             else if (pty->pointee->is_const) a->bind = BIND_MAT;
             else sema_error("N8", "非 const 引用形参绑定临时量——C++ 法：非常量左值引用不延寿，保持拒绝");
         } else if (pty->kind == TY_CLASS) {
+            sema_guard_value_class_param(S, pty, pp->s);
             /* C 签名 struct T p 按值：实参传值，不再取址（test59） */
             a->bind = (at->kind == TY_REF || a->lval) ? BIND_VALUE : BIND_MAT;
         } else {

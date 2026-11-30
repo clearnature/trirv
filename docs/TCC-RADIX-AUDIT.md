@@ -104,7 +104,19 @@ struct TargetInfo {
 | P4 | 对象/链接 writer 接口 | ELF/TRV 双实现 |
 | P5 | 方言类型：`_TritInt(N)`/binary view 显式化 | 新语法/ABI/TDD |
 
-## 6. 当前结论
+## 6. 类按值语义（0.1.42）
+
+- C 签名 `struct T p` 的按值复制不调用用户 copy ctor，也没有参数作用域
+  dtor；探针 `take(T a)` 5 vs clang 50。
+- **0.1.42 守卫**：类值形参的类型含用户拷贝构造或析构 → Python/C sema
+  显式 `E0` 拒绝；普通类按值、普通 `T b=a` 拷贝初始化不受影响。
+- **exact support 设计**（后续）：callee 形参改指针
+  `struct T *__arg_p`，函数体建局部 `struct T p;`，按用户 copy ctor
+  或结构赋值初始化，并在所有出口调用 `T_dtor(&p)`；调用侧传地址；
+  原型/vtable 函数指针类型同步。**不采用 self-copy**（`T_ctor_copy(&p,&p)`）
+  因为对地址/身份敏感的 copy ctor 不精确。
+
+## 7. 当前结论
 
 - 死代码 bug：**适配层不变量丢失，已根修**；不是 TCC 架构缺陷，不是
   三进制不可支持。

@@ -1375,8 +1375,11 @@ class Sema:
                 e.sig = hits[0]
                 while len(e.args) < len(e.sig.params):
                     e.args.append(e.sig.defaults[len(e.args)])
-                for a in e.args:
+                for i, a in enumerate(e.args):
                     self.check_expr(a, sc, is_const)
+                    if i < len(e.sig.params):
+                        pty, pn = e.sig.params[i]
+                        self._guard_value_class_param(pty, pn)
                     a.bind = "value"
             e.ty, e.lval = tptr(tobj(ckey)), False
         elif isinstance(e, FreeCall):
@@ -1389,8 +1392,11 @@ class Sema:
                     raise SemaError("E0",
                                     f"{ckey} 显式构造：无/多 {len(e.args)} 参构造")
                 e.sig = hits[0]
-                for a in e.args:
+                for i, a in enumerate(e.args):
                     self.check_expr(a, sc, is_const)
+                    if i < len(e.sig.params):
+                        pty, pn = e.sig.params[i]
+                        self._guard_value_class_param(pty, pn)
                     a.bind = "value"
                 e.ty, e.lval = tobj(ckey), False
                 return e.ty
@@ -1643,6 +1649,21 @@ class Sema:
         e.ty, e.lval = node.ty, False
         return e.ty
 
+    def _guard_value_class_param(self, pty, pn):
+        """类值形参：用户拷贝构造/析构类暂不支持，拒绝静默 C 结构复制。
+        exact support 需 callee pointer-arg + 局部 copy ctor + 参数 dtor。"""
+        if getattr(pty, "kind", None) != "class":
+            return
+        info = self.classes.get(pty.name)
+        if info is None:
+            return
+        user_copy = any(_is_copy_ctor(c, pty.name)
+                        for c in (getattr(info, "ctors", None) or []))
+        if user_copy or getattr(info, "dtor", None) is not None:
+            raise SemaError(
+                "E0", f"类值形参 {pn}（{pty.name}）含用户拷贝构造/析构："
+                      f"按值语义暂不支持（拒绝静默 C 结构复制）")
+
     def check_args(self, args, meth, sc, is_const):
         """引用绑定规则（N8 落点）——注记 arg.bind 供 lower：
         ref  = REF 实参转发（不插 &）
@@ -1654,6 +1675,8 @@ class Sema:
             if i >= len(meth.params):
                 break
             (pty, _pn) = meth.params[i]
+            if pty.kind == "class":
+                self._guard_value_class_param(pty, _pn)
             if pty.kind == "ref":
                 if at.kind == "ref":
                     a.bind = "ref"

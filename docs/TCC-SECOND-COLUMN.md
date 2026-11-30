@@ -220,6 +220,17 @@ L6 64 例 0 REAL_DIFF；L7 57/57 一致。
 | 架构 | 新增 `docs/TCC-RADIX-AUDIT.md`：分类=适配层不变量丢失，非 TCC 原始架构/非三进制本身；给出 `TargetInfo` 中立化路线 |
 | 验收 | 全量门禁 **118/118（1072.6s）** |
 
+## 0.1.42 增量：类值形参语义守卫（拒绝静默 C 复制）
+
+| 检查 | 0.1.42 结果 |
+|---|---|
+| 问题 | `struct T p` 按值复制不调用用户 copy ctor、无参数 dtor（探针 5 vs clang 50） |
+| 守卫 | Python/C sema `check_args` + 显式构造/`new` 路径：类值形参的类型含用户拷贝构造或析构 → `E0` 明确拒绝 |
+| TDD | `tests/trirv_cpp_byvalue_guard.py` **4/4**：普通类按值 exit 7；用户 copy ctor / dtor 按值 Python+C 端口双拒绝；`T b=a` copy-init 仍 exit 50 |
+| 回归 | cpp e2e 161/161；cport e2e 57/0/33；L2 57/33/0；cport reject 90/90 |
+| 定位 | 这是**前端语义缺口**，不是 tri-tcc 后端；exact support 需 pointer-arg + 局部 copy ctor + 参数 dtor |
+| 验收 | 全量门禁 **119/119（1107.4s）** |
+
 ## 1. 验收证据（0.1.31 基线）
 
 | 检查 | 结果 |
@@ -335,10 +346,12 @@ C++ 前端子集边界（函数模板全特化、类模板偏特化、非类型�
 变参模板、constexpr、lambda、decltype、auto、模板递归、显式实例化、
 switch/enum/数组）实测 14/14 明确拒绝，无静默过收；仅诊断措辞偏通用。
 
-已知按值语义边界（0.1.40 L7 探针）：**带用户拷贝构造的类按值传参**
-仍是 C 结构复制，不调用用户 copy ctor（`take(T a)` 探针 5 vs clang 50）；
-类值形参作用域 dtor 也未建模。后续可在 callee prologue 插
-`T_ctor_copy(&p, &p)` 并对参数补 dtor；当前文档化，不作为已支持。
+已知按值语义边界（0.1.40 L7 探针）：**带用户拷贝构造/析构的类按值
+传参**不能走普通 C 结构复制（`take(T a)` 探针 5 vs clang 50；参数
+dtor 也未建模）。0.1.42 起前端**显式 E0 拒绝**，不再静默错值；
+普通类按值传参仍支持，普通拷贝初始化 `T b=a` 仍调用用户 copy ctor。
+exact support 需 callee pointer-arg + 局部 copy ctor + 参数 dtor，
+列为后续 ABI 级任务。
 
 已知**参考列偏差**（不以 trirv_cc 错值改 tcc 正确语义）：
 `big u` 直接除时 trirv_cc 忽略 `u`（tcc 给 C 正确无符号结果）；

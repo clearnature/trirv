@@ -28,8 +28,10 @@ CType *sema_check_freecall(Sema *S, Node *e, Scope *sc, int is_const) {
             if (nh != 1)
                 sema_error("E0", "显式构造：无/多匹配参构造");
             e->sig = hit;
-            for (Node *a = e->items; a; a = a->next) {
+            Node *pp = hit->items;
+            for (Node *a = e->items; a; a = a->next, pp = pp ? pp->next : NULL) {
                 sema_check_expr(S, a, sc, is_const);
+                if (pp) sema_guard_value_class_param(S, pp->ty, pp->s);
                 a->bind = BIND_VALUE;
             }
             sema_set_ty(e, ctype_class(ckey, 0)); e->lval = 0;

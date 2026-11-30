@@ -221,8 +221,10 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
         if (hit) {
             e->sig = hit;
             sema_fill_defaults(e, hit);             /* 0.1.6 P0：默认补全 */
-            for (Node *a = e->items; a; a = a->next) {
+            Node *pp = hit->items;
+            for (Node *a = e->items; a; a = a->next, pp = pp ? pp->next : NULL) {
                 sema_check_expr(S, a, sc, is_const);
+                if (pp) sema_guard_value_class_param(S, pp->ty, pp->s);
                 a->bind = BIND_VALUE;
             }
         }

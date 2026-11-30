@@ -101,6 +101,7 @@ void sema_rewrite_this(Sema *S, Node *body, const char *cls_key);
 Scope *sema_scope_new(Scope *parent);
 int sema_class_size(Sema *S, const char *ckey);            /* tryte 单位（G2） */
 int sema_is_copy_ctor(Node *ctor, const char *ckey);       /* 单参 const Own& */
+void sema_guard_value_class_param(Sema *S, CType *pty, const char *pn);
 /* 0.1.8 动态容器 */
 void sema_ptrs_push(void ***arr, int *n, int *cap, void *item);
 void sema_mem_push(ClassInfo *ci, const char *name, CType *ty, int acc);

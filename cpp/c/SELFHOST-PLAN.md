@@ -392,8 +392,9 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   补上游 `greloca` 的 `nocode_wanted` 守卫；TDD
   `trirv_tcc_deadcode.py` 5/5。架构审计见
   `docs/TCC-RADIX-AUDIT.md`。
-- 已知按值语义边界：带用户拷贝构造的类按值传参仍走 C 结构复制，
-  不调用用户 copy ctor（探针 5 vs clang 50）；类值形参 dtor 未建模。
+- 按值语义边界：带用户拷贝构造/析构的类按值传参 0.1.42 起显式
+  E0 拒绝（不再静默 C 结构复制）；普通类按值/普通拷贝初始化仍支持。
+  exact support 需 callee pointer-arg + 局部 copy ctor + 参数 dtor。
 - 验收：全量门禁 **117/117（1105.3s）**；strict 0 未分类差异；
   L6 64 例 0 REAL_DIFF；L7 57/57。
 
