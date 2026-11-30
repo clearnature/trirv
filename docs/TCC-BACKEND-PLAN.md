@@ -56,35 +56,150 @@ TriRV VM（45-trit 字 = 9 tryte；Little-endian tryte 地址）
 | B5 | 静态函数前向声明未解析 | 最小复现 unresolved | 链接器 UNDEF 快照按名找定义 | 复现编译通过 |
 | B6 | 大帧偏移 >±1093 | −1156 断言 | 物化 s0+off / prologue 20 槽 | tricpp 大函数编译通过 |
 
-## 4. TDD 原子任务（未完成项）
+## 4. TDD 原子任务
+
+> **0.1.32（2026-11-30）已交付 T1/T2/T3 + T-FUZZ**；T4/T5/T6 仍待。
+> 交付证据：`tests/trirv_tcc_abi_e2e.py` 27/27、差分模糊
+> `tests/trirv_tcc_abi_fuzz.py` 64 例（本地 100+100 例）0 分歧、
+> tricpp 第二列 L2 46/28/0、tri-tcc e2e 376/0。
 
 > 规则：每个任务先写**会红的差分/探针**，再实现，最后第二列套件绿；
 > 一个任务一个可回滚提交。测试统一进
 > `tests/trirv_selfhost_l2_tcc.py` 或独立 `tests/trirv_tcc_*.py`。
 
-### T1 struct 按值传参与返回（P0）
+### 目标调用 ABI（T1/T2 共同地基，对齐 trirv_cc）
 
-- 红测试：`struct P { int x, y; }; int sum(struct P p);`
-  两列编译并运行，exit 必须一致；另测返回 struct。
-- 实现：`gfunc_prolog` 的 struct 形参按 9-tryte 槽拷贝/取址；
-  `gfunc_sret` 与调用方隐藏指针；返回值 >9 tryte 走 sret。
-- 验收：第二列套件新增 struct 正例 ≥4；trirv_cc 列同例一致。
+| 项 | 规格 |
+|---|---|
+| 参数槽 | 一律 9 tryte；实参按声明顺序，槽地址递增 |
+| 寄存器 | a0–a7 = x10–x17；x31(t6) = 参数块基址 |
+| 隐藏 sret | 返回类型为 struct（**任意大小**）时，调用方在帧内分配返回缓冲，a0=缓冲地址；显式参数从 a1 起 |
+| struct 实参 | 传**源地址**（一个槽）；被调方入口按 `type_size` 逐 9-tryte 字拷入本地副本，之后是普通 struct 局部变量（修改隔离） |
+| 溢出实参 | 第 9 个及以后（含 sret 占位后的第 8 个显式实参）放调用方参数块；**块内索引 = 显式实参 0-based 序号**（不含隐藏 sret），t6=块基址 |
+| 变参 | 调用方总建参数块（含全部实参）并置 t6；被调方 `va_start` 令 `ap = t6 + nfixed*9`；`va_arg` 取后 `ap += 9`（与 trirv_cc 同向） |
+| 调用方块位置 | 调用前 `sp -= block_bytes`，块在 `[sp, sp+block_bytes)`；被调方帧在其下方，不会覆盖；调用后 `sp += block_bytes` |
+| 返回 struct | 被调方 `return` 把值逐字拷到 `*(func_vc)`（a0 隐藏指针）；`gfunc_sret` 对 TRIRV 的 struct 一律返回 0 |
 
-### T2 栈实参 >8（P0）
+### T1 struct 按值传参与返回（P0，✅ 0.1.32）
 
-- 红测试：9/10 个整型实参函数，第二列当前报
-  `TriRV spike: stack args (>8)`。
-- 实现：调用方在 sp 上分配 (n-8)×9 槽并写入；被调方 prologue 从
-  `s0+18+...` 读入参；与 varargs spill 区不重叠。
-- 验收：9/10/16 实参用例两列 exit 与返回值一致。
+- 红测试（先红）：
+  1. `struct P{int x;}; int bump(struct P p){p.x+=100;return p.x;}`
+     → `s.x` 修改隔离（trirv_cc 契约 177）；
+  2. `struct P mk(int,int)` sret 返回 + `s.x/ s.y` 读取；
+  3. 参数+返回组合 `add(p,q)`；
+  4. 含 char 成员整块拷贝；
+  5. `f().x` 链式成员访问。
+- 原子步骤：
+  - **T1a 拷贝原语**：`tri-gen.c` 增加 `tri_copy_words(dst,src,bytes)`；
+    `store()` 的 `VT_STRUCT` 分支改为整块拷贝（src/dst 都取地址）。
+  - **T1b struct 形参**：`gfunc_prolog` 分配 `type_size` 的本地副本
+    （`loc -= round9(size)`），从 aN 或 t6 块槽取源地址，逐字拷入；
+    `gfunc_set_param(sym, param_addr, 0)`（类型仍是 struct）。
+  - **T1c sret 切换**：`gfunc_sret` 对 TRIRV 返回 0（所有 struct 返回
+    走隐藏 a0）；确认 `func_vc` 槽与 `gfunc_return` 的 `vstore` 走
+    T1a 拷贝。
+  - **T1d 调用点**：`gfunc_call` 对 struct 实参 `gaddrof()` 后按指针
+    装载；隐藏 sret 指针由 tccgen 作为 arg0 传入，占 a0。
+- 验收：上述 5 例 tri-tcc 与 trirv_cc exit/输出一致；struct 尺寸
+  `{char}=9/{char,int}=18` 两列一致。
 
-### T3 45-trit 字面量全域（P1）
+### T2 栈实参 >8 与变参参数块（P0，✅ 0.1.32）
 
-- 红测试：`long x = 2954312706550833698642;`（3^45−1 附近）与
-  中间值，编译期常量与运行期打印一致。
-- 实现：tcc `CValue` 增加 45-trit 通道（或复用 trirv_cc 的
-  `__tri_lit` 词法/编码路径）；常量折叠不得经 64-bit 截断。
-- 验收：边界字面量探针两列逐字节/逐值一致。
+- 红测试（先红，当前 `TriRV spike: stack args (>8)`）：
+  1. 9/10/12 个 int 实参求和/混合；
+  2. 8 参数仍走寄存器；
+  3. `sret+9 参数`（隐藏 a0 后只剩 7 个寄存器）；
+  4. `struct 按值 + 9 参数` 混合；
+  5. 变参 10 个实参 `sum(n,...)` 与 `printf` 9 参数。
+- 原子步骤：
+  - **T2a 调用方块**：`gfunc_call` 检测
+    `need_block = 变参 || 显式参数数 > (8-abase)`；`sp -= block_bytes`
+    （大块用 `tri_load_imm_hw` 物化），逐实参求值后存块槽；
+    前 nreg 个再从块装 a0..；`t6=sp`；调用后恢复 sp。
+  - **T2b 被调方溢出参数**：`gfunc_prolog` 对显式参数 i 若
+    `i+abase >= 8`，从 `t6 + i*9` 取槽（大偏移物化）；
+    标量存本地、struct 取址后拷贝。
+  - **T2c 变参对齐**：删除 callee 寄存器 spill；prologue 把
+    `t6 + nfixed*9` 存入 va_list 隐藏槽；`gen_va_start` 读取该槽；
+    `gen_va_arg` 改为 `ap += 9`（对齐 trirv_cc 的块内正向）。
+  - **T2d 回归**：tricpp 全语料（printf/varargs 重度使用）46/28/0 不回归。
+- 验收：上述 5 组用例 tri-tcc 与 trirv_cc exit/输出一致；L2 第二列保持
+  46/28/0。
+
+### T3 45-trit 字面量全域（P1，✅ 0.1.32）
+
+> 方言口径：字面量按 **45-trit 字**解释（raw 0..3^45−1）；有符号
+> 解释为三补码（3^45−1 = −1）。这与 trirv_cc 一致：`x=3^45−1` 后
+> `x/1e21` 为 0（−1/正数），不是数学正数除法。
+
+- 红测试（先红）：
+  1. `long x = 2954312706550833698642;`（=3^45−1）与
+     `x == 2954312706550833698642`、`x/1e21`、`x > 3^44`；
+  2. 中间值 `1477156353275416849321`（(3^45−1)/2）与 `+1` 回绕；
+  3. 十/十六进制、U/L/LL 后缀；`3^45` 与更大字面量**必须拒绝**；
+  4. 常量折叠与运行期一致（`return 3^45-1 + 1;`）；
+  5. 全局/局部初始化、函数实参、比较。
+- 原子步骤：
+  - **T3a 词法**：`parse_number` 用 `unsigned __int128` 累加；超过
+    3^45−1 报错；值 ≤2^64 走原路径，超 2^64 存入 `tri_big_lits[]`
+    侧表并产 `TOK_CBIG`（索引在 `tokc.i`）。
+  - **T3b SValue 通道**：新增 `VT_BIGLIT` 标志；`primary()` 生成
+    `VT_CONST|VT_BIGLIT`、`c.i=idx`、类型按后缀（默认 9-tryte）。
+  - **T3c 物化**：`load()` 遇 `VT_BIGLIT` 用 `tri_load_imm_hw`
+    装载 128-bit 值；`gen_opil` 的常量融合对 BIGLIT 禁用。
+  - **T3d 折叠**：`gen_opic` 对含 BIGLIT 的操作数取全 128-bit raw 值，
+    按 45-trit `+ - * / % << >> & | ^` 与比较折叠；结果 <2^63 落普通
+    常量，否则新建 BIGLIT；除零/越界诚实报错。
+  - **T3e 转换/上下文**：cast 到窄类型先按 45-trit 语义截断；常量
+    上下文（数组长度/枚举）超出 32-bit 时明确报错，不静默截断。
+- 验收：边界探针两列一致；超域字面量两列都拒绝（类/码一致）。
+
+### T-FUZZ 差分模糊（T1/T2/T3 共用，P0，✅ 0.1.32）
+
+- 生成器 `tools/fuzz_tcc_abi.py`：
+  1. 随机参数个数 0..16、随机 int 值（含负/边界）、随机 struct
+     1..4 字段，随机按值/返回组合；
+  2. 随机 45-trit 字面量与 `+ - * / % == != < > << >> & | ^` 组合
+     （含 3^45−1、(3^45−1)/2、超域拒绝样本）；
+  3. 同一源交 **tri-tcc 与 trirv_cc** 编译，双 VM 运行，比较 exit/
+     stdout；分歧即最小化落盘。
+- 入册：确定性 seed=0，N≥64；ASAN 不适用（生成器 Python），
+  编译产物异常/超时计入 FAIL。
+- 验收：N=200（本地）+N=64（门禁）0 分歧；任何分歧先修根因，
+  不改期望。
+
+### 0.1.32 交付记录与已知边界
+
+- **T1**：`gfunc_prolog` 对 struct 形参分配 9-圆整本地副本并从 aN/t6 块
+  槽取源地址拷贝（`tri_copy_s0`）；`gfunc_sret` 对全部 struct 返回 0，
+  隐藏 a0 指向调用方返回缓冲；struct 实参 `gaddrof` 传地址。
+  验收：修改隔离/返回/参数+返回/含 char 整块拷贝/f().x 链式/
+  返回再传参，两列 exit/输出一致。
+- **T2**：调用方 `need_block = 变参 || 显式参数数 > 8-abase`，
+  `sp -= block_bytes` 建参数块、t6=块基址、前 nreg 装 a/fa；
+  被调方溢出参数从 **t6 块**读取（坑：曾误用下移后的 sp）；
+  变参删除 callee spill，`va_start` 加载“t6+nfixed*9”指针槽，
+  `va_arg` 正向 +9。验收：9/10/12 参数、sret+9、struct+9、
+  变参 10、printf 9 参数全绿；tricpp L2 46/28/0 不回归。
+- **T3**：词法用 `unsigned __int128` 累加，>3^45−1 拒绝；
+  >2^64 值进侧表并产 `TOK_CBIG`（`VT_BIGLIT`），`load()` 用
+  `tri_load_imm_hw` 物化；含 BIGLIT 的 `gen_opic` 关闭 64-bit 折叠、
+  交 45-trit 运行时；`gen_cast` 处理 char 截断；`init_putv` 支持
+  全局/static 9-tryte 初始化；`expr_const64` 对 BIGLIT 明确拒绝
+  （数组长度/case/enum 不做静默截断）。BIGLIT 类型用 9-tryte
+  `VT_INT`，保证同宽 usual conversions（unsigned 比较/除法）。
+- **T-FUZZ**：随机 1..16 参数、1..4 字段 struct 按值/返回/sret+
+  9 参数、随机 45-trit 字面量算术/比较、10% 超域拒绝样本；
+  同一源 tri-tcc/trirv_cc 双编译双 VM 比较 exit/stdout。
+- **已知边界（不阻塞 cpp 第二列）**：
+  1. `(double)big` 大字面量→浮点转换明确报错；
+  2. 大字面量 case/enum/数组长度明确拒绝（trirv_cc 的 enum/case
+     现有静默 0/IMM7 溢出属主路线待修，不以它为准）；
+  3. 参考列 trirv_cc 两处已知偏差：`big u` 直接除（忽略 u 后缀，
+     tcc 给 C 正确的无符号结果）、`(char)big` 走 8-bit（tcc 按
+     ABI mod-243 给 242）；差分测试不把这些当 tcc 失败；
+  4. 尚未做 BIGLIT 的 128-bit 常量折叠（运行时语义正确；常量上下文
+     明确拒绝）。
 
 ### T4 bitfield / _BitInt 容器（P2）
 

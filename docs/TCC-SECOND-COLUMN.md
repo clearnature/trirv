@@ -1,16 +1,29 @@
 # L1′ 第二列：tri-tcc 构建 tricpp（语义可用）
 
-> 2026-11-30（0.1.31 更新）。目标：`cpp/c/*.c` + guest 运行库 → tri-tcc → TRV，
+> 2026-11-30（0.1.32 更新）。目标：`cpp/c/*.c` + guest 运行库 → tri-tcc → TRV，
 > 在 VM 上跑全语料，作为 trirv_cc 主路线之外的第二编译器交叉验证列。
 > 结论：**第二列语义可用**——46 正例与 Python 原型逐字节恒等、28 反例
 > 类/码一致；ABI 尺寸与 trirv_cc 逐项对齐。0.1.30 的「编译可达、语义
-> 阻塞」已由两项后端根修与 short 数据模型收口关闭。
+> 阻塞」已由两项后端根修与 short 数据模型收口关闭；0.1.32 进一步关闭
+> 通用 C 后端的 T1 struct/sret、T2 >8 参数/变参参数块、T3 45-trit 字面量。
 
-## 1. 验收证据（0.1.31）
+## 0.1.32 增量：通用 C 后端三个 spike 面关闭
+
+| 检查 | 0.1.32 结果 |
+|---|---|
+| T1 struct | 按值传参隔离、sret 返回、参数+返回、含 char 拷贝、f().x 链式全过 |
+| T2 栈参数/变参 | 9/10/12 参数、sret+9、struct+9、变参 10、printf 9 参数全过；L2 46/28/0 不回归 |
+| T3 45-trit 字面量 | 3^45−1、有符号上限回绕、除/模/比较、十六进制、全局/static 初始化全过；>3^45 拒绝 |
+| 专用套件 | `tests/trirv_tcc_abi_e2e.py` **27/27** |
+| 差分模糊 | `tests/trirv_tcc_abi_fuzz.py` 64 例（本地 100+100 例）**0 分歧** |
+| tricpp 构建 | **234,119 B**（T1/T2/T3 后；0.1.31 为 223,035 B） |
+| tri-tcc e2e | **376 PASS / 0 FAIL / 196 用例** |
+
+## 1. 验收证据（0.1.31 基线）
 
 | 检查 | 结果 |
 |---|---|
-| 构建 | **BUILD OK，223,035 B**（37 个 cpp/c/*.c + 4 个运行库/shim） |
+| 构建 | **BUILD OK，223,035 B**（37 个 cpp/c/*.c + 4 个运行库/shim；0.1.32 为 234,119 B） |
 | `--version` | `tricpp 0.1.9`（0.1.30 为空串） |
 | `selftest-types` | `types 自检：7 PASS / 0 FAIL`（0.1.30 计数乱码） |
 | `selftest-units` | `units: 15 PASS / 0 FAIL`（0.1.30 多项 FAIL） |
@@ -96,18 +109,21 @@ tinycc/trirv-tcc -nostdlib -DNULL=0 -Dsize_t=unsigned -Dbool=int \
   cpp/c/port_tcc/syscall_shim.c -o tmp/tcc_column/tricpp_tcc.trv
 ```
 
-## 4. 剩余边界（第二列通用化前必须补）
+## 4. 剩余边界（0.1.32 后更新）
 
-当前 cpp 前端语料不触发以下路径；它们仍是 tri-tcc 的 spike 面，
-已在 `docs/TCC-BACKEND-PLAN.md` 列为原子任务：
+T1/T2/T3 已在 0.1.32 关闭（证据见 §0.1.32）。仍待：
 
-1. **struct 按值传参 / 返回**：`gfunc_prolog` 对 struct 形参仍
-   `tcc_error`；sret 面未验证。
-2. **栈实参 >8**：调用约定只覆盖 a0..a7；第 9 个及以后实参仍是
-   spike。当前 cpp/c 与语料最大 8 实参。
-3. **>2^64 的 45-trit 字面量**：tcc 内部 `CValue` 为 64-bit 承载，
-   3^45 全域字面量需要专用通道（trirv_cc 已有 `__tri_lit` 类机制）。
-4. **bitfield / _BitInt 容器**：不随 short 提升路径改变，属独立语义面。
+1. **bitfield / _BitInt 容器**：三进制位宽口径未改；`_BitInt` 容器
+   仍按上游二进制位假设（T4）。
+2. **大字面量的常量上下文**：数组长度/case/enum 遇 >2^64 字面量
+   明确拒绝（不做静默截断）；128-bit 常量折叠未做（运行时语义正确）。
+3. **大字面量→浮点转换**：明确拒绝（`(double)big`）。
+4. **第二列 hermetic**（T6）与语料扩容（T5）未做。
 
-这些边界不影响「cpp 前端第二列」验收；但若宣称 tri-tcc 是通用
-TriRV C 编译器，必须先逐项关闭并补差分测试。
+已知**参考列偏差**（不以 trirv_cc 错值改 tcc 正确语义）：
+`big u` 直接除时 trirv_cc 忽略 `u`（tcc 给 C 正确无符号结果）；
+`(char)big` trirv_cc 走 8-bit（tcc 按 ABI mod-243 给 242）；
+大字面量 `case`/`enum` trirv_cc 现有 IMM7 溢出/静默 0。
+
+这些边界不影响「cpp 前端第二列」验收；通用 TriRV C 编译器还差
+T4/T5/T6（见 `docs/TCC-BACKEND-PLAN.md`）。

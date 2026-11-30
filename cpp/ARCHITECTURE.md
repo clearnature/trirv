@@ -431,7 +431,11 @@ C 语料各产 .trvo 逐字节比较）挖出两类静默错码并根修：
 trirv_cc 逐项一致；**L2 46 正例逐字节恒等 / 28 反例类码一致 / 0 FAIL**。
 根因修复：9-tryte varargs 内建（gen_va_start/va_arg + 序言 spill）、
 `VT_LLOCAL` 恰好一次取址（原双 LW 导致指针成员多解一层）、
-源码级 short→int。套件 `tests/trirv_selfhost_l2_tcc.py`；
-架构与剩余 spike（struct 传参、>8 栈实参、>2^64 字面量）见
-`docs/TCC-SECOND-COLUMN.md` 与 `docs/TCC-BACKEND-PLAN.md`。guest
-二进制读顺延。
+源码级 short→int。套件 `tests/trirv_selfhost_l2_tcc.py`。
+**0.1.32 通用后端三个 spike 面关闭**：T1 struct 按值传参/sret、
+T2 >8 栈参数与变参参数块（t6）、T3 45-trit 字面量（侧表+VT_BIGLIT+
+运行时物化，超域/常量上下文明确拒绝）；`tests/trirv_tcc_abi_e2e.py`
+27/27、差分模糊 64 例（本地 100+100）0 分歧；tricpp 234,119 B，
+L2 仍 46/28/0。剩余 T4 bitfield/_BitInt、T5 语料扩容、T6 hermetic
+见 `docs/TCC-SECOND-COLUMN.md` 与 `docs/TCC-BACKEND-PLAN.md`。
+guest 二进制读顺延。

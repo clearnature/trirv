@@ -158,6 +158,8 @@ SUITES = [
     ("trirv_float_libc_e2e.py",   "浮点 libc 五函数（P4）",    False, None),
     ("trirv_undeclared_e2e.py",   "未声明标识符诚实报错 12 项", False, None),
     ("trirv_tri_tcc_e2e.py",      "tri-tcc 后端 88 例双 VM",  False, None),
+    ("trirv_tcc_abi_e2e.py",      "tri-tcc ABI T1/T2/T3 27 项", False, None),
+    ("trirv_tcc_abi_fuzz.py",     "tri-tcc ABI 差分模糊 64 例", True, None),
     ("trirv_tri_musl_e2e.py",     "musl→tri-tcc 多TU 3 组 30 断言", False, None),
     ("trirv_difftest_tcc.py",     "双工具链差分 22 组四路一致", False, None),
     ("trirv_tri_isa_guard.py",    "T-1.8 ISA 一致性守卫",      False, None),

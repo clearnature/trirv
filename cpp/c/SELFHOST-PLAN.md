@@ -244,6 +244,26 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   struct 按值传参、>8 栈实参仍是 tri-tcc spike；45-trit 字面量 >2^64
   的 tcc CValue 承载面未覆盖。详见 `docs/TCC-BACKEND-PLAN.md`。
 
+### 0.1.32 tri-tcc 后端专项——T1/T2/T3 关闭（✅ 2026-11-30）
+- **T1 struct**：按值传参 = 传源地址、被调方拷入 9-圆整本地副本
+  （`tri_copy_s0`）；所有 struct 返回走隐藏 a0（`gfunc_sret` 返回 0），
+  tccgen 的 struct 返回/赋值经 `memmove` 整块拷贝。
+- **T2 栈参数/变参**：调用方在 sp 下建参数块、t6=块基址，
+  `need_block = 变参 || 显式参数数 > 8-abase`；被调方溢出参数从
+  **t6 块**读（坑：曾误用下移后的 sp）；变参删除 callee spill，
+  `va_start` 加载 `t6+nfixed*9` 指针槽，`va_arg` 正向 +9。
+- **T3 45-trit 字面量**：`unsigned __int128` 词法累加（>3^45−1 拒绝）；
+  >2^64 入侧表 + `TOK_CBIG`/`VT_BIGLIT`；`load()` 物化 raw 字；
+  含 BIGLIT 关闭 64-bit 折叠交 45-trit 运行时；`init_putv` 支持
+  全局/static；`expr_const64` 对 BIGLIT 明确拒绝；类型用 9-tryte
+  `VT_INT` 保证同宽 usual conversions。
+- **验收**：`tests/trirv_tcc_abi_e2e.py` **27/27**；差分模糊
+  `tests/trirv_tcc_abi_fuzz.py` 64 例（本地 100+100 例）0 分歧；
+  tricpp 第二列 **46/28/0**、构建 234,119 B；tricpp e2e 153/153；
+  tri-tcc e2e 376/0。
+- **剩余**：T4 bitfield/_BitInt、T5 语料扩容、T6 第二列 hermetic；
+  大字面量常量上下文/浮点转换明确拒绝（见 TCC-BACKEND-PLAN）。
+
 ## 5. 原子任务分解（0.1.14–0.1.20，可执行粒度）
 
 > 每个任务=一个可提交单元：红测试先行 → 实现 → 该套件绿 →

@@ -54,7 +54,7 @@ ST_DATA int NTP;
 """
 
 REGS = ["ZERO", "RA", "SP", "GP", "TP", "T0", "T1", "T2", "S0", "S1",
-        "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7"]
+        "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "T6"]
 
 
 def opcode_c(name):
@@ -104,7 +104,7 @@ def generate():
         num = isa.NREG and {"ZERO": 0, "RA": 1, "SP": 2, "GP": 3, "TP": 4,
                             "T0": 5, "T1": 6, "T2": 7, "S0": 8, "S1": 9,
                             "A0": 10, "A1": 11, "A2": 12, "A3": 13, "A4": 14,
-                            "A5": 15, "A6": 16, "A7": 17}[r]
+                            "A5": 15, "A6": 16, "A7": 17, "T6": 31}[r]
         A("#define TRI_%s %du" % (r, num))
     A("")
     L.extend(FIXED_TAIL.rstrip("\n").split("\n"))
