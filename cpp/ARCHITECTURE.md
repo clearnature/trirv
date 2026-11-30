@@ -424,5 +424,8 @@ C 语料各产 .trvo 逐字节比较）挖出两类静默错码并根修：
 8/8、语料差分 600 例 0 差异/0 错误、malloc e2e 16/16。
 **0.1.29 hermetic**：自举编译器重建运行库 `.trvo`（stage0≡stage1≡stage2h
 逐字节），stage2h 再编自身得 stage3h；self2h≡self3h（343566 B）+
-样例/拒绝 PASS——从 stage1 起不再用宿主编译器。tri-tcc 第二列、
-guest 二进制读顺延。
+样例/拒绝 PASS——从 stage1 起不再用宿主编译器。
+**L1′ 第二列**：tri-tcc 已能编出 tricpp（222,543 B；tinycc 553b9d26
+修 VT_LLOCAL/大帧/静态前向），但 varargs spike 桩 + int/long 32 位
+使产物语义无效（L2 0/3）——维持“编译可达、语义阻塞”，详见
+`docs/TCC-SECOND-COLUMN.md`。guest 二进制读顺延。

@@ -130,9 +130,12 @@ void l_emit_thunks(Sema *S, Node *cd, Scope *root) {
             char *ret = l_render_ret(m->ty);
             const char *kw = (m->ty && m->ty->kind == TY_VOID)
                 ? "" : "return ";
-            lo_emit_unit(lo_printf(
-                "%s %s_th%d_%s(%s) { %s%s(%s); }", ret, cname, i, slot,
-                params, kw, m->mname ? m->mname : m->s, args));
+            /* tri-tcc 第二列上限：单调用 ≤8 实参（拆头/尾再拼接，输出同字节） */
+            char *head = lo_printf("%s %s_th%d_%s(%s", ret, cname, i, slot,
+                                   params);
+            char *tail = lo_printf(") { %s%s(%s); }", kw,
+                                   m->mname ? m->mname : m->s, args);
+            lo_emit_unit(lo_printf("%s%s", head, tail));
         }
     }
 }

@@ -75,12 +75,16 @@ static void ind(int d) { for (int i = 0; i < d; i++) printf("  "); }
 static void dump_expr(Node *e, int d) {
     if (!e) { head("E nil\n", NULL, d); return; }
     head("E", e, d);
-    printf(" e%d ty=%s lv=%d rk=%c own=%s bd=%c sg=%s sgo=%s rb=%d ub=%d "
-           "dc=%d cn=%s ti=%d:%s call=%d", (int)e->k, ty_s(e->sty), e->lval,
-           rk_c(e->ref_kind), e->owner ? e->owner : "-", bind_c(e->bind),
+    /* tri-tcc 第二列上限：单调用 ≤8 实参（其 spike 不支持栈实参）。
+     * 拆三段输出；合并后的字节流与单次 printf 完全一致。 */
+    printf(" e%d ty=%s lv=%d rk=%c own=%s bd=%c", (int)e->k, ty_s(e->sty),
+           e->lval, rk_c(e->ref_kind), e->owner ? e->owner : "-",
+           bind_c(e->bind));
+    printf(" sg=%s sgo=%s rb=%d ub=%d",
            (e->sig && e->sig->k != NK_CTOR && e->sig->s) ? e->sig->s : "-",
-           e->sig_owner ? e->sig_owner : "-", e->recv_base, e->up_base,
-           e->dc_kind, e->cname ? e->cname : "-",
+           e->sig_owner ? e->sig_owner : "-", e->recv_base, e->up_base);
+    printf(" dc=%d cn=%s ti=%d:%s call=%d", e->dc_kind,
+           e->cname ? e->cname : "-",
            (e->k == NK_FREECALL && e->s && !strcmp(e->s, "typeid"))
                ? (e->ti_kind ? 2 : 1) : 0,
            e->ti_class ? e->ti_class : "-", e->call ? 1 : 0);

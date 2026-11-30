@@ -19,7 +19,7 @@
 |---|---|---|
 | L0 宿主构建 | gcc/clang 构建 tricpp，产物 C 交 trirv_cc | ✅ 0.1.12 |
 | L1 主路线 | **trirv_cc + trirv_libc/stdio** 把 tricpp 编成 TRV | ✅ 0.1.18（tricpp.trv **62,459 指令**；`--version`=tricpp 0.1.9；types 7/0、units 15/0） |
-| L1′ 对照路线 | tri-tcc + musl 编 tricpp（第二编译器交叉验证） | ❌ 顺延（第二列，不阻塞主路线） |
+| L1′ 对照路线 | tri-tcc + musl 编 tricpp（第二编译器交叉验证） | ⚠ 编译可达、语义阻塞（tri-tcc varargs spike / 32-bit 模型）— `docs/TCC-SECOND-COLUMN.md` |
 | L2 自译校验 | VM 上的 tricpp 转译 46 语料，产物与 L0 逐字节恒等 | ✅ 0.1.19（**46 正例逐字节恒等 / 28 反例类码一致 / 0 FAIL**） |
 | L3 C 编译器自举 | **trirv_cc 自编译**（tricpp 是 C++ 前端，不能编 C 自身；L2 即 cpp 前端自举完成） | ✅ 0.1.20（stage1 与宿主一致；0.1.21 起 **stage1≡stage2 固定点 343566 B / 77427 指令**） |
 
@@ -201,6 +201,20 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   逐字节一致（343566 B）**；样例/拒绝 PASS。
 - 口径：stage0（宿主 gcc）仍是种子；hermetic 指**从 stage1 起不再用
   宿主编译器**，编译器源码与运行库都由自举编译器重建。
+
+### 0.1.30 L1′ 第二列前置攻坚——tri-tcc 编译可达、语义阻塞
+- tri-tcc 后端/链接修复（tinycc 仓 branch trirv，`553b9d26`）：
+  `VT_LLOCAL`（栈槽存指针）、大帧偏移（>±1093 物化）、静态函数
+  前向声明符号解析（UNDEF 快照回退按名找定义）。
+- 适配层：`cpp/c/port_tcc/`（tcc 头包装 + `__tri_syscall` shim）；
+  两处 >8 实参调用拆为 ≤8（语义不变）；构建宏对齐 trirv_cc 预定义。
+- **编译可达**：37 cpp/c + 运行库 → TRV **222,543 B / 51,417 指令**。
+- **语义阻塞**：`--version` 版本串空、selftest 计数乱码、L2 样例 0/3；
+  根因 = tri-tcc varargs 仍 spike 桩（`gen_va_start`）+ int/long 32 位
+  vs trirv_cc 45-trit。不得以“编译成功”宣称第二列完成。
+- 主路线对照：L2 46/28/0、cpp e2e 153/153、lower 46/0/28 全绿。
+- 第二列需 tri-tcc 后端专项（9-tryte varargs + 整数模型 + struct 传参）；
+  在此之前维持“编译可达、语义阻塞”。复现：`tools/selfhost_tcc_column.py`。
 
 ## 5. 原子任务分解（0.1.14–0.1.20，可执行粒度）
 
