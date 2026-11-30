@@ -1,30 +1,92 @@
-# L1′ 第二列：tri-tcc 构建 tricpp（编译可达，语义阻塞）
+# L1′ 第二列：tri-tcc 构建 tricpp（语义可用）
 
-> 2026-11-30。目标：`cpp/c/*.c` + guest 运行库 → tri-tcc → TRV，
-> 在 VM 上跑 46 语料，作为 trirv_cc 主路线之外的第二编译器对照。
-> 结论：**编译链路已打通，但产物语义不可用**；第二列不能作为差分列，
-> 需 tri-tcc 后端专项（varargs + 45-trit 整数模型）。主路线不受影响。
+> 2026-11-30（0.1.31 更新）。目标：`cpp/c/*.c` + guest 运行库 → tri-tcc → TRV，
+> 在 VM 上跑全语料，作为 trirv_cc 主路线之外的第二编译器交叉验证列。
+> 结论：**第二列语义可用**——46 正例与 Python 原型逐字节恒等、28 反例
+> 类/码一致；ABI 尺寸与 trirv_cc 逐项对齐。0.1.30 的「编译可达、语义
+> 阻塞」已由两项后端根修与 short 数据模型收口关闭。
 
-## 1. 已打通的链路
+## 1. 验收证据（0.1.31）
 
-- tri-tcc 仓（branch `trirv`）提交 `553b9d26`，修三处后端/链接缺口：
-  1. `tri_addr_base`：支持 `VT_LLOCAL`（栈槽存目标指针，先 LW 取指针）；
-     `VT_LOCAL/LLOCAL` 大偏移（>±1093）→ imm 物化 + ADD 基址。
-  2. 函数序/跋：序言预留 20 槽；大帧 `d>1093` 物化 d 后 `SUB sp/ADD s0`，
-     ra/s0 按物化地址落栈；小帧仍走原 5 指令序列。
-  3. `tri-link`：补丁快照索引若仍 UNDEF，按名优先找“已定义”符号；
-     修复 static 前向声明函数被误报 unresolved
-     （最小复现：`static void foo(); int main(){foo();} static void foo(){}`）。
-- trirv 仓适配层：
-  - `cpp/c/port_tcc/`：`stdio.h`（先含 `<stdarg.h>` 再包 port 头）、
-    stdlib/string/ctype/stddef/stdint/unistd/signal/sys/wait 包装、
-    `syscall_shim.c`（`__tri_syscall` → openat/close/lseek/read/write/
-    write8/brk/exit，syscall 号与 trirv_cc 一致）。
-  - 构建宏：`-DNULL=0 -Dsize_t=unsigned -Dbool=int -Dtrue=1 -Dfalse=0
-    -D__TRIRV__=1`（对齐 trirv_cc 预定义宏）。
-  - 源码可移植性拆分（语义不变）：两处 >8 实参调用拆为 ≤8
-    （`cpp_sema_dump.c` 16 参 printf、`cpp_lower_vtbl.c` 9 参 lo_printf）。
-- 构建命令（`tools/selfhost_tcc_column.py` 复现）：
+| 检查 | 结果 |
+|---|---|
+| 构建 | **BUILD OK，223,035 B**（37 个 cpp/c/*.c + 4 个运行库/shim） |
+| `--version` | `tricpp 0.1.9`（0.1.30 为空串） |
+| `selftest-types` | `types 自检：7 PASS / 0 FAIL`（0.1.30 计数乱码） |
+| `selftest-units` | `units: 15 PASS / 0 FAIL`（0.1.30 多项 FAIL） |
+| ABI 探针 | `sizeof(int/long/llong/short/char/ptr)=9/9/9/9/1/9`；`short s=70000` 不窄化 |
+| L2 正例 | **46/46 与 `cpp/transpiler.py` 产物逐字节恒等** |
+| L2 反例 | **28/28 `[类]+码` 一致** |
+| 主路线对照 | trirv_cc 列 L2 46/28/0、cpp e2e 153/153，无回归 |
+
+复现：
+
+```
+python3 tests/trirv_selfhost_l2_tcc.py     # 门禁套件（慢）
+python3 tools/selfhost_tcc_column.py       # 同一验收的独立入口
+```
+
+套件会检查 `tinycc/trirv-tcc` 是否新于后端源码；过期则
+`make -C tinycc trirv-tcc` 重建，拒绝旧二进制假绿。
+
+## 2. 关闭的两个语义根因
+
+### 2.1 varargs：spike 桩 → 9-tryte 槽真实现
+
+- `tcctok.h` 的 TRIRV 分支恢复 `__builtin_va_arg` token；`tccdefs.h`
+  只保留 `typedef char *__builtin_va_list`，不再用源码宏模拟；`tccpp`
+  在预定义末尾显式 `#undef __builtin_va_start/__builtin_va_arg`，避免
+  通用分支宏先于 token 展开。
+- `gfunc_prolog`：具名参数仍按声明顺序向下排（`&b = &a - 9`）；
+  变参函数把 a[areg..7] 逐个 spill 到 `&last - 9` 起的 9-tryte 槽，
+  `func_va_list_ofs` 指向首变参槽。
+- `gen_va_start`：把首变参槽地址作为 `char*` 值写入 `ap`。
+- `gen_va_arg`：`r1 = *ap`（当前变参地址）→ `*ap = r1 - 9` →
+  按类型从 `r1` 读；寄存器活跃性由 `gv(RC_INT)` 保证。
+- 验收：`va1/va3/vastart` 最小用例 42；printf/snprintf 系列计数与
+  字符串恢复正常（`--version`/selftest 即变参路径）。
+
+### 2.2 `VT_LLOCAL`：多一层解引用
+
+`tri_addr_base` 对「栈槽里存目标指针」的 `VT_LLOCAL` 形态原先：
+
+```
+LW t0, fc(s0)     # 取指针
+LW t0, 0(t0)      # 错：又按指针取了一次值
+```
+
+调用方 `load()/store()` 还会在 `base+fc` 上再加载/存储一次，于是
+结构体指针成员访问**多解一层引用**：`md->b` 读成 `md->b->k`。表现为
+tricpp 解析类方法时 `body` 指针字段读成块节点 kind（19），方法体语句
+列表变 kind=0，所有类方法报 `[SemaError] E0: 未知语句`。
+
+修复：`VT_LLOCAL` 在 `tri_addr_base` 中**恰好做一次指针加载**——
+小偏移 `LW t0, fc(s0)`；大偏移先把 `s0+fc` 物化进 t0，再
+`LW t0,0(t0)`；返回 t0、`fc=0`，值加载/存储由调用方完成。与上游
+riscv64 后端语义一致。修复后方法节点 `k=26`、`b` 为真实块指针，
+方法体 sema 通过。
+
+### 2.3 short 数据模型收口
+
+0.1.30 报告的「int/long 32 位」经实测已不成立：`type_size` 的 TRIRV
+分支早已把 int/float/long long/double 定为 9 tryte。真正残留的是
+`short`——tri-tcc 沿用上游 `VT_SHORT=2 tryte`，而 trirv_cc 的
+`short` 与 `int` 同为 45-trit 单宽（方言 ABI §4：char 占 1，其余占 9）。
+修复：`parse_btype` 收尾处把源码级 `short/short int` 提升为 `int`
+（`_BitInt` 容器除外；`long short` 等冲突检查仍在循环内完成）。
+实测 `sizeof(short)=9` 且 `short s=70000` 不窄化，与 trirv_cc 一致。
+
+## 3. 适配层与构建
+
+- `cpp/c/port_tcc/`：`stdio.h`（先含 `<stdarg.h>` 再包 port 头）、
+  stdlib/string/ctype/stddef/stdint/unistd/signal/sys/wait 包装、
+  `syscall_shim.c`（`__tri_syscall` → openat/close/lseek/read/write/
+  write8/brk/exit，syscall 号与 trirv_cc 一致）。
+- 构建宏：`-DNULL=0 -Dsize_t=unsigned -Dbool=int -Dtrue=1 -Dfalse=0
+  -D__TRIRV__=1`（对齐 trirv_cc 预定义）。
+- 源码可移植性拆分（语义不变）：两处 >8 实参调用拆为 ≤8
+  （`cpp_sema_dump.c` 16 参 printf、`cpp_lower_vtbl.c` 9 参 lo_printf）。
+- 构建命令：
 
 ```
 tinycc/trirv-tcc -nostdlib -DNULL=0 -Dsize_t=unsigned -Dbool=int \
@@ -34,50 +96,18 @@ tinycc/trirv-tcc -nostdlib -DNULL=0 -Dsize_t=unsigned -Dbool=int \
   cpp/c/port_tcc/syscall_shim.c -o tmp/tcc_column/tricpp_tcc.trv
 ```
 
-实测：**BUILD OK，222,543 B / 51,417 指令**（trirv_cc 列：281,038 B /
-62,459 指令）。
+## 4. 剩余边界（第二列通用化前必须补）
 
-## 2. 阻塞证据（语义）
+当前 cpp 前端语料不触发以下路径；它们仍是 tri-tcc 的 spike 面，
+已在 `docs/TCC-BACKEND-PLAN.md` 列为原子任务：
 
-VM 运行 tri-tcc 版 tricpp：
+1. **struct 按值传参 / 返回**：`gfunc_prolog` 对 struct 形参仍
+   `tcc_error`；sret 面未验证。
+2. **栈实参 >8**：调用约定只覆盖 a0..a7；第 9 个及以后实参仍是
+   spike。当前 cpp/c 与语料最大 8 实参。
+3. **>2^64 的 45-trit 字面量**：tcc 内部 `CValue` 为 64-bit 承载，
+   3^45 全域字面量需要专用通道（trirv_cc 已有 `__tri_lit` 类机制）。
+4. **bitfield / _BitInt 容器**：不随 short 提升路径改变，属独立语义面。
 
-| 检查 | 结果 |
-|---|---|
-| `--version` | 输出 `tricpp `（版本串为空；期望 `tricpp 0.1.9`） |
-| `selftest-types` | `types 自检：37202056875917938512 PASS / 240747755259375 FAIL`（计数乱码） |
-| `selftest-units` | 多项 `FAIL : got=[] want=[int *]`；`units: 20496873982286497248 PASS / ...` |
-| L2 样例 3 例 | `test01_counter / test02_vector / test03_inherit` 产物 **0 B**，0/3 恒等 |
-
-主路线对照（同一源码，trirv_cc 构建）：L2 **46 正例字节恒等 / 28 反例
-类码一致 / 0 FAIL**；cpp e2e 153/153；lower 46/0/28 全绿——源码拆分未
-改变主路线输出。
-
-## 3. 根因
-
-1. **varargs 仍是 spike 桩**：`tinycc/tri-gen.c` 的 `gen_va_start` 直接
-   `tcc_error("TriRV spike: varargs")`；而 guest 运行库的 `printf/
-   snprintf/vsnprintf` 依赖 `va_list`/`va_arg`。tri-tcc 的 `stdarg.h`
-   按 8 字节/寄存器槽假设实现，与 TriRV 9-tryte 字/45-trit 值不匹配，
-   变参读出乱码（版本串空、计数巨大）。
-2. **C 数据模型不同**：tri-tcc 目标 `PTR_SIZE=9`（45-trit 指针），但
-   `LONG_SIZE=4`（32 位 int/long）、`LLONG_SIZE=8`（64 位 long long）；
-   trirv_cc 的 int/long/long long 均为 45-trit 容器。cpp 前端用
-   `long long` 承载字面量（可达 3^45），tri-tcc 列会在 >2^63 时截断；
-   `sizeof(int)=4` 也让依赖 45-trit 宽度的代码路径不可比。
-3. **残余 spike 面**：`gfunc_prolog` 对 struct 形参/栈形参仍
-   `tcc_error`；本次 tricpp 未触发（全指针/≤8 实参），但属于第二列
-   未来会撞到的边界。
-
-## 4. 结论与建议
-
-- **L1′ 第二列当前不可作为差分验收**：能编译 ≠ 语义等价；不得用
-  编译成功宣称第二列完成。
-- 若要真正建立第二列，需要 tri-tcc 后端专项（按依赖顺序）：
-  1. 实现 TriRV 9-tryte varargs（va_start/va_arg 按 9-tryte 字推进）；
-  2. 统一整数模型（int/long 至少 45-trit，或明确 32 位模型并让
-     cpp 前端避免依赖宽度/大整数字面量）；
-  3. 补 struct 按值传参/栈形参（如 cpp 语料需要）。
-- 主路线（trirv_cc）不受影响；L1/L2/L3 hermetic 均绿。第二列在
-  上述后端工作完成前维持“编译可达、语义阻塞”，不再投入表面适配。
-
-复现：`python3 tools/selfhost_tcc_column.py`（报告模式，不阻断门禁）。
+这些边界不影响「cpp 前端第二列」验收；但若宣称 tri-tcc 是通用
+TriRV C 编译器，必须先逐项关闭并补差分测试。

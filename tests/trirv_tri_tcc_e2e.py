@@ -266,15 +266,18 @@ CASES = [
     ("FCVT.W.T负数", "int main(void){ double d=-3.7; return (int)d; }", (-3)&0xFF),  # 向零：-3（round 给 -4）
     ("FCVT.W.T半途", "int main(void){ double d=3.5; return (int)d; }", 3),   # 向零：3（round-half-even 给 4）
 
-    # ---- char/short mod-243 全轨（拍板 2026-11-21：char=1 tryte，截断 mod-243，
+    # ---- char mod-243 全轨（拍板 2026-11-21：char=1 tryte，截断 mod-243，
     #      unsigned 0..242 / signed -121..121；与硬件 SB/LB/LBU、trirv_cc、
     #      charsign 契约一致；ISO C 8-bit 语义不保留） ----
+    # 0.1.31 数据模型收口：ABI §4「char=1，其余=9」+ trirv_cc 的 short≡int。
+    # 旧用例期望 short=2 tryte / mod-59049（60000→951→183）是 tri-tcc 独有
+    # 偏离，不是方言语义；主路线 (short)60000 = 60000（exit&0xFF=96）。
     ("char常量折叠", "int main(void){ return (char)300; }", 57),        # RED: 折叠曾 0xff→44
     ("char 243边界", "int main(void){ char c=243; return c; }", 0),
     ("signed char 200", "int main(void){ signed char c=200; return c; }", (200-243)&0xFF),
     ("char R值窄化", "int main(void){ int v=300; return (char)v + 1; }", 58),  # RED: shift 往返 8bit→45
     ("char 算术提升", "int main(void){ char a=250; char b=10; return a+b; }", 17),
-    ("short mod-59049", "int main(void){ int v=60000; return (short)v; }", (60000 % 59049)&0xFF),  # RED: 8/16bit→96
+    ("short≡int 不窄化", "int main(void){ int v=60000; return (short)v; }", 60000&0xFF),
 
     # ---- struct 9-对齐（拍板 2026-11-21：成员起始一律 9-对齐、尺寸 9-圆整，
     #      对齐 ABI §6 与 trirv_cc；char 数组成员元素连续、起始 9-对齐） ----

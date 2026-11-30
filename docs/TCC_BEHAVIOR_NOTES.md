@@ -225,16 +225,17 @@
 
 - ABI §6 要求 struct 成员起始对齐 9 tryte（trirv/trirv-unified-memory-abi.md:86）；tri-tcc 的 type_size 把 int/double/llong/float 对齐全设 1（tccgen.c:3619-3627 `*a = 1; return 9/4`），tri-gen.c:10-12 自认「对齐简化：全 align=1……9-对齐在 T-1 收尾时以专用 hook 重做」。实测 `struct{char c; int *p}` 的 p 落 offset 1 而非 9（全局/局部两版均 1）。
 - **根因不止 type_size**：tccgen 全部对齐圆整是二进制掩码 `(c+align-1) & -align`——成员 tccgen.c:4545、struct 尺寸 4655、局部 9275、临时 1582、sret 空间 7109（本会话核实 4545/4655/9275 原文存在）。align=9 非 2 的幂 → 掩码运算清 bit3 而非圆整到 9，指针成员偏移与含指针 struct 尺寸**系统性错误**。MAX_ALIGN=9（tri-gen.c:43）还使 `__attribute__((aligned))` 裸形式直接报错（tccgen.c:4257-4268 exact_log2p1 校验；实测 aligned(9) → 'alignment must be a positive power of two'）。
-- 局部变量布局小偏差：ABI §4「char 占 1，其余占 9」（trirv/trirv-unified-memory-abi.md:59）vs type_size（char=1 ✅ / short=2 ⚠ 未被 TRIRV 覆盖（3630-3632）/ int=ptr=9 ✅）；gfunc_prolog 参数槽一律 9 tryte（tri-gen.c:473 `loc -= 9;`）与 ABI §6「所有参数等宽 9 tryte」一致。
+- 局部变量布局小偏差：ABI §4「char 占 1，其余占 9」（trirv/trirv-unified-memory-abi.md:59）vs type_size（char=1 ✅ / short=2 ⚠ 未被 TRIRV 覆盖（3630-3632）/ int=ptr=9 ✅）；gfunc_prolog 参数槽一律 9 tryte（tri-gen.c:473 `loc -= 9;`）与 ABI §6「所有参数等宽 9 tryte」一致。**0.1.31 关闭 short 项**：parse_btype 源码级 short→int，实测 9/9/9/9/1/9 与 trirv_cc 一致（见 §5.4）。
 - 9-对齐 hook 不能只改 type_size 返回值，必须同时替换 tccgen 掩码圆整为对 9 有效的方法；不做则 tri-tcc 产物与 trirv_cc 的 struct/libc 布局永不互通（musl T-2.3 硬前置）。
 
 ### 5.2 char/short 截断口径（见 §1.5；需拍板）
 
 ### 5.3 long / 常量 LP32 口径（见 §1.3；建议维持 LP32 并文档化，musl 遵守）
 
-### 5.4 short 3^10 回绕（既定偏离，非 bug）
+### 5.4 short 3^10 回绕（✅ 0.1.31 已关闭——short≡int，不再有 2-tryte 容器）
 
-- short=2 tryte=10 trit，窄化回绕在 3^10=59049 而非 C 的 65536：实测 `int x=70000; short s=x; return s` → 199（C 是 112&0xFF=4464 的 &0xFF 口径差）。规范表述 trirv/ternary-isa-design.md:430-431「三值 C 而非 ISO C」。e2e 现按 &0xFF 口径写期望，掩盖了 3^10 回绕差异，应在文档与测试期望中明确。
+- 历史记录：short=2 tryte=10 trit，窄化回绕在 3^10=59049 而非 C 的 65536：实测 `int x=70000; short s=x; return s` → 199（C 是 112&0xFF=4464 的 &0xFF 口径差）。规范表述 trirv/ternary-isa-design.md:430-431「三值 C 而非 ISO C」。e2e 现按 &0xFF 口径写期望，掩盖了 3^10 回绕差异，应在文档与测试期望中明确。
+- **0.1.31 拍板/落地**：方言 ABI §4「char 占 1，其余占 9」优先，tri-tcc 在 `parse_btype` 收尾把源码级 `short/short int` 提升为 `int`（`_BitInt` 容器除外），与 trirv_cc 的 `short≡int` 一致。ABI 探针 `sizeof(short)=9`、`short s=70000` 不窄化，旧 3^10 回绕路径不再可达。回归见 `tests/trirv_selfhost_l2_tcc.py`。
 
 ---
 

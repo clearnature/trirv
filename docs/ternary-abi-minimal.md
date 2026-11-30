@@ -39,12 +39,17 @@ TriRV 是三进制 ISA，硬件位宽本就不是 2 的幂，宿主 LP64 惯例�
 
 ### 1.2 类型宽度表（45 trit 字长，已锁定）
 
+> **0.1.31 校准（2026-11-30）**：本表早期按“最小 ABI”写 int=4/short=2，
+> 与实际实现不符（ADR-34/ARCH_PLAN_REVIEW A6 已指出）。已实现方言以
+> `docs/trirv-unified-memory-abi.md` 为准：**char=1，short≡int=long=
+> pointer=9 tryte（45 trit）**；tri-tcc 0.1.31 已同步（源码级 short→int）。
+
 | C 类型 | tryte | trit | 无符号值域 | 近似 |
 | --- | --- | --- | --- | --- |
 | `_Bool` | 1 | 5 | 0..242 | 8-bit |
 | `char` | 1 | 5 | 0..242 | 8-bit |
-| `short` | 2 | 10 | 0..59048 | 16-bit |
-| `int` | 4 | 20 | 0..3.49e9 | 32-bit |
+| `short` | 9 | 45 | 0..2.96e21 | 与 int 同宽（方言单宽） |
+| `int` | 9 | 45 | 0..2.96e21 | 45-trit 整字 |
 | `long` | 9 | 45 | 0..2.96e21 | 71-bit |
 | `pointer` | 9 | 45 | 0..2.96e21 | 71-bit |
 | `size_t` | 9 | 45 | 同 pointer |   |
@@ -128,8 +133,7 @@ TriRV 是三进制 ISA，硬件位宽本就不是 2 的幂，宿主 LP64 惯例�
 | 类型 | 对齐/宽度 |
 | --- | --- |
 | char | 1 tryte |
-| short | 2 tryte（=10 trit，mod 59049） |
-| int / long / pointer | 9 tryte（=45 trit，long=pointer 同宽） |
+| short / int / long / pointer | 9 tryte（=45 trit；0.1.31 起 short≡int，方言单宽） |
 | struct | 成员起始 9-tryte 对齐（ADR-13：tri-tcc 与 trirv_cc 实测一致）
 
 ---
@@ -139,8 +143,7 @@ TriRV 是三进制 ISA，硬件位宽本就不是 2 的幂，宿主 LP64 惯例�
 | 类型 | 对齐 |
 | --- | --- |
 | char | 1 byte |
-| short | 2 byte |
-| int | 9 byte |
+| short / int | 9 byte（0.1.31 起 short≡int） |
 | long/pointer | 9 byte |
 
 ---

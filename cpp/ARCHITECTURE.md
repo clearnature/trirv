@@ -425,7 +425,13 @@ C 语料各产 .trvo 逐字节比较）挖出两类静默错码并根修：
 **0.1.29 hermetic**：自举编译器重建运行库 `.trvo`（stage0≡stage1≡stage2h
 逐字节），stage2h 再编自身得 stage3h；self2h≡self3h（343566 B）+
 样例/拒绝 PASS——从 stage1 起不再用宿主编译器。
-**L1′ 第二列**：tri-tcc 已能编出 tricpp（222,543 B；tinycc 553b9d26
-修 VT_LLOCAL/大帧/静态前向），但 varargs spike 桩 + int/long 32 位
-使产物语义无效（L2 0/3）——维持“编译可达、语义阻塞”，详见
-`docs/TCC-SECOND-COLUMN.md`。guest 二进制读顺延。
+**L1′ 第二列（0.1.31 语义可用）**：tri-tcc 构建 tricpp 223,035 B，
+`--version`/types 7/0/units 15/0 全过；ABI 探针
+`sizeof(int/long/llong/short/char/ptr)=9/9/9/9/1/9`（short≡int）与
+trirv_cc 逐项一致；**L2 46 正例逐字节恒等 / 28 反例类码一致 / 0 FAIL**。
+根因修复：9-tryte varargs 内建（gen_va_start/va_arg + 序言 spill）、
+`VT_LLOCAL` 恰好一次取址（原双 LW 导致指针成员多解一层）、
+源码级 short→int。套件 `tests/trirv_selfhost_l2_tcc.py`；
+架构与剩余 spike（struct 传参、>8 栈实参、>2^64 字面量）见
+`docs/TCC-SECOND-COLUMN.md` 与 `docs/TCC-BACKEND-PLAN.md`。guest
+二进制读顺延。

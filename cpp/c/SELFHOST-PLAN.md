@@ -19,7 +19,7 @@
 |---|---|---|
 | L0 宿主构建 | gcc/clang 构建 tricpp，产物 C 交 trirv_cc | ✅ 0.1.12 |
 | L1 主路线 | **trirv_cc + trirv_libc/stdio** 把 tricpp 编成 TRV | ✅ 0.1.18（tricpp.trv **62,459 指令**；`--version`=tricpp 0.1.9；types 7/0、units 15/0） |
-| L1′ 对照路线 | tri-tcc + musl 编 tricpp（第二编译器交叉验证） | ⚠ 编译可达、语义阻塞（tri-tcc varargs spike / 32-bit 模型）— `docs/TCC-SECOND-COLUMN.md` |
+| L1′ 对照路线 | tri-tcc 编 tricpp（第二编译器交叉验证） | ✅ 0.1.31（**46 正例字节恒等 / 28 反例类码一致 / 0 FAIL**；ABI 尺寸全对齐；`tests/trirv_selfhost_l2_tcc.py`） |
 | L2 自译校验 | VM 上的 tricpp 转译 46 语料，产物与 L0 逐字节恒等 | ✅ 0.1.19（**46 正例逐字节恒等 / 28 反例类码一致 / 0 FAIL**） |
 | L3 C 编译器自举 | **trirv_cc 自编译**（tricpp 是 C++ 前端，不能编 C 自身；L2 即 cpp 前端自举完成） | ✅ 0.1.20（stage1 与宿主一致；0.1.21 起 **stage1≡stage2 固定点 343566 B / 77427 指令**） |
 
@@ -215,6 +215,34 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 - 主路线对照：L2 46/28/0、cpp e2e 153/153、lower 46/0/28 全绿。
 - 第二列需 tri-tcc 后端专项（9-tryte varargs + 整数模型 + struct 传参）；
   在此之前维持“编译可达、语义阻塞”。复现：`tools/selfhost_tcc_column.py`。
+
+### 0.1.31 L1′ 第二列语义可用——tri-tcc 方案落地（✅ 2026-11-30）
+- **两个根因修复**（tinycc 仓 branch trirv）：
+  1. **varargs 从 spike 桩改为真实现**：`tcctok.h` 恢复
+     `__builtin_va_arg` token；`tccdefs.h` 的 TriRV 分支只留
+     `typedef char *__builtin_va_list`，`tccpp` 显式 `#undef` 通用宏；
+     `gfunc_prolog` 把 a[areg..7] 按 9-tryte 槽向下 spill，`va_list`
+     指向 `&last - 9`；`gen_va_start` 写入首变参槽地址；`gen_va_arg`
+     `LW r1,0(ap)` → `ap = r1 - 9` → 结果按类型从 r1 读。
+  2. **`VT_LLOCAL` 多一次解引用**：`tri_addr_base` 对“栈槽存目标指针”
+     形态原先做两次 `LW`（先取指针、又从指针取值），调用方 load/store
+     再加载一次——结构体指针成员访问多解一层（`md->b` 读成
+     `md->b->k`），tricpp 方法体全部报 E0。改为**恰好一次**指针加载
+     （大偏移先物化 s0+fc 再 `LW t0,0(t0)`）。
+- **数据模型收口**：`parse_btype` 在 TRIRV 下把源码级 `short/short int`
+  提升为 `int`（`_BitInt` 容器除外），对齐方言 ABI §4「char 占 1，
+  其余占 9」与 trirv_cc 的 `short≡int` 语义。
+- **实测**：
+  - 构建 223,035 B；`--version`=`tricpp 0.1.9`；types 7/0；units 15/0；
+  - ABI：`sizeof(int/long/llong/short/char/ptr)=9/9/9/9/1/9`，`short
+    s=70000` 不窄化（与 trirv_cc 逐项一致）；
+  - **L2：46 正例逐字节恒等 / 28 反例类码一致 / 0 FAIL**；
+  - 主路线对照：L2 46/28/0、cpp e2e 153/153，未回归。
+- **入册**：`tests/trirv_selfhost_l2_tcc.py`（慢套件，含 tri-tcc 新鲜度
+  检查/重建）；`tools/selfhost_tcc_column.py` 改为全量验收。
+- **边界**（不阻塞 cpp 前端第二列，但第二列通用化前必须补）：
+  struct 按值传参、>8 栈实参仍是 tri-tcc spike；45-trit 字面量 >2^64
+  的 tcc CValue 承载面未覆盖。详见 `docs/TCC-BACKEND-PLAN.md`。
 
 ## 5. 原子任务分解（0.1.14–0.1.20，可执行粒度）
 

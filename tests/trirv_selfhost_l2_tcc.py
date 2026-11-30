@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""0.1.31 L1′ 第二列：tri-tcc 构建的 tricpp 全语料对照（交叉验证列）。
+
+口径（第二列不是替代 trirv_cc，而是独立后端语义对照）：
+  1. tri-tcc 二进制须新于 tri-gen/tccgen/tccpp/tcc.h/tcctok/tccdefs；
+     过期则 `make -C tinycc trirv-tcc` 重建（拒绝旧二进制假绿）。
+  2. tri-tcc + cpp/c/port_tcc 适配层 + guest 运行库 → tricpp_tcc.trv。
+  3. 自检：--version = tricpp 0.1.9；types 7 PASS / 0 FAIL；
+     units 15 PASS / 0 FAIL。
+  4. ABI 探针：sizeof(int/long/long long/short/char/ptr) = 9/9/9/9/1/9；
+     short ≡ int（short s=70000 不窄化）——方言 ABI §4 char=1，其余=9。
+  5. L2：46 正例与 Python 原型逐字节恒等；28 反例 [类]+码 一致。
+"""
+import os
+import re
+import subprocess
+import sys
+
+import _bootstrap  # noqa: F401
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TCC = os.path.join(ROOT, "tinycc", "trirv-tcc")
+VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
+PY = os.path.join(ROOT, "cpp", "transpiler.py")
+CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
+          "-Dtrue=1", "-Dfalse=0", "-D__TRIRV__=1",
+          "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include"]
+LIBS = ["cpp/c/port/tri_port_rt.c", "cc/trirv_libc.c", "cc/trirv_musl.c",
+        "cpp/c/port_tcc/syscall_shim.c"]
+ABI_WANT = "int=9 long=9 ll=9 short=9 char=1 ptr=9; short-int=1"
+
+
+def run(cmd, timeout=300, cwd=ROOT):
+    return subprocess.run(cmd, capture_output=True, text=True,
+                          errors="replace", cwd=cwd, timeout=timeout)
+
+
+def tcc_fresh():
+    """tri-tcc 必须新于所有后端/链接/预定义源。返回 (ok, 说明)。"""
+    deps = ["tri-gen.c", "tri-link.c", "tccgen.c", "tccpp.c", "tcc.h",
+            "tcctok.h", "include/tccdefs.h"]
+    if not os.path.exists(TCC):
+        return False, "tinycc/trirv-tcc 不存在"
+    tver = os.path.getmtime(TCC)
+    stale = [d for d in deps
+             if os.path.exists(os.path.join(ROOT, "tinycc", d))
+             and os.path.getmtime(os.path.join(ROOT, "tinycc", d)) > tver]
+    if not stale:
+        return True, "fresh"
+    r = run(["make", "-C", "tinycc", "trirv-tcc", "-j4"], timeout=300)
+    if r.returncode != 0:
+        return False, f"重建失败：{(r.stdout + r.stderr).strip()[-200:]}"
+    return True, "rebuilt (" + ",".join(stale) + ")"
+
+
+def build_tricpp(out):
+    """tri-tcc 全量构建 cpp/c + guest 运行库。返回 (trv, err)。"""
+    trv = os.path.join(out, "tricpp_tcc.trv")
+    if os.path.exists(trv):
+        os.remove(trv)
+    srcs = sorted(os.path.join("cpp", "c", f)
+                  for f in os.listdir(os.path.join(ROOT, "cpp", "c"))
+                  if f.endswith(".c"))
+    r = run([TCC] + CFLAGS + srcs + LIBS
+            + ["-o", os.path.relpath(trv, ROOT)], timeout=300)
+    if r.returncode != 0:
+        return None, f"build rc={r.returncode}: {(r.stdout + r.stderr).strip()[-240:]}"
+    if not os.path.exists(trv):
+        return None, "产物未生成"
+    return trv, None
+
+
+def guest(trv, args, timeout=120):
+    return run([VM, os.path.relpath(trv, ROOT), "--"] + args, timeout=timeout)
+
+
+def cat_code(text):
+    m = re.search(r"\[(SemaError|ParseError|LexError)\](?: ([A-Z]\d):)?", text)
+    return (m.group(1), m.group(2)) if m else (None, None)
+
+
+def abi_probe(out, trv):
+    """ABI 尺寸 + short≡int 探针（tri-tcc 自编自跑）。"""
+    src = os.path.join(out, "abi_probe.c")
+    trv_abi = os.path.join(out, "abi_probe.trv")
+    with open(src, "w") as fp:
+        fp.write('#include <stdio.h>\n'
+                 'int main(void) {\n'
+                 '    short s = 70000;\n'
+                 '    printf("int=%d long=%d ll=%d short=%d char=%d ptr=%d; "\n'
+                 '           "short-int=%d\\n",\n'
+                 '           (int)sizeof(int), (int)sizeof(long),\n'
+                 '           (int)sizeof(long long), (int)sizeof(short),\n'
+                 '           (int)sizeof(char), (int)sizeof(void *),\n'
+                 '           s == 70000);\n'
+                 '    return 0;\n'
+                 '}\n')
+    r = run([TCC] + CFLAGS + [os.path.relpath(src, ROOT)] + LIBS
+            + ["-o", os.path.relpath(trv_abi, ROOT)], timeout=300)
+    if r.returncode != 0:
+        return f"ABI 探针构建失败 rc={r.returncode}: {(r.stdout + r.stderr).strip()[-200:]}"
+    g = run([VM, os.path.relpath(trv_abi, ROOT)], timeout=120)
+    line = [ln for ln in (g.stdout or "").splitlines() if "int=" in ln]
+    got = line[-1].strip() if line else "(无输出)"
+    if g.returncode != 0 or got != ABI_WANT:
+        return f"ABI 不符：got={got!r} want={ABI_WANT!r} rc={g.returncode}"
+    return None
+
+
+def main(verbose=True):
+    out = _bootstrap.project_tmp("selfhost_l2_tcc")
+    os.makedirs(out, exist_ok=True)
+
+    ok, why = tcc_fresh()
+    if verbose:
+        print(f"  · tri-tcc：{why}")
+    if not ok:
+        print(f"  FAIL [tri-tcc] {why}")
+        return 1
+
+    trv, err = build_tricpp(out)
+    if err:
+        print(f"  FAIL [build] {err}")
+        return 1
+    if verbose:
+        print(f"  · tricpp_tcc.trv：{os.path.getsize(trv)} B")
+
+    checks = [("--version", "tricpp 0.1.9"),
+              ("selftest-types", "types 自检：7 PASS / 0 FAIL"),
+              ("selftest-units", "units: 15 PASS / 0 FAIL")]
+    for arg, want in checks:
+        g = guest(trv, [arg])
+        if g.returncode != 0 or want not in (g.stdout + g.stderr):
+            got = [ln for ln in (g.stdout + g.stderr).splitlines() if ln.strip()]
+            print(f"  FAIL [{arg}] rc={g.returncode} "
+                  f"tail={got[-1][:120] if got else '(无输出)'}")
+            return 1
+
+    err = abi_probe(out, trv)
+    if err:
+        print(f"  FAIL [abi] {err}")
+        return 1
+
+    tests = sorted(f for f in os.listdir(os.path.join(ROOT, "cpp", "tests"))
+                   if f.endswith(".cpp"))
+    pyc = os.path.join(out, "py.c")
+    gc = os.path.join(out, "guest.c")
+    gc_rel = os.path.relpath(gc, ROOT)
+    pos = neg = 0
+    bad = []
+    for fn in tests:
+        src = os.path.join("cpp", "tests", fn)
+        p = run([sys.executable, PY, src, pyc], timeout=120)
+        if p.returncode == 0:
+            g = guest(trv, [src, gc_rel])
+            if g.returncode != 0:
+                bad.append((fn, f"guest reject rc={g.returncode}"))
+                continue
+            if open(pyc, "rb").read() != open(gc, "rb").read():
+                bad.append((fn, "byte diff"))
+                continue
+            pos += 1
+        else:
+            pc, pcode = cat_code((p.stdout or "") + (p.stderr or ""))
+            g = guest(trv, [src, gc_rel])
+            gc_cat, gc_code = cat_code(g.stdout + g.stderr)
+            if g.returncode == 0:
+                bad.append((fn, "guest accepted"))
+            elif pc != gc_cat or (pc == "SemaError" and pcode != gc_code):
+                bad.append((fn, f"class/code py={pc}:{pcode} guest={gc_cat}:{gc_code}"))
+            else:
+                neg += 1
+
+    for fn, why in bad[:10]:
+        print(f"  FAIL [{fn}] {why}")
+    print(f"L1′ 第二列 tri-tcc：{pos} 正例字节恒等 / {neg} 反例类码一致 / "
+          f"{len(bad)} FAIL / {len(tests)} 总计；ABI {ABI_WANT}")
+    return 0 if not bad else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
