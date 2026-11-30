@@ -7,7 +7,7 @@
 #include <stdio.h>
 
 
-static Node *p_class_body(const char *kind, const char *name) {
+static Node *p_class_body(const char *kind, const char *name, int line) {
     int acc = !strcmp(kind, "class") ? ACC_PRIVATE : ACC_PUBLIC;
     char *base0 = NULL;
     Node *bases = NULL;
@@ -22,7 +22,7 @@ static Node *p_class_body(const char *kind, const char *name) {
         }
     }
     if (P_accept("PUNCT", ";")) {
-        Node *cd = ast_new(NK_CLASSDECL, 0);
+        Node *cd = ast_new(NK_CLASSDECL, line);
         cd->s = strdup(name); cd->forward = 1;
         /* bases 反序 → 声明序 */
         Node *rev = NULL;
@@ -34,7 +34,7 @@ static Node *p_class_body(const char *kind, const char *name) {
         return cd;
     }
     P_expect("PUNCT", "{");
-    Node *cd = ast_new(NK_CLASSDECL, 0);
+    Node *cd = ast_new(NK_CLASSDECL, line);
     cd->s = strdup(name);
     /* bases 前插序=声明逆序；类体结束 rev2 整体反转后恢复声明序
      * （0.1.6 P0 勘误：曾先反转再被 rev2 二次反转 → 多基序 B,A） */
@@ -216,7 +216,8 @@ static Node *p_class_body(const char *kind, const char *name) {
 
 Node *p_classdef(const char *kind, const char *name) {
     char kbuf[16], nbuf[256];
+    int line = P_peek(0)->line;
     if (!kind) kind = strcpy(kbuf, P_next()->val);
     if (!name) name = strcpy(nbuf, P_expect("ID", NULL)->val);
-    return p_class_body(kind, name);
+    return p_class_body(kind, name, line);
 }

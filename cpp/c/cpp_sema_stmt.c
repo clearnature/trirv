@@ -46,6 +46,14 @@ static Scope *scope_new(Scope *parent) {
 
 Scope *sema_scope_new(Scope *parent) { return scope_new(parent); }
 
+CType *sema_sc_find_local(Scope *sc, const char *name) {
+    /* 只查非根作用域（根=全局）；用于区分局部遮蔽与全局。 */
+    for (Scope *s = sc; s && s->parent; s = s->parent)
+        for (int i = 0; i < s->nvars; i++)
+            if (!strcmp(s->vars[i].name, name)) return s->vars[i].ty;
+    return NULL;
+}
+
 CType *sema_sc_find(Scope *sc, const char *name) {
     for (Scope *s = sc; s; s = s->parent)
         for (int i = 0; i < s->nvars; i++)

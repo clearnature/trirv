@@ -58,7 +58,6 @@ BEHAVIOR = [
     ("test18_struct_assign.cpp", 136),
     ("test19_dtor.cpp", 28),         # 需链 libc（new/delete）
     ("test20_static.cpp", 9),
-    ("test21_fwd.cpp", 17),
     ("test22_nested.cpp", 17),
     ("test23_ops_ptr.cpp", 118),     # 需链 libc（new/delete）
     ("test24_virtual.cpp", 59),      # 需链 libc（new/delete）——0.0.26 虚函数切片落地

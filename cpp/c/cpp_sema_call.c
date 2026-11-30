@@ -161,6 +161,15 @@ CType *sema_check_namedcast(Sema *S, Node *e, Scope *sc, int is_const) {
         if (!strcmp(e->s, "static_cast")) {
             if (!((num && tnum) || (ub->kind == TY_PTR && tt->kind == TY_PTR)))
                 sema_error("E0", "static_cast 子集外（ptr↔num 用 reinterpret_cast）");
+            if (ub->kind == TY_PTR && tt->kind == TY_PTR &&
+                ub->pointee && tt->pointee &&
+                ub->pointee->kind == TY_CLASS && tt->pointee->kind == TY_CLASS) {
+                const char *sc = ub->pointee->name, *tc = tt->pointee->name;
+                if (strcmp(sc, tc) &&
+                    !sema_is_derived_from(S, tc, sc) &&
+                    !sema_is_derived_from(S, sc, tc))
+                    sema_error("E0", "static_cast 无关类");
+            }
         } else if (!strcmp(e->s, "reinterpret_cast")) {
             if (num && tnum)
                 sema_error("E0", "数值↔数值用 static_cast（reinterpret 限 ptr 面）");

@@ -63,6 +63,12 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
     case NK_ID: {
         CType *vt = sema_sc_find(sc, e->s);
         if (vt) {
+            if (!sema_sc_find_local(sc, e->s) && e->line) {
+                for (Node *g = S->gdecls; g; g = g->next)
+                    if (g->k == NK_VARDECL && !strcmp(g->s, e->s) &&
+                        g->line > e->line)
+                        sema_error("E0", "全局变量先用后声明");
+            }
             e->ref_kind = RK_VAR; e->sty = vt; e->lval = 1;
             return vt;
         }
@@ -135,6 +141,9 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
         }
         if (ot->kind != TY_CLASS)
             sema_error("E0", "非对象上取成员");
+        { ClassInfo *oci = sema_find_class(S, ot->name);
+          if (oci && oci->def_line && e->line && e->line < oci->def_line)
+              sema_error("E0", "不完整类型成员访问"); }
         char *owner = NULL;
         CType *hit = sema_find_member_owner(S, ot->name, e->s, &owner);
         char *sowner = NULL;
@@ -163,6 +172,9 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
         if (ot->kind == TY_PTR) ot = ot->pointee;
         if (ot->kind != TY_CLASS)
             sema_error("E0", "非对象上调用");
+        { ClassInfo *oci = sema_find_class(S, ot->name);
+          if (oci && oci->def_line && e->line && e->line < oci->def_line)
+              sema_error("E0", "不完整类型方法调用"); }
         char *mowner = NULL;
         Node *meth = sema_find_method_owner(S, ot->name, e->s,
                                             ast_count(e->items), &mowner);
@@ -180,6 +192,9 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
         if (is_const && !(FBIT(meth->f1, F_CONST)) &&
             e->a->k == NK_THIS)
             sema_error("K2", "const 方法经 this 调非 const 方法");
+        if (ot->is_const && !(FBIT(meth->f1, F_CONST)) &&
+            !(FBIT(meth->f1, F_STATIC)))
+            sema_error("K2", "const 对象调用非 const 方法");
         sema_fill_defaults(e, meth);                /* 0.1.6 P0：默认实参补全 */
         sema_check_args(S, e->items, meth, sc, is_const);
         sema_set_ty(e, meth->ty);

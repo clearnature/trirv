@@ -7,8 +7,8 @@ class Vec {
     int y;
 public:
     Vec(int px, int py) : x(px), y(py) {}
-    int getx() { return x; }
-    int gety() { return y; }
+    int getx() const { return x; }
+    int gety() const { return y; }
     Vec operator+(const Vec& r) {
         return Vec(x + r.x, y + r.y);
     }

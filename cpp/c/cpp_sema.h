@@ -32,6 +32,7 @@ typedef struct ClassInfo {
     int nvslots, vslots_cap;
     int has_op_new, has_op_delete;
     int incomplete;
+    int def_line;                          /* 0.1.37：完整定义行 */
 } ClassInfo;
 
 
@@ -87,6 +88,7 @@ int sema_is_abstract(Sema *S, const char *ckey);
 CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const);
 void sema_check_args(Sema *S, Node *args, Node *meth, Scope *sc, int is_const);
 CType *sema_sc_find(Scope *sc, const char *name);
+CType *sema_sc_find_local(Scope *sc, const char *name);
 void sema_sc_declare(Scope *sc, const char *name, CType *ty);
 /* 0.1.6 P0：lower 输入面 */
 void sema_check_all(Sema *S, Node *tu);                    /* build+check+RAII 编排 */

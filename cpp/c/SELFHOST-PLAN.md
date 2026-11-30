@@ -321,6 +321,22 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   fgetc 逐值 + fread8 回解 + EOF；C VM/PyVM + trirv_cc + tri-tcc 第二列
   全过。详见 `docs/trirv-octet-read-abi.md`。
 
+### 0.1.37 四类过收转负 + oracle 口径校正（✅ 2026-11-30）
+- **负向 TDD**（Python/C sema 同步）：
+  1. const 对象/引用调非 const 方法 → K2；
+  2. 全局变量先用后声明 → E0（Id 行号 vs gdecls 行号，排除局部遮蔽）；
+  3. 不完整类型成员访问/方法调用 → E0（ClassInfo.def_line）；
+  4. `static_cast` 无关类指针 → E0（继承关系检查）。
+  负例 test21/62/63/64/65；语料 **90（57 正 + 33 反）**。
+- **语料标准化**：test16/17/18 getter 加 `const`；test31 改为真实继承
+  上行（标准 C++）；test45 `g_log` 移到使用前。
+- **oracle 校正**：`tools/cpp_oracle_diff.py`——信号退出归一
+  （SIGABRT=-6→134）、`-include typeinfo/stddef.h`、clang 失败显式分类、
+  stdout 也比较。结果：**55 一致 / 0 clang 编译失败 / 1 目标模型差异
+  （test31 宿主 32-bit int）/ 1 有意差异（test48 除零 trap）/ 0 REAL_DIFF**。
+- 验收：cport reject 90/0；主路线 L2 57/33/0；cport e2e 57/0/33；
+  tri-tcc 第二列 57/33/0。
+
 ## 5. 原子任务分解（0.1.14–0.1.20，可执行粒度）
 
 > 每个任务=一个可提交单元：红测试先行 → 实现 → 该套件绿 →

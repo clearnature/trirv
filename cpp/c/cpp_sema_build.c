@@ -114,6 +114,7 @@ static void phase_c(Sema *S, Node *classes) {
         if (cd->forward) continue;
         ClassInfo *ci = sema_find_class(S, cd->s2 ? cd->s2 : cd->s);
         if (!ci) continue;
+        ci->def_line = cd->line;
         Node *mhead = NULL, *mtail = NULL, *chead = NULL, *ctail = NULL;
         Node *dt = NULL;
         for (Node *m = cd->items; m; m = m->next) {

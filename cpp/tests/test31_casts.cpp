@@ -6,17 +6,17 @@
 //     const=仅 const 性变更；dynamic_cast=E0（0.0.33 RTTI 带）
 extern "C" void* malloc(int sz);
 extern "C" void free(void* p);
-class Box31 {
-    int v;
-public:
-    Box31(int x) : v(x) {}
-    int get() { return v; }
-};
 class Base31 {
     int b;
 public:
     Base31(int v) : b(v) {}
     int getb() { return b; }
+};
+class Box31 : public Base31 {
+    int v;
+public:
+    Box31(int x) : Base31(x), v(x) {}
+    int get() { return v; }
 };
 class Der31 : public Base31 {
 public:

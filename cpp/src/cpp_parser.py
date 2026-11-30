@@ -271,7 +271,7 @@ class Parser:
                 nm = self.expect("ID")[1]
                 init = self.expr() if self.accept("PUNCT", "=") else None
                 self.expect("PUNCT", ";")
-                globals_.append((nm, ty, init))
+                globals_.append((nm, ty, init, t[2]))
             elif t[0] == "KW" and t[1] == "extern":
                 self.extern_c(funcs)
             elif t[0] == "KW" and t[1] == "template":
@@ -481,6 +481,7 @@ class Parser:
 
     def classdef(self, kind=None, name=None):
         """kind/name 预传=类模板分支已消费 class/struct+名（0.0.41）。"""
+        line0 = self.peek()[2]
         if kind is None:
             kind = self.next()[1]                     # class/struct（0.0.28 默认访问级）
         acc = "private" if kind == "class" else "public"
@@ -499,10 +500,12 @@ class Parser:
             cd = ClassDecl(name, base)
             cd.bases = bases
             cd.forward = True                  # 前向声明（不完整类型）
+            cd.line = line0
             return cd
         self.expect("PUNCT", "{")
         cd = ClassDecl(name, base)
         cd.bases = bases
+        cd.line = line0
         while not self.accept("PUNCT", "}"):
             t = self.peek()
             if t[0] == "KW" and t[1] in ("public", "private", "protected"):
@@ -1013,8 +1016,10 @@ class Parser:
                     args = [] if self.peek()[1] == ")" else self.exprlist()
                     self.expect("PUNCT", ")")
                     e = MethodCall(e, nm, args)
+                    e.line = t[2]
                 else:
                     e = Member(e, nm, arrow=(t[1] == "->"))
+                    e.line = t[2]
             elif t[0] == "PUNCT" and t[1] == "++":
                 raise ParseError(f"L{t[2]}: 后缀 ++ 暂不支持（i += 1 替代）")
             elif t[0] == "PUNCT" and t[1] == "--":
@@ -1080,7 +1085,9 @@ class Parser:
                 args = [] if self.peek()[1] == ")" else self.exprlist()
                 self.expect("PUNCT", ")")
                 return FreeCall(nm, args)
-            return Id(nm)
+            n = Id(nm)
+            n.line = t[2]
+            return n
         if t[0] == "KW" and t[1] in ("static_cast", "reinterpret_cast",
                                      "const_cast", "dynamic_cast"):
             kind = t[1]                       # 0.0.31 命名 cast

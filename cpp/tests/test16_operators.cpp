@@ -7,13 +7,13 @@ public:
     Num(int x) : v(x) {}
     int operator+(const Num& r) { return v + r.v; }
     bool operator==(const Num& r) { return v == r.v; }
-    int get() { return v; }
+    int get() const { return v; }
 };
 class Meter {
     int m;
 public:
     Meter(int x) : m(x) {}
-    int get() { return m; }
+    int get() const { return m; }
 };
 int operator+(const Meter& a, const Meter& b) {   // 自由形态
     return a.get() + b.get();

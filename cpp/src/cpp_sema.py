@@ -44,6 +44,7 @@ class ClassInfo:
         self.member_access = {}    # name → 访问级（0.0.28）
         self.static_access = {}    # static 成员访问级（0.0.28）
         self.key = None
+        self.def_line = None      # 0.1.37：完整定义行（不完整类型检查）
 
 
 class Scope:
@@ -448,6 +449,7 @@ class Sema:
             if getattr(cd, "forward", False):
                 continue
             info = self.classes[cd.key]
+            info.def_line = getattr(cd, "line", 0) or info.def_line
             info.bases = list(getattr(cd, "bases_keys", []))
             if cd.base:
                 info.base = getattr(cd, "base_key", None)
@@ -931,8 +933,10 @@ class Sema:
         self.build_funcs(funcs)
         self.build_templates(tdecls)
         self.gscope = Scope()
-        for (gn, gty, _gi) in gdecls:
+        self.global_lines = {}
+        for (gn, gty, _gi, _gl) in gdecls:
             self.gscope.declare(gn, gty)
+            self.global_lines[gn] = _gl
         self.gdecls = gdecls
         for (cn, nm, ty, _init) in sdefs:
             ckey = self.resolve_class_name(cn, None)
@@ -1231,6 +1235,12 @@ class Sema:
         elif isinstance(e, Id):
             vt = sc_find(sc, e.name)
             if vt is not None:
+                if sc_find_local(sc, e.name) is None and e.line:
+                    gl = self.global_lines.get(e.name)
+                    if gl and e.line < gl:
+                        raise SemaError("E0",
+                                        f"全局 {e.name} 先用后声明"
+                                        f"（L{e.line} < L{gl}）")
                 e.ref_kind, e.ty, e.lval = "var", vt, True
             elif self.cur_cls is not None:
                 hit = self.find_member_owner(self._cur_key(), e.name)
@@ -1282,6 +1292,11 @@ class Sema:
                 ot = ot.pointee                  # 指针穿透
             if ot.kind != "class":
                 raise SemaError("E0", f"非对象上取成员 {e.name!r}")
+            ln = getattr(e, "line", 0) or getattr(e.obj, "line", 0)
+            dl = _incomplete_line(self.classes, ot.name, ln)
+            if dl:
+                raise SemaError("E0",
+                                f"不完整类型 {ot.name}：L{ln} < 定义 L{dl}")
             hit = self.find_member_owner(ot.name, e.name)
             shit = self.find_static_owner(ot.name, e.name)
             if hit is None and shit is not None:
@@ -1304,6 +1319,11 @@ class Sema:
                 ot = ot.pointee                  # 指针穿透（-> 已由 parser 分支）
             if ot.kind != "class":
                 raise SemaError("E0", f"非对象上调用 {e.name!r}()")
+            ln = getattr(e, "line", 0) or getattr(e.obj, "line", 0)
+            dl = _incomplete_line(self.classes, ot.name, ln)
+            if dl:
+                raise SemaError("E0",
+                                f"不完整类型 {ot.name}：L{ln} < 定义 L{dl}")
             hit = self.find_method_owner(ot.name, e.name, len(e.args))
             if hit is None:
                 raise SemaError("E0", f"{ot.name}.{e.name} 无 {len(e.args)} 参重载")
@@ -1322,6 +1342,10 @@ class Sema:
                 e.static_call = True
             if is_const and not meth.is_const and is_this_receiver(e.obj):
                 raise SemaError("K2", f"const 方法经 this 调非 const 方法 {e.name}()")
+            if getattr(ot, "is_const", False) and not meth.is_const \
+                    and not getattr(meth, "is_static", False):
+                raise SemaError("K2",
+                                f"const 对象调用非 const 方法 {e.name}()")
             while len(e.args) < len(meth.params):        # 0.0.11 默认补全
                 e.args.append(meth.defaults[len(e.args)])
             self.check_args(e.args, meth, sc, is_const)
@@ -1555,6 +1579,14 @@ class Sema:
                     raise SemaError("E0",
                                     f"static_cast {_tn3(ub)}→{_tn3(tt)} 子集外"
                                     f"（ptr↔num 用 reinterpret_cast）")
+                if ub.kind == "ptr" and tt.kind == "ptr" \
+                        and ub.pointee.kind == "class" \
+                        and tt.pointee.kind == "class":
+                    src_c, tgt_c = ub.pointee.name, tt.pointee.name
+                    if src_c != tgt_c and not self._is_ancestor(tgt_c, src_c) \
+                            and not self._is_ancestor(src_c, tgt_c):
+                        raise SemaError("E0",
+                                        f"static_cast 无关类：{src_c} ↔ {tgt_c}")
             elif e.kind == "reinterpret_cast":
                 if ub.kind in num and tt.kind in num:
                     raise SemaError("E0",
@@ -1659,6 +1691,24 @@ def sc_find(sc, name):
         if name in s.vars:
             return s.vars[name]
         s = s.parent
+    return None
+
+
+def sc_find_local(sc, name):
+    """只查非根作用域（根=全局/类静态）；用于区分局部遮蔽与全局。"""
+    s = sc
+    while s is not None and s.parent is not None:
+        if name in s.vars:
+            return s.vars[name]
+        s = s.parent
+    return None
+
+
+def _incomplete_line(classes, cname, line):
+    ci = classes.get(cname) if classes else None
+    if ci is not None and getattr(ci, "def_line", None) and line \
+            and line < ci.def_line:
+        return ci.def_line
     return None
 
 

@@ -1,6 +1,6 @@
 # L1′ 第二列：tri-tcc 构建 tricpp（语义可用）
 
-> 2026-11-30（0.1.36 更新）。目标：`cpp/c/*.c` + guest 运行库 → tri-tcc → TRV，
+> 2026-11-30（0.1.37 更新）。目标：`cpp/c/*.c` + guest 运行库 → tri-tcc → TRV，
 > 在 VM 上跑全语料，作为 trirv_cc 主路线之外的第二编译器交叉验证列。
 > 结论：**第二列语义可用**——46 正例与 Python 原型逐字节恒等、28 反例
 > 类/码一致；ABI 尺寸与 trirv_cc 逐项对齐。0.1.30 的「编译可达、语义
@@ -62,6 +62,17 @@
 | 第二列 | tri-tcc syscall shim 补 `read8`，同套件通过 |
 | 套件 | `tests/trirv_cc_binread.py` 全过 |
 | ABI 文档 | `docs/trirv-octet-read-abi.md` |
+
+## 0.1.37 增量：四类过收转负 + oracle 校正
+
+| 检查 | 0.1.37 结果 |
+|---|---|
+| 负向 TDD | const 方法 K2、先用后声明 E0、不完整类型 E0、无关 static_cast E0 |
+| 语料 | **90（57 正 + 33 反）**；新增/转负 test21/62/63/64/65 |
+| 第二列 | 57 正例字节恒等 / 33 反例类码一致 / 0 FAIL |
+| cport reject | 90/90 类+码一致 |
+| oracle | `tools/cpp_oracle_diff.py`：55 一致 / 0 clang 失败 / 1 目标模型 / 1 有意 / **0 REAL_DIFF** |
+| 校正 | SIGABRT 归一 134；typeinfo/stddef include；stdout 比较 |
 
 ## 1. 验收证据（0.1.31 基线）
 

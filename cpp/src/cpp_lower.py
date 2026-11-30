@@ -159,7 +159,7 @@ def lower_tu(decls, funcs, gdecls, sdefs, main, classes_meta):
     structs = vtbl_c + structs
 
     gdecls_c = []
-    for (gn, gty, gi) in gdecls:
+    for (gn, gty, gi, _gl) in gdecls:
         base = type_name(gty)
         if gi is not None:
             gdecls_c.append(f"{base} {gn} = {expr(gi, {'value'}, {})};")

@@ -44,6 +44,8 @@ public:
     VB() {}
     virtual int fb() { return 2; }
 };
+int g_log = 0;
+
 class D : public VA, public VB {
 public:
     D() {}
@@ -51,7 +53,6 @@ public:
     int fb() { return 20; }
     ~D() { g_log = g_log + 1; }        // 多继承对象 dtor 可观测
 };
-int g_log = 0;
 int raii() {
     D obj;                             // 函数尾 dtor → g_log=1
     return obj.fa() + obj.fb();        // 30（双基虚分派直达）
