@@ -17,6 +17,7 @@ int ftell(FILE *f);
 int printf(const char *fmt, ...);
 int fprintf(FILE *f, const char *fmt, ...);
 int fgetc(FILE *f);
+int fread8(FILE *f, void *p, int n_octets);
 char *fgets(char *buf, int n, FILE *f);
 int fputc(int c, FILE *f);
 int fputs(const char *s, FILE *f);

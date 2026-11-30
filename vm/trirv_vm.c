@@ -818,8 +818,10 @@ static int syscall_vm(VM *v,__int128_t oldpc){
             memcpy(v->mem_ref+a1,v->stdin_data+v->stdin_pos,n);v->stdin_pos+=n;ret=(__int128_t)n;
         } else ret=0;
     } else if(num==SYS_READ8){
-        /* a0=fd(0=stdin) a1=tryte缓冲地址 a2=octet数；每个 octet 编 2 tryte */
-        if(a0==0&&a1>=0&&a1+2*a2<=MEMSZ&&a2>=0){
+        /* a0=fd(0=stdin,>=3 vdisk) a1=tryte缓冲地址 a2=octet数；
+           每 octet 编 2 tryte [lo=o%243,hi=o/243]（8-bit 视图唯一无损表示）。 */
+        if(a2<0) ret=E_INVAL;
+        else if(a0==0&&a1>=0&&a1+2*a2<=MEMSZ){
             size_t want=(size_t)a2, left=v->stdin_len-v->stdin_pos;
             size_t n=want<left?want:left;
             if((size_t)(a1+2*( __int128_t)n)>MEMSZ)n=(size_t)((MEMSZ-a1)/2);
@@ -829,7 +831,23 @@ static int syscall_vm(VM *v,__int128_t oldpc){
                 v->mem_ref[a1+2*i+1]=(uint8_t)(o/243);
             }
             v->stdin_pos+=n;ret=(__int128_t)n;
-        } else ret=0;
+        } else if(a0>=3&&a1>=0&&a1+2*a2<=MEMSZ){
+            uint8_t tmp[512];
+            __int128_t done=0;
+            while(done<a2){
+                int chunk=(a2-done>512)?512:(int)(a2-done);
+                ssize_t got=read((int)a0,tmp,(size_t)chunk);
+                if(got<0){ ret=done?done:-5; break; }
+                if(got==0){ ret=done; break; }   /* EOF：与 PyVM/stdin 同口径 0 */
+                for(ssize_t i=0;i<got;i++){
+                    uint8_t o=tmp[i];
+                    v->mem_ref[a1+2*(done+i)]=(uint8_t)(o%243);
+                    v->mem_ref[a1+2*(done+i)+1]=(uint8_t)(o/243);
+                }
+                done+=got;
+            }
+            if(done==a2) ret=a2;
+        } else ret=E_BADF;
     } else if(num==SYS_WRITE8){
         /* a0=fd(1=stdout,2=stderr,>=3 vdisk 文件) a1=tryte缓冲地址
          * a2=octet数；每 2 tryte [lo,hi] 解 1 octet。

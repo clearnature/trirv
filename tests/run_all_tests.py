@@ -222,6 +222,7 @@ SUITES = [
     ("trirv_cc_deref.py", "trirv_cc struct 解引用拷贝 2 项", False, None),
     ("trirv_cc_static.py", "trirv_cc 局部 static 契约 8 项", False, None),
     ("trirv_cc_binout.py", "trirv_cc octet 输出契约 4 项", False, None),
+    ("trirv_cc_binread.py", "guest 二进制读 read8/fread8", False, None),
     ("trirv_cc_deep.py", "trirv_cc 深度/栈安全契约 12 项", False, None),
     ("trirv_trit_algebra.py", "三值代数对齐契约 27 项", False, None),
     ("trirv_mdiff.py",            "M 扩展差分 700 项",        True,  None),

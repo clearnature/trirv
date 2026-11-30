@@ -308,6 +308,19 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   58/0/28；tri-tcc 第二列 58/28/0；C++ 变异模糊（含 test61）0 分歧；
   可比正例全部与 clang++ oracle 一致。
 
+### 0.1.36 guest 二进制读（✅ 2026-11-30）
+- **问题**：guest char=1 tryte（0..242），标准 fread 的 byte 缓冲无法
+  无损装下 octet 243..255。
+- **ABI**：octet ↔ 2 tryte `[lo=o%243, hi=o/243]`（与 write8/TRV 头一致）；
+  VM `read8` 扩展 fd≥3 文件通道（C/PyVM 同构：部分读、EOF=0、错误 -5）。
+- **stdio**：`fgetc` 在 `"rb"` 下经 read8 解码 0..255；新增 guest 扩展
+  `fread8(FILE*, void *pairs, int n_octets)`（2n 缓冲，返回 octet 数）；
+  `fread` 文本语义不变（二进制 243..255 结构性不可无损，文档化改用
+  fread8）。tri-tcc shim 补 `read8` 包装。
+- **验收**：`tests/trirv_cc_binread.py` 宿主 0..255 文件 →
+  fgetc 逐值 + fread8 回解 + EOF；C VM/PyVM + trirv_cc + tri-tcc 第二列
+  全过。详见 `docs/trirv-octet-read-abi.md`。
+
 ## 5. 原子任务分解（0.1.14–0.1.20，可执行粒度）
 
 > 每个任务=一个可提交单元：红测试先行 → 实现 → 该套件绿 →

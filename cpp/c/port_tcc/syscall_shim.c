@@ -16,6 +16,9 @@ int read(int fd, void *buf, int n) {
 int write(int fd, const void *buf, int n) {
     return (int)__tri_syscall(64, fd, (long)buf, n, 0, 0, 0);
 }
+int read8(int fd, void *buf, int n) {
+    return (int)__tri_syscall(5000, fd, (long)buf, n, 0, 0, 0);
+}
 int write8(int fd, const void *buf, int n) {
     return (int)__tri_syscall(5001, fd, (long)buf, n, 0, 0, 0);
 }

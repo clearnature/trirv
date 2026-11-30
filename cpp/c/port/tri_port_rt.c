@@ -15,6 +15,7 @@
 #include <ctype.h>
 
 int openat(int dirfd, const char *path, int flags, int mode);
+int read8(int fd, void *buf, int n_octets);
 int write8(int fd, const void *buf, int n_octets);
 
 struct __TRI_FILE {
@@ -119,10 +120,31 @@ int ftell(FILE *f) {
 }
 
 int fgetc(FILE *f) {
-    char c;
     if (!f) return -1;
+    if (f->eof || f->err) return -1;
+    if (file_binary(f)) {
+        /* 0.1.36 二进制读：octet 经 read8 编 [lo,hi] 两 tryte，解码回 0..255 */
+        char pair[2];
+        int n = read8(fd_of(f), pair, 1);
+        if (n != 1) { f->eof = 1; return -1; }
+        return (int)(pair[0] % 243) + 243 * (int)(pair[1] % 243);
+    }
+    char c;
     if (fread(&c, 1, 1, f) != 1) return -1;
     return (unsigned char)c;
+}
+
+/* 0.1.36：guest 二进制读扩展。标准 fread 的 1-tryte char 无法无损装下
+ * octet 243..255；本函数把每 octet 以 [lo=o%243,hi=o/243] 两 tryte
+ * 写入目标（与 VM read8 同格式），返回读取的 octet 数。调用方须分配
+ * 2*n 字节缓冲。文本模式无意义（文本请用 fread/fgets）。 */
+int fread8(FILE *f, void *p, int n_octets) {
+    if (!f || n_octets <= 0) return 0;
+    if (f->eof || f->err) return 0;
+    int n = read8(fd_of(f), p, n_octets);
+    if (n < 0) { f->err = 1; return 0; }
+    if (n < n_octets) f->eof = 1;
+    return n;
 }
 
 char *fgets(char *buf, int n, FILE *f) {

@@ -420,7 +420,10 @@ class VM:
                 ret = 0               # EOF / 非法 fd
         elif num == SYS_READ8:
             # read8(fd, buf, n_octets)：每 octet 编 2 tryte [lo=o%243, hi=o/243]
-            if a0 == 0 and 0 <= a1 and a1 + 2 * a2 <= len(self.mem):
+            # 0.1.36：fd>=3 = sandbox 文件（与 write8 对称，二进制读通道）
+            if a2 < 0:
+                ret = EINVAL
+            elif a0 == 0 and 0 <= a1 and a1 + 2 * a2 <= len(self.mem):
                 n = min(a2, len(self.stdin))
                 for i in range(n):
                     o = self.stdin[i]
@@ -428,8 +431,19 @@ class VM:
                     self.mem[a1 + 2 * i + 1] = o // 243
                 del self.stdin[:n]
                 ret = n
+            elif a0 >= 3 and 0 <= a1 and a1 + 2 * a2 <= len(self.mem):
+                try:
+                    data = os.read(a0, a2)
+                except OSError:
+                    data = b""
+                n = len(data)
+                for i in range(n):
+                    o = data[i]
+                    self.mem[a1 + 2 * i] = o % 243
+                    self.mem[a1 + 2 * i + 1] = o // 243
+                ret = n
             else:
-                ret = 0
+                ret = EBADF
         elif num == SYS_WRITE8:
             # write8(fd, buf, n_octets)：每 2 tryte [lo,hi] 解 1 octet
             # 0.1.20：fd>=3 = sandbox 文件（TRV 容器 octet 落盘）

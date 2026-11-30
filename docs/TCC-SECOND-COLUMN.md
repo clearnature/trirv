@@ -1,6 +1,6 @@
 # L1′ 第二列：tri-tcc 构建 tricpp（语义可用）
 
-> 2026-11-30（0.1.35 更新）。目标：`cpp/c/*.c` + guest 运行库 → tri-tcc → TRV，
+> 2026-11-30（0.1.36 更新）。目标：`cpp/c/*.c` + guest 运行库 → tri-tcc → TRV，
 > 在 VM 上跑全语料，作为 trirv_cc 主路线之外的第二编译器交叉验证列。
 > 结论：**第二列语义可用**——46 正例与 Python 原型逐字节恒等、28 反例
 > 类/码一致；ABI 尺寸与 trirv_cc 逐项对齐。0.1.30 的「编译可达、语义
@@ -52,6 +52,16 @@
 | 顺带根修 | 值类形参成员访问 `h.p`、指针成员方法接收者、catch 内再抛
   `__ex_new`（rethrow 14→24） |
 | oracle | 可比正例全部与 clang++ 一致（test37=13、test58=63、61=66） |
+
+## 0.1.36 增量：guest 二进制读
+
+| 检查 | 0.1.36 结果 |
+|---|---|
+| VM read8 | fd≥3 文件通道；C/PyVM 同构（部分读/EOF/错误码） |
+| stdio | `fgetc` 二进制解 0..255；`fread8` 2-tryte/octet 扩展 |
+| 第二列 | tri-tcc syscall shim 补 `read8`，同套件通过 |
+| 套件 | `tests/trirv_cc_binread.py` 全过 |
+| ABI 文档 | `docs/trirv-octet-read-abi.md` |
 
 ## 1. 验收证据（0.1.31 基线）
 

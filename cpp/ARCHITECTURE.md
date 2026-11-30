@@ -444,5 +444,8 @@ L2 仍 46/28/0。0.1.33 再收 T4（位域/_BitInt 明确拒绝）、T5（语料
 偏移字段；语料 85（57+28），双列 57/28/0，deref 套件 2/2。
 0.1.35：块级 RAII 析构（作用域链）+ return 先求值后析构；顺带修值类
 形参成员访问/指针成员接收者/catch 内再抛；语料 86（58+28），双列
-58/28/0，可比正例与 clang++ oracle 一致。详见 `docs/TCC-SECOND-COLUMN.md` 与 `docs/TCC-BACKEND-PLAN.md`。
+58/28/0，可比正例与 clang++ oracle 一致。
+0.1.36：guest 二进制读——read8 fd≥3 文件通道（双 VM）、fgetc 解码
+0..255、fread8 2-tryte/octet 扩展；ABI 见 `docs/trirv-octet-read-abi.md`。
+详见 `docs/TCC-SECOND-COLUMN.md` 与 `docs/TCC-BACKEND-PLAN.md`。
 guest 二进制读顺延。
