@@ -189,6 +189,19 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 - **固定点保持**：stage1 ≡ stage2 逐字节一致（343566 B / 77427 指令，
   21.09e9 步、halted=1）；stage2 编样例与宿主一致。
 
+### 0.1.29 L3 hermetic 自举（运行库也由自举编译器重建）——✅ 已交付
+- `tests/trirv_selfhost_l3.py` 新增 `TRV_L3_HERMETIC=1`：
+  1. stage1（自举编译器）在 VM 内重建 `trirv_libc/trirv_musl/tri_port_rt`
+     三个运行库 `.trvo`，与 stage0（宿主）产物**逐字节比较**；
+  2. stage1 + 自建运行库 → **stage2h**；stage2h 再重建运行库并编译自身
+     → **stage3h**；
+  3. stage2h≡stage3h 固定点，且 stage2h≡stage1（库字节相同时应成立）；
+     样例逐字节恒等 + exit16 + 坏语法拒绝。
+- **实测**：运行库 **stage0≡stage1≡stage2h**；**self2h≡self3h
+  逐字节一致（343566 B）**；样例/拒绝 PASS。
+- 口径：stage0（宿主 gcc）仍是种子；hermetic 指**从 stage1 起不再用
+  宿主编译器**，编译器源码与运行库都由自举编译器重建。
+
 ## 5. 原子任务分解（0.1.14–0.1.20，可执行粒度）
 
 > 每个任务=一个可提交单元：红测试先行 → 实现 → 该套件绿 →

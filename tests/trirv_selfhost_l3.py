@@ -12,6 +12,13 @@
   6. self.trv 再编译 cc/trirv_cc.c → self2.trv；
   7. self2.trv 与 self.trv 逐字节一致；self2 编译样例仍与宿主一致。
    ——这条要 ~20e9 VM 步（本机 ~3 分钟），默认不入门禁。
+
+Hermetic 自举（可选，TRV_L3_HERMETIC=1）：
+  8. stage1（自举编译器）重建三个运行库 .trvo，与 stage0 产物逐字节比较；
+  9. stage1 + 自建运行库 编出 stage2h；stage2h 再重建运行库并编出 stage3h；
+ 10. stage2h≡stage3h（自建运行库下的固定点）+ 样例/拒绝仍正确。
+   ——证明「运行库也由自举编译器重建」；约 2×stage2 时间（本机 ~7 分钟）。
+   注：stage0（宿主 gcc）仍是种子编译器；hermetic 指从 stage1 起不再用宿主编译器。
 """
 import os
 import subprocess
@@ -93,6 +100,32 @@ def build_self_guest(stage1_trv, libs, out, tag="self2"):
     if not os.path.exists(trv):
         return None, f"{tag} 未产出 {trv}"
     return trv, None
+
+
+def build_libs_guest(stage_trv, out, tag):
+    """用自举编译器（VM 内）重建三个运行库 .trvo（hermetic 面）。"""
+    libs = []
+    for name, src, extra in [
+            ("libc", "cc/trirv_libc.c", []),
+            ("musl", "cc/trirv_musl.c", []),
+            ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]),
+    ]:
+        lib = os.path.join(out, f"{name}_{tag}.trvo")
+        if os.path.exists(lib):
+            os.remove(lib)
+        r = run([VM, "-m", str(STAGE2_STEPS), stage_trv, "--",
+                 src, os.path.relpath(lib, ROOT)] + extra, timeout=300)
+        if r.returncode != 0 or not os.path.exists(lib):
+            return None, f"{name}_{tag} 构建失败 rc={r.returncode}: {(r.stdout + r.stderr)[-200:]}"
+        libs.append(lib)
+    return libs, None
+
+
+def cmp_libs(a, b, tag):
+    for i, (x, y) in enumerate(zip(a, b)):
+        if open(x, "rb").read() != open(y, "rb").read():
+            return f"{tag} 第 {i} 个运行库不逐字节一致"
+    return None
 
 
 def compile_with(trv, src, dst, steps=50000000, timeout=300):
@@ -180,6 +213,68 @@ def main():
         else:
             print("L3 stage2：容器非逐字节固定点（0.1.21 收口），"
                   "但编译样例与宿主逐字节一致 PASS")
+
+    if os.environ.get("TRV_L3_HERMETIC") == "1":
+        # 8) stage1 自建运行库，与 stage0 产物逐字节比较
+        libs1, err = build_libs_guest(self_trv, out, "h1")
+        if err:
+            print(f"  FAIL [hermetic-libs1] {err}")
+            return 1
+        err = cmp_libs(libs, libs1, "stage1 自建运行库 vs stage0")
+        if err:
+            print(f"  FAIL [hermetic-libs1] {err}")
+            return 1
+
+        # 9) stage1 + 自建运行库 → stage2h；stage2h 再自建运行库 → stage3h
+        self2h, err = build_self_guest(self_trv, libs1, out, "self2h")
+        if err:
+            print(f"  FAIL [hermetic-stage2h] {err}")
+            return 1
+        libs2, err = build_libs_guest(self2h, out, "h2")
+        if err:
+            print(f"  FAIL [hermetic-libs2] {err}")
+            return 1
+        err = cmp_libs(libs1, libs2, "stage2h 自建运行库 vs stage1")
+        if err:
+            print(f"  FAIL [hermetic-libs2] {err}")
+            return 1
+        self3h, err = build_self_guest(self2h, libs2, out, "self3h")
+        if err:
+            print(f"  FAIL [hermetic-stage3h] {err}")
+            return 1
+
+        # 10) 固定点与行为：self2h≡self3h；且 self2h≡stage1（库字节相同时应成立）
+        b1 = open(self_trv, "rb").read()
+        b2 = open(self2h, "rb").read()
+        b3 = open(self3h, "rb").read()
+        if b2 != b3:
+            print(f"  FAIL [hermetic-fixed] self2h({len(b2)}B) != self3h({len(b3)}B)")
+            return 1
+        if b2 != b1:
+            print(f"  FAIL [hermetic-seed] self2h({len(b2)}B) != stage1({len(b1)}B)")
+            return 1
+
+        s2h = _bootstrap.project_tmp("l3", "sample_self2h.trv")
+        if os.path.exists(s2h):
+            os.remove(s2h)
+        r = compile_with(self2h, sample, s2h)
+        if r.returncode != 0:
+            print(f"  FAIL [hermetic-sample] rc={r.returncode}")
+            return 1
+        if open(s2h, "rb").read() != open(host_out, "rb").read():
+            print("  FAIL [hermetic-sample] 产物不一致")
+            return 1
+        if vm_exit(s2h) != 16:
+            print("  FAIL [hermetic-sample-run] exit != 16")
+            return 1
+        bad2 = os.path.join(out, "bad2.trv")
+        r = compile_with(self2h, bad, bad2)
+        if r.returncode == 0:
+            print("  FAIL [hermetic-reject] 坏语法被接受")
+            return 1
+
+        print(f"L3 hermetic：运行库 stage0≡stage1≡stage2h；"
+              f"self2h≡self3h 逐字节一致（{len(b2)} B）+ 样例/拒绝 PASS")
     return 0
 
 
