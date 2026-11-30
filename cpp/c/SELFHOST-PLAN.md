@@ -262,7 +262,10 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   tricpp 第二列 **46/28/0**、构建 234,119 B；tricpp e2e 153/153；
   tri-tcc e2e 376/0。
 - **剩余**：T4 bitfield/_BitInt、T5 语料扩容、T6 第二列 hermetic；
-  大字面量常量上下文/浮点转换明确拒绝（见 TCC-BACKEND-PLAN）。
+  大字面量浮点转换明确拒绝（见 TCC-BACKEND-PLAN）。
+  **0.1.37 后审计更正**：case/enum 的 >2^64 明确拒绝仅对 tri-tcc 成立；
+  数组长度并未全部拒绝（2^63/2^64/3^45−1 实测接受），详见
+  `docs/TCC-SECOND-COLUMN.md` §0.1.37 后审计。
 
 ### 0.1.33 T4/T5/T6a——位域拒绝、语料 84、产物 hermetic（✅ 2026-11-30）
 - **T4**：T4 架构判定=跟随已声明 C 子集（trirv_cc 不支持二进制位域/
@@ -275,9 +278,14 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 - **T6a**：纠正“tricpp 自编 tricpp”措辞；H1 产物 hermetic——tri-tcc
   从源码同时编 tricpp+全部运行库，两次构建逐字节一致（234,119 B），
   无 trirv_cc 产物，`tests/trirv_tcc_hermetic.py`。H2 guest tri-tcc
-  自举 blocked（第一阻塞 errno.h；独立工程）。
-- **T3 余项**：大字面量→浮点改为先物化 raw 45-trit 再 FCVT.F；
-  常量上下文（case/enum/数组长度）仍明确拒绝（主路线同样不支持）。
+  自举 blocked；**0.1.37 后审计更正**：语言面才是第一硬阻塞（tcc 自身源
+  60 处 `unsigned __int128` + `tcc.h` 位域），errno.h 只是最浅层；
+  重排为 ① 语言面 → ② guest libc/OS 面 → ③ 链接/bootstrap。
+- **T3 余项**：大字面量→浮点改为先物化 raw 45-trit 再 FCVT.F。
+  **0.1.37 后审计更正**：常量上下文并非全部明确拒绝——tri-tcc 的
+  case/enum >2^64 拒绝，但数组长度 2^63/2^64/3^45−1 接受；
+  trirv_cc 的 case 在 2^31 编译失败、2^63..2^64 静默不匹配，
+  enum 实际支持到 3^45−1。详见 `docs/TCC-SECOND-COLUMN.md`。
 
 ### 0.1.34 RAII 同名对象 + struct 解引用根修（✅ 2026-11-30）
 - **RAII 唯一存储名**：`collect_ctor_vars` 为每个 CtorStmt 分配
@@ -336,6 +344,21 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   （test31 宿主 32-bit int）/ 1 有意差异（test48 除零 trap）/ 0 REAL_DIFF**。
 - 验收：cport reject 90/0；主路线 L2 57/33/0；cport e2e 57/0/33；
   tri-tcc 第二列 57/33/0。
+
+### 0.1.38 trirv_cc case 45-trit 常量分发（✅ 2026-11-30）
+- **根因**：`N_CASE` 只存 `num`（long long），分发
+  `ADDI ..., (int)num`。2^31 截成负数 → IMM7 overflow；2^63..2^64
+  截成 0/-1 → 永不匹配（静默错码）。
+- **修复**：`N_CASE` 增存 `numw`（45-trit 全精度）；分发改
+  `load_imm128(t2, numw)` + SUB/BEQ，禁止 int 窄化。
+- **TDD**：`tests/trirv_cc_case_const.py` **11/11**（2^31/2^63/2^64−1/
+  2^64/3^45−1、-1、多 case、no-match、enum 回归、非字面量拒绝；
+  修复前 2/9）。
+- **双列差异**：`tests/trirv_tcc_case_biglit.py` **5/5**（tri-tcc
+  ≤2^64−1 接受、>2^64 拒绝；trirv_cc 到 3^45−1 正确）；ABI 套件移除
+  旧「两列都拒绝」过时项（29→28）。
+- 回归：L1/L2/L3、第二列 57/33、H1、fuzz 40 全过；全量门禁
+  **113/113（753.3s）**。
 
 ## 5. 原子任务分解（0.1.14–0.1.20，可执行粒度）
 

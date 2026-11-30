@@ -27,7 +27,7 @@
 | T5 语料扩容 | 新增 `test50`–`test59`；语料 **84（56 正 + 28 反）**；第二列 **56/28/0** |
 | T5 差分 | cport e2e **56 PASS / 0 FAIL / 28 SKIP**；C++ 变异模糊 40 例 **0 分歧** |
 | T6a hermetic H1 | tri-tcc 从源码构建 tricpp+全部运行库；两次构建逐字节一致（234,119 B）；无 trirv_cc 产物 |
-| T6b guest tri-tcc 自举 | **blocked**：探针第一阻塞 `errno.h` 缺失；属独立自编译工程 |
+| T6b guest tri-tcc 自举 | **blocked**：语言面硬阻塞（tcc 自身源 60 处 `unsigned __int128` + `tcc.h` 位域）先于 `errno.h`；属独立自编译工程（详见 §0.1.37 后审计） |
 | 门禁 | 新增 `trirv_tcc_hermetic.py` / `trirv_tcc_cpp_fuzz.py` |
 
 ## 0.1.34 增量：RAII 同名对象 + struct 解引用根修
@@ -73,6 +73,86 @@
 | cport reject | 90/90 类+码一致 |
 | oracle | `tools/cpp_oracle_diff.py`：55 一致 / 0 clang 失败 / 1 目标模型 / 1 有意 / **0 REAL_DIFF** |
 | 校正 | SIGABRT 归一 134；typeinfo/stddef include；stdout 比较 |
+
+## 0.1.37 后审计：T6b / T3 / 子集边界（2026-11-30）
+
+方法同 0.1.36 oracle 审计：每条声称 → 最小探针 → 双编译器/原型实测 →
+分类（真实缺口 / 有意拒绝 / 源可移植性 / 目标模型 / 误判）。
+
+### T6b：不是「errno.h 首阻塞」，语言面才是硬阻塞
+
+| 探针 | 结果 |
+|---|---|
+| `unsigned __int128 x;` 交 tri-tcc | `error: ';' expected (got 'x')` |
+| tcc 自身源 `__int128` | **60 处 / 6 文件**；`tccpp.c`/`tri-gen.c`/`tcc.h` 在 `TCC_TARGET_TRIRV` 下无条件使用 |
+| `struct { unsigned a:1; ... }` | `error: TriRV: bit-fields are not supported` |
+| `tcc.h` 位域 | `SymAttr` 5+1+…、`FuncAttr` 3+2+1+…、`sym_attr.linker_sym:1` 等解析/语义核心结构 |
+| `#include <errno.h>` | `include file 'errno.h' not found`（`port_tcc` 仅 9 头 + `sys/wait.h`） |
+| 其余宿主头 | fcntl/setjmp/time/math/sys/mman/sys/stat/sys/time/sys/ucontext/dlfcn/glob/malloc/inttypes/assert… |
+
+分类：**误判（口径不完整）**。`errno.h` 只是最浅一层；即使补齐全部头文件，
+tri-tcc 仍无法解析自身源码的 `__int128` 与位域。T6b 应重排为：
+① 语言面（`__int128` 常量/运算 + 位域，或把 tcc 源改写为不用它们）→
+② guest libc/OS 面（头 + mmap/setjmp/dlfcn/stat/time）→
+③ 静态 libc/链接器与 bootstrap 固定点。任一阶段都不是「补头文件」可完成。
+
+### T3：双编译器实测，真实边界远低于 2^64
+
+| 上下文 | 值 | tri-tcc | trirv_cc |
+|---|---|---|---|
+| case | 2^31 | exit 7 ✅ | **编译失败 IMM7 overflow** |
+| case | 2^63 | exit 7 ✅ | 编译过，**永不匹配 exit 3** |
+| case | 2^64−1 | exit 7 ✅ | 编译过，**永不匹配 exit 3** |
+| case | 2^64 | 明确拒绝（45-trit 常量表达式） | 编译过，**永不匹配 exit 3** |
+| case | 3^45−1 | 明确拒绝 | 编译失败 IMM7 overflow |
+| enum | 2^31 / 2^63 / 2^64−1 | 0/0/255 ✅ | 0/0/255 ✅ |
+| enum | 2^64 | 明确拒绝 | 0 ✅（值在 45 trit 内） |
+| enum | 3^45−1 | 明确拒绝 | 82 ✅ |
+| 数组长度 | 2^31 | 拒绝 invalid array size | **接受并运行** |
+| 数组长度 | 2^63 | **接受并运行** | **接受并运行** |
+| 数组长度 | 2^64−1 | 拒绝 | **接受并运行** |
+| 数组长度 | 2^64 | **接受并运行** | 拒绝 zero-size array |
+| 数组长度 | 3^45−1 | **接受并运行** | **接受但 exit 135（异常）** |
+
+分类：**原声称部分误判，且掩盖了更严重的真实缺口**。
+
+- 「case/enum >2^64 明确拒绝」只对 tri-tcc 的 case/enum 成立；原因是
+  CValue 64-bit 槽 + `expr_const64` 对 BIGLIT 拒绝，不是「需要 45-trit
+  case 表」一句话。trirv_cc 的 enum 实际支持到 3^45−1。
+- trirv_cc 的 case 在 **2^31 就编译失败**，2^63..2^64 静默不匹配——
+  这是主路线静默错码，优先级高于 45-trit case 表（**0.1.38 已根修**）。
+- 数组长度两列都没有稳定拒绝：tri-tcc 在 2^63/2^64/3^45−1 接受，
+  trirv_cc 在 2^31/2^63/2^64−1 接受，存在尺寸截断/栈帧溢出风险。
+  「数组长度 >2^64 明确拒绝」不成立。
+
+### 其他子集边界：14/14 诚实拒绝，无静默过收
+
+| 探针 | 结果 |
+|---|---|
+| 函数模板全特化 | ParseError（期望 `::`，得 `(`） |
+| 类模板偏特化 | ParseError（期望 `{`，得 `<`） |
+| 非类型模板参数 | ParseError（期望 `typename`，得 `int`） |
+| 变参模板 | ParseError（期望 ID，得 `...`） |
+| constexpr / lambda / decltype | ParseError |
+| auto 局部变量 | SemaError E0（类 auto 未定义） |
+| 模板递归 / 显式实例化 | ParseError |
+| switch / enum / 数组（C++ 前端） | ParseError（T3 不适用） |
+
+分类：**声称准确**（均为明确拒绝，无静默接受）；唯一改进项是诊断
+措辞仍偏通用（如 auto 被当类名），不影响语义诚实性。
+
+## 0.1.38 增量：trirv_cc case 45-trit 常量分发（主路线根修）
+
+审计发现的 trirv_cc case 静默错码已根修：
+
+| 检查 | 0.1.38 结果 |
+|---|---|
+| 根因 | 解析只存 `num`（long long）；分发 `ADDI ..., (int)num`。2^31 截成负数 → IMM7 overflow；2^63..2^64 截成 0/-1 → 永不匹配 |
+| 修复 | `N_CASE` 增存 `numw`（45-trit 全精度）；分发改 `load_imm128(t2, numw)` + SUB/BEQ，禁止 int 窄化 |
+| TDD | `tests/trirv_cc_case_const.py`：2^31/2^63/2^64−1/2^64/3^45−1、-1、多 case、no-match、enum 回归、非字面量拒绝 **11/11**（修复前 2/9；新增 2 个拒绝项） |
+| 双列差异 | `tests/trirv_tcc_case_biglit.py` **5/5**：tri-tcc ≤2^64−1 接受、>2^64 拒绝；trirv_cc 到 3^45−1 均正确 |
+| 旧期望更正 | `trirv_tcc_abi_e2e.py` 移除「两列都必须拒绝 3^45−1 case」过时项（29→28 用例）；能力差异移交新套件 |
+| 回归 | L1/L2/L3、第二列 57/33、H1、fuzz 40 全过；全量门禁 **113/113（753.3s）** |
 
 ## 1. 验收证据（0.1.31 基线）
 
@@ -164,21 +244,35 @@ tinycc/trirv-tcc -nostdlib -DNULL=0 -Dsize_t=unsigned -Dbool=int \
   cpp/c/port_tcc/syscall_shim.c -o tmp/tcc_column/tricpp_tcc.trv
 ```
 
-## 4. 剩余边界（0.1.32 后更新）
+## 4. 剩余边界（0.1.37 后审计更新）
 
-T1/T2/T3 已在 0.1.32 关闭（证据见 §0.1.32）。仍待：
+T1/T2/T3 运行时语义、T4/T5/T6a 已关闭。审计后仍待：
 
-1. **bitfield / _BitInt 容器**：三进制位宽口径未改；`_BitInt` 容器
-   仍按上游二进制位假设（T4）。
-2. **大字面量的常量上下文**：数组长度/case/enum 遇 >2^64 字面量
-   明确拒绝（不做静默截断）；128-bit 常量折叠未做（运行时语义正确）。
-3. **大字面量→浮点转换**：明确拒绝（`(double)big`）。
-4. **第二列 hermetic**（T6）与语料扩容（T5）未做。
+1. **T6b guest tri-tcc 自举**：不是「补 errno.h」；先要语言面
+   （tcc 自身源 `unsigned __int128` 60 处 + `tcc.h` 位域），再要
+   guest libc/OS 面与静态链接/bootstrap。独立多阶段工程，见 §0.1.37 后审计。
+2. **trirv_cc 大整数 case（0.1.38 已修）**：`N_CASE` 存 45-trit
+   `numw`，分发走 `load_imm128`；2^31/2^63/2^64−1/2^64/3^45−1 全部
+   正确；非字面量 case 常量明确拒绝，回归 `trirv_cc_case_const.py`
+   11/11。tri-tcc >2^64 仍拒绝
+   （CValue 64-bit 槽），属第二列已知限制。
+3. **数组长度溢出**：两列都未稳定拒绝；tri-tcc 在 2^63/2^64/3^45−1、
+   trirv_cc 在 2^31/2^63/2^64−1 接受。需统一尺寸上限与溢出检查，
+   避免栈帧截断。
+4. **tri-tcc 大字面量常量上下文**：case/enum >2^64 明确拒绝
+   （`expr_const64` 对 BIGLIT 拒绝）；128-bit 常量折叠未做。
+   trirv_cc 的 enum 已支持到 3^45−1，不受此限。
+5. **大字面量→浮点转换**：明确拒绝（`(double)big`）。
+
+C++ 前端子集边界（函数模板全特化、类模板偏特化、非类型模板参数、
+变参模板、constexpr、lambda、decltype、auto、模板递归、显式实例化、
+switch/enum/数组）实测 14/14 明确拒绝，无静默过收；仅诊断措辞偏通用。
 
 已知**参考列偏差**（不以 trirv_cc 错值改 tcc 正确语义）：
 `big u` 直接除时 trirv_cc 忽略 `u`（tcc 给 C 正确无符号结果）；
-`(char)big` trirv_cc 走 8-bit（tcc 按 ABI mod-243 给 242）；
-大字面量 `case`/`enum` trirv_cc 现有 IMM7 溢出/静默 0。
+`(char)big` trirv_cc 走 8-bit（tcc 按 ABI mod-243 给 242）。
+大字面量 `case` 的 trirv_cc 问题已升级为上述第 2 条主路线缺口，
+不再归为「参考列偏差」。
 
 这些边界不影响「cpp 前端第二列」验收；通用 TriRV C 编译器还差
 T4/T5/T6（见 `docs/TCC-BACKEND-PLAN.md`）。

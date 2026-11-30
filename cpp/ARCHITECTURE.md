@@ -449,5 +449,9 @@ L2 仍 46/28/0。0.1.33 再收 T4（位域/_BitInt 明确拒绝）、T5（语料
 0..255、fread8 2-tryte/octet 扩展；ABI 见 `docs/trirv-octet-read-abi.md`。
 0.1.37：四类过收转负（const 方法 K2、先用后声明 E0、不完整类型 E0、
 无关 static_cast E0）；语料 90（57+33），oracle 修正后 0 REAL_DIFF。
+0.1.38：trirv_cc switch/case 常量通道根修——N_CASE 增存 45-trit
+`numw`，分发用 `load_imm128` 物化，禁止 `(int)` 窄化；修 2^31 编译
+失败（IMM7 overflow）与 2^63..2^64 静默不匹配。新套件
+`trirv_cc_case_const.py` 11/11、双列能力差异 `trirv_tcc_case_biglit.py` 5/5。
 详见 `docs/TCC-SECOND-COLUMN.md` 与 `docs/TCC-BACKEND-PLAN.md`。
 guest 二进制读顺延。

@@ -153,6 +153,12 @@ TriRV VM（45-trit 字 = 9 tryte；Little-endian tryte 地址）
     常量，否则新建 BIGLIT；除零/越界诚实报错。
   - **T3e 转换/上下文**：cast 到窄类型先按 45-trit 语义截断；常量
     上下文（数组长度/枚举）超出 32-bit 时明确报错，不静默截断。
+    **0.1.37 后审计更正**：此目标未完全达成——tri-tcc 的 case/enum
+    >2^64 明确拒绝，但数组长度在 2^63/2^64/3^45−1 仍被接受；
+    trirv_cc 的 case 2^31 失败 / 2^63..2^64 静默不匹配已于 **0.1.38
+    根修**（45-trit `numw` + `load_imm128`）；数组长度两列仍多处
+    静默接受（开放缺口）。见 `docs/TCC-SECOND-COLUMN.md`
+    §0.1.37 后审计 与 §0.1.38。
 - 验收：边界探针两列一致；超域字面量两列都拒绝（类/码一致）。
 
 ### T-FUZZ 差分模糊（T1/T2/T3 共用，P0，✅ 0.1.32）
@@ -192,15 +198,20 @@ TriRV VM（45-trit 字 = 9 tryte；Little-endian tryte 地址）
 - **T-FUZZ**：随机 1..16 参数、1..4 字段 struct 按值/返回/sret+
   9 参数、随机 45-trit 字面量算术/比较、10% 超域拒绝样本；
   同一源 tri-tcc/trirv_cc 双编译双 VM 比较 exit/stdout。
-- **已知边界（不阻塞 cpp 第二列）**：
+- **已知边界（不阻塞 cpp 第二列；0.1.37 后审计更正）**：
   1. `(double)big` 大字面量→浮点转换明确报错；
-  2. 大字面量 case/enum/数组长度明确拒绝（trirv_cc 的 enum/case
-     现有静默 0/IMM7 溢出属主路线待修，不以它为准）；
-  3. 参考列 trirv_cc 两处已知偏差：`big u` 直接除（忽略 u 后缀，
+  2. tri-tcc 的 **case/enum** >2^64 明确拒绝（`expr_const64` 对
+     BIGLIT 拒绝）；但 **数组长度**并非全部拒绝：2^63/2^64/3^45−1
+     实测接受并运行，属真实缺口；
+  3. trirv_cc 的 case 2^31 编译失败 / 2^63..2^64 静默不匹配——
+     **0.1.38 已根修**（`N_CASE` 存 45-trit `numw`，分发走
+     `load_imm128`；`trirv_cc_case_const.py` 11/11）；enum 实际支持到
+     3^45−1。非字面量 case 常量现明确拒绝，不再静默按 0；
+  4. 参考列 trirv_cc 两处已知偏差：`big u` 直接除（忽略 u 后缀，
      tcc 给 C 正确的无符号结果）、`(char)big` 走 8-bit（tcc 按
      ABI mod-243 给 242）；差分测试不把这些当 tcc 失败；
-  4. 尚未做 BIGLIT 的 128-bit 常量折叠（运行时语义正确；常量上下文
-     明确拒绝）。
+  5. 尚未做 BIGLIT 的 128-bit 常量折叠（运行时语义正确）；tri-tcc 的
+     case/enum 常量上下文仍明确拒绝，trirv_cc 已按 45-trit 正确工作。
 
 ### T4 bitfield / _BitInt 容器（P2，✅ 0.1.33：明确拒绝）
 
@@ -242,11 +253,16 @@ TriRV VM（45-trit 字 = 9 tryte；Little-endian tryte 地址）
     一致（234,119 B）；自检 + L2 样例 PASS。套件
     `tests/trirv_tcc_hermetic.py`。host tri-tcc 是种子（类比 L3 的
     stage0 gcc）。
-  - **H2 guest tri-tcc 自举（blocked）**：需要 guest 版 tri-tcc 重建
-    tricpp。探针第一阻塞：`tinycc/tcc.h` 需要 `errno.h`，port_tcc
-    未提供；后续还涉及 errno/fcntl/sys/stat/mman/dlfcn/setjmp/time
-    等宿主 libc 面、~10 万行 C 自编译、静态 libc/链接器、bootstrap
-    固定点。列为独立工程，不在本轮宣称完成。
+  - **H2 guest tri-tcc 自举（blocked，0.1.37 后审计重排）**：需要 guest
+    版 tri-tcc 重建 tricpp。**语言面是第一硬阻塞**：tcc 自身源
+    `unsigned __int128` 60 处 / 6 文件（`tccpp.c`/`tri-gen.c`/`tcc.h`
+    在 `TCC_TARGET_TRIRV` 下无条件使用），而 tri-tcc 不解析
+    `__int128`；`tcc.h` 的 `SymAttr`/`FuncAttr`/`sym_attr` 位域又被
+    T4 明确拒绝。其后才是 `errno.h` 等头文件与 fcntl/sys/stat/mman/
+    dlfcn/setjmp/time 宿主 libc 面、~10 万行 C 自编译、静态 libc/
+    链接器、bootstrap 固定点。阶段顺序：① 语言面 → ② libc/OS 面 →
+    ③ 链接/bootstrap；任一段都不是「补头文件」可完成。列为独立工程，
+    不在本轮宣称完成。
 - 验收：H1 字节确定 + 无 trirv_cc 产物 + 自检/样例；H2 仅探针定性。
 
 ## 5. 门禁与复现

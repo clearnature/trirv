@@ -107,9 +107,6 @@ CASES = [
     ("static 有符号大字面量",
      "static long g=2954312706550833698642; int main(){return (int)(g%3);}",
      255, None),
-    ("switch case 大字面量必须拒绝",
-     "int main(){ long x=2954312706550833698642; "
-     "switch(x){case 2954312706550833698642: return 7;} return 3; }", "REJECT", None),
     ("位域必须拒绝",
      "struct S{int a:3;int b:5;}; int main(){struct S s;s.a=1;s.b=2;return s.a+s.b;}",
      "REJECT", None),

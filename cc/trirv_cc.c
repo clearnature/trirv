@@ -1501,8 +1501,17 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
                 /* case 常量:（限字面量/一元负号字面量） */
                 int neg=accept("-");
                 Node*vn=parse_primary();
+                /* 子集只支持整数字面量（可带一元负号）。非字面量 primary
+                 * （const 标识符/括号表达式）曾因只取 num 被静默当成 0，
+                 * 与任何非零条件都不匹配——明确拒绝，不静默错码。 */
+                if(vn->k!=N_NUM){
+                    fprintf(stderr,"L%d: case constant must be an integer literal\n",cur()->line);
+                    exit(1);
+                }
                 expect(":");
-                Node*c=nnew(N_CASE); c->num=neg?-vn->num:vn->num;
+                Node*c=nnew(N_CASE);
+                c->num=neg?-vn->num:vn->num;
+                c->numw=neg?-vn->numw:vn->numw;   /* 45-trit 全精度，勿经 int 截断 */
                 n->items=grow(n->items,&scap,n->nitems,sizeof(Node*));
                 n->items[n->nitems++]=c;
             } else if(accept("default")){
@@ -3888,7 +3897,10 @@ static void gen_stmt_r(Node*n){
         for(int i=0;i<n->nitems;i++){
             if(n->items[i]->k==N_CASE){
                 int t2=tacq();
-                emitf("ADDI %s, zero, %d",regname(t2),(int)n->items[i]->num);
+                /* case 常量按 45-trit 全精度物化：ADDI 直发会把 2^31 截成
+                 * 负数（IMM7 overflow），2^63..2^64 截成 0/-1 → 永不匹配。
+                 * 与 N_NUM 同走 load_imm128，禁止 (int) 窄化。 */
+                load_imm128(t2, n->items[i]->numw);
                 emitf("SUB %s, %s, %s",regname(t2),regname(cv),regname(t2));
                 emitf("BEQ %s, zero, %s",regname(t2),clbl[k]);
                 TDN=cbase;          /* 比较用临时回收；cv 不被后续 case 覆写 */

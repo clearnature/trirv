@@ -220,6 +220,8 @@ SUITES = [
     ("trirv_cc_pp.py", "trirv_cc 预处理契约 14 项",  False, None),
     ("trirv_cc_scope.py", "trirv_cc 块作用域契约 10 项", False, None),
     ("trirv_cc_deref.py", "trirv_cc struct 解引用拷贝 2 项", False, None),
+    ("trirv_cc_case_const.py", "trirv_cc case 大整数常量 11 项", False, None),
+    ("trirv_tcc_case_biglit.py", "case/enum 大字面量双列差异 5 项", False, None),
     ("trirv_cc_static.py", "trirv_cc 局部 static 契约 8 项", False, None),
     ("trirv_cc_binout.py", "trirv_cc octet 输出契约 4 项", False, None),
     ("trirv_cc_binread.py", "guest 二进制读 read8/fread8", False, None),
