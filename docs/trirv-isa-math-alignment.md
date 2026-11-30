@@ -2,8 +2,9 @@
 
 > 2026-11-30。对照物：`~/work/discrete-mathematics`（只读，不运行其门禁）。
 > 目的：回答两个问题——**ISA 底层定义偏离数学库了吗？我们在使用序吗？**
-> 结论先行：GF(3) 代数核心对齐；ISA 在表示层额外引入格运算与序（文档化扩展），
-> 且 `tryte` 的宽度命名与库内 `Tryte`（6 trit）冲突，须按本文口径引用。
+> 结论先行：GF(3) 代数核心对齐；`negate` 可由现有指令复合表出，无需新增 ISA；
+> ISA 在表示层额外引入格运算与序（文档化扩展）；`tryte` 宽度是不同编码要求，
+> 不做技术对齐。
 
 ## 1. 对照源
 
@@ -28,8 +29,8 @@ ISA 侧：`isa/trirv_isa.py:4`（非平衡 0/1/2）、`vm/trirv_vm.c:558-572`
 | `_⊕_`：模 3 加（`T₂⊕T₂=T₁`） | `OP_XOR` / `LUT_XOR[a][b]=(a+b)%3` | ✅ 对齐 |
 | `c3-cw x = x⊕T₁` | `LIT1`：逐 trit `(t+1)%3` | ✅ 对齐 |
 | `c3-ccw x = x⊕T₂` | `LIT2`：逐 trit `(t+2)%3` | ✅ 对齐 |
-| `negate`：T₀→T₀,T₁↔T₂（加法逆/手征共轭，逐 trit） | **无对应指令** | ❌ **缺口**：`LIT2` 是 c3-ccw（0→2），不是 negate（0→0）；`TNOT` 是 2−t（0→2），也不是 negate。现有 6 种 tritwise 模式均不匹配 |
-| `⊕-inverse : x ⊕ negate x = T₀` | 参考 negate 成立；ISA 无 negate 故无法直发 | ⚠ 库定理成立，但 ISA 缺该生成元；`x ^ LIT2(x)` 在 x=0 得全 2s，不是 0 |
+| `negate`：T₀→T₀,T₁↔T₂（加法逆/手征共轭，逐 trit） | 无单条指令；**两条复合精确表出**：`negate = TNOT∘LIT2 = LIT1∘TNOT` | ✅ 代数上可表出（243 值穷举恒等）。单条指令只是编码/性能优化，不是数学缺口 |
+| `⊕-inverse : x ⊕ negate x = T₀` | `x ^ (TNOT(LIT2(x))) == 0` | ✅ 由复合 negate 成立；单用 `LIT2` 不成立（x=0 得全 2s），反例保留作区分 |
 | `(x⊕x)⊕x = T₀` | `x ^ x ^ x == 0`（逐 trit） | ✅ |
 | 有限穷举/refl 风格 | LUT 243×243 全表 | ✅ 同一有限主义口径 |
 
@@ -44,10 +45,12 @@ ISA 侧：`isa/trirv_isa.py:4`（非平衡 0/1/2）、`vm/trirv_vm.c:558-572`
 | `ADD/SUB/MUL/DIV/REM` | 词级整数环 `Z/3^45` 运算（带进位） | 扩展层：**不是** GF(3) 逐 trit 运算。`x+x+x=3x ≠ 0`，而 `x⊕x⊕x=0` |
 | `LB/LH/LW4/TSEXT` | 按 `(3^n−1)/2` 阈值做三补码符号扩展 | 扩展：库的 Trit 无符号（`T₂=+2`）；ISA 的“符号”是词级数值约定，不是 trit 值 |
 
-**能力缺口**：
-1. 逐 trit 加法逆 `negate`（0→0，T₁↔T₂）没有指令；`LIT2`=c3-ccw、`TNOT`=2−t 都不是它。
-2. 通用逐 trit 乘法 `_⊗_` 没有指令。乘 0/1/2 可表出（零 / 恒等 / `LIT2`），
-   但两字逐 trit 相乘需软件展开；`MUL` 是词级整数乘法，不能替代 `_⊗_`。
+**逐 trit 运算的可表出性**：
+1. `negate` **无需新增指令**：`negate = TNOT∘LIT2 = LIT1∘TNOT`（两条现有指令，243 值穷举恒等）。
+   加单条指令只省一条指令周期，属编码/性能选择，不是数学层必要性。
+2. 通用逐 trit 乘法 `_⊗_` 没有单条指令；乘常量 0/1/2 可表出（零 / 恒等 / negate）。
+   两字逐 trit 相乘能否由现有逐 trit 运算复合表出，本轮审计**未证明**；
+   `MUL` 是词级整数乘法，不能替代 `_⊗_`。
 
 **库内注释勘误**：`Trit.agda:235-237` 称「negate = c3-ccw 因为 −1≡2 mod 3」，
 但作为 `Trit` 上的函数二者在 `T₀` 处不同：`negate T₀ = T₀`，`c3-ccw T₀ = T₀⊕T₂ = T₂`。
@@ -65,24 +68,23 @@ ISA 侧：`isa/trirv_isa.py:4`（非平衡 0/1/2）、`vm/trirv_vm.c:558-572`
   工程上比较/排序必需；但不得把 `min/max` 或 `<` 当作域运算或域序使用。
   `tests/trirv_trit_algebra.py` 锁定该边界（含 `ADD` 与 `XOR` 的层级反例）。
 
-## 5. `tryte` 宽度与命名冲突（重要）
+## 5. `tryte` 宽度：不同编码要求，不做技术对齐
 
 - 库内 `Foundation/Base.agda:76`：**`Tryte = Vec Trit 6`**，729 态 = `3^6` = T⁶。
 - 库内 `Base/Trit.agda` §4：硬件 VAVX3 用 **5 trit/byte** 打包（243 态）；
   `TQ10.agda`/`LCM.agda` 的 `pack5/unpack5` 也是 5 trit 打包字节（注释亦称 tryte）。
 - **ISA 口径**：tryte = **5 trit = 243 态**，word = 9 tryte = 45 trit。
-  即我们跟随的是库的 **PackedByte（5 trit 硬件打包）**，**不是**
-  `Foundation.Base.Tryte`（6 trit / T⁶）。
-- 因此：不得把 TriRV 的 tryte 说成 T⁶（729 态），也不得把 4320（独立自由度）
-  当作字长/元素数。库自身对 “tryte” 一词二义，引用时必须写明是 5-trit PackedByte
-  还是 6-trit Tryte。
+  这是机器打包的编码选择（对应库的 5-trit 硬件打包），与数学层的
+  `Foundation.Base.Tryte`（6 trit / T⁶）**不要求技术对齐**。
+- 仅提醒：不要把 TriRV 的 5-trit 打包态说成 T⁶（729 态），也不要把 4320
+  （独立自由度）当作字长/元素数。两者是不同编码层的对象，无需互相对齐。
 
 ## 6. 八要素展示群：ISA 只覆盖加法生成元层
 
 | 八要素 | 数学库 | ISA |
 |---|---|---|
 | 载体 | `DuodecPoint = Trit × AlphaPower` | 45-trit 寄存器/内存（只有 Trit 分量） |
-| 生成元 | `Trit`（F₃ 加法）+ `AlphaPower`（⟨α⟩ 乘法相位） | Trit 加法侧：`⊕`/`c3`；**无 negate 指令、无 AlphaPower** |
+| 生成元 | `Trit`（F₃ 加法）+ `AlphaPower`（⟨α⟩ 乘法相位） | Trit 加法侧：`⊕`/`c3`，`negate` 由 `TNOT∘LIT2` 复合；**无 AlphaPower** |
 | 关系 | `⊕³=T₀`、`α⁴=a₀`、`α²=−1`、`mixedOp^12` | 只有 `⊕³=T₀`（`x^x^x==0`） |
 | 相位 | 每元素 C₄ 相位 | 无 |
 | 时钟 | `mixedOp^12` 走钟 | 无 |
@@ -96,12 +98,13 @@ ISA 侧：`isa/trirv_isa.py:4`（非平衡 0/1/2）、`vm/trirv_vm.c:558-572`
 
 ## 7. 总结
 
-1. **核心对齐但有真缺口**：Trit 编码、`⊕`（XOR）、`c3-cw`（LIT1）、`c3-ccw`（LIT2）与库逐点一致；
-   库的 `negate`（加法逆）**没有 ISA 指令**——这是审计发现的真偏离，不是命名问题。
+1. **代数核心对齐**：Trit 编码、`⊕`（XOR）、`c3-cw`（LIT1）、`c3-ccw`（LIT2）与库逐点一致；
+   库的 `negate`（加法逆）无单条指令，但由 `TNOT∘LIT2`（= `LIT1∘TNOT`）精确表出——
+   **不需要新增 ISA 指令**，单条化只是编码/性能选择。
 2. **有表示层扩展**：min/max（自然序）、`TNOT=2−t`、词级 `TNEG/ADD/MUL`、符号扩展。
 3. **我们使用序**：仅在编码/机器层；GF(3) 域与数学库均无序。
 4. **命名冲突**：TriRV tryte=5 trit（PackedByte），非库 `Tryte`=6 trit（T⁶）。
-5. **能力缺口**：逐 trit `negate`、通用逐 trit `⊗` 均无指令；常量乘 0/1/2 可表出。
+5. **唯一未决**：通用逐 trit `⊗` 无单条指令，能否复合表出未证明；`negate` 已可复合。
 6. **库内注释勘误**：`negate = c3-ccw` 在 `T₀` 不成立（0 固定 vs 0→2）。
 
 验证：`tests/trirv_trit_algebra.py`（穷举 243 值 + 指令级真值表 + 序/层级反例）。

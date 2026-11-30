@@ -5,7 +5,7 @@
   1) Trit 编码 0/1/2（非平衡，tritToℤ T₂=+2）
   2) XOR == Trit.agda `_⊕_`（逐 trit 模 3 加）
   3) LIT1 == c3-cw，LIT2 == c3-ccw（逐 trit；**不是** negate）
-  4) ⊕³ = T₀（逐 trit）；库 negate 无 ISA 指令（真缺口，x=0 反例锁定）
+  4) ⊕³ = T₀（逐 trit）；库 negate 无单条指令，但 TNOT∘LIT2 = LIT1∘TNOT 可精确表出
   5) TAND/TOR = 自然序 min/max（表示层扩展，库无）
   6) TNOT = 2−t（C `~` 的对应，≠ negate；库无）
   7) 词级 ADD 与逐 trit XOR 是不同代数层（3x ≠ 0 vs x⊕x⊕x = 0）
@@ -135,7 +135,11 @@ def main():
           ref_neg(0) % 3 == 0 and ref("lit2", 0) % 3 == 2)
     gap = all(any(tw(m, x) != ref_neg(x) for x in range(243))
               for m in ("min", "max", "not", "xor", "lit1", "lit2"))
-    check("ISA 无 digitwise negate 指令（现有 6 模式均不匹配）", gap)
+    check("negate 无单条指令（现有 6 模式均不匹配）", gap)
+    check("negate = TNOT∘LIT2（243 值）",
+          all(tw("not", tw("lit2", x)) == ref_neg(x) for x in range(243)))
+    check("negate = LIT1∘TNOT（243 值）",
+          all(tw("lit1", tw("not", x)) == ref_neg(x) for x in range(243)))
 
     # 4) ⊕³ = T₀；x ⊕ negate x = T₀（库定理，参考实现）
     check("x ⊕ x ⊕ x = T₀（243 值）",
@@ -144,6 +148,8 @@ def main():
           all(ref("xor", x, ref_neg(x)) == 0 for x in range(243)))
     check("LIT2(c3-ccw) 不满足该定理（x=0 反例：0⊕T₂ 全 2s）",
           tw("xor", 0, tw("lit2", 0)) == isa.MOD_X - 1)
+    check("x ⊕ (TNOT∘LIT2)(x) = T₀（243 值）",
+          all(tw("xor", x, tw("not", tw("lit2", x))) == 0 for x in range(243)))
 
     # 5) TAND/TOR = 自然序 min/max（扩展；库无）
     ok = all(tw("min", x, y) == ref("min", x, y)
