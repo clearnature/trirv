@@ -389,6 +389,8 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   e2e libc trvo mtime 检查。
 - 已知 tri-tcc 后端 bug：`return` 后不可达语句的 CODE_OFF 抑制
   不完整（最小复现 exit 2 应 5）；前端已规避，后端待根修。
+- 已知按值语义边界：带用户拷贝构造的类按值传参仍走 C 结构复制，
+  不调用用户 copy ctor（探针 5 vs clang 50）；类值形参 dtor 未建模。
 - 验收：全量门禁 **117/117（1105.3s）**；strict 0 未分类差异；
   L6 64 例 0 REAL_DIFF；L7 57/57。
 

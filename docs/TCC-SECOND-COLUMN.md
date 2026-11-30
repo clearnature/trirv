@@ -322,6 +322,11 @@ C++ 前端子集边界（函数模板全特化、类模板偏特化、非类型�
 变参模板、constexpr、lambda、decltype、auto、模板递归、显式实例化、
 switch/enum/数组）实测 14/14 明确拒绝，无静默过收；仅诊断措辞偏通用。
 
+已知按值语义边界（0.1.40 L7 探针）：**带用户拷贝构造的类按值传参**
+仍是 C 结构复制，不调用用户 copy ctor（`take(T a)` 探针 5 vs clang 50）；
+类值形参作用域 dtor 也未建模。后续可在 callee prologue 插
+`T_ctor_copy(&p, &p)` 并对参数补 dtor；当前文档化，不作为已支持。
+
 已知**参考列偏差**（不以 trirv_cc 错值改 tcc 正确语义）：
 `big u` 直接除时 trirv_cc 忽略 `u`（tcc 给 C 正确无符号结果）；
 `(char)big` trirv_cc 走 8-bit（tcc 按 ABI mod-243 给 242）。
