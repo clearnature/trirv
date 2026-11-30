@@ -5,6 +5,9 @@
 
 > 目标：在 45-trit 字长（9 tryte）、非平衡三进制（0/1/2）的原生 VM 上，定义一套类 RISC-V 的精简指令集。
 > 命名：**TriRV**（Ternary RISC-V），基础整数扩展记作 **TI**（对应 RV32I 的 I）。
+>
+> 数学库对齐审计（Trit.agda / 八要素展示群 / 序与 tryte 命名）：
+> [trirv-isa-math-alignment.md](trirv-isa-math-alignment.md)。
 
 ---
 
