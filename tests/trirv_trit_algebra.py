@@ -5,7 +5,7 @@
   1) Trit 编码 0/1/2（非平衡，tritToℤ T₂=+2）
   2) XOR == Trit.agda `_⊕_`（逐 trit 模 3 加）
   3) LIT1 == c3-cw，LIT2 == c3-ccw（逐 trit；**不是** negate）
-  4) ⊕³ = T₀（逐 trit）；库 negate 无单条指令，但 TNOT∘LIT2 = LIT1∘TNOT 可精确表出
+  4) ⊕³ = T₀（逐 trit）；库 negate 与通用 ⊗ 均由现有指令复合表出（无需新增 ISA）
   5) TAND/TOR = 自然序 min/max（表示层扩展，库无）
   6) TNOT = 2−t（C `~` 的对应，≠ negate；库无）
   7) 词级 ADD 与逐 trit XOR 是不同代数层（3x ≠ 0 vs x⊕x⊕x = 0）
@@ -140,6 +140,42 @@ def main():
           all(tw("not", tw("lit2", x)) == ref_neg(x) for x in range(243)))
     check("negate = LIT1∘TNOT（243 值）",
           all(tw("lit1", tw("not", x)) == ref_neg(x) for x in range(243)))
+
+    # 3c) ⊗ 可复合：显式构造（逐 trit GF(3) 乘法）
+    def chi1(a):
+        return tw("min", a, tw("not", a))
+
+    def chi2(a):
+        return chi1(tw("lit2", a))
+
+    def two_of(chi):
+        return tw("lit1", tw("not", chi))
+
+    def mask(b, chi):
+        return tw("min", b, two_of(chi))
+
+    def negw(b):
+        return tw("not", tw("lit2", b))
+
+    def mulc(a, b):
+        return tw("xor", mask(b, chi1(a)), mask(negw(b), chi2(a)))
+
+    def ref_mul(a, b):
+        r, p = 0, 1
+        for _ in range(isa.XLEN):
+            r += ((a % 3) * (b % 3) % 3) * p
+            a //= 3
+            b //= 3
+            p *= 3
+        return r
+
+    check("⊗ 9×9 真值表可复合",
+          all(mulc(a, b) == (a * b) % 3 for a in range(3) for b in range(3)))
+    rnd2 = random.Random(1)
+    check("⊗ 随机 300 组 45-trit 字可复合",
+          all(mulc(a, b) == ref_mul(a, b)
+              for a, b in ((rnd2.randrange(3 ** 45), rnd2.randrange(3 ** 45))
+                           for _ in range(300))))
 
     # 4) ⊕³ = T₀；x ⊕ negate x = T₀（库定理，参考实现）
     check("x ⊕ x ⊕ x = T₀（243 值）",
