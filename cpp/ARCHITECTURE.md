@@ -415,7 +415,9 @@ C 语料各产 .trvo 逐字节比较）挖出两类静默错码并根修：
   （乱码 token、duplicate main、空产物）→ 栈 ~16 MiB（`heap_base=1<<24`）、
   堆 ~48 MiB（stage2 编译自身需 >32 MiB）；C/PyVM 在 `sp ≥ heap_base-64K`
   时 exit 135 诚实停机；`AST_DEPTH_MAX=4320`（离散数学库全息维度：2×12×36×5 =
-  3^6×6−54，见 `Sovereign.Algebra.Holographic.4320D` 与
+  3^6×6−54；其中规范群 G=(F₃,+)³⋊F₃^*，3 阶因子是加法群 (F₃,+)
+  而非乘法群，F₃^*={±1} 仅 2 阶、以取负作用；见
+  `Sovereign.Algebra.Holographic.4320D` 与
   `HolographicSpace.theorem-maximality-4320`；非 2^12 二进制口径）
   四处包装帽 + 解析后显式栈 DFS 总闸（左深链迭代解析、递归遍历必须总闸）。
 固定点保持：stage1≡stage2（343566 B / 77427 指令）；`trirv_cc_deep.py`
