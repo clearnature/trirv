@@ -457,5 +457,9 @@ L2 仍 46/28/0。0.1.33 再收 T4（位域/_BitInt 明确拒绝）、T5（语料
 单对象 ≤3^14=4,782,969 trytes，`ty_bytes` 逐维乘积检查；修 2^31/2^63
 静默小帧、2^64 误报 zero-size、3^45−1 运行期栈溢出。
 `trirv_cc_array_size.py` 17/17（含 typedef 数组）。
+0.1.40：L0–L7 oracle 全面化——strict L1–L5（exit+stdout / 4×校验和 /
+生成 C 交宿主 clang / 负例对齐 / -O2/-Os+UBSan）、L6 语义变异模糊、
+L7 trirv_cc vs tri-tcc 运行时 57/57 一致；顺带修生成 C 按值类实参、
+ctor 原型、`__tri_new/__tri_delete` 分配 ABI、return 后死代码。
 详见 `docs/TCC-SECOND-COLUMN.md` 与 `docs/TCC-BACKEND-PLAN.md`。
 guest 二进制读顺延。

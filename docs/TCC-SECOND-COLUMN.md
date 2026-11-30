@@ -74,6 +74,14 @@
 | oracle | `tools/cpp_oracle_diff.py`：55 一致 / 0 clang 失败 / 1 目标模型 / 1 有意 / **0 REAL_DIFF** |
 | 校正 | SIGABRT 归一 134；typeinfo/stddef include；stdout 比较 |
 
+> **oracle 观测面边界（2026-11-30 量化）**：57 正例中 **0 个产生 stdout**，
+> stdout 比较空转；实际只比每个用例一个 8-bit exit（去重 43 种观测向量，
+> 1 例 exit 0）。仅 clang++ -O0/原 C++ 源，33 反例不进 oracle（其中 26 个
+> clang 也拒绝、7 个 clang 接受=子集边界）。故「0 REAL_DIFF」= 最终 exit
+> 无差异，不是语义等价。-O2 自洽 55/57（test48 除零 UB）；UBSan 仅
+> test48；生成 C 交宿主 clang 34/57 可编译 / 31 一致 / 3 差异。量化工具
+> `tools/oracle_coverage.py`；全面化方案见 §5。
+
 ## 0.1.37 后审计：T6b / T3 / 子集边界（2026-11-30）
 
 方法同 0.1.36 oracle 审计：每条声称 → 最小探针 → 双编译器/原型实测 →
@@ -165,6 +173,39 @@ tri-tcc 仍无法解析自身源码的 `__int128` 与位域。T6b 应重排为�
 | TDD | `tests/trirv_cc_array_size.py` **17/17**：1024/1M/3^14 接受；3^14+1、2^31、2^63、2^64、3^45−1、负值、const 维度、多维乘积溢出拒绝；二维/全局 1024 正常；全局 300k 因 256K 数据区拒绝；typedef 数组（合法/超限/非字面量）同口径 |
 | 顺带根修 | `typedef int arr3[3]` 原先直取 `dim->s`（TK_NUM 的 s=NULL）生成 `int[(null)]`，静默 0 尺寸；改走 `array_dim_text`。`trirv_cc_e2e.py` 70/70（print tee 的重复 `file=` 也修） |
 | 回归 | L1/L2/L3、第二列 57/33、cpp e2e 161、case 11/11、双列 5/5、e2e 70/70 全过；全量门禁 **114/114（715.3s）** |
+
+## 0.1.40 增量：L0–L7 oracle 全面化 + 生成 C 合法性根修
+
+新增 `tools/cpp_oracle_strict.py` / `tests/trirv_oracle_strict.py`（L1–L5）、
+`tests/trirv_cpp_semantics_fuzz.py`（L6）、`tests/trirv_cpp_cross_backend.py`（L7）。
+
+| 层 | 0.1.40 实测 |
+|---|---|
+| L0 产物恒等 | 既有 `trirv_selfhost_l2*.py`：57 正例字节恒等 / 33 反例一致 |
+| L1 exit/stdout | 55 same / 1 target(test31) / 1 UB(test48) / 0 diff；stdout 仍 0/57 非空 |
+| L2 4×滚动校验和 | 51 same / 1 UB / 5 skip（非 int/类返回值）/ 0 diff |
+| L3 生成 C 交宿主 clang | 53 same / 2 宿主模型 / 1 target fail / 1 UB / 0 review |
+| L4 负例 | 26 clang 同拒 / 7 子集白名单 / 0 review |
+| L5 -O0/-O2/-Os + UBSan | 55 自洽 / 1 UB(test48) / 0 opt-diff / 0 额外 UBSan |
+| L6 语义变异模糊 | 门禁 64 例 0 REAL_DIFF；本地 300 例 0 REAL_DIFF |
+| L7 跨后端运行时 | trirv_cc vs tri-tcc **57/57 一致** / 0 diff / 0 编译失败 |
+
+L7 顺带根修（生成 C 合法性/语义）：
+
+1. 类按值实参不再发 `&q`，改按值传（test57/59 对 tri-tcc 原为非法 C）。
+2. ctor 前向声明（test17/18/22 的「redefinition/隐式声明」）。
+3. 稳定分配 ABI `__tri_new/__tri_delete`，避免与 tri-tcc 内建
+   `malloc(size_t)` 冲突（test30）。
+4. 函数末尾/ catch 末尾为 return 时不再发射死 dtor/清理
+   （tri-tcc 对 return 后死代码的 CODE_OFF 抑制不完整；test45/47e/58）。
+5. e2e libc trvo 增加源码 mtime 检查，拒绝旧产物。
+
+已知 tri-tcc 后端 bug（前端已规避，后端仍待根修）：
+`int f(){ return 5; side(); }` tri-tcc 实测 exit 2（应 5）——
+`return` 后不可达语句的 CODE_OFF 抑制不完整。
+
+验收：全量门禁 **117/117（1105.3s）**；strict oracle 0 未分类差异；
+L6 64 例 0 REAL_DIFF；L7 57/57 一致。
 
 ## 1. 验收证据（0.1.31 基线）
 
@@ -289,3 +330,28 @@ switch/enum/数组）实测 14/14 明确拒绝，无静默过收；仅诊断措�
 
 这些边界不影响「cpp 前端第二列」验收；通用 TriRV C 编译器还差
 T4/T5/T6（见 `docs/TCC-BACKEND-PLAN.md`）。
+
+## 5. oracle 全面化（0.1.40 已实现 L0–L7）
+
+| 层 | 覆盖 | 现状（0.1.40） | 下一步 |
+|---|---|---|---|
+| L0 产物恒等 | Python/C/tri-tcc 字节一致 | 已有 57/33 | 保持 |
+| L1 观测面 | exit + stdout + stderr（归一） | exit+stdout；stdout 仍 0/57 非空 | stderr/路径/地址归一；补输出型用例 |
+| L2 检查点 | 中间状态/滚动校验和 | 4×校验和：51 same/1 UB/5 skip | probe 输出、更多检查点 |
+| L3 三路语义 | clang(C++) vs clang(生成 C) vs VM | 53 same/2 model/1 fail/1 UB | 宿主 shim 后仅 test31 目标模型 fail |
+| L4 负例对齐 | 前端拒绝 vs clang 拒绝 | 26 agree/7 subset/0 review | 保持白名单显式化 |
+| L5 优化/UB | -O0/-O2/-Os + UBSan/ASan | 55 自洽/1 UB；ASan 待入 | ASan、按用例分类 |
+| L6 差分模糊 | 随机子集程序 1k–10k | 门禁 64/本地 300，0 REAL_DIFF | 语法生成器扩到 1k–10k |
+| L7 跨后端 | Python vs trirv_cc vs tri-tcc 运行输出 | **57/57 一致** | 保持；tri-tcc 死代码后端 bug 待根修 |
+
+不可全面覆盖（必须分类而非强求相等）：
+
+- **目标模型**：int=45-trit vs host 32-bit、指针宽度、char=1 tryte、
+  exit 8-bit 截断、结构布局/ABI；
+- **UB**：除零（有意 trap）、有符号溢出、移位、越界、未初始化、
+  空指针；clang -O2/UBSan 会改变结果；
+- **实现定义/未指定**：求值顺序、padding、有符号右移、char 符号；
+- **宿主/guest libc**：printf 格式、缓冲、文件 API。
+
+结论：可以把「声明子集 + 有定义行为」的观测面做到很宽（多层 +
+随机差分），但不能把任意 C++ 程序的语义等价当作 oracle 目标。

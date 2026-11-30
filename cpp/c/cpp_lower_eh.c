@@ -96,10 +96,11 @@ static char *try_stmt(Node *s, LowerCtx *c, int is_const) {
             cc.dtors = l_dtor_child(c->dtors);
             cc.eh_suppress = 1;
             char *body = l_stmts(l_body_first(arm->b), &cc, is_const);
-            char *cdt = l_scope_dtors(&cc);
-            arm_s = lo_printf("if (1) { %s %s if (!__ex_rth && !__ex_new) "
-                              "{ __ex_active = 0; } __ex_rth = 0; __ex_new = 0; }",
-                              body, cdt);
+            char *tail = l_ends_return(arm->b) ? lo_strdup("") :
+                lo_printf("%s if (!__ex_rth && !__ex_new) "
+                          "{ __ex_active = 0; } __ex_rth = 0; __ex_new = 0;",
+                          l_scope_dtors(&cc));
+            arm_s = lo_printf("if (1) { %s %s }", body, tail);
         } else if (arm->ty->kind == TY_REF) {
             const char *cls = arm->ty->pointee->name;
             char *cf = l_flat(cls);
@@ -126,12 +127,13 @@ static char *try_stmt(Node *s, LowerCtx *c, int is_const) {
             cc.eh_suppress = 1;
             sema_sc_declare(cc.sc, arm->s, arm->ty);
             char *body = l_stmts(l_body_first(arm->b), &cc, is_const);
-            char *cdt = l_scope_dtors(&cc);
+            char *tail = l_ends_return(arm->b) ? lo_strdup("") :
+                lo_printf("%s if (!__ex_rth && !__ex_new) { __ex_active = 0; } "
+                          "__ex_rth = 0; __ex_new = 0;", l_scope_dtors(&cc));
             arm_s = lo_printf(
                 "if (%s(__ex_ti)) { struct %s *%s = (struct %s *)__ex_obj; "
-                "%s %s if (!__ex_rth && !__ex_new) { __ex_active = 0; } "
-                "__ex_rth = 0; __ex_new = 0; }",
-                hname, cf, arm->s, cf, body, cdt);
+                "%s %s }",
+                hname, cf, arm->s, cf, body, tail);
         } else {
             int ti = arm->ty->kind == TY_CHAR ? 2 : 1;
             LowerCtx cc = *c;
@@ -141,12 +143,12 @@ static char *try_stmt(Node *s, LowerCtx *c, int is_const) {
             cc.eh_suppress = 1;
             sema_sc_declare(cc.sc, arm->s, arm->ty);
             char *body = l_stmts(l_body_first(arm->b), &cc, is_const);
-            char *cdt = l_scope_dtors(&cc);
+            char *tail = l_ends_return(arm->b) ? lo_strdup("") :
+                lo_printf("%s if (!__ex_rth && !__ex_new) { __ex_active = 0; } "
+                          "__ex_rth = 0; __ex_new = 0;", l_scope_dtors(&cc));
             arm_s = lo_printf(
-                "if (__ex_ti == %d) { int %s = __ex_obj; %s %s "
-                "if (!__ex_rth && !__ex_new) { __ex_active = 0; } "
-                "__ex_rth = 0; __ex_new = 0; }",
-                ti, arm->s, body, cdt);
+                "if (__ex_ti == %d) { int %s = __ex_obj; %s %s }",
+                ti, arm->s, body, tail);
         }
         chain = chain[0] ? lo_printf("%s else %s", chain, arm_s) : arm_s;
     }

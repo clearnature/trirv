@@ -15,6 +15,18 @@
     除零 trap 拍板），不计 REAL_DIFF；
   - 其余任何差异都列入 REAL_DIFF，不静默。
 
+**观测面边界（2026-11-30 量化，勿把 0 REAL_DIFF 当语义等价）**：
+  - 当前 90 语料（57 正 + 33 反）中 **0/57 正例产生 stdout**，stdout
+    比较空转；实际观测 = 每个用例一个 8-bit exit（57 例去重 43 种
+    (exit,stdout) 向量，1 例 exit 0）。
+  - 仅 clang++ -O0、仅原 C++ 源；未跑 -O2/UBSan/ASan/负例对齐/
+    生成 C 的 clang。
+  - 33 个反例完全不进 oracle；其中 26 个 clang 也拒绝、7 个 clang
+    接受（子集边界，需白名单分类）。
+  - 量化工具：tools/oracle_coverage.py。实测 -O2 自洽 55/57
+    （test48 除零 UB）、UBSan 仅 test48、生成 C 交宿主 clang
+    34/57 可编译 / 31 一致 / 3 差异。
+
 用法：python3 tools/cpp_oracle_diff.py [--verbose]
 """
 import os

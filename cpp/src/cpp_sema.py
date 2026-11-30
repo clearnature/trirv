@@ -1667,12 +1667,13 @@ class Sema:
                                     f"（{_fmt(a)}）——C++ 法：非常量"
                                     f"左值引用不延寿，保持拒绝")
             elif pty.kind == "class":
+                # C 签名是 struct T p（按值）；实参必须传值，不能再取址。
+                # 旧口径 addr=&q 只在 trirv_cc 的「struct 形参取源地址」
+                # ABI 下可用，对 tri-tcc/标准 C 是非法调用（test59 实证）。
                 if at.kind == "ref" or getattr(a, "lval", False):
-                    a.bind = "addr"          # 对象左值取址
+                    a.bind = "value"         # 对象左值/引用 → C 按值复制
                 else:
-                    a.bind = "mat"           # 0.0.18：对象右值一律物化
-                    # （0.0.17 的 E0 是误判——250=506 mod 256，POSIX 8 位
-                    #  exit 通道；p18c-e 复验 trirv_cc 结构体赋值一直可用）
+                    a.bind = "mat"           # 对象右值物化后按值传
             else:
                 a.bind = "deref" if at.kind == "ref" else "value"
 
@@ -1926,7 +1927,9 @@ def _install_mat(cls):
                     rid = Id(tn)
                     rid.ty, rid.lval = a.ty, True   # 类临时=class VALUE 左值
                     e.args[i] = rid
-                    e.args[i].bind = "addr"
+                    pty = meth.params[i][0] if i < len(meth.params) else None
+                    e.args[i].bind = "value" if (pty is not None and
+                                                 pty.kind == "class") else "addr"
         elif isinstance(e, Bin):
             if getattr(e, "call", None) is not None:
                 self._mat_expr(e.call, h)    # 算子调用节点参数通道

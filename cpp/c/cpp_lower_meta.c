@@ -57,7 +57,7 @@ char *l_alloc_expr(const char *cf) {
     ClassInfo *ci = GS ? sema_find_class(GS, cf) : NULL;
     if (ci && ci->has_op_new)
         return lo_printf("%s_new(sizeof(struct %s))", cf, cf);
-    return lo_printf("malloc(sizeof(struct %s))", cf);
+    return lo_printf("__tri_new(sizeof(struct %s))", cf);
 }
 
 /* ---- 虚根/槽族（Python 383-507）---- */
@@ -200,4 +200,15 @@ void l_cm_reset(void) { CM_N = 0; }
 
 Node *l_body_first(Node *b) {
     return (b && b->k == NK_BLOCK) ? b->items : b;
+}
+
+/* 末语句是 return（可递归块）→ 尾 dtor/catch 清理是死代码。 */
+int l_ends_return(Node *b) {
+    Node *list = l_body_first(b);
+    if (!list) return 0;
+    Node *last = list;
+    while (last->next) last = last->next;
+    if (last->k == NK_RETURN) return 1;
+    if (last->k == NK_BLOCK) return l_ends_return(last);
+    return 0;
 }

@@ -77,7 +77,14 @@ static void mat_expr(Sema *S, Node *e, HList *h) {
                 if (p) p->next = rid;
             }
             rid->next = a->next;
-            rid->bind = BIND_ADDR;
+            {
+                CType *pt = NULL;
+                Node *pp = e->sig ? e->sig->items : NULL;
+                for (int j = 0; j < i && pp; j++) pp = pp->next;
+                if (pp) pt = pp->ty;
+                rid->bind = (pt && pt->kind == TY_CLASS)
+                            ? BIND_VALUE : BIND_ADDR;
+            }
             a = rid;
         }
         break;
@@ -98,7 +105,14 @@ static void mat_expr(Sema *S, Node *e, HList *h) {
                     if (p) p->next = rid;
                 }
                 rid->next = a->next;
-                rid->bind = BIND_ADDR;
+                {
+                    CType *pt = NULL;
+                    Node *pp = e->sig ? e->sig->items : NULL;
+                    for (int j = 0; j < i && pp; j++) pp = pp->next;
+                    if (pp) pt = pp->ty;
+                    rid->bind = (pt && pt->kind == TY_CLASS)
+                                ? BIND_VALUE : BIND_ADDR;
+                }
                 a = rid;
             }
         }

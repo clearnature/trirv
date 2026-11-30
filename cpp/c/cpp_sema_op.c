@@ -186,7 +186,8 @@ void sema_check_args(Sema *S, Node *args, Node *meth, Scope *sc,
             else if (pty->pointee->is_const) a->bind = BIND_MAT;
             else sema_error("N8", "非 const 引用形参绑定临时量——C++ 法：非常量左值引用不延寿，保持拒绝");
         } else if (pty->kind == TY_CLASS) {
-            a->bind = (at->kind == TY_REF || a->lval) ? BIND_ADDR : BIND_MAT;
+            /* C 签名 struct T p 按值：实参传值，不再取址（test59） */
+            a->bind = (at->kind == TY_REF || a->lval) ? BIND_VALUE : BIND_MAT;
         } else {
             a->bind = (at->kind == TY_REF) ? BIND_DEREF : BIND_VALUE;
         }

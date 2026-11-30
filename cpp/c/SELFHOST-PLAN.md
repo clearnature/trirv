@@ -375,6 +375,23 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 - 回归：L1/L2/L3、第二列 57/33、cpp e2e 161、case 11/11、e2e 70/70
   全过；全量门禁 **114/114（715.3s）**。
 
+### 0.1.40 L0–L7 oracle 全面化 + 生成 C 合法性（✅ 2026-12-01）
+- **L1–L5 strict oracle**：`tools/cpp_oracle_strict.py` /
+  `tests/trirv_oracle_strict.py`；exit/stdout、4×滚动校验和、
+  生成 C 交宿主 clang、负例对齐、-O2/-Os+UBSan。全语料
+  0 未分类差异。
+- **L6 语义变异模糊**：`tests/trirv_cpp_semantics_fuzz.py`，
+  门禁 64 例 / 本地 300 例，0 REAL_DIFF。
+- **L7 跨后端运行时**：`tests/trirv_cpp_cross_backend.py`，
+  trirv_cc vs tri-tcc **57/57 一致**。
+- **生成 C 根修**：类按值实参传值（非 `&q`）、ctor 前向声明、
+  `__tri_new/__tri_delete` 分配 ABI、return 后死代码不发射；
+  e2e libc trvo mtime 检查。
+- 已知 tri-tcc 后端 bug：`return` 后不可达语句的 CODE_OFF 抑制
+  不完整（最小复现 exit 2 应 5）；前端已规避，后端待根修。
+- 验收：全量门禁 **117/117（1105.3s）**；strict 0 未分类差异；
+  L6 64 例 0 REAL_DIFF；L7 57/57。
+
 ## 5. 原子任务分解（0.1.14–0.1.20，可执行粒度）
 
 > 每个任务=一个可提交单元：红测试先行 → 实现 → 该套件绿 →

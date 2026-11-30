@@ -188,7 +188,14 @@ def lower_tu(decls, funcs, gdecls, sdefs, main, classes_meta):
                             f"{expr(i2, {'value'}, {})};")
         else:
             gdecls_c.append(f"{base2} {cf2}_{nm2};")
-    funcs_c = eh_prologue
+    funcs_c = eh_prologue + ["void *__tri_new(int sz);",
+                             "void __tri_delete(void *p);"]
+    # ctor 前向声明：类方法/自由函数可能先调用后定义类的 ctor
+    # （test22 Outer::make 调 Outer_Inner_ctor；tri-tcc 拒绝隐式声明）
+    for cd in decls:
+        if getattr(cd, "forward", False):
+            continue
+        funcs_c.extend(ctor_protos(cd))
     for cd in decls:
         if getattr(cd, "forward", False):
             continue                         # 前向声明：无函数可发射
@@ -227,7 +234,7 @@ def _alloc_expr(cf, classes_meta):
     info = classes_meta.get(cf) if classes_meta else None
     if info is not None and getattr(info, "has_op_new", False):
         return f"{cf}_new(sizeof(struct {cf}))"
-    return f"malloc(sizeof(struct {cf}))"
+    return f"__tri_new(sizeof(struct {cf}))"
 
 
 def _eh_ret(scope):
@@ -309,6 +316,19 @@ def body_with_prelude(ss, scope, is_const, dtors=None):
     return ctor_prelude(collect_ctor_vars(ss)) + stmts(ss, scope, is_const)
 
 
+def ends_with_return(ss):
+    """末语句是 return（可递归块）→ 函数尾 dtor 是死代码。
+    tri-tcc 会执行 return 后的死代码（0.1.40 L7 实证），必须不发射。"""
+    if not ss:
+        return False
+    last = ss[-1]
+    if isinstance(last, Return):
+        return True
+    if isinstance(last, BlockStmt):
+        return ends_with_return(last.stmts)
+    return False
+
+
 def aug_try_body(body):
     """try 体循环条件增补：cond && !__ex_active（中段 throw 退出循环）。
     不下探嵌套 Try（其体由自身机制守卫）。AST 级原位修改——sema 已完成。"""
@@ -341,6 +361,20 @@ def _ctor_is_copy(ctor, cname):
     p = ctor.params[0][0]
     return (p.kind == "ref" and p.pointee.kind == "class"
             and p.pointee.name == cname and p.pointee.is_const)
+
+
+def ctor_protos(cd):
+    """ctor 原型：与 lower_ctors 的签名逐字一致（void <T>_ctor(struct T*,…)）。"""
+    out = []
+    cname = flat(getattr(cd, "key", cd.name))
+    for ctor in cd.ctors:
+        cfname = (f"{cname}_ctor_copy" if _ctor_is_copy(ctor, cname)
+                  else f"{cname}_ctor")
+        params = [f"struct {cname} *this_"]
+        for (pty, pn) in ctor.params:
+            params.append(decl_param(pty, pn))
+        out.append(f"void {cfname}({', '.join(params)});")
+    return out
 
 
 def lower_ctors(cd, classes_meta=None):
@@ -447,9 +481,10 @@ def lower_free_func(f):
     scope["__dtors__"], scope["__chain__"] = [], []
     body = body_with_prelude(f.body, scope, False,
                              getattr(f, "fn_dtors", []))
-    dt = scope_dtors(scope)
-    if dt:
-        body = body + [dt]
+    if not ends_with_return(f.body):
+        dt = scope_dtors(scope)
+        if dt:
+            body = body + [dt]
     return [f"{sig} {{ {' '.join(body)} }}" if body else f"{sig} {{ }}"]
 
 
@@ -617,9 +652,10 @@ def lower_methods(cd):
             scope["__dtors__"], scope["__chain__"] = [], []
             body = body_with_prelude(meth.body, scope, False,
                                      getattr(meth, "fn_dtors", []))
-            dt = scope_dtors(scope)
-            if dt:
-                body = body + [dt]
+            if not ends_with_return(meth.body):
+                dt = scope_dtors(scope)
+                if dt:
+                    body = body + [dt]
             fname = f"{cname}_{'new' if sp == 'new' else 'delete'}"
             out.append(f"{render_ret(meth.ret)} {fname}({', '.join(params)}) "
                        f"{{ {' '.join(body)} }}")
@@ -639,9 +675,10 @@ def lower_methods(cd):
         scope["__dtors__"], scope["__chain__"] = [], []
         body = body_with_prelude(meth.body, scope, meth.is_const,
                                  getattr(meth, "fn_dtors", []))
-        dt = scope_dtors(scope)
-        if dt:
-            body = body + [dt]
+        if not ends_with_return(meth.body):
+            dt = scope_dtors(scope)
+            if dt:
+                body = body + [dt]
         out.append(f"{render_ret(meth.ret)} {meth.mname}({', '.join(params)}) "
                    f"{{ {' '.join(body)} }}" if body else
                    f"{render_ret(meth.ret)} {meth.mname}({', '.join(params)}) "
@@ -868,9 +905,10 @@ def _stmt(s, scope, is_const):
                 csc = child_scope(scope)
                 csc["__eh_suppress__"] = True
                 body_c = " ".join(stmt(x, csc, is_const) for x in cbody)
-                dt = scope_dtors(csc)
-                arms.append(f"if (1) {{ {body_c} {dt} if (!__ex_rth && !__ex_new) "
-                           f"{{ __ex_active = 0; }} __ex_rth = 0; __ex_new = 0; }}")
+                tail = "" if ends_with_return(cbody) else (
+                    f"{scope_dtors(csc)} if (!__ex_rth && !__ex_new) "
+                    f"{{ __ex_active = 0; }} __ex_rth = 0; __ex_new = 0;")
+                arms.append(f"if (1) {{ {body_c} {tail} }}")
                 continue
             if cty.kind == "ref":
                 # 0.0.38 类引用捕获：__cm_N 匹配（target∪descendants）+
@@ -888,21 +926,23 @@ def _stmt(s, scope, is_const):
                 csc["__eh_suppress__"] = True   # catch 体：上浮检查点停用
                 csc[cvar] = tref(cty.pointee)
                 cbody_c = " ".join(stmt(x, csc, is_const) for x in cbody)
-                dt = scope_dtors(csc)
+                tail = "" if ends_with_return(cbody) else (
+                    f"{scope_dtors(csc)} if (!__ex_rth && !__ex_new) "
+                    f"{{ __ex_active = 0; }} __ex_rth = 0; __ex_new = 0;")
                 arms.append(f"if ({hname}(__ex_ti)) {{ "
                             f"struct {cf} *{cvar} = (struct {cf} *)__ex_obj; "
-                            f"{cbody_c} {dt} if (!__ex_rth && !__ex_new) "
-                            f"{{ __ex_active = 0; }} __ex_rth = 0; __ex_new = 0; }}")
+                            f"{cbody_c} {tail} }}")
                 continue
             ti = 2 if cty.kind == "char" else 1
             csc = child_scope(scope)
             csc["__eh_suppress__"] = True       # catch 体：上浮检查点停用
             csc[cvar] = TInt() if cty.kind == "int" else TChar()
             cbody_c = " ".join(stmt(x, csc, is_const) for x in cbody)
-            dt = scope_dtors(csc)
+            tail = "" if ends_with_return(cbody) else (
+                f"{scope_dtors(csc)} if (!__ex_rth && !__ex_new) "
+                f"{{ __ex_active = 0; }} __ex_rth = 0; __ex_new = 0;")
             arms.append(f"if (__ex_ti == {ti}) {{ int {cvar} = __ex_obj; "
-                        f"{cbody_c} {dt} if (!__ex_rth && !__ex_new) "
-                        f"{{ __ex_active = 0; }} __ex_rth = 0; __ex_new = 0; }}")
+                        f"{cbody_c} {tail} }}")
         chain = " else ".join(arms)
         if scope.get("__terminate__") and TRYD[0] == 0:
             chain += " else { return 134; }"   # main 顶层未匹配 = terminate
@@ -925,7 +965,7 @@ def _stmt(s, scope, is_const):
         if od:
             parts.append(f"{flat(od)}_delete({c});")   # 0.030 类专属回收
         else:
-            parts.append(f"free({c});")
+            parts.append(f"__tri_delete({c});")
         return " ".join(parts)
     if isinstance(s, ExprStmt):
         c = f"{expr(s.expr, {'value'}, scope)};"
@@ -1305,8 +1345,9 @@ def lower_main(main, main_dtors=None):
              "__fn_dtors__": main_dtors or [],
              "__dtors__": [], "__chain__": []}
     parts = body_with_prelude(main, scope, False, main_dtors or [])
-    dt = scope_dtors(scope)
-    if dt:
-        parts = parts + [dt]
+    if not ends_with_return(main):
+        dt = scope_dtors(scope)
+        if dt:
+            parts = parts + [dt]
     body = " ".join(parts)
     return f"int main(void) {{ {body} }}"

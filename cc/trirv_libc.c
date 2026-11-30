@@ -103,6 +103,11 @@ void free(int *p) {
     }
 }
 
+/* cpp 前端 new/delete 的稳定 ABI 入口：避免生成的 C 直接声明
+ * malloc(int)/free(int*) 与 tri-tcc 内建 malloc(size_t) 冲突。 */
+void *__tri_new(int sz) { return (void *)malloc(sz); }
+void __tri_delete(void *p) { free((int *)p); }
+
 /* 零初始化分配（标准 C 双参数面：cpp 前端自举依赖） */
 int* calloc(int n, int sz) {
     int *p; int words; int i; int total;

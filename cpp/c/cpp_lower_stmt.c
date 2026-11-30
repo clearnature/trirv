@@ -289,7 +289,7 @@ static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
         if (s->f2 && s->ty && s->ty->pointee)
             last = lo_printf("%s_delete(%s);", l_flat(s->ty->pointee->name), ce);
         else
-            last = lo_printf("free(%s);", ce);
+            last = lo_printf("__tri_delete(%s);", ce);
         return out ? lo_printf("%s %s", out, last) : last;
     }
     case NK_COPYINIT: {

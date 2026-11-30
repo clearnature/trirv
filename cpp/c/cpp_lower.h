@@ -100,5 +100,6 @@ void l_emit_eh_prologue(Sema *S);
 
 /* 函数体顶层：parser 产 NK_BLOCK 包装（Python 侧为语句 list） */
 Node *l_body_first(Node *b);
+int l_ends_return(Node *b);
 
 #endif /* CPP_LOWER_H */

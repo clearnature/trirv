@@ -151,8 +151,10 @@ static void emit_methods(Sema *S, Node *cd, Scope *root) {
         c.dtors = l_dtor_child(NULL);
         char *pre = l_ctor_prelude(l_body_first(m->b));
         char *body = l_stmts(l_body_first(m->b), &c, c.is_const);
-        char *mdt = l_scope_dtors(&c);
-        if (mdt[0]) body = body[0] ? lo_printf("%s %s", body, mdt) : mdt;
+        if (!l_ends_return(m->b)) {
+            char *mdt = l_scope_dtors(&c);
+            if (mdt[0]) body = body[0] ? lo_printf("%s %s", body, mdt) : mdt;
+        }
         if (pre[0]) body = lo_printf("%s%s", pre, body);
         char *ret = l_render_ret(m->ty);
         const char *mn = m->mname ? m->mname : m->s;
@@ -245,6 +247,25 @@ static void emit_dtor(Sema *S, Node *cd, Scope *root) {
                                cname, cname, body));
 }
 
+/* ctor 前向声明（Python ctor_protos；test22 类方法先调后定义 ctor） */
+static void emit_ctor_protos(Sema *S, Node *tu) {
+    for (Node *cd = tu->a; cd; cd = cd->next) {
+        if (cd->forward) continue;
+        ClassInfo *ci = sema_find_class(S, tu_ckey_of(cd));
+        if (!ci) continue;
+        char *cname = l_flat(ci->key);
+        for (Node *ct = ci->ctors; ct; ct = ct->next) {
+            char *params = lo_printf("struct %s *this_", cname);
+            char *ps = join_params(ct->items, 1);
+            if (ps[0]) params = lo_printf("%s, %s", params, ps);
+            char *cfname = l_ctor_is_copy(ct, ci->key)
+                ? lo_printf("%s_ctor_copy", cname)
+                : lo_printf("%s_ctor", cname);
+            lo_emit_unit(lo_printf("void %s(%s);", cfname, params));
+        }
+    }
+}
+
 /* ---- 自由函数（Python lower_free_func 361-374）---- */
 static void emit_free_funcs(Sema *S, Scope *root) {
     for (int i = 0; i < S->nfuncs; i++) {
@@ -264,8 +285,10 @@ static void emit_free_funcs(Sema *S, Scope *root) {
         c.dtors = l_dtor_child(NULL);
         char *pre = l_ctor_prelude(l_body_first(f->b));
         char *body = l_stmts(l_body_first(f->b), &c, 0);
-        char *fdt = l_scope_dtors(&c);
-        if (fdt[0]) body = body[0] ? lo_printf("%s %s", body, fdt) : fdt;
+        if (!l_ends_return(f->b)) {
+            char *fdt = l_scope_dtors(&c);
+            if (fdt[0]) body = body[0] ? lo_printf("%s %s", body, fdt) : fdt;
+        }
         if (pre[0]) body = lo_printf("%s%s", pre, body);
         if (!body[0])
             lo_emit_unit(lo_printf("%s { }", sig));
@@ -284,8 +307,10 @@ static char *build_main(Sema *S, Node *tu, Scope *root) {
     c.dtors = l_dtor_child(NULL);
     char *pre = l_ctor_prelude(l_body_first(tu->main_body));
     char *body = l_stmts(l_body_first(tu->main_body), &c, 0);
-    char *mdt = l_scope_dtors(&c);
-    if (mdt[0]) body = body[0] ? lo_printf("%s %s", body, mdt) : mdt;
+    if (!l_ends_return(tu->main_body)) {
+        char *mdt = l_scope_dtors(&c);
+        if (mdt[0]) body = body[0] ? lo_printf("%s %s", body, mdt) : mdt;
+    }
     if (pre[0]) body = lo_printf("%s%s", pre, body);
     return lo_printf("int main(void) { %s }", body);
 }
@@ -326,6 +351,9 @@ int lower_tu_run(Sema *S, Node *tu, const char *out_path) {
     }
     l_emit_globals(S, tu);
     l_emit_eh_prologue(S);
+    lo_emit_unit("void *__tri_new(int sz);");
+    lo_emit_unit("void __tri_delete(void *p);");
+    emit_ctor_protos(S, tu);
     for (Node *cd = tu->a; cd; cd = cd->next) {
         if (cd->forward) continue;
         emit_methods(S, cd, root);

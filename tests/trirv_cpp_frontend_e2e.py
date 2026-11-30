@@ -132,6 +132,9 @@ _needs_libc = any(f in ("test15_new.cpp", "test19_dtor.cpp",
                         "test27_purevirtual.cpp", "test30_newdel.cpp", "test31_casts.cpp", "test32_typeid.cpp",
                         "test31c_dynamic.cpp", "test33_dyncast.cpp",
                         "test37_raii.cpp") for f, _w in BEHAVIOR)
+if _needs_libc and os.path.exists(LIBC_TVO) and \
+        os.path.getmtime(LIBC_TVO) < os.path.getmtime(LIBC_SRC):
+    os.remove(LIBC_TVO)                 # 源码更新 → 拒绝旧 trvo 假绿
 if _needs_libc and not os.path.exists(LIBC_TVO):
     r = subprocess.run([CC, LIBC_SRC, LIBC_TVO], capture_output=True, text=True)
     assert r.returncode == 0, f"libc trvo 构建失败: {r.stderr[:120]}"
