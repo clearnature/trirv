@@ -436,6 +436,8 @@ trirv_cc 逐项一致；**L2 46 正例逐字节恒等 / 28 反例类码一致 / 
 T2 >8 栈参数与变参参数块（t6）、T3 45-trit 字面量（侧表+VT_BIGLIT+
 运行时物化，超域/常量上下文明确拒绝）；`tests/trirv_tcc_abi_e2e.py`
 27/27、差分模糊 64 例（本地 100+100）0 分歧；tricpp 234,119 B，
-L2 仍 46/28/0。剩余 T4 bitfield/_BitInt、T5 语料扩容、T6 hermetic
-见 `docs/TCC-SECOND-COLUMN.md` 与 `docs/TCC-BACKEND-PLAN.md`。
+L2 仍 46/28/0。0.1.33 再收 T4（位域/_BitInt 明确拒绝）、T5（语料
+84，第二列 56/28/0）、T6a（tri-tcc 从源码双构建 tricpp+运行库逐字节
+一致，无 trirv_cc 产物）；T6b guest tri-tcc 自举 blocked（见文档）。
+详见 `docs/TCC-SECOND-COLUMN.md` 与 `docs/TCC-BACKEND-PLAN.md`。
 guest 二进制读顺延。

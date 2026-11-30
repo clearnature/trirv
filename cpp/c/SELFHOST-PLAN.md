@@ -264,6 +264,21 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 - **剩余**：T4 bitfield/_BitInt、T5 语料扩容、T6 第二列 hermetic；
   大字面量常量上下文/浮点转换明确拒绝（见 TCC-BACKEND-PLAN）。
 
+### 0.1.33 T4/T5/T6a——位域拒绝、语料 84、产物 hermetic（✅ 2026-11-30）
+- **T4**：T4 架构判定=跟随已声明 C 子集（trirv_cc 不支持二进制位域/
+  _BitInt）；tri-tcc 原静默错值/断言，改为 `struct_decl` 与
+  `TOK_BITINT` 解析层明确拒绝。ABI 套件 +2 REJECT，模糊 12% 非法样本。
+- **T5**：新增 `cpp/tests/test50`–`test59`（默认实参/运算符/双类型模板/
+  多继承虚分派/异常重抛/类模板默认+特化/命名空间/前向指针/ctor-dtor
+  日志/类按值+sret）；语料 **84（56+28）**，第二列 **56/28/0**，
+  cport e2e 56/0/28；C++ 变异模糊 40 例 0 分歧。
+- **T6a**：纠正“tricpp 自编 tricpp”措辞；H1 产物 hermetic——tri-tcc
+  从源码同时编 tricpp+全部运行库，两次构建逐字节一致（234,119 B），
+  无 trirv_cc 产物，`tests/trirv_tcc_hermetic.py`。H2 guest tri-tcc
+  自举 blocked（第一阻塞 errno.h；独立工程）。
+- **T3 余项**：大字面量→浮点改为先物化 raw 45-trit 再 FCVT.F；
+  常量上下文（case/enum/数组长度）仍明确拒绝（主路线同样不支持）。
+
 ## 5. 原子任务分解（0.1.14–0.1.20，可执行粒度）
 
 > 每个任务=一个可提交单元：红测试先行 → 实现 → 该套件绿 →

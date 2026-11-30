@@ -71,6 +71,20 @@ def gen_struct(rng):
              "+".join("%d*s.x%d" % (rng.randint(-5, 5), i) for i in range(k))))
 
 
+def gen_invalid(rng):
+    """T4/T3 拒绝面：位域 / _BitInt / 超域字面量——两列都必须拒绝。"""
+    k = rng.randint(0, 2)
+    if k == 0:
+        return ("struct S{int a:%d;int b:%d;}; int main(){struct S s;"
+                "s.a=1;s.b=2;return s.a+s.b;}" %
+                (rng.randint(1, 9), rng.randint(1, 9)), "reject")
+    if k == 1:
+        return ("int main(){ _BitInt(%d) x=1; return (int)x; }" %
+                rng.choice([2, 8, 16, 32, 64]), "reject")
+    bad = P45 + rng.randint(0, 10 ** 12)
+    return ("int main(){ long x=%d; return (int)x; }" % bad, "reject")
+
+
 def gen_literal(rng):
     a = rng.randrange(P45)
     b = rng.randrange(P45)
@@ -122,8 +136,14 @@ def main():
 
     run = rej = bad = 0
     for i in range(n):
-        kind = rng.randint(0, 2)
-        if kind == 0:
+        if rng.random() < 0.12:
+            src, mode = gen_invalid(rng)
+            kind = 3
+        else:
+            kind = rng.randint(0, 2)
+        if kind == 3:
+            pass
+        elif kind == 0:
             src = gen_params(rng)
             mode = "run"
         elif kind == 1:

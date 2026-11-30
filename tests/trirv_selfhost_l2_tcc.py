@@ -9,7 +9,7 @@
      units 15 PASS / 0 FAIL。
   4. ABI 探针：sizeof(int/long/long long/short/char/ptr) = 9/9/9/9/1/9；
      short ≡ int（short s=70000 不窄化）——方言 ABI §4 char=1，其余=9。
-  5. L2：46 正例与 Python 原型逐字节恒等；28 反例 [类]+码 一致。
+  5. L2：56 正例与 Python 原型逐字节恒等；28 反例 [类]+码 一致。
 """
 import os
 import re

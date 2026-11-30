@@ -58,10 +58,11 @@ TriRV VM（45-trit 字 = 9 tryte；Little-endian tryte 地址）
 
 ## 4. TDD 原子任务
 
-> **0.1.32（2026-11-30）已交付 T1/T2/T3 + T-FUZZ**；T4/T5/T6 仍待。
-> 交付证据：`tests/trirv_tcc_abi_e2e.py` 27/27、差分模糊
-> `tests/trirv_tcc_abi_fuzz.py` 64 例（本地 100+100 例）0 分歧、
-> tricpp 第二列 L2 46/28/0、tri-tcc e2e 376/0。
+> **0.1.32 已交付 T1/T2/T3 + T-FUZZ；0.1.33 交付 T4/T5/T6a**。
+> 交付证据：`tests/trirv_tcc_abi_e2e.py` 29/29、ABI 差分模糊 64 例
+> （本地 100+100 例）0 分歧、C++ 语料变异模糊 40 例 0 分歧、tricpp
+> 第二列 L2 **56/28/0**、tri-tcc e2e 376/0、H1 双构建逐字节一致。
+> **T6b（guest tri-tcc 自举）blocked**，见下。
 
 > 规则：每个任务先写**会红的差分/探针**，再实现，最后第二列套件绿；
 > 一个任务一个可回滚提交。测试统一进
@@ -201,31 +202,57 @@ TriRV VM（45-trit 字 = 9 tryte；Little-endian tryte 地址）
   4. 尚未做 BIGLIT 的 128-bit 常量折叠（运行时语义正确；常量上下文
      明确拒绝）。
 
-### T4 bitfield / _BitInt 容器（P2）
+### T4 bitfield / _BitInt 容器（P2，✅ 0.1.33：明确拒绝）
 
-- 红测试：`struct { unsigned a:3; unsigned b:5; }` 读写；
-  `_BitInt(16)` 往返。
-- 实现：把 bitfield 的 `size*8` 位假设改为三进制位宽口径，或明确
-  拒绝并给诊断（二选一，不得静默错值）。
-- 验收：支持则两列一致；拒绝则诊断类/码一致。
+- **架构判定**：C 位域是二进制字段语义，三进制字没有无歧义映射；
+  `_BitInt(N)` 的 bit 宽度窄化同理。主路线 trirv_cc 在 parse 层就不支持
+  （探针：位域 `L1: expect ';' got ':'`，`_BitInt` `expect ';' got 'x'`）。
+  第二列跟随**已声明 C 子集**：解析层明确拒绝，不发明三进制位域、
+  不静默错值、不内部断言。
+- 修复前证据：tri-tcc 位域静默接受且结果错（`s.a=5;s.b=20` 返回 31，
+  期望 25）；`_BitInt(16)` 直接触发 `TRI_ADDI imm7` 断言。
+- 落地：`struct_decl` 遇 `:` → `TriRV: bit-fields are not supported`；
+  `parse_btype` 的 `TOK_BITINT` → `TriRV: _BitInt is not supported`。
+- 验收：`trirv_tcc_abi_e2e.py` 新增 2 个 REJECT 用例（两列都拒绝）；
+  ABI 模糊 12% 样本生成位域/_BitInt/超域，要求两列都拒绝。
+- 若未来要支持“三进制位域”，是独立语言扩展项目（语义/布局/ABI 需
+  重新定义），不以 C 位域名复用。
 
-### T5 第二列回归扩容（P1）
+### T5 第二列回归扩容（P1，✅ 0.1.33）
 
-- 红测试：把 cpp 语料扩到当前 74 之外（新增 10+ 边界例：默认实参、
-  运算符、模板、多继承、异常）并纳入第二列。
-- 实现：仅测试与差异归因；发现分歧先修根因，不调期望。
-- 验收：第二列 56+/28+，0 FAIL；分歧清零或逐条文档化。
+- 新增 10 个 C++ 用例（`test50`–`test59`）：默认实参、成员运算符
+  `+ - == < >`、双类型函数模板、多继承虚分派、异常重抛/多层 catch、
+  类模板默认参数+全特化、命名空间自由函数、前向指针成员、ctor/dtor
+  日志、类按值+sret。
+- 语料 **84（56 正例 + 28 反例）**；Python 原型、C 端口、tri-tcc
+  第二列三路一致：L2 **56/28/0**，cport e2e **56 PASS / 0 FAIL / 28 SKIP**。
+- 子集边界（发现但不扩语言面）：`operator*` 子集外、namespace 内
+  全局变量不支持、类外方法定义/函数原型不支持、特化体数据成员解析
+  失败——用例已改写为已声明子集形态。
+- 模糊：`tests/trirv_tcc_cpp_fuzz.py` 对 10 个新用例随机替换整数字面量，
+  Python 原型 vs tri-tcc 构建的 tricpp 逐字节比较；N=40 0 分歧
+  （本地可扩 N）。
 
-### T6 第二列 hermetic 化（P2）
+### T6 第二列 hermetic 化（P2，H1 ✅ / H2 blocked）
 
-- 红测试：用 tri-tcc 自编的 tricpp 再编 tricpp（stage2′），
-  stage1′≡stage2′ 固定点；运行库同理由 tri-tcc 重建。
-- 验收：字节固定点 + 全语料仍绿；不依赖宿主 gcc 产物。
+- **原措辞校正**：tricpp 是 C++→C 前端、自身源码是 C，不能“自己编
+  自己”；自举需要 C 编译器。正确分层：
+  - **H1 产物 hermetic（✅ 0.1.33）**：tri-tcc 从源码同时构建 tricpp +
+    全部 guest 运行库，不链接任何 trirv_cc 产物；两次独立构建逐字节
+    一致（234,119 B）；自检 + L2 样例 PASS。套件
+    `tests/trirv_tcc_hermetic.py`。host tri-tcc 是种子（类比 L3 的
+    stage0 gcc）。
+  - **H2 guest tri-tcc 自举（blocked）**：需要 guest 版 tri-tcc 重建
+    tricpp。探针第一阻塞：`tinycc/tcc.h` 需要 `errno.h`，port_tcc
+    未提供；后续还涉及 errno/fcntl/sys/stat/mman/dlfcn/setjmp/time
+    等宿主 libc 面、~10 万行 C 自编译、静态 libc/链接器、bootstrap
+    固定点。列为独立工程，不在本轮宣称完成。
+- 验收：H1 字节确定 + 无 trirv_cc 产物 + 自检/样例；H2 仅探针定性。
 
 ## 5. 门禁与复现
 
 - 套件：`tests/trirv_selfhost_l2_tcc.py`（慢套件；含 tri-tcc 新鲜度
-  检查/重建 + ABI 探针 + 46/28 全语料）。
+  检查/重建 + ABI 探针 + 56/28 全语料）。
 - 工具：`python3 tools/selfhost_tcc_column.py`（同一验收的独立入口）。
 - 主路线回归：`tests/trirv_selfhost_l2.py`、`tests/trirv_cpp_frontend_e2e.py`。
 - 提交边界：tinycc 仓与 trirv 仓分开提交；第二列验收记录进

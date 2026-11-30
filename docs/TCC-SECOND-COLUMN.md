@@ -1,6 +1,6 @@
 # L1′ 第二列：tri-tcc 构建 tricpp（语义可用）
 
-> 2026-11-30（0.1.32 更新）。目标：`cpp/c/*.c` + guest 运行库 → tri-tcc → TRV，
+> 2026-11-30（0.1.33 更新）。目标：`cpp/c/*.c` + guest 运行库 → tri-tcc → TRV，
 > 在 VM 上跑全语料，作为 trirv_cc 主路线之外的第二编译器交叉验证列。
 > 结论：**第二列语义可用**——46 正例与 Python 原型逐字节恒等、28 反例
 > 类/码一致；ABI 尺寸与 trirv_cc 逐项对齐。0.1.30 的「编译可达、语义
@@ -14,10 +14,21 @@
 | T1 struct | 按值传参隔离、sret 返回、参数+返回、含 char 拷贝、f().x 链式全过 |
 | T2 栈参数/变参 | 9/10/12 参数、sret+9、struct+9、变参 10、printf 9 参数全过；L2 46/28/0 不回归 |
 | T3 45-trit 字面量 | 3^45−1、有符号上限回绕、除/模/比较、十六进制、全局/static 初始化全过；>3^45 拒绝 |
-| 专用套件 | `tests/trirv_tcc_abi_e2e.py` **27/27** |
+| 专用套件 | `tests/trirv_tcc_abi_e2e.py` **29/29**（含 T4 拒绝项） |
 | 差分模糊 | `tests/trirv_tcc_abi_fuzz.py` 64 例（本地 100+100 例）**0 分歧** |
 | tricpp 构建 | **234,119 B**（T1/T2/T3 后；0.1.31 为 223,035 B） |
 | tri-tcc e2e | **376 PASS / 0 FAIL / 196 用例** |
+
+## 0.1.33 增量：T4/T5/T6a
+
+| 检查 | 0.1.33 结果 |
+|---|---|
+| T4 位域/_BitInt | 与 trirv_cc 子集对齐：parse 层明确拒绝（修复前位域静默错值、_BitInt 断言） |
+| T5 语料扩容 | 新增 `test50`–`test59`；语料 **84（56 正 + 28 反）**；第二列 **56/28/0** |
+| T5 差分 | cport e2e **56 PASS / 0 FAIL / 28 SKIP**；C++ 变异模糊 40 例 **0 分歧** |
+| T6a hermetic H1 | tri-tcc 从源码构建 tricpp+全部运行库；两次构建逐字节一致（234,119 B）；无 trirv_cc 产物 |
+| T6b guest tri-tcc 自举 | **blocked**：探针第一阻塞 `errno.h` 缺失；属独立自编译工程 |
+| 门禁 | 新增 `trirv_tcc_hermetic.py` / `trirv_tcc_cpp_fuzz.py` |
 
 ## 1. 验收证据（0.1.31 基线）
 
