@@ -200,12 +200,25 @@ L7 顺带根修（生成 C 合法性/语义）：
    （tri-tcc 对 return 后死代码的 CODE_OFF 抑制不完整；test45/47e/58）。
 5. e2e libc trvo 增加源码 mtime 检查，拒绝旧产物。
 
-已知 tri-tcc 后端 bug（前端已规避，后端仍待根修）：
-`int f(){ return 5; side(); }` tri-tcc 实测 exit 2（应 5）——
-`return` 后不可达语句的 CODE_OFF 抑制不完整。
+已知 tri-tcc 后端 bug：`int f(){ return 5; side(); }` 曾 exit 2（应 5）——
+0.1.41 已根修：`tri_add_patch*` 缺上游 `greloca` 的 nocode 守卫，
+死代码补丁落到 return 跳转槽。见 §0.1.41 与
+`docs/TCC-RADIX-AUDIT.md`。
 
 验收：全量门禁 **117/117（1105.3s）**；strict oracle 0 未分类差异；
 L6 64 例 0 REAL_DIFF；L7 57/57 一致。
+
+## 0.1.41 增量：tri-tcc 死代码补丁记账根修 + 进制中立性审计
+
+| 检查 | 0.1.41 结果 |
+|---|---|
+| 根因 | 上游 `greloca()` 有 `if (nocode_wanted && s == cur_text_section) return;`；tri-gen 自建 `tri_add_patch*` 绕过它，且用 `ind-4/ind-8` 登记被 `o()` 抑制的指令槽。`return 5; side();` 的 side 补丁落到 return 跳转槽，链接器把 return 改写成 call side |
+| 证据 | 同一 TCC 源码的宿主 arm64 tcc 对 `f()` 只发 `mov w0,#5`，无 side 调用/重定位；tri-tcc 修复前 exit 2，修复后 5 |
+| 修复 | `tri_add_patch()` / `tri_add_patch_idx()` 增加 `if (nocode_wanted) return;`（4 行，对齐上游不变量） |
+| TDD | `tests/trirv_tcc_deadcode.py` **5/5**：死调用/死全局写/死取址/goto 跨死代码/活调用 |
+| 回归 | ABI 28/28；ABI fuzz 64 例 0；第二列 57/33；H1 242,694 B 双构建一致；C++ fuzz 40 例 0 |
+| 架构 | 新增 `docs/TCC-RADIX-AUDIT.md`：分类=适配层不变量丢失，非 TCC 原始架构/非三进制本身；给出 `TargetInfo` 中立化路线 |
+| 验收 | 全量门禁 **118/118（1072.6s）** |
 
 ## 1. 验收证据（0.1.31 基线）
 
