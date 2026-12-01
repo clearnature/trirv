@@ -603,3 +603,82 @@ stage2≡stage3 均未达成，T6b 未完成**。
 float_libc_e2e 4928/4928、tri_tcc_e2e 376/0。新的自举链
 （nc_v9 714,680 B → stage1n → stage2n）运行中；固定点判据
 stage1n≡stage2n（若宿主种子残留则 stage2n≡stage3n）。
+
+## 10. T6b 固定点验收与后续加固决策（2026-12-02，文档先行）
+
+状态：**stage1n 运行中；本轮只落文档，不改编译输入**。任何源码修改等
+stage1n/stage2n 产物生成后再做，保证分段哈希与固定点比较可复现。
+
+### 10.1 验收判据
+
+- **黄金判据**：guest 代际字节不动点
+  - `stage1n ≡ stage2n`（若第一代已收敛），或
+  - `stage2n ≡ stage3n`（宿主种子过渡代之后的严格固定点）；
+  - 加功能冒烟：`--version`、farith、边界常量（`2.5`、`2^63`、
+    `2^64`、`2^96`、`1e300`）、跨 TU 方言切换。
+- **诊断量，不是判据**：`nc_v9` vs `stage1n` 的 `.text/.rodata/.data`
+  分段哈希。宿主 binary64/128 与 guest TF45 的十进制解析/折叠存在
+  1 ULP 边界差；`nc_v9 == stage1n` 只说明种子代稳定，不单独宣告闭合。
+- 判据口径：TRV1 槽制产物（本轮自举链默认 TRV1）；TRV2 松弛化由独立
+  套件覆盖，不在本判据内。
+
+### 10.2 宿主可移植性守卫（固定点后落地）
+
+`tri_tf45_raw` 的 `mx = la × 3^33` 需要 `long double` 至少 106 bit
+尾数（53 + 52.3）。macOS ARM64 是 binary128（113 bit）安全；
+x86_64 SysV 80-bit（64 bit）与 Windows 64-bit（53 bit）会截断。
+落地方式（host-only，不影响 guest）：
+
+```c
+#if LDBL_MANT_DIG < 106
+# error "tri_tf45_raw host path needs >=106-bit long double"
+#endif
+```
+
+或为 host 增加 `__uint128_t` 回退路径。guest TF45 路径不依赖该宽度
+（÷3/×3 为精确指数移位，3^33 为精确整数）。
+
+### 10.3 方言与 ABI 边界
+
+- 短期保留 TU 级 `tri_binary_int` + `__TRIRV_NO_BINARY_INT__` +
+  每 TU `tri_lang_mode_reset()`；这是 musl/TCC 的 ABI 安全网。
+- 长期收敛到类型/函数级：`__attribute__((trirv_native))` 与显式
+  `__tint`/`__tint2`/`_TritInt(N)`/`_BinInt(N)`；不对普通 `int`
+  做上下文相关语义推导。
+- 函数指针跨界：native 与 binary 函数的调用约定必须完全一致
+  （9-tryte 整字、a0..a7/fa0..fa7、返回槽）；方言只影响函数体内部
+  算术/比较/逻辑指令选择。该约束加入 Mini-Selfhost 压力用例。
+
+### 10.4 验证加固（固定点后落地）
+
+新增 5–10 秒 Mini-Selfhost 门禁（单进程、多 TU、可重复）：
+
+- 6–8 个混合文件，交替包含/不包含 `__TRIRV_NO_BINARY_INT__`；
+- 边界浮点字面量 `2.5`、`2^63`、`2^64`、`2^96`、`1e300`；
+- `va_list`、`setjmp/longjmp`、长分支（TRV2 松弛）；
+- 同一命令连续编译两次，产物 SHA-256 逐字节一致。
+
+### 10.5 VM 提速路线（固定点锁定后）
+
+现状：约 73–81 MIPS；363B 步约 76 分钟。目标 1.3–1.6×（95–120 MIPS），
+200+ MIPS 需更大改造，不作为既定收益。
+
+1. **真实负载 PGO**：用 stage1n 编译 `tccpp.c` 截取 15–20 亿步采
+   `.profraw`，`-fprofile-instr-use` + `-flto` 重编；farith 训练的
+   PGO 已实测无收益（76.6 vs 78.1 MIPS）。
+2. **只读代码段预解码缓存**：TRV1 `prog[]` / TRV2 流序指令只读
+   （guest 不自修改代码）；按 PC/槽位缓存 `DecodedInsn{op,rs1,rs2,rd,
+   imm,len}`，镜像加载/复位整体失效；调试器若写断点则单点失效。
+   预计 1.2–1.4×，需先确认调试器实现。
+3. **尾调用分派**：当前已是 computed goto（`vm_run_cg`），不是单一
+   `switch`；`musttail` 需拆 handler 并改 ABI，风险高，放在最后评估。
+4. 预解码 + PGO 之后再实测；不先调参。
+
+### 10.6 当前断点
+
+- `stage1n`（nc_v9 自编译）运行中，心跳 `TRV_PROGRESS_SEC=60`；
+- 已完成：`nc_v9`（714,680 B）构建、farith exit 7、
+  float_isa 39/39、float_vm_cvt 3/3、float_e2e 144/144、
+  float_libc_e2e 4928/4928、tri_tcc_e2e 376/0、full gate
+  132 PASS + 1 XFAIL / 0 FAIL；
+- 待做：stage1n 冒烟 → stage2n → 固定点比较 → 10.2/10.4 落地。
