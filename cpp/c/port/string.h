@@ -18,3 +18,5 @@ void *memset(void *d, int c, int n);
 void *memmove(void *d, const void *s, int n);
 int memcmp(const void *a, const void *b, int n);
 #endif
+char *strpbrk(const char *s, const char *accept);
+char *strerror(int e);

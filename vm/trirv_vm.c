@@ -23,6 +23,7 @@
 #include <errno.h>
 #include <time.h>
 #include <math.h>
+#include <signal.h>
 #include "trirv_float.h"           /* F 扩展：TF 三进制浮点（P2） */
 
 /* ---------------- ISA 常量 ---------------- */
@@ -389,6 +390,38 @@ typedef struct {
     struct { int pc; int si; } *dc;
     unsigned dc_mask;       /* 2^k-1；dc==NULL = 禁用（TRV1 槽制路径不用） */
 } VM;
+
+/* 长任务可观测性：TRV_PROGRESS_SEC=N 时每 N 秒向 stderr 打一行
+ * steps/pc。用 SIGALRM + SA_RESTART（零热路径开销；不打断 guest 的
+ * read/write 系统调用）。默认关闭，不影响既有语义/输出。 */
+static VM *volatile g_progress_vm;
+static volatile int g_progress_sec;
+static void progress_handler(int sig)
+{
+    VM *v = (VM *)g_progress_vm;
+    char buf[96], tmp[24];
+    int n = 0, k = 0;
+    const char *p;
+    unsigned long s;
+    unsigned int pc;
+    (void)sig;
+    if (!v) return;
+    p = "\n[progress] steps=";
+    while (*p) buf[n++] = *p++;
+    s = (unsigned long)v->steps;
+    if (!s) tmp[k++] = '0';
+    while (s) { tmp[k++] = (char)('0' + s % 10); s /= 10; }
+    while (k) buf[n++] = tmp[--k];
+    p = " pc=";
+    while (*p) buf[n++] = *p++;
+    pc = (unsigned int)v->pc_;
+    if (!pc) tmp[k++] = '0';
+    while (pc) { tmp[k++] = (char)('0' + pc % 10); pc /= 10; }
+    while (k) buf[n++] = tmp[--k];
+    buf[n++] = '\n';
+    write(2, buf, n);
+    if (g_progress_sec > 0) alarm((unsigned)g_progress_sec);
+}
 
 static int cvm_fetch_slot(VM *v);
 static int cvm_align_target(VM *v,__int128_t t);
@@ -771,11 +804,18 @@ SYS_MRECVW=5013,SYS_MIPI=5014};
  * O_CREAT/O_EXCL/O_TRUNC/O_APPEND 数值不同——按位重组而非直通）。 */
 static int vdisk_path(VM *v,__int128_t addr,char*out,int cap){
     int n=0;
+    /* binary_c guest 的路径串是 _BinChar（每字符 [lo,hi] 双 tryte）。 */
+    int p8=getenv("TRV_PATH8")!=0;
     while(1){
         if(addr<0||addr>=MEMSZ||n>=cap-1) return 0;
         uint8_t t=v->mem_ref[addr]%243;
         if(t==0) break;
-        out[n++]=(char)t; addr++;
+        if(p8){
+            uint8_t hi=v->mem_ref[addr+1]%243;
+            t=(uint8_t)(t+243*hi);
+            addr+=2;
+        } else addr++;
+        out[n++]=(char)t;
     }
     out[n]=0;
     if(n==0||out[0]=='/') return 0;              /* 空/绝对路径拒绝 */
@@ -793,6 +833,10 @@ static int host_open_flags(int g){
 static int syscall_vm(VM *v,__int128_t oldpc){
     __int128_t num=s(v->reg[17]);
     __int128_t a0=s(v->reg[10]),a1=s(v->reg[11]),a2=s(v->reg[12]),a3=s(v->reg[13]);
+    int canon=0;
+    if((num>=6000&&num<7000)||(num>=11000&&num<11002)){
+        num-=6000; canon=1;   /* binary-canonical return（含 read8/write8） */
+    }
     if(num==0){v->halted=1;return 0;}
     __int128_t ret=0;
     if(num==SYS_WRITE){
@@ -1026,6 +1070,7 @@ static int syscall_vm(VM *v,__int128_t oldpc){
         if(a0>=0&&a0<MEMSZ){const char*nm="TriRV";for(int i=0;i<5;i++)v->mem_ref[a0+i]=nm[i]%243;ret=0;}
         else ret=E_INVAL;
     } else ret=E_NOSYS;
+    if(canon&&ret<0) ret += ((__int128_t)1<<64);  /* 2^64+v 二进制二补码 */
     v->reg[10]=u(ret);
     return 0;
 }
@@ -1157,13 +1202,8 @@ static inline void step(VM *v){
             break;
         }
         case OP_FCVTF:{
-            double val=(double)a; uint64_t mi; int e2;
-            tf_double_pow2(fabs(val),&mi,&e2);
-            __uint128_t M=tf_round_mant(mi,e2,TF45_MANT_TRITS-1);
-            double mant=(double)M/(double)v->tf.P_NORM; long exp3=0;
-            /* 归一到 mant∈[1,3)：M 约 3^33×(1..3)，已在该区间 */
-            __uint128_t raw=tf_compose(&v->tf,val<0?-1:1,mant,exp3,TF45_MAX_EXP);
-            v->freg[rd]=raw%MOD_X;
+            /* 整数→TF45：整数位精确（旧 double 往返在 3^34 附近丢 1ulp）。 */
+            v->freg[rd]=tf_from_i128(&v->tf,a)%MOD_X;
             break;
         }
         case OP_SB:store_tryte(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,1);break;
@@ -1441,20 +1481,14 @@ L_FSUB:  {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->freg[rd]=tf_add(fm,v->freg[rs1
 L_FMUL:  {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->freg[rd]=tf_mul(fm,v->freg[rs1],v->freg[rs2],fm->max_exp)%MOD_X;} NEXT();
 L_FDIV:  {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->freg[rd]=tf_divf(fm,v->freg[rs1],v->freg[rs2],fm->max_exp)%MOD_X;} NEXT();
 L_FSQRT: {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->freg[rd]=tf_sqrt(fm,v->freg[rs1],fm->max_exp)%MOD_X;} NEXT();
-L_FEQ:   {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->reg[rd]=u(tf_cmp(fm,v->freg[rs1],v->freg[rs2],0,fm->max_exp));} NEXT();
+L_FEQ:   {TFFmt*fm=in->funct2?&v->tf:&v->tf20;  v->reg[rd]=u(tf_cmp(fm,v->freg[rs1],v->freg[rs2],0,fm->max_exp));} NEXT();
 L_FLT:   {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->reg[rd]=u(tf_cmp(fm,v->freg[rs1],v->freg[rs2],1,fm->max_exp));} NEXT();
 L_FLE:   {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->reg[rd]=u(tf_cmp(fm,v->freg[rs1],v->freg[rs2],2,fm->max_exp));} NEXT();
 L_FCVTW: {TFVal fv=tf_dec(&v->tf,v->freg[rs1],TF45_MAX_EXP);
           double val=fv.sign*fv.mant*pow(3.0,(double)fv.exp3);
           v->reg[rd]=u((__int128_t)llround(val));} NEXT();
-L_FCVTW_T: {TFVal fv=tf_dec(&v->tf,v->freg[rs1],TF45_MAX_EXP);
-          double val=fv.sign*fv.mant*pow(3.0,(double)fv.exp3);
-          v->reg[rd]=u((__int128_t)val);} NEXT();   /* rtz：C double→整型 cast */
-L_FCVTF: {double val=(double)a;uint64_t mi;int e2;
-          tf_double_pow2(fabs(val),&mi,&e2);
-          __uint128_t M=tf_round_mant(mi,e2,TF45_MANT_TRITS-1);
-          double mant=(double)M/(double)v->tf.P_NORM;
-          v->freg[rd]=tf_compose(&v->tf,val<0?-1:1,mant,0,TF45_MAX_EXP)%MOD_X;} NEXT();
+L_FCVTW_T: { v->reg[rd]=u(tf_to_i128_trunc(&v->tf,v->freg[rs1],TF45_MAX_EXP)); } NEXT();   /* rtz：C cast，整数精确 */
+L_FCVTF: { v->freg[rd]=tf_from_i128(&v->tf,a)%MOD_X;  } NEXT();   /* 整数位精确 */
 L_BEQ:   BRANCH(a==b);
 L_BNE:   BRANCH(a!=b);
 L_BLT:   BRANCH(a<b);
@@ -1595,16 +1629,26 @@ static void vm_init_ex(VM *v,Inst *prog,int n,uint8_t *segmem,uint8_t *stdin_dat
         store_word_nl(v,9,(__uint128_t)arr);
         store_word_nl(v,18,0);                  /* envp=NULL */
         __int128_t sp=arr-(__int128_t)gargc*9*12;  /* 字符串区：每参数最多 9*12 tryte */
+        int argv8=getenv("TRV_ARGV8")!=0;          /* binary_c：每字符 [lo,hi] */
+        if(argv8) sp=arr-(__int128_t)gargc*9*24;
         sp=(sp/9)*9;
         for(int i=0;i<gargc;i++){
             size_t sl=strlen(gargv[i]);
-            __int128_t need=(((__int128_t)sl+1+8)/9)*9;   /* 串+NUL，9 对齐 */
+            int per=argv8?2:1;
+            __int128_t need=(((__int128_t)sl*per+1+8)/9)*9;   /* 串+NUL，9 对齐 */
             if(sp-need<4096) break;             /* 安全下界：不碰代码/栈区 */
             __int128_t sentry=sp-need;          /* 先减后写：串占 [sentry,sp)，互不重叠 */
             store_word_nl(v,arr+(__int128_t)i*9,(__uint128_t)sentry);
-            for(size_t k=0;k<sl;k++)
-                v->mem_ref[sentry+k]=(uint8_t)(gargv[i][k]%243);
-            v->mem_ref[sentry+sl]=0;
+            for(size_t k=0;k<sl;k++){
+                uint8_t c=(uint8_t)(gargv[i][k]%243);
+                if(argv8){
+                    v->mem_ref[sentry+2*k]=c;
+                    v->mem_ref[sentry+2*k+1]=(uint8_t)((gargv[i][k]/243)%3);
+                } else
+                    v->mem_ref[sentry+k]=c;
+            }
+            v->mem_ref[sentry+sl*per]=0;
+            if(argv8) v->mem_ref[sentry+sl*per+1]=0;
             sp=sentry;
         }
         store_word_nl(v,arr+(__int128_t)gargc*9,0);    /* argv[argc]=NULL */
@@ -1685,6 +1729,20 @@ int main(int argc,char**argv){
     if(shared) memcpy(shared_mem,segmem,MEMSZ);   /* 共享镜像：初始化一次 */
     SharedSync sync={0,0};
     VM *vms=calloc(1,sizeof(VM)*(size_t)repeat);
+    {
+        const char *psec = getenv("TRV_PROGRESS_SEC");
+        if (psec && atoi(psec) > 0) {
+            struct sigaction sa;
+            g_progress_sec = atoi(psec);
+            g_progress_vm = &vms[0];
+            memset(&sa, 0, sizeof sa);
+            sa.sa_handler = progress_handler;
+            sigemptyset(&sa.sa_mask);
+            sa.sa_flags = SA_RESTART;
+            sigaction(SIGALRM, &sa, NULL);
+            alarm((unsigned)g_progress_sec);
+        }
+    }
     struct timespec t0,t1;clock_gettime(CLOCK_MONOTONIC,&t0);
     if(amp_mode){
         /* T11 AMP：各核私有内存（同镜像），mailbox+共享窗协作轮转。

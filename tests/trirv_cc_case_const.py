@@ -28,13 +28,8 @@ VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 
 
 def build():
-    out = os.path.join(_bootstrap.run_dir(), "trirv_cc_case_const")
-    r = subprocess.run(["gcc", "-std=gnu11", "-O2", "-o", out, SRC],
-                       capture_output=True, text=True, timeout=120)
-    if r.returncode != 0:
-        print(f"trirv_cc 构建失败: {r.stderr[:300]}")
-        sys.exit(1)
-    return out
+    from _build_cache import build_host_cc
+    return build_host_cc()
 
 
 def compile_run(binp, name, src, want):
@@ -97,7 +92,7 @@ int main(void) { long x = 42; switch (x) {
 """, 3),
     ("enum_3_45_m1", """
 enum E { A = 2954312706550833698642 }; int main(void) { return (int)A; }
-""", 82),
+""", 255),  # P2：enum 走 45-trit 全精度；3^45-1 signed = -1 → exit 255
     ("case_const_ident", """
 const int K = 5;
 int main(void) { long x = 5; switch (x) { case K: return 7; } return 3; }

@@ -13,6 +13,7 @@
 """
 import random
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
 import trirv_isa as isa
@@ -80,23 +81,38 @@ def mutate_stream(stream, rng):
     return s
 
 
+def _run_pair(task):
+    """槽制/流制各跑一遍（纯 Python VM，进程并行绕开 GIL）。"""
+    prog, stream = task
+    a = vm.VM(prog).run(max_steps=4000)
+    b = vm.VM.from_stream(stream).run(max_steps=4000)
+    return ((a.exit_code, a.halted, a.steps),
+            (b.exit_code, b.halted, b.steps))
+
+
 def main():
     n_cases = int(sys.argv[1]) if len(sys.argv) > 1 else 200
     seed = int(sys.argv[2]) if len(sys.argv) > 2 else 0
     rng = random.Random(seed)
-    agree, diverge = 0, 0
+
+    # 程序按固定 seed 在主线程生成（确定性），VM 执行放进程池：纯 Python
+    # VM 是 CPU 密集，线程受 GIL 限制，进程并行才有效。
+    tasks = []
     for trial in range(n_cases):
         prog = gen_prog(rng, rng.randint(16, 40))
         try:
             stream = isa.migrate_trv1_stream(prog)
         except ValueError:
             continue                            # 生成器护栏（越窗重生成成本高，跳过计一致）
-        a = vm.VM(prog).run(max_steps=4000)
-        b = vm.VM.from_stream(stream).run(max_steps=4000)
-        if (a.exit_code, a.halted, a.steps) != (b.exit_code, b.halted, b.steps):
+        tasks.append((trial, prog, stream))
+    with ProcessPoolExecutor(max_workers=_bootstrap.inner_jobs(4)) as ex:
+        results = list(ex.map(_run_pair, [(p, s) for _, p, s in tasks]))
+
+    agree, diverge = 0, 0
+    for (trial, _prog, _stream), (a, b) in zip(tasks, results):
+        if a != b:
             diverge += 1
-            print(f"FAIL 分歧 trial={trial}: 槽={tuple(map(str,(a.exit_code,a.halted,a.steps)))} "
-                  f"流={tuple(map(str,(b.exit_code,b.halted,b.steps)))}")
+            print(f"FAIL 分歧 trial={trial}: 槽={a} 流={b}")
             break
         agree += 1
     print(f"差分一致 {agree} / {n_cases}（分歧 {diverge}）")
@@ -104,15 +120,15 @@ def main():
         sys.exit(1)
 
     # ---- 变异自检：破坏流制必须被检出（至少一例终态不同）----
-    detected = 0
+    mut_tasks = []
     for trial in range(30):
         prog = gen_prog(rng, 24)
         stream = isa.migrate_trv1_stream(prog)
         bad = mutate_stream(stream, rng)
-        a = vm.VM(prog).run(max_steps=4000)
-        b = vm.VM.from_stream(bad).run(max_steps=4000)
-        if (a.exit_code, a.halted, a.steps) != (b.exit_code, b.halted, b.steps):
-            detected += 1
+        mut_tasks.append((prog, bad))
+    with ProcessPoolExecutor(max_workers=_bootstrap.inner_jobs(4)) as ex:
+        mut_results = list(ex.map(_run_pair, mut_tasks))
+    detected = sum(1 for a, b in mut_results if a != b)
     print(f"变异自检：30 例破坏检出 {detected}")
     if detected == 0:
         print("FAIL 变异自检未检出——差分恒绿不可信")
@@ -147,7 +163,10 @@ def main():
                     f.write(bytes(payload))
         outs = []
         for p in (tf1, tf2):
-            r = subprocess.run([cvm, p, "-"], capture_output=True, text=True)
+            # 步帽与 PyVM max_steps=4000 对齐：生成器含向后循环，
+            # CVM 默认 5000 万步会把 40 对拖成 ~40s。
+            r = subprocess.run([cvm, "-m", "4000", p, "-"],
+                               capture_output=True, text=True)
             e = [l for l in r.stderr.split() if l.startswith("exit=")]
             outs.append(e[0] if e else "?")
         if outs[0] != outs[1]:

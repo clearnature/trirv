@@ -26,11 +26,8 @@ def run(cmd, **kw):
 
 def build():
     d = _bootstrap.run_dir()
-    cc = os.path.join(d, "trirv_cc_binout")
-    r = run(["gcc", "-std=gnu11", "-O2", "-o", cc, SRC], timeout=120)
-    if r.returncode != 0:
-        print(f"trirv_cc 构建失败: {r.stderr[:300]}")
-        sys.exit(1)
+    from _build_cache import build_host_cc
+    cc = build_host_cc()
     libs = []
     for name, src, extra in [
             ("libc", "cc/trirv_libc.c", []),

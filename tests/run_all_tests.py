@@ -129,6 +129,7 @@ SUITES = [
     ("trirv_cc_py_bitop_e2e.py",  "py 后端位运算差分 15 项",  False, None),
     ("trirv_float_e2e.py",        "TF 浮点编解码 144 项",     False, None),
     ("trirv_float_isa_e2e.py",    "F 扩展指令双VM差分 39 项",  False, None),
+    ("trirv_float_vm_cvt.py",     "VM 浮点转换/加法/比较回归 3 项",  False, None),
     ("trirv_base12_e2e.py",       "十二进制表示层 72 项",     False, None),
     ("trirv_difftest.py",         "PyVM vs C VM 差分",       False, None),
     ("trirv_csr_diff.py",         "CSR/trap 差分",           False, None),
@@ -228,6 +229,20 @@ SUITES = [
     ("trirv_tcc_case_biglit.py", "case/enum 大字面量双列差异 5 项", False, None),
     ("trirv_tcc_deadcode.py", "tri-tcc 死代码/补丁契约 5 项", False, None),
     ("trirv_tcc_array_size.py", "tri-tcc 数组尺寸/向上栈 12 项", False, None),
+    ("trirv_tcc_targetinfo.py", "tri-tcc TargetInfo 中立契约 25 项", False, None),
+    ("trirv_tcc_case_range.py", "tri-tcc 45-trit case range 5 项", False, None),
+    ("trirv_tcc_writer.py", "tri-tcc TRV/ELF writer 契约 20 项", False, None),
+    ("trirv_tcc_tritint.py", "tri-tcc _TritInt(N) 契约 16 项", False, None),
+    ("trirv_tcc_selfhost_probe.py", "tri-tcc T6b 自举探针（XFAIL）", True,
+     "T6b：guest tri-tcc 可构建/--version，并编译真实 .c 样例；全量自编译/stage1→stage2 未完成"),
+    ("trirv_bin_runtime.py", "B1.0 二进制运行时差分 576 项", False, None),
+    ("trirv_binint_dialect.py", "B1.1 _BinInt 编译器降级 15 项", False, None),
+    ("trirv_binchar.py", "B2.0 _BinChar 8-bit 容器 11 项", False, None),
+    ("trirv_binmem.py", "B2.1 二进制缓冲/小端原语 32 项", False, None),
+    ("trirv_binary_int_mode.py", "B2.2a binary-int 模式契约 8 项", False, None),
+    ("trirv_binary_char_mode.py", "B2.2b binary-char 模式契约 9 项", False, None),
+    ("trirv_bchar_libc.py", "B3.0 binary-char 字符串库 13 项", False, None),
+    ("trirv_bchar_libc.py", "B3.0 binary-char 字符串库 13 项", False, None),
     ("trirv_cpp_byvalue_guard.py", "类值形参语义守卫 5 项", False, None),
     ("trirv_cc_static.py", "trirv_cc 局部 static 契约 8 项", False, None),
     ("trirv_cc_binout.py", "trirv_cc octet 输出契约 4 项", False, None),
@@ -366,6 +381,17 @@ def main():
     rows = []
     t_all = time.time()
     jobs = max(1, args.jobs)
+    # 重套件先发：并行 worker 数有限，长尾由最早启动的套件决定。
+    # 稳定排序，重套件之间与轻套件之间保持注册顺序。
+    HEAVY = {"trirv_float_libc_e2e.py", "trirv_cpp_semantics_fuzz.py",
+             "audit_cport_fuzz.py", "trirv_adiff.py",
+             "trirv_oracle_strict.py", "trirv_cpp_cport_scale.py",
+             "trirv_cc_deep.py", "trirv_dual_fuzz.py"}
+    suites.sort(key=lambda s: 0 if os.path.basename(s[0]) in HEAVY else 1)
+    # 内外层并行协调：套件内部并行度 × 外层 jobs 不超过逻辑核数。
+    # 串行门禁时允许单个套件内部 4 路，避免浪费空闲核。
+    _cpus = os.cpu_count() or 4
+    os.environ["TRV_SUITE_JOBS"] = str(4 if jobs <= 4 else max(1, _cpus // jobs))
     if jobs == 1 or args.san:
         for script, name, slow, gap in suites:
             status, dt, summary = run_one(script, name, gap, not args.no_strict,

@@ -34,9 +34,9 @@ def write_trv(path, prog, seg=None):
 
 _SCRATCH = os.path.join(_R, "tmp", "adiff")     # 草稿落仓库 tmp/（.gitignore 已忽略），不写系统 /tmp
 
-def c_run(prog, vmbin, extra=None, seg=None):
+def c_run(prog, vmbin, extra=None, seg=None, tag="adiff"):
     os.makedirs(_SCRATCH, exist_ok=True)
-    path = os.path.join(_SCRATCH, "adiff.trv")
+    path = os.path.join(_SCRATCH, "%s.trv" % tag)
     write_trv(path, prog, seg)
     args = [vmbin] + (extra or []) + [path]
     r = subprocess.run(args, capture_output=True)
@@ -72,26 +72,43 @@ def py_single(op, a, b):
     v = py_run(single_program(op), {0: bytes(seg)})
     return bytes(v.output)
 
-def c_single(op, a, b, vmbin):
+def c_single(op, a, b, vmbin, tag="adiff"):
     seg = bytearray(30)
     seg[0:9] = word_trytes(a); seg[9:18] = word_trytes(b)
-    out, _ = c_run(single_program(op), vmbin, seg=seg)
+    out, _ = c_run(single_program(op), vmbin, seg=seg, tag=tag)
     return out
 
 def test_single(vmbin):
     import random
+    from concurrent.futures import ThreadPoolExecutor
     random.seed(7)
     vals = [0, 1, 2, 5, 242, 243, 3**7, MOD-1, MOD-2]
     cases = [(random.randrange(MOD), random.randrange(MOD)) for _ in range(20)]
     cases += [(a,b) for a in vals for b in vals]
     ops = ["AMOADD","AMOSWAP","AMOAND","AMOOR","AMOXOR","AMOMIN","AMOMAX"]
-    total=ok=0
-    for op in ops:
-        for a,b in cases:
-            pe=py_single(op,a,b); ce=c_single(op,a,b,vmbin)
-            total+=1; ok+=(pe==ce)
-            if pe!=ce and total-ok<=5:
-                print(f"  FAIL {op} a={a} b={b} py={list(pe)} c={list(ce)}")
+    tasks = [(i, op, a, b) for i, (op, (a, b))
+             in enumerate((op, ab) for op in ops for ab in cases)]
+
+    def one(task):
+        i, op, a, b = task
+        pe = py_single(op, a, b)
+        ce = c_single(op, a, b, vmbin, tag="single_%d" % i)
+        return op, a, b, pe, ce
+
+    jobs = 4
+    try:
+        jobs = max(1, int(os.environ.get("TRV_SUITE_JOBS", "4")))
+    except ValueError:
+        pass
+    with ThreadPoolExecutor(max_workers=jobs) as ex:
+        res = list(ex.map(one, tasks))
+    total = len(res)
+    ok = sum(1 for _op, _a, _b, pe, ce in res if pe == ce)
+    shown = 0
+    for op, a, b, pe, ce in res:
+        if pe != ce and shown < 5:
+            shown += 1
+            print(f"  FAIL {op} a={a} b={b} py={list(pe)} c={list(ce)}")
     # LR/SC 成功路径
     prog=[e("ADDI",rd=5,rs1=0,imm=0), e("LRW",rd=3,rs1=5,rs2=0),
           e("ADDI",rd=2,rs1=0,imm=42), e("SCW",rd=4,rs1=5,rs2=2),

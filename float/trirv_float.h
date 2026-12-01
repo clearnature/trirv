@@ -120,6 +120,42 @@ static inline TFVal tf_dec(const TFFmt *f, __uint128_t raw, long max_exp) {
     return v;
 }
 
+/* raw → 整数，向零截断（C cast 语义 rtz），整数精确、不经 double。
+ * v = ±M × 3^(E-bias-k)，k = mant_trits-1。旧实现 tf_dec 后转 double 再
+ * 截断：61.0 的 mant 是 2.259259…（double 舍入）×27 = 60.999…→60；零经
+ * tf_dec（mant=1.0）→1。二进制自带举的 _BinInt↔long double 转换全错位
+ * 即源于此（tccpp.c:2884 的 2^96 常量触发 e-underflow）。
+ * - |v| 超出 __int128：饱和（C 出界本为 UB；饱和保证容器不溢出）
+ * - Inf/NaN：沿用旧行为返回 0
+ * - e3<0 且 |e3| ≥ mant_trits：M < 3^mant_trits ≤ 3^-e3，商必为 0 */
+static inline __int128 tf_to_i128_trunc(const TFFmt *f, __uint128_t raw, long max_exp) {
+    TFParts p = tf_parts(f, raw);
+    const __int128 imax = (__int128)(((__uint128_t)1 << 127) - 1);
+    __uint128_t x, d;
+    long e3, i;
+    if (p.E == max_exp)
+        return 0;
+    if (p.E == 0 && p.M == 0)
+        return 0;
+    e3 = p.E - f->bias - (f->mant_trits - 1);
+    if (e3 >= 0) {
+        x = p.M;
+        for (i = 0; i < e3; i++) {
+            if (x > (__uint128_t)imax / 3)
+                return p.s ? -imax : imax;
+            x *= 3;
+        }
+    } else {
+        if (-e3 >= f->mant_trits)
+            return 0;
+        d = 1;
+        for (i = 0; i < -e3; i++)
+            d *= 3;
+        x = p.M / d;
+    }
+    return p.s ? -(__int128)x : (__int128)x;
+}
+
 /* double a>0 → (mant_int, exp2) 使 a == mant_int × 2^exp2，精确（对齐 Python frexp 版） */
 static inline void tf_double_pow2(double a, uint64_t *mi, int *e2) {
     int p;
@@ -158,6 +194,35 @@ static inline __uint128_t tf_compose(const TFFmt *f, int sign, double mant, long
     __uint128_t raw = (__uint128_t)(sign < 0 ? 1 : 0) * f->P_SIGN;
     raw += (__uint128_t)E * f->P_MANT + M;
     return raw;
+}
+
+/* 整数（45-trit 有符号值）→ TF45 raw，全程整数精确，不经 double 往返。
+ * 与 tri_tf45_raw 的十进制口径一致；用于 FCVT.F。 */
+static inline __uint128_t tf_from_i128(const TFFmt *f, __int128 a) {
+    int sign = a < 0;
+    __uint128_t x = sign ? -(__uint128_t)a : (__uint128_t)a;
+    __uint128_t p = 1, M, div, r;
+    long e = 0, E;
+    int i, k = f->mant_trits - 1;
+    if (!x) return sign ? f->ZERO_NEG : f->ZERO_POS;
+    while (x >= p * 3) { p *= 3; e++; }
+    if (e <= k) {
+        __uint128_t mul = 1;
+        for (i = (int)e; i < k; i++) mul *= 3;
+        M = x * mul;
+    } else {
+        div = 1;
+        for (i = k; i < (int)e; i++) div *= 3;
+        M = x / div;
+        r = x % div;
+        if (2 * r >= div) M += 1;
+    }
+    E = e + f->bias;
+    if (M >= f->P_MANT) { M /= 3; E += 1; }
+    if (E >= f->max_exp) return sign ? f->INF_NEG : f->INF_POS;
+    if (E <= 0) return sign ? f->ZERO_NEG : f->ZERO_POS;
+    return (__uint128_t)(sign ? 1 : 0) * f->P_SIGN
+         + (__uint128_t)E * f->P_MANT + M;
 }
 
 /* 对阶：mant × 3^(-k)，k≥0；k≥40 返回 0（<1ulp） */
@@ -206,8 +271,18 @@ static inline __uint128_t tf_add(const TFFmt *f, __uint128_t a, __uint128_t b,
     if (vb.kind == TF_INF) return vb.sign < 0 ? f->INF_NEG : f->INF_POS;
     if (va.kind == TF_ZERO && vb.kind == TF_ZERO)
         return (va.sign < 0 && vb.sign < 0) ? f->ZERO_NEG : f->ZERO_POS;
-    if (va.kind == TF_ZERO) return tf_compose(f, vb.sign, 1.0, vb.exp3, max_exp);
-    if (vb.kind == TF_ZERO) return tf_compose(f, va.sign, 1.0, va.exp3, max_exp);
+    /* 单侧为零：返回另一侧 raw（零元不改变值）。旧实现用
+       tf_compose(mant=1.0, exp3) 把 ~4.394 重编码成 3^exp3=3.0——
+       logl 的 sum=0 起步级数、任何 x+0 全错（自举 tccpp.c 2^96 常量
+       触发 e-underflow 的上游）。减法时第二操作数已翻转符号：0-b 需
+       按 vb.sign 重装符号位，不能直接返回 b。 */
+    if (va.kind == TF_ZERO) {
+        if (!subtract)
+            return b;
+        return vb.sign < 0 ? f->P_SIGN + (b % f->P_SIGN) : b % f->P_SIGN;
+    }
+    if (vb.kind == TF_ZERO)
+        return a;
     long E = va.exp3 > vb.exp3 ? va.exp3 : vb.exp3;
     double x = va.sign * va.mant * tf_scale_down(1.0, E - va.exp3);
     double y = vb.sign * vb.mant * tf_scale_down(1.0, E - vb.exp3);
@@ -287,8 +362,11 @@ static inline int tf_cmp(const TFFmt *f, __uint128_t a, __uint128_t b, int op,
                 double xa = va.mant * tf_scale_down(1.0, E - va.exp3);
                 double xb = vb.mant * tf_scale_down(1.0, E - vb.exp3);
                 c = (xa > xb) - (xa < xb);
-                if (va.sign < 0) c = -c;
             }
+            /* 同号（此分支 va.sign==vb.sign）：上面的 c 是幅度序，
+               两边都为负时须整体取反。旧实现只在最后 else 分支翻转，
+               -1.0986 < -1.0 判假（负指数 logl/floorl 路径连环出错）。 */
+            if (va.sign < 0) c = -c;
         }
     }
     if (op == 0) return c == 0;

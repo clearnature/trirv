@@ -26,6 +26,7 @@ int *__errno_location(void) { return &__triv_errno; }
 /* ==================== [string] ==================== */
 /* strlen 在 trirv_stdio.c；此处不重复定义（链接期文本拼接去重由用户保证） */
 
+#ifndef __TRIRV_MEM_BYTES__
 void *memcpy(void *dst, const void *src, unsigned n) {
     unsigned char *d = dst;
     const unsigned char *s = src;
@@ -33,14 +34,18 @@ void *memcpy(void *dst, const void *src, unsigned n) {
     for (i = 0; i < n; i++) d[i] = s[i];
     return dst;
 }
+#endif
 
+#ifndef __TRIRV_MEM_BYTES__
 void *memset(void *s, int c, unsigned n) {
     unsigned char *p = s;
     unsigned i;
     for (i = 0; i < n; i++) p[i] = c;
     return s;
 }
+#endif
 
+#ifndef __TRIRV_MEM_BYTES__
 int memcmp(const void *a, const void *b, unsigned n) {
     const unsigned char *x = a;
     const unsigned char *y = b;
@@ -50,6 +55,7 @@ int memcmp(const void *a, const void *b, unsigned n) {
     }
     return 0;
 }
+#endif
 
 char *strcpy(char *d, const char *s) {
     int i = 0;

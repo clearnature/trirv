@@ -254,6 +254,21 @@ L6 64 例 0 REAL_DIFF；L7 57/57 一致。
 | full | `--jobs 4` **364.2s，120/120**（原 1266.5s，**3.5×**） |
 | 说明 | 慢因=重复 gcc 构建/strict 串行/逐例进程，不是 Python 代替 shell hook；详见 `docs/GATE-PERF-AUDIT.md` |
 
+## 0.1.46 增量：门禁热跑 65s（性能，无语义变更）
+
+| 检查 | 0.1.46 结果 |
+|---|---|
+| 步帽根因 | golden/dual 的故意陷入用例跑满 C VM 默认 5000 万步；对齐 PyVM 后 golden **163s → 0.39s**、dual **48.5s → 3.2s** |
+| 内部并行 | 浮点 libc、L6、cport ASAN、A/M 差分、深度契约各自 4 路；`_bootstrap.run_dir()` 加锁（修多线程重复 rmtree 假分歧） |
+| 观测缓存 | strict `guest_run/clang_run/clang_c_run` 与 float 每 call 结果按「源码+库+工具链内容+flags」缓存；`TRV_ORACLE_CACHE=0`/`TRV_FLOAT_CACHE=0` 强制冷跑 |
+| 宿主 cc 缓存 | `_build_cache.build_host_cc`：cc 源码+gcc 版本哈希，9 套件共享；pp 8.3→0.3s、scope 1.9→0.2s |
+| 调度 | 重套件先发 + `TRV_SUITE_JOBS` 内外层协调；pre-commit `--fast`、pre-push full |
+| CI | `.github/workflows/ci.yml` 加 actions/cache（工具链源码 hash + OS/arch）与 `--jobs 4`；首次仍冷跑 |
+| fast | `--jobs 4 --fast` 热 **49.7s**（107/107）；冷 **63.6s** |
+| full | `--jobs 4` 热 **65.1s，120/120**；冷 **283.8s，120/120** |
+| strict | 单分片冷 88.7s / 热 **2.2s**；4 分片冷 180s / 热 **2.9s** |
+| 说明 | 缓存键含 trirv_cc/VM/shim/头文件/clang 版本；值仍逐项与 oracle 比对。冷跑完整编译执行，热跑只跳过相同输入+工具链的重复编译/执行。详见 `docs/GATE-PERF-AUDIT.md` §8 |
+
 ## 1. 验收证据（0.1.31 基线）
 
 | 检查 | 结果 |

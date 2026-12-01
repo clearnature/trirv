@@ -54,14 +54,16 @@ def py_run(inst_name, a, b):
     v.run(max_steps=100)
     return bytes(v.output)
 
-def c_run(inst_name, a, b, vmbin):
+def c_run(inst_name, a, b, vmbin, tag="mdiff"):
     prog, seg = build(inst_name, a, b)
-    path = _bootstrap.scratch("mdiff.trv")
+    path = _bootstrap.scratch(tag + ".trv")
     write_trv(path, prog, seg)
     r = subprocess.run([vmbin, path], capture_output=True)
     return r.stdout
 
+
 def main():
+    from concurrent.futures import ThreadPoolExecutor
     vmbin = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vm", "bin", "trirv_vm")
     random.seed(20261117)
     # 操作数集合：0/1/-1、大小正数、负数（3 补码 word）、随机
@@ -75,18 +77,31 @@ def main():
         for b in specials:
             cases.append((a, b))
     names = ["MULH", "MULHSU", "MULHU", "DIVU", "REMU"]
+    tasks = []
+    for ni, name in enumerate(names):
+        for ci, (a, b) in enumerate(cases):
+            tasks.append((ni, name, ci, a, b))
+
+    def one(task):
+        ni, name, ci, a, b = task
+        pe = py_run(name, a, b)
+        ce = c_run(name, a, b, vmbin, tag="mdiff_%d_%d" % (ni, ci))
+        return name, a, b, pe == ce, pe, ce
+
+    with ThreadPoolExecutor(max_workers=_bootstrap.inner_jobs(4)) as ex:
+        res = list(ex.map(one, tasks))
     passed = failed = 0
+    shown = 0
+    for name, a, b, ok, pe, ce in res:
+        if ok:
+            passed += 1
+        else:
+            failed += 1
+            if shown < 8:
+                shown += 1
+                print(f"  FAIL {name} a={s(a)} b={s(b)} py={list(pe)} c={list(ce)}")
     for name in names:
-        local_pass = 0
-        for a, b in cases:
-            pe = py_run(name, a, b)
-            ce = c_run(name, a, b, vmbin)
-            if pe == ce:
-                passed += 1; local_pass += 1
-            else:
-                failed += 1
-                if failed <= 8:
-                    print(f"  FAIL {name} a={s(a)} b={s(b)} py={list(pe)} c={list(ce)}")
+        local_pass = sum(1 for r in res if r[0] == name and r[3])
         print(f"  {name:8} {local_pass}/{len(cases)}")
     print(f"总计 {passed}/{passed+failed} {'PASS' if failed==0 else 'FAIL'}")
     return 0 if failed == 0 else 1

@@ -21,7 +21,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(ROOT, "tools", "cpp_oracle_strict.py")
-SHARDS = 4
+try:
+    SHARDS = max(1, int(os.environ.get("TRV_STRICT_SHARDS", "4")))
+except ValueError:
+    SHARDS = 4
 
 
 def run_shard(k):
@@ -70,7 +73,7 @@ def main():
             if got.get(key, 0) != val:
                 print(f"FAIL {tag} {key}={got.get(key,0)} 期望 {val}")
                 return 1
-    print("strict oracle L1–L5：PASS（4 分片，0 未分类差异）")
+    print(f"strict oracle L1–L5：PASS（{SHARDS} 分片，0 未分类差异）")
     return 0
 
 

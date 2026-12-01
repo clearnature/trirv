@@ -102,6 +102,75 @@ strict oracle 是 full gate 的最大块（且 slow，fast 已跳过）。
 
 - shell vs Python：hook 入口是 shell，Python 只做调度；
   把 runner 改成 shell 不会减少编译器/VM 时间。
-- 机器/缓存「有缓存」：当前缓存只覆盖 `cc/bin/trirv_cc`、VM 等
-  少数 gate 级二进制；cport/guest libs/strict 变体均未缓存。
+- 机器/缓存「有缓存」：0.1.45 前只覆盖 `cc/bin/trirv_cc`、VM 等
+  少数 gate 级二进制；cport/guest libs/宿主 cc/strict 变体均未缓存，
+  0.1.46 已补齐（见 §8）。
 - 磁盘/VM 启动：单套 0.1–1s 量级，无法解释 1000s；主因是编译与循环。
+
+## 8. 0.1.46 追加（步帽 / 内部并行 / 观测缓存）
+
+### 8.1 新挖出的根因
+
+1. **C VM 默认步帽 5000 万步**：黄金套件与双引擎文件差分里的
+   「故意陷入/循环到步耗尽」用例，每个都跑满默认上限（~12s/例）。
+   golden 163s、dual 48s 几乎全耗在这里；PyVM 侧同用例只用 300–4000 步。
+2. **macOS 新 Mach-O 首次 exec 校验**：每个刚链接出的宿主二进制第一次
+   执行约 0.4s（无 CPU，amfid 串行校验；并发时涨到 2–4s）。
+   strict 每分片约 70 个宿主产物 × 4 分片 = 280 次首执行，
+   冷跑地板就是 ~200s——这不是 Python/编译器慢。
+3. **内外层并行相乘**：`--jobs 4` × 套件内 4 workers = 16 进程/8 核，
+   过订阅反而拖慢长套件；且重套件按注册顺序晚启动，形成长尾。
+4. **重复宿主构建**：9 个 cc 契约套件各自 `gcc trirv_cc.c`。
+5. **`_bootstrap.run_dir()` 并发竞态**：多线程首次取草稿目录会重复
+   `rmtree`，可能删掉别的线程刚写的 `.trv`（M 差分并行时实测 2/700 假分歧）。
+
+### 8.2 落地
+
+| 项 | 做法 | 效果 |
+|---|---|---|
+| 黄金套件 | `run_cvm` 传 `-m 2000`，与 PyVM 步帽对齐 | 163s → **0.39s** |
+| 双引擎 | CVM 文件差分 `-m 4000`；VM 对进程池并行 | 48.5s → **3.2s** |
+| 浮点 libc | 每 call 编译 4 路并行；观测缓存（源码+链接库+CC/VM+截断长度） | 74.3s → **0.65s 热 / 22.1s 冷** |
+| L6 模糊 | 固定 seed 生成、4 路并行；复用 strict 的 `guest_run/clang_run` 观测缓存 | 51.5s → **1.9s 热 / 19.3s 冷** |
+| cport ASAN 模糊 | 每例独立目录，4 路并行 | 51.1s → **16.6s** |
+| A 扩展 | 每例独立 `.trv`，4 路并行 | 20–27s → **6.2s** |
+| M 差分 | 每例独立 `.trv`，4 路并行 | 15.7s → **6.4s**；700/700 |
+| 深度/栈安全 | 11 个独立用例并行 | 13s → **9s** |
+| 宿主 trirv_cc | `_build_cache.build_host_cc`：cc 源码+gcc 版本哈希，9 套件共享 | pp 8.3→0.3s、scope 1.9→0.2s |
+| strict | `guest_run/clang_run/clang_c_run` 观测缓存；分片数可配 | 单分片 88.7s → **2.2s 热**；4 分片冷 180s → **2.9s 热** |
+| 调度 | 重套件先发（稳定排序）；`TRV_SUITE_JOBS` 协调内外层 | fast warm 194.7 → **49.7s** |
+
+缓存键与失效（`TRV_ORACLE_CACHE=0` / `TRV_FLOAT_CACHE=0` 可强制冷跑）：
+
+- strict：生成 C/宿主源码字节 + guest 库字节 + `trirv_cc`/VM/shim 内容
+  + `cpp/c/**/*.h`、`cc/**/*.h` + clang `--version` + flags；
+- float：每 call 源码 + 链接库内容 + `trirv_cc`/C VM 内容 + Python 版本
+  + `G_OUT_BYTES`；
+- 值仍逐项对照 oracle/期望，缓存只跳过「相同输入、相同工具链」的重复编译与执行。
+
+### 8.3 0.1.46 实测
+
+| 模式 | 0.1.45 | 0.1.46 热 | 0.1.46 冷（缓存禁用） |
+|---|---|---|---|
+| `--fast --jobs 4` | 194.7s | **49.7s** | **63.6s**（107/107） |
+| `--jobs 4` full | 364.2s | **65.1s** | **283.8s**（120/120） |
+| strict 4 分片 | 193–269s | **2.9s** | 180s |
+| 浮点 libc | 74.3s | **0.65s** | 22.1s |
+| L6 64 例 | 51.5s | **1.9s** | 19.3s |
+
+冷跑仍完整编译/执行全部用例；热跑的正确性由每项结果继续与
+oracle/期望逐一比对来保证。
+
+### 8.4 仍可继续
+
+- trirv_cc 批处理模式（一次进程编译多文件）：parse/lexer/reject 与
+  浮点套件的进程启动仍占可观测比例；
+- strict 冷跑优先做「同一测试的 4 个 L2 校验和 + L5 模式」批编译；
+  macOS 冷跑 ~200s 的硬底是每个新 Mach-O 首执行 ~0.4s 的签名校验；
+- `tmp/build_cache`、`tmp/oracle_cache`、`tmp/float_cache` 的 LRU/GC
+  （当前合计 ~13MB，暂不紧迫）；
+- 分层 hook 已落地：pre-commit `--fast`（热 ~45–50s，107 套）、
+  pre-push `TRV_GATE_FULL=1`（热 ~59–65s，120 套）；
+- CI：`.github/workflows/ci.yml` 已加 actions/cache（按工具链源码
+  hash + OS/arch）并在 fast/full 都启用 `--jobs 4`；GitHub 首次冷跑
+  仍完整执行，后续运行复用缓存。

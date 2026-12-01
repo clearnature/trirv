@@ -276,7 +276,7 @@ typedef unsigned __int128 tri_uw;
 
 typedef enum { TK_EOF,TK_ID,TK_NUM,TK_STR,TK_KW,TK_OP } TokKind;
 /* 枚举常量表：enum 成员 → 编译期值（parse_type 注册，parse_primary 查找） */
-typedef struct { char*name; long long val; } EnumConst;
+typedef struct { char*name; tri_wide val; } EnumConst;
 static EnumConst ENUMC[256];
 static int NUM_ENUMC = 0;
 static int enumc_find(const char*name){
@@ -984,15 +984,15 @@ static char* parse_type(void){
         if(atk(TK_ID)) take();                    /* 可选 enum 名 */
         if(at("{")){
             take();                                /* { */
-            int next = 0;
+            tri_wide next = 0;
             while (!at("}") && !atk(TK_EOF)) {
                 if (!atk(TK_ID)) break;
                 char*em_name = take()->s;
-                int em_val = next;
+                tri_wide em_val = next;
                 if (accept("=")) {
                     int neg = 0;
                     if (at("-")) { take(); neg = 1; }
-                    if (atk(TK_NUM)) { em_val = (int)take()->num; if (neg) em_val = -em_val; }
+                    if (atk(TK_NUM)) { em_val = take()->numw; if (neg) em_val = -em_val; }
                 }
                 if (NUM_ENUMC < 256) {
                     ENUMC[NUM_ENUMC].name = strdup(em_name);
@@ -1087,7 +1087,7 @@ static Node* parse_primary(void){
         int ei = enumc_find(name);
         if (ei >= 0) {
             Node*n = nnew(N_NUM);
-            n->num = ENUMC[ei].val;
+            n->num = (long long)ENUMC[ei].val;
             n->numw = ENUMC[ei].val;
             return n;
         }
@@ -2006,15 +2006,15 @@ static void parse_program(void){
         take();                              /* enum */
             if(atk(TK_ID)) take();               /* 可选名 */
             if(at("{")) take();                  /* { */
-            int em_next = 0;
+            tri_wide em_next = 0;
             while(!at("}") && !atk(TK_EOF)) {
                 if(!atk(TK_ID)) break;
                 char*em_name = take()->s;
-                int em_val = em_next;
+                tri_wide em_val = em_next;
                 if(accept("=")) {
                     int em_neg = 0;
                     if(at("-")) { take(); em_neg = 1; }
-                    if(atk(TK_NUM)) { em_val = (int)take()->num; if(em_neg) em_val = -em_val; }
+                    if(atk(TK_NUM)) { em_val = take()->numw; if(em_neg) em_val = -em_val; }
                 }
                 if(NUM_ENUMC < 256) {
                     ENUMC[NUM_ENUMC].name = strdup(em_name);

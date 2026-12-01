@@ -17,6 +17,8 @@
      int*  realloc(int *p,int n)
    ============================================================ */
 
+int brk(int addr);
+
 /* 跨调用状态：空闲链表头（BSS，0=空链表） */
 int TRI_FREE_HEAD;
 
@@ -123,6 +125,7 @@ int* calloc(int n, int sz) {
 /* 调整大小：新分配 + 复制 min(old,new) + 释放旧块 */
 int* realloc(int *p, int n) {
     int *np; int oldw; int words; int i;
+    if (n == 0) { free(p); return 0; }   /* C 语义：realloc(p,0) 释放并返回 NULL */
     if (p == 0) return malloc(n);
     np = malloc(n);
     if (np == 0) return 0;
@@ -134,3 +137,4 @@ int* realloc(int *p, int n) {
     free(p);
     return np;
 }
+

@@ -35,11 +35,8 @@ def run(cmd, timeout=180):
 
 
 def build_cc():
-    out = os.path.join(_bootstrap.run_dir(), "trirv_cc_binread")
-    r = run(["gcc", "-std=gnu11", "-O2", "-o", out, SRC], timeout=120)
-    if r.returncode != 0:
-        raise SystemExit(f"trirv_cc 构建失败: {r.stderr[:300]}")
-    return out
+    from _build_cache import build_host_cc
+    return build_host_cc()
 
 
 def build_libs(cc, d):

@@ -15,6 +15,10 @@
 #include <ctype.h>
 
 int openat(int dirfd, const char *path, int flags, int mode);
+int read(int fd, void *buf, int n);
+int write(int fd, const void *buf, int n);
+int lseek(int fd, long off, int whence);
+int close(int fd);
 int read8(int fd, void *buf, int n_octets);
 int write8(int fd, const void *buf, int n_octets);
 
@@ -53,6 +57,14 @@ FILE *fopen(const char *path, const char *mode) {
     return f;
 }
 
+FILE *fdopen(int fd, const char *mode) {
+    FILE *f = (FILE *)malloc(sizeof(struct __TRI_FILE));
+    if (!f) return NULL;
+    f->fd = fd; f->eof = 0; f->err = 0;
+    f->binary = mode && strchr(mode, 'b') != NULL;
+    return f;
+}
+
 int fclose(FILE *f) {
     if (!f) return -1;
     if (f == (FILE *)0 || f == (FILE *)1 || f == (FILE *)2) return 0;
@@ -70,7 +82,12 @@ int fread(void *p, int size, int n, FILE *f) {
     char *q = (char *)p;
     int got = 0;
     while (got < total) {
+#ifdef __TRIRV_BINCHAR__
+        /* binary_c：char 是 2-tryte _BinChar，read8 逐 octet 解 [lo,hi] */
+        int r = read8(fd_of(f), q + got, total - got);
+#else
         int r = read(fd_of(f), q + got, total - got);
+#endif
         if (r <= 0) { f->eof = 1; break; }
         got += r;
     }
@@ -83,6 +100,17 @@ int fwrite(const void *p, int size, int n, FILE *f) {
     const char *q = (const char *)p;
     int put = 0;
     if (file_binary(f)) {
+#ifdef __TRIRV_BINCHAR__
+        /* binary_c：char 本身即 [lo,hi] 双 tryte 视图，直接交 write8。 */
+        while (put < total) {
+            int chunk = total - put;
+            if (chunk > 512) chunk = 512;
+            int r = write8(fd_of(f), q + put, chunk);
+            if (r <= 0) { f->err = 1; break; }
+            put += r;
+        }
+        return put / size;
+#else
         /* octet 通道：guest char 只能装 0..242，243..255 必须按
          * [lo=o%243, hi=o/243] 两 tryte 交给 write8 解码。 */
         char pairs[1024];
@@ -99,9 +127,14 @@ int fwrite(const void *p, int size, int n, FILE *f) {
             put += r;
         }
         return put / size;
+#endif
     }
     while (put < total) {
+#ifdef __TRIRV_BINCHAR__
+        int r = write8(fd_of(f), q + put, total - put);
+#else
         int r = write(fd_of(f), q + put, total - put);
+#endif
         if (r <= 0) { f->err = 1; break; }
         put += r;
     }
@@ -299,7 +332,23 @@ int printf(const char *fmt, ...) {
     int n = vsnprintf(buf, 1024, fmt, ap);
     va_end(ap);
     if (n > 1023) n = 1023;
+#ifdef __TRIRV_BINCHAR__
+    write8(1, buf, n);
+#else
     write(1, buf, n);
+#endif
+    return n;
+}
+
+int vfprintf(FILE *f, const char *fmt, va_list ap) {
+    char buf[1024];
+    int n = vsnprintf(buf, 1024, fmt, ap);
+    if (n > 1023) n = 1023;
+#ifdef __TRIRV_BINCHAR__
+    write8(fd_of(f), buf, n);
+#else
+    write(fd_of(f), buf, n);
+#endif
     return n;
 }
 
@@ -310,7 +359,11 @@ int fprintf(FILE *f, const char *fmt, ...) {
     int n = vsnprintf(buf, 1024, fmt, ap);
     va_end(ap);
     if (n > 1023) n = 1023;
+#ifdef __TRIRV_BINCHAR__
+    write8(fd_of(f), buf, n);
+#else
     write(fd_of(f), buf, n);
+#endif
     return n;
 }
 
@@ -378,6 +431,23 @@ int sscanf(const char *s, const char *fmt, ...) {
     return cnt;
 }
 
+char *strerror(int e) {
+    switch (e) {
+    case 0: return "Success";
+    case 2: return "No such file or directory";
+    case 4: return "Interrupted system call";
+    case 5: return "Input/output error";
+    case 9: return "Bad file descriptor";
+    case 11: return "Resource temporarily unavailable";
+    case 12: return "Out of memory";
+    case 13: return "Permission denied";
+    case 17: return "File exists";
+    case 22: return "Invalid argument";
+    case 28: return "No space left on device";
+    default: return "Unknown error";
+    }
+}
+
 void perror(const char *s) {
     if (s && *s) { fprintf(stderr, "%s: ", s); }
     fprintf(stderr, "syscall error\n");
@@ -390,6 +460,7 @@ int strlen(const char *s) {
     return n;
 }
 
+#ifndef __TRIRV_MEM_BYTES__
 void *memmove(void *d, const void *s, int n) {
     char *dd = (char *)d;
     const char *ss = (const char *)s;
@@ -397,6 +468,7 @@ void *memmove(void *d, const void *s, int n) {
     else if (dd > ss) { for (int i = n - 1; i >= 0; i--) dd[i] = ss[i]; }
     return d;
 }
+#endif
 
 char *strdup(const char *s) {
     if (!s) return NULL;
@@ -479,3 +551,25 @@ void abort(void) { exit(134); }
 /* 自举环境无环境变量：返回 NULL（trirv_cc 的调试开关全部退化为关闭，
  * TRV_FORMAT 未设 → 默认 TRV2）。 */
 char *getenv(const char *name) { (void)name; return NULL; }
+
+
+/* 自举期无 host cwd 查询：返回 "."（文件打开用调用方给的相对路径）。 */
+char *getcwd(char *buf, int size) {
+    if (buf && size > 0) {
+        buf[0] = '.';
+        if (size > 1) buf[1] = 0;
+    }
+    return buf;
+}
+
+
+/* 自举期路径规范化：直接复制（VM 打开路径按调用方给的相对/绝对串）。 */
+char *realpath(const char *path, char *resolved) {
+    int n;
+    char *d = resolved;
+    if (!d) d = (char *)malloc((strlen(path) + 1) * (int)sizeof(char));
+    if (!d) return NULL;
+    n = strlen(path);
+    memcpy(d, path, (n + 1) * (int)sizeof(char));
+    return d;
+}

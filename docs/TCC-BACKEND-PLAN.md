@@ -314,17 +314,97 @@ int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
     一致（234,119 B）；自检 + L2 样例 PASS。套件
     `tests/trirv_tcc_hermetic.py`。host tri-tcc 是种子（类比 L3 的
     stage0 gcc）。
-  - **H2 guest tri-tcc 自举（blocked，0.1.37 后审计重排）**：需要 guest
+  - **H2 guest tri-tcc 自举（blocked，2026-12-01 再审计）**：需要 guest
     版 tri-tcc 重建 tricpp。**语言面是第一硬阻塞**：tcc 自身源
-    `unsigned __int128` 60 处 / 6 文件（`tccpp.c`/`tri-gen.c`/`tcc.h`
-    在 `TCC_TARGET_TRIRV` 下无条件使用），而 tri-tcc 不解析
-    `__int128`；`tcc.h` 的 `SymAttr`/`FuncAttr`/`sym_attr` 位域又被
-    T4 明确拒绝。其后才是 `errno.h` 等头文件与 fcntl/sys/stat/mman/
-    dlfcn/setjmp/time 宿主 libc 面、~10 万行 C 自编译、静态 libc/
-    链接器、bootstrap 固定点。阶段顺序：① 语言面 → ② libc/OS 面 →
-    ③ 链接/bootstrap；任一段都不是「补头文件」可完成。列为独立工程，
-    不在本轮宣称完成。
+    `unsigned __int128` 95 处（`tccpp.c`/`tccgen.c`/`tri-gen.c`/`tcc.h`，
+    TCC_TARGET_TRIRV 下无条件使用），而 tri-tcc 不解析 `__int128`；
+    `tcc.h` 的位域已于本日移除（`SymAttr`/`FuncAttr`/`sym_attr` 改
+    普通字段，H1 243561 B 不变），但 `__int128` 仍在。其后是
+    `errno.h`/`math.h`/`fcntl.h`/`setjmp.h`/`time.h`/`dlfcn.h` 等
+    guest libc 头与实现、~10 万行 C 自编译、静态 libc/链接器、
+    bootstrap 固定点。阶段顺序：① 语言面 → ② libc/OS 面 →
+    ③ 链接/bootstrap；任一段都不是「补头文件」可完成。
+- **T6b 硬阻塞再定性（2026-12-01，比“缺 __int128/位域”更深）**：
+  TCC 自身源码是**二进制 C**（`int`/`long long` 32/64-bit、`<<`/`&`/`^`
+  二进制、8-bit byte、ELF/哈希/位域）。TriRV 方言把 `& | ^ ~ << >>`
+  定义为三值本征（实测 `1<<1=3`、`6^3=0`），`int` 是 45-trit。
+  因此**不是补 __int128/头文件就能自举**：即使语法全通过，语义也会
+  静默错编 TCC 的哈希/ELF/位运算代码。
+  - 根修路线只有两条：
+    A. **二进制 C 方言/兼容模式**（推荐）：显式模式提供 8/16/32/64-bit
+       整数、二进制位运算/移位、byte 寻址与 ELF 视图，TCC 源码不改；
+       `_TritInt(N)` 是三进制字段，不能替代。
+    B. 把 TCC 源码移植到三值语义——ELFW/哈希/位域不可行，拒绝。
+  - 在此之前，host tri-tcc 只能作第二列交叉编译器；H1 是 host 种子
+    的产物 hermetic，不是自举。
+- **已完成的前置根修**：`tcc.h` 位域全部改普通字段；新增
+  `trirv_tcc_selfhost_probe.py` XFAIL 门禁（首个阻塞 guest errno.h）。
+- **B1.0 已落地（2026-12-01）**：`cc/trirv_bin.c` 在 45-trit 字上实现
+  8/16/32/64-bit 二进制加/减/乘/位运算/移位/比较；`trirv_bin_runtime.py`
+  边界+随机 **576/576** 与 Python 二进制语义一致。同时根修 tri-tcc
+  无符号 64-bit 常量 2^63..2^64−1 误走 `ADDI -1` 有符号物化
+  （tri-gen load 走 unsigned raw）；H1 243561B/L2/ABI/L7 不变。
+- **B1.1 已落地（2026-12-01）**：`_BinInt(8/16/32/64)` 类型
+  （`VT_BININT` + 宽域，存储 9 tryte）；`+ - * & | ^ ~ << >>` 与
+  比较在 gen_op/unary 降级为 `__bin_*` helper；赋值/cast 走
+  `mod 2^N` 窄化。`trirv_binint_dialect.py` **15/15**（含 64-bit
+  `2^64−1 * 3`、有/无符号右移、比较）。
+  同时根修 `_BinInt` 常量物化：binary raw 不能按有符号负数加 3^45。
+- **B2.0 已落地（2026-12-01）**：`_BinChar` 8-bit byte 容器：
+  值域 0..255、存储 2 tryte（`sizeof=2`）、赋值/cast mod 256；
+  数组/指针/结构体字段按 2-tryte 元素推进；全局/局部初始化写 2 tryte。
+  `trirv_binchar.py` **11/11**。
+- **B2.1 已落地（2026-12-01）**：`cc/trirv_binmem.c`：
+  `_BinChar` 缓冲上的 8/16/32/64 小端读/写、`memcpy/memcmp/strlen`；
+  `trirv_binmem.py` 用 ELF64 头字段 emulation 逐字节差分 **32/32**。
+- **B2.2a 已落地（2026-12-01）**：`TRV_BINARY_INT=1` 模式把
+  `int/unsigned/long` 映射到 `_BinInt(32/64)`；字面量同步映射、
+  指针索引剥离 binint 缩放；运行时库用 `__TRIRV_NO_BINARY_INT__`
+  排除自身重映射。根因修复：`_BinInt` 常量 0 不能走
+  `tri_load_imm_hw(0)`（NOP 不清寄存器），改为小常量走立即数路径。
+  `trirv_binary_int_mode.py` **8/8**（哈希 loop/指针/零/移位/乘法）。
+- **B2.2b 已落地（2026-12-01）**：`TRV_BINARY_CHAR=1` 把
+  `char/unsigned char` 与字符串字面量映射到 `_BinChar`（2 tryte，
+  0..255，sizeof=2）；字符串初始化按 2-tryte 元素写入；数组/指针/
+  结构体字段 stride 正确；与 `TRV_BINARY_INT` 可组合。
+  `trirv_binary_char_mode.py` **9/9**（字符串/hash=63/结构体/255）。
+- **B3.0 已落地（2026-12-01）**：`cc/trirv_bchar_libc.c` binary-char
+  字符串/内存库：strlen/strcmp/strncmp/strcpy/strncpy/strchr/strrchr/
+  strstr/memcpy/memmove/memset/memcmp/strdup；`trirv_bchar_libc.py`
+  **13/13**。修 BINCHAR 局部数组尾部清零的 memset 计数（元素 vs
+  字节），并给 `t1` 空指针守卫。
+- **B3 剩余**：binary-char 版 stdio/FILE、setjmp/longjmp、malloc/errno、
+  math/time/fcntl；ELF 字节视图。
 - 验收：H1 字节确定 + 无 trirv_cc 产物 + 自检/样例；H2 仅探针定性。
+
+### B3.1–B4 / T6b 进展（2026-12-01 晚）— **未完成**
+
+- **语言面闭合**：新增 `tinycc/tri-wide.h`（`tri_u128`：两 64-bit limb；
+  host 用原生 `__int128`，guest `__TRIRV__` 用结构体 + 函数），
+  tccpp/tccgen/tri-gen/tcc.h 全部去掉 `__int128` 依赖。位域此前已改
+  普通字段。tri-tcc 源码现可由 tri-tcc 自身编译（binary_c profile）。
+- **binary_c 根修**：`__bin_udiv/umod/sdiv/smod`（有/无符号）；规范
+  二补码 raw；混合宽度/负常量/递减；常量折叠（typedef/enum 常量表达式）；
+  浮点↔`_BinInt`；`gvtst_set` 对 0/1 寄存器值二次零测；`_BinChar`
+  结构体字段偏移用 1-tryte byte pointer（旧 `char*` 把偏移乘 2）；
+  相邻字符串字面量合并只去 1 个 NUL；`static inline` 被引用时先建
+  ELF 条目（否则 `cstr_ccat` 等不生成）。
+- **guest 运行面**：`cc/trirv_guest_math.c`（fabsl/floorl/powl/logl/
+  ldexpl/strto*/qsort/setjmp 桩/信号量桩）、`tri_port_rt` 的
+  binary_c read8/write8 分支、VM `TRV_ARGV8`/`TRV_PATH8` 双 tryte
+  参数与路径、FCVT.F 整数位精确编码（`tf_from_i128`）。
+- **实测**：host tri-tcc 在 `TRV_BINARY_INT=1 TRV_BINARY_CHAR=1` 下
+  可构建 guest tri-tcc（约 700 KB），VM 中 `--version` 输出正常。
+- **当前阻塞**：guest tri-tcc 编译真实 `.c` 挂起。根因是 TCC 内部按
+  `char=1 byte` 建模，而 binary-char 的 `char` 是 2-tryte `_BinChar`：
+  `memset(hash_ident,0,TOK_HASH_SIZE*sizeof(...))` 的 byte count 被
+  memset 按元素（2 tryte）写 → 越界/破坏；CString/Section 偏移也混用
+  byte/element。需要 byte-accurate Section/Writer，或在 TCC 内部分型
+  “字符串 char（1 tryte）/二进制 byte（octet 视图）”。之后才是
+  stage1→stage2 固定点。
+- 探针：`tests/trirv_tcc_selfhost_probe.py`（XFAIL）现在会构建 guest
+  tri-tcc、跑 `--version`、尝试编译样例，并记录上述阻塞。**不得宣称
+  T6b 完成。**
 
 ## 5. 门禁与复现
 
@@ -344,3 +424,182 @@ int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
 | R3 | short/整数模型再次漂移 | ABI 探针进每次第二列套件，禁止只跑语料 |
 | R4 | struct/栈实参改动破坏现有 46/28 | 每任务先跑第二列全量 + 主路线 L2/e2e |
 | R5 | 两列实现互相「对齐错误」 | 以 Python 原型 + ABI 文档为第三方基准，不以任一列为真值 |
+
+
+## 7. T6b 续作二（2026-12-01 深夜）— 真实 .c 已可编译，仍非自举
+
+- **根修（宿主 tri-tcc 同样受益）**：
+  - 非交换运算 `0 - _BinInt` 原实现交换操作数 → `-1` 字面量编成 1；
+    现在左原生/右 `_BinInt` 时保序转换（减法/除法/取模/移位）。
+  - `?:` 两分支常量与原生 int 混合时丢失 `_BinInt` 宽度/符号；
+    `combine_types` 增加 `_BinInt` 公共类型分支（`-1` 分支恢复）。
+  - 新增 `__tryte` 原生 5-trit 字节类型（size=1，0..242）。
+- **guest 字节模型（部分）**：
+  - `cc/trirv_mem_bytes.c`：`mem*` 按 tryte 字节计数（`__tryte`），
+    bchar 库用 `-D__TRIRV_MEM_BYTES__` 排除重复 mem*；
+  - CString/TokenSym/BufferedFile/文件名等字符计数 mem 调用改为
+    `n * sizeof(char)`；TokenSym 分配/比较/拷贝修正；
+  - TinyAlloc 的 buffer/p/bufend 改 `tal_byte`（guest=`__tryte`，
+    host=`uint8_t`），修 guest 中 stride=2 的堆越界；
+  - source 读取在 guest 走 `read8`（octet→双 tryte `_BinChar`）。
+- **实测**：guest tri-tcc 可编译 `int main(void){return 7;}` 并产出
+  TRV，VM 运行 exit 7（探针样例段已通过）。但样例对**源路径长度敏感**
+  （长路径会因 Section/symtab 偏移错乱栈溢出），且自身源码编译仍在
+  早期失败（当前 `stray '\'`；ELF symtab/strtab/Section 的
+  byte 与 bchar 元素单位仍不一致）。guest 构建暂用 `TRV_NO_PREDEFS`
+  跳过命令线 predefs（predefs 缓冲区在 guest 下仍被破坏）与
+  `TRV_MAIN0` 单函数入口回退——都是**临时 workaround，不是语义完成**。
+- **仍缺**：byte-accurate Section/symtab（或 TriRV 专用符号/重定位表）、
+  guest predefs 修复、stage1 自编译、stage1≡stage2 固定点。
+  验收：full gate 131 PASS + probe XFAIL；H1 宿主产物仍 hermetic。
+
+## 8. T6b 续作三（2026-12-02）— byte-accurate 内存模型落地
+
+- **关键转向**：guest tri-tcc 改用 **native char（1 tryte）+ binary int**，
+  不再用 `_BinChar` 作为 TCC 内部 char。这样 `sizeof(char)=1`，
+  Section.data / CString / strtab / ElfSym 的 offset 与指针步进一致，
+  ELF symtab/strtab/哈希表恢复 byte-accurate；predefs 缓冲区也随
+  `read()`（非 read8）恢复。
+- **二进制 octet 输出**：text 指令流另存 `tri_text_words` 侧带（按槽
+  索引，padding 清零），跳转链读写也走侧带；TRV/ELF writer 的
+  `tri_write_le16/32` 改为直接 `fputc`，避免 guest native char
+  装不下 243..255 被截成 `v%243`。
+- **mem 字节模型**：`__tryte`（size=1）实现 byte-wise mem*；CString/
+  TokenSym/BufferedFile 的字符计数拷贝乘 `sizeof(char)`；TinyAlloc
+  buffer/p/bufend 用 `tal_byte`（guest `__tryte`）。
+- **根修（host 同步受益）**：
+  - `0 - _BinInt` 保序转换（负字面量不再变成正）；
+  - `?:` 分支公共类型保留 `_BinInt`；
+  - 指针索引负数：`_BinInt` raw 经 `__bin_to_native` 转原生有符号
+    45-trit（修 `vtop[-n]` 动态负索引）；
+  - `vrotb/vrott` 用元素循环替代 memmove（guest binint 下 size
+    乘法/越界问题）；
+  - case 排序改插入排序（guest qsort 不稳定），负 case 与 0 不再
+    误判 duplicate；
+  - syscall 6000+ 号由 VM 把负返回转 2^64+v，shim 用 `__tint`
+    接回并转 int（修 open 错误返回被 3^45 取模成 81）。
+- **实测**：guest tri-tcc（native char，约 698 KB）可编译
+  `int main(void){return 7;}`、含负 case 的 switch 并运行正确；
+  `--version`、predefs、real `main` 符号查找均正常；不再使用
+  `TRV_NO_PREDEFS`/`TRV_MAIN0` workaround。
+- **仍缺**：guest 全量编译 `tinycc/tcc.c` 极慢（数十 B VM 步），
+  且尚未跑到结束；stage1→stage2 固定点未达成。T6b 未完成。
+
+## 9. T6b 续作四（2026-12-02）— 浮点编码链路根修
+
+guest 编译 `tccpp.c:2884`（2^96/2^64 字面量）报
+`TriRV: float encode e-underflow`。逐层定位到 5 个独立 bug（全部已修）：
+
+1. **guest 头文件原型缺失**：`cpp/c/port_tcc/math.h` 无 `logl`/`fabsl`
+   声明，guest 编 tcc.c 时按隐式 `int` 返回截断（`logl(2^32)`≈1，
+   e 估计成 1 后 underflow 循环耗尽）。顺带补齐 stdio/string/stdlib/
+   unistd 的 `sprintf/fflush/vfprintf/remove/strpbrk/strerror/fdopen/
+   realpath/strto*`、`brk`；guest 构建 0 implicit declaration。
+2. **VM `FCVT.W.T` 非精确**：旧实现 `tf_dec`→double→截断，
+   `61.0→60.999…→60`，零因 `tf_dec` 的 `mant=1.0` → 1。新增
+   `tf_to_i128_trunc`：直接按 raw 的 (E,M) 整数解码
+   `M×3^(E-bias-k)`，向零截断；超界饱和；Inf/NaN 沿用 0。
+3. **VM `tf_add` 零元重编码**：单侧为零时旧代码用
+   `tf_compose(mant=1.0, exp3)` 返回 `3^exp3`（`4.394+0.0=3.0`），
+   使 guest `logl` 级数从 `sum=0` 起步全错。改为返回另一侧 raw；
+   `0-b` 按翻转后的符号重装 sign 位。
+4. **一元浮点负号寄存器 bug**：`tri-gen.c` `gen_opf(TOK_NEG)` 的
+   zd 未过 `freg()`（tcc 槽位 8..15 溢出 3-bit 字段）且 `vtop--`
+   后才 `get_reg`（复用源寄存器，FCVT.F 清零后 0-x=0）。改为 x
+   仍存活时分配 + `freg(zd)` 编码。
+5. **`binint_cast` 浮点常量折叠**：浮点常量走通用 CONST 分支，把
+   `c.ld` 位模式当整数规范化，`(long long)61.0L` 编译期折叠成 0。
+   新增浮点常量分支按真实数值转 int64 再 `tri_canon64`。
+
+回归：新增 `tests/trirv_float_vm_cvt.py` 2/2；`trirv_float_libc_e2e`
+4928/4928；`trirv_float_isa_e2e` 39/39；`trirv_binint_dialect` 31/31；
+case/array/deadcode 套件全绿。guest tri-tcc 已能编译含
+2^32/2^64/2^96/5.5 字面量的源文件并产出 exit 7 的 TRV。
+
+全量自编译已重启（1.5T 步上限）；stage1/stage2 结果见后续提交。
+
+### 9.1 stage1 已产出（2026-12-02）
+
+在上述 5+3 个根因修复后，guest tri-tcc（native char + binary int，
+699,317 B）完整编译 `tinycc/tcc.c` + 7 个 guest 运行时源文件成功：
+
+- 步数 **363,359,576,871**（363.4B），4556 s，79.75 MIPS，exit 0；
+- 产物 `tmp/probe/stage1.trv`，699,317 B，sha256
+  `ff059576…64438f`；
+- `stage1 -- --version` → `tcc version 0.9.28rc (TriRV Linux)`；
+- stage1 编译 `one.c` → exit 7；编译 `farith.c`（2^96/2^64/5.5
+  字面量）→ exit 7。
+
+stage2（stage1 复编同一命令/源集）进行中；固定点尚未验收。
+
+### 9.2 stage2 与固定点判据（2026-12-02）
+
+stage1 复编同一命令/源集产出 stage2：
+
+- 步数 **363,050,313,832**（363.05B），4593.7 s，79.03 MIPS，exit 0；
+- `stage2.trv` 699,317 B，sha256 `5f164a17…89f613`；
+- stage2 `--version` 正常、编译 one.c exit 7；
+- **stage1 ≠ stage2**（同尺寸不同字节）。这符合自举链预期：
+  stage1 是 nc_v6（宿主 tri-tcc 构建的 guest 编译器）产出，stage2 是
+  stage1 自产；宿主种子与 guest 自产编译器对同一源码的代码生成存在
+  差异。严格字节固定点应比较 **stage2 ≡ stage3**（stage3 由 stage2
+  编译同一命令/源集）。
+
+stage3 进行中；另新增 VM `TRV_PROGRESS_SEC=N` 心跳（SIGALRM +
+SA_RESTART，默认关闭、零热路径开销，带/不带心跳产物逐字节一致），
+用于长任务 steps/pc 观测。PGO 在 farith 基准无收益（76.6 vs 78.1
+MIPS），未采用。
+
+### 9.3 stage3 与固定点失败（2026-12-02）— 浮点常量自举不稳定
+
+stage2 复编同一命令/源集产出 stage3：
+
+- 步数 **362,886,325,924**（362.89B），4493.7 s，80.75 MIPS，exit 0；
+- `stage3.trv` 699,317 B，sha256 `cdb2be38…0c3482`；
+- **stage2 ≠ stage3**（147 字节差异，全部在 rodata；166,371 条代码字
+  逐字节相同）。
+- 行为验证：farith 编译结果 stage1=exit 7（正确），stage2/stage3=
+  exit 1（错误）；同编译器重复编译确定，说明不是运行期随机。
+
+根因（已定位到常量层）：
+
+1. 浮点常量由 `gv` → `init_putv` 写 rodata（`tri_tf45_rodata` 是死
+   路径），编码函数 `tri_tf45_raw` 的输入来自 **strtold 解析结果**。
+2. guest `strtold` 对大字面量（2^63/2^64/2^32/2^96 等）用逐位
+   `v*10+d` + 十次幂缩放，TF45 下累计误差达 1–16 ulp；宿主 tri-tcc
+   （glibc strtold + binary128）是正确舍入。同一个字面量在
+   nc_v6/stage1/stage2/stage3 中得到不同 TF45 raw。
+3. 编译器自身的 `2^63`/`ln3` 等常量参与 `tri_tf45_raw` 的整数
+   快路径/对数估计；这些常量逐代漂移后，stage2 的 rodata 中
+   `2^64/2^32` 等常量变成 inf/0，进而 miscompile farith。
+4. 因此当前不是“代码生成不确定”，而是 **十进制→TF45 转换未正确
+   舍入**导致的常量池反馈不稳定。字节固定点需要：guest strtold
+   对相关十进制正确舍入（大整数/大指数，建议 big-int 实现），以及
+   `tri_tf45_raw` 用整数/大整数算法消除 logl/powl 依赖。
+
+status：guest 自编译（stage1）已达成；**stage1≡stage2/
+stage2≡stage3 均未达成，T6b 未完成**。
+
+### 9.4 断环修复：无 libm 依赖的 TF45 编码 + 每 TU 方言重置
+
+针对 9.3 的常量漂移，两处根修：
+
+1. **`tri_tf45_raw` 去掉 logl/powl/floorl/ln3/2^63 浮点字面量依赖**：
+   - 2^63 边界改为整数常量转 float（`(long double)(-9223372036854775807LL-1)`，
+     精确），不再嵌入 `9223372036854775808.0`；
+   - 归一化改为 while 除/乘 3（guest TF45 是精确指数移位），
+     `mx = la × 3^33` 一次乘精确整数常量 5559060566555523ULL
+     （<2^53；曾写 33 次乘 3，宿主 binary64 累积舍入致
+     全局 `double g=2.5` 编码偏下、`(int)(g*2)=4`，门禁实证）；
+   - M 用 `(uint64_t)(mx+0.5)` 整数舍入。
+   编码结果只取决于解析值，guest 各代恒定。
+2. **每 TU 重置 binary-int 方言**：`tri_lang_mode_reset()` 在
+   `tcc_compile` 入口清 `tri_binary_int_init`。此前
+   `__TRIRV_NO_BINARY_INT__`（trirv_bin.c）一旦命中会把全局
+   `tri_binary_int` 永久置 0，导致其后的 guest_math/mem_bytes/
+   port_rt/musl/libc 全部按原生 int 编译，与 TCC 的二进制 ABI 不符。
+
+验证：float_isa 39/39、float_vm_cvt 3/3、float_e2e 144/144、
+float_libc_e2e 4928/4928、tri_tcc_e2e 376/0。新的自举链
+（nc_v9 714,680 B → stage1n → stage2n）运行中；固定点判据
+stage1n≡stage2n（若宿主种子残留则 stage2n≡stage3n）。

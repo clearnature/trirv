@@ -20,6 +20,17 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Restore TriRV gate caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            tmp/build_cache
+            tmp/oracle_cache
+            tmp/float_cache
+          key: trirv-gate-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cc/trirv_cc.c', 'cc/*.h', 'cpp/c/**/*.c', 'cpp/c/**/*.h', 'cpp/tests/**', 'vm/trirv_vm.c', 'tools/cpp_oracle_strict.py', 'tests/trirv_float_libc_e2e.py', 'tests/_build_cache.py') }}
+          restore-keys: |
+            trirv-gate-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Checkout musl vendor branch (trirv-vendor)
         uses: actions/checkout@v4
         with:
@@ -60,7 +71,7 @@ jobs:
           make trirv-tcc -j2
 
       - name: Run fast regression
-        run: python3 tests/run_all_tests.py --fast --timeout 900
+        run: python3 tests/run_all_tests.py --fast --jobs 4 --timeout 900
         env:
           TRV_CC_STRICT: "1"
 
@@ -73,13 +84,23 @@ jobs:
           submodules: recursive   # tinycc(trirv) + musl(trirv-vendor)
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+      - name: Restore TriRV gate caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            tmp/build_cache
+            tmp/oracle_cache
+            tmp/float_cache
+          key: trirv-gate-nightly-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cc/trirv_cc.c', 'cc/*.h', 'cpp/c/**/*.c', 'cpp/c/**/*.h', 'cpp/tests/**', 'vm/trirv_vm.c', 'tools/cpp_oracle_strict.py', 'tests/trirv_float_libc_e2e.py', 'tests/_build_cache.py') }}
+          restore-keys: |
+            trirv-gate-nightly-${{ runner.os }}-${{ runner.arch }}-
       - name: Build with LLVM
         run: |
           mkdir -p vm/bin cc/bin
           clang -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -I. -o vm/bin/trirv_vm vm/trirv_vm.c -lm
           cd cc && clang -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -o bin/trirv_cc trirv_cc.c -lm
       - name: Full regression under ASan/UBSan (ADR-29)
-        run: python3 tests/run_all_tests.py --timeout 1200
+        run: python3 tests/run_all_tests.py --jobs 4 --timeout 1200
       - name: Random-seed fuzz
         run: |
           SEED=$((RANDOM % 100000)); echo "fuzz seed=$SEED"

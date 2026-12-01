@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
@@ -26,6 +27,14 @@ KWS = ["class", "struct", "public", "private", "protected", "virtual",
 
 def build_asan(tmp):
     return build_cport(["-O1", "-fsanitize=address,undefined"])
+
+
+def inner_jobs(default=4):
+    try:
+        n = int(os.environ.get("TRV_SUITE_JOBS", ""))
+    except ValueError:
+        n = default
+    return max(1, n)
 
 
 def mutate(text, rng):
@@ -70,40 +79,50 @@ def main():
     stats = {"n": 0, "both_ok": 0, "both_rej": 0, "mismatch": 0,
              "crash": 0, "byte_diff": 0, "timeout": 0}
     diffs = []
-    for _ in range(args.n):
+
+    # 变异体在主线程按固定 seed 生成（确定性），每个变体独立目录/文件名，
+    # 4 路并行 tricpp(ASAN) + Python 原型。
+    tasks = []
+    for i in range(args.n):
         tag = rng.choice(tags)
-        text = mutate(base[tag], rng)
-        stats["n"] += 1
-        cf = os.path.join(tmp, "m.cpp")
+        tasks.append((i, tag, mutate(base[tag], rng)))
+
+    def one(task):
+        i, tag, text = task
+        d = os.path.join(tmp, "m%d" % i)
+        os.makedirs(d, exist_ok=True)
+        cf = os.path.join(d, "m.cpp")
+        pyc = os.path.join(d, "m_py.c")
+        cc_c = os.path.join(d, "m_c.c")
         open(cf, "w").write(text)
-        pyc = os.path.join(tmp, "m_py.c")
-        cc_c = os.path.join(tmp, "m_c.c")
-        p = subprocess.run([sys.executable, os.path.join(ROOT, "cpp", "transpiler.py"),
-                            cf, pyc], capture_output=True, text=True, timeout=180)
         try:
+            p = subprocess.run([sys.executable, os.path.join(ROOT, "cpp", "transpiler.py"),
+                                cf, pyc], capture_output=True, text=True, timeout=180)
             c = subprocess.run([binp, cf, cc_c], capture_output=True,
                                text=True, timeout=120)
         except subprocess.TimeoutExpired:
-            stats["timeout"] += 1
-            diffs.append((tag, "timeout"))
-            continue
+            return ("timeout", tag)
         if ("AddressSanitizer" in c.stderr or
                 "runtime error:" in c.stderr) or c.returncode in (134, 139):
-            stats["crash"] += 1
-            diffs.append((tag, f"crash rc={c.returncode}"))
-            continue
+            return ("crash", tag, f"rc={c.returncode}")
         pok, cok = p.returncode == 0, c.returncode == 0
         if pok and cok:
-            stats["both_ok"] += 1
             if open(pyc, "rb").read() != open(cc_c, "rb").read():
-                stats["byte_diff"] += 1
-                diffs.append((tag, "byte_diff"))
-        elif not pok and not cok:
-            stats["both_rej"] += 1
-        else:
-            stats["mismatch"] += 1
-            diffs.append((tag, f"mismatch py={pok} c={cok}",
-                          (p.stderr or c.stderr)[:90]))
+                return ("byte_diff", tag)
+            return ("both_ok", tag)
+        if not pok and not cok:
+            return ("both_rej", tag)
+        return ("mismatch", tag, f"py={pok} c={cok}",
+                (p.stderr or c.stderr)[:90])
+
+    with ThreadPoolExecutor(max_workers=inner_jobs(4)) as ex:
+        results = list(ex.map(one, tasks))
+    stats["n"] = len(results)
+    for r in results:
+        kind = r[0]
+        stats[kind] += 1
+        if kind not in ("both_ok", "both_rej"):
+            diffs.append(r[1:])
     print(f"cport 变异模糊（ASAN）: n={stats['n']} 双接受={stats['both_ok']} "
           f"双拒绝={stats['both_rej']} 分歧={stats['mismatch']} "
           f"崩溃={stats['crash']} 字节差={stats['byte_diff']} "

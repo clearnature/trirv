@@ -23,6 +23,8 @@ import random
 import subprocess
 import sys
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
@@ -41,15 +43,17 @@ CVM = os.path.join(HERE, "..", "vm", "bin", "trirv_vm")
 
 passed = 0
 failed = 0
+_check_lock = threading.Lock()
 
 
 def check(name, got, want):
     global passed, failed
-    if got == want:
-        passed += 1
-    else:
-        failed += 1
-        print("FAIL %s: got=%r want=%r" % (name, got, want))
+    with _check_lock:
+        if got == want:
+            passed += 1
+        else:
+            failed += 1
+            print("FAIL %s: got=%r want=%r" % (name, got, want))
 
 
 # ============ §0 oracle ============
@@ -315,25 +319,83 @@ def self_check():
 
 
 # ============ §2 guest 程序构造与运行 ============
+CACHE_DIR = _bootstrap.project_tmp("float_cache")
+_CACHE_ON = os.environ.get("TRV_FLOAT_CACHE", "1") != "0"
+_TOOLS_DIGEST = None
+
+
+def _tools_digest():
+    global _TOOLS_DIGEST
+    if _TOOLS_DIGEST is None:
+        import hashlib
+        h = hashlib.sha256()
+        for p in (CC, CVM):
+            with open(p, "rb") as fp:
+                h.update(fp.read())
+        h.update(sys.version.encode())
+        _TOOLS_DIGEST = h.hexdigest()
+    return _TOOLS_DIGEST
+
+
+def _cache_key(src_path, link_paths):
+    import hashlib
+    h = hashlib.sha256()
+    h.update(_tools_digest().encode())
+    for p in [src_path] + list(link_paths):
+        h.update(b"\0")
+        with open(p, "rb") as fp:
+            h.update(fp.read())
+    h.update(("\0out=%d" % G_OUT_BYTES).encode())
+    return h.hexdigest()[:32]
+
+
 def raw_to_trytes(raw):
     return bytes((raw // 243 ** i) % 243 for i in range(9))
 
 
 def run_guest(src_path, link_paths, pyvm=None):
+    import json
     if pyvm is None:
         # PyVM 双 VM 差分默认仅在 TRV_FLOAT_E2E_FULL=1 时跑
         # （per-call 隔离后 2350 个小程序 × PyVM ≈ +8 分钟；C VM × oracle 已是全量正确性主检）
         pyvm = (not QUICK) and os.environ.get("TRV_FLOAT_E2E_FULL") == "1"
+    # 每个 call 程序的输出由 (源码, 链接库, trirv_cc, CVM, 截断长度) 唯一决定。
+    # 缓存观测值后热跑不再逐 call 起编译器/VM；冷跑（TRV_FLOAT_CACHE=0）
+    # 仍全量编译执行。PyVM 全量模式绕过缓存（需要 .trv 文件本体）。
+    key = None
+    if _CACHE_ON and not pyvm:
+        key = _cache_key(src_path, link_paths)
+        cp = os.path.join(CACHE_DIR, key + ".json")
+        try:
+            with open(cp) as fp:
+                d = json.load(fp)
+            if d.get("err"):
+                return None, None, None, d["err"]
+            return None, bytes.fromhex(d["out"]), 0, None
+        except (OSError, ValueError):
+            pass
     trv = src_path.replace('.c', '.trv')
     args = [CC, src_path, trv]
     for p in link_paths:
         args += ['-l', p]
     r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode != 0:
-        return None, None, None, "COMPILE: " + r.stderr.strip()[:300]
+        err = "COMPILE: " + r.stderr.strip()[:300]
+        if key:
+            os.makedirs(CACHE_DIR, exist_ok=True)
+            with open(cp + ".tmp.%d" % threading.get_ident(), "w") as fp:
+                json.dump({"err": err}, fp)
+            os.replace(cp + ".tmp.%d" % threading.get_ident(), cp)
+        return None, None, None, err
     # C VM（quick 模式只跑这个；PyVM 双差分在全量模式）
     r2 = subprocess.run([CVM, trv], capture_output=True, timeout=300)
     c_out = r2.stdout[:G_OUT_BYTES]
+    if key:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        tmp = cp + ".tmp.%d" % threading.get_ident()
+        with open(tmp, "w") as fp:
+            json.dump({"out": c_out.hex()}, fp)
+        os.replace(tmp, cp)
     if not pyvm:
         return None, c_out, 0, None
     # PyVM
@@ -473,21 +535,28 @@ def suite_ecvt_fcvt_gcvt():
         return sum(buf[word_off * 9 + k] * 243 ** k for k in range(9))
 
     def suite_one(fn_name, decl_head, call_specs, check_fn):
-        for k, (call_src, oracle_args) in enumerate(call_specs):
+        MT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "libc-musl", "musl_tri")
+
+        def one(item):
+            k, (call_src, oracle_args) = item
             srcg = (decl_head +
                     "int main(void) {\n" + call_src + "\n    return 0;\n}\n")
             sp = os.path.join(tempfile.mkdtemp(prefix="ec_e2e_"), fn_name + "_main.c")
             with open(sp, 'w') as f:
                 f.write(srcg)
-            MT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "libc-musl", "musl_tri")
             py_out, c_out, exitc, err = run_guest(sp, [os.path.join(MT, f) for f in
                 ("ec_core_tri.c", "ecvt_tri.c", "fcvt_tri.c", "gcvt_tri.c")])
             if err:
                 check("%s#%d 编译/运行" % (fn_name, k), err, None)
-                continue
+                return
             if py_out is not None:
                 check("%s#%d PyVM/CVM 输出一致" % (fn_name, k), py_out == c_out, True)
             check_fn(k, c_out, oracle_args)
+
+        # 每个 call 是独立 trirv_cc 编译 + C VM 进程；串行 ~2500 次是
+        # 本套件 74s 的主因。4 路并行后与门禁 --jobs 4 的核数匹配。
+        with ThreadPoolExecutor(max_workers=_bootstrap.inner_jobs(4)) as ex:
+            list(ex.map(one, enumerate(call_specs)))
 
     # ---- ecvt ----
     ns = [1, 5, 15, 16, 0, 20]

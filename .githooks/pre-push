@@ -1,0 +1,6 @@
+#!/bin/sh
+# TriRV push 门禁：完整套件（含 strict oracle 与 slow 套件）。
+# 热缓存 ~65s，冷缓存 ~284s；TRV_GATE_JOBS=1 回退串行。
+set -e
+cd "$(dirname "$0")/.."
+TRV_GATE_FULL=1 exec sh tools/ci_local.sh

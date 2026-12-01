@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""0.1.38 三列能力差异：case/enum 的大字面量常量。
+"""case/enum 大字面量：两列能力差异（P2a 更新）。
 
-0.1.37 后审计更正：tri-tcc 的 case/enum 常量为 64-bit CValue 槽，
-  - ≤2^64−1 正常；
-  - >2^64 由 `expr_const64` 对 BIGLIT 明确拒绝
-    （`45-trit literal in integer constant expression`）。
-trirv_cc 的 case/enum 常量是 45-trit 全精度：
-  - 2^64、3^45−1 均可正确匹配/取值（0.1.38 根修 case 分发）。
-本套件把「谁拒绝、谁接受、接受后值是多少」钉死，避免再用
-「两列都必须拒绝」的旧口径把主路线的正确行为判红。
+P2a 后 tri-tcc 的 switch case 常量走 45-trit raw 域（BIGLIT 侧表 +
+有/无符号比较 + 相邻合并），与 trirv_cc 一致：
+  - ≤2^64−1、2^64、3^45−1 均可正确匹配；
+  - 多 case 排序、unsigned、相邻 case 合并通过。
+enum 仍为 64-bit `enum_val`，>2^63 的大枚举值继续显式拒绝（P2b 待做）。
+本套件钉死「谁接受、接受后值是多少」，避免旧口径把正确行为判红。
 """
 import os
 import subprocess
@@ -33,17 +31,42 @@ CASES = [
     ("case_2_64",
      "int main(){long x=18446744073709551616;"
      "switch(x){case 18446744073709551616:return 7;}return 3;}",
-     7, "REJECT"),
+     7, "ACCEPT"),
     ("case_3_45_m1",
      "int main(){long x=2954312706550833698642;"
      "switch(x){case 2954312706550833698642:return 7;}return 3;}",
-     7, "REJECT"),
+     7, "ACCEPT"),
+    ("case_multi_order",
+     "int main(){long x=18446744073709551616;"
+     "switch(x){case 1:return 1;case 1844672706550833698642:return 2;"
+     "case 18446744073709551616:return 6;case 2:return 3;}return 4;}",
+     6, "ACCEPT"),
+    ("case_unsigned_big",
+     "int main(){unsigned long x=2954312706550833698642u;"
+     "switch(x){case 2954312706550833698642u:return 4;}return 1;}",
+     4, "ACCEPT"),
+    ("case_merge_big",
+     "int main(){long x=18446744073709551617;"
+     "switch(x){case 18446744073709551616:case 18446744073709551617:"
+     "return 5;}return 1;}",
+     5, "ACCEPT"),
     ("enum_2_64",
      "enum E{A=18446744073709551616};int main(){return (int)A;}",
-     0, "REJECT"),
+     0, "ACCEPT"),
     ("enum_3_45_m1",
      "enum E{A=2954312706550833698642};int main(){return (int)A;}",
-     82, "REJECT"),
+     255, "ACCEPT"),
+    ("enum_implicit_big",
+     "enum E{A=18446744073709551615,B};"
+     "int main(){return B==18446744073709551616?0:1;}",
+     0, "ACCEPT"),
+    ("enum_negative_big",
+     "enum E{A=-984770902183611232881};int main(){return (int)A;}",
+     143, "ACCEPT"),
+    ("enum_switch_big",
+     "enum E{A=18446744073709551616};"
+     "int main(){switch(A){case A:return 5;}return 1;}",
+     5, "ACCEPT"),
 ]
 
 

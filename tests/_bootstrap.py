@@ -11,12 +11,22 @@ for _d in ("isa", "vm", "float", "libc-musl", "cc", "tools", "wasm", ""):
         _sys.path.insert(0, _p)
 
 
+def inner_jobs(default=4):
+    """套件内部并行度：门禁 runner 用 TRV_SUITE_JOBS 协调，避免内外层相乘过订阅。"""
+    try:
+        n = int(_os.environ.get("TRV_SUITE_JOBS", ""))
+    except ValueError:
+        n = default
+    return max(1, n)
+
+
 # ---------------------------------------------------------------- 草稿与产物目录
 # 测试的中间文件、批量管线的产物一律落在仓库根 tmp/（.gitignore 已忽略），不写系统 /tmp：
 # /tmp 重启即清，放在那里的东西项目管不住；而且会有多个会话在同一工作树并行跑回归，
 # /tmp 下的同名文件会互相覆盖。
 import atexit as _atexit
 import shutil as _shutil
+import threading as _threading
 import time as _time
 
 _TMP = _os.path.join(_R, "tmp")
@@ -55,24 +65,28 @@ def _stale_run_dir(path, name):
 
 
 _RUN_DIR = None
+_RUN_LOCK = _threading.Lock()
 
 
 def run_dir():
     """本进程专属的草稿目录 tmp/scratch/run-<pid>/，进程正常退出时删除。"""
     global _RUN_DIR
     if _RUN_DIR is None:
-        scratch_root = _os.path.join(_TMP, "scratch")
-        _os.makedirs(scratch_root, exist_ok=True)
-        for name in _os.listdir(scratch_root):     # 被杀掉的运行来不及自清：只清扫确已失效的
-            if not name.startswith("run-"):
-                continue
-            stale = _os.path.join(scratch_root, name)
-            if _stale_run_dir(stale, name):
-                _shutil.rmtree(stale, ignore_errors=True)
-        _RUN_DIR = _os.path.join(scratch_root, "run-%d" % _os.getpid())
-        _shutil.rmtree(_RUN_DIR, ignore_errors=True)     # PID 复用撞上的旧目录不作数
-        _os.makedirs(_RUN_DIR)
-        _atexit.register(lambda: _shutil.rmtree(_RUN_DIR, ignore_errors=True))
+        with _RUN_LOCK:
+            if _RUN_DIR is not None:
+                return _RUN_DIR
+            scratch_root = _os.path.join(_TMP, "scratch")
+            _os.makedirs(scratch_root, exist_ok=True)
+            for name in _os.listdir(scratch_root):     # 被杀掉的运行来不及自清：只清扫确已失效的
+                if not name.startswith("run-"):
+                    continue
+                stale = _os.path.join(scratch_root, name)
+                if _stale_run_dir(stale, name):
+                    _shutil.rmtree(stale, ignore_errors=True)
+            _RUN_DIR = _os.path.join(scratch_root, "run-%d" % _os.getpid())
+            _shutil.rmtree(_RUN_DIR, ignore_errors=True)     # PID 复用撞上的旧目录不作数
+            _os.makedirs(_RUN_DIR, exist_ok=True)
+            _atexit.register(lambda: _shutil.rmtree(_RUN_DIR, ignore_errors=True))
     return _RUN_DIR
 
 

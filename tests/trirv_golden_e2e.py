@@ -46,14 +46,17 @@ def run_py(prog, steps=2000):
     return c
 
 
-def run_cvm(prog):
+def run_cvm(prog, steps=2000):
     path = _bootstrap.scratch("golden_%d.trv" % abs(hash(tuple(prog))))
     with open(path, "wb") as f:
         f.write(b"TRV1")
         f.write(struct.pack("<III", 1, len(prog), 0))
         for x in prog:
             f.write(struct.pack("<I", x))
-    r = subprocess.run([os.path.join(ROOT, "vm", "bin", "trirv_vm"), path, "-"],
+    # -m：与 PyVM 的 max_steps 对齐。陷入类用例（EBREAK/未定义编码/rd 越界）
+    # 靠步耗尽停机，CVM 默认 5000 万步会把 14 个用例拖成 ~165s。
+    r = subprocess.run([os.path.join(ROOT, "vm", "bin", "trirv_vm"),
+                        "-m", str(steps), path, "-"],
                        capture_output=True, text=True)
     errs = [l for l in r.stderr.split() if l.startswith("exit=")]
     return int(errs[0].split("=")[1]) if errs else None

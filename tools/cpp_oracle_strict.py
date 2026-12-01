@@ -19,10 +19,13 @@ L7 跨后端运行时见 tests/trirv_cpp_cross_backend.py。
 退出码：0 = 无未分类差异；1 = 有 REVIEW/DIFF。
 """
 import glob
+import hashlib
+import json
 import os
 import re
 import subprocess
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -74,8 +77,73 @@ SHIM = os.path.join(ROOT, "tools", "oracle_host_shim.c")
 
 
 def run(cmd, timeout=180):
-    return subprocess.run(cmd, capture_output=True, text=True,
-                          errors="replace", cwd=ROOT, timeout=timeout)
+    import time
+    t0 = time.time()
+    r = subprocess.run(cmd, capture_output=True, text=True,
+                       errors="replace", cwd=ROOT, timeout=timeout)
+    dt = time.time() - t0
+    if os.environ.get("TRV_ORACLE_PROF") and dt >= 0.2:
+        print(f"[prof] {dt:6.2f}s rc={r.returncode} {' '.join(cmd)}",
+              file=sys.stderr, flush=True)
+    return r
+
+
+# ---------------------------------------------------------------- 观测缓存
+# 每个 (生成 C, guest libs, trirv_cc, VM, 头文件, clang 版本, flags) 组合
+# 的编译/执行结果是确定的。缓存观测值，热跑跳过重新编译与宿主二进制首次
+# 执行（macOS 每次新 Mach-O 首次 exec 有 ~0.4s 签名校验，是 strict 的
+# 主要墙钟）。TRV_ORACLE_CACHE=0 可强制冷跑。
+CACHE_DIR = _bootstrap.project_tmp("oracle_cache")
+_CACHE_ON = os.environ.get("TRV_ORACLE_CACHE", "1") != "0"
+_TOOL_DIGEST = None
+
+
+def _sha_file(h, path):
+    with open(path, "rb") as fp:
+        while True:
+            b = fp.read(1 << 20)
+            if not b:
+                break
+            h.update(b)
+
+
+def _tool_digest():
+    global _TOOL_DIGEST
+    if _TOOL_DIGEST is not None:
+        return _TOOL_DIGEST
+    h = hashlib.sha256()
+    for p in (CC, VM, SHIM):
+        _sha_file(h, p)
+    for pat in ("cpp/c/**/*.h", "cc/**/*.h"):
+        for f in sorted(glob.glob(os.path.join(ROOT, pat), recursive=True)):
+            h.update(os.path.relpath(f, ROOT).encode())
+            _sha_file(h, f)
+    try:
+        v = subprocess.check_output(["clang", "--version"], text=True,
+                                    stderr=subprocess.DEVNULL, timeout=30)
+        h.update(v.encode())
+    except Exception:
+        h.update(b"?")
+    _TOOL_DIGEST = h.hexdigest()
+    return _TOOL_DIGEST
+
+
+def _memo(kind, key, fn):
+    if not _CACHE_ON:
+        return fn()
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    path = os.path.join(CACHE_DIR, f"{kind}-{key}.json")
+    try:
+        with open(path) as fp:
+            return json.load(fp)
+    except (OSError, ValueError):
+        pass
+    val = fn()
+    tmp = path + ".tmp.%d.%d" % (os.getpid(), threading.get_ident())
+    with open(tmp, "w") as fp:
+        json.dump(val, fp)
+    os.replace(tmp, path)
+    return val
 
 
 def norm_rc(rc):
@@ -194,7 +262,7 @@ def transpile(src_path, c_path):
                 os.path.relpath(c_path, ROOT)], timeout=120)
 
 
-def guest_run(c_path, trv_path):
+def _guest_run_uncached(c_path, trv_path):
     c = run([CC, os.path.relpath(c_path, ROOT),
              os.path.relpath(trv_path, ROOT)] + od.LIBS
             + ["-I", "cpp/c/port"], timeout=120)
@@ -206,15 +274,64 @@ def guest_run(c_path, trv_path):
     return int(v.stderr.split("exit=")[-1].split()[0]) & 0xFF, v.stdout, ""
 
 
-def clang_run(src_path, exe_path, extra=None, timeout=180):
-    cmd = CLANG + (extra or []) + [os.path.relpath(src_path, ROOT),
-                                   os.path.relpath(SHIM, ROOT),
-                                   "-o", os.path.relpath(exe_path, ROOT)]
+def guest_run(c_path, trv_path):
+    h = hashlib.sha256()
+    h.update(_tool_digest().encode())
+    h.update(b"\0guest")
+    _sha_file(h, c_path)
+    for lib in od.LIBS:
+        if lib.startswith("-"):
+            continue
+        h.update(b"\0lib")
+        _sha_file(h, lib if os.path.isabs(lib) else os.path.join(ROOT, lib))
+    key = h.hexdigest()[:32]
+    return tuple(_memo("guest", key,
+                       lambda: list(_guest_run_uncached(c_path, trv_path))))
+
+
+def _clang_run_uncached(src_path, exe_path, extra, timeout):
+    cmd = CLANG + extra + [os.path.relpath(src_path, ROOT),
+                           os.path.relpath(SHIM, ROOT),
+                           "-o", os.path.relpath(exe_path, ROOT)]
     c = run(cmd, timeout=timeout)
     if c.returncode != 0:
         return None, None, c.stderr
     o = run([os.path.relpath(exe_path, ROOT)], timeout=120)
     return norm_rc(o.returncode), o.stdout, o.stderr
+
+
+def clang_run(src_path, exe_path, extra=None, timeout=180):
+    extra = list(extra or [])
+    h = hashlib.sha256()
+    h.update(_tool_digest().encode())
+    h.update(b"\0clang\0")
+    h.update("\0".join(CLANG + extra).encode())
+    _sha_file(h, src_path)
+    key = h.hexdigest()[:32]
+    return tuple(_memo("clang", key, lambda: list(
+        _clang_run_uncached(src_path, exe_path, extra, timeout))))
+
+
+def clang_c_run(csrc, exe_path):
+    """L3 生成 C：clang 编译 + 宿主执行，观测值同样按内容缓存。"""
+    def uncached():
+        gc = run(["clang"] + GEN_FLAGS + [os.path.relpath(csrc, ROOT),
+                                          os.path.relpath(SHIM, ROOT),
+                                          "-o", os.path.relpath(exe_path, ROOT)])
+        if gc.returncode != 0:
+            return {"compile_rc": gc.returncode, "compile_err": gc.stderr,
+                    "run_rc": None, "run_out": ""}
+        go = run([os.path.relpath(exe_path, ROOT)], timeout=60)
+        return {"compile_rc": 0, "compile_err": "",
+                "run_rc": norm_rc(go.returncode), "run_out": go.stdout}
+
+    h = hashlib.sha256()
+    h.update(_tool_digest().encode())
+    h.update(b"\0genc\0")
+    h.update("\0".join(GEN_FLAGS).encode())
+    _sha_file(h, csrc)
+    key = h.hexdigest()[:32]
+    return _memo("genc", key, uncached)
 
 
 def summary_line(tag, counts):
@@ -357,22 +474,19 @@ def main():
 
         # ---- L3 generated C on host clang ----
         gexe = os.path.join(OUT, fn + ".gen")
-        gc = run(["clang"] + GEN_FLAGS + [os.path.relpath(csrc, ROOT),
-                                          os.path.relpath(SHIM, ROOT),
-                                          "-o", os.path.relpath(gexe, ROOT)])
-        if gc.returncode != 0:
+        gr = clang_c_run(csrc, gexe)
+        if gr["compile_rc"] != 0:
             if fn in GEN_FAIL:
                 l3["fail"] += 1
                 if verbose:
                     print(f"  GEN_MODEL_FAIL {fn}")
             else:
                 l3["review"] += 1
-                bad.append(("GEN_FAIL", fn, gc.stderr.splitlines()[:1]))
-                print(f"  GEN_FAIL       {fn}: {gc.stderr.splitlines()[:1]}")
+                bad.append(("GEN_FAIL", fn, gr["compile_err"].splitlines()[:1]))
+                print(f"  GEN_FAIL       {fn}: {gr['compile_err'].splitlines()[:1]}")
         else:
-            go = run([os.path.relpath(gexe, ROOT)], timeout=60)
-            ge = norm_rc(go.returncode)
-            if ge == ve and go.stdout == vout:
+            ge = gr["run_rc"]
+            if ge == ve and gr["run_out"] == vout:
                 l3["same"] += 1
             elif fn in GEN_DIFF:
                 if fn == "test48_div_zero":

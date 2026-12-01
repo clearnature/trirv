@@ -10,4 +10,9 @@ int atoi(const char *s);
 long atol(const char *s);
 char *getenv(const char *name);
 int sscanf(const char *s, const char *fmt, ...);
+long strtol(const char *s, char **end, int base);
+unsigned long strtoul(const char *s, char **end, int base);
+long long strtoll(const char *s, char **end, int base);
+unsigned long long strtoull(const char *s, char **end, int base);
+char *realpath(const char *path, char *resolved);
 #endif

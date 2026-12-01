@@ -13,13 +13,8 @@ VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 
 
 def build():
-    out = os.path.join(tempfile.gettempdir(), f"tcc_pp_{os.getpid()}")
-    r = subprocess.run(["gcc", "-std=gnu11", "-O2", "-o", out, SRC],
-                       capture_output=True, text=True, timeout=120)
-    if r.returncode != 0:
-        print(f"tricpp/trirv_cc 构建失败: {r.stderr[:300]}")
-        sys.exit(1)
-    return out
+    from _build_cache import build_host_cc
+    return build_host_cc()
 
 
 def run(binp, src, want, extra=None):

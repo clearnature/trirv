@@ -1,0 +1,21 @@
+/* guest limits.h（binary_c profile）。TCC 源码用 LLONG_MAX 等宏；
+ * 宿主构建时这些来自系统 <limits.h>，guest 构建需要显式提供。 */
+#ifndef PORT_TCC_LIMITS_H
+#define PORT_TCC_LIMITS_H
+#define CHAR_BIT 8
+#define SCHAR_MIN (-128)
+#define SCHAR_MAX 127
+#define UCHAR_MAX 255
+#define SHRT_MIN (-32768)
+#define SHRT_MAX 32767
+#define USHRT_MAX 65535
+#define INT_MIN (-2147483647 - 1)
+#define INT_MAX 2147483647
+#define UINT_MAX 4294967295U
+#define LONG_MIN (-9223372036854775807LL - 1)
+#define LONG_MAX 9223372036854775807LL
+#define ULONG_MAX 18446744073709551615ULL
+#define LLONG_MIN (-9223372036854775807LL - 1)
+#define LLONG_MAX 9223372036854775807LL
+#define ULLONG_MAX 18446744073709551615ULL
+#endif

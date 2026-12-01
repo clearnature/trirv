@@ -39,10 +39,8 @@ def run(cmd, timeout=600):
 
 
 def build_stage0(d):
-    cc = os.path.join(d, "stage0")
-    r = run(["gcc", "-std=gnu11", "-O2", "-o", cc, SRC], timeout=120)
-    if r.returncode != 0:
-        raise SystemExit(f"stage0 构建失败: {r.stderr[:300]}")
+    from _build_cache import build_host_cc
+    cc = build_host_cc()
     libs = []
     for nm, src, extra in [
             ("libc", "cc/trirv_libc.c", []),
@@ -108,66 +106,56 @@ def reject_both(cc, stage1, src, tag, d, results):
 
 
 def main():
+    from concurrent.futures import ThreadPoolExecutor
     d = _bootstrap.run_dir()
     cc, stage1 = build_stage0(d)
     results = []
 
-    # 1) 20KB 字符串字面量（旧词法器 malloc(1024) 堆溢出）
+    # ---- 源文件（生成开销小，先一次性写好）----
     longstr = os.path.join(d, "longstr.c")
     open(longstr, "w").write(
         'int main(void){ const char *s = "' + "y" * 20000 +
         '"; return s[0] % 256; }\n')
-    ident(cc, stage1, longstr, "longstr-20k", d, results)
-
-    # 2) 1500 项链式表达式（旧 256K 栈必踩堆）
     chain = os.path.join(d, "chain1500.c")
     open(chain, "w").write("int main(void){ return " + "+".join(["1"] * 1500) + "; }\n")
-    ident(cc, stage1, chain, "chain-1500", d, results)
-
-    # 3) 400 层括号（旧 256K 栈实测乱码 token）
     paren = os.path.join(d, "paren400.c")
     open(paren, "w").write("int main(void){ return " + "(" * 400 + "7" + ")" * 400 + "; }\n")
-    ident(cc, stage1, paren, "paren-400", d, results)
-
-    # 4) 超帽：10000 链（AST 深度闸）/ 10000 括号（解析帽）
     bigchain = os.path.join(d, "chain10000.c")
     open(bigchain, "w").write("int main(void){ return " + "+".join(["1"] * 10000) + "; }\n")
-    reject_both(cc, stage1, bigchain, "chain-10000", d, results)
     bigparen = os.path.join(d, "paren10000.c")
     open(bigparen, "w").write("int main(void){ return " + "(" * 10000 + "7" + ")" * 10000 + "; }\n")
-    reject_both(cc, stage1, bigparen, "paren-10000", d, results)
-
-    # 4b) 帽边界：AST_DEPTH_MAX=4320（12×2×3×12×5，三进制口径）。
-    # 实测链 4315 接受 / 4321 拒绝；括号 4318 接受 / 4320 拒绝。
     cap_ok = os.path.join(d, "cap_chain_4315.c")
     open(cap_ok, "w").write("int main(void){ return " + "+".join(["1"] * 4315) + "; }\n")
-    r = host_build(cc, cap_ok, os.path.join(d, "cap_chain_4315.trvo"))
-    results.append((r.returncode == 0, f"cap-chain-4315 接受 rc={r.returncode}"))
     cap_bad = os.path.join(d, "cap_chain_4321.c")
     open(cap_bad, "w").write("int main(void){ return " + "+".join(["1"] * 4321) + "; }\n")
-    r = host_build(cc, cap_bad, os.path.join(d, "cap_chain_4321.trvo"))
-    results.append((r.returncode != 0 and "too deep" in (r.stderr or ""),
-                    f"cap-chain-4321 拒绝 rc={r.returncode}"))
     cap_pok = os.path.join(d, "cap_paren_4318.c")
     open(cap_pok, "w").write("int main(void){ return " + "(" * 4318 + "7" + ")" * 4318 + "; }\n")
-    r = host_build(cc, cap_pok, os.path.join(d, "cap_paren_4318.trvo"))
-    results.append((r.returncode == 0, f"cap-paren-4318 接受 rc={r.returncode}"))
     cap_pbad = os.path.join(d, "cap_paren_4320.c")
     open(cap_pbad, "w").write("int main(void){ return " + "(" * 4320 + "7" + ")" * 4320 + "; }\n")
-    r = host_build(cc, cap_pbad, os.path.join(d, "cap_paren_4320.trvo"))
-    results.append((r.returncode != 0 and "too deep" in (r.stderr or ""),
-                    f"cap-paren-4320 拒绝 rc={r.returncode}"))
-
-    # 5) 无限递归：栈溢出陷阱（C VM 与 PyVM）
     rec = os.path.join(d, "deepcall.c")
     open(rec, "w").write(
         "int f(int n){ return f(n + 1) + 1; }\n"
         "int main(void){ return f(0); }\n")
-    trv = os.path.join(d, "deepcall.trv")
-    r = host_build(cc, rec, trv)
-    if r.returncode != 0:
-        results.append((False, f"deepcall 编译失败: {r.stderr[-160:]}"))
-    else:
+    blocks = os.path.join(d, "blocks1500.c")
+    open(blocks, "w").write(
+        "int main(void){ " + "{ " * 1500 + "return 7;" + " }" * 1500 + " }\n")
+
+    def cap_check(src, out, accept, label):
+        r = host_build(cc, src, out)
+        if accept:
+            ok = r.returncode == 0
+            msg = f"{label} 接受 rc={r.returncode}"
+        else:
+            ok = r.returncode != 0 and "too deep" in (r.stderr or "")
+            msg = f"{label} 拒绝 rc={r.returncode}"
+        results.append((ok, msg))
+
+    def deepcall_check():
+        trv = os.path.join(d, "deepcall.trv")
+        r = host_build(cc, rec, trv)
+        if r.returncode != 0:
+            results.append((False, f"deepcall 编译失败: {r.stderr[-160:]}"))
+            return
         v = run([VM, os.path.relpath(trv, ROOT)], timeout=120)
         cvm_ok = v.returncode == 135 and "栈溢出" in (v.stderr or "")
         results.append((cvm_ok, f"C VM 栈陷阱 exit={v.returncode}"
@@ -176,18 +164,35 @@ def main():
         pvm_ok = pv.halted and (pv.exit_code & 0xFF) == 135
         results.append((pvm_ok, f"PyVM 栈陷阱 exit={pv.exit_code} halted={pv.halted}"))
 
-    # 6) 1500 层块仍被接受并正确运行（帽下限不误伤）
-    blocks = os.path.join(d, "blocks1500.c")
-    open(blocks, "w").write(
-        "int main(void){ " + "{ " * 1500 + "return 7;" + " }" * 1500 + " }\n")
-    trv2 = os.path.join(d, "blocks1500.trv")
-    r = host_build(cc, blocks, trv2)
-    if r.returncode != 0:
-        results.append((False, f"blocks-1500 拒绝: {r.stderr[-160:]}"))
-    else:
+    def blocks_check():
+        trv2 = os.path.join(d, "blocks1500.trv")
+        r = host_build(cc, blocks, trv2)
+        if r.returncode != 0:
+            results.append((False, f"blocks-1500 拒绝: {r.stderr[-160:]}"))
+            return
         v = run([VM, os.path.relpath(trv2, ROOT)], timeout=60)
-        ok = v.returncode == 7
-        results.append((ok, f"blocks-1500 运行 exit={v.returncode} want=7"))
+        results.append((v.returncode == 7,
+                        f"blocks-1500 运行 exit={v.returncode} want=7"))
+
+    work = [
+        lambda: ident(cc, stage1, longstr, "longstr-20k", d, results),
+        lambda: ident(cc, stage1, chain, "chain-1500", d, results),
+        lambda: ident(cc, stage1, paren, "paren-400", d, results),
+        lambda: reject_both(cc, stage1, bigchain, "chain-10000", d, results),
+        lambda: reject_both(cc, stage1, bigparen, "paren-10000", d, results),
+        lambda: cap_check(cap_ok, os.path.join(d, "cap_chain_4315.trvo"), True,
+                          "cap-chain-4315"),
+        lambda: cap_check(cap_bad, os.path.join(d, "cap_chain_4321.trvo"), False,
+                          "cap-chain-4321"),
+        lambda: cap_check(cap_pok, os.path.join(d, "cap_paren_4318.trvo"), True,
+                          "cap-paren-4318"),
+        lambda: cap_check(cap_pbad, os.path.join(d, "cap_paren_4320.trvo"), False,
+                          "cap-paren-4320"),
+        deepcall_check,
+        blocks_check,
+    ]
+    with ThreadPoolExecutor(max_workers=_bootstrap.inner_jobs(4)) as ex:
+        list(ex.map(lambda f: f(), work))
 
     okn = sum(1 for good, _ in results if good)
     for good, msg in results:

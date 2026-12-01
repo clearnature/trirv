@@ -9,6 +9,7 @@ typedef struct __TRI_FILE FILE;
 #define SEEK_CUR 1
 #define SEEK_END 2
 FILE *fopen(const char *path, const char *mode);
+FILE *fdopen(int fd, const char *mode);
 int fclose(FILE *f);
 int fread(void *p, int size, int n, FILE *f);
 int fwrite(const void *p, int size, int n, FILE *f);
@@ -24,5 +25,7 @@ int fputs(const char *s, FILE *f);
 int puts(const char *s);
 int snprintf(char *buf, int n, const char *fmt, ...);
 int vsnprintf(char *buf, int n, const char *fmt, va_list ap);
+int vfprintf(FILE *f, const char *fmt, va_list ap);
+int remove(const char *path);
 void perror(const char *s);
 #endif

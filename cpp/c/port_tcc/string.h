@@ -1,2 +1,2 @@
-#include "../port/string.h"
+#include "port/string.h"
 char *strdup(const char *s);
