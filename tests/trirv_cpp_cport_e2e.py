@@ -10,6 +10,8 @@ import subprocess
 import sys
 import tempfile
 
+from _build_cache import build_cport
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)                # trirv_isa（tests/_trvio 依赖）
 sys.path.insert(0, os.path.join(ROOT, "tests"))
@@ -85,16 +87,7 @@ def run_c_pipeline(tricpp_bin, cfile, tag, tmpdir):
 
 
 def build_tricpp(tmpdir):
-    srcs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "*.c")))
-    out = os.path.join(tmpdir, "tricpp_build")
-    r = subprocess.run(
-        ["gcc", "-std=gnu11", "-O2", "-I", os.path.join(ROOT, "cpp", "c"),
-         "-o", out] + srcs,
-        capture_output=True, text=True, timeout=120)
-    if r.returncode != 0:
-        print(f"tricpp 构建失败: {r.stderr[:300]}")
-        sys.exit(1)
-    return out
+    return build_cport()
 
 
 def main():

@@ -7,18 +7,14 @@ import subprocess
 import sys
 import tempfile
 
+from _build_cache import build_cport
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CSRC = os.path.join(ROOT, "cpp", "c")
 
 
 def main():
-    out = os.path.join(tempfile.gettempdir(), f"tricpp_units_{os.getpid()}")
-    srcs = sorted(glob.glob(os.path.join(CSRC, "*.c")))
-    r = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", CSRC, "-o", out] + srcs,
-                       capture_output=True, text=True, timeout=180)
-    if r.returncode != 0:
-        print(f"tricpp 构建失败: {r.stderr[:300]}")
-        sys.exit(1)
+    out = build_cport()
     u = subprocess.run([out, "selftest-units"], capture_output=True, text=True,
                        timeout=300)
     body = u.stdout + u.stderr

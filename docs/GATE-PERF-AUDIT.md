@@ -17,6 +17,9 @@ VM 执行和语料循环**。Python 启动/调度开销约每套 20–100 ms，
 | `--jobs 4 --fast` | 107 | **406.2s** | 2.5×，已稳定 |
 | `--jobs 4` full（+超时重试） | 120 | **874.7s** | 120/120 PASS；strict 独占 ~410s |
 | `--jobs 2` full | 120 | **902.6s** | 1 次负载超时；并行收益低于 4 路 |
+| **0.1.45：构建缓存 + strict 4 分片** |  |  |  |
+| `--jobs 4 --fast` | 107 | **194.7s** | 107/107 快跑全绿 |
+| `--jobs 4` full | 120 | **364.2s** | 120/120 PASS；相对串行 **3.5×** |
 
 ## 2. 时间花在哪
 
@@ -54,7 +57,19 @@ strict oracle 是 full gate 的最大块（且 slow，fast 已跳过）。
 5. **超时过紧**：多例 `timeout=60`，负载下 1s 的工作也可能排队 >60s，
    产生 `TimeoutExpired` 假红（不是代码回归）。
 
-## 4. 已落地
+## 4. 0.1.45 追加（缓存/分片）
+
+- `tests/_build_cache.py`：cport/tricpp 二进制按 `cpp/c` 全量 .c/.h
+  内容 + gcc 版本 + flags 做 SHA-256 键，`tmp/build_cache/` 缓存；
+  flock 保证并发只构建一次。
+  - 10 个 cport 套件共享；`parse` 冷 3.9s / 热 **0.3s**（原 46–62s）。
+  - ASAN cport fuzz 同缓存（flags 入键）。
+- strict oracle `--shard k/4`：4 个独立进程，输出/guest libs 目录分片
+  隔离；L2 校验和在分片内串行（避免 16 路 clang 过订阅）。
+  - strict 从 ~334–410s 降到 **193–269s**。
+- 结果：fast **194.7s**，full **364.2s（120/120）**。
+
+## 5. 已落地
 
 - `run_all_tests.py --jobs N`：线程池并行套件；临时文件 per-PID 隔离。
 - `ci_local.sh` 默认 `--jobs 4`（`TRV_GATE_JOBS=1` 回退串行）。
@@ -64,7 +79,7 @@ strict oracle 是 full gate 的最大块（且 slow，fast 已跳过）。
 - per-PID 临时文件（parse/lexer/reject），允许并行。
 - 实测：fast 406s，full 875s，均全绿。
 
-## 5. 下一步（按收益排序）
+## 6. 下一步（按收益排序）
 
 1. **分层 hook**（最大收益）：
    - pre-commit：10–20 个 smoke（构建 + cpp e2e + cport e2e + cc 核心
@@ -83,7 +98,7 @@ strict oracle 是 full gate 的最大块（且 slow，fast 已跳过）。
 5. **重套件分流**：scale/fuzz/golden/float/dual 标记 slow 或仅在
    pre-push/nightly 跑；不要每次 commit 跑 2500 行/500 变异。
 
-## 6. 不是问题的项
+## 7. 不是问题的项
 
 - shell vs Python：hook 入口是 shell，Python 只做调度；
   把 runner 改成 shell 不会减少编译器/VM 时间。

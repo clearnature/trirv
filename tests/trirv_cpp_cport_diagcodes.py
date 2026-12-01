@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 
+from _build_cache import build_cport
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CSRC = os.path.join(ROOT, "cpp", "c")
 CODE_RE = re.compile(r"\b(E0|N8|K1|K2|K3|R1)\b")
@@ -27,14 +29,7 @@ CASES = {
 
 
 def build():
-    out = os.path.join(tempfile.gettempdir(), f"tricpp_diag_{os.getpid()}")
-    srcs = sorted(glob.glob(os.path.join(CSRC, "*.c")))
-    r = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", CSRC, "-o", out] + srcs,
-                       capture_output=True, text=True, timeout=180)
-    if r.returncode != 0:
-        print(f"tricpp 构建失败: {r.stderr[:300]}")
-        sys.exit(1)
-    return out
+    return build_cport()
 
 
 def main():

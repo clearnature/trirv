@@ -1,33 +1,61 @@
 #!/usr/bin/env python3
-"""L1–L5 严格 oracle 回归（0.1.40）。
+"""L1–L5 严格 oracle 回归（0.1.45：4 分片并行）。
 
-跑 tools/cpp_oracle_strict.py 全语料，要求：
+把 90 语料按索引切成 4 片，每片独立跑 tools/cpp_oracle_strict.py
+（输出/guest libs 目录分片隔离），再汇总计数。要求：
   - L1 exit/stdout：55 same / 1 target / 1 UB / 0 diff
   - L2 checksum(4)：51 same / 1 UB / 5 skip / 0 diff
   - L3 generated C：53 same / 2 model / 1 fail / 1 UB / 0 review
   - L4 negative：26 agree / 7 subset / 0 review
-  - L5 opt/UB：55 same / 1 UB / 0 opt-diff / 0 ubsan-unexpected
+  - L5 opt/UB：55 same / 1 UB / 0 opt-diff / 0 ubsan
   - 未分类/差异 = 0
 
-慢套件（约 5 分钟）。full gate 覆盖；fast 门禁跳过。
+慢套件（full gate 覆盖；fast 跳过）。分片把 strict 从 ~330s 降到
+~100s 量级。
 """
 import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = os.path.join(ROOT, "tools", "cpp_oracle_strict.py")
+SHARDS = 4
+
+
+def run_shard(k):
+    r = subprocess.run([sys.executable, TOOL, "--shard", f"{k}/{SHARDS}"],
+                       capture_output=True, text=True, cwd=ROOT, timeout=900)
+    return k, r
 
 
 def main():
-    r = subprocess.run([sys.executable, TOOL], capture_output=True, text=True,
-                       cwd=ROOT, timeout=900)
-    out = r.stdout + r.stderr
-    print(out.strip()[-600:])
-    if r.returncode != 0:
-        print("FAIL strict oracle：存在未分类差异（见上）")
+    with ThreadPoolExecutor(max_workers=SHARDS) as ex:
+        results = list(ex.map(run_shard, range(SHARDS)))
+    bad = []
+    for k, r in results:
+        if r.returncode != 0:
+            bad.append((k, r))
+    if bad:
+        for k, r in bad:
+            print(f"FAIL shard {k} rc={r.returncode}")
+            print((r.stdout + r.stderr).strip()[-500:])
         return 1
+
+    sums = {}
+    for _k, r in results:
+        for line in (r.stdout + r.stderr).splitlines():
+            m = re.match(r"\s*(\S[^=]*?)\s+((?:\w+=\d+\s*)+)$", line)
+            if not m:
+                continue
+            tag = m.group(1).strip()
+            if not tag.startswith(("L1", "L2", "L3", "L4", "L5")):
+                continue
+            d = sums.setdefault(tag, {})
+            for key, val in re.findall(r"(\w+)=(\d+)", m.group(2)):
+                d[key] = d.get(key, 0) + int(val)
+
     want = {
         "L1 exit/stdout": {"same": 55, "target": 1, "ub": 1},
         "L2 checksum": {"same": 51, "ub": 1, "skip": 5},
@@ -35,19 +63,14 @@ def main():
         "L4 negative": {"agree": 26, "subset": 7},
         "L5 opt/UB": {"same": 55, "ub": 1},
     }
-    for line in out.splitlines():
-        m = re.match(r"\s*(\S[^=]*?)\s+((?:\w+=\d+\s*)+)$", line)
-        if not m:
-            continue
-        tag = m.group(1).strip()
-        if tag not in want:
-            continue
-        got = {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)", m.group(2))}
-        for k, v in want[tag].items():
-            if got.get(k, 0) != v:
-                print(f"FAIL {tag} {k}={got.get(k,0)} 期望 {v}")
+    for tag, wantd in want.items():
+        got = sums.get(tag, {})
+        print(f"  {tag:14s} " + " ".join(f"{k}={v}" for k, v in got.items()))
+        for key, val in wantd.items():
+            if got.get(key, 0) != val:
+                print(f"FAIL {tag} {key}={got.get(key,0)} 期望 {val}")
                 return 1
-    print("strict oracle L1–L5：PASS（0 未分类差异）")
+    print("strict oracle L1–L5：PASS（4 分片，0 未分类差异）")
     return 0
 
 

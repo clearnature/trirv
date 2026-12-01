@@ -244,6 +244,16 @@ L6 64 例 0 REAL_DIFF；L7 57/57 一致。
 | 架构 | `docs/TCC-RADIX-AUDIT.md` §6：栈方向是兼容/适配问题；`stack_grows_up`/`stack_base` 应入 TargetInfo |
 | 门禁 | `--jobs 4` fast **406s**（原 ~1038s）；full **120/120（874.7s）**（原 ~1266s）；超时套件串行重试；见 `docs/GATE-PERF-AUDIT.md` |
 
+## 0.1.45 增量：门禁构建缓存 + strict 分片（性能）
+
+| 检查 | 0.1.45 结果 |
+|---|---|
+| cport 构建缓存 | `tests/_build_cache.py`：`cpp/c` 全量 .c/.h + gcc 版本 + flags 的 SHA-256 键；`tmp/build_cache/`，flock 只构建一次；10 个 cport 套件共享。`parse` 冷 3.9s / 热 **0.3s**（原 46–62s） |
+| strict 分片 | `cpp_oracle_strict.py --shard k/4`：4 进程、输出/guest libs 隔离；分片内 L2 串行避免过订阅；strict ~334–410s → **193–269s** |
+| fast | `--jobs 4 --fast` **194.7s**（107/107；原 ~1038s） |
+| full | `--jobs 4` **364.2s，120/120**（原 1266.5s，**3.5×**） |
+| 说明 | 慢因=重复 gcc 构建/strict 串行/逐例进程，不是 Python 代替 shell hook；详见 `docs/GATE-PERF-AUDIT.md` |
+
 ## 1. 验收证据（0.1.31 基线）
 
 | 检查 | 结果 |

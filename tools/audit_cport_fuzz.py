@@ -16,6 +16,8 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+from _build_cache import build_cport  # noqa: E402
 KWS = ["class", "struct", "public", "private", "protected", "virtual",
        "int", "char", "void", "const", "static", "return", "if", "else",
        "while", "for", "new", "delete", "this", "namespace", "template",
@@ -23,15 +25,7 @@ KWS = ["class", "struct", "public", "private", "protected", "virtual",
 
 
 def build_asan(tmp):
-    srcs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "*.c")))
-    out = os.path.join(tmp, "tricpp_asan")
-    r = subprocess.run(["gcc", "-std=gnu11", "-O1", "-fsanitize=address,undefined",
-                        "-I", os.path.join(ROOT, "cpp", "c"), "-o", out]
-                       + srcs, capture_output=True, text=True, timeout=180)
-    if r.returncode != 0:
-        print(f"ASAN 构建失败: {r.stderr[:300]}")
-        sys.exit(1)
-    return out
+    return build_cport(["-O1", "-fsanitize=address,undefined"])
 
 
 def mutate(text, rng):

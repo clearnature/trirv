@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 
+from _build_cache import build_cport
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CSRC = os.path.join(ROOT, "cpp", "c")
 sys.path.insert(0, os.path.join(ROOT, "cpp", "src"))
@@ -18,15 +20,7 @@ from cpp_lexer import lex, LexError  # noqa: E402
 
 
 def build_tricpp():
-    out = os.path.join(tempfile.gettempdir(), f"tricpp_{os.getpid()}")
-    srcs = sorted(glob.glob(os.path.join(CSRC, "*.c")))   # L8：全量层
-    r = subprocess.run(
-        ["gcc", "-std=gnu11", "-O2", "-I", CSRC, "-o", out] + srcs,
-        capture_output=True, text=True, timeout=120)
-    if r.returncode != 0:
-        print(f"tricpp 构建失败: {r.stderr[:300]}")
-        sys.exit(1)
-    return out
+    return build_cport()
 
 
 def py_dump(src):

@@ -6,6 +6,8 @@ import os
 import subprocess
 import sys
 import tempfile
+
+from _build_cache import build_cport
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -24,14 +26,7 @@ def gen(ncls, nfn):
 
 
 def main():
-    out = os.path.join(tempfile.gettempdir(), f"tricpp_scale_{os.getpid()}")
-    srcs = sorted(os.path.join(CSRC, f) for f in os.listdir(CSRC)
-                  if f.endswith(".c"))
-    r = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", CSRC, "-o", out]
-                       + srcs, capture_output=True, text=True, timeout=180)
-    if r.returncode != 0:
-        print(f"tricpp 构建失败: {r.stderr[:300]}")
-        sys.exit(1)
+    out = build_cport()
     tmp = tempfile.mkdtemp(prefix="scale_")
     # 预热：macOS 对新二进制首次执行做扫描（0.5–25s 环境噪声），
     # 性能口径必须测稳定态。

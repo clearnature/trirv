@@ -23,6 +23,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
@@ -226,12 +227,24 @@ def main():
     only = None
     if "--only" in sys.argv:
         only = sys.argv[sys.argv.index("--only") + 1]
+    shard = None
+    if "--shard" in sys.argv:
+        k, n = sys.argv[sys.argv.index("--shard") + 1].split("/")
+        shard = (int(k), int(n))
+    global OUT
+    if shard:
+        # 分片：输出与 guest libs 目录隔离，避免并行写冲突
+        OUT = _bootstrap.project_tmp(f"oracle_strict_s{shard[0]}")
+        od.OUT = _bootstrap.project_tmp(f"cpp_oracle_s{shard[0]}")
+        od.LIBS = []
     os.makedirs(OUT, exist_ok=True)
     od.build_libs()
     files = sorted(os.path.basename(f)[:-4]
                    for f in glob.glob(os.path.join(TESTDIR, "*.cpp")))
     if only:
         files = [f for f in files if re.search(only, f)]
+    if shard:
+        files = [f for i, f in enumerate(files) if i % shard[1] == shard[0]]
     l1 = {"same": 0, "target": 0, "ub": 0, "diff": 0, "clang_fail": 0}
     l2 = {"same": 0, "ub": 0, "skip": 0, "diff": 0, "review": 0}
     l3 = {"same": 0, "model": 0, "fail": 0, "ub": 0, "diff": 0, "review": 0}
@@ -299,7 +312,7 @@ def main():
             l2["ub"] += 1
         else:
             vmvals, clvals, l2err = [], [], ""
-            for mult in CHECKSUM_MULTS:
+            def one_variant(mult):
                 ins = checksum_src(open(src).read(), mult)
                 icpp = os.path.join(OUT, f"{fn}.cs{mult}.cpp")
                 ic = os.path.join(OUT, f"{fn}.cs{mult}.c")
@@ -308,13 +321,20 @@ def main():
                     fp.write(ins)
                 p2 = transpile(icpp, ic)
                 if p2.returncode != 0:
-                    l2err = "py"; break
-                gv, _, gerr = guest_run(ic, itrv)
+                    return ("py", None, None)
+                gv, _, _ = guest_run(ic, itrv)
                 if gv is None:
-                    l2err = "cc"; break
-                cv, cout, cerr = clang_run(icpp, os.path.join(OUT, f"{fn}.cs{mult}"))
+                    return ("cc", None, None)
+                cv, _, _ = clang_run(icpp, os.path.join(OUT, f"{fn}.cs{mult}"))
                 if cv is None:
-                    l2err = "clang"; break
+                    return ("clang", None, None)
+                return (None, gv, cv)
+            with ThreadPoolExecutor(max_workers=1 if shard else len(CHECKSUM_MULTS)) as ex:
+                rs = list(ex.map(one_variant, CHECKSUM_MULTS))
+            for err, gv, cv in rs:
+                if err:
+                    l2err = err
+                    break
                 vmvals.append(gv)
                 clvals.append(cv)
             if l2err:
