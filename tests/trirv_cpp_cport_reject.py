@@ -28,8 +28,8 @@ def build():
 
 def py_diag(f):
     r = subprocess.run([sys.executable, os.path.join(ROOT, "cpp", "transpiler.py"),
-                        f, os.path.join(tempfile.gettempdir(), "rej_py.c")],
-                       capture_output=True, text=True, timeout=120)
+                        f, os.path.join(tempfile.gettempdir(), f"rej_py_{os.getpid()}.c")],
+                       capture_output=True, text=True, timeout=300)
     if r.returncode == 0:
         return ("OK", None)
     m = re.search(r"\[(SemaError|ParseError|LexError|TypeError_)\]", r.stderr)
@@ -40,7 +40,7 @@ def py_diag(f):
 
 def c_diag(binp, f):
     r = subprocess.run([binp, "selftest-check", f], capture_output=True,
-                       text=True, timeout=120, errors="replace")
+                       text=True, timeout=300, errors="replace")
     if r.returncode == 0:
         return ("OK", None)
     line = (r.stderr.splitlines() or [""])[0]

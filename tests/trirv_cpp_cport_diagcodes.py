@@ -46,9 +46,9 @@ def main():
         open(f, "w").write(src)
         p = subprocess.run([sys.executable, os.path.join(ROOT, "cpp", "transpiler.py"),
                             f, os.path.join(tmp, code + ".c")],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, timeout=180)
         c = subprocess.run([binp, "selftest-check", f], capture_output=True,
-                           text=True, timeout=60, errors="replace")
+                           text=True, timeout=180, errors="replace")
         pc = CODE_RE.search(p.stderr) if p.returncode else None
         cc = CODE_RE.search(c.stderr) if c.returncode else None
         good = (p.returncode != 0 and c.returncode != 0 and

@@ -38,7 +38,7 @@ def main():
     warm_c = os.path.join(tmp, "warm.c")
     subprocess.run([out, os.path.join(ROOT, "cpp", "tests",
                                       "test01_counter.cpp"), warm_c],
-                   capture_output=True, text=True, timeout=120)
+                   capture_output=True, text=True, timeout=300)
     src = gen(500, 2000)
     cf = os.path.join(tmp, "big.cpp")
     open(cf, "w").write(src)
@@ -48,7 +48,7 @@ def main():
                         cf, pyc], capture_output=True, text=True, timeout=180)
     t0 = time.time()
     c = subprocess.run([out, cf, cc_c], capture_output=True, text=True,
-                       timeout=60, errors="replace")
+                       timeout=180, errors="replace")
     dt = time.time() - t0
     ok = (p.returncode == 0 and c.returncode == 0 and
           open(pyc, "rb").read() == open(cc_c, "rb").read() and dt < 5.0)

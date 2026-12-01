@@ -30,7 +30,7 @@ def main():
     ok_n = parity_n = fails = 0
     for f in sorted(glob.glob(os.path.join(ROOT, "cpp", "tests", "*.cpp"))):
         src = open(f).read()
-        cf = os.path.join(tempfile.gettempdir(), "parse_case.cpp")
+        cf = os.path.join(tempfile.gettempdir(), f"parse_case_{os.getpid()}.cpp")
         open(cf, "w").write(src)
         py_ok = True
         try:
@@ -40,7 +40,7 @@ def main():
         except Exception:
             py_ok = True                       # sema 层错误不涉 parse
         r = subprocess.run([binp, "selftest-parse", cf],
-                           capture_output=True, text=True, timeout=60,
+                           capture_output=True, text=True, timeout=180,
                            errors="replace")
         c_ok = r.returncode == 0
         if py_ok and c_ok:

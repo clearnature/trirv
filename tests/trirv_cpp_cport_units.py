@@ -20,7 +20,7 @@ def main():
         print(f"tricpp 构建失败: {r.stderr[:300]}")
         sys.exit(1)
     u = subprocess.run([out, "selftest-units"], capture_output=True, text=True,
-                       timeout=60)
+                       timeout=300)
     body = u.stdout + u.stderr
     ok = u.returncode == 0 and "units: 15 PASS / 0 FAIL" in body
     print(("units: 15 PASS / 0 FAIL" if ok else

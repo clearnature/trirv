@@ -104,7 +104,25 @@ struct TargetInfo {
 | P4 | 对象/链接 writer 接口 | ELF/TRV 双实现 |
 | P5 | 方言类型：`_TritInt(N)`/binary view 显式化 | 新语法/ABI/TDD |
 
-## 6. 类按值语义（0.1.42）
+## 6. 栈 ABI（0.1.44 根修）
+
+- **TriRV ABI**：栈基址 262144，向高地址增长；trirv_cc 序言
+  `sp += framesize`，s0 = 旧 sp + 18，局部正偏移。
+- **tri-gen 偏离**：照搬 RISC-V 的向下栈（`sp -= d`，s0=旧 sp，
+  局部负偏移）；小帧落到数据区侥幸工作，1M 局部数组直接下溢到
+  3^45 附近（exit 135）。
+- **修复**：tri-gen 改为向上栈——保存槽 [S,S+18)，s0=S+d+18，
+  局部负偏移落在 [S+18,S+d)；epilog `sp=s0-(d+18)` 恢复；
+  调用参数块改为 [S,S+block)、sp+=block、t6=S；补丁/参数偏移
+  支持有符号 sp 相对量。数据区顶 >262144 在 link 层拒绝
+  （避免与栈基址重叠）。
+- **分类**：TCC 上游/RISC-V 架构假设向下栈；TriRV ABI 向上栈。
+  这是**兼容/适配问题**，不是三进制本身；中性目标描述应把
+  `stack_grows_up` / `stack_base` 作为 TargetInfo 字段。
+- TDD：`trirv_tcc_array_size.py` 12/12（1024/1M/3^14 运行，
+  超界/2^31/2^63/2^64/3^45−1/负值/多维乘积拒绝，全局 300k 拒绝）。
+
+## 7. 类按值语义（0.1.42）
 
 - C 签名 `struct T p` 的按值复制不调用用户 copy ctor，也没有参数作用域
   dtor；探针 `take(T a)` 5 vs clang 50。
@@ -116,7 +134,7 @@ struct TargetInfo {
   原型/vtable 函数指针类型同步。**不采用 self-copy**（`T_ctor_copy(&p,&p)`）
   因为对地址/身份敏感的 copy ctor 不精确。
 
-## 7. 当前结论
+## 8. 当前结论
 
 - 死代码 bug：**适配层不变量丢失，已根修**；不是 TCC 架构缺陷，不是
   三进制不可支持。

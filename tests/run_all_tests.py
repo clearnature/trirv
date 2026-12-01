@@ -227,6 +227,7 @@ SUITES = [
     ("trirv_cc_array_size.py", "trirv_cc 数组尺寸上限 17 项", False, None),
     ("trirv_tcc_case_biglit.py", "case/enum 大字面量双列差异 5 项", False, None),
     ("trirv_tcc_deadcode.py", "tri-tcc 死代码/补丁契约 5 项", False, None),
+    ("trirv_tcc_array_size.py", "tri-tcc 数组尺寸/向上栈 12 项", False, None),
     ("trirv_cpp_byvalue_guard.py", "类值形参语义守卫 5 项", False, None),
     ("trirv_cc_static.py", "trirv_cc 局部 static 契约 8 项", False, None),
     ("trirv_cc_binout.py", "trirv_cc octet 输出契约 4 项", False, None),
@@ -316,6 +317,8 @@ def main():
     ap.add_argument("--timeout", type=int, default=600)
     ap.add_argument("--san", action="store_true",
                     help="ASan/UBSan 构建编译器与 CVM 后跑全量（ADR-29 门禁），跑完恢复 O2")
+    ap.add_argument("--jobs", type=int, default=1,
+                    help="并行套件数（默认 1；门禁 hook 用 4）")
     ap.add_argument("--fuzz-seed", default="0",
                     help="fuzz 套件种子：数字、random（CSPRNG 展开并追加到 "
                          "tmp/fuzz-seeds.log 供精确回放，ADR-29）")
@@ -362,11 +365,44 @@ def main():
 
     rows = []
     t_all = time.time()
-    for script, name, slow, gap in suites:
-        status, dt, summary = run_one(script, name, gap, not args.no_strict, args.timeout,
-                                      fuzz_seed=args.fuzz_seed)
-        rows.append((script, name, status, dt, summary))
-        print(f"  {status:7s} {name:26s} {dt:6.2f}s  {summary}")
+    jobs = max(1, args.jobs)
+    if jobs == 1 or args.san:
+        for script, name, slow, gap in suites:
+            status, dt, summary = run_one(script, name, gap, not args.no_strict,
+                                          args.timeout, fuzz_seed=args.fuzz_seed)
+            rows.append((script, name, status, dt, summary))
+            print(f"  {status:7s} {name:26s} {dt:6.2f}s  {summary}")
+            sys.stdout.flush()
+    else:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        done = {}
+        def work(item):
+            script, name, slow, gap = item
+            return item, run_one(script, name, gap, not args.no_strict,
+                                 args.timeout, fuzz_seed=args.fuzz_seed)
+        with ThreadPoolExecutor(max_workers=jobs) as ex:
+            futs = [ex.submit(work, s) for s in suites]
+            for fut in as_completed(futs):
+                (script, name, slow, gap), (status, dt, summary) = fut.result()
+                done[script] = (status, dt, summary)
+                print(f"  {status:7s} {name:26s} {dt:6.2f}s  {summary}")
+                sys.stdout.flush()
+        rows = [(script, name, done[script][0], done[script][1], done[script][2])
+                for script, name, slow, gap in suites]
+
+    # 负载抖动鲁棒性：超时套件串行重试一次（真挂死会连续两次超时仍 FAIL）
+    retry_idx = [i for i, r in enumerate(rows)
+                 if r[2] == "TIMEOUT" or
+                 (r[2] == "FAIL" and "TimeoutExpired" in (r[4] or ""))]
+    for i in retry_idx:
+        script, name, status, dt, summary = rows[i]
+        print(f"  RETRY   {name:26s} （{status}，串行重试一次）")
+        sys.stdout.flush()
+        st, dt2, su = run_one(script, name, next(
+            g for s, _n, _sl, g in SUITES if s == script),
+            not args.no_strict, args.timeout, fuzz_seed=args.fuzz_seed)
+        rows[i] = (script, name, st, dt2, su)
+        print(f"  {st:7s} {name:26s} {dt2:6.2f}s  {su}")
         sys.stdout.flush()
 
     if args.san:

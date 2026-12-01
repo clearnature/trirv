@@ -29,10 +29,10 @@ def run(binp, src, want, extra=None):
     tf = os.path.join(tmp, "m.trv")
     open(cf, "w").write(src)
     args = [binp, cf, tf] + (extra or [])
-    r = subprocess.run(args, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(args, capture_output=True, text=True, timeout=180)
     if r.returncode != 0:
         return False, f"compile rc={r.returncode}: {r.stderr.strip()[:60]}"
-    v = subprocess.run([VM, tf], capture_output=True, text=True, timeout=60)
+    v = subprocess.run([VM, tf], capture_output=True, text=True, timeout=180)
     if "exit=" not in v.stderr:
         return False, f"vm: {v.stderr.strip()[:60]}"
     got = int(v.stderr.split("exit=")[-1].split()[0]) & 0xFF

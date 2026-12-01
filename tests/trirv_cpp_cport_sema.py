@@ -31,12 +31,12 @@ def main():
     for f in sorted(glob.glob(os.path.join(ROOT, "cpp", "tests", "*.cpp"))):
         tag = os.path.basename(f)
         rp = subprocess.run([sys.executable, "-I", PYDUMP, f],
-                            capture_output=True, text=True, timeout=120)
+                            capture_output=True, text=True, timeout=300)
         if rp.returncode != 0:
             skip += 1                          # 反例（parse/sema 拒绝）
             continue
         rc = subprocess.run([binp, "selftest-check-dump", f],
-                            capture_output=True, text=True, timeout=120,
+                            capture_output=True, text=True, timeout=300,
                             errors="replace")
         if rc.returncode != 0:
             skip += 1                          # C 侧未覆盖（类模板=P8）

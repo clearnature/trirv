@@ -38,14 +38,14 @@ def compile_run(binp, name, src, want_exit, want_reject=False):
     tf = os.path.join(d, name + ".trv")
     with open(cf, "w") as f:
         f.write(src)
-    c = subprocess.run([binp, cf, tf], capture_output=True, text=True, timeout=60)
+    c = subprocess.run([binp, cf, tf], capture_output=True, text=True, timeout=180)
     if want_reject:
         if c.returncode == 0:
             return False, "compile accepted (want reject)"
         return True, "rejected"
     if c.returncode != 0:
         return False, f"compile rc={c.returncode}: {c.stderr.strip()[:80]}"
-    v = subprocess.run([VM, tf], capture_output=True, text=True, timeout=60)
+    v = subprocess.run([VM, tf], capture_output=True, text=True, timeout=180)
     if "exit=" not in v.stderr:
         return False, f"vm: {v.stderr.strip()[:80]}"
     got = int(v.stderr.split("exit=")[-1].split()[0]) & 0xFF

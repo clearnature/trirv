@@ -47,13 +47,13 @@ STAGE2_STEPS = int(os.environ.get("TRV_L3_STAGE2_STEPS", "60000000000"))
 STAGE2_TIMEOUT = int(os.environ.get("TRV_L3_STAGE2_TIMEOUT", "900"))
 
 
-def run(cmd, timeout=120):
+def run(cmd, timeout=300):
     return subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT, timeout=timeout)
 
 
 def build_stage0(out):
     cc = os.path.join(out, "trirv_cc_stage0")
-    r = run(["gcc", "-std=gnu11", "-O2", "-o", cc, SRC], timeout=120)
+    r = run(["gcc", "-std=gnu11", "-O2", "-o", cc, SRC], timeout=300)
     if r.returncode != 0:
         return None, None, f"stage0 构建失败: {r.stderr[:200]}"
     libs = []
@@ -63,7 +63,7 @@ def build_stage0(out):
             ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]),
     ]:
         lib = os.path.join(out, name + ".trvo")
-        r = run([cc, src, lib] + extra, timeout=120)
+        r = run([cc, src, lib] + extra, timeout=300)
         if r.returncode != 0:
             return None, None, f"guest {name} 构建失败: {r.stderr[:160]}"
         libs.append(lib)
@@ -135,7 +135,7 @@ def compile_with(trv, src, dst, steps=50000000, timeout=300):
 
 
 def vm_exit(trv, steps=50000000):
-    r = run([VM, "-m", str(steps), trv], timeout=120)
+    r = run([VM, "-m", str(steps), trv], timeout=300)
     if "exit=" not in r.stderr:
         return None
     return int(r.stderr.split("exit=")[-1].split()[0]) & 0xFF
@@ -164,7 +164,7 @@ def main():
         if os.path.exists(p):
             os.remove(p)
 
-    r = run([cc, sample, host_out], timeout=60)
+    r = run([cc, sample, host_out], timeout=300)
     if r.returncode != 0:
         print(f"  FAIL [host-sample] {r.stderr[:160]}")
         return 1

@@ -66,10 +66,10 @@ def main():
     fails = []
     for (tag, src) in cases:
         # C 侧
-        cfile = os.path.join(tempfile.gettempdir(), "clex_case.cpp")
+        cfile = os.path.join(tempfile.gettempdir(), f"clex_case_{os.getpid()}.cpp")
         open(cfile, "w").write(src)
         r = subprocess.run([binp, "selftest-lex", cfile],
-                           capture_output=True, text=True, timeout=60,
+                           capture_output=True, text=True, timeout=180,
                            errors="replace")
         import re
         if r.returncode == 2:

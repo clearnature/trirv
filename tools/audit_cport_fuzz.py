@@ -85,10 +85,10 @@ def main():
         pyc = os.path.join(tmp, "m_py.c")
         cc_c = os.path.join(tmp, "m_c.c")
         p = subprocess.run([sys.executable, os.path.join(ROOT, "cpp", "transpiler.py"),
-                            cf, pyc], capture_output=True, text=True, timeout=60)
+                            cf, pyc], capture_output=True, text=True, timeout=180)
         try:
             c = subprocess.run([binp, cf, cc_c], capture_output=True,
-                               text=True, timeout=20)
+                               text=True, timeout=120)
         except subprocess.TimeoutExpired:
             stats["timeout"] += 1
             diffs.append((tag, "timeout"))

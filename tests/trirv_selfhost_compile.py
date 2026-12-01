@@ -35,7 +35,7 @@ def classify(msg):
 def build_cc(tmp):
     out = os.path.join(tmp, "trirv_cc")
     r = subprocess.run(["gcc", "-std=gnu11", "-O2", "-o", out, CC_SRC],
-                       capture_output=True, text=True, timeout=120)
+                       capture_output=True, text=True, timeout=300)
     if r.returncode != 0:
         print(f"trirv_cc 构建失败: {r.stderr[:300]}")
         sys.exit(1)
@@ -52,7 +52,7 @@ def compile_one(cc, src, tmp):
     r = subprocess.run([cc, cf, os.path.join(tmp, "m.trv"),
                         "-I", os.path.join(ROOT, "cpp", "c", "port"),
                         "-I", os.path.join(ROOT, "cpp", "c")],
-                       capture_output=True, text=True, timeout=120)
+                       capture_output=True, text=True, timeout=300)
     msg = (r.stdout + r.stderr).strip().splitlines()
     first = msg[0] if msg else ""
     return r.returncode, classify(first), first[:80]
