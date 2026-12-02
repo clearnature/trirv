@@ -1,0 +1,164 @@
+# TriRV 自举架构、依赖图与验证体系（2026-12-02）
+
+状态：设计文档（WIP 验收中）。与 `ACCEPTANCE_CRITERIA.md`、`docs/ADR-40-*`、
+`docs/TCC-BACKEND-PLAN.md` §10 配套。
+
+## 1. 目标与不变量
+
+**目标**：在冻结构建协议下，guest tri-tcc 达成字节级代际不动点
+（`stage2n ≡ stage3n`），并保持 TRV1 运行语义、ABI 与内存规范性。
+
+**不变量（任何阶段都必须成立）**：
+
+1. 写内存 tryte 恒在 0..242；读路径逐 tryte `%243`（ADR-40）。
+2. 每个 TU 的 binary-int 方言独立判定，不跨 TU 泄漏
+   （`tri_lang_mode_reset`）。
+3. 浮点常量编码只取决于解析值：`tri_tf45_raw` 不依赖
+   logl/powl/ln3/2^63 浮点字面量。
+4. 同一编译器、同一输入、同一命令 → 字节一致输出。
+5. 规范构建命令不包含临时 workaround；产物 SHA 入库。
+6. 代码段只读；guest 不自修改代码（预解码/缓存的前提）。
+
+## 2. 组件架构
+
+```
+宿主 (macOS ARM64, clang 23)
+  └─ tinycc/trirv-tcc       宿主 tri-tcc（ELF/Mach-O 原生程序）
+       └─ 编译 tcc.c + 7 guest 运行时库 → nc_vN.trv（guest 编译器镜像）
+
+guest 编译器（TRV1，45-trit）
+  tcc.c ONE_SOURCE
+    ├─ tccpp.c     词法/预处理
+    ├─ tccgen.c    语法/语义/代码生成（最大 TU）
+    ├─ tccdbg.c
+    ├─ tccasm.c
+    ├─ tccelf.c    section/symbol/重定位表（上游框架）
+    ├─ tccrun.c
+    ├─ tri-gen.c   TriRV 指令发射/常量池/ABI
+    └─ tri-link.c  TriRV 镜像构建/写出（自研链接层）
+  + 运行时库：
+    cc/trirv_bin.c        _BinInt 二进制语义（已做查表/原生算术优化）
+    cc/trirv_guest_math.c strtold/powl/logl/setjmp/qsort 等
+    cc/trirv_mem_bytes.c  1-tryte mem*
+    cpp/c/port/tri_port_rt.c stdio
+    cc/trirv_musl.c, cc/trirv_libc.c, syscall_shim.c
+
+执行层
+  vm/bin/trirv_vm       C VM（TRV1 槽制 + TRV2 流制；Inst 预译码）
+  TRV1 writer           tri_build_image + tri_write_trv（当前自举路径）
+  ET_REL writer         tri_write_elf（玩具级：仅 null+main，无重定位）
+```
+
+## 3. 依赖图
+
+### 3.1 代际依赖（串行）
+
+```
+host clang/gcc
+   → host tri-tcc
+      → nc_v9 (guest compiler)
+         → stage1o
+            → stage2o
+               → stage3o
+                  → stage4o ...
+判据：stage2o ≡ stage3o（stage1o 含宿主种子代际差，仅诊断）
+```
+
+### 3.2 构建期依赖（可并行单元）
+
+```
+tcc.c (ONE_SOURCE, 单 TU，含 tccpp/tccgen/...)
+  └─ 不可在文件内切分；内部依赖顺序固定
+
+独立 TU（理论上可并行编译，链接期才依赖）：
+  cc/trirv_bin.c
+  cc/trirv_guest_math.c
+  cc/trirv_mem_bytes.c
+  cpp/c/port/tri_port_rt.c
+  cc/trirv_musl.c
+  cc/trirv_libc.c
+  cpp/c/port/syscall_shim.c
+  以及（若关闭 ONE_SOURCE）：
+  tccpp.c / tccgen.c / tccdbg.c / tccasm.c / tccelf.c / tccrun.c /
+  tri-gen.c / tri-link.c
+
+当前阻塞：tri-tcc `-c` 不可用（tri_build_image 要求 main/解析符号）、
+greloc 为桩、ET_REL 无普通符号/重定位 → 无法把并行产物链接起来。
+```
+
+### 3.3 数据/控制依赖
+
+```
+trirv_bin.c ──所有 _BinInt 运算──→ tcc.c / 运行时库
+tri-gen.c  ──TF45 编码/常量池──→ 所有 TU
+tri-link.c ──TRV 镜像/补丁──→ stage 产物
+VM         ──执行──→ 每个阶段
+```
+
+## 4. 数据驱动（manifest）
+
+所有构建/验收参数从数据读取，不写死在脚本：
+
+- `tools/selfhost_manifest.json`：构建 flags、源文件顺序、VM、步数上限、
+  stage 列表、期望 SHA、测试矩阵。
+- `tools/selfhost_build.py`：manifest-driven 构建/比较/版本检查。
+- `tests/`：套件注册表 + 数据表（边界常量、ABI 组合、fuzz seed）。
+
+原则：新增一个 stage/语料只改 JSON，不改 Python 控制流；所有
+产物哈希、失败分类、门禁结果写回 `tmp/` 报告，不入源码。
+
+## 5. TDD 开发流程
+
+**红 → 绿 → 重构**，每个 bug 先写失败测试：
+
+1. **单元层**：helper/编码器（`trirv_bin_runtime`、`float_vm_cvt`、
+   `float_e2e`）——纯数据驱动，秒级。
+2. **契约层**：ABI/多 TU/方言（`tri_tcc_e2e`、`binint_dialect`、
+   `tcc_abi_e2e`）——编译+运行，秒级。
+3. **差分层**：三方 oracle（宿主 clang vs nc_v9 vs stage2o）、
+   双 VM 差分、C 语料 exit/stdout 字节比较。
+4. **自举层**：stage1o→stage2o→stage3o，固定点 + 分段 diff。
+5. **验收层**：`ACCEPTANCE_CRITERIA.md` 七域；未全绿保持 WIP。
+
+已用此流程定位的案例：FCVT.W.T 61→60、tf_add 零元、tf_cmp 负数、
+`__bin_from_native` 无符号负判断、2.5 编码偏下。
+
+## 6. 模糊测试
+
+### 6.1 目标与 oracle
+
+| 目标 | 输入 | Oracle |
+|---|---|---|
+| `_BinInt` helpers | 随机 a,b,n∈{8,16,32,64} | Python 大整数模 2^n |
+| TF45 编码/解码 | 随机 double/十进制串 | `trirv_float.py` |
+| VM 指令 | 随机合法编码/寄存器 | PyVM 双 VM 差分 |
+| 编译器前端 | 随机 C 语料/变异 | clang 诊断类别/退出码 |
+| 多 TU/方言 | 混合 `__TRIRV_NO_BINARY_INT__` 序列 | 单 TU 等价行为 |
+| 空洞/取指 | 243..255 写入、非法编码 | ADR-40 契约（归一化/停机） |
+
+### 6.2 分层
+
+- **快速 fuzz（≤5s）**：binint 2000 例、TF45 500 例，进 pre-push。
+- **夜间 fuzz（分钟级）**：VM 指令 10^5、C 变异 10^3、多 TU 组合。
+- **里程碑 fuzz**：stage 链双跑 + 分段哈希。
+
+### 6.3 失败处理
+
+保留 seed、最小化输入、落 `tmp/fuzz/<target>/<seed>/`；修复后
+seed 入固定回归表。fuzz 发现一律先写失败用例，再改实现。
+
+## 7. 性能基线（2026-12-02）
+
+| VM 构建 | farith 编译吞吐 |
+|---|---|
+| Apple clang 21（`/usr/bin/gcc` shim） | 87.9 MIPS |
+| Homebrew clang 23 `-O3 -march=native` | 94.6 MIPS（峰值 ~100） |
+| 真 GNU gcc | 本机未安装；不纳入当前基线 |
+
+- VM 已在加载时预译码 `Inst`，TRV2 有 pc→si 缓存；**“预解码缓存”不是
+  新增收益点**。
+- 单进程 helper 优化已把 farith 步数 6.09B→1.52B（4.01×），墙钟
+  80.2→15.1s（5.30×）。
+- **200+ MIPS 不能靠换编译器**：需要超级指令融合、寄存器化 VM 状态、
+  或 JIT；并行自举需要 ET_REL + 链接器，收益上限受 `tccgen.c` ≈39%
+  占比约束（约 2.5×）。
