@@ -638,6 +638,16 @@ x86_64 SysV 80-bit（64 bit）与 Windows 64-bit（53 bit）会截断。
 或为 host 增加 `__uint128_t` 回退路径。guest TF45 路径不依赖该宽度
 （÷3/×3 为精确指数移位，3^33 为精确整数）。
 
+**2026-12-02 实测更正**：本机 Apple clang 与 Homebrew clang 的
+`LDBL_MANT_DIG` 都是 **53**、`sizeof(long double)=8`，不是文档原先
+假设的 binary128。直接加 `#error` 会让 host 构建失败，因此该守卫
+**尚未合入**；需要 `__uint128_t` 回退编码器或调整口径后再落地。
+
+**同日发现的 guest 缺口**：guest tri-tcc 对整数值浮点字面量
+`100.0` / `1e8` / `1e30` / `1e300` 会编成 0（`2.5` 正常）；host
+tri-tcc 编同一源码正常。该问题属于常量表示/编码路径，已记入
+验收域 2/3 的待修项。
+
 ### 10.3 方言与 ABI 边界
 
 - 短期保留 TU 级 `tri_binary_int` + `__TRIRV_NO_BINARY_INT__` +

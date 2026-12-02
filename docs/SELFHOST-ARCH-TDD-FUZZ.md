@@ -266,3 +266,16 @@ NOPRUN 是运行时优化，不改变编译器输出，因此不改变固定点�
 
 `stage1t` 与 `stage1p` code/seg0/seg1 全 0 字节差异，smoke 6/6；
 有效吞吐 **150.46 MIPS**。
+
+### 7.5 初始化确定性探针（2026-12-02）
+
+- Host：`trirv-tcc` 用 `-ftrivial-auto-var-init=zero` 与 `pattern`
+  各构建一次，连续 5 轮编译 8 TU，产物都是 `nc_v11`（`691d0122…`）。
+- Guest stack poison：`TRV_STACK_POISON=0` vs `0xAA` 全量自举
+  `stage1u`：steps 同为 `363,091,884,797`，SHA 同为 `7e2803e3…`，
+  smoke 6/6。farith 上 steps 相差 149（存在残留值影响控制流），
+  但不影响最终产物。
+- Guest heap poison：farith `0` vs `0xAA` steps/SHA 相同；
+  全量 `stage1v` 另行验证。
+- Host JAL 变体：`zero + JAL` 与默认 host 都产出 `2648b2c4…`，
+  说明 q 失败是 guest 侧确定性 codegen 分歧，不是 host seed 随机。
