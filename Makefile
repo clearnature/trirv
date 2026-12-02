@@ -13,7 +13,7 @@ STAGE1 ?= tmp/probe/stage1o.trv
 STAGE2 ?= tmp/probe/stage2o.trv
 STAGE3 ?= tmp/probe/stage3o.trv
 
-.PHONY: help manifest-check check smoke stage1 stage2 stage3 compare12 fixedpoint watch gate
+.PHONY: help manifest-check check smoke stage1 stage2 stage3 compare12 fixedpoint watch gate native-selfhost native-selfhost-clean
 
 help:
 	@echo "make manifest-check   validate tools/selfhost_manifest.json + source paths"
@@ -25,6 +25,7 @@ help:
 	@echo "make compare12        STAGE1 vs STAGE2 segment diff"
 	@echo "make fixedpoint       STAGE2 vs STAGE3 byte compare"
 	@echo "make watch PID=...    live per-file progress watcher"
+	@echo "make native-selfhost  TinyCC mob native ARM64 3-stage bootstrap"
 	@echo "make gate             full test gate"
 
 manifest-check:
@@ -57,6 +58,12 @@ fixedpoint: stage3
 watch:
 	@test -n "$(PID)" || { echo "usage: make watch PID=<vm-pid>"; exit 2; }
 	@$(DRIVER) --watch-pid $(PID)
+
+native-selfhost:
+	@./build_native_selfhost.sh
+
+native-selfhost-clean:
+	@./build_native_selfhost.sh --clean
 
 gate:
 	@$(PY) tests/run_all_tests.py
