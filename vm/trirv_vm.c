@@ -145,6 +145,17 @@ static inline void divmod_word(__int128_t a, __int128_t b,
     int qneg = (a < 0) ^ (b < 0);
     __uint128_t ua = a < 0 ? (__uint128_t)(-(a + 1)) + 1 : (__uint128_t)a;
     __uint128_t ub = b < 0 ? (__uint128_t)(-(b + 1)) + 1 : (__uint128_t)b;
+#ifdef TRIRV_ARITHFAST
+    /* 双侧 <2^64 时商余均 <2^64 <3^45，原生 64-bit 除法足够。 */
+    if (__builtin_expect(ua <= (__uint128_t)UINT64_MAX &&
+                         ub <= (__uint128_t)UINT64_MAX, 1)) {
+        uint64_t q = (uint64_t)ua / (uint64_t)ub;
+        uint64_t r = (uint64_t)ua % (uint64_t)ub;
+        if (qo) *qo = qneg ? -(__int128_t)q : (__int128_t)q;
+        if (ro) *ro = (a < 0) ? -(__int128_t)r : (__int128_t)r;
+        return;
+    }
+#endif
     __uint128_t q = ua / ub, r = ua % ub;
     if (qo) *qo = qneg ? -(__int128_t)q : (__int128_t)q;
     if (ro) *ro = (a < 0) ? -(__int128_t)r : (__int128_t)r;
@@ -846,6 +857,12 @@ static inline void mul90(__uint128_t x,__uint128_t y,
 /* 三进制乘法低半：MUL 只需 (x*y) mod 3^45，低 9 个 tryte 的卷积与进位即可，
  * 省去高 9 tryte 的 36 次乘加 + 进位传播（相比 mul90 减约 44% 乘加）。 */
 static inline __uint128_t mul90_lo(__uint128_t x,__uint128_t y){
+#ifdef TRIRV_ARITHFAST
+    /* 双侧 <2^32 时乘积 <2^64 <3^45，直接是规范 45-trit 值。 */
+    if (__builtin_expect(x <= (__uint128_t)0xffffffffULL &&
+                         y <= (__uint128_t)0xffffffffULL, 1))
+        return (__uint128_t)((uint64_t)x * (uint64_t)y);
+#endif
     uint8_t xd[9],yd[9];
     for(int i=0;i<9;i++){ x=divmod243(x,&xd[i]); y=divmod243(y,&yd[i]); }
     uint32_t acc[9]={0};
@@ -1790,6 +1807,22 @@ static void vm_init_ex(VM *v,Inst *prog,int n,uint8_t *segmem,uint8_t *stdin_dat
        约 2× 余量；堆仍有 ~48 MiB（stage2 编译自身需 >32 MiB，实测）。 */
     v->heap_base=1<<24;v->brk_ptr=v->heap_base;v->mmap_ptr=MEMSZ-(1<<16);
     v->stack_limit=v->heap_base-(1<<16);   /* 栈耗尽安全带：留 64K 不碰堆 */
+    /* 未初始化读取探针：默认关闭；TRV_STACK_POISON / TRV_HEAP_POISON
+       用指定字节预填 guest 栈/堆，比较不同填充下的产物 SHA。 */
+    if (!shared_mem) {
+        const char *ps = getenv("TRV_STACK_POISON");
+        const char *ph = getenv("TRV_HEAP_POISON");
+        if (ps && *ps) {
+            unsigned long pv = strtoul(ps, NULL, 0) & 255;
+            memset(v->mem_ref + 262144, (int)pv,
+                   (size_t)(v->stack_limit - 262144));
+        }
+        if (ph && *ph) {
+            unsigned long pv = strtoul(ph, NULL, 0) & 255;
+            memset(v->mem_ref + v->heap_base, (int)pv,
+                   (size_t)(v->mmap_ptr - v->heap_base));
+        }
+    }
     v->clock_sec=0;v->clock_nsec=0;v->rng_state=0x12345678;v->next_fd=3;
     v->priv=3;v->irq_timer=0;memset(v->csr,0,sizeof(v->csr));   /* Zicsr: 复位 M 态, CSR 清零 */
     v->lr_addr=-1;v->lr_valid=0;v->lr_version=0;                /* A 扩展保留集复位 */

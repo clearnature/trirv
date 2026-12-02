@@ -793,3 +793,8 @@ manifest `build.seed_build.host_cflags`）。
 `stage1s`（NOPRUN+LOADFAST）：363,091,884,797 steps（不变）/
 2791.3s / 130.08 MIPS；SHA 仍为 `7e2803e3…`，smoke 6/6。相对 p 基线
 3485.8s 下降 **19.9%**，相对 stage1r 再降 7.7%。
+
+`stage1t`（再加 ARITHFAST）：同 steps，2413.2s / 150.46 MIPS；
+SHA 仍为 `7e2803e3…`，smoke 6/6。相对 p 基线下降 **30.8%**，
+相对 stage1s 再降 13.5%。`MUL`/`DIVU`/`REMU` 的 64-bit 快路径依据：
+farith 命中 85.4% / 99.998% / 98.82%，TCC 前 15B 步 75.5% / 99.998% / 97.95%。
