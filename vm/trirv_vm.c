@@ -403,6 +403,193 @@ typedef struct {
     unsigned dc_mask;       /* 2^k-1；dc==NULL = 禁用（TRV1 槽制路径不用） */
 } VM;
 
+/* ---------------- guest 级调试器（TRV_DBG） ----------------
+ * 只在 TRV_DBG=1 / TRV_BREAK_AT / TRV_BREAK_PC 时激活；默认零开销
+ * （NEXT 只多一次 predictable 分支）。命令走 /dev/tty，或
+ * TRV_DBG_CMDS="c;s 10;r;c" 脚本；不占用 guest stdin。 */
+typedef struct {
+    int on, halt;
+    long break_at;             /* -1 = 无 */
+    long stop_at;              /* -1 = 无；到点 SIGSTOP，供 lldb attach */
+    long steps_left;           /* >0 = 单步剩余；-1 = continue */
+    int bp[32];
+    int nbp;
+    int tty_tried;
+    FILE *tty;
+    char *script;
+} DbgState;
+static DbgState g_dbg;
+
+static int dbg_parse_addr(const char *s)
+{
+    char *e = NULL;
+    unsigned long v = strtoul(s, &e, 0);
+    return (e && e != s) ? (int)v : -1;
+}
+
+static void dbg_dump_regs(VM *v)
+{
+    int i;
+    fprintf(stderr, "[dbg] pc=%d next=%d steps=%ld sp=%llu ra=%llu\n",
+            v->pc_, v->pc_, v->steps,
+            (unsigned long long)v->reg[2], (unsigned long long)v->reg[1]);
+    for (i = 0; i < 16; i++)
+        fprintf(stderr, "  x%-2d=%llu%s", i,
+                (unsigned long long)v->reg[i], (i == 15) ? "\n" : "");
+}
+
+static void dbg_dump_mem(VM *v, int addr, int len)
+{
+    int i;
+    if (addr < 0 || len < 0 || addr + len > MEMSZ) {
+        fprintf(stderr, "[dbg] bad range\n");
+        return;
+    }
+    for (i = 0; i < len; i++) {
+        if ((i % 16) == 0) fprintf(stderr, "\n  %06x:", addr + i);
+        fprintf(stderr, " %02x", v->mem_ref[addr + i]);
+    }
+    fprintf(stderr, "\n");
+}
+
+static char *dbg_next_line(void)
+{
+    static char buf[256];
+    if (g_dbg.script) {
+        static char *save;
+        char *tok = strtok_r(g_dbg.script, ";", &save);
+        g_dbg.script = save;       /* strtok_r 返回的 save 作为下一轮起点 */
+        return tok;
+    }
+    if (!g_dbg.tty_tried) {
+        g_dbg.tty_tried = 1;
+        g_dbg.tty = fopen("/dev/tty", "r+");
+    }
+    if (!g_dbg.tty) return NULL;
+    fprintf(stderr, "(trirv-dbg) ");
+    fflush(stderr);
+    return fgets(buf, sizeof buf, g_dbg.tty);
+}
+
+static void dbg_prompt(VM *v, Inst *in, int oldpc)
+{
+    char *line;
+    fprintf(stderr, "\n[dbg] break pc=%d next=%d steps=%ld op=%d rd=%d rs1=%d rs2=%d imm=%lld\n",
+            oldpc, v->pc_, v->steps, (int)in->op, in->rd, in->rs1, in->rs2,
+            (long long)in->imm_s);
+    dbg_dump_regs(v);
+    for (;;) {
+        line = dbg_next_line();
+        if (!line) {                 /* 无 tty/脚本：默认继续 */
+            g_dbg.steps_left = -1;
+            return;
+        }
+        while (*line == ' ' || *line == '\t') line++;
+        if (*line == 'c' || *line == '\n') {
+            g_dbg.steps_left = -1;
+            return;
+        }
+        if (*line == 's') {
+            int n = 1;
+            if (line[1]) n = atoi(line + 1);
+            g_dbg.steps_left = n > 0 ? n : 1;
+            return;
+        }
+        if (*line == 'r') { dbg_dump_regs(v); continue; }
+        if (*line == 'p') {
+            fprintf(stderr, "[dbg] pc=%d steps=%ld\n", oldpc, v->steps);
+            continue;
+        }
+        if (*line == 'm') {
+            int a = 0, n = 16;
+            sscanf(line + 1, "%d %d", &a, &n);
+            dbg_dump_mem(v, a, n);
+            continue;
+        }
+        if (*line == 'b') {
+            int a = dbg_parse_addr(line + 1);
+            if (a >= 0 && g_dbg.nbp < (int)(sizeof g_dbg.bp / sizeof g_dbg.bp[0]))
+                g_dbg.bp[g_dbg.nbp++] = a;
+            continue;
+        }
+        if (*line == 'd') {
+            int a = dbg_parse_addr(line + 1), i;
+            for (i = 0; i < g_dbg.nbp; i++)
+                if (g_dbg.bp[i] == a) {
+                    g_dbg.bp[i] = g_dbg.bp[--g_dbg.nbp];
+                    break;
+                }
+            continue;
+        }
+        if (*line == 'q') {
+            v->halted = 1;
+            v->exit_code = 125;
+            g_dbg.halt = 1;
+            return;
+        }
+        if (*line == 'h' || *line == '?') {
+            fprintf(stderr, "[dbg] c=continue s[n]=step r=regs p=pc m addr len "
+                            "b addr d addr q=quit\n");
+            continue;
+        }
+    }
+}
+
+static void dbg_init(void)
+{
+    const char *e = getenv("TRV_DBG");
+    const char *ba = getenv("TRV_BREAK_AT");
+    const char *bp = getenv("TRV_BREAK_PC");
+    const char *sa = getenv("TRV_STOP_AT");
+    const char *cmds = getenv("TRV_DBG_CMDS");
+    g_dbg.break_at = -1;
+    g_dbg.stop_at = -1;
+    g_dbg.steps_left = -1;
+    if (e && *e && *e != '0') g_dbg.on = 1;
+    if (ba && *ba) { g_dbg.break_at = atol(ba); g_dbg.on = 1; }
+    if (sa && *sa) { g_dbg.stop_at = atol(sa); g_dbg.on = 1; }
+    if (bp && *bp) {
+        char *tmp = strdup(bp), *tok, *save = NULL;
+        for (tok = strtok_r(tmp, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
+            int a = dbg_parse_addr(tok);
+            if (a >= 0 && g_dbg.nbp < (int)(sizeof g_dbg.bp / sizeof g_dbg.bp[0]))
+                g_dbg.bp[g_dbg.nbp++] = a;
+        }
+        free(tmp);
+        g_dbg.on = 1;
+    }
+    if (cmds && *cmds) { g_dbg.script = strdup(cmds); g_dbg.on = 1; }
+}
+
+static void dbg_tick(VM *v, Inst *in, int oldpc)
+{
+    int i;
+    if (!g_dbg.on || g_dbg.halt) return;
+    if (g_dbg.stop_at >= 0 && v->steps == g_dbg.stop_at) {
+        g_dbg.stop_at = -1;
+        fprintf(stderr, "[dbg] SIGSTOP at steps=%ld pc=%d (attach lldb -p %d)\n",
+                v->steps, oldpc, (int)getpid());
+        fflush(stderr);
+        raise(SIGSTOP);
+    }
+    if (g_dbg.break_at >= 0 && v->steps == g_dbg.break_at) {
+        g_dbg.break_at = -1;
+        dbg_prompt(v, in, oldpc);
+        return;
+    }
+    for (i = 0; i < g_dbg.nbp; i++)
+        if (g_dbg.bp[i] == oldpc) {
+            dbg_prompt(v, in, oldpc);
+            return;
+        }
+    if (g_dbg.steps_left > 0 && --g_dbg.steps_left == 0)
+        dbg_prompt(v, in, oldpc);
+}
+
+#define DBG_TICK(v, in, pc) do { \
+    if (__builtin_expect(g_dbg.on, 0)) dbg_tick((v), (in), (pc)); \
+} while (0)
+
 /* ---------------- 可选执行直方图（TRV_PROFILE） ----------------
  * 只在 -DTRV_PROFILE 构建中生效；生产 VM 不编译这些计数，热路径零改动。
  * 采集：op 计数（可 1/N 采样）、PC 直方图（1/4096 采样）、
@@ -1555,7 +1742,7 @@ static void vm_run_cg(VM *v, long max_steps){
     a=s(v->reg[rs1]); b=s(v->reg[rs2]);
     goto *dispatch[in->op];
 
-#define NEXT() do { TRI_PROF_TICK(v,in); v->reg[0]=0; v->steps++; \
+#define NEXT() do { DBG_TICK(v,in,oldpc); if (__builtin_expect(v->halted,0)) goto L_DONE; TRI_PROF_TICK(v,in); v->reg[0]=0; v->steps++; \
     vm_tick(v); \
     if(__builtin_expect(v->irq_timer&&(v->csr[CSR_MSTATUS]&MSTATUS_MIE),0)){ \
         v->irq_timer=0; take_trap(v,((__uint128_t)1<<63)|CAUSE_MTIMER_LO,0,v->pc_); \
@@ -1885,7 +2072,7 @@ static void usage(const char *p){fprintf(stderr,"用法: %s [-n 次数] [-t 线�
     "  -o  运行后把该 tryte 地址的 8-tryte word 以 9 字节写到 stdout\n"
     "  --  之后的参数作为 guest 程序的 argv（argv[0]=.trv 路径）\n",p);}
 int main(int argc,char**argv){
-    init_consts();init_trit_tab();
+    init_consts();init_trit_tab();dbg_init();
     int repeat=1,nthreads=0,argi=1,shared=0,amp_mode=0,outaddr=-1;
     long max_steps=50000000;
     while(argi<argc&&argv[argi][0]=='-'){

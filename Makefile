@@ -4,7 +4,6 @@
 
 SHELL := /bin/sh
 PY ?= python3
-DRIVER := $(PY) tools/selfhost_build.py
 BUILD := ./build_selfhost.sh
 
 VM ?= vm/bin/trirv_vm
@@ -58,7 +57,7 @@ fixedpoint: stage3
 
 watch:
 	@test -n "$(PID)" || { echo "usage: make watch PID=<vm-pid>"; exit 2; }
-	@$(DRIVER) --watch-pid $(PID)
+	@$(BUILD) --watch-pid $(PID)
 
 native-selfhost:
 	@./build_native_selfhost.sh

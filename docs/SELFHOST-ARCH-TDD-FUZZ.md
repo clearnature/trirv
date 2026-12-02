@@ -101,10 +101,11 @@ VM         ──执行──→ 每个阶段
 
 - `tools/selfhost_manifest.json`：构建 flags、源文件顺序、VM、步数上限、
   stage 列表、期望 SHA、测试矩阵。
-- `tools/selfhost_build.py`：manifest-driven 构建/比较/版本检查；内置逐文件
-  进度监控（lsof//proc，18 个 watch 条目：tcc.c 内部 core + 7 库）。
-- `Makefile` / `build_selfhost.sh`：唯一入口（`stage1/stage2/stage3/
-  compare12/fixedpoint/check`），不手写 flags；`--check` fail-fast。
+- `build_selfhost.sh`（POSIX sh + jq）：manifest-driven 构建/比较/版本检查；
+  精确输入产物缓存（`tmp/selfhost_cache/`）；内置 `lsof` 逐文件进度/built-in
+  watch；不手写 flags。
+- `Makefile`：唯一入口（`stage1/stage2/stage3/compare12/fixedpoint/check`），
+  只负责路径与 stage 顺序；`--check` fail-fast。构建路径不依赖 Python。
 - `tests/`：套件注册表 + 数据表（边界常量、ABI 组合、fuzz seed）。
 
 原则：新增一个 stage/语料只改 JSON，不改 Python 控制流；所有
@@ -279,3 +280,18 @@ NOPRUN 是运行时优化，不改变编译器输出，因此不改变固定点�
   全量 `stage1v` 另行验证。
 - Host JAL 变体：`zero + JAL` 与默认 host 都产出 `2648b2c4…`，
   说明 q 失败是 guest 侧确定性 codegen 分歧，不是 host seed 随机。
+
+### 7.6 Guest 级调试器（vm/trirv_vm.c）
+
+默认零开销（`NEXT` 只多一个 predictable 分支）；按环境变量激活：
+
+- `TRV_BREAK_AT=<steps>`：到指定架构步数停机；
+- `TRV_BREAK_PC=<tryte>[,<tryte>...]`：到 guest PC（tryte 地址）停机；
+- `TRV_DBG=1` + `/dev/tty`：交互命令；
+- `TRV_DBG_CMDS="r;s 10;m 262144 32;c"`：脚本命令，不占 guest stdin；
+- `TRV_STOP_AT=<steps>`：到点 `SIGSTOP`，可用 `lldb -p <pid>` attach 检查后
+  `SIGCONT`。
+
+命令：`c` 继续、`s [n]` 单步、`r` 寄存器、`p` PC/steps、`m addr len`
+内存 tryte、`b addr` / `d addr` 断点、`q` 退出。调试构建仍可
+`-DTRIRV_NOPRUN -DTRIRV_LOADFAST -DTRIRV_ARITHFAST`，与生产 VM 语义一致。

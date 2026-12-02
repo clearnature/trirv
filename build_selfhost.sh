@@ -28,6 +28,7 @@ NO_CACHE=0
 MODE=build
 CMP_A=
 CMP_B=
+WATCH_PID=
 
 usage() {
     sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
@@ -42,7 +43,7 @@ if [ $# -gt 0 ]; then
             exec make -s "$1" ;;
         watch)
             [ $# -ge 2 ] || die "watch needs a PID"
-            exec python3 tools/selfhost_build.py --watch-pid "$2" ;;
+            exec "$0" --watch-pid "$2" ;;
     esac
 fi
 
@@ -57,6 +58,7 @@ while [ $# -gt 0 ]; do
         --no-cache) NO_CACHE=1 ;;
         --check)    MODE=check ;;
         --version)  MODE=version ;;
+        --watch-pid) shift; [ $# -gt 0 ] || die "--watch-pid needs a value"; MODE=watch; WATCH_PID=$1 ;;
         --compare)  shift; [ $# -ge 2 ] || die "--compare needs A B"; MODE=compare; CMP_A=$1; CMP_B=$2; shift ;;
         -h|--help)  usage; exit 0 ;;
         *)          die "unknown argument: $1" ;;
@@ -74,6 +76,22 @@ SOURCES=$(jq -r '.build.sources[]' "$MANIFEST")
 [ -n "$PROGRESS" ] || PROGRESS=$(jq -r '.build.progress_sec // 0' "$MANIFEST")
 [ -n "$VM" ] || VM=$(jq -r '.build.vm' "$MANIFEST")
 case $VM in /*) ;; *) VM="$ROOT/$VM" ;; esac
+
+if [ "$MODE" = watch ]; then
+    [ -n "$WATCH_PID" ] || die "--watch-pid needs a PID"
+    last=
+    while kill -0 "$WATCH_PID" 2>/dev/null; do
+        cur=$(lsof -p "$WATCH_PID" 2>/dev/null | awk -v root="$ROOT/" \
+              '$NF ~ /\.c$/ {print $NF}' | sed "s#^$ROOT/##" | tail -1)
+        if [ -n "$cur" ] && [ "$cur" != "$last" ]; then
+            echo "[watch] file $cur" >&2
+            last=$cur
+        fi
+        sleep 2
+    done
+    exit 0
+fi
+
 [ -n "$COMPILER" ] || die "--compiler is required"
 case $COMPILER in /*) ;; *) COMPILER="$ROOT/$COMPILER" ;; esac
 [ -f "$COMPILER" ] || die "compiler not found: $COMPILER"

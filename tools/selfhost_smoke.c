@@ -1,2 +1,2 @@
-/* driver smoke: canonical selfhost_build.py path/args check */
+/* driver smoke: canonical build_selfhost.sh path/args check */
 int main(void) { return 7; }
