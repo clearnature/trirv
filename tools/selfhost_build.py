@@ -15,6 +15,9 @@
 import argparse
 import hashlib
 import json
+import re
+import threading
+import time
 import os
 import subprocess
 import sys
@@ -44,6 +47,21 @@ SOURCES = [
     "cpp/c/port_tcc/syscall_shim.c",
 ]
 
+# tcc.c ONE_SOURCE 内部按 include 顺序（用于逐文件进度显示）
+CORE_WATCH = [
+    "tinycc/tcc.c", "tinycc/libtcc.c",
+    "tinycc/tccpp.c", "tinycc/tccgen.c", "tinycc/tccdbg.c",
+    "tinycc/tccasm.c", "tinycc/tccelf.c", "tinycc/tccrun.c",
+    "tinycc/tri-gen.c", "tinycc/tri-link.c", "tinycc/tcctools.c",
+]
+
+def watch_list(sources):
+    out = list(CORE_WATCH)
+    for p in sources:
+        if p not in out:
+            out.append(p)
+    return out
+
 
 def sha256(path):
     h = hashlib.sha256()
@@ -51,6 +69,66 @@ def sha256(path):
         for chunk in iter(lambda: fp.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def _open_source(pid, sources):
+    """Return (index, source) currently open by pid, or None."""
+    names = set()
+    try:
+        if os.path.exists(f"/proc/{pid}/fd"):
+            for fd in os.listdir(f"/proc/{pid}/fd"):
+                try:
+                    names.add(os.path.realpath(os.readlink(f"/proc/{pid}/fd/{fd}")))
+                except OSError:
+                    pass
+        else:
+            r = subprocess.run(["lsof", "-p", str(pid), "-F", "n"],
+                               capture_output=True, text=True, timeout=10)
+            for line in r.stdout.splitlines():
+                if line.startswith("n"):
+                    names.add(os.path.realpath(line[1:]))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    best = None
+    for i, src in enumerate(sources):
+        if os.path.realpath(os.path.join(ROOT, src)) in names:
+            best = (i, src)
+    return best
+
+
+def _watch(pid, sources, stop, out=sys.stderr, interval=3.0, state=None):
+    last = None
+    t0 = time.time()
+    while not stop.is_set():
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            print("[build] process gone", file=out, flush=True)
+            break
+        except PermissionError:
+            pass
+        cur = _open_source(pid, sources)
+        if cur != last:
+            steps = (state or {}).get("steps", 0)
+            extra = f" steps={steps}" if steps else ""
+            if cur is None:
+                msg = "[build] file --/-- (between files/link)" + extra
+            else:
+                i, src = cur
+                msg = f"[build] file {i+1}/{len(sources)} {src} t={time.time()-t0:.1f}s{extra}"
+            print(msg, file=out, flush=True)
+            last = cur
+        if stop.wait(interval):
+            break
+
+
+def _pump(stream, state):
+    for line in stream:
+        sys.stderr.write(line)
+        sys.stderr.flush()
+        m = re.search(r"\[progress\] steps=(\d+)", line)
+        if m:
+            state["steps"] = int(m.group(1))
 
 
 def vm_run(vm, prog, guest_args, steps, progress, timeout=None):
@@ -63,16 +141,51 @@ def vm_run(vm, prog, guest_args, steps, progress, timeout=None):
     return subprocess.run(cmd, cwd=ROOT, env=env, timeout=timeout)
 
 
+def preflight(compiler, vm, flags, sources):
+    if not os.path.exists(compiler):
+        sys.exit(f"compiler not found: {compiler}")
+    if not os.path.exists(vm):
+        sys.exit(f"vm not found: {vm}")
+    missing = [p for p in sources if not os.path.exists(os.path.join(ROOT, p))]
+    if missing:
+        sys.exit("missing sources: " + ", ".join(missing))
+    # -I 目录也预检，避免长跑最后才报 include 失败
+    for i, f in enumerate(flags[:-1]):
+        if f == "-I":
+            d = flags[i + 1]
+            if not os.path.isdir(os.path.join(ROOT, d)):
+                sys.exit(f"missing include dir: {d}")
+
+
 def build(args, flags, sources):
     compiler = os.path.abspath(args.compiler)
     out = os.path.abspath(args.out)
-    if not os.path.exists(compiler):
-        sys.exit(f"compiler not found: {compiler}")
+    vm = os.path.abspath(args.vm)
+    preflight(compiler, vm, flags, sources)
     guest = flags + sources + ["-o", out]
-    r = vm_run(os.path.abspath(args.vm), compiler, guest,
-               args.steps, args.progress)
-    if r.returncode != 0 or not os.path.exists(out):
-        sys.exit(f"build failed rc={r.returncode} out={args.out}")
+    cmd = [vm, "-m", str(args.steps), compiler, "--"] + guest
+    env = dict(os.environ)
+    if args.progress:
+        env["TRV_PROGRESS_SEC"] = str(args.progress)
+    wlist = watch_list(sources)
+    print(f"[build] start {len(sources)} sources ({len(wlist)} watch entries) -> {out}", flush=True)
+    proc = subprocess.Popen(cmd, cwd=ROOT, env=env,
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT,
+                            text=True, bufsize=1)
+    state = {"steps": 0}
+    stop = threading.Event()
+    wp = threading.Thread(target=_watch, args=(proc.pid, wlist, stop,
+                                              sys.stderr, 3.0, state),
+                          daemon=True)
+    rp = threading.Thread(target=_pump, args=(proc.stdout, state),
+                          daemon=True)
+    wp.start(); rp.start()
+    rc = proc.wait()
+    stop.set()
+    rp.join(timeout=2)
+    if rc != 0 or not os.path.exists(out):
+        sys.exit(f"build failed rc={rc} out={args.out}")
     print(f"built {args.out} size={os.path.getsize(out)} sha256={sha256(out)}")
     return 0
 
@@ -81,6 +194,8 @@ def version(args):
     compiler = os.path.abspath(args.compiler)
     if not os.path.exists(compiler):
         sys.exit(f"compiler not found: {compiler}")
+    if not os.path.exists(os.path.abspath(args.vm)):
+        sys.exit(f"vm not found: {args.vm}")
     r = vm_run(os.path.abspath(args.vm), compiler, ["--version"],
                args.steps, 0, timeout=120)
     print(f"version rc={r.returncode}")
@@ -108,6 +223,8 @@ def main():
     ap.add_argument("--steps", type=int, default=None)
     ap.add_argument("--progress", type=int, default=None)
     ap.add_argument("--version", action="store_true")
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--watch-pid", type=int)
     ap.add_argument("--compare", nargs=2, metavar=("A", "B"))
     args = ap.parse_args()
     data = {}
@@ -126,6 +243,21 @@ def main():
         if not os.path.isabs(args.vm):
             args.vm = os.path.join(ROOT, args.vm)
 
+    if args.watch_pid:
+        wlist = watch_list(sources)
+        print(f"[watch] pid={args.watch_pid} watch={len(wlist)}", flush=True)
+        stop = threading.Event()
+        try:
+            _watch(args.watch_pid, wlist, stop, interval=2.0)
+        except KeyboardInterrupt:
+            pass
+        return 0
+    if args.check:
+        preflight(os.path.abspath(args.compiler or ""),
+                  os.path.abspath(args.vm),
+                  flags, sources)
+        print("preflight: ok")
+        return 0
     if args.compare:
         return compare(args)
     if args.version:

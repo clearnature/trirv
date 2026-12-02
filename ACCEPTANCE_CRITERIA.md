@@ -32,7 +32,7 @@ TriRV C 工具链与 guest 运行时。
 
 | 验收项 | 量化判据 | 证据 |
 |---|---|---|
-| 构建协议冻结 | 唯一入口 `build_selfhost.sh`（或等价脚本）锁定参数、运行时库清单、宏定义、链接顺序；构建期零源码修改 | 脚本 + 哈希清单入库 |
+| 构建协议冻结 | 唯一入口 **`build_selfhost.sh` / `make stage2`** 锁定参数、运行时库清单、宏定义、链接顺序；flags/源顺序只来自 `tools/selfhost_manifest.json`，禁止手写；构建期零源码修改 | 脚本 + manifest + 哈希清单入库 |
 | Guest 代际不动点 | `stage1n → stage2n → stage3n` 全链 exit 0，且 `SHA256(stage2n) == SHA256(stage3n)` | 两代产物 SHA-256 日志 |
 | 双跑绝对确定性 | 两个独立干净目录、同命令从 `stage1n` 构建 `stage2n_a/b`，SHA 相同 | 排除时间戳/随机堆地址/未清零填充 |
 | 分段差异归因 | `stage2n vs stage3n` 全段差异 0；`nc_v9 vs stage1n`、`stage1n vs stage2n` 每处差异映射到已记录表示边界（如 host binary128 vs TF45 的 1-ULP 字面量舍入） | 结构化 diff 报告，零未知差异 |

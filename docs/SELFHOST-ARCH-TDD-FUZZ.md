@@ -101,7 +101,10 @@ VM         ──执行──→ 每个阶段
 
 - `tools/selfhost_manifest.json`：构建 flags、源文件顺序、VM、步数上限、
   stage 列表、期望 SHA、测试矩阵。
-- `tools/selfhost_build.py`：manifest-driven 构建/比较/版本检查。
+- `tools/selfhost_build.py`：manifest-driven 构建/比较/版本检查；内置逐文件
+  进度监控（lsof//proc，18 个 watch 条目：tcc.c 内部 core + 7 库）。
+- `Makefile` / `build_selfhost.sh`：唯一入口（`stage1/stage2/stage3/
+  compare12/fixedpoint/check`），不手写 flags；`--check` fail-fast。
 - `tests/`：套件注册表 + 数据表（边界常量、ABI 组合、fuzz seed）。
 
 原则：新增一个 stage/语料只改 JSON，不改 Python 控制流；所有

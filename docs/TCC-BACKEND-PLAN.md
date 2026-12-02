@@ -711,3 +711,28 @@ x86_64 SysV 80-bit（64 bit）与 Windows 64-bit（53 bit）会截断。
 回归：bin_runtime 816/816、binint 31/31、tri_tcc 376/0、full gate
 132 PASS + 1 XFAIL / 0 FAIL（162.7s）。优化后的 nc_v10 正在跑
 stage1o；预计自举墙钟 ~25–35 分钟。
+
+### 9.5 stage1o 结果与“半验收”状态（2026-12-02）
+
+stage1o（nc_v10 自编译）完成：
+
+- 365,939,201,464 步，3705.1 s（61.75 min），98.77 MIPS，exit 0；
+- 714,644 B；`--version` 正常；
+- vs nc_v10：**code 段完全一致**（170,227 条指令逐字节相同），
+  rodata 42 字节差异（宿主 seeds vs guest 自产常量边界）；
+- 冒烟：farith exit 7；flits（2^63/2^64/2^96/ln3/2^32）exit 0；
+  产物 code 一致、data 有常量级差异。
+
+**验收状态：未通过七域验收，仅完成“构建+冒烟”。**
+
+| 域 | stage1o 状态 |
+|---|---|
+| 1 固定点/确定性 | ❌ stage2o/stage3o 未比；双跑全量未做；42B rodata 未逐字节归因 |
+| 2 三向差分 | ⚠️ 133 套门禁绿（1 XFAIL）；第三方 C99 语料未引入 |
+| 3 运行时语义矩阵 | ⚠️ float/ABI 组件绿；setjmp/va_list/malloc 深层压力未系统化 |
+| 4 Multi-TU/链接 | ❌ ET_REL/greloc/多对象链接未实现 |
+| 5 ABI/ADR-40 | ⚠️ ABI/binint 测试绿；TRV_AUDIT_CANONICAL/trirv_native 未实现 |
+| 6 workaround/宿主守卫 | ⚠️ workaround 已移除；LDBL_MANT_DIG 守卫未加 |
+| 7 分层门禁 | ⚠️ full gate 绿；Mini-Selfhost/固定点门禁未固化 |
+
+stage1o 是**候选固定点**，不是已验收产物；stage2o 正在运行。

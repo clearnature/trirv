@@ -1,0 +1,56 @@
+# TriRV self-host canonical build entry (manifest-driven).
+# 所有 flags / 源文件顺序 / 库清单来自 tools/selfhost_manifest.json；
+# 本文件只定义 stage 路径与入口，不允许在这里手写编译参数。
+
+SHELL := /bin/sh
+PY ?= python3
+DRIVER := $(PY) tools/selfhost_build.py
+
+VM ?= vm/bin/trirv_vm
+FASTVM ?= tmp/probe/trirv_vm_fast
+SEED ?= tmp/probe/nc_v10.trv
+STAGE1 ?= tmp/probe/stage1o.trv
+STAGE2 ?= tmp/probe/stage2o.trv
+STAGE3 ?= tmp/probe/stage3o.trv
+
+.PHONY: help manifest-check check stage1 stage2 stage3 compare12 fixedpoint watch gate
+
+help:
+	@echo "make manifest-check   validate tools/selfhost_manifest.json + source paths"
+	@echo "make check            preflight compiler/VM/sources/includes"
+	@echo "make stage1           SEED -> STAGE1"
+	@echo "make stage2           STAGE1 -> STAGE2"
+	@echo "make stage3           STAGE2 -> STAGE3"
+	@echo "make compare12        STAGE1 vs STAGE2 segment diff"
+	@echo "make fixedpoint       STAGE2 vs STAGE3 byte compare"
+	@echo "make watch PID=...    live per-file progress watcher"
+	@echo "make gate             full test gate"
+
+manifest-check:
+	@$(PY) -m json.tool tools/selfhost_manifest.json >/dev/null
+	@$(DRIVER) --compiler $(SEED) --vm $(VM) --check
+
+check:
+	@$(DRIVER) --compiler $(SEED) --vm $(VM) --check
+
+stage1:
+	@$(DRIVER) --compiler $(SEED) --out $(STAGE1) --vm $(FASTVM)
+
+stage2:
+	@$(DRIVER) --compiler $(STAGE1) --out $(STAGE2) --vm $(FASTVM)
+
+stage3: stage2
+	@$(DRIVER) --compiler $(STAGE2) --out $(STAGE3) --vm $(FASTVM)
+
+compare12:
+	@$(PY) tools/selfhost_diff.py $(STAGE1) $(STAGE2)
+
+fixedpoint: stage3
+	@$(DRIVER) --compare $(STAGE2) $(STAGE3)
+
+watch:
+	@test -n "$(PID)" || { echo "usage: make watch PID=<vm-pid>"; exit 2; }
+	@$(DRIVER) --watch-pid $(PID)
+
+gate:
+	@$(PY) tests/run_all_tests.py
