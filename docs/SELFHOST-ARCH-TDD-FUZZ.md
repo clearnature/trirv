@@ -61,6 +61,9 @@ host clang/gcc
             → stage2p   ← 已锁：stage1p ≡ stage2p
                → stage3p   ← 已锁：stage2p ≡ stage3p（双跑确定性）
 判据：stage1p ≡ stage2p ≡ stage3p（字节级，SHA `7e2803e3…`）。
+W 链（TF45 raw 修复 + 新 VM）：nc_v15 → stage1w → stage2w → stage3w，
+三代 SHA `2c32ac40…` / 712,832 B；stage1w 363,600,812,766 步，
+stage2w/3w 363,600,812,765 步（差 1 是 VM 引擎收尾计数，产物逐字节相同）。
 历史 O 链 stage1o→stage2o 因 rodata 203 B + farith exit 1 已撤销。
 ```
 
@@ -82,8 +85,11 @@ tcc.c (ONE_SOURCE, 单 TU，含 tccpp/tccgen/...)
   tccpp.c / tccgen.c / tccdbg.c / tccasm.c / tccelf.c / tccrun.c /
   tri-gen.c / tri-link.c
 
-当前阻塞：tri-tcc `-c` 不可用（tri_build_image 要求 main/解析符号）、
-greloc 为桩、ET_REL 无普通符号/重定位 → 无法把并行产物链接起来。
+P2（2026-12-03）：`tri-tcc -c -o X.trvo` 现在输出 TRVOBJ 可重定位目标
+（不需要 main；text/rodata/data/bss + 符号表 + JAL/LUI 补丁 + .rela），
+`trirv-tcc -o prog.trv a.trvo b.trvo` 由 `tri_link_driver` 统一布局/解析/
+回填。`.o` 仍保留既有 ELF ET_REL 检查产物。TCC 侧 `greloc` 桩未变
+（TRVOBJ 不走 ELF 重定位表），Multi-TU 并行构建脚本尚待接入。
 ```
 
 ### 3.3 数据/控制依赖
@@ -355,5 +361,25 @@ clock/RNG/中断状态，以及 **guest 打开文件表**（路径/flags/偏移�
 快照（含 64MB guest 内存、寄存器、堆栈、fd 表）**逐字节一致**，
 pc=626880/sp=266131；flits 2.166B 步产物/SHA 也一致。
 
-状态：源码已集成，**待 stage2w 全量自举复验**；不在固定点验收前
-宣称完成。
+状态：源码已集成。stage2w（173.68 MIPS/2093.6s）与 stage3w
+（166.43 MIPS/2184.7s，独立副本）产物均与 stage1w 逐字节相同；
+5B 前缀快照逐字节一致。P3 两项在本轮 W 链上验收。
+
+### 7.9 P2 TRVOBJ 多 TU 链接（2026-12-03）
+
+对象格式（文本字节恒 0..242，guest 1-tryte char 可直读）：
+
+```
+TRVOBJ1
+u32×6 数字编码：version / nwords / text words / rolen / data / bss / ...
+SYMS: bind, sec(0 undef/1 text/2 ro/3 data/4 bss/5 common), value, size, name
+PATCHES: text_off, kind(JAL/LUI), symid, addend, rd
+RELOCS: sec, off, symid, addend, type
+TRVE
+```
+
+链接器：14 槽前置块 + 对象 text；rodata/data/bss 按 9 tryte 对齐；
+全局强符号重复/未定义报错；local 按对象 id 解析（同名 static 不串）。
+已验证 host 21 项套件；guest（nc_v23/stage1x）三 TU 含 binint 运行库
+exit 8/42。**P2 固定点链（nc_v23→stage1x→stage2x）进行中**。
+

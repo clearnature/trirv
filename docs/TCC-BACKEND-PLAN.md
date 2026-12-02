@@ -808,3 +808,28 @@ manifest `build.seed_build.host_cflags`）。
 SHA 仍为 `7e2803e3…`，smoke 6/6。相对 p 基线下降 **30.8%**，
 相对 stage1s 再降 13.5%。`MUL`/`DIVU`/`REMU` 的 64-bit 快路径依据：
 farith 命中 85.4% / 99.998% / 98.82%，TCC 前 15B 步 75.5% / 99.998% / 97.95%。
+
+### 9.7 P2：TRVOBJ 目标文件与多 TU 链接（2026-12-03，自举链待复验）
+
+`-c -o X.trvo` 现在输出 **TRVOBJ** 可重定位目标（不再要求 main）：
+
+- text words（不含 `_start`/`__tri_syscall` 前置块）、rodata/data、bss/common 大小；
+- 对象符号表（local/global/weak/UNDEF，section 相对偏移）；
+- `TRI_PATCHES`（JAL/LUI 符号、加数、rd）；
+- `.rela.rodata`/`.rela.data` 数据重定位记录；
+- 所有 u32 字段用 **6 个 base-243 数字**（30 trit）编码，文件字节恒 0..242；
+  guest 1-tryte char 与文本 `fgetc` 可直读，不依赖 write8/read8 二进制通道。
+
+链接模式：`trirv-tcc -o prog.trv a.trvo b.trvo`（`tri_link_driver`，在
+tcc 驱动之前拦截）。链接器布局 14 槽前置块 + 各对象 text，rodata/data/bss
+按 9 tryte 对齐；全局强符号重复/未定义引用诚实报错；local 符号按对象 id
+解析，同名 static 不串。host 与 guest（nc_v23 种子）均验证：
+
+- 2 TU 函数调用 exit 42；
+- data/rodata/全局指针 + static 同名 exit 8；
+- 未定义/重复强符号 link exit 1；
+- `tests/trirv_tcc_multi_tu.py` 18/18。
+
+**状态：功能已通，尚未完成 P2 源码的三代固定点链**；不能据此宣称
+自举多 TU 已完成。下一步：nc_v23→stage1x/stage2x 固定点 + 多 TU 并行构建。
+

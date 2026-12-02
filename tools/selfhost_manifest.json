@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-02",
+  "updated": "2026-12-03",
   "build": {
     "vm": "vm/bin/trirv_vm",
     "fast_vm": "tmp/probe/trirv_vm_fast",
@@ -42,15 +42,15 @@
     ],
     "seed_build": {
       "host_compiler": "tinycc/trirv-tcc",
-      "output": "tmp/probe/nc_v15.trv",
-      "name": "nc_v15",
-      "size": 712832,
-      "sha256": "eac16d72ac6cf3f2c1b9f4fed195aba48c445a508cf20d38ec77fb0a48ac6d02",
+      "output": "tmp/probe/nc_v23.trv",
+      "name": "nc_v23",
+      "size": 740285,
+      "sha256": "8f6d3ad158d55349aee2ac48b9032f072257538643a6e8aaf8f4b08102b507dd",
       "env": {
         "TRV_BINARY_INT": "1"
       },
       "host_cflags": "-O1 -g -ftrivial-auto-var-init=zero",
-      "note": "host tri-tcc 构建 guest seed 时必须 TRV_BINARY_INT=1；TRV_BINARY_CHAR 必须未设置。host tri-tcc 的 decl_initializer 存在未初始化栈局部读取（-ftrivial-auto-var-init=pattern 下在 tccgen.c:10599 崩溃），因此宿主构建建议加 -ftrivial-auto-var-init=zero；该口径逐字节复现 nc_v15（712,832 B / eac16d72…；TF45 raw 9-tryte Horner 修复）。"
+      "note": "host tri-tcc 构建 guest seed 时必须 TRV_BINARY_INT=1；TRV_BINARY_CHAR 必须未设置。host tri-tcc 的 decl_initializer 存在未初始化栈局部读取（-ftrivial-auto-var-init=pattern 下在 tccgen.c:10599 崩溃），因此宿主构建建议加 -ftrivial-auto-var-init=zero；该口径逐字节复现当前种子 nc_v23（740,285 B / 8f6d3a…；TF45 raw 修复 + P2 TRVOBJ）。"
     }
   },
   "stages": [
@@ -81,6 +81,50 @@
       "built_by": "host tri-tcc + guest TF45 raw 9-tryte Horner fix",
       "size": 712832,
       "sha256": "eac16d72ac6cf3f2c1b9f4fed195aba48c445a508cf20d38ec77fb0a48ac6d02"
+    },
+    {
+      "name": "nc_v23",
+      "kind": "seed",
+      "built_by": "host tri-tcc + P2 TRVOBJ/多 TU 链接",
+      "size": 740285,
+      "sha256": "8f6d3ad158d55349aee2ac48b9032f072257538643a6e8aaf8f4b08102b507dd"
+    },
+    {
+      "name": "stage1x",
+      "kind": "guest",
+      "built_by": "nc_v23",
+      "size": 740285,
+      "sha256": "25d5bc1cae0ce33c6c1161192f5ab779507e4cdeda633ce383b6124b7d7753ee",
+      "status": "fixed-point",
+      "steps": 379570176120,
+      "seconds": 2274.7,
+      "mips": 166.86,
+      "smoke": {
+        "version": "ok",
+        "farith_exit": 7,
+        "flits_exit": 0,
+        "abi": {"a9": 45, "a12": 78, "sret": 34, "va10": 55},
+        "deterministic_corpus": ["farith", "flits"]
+      },
+      "note": "stage1x 自产 main/a/bin 三个 .trvo 并链接运行 exit 42"
+    },
+    {
+      "name": "stage2x",
+      "kind": "guest",
+      "built_by": "stage1x",
+      "size": 740285,
+      "sha256": "25d5bc1cae0ce33c6c1161192f5ab779507e4cdeda633ce383b6124b7d7753ee",
+      "status": "fixed-point",
+      "steps": 379570176120,
+      "seconds": 2225.2,
+      "mips": 170.58,
+      "smoke": {
+        "version": "ok",
+        "farith_exit": 7,
+        "flits_exit": 0,
+        "abi": {"a9": 45, "a12": 78, "sret": 34, "va10": 55},
+        "deterministic_corpus": ["farith", "flits"]
+      }
     },
     {
       "name": "stage1w",
@@ -131,6 +175,18 @@
           "flits"
         ]
       }
+    },
+    {
+      "name": "stage3w",
+      "kind": "guest",
+      "built_by": "stage2w",
+      "size": 712832,
+      "sha256": "2c32ac40ccdc45421221411e0aab1dc7a9c2ae65e9a9c52e3061c7b8b282a5c5",
+      "status": "fixed-point",
+      "steps": 363600812765,
+      "seconds": 2184.7,
+      "mips": 166.43,
+      "note": "独立工作副本 tmp/stage3run；与 stage2w 逐字节一致"
     },
     {
       "name": "stage1o",
@@ -244,13 +300,17 @@
   ],
   "acceptance": {
     "fixed_point": [
-      "stage2p",
-      "stage3p"
+      "stage2w",
+      "stage3w"
     ],
     "fixed_point_chain": [
-      "stage1p",
-      "stage2p",
-      "stage3p"
+      "stage1w",
+      "stage2w",
+      "stage3w"
+    ],
+    "p2_fixed_point": [
+      "stage1x",
+      "stage2x"
     ],
     "diagnostic_pairs": [
       [
@@ -264,6 +324,10 @@
       [
         "nc_v11",
         "stage1p"
+      ],
+      [
+        "nc_v15",
+        "stage1w"
       ]
     ],
     "gates": [
@@ -273,6 +337,7 @@
       "tests/trirv_float_e2e.py",
       "tests/trirv_float_vm_cvt.py",
       "tests/trirv_float_libc_e2e.py",
+      "tests/trirv_tcc_multi_tu.py",
       "tests/run_all_tests.py"
     ]
   },
@@ -389,6 +454,16 @@
         "lazy_vs_fetch_snapshot_identical": true
       },
       "note": "延迟 s() 到 handler + 顺序取指快路；不改变 guest 产物。stage2w 与 stage1w SHA 相同。"
+    },
+    "p2_trvobj": {
+      "date": "2026-12-03",
+      "target": "-c -o X.trvo (TRVOBJ) + trirv-tcc -o prog.trv a.trvo b.trvo",
+      "host_suite": "tests/trirv_tcc_multi_tu.py 21/21",
+      "guest": "stage1x 自产 main/a/bin .trvo 链接 exit 42",
+      "stage1x": {"steps": 379570176120, "seconds": 2274.7, "mips": 166.86},
+      "stage2x": {"steps": 379570176120, "seconds": 2225.2, "mips": 170.58},
+      "sha256": "25d5bc1cae0ce33c6c1161192f5ab779507e4cdeda633ce383b6124b7d7753ee",
+      "stage3x": "pending"
     },
     "init_determinism": {
       "host_zero_vs_pattern": "nc_v11 equal, 5/5 runs",

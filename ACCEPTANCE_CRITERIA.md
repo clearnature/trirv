@@ -123,7 +123,7 @@ TriRV C 工具链与 guest 运行时。
 
 ---
 
-## 四、当前状态快照（2026-12-02 15:19，stage1p ≡ stage2p 已锁）
+## 四、当前状态快照（2026-12-03 07:00，W 链 stage1w ≡ stage2w ≡ stage3w 已锁；P2 链复验中）
 
 已具备：
 
@@ -143,6 +143,15 @@ TriRV C 工具链与 guest 运行时。
   `stage1p ≡ stage2p ≡ stage3p` 全部字节相等。
 - `TRV_NO_PREDEFS`/`TRV_MAIN0` 已在主路径移除（仅历史文档提及）。
 - 新 `tri_tf45_raw`（无 libm 依赖）+ 每 TU `tri_lang_mode_reset()`。
+- **W 链（2026-12-03，P1 大浮点 + P3 VM）**：种子 `nc_v15` 712,832 B /
+  `eac16d72…`；`stage1w/stage2w/stage3w` 均 712,832 B / SHA `2c32ac40…`，
+  code/seg0/seg1 0 字节差异。stage1w 363,600,812,766 steps/3607.1s；
+  stage2w 363,600,812,765 steps/2093.6s/173.68 MIPS；stage3w 同 steps/
+  2184.7s/166.43 MIPS（独立副本）。smoke：stage1w/2w 6/6。
+  VM 新快路：farith 137.8→161.3 MIPS（+16.9%）；5B 前缀快照逐字节一致。
+- **P2（TRVOBJ 多 TU）**：`-c -o X.trvo` 目标输出与 `.trvo` 链接模式已实现；
+  host 18 项套件全绿；guest（nc_v23）三 TU 含 binint 运行库 exit 8；
+  nc_v23→stage1x→stage2x 固定点链复验中，**尚未签字**。
 
 未达标（Release Blocker）：
 
@@ -150,8 +159,8 @@ TriRV C 工具链与 guest 运行时。
   其余第三方语料/双跑目录证据未全量归档。
 - 域 2：第三方 C89/C99/C11/C23 目标集语料未引入；三向差分未全量建立。
 - 域 3：`setjmp/va_list/malloc/qsort/深层 include` 压力矩阵未系统化。
-- 域 4：tri-tcc `-c`/多对象链接未打通（`greloc` 桩、`tri_build_image`
-  要求 main）；Multi-TU 并行自举脚本未建。
+- 域 4：TRVOBJ `-c`/多对象链接已打通（host+guest 功能验证）；
+  但 P2 固定点链未复验，Multi-TU 并行自举脚本未建，域 4 仍 WIP。
 - 域 5：`TRV_AUDIT_CANONICAL` 未实现；`trirv_native` 属性未实现。
 - 域 6：`LDBL_MANT_DIG` 守卫未合入（固定点后）。
 - 域 7：Mini-Selfhost 套件未建；全量固定点未归档进门禁。
