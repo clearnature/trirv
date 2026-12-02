@@ -419,6 +419,7 @@ typedef struct {
     char *script;
 } DbgState;
 static DbgState g_dbg;
+static VM *volatile g_dbg_vm;   /* lldb attach 时可 p *g_dbg_vm */
 
 static int dbg_parse_addr(const char *s)
 {
@@ -427,15 +428,27 @@ static int dbg_parse_addr(const char *s)
     return (e && e != s) ? (int)v : -1;
 }
 
+static uint64_t dbg_mem_sig(VM *v)
+{
+    uint64_t h = 1469598103934665603ULL;
+    size_t i;
+    for (i = 0; i < MEMSZ; i++) {
+        h ^= v->mem_ref[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
 static void dbg_dump_regs(VM *v)
 {
     int i;
     fprintf(stderr, "[dbg] pc=%d next=%d steps=%ld sp=%llu ra=%llu\n",
             v->pc_, v->pc_, v->steps,
             (unsigned long long)v->reg[2], (unsigned long long)v->reg[1]);
-    for (i = 0; i < 16; i++)
-        fprintf(stderr, "  x%-2d=%llu%s", i,
-                (unsigned long long)v->reg[i], (i == 15) ? "\n" : "");
+    for (i = 0; i < 32; i++)
+        fprintf(stderr, "%sx%-2d=%llu", (i % 8) ? " " : "  ", i,
+                (unsigned long long)v->reg[i]);
+    fprintf(stderr, "\n");
 }
 
 static void dbg_dump_mem(VM *v, int addr, int len)
@@ -478,6 +491,7 @@ static void dbg_prompt(VM *v, Inst *in, int oldpc)
             oldpc, v->pc_, v->steps, (int)in->op, in->rd, in->rs1, in->rs2,
             (long long)in->imm_s);
     dbg_dump_regs(v);
+    fprintf(stderr, "[dbg] mem_sig=%016llx\n", (unsigned long long)dbg_mem_sig(v));
     for (;;) {
         line = dbg_next_line();
         if (!line) {                 /* 无 tty/脚本：默认继续 */
@@ -565,10 +579,17 @@ static void dbg_tick(VM *v, Inst *in, int oldpc)
 {
     int i;
     if (!g_dbg.on || g_dbg.halt) return;
+    g_dbg_vm = v;
     if (g_dbg.stop_at >= 0 && v->steps == g_dbg.stop_at) {
+        int sp = (int)v->reg[2];
         g_dbg.stop_at = -1;
-        fprintf(stderr, "[dbg] SIGSTOP at steps=%ld pc=%d (attach lldb -p %d)\n",
-                v->steps, oldpc, (int)getpid());
+        fprintf(stderr, "[dbg] SIGSTOP at steps=%ld pc=%d next=%d (lldb -p %d)\n",
+                v->steps, oldpc, v->pc_, (int)getpid());
+        fprintf(stderr, "[dbg] op=%d rd=%d rs1=%d rs2=%d imm=%lld brk=%lld/%lld out=%zu\n",
+                (int)in->op, in->rd, in->rs1, in->rs2, (long long)in->imm_s,
+                (long long)v->brk_ptr, (long long)v->heap_base, v->out_len);
+        dbg_dump_regs(v);
+        dbg_dump_mem(v, sp - 32, 64);
         fflush(stderr);
         raise(SIGSTOP);
     }
@@ -588,6 +609,213 @@ static void dbg_tick(VM *v, Inst *in, int oldpc)
 
 #define DBG_TICK(v, in, pc) do { \
     if (__builtin_expect(g_dbg.on, 0)) dbg_tick((v), (in), (pc)); \
+} while (0)
+
+/* ---------------- VM 快照（TRV_SNAPSHOT_AT / TRV_RESUME） ----------------
+ * 保存 guest 执行状态（寄存器/CSR/64MB 内存/输出/stdin）到磁盘，resume 时
+ * 重新加载同一 TRV 镜像后覆盖状态，从断点继续。共享/AMP 模式拒绝。 */
+#define SNAP_MAGIC 0x545256534e415031ULL  /* "TRVSNP1" */
+typedef struct {
+    uint64_t magic;
+    uint32_t version;
+    uint32_t nprog;
+    uint64_t prog_sig;
+    int64_t steps, exit_code;
+    int32_t pc_, halted, priv, irq_timer, irq_mipi, next_fd;
+    int32_t core_id, packed, slot_hint, lr_valid, shared;
+    uint64_t rng_state, lr_version;
+    __int128_t brk_ptr, heap_base, mmap_ptr, stack_limit;
+    __int128_t clock_sec, clock_nsec, lr_addr;
+    __uint128_t mtimecmp;
+    __uint128_t reg[NREG];
+    __uint128_t freg[32];
+    __uint128_t csr[NCSR];
+    uint64_t out_len, out_cap, stdin_len, stdin_pos;
+} SnapHdr;
+
+static long g_snap_at = -1;
+static const char *g_resume_path = NULL;
+
+static uint64_t prog_sig(VM *v)
+{
+    uint64_t h = 1469598103934665603ULL;
+    int i;
+    for (i = 0; i < v->nprog; i++) {
+        Inst *p = &v->prog[i];
+        uint64_t w[4];
+        w[0] = (uint64_t)p->op | ((uint64_t)p->rd << 8) | ((uint64_t)p->rs1 << 16) |
+               ((uint64_t)p->rs2 << 24) | ((uint64_t)p->funct2 << 32);
+        w[1] = (uint64_t)p->imm_s;
+        w[2] = (uint64_t)(p->imm_s >> 64);
+        w[3] = (uint64_t)p->target;
+        for (int k = 0; k < 4; k++) {
+            h ^= w[k];
+            h *= 1099511628211ULL;
+        }
+    }
+    return h;
+}
+
+static int snap_save(VM *v, const char *path, Inst *in, int oldpc)
+{
+    SnapHdr h;
+    FILE *f;
+    if (v->shared || v->amp) {
+        fprintf(stderr, "[snapshot] shared/AMP mode unsupported\n");
+        return -1;
+    }
+    memset(&h, 0, sizeof h);
+    h.magic = SNAP_MAGIC;
+    h.version = 1;
+    h.nprog = (uint32_t)v->nprog;
+    h.prog_sig = prog_sig(v);
+    h.steps = v->steps;
+    h.exit_code = (int64_t)v->exit_code;
+    h.pc_ = oldpc;                 /* 当前待执行指令，不是已推进的 next */
+    h.halted = v->halted;
+    h.priv = v->priv;
+    h.irq_timer = v->irq_timer;
+    h.irq_mipi = v->irq_mipi;
+    h.next_fd = v->next_fd;
+    h.core_id = v->core_id;
+    h.packed = v->packed;
+    h.slot_hint = v->slot_hint;
+    h.lr_valid = v->lr_valid;
+    h.shared = v->shared;
+    h.rng_state = v->rng_state;
+    h.lr_version = v->lr_version;
+    h.brk_ptr = v->brk_ptr;
+    h.heap_base = v->heap_base;
+    h.mmap_ptr = v->mmap_ptr;
+    h.stack_limit = v->stack_limit;
+    h.clock_sec = v->clock_sec;
+    h.clock_nsec = v->clock_nsec;
+    h.lr_addr = v->lr_addr;
+    h.mtimecmp = v->mtimecmp;
+    memcpy(h.reg, v->reg, sizeof h.reg);
+    memcpy(h.freg, v->freg, sizeof h.freg);
+    memcpy(h.csr, v->csr, sizeof h.csr);
+    h.out_len = v->out_len;
+    h.out_cap = v->out_cap;
+    h.stdin_len = v->stdin_len;
+    h.stdin_pos = v->stdin_pos;
+
+    f = fopen(path, "wb");
+    if (!f) {
+        fprintf(stderr, "[snapshot] cannot write %s\n", path);
+        return -1;
+    }
+    fwrite(&h, sizeof h, 1, f);
+    fwrite(v->mem_ref, 1, MEMSZ, f);
+    if (h.out_len) fwrite(v->output, 1, (size_t)h.out_len, f);
+    if (h.stdin_len) fwrite(v->stdin_data, 1, (size_t)h.stdin_len, f);
+    fclose(f);
+    fprintf(stderr, "[snapshot] saved %s steps=%ld pc=%d op=%d rd=%d rs1=%d rs2=%d imm=%lld sp=%llu ra=%llu\n",
+            path, v->steps, oldpc, in ? (int)in->op : -1,
+            in ? in->rd : -1, in ? in->rs1 : -1, in ? in->rs2 : -1,
+            in ? (long long)in->imm_s : 0,
+            (unsigned long long)v->reg[2], (unsigned long long)v->reg[1]);
+    return 0;
+}
+
+static int snap_load(VM *v, const char *path)
+{
+    SnapHdr h;
+    FILE *f;
+    if (v->shared || v->amp) {
+        fprintf(stderr, "[snapshot] shared/AMP mode unsupported\n");
+        return -1;
+    }
+    f = fopen(path, "rb");
+    if (!f) {
+        fprintf(stderr, "[snapshot] cannot read %s\n", path);
+        return -1;
+    }
+    if (fread(&h, sizeof h, 1, f) != 1 || h.magic != SNAP_MAGIC || h.version != 1 ||
+        h.nprog != (uint32_t)v->nprog || h.prog_sig != prog_sig(v)) {
+        fprintf(stderr, "[snapshot] header/program mismatch: %s\n", path);
+        fclose(f);
+        return -1;
+    }
+    if (fread(v->mem_ref, 1, MEMSZ, f) != MEMSZ) {
+        fprintf(stderr, "[snapshot] truncated memory\n");
+        fclose(f);
+        return -1;
+    }
+    free(v->output);
+    v->output = NULL;
+    v->out_cap = (size_t)h.out_cap;
+    v->out_len = (size_t)h.out_len;
+    if (v->out_cap) v->output = malloc(v->out_cap);
+    if (v->out_len && v->output &&
+        fread(v->output, 1, v->out_len, f) != v->out_len) {
+        fprintf(stderr, "[snapshot] truncated output\n");
+        fclose(f);
+        return -1;
+    }
+    free(v->stdin_data);
+    v->stdin_data = NULL;
+    v->stdin_len = (size_t)h.stdin_len;
+    v->stdin_pos = (size_t)h.stdin_pos;
+    if (v->stdin_len) {
+        v->stdin_data = malloc(v->stdin_len);
+        if (!v->stdin_data || fread(v->stdin_data, 1, v->stdin_len, f) != v->stdin_len) {
+            fprintf(stderr, "[snapshot] truncated stdin\n");
+            fclose(f);
+            return -1;
+        }
+    }
+    fclose(f);
+    v->steps = (long)h.steps;
+    v->exit_code = (__int128_t)h.exit_code;
+    v->pc_ = h.pc_;
+    v->halted = h.halted;
+    v->priv = h.priv;
+    v->irq_timer = h.irq_timer;
+    v->irq_mipi = h.irq_mipi;
+    v->next_fd = h.next_fd;
+    v->core_id = h.core_id;
+    v->packed = h.packed;
+    v->slot_hint = -1;
+    v->lr_valid = h.lr_valid;
+    v->shared = h.shared;
+    v->rng_state = h.rng_state;
+    v->lr_version = h.lr_version;
+    v->brk_ptr = h.brk_ptr;
+    v->heap_base = h.heap_base;
+    v->mmap_ptr = h.mmap_ptr;
+    v->stack_limit = h.stack_limit;
+    v->clock_sec = h.clock_sec;
+    v->clock_nsec = h.clock_nsec;
+    v->lr_addr = h.lr_addr;
+    v->mtimecmp = h.mtimecmp;
+    memcpy(v->reg, h.reg, sizeof v->reg);
+    memcpy(v->freg, h.freg, sizeof v->freg);
+    memcpy(v->csr, h.csr, sizeof v->csr);
+    fprintf(stderr, "[snapshot] resumed %s steps=%ld pc=%d sp=%llu ra=%llu\n",
+            path, v->steps, v->pc_,
+            (unsigned long long)v->reg[2], (unsigned long long)v->reg[1]);
+    return 0;
+}
+
+static void snap_init_env(void)
+{
+    const char *sa = getenv("TRV_SNAPSHOT_AT");
+    const char *so = getenv("TRV_SNAPSHOT_OUT");
+    const char *rs = getenv("TRV_RESUME");
+    (void)so;
+    if (sa && *sa) g_snap_at = atol(sa);
+    if (rs && *rs) g_resume_path = rs;
+}
+
+#define SNAP_TICK(v, in, pc) do { \
+    if (__builtin_expect(g_snap_at >= 0 && (v)->steps == g_snap_at, 0)) { \
+        const char *p = getenv("TRV_SNAPSHOT_OUT"); \
+        snap_save((v), (p && *p) ? p : "tmp/vm_snapshot.bin", (in), (pc)); \
+        (v)->halted = 1; \
+        (v)->exit_code = 124; \
+        g_snap_at = -1; \
+    } \
 } while (0)
 
 /* ---------------- 可选执行直方图（TRV_PROFILE） ----------------
@@ -1737,12 +1965,16 @@ static void vm_run_cg(VM *v, long max_steps){
       v->slot_hint=si+1;
       in=&v->prog[si]; oldpc=v->pc_;
       v->pc_+= v->packed? (v->offs[si+1]-v->offs[si]) : 4; }
+    SNAP_TICK(v,in,oldpc);
+    if (__builtin_expect(v->halted,0)) goto L_DONE;
+    DBG_TICK(v,in,oldpc);
+    if (__builtin_expect(v->halted,0)) goto L_DONE;
     rd=in->rd; rs1=in->rs1<32?in->rs1:0; rs2=in->rs2<32?in->rs2:0;
     imm=in->imm_s; immu=in->imm_u; immraw=in->imm_raw;
     a=s(v->reg[rs1]); b=s(v->reg[rs2]);
     goto *dispatch[in->op];
 
-#define NEXT() do { DBG_TICK(v,in,oldpc); if (__builtin_expect(v->halted,0)) goto L_DONE; TRI_PROF_TICK(v,in); v->reg[0]=0; v->steps++; \
+#define NEXT() do { SNAP_TICK(v,in,oldpc); if (__builtin_expect(v->halted,0)) goto L_DONE; DBG_TICK(v,in,oldpc); if (__builtin_expect(v->halted,0)) goto L_DONE; TRI_PROF_TICK(v,in); v->reg[0]=0; v->steps++; \
     vm_tick(v); \
     if(__builtin_expect(v->irq_timer&&(v->csr[CSR_MSTATUS]&MSTATUS_MIE),0)){ \
         v->irq_timer=0; take_trap(v,((__uint128_t)1<<63)|CAUSE_MTIMER_LO,0,v->pc_); \
@@ -2072,7 +2304,7 @@ static void usage(const char *p){fprintf(stderr,"用法: %s [-n 次数] [-t 线�
     "  -o  运行后把该 tryte 地址的 8-tryte word 以 9 字节写到 stdout\n"
     "  --  之后的参数作为 guest 程序的 argv（argv[0]=.trv 路径）\n",p);}
 int main(int argc,char**argv){
-    init_consts();init_trit_tab();dbg_init();
+    init_consts();init_trit_tab();dbg_init();snap_init_env();
     int repeat=1,nthreads=0,argi=1,shared=0,amp_mode=0,outaddr=-1;
     long max_steps=50000000;
     while(argi<argc&&argv[argi][0]=='-'){
@@ -2131,6 +2363,13 @@ int main(int argc,char**argv){
     uint8_t *shared_mem=shared?calloc(1,MEMSZ):NULL;
     if(shared) memcpy(shared_mem,segmem,MEMSZ);   /* 共享镜像：初始化一次 */
     SharedSync sync={0,0};
+    if (g_resume_path) {
+        if (shared || amp_mode || repeat != 1) {
+            fprintf(stderr, "[snapshot] resume requires single non-shared VM\n");
+            return 1;
+        }
+        repeat = 1;
+    }
     VM *vms=calloc(1,sizeof(VM)*(size_t)repeat);
     {
 #ifdef TRV_PROFILE
@@ -2201,6 +2440,17 @@ int main(int argc,char**argv){
     for(int r=0;r<repeat;r++){
         vm_init_ex(&vms[r],prog,nprog,shared_mem?shared_mem:segmem,stdin_data,stdin_len,shared_mem,&sync,gargc,gargv);
         vm_attach_offs(&vms[r],offs,nprog);
+        if (r == 0 && g_resume_path) {
+            if (snap_load(&vms[r], g_resume_path) != 0) {
+                vms[r].halted = 1;
+                vms[r].exit_code = 1;
+            }
+            if (max_steps <= vms[r].steps) {
+                fprintf(stderr, "[snapshot] extending max_steps from %ld to %ld\n",
+                        max_steps, vms[r].steps + 1000000000L);
+                max_steps = vms[r].steps + 1000000000L;
+            }
+        }
 #ifdef TRIRV_SWITCH
         vm_run(&vms[r],max_steps);
 #else
