@@ -5,13 +5,14 @@
 SHELL := /bin/sh
 PY ?= python3
 DRIVER := $(PY) tools/selfhost_build.py
+BUILD := ./build_selfhost.sh
 
 VM ?= vm/bin/trirv_vm
 FASTVM ?= tmp/probe/trirv_vm_fast
-SEED ?= tmp/probe/nc_v10.trv
-STAGE1 ?= tmp/probe/stage1o.trv
-STAGE2 ?= tmp/probe/stage2o.trv
-STAGE3 ?= tmp/probe/stage3o.trv
+SEED ?= tmp/probe/nc_v11.trv
+STAGE1 ?= tmp/probe/stage1p.trv
+STAGE2 ?= tmp/probe/stage2p.trv
+STAGE3 ?= tmp/probe/stage3p.trv
 
 .PHONY: help manifest-check check smoke stage1 stage2 stage3 compare12 fixedpoint watch gate native-selfhost native-selfhost-clean
 
@@ -30,30 +31,30 @@ help:
 
 manifest-check:
 	@$(PY) -m json.tool tools/selfhost_manifest.json >/dev/null
-	@$(DRIVER) --compiler $(SEED) --vm $(VM) --check
+	@$(BUILD) --compiler $(SEED) --vm $(VM) --check
 
 check:
-	@$(DRIVER) --compiler $(SEED) --vm $(VM) --check
+	@$(BUILD) --compiler $(SEED) --vm $(VM) --check
 
 smoke:
-	@$(DRIVER) --manifest tools/selfhost_manifest_smoke.json \
+	@$(BUILD) --manifest tools/selfhost_manifest_smoke.json \
 	  --compiler $(STAGE1) --out tmp/probe/driver_smoke.trv \
-	  --vm $(FASTVM) --progress 2
+	  --vm $(FASTVM) --progress 2 --no-cache
 
 stage1:
-	@$(DRIVER) --compiler $(SEED) --out $(STAGE1) --vm $(FASTVM)
+	@$(BUILD) --compiler $(SEED) --out $(STAGE1) --vm $(FASTVM)
 
 stage2:
-	@$(DRIVER) --compiler $(STAGE1) --out $(STAGE2) --vm $(FASTVM)
+	@$(BUILD) --compiler $(STAGE1) --out $(STAGE2) --vm $(FASTVM)
 
 stage3: stage2
-	@$(DRIVER) --compiler $(STAGE2) --out $(STAGE3) --vm $(FASTVM)
+	@$(BUILD) --compiler $(STAGE2) --out $(STAGE3) --vm $(FASTVM)
 
 compare12:
 	@$(PY) tools/selfhost_diff.py $(STAGE1) $(STAGE2)
 
 fixedpoint: stage3
-	@$(DRIVER) --compare $(STAGE2) $(STAGE3)
+	@$(BUILD) --compare $(STAGE2) $(STAGE3) --compiler $(SEED) --vm $(FASTVM)
 
 watch:
 	@test -n "$(PID)" || { echo "usage: make watch PID=<vm-pid>"; exit 2; }
