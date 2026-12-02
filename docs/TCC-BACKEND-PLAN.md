@@ -735,4 +735,27 @@ stage1o（nc_v10 自编译）完成：
 | 6 workaround/宿主守卫 | ⚠️ workaround 已移除；LDBL_MANT_DIG 守卫未加 |
 | 7 分层门禁 | ⚠️ full gate 绿；Mini-Selfhost/固定点门禁未固化 |
 
-stage1o 是**候选固定点**，不是已验收产物；stage2o 正在运行。
+stage1o 是**候选固定点**，不是已验收产物；stage2o 后判定无效。
+
+### 9.6 P 链固定点已锁（2026-12-02 15:19）
+
+stage1o/stage2o 的 rodata 漂移与 farith exit 1 来自 TF45 编码器的宿主
+常量路径。改为 guest 身份编码（`tri_tf45_raw` 的 `__TRIRV__` 分支：
+`bits.u / 2^64`、`bits.u % 2^64`，不做 libm/3 的幂归一化）后重建 nc_v11，
+再跑 P 链：
+
+| 代 | 步数 | 墙钟 | 吞吐 | 大小 | SHA256 |
+|---|---:|---:|---:|---:|---|
+| stage1p | 363,091,884,797 | 3485.8s | 104.16 MIPS | 712,756 B | `7e2803e3…` |
+| stage2p | 363,091,884,797 | 3547.7s | 102.34 MIPS | 712,756 B | `7e2803e3…` |
+
+- 两代 steps **完全相同**；`selfhost_diff.py`：code / seg0 / seg1 全 0 字节差异；
+- smoke 6/6（farith=7、flits=0、a9=45、a12=78、sret=34、va=55）；
+- **`stage1p ≡ stage2p`，字节级固定点成立**；
+- **stage3p（形式双跑）已完成**：363,091,884,797 steps / 3665.2s /
+  99.07 MIPS / exit 0，SHA256 同为 `7e2803e3…`；`stage2p ≡ stage3p`
+  code/seg0/seg1 全 0 字节差异，smoke 6/6。三代全部字节相等。
+
+O 链（stage1o/stage2o）保留为历史诊断：stage1o code 与 nc_v10 相同、
+rodata 42 B；stage2o code 与 stage1o 相同、rodata 203 B，但 farith exit 1，
+smoke 5/6，已撤销。

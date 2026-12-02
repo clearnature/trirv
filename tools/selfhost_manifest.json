@@ -57,12 +57,19 @@
       "sha256": "1bf7951c73cb6bdea3531b4e667c48ab9c7f3c8ebb6344cba21e829974f4fd3c"
     },
     {
+      "name": "nc_v11",
+      "kind": "seed",
+      "built_by": "host tri-tcc + guest TF45 identity encoder",
+      "size": 712756,
+      "sha256": "691d0122640eb3ef8795799ee705283a716215e63d49f322f0794d0870bfd075"
+    },
+    {
       "name": "stage1o",
       "kind": "guest",
       "built_by": "nc_v10",
       "size": 714644,
       "sha256": "bb493a8933497b25933b19cdc787b5660e45905d98ceb52da4b803bb532fac05",
-      "status": "built",
+      "status": "superseded",
       "steps": 365939201464,
       "seconds": 3705.1,
       "smoke": {
@@ -85,23 +92,96 @@
       "name": "stage2o",
       "kind": "guest",
       "built_by": "stage1o",
-      "size": null,
+      "size": 714644,
       "sha256": null,
-      "status": "running"
+      "status": "invalid",
+      "note": "code identical to stage1o, rodata 203 B diff, farith exit 1, smoke 5/6"
     },
     {
-      "name": "stage3o",
+      "name": "stage1p",
       "kind": "guest",
-      "built_by": "stage2o",
-      "size": null,
-      "sha256": null,
-      "status": "pending"
+      "built_by": "nc_v11",
+      "size": 712756,
+      "sha256": "7e2803e39997fdd7d9e0b4b72fdd41d94f123e09ee81abe2343ec39cd97a8ae7",
+      "status": "built",
+      "steps": 363091884797,
+      "seconds": 3485.8,
+      "smoke": {
+        "version": "ok",
+        "farith_exit": 7,
+        "flits_exit": 0,
+        "abi": {
+          "a9": 45,
+          "a12": 78,
+          "sret": 34,
+          "va10": 55
+        },
+        "deterministic_corpus": [
+          "farith",
+          "flits"
+        ]
+      }
+    },
+    {
+      "name": "stage2p",
+      "kind": "guest",
+      "built_by": "stage1p",
+      "size": 712756,
+      "sha256": "7e2803e39997fdd7d9e0b4b72fdd41d94f123e09ee81abe2343ec39cd97a8ae7",
+      "status": "built",
+      "steps": 363091884797,
+      "seconds": 3547.7,
+      "smoke": {
+        "version": "ok",
+        "farith_exit": 7,
+        "flits_exit": 0,
+        "abi": {
+          "a9": 45,
+          "a12": 78,
+          "sret": 34,
+          "va10": 55
+        },
+        "deterministic_corpus": [
+          "farith",
+          "flits"
+        ]
+      }
+    },
+    {
+      "name": "stage3p",
+      "kind": "guest",
+      "built_by": "stage2p",
+      "size": 712756,
+      "sha256": "7e2803e39997fdd7d9e0b4b72fdd41d94f123e09ee81abe2343ec39cd97a8ae7",
+      "status": "built",
+      "steps": 363091884797,
+      "seconds": 3665.2,
+      "smoke": {
+        "version": "ok",
+        "farith_exit": 7,
+        "flits_exit": 0,
+        "abi": {
+          "a9": 45,
+          "a12": 78,
+          "sret": 34,
+          "va10": 55
+        },
+        "deterministic_corpus": [
+          "farith",
+          "flits"
+        ]
+      }
     }
   ],
   "acceptance": {
     "fixed_point": [
-      "stage2o",
-      "stage3o"
+      "stage2p",
+      "stage3p"
+    ],
+    "fixed_point_chain": [
+      "stage1p",
+      "stage2p",
+      "stage3p"
     ],
     "diagnostic_pairs": [
       [
@@ -111,6 +191,10 @@
       [
         "stage1o",
         "stage2o"
+      ],
+      [
+        "nc_v11",
+        "stage1p"
       ]
     ],
     "gates": [

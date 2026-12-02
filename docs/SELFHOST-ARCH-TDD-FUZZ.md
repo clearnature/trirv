@@ -56,12 +56,12 @@ guest 编译器（TRV1，45-trit）
 ```
 host clang/gcc
    → host tri-tcc
-      → nc_v9 (guest compiler)
-         → stage1o
-            → stage2o
-               → stage3o
-                  → stage4o ...
-判据：stage2o ≡ stage3o（stage1o 含宿主种子代际差，仅诊断）
+      → nc_v11 (guest compiler，身份 TF45 编码)
+         → stage1p
+            → stage2p   ← 已锁：stage1p ≡ stage2p
+               → stage3p   ← 已锁：stage2p ≡ stage3p（双跑确定性）
+判据：stage1p ≡ stage2p ≡ stage3p（字节级，SHA `7e2803e3…`）。
+历史 O 链 stage1o→stage2o 因 rodata 203 B + farith exit 1 已撤销。
 ```
 
 ### 3.2 构建期依赖（可并行单元）
@@ -118,9 +118,9 @@ VM         ──执行──→ 每个阶段
    `float_e2e`）——纯数据驱动，秒级。
 2. **契约层**：ABI/多 TU/方言（`tri_tcc_e2e`、`binint_dialect`、
    `tcc_abi_e2e`）——编译+运行，秒级。
-3. **差分层**：三方 oracle（宿主 clang vs nc_v9 vs stage2o）、
+3. **差分层**：三方 oracle（宿主 clang vs nc_v11 vs stage1p）、
    双 VM 差分、C 语料 exit/stdout 字节比较。
-4. **自举层**：stage1o→stage2o→stage3o，固定点 + 分段 diff。
+4. **自举层**：nc_v11→stage1p→stage2p（固定点已锁），stage3p 双跑复核。
 5. **验收层**：`ACCEPTANCE_CRITERIA.md` 七域；未全绿保持 WIP。
 
 已用此流程定位的案例：FCVT.W.T 61→60、tf_add 零元、tf_cmp 负数、
@@ -165,3 +165,32 @@ seed 入固定回归表。fuzz 发现一律先写失败用例，再改实现。
 - **200+ MIPS 不能靠换编译器**：需要超级指令融合、寄存器化 VM 状态、
   或 JIT；并行自举需要 ET_REL + 链接器，收益上限受 `tccgen.c` ≈39%
   占比约束（约 2.5×）。
+
+### 7.1 原生 ARM64 对照基线（TinyCC mob，2026-12-02）
+
+本机 Apple M2（Darwin 25.6.0 arm64，Homebrew clang 23.1.5），
+TinyCC upstream/mob `0f004a08`。入口：
+
+```
+make native-selfhost          # ./build_native_selfhost.sh
+make native-selfhost-clean    # 清输出后重跑
+```
+
+mob 用 detached worktree `tmp/native/tinycc-mob`，不切换/污染 TriRV
+子模块的 `trirv` 分支。三代产物使用相同 basename（`s1/tcc`、
+`s2/tcc`、`s3/tcc`），因为 macOS ad-hoc 代码签名标识是
+`<basename>-<cdhash>`；换 basename 会只改签名字符串，误报不相等。
+
+| 阶段 | 编译者 | real | user | sys | 大小 | SHA256 |
+|---|---|---:|---:|---:|---:|---|
+| stage0 | clang（clean make） | 2.05s | — | — | — | — |
+| s1 | stage0 tcc | 0.05s | 0.02s | 0.01s | 586,928 B | `64354518…` |
+| s2 | s1 tcc | 0.52s | 0.06s | 0.01s | 586,928 B | 同 s1 |
+| s3 | s2 tcc | 0.44s | 0.06s | 0.01s | 586,928 B | 同 s1 |
+
+判据：`cmp s1 s2`、`cmp s2 s3` 均 0 字节差异；`hello.c` 三代编译
+运行均输出 `native-selfhost-ok`。**原生 ARM64 三段式固定点成立。**
+
+对照：guest stage1p 单代 363.09B steps / 3485.8s；原生 s2 CPU 0.06s
+≈ 58,000×，含 ad-hoc 签名的 wall 0.48s ≈ 7,300×。这是执行模型差距，
+不是同一指令流的速度差，不能直接换算成 TriRV VM 的优化上限。

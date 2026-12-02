@@ -123,19 +123,31 @@ TriRV C 工具链与 guest 运行时。
 
 ---
 
-## 四、当前状态快照（2026-12-02，stage1n 运行中）
+## 四、当前状态快照（2026-12-02 15:19，stage1p ≡ stage2p 已锁）
 
 已具备：
 
-- 宿主 `nc_v9` 714,680 B；farith exit 7；float_isa 39/39、
-  float_vm_cvt 3/3、float_e2e 144/144、float_libc_e2e 4928/4928、
-  tri_tcc_e2e 376/0；full gate 133 套 132 PASS + 1 XFAIL / 0 FAIL。
+- **固定点（P 链）**：宿主种子 `nc_v11` 712,756 B；`stage1p` / `stage2p`
+  均为 712,756 B，SHA256 均为
+  `7e2803e39997fdd7d9e0b4b72fdd41d94f123e09ee81abe2343ec39cd97a8ae7`。
+  `stage1p`：363,091,884,797 steps / 3485.8s / 104.16 MIPS / exit 0；
+  `stage2p`：同一 363,091,884,797 steps / 3547.7s / 102.34 MIPS / exit 0。
+  `selfhost_diff.py stage1p stage2p`：code、seg0、seg1 全部 0 字节差异；
+  smoke 6/6（farith=7, flits=0, a9=45, a12=78, sret=34, va=55）。
+- **历史链（O 链，已判定）**：`stage1o` 365,939,201,464 steps / 3705.1s /
+  714,644 B，code 与 `nc_v10` 相同、rodata 差 42 B；`stage2o` 无效
+  （rodata 差 203 B、farith exit 1、smoke 5/6），已从固定点门移除。
+- **形式双跑证据已收**：`stage3p` 363,091,884,797 steps / 3665.2s /
+  99.07 MIPS / exit 0，SHA256 同为 `7e2803e3…`；`stage2p ≡ stage3p`
+  code/seg0/seg1 全 0 字节差异，smoke 6/6。三代
+  `stage1p ≡ stage2p ≡ stage3p` 全部字节相等。
 - `TRV_NO_PREDEFS`/`TRV_MAIN0` 已在主路径移除（仅历史文档提及）。
 - 新 `tri_tf45_raw`（无 libm 依赖）+ 每 TU `tri_lang_mode_reset()`。
 
 未达标（Release Blocker）：
 
-- 域 1：`stage2n ≡ stage3n` 未测（stage1n 运行中）；双跑确定性未测。
+- 域 1：`stage1p ≡ stage2p ≡ stage3p` 已锁，形式双跑确定性已收；
+  其余第三方语料/双跑目录证据未全量归档。
 - 域 2：第三方 C89/C99/C11/C23 目标集语料未引入；三向差分未全量建立。
 - 域 3：`setjmp/va_list/malloc/qsort/深层 include` 压力矩阵未系统化。
 - 域 4：tri-tcc `-c`/多对象链接未打通（`greloc` 桩、`tri_build_image`
