@@ -43,9 +43,12 @@ TriRV C 工具链与 guest 运行时。
 `自举产物（stage2n）` 三向比对，不以单个 exit code 为验收：
 
 - 现有全部门禁 **0 FAIL**；任何 `XFAIL` 必须绑定明确非阻塞问题编号，
-  且不得落在核心 C99 语法、ABI 调用约定或运行时基础库。
-- 独立 C99 语料（`c-testsuite` / `gcc.c-torture/execute` 标准 C 子集，
-  ≥150 用例）：`stage2n` 编译产物在 C VM 上的 **exit code、stdout/stderr
+  且不得落在核心 C89/C99 基线语法、C11 实用子集、C23 目标集（按
+  `tinycc/C23-SUPPORT.md`，部分实现）或 ABI/运行时基础库。
+- 独立 C89/C99/C11 语料（`c-testsuite` / `gcc.c-torture/execute` 标准 C 子集，
+  ≥150 用例）+ C23 目标集子集（`-std=c23`，按 `C23-SUPPORT.md` 判定）；
+  注意：当前自举命令默认 `cversion=199901`，C23 自举需显式 `-std=c23`，
+  属独立实验档，不混入本轮固定点基线。：`stage2n` 编译产物在 C VM 上的 **exit code、stdout/stderr
   字节流**与宿主原生执行 100% 一致。
 - 真实多文件负载：`stage2n` 独立编译 busybox 与 `solver/` 求解器，
   端到端输出与参考解一致。
@@ -133,7 +136,7 @@ TriRV C 工具链与 guest 运行时。
 未达标（Release Blocker）：
 
 - 域 1：`stage2n ≡ stage3n` 未测（stage1n 运行中）；双跑确定性未测。
-- 域 2：第三方 C99 语料未引入；三向差分未全量建立。
+- 域 2：第三方 C89/C99/C11/C23 目标集语料未引入；三向差分未全量建立。
 - 域 3：`setjmp/va_list/malloc/qsort/深层 include` 压力矩阵未系统化。
 - 域 4：tri-tcc `-c`/多对象链接未打通（`greloc` 桩、`tri_build_image`
   要求 main）；Multi-TU 并行自举脚本未建。
