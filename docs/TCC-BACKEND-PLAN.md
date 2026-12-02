@@ -759,3 +759,23 @@ stage1o/stage2o 的 rodata 漂移与 farith exit 1 来自 TF45 编码器的宿�
 O 链（stage1o/stage2o）保留为历史诊断：stage1o code 与 nc_v10 相同、
 rodata 42 B；stage2o code 与 stage1o 相同、rodata 203 B，但 farith exit 1，
 smoke 5/6，已撤销。
+
+### 9.7 q 链失败与 VM NOPRUN（2026-12-02 18:37）
+
+全量 profile 定位到 prologue 20 槽预留区的 NOP 填充：13,647 个静态
+NOP，动态约 100.98B steps（27.81%）。编译器侧 `JAL-over-padding` 在
+farith 上 steps −25.5%、墙钟 −13.5%，但 `stage1q` 在最后 link 阶段
+exit 1（`unresolved reference to ''`，空名 undefined symbol），未产出
+镜像。prologue 审计显示 856 个函数的实际序言长度只有 16/24/28 B，
+JAL 目标全部为 `pstart+20`，**不是简单的目标算错**；q 链作废。
+
+改用 VM 加载期 NOPRUN 折叠（`-DTRIRV_NOPRUN`）：
+
+- TRV1 连续 `ADDI x0,x0,0` 段标成 `OP_NOPRUN`，段内任意槽指向段尾；
+- `v->steps` 保留原架构步数（`steps += skip-1`，`NEXT` 再 +1），
+  `mtime` / `-m` 语义不变；定时器/软中断武装时退回逐条 NOP；
+- farith：steps 不变、产物 SHA 不变、墙钟 20.15→17.10s（−15.1%）；
+- `stage1r`（nc_v11 + NOPRUN VM）：363,091,884,797 steps（与 stage1p
+  完全相同）/ 3023.5s / 120.09 MIPS；SHA 仍为 `7e2803e3…`，
+  code/seg0/seg1 全 0 字节差异，smoke 6/6。**NOPRUN 不改变编译器输出，
+  固定点基线仍为 p 链。**

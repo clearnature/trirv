@@ -204,7 +204,8 @@ typedef enum {
     OP_LIT0, OP_LIT1, OP_LIT2,     /* T-LIT（opcode 22）：Post 文字运算，§6.1 */
     OP_TC,                         /* TC 压缩（opcode 23）：15-trit 短格式执行 */
     /* CSR 高区（ADR-06）：地址=imm7+2187，执行时归一化为低区枚举 */
-    OP_CSRRW_H, OP_CSRRS_H, OP_CSRRC_H, OP_CSRRWI_H, OP_CSRRSI_H, OP_CSRRCI_H
+    OP_CSRRW_H, OP_CSRRS_H, OP_CSRRC_H, OP_CSRRWI_H, OP_CSRRSI_H, OP_CSRRCI_H,
+    OP_NOPRUN                     /* 仅 TRIRV_NOPRUN 构建：加载期折叠的 NOP 段 */
 } Op;
 
 typedef struct { uint8_t op, funct, funct2; char fmt; Op code; } InstDef;
@@ -1477,6 +1478,9 @@ static void vm_run_cg(VM *v, long max_steps){
         [OP_FEQ]=&&L_FEQ,[OP_FLT]=&&L_FLT,[OP_FLE]=&&L_FLE,
         [OP_FCVTW]=&&L_FCVTW,[OP_FCVTW_T]=&&L_FCVTW_T,[OP_FCVTF]=&&L_FCVTF,
         [OP_NOP]=&&L_NOP,[OP_ILLEGAL]=&&L_ILLEGAL,
+#ifdef TRIRV_NOPRUN
+        [OP_NOPRUN]=&&L_NOPRUN,
+#endif
     };
     Inst *in; int rd,rs1,rs2,oldpc;
     __int128_t imm,a,b; __uint128_t immu,immraw;
@@ -1633,6 +1637,19 @@ L_CSRRCI:csr_op(v,in->op,rd,rs1,immraw); NEXT();
 L_MRET:  mret(v); NEXT();
 L_WFI:   NEXT();
 L_NOP:   NEXT();
+#ifdef TRIRV_NOPRUN
+L_NOPRUN: {
+    long skip = ((long)in->target - (long)oldpc) / 4;
+    /* 仅在没有待处理定时器/软中断且不会越过 -m 预算时融合；
+       否则逐条执行 NOP，保持 IRQ/预算的逐拍语义。 */
+    if (__builtin_expect(skip > 1 && v->mtimecmp == 0 && v->irq_timer == 0 &&
+                         v->irq_mipi == 0 && v->steps <= max_steps - skip, 1)) {
+        v->steps += skip - 1;          /* NEXT 再 +1，总数仍等于 skip */
+        v->pc_ = in->target;
+    }
+    NEXT();
+}
+#endif
 L_ILLEGAL: take_trap(v,CAUSE_ILLEGAL,0,oldpc); NEXT();   /* ADR-35 定死口径 */
 L_DONE:  ;
 #undef BRANCH
@@ -1683,6 +1700,33 @@ static int load_trv(const char *path,Inst **out_prog,int *out_n,uint8_t segmem[M
     for(uint32_t i=0;i<n_inst;i++){uint32_t raw;fread(&raw,4,1,f);prog[i]=decode_one(raw);
         /* PC 是 tryte 地址：槽目标 (i+imm_s) 需 *4 转为 tryte 地址 */
         if(is_pcrel(prog[i].op)) prog[i].target=((int)i+(int)prog[i].imm_s)*4;}
+#if defined(TRIRV_NOPRUN) && !defined(TRIRV_SWITCH)
+    /* 加载期 NOP 段折叠（TRV1）：ADDI x0,x0,0 不改任何状态。
+       每个段内槽都指向段尾；执行到任意槽都直接 pc=段尾，steps 仍按
+       原架构步数累加（见 L_NOPRUN），不改变 mtime / -m 预算语义。
+       仅在未武装定时器时融合；否则退回逐条 NOP。 */
+    for (uint32_t i = 0; i < n_inst; ) {
+        Inst *p = &prog[i];
+        if (p->op == OP_ADDI && p->rd == 0 && p->rs1 == 0 && p->imm_s == 0) {
+            uint32_t j = i + 1;
+            while (j < n_inst) {
+                Inst *q = &prog[j];
+                if (!(q->op == OP_ADDI && q->rd == 0 && q->rs1 == 0 && q->imm_s == 0))
+                    break;
+                j++;
+            }
+            if (j - i > 1) {
+                for (uint32_t k = i; k < j; k++) {
+                    prog[k].op = OP_NOPRUN;
+                    prog[k].target = (int)(j * 4);
+                }
+            }
+            i = j;
+        } else {
+            i++;
+        }
+    }
+#endif
     for(uint32_t s=0;s<n_seg;s++){
         uint32_t addr,len;fread(&addr,4,1,f);fread(&len,4,1,f);
         if(addr+len<=MEMSZ)fread(segmem+addr,1,len,f);else fseek(f,len,SEEK_CUR);

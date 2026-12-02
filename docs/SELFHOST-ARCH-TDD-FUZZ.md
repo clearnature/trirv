@@ -194,3 +194,29 @@ mob 用 detached worktree `tmp/native/tinycc-mob`，不切换/污染 TriRV
 对照：guest stage1p 单代 363.09B steps / 3485.8s；原生 s2 CPU 0.06s
 ≈ 58,000×，含 ad-hoc 签名的 wall 0.48s ≈ 7,300×。这是执行模型差距，
 不是同一指令流的速度差，不能直接换算成 TriRV VM 的优化上限。
+
+### 7.2 VM 端 NOPRUN 折叠（2026-12-02）
+
+全量 profile 发现 prologue 20 槽预留区的 NOP 填充占动态步数 **27.8%**。
+编译器侧 `JAL-over-padding` 虽在 farith 上步数 −25.5%，但 stage1q 在
+link 期失败（空名 undefined symbol，布局敏感），已撤销。改用 VM 加载期
+折叠：
+
+- `-DTRIRV_NOPRUN` 构建；TRV1 加载时把连续 `ADDI x0,x0,0` 标成
+  `OP_NOPRUN`，段内任意槽指向段尾；
+- `v->steps` 仍按原架构步数累加（`steps += skip-1`，`NEXT` 再 +1），
+  因此 `mtime`、`-m` 预算语义不变；
+- 定时器/软中断待处理或会越过 `-m` 预算时退回逐条 NOP。
+
+实测：
+
+| 负载 | 基线 | NOPRUN | 变化 |
+|---|---:|---:|---:|
+| farith steps | 1,993,060,686 | 1,993,060,686 | 0 |
+| farith 墙钟 | 20.15s | 17.10s | **-15.1%** |
+| stage1 全量墙钟 | 3485.8s | **3023.5s** | **-13.3%** |
+| stage1 steps | 363,091,884,797 | 363,091,884,797 | 0 |
+| stage1 SHA | `7e2803e3…` | `7e2803e3…` | 相同 |
+
+`stage1r` 与 `stage1p` code/seg0/seg1 全 0 字节差异，smoke 6/6。
+NOPRUN 是运行时优化，不改变编译器输出，因此不改变固定点基线。
