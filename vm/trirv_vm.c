@@ -376,6 +376,9 @@ typedef struct {
     __int128_t clock_sec, clock_nsec;   /* 分存秒/纳秒，避免 clock_ns/1e9 的 128 位除法 */
     uint32_t rng_state;
     int next_fd;
+    /* guest fd 快照表：host fd 直接作为 guest fd，snapshot/resume 需重开并恢复偏移 */
+#define VM_FD_MAX 64
+    struct { int used, fd, flags, mode; char path[512]; } fds[VM_FD_MAX];
     /* Zicsr + 特权态 */
     int priv;                           /* 0=U, 3=M；复位为 M */
     __uint128_t csr[NCSR];              /* CSR 寄存器文件（按地址索引） */
@@ -614,6 +617,7 @@ static void dbg_tick(VM *v, Inst *in, int oldpc)
 /* ---------------- VM 快照（TRV_SNAPSHOT_AT / TRV_RESUME） ----------------
  * 保存 guest 执行状态（寄存器/CSR/64MB 内存/输出/stdin）到磁盘，resume 时
  * 重新加载同一 TRV 镜像后覆盖状态，从断点继续。共享/AMP 模式拒绝。 */
+static int host_open_flags(int g);
 #define SNAP_MAGIC 0x545256534e415031ULL  /* "TRVSNP1" */
 typedef struct {
     uint64_t magic;
@@ -631,6 +635,13 @@ typedef struct {
     __uint128_t freg[32];
     __uint128_t csr[NCSR];
     uint64_t out_len, out_cap, stdin_len, stdin_pos;
+    int fd_count;
+    struct {
+        int fd, flags, mode;
+        uint32_t path_len;
+        uint64_t off;
+        char path[512];
+    } fds[VM_FD_MAX];
 } SnapHdr;
 
 static long g_snap_at = -1;
@@ -699,6 +710,20 @@ static int snap_save(VM *v, const char *path, Inst *in, int oldpc)
     h.out_cap = v->out_cap;
     h.stdin_len = v->stdin_len;
     h.stdin_pos = v->stdin_pos;
+    h.fd_count = 0;
+    for (int i = 0; i < VM_FD_MAX; i++) {
+        if (!v->fds[i].used) continue;
+        __int128_t off = lseek(v->fds[i].fd, 0, SEEK_CUR);
+        h.fds[h.fd_count].fd = v->fds[i].fd;
+        h.fds[h.fd_count].flags = v->fds[i].flags;
+        h.fds[h.fd_count].mode = v->fds[i].mode;
+        h.fds[h.fd_count].off = (off < 0) ? 0 : (uint64_t)off;
+        h.fds[h.fd_count].path_len =
+            (uint32_t)strlen(v->fds[i].path) + 1;
+        strncpy(h.fds[h.fd_count].path, v->fds[i].path, 511);
+        h.fds[h.fd_count].path[511] = 0;
+        h.fd_count++;
+    }
 
     f = fopen(path, "wb");
     if (!f) {
@@ -766,6 +791,34 @@ static int snap_load(VM *v, const char *path)
         }
     }
     fclose(f);
+    /* 恢复 guest 打开的文件：host fd 即 guest fd，重开后 dup2 回原编号并 seek。 */
+    for (int fd = 3; fd < 256; fd++) close(fd);
+    memset(v->fds, 0, sizeof v->fds);
+    for (int i = 0; i < h.fd_count && i < VM_FD_MAX; i++) {
+        int want = h.fds[i].fd;
+        int fd = open(h.fds[i].path, host_open_flags(h.fds[i].flags),
+                      h.fds[i].mode);
+        if (fd < 0) {
+            fprintf(stderr, "[snapshot] reopen failed: %s\n", h.fds[i].path);
+            continue;
+        }
+        if (h.fds[i].off) lseek(fd, (off_t)h.fds[i].off, SEEK_SET);
+        if (fd != want) {
+            if (dup2(fd, want) < 0) {
+                fprintf(stderr, "[snapshot] dup2 %d->%d failed\n", fd, want);
+                close(fd);
+                continue;
+            }
+            close(fd);
+            fd = want;
+        }
+        v->fds[i].used = 1;
+        v->fds[i].fd = fd;
+        v->fds[i].flags = h.fds[i].flags;
+        v->fds[i].mode = h.fds[i].mode;
+        strncpy(v->fds[i].path, h.fds[i].path, 511);
+        v->fds[i].path[511] = 0;
+    }
     v->steps = (long)h.steps;
     v->exit_code = (__int128_t)h.exit_code;
     v->pc_ = h.pc_;
@@ -1623,9 +1676,30 @@ static int syscall_vm(VM *v,__int128_t oldpc){
             int hf=host_open_flags((int)a2);
             int fd=open(pth,hf,(int)a2&64?0644:0);
             ret=(fd<0)?-2:fd;
+            if(fd>=3){
+                int i, slot=-1;
+                for(i=0;i<VM_FD_MAX;i++){
+                    if(v->fds[i].used && v->fds[i].fd==fd){ slot=i; break; }
+                    if(slot<0 && !v->fds[i].used) slot=i;
+                }
+                if(slot>=0){
+                    v->fds[slot].used=1; v->fds[slot].fd=fd;
+                    v->fds[slot].flags=(int)a2; v->fds[slot].mode=(int)a2&64?0644:0;
+                    strncpy(v->fds[slot].path,pth,sizeof v->fds[slot].path-1);
+                    v->fds[slot].path[sizeof v->fds[slot].path-1]=0;
+                }
+            }
         }
     }
-    else if(num==SYS_CLOSE)ret=(a0>=3)?close((int)a0):0;
+    else if(num==SYS_CLOSE){
+        int fd=(int)a0;
+        if(fd>=3){
+            int i;
+            for(i=0;i<VM_FD_MAX;i++)
+                if(v->fds[i].used && v->fds[i].fd==fd){ v->fds[i].used=0; break; }
+            ret=close(fd);
+        } else ret=0;
+    }
     else if(num==SYS_UNLINK||num==SYS_UNLINKAT){ /* dirfd 忽略；UNLINKAT a2=AT_REMOVEDIR→rmdir */
         char pth[4096]; __int128_t pa=(num==SYS_UNLINKAT)?a1:a0;
         if(!vdisk_path(v,pa,pth,sizeof pth)) ret=-2;

@@ -310,7 +310,13 @@ TRV_RESUME=tmp/probe/stage1.snap \
 ```
 
 快照包含寄存器/freg/CSR、64MB guest 内存、输出/stdin、heap/stack/brk、
-clock/RNG/中断状态；用 TRV 镜像的 prog_sig 校验，镜像不一致拒绝恢复。
-共享/AMP 模式不支持。small fib 上已验证 1/10/100/500/999/1001 步快照
-恢复后终态一致；**恰好 1000 步的 fib 快照仍有 off-by-path 异常，待查**，
-大任务请选断点前后相邻步或先小语料验证。
+clock/RNG/中断状态，以及 **guest 打开文件表**（路径/flags/偏移；resume
+时重开并 dup2 回原 fd 编号）。用 TRV 镜像的 prog_sig 校验，镜像不一致
+拒绝恢复；共享/AMP 模式不支持。
+
+已验证：
+
+- farith 编译在 1B 步快照、resume 后产物 SHA 与直接编译完全一致；
+- fib 1/10/100/500/999/1001 步快照恢复终态一致；
+- **恰好 1000 步的 fib 快照仍有 off-by-path 异常，待查**，大任务请选
+  断点前后相邻步或先小语料验证。
