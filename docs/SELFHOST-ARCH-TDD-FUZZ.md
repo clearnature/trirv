@@ -277,9 +277,11 @@ NOPRUN 是运行时优化，不改变编译器输出，因此不改变固定点�
   smoke 6/6。farith 上 steps 相差 149（存在残留值影响控制流），
   但不影响最终产物。
 - Guest heap poison：farith `0` vs `0xAA` steps/SHA 相同；
-  全量 heap-poison 从 185B 快照续跑完成：363,091,893,121 steps（比直接
-  多 8,324），SHA 仍为 `7e2803e3…`，code/seg 全 0 差异，smoke 6/6。
-  **产物级通过，但步数不同**，说明 heap 残留值仍影响控制流，未到“零 UB”。
+  全量 heap-poison 从 185B 快照续跑：363,091,893,121 steps，SHA
+  `7e2803e3…`，code/seg 全 0 差异，smoke 6/6。同路径 baseline 快照
+  续跑也是 **363,091,893,121 steps**，185B 的 pc/sp/regs 完全相同；
+  因此 +8,324 是 snapshot-resume 计数差，不是 heap 残留影响。
+  **heap poison 的控制流与 baseline 一致。**
 - Host JAL 变体：`zero + JAL` 与默认 host 都产出 `2648b2c4…`，
   说明 q 失败是 guest 侧确定性 codegen 分歧，不是 host seed 随机。
 
@@ -320,7 +322,7 @@ clock/RNG/中断状态，以及 **guest 打开文件表**（路径/flags/偏移�
 
 - farith 编译在 1B 步快照、resume 后产物 SHA 与直接编译完全一致；
 - heap-poison 全量自举在 185B 快照、resume 到结束：产物 SHA 与 golden
-  完全一致（steps 多 8,324，heap 残留仍影响控制流）；
+  完全一致；同路径 baseline 续跑步数也相同，+8,324 是 resume 计数差；
 - fib 1/10/100/500/999/1001 步快照恢复终态一致；
 - **恰好 1000 步的 fib 快照仍有 off-by-path 异常，待查**，大任务请选
   断点前后相邻步或先小语料验证。
