@@ -391,6 +391,102 @@ typedef struct {
     unsigned dc_mask;       /* 2^k-1；dc==NULL = 禁用（TRV1 槽制路径不用） */
 } VM;
 
+/* ---------------- 可选执行直方图（TRV_PROFILE） ----------------
+ * 只在 -DTRV_PROFILE 构建中生效；生产 VM 不编译这些计数，热路径零改动。
+ * 采集：op 计数（可 1/N 采样）、PC 直方图（1/4096 采样）、
+ * SW→LW 紧邻同址对、ADD/SUB/ADDI 的 64-bit 拟合率。
+ * 输出 TSV，默认 tmp/trivm_profile.tsv，可用 TRV_PROFILE_OUT 覆盖。 */
+#ifdef TRV_PROFILE
+#define TRV_PC_MAX (1u << 18)
+static uint64_t trv_op_cnt[256];
+static uint64_t trv_pc_hist[TRV_PC_MAX];
+static uint64_t trv_pair_sw_lw;
+static uint64_t trv_add_total, trv_add_fit64;
+static uint64_t trv_sub_total, trv_sub_fit64, trv_sub_under;
+static uint64_t trv_addi_total, trv_addi_fit64;
+static unsigned trv_prof_on = 1, trv_prof_mask = 15;
+static uint64_t trv_last_store_addr, trv_last_store_step;
+static int trv_last_store_valid;
+
+static inline void trv_prof_tick(VM *v, Inst *in)
+{
+    long si;
+    if (!trv_prof_on || (v->steps & trv_prof_mask) != 0)
+        return;
+    trv_op_cnt[in->op]++;
+    if ((v->steps & 4095) == 0) {
+        si = (long)(in - v->prog);
+        if (si >= 0 && si < (long)TRV_PC_MAX)
+            trv_pc_hist[si]++;
+    }
+}
+
+static void trv_prof_dump(long total_steps)
+{
+    const char *path = getenv("TRV_PROFILE_OUT");
+    FILE *f;
+    int i;
+    if (!path || !*path)
+        path = "tmp/trivm_profile.tsv";
+    f = fopen(path, "w");
+    if (!f) {
+        fprintf(stderr, "[profile] 无法写 %s\n", path);
+        return;
+    }
+    fprintf(f, "# trivm profile v1\n");
+    fprintf(f, "steps %ld\n", total_steps);
+    fprintf(f, "sample_mask %u\n", trv_prof_mask);
+    for (i = 0; i < 256; i++)
+        if (trv_op_cnt[i])
+            fprintf(f, "op %d %llu\n", i, (unsigned long long)trv_op_cnt[i]);
+    for (i = 0; i < (int)TRV_PC_MAX; i++)
+        if (trv_pc_hist[i])
+            fprintf(f, "pc %d %llu\n", i, (unsigned long long)trv_pc_hist[i]);
+    fprintf(f, "pair_sw_lw %llu\n", (unsigned long long)trv_pair_sw_lw);
+    fprintf(f, "add_total %llu\n", (unsigned long long)trv_add_total);
+    fprintf(f, "add_fit64 %llu\n", (unsigned long long)trv_add_fit64);
+    fprintf(f, "sub_total %llu\n", (unsigned long long)trv_sub_total);
+    fprintf(f, "sub_fit64 %llu\n", (unsigned long long)trv_sub_fit64);
+    fprintf(f, "sub_under %llu\n", (unsigned long long)trv_sub_under);
+    fprintf(f, "addi_total %llu\n", (unsigned long long)trv_addi_total);
+    fprintf(f, "addi_fit64 %llu\n", (unsigned long long)trv_addi_fit64);
+    fclose(f);
+    fprintf(stderr, "[profile] %s\n", path);
+}
+
+#define TRI_PROF_TICK(v, in) trv_prof_tick((v), (in))
+#define TRI_PROF_ADD(r) do { \
+    trv_add_total++; \
+    if ((__uint128_t)(r) <= (__uint128_t)UINT64_MAX) trv_add_fit64++; \
+} while (0)
+#define TRI_PROF_SUB(a, b, r) do { \
+    trv_sub_total++; \
+    if ((a) < (b)) trv_sub_under++; \
+    else if ((__uint128_t)(r) <= (__uint128_t)UINT64_MAX) trv_sub_fit64++; \
+} while (0)
+#define TRI_PROF_ADDI(r) do { \
+    trv_addi_total++; \
+    if ((__uint128_t)(r) <= (__uint128_t)UINT64_MAX) trv_addi_fit64++; \
+} while (0)
+#define TRI_PROF_STORE(addr, step) do { \
+    trv_last_store_addr = (uint64_t)(addr); \
+    trv_last_store_step = (uint64_t)(step); \
+    trv_last_store_valid = 1; \
+} while (0)
+#define TRI_PROF_LOAD(addr, step) do { \
+    if (trv_last_store_valid && (step) == trv_last_store_step + 1 && \
+        (uint64_t)(addr) == trv_last_store_addr) \
+        trv_pair_sw_lw++; \
+} while (0)
+#else
+#define TRI_PROF_TICK(v, in) ((void)0)
+#define TRI_PROF_ADD(r) ((void)0)
+#define TRI_PROF_SUB(a, b, r) ((void)0)
+#define TRI_PROF_ADDI(r) ((void)0)
+#define TRI_PROF_STORE(addr, step) ((void)0)
+#define TRI_PROF_LOAD(addr, step) ((void)0)
+#endif
+
 /* 长任务可观测性：TRV_PROGRESS_SEC=N 时每 N 秒向 stderr 打一行
  * steps/pc。用 SIGALRM + SA_RESTART（零热路径开销；不打断 guest 的
  * read/write 系统调用）。默认关闭，不影响既有语义/输出。 */
@@ -1395,7 +1491,7 @@ static void vm_run_cg(VM *v, long max_steps){
     a=s(v->reg[rs1]); b=s(v->reg[rs2]);
     goto *dispatch[in->op];
 
-#define NEXT() do { v->reg[0]=0; v->steps++; \
+#define NEXT() do { TRI_PROF_TICK(v,in); v->reg[0]=0; v->steps++; \
     vm_tick(v); \
     if(__builtin_expect(v->irq_timer&&(v->csr[CSR_MSTATUS]&MSTATUS_MIE),0)){ \
         v->irq_timer=0; take_trap(v,((__uint128_t)1<<63)|CAUSE_MTIMER_LO,0,v->pc_); \
@@ -1423,8 +1519,8 @@ static void vm_run_cg(VM *v, long max_steps){
     NEXT(); } while(0)
 #endif
 
-L_ADD:   v->reg[rd]=u(a+b); NEXT();
-L_SUB:   v->reg[rd]=u(a-b); NEXT();
+L_ADD:   { __int128_t r=a+b; TRI_PROF_ADD(r); v->reg[rd]=u(r); } NEXT();
+L_SUB:   { __int128_t r=a-b; TRI_PROF_SUB(a,b,r); v->reg[rd]=u(r); } NEXT();
 L_MUL:   v->reg[rd]=mul90_lo(v->reg[rs1],v->reg[rs2]); NEXT(); /* 只需低半 mod 3^45 */
 L_DIV:   {if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
             __int128_t q;divmod_word(a,b,&q,NULL);v->reg[rd]=u(q);} NEXT();          /* 无除法器 */
@@ -1437,7 +1533,7 @@ L_DIVU:   {__uint128_t av=v->reg[rs1],bv=v->reg[rs2];if(!bv){v->exit_code=136;v-
            else{__int128_t q;divmod_word((__int128_t)av,(__int128_t)bv,&q,NULL);v->reg[rd]=(__uint128_t)q;}} NEXT();
 L_REMU:   {__uint128_t av=v->reg[rs1],bv=v->reg[rs2];if(!bv){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
            else{__int128_t r;divmod_word((__int128_t)av,(__int128_t)bv,NULL,&r);v->reg[rd]=(__uint128_t)r;}} NEXT();
-L_ADDI:  v->reg[rd]=u(a+imm); NEXT();
+L_ADDI:  { __int128_t r=a+imm; TRI_PROF_ADDI(r); v->reg[rd]=u(r); } NEXT();
 L_SLL:   {long sh=(long)(umod2187(v->reg[rs2]));v->reg[rd]=shl3(v->reg[rs1],sh);} NEXT();          /* 2187=3^7 常量除数 */
 L_SRL:   {long sh=(long)(umod2187(v->reg[rs2]));v->reg[rd]=shr3(v->reg[rs1],sh);} NEXT();          /* 无除法器 */
 L_SRA:   {long sh=(long)(umod2187(v->reg[rs2]));v->reg[rd]=sar3(v->reg[rs1],sh);} NEXT();          /* 算术右移,向零 */
@@ -1458,10 +1554,10 @@ L_LB:    v->reg[rd]=tsext(load_tryte(v,a+imm)); NEXT();
 L_LBU:   v->reg[rd]=u(load_tryte(v,a+imm)); NEXT();
 L_LH:    v->reg[rd]=sx10((__uint128_t)load_tryte(v,a+imm)+(__uint128_t)load_tryte(v,a+imm+1)*243); NEXT();
 L_LHU:   v->reg[rd]=(__uint128_t)load_tryte(v,a+imm)+(__uint128_t)load_tryte(v,a+imm+1)*243; NEXT();
-L_LW:    v->reg[rd]=load_word(v,a+imm); NEXT();
+L_LW:    TRI_PROF_LOAD(a+imm,v->steps); v->reg[rd]=load_word(v,a+imm); NEXT();
 L_SB:    store_tryte(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,1); NEXT();
 L_SH:    {uint8_t t0;uint64_t hi=divmod243(v->reg[rs2],&t0);store_tryte(v,a+imm,t0);store_tryte(v,a+imm+1,hi);snoop_store(v,a+imm,2);} NEXT();  /* 无除法器 */
-L_SW:    store_word(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,9); NEXT();
+L_SW:    store_word(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,9); TRI_PROF_STORE(a+imm,v->steps); NEXT();
 L_LW4:   {__uint128_t t=0;for(int k=3;k>=0;k--)t=t*243+load_tryte(v,a+imm+k);v->reg[rd]=sx20(t);} NEXT();   /* __tint2：4-tryte 合成+符号扩展 */
 L_SW4:   {__uint128_t w=v->reg[rs2];for(int k=0;k<4;k++){uint8_t tr;w=divmod243(w,&tr);store_tryte(v,a+imm+k,tr);}snoop_store(v,a+imm,4);} NEXT();  /* __tint2：低 20-trit 截断 */
 L_LRW:   amo_exec(v,OP_LRW,rd,rs1,rs2); NEXT();
@@ -1730,6 +1826,15 @@ int main(int argc,char**argv){
     SharedSync sync={0,0};
     VM *vms=calloc(1,sizeof(VM)*(size_t)repeat);
     {
+#ifdef TRV_PROFILE
+        const char *pon = getenv("TRV_PROFILE");
+        const char *psamp = getenv("TRV_PROFILE_SAMPLE");
+        unsigned nsamp = psamp ? (unsigned)strtoul(psamp, NULL, 10) : 16;
+        if (pon && !strcmp(pon, "0")) trv_prof_on = 0;
+        if (nsamp < 1) nsamp = 1;
+        if ((nsamp & (nsamp - 1)) != 0) nsamp = 16;   /* 只接受 2 的幂 */
+        trv_prof_mask = nsamp - 1;
+#endif
         const char *psec = getenv("TRV_PROGRESS_SEC");
         if (psec && atoi(psec) > 0) {
             struct sigaction sa;
@@ -1804,6 +1909,9 @@ int main(int argc,char**argv){
     long total_steps=0;for(int r=0;r<repeat;r++)total_steps+=vms[r].steps;
     fprintf(stderr,"\n[TriRV C VM] 实例=%d 指令=%d 步数=%ld 时间=%.4fs 吞吐=%.2f MIPS exit=%lld halted=%d shared=%d\n",
             repeat,nprog,total_steps,sec,sec>0?total_steps/sec/1e6:0,(long long)vms[0].exit_code,vms[0].halted,shared);
+#ifdef TRV_PROFILE
+    trv_prof_dump(total_steps);
+#endif
     if(!vms[0].halted){
         fprintf(stderr,"[TriRV] 警告: 步数耗尽未停机（halted=0）——死循环或步数不足\n");
         /* 未停机 ≠ 成功：返回 124（timeout 惯例）。曾返回 exit_code（通常 0），
