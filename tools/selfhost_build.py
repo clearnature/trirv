@@ -19,6 +19,7 @@ import re
 import threading
 import time
 import os
+import shutil
 import subprocess
 import sys
 
@@ -159,6 +160,29 @@ def preflight(compiler, vm, flags, sources):
                 sys.exit(f"missing include dir: {d}")
 
 
+CACHE_ENV_KEYS = (
+    "TRV_BINARY_INT", "TRV_BINARY_CHAR", "TRV_NO_HW_DIV",
+    "TRV_STACK_POISON", "TRV_HEAP_POISON",
+    "TRV_PROFILE", "TRV_PROFILE_SAMPLE", "TRV_PROFILE_OUT",
+)
+
+
+def cache_key(compiler, vm, flags, sources, out_guest):
+    """Exact-input cache key. Any source/compiler/vm/flag/env change misses."""
+    h = hashlib.sha256()
+    for tag, path in (("compiler", compiler), ("vm", vm)):
+        h.update(tag.encode() + b"\0")
+        h.update(sha256(path).encode() + b"\0")
+    h.update(json.dumps(flags, separators=(",", ":")).encode() + b"\0")
+    for src in sources:
+        h.update(src.encode() + b"\0")
+        h.update(sha256(os.path.join(ROOT, src)).encode() + b"\0")
+    h.update(out_guest.encode() + b"\0")
+    for k in CACHE_ENV_KEYS:
+        h.update(k.encode() + b"=" + os.environ.get(k, "").encode() + b"\0")
+    return h.hexdigest()
+
+
 def build(args, flags, sources):
     compiler = os.path.abspath(args.compiler)
     out = os.path.abspath(args.out)
@@ -170,6 +194,17 @@ def build(args, flags, sources):
         sys.exit(f"output must be inside repo (guest sandbox): {args.out}")
     if not os.path.isdir(os.path.dirname(out)):
         sys.exit(f"output dir missing: {os.path.dirname(args.out)}")
+
+    key = cache_key(compiler, vm, flags, sources, out_guest)
+    cache_dir = os.path.join(ROOT, "tmp", "selfhost_cache")
+    cache_file = os.path.join(cache_dir, key + ".trv")
+    if not getattr(args, "no_cache", False) and os.path.exists(cache_file):
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        shutil.copyfile(cache_file, out)
+        print(f"[cache] hit key={key[:16]} -> {out_guest} "
+              f"sha256={sha256(out)}", flush=True)
+        return 0
+
     guest = flags + sources + ["-o", out_guest]
     print(f"[build] out={out_guest}", flush=True)
     cmd = [vm, "-m", str(args.steps), compiler, "--"] + guest
@@ -195,6 +230,12 @@ def build(args, flags, sources):
     rp.join(timeout=2)
     if rc != 0 or not os.path.exists(out):
         sys.exit(f"build failed rc={rc} out={args.out}")
+    if not getattr(args, "no_cache", False):
+        os.makedirs(cache_dir, exist_ok=True)
+        tmp_cache = cache_file + ".tmp"
+        shutil.copyfile(out, tmp_cache)
+        os.replace(tmp_cache, cache_file)
+        print(f"[cache] store key={key[:16]}", flush=True)
     print(f"built {args.out} size={os.path.getsize(out)} sha256={sha256(out)}")
     return 0
 
@@ -235,6 +276,8 @@ def main():
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--watch-pid", type=int)
     ap.add_argument("--watch-core", action="store_true")
+    ap.add_argument("--no-cache", action="store_true",
+                    help="force a real compile even if exact-input cache exists")
     ap.add_argument("--compare", nargs=2, metavar=("A", "B"))
     args = ap.parse_args()
     data = {}
