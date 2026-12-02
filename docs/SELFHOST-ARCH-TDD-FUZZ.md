@@ -220,3 +220,21 @@ link 期失败（空名 undefined symbol，布局敏感），已撤销。改用 
 
 `stage1r` 与 `stage1p` code/seg0/seg1 全 0 字节差异，smoke 6/6。
 NOPRUN 是运行时优化，不改变编译器输出，因此不改变固定点基线。
+
+### 7.3 VM 端 LOADFAST（2026-12-02）
+
+`-DTRIRV_LOADFAST`：`load_word_nl` 的 3 字节组先走“界内且全部 <243”
+快路径，直接 `b0 + 243*b1 + 59049*b2`，无除法；洞字节 243..255 用
+`b - 243` 归一化。`load_tryte` 同步。
+
+实测（NOPRUN 之上）：
+
+| 负载 | NOPRUN | NOPRUN+LOADFAST | 变化 |
+|---|---:|---:|---:|
+| farith 墙钟 | 17.36s | **15.77s** | **-9.2%** |
+| stage1 全量墙钟 | 3023.5s | **2791.3s** | **-7.7%**（vs p 基线 **-19.9%**） |
+| stage1 steps | 363,091,884,797 | 363,091,884,797 | 0 |
+| stage1 SHA | `7e2803e3…` | `7e2803e3…` | 相同 |
+
+`stage1s` 与 `stage1p` code/seg0/seg1 全 0 字节差异，smoke 6/6；
+有效吞吐 104.16 → **130.08 MIPS**。

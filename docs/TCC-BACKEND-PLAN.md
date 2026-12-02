@@ -779,3 +779,17 @@ JAL 目标全部为 `pstart+20`，**不是简单的目标算错**；q 链作废�
   完全相同）/ 3023.5s / 120.09 MIPS；SHA 仍为 `7e2803e3…`，
   code/seg0/seg1 全 0 字节差异，smoke 6/6。**NOPRUN 不改变编译器输出，
   固定点基线仍为 p 链。**
+
+q 失败根因已确认：宿主 tri-tcc 的 `decl_initializer()` 存在未初始化
+栈局部读取。用 `-ftrivial-auto-var-init=pattern` 构建宿主后，同一组
+8 TU 在 `tccgen.c:10599` 以 `0xAAAAAAAA…` 崩溃；用
+`-ftrivial-auto-var-init=zero` 构建则逐字节复现 `nc_v11`。
+`MallocPreScribble` 无影响（排除堆），ASAN/UBSAN 无报告（排除越界）。
+JAL patch 只是改变宿主/guest 布局，让未初始化栈值从“恰好为零”变成
+别的值，从而在 guest 链接期触发 +49 指令块与空名 undefined symbol。
+宿主 seed 构建因此建议固定加 `-ftrivial-auto-var-init=zero`（见
+manifest `build.seed_build.host_cflags`）。
+
+`stage1s`（NOPRUN+LOADFAST）：363,091,884,797 steps（不变）/
+2791.3s / 130.08 MIPS；SHA 仍为 `7e2803e3…`，smoke 6/6。相对 p 基线
+3485.8s 下降 **19.9%**，相对 stage1r 再降 7.7%。

@@ -130,6 +130,15 @@ def main():
     if scalars.get("addi_total"):
         print(f"addi_fit64: {scalars.get('addi_fit64', 0)} "
               f"({scalars.get('addi_fit64', 0) / scalars['addi_total']:.2%} of addi_total)")
+    if scalars.get("mul_total"):
+        print(f"mul_fit32: {scalars.get('mul_fit32', 0)} "
+              f"({scalars.get('mul_fit32', 0) / scalars['mul_total']:.2%} of mul_total)")
+    if scalars.get("divu_total"):
+        print(f"divu_fit64: {scalars.get('divu_fit64', 0)} "
+              f"({scalars.get('divu_fit64', 0) / scalars['divu_total']:.2%} of divu_total)")
+    if scalars.get("remu_total"):
+        print(f"remu_fit64: {scalars.get('remu_fit64', 0)} "
+              f"({scalars.get('remu_fit64', 0) / scalars['remu_total']:.2%} of remu_total)")
     print()
 
     print("== 按加权时间 top ==")

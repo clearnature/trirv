@@ -405,6 +405,9 @@ static uint64_t trv_pair_sw_lw;
 static uint64_t trv_add_total, trv_add_fit64;
 static uint64_t trv_sub_total, trv_sub_fit64, trv_sub_under;
 static uint64_t trv_addi_total, trv_addi_fit64;
+static uint64_t trv_mul_total, trv_mul_fit32;
+static uint64_t trv_divu_total, trv_divu_fit64;
+static uint64_t trv_remu_total, trv_remu_fit64;
 static unsigned trv_prof_on = 1, trv_prof_mask = 15;
 static uint64_t trv_last_store_addr, trv_last_store_step;
 static int trv_last_store_valid;
@@ -451,6 +454,12 @@ static void trv_prof_dump(long total_steps)
     fprintf(f, "sub_under %llu\n", (unsigned long long)trv_sub_under);
     fprintf(f, "addi_total %llu\n", (unsigned long long)trv_addi_total);
     fprintf(f, "addi_fit64 %llu\n", (unsigned long long)trv_addi_fit64);
+    fprintf(f, "mul_total %llu\n", (unsigned long long)trv_mul_total);
+    fprintf(f, "mul_fit32 %llu\n", (unsigned long long)trv_mul_fit32);
+    fprintf(f, "divu_total %llu\n", (unsigned long long)trv_divu_total);
+    fprintf(f, "divu_fit64 %llu\n", (unsigned long long)trv_divu_fit64);
+    fprintf(f, "remu_total %llu\n", (unsigned long long)trv_remu_total);
+    fprintf(f, "remu_fit64 %llu\n", (unsigned long long)trv_remu_fit64);
     fclose(f);
     fprintf(stderr, "[profile] %s\n", path);
 }
@@ -479,6 +488,19 @@ static void trv_prof_dump(long total_steps)
         (uint64_t)(addr) == trv_last_store_addr) \
         trv_pair_sw_lw++; \
 } while (0)
+#define TRI_PROF_MUL(a, b) do { \
+    __uint128_t ua = (a), ub = (b); \
+    trv_mul_total++; \
+    if (ua <= (__uint128_t)0xffffffffULL && ub <= (__uint128_t)0xffffffffULL) \
+        trv_mul_fit32++; \
+} while (0)
+#define TRI_PROF_DIVREM(a, b, is_div) do { \
+    __uint128_t ua = (a), ub = (b); \
+    if (is_div) trv_divu_total++; else trv_remu_total++; \
+    if (ub != 0 && ua <= (__uint128_t)UINT64_MAX && ub <= (__uint128_t)UINT64_MAX) { \
+        if (is_div) trv_divu_fit64++; else trv_remu_fit64++; \
+    } \
+} while (0)
 #else
 #define TRI_PROF_TICK(v, in) ((void)0)
 #define TRI_PROF_ADD(r) ((void)0)
@@ -486,6 +508,8 @@ static void trv_prof_dump(long total_steps)
 #define TRI_PROF_ADDI(r) ((void)0)
 #define TRI_PROF_STORE(addr, step) ((void)0)
 #define TRI_PROF_LOAD(addr, step) ((void)0)
+#define TRI_PROF_MUL(a, b) ((void)0)
+#define TRI_PROF_DIVREM(a, b, is_div) ((void)0)
 #endif
 
 /* 长任务可观测性：TRV_PROGRESS_SEC=N 时每 N 秒向 stderr 打一行
@@ -646,10 +670,16 @@ static inline void store_word_nl(VM *v, __int128_t addr, __uint128_t val){
  * 注：store 方向未采用同法 —— __uint128 % 14348907 无法强度削减，
  *   会退化为 __umodti4 库调用，实测反而慢 4×，故 store 维持 9 次 divmod243。 */
 #define G3 (14348907ULL)            /* 243^3 = 3^15 < 2^24 */
+#ifdef TRIRV_LOADFAST
+/* 写路径已保证 0..242；读路径的洞字节 243..255 归一化可直接减 243。 */
+static inline uint8_t norm_tryte(uint8_t b){ return b < 243 ? b : (uint8_t)(b - 243); }
+#else
+static inline uint8_t norm_tryte(uint8_t b){ return (uint8_t)(b % 243); }
+#endif
 static inline __uint128_t load_word_nl_9(VM *v, __int128_t addr){
     __uint128_t val=0, p=1;
     for(int i=0;i<9;i++){
-        __int128_t a=addr+i;uint8_t t=(a>=0&&a<MEMSZ)?(v->mem_ref[a]%243):0;
+        __int128_t a=addr+i;uint8_t t=(a>=0&&a<MEMSZ)?norm_tryte(v->mem_ref[a]):0;
         val+=(__uint128_t)t*p; p*=243;
     }
     return val;  /* < 3^45，无需 %MOD_X */
@@ -658,9 +688,22 @@ static inline __uint128_t load_word_nl(VM *v, __int128_t addr){
     uint32_t g[3];
     for(int k=0;k<3;k++){
         __int128_t a=addr+3*k;
-        uint32_t b0=(a+0>=0&&a+0<MEMSZ)?(v->mem_ref[a+0]%243):0;
-        uint32_t b1=(a+1>=0&&a+1<MEMSZ)?(v->mem_ref[a+1]%243):0;
-        uint32_t b2=(a+2>=0&&a+2<MEMSZ)?(v->mem_ref[a+2]%243):0;
+#ifdef TRIRV_LOADFAST
+        /* 常见路径：3 个字节都在界内且都是规范 tryte（<243），无除法。 */
+        if (__builtin_expect(a >= 0 && a + 2 < MEMSZ, 1)) {
+            uint32_t b0 = v->mem_ref[a+0], b1 = v->mem_ref[a+1], b2 = v->mem_ref[a+2];
+            if (__builtin_expect((((b0 + 13u) | (b1 + 13u) | (b2 + 13u)) & 0x100u) == 0, 1)) {
+                g[k] = b0 + 243u * b1 + 59049u * b2;
+                continue;
+            }
+            g[k] = norm_tryte((uint8_t)b0) + 243u * norm_tryte((uint8_t)b1)
+                 + 59049u * norm_tryte((uint8_t)b2);
+            continue;
+        }
+#endif
+        uint32_t b0=(a+0>=0&&a+0<MEMSZ)?norm_tryte(v->mem_ref[a+0]):0;
+        uint32_t b1=(a+1>=0&&a+1<MEMSZ)?norm_tryte(v->mem_ref[a+1]):0;
+        uint32_t b2=(a+2>=0&&a+2<MEMSZ)?norm_tryte(v->mem_ref[a+2]):0;
         g[k]=b0+243u*b1+59049u*b2;          /* < 3^15 < 2^24 */
     }
     uint64_t hi=(uint64_t)g[1]+G3*(uint64_t)g[2];   /* < 2^48，uint64 内安全 */
@@ -681,7 +724,7 @@ static inline __uint128_t load_word(VM *v, __int128_t addr){
 static inline void store_tryte(VM *v, __int128_t addr, __uint128_t val){
     if(addr>=0&&addr<MEMSZ){uint8_t r;divmod243(val,&r);v->mem_ref[addr]=r;}
 }
-static inline uint8_t load_tryte(VM *v, __int128_t addr){return (addr>=0&&addr<MEMSZ)?(v->mem_ref[addr]%243):0;}
+static inline uint8_t load_tryte(VM *v, __int128_t addr){return (addr>=0&&addr<MEMSZ)?norm_tryte(v->mem_ref[addr]):0;}
 
 /* 三进制 trit 表 + tryte 级 min/max/not/xor 查表（逐元素优化核心） */
 static uint8_t TRIT_TAB[243][5];
@@ -1525,7 +1568,7 @@ static void vm_run_cg(VM *v, long max_steps){
 
 L_ADD:   { __int128_t r=a+b; TRI_PROF_ADD(r); v->reg[rd]=u(r); } NEXT();
 L_SUB:   { __int128_t r=a-b; TRI_PROF_SUB(a,b,r); v->reg[rd]=u(r); } NEXT();
-L_MUL:   v->reg[rd]=mul90_lo(v->reg[rs1],v->reg[rs2]); NEXT(); /* 只需低半 mod 3^45 */
+L_MUL:   TRI_PROF_MUL(v->reg[rs1],v->reg[rs2]); v->reg[rd]=mul90_lo(v->reg[rs1],v->reg[rs2]); NEXT(); /* 只需低半 mod 3^45 */
 L_DIV:   {if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
             __int128_t q;divmod_word(a,b,&q,NULL);v->reg[rd]=u(q);} NEXT();          /* 无除法器 */
 L_REM:   {if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
@@ -1533,9 +1576,9 @@ L_REM:   {if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap
 L_MULH:   v->reg[rd]=mulh_hi(in->op,v->reg[rs1],v->reg[rs2]); NEXT();
 L_MULHSU: v->reg[rd]=mulh_hi(in->op,v->reg[rs1],v->reg[rs2]); NEXT();
 L_MULHU:  v->reg[rd]=mulh_hi(in->op,v->reg[rs1],v->reg[rs2]); NEXT();
-L_DIVU:   {__uint128_t av=v->reg[rs1],bv=v->reg[rs2];if(!bv){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
+L_DIVU:   {__uint128_t av=v->reg[rs1],bv=v->reg[rs2];TRI_PROF_DIVREM(av,bv,1);if(!bv){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
            else{__int128_t q;divmod_word((__int128_t)av,(__int128_t)bv,&q,NULL);v->reg[rd]=(__uint128_t)q;}} NEXT();
-L_REMU:   {__uint128_t av=v->reg[rs1],bv=v->reg[rs2];if(!bv){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
+L_REMU:   {__uint128_t av=v->reg[rs1],bv=v->reg[rs2];TRI_PROF_DIVREM(av,bv,0);if(!bv){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
            else{__int128_t r;divmod_word((__int128_t)av,(__int128_t)bv,NULL,&r);v->reg[rd]=(__uint128_t)r;}} NEXT();
 L_ADDI:  { __int128_t r=a+imm; TRI_PROF_ADDI(r); v->reg[rd]=u(r); } NEXT();
 L_SLL:   {long sh=(long)(umod2187(v->reg[rs2]));v->reg[rd]=shl3(v->reg[rs1],sh);} NEXT();          /* 2187=3^7 常量除数 */
