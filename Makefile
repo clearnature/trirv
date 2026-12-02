@@ -8,12 +8,13 @@ BUILD := ./build_selfhost.sh
 
 VM ?= vm/bin/trirv_vm
 FASTVM ?= tmp/probe/trirv_vm_fast
+VM_DEBUG ?= tmp/probe/trirv_vm_dbg
 SEED ?= tmp/probe/nc_v11.trv
 STAGE1 ?= tmp/probe/stage1p.trv
 STAGE2 ?= tmp/probe/stage2p.trv
 STAGE3 ?= tmp/probe/stage3p.trv
 
-.PHONY: help manifest-check check smoke stage1 stage2 stage3 compare12 fixedpoint watch gate native-selfhost native-selfhost-clean
+.PHONY: help manifest-check check smoke stage1 stage2 stage3 compare12 fixedpoint watch gate vm-debug native-selfhost native-selfhost-clean
 
 help:
 	@echo "make manifest-check   validate tools/selfhost_manifest.json + source paths"
@@ -25,6 +26,7 @@ help:
 	@echo "make compare12        STAGE1 vs STAGE2 segment diff"
 	@echo "make fixedpoint       STAGE2 vs STAGE3 byte compare"
 	@echo "make watch PID=...    live per-file progress watcher"
+	@echo "make vm-debug         build VM with guest breakpoints (tmp/probe/trirv_vm_dbg)"
 	@echo "make native-selfhost  TinyCC mob native ARM64 3-stage bootstrap"
 	@echo "make gate             full test gate"
 
@@ -58,6 +60,11 @@ fixedpoint: stage3
 watch:
 	@test -n "$(PID)" || { echo "usage: make watch PID=<vm-pid>"; exit 2; }
 	@$(BUILD) --watch-pid $(PID)
+
+vm-debug:
+	@clang -O3 -march=native -fopenmp -I. -Ifloat \
+	  -DTRIRV_NOPRUN -DTRIRV_LOADFAST -DTRIRV_ARITHFAST \
+	  -o $(VM_DEBUG) vm/trirv_vm.c
 
 native-selfhost:
 	@./build_native_selfhost.sh
