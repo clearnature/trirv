@@ -7,15 +7,32 @@
  *
  * 目的：给 `_BinInt(N)` 代码生成/自举 TCC 提供可差分的二进制运算
  * 地基；不是完整 binary C 内存模型（byte 寻址/ELF 在 B2）。
+ *
+ * 2026-12-02 性能根修：
+ *   - bin_mod 由每次 32/64 次乘 2 改为 2^0..2^64 查表（每个 helper
+ *     调用都用到，自举时是最热路径之一）；
+ *   - 无符号除法/取余改用原生 / %（操作数 <2^64 < 3^45，精确）；
+ *   - n<=32 乘法用原生乘后取模；n=64 拆 32-bit 高低半计算低 64 位；
+ *   - 左移用乘法、右移用除法、算术右移用带符号 floor 除法；
+ *   - 语义与旧逐位实现逐项一致（bin_runtime 816 项差分验收）。
  */
 typedef unsigned long bin_uw;
 
+/* 2^0..2^64。n=64 时 2^64 < 3^45，单字精确。 */
 static bin_uw bin_mod(int n)
 {
-    bin_uw m = 1;
-    while (n-- > 0)
-        m *= 2;
-    return m;
+    static bin_uw p2[65];
+    static int ready;
+    if (!ready) {
+        bin_uw p = 1;
+        int i;
+        for (i = 0; i <= 64; i++) {
+            p2[i] = p;
+            p *= 2;
+        }
+        ready = 1;
+    }
+    return p2[n];
 }
 
 bin_uw __bin_mask(bin_uw a, int n)
@@ -60,28 +77,32 @@ bin_uw __bin_sub(bin_uw a, bin_uw b, int n)
     return ((a % m) + m - (b % m)) % m;
 }
 
-/* 逐位 shift-add，避免 a*b 超过 45-trit 字域（n=64 时乘积可达 2^128）。 */
+/* 低 n 位乘法。
+ * n<=32：两个 <2^32 的 raw 乘积 <2^64 < 3^45，原生乘一次再取模；
+ * n=64：拆 32-bit 高低半，mod 2^64 只需 al*bl 与 (al*bh+ah*bl) 的低 32 位。 */
 bin_uw __bin_mul(bin_uw a, bin_uw b, int n)
 {
-    bin_uw m = bin_mod(n), r = 0;
-    int i;
+    bin_uw m = bin_mod(n);
     a %= m;
     b %= m;
-    for (i = 0; i < n; i++) {
-        if (b % 2)
-            r = (r + a) % m;
-        b /= 2;
-        a = (a * 2) % m;
+    if (n <= 32)
+        return (a * b) % m;
+    {
+        bin_uw m32 = bin_mod(32);
+        bin_uw al = a % m32, ah = (a / m32) % m32;
+        bin_uw bl = b % m32, bh = (b / m32) % m32;
+        bin_uw lo = al * bl;
+        bin_uw cross = (al * bh + ah * bl) % m32;
+        return (lo + cross * m32) % m;
     }
-    return r;
 }
 
 static bin_uw bin_bitop(bin_uw a, bin_uw b, int n, int op)
 {
-    bin_uw r = 0, p = 1;
+    bin_uw r = 0, p = 1, m = bin_mod(n);
     int i;
-    a %= bin_mod(n);
-    b %= bin_mod(n);
+    a %= m;
+    b %= m;
     for (i = 0; i < n; i++) {
         bin_uw ba = a % 2, bb = b % 2, bit;
         if (op == 0)
@@ -108,72 +129,60 @@ bin_uw __bin_not(bin_uw a, int n)
     return m - 1 - a % m;
 }
 
+/* 左移 = 乘 2^k mod 2^n；k>=n 归零，k<=0 为原值。 */
 bin_uw __bin_shl(bin_uw a, int k, int n)
 {
-    bin_uw m = bin_mod(n);
     if (k >= n)
         return 0;
-    a %= m;
-    while (k-- > 0)
-        a = (a * 2) % m;
-    return a;
+    if (k <= 0)
+        return a % bin_mod(n);
+    return __bin_mul(a, bin_mod(k), n);
 }
 
+/* 无符号右移 = 除 2^k（a<2^64<3^45，原生除法精确）。 */
 bin_uw __bin_shr(bin_uw a, int k, int n)
 {
     if (k >= n)
         return 0;
     a %= bin_mod(n);
-    while (k-- > 0)
-        a /= 2;
-    return a;
+    if (k <= 0)
+        return a;
+    return a / bin_mod(k);
 }
 
-/* 算术右移：负数按向下取整（clang 对 2 补码的 >> 行为）。 */
+/* 算术右移：负数按 floor；k>=n 时为 -1/0。 */
 bin_uw __bin_sar(bin_uw a, int k, int n)
 {
-    bin_uw m = bin_mod(n), half = m / 2, q;
+    bin_uw m = bin_mod(n), half = m / 2, p, mag, f;
     int neg;
     a %= m;
     neg = a >= half;
     if (k >= n)
         return neg ? m - 1 : 0;
-    q = a;
-    while (k-- > 0) {
-        q /= 2;
-        if (neg)
-            q += half;                       /* 算术右移：每步补符号位 */
-    }
-    return q % m;
+    if (k <= 0)
+        return a;
+    if (!neg)
+        return a / bin_mod(k);
+    /* a 表示负数，幅值 mag=m-a；floor(-mag/2^k) = -ceil(mag/2^k). */
+    p = bin_mod(k);
+    mag = m - a;
+    f = (mag + p - 1) / p;
+    return m - f;
 }
 
-/* 无符号二进制除法/取余：bit 提取用原生 / %（值 <2^64，45-trit 字可精确
- * 承载），余数每步 <2b <2^(n+1)，不越过字域。 */
+/* 无符号除法/取余：canonical raw <2^64 <3^45，原生 / % 即精确二进制
+ * 商余（操作数非负）。旧实现逐位 64 次试商，是自举热点之一。 */
 static bin_uw bin_udivmod(bin_uw a, bin_uw b, int n, bin_uw *rem)
 {
-    bin_uw m = bin_mod(n), pw = 1, q = 0, r = 0;
-    int i;
+    bin_uw m = bin_mod(n);
     a %= m;
     b %= m;
     if (!b) {
         *rem = 0;
         return 0;
     }
-    for (i = 1; i < n; i++)
-        pw *= 2;
-    for (;;) {
-        r *= 2;
-        r += (a / pw) % 2;
-        if (r >= b) {
-            r -= b;
-            q += pw;
-        }
-        if (pw == 1)
-            break;
-        pw /= 2;
-    }
-    *rem = r;
-    return q;
+    *rem = a % b;
+    return a / b;
 }
 
 static bin_uw bin_abs(bin_uw a, bin_uw m, bin_uw half)

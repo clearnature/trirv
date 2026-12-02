@@ -682,3 +682,32 @@ x86_64 SysV 80-bit（64 bit）与 Windows 64-bit（53 bit）会截断。
   float_libc_e2e 4928/4928、tri_tcc_e2e 376/0、full gate
   132 PASS + 1 XFAIL / 0 FAIL；
 - 待做：stage1n 冒烟 → stage2n → 固定点比较 → 10.2/10.4 落地。
+
+### 10.7 自举编译时间优化：binint helper 根修（2026-12-02）
+
+慢链 stage1n（per-TU 二进制方言修正后）在 97 分钟 / 434B 步时仍停留在
+`tccgen.c`，确认瓶颈不是 VM 解码（VM 加载时已把指令预译码为 `Inst`），
+而是 guest 运行时库的 `_BinInt` helper：
+
+- `bin_mod(n)` 每次调用循环 32/64 次算 `2^n`，而 `__bin_add/sub/...`
+  每次操作都调用；
+- `__bin_udivmod` 逐位 64 次试商；`__bin_mul` 逐位 shift-add。
+
+修复 `cc/trirv_bin.c`：
+
+1. `bin_mod` 改为 `2^0..2^64` 静态查表；
+2. 无符号除/余用原生 `/ %`（操作数 <2^64 <3^45，精确）；
+3. n<=32 乘法原生乘后取模；n=64 拆 32-bit 高低半；
+4. 左移=乘 2^k、右移=除 2^k、算术右移=带符号 floor 除法。
+
+实测（farith 编译，nc_v9 vs nc_v10）：
+
+| 指标 | nc_v9（旧） | nc_v10（新） | 变化 |
+|---|---|---|---|
+| 步数 | 6,088,915,479 | 1,518,005,601 | **4.01× 下降** |
+| 墙钟 | 80.24 s | 15.13 s | **5.30× 下降** |
+| 产物 | — | 逐字节一致 | 语义不变 |
+
+回归：bin_runtime 816/816、binint 31/31、tri_tcc 376/0、full gate
+132 PASS + 1 XFAIL / 0 FAIL（162.7s）。优化后的 nc_v10 正在跑
+stage1o；预计自举墙钟 ~25–35 分钟。
