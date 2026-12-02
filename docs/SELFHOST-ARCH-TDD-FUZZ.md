@@ -326,3 +326,34 @@ clock/RNG/中断状态，以及 **guest 打开文件表**（路径/flags/偏移�
 - fib 1/10/100/500/999/1001 步快照恢复终态一致；
 - **恰好 1000 步的 fib 快照仍有 off-by-path 异常，待查**，大任务请选
   断点前后相邻步或先小语料验证。
+
+### 7.8 VM 端有符号操作数延迟 + 顺序取指快路（P3，2026-12-03）
+
+两项都不改编译器和 guest 产物，只改 VM 热路径：
+
+1. **延迟有符号转换**：旧 `NEXT` 对每条指令无条件算
+   `a=s(reg[rs1]), b=s(reg[rs2])`。绝大多数指令（ADDI 44%、LW 20%、
+   SW 13%、JAL/LUI 等）不用其中至少一个；ADDI/ADD/SUB 的语义是模
+   `3^45`，可直接用规范字计算再 `u()`：
+   `u(x+y)=u(a+b)`、`u(x-y)=u(a-b)`、`u(x+imm)=u(a+imm)`。
+   只有 DIV/REM/分支/SLT/地址类 handler 在本地取 `s()`。
+2. **顺序取指快路**：`NEXT` 原来每条指令都走 `cvm_fetch_slot(v)`
+   （槽制检查 pc 对齐/界，流制二分/缓存）。新增 `next_si/next_pc`：
+   指令提交后若 `pc_ == next_pc` 且 `next_si < nprog`，直接取
+   `prog[next_si]`；分支/JAL/JALR/trap/NOPRUN 改变 pc 时才回退
+   `cvm_fetch_slot`。
+
+实测（farith 2.032B 步，NOPRUN+LOADFAST+ARITHFAST）：
+
+| VM | 墙钟 | 吞吐 | 产物/步数 |
+|---|---:|---:|---|
+| 基线 | 14.75s | 137.8 MIPS | 一致 |
+| +延迟有符号 | 14.02s | 145.0 MIPS（+5.2%） | 一致 |
+| +顺序取指快路 | **12.60s** | **161.3 MIPS（+16.9%）** | 一致 |
+
+另做 5B 步 TCC 前缀快照差分：延迟版与顺序取指版的 `TRV_SNAPSHOT_AT`
+快照（含 64MB guest 内存、寄存器、堆栈、fd 表）**逐字节一致**，
+pc=626880/sp=266131；flits 2.166B 步产物/SHA 也一致。
+
+状态：源码已集成，**待 stage2w 全量自举复验**；不在固定点验收前
+宣称完成。

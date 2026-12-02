@@ -1744,14 +1744,16 @@ static inline void step(VM *v){
     __uint128_t immraw=in->imm_raw;        /* 原始字段：LUI */
     int oldpc=v->pc_;                      /* oldpc 先于推进取值（TC/分支用） */
     v->pc_ += v->packed? (v->offs[si+1]-v->offs[si]) : 4;
-    __int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);
+    /* 延迟有符号转换：仅在需要的 handler 内取，ADDI/ADD/SUB 用规范字直接算。 */
     switch(in->op){
-        case OP_ADD:v->reg[rd]=u(a+b);break;
-        case OP_SUB:v->reg[rd]=u(a-b);break;
+        case OP_ADD:v->reg[rd]=u((__int128_t)v->reg[rs1]+(__int128_t)v->reg[rs2]);break;
+        case OP_SUB:v->reg[rd]=u((__int128_t)v->reg[rs1]-(__int128_t)v->reg[rs2]);break;
         case OP_MUL:v->reg[rd]=mul90_lo(v->reg[rs1],v->reg[rs2]);break; /* 只需低半 mod 3^45 */
-        case OP_DIV:{if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
+        case OP_DIV:{__int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);
+            if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
             __int128_t q;divmod_word(a,b,&q,NULL);v->reg[rd]=u(q);break;}   /* 无除法器 */
-        case OP_REM:{if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
+        case OP_REM:{__int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);
+            if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
             __int128_t r;divmod_word(a,b,NULL,&r);v->reg[rd]=u(r);break;}   /* 无除法器 */
         case OP_MULH:case OP_MULHSU:case OP_MULHU:
             v->reg[rd]=mulh_hi(in->op,v->reg[rs1],v->reg[rs2]);break;  /* 90位高半,无除法 */
@@ -1763,16 +1765,16 @@ static inline void step(VM *v){
             v->reg[rd]=(in->op==OP_DIVU)?(__uint128_t)q:(__uint128_t)r;
             break;
         }
-        case OP_ADDI:v->reg[rd]=u(a+imm);break;
+        case OP_ADDI:v->reg[rd]=u((__int128_t)v->reg[rs1]+imm);break;
         case OP_SLL:{long sh=(long)(umod2187(v->reg[rs2]));v->reg[rd]=shl3(v->reg[rs1],sh);break;}  /* 2187=3^7 常量除数 */
         case OP_SRL:{long sh=(long)(umod2187(v->reg[rs2]));v->reg[rd]=shr3(v->reg[rs1],sh);break;}  /* 无除法器 */
         case OP_SRA:{long sh=(long)(umod2187(v->reg[rs2]));v->reg[rd]=sar3(v->reg[rs1],sh);break;}  /* 算术右移,向零 */
         case OP_SLLI:{long sh=(long)in->imm_raw;v->reg[rd]=shl3(v->reg[rs1],sh);break;}  /* 移位量=无符号7-trit，与Python对齐 */
         case OP_SRLI:{long sh=(long)in->imm_raw;v->reg[rd]=shr3(v->reg[rs1],sh);break;}
         case OP_SRAI:{long sh=(long)in->imm_raw;v->reg[rd]=sar3(v->reg[rs1],sh);break;}
-        case OP_SLT:v->reg[rd]=u(a<b?1:0);break;
+        case OP_SLT:v->reg[rd]=u(s(v->reg[rs1])<s(v->reg[rs2])?1:0);break;
         case OP_SLTU:v->reg[rd]=u(v->reg[rs1]<v->reg[rs2]?1:0);break;
-        case OP_SLTI:v->reg[rd]=u(a<imm?1:0);break;
+        case OP_SLTI:v->reg[rd]=u(s(v->reg[rs1])<imm?1:0);break;
         case OP_SLTIU:v->reg[rd]=u(v->reg[rs1]<immu?1:0);break;
         /* 三进制寄存器里没有"二进制位"：AND/OR/XOR 一律**逐 trit**。
          *   AND = min（≡ TAND/TMIN）、OR = max（≡ TOR/TMAX）、XOR = (a+b) mod 3。
@@ -1793,6 +1795,7 @@ static inline void step(VM *v){
             if(in->op==OP_BLTU||in->op==OP_BGEU){
                 lt=(v->reg[rs1]<v->reg[rs2]); gt=(v->reg[rs1]>v->reg[rs2]);
             }else{
+                __int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);
                 lt=(a<b); gt=(a>b);
             }
             int t=gt-lt;                       /* 平衡三值 trit: -1=< , 0== , +1=> */
@@ -1812,10 +1815,10 @@ static inline void step(VM *v){
 #endif
             break;
         }
-        case OP_SW:store_word(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,9);break;
+        case OP_SW:{__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,9);}break;
         /* ---- F 扩展（P2）：freg 存 TF raw，算术时穿透宿主 FPU ---- */
-        case OP_FLW:v->freg[rd]=load_word(v,a+imm)%MOD_X;break;
-        case OP_FSW:store_word(v,a+imm,v->freg[rs2]%MOD_X);snoop_store(v,a+imm,9);break;
+        case OP_FLW:v->freg[rd]=load_word(v,s(v->reg[rs1])+imm)%MOD_X;break;
+        case OP_FSW:{__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->freg[rs2]%MOD_X);snoop_store(v,a+imm,9);}break;
         case OP_FADD:case OP_FSUB:case OP_FMUL:case OP_FDIV:case OP_FSQRT:{
             /* P3：档位由 funct2 选（0=TF20,1=TF45）；TFFmt 已参数化 bias/max_exp/mant_trits。 */
             TFFmt *fm = in->funct2 ? &v->tf : &v->tf20;
@@ -1849,29 +1852,29 @@ static inline void step(VM *v){
         }
         case OP_FCVTF:{
             /* 整数→TF45：整数位精确（旧 double 往返在 3^34 附近丢 1ulp）。 */
-            v->freg[rd]=tf_from_i128(&v->tf,a)%MOD_X;
+            v->freg[rd]=tf_from_i128(&v->tf,s(v->reg[rs1]))%MOD_X;
             break;
         }
-        case OP_SB:store_tryte(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,1);break;
-        case OP_SH:{uint8_t t0;uint64_t hi=divmod243(v->reg[rs2],&t0);store_tryte(v,a+imm,t0);store_tryte(v,a+imm+1,hi);snoop_store(v,a+imm,2);break;}  /* 无除法器 */
+        case OP_SB:{__int128_t a=s(v->reg[rs1]);store_tryte(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,1);}break;
+        case OP_SH:{__int128_t a=s(v->reg[rs1]);uint8_t t0;uint64_t hi=divmod243(v->reg[rs2],&t0);store_tryte(v,a+imm,t0);store_tryte(v,a+imm+1,hi);snoop_store(v,a+imm,2);break;}  /* 无除法器 */
         case OP_LRW:case OP_SCw:case OP_AMOADD:case OP_AMOSWAP:case OP_AMOAND:
         case OP_AMOOR:case OP_AMOXOR:case OP_AMOMIN:case OP_AMOMAX:
             amo_exec(v,in->op,rd,rs1,rs2);break;
-        case OP_LW:v->reg[rd]=load_word(v,a+imm);break;
+        case OP_LW:v->reg[rd]=load_word(v,s(v->reg[rs1])+imm);break;
         /* 与 RISC-V 一致：LB/LH 符号扩展，LBU/LHU 零扩展。
          * char 本身无符号（RISC-V psABI 亦然），编译器对 char 用 LBU，仅 signed char 用 LB。 */
-        case OP_LB:v->reg[rd]=tsext(load_tryte(v,a+imm));break;
-        case OP_LBU:v->reg[rd]=u(load_tryte(v,a+imm));break;
-        case OP_LH:v->reg[rd]=sx10((__uint128_t)load_tryte(v,a+imm)+(__uint128_t)load_tryte(v,a+imm+1)*243);break;
-        case OP_LHU:v->reg[rd]=(__uint128_t)load_tryte(v,a+imm)+(__uint128_t)load_tryte(v,a+imm+1)*243;break;
-        case OP_LW4:{__uint128_t t=0;for(int k=3;k>=0;k--)t=t*243+load_tryte(v,a+imm+k);v->reg[rd]=sx20(t);break;}  /* __tint2：4-tryte 合成+符号扩展 */
-        case OP_SW4:{__uint128_t w=v->reg[rs2];for(int k=0;k<4;k++){uint8_t tr;w=divmod243(w,&tr);store_tryte(v,a+imm+k,tr);}snoop_store(v,a+imm,4);break;}  /* __tint2：低 20-trit 截断 */
+        case OP_LB:v->reg[rd]=tsext(load_tryte(v,s(v->reg[rs1])+imm));break;
+        case OP_LBU:v->reg[rd]=u(load_tryte(v,s(v->reg[rs1])+imm));break;
+        case OP_LH:{__int128_t a=s(v->reg[rs1]);v->reg[rd]=sx10((__uint128_t)load_tryte(v,a+imm)+(__uint128_t)load_tryte(v,a+imm+1)*243);}break;
+        case OP_LHU:{__int128_t a=s(v->reg[rs1]);v->reg[rd]=(__uint128_t)load_tryte(v,a+imm)+(__uint128_t)load_tryte(v,a+imm+1)*243;}break;
+        case OP_LW4:{__int128_t a=s(v->reg[rs1]);__uint128_t t=0;for(int k=3;k>=0;k--)t=t*243+load_tryte(v,a+imm+k);v->reg[rd]=sx20(t);break;}  /* __tint2：4-tryte 合成+符号扩展 */
+        case OP_SW4:{__int128_t a=s(v->reg[rs1]);__uint128_t w=v->reg[rs2];for(int k=0;k<4;k++){uint8_t tr;w=divmod243(w,&tr);store_tryte(v,a+imm+k,tr);}snoop_store(v,a+imm,4);break;}  /* __tint2：低 20-trit 截断 */
         case OP_TMAX:v->reg[rd]=tritwise(1,v->reg[rs1],v->reg[rs2]);break;
         case OP_TMIN:v->reg[rd]=tritwise(0,v->reg[rs1],v->reg[rs2]);break;
         case OP_TAND:v->reg[rd]=tritwise(0,v->reg[rs1],v->reg[rs2]);break;
         case OP_TOR:v->reg[rd]=tritwise(1,v->reg[rs1],v->reg[rs2]);break;
         case OP_TNOT:v->reg[rd]=tritwise(2,v->reg[rs1],0);break;
-        case OP_TNEG:v->reg[rd]=u(-a);break;
+        case OP_TNEG:v->reg[rd]=u(-s(v->reg[rs1]));break;
         case OP_TSEXT:v->reg[rd]=tsext(v->reg[rs1]);break;
         case OP_TPACK:{__uint128_t x=v->reg[rs1];uint64_t bn=0,p=1;for(int i=0;i<5;i++){bn+=(uint64_t)(x%3)*p;x/=3;p*=3;}v->reg[rd]=u(div243(bn*256+242)%256);break;}  /* 无除法器 */
         case OP_TUNPACK:{__int128_t byte=v->reg[rs1]%256,res=0;for(int i=0;i<5;i++){byte*=3;int d=(int)((byte>>8)&0xFF);byte&=0xFF;res+=d*POW3[4-i];}v->reg[rd]=u(res);break;}
@@ -2031,21 +2034,22 @@ static void vm_run_cg(VM *v, long max_steps){
         [OP_NOPRUN]=&&L_NOPRUN,
 #endif
     };
-    Inst *in; int rd,rs1,rs2,oldpc;
-    __int128_t imm,a,b; __uint128_t immu,immraw;
+    Inst *in; int rd,rs1,rs2,oldpc,next_si,next_pc;
+    __int128_t imm; __uint128_t immu,immraw;
 
     { int si=cvm_fetch_slot(v);
       if(v->halted||si<0){v->halted=1;return;}          /* PC=tryte 地址（流制按偏移表解析） */
       v->slot_hint=si+1;
       in=&v->prog[si]; oldpc=v->pc_;
-      v->pc_+= v->packed? (v->offs[si+1]-v->offs[si]) : 4; }
+      v->pc_+= v->packed? (v->offs[si+1]-v->offs[si]) : 4;
+      next_si=si+1;
+      next_pc=v->packed? v->offs[si+1] : oldpc+4; }
     SNAP_TICK(v,in,oldpc);
     if (__builtin_expect(v->halted,0)) goto L_DONE;
     DBG_TICK(v,in,oldpc);
     if (__builtin_expect(v->halted,0)) goto L_DONE;
     rd=in->rd; rs1=in->rs1<32?in->rs1:0; rs2=in->rs2<32?in->rs2:0;
     imm=in->imm_s; immu=in->imm_u; immraw=in->imm_raw;
-    a=s(v->reg[rs1]); b=s(v->reg[rs2]);
     goto *dispatch[in->op];
 
 #define NEXT() do { SNAP_TICK(v,in,oldpc); if (__builtin_expect(v->halted,0)) goto L_DONE; DBG_TICK(v,in,oldpc); if (__builtin_expect(v->halted,0)) goto L_DONE; TRI_PROF_TICK(v,in); v->reg[0]=0; v->steps++; \
@@ -2057,14 +2061,20 @@ static void vm_run_cg(VM *v, long max_steps){
         v->irq_mipi=0; take_trap(v,((__uint128_t)1<<63)|CAUSE_MSI_LO,0,v->pc_); \
     } \
     if(__builtin_expect(v->reg[2]>=(__uint128_t)v->stack_limit,0)&&stack_overflow(v)) goto L_DONE; \
-    { int si=cvm_fetch_slot(v); \
+    { int si; \
+      if (__builtin_expect(v->pc_==next_pc && next_si<v->nprog, 1)) { \
+          si=next_si; \
+      } else { \
+          si=cvm_fetch_slot(v); \
+      } \
       if(v->halted||si<0||v->steps>=max_steps) goto L_DONE;   /* PC=tryte 地址（流制按偏移表解析） */ \
       v->slot_hint=si; \
       in=&v->prog[si]; oldpc=v->pc_; \
-      v->pc_+= v->packed? (v->offs[si+1]-v->offs[si]) : 4; } \
+      v->pc_+= v->packed? (v->offs[si+1]-v->offs[si]) : 4; \
+      next_si=si+1; \
+      next_pc=v->packed? v->offs[si+1] : oldpc+4; } \
     rd=in->rd; rs1=in->rs1<32?in->rs1:0; rs2=in->rs2<32?in->rs2:0; \
     imm=in->imm_s; immu=in->imm_u; immraw=in->imm_raw; \
-    a=s(v->reg[rs1]); b=s(v->reg[rs2]); \
     goto *dispatch[in->op]; } while(0)
 #ifdef TRIRV_PREDICTED
 #define BRANCH(c) do { int cond=(c); \
@@ -2076,12 +2086,12 @@ static void vm_run_cg(VM *v, long max_steps){
     NEXT(); } while(0)
 #endif
 
-L_ADD:   { __int128_t r=a+b; TRI_PROF_ADD(r); v->reg[rd]=u(r); } NEXT();
-L_SUB:   { __int128_t r=a-b; TRI_PROF_SUB(a,b,r); v->reg[rd]=u(r); } NEXT();
+L_ADD:   { __int128_t r=(__int128_t)v->reg[rs1]+(__int128_t)v->reg[rs2]; TRI_PROF_ADD(r); v->reg[rd]=u(r); } NEXT();
+L_SUB:   { __int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]),r=a-b; TRI_PROF_SUB(a,b,r); v->reg[rd]=u((__int128_t)v->reg[rs1]-(__int128_t)v->reg[rs2]); } NEXT();
 L_MUL:   TRI_PROF_MUL(v->reg[rs1],v->reg[rs2]); v->reg[rd]=mul90_lo(v->reg[rs1],v->reg[rs2]); NEXT(); /* 只需低半 mod 3^45 */
-L_DIV:   {if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
+L_DIV:   {__int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
             __int128_t q;divmod_word(a,b,&q,NULL);v->reg[rd]=u(q);} NEXT();          /* 无除法器 */
-L_REM:   {if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
+L_REM:   {__int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
             __int128_t r;divmod_word(a,b,NULL,&r);v->reg[rd]=u(r);} NEXT();          /* 无除法器 */
 L_MULH:   v->reg[rd]=mulh_hi(in->op,v->reg[rs1],v->reg[rs2]); NEXT();
 L_MULHSU: v->reg[rd]=mulh_hi(in->op,v->reg[rs1],v->reg[rs2]); NEXT();
@@ -2090,16 +2100,16 @@ L_DIVU:   {__uint128_t av=v->reg[rs1],bv=v->reg[rs2];TRI_PROF_DIVREM(av,bv,1);if
            else{__int128_t q;divmod_word((__int128_t)av,(__int128_t)bv,&q,NULL);v->reg[rd]=(__uint128_t)q;}} NEXT();
 L_REMU:   {__uint128_t av=v->reg[rs1],bv=v->reg[rs2];TRI_PROF_DIVREM(av,bv,0);if(!bv){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
            else{__int128_t r;divmod_word((__int128_t)av,(__int128_t)bv,NULL,&r);v->reg[rd]=(__uint128_t)r;}} NEXT();
-L_ADDI:  { __int128_t r=a+imm; TRI_PROF_ADDI(r); v->reg[rd]=u(r); } NEXT();
+L_ADDI:  { __int128_t r=(__int128_t)v->reg[rs1]+imm; TRI_PROF_ADDI(r); v->reg[rd]=u(r); } NEXT();
 L_SLL:   {long sh=(long)(umod2187(v->reg[rs2]));v->reg[rd]=shl3(v->reg[rs1],sh);} NEXT();          /* 2187=3^7 常量除数 */
 L_SRL:   {long sh=(long)(umod2187(v->reg[rs2]));v->reg[rd]=shr3(v->reg[rs1],sh);} NEXT();          /* 无除法器 */
 L_SRA:   {long sh=(long)(umod2187(v->reg[rs2]));v->reg[rd]=sar3(v->reg[rs1],sh);} NEXT();          /* 算术右移,向零 */
 L_SLLI:  {long sh=(long)immraw;v->reg[rd]=shl3(v->reg[rs1],sh);} NEXT();  /* 移位量=无符号7-trit */
 L_SRLI:  {long sh=(long)immraw;v->reg[rd]=shr3(v->reg[rs1],sh);} NEXT();
 L_SRAI:  {long sh=(long)immraw;v->reg[rd]=sar3(v->reg[rs1],sh);} NEXT();
-L_SLT:   v->reg[rd]=u(a<b?1:0); NEXT();
+L_SLT:   v->reg[rd]=u(s(v->reg[rs1])<s(v->reg[rs2])?1:0); NEXT();
 L_SLTU:  v->reg[rd]=u(v->reg[rs1]<v->reg[rs2]?1:0); NEXT();
-L_SLTI:  v->reg[rd]=u(a<imm?1:0); NEXT();
+L_SLTI:  v->reg[rd]=u(s(v->reg[rs1])<imm?1:0); NEXT();
 L_SLTIU: v->reg[rd]=u(v->reg[rs1]<immu?1:0); NEXT();
 L_XOR:   v->reg[rd]=tritwise(3,v->reg[rs1],v->reg[rs2]); NEXT();
 L_OR:    v->reg[rd]=tritwise(1,v->reg[rs1],v->reg[rs2]); NEXT();
@@ -2107,16 +2117,16 @@ L_AND:   v->reg[rd]=tritwise(0,v->reg[rs1],v->reg[rs2]); NEXT();
 L_XORI:  v->reg[rd]=tritwise(3,v->reg[rs1],immu); NEXT();
 L_ORI:   v->reg[rd]=tritwise(1,v->reg[rs1],immu); NEXT();
 L_ANDI:  v->reg[rd]=tritwise(0,v->reg[rs1],immu); NEXT();
-L_LB:    v->reg[rd]=tsext(load_tryte(v,a+imm)); NEXT();
-L_LBU:   v->reg[rd]=u(load_tryte(v,a+imm)); NEXT();
-L_LH:    v->reg[rd]=sx10((__uint128_t)load_tryte(v,a+imm)+(__uint128_t)load_tryte(v,a+imm+1)*243); NEXT();
-L_LHU:   v->reg[rd]=(__uint128_t)load_tryte(v,a+imm)+(__uint128_t)load_tryte(v,a+imm+1)*243; NEXT();
-L_LW:    TRI_PROF_LOAD(a+imm,v->steps); v->reg[rd]=load_word(v,a+imm); NEXT();
-L_SB:    store_tryte(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,1); NEXT();
-L_SH:    {uint8_t t0;uint64_t hi=divmod243(v->reg[rs2],&t0);store_tryte(v,a+imm,t0);store_tryte(v,a+imm+1,hi);snoop_store(v,a+imm,2);} NEXT();  /* 无除法器 */
-L_SW:    store_word(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,9); TRI_PROF_STORE(a+imm,v->steps); NEXT();
-L_LW4:   {__uint128_t t=0;for(int k=3;k>=0;k--)t=t*243+load_tryte(v,a+imm+k);v->reg[rd]=sx20(t);} NEXT();   /* __tint2：4-tryte 合成+符号扩展 */
-L_SW4:   {__uint128_t w=v->reg[rs2];for(int k=0;k<4;k++){uint8_t tr;w=divmod243(w,&tr);store_tryte(v,a+imm+k,tr);}snoop_store(v,a+imm,4);} NEXT();  /* __tint2：低 20-trit 截断 */
+L_LB:    v->reg[rd]=tsext(load_tryte(v,s(v->reg[rs1])+imm)); NEXT();
+L_LBU:   v->reg[rd]=u(load_tryte(v,s(v->reg[rs1])+imm)); NEXT();
+L_LH:    {__int128_t a=s(v->reg[rs1]);v->reg[rd]=sx10((__uint128_t)load_tryte(v,a+imm)+(__uint128_t)load_tryte(v,a+imm+1)*243);} NEXT();
+L_LHU:   {__int128_t a=s(v->reg[rs1]);v->reg[rd]=(__uint128_t)load_tryte(v,a+imm)+(__uint128_t)load_tryte(v,a+imm+1)*243;} NEXT();
+L_LW:    {__int128_t a=s(v->reg[rs1]);TRI_PROF_LOAD(a+imm,v->steps); v->reg[rd]=load_word(v,a+imm);} NEXT();
+L_SB:    {__int128_t a=s(v->reg[rs1]);store_tryte(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,1);} NEXT();
+L_SH:    {__int128_t a=s(v->reg[rs1]);uint8_t t0;uint64_t hi=divmod243(v->reg[rs2],&t0);store_tryte(v,a+imm,t0);store_tryte(v,a+imm+1,hi);snoop_store(v,a+imm,2);} NEXT();  /* 无除法器 */
+L_SW:    {__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,9); TRI_PROF_STORE(a+imm,v->steps);} NEXT();
+L_LW4:   {__int128_t a=s(v->reg[rs1]);__uint128_t t=0;for(int k=3;k>=0;k--)t=t*243+load_tryte(v,a+imm+k);v->reg[rd]=sx20(t);} NEXT();   /* __tint2：4-tryte 合成+符号扩展 */
+L_SW4:   {__int128_t a=s(v->reg[rs1]);__uint128_t w=v->reg[rs2];for(int k=0;k<4;k++){uint8_t tr;w=divmod243(w,&tr);store_tryte(v,a+imm+k,tr);}snoop_store(v,a+imm,4);} NEXT();  /* __tint2：低 20-trit 截断 */
 L_LRW:   amo_exec(v,OP_LRW,rd,rs1,rs2); NEXT();
 L_SCw:   amo_exec(v,OP_SCw,rd,rs1,rs2); NEXT();
 L_AMOADD:amo_exec(v,OP_AMOADD,rd,rs1,rs2); NEXT();
@@ -2127,8 +2137,8 @@ L_AMOXOR:amo_exec(v,OP_AMOXOR,rd,rs1,rs2); NEXT();
 L_AMOMIN:amo_exec(v,OP_AMOMIN,rd,rs1,rs2); NEXT();
 L_AMOMAX:amo_exec(v,OP_AMOMAX,rd,rs1,rs2); NEXT();
 /* F 扩展（P2/P3）：与 step() 同语义；算术/比较档位由 in->funct2 选（0=TF20,1=TF45） */
-L_FLW:   v->freg[rd]=load_word(v,a+imm)%MOD_X; NEXT();
-L_FSW:   store_word(v,a+imm,v->freg[rs2]%MOD_X);snoop_store(v,a+imm,9); NEXT();
+L_FLW:   v->freg[rd]=load_word(v,s(v->reg[rs1])+imm)%MOD_X; NEXT();
+L_FSW:   {__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->freg[rs2]%MOD_X);snoop_store(v,a+imm,9);} NEXT();
 L_FADD:  {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->freg[rd]=tf_add(fm,v->freg[rs1],v->freg[rs2],0,fm->max_exp,POW3)%MOD_X;} NEXT();
 L_FSUB:  {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->freg[rd]=tf_add(fm,v->freg[rs1],v->freg[rs2],1,fm->max_exp,POW3)%MOD_X;} NEXT();
 L_FMUL:  {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->freg[rd]=tf_mul(fm,v->freg[rs1],v->freg[rs2],fm->max_exp)%MOD_X;} NEXT();
@@ -2141,11 +2151,11 @@ L_FCVTW: {TFVal fv=tf_dec(&v->tf,v->freg[rs1],TF45_MAX_EXP);
           double val=fv.sign*fv.mant*pow(3.0,(double)fv.exp3);
           v->reg[rd]=u((__int128_t)llround(val));} NEXT();
 L_FCVTW_T: { v->reg[rd]=u(tf_to_i128_trunc(&v->tf,v->freg[rs1],TF45_MAX_EXP)); } NEXT();   /* rtz：C cast，整数精确 */
-L_FCVTF: { v->freg[rd]=tf_from_i128(&v->tf,a)%MOD_X;  } NEXT();   /* 整数位精确 */
-L_BEQ:   BRANCH(a==b);
-L_BNE:   BRANCH(a!=b);
-L_BLT:   BRANCH(a<b);
-L_BGE:   BRANCH(a>=b);
+L_FCVTF: { v->freg[rd]=tf_from_i128(&v->tf,s(v->reg[rs1]))%MOD_X;  } NEXT();   /* 整数位精确 */
+L_BEQ:   BRANCH(s(v->reg[rs1])==s(v->reg[rs2]));
+L_BNE:   BRANCH(s(v->reg[rs1])!=s(v->reg[rs2]));
+L_BLT:   BRANCH(s(v->reg[rs1])<s(v->reg[rs2]));
+L_BGE:   BRANCH(s(v->reg[rs1])>=s(v->reg[rs2]));
 L_BLTU:  BRANCH(v->reg[rs1]<v->reg[rs2]);
 L_BGEU:  BRANCH(v->reg[rs1]>=v->reg[rs2]);
 L_JAL:   v->reg[rd]=oldpc+(v->packed?(v->offs[v->slot_hint+1]-v->offs[v->slot_hint]):4);v->pc_=in->target; NEXT();
@@ -2159,7 +2169,7 @@ L_TMAX:  v->reg[rd]=tritwise(1,v->reg[rs1],v->reg[rs2]); NEXT();
 L_TAND:  v->reg[rd]=tritwise(0,v->reg[rs1],v->reg[rs2]); NEXT();
 L_TOR:   v->reg[rd]=tritwise(1,v->reg[rs1],v->reg[rs2]); NEXT();
 L_TNOT:  v->reg[rd]=tritwise(2,v->reg[rs1],0); NEXT();
-L_TNEG:  v->reg[rd]=u(-a); NEXT();
+L_TNEG:  v->reg[rd]=u(-s(v->reg[rs1])); NEXT();
 L_TSEXT: v->reg[rd]=tsext(v->reg[rs1]); NEXT();
 L_TPACK: {__uint128_t x=v->reg[rs1];uint64_t bn=0,p=1;for(int i=0;i<5;i++){bn+=(uint64_t)(x%3)*p;x/=3;p*=3;}v->reg[rd]=u(div243(bn*256+242)%256);} NEXT();  /* 无除法器 */
 L_TUNPACK:{__int128_t byte=v->reg[rs1]%256,res=0;for(int i=0;i<5;i++){byte*=3;int d=(int)((byte>>8)&0xFF);byte&=0xFF;res+=d*POW3[4-i];}v->reg[rd]=u(res);} NEXT();

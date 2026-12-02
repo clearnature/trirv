@@ -11,6 +11,7 @@
 #   ./build_selfhost.sh --compiler A.trv --version
 #   ./build_selfhost.sh --compare A.trv B.trv
 #   ./build_selfhost.sh --check --compiler A.trv
+#   ./build_selfhost.sh --seed [--out tmp/probe/seed.trv]
 #
 # 环境：TRV_STACK_POISON / TRV_HEAP_POISON / TRV_PROFILE* 会进入缓存键。
 # 依赖：jq（解析 manifest）、shasum、lsof（进度可选）。
@@ -31,7 +32,7 @@ CMP_B=
 WATCH_PID=
 
 usage() {
-    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+    awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
 }
 
 die() { echo "error: $*" >&2; exit 2; }
@@ -39,7 +40,7 @@ die() { echo "error: $*" >&2; exit 2; }
 # 兼容旧入口：build_selfhost.sh stage1|stage2|stage3|check|...
 if [ $# -gt 0 ]; then
     case $1 in
-        stage1|stage2|stage3|compare12|fixedpoint|check|manifest-check|gate)
+        stage1|stage2|stage3|compare12|fixedpoint|check|manifest-check|gate|seed)
             exec make -s "$1" ;;
         watch)
             [ $# -ge 2 ] || die "watch needs a PID"
@@ -56,6 +57,7 @@ while [ $# -gt 0 ]; do
         --steps)    shift; [ $# -gt 0 ] || die "--steps needs a value"; STEPS=$1 ;;
         --progress) shift; [ $# -gt 0 ] || die "--progress needs a value"; PROGRESS=$1 ;;
         --no-cache) NO_CACHE=1 ;;
+        --seed)     MODE=seed ;;
         --check)    MODE=check ;;
         --version)  MODE=version ;;
         --watch-pid) shift; [ $# -gt 0 ] || die "--watch-pid needs a value"; MODE=watch; WATCH_PID=$1 ;;
@@ -92,14 +94,53 @@ if [ "$MODE" = watch ]; then
     exit 0
 fi
 
+hash_file() {
+    shasum -a 256 "$1" | awk '{print $1}'
+}
+
+if [ "$MODE" = seed ]; then
+    HOST_TCC=$(jq -r '.build.seed_build.host_compiler // "tinycc/trirv-tcc"' "$MANIFEST")
+    case $HOST_TCC in /*) ;; *) HOST_TCC="$ROOT/$HOST_TCC" ;; esac
+    [ -x "$HOST_TCC" ] || die "host seed compiler not found: $HOST_TCC"
+    [ -n "$OUT" ] || OUT=$(jq -r '.build.seed_build.output // "tmp/probe/seed.trv"' "$MANIFEST")
+    case $OUT in /*) OUT_ABS=$OUT ;; *) OUT_ABS="$ROOT/$OUT" ;; esac
+    OUT_GUEST=${OUT_ABS#"$ROOT"/}
+    case $OUT_GUEST in "$OUT_ABS"|..*) die "output must be inside repo: $OUT" ;; esac
+    mkdir -p "$(dirname "$OUT_ABS")"
+    oldifs=$IFS
+    IFS='
+'
+    for s in $SOURCES; do
+        [ -f "$ROOT/$s" ] || die "missing source: $s"
+    done
+    IFS=$oldifs
+    SEED_ENV=$(jq -r '.build.seed_build.env // {} | to_entries[] | "\(.key)=\(.value)"' "$MANIFEST")
+    LOG="$ROOT/tmp/seed_build.$$.log"
+    : > "$LOG"
+    echo "[seed] host=$HOST_TCC out=$OUT_GUEST"
+    oldifs=$IFS
+    IFS='
+'
+    (
+        for kv in $SEED_ENV; do export "$kv"; done
+        # shellcheck disable=SC2086
+        "$HOST_TCC" $FLAGS $SOURCES -o "$OUT_GUEST" >"$LOG" 2>&1
+    )
+    RC=$?
+    IFS=$oldifs
+    if [ "$RC" -ne 0 ] || [ ! -f "$OUT_ABS" ]; then
+        echo "seed build failed rc=$RC out=$OUT_GUEST" >&2
+        tail -20 "$LOG" >&2
+        exit 1
+    fi
+    echo "built $OUT_GUEST size=$(wc -c < "$OUT_ABS" | tr -d ' ') sha256=$(hash_file "$OUT_ABS")"
+    exit 0
+fi
+
 [ -n "$COMPILER" ] || die "--compiler is required"
 case $COMPILER in /*) ;; *) COMPILER="$ROOT/$COMPILER" ;; esac
 [ -f "$COMPILER" ] || die "compiler not found: $COMPILER"
 [ -x "$VM" ] || die "vm not found: $VM"
-
-hash_file() {
-    shasum -a 256 "$1" | awk '{print $1}'
-}
 
 preflight() {
     [ -f "$COMPILER" ] || die "compiler not found: $COMPILER"

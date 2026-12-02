@@ -42,11 +42,15 @@
     ],
     "seed_build": {
       "host_compiler": "tinycc/trirv-tcc",
+      "output": "tmp/probe/nc_v15.trv",
+      "name": "nc_v15",
+      "size": 712832,
+      "sha256": "eac16d72ac6cf3f2c1b9f4fed195aba48c445a508cf20d38ec77fb0a48ac6d02",
       "env": {
         "TRV_BINARY_INT": "1"
       },
       "host_cflags": "-O1 -g -ftrivial-auto-var-init=zero",
-      "note": "host tri-tcc 构建 guest seed 时必须 TRV_BINARY_INT=1；TRV_BINARY_CHAR 必须未设置。host tri-tcc 的 decl_initializer 存在未初始化栈局部读取（-ftrivial-auto-var-init=pattern 下在 tccgen.c:10599 崩溃），因此宿主构建建议加 -ftrivial-auto-var-init=zero；该口径逐字节复现 nc_v11（712,756 B / 691d0122…）。"
+      "note": "host tri-tcc 构建 guest seed 时必须 TRV_BINARY_INT=1；TRV_BINARY_CHAR 必须未设置。host tri-tcc 的 decl_initializer 存在未初始化栈局部读取（-ftrivial-auto-var-init=pattern 下在 tccgen.c:10599 崩溃），因此宿主构建建议加 -ftrivial-auto-var-init=zero；该口径逐字节复现 nc_v15（712,832 B / eac16d72…；TF45 raw 9-tryte Horner 修复）。"
     }
   },
   "stages": [
@@ -70,6 +74,63 @@
       "built_by": "host tri-tcc + guest TF45 identity encoder",
       "size": 712756,
       "sha256": "691d0122640eb3ef8795799ee705283a716215e63d49f322f0794d0870bfd075"
+    },
+    {
+      "name": "nc_v15",
+      "kind": "seed",
+      "built_by": "host tri-tcc + guest TF45 raw 9-tryte Horner fix",
+      "size": 712832,
+      "sha256": "eac16d72ac6cf3f2c1b9f4fed195aba48c445a508cf20d38ec77fb0a48ac6d02"
+    },
+    {
+      "name": "stage1w",
+      "kind": "guest",
+      "built_by": "nc_v15",
+      "size": 712832,
+      "sha256": "2c32ac40ccdc45421221411e0aab1dc7a9c2ae65e9a9c52e3061c7b8b282a5c5",
+      "status": "built",
+      "steps": 363600812766,
+      "seconds": 3607.1,
+      "smoke": {
+        "version": "ok",
+        "farith_exit": 7,
+        "flits_exit": 0,
+        "abi": {
+          "a9": 45,
+          "a12": 78,
+          "sret": 34,
+          "va10": 55
+        },
+        "deterministic_corpus": [
+          "farith",
+          "flits"
+        ]
+      }
+    },
+    {
+      "name": "stage2w",
+      "kind": "guest",
+      "built_by": "stage1w",
+      "size": 712832,
+      "sha256": "2c32ac40ccdc45421221411e0aab1dc7a9c2ae65e9a9c52e3061c7b8b282a5c5",
+      "status": "fixed-point",
+      "steps": 363600812765,
+      "seconds": 2093.6,
+      "smoke": {
+        "version": "ok",
+        "farith_exit": 7,
+        "flits_exit": 0,
+        "abi": {
+          "a9": 45,
+          "a12": 78,
+          "sret": 34,
+          "va10": 55
+        },
+        "deterministic_corpus": [
+          "farith",
+          "flits"
+        ]
+      }
     },
     {
       "name": "stage1o",
@@ -303,6 +364,31 @@
         "sha256": "7e2803e39997fdd7d9e0b4b72fdd41d94f123e09ee81abe2343ec39cd97a8ae7",
         "artifact_identical_to": "stage1p"
       }
+    },
+    "vm_fastpaths": {
+      "date": "2026-12-03",
+      "build_flags": ["TRIRV_NOPRUN", "TRIRV_LOADFAST", "TRIRV_ARITHFAST"],
+      "farith": {
+        "steps": 2032199674,
+        "base_mips": 137.8,
+        "lazy_mips": 145.0,
+        "fetch_mips": 161.3,
+        "fetch_gain_pct": 16.9,
+        "artifact_identical": true
+      },
+      "stage2w": {
+        "steps": 363600812765,
+        "sec": 2093.6,
+        "mips": 173.68,
+        "sha256": "2c32ac40ccdc45421221411e0aab1dc7a9c2ae65e9a9c52e3061c7b8b282a5c5"
+      },
+      "prefix_5b_snapshot": {
+        "steps": 5000000000,
+        "pc": 626880,
+        "sp": 266131,
+        "lazy_vs_fetch_snapshot_identical": true
+      },
+      "note": "延迟 s() 到 handler + 顺序取指快路；不改变 guest 产物。stage2w 与 stage1w SHA 相同。"
     },
     "init_determinism": {
       "host_zero_vs_pattern": "nc_v11 equal, 5/5 runs",

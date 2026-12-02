@@ -32,15 +32,19 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--compiler", required=True)
     ap.add_argument("--steps", type=int, default=20000000000)
+    ap.add_argument("--vm", default=FASTVM)
     args = ap.parse_args()
     cc = os.path.abspath(args.compiler)
     if not os.path.exists(cc):
         sys.exit(f"compiler not found: {cc}")
+    vm = os.path.abspath(args.vm)
+    if not os.path.exists(vm):
+        sys.exit(f"vm not found: {vm}")
     bad = 0
     for name, src, want in CASES:
         out = os.path.join(ROOT, "tmp/probe/smoke_%s.trv" % name)
         relout = os.path.relpath(out, ROOT)
-        cmd = [FASTVM, "-m", str(args.steps), cc, "--"] + DEFS + [
+        cmd = [vm, "-m", str(args.steps), cc, "--"] + DEFS + [
             "-o", relout, src] + LIBS
         r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
         got = None
