@@ -1,0 +1,144 @@
+# TriRV 工程验收标准（ACCEPTANCE CRITERIA）
+
+状态：**生效中（WIP）**。在七个验收域全部达标前，T6b 自举及任何相关版本号
+必须保持 `WIP`；任一硬红线不满足即 **Release Blocker**，不得以“某个输入能跑通”
+替代全局不变性证明。
+
+日期：2026-12-02
+适用范围：tri-tcc T6b 自举（guest tri-tcc 编译自身并达成代际固定点）、
+TriRV C 工具链与 guest 运行时。
+
+---
+
+## 一、完成定义与一票否决红线
+
+**完成定义（Definition of Done）**：目标架构上的自举编译器（`stage2n`）
+在冻结的构建协议下达成**字节级数学不动点**，且其编译产出的测试语料、
+标准库组件及自身源码，在功能输出、内存规范性与 ABI 契约上与参考实现一致。
+
+**一票否决（Hard Veto）**：
+
+1. `stage2n` 与 `stage3n` 存在任何字节差异；
+2. 同一规范构建命令连续运行两次，产物 SHA-256 不一致；
+3. 规范构建命令仍依赖未归档的临时绕过宏（如 `TRV_NO_PREDEFS`、`TRV_MAIN0`）；
+4. 自举过程中向内存写入非规范 tryte（243..255）；
+5. 分段 diff 存在“未知来源差异”（无法映射到已记录的表示边界）。
+
+---
+
+## 二、七大验收域
+
+### 域 1：自举数学不动点与构建确定性
+
+| 验收项 | 量化判据 | 证据 |
+|---|---|---|
+| 构建协议冻结 | 唯一入口 `build_selfhost.sh`（或等价脚本）锁定参数、运行时库清单、宏定义、链接顺序；构建期零源码修改 | 脚本 + 哈希清单入库 |
+| Guest 代际不动点 | `stage1n → stage2n → stage3n` 全链 exit 0，且 `SHA256(stage2n) == SHA256(stage3n)` | 两代产物 SHA-256 日志 |
+| 双跑绝对确定性 | 两个独立干净目录、同命令从 `stage1n` 构建 `stage2n_a/b`，SHA 相同 | 排除时间戳/随机堆地址/未清零填充 |
+| 分段差异归因 | `stage2n vs stage3n` 全段差异 0；`nc_v9 vs stage1n`、`stage1n vs stage2n` 每处差异映射到已记录表示边界（如 host binary128 vs TF45 的 1-ULP 字面量舍入） | 结构化 diff 报告，零未知差异 |
+
+### 域 2：三向差分语义等价性
+
+以 `宿主原生编译器（clang/gcc）` vs `宿主交叉种子（nc_v9）` vs
+`自举产物（stage2n）` 三向比对，不以单个 exit code 为验收：
+
+- 现有全部门禁 **0 FAIL**；任何 `XFAIL` 必须绑定明确非阻塞问题编号，
+  且不得落在核心 C99 语法、ABI 调用约定或运行时基础库。
+- 独立 C99 语料（`c-testsuite` / `gcc.c-torture/execute` 标准 C 子集，
+  ≥150 用例）：`stage2n` 编译产物在 C VM 上的 **exit code、stdout/stderr
+  字节流**与宿主原生执行 100% 一致。
+- 真实多文件负载：`stage2n` 独立编译 busybox 与 `solver/` 求解器，
+  端到端输出与参考解一致。
+
+### 域 3：TinyCC 自举运行时语义矩阵
+
+| 子系统 | 关键路径 | 强制边界用例 |
+|---|---|---|
+| 浮点解析/格式化 (`strtold`/`snprintf`) | 词法浮点、诊断、汇编输出 | 往返覆盖次正规、`-0.0`、`2^32`、`2^63`、`2^64`、`2^96`、`1e-300`、`1e300`、NaN、±Inf；多代重编码零漂移 |
+| `setjmp/longjmp` | 语法错误恢复、深递归展开 | ≥16 层调用帧（含局部数组与活跃浮点/整型寄存器）后 longjmp，SP/调用者保存寄存器零损坏 |
+| `va_list` | `snprintf`、`tcc_error`、`cstr_printf` | 向上栈 ABI 下混传 char/int/long long/double/指针/奇数字长结构体，连续读 ≥12 参数无偏移 |
+| `malloc/realloc/qsort` | 符号表扩容、Token 缓冲、重定位排序 | ≥1e5 次随机尺寸分配/释放交替；自定义结构体 qsort 回调稳定性 |
+| 文件 I/O/路径 | 多层 `#include`、目标文件写出 | ≥16 层嵌套 include、跨目录相对路径、>256KB 源文件分块读写零截断 |
+
+### 域 4：多编译单元、链接器与重定位闭环
+
+1. **Multi-TU 与单 TU 等价**：将 TCC 拆为 ≥8 个 `.c`（libtcc/tccpp/tccgen/
+   tccelf/tccasm/tccrun/tri-gen/tri-link），由 `stage2n` 独立编译为
+   `.trvo`/ET_REL 后静态链接；行为与 `-DONE_SOURCE=1` 产物一致。
+2. **跨 TU 状态隔离**：单进程连续编译多文件，交替 `__TRIRV_NO_BINARY_INT__`、
+   `#pragma pack(1/2/4/8)`、同名 static、匿名标签，后续 TU 宽度/对齐/符号名
+   不受污染。
+3. **大体积重定位/松弛**：代码段 >256KB 的远距前向/后向分支、全局函数指针表
+   重定位、`.bss` 零初始化。
+4. **前置能力**：tri-tcc `-c` 必须输出带重定位的对象；多对象链接器可用。
+   当前 `tri_build_image` 仍要求 `main`/解析符号，`greloc` 为桩——此项为
+   Multi-TU 的 Release Blocker。
+
+### 域 5：ABI 契约与三进制内存边界（ADR-40 合规）
+
+- 调用约定矩阵：≥8 整型参数、≥8 浮点参数、栈溢出参数、奇数字长结构体
+  （1/3/5/7/9/17 trytes）按值传参与返回。
+- 跨方言函数指针互调：`__attribute__((trirv_native))`（规划中）与默认
+  binary 兼容模式函数双向互调，参数槽位/返回值宽度一致。
+- ADR-40 审计：`TRV_AUDIT_CANONICAL=1`（**待实现**）完整跑一次 `stage2n`
+  编译，非规范 tryte 写入次数必须为 0；读路径逐 tryte `%243` 与非法取指
+  精确停机各有独立确定性单测。
+
+### 域 6：Workaround 清零与跨宿主可移植守卫
+
+1. `TRV_NO_PREDEFS`、`TRV_MAIN0` 等临时宏必须从规范自举命令彻底移除；
+   确属架构必需者（每 TU 方言重置、内建类型）须转为正式语言/ABI 契约并入档。
+2. `tri_tf45_raw` 宿主路径合入 `#if LDBL_MANT_DIG < 106` 拦截，或
+   `__uint128_t` 精确回退；Linux x86_64（80-bit）/Windows（64-bit）不得
+   静默产生漂移常量池。
+
+### 域 7：分层门禁固化与工程治理
+
+- **日常门禁（≤90s）**：纳入 5–10s Mini-Selfhost 压力套件：单进程编译
+  6–8 个混合 TU + 双跑 SHA 一致 + 边界浮点 + `setjmp`/`va_list` +
+  跨 TU 方言重置。
+- **里程碑门禁**：`stage1n→stage2n→stage3n` 固定点 + 三向差分语料 +
+  `TRV_AUDIT_CANONICAL=1` 审计报告归档后，才可移除 `WIP`。
+- **已知边界声明**：文档明确支持边界（本轮固定点=TRV1 槽制；TRV2 流制
+  松弛独立验证；宿主平台矩阵）。
+
+---
+
+## 三、stage1n 产出后的执行检查单
+
+按硬性顺序推进，任一步失败原地止损，不盲目启动下一代：
+
+1. **归档分段哈希**：`SHA256(stage1n)` + `nc_v9 vs stage1n` 的
+   `.text/.rodata/.data` 分段 diff；确认 `.rodata` 浮点常量漂移消失。
+2. **前置契约检查**：`stage1n` 编译并运行 farith、边界字面量
+   （`2.5/2^63/2^64/2^96/1e-300/1e300`）、`setjmp`/`va_list` 压力、
+   跨 TU 方言交替用例。
+3. **固定点锁定**：前置全绿后，同一冻结命令 `stage1n→stage2n`、
+   `stage2n→stage3n`；唯一判据 `SHA256(stage2n) == SHA256(stage3n)`。
+4. **解冻与治理项**：锁定后依次合入 `LDBL_MANT_DIG` 守卫、Mini-Selfhost
+   套件、ADR-40 空洞/取指单测、Multi-TU 并行自举脚本，按七大域逐项签字。
+
+---
+
+## 四、当前状态快照（2026-12-02，stage1n 运行中）
+
+已具备：
+
+- 宿主 `nc_v9` 714,680 B；farith exit 7；float_isa 39/39、
+  float_vm_cvt 3/3、float_e2e 144/144、float_libc_e2e 4928/4928、
+  tri_tcc_e2e 376/0；full gate 133 套 132 PASS + 1 XFAIL / 0 FAIL。
+- `TRV_NO_PREDEFS`/`TRV_MAIN0` 已在主路径移除（仅历史文档提及）。
+- 新 `tri_tf45_raw`（无 libm 依赖）+ 每 TU `tri_lang_mode_reset()`。
+
+未达标（Release Blocker）：
+
+- 域 1：`stage2n ≡ stage3n` 未测（stage1n 运行中）；双跑确定性未测。
+- 域 2：第三方 C99 语料未引入；三向差分未全量建立。
+- 域 3：`setjmp/va_list/malloc/qsort/深层 include` 压力矩阵未系统化。
+- 域 4：tri-tcc `-c`/多对象链接未打通（`greloc` 桩、`tri_build_image`
+  要求 main）；Multi-TU 并行自举脚本未建。
+- 域 5：`TRV_AUDIT_CANONICAL` 未实现；`trirv_native` 属性未实现。
+- 域 6：`LDBL_MANT_DIG` 守卫未合入（固定点后）。
+- 域 7：Mini-Selfhost 套件未建；全量固定点未归档进门禁。
+
+在上述全部关闭前，版本状态保持 **WIP**，不得发布正式版本号。
