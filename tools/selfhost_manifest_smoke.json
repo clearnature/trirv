@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "updated": "2026-12-02",
+  "build": {
+    "vm": "vm/bin/trirv_vm",
+    "fast_vm": "tmp/probe/trirv_vm_fast",
+    "steps": 1500000000000,
+    "progress_sec": 60,
+    "flags": [
+      "-nostdlib",
+      "-nostdinc",
+      "-D__TRIRV_MEM_BYTES__=1",
+      "-DONE_SOURCE=1",
+      "-DNULL=0",
+      "-Dsize_t=unsigned",
+      "-Dbool=int",
+      "-Dtrue=1",
+      "-Dfalse=0",
+      "-D__TRIRV__=1",
+      "-D__TRIRV_BINARY__=1",
+      "-DTCC_TARGET_TRIRV=1",
+      "-I",
+      "cpp/c/port_tcc",
+      "-I",
+      "cpp/c",
+      "-I",
+      "tinycc",
+      "-I",
+      ".",
+      "-I",
+      "tinycc/include"
+    ],
+    "sources": [
+      "tools/selfhost_smoke.c"
+    ]
+  },
+  "stages": [
+    {
+      "name": "nc_v9",
+      "kind": "seed",
+      "built_by": "host tri-tcc",
+      "size": 714680,
+      "sha256": "42f0f301b8e312928e8615ed3020b7d38fc8fe92859e1fb9d3eef58911c3ea14"
+    },
+    {
+      "name": "nc_v10",
+      "kind": "seed",
+      "built_by": "host tri-tcc + binint opt",
+      "size": 714644,
+      "sha256": "1bf7951c73cb6bdea3531b4e667c48ab9c7f3c8ebb6344cba21e829974f4fd3c"
+    },
+    {
+      "name": "stage1o",
+      "kind": "guest",
+      "built_by": "nc_v10",
+      "size": 714644,
+      "sha256": "bb493a8933497b25933b19cdc787b5660e45905d98ceb52da4b803bb532fac05",
+      "status": "built",
+      "steps": 365939201464,
+      "seconds": 3705.1,
+      "smoke": {
+        "version": "ok",
+        "farith_exit": 7,
+        "flits_exit": 0,
+        "abi": {
+          "a9": 45,
+          "a12": 78,
+          "sret": 34,
+          "va10": 55
+        },
+        "deterministic_corpus": [
+          "farith",
+          "flits"
+        ]
+      }
+    },
+    {
+      "name": "stage2o",
+      "kind": "guest",
+      "built_by": "stage1o",
+      "size": null,
+      "sha256": null,
+      "status": "running"
+    },
+    {
+      "name": "stage3o",
+      "kind": "guest",
+      "built_by": "stage2o",
+      "size": null,
+      "sha256": null,
+      "status": "pending"
+    }
+  ],
+  "acceptance": {
+    "fixed_point": [
+      "stage2o",
+      "stage3o"
+    ],
+    "diagnostic_pairs": [
+      [
+        "nc_v10",
+        "stage1o"
+      ],
+      [
+        "stage1o",
+        "stage2o"
+      ]
+    ],
+    "gates": [
+      "tests/trirv_bin_runtime.py",
+      "tests/trirv_binint_dialect.py",
+      "tests/trirv_tri_tcc_e2e.py",
+      "tests/trirv_float_e2e.py",
+      "tests/trirv_float_vm_cvt.py",
+      "tests/trirv_float_libc_e2e.py",
+      "tests/run_all_tests.py"
+    ]
+  },
+  "fuzz": {
+    "fast": {
+      "binint_cases": 2000,
+      "tf45_cases": 500,
+      "timeout_sec": 5
+    },
+    "nightly": {
+      "vm_instruction_cases": 100000,
+      "c_mutation_cases": 1000,
+      "multi_tu_combinations": 200
+    }
+  },
+  "performance": {
+    "farith_compile": {
+      "nc_v9_steps": 6088915479,
+      "nc_v10_steps": 1518005601,
+      "speedup_steps": 4.01,
+      "nc_v9_sec": 80.24,
+      "nc_v10_sec": 15.13,
+      "speedup_wall": 5.3,
+      "artifact_identical": true
+    },
+    "vm_mips": {
+      "apple_clang_21": 87.9,
+      "homebrew_clang_23": 94.6,
+      "gnu_gcc": null
+    }
+  }
+}

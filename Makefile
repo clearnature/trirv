@@ -13,11 +13,12 @@ STAGE1 ?= tmp/probe/stage1o.trv
 STAGE2 ?= tmp/probe/stage2o.trv
 STAGE3 ?= tmp/probe/stage3o.trv
 
-.PHONY: help manifest-check check stage1 stage2 stage3 compare12 fixedpoint watch gate
+.PHONY: help manifest-check check smoke stage1 stage2 stage3 compare12 fixedpoint watch gate
 
 help:
 	@echo "make manifest-check   validate tools/selfhost_manifest.json + source paths"
 	@echo "make check            preflight compiler/VM/sources/includes"
+	@echo "make smoke            tiny end-to-end driver build (sandbox/output check)"
 	@echo "make stage1           SEED -> STAGE1"
 	@echo "make stage2           STAGE1 -> STAGE2"
 	@echo "make stage3           STAGE2 -> STAGE3"
@@ -32,6 +33,11 @@ manifest-check:
 
 check:
 	@$(DRIVER) --compiler $(SEED) --vm $(VM) --check
+
+smoke:
+	@$(DRIVER) --manifest tools/selfhost_manifest_smoke.json \
+	  --compiler $(STAGE1) --out tmp/probe/driver_smoke.trv \
+	  --vm $(FASTVM) --progress 2
 
 stage1:
 	@$(DRIVER) --compiler $(SEED) --out $(STAGE1) --vm $(FASTVM)

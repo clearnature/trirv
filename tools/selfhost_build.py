@@ -97,7 +97,7 @@ def _open_source(pid, sources):
 
 
 def _watch(pid, sources, stop, out=sys.stderr, interval=3.0, state=None):
-    last = None
+    last_idx = -1
     t0 = time.time()
     while not stop.is_set():
         try:
@@ -108,16 +108,14 @@ def _watch(pid, sources, stop, out=sys.stderr, interval=3.0, state=None):
         except PermissionError:
             pass
         cur = _open_source(pid, sources)
-        if cur != last:
+        # 单调前进：tcc.c/libtcc.c 会一直保持打开，不能回退显示
+        if cur is not None and cur[0] > last_idx:
+            i, src = cur
+            last_idx = i
             steps = (state or {}).get("steps", 0)
             extra = f" steps={steps}" if steps else ""
-            if cur is None:
-                msg = "[build] file --/-- (between files/link)" + extra
-            else:
-                i, src = cur
-                msg = f"[build] file {i+1}/{len(sources)} {src} t={time.time()-t0:.1f}s{extra}"
-            print(msg, file=out, flush=True)
-            last = cur
+            print(f"[build] file {i+1}/{len(sources)} {src} "
+                  f"t={time.time()-t0:.1f}s{extra}", file=out, flush=True)
         if stop.wait(interval):
             break
 
@@ -162,7 +160,14 @@ def build(args, flags, sources):
     out = os.path.abspath(args.out)
     vm = os.path.abspath(args.vm)
     preflight(compiler, vm, flags, sources)
-    guest = flags + sources + ["-o", out]
+    # guest VM 沙箱拒绝绝对路径与 ".."（vdisk_path）：-o 必须是仓库内相对路径
+    out_guest = os.path.relpath(out, ROOT)
+    if os.path.isabs(out_guest) or out_guest.startswith(".."):
+        sys.exit(f"output must be inside repo (guest sandbox): {args.out}")
+    if not os.path.isdir(os.path.dirname(out)):
+        sys.exit(f"output dir missing: {os.path.dirname(args.out)}")
+    guest = flags + sources + ["-o", out_guest]
+    print(f"[build] out={out_guest}", flush=True)
     cmd = [vm, "-m", str(args.steps), compiler, "--"] + guest
     env = dict(os.environ)
     if args.progress:
