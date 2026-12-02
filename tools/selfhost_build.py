@@ -55,7 +55,11 @@ CORE_WATCH = [
     "tinycc/tri-gen.c", "tinycc/tri-link.c", "tinycc/tcctools.c",
 ]
 
-def watch_list(sources):
+def watch_list(sources, core=False):
+    if not core:
+        # 命令行 TU 级进度是可靠的（库按顺序打开/编译）；tcc.c 内部 include
+        # 会被预处理器提前打开，按 fd 索引会误报，默认不混入。
+        return list(sources)
     out = list(CORE_WATCH)
     for p in sources:
         if p not in out:
@@ -172,8 +176,8 @@ def build(args, flags, sources):
     env = dict(os.environ)
     if args.progress:
         env["TRV_PROGRESS_SEC"] = str(args.progress)
-    wlist = watch_list(sources)
-    print(f"[build] start {len(sources)} sources ({len(wlist)} watch entries) -> {out}", flush=True)
+    wlist = watch_list(sources, core=False)
+    print(f"[build] start {len(sources)} sources -> {out}", flush=True)
     proc = subprocess.Popen(cmd, cwd=ROOT, env=env,
                             stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT,
@@ -230,6 +234,7 @@ def main():
     ap.add_argument("--version", action="store_true")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--watch-pid", type=int)
+    ap.add_argument("--watch-core", action="store_true")
     ap.add_argument("--compare", nargs=2, metavar=("A", "B"))
     args = ap.parse_args()
     data = {}
@@ -249,7 +254,7 @@ def main():
             args.vm = os.path.join(ROOT, args.vm)
 
     if args.watch_pid:
-        wlist = watch_list(sources)
+        wlist = watch_list(sources, core=args.watch_core)
         print(f"[watch] pid={args.watch_pid} watch={len(wlist)}", flush=True)
         stop = threading.Event()
         try:
