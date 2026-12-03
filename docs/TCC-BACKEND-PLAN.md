@@ -868,3 +868,15 @@ main/util/bin 三对象并行编译→链接 exit 42。P2 功能/固定点闭环
 （约 10+ 分钟）和链接器 O(n²) 符号查表（约 2 分钟），不是进程数。
 `make parallel` 使用当前 seed `nc_v24`；`PARALLEL_OUT` 可覆盖输出。
 
+### 9.9 目标格式定位（2026-12-03）
+
+TriRV 1.x 原生可重定位格式定为 **TRVOBJ（`.trvo`）**：
+
+- `-c -o X.trvo` / 多 `.trvo` 链接 / 局部/全局符号 / JAL·LUI 补丁 /
+  `.rela` 数据回填均在 TRVOBJ 内闭环；
+- 并行链 `parallel1≡parallel2≡parallel3` 与 X 链三代固定点均已归档；
+- `.o` 的 ELF ET_REL writer 保留为**外围互操作扩展**（外部汇编器/
+  ELF loader 对接时再实现），不作为自举/七域验收阻塞项；
+- 外部 c-testsuite 证据：220 例 PASS 195（12 compile / 6 run /
+  7 stdout 归因，见 `docs/C99-CORPUS-REPORT.md`）。
+

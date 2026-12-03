@@ -167,11 +167,13 @@ TriRV C 工具链与 guest 运行时。
 
 - 域 1：`stage1p ≡ stage2p ≡ stage3p` 已锁，形式双跑确定性已收；
   其余第三方语料/双跑目录证据未全量归档。
-- 域 2：第三方 C89/C99/C11/C23 目标集语料未引入；三向差分未全量建立。
+- 域 2：外部 c-testsuite 220 例已跑（PASS 195；12 compile / 6 run /
+  7 stdout 差异已归因，见 docs/C99-CORPUS-REPORT.md）；C11/C23 与
+  目标模型 skip list 仍待固化，三向差分未全量建立。
 - 域 3：`setjmp/va_list/malloc/qsort/深层 include` 压力矩阵未系统化。
-- 域 4：TRVOBJ `-c`/多对象链接 + X 链三代固定点 + `make parallel`
-  17 TU 并行链（parallel1≡2≡3）已打通；域 4 的 ELF ET_REL 兼容层
-  仍列为外围扩展。
+- 域 4：TRVOBJ 为 TriRV 原生可重定位格式（`-c`/多对象链接 + X 链
+  三代固定点 + `make parallel` parallel1≡2≡3 已打通）；ELF ET_REL
+  明确列为外围互操作扩展，不阻塞自举发布。
 - 域 5：`TRV_AUDIT_CANONICAL` 未实现；`trirv_native` 属性未实现。
 - 域 6：`LDBL_MANT_DIG` 守卫未合入（固定点后）。
 - 域 7：Mini-Selfhost 已入册（冷 37.6s/热 0.05s，多 TU+浮点+va）；
