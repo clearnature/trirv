@@ -159,9 +159,9 @@ TriRV C 工具链与 guest 运行时。
   `dedc20b6…`；`parallel1≡parallel2≡parallel3`，单代墙钟 1233–1270s
   （单 TU stage2x 2093.6s，约 1.70×）。瓶颈=tccgen 单 TU + 链接器
   O(n²) 符号查表；不是进程数。
-- **全量门禁（2026-12-03）**：136 套，136 PASS / 0 XFAIL / 0 FAIL /
-  0 TIMEOUT（热 139.6s；冷 409.8s 为 T6b 探针改 PASS 前口径）。
-  T6b 快速探针已改 PASS（全量链 SHA 归档，快检不重跑）。
+- **全量门禁（2026-12-03 最终）**：136 套，136 PASS / 0 XFAIL / 0 FAIL /
+  0 TIMEOUT；冷缓存 427.5s（`TRV_ORACLE_CACHE=0 TRV_FLOAT_CACHE=0`），
+  热 139.6s。T6b 快速探针已 PASS（全量链 SHA 归档，快检不重跑）。
 
 未达标（Release Blocker）：
 
