@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """VM 浮点转换/加法回归（自举 tccpp.c:2884 根因）。
 
-两类已修 bug：
+已修 bug：
   1) FCVT.W.T 旧实现 tf_dec→double→截断：61.0 → 60.999… → 60，
      零因 tf_dec(mant=1.0) → 1。改为整数精确三进制解码。
   2) tf_add 单侧为零时按 mant=1.0 重编码：4.394+0.0 → 3^exp3 = 3.0，
      导致 guest logl 级数从 sum=0 起步全错、常量编码 e-underflow。
 
+另外新增 TF45 乘法/加法整数精确舍入回归（2.0*8.0 cast、100+0.5）。
 测试程序用 host tri-tcc 的 binary-int profile + guest libm 编译，C VM 执行；
 退出码即断言编号（7=全过）。
 """
@@ -79,6 +80,25 @@ CASES = [
      "    if (!(0.0L > v)) return 4;\n"
      "    if (!(w > u)) return 5;\n"
      "    if (u > w) return 6;\n"
+     "    return 7;\n"
+     "}\n", 7),
+    ("fmul_exact_cast",
+     "double mul(double a, double b) { return a * b; }\n"
+     "int main(void) {\n"
+     "    volatile double a = 2.0, b = 8.0, c = 2.5, d = 4.0;\n"
+     "    double p = mul(a, b);\n"
+     "    if ((int)p != 16) return 1;       /* old tf_mul: raw 15.999..., cast 15 */\n"
+     "    if ((long long)mul(a, b) != 16) return 2;\n"
+     "    if (mul(c, d) != 10.0) return 3;  /* exact 34-trit product */\n"
+     "    return 7;\n"
+     "}\n", 7),
+    ("fadd_exact_100_5",
+     "double add(double a, double b) { return a + b; }\n"
+     "int main(void) {\n"
+     "    volatile double a = 100.0, b = 0.5;\n"
+     "    double x = add(a, b);\n"
+     "    if (x != 100.5) return 1;         /* old tf_add: 100.5 raw -1 ulp */\n"
+     "    if ((int)(x * 2.0) != 201) return 2;\n"
      "    return 7;\n"
      "}\n", 7),
 ]

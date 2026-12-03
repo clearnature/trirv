@@ -156,16 +156,17 @@ TriRV C 工具链与 guest 运行时。
   379,570,176,120 steps；stage3x 2162.4s/175.53 MIPS）；P2 固定点闭环。
 - **P2 并行多 TU（2026-12-03）**：`make parallel`（17 TU/jobs=8，
   `-DONE_SOURCE=0 -fno-common`）2026-12-03 Phase S/V 后产出
-  `parallel1≡parallel2≡parallel3` **815,900 B / `10cae833…`**（旧链
-  815,148 B / `dedc20b6…` 已归档）；seed=`nc_v26`（741,135 B / `ce87827b…`）。
+  `parallel1≡parallel2≡parallel3` **815,900 B / `dd592cd7…`**（TF45
+  精确 add/mul 后的新链；Phase S/V 链 `10cae833…` 与旧链
+  `dedc20b6…` 已归档）；seed=`nc_v26`（741,135 B / `ce87827b…`）。
   第一代 jobs8 约 36min；第二代/第三代 jobs4 并发约 48min。
   （单 TU stage2x 2093.6s，约 1.70×）。瓶颈=tccgen 单 TU + 链接器
   O(n²) 符号查表；不是进程数。旧 host seed `nc_v25`（842d…）产出
   `dedc20b6…`；Phase S/V 后的 `nc_v26`（ce878…）产出 `10cae833…`。
-- **全量门禁（2026-12-03 Phase S/V 后）**：142 套，142 PASS / 0 XFAIL / 0 FAIL /
-  0 TIMEOUT；热 79.1s、冷 491.3s（jobs4；含 host TF45 精确 40 例 + 代数
-  anchors + c-testsuite 195+25 分类 + guest ABI 11 项 + C11/C23 14+2）。
-  T6b 快速探针已 PASS。
+- **全量门禁（2026-12-03 TF45 精确算术后）**：143 套，143 PASS / 0 XFAIL /
+  0 FAIL / 0 TIMEOUT；热 78.9s、冷 446.4s（jobs4；含 host TF45 精确
+  40 例 + 代数 anchors + c-testsuite 195+25 分类 + guest ABI 11 项 +
+  C11/C23 14+2 + TF45 算术 fuzz 3000 对）。T6b 快速探针已 PASS。
 
 未达标（Release Blocker）：
 

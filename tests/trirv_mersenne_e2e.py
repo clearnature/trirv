@@ -126,16 +126,15 @@ check("TF45 FDIV(1,3) 精确（e=-1, mant=1.0）", (E_ - F.bias, M_),
       (-1, F.P_NORM))
 # 2) 分辨率对照 @3^60（步长：TF45 = 3^27 ≈ 7.6e12；double = 2^43 ≈ 8.8e12）
 #    可分辨区 delta = 6e12：TF45 半步 3.8e12 < 6e12 → f_add 分辨 ✓；
-#    boundary 区 delta = 4e12：精确舍入应向上（4e12 > 半步 3.8e12），
-#    但 f_add 对阶后的「唯一进 FPU 加法」被 double ulp(1.0) = 2.2e-16
-#    吞掉（delta 相对 9.4e-17 < 2.2e-16）→ 当前实现未分辨 = 诚实钉住
-#    的已知边界（FADD 对阶整数化升级 = TASKS M5 精度升级待办）。
+#    boundary 区 delta = 4e12：精确舍入应向上（4e12 > 半步 3.8e12）。
+#    2026-12-03：f_add 小指数差已改整数对阶，旧 double 吞掉 4e12 的
+#    已知边界已修复（M5 精度升级落地），此处钉住修复后的行为。
 v60 = 3.0 ** 60
 w60 = F.encode(v60)
 w6 = tf.f_add(w60, F.encode(6.0e12), F)
 check("TF45 f_add 分辨 delta=6e12 @3^60", w6 != w60, True)
 w4 = tf.f_add(w60, F.encode(4.0e12), F)
-check("f_add 对阶 FPU 边界（4e12 未分辨=已知限制）", w4 != w60, False)
+check("f_add 对阶边界 4e12 已整数分辨", w4 != w60, True)
 d60 = struct.unpack("<d", struct.pack("<d", v60))[0]
 dsum = struct.unpack("<d", struct.pack("<d", v60 + 4.0e12))[0]
 check("double 同 delta 亦不可分辨（对照）", dsum == d60, True)

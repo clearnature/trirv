@@ -308,9 +308,54 @@ def f_add(raw_a, raw_b, fmt, subtract=False):
     if ka == "zero" and kb == "zero":
         return fmt.ZERO_NEG if (sa < 0 and sb < 0) else fmt.ZERO_POS
     if ka == "zero":
-        return fmt.compose(sb, 1.0, eb)          # 0 + b = b（保 b 的符号/值）
+        if not subtract:
+            return raw_b                        # 恒等，不重编码
+        rb = raw_b % fmt.P_SIGN                 # 0-b：保留 b 尾数，翻转符号
+        return rb if raw_b >= fmt.P_SIGN else fmt.P_SIGN + rb
     if kb == "zero":
-        return fmt.compose(sa, 1.0, ea)
+        return raw_a                            # a+0 / a-0 恒等
+    # 指数差不大时整数精确对阶；与 C tf_add 的 44 上限一致。取较小阶码
+    # 做公共指数，把较大尾数乘 3^(E-E0)，避免非整数尾数。
+    pa = fmt.parts(raw_a)
+    pb = fmt.parts(raw_b)
+    E0 = min(pa[1], pb[1])
+    da = pa[1] - E0
+    db = pb[1] - E0
+    if da <= 44 and db <= 44:
+        A = pa[2] * (3 ** da)
+        B = pb[2] * (3 ** db)
+        if sa < 0:
+            A = -A
+        if sb < 0:
+            B = -B
+        S = A + B
+        if S == 0:
+            return fmt.ZERO_POS
+        sign = -1 if S < 0 else 1
+        x = abs(S)
+        q = x
+        k = 0
+        while q >= fmt.P_MANT:
+            q //= 3
+            k += 1
+        d = 3 ** k
+        q, r = divmod(x, d)
+        if 2 * r >= d:
+            q += 1
+        if q >= fmt.P_MANT:
+            q //= 3
+            k += 1
+        E = E0 + k
+        # 和可能远小于公共阶（1.5-2.25=-0.75）：左移尾数并降阶，不能
+        # 用 P_NORM 顶替（那会把 -0.75 变成 -1）。
+        while q < fmt.P_NORM:
+            q *= 3
+            E -= 1
+            if E <= 0:
+                return fmt.ZERO_NEG if sign < 0 else fmt.ZERO_POS
+        if E >= fmt.max_exp:
+            return fmt.INF_NEG if sign < 0 else fmt.INF_POS
+        return (1 if sign < 0 else 0) * fmt.P_SIGN + E * fmt.P_MANT + q
     E = max(ea, eb)                              # 对到较大指数
     va = sa * ma * _scale_down(1.0, E - ea)
     vb = sb * mb * _scale_down(1.0, E - eb)
@@ -321,19 +366,50 @@ def f_add(raw_a, raw_b, fmt, subtract=False):
 
 
 def f_mul(raw_a, raw_b, fmt):
-    """分离表示乘法：mant 相乘进 FPU，指数整数相加。"""
-    ka, sa, ma, ea = _dec(raw_a, fmt)
-    kb, sb, mb, eb = _dec(raw_b, fmt)
-    sign = sa * sb
-    if ka == "nan" or kb == "nan":
+    """乘法：34-trit 尾数整数相乘后按格式舍入，指数整数相加。
+
+    旧实现把两个尾数转成 host double 再乘：尾数乘积超过 53-bit 时先被
+    FPU 舍入一次，compose 又舍入一次；1.5×2.25、2.0×8.0 等会得到比精确
+    值低 1 ulp 的 raw，和“尾数用整数精确表示”的格式定义不一致。C VM 的
+    tf_mul 同步改为整数算法。"""
+    sa, Ea, Ma = fmt.parts(raw_a)
+    sb, Eb, Mb = fmt.parts(raw_b)
+    sign = sa ^ sb
+    a_inf = Ea == fmt.max_exp
+    b_inf = Eb == fmt.max_exp
+    a_nan = a_inf and Ma != 0
+    b_nan = b_inf and Mb != 0
+    a_zero = Ea == 0 and Ma == 0
+    b_zero = Eb == 0 and Mb == 0
+    if a_nan or b_nan:
         return fmt.NAN
-    if (ka == "inf" and kb == "zero") or (kb == "inf" and ka == "zero"):
+    if (a_inf and b_zero) or (b_inf and a_zero):
         return fmt.NAN
-    if ka == "inf" or kb == "inf":
-        return fmt.INF_NEG if sign < 0 else fmt.INF_POS
-    if ka == "zero" or kb == "zero":
-        return fmt.ZERO_NEG if sign < 0 else fmt.ZERO_POS
-    return _norm(sign, ma * mb, ea + eb, fmt)
+    if a_inf or b_inf:
+        return fmt.INF_NEG if sign else fmt.INF_POS
+    if a_zero or b_zero:
+        return fmt.ZERO_NEG if sign else fmt.ZERO_POS
+    M = Ma * Mb
+    q = M
+    k = 0
+    while q >= fmt.P_MANT:
+        q //= 3
+        k += 1
+    d = 3 ** k
+    q, r = divmod(M, d)
+    if 2 * r >= d:
+        q += 1
+    if q >= fmt.P_MANT:
+        q //= 3
+        k += 1
+    if q < fmt.P_NORM:
+        q = fmt.P_NORM
+    E = Ea + Eb - fmt.bias - (fmt.mant_trits - 1) + k
+    if E >= fmt.max_exp:
+        return fmt.INF_NEG if sign else fmt.INF_POS
+    if E <= 0:
+        return fmt.ZERO_NEG if sign else fmt.ZERO_POS
+    return sign * fmt.P_SIGN + E * fmt.P_MANT + q
 
 
 def f_div(raw_a, raw_b, fmt):

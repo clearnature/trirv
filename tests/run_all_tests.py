@@ -149,6 +149,7 @@ SUITES = [
     ("trirv_cc_py_bitop_e2e.py",  "py 后端位运算差分 15 项",  False, None),
     ("trirv_float_e2e.py",        "TF 浮点编解码 144 项",     False, None),
     ("trirv_float_isa_e2e.py",    "F 扩展指令双VM差分 39 项",  False, None),
+    ("trirv_float_arith_fuzz.py", "TF45 精确算术 fuzz 3000 对", False, None),
     ("trirv_float_vm_cvt.py",     "VM 浮点转换/加法/比较回归 3 项",  False, None),
     ("trirv_host_tf45_exact.py",  "host binary64→TF45 精确编码 40 例", False, None),
     ("trirv_algebraic_anchors.py", "代数边界 anchors 9+3 项", False, None),

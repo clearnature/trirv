@@ -396,6 +396,11 @@ parallel2 与 parallel3 各自用 parallel1 并行编译（jobs4 并发）均为
 815,900 B / `10cae833…`，三代逐字节相同。新镜像比旧链大 752 B，
 来自 setjmp 调用点宏/运行库与 struct 变参代码；语义门禁 142/142。
 
+**TF45 精确 add/mul 后（2026-12-03）**：seed `nc_v26` 重新并行编译，
+`parallel1_fpfix ≡ parallel2_fpfix ≡ parallel3_fpfix` = 815,900 B /
+`dd592cd7…`。与 Phase S/V 链 `10cae833…` 不同，因 guest 编译器常量
+路径（100+0.5 等）现按整数精确舍入；新链三代仍逐字节固定。
+
 
 
 ### 7.10 Guest ABI Phase S/V（2026-12-03）
@@ -428,3 +433,11 @@ parallel2 与 parallel3 各自用 parallel1 并行编译（jobs4 并发）均为
 - 2 拒绝：`_Complex`、`_BitInt(65)`（TriRV 目标拒绝全部 `_BitInt`）；
 - 目标限制：`_Alignas(8/16)` 可解析但当前布局仍按 TriRV 自然 9-tryte
   对齐，不改变成员偏移；语料只锁定语法接受，不冒充非 9 对齐语义。
+
+### 7.13 TF45 精确尾数算术（2026-12-03）
+
+旧 `tf_mul`/`tf_add` 经宿主 double 处理 34-trit 尾数，2.0×8.0 的 raw
+低 1 ulp，`(int)` 得 15 而比较器仍判等；guest 常量 `100.5` 也因
+`100+0.5` 低 1 ulp。现 C `trirv_float.h` 与 Python oracle 同步改为
+整数尾数精确乘/加 + round-to-nearest；小指数差整数对阶，>44 保留
+double fallback。详见 `docs/TF45-EXACT-ARITH.md`。

@@ -142,6 +142,27 @@
       "sha256": "10cae833a1d80a7a45dad03ffb710c580663791369dc254c482e1c508e8351a0"
     },
     {
+      "name": "parallel1_fpfix",
+      "kind": "parallel-seed",
+      "built_by": "nc_v26 --parallel jobs=8 (exact TF45 add/mul)",
+      "size": 815900,
+      "sha256": "dd592cd7f1b14817b9149e5c5fc1339c3e3bd3776887cd14bc34aaef4c6580a9"
+    },
+    {
+      "name": "parallel2_fpfix",
+      "kind": "parallel-fixedpoint",
+      "built_by": "parallel1_fpfix --parallel jobs=4",
+      "size": 815900,
+      "sha256": "dd592cd7f1b14817b9149e5c5fc1339c3e3bd3776887cd14bc34aaef4c6580a9"
+    },
+    {
+      "name": "parallel3_fpfix",
+      "kind": "parallel-fixedpoint",
+      "built_by": "parallel1_fpfix --parallel jobs=4",
+      "size": 815900,
+      "sha256": "dd592cd7f1b14817b9149e5c5fc1339c3e3bd3776887cd14bc34aaef4c6580a9"
+    },
+    {
       "name": "nc_v24",
       "kind": "seed",
       "built_by": "host tri-tcc + P2 split declarations/linker builtin",

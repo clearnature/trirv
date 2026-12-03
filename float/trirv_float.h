@@ -283,6 +283,51 @@ static inline __uint128_t tf_add(const TFFmt *f, __uint128_t a, __uint128_t b,
     }
     if (vb.kind == TF_ZERO)
         return a;
+    /* 指数差不大时整数精确对阶：100+0.5 的旧 double 路径会少 1 raw ulp，
+       使 guest 常量池的 100.5 与 host 编码不一致；乘法改成整数精确后
+       100.5×2 就会把该误差暴露成 200 而非 201。这里只在 3^gap 能装进
+       __uint128_t 时走精确路径，指数差超过 44 仍用旧 fallback（差 >1ulp）。 */
+    {
+        TFParts pa = tf_parts(f, a), pb = tf_parts(f, b);
+        /* 取较小阶码做公共指数：M' = M × 3^(E-E0)。取较大阶码会反向
+           除 3，必须把 M 变成非整数；这是精确对阶的关键。 */
+        long E0 = (long)pa.E < (long)pb.E ? (long)pa.E : (long)pb.E;
+        long da = (long)pa.E - E0, db = (long)pb.E - E0;
+        if (da <= 44 && db <= 44) {
+            __uint128_t A = pa.M, B = pb.M;
+            __int128 S;
+            __uint128_t x, q, d, r;
+            long k = 0, i, E;
+            for (i = 0; i < da; i++) A *= 3;
+            for (i = 0; i < db; i++) B *= 3;
+            if (pa.s) A = (__uint128_t)0 - A;          /* 2's complement */
+            if (pb.s ^ (subtract ? 1 : 0)) B = (__uint128_t)0 - B;
+            S = (__int128)(A + B);                     /* 对齐后精确和 */
+            if (S == 0) return f->ZERO_POS;
+            x = S < 0 ? (__uint128_t)(-(S + 1)) + 1 : (__uint128_t)S;
+            q = x;
+            while (q >= f->P_MANT) { q /= 3; k++; }
+            d = 1;
+            for (i = 0; i < k; i++) d *= 3;
+            q = x / d;
+            r = x % d;
+            if (2 * r >= d) q += 1;
+            if (q >= f->P_MANT) { q /= 3; k += 1; }
+            E = E0 + k;
+            /* 和可能远小于公共阶（如 1.5-2.25=-0.75）：q<P_NORM 时必须
+               左移尾数并降阶，不能让 P_NORM 顶替（那会把 -0.75 变成 -1）。 */
+            while (q < f->P_NORM) {
+                q *= 3;
+                E -= 1;
+                if (E <= 0)
+                    return S < 0 ? f->ZERO_NEG : f->ZERO_POS;
+            }
+            if (E >= max_exp)
+                return S < 0 ? f->INF_NEG : f->INF_POS;
+            return (__uint128_t)(S < 0 ? 1 : 0) * f->P_SIGN
+                 + (__uint128_t)E * f->P_MANT + q;
+        }
+    }
     long E = va.exp3 > vb.exp3 ? va.exp3 : vb.exp3;
     double x = va.sign * va.mant * tf_scale_down(1.0, E - va.exp3);
     double y = vb.sign * vb.mant * tf_scale_down(1.0, E - vb.exp3);
@@ -293,16 +338,46 @@ static inline __uint128_t tf_add(const TFFmt *f, __uint128_t a, __uint128_t b,
 
 static inline __uint128_t tf_mul(const TFFmt *f, __uint128_t a, __uint128_t b,
                                  long max_exp) {
-    TFVal va = tf_dec(f, a, max_exp), vb = tf_dec(f, b, max_exp);
-    int sign = va.sign * vb.sign;
-    if (va.kind == TF_NAN || vb.kind == TF_NAN) return f->QNAN;
-    if ((va.kind == TF_INF && vb.kind == TF_ZERO) ||
-        (vb.kind == TF_INF && va.kind == TF_ZERO)) return f->QNAN;
-    if (va.kind == TF_INF || vb.kind == TF_INF)
-        return sign < 0 ? f->INF_NEG : f->INF_POS;
-    if (va.kind == TF_ZERO || vb.kind == TF_ZERO)
-        return sign < 0 ? f->ZERO_NEG : f->ZERO_POS;
-    return tf_norm(f, sign, va.mant * vb.mant, va.exp3 + vb.exp3, max_exp);
+    /* 尾数必须整数相乘：旧实现经 tf_dec 把 M 变成 double 再乘，34-trit
+       尾数乘积 >53-bit 时会被宿主 FPU 舍入一次，再 tf_norm 编码又舍入
+       一次。2.0×8.0 因此得到比精确值低 1 ulp 的 raw：tf_cmp 的 double
+       近似仍判等于 16.0，但 (int) 按真实 raw 截断得 15。 */
+    TFParts pa = tf_parts(f, a), pb = tf_parts(f, b);
+    int sign = pa.s ^ pb.s;
+    int a_inf = (pa.E == max_exp), b_inf = (pb.E == max_exp);
+    int a_nan = a_inf && pa.M != 0, b_nan = b_inf && pb.M != 0;
+    int a_zero = (pa.E == 0 && pa.M == 0), b_zero = (pb.E == 0 && pb.M == 0);
+    __uint128_t M, q, d, r;
+    long E, k;
+    if (a_nan || b_nan) return f->QNAN;
+    if ((a_inf && b_zero) || (b_inf && a_zero)) return f->QNAN;
+    if (a_inf || b_inf)
+        return sign ? f->INF_NEG : f->INF_POS;
+    if (a_zero || b_zero)
+        return sign ? f->ZERO_NEG : f->ZERO_POS;
+    M = pa.M * pb.M;                      /* < 3^68，__uint128_t 精确装下 */
+    /* 把 M 归一到 [3^(mant-1), 3^mant)；先确定要丢弃的 3 的幂 k。 */
+    q = M;
+    k = 0;
+    while (q >= f->P_MANT) {
+        q /= 3;
+        k++;
+    }
+    d = 1;
+    for (long i = 0; i < k; i++) d *= 3;
+    q = M / d;
+    r = M % d;
+    if (2 * r >= d) q += 1;               /* round-to-nearest，half-up */
+    if (q >= f->P_MANT) {                 /* 进位到 3^mant：右移一位、阶码 +1 */
+        q /= 3;
+        k += 1;
+    }
+    if (q < f->P_NORM) q = f->P_NORM;     /* 防御性归一化下界 */
+    E = (long)pa.E + (long)pb.E - f->bias - (f->mant_trits - 1) + k;
+    if (E >= max_exp) return sign ? f->INF_NEG : f->INF_POS;
+    if (E <= 0) return sign ? f->ZERO_NEG : f->ZERO_POS;
+    return (__uint128_t)sign * f->P_SIGN
+         + (__uint128_t)E * f->P_MANT + q;
 }
 
 static inline __uint128_t tf_divf(const TFFmt *f, __uint128_t a, __uint128_t b,

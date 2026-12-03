@@ -876,6 +876,9 @@ main/util/bin 三对象并行编译→链接 exit 42。P2 功能/固定点闭环
 | parallel1_v26 | nc_v26，17 TU/jobs8 | 815,900 B | `10cae833…` | ~36min |
 | parallel2_v26 | parallel1_v26，jobs4 | 815,900 B | `10cae833…` | ~48min（与 p3 并发） |
 | parallel3_v26 | parallel1_v26，jobs4 | 815,900 B | `10cae833…` | 同上 |
+| parallel1_fpfix | nc_v26，jobs8，TF45 精确 add/mul | 815,900 B | `dd592cd7…` | ~30min |
+| parallel2_fpfix | parallel1_fpfix，jobs4 | 815,900 B | `dd592cd7…` | 与 p3 并发 |
+| parallel3_fpfix | parallel1_fpfix，jobs4 | 815,900 B | `dd592cd7…` | 与 p2 并发 |
 
 `parallel1 ≡ parallel2 ≡ parallel3`；smoke 6/6（`split_fixed`/one 同 SHA）。
 相比单 TU `stage2x` 2093.6s，**1.70× 墙钟收益**（20.6min vs 34.9min）。

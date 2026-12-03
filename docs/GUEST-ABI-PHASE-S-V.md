@@ -152,4 +152,6 @@ python3 tests/run_all_tests.py --only c11_c23
 `--version` 均输出 `tcc version 0.9.28rc (TriRV Linux)`，样例编译
 exit 7。parallel2/3 由 parallel1 各以 jobs=4 并发编译，利用 tccgen
 单线程长尾并行收敛。旧链 815,148 B / `dedc20b6…` 保留在 manifest
-历史 stages 中。
+历史 stages 中。随后 TF45 精确 add/mul 修复使 guest 常量路径变化，
+新链 `parallel1_fpfix ≡ parallel2_fpfix ≡ parallel3_fpfix` =
+815,900 B / `dd592cd7…`（见 `docs/TF45-EXACT-ARITH.md`）。
