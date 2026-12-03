@@ -175,7 +175,8 @@ TriRV C 工具链与 guest 运行时。
   三代固定点 + `make parallel` parallel1≡2≡3 已打通）；ELF ET_REL
   明确列为外围互操作扩展，不阻塞自举发布。
 - 域 5：`TRV_AUDIT_CANONICAL` 未实现；`trirv_native` 属性未实现。
-- 域 6：`LDBL_MANT_DIG` 守卫未合入（固定点后）。
+- 域 6：已加 `<53-bit` 编译期硬拒绝；53/64-bit 宿主仍走钉死 seed 的
+  定点路径（nc_v24 1edc…），106-bit 精确长双回退仍未实现。
 - 域 7：Mini-Selfhost 已入册（冷 37.6s/热 0.05s，多 TU+浮点+va）；
   W/X 固定点已归档 manifest；全量固定点仍非每次门禁执行项。
 
