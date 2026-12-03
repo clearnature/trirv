@@ -830,6 +830,11 @@ tcc 驱动之前拦截）。链接器布局 14 槽前置块 + 各对象 text，r
 - 未定义/重复强符号 link exit 1；
 - `tests/trirv_tcc_multi_tu.py` 18/18。
 
-**状态：功能已通，尚未完成 P2 源码的三代固定点链**；不能据此宣称
-自举多 TU 已完成。下一步：nc_v23→stage1x/stage2x 固定点 + 多 TU 并行构建。
+**状态（2026-12-03 08:36）：X 链三代固定点已锁**
+`nc_v23 → stage1x ≡ stage2x ≡ stage3x`：740,285 B /
+`25d5bc1c…` / 379,570,176,120 steps；stage1x 2274.7s、stage2x
+2225.2s、stage3x 2162.4s（166.86/170.58/175.53 MIPS）；smoke 6/6。
+stage1x 已实测自产 main/a/bin 三 `.trvo` 后链接 exit 42，并完成
+main/util/bin 三对象并行编译→链接 exit 42。P2 功能/固定点闭环；
+剩余为把并行构建接进 `build_selfhost.sh`（收益受 tcc.c≈39% 单 TU 约束）。
 

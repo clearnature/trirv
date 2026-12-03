@@ -150,8 +150,10 @@ TriRV C 工具链与 guest 运行时。
   2184.7s/166.43 MIPS（独立副本）。smoke：stage1w/2w 6/6。
   VM 新快路：farith 137.8→161.3 MIPS（+16.9%）；5B 前缀快照逐字节一致。
 - **P2（TRVOBJ 多 TU）**：`-c -o X.trvo` 目标输出与 `.trvo` 链接模式已实现；
-  host 18 项套件全绿；guest（nc_v23）三 TU 含 binint 运行库 exit 8；
-  nc_v23→stage1x→stage2x 固定点链复验中，**尚未签字**。
+  host 21 项套件全绿；guest（nc_v23/stage1x）三 TU 含 binint 运行库
+  exit 8/42；stage1x 并行编 main/util/bin 三对象后链接 exit 42。
+  nc_v23→stage1x≡stage2x≡stage3x 已锁（740,285 B / 25d5bc1c… /
+  379,570,176,120 steps；stage3x 2162.4s/175.53 MIPS）；P2 固定点闭环。
 
 未达标（Release Blocker）：
 
@@ -159,8 +161,8 @@ TriRV C 工具链与 guest 运行时。
   其余第三方语料/双跑目录证据未全量归档。
 - 域 2：第三方 C89/C99/C11/C23 目标集语料未引入；三向差分未全量建立。
 - 域 3：`setjmp/va_list/malloc/qsort/深层 include` 压力矩阵未系统化。
-- 域 4：TRVOBJ `-c`/多对象链接已打通（host+guest 功能验证）；
-  但 P2 固定点链未复验，Multi-TU 并行自举脚本未建，域 4 仍 WIP。
+- 域 4：TRVOBJ `-c`/多对象链接 + X 链三代固定点已打通；
+  并行编译已手工验证，尚未固化进 canonical build 脚本，域 4 仍有治理尾项。
 - 域 5：`TRV_AUDIT_CANONICAL` 未实现；`trirv_native` 属性未实现。
 - 域 6：`LDBL_MANT_DIG` 守卫未合入（固定点后）。
 - 域 7：Mini-Selfhost 套件未建；全量固定点未归档进门禁。

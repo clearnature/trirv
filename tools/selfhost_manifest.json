@@ -127,6 +127,24 @@
       }
     },
     {
+      "name": "stage3x",
+      "kind": "guest",
+      "built_by": "stage2x",
+      "size": 740285,
+      "sha256": "25d5bc1cae0ce33c6c1161192f5ab779507e4cdeda633ce383b6124b7d7753ee",
+      "status": "fixed-point",
+      "steps": 379570176120,
+      "seconds": 2162.4,
+      "mips": 175.53,
+      "smoke": {
+        "version": "ok",
+        "farith_exit": 7,
+        "flits_exit": 0,
+        "abi": {"a9": 45, "a12": 78, "sret": 34, "va10": 55},
+        "deterministic_corpus": ["farith", "flits"]
+      }
+    },
+    {
       "name": "stage1w",
       "kind": "guest",
       "built_by": "nc_v15",
@@ -310,7 +328,13 @@
     ],
     "p2_fixed_point": [
       "stage1x",
-      "stage2x"
+      "stage2x",
+      "stage3x"
+    ],
+    "p2_fixed_point_chain": [
+      "stage1x",
+      "stage2x",
+      "stage3x"
     ],
     "diagnostic_pairs": [
       [
@@ -459,11 +483,11 @@
       "date": "2026-12-03",
       "target": "-c -o X.trvo (TRVOBJ) + trirv-tcc -o prog.trv a.trvo b.trvo",
       "host_suite": "tests/trirv_tcc_multi_tu.py 21/21",
-      "guest": "stage1x 自产 main/a/bin .trvo 链接 exit 42",
+      "guest": "stage1x 自产 main/a/bin .trvo 链接 exit 42；并行三对象构建链接 exit 42",
       "stage1x": {"steps": 379570176120, "seconds": 2274.7, "mips": 166.86},
       "stage2x": {"steps": 379570176120, "seconds": 2225.2, "mips": 170.58},
       "sha256": "25d5bc1cae0ce33c6c1161192f5ab779507e4cdeda633ce383b6124b7d7753ee",
-      "stage3x": "pending"
+      "stage3x": {"steps": 379570176120, "seconds": 2162.4, "mips": 175.53}
     },
     "init_determinism": {
       "host_zero_vs_pattern": "nc_v11 equal, 5/5 runs",
