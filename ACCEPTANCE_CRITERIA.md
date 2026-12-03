@@ -46,7 +46,8 @@ TriRV C 工具链与 guest 运行时。
   且不得落在核心 C89/C99 基线语法、C11 实用子集、C23 目标集（按
   `tinycc/C23-SUPPORT.md`，部分实现）或 ABI/运行时基础库。
 - 独立 C89/C99/C11 语料（`c-testsuite` / `gcc.c-torture/execute` 标准 C 子集，
-  ≥150 用例）+ C23 目标集子集（`-std=c23`，按 `C23-SUPPORT.md` 判定）；
+  ≥150 用例）+ C23 目标集子集（`-std=c23`，按 `C23-SUPPORT.md` 判定；
+  TriRV 明确排除 `_BitInt`、VLA、位域、`_Complex`）；
   注意：当前自举命令默认 `cversion=199901`，C23 自举需显式 `-std=c23`，
   属独立实验档，不混入本轮固定点基线。：`stage2n` 编译产物在 C VM 上的 **exit code、stdout/stderr
   字节流**与宿主原生执行 100% 一致。
@@ -81,11 +82,12 @@ TriRV C 工具链与 guest 运行时。
 
 - 调用约定矩阵：≥8 整型参数、≥8 浮点参数、栈溢出参数、奇数字长结构体
   （1/3/5/7/9/17 trytes）按值传参与返回。
-- 跨方言函数指针互调：`__attribute__((trirv_native))`（规划中）与默认
-  binary 兼容模式函数双向互调，参数槽位/返回值宽度一致。
-- ADR-40 审计：`TRV_AUDIT_CANONICAL=1`（**待实现**）完整跑一次 `stage2n`
-  编译，非规范 tryte 写入次数必须为 0；读路径逐 tryte `%243` 与非法取指
-  精确停机各有独立确定性单测。
+- 跨方言函数指针互调：`__attribute__((trirv_native))` 已实现函数体级
+  方言（直接调用/原型传播/函数指针/模式不泄漏 4 项，
+  `tests/trirv_tcc_native.py`，含跨 TU 定义/调用者 5 项）。
+- ADR-40 审计：`TRV_AUDIT_CANONICAL=1` **已实现**（`da11572`，243..255
+  注入、exit125、200 例 fuzz、audit guest 编译零触发）；剩余发布动作是在
+  一次完整 `stage2n` 编译上归档零触发报告。
 
 ### 域 6：Workaround 清零与跨宿主可移植守卫
 
@@ -154,38 +156,43 @@ TriRV C 工具链与 guest 运行时。
   exit 8/42；stage1x 并行编 main/util/bin 三对象后链接 exit 42。
   nc_v23→stage1x≡stage2x≡stage3x 已锁（740,285 B / 25d5bc1c… /
   379,570,176,120 steps；stage3x 2162.4s/175.53 MIPS）；P2 固定点闭环。
-- **P2 并行多 TU（2026-12-03）**：`make parallel`（17 TU/jobs=8，
-  `-DONE_SOURCE=0 -fno-common`）2026-12-03 Phase S/V 后产出
-  `parallel1≡parallel2≡parallel3` **815,900 B / `dd592cd7…`**（TF45
-  精确 add/mul 后的新链；Phase S/V 链 `10cae833…` 与旧链
-  `dedc20b6…` 已归档）；seed=`nc_v26`（741,135 B / `ce87827b…`）。
-  第一代 jobs8 约 36min；第二代/第三代 jobs4 并发约 48min。
-  （单 TU stage2x 2093.6s，约 1.70×）。瓶颈=tccgen 单 TU + 链接器
-  O(n²) 符号查表；不是进程数。旧 host seed `nc_v25`（842d…）产出
-  `dedc20b6…`；Phase S/V 后的 `nc_v26`（ce878…）产出 `10cae833…`。
-- **全量门禁（2026-12-03 TF45 精确算术后）**：143 套，143 PASS / 0 XFAIL /
-  0 FAIL / 0 TIMEOUT；热 78.9s、冷 446.4s（jobs4；含 host TF45 精确
-  40 例 + 代数 anchors + c-testsuite 195+25 分类 + guest ABI 11 项 +
-  C11/C23 14+2 + TF45 算术 fuzz 3000 对）。T6b 快速探针已 PASS。
+- **P2 并行多 TU（2026-12-04 R2–R4 收口）**：`make parallel`（17 TU/jobs=8，
+  `-DONE_SOURCE=0 -fno-common`）最终产出
+  `parallel1_r2r4≡parallel2_r2r4≡parallel3_r2r4` = **818,532 B /
+  `4ca3221d…`**；seed=`nc_v28`（743,749 B / `fcd5dfc8…`）。第一代
+  jobs8 约 30min；第二代/第三代 jobs4 并发约 50min。历史链
+  `dd592cd7…`/`10cae833…`/`dedc20b6…` 归档；差异来自 TF45 精确
+  div/sqrt/wide-gap、`_Alignas`/TRVOBJ v2、`trirv_native`。
+- **全量门禁（2026-12-04 R2–R4 收口）**：145 套，145 PASS / 0 XFAIL /
+  0 FAIL / 0 TIMEOUT；热 72.7s、冷 331.3s（含 host TF45 精确 40 例 +
+  代数 anchors + c-testsuite 195+25 分类 + guest ABI 11 项 +
+  C11/C23 14+3 + TF45 算术 fuzz 3000 对 + C 三向 10 例 + trirv_native
+  5 项）。T6b 快速探针已 PASS。
 
 未达标（Release Blocker）：
 
 - 域 1：`stage1p ≡ stage2p ≡ stage3p` 已锁，形式双跑确定性已收；
   其余第三方语料/双跑目录证据未全量归档。
-- 域 2：c-testsuite 期望表已入册，门禁口径=195 PASS + 25 精确分类
-  （0 unexpected）；C11/C23 目标集已补 14 正例 + 2 拒绝（`tests/trirv_c11_c23.py`，
-  `_Alignas` 非 9 对齐语义仍是目标限制），三向差分未全量建立。
+- 域 2：c-testsuite 期望表已入册（195 PASS + 25 分类）；C11/C23 目标集
+  14 正例 + 3 拒绝（`tests/trirv_c11_c23.py`）；新增 C 三向差分
+  `tests/trirv_three_way.py`（clang/tri-tcc/nc_v28/parallel1_r2r4，
+  10 例可移植语料，exit+stdout 比较）。仍需扩到 ≥150 条独立语料并归档完整三向报告。
+- C23 目标集在 TriRV **明确排除 `_BitInt`/VLA/位域/`_Complex`**；
+  `_BitInt` 不做静默降级（`tinycc/C23-SUPPORT.md` §9）。
 - 域 3：`setjmp`（16 层递归+canary+64 轮 fuzz）、`va_list`
   （int/long long/double/struct/指针 + 12 组随机布局 fuzz）、`malloc`
   （32×2000 + 1×100000 随机）、`qsort` 结构体回调、24 层嵌套 include
-  已系统化入 `tests/trirv_guest_abi_subset.py`；每个用例双编译 SHA
-  一致并双执行。16 层递归用例本身含每层 double 值 + double 局部数组；
-  另有 64 轮深度/返回值/浮点 fuzz。
-- 域 4：TRVOBJ 为 TriRV 原生可重定位格式（`-c`/多对象链接 + X 链
-  三代固定点 + `make parallel` parallel1≡2≡3 已打通）；ELF ET_REL
-  明确列为外围互操作扩展，不阻塞自举发布。
-- 域 5：`TRV_AUDIT_CANONICAL` 已实现（243..255 注入、exit125、200 例
-  fuzz、audit guest 编译零触发）；`trirv_native` 属性仍未实现。
+  已系统化入 `tests/trirv_guest_abi_subset.py`；每例双编译 SHA 一致并
+  双执行。TF45 add/div/sqrt/cmp 已整数化，`trirv_float_arith_fuzz.py`
+  3000 对随机 raw 0 mismatch。
+- 域 4：TRVOBJ **v2** 为 TriRV 原生可重定位格式（新增 rodata/data/bss/
+  common 段对齐字段；`-c`/多对象链接 + 三代固定点已打通）；ELF ET_REL
+  是序列化 writer（无 .rela/reader），**明确列为非阻塞外围互操作**；
+  若外部 ELF 工具链成为发布要求，按 `docs/TF45-EXACT-ARITH.md` 相邻的
+  E1–E5 任务执行。
+- 域 5：`TRV_AUDIT_CANONICAL` 已实现；`trirv_native` 函数体/原型/
+  函数指针 4 项已实现（`tests/trirv_tcc_native.py`）；跨 TU native 符号
+  矩阵与完整 >8 浮点参数矩阵仍待补。
 - 域 6：`__LDBL_MANT_DIG__ < 53` 编译期硬拒绝；53/64-bit 宿主已改用
   IEEE-754 位拆解 + 32-bit limb bignum 精确 TF45 回退（不依赖 long
   double 宽度）。6 边界 + 134 随机 binary64 对 Python oracle 一致；

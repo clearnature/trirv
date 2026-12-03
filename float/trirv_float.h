@@ -225,30 +225,6 @@ static inline __uint128_t tf_from_i128(const TFFmt *f, __int128 a) {
          + (__uint128_t)E * f->P_MANT + M;
 }
 
-/* 对阶：mant × 3^(-k)，k≥0；k≥40 返回 0（<1ulp） */
-#define TF_EXP_GAP 40
-static inline double tf_scale_down(double mant, long k) {
-    static const double p3neg[TF_EXP_GAP + 1] = {
-        1.0, 3.333333333333333e-1, 1.1111111111111111e-1,
-        3.7037037037037037e-2, 1.2345679012345679e-2,
-        4.11522633744856e-3, 1.3717421124828531e-3,
-        4.572473708276177e-4, 1.5241579027583924e-4,
-        5.080526342529301e-5, 1.6935087808430336e-5,
-        5.645028269476778e-6, 1.881676423158926e-6,
-        6.272254743863087e-7, 2.090751581287696e-7,
-        6.969171937625654e-8, 2.323057312541885e-8,
-        7.743524375139616e-9, 2.5811747917132053e-9,
-        8.603915972377351e-10, 2.8679720e-10, 9.5599e-11,
-        3.18663e-11, 1.06221e-11, 3.5407e-12, 1.18023e-12,
-        3.9341e-13, 1.31137e-13, 4.3712e-14, 1.4571e-14,
-        4.8569e-15, 1.6190e-15, 5.3966e-16, 1.7989e-16,
-        5.9962e-17, 1.9987e-17, 6.6624e-18, 2.2208e-18,
-        7.4026e-19, 2.4675e-19, 8.2250e-20
-    };
-    if (k >= TF_EXP_GAP) return 0.0;
-    return mant * p3neg[k];
-}
-
 /* 正规化 mant 到 [1,3) 后 compose */
 static inline __uint128_t tf_norm(const TFFmt *f, int sign, double mant, long exp3,
                                   long max_exp) {
@@ -328,12 +304,15 @@ static inline __uint128_t tf_add(const TFFmt *f, __uint128_t a, __uint128_t b,
                  + (__uint128_t)E * f->P_MANT + q;
         }
     }
-    long E = va.exp3 > vb.exp3 ? va.exp3 : vb.exp3;
-    double x = va.sign * va.mant * tf_scale_down(1.0, E - va.exp3);
-    double y = vb.sign * vb.mant * tf_scale_down(1.0, E - vb.exp3);
-    double t = x + y;
-    if (t == 0.0) return f->ZERO_POS;
-    return tf_norm(f, t > 0 ? 1 : -1, fabs(t), E, max_exp);
+    /* 指数差 >44：小项 < 3^(34-45)=3^-11 个 ulp，远小于 0.5 ulp，
+       对最近舍入不可能改变结果 → 精确结果就是较大操作数。旧 double
+       fallback 反而可能引入额外舍入误差。 */
+    {
+        TFParts pa2 = tf_parts(f, a), pb2 = tf_parts(f, b);
+        if (pa2.E != pb2.E)
+            return pa2.E > pb2.E ? a : b;
+    }
+    return a;
 }
 
 static inline __uint128_t tf_mul(const TFFmt *f, __uint128_t a, __uint128_t b,
@@ -380,29 +359,101 @@ static inline __uint128_t tf_mul(const TFFmt *f, __uint128_t a, __uint128_t b,
          + (__uint128_t)E * f->P_MANT + q;
 }
 
+/* 128-bit 整数平方根（A < 3^69，初值 2^60 必为高估，Newton 收敛）。 */
+static inline __uint128_t tf_isqrt(__uint128_t x) {
+    __uint128_t r, nr;
+    if (x == 0) return 0;
+    r = (__uint128_t)1 << 60;
+    for (;;) {
+        nr = (r + x / r) >> 1;
+        if (nr >= r) break;
+        r = nr;
+    }
+    while ((r + 1) * (r + 1) <= x) r += 1;
+    while (r * r > x) r -= 1;
+    return r;
+}
+
 static inline __uint128_t tf_divf(const TFFmt *f, __uint128_t a, __uint128_t b,
                                   long max_exp) {
-    TFVal va = tf_dec(f, a, max_exp), vb = tf_dec(f, b, max_exp);
-    int sign = va.sign * vb.sign;
-    if (va.kind == TF_NAN || vb.kind == TF_NAN) return f->QNAN;
-    if ((va.kind == TF_INF && vb.kind == TF_INF) ||
-        (va.kind == TF_ZERO && vb.kind == TF_ZERO)) return f->QNAN;
-    if (va.kind == TF_INF) return sign < 0 ? f->INF_NEG : f->INF_POS;
-    if (vb.kind == TF_INF) return sign < 0 ? f->ZERO_NEG : f->ZERO_POS;
-    if (vb.kind == TF_ZERO) return sign < 0 ? f->INF_NEG : f->INF_POS;
-    if (va.kind == TF_ZERO) return sign < 0 ? f->ZERO_NEG : f->ZERO_POS;
-    return tf_norm(f, sign, va.mant / vb.mant, va.exp3 - vb.exp3, max_exp);
+    TFParts pa = tf_parts(f, a), pb = tf_parts(f, b);
+    int sign = pa.s ^ pb.s;
+    int a_inf = (pa.E == max_exp), b_inf = (pb.E == max_exp);
+    int a_nan = a_inf && pa.M != 0, b_nan = b_inf && pb.M != 0;
+    int a_zero = (pa.E == 0 && pa.M == 0), b_zero = (pb.E == 0 && pb.M == 0);
+    __uint128_t num, Q, R, d, q, rem, Mb;
+    long k = 0, i, E;
+    if (a_nan || b_nan) return f->QNAN;
+    if ((a_inf && b_inf) || (a_zero && b_zero)) return f->QNAN;
+    if (a_inf) return sign ? f->INF_NEG : f->INF_POS;
+    if (b_inf) return sign ? f->ZERO_NEG : f->ZERO_POS;
+    if (b_zero) return sign ? f->INF_NEG : f->INF_POS;
+    if (a_zero) return sign ? f->ZERO_NEG : f->ZERO_POS;
+    /* 商尾数：Ma*3^40/Mb，40 个 guard trit；Q 约 3^39..3^41，
+       R/Mb 保留完整余数用于正确舍入。 */
+    num = pa.M;
+    for (i = 0; i < 40; i++) num *= 3;
+    Mb = pb.M;
+    Q = num / Mb;
+    R = num % Mb;
+    q = Q;
+    while (q >= f->P_MANT) { q /= 3; k++; }
+    while (q < f->P_NORM) { q *= 3; k--; }
+    d = 1;
+    for (i = 0; i < k; i++) d *= 3;
+    q = Q / d;
+    rem = Q % d;
+    if (2 * (rem * Mb + R) >= d * Mb) q += 1;
+    if (q >= f->P_MANT) { q /= 3; k += 1; }
+    E = (long)pa.E - (long)pb.E - 40 + k
+      + f->bias + (f->mant_trits - 1);
+    if (E >= max_exp) return sign ? f->INF_NEG : f->INF_POS;
+    if (E <= 0) return sign ? f->ZERO_NEG : f->ZERO_POS;
+    return (__uint128_t)sign * f->P_SIGN
+         + (__uint128_t)E * f->P_MANT + q;
 }
 
 static inline __uint128_t tf_sqrt(const TFFmt *f, __uint128_t a, long max_exp) {
-    TFVal va = tf_dec(f, a, max_exp);
-    if (va.kind == TF_NAN) return f->QNAN;
-    if (va.kind == TF_INF) return va.sign > 0 ? f->INF_POS : f->QNAN;
-    if (va.kind == TF_ZERO) return a;
-    if (va.sign < 0) return f->QNAN;
-    if ((va.exp3 & 1) == 0)
-        return tf_norm(f, 1, sqrt(va.mant), va.exp3 / 2, max_exp);
-    return tf_norm(f, 1, sqrt(3.0 * va.mant), (va.exp3 - 1) / 2, max_exp);
+    TFParts pa = tf_parts(f, a);
+    int a_inf = (pa.E == max_exp);
+    int a_nan = a_inf && pa.M != 0;
+    int a_zero = (pa.E == 0 && pa.M == 0);
+    __uint128_t A, s, q, d, rem, lhs, rhs;
+    long ee, k, j, h, i, E;
+    if (a_nan) return f->QNAN;
+    if (a_inf) return pa.s ? f->QNAN : f->INF_POS;
+    if (a_zero) return a;
+    if (pa.s) return f->QNAN;
+    /* 值 = M×3^ee，ee=E-bias-(m-1)。取 k 使 ee-k 为偶数且
+       M×3^k 的平方根约 3^34（34 个 guard trit），再整数舍入。 */
+    ee = (long)pa.E - f->bias - (f->mant_trits - 1);
+    k = (ee & 1) ? 35 : 34;
+    A = pa.M;
+    for (i = 0; i < k; i++) A *= 3;
+    s = tf_isqrt(A);                 /* floor(sqrt(A)) */
+    j = 0;
+    q = s;
+    while (q >= f->P_MANT) { q /= 3; j++; }
+    while (q < f->P_NORM) { q *= 3; j--; }
+    if (j < 0) {                     /* 防御：不允许负 j 进入整数分母 */
+        return tf_norm(f, 1, sqrt((double)pa.M) *
+                       pow(3.0, (double)ee / 2.0), 0, max_exp);
+    }
+    d = 1;
+    for (i = 0; i < j; i++) d *= 3;
+    q = s / d;
+    rem = s % d;
+    /* round(sqrt(A)/3^j)：4A 与 (2q+1)^2×3^(2j) 比较。 */
+    lhs = 4 * A;
+    rhs = (2 * q + 1) * (2 * q + 1);
+    for (i = 0; i < 2 * j; i++) rhs *= 3;
+    if (lhs >= rhs) q += 1;
+    if (q >= f->P_MANT) { q /= 3; j += 1; }
+    h = (ee - k) / 2;
+    E = h + j + f->bias + (f->mant_trits - 1);
+    if (E >= max_exp) return f->INF_POS;
+    if (E <= 0) return f->ZERO_POS;
+    return (__uint128_t)E * f->P_MANT + q;
 }
 
 /* 比较：op 0=eq 1=lt 2=le，返回 1/0 */
@@ -426,22 +477,16 @@ static inline int tf_cmp(const TFFmt *f, __uint128_t a, __uint128_t b, int op,
         else if (va.kind == TF_INF && vb.kind == TF_INF) c = (va.sign > vb.sign) - (va.sign < vb.sign);
         else c = 0;  /* 同键（±0 互等 / 同号同 kind 不可能到这） */
     } else {
-        if (va.sign != vb.sign) c = va.sign > vb.sign ? 1 : -1;
-        else {
-            double la = log(va.mant) + va.exp3 * log(3.0);
-            double lb = log(vb.mant) + vb.exp3 * log(3.0);
-            if (fabs(la - lb) > 1e-9) c = la > lb ? 1 : -1;
-            else if (va.exp3 == vb.exp3) c = (va.mant > vb.mant) - (va.mant < vb.mant);
+        {
+            /* 精确幅度序：正规化 M∈[3^(m-1),3^m)，故先比 E，再比 M；
+               同号负数整体取反。不再经 log/double/scale_down。 */
+            TFParts pa = tf_parts(f, a), pb = tf_parts(f, b);
+            if (pa.s != pb.s) c = pa.s ? -1 : 1;
             else {
-                long E = va.exp3 > vb.exp3 ? va.exp3 : vb.exp3;
-                double xa = va.mant * tf_scale_down(1.0, E - va.exp3);
-                double xb = vb.mant * tf_scale_down(1.0, E - vb.exp3);
-                c = (xa > xb) - (xa < xb);
+                if (pa.E != pb.E) c = pa.E > pb.E ? 1 : -1;
+                else c = (pa.M > pb.M) - (pa.M < pb.M);
+                if (pa.s) c = -c;
             }
-            /* 同号（此分支 va.sign==vb.sign）：上面的 c 是幅度序，
-               两边都为负时须整体取反。旧实现只在最后 else 分支翻转，
-               -1.0986 < -1.0 判假（负指数 logl/floorl 路径连环出错）。 */
-            if (va.sign < 0) c = -c;
         }
     }
     if (op == 0) return c == 0;

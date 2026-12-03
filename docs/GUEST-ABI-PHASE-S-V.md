@@ -96,13 +96,13 @@ VM 侧（`vm/trirv_vm.c`）：`SYS_TRI_SETJMP=5100`、`SYS_TRI_LONGJMP=5101`，
 语料 `tests/corpus/c11_c23/`，期望 `expectations.json`，runner
 `tools/c11_c23_probe.py`，门禁 `tests/trirv_c11_c23.py`。
 
-14 正例（C11/C23 档）：
+14 正例（C11/C23 档）+ 3 拒绝：
 
 | # | 特性 | 结果 |
 |---|---|---|
 | 01 | `_Static_assert` | exit 0 |
 | 02 | `_Generic`（含控制表达式不求值） | exit 0 |
-| 03 | `_Alignas` 语法（char, 1） | exit 0 |
+| 03 | `_Alignas` 原始对齐/lcm（9/16/8/3） | exit 0 |
 | 04 | `_Alignof`（char=1/int=9/llong=9） | exit 0 |
 | 05 | 匿名 struct/union | exit 0 |
 | 06 | 柔性数组成员 | exit 0 |
@@ -122,9 +122,10 @@ VM 侧（`vm/trirv_vm.c`）：`SYS_TRI_SETJMP=5100`、`SYS_TRI_LONGJMP=5101`，
 
 已知目标限制（未写入正向断言）：
 
-- `_Alignas(8/16)` 可解析，但 TriRV 目标自然对齐为 9 tryte，当前布局
-  不改变成员偏移；因此本语料只验证 `_Alignas` 语法与 `_Alignof` 值，
-  不宣称非 9 对齐语义已实现。该限制已在 A3 报告中显式记录。
+- `_Alignas` 已按目标 ABI 实现：原始字节对齐 + lcm 保留自然/ABI 对齐；
+  `_Alignas(9)`、`_Alignas(16) int`（lcm=144）、`_Alignas(8) char`
+  （成员 lcm=72）及 TRVOBJ 多 TU 段对齐均入 `03_alignas.c` 与
+  `trirv_tcc_multi_tu.py`。
 - TriRV 目标拒绝全部 `_BitInt`（含 ≤64）；C23-SUPPORT.md 的 ≤64 支持
   属宿主后端能力，不适用于本目标。
 
@@ -152,6 +153,7 @@ python3 tests/run_all_tests.py --only c11_c23
 `--version` 均输出 `tcc version 0.9.28rc (TriRV Linux)`，样例编译
 exit 7。parallel2/3 由 parallel1 各以 jobs=4 并发编译，利用 tccgen
 单线程长尾并行收敛。旧链 815,148 B / `dedc20b6…` 保留在 manifest
-历史 stages 中。随后 TF45 精确 add/mul 修复使 guest 常量路径变化，
-新链 `parallel1_fpfix ≡ parallel2_fpfix ≡ parallel3_fpfix` =
-815,900 B / `dd592cd7…`（见 `docs/TF45-EXACT-ARITH.md`）。
+历史 stages 中。随后 TF45 精确 add/mul 使 guest 常量路径变化，链为
+`parallel1_fpfix ≡ parallel2_fpfix ≡ parallel3_fpfix` = 815,900 B /
+`dd592cd7…`。R2–R4（精确 div/sqrt/wide-gap、alignas、native）后最终
+链为 **818,532 B / `4ca3221d…`**，seed `nc_v28` 743,749 B / `fcd5dfc8…`。

@@ -664,9 +664,9 @@ tri-tcc 编同一源码正常。该问题属于常量表示/编码路径，已�
 
 - 短期保留 TU 级 `tri_binary_int` + `__TRIRV_NO_BINARY_INT__` +
   每 TU `tri_lang_mode_reset()`；这是 musl/TCC 的 ABI 安全网。
-- 长期收敛到类型/函数级：`__attribute__((trirv_native))` 与显式
-  `__tint`/`__tint2`/`_TritInt(N)`/`_BinInt(N)`；不对普通 `int`
-  做上下文相关语义推导。
+- 已实现函数体级 `__attribute__((trirv_native))`（token/FuncAttr/
+  gen_function 保存恢复）；显式 `__tint`/`__tint2`/`_TritInt(N)`/
+  `_BinInt(N)` 保持类型级；不对普通 `int` 做上下文相关语义推导。
 - 函数指针跨界：native 与 binary 函数的调用约定必须完全一致
   （9-tryte 整字、a0..a7/fa0..fa7、返回槽）；方言只影响函数体内部
   算术/比较/逻辑指令选择。该约束加入 Mini-Selfhost 压力用例。
@@ -750,12 +750,12 @@ stage1o（nc_v10 自编译）完成：
 | 域 | stage1o 状态 |
 |---|---|
 | 1 固定点/确定性 | ❌ stage2o/stage3o 未比；双跑全量未做；42B rodata 未逐字节归因 |
-| 2 三向差分 | ⚠️ 133 套门禁绿（1 XFAIL）；第三方 C99 语料未引入 |
+| 2 三向差分 | ⚠️ c-testsuite 195+25 分类；C 三向 runner 10 例绿；≥150 条三向报告未归档 |
 | 3 运行时语义矩阵 | ✅ setjmp（16 层+canary+64 轮浮点局部 fuzz）、va_list（int/long long/double/struct/指针 + 12 组随机布局 fuzz）、malloc（32×2000 + 1×100000）、qsort 回调和 24 层 include 已入 `tests/trirv_guest_abi_subset.py`；双编译 SHA 一致 + 双执行 |
-| 4 Multi-TU/链接 | ❌ ET_REL/greloc/多对象链接未实现 |
-| 5 ABI/ADR-40 | ⚠️ ABI/binint 测试绿；TRV_AUDIT_CANONICAL/trirv_native 未实现 |
+| 4 Multi-TU/链接 | ✅ TRVOBJ v2 + 多对象链接/并行链；ELF 为可选序列化 writer |
+| 5 ABI/ADR-40 | ✅ ADR-40 审计已实现；trirv_native 4 项；跨 TU native 矩阵待扩 |
 | 6 workaround/宿主守卫 | ✅ host binary64 精确 TF45 + `<53-bit` 硬拒绝；40+140 随机 oracle |
-| 7 分层门禁 | ⚠️ full gate 绿；Mini-Selfhost/固定点门禁未固化 |
+| 7 分层门禁 | ⚠️ full gate 绿；固定点仍非每次门禁执行项 |
 
 stage1o 是**候选固定点**，不是已验收产物；stage2o 后判定无效。
 
@@ -879,6 +879,9 @@ main/util/bin 三对象并行编译→链接 exit 42。P2 功能/固定点闭环
 | parallel1_fpfix | nc_v26，jobs8，TF45 精确 add/mul | 815,900 B | `dd592cd7…` | ~30min |
 | parallel2_fpfix | parallel1_fpfix，jobs4 | 815,900 B | `dd592cd7…` | 与 p3 并发 |
 | parallel3_fpfix | parallel1_fpfix，jobs4 | 815,900 B | `dd592cd7…` | 与 p2 并发 |
+| parallel1_r2r4 | nc_v28，jobs8，R2–R4 | 818,532 B | `4ca3221d…` | ~30min |
+| parallel2_r2r4 | parallel1_r2r4，jobs4 | 818,532 B | `4ca3221d…` | 与 p3 并发 |
+| parallel3_r2r4 | parallel1_r2r4，jobs4 | 818,532 B | `4ca3221d…` | 与 p2 并发 |
 
 `parallel1 ≡ parallel2 ≡ parallel3`；smoke 6/6（`split_fixed`/one 同 SHA）。
 相比单 TU `stage2x` 2093.6s，**1.70× 墙钟收益**（20.6min vs 34.9min）。

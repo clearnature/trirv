@@ -389,3 +389,18 @@ hint 缓存强化为对应任务）。
 「统一内存」规范化为统一**地址空间**（代码/数据物理分离是 VM 实现细节，
 须入 trirv-unified-memory-abi.md——链接布局全局 200 起/栈 4096 依赖
 分离前提，批次 3b 落文档）。
+
+## G. 剩余能力边界决策（2026-12-04）
+
+### ADR-41 TriRV 目标集边界：`_BitInt` 不做，ELF 非阻塞
+- **`_BitInt(N)`**：TriRV 目标全部明确拒绝（含 N≤64）。C23 `_BitInt`
+  是二进制位宽语义，45-trit 容器没有对应 `sizeof`/提升/ABI；`_TritInt(N)`
+  是三进制 mod 3^N，不能冒充。负例 `91_reject_bitint65.c` 锁定；详见
+  `tinycc/C23-SUPPORT.md` §9。若未来要求支持，按该文档 T4 新类型模型
+  单独立项，不在当前目标集静默降级。
+- **ELF ET_REL**：`tri_write_elf` 是序列化 writer（无 `.rela`/reader），
+  不作为自举/七域发布阻塞项；TRVOBJ v2 是 TriRV 原生可重定位格式。
+  若外部 ELF 工具链成为发布要求，按 E1–E5（machine/reloc ABI、writer
+  reloc/symtab、reader/linker、测试）单独立项。
+- **`_Alignas`**：已实现原始字节 + lcm（默认成员仍 9 对齐）；不是能力
+  边界。

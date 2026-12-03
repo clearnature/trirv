@@ -93,7 +93,7 @@ word     = Σ tryte[i] * 3^(5i)          (mod 3^45)
 - 类型：`int` / `char` / 多级指针 `int*` `char*` `int**` … / **多维数组** `int[N]` `int[R][C]` / **结构体** `struct S` `struct S*`
 - 数组：维度按 C 顺序 `[行][列]`（ty\_elem 取最左维）；局部变量连续分配（总大小×元素）；数组名退化为首元素指针；多维下标链逐层退化，内层返回数组类型时保留地址不 load；形参仅首维退化为指针、其余维度保留（`int a[][3]` → `int[3]*`）
 - 初始化列表：`T x={...}` / `int a[2][3]={{1,2,3},{4,5,6}}` / `struct S s={...}`；支持嵌套与扁平、部分初始化补零；先整块清零（不越界踩相邻变量）再按内存顺序填值
-- 结构体：`struct S{...};` 顶层定义；成员按声明顺序、起始对齐到 9 tryte 排布，记录 `(类型,偏移)`；支持栈变量、`struct S*`、结构体数组、`.`/`->` 成员读写、`={...}` 初始化
+- 结构体：`struct S{...};` 顶层定义；成员按声明顺序、默认起始对齐到 9 tryte 排布，记录 `(类型,偏移)`；`_Alignas(A)` 使用原始字节对齐并以 `lcm(9,A)` 放置成员（如 char `_Alignas(8)` 成员 lcm=72），struct 自身 maxalign 取自然/请求的 lcm；支持栈变量、`struct S*`、结构体数组、`.`/`->` 成员读写、`={...}` 初始化
 - 结构体按值传参/返回：**struct 表达式求值 = 结构体首地址**；按值传参=调用方压源地址、被调方 prologue 逐字拷入本地副本（修改隔离）；返回用 **sret**（调用方栈帧预留缓冲、隐藏 a0 传缓冲地址、被调方 return 逐字拷入）；struct 间赋值/初始化按 `type_size` 逐字拷贝
 - **变参函数**：形参表末 `...` 标记；`va_list` 游标（9 tryte）+ `va_start(ap)` / `va_arg(ap,T)` / `va_end(ap)` 内建；本 ABI 所有参数等宽 9 tryte（char 实参整数提升），故按字寻址成立。**struct 实参的变参槽存结构体地址**（不是内联值）：调用方 `gaddrof` 后写槽，`gen_va_arg` 先推进 `ap += 9`，再对 struct 类型 `LW` 槽内地址，返回该地址的 S 左值；标量槽仍直接存值。
 - **setjmp/longjmp**：`setjmp` 必须是 `<setjmp.h>` 的调用点宏（`__tri_syscall(5100, env, ...)`），不能是普通包装函数；VM 保存 x0..x31+PC 到 jmp_buf。`longjmp` 函数触发 syscall 5101，VM 恢复寄存器/PC，prelude 的 JALR 返回 setjmp 调用点；`longjmp(env,0)` 返回 1。jmp_buf 64 字，使用 33 字。

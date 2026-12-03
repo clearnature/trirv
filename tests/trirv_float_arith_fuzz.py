@@ -37,7 +37,14 @@ int main(void) {
         __uint128_t b = ((__uint128_t)bh << 64) | bl;
         pr(tf_add(&f, a, b, 0, TF45_MAX_EXP, P3)); printf(" ");
         pr(tf_add(&f, a, b, 1, TF45_MAX_EXP, P3)); printf(" ");
-        pr(tf_mul(&f, a, b, TF45_MAX_EXP)); printf("\n");
+        pr(tf_mul(&f, a, b, TF45_MAX_EXP)); printf(" ");
+        pr(tf_divf(&f, a, b, TF45_MAX_EXP)); printf(" ");
+        pr(tf_sqrt(&f, a, TF45_MAX_EXP)); printf(" ");
+        pr(tf_sqrt(&f, b, TF45_MAX_EXP));
+        printf(" %d %d %d %d %d %d\n",
+               tf_cmp(&f,a,b,0,TF45_MAX_EXP), tf_cmp(&f,a,b,1,TF45_MAX_EXP),
+               tf_cmp(&f,a,b,2,TF45_MAX_EXP), tf_cmp(&f,b,a,0,TF45_MAX_EXP),
+               tf_cmp(&f,b,a,1,TF45_MAX_EXP), tf_cmp(&f,b,a,2,TF45_MAX_EXP));
     }
     return 0;
 }
@@ -110,12 +117,18 @@ def main():
     bad = 0
     for idx, ((a, b), line) in enumerate(zip(pairs, lines)):
         got = [int(x, 16) for x in line.split()]
-        want = [tf.f_add(a, b, f), tf.f_add(a, b, f, True), tf.f_mul(a, b, f)]
+        want = [tf.f_add(a, b, f), tf.f_add(a, b, f, True),
+                tf.f_mul(a, b, f), tf.f_div(a, b, f),
+                tf.f_sqrt(a, f), tf.f_sqrt(b, f),
+                tf.f_cmp(a, b, f, "eq"), tf.f_cmp(a, b, f, "lt"),
+                tf.f_cmp(a, b, f, "le"), tf.f_cmp(b, a, f, "eq"),
+                tf.f_cmp(b, a, f, "lt"), tf.f_cmp(b, a, f, "le")]
         if got != want:
             bad += 1
             if bad <= 5:
                 print(f"FAIL pair {idx}: raw {a} {b} got {got} want {want}")
-    print(f"TF45 exact arith fuzz: {len(pairs)} pairs / {bad} bad")
+    print(f"TF45 exact arith fuzz: {len(pairs)} pairs / {bad} bad "
+          f"(add/sub/mul/div/sqrt×2/cmp×6)")
     return 0 if bad == 0 else 1
 
 

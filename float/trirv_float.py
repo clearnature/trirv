@@ -20,8 +20,8 @@ raw 布局（trit 位从高到低）：
 
 穿透模型（立项书 §3，2026-11-20 更正）：
   - binary64 的"64 位"是 IEEE 软件规范，不是 CPU 物理事实；不拿 double 值域当格式天花板
-  - 格式的规范表示是 (sign, mant∈[1,3), exp3 整数)：mant 是唯一进宿主 FPU 的量
-    （永远装得下），exp3 走整数 ALU（Python int 无上限）。值 = sign × mant × 3^exp3
+  - 格式的规范表示是 (sign, M 整数, E 整数)；算术全部走整数尾数，
+    不把 34-trit 尾数交给宿主 FPU（对齐/乘除/开方均整数化）。值 = ±M × 3^(E-bias-(k-1))
   - decompose()/compose() 是该表示的可执行定义：任何 raw（哪怕 exp3=29523）都能
     无损拆成有限 mant + 整数 exp3，没有一步需要把 3^exp3 装进 double —— 无穿透缺口
   - encode()/decode() 是 double↔raw 的便利桥：double 值域外的 decode 返回 ±Inf/0，
@@ -247,17 +247,6 @@ TF45 = FloatFormat("TF45", exp_trits=10, mant_trits=34, bias=29524)
 FORMATS = {"TF20": TF20, "TF45": TF45}
 
 
-# ===========================================================================
-# F 扩展算术（P2）——分离表示 (sign, mant∈[1,3), exp3) 上的穿透运算。
-# 这是两套 VM 共享的语义定义（C 版照此移植，差分测试锁定一致）。
-# 核心：进 FPU 的只有 mant（恒在 [1,3)）与"指数差值"（≤ EXP_GAP，恒在窗口内）；
-#       指数本身是整数，永远不进 double —— 无穿透缺口。
-# ===========================================================================
-
-EXP_GAP = 40                       # 对阶最大跨度：3^40 > 2^53，超过即小项 < 1ulp 可丢弃
-_POW3_NEG = tuple(3.0 ** (-k) for k in range(EXP_GAP + 1))
-
-
 def _dec(raw, fmt):
     """raw → 规范分类 (kind, sign, mant, exp3)。
     kind ∈ {'num','zero','inf','nan'}；num 时 mant∈[1,3)、exp3 整数。"""
@@ -271,15 +260,8 @@ def _dec(raw, fmt):
     return ("num", sign, mant, exp3)
 
 
-def _scale_down(mant, k):
-    """mant × 3^(-k)，k≥0 整数；k 超阈值返回 0（小于 1ulp，可忽略）。"""
-    if k >= EXP_GAP:
-        return 0.0
-    return mant * _POW3_NEG[k]
-
-
 def _norm(sign, mant, exp3, fmt):
-    """把 mant 正规化到 [1,3)，再 compose 回 raw（含上溢/下溢边界）。"""
+    """兜底：mant 正规化到 [1,3) 后 compose（仅 sqrt 极端 fallback 使用）。"""
     if mant == 0.0:
         return fmt.ZERO_NEG if sign < 0 else fmt.ZERO_POS
     while mant < 1.0:
@@ -290,6 +272,12 @@ def _norm(sign, mant, exp3, fmt):
         exp3 += 1
     return fmt.compose(sign, mant, exp3)
 
+
+# ===========================================================================
+# F 扩展算术：规范表示 (sign, M, E) 上的整数运算。
+# add/mul/div/sqrt/cmp 均走整数尾数与 guard trit；宿主 FPU 不再参与
+# 有限数的舍入。C 版 trirv_float.h 同步。
+# ===========================================================================
 
 def f_add(raw_a, raw_b, fmt, subtract=False):
     """分离表示加法（subtract=True 即 a-b）。穿透：对阶差值进 FPU，指数走整数。"""
@@ -356,13 +344,12 @@ def f_add(raw_a, raw_b, fmt, subtract=False):
         if E >= fmt.max_exp:
             return fmt.INF_NEG if sign < 0 else fmt.INF_POS
         return (1 if sign < 0 else 0) * fmt.P_SIGN + E * fmt.P_MANT + q
-    E = max(ea, eb)                              # 对到较大指数
-    va = sa * ma * _scale_down(1.0, E - ea)
-    vb = sb * mb * _scale_down(1.0, E - eb)
-    t = va + vb                                  # 唯一进 FPU 的加法，|t|<6
-    if t == 0.0:
-        return fmt.ZERO_POS
-    return _norm(1 if t > 0 else -1, abs(t), E, fmt)
+    # 指数差 >44：小项 <3^-11 ulp，不足以改变最近舍入 → 较大操作数。
+    pa2 = fmt.parts(raw_a)
+    pb2 = fmt.parts(raw_b)
+    if pa2[1] != pb2[1]:
+        return raw_a if pa2[1] > pb2[1] else raw_b
+    return raw_a
 
 
 def f_mul(raw_a, raw_b, fmt):
@@ -413,39 +400,97 @@ def f_mul(raw_a, raw_b, fmt):
 
 
 def f_div(raw_a, raw_b, fmt):
-    """分离表示除法：mant 相除进 FPU，指数整数相减。"""
-    ka, sa, ma, ea = _dec(raw_a, fmt)
-    kb, sb, mb, eb = _dec(raw_b, fmt)
-    sign = sa * sb
-    if ka == "nan" or kb == "nan":
+    """除法：整数商 + 40 guard trit + 余数舍入；不再进宿主 FPU。"""
+    pa = fmt.parts(raw_a)
+    pb = fmt.parts(raw_b)
+    sign = pa[0] ^ pb[0]
+    a_inf = pa[1] == fmt.max_exp
+    b_inf = pb[1] == fmt.max_exp
+    a_nan = a_inf and pa[2] != 0
+    b_nan = b_inf and pb[2] != 0
+    a_zero = pa[1] == 0 and pa[2] == 0
+    b_zero = pb[1] == 0 and pb[2] == 0
+    if a_nan or b_nan:
         return fmt.NAN
-    if (ka == "inf" and kb == "inf") or (ka == "zero" and kb == "zero"):
+    if (a_inf and b_inf) or (a_zero and b_zero):
         return fmt.NAN
-    if ka == "inf":
-        return fmt.INF_NEG if sign < 0 else fmt.INF_POS
-    if kb == "inf":
-        return fmt.ZERO_NEG if sign < 0 else fmt.ZERO_POS
-    if kb == "zero":                             # 有限 / 0 → Inf（符号为积）
-        return fmt.INF_NEG if sign < 0 else fmt.INF_POS
-    if ka == "zero":
-        return fmt.ZERO_NEG if sign < 0 else fmt.ZERO_POS
-    return _norm(sign, ma / mb, ea - eb, fmt)
+    if a_inf:
+        return fmt.INF_NEG if sign else fmt.INF_POS
+    if b_inf:
+        return fmt.ZERO_NEG if sign else fmt.ZERO_POS
+    if b_zero:
+        return fmt.INF_NEG if sign else fmt.INF_POS
+    if a_zero:
+        return fmt.ZERO_NEG if sign else fmt.ZERO_POS
+    num = pa[2] * (3 ** 40)
+    Q, R = divmod(num, pb[2])
+    k = 0
+    q = Q
+    while q >= fmt.P_MANT:
+        q //= 3
+        k += 1
+    while q < fmt.P_NORM:
+        q *= 3
+        k -= 1
+    d = 3 ** k
+    q, rem = divmod(Q, d)
+    if 2 * (rem * pb[2] + R) >= d * pb[2]:
+        q += 1
+    if q >= fmt.P_MANT:
+        q //= 3
+        k += 1
+    E = pa[1] - pb[1] - 40 + k + fmt.bias + (fmt.mant_trits - 1)
+    if E >= fmt.max_exp:
+        return fmt.INF_NEG if sign else fmt.INF_POS
+    if E <= 0:
+        return fmt.ZERO_NEG if sign else fmt.ZERO_POS
+    return sign * fmt.P_SIGN + E * fmt.P_MANT + q
 
 
 def f_sqrt(raw, fmt):
-    """分离表示平方根：mant 走宿主 sqrt，指数整数折半（奇偶各归一）。"""
-    k, s, m, e = _dec(raw, fmt)
-    if k == "nan":
+    """平方根：整数 isqrt + 4A vs (2q+1)^2×3^(2j) 舍入；不进 FPU。"""
+    sgn, E, M = fmt.parts(raw)
+    a_inf = E == fmt.max_exp
+    a_nan = a_inf and M != 0
+    a_zero = E == 0 and M == 0
+    if a_nan:
         return fmt.NAN
-    if k == "inf":
-        return fmt.INF_POS if s > 0 else fmt.NAN
-    if k == "zero":
-        return raw                              # ±0 的 sqrt 仍是 ±0
-    if s < 0:
+    if a_inf:
+        return fmt.NAN if sgn else fmt.INF_POS
+    if a_zero:
+        return raw
+    if sgn:
         return fmt.NAN
-    if e % 2 == 0:
-        return _norm(1, math.sqrt(m), e // 2, fmt)
-    return _norm(1, math.sqrt(3.0 * m), (e - 1) // 2, fmt)
+    ee = E - fmt.bias - (fmt.mant_trits - 1)
+    k = 35 if (ee & 1) else 34
+    A = M * (3 ** k)
+    s = math.isqrt(A)
+    j = 0
+    q = s
+    while q >= fmt.P_MANT:
+        q //= 3
+        j += 1
+    while q < fmt.P_NORM:
+        q *= 3
+        j -= 1
+    if j < 0:
+        return _norm(1, math.sqrt(float(M)) * (3.0 ** (ee / 2.0)), 0, fmt)
+    d = 3 ** j
+    q, rem = divmod(s, d)
+    lhs = 4 * A
+    rhs = (2 * q + 1) * (2 * q + 1) * (3 ** (2 * j))
+    if lhs >= rhs:
+        q += 1
+    if q >= fmt.P_MANT:
+        q //= 3
+        j += 1
+    h = (ee - k) // 2
+    E2 = h + j + fmt.bias + (fmt.mant_trits - 1)
+    if E2 >= fmt.max_exp:
+        return fmt.INF_POS
+    if E2 <= 0:
+        return fmt.ZERO_POS
+    return E2 * fmt.P_MANT + q
 
 
 def f_cmp(raw_a, raw_b, fmt, op):
@@ -456,23 +501,14 @@ def f_cmp(raw_a, raw_b, fmt, op):
         return 0
     # 精确比较：按 (符号, 指数, 尾数) 三元组
     def cmp_num(x, y):
-        # x,y 为 (sign, mant, exp)；mant∈[1,3)
+        # x,y 为 (raw sign, E, M) 三元组；精确比较，不用 log/double。
         if x[0] != y[0]:
-            return 1 if x[0] > y[0] else -1
-        # 同号：比较 m×3^e，用 log 判定，接近时精确比对
-        lx = math.log(x[1]) + x[2] * math.log(3)
-        ly = math.log(y[1]) + y[2] * math.log(3)
-        if abs(lx - ly) > 1e-9:
-            return 1 if lx > ly else -1
-        # 极接近：指数相同比 mant，否则用整数幂精确比
-        if x[2] == y[2]:
-            return (x[1] > y[1]) - (x[1] < y[1])
-        # m1×3^e1 vs m2×3^e2 → 移到一个共同指数（差值小才到这里）
-        E = max(x[2], y[2])
-        vx = x[1] * _scale_down(1.0, E - x[2])
-        vy = y[1] * _scale_down(1.0, E - y[2])
-        c = (vx > vy) - (vx < vy)
-        return c if x[0] > 0 else -c
+            return -1 if x[0] else 1
+        if x[1] != y[1]:
+            c = 1 if x[1] > y[1] else -1
+        else:
+            c = (x[2] > y[2]) - (x[2] < y[2])
+        return -c if x[0] else c
     # 分类比较
     order = {"zero": 1, "num": 2, "inf": 3}
     if ka != kb:
@@ -490,9 +526,9 @@ def f_cmp(raw_a, raw_b, fmt, op):
         if fa != fb:
             c = (fa > fb) - (fa < fb)
         else:
-            c = cmp_num((sa, ma, ea), (sb, mb, eb)) if ka == "num" and kb == "num" else 0
+            c = cmp_num(fmt.parts(raw_a), fmt.parts(raw_b)) if ka == "num" and kb == "num" else 0
     elif ka == "num":
-        c = cmp_num((sa, ma, ea), (sb, mb, eb))
+        c = cmp_num(fmt.parts(raw_a), fmt.parts(raw_b))
     elif ka == "inf":
         c = (sa > sb) - (sa < sb)
     else:  # zero

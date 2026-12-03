@@ -66,10 +66,10 @@
     },
     "seed_build": {
       "host_compiler": "tinycc/trirv-tcc",
-      "output": "tmp/probe/nc_v26.trv",
-      "name": "nc_v26",
-      "size": 741135,
-      "sha256": "ce87827b77036d4e2d3d9e6b35d61448c7e821d4a96fce4acf92e3ce52cf34d2",
+      "output": "tmp/probe/nc_v28.trv",
+      "name": "nc_v28",
+      "size": 743749,
+      "sha256": "fcd5dfc80bc6707086aeac68f39c84dd460a01280e448f617da995a2ee08b256",
       "env": {
         "TRV_BINARY_INT": "1"
       },
@@ -161,6 +161,27 @@
       "built_by": "parallel1_fpfix --parallel jobs=4",
       "size": 815900,
       "sha256": "dd592cd7f1b14817b9149e5c5fc1339c3e3bd3776887cd14bc34aaef4c6580a9"
+    },
+    {
+      "name": "parallel1_r2r4",
+      "kind": "parallel-seed",
+      "built_by": "nc_v28 --parallel jobs=8 (R2-R4)",
+      "size": 818532,
+      "sha256": "4ca3221da7501b4ca088721ce92f9de0874da8cb6652d80747767383c1a11503"
+    },
+    {
+      "name": "parallel2_r2r4",
+      "kind": "parallel-fixedpoint",
+      "built_by": "parallel1_r2r4 --parallel jobs=4",
+      "size": 818532,
+      "sha256": "4ca3221da7501b4ca088721ce92f9de0874da8cb6652d80747767383c1a11503"
+    },
+    {
+      "name": "parallel3_r2r4",
+      "kind": "parallel-fixedpoint",
+      "built_by": "parallel1_r2r4 --parallel jobs=4",
+      "size": 818532,
+      "sha256": "4ca3221da7501b4ca088721ce92f9de0874da8cb6652d80747767383c1a11503"
     },
     {
       "name": "nc_v24",

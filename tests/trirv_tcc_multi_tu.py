@@ -107,6 +107,17 @@ int first(void){ return msg[0]; }
     check("link bss rc", rlb.returncode, 0)
     check("link bss run", run_trv(trvb), 5)
 
+    # 2c. alignas 全局跨 TRVOBJ（v2 段对齐字段）
+    al, ral = compile_obj(d, "p2_align_a",
+                          "_Alignas(16) static int a16;\n"
+                          "int align_val(void){ return (long)&a16 % 144; }\n")
+    am, ram = compile_obj(d, "p2_align_m",
+                          "int align_val(void); int main(void){ return align_val(); }\n")
+    check("obj align rc", (ral.returncode, ram.returncode), (0, 0))
+    trva, rla = link(d, "p2_align", [am, al])
+    check("link align rc", rla.returncode, 0)
+    check("link align run", run_trv(trva), 0)
+
     # 3. 两个 TU 同名 static 函数
     s1, rs1 = compile_obj(d, "p2_static1",
                           "static int h(int x){return x+1;}\n"

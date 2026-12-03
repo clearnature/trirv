@@ -371,15 +371,17 @@ pc=626880/sp=266131；flits 2.166B 步产物/SHA 也一致。
 
 ```
 TRVOBJ1
-u32×6 数字编码：version / nwords / text words / rolen / data / bss / ...
+u32 数字编码：version=2 / nwords / text words / rolen / data / bss / common
+/ roalign / dataalign / bssalign / commonalign / ...
 SYMS: bind, sec(0 undef/1 text/2 ro/3 data/4 bss/5 common), value, size, name
 PATCHES: text_off, kind(JAL/LUI), symid, addend, rd
 RELOCS: sec, off, symid, addend, type
 TRVE
 ```
 
-链接器：14 槽前置块 + 对象 text；rodata/data/bss 按 9 tryte 对齐；
-全局强符号重复/未定义报错；local 按对象 id 解析（同名 static 不串）。
+链接器：14 槽前置块 + 对象 text；rodata/data/bss/common 按各对象
+v2 段对齐字段放置（默认 9，可 72/144 等）；全局强符号重复/未定义
+报错；local 按对象 id 解析（同名 static 不串）。
 已验证 host 21 项套件；guest（nc_v23/stage1x）三 TU 含 binint 运行库
 exit 8/42。**P2 固定点链（nc_v23→stage1x→stage2x）已锁（25d5bc1c…）。**
 
@@ -400,6 +402,11 @@ parallel2 与 parallel3 各自用 parallel1 并行编译（jobs4 并发）均为
 `parallel1_fpfix ≡ parallel2_fpfix ≡ parallel3_fpfix` = 815,900 B /
 `dd592cd7…`。与 Phase S/V 链 `10cae833…` 不同，因 guest 编译器常量
 路径（100+0.5 等）现按整数精确舍入；新链三代仍逐字节固定。
+
+**R2–R4 后（2026-12-04）**：seed `nc_v28`（743,749 B / `fcd5dfc8…`）→
+`parallel1_r2r4 ≡ parallel2_r2r4 ≡ parallel3_r2r4` = **818,532 B /
+`4ca3221d…`**。包含 TF45 div/sqrt/wide-gap、`_Alignas` 原始对齐、
+TRVOBJ v2、`trirv_native` 函数级方言；三代固定点。
 
 
 
@@ -441,3 +448,16 @@ parallel2 与 parallel3 各自用 parallel1 并行编译（jobs4 并发）均为
 `100+0.5` 低 1 ulp。现 C `trirv_float.h` 与 Python oracle 同步改为
 整数尾数精确乘/加 + round-to-nearest；小指数差整数对阶，>44 保留
 double fallback。详见 `docs/TF45-EXACT-ARITH.md`。
+
+
+### 7.14 R2/R3/R4：精确算术、alignas、trirv_native（2026-12-03）
+
+- **TF45**：add 宽 gap/div/sqrt/cmp 全部整数化；`trirv_float_arith_fuzz`
+  3000 组 add/sub/mul/div/sqrt/cmp 全对；详见 `docs/TF45-EXACT-ARITH.md`。
+- **`_Alignas`**：`SymAttr.aligned_bytes` + lcm 布局；`section_add` 支持
+  非 2^k；section base/TRVOBJ v2 段对齐；`03_alignas` + multi-TU 套件。
+- **`trirv_native`**：函数体级 dialect 属性（token/FuncAttr/gen_function
+  保存恢复）+ 原型/函数指针测试；`tests/trirv_tcc_native.py` 4/4。
+- **C 三向差分**：`tests/trirv_three_way.py` / `tools/three_way_c.py`，
+  clang/tri-tcc/nc_v27/自举列；TRVOBJ 运行库一次编译 + guest 源 TU
+  链接，10 例 exit/stdout 全一致。

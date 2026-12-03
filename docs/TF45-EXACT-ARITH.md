@@ -77,3 +77,20 @@ C cast 向零截断。
 `tf_add` 的精确对齐上限为指数差 44（3^44 装进 `__uint128_t`）。
 超过 44 的差远小于 1 ulp，走原 double fallback；若要全指数域严格
 正确舍入，需引入更宽的整数/守卫位实现，单列为后续任务。
+
+## 6. 2026-12-03 第二轮：div/sqrt/宽 gap 收口
+
+第一轮只修了 mul 和小 gap add；本轮继续：
+
+- `tf_add` 指数差 >44：小项 <3^-11 ulp，精确结果就是较大操作数；
+  删除 `tf_scale_down` 的 double fallback。
+- `tf_divf`：`Ma×3^40/Mb` 整数商 + 余数，按 34 trit round-to-nearest；
+- `tf_sqrt`：取奇偶配平的 `k∈{34,35}`，`A=M×3^k` 整数 `isqrt`，
+  用 `4A` vs `(2q+1)^2×3^(2j)` 舍入；
+- `tf_cmp`：按 `(sign,E,M)` 直接比较，删除 log/double 近似；
+- Python `f_add/f_div/f_sqrt/f_cmp` 同步；`tf_scale_down` 已删除；
+- `trirv_float_arith_fuzz.py` 扩到 add/sub/mul/div/sqrt×2/cmp×6，
+  3000 组随机 raw 0 mismatch。
+
+至此 TF45 **有限数** add/mul/div/sqrt/cmp 均走整数尾数；仅 `tf_sqrt`
+保留一个理论不可达的 `j<0` 防御分支（正规化 M 下 j≥0）。

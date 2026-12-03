@@ -1,21 +1,107 @@
 {
   "comment": "TriRV 目标集 C11/C23 探针：positive 编译并执行；reject 必须编译失败且诊断含 error 子串。",
   "cases": [
-    {"file": "01_static_assert.c", "std": "c11", "kind": "positive", "exit": 0},
-    {"file": "02_generic.c", "std": "c11", "kind": "positive", "exit": 0},
-    {"file": "03_alignas.c", "std": "c11", "kind": "positive", "exit": 0},
-    {"file": "04_alignof.c", "std": "c11", "kind": "positive", "exit": 0},
-    {"file": "05_anonymous_struct_union.c", "std": "c11", "kind": "positive", "exit": 0},
-    {"file": "06_flexible_array.c", "std": "c11", "kind": "positive", "exit": 0},
-    {"file": "07_designated_init.c", "std": "c11", "kind": "positive", "exit": 0},
-    {"file": "08_compound_literal.c", "std": "c11", "kind": "positive", "exit": 0},
-    {"file": "09_typeof.c", "std": "c11", "kind": "positive", "exit": 0},
-    {"file": "10_typeof_unqual.c", "std": "c23", "kind": "positive", "exit": 0},
-    {"file": "11_nullptr.c", "std": "c23", "kind": "positive", "exit": 0},
-    {"file": "12_digit_separator.c", "std": "c23", "kind": "positive", "exit": 0},
-    {"file": "13_binary_literal.c", "std": "c23", "kind": "positive", "exit": 0},
-    {"file": "14_c23_keywords.c", "std": "c23", "kind": "positive", "exit": 0},
-    {"file": "90_reject_complex.c", "std": "c11", "kind": "reject", "error": "_Complex is not yet supported"},
-    {"file": "91_reject_bitint65.c", "std": "c11", "kind": "reject", "error": "TriRV: _BitInt is not supported"}
+    {
+      "file": "01_static_assert.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "02_generic.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "03_alignas.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "04_alignof.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "05_anonymous_struct_union.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "06_flexible_array.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "07_designated_init.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "08_compound_literal.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "09_typeof.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "10_typeof_unqual.c",
+      "std": "c23",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "11_nullptr.c",
+      "std": "c23",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "12_digit_separator.c",
+      "std": "c23",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "13_binary_literal.c",
+      "std": "c23",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "14_c23_keywords.c",
+      "std": "c23",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "90_reject_complex.c",
+      "std": "c11",
+      "kind": "reject",
+      "error": "_Complex is not yet supported"
+    },
+    {
+      "file": "91_reject_bitint65.c",
+      "std": "c11",
+      "kind": "reject",
+      "error": "TriRV: _BitInt is not supported"
+    },
+    {
+      "file": "92_reject_alignas_reduce.c",
+      "std": "c11",
+      "kind": "reject",
+      "error": "cannot reduce alignment"
+    }
   ]
 }
