@@ -58,9 +58,9 @@ TriRV C 工具链与 guest 运行时。
 | 子系统 | 关键路径 | 强制边界用例 |
 |---|---|---|
 | 浮点解析/格式化 (`strtold`/`snprintf`) | 词法浮点、诊断、汇编输出 | 往返覆盖次正规、`-0.0`、`2^32`、`2^63`、`2^64`、`2^96`、`1e-300`、`1e300`、NaN、±Inf；多代重编码零漂移 |
-| `setjmp/longjmp` | 语法错误恢复、深递归展开 | ≥16 层调用帧（含局部数组与活跃浮点/整型寄存器）后 longjmp，SP/调用者保存寄存器零损坏 |
-| `va_list` | `snprintf`、`tcc_error`、`cstr_printf` | 向上栈 ABI 下混传 char/int/long long/double/指针/奇数字长结构体，连续读 ≥12 参数无偏移 |
-| `malloc/realloc/qsort` | 符号表扩容、Token 缓冲、重定位排序 | ≥1e5 次随机尺寸分配/释放交替；自定义结构体 qsort 回调稳定性 |
+| `setjmp/longjmp` | 语法错误恢复、深递归展开 | ≥16 层调用帧（含局部数组与活跃浮点/整型寄存器）后 longjmp，SP/调用者保存寄存器零损坏（已入 `trirv_guest_abi_subset`） |
+| `va_list` | `snprintf`、`tcc_error`、`cstr_printf` | 向上栈 ABI 下混传 char/int/long long/double/指针/奇数字长结构体，连续读 ≥12 参数无偏移（当前已覆盖 int/struct/long long 混合；12 参数与 double 仍待补） |
+| `malloc/realloc/qsort` | 符号表扩容、Token 缓冲、重定位排序 | ≥1e5 次随机尺寸分配/释放交替；自定义结构体 qsort 回调稳定性（当前 32×2000 已入册；1e5/qsort 仍待补） |
 | 文件 I/O/路径 | 多层 `#include`、目标文件写出 | ≥16 层嵌套 include、跨目录相对路径、>256KB 源文件分块读写零截断 |
 
 ### 域 4：多编译单元、链接器与重定位闭环
@@ -155,22 +155,27 @@ TriRV C 工具链与 guest 运行时。
   nc_v23→stage1x≡stage2x≡stage3x 已锁（740,285 B / 25d5bc1c… /
   379,570,176,120 steps；stage3x 2162.4s/175.53 MIPS）；P2 固定点闭环。
 - **P2 并行多 TU（2026-12-03）**：`make parallel`（17 TU/jobs=8，
-  `-DONE_SOURCE=0 -fno-common`）产出 `parallel.trv` 815,148 B /
-  `dedc20b6…`；`parallel1≡parallel2≡parallel3`，单代墙钟 1233–1270s
+  `-DONE_SOURCE=0 -fno-common`）2026-12-03 Phase S/V 后产出
+  `parallel1≡parallel2≡parallel3` **815,900 B / `10cae833…`**（旧链
+  815,148 B / `dedc20b6…` 已归档）；seed=`nc_v26`（741,135 B / `ce87827b…`）。
+  第一代 jobs8 约 36min；第二代/第三代 jobs4 并发约 48min。
   （单 TU stage2x 2093.6s，约 1.70×）。瓶颈=tccgen 单 TU + 链接器
-  O(n²) 符号查表；不是进程数。精确 host seed `nc_v25`（842d…）
-  编译的 p1 仍为 `dedc20b6…`，guest 产物不变。
-- **全量门禁（2026-12-03 最终）**：139 套，139 PASS / 0 XFAIL / 0 FAIL /
-  0 TIMEOUT；冷缓存 449.7s / 热 150.3s（含 host TF45 精确 40 例 + 代数 anchors +
-  c-testsuite 195+25 分类）。T6b 快速探针已 PASS（全量链 SHA 归档）。
+  O(n²) 符号查表；不是进程数。旧 host seed `nc_v25`（842d…）产出
+  `dedc20b6…`；Phase S/V 后的 `nc_v26`（ce878…）产出 `10cae833…`。
+- **全量门禁（2026-12-03 Phase S/V 后）**：142 套，142 PASS / 0 XFAIL / 0 FAIL /
+  0 TIMEOUT；热 75.9s（jobs4；含 host TF45 精确 40 例 + 代数 anchors +
+  c-testsuite 195+25 分类 + guest ABI 子集 + C11/C23 14+2）。T6b 快速探针已 PASS。
 
 未达标（Release Blocker）：
 
 - 域 1：`stage1p ≡ stage2p ≡ stage3p` 已锁，形式双跑确定性已收；
   其余第三方语料/双跑目录证据未全量归档。
 - 域 2：c-testsuite 期望表已入册，门禁口径=195 PASS + 25 精确分类
-  （0 unexpected）；C11/C23 语料仍待补，三向差分未全量建立。
-- 域 3：`setjmp/va_list/malloc/qsort/深层 include` 压力矩阵未系统化。
+  （0 unexpected）；C11/C23 目标集已补 14 正例 + 2 拒绝（`tests/trirv_c11_c23.py`，
+  `_Alignas` 非 9 对齐语义仍是目标限制），三向差分未全量建立。
+- 域 3：`setjmp`（16 层递归+canary）、`va_list`（struct/long long 混合）、
+  `malloc`（32×2000 随机）已系统化入 `tests/trirv_guest_abi_subset.py`；
+  `qsort`、1e5 级分配、深层 include 仍待补。
 - 域 4：TRVOBJ 为 TriRV 原生可重定位格式（`-c`/多对象链接 + X 链
   三代固定点 + `make parallel` parallel1≡2≡3 已打通）；ELF ET_REL
   明确列为外围互操作扩展，不阻塞自举发布。

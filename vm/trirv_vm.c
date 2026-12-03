@@ -1432,6 +1432,7 @@ SYS_UNLINK=87,SYS_RENAME=82,SYS_UNLINKAT=35,SYS_RENAMEAT=38,
  * read8/write8：8-bit 视图层。octet(0..255) <-> 双 tryte [lo=o%243, hi=o/243]，
  * 内存保持纯三进制（tryte 仍 0..242），musl 的 CHAR_BIT==8 依赖由边界编解码满足。 */
 SYS_READ8=5000,SYS_WRITE8=5001,
+SYS_TRI_SETJMP=5100,SYS_TRI_LONGJMP=5101,
 /* ---- T11 AMP：mailbox + coreid（多实例协作，与 PyVM 逐常量一致）---- */
 SYS_COREID=5010,SYS_MSEND=5011,SYS_MRECV=5012,
 /* ADR-23①：阻塞收 + 核间中断 */
@@ -1654,6 +1655,23 @@ static int syscall_vm(VM *v,__int128_t oldpc){
         AmpHub*h=v->amp;
         if(!h||a0<0||a0>=h->ncores||!h->cores[a0]) ret=-3;
         else{ ((VM*)h->cores[a0])->irq_mipi=1; ret=0; }
+    } else if(num==SYS_TRI_SETJMP){
+        /* setjmp 宏在调用者现场调用；a0=jmp_buf。保存 x0..x31 + PC。 */
+        if(a0<0||a0+33*9>MEMSZ) ret=E_INVAL;
+        else{
+            for(int i=0;i<32;i++) store_word_nl(v,a0+i*9,v->reg[i]);
+            store_word_nl(v,a0+32*9,(__uint128_t)v->pc_);
+            ret=0;
+        }
+    } else if(num==SYS_TRI_LONGJMP){
+        /* a0=jmp_buf, a1=value；恢复寄存器/PC，ret 写回 a0。 */
+        if(a0<0||a0+33*9>MEMSZ) ret=E_INVAL;
+        else{
+            for(int i=0;i<32;i++) v->reg[i]=load_word_nl(v,a0+i*9);
+            v->pc_=(int)load_word_nl(v,a0+32*9);
+            v->halted=0;
+            ret=a1?a1:1;
+        }
     } else if(num==SYS_EXIT||num==SYS_EXIT_GROUP){v->exit_code=a0&0xFF;v->halted=1;ret=a0;}
     else if(num==SYS_BRK){
         if(a0==0)ret=v->brk_ptr;

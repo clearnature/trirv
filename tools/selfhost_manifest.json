@@ -66,15 +66,15 @@
     },
     "seed_build": {
       "host_compiler": "tinycc/trirv-tcc",
-      "output": "tmp/probe/nc_v25_exact3.trv",
-      "name": "nc_v25",
-      "size": 740383,
-      "sha256": "842d07077a211b91ad3563af7a336fa9c1594f8d511045f26c6eaa7fdecaa283",
+      "output": "tmp/probe/nc_v26.trv",
+      "name": "nc_v26",
+      "size": 741135,
+      "sha256": "ce87827b77036d4e2d3d9e6b35d61448c7e821d4a96fce4acf92e3ce52cf34d2",
       "env": {
         "TRV_BINARY_INT": "1"
       },
       "host_cflags": "-O1 -g -ftrivial-auto-var-init=zero",
-      "note": "host tri-tcc 构建 guest seed 时必须 TRV_BINARY_INT=1；TRV_BINARY_CHAR 必须未设置。host tri-tcc 的 decl_initializer 存在未初始化栈局部读取（-ftrivial-auto-var-init=pattern 下在 tccgen.c:10599 崩溃），因此宿主构建建议加 -ftrivial-auto-var-init=zero；该口径逐字节复现当前种子 nc_v23（740,285 B / 8f6d3a…；TF45 raw 修复 + P2 TRVOBJ）。"
+      "note": "2026-12-03: Phase S setjmp 调用点宏（syscall 5100/5101）+ Phase V struct 变参槽解引用；host tri-tcc 重建，guest seed 741,135 B。宿主构建仍建议 TRV_BINARY_INT=1。"
     }
   },
   "stages": [
@@ -112,6 +112,34 @@
       "built_by": "host tri-tcc + exact binary64 TF45 fallback",
       "size": 740383,
       "sha256": "842d07077a211b91ad3563af7a336fa9c1594f8d511045f26c6eaa7fdecaa283"
+    },
+    {
+      "name": "nc_v26",
+      "kind": "seed",
+      "built_by": "host tri-tcc + Phase S/V guest ABI",
+      "size": 741135,
+      "sha256": "ce87827b77036d4e2d3d9e6b35d61448c7e821d4a96fce4acf92e3ce52cf34d2"
+    },
+    {
+      "name": "parallel1_v26",
+      "kind": "parallel-seed",
+      "built_by": "nc_v26 --parallel jobs=8",
+      "size": 815900,
+      "sha256": "10cae833a1d80a7a45dad03ffb710c580663791369dc254c482e1c508e8351a0"
+    },
+    {
+      "name": "parallel2_v26",
+      "kind": "parallel-fixedpoint",
+      "built_by": "parallel1_v26 --parallel jobs=4",
+      "size": 815900,
+      "sha256": "10cae833a1d80a7a45dad03ffb710c580663791369dc254c482e1c508e8351a0"
+    },
+    {
+      "name": "parallel3_v26",
+      "kind": "parallel-fixedpoint",
+      "built_by": "parallel1_v26 --parallel jobs=4",
+      "size": 815900,
+      "sha256": "10cae833a1d80a7a45dad03ffb710c580663791369dc254c482e1c508e8351a0"
     },
     {
       "name": "nc_v24",

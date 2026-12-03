@@ -26,7 +26,7 @@ TriRV VM（45-trit 字 = 9 tryte；Little-endian tryte 地址）
 | 源码类型 | `tccgen.c:parse_btype` | short/short int → int（ABI §4） | — |
 | 地址 | `tri-gen.c:tri_addr_base` | VT_LOCAL/LLOCAL/大偏移物化/全局补丁 | 寄存器带偏移（当前显式拒绝） |
 | 调用约定 | `gfunc_prolog/epilog` | 参数向下 9-tryte；ra@s0-9、s0@s0-18；大帧物化 | struct 按值、>8 栈实参 |
-| varargs | `gfunc_prolog`、`gen_va_start/gen_va_arg` | a[areg..7] spill；ap 向下步进 9 | 无 |
+| varargs | `gfunc_prolog`、`gen_va_start/gen_va_arg` | 参数块槽；标量槽存值、struct 槽存地址；ap +9；struct va_arg 解引用槽内地址 | 无（Phase V 已修） |
 | 链接 | `tri-link.c` | 静态函数前向声明按名回退 | — |
 | 浮点 | `tri-gen.c` TF45 | FLW/FSW、rodata 常量池 | 未在第二列语料覆盖 |
 
@@ -37,7 +37,9 @@ TriRV VM（45-trit 字 = 9 tryte；Little-endian tryte 地址）
 2. **参数 ABI**：所有实参占 9 tryte，按声明顺序**向下**排
    （`&b = &a - 9`）；返回值在 a0；ra/s0 固定存 `s0-9/s0-18`。
 3. **varargs**：`va_list` 指向首个未取 9-tryte 槽；`va_arg` 取后
-   `ap -= 9`；被调方负责把寄存器实参 spill 到帧内，调用方不留影子区。
+   `ap += 9`；标量槽存值，struct 槽存结构体地址，`va_arg(ap, struct S)`
+   在推进 ap 后再解引用槽内地址。被调方负责把寄存器实参 spill 到帧内，
+   调用方不留影子区。
 4. **内存**：所有标量 load/store 按 9 tryte（char 1）；指针成员访问
    只解一层引用（`VT_LLOCAL` 一次取址）。
 5. **控制流/比较**：使用 SLT/SLTU + 取反；不得把 TriRV `& | ^ ~`
@@ -373,8 +375,10 @@ int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
   strstr/memcpy/memmove/memset/memcmp/strdup；`trirv_bchar_libc.py`
   **13/13**。修 BINCHAR 局部数组尾部清零的 memset 计数（元素 vs
   字节），并给 `t1` 空指针守卫。
-- **B3 剩余**：binary-char 版 stdio/FILE、setjmp/longjmp、malloc/errno、
-  math/time/fcntl；ELF 字节视图。
+- **B3 剩余**：binary-char 版 stdio/FILE、malloc/errno、math/time/fcntl；
+  ELF 字节视图。setjmp/longjmp 已于 2026-12-03 以调用点宏 + VM
+  5100/5101 落地（见 `docs/GUEST-ABI-PHASE-S-V.md`）；malloc 32×2000
+  压力已入 `trirv_guest_abi_subset`。
 - 验收：H1 字节确定 + 无 trirv_cc 产物 + 自检/样例；H2 仅探针定性。
 
 ### B3.1–B4 / T6b 进展（2026-12-01 晚）— **未完成**
@@ -647,7 +651,9 @@ guest TF45 路径仍为 raw 恒等（÷3/×3 为精确指数移位，3^33 为精
 2.5/100.0/100.5/1e8/1e300/-1e-300 与 140 个随机 binary64 对
 `trirv_float.py` oracle 100% 一致；host seed 由旧路径 `1edc…` 变为
 `842d0707…`。**精确 seed 的并行 p1 仍为 `dedc20b6…`**，说明 host
-常量修正不改变 guest 自举产物。
+常量修正不改变 guest 自举产物。**2026-12-03 Phase S/V 后**新 seed
+`nc_v26`（`ce87827b…`）的并行三代改为 **815,900 B / `10cae833…`**；
+旧链 SHA 保留在 manifest 历史 stages。
 
 **同日发现的 guest 缺口**：guest tri-tcc 对整数值浮点字面量
 `100.0` / `1e8` / `1e30` / `1e300` 会编成 0（`2.5` 正常）；host
@@ -745,7 +751,7 @@ stage1o（nc_v10 自编译）完成：
 |---|---|
 | 1 固定点/确定性 | ❌ stage2o/stage3o 未比；双跑全量未做；42B rodata 未逐字节归因 |
 | 2 三向差分 | ⚠️ 133 套门禁绿（1 XFAIL）；第三方 C99 语料未引入 |
-| 3 运行时语义矩阵 | ⚠️ float/ABI 组件绿；setjmp/va_list/malloc 深层压力未系统化 |
+| 3 运行时语义矩阵 | ⚠️ setjmp（16 层+canary）、va_list（struct/long long 混合）、malloc（32×2000）已入 `tests/trirv_guest_abi_subset.py`；qsort/1e5 级与深层 include 仍待补 |
 | 4 Multi-TU/链接 | ❌ ET_REL/greloc/多对象链接未实现 |
 | 5 ABI/ADR-40 | ⚠️ ABI/binint 测试绿；TRV_AUDIT_CANONICAL/trirv_native 未实现 |
 | 6 workaround/宿主守卫 | ✅ host binary64 精确 TF45 + `<53-bit` 硬拒绝；40+140 随机 oracle |
@@ -867,6 +873,9 @@ main/util/bin 三对象并行编译→链接 exit 42。P2 功能/固定点闭环
 | parallel1 | 17 TU 并行 + guest link | 815,148 B | `dedc20b6…` | — |
 | parallel2 | parallel1 自编译 | 815,148 B | `dedc20b6…` | 1233.4s |
 | parallel3 | parallel2 自编译 | 815,148 B | `dedc20b6…` | 1262.6s |
+| parallel1_v26 | nc_v26，17 TU/jobs8 | 815,900 B | `10cae833…` | ~36min |
+| parallel2_v26 | parallel1_v26，jobs4 | 815,900 B | `10cae833…` | ~48min（与 p3 并发） |
+| parallel3_v26 | parallel1_v26，jobs4 | 815,900 B | `10cae833…` | 同上 |
 
 `parallel1 ≡ parallel2 ≡ parallel3`；smoke 6/6（`split_fixed`/one 同 SHA）。
 相比单 TU `stage2x` 2093.6s，**1.70× 墙钟收益**（20.6min vs 34.9min）。

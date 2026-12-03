@@ -67,6 +67,26 @@ def _build_binaries():
         else:
             print("FATAL: trirv_vm 重建失败——拒绝用旧二进制继续回归")
             sys.exit(1)
+    # Mini-Selfhost/c99 runner 优先用 P3 fast VM（tmp/probe 是草稿目录）。
+    # 它不在构建依赖里，源更新后必须同样重建，否则会拿旧 VM 跑新 guest
+    # 编译器（2026-12-03 实证：旧 fast VM 无 5100/5101 → 假失败）。
+    fast_bin = os.path.join(root, "tmp", "probe", "trirv_vm_fast")
+    fast_stale = (not os.path.exists(fast_bin)
+                  or os.path.getmtime(fast_bin) < os.path.getmtime(vm_src)
+                  or (os.path.exists(vm_hdr) and os.path.getmtime(fast_bin) < os.path.getmtime(vm_hdr)))
+    if os.path.exists(vm_src) and fast_stale:
+        os.makedirs(os.path.dirname(fast_bin), exist_ok=True)
+        fast_flags = ["-O2", "-I", root, "-DTRIRV_NOPRUN", "-DTRIRV_LOADFAST",
+                      "-DTRIRV_ARITHFAST"]
+        for c in ("clang", "gcc", "cc"):
+            r = subprocess.run([c] + fast_flags + ["-o", fast_bin, vm_src, "-lm"],
+                               capture_output=True, text=True)
+            if r.returncode == 0:
+                notes.append(f"重建 trirv_vm_fast（{c}）")
+                break
+        else:
+            print("FATAL: trirv_vm_fast 重建失败——拒绝用旧 fast VM 继续回归")
+            sys.exit(1)
     return notes
 
 
@@ -163,6 +183,8 @@ SUITES = [
     ("trirv_undeclared_e2e.py",   "未声明标识符诚实报错 12 项", False, None),
     ("trirv_tri_tcc_e2e.py",      "tri-tcc 后端 88 例双 VM",  False, None),
     ("trirv_tcc_abi_e2e.py",      "tri-tcc ABI T1/T2/T3/T4 29 项", False, None),
+    ("trirv_guest_abi_subset.py", "guest ABI 子集 setjmp/变参/malloc 5 项", False, None),
+    ("trirv_c11_c23.py",          "C11/C23 目标集 14+2 探针", False, None),
     ("trirv_tcc_abi_fuzz.py",     "tri-tcc ABI 差分模糊 64 例", True, None),
     ("trirv_tcc_hermetic.py",     "L1′ 产物 hermetic 双构建",   False, None),
     ("trirv_tcc_multi_tu.py",     "tri-tcc TRVOBJ 多 TU 链接 21 项", False, None),

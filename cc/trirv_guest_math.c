@@ -301,18 +301,14 @@ long strtol(const char *s, char **end, int base)
     return (long)v;
 }
 
-/* ---- setjmp/longjmp：自举成功路径不触发 longjmp；错误路径直接退出 ---- */
-int setjmp(jmp_buf b)
-{
-    (void)b;
-    return 0;
-}
-
+/* ---- setjmp/longjmp ----
+ * setjmp 在 <setjmp.h> 中定义为调用点 syscall 宏（5100），保存调用者
+ * 寄存器/PC；longjmp 函数恢复上下文（5101），不返回。 */
+extern long __tri_syscall(long n, long a0, long a1, long a2, long a3, long a4, long a5);
 void longjmp(jmp_buf b, int v)
 {
-    (void)b;
-    (void)v;
-    exit(1);
+    __tri_syscall(5101, (long)b, v, 0, 0, 0, 0);
+    exit(2);                           /* VM 不应返回；防御 */
 }
 
 /* ---- 字符集查找 ---- */

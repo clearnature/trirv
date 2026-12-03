@@ -304,7 +304,8 @@ python3 tools/selfhost_tcc_column.py       # 同一验收的独立入口
   变参函数把 a[areg..7] 逐个 spill 到 `&last - 9` 起的 9-tryte 槽，
   `func_va_list_ofs` 指向首变参槽。
 - `gen_va_start`：把首变参槽地址作为 `char*` 值写入 `ap`。
-- `gen_va_arg`：`r1 = *ap`（当前变参地址）→ `*ap = r1 - 9` →
+- `gen_va_arg`：`r1 = *ap`（当前变参槽地址）→ `*ap = r1 + 9` →
+  struct 类型再 `LW r1,0(r1)` 取槽内地址（Phase V）→
   按类型从 `r1` 读；寄存器活跃性由 `gv(RC_INT)` 保证。
 - 验收：`va1/va3/vastart` 最小用例 42；printf/snprintf 系列计数与
   字符串恢复正常（`--version`/selftest 即变参路径）。

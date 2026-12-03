@@ -390,4 +390,39 @@ exit 8/42。**P2 固定点链（nc_v23→stage1x→stage2x）已锁（25d5bc1c�
 `make parallel`（seed `nc_v25`）实测 1269.97s，产物同为 `dedc20b6…`；
 并行入口已固化。
 
+**2026-12-03 Phase S/V 后重跑**：seed `nc_v26`（741,135 B /
+`ce87827b…`）→ parallel1（jobs8）815,900 B / `10cae833…`；
+parallel2 与 parallel3 各自用 parallel1 并行编译（jobs4 并发）均为
+815,900 B / `10cae833…`，三代逐字节相同。新镜像比旧链大 752 B，
+来自 setjmp 调用点宏/运行库与 struct 变参代码；语义门禁 142/142。
 
+
+
+### 7.10 Guest ABI Phase S/V（2026-12-03）
+
+- **setjmp/longjmp**：`setjmp` 改为 `<setjmp.h>` 调用点宏，VM syscall
+  5100 保存 x0..x31+PC；`longjmp` 函数触发 5101 恢复。普通包装函数会
+  把 RA 指向包装层，已撤销。验收：简单往返 exit 7、16 层递归 + 32 字
+  canary exit 42、guest 编译器错误路径（未声明符号）exit 1。
+- **struct 变参**：调用方变参槽存结构体地址；`gen_va_arg` 先
+  `ap += 9`，struct 类型再解引用槽内地址。修复了固定 scratch 自踩和
+  “先解引用后前进”两个缺陷。混合 `int/struct P/long long/struct Q/int`
+  全部正确；既有 int/long long/指针变参不回归。
+- **malloc 压力**：32 seeds × 2000 次随机 malloc/realloc/free exit 0；
+  旧“800 次挂死”探针的根因是 `n<18` 时未初始化 `p[1]` 却当 canary，
+  非 allocator 缺陷。
+- 套件：`tests/trirv_guest_abi_subset.py`（5 项），已入全量门禁。
+- 详见 `docs/GUEST-ABI-PHASE-S-V.md`。
+
+### 7.11 C11/C23 目标集探针（A3）
+
+`tests/corpus/c11_c23/` + `tests/corpus/c11_c23/expectations.json` +
+`tools/c11_c23_probe.py` + `tests/trirv_c11_c23.py`：
+
+- 14 正例：`_Static_assert`、`_Generic`、`_Alignas` 语法、`_Alignof`、
+  匿名 struct/union、柔性数组、指定初始化、复合字面量、`typeof`、
+  `typeof_unqual`、`nullptr`、数字分隔符、二进制字面量、C23
+  `bool/auto/constexpr/static_assert`；
+- 2 拒绝：`_Complex`、`_BitInt(65)`（TriRV 目标拒绝全部 `_BitInt`）；
+- 目标限制：`_Alignas(8/16)` 可解析但当前布局仍按 TriRV 自然 9-tryte
+  对齐，不改变成员偏移；语料只锁定语法接受，不冒充非 9 对齐语义。
