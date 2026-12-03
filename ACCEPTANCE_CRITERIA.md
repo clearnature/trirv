@@ -154,6 +154,9 @@ TriRV C 工具链与 guest 运行时。
   exit 8/42；stage1x 并行编 main/util/bin 三对象后链接 exit 42。
   nc_v23→stage1x≡stage2x≡stage3x 已锁（740,285 B / 25d5bc1c… /
   379,570,176,120 steps；stage3x 2162.4s/175.53 MIPS）；P2 固定点闭环。
+- **全量门禁（2026-12-03，冷缓存）**：136 套，135 PASS / 1 XFAIL /
+  0 FAIL / 0 TIMEOUT，409.8s（`TRV_ORACLE_CACHE=0 TRV_FLOAT_CACHE=0`）。
+  XFAIL 仍为既有 T6b 快速探针（不跑全量自编译），不是新失败。
 
 未达标（Release Blocker）：
 
