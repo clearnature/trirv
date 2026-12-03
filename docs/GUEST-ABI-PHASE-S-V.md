@@ -36,8 +36,10 @@ VM 侧（`vm/trirv_vm.c`）：`SYS_TRI_SETJMP=5100`、`SYS_TRI_LONGJMP=5101`，
 `tests/trirv_guest_abi_subset.py`：
 
 - 简单往返 `setjmp→longjmp(env,7)`：exit 7；
-- 16 层递归 + 每层局部变量 + 32 字 main 局部数组 canary：
-  `longjmp(env,42)` 后 exit 42，canary 全匹配；
+- 16 层递归 + 每层 int/double 局部值 + main 的 32 字 int 数组与
+  16 字 double 数组 canary：`longjmp(env,42)` 后 exit 42，全部匹配；
+- 64 轮随机深度/返回值 fuzz，含 double 局部数组与标量；
+- 每个用例编译两次并比较 SHA，再执行两次。
 - 既有 T2 变参/ABI 套件不回归。
 
 ## 2. Phase V：变参 struct 按值
@@ -70,6 +72,9 @@ VM 侧（`vm/trirv_vm.c`）：`SYS_TRI_SETJMP=5100`、`SYS_TRI_LONGJMP=5101`，
 - `va_arg(ap, struct P)` 得到 5/7；
 - `va_arg(ap, struct P*)` 仍得到指针并解引用；
 - 混合序列 `int, struct P, long long, struct Q, int` 全部值正确（exit 0）；
+- `double` 变参 + 12 组随机布局 fuzz 全部正确；
+- guest `qsort` 结构体回调 64 元素排序/元素保持/回调次数通过；
+- 24 层嵌套 `#include` 编译运行 exit 24；
 - `int+long long`、10 个 int 等既有 T2 用例不回归。
 
 ## 3. A2.4 malloc 压力
@@ -80,10 +85,11 @@ VM 侧（`vm/trirv_vm.c`）：`SYS_TRI_SETJMP=5100`、`SYS_TRI_LONGJMP=5101`，
 区初始化”后：
 
 - 32 seeds × 2000 次 malloc/realloc/free 随机混合：exit 0；
+- 1 × 100,000 次随机分配/释放/重分配：exit 0；
 - 1,200 块批量分配/同序释放/逆序释放/隔块释放：exit 0；
 - 未发现 free-list 环、双 free 或 realloc 拷贝缺陷。
 
-`tests/trirv_guest_abi_subset.py` 保留 32×2000 压力用例。
+`tests/trirv_guest_abi_subset.py` 保留 32×2000 与 1×100000 压力用例。
 
 ## 4. A3 C11/C23 目标集
 

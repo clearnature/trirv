@@ -183,7 +183,7 @@ SUITES = [
     ("trirv_undeclared_e2e.py",   "未声明标识符诚实报错 12 项", False, None),
     ("trirv_tri_tcc_e2e.py",      "tri-tcc 后端 88 例双 VM",  False, None),
     ("trirv_tcc_abi_e2e.py",      "tri-tcc ABI T1/T2/T3/T4 29 项", False, None),
-    ("trirv_guest_abi_subset.py", "guest ABI 子集 setjmp/变参/malloc 5 项", False, None),
+    ("trirv_guest_abi_subset.py", "guest ABI 子集 setjmp/变参/qsort/malloc/include 11 项", False, None),
     ("trirv_c11_c23.py",          "C11/C23 目标集 14+2 探针", False, None),
     ("trirv_tcc_abi_fuzz.py",     "tri-tcc ABI 差分模糊 64 例", True, None),
     ("trirv_tcc_hermetic.py",     "L1′ 产物 hermetic 双构建",   False, None),

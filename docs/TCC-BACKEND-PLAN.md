@@ -751,7 +751,7 @@ stage1o（nc_v10 自编译）完成：
 |---|---|
 | 1 固定点/确定性 | ❌ stage2o/stage3o 未比；双跑全量未做；42B rodata 未逐字节归因 |
 | 2 三向差分 | ⚠️ 133 套门禁绿（1 XFAIL）；第三方 C99 语料未引入 |
-| 3 运行时语义矩阵 | ⚠️ setjmp（16 层+canary）、va_list（struct/long long 混合）、malloc（32×2000）已入 `tests/trirv_guest_abi_subset.py`；qsort/1e5 级与深层 include 仍待补 |
+| 3 运行时语义矩阵 | ✅ setjmp（16 层+canary+64 轮浮点局部 fuzz）、va_list（int/long long/double/struct/指针 + 12 组随机布局 fuzz）、malloc（32×2000 + 1×100000）、qsort 回调和 24 层 include 已入 `tests/trirv_guest_abi_subset.py`；双编译 SHA 一致 + 双执行 |
 | 4 Multi-TU/链接 | ❌ ET_REL/greloc/多对象链接未实现 |
 | 5 ABI/ADR-40 | ⚠️ ABI/binint 测试绿；TRV_AUDIT_CANONICAL/trirv_native 未实现 |
 | 6 workaround/宿主守卫 | ✅ host binary64 精确 TF45 + `<53-bit` 硬拒绝；40+140 随机 oracle |

@@ -403,7 +403,8 @@ parallel2 与 parallel3 各自用 parallel1 并行编译（jobs4 并发）均为
 - **setjmp/longjmp**：`setjmp` 改为 `<setjmp.h>` 调用点宏，VM syscall
   5100 保存 x0..x31+PC；`longjmp` 函数触发 5101 恢复。普通包装函数会
   把 RA 指向包装层，已撤销。验收：简单往返 exit 7、16 层递归 + 32 字
-  canary exit 42、guest 编译器错误路径（未声明符号）exit 1。
+  canary exit 42（每层含 double 局部、main 含 double 数组）；guest
+  编译器错误路径（未声明符号）exit 1。
 - **struct 变参**：调用方变参槽存结构体地址；`gen_va_arg` 先
   `ap += 9`，struct 类型再解引用槽内地址。修复了固定 scratch 自踩和
   “先解引用后前进”两个缺陷。混合 `int/struct P/long long/struct Q/int`
@@ -411,7 +412,8 @@ parallel2 与 parallel3 各自用 parallel1 并行编译（jobs4 并发）均为
 - **malloc 压力**：32 seeds × 2000 次随机 malloc/realloc/free exit 0；
   旧“800 次挂死”探针的根因是 `n<18` 时未初始化 `p[1]` 却当 canary，
   非 allocator 缺陷。
-- 套件：`tests/trirv_guest_abi_subset.py`（5 项），已入全量门禁。
+- 套件：`tests/trirv_guest_abi_subset.py`（11 项：setjmp 3、varargs 4、
+  qsort、malloc 2、24 层 include；每项双编译 SHA 一致 + 双执行），已入全量门禁。
 - 详见 `docs/GUEST-ABI-PHASE-S-V.md`。
 
 ### 7.11 C11/C23 目标集探针（A3）
