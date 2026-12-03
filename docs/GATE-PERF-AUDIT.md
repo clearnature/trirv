@@ -174,3 +174,16 @@ oracle/期望逐一比对来保证。
 - CI：`.github/workflows/ci.yml` 已加 actions/cache（按工具链源码
   hash + OS/arch）并在 fast/full 都启用 `--jobs 4`；GitHub 首次冷跑
   仍完整执行，后续运行复用缓存。
+
+### 8.5 0.1.47 R5/R6 实测（147 套）
+
+| 模式 | 结果 | 墙钟 | 说明 |
+|---|---|---:|---|
+| `--jobs 4` full 热 | **147/147** | **73.4s** | 缓存全热 |
+| `--jobs 4` full 冷 | **147/147** | **301.8s** | 移走 build/oracle/float/three_way 缓存 + `TRV_ORACLE_CACHE=0 TRV_FLOAT_CACHE=0`；user 653.4s / sys 219.5s |
+| C 三向差分冷 | **10/10** | **238.8s** | clang/tri-tcc/nc_v29/parallel1_r56 四列，冷态重建 guest 运行库 |
+| strict oracle L1–L5 冷 | **PASS** | **235.6s** | 4 分片，0 未分类差异 |
+
+R5/R6 新增 `_BitInt(N≤64)` 与 ELF64 ET_REL 套件；冷跑仍完整编译/
+执行全部用例。自举链 `parallel1_r56 ≡ parallel2_r56 ≡ parallel3_r56`
+= 828,116 B / `ecc0be61…`（seed `nc_v29` 753,441 B / `89c7b374…`）。

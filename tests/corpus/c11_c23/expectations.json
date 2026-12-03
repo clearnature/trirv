@@ -86,6 +86,12 @@
       "exit": 0
     },
     {
+      "file": "93_bitint.c",
+      "std": "c23",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
       "file": "90_reject_complex.c",
       "std": "c11",
       "kind": "reject",
@@ -95,7 +101,7 @@
       "file": "91_reject_bitint65.c",
       "std": "c11",
       "kind": "reject",
-      "error": "TriRV: _BitInt is not supported"
+      "error": "maximum width is 64"
     },
     {
       "file": "92_reject_alignas_reduce.c",

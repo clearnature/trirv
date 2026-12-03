@@ -156,40 +156,44 @@ TriRV C 工具链与 guest 运行时。
   exit 8/42；stage1x 并行编 main/util/bin 三对象后链接 exit 42。
   nc_v23→stage1x≡stage2x≡stage3x 已锁（740,285 B / 25d5bc1c… /
   379,570,176,120 steps；stage3x 2162.4s/175.53 MIPS）；P2 固定点闭环。
-- **P2 并行多 TU（2026-12-04 R2–R4 收口）**：`make parallel`（17 TU/jobs=8，
+- **P2 并行多 TU（2026-12-04 R5–R6 收口）**：`make parallel`（17 TU/jobs=8，
   `-DONE_SOURCE=0 -fno-common`）最终产出
-  `parallel1_r2r4≡parallel2_r2r4≡parallel3_r2r4` = **818,532 B /
-  `4ca3221d…`**；seed=`nc_v28`（743,749 B / `fcd5dfc8…`）。第一代
-  jobs8 约 30min；第二代/第三代 jobs4 并发约 50min。历史链
-  `dd592cd7…`/`10cae833…`/`dedc20b6…` 归档；差异来自 TF45 精确
-  div/sqrt/wide-gap、`_Alignas`/TRVOBJ v2、`trirv_native`。
-- **全量门禁（2026-12-04 R2–R4 收口）**：145 套，145 PASS / 0 XFAIL /
-  0 FAIL / 0 TIMEOUT；热 72.7s、冷 331.3s（含 host TF45 精确 40 例 +
+  `parallel1_r56≡parallel2_r56≡parallel3_r56` = **828,116 B /
+  `ecc0be61…`**；seed=`nc_v29`（753,441 B / `89c7b374…`）。第一代
+  jobs8 约 28min；第二代/第三代 jobs4 并发约 35min。上一代
+  `parallel1_r2r4`（818,532 B / `4ca3221d…`，seed `nc_v28`）归档；
+  本代增量来自 R5 `_BitInt(N≤64)` 精确宽域与 R6 ELF64 ET_REL 对象/
+  链接器，三代仍逐字节固定。
+- **全量门禁（2026-12-04 R5/R6 收口）**：147 套，147 PASS / 0 XFAIL /
+  0 FAIL / 0 TIMEOUT；热 73.4s、冷 301.8s（含 host TF45 精确 40 例 +
   代数 anchors + c-testsuite 195+25 分类 + guest ABI 11 项 +
-  C11/C23 14+3 + TF45 算术 fuzz 3000 对 + C 三向 10 例 + trirv_native
-  5 项）。T6b 快速探针已 PASS。
+  C11/C23 15+3 + TF45 算术 fuzz 3000 对 + C 三向 10 例 + trirv_native
+  5 项 + `_BitInt` 5 项 + ELF ET_REL 闭环）。T6b 快速探针已 PASS。
 
 未达标（Release Blocker）：
 
 - 域 1：`stage1p ≡ stage2p ≡ stage3p` 已锁，形式双跑确定性已收；
   其余第三方语料/双跑目录证据未全量归档。
 - 域 2：c-testsuite 期望表已入册（195 PASS + 25 分类）；C11/C23 目标集
-  14 正例 + 3 拒绝（`tests/trirv_c11_c23.py`）；新增 C 三向差分
-  `tests/trirv_three_way.py`（clang/tri-tcc/nc_v28/parallel1_r2r4，
-  10 例可移植语料，exit+stdout 比较）。仍需扩到 ≥150 条独立语料并归档完整三向报告。
-- C23 目标集在 TriRV **明确排除 `_BitInt`/VLA/位域/`_Complex`**；
-  `_BitInt` 不做静默降级（`tinycc/C23-SUPPORT.md` §9）。
+  15 正例 + 3 拒绝（`tests/trirv_c11_c23.py`）；新增 C 三向差分
+  `tests/trirv_three_way.py`（clang/tri-tcc/nc_v29/parallel1_r56，
+  10 例可移植语料，exit+stdout 比较；含 `_BitInt` R5 与 ELF R6 套件）。仍需扩到 ≥150 条独立语料并归档完整三向报告。
+- C23 目标集：tri-tcc 第二列支持 `_BitInt(N≤64)`（精确宽度 + `_BinInt`
+  运行库），N>64 明确拒绝；主路线 trirv_cc 仍在 parse 层拒绝 `_BitInt`
+  （不在本项冒充主路线能力）。VLA/位域/`_Complex` 仍明确排除
+  （`tinycc/C23-SUPPORT.md` §9）。
 - 域 3：`setjmp`（16 层递归+canary+64 轮 fuzz）、`va_list`
   （int/long long/double/struct/指针 + 12 组随机布局 fuzz）、`malloc`
   （32×2000 + 1×100000 随机）、`qsort` 结构体回调、24 层嵌套 include
   已系统化入 `tests/trirv_guest_abi_subset.py`；每例双编译 SHA 一致并
   双执行。TF45 add/div/sqrt/cmp 已整数化，`trirv_float_arith_fuzz.py`
   3000 对随机 raw 0 mismatch。
-- 域 4：TRVOBJ **v2** 为 TriRV 原生可重定位格式（新增 rodata/data/bss/
-  common 段对齐字段；`-c`/多对象链接 + 三代固定点已打通）；ELF ET_REL
-  是序列化 writer（无 .rela/reader），**明确列为非阻塞外围互操作**；
-  若外部 ELF 工具链成为发布要求，按 `docs/TF45-EXACT-ARITH.md` 相邻的
-  E1–E5 任务执行。
+- 域 4：TRVOBJ **v2** 为 TriRV 原生可重定位格式（段对齐字段；多对象
+  链接/并行链）；新增 **ELF64 ET_REL** 对象 writer（完整 symtab/strtab +
+  `.rela.text/.rela.rodata/.rela.data`）与本链接器 reader/linker 闭环，
+  `tests/trirv_tcc_elfobj.py` 通过。e_machine=243 占位、custom reloc 在
+  外部 GNU 工具显示 Unknown；外部 ELF loader/GNU ld 互操作仍是非阻塞
+  外围项（`docs/TRIRV-ELF-ABI.md`）。
 - 域 5：`TRV_AUDIT_CANONICAL` 已实现；`trirv_native` 函数体/原型/
   函数指针 4 项已实现（`tests/trirv_tcc_native.py`）；跨 TU native 符号
   矩阵与完整 >8 浮点参数矩阵仍待补。

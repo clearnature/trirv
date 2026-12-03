@@ -408,6 +408,12 @@ parallel2 与 parallel3 各自用 parallel1 并行编译（jobs4 并发）均为
 `4ca3221d…`**。包含 TF45 div/sqrt/wide-gap、`_Alignas` 原始对齐、
 TRVOBJ v2、`trirv_native` 函数级方言；三代固定点。
 
+**R5–R6 后（2026-12-04）**：seed `nc_v29`（753,441 B / `89c7b374…`）→
+`parallel1_r56 ≡ parallel2_r56 ≡ parallel3_r56` = **828,116 B /
+`ecc0be61…`**。增量来自 `_BitInt(N≤64)` 精确宽域 + `_BinInt` 运行库、
+ELF64 ET_REL 对象 writer/reader 与自定义 reloc；三代逐字节固定，
+`trirv_three_way.py` 四列（clang/tri-tcc/nc_v29/parallel1_r56）10/10。
+
 
 
 ### 7.10 Guest ABI Phase S/V（2026-12-03）
@@ -433,13 +439,13 @@ TRVOBJ v2、`trirv_native` 函数级方言；三代固定点。
 `tests/corpus/c11_c23/` + `tests/corpus/c11_c23/expectations.json` +
 `tools/c11_c23_probe.py` + `tests/trirv_c11_c23.py`：
 
-- 14 正例：`_Static_assert`、`_Generic`、`_Alignas` 语法、`_Alignof`、
+- 15 正例：`_Static_assert`、`_Generic`、`_Alignas` 语法、`_Alignof`、
   匿名 struct/union、柔性数组、指定初始化、复合字面量、`typeof`、
   `typeof_unqual`、`nullptr`、数字分隔符、二进制字面量、C23
-  `bool/auto/constexpr/static_assert`；
-- 2 拒绝：`_Complex`、`_BitInt(65)`（TriRV 目标拒绝全部 `_BitInt`）；
-- 目标限制：`_Alignas(8/16)` 可解析但当前布局仍按 TriRV 自然 9-tryte
-  对齐，不改变成员偏移；语料只锁定语法接受，不冒充非 9 对齐语义。
+  `bool/auto/constexpr/static_assert`、`_BitInt(5/4/…)/struct/sizeof`；
+- 3 拒绝：`_Complex`、`_BitInt(65)`（N>64 明确拒绝）、`_Alignas` 降级；
+- 目标限制：`_Alignas` 已按 TriRV 原始字节 + lcm 实现；`_BitInt(N≤64)`
+  由 `_BinInt` 运行库承载，`N>64` 明确拒绝。
 
 ### 7.13 TF45 精确尾数算术（2026-12-03）
 

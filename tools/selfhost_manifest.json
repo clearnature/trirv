@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-03",
+  "updated": "2026-12-04",
   "build": {
     "vm": "vm/bin/trirv_vm",
     "fast_vm": "tmp/probe/trirv_vm_fast",
@@ -66,15 +66,15 @@
     },
     "seed_build": {
       "host_compiler": "tinycc/trirv-tcc",
-      "output": "tmp/probe/nc_v28.trv",
-      "name": "nc_v28",
-      "size": 743749,
-      "sha256": "fcd5dfc80bc6707086aeac68f39c84dd460a01280e448f617da995a2ee08b256",
+      "output": "tmp/probe/nc_v29.trv",
+      "name": "nc_v29",
+      "size": 753441,
+      "sha256": "89c7b37440b339b7b6a19f91d497078972dac9ed2cdfc33b644259ec7533a5cd",
       "env": {
         "TRV_BINARY_INT": "1"
       },
       "host_cflags": "-O1 -g -ftrivial-auto-var-init=zero",
-      "note": "2026-12-03: Phase S setjmp 调用点宏（syscall 5100/5101）+ Phase V struct 变参槽解引用；host tri-tcc 重建，guest seed 741,135 B。宿主构建仍建议 TRV_BINARY_INT=1。"
+      "note": "2026-12-04: R5 _BitInt(N<=64) exact 宽域 + R6 ELF64 ET_REL 对象/链接器；host tri-tcc 重建，guest seed 753,441 B。宿主构建仍建议 TRV_BINARY_INT=1。"
     }
   },
   "stages": [
@@ -119,6 +119,13 @@
       "built_by": "host tri-tcc + Phase S/V guest ABI",
       "size": 741135,
       "sha256": "ce87827b77036d4e2d3d9e6b35d61448c7e821d4a96fce4acf92e3ce52cf34d2"
+    },
+    {
+      "name": "nc_v29",
+      "kind": "seed",
+      "built_by": "host tri-tcc + R5 _BitInt(N<=64) + R6 ELF ET_REL",
+      "size": 753441,
+      "sha256": "89c7b37440b339b7b6a19f91d497078972dac9ed2cdfc33b644259ec7533a5cd"
     },
     {
       "name": "parallel1_v26",
@@ -182,6 +189,27 @@
       "built_by": "parallel1_r2r4 --parallel jobs=4",
       "size": 818532,
       "sha256": "4ca3221da7501b4ca088721ce92f9de0874da8cb6652d80747767383c1a11503"
+    },
+    {
+      "name": "parallel1_r56",
+      "kind": "parallel-seed",
+      "built_by": "nc_v29 --parallel jobs=8 (R5-R6)",
+      "size": 828116,
+      "sha256": "ecc0be6185914408876e3dc8acb5c41fd8bf13117409961e06f969827471c25b"
+    },
+    {
+      "name": "parallel2_r56",
+      "kind": "parallel-fixedpoint",
+      "built_by": "parallel1_r56 --parallel jobs=4",
+      "size": 828116,
+      "sha256": "ecc0be6185914408876e3dc8acb5c41fd8bf13117409961e06f969827471c25b"
+    },
+    {
+      "name": "parallel3_r56",
+      "kind": "parallel-fixedpoint",
+      "built_by": "parallel1_r56 --parallel jobs=4",
+      "size": 828116,
+      "sha256": "ecc0be6185914408876e3dc8acb5c41fd8bf13117409961e06f969827471c25b"
     },
     {
       "name": "nc_v24",
@@ -473,9 +501,9 @@
       "stage3x"
     ],
     "p2_parallel_fixed_point": [
-      "parallel1",
-      "parallel2",
-      "parallel3"
+      "parallel1_r56",
+      "parallel2_r56",
+      "parallel3_r56"
     ],
     "diagnostic_pairs": [
       [

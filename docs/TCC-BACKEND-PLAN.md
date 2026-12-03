@@ -217,7 +217,12 @@ TriRV VM（45-trit 字 = 9 tryte；Little-endian tryte 地址）
   5. 尚未做 BIGLIT 的 128-bit 常量折叠（运行时语义正确）；tri-tcc 的
      case/enum 常量上下文仍明确拒绝，trirv_cc 已按 45-trit 正确工作。
 
-### T4 bitfield / _BitInt 容器（P2，✅ 0.1.33：明确拒绝）
+### T4 bitfield / _BitInt 容器（P2，✅ 0.1.33 拒绝位域；R5 已支持 _BitInt）
+
+**2026-12-04 R5 更新**：`_BitInt(N≤64)` 已落地（`VT_BININT_EXACT` +
+`_BinInt` 运行库，N>64 拒绝）；本节后续“明确拒绝 `_BitInt`”的实测记录
+是 R5 之前的历史证据。**位域仍在 parse 层明确拒绝**，三进制位域仍是
+独立语言扩展，不静默重定义。
 
 - **架构判定**：C 位域是二进制字段语义，三进制字没有无歧义映射；
   `_BitInt(N)` 的 bit 宽度窄化同理。主路线 trirv_cc 在 parse 层就不支持
@@ -229,10 +234,10 @@ TriRV VM（45-trit 字 = 9 tryte；Little-endian tryte 地址）
 
 **当前行为（实测）**：
 
-| 前端 | `struct { unsigned a:1; }` | `_BitInt(16)` |
+| 前端 | `struct { unsigned a:1; }` | `_BitInt(N)` |
 |---|---|---|
-| trirv_cc | `L1: expect ';' got ':'` | `L1: expect ';' got 'x'` |
-| tri-tcc | `TriRV: bit-fields are not supported` | `TriRV: _BitInt is not supported` |
+| trirv_cc | `L1: expect ';' got ':'` | `L1: expect ';' got 'x'`（主路线仍未支持） |
+| tri-tcc | `TriRV: bit-fields are not supported` | R5 前 `TriRV: _BitInt is not supported`；R5 后 N≤64 支持 |
 | cpp 前端 | 类成员限 int/char，`unsigned a:1` ParseError | — |
 
 **二进制 bit vs 三进制 trit**：bit=2 状态、步长 2^k；trit=3 状态、步长 3^k。
@@ -285,8 +290,9 @@ int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
 是 0..26）。
 - 修复前证据：tri-tcc 位域静默接受且结果错（`s.a=5;s.b=20` 返回 31，
   期望 25）；`_BitInt(16)` 直接触发 `TRI_ADDI imm7` 断言。
-- 落地：`struct_decl` 遇 `:` → `TriRV: bit-fields are not supported`；
+- 落地（R5 前历史）：`struct_decl` 遇 `:` → `TriRV: bit-fields are not supported`；
   `parse_btype` 的 `TOK_BITINT` → `TriRV: _BitInt is not supported`。
+  R5 后 `_BitInt(N≤64)` 改走 `VT_BININT_EXACT` + `_BinInt`，N>64 仍拒绝。
 - 验收：`trirv_tcc_abi_e2e.py` 新增 2 个 REJECT 用例（两列都拒绝）；
   ABI 模糊 12% 样本生成位域/_BitInt/超域，要求两列都拒绝。
 - 若未来要支持“三进制位域”，是独立语言扩展项目（语义/布局/ABI 需
@@ -752,7 +758,7 @@ stage1o（nc_v10 自编译）完成：
 | 1 固定点/确定性 | ❌ stage2o/stage3o 未比；双跑全量未做；42B rodata 未逐字节归因 |
 | 2 三向差分 | ⚠️ c-testsuite 195+25 分类；C 三向 runner 10 例绿；≥150 条三向报告未归档 |
 | 3 运行时语义矩阵 | ✅ setjmp（16 层+canary+64 轮浮点局部 fuzz）、va_list（int/long long/double/struct/指针 + 12 组随机布局 fuzz）、malloc（32×2000 + 1×100000）、qsort 回调和 24 层 include 已入 `tests/trirv_guest_abi_subset.py`；双编译 SHA 一致 + 双执行 |
-| 4 Multi-TU/链接 | ✅ TRVOBJ v2 + 多对象链接/并行链；ELF 为可选序列化 writer |
+| 4 Multi-TU/链接 | ✅ TRVOBJ v2 + 多对象链接/并行链；ELF64 ET_REL writer + reader/linker 闭环 |
 | 5 ABI/ADR-40 | ✅ ADR-40 审计已实现；trirv_native 4 项；跨 TU native 矩阵待扩 |
 | 6 workaround/宿主守卫 | ✅ host binary64 精确 TF45 + `<53-bit` 硬拒绝；40+140 随机 oracle |
 | 7 分层门禁 | ⚠️ full gate 绿；固定点仍非每次门禁执行项 |
@@ -882,12 +888,15 @@ main/util/bin 三对象并行编译→链接 exit 42。P2 功能/固定点闭环
 | parallel1_r2r4 | nc_v28，jobs8，R2–R4 | 818,532 B | `4ca3221d…` | ~30min |
 | parallel2_r2r4 | parallel1_r2r4，jobs4 | 818,532 B | `4ca3221d…` | 与 p3 并发 |
 | parallel3_r2r4 | parallel1_r2r4，jobs4 | 818,532 B | `4ca3221d…` | 与 p2 并发 |
+| parallel1_r56 | nc_v29，jobs8，R5–R6 | 828,116 B | `ecc0be61…` | ~28min |
+| parallel2_r56 | parallel1_r56，jobs4 | 828,116 B | `ecc0be61…` | 与 p3 并发 |
+| parallel3_r56 | parallel1_r56，jobs4 | 828,116 B | `ecc0be61…` | 与 p2 并发 |
 
 `parallel1 ≡ parallel2 ≡ parallel3`；smoke 6/6（`split_fixed`/one 同 SHA）。
 相比单 TU `stage2x` 2093.6s，**1.70× 墙钟收益**（20.6min vs 34.9min）。
 `user` CPU 时间约 3194s，8 核并行度约 2.6×；瓶颈是 `tccgen.c` 单 TU
 （约 10+ 分钟）和链接器 O(n²) 符号查表（约 2 分钟），不是进程数。
-`make parallel` 使用当前 seed `nc_v25_exact3`（842d…）；`PARALLEL_OUT` 可覆盖输出。
+`make parallel` 使用当前 seed `nc_v29`（`89c7b374…`）；`PARALLEL_OUT` 可覆盖输出。
 
 ### 9.9 目标格式定位（2026-12-03）
 
@@ -896,8 +905,10 @@ TriRV 1.x 原生可重定位格式定为 **TRVOBJ（`.trvo`）**：
 - `-c -o X.trvo` / 多 `.trvo` 链接 / 局部/全局符号 / JAL·LUI 补丁 /
   `.rela` 数据回填均在 TRVOBJ 内闭环；
 - 并行链 `parallel1≡parallel2≡parallel3` 与 X 链三代固定点均已归档；
-- `.o` 的 ELF ET_REL writer 保留为**外围互操作扩展**（外部汇编器/
-  ELF loader 对接时再实现），不作为自举/七域验收阻塞项；
+- `.o` 的 ELF64 ET_REL writer 已实现（完整 symtab/strtab +
+  `.rela.text/.rela.rodata/.rela.data`），本链接器可直接读 `.o`；
+  外部 GNU 工具互操作仍是外围项（e_machine/reloc 未注册，
+  `docs/TRIRV-ELF-ABI.md`），不作为自举/七域验收阻塞项；
 - 外部 c-testsuite 证据：220 例 PASS 195（12 compile / 6 run /
   7 stdout 归因，见 `docs/C99-CORPUS-REPORT.md`）。
 

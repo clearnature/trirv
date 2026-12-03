@@ -110,8 +110,8 @@ CASES = [
     ("位域必须拒绝",
      "struct S{int a:3;int b:5;}; int main(){struct S s;s.a=1;s.b=2;return s.a+s.b;}",
      "REJECT", None),
-    ("_BitInt 必须拒绝",
-     "int main(){ _BitInt(16) x=300; return (int)x; }", "REJECT", None),
+    ("_BitInt(65) 必须拒绝",
+     "int main(){ _BitInt(65) x=300; return (int)x; }", "REJECT", None),
     ("超域字面量必须拒绝",
      "int main(){ long x=2954312706550833698643; return (int)x; }", "REJECT", None),
 ]

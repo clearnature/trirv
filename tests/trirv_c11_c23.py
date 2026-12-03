@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A3 门禁：TriRV 目标集 C11/C23 探针（14 正例 + 2 拒绝）。"""
+"""A3 门禁：TriRV 目标集 C11/C23 探针（15 正例 + 3 拒绝）。"""
 import os
 import subprocess
 import sys

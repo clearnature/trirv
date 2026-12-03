@@ -80,7 +80,7 @@ def gen_invalid(rng):
                 (rng.randint(1, 9), rng.randint(1, 9)), "reject")
     if k == 1:
         return ("int main(){ _BitInt(%d) x=1; return (int)x; }" %
-                rng.choice([2, 8, 16, 32, 64]), "reject")
+                65, "reject")
     bad = P45 + rng.randint(0, 10 ** 12)
     return ("int main(){ long x=%d; return (int)x; }" % bad, "reject")
 

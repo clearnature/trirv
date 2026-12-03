@@ -39,7 +39,7 @@ def main():
     d = _bootstrap.run_dir()
     cf = os.path.join(d, "w.c")
     trv = os.path.join(d, "w.trv")
-    elf = os.path.join(d, "w.o")
+    elf = os.path.join(d, "w.elf")
     with open(cf, "w") as fp:
         fp.write(SRC)
     for out in (trv, elf):

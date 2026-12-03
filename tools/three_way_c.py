@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""C 三向差分：宿主 clang / tri-tcc / nc_v28 / parallel1_r2r4。
+"""C 三向差分：宿主 clang / tri-tcc / nc_v29 / parallel1_r56。
 
 同一可移植 C 源四列执行，比较 exit 与 stdout（guest 运行器的 VM 状态行
 从 stderr 剔除）。语料刻意避开 TriRV 目标模型差异（三值位运算、9-tryte
@@ -21,8 +21,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORPUS = os.path.join(ROOT, "tests/corpus/three_way_c")
 TCC = os.path.join(ROOT, "tinycc/trirv-tcc")
 VM = os.path.join(ROOT, "vm/bin/trirv_vm")
-NC = os.path.join(ROOT, "tmp/probe/nc_v28.trv")
-PAR = os.path.join(ROOT, "tmp/probe/parallel1_r2r4.trv")
+NC = os.path.join(ROOT, "tmp/probe/nc_v29.trv")
+PAR = os.path.join(ROOT, "tmp/probe/parallel1_r56.trv")
 DEFS = ["-nostdlib", "-nostdinc", "-DNULL=0", "-Dsize_t=unsigned",
         "-Dbool=int", "-Dtrue=1", "-Dfalse=0", "-D__TRIRV__=1",
         "-D__TRIRV_BINARY__=1", "-D__TRIRV_MEM_BYTES__=1",
@@ -144,19 +144,19 @@ def main():
         return 1
     cols = [("clang", None), ("tri-tcc", "tcc")]
     if os.path.exists(NC):
-        cols.append(("nc_v28", "guest"))
+        cols.append(("nc_v29", "guest"))
     elif args.require_selfhost:
         print("FAIL: missing " + NC)
         return 1
     else:
-        print("SKIP nc_v28: missing " + NC)
+        print("SKIP nc_v29: missing " + NC)
     if os.path.exists(PAR):
-        cols.append(("parallel1_r2r4", "guest"))
+        cols.append(("parallel1_r56", "guest"))
     elif args.require_selfhost:
         print("FAIL: missing " + PAR)
         return 1
     else:
-        print("SKIP parallel1_fpfix: missing " + PAR)
+        print("SKIP parallel1_r56: missing " + PAR)
 
     files = sorted(f for f in os.listdir(CORPUS) if f.endswith(".c"))
     total = bad = 0
@@ -180,7 +180,7 @@ def main():
                     continue
                 got[col] = run_trv(exe)
             else:
-                compiler = NC if col == "nc_v28" else PAR
+                compiler = NC if col == "nc_v29" else PAR
                 r = compile_guest(compiler, src, exe, runtime)
                 if r.returncode != 0 or not os.path.exists(exe):
                     errors[col] = "compile " + ((r.stdout or "") + (r.stderr or ""))[-160:]

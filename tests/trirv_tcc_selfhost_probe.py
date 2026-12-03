@@ -87,9 +87,9 @@ def main():
         return 1
 
     print("  T6b：guest tri-tcc 已能编译真实 .c 并运行产物（native char + byte-accurate Section）；")
-    print("  全量链已归档：W 2c32ac40…、X 25d5bc1c…、并行 4ca3221d…"
-          "（R2–R4 后 818,532 B；历史链 dd592cd7…/10cae833…/dedc20b6…；"
-          "本快检不重跑 ~20min/代）")
+    print("  全量链已归档：W 2c32ac40…、X 25d5bc1c…、R2–R4 4ca3221d…、"
+          "R5–R6 ecc0be61…（828,116 B，seed nc_v29；"
+          "本快检不重跑 ~28min/代）")
     return 0
 
 

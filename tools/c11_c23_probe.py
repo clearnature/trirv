@@ -15,7 +15,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TCC = os.path.join(ROOT, "tinycc/trirv-tcc")
 VM = os.path.join(ROOT, "vm/bin/trirv_vm")
 CORPUS = os.path.join(ROOT, "tests/corpus/c11_c23")
-MEMLIB = "cc/trirv_mem_bytes.c"
+MEMLIB = ["cc/trirv_mem_bytes.c", "cc/trirv_bin.c"]
 DEFS = ["-nostdlib", "-nostdinc", "-D__TRIRV__=1",
         "-D__TRIRV_MEM_BYTES__=1", "-I", "tinycc/include", "-I", "."]
 
@@ -35,7 +35,7 @@ def main():
             continue
         src = os.path.join(CORPUS, name)
         out = os.path.join(args.out, name[:-2] + ".trv")
-        cmd = [TCC, "-std=" + c["std"]] + DEFS + [src, MEMLIB, "-o", out]
+        cmd = [TCC, "-std=" + c["std"]] + DEFS + [src] + MEMLIB + ["-o", out]
         r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
                            timeout=120)
         err = (r.stdout or "") + (r.stderr or "")

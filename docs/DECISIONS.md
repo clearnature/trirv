@@ -392,15 +392,13 @@ hint 缓存强化为对应任务）。
 
 ## G. 剩余能力边界决策（2026-12-04）
 
-### ADR-41 TriRV 目标集边界：`_BitInt` 不做，ELF 非阻塞
-- **`_BitInt(N)`**：TriRV 目标全部明确拒绝（含 N≤64）。C23 `_BitInt`
-  是二进制位宽语义，45-trit 容器没有对应 `sizeof`/提升/ABI；`_TritInt(N)`
-  是三进制 mod 3^N，不能冒充。负例 `91_reject_bitint65.c` 锁定；详见
-  `tinycc/C23-SUPPORT.md` §9。若未来要求支持，按该文档 T4 新类型模型
-  单独立项，不在当前目标集静默降级。
-- **ELF ET_REL**：`tri_write_elf` 是序列化 writer（无 `.rela`/reader），
-  不作为自举/七域发布阻塞项；TRVOBJ v2 是 TriRV 原生可重定位格式。
-  若外部 ELF 工具链成为发布要求，按 E1–E5（machine/reloc ABI、writer
-  reloc/symtab、reader/linker、测试）单独立项。
-- **`_Alignas`**：已实现原始字节 + lcm（默认成员仍 9 对齐）；不是能力
-  边界。
+### ADR-41 修订：`_BitInt`/ELF/alignas 状态（2026-12-04）
+- **`_BitInt(N)`**：tri-tcc 第二列 N≤64 已实现（`VT_BININT_EXACT` +
+  `_BinInt` 运行库）；N>64 明确拒绝。主路线 trirv_cc 仍拒绝；`_TritInt`
+  仍独立，不冒充 C23 `_BitInt`。
+- **ELF ET_REL**：已实现 TriRV ELF64 对象 writer（完整 symtab/strtab +
+  `.rela.text/.rela.rodata/.rela.data`）和本链接器 reader/linker 闭环；
+  e_machine=243 仍是 EM_RISCV 占位，custom reloc 在外部 GNU 工具中显示
+  Unknown，外部 ELF loader/链接器互操作仍需注册 ABI/loader。内部 `.o`
+  多 TU 链接可用，不阻塞自举。
+- **`_Alignas`**：已实现原始字节 + lcm（默认成员仍 9 对齐）。

@@ -96,7 +96,7 @@ VM 侧（`vm/trirv_vm.c`）：`SYS_TRI_SETJMP=5100`、`SYS_TRI_LONGJMP=5101`，
 语料 `tests/corpus/c11_c23/`，期望 `expectations.json`，runner
 `tools/c11_c23_probe.py`，门禁 `tests/trirv_c11_c23.py`。
 
-14 正例（C11/C23 档）+ 3 拒绝：
+15 正例（C11/C23 档）+ 3 拒绝：
 
 | # | 特性 | 结果 |
 |---|---|---|
@@ -114,11 +114,12 @@ VM 侧（`vm/trirv_vm.c`）：`SYS_TRI_SETJMP=5100`、`SYS_TRI_LONGJMP=5101`，
 | 12 | 数字分隔符 | exit 0 |
 | 13 | 二进制字面量 | exit 0 |
 | 14 | C23 `bool/auto/constexpr/static_assert` | exit 0 |
+| 93 | `_BitInt(5/4/…)/struct/sizeof` | exit 0 |
 
 拒绝例：
 
 - `_Complex` → `_Complex is not yet supported`；
-- `_BitInt(65)` → `TriRV: _BitInt is not supported`。
+- `_BitInt(65)` → `bit-precise integer type '_BitInt(65)' is not supported: the maximum width is 64`。
 
 已知目标限制（未写入正向断言）：
 
@@ -155,5 +156,8 @@ exit 7。parallel2/3 由 parallel1 各以 jobs=4 并发编译，利用 tccgen
 单线程长尾并行收敛。旧链 815,148 B / `dedc20b6…` 保留在 manifest
 历史 stages 中。随后 TF45 精确 add/mul 使 guest 常量路径变化，链为
 `parallel1_fpfix ≡ parallel2_fpfix ≡ parallel3_fpfix` = 815,900 B /
-`dd592cd7…`。R2–R4（精确 div/sqrt/wide-gap、alignas、native）后最终
+`dd592cd7…`。R2–R4（精确 div/sqrt/wide-gap、alignas、native）后
 链为 **818,532 B / `4ca3221d…`**，seed `nc_v28` 743,749 B / `fcd5dfc8…`。
+R5–R6（`_BitInt(N≤64)` + ELF64 ET_REL）后最终链为
+**828,116 B / `ecc0be61…`**，seed `nc_v29` 753,441 B / `89c7b374…`；
+`parallel1_r56 ≡ parallel2_r56 ≡ parallel3_r56` 三代固定点。
