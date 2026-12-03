@@ -160,8 +160,8 @@ TriRV C 工具链与 guest 运行时。
   （单 TU stage2x 2093.6s，约 1.70×）。瓶颈=tccgen 单 TU + 链接器
   O(n²) 符号查表；不是进程数。精确 host seed `nc_v25`（842d…）
   编译的 p1 仍为 `dedc20b6…`，guest 产物不变。
-- **全量门禁（2026-12-03 最终）**：138 套，138 PASS / 0 XFAIL / 0 FAIL /
-  0 TIMEOUT；冷缓存 442.8s / 热 228.6s（含 host TF45 精确 40 例 +
+- **全量门禁（2026-12-03 最终）**：139 套，139 PASS / 0 XFAIL / 0 FAIL /
+  0 TIMEOUT；冷缓存 442.8s / 热 150.3s（含 host TF45 精确 40 例 + 代数 anchors +
   c-testsuite 195+25 分类）。T6b 快速探针已 PASS（全量链 SHA 归档）。
 
 未达标（Release Blocker）：
