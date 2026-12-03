@@ -432,6 +432,8 @@
       "tests/trirv_float_e2e.py",
       "tests/trirv_float_vm_cvt.py",
       "tests/trirv_float_libc_e2e.py",
+      "tests/trirv_host_tf45_exact.py",
+      "tests/trirv_c99_corpus.py",
       "tests/trirv_tcc_multi_tu.py",
       "tests/trirv_mini_selfhost.py",
       "tests/run_all_tests.py"

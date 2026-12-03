@@ -158,18 +158,18 @@ TriRV C 工具链与 guest 运行时。
   `-DONE_SOURCE=0 -fno-common`）产出 `parallel.trv` 815,148 B /
   `dedc20b6…`；`parallel1≡parallel2≡parallel3`，单代墙钟 1233–1270s
   （单 TU stage2x 2093.6s，约 1.70×）。瓶颈=tccgen 单 TU + 链接器
-  O(n²) 符号查表；不是进程数。
-- **全量门禁（2026-12-03 最终）**：136 套，136 PASS / 0 XFAIL / 0 FAIL /
-  0 TIMEOUT；冷缓存 427.5s（`TRV_ORACLE_CACHE=0 TRV_FLOAT_CACHE=0`），
-  热 139.6s。T6b 快速探针已 PASS（全量链 SHA 归档，快检不重跑）。
+  O(n²) 符号查表；不是进程数。精确 host seed `nc_v25`（842d…）
+  编译的 p1 仍为 `dedc20b6…`，guest 产物不变。
+- **全量门禁（2026-12-03 最终）**：138 套，138 PASS / 0 XFAIL / 0 FAIL /
+  0 TIMEOUT；冷缓存 442.8s / 热 228.6s（含 host TF45 精确 40 例 +
+  c-testsuite 195+25 分类）。T6b 快速探针已 PASS（全量链 SHA 归档）。
 
 未达标（Release Blocker）：
 
 - 域 1：`stage1p ≡ stage2p ≡ stage3p` 已锁，形式双跑确定性已收；
   其余第三方语料/双跑目录证据未全量归档。
-- 域 2：外部 c-testsuite 220 例已跑（PASS 195；12 compile / 6 run /
-  7 stdout 差异已归因，见 docs/C99-CORPUS-REPORT.md）；C11/C23 与
-  目标模型 skip list 仍待固化，三向差分未全量建立。
+- 域 2：c-testsuite 期望表已入册，门禁口径=195 PASS + 25 精确分类
+  （0 unexpected）；C11/C23 语料仍待补，三向差分未全量建立。
 - 域 3：`setjmp/va_list/malloc/qsort/深层 include` 压力矩阵未系统化。
 - 域 4：TRVOBJ 为 TriRV 原生可重定位格式（`-c`/多对象链接 + X 链
   三代固定点 + `make parallel` parallel1≡2≡3 已打通）；ELF ET_REL
@@ -177,8 +177,8 @@ TriRV C 工具链与 guest 运行时。
 - 域 5：`TRV_AUDIT_CANONICAL` 未实现；`trirv_native` 属性未实现。
 - 域 6：`__LDBL_MANT_DIG__ < 53` 编译期硬拒绝；53/64-bit 宿主已改用
   IEEE-754 位拆解 + 32-bit limb bignum 精确 TF45 回退（不依赖 long
-  double 宽度）。样本 6/6 + 随机 binary64 40/40 对 Python oracle 一致；
-  新 seed `842d0707…` 的三代链复验中。
+  double 宽度）。6 边界 + 134 随机 binary64 对 Python oracle 一致；
+  seed `842d0707…`；Linux x86_64 实机跨宿主复跑仍待补。
 - 域 7：Mini-Selfhost 已入册（冷 37.6s/热 0.05s，多 TU+浮点+va）；
   W/X 固定点已归档 manifest；全量固定点仍非每次门禁执行项。
 
