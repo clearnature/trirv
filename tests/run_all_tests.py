@@ -132,6 +132,7 @@ SUITES = [
     ("trirv_float_vm_cvt.py",     "VM 浮点转换/加法/比较回归 3 项",  False, None),
     ("trirv_host_tf45_exact.py",  "host binary64→TF45 精确编码 40 例", False, None),
     ("trirv_algebraic_anchors.py", "代数边界 anchors 9+3 项", False, None),
+    ("trirv_audit_canonical.py",  "ADR-40 空洞读审计 200 例", False, None),
     ("trirv_base12_e2e.py",       "十二进制表示层 72 项",     False, None),
     ("trirv_difftest.py",         "PyVM vs C VM 差分",       False, None),
     ("trirv_csr_diff.py",         "CSR/trap 差分",           False, None),

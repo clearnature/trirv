@@ -1155,10 +1155,30 @@ static inline uint8_t norm_tryte(uint8_t b){ return b < 243 ? b : (uint8_t)(b - 
 #else
 static inline uint8_t norm_tryte(uint8_t b){ return (uint8_t)(b % 243); }
 #endif
+#ifdef TRV_AUDIT_CANONICAL
+/* ADR-40 审计：首次读到 243..255 时记录 PC/地址/值并确定性停机。
+ * noinline + used 防止优化器把审计调用整段删除（TDD 构建自检）。 */
+static volatile int g_audit_canonical;
+static __attribute__((noinline, used)) void audit_fail(VM *v, uint8_t b, __int128_t addr){
+    fprintf(stderr, "[audit] noncanonical tryte=%u addr=%lld pc=%d\n",
+            (unsigned)b, (long long)addr, v->pc_);
+    v->halted = 1;
+    v->exit_code = 125;
+}
+static inline uint8_t audit_tryte(VM *v, uint8_t b, __int128_t addr){
+    if (__builtin_expect(g_audit_canonical && b > 242, 0)) {
+        audit_fail(v, b, addr);
+        return 0;
+    }
+    return norm_tryte(b);
+}
+#else
+#define audit_tryte(v,b,addr) norm_tryte(b)
+#endif
 static inline __uint128_t load_word_nl_9(VM *v, __int128_t addr){
     __uint128_t val=0, p=1;
     for(int i=0;i<9;i++){
-        __int128_t a=addr+i;uint8_t t=(a>=0&&a<MEMSZ)?norm_tryte(v->mem_ref[a]):0;
+        __int128_t a=addr+i;uint8_t t=(a>=0&&a<MEMSZ)?audit_tryte(v,v->mem_ref[a],a):0;
         val+=(__uint128_t)t*p; p*=243;
     }
     return val;  /* < 3^45，无需 %MOD_X */
@@ -1175,14 +1195,14 @@ static inline __uint128_t load_word_nl(VM *v, __int128_t addr){
                 g[k] = b0 + 243u * b1 + 59049u * b2;
                 continue;
             }
-            g[k] = norm_tryte((uint8_t)b0) + 243u * norm_tryte((uint8_t)b1)
-                 + 59049u * norm_tryte((uint8_t)b2);
+            g[k] = audit_tryte(v,(uint8_t)b0,a+0) + 243u * audit_tryte(v,(uint8_t)b1,a+1)
+                 + 59049u * audit_tryte(v,(uint8_t)b2,a+2);
             continue;
         }
 #endif
-        uint32_t b0=(a+0>=0&&a+0<MEMSZ)?norm_tryte(v->mem_ref[a+0]):0;
-        uint32_t b1=(a+1>=0&&a+1<MEMSZ)?norm_tryte(v->mem_ref[a+1]):0;
-        uint32_t b2=(a+2>=0&&a+2<MEMSZ)?norm_tryte(v->mem_ref[a+2]):0;
+        uint32_t b0=(a+0>=0&&a+0<MEMSZ)?audit_tryte(v,v->mem_ref[a+0],a+0):0;
+        uint32_t b1=(a+1>=0&&a+1<MEMSZ)?audit_tryte(v,v->mem_ref[a+1],a+1):0;
+        uint32_t b2=(a+2>=0&&a+2<MEMSZ)?audit_tryte(v,v->mem_ref[a+2],a+2):0;
         g[k]=b0+243u*b1+59049u*b2;          /* < 3^15 < 2^24 */
     }
     uint64_t hi=(uint64_t)g[1]+G3*(uint64_t)g[2];   /* < 2^48，uint64 内安全 */
@@ -1203,7 +1223,7 @@ static inline __uint128_t load_word(VM *v, __int128_t addr){
 static inline void store_tryte(VM *v, __int128_t addr, __uint128_t val){
     if(addr>=0&&addr<MEMSZ){uint8_t r;divmod243(val,&r);v->mem_ref[addr]=r;}
 }
-static inline uint8_t load_tryte(VM *v, __int128_t addr){return (addr>=0&&addr<MEMSZ)?norm_tryte(v->mem_ref[addr]):0;}
+static inline uint8_t load_tryte(VM *v, __int128_t addr){return (addr>=0&&addr<MEMSZ)?audit_tryte(v,v->mem_ref[addr],addr):0;}
 
 /* 三进制 trit 表 + tryte 级 min/max/not/xor 查表（逐元素优化核心） */
 static uint8_t TRIT_TAB[243][5];
@@ -2388,6 +2408,9 @@ static void usage(const char *p){fprintf(stderr,"用法: %s [-n 次数] [-t 线�
     "  -o  运行后把该 tryte 地址的 8-tryte word 以 9 字节写到 stdout\n"
     "  --  之后的参数作为 guest 程序的 argv（argv[0]=.trv 路径）\n",p);}
 int main(int argc,char**argv){
+#ifdef TRV_AUDIT_CANONICAL
+    { const char *ae = getenv("TRV_AUDIT_CANONICAL"); g_audit_canonical = ae && *ae && *ae != '0'; }
+#endif
     init_consts();init_trit_tab();dbg_init();snap_init_env();
     int repeat=1,nthreads=0,argi=1,shared=0,amp_mode=0,outaddr=-1;
     long max_steps=50000000;

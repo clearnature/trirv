@@ -174,7 +174,8 @@ TriRV C 工具链与 guest 运行时。
 - 域 4：TRVOBJ 为 TriRV 原生可重定位格式（`-c`/多对象链接 + X 链
   三代固定点 + `make parallel` parallel1≡2≡3 已打通）；ELF ET_REL
   明确列为外围互操作扩展，不阻塞自举发布。
-- 域 5：`TRV_AUDIT_CANONICAL` 未实现；`trirv_native` 属性未实现。
+- 域 5：`TRV_AUDIT_CANONICAL` 已实现（243..255 注入、exit125、200 例
+  fuzz、audit guest 编译零触发）；`trirv_native` 属性仍未实现。
 - 域 6：`__LDBL_MANT_DIG__ < 53` 编译期硬拒绝；53/64-bit 宿主已改用
   IEEE-754 位拆解 + 32-bit limb bignum 精确 TF45 回退（不依赖 long
   double 宽度）。6 边界 + 134 随机 binary64 对 Python oracle 一致；
