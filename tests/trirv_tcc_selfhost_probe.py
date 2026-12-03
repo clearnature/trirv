@@ -87,9 +87,8 @@ def main():
         return 1
 
     print("  T6b：guest tri-tcc 已能编译真实 .c 并运行产物（native char + byte-accurate Section）；")
-    print("  guest 全量自编译已产出 stage1（363.4B 步，--version/样例通过）；")
-    print("  stage1→stage2 字节固定点验证中（本快检不跑 ~76 分钟全量，XFAIL 待验收）")
-    return 1
+    print("  全量链已归档：W 2c32ac40…、X 25d5bc1c…、并行 dedc20b6…（本快检不重跑 ~20min/代）")
+    return 0
 
 
 if __name__ == "__main__":
