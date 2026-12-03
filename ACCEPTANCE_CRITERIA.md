@@ -118,7 +118,7 @@ TriRV C 工具链与 guest 运行时。
    跨 TU 方言交替用例。
 3. **固定点锁定**：前置全绿后，同一冻结命令 `stage1n→stage2n`、
    `stage2n→stage3n`；唯一判据 `SHA256(stage2n) == SHA256(stage3n)`。
-4. **解冻与治理项**：锁定后依次合入 `LDBL_MANT_DIG` 守卫、Mini-Selfhost
+4. **解冻与治理项**：锁定后依次合入 LDBL 精确 host 编码、Mini-Selfhost
    套件、ADR-40 空洞/取指单测、Multi-TU 并行自举脚本，按七大域逐项签字。
 
 ---
@@ -175,8 +175,10 @@ TriRV C 工具链与 guest 运行时。
   三代固定点 + `make parallel` parallel1≡2≡3 已打通）；ELF ET_REL
   明确列为外围互操作扩展，不阻塞自举发布。
 - 域 5：`TRV_AUDIT_CANONICAL` 未实现；`trirv_native` 属性未实现。
-- 域 6：已加 `<53-bit` 编译期硬拒绝；53/64-bit 宿主仍走钉死 seed 的
-  定点路径（nc_v24 1edc…），106-bit 精确长双回退仍未实现。
+- 域 6：`__LDBL_MANT_DIG__ < 53` 编译期硬拒绝；53/64-bit 宿主已改用
+  IEEE-754 位拆解 + 32-bit limb bignum 精确 TF45 回退（不依赖 long
+  double 宽度）。样本 6/6 + 随机 binary64 40/40 对 Python oracle 一致；
+  新 seed `842d0707…` 的三代链复验中。
 - 域 7：Mini-Selfhost 已入册（冷 37.6s/热 0.05s，多 TU+浮点+va）；
   W/X 固定点已归档 manifest；全量固定点仍非每次门禁执行项。
 

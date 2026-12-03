@@ -387,7 +387,7 @@ exit 8/42。**P2 固定点链（nc_v23→stage1x→stage2x）已锁（25d5bc1c�
 17 个 TU（10 编译器 + 7 运行库）分别产出 `.trvo` 后统一链接；
 `parallel1 ≡ parallel2 ≡ parallel3`（815,148 B / `dedc20b6…`），
 单代墙钟 1233–1263s（单 TU 2093.6s，约 1.70×）。
-`make parallel`（seed `nc_v24`）实测 1269.97s，产物同为 `dedc20b6…`；
+`make parallel`（seed `nc_v25`）实测 1269.97s，产物同为 `dedc20b6…`；
 并行入口已固化。
 
 

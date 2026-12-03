@@ -66,10 +66,10 @@
     },
     "seed_build": {
       "host_compiler": "tinycc/trirv-tcc",
-      "output": "tmp/probe/nc_v24.trv",
-      "name": "nc_v24",
+      "output": "tmp/probe/nc_v25_exact3.trv",
+      "name": "nc_v25",
       "size": 740383,
-      "sha256": "1edc1d09d660b242221894b20561cd29234f80a20ed28cfb586956328b0f3951",
+      "sha256": "842d07077a211b91ad3563af7a336fa9c1594f8d511045f26c6eaa7fdecaa283",
       "env": {
         "TRV_BINARY_INT": "1"
       },
@@ -105,6 +105,13 @@
       "built_by": "host tri-tcc + guest TF45 raw 9-tryte Horner fix",
       "size": 712832,
       "sha256": "eac16d72ac6cf3f2c1b9f4fed195aba48c445a508cf20d38ec77fb0a48ac6d02"
+    },
+    {
+      "name": "nc_v25",
+      "kind": "seed",
+      "built_by": "host tri-tcc + exact binary64 TF45 fallback",
+      "size": 740383,
+      "sha256": "842d07077a211b91ad3563af7a336fa9c1594f8d511045f26c6eaa7fdecaa283"
     },
     {
       "name": "nc_v24",
@@ -561,7 +568,9 @@
         "seconds": [1233.4, 1262.6],
         "single_tu_seconds": 2093.6,
         "speedup_vs_single": 1.70,
-        "fixed_point": "parallel1 ≡ parallel2 ≡ parallel3"
+        "fixed_point": "parallel1 ≡ parallel2 ≡ parallel3",
+        "exact_host_seed": "nc_v25 842d… → p1 仍 dedc…（guest 产物不变）",
+        "host_tf45_exact": "40 random binary64 + 6 边界对 trirv_float oracle 100%"
       }
     },
     "init_determinism": {

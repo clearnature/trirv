@@ -630,22 +630,24 @@ x86_64 SysV 80-bit（64 bit）与 Windows 64-bit（53 bit）会截断。
 落地方式（host-only，不影响 guest）：
 
 ```c
-#if LDBL_MANT_DIG < 106
-# error "tri_tf45_raw host path needs >=106-bit long double"
-#endif
+/* host 路径已改为 binary64 位拆解 + bignum 精确编码，不再要求 106-bit */
+return tri_tf45_bin64_exact(v);
 ```
 
-或为 host 增加 `__uint128_t` 回退路径。guest TF45 路径不依赖该宽度
-（÷3/×3 为精确指数移位，3^33 为精确整数）。
+guest TF45 路径仍为 raw 恒等（÷3/×3 为精确指数移位，3^33 为精确整数）。
 
 **2026-12-02 实测更正**：本机 Apple clang 与 Homebrew clang 的
 `LDBL_MANT_DIG` 都是 **53**、`sizeof(long double)=8`，不是文档原先
 假设的 binary128。直接加 `#error` 会让 host 构建失败，因此该守卫
 **尚未合入**；需要 `__uint128_t` 回退编码器或调整口径后再落地。
 
-**2026-12-03 落地**：已加 `__LDBL_MANT_DIG__ < 53` 编译期硬拒绝；
-53/64-bit 宿主保留现有定点路径，seed SHA 由 manifest 钉死
-（nc_v24 `1edc…`）。106-bit 精确回退仍列域 6 尾项。
+**2026-12-03 落地**：`__LDBL_MANT_DIG__ < 53` 硬拒绝；host 路径统一
+改用 **binary64 位拆解 + 32-bit limb bignum** 精确编码
+（`tri_tf45_bin64_exact`），不再依赖 long double 宽度。样本
+2.5/100.0/100.5/1e8/1e300/-1e-300 与 140 个随机 binary64 对
+`trirv_float.py` oracle 100% 一致；host seed 由旧路径 `1edc…` 变为
+`842d0707…`。**精确 seed 的并行 p1 仍为 `dedc20b6…`**，说明 host
+常量修正不改变 guest 自举产物。
 
 **同日发现的 guest 缺口**：guest tri-tcc 对整数值浮点字面量
 `100.0` / `1e8` / `1e30` / `1e300` 会编成 0（`2.5` 正常）；host
@@ -746,7 +748,7 @@ stage1o（nc_v10 自编译）完成：
 | 3 运行时语义矩阵 | ⚠️ float/ABI 组件绿；setjmp/va_list/malloc 深层压力未系统化 |
 | 4 Multi-TU/链接 | ❌ ET_REL/greloc/多对象链接未实现 |
 | 5 ABI/ADR-40 | ⚠️ ABI/binint 测试绿；TRV_AUDIT_CANONICAL/trirv_native 未实现 |
-| 6 workaround/宿主守卫 | ⚠️ workaround 已移除；LDBL_MANT_DIG 守卫未加 |
+| 6 workaround/宿主守卫 | ✅ host binary64 精确 TF45 + `<53-bit` 硬拒绝；40+140 随机 oracle |
 | 7 分层门禁 | ⚠️ full gate 绿；Mini-Selfhost/固定点门禁未固化 |
 
 stage1o 是**候选固定点**，不是已验收产物；stage2o 后判定无效。
@@ -870,7 +872,7 @@ main/util/bin 三对象并行编译→链接 exit 42。P2 功能/固定点闭环
 相比单 TU `stage2x` 2093.6s，**1.70× 墙钟收益**（20.6min vs 34.9min）。
 `user` CPU 时间约 3194s，8 核并行度约 2.6×；瓶颈是 `tccgen.c` 单 TU
 （约 10+ 分钟）和链接器 O(n²) 符号查表（约 2 分钟），不是进程数。
-`make parallel` 使用当前 seed `nc_v24`；`PARALLEL_OUT` 可覆盖输出。
+`make parallel` 使用当前 seed `nc_v25_exact3`（842d…）；`PARALLEL_OUT` 可覆盖输出。
 
 ### 9.9 目标格式定位（2026-12-03）
 

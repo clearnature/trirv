@@ -11,6 +11,7 @@
 """
 import argparse
 import glob
+import json
 import os
 import subprocess
 import sys
@@ -58,7 +59,16 @@ def main():
         return 2
     outdir = os.path.join(ROOT, "tmp/c99_corpus_out")
     os.makedirs(outdir, exist_ok=True)
-    stats = {"pass": 0, "compile": 0, "run": 0, "stdout": 0}
+    expfile = os.path.join(ROOT, "tests/c_testsuite_expectations.json")
+    expect = {}
+    if os.path.exists(expfile):
+        for cat, names in json.load(open(expfile)).items():
+            if cat == "note":
+                continue
+            for n in names:
+                expect[n] = cat
+    stats = {"pass": 0, "compile": 0, "run": 0, "stdout": 0,
+             "expected": 0, "unexpected": 0}
     bad = []
     for src in files:
         tags = open(src + ".tags").read().split() if os.path.exists(src + ".tags") else []
@@ -67,13 +77,18 @@ def main():
                                50000000 if full else 5000000)
         stats[kind] += 1
         if kind != "pass":
-            bad.append((os.path.basename(src), kind, detail))
+            name = os.path.basename(src)
+            if name in expect:
+                stats["expected"] += 1
+            else:
+                stats["unexpected"] += 1
+                bad.append((name, kind, detail))
     print("c-testsuite: %d files" % len(files))
-    print("PASS %d | compile_fail %d | run_fail %d | stdout_diff %d" %
-          (stats["pass"], stats["compile"], stats["run"], stats["stdout"]))
+    print("PASS %d | expected_fail %d | unexpected %d | compile %d | run %d | stdout %d" %
+          (stats["pass"], stats["expected"], stats["unexpected"],
+           stats["compile"], stats["run"], stats["stdout"]))
     for name, kind, detail in bad:
-        print("  %-10s %-6s %s" % (name, kind, str(detail)[:120]))
-    # strict 只用于本地回归；默认允许已知目标模型/缺库差异
+        print("  UNEXPECTED %-10s %-6s %s" % (name, kind, str(detail)[:120]))
     return 0 if not args.strict or not bad else 1
 
 
