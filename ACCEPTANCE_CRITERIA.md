@@ -165,6 +165,7 @@ TriRV C 工具链与 guest 运行时。
   并行编译已手工验证，尚未固化进 canonical build 脚本，域 4 仍有治理尾项。
 - 域 5：`TRV_AUDIT_CANONICAL` 未实现；`trirv_native` 属性未实现。
 - 域 6：`LDBL_MANT_DIG` 守卫未合入（固定点后）。
-- 域 7：Mini-Selfhost 套件未建；全量固定点未归档进门禁。
+- 域 7：Mini-Selfhost 已入册（冷 37.6s/热 0.05s，多 TU+浮点+va）；
+  W/X 固定点已归档 manifest；全量固定点仍非每次门禁执行项。
 
 在上述全部关闭前，版本状态保持 **WIP**，不得发布正式版本号。

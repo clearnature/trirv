@@ -3,16 +3,18 @@
 
 覆盖：
   - 默认 binary-int TU 与 __TRIRV_NO_BINARY_INT__ opt-out TU 混编；
-  - 浮点字面量（2.5；guest 大字面量 100.0/1e8/1e300 另立已知缺口）；
+  - 浮点字面量（2.5；大常量回归见 trirv_guest_float_const.py）；
   - va_list 传递；
   - 多文件同进程编译与链接。
 
 用法：
-  python3 tests/trirv_mini_selfhost.py [--compiler tmp/probe/nc_v11.trv]
+  python3 tests/trirv_mini_selfhost.py [--compiler SEED] [--no-cache]
 """
 import argparse
+import fcntl
 import hashlib
 import os
+import shutil
 import subprocess
 import sys
 
@@ -20,8 +22,9 @@ import _bootstrap
 
 ROOT = _bootstrap._R
 VM = os.environ.get("TRV_MINI_VM",
-                    os.path.join(ROOT, "tmp/probe/trirv_vm_s"))
+                    os.path.join(ROOT, "tmp/probe/trirv_vm_fast"))
 FALLBACK_VM = os.path.join(ROOT, "vm/bin/trirv_vm")
+CACHE = os.path.join(ROOT, "tmp", "build_cache")
 LIBS = ["cc/trirv_bin.c", "cc/trirv_mem_bytes.c"]
 DEFS = ["-nostdlib", "-nostdinc", "-DNULL=0", "-Dsize_t=unsigned",
         "-Dbool=int", "-Dtrue=1", "-Dfalse=0", "-D__TRIRV__=1",
@@ -83,10 +86,16 @@ def sha(path):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--compiler", default=os.path.join(ROOT, "tmp/probe/nc_v11.trv"))
+    ap.add_argument("--compiler")
     ap.add_argument("--steps", type=int, default=8_000_000_000)
+    ap.add_argument("--no-cache", action="store_true")
     args = ap.parse_args()
-    cc = os.path.abspath(args.compiler)
+    if args.compiler:
+        cc = os.path.abspath(args.compiler)
+    else:
+        # 复用 guest_float 的内容哈希 seed 构建/缓存
+        from trirv_guest_float_const import get_seed
+        cc = get_seed(args.no_cache)
     if not os.path.exists(cc):
         sys.exit(f"compiler not found: {cc}")
     vm = VM if os.path.exists(VM) else FALLBACK_VM
@@ -102,18 +111,51 @@ def main():
     relout = os.path.relpath(out, ROOT)
 
     cmd = [vm, "-m", str(args.steps), cc, "--"] + DEFS + ["-o", relout] + srcs + LIBS
-    r1 = run(cmd)
-    if r1.returncode != 0 or not os.path.exists(out):
-        print("mini compile FAIL")
-        print((r1.stdout or "") + (r1.stderr or "")[-1000:])
-        return 1
-    h1 = sha(out)
-    r2 = run(cmd)
-    if r2.returncode != 0 or not os.path.exists(out):
-        print("mini recompile FAIL")
-        print((r2.stdout or "") + (r2.stderr or "")[-1000:])
-        return 1
-    h2 = sha(out)
+
+    def sha_file(p):
+        h = hashlib.sha256()
+        with open(p, "rb") as f:
+            for b in iter(lambda: f.read(1 << 20), b""):
+                h.update(b)
+        return h.hexdigest()
+
+    hkey = hashlib.sha256()
+    hkey.update(sha_file(cc).encode())
+    hkey.update(sha_file(vm).encode())
+    hkey.update("\0".join(DEFS + LIBS).encode())
+    for name in sorted(FILES):
+        hkey.update(name.encode())
+        hkey.update(FILES[name].encode())
+    key = hkey.hexdigest()[:20]
+    os.makedirs(CACHE, exist_ok=True)
+    art = os.path.join(CACHE, "mini-" + key + ".trv")
+    lock = art + ".lock"
+    if os.path.exists(art) and not args.no_cache:
+        shutil.copyfile(art, out)
+        h1 = h2 = sha(out)
+        r1 = r2 = None
+    else:
+        with open(lock, "w") as lf:
+            fcntl.flock(lf, fcntl.LOCK_EX)
+            if os.path.exists(art) and not args.no_cache:
+                shutil.copyfile(art, out)
+                h1 = h2 = sha(out)
+                r1 = r2 = None
+            else:
+                r1 = run(cmd)
+                if r1.returncode != 0 or not os.path.exists(out):
+                    print("mini compile FAIL")
+                    print((r1.stdout or "") + (r1.stderr or "")[-1000:])
+                    return 1
+                h1 = sha(out)
+                r2 = run(cmd)
+                if r2.returncode != 0 or not os.path.exists(out):
+                    print("mini recompile FAIL")
+                    print((r2.stdout or "") + (r2.stderr or "")[-1000:])
+                    return 1
+                h2 = sha(out)
+                shutil.copyfile(out, art + ".tmp")
+                os.replace(art + ".tmp", art)
     if h1 != h2:
         print(f"mini determinism FAIL: {h1} != {h2}")
         return 1

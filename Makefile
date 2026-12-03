@@ -9,10 +9,10 @@ BUILD := ./build_selfhost.sh
 VM ?= vm/bin/trirv_vm
 FASTVM ?= tmp/probe/trirv_vm_fast
 VM_DEBUG ?= tmp/probe/trirv_vm_dbg
-SEED ?= tmp/probe/nc_v11.trv
-STAGE1 ?= tmp/probe/stage1p.trv
-STAGE2 ?= tmp/probe/stage2p.trv
-STAGE3 ?= tmp/probe/stage3p.trv
+SEED ?= tmp/probe/nc_v23.trv
+STAGE1 ?= tmp/probe/stage1x.trv
+STAGE2 ?= tmp/probe/stage2x.trv
+STAGE3 ?= tmp/probe/stage3x.trv
 
 .PHONY: help manifest-check check smoke stage1 stage2 stage3 compare12 fixedpoint watch gate vm-debug native-selfhost native-selfhost-clean
 

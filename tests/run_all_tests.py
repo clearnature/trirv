@@ -164,6 +164,7 @@ SUITES = [
     ("trirv_tcc_hermetic.py",     "L1′ 产物 hermetic 双构建",   False, None),
     ("trirv_tcc_multi_tu.py",     "tri-tcc TRVOBJ 多 TU 链接 21 项", False, None),
     ("trirv_guest_float_const.py", "guest TF45 大常量回归",      True, None),
+    ("trirv_mini_selfhost.py",    "Mini-Selfhost 多TU/浮点 43s",  True, None),
     ("trirv_tcc_cpp_fuzz.py",     "tcc C++ 语料变异模糊 40 例", True, None),
     ("trirv_tri_musl_e2e.py",     "musl→tri-tcc 多TU 3 组 30 断言", False, None),
     ("trirv_difftest_tcc.py",     "双工具链差分 22 组四路一致", False, None),
