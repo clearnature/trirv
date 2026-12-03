@@ -9,12 +9,13 @@ BUILD := ./build_selfhost.sh
 VM ?= vm/bin/trirv_vm
 FASTVM ?= tmp/probe/trirv_vm_fast
 VM_DEBUG ?= tmp/probe/trirv_vm_dbg
-SEED ?= tmp/probe/nc_v23.trv
-STAGE1 ?= tmp/probe/stage1x.trv
-STAGE2 ?= tmp/probe/stage2x.trv
-STAGE3 ?= tmp/probe/stage3x.trv
+SEED ?= tmp/probe/nc_v24.trv
+STAGE1 ?= tmp/probe/stage1y.trv
+STAGE2 ?= tmp/probe/stage2y.trv
+STAGE3 ?= tmp/probe/stage3y.trv
+PARALLEL_OUT ?= tmp/probe/parallel.trv
 
-.PHONY: help manifest-check check smoke stage1 stage2 stage3 compare12 fixedpoint watch gate vm-debug native-selfhost native-selfhost-clean
+.PHONY: help manifest-check check smoke stage1 stage2 stage3 compare12 fixedpoint parallel watch gate vm-debug native-selfhost native-selfhost-clean
 
 help:
 	@echo "make manifest-check   validate tools/selfhost_manifest.json + source paths"
@@ -25,6 +26,7 @@ help:
 	@echo "make stage3           STAGE2 -> STAGE3"
 	@echo "make compare12        STAGE1 vs STAGE2 segment diff"
 	@echo "make fixedpoint       STAGE2 vs STAGE3 byte compare"
+	@echo "make parallel         SEED -> PARALLEL_OUT（17 TU 并行 TRVOBJ 链接）"
 	@echo "make watch PID=...    live per-file progress watcher"
 	@echo "make vm-debug         build VM with guest breakpoints (tmp/probe/trirv_vm_dbg)"
 	@echo "make native-selfhost  TinyCC mob native ARM64 3-stage bootstrap"
@@ -56,6 +58,9 @@ compare12:
 
 fixedpoint: stage3
 	@$(BUILD) --compare $(STAGE2) $(STAGE3) --compiler $(SEED) --vm $(FASTVM)
+
+parallel:
+	@$(BUILD) --parallel --compiler $(SEED) --out $(PARALLEL_OUT) --vm $(FASTVM)
 
 watch:
 	@test -n "$(PID)" || { echo "usage: make watch PID=<vm-pid>"; exit 2; }

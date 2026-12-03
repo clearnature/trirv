@@ -40,12 +40,36 @@
       "cc/trirv_libc.c",
       "cpp/c/port_tcc/syscall_shim.c"
     ],
+    "parallel": {
+      "jobs": 8,
+      "flags_remove": ["-DONE_SOURCE=1"],
+      "flags_add": ["-DONE_SOURCE=0", "-fno-common"],
+      "sources": [
+        "tinycc/tcc.c",
+        "tinycc/libtcc.c",
+        "tinycc/tccpp.c",
+        "tinycc/tccgen.c",
+        "tinycc/tccdbg.c",
+        "tinycc/tccasm.c",
+        "tinycc/tccelf.c",
+        "tinycc/tccrun.c",
+        "tinycc/tri-gen.c",
+        "tinycc/tri-link.c",
+        "cc/trirv_bin.c",
+        "cc/trirv_guest_math.c",
+        "cc/trirv_mem_bytes.c",
+        "cpp/c/port/tri_port_rt.c",
+        "cc/trirv_musl.c",
+        "cc/trirv_libc.c",
+        "cpp/c/port_tcc/syscall_shim.c"
+      ]
+    },
     "seed_build": {
       "host_compiler": "tinycc/trirv-tcc",
-      "output": "tmp/probe/nc_v23.trv",
-      "name": "nc_v23",
-      "size": 740285,
-      "sha256": "8f6d3ad158d55349aee2ac48b9032f072257538643a6e8aaf8f4b08102b507dd",
+      "output": "tmp/probe/nc_v24.trv",
+      "name": "nc_v24",
+      "size": 740383,
+      "sha256": "1edc1d09d660b242221894b20561cd29234f80a20ed28cfb586956328b0f3951",
       "env": {
         "TRV_BINARY_INT": "1"
       },
@@ -81,6 +105,13 @@
       "built_by": "host tri-tcc + guest TF45 raw 9-tryte Horner fix",
       "size": 712832,
       "sha256": "eac16d72ac6cf3f2c1b9f4fed195aba48c445a508cf20d38ec77fb0a48ac6d02"
+    },
+    {
+      "name": "nc_v24",
+      "kind": "seed",
+      "built_by": "host tri-tcc + P2 split declarations/linker builtin",
+      "size": 740383,
+      "sha256": "1edc1d09d660b242221894b20561cd29234f80a20ed28cfb586956328b0f3951"
     },
     {
       "name": "nc_v23",
@@ -143,6 +174,34 @@
         "abi": {"a9": 45, "a12": 78, "sret": 34, "va10": 55},
         "deterministic_corpus": ["farith", "flits"]
       }
+    },
+    {
+      "name": "parallel1",
+      "kind": "guest",
+      "built_by": "17 TU parallel compile + guest linker (split compiler)",
+      "size": 815148,
+      "sha256": "dedc20b66ccb990f70303d5deb316e1960a4b025e1bbf723cafc8b8442e7c111",
+      "status": "fixed-point",
+      "note": "one；与 split_fixed 同 SHA"
+    },
+    {
+      "name": "parallel2",
+      "kind": "guest",
+      "built_by": "parallel1",
+      "size": 815148,
+      "sha256": "dedc20b66ccb990f70303d5deb316e1960a4b025e1bbf723cafc8b8442e7c111",
+      "status": "fixed-point",
+      "seconds": 1233.4,
+      "note": "17 TU 并行，jobs=8；单 TU 基线 34.9min"
+    },
+    {
+      "name": "parallel3",
+      "kind": "guest",
+      "built_by": "parallel2",
+      "size": 815148,
+      "sha256": "dedc20b66ccb990f70303d5deb316e1960a4b025e1bbf723cafc8b8442e7c111",
+      "status": "fixed-point",
+      "seconds": 1262.6
     },
     {
       "name": "stage1w",
@@ -336,6 +395,11 @@
       "stage2x",
       "stage3x"
     ],
+    "p2_parallel_fixed_point": [
+      "parallel1",
+      "parallel2",
+      "parallel3"
+    ],
     "diagnostic_pairs": [
       [
         "nc_v10",
@@ -488,7 +552,17 @@
       "stage1x": {"steps": 379570176120, "seconds": 2274.7, "mips": 166.86},
       "stage2x": {"steps": 379570176120, "seconds": 2225.2, "mips": 170.58},
       "sha256": "25d5bc1cae0ce33c6c1161192f5ab779507e4cdeda633ce383b6124b7d7753ee",
-      "stage3x": {"steps": 379570176120, "seconds": 2162.4, "mips": 175.53}
+      "stage3x": {"steps": 379570176120, "seconds": 2162.4, "mips": 175.53},
+      "parallel": {
+        "sources": 17,
+        "jobs": 8,
+        "sha256": "dedc20b66ccb990f70303d5deb316e1960a4b025e1bbf723cafc8b8442e7c111",
+        "size": 815148,
+        "seconds": [1233.4, 1262.6],
+        "single_tu_seconds": 2093.6,
+        "speedup_vs_single": 1.70,
+        "fixed_point": "parallel1 ≡ parallel2 ≡ parallel3"
+      }
     },
     "init_determinism": {
       "host_zero_vs_pattern": "nc_v11 equal, 5/5 runs",

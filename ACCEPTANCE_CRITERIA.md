@@ -154,6 +154,11 @@ TriRV C 工具链与 guest 运行时。
   exit 8/42；stage1x 并行编 main/util/bin 三对象后链接 exit 42。
   nc_v23→stage1x≡stage2x≡stage3x 已锁（740,285 B / 25d5bc1c… /
   379,570,176,120 steps；stage3x 2162.4s/175.53 MIPS）；P2 固定点闭环。
+- **P2 并行多 TU（2026-12-03）**：`make parallel`（17 TU/jobs=8，
+  `-DONE_SOURCE=0 -fno-common`）产出 `parallel.trv` 815,148 B /
+  `dedc20b6…`；`parallel1≡parallel2≡parallel3`，单代墙钟 1233–1270s
+  （单 TU stage2x 2093.6s，约 1.70×）。瓶颈=tccgen 单 TU + 链接器
+  O(n²) 符号查表；不是进程数。
 - **全量门禁（2026-12-03，冷缓存）**：136 套，135 PASS / 1 XFAIL /
   0 FAIL / 0 TIMEOUT，409.8s（`TRV_ORACLE_CACHE=0 TRV_FLOAT_CACHE=0`）。
   XFAIL 仍为既有 T6b 快速探针（不跑全量自编译），不是新失败。
@@ -164,8 +169,9 @@ TriRV C 工具链与 guest 运行时。
   其余第三方语料/双跑目录证据未全量归档。
 - 域 2：第三方 C89/C99/C11/C23 目标集语料未引入；三向差分未全量建立。
 - 域 3：`setjmp/va_list/malloc/qsort/深层 include` 压力矩阵未系统化。
-- 域 4：TRVOBJ `-c`/多对象链接 + X 链三代固定点已打通；
-  并行编译已手工验证，尚未固化进 canonical build 脚本，域 4 仍有治理尾项。
+- 域 4：TRVOBJ `-c`/多对象链接 + X 链三代固定点 + `make parallel`
+  17 TU 并行链（parallel1≡2≡3）已打通；域 4 的 ELF ET_REL 兼容层
+  仍列为外围扩展。
 - 域 5：`TRV_AUDIT_CANONICAL` 未实现；`trirv_native` 属性未实现。
 - 域 6：`LDBL_MANT_DIG` 守卫未合入（固定点后）。
 - 域 7：Mini-Selfhost 已入册（冷 37.6s/热 0.05s，多 TU+浮点+va）；

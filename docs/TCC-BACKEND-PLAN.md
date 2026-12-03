@@ -838,3 +838,33 @@ stage1x 已实测自产 main/a/bin 三 `.trvo` 后链接 exit 42，并完成
 main/util/bin 三对象并行编译→链接 exit 42。P2 功能/固定点闭环；
 剩余为把并行构建接进 `build_selfhost.sh`（收益受 tcc.c≈39% 单 TU 约束）。
 
+### 9.8 P2 并行多 TU 自举（2026-12-03）
+
+`build_selfhost.sh --parallel [--jobs N]` / `make parallel`：
+
+- 按 manifest `build.parallel.sources` 拆分 **17 个 TU**：
+  `tcc.c/libtcc.c/tccpp.c/tccgen.c/tccdbg.c/tccasm.c/tccelf.c/tccrun.c/
+  tri-gen.c/tri-link.c` + 7 个运行库；
+- flags 去掉 `-DONE_SOURCE=1`，加 `-DONE_SOURCE=0 -fno-common`；
+- 每 TU `trirv-tcc -c -o obj.trvo`，最多 `jobs` 个并发；
+- 全部 `.trvo` 由同一个 guest linker 合并（14 槽前置块、段布局、符号解析、
+  补丁回填），链接器补上 `__tri_syscall` 内建解析。
+
+修复的拆分问题：`tri-isa.h` 在 `ONE_SOURCE=0` 下只给 `extern`
+声明，`TRI_PATCHES/NTP/tri_text_*` 定义落在 `tri-gen.c`；链接器
+`ld_resolve` 与 `tri_sym_final` 同口径解析 `__tri_syscall`。
+
+实测（Apple M2，jobs=8）：
+
+| 代 | 方式 | 大小 | SHA256 | 墙钟 |
+|---|---|---:|---|---:|
+| parallel1 | 17 TU 并行 + guest link | 815,148 B | `dedc20b6…` | — |
+| parallel2 | parallel1 自编译 | 815,148 B | `dedc20b6…` | 1233.4s |
+| parallel3 | parallel2 自编译 | 815,148 B | `dedc20b6…` | 1262.6s |
+
+`parallel1 ≡ parallel2 ≡ parallel3`；smoke 6/6（`split_fixed`/one 同 SHA）。
+相比单 TU `stage2x` 2093.6s，**1.70× 墙钟收益**（20.6min vs 34.9min）。
+`user` CPU 时间约 3194s，8 核并行度约 2.6×；瓶颈是 `tccgen.c` 单 TU
+（约 10+ 分钟）和链接器 O(n²) 符号查表（约 2 分钟），不是进程数。
+`make parallel` 使用当前 seed `nc_v24`；`PARALLEL_OUT` 可覆盖输出。
+

@@ -381,5 +381,13 @@ TRVE
 链接器：14 槽前置块 + 对象 text；rodata/data/bss 按 9 tryte 对齐；
 全局强符号重复/未定义报错；local 按对象 id 解析（同名 static 不串）。
 已验证 host 21 项套件；guest（nc_v23/stage1x）三 TU 含 binint 运行库
-exit 8/42。**P2 固定点链（nc_v23→stage1x→stage2x）进行中**。
+exit 8/42。**P2 固定点链（nc_v23→stage1x→stage2x）已锁（25d5bc1c…）。**
+
+并行路径（2026-12-03）：`build_selfhost.sh --parallel --jobs 8` 将
+17 个 TU（10 编译器 + 7 运行库）分别产出 `.trvo` 后统一链接；
+`parallel1 ≡ parallel2 ≡ parallel3`（815,148 B / `dedc20b6…`），
+单代墙钟 1233–1263s（单 TU 2093.6s，约 1.70×）。
+`make parallel`（seed `nc_v24`）实测 1269.97s，产物同为 `dedc20b6…`；
+并行入口已固化。
+
 
