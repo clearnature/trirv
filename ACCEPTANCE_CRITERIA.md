@@ -161,7 +161,7 @@ TriRV C 工具链与 guest 运行时。
   O(n²) 符号查表；不是进程数。精确 host seed `nc_v25`（842d…）
   编译的 p1 仍为 `dedc20b6…`，guest 产物不变。
 - **全量门禁（2026-12-03 最终）**：139 套，139 PASS / 0 XFAIL / 0 FAIL /
-  0 TIMEOUT；冷缓存 442.8s / 热 150.3s（含 host TF45 精确 40 例 + 代数 anchors +
+  0 TIMEOUT；冷缓存 449.7s / 热 150.3s（含 host TF45 精确 40 例 + 代数 anchors +
   c-testsuite 195+25 分类）。T6b 快速探针已 PASS（全量链 SHA 归档）。
 
 未达标（Release Blocker）：
