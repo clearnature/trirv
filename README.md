@@ -272,8 +272,9 @@ $ ./trirv_vm /tmp/t.trv
    `a0` 传地址、`return` 逐字拷入。每个 sret 调用点各占一块独立缓冲，`f(g(),h())`
    不会互相覆盖。验证：`byvalue` 17/17、`stackargs` 11/11，**两者都在
    `TRV_CC_STRICT=1` 下通过**（此前是 9/11 与整套失败）。
-   > ⚠️ **验证陷阱仍在**：默认模式下 e2e 全绿，可能是因为失败用例悄悄回退到 Python
-   > 后端。考核 C 后端必须加 `TRV_CC_STRICT=1`，`run_all_tests.py` 已默认带上。
+   > **2026-12-04 起默认 strict**：`trirv_cc_backend` 未设置 `TRV_CC_STRICT`
+   > 时 C 后端失败直接报错；只有 `TRV_CC_STRICT=0`（或 `TRV_CC=py`）才走
+   > Python 参考实现。strict 覆盖率快照见 `docs/P2-STRICT-COVERAGE.md`。
 2. ~~**二进制位运算 / 移位只在 C 后端**~~ —— **2026-11-22 本征化**：C 方言拍板
    三值本征（不模拟 ISO C 二进制语义，方案 A 适配层退役）——`& | ^ ~ << >>` 在
    **C 后端（`trirv_cc.c`）与 Python 参考后端（`trirv_cc.py`）都直发**本征指令

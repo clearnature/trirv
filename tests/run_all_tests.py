@@ -341,7 +341,7 @@ def run_one(script, name, known_gap, strict, timeout, fuzz_seed="0"):
     if strict:
         env["TRV_CC_STRICT"] = "1"
     else:
-        env.pop("TRV_CC_STRICT", None)
+        env["TRV_CC_STRICT"] = "0"   # --no-strict 是显式回退开关；默认 strict
     # fuzz 套件种子透传（ADR-29）：脚本读 argv[1]=seed；默认 0 可复现
     cmd = [PY, path]
     if fuzz_seed and script in ("trirv_fuzz.py", "trirv_fuzz_mem.py", "trirv_fuzz_csr.py"):

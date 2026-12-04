@@ -98,11 +98,12 @@ def _log(backend, src, reason=None):
 def compile_c(src):
     """把 C 源码编译为 TriRV 程序。
 
-    默认路径：C 编译器（trirv_cc）。若 C 编译器对该源不支持（语法/特性缺失），
-    按以下策略处理：
-      TRV_CC_STRICT=1 -> 直接抛错（用于验证 C 后端覆盖率时抓缺口）
-      否则            -> 回退到 Python 参考实现，并在 stderr 提示一次原因
-    回退不是长期方案：C 后端每补齐一项特性，回退次数就减一（见 CC_覆盖率.md）。
+    默认路径：C 编译器（trirv_cc），且**默认 strict**：C 后端拒绝该源时
+    直接抛错，不再静默回退。Python 仅作显式参考实现：
+      TRV_CC=py        -> 直接走 Python（差分/对照）
+      TRV_CC_STRICT=0  -> 允许回退 Python（仅调试/覆盖率对照，stderr 提示
+                        一次原因并写 TRV_CC_LOG）
+    其它/未设置       -> strict（默认，P2 主路线）
     """
     global LAST_BACKEND, FALLBACK_REASONS
     mode = os.environ.get("TRV_CC", "c").lower()
@@ -117,7 +118,9 @@ def compile_c(src):
         _log("c", src)
         return result
     except Exception as e:                       # noqa: BLE001 - 回退需捕获全部编译失败
-        if os.environ.get("TRV_CC_STRICT") or mode == "strict":
+        strict_env = os.environ.get("TRV_CC_STRICT")
+        strict = mode == "strict" or not (strict_env == "0")
+        if strict:
             _log("py", src, reason=str(e).strip().splitlines()[-1:])
             raise
         reason = str(e).strip().splitlines()

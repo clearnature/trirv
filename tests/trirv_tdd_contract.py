@@ -277,24 +277,32 @@ def section_backend_strict():
     except Exception as e:
         check("struct 按值传参在 C 后端可编译", False, f"仍抛错：{str(e)[:70]}")
 
-    # 5.2 回退机制本身：把 _compile_c 打成必失败，验证两种模式下的行为差异。
+    # 5.2 回退机制本身：把 _compile_c 打成必失败，验证默认/显式开关。
     #     不依赖"某个构造恰好不被支持"，机制变化才不会被误判。
     real = cc._compile_c
     cc._compile_c = lambda s: (_ for _ in ()).throw(ValueError("boom(注入的失败)"))
     try:
+        os.environ.pop("TRV_CC_STRICT", None)
+        try:
+            cc.compile_c(src)
+            check("默认 strict：后端失败必须抛错", False, "却静默回退成功")
+        except Exception:
+            check("默认 strict：后端失败必须抛错", True)
+
+        os.environ["TRV_CC_STRICT"] = "0"
+        try:
+            cc.compile_c(src)
+            check("STRICT=0 时回退 Python 且记录后端", cc.LAST_BACKEND == "py",
+                  f"实际后端 {cc.LAST_BACKEND}")
+        finally:
+            pass
+
+        os.environ["TRV_CC_STRICT"] = "1"
         try:
             cc.compile_c(src)
             check("STRICT=1 时后端失败必须抛错", False, "却静默回退成功")
         except Exception:
             check("STRICT=1 时后端失败必须抛错", True)
-
-        os.environ.pop("TRV_CC_STRICT", None)
-        try:
-            cc.compile_c(src)
-            check("非 STRICT 时回退 Python 且记录后端", cc.LAST_BACKEND == "py",
-                  f"实际后端 {cc.LAST_BACKEND}")
-        finally:
-            pass
     finally:
         cc._compile_c = real
         if old is None:

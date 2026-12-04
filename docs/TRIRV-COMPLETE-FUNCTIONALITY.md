@@ -131,9 +131,20 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
   cc 双编译器回审 43/43。
 
 ### P2
-- P2.1 `TRV_CC_STRICT` 默认；Python fallback 仅日志。
+- P2.1 `TRV_CC_STRICT` 默认；Python fallback 仅显式请求。
 - P2.2 现有 e2e/差分/ABI 全绿；覆盖率清单归档。
 - P2.3 主路线文档与 tri-tcc 角色切换。
+
+执行记录（2026-12-04）：
+- P2.1 已落地：`trirv_cc_backend` 未设置 `TRV_CC_STRICT` 时默认 strict；
+  `TRV_CC_STRICT=0` 才允许回退 Python（stderr 一次 + `TRV_CC_LOG`）；
+  `TRV_CC=py` 仍是显式参考实现。`run_all_tests --no-strict` 显式写 0；
+  TDD §5.2 锁定“未设置→抛错 / =0→回退 / =1→抛错”三态。
+- P2.2 已归档：`docs/P2-STRICT-COVERAGE.md`；全量 strict 152/152
+  PASS（80.1s），后端日志 1025 次编译 = 1011 C + 14 显式负例/注入
+  失败，strict 正例零回退。
+- P2.3 已切换：`trirv_cc` C 后端=主路线；tri-tcc=第二列/ABI 与
+  ELF/VLA/_BitInt 参考；Python 编译器=差分/对照参考，仅显式启用。
 
 ### P3–P7
 按第 4 节顺序；每个特性先写 RED 测试，再实现，再双前端差分。

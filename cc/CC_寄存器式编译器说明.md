@@ -18,13 +18,14 @@ Python 版保留为**参考实现**（语义基准、差分测试、未实现特
 
 ```
 C 源码 ──> trirv_cc_backend.compile_c()
-              ├─ 默认：trirv_cc（C，进程级隔离，子进程调用）
-              └─ 回退：trirv_cc.py（仅当 C 编译器显式拒绝该源）
+              ├─ 默认：trirv_cc（C，strict——拒绝即报错，不回退）
+              ├─ TRV_CC_STRICT=0：允许回退 trirv_cc.py（仅对照/覆盖率）
+              └─ TRV_CC=py：强制 Python 参考实现
 ```
 
-- 回退不是静默的：stderr 打印一行原因，`TRV_CC_LOG=<file>` 可逐例记录走的是哪个后端。
-- `TRV_CC=py` 强制 Python 后端（对照实验）；`TRV_CC_STRICT=1` 禁止回退（用于测量 C 覆盖率、暴露缺口）。
-- 测试套件（`trirv_*_e2e.py`、difftest、bench）全部改走 `trirv_cc_backend`，默认即 C。
+- 默认 strict；回退不是静默的：stderr 打印一行原因，`TRV_CC_LOG=<file>` 可逐例记录后端。
+- `TRV_CC=py` 强制 Python 后端（对照实验）；`TRV_CC_STRICT=0` 是唯一回退开关。
+- 测试套件（`trirv_*_e2e.py`、difftest、bench）全部改走 `trirv_cc_backend`，默认即 C 且 strict。
 
 ## 核心设计
 
@@ -148,22 +149,18 @@ C 源码 ──> trirv_cc_backend.compile_c()
 | `s = s + i` | 6.2 ms | 6.2 ms | 已是下限，没有可替换的贵指令 |
 | `s = s + i*3` | 21.2 ms | 7.9 ms | 乘法展开 + 常量缓存 |
 
-## 覆盖率（`TRV_CC_LOG` 统计，11 套 e2e 共 148 次编译）
+## 覆盖率（2026-12-04 strict 快照）
 
-| 后端 | 次数 | 说明 |
-|---|---:|---|
-| C（trirv_cc） | 130 | 88% |
-| Python 回退 | 18 | 全部因 struct 按值传参/返回 |
-
-逐套件：cc / array / ptr / struct / malloc / multiarray / syscall / fmt / vararg / stackargs 全部 100% 走 C；
-byvalue 中"按值传参与 sret 返回"的 14 例仍走 Python。
+全量 strict 门禁 152/152 PASS；`TRV_CC_LOG` 记录 1025 次后端编译：
+**1011 次 C**、14 次 Python（全部为显式负例/注入失败，不是静默回退）。
+完整清单与复现命令见 `docs/P2-STRICT-COVERAGE.md`。
 
 ## 正确性验证
 
 - ISA 完整性 73/73、difftest 11/11（C 与 Python 编译器 exit code 逐例一致）、mdiff 700/700
 - 11 套 e2e 全绿：cc 14/14、array 11/11、ptr 10/10、struct 10/10、malloc 16/16、
   multiarray 15/15、syscall 18/18、fmt 15/15、vararg 12/12、stackargs 11/11、byvalue 17/17
-- `TRV_CC_STRICT=1` 下除 struct 按值外全部通过（即：C 路径本身是正确实现，不是靠回退遮丑）
+- 默认 strict 下 152/152 全绿（struct 按值/返回已实现；C 路径本身是正确实现，不靠回退遮丑）
 
 ## 用法
 
@@ -174,15 +171,15 @@ clang -O2 -o trirv_cc trirv_cc.c                    # 构建
 TRV_DUMP_ASM=1 ./trirv_cc ...                       # 汇编打到 stderr
 TRV_DUMP_LOC=1 ./trirv_cc ...                       # 打印局部变量分配（调试用）
 TRV_CC=py python3 <test>.py                         # 强制 Python 后端对照
-TRV_CC_STRICT=1 python3 <test>.py                   # 禁止回退，测 C 覆盖率
+TRV_CC_STRICT=0 python3 <test>.py                   # 显式允许回退（默认 strict）
 python3 bench_cc_backend.py                         # 复现本节所有数字
 ```
 
-## 剩余工作（唯一已知缺口）
+## 剩余工作
 
-1. **struct 按值传参 / 按值返回（sret）**：需要调用方分配返回缓冲、被调方把 a0 当隐藏指针。
-   工作量约 100 行，不影响已覆盖的 88%。
-2. 大栈帧（>7-trit 偏移）与超深嵌套表达式目前选择显式拒绝，也可用多寄存器分段修正。
+strict 主路线无已知 C 后端回退缺口。语言面可选特性（VLA、`_Complex`、
+位域、`_BitInt`、外部 GNU ELF 互操作）按 `docs/TRIRV-COMPLETE-FUNCTIONALITY.md`
+P3–P8 与 ADR-43 的纯三进制边界单列，不计入 P2 strict 缺口。
 
 ## 定位
 
