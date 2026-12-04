@@ -81,6 +81,12 @@
 | `.trvo` TRVOBJ v2 | 支持 | — | 自举/并行链原生可重定位格式 |
 | ELF64 ET_REL | 支持 `.o` writer + 本链接器 reader/linker | — | 内部闭环；external GNU 互操作未注册 |
 | ELF64 ET_EXEC / loader | 无 | — | VM 只加载 TRV1/TRV2；`.elf` 仍是 ET_REL 检查镜像 |
+| 缺失 `#include` | 报错 | **硬报错** `file:line: fatal error`（2026-12-04） | `trirv_cc_include.py` 14 项 |
+| `volatile` | 支持 | **支持**（Type ADT quals，访存不合并） | `trirv_cc_honest_reject.py` |
+| `#pragma pack` / `packed` | `packed` 属性待补拒绝 | **拒绝** | 二进制布局语义；tri-tcc 侧改动需重跑固定点链 |
+| 浮点字面量 `0.5`/`1e-3` | 支持 | **未支持**（解析期诚实拒绝） | C++ 前端浮点透传的前置条件 |
+| 全局静态初值常量折叠 | 支持 | **支持**（地址常量/三元/比较） | `trirv_cc_static_init.py` 53 项 |
+| 变参调用 | 支持 | **支持**（TRVO 带变参标志；实参个数检查；函数指针调用布置参数块） | `trirv_cc_varargs.py` 16 项 |
 
 > 纯三进制主线（ADR-43）：位域、`_BitInt`、外部 GNU ELF 属于可选
 > 二进制兼容分支，不作为 trirv_cc 主线的发布阻塞项；原生大整数用
@@ -134,3 +140,7 @@
   `2867bd60…`（p1 首代桥接 `a33b5093…`）。
 - 仍未支持：tri-tcc 位域/`_Complex`/`_BitInt(N>64)`；trirv_cc
   `_BitInt`/VLA/位域/`_Complex`；外部 GNU ELF loader/ld 互操作。
+- 2026-12-05 更新：门禁 **161/161 PASS**（291.4s；L3 stage2 固定点纳入
+  默认口径）。trirv_cc 第一批补齐与两例自举根因见
+  `TRIRV-COMPLETE-FUNCTIONALITY.md` P9 执行记录；stage1 自编译堆峰值
+  76.1%（38,271,519/50,266,112 tryte，AST/token 释放前为 99.86%+溢出）。

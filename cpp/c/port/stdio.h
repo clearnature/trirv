@@ -24,6 +24,7 @@ int fputc(int c, FILE *f);
 int fputs(const char *s, FILE *f);
 int puts(const char *s);
 int snprintf(char *buf, int n, const char *fmt, ...);
+int sprintf(char *buf, const char *fmt, ...);
 int vsnprintf(char *buf, int n, const char *fmt, va_list ap);
 int vfprintf(FILE *f, const char *fmt, va_list ap);
 int remove(const char *path);

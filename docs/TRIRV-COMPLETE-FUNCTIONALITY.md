@@ -212,6 +212,46 @@ P8 执行记录（2026-12-04，`docs/P8-AUDIT.md`）：
   honest_reject 2 / libc_gap 10 / host_abi 5），libc_gap 清单入档；
   musl/busybox 48、crt 29、real musl 11、guest ABI 11 全绿。
 
+### P9 trirv_cc 主线补齐（第一批，2026-12-04/05）
+目标：不改并行自举固定点的前提下补齐主线 C 编译面。每项都有契约套件，
+全量门禁 161/161（291.4s）；L3 的 stage2 固定点纳入门禁默认口径
+（`TRV_L3_STAGE2=0` 关闭）。
+
+- 缺失 `#include` 硬报错 `file:line: fatal error: 'x.h' file not found`
+  （`trirv_cc_include.py` 14 项）。
+- `volatile` 解析入 Type ADT `quals`，访问不被寄存器缓存合并
+  （`trirv_cc_honest_reject.py` 17 项，含 `#pragma pack` /
+  `__attribute__((packed))` 诚实拒绝）。
+- 静态初值常量折叠（地址常量/三元/逐 trit 位运算/比较，宿主与 guest
+  逐值一致只用 `+ - * / %`；函数地址作数据初值、读非常量对象=诚实拒绝）
+  （`trirv_cc_static_init.py` 53 项）。
+- 变参调用根修（`trirv_cc_varargs.py` 16 项）：TRVO `FUNC name nparams v`
+  带变参标志；原型登记形参数；已知签名非变参函数的实参个数检查；
+  间接/函数指针调用一律布置参数块。背景见下「自举相关根因」。
+- 两例静默错码根修：数组退化指针算术（`*(a+i)` 基址被乘积冲掉；
+  `trirv_cc_ptr_arith.py` 31 项）、最内层作用域名字解析（外层后声明的
+  同名量抢走内层引用；`trirv_cc_scope.py` 14 项）。
+- TRV2 符号地址展开记录：旧驱动 TRV2 路径汇编两次，长分支弛豫令布局
+  错位后函数地址展开静默错编（HEAD 实测 func/长函数×1、×2 两例 exit
+  20/154，期望 77；`trirv_cc_trv2_sym.py` 12 项）。
+- `cc/trirv_type.c` 限定符集合改进制中立（除法取位，不用 `& |`）。
+- 自举容量根修：AST 在 gen+未定义引用扫描后释放、token 数组与预处理
+  文本在语法分析后释放。stage1 自编译堆峰值 50,198,301/50,266,112
+  （99.86%，末段大分配失败后 NULL 写砸穿低地址区：栈帧被毁、VM 以
+  exit 0 停机且无产物）→ **38,271,519（76.1%）**。guest libc `malloc`
+  堆耗尽改为 `write(2, …)` + exit 134（`trirv_musl_e2e.py` 51 项）。
+- L3 新增 stage1/stage2 电池各 19 例（聚合初值/字符数组/指针数组/
+  函数指针/局部变参/导入变参未给原型），产物与宿主逐字节一致。
+
+自举相关根因（两个独立缺陷，勿混为一谈）：
+1. **变参原型缺陷**（HEAD 的 stage1 在电池上 9/16 失败的直接根因）：
+   `fn_is_variadic()` 只认本单元见过的原型，导入函数不带变参标志，
+   `cpp/c/port/stdio.h` 又缺 `sprintf` 声明——调用既不报错也不布置
+   t6 参数块，被调方读到垃圾。`type_to_string` 经 `sprintf` 产出乱码
+   类型名，表现为聚合初值被拒/错编。
+2. **TRV2 符号记录缺陷**：独立的静默错编（见上），不是 stage1 乱码的
+   根因；二者同日修复，归属以本节为准。
+
 ## 6. 硬红线
 
 1. 不把 `_BitInt` 映射到 `_TritInt`；不把 `bignum_tri` 冒充 `_BinBig`。

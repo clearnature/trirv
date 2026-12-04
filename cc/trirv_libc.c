@@ -67,7 +67,14 @@ int* malloc(int n) {
     }
     baddr = brk(0);                  /* 查询当前堆顶 */
     total = baddr + need * 9;
-    if (brk(total) != total) return 0;  /* 扩展失败 */
+    if (brk(total) != total) {      /* 扩展失败 */
+        /* 2026-12-05：堆耗尽诚实失败。旧行为返回 0，而调用方（编译器）普遍
+           不检查——NULL 写会砸穿零页/全局/栈底，表现为静默损坏（L3 stage2
+           实测：main 栈帧被毁后 VM 以 exit 0 停机且无产物）。134 = 128+SIGABRT。
+           write/exit 在两列编译器里都是 syscall 直连（tri-tcc 经 syscall_shim）。 */
+        write(2, "[trirv libc] out of memory\n", 27);
+        exit(134);
+    }
     cur = baddr;
     *cur = need;
     *(cur + 1) = 0;

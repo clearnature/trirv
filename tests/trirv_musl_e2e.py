@@ -22,6 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CVM = os.environ.get("TRIRV_VM_BIN", os.path.join(HERE, "..", "vm", "bin", "trirv_vm"))
 CRT = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/trirv_crt.c")).read()
 MUSL = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/trirv_musl.c")).read()
+LIBC = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/trirv_libc.c")).read()
 BB = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/trirv_busybox.c")).read()
 
 passed = 0
@@ -174,6 +175,42 @@ if os.path.exists(CVM):
     os.unlink(tf)
 else:
     print(f"[SKIP] C VM 不存在: {CVM}")
+
+# ================ 7. guest libc 堆耗尽必须诚实失败（2026-12-05） ================
+# 旧 malloc 在 brk 扩展失败时返回 0，而调用方普遍不检查——NULL 写砸穿零页/
+# 全局/栈底，表现为静默损坏（L3 stage2 实测：栈帧被毁、VM 以 exit 0 停机且无产物）。
+# 现在：write(2, …) 报错 + exit 134（128+SIGABRT），PyVM 与 C VM 一致。
+OOM_SRC = CRT + "\n" + LIBC + """
+int main(){
+    int i = 0;
+    while (i < 1000) { int *p = malloc(1000000); if (p == 0) return 7; i = i + 1; }
+    return 9;
+}
+"""
+try:
+    got, _ = run_py(OOM_SRC, max_steps=2000000)
+    check("libc/堆耗尽 PyVM exit 134", got, 134)
+    if os.path.exists(CVM):
+        cf = tempfile.mktemp(suffix=".c")
+        tf = tempfile.mktemp(suffix=".trv")
+        with open(cf, "w") as f:
+            f.write(OOM_SRC)
+        r = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/tools/export_trv.py"), cf, tf],
+                           capture_output=True, text=True)
+        if r.returncode == 0:
+            v = subprocess.run([CVM, "-m", "2000000", tf], capture_output=True, text=True)
+            errs = [l for l in v.stderr.split() if l.startswith("exit=")]
+            cex = int(errs[0].split("=")[1]) & 0xff if errs else -1
+            check("libc/堆耗尽 CVM exit 134", cex, 134)
+            # VM 把 guest 的 fd 1/2 写入同一输出缓冲，经宿主 stdout 落盘
+            check("libc/堆耗尽报错文本", "[trirv libc] out of memory" in v.stdout, True)
+        else:
+            check("libc/堆耗尽 CVM 编译", r.stderr.strip()[:80], "ok")
+        os.unlink(cf)
+        if os.path.exists(tf):
+            os.unlink(tf)
+except Exception as e:  # noqa: BLE001
+    check("libc/堆耗尽", f"EXC:{str(e)[:80]}", 134)
 
 print(f"\nmusl libc + busybox 端到端：{passed} PASS / {failed} FAIL")
 sys.exit(1 if failed else 0)

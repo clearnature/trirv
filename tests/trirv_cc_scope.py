@@ -112,6 +112,40 @@ int main(void){ int x = 1; int x = 2; return x; }
     ("use_after_block", """
 int main(void){ { int x = 1; } return x; }
 """, 0, True),
+    # 2026-12-04 根修：外层块里**晚于**内层块声明的同名变量不得抢走内层块的
+    # 引用。旧 findloc_at 只按"后声明者优先"：内层指针变量的 -> 报 unknown
+    # member；换成指针元素类型不同的版本则静默按外层类型缩放下标（合法 C）。
+    ("later_outer_member", """
+struct S { int sym; long v; };
+int f(int k){
+    int r = 0;
+    switch(k){
+    case 1: { struct S l; l.sym = 1; l.v = 2;
+              if(l.sym){ struct S *a = &l; r = a->sym; } } break;
+    }
+    long a = 7;
+    return r + (int)a;
+}
+int main(void){ if(f(1) != 8) return 1; return 0; }
+""", 0, False),
+    ("later_outer_types", """
+int g[4] = {11,22,33,44};
+int f(void){ int r = 0; { int *p = g; r = p[1]; } char *p = 0; return r + (p == 0); }
+int main(void){ if(f() != 23) return 1; return 0; }
+""", 0, False),
+    ("later_outer_value", """
+int f(int k){
+    int r = 0;
+    if(k){ int l = 1; if(l){ int a = 5; r = a; } }
+    long a = 7;
+    return r * 10 + (int)a;
+}
+int main(void){ if(f(1) != 57) return 1; return 0; }
+""", 0, False),
+    ("later_outer_deep", """
+int f(int k){ int r = 0; { { int x = 5; r = x; } } int x = 7; return r * 10 + x; }
+int main(void){ if(f(1) != 57) return 1; return 0; }
+""", 0, False),
 ]
 
 

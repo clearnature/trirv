@@ -63,7 +63,6 @@ def main():
         ("include_I", '#include <s.h>\nint main(void){return S;}\n', 9,
          ["-I", os.path.join(tmp, "sub")]),
         ("string_safe", '#define X 1\nint main(void){ char *s = "X"; return X; }\n', 1, []),
-        ("include_missing", '#include <no_such_header.h>\nint main(void){return 0;}\n', 0, []),
     ]
     ok = 0
     for name, src, want, extra in cases:
@@ -72,8 +71,24 @@ def main():
             ok += 1
         else:
             print(f"  FAIL [{name}] {msg}")
-    print(f"trirv_cc 预处理契约：{ok} PASS / {len(cases)-ok} FAIL")
-    sys.exit(1 if ok != len(cases) else 0)
+    # 缺失头文件硬报错（2026-12-04）：此前 #include <不存在.h> 被静默跳过，
+    # 程序照常编译——拼写错误的头名要到链接期"undefined reference"才暴露，
+    # 宏/类型缺失则直接静默错码。现在必须非零退出、报 file:line、不留产物。
+    # 完整搜索顺序/行号契约见 tests/trirv_cc_include.py，这里只钉语义翻转。
+    cf = os.path.join(tmp, "miss.c")
+    tf = os.path.join(tmp, "miss.trv")
+    open(cf, "w").write("#include <no_such_header.h>\nint main(void){return 0;}\n")
+    if os.path.exists(tf):
+        os.remove(tf)
+    r = subprocess.run([binp, cf, tf], capture_output=True, text=True, timeout=180)
+    good = (r.returncode != 0 and "no_such_header.h" in r.stderr
+            and "file not found" in r.stderr and not os.path.exists(tf))
+    if good:
+        ok += 1
+    else:
+        print(f"  FAIL [include_missing] rc={r.returncode} stderr={r.stderr.strip()[:80]}")
+    print(f"trirv_cc 预处理契约：{ok} PASS / {len(cases)-ok+1} FAIL")
+    sys.exit(0 if ok == len(cases) + 1 else 1)
 
 
 if __name__ == "__main__":

@@ -44,6 +44,10 @@ void type_ctx_free(TypeCtx *ctx);
 
 Type *type_basic(TypeCtx *ctx, TypeKind kind);
 Type *type_ptr(TypeCtx *ctx, Type *base, unsigned quals);
+unsigned type_quals(Type *t);
+/* 顶层限定：驻留为带 quals 的独立类型（payload 向原类型借用，由原类型释放） */
+Type *type_qualified(TypeCtx *ctx, Type *t, unsigned quals);
+int type_is_volatile(Type *t);
 Type *type_array(TypeCtx *ctx, Type *base, long long len, int vla);
 Type *type_func(TypeCtx *ctx, Type *ret, Type **params, int nparams,
                 int variadic);

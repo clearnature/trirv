@@ -9,9 +9,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+/* fork 自检只在宿主机编译：三进制目标没有这三个头（也没有 fork/waitpid），
+ * 下方 #ifdef __TRIRV__ 分支只做计数。2026-12-04 前这三行 #include 在 TriRV
+ * 上被预处理器静默跳过才"编译通过"；缺失头文件改为硬报错后必须显式屏蔽。 */
+#ifndef __TRIRV__
 #include <unistd.h>
 #include <signal.h>
 #include <sys/wait.h>
+#endif
 
 void ctype_fail(const char *msg) {
     fprintf(stderr, "type invariant violated: %s\n", msg);

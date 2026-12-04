@@ -29,6 +29,7 @@ struct Type {
     int bf_pos;
     int bf_size;
 
+    int borrow;            /* payload（params/sdef）借用自原类型：释放时跳过 */
     Type *next;            /* interning chain */
 };
 
@@ -59,7 +60,7 @@ static int type_same(Type *a, Type *b);
 
 static void free_payload(Type *t)
 {
-    if (!t)
+    if (!t || t->borrow)
         return;
     free(t->params);
     t->params = NULL;
@@ -962,4 +963,60 @@ char *type_to_string(Type *t)
     }
     r = strdup(basic_name(t->kind));
     return r;
+}
+
+unsigned type_quals(Type *t)
+{
+    return t ? t->quals : 0u;
+}
+
+/* 限定符集合运算（进制中立，2026-12-04）：TQ_* = 1/2/4，以除法取二进制位。
+   不能写 & | ——它们在三值目标上是逐 trit 的 min/max：`1|2` 得 2 而非 3，
+   自举 guest 上 const+volatile 会丢 const，与宿主分叉。 */
+static int quals_has(unsigned q, unsigned f)
+{
+    return f != 0 && (q / f) % 2u != 0;
+}
+
+static unsigned quals_union(unsigned a, unsigned b)
+{
+    if (quals_has(b, TQ_CONST) && !quals_has(a, TQ_CONST))
+        a += TQ_CONST;
+    if (quals_has(b, TQ_VOLATILE) && !quals_has(a, TQ_VOLATILE))
+        a += TQ_VOLATILE;
+    if (quals_has(b, TQ_RESTRICT) && !quals_has(a, TQ_RESTRICT))
+        a += TQ_RESTRICT;
+    return a;
+}
+
+/* b 的每个标志都在 a 里？ */
+static int quals_includes(unsigned a, unsigned b)
+{
+    if (quals_has(b, TQ_CONST) && !quals_has(a, TQ_CONST))
+        return 0;
+    if (quals_has(b, TQ_VOLATILE) && !quals_has(a, TQ_VOLATILE))
+        return 0;
+    if (quals_has(b, TQ_RESTRICT) && !quals_has(a, TQ_RESTRICT))
+        return 0;
+    return 1;
+}
+
+Type *type_qualified(TypeCtx *ctx, Type *t, unsigned quals)
+{
+    Type *c;
+    if (!ctx || !t || !quals || quals_includes(t->quals, quals))
+        return t;
+    c = malloc(sizeof(*c));
+    if (!c)
+        return t;
+    *c = *t;                    /* 浅拷贝：base/params/sdef 与原类型共享 */
+    c->quals = quals_union(c->quals, quals);
+    c->borrow = 1;
+    c->next = NULL;
+    return intern(ctx, c);      /* type_same 比较 quals：volatile int 与 int 不同型 */
+}
+
+int type_is_volatile(Type *t)
+{
+    return t && quals_has(t->quals, TQ_VOLATILE);
 }

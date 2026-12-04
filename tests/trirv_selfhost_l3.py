@@ -4,14 +4,16 @@
 默认口径（门禁可跑）：
   1. 宿主 gcc 构建 stage0 编译器；
   2. stage0 编 cc/trirv_cc.c → self.trv（stage1）；
-  3. VM 跑 self.trv 编译样例，产物与宿主 trirv_cc 产物**逐字节一致**；
+  3. VM 跑 self.trv 编译样例 + 电池（18 例聚合初值/变参/函数指针 + 1 例导入变参），
+     产物与宿主 trirv_cc 产物**逐字节一致**；
   4. 产物在 VM 上运行，退出码符合预期；
   5. 自举编译器对缺文件/语法错误诚实拒绝。
 
-固定点（可选，TRV_L3_STAGE2=1）：
+固定点（默认开启，TRV_L3_STAGE2=0 关闭）：
   6. self.trv 再编译 cc/trirv_cc.c → self2.trv；
-  7. self2.trv 与 self.trv 逐字节一致；self2 编译样例仍与宿主一致。
-   ——这条要 ~20e9 VM 步（本机 ~3 分钟），默认不入门禁。
+  7. self2.trv 与 self.trv 逐字节一致；self2 编译样例与电池仍与宿主一致。
+   ——2026-12-04 起 VM 提速后本机 ~10s，纳入门禁默认口径：只有自举编译器
+   自己编译自己，才查得出「依赖 guest 运行库能力」的宿主/guest 分叉。
 
 Hermetic 自举（可选，TRV_L3_HERMETIC=1）：
   8. stage1（自举编译器）重建三个运行库 .trvo，与 stage0 产物逐字节比较；
@@ -40,6 +42,36 @@ int main(void){
     return s;
 }
 '''
+
+# stage1 电池：全局/局部聚合初值、字符数组、指针数组、函数指针表、循环。
+PROBES = [
+    ("ret", "int main(void){ return 3; }", 3),
+    ("g_arr", "int a[2]={7,9};\nint main(void){ return a[1]; }", 9),
+    ("g_arr_empty", "int a[]={7,9};\nint main(void){ return a[1]; }", 9),
+    ("g_chr", "char b[4]=\"xyz\";\nint main(void){ return b[1]; }", 121),
+    ("g_ptrarr", "char *n[]={\"ab\",\"cd\"};\nint main(void){ return n[1][0]; }", 99),
+    ("g_2d", "int m[2][2]={{1,2},{3,4}};\nint main(void){ return m[1][0]; }", 3),
+    ("g_struct", "struct S{int a;int b;};\nstruct S s={5,6};\nint main(void){ return s.a; }", 5),
+    ("g_scalar", "int g=7;\nint main(void){ return g; }", 7),
+    ("l_arr", "int main(void){ int a[2]={7,9}; return a[1]; }", 9),
+    ("l_struct", "struct S{int x;int y;};\nint main(void){ struct S s={1,2}; return s.x+s.y; }", 3),
+    ("l_chr", "int main(void){ char b[4]=\"xyz\"; return b[2]; }", 122),
+    ("chrptr", 'int main(void){ char *s = "abc"; return s[0]; }', 97),
+    ("l_int", "int main(void){ int x=5; return x; }", 5),
+    ("g_fnptr_tab", "int f(void){ return 4; }\nint main(void){ int (*p)(void)=f; return p(); }", 4),
+    ("g_str", 'char *m="hi";\nint main(void){ return m[1]; }', 105),
+    ("l_loop", "int main(void){ int s=0; for(int i=0;i<4;i++) s=s+i; return s; }", 6),
+    ("local_variadic",
+     "#include <stdarg.h>\n"
+     "int sum(int n, ...){ va_list ap; int s=0; va_start(ap, n);"
+     " for(int i=0;i<n;i++) s=s+va_arg(ap, int); va_end(ap); return s; }\n"
+     "int main(void){ int (*p)(int, ...)=sum; return sum(3,1,2,3)+p(2,10,20); }", 36),
+    ("static_fold",
+     # 三值方言值：1<<3=27、(7&3)|(8^1)=6；27+6-5+65=93
+     "int g[4] = {1<<3, (7&3)|(8^1), -5, 'A'};\nint main(void){ return g[0] + g[1] + g[2] + g[3] - 93; }", 0),
+]
+
+PINC = ["-I", "cpp/c/port"]        # 电池用例的 #include <stdarg.h>
 
 # stage2 = 在 VM 里用 stage1 编译 cc/trirv_cc.c（不是宿主 stage0）。
 # 工作量 ~2e10 步（本机 ~3-10 分钟）；-m 默认 5e7 远远不够。
@@ -192,7 +224,81 @@ def main():
 
     print("L3 冒烟：stage1 自编译 + 样例逐字节恒等 + 运行 exit16 + 反例拒绝 PASS")
 
-    if os.environ.get("TRV_L3_STAGE2") == "1":
+    # stage1 电池（2026-12-04）：单样例只有标量，查不出自举编译器在聚合初值/
+    # 变参调用上的静默错编（HEAD 的 stage1 在此电池上 9/16 失败而门禁全绿——
+    # 根因是 stdio.h 缺 sprintf + 导入函数不带变参标志，见 trirv_cc_varargs.py）。
+    # 每例：guest 产物 ≡ 宿主产物（逐字节）且运行退出码符合预期。
+    libargs = [x for lib in libs for x in ("-l", os.path.relpath(lib, ROOT))]
+
+    def battery(stage_trv, tag):
+        pok = pbad = 0
+        for name, src, want in PROBES:
+            psrc = _bootstrap.project_tmp("l3", "probe_%s.c" % name)
+            os.makedirs(os.path.dirname(psrc), exist_ok=True)
+            with open(psrc, "w") as f:
+                f.write(src + "\n")
+            phost = psrc[:-2] + "_host.trv"
+            pself = psrc[:-2] + "_%s.trv" % tag
+            for p in (phost, pself):
+                if os.path.exists(p):
+                    os.remove(p)
+            if run([cc, psrc, phost] + PINC, timeout=300).returncode != 0:
+                pbad += 1
+                print(f"  FAIL [probe-host {name}]")
+                continue
+            r = run([VM, "-m", "50000000", stage_trv, "--",
+                     os.path.relpath(psrc, ROOT), os.path.relpath(pself, ROOT)] + PINC,
+                    timeout=300)
+            if r.returncode != 0 or not os.path.exists(pself):
+                pbad += 1
+                print(f"  FAIL [probe-{tag} {name}] rc={r.returncode} {r.stderr[-120:]!r}")
+                continue
+            same = open(phost, "rb").read() == open(pself, "rb").read()
+            ex = vm_exit(pself)
+            if same and ex == want:
+                pok += 1
+            else:
+                pbad += 1
+                print(f"  FAIL [probe-{tag} {name}] 恒等={same} exit={ex} want={want}")
+        # 导入变参（未给原型）：guest 编译器必须从 TRVO 的 `FUNC name nparams v`
+        # 得知变参并布置参数块。这条路径依赖 guest 运行库的真实能力（如极简
+        # sscanf），宿主编译器查不出来——曾令 stage1 产物在 stage2 上 exit 2。
+        vsrc = _bootstrap.project_tmp("l3", "probe_import_variadic.c")
+        with open(vsrc, "w") as f:
+            f.write('int printf(const char *fmt, ...);\nchar buf[8];\n'
+                    'int main(void){ int n = sprintf(buf, "%s", "char");'
+                    ' printf("[%s] %d\\n", buf, n); return n != 4; }\n')
+        vhost = vsrc[:-2] + "_host.trv"
+        vself = vsrc[:-2] + "_%s.trv" % tag
+        for p in (vhost, vself):
+            if os.path.exists(p):
+                os.remove(p)
+        if run([cc, vsrc, vhost] + libargs + PINC, timeout=300).returncode != 0:
+            pbad += 1
+            print(f"  FAIL [probe-{tag} import_variadic host]")
+        else:
+            # 链接三个库后导入体要整体重排版，比无库编译多两个数量级的步数
+            r = run([VM, "-m", "3000000000", stage_trv, "--",
+                     os.path.relpath(vsrc, ROOT), os.path.relpath(vself, ROOT)] + libargs + PINC,
+                    timeout=600)
+            ok = r.returncode == 0 and os.path.exists(vself)
+            if ok:
+                rv = run([VM, "-m", "50000000", vself], timeout=120)
+                ok = rv.returncode == 0 and "[char] 4" in rv.stdout
+                r = rv
+            if ok:
+                pok += 1
+            else:
+                pbad += 1
+                print(f"  FAIL [probe-{tag} import_variadic] rc={r.returncode} "
+                      f"out={r.stdout[-80:]!r} err={r.stderr[-120:]!r}")
+        print(f"L3 {tag} 电池：{pok} PASS / {pbad} FAIL")
+        return pbad
+
+    if battery(self_trv, "stage1"):
+        return 1
+
+    if os.environ.get("TRV_L3_STAGE2", "1") == "1":
         self2, err = build_self_guest(self_trv, libs, out, "self2")
         if err:
             print(f"  FAIL [stage2] {err}")
@@ -208,11 +314,13 @@ def main():
         if open(s2, "rb").read() != open(host_out, "rb").read():
             print("  FAIL [stage2-sample] 产物不一致")
             return 1
+        if battery(self2, "stage2"):
+            return 1
         if fixed:
-            print("L3 固定点：stage2 与 stage1 逐字节一致 + 样例一致 PASS")
+            print("L3 固定点：stage2 与 stage1 逐字节一致 + 样例/电池一致 PASS")
         else:
             print("L3 stage2：容器非逐字节固定点（0.1.21 收口），"
-                  "但编译样例与宿主逐字节一致 PASS")
+                  "但编译样例/电池与宿主逐字节一致 PASS")
 
     if os.environ.get("TRV_L3_HERMETIC") == "1":
         # 8) stage1 自建运行库，与 stage0 产物逐字节比较
