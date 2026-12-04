@@ -114,7 +114,7 @@
 | 阶段 | 内容 | 验收 |
 |---|---|---|
 | P0（已完成） | 本矩阵 + 现状测试 | 实测数字与拒绝消息入档 |
-| P1（已完成） | tri-tcc VLA | `trirv_tcc_vla.py` 9/9；c-testsuite 00207 PASS |
+| P1（已完成） | tri-tcc VLA | `trirv_tcc_vla.py` 12/12（含 VMT 形参/typeof）；c-testsuite 00207 PASS |
 | P2 | 位域（8/16/32/64 存储单元；独立位域元数据） | 结构体布局/读写/有符号扩展测试；trirv_cc 差分 |
 | P5 | `_Complex float/double` | 加减轻量 10 项已交付；乘除运行时后续 |
 | P4 | `_BitInt(65..4096)` 新 `_BinBig` 多肢类型 | 128/256/512/1024/4096 双编译器差分 |

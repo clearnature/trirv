@@ -169,7 +169,7 @@ TriRV C 工具链与 guest 运行时。
   布局模糊 80 结构 + typedef/声明 6 项 + AST Type* 一致性；VLA 148 套热/冷基线保留）。含 host TF45 精确 40 例 +
   代数 anchors + c-testsuite 196+24 分类 + guest ABI 11 项 +
   C11/C23 15+3 + TF45 算术 fuzz 3000 对 + C 三向 10 例 + trirv_native
-  5 项 + `_BitInt` 5 项 + VLA 9 项 + ELF ET_REL 闭环。T6b 快速探针已 PASS。
+  5 项 + `_BitInt` 5 项 + VLA 12 项 + ELF ET_REL 闭环。T6b 快速探针已 PASS。
 
 未达标（Release Blocker）：
 

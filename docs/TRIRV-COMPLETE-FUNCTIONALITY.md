@@ -61,7 +61,7 @@
 | P0 | 本契约 + WBS | 文档冻结；测试清单入册 |
 | P1 | `trirv_cc` Type ADT + declarator + 布局/类型规则 | 现有 e2e 全绿；与 tri-tcc 差分 0 分歧 |
 | P2 | `trirv_cc` 主路线切换 | 默认 strict；strict 子集 100%；Python 仅显式 `TRV_CC=py`/`TRV_CC_STRICT=0` 并记录 |
-| P3 | VLA（trirv_cc 对齐 tri-tcc；三进制长度/栈） | 已完成：VLA 9 项双前端一致（153/153） |
+| P3 | VLA（trirv_cc 对齐 tri-tcc；三进制长度/栈） | 已完成：VLA 双前端 9 项 + tri-tcc VMT 形参 3 项（154/154） |
 | P4（可选） | 位域：二进制布局，仅兼容分支 | 若启用：8/16/32/64 单元一致 |
 | P5 | `_Complex`（TF45 pair，非二进制语义） | 已完成加减轻量：pair ABI/add/sub 10 项；乘除后续 |
 | P6（可选） | `_BitInt≤64` trirv_cc 对齐 tri-tcc | 若启用：1..64 双前端一致 |
@@ -172,6 +172,12 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
 - 边界：乘/除法、`conj`、`_Complex` 标量初始化（`z=1`）与浮点
   字面量解析未纳入本轮；tri-tcc 仍拒绝 `_Complex`。
 - 验证：全量 **154/154 PASS**（291.5s），L3 stage1 自编译 PASS。
+
+tri-tcc VMT 形参根修（2026-12-04）：`int (*p)[m]` 的 VT_VLA 在声明符
+内层 ref 链，旧 `func_vla_arg` 只看顶层、且数组符号在非 TYPE_NEST
+时释放 `vla_array_str`，导致 prolog 的 stride 槽未初始化。修法：
+`func_vla_arg` 递归检查内层 VLA；token 保存条件加入 TYPE_PARAM。
+`trirv_tcc_vla.py` 新增指针到 VLA/全局维度/C23 typeof 3 项，12/12。
 
 ### P3–P7
 按第 4 节顺序；每个特性先写 RED 测试，再实现，再双前端差分。

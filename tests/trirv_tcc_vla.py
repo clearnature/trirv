@@ -98,29 +98,61 @@ int main(void){
 ]
 
 
+# 指针到 VLA 形参（VMT）：vla_array_str 必须挂在内层 VLA 元素符号上，
+# 否则 prolog 的 func_vla_arg_code 不执行，stride 槽是脏值。
+EXTRA_CASES = [
+    ("指针到 VLA 形参", r'''
+int sum(int m, int (*p)[m]){ return p[1][2]; }
+int main(void){ int a[2][4]; a[1][2] = 42; return sum(4, a); }
+''', 42, []),
+    ("全局维度 VLA 形参", r'''
+int m = 4;
+int sum(int (*p)[m]){ return p[1][2]; }
+int main(void){ int a[2][4]; a[1][2] = 42; return sum(a); }
+''', 42, []),
+    ("C23 typeof 继承 VLA 跨度", r'''
+int main(void){
+  int n=3,m=4; int a[n][m]; int i,j;
+  for(i=0;i<n;i++) for(j=0;j<m;j++) a[i][j]=i*10+j;
+  typeof(a[0]) *p = &a[1];
+  return (*p)[2];
+}
+''', 12, ["-std=c23"]),
+]
+
+
+def compile_run(d, tag, src, want, extra, idx):
+    stem = "vla_x%02d" % idx
+    cf = os.path.join(d, stem + ".c")
+    trv = os.path.join(d, stem + ".trv")
+    open(cf, "w").write(src)
+    cmd = [TCC] + FLAGS + extra + [os.path.relpath(cf, ROOT),
+                                   "-o", os.path.relpath(trv, ROOT)]
+    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
+                       timeout=180)
+    got = None
+    if r.returncode == 0 and os.path.exists(trv):
+        got = subprocess.run([VM, "-m", "200000000", trv], cwd=ROOT,
+                             capture_output=True, text=True,
+                             timeout=60).returncode
+    ok = got == want
+    print(f"PASS {tag}: exit={want}" if ok else
+          f"FAIL {tag}: got={got} rc={r.returncode} "
+          f"{((r.stdout or '') + (r.stderr or ''))[-200:]}")
+    return ok
+
+
 def main():
     d = _bootstrap.run_dir()
     bad = 0
     for idx, (tag, src, want) in enumerate(CASES):
-        stem = "vla_%02d" % idx
-        cf = os.path.join(d, stem + ".c")
-        trv = os.path.join(d, stem + ".trv")
-        open(cf, "w").write(src)
-        cmd = [TCC] + FLAGS + [os.path.relpath(cf, ROOT),
-                               "-o", os.path.relpath(trv, ROOT)]
-        r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
-                           timeout=180)
-        got = None
-        if r.returncode == 0 and os.path.exists(trv):
-            got = subprocess.run([VM, "-m", "200000000", trv], cwd=ROOT,
-                                 capture_output=True, text=True,
-                                 timeout=60).returncode
-        ok = got == want
-        bad += 0 if ok else 1
-        print(f"PASS {tag}: exit={want}" if ok else
-              f"FAIL {tag}: got={got} rc={r.returncode} "
-              f"{((r.stdout or '') + (r.stderr or ''))[-200:]}")
-    print(f"tri-tcc VLA: {len(CASES)-bad} PASS / {bad} FAIL")
+        if not compile_run(d, tag, src, want, [], idx):
+            bad += 1
+    for j, (tag, src, want, extra) in enumerate(EXTRA_CASES):
+        if not compile_run(d, tag, src, want, extra, j):
+            bad += 1
+    total = len(CASES) + len(EXTRA_CASES)
+    print(f"tri-tcc VLA: {total-bad} PASS / {bad} FAIL")
     return 0 if bad == 0 else 1
 
 
