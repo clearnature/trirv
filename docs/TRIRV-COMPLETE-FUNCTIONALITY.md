@@ -97,8 +97,13 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
 执行记录：
 - 2026-12-04：P1.1–P1.3 + P1.4a（独立 declarator parser）已实现，
   `tests/trirv_cc_type_unit.py` 通过；commit `7c9a8d5`。
-- P1.4b（接入 `trirv_cc` 词法器）与 P1.5 待续；当前 `trirv_cc`
-  主解析器仍使用字符串类型，ADT 尚未替换生产路径。
+- 2026-12-04：P1.4b 生产布局接入完成——`trirv_type.c` unity include；
+  `ty_bytes_w` 的 struct/array 走 Type ADT（标量保留原生快路径）；
+  `struct_type_cb` 占位+complete 支持自引用；`trirv_cc` L3 自编译、
+  深度/回审恢复。新增 `trirv_cc_type_fuzz.py`（随机 struct/数组/
+  `__tint2` 布局，Python oracle），门禁 150/150。
+- P1.5 待续：AST/`expr_type`/Local/Global/Member 仍持有字符串；
+  `type_from_string` 仍是迁移桥，生产路径尚未删除。
 
 ### P2
 - P2.1 `TRV_CC_STRICT` 默认；Python fallback 仅日志。

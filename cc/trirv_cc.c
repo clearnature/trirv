@@ -17,6 +17,10 @@
 #include <ctype.h>
 #include <stdarg.h>
 
+/* P1.4b：Type ADT 以 unity include 进入 trirv_cc，保持自举单 TU。
+ * 生产布局逐步改走 Type ADT；字符串路径仅作迁移 shim。 */
+#include "trirv_type.c"
+
 /* ===================== ISA 常量（对齐 trirv_isa.py）===================== */
 #define XLEN 45
 #define NREG 32
@@ -1602,6 +1606,48 @@ static StructDef* struct_find(const char*ty){
     for(int i=0;i<NSTRUCT;i++) if(!strcmp(STRUCTS[i].name,nm)) return &STRUCTS[i];
     return NULL;
 }
+
+/* P1.4b：Type ADT 生产桥接。TYPE_STRUCT_CACHE 与 STRUCTS 同下标；
+ * 先放 incomplete 占位，再 complete，支持自引用 struct 指针。 */
+static TypeCtx *TYPE_CTX;
+static Type **TYPE_STRUCT_CACHE;
+static int TYPE_STRUCT_CAP;
+static Type *struct_type_cb(const char *ty){
+    StructDef *sd;
+    Type *t;
+    TypeField *fs;
+    int idx, i, ok = 1;
+    if(!TYPE_CTX) return NULL;
+    sd=struct_find(ty);
+    if(!sd) return NULL;
+    idx=(int)(sd-STRUCTS);
+    if(idx<0 || idx>=NSTRUCT) return NULL;
+    if(idx>=TYPE_STRUCT_CAP){
+        int old=TYPE_STRUCT_CAP;
+        Type **n=realloc(TYPE_STRUCT_CACHE,(size_t)(idx+1)*sizeof(Type*));
+        if(!n) return NULL;
+        memset(n+old,0,(size_t)(idx+1-old)*sizeof(Type*));
+        TYPE_STRUCT_CACHE=n;
+        TYPE_STRUCT_CAP=idx+1;
+    }
+    if(!TYPE_STRUCT_CACHE) return NULL;
+    if(TYPE_STRUCT_CACHE[idx]) return TYPE_STRUCT_CACHE[idx];
+    t=type_struct_incomplete(TYPE_CTX,sd->name,0);
+    if(!t) return NULL;
+    TYPE_STRUCT_CACHE[idx]=t;
+    fs=calloc((size_t)(sd->nm?sd->nm:1),sizeof(TypeField));
+    if(!fs) return NULL;
+    for(i=0;i<sd->nm;i++){
+        fs[i].name=sd->m[i].name;
+        fs[i].type=type_from_string(TYPE_CTX,sd->m[i].ty,struct_type_cb);
+        fs[i].bit_pos=0;
+        fs[i].bit_size=0;
+        if(!fs[i].type){ ok=0; break; }
+    }
+    if(ok) type_struct_complete(t,fs,sd->nm);
+    free(fs);
+    return ok?t:NULL;
+}
 static int ty_uns(const char*ty){ return ty && !strcmp(ty,"unsigned"); }
 static int is_ptr(const char*ty){ return ty&&ty[0]&&ty[strlen(ty)-1]=='*'; }
 /* 三种 1-tryte 整数类型：char（无符号，RISC-V psABI 默认）、unsigned char、signed char。
@@ -1750,7 +1796,18 @@ static int dec_tri(const char*p,tri_wide*out){
 }
 static tri_wide ty_bytes_w(const char*ty,int*ok){
     if(!ty) return 9;
+    /* 标量 ABI 走原生快路径；Type ADT 只接管 struct/array 等复合类型，
+       避免长字符串/堆压力下把 char 误解析成 int。 */
     if(is_ptr(ty)) return 9;
+    if(is_char_ty(ty)) return 1;
+    if(!strcmp(ty,"__tint2")) return 4;
+    if(!strcmp(ty,"__tbool")) return 1;
+    if(!strcmp(ty,"__tint")) return 9;
+    if(TYPE_CTX){
+        Type *adt=type_from_string(TYPE_CTX,ty,struct_type_cb);
+        if(adt && type_kind(adt)!=TY_VOID && type_size(adt)>0)
+            return (tri_wide)type_size(adt);
+    }
     if(is_array(ty)){
         char*el=array_elem(ty);
         const char*b=strchr(ty,'[');
@@ -5380,6 +5437,7 @@ static int ast_deep_check(void){
 }
 
 int main(int argc,char**argv){
+    TYPE_CTX=type_ctx_new();
     if(argc<3){ fprintf(stderr,"usage: %s <src.c> <out.trv> [out.asm] [-l lib.c ...]\n",argv[0]); return 1; }
     /* 0.1.16：位置参数与选项顺序无关——把前两个非选项挪到 argv[1]/[2]，
      * 第三个（可选汇编 dump）挪到 argv[3]。-l/-I 及其值不参与定位。 */

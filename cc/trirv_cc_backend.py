@@ -25,6 +25,8 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORD_TRYTES = 9          # 与 ISA 一致：一个字 = 9 tryte（int/指针同宽）
 SRC = os.path.join(HERE, "trirv_cc.c")
+DEPS = [SRC, os.path.join(HERE, "trirv_type.c"),
+        os.path.join(HERE, "trirv_type.h")]
 BIN = os.path.join(HERE, "trirv_cc")
 
 
@@ -37,7 +39,8 @@ def _cc_compilers():
 
 def _ensure_binary():
     """确保 C 编译器二进制存在且不旧于源码。"""
-    if os.path.exists(BIN) and os.path.getmtime(BIN) >= os.path.getmtime(SRC):
+    if (os.path.exists(BIN)
+            and os.path.getmtime(BIN) >= max(os.path.getmtime(d) for d in DEPS)):
         return BIN
     last = None
     for cc in _cc_compilers():

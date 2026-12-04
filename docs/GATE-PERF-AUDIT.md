@@ -201,9 +201,11 @@ tri-tcc VLA 新增 `trirv_tcc_vla.py` 9 项；自举链 seed `nc_v30`
 754,118 B / `b5b327e6…`，`parallel2_vla ≡ parallel3_vla ≡
 parallel4_vla` = 828,793 B / `2867bd60…`。
 
-### 8.7 P1 Type ADT 起步（149 套）
+### 8.7 P1 Type ADT 生产接入（150 套）
 
-- 新增 `trirv_cc_type_unit.py`：独立 `Type` ADT/declarator 单元，
-  149/149 PASS（本次 full 248.1s；VLA 148 套热/冷基线保留）。
-- `cc/trirv_type.[ch]` 为宿主编译器类型层，不进入 guest seed；
-  P1.4b 起接入 `trirv_cc` 解析器。
+- 新增 `trirv_cc_type_unit.py`：独立 `Type` ADT/declarator 单元；
+- 新增 `trirv_cc_type_fuzz.py`：随机 struct/数组/`__tint2` 布局，
+  Python oracle；seed=0/80 结构 PASS。
+- 150/150 PASS（full 87.3s）；`trirv_cc` L3 自编译、深度/回审全绿。
+- `cc/trirv_type.[ch]` 以 unity include 进入 `trirv_cc`，仍单 TU
+  自举；标量保留原生快路径，struct/array 布局走 Type ADT。

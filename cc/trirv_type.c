@@ -232,7 +232,9 @@ static void layout_struct(Type *t)
         unsigned a, sz;
         if (!ft)
             continue;
-        a = ft->align ? ft->align : 1;
+        /* TriRV 结构体 ABI：默认成员 9 对齐；__tint2 是 4 对齐档。
+           char 的自然 1 对齐不直接用于成员放置。 */
+        a = ft->kind == TY_TINT2 ? 4 : 9;
         sz = ft->size ? ft->size : 9;
         if (t->kind == TY_UNION) {
             sd->fields[i].offset = 0;
@@ -250,7 +252,7 @@ static void layout_struct(Type *t)
     }
     if (t->kind == TY_UNION)
         off = maxsz;
-    if (off < 9)
+    if (sd->nfields && off < 9)
         off = 9;
     t->align = align;
     t->size = align_up(off, align);
@@ -518,14 +520,21 @@ typedef struct DNode {
 } DNode;
 
 typedef struct {
-    DNode n[64];
+    DNode *n;
     int count;
+    int cap;
 } DList;
 
 static int list_add(DList *l, DNode nd)
 {
-    if (l->count >= 64)
-        return 0;
+    if (l->count >= l->cap) {
+        int cap = l->cap ? l->cap * 2 : 8;
+        DNode *n = realloc(l->n, (size_t)cap * sizeof(DNode));
+        if (!n)
+            return 0;
+        l->n = n;
+        l->cap = cap;
+    }
     l->n[l->count++] = nd;
     return 1;
 }
@@ -533,9 +542,14 @@ static int list_add(DList *l, DNode nd)
 static void list_free(DList *l)
 {
     int i;
+    if (!l)
+        return;
     for (i = 0; i < l->count; i++)
         free(l->n[i].params);
+    free(l->n);
+    l->n = NULL;
     l->count = 0;
+    l->cap = 0;
 }
 
 static unsigned qual_from_text(const char *s)
@@ -551,7 +565,7 @@ static unsigned qual_from_text(const char *s)
     return 0;
 }
 
-static int parse_decl(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
+static int decl_node_parse(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
                       int abstract, DList *out);
 
 static int parse_suffixes(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
@@ -626,7 +640,7 @@ static int parse_suffixes(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
     return 1;
 }
 
-static int parse_decl(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
+static int decl_node_parse(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
                       int abstract, DList *out)
 {
     unsigned ptrq[16];
@@ -649,7 +663,7 @@ static int parse_decl(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
     if (*pos < nt && tk[*pos].kind == DT_LPAREN) {
         DList inner = {0};
         (*pos)++;
-        if (!parse_decl(ctx, tk, nt, pos, abstract, &inner))
+        if (!decl_node_parse(ctx, tk, nt, pos, abstract, &inner))
             return 0;
         if (*pos >= nt || tk[*pos].kind != DT_RPAREN) {
             list_free(&inner);
@@ -700,7 +714,7 @@ int decl_parse(TypeCtx *ctx, Type *base, const DeclToken *tokens,
     int i;
     if (!ctx || !base || !tokens || !pos || !out)
         return 0;
-    if (!parse_decl(ctx, tokens, ntokens, pos, abstract, &l)) {
+    if (!decl_node_parse(ctx, tokens, ntokens, pos, abstract, &l)) {
         list_free(&l);
         return 0;
     }
@@ -772,7 +786,16 @@ static Type *type_from_string_rec(TypeCtx *ctx, const char *raw,
         len = -1;
         p = lb + 1;
         if (*p && *p != ']') {
-            len = strtoll(p, &end, 10);
+            len = 0;
+            end = (char *)p;
+            while (*end >= '0' && *end <= '9') {
+                len = len * 10 + (*end - '0');
+                if (len > 0x7fffffffLL) {
+                    free(s);
+                    return NULL;
+                }
+                end++;
+            }
             if (end == p) {
                 free(s);
                 return NULL;

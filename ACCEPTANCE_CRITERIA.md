@@ -164,9 +164,9 @@ TriRV C 工具链与 guest 运行时。
   桥接 `a33b5093…`（与 p2 差 3 字节 error-path 行号常量），p2 起固定。
   R5–R6 链 `parallel1_r56`（828,116 B / `ecc0be61…`）归档；本代增量
   为 tri-tcc VLA（向上栈基址/栈顶分槽）。
-- **全量门禁（2026-12-04 P1 Type ADT 起步）**：149 套，149 PASS / 0 XFAIL /
-  0 FAIL / 0 TIMEOUT；本次 full 248.1s（含 Type ADT 1 套；VLA 基线
-  148 套热 78.8s/冷 339.1s 保留为上一代）。含 host TF45 精确 40 例 +
+- **全量门禁（2026-12-04 P1.4b Type ADT 生产接入）**：150 套，150 PASS /
+  0 XFAIL / 0 FAIL / 0 TIMEOUT；本次 full 87.3s（含 Type ADT 1 套 +
+  布局模糊 80 结构；VLA 148 套热/冷基线保留）。含 host TF45 精确 40 例 +
   代数 anchors + c-testsuite 196+24 分类 + guest ABI 11 项 +
   C11/C23 15+3 + TF45 算术 fuzz 3000 对 + C 三向 10 例 + trirv_native
   5 项 + `_BitInt` 5 项 + VLA 9 项 + ELF ET_REL 闭环。T6b 快速探针已 PASS。

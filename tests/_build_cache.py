@@ -22,6 +22,9 @@ except ImportError:            # Windows：无 flock；并发构建靠原子 os.
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CSRC = os.path.join(ROOT, "cpp", "c")
 CCSRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+CCDEPS = [CCSRC,
+          os.path.join(ROOT, "cc", "trirv_type.c"),
+          os.path.join(ROOT, "cc", "trirv_type.h")]
 CACHE = os.path.join(ROOT, "tmp", "build_cache")
 EXE = ".exe" if os.name == "nt" else ""
 
@@ -104,9 +107,10 @@ def build_host_cc(extra=None, timeout=300):
     """
     extra = list(extra or [])
     h = hashlib.sha256()
-    h.update(os.path.relpath(CCSRC, ROOT).encode())
-    with open(CCSRC, "rb") as fp:
-        h.update(fp.read())
+    for dep in CCDEPS:
+        h.update(os.path.relpath(dep, ROOT).encode())
+        with open(dep, "rb") as fp:
+            h.update(fp.read())
     h.update(HOSTCC.encode())
     h.update(_toolline([HOSTCC, "--version"]).encode())
     h.update("\0".join(extra).encode())
