@@ -2429,12 +2429,22 @@ static void parse_program(void){
                                 take();
                             } while(d>0);
                         }
-                        while(at("[")){                   /* (*p)[N] 指向数组：维度不参与布局 */
+                        char pdims[128]="";
+                        while(at("[")){                   /* (*p)[N] 指向数组：静态内维保留 */
                             take(); char cnt[32]="";
-                            if(!at("]")) array_dim_text(cnt,sizeof(cnt));
+                            if(!at("]")){
+                                if(cur()->kind==TK_NUM) array_dim_text(cnt,sizeof(cnt));
+                                else {
+                                    fprintf(stderr,"UNSUPPORTED: pointer-to-VLA parameter needs runtime stride (P3 boundary)\n");
+                                    exit(2);
+                                }
+                            }
                             expect("]");
+                            char dtmp[160]; snprintf(dtmp,sizeof(dtmp),"[%s]",cnt);
+                            strncat(pdims,dtmp,sizeof(pdims)-strlen(pdims)-1);
                         }
-                        pt=strdup("int*");
+                        { char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s%s*",pt,pdims);
+                          pt=strdup(pbuf); }
                         f->ptypes[f->nparams]=pt;
                         f->params [f->nparams]=pn;
                         f->nparams++;
@@ -2458,11 +2468,13 @@ static void parse_program(void){
                     /* 数组形参退化指针 */
                     {   /* 形参数组退化为指针：int a[5] -> int*；int m[][3] -> int[3]* */
                         char dims[128]=""; 
+                        int ndim=0, inner_runtime=0;
                         while(accept("[")){
                             char cnt[32]="";
                             if(!at("]")){
                                 if(cur()->kind==TK_NUM) array_dim_text(cnt,sizeof(cnt));
                                 else {   /* VLA 形参维度：表达式只消耗、退化为指针 */
+                                    if(ndim>0) inner_runtime=1;
                                     int dep=0;
                                     while(!atk(TK_EOF)){
                                         if(at("[")) dep++;
@@ -2473,8 +2485,13 @@ static void parse_program(void){
                                 }
                             }
                             expect("]");
+                            ndim++;
                             char tmp[160]; snprintf(tmp,sizeof(tmp),"[%s]",cnt);
                             strncat(dims,tmp,sizeof(dims)-strlen(dims)-1);
+                        }
+                        if(inner_runtime){
+                            fprintf(stderr,"UNSUPPORTED: multidimensional VLA parameter needs runtime stride (P3 boundary)\n");
+                            exit(2);
                         }
                         if(dims[0]){
                             /* 去掉第一维（它退化为指针），其余维度保留 */
