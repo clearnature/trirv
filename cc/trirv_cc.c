@@ -1186,6 +1186,10 @@ static Node* parse_postfix(void){
 }
 static int ty_bytes(const char*ty);                  /* sizeof 用（定义在后段） */
 static char *canon_type(const char*ty);               /* P1.4c Type ADT 规范化 */
+static TypeCtx *TYPE_CTX;
+static Type *struct_type_cb(const char *ty);
+static int parse_decl_simple_adt(Type *base, char **out_ty, char **out_name,
+                                 int *out_empty);
 static char* expr_type(Node*n);                      /* 同上 */
 static Node* parse_unary(void){
     if(getenv("TRV_MEMB")&&cur()->s&&!strncmp(cur()->s,"size",4)) fprintf(stderr,"[unary] cur='%s'\n",cur()->s);
@@ -1354,7 +1358,13 @@ static Node* parse_decl(void){
     n->dtypes=malloc(sizeof(char*)*64);
     n->dinit =malloc(sizeof(Node*)*64);
     do{
-        char*dty;
+        char*dty=NULL, *name=NULL;
+        int had_empty=0, adt_ok=0;
+        Type *base_adt=type_from_string(TYPE_CTX,
+                          n->ndecls==0?ty:base, struct_type_cb);
+        if(TYPE_CTX && base_adt)
+            adt_ok=parse_decl_simple_adt(base_adt,&dty,&name,&had_empty);
+        if(!adt_ok){
         /* 首声明符的星号已在 parse_type 并入 ty；后续声明符从 base 起步 */
         if(n->ndecls==0) dty=ty;
         else {
@@ -1387,7 +1397,7 @@ static Node* parse_decl(void){
             n->dinit [n->ndecls]=finit; n->ndecls++;
             return n;
         }
-        char*name=take()->s;
+        name=take()->s;
         if(at("(")){                       /* 块内函数原型：extern T f(...); */
             int dp=0;
             do{ if(at("("))dp++; else if(at(")"))dp--;
@@ -1396,7 +1406,7 @@ static Node* parse_decl(void){
             return nnew(N_BLOCK);
         }
         /* 数组维度并入类型: int a[100] -> "int[100]" */
-        int had_empty=0;
+        had_empty=0;
         while(at("[")){
             take(); char cnt[32]=""; 
             if(!at("]")) array_dim_text(cnt,sizeof(cnt)); else had_empty=1;  /* [] 空维度 */
@@ -1405,6 +1415,7 @@ static Node* parse_decl(void){
                 "zero-size array\n"); exit(1); } }
             char buf[256]; snprintf(buf,sizeof(buf),"%s[%s]",dty,cnt);
             dty=malloc(256); snprintf(dty,256,"%s",buf);
+        }
         }
         Node*init=NULL;
         if(accept("=")) init=parse_initval();
@@ -1610,7 +1621,6 @@ static StructDef* struct_find(const char*ty){
 
 /* P1.4b：Type ADT 生产桥接。TYPE_STRUCT_CACHE 与 STRUCTS 同下标；
  * 先放 incomplete 占位，再 complete，支持自引用 struct 指针。 */
-static TypeCtx *TYPE_CTX;
 static Type **TYPE_STRUCT_CACHE;
 static int TYPE_STRUCT_CAP;
 static Type *struct_type_cb(const char *ty){
@@ -1661,6 +1671,68 @@ static char *canon_type(const char *ty){
     if(!t) return strdup(ty);
     s=type_to_string(t);
     return s?s:strdup(ty);
+}
+
+/* P1.4d：用 decl_parse 接住“指针/名字/数组”声明符；遇到函数参数表、
+ * 函数指针等复杂形态返回 0，由旧路径兜底。 */
+static int parse_decl_simple_adt(Type *base, char **out_ty, char **out_name,
+                                 int *out_empty)
+{
+    int save=IPOS, nd=0, pos=0, empty=0, i, compound=0;
+    DeclToken dt[16];
+    DeclResult r;
+    char *ty;
+    while(!atk(TK_EOF)){
+        Token *t=cur();
+        if(at(",")||at("=")||at(";")||at("{")) break;
+        if(at("(")) goto fail;                  /* 函数/函数指针：旧路径 */
+        if(at("*")){
+            if(nd>=16) goto fail;
+            dt[nd].kind=DT_STAR; dt[nd].text=NULL;
+            dt[nd].num=0; dt[nd].type=NULL; nd++; compound=1; take(); continue;
+        }
+        if(atk(TK_KW) && t->s && (!strcmp(t->s,"const")
+                || !strcmp(t->s,"volatile") || !strcmp(t->s,"restrict"))){
+            if(nd>=16) goto fail;
+            dt[nd].kind=DT_QUAL; dt[nd].text=t->s;
+            dt[nd].num=0; dt[nd].type=NULL; nd++; take(); continue;
+        }
+        if(at("[")){
+            if(nd>=16) goto fail;
+            dt[nd].kind=DT_LBRACK; dt[nd].text=NULL;
+            dt[nd].num=0; dt[nd].type=NULL; nd++; compound=1; take();
+            if(atk(TK_NUM)){
+                Token *n=cur();
+                if(n->num<=0 || n->num>TRI_MAX_OBJ_BYTES) goto fail;
+                if(nd>=16) goto fail;
+                dt[nd].kind=DT_NUM; dt[nd].text=NULL;
+                dt[nd].num=n->num; dt[nd].type=NULL; nd++; take();
+            } else if(at("]")) {
+                empty=1;
+            } else goto fail;
+            if(!at("]")) goto fail;
+            if(nd>=16) goto fail;
+            dt[nd].kind=DT_RBRACK; dt[nd].text=NULL;
+            dt[nd].num=0; dt[nd].type=NULL; nd++; take();
+            continue;
+        }
+        if(atk(TK_ID)){
+            if(nd>=16) goto fail;
+            dt[nd].kind=DT_IDENT; dt[nd].text=t->s;
+            dt[nd].num=0; dt[nd].type=NULL; nd++; take(); continue;
+        }
+        goto fail;
+    }
+    if(!nd || !compound) goto fail;
+    if(!decl_parse(TYPE_CTX,base,dt,nd,&pos,0,&r) || pos!=nd) goto fail;
+    ty=type_to_string(r.type);
+    if(!ty) goto fail;
+    *out_ty=ty; *out_name=(char*)r.name; *out_empty=empty;
+    return 1;
+fail:
+    for(i=0;i<nd;i++) { /* no owned payload in tokens */ }
+    IPOS=save;
+    return 0;
 }
 static int ty_uns(const char*ty){ return ty && !strcmp(ty,"unsigned"); }
 static int is_ptr(const char*ty){ return ty&&ty[0]&&ty[strlen(ty)-1]=='*'; }

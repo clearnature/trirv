@@ -107,6 +107,10 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
   `struct \x01` 悬垂）；新增 `trirv_cc_type_decl.py` 6 项；门禁
   151/151。注意：`parse_decl` 的 token 流仍手工解析，尚未替换为
   `decl_parse`。
+- 2026-12-04：P1.4d `decl_parse` 接入生产 `parse_decl` 的复合声明符
+  （指针/多维数组）；函数指针/块内原型仍走旧路径；简单标量/单指针
+  留旧路径以避免自举 codegen 漂移。修复 Type ADT 多维数组顺序
+  （外层维度在前），multiarray 15/15、深度 12/12。
 - P1.5 待续：AST/`expr_type`/Local/Global/Member 仍持有字符串；
   `type_from_string` 仍是迁移桥，生产路径尚未删除。
 

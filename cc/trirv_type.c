@@ -776,35 +776,58 @@ static Type *type_from_string_rec(TypeCtx *ctx, const char *raw,
         return t ? type_ptr(ctx, t, 0) : NULL;
     }
     if (s[n - 1] == ']') {
-        char *lb = strrchr(s, '[');
-        char *end;
-        long long len;
+        char *lb = strchr(s, '[');
+        long long dims[16];
+        int nd = 0;
         if (!lb) {
             free(s);
             return NULL;
         }
         *lb = 0;
-        len = -1;
         p = lb + 1;
-        if (*p && *p != ']') {
-            len = 0;
-            end = (char *)p;
-            while (*end >= '0' && *end <= '9') {
-                len = len * 10 + (*end - '0');
-                if (len > 0x7fffffffLL) {
+        while (*p) {
+            long long len = -1;
+            if (nd >= 16) {
+                free(s);
+                return NULL;
+            }
+            if (*p != ']') {
+                const char *q = p;
+                len = 0;
+                while (*q >= '0' && *q <= '9') {
+                    len = len * 10 + (*q - '0');
+                    if (len > 0x7fffffffLL) {
+                        free(s);
+                        return NULL;
+                    }
+                    q++;
+                }
+                if (q == p) {
                     free(s);
                     return NULL;
                 }
-                end++;
+                p = q;
             }
-            if (end == p) {
+            if (*p != ']') {
+                free(s);
+                return NULL;
+            }
+            p++;
+            dims[nd++] = len;
+            if (*p == '[')
+                p++;
+            else if (*p) {
                 free(s);
                 return NULL;
             }
         }
         t = type_from_string_rec(ctx, s, struct_cb);
         free(s);
-        return t ? type_array(ctx, t, len, 0) : NULL;
+        if (!t) return NULL;
+        /* 字符串是外层维度在前；ADT 构造要从内层往外层包。 */
+        while (nd-- > 0)
+            t = type_array(ctx, t, dims[nd], 0);
+        return t;
     }
 
     if (!strncmp(s, "struct ", 7) || !strncmp(s, "union ", 6)) {
@@ -888,13 +911,26 @@ char *type_to_string(Type *t)
         return r;
     }
     if (t->kind == TY_ARRAY) {
-        b = type_to_string(t->base);
+        char dims[16][32];
+        int nd = 0, i;
+        Type *cur = t;
+        while (cur && cur->kind == TY_ARRAY && nd < 16) {
+            if (cur->array_len < 0)
+                sprintf(dims[nd], "[]");
+            else
+                sprintf(dims[nd], "[%lld]", cur->array_len);
+            nd++;
+            cur = cur->base;
+        }
+        b = type_to_string(cur);
         if (!b) return NULL;
-        r = malloc(strlen(b) + 48);
-        if (t->array_len < 0)
-            sprintf(r, "%s[]", b);
-        else
-            sprintf(r, "%s[%lld]", b, t->array_len);
+        {
+            size_t len = strlen(b) + 1;
+            for (i = 0; i < nd; i++) len += strlen(dims[i]);
+            r = malloc(len);
+            strcpy(r, b);
+            for (i = 0; i < nd; i++) strcat(r, dims[i]);
+        }
         free(b);
         return r;
     }
