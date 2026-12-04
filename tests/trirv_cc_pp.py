@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """trirv_cc 预处理器套件（0.1.15）。
 覆盖：对象宏/嵌套宏/函数宏/#ifdef/#ifndef/#if/#undef/#include（相对/-I/
-头保护）/字符串内不展开；编译后 C VM 执行验证语义。"""
+头保护）/字符串内不展开；编译后 C VM 执行验证语义。
+2026-12-05：C99 变参宏（`...`/`__VA_ARGS__`、GNU `args...`、`, ## __VA_ARGS__`）
+与"静默截断改诚实"（宏名/形参名超长、形参数 >16、宏体/宏表动态化）。
+背景：形参表遇非标识符字符（`...` 即是）曾原地死循环——c-testsuite 00083/84/85/97
+四例 >300s 不返回（语料门禁跑 tri-tcc，未覆盖本编译器）。"""
 import os
 import subprocess
 import sys
@@ -24,7 +28,10 @@ def run(binp, src, want, extra=None):
     tf = os.path.join(tmp, "m.trv")
     open(cf, "w").write(src)
     args = [binp, cf, tf] + (extra or [])
-    r = subprocess.run(args, capture_output=True, text=True, timeout=180)
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return False, "compile TIMEOUT>60s（死循环）"
     if r.returncode != 0:
         return False, f"compile rc={r.returncode}: {r.stderr.strip()[:60]}"
     v = subprocess.run([VM, tf], capture_output=True, text=True, timeout=180)
@@ -58,6 +65,49 @@ def main():
                     "#else\nint main(void){return 5;}\n#endif\n", 4, []),
         ("undef", "#define A 8\n#undef A\n#define A 6\nint main(void){return A;}\n", 6, []),
         ("include_rel", '#include "inc.h"\nint main(void){return V;}\n', 7, []),
+        # ---- 2026-12-05 变参宏 ----
+        ("va_args_basic",
+         "#define CALL(FUN, ...) FUN(__VA_ARGS__)\n"
+         "int one(int a){ if(a != 1) return 1; return 0; }\n"
+         "int two(int a, int b){ if(a != 1 || b != 2) return 1; return 0; }\n"
+         "int main(void){ if (CALL(one, 1)) return 5; if (CALL(two, 1, 2)) return 6; return 0; }\n",
+         0, []),
+        ("va_args_nested_parens",
+         "#define FIRST(x, ...) x\n#define SECOND(x, y, ...) y\n"
+         "int main(void){ return FIRST((1 + 2), 9, 9) * 10 + SECOND(1, (2 + 3), 9); }\n",
+         35, []),
+        ("va_comma_paste_empty_and_nonempty",
+         "#include <stdarg.h>\n"
+         "int f(int n, ...){ if (n == 0) return 7; va_list ap; int s = 0; va_start(ap, n);\n"
+         "  for (int i = 0; i < n; i++) s += va_arg(ap, int); va_end(ap); return s; }\n"
+         "#define P(n, ...) f(n, ## __VA_ARGS__)\n"
+         "int main(void){ int a = P(0); int b = P(2, 30, 4); return a * 10 + b; }\n",
+         104, ["-I", "cpp/c/port"]),
+        ("va_gnu_named",
+         "#include <stdarg.h>\n"
+         "int f(int n, ...){ if (n == 0) return 7; va_list ap; int s = 0; va_start(ap, n);\n"
+         "  for (int i = 0; i < n; i++) s += va_arg(ap, int); va_end(ap); return s; }\n"
+         "#define eprint(args...) f(args)\n"
+         "int main(void){ return eprint(0) * 10 + eprint(1, 5); }\n",
+         75, ["-I", "cpp/c/port"]),
+        ("va_empty_zero_var",
+         "#define ZERO_0() 0\n#define ZERO_VAR(...) 0\n#define ZERO_1_VAR(A, ...) 0\n"
+         "int main(void){ if (ZERO_0()) return 1; if (ZERO_VAR()) return 2;\n"
+         "  if (ZERO_VAR(1, 2, 3)) return 3; if (ZERO_1_VAR(1)) return 4;\n"
+         "  if (ZERO_1_VAR(1, 2, 3)) return 5; return 0; }\n",
+         0, []),
+        ("va_macro_expanding_arg",
+         "#define K 4\n#define SUM3(a, b, ...) ((a) + (b) + (__VA_ARGS__))\n"
+         "int main(void){ return SUM3(1, 2, K); }\n",
+         7, []),
+        # ---- 静默截断改诚实 ----
+        ("macro_body_over_4096",
+         "#define LONG " + "+".join(["1"] * 2200) + "\nint main(void){ return LONG; }\n",
+         2200 & 0xFF, []),
+        ("macro_table_over_512",
+         "".join("#define M%d %d\n" % (i, i) for i in range(600)) + "\n"
+         "int main(void){ return M599 + M0 * 3; }\n",
+         (599) & 0xFF, []),
         ("include_guard", '#include "guard.h"\n#include "guard.h"\n'
                           'int main(void){return G;}\n', 5, []),
         ("include_I", '#include <s.h>\nint main(void){return S;}\n', 9,
@@ -71,6 +121,34 @@ def main():
             ok += 1
         else:
             print(f"  FAIL [{name}] {msg}")
+    # 预处理器诚实面（2026-12-05）：非零退出 + 不留产物；不得死循环
+    rejects = [
+        ("va_arity_mismatch_not_expanded",
+         "#define F(a, b, ...) ((a) + (b))\nint main(void){ return F(1); }\n"),
+        ("va_too_many_args_17_not_expanded",
+         "#define F(a, ...) (a)\nint main(void){ return F(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18); }\n"),
+        ("param_list_invalid_char",
+         "#define F(X Y) ((X) + (Y))\nint main(void){ return F(1, 2); }\n"),
+        ("macro_name_too_long",
+         "#define " + "A" * 300 + " 1\nint main(void){ return " + "A" * 300 + "; }\n"),
+    ]
+    for name, src in rejects:
+        cf = os.path.join(tmp, name + ".c")
+        tf = os.path.join(tmp, name + ".trv")
+        open(cf, "w").write(src)
+        if os.path.exists(tf):
+            os.remove(tf)
+        try:
+            r = subprocess.run([binp, cf, tf], capture_output=True, text=True, timeout=60)
+            good = (r.returncode != 0 and not os.path.exists(tf))
+            msg = f"rc={r.returncode} artifact={os.path.exists(tf)}"
+        except subprocess.TimeoutExpired:
+            good, msg = False, "compile TIMEOUT>60s（死循环）"
+        if good:
+            ok += 1
+        else:
+            print(f"  FAIL [{name}] {msg}")
+    n_rejects = len(rejects)
     # 缺失头文件硬报错（2026-12-04）：此前 #include <不存在.h> 被静默跳过，
     # 程序照常编译——拼写错误的头名要到链接期"undefined reference"才暴露，
     # 宏/类型缺失则直接静默错码。现在必须非零退出、报 file:line、不留产物。
@@ -87,8 +165,9 @@ def main():
         ok += 1
     else:
         print(f"  FAIL [include_missing] rc={r.returncode} stderr={r.stderr.strip()[:80]}")
-    print(f"trirv_cc 预处理契约：{ok} PASS / {len(cases)-ok+1} FAIL")
-    sys.exit(0 if ok == len(cases) + 1 else 1)
+    total = len(cases) + n_rejects + 1
+    print(f"trirv_cc 预处理契约：{ok} PASS / {total-ok} FAIL")
+    sys.exit(0 if ok == total else 1)
 
 
 if __name__ == "__main__":

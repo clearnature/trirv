@@ -463,3 +463,42 @@ L7 trirv_cc vs tri-tcc 运行时 57/57 一致；顺带修生成 C 按值类实�
 ctor 原型、`__tri_new/__tri_delete` 分配 ABI、return 后死代码。
 详见 `docs/TCC-SECOND-COLUMN.md` 与 `docs/TCC-BACKEND-PLAN.md`。
 guest 二进制读顺延。
+
+### 十.七 四档扩充：第一档-1（2026-12-05）
+
+口径：C++ 语言支持完全运行在纯三进制 VM 语义之上（与 ADR-43 二进制兼容层正交）。
+两套实现同步演进：Python 原型（`cpp/src`）与纯 C 移植（`cpp/c`），验收=降级 C
+逐字节恒等 + clang++ oracle 运行一致 + trirv_cc ≡ tri-tcc + VM 自译恒等。
+
+新增/变更（C 移植）：
+
+| 文件 | 内容 |
+|---|---|
+| `cpp_ast.h` | NKind 追加 `NK_COND=37 NK_INCDEC=38 NK_SWITCH=39 NK_CASEARM=40 NK_BREAK=41 NK_CONT=42`（通用槽：Cond=a/b/c；IncDec=s+a+f1(后缀)；Switch=a+items；CaseArm=a(label,NULL=default)+items） |
+| `cpp_parser_stmt2.c` | `p_op_assign`（复合赋值 → NK_ASSIGN，`s`=运算符不带 `=`）、`p_switchstmt`、`p_ctrl_stmt`（break/continue） |
+| `cpp_sema_expr2.c` | `sema_check_assign_op` / `sema_check_cond` / `sema_check_incdec` / `sema_const_int`（常量折叠，±2^40 帽） / `sema_check_switch`（查重=回看前序臂，无 case 数上限，与 Python set 查重同口径） |
+| `cpp_lower_switch.c` | `l_switch_stmt`：每臂 `case <折叠值>: { 语句 臂作用域析构 }`，臂 ctx 的 `break_at` 为边界 |
+
+同步改动要点（两实现均改）：
+
+- 降级 `body_scope`：**非块体一律包 C 块**（降级文本常是多条 C 语句）；
+  赋值类表达式在表达式位加括号，语句位由 ExprStmt 去掉。
+- sema：非块体子句、for-init 各自成作用域；`loop_depth`/`switch_depth` 管
+  break/continue 合法域。
+- `tests/_sema_dump.py` 的 KIND 表与 C dump 同步（新节点 kind 值、`ASG op=`/
+  `COND`/`INCDEC`/switch `ARM lb=` 行格式）。
+- 字符字面量值域 0..242（char 在两后端的可表示范围，实测）；多字符/未闭合/
+  超域分别诊断。
+
+回验（2026-12-05 收口）：
+
+- 语料 68 正例 / 51 反例（clang++ oracle 逐例一致；L1′ tri-tcc 第二列 68 字节恒等 /
+  51 类码一致；L2 自译同口径；e2e 219 项；strict oracle L1–L5 119 语料 0 未分类）。
+- L6 语义变异模糊 REAL_DIFF 3→0：差分挖出 trirv_cc **复合赋值左值地址求值两次**
+  （`*getp() += 5` 调两次），连同其扩展契约二次挖出 trirv_cc 既有缺陷 4 项
+  （调用点活跃临时 ≥8 冲掉 a0 返回值 / VLA 维度表达式不在预遍历内 / `int v[2 * n]`
+  错拒 / `_Complex` 其余上下文静默错编）——全部根修并各有契约，见
+  `docs/TRIRV-COMPLETE-FUNCTIONALITY.md` P10 #8–#12。
+- C 移植约束补录：`p_primary_body` 的 CHAR 字面量值不得用 libc `strtol`（guest
+  运行库白名单外；tri-tcc 第二列与自举链接会 unresolved），改手工十进制转数。
+- 全量门禁 164/164。

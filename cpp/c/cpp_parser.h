@@ -41,5 +41,8 @@ const char *p_qual_name(const char *first);
 Node *p_parse_block(void);
 Node *p_parse_expr(void);
 Node *p_parse_stmt(void);
+Node *p_conditional(void);                   /* 2026-12-05 第一档：c ? a : b 层 */
+Node *p_ctrl_stmt(void);                     /* switch/break/continue */
+const char *p_op_assign(void);               /* 当前 token 是复合赋值算子→其名 */
 
 #endif /* CPP_PARSER_H */

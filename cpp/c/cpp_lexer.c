@@ -17,6 +17,7 @@ static const char *KEYWORDS[] = {
     "namespace", "template", "typename", "try", "catch", "throw", "extern",
     "explicit", "static_cast", "dynamic_cast", "reinterpret_cast",
     "const_cast", "true", "false", "nullptr", "enum", "operator", "friend",
+    "switch", "case", "default", "break", "continue",
     NULL,
 };
 
@@ -37,6 +38,11 @@ static int is_id_start(unsigned char c) {
 
 static int is_id_cont(unsigned char c) {
     return isalnum(c) || c == '_' || c >= 0x80;
+}
+/* 十六进制位判定不依赖 libc isxdigit：guest 运行库（cpp/c/port/ctype.h）没有它，
+ * VM 自译链接会 unresolved（2026-12-05 全量门禁 L1/L2/L1′ 五套同根因实证）。 */
+static int lex_isxdigit(int c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 }
 
 static int is_kw(const char *w) {
@@ -82,6 +88,72 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
             if (j >= srclen) lex_error(line, "未闭合字符串");
             if (n == cap) { cap *= 2; toks = realloc(toks, sizeof(Tok) * (size_t)cap); }
             toks[n].kind = "STR"; toks[n].val = substr_dup(src, i, j + 1);
+            toks[n].line = line; n++;
+            i = j + 1;
+            continue;
+        }
+        if (c == '\'') {
+            /* 2026-12-05 第一档：字符字面量 → CHAR token（VAL=十进制码）。
+             * 语义逐条对齐 cpp_lexer.py：单字符；转义 n t r \ ' " a b f v ? /
+             * 八进制 ≤3 位 / x 十六进制；多字符、值 >242（char 值域 0..242）=lex_error。 */
+            int j = i + 1, val = 0;
+            char msg[96];
+            if (j >= srclen) lex_error(line, "未闭合字符字面量");
+            if (src[j] == '\\') {
+                j++;
+                if (j >= srclen) lex_error(line, "未闭合字符字面量");
+                char esc = src[j];
+                if      (esc == 'n') { val = 10; j++; }
+                else if (esc == 't') { val = 9;  j++; }
+                else if (esc == 'r') { val = 13; j++; }
+                else if (esc == '\\') { val = 92; j++; }
+                else if (esc == '\'') { val = 39; j++; }
+                else if (esc == '"')  { val = 34; j++; }
+                else if (esc == 'a') { val = 7;  j++; }
+                else if (esc == 'b') { val = 8;  j++; }
+                else if (esc == 'f') { val = 12; j++; }
+                else if (esc == 'v') { val = 11; j++; }
+                else if (esc == '?') { val = 63; j++; }
+                else if (esc >= '0' && esc <= '7') {
+                    int k = j;
+                    while (k < srclen && src[k] >= '0' && src[k] <= '7' && k - j < 3)
+                        k++;
+                    for (int q = j; q < k; q++) val = val * 8 + (src[q] - '0');
+                    j = k;
+                } else if (esc == 'x') {
+                    int k = j + 1;
+                    while (k < srclen && lex_isxdigit((unsigned char)src[k])) k++;
+                    if (k == j + 1) lex_error(line, "字符字面量 \\x 无十六进制位");
+                    for (int q = j + 1; q < k; q++) {
+                        int d = isdigit((unsigned char)src[q])
+                                ? src[q] - '0'
+                                : tolower((unsigned char)src[q]) - 'a' + 10;
+                        val = val * 16 + d;
+                    }
+                    j = k;
+                } else {
+                    snprintf(msg, sizeof msg, "未知转义 \\%c", esc);
+                    lex_error(line, msg);
+                }
+            } else {
+                val = (unsigned char)src[j];
+                j++;
+            }
+            if (j >= srclen || src[j] == '\n' || src[j] == '\r')   /* 行尾未闭合≠多字符 */
+                lex_error(line, "未闭合字符字面量");
+            if (src[j] != '\'')
+                lex_error(line, "字符字面量须为单字符（多字符=子集外）");
+            if (val > 242) {         /* char 在两后端均 0..242 回绕（2026-12-05 实测） */
+                snprintf(msg, sizeof msg,
+                         "字符字面量 %d 超出 char 值域（0..242）——子集外", val);
+                lex_error(line, msg);
+            }
+            if (n == cap) { cap *= 2; toks = realloc(toks, sizeof(Tok) * (size_t)cap); }
+            {
+                char vb[16];
+                snprintf(vb, sizeof vb, "%d", val);
+                toks[n].kind = "CHAR"; toks[n].val = strdup(vb);
+            }
             toks[n].line = line; n++;
             i = j + 1;
             continue;

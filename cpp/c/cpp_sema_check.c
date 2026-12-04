@@ -47,6 +47,8 @@ static void check_ctor_inits(Sema *S, Node *cd, ClassInfo *ci, Node *ctor,
 void sema_check_all(Sema *S, Node *tu) {
     Node *classes = tu->a, *funcs = tu->b, *gdecls = tu->c, *sdefs = tu->d;
     S->decls_list = classes;                   /* 实例类就地注入别名 */
+    S->loop_depth = 0;                         /* 2026-12-05：break/continue 合法域 */
+    S->switch_depth = 0;
     sema_build_classes(S, classes);
     sema_build_funcs(S, funcs);
     /* 模板注册（函数模板=P0 可用；类模板实例化=P8） */

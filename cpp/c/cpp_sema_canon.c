@@ -93,6 +93,14 @@ void sema_canon_expr(Sema *S, Node *e, const char *ns) {
         sema_canon_expr(S, e->a, ns);
         sema_canon_expr(S, e->b, ns);
         break;
+    case NK_COND:                         /* 2026-12-05 第一档 */
+        sema_canon_expr(S, e->a, ns);
+        sema_canon_expr(S, e->b, ns);
+        sema_canon_expr(S, e->c, ns);
+        break;
+    case NK_INCDEC:
+        sema_canon_expr(S, e->a, ns);
+        break;
     case NK_MEMBER: sema_canon_expr(S, e->a, ns); break;
     default: break;                       /* Num/StrLit/Id/This：叶子 */
     }

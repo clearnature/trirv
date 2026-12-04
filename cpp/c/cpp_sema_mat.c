@@ -128,6 +128,14 @@ static void mat_expr(Sema *S, Node *e, HList *h) {
         mat_expr(S, e->a, h);
         mat_expr(S, e->b, h);
         break;
+    case NK_COND:                         /* 2026-12-05 第一档 */
+        mat_expr(S, e->a, h);
+        mat_expr(S, e->b, h);
+        mat_expr(S, e->c, h);
+        break;
+    case NK_INCDEC:
+        mat_expr(S, e->a, h);
+        break;
     case NK_MEMBER:
         mat_expr(S, e->a, h);
         break;
@@ -179,6 +187,15 @@ static void mat_stmt(Sema *S, Node *s) {
         if (s->c) mat_expr(S, s->c, &h);
         attach(s, &h);
         mat_stmt(S, s->d);
+        return;
+    }
+    case NK_SWITCH: {                     /* 2026-12-05 第一档：控制表达式物化 + 臂内递归 */
+        HList h = {0};
+        mat_expr(S, s->a, &h);
+        attach(s, &h);
+        for (Node *arm = s->items; arm; arm = arm->next)
+            for (Node *x = arm->items; x; x = x->next)
+                mat_stmt(S, x);
         return;
     }
     case NK_COPYINIT: {

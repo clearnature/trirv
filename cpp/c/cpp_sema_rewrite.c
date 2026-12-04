@@ -51,6 +51,12 @@ static void rw_stmt(Node *s, ClassInfo *vis_ci) {
         if (s->c) rw_expr(s->c, vis_ci);
         rw_stmt(s->d, vis_ci);
         break;
+    case NK_SWITCH:                       /* 2026-12-05 第一档 */
+        rw_expr(s->a, vis_ci);
+        for (Node *arm = s->items; arm; arm = arm->next)
+            for (Node *x = arm->items; x; x = x->next)
+                rw_stmt(x, vis_ci);
+        break;
     case NK_BLOCK:
         for (Node *x = s->items; x; x = x->next) rw_stmt(x, vis_ci);
         break;
@@ -63,6 +69,10 @@ static void rw_expr(Node *e, ClassInfo *vis_ci) {
     switch (e->k) {
     case NK_BIN:  rw_expr(e->a, vis_ci); rw_expr(e->b, vis_ci); break;
     case NK_UN:   rw_expr(e->a, vis_ci); break;
+    case NK_COND:                          /* 2026-12-05 第一档 */
+        rw_expr(e->a, vis_ci); rw_expr(e->b, vis_ci); rw_expr(e->c, vis_ci);
+        break;
+    case NK_INCDEC: rw_expr(e->a, vis_ci); break;
     case NK_ASSIGN:
         if (e->a->k == NK_FREECALL && vis_ci &&
             name_in_visible(vis_ci, e->a->s)) {

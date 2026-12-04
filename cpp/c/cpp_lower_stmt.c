@@ -44,6 +44,21 @@ char *l_scope_dtors(LowerCtx *c) {
     return dtor_rev(c && c->dtors ? c->dtors->head : NULL);
 }
 
+/* break/continue 退出作用域的逆序析构（2026-12-05 第一档）：从边界作用域
+ * （含）到当前作用域。对齐 cpp_lower.py exit_dtors——层间不加空格（与
+ * Python "".join 同口径）。 */
+char *l_exit_dtors(LowerCtx *c, LDtor *boundary, const char *what) {
+    char *out = lo_strdup("");
+    int hit = 0;
+    for (LDtor *s = c ? c->dtors : NULL; s; s = s->parent) {
+        char *d = dtor_rev(s->head);
+        out = lo_printf("%s%s", out, d);
+        if (s == boundary) { hit = 1; break; }
+    }
+    if (!hit) l_bug(what);
+    return out;
+}
+
 char *l_live_dtors(LowerCtx *c) {
     char *out = lo_strdup("");
     for (LDtor *s = c ? c->dtors : NULL; s; s = s->parent) {
@@ -53,15 +68,24 @@ char *l_live_dtors(LowerCtx *c) {
     return out;
 }
 
-/* 单语句子作用域：BlockStmt 自带；有 dtor 才包 C 块（对齐 Python）。 */
-static char *l_body_scope(Node *s, LowerCtx *c, int is_const) {
-    if (s->k == NK_BLOCK) return l_stmt(s, c, is_const);
+/* 单语句子作用域：BlockStmt 自带；有 dtor 才包 C 块（对齐 Python）。
+ * brk/cont（2026-12-05）：循环/switch 体——新建一层作用域并登记为
+ * break/continue 边界（体为块时，块作用域是它的子层，析构串自然包含）。 */
+static char *l_body_scope(Node *s, LowerCtx *c, int is_const, int brk, int cont) {
+    if (s->k == NK_BLOCK && !brk && !cont) return l_stmt(s, c, is_const);
     LowerCtx bc = *c;
     bc.store = l_store_child(c->store);
     bc.dtors = l_dtor_child(c->dtors);
+    if (brk) bc.break_at = bc.dtors;
+    if (cont) bc.cont_at = bc.dtors;
     char *inner = l_stmt(s, &bc, is_const);
     char *dt = l_scope_dtors(&bc);
-    return dt[0] ? lo_printf("{ %s %s}", inner, dt) : inner;
+    /* 2026-12-05 根修（对齐 cpp_lower.py body_scope）：非块体一律包 C 块——
+     * 降级文本常是多条 C 语句（析构+跳转 / 临时+析构+return / ctor+EH 检查），
+     * 无花括号拼在 if/while/for 后会把跳转变无条件。块体（循环体的
+     * NK_BLOCK）沿用旧式：块自带花括号，bc 层恒空。 */
+    if (s->k == NK_BLOCK) return dt[0] ? lo_printf("{ %s %s}", inner, dt) : inner;
+    return lo_printf("{ %s %s}", inner, dt);
 }
 
 LStore *l_store_child(LStore *parent) {
@@ -219,7 +243,12 @@ static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
         return lo_printf("struct %s %s; %s%s", cf, store, call, cp);
     }
     case NK_EXPRSTMT: {
-        char *ce = lo_printf("%s;", l_expr(s->a, c, 0));
+        char *raw = l_expr(s->a, c, 0);
+        char *core = raw;
+        /* 语句位：去掉赋值的外层括号（对齐 cpp_lower.py ExprStmt） */
+        if (s->a->k == NK_ASSIGN && !s->a->call && raw[0] == '(')
+            core = lo_printf("%.*s", (int)strlen(raw) - 2, raw + 1);
+        char *ce = lo_printf("%s;", core);
         if (l_has_call(s->a) && c->tryd == 0 && c->eh_flag &&
             !c->eh_suppress)
             ce = lo_printf("%s if (__ex_active) { %s }", ce, l_eh_ret(c));
@@ -245,21 +274,22 @@ static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
     }
     case NK_IF: {
         char *els = "";
-        char *then_u = l_body_scope(s->b, c, is_const);
+        char *then_u = l_body_scope(s->b, c, is_const, 0, 0);
         char *out = lo_printf("if (%s) %s", l_expr(s->a, c, 0), then_u);
         if (s->c) {
-            els = l_body_scope(s->c, c, is_const);
+            els = l_body_scope(s->c, c, is_const, 0, 0);
             out = lo_printf("%s else %s", out, els);
         }
         return out;
     }
     case NK_WHILE:
         return lo_printf("while (%s) %s", l_expr(s->a, c, 0),
-                         l_body_scope(s->b, c, is_const));
+                         l_body_scope(s->b, c, is_const, 1, 1));   /* 体=break/continue 边界 */
     case NK_FOR: {
         LowerCtx fc = *c;
         fc.store = l_store_child(c->store);
         fc.dtors = l_dtor_child(c->dtors);
+        fc.break_at = fc.dtors;          /* init 作用域=break 边界（对齐 Python fsc） */
         char *init = s->a ? l_stmt(s->a, &fc, is_const) : lo_strdup(";");
         char *init_c = lo_strdup(init);
         size_t n = strlen(init_c);
@@ -267,7 +297,7 @@ static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
         char *cond = s->b ? l_expr(s->b, &fc, 0) : lo_strdup("1");
         char *step = s->c ? l_expr(s->c, &fc, 0) : lo_strdup("");
         char *fbody = lo_printf("for (%s; %s; %s) %s", init_c, cond, step,
-                                l_body_scope(s->d, &fc, is_const));
+                                l_body_scope(s->d, &fc, is_const, 0, 1));   /* 体=continue 边界 */
         char *dt = l_scope_dtors(&fc);
         return dt[0] ? lo_printf("{ %s %s}", fbody, dt) : fbody;
     }
@@ -313,6 +343,12 @@ static char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
     case NK_THROW:
     case NK_TRY:
         return l_stmt_eh(s, c, is_const);
+    case NK_SWITCH:
+        return l_switch_stmt(s, c, is_const);
+    case NK_BREAK:                       /* 2026-12-05：退出作用域逆序析构后 break */
+        return lo_printf("%sbreak;", l_exit_dtors(c, c->break_at, "break 无循环/switch 边界"));
+    case NK_CONT:
+        return lo_printf("%scontinue;", l_exit_dtors(c, c->cont_at, "continue 无循环边界"));
     default:
         l_bug("未知语句节点");
     }

@@ -49,6 +49,11 @@ CType *sema_check_freecall(Sema *S, Node *e, Scope *sc, int is_const);
 CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
     switch (e->k) {
     case NK_NUM:
+        /* 2026-12-05 第一档：f1=1 bool 字面量 / f1=2 char 字面量 → 对应类型 */
+        e->sty = e->f1 == 1 ? ctype_bool(0) : e->f1 == 2 ? ctype_char(0)
+                            : ctype_int(0);
+        e->lval = 0;
+        return e->sty;
     case NK_STRLIT:
         e->sty = ctype_int(0); e->lval = 0;
         return e->sty;
@@ -234,6 +239,7 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
     }
     case NK_FREECALL: return sema_check_freecall(S, e, sc, is_const);
     case NK_ASSIGN: {
+        if (e->s) return sema_check_assign_op(S, e, sc, is_const);   /* 2026-12-05 第一档 */
         CType *lt = sema_check_expr(S, e->a, sc, is_const);
         CType *rt = sema_check_expr(S, e->b, sc, is_const);
         sema_ptr_int_guard(S, lt, rt, e->b);
@@ -293,6 +299,8 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
         return e->sty;
     }
     case NK_NAMEDCAST: return sema_check_namedcast(S, e, sc, is_const);
+    case NK_COND:   return sema_check_cond(S, e, sc, is_const);      /* 2026-12-05 第一档 */
+    case NK_INCDEC: return sema_check_incdec(S, e, sc, is_const);
     case NK_UN: {
         CType *ut = sema_check_expr(S, e->a, sc, is_const);
         if (!strcmp(e->s, "&")) {

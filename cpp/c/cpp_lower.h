@@ -29,6 +29,8 @@ typedef struct LowerCtx {
     FnState *fs;            /* 共享可变段（浅拷贝只复制指针） */
     LStore *store;          /* RAII 源码名→唯一存储名（块作用域链） */
     LDtor *dtors;           /* 本作用域 RAII 对象（构造序，块退出逆序析构） */
+    LDtor *break_at;        /* 2026-12-05：最近的循环/switch 边界作用域（含） */
+    LDtor *cont_at;         /* 2026-12-05：最近的循环体边界作用域（含） */
 } LowerCtx;
 
 /* ---- emit/arena ---- */
@@ -53,6 +55,8 @@ LDtor *l_dtor_child(LDtor *parent);
 void l_dtor_add(LowerCtx *c, const char *store, const char *ckey);
 char *l_scope_dtors(LowerCtx *c);
 char *l_live_dtors(LowerCtx *c);
+char *l_exit_dtors(LowerCtx *c, LDtor *boundary, const char *what);  /* break/continue */
+char *l_switch_stmt(Node *s, LowerCtx *c, int is_const);             /* switch（cpp_lower_switch.c） */
 char *l_ctor_prelude(Node *body);
 void l_bug(const char *what) __attribute__((noreturn));
 

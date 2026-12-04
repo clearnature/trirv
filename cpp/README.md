@@ -18,15 +18,39 @@
 C 异常 34–38 / D 模板 39–42 / E 多继承 43–44；集成回归 test45 五带混合 173 双 VM 全绿）。
 **0.1.1 回审收尾 ✓**（F1–F7 七 bug + G1–G5 修复；回审模糊入册门禁 74 套）。
 
-## 子集边界清单（冻结为 0.1.x 规格）
+## 四档扩充路线（0.1.0 → 0.2.0，2026-12-05 起）
 
-- 语法：无字符字面量（char 以数值书写）、无复合赋值 `+=` 系（`x = x + 1` 替代）、
-  无后缀 `++`/`--`、无 goto/switch-声明穿透、无 do-while/三目/sizeof(int) 形态
-- 生命周期：dtor 粒度=函数级（块退出不触发）
+口径：**C++ 语言支持完全运行在纯三进制 VM 语义之上**（与 ADR-43 的二进制兼容层
+完全正交）；`cpp/`（Python 原型 + 纯 C 移植）与 `trirv_cc` 共同构成 C++ 前端链路。
+
+| 档 | 内容 | 状态 |
+|---|---|---|
+| 一 | `template<class T>` 别名、`bool/true/false`、字符字面量（值域 0..242）、三目、前缀/后缀 `++`/`--`、复合赋值（左值单次求值）、`switch/case/default` + `break`/`continue`（循环与 switch 边界、臂内块级 RAII）、case 标签常量表达式折叠 | ✓ 2026-12-05（语料 57→68 正例 / 33→51 反例；clang++ oracle 逐例对齐） |
+| 一′ | `unsigned`/`unsigned int`/`unsigned long`（及 `long`/`short`）类型 ADT 扩展；浮点字面量（依赖 trirv_cc TF45 直编） | 待做 |
+| 二 | 隐式默认构造函数合成 | 待做 |
+| 三 | 虚析构函数（complete/deleting dtor 双槽，`delete` 经 vtable） | 待做 |
+| 四 | `nullptr`、`auto` 局部推导、范围 `for`（前置：数组声明） | 待做 |
+
+**前置缺口（30 探针实测仅接受 4，2026-12-05）**：局部/全局/成员数组、多声明子
+`int a, b;`、`do-while`、`enum`、`long/short/unsigned`、`sizeof`、局部 `static`、
+`struct` 关键字别名、逗号表达式语句、`constexpr`/`using`/lambda/`goto`。
+
+**已知开放缺陷（同日 clang++ oracle 探针实测，待 EH 降级重做）**：异常处理仅在
+try 体**顶层语句**抛出/调用抛出时正确；catch 臂内 `return` 不清全局
+`__ex_active`（调用方后续 try 被守卫跳过）、臂内 `throw;` 后语句仍执行、嵌套语句
+无守卫、效果语句不两段求值、循环条件内抛出、未构造完全的对象被析构。详见
+`docs/EXCEPTION-DESIGN.md`「2026-12-05 实测缺口」。
+
+## 子集边界清单（0.1.x 规格；2026-12-05 第一档已迁出者标注）
+
+- 语法：无 goto、无 do-while、无 sizeof(int) 形态、无数组声明、无多声明子；
+  ~~字符字面量 / 复合赋值 / 后缀 ++/-- / 三目 / switch~~（第一档已入；case 标签
+  位运算不折叠——后端逐 trit 语义）
+- 生命周期：块级 dtor（0.1.35；存储声明提升到函数前导，构造点只留 ctor 调用）
 - RTTI：dynamic_cast 多基面=位 0 基指针保持；位>0 基/跨基=E0
 - 模板：嵌套类模板实参（`Box<Box<int>>`）拒绝（`>>` 单 token）；函数模板特化=E0；
   多基同名虚槽=E0；模板元编程永久不支持
-- 运行时（0.1.1b 拍板）：整数除零/模零（DIV/DIVU/REM/REMU）→ **trap exit 136**（POSIX SIGFPE 惯例；FDIV 浮点面自有语义）；char 243 → wrap=0（tryte 自然溢出）
+- 运行时（0.1.1b 拍板）：整数除零/模零（DIV/DIVU/REM/REMU）→ **trap exit 136**（POSIX SIGFPE 惯例；FDIV 浮点面自有语义）；char = 0..242（243 → wrap=0，tryte 自然溢出；两后端实测 242 可表示、-1→242）→ 字符字面量 >242 拒绝
 - 检查（0.1.1 起）：const 对象写=K3（**C 编译器不兜底实证**）；throw 对象
   ≤72 tryte（8 int 槽，`_class_size` 公式与 trirv_cc sizeof 实证对齐）；
   字面量 <3^45；块嵌套 ≤150 / 表达式括号 ≤45 / 同层链 ≤200（超限=诚实

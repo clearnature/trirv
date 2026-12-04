@@ -121,6 +121,9 @@ int l_has_call(Node *e) {
     case NK_BIN: return l_has_call(e->a) || l_has_call(e->b);
     case NK_UN: return l_has_call(e->a);
     case NK_ASSIGN: return l_has_call(e->a) || l_has_call(e->b);
+    case NK_COND:                          /* 2026-12-05 第一档 */
+        return l_has_call(e->a) || l_has_call(e->b) || l_has_call(e->c);
+    case NK_INCDEC: return l_has_call(e->a);
     default: return 0;
     }
 }

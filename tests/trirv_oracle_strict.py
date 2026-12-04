@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """L1–L5 严格 oracle 回归（0.1.45：4 分片并行）。
 
-把 90 语料按索引切成 4 片，每片独立跑 tools/cpp_oracle_strict.py
-（输出/guest libs 目录分片隔离），再汇总计数。要求：
-  - L1 exit/stdout：55 same / 1 target / 1 UB / 0 diff
-  - L2 checksum(4)：51 same / 1 UB / 5 skip / 0 diff
-  - L3 generated C：53 same / 2 model / 1 fail / 1 UB / 0 review
-  - L4 negative：26 agree / 7 subset / 0 review
-  - L5 opt/UB：55 same / 1 UB / 0 opt-diff / 0 ubsan
+把 119 语料（2026-12-05：正 68 / 反 51，第一档 +11 正 / +18 反）按索引切成
+4 片，每片独立跑 tools/cpp_oracle_strict.py（输出/guest libs 目录分片隔离），
+再汇总计数。要求：
+  - L1 exit/stdout：66 same / 1 target / 1 UB / 0 diff
+  - L2 checksum(4)：61 same / 1 UB / 6 skip / 0 diff
+  - L3 generated C：64 same / 2 model / 1 fail / 1 UB / 0 review
+  - L4 negative：42 agree / 9 subset / 0 review
+  - L5 opt/UB：66 same / 1 UB / 0 opt-diff / 0 ubsan
   - 未分类/差异 = 0
 
 慢套件（full gate 覆盖；fast 跳过）。分片把 strict 从 ~330s 降到
@@ -60,11 +61,11 @@ def main():
                 d[key] = d.get(key, 0) + int(val)
 
     want = {
-        "L1 exit/stdout": {"same": 55, "target": 1, "ub": 1},
-        "L2 checksum": {"same": 51, "ub": 1, "skip": 5},
-        "L3 gen-C": {"same": 53, "model": 2, "fail": 1, "ub": 1},
-        "L4 negative": {"agree": 26, "subset": 7},
-        "L5 opt/UB": {"same": 55, "ub": 1},
+        "L1 exit/stdout": {"same": 66, "target": 1, "ub": 1},
+        "L2 checksum": {"same": 61, "ub": 1, "skip": 6},
+        "L3 gen-C": {"same": 64, "model": 2, "fail": 1, "ub": 1},
+        "L4 negative": {"agree": 42, "subset": 9},
+        "L5 opt/UB": {"same": 66, "ub": 1},
     }
     for tag, wantd in want.items():
         got = sums.get(tag, {})

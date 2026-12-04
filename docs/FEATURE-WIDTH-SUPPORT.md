@@ -87,6 +87,25 @@
 | 浮点字面量 `0.5`/`1e-3` | 支持 | **未支持**（解析期诚实拒绝） | C++ 前端浮点透传的前置条件 |
 | 全局静态初值常量折叠 | 支持 | **支持**（地址常量/三元/比较） | `trirv_cc_static_init.py` 53 项 |
 | 变参调用 | 支持 | **支持**（TRVO 带变参标志；实参个数检查；函数指针调用布置参数块） | `trirv_cc_varargs.py` 16 项 |
+| C99 变参宏 `...`/`__VA_ARGS__` | 支持 | **支持**（含 GNU `args...`、`, ## __VA_ARGS__`；2026-12-05。此前形参表遇 `...` 原地死循环——c-testsuite 00083/84/85/97 >300s 不返回，语料门禁跑 tri-tcc 未覆盖） | `trirv_cc_pp.py` 26 项 |
+| `switch` 内 `continue` | 支持 | **支持**（2026-12-05 根修：此前跳未初始化标签槽，VM 静默 exit 0；`break` 另有 sp 过度回卷） | `trirv_cc_switch_ctrl.py` 33 项 |
+| VLA 局部标记 | 支持 | **确定性**（2026-12-05 根修：`LOC` 表扩容后 `VLA_MARK` 悬空指针，ASan 实证 heap-use-after-free；4 个 VLA 兄弟块即稳定复现，输出字节随机） | 同上 B 组：连编 5 次逐字节 |
+| 声明/标签作单语句体 | 拒绝 | **拒绝**（2026-12-05：`if (c) int x;` 曾静默编过，名字泄漏到外层块） | 同上 C 组 |
+| 赋值/`++` 目标左值检查 | 拒绝 | **拒绝**（2026-12-05：`a + b = 5`、`f() = 7`、数组整体赋值曾静默编过）；const 写保护仍未做（const 解析后丢弃） | `trirv_cc_pp.py` 外；见 PITFALLS |
+| 复合赋值左值单次求值 | 支持 | **支持**（2026-12-05 根修：`*getp() += 5`、`p[i++] += 1` 的地址副作用曾执行两次——静默错编；按语句站点分配帧内地址槽） | `trirv_cc_compound_lvalue.py` 27 项 |
+| 调用点活跃临时 ≥8 | 支持 | **支持**（2026-12-05 根修：`TPOOL[7]==a0` 为活跃临时时，调用后恢复临时把返回值冲掉——`v[0]+(…+(v[7]+f()))` 宿主 136、trirv_cc 44）；深度 15 临时池耗尽诚实拒绝 | `trirv_cc_expr_depth_vla.py` 56 项 |
+| VLA 维度表达式 | 支持 | **支持**（2026-12-05 根修两处：维度含调用的函数曾被当叶子——ra 不存、形参被冲掉；`int v[2 * n]` 曾被当定长数组错拒） | 同上 |
+| `_Complex` 上下文 | 部分 | `c = a ± b` / `c ±= …` / `return a ± b` 支持；其余上下文（声明初始化式、实参）此前静默错编，现**诚实拒绝** | `trirv_cc_compound_lvalue.py` C 组 |
+| VMT 形参维度以常量开头 `int p[2 * n]` | 支持 | **拒绝**（parse error，诚实） | 未入契约 |
+
+#### 2.5.1 C++ 前端（`cpp/`，运行在纯三进制 VM 语义之上）
+
+| 特性 | 状态 | 验收 |
+|---|---|---|
+| 类/继承/多继承/虚/RTTI/异常/模板（0.1.0 子集） | 支持 | 语料 57 正例 / 33 反例 |
+| 第一档（2026-12-05）：`template<class T>`、`bool/true/false`、字符字面量、三目、前缀/后缀 `++`/`--`、复合赋值、`switch/case/default`+`break`/`continue` | **支持** | 语料 +11 正例（clang++ oracle 逐例一致，trirv_cc ≡ tri-tcc）/+18 反例；`trirv_cpp_frontend_e2e.py` 219 项 |
+| 前置缺口：数组、多声明子、`do-while`、`enum`、`long/short/unsigned`、`sizeof`、局部 `static`、`struct` 别名 | 未支持（诚实拒绝） | 30 探针实测接受 4 |
+| 异常：try 体顶层语句以外形态、catch 臂内 `return`/`throw` 后续 | **已知静默错编（开放）** | 23 探针 oracle 仅 10 对；见 `EXCEPTION-DESIGN.md` |
 
 > 纯三进制主线（ADR-43）：位域、`_BitInt`、外部 GNU ELF 属于可选
 > 二进制兼容分支，不作为 trirv_cc 主线的发布阻塞项；原生大整数用
@@ -130,7 +149,7 @@
 阶段之间必须重建自举链与全量门禁；不能把“前端接受语法”当作
 “语义/ABI 已完成”。
 
-## 5. 当前验证状态（2026-12-04）
+## 5. 当前验证状态（2026-12-05）
 
 - 门禁：**148/148 PASS**；热 78.8s、冷 339.1s。
 - c-testsuite：**196 PASS / 24 精确分类 / 0 unexpected**；00207 VLA
@@ -140,6 +159,9 @@
   `2867bd60…`（p1 首代桥接 `a33b5093…`）。
 - 仍未支持：tri-tcc 位域/`_Complex`/`_BitInt(N>64)`；trirv_cc
   `_BitInt`/VLA/位域/`_Complex`；外部 GNU ELF loader/ld 互操作。
+- 2026-12-05 更新（二）：门禁 **164/164 PASS**（340.2s）。C++ 第一档语料
+  68 正例 / 51 反例；strict oracle 119 语料 0 未分类；trirv_cc 既有缺陷
+  #8–#12 见 `TRIRV-COMPLETE-FUNCTIONALITY.md` P10。
 - 2026-12-05 更新：门禁 **161/161 PASS**（291.4s；L3 stage2 固定点纳入
   默认口径）。trirv_cc 第一批补齐与两例自举根因见
   `TRIRV-COMPLETE-FUNCTIONALITY.md` P9 执行记录；stage1 自编译堆峰值

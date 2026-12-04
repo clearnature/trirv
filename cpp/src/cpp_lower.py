@@ -15,9 +15,11 @@
 scope 约定（降级期小符号表）：形参/局部名 → Type；元键：
   __cls__ 当前类名 / __const__ 方法 const 性 / __recv_owner__ 接收者声明类
 """
+from cpp_sema import const_int                      # 2026-12-05：switch 标签折叠
 from cpp_parser import (New, DeleteStmt, CtorDecl, CopyInit, NamedCast, Throw, Try, EH_FLAG, Num, StrLit, Id, This, Member, MethodCall, FreeCall, Bin, Un,
                         Assign, VarDecl, CtorStmt, ExprStmt, Return, If,
-                        While, For, BlockStmt)
+                        While, For, BlockStmt, Cond, IncDec, Switch, Break,
+                        Continue)
 from cpp_mangle import mangle_method
 from cpp_types import tref, type_name, TRef, TPtr, TInt, TChar
 
@@ -38,6 +40,10 @@ def has_call(e):
         return has_call(e.e)
     if isinstance(e, Assign):
         return has_call(e.lhs) or has_call(e.rhs)
+    if isinstance(e, Cond):
+        return has_call(e.cond) or has_call(e.then) or has_call(e.els)
+    if isinstance(e, IncDec):
+        return has_call(e.e)
     return False
 
 
@@ -297,6 +303,10 @@ def collect_ctor_vars(ss):
             for (_cty, _cvar, cbody) in x.catches:
                 walk(cbody)
             return
+        if isinstance(x, Switch):
+            for arm in x.arms:
+                walk(arm.stmts)
+            return
 
     walk(ss)
     return out
@@ -349,6 +359,10 @@ def _aug_stmt(s):
         _aug_stmt(s.then)
         if s.els is not None:
             _aug_stmt(s.els)
+    elif isinstance(s, Switch):             # 2026-12-05：switch 臂内循环同样增补
+        for arm in s.arms:
+            for x in arm.stmts:
+                _aug_stmt(x)
     elif isinstance(s, BlockStmt):
         for x in s.stmts:
             _aug_stmt(x)
@@ -730,14 +744,33 @@ def live_dtors(scope):
                    for (v, ck) in reversed(objs))
 
 
+def exit_dtors(scope, key):
+    """break/continue 退出作用域时的逆序析构（2026-12-05）：从最近一层
+    循环/switch 边界作用域（含）到当前作用域。边界索引=该作用域在绝对
+    链（祖先数）中的下标，由 While/For/Switch 降级时登记。"""
+    idxs = scope.get(key, [])
+    if not idxs:
+        raise AssertionError(f"lower: {key} 无边界（sema 应已拒绝）")
+    chain = scope.get("__chain__", []) + [scope]
+    objs = []
+    for sc in chain[idxs[-1]:]:
+        objs.extend(sc.get("__dtors__", []))
+    return "".join(f"{flat(ck)}_dtor(&{v}); " for (v, ck) in reversed(objs))
+
+
 def body_scope(s, scope, is_const):
-    """单语句子作用域（BlockStmt 自带作用域）；有 dtor 才包 C 块。"""
+    """单语句子作用域（BlockStmt 自带作用域）。
+
+    2026-12-05 根修：非块体一律包 C 块。语句降级文本常是多条 C 语句
+    （return=临时+析构+return、break/continue=析构+跳转、ctor=声明+调用+EH
+    检查、throw=抛+return），此前"无 dtor 才不包"把它们直接拼在无花括号的
+    if/while/for 后——`if (c) A_dtor(&a); continue;` 的跳转变无条件。"""
     if isinstance(s, BlockStmt):
         return stmt(s, scope, is_const)
     csc = child_scope(scope)
     inner = stmt(s, csc, is_const)
     dt = scope_dtors(csc)
-    return ("{ " + inner + " " + dt + "}") if dt else inner
+    return "{ " + inner + " " + dt + "}"
 
 
 def stmt(s, scope, is_const):
@@ -968,7 +1001,10 @@ def _stmt(s, scope, is_const):
             parts.append(f"__tri_delete({c});")
         return " ".join(parts)
     if isinstance(s, ExprStmt):
-        c = f"{expr(s.expr, {'value'}, scope)};"
+        c = expr(s.expr, {"value"}, scope)
+        if isinstance(s.expr, Assign) and getattr(s.expr, "call", None) is None:
+            c = c[1:-1]                          # 语句位：去掉赋值的外层括号
+        c = f"{c};"
         if has_call(s.expr) and TRYD[0] == 0 and EH_FLAG[0] \
                 and not scope.get("__eh_suppress__"):
             c += f" if (__ex_active) {{ {_eh_ret(scope)} }}"   # 0.0.36 函数级上浮（EH 门控）
@@ -981,10 +1017,17 @@ def _stmt(s, scope, is_const):
         return (f"if ({expr(s.cond, {'value'}, scope)}) "
                 f"{body_scope(s.then, scope, is_const)}{els}")
     if isinstance(s, While):
-        return (f"while ({expr(s.cond, {'value'}, scope)}) "
-                f"{body_scope(s.body, scope, is_const)}")
+        lsc = dict(scope)                   # 循环体作用域=break/continue 边界
+        b = len(scope.get("__chain__", [])) + 1
+        lsc["__breaks__"] = scope.get("__breaks__", []) + [b]
+        lsc["__conts__"] = scope.get("__conts__", []) + [b]
+        return (f"while ({expr(s.cond, {'value'}, lsc)}) "
+                f"{body_scope(s.body, lsc, is_const)}")
     if isinstance(s, For):
-        fsc = child_scope(scope)
+        fsc = child_scope(scope)            # init 作用域：break 边界
+        fb = len(scope.get("__chain__", [])) + 1
+        fsc["__breaks__"] = scope.get("__breaks__", []) + [fb]
+        fsc["__conts__"] = scope.get("__conts__", []) + [fb + 1]   # 体作用域
         init = stmt(s.init, fsc, is_const) if s.init else ";"
         cond = expr(s.cond, {"value"}, fsc) if s.cond else "1"
         step = expr(s.step, {"value"}, fsc) if s.step else ""
@@ -993,6 +1036,29 @@ def _stmt(s, scope, is_const):
                 f"{body_scope(s.body, fsc, is_const)}"
         dt = scope_dtors(fsc)
         return ("{ " + fbody + " " + dt + "}") if dt else fbody
+    if isinstance(s, Switch):
+        # 2026-12-05：透传 C switch。每臂包 C 块（标签后不得直跟声明；
+        # 块内 break 仍跳出 switch）。不自动 break——fallthrough 由源码决定。
+        ssc = dict(scope)
+        sb = len(scope.get("__chain__", [])) + 1
+        ssc["__breaks__"] = scope.get("__breaks__", []) + [sb]
+        parts = []
+        for arm in s.arms:
+            # 标签发折叠后的整数字面量：后端不必支持常量表达式（trirv_cc 的
+            # case 只认字面量，`case 1 + 2:` 曾在后端被拒；sema 已保证可折叠）
+            cv = None if arm.label is None else const_int(arm.label)
+            head = "default:" if arm.label is None else \
+                (f"case {cv}:" if cv is not None
+                 else f"case {expr(arm.label, {'value'}, scope)}:")
+            asc = child_scope(ssc)
+            inner = " ".join(stmt(x, asc, is_const) for x in arm.stmts)
+            parts.append(head + " { " + inner + " " + scope_dtors(asc) + "}")
+        return (f"switch ({expr(s.expr, {'value'}, scope)}) {{ "
+                + " ".join(parts) + " }")
+    if isinstance(s, Break):
+        return exit_dtors(scope, "__breaks__") + "break;"
+    if isinstance(s, Continue):
+        return exit_dtors(scope, "__conts__") + "continue;"
     if isinstance(s, BlockStmt):
         csc = child_scope(scope)
         inner = " ".join(stmt(x, csc, is_const) for x in s.stmts)
@@ -1096,13 +1162,26 @@ def expr(e, ctx, scope):
             return expr(c, ctx, scope)          # 用户 operator=（0.0.29）
         lhs = expr(e.lhs, {"value"}, scope)     # REF 左值自然出 (*…)
         rhs = expr(e.rhs, {"value"}, scope)
-        return f"{lhs} = {rhs}"
+        op = getattr(e, "op", None)
+        # 赋值/复合赋值在表达式位须加括号（C 法：`f() + k += 1` 的左操作数非一元
+        # 表达式=约束违例；2026-12-05 test66 实测 `bump(&k) + k += 10` 被 trirv_cc
+        # 静默编错）。语句位由 ExprStmt 去掉外层括号，降级文本不变。
+        if op is not None:                       # 复合赋值：C 语义左值单次求值
+            return f"({lhs} {op}= {rhs})"
+        return f"({lhs} = {rhs})"
     if isinstance(e, Bin):
         c = getattr(e, "call", None)
         if c is not None:
             return expr(c, ctx, scope)       # 算子调用（sema 已 bind 注记）
         return (f"({expr(e.l, {'value'}, scope)} {e.op} "
                 f"{expr(e.r, {'value'}, scope)})")
+    if isinstance(e, Cond):
+        return (f"({expr(e.cond, {'value'}, scope)} ? "
+                f"{expr(e.then, {'value'}, scope)} : "
+                f"{expr(e.els, {'value'}, scope)})")
+    if isinstance(e, IncDec):
+        o = expr(e.e, {"value"}, scope)
+        return f"({o}{e.op})" if e.postfix else f"({e.op}{o})"
     if isinstance(e, Un):
         if e.op == "&":
             if getattr(e, "up_base", None) is not None:

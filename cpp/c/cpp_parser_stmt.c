@@ -127,6 +127,9 @@ Node *p_parse_stmt(void) {
     }
     if (!strcmp(t->kind, "KW") && !strcmp(t->val, "for"))
         return p_forstmt();
+    if (!strcmp(t->kind, "KW") && (!strcmp(t->val, "switch") ||   /* 2026-12-05 第一档 */
+        !strcmp(t->val, "break") || !strcmp(t->val, "continue")))
+        return p_ctrl_stmt();
     if (!strcmp(t->kind, "KW") && !strcmp(t->val, "delete")) {
         P_next();
         Node *e = p_parse_expr();

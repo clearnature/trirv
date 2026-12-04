@@ -69,6 +69,7 @@ typedef struct {
     struct { char *cls, *nm; CType *ty; } sdefs[64]; int nsdefs;
     Node *main_dtors;                      /* 0.1.6 P0：main 的 RAII 清单 */
     int tmpn;                              /* 0.1.6 P1：__tmpN 计数 */
+    int loop_depth, switch_depth;          /* 2026-12-05 第一档：break/continue 合法性 */
 } Sema;
 
 void sema_init(Sema *S);
@@ -108,6 +109,12 @@ void sema_mem_push(ClassInfo *ci, const char *name, CType *ty, int acc);
 void sema_static_push(ClassInfo *ci, const char *name, CType *ty, int acc);
 void sema_vslot_push(ClassInfo *ci, const char *slot);
 void sema_mat_run(Sema *S, Node *tu);                      /* P1：物化通道 */
+/* 2026-12-05 第一档（cpp_sema_expr2.c）：复合赋值/三目/++--/switch */
+CType *sema_check_assign_op(Sema *S, Node *e, Scope *sc, int is_const);
+CType *sema_check_cond(Sema *S, Node *e, Scope *sc, int is_const);
+CType *sema_check_incdec(Sema *S, Node *e, Scope *sc, int is_const);
+void sema_check_switch(Sema *S, Node *s, Scope *sc, int is_const);
+long long sema_const_int(Node *e, int *ok);
 /* P8：类模板惰性实例化 */
 const char *sema_try_class_inst(Sema *S, const char *name);
 void sema_cl_fill_check(Sema *S, Node *clone, const char *inst_name);

@@ -7,7 +7,7 @@
       main 返回 acc；无函数调用，异常路径不产生探测假差异
   L3  生成的 C 交宿主 clang（可移植 flags），与 VM 比 exit/stdout；
       宿主 ABI/EH 差异按已知清单分类
-  L4  负例：前端拒绝 vs clang 拒绝；7 个 clang 接受项=子集白名单
+  L4  负例：前端拒绝 vs clang 拒绝；clang 接受项=子集白名单（NEG_SUBSET 显式入册）
   L5  clang -O0/-O2/-Os 自洽 + UBSan；test48 除零 UB 单独分类
 
 L0（Python/C/tri-tcc 产物恒等）由 tests/trirv_selfhost_l2*.py 覆盖，
@@ -48,10 +48,14 @@ NEG_SUBSET = {
     "test46b_freedfl": "自由函数默认实参（子集限制）",
     "test47b_eh_nineint": "EH 对象 >72B（资源上限）",
     "test47d_deep_blocks": "块嵌套深度帽（资源上限）",
+    "test70b_char_multichar": "多字符字面量 'ab'（子集限制；C++ 实现为定义整型值）",
+    "test70c_char_range": "字符字面量 >242：三值目标 char 值域 0..242（\xff 宿主为 -1）",
 }
 L2_SKIP = {
     "test08a_n8_ref", "test17_ctor_expr", "test18_struct_assign",
     "test30_newdel", "test59_class_byvalue",
+    # 2026-12-05：插桩把每个 return 改写成 `int __pt = (…)`，只适用整型返回值
+    "test66_compound_assign",   # 含 int* 返回的函数（指针→整数被前端正确拒绝）
 }
 GEN_FAIL = {
     "test02_vector", "test17_ctor_expr", "test18_struct_assign",

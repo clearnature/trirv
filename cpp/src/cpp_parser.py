@@ -164,8 +164,44 @@ class Un:
 
 
 class Assign:
-    def __init__(self, lhs, rhs):
-        self.lhs, self.rhs = lhs, rhs
+    """lhs = rhs；op 非 None 时为复合赋值 lhs op= rhs（2026-12-05 第一档）。"""
+
+    def __init__(self, lhs, rhs, op=None):
+        self.lhs, self.rhs, self.op = lhs, rhs, op
+
+
+class Cond:
+    """c ? a : b（2026-12-05 第一档；透传 C 三目）。"""
+
+    def __init__(self, cond, then, els):
+        self.cond, self.then, self.els = cond, then, els
+
+
+class IncDec:
+    """++x / x++ / --x / x--：op ∈ {"++", "--"}，postfix=True 为后缀。"""
+
+    def __init__(self, e, op, postfix):
+        self.e, self.op, self.postfix = e, op, postfix
+
+
+class Switch:
+    """switch (e) { case c: … default: … }：arms = [CaseArm]。"""
+
+    def __init__(self, expr, arms):
+        self.expr, self.arms = expr, arms
+
+
+class CaseArm:
+    def __init__(self, label, stmts):
+        self.label, self.stmts = label, stmts     # label=None → default
+
+
+class Break:
+    pass
+
+
+class Continue:
+    pass
 
 
 class VarDecl:
@@ -308,7 +344,10 @@ class Parser:
         while True:
             if self.peek()[0] == "PUNCT" and self.peek()[1] == ">":
                 break                     # template<> = 全特化头（0.0.42）
-            self.expect("KW", "typename")
+            # 2026-12-05：class 与 typename 在模板参数位同义（零语义差异）
+            tk = self.next()
+            if not (tk[0] == "KW" and tk[1] in ("typename", "class")):
+                raise ParseError(f"L{tk[2]}: 期望 typename，得 {tk[1]!r}")
             vn = self.expect("ID")[1]
             dfl = self.parse_type() if self.accept("PUNCT", "=") else None
             tvars.append(vn)
@@ -855,9 +894,51 @@ class Parser:
             e = self.expr()
             self.expect("PUNCT", ";")
             return DeleteStmt(e)
+        if t[0] == "KW" and t[1] == "switch":
+            self.next()
+            self.expect("PUNCT", "(")
+            e = self.expr()
+            self.expect("PUNCT", ")")
+            self._blk_depth += 1
+            if self._blk_depth > 150:         # 与 block() 同一深度帽
+                self._blk_depth -= 1
+                raise ParseError("块嵌套过深（>150）——子集边界（诚实拒绝，"
+                                 "非 RecursionError crash）")
+            try:
+                self.expect("PUNCT", "{")
+                arms, cur = [], None
+                while not self.accept("PUNCT", "}"):
+                    if self.peek()[0] == "KW" and self.peek()[1] == "case":
+                        self.next()
+                        lab = self.conditional()
+                        self.expect("PUNCT", ":")
+                        cur = CaseArm(lab, [])
+                        arms.append(cur)
+                    elif self.peek()[0] == "KW" and self.peek()[1] == "default":
+                        self.next()
+                        self.expect("PUNCT", ":")
+                        cur = CaseArm(None, [])
+                        arms.append(cur)
+                    else:
+                        if cur is None:
+                            raise ParseError(
+                                f"L{self.peek()[2]}: switch 体内首句须为 case/"
+                                f"default 标签")
+                        cur.stmts.append(self.stmt())
+            finally:
+                self._blk_depth -= 1
+            return Switch(e, arms)
+        if t[0] == "KW" and t[1] == "break":
+            self.next()
+            self.expect("PUNCT", ";")
+            return Break()
+        if t[0] == "KW" and t[1] == "continue":
+            self.next()
+            self.expect("PUNCT", ";")
+            return Continue()
         if t[0] == "KW" and t[1] == "for":
             return self.forstmt()
-        if t[0] == "KW" and (t[1] == "const" or t[1] in ("int", "char", "void")):
+        if t[0] == "KW" and (t[1] == "const" or t[1] in ("int", "char", "void", "bool")):
             ty = self.parse_type()   # const int& x / int& x / void* p / int x
             nm = self.expect("ID")[1]
             init = None
@@ -951,7 +1032,7 @@ class Parser:
         self.expect("PUNCT", "(")
         init = None
         if self.peek()[0] == "KW" and \
-                (self.peek()[1] == "const" or self.peek()[1] in ("int", "char")):
+                (self.peek()[1] == "const" or self.peek()[1] in ("int", "char", "bool")):
             ty = self.parse_type()
             nm = self.expect("ID")[1]
             ie = self.expr() if self.accept("PUNCT", "=") else None
@@ -973,11 +1054,30 @@ class Parser:
     def expr(self):
         return self.assign()
 
+    OP_ASSIGN = ("+=", "-=", "*=", "/=", "%=", "<<=", ">>=", "&=", "|=", "^=")
+
     def assign(self):
-        l = self.binary(0)
-        if self.accept("PUNCT", "="):
+        l = self.conditional()
+        t = self.peek()
+        if t[0] == "PUNCT" and t[1] == "=":
+            self.next()
             return Assign(l, self.assign())
+        if t[0] == "PUNCT" and t[1] in self.OP_ASSIGN:
+            self.next()
+            return Assign(l, self.assign(), op=t[1][:-1])   # 右结合，同 =
         return l
+
+    def conditional(self):
+        """C++ 条件表达式层：logical-or ? expression : conditional。"""
+        c = self.binary(0)
+        if self.peek()[0] == "PUNCT" and self.peek()[1] == "?":
+            t = self.next()
+            a = self.expr()
+            self.expect("PUNCT", ":")
+            n = Cond(c, a, self.conditional())
+            n.line = t[2]
+            return n
+        return c
 
     def binary(self, lv):
         if lv >= len(self.BINLV):
@@ -1003,6 +1103,11 @@ class Parser:
         if t[0] == "PUNCT" and t[1] == "*":
             self.next()
             return Un("*", self.unary())   # 0.0.23：解引用（读+写穿）
+        if t[0] == "PUNCT" and t[1] in ("++", "--"):
+            self.next()                    # 2026-12-05：前缀 ++/--
+            n = IncDec(self.unary(), t[1], False)
+            n.line = t[2]
+            return n
         return self.postfix()
 
     def postfix(self):
@@ -1020,10 +1125,10 @@ class Parser:
                 else:
                     e = Member(e, nm, arrow=(t[1] == "->"))
                     e.line = t[2]
-            elif t[0] == "PUNCT" and t[1] == "++":
-                raise ParseError(f"L{t[2]}: 后缀 ++ 暂不支持（i += 1 替代）")
-            elif t[0] == "PUNCT" and t[1] == "--":
-                raise ParseError(f"L{t[2]}: 后缀 -- 暂不支持")
+            elif t[0] == "PUNCT" and t[1] in ("++", "--"):
+                self.next()                # 2026-12-05：后缀 ++/--（透传 C）
+                e = IncDec(e, t[1], True)
+                e.line = t[2]
             else:
                 return e
 
@@ -1064,6 +1169,14 @@ class Parser:
 
     def _primary_body(self):
         t = self.next()
+        if t[0] == "CHAR":                 # 2026-12-05：'a' → char 型字面量
+            n = Num(int(t[1]))
+            n.is_char = True
+            return n
+        if t[0] == "KW" and t[1] in ("true", "false"):
+            n = Num(1 if t[1] == "true" else 0)
+            n.is_bool = True
+            return n
         if t[0] == "NUM":
             s = t[1]
             if "." in s or "e" in s.lower():

@@ -97,7 +97,15 @@ static void dump_expr(Node *e, int d) {
         ind(d + 1); printf("UN %s\n", e->s);
         dump_expr(e->a, d + 1); break;
     case NK_ASSIGN:
+        if (e->s) { ind(d + 1); printf("ASG %s=\n", e->s); }   /* 复合赋值 */
         dump_expr(e->a, d + 1); dump_expr(e->b, d + 1); break;
+    case NK_COND:                          /* 2026-12-05 第一档 */
+        ind(d + 1); printf("COND\n");
+        dump_expr(e->a, d + 1); dump_expr(e->b, d + 1); dump_expr(e->c, d + 1);
+        break;
+    case NK_INCDEC:
+        ind(d + 1); printf("INCDEC %s post=%d\n", e->s, e->f1);
+        dump_expr(e->a, d + 1); break;
     case NK_MEMBER:
         ind(d + 1); printf("MEM %s arrow=%d\n", e->s, e->f1);
         dump_expr(e->a, d + 1); break;
@@ -181,6 +189,15 @@ static void dump_stmt(Node *s, int d) {
             head("ARM", NULL, d + 1);
             printf(" ty=%s var=%s\n", ty_s(arm->ty), arm->s ? arm->s : "-");
             dump_body(arm->b, d + 2);
+        }
+        break;
+    case NK_SWITCH:                        /* 2026-12-05 第一档 */
+        printf("\n");
+        dump_expr(s->a, d + 1);
+        for (Node *arm = s->items; arm; arm = arm->next) {
+            head("ARM", NULL, d + 1);
+            printf(" lb=%s\n", arm->a ? "case" : "-");
+            dump_chain(arm->items, d + 2);
         }
         break;
     case NK_DELETESTMT:

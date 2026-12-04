@@ -17,7 +17,8 @@ import copy as _copy
 from cpp_parser import (CUR_CATCH, EH_FLAG, ClassTemplate,
  FuncTemplate, New, DeleteStmt, DtorDecl, CopyInit, NamedCast, Throw, Try, Num, StrLit, Id, This, Member, MethodCall,
                         FreeCall, Bin, Un, Assign, VarDecl, CtorStmt,
-                        ExprStmt, Return, If, While, For, BlockStmt)
+                        ExprStmt, Return, If, While, For, BlockStmt,
+                        Cond, IncDec, Switch, Break, Continue)
 from cpp_types import (tint, tchar, tbool, tvoid, tcls, tref, tptr, type_name,
                         TRef, TClass, TPtr)
 from cpp_mangle import mangle_method, mangle_function
@@ -365,6 +366,13 @@ class Sema:
             if s.step is not None:
                 self.canon_expr(s.step, ns)
             self.canon_stmt(s.body, ns)
+        elif isinstance(s, Switch):          # 2026-12-05 第一档
+            self.canon_expr(s.expr, ns)
+            for arm in s.arms:
+                for x in arm.stmts:
+                    self.canon_stmt(x, ns)
+        elif isinstance(s, (Break, Continue)):
+            pass
         elif isinstance(s, BlockStmt):
             for x in s.stmts:
                 self.canon_stmt(x, ns)
@@ -391,6 +399,12 @@ class Sema:
         elif isinstance(e, Assign):
             self.canon_expr(e.lhs, ns)
             self.canon_expr(e.rhs, ns)
+        elif isinstance(e, Cond):
+            self.canon_expr(e.cond, ns)
+            self.canon_expr(e.then, ns)
+            self.canon_expr(e.els, ns)
+        elif isinstance(e, IncDec):
+            self.canon_expr(e.e, ns)
         elif isinstance(e, Member):
             self.canon_expr(e.obj, ns)
         # Num/StrLit/Id/This：叶子
@@ -928,6 +942,8 @@ class Sema:
                     self._subst_stmt(x, tvar, conc, prefix, inst_flat)
 
     def check(self, decls, funcs, gdecls, sdefs, tdecls, main):
+        self.loop_depth = 0           # break/continue 合法性（2026-12-05）
+        self.switch_depth = 0
         self.decls_list = decls       # 别名：实例类就地注入（lower 同列表）
         self.build_classes(decls)
         self.build_funcs(funcs)
@@ -1190,17 +1206,73 @@ class Sema:
             self.check_return(s.expr)
         elif isinstance(s, (If, While)):
             self.check_expr(s.cond, sc, is_const)
-            self.check_stmt(s.then if isinstance(s, If) else s.body, sc,
-                            is_const)
+            if isinstance(s, While):
+                self.loop_depth += 1
+            # 2026-12-05 根修：非块体子句自成作用域（C++ 法；BlockStmt 自带）。
+            # 此前 `if (c) int x = 1;` 的 x 泄漏到外层作用域——降级端包块后
+            # 变成未声明标识符，诊断迟到且类码不稳。与 C 移植同修。
+            body = s.then if isinstance(s, If) else s.body
+            self.check_stmt(body, Scope(sc) if not isinstance(body, BlockStmt)
+                            else sc, is_const)
+            if isinstance(s, While):
+                self.loop_depth -= 1
             if isinstance(s, If) and s.els is not None:
-                self.check_stmt(s.els, sc, is_const)
+                els = s.els
+                self.check_stmt(els, Scope(sc) if not isinstance(els, BlockStmt)
+                                else sc, is_const)
         elif isinstance(s, For):
-            self.check_stmt(s.init, sc, is_const)
+            # 2026-12-05 根修：for-init 声明的作用域覆盖 cond/step/体，不外溢
+            # （`for (int i…) {} return i;` 曾被接受）
+            fsc = Scope(sc)
+            self.check_stmt(s.init, fsc, is_const)
             if s.cond is not None:
-                self.check_expr(s.cond, sc, is_const)
+                self.check_expr(s.cond, fsc, is_const)
             if s.step is not None:
-                self.check_expr(s.step, sc, is_const)
-            self.check_stmt(s.body, sc, is_const)
+                self.check_expr(s.step, fsc, is_const)
+            self.loop_depth += 1
+            self.check_stmt(s.body, Scope(fsc) if not isinstance(s.body, BlockStmt)
+                            else fsc, is_const)
+            self.loop_depth -= 1
+        elif isinstance(s, Switch):
+            # 2026-12-05：switch 透传 C；case 标签须整型常量；体内直接声明
+            # 拒绝（C++ 法：跨 case 标签跳过带初始化的声明=ill-formed）。
+            ct = self.check_expr(s.expr, sc, is_const)
+            cb = ct.pointee if ct.kind == "ref" else ct
+            if cb.kind not in ("int", "char", "bool"):
+                raise SemaError("E0",
+                                f"switch 控制表达式须为整型（得 {cb.kind}）")
+            self.switch_depth += 1
+            seen = set()
+            has_default = False
+            for arm in s.arms:
+                if arm.label is None:
+                    if has_default:
+                        raise SemaError("E0", "switch 重复 default")
+                    has_default = True
+                else:
+                    lt = self.check_expr(arm.label, sc, is_const)
+                    lb = lt.pointee if lt.kind == "ref" else lt
+                    v = const_int(arm.label)
+                    if lb.kind not in ("int", "char", "bool") or v is None:
+                        raise SemaError("E0",
+                                        "case 标签须为整型常量表达式")
+                    if v in seen:
+                        raise SemaError("E0", f"switch 重复 case 值 {v}")
+                    seen.add(v)
+                asc = Scope(sc)
+                for x in arm.stmts:
+                    if isinstance(x, (VarDecl, CtorStmt, CopyInit)):
+                        raise SemaError(
+                            "E0", "switch 体内直接声明须置于块中"
+                                  "（跨 case 标签跳过初始化=ill-formed）")
+                    self.check_stmt(x, asc, is_const)
+            self.switch_depth -= 1
+        elif isinstance(s, Break):
+            if self.loop_depth == 0 and self.switch_depth == 0:
+                raise SemaError("E0", "break 不在 switch/循环内")
+        elif isinstance(s, Continue):
+            if self.loop_depth == 0:
+                raise SemaError("E0", "continue 不在循环内")
         elif isinstance(s, BlockStmt):
             self.check_stmts(s.stmts, Scope(sc), is_const)
         else:
@@ -1226,7 +1298,12 @@ class Sema:
     # ============ 表达式 ============
     def check_expr(self, e, sc, is_const):
         if isinstance(e, Num):
-            e.ty, e.lval = tval("int"), False
+            if getattr(e, "is_bool", False):
+                e.ty, e.lval = tval("bool"), False     # true/false（第一档）
+            elif getattr(e, "is_char", False):
+                e.ty, e.lval = tval("char"), False     # 'a'（第一档）
+            else:
+                e.ty, e.lval = tval("int"), False
         elif isinstance(e, StrLit):
             e.ty, e.lval = tval("int"), False   # 子集内字符串不逐字节类型化
         elif isinstance(e, This):
@@ -1515,6 +1592,25 @@ class Sema:
         elif isinstance(e, Assign):
             lt = self.check_expr(e.lhs, sc, is_const)
             rt = self.check_expr(e.rhs, sc, is_const)
+            op = getattr(e, "op", None)
+            if op is not None:
+                # 2026-12-05 复合赋值：算术型 ∪ 指针 ± 整型；透传 C（左值单次求值）
+                lb = lt.pointee if lt.kind == "ref" else lt
+                rb = rt.pointee if rt.kind == "ref" else rt
+                ok = (lb.kind in ("int", "char", "bool") and rb.kind in ("int", "char", "bool")) or \
+                     (lb.kind == "ptr" and op in ("+", "-")
+                      and rb.kind in ("int", "char", "bool"))
+                if not ok:
+                    raise SemaError(
+                        "E0", f"复合赋值类型不匹配：{ty_diag(lb)} {op}= "
+                              f"{ty_diag(rb)}——限算术型 / 指针 ± 整型"
+                              f"（对象复合赋值=子集外）")
+                self._const_obj_guard(e.lhs)
+                self.const_guard(e.lhs, is_const)
+                if not getattr(e.lhs, "lval", False) and lt.kind != "ref":
+                    raise SemaError("E0", "赋值目标非左值且非引用")
+                e.ty, e.lval = lb, False
+                return e.ty
             self._ptr_int_guard(lt, rt, e.rhs)   # 审计 F6
             self._const_obj_guard(e.lhs)     # 0.1.1 G1：const 对象写
             self._note_upcast(e.rhs, lt)     # 0.0.43 派生→基指针偏移
@@ -1557,6 +1653,33 @@ class Sema:
                 self.resolve_binop(e, sc, is_const)
             else:
                 e.ty, e.lval = tval("int"), False
+        elif isinstance(e, Cond):
+            # 2026-12-05 三目：透传 C；算术型→int（char/bool 提升）/ 同型指针
+            self.check_expr(e.cond, sc, is_const)
+            at = self.check_expr(e.then, sc, is_const)
+            bt = self.check_expr(e.els, sc, is_const)
+            ab = at.pointee if at.kind == "ref" else at
+            bb = bt.pointee if bt.kind == "ref" else bt
+            if ab.kind in ("int", "char", "bool") and bb.kind in ("int", "char", "bool"):
+                e.ty, e.lval = tval("int"), False
+            elif ab.kind == "ptr" and bb.kind == "ptr" and ab == bb:
+                e.ty, e.lval = ab, False
+            else:
+                raise SemaError(
+                    "E0", f"三目运算类型不匹配：{ty_diag(ab)} / "
+                          f"{ty_diag(bb)}——限算术型 / 同型指针")
+        elif isinstance(e, IncDec):
+            # 2026-12-05 ++/--：左值、算术型或指针；透传 C
+            ot = self.check_expr(e.e, sc, is_const)
+            ob = ot.pointee if ot.kind == "ref" else ot
+            if ob.kind not in ("int", "char", "bool") and ob.kind != "ptr":
+                raise SemaError(
+                    "E0", f"++/-- 操作数须为算术型/指针（得 {ob.kind}）")
+            if not getattr(e.e, "lval", False) and ot.kind != "ref":
+                raise SemaError("E0", "++/-- 操作数须为左值")
+            self._const_obj_guard(e.e)
+            self.const_guard(e.e, is_const)
+            e.ty, e.lval = ob, False
         elif isinstance(e, NamedCast):
             ut = self.check_expr(e.expr, sc, is_const)
             tt = e.ty
@@ -1753,6 +1876,10 @@ def has_call(e):
         return has_call(e.e)
     if isinstance(e, Assign):
         return has_call(e.lhs) or has_call(e.rhs)
+    if isinstance(e, Cond):
+        return has_call(e.cond) or has_call(e.then) or has_call(e.els)
+    if isinstance(e, IncDec):
+        return has_call(e.e)
     return False
 
 
@@ -1808,6 +1935,11 @@ def _rw(s, method_names=None):
         if s.step is not None:
             _rw_expr(s.step, method_names)
         _rw(s.body, method_names)
+    elif isinstance(s, Switch):
+        _rw_expr(s.expr, method_names)
+        for arm in s.arms:
+            for x in arm.stmts:
+                _rw(x, method_names)
     elif isinstance(s, BlockStmt):
         for x in s.stmts:
             _rw(x, method_names)
@@ -1828,6 +1960,12 @@ def _rw_expr(e, method_names=None):
         else:
             _rw_expr(e.lhs, method_names)
         _rw_expr(e.rhs, method_names)
+    elif isinstance(e, Cond):
+        _rw_expr(e.cond, method_names)
+        _rw_expr(e.then, method_names)
+        _rw_expr(e.els, method_names)
+    elif isinstance(e, IncDec):
+        _rw_expr(e.e, method_names)
     elif isinstance(e, Member):
         _rw_expr(e.obj, method_names)
     elif isinstance(e, MethodCall):
@@ -1881,6 +2019,15 @@ def _install_mat(cls):
             if h:
                 s.hoists = h   # 偏差记录：循环条件物化=单次求值（子集文档化）
             self._mat_stmt(s.body)
+            return
+        if isinstance(s, Switch):            # 2026-12-05
+            h = []
+            self._mat_expr(s.expr, h)
+            if h:
+                s.hoists = h
+            for arm in s.arms:
+                for x in arm.stmts:
+                    self._mat_stmt(x)
             return
         h = []
         if isinstance(s, CopyInit):
@@ -1967,6 +2114,12 @@ def _install_mat(cls):
         elif isinstance(e, Assign):
             self._mat_expr(e.lhs, h)
             self._mat_expr(e.rhs, h)
+        elif isinstance(e, Cond):
+            self._mat_expr(e.cond, h)
+            self._mat_expr(e.then, h)
+            self._mat_expr(e.els, h)
+        elif isinstance(e, IncDec):
+            self._mat_expr(e.e, h)
         elif isinstance(e, Member):
             self._mat_expr(e.obj, h)
         # Num/StrLit/Id/This：叶子
@@ -1980,6 +2133,72 @@ def _install_mat(cls):
 _install_mat(Sema)
 
 
+
+
+def ty_diag(t):
+    """诊断用类型渲染：保留 ptr/ref 层级（type_name 是边界投影，会抹掉
+    `int*` 与 `int` 的区别——2026-12-05 `p /= 2` 曾报成 `int /= int`）。"""
+    if isinstance(t, TPtr):
+        return ty_diag(t.pointee) + "*"
+    if isinstance(t, TRef):
+        return ty_diag(t.pointee) + "&"
+    return type_name(t)
+
+
+CONST_FOLD_LIMIT = 1 << 40    # 折叠值域帽：C 移植用 long long 运算，两端同口径；超帽=非常量
+
+
+def _trunc_div(a, b):
+    """C 整除语义：向零截断。"""
+    q = abs(a) // abs(b)
+    return -q if (a < 0) != (b < 0) else q
+
+
+def const_int(e):
+    """整型常量表达式求值（case 标签/默认实参）。
+
+    2026-12-05 扩充（此前只认 Num 与作用于 Num 的一元 +-!，`case 1 + 2:` 被判
+    非常量）：一元 + - !；算术 + - * / %（C 截断除法，除零=非常量）；比较与
+    逻辑 && ||（结果 0/1）。位运算 & | ^ << >> 不折叠——后端是逐 trit 语义，
+    按二进制折叠会错码。Num 字面量不限幅（值域由 lexer/45-trit 字值域把关）；
+    折叠的操作数与结果须在 ±CONST_FOLD_LIMIT 内。与 cpp_sema_expr2.c
+    sema_const_int 逐条对齐。"""
+    if isinstance(e, Num):
+        return e.v
+    if isinstance(e, Un):
+        v = const_int(e.e)
+        if v is None or abs(v) > CONST_FOLD_LIMIT:
+            return None
+        if e.op == "-":
+            return -v
+        if e.op == "+":
+            return v
+        if e.op == "!":
+            return 0 if v else 1
+        return None
+    if isinstance(e, Bin):
+        a = const_int(e.l)
+        b = const_int(e.r)
+        if a is None or b is None:
+            return None
+        if abs(a) > CONST_FOLD_LIMIT or abs(b) > CONST_FOLD_LIMIT:
+            return None
+        op = e.op
+        if op in ("+", "-", "*"):
+            r = a + b if op == "+" else a - b if op == "-" else a * b
+        elif op in ("/", "%"):
+            if b == 0:
+                return None
+            r = _trunc_div(a, b) if op == "/" else a - _trunc_div(a, b) * b
+        elif op in ("==", "!=", "<", "<=", ">", ">="):
+            r = 1 if {"==": a == b, "!=": a != b, "<": a < b,
+                      "<=": a <= b, ">": a > b, ">=": a >= b}[op] else 0
+        elif op in ("&&", "||"):
+            r = 1 if ((a and b) if op == "&&" else (a or b)) else 0
+        else:
+            return None
+        return r if abs(r) <= CONST_FOLD_LIMIT else None
+    return None
 
 
 def is_const_expr(e):

@@ -14,6 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CSRC = os.path.join(ROOT, "cpp", "c")
 sys.path.insert(0, os.path.join(ROOT, "cpp", "src"))
 from cpp_parser import parse, ParseError  # noqa: E402
+from cpp_lexer import LexError  # noqa: E402  2026-12-05：语料新增 lex 级反例
 
 
 def build():
@@ -30,8 +31,8 @@ def main():
         py_ok = True
         try:
             parse(src)
-        except ParseError:
-            py_ok = False
+        except (ParseError, LexError):
+            py_ok = False                      # lex/parse 类错误=parse 面拒绝
         except Exception:
             py_ok = True                       # sema 层错误不涉 parse
         r = subprocess.run([binp, "selftest-parse", cf],

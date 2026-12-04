@@ -36,6 +36,10 @@ static void aug_stmt(Node *s) {
     case NK_BLOCK:
         for (Node *x = s->items; x; x = x->next) aug_stmt(x);
         break;
+    case NK_SWITCH:                       /* 2026-12-05：switch 臂内循环同样增补 */
+        for (Node *arm = s->items; arm; arm = arm->next)
+            for (Node *x = arm->items; x; x = x->next) aug_stmt(x);
+        break;
     default:
         break;
     }

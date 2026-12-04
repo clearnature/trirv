@@ -88,6 +88,18 @@ BEHAVIOR = [
     ("test58_ctor_dtor_log.cpp", 63),# 0.1.35 return 先求值后析构
     ("test60_raii_dup.cpp", 33),     # 0.1.35 块级 dtor 同名对象
     ("test61_block_dtor.cpp", 66),   # 0.1.35 块级 dtor 顺序
+    # ---- 2026-12-05 第一档（表达式层 + switch）；期望值=clang++ oracle 实测 ----
+    ("test66_compound_assign.cpp", 65),   # 复合赋值 + 左值单次求值（clang++ oracle 65）
+    ("test67_incdec.cpp", 161),           # 前缀/后缀 ++/--
+    ("test68_ternary.cpp", 250),          # 三目（算术型 / 同型指针 / 嵌套）
+    ("test69_switch.cpp", 31),            # switch：穿透/default 居中/字符标签/折叠标签
+    ("test70_char_literal.cpp", 135),     # 字符字面量（转义/八进制/十六进制）
+    ("test71_bool_literal.cpp", 118),     # true/false
+    ("test72_tmpl_class_kw.cpp", 144),    # template<class T> 别名
+    ("test73_loop_ctrl.cpp", 163),        # break/continue × 循环 dtor × switch 内 continue
+    ("test74_nonblock_body.cpp", 41),     # 非块体一律包 C 块（根修回归）
+    ("test75_switch_raii.cpp", 245),      # switch 臂内块级 RAII + break
+    ("test76_try_loop_ctrl.cpp", 203),    # try 块内 continue/break；switch 臂内 try/catch
 ]
 # (文件, stderr 必含码)——拒绝性用例
 # (文件, stderr 必含码)——拒绝性用例
@@ -119,6 +131,25 @@ REJECT = [
     ("test47b_eh_nineint.cpp", "容量"),              # 0.1.1 G2：buf 溢出
     ("test47c_lit_range.cpp", "值域"),               # 0.1.1 G3：字面量值域
     ("test47d_deep_blocks.cpp", "嵌套过深"),         # 0.1.1 G4：深度限制
+    # ---- 2026-12-05 第一档反例（clang++ 同拒 16 + 子集边界 2）----
+    ("test66b_compound_const.cpp", "K3"),                    # const 对象复合赋值
+    ("test66c_compound_badtype.cpp", "复合赋值类型不匹配"),   # 指针 /=、指针 += 指针、对象复合赋值
+    ("test66d_compound_const_method.cpp", "K1"),             # const 方法内成员 ++/+=
+    ("test67b_incdec_rvalue.cpp", "操作数须为左值"),          # ++/-- 非左值 / 类类型
+    ("test68b_ternary_types.cpp", "三目运算类型不匹配"),       # 异型指针 / 指针与类 / 算术与类
+    ("test69b_switch_nonconst.cpp", "整型常量表达式"),         # case 非常量
+    ("test69c_switch_dup.cpp", "switch 重复 case 值"),         # 折叠后重复
+    ("test69d_switch_two_default.cpp", "switch 重复 default"),
+    ("test69e_switch_decl.cpp", "switch 体内直接声明"),        # 声明须置于块中
+    ("test69f_switch_ptr_cond.cpp", "switch 控制表达式须为整型"),
+    ("test69g_switch_fold.cpp", "整型常量表达式"),             # 位运算/除零=非常量
+    ("test70b_char_multichar.cpp", "字符字面量须为单字符"),    # 子集边界：clang 接受多字符字面量
+    ("test70c_char_range.cpp", "超出 char 值域"),              # 子集边界：255 > 242
+    ("test70d_char_unterminated.cpp", "未闭合字符字面量"),
+    ("test73b_break_outside.cpp", "break 不在 switch/循环内"),
+    ("test73c_continue_outside.cpp", "continue 不在循环内"),
+    ("test74b_scope_leak.cpp", "未声明标识符"),                # for-init 声明不外溢
+    ("test74c_scope_leak_if.cpp", "未声明标识符"),             # 非块体子句声明不外溢
 ]
 
 os.makedirs(TMP, exist_ok=True)

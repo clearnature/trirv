@@ -96,7 +96,7 @@ I2 = [
      "    return i;\n}", "any"),
     ("ternary",
      "int main() {\n    int a = 1;\n    int b = a > 0 ? 2 : 3;\n"
-     "    return b;\n}", "any"),
+     "    return b;\n}", "ok"),     # 2026-12-05 第一档：三目已入子集（反例转正例）
     ("strlit-to-charptr",
      'int main() {\n    char* s = "abc";\n    return 0;\n}', "any"),
     ("strlit-to-int",
@@ -111,13 +111,13 @@ I2 = [
      "honest"),
     ("define-directive", "#define X 1\nint main() { return X; }", "honest"),
     ("preincr",
-     "int main() {\n    int i = 0;\n    ++i;\n    return i;\n}", "any"),
+     "int main() {\n    int i = 0;\n    ++i;\n    return i;\n}", "ok"),  # 第一档：前缀 ++
     ("sizeof-expr",
      "class A {\npublic:\n    int x;\n};\n"
      "int main() {\n    return sizeof(A);\n}", "any"),
     ("compound-assign",
      "int main() {\n    int i = 1;\n    i += 2;\n    i *= 3;\n    return i;\n}",
-     "honest"),   # 0.1.0b 已知缺口：复合赋值未在子集（诚实拒绝=正确口径）
+     "ok"),       # 2026-12-05 第一档：复合赋值入子集（0.1.0b 诚实拒绝→正例）
     ("array-of-class",
      "class A {\npublic:\n    int x;\n    A() : x(1) {}\n};\n"
      "int main() {\n    A arr[3];\n    return arr[2].x;\n}", "any"),

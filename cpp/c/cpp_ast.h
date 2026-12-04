@@ -32,7 +32,13 @@ typedef enum {
     NK_CTORSTMT, NK_EXPRSTMT, NK_BLOCK, NK_RETURN, NK_IF, NK_WHILE,
     NK_FOR, NK_CLASSDECL, NK_FUNCDECL, NK_METHOD, NK_CTOR, NK_DTOR,
     NK_TFUNC, NK_TCLASS, NK_PARAM, NK_INIT, NK_CATCHARM, NK_BASE,
-    NK_MEMBERDECL, NK_STATDECL
+    NK_MEMBERDECL, NK_STATDECL,
+    /* 2026-12-05 第一档（追加在末尾：sema dump 按 (int)k 编号，旧值不动）
+     *   Cond:a=cond b=then c=els        IncDec:a=e s=op f1=后缀
+     *   Switch:a=expr items=CaseArm 链  CaseArm:a=label(NULL=default) items=stmts
+     *   Break/Continue:叶              Assign:s=复合算子(NULL=纯赋值)
+     *   Num:f1=1 bool 字面量(true/false) f1=2 char 字面量 */
+    NK_COND, NK_INCDEC, NK_SWITCH, NK_CASEARM, NK_BREAK, NK_CONT
 } NKind;
 
 /* sema 引用类别 / 实参绑定 */

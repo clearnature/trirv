@@ -6,6 +6,7 @@
 #include <stdio.h>
 
 extern int P_prim_depth;
+static Node *p_binary(int lv);
 static const char *BINLV[][5] = {     /* 每层最多 4 算子 + NULL 终止
                                        * （旧 [3] 截断 NULL——ASAN 越界实证） */
     {"||", NULL}, {"&&", NULL}, {"|", NULL}, {"^", NULL}, {"&", NULL},
@@ -29,7 +30,6 @@ static Node *p_exprlist_chain(void) {
     return head;
 }
 
-static Node *p_binary(int lv);
 Node *p_primary_pub(void);
 
 static Node *p_unary(void) {
@@ -52,6 +52,13 @@ static Node *p_unary(void) {
         P_next();
         Node *n = ast_new(NK_UN, t->line);
         n->s = strdup("*"); n->a = p_unary();   /* 0.0.23 解引用 */
+        return n;
+    }
+    if (!strcmp(t->kind, "PUNCT") &&
+        (!strcmp(t->val, "++") || !strcmp(t->val, "--"))) {
+        P_next();                         /* 2026-12-05 第一档：前缀 ++/--（透传 C） */
+        Node *n = ast_new(NK_INCDEC, t->line);
+        n->s = strdup(t->val); n->a = p_unary();
         return n;
     }
     /* postfix */
@@ -80,10 +87,14 @@ static Node *p_unary(void) {
             }
             continue;
         }
-        if (!strcmp(t->kind, "PUNCT") && !strcmp(t->val, "++"))
-            parse_err(t->line, "后缀 ++ 暂不支持（i += 1 替代）");
-        if (!strcmp(t->kind, "PUNCT") && !strcmp(t->val, "--"))
-            parse_err(t->line, "后缀 -- 暂不支持");
+        if (!strcmp(t->kind, "PUNCT") &&
+            (!strcmp(t->val, "++") || !strcmp(t->val, "--"))) {
+            P_next();                     /* 2026-12-05 第一档：后缀 ++/--（透传 C） */
+            Node *p = ast_new(NK_INCDEC, t->line);
+            p->s = strdup(t->val); p->a = e; p->f1 = 1;
+            e = p;
+            continue;
+        }
         return e;
     }
 }
@@ -105,6 +116,23 @@ Node *p_primary_pub(void) {
 
 static Node *p_primary_body(void) {
     PTok *t = P_next();
+    if (!strcmp(t->kind, "CHAR")) {      /* 2026-12-05 第一档：'a' → char 型字面量 */
+        Node *n = ast_new(NK_NUM, t->line);
+        /* 词法层给的十进制值串（0..242）手工转数：不依赖 libc strtol——
+           guest 运行库没有它，tri-tcc 第二列与自举链接都会 unresolved（实测）。 */
+        long cv = 0;
+        for (const char *q = t->val; *q >= '0' && *q <= '9'; q++) cv = cv * 10 + (*q - '0');
+        n->num = cv;
+        n->f1 = 2;
+        return n;
+    }
+    if (!strcmp(t->kind, "KW") &&
+        (!strcmp(t->val, "true") || !strcmp(t->val, "false"))) {
+        Node *n = ast_new(NK_NUM, t->line);    /* bool 字面量 → 1/0 */
+        n->num = !strcmp(t->val, "true");
+        n->f1 = 1;
+        return n;
+    }
     if (!strcmp(t->kind, "NUM")) {
         const char *sv = t->val;
         if (strchr(sv, '.') || strchr(sv, 'e') || strchr(sv, 'E'))
@@ -260,12 +288,38 @@ static Node *p_binary(int lv) {
     return l;
 }
 
+/* 2026-12-05 第一档：条件表达式层 logical-or ? expression : conditional
+ * （对齐 cpp_parser.py conditional()；位于 || 与赋值之间） */
+Node *p_conditional(void) {
+    Node *c = p_binary(0);
+    PTok *q = P_peek(0);
+    if (strcmp(q->kind, "PUNCT") || strcmp(q->val, "?")) return c;
+    P_next();
+    Node *a = p_parse_expr();
+    P_expect("PUNCT", ":");
+    Node *n = ast_new(NK_COND, q->line);
+    n->a = c; n->b = a; n->c = p_conditional();
+    return n;
+}
+
 Node *p_parse_expr(void) {
-    Node *l = p_binary(0);
+    Node *l = p_conditional();
     if (P_accept("PUNCT", "=")) {
         Node *n = ast_new(NK_ASSIGN, 0);
         n->a = l; n->b = p_parse_expr();   /* 右结合 */
         return n;
+    }
+    {
+        const char *oa = p_op_assign();    /* 2026-12-05 第一档：复合赋值，s=算子（无 '='） */
+        if (oa) {
+            P_next();
+            Node *n = ast_new(NK_ASSIGN, 0);
+            char op[4];
+            snprintf(op, sizeof op, "%.*s", (int)strlen(oa) - 1, oa);
+            n->s = strdup(op);
+            n->a = l; n->b = p_parse_expr();   /* 右结合，同 = */
+            return n;
+        }
     }
     return l;
 }

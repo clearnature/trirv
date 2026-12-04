@@ -11,7 +11,8 @@ sys.path.insert(0, os.path.join(ROOT, "cpp", "src"))
 from cpp_parser import (parse, Num, StrLit, Id, This, Member, MethodCall,  # noqa: E402
                         FreeCall, New, NamedCast, Bin, Un, Assign, VarDecl,
                         CtorStmt, CopyInit, ExprStmt, Return, If, While, For,
-                        BlockStmt, Throw, Try, DeleteStmt, ParseError)
+                        BlockStmt, Throw, Try, DeleteStmt, ParseError,
+                        Cond, IncDec, Switch, CaseArm, Break, Continue)
 from cpp_sema import Sema, SemaError  # noqa: E402
 
 KIND = {
@@ -20,6 +21,9 @@ KIND = {
     "Throw": 11, "Try": 12, "Bin": 13, "Un": 14, "Assign": 15,
     "VarDecl": 16, "CtorStmt": 17, "ExprStmt": 18, "BlockStmt": 19,
     "Return": 20, "If": 21, "While": 22, "For": 23,
+    # 2026-12-05 第一档（cpp_ast.h NKind 追加段）
+    "Cond": 37, "IncDec": 38, "Switch": 39, "CaseArm": 40,
+    "Break": 41, "Continue": 42,
 }
 
 
@@ -79,8 +83,18 @@ def dump_expr(e, d):
         print(f"{ind}  UN {e.op}")
         dump_expr(e.e, d + 1)
     elif isinstance(e, Assign):
+        if e.op is not None:
+            print(f"{ind}  ASG {e.op}=")       # 复合赋值（与 C dump 同格式）
         dump_expr(e.lhs, d + 1)
         dump_expr(e.rhs, d + 1)
+    elif isinstance(e, Cond):
+        print(f"{ind}  COND")
+        dump_expr(e.cond, d + 1)
+        dump_expr(e.then, d + 1)
+        dump_expr(e.els, d + 1)
+    elif isinstance(e, IncDec):
+        print(f"{ind}  INCDEC {e.op} post={1 if e.postfix else 0}")
+        dump_expr(e.e, d + 1)
     elif isinstance(e, Member):
         print(f"{ind}  MEM {e.name} arrow={1 if e.arrow else 0}")
         dump_expr(e.obj, d + 1)
@@ -159,6 +173,14 @@ def dump_stmt(s, d):
             dump_expr(s.step, d + 1)
         if s.body is not None:
             dump_stmt(s.body, d + 1)
+    elif isinstance(s, Switch):
+        print()
+        dump_expr(s.expr, d + 1)
+        for arm in s.arms:
+            print(f"{ind}  ARM lb={'case' if arm.label is not None else '-'}")
+            dump_chain(arm.stmts, d + 2)
+    elif isinstance(s, (Break, Continue)):
+        print()
     elif isinstance(s, BlockStmt):
         print()
         dump_chain(s.stmts, d + 1)

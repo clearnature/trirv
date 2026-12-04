@@ -58,6 +58,9 @@ static void ho_walk(Node *n) {
             ho_walk(n->a);
             for (Node *arm = n->items; arm; arm = arm->next) ho_walk(arm->a);
             break;
+        case NK_SWITCH:                     /* 2026-12-05 第一档 */
+            for (Node *arm = n->items; arm; arm = arm->next) ho_walk(arm->items);
+            break;
         default: break;
         }
     }

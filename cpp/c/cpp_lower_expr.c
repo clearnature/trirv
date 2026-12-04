@@ -94,8 +94,20 @@ char *l_expr(Node *e, LowerCtx *c, int want_ref) {
         return l_call(e, c, want_ref);
     case NK_ASSIGN:
         if (e->call) return l_expr(e->call, c, want_ref);
-        return lo_printf("%s = %s", l_expr(e->a, c, 0),
-                         l_expr(e->b, c, 0));
+        /* 2026-12-05：表达式位加括号（C 法：`f() + k += 1` 左操作数非一元表达式）；
+         * 语句位由 NK_EXPRSTMT 去掉。先降左后降右：与 Python 求值序一致（临时量
+         * 编号有副作用，不能把两次 l_expr 放进同一次 lo_printf 实参）。 */
+        char *la = l_expr(e->a, c, 0);
+        char *lb = l_expr(e->b, c, 0);
+        if (e->s)                       /* 复合赋值：C 语义左值单次求值 */
+            return lo_printf("(%s %s= %s)", la, e->s, lb);
+        return lo_printf("(%s = %s)", la, lb);
+    case NK_COND:                       /* 2026-12-05：三目透传 */
+        return lo_printf("(%s ? %s : %s)", l_expr(e->a, c, 0),
+                         l_expr(e->b, c, 0), l_expr(e->c, c, 0));
+    case NK_INCDEC:                     /* 2026-12-05：++/-- 透传（f1=后缀） */
+        return e->f1 ? lo_printf("(%s%s)", l_expr(e->a, c, 0), e->s)
+                     : lo_printf("(%s%s)", e->s, l_expr(e->a, c, 0));
     case NK_BIN:
         if (e->call) return l_expr(e->call, c, want_ref);
         return lo_printf("(%s %s %s)", l_expr(e->a, c, 0), e->s,

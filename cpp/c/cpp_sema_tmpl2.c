@@ -53,6 +53,13 @@ static void subst_expr_r(Sema *S, Node *e, const char *tvar, CType *conc,
     if (e->k == NK_UN) subst_expr_r(S, e->a, tvar, conc, prefix, inst_flat);
     if (e->k == NK_ASSIGN) { subst_expr_r(S, e->a, tvar, conc, prefix, inst_flat);
                              subst_expr_r(S, e->b, tvar, conc, prefix, inst_flat); }
+    if (e->k == NK_COND) {                 /* 2026-12-05 第一档 */
+        subst_expr_r(S, e->a, tvar, conc, prefix, inst_flat);
+        subst_expr_r(S, e->b, tvar, conc, prefix, inst_flat);
+        subst_expr_r(S, e->c, tvar, conc, prefix, inst_flat);
+    }
+    if (e->k == NK_INCDEC)
+        subst_expr_r(S, e->a, tvar, conc, prefix, inst_flat);
     if (e->k == NK_METHODCALL) { subst_expr_r(S, e->a, tvar, conc, prefix, inst_flat);
         for (Node *a = e->items; a; a = a->next) subst_expr_r(S, a, tvar, conc, prefix, inst_flat); }
     if (e->k == NK_FREECALL) {
@@ -102,6 +109,12 @@ void sema_subst_stmt(Sema *S, Node *s, const char *tvar, CType *conc,
     case NK_BLOCK:
         for (Node *x = s->items; x; x = x->next)
             sema_subst_stmt(S, x, tvar, conc, prefix, inst_flat);
+        break;
+    case NK_SWITCH:                       /* 2026-12-05 第一档 */
+        subst_expr_r(S, s->a, tvar, conc, prefix, inst_flat);
+        for (Node *arm = s->items; arm; arm = arm->next)
+            for (Node *x = arm->items; x; x = x->next)
+                sema_subst_stmt(S, x, tvar, conc, prefix, inst_flat);
         break;
     case NK_TRY:
         sema_subst_stmt(S, s->a, tvar, conc, prefix, inst_flat);

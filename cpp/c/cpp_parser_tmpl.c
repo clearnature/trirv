@@ -18,7 +18,10 @@ Node *p_templatedef(void) {
         if (!strcmp(P_peek(0)->kind, "PUNCT") &&
             !strcmp(P_peek(0)->val, ">"))
             break;                                /* template<> = 全特化头 */
-        P_expect("KW", "typename");
+        if (!P_accept("KW", "typename")) {
+            /* 2026-12-05 第一档：class 与 typename 在模板参数位同义（零语义差异） */
+            P_expect("KW", "class");
+        }
         const char *vn = P_expect("ID", NULL)->val;
         CType *dfl = P_accept("PUNCT", "=") ? p_parse_type() : NULL;
         if (ntvars < 16) {

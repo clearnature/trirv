@@ -14,6 +14,7 @@
 | `cpp_lower_globals.c` | LINK | link error: undefined reference to 'memset' (in emit_globals) |
 | `cpp_lower_meta.c` | LINK | link error: undefined reference to 'strcmp' (in visit) |
 | `cpp_lower_stmt.c` | LINK | link error: undefined reference to 'calloc' (in l_dtor_child) |
+| `cpp_lower_switch.c` | LINK | link error: undefined reference to 'lo_strdup' (in l_switch_stmt) |
 | `cpp_lower_tu.c` | LINK | link error: undefined reference to 'lo_strdup' (in join_params) |
 | `cpp_lower_vtbl.c` | LINK | link error: undefined reference to 'lo_printf' (in vappend) |
 | `cpp_mangle.c` | LINK | link error: undefined reference to 'strncat' (in enc_type_r) |
@@ -22,6 +23,7 @@
 | `cpp_parser_expr.c` | LINK | link error: undefined reference to 'strcmp' (in p_exprlist_chain) |
 | `cpp_parser_method.c` | LINK | link error: undefined reference to 'P_expect' (in p_op_name) |
 | `cpp_parser_stmt.c` | LINK | link error: undefined reference to 'parse_err' (in p_parse_block) |
+| `cpp_parser_stmt2.c` | LINK | link error: undefined reference to 'P_peek' (in p_op_assign) |
 | `cpp_parser_tmpl.c` | LINK | link error: undefined reference to 'P_expect' (in p_templatedef) |
 | `cpp_parser_type.c` | LINK | link error: undefined reference to 'strdup' (in p_qual_name) |
 | `cpp_selftest.c` | LINK | link error: undefined reference to 'strcmp' (in eq) |
@@ -32,7 +34,8 @@
 | `cpp_sema_clcheck.c` | LINK | link error: undefined reference to 'malloc' (in wrap_append) |
 | `cpp_sema_clinst.c` | LINK | link error: undefined reference to 'strcmp' (in seen_inst) |
 | `cpp_sema_dump.c` | LINK | link error: undefined reference to 'snprintf' (in ty_s) |
-| `cpp_sema_expr.c` | LINK | link error: undefined reference to 'ctype_int' (in sema_check_expr) |
+| `cpp_sema_expr.c` | LINK | link error: undefined reference to 'ctype_bool' (in sema_check_expr) |
+| `cpp_sema_expr2.c` | LINK | link error: undefined reference to 'sema_check_expr' (in sema_check_assign_op) |
 | `cpp_sema_find.c` | LINK | link error: undefined reference to 'sema_find_class' (in find_ci_of) |
 | `cpp_sema_mat.c` | LINK | link error: undefined reference to 'snprintf' (in h_add) |
 | `cpp_sema_op.c` | LINK | link error: undefined reference to 'strcmp' (in sema_guard_access) |
@@ -44,4 +47,4 @@
 | `tricpp.c` | LINK | link error: undefined reference to 'fopen' (in read_file) |
 | `trirv_cc.c` | LINK | link error: undefined reference to 'free' (in free_payload) |
 
-合计：语法/代码面 38 / RED 0
+合计：语法/代码面 41 / RED 0

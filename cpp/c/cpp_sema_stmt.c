@@ -229,20 +229,39 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
         if (s->a) sema_check_expr(S, s->a, sc, is_const);
         check_return(S, S->cur_method, s->a);
         break;
-    case NK_IF:
+    case NK_IF: {
+        /* 2026-12-05 根修（对齐 cpp_sema.py）：非块体子句自成作用域——此前
+         * `if (c) Box b(…);` 的 b 泄漏到外层，与后续同名声明混型误诊 */
         sema_check_expr(S, s->a, sc, is_const);
-        sema_check_stmt(S, s->b, sc, is_const);
-        if (s->c) sema_check_stmt(S, s->c, sc, is_const);
+        sema_check_stmt(S, s->b, s->b->k == NK_BLOCK ? sc : sema_scope_new(sc), is_const);
+        if (s->c)
+            sema_check_stmt(S, s->c, s->c->k == NK_BLOCK ? sc : sema_scope_new(sc), is_const);
         break;
+    }
     case NK_WHILE:
         sema_check_expr(S, s->a, sc, is_const);
-        sema_check_stmt(S, s->b, sc, is_const);
+        S->loop_depth++;                  /* 2026-12-05 第一档：break/continue 合法域 */
+        sema_check_stmt(S, s->b, s->b->k == NK_BLOCK ? sc : sema_scope_new(sc), is_const);
+        S->loop_depth--;
         break;
-    case NK_FOR:
-        if (s->a) sema_check_stmt(S, s->a, sc, is_const);
-        if (s->b) sema_check_expr(S, s->b, sc, is_const);
-        if (s->c) sema_check_expr(S, s->c, sc, is_const);
-        sema_check_stmt(S, s->d, sc, is_const);
+    case NK_FOR: {
+        Scope *fsc = sema_scope_new(sc);  /* for-init 声明不外溢（对齐 Python） */
+        if (s->a) sema_check_stmt(S, s->a, fsc, is_const);
+        if (s->b) sema_check_expr(S, s->b, fsc, is_const);
+        if (s->c) sema_check_expr(S, s->c, fsc, is_const);
+        S->loop_depth++;
+        sema_check_stmt(S, s->d, s->d->k == NK_BLOCK ? fsc : sema_scope_new(fsc), is_const);
+        S->loop_depth--;
+        break;
+    }
+    case NK_SWITCH: sema_check_switch(S, s, sc, is_const); break;
+    case NK_BREAK:
+        if (S->loop_depth == 0 && S->switch_depth == 0)
+            sema_error("E0", "break 不在 switch/循环内");
+        break;
+    case NK_CONT:
+        if (S->loop_depth == 0)
+            sema_error("E0", "continue 不在循环内");
         break;
     case NK_BLOCK: {
         Scope *inner = scope_new(sc);
