@@ -1,0 +1,111 @@
+# TriRV 完整功能目标与阶段契约（P0，2026-12-04）
+
+本文冻结“完整功能”的目标边界、分层、ABI 与阶段验收。后续 P1–P8
+均以此为唯一口径；未列入的能力不得用“语法接受”冒充“语义完成”。
+
+## 1. 完整功能的定义
+
+“完整”= **声明目标集全覆盖 + ABI/运行时/格式自有闭环**，不是
+“所有 ISO C / GNU 扩展”。
+
+### 1.1 目标集
+
+- C89/C99 主体：声明符、typedef、函数类型/指针、数组、结构体/联合、
+  枚举、位域、VLA、`_Complex`、`long double`（TF45）。
+- C11 实用子集：`_Generic`、`_Static_assert`、`_Alignas`、匿名
+  struct/union。
+- C23 目标集：`_BitInt(1..4096)`、`nullptr`、`typeof/typeof_unqual`、
+  `constexpr`、标准属性、数字分隔符、二进制字面量。
+- 运行时：guest libc 子集、TF45、`_BinBig`、VLA/位域/complex 辅助。
+- 格式：TRVOBJ 内部可重定位格式、自有 ELF psABI/loader。
+
+### 1.2 明确非目标
+
+- GNU `ld` 直接链接 TriRV 目标（需外部注册 e_machine/reloc）；
+- 完整 POSIX/线程/`_Atomic` 全语义；
+- 任意外部 ELF ABI 互操作；
+- 把 VM 改成二进制硬件；TriRV 执行层仍是三进制。
+
+## 2. 分层与表示
+
+| 层 | 规则 |
+|---|---|
+| 执行层 | 三进制：trit / tryte(243) / 45-trit 字 |
+| 原生表示层 | 十二进制；base 3 仅作执行层记数 |
+| 十进制 | 只允许 C ABI/oracle/外部引用；不得进入原生输出 |
+| `_BitInt` | 二进制 2^N 语义，软件 limb；与 `_TritInt`（3^N）严格分离 |
+| 大数 | `bignum_tri`（base 3^13，科学计算）≠ `_BinBig`（base 2^32，C23） |
+
+## 3. ABI 口径
+
+- `char`=1 tryte；其余标量/指针=9 tryte；默认 9 对齐。
+- struct/union 成员按类型对齐；默认最大对齐 9。
+- VLA：栈向上生长；基址=旧 SP，栈顶=新 SP，作用域恢复用栈顶槽。
+- 位域：独立 `(bit_pos, bit_size, signed, storage_unit)` 元数据；
+  不复用 `VT_STRUCT_MASK` 与 `_BinInt` 宽度位。
+- `_BitInt(N)`：
+  - `N≤64`：保留 9-tryte 标量快路径（现有 ABI）；
+  - `N>64`：`K=ceil(N/32)` 个 32-bit limb，两个 limb 打包进一个
+    9-tryte 字（64 bit < 3^45）；对象大小 `9*ceil(N/64)` tryte；
+    `512-bit`=8 字，`4096-bit`=64 字；参数/返回走指针/sret。
+- `_Complex float/double`：两个 TF45 字（实部、虚部），9 对齐。
+
+## 4. 阶段与验收
+
+| 阶段 | 内容 | 验收 |
+|---|---|---|
+| P0 | 本契约 + WBS | 文档冻结；测试清单入册 |
+| P1 | `trirv_cc` Type ADT + declarator + 布局/类型规则 | 现有 e2e 全绿；与 tri-tcc 差分 0 分歧 |
+| P2 | `trirv_cc` 主路线切换 | strict 子集 100%；Python fallback 仅记录 |
+| P3 | VLA（trirv_cc 对齐 tri-tcc） | VLA 9 项双前端一致 |
+| P4 | 位域（双前端独立元数据） | 8/16/32/64 存储单元布局/读写/符号扩展一致 |
+| P5 | `_Complex` | TF45 pair ABI/算术/乘除 runtime |
+| P6 | `_BitInt≤64` trirv_cc | 1..64 全宽度双前端一致 |
+| P7 | `_BitInt 65..4096` | `_BinBig`；128/256/512/1024/4096 双前端差分 |
+| P8 | C23/libc/ELF | 目标集全绿；自有 psABI/loader |
+
+每阶段必须：清重建、产物哈希、全量门禁、差分证据；不得跳阶段。
+
+## 5. 原子任务（TDD 顺序）
+
+### P0
+- P0.1 目标集/ABI/非目标冻结（本文）。
+- P0.2 测试矩阵登记：每阶段新增套件名、输入、期望、oracle。
+- P0.3 失败即红的门禁占位；不允许 SKIP 冒充 PASS。
+
+测试矩阵（已登记）：
+| 阶段 | 套件 | oracle |
+|---|---|---|
+| P1 | `tests/trirv_cc_type_unit.py` | 独立 `Type` ADT 单元断言 |
+| P3 | `tests/trirv_tcc_vla.py` + trirv_cc VLA 套件 | tri-tcc VLA / c-testsuite |
+| P6/P7 | `trirv_tcc_bitint` + trirv_cc `_BitInt` 套件 | Python int/GMP |
+
+### P1
+- P1.1 `cc/trirv_type.[ch]`：`TypeKind`/`Type`/`TypeCtx`/interning。
+- P1.2 构造与布局：basic/ptr/array/func/struct/union/enum/bitfield/
+  bitint/complex/VLA。
+- P1.3 类型规则：compatible/promote/usual arithmetic/assign convert。
+- P1.4 declarator 解析：指针/数组/函数/位域/VLA/限定符/抽象声明符。
+- P1.5 AST/表达式迁移 `Type*`；字符串类型 shim 逐项退场。
+- P1.6 删除 `expr_type` 的“未知按 int”兜底；类型错误必须诊断。
+
+### P2
+- P2.1 `TRV_CC_STRICT` 默认；Python fallback 仅日志。
+- P2.2 现有 e2e/差分/ABI 全绿；覆盖率清单归档。
+- P2.3 主路线文档与 tri-tcc 角色切换。
+
+### P3–P7
+按第 4 节顺序；每个特性先写 RED 测试，再实现，再双前端差分。
+
+### P8
+- P8.1 C23 剩余特性清单。
+- P8.2 libc/ABI 缺口。
+- P8.3 自有 ELF ET_EXEC/loader；外部 GNU 互操作单列依赖。
+
+## 6. 硬红线
+
+1. 不把 `_BitInt` 映射到 `_TritInt`；不把 `bignum_tri` 冒充 `_BinBig`。
+2. 不在 `VT_STRUCT_MASK` 里塞 `_BitInt` 宽度/位域位置。
+3. 不把十进制带回原生表示层。
+4. 不用“语法接受”或“单侧测试”宣布特性完成。
+5. 不改 45-trit ISA 来实现 `_BitInt`；用软件 limb。
