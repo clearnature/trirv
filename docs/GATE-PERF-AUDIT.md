@@ -200,3 +200,10 @@ R5/R6 新增 `_BitInt(N≤64)` 与 ELF64 ET_REL 套件；冷跑仍完整编译/
 tri-tcc VLA 新增 `trirv_tcc_vla.py` 9 项；自举链 seed `nc_v30`
 754,118 B / `b5b327e6…`，`parallel2_vla ≡ parallel3_vla ≡
 parallel4_vla` = 828,793 B / `2867bd60…`。
+
+### 8.7 P1 Type ADT 起步（149 套）
+
+- 新增 `trirv_cc_type_unit.py`：独立 `Type` ADT/declarator 单元，
+  149/149 PASS（本次 full 248.1s；VLA 148 套热/冷基线保留）。
+- `cc/trirv_type.[ch]` 为宿主编译器类型层，不进入 guest seed；
+  P1.4b 起接入 `trirv_cc` 解析器。

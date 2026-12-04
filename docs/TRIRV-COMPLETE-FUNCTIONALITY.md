@@ -89,6 +89,12 @@
 - P1.5 AST/表达式迁移 `Type*`；字符串类型 shim 逐项退场。
 - P1.6 删除 `expr_type` 的“未知按 int”兜底；类型错误必须诊断。
 
+执行记录：
+- 2026-12-04：P1.1–P1.3 + P1.4a（独立 declarator parser）已实现，
+  `tests/trirv_cc_type_unit.py` 通过；commit `7c9a8d5`。
+- P1.4b（接入 `trirv_cc` 词法器）与 P1.5 待续；当前 `trirv_cc`
+  主解析器仍使用字符串类型，ADT 尚未替换生产路径。
+
 ### P2
 - P2.1 `TRV_CC_STRICT` 默认；Python fallback 仅日志。
 - P2.2 现有 e2e/差分/ABI 全绿；覆盖率清单归档。
