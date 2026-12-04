@@ -60,7 +60,7 @@
 |---|---|---|
 | P0 | 本契约 + WBS | 文档冻结；测试清单入册 |
 | P1 | `trirv_cc` Type ADT + declarator + 布局/类型规则 | 现有 e2e 全绿；与 tri-tcc 差分 0 分歧 |
-| P2 | `trirv_cc` 主路线切换 | strict 子集 100%；Python fallback 仅记录 |
+| P2 | `trirv_cc` 主路线切换 | 默认 strict；strict 子集 100%；Python 仅显式 `TRV_CC=py`/`TRV_CC_STRICT=0` 并记录 |
 | P3 | VLA（trirv_cc 对齐 tri-tcc；三进制长度/栈） | VLA 9 项双前端一致 |
 | P4（可选） | 位域：二进制布局，仅兼容分支 | 若启用：8/16/32/64 单元一致 |
 | P5 | `_Complex`（TF45 pair，非二进制语义） | TF45 pair ABI/算术/乘除 runtime |
