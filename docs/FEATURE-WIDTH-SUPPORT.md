@@ -73,7 +73,7 @@
 
 | 特性/格式 | tri-tcc | trirv_cc | 状态 |
 |---|---|---|---|
-| VLA | **支持** | **局部 1D/2D**；N 维 VMT 形参（内层维度 ≤8，`a[][m][k]`/`(*p)[m][k]`）prolog 逐层求值 stride；3D/4D 已测 | 向上栈 + 每层 VMT stride 槽；双前端 VLA/VMT 15 项 + 边界 18 项 |
+| VLA | **支持** | **局部 N 维（≤8）+ N 维 VMT 形参**；3D/4D 已测 | 向上栈 + 每层 stride 槽；双前端 VLA/VMT 18 项 + 边界 18 项 |
 | 位域 | 拒绝（`TriRV: bit-fields are not supported`） | 拒绝 | 二进制位语义未接入 |
 | `_Complex` | 拒绝（`_Complex is not yet supported`） | **加减轻量**（pair ABI/size 18/`__real__`/`__imag__`） | 乘除/`conj` 未实现 |
 | `_BitInt(N≤64)` | 支持 | 未支持 | `VT_BININT_EXACT` + `_BinInt` |

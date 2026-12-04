@@ -163,9 +163,12 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
   `a[][m]`/`a[n][m]`/`a[][m][k]`/`a[n][m][k]`/`(*p)[m][k]`/4D，
   静态内维混合（`a[][5][m]`）；`sizeof(*p)`/`sizeof(p[0])`/
   `sizeof(p[0][0])` 读对应层行宽；`p±k`/`p-q` 用首层 stride。
-  契约 `tests/trirv_cc_vmt_param.py` 18 项；双前端 VLA/VMT 15 项。
-- 验证：全量 **155/155 PASS**，L3 stage1 自编译逐字节恒等 PASS，
-  双前端 VLA/VMT 15/15。
+- 局部 VLA 同步升到 N 维（≤8）：分配时逐层写 stride 槽，
+  `a[i]`/`a[i][j]` 按深度取槽；`sizeof(a)`/`sizeof(a[0])`/
+  `sizeof(a[0][0])` 正确；3D/4D 已测。
+- 契约：`tests/trirv_cc_vmt_param.py` 18 项；双前端 VLA/VMT 18 项。
+- 验证：全量 **155/155 PASS**（299.9s），L3 stage1 自编译逐字节恒等
+  PASS，双前端 VLA/VMT 18/18。
 
 ### P5 执行记录（2026-12-04）
 - `_Complex float/double`（含 `double _Complex` 拼写）映射为内部 pair

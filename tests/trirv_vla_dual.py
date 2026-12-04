@@ -54,6 +54,23 @@ int main(void){int a[2][4][5];a[1][2][3]=42;return f(4,5,a);}
 int f(int m,int k,int j,int (*p)[m][k][j]){ return p[1][2][3][4]; }
 int main(void){int a[2][4][5][6];a[1][2][3][4]=42;return f(4,5,6,a);}
 ''', 42),
+        ("3D 局部 VLA", r'''
+int main(void){int n=2,m=3,k=4;int a[n][m][k];int i,j,q;
+for(i=0;i<n;i++)for(j=0;j<m;j++)for(q=0;q<k;q++)a[i][j][q]=i*100+j*10+q;
+return a[1][2][3];}
+''', 123),
+        ("4D 局部 VLA", r'''
+int main(void){int n=2,m=3,k=4,j=5;int a[n][m][k][j];int i,p,q,r;
+for(i=0;i<n;i++)for(p=0;p<m;p++)for(q=0;q<k;q++)for(r=0;r<j;r++)a[i][p][q][r]=i+j;
+return a[1][2][3][4];}
+''', 6),
+        ("3D 局部 VLA sizeof", r'''
+int main(void){int n=2,m=3,k=4;int a[n][m][k];
+if(sizeof(a)!=n*m*k*9)return 1;
+if(sizeof(a[0])!=m*k*9)return 2;
+if(sizeof(a[0][0])!=k*9)return 3;
+return 0;}
+''', 0),
     ]
     d = _bootstrap.run_dir()
     bad = 0

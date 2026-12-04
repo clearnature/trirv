@@ -3399,7 +3399,8 @@ static char*str_replace_all(const char*line,const char*old,const char*new){
 }
 static int vmt_index_depth(Node*l, LocVar**out, int*depth){
     if(!l) return 0;
-    if(l->k==N_VAR){ LocVar*v=findloc(l->s); if(v&&v->is_vmt){ *out=v; *depth=0; return 1; } return 0; }
+    if(l->k==N_VAR){ LocVar*v=findloc(l->s);
+        if(v&&(v->is_vmt||v->is_vla)){ *out=v; *depth=0; return 1; } return 0; }
     if(l->k==N_INDEX){
         LocVar*v=NULL; int d=0;
         if(vmt_index_depth(l->l,&v,&d)){ *out=v; *depth=d+1; return 1; }
@@ -3454,7 +3455,10 @@ static int addr_of(Node*n){
         if(vv&&vv->is_vmt){
             VmtVar*vi=vmt_var_of(vv);
             if(vi&&vdepth>=0&&vdepth<vi->ndims) stride_off=vi->stride_off[vdepth];
-        } else if(vv&&vv->is_vla&&vv->vla_ndims>1) stride_off=vv->off+18;
+        } else if(vv&&vv->is_vla){
+            int levels=vv->vla_ndims-1;
+            if(vdepth>=0&&vdepth<levels) stride_off=vv->off+18+9*(vdepth+1);
+        }
         int rt_stride = stride_off>=0;
         int dbase = TDN;                        /* base 之后的水位 = 结果所在深度+1 */
         int idx  = eval(lv->r);
@@ -3579,6 +3583,13 @@ static int eval_r(Node*n){
                 if(vi&&vdepth<vi->ndims){ load_off(r,8,vi->stride_off[vdepth],"int"); return r; }
             }
             if(e->k==N_VAR){ v=findloc(e->s); if(v&&v->is_vla){ load_off(r,8,v->off+9,"int"); return r; } }
+            else if(e->k==N_INDEX){
+                v=NULL; vdepth=-1; vmt_index_depth(e->l,&v,&vdepth);
+                if(v&&v->is_vla&&vdepth>=0){
+                    int levels=v->vla_ndims-1;
+                    if(vdepth<levels){ load_off(r,8,v->off+18+9*(vdepth+1),"int"); return r; }
+                }
+            }
         }
         int sz;
         if(n->s) sz=ty_bytes(n->s);
@@ -4399,33 +4410,26 @@ static void gen_brtrue(Node*c,const char*lbl){
 static void gen_vla_decl(Node*n,int i,LocVar*v){
     Node **dims=n->dvla_dims[i];
     int nd=v->vla_ndims, elem=v->vla_elem;
-    TDN=0;
-    if(nd<1||nd>2){ fprintf(stderr,"UNSUPPORTED: VLA with %d dimensions\n",nd); exit(2); }
-    int d0=eval(dims[0]);
-    int total=tacq();
-    emitf("ADDI %s, %s, 0",regname(total),regname(d0));
-    int stride=tacq();
-    load_imm(stride,elem);
-    if(nd==2){
-        int d1=eval(dims[1]);
-        int st=tacq();
-        emitf("ADDI %s, %s, 0",regname(st),regname(d1));
-        if(elem!=1){ load_imm(SCRATCH,elem);
-            emitf("MUL %s, %s, %s",regname(st),regname(st),regname(SCRATCH)); }
-        emitf("MUL %s, %s, %s",regname(total),regname(total),regname(st));
-        stride=st;
-    } else if(elem!=1){
-        load_imm(SCRATCH,elem);
-        emitf("MUL %s, %s, %s",regname(total),regname(total),regname(SCRATCH));
+    if(nd<1||nd>8){ fprintf(stderr,"UNSUPPORTED: VLA with %d dimensions\n",nd); exit(2); }
+    int accoff=v->off+18+9*nd;          /* 累加器槽 */
+    int a=tacq(); load_imm(a,elem);
+    store_off(a,8,accoff,"int"); TDN=0;
+    for(int l=nd-1;l>=0;l--){
+        int d=eval(dims[l]);
+        int acc=tacq();
+        load_off(acc,8,l==nd-1?accoff:(v->off+18+9*(l+1)),"int");
+        emitf("MUL %s, %s, %s",regname(acc),regname(acc),regname(d));
+        store_off(acc,8,v->off+18+9*l,"int");
+        TDN=0;
     }
+    int total=tacq(); load_off(total,8,v->off+18,"int");
+    store_off(total,8,v->off+9,"int");
     int base=tacq();
     emitf("ADDI %s, sp, 8",regname(base));
     load_imm(SCRATCH,9);
     emitf("DIV %s, %s, %s",regname(base),regname(base),regname(SCRATCH));
     emitf("MUL %s, %s, %s",regname(base),regname(base),regname(SCRATCH));
     store_off(base, 8, v->off, "int*");
-    store_off(total, 8, v->off+9, "int");
-    store_off(stride, 8, v->off+18, "int");
     int al=tacq();
     emitf("ADDI %s, %s, 8",regname(al),regname(total));
     emitf("DIV %s, %s, %s",regname(al),regname(al),regname(SCRATCH));
@@ -4941,7 +4945,7 @@ static void gen_func(Node*f){
     int spill=0;
     for(int i=0;i<NLOC;i++) if(!LOC[i].is_static&&LOC[i].spilled){
         LOC[i].off=spill;
-        spill += LOC[i].is_vla ? 27 : ty_size(LOC[i].ty,NULL);
+        spill += LOC[i].is_vla ? 18 + 9*(LOC[i].vla_ndims+1) : ty_size(LOC[i].ty,NULL);
     }
     for(int vi=0;vi<nvent;vi++){
         VmtVar *vv=&VMTV[vmv[vi]];
