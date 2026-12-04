@@ -66,7 +66,7 @@
 | P5 | `_Complex`（TF45 pair，非二进制语义） | 已完成加减轻量：pair ABI/add/sub 10 项；乘除后续 |
 | P6（可选） | `_BitInt≤64` trirv_cc 对齐 tri-tcc | 若启用：1..64 双前端一致 |
 | P7（可选/暂缓） | `_BitInt 65..4096` + `_BinBig` | 非纯三进制主线；单列兼容分支 |
-| P8 | C23/libc/自有 ELF psABI；外部 GNU 单列 | 主线目标集全绿；GNU 互操作非目标 |
+| P8 | C23/libc/自有 ELF psABI；外部 GNU 单列 | 已完成复核：ET_REL/linker 闭环；tri-tcc C23 18/18；trirv_cc C23/libc 缺口清单入档；GNU 互操作非目标 |
 
 每阶段必须：清重建、产物哈希、全量门禁、差分证据；不得跳阶段。
 P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
@@ -180,6 +180,22 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
 - P8.1 C23 剩余特性清单。
 - P8.2 libc/ABI 缺口。
 - P8.3 自有 ELF ET_EXEC/loader；外部 GNU 互操作单列依赖。
+
+P8 执行记录（2026-12-04，`docs/P8-AUDIT.md`）：
+- 自有 ELF：`tests/trirv_tcc_elfobj.py` PASS（ET_REL 对象 + reader/
+  linker，两对象链接 exit 49）；`trirv_tcc_writer.py` PASS；`llvm-readelf`
+  识别 ELF64 ET_REL、e_machine=243、完整节/symtab/rela；`.text` 与 TRV
+  指令体逐字节一致。
+- ET_EXEC + VM 直接 ELF loader **未实现且非主线目标**：VM 只加载
+  TRV1/TRV2，`.elf` 是检查镜像；外部 GNU ld/loader 互操作因
+  e_machine/reloc 未注册列为非目标。
+- C23：tri-tcc 目标集 `tools/c11_c23_probe.py --strict` **18/18 PASS**；
+  trirv_cc 主线实测 10 项 C11/C23 构造全部未实现（`_Static_assert`/
+  `_Generic`/`_Alignas`/`nullptr`/`typeof`/`constexpr`/数字分隔符/
+  二进制字面量/`[[attr]]`/`_Atomic`），作为 P8.1 backlog 入档。
+- libc：c-testsuite 196 PASS + 24 精确分类（target_model 7 /
+  honest_reject 2 / libc_gap 10 / host_abi 5），libc_gap 清单入档；
+  musl/busybox 48、crt 29、real musl 11、guest ABI 11 全绿。
 
 ## 6. 硬红线
 
