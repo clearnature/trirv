@@ -61,7 +61,7 @@
 | P0 | 本契约 + WBS | 文档冻结；测试清单入册 |
 | P1 | `trirv_cc` Type ADT + declarator + 布局/类型规则 | 现有 e2e 全绿；与 tri-tcc 差分 0 分歧 |
 | P2 | `trirv_cc` 主路线切换 | 默认 strict；strict 子集 100%；Python 仅显式 `TRV_CC=py`/`TRV_CC_STRICT=0` 并记录 |
-| P3 | VLA（trirv_cc 对齐 tri-tcc；三进制长度/栈） | VLA 9 项双前端一致 |
+| P3 | VLA（trirv_cc 对齐 tri-tcc；三进制长度/栈） | 已完成：VLA 9 项双前端一致（153/153） |
 | P4（可选） | 位域：二进制布局，仅兼容分支 | 若启用：8/16/32/64 单元一致 |
 | P5 | `_Complex`（TF45 pair，非二进制语义） | TF45 pair ABI/算术/乘除 runtime |
 | P6（可选） | `_BitInt≤64` trirv_cc 对齐 tri-tcc | 若启用：1..64 双前端一致 |
@@ -145,6 +145,21 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
   失败，strict 正例零回退。
 - P2.3 已切换：`trirv_cc` C 后端=主路线；tri-tcc=第二列/ABI 与
   ELF/VLA/_BitInt 参考；Python 编译器=差分/对照参考，仅显式启用。
+
+### P3 执行记录（2026-12-04）
+- `trirv_cc` 局部 VLA 已落地：独立 `parse_vla_decl` 入口（`parse_decl`
+  保持 P2 原样，避免自举 stage1 对帧/寄存器形状敏感而误编译）；
+  1D/2D VLA，维度表达式运行时求值，基址按 9 对齐，size/stride/基址
+  落隐式槽；`sizeof` 读运行时 size；VLA 形参退化为指针。
+- 向上栈：分配抬高 SP；块退出按 scope 标记恢复 SP；`break`/`continue`
+  经块标记栈回退到循环入口；`return` 由函数尾声 `s0` 恢复。
+- 契约：`tests/trirv_vla_dual.py` 对同一 9 例分别跑 trirv_cc 与
+  tri-tcc，exit code 双侧一致；`tests/trirv_cc_array_size.py` 更新
+  “非字面量局部数组=VLA”预期。
+- 边界：VLA 初始化器、三维及以上 VLA、`switch case` 内 VLA 生命周期
+  未纳入本轮；负字面量维度诚实拒绝。
+- 验证：全量 **153/153 PASS**（286.4s），L3 stage1 自编译逐字节恒等
+  PASS，双前端 9/9。
 
 ### P3–P7
 按第 4 节顺序；每个特性先写 RED 测试，再实现，再双前端差分。

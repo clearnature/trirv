@@ -73,7 +73,7 @@
 
 | 特性/格式 | tri-tcc | trirv_cc | 状态 |
 |---|---|---|---|
-| VLA | **支持**（本日新增） | 拒绝 | 向上栈 `vla.loc` 基址 + `vla.topslot` 栈顶 |
+| VLA | **支持** | **支持**（局部 1D/2D；`sizeof`/参数/块恢复） | 向上栈：基址=对齐 SP，size/stride 隐式槽；9 项双前端一致 |
 | 位域 | 拒绝（`TriRV: bit-fields are not supported`） | 拒绝 | 二进制位语义未接入 |
 | `_Complex` | 拒绝（`_Complex is not yet supported`） | 拒绝 | 全局未实现 |
 | `_BitInt(N≤64)` | 支持 | 未支持 | `VT_BININT_EXACT` + `_BinInt` |

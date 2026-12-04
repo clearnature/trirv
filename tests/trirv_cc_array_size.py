@@ -88,7 +88,7 @@ int main(void) { char a[-1]; a[0] = 1; return a[0]; }
     ("local_nonliteral", """
 const int N = 10;
 int main(void) { char a[N]; a[0] = 1; return a[0]; }
-""", "REJECT"),
+""", 1),   # P3：非字面量局部数组 = C99 VLA
     ("local_2d", """
 int main(void) { char a[10][20]; a[9][19] = 7; return a[9][19]; }
 """, 7),
