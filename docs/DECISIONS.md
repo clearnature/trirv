@@ -411,3 +411,23 @@ hint 缓存强化为对应任务）。
   对齐，`sizeof(VLA)` 返回运行时字节数。
 - 验收：`tests/trirv_tcc_vla.py` 9 项（简单/嵌套/多 VLA/循环/参数/
   二维/跨调用/sizeof+对齐/return+break）。trirv_cc 仍未接入 VLA。
+
+### ADR-43 纯三进制路线：二进制兼容层出主线（2026-12-04）
+- **产品路线**：TriRV 原生能力以三进制为唯一核心：45-trit `int`/
+  指针、`_TritInt(N)`（3^N）、TF45、`bignum_tri`（base 3^13）。
+- **二进制兼容层**：`_BitInt(N)`、二进制位域、二进制 C ABI 互操作
+  属于**可选兼容分支**，不是纯三进制主线的发布阻塞项。
+  - 不实现 `_BinBig` 作为主线；`_BitInt(65..4096)` 不进入 P0–P8 核心。
+  - 位域维持诚实拒绝；不把二进制 bit 布局塞进三进制类型系统。
+  - 外部 GNU ELF loader/ld 互操作不作为目标；内部 TRV/TRVOBJ 与
+    自有 ELF 对象闭环保留。
+- **已存在的第二列能力**：tri-tcc `_BitInt≤64`、ELF64 ET_REL
+  writer/reader 保留为可选兼容/验证能力，不要求 trirv_cc 跟随。
+- **仍属 C 语言但非二进制语义**：VLA（三进制长度/栈）、`_Complex`
+  （TF45 实虚 pair）可保留为 C99 子集特性，按 P3/P5 可选推进，
+  不阻塞核心。
+- **核心顺序**：P1.4b/P1.5 Type ADT 生产迁移 → P2 trirv_cc 主路线
+  → 原生 `_TritInt`/TF45/bignum_tri 加固 → 可选 C 特性/格式。
+- **硬红线**：不得把 `_TritInt` 与 `_BitInt` 混同；不得让二进制
+  兼容层改变普通 `int`/`& | ^ << >>` 的三值本征语义；不得把十进制
+  带回原生表示层。

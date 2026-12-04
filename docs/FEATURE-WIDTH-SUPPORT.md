@@ -82,6 +82,10 @@
 | ELF64 ET_REL | 支持 `.o` writer + 本链接器 reader/linker | — | 内部闭环；external GNU 互操作未注册 |
 | ELF64 ET_EXEC / loader | 无 | — | VM 只加载 TRV1/TRV2；`.elf` 仍是 ET_REL 检查镜像 |
 
+> 纯三进制主线（ADR-43）：位域、`_BitInt`、外部 GNU ELF 属于可选
+> 二进制兼容分支，不作为 trirv_cc 主线的发布阻塞项；原生大整数用
+> `_TritInt(N)` / `bignum_tri`。
+
 ## 3. 对“直接复用 bignum / 纯前端降级”的校正
 
 1. **`_BitInt(1..4096)` 不能直接复用 `bignum_tri`**：

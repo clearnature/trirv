@@ -8,23 +8,31 @@
 “完整”= **声明目标集全覆盖 + ABI/运行时/格式自有闭环**，不是
 “所有 ISO C / GNU 扩展”。
 
-### 1.1 目标集
+### 1.1 目标集（纯三进制主线）
 
 - C89/C99 主体：声明符、typedef、函数类型/指针、数组、结构体/联合、
-  枚举、位域、VLA、`_Complex`、`long double`（TF45）。
+  枚举、VLA、`_Complex`、`long double`（TF45）。
 - C11 实用子集：`_Generic`、`_Static_assert`、`_Alignas`、匿名
   struct/union。
-- C23 目标集：`_BitInt(1..4096)`、`nullptr`、`typeof/typeof_unqual`、
-  `constexpr`、标准属性、数字分隔符、二进制字面量。
-- 运行时：guest libc 子集、TF45、`_BinBig`、VLA/位域/complex 辅助。
-- 格式：TRVOBJ 内部可重定位格式、自有 ELF psABI/loader。
+- C23 目标集（不含二进制值语义）：`nullptr`、`typeof/typeof_unqual`、
+  `constexpr`、标准属性、数字分隔符。
+- 运行时：guest libc 子集、TF45、`_TritInt`、`bignum_tri`。
+- 格式：TRVOBJ 内部可重定位格式；自有 ELF 对象/loader 为可选部署项。
+
+### 1.1a 可选二进制兼容分支（不阻塞主线）
+
+- `_BitInt(N)`（2^N 语义）、二进制位域、二进制 C ABI；
+- `_BinBig` 多肢二进制运行时（仅兼容分支）；
+- 外部 GNU ELF loader/ld 互操作。
+- 这些能力可由 tri-tcc 第二列保留/验证，不作为 trirv_cc 主线发布阻塞项。
 
 ### 1.2 明确非目标
 
 - GNU `ld` 直接链接 TriRV 目标（需外部注册 e_machine/reloc）；
 - 完整 POSIX/线程/`_Atomic` 全语义；
 - 任意外部 ELF ABI 互操作；
-- 把 VM 改成二进制硬件；TriRV 执行层仍是三进制。
+- 把 VM 改成二进制硬件；TriRV 执行层仍是三进制；
+- 把 `_BitInt`/位域塞进普通 `int` 语义或热路径。
 
 ## 2. 分层与表示
 
@@ -33,22 +41,18 @@
 | 执行层 | 三进制：trit / tryte(243) / 45-trit 字 |
 | 原生表示层 | 十二进制；base 3 仅作执行层记数 |
 | 十进制 | 只允许 C ABI/oracle/外部引用；不得进入原生输出 |
-| `_BitInt` | 二进制 2^N 语义，软件 limb；与 `_TritInt`（3^N）严格分离 |
-| 大数 | `bignum_tri`（base 3^13，科学计算）≠ `_BinBig`（base 2^32，C23） |
+| 原生大整数 | `_TritInt(N)`（3^N）、`bignum_tri`（base 3^13） |
+| 二进制兼容 | `_BitInt`/位域/`_BinBig` 仅可选分支；与 `_TritInt` 严格分离 |
 
 ## 3. ABI 口径
 
 - `char`=1 tryte；其余标量/指针=9 tryte；默认 9 对齐。
 - struct/union 成员按类型对齐；默认最大对齐 9。
 - VLA：栈向上生长；基址=旧 SP，栈顶=新 SP，作用域恢复用栈顶槽。
-- 位域：独立 `(bit_pos, bit_size, signed, storage_unit)` 元数据；
-  不复用 `VT_STRUCT_MASK` 与 `_BinInt` 宽度位。
-- `_BitInt(N)`：
-  - `N≤64`：保留 9-tryte 标量快路径（现有 ABI）；
-  - `N>64`：`K=ceil(N/32)` 个 32-bit limb，两个 limb 打包进一个
-    9-tryte 字（64 bit < 3^45）；对象大小 `9*ceil(N/64)` tryte；
-    `512-bit`=8 字，`4096-bit`=64 字；参数/返回走指针/sret。
+- `_TritInt(N)`：三进制字段，值域 `3^N`，按 trit 打包/截断；
+  与 `_BitInt` 的 `2^N` 语义严格分离。
 - `_Complex float/double`：两个 TF45 字（实部、虚部），9 对齐。
+- `_BitInt`/位域/`_BinBig` 的 ABI 只在可选兼容分支定义，不进入主线 ABI。
 
 ## 4. 阶段与验收
 
@@ -57,14 +61,15 @@
 | P0 | 本契约 + WBS | 文档冻结；测试清单入册 |
 | P1 | `trirv_cc` Type ADT + declarator + 布局/类型规则 | 现有 e2e 全绿；与 tri-tcc 差分 0 分歧 |
 | P2 | `trirv_cc` 主路线切换 | strict 子集 100%；Python fallback 仅记录 |
-| P3 | VLA（trirv_cc 对齐 tri-tcc） | VLA 9 项双前端一致 |
-| P4 | 位域（双前端独立元数据） | 8/16/32/64 存储单元布局/读写/符号扩展一致 |
-| P5 | `_Complex` | TF45 pair ABI/算术/乘除 runtime |
-| P6 | `_BitInt≤64` trirv_cc | 1..64 全宽度双前端一致 |
-| P7 | `_BitInt 65..4096` | `_BinBig`；128/256/512/1024/4096 双前端差分 |
-| P8 | C23/libc/ELF | 目标集全绿；自有 psABI/loader |
+| P3 | VLA（trirv_cc 对齐 tri-tcc；三进制长度/栈） | VLA 9 项双前端一致 |
+| P4（可选） | 位域：二进制布局，仅兼容分支 | 若启用：8/16/32/64 单元一致 |
+| P5 | `_Complex`（TF45 pair，非二进制语义） | TF45 pair ABI/算术/乘除 runtime |
+| P6（可选） | `_BitInt≤64` trirv_cc 对齐 tri-tcc | 若启用：1..64 双前端一致 |
+| P7（可选/暂缓） | `_BitInt 65..4096` + `_BinBig` | 非纯三进制主线；单列兼容分支 |
+| P8 | C23/libc/自有 ELF psABI；外部 GNU 单列 | 主线目标集全绿；GNU 互操作非目标 |
 
 每阶段必须：清重建、产物哈希、全量门禁、差分证据；不得跳阶段。
+P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
 
 ## 5. 原子任务（TDD 顺序）
 
