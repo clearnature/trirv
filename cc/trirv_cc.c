@@ -3513,6 +3513,10 @@ static void complex_bin_into(int dst,Node*bin){
     }
     TDN=save;
 }
+static LocVar *vmt_of(Node*n){
+    if(n&&n->k==N_VAR){ LocVar*v=findloc(n->s); if(v&&v->is_vmt) return v; }
+    return NULL;
+}
 static int eval_r(Node*n){
     if(!n){ int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }
     int d0=TDN;
@@ -3698,31 +3702,42 @@ static int eval_r(Node*n){
             return d;
         }
         int lptr=type_is_ptr_t(lt), rptr=type_is_ptr_t(rt);
+        LocVar *lvmt=lptr?vmt_of(n->l):NULL;
+        LocVar *rvmt=rptr?vmt_of(n->r):NULL;
         if((!strcmp(op,"+")||!strcmp(op,"-"))&&lptr&&!rptr){
+            int st=-1;
+            if(lvmt){ st=tacq(); load_off(st,8,lvmt->vmt_stride_off,"int"); }
             Type *et=type_base(lt);
             int es=et?(int)type_size(et):9; if(es<=0) es=9;
-            if(es!=1&&!in_tpool(b)){         /* 偏移量在常驻寄存器里，不能原地缩放 */
-                load_imm(SCRATCH,es);
-                emitf("MUL %s, %s, %s",regname(d),regname(b),regname(SCRATCH));
+            if((st>=0||es!=1)&&!in_tpool(b)){
+                if(st>=0) emitf("MUL %s, %s, %s",regname(d),regname(b),regname(st));
+                else { load_imm(SCRATCH,es);
+                       emitf("MUL %s, %s, %s",regname(d),regname(b),regname(SCRATCH)); }
                 emitf("%s %s, %s, %s",op[0]=='+'?"ADD":"SUB",regname(d),regname(a),regname(d));
                 TDN=d0+1; return d;
             }
-            if(es!=1){ load_imm(SCRATCH,es); emitf("MUL %s, %s, %s",regname(b),regname(b),regname(SCRATCH)); }
+            if(st>=0) emitf("MUL %s, %s, %s",regname(b),regname(b),regname(st));
+            else if(es!=1){ load_imm(SCRATCH,es); emitf("MUL %s, %s, %s",regname(b),regname(b),regname(SCRATCH)); }
         } else if(!strcmp(op,"+")&&rptr&&!lptr){
+            int st=-1;
+            if(rvmt){ st=tacq(); load_off(st,8,rvmt->vmt_stride_off,"int"); }
             Type *et=type_base(rt);
             int es=et?(int)type_size(et):9; if(es<=0) es=9;
-            if(es!=1&&!in_tpool(a)){
-                load_imm(SCRATCH,es);
-                emitf("MUL %s, %s, %s",regname(d),regname(a),regname(SCRATCH));
+            if((st>=0||es!=1)&&!in_tpool(a)){
+                if(st>=0) emitf("MUL %s, %s, %s",regname(d),regname(a),regname(st));
+                else { load_imm(SCRATCH,es);
+                       emitf("MUL %s, %s, %s",regname(d),regname(a),regname(SCRATCH)); }
                 emitf("ADD %s, %s, %s",regname(d),regname(d),regname(b));
                 TDN=d0+1; return d;
             }
-            if(es!=1){ load_imm(SCRATCH,es); emitf("MUL %s, %s, %s",regname(a),regname(a),regname(SCRATCH)); }
+            if(st>=0) emitf("MUL %s, %s, %s",regname(a),regname(a),regname(st));
+            else if(es!=1){ load_imm(SCRATCH,es); emitf("MUL %s, %s, %s",regname(a),regname(a),regname(SCRATCH)); }
         } else if(!strcmp(op,"-")&&lptr&&rptr){
-            Type *et=type_base(lt);
-            int es=et?(int)type_size(et):9; if(es<=0) es=9;
             emitf("SUB %s, %s, %s",regname(d),regname(a),regname(b));
-            if(es!=1){ load_imm(SCRATCH,es); emitf("DIV %s, %s, %s",regname(d),regname(d),regname(SCRATCH)); }
+            if(lvmt){ int st=tacq(); load_off(st,8,lvmt->vmt_stride_off,"int");
+                      emitf("DIV %s, %s, %s",regname(d),regname(d),regname(st)); }
+            else { Type *et=type_base(lt); int es=et?(int)type_size(et):9; if(es<=0) es=9;
+                   if(es!=1){ load_imm(SCRATCH,es); emitf("DIV %s, %s, %s",regname(d),regname(d),regname(SCRATCH)); } }
             TDN=d0+1;
             return d;
         }

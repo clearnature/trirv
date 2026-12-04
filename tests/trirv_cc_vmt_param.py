@@ -64,6 +64,17 @@ int f(int m,char (*p)[m]){
 }
 int main(void){char a[2][4];a[1][2]=42;return f(4,a);}
 ''', 42),
+    ("VMT 指针算术", r'''
+int f(int m,int (*p)[m]){
+  if ((int)(p+1) - (int)p != m*9) return 1;
+  return 0;
+}
+int main(void){int a[2][4];return f(4,a);}
+''', 0),
+    ("VMT p=p+1", r'''
+int f(int m,int (*p)[m]){ p = p + 1; return p[0][2]; }
+int main(void){int a[2][4];a[1][2]=42;return f(4,a);}
+''', 42),
 ]
 
 REJECT = [

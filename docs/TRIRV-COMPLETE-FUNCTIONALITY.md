@@ -161,10 +161,11 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
 - VMT 形参：`int a[n]`、`int a[n][5]`/`int a[][5]`、`int (*p)[5]`
   支持；2D runtime VMT（`int a[][m]`/`int a[n][m]`/`int (*p)[m]`）
   在 prolog 求值内层维度写 stride 槽，`sizeof(*p)`/`sizeof(p[0])`
-  读运行时行宽；3D 及以上 runtime 内维诚实拒绝。契约
-  `tests/trirv_cc_vmt_param.py` 11 项；双前端 VLA/VMT 12 项。
-- 验证：全量 **155/155 PASS**（281.8s），L3 stage1 自编译逐字节恒等
-  PASS，双前端 VLA/VMT 12/12。
+  读运行时行宽；VMT 指针算术 `p±k`/`p-q` 用 stride 槽缩放；3D 及以上
+  runtime 内维诚实拒绝。契约 `tests/trirv_cc_vmt_param.py` 13 项；
+  双前端 VLA/VMT 13 项。
+- 验证：全量 **155/155 PASS**（278.2s），L3 stage1 自编译逐字节恒等
+  PASS，双前端 VLA/VMT 13/13。
 
 ### P5 执行记录（2026-12-04）
 - `_Complex float/double`（含 `double _Complex` 拼写）映射为内部 pair

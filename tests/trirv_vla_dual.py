@@ -42,6 +42,10 @@ int f(int m,int (*p)[m]){
 }
 int main(void){int a[2][4];return f(4,a);}
 ''', 0),
+        ("VMT 指针算术", r'''
+int f(int m,int (*p)[m]){ return (int)(p+1)-(int)p; }
+int main(void){int a[2][4];return f(4,a);}
+''', 36),
     ]
     d = _bootstrap.run_dir()
     bad = 0
