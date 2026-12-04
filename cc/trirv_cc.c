@@ -311,7 +311,8 @@ static void tok_push(Token t){
 static int is_kw(const char*s){
     static const char*kw[]={"int","char","void","unsigned","signed","struct","va_list","__tint2","__tint","__tbool",
         "if","else","while","do","for","return","break","continue","typedef","const","goto","switch","case","default","else","extern",
-        "sizeof","enum","static","inline","register","auto","long","short",
+        "_Complex","__real__","__imag__",
+        "sizeof","enum","static","inline","register","auto","long","short","double","float",
         "__attribute__","volatile",NULL};   /* 批次 6.3a/0.1.16：sizeof/存储类入 KW */
     for(int i=0;kw[i];i++) if(!strcmp(s,kw[i])) return 1;
     return 0;
@@ -978,6 +979,15 @@ static char* parse_type(void){
         /* __tbool（批B）：1-tryte Kleene 布尔（值域 0/1/2，与 __tint 同编码）——
            有符号 LB 容器（与 tri-tcc VT_DEFSIGN 口径一致，精确往返） */
         snprintf(base,sizeof(base),"__tbool");
+    } else if(accept("_Complex")){
+        /* P5：_Complex [float|double] → 两个 TF45 字的结构体 ABI
+         * （re/im 各 9 tryte，总 18）。float/double 在本目标同宽。 */
+        accept("long"); accept("double"); accept("float");
+        snprintf(base,sizeof(base),"struct __trv_complex");
+    } else if(at("double")||at("float")){
+        const char*kw=cur()->s; take();
+        if(accept("_Complex")) snprintf(base,sizeof(base),"struct __trv_complex");
+        else snprintf(base,sizeof(base),"%s",kw);
     } else if(accept("int")){
         while(accept("const")){ }
         snprintf(base,sizeof(base),"int");
@@ -1063,7 +1073,8 @@ static Node* parse_primary(void){
         /* cast 探测： "(" 后是类型关键字/typedef别名 则按 cast 解析。
          * TriRV 所有标量等宽（45-trit 字），指针 cast 是类型标注；
          * (char)/(unsigned char) 整数 cast 有 mod 243 截断语义。 */
-        if((atk(TK_KW) && !at("(") && !is_cast_ambiguous()) ||
+        if((atk(TK_KW) && !at("(") && !at("__real__") && !at("__imag__")
+            && !is_cast_ambiguous()) ||
            (atk(TK_ID) && typedef_find(cur()->s))){
             /* 统一回溯探测：parse_type 后若紧跟 '{' → 复合字面量
              * (TYPE){init}；否则回溯按 cast 解析（(char)x 等）。
@@ -1202,7 +1213,7 @@ static Node* parse_unary(void){
         take();
         static const char*tykw[]={"int","char","void","unsigned","signed",
                                   "struct","const","va_list","__tint2","__tint","__tbool",
-                                  "long","short","bool","enum",NULL};
+                                  "long","short","bool","enum","_Complex","double","float",NULL};
         Node*out=nnew(N_SIZEOF);
         if(at("(")){
             /* 前瞻判定（IPOS+1，"(" 尚未吃掉——at() 只看当前词，曾用
@@ -1225,6 +1236,11 @@ static Node* parse_unary(void){
         }
         out->e=parse_unary();                        /* sizeof *f / sizeof x */
         return out;
+    }
+    if(atk(TK_KW)&&(!strcmp(cur()->s,"__real__")||!strcmp(cur()->s,"__imag__"))){
+        int im=!strcmp(cur()->s,"__imag__"); take();
+        Node*x=nnew(N_MEMBER); x->s=im?"im":"re"; x->l=parse_unary();
+        return x;
     }
     if(accept("++")){ Node*x=nnew(N_PREINC); x->num=1; x->e=parse_unary(); return x; }
     if(accept("--")){ Node*x=nnew(N_PREINC); x->num=-1; x->e=parse_unary(); return x; }
@@ -1513,7 +1529,7 @@ static int is_decl_start(void){
         /* 坑实录：类型清单共三处硬编码（is_kw / parse_type accept 链 /
            本表）——新类型三处都要补，漏一处即 parse_primary: bad 报错 */
         static const char*dt[]={"int","char","void","unsigned","signed","struct","va_list","const","extern","__tint2","__tint","__tbool",
-            "static","inline","register","long","short","enum","__attribute__",NULL};
+            "static","inline","register","long","short","enum","__attribute__","_Complex","double","float",NULL};
         for(int i=0;dt[i];i++) if(!strcmp(t->s,dt[i])){
             /* struct X; 与 struct X f() 区分：先看后面 */
             return 1;
@@ -1679,6 +1695,20 @@ static StructDef* struct_find(const char*ty){
     const char*nm=ty+7;
     for(int i=0;i<NSTRUCT;i++) if(!strcmp(STRUCTS[i].name,nm)) return &STRUCTS[i];
     return NULL;
+}
+/* P5：_Complex 的 pair ABI 复用结构体布局：re@0、im@9、size 18、align 9。 */
+static void complex_struct_init(void){
+    if(struct_find("struct __trv_complex")) return;
+    StructDef sd={0};
+    sd.name=strdup("__trv_complex");
+    sd.m=malloc(sizeof(Member)*2);
+    sd.m[0].name=strdup("re"); sd.m[0].ty=strdup("double"); sd.m[0].off=0;
+    sd.m[1].name=strdup("im"); sd.m[1].ty=strdup("double"); sd.m[1].off=9;
+    sd.m[0].adt=type_from_string(TYPE_CTX,"double",struct_type_cb);
+    sd.m[1].adt=type_from_string(TYPE_CTX,"double",struct_type_cb);
+    sd.nm=2; sd.cap=2; sd.size=18;
+    GROW(STRUCTS,CAPSTRUCT,NSTRUCT,StructDef);
+    STRUCTS[NSTRUCT++]=sd;
 }
 
 /* P1.4b：Type ADT 生产桥接。TYPE_STRUCT_CACHE 与 STRUCTS 同下标；
@@ -3425,6 +3455,25 @@ static int eval(Node*n){
     GDEPTH--;
     return r;
 }
+static int type_is_complex_t(Type*t){
+    TypeStruct *sd=type_struct_info(t);
+    return sd&&sd->tag&&!strcmp(sd->tag,"__trv_complex");
+}
+/* 复数加减：re/im 两个 9-tryte 字逐分量运算，结果写入 dst 地址。 */
+static void complex_bin_into(int dst,Node*bin){
+    int l=addr_of(bin->l), r=addr_of(bin->r);
+    int save=TDN;
+    int sub=!strcmp(bin->s,"-");
+    for(int off=0;off<18;off+=9){
+        TDN=save;
+        int a=tacq(), b=tacq();
+        load_mem(a,l,off,"int");
+        load_mem(b,r,off,"int");
+        emitf("%s %s, %s, %s",sub?"SUB":"ADD",regname(a),regname(a),regname(b));
+        store_mem(a,dst,off,"int");
+    }
+    TDN=save;
+}
 static int eval_r(Node*n){
     if(!n){ int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }
     int d0=TDN;
@@ -3655,6 +3704,15 @@ static int eval_r(Node*n){
     case N_ASSIGN: {
         Node*lv=n->l;
         Type *lvty=expr_type_adt(lv);
+        if(type_is_complex_t(lvty) && n->r && n->r->k==N_BIN
+           && (!strcmp(n->r->s,"+")||!strcmp(n->r->s,"-"))
+           && type_is_complex_t(expr_type_adt(n->r->l))
+           && type_is_complex_t(expr_type_adt(n->r->r))){
+            int dst=addr_of(lv);
+            complex_bin_into(dst,n->r);
+            int res=tacq(); emitf("ADDI %s, %s, 0",regname(res),regname(dst));
+            return res;
+        }
         if(type_is_rec_t(lvty)){                         /* 结构体/联合体整块拷贝 */
             int dst=addr_of(lv);
             int src=addr_of(n->r);
@@ -4516,10 +4574,16 @@ static void gen_stmt_r(Node*n){
         if(FUNC_SRET && n->expr){
             /* 返回 struct：把值拷进调用方给的缓冲，再把缓冲地址带回去。
              * struct 类型表达式求值 = 首地址，直接 addr_of 即可覆盖变量/成员/调用三种形态。 */
-            int src=addr_of(n->expr);
             int dst=tacq();
             load_off(dst, 8, LOC[FUNC_SRET_LOC].off, "int*");
-            copy_words(dst,src,FUNC_RET_BYTES);
+            if(n->expr->k==N_BIN && (!strcmp(n->expr->s,"+")||!strcmp(n->expr->s,"-"))
+               && type_is_complex_t(expr_type_adt(n->expr->l))
+               && type_is_complex_t(expr_type_adt(n->expr->r))){
+                complex_bin_into(dst,n->expr);
+            } else {
+                int src=addr_of(n->expr);
+                copy_words(dst,src,FUNC_RET_BYTES);
+            }
             emitf("ADDI a0, %s, 0",regname(dst));
             TDN=0;
         } else if(n->expr&&n->expr->k==N_CALL
@@ -5819,6 +5883,7 @@ static int ast_deep_check(void){
 
 int main(int argc,char**argv){
     TYPE_CTX=type_ctx_new();
+    complex_struct_init();
     if(argc<3){ fprintf(stderr,"usage: %s <src.c> <out.trv> [out.asm] [-l lib.c ...]\n",argv[0]); return 1; }
     /* 0.1.16：位置参数与选项顺序无关——把前两个非选项挪到 argv[1]/[2]，
      * 第三个（可选汇编 dump）挪到 argv[3]。-l/-I 及其值不参与定位。 */

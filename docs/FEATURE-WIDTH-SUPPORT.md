@@ -75,7 +75,7 @@
 |---|---|---|---|
 | VLA | **支持** | **支持**（局部 1D/2D；`sizeof`/参数/块恢复） | 向上栈：基址=对齐 SP，size/stride 隐式槽；9 项双前端一致 |
 | 位域 | 拒绝（`TriRV: bit-fields are not supported`） | 拒绝 | 二进制位语义未接入 |
-| `_Complex` | 拒绝（`_Complex is not yet supported`） | 拒绝 | 全局未实现 |
+| `_Complex` | 拒绝（`_Complex is not yet supported`） | **加减轻量**（pair ABI/size 18/`__real__`/`__imag__`） | 乘除/`conj` 未实现 |
 | `_BitInt(N≤64)` | 支持 | 未支持 | `VT_BININT_EXACT` + `_BinInt` |
 | `_BitInt(N>64)` | 拒绝（`maximum width is 64`） | 未支持 | 需新二进制多肢类型 |
 | `.trvo` TRVOBJ v2 | 支持 | — | 自举/并行链原生可重定位格式 |
@@ -116,7 +116,7 @@
 | P0（已完成） | 本矩阵 + 现状测试 | 实测数字与拒绝消息入档 |
 | P1（已完成） | tri-tcc VLA | `trirv_tcc_vla.py` 9/9；c-testsuite 00207 PASS |
 | P2 | 位域（8/16/32/64 存储单元；独立位域元数据） | 结构体布局/读写/有符号扩展测试；trirv_cc 差分 |
-| P3 | `_Complex float/double` | 类型/ABI/算术/乘除运行时测试 |
+| P5 | `_Complex float/double` | 加减轻量 10 项已交付；乘除运行时后续 |
 | P4 | `_BitInt(65..4096)` 新 `_BinBig` 多肢类型 | 128/256/512/1024/4096 双编译器差分 |
 | P5 | trirv_cc 对齐 P1–P4 | 两前端同源差分 |
 | P6 | 自有 ELF psABI + loader；GNU 工具结构兼容 | `readelf/nm` 结构；VM 直载；GNU ld 互操作单列外部依赖 |

@@ -63,7 +63,7 @@
 | P2 | `trirv_cc` 主路线切换 | 默认 strict；strict 子集 100%；Python 仅显式 `TRV_CC=py`/`TRV_CC_STRICT=0` 并记录 |
 | P3 | VLA（trirv_cc 对齐 tri-tcc；三进制长度/栈） | 已完成：VLA 9 项双前端一致（153/153） |
 | P4（可选） | 位域：二进制布局，仅兼容分支 | 若启用：8/16/32/64 单元一致 |
-| P5 | `_Complex`（TF45 pair，非二进制语义） | TF45 pair ABI/算术/乘除 runtime |
+| P5 | `_Complex`（TF45 pair，非二进制语义） | 已完成加减轻量：pair ABI/add/sub 10 项；乘除后续 |
 | P6（可选） | `_BitInt≤64` trirv_cc 对齐 tri-tcc | 若启用：1..64 双前端一致 |
 | P7（可选/暂缓） | `_BitInt 65..4096` + `_BinBig` | 非纯三进制主线；单列兼容分支 |
 | P8 | C23/libc/自有 ELF psABI；外部 GNU 单列 | 主线目标集全绿；GNU 互操作非目标 |
@@ -160,6 +160,18 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
   未纳入本轮；负字面量维度诚实拒绝。
 - 验证：全量 **153/153 PASS**（286.4s），L3 stage1 自编译逐字节恒等
   PASS，双前端 9/9。
+
+### P5 执行记录（2026-12-04）
+- `_Complex float/double`（含 `double _Complex` 拼写）映射为内部 pair
+  `struct __trv_complex { double re; double im; }`（re@0/im@9，size 18，
+  align 9）；复用既有 struct 按值参数/sret 返回 ABI。
+- 支持：花括号 `{re, im}` 初始化、`__real__`/`__imag__` 读写、
+  复数 `+`/`-`、复数拷贝、复数数组/指针解引用、按值传参/返回。
+- 契约：`tests/trirv_cc_complex.py` 10 项（RED 0/10 → 10/10）；
+  验证 pair stride=18、sizeof=18、加/减分量正确、sret 返回正确。
+- 边界：乘/除法、`conj`、`_Complex` 标量初始化（`z=1`）与浮点
+  字面量解析未纳入本轮；tri-tcc 仍拒绝 `_Complex`。
+- 验证：全量 **154/154 PASS**（291.5s），L3 stage1 自编译 PASS。
 
 ### P3–P7
 按第 4 节顺序；每个特性先写 RED 测试，再实现，再双前端差分。
