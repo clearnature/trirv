@@ -860,11 +860,16 @@ static Node* nnew(NodeKind k){
 }
 /* P3/VMT：函数形参的运行时维度表达式与元素尺寸。按定义 Node 指针归属，
  * 不放进 Node/LocVar 以外的 ABI；prolog 负责求值成 stride 槽。 */
-typedef struct { Node *fn; int idx; Node *dim; int elem; } VmtEntry;
+#define VMT_MAXD 8
+typedef struct { Node *fn; int idx; int ndims; int elem;
+                 Node *dim[VMT_MAXD]; long long stat[VMT_MAXD]; } VmtEntry;
 static VmtEntry VMT[64]; static int NVMT;
-static void vmt_add(Node*fn,int idx,Node*dim,int elem){
-    if(NVMT<64){ VMT[NVMT].fn=fn; VMT[NVMT].idx=idx;
-                 VMT[NVMT].dim=dim; VMT[NVMT].elem=elem; NVMT++; }
+static void vmt_add_multi(Node*fn,int idx,int ndims,int elem,
+                          Node **dims,long long *stats){
+    if(NVMT>=64 || ndims<=0 || ndims>VMT_MAXD) return;
+    VmtEntry *e=&VMT[NVMT++];
+    e->fn=fn; e->idx=idx; e->ndims=ndims; e->elem=elem;
+    for(int i=0;i<ndims;i++){ e->dim[i]=dims[i]; e->stat[i]=stats[i]; }
 }
 static void *grow(void*p,int*cap,int need,int sz){
     if(need>=*cap){ *cap=(*cap?*cap*2:8); while(need>=*cap)*cap*=2; p=realloc(p,*cap*sz); }
@@ -2439,24 +2444,24 @@ static void parse_program(void){
                         }
                         char pdims[128]="";
                         char *pbase=strdup(pt);
-                        Node *vdim=NULL; int pndim=0, prt=0;
+                        Node *vd[VMT_MAXD]; long long vs[VMT_MAXD];
+                        int pndim=0, prt=0;
                         while(at("[")){                   /* (*p)[N] 指向数组：静态内维保留 */
-                            take(); char cnt[32]="";
+                            take(); char cnt[32]=""; Node *dd=NULL; long long sc=-1;
                             if(!at("]")){
-                                if(cur()->kind==TK_NUM) array_dim_text(cnt,sizeof(cnt));
-                                else { vdim=parse_expr(); prt++; snprintf(cnt,sizeof(cnt),"0"); }
+                                if(cur()->kind==TK_NUM){
+                                    dd=NULL; sc=cur()->num;
+                                    array_dim_text(cnt,sizeof(cnt));
+                                } else { dd=parse_expr(); prt++; snprintf(cnt,sizeof(cnt),"0"); sc=-1; }
                             }
                             expect("]");
-                            pndim++;
+                            if(pndim>=VMT_MAXD){ fprintf(stderr,"UNSUPPORTED: too many VLA dimensions\n"); exit(2); }
+                            vd[pndim]=dd; vs[pndim]=sc; pndim++;
                             char dtmp[160]; snprintf(dtmp,sizeof(dtmp),"[%s]",cnt);
                             strncat(pdims,dtmp,sizeof(pdims)-strlen(pdims)-1);
                         }
                         if(prt){
-                            if(pndim!=1||prt!=1){
-                                fprintf(stderr,"UNSUPPORTED: multidimensional VLA parameter needs runtime stride (only 2D supported)\n");
-                                exit(2);
-                            }
-                            vmt_add(f,f->nparams,vdim,ty_bytes(pbase));
+                            vmt_add_multi(f,f->nparams,pndim,ty_bytes(pbase),vd,vs);
                             char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s*",pbase); pt=strdup(pbuf);
                         } else {
                             char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s%s*",pbase,pdims);
@@ -2486,30 +2491,31 @@ static void parse_program(void){
                     {   /* 形参数组退化为指针：int a[5] -> int*；int m[][3] -> int[3]* */
                         char dims[128]=""; 
                         char *pbase=strdup(pt);
-                        int ndim=0, inner_rt=0, inner_idx=-1;
-                        Node *inner_dim=NULL;
+                        int ndim=0, vrt=0;
+                        Node *vd[VMT_MAXD]; long long vs[VMT_MAXD]; int vn=0;
                         while(accept("[")){
                             char cnt[32]="";
-                            Node *dd=NULL; int rt=0;
+                            Node *dd=NULL; long long sc=-1; int rt=0;
                             if(!at("]")){
-                                if(cur()->kind==TK_NUM) array_dim_text(cnt,sizeof(cnt));
-                                else { dd=parse_expr(); rt=1; snprintf(cnt,sizeof(cnt),"0"); }
+                                if(cur()->kind==TK_NUM){
+                                    sc=cur()->num; array_dim_text(cnt,sizeof(cnt));
+                                } else { dd=parse_expr(); rt=1; snprintf(cnt,sizeof(cnt),"0"); sc=-1; }
                             }
                             expect("]");
-                            if(rt && ndim>=1){ inner_rt++; inner_idx=ndim; inner_dim=dd; }
+                            if(ndim>=1){  /* 首维退化为指针，只保留内层维度 */
+                                if(vn>=VMT_MAXD){ fprintf(stderr,"UNSUPPORTED: too many VLA dimensions\n"); exit(2); }
+                                vd[vn]=dd; vs[vn]=sc; vn++;
+                                if(rt) vrt=1;
+                            }
                             ndim++;
                             char tmp[160]; snprintf(tmp,sizeof(tmp),"[%s]",cnt);
                             strncat(dims,tmp,sizeof(dims)-strlen(dims)-1);
                         }
-                        if(inner_rt){
-                            if(ndim>2||inner_rt>1||inner_idx!=1){
-                                fprintf(stderr,"UNSUPPORTED: multidimensional VLA parameter needs runtime stride (only 2D supported)\n");
-                                exit(2);
-                            }
-                            vmt_add(f,f->nparams,inner_dim,ty_bytes(pbase));
+                        if(vrt){
+                            vmt_add_multi(f,f->nparams,vn,ty_bytes(pbase),vd,vs);
                             char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s*",pbase); pt=strdup(pbuf);
                         }
-                        if(!inner_rt && dims[0]){
+                        if(!vrt && dims[0]){
                             /* 去掉第一维（它退化为指针），其余维度保留 */
                             char*first_end=strchr(dims,']');
                             char rest[128]=""; if(first_end&&first_end[1]) snprintf(rest,sizeof(rest),"%s",first_end+1);
@@ -2601,6 +2607,13 @@ typedef struct { char*name; int reg; int spilled; int off; char*ty;
 static char **OUT; static int NOUT, CAPOUT;
 static int LBL;
 static LocVar *LOC; static int NLOC, CAPLOC;   /* 动态：单函数局部数不设上限 */
+typedef struct { int var_idx; int ndims; int stride_off[9]; } VmtVar;
+static VmtVar VMTV[64]; static int NVMTV;
+static VmtVar *vmt_var_of(LocVar*v){
+    for(int i=0;i<NVMTV;i++) if(VMTV[i].var_idx>=0&&VMTV[i].var_idx<NLOC
+                              && &LOC[VMTV[i].var_idx]==v) return &VMTV[i];
+    return NULL;
+}
 static LocVar *VLA_MARK[256];                  /* scope → VLA 栈顶标记槽 */
 static LocVar *BLKMARK[64]; static int NBLK;   /* 活跃块标记栈（break/continue 回退用） */
 static int LOOPBLK[64];                        /* 各层循环入口的块栈深度 */
@@ -3384,6 +3397,15 @@ static char*str_replace_all(const char*line,const char*old,const char*new){
     strcpy(w,q);
     return out;
 }
+static int vmt_index_depth(Node*l, LocVar**out, int*depth){
+    if(!l) return 0;
+    if(l->k==N_VAR){ LocVar*v=findloc(l->s); if(v&&v->is_vmt){ *out=v; *depth=0; return 1; } return 0; }
+    if(l->k==N_INDEX){
+        LocVar*v=NULL; int d=0;
+        if(vmt_index_depth(l->l,&v,&d)){ *out=v; *depth=d+1; return 1; }
+    }
+    return 0;
+}
 /* 把"元素的起始地址"算进寄存器并返回 */
 static int addr_of(Node*n){
     Node*lv = (n->k==N_ADDR)? n->e : n;
@@ -3425,13 +3447,14 @@ static int addr_of(Node*n){
         if(es<=0) es=9;
         int base = (bt && type_kind(bt)==TY_ARRAY)? addr_of(lv->l)
                                                     : rwcopy(eval(lv->l));
-        LocVar *vv=NULL;
-        if(lv->l->k==N_VAR) vv=findloc(lv->l->s);
+        LocVar *vv=NULL; int vdepth=-1;
+        if(lv->l->k==N_VAR){ vv=findloc(lv->l->s); if(vv) vdepth=0; }
+        else if(lv->l->k==N_INDEX){ vmt_index_depth(lv->l,&vv,&vdepth); }
         int stride_off=-1;
-        if(vv){
-            if(vv->is_vla&&vv->vla_ndims>1) stride_off=vv->off+18;
-            else if(vv->is_vmt) stride_off=vv->vmt_stride_off;
-        }
+        if(vv&&vv->is_vmt){
+            VmtVar*vi=vmt_var_of(vv);
+            if(vi&&vdepth>=0&&vdepth<vi->ndims) stride_off=vi->stride_off[vdepth];
+        } else if(vv&&vv->is_vla&&vv->vla_ndims>1) stride_off=vv->off+18;
         int rt_stride = stride_off>=0;
         int dbase = TDN;                        /* base 之后的水位 = 结果所在深度+1 */
         int idx  = eval(lv->r);
@@ -3545,12 +3568,17 @@ static int eval_r(Node*n){
      * （TDN 不归零——组合表达式里归零会让后续求值复用本寄存器覆写 18，实证 88≠80） */
         int r=tacq();
         if(!n->s && n->e){
-            Node*e=n->e; LocVar*v=NULL;
-            if(e->k==N_VAR) v=findloc(e->s);
-            else if(e->k==N_DEREF&&e->e&&e->e->k==N_VAR) v=findloc(e->e->s);
-            else if(e->k==N_INDEX&&e->l&&e->l->k==N_VAR) v=findloc(e->l->s);
-            if(v&&v->is_vmt){ load_off(r,8,v->vmt_stride_off,"int"); return r; }
-            if(e->k==N_VAR&&v&&v->is_vla){ load_off(r,8,v->off+9,"int"); return r; }
+            Node*e=n->e; LocVar*v=NULL; int vdepth=-1;
+            if(e->k==N_DEREF&&e->e&&e->e->k==N_VAR){
+                v=findloc(e->e->s); if(v&&v->is_vmt) vdepth=0;
+            } else if(e->k==N_INDEX){
+                vmt_index_depth(e->l,&v,&vdepth);
+            }
+            if(v&&v->is_vmt&&vdepth>=0){
+                VmtVar*vi=vmt_var_of(v);
+                if(vi&&vdepth<vi->ndims){ load_off(r,8,vi->stride_off[vdepth],"int"); return r; }
+            }
+            if(e->k==N_VAR){ v=findloc(e->s); if(v&&v->is_vla){ load_off(r,8,v->off+9,"int"); return r; } }
         }
         int sz;
         if(n->s) sz=ty_bytes(n->s);
@@ -3705,8 +3733,8 @@ static int eval_r(Node*n){
         LocVar *lvmt=lptr?vmt_of(n->l):NULL;
         LocVar *rvmt=rptr?vmt_of(n->r):NULL;
         if((!strcmp(op,"+")||!strcmp(op,"-"))&&lptr&&!rptr){
-            int st=-1;
-            if(lvmt){ st=tacq(); load_off(st,8,lvmt->vmt_stride_off,"int"); }
+            int st=-1; VmtVar*lvi=lvmt?vmt_var_of(lvmt):NULL;
+            if(lvi){ st=tacq(); load_off(st,8,lvi->stride_off[0],"int"); }
             Type *et=type_base(lt);
             int es=et?(int)type_size(et):9; if(es<=0) es=9;
             if((st>=0||es!=1)&&!in_tpool(b)){
@@ -3719,8 +3747,8 @@ static int eval_r(Node*n){
             if(st>=0) emitf("MUL %s, %s, %s",regname(b),regname(b),regname(st));
             else if(es!=1){ load_imm(SCRATCH,es); emitf("MUL %s, %s, %s",regname(b),regname(b),regname(SCRATCH)); }
         } else if(!strcmp(op,"+")&&rptr&&!lptr){
-            int st=-1;
-            if(rvmt){ st=tacq(); load_off(st,8,rvmt->vmt_stride_off,"int"); }
+            int st=-1; VmtVar*rvi=rvmt?vmt_var_of(rvmt):NULL;
+            if(rvi){ st=tacq(); load_off(st,8,rvi->stride_off[0],"int"); }
             Type *et=type_base(rt);
             int es=et?(int)type_size(et):9; if(es<=0) es=9;
             if((st>=0||es!=1)&&!in_tpool(a)){
@@ -3734,7 +3762,8 @@ static int eval_r(Node*n){
             else if(es!=1){ load_imm(SCRATCH,es); emitf("MUL %s, %s, %s",regname(a),regname(a),regname(SCRATCH)); }
         } else if(!strcmp(op,"-")&&lptr&&rptr){
             emitf("SUB %s, %s, %s",regname(d),regname(a),regname(b));
-            if(lvmt){ int st=tacq(); load_off(st,8,lvmt->vmt_stride_off,"int");
+            VmtVar*lvi=lvmt?vmt_var_of(lvmt):NULL;
+            if(lvi){ int st=tacq(); load_off(st,8,lvi->stride_off[0],"int");
                       emitf("DIV %s, %s, %s",regname(d),regname(d),regname(st)); }
             else { Type *et=type_base(lt); int es=et?(int)type_size(et):9; if(es<=0) es=9;
                    if(es!=1){ load_imm(SCRATCH,es); emitf("DIV %s, %s, %s",regname(d),regname(d),regname(SCRATCH)); } }
@@ -4836,8 +4865,11 @@ static void gen_func(Node*f){
     FUNC_EPILOGUE=newlbl("epi");
     int anycall=has_any_call(f->fbody);
     int hascall=has_call(f->fbody);
-    for(int vi=0;vi<NVMT;vi++) if(VMT[vi].fn==f && has_call(VMT[vi].dim)){
-        anycall=1; hascall=1;
+    for(int vi=0;vi<NVMT;vi++) if(VMT[vi].fn==f){
+        for(int d=0;d<VMT[vi].ndims;d++)
+            if(VMT[vi].stat[d]<0 && has_call(VMT[vi].dim[d])){
+                anycall=1; hascall=1;
+            }
     }
     /* sret：返回 struct 的函数多一个隐藏参数 a0 = 调用方给的返回缓冲地址。
      * 参数寄存器的编号整体后移一位（a1..a7），与 Python 后端一致。 */
@@ -4861,19 +4893,27 @@ static void gen_func(Node*f){
             v->reg=10+abase+i; reg_take(v->reg);
         }
     }
-    VmtEntry *vent[16]; int vhid[16]; int nvent=0;
+    VmtEntry *vent[16]; int vhid[16][9]; int vmv[16]; int nvent=0;
     for(int vi=0;vi<NVMT&&nvent<16;vi++) if(VMT[vi].fn==f){
         int idx=VMT[vi].idx;
-        if(idx>=0&&idx<NLOC){
+        if(idx>=0&&idx<NLOC&&VMT[vi].ndims>0){
             LOC[idx].is_vmt=1; LOC[idx].vmt_elem=VMT[vi].elem;
             { char eb[256]; snprintf(eb,sizeof(eb),"%s",LOC[idx].ty);
               int el=strlen(eb); if(el>0&&eb[el-1]=='*') eb[--el]=0;
               Type *et=type_from_string(TYPE_CTX,eb,struct_type_cb);
-              if(et) LOC[idx].adt=type_ptr(TYPE_CTX,
-                         type_array(TYPE_CTX,et,-1,1),0); }
-            LocVar*h=loc_new(); h->name=strdup("__vmt_stride");
-            h->ty="int"; h->spilled=1; h->scope=pscope;
-            vent[nvent]=&VMT[vi]; vhid[nvent]=NLOC-1; nvent++;
+              for(int d=VMT[vi].ndims-1;d>=0&&et;d--){
+                  int rt=VMT[vi].stat[d]<0;
+                  et=type_array(TYPE_CTX,et,
+                                rt?-1:(long long)VMT[vi].stat[d],rt?1:0);
+              }
+              if(et) LOC[idx].adt=type_ptr(TYPE_CTX,et,0); }
+            VmtVar *vv=&VMTV[NVMTV]; vv->var_idx=idx; vv->ndims=VMT[vi].ndims;
+            for(int d=0;d<=VMT[vi].ndims;d++){
+                LocVar*h=loc_new(); h->name=strdup("__vmt_stride");
+                h->ty="int"; h->spilled=1; h->scope=pscope;
+                vhid[nvent][d]=NLOC-1;
+            }
+            vent[nvent]=&VMT[vi]; vmv[nvent]=NVMTV; NVMTV++; nvent++;
         }
     }
     if(f->variadic){ LocVar*vb=loc_new(); vb->name="__argbase"; vb->ty="int"; vb->adt=type_basic(TYPE_CTX,TY_INT); vb->spilled=1; vb->scope=pscope; }
@@ -4903,8 +4943,11 @@ static void gen_func(Node*f){
         LOC[i].off=spill;
         spill += LOC[i].is_vla ? 27 : ty_size(LOC[i].ty,NULL);
     }
-    for(int vi=0;vi<nvent;vi++)
-        LOC[vent[vi]->idx].vmt_stride_off = LOC[vhid[vi]].off;
+    for(int vi=0;vi<nvent;vi++){
+        VmtVar *vv=&VMTV[vmv[vi]];
+        for(int d=0;d<=vent[vi]->ndims;d++)
+            vv->stride_off[d]=LOC[vhid[vi][d]].off;
+    }
     /* 位运算/移位不再占任何 callee-saved 工作寄存器（2026-11-22 本征直发，
        方案 A 的 s7-s11 + s2-s6/s1 抢占机制退役）——工作寄存器需求归零。 */
     /* 大常量预装到空闲的 callee-saved 寄存器（仅叶子函数：那里 s 系是空的） */
@@ -5011,16 +5054,22 @@ static void gen_func(Node*f){
      * 形参/局部占用，只补 USEDREG 为空的。调用点会保存全部活跃临时。 */
     TN=7;
     for(int r=10;r<18;r++) if(!USEDREG[r] && TN<TPOOL_CAP) TPOOL[TN++]=r;
-    /* VMT 形参：等所有形参落位后求值内层维度，写 stride 槽。 */
+    /* VMT 形参：等所有形参落位后按内层→外层求值维度，写每层 stride 槽。 */
     for(int vi=0;vi<nvent;vi++){
-        int d=eval(vent[vi]->dim);
-        int r=tacq(); emitf("ADDI %s, %s, 0",regname(r),regname(d));
-        if(vent[vi]->elem!=1){
-            load_imm(SCRATCH,vent[vi]->elem);
-            emitf("MUL %s, %s, %s",regname(r),regname(r),regname(SCRATCH));
+        VmtVar *vv=&VMTV[vmv[vi]];
+        int nd=vent[vi]->ndims;
+        int a=tacq(); load_imm(a,vent[vi]->elem);
+        store_off(a,8,vv->stride_off[nd],"int"); TDN=0;
+        for(int l=nd-1;l>=0;l--){
+            int d;
+            if(vent[vi]->stat[l]>=0){ d=tacq(); load_imm(d,vent[vi]->stat[l]); }
+            else d=eval(vent[vi]->dim[l]);
+            int acc=tacq();
+            load_off(acc,8,vv->stride_off[l+1],"int");
+            emitf("MUL %s, %s, %s",regname(acc),regname(acc),regname(d));
+            store_off(acc,8,vv->stride_off[l],"int");
+            TDN=0;
         }
-        store_off(r,8,LOC[vent[vi]->idx].vmt_stride_off,"int");
-        TDN=0;
     }
     gen_stmt(f->fbody);
     if(!ends_with_return(f->fbody)) emitf("ADDI a0, zero, 0");   /* 仅兜底路径需要 */

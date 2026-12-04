@@ -61,7 +61,7 @@
 | P0 | 本契约 + WBS | 文档冻结；测试清单入册 |
 | P1 | `trirv_cc` Type ADT + declarator + 布局/类型规则 | 现有 e2e 全绿；与 tri-tcc 差分 0 分歧 |
 | P2 | `trirv_cc` 主路线切换 | 默认 strict；strict 子集 100%；Python 仅显式 `TRV_CC=py`/`TRV_CC_STRICT=0` 并记录 |
-| P3 | VLA（trirv_cc 对齐 tri-tcc；三进制长度/栈） | 已完成：VLA 双前端 9 项 + tri-tcc VMT 形参 3 项（154/154） |
+| P3 | VLA（trirv_cc 对齐 tri-tcc；三进制长度/栈） | 已完成：VLA/VMT 双前端 15 项（N 维，内层 ≤8；155/155） |
 | P4（可选） | 位域：二进制布局，仅兼容分支 | 若启用：8/16/32/64 单元一致 |
 | P5 | `_Complex`（TF45 pair，非二进制语义） | 已完成加减轻量：pair ABI/add/sub 10 项；乘除后续 |
 | P6（可选） | `_BitInt≤64` trirv_cc 对齐 tri-tcc | 若启用：1..64 双前端一致 |
@@ -158,14 +158,14 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
   “非字面量局部数组=VLA”预期。
 - 边界：VLA 初始化器、三维及以上 VLA、`switch case` 内 VLA 生命周期
   未纳入本轮；负字面量维度诚实拒绝。
-- VMT 形参：`int a[n]`、`int a[n][5]`/`int a[][5]`、`int (*p)[5]`
-  支持；2D runtime VMT（`int a[][m]`/`int a[n][m]`/`int (*p)[m]`）
-  在 prolog 求值内层维度写 stride 槽，`sizeof(*p)`/`sizeof(p[0])`
-  读运行时行宽；VMT 指针算术 `p±k`/`p-q` 用 stride 槽缩放；3D 及以上
-  runtime 内维诚实拒绝。契约 `tests/trirv_cc_vmt_param.py` 13 项；
-  双前端 VLA/VMT 13 项。
-- 验证：全量 **155/155 PASS**（278.2s），L3 stage1 自编译逐字节恒等
-  PASS，双前端 VLA/VMT 13/13。
+- VMT 形参：N 维 runtime VMT（内层维度 ≤8）在 prolog 从内层到外层
+  逐层求值 `d[l]*stride[l+1]`，每层一个 stride 槽；支持
+  `a[][m]`/`a[n][m]`/`a[][m][k]`/`a[n][m][k]`/`(*p)[m][k]`/4D，
+  静态内维混合（`a[][5][m]`）；`sizeof(*p)`/`sizeof(p[0])`/
+  `sizeof(p[0][0])` 读对应层行宽；`p±k`/`p-q` 用首层 stride。
+  契约 `tests/trirv_cc_vmt_param.py` 18 项；双前端 VLA/VMT 15 项。
+- 验证：全量 **155/155 PASS**，L3 stage1 自编译逐字节恒等 PASS，
+  双前端 VLA/VMT 15/15。
 
 ### P5 执行记录（2026-12-04）
 - `_Complex float/double`（含 `double _Complex` 拼写）映射为内部 pair

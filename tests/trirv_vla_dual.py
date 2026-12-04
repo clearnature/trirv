@@ -46,6 +46,14 @@ int main(void){int a[2][4];return f(4,a);}
 int f(int m,int (*p)[m]){ return (int)(p+1)-(int)p; }
 int main(void){int a[2][4];return f(4,a);}
 ''', 36),
+        ("3D VMT 指针形参", r'''
+int f(int m,int k,int (*p)[m][k]){ return p[1][2][3]; }
+int main(void){int a[2][4][5];a[1][2][3]=42;return f(4,5,a);}
+''', 42),
+        ("4D VMT 指针形参", r'''
+int f(int m,int k,int j,int (*p)[m][k][j]){ return p[1][2][3][4]; }
+int main(void){int a[2][4][5][6];a[1][2][3][4]=42;return f(4,5,6,a);}
+''', 42),
     ]
     d = _bootstrap.run_dir()
     bad = 0

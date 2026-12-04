@@ -75,13 +75,38 @@ int main(void){int a[2][4];return f(4,a);}
 int f(int m,int (*p)[m]){ p = p + 1; return p[0][2]; }
 int main(void){int a[2][4];a[1][2]=42;return f(4,a);}
 ''', 42),
+    ("3D 数组形参", r'''
+int f(int m,int k,int a[][m][k]){ return a[1][2][3]; }
+int main(void){int a[2][4][5];a[1][2][3]=42;return f(4,5,a);}
+''', 42),
+    ("3D 指针形参", r'''
+int f(int m,int k,int (*p)[m][k]){ return p[1][2][3]; }
+int main(void){int a[2][4][5];a[1][2][3]=42;return f(4,5,a);}
+''', 42),
+    ("3D 混合静态内维", r'''
+int f(int m,int a[][5][m]){ return a[1][2][3]; }
+int main(void){int a[2][5][4];a[1][2][3]=42;return f(4,a);}
+''', 42),
+    ("3D sizeof 行宽", r'''
+int f(int m,int k,int (*p)[m][k]){
+  if (sizeof(*p) != m*k*9) return 1;
+  if (sizeof(p[0]) != m*k*9) return 2;
+  if (sizeof(p[0][0]) != k*9) return 3;
+  return 0;
+}
+int main(void){int a[2][4][5];return f(4,5,a);}
+''', 0),
+    ("3D 指针算术", r'''
+int f(int m,int k,int (*p)[m][k]){ return (int)(p+1)-(int)p; }
+int main(void){int a[2][4][5];return f(4,5,a);}
+''', 180),
+    ("4D 指针形参", r'''
+int f(int m,int k,int j,int (*p)[m][k][j]){ return p[1][2][3][4]; }
+int main(void){int a[2][4][5][6];a[1][2][3][4]=42;return f(4,5,6,a);}
+''', 42),
 ]
 
 REJECT = [
-    ("三维运行时内维", r'''
-int f(int m,int k,int a[][m][k]){return a[1][2][3];}
-int main(void){return 0;}
-'''),
 ]
 
 
