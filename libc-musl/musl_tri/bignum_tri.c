@@ -4,6 +4,9 @@
  * 安全），小端肢序，容量 = 调用方缓冲（256 肢 ≈ 3^3328 ≈ 2^5272）。
  * 非再入：模块全局工作区 BN_WORK/BN_TMP（单线程口径）。
  *
+ * 原生表示层：十二进制（base 12）；执行层：三进制 trit。
+ * 十进制不在此库的原生输出路径中；外部 oracle/兼容层自行转换。
+ *
  * API：
  *   bn_from_int(a,&len,v)            小整数 → bignum
  *   bn_mul_small(a,&len,m)           ×小整数（m ≲ 9e14 安全）
@@ -11,15 +14,14 @@
  *   bn_dec_one(a,&len)               −1
  *   bn_mul_big(a,la,b,lb,c)          教科书大乘（c 容量 ≥ la+lb）
  *   bn_cmp(a,la,b,lb)                −1/0/+1
- *   bn_dec_str(a,len,out,&outlen)    十进制串（10^12 分块取余，
- *                                    三值 bignum → 科学计算十进制输出）
+ *   bn_base_str(a,len,base,out,&outlen)  原生记数串（base 3/12；默认 12）
  *
- * 上游参照：Python int 无限精度（oracle），本库 = TriRV C 侧对应物。
- * 精度验证 oracle 数据集见 docs/MERSENNE-PRIMES.md（梅森素数）。 */
+ * 上游参照：Python int 无限精度（oracle）；十进制比对只在外部测试脚本
+ * 中进行，不进入本库原生输出。 */
 
 int BN_WORK[256];
 int BN_WLEN;
-char BN_TMP[2000];
+char BN_TMP[4096];
 
 void bn_from_int(int *a, int *len, int v) {
     int i = 0;
@@ -128,40 +130,49 @@ int bn_norm(int *a, int len) {
     return len;
 }
 
-/* 十进制串：10^12 分块取余（t ≈ d·B ≈ 1.59e18 < 3^45/2 安全），
-   每块 12 位按位写 tmp（位置 p = 10^p 系数），尾反向去前导零。 */
-void bn_dec_str(int *a, int len, char *out, int *outlen) {
+/* 原生记数串：反复除 base，收集余数，反向输出。
+ * base=12 为项目表示层默认；base=3 为执行层直接记数；
+ * 十进制不在此实现——外部 oracle/兼容层负责。 */
+void bn_base_str(int *a, int len, int base, char *out, int *outlen) {
+    static const char digits[13] = "0123456789AB";
     int n = 0;
     int i;
     int r;
-    int lead;
+    if (base < 2 || base > 12) {
+        *outlen = 0;
+        return;
+    }
     for (i = 0; i < len; i++) BN_WORK[i] = a[i];
     BN_WLEN = len;
     if (BN_WLEN == 0) {
-        out[0] = 48;
+        out[0] = '0';
         *outlen = 1;
         return;
     }
     while (BN_WLEN > 0) {
-        r = bn_div_small(BN_WORK, &BN_WLEN, 1000000000000);
-        i = 0;
-        while (i < 12) {
-            BN_TMP[n] = 48 + r % 10;
-            r = r / 10;
-            n = n + 1;
-            i = i + 1;
-        }
+        r = bn_div_small(BN_WORK, &BN_WLEN, base);
+        BN_TMP[n] = digits[r];
+        n = n + 1;
     }
-    lead = 0;
-    while (lead < n - 1) {
-        if (BN_TMP[n - 1 - lead] != 48) break;
-        lead = lead + 1;
+    while (n > 1) {
+        if (BN_TMP[n - 1] != '0') break;
+        n = n - 1;
     }
     *outlen = 0;
-    i = n - 1 - lead;
+    i = n - 1;
     while (i >= 0) {
         out[*outlen] = BN_TMP[i];
         *outlen = *outlen + 1;
         i = i - 1;
     }
+}
+
+/* 常用入口：项目原生表示层。 */
+void bn_12_str(int *a, int len, char *out, int *outlen) {
+    bn_base_str(a, len, 12, out, outlen);
+}
+
+/* 执行层直接记数（三进制串）。 */
+void bn_3_str(int *a, int len, char *out, int *outlen) {
+    bn_base_str(a, len, 3, out, outlen);
 }

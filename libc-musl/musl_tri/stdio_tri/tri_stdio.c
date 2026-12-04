@@ -204,7 +204,7 @@ int puts(const char *s) {
     write(1, "\n", 1);
     return len + 1;
 }
-/* ---- int → 十进制串（返回长度，不含 NUL；picolibc 数字格式化模式）---- */
+/* ---- int → 十进制串（C printf ABI 兼容层；原生表示层是十二进制）---- */
 int tri_d2s(int val, char *buf) {
     int pos = 0;
     int neg = 0;

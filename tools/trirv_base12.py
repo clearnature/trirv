@@ -126,7 +126,8 @@ def bit_to_digits(n_bits):
 # 注解本身的记法，不是被注解数值的一部分，不违反"表示层自主定义"。
 _SUBSCRIPT = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
 _UNSUBSCRIPT = {v: k for k, v in zip("0123456789", "₀₁₂₃₄₅₆₇₈₉")}
-_SUPPORTED = {2, 3, 10, 12}       # 执行层 2/3，表示层 10/12
+# 2/3 执行层参照；12 是原生表示层；10 仅外部带下标注解（不是原生输出）
+_SUPPORTED = {2, 3, 10, 12}
 
 
 def _digits_for(base):

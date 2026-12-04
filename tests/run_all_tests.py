@@ -213,7 +213,7 @@ SUITES = [
     ("trirv_mbwc_e2e.py",          "multibyte+wctype+wcs 22 项", False, None),
     ("trirv_ctype_e2e.py",        "ctype M3 查表差分 12 项",   False, None),
     ("trirv_mersenne_e2e.py",     "梅森素数高精度验证 16 项",  False, None),
-    ("trirv_bignum_e2e.py",       "bignum 无限精度库 9 项",    False, None),
+    ("trirv_bignum_e2e.py",       "bignum 无限精度库 11 项",    False, None),
     ("trirv_gf3_witness_e2e.py",  "GF(3)/C12 见证机检 7 项",   False, None),
     ("trirv_witness_e2e.py",      "见证运行时 v1 契约 14 项",  False, None),
     ("trirv_witness_bn_e2e.py",   "W3 大乘证书 12 项",         False, None),

@@ -1,5 +1,9 @@
 /* strtod/atof —— musl src/stdlib/strtod.c + atof.c 的三进制原生改编。
  *
+ * 定位：C 标准库 ABI 的十进制输入兼容层，不是 TriRV 原生表示层。
+ * 原生表示层用十二进制（trirv_base12.py）；本文件只为 C 标准库/外部
+ * 文本互通保留十进制解析。
+ *
  * 与上游差异：
  *   1. 上游经 stdio 内部 __floatscan（shgetc + 精确大数）——TriRV 无 FILE 子系统，
  *      直接字符解析 + 6 字小数大数走位（base 10^16，容量 10^96 ≈ 3^201）。
