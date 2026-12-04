@@ -402,3 +402,12 @@ hint 缓存强化为对应任务）。
   Unknown，外部 ELF loader/链接器互操作仍需注册 ABI/loader。内部 `.o`
   多 TU 链接可用，不阻塞自举。
 - **`_Alignas`**：已实现原始字节 + lcm（默认成员仍 9 对齐）。
+
+### ADR-42 VLA 向上栈模型（2026-12-04）
+- tri-tcc 支持 VLA（C99）；TriRV 栈向上生长，通用 TCC 的
+  `vla.loc`（分配后 SP=基址）语义不适用。
+- 实现：`vla.loc` 存数组基址（旧 SP），新增 `vla.topslot` 存分配后
+  栈顶；嵌套/作用域恢复用 topslot，数组指针用 loc。分配按 9 tryte
+  对齐，`sizeof(VLA)` 返回运行时字节数。
+- 验收：`tests/trirv_tcc_vla.py` 9 项（简单/嵌套/多 VLA/循环/参数/
+  二维/跨调用/sizeof+对齐/return+break）。trirv_cc 仍未接入 VLA。

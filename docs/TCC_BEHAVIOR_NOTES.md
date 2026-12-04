@@ -115,7 +115,7 @@
 | 8787 | ✗ | 符号初始化检查按 `PTR_SIZE == 8 ? VT_LLONG : VT_INT` 要求 VT_INT（本会话核实原文）→ probe `long long g = (long long)&x;` 编译报错 `initializer element is not computable at load time`；8876 的 VT_LLONG greloca 分支因前置拒绝而不可达；`long g=(long)&x` ✓ |
 | 8830-8837 | ✗ | compound-literal 重定位复制在 PTR_SIZE≠8 时把 addend 传 0（本会话核实 `#if PTR_SIZE == 8 / rel->r_addend / #else 0` 原文）；TriRV 未豁免，ElfW_Rel=Rela 有 addend——与 tcc.h:404-407 注释记载同类缺陷 |
 | 8876-8887 | ✅/✗ | TriRV 豁免分支：VT_LLONG/VT_PTR→greloca/write64le ✅；VT_INT→write32le ✗（base-256 缺陷，§1.6） |
-| 9394/9400 | ✅ | VLA 诚实报错（gen_vla_sp_save/gen_vla_alloc → tri-gen.c:673/676）。（correction ⑥：9404 在 `#if defined TCC_TARGET_PE && defined TCC_TARGET_X86_64` 内，TriRV 不编译。） |
+| 9394/9400 | ✅ | VLA 已实现（2026-12-04，向上栈：`vla.loc` 基址 + `vla.topslot` 栈顶；tri-gen.c gen_vla_*）。（correction ⑥：9404 在 `#if defined TCC_TARGET_PE && defined TCC_TARGET_X86_64` 内，TriRV 不编译。） |
 
 **需修三处**：8830 补 `|| defined TCC_TARGET_TRIRV`（addend 保留）；8787 补 TriRV 豁免允许 VT_LLONG 符号初始化；btype_size 或 gen_cast 的 ds/ss 需 TriRV 口径（当前 (int)p 靠 bits=40 往返在小地址上碰巧正确）。其余落点判定为正确或无害。
 
@@ -151,7 +151,7 @@
 - 栈参数 >8 报错（tri-gen.c:541-542；callee 侧 471-472）、struct 按值传参报错（467-468）、arch_transfer_ret_regs 报错（495-498）——对照 riscv64-gen.c:587-806/807-883 与 trirv/trirv-unified-memory-abi.md:89（trirv_cc 已实现 11/11+12/12 PASS）。
 - **变参（correction ④ 改写）**：tri-gen.c:671 的 `gen_va_start` 报错桩**对 TriRV 不可达**——tccgen.c:6741-6752 的 `case TOK_builtin_va_start` 仅在 RISCV64/X86_64/ARM64 下编译；实测 `#include <stdarg.h>` 头文件缺失直接编译错，`__builtin_va_start` 写法**编译通过且运行时产生垃圾值（exit=128），没有任何报错**——静默错码，比报错更糟。
 - struct 按值返回：gfunc_sret 只有 1 寄存器/隐藏指针两档（tri-gen.c:483-493；对照 riscv64-gen.c:885-904 reg_pass 1/2 寄存器分类）——1-word 返回 SIGSEGV（rc=-11）、2-word 报 `TriRV: symbol has no elf entry`；崩溃点未定位（§7）。
-- 浮点全套/VLA/tcov/bounds 报错：gen_opf/gen_cvt_itof/ftoi/ftof/gen_increment_tcov/gen_vla_*（tri-gen.c:663-676）；func_bound_add_epilog 仅声明（tri-gen.c:65，全仓无实现）。gen_cvt_csti 报错桩（669）实际不可达（tccgen.c:3530-3564 调用点 #if 列表不含 TRIRV，窄化走 3566-3574 通用路径）。
+- 浮点全套/tcov/bounds 报错：gen_opf/gen_cvt_itof/ftoi/ftof/gen_increment_tcov（tri-gen.c:663-676）；VLA 已于 2026-12-04 实现（gen_vla_*）；func_bound_add_epilog 仅声明（tri-gen.c:65，全仓无实现）。gen_cvt_csti 报错桩（669）实际不可达（tccgen.c:3530-3564 调用点 #if 列表不含 TRIRV，窄化走 3566-3574 通用路径）。
 - 乘除正确：MUL/DIV/DIVU/REM/REMU 已发（tri-gen.c:646-650；tri-isa.h op 13/14/15），e2e 除/模用例通过。
 
 ---
@@ -288,7 +288,7 @@
 3. `return 4<<2` 被前端折叠为 16（正确）；「4×3²=36」只在变量左操作数场景出现（`int s=10; int i=2; s<<i` → 90）。（§2.2 D7、§4.2 已改写）
 4. 变参 gen_va_start 报错桩对 TriRV **不可达**；`__builtin_va_start` 编译通过、运行垃圾值 exit=128，无报错。（§2.3 已改写）
 5. SLTIU 实际有使用（TRI_SEQZ_NOT）；零发射的是 SLTI 与常量比较融合用途。（§4.4 已改写）
-6. tccgen.c:9404 在 PE/X86_64 条件内不编译；VLA 报错可达点为 9394 gen_vla_sp_save 与 9400 gen_vla_alloc。（§1.9 表已改写）
+6. tccgen.c:9404 在 PE/X86_64 条件内不编译；VLA 已于 2026-12-04 实现（9394/9400 对应 gen_vla_* 不再报错）。（§1.9 表已改写）
 7. trirv 仓库存在 trirv_fuzz.py/trirv_fuzz_mem.py/trirv_fuzz_csr.py，但均为 PyVM×CVM **指令级**差分 fuzz，非 tri-tcc 编译器 fuzz——「T-3.3 编译器 fuzz 未启动」结论不变。（§0、§4.5 口径已注明）
 
 ---

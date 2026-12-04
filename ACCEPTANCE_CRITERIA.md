@@ -47,7 +47,8 @@ TriRV C 工具链与 guest 运行时。
   `tinycc/C23-SUPPORT.md`，部分实现）或 ABI/运行时基础库。
 - 独立 C89/C99/C11 语料（`c-testsuite` / `gcc.c-torture/execute` 标准 C 子集，
   ≥150 用例）+ C23 目标集子集（`-std=c23`，按 `C23-SUPPORT.md` 判定；
-  TriRV 明确排除 `_BitInt`、VLA、位域、`_Complex`）；
+  tri-tcc 支持 VLA；`_BitInt` 仅 tri-tcc N≤64；位域、`_Complex`
+  仍明确排除；trirv_cc 主路线不含 VLA/`_BitInt`/位域/`_Complex`）；
   注意：当前自举命令默认 `cversion=199901`，C23 自举需显式 `-std=c23`，
   属独立实验档，不混入本轮固定点基线。：`stage2n` 编译产物在 C VM 上的 **exit code、stdout/stderr
   字节流**与宿主原生执行 100% 一致。
@@ -156,31 +157,31 @@ TriRV C 工具链与 guest 运行时。
   exit 8/42；stage1x 并行编 main/util/bin 三对象后链接 exit 42。
   nc_v23→stage1x≡stage2x≡stage3x 已锁（740,285 B / 25d5bc1c… /
   379,570,176,120 steps；stage3x 2162.4s/175.53 MIPS）；P2 固定点闭环。
-- **P2 并行多 TU（2026-12-04 R5–R6 收口）**：`make parallel`（17 TU/jobs=8，
-  `-DONE_SOURCE=0 -fno-common`）最终产出
-  `parallel1_r56≡parallel2_r56≡parallel3_r56` = **828,116 B /
-  `ecc0be61…`**；seed=`nc_v29`（753,441 B / `89c7b374…`）。第一代
-  jobs8 约 28min；第二代/第三代 jobs4 并发约 35min。上一代
-  `parallel1_r2r4`（818,532 B / `4ca3221d…`，seed `nc_v28`）归档；
-  本代增量来自 R5 `_BitInt(N≤64)` 精确宽域与 R6 ELF64 ET_REL 对象/
-  链接器，三代仍逐字节固定。
-- **全量门禁（2026-12-04 R5/R6 收口）**：147 套，147 PASS / 0 XFAIL /
-  0 FAIL / 0 TIMEOUT；热 73.4s、冷 301.8s（含 host TF45 精确 40 例 +
-  代数 anchors + c-testsuite 195+25 分类 + guest ABI 11 项 +
+- **P2 并行多 TU（2026-12-04 VLA 收口）**：`make parallel`（17 TU/jobs=8，
+  `-DONE_SOURCE=0 -fno-common`）当前链
+  `parallel2_vla≡parallel3_vla≡parallel4_vla` = **828,793 B /
+  `2867bd60…`**；seed=`nc_v30`（754,118 B / `b5b327e6…`），p1 首代
+  桥接 `a33b5093…`（与 p2 差 3 字节 error-path 行号常量），p2 起固定。
+  R5–R6 链 `parallel1_r56`（828,116 B / `ecc0be61…`）归档；本代增量
+  为 tri-tcc VLA（向上栈基址/栈顶分槽）。
+- **全量门禁（2026-12-04 VLA 收口）**：148 套，148 PASS / 0 XFAIL /
+  0 FAIL / 0 TIMEOUT；热 78.8s、冷 339.1s（含 host TF45 精确 40 例 +
+  代数 anchors + c-testsuite 196+24 分类 + guest ABI 11 项 +
   C11/C23 15+3 + TF45 算术 fuzz 3000 对 + C 三向 10 例 + trirv_native
-  5 项 + `_BitInt` 5 项 + ELF ET_REL 闭环）。T6b 快速探针已 PASS。
+  5 项 + `_BitInt` 5 项 + VLA 9 项 + ELF ET_REL 闭环）。T6b 快速探针已 PASS。
 
 未达标（Release Blocker）：
 
 - 域 1：`stage1p ≡ stage2p ≡ stage3p` 已锁，形式双跑确定性已收；
   其余第三方语料/双跑目录证据未全量归档。
-- 域 2：c-testsuite 期望表已入册（195 PASS + 25 分类）；C11/C23 目标集
+- 域 2：c-testsuite 期望表已入册（196 PASS + 24 分类）；C11/C23 目标集
   15 正例 + 3 拒绝（`tests/trirv_c11_c23.py`）；新增 C 三向差分
   `tests/trirv_three_way.py`（clang/tri-tcc/nc_v29/parallel1_r56，
   10 例可移植语料，exit+stdout 比较；含 `_BitInt` R5 与 ELF R6 套件）。仍需扩到 ≥150 条独立语料并归档完整三向报告。
 - C23 目标集：tri-tcc 第二列支持 `_BitInt(N≤64)`（精确宽度 + `_BinInt`
   运行库），N>64 明确拒绝；主路线 trirv_cc 仍在 parse 层拒绝 `_BitInt`
-  （不在本项冒充主路线能力）。VLA/位域/`_Complex` 仍明确排除
+  （不在本项冒充主路线能力）。tri-tcc VLA 已支持（向上栈 alloc +
+  `vla.topslot` 分槽恢复）；位域/`_Complex` 仍明确排除
   （`tinycc/C23-SUPPORT.md` §9）。
 - 域 3：`setjmp`（16 层递归+canary+64 轮 fuzz）、`va_list`
   （int/long long/double/struct/指针 + 12 组随机布局 fuzz）、`malloc`

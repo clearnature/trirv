@@ -414,6 +414,11 @@ TRVOBJ v2、`trirv_native` 函数级方言；三代固定点。
 ELF64 ET_REL 对象 writer/reader 与自定义 reloc；三代逐字节固定，
 `trirv_three_way.py` 四列（clang/tri-tcc/nc_v29/parallel1_r56）10/10。
 
+**VLA 后（2026-12-04）**：seed `nc_v30`（754,118 B / `b5b327e6…`）→
+p1 `a33b5093…`（首代桥接，与 p2 仅差 3 字节 error-path 行号常量）→
+`parallel2_vla ≡ parallel3_vla ≡ parallel4_vla` = **828,793 B /
+`2867bd60…`**。新增 tri-tcc VLA（向上栈基址/栈顶分槽）；p2 起固定点。
+
 
 
 ### 7.10 Guest ABI Phase S/V（2026-12-03）

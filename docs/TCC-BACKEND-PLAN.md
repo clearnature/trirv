@@ -891,12 +891,16 @@ main/util/bin 三对象并行编译→链接 exit 42。P2 功能/固定点闭环
 | parallel1_r56 | nc_v29，jobs8，R5–R6 | 828,116 B | `ecc0be61…` | ~28min |
 | parallel2_r56 | parallel1_r56，jobs4 | 828,116 B | `ecc0be61…` | 与 p3 并发 |
 | parallel3_r56 | parallel1_r56，jobs4 | 828,116 B | `ecc0be61…` | 与 p2 并发 |
+| parallel1_vla | nc_v30，jobs8，tri-tcc VLA | 828,793 B | `a33b5093…` | ~28min |
+| parallel2_vla | parallel1_vla，jobs4 | 828,793 B | `2867bd60…` | 与 p3 并发 |
+| parallel3_vla | parallel1_vla，jobs4 | 828,793 B | `2867bd60…` | 与 p2 并发 |
+| parallel4_vla | parallel2_vla，jobs4 | 828,793 B | `2867bd60…` | p2 起固定点 |
 
 `parallel1 ≡ parallel2 ≡ parallel3`；smoke 6/6（`split_fixed`/one 同 SHA）。
 相比单 TU `stage2x` 2093.6s，**1.70× 墙钟收益**（20.6min vs 34.9min）。
 `user` CPU 时间约 3194s，8 核并行度约 2.6×；瓶颈是 `tccgen.c` 单 TU
 （约 10+ 分钟）和链接器 O(n²) 符号查表（约 2 分钟），不是进程数。
-`make parallel` 使用当前 seed `nc_v29`（`89c7b374…`）；`PARALLEL_OUT` 可覆盖输出。
+`make parallel` 使用当前 seed `nc_v30`（`b5b327e6…`）；`PARALLEL_OUT` 可覆盖输出。
 
 ### 9.9 目标格式定位（2026-12-03）
 

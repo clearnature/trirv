@@ -187,3 +187,16 @@ oracle/期望逐一比对来保证。
 R5/R6 新增 `_BitInt(N≤64)` 与 ELF64 ET_REL 套件；冷跑仍完整编译/
 执行全部用例。自举链 `parallel1_r56 ≡ parallel2_r56 ≡ parallel3_r56`
 = 828,116 B / `ecc0be61…`（seed `nc_v29` 753,441 B / `89c7b374…`）。
+
+### 8.6 0.1.48 VLA 实测（148 套）
+
+| 模式 | 结果 | 墙钟 | 说明 |
+|---|---|---:|---|
+| `--jobs 4` full 热 | **148/148** | **78.8s** | 缓存全热 |
+| `--jobs 4` full 冷 | **148/148** | **339.1s** | 移走 build/oracle/float/three_way 缓存 + `TRV_ORACLE_CACHE=0 TRV_FLOAT_CACHE=0`；user 699.9s / sys 243.5s |
+| C 三向差分冷 | **10/10** | **267.5s** | clang/tri-tcc/nc_v30/parallel1_vla |
+| c-testsuite | **196 PASS / 24 分类 / 0 unexpected** | — | 00207 VLA 由 honest_reject 转 PASS |
+
+tri-tcc VLA 新增 `trirv_tcc_vla.py` 9 项；自举链 seed `nc_v30`
+754,118 B / `b5b327e6…`，`parallel2_vla ≡ parallel3_vla ≡
+parallel4_vla` = 828,793 B / `2867bd60…`。

@@ -158,6 +158,8 @@ exit 7。parallel2/3 由 parallel1 各以 jobs=4 并发编译，利用 tccgen
 `parallel1_fpfix ≡ parallel2_fpfix ≡ parallel3_fpfix` = 815,900 B /
 `dd592cd7…`。R2–R4（精确 div/sqrt/wide-gap、alignas、native）后
 链为 **818,532 B / `4ca3221d…`**，seed `nc_v28` 743,749 B / `fcd5dfc8…`。
-R5–R6（`_BitInt(N≤64)` + ELF64 ET_REL）后最终链为
+R5–R6（`_BitInt(N≤64)` + ELF64 ET_REL）后链为
 **828,116 B / `ecc0be61…`**，seed `nc_v29` 753,441 B / `89c7b374…`；
 `parallel1_r56 ≡ parallel2_r56 ≡ parallel3_r56` 三代固定点。
+VLA 后 seed `nc_v30` 754,118 B / `b5b327e6…`；p2/p3/p4 =
+**828,793 B / `2867bd60…`**（p1 首代桥接 `a33b5093…`）。
