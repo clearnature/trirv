@@ -1185,6 +1185,7 @@ static Node* parse_postfix(void){
     return n;
 }
 static int ty_bytes(const char*ty);                  /* sizeof 用（定义在后段） */
+static char *canon_type(const char*ty);               /* P1.4c Type ADT 规范化 */
 static char* expr_type(Node*n);                      /* 同上 */
 static Node* parse_unary(void){
     if(getenv("TRV_MEMB")&&cur()->s&&!strncmp(cur()->s,"size",4)) fprintf(stderr,"[unary] cur='%s'\n",cur()->s);
@@ -1421,7 +1422,7 @@ static Node* parse_decl(void){
             dty=strdup(buf2);
         }
         n->dnames[n->ndecls]=name;
-        n->dtypes[n->ndecls]=dty;
+        n->dtypes[n->ndecls]=canon_type(dty);
         n->dinit [n->ndecls]=init;
         n->ndecls++;
     } while(accept(","));
@@ -1647,6 +1648,19 @@ static Type *struct_type_cb(const char *ty){
     if(ok) type_struct_complete(t,fs,sd->nm);
     free(fs);
     return ok?t:NULL;
+}
+
+/* P1.4c：声明/typedef 的字符串类型经 Type ADT 规范化；无法解析的
+ * 旧形态（如 va_list）原样保留。 */
+static char *canon_type(const char *ty){
+    Type *t;
+    char *s;
+    if(!ty) return NULL;
+    if(!TYPE_CTX) return strdup(ty);
+    t=type_from_string(TYPE_CTX,ty,struct_type_cb);
+    if(!t) return strdup(ty);
+    s=type_to_string(t);
+    return s?s:strdup(ty);
 }
 static int ty_uns(const char*ty){ return ty && !strcmp(ty,"unsigned"); }
 static int is_ptr(const char*ty){ return ty&&ty[0]&&ty[strlen(ty)-1]=='*'; }
@@ -2033,7 +2047,7 @@ static void parse_program(void){
                     }
                     expect(";");
                     GROW(TYPEDEFS,CAPTDEF,NTDEF,Typedef);
-                    TYPEDEFS[NTDEF].name=strdup(nm); TYPEDEFS[NTDEF].real=strdup("int*"); NTDEF++;
+                    TYPEDEFS[NTDEF].name=strdup(nm); TYPEDEFS[NTDEF].real=canon_type("int*"); NTDEF++;
                     continue;
                 }
             }
@@ -2054,7 +2068,7 @@ static void parse_program(void){
             }
             expect(";");
             GROW(TYPEDEFS,CAPTDEF,NTDEF,Typedef);
-            TYPEDEFS[NTDEF].name=strdup(nm); TYPEDEFS[NTDEF].real=strdup(real); NTDEF++;
+            TYPEDEFS[NTDEF].name=strdup(nm); TYPEDEFS[NTDEF].real=canon_type(real); NTDEF++;
             continue;
         }
         if(at("enum")){

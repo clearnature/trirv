@@ -102,6 +102,11 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
   `struct_type_cb` 占位+complete 支持自引用；`trirv_cc` L3 自编译、
   深度/回审恢复。新增 `trirv_cc_type_fuzz.py`（随机 struct/数组/
   `__tint2` 布局，Python oracle），门禁 150/150。
+- 2026-12-04：P1.4c 声明/typedef 类型 canonicalize——`canon_type` 经
+  Type ADT 生成规范类型串；struct tag 改为 ADT 持有副本（修复
+  `struct \x01` 悬垂）；新增 `trirv_cc_type_decl.py` 6 项；门禁
+  151/151。注意：`parse_decl` 的 token 流仍手工解析，尚未替换为
+  `decl_parse`。
 - P1.5 待续：AST/`expr_type`/Local/Global/Member 仍持有字符串；
   `type_from_string` 仍是迁移桥，生产路径尚未删除。
 

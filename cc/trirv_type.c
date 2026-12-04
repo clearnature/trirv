@@ -64,6 +64,7 @@ static void free_payload(Type *t)
     free(t->params);
     t->params = NULL;
     if (t->sdef) {
+        free((char *)t->sdef->tag);
         free(t->sdef->fields);
         free(t->sdef);
         t->sdef = NULL;
@@ -268,7 +269,7 @@ Type *type_struct(TypeCtx *ctx, const char *tag, int is_union,
         return NULL;
     t = calloc(1, sizeof(*t));
     sd = calloc(1, sizeof(*sd));
-    sd->tag = tag;
+    sd->tag = tag ? strdup(tag) : NULL;
     sd->nfields = nfields;
     sd->complete = complete != 0;
     if (nfields) {
