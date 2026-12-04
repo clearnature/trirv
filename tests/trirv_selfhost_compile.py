@@ -51,7 +51,10 @@ def compile_one(cc, src, tmp):
     open(cf, "w").write(text)
     r = subprocess.run([cc, cf, os.path.join(tmp, "m.trv"),
                         "-I", os.path.join(ROOT, "cpp", "c", "port"),
-                        "-I", os.path.join(ROOT, "cpp", "c")],
+                        "-I", os.path.join(ROOT, "cpp", "c"),
+                        # trirv_cc.c 以 #include "trirv_type.c" 内联 Type ADT；
+                        # 源码被拷到临时目录后须显式给出其所在目录。
+                        "-I", os.path.join(ROOT, "cc")],
                        capture_output=True, text=True, timeout=300)
     msg = (r.stdout + r.stderr).strip().splitlines()
     first = msg[0] if msg else ""
