@@ -431,3 +431,29 @@ hint 缓存强化为对应任务）。
 - **硬红线**：不得把 `_TritInt` 与 `_BitInt` 混同；不得让二进制
   兼容层改变普通 `int`/`& | ^ << >>` 的三值本征语义；不得把十进制
   带回原生表示层。
+
+### ADR-44 路线 B：统一编译器渐进合流（`trirv_cc` + `tricpp`）（2026-12-05）
+- **决策**：废除 `tricpp` 与 `trirv_cc` 之间的 C 源码文本（cfront）边界，
+  两前端在内存数据结构层面合流，共用规范化 `Type` 驻留表、Typed-HIR
+  中端与 45-trit 寄存器后端；编译器自身保持纯 C99。
+- **四项拍板**：① 阶段 1 = `Type` ADT 统一 + Typed-HIR 仅 C 侧落地，
+  `tricpp` 暂留 cfront；② 差分第三列 = 冻结 `449962d` 的 77 正 / 53 反
+  语料产物为 Golden；③ `_BitInt(N>64)`/`_BinBig` 移出主线（依 ADR-43）；
+  ④ 虚表用 `create()` 运行期装配，不改 `trirv_cc`。
+- **四条工程红线**：禁语法伪装宏；毒化节点替代跨层 `setjmp`；虚表仅用于
+  多态扩展点；**自举约束优先于代码优雅**——新代码必过三列编译
+  （`gcc -std=c99 -pedantic -Wall -Wextra -Werror` / `trirv_cc` / `tri-tcc`），
+  触及子集限制时改写法而非改编译器。
+- **串行步骤**：Step 0 基线冻结 → 1 Type 扩容 → 2 Node 挂 `Type*` →
+  3 去字符串分派 → 4 C 侧 Typed-HIR → 5 `cpp/c` 接共享 `Type*` →
+  6 拆 cfront 边界。每步一个发射恒等闸门。
+- **术语纪律**：「二进制」仅指 2^n 值域语义；可执行文件一律称产物/`.trv`。
+- **不在本决策内**：TRV1 容器（tri-tcc 产出，32-bit 指令字）的处置；
+  C23「完整」口径是否修订 `TRIRV-COMPLETE-FUNCTIONALITY.md`。
+- 全文：`docs/ADR-ROUTE-B-CONVERGENCE.md`（含落盘前 10 项事实修正与
+  三列可接受 C99 写法规范）。
+- **配套总纲**：`docs/ARCH-ROUTE-B-BLUEPRINT.md`——五层架构图、六子系统
+  解耦、四项技术标准（STD-TRV-ABI-01 / LANG-02 / SELFHOST-03 / CANON-04）、
+  里程碑 M0–M6 依赖图与量化闸门、四层测试金字塔；含落盘前 10 项事实核验
+  （系统调用精确 36 个、`trirv_type` 21 个未执行函数清单、11 条三值位运算
+  黄金例机器核对 11/11）。
