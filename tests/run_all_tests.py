@@ -258,6 +258,7 @@ SUITES = [
     ("trirv_cc_type_unit.py", "trirv_cc Type ADT 单元 1 套", False, None),
     ("trirv_cc_type_fuzz.py", "trirv_cc Type ADT 布局模糊 80 结构", False, None),
     ("trirv_cc_type_decl.py", "trirv_cc typedef/声明 ADT 6 项", False, None),
+    ("trirv_cc_type_ast.py", "trirv_cc AST/全局/局部 Type* 一致性", False, None),
     ("trirv_cc_deref.py", "trirv_cc struct 解引用拷贝 2 项", False, None),
     ("trirv_oracle_strict.py", "cpp strict oracle L1-L5", True, None),
     ("trirv_cpp_semantics_fuzz.py", "L6 C++ 语义变异模糊 64 例", False, None),

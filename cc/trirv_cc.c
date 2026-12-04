@@ -842,6 +842,7 @@ struct Node {
     Node **args; int nargs;
     Node **items; int nitems;   /* initlist / decl 列表 */
     char **dnames; char **dtypes; Node **dinit; int ndecls;  /* decl */
+    Type **dtypes_adt;                                  /* P1.5 */
     char **params; char **ptypes; int nparams;  /* func */
     char *rettype; int variadic;
     int arrow;          /* member -> */
@@ -1356,6 +1357,7 @@ static Node* parse_decl(void){
     n->is_static=is_static;
     n->dnames=malloc(sizeof(char*)*64);
     n->dtypes=malloc(sizeof(char*)*64);
+    n->dtypes_adt=malloc(sizeof(Type*)*64);
     n->dinit =malloc(sizeof(Node*)*64);
     do{
         char*dty=NULL, *name=NULL;
@@ -1394,6 +1396,7 @@ static Node* parse_decl(void){
             if(accept("=")) finit=parse_initval();
             if(!DECL_KEEP_SEMI) expect(";");
             n->dnames[n->ndecls]=fname; n->dtypes[n->ndecls]=strdup("int*");
+            n->dtypes_adt[n->ndecls]=type_from_string(TYPE_CTX,"int*",struct_type_cb);
             n->dinit [n->ndecls]=finit; n->ndecls++;
             return n;
         }
@@ -1434,6 +1437,8 @@ static Node* parse_decl(void){
         }
         n->dnames[n->ndecls]=name;
         n->dtypes[n->ndecls]=canon_type(dty);
+        n->dtypes_adt[n->ndecls]=type_from_string(TYPE_CTX,
+                                    n->dtypes[n->ndecls],struct_type_cb);
         n->dinit [n->ndecls]=init;
         n->ndecls++;
     } while(accept(","));
@@ -1608,7 +1613,7 @@ static Node* parse_block(void){
  * "struct S" / 后缀 * / 后缀 [n]（可多维）。与 trirv_cc.py 约定一致：
  *   int 与指针 = 9 tryte（WORD_TRYTES），char = 1 tryte，结构体成员按 9 对齐。
  */
-typedef struct { char*name; char*ty; int off; } Member;
+typedef struct { char*name; char*ty; int off; Type *adt; } Member;
 typedef struct { char*name; int size; Member*m; int nm, cap; } StructDef;
 static StructDef *STRUCTS; static int NSTRUCT, CAPSTRUCT;
 
@@ -1822,7 +1827,9 @@ static void struct_def_semi(const char*name,int semi){
             if(aln>maxaln) maxaln=aln;
             pos=off+ty_bytes(mty2);
             GROW(sd.m,sd.cap,sd.nm,Member);
-            sd.m[sd.nm].name=mn; sd.m[sd.nm].ty=mty2; sd.m[sd.nm].off=off; sd.nm++;
+            sd.m[sd.nm].name=mn; sd.m[sd.nm].ty=mty2; sd.m[sd.nm].off=off;
+            sd.m[sd.nm].adt=type_from_string(TYPE_CTX,mty2,struct_type_cb);
+            sd.nm++;
             if(getenv("TRV_MEMB")) fprintf(stderr,"[memb-def] %s ty='%s' off=%d bytes=%d\n",mn,mty2?mty2:"(null)",off,ty_bytes(mty2));
             if(!accept(",")) break;
         }
@@ -1949,6 +1956,7 @@ static char** PROTRETS; static int *PROTVAR; static int CAPPRET;  /* 0.1.16：�
 typedef struct {
     char *name;
     char *ty;          /* "int" / "char[4]" / "int*" / "struct P" ... */
+    Type *adt;         /* P1.5：同一类型的 Type ADT 视图 */
     int addr;          /* tryte 地址（数据段） */
     int size;          /* tryte 数 */
     Node *init;        /* 初始化表达式（编译期常量 / INITLIST / 字符串），NULL=零 */
@@ -2013,6 +2021,13 @@ static Global* global_add(const char*name,char*ty,int size,Node*init){
        重叠 → SD_E 常量被踩 → ec 初始化循环边界永假 → 直链自旋）。
        既有调用方（声明路径）早已 strdup，仅导入路径裸传——修在此处防御全部来路。 */
     g->name=strdup(name); g->ty=strdup(ty); g->size=size; g->init=init;
+    g->adt=type_from_string(TYPE_CTX,g->ty,struct_type_cb);
+    if(getenv("TRV_TYPE_ASSERT") && g->adt && size>0
+       && (int)type_size(g->adt)!=size){
+        fprintf(stderr,"TYPE MISMATCH global '%s' ty=%s size=%d adt=%u\n",
+                g->name,g->ty,size,type_size(g->adt));
+        exit(3);
+    }
     if(amp_reserved(name)) g->addr=AMP_SHARED_BASE;   /* 保留符号：地址固定，见 assign_glob_addrs */
     return g;
 }
@@ -2447,7 +2462,7 @@ static void hoist_static_decls(void){
  * 与栈式编译器（trirv_cc.py）的本质区别：不产生 SW/LW/ADDI sp 的压栈弹栈。
  */
 typedef struct { char*name; int reg; int spilled; int off; char*ty;
-                 int scope; int is_static; Global*g; } LocVar;
+                 Type *adt; int scope; int is_static; Global*g; } LocVar;
 
 /* 输出缓冲：每条指令一行文本，最后统一汇编 */
 static char **OUT; static int NOUT, CAPOUT;
@@ -4293,7 +4308,14 @@ static void collect_decls(Node*n,int scope){
                 fprintf(stderr,"redeclaration of '%s' in same scope\n",n->dnames[i]);
                 exit(1);
             }
-            LocVar*v=loc_new(); v->name=n->dnames[i]; v->ty=n->dtypes[i]; v->scope=scope;
+            LocVar*v=loc_new(); v->name=n->dnames[i]; v->ty=n->dtypes[i];
+            v->adt=n->dtypes_adt?n->dtypes_adt[i]:NULL; v->scope=scope;
+            if(getenv("TRV_TYPE_ASSERT") && v->adt
+               && (int)type_size(v->adt)!=ty_size(v->ty,NULL)){
+                fprintf(stderr,"TYPE MISMATCH local '%s' ty=%s adt=%u\n",
+                        v->name,v->ty,type_size(v->adt));
+                exit(3);
+            }
             if(n->dgnames&&n->dgnames[i]){
                 /* 0.1.20：局部 static 已提升为唯一 BSS 全局；名字解析仍按
                  * 块作用域可见，存取走全局地址，不占帧槽/寄存器。 */

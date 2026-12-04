@@ -111,7 +111,11 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
   （指针/多维数组）；函数指针/块内原型仍走旧路径；简单标量/单指针
   留旧路径以避免自举 codegen 漂移。修复 Type ADT 多维数组顺序
   （外层维度在前），multiarray 15/15、深度 12/12。
-- P1.5 待续：AST/`expr_type`/Local/Global/Member 仍持有字符串；
+- 2026-12-04：P1.5 起步——`Node.dtypes_adt`、`Global.adt`、`LocVar.adt`、
+  `Member.adt` 已填充；`TRV_TYPE_ASSERT=1` 在 global_add/collect_decls
+  校验 ADT size 与字符串 ty_size 一致；新增 `trirv_cc_type_ast.py`。
+  字符串仍是 codegen 主表示，P1.5 的“删字符串”未完成。
+- P1.5 待续：`expr_type`/load_mem/addr_of 仍走字符串；
   `type_from_string` 仍是迁移桥，生产路径尚未删除。
 
 ### P2
