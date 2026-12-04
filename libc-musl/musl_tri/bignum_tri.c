@@ -11,7 +11,7 @@
  *   bn_from_int(a,&len,v)            小整数 → bignum
  *   bn_mul_small(a,&len,m)           ×小整数（m ≲ 9e14 安全）
  *   bn_div_small(a,&len,d)           ÷小整数，返回余数（d ≲ 9e14）
- *   bn_dec_one(a,&len)               −1
+ *   bn_sub_one(a,&len)               −1
  *   bn_mul_big(a,la,b,lb,c)          教科书大乘（c 容量 ≥ la+lb）
  *   bn_cmp(a,la,b,lb)                −1/0/+1
  *   bn_base_str(a,len,base,out,&outlen)  原生记数串（base 3/12；默认 12）
@@ -71,7 +71,7 @@ int bn_div_small(int *a, int *len, int d) {
     return r;
 }
 
-void bn_dec_one(int *a, int *len) {
+void bn_sub_one(int *a, int *len) {
     int i = 0;
     while (a[i] == 0) {
         a[i] = 1594322;

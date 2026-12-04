@@ -62,7 +62,7 @@
 - 肢基 **B = 3^13 = 1594323**，小端多肢；调用方缓冲容量决定上限；
 - 已测：`200!`、`2^127−1`、`3^1000`、`(3^500+123)(3^500+77)`、
   `2^521−1`（M_521）、大乘逐肢对 Python oracle；
-- API：`bn_from_int` / `bn_mul_small` / `bn_div_small` / `bn_dec_one` /
+- API：`bn_from_int` / `bn_mul_small` / `bn_div_small` / `bn_sub_one` /
   `bn_mul_big` / `bn_cmp` / `bn_base_str`（base 3/12；原生默认 12，
   `bn_12_str`/`bn_3_str` 为常用包装）；十进制只在外部 oracle/兼容层。
 - 256 肢容量约 `3^3328 ≈ 2^5272`，但这是**库容量**，不是 C 类型；
