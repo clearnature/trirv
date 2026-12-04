@@ -103,9 +103,15 @@
 | 特性 | 状态 | 验收 |
 |---|---|---|
 | 类/继承/多继承/虚/RTTI/异常/模板（0.1.0 子集） | 支持 | 语料 57 正例 / 33 反例 |
-| 第一档（2026-12-05）：`template<class T>`、`bool/true/false`、字符字面量、三目、前缀/后缀 `++`/`--`、复合赋值、`switch/case/default`+`break`/`continue` | **支持** | 语料 +11 正例（clang++ oracle 逐例一致，trirv_cc ≡ tri-tcc）/+18 反例；`trirv_cpp_frontend_e2e.py` 219 项 |
-| 前置缺口：数组、多声明子、`do-while`、`enum`、`long/short/unsigned`、`sizeof`、局部 `static`、`struct` 别名 | 未支持（诚实拒绝） | 30 探针实测接受 4 |
-| 异常：try 体顶层语句以外形态、catch 臂内 `return`/`throw` 后续 | **已知静默错编（开放）** | 23 探针 oracle 仅 10 对；见 `EXCEPTION-DESIGN.md` |
+| 第一档（2026-12-05）：`template<class T>`、`bool/true/false`、字符字面量、三目、前缀/后缀 `++`/`--`、复合赋值、`switch/case/default`+`break`/`continue` | **支持** | 语料 +11 正例（clang++ oracle 逐例一致，trirv_cc ≡ tri-tcc）/+18 反例 |
+| 第二档（2026-12-05）：隐式默认构造 / 隐式非平凡析构合成；子对象生命周期（规范化初始化清单、成员初始化列表、构造中途异常展开、逆序析构）；EH 两段式降级重做（守卫区递归守卫、效果语句两段化、handler 快照、析构包装器） | **支持** | 语料 +9 正例 / +2 反例（共 77 正 / 53 反）；clang++ oracle 逐例一致；**VM + 宿主降级 C 双面对拍**；`trirv_cpp_frontend_e2e.py` 241 项；L2 自译 77/53 双列字节恒等 |
+| 前置缺口：数组、多声明子、`do-while`、`enum`、`long/short/unsigned`、`sizeof`、局部 `static`、`struct` 别名、普通类外联方法定义 | 未支持（诚实拒绝） | 30 探针实测接受 4 |
+| 第三档：虚析构函数；第四档：`nullptr`/`auto`/范围 `for` | 待做 | — |
+| 异常已知边界：catch 按值（E0，仅类引用/基本型）、析构体异常逃逸=terminate 134、异常对象 ≤72 tryte | 诚实边界 | test83–85 / test47b |
+
+> 2026-12-05 第二档起，异常「try 体顶层语句以外形态」的静默错编已关闭（x1–x33
+> 探针 29/29 对齐 clang++）——降级 C 在**宿主 clang** 上的运行值对拍是独立于 VM
+> 的第三个证伪面（本轮 4 个新缺陷中 3 个由它首次暴露）。
 
 > 纯三进制主线（ADR-43）：位域、`_BitInt`、外部 GNU ELF 属于可选
 > 二进制兼容分支，不作为 trirv_cc 主线的发布阻塞项；原生大整数用

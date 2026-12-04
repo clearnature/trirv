@@ -44,6 +44,8 @@ def has_call(e):
         return has_call(e.cond) or has_call(e.then) or has_call(e.els)
     if isinstance(e, IncDec):
         return has_call(e.e)
+    if isinstance(e, Member):
+        return has_call(e.obj)              # f()->m / g().m：接收者调用（2026-12-05）
     return False
 
 
@@ -99,6 +101,23 @@ def lower_tu(decls, funcs, gdecls, sdefs, main, classes_meta):
     DC_HELPERS[0] = []
     CM_HELPERS[0] = []
     DC_SEQ[0] = 0
+    EH_SEQ[0] = 0
+    TRY_SEQ[0] = 0
+    CTOR_NAMES[0] = {}
+    CLASS_DECLS[0] = {}
+    for cd in decls:                         # ctor 重载命名表（_ctor_fname）+ 类表索引
+        cname = flat(getattr(cd, "key", cd.name))
+        first = True
+        for c in cd.ctors:
+            if _ctor_is_copy(c, cname):
+                nm = f"{cname}_ctor_copy"
+            elif first:
+                nm = f"{cname}_ctor"
+                first = False
+            else:
+                nm = f"{cname}_ctor{len(c.params)}"
+            CTOR_NAMES[0][id(c)] = nm
+        CLASS_DECLS[0][getattr(cd, "key", cd.name)] = cd
     for cd in decls:
         for meth in cd.methods:
             if not hasattr(meth, "mname"):
@@ -176,16 +195,23 @@ def lower_tu(decls, funcs, gdecls, sdefs, main, classes_meta):
         gdecls_c.append("int __ex_active = 0;")
         gdecls_c.append("int __ex_obj = 0;")
         gdecls_c.append("int __ex_ti = 0;")
-        gdecls_c.append("int __ex_rth = 0;");
-        gdecls_c.append("int __ex_new = 0;")
+        gdecls_c.append("int __ex_sz = 0;")     # 类异常对象字节数（int 异常=0）
         eh_prologue.append("void __throw(int v, int ti) { __ex_obj = v; "
-                           "__ex_ti = ti; __ex_active = 1; }")
+                           "__ex_ti = ti; __ex_sz = 0; __ex_active = 1; }")
         gdecls_c.append("char __ex_buf[72];")
         eh_prologue.append(
             "void __throw_obj(void *p, int sz, int ti) { int *s = p; "
             "int *d = (int*)__ex_buf; int i = 0; "
             "while (i * 9 < sz) { d[i] = s[i]; i = i + 1; } "
-            "__ex_obj = (int)__ex_buf; __ex_ti = ti; __ex_active = 1; }")
+            "__ex_obj = (int)__ex_buf; __ex_ti = ti; __ex_sz = sz; "
+            "__ex_active = 1; }")
+        # handler 入口快照：把在飞异常对象复制进本站点缓冲（臂内再抛类异常
+        # 不会覆盖被处理对象；bare rethrow 重抛的仍是原对象）
+        eh_prologue.append(
+            "void __ex_snap(char *d) { int i = 0; "
+            "while (i < __ex_sz) { d[i] = __ex_buf[i]; i = i + 1; } }")
+        # 析构包装器的 terminate 出口（[except.terminate]：展开中析构体再抛）
+        eh_prologue.append("void exit(int code);")
     for (cn2, nm2, ty2, i2) in sdefs:
         cf2 = flat(cn2)
         base2 = type_name(ty2)
@@ -202,6 +228,10 @@ def lower_tu(decls, funcs, gdecls, sdefs, main, classes_meta):
         if getattr(cd, "forward", False):
             continue
         funcs_c.extend(ctor_protos(cd))
+    for f in funcs:
+        if f.body is not None:               # 先调用后定义（2026-12-05）
+            params = [decl_param(p, n) for (p, n) in f.params]
+            funcs_c.append(f"{render_ret(f.ret)} {f.mname}({', '.join(params)});")
     for cd in decls:
         if getattr(cd, "forward", False):
             continue                         # 前向声明：无函数可发射
@@ -249,7 +279,697 @@ def _eh_ret(scope):
     dt = live_dtors(scope)
     if scope.get("__terminate__"):
         return f"{dt}return 134;"
-    return f"{dt}return {';' if scope.get('__ret_void__') else '0;'}"
+    return f"{dt}return;" if scope.get("__ret_void__") else f"{dt}return 0;"
+
+
+# ===================== EH 两段式降级（2026-12-05 重做）=====================
+# 方案 C（结构化检查点展开，零 goto/setjmp/表）的完备化。模型：
+# __ex_active=1 ⇔ 有异常在飞。
+#  · 守卫区（try 体 / catch 臂体内）：每条有效果的语句入口守卫；异常在飞时其后
+#    语句全部被跳过，控制流"落"到 try 尾的分派。
+#  · 函数级（守卫区外）：每条可抛语句之后是传播检查点（析构活跃对象并返回）。
+#  · 可抛点只有调用（含 ctor/dtor、算子重载）。含调用的语句两段式：各调用按
+#    求值序逐个求入临时量（各带守卫）→ 提交语句（已无调用）在守卫下执行。
+#    抛出点之后因此没有任何副作用：后续实参/右操作数的调用、赋值、除零、
+#    解引用都不会发生。条件/逻辑运算含调用时改写为条件语句；循环条件含调用
+#    时改写为 while (1) { 求条件入临时量; if (!c) break; 体 }。
+#  · 进入 handler：快照被处理异常（int 值或类对象副本）并清 __ex_active——
+#    臂内是"正常执行"的新上下文；bare rethrow = 重新抛出快照。
+#  · 守卫区内构造的对象带运行时构造标志，析构序列 `if (ok) X_dtor(&x);`——
+#    异常路径下只有构造完成的对象被析构；函数级用静态序（注册点=检查点后）。
+EH_SEQ = [0]              # 临时量序号（每 TU 重置）
+TRY_SEQ = [0]             # try 站点序号（handler 快照变量名）
+EH_SUBS = [{}]            # 当前语句帧：调用节点 id → (临时名, 是否引用返回)
+EH_DECLS = [[]]           # 当前语句帧：临时量声明
+RAII_FLAG = {}            # CtorStmt id → 构造标志名（守卫区内）或 None
+
+
+def _eh_call(e):
+    """可抛点：方法/自由调用（typeid 伪调用除外）、算子重载（Bin/Assign 渲染即调用）。"""
+    if isinstance(e, (MethodCall, FreeCall)):
+        return getattr(e, "ti_kind", None) is None
+    return isinstance(e, (Bin, Assign)) and getattr(e, "call", None) is not None
+
+
+def _eh_has_call(e):
+    return e is not None and (_eh_call(e) or has_call(e))
+
+
+def _eh_has_effect(e):
+    """表达式是否含副作用（调用/赋值/自增自减）——无调用语句是否需要守卫。"""
+    if e is None:
+        return False
+    if isinstance(e, (Assign, IncDec)):
+        return True
+    if isinstance(e, (MethodCall, FreeCall)):
+        return getattr(e, "ti_kind", None) is None
+    if isinstance(e, Bin):
+        return (getattr(e, "call", None) is not None
+                or _eh_has_effect(e.l) or _eh_has_effect(e.r))
+    if isinstance(e, (Un, IncDec)):
+        return _eh_has_effect(e.e)
+    if isinstance(e, Cond):
+        return (_eh_has_effect(e.cond) or _eh_has_effect(e.then)
+                or _eh_has_effect(e.els))
+    if isinstance(e, (Member, NamedCast)):
+        return _eh_has_effect(e.obj if isinstance(e, Member) else e.expr)
+    return False
+
+
+def _eh_guard(body):
+    return f"if (!__ex_active) {{ {body} }}"
+
+
+def eh_ckpt(scope):
+    """函数级传播检查点（守卫区内为空串）。"""
+    if scope.get("__guard__") or not EH_FLAG[0]:
+        return ""
+    return f" if (__ex_active) {{ {_eh_ret(scope)} }}"
+
+
+def _eh_take():
+    d = EH_DECLS[0]
+    EH_DECLS[0] = []
+    return d
+
+
+def eh_block(decls, inner):
+    return ("{ " + " ".join(decls) + " " + inner + " }") if decls else inner
+
+
+def eh_group(scope, inner, ck=True):
+    """语句帧收尾：临时量声明成块 + 语句；函数级接传播检查点。"""
+    body = inner + (eh_ckpt(scope) if ck else "")
+    return eh_block(_eh_take(), body)
+
+
+def _copyinit_reg(s, scope):
+    """拷贝初始化对象纳入 RAII 析构序列（2026-12-05：曾从不登记——`X b = a;`
+    退出作用域不析构）。非 EH 路径；EH 路径在 eh_stmt 内带构造标志登记。"""
+    info = CLASSES_META[0].get(s.cls) if CLASSES_META[0] else None
+    if info is not None and info.dtor:
+        scope.setdefault("__dtors__", []).append((s.var, s.cls, None))
+
+
+def _new_cleanup(cls_key, var):
+    """new 表达式的构造抛出后回收存储（C++ 法：调用匹配的 deallocation 函数，
+    类专属 operator delete 优先）。仅 EH TU 发射——构造守卫判定之后才抛出时
+    已分配的存储无人持有。"""
+    info = CLASSES_META[0].get(cls_key) if CLASSES_META[0] else None
+    fn = (f"{flat(cls_key)}_delete"
+          if (info is not None and getattr(info, "has_op_delete", False))
+          else "__tri_delete")
+    return f"if (__ex_active) {{ {fn}({var}); }}"
+
+
+CTOR_NAMES = [{}]          # id(ctor) → C 函数名（lower_tu 每 TU 重建）
+CLASS_DECLS = [{}]         # 类键 → ClassDecl（lower_tu 每 TU 重建；基类路径/子对象表查询）
+
+
+def _base_path(cls, owner):
+    """对象类 cls → 声明类 owner 子对象的基类槽位下标序列 [i0, i1, …]（声明序
+    深度优先；同类=[]）；owner 非祖先返回 None。"""
+    if cls == owner:
+        return []
+    cd = CLASS_DECLS[0].get(cls)
+    if cd is None:
+        return None
+    bk = getattr(cd, "base_key", None) or cd.base
+    for i, b in enumerate(getattr(cd, "bases_keys", None)
+                          or ([bk] if bk else [])):
+        sub = _base_path(b, owner)
+        if sub is not None:
+            return [i] + sub
+    return None
+
+
+def _base_hop(i):
+    """基类槽位的成员名：位 0=BASE_KEY（__base，嵌入首成员=upcast 通道），位 i>0=__base{i}。"""
+    return BASE_KEY if i == 0 else f"__base{i}"
+
+
+def _member_base_path(e):
+    """对象访问继承成员的子对象路径（2026-12-05：此前 d.u / p->u 直发成员名——
+    基类成员不在派生 struct 的直接槽位，trirv_cc 报 unknown member）。声明类
+    owner ≠ 对象静态类时返回槽位下标序列；直达成员/不可判定返回 []。"""
+    owner = getattr(e, "owner", None)
+    if owner is None or getattr(e, "ref_kind", None) == "static":
+        return []
+    ot = getattr(e.obj, "ty", None)
+    if ot is None:
+        return []
+    if ot.kind in ("ptr", "ref"):
+        ocls = ot.pointee.name
+    elif ot.kind == "class":
+        ocls = ot.name
+    else:
+        return []
+    if ocls is None or owner == ocls:
+        return []
+    p = _base_path(ocls, owner)
+    return p if p else []
+
+
+def _ctor_fname(key, ctor):
+    """ctor 的 C 函数名。首个非拷贝 ctor 沿用 <T>_ctor，其余按形参数 <T>_ctor<n>
+    （2026-12-05：此前多个非拷贝 ctor 同名——重载构造在 trirv_cc 上重复定义，
+    tri-tcc 仅靠 C 重载扩展侥幸）。ctor 未解析时退回 <T>_ctor。"""
+    n = CTOR_NAMES[0].get(id(ctor))
+    return n if n else f"{flat(key)}_ctor"
+
+
+def _eh_ty(ty):
+    """临时量的 C 类型（非 const：稍后赋值）。"""
+    if ty is None:
+        return "int"
+    if isinstance(ty, TPtr):
+        return type_c(ty)
+    if ty.kind == "class":
+        return f"struct {flat(ty.name)}"
+    return type_name(ty)
+
+
+def eh_eval(e, scope):
+    """两段式求值：返回 (前置语句列表, 结果文本)。所有调用节点（含嵌套）都求入
+    临时量并登记替换，结果文本不再含调用。"""
+    if _eh_call(e):
+        pre = []
+        for k in _eh_call_parts(e):
+            if _eh_has_call(k):
+                pre += eh_eval(k, scope)[0]
+        EH_SEQ[0] += 1
+        n = f"__eh_t{EH_SEQ[0]}"
+        if e.ty is not None and e.ty.kind == "ref":
+            # 引用返回：指针临时（转发本体；值语境=(*t)，引用实参=t）
+            pt = e.ty.pointee
+            c = "const " if getattr(pt, "is_const", False) else ""
+            EH_DECLS[0].append(f"{_eh_ty(pt)} *{n};" if pt.kind == "class"
+                               else f"{c}{type_name(pt)} *{n};")
+            ctext = expr(e, {"ref"}, scope)      # 先渲染（子节点替换已生效）
+            EH_SUBS[0][id(e)] = (n, True)        # 再登记自身替换
+            val = f"(*{n})"                      # 值语境=读引用对象
+        else:
+            EH_DECLS[0].append(f"{_eh_ty(e.ty)} {n};")
+            ctext = expr(e, {"value"}, scope)
+            EH_SUBS[0][id(e)] = (n, False)
+            val = n
+        pre.append(_eh_guard(f"{n} = {ctext};"))
+        return pre, val
+    if isinstance(e, Bin) and e.op in ("&&", "||") and _eh_has_call(e.r):
+        # 短路：右侧只在左侧未决出结果时求值（抛出后不再求右侧；左侧无调用
+        # 而右侧有调用时同样须语句化——否则右侧被提前无条件求值）
+        pl, tl = eh_eval(e.l, scope)
+        n = _eh_tmp("int")
+        EH_SUBS[0][id(e)] = (n, False)      # 结果=临时量：父节点按名引用
+        pr, tr = eh_eval(e.r, scope)
+        cond = n if e.op == "&&" else f"!{n}"   # &&：左侧真才求右侧；||：左侧假
+        return (list(pl)
+                + [_eh_guard(f"{n} = ({tl} != 0);"),
+                   _eh_guard(f"if ({cond}) {{ {' '.join(pr)}"
+                             f"{_eh_guard(f'{n} = ({tr} != 0);')} }}")]), n
+    if isinstance(e, Cond) and (_eh_has_call(e.then) or _eh_has_call(e.els)):
+        # 三目：各支条件求值（抛出后不落任一支）
+        pc, tc = eh_eval(e.cond, scope)
+        n = _eh_tmp(_eh_ty(e.ty))
+        EH_SUBS[0][id(e)] = (n, False)
+        c = _eh_cond()
+        pt, tt = eh_eval(e.then, scope)
+        pe, te = eh_eval(e.els, scope)
+        return (list(pc)
+                + [_eh_guard(f"{c} = ({tc} != 0);"),
+                   _eh_guard(f"if ({c}) {{ {' '.join(pt)}{_eh_guard(f'{n} = {tt};')} }}"
+                             f"else {{ {' '.join(pe)}{_eh_guard(f'{n} = {te};')} }}")]), n
+    pre = []
+    for k in _eh_kids(e):
+        if _eh_has_call(k):
+            pre += eh_eval(k, scope)[0]
+    return pre, expr(e, {"value"}, scope)
+
+
+def _eh_tmp(ty_c):
+    EH_SEQ[0] += 1
+    n = f"__eh_t{EH_SEQ[0]}"
+    EH_DECLS[0].append(f"{ty_c} {n};")
+    return n
+
+
+def _eh_cond():
+    EH_SEQ[0] += 1
+    n = f"__eh_c{EH_SEQ[0]}"
+    EH_DECLS[0].append(f"int {n};")
+    return n
+
+
+def _eh_call_parts(e):
+    """调用节点的求值序子表达式：接收者 → 各实参（算子重载走 .call 节点）。"""
+    if isinstance(e, (Bin, Assign)) and getattr(e, "call", None) is not None:
+        e = e.call
+    kids = []
+    if isinstance(e, MethodCall):
+        kids.append(e.obj)
+    kids.extend(e.args)
+    return kids
+
+
+def _eh_kids(e):
+    """非调用节点的子表达式，按生成 C 文本的求值序（赋值：trirv_cc 先右后左；
+    复合赋值先左值地址后右值）。"""
+    if isinstance(e, Bin):
+        return [e.l, e.r]
+    if isinstance(e, (Un, IncDec)):
+        return [e.e]
+    if isinstance(e, Assign):
+        return [e.lhs, e.rhs] if e.op is not None else [e.rhs, e.lhs]
+    if isinstance(e, Cond):
+        return [e.cond, e.then, e.els]
+    if isinstance(e, Member):
+        return [e.obj]
+    if isinstance(e, NamedCast):
+        return [e.expr]
+    if isinstance(e, FreeCall):                # typeid 伪调用：接收者实参
+        return list(e.args)
+    return []
+
+
+def _eh_expr_stmt_text(e, te):
+    """表达式语句文本（赋值类在语句位去外层括号，同 ExprStmt 既有口径）。"""
+    if isinstance(e, Assign) and te.startswith("(") and te.endswith(")"):
+        return te[1:-1] + ";"
+    return te + ";"
+
+
+def _eh_effect_stmt(e, scope):
+    """单表达式语句的两段式：返回 (前置语句, 语句文本)。根调用内联（最后效果）。"""
+    pre = []
+    if _eh_call(e):
+        for k in _eh_call_parts(e):
+            if _eh_has_call(k):
+                pre += eh_eval(k, scope)[0]
+        return pre, expr(e, {"value"}, scope) + ";"
+    pe, te = eh_eval(e, scope)
+    return pe, _eh_expr_stmt_text(e, te)
+
+
+def _eh_delete_text(s, c):
+    parts = []
+    dk = getattr(s, "dtor_key", None)
+    if dk:
+        parts.append(f"{flat(dk)}_dtor({c});")
+    od = getattr(s, "op_delete", None)
+    parts.append(f"{flat(od)}_delete({c});" if od else f"__tri_delete({c});")
+    return " ".join(parts)
+
+
+def _eh_switch_text(s, scope, is_const, cvar):
+    """switch 透传：控制表达式为临时量名（cvar）或原表达式。"""
+    ssc = dict(scope)
+    sb = len(scope.get("__chain__", [])) + 1
+    ssc["__breaks__"] = scope.get("__breaks__", []) + [sb]
+    parts = []
+    for arm in s.arms:
+        cv = None if arm.label is None else const_int(arm.label)
+        head = "default:" if arm.label is None else \
+            (f"case {cv}:" if cv is not None
+             else f"case {expr(arm.label, {'value'}, scope)}:")
+        asc = child_scope(ssc)
+        inner = " ".join(stmt(x, asc, is_const) for x in arm.stmts)
+        parts.append(head + " { " + inner + " " + scope_dtors(asc) + "}")
+    ce = cvar if cvar is not None else expr(s.expr, {"value"}, scope)
+    return f"switch ({ce}) {{ " + " ".join(parts) + " }"
+
+
+def eh_try(s, scope, is_const):
+    """try/catch：体与各臂都是守卫区；分派入口快照被处理异常并清全局态。"""
+    TRY_SEQ[0] += 1
+    site = TRY_SEQ[0]
+    h = f"__ex_h{site}"
+    tsc = child_scope(scope)
+    tsc["__guard__"] = True
+    parts = [stmt(x, tsc, is_const) for x in s.try_body]
+    tdt = scope_dtors(tsc)
+    body_block = ("{ " + " ".join(parts) + (" " + tdt if tdt else "") + " }") \
+        if parts else "{ }"
+    snap = (f"{h}_obj = __ex_sz > 0 ? (int){h}_buf : __ex_obj; __ex_snap({h}_buf); "
+            f"{h}_ti = __ex_ti; {h}_sz = __ex_sz; __ex_active = 0;")
+    arms = []
+    cm_needed = []
+    for (cty, cvar, cbody) in s.catches:
+        csc = child_scope(scope)
+        csc["__guard__"] = True
+        csc["__handler__"] = site          # bare rethrow 重抛本站快照
+        if cty is None:
+            # catch(...)：无条件匹配（if(1) 化——bare 块不可接 else）
+            body_c = " ".join(stmt(x, csc, is_const) for x in cbody)
+            arms.append(f"if (1) {{ {snap} {body_c} {scope_dtors(csc)} }}")
+            continue
+        if cty.kind == "ref":
+            # 类引用捕获：__cm_N 匹配（target∪descendants）；形参=快照对象
+            cf = flat(cty.pointee.name)
+            DC_SEQ[0] += 1
+            hname = f"__cm_{DC_SEQ[0]}"
+            acc = [cf + "_tiid"]
+            meta = CLASSES_META[0]
+            for k in meta:
+                if k != cf and _lower_is_ancestor(cf, k, meta):
+                    acc.append(flat(k) + "_tiid")
+            cm_needed.append((hname, acc))
+            csc[cvar] = tref(cty.pointee)
+            body_c = " ".join(stmt(x, csc, is_const) for x in cbody)
+            arms.append(f"if ({hname}(__ex_ti)) {{ {snap} "
+                        f"struct {cf} *{cvar} = (struct {cf} *){h}_obj; "
+                        f"{body_c} {scope_dtors(csc)} }}")
+            continue
+        ti = 2 if cty.kind == "char" else 1
+        csc[cvar] = TInt() if cty.kind == "int" else TChar()
+        body_c = " ".join(stmt(x, csc, is_const) for x in cbody)
+        arms.append(f"if (__ex_ti == {ti}) {{ {snap} int {cvar} = {h}_obj; "
+                    f"{body_c} {scope_dtors(csc)} }}")
+    if cm_needed:
+        CM_HELPERS[0] = (CM_HELPERS[0] or []) + cm_needed   # 0.0.38 flush
+    hdecls = f"int {h}_obj; int {h}_ti; int {h}_sz; char {h}_buf[72];"
+    chain = " else ".join(arms)
+    # try 后：函数级=传播检查点（臂内抛出/重抛/未匹配三合一）；守卫区=交给外层
+    return ("{ " + hdecls + " " + body_block
+            + f"if (__ex_active) {{ {chain} }}" + eh_ckpt(scope) + " }")
+
+
+def eh_stmt(s, scope, is_const):
+    """EH 模式语句降级；返回 None=语句自身不可抛且无需守卫（走普通路径）。"""
+    g = scope.get("__guard__")
+    if isinstance(s, ExprStmt):
+        e = s.expr
+        if not _eh_has_call(e):
+            if g and _eh_has_effect(e):
+                return _eh_guard(_eh_expr_stmt_text(e, expr(e, {"value"}, scope)))
+            return None
+        pre, commit = _eh_effect_stmt(e, scope)
+        return eh_group(scope, " ".join(pre + [_eh_guard(commit)]))
+
+    if isinstance(s, VarDecl):
+        init = s.init
+        if isinstance(s.ty, TRef):
+            # 类类型引用局部=const struct A *q（type_name 丢 struct 前缀时 trirv_cc
+            # 不识 A，后续成员访问报 unknown member——2026-12-05 s22 探针实证）
+            c = ""
+            pt = type_c(s.ty.pointee)
+            pre = []
+            if init is not None and _eh_has_call(init):
+                pre = eh_eval(init, scope)[0]
+            elif not (g and init is not None and _eh_has_effect(init)):
+                return None
+            rhs = (expr(init, {"ref"}, scope) if init.ty.kind == "ref"
+                   else f"&({expr(init, {'value'}, scope)})")
+            scope[s.name] = s.ty                 # 局部类型入 scope（ptr/ref 通道）
+            return f"{c}{pt} *{s.name}; " + eh_group(
+                scope, " ".join(pre + [_eh_guard(f"{s.name} = {rhs};")]))
+        if isinstance(s.ty, TPtr) and isinstance(init, New):
+            cf = flat(init.cls)
+            pre = []
+            for a in init.args:
+                if _eh_has_call(a):
+                    pre += eh_eval(a, scope)[0]
+            args = ", ".join(expr(a, {"value"}, scope) for a in init.args)
+            parts = [_eh_guard(f"{s.name} = {_alloc_expr(cf, CLASSES_META[0])};")]
+            if getattr(init, "sig", None) is not None:
+                parts.append(_eh_guard(
+                    f"{_ctor_fname(init.cls, init.sig)}({s.name}{', ' + args if args else ''});"))
+                parts.append(_new_cleanup(init.cls, s.name))
+            scope[s.name] = s.ty
+            return f"struct {cf} *{s.name}; " + eh_group(scope, " ".join(pre + parts))
+        if init is None:
+            return None
+        if not _eh_has_call(init):
+            if g and _eh_has_effect(init):
+                scope[s.name] = s.ty
+                return f"{_eh_ty(s.ty)} {s.name}; " + \
+                    _eh_guard(f"{s.name} = {expr(init, {'value'}, scope)};")
+            return None
+        pre, te = eh_eval(init, scope)
+        scope[s.name] = s.ty
+        return f"{_eh_ty(s.ty)} {s.name}; " + eh_group(
+            scope, " ".join(pre + [_eh_guard(f"{s.name} = {te};")]))
+
+    if isinstance(s, CtorStmt):
+        cf = flat(s.cls)
+        store = RAII_STORE.get(id(s), s.var)
+        scope.setdefault("__store__", {})[s.var] = store
+        pre = []
+        for a in s.args:
+            if _eh_has_call(a):
+                pre += eh_eval(a, scope)[0]
+        args = ", ".join(expr(a, {"value"}, scope) for a in s.args)
+        call = f"{_ctor_fname(s.cls, s.sig)}(&{store}{', ' + args if args else ''});"
+        info = CLASSES_META[0].get(s.cls) if CLASSES_META[0] else None
+        has_dtor = info is not None and info.dtor
+        flag = RAII_FLAG.get(id(s))
+        parts = list(pre)
+        if g:
+            # 守卫区：构造调用与置标志分属两个守卫——构造自身抛出（守卫判定之后
+            # 才置 __ex_active）时标志不置位，析构序列据此跳过未构造完成的对象
+            parts.append(_eh_guard(call))
+            if flag:
+                parts.append(_eh_guard(f"{flag} = 1;"))
+            if has_dtor:
+                scope.setdefault("__dtors__", []).append((store, s.cls, flag))
+            storage = "" if store in HOISTED_CTORS[0] else f"struct {cf} {store}; "
+            return storage + eh_group(scope, " ".join(parts))
+        # 函数级：实参抛出→析构（不含本对象）返回；构造调用自身抛出→同
+        ck = eh_ckpt(scope).strip()
+        parts += [ck, _eh_guard(call), ck]
+        if has_dtor:
+            scope.setdefault("__dtors__", []).append((store, s.cls, None))
+        storage = "" if store in HOISTED_CTORS[0] else f"struct {cf} {store}; "
+        return storage + eh_group(scope, " ".join(parts), ck=False)
+
+    if isinstance(s, CopyInit):
+        cf = flat(s.cls)
+        init = s.init
+        scope[s.var] = s.ty
+        if isinstance(init, FreeCall) and isinstance(getattr(init, "sig", None), CtorDecl):
+            # 零拷贝 elision：直接构造（C++ 法）
+            pre = []
+            for a in init.args:
+                if _eh_has_call(a):
+                    pre += eh_eval(a, scope)[0]
+            commit = (f"{_ctor_fname(s.cls, init.sig)}(&{s.var}, "
+                      f"{', '.join(expr(a, {'value'}, scope) for a in init.args)});")
+        else:
+            if not _eh_has_call(init) and not g:
+                return None
+            pre, te = eh_eval(init, scope)
+            if getattr(s, "conv", None) is not None:
+                commit = f"{_ctor_fname(s.cls, s.conv)}(&{s.var}, {te});"
+            elif s.user_copy:
+                commit = f"{cf}_ctor_copy(&{s.var}, &({te}));"
+            else:
+                commit = f"{s.var} = {te};"
+        info = CLASSES_META[0].get(s.cls) if CLASSES_META[0] else None
+        flag = None
+        if info is not None and info.dtor:
+            # 2026-12-05：拷贝初始化对象纳入 RAII 析构序列（曾从不登记）；
+            # 守卫区内带构造标志，语义同 CtorStmt
+            if g:
+                RAII_SEQ[0] += 1
+                flag = f"__raiiok_{RAII_SEQ[0]}_{s.var}"
+            scope.setdefault("__dtors__", []).append((s.var, s.cls, flag))
+        commit_g = [_eh_guard(commit)]
+        if flag:
+            commit_g.append(_eh_guard(f"{flag} = 1;"))
+        return (f"int {flag}; " if flag else "") + f"struct {cf} {s.var}; " + \
+            eh_group(scope, " ".join(pre + commit_g))
+
+    if isinstance(s, Throw):
+        if s.expr is None:
+            site = scope.get("__handler__")
+            if site is None:
+                raise AssertionError("lower: bare rethrow 不在 handler 内（sema 应已拒绝）")
+            obj, ti, sz = f"__ex_h{site}_obj", f"__ex_h{site}_ti", f"__ex_h{site}_sz"
+            commit = (f"if ({sz} > 0) {{ __throw_obj((void *){obj}, {sz}, {ti}); }} "
+                      f"else {{ __throw({obj}, {ti}); }}")
+            return eh_group(scope, _eh_guard(commit))
+        pre, te = eh_eval(s.expr, scope)
+        if s.expr.ty.kind == "class":
+            cf = flat(s.throw_cls)
+            commit = f"__throw_obj(&({te}), sizeof(struct {cf}), {cf}_tiid);"
+        else:
+            commit = f"__throw({te}, {2 if s.expr.ty.kind == 'char' else 1});"
+        return eh_group(scope, " ".join(pre + [_eh_guard(commit)]))
+
+    if isinstance(s, DeleteStmt):
+        if _eh_has_call(s.expr):
+            pre, te = eh_eval(s.expr, scope)
+            return eh_group(scope, " ".join(pre + [_eh_guard(_eh_delete_text(s, te))]))
+        if g:
+            return _eh_guard(_eh_delete_text(s, expr(s.expr, {"value"}, scope)))
+        return None
+
+    if isinstance(s, Return):
+        e = s.expr
+        meth = scope.get("__method__")
+        if e is None:
+            return _eh_guard(f"{live_dtors(scope)}return;") if g else None
+        if not _eh_has_call(e):
+            return _eh_guard(ret_stmt(s, scope)) if g else None
+        pre, te = eh_eval(e, scope)
+        if meth is not None and meth.ret.kind == "ref":
+            rexpr = expr(e, {"ref"}, scope) if e.ty.kind == "ref" else f"&({te})"
+            rty = render_ret(meth.ret)
+        else:
+            rexpr = te
+            rty = "int" if meth is None else render_ret(meth.ret)
+        RET_SEQ[0] += 1
+        tmp = f"__ret_tmp_{RET_SEQ[0]}"
+        EH_DECLS[0].append(f"{rty} {tmp};")
+        dt = live_dtors(scope)
+        return eh_group(scope, " ".join(
+            pre + [_eh_guard(f"{tmp} = {rexpr};"), _eh_guard(f"{dt}return {tmp};")]))
+
+    if isinstance(s, If):
+        els = (f" else {body_scope(s.els, scope, is_const)}" if s.els else "")
+        if _eh_has_call(s.cond):
+            pre, tc = eh_eval(s.cond, scope)
+            c = _eh_cond()
+            head = " ".join(pre + [_eh_guard(f"{c} = ({tc} != 0);")])
+            decls = _eh_take()
+            inner = (head + eh_ckpt(scope) + " "
+                     + _eh_guard(f"if ({c}) {body_scope(s.then, scope, is_const)}{els}"))
+            return eh_block(decls, inner)
+        return None                 # 条件无调用：分支语句各自守卫
+
+    if isinstance(s, While):
+        lsc = dict(scope)           # 循环体作用域=break/continue 边界
+        b = len(scope.get("__chain__", [])) + 1
+        lsc["__breaks__"] = scope.get("__breaks__", []) + [b]
+        lsc["__conts__"] = scope.get("__conts__", []) + [b]
+        if _eh_has_call(s.cond):
+            pre, tc = eh_eval(s.cond, scope)
+            c = _eh_cond()
+            head = " ".join(pre + [_eh_guard(f"{c} = ({tc} != 0);")]) + eh_ckpt(scope)
+            body = body_scope(s.body, lsc, is_const)
+            brk = f"if (!{c} || __ex_active) break;" if g else f"if (!{c}) break;"
+            return eh_block(_eh_take(), f"while (1) {{ {head} {brk} {body} }}")
+        if g:
+            body = body_scope(s.body, lsc, is_const)
+            return f"while (({expr(s.cond, {'value'}, lsc)}) && !__ex_active) {body}"
+        return None
+
+    if isinstance(s, For):
+        fsc = child_scope(scope)    # init 作用域：break 边界
+        fb = len(scope.get("__chain__", [])) + 1
+        fsc["__breaks__"] = scope.get("__breaks__", []) + [fb]
+        fsc["__conts__"] = scope.get("__conts__", []) + [fb + 1]   # 体作用域
+        init = s.init
+        init_simple = (init is None or (isinstance(init, VarDecl)
+                      and (init.init is None or (not _eh_has_call(init.init)
+                                                 and not _eh_has_effect(init.init)))
+                      and not getattr(init, "hoists", None)))
+        need = ((not init_simple) or _eh_has_call(s.cond) or _eh_has_call(s.step)
+                or (g and _eh_has_effect(s.step)))
+        if not need:
+            if not g:
+                return None
+            body = body_scope(s.body, fsc, is_const)
+            init_c = stmt(init, fsc, is_const)[:-1] if init else ""
+            cond = expr(s.cond, {"value"}, fsc) if s.cond else "1"
+            step = expr(s.step, {"value"}, fsc) if s.step else ""
+            fbody = f"for ({init_c}; ({cond} && !__ex_active); {step}) {body}"
+            dt = scope_dtors(fsc)
+            return ("{ " + fbody + " " + dt + "}") if dt else fbody
+        # 规范形：step 置于循环顶（首轮跳过）——continue 仍先 step 再判条件；
+        # 条件/步长各自守卫求值，函数级接检查点
+        init_txt = stmt(init, fsc, is_const) if init is not None else ""
+        cond_txt = ""
+        if s.cond is not None:
+            if _eh_has_call(s.cond):
+                pre, tc = eh_eval(s.cond, fsc)
+                c = _eh_cond()
+                brk = f"if (!{c} || __ex_active) break;" if g else f"if (!{c}) break;"
+                cond_txt = (" ".join(pre + [_eh_guard(f"{c} = ({tc} != 0);")])
+                            + eh_ckpt(scope) + " " + brk)
+            else:
+                cc = expr(s.cond, {"value"}, fsc)
+                cond_txt = (f"if (!({cc}) || __ex_active) break;" if g
+                            else f"if (!({cc})) break;")
+        step_txt = ""
+        if s.step is not None:
+            pre_s, st = _eh_effect_stmt(s.step, fsc)
+            step_txt = " ".join(pre_s + [_eh_guard(st)]) + eh_ckpt(scope)
+        EH_SEQ[0] += 1
+        go = f"__eh_go{EH_SEQ[0]}"     # 首轮标志：continue 仍先执行 step
+        decls = _eh_take()
+        body = body_scope(s.body, fsc, is_const)
+        dt = scope_dtors(fsc)
+        loop = eh_block(decls, f"int {go} = 1; while (1) {{ if (!{go}) {{ {step_txt} }} "
+                                 f"{go} = 0; {cond_txt} {body} }}")
+        return "{ " + init_txt + " " + loop + " " + dt + " }"
+
+    if isinstance(s, Switch):
+        if _eh_has_call(s.expr):
+            pre, te = eh_eval(s.expr, scope)
+            c = _eh_cond()
+            head = " ".join(pre + [_eh_guard(f"{c} = ({te});")]) + eh_ckpt(scope) + " "
+            decls = _eh_take()
+            return eh_block(decls, head + _eh_guard(_eh_switch_text(s, scope, is_const, c)))
+        return _eh_guard(_eh_switch_text(s, scope, is_const, None)) if g else None
+
+    if isinstance(s, Break):
+        return _eh_guard(exit_dtors(scope, "__breaks__") + "break;") if g else None
+    if isinstance(s, Continue):
+        return _eh_guard(exit_dtors(scope, "__conts__") + "continue;") if g else None
+    if isinstance(s, Try):
+        return eh_try(s, scope, is_const)
+    return None
+
+
+def eh_hoist_pre(s, scope):
+    """EH 模式的物化临时量（sema hoists）：每项=声明 + 守卫下求值；实参里的
+    调用先入临时量。非 EH 模式仍走 hoist_pre（文本不变）。"""
+    hs = getattr(s, "hoists", None)
+    if not hs:
+        return ""
+    out = []
+    for (tn, e) in hs:
+        ety = getattr(e, "ty", None)
+        if ety is not None and ety.kind == "class":
+            ctor = isinstance(e, FreeCall) and isinstance(e.sig, CtorDecl)
+            cf = flat(e.name if ctor else type_name(ety))
+            pre = []
+            if ctor:                # 显式构造临时：栈物化+ctor
+                for a in e.args:
+                    if _eh_has_call(a):
+                        pre += eh_eval(a, scope)[0]
+                args = ", ".join(expr(a, {"value"}, scope) for a in e.args)
+                commit = f"{_ctor_fname(e.name, e.sig)}(&{tn}{', ' + args if args else ''});"
+            else:                   # 调用结果对象：栈临时+结构体赋值
+                pre, te = eh_eval(e, scope)
+                commit = f"{tn} = {te};"
+            out.append(f"struct {cf} {tn}; " + eh_group(
+                scope, " ".join(pre + [_eh_guard(commit)])))
+        elif isinstance(e, New):
+            cf = flat(e.cls)
+            pre = []
+            for a in e.args:
+                if _eh_has_call(a):
+                    pre += eh_eval(a, scope)[0]
+            args = ", ".join(expr(a, {"value"}, scope) for a in e.args)
+            parts = (pre + [_eh_guard(f"{tn} = {_alloc_expr(cf, CLASSES_META[0])};")])
+            if getattr(e, "sig", None) is not None:
+                parts.append(_eh_guard(
+                    f"{_ctor_fname(e.cls, e.sig)}({tn}{', ' + args if args else ''});"))
+                parts.append(_new_cleanup(e.cls, tn))
+            out.append(f"struct {cf} *{tn}; " + eh_group(scope, " ".join(parts)))
+        elif ety is not None and ety.kind == "ptr":
+            rf = flat(type_name(ety.pointee))    # vtbl 指针提升（虚分派拆链）
+            pre, te = eh_eval(e, scope)
+            out.append(f"struct {rf}_v *{tn}; " + eh_group(
+                scope, " ".join(pre + [_eh_guard(f"{tn} = {te};")])))
+        elif has_call(e):
+            pre, te = eh_eval(e, scope)
+            out.append(f"int {tn}; " + eh_group(
+                scope, " ".join(pre + [_eh_guard(f"{tn} = {te};")])))
+        else:
+            out.append(f"const int {tn} = {expr(e, {'value'}, scope)};")
+    return " ".join(out) + " "
 
 
 # 0.1.20 根修：RAII 对象的**存储声明**提升到函数前导。当前 dtor 语义是
@@ -263,63 +983,75 @@ RAII_SEQ = [0]
 
 
 def collect_ctor_vars(ss):
-    """按源码顺序收集 CtorStmt 的 (变量, 类键)，用于函数前导存储声明。
+    """按源码顺序收集 CtorStmt 的 (变量, 类键, 构造标志名|None)，用于函数前导存储声明。
 
-    不依赖 fn_dtors 链的顺序/main 属性缺失；遍历语句结构本身。"""
+    不依赖 fn_dtors 链的顺序/main 属性缺失；遍历语句结构本身。
+    2026-12-05：try 体/臂体内（守卫区）的对象返回构造标志名——异常路径下
+    析构序列按标志跳过未构造完成的对象；函数级用静态序，标志为 None。"""
     out = []
     RAII_SEQ[0] = 0
+    RAII_FLAG.clear()
 
-    def walk(x):
+    def walk(x, intry):
         if x is None:
             return
         if isinstance(x, list):
             for y in x:
-                walk(y)
+                walk(y, intry)
             return
         if isinstance(x, CtorStmt):
             RAII_SEQ[0] += 1
             st = f"__raii_{RAII_SEQ[0]}_{x.var}"
             RAII_STORE[id(x)] = st
-            out.append((st, x.cls))
+            RAII_FLAG[id(x)] = f"__raiiok_{RAII_SEQ[0]}_{x.var}" if intry else None
+            out.append((st, x.cls, RAII_FLAG[id(x)]))
             for a in x.args:
-                walk(getattr(a, "hoists", None))
+                walk(getattr(a, "hoists", None), intry)
             return
         if isinstance(x, BlockStmt):
-            walk(x.stmts)
+            walk(x.stmts, intry)
             return
         if isinstance(x, If):
-            walk(x.then)
-            walk(x.els)
+            walk(x.then, intry)
+            walk(x.els, intry)
             return
         if isinstance(x, While):
-            walk(x.body)
+            walk(x.body, intry)
             return
         if isinstance(x, For):
-            walk(x.init)
-            walk(x.body)
+            walk(x.init, intry)
+            walk(x.body, intry)
             return
         if isinstance(x, Try):
-            walk(x.try_body)
+            walk(x.try_body, True)
             for (_cty, _cvar, cbody) in x.catches:
-                walk(cbody)
+                walk(cbody, True)
             return
         if isinstance(x, Switch):
             for arm in x.arms:
-                walk(arm.stmts)
+                walk(arm.stmts, intry)
             return
 
-    walk(ss)
+    walk(ss, False)
     return out
 
 
 def ctor_prelude(dtors):
     """返回函数前导声明串；RAII 存储名已由 collect_ctor_vars 唯一化，
-    同名对象在不同作用域可共存（0.1.34）。"""
+    同名对象在不同作用域可共存（0.1.34）。带构造标志的对象追加 `int 标志;`。"""
     items = {}
-    for (v, ck) in (dtors or []):
-        items[v] = ck
+    for it in (dtors or []):
+        items[it[0]] = (it[1], it[2] if len(it) > 2 else None)
     HOISTED_CTORS[0] = frozenset(items)
-    return [f"struct {flat(ck)} {v};" for (v, ck) in sorted(items.items())]
+    out = []
+    for v in sorted(items):
+        ck, flag = items[v]
+        out.append(f"struct {flat(ck)} {v};")
+        if flag:
+            # 标志须初始化（test79 宿主实证）：构造抛出时标志从未被赋值，未初始化
+            # 栈内存非 0 → 对半构造对象调用析构。VM 上恰为 0 只是碰巧。
+            out.append(f"int {flag} = 0;")
+    return out
 
 
 def body_with_prelude(ss, scope, is_const, dtors=None):
@@ -339,35 +1071,6 @@ def ends_with_return(ss):
     return False
 
 
-def aug_try_body(body):
-    """try 体循环条件增补：cond && !__ex_active（中段 throw 退出循环）。
-    不下探嵌套 Try（其体由自身机制守卫）。AST 级原位修改——sema 已完成。"""
-    for s in body:
-        _aug_stmt(s)
-
-
-def _aug_stmt(s):
-    if isinstance(s, While):
-        s.cond = Bin("&&", s.cond, Un("!", Id("__ex_active")))
-        _aug_stmt(s.body)
-    elif isinstance(s, For):
-        if s.cond is not None:
-            s.cond = Bin("&&", s.cond, Un("!", Id("__ex_active")))
-        if s.body is not None:
-            _aug_stmt(s.body)
-    elif isinstance(s, If):
-        _aug_stmt(s.then)
-        if s.els is not None:
-            _aug_stmt(s.els)
-    elif isinstance(s, Switch):             # 2026-12-05：switch 臂内循环同样增补
-        for arm in s.arms:
-            for x in arm.stmts:
-                _aug_stmt(x)
-    elif isinstance(s, BlockStmt):
-        for x in s.stmts:
-            _aug_stmt(x)
-
-
 def _ctor_is_copy(ctor, cname):
     """拷贝 ctor 判定（lower 侧镜像 sema._is_copy_ctor）。"""
     if len(ctor.params) != 1:
@@ -382,8 +1085,9 @@ def ctor_protos(cd):
     out = []
     cname = flat(getattr(cd, "key", cd.name))
     for ctor in cd.ctors:
-        cfname = (f"{cname}_ctor_copy" if _ctor_is_copy(ctor, cname)
-                  else f"{cname}_ctor")
+        if getattr(ctor, "deleted", False):
+            continue                         # 删除的隐式默认 ctor：不发射（使用处 E0）
+        cfname = _ctor_fname(getattr(cd, "key", cd.name), ctor)
         params = [f"struct {cname} *this_"]
         for (pty, pn) in ctor.params:
             params.append(decl_param(pty, pn))
@@ -391,21 +1095,82 @@ def ctor_protos(cd):
     return out
 
 
+def _has_dtor(key):
+    """类析构非平凡（用户声明，或 sema 为「子对象需析构」合成的空体析构）。"""
+    info = CLASSES_META[0].get(key) if CLASSES_META[0] else None
+    return info is not None and info.dtor is not None
+
+
+def _sub_objs(cd):
+    """子对象表（sema._sub_keys 的 lower 镜像，两处须同步）：基类声明序，其后类
+    类型成员声明序。条目 (接收者文本, 类键)。构造按此序、析构/展开整体逆序。"""
+    bkey = getattr(cd, "base_key", None) or cd.base
+    bkeys = getattr(cd, "bases_keys", None) or             ([bkey] if bkey else [])
+    out = []
+    for i, bk in enumerate(bkeys):
+        out.append((f"(struct {flat(bk)} *)this_" if i == 0
+                    else f"&this_->__base{i}", bk))
+    for (mn, mt) in cd.members:
+        if mt.kind == "class":
+            out.append((f"&this_->{mn}", mt.name))
+    return out
+
+
+def _sub_recv(kind, name, idx):
+    """子对象接收者文本：基类位 0=cast this_（零调整），位 i>0=&this_->__base{i}；
+    成员=&this_->m。"""
+    if kind == "base":
+        return (f"(struct {flat(name)} *)this_" if idx == 0
+                else f"&this_->__base{idx}")
+    return f"&this_->{name}"
+
+
+def _init_stair(staged):
+    """构造异常展开的逆序台阶（2026-12-05 契约）。__init_stage 记录已构造完成
+    的非平凡子对象数（按构造序编号 1..S）；任一检查点按台阶逆序析构已完成
+    部分后返回——基类 k 抛出=只析构基类 k-1..0；成员 j 的实参/构造抛出=成员
+    j-1..0 后全部基类；构造体抛出=全部成员后全部基类（不执行 ~T() 体）。
+    与零 goto 检查点展开同构；运行期计数为成员数组（元素完成数非静态）预留。"""
+    return "".join(f"if (__init_stage >= {n}) {{ {flat(k)}_dtor({_sub_recv(kind, name, idx)}); }} "
+                   for (n, kind, name, k, idx) in reversed(staged))
+
+
+def _init_step_text(call, args, scope, stage, stair):
+    """一条初始化步骤的降级文本。非 EH=直接执行；EH=实参先求入临时量（可抛
+    调用各自守卫）→ 守卫下构造/赋值 → 非平凡子对象完成则进度 +1（独立守卫：
+    构造自身抛出时不计完成）→ 检查点（展开已完成子对象并返回）。"""
+    if not EH_FLAG[0]:
+        return call(", ".join(expr(a, {"value"}, scope) for a in args))
+    pre = []
+    for a in args:
+        if _eh_has_call(a):
+            pre += eh_eval(a, scope)[0]
+    rargs = ", ".join(expr(a, {"value"}, scope) for a in args)
+    parts = pre + [_eh_guard(call(rargs))]
+    if stage is not None:
+        parts.append(_eh_guard("__init_stage = __init_stage + 1;"))
+    parts.append(f"if (__ex_active) {{ {stair}return; }}")
+    return " ".join(parts)
+
+
 def lower_ctors(cd, classes_meta=None):
     out = []
     cname = flat(getattr(cd, "key", cd.name))
     bkey = getattr(cd, "base_key", None) or cd.base
+    bkeys = getattr(cd, "bases_keys", None) or             ([bkey] if bkey else [])
     for ctor in cd.ctors:
         if ctor.body is None:
             continue                         # 声明（体=外联定义并入实例）
-        cfname = (f"{cname}_ctor_copy" if _ctor_is_copy(ctor, cname)
-                  else f"{cname}_ctor")
+        if getattr(ctor, "deleted", False):
+            continue                         # 删除的隐式默认 ctor：不发射（使用处 E0）
+        cfname = _ctor_fname(getattr(cd, "key", cd.name), ctor)
         params = [f"struct {cname} *this_"]
         for (pty, pn) in ctor.params:
             params.append(decl_param(pty, pn))
         scope = {pn: obj_param_as_ref(pty) for (pty, pn) in ctor.params}
         scope["__cls__"] = getattr(cd, "key", cd.name)
         scope["__const__"] = False
+        scope["__ret_void__"] = True      # ctor=void：上浮检查点 `return;`（宿主 C 拒绝 void 返回值）
         scope["__dtors__"], scope["__chain__"] = [], []
         body = []
         vset = []
@@ -460,25 +1225,60 @@ def lower_ctors(cd, classes_meta=None):
                 if m is None:
                     continue
                 vset.append(f"{cname}_vt.{slot} = {m.mname};")
-        bkeys = getattr(cd, "bases_keys", None) or             ([bkey] if bkey else [])
-        for (tgt, args) in ctor.inits:
-            rargs = ", ".join(expr(a, {"value"}, scope) for a in args)
-            if tgt in bkeys:
-                i = bkeys.index(tgt)      # 0.0.43 多基类 init
-                bk = bkeys[i]
-                recv = f"(struct {flat(bk)} *)this_" if i == 0                     else f"&this_->__base{i}"
-                body.append(f"{flat(bk)}_ctor({recv}, {rargs});")
-            else:
-                body.append(f"this_->{tgt} = {rargs};")
+        # ---- 子对象构造（2026-12-05 子对象模型）----
+        # 消费 sema 的规范化初始化清单（基类声明序 → 成员声明序 → 构造体），
+        # lower 不重排、不解析 ctor。
+        plan = getattr(ctor, "init_plan", None) or []
+        staged = []                       # 非平凡子对象 (进度号, kind, 名称, 类键, 基类序号)，构造序
+        for (kind, name, k, _args, idx, _sig) in plan:
+            if kind != "scalar" and _has_dtor(k):
+                staged.append((len(staged) + 1, kind, name, k, idx))
+        stair = _init_stair(staged)
+        saved = (EH_SUBS[0], EH_DECLS[0])
+        EH_SUBS[0], EH_DECLS[0] = {}, []
+        try:
+            sub_txt = []
+            n_stg = 0
+            for (kind, name, k, args, idx, sig) in plan:
+                if kind == "scalar":
+                    sub_txt.append(_init_step_text(
+                        lambda rargs, _m=name: f"this_->{_m} = {rargs};",
+                        args, scope, None, stair))
+                    continue
+                stage = None
+                if _has_dtor(k):
+                    n_stg += 1
+                    stage = n_stg
+                sub_txt.append(_init_step_text(
+                    lambda rargs, _r=_sub_recv(kind, name, idx), _k=k, _s=sig:
+                    f"{_ctor_fname(_k, _s)}({_r}{', ' + rargs if rargs else ''});",
+                    args, scope, stage, stair))
+            tmps = _eh_take()
+        finally:
+            EH_SUBS[0], EH_DECLS[0] = saved
         pre = ctor_prelude(collect_ctor_vars(ctor.body))
         ustmts = stmts(ctor.body, scope, False)
         dt = scope_dtors(scope)
         if dt:
             ustmts = ustmts + [dt]
-        body = pre + body + vset + ustmts  # 序：存储前导 → base/member init → vtbl → 用户体
-        out.append(f"void {cfname}({', '.join(params)}) "
-                   f"{{ {' '.join(body)} }}" if body else
-                   f"void {cfname}({', '.join(params)}) {{ }}")
+        if EH_FLAG[0] and staged:
+            # 有非平凡子对象：进度计数 + 用户体单独成函数。体内 return 即正常
+            # 完成；体抛出（体内检查点已析构局部对象并返回）→ 台阶展开全部
+            # 已完成子对象后返回（不执行 ~T() 体：完整对象尚未构造完成）。
+            bargs = ", ".join(["this_"] + [pn for (_p, pn) in ctor.params])
+            out.append(f"void {cfname}_body({', '.join(params)}) "
+                       f"{{ {' '.join(pre + vset + ustmts)} }}"
+                       if (pre + vset + ustmts) else
+                       f"void {cfname}_body({', '.join(params)}) {{ }}")
+            tail = (" ".join(sub_txt) + f" {cfname}_body({bargs}); "
+                    f"if (__ex_active) {{ {stair}return; }}")
+            out.append(f"void {cfname}({', '.join(params)}) "
+                       f"{{ {' '.join(['int __init_stage = 0;'] + tmps + [tail])} }}")
+        else:
+            body = pre + tmps + sub_txt + vset + ustmts   # 序：存储前导 → 子对象 → vtbl → 用户体
+            out.append(f"void {cfname}({', '.join(params)}) "
+                       f"{{ {' '.join(body)} }}" if body else
+                       f"void {cfname}({', '.join(params)}) {{ }}")
     return out
 
 
@@ -502,7 +1302,6 @@ def lower_free_func(f):
     return [f"{sig} {{ {' '.join(body)} }}" if body else f"{sig} {{ }}"]
 
 
-TRYD = [0]                 # try 嵌套深度（0.0.36 函数级上浮守卫）
 CM_HELPERS = [None]        # [(hname, [ti_global…])]（0.0.38 类 catch 匹配）
 DC_HELPERS = [None]        # [(hname, target_flat, [acceptable_flat…])]
 DC_SEQ = [0]
@@ -638,15 +1437,35 @@ def find_slot_impl(cd, info, slot, classes_meta):
 def lower_dtor(cd, dt):
     cname = flat(getattr(cd, "key", cd.name))
     scope = {"__cls__": getattr(cd, "key", cd.name), "__const__": False,
-             "__method__": None, "__dtors__": [], "__chain__": []}
+             "__method__": None, "__dtors__": [], "__chain__": [],
+             "__ret_void__": True}
     pre = ctor_prelude(collect_ctor_vars(dt.body))
     body = pre + stmts(dt.body, scope, False)
     dtx = scope_dtors(scope)
     if dtx:
         body = body + [dtx]
-    return [f"void {cname}_dtor(struct {cname} *this_) "
-            f"{{ {' '.join(body)} }}" if body else
-            f"void {cname}_dtor(struct {cname} *this_) {{ }}"]
+    # 2026-12-05 子对象模型：用户体之后逆序析构类类型成员与基类。有子对象析构
+    # 时用户体单独成函数——体内 return（含循环/switch 内）照常回到这里执行子
+    # 对象析构（C++ 法）。
+    sdts = "".join(f"{flat(sk)}_dtor({dr}); "
+                   for (dr, sk) in reversed(_sub_objs(cd)) if _has_dtor(sk))
+    head = f"void {cname}_dtor(struct {cname} *this_) "
+    btxt = f"void {cname}_dtor_body(struct {cname} *this_) {{ {' '.join(body)} }}" \
+        if body else f"void {cname}_dtor_body(struct {cname} *this_) {{ }}"
+    if EH_FLAG[0]:
+        # 析构在展开期必须无条件运行（[class.dtor]；test78 实证：体内含调用的
+        # 析构被入口守卫整体跳过）。包装器=唯一出口：入口暂存在飞状态并清零，
+        # 体按"无异常"执行；异常逃逸出析构体 = terminate（clang 实测：有无外层
+        # 在飞异常皆然，体内自行捕获不算）；恢复在飞状态后逆序析构子对象。
+        # EH TU 内恒用分离形态。
+        return [btxt, head + "{ int __nw = __ex_active; __ex_active = 0; "
+                f"{cname}_dtor_body(this_); "
+                "if (__ex_active) { exit(134); } "
+                "__ex_active = __nw; "
+                f"{sdts}}}"]
+    if sdts:
+        return [btxt, head + f"{{ {cname}_dtor_body(this_); {sdts}}}"]
+    return [head + f"{{ {' '.join(body)} }}" if body else head + "{ }"]
 
 
 # ============ 方法 ============
@@ -729,10 +1548,23 @@ def child_scope(scope):
     return c
 
 
+def _dtor_seq(objs):
+    """逆序析构调用串。条目 (存储名, 类键[, 构造标志名])：带标志=条件析构并清零
+    （守卫区内对象可能因异常而未构造完成）。"""
+    out = ""
+    for item in reversed(objs):
+        v, ck = item[0], item[1]
+        flag = item[2] if len(item) > 2 else None
+        if flag:
+            out += f"if ({flag}) {{ {flat(ck)}_dtor(&{v}); {flag} = 0; }} "
+        else:
+            out += f"{flat(ck)}_dtor(&{v}); "
+    return out
+
+
 def scope_dtors(scope):
     """当前作用域退出时逆序析构（函数级帧尾/块尾共用）。"""
-    return "".join(f"{flat(ck)}_dtor(&{v}); "
-                   for (v, ck) in reversed(scope.get("__dtors__", [])))
+    return _dtor_seq(scope.get("__dtors__", []))
 
 
 def live_dtors(scope):
@@ -740,8 +1572,7 @@ def live_dtors(scope):
     objs = []
     for sc in scope.get("__chain__", []) + [scope]:
         objs.extend(sc.get("__dtors__", []))
-    return "".join(f"{flat(ck)}_dtor(&{v}); "
-                   for (v, ck) in reversed(objs))
+    return _dtor_seq(objs)
 
 
 def exit_dtors(scope, key):
@@ -755,7 +1586,7 @@ def exit_dtors(scope, key):
     objs = []
     for sc in chain[idxs[-1]:]:
         objs.extend(sc.get("__dtors__", []))
-    return "".join(f"{flat(ck)}_dtor(&{v}); " for (v, ck) in reversed(objs))
+    return _dtor_seq(objs)
 
 
 def body_scope(s, scope, is_const):
@@ -774,8 +1605,20 @@ def body_scope(s, scope, is_const):
 
 
 def stmt(s, scope, is_const):
-    pre = hoist_pre(s, scope)
-    return pre + _stmt(s, scope, is_const)
+    if not EH_FLAG[0]:
+        pre = hoist_pre(s, scope)
+        return pre + _stmt(s, scope, is_const)
+    saved = (EH_SUBS[0], EH_DECLS[0])
+    EH_SUBS[0], EH_DECLS[0] = {}, []
+    try:
+        pre = eh_hoist_pre(s, scope)
+        t = eh_stmt(s, scope, is_const)
+        if t is None:
+            t = _stmt(s, scope, is_const)
+        assert not EH_DECLS[0], "lower: EH 临时量声明泄漏"
+        return pre + t
+    finally:
+        EH_SUBS[0], EH_DECLS[0] = saved
 
 
 def hoist_pre(s, scope):
@@ -791,7 +1634,7 @@ def hoist_pre(s, scope):
                 # 0.0.17 显式构造临时：栈物化+ctor（无结构体赋值依赖）
                 cf = flat(e.name)
                 args = ", ".join(expr(a, {"value"}, scope) for a in e.args)
-                parts.append(f"struct {cf} {tn}; {cf}_ctor(&{tn}, {args});")
+                parts.append(f"struct {cf} {tn}; {_ctor_fname(e.name, e.sig)}(&{tn}, {args});")
             else:
                 # 0.0.18 调用结果对象：栈临时+结构体赋值（p18c=12 证可用）
                 cf = flat(type_name(e.ty))
@@ -801,7 +1644,7 @@ def hoist_pre(s, scope):
             # 0.0.15：new X(args) → 分配 + ctor（0.0.30：类专属分配器接管）
             cf = flat(e.cls)
             args = ", ".join(expr(a, {"value"}, scope) for a in e.args)
-            ctor = f" {cf}_ctor({tn}{', ' + args if args else ''});" \
+            ctor = f" {_ctor_fname(e.cls, e.sig)}({tn}{', ' + args if args else ''});" \
                 if getattr(e, "sig", None) is not None else ""
             parts.append(f"struct {cf} *{tn} = "
                          f"{_alloc_expr(cf, CLASSES_META[0])};{ctor}")
@@ -826,12 +1669,14 @@ def _stmt(s, scope, is_const):
             # 零拷贝 elision：直接构造（C++ 法）
             args = ", ".join(expr(a, {"value"}, scope) for a in s.init.args)
             scope[s.var] = s.ty
-            return f"struct {cf} {s.var}; {cf}_ctor(&{s.var}, {args});"
+            _copyinit_reg(s, scope)
+            return f"struct {cf} {s.var}; {_ctor_fname(s.cls, s.init.sig)}(&{s.var}, {args});"
         rhs = expr(s.init, {"value"}, scope)
         scope[s.var] = s.ty              # 局部类型入 scope
+        _copyinit_reg(s, scope)
         if getattr(s, "conv", None) is not None:
             # 0.0.30 隐式转换（单参非 explicit ctor）
-            return f"struct {cf} {s.var}; {cf}_ctor(&{s.var}, {rhs});"
+            return f"struct {cf} {s.var}; {_ctor_fname(s.cls, s.conv)}(&{s.var}, {rhs});"
         if s.user_copy:
             return f"struct {cf} {s.var}; {cf}_ctor_copy(&{s.var}, &({rhs}));"
         return f"struct {cf} {s.var}; {s.var} = {rhs};"   # 隐式=两步结构体赋值
@@ -839,8 +1684,8 @@ def _stmt(s, scope, is_const):
         scope[s.name] = s.ty             # 局部类型入 scope（ptr/ref 通道）
         if isinstance(s.ty, TRef):
             # 引用局部 = 指针绑定；右值初始化已被物化（init 是 Id(temp)）
-            pt = type_name(s.ty.pointee)
-            c = "const " if s.ty.pointee.is_const else ""
+            pt = type_c(s.ty.pointee)      # 类类型=struct 前缀（2026-12-05：type_name 丢前缀致成员访问失败）
+            c = ""
             ie = s.init
             if ie is not None and ie.ty.kind == "ref":
                 rhs = expr(ie, {"ref"}, scope)          # 引用转发指针本体
@@ -856,16 +1701,14 @@ def _stmt(s, scope, is_const):
             # Box* p = new Box(args);（§四 规划行：malloc 单声明 + ctor 后句）
             cf = flat(s.init.cls)
             args = ", ".join(expr(a, {"value"}, scope) for a in s.init.args)
-            ctor = f" {cf}_ctor({s.name}{', ' + args if args else ''});" \
+            ctor = f" {_ctor_fname(s.init.cls, s.init.sig)}({s.name}{', ' + args if args else ''});" \
                 if getattr(s.init, "sig", None) is not None else ""
             return (f"struct {cf} *{s.name} = "
                     f"{_alloc_expr(cf, CLASSES_META[0])};{ctor}")
         if s.init is not None:
             c = expr(s.init, {"value"}, scope)
             if has_call(s.init):
-                cp = f" if (__ex_active) {{ {_eh_ret(scope)} }}" \
-                    if EH_FLAG[0] and not scope.get("__eh_suppress__") else ""
-                return f"{cpre}{base} {s.name}; {s.name} = {c};{cp}"
+                return f"{cpre}{base} {s.name}; {s.name} = {c};"   # 含调用：EH 模式走 eh_stmt
             return f"{cpre}{base} {s.name} = {c};"
         return f"{cpre}{base} {s.name};"
     if isinstance(s, CtorStmt):
@@ -873,121 +1716,18 @@ def _stmt(s, scope, is_const):
         store = RAII_STORE.get(id(s), s.var)
         scope.setdefault("__store__", {})[s.var] = store
         args = ", ".join(expr(a, {"value"}, scope) for a in s.args)
-        call = f"{cf}_ctor(&{store}{', ' + args if args else ''});"
+        call = f"{_ctor_fname(s.cls, s.sig)}(&{store}{', ' + args if args else ''});"
         info = CLASSES_META[0].get(s.cls) if CLASSES_META[0] else None
         if info is not None and info.dtor:
             scope.setdefault("__dtors__", []).append((store, s.cls))
-        eh_cp = (f" if (__ex_active) {{ {_eh_ret(scope)} }}"
-                 if TRYD[0] == 0 and EH_FLAG[0]
-                 and not scope.get("__eh_suppress__") else "")
         if store in HOISTED_CTORS[0]:
-            return f"{call}{eh_cp}"
-        return f"struct {cf} {store}; {call}{eh_cp}"
+            return call
+        return f"struct {cf} {store}; {call}"
     if isinstance(s, Throw):
-        if s.expr is None:
-            # 0.0.36 bare rethrow：rth 标记——arm 清位跳过，active 保持，
-            # 同帧外层 catch 接续（无 goto 的结构化等价）
-            return "__ex_rth = 1;"
-        if s.expr.ty.kind == "class":
-            # 0.0.38 类对象抛出：拷入 __ex_buf + tiid 值（零指针转换）
-            cf = flat(s.throw_cls)
-            ti_expr = f"{cf}_tiid"
-            if TRYD[0] > 0:
-                nw = " __ex_new = 1;" if scope.get("__eh_suppress__") else ""
-                return (f"__throw_obj(&({expr(s.expr, {'value'}, scope)}), "
-                        f"sizeof(struct {cf}), {ti_expr});{nw}")
-            retz = "return;" if scope.get("__ret_void__") else "return 0;"
-            return (f"__throw_obj(&({expr(s.expr, {'value'}, scope)}), "
-                    f"sizeof(struct {cf}), {ti_expr}); {retz}"
-                    f"  /* throw 即返——本帧展开起点 */")
-        ti = 2 if s.expr.ty.kind == "char" else 1
-        if TRYD[0] > 0:
-            # 同帧 try 体内：设异常即 fall-through——守卫跳过后续语句，
-            # try 尾 catch 检查接住（0.0.37：无 goto 的结构化等价）
-            nw = " __ex_new = 1;" if scope.get("__eh_suppress__") else ""
-            return f"__throw({expr(s.expr, {'value'}, scope)}, {ti});{nw}"
-        retz = "return;" if scope.get("__ret_void__") else "return 0;"
-        return (f"__throw({expr(s.expr, {'value'}, scope)}, {ti}); {retz}"
-                f"  /* throw 即返——本帧展开起点 */")
+        raise AssertionError("lower: throw 只出现在 EH TU（由 eh_stmt 降级）")
     if isinstance(s, Try):
-        # 方案 C 检查点展开（docs/EXCEPTION-DESIGN.md）
-        aug_try_body(s.try_body)               # 循环条件增补
-        TRYD[0] += 1                           # 体期间：函数级上浮停用
-        tsc = child_scope(scope)
-        parts = []
-        for x in s.try_body:
-            if isinstance(x, VarDecl) and x.init is not None \
-                    and has_call(x.init):
-                # 声明提升（不守卫）+ 赋值守卫——decl/uses 作用域割裂防御
-                base = type_name(x.ty)
-                cpre = "const " if x.ty.is_const else ""
-                c = expr(x.init, {"value"}, tsc)
-                parts.append(f"{cpre}{base} {x.name};")
-                parts.append(f"if (!__ex_active) {{ {x.name} = {c}; }}")
-                continue
-            if isinstance(x, VarDecl):
-                parts.append(stmt(x, tsc, is_const))   # 纯声明不守卫
-                continue
-            parts.append(f"if (!__ex_active) {{ {stmt(x, tsc, is_const)} }}")
-        TRYD[0] -= 1                           # arms 属 try 语句层（else 深度判定）
-        arms = []
-        cm_needed = []
-        for (cty, cvar, cbody) in s.catches:
-            if cty is None:
-                # catch(...)：无条件匹配（if(1) 化——bare 块不可接 else）
-                csc = child_scope(scope)
-                csc["__eh_suppress__"] = True
-                body_c = " ".join(stmt(x, csc, is_const) for x in cbody)
-                tail = "" if ends_with_return(cbody) else (
-                    f"{scope_dtors(csc)} if (!__ex_rth && !__ex_new) "
-                    f"{{ __ex_active = 0; }} __ex_rth = 0; __ex_new = 0;")
-                arms.append(f"if (1) {{ {body_c} {tail} }}")
-                continue
-            if cty.kind == "ref":
-                # 0.0.38 类引用捕获：__cm_N 匹配（target∪descendants）+
-                # 形参 = (struct X *)__ex_obj（引用→指针，共享槽零调整）
-                cf = flat(cty.pointee.name)
-                DC_SEQ[0] += 1
-                hname = f"__cm_{DC_SEQ[0]}"
-                acc = [flat(cf) + "_tiid"]
-                meta = CLASSES_META[0]
-                for k in meta:
-                    if k != cf and _lower_is_ancestor(cf, k, meta):
-                        acc.append(flat(k) + "_tiid")
-                cm_needed.append((hname, acc))
-                csc = child_scope(scope)
-                csc["__eh_suppress__"] = True   # catch 体：上浮检查点停用
-                csc[cvar] = tref(cty.pointee)
-                cbody_c = " ".join(stmt(x, csc, is_const) for x in cbody)
-                tail = "" if ends_with_return(cbody) else (
-                    f"{scope_dtors(csc)} if (!__ex_rth && !__ex_new) "
-                    f"{{ __ex_active = 0; }} __ex_rth = 0; __ex_new = 0;")
-                arms.append(f"if ({hname}(__ex_ti)) {{ "
-                            f"struct {cf} *{cvar} = (struct {cf} *)__ex_obj; "
-                            f"{cbody_c} {tail} }}")
-                continue
-            ti = 2 if cty.kind == "char" else 1
-            csc = child_scope(scope)
-            csc["__eh_suppress__"] = True       # catch 体：上浮检查点停用
-            csc[cvar] = TInt() if cty.kind == "int" else TChar()
-            cbody_c = " ".join(stmt(x, csc, is_const) for x in cbody)
-            tail = "" if ends_with_return(cbody) else (
-                f"{scope_dtors(csc)} if (!__ex_rth && !__ex_new) "
-                f"{{ __ex_active = 0; }} __ex_rth = 0; __ex_new = 0;")
-            arms.append(f"if (__ex_ti == {ti}) {{ int {cvar} = __ex_obj; "
-                        f"{cbody_c} {tail} }}")
-        chain = " else ".join(arms)
-        if scope.get("__terminate__") and TRYD[0] == 0:
-            chain += " else { return 134; }"   # main 顶层未匹配 = terminate
-            #（TRYD>0=有外层 try：fall-through——外层 catch 接续）
-        if cm_needed:
-            CM_HELPERS[0] = (CM_HELPERS[0] or []) + cm_needed   # 0.0.38 flush
-        # 0.1.20 根修：try 体是 C++ 作用域，生成独立 C 块；不再把 try 体
-        # 声明平铺到函数级（同块重声明/跨块引用曾靠后端扁平模型容忍）。
-        tdt = scope_dtors(tsc)
-        body_block = ("{ " + " ".join(parts) + (" " + tdt if tdt else "") + " }") \
-            if parts else "{ }"
-        return body_block + f"if (__ex_active) {{ {chain} }}"
+        # 方案 C 检查点展开（2026-12-05 两段式重做，docs/EXCEPTION-DESIGN.md）
+        return eh_try(s, scope, is_const)
     if isinstance(s, DeleteStmt):
         c = expr(s.expr, {"value"}, scope)
         parts = []
@@ -1004,11 +1744,7 @@ def _stmt(s, scope, is_const):
         c = expr(s.expr, {"value"}, scope)
         if isinstance(s.expr, Assign) and getattr(s.expr, "call", None) is None:
             c = c[1:-1]                          # 语句位：去掉赋值的外层括号
-        c = f"{c};"
-        if has_call(s.expr) and TRYD[0] == 0 and EH_FLAG[0] \
-                and not scope.get("__eh_suppress__"):
-            c += f" if (__ex_active) {{ {_eh_ret(scope)} }}"   # 0.0.36 函数级上浮（EH 门控）
-        return c
+        return c + ";"
     if isinstance(s, Return):
         return ret_stmt(s, scope)
     if isinstance(s, If):
@@ -1039,22 +1775,7 @@ def _stmt(s, scope, is_const):
     if isinstance(s, Switch):
         # 2026-12-05：透传 C switch。每臂包 C 块（标签后不得直跟声明；
         # 块内 break 仍跳出 switch）。不自动 break——fallthrough 由源码决定。
-        ssc = dict(scope)
-        sb = len(scope.get("__chain__", [])) + 1
-        ssc["__breaks__"] = scope.get("__breaks__", []) + [sb]
-        parts = []
-        for arm in s.arms:
-            # 标签发折叠后的整数字面量：后端不必支持常量表达式（trirv_cc 的
-            # case 只认字面量，`case 1 + 2:` 曾在后端被拒；sema 已保证可折叠）
-            cv = None if arm.label is None else const_int(arm.label)
-            head = "default:" if arm.label is None else \
-                (f"case {cv}:" if cv is not None
-                 else f"case {expr(arm.label, {'value'}, scope)}:")
-            asc = child_scope(ssc)
-            inner = " ".join(stmt(x, asc, is_const) for x in arm.stmts)
-            parts.append(head + " { " + inner + " " + scope_dtors(asc) + "}")
-        return (f"switch ({expr(s.expr, {'value'}, scope)}) {{ "
-                + " ".join(parts) + " }")
+        return _eh_switch_text(s, scope, is_const, None)
     if isinstance(s, Break):
         return exit_dtors(scope, "__breaks__") + "break;"
     if isinstance(s, Continue):
@@ -1090,6 +1811,9 @@ def ret_stmt(s, scope):
 
 # ============ 表达式（ctx：value=读值 / ref=要指针本体） ============
 def expr(e, ctx, scope):
+    sub = EH_SUBS[0].get(id(e))
+    if sub is not None:                # 两段式：调用已求入临时量
+        return sub[0] if ("ref" in ctx or not sub[1]) else f"(*{sub[0]})"
     if isinstance(e, Num):
         return str(e.v)
     if isinstance(e, StrLit):
@@ -1114,12 +1838,22 @@ def expr(e, ctx, scope):
     if isinstance(e, Member):
         form = member_obj(e.obj, scope)
         owner = getattr(e, "owner", None)
-        if form == "this_" and owner not in (None, scope.get("__cls__")):
-            c = "const " if scope.get("__const__") else ""
-            form = f"({c}struct {owner} *)this_"   # this->跨类成员 cast 一致
+        is_ptr = form_is_ptr(form, e.obj, scope)
+        path = _member_base_path(e)             # 继承成员：对象 → 声明类子对象的槽位路径
+        if path:
+            if form == "this_" and all(i == 0 for i in path):
+                c = "const " if scope.get("__const__") else ""
+                form = f"({c}struct {owner} *)this_"   # this->跨类成员 cast 一致
+            elif is_ptr:
+                # 指针接收者：先走到子对象再取址单箭头（trirv_cc 不支持 ->x.y 混合链
+                # 作成员基表达式——(&m)->f 单箭头形态）
+                form = ("(&" + form + "->" + _base_hop(path[0])
+                        + "".join("." + _base_hop(i) for i in path[1:]) + ")")
+            else:
+                form = form + "".join("." + _base_hop(i) for i in path)
         if getattr(e, "ref_kind", None) == "static":
             return flat(getattr(e, "owner")) + "_" + e.name   # 静态成员=全局
-        sep = "->" if form_is_ptr(form, e.obj, scope) else "."
+        sep = "->" if is_ptr else "."
         return f"{form}{sep}{e.name}"
     if isinstance(e, NamedCast):
         if getattr(e, "dc_kind", None):
@@ -1247,9 +1981,8 @@ def form_is_ptr(form, o, scope):
         return (getattr(o, "ref_kind", None) == "member"
                 or (ty is not None and ty.kind in ("ref", "ptr"))
                 or isinstance(getattr(o, "ty", None), TPtr))
-    if isinstance(o, MethodCall):
-        return o.ty.kind == "ref"                # 引用返回→指针本体
-    return False
+    ty = getattr(o, "ty", None)
+    return ty is not None and ty.kind in ("ref", "ptr")   # 引用/指针返回→指针本体（2026-12-05：曾只认 ref）
 
 
 def call(e, ctx, scope):

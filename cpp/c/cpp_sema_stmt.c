@@ -121,8 +121,13 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
             }
         }
         if (nhit > 1) sema_error("E0", "构造歧义");
-        if (!hit) sema_error("E0", "无匹配参构造");
+        if (!hit) {
+            char msg[512];
+            snprintf(msg, sizeof(msg), "%s 无 %d 参构造", ckey, nargs);
+            sema_error("E0", msg);
+        }
         s->sig = hit;
+        sema_check_ctor_sig(S, hit, ckey);         /* 2026-12-05：删除的隐式默认 ctor */
         fill_ctor_defaults(s, hit);                /* 0.1.6 P0：默认补全 */
         Node *pp = hit->items;
         for (Node *a = s->items; a; a = a->next, pp = pp ? pp->next : NULL) {
@@ -142,7 +147,12 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
             break;
         }
         sema_check_expr(S, s->a, sc, is_const);
-        if (s->a->sty->kind == TY_CLASS && s->a->lval) {
+        /* 2026-12-05 类右值抛出（throw E(3) / throw mk()）：物化为临时后抛出
+         * （C++ 法：异常对象由操作数拷贝初始化；prvalue 直接物化） */
+        if (s->a->sty->kind == TY_CLASS && !s->a->lval &&
+            (s->a->k == NK_FREECALL || s->a->k == NK_METHODCALL))
+            s->mat_throw = 1;
+        if (s->a->sty->kind == TY_CLASS && (s->a->lval || s->mat_throw)) {
             s->throw_cls = strdup(s->a->sty->name);  /* 0.0.38 类对象抛出 */
             const char *tck = sema_resolve_class(S, s->a->sty->name,
                                                  S->cur_ns);
@@ -151,7 +161,7 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
             if (sz > 72)                             /* 0.1.1 G2：__ex_buf 容量 */
                 sema_error("E0", "throw 对象尺寸超 __ex_buf 容量 72（≤8 int 槽）");
         } else if (s->a->sty->kind != TY_INT && s->a->sty->kind != TY_CHAR)
-            sema_error("E0", "throw 操作数限 int/char/类左值");
+            sema_error("E0", "throw 操作数限 int/char/类左值/类右值调用");
         break;
     case NK_TRY: {
         S->eh_flag = 1;
@@ -186,10 +196,15 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
         CType *bt = rt->kind == TY_REF ? rt->pointee : rt;
         if (bt->kind != TY_CLASS || strcmp(bt->name, ckey)) {
             if (bt->kind == TY_INT || bt->kind == TY_CHAR) {
-                Node *hits = NULL;
+                /* 2026-12-05 根修：曾取首个单参 ctor 并截断 ctor 链（c->next=NULL）
+                 * ——拷贝 ctor 误参与转换、后续 ctor 全丢。对齐 Python：非拷贝
+                 * 单参 ctor 恰一个。 */
+                Node *hits = NULL; int nhit = 0;
                 for (Node *c = sema_find_class(S, ckey)->ctors; c; c = c->next)
-                    if (ast_count(c->items) == 1) { c->next = NULL; hits = c; break; }
-                if (!hits || hits->next)
+                    if (!sema_is_copy_ctor(c, ckey) && ast_count(c->items) == 1) {
+                        hits = c; nhit++;
+                    }
+                if (nhit != 1)
                     sema_error("E0", "拷贝初始化无唯一转换构造");
                 if (FBIT(hits->f1, F_EXPLICIT))
                     sema_error("E0", "explicit 构造禁止隐式转换");
@@ -207,7 +222,9 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
         s->ty = ctype_class(ckey, 0);
         if (sema_find_class(S, ckey)->dtor)
             sema_fn_dtor_push(S, s->s2, ckey);     /* 0.0.37 RAII */
-        if ((s->f2 & 1) && s->a && !s->a->lval)
+        /* X v = X(args)：prvalue 直接构造（C++17 保证省略，lower 零拷贝通道） */
+        if ((s->f2 & 1) && s->a && !s->a->lval &&
+            !(s->a->k == NK_FREECALL && s->a->sig && s->a->sig->k == NK_CTOR))
             sema_error("E0", "用户拷贝构造仅支持左值源（右值物化=后续版本）");
         sema_sc_declare(sc, s->s2, s->ty);
         break;

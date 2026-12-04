@@ -6,7 +6,6 @@
 #include <string.h>
 #include <stdio.h>
 
-CType *sema_find_member(Sema *S, const char *cname, const char *name);
 void sema_rewrite_this(Sema *S, Node *body, const char *cls_key);
 
 static void wrap_append(Node **head, Node **tail, Node *src) {
@@ -37,12 +36,7 @@ static void check_body(Sema *S, Node *cd, ClassInfo *ci) {
             sema_sc_declare(sc, p->s, p->ty);
         S->cur_method = NULL;
         S->cur_catch = 0;
-        for (Node *in = c->c; in; in = in->next) {
-            if (!sema_find_member(S, ci->key, in->s))
-                sema_error("E0", "构造初始化目标不是成员");
-            for (Node *a = in->items; a; a = a->next)
-                sema_check_expr(S, a, sc, 0);
-        }
+        sema_build_init_plan(S, cd, ci, c, sc);   /* init 表检查 + 规范化清单 */
         if (c->b) {
             S->fn_dtors = NULL;
             sema_check_stmts(S, c->b, sc, 0);
@@ -110,5 +104,6 @@ void sema_cl_fill_check(Sema *S, Node *clone, const char *inst_name) {
         if (m->f2 != 1) sema_check_defaults(S, m);
     sema_ptrs_push((void ***)&S->classes, &S->nclasses,
                    &S->classes_cap, ci);
+    sema_synthesize_special(S);               /* 2026-12-05：隐式特殊成员（不动点） */
     check_body(S, clone, ci);
 }

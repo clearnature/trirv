@@ -109,6 +109,12 @@ void sema_mem_push(ClassInfo *ci, const char *name, CType *ty, int acc);
 void sema_static_push(ClassInfo *ci, const char *name, CType *ty, int acc);
 void sema_vslot_push(ClassInfo *ci, const char *slot);
 void sema_mat_run(Sema *S, Node *tu);                      /* P1：物化通道 */
+/* 2026-12-05 子对象生命周期契约（cpp_sema_special.c） */
+void sema_synthesize_special(Sema *S);                     /* 隐式默认 ctor/非平凡析构 */
+void sema_build_init_plan(Sema *S, Node *cd, ClassInfo *ci, Node *ctor, Scope *sc);
+void sema_check_ctor_sig(Sema *S, Node *sig, const char *ckey);   /* 使用点：删除的隐式默认 ctor */
+/* 规范化初始化清单步骤节点（NK_INIT 复用）：f1=kind s=名称 s2=类键 items=实参 num=基类序号 sig=子对象 ctor */
+enum { SP_BASE = 0, SP_MEMBER = 1, SP_SCALAR = 2 };
 /* 2026-12-05 第一档（cpp_sema_expr2.c）：复合赋值/三目/++--/switch */
 CType *sema_check_assign_op(Sema *S, Node *e, Scope *sc, int is_const);
 CType *sema_check_cond(Sema *S, Node *e, Scope *sc, int is_const);

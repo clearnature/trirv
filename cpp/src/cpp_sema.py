@@ -14,7 +14,7 @@ mangling 的 R/RK/NK 喂点全部由本层 Type 驱动，正则时代的布尔�
   I1  声明初始化器含函数调用（trirv_cc INITLIST 限制——拆两步）
 """
 import copy as _copy
-from cpp_parser import (CUR_CATCH, EH_FLAG, ClassTemplate,
+from cpp_parser import (CUR_CATCH, EH_FLAG, ClassTemplate, CtorDecl,
  FuncTemplate, New, DeleteStmt, DtorDecl, CopyInit, NamedCast, Throw, Try, Num, StrLit, Id, This, Member, MethodCall,
                         FreeCall, Bin, Un, Assign, VarDecl, CtorStmt,
                         ExprStmt, Return, If, While, For, BlockStmt,
@@ -158,6 +158,7 @@ class Sema:
         clone.nested_in = None
         clone.base = None
         self._fill_class_info(clone, inst_name)
+        self._synthesize_special_members(clone)
         self._check_class_body(clone)
         self.decls_list.append(clone)      # 就地注入：lower 同列表可见
         return inst_name
@@ -208,6 +209,7 @@ class Sema:
             else:
                 clone.ctors.append(c2)
         self._fill_class_info(clone, inst_name)
+        self._synthesize_special_members(clone)
         self._check_class_body(clone)
         self.decls_list.append(clone)      # 就地注入：lower 同列表可见
         return inst_name
@@ -237,6 +239,171 @@ class Sema:
             for c in cd.ctors:
                 for ss in (c.body or []):   # 声明 ctor 无体（0.0.41）
                     self._subst_stmt(ss, tvar, conc, prefix, inst_flat)
+
+    def _decl_of(self, key):
+        for cd in self.decls_list:
+            if getattr(cd, "key", cd.name) == key:
+                return cd
+        return None
+
+    def _sub_keys(self, cd):
+        """子对象表（2026-12-05 子对象模型）：[(名称, 类键, 是否基类)]——基类按
+        声明序，其后类类型成员按声明序（=C++ 构造序；析构为整体逆序）。
+        lower 侧 `_sub_objs` 逐字镜像，两处须同步。"""
+        out = []
+        for bk in (getattr(cd, "bases_keys", None) or []):
+            out.append((bk, bk, True))
+        for (mn, mt) in cd.members:
+            if mt.kind == "class":
+                out.append((mn, self.resolve_class_name(mt.name, getattr(cd, "ns", None))
+                            or mt.name, False))
+        return out
+
+    def _find_ctor(self, ckey, nargs):
+        """按实参数命中非拷贝 ctor（规则同 X(args) 形态：精确数，或形参更多且
+        缺省位全有默认值）。返回 (ctor|None, 是否歧义)。"""
+        hits = []
+        for c in self.classes[ckey].ctors:
+            if _is_copy_ctor(c, ckey):
+                continue
+            n = len(c.params)
+            if n == nargs or (n > nargs and all(
+                    c.defaults[i] is not None for i in range(nargs, n))):
+                hits.append(c)
+        return (hits[0] if hits else None), len(hits) > 1
+
+    def _ctor_usable(self, sig, ckey, seen=None):
+        """构造可用（C++ 法：未删除）。用户声明的 ctor 恒可用；隐式默认 ctor
+        须其规范化初始化清单里每个类类型子对象都有可用的 0 参构造（递归，
+        与类的检查顺序无关）。"""
+        if not getattr(sig, "implicit", False):
+            return True
+        if getattr(sig, "deleted", False):
+            return False
+        seen = seen if seen is not None else set()
+        if ckey in seen:
+            return True
+        for step in getattr(sig, "init_plan", []):
+            if step[5] is None or not self._ctor_usable(
+                    step[5], step[2], seen | {ckey}):
+                return False
+        return True
+
+    def _check_ctor_sig(self, sig, ckey):
+        """隐式默认 ctor 的 odr 使用点：已删除（基类/类类型成员不可默认构造）
+        → E0（C++ 法：删除的隐式默认 ctor 报错点在使用处，lower 不发射）。"""
+        if not self._ctor_usable(sig, ckey):
+            raise SemaError(
+                "E0", f"{ckey} 无默认构造（基类/类类型成员不可默认构造）")
+
+    def _build_init_plan(self, cd, ctor, sc):
+        """规范化初始化清单（Canonical Init Plan，2026-12-05 契约）：全展开、已
+        排序的初始化步骤表，lower 只消费、不重排。顺序与用户的初始化列表
+        书写序无关（C++ [class.base.init]）：
+          1. 基类槽位：按类头基类列表序（多继承严格从左到右），未写出=默认构造；
+          2. 非静态成员槽位：严格按类内声明序——类类型成员绑定目标类 ctor
+             （无参/带参，含默认实参补全）；标量/指针成员显式写出 m(expr)
+             生成赋值步骤，未写出=无步骤（不参与析构）；
+          3. 构造体 { ... } 是清单的最后阶段（不在表内）。
+        步骤 = (kind, 名称, 类键, 实参, 基类序号, 子对象 ctor)，kind ∈
+        base/member/scalar。用户 ctor 的子对象 ctor 无命中/歧义 → E0（C++ 法：
+        声明处报错）；隐式默认 ctor 不在此报错，记 deleted——使用处报错。"""
+        implicit = getattr(ctor, "implicit", False)
+        base_keys = getattr(cd, "bases_keys", None) or []
+        inits = {}
+        for (tgt, args) in ctor.inits:
+            btgt = self.resolve_class_name(tgt, cd.ns) or tgt
+            mt = next((t for (n, t) in cd.members if n == tgt), None)
+            if btgt in base_keys:
+                key = ("base", btgt)
+            elif mt is not None:
+                key = ("member", tgt) if mt.kind == "class" else ("scalar", tgt)
+            else:
+                raise SemaError("E0",
+                                f"构造初始化目标 {tgt} 不是 "
+                                f"{cd.name} 成员/基类")
+            if key in inits:
+                raise SemaError("E0", f"构造初始化目标 {tgt} 重复初始化")
+            for a in args:
+                self.check_expr(a, sc, False)
+            inits[key] = args
+        state = {"deleted": False}
+
+        def bind(kind, name, ckey, args, idx, explicit):
+            """解析子对象 ctor 并补全默认实参；失败按隐式/显式分流。"""
+            ckey = self.resolve_class_name(ckey, cd.ns) or ckey
+            sig, amb = ((self._find_ctor(ckey, len(args)))
+                        if ckey in self.classes else (None, False))
+            if sig is None or amb:
+                if implicit and not explicit:
+                    state["deleted"] = True
+                    return (kind, name, ckey, args, idx, None)
+                what = "基类" if kind == "base" else "成员"
+                why = "构造歧义" if amb else f"无 {len(args)} 参构造"
+                raise SemaError("E0", f"{cd.name} 构造初始化{what} {name}："
+                                      f"{ckey} {why}")
+            while len(args) < len(sig.params):
+                args.append(sig.defaults[len(args)])
+            for i, a in enumerate(args):
+                if i < len(sig.params):
+                    pty, pn = sig.params[i]
+                    self._guard_value_class_param(pty, pn)
+            return (kind, name, ckey, args, idx, sig)
+
+        plan = []
+        for i, bk in enumerate(base_keys):
+            args = list(inits.get(("base", bk), []))
+            plan.append(bind("base", bk, bk, args, i, ("base", bk) in inits))
+        for (mn, mt) in cd.members:
+            if mt.kind == "class":
+                args = list(inits.get(("member", mn), []))
+                plan.append(bind("member", mn, mt.name, args, 0,
+                                 ("member", mn) in inits))
+            elif ("scalar", mn) in inits:
+                a = inits[("scalar", mn)]
+                if len(a) != 1:
+                    raise SemaError("E0", f"{cd.name} 构造初始化成员 {mn}："
+                                          f"标量成员初始化器限单值")
+                plan.append(("scalar", mn, None, list(a), 0, None))
+        ctor.init_plan = plan
+        if implicit:
+            ctor.deleted = state["deleted"]
+
+    def _synthesize_special_members(self, only=None):
+        """隐式特殊成员合成（2026-12-05 第二档）。无用户声明 ctor 的类补 0 参
+        CtorDecl（空体：子对象构造由 lower 发射）；无用户声明析构、但基类/类类型
+        成员需析构的类补空体 DtorDecl。合成节点与用户声明同形（info.ctors/
+        info.dtor），命中/原型/降级/RAII 登记各通道无需特判。"""
+        decls = [only] if only is not None else list(self.decls_list)
+        for cd in decls:
+            if getattr(cd, "forward", False):
+                continue
+            if not cd.ctors:
+                c = CtorDecl([], [], [])
+                c.defaults = []
+                c.implicit = True
+                cd.ctors.append(c)
+                self.classes[cd.key].ctors.append(c)
+        changed = True                      # 不动点：类的检查序≠依赖序
+        while changed:
+            changed = False
+            for cd in decls:
+                if getattr(cd, "forward", False):
+                    continue
+                info = self.classes[cd.key]
+                if info.dtor:
+                    continue
+                need = False
+                for (_n, sk, _b) in self._sub_keys(cd):
+                    si = self.classes.get(sk)
+                    if si is not None and si.dtor:
+                        need = True
+                if need:
+                    d = DtorDecl([])
+                    d.implicit = True
+                    cd.dtors.append(d)
+                    info.dtor = d
+                    changed = True
 
     def _fill_class_info(self, cd, key):
         """Phase C 复刻（单类）：ClassInfo 构建+mangling。"""
@@ -298,13 +465,7 @@ class Sema:
             sc = Scope(self.gscope)
             for (pty, pn) in ctor.params:
                 sc.declare(pn, pty)
-            for (tgt, args) in ctor.inits:
-                if self.find_member(key, tgt) is None:
-                    raise SemaError("E0",
-                                    f"构造初始化目标 {tgt} 不是 "
-                                    f"{cd.name} 成员")
-                for a in args:
-                    self.check_expr(a, sc, False)
+            self._build_init_plan(cd, ctor, sc)   # init 表检查 + 规范化清单
             if ctor.body is not None:
                 self.check_stmts(ctor.body, sc, False)
         for meth in cd.methods:
@@ -447,6 +608,15 @@ class Sema:
             for dt in getattr(cd, "dtors", []):
                 for ss in dt.body:
                     self.canon_stmt(ss, ns)
+            # 2026-12-05：数据成员类型规范化（嵌套类短名 Inner → Outer::Inner、
+            # ns 内短名 → ns::K）。此前成员类型保持短名：o.in.w 类表查找 KeyError。
+            for i, (mn, mty) in enumerate(cd.members):
+                if isinstance(mty, TClass) and "::" not in mty.name:
+                    for cand in ([f"{cd.key}::{mty.name}"]
+                                 + ([f"{ns}::{mty.name}"] if ns else [])):
+                        if cand in self.classes:
+                            cd.members[i] = (mn, tcls(cand, mty.is_const))
+                            break
             cd.bases = getattr(cd, "bases", None) or                 ([cd.base] if cd.base else [])
             cd.bases_keys = []
             for b in cd.bases:
@@ -948,6 +1118,7 @@ class Sema:
         self.build_classes(decls)
         self.build_funcs(funcs)
         self.build_templates(tdecls)
+        self._synthesize_special_members()     # 2026-12-05：隐式默认 ctor/非平凡析构
         self.gscope = Scope()
         self.global_lines = {}
         for (gn, gty, _gi, _gl) in gdecls:
@@ -977,16 +1148,7 @@ class Sema:
                 sc = Scope(self.gscope)
                 for (pty, pn) in ctor.params:
                     sc.declare(pn, pty)
-                for (tgt, args) in ctor.inits:
-                    btgt = self.resolve_class_name(tgt, cd.ns) or tgt
-                    if btgt in getattr(cd, "bases_keys", []):
-                        tgt = btgt           # 规范化为限定键（lower 用）
-                    elif self.find_member(cd.key, tgt) is None:
-                        raise SemaError("E0",
-                                        f"构造初始化目标 {tgt} 不是 "
-                                        f"{cd.name} 成员/基类")
-                    for a in args:
-                        self.check_expr(a, sc, False)
+                self._build_init_plan(cd, ctor, sc)   # init 表检查 + 规范化清单
                 if ctor.body is not None:    # 声明 ctor：体=外联定义（0.0.41）
                     self.check_stmts(ctor.body, sc, False)   # 0.0.29 修：体检查
                     # 曾错挂在 init-args 循环内（无 init-list 的 ctor 体从未被
@@ -1087,6 +1249,7 @@ class Sema:
             if not hits:
                 raise SemaError("E0",
                                 f"{s.cls} 无 {len(s.args)} 参构造")
+            self._check_ctor_sig(hits[0], s.cls)
             s.sig = hits[0]
             while len(s.args) < len(s.sig.params):      # 默认补全
                 s.args.append(s.sig.defaults[len(s.args)])
@@ -1106,7 +1269,13 @@ class Sema:
                                     "bare rethrow 须在 catch 内")
                 return                        # 0.0.36 转正（无表达式可查）
             self.check_expr(s.expr, sc, is_const)
-            if s.expr.ty.kind == "class" and getattr(s.expr, "lval", False):
+            if s.expr.ty.kind == "class" and not getattr(s.expr, "lval", False) \
+                    and isinstance(s.expr, (FreeCall, MethodCall)):
+                # 2026-12-05 类右值抛出（throw E(3) / throw mk()）：物化为临时后
+                # 抛出（C++ 法：异常对象由操作数拷贝初始化；prvalue 直接物化）
+                s.mat_throw = True
+            if s.expr.ty.kind == "class" and (getattr(s.expr, "lval", False)
+                                              or getattr(s, "mat_throw", False)):
                 s.throw_cls = s.expr.ty.name    # 0.0.38 类对象抛出（左值）
                 ckey = self.resolve_class_name(s.expr.ty.name,
                                                self.cur_ns) \
@@ -1119,8 +1288,8 @@ class Sema:
                         f"（溢出实证：覆盖序幸存=静默内存破坏）")
             elif s.expr.ty.kind not in ("int", "char"):
                 raise SemaError("E0",
-                                f"throw 操作数限 int/char/类左值"
-                                f"（得 {s.expr.ty.kind}）——类右值抛出=E0 子集")
+                                f"throw 操作数限 int/char/类左值/类右值调用"
+                                f"（得 {s.expr.ty.kind}）——其余类右值形态=E0 子集")
         elif isinstance(s, Try):
             EH_FLAG[0] = True
             self.check_stmts(s.try_body, Scope(sc), is_const)
@@ -1181,7 +1350,11 @@ class Sema:
             s.ty = tobj(ckey)                # lower scope 登记（0.0.29）
             if self.classes[ckey].dtor:
                 self.fn_dtors.append((s.var, ckey))    # 0.0.37 RAII 追踪
-            if s.user_copy and not getattr(s.init, "lval", False):
+            if s.user_copy and not getattr(s.init, "lval", False) \
+                    and not (isinstance(s.init, FreeCall)
+                             and isinstance(getattr(s.init, "sig", None), CtorDecl)):
+                # X v = X(args)：prvalue 直接构造（C++17 保证省略，lower 零拷贝
+                # 通道）；其余右值源仍需物化（2026-12-05）
                 raise SemaError("E0",
                                 "用户拷贝构造仅支持左值源"
                                 "（右值物化=后续版本）")
@@ -1453,6 +1626,7 @@ class Sema:
                 raise SemaError("E0", f"{ckey} 无 {len(e.args)} 参构造")
             if hits:
                 e.sig = hits[0]
+                self._check_ctor_sig(e.sig, ckey)
                 while len(e.args) < len(e.sig.params):
                     e.args.append(e.sig.defaults[len(e.args)])
                 for i, a in enumerate(e.args):
@@ -1466,12 +1640,20 @@ class Sema:
             ckey = self.resolve_class_name(e.name, self.cur_ns)
             if ckey is not None:
                 # 0.0.17 显式构造表达式：Vec(x, y)（类名+括号=ctor 调用）
+                # 2026-12-05：拷贝 ctor 不参与 E(args) 形态；默认实参与 X(args) 同规则补全
                 hits = [c for c in self.classes[ckey].ctors
-                        if len(c.params) == len(e.args)]
+                        if not _is_copy_ctor(c, ckey)
+                        and (len(c.params) == len(e.args) or (
+                            len(c.params) > len(e.args) and all(
+                                c.defaults[i] is not None
+                                for i in range(len(e.args), len(c.params)))))]
                 if len(hits) != 1:
                     raise SemaError("E0",
                                     f"{ckey} 显式构造：无/多 {len(e.args)} 参构造")
                 e.sig = hits[0]
+                self._check_ctor_sig(e.sig, ckey)
+                while len(e.args) < len(e.sig.params):
+                    e.args.append(e.sig.defaults[len(e.args)])
                 for i, a in enumerate(e.args):
                     self.check_expr(a, sc, is_const)
                     if i < len(e.sig.params):
@@ -1736,12 +1918,17 @@ class Sema:
                 if not getattr(e.e, "lval", False):
                     raise SemaError("E0", "& 操作数须为左值")
                 from cpp_types import TPtr as _TP
+                if isinstance(ut, TRef):
+                    ut = ut.pointee              # &引用 = 被引对象地址（2026-12-05）
                 e.ty, e.lval = _TP(ut), False     # &x → 指针右值
             elif e.op == "*":
                 from cpp_types import TPtr as _TP2
-                if not isinstance(ut, _TP2):
+                if isinstance(e.e, This):
+                    e.ty, e.lval = ut, True     # *this = 本对象左值（2026-12-05）
+                elif not isinstance(ut, _TP2):
                     raise SemaError("E0", "* 操作数须为指针")
-                e.ty, e.lval = ut.pointee, True   # 解引用=左值（读+写穿）
+                else:
+                    e.ty, e.lval = ut.pointee, True   # 解引用=左值（读+写穿）
             else:
                 e.ty, e.lval = tval("int"), False
         else:
@@ -2029,6 +2216,13 @@ def _install_mat(cls):
                 for x in arm.stmts:
                     self._mat_stmt(x)
             return
+        if isinstance(s, Try):              # 2026-12-05：守卫区内的语句同样物化
+            for x in s.try_body:            # （曾漏 try/catch 体：const T& 绑临时量
+                self._mat_stmt(x)           # 在 try 内从未提升）
+            for (_cty, _cvar, cbody) in s.catches:
+                for x in cbody:
+                    self._mat_stmt(x)
+            return
         h = []
         if isinstance(s, CopyInit):
             self._mat_expr(s.init, h)        # 拷贝初始化源表达式（0.0.29）
@@ -2045,7 +2239,8 @@ def _install_mat(cls):
                 rid.ty, rid.lval = tval("int"), True
                 s.init = rid
         elif isinstance(s, DeleteStmt):
-            pass                                # delete p 无物化需求
+            if isinstance(s.expr, New):
+                s.expr = self._hoist_new(s.expr, h)   # delete new X(...)
         elif isinstance(s, ExprStmt):
             self._mat_expr(s.expr, h)
         elif isinstance(s, Return):
@@ -2059,14 +2254,49 @@ def _install_mat(cls):
                     rid = Id(tn)
                     rid.ty, rid.lval = ce.ty, True
                     s.expr = rid
+                elif isinstance(ce, New):
+                    s.expr = self._hoist_new(ce, h)   # return new X(...)
+        elif isinstance(s, Throw):
+            if getattr(s, "mat_throw", False):
+                # 2026-12-05 类右值抛出：throw E(3) / throw mk() → 物化临时后抛出
+                ce = s.expr
+                self._mat_expr(ce, h)
+                s.expr = self._hoist_expr(ce, h)
         if h:
             s.hoists = h
+
+    def _hoist_expr(self, e, h):
+        """把（已递归处理的）表达式 e 提升为具名临时量，返回替换节点 Id。"""
+        tn = self._fresh()
+        h.append((tn, e))
+        rid = Id(tn)
+        rid.ty, rid.lval = e.ty, True
+        rid.bind = getattr(e, "bind", "value")
+        return rid
+
+    def _hoist_new(self, e, h):
+        """new 表达式在一般表达式位（赋值右值/实参/return/delete 操作数等）：
+        整体物化为指针临时（分配+构造），返回替换节点。VarDecl 初始化器不走
+        这里（lower 两步直发）。2026-12-05：此前这些位置落到 lower 断言崩溃。"""
+        self._mat_expr(e, h)
+        return self._hoist_expr(e, h)
+
+    def _mat_slot(self, parent, slot, h):
+        """子表达式位递归：new 表达式在该位整体物化并替换。"""
+        c = getattr(parent, slot)
+        if c is None:
+            return
+        self._mat_expr(c, h)
+        if isinstance(c, New):
+            setattr(parent, slot, self._hoist_expr(c, h))
 
     def _mat_expr(self, e, h):
         """后序：内层调用的物化先入 hoists（声明序=依赖序，C 合法）。"""
         if isinstance(e, New):
-            for a in e.args:
+            for i, a in enumerate(e.args):
                 self._mat_expr(a, h)
+                if isinstance(a, New):
+                    e.args[i] = self._hoist_expr(a, h)
             if getattr(e, "sig", None) is not None:
                 for i, a in enumerate(e.args):
                     if getattr(a, "bind", None) == "mat":
@@ -2088,8 +2318,10 @@ def _install_mat(cls):
                     e.obj = rid
                 # 0.0.26：虚分派由 lower 类型套用拆链发射（无需 sema 提升）
                 self._mat_expr(e.obj, h)     # FreeCall 无接收者
-            for a in e.args:
+            for i, a in enumerate(e.args):
                 self._mat_expr(a, h)
+                if isinstance(a, New):
+                    e.args[i] = self._hoist_expr(a, h)
             meth = getattr(e, "sig", None)
             if meth is None:
                 return                          # typeid 等特殊 FreeCall（0.0.32）
@@ -2107,27 +2339,30 @@ def _install_mat(cls):
             if getattr(e, "call", None) is not None:
                 self._mat_expr(e.call, h)    # 算子调用节点参数通道
             else:
-                self._mat_expr(e.l, h)
-                self._mat_expr(e.r, h)
+                self._mat_slot(e, "l", h)
+                self._mat_slot(e, "r", h)
         elif isinstance(e, Un):
-            self._mat_expr(e.e, h)
+            self._mat_slot(e, "e", h)
         elif isinstance(e, Assign):
-            self._mat_expr(e.lhs, h)
-            self._mat_expr(e.rhs, h)
+            self._mat_slot(e, "lhs", h)
+            self._mat_slot(e, "rhs", h)
         elif isinstance(e, Cond):
-            self._mat_expr(e.cond, h)
-            self._mat_expr(e.then, h)
-            self._mat_expr(e.els, h)
+            self._mat_slot(e, "cond", h)
+            self._mat_slot(e, "then", h)
+            self._mat_slot(e, "els", h)
         elif isinstance(e, IncDec):
-            self._mat_expr(e.e, h)
+            self._mat_slot(e, "e", h)
         elif isinstance(e, Member):
-            self._mat_expr(e.obj, h)
+            self._mat_slot(e, "obj", h)
         # Num/StrLit/Id/This：叶子
 
     cls._fresh = _fresh
     cls._mat_body = _mat_body
     cls._mat_stmt = _mat_stmt
     cls._mat_expr = _mat_expr
+    cls._hoist_expr = _hoist_expr
+    cls._hoist_new = _hoist_new
+    cls._mat_slot = _mat_slot
 
 
 _install_mat(Sema)

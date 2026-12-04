@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-char *l_switch_stmt(Node *s, LowerCtx *c, int is_const) {
+char *l_switch_stmt(Node *s, LowerCtx *c, int is_const, const char *cvar) {
     char *parts = lo_strdup("");
     for (Node *arm = s->items; arm; arm = arm->next) {
         LowerCtx ac = *c;
@@ -28,5 +28,7 @@ char *l_switch_stmt(Node *s, LowerCtx *c, int is_const) {
         char *one = lo_printf("%s { %s %s}", head, inner, dt);
         parts = parts[0] ? lo_printf("%s %s", parts, one) : one;
     }
-    return lo_printf("switch (%s) { %s }", l_expr(s->a, c, 0), parts);
+    /* 控制表达式=临时量名（cvar，EH 两段式）或原表达式（臂降级之后求值） */
+    char *ce = cvar ? lo_strdup(cvar) : l_expr(s->a, c, 0);
+    return lo_printf("switch (%s) { %s }", ce, parts);
 }

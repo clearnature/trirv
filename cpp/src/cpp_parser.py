@@ -612,6 +612,9 @@ class Parser:
                     cd.methods.append(self.methoddef(acc))
                 else:
                     self.memberdecl(cd, acc)
+            elif t[0] == "ID" and self.peek(1)[1] in ("&", "*") and \
+                    self.peek(2)[0] == "ID" and self.peek(3)[1] == "(":
+                cd.methods.append(self.methoddef(acc))    # T&/T* f(…) 类引用/指针返回方法（2026-12-05）
             elif (t[0] == "KW" and t[1] in ("char", "void", "bool", "const")) or \
                     (t[0] == "KW" and t[1] == "operator") or \
                     (t[0] == "ID" and self.peek(1)[1] == "*"):

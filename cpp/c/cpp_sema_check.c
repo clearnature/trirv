@@ -24,25 +24,6 @@ static void check_declare_params(Scope *sc, Node *params) {
         sema_sc_declare(sc, p->s, p->ty);
 }
 
-/* ctor 初始化目标：基类键规范化 / 成员存在性（Python 975-982） */
-static void check_ctor_inits(Sema *S, Node *cd, ClassInfo *ci, Node *ctor,
-                             Scope *sc) {
-    for (Node *in = ctor->c; in; in = in->next) {
-        const char *btgt = sema_resolve_class(S, in->s, cd->ns);
-        if (!btgt) btgt = in->s;
-        int isbase = 0;
-        for (int b = 0; b < ci->nbases; b++)
-            if (!strcmp(ci->bases[b], btgt)) { isbase = 1; break; }
-        if (isbase) {
-            in->s = strdup(btgt);              /* 限定键（lower 用） */
-            continue;
-        }
-        if (!sema_find_member(S, cls_key(cd), in->s))
-            sema_error("E0", "构造初始化目标不是成员/基类");
-        for (Node *a = in->items; a; a = a->next)
-            sema_check_expr(S, a, sc, 0);
-    }
-}
 
 void sema_check_all(Sema *S, Node *tu) {
     Node *classes = tu->a, *funcs = tu->b, *gdecls = tu->c, *sdefs = tu->d;
@@ -61,6 +42,7 @@ void sema_check_all(Sema *S, Node *tu) {
                            &S->templates_cap, t);
         }
     }
+    sema_synthesize_special(S);                 /* 2026-12-05：隐式默认 ctor/非平凡析构 */
     Scope *root = sema_scope_new(NULL);
     for (Node *g = gdecls; g; g = g->next)
         if (g->k == NK_VARDECL) sema_sc_declare(root, g->s, g->ty);
@@ -94,7 +76,7 @@ void sema_check_all(Sema *S, Node *tu) {
             check_declare_params(sc, c->items);
             S->cur_method = NULL;
             S->cur_catch = 0;
-            check_ctor_inits(S, cd, ci, c, sc);
+            sema_build_init_plan(S, cd, ci, c, sc);   /* init 表检查 + 规范化清单 */
             if (c->b) {
                 S->fn_dtors = NULL;
                 sema_check_stmts(S, c->b, sc, 0);
@@ -151,4 +133,6 @@ void sema_check_all(Sema *S, Node *tu) {
     S->tmpn = 0;
     sema_mat_run(S, tu);
     (void)sema_find_static_owner;
+    (void)sema_find_member;
+    (void)cls_key;
 }

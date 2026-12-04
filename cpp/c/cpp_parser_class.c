@@ -148,6 +148,16 @@ static Node *p_class_body(const char *kind, const char *name, int line) {
         }
         if (!strcmp(t->kind, "ID") &&
             !strcmp(P_peek(1)->kind, "PUNCT") &&
+            (!strcmp(P_peek(1)->val, "&") || !strcmp(P_peek(1)->val, "*")) &&
+            !strcmp(P_peek(2)->kind, "ID") &&
+            !strcmp(P_peek(3)->kind, "PUNCT") &&
+            !strcmp(P_peek(3)->val, "(")) {
+            Node *md = p_methoddef(acc);           /* T&/T* f(…) 类引用/指针返回方法（2026-12-05） */
+            md->next = cd->items; cd->items = md;
+            continue;
+        }
+        if (!strcmp(t->kind, "ID") &&
+            !strcmp(P_peek(1)->kind, "PUNCT") &&
             !strcmp(P_peek(1)->val, "*")) {
             Node *md = p_memberdecl(acc);          /* B* p; 指针成员 */
             md->next = cd->items; cd->items = md;

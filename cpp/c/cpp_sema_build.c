@@ -89,6 +89,29 @@ static void phase_b(Sema *S, Node *classes) {
             if (nb) ci->base = ci->bases[0];
             if (cd->forward) ci->incomplete = 1;
         }
+        /* 2026-12-05：数据成员类型规范化（嵌套类短名 Inner → Outer::Inner、ns 内
+         * 短名 → ns::K）。此前成员类型保持短名：o.in.w 类表查找失败。 */
+        if (!cd->forward) {
+            for (Node *m = cd->items; m; m = m->next) {
+                if (m->k != NK_MEMBERDECL || !m->ty || m->ty->kind != TY_CLASS ||
+                    strstr(m->ty->name, "::")) continue;
+                const char *cands[2];
+                int nc = 0;
+                char buf[2][256];
+                snprintf(buf[nc], sizeof(buf[nc]), "%s::%s",
+                         cd->s2 ? cd->s2 : cd->s, m->ty->name);
+                cands[nc] = buf[nc]; nc++;
+                if (ns) {
+                    snprintf(buf[nc], sizeof(buf[nc]), "%s::%s", ns, m->ty->name);
+                    cands[nc] = buf[nc]; nc++;
+                }
+                for (int i = 0; i < nc; i++)
+                    if (sema_find_class(S, cands[i])) {
+                        m->ty = ctype_class(cands[i], m->ty->is_const);
+                        break;
+                    }
+            }
+        }
     }
 }
 

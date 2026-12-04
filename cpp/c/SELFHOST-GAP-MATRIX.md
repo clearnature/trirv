@@ -8,7 +8,9 @@
 | `cpp_ast.c` | LINK | link error: undefined reference to 'calloc' (in ast_new) |
 | `cpp_lexer.c` | LINK | link error: undefined reference to 'fprintf' (in lex_error) |
 | `cpp_lower_call.c` | LINK | link error: undefined reference to 'strcmp' (in l_this_member) |
-| `cpp_lower_eh.c` | LINK | link error: undefined reference to 'ast_new' (in bin_guard) |
+| `cpp_lower_ctor.c` | LINK | link error: undefined reference to 'lo_strdup' (in ctor_join_params) |
+| `cpp_lower_eh.c` | LINK | link error: undefined reference to 'l_bug' (in l_eh_frame_end) |
+| `cpp_lower_eh_stmt.c` | LINK | link error: undefined reference to 'sema_find_class' (in l_eh_new_cleanup) |
 | `cpp_lower_emit.c` | LINK | link error: undefined reference to 'malloc' (in lo_alloc) |
 | `cpp_lower_expr.c` | LINK | link error: undefined reference to 'lo_strdup' (in l_expr) |
 | `cpp_lower_globals.c` | LINK | link error: undefined reference to 'memset' (in emit_globals) |
@@ -40,6 +42,7 @@
 | `cpp_sema_mat.c` | LINK | link error: undefined reference to 'snprintf' (in h_add) |
 | `cpp_sema_op.c` | LINK | link error: undefined reference to 'strcmp' (in sema_guard_access) |
 | `cpp_sema_rewrite.c` | LINK | link error: undefined reference to 'strcmp' (in name_in_visible) |
+| `cpp_sema_special.c` | LINK | link error: undefined reference to 'malloc' (in arg_wrap) |
 | `cpp_sema_stmt.c` | LINK | link error: undefined reference to 'ast_count' (in fill_ctor_defaults) |
 | `cpp_sema_tmpl2.c` | LINK | link error: undefined reference to 'strcmp' (in ty_flat_parse) |
 | `cpp_sema_vec.c` | LINK | link error: undefined reference to 'realloc' (in sema_ptrs_push) |
@@ -47,4 +50,4 @@
 | `tricpp.c` | LINK | link error: undefined reference to 'fopen' (in read_file) |
 | `trirv_cc.c` | LINK | link error: undefined reference to 'free' (in free_payload) |
 
-合计：语法/代码面 41 / RED 0
+合计：语法/代码面 44 / RED 0

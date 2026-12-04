@@ -100,8 +100,18 @@ BEHAVIOR = [
     ("test74_nonblock_body.cpp", 41),     # 非块体一律包 C 块（根修回归）
     ("test75_switch_raii.cpp", 245),      # switch 臂内块级 RAII + break
     ("test76_try_loop_ctrl.cpp", 203),    # try 块内 continue/break；switch 臂内 try/catch
+    # ---- 2026-12-05 第二档（子对象生命周期 + 隐式特殊成员）；期望值=clang++ oracle 实测 ----
+    # test82 需链 libc（new/delete）
+    ("test77_member_init.cpp", 73),       # 成员初始化列表：类类型成员按声明序构造、逆序析构
+    ("test78_ctor_unwind_base.cpp", 133), # 基类 ctor 抛出：已构造基类逆序析构，不执行 ~T() 体
+    ("test79_ctor_unwind_member.cpp", 250),  # 成员 ctor 抛出：成员 j-1..0 后基类；体内抛出：全部成员后基类
+    ("test80_ctor_body_throw.cpp", 13),   # 构造体内抛出：不执行 ~T() 体
+    ("test81_implicit_dtor.cpp", 2),      # 隐式默认构造 + 隐式非平凡析构合成
+    ("test82_dtor_call_unwind.cpp", 17),  # 展开路径上体内含调用的析构必须执行（test78 实证缺陷）
+    ("test83_dtor_throw_normal.cpp", 134),  # 异常逃逸出析构体 = terminate
+    ("test84_dtor_throw_member.cpp", 134),  # 成员析构体逃逸异常 = terminate
+    ("test85_dtor_throw_unwind.cpp", 134),  # 展开中析构体再抛 = terminate
 ]
-# (文件, stderr 必含码)——拒绝性用例
 # (文件, stderr 必含码)——拒绝性用例
 REJECT = [
     ("test08a_n8_ref.cpp", "N8"),
@@ -150,19 +160,22 @@ REJECT = [
     ("test73c_continue_outside.cpp", "continue 不在循环内"),
     ("test74b_scope_leak.cpp", "未声明标识符"),                # for-init 声明不外溢
     ("test74c_scope_leak_if.cpp", "未声明标识符"),             # 非块体子句声明不外溢
+    # ---- 2026-12-05 第二档反例（隐式默认构造的触发条件；clang++ 同拒）----
+    ("test86_deleted_default_neg.cpp", "E0"),   # 成员不可默认构造 → 隐式默认 ctor 删除，使用处拒绝
+    ("test87_copy_only_neg.cpp", "E0"),         # 只声明拷贝 ctor → 无隐式默认构造
 ]
 
 os.makedirs(TMP, exist_ok=True)
 
-# libc trvo（malloc/free——test15 new/delete 依赖；只对标注用例链接）
+# libc trvo（malloc/free——new/delete 依赖；只对 LIBC_FILES 内用例链接）
 LIBC_Tinyin = None
 LIBC_SRC = os.path.join(ROOT, "cc", "trirv_libc.c")
 LIBC_TVO = os.path.join(TMP, "trirv_libc.trvo")
-_needs_libc = any(f in ("test15_new.cpp", "test19_dtor.cpp",
-                        "test23_ops_ptr.cpp", "test24_virtual.cpp",
-                        "test27_purevirtual.cpp", "test30_newdel.cpp", "test31_casts.cpp", "test32_typeid.cpp",
-                        "test31c_dynamic.cpp", "test33_dyncast.cpp",
-                        "test37_raii.cpp") for f, _w in BEHAVIOR)
+LIBC_FILES = ("test15_new.cpp", "test19_dtor.cpp", "test23_ops_ptr.cpp",
+              "test24_virtual.cpp", "test27_purevirtual.cpp", "test30_newdel.cpp",
+              "test31_casts.cpp", "test32_typeid.cpp", "test31c_dynamic.cpp",
+              "test33_dyncast.cpp", "test37_raii.cpp", "test82_dtor_call_unwind.cpp")
+_needs_libc = any(f in LIBC_FILES for f, _w in BEHAVIOR)
 if _needs_libc and os.path.exists(LIBC_TVO) and \
         os.path.getmtime(LIBC_TVO) < os.path.getmtime(LIBC_SRC):
     os.remove(LIBC_TVO)                 # 源码更新 → 拒绝旧 trvo 假绿
@@ -180,7 +193,7 @@ for fn, want in BEHAVIOR:
     if r.returncode != 0:
         check(f"{fn} 降级", f"exit={r.returncode} {r.stderr[:80]}", "exit=0")
         continue
-    r = subprocess.run([CC, c_out, trv] + (LIBC_LINK if fn in ("test15_new.cpp", "test19_dtor.cpp", "test23_ops_ptr.cpp", "test24_virtual.cpp", "test27_purevirtual.cpp", "test30_newdel.cpp", "test31_casts.cpp", "test32_typeid.cpp", "test31c_dynamic.cpp", "test33_dyncast.cpp", "test37_raii.cpp") else []),
+    r = subprocess.run([CC, c_out, trv] + (LIBC_LINK if fn in LIBC_FILES else []),
                        capture_output=True, text=True)
     if r.returncode != 0:
         check(f"{fn} trirv_cc", r.stderr[:80], "exit=0")

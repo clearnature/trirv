@@ -73,9 +73,8 @@ int l_form_is_ptr(const char *form, Node *o, LowerCtx *c) {
                (ty && (ty->kind == TY_REF || ty->kind == TY_PTR)) ||
                (o->sty && o->sty->kind == TY_PTR);
     }
-    if (o->k == NK_METHODCALL)
-        return o->sty && o->sty->kind == TY_REF;
-    return 0;
+    /* 2026-12-05：引用/指针返回的接收者=指针本体（曾只认 ref） */
+    return o->sty && (o->sty->kind == TY_REF || o->sty->kind == TY_PTR);
 }
 
 char *l_args(Node *args, LowerCtx *c) {

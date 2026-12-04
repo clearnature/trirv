@@ -100,6 +100,11 @@ struct Node {
     int dc_kind;              /* dynamic_cast：0=非 1=up/same 2=down */
     int up_base;              /* 上转型子对象序（0=无；专用字段，停用 f2） */
     Node *main_body;          /* TU 根专用：main 语句链 */
+    /* ---- 2026-12-05 子对象生命周期契约（sema 侧，cpp_sema_special.c）---- */
+    Node *init_plan;          /* Ctor：规范化初始化清单（NK_INIT 步骤链，见 cpp_sema_special.c） */
+    int implicit, deleted;    /* Ctor/Dtor：合成特殊成员 / 删除的隐式默认 ctor */
+    int mat_throw;            /* Throw：类右值抛出（物化通道标记） */
+    char *raii_flag;          /* CtorStmt/CopyInit：守卫区构造标志名（lower 用） */
 };
 
 Node *ast_new(NKind k, int line);

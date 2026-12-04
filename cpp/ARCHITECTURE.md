@@ -502,3 +502,64 @@ guest 二进制读顺延。
 - C 移植约束补录：`p_primary_body` 的 CHAR 字面量值不得用 libc `strtol`（guest
   运行库白名单外；tri-tcc 第二列与自举链接会 unresolved），改手工十进制转数。
 - 全量门禁 164/164。
+
+### 十.八 四档扩充：第二档 + EH 两段式重做（2026-12-05）
+
+子对象生命周期（基类 + 成员初始化列表 + 逆序析构 + 构造中途异常展开）与第二档
+隐式特殊成员合成合并为同一轮——两者共享同一张规范初始化清单，分开做会让 sema
+与 lower 写两套状态机。EH 降级同时重做为两段式，关闭第一档探针实测的 A–F 六类
+静默错编（`docs/EXCEPTION-DESIGN.md`）。设计契约五条见该文档「子对象生命周期契约」。
+
+新增文件（C 移植）：
+
+| 文件 | 内容 |
+|---|---|
+| `cpp_sema_special.c` | `sema_build_init_plan`（规范化初始化清单：每 ctor 一份全展开、已排序的步骤链，步骤复用 `NK_INIT`——`f1`=基类/成员/标量、`items`=默认实参补全后的实参链（浅拷贝包装）、`sig`=子对象 ctor）；`sema_synthesize_special`（无用户 ctor → 合成 0 参 `CtorDecl`；无用户 dtor 而基类/类成员需析构 → 合成空体 `DtorDecl`，对类做不动点）；`ctor_usable` / `sema_check_ctor_sig`（隐式默认 ctor 删除判定，使用处 E0） |
+| `cpp_lower_ctor.c` | ctor 重载命名（首个非拷贝 `<T>_ctor`、其余 `<T>_ctor<n>`、`_ctor_copy`）；`l_emit_ctors` 消费清单 + `__init_stage` 逆序台阶展开 + `<T>_ctor_body` 分离；`l_emit_dtor` 包装器（入口暂存在飞状态并清零 → 体按无异常执行 → 异常逃逸 `exit(134)` → 恢复 → 逆序子对象析构）；基类子对象路径 `_base_path`/`_base_hop` |
+| `cpp_lower_eh_stmt.c` | `l_eh_stmt` 语句分派器（ExprStmt/VarDecl/CtorStmt/CopyInit/Throw/Delete/Return/If/While/For/Switch/Break/Cont/Try）；`eh_try`（handler 入口快照）；`l_eh_hoist_pre`（new 任意表达式位的 ctor 抛出清理） |
+
+重做/变更：
+
+| 文件 | 内容 |
+|---|---|
+| `cpp_lower_eh.c` | 重写为帧 + 表达式求值核心：语句帧 = 替换表（调用节点 → 临时量）+ 临时量声明，`LowerCtx.sub_lo/decl_lo` 为帧起点；`l_eh_eval`（调用 / `&&`、`\|\|` / `?:` / 通用子节点按求值序逐个求入临时量）、`l_eh_effect_stmt`、`l_eh_ckpt` |
+| `cpp_lower_stmt.c` | `l_stmt` 语句帧包装（非 EH 走 `hoist_pre`+`l_stmt1`；EH 压栈 → `l_eh_stmt`，未处理回退）；`l_ret_stmt`（return 先求值后析构）；构造标志经 `n->raii_flag` 传递 |
+| `cpp_lower_tu.c` | `ho_walk`（Try 体与臂体 `intry=1`）；自由函数前向声明段；RAII 构造标志 `int flag = 0;`（**必须初始化**，见下）；`l_eh_reset_tu` / ctor 命名表 |
+| `cpp_ast.h` / `cpp_sema.h` / `cpp_lower.h` | `Node.init_plan/implicit/deleted/mat_throw/raii_flag`；`LowerCtx.guard/handler/sub_lo/decl_lo`；`EhSub` |
+| `cpp_sema_mat.c` | 物化补 Try 体/臂体、`new` 任意表达式位（Assign/Bin/Un/Cond/Member/实参/Delete/Return）、类右值 throw、`*this`、`&ref` |
+| `cpp_parser_class.c` | 类体内 `T& f()` / `T* f()` 返回类型的方法定义 |
+
+Python 原型对应：`cpp_sema.py` 的 `_find_ctor` / `_ctor_usable` / `_build_init_plan` /
+`_synthesize_special_members`，`cpp_lower.py` 的 EH 块（`eh_eval` / `eh_stmt` / `eh_try`）、
+`_init_stair` / `_init_step_text`、`lower_dtor` 包装器。
+
+降级形态要点（两实现逐字节一致）：
+
+- **含调用的语句两段式**：各调用按求值序求入临时量 `__eh_tN`（各带守卫）→
+  提交语句（已无调用）在守卫下执行。抛出点之后无任何副作用。
+- **析构包装器**（EH TU 内恒为分离形态）：析构体在展开期必须无条件运行——入口
+  守卫会把展开路径上的析构体整体跳过（test78 实证）。包装器是唯一出口，
+  异常逃逸出析构体 = `exit(134)`（clang++ 实测：有无外层在飞异常皆然）。
+- **`__init_stage` 台阶**：仅当存在非平凡子对象时发射；每个非平凡子对象构造在
+  独立守卫内完成并递增，检查点处逆序析构已构造完成者，绝不调用本类 `~T()` 体。
+- **构造标志初始化**：`int __raiiok_n_x = 0;`。构造抛出时标志从未被赋值；VM 上
+  未初始化栈恰为 0 只是碰巧，宿主实测 test79 对半构造对象多调一次 `~D()`。
+
+C 移植约束补录：自举走 amalgam（unity include），各 `.c` 的 `static` 函数/变量/
+typedef/宏不得跨文件重名（本轮 `tu_ckey_of`、`join_params` 两处重名在 L1 才暴露，
+已改 `ctor_ckey_of` / `ctor_join_params`）；`lo_printf` 实参里不得调用有编号副作用
+的函数（C 实参求值序未定义，须先落局部变量再与 Python 求值序逐字对齐）。
+
+回验（2026-12-05 收口）：
+
+- 语料 77 正例 / 53 反例（clang++ oracle 逐例一致；L1′ tri-tcc 第二列与 L2 自译
+  77 字节恒等 / 53 类码一致；L7 77/0；e2e 241 项；strict oracle L1–L5 130 语料
+  0 未分类；L6 模糊 REAL_DIFF 0）。
+- **第三个证伪面**：降级 C 在宿主 clang 上编译运行（strict L3 层；本轮另做全正例
+  扫描）——73/77 与 clang++ 一致，余为宿主 ABI/EH 布局差异 2 + malloc 声明冲突 1。
+  本轮 4 个新缺陷中 3 个由它首次暴露（自由函数无前向声明、void ctor `return 0;`、
+  RAII 构造标志未初始化——trirv_cc 宽松且 VM 栈恰为 0，此前均不可见）。
+  `GEN_FAIL` 名单 8→1。
+- 探针面（开发期，`tmp/` 不入库）：x1–x33（29 例）29/29、y 系 40/42（数组、虚析构
+  两条为既有边界）、z 系 8/8、w 系 13/15（外联定义、多声明两条为既有边界）、
+  s 系 22/22。

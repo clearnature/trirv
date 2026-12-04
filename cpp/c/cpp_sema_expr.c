@@ -222,9 +222,14 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
             }
         }
         if (nhit > 1) sema_error("E0", "new 构造歧义");
-        if (!hit && nargs) sema_error("E0", "无匹配参构造");
+        if (!hit && nargs) {
+            char msg[512];
+            snprintf(msg, sizeof(msg), "%s 无 %d 参构造", ckey, nargs);
+            sema_error("E0", msg);
+        }
         if (hit) {
             e->sig = hit;
+            sema_check_ctor_sig(S, hit, ckey);      /* 2026-12-05：删除的隐式默认 ctor */
             sema_fill_defaults(e, hit);             /* 0.1.6 P0：默认补全 */
             Node *pp = hit->items;
             for (Node *a = e->items; a; a = a->next, pp = pp ? pp->next : NULL) {
@@ -305,10 +310,15 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
         CType *ut = sema_check_expr(S, e->a, sc, is_const);
         if (!strcmp(e->s, "&")) {
             if (!e->a->lval) sema_error("E0", "& 操作数须为左值");
+            if (ut->kind == TY_REF) ut = ut->pointee;   /* &引用=被引对象地址（2026-12-05） */
             e->sty = ctype_ptr(ut); e->lval = 0;
             return e->sty;
         }
         if (!strcmp(e->s, "*")) {
+            if (e->a->k == NK_THIS) {
+                e->sty = ut; e->lval = 1;          /* *this=本对象左值（2026-12-05） */
+                return e->sty;
+            }
             if (ut->kind != TY_PTR) sema_error("E0", "* 操作数须为指针");
             e->sty = ut->pointee; e->lval = 1;
             return e->sty;

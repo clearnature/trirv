@@ -30,36 +30,46 @@ static void tu_declare_params(Scope *sc, Node *params, int as_ref) {
  * 按源码顺序收集所有 CtorStmt，排序后生成函数前导声明；声明点只留
  * ctor 调用。同名 RAII 对象在函数内重复 = 当前 C 前导无法无歧义表达，
  * 诚实拒绝（0.1.21 做符号绑定级重命名）。 */
-static char **HO_V; static char **HO_C; static int NHO, CAPHO;
+static char **HO_V; static char **HO_C; static char **HO_F; static int NHO, CAPHO;
 static int RAII_SEQ;
 
-static void ho_add(Node *n) {
+int l_raii_seq_next(void) { return ++RAII_SEQ; }
+
+static void ho_add(Node *n, int intry) {
     if (NHO >= CAPHO) {
         CAPHO = CAPHO ? CAPHO * 2 : 8;
         HO_V = realloc(HO_V, sizeof(char *) * (size_t)CAPHO);
         HO_C = realloc(HO_C, sizeof(char *) * (size_t)CAPHO);
+        HO_F = realloc(HO_F, sizeof(char *) * (size_t)CAPHO);
     }
     RAII_SEQ++;
     n->mname = lo_printf("__raii_%d_%s", RAII_SEQ, n->s2);
+    /* 2026-12-05：守卫区（try 体/catch 臂体内）的对象带运行时构造标志——异常
+     * 路径下析构序列按标志跳过未构造完成的对象；函数级用静态序（标志=NULL） */
+    n->raii_flag = intry ? lo_printf("__raiiok_%d_%s", RAII_SEQ, n->s2) : NULL;
     HO_V[NHO] = n->mname;
     HO_C[NHO] = lo_strdup(n->s);
+    HO_F[NHO] = n->raii_flag;
     NHO++;
 }
 
-static void ho_walk(Node *n) {
+static void ho_walk(Node *n, int intry) {
     for (; n; n = n->next) {
         switch (n->k) {
-        case NK_CTORSTMT: ho_add(n); break;
-        case NK_BLOCK: ho_walk(n->items); break;
-        case NK_IF: ho_walk(n->b); ho_walk(n->c); break;
-        case NK_WHILE: ho_walk(n->b); break;
-        case NK_FOR: ho_walk(n->a); ho_walk(n->b); ho_walk(n->c); ho_walk(n->d); break;
+        case NK_CTORSTMT: ho_add(n, intry); break;
+        case NK_BLOCK: ho_walk(n->items, intry); break;
+        case NK_IF: ho_walk(n->b, intry); ho_walk(n->c, intry); break;
+        case NK_WHILE: ho_walk(n->b, intry); break;
+        case NK_FOR: ho_walk(n->a, intry); ho_walk(n->d, intry); break;
         case NK_TRY:
-            ho_walk(n->a);
-            for (Node *arm = n->items; arm; arm = arm->next) ho_walk(arm->a);
+            /* 2026-12-05 根修：catch 臂语句在 arm->b（曾遍历 arm->a=臂体之外
+             * 的槽位——臂内 RAII 存储从未提升，py≠c） */
+            ho_walk(l_body_first(n->a), 1);       /* 守卫区：try 体 */
+            for (Node *arm = n->items; arm; arm = arm->next)
+                ho_walk(l_body_first(arm->b), 1); /* 守卫区：catch 臂体 */
             break;
         case NK_SWITCH:                     /* 2026-12-05 第一档 */
-            for (Node *arm = n->items; arm; arm = arm->next) ho_walk(arm->items);
+            for (Node *arm = n->items; arm; arm = arm->next) ho_walk(arm->items, intry);
             break;
         default: break;
         }
@@ -74,24 +84,20 @@ int l_ctor_hoisted(const char *var) {
 char *l_ctor_prelude(Node *body) {
     NHO = 0;
     RAII_SEQ = 0;
-    ho_walk(body);
+    ho_walk(body, 0);
     for (int i = 0; i < NHO; i++)
         for (int j = i + 1; j < NHO; j++)
             if (strcmp(HO_V[i], HO_V[j]) > 0) {
                 char *tv = HO_V[i]; HO_V[i] = HO_V[j]; HO_V[j] = tv;
                 char *tc = HO_C[i]; HO_C[i] = HO_C[j]; HO_C[j] = tc;
+                char *tf = HO_F[i]; HO_F[i] = HO_F[j]; HO_F[j] = tf;
             }
     char *out = lo_strdup("");
-    for (int i = 0; i < NHO; i++)
+    for (int i = 0; i < NHO; i++) {
         out = lo_printf("%sstruct %s %s; ", out, l_flat(HO_C[i]), HO_V[i]);
-    return out;
-}
-
-static char *tu_value_args(Node *args, LowerCtx *c) {
-    char *out = lo_strdup("");
-    for (Node *a = args; a; a = a->next) {
-        char *p = l_expr(a, c, 0);
-        out = out[0] ? lo_printf("%s, %s", out, p) : p;
+        /* 标志须初始化（test79 宿主实证）：构造抛出时标志从未被赋值，未初始化
+         * 栈内存非 0 → 对半构造对象调用析构。VM 上恰为 0 只是碰巧。 */
+        if (HO_F[i]) out = lo_printf("%sint %s = 0; ", out, HO_F[i]);
     }
     return out;
 }
@@ -170,105 +176,6 @@ static void emit_methods(Sema *S, Node *cd, Scope *root) {
     }
 }
 
-/* ---- ctor（Python lower_ctors 275-358 的非虚/单基面）---- */
-static void emit_ctors(Sema *S, Node *cd, Scope *root) {
-    ClassInfo *ci = sema_find_class(S, tu_ckey_of(cd));
-    if (!ci) return;
-    char *cname = l_flat(ci->key);
-    for (Node *ct = ci->ctors; ct; ct = ct->next) {
-        if (!ct->b) continue;
-        char *params = lo_printf("struct %s *this_", cname);
-        char *ps = join_params(ct->items, 1);
-        if (ps[0]) params = lo_printf("%s, %s", params, ps);
-        Scope *sc = sema_scope_new(root);
-        tu_declare_params(sc, ct->items, 1);
-        FnState fs = { NULL, NULL };
-        LowerCtx c;
-        memset(&c, 0, sizeof(c));
-        c.sc = sc; c.cls = ci->key; c.fs = &fs; c.eh_flag = S->eh_flag;
-        c.dtors = l_dtor_child(NULL);
-        char *body = lo_strdup("");
-        int is_copy = l_ctor_is_copy(ct, ci->key);
-        for (Node *in = ct->c; in; in = in->next) {
-            char *rargs = tu_value_args(in->items, &c);
-            int bi = -1;
-            for (int i = 0; i < ci->nbases; i++)
-                if (!strcmp(ci->bases[i], in->s)) { bi = i; break; }
-            char *part;
-            if (bi >= 0) {
-                char *recv = bi == 0
-                    ? lo_printf("(struct %s *)this_", l_flat(ci->bases[bi]))
-                    : lo_printf("&this_->__base%d", bi);
-                part = lo_printf("%s_ctor(%s, %s);",
-                                 l_flat(ci->bases[bi]), recv, rargs);
-            } else {
-                part = lo_printf("this_->%s = %s;", in->s, rargs);
-            }
-            body = body[0] ? lo_printf("%s %s", body, part) : part;
-        }
-        if (ci->nvslots) {
-            char *vset = l_ctor_vset(S, cd, ci);
-            if (vset[0]) body = body[0] ? lo_printf("%s %s", body, vset) : vset;
-        }
-        char *pre = l_ctor_prelude(l_body_first(ct->b));
-        char *ustmts = l_stmts(l_body_first(ct->b), &c, 0);
-        char *cdt = l_scope_dtors(&c);
-        if (cdt[0]) ustmts = ustmts[0] ? lo_printf("%s %s", ustmts, cdt) : cdt;
-        if (ustmts[0]) body = body[0] ? lo_printf("%s %s", body, ustmts)
-                                      : ustmts;
-        if (pre[0]) body = lo_printf("%s%s", pre, body);
-        char *cfname = is_copy ? lo_printf("%s_ctor_copy", cname)
-                               : lo_printf("%s_ctor", cname);
-        if (!body[0])
-            lo_emit_unit(lo_printf("void %s(%s) { }", cfname, params));
-        else
-            lo_emit_unit(lo_printf("void %s(%s) { %s }", cfname, params,
-                                   body));
-    }
-}
-
-static void emit_dtor(Sema *S, Node *cd, Scope *root) {
-    ClassInfo *ci = sema_find_class(S, tu_ckey_of(cd));
-    if (!ci || !ci->dtor) return;
-    char *cname = l_flat(ci->key);
-    Scope *sc = sema_scope_new(root);
-    FnState fs = { NULL, NULL };
-    LowerCtx c;
-    memset(&c, 0, sizeof(c));
-    c.sc = sc; c.cls = ci->key; c.fs = &fs; c.eh_flag = S->eh_flag;
-    c.dtors = l_dtor_child(NULL);
-    char *pre = l_ctor_prelude(l_body_first(ci->dtor->b));
-    char *body = l_stmts(l_body_first(ci->dtor->b), &c, 0);
-    char *ddt = l_scope_dtors(&c);
-    if (ddt[0]) body = body[0] ? lo_printf("%s %s", body, ddt) : ddt;
-    if (pre[0]) body = lo_printf("%s%s", pre, body);
-    if (!body[0])
-        lo_emit_unit(lo_printf("void %s_dtor(struct %s *this_) { }",
-                               cname, cname));
-    else
-        lo_emit_unit(lo_printf("void %s_dtor(struct %s *this_) { %s }",
-                               cname, cname, body));
-}
-
-/* ctor 前向声明（Python ctor_protos；test22 类方法先调后定义 ctor） */
-static void emit_ctor_protos(Sema *S, Node *tu) {
-    for (Node *cd = tu->a; cd; cd = cd->next) {
-        if (cd->forward) continue;
-        ClassInfo *ci = sema_find_class(S, tu_ckey_of(cd));
-        if (!ci) continue;
-        char *cname = l_flat(ci->key);
-        for (Node *ct = ci->ctors; ct; ct = ct->next) {
-            char *params = lo_printf("struct %s *this_", cname);
-            char *ps = join_params(ct->items, 1);
-            if (ps[0]) params = lo_printf("%s, %s", params, ps);
-            char *cfname = l_ctor_is_copy(ct, ci->key)
-                ? lo_printf("%s_ctor_copy", cname)
-                : lo_printf("%s_ctor", cname);
-            lo_emit_unit(lo_printf("void %s(%s);", cfname, params));
-        }
-    }
-}
-
 /* ---- 自由函数（Python lower_free_func 361-374）---- */
 static void emit_free_funcs(Sema *S, Scope *root) {
     for (int i = 0; i < S->nfuncs; i++) {
@@ -321,6 +228,8 @@ static char *build_main(Sema *S, Node *tu, Scope *root) {
 int lower_tu_run(Sema *S, Node *tu, const char *out_path) {
     lo_reset_out();
     l_dc_reset();
+    l_eh_reset_tu();
+    l_ctor_names_build(S, tu->a);              /* ctor 重载命名表（_ctor_fname） */
     /* mname 赋值（Python lower_tu 95-101 的兜底面） */
     for (Node *cd = tu->a; cd; cd = cd->next) {
         if (cd->forward) continue;
@@ -356,7 +265,16 @@ int lower_tu_run(Sema *S, Node *tu, const char *out_path) {
     l_emit_eh_prologue(S);
     lo_emit_unit("void *__tri_new(int sz);");
     lo_emit_unit("void __tri_delete(void *p);");
-    emit_ctor_protos(S, tu);
+    l_emit_ctor_protos(S, tu);
+    /* 自由函数前向声明：先调用后定义（2026-12-05 test81 实证——宿主 C 拒绝隐式
+     * 声明；trirv_cc 宽松所以此前未暴露）。有函数体的自由函数各发一条原型。 */
+    for (int i = 0; i < S->nfuncs; i++) {
+        Node *f = S->funcs[i];
+        if (!f->b) continue;
+        char *params = join_params(f->items, 1);
+        const char *mn = f->mname ? f->mname : f->s;
+        lo_emit_unit(lo_printf("%s %s(%s);", l_render_ret(f->ty), mn, params));
+    }
     for (Node *cd = tu->a; cd; cd = cd->next) {
         if (cd->forward) continue;
         emit_methods(S, cd, root);
@@ -364,8 +282,8 @@ int lower_tu_run(Sema *S, Node *tu, const char *out_path) {
     }
     for (Node *cd = tu->a; cd; cd = cd->next) {
         if (cd->forward) continue;
-        emit_ctors(S, cd, root);
-        emit_dtor(S, cd, root);
+        l_emit_ctors(S, cd, root);
+        l_emit_dtor(S, cd, root);
     }
     emit_free_funcs(S, root);
     char *main_u = build_main(S, tu, root);    /* 先算 main（收集 DC 注册） */

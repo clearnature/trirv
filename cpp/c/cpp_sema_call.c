@@ -22,12 +22,20 @@ CType *sema_check_freecall(Sema *S, Node *e, Scope *sc, int is_const) {
         if (ckey) {
             Node *hit = NULL; int nh = 0;
             int nargs = ast_count(e->items);
+            /* 2026-12-05：拷贝 ctor 不参与 E(args) 形态；默认实参与 X(args) 同规则 */
             for (Node *c = sema_find_class(S, ckey)->ctors; c; c = c->next) {
-                if (ast_count(c->items) == nargs) { hit = c; nh++; }
+                if (sema_is_copy_ctor(c, ckey)) continue;
+                int n = ast_count(c->items), k = 0, ok = 1;
+                for (Node *p = c->items; p; p = p->next, k++)
+                    if (k >= nargs && !p->c) { ok = 0; break; }
+                if (n == nargs || (n > nargs && ok)) { hit = c; nh++; }
             }
             if (nh != 1)
                 sema_error("E0", "显式构造：无/多匹配参构造");
             e->sig = hit;
+            sema_check_ctor_sig(S, hit, ckey);
+            if (ast_count(e->items) < ast_count(hit->items))
+                sema_fill_defaults(e, hit);
             Node *pp = hit->items;
             for (Node *a = e->items; a; a = a->next, pp = pp ? pp->next : NULL) {
                 sema_check_expr(S, a, sc, is_const);

@@ -27,19 +27,27 @@ C 异常 34–38 / D 模板 39–42 / E 多继承 43–44；集成回归 test45 
 |---|---|---|
 | 一 | `template<class T>` 别名、`bool/true/false`、字符字面量（值域 0..242）、三目、前缀/后缀 `++`/`--`、复合赋值（左值单次求值）、`switch/case/default` + `break`/`continue`（循环与 switch 边界、臂内块级 RAII）、case 标签常量表达式折叠 | ✓ 2026-12-05（语料 57→68 正例 / 33→51 反例；clang++ oracle 逐例对齐） |
 | 一′ | `unsigned`/`unsigned int`/`unsigned long`（及 `long`/`short`）类型 ADT 扩展；浮点字面量（依赖 trirv_cc TF45 直编） | 待做 |
-| 二 | 隐式默认构造函数合成 | 待做 |
+| 二 | 隐式默认构造函数合成；同轮合并**子对象生命周期**（规范化初始化清单、成员初始化列表、`__init_stage` 构造中途异常展开、逆序析构）与隐式非平凡析构合成；**EH 两段式降级重做**（守卫区递归守卫、效果语句两段化、handler 入口快照、析构包装器） | ✓ 2026-12-05（语料 68→77 正例 / 51→53 反例；clang++ oracle 逐例对齐，VM 与宿主降级 C 双面对拍） |
 | 三 | 虚析构函数（complete/deleting dtor 双槽，`delete` 经 vtable） | 待做 |
 | 四 | `nullptr`、`auto` 局部推导、范围 `for`（前置：数组声明） | 待做 |
 
 **前置缺口（30 探针实测仅接受 4，2026-12-05）**：局部/全局/成员数组、多声明子
 `int a, b;`、`do-while`、`enum`、`long/short/unsigned`、`sizeof`、局部 `static`、
-`struct` 关键字别名、逗号表达式语句、`constexpr`/`using`/lambda/`goto`。
+`struct` 关键字别名、逗号表达式语句、`constexpr`/`using`/lambda/`goto`；另：普通类
+外联方法定义（`int C::get() {...}`）、char 数据成员、全局类对象、ctor 访问控制未强制。
 
-**已知开放缺陷（同日 clang++ oracle 探针实测，待 EH 降级重做）**：异常处理仅在
-try 体**顶层语句**抛出/调用抛出时正确；catch 臂内 `return` 不清全局
-`__ex_active`（调用方后续 try 被守卫跳过）、臂内 `throw;` 后语句仍执行、嵌套语句
-无守卫、效果语句不两段求值、循环条件内抛出、未构造完全的对象被析构。详见
-`docs/EXCEPTION-DESIGN.md`「2026-12-05 实测缺口」。
+**第二档关闭的实测缺口（2026-12-05，clang++ oracle）**：此前异常处理仅在 try 体
+顶层语句抛出时正确（catch 臂内 `return` 不清全局 `__ex_active`、臂内 `throw;` 后
+语句仍执行、嵌套语句无守卫、效果语句不两段求值、循环条件内抛出、未构造完全的
+对象被析构）——已由 EH 两段式重做全部关闭（x1–x33 探针 29/29 对齐）。同轮新语料
+另测出并修复 4 个缺陷：展开路径上体内含调用的析构体被入口守卫跳过、析构体
+异常逃逸语义（=terminate 134）、自由函数无前向声明 + void ctor `return 0;`、
+RAII 构造标志未初始化（VM 上碰巧为 0，宿主实测暴露）。详见
+`docs/EXCEPTION-DESIGN.md`。
+
+**已知边界**：析构体内 throw 只要在体内被捕获即合法，逃逸出析构体一律
+terminate（与 clang++ 一致）；catch 按值=E0（仅支持 int/char 按值与类引用
+捕获）；异常对象 ≤72 tryte；类成员数组待数组前置缺口。
 
 ## 子集边界清单（0.1.x 规格；2026-12-05 第一档已迁出者标注）
 

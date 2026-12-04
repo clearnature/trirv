@@ -30,11 +30,53 @@ static Node *mk_id(const char *name, CType *ty, int lval) {
 
 static void mat_expr(Sema *S, Node *e, HList *h);
 
+/* ---- 2026-12-05：new 表达式在一般表达式位的整体物化（对齐 cpp_sema.py
+ * _hoist_expr/_hoist_new/_mat_slot）。此前赋值右值/实参/return/delete 操作数
+ * 位的 new 落到 lower 断言崩溃。VarDecl 初始化器不走这里（lower 两步直发）。 */
+static Node *hoist_expr(Sema *S, HList *h, Node *e) {
+    /* 把（已递归处理的）表达式 e 提升为具名临时量，返回替换节点 Id */
+    h_add(S, h, e);
+    Node *rid = mk_id(h->tail->s, e->sty, 1);
+    rid->bind = e->bind ? e->bind : BIND_VALUE;
+    return rid;
+}
+
+static Node *hoist_new(Sema *S, HList *h, Node *e) {
+    mat_expr(S, e, h);
+    return hoist_expr(S, h, e);
+}
+
+static void mat_slot(Sema *S, Node **slot, HList *h) {
+    /* 子表达式位递归：new 表达式在该位整体物化并替换 */
+    Node *c = *slot;
+    if (!c) return;
+    mat_expr(S, c, h);
+    if (c->k == NK_NEW) *slot = hoist_expr(S, h, c);
+}
+
+/* 实参链递归；new 表达式实参整体物化并替换 */
+static void mat_args(Sema *S, Node *e, HList *h) {
+    int i = 0;
+    for (Node *a = e->items; a; a = a->next, i++) {
+        mat_expr(S, a, h);
+        if (a->k != NK_NEW) continue;
+        Node *rid = hoist_expr(S, h, a);
+        if (i == 0) e->items = rid;
+        else {
+            Node *p = e->items;
+            for (int j = 0; j < i - 1 && p; j++) p = p->next;
+            if (p) p->next = rid;
+        }
+        rid->next = a->next;
+        a = rid;
+    }
+}
+
 static void mat_expr(Sema *S, Node *e, HList *h) {
     if (!e) return;
     switch (e->k) {
     case NK_NEW: {
-        for (Node *a = e->items; a; a = a->next) mat_expr(S, a, h);
+        mat_args(S, e, h);
         if (!e->sig) break;
         /* 实参 bind=mat → 具名临时 + 值形（ctor 值形参） */
         int i = 0;
@@ -63,7 +105,7 @@ static void mat_expr(Sema *S, Node *e, HList *h) {
             e->a->next = NULL;
         }
         mat_expr(S, e->a, h);
-        for (Node *a = e->items; a; a = a->next) mat_expr(S, a, h);
+        mat_args(S, e, h);
         if (!e->sig) break;
         int i = 0;
         for (Node *a = e->items; a; a = a->next, i++) {
@@ -90,7 +132,7 @@ static void mat_expr(Sema *S, Node *e, HList *h) {
         break;
     }
     case NK_FREECALL:
-        for (Node *a = e->items; a; a = a->next) mat_expr(S, a, h);
+        mat_args(S, e, h);
         if (!e->sig) break;                    /* typeid 等特殊 FreeCall */
         {
             int i = 0;
@@ -119,25 +161,21 @@ static void mat_expr(Sema *S, Node *e, HList *h) {
         break;
     case NK_BIN:
         if (e->call) mat_expr(S, e->call, h);
-        else { mat_expr(S, e->a, h); mat_expr(S, e->b, h); }
+        else { mat_slot(S, &e->a, h); mat_slot(S, &e->b, h); }
         break;
     case NK_UN:
-        mat_expr(S, e->a, h);
+    case NK_INCDEC:
+    case NK_MEMBER:
+        mat_slot(S, &e->a, h);
         break;
     case NK_ASSIGN:
-        mat_expr(S, e->a, h);
-        mat_expr(S, e->b, h);
+        mat_slot(S, &e->a, h);
+        mat_slot(S, &e->b, h);
         break;
     case NK_COND:                         /* 2026-12-05 第一档 */
-        mat_expr(S, e->a, h);
-        mat_expr(S, e->b, h);
-        mat_expr(S, e->c, h);
-        break;
-    case NK_INCDEC:
-        mat_expr(S, e->a, h);
-        break;
-    case NK_MEMBER:
-        mat_expr(S, e->a, h);
+        mat_slot(S, &e->a, h);
+        mat_slot(S, &e->b, h);
+        mat_slot(S, &e->c, h);
         break;
     default:
         break;
@@ -198,6 +236,11 @@ static void mat_stmt(Sema *S, Node *s) {
                 mat_stmt(S, x);
         return;
     }
+    case NK_TRY: {                         /* 2026-12-05：守卫区语句同样物化（曾漏 try/catch 体） */
+        mat_stmt(S, s->a);
+        for (Node *arm = s->items; arm; arm = arm->next) mat_stmt(S, arm->b);
+        return;
+    }
     case NK_COPYINIT: {
         HList h = {0};
         mat_expr(S, s->a, &h);
@@ -217,8 +260,23 @@ static void mat_stmt(Sema *S, Node *s) {
         attach(s, &h);
         return;
     }
-    case NK_DELETESTMT:
+    case NK_DELETESTMT: {                   /* delete new X(...)：new 整体物化 */
+        if (s->a && s->a->k == NK_NEW) {
+            HList h = {0};
+            s->a = hoist_new(S, &h, s->a);
+            attach(s, &h);
+        }
         return;
+    }
+    case NK_THROW: {                        /* 2026-12-05 类右值抛出：物化临时后抛出 */
+        if (s->mat_throw && s->a) {
+            HList h = {0};
+            mat_expr(S, s->a, &h);
+            s->a = hoist_expr(S, &h, s->a);
+            attach(s, &h);
+        }
+        return;
+    }
     case NK_EXPRSTMT: {
         HList h = {0};
         mat_expr(S, s->a, &h);
@@ -233,6 +291,10 @@ static void mat_stmt(Sema *S, Node *s) {
             if (ce->k == NK_FREECALL && ce->sig && ce->sig->k == NK_CTOR) {
                 h_add(S, &h, ce);              /* return Vec(…) 物化后按值返回 */
                 s->a = mk_id(h.tail->s, ce->sty, 1);
+                s->a->next = NULL;
+            } else if (ce->k == NK_NEW) {      /* return new X(...)（2026-12-05） */
+                mat_expr(S, ce, &h);
+                s->a = hoist_expr(S, &h, ce);
                 s->a->next = NULL;
             }
         }

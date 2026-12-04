@@ -7,6 +7,10 @@
 
 char *l_expr(Node *e, LowerCtx *c, int want_ref) {
     if (!e) return lo_strdup("");
+    EhSub *sub = l_eh_sub_find(c, e);       /* 两段式：调用已求入临时量 */
+    if (sub)
+        return (want_ref || !sub->is_ref) ? lo_strdup(sub->name)
+                                         : lo_printf("(*%s)", sub->name);
     switch (e->k) {
     case NK_NUM:
         return lo_printf("%ld", e->num);
@@ -34,14 +38,31 @@ char *l_expr(Node *e, LowerCtx *c, int want_ref) {
     case NK_MEMBER: {
         char *form = l_member_obj(e->a, c);
         const char *owner = e->owner;
-        if (!strcmp(form, "this_") && owner && c->cls && strcmp(owner, c->cls)) {
-            /* this->跨类成员 cast 一致（Python 用 raw owner——逐字对齐） */
-            form = lo_printf("(%sstruct %s *)this_",
-                             c->is_const ? "const " : "", owner);
+        int ptr = l_form_is_ptr(form, e->a, c);
+        /* 继承成员：对象 → 声明类子对象的槽位路径（2026-12-05） */
+        int path[16];
+        int np = l_member_base_path(GS, e, path, 16);
+        if (np > 0) {
+            int all0 = 1;
+            for (int i = 0; i < np; i++) if (path[i]) all0 = 0;
+            if (!strcmp(form, "this_") && all0 && owner && c->cls) {
+                /* this->跨类成员 cast 一致（Python 用 raw owner——逐字对齐） */
+                form = lo_printf("(%sstruct %s *)this_",
+                                 c->is_const ? "const " : "", owner);
+            } else if (ptr) {
+                /* 指针接收者：先走到子对象再取址单箭头（trirv_cc 不支持 ->x.y
+                 * 混合链作成员基表达式——(&m)->f 单箭头形态） */
+                form = lo_printf("(&%s->%s", form, l_base_hop(path[0]));
+                for (int i = 1; i < np; i++)
+                    form = lo_printf("%s.%s", form, l_base_hop(path[i]));
+                form = lo_printf("%s)", form);
+            } else {
+                for (int i = 0; i < np; i++)
+                    form = lo_printf("%s.%s", form, l_base_hop(path[i]));
+            }
         }
         if (e->ref_kind == RK_STATIC)
             return lo_printf("%s_%s", l_flat(e->owner), e->s);
-        int ptr = l_form_is_ptr(form, e->a, c);
         return lo_printf("%s%s%s", form, ptr ? "->" : ".", e->s);
     }
     case NK_NAMEDCAST:

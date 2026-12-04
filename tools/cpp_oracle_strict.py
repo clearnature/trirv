@@ -57,10 +57,11 @@ L2_SKIP = {
     # 2026-12-05：插桩把每个 return 改写成 `int __pt = (…)`，只适用整型返回值
     "test66_compound_assign",   # 含 int* 返回的函数（指针→整数被前端正确拒绝）
 }
+# 2026-12-05 第二档：自由函数前向声明 + ctor/dtor 上浮 `return;` + RAII 构造标志
+# 初始化落地后，test02/17/18/22/30/57/59 的降级 C 在宿主上可编可跑（7 条从本名单
+# 移出，进入 L3 实际对拍——运行值全部与 clang++ 一致）。
 GEN_FAIL = {
-    "test02_vector", "test17_ctor_expr", "test18_struct_assign",
-    "test22_nested", "test30_newdel", "test31_casts",
-    "test57_fwd_method", "test59_class_byvalue",
+    "test31_casts",       # 宿主 ABI：降级 C 的 malloc 声明与宿主 <stdlib.h> 冲突
 }
 GEN_DIFF = {
     "test38_exinherit": "宿主 ABI/EH 布局",

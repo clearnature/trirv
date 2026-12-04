@@ -124,6 +124,7 @@ int l_has_call(Node *e) {
     case NK_COND:                          /* 2026-12-05 第一档 */
         return l_has_call(e->a) || l_has_call(e->b) || l_has_call(e->c);
     case NK_INCDEC: return l_has_call(e->a);
+    case NK_MEMBER: return l_has_call(e->a);   /* f()->m / g().m：接收者调用（2026-12-05） */
     default: return 0;
     }
 }

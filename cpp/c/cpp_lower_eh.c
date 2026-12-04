@@ -1,173 +1,334 @@
-/* cpp_lower_eh.c —— 0.1.6 P7：异常检查点展开（方案 C）
- * 对齐 cpp_lower.py aug_try_body 241-263 / Throw 682-705 / Try 706-770。 */
+/* cpp_lower_eh.c —— 2026-12-05 EH 两段式降级（方案 C 检查点展开的完备化）。
+ * 对齐 cpp_lower.py EH 块：_eh_call/_eh_has_call/_eh_has_effect/_eh_guard/
+ * eh_ckpt/_eh_take/eh_block/eh_group/_eh_ty/eh_eval/_eh_tmp/_eh_cond/
+ * _eh_call_parts/_eh_kids/_eh_expr_stmt_text/_eh_effect_stmt/_eh_delete_text。
+ * 模型（见 cpp_lower.py 块首注释）：可抛点只有调用；含调用的语句两段式——
+ * 各调用按求值序逐个求入临时量（各带守卫）→ 提交语句（已无调用）在守卫下执行。
+ * 语句帧=替换表（调用节点 → 临时量）+ 临时量声明；LowerCtx.sub_lo/decl_lo 是
+ * 当前帧起点，l_stmt 压栈弹栈。本文件=帧 + 表达式求值核心；语句降级在
+ * cpp_lower_eh_stmt.c。注意：lo_printf 实参里不得调用有编号副作用的函数
+ * （C 实参求值序未定义——与 Python 求值序逐字对齐须先落局部变量）。 */
 #include "cpp_lower.h"
 #include <stdlib.h>
 #include <string.h>
 
-/* try 体循环条件增补：cond && !__ex_active（不下探嵌套 Try） */
-static Node *bin_guard(Node *cond) {
-    Node *and_n = ast_new(NK_BIN, 0);
-    and_n->s = lo_strdup("&&");
-    and_n->a = cond;
-    Node *un = ast_new(NK_UN, 0);
-    un->s = lo_strdup("!");
-    Node *id = ast_new(NK_ID, 0);
-    id->s = lo_strdup("__ex_active");
-    un->a = id;
-    and_n->b = un;
-    return and_n;
+static EhSub *SUBS; static int NSUBS, CAPSUBS;
+static char **DECLS; static int NDECLS, CAPDECLS;
+static int EH_SEQ, TRY_SEQ;
+
+void l_eh_reset_tu(void) { NSUBS = NDECLS = EH_SEQ = TRY_SEQ = 0; }
+int l_eh_try_site(void) { return ++TRY_SEQ; }
+int l_eh_seq_next(void) { return ++EH_SEQ; }
+
+static void decl_add(char *d);
+
+void l_eh_decl_add(char *d) { decl_add(d); }
+
+void l_eh_frame_begin(LowerCtx *fc) { fc->sub_lo = NSUBS; fc->decl_lo = NDECLS; }
+
+void l_eh_frame_end(LowerCtx *fc) {
+    if (NDECLS != fc->decl_lo) l_bug("EH 临时量声明泄漏");
+    NSUBS = fc->sub_lo;
+    NDECLS = fc->decl_lo;
 }
 
-static void aug_stmt(Node *s) {
-    if (!s) return;
-    switch (s->k) {
-    case NK_WHILE:
-        s->a = bin_guard(s->a);
-        for (Node *x = l_body_first(s->b); x; x = x->next) aug_stmt(x);
-        break;
-    case NK_FOR:
-        if (s->b) s->b = bin_guard(s->b);
-        for (Node *x = l_body_first(s->d); x; x = x->next) aug_stmt(x);
-        break;
-    case NK_IF:
-        for (Node *x = l_body_first(s->b); x; x = x->next) aug_stmt(x);
-        for (Node *x = l_body_first(s->c); x; x = x->next) aug_stmt(x);
-        break;
-    case NK_BLOCK:
-        for (Node *x = s->items; x; x = x->next) aug_stmt(x);
-        break;
-    case NK_SWITCH:                       /* 2026-12-05：switch 臂内循环同样增补 */
-        for (Node *arm = s->items; arm; arm = arm->next)
-            for (Node *x = arm->items; x; x = x->next) aug_stmt(x);
-        break;
-    default:
-        break;
+EhSub *l_eh_sub_find(LowerCtx *c, Node *e) {
+    for (int i = NSUBS - 1; i >= c->sub_lo; i--)
+        if (SUBS[i].e == e) return &SUBS[i];
+    return NULL;
+}
+
+static void sub_add(Node *e, char *name, int is_ref) {
+    if (NSUBS >= CAPSUBS) {
+        CAPSUBS = CAPSUBS ? CAPSUBS * 2 : 16;
+        SUBS = realloc(SUBS, sizeof(EhSub) * (size_t)CAPSUBS);
+    }
+    SUBS[NSUBS].e = e;
+    SUBS[NSUBS].name = name;
+    SUBS[NSUBS].is_ref = is_ref;
+    NSUBS++;
+}
+
+static void decl_add(char *d) {
+    if (NDECLS >= CAPDECLS) {
+        CAPDECLS = CAPDECLS ? CAPDECLS * 2 : 16;
+        DECLS = realloc(DECLS, sizeof(char *) * (size_t)CAPDECLS);
+    }
+    DECLS[NDECLS++] = d;
+}
+
+/* typeid 伪调用（静态/动态皆是——Python 以 ti_kind is None 判真调用） */
+static int is_typeid(Node *e) {
+    return e && e->k == NK_FREECALL && e->s && !strcmp(e->s, "typeid");
+}
+
+int l_eh_is_call(Node *e) {
+    if (!e) return 0;
+    if (e->k == NK_METHODCALL) return 1;
+    if (e->k == NK_FREECALL) return !is_typeid(e);
+    return (e->k == NK_BIN || e->k == NK_ASSIGN) && e->call != NULL;
+}
+
+int l_eh_has_call(Node *e) {
+    return e != NULL && (l_eh_is_call(e) || l_has_call(e));
+}
+
+int l_eh_has_effect(Node *e) {
+    if (!e) return 0;
+    if (e->k == NK_ASSIGN || e->k == NK_INCDEC) return 1;
+    if (e->k == NK_METHODCALL || e->k == NK_FREECALL) return !is_typeid(e);
+    if (e->k == NK_BIN)
+        return e->call != NULL || l_eh_has_effect(e->a) || l_eh_has_effect(e->b);
+    if (e->k == NK_UN || e->k == NK_INCDEC) return l_eh_has_effect(e->a);
+    if (e->k == NK_COND)
+        return l_eh_has_effect(e->a) || l_eh_has_effect(e->b) ||
+               l_eh_has_effect(e->c);
+    if (e->k == NK_MEMBER || e->k == NK_NAMEDCAST) return l_eh_has_effect(e->a);
+    return 0;
+}
+
+char *l_eh_guard(const char *body) {
+    return lo_printf("if (!__ex_active) { %s }", body);
+}
+
+char *l_eh_ckpt(LowerCtx *c) {
+    /* 函数级传播检查点（守卫区内为空串） */
+    if (c->guard || !c->eh_flag) return lo_strdup("");
+    return lo_printf(" if (__ex_active) { %s }", l_eh_ret(c));
+}
+
+char *l_eh_tmp(const char *ty_c) {
+    EH_SEQ++;
+    char *n = lo_printf("__eh_t%d", EH_SEQ);
+    decl_add(lo_printf("%s %s;", ty_c, n));
+    return n;
+}
+
+char *l_eh_cond(void) {
+    EH_SEQ++;
+    char *n = lo_printf("__eh_c%d", EH_SEQ);
+    decl_add(lo_printf("int %s;", n));
+    return n;
+}
+
+/* eh_block：取走本帧临时量声明，与语句拼成 C 块（无声明=语句本体） */
+static char *eh_block_take(LowerCtx *c, const char *inner) {
+    int nd = NDECLS - c->decl_lo;
+    if (nd <= 0) {
+        NDECLS = c->decl_lo;
+        return lo_strdup(inner);
+    }
+    char *out = lo_strdup("{ ");
+    for (int i = c->decl_lo; i < NDECLS; i++)
+        out = lo_printf("%s%s ", out, DECLS[i]);
+    NDECLS = c->decl_lo;
+    return lo_printf("%s%s }", out, inner);
+}
+
+char *l_eh_block_decls(LowerCtx *c, const char *inner) {
+    return eh_block_take(c, inner);
+}
+
+/* 取走本帧临时量声明串（调用方自行发射；数组指针在下次加声明前有效） */
+char **l_eh_take_decls(LowerCtx *c, int *n_out) {
+    *n_out = NDECLS - c->decl_lo;
+    char **d = DECLS ? DECLS + c->decl_lo : NULL;
+    NDECLS = c->decl_lo;
+    return d;
+}
+
+char *l_eh_group(LowerCtx *c, const char *inner, int ck) {
+    char *body = ck ? lo_printf("%s%s", inner, l_eh_ckpt(c)) : lo_strdup(inner);
+    char *out = eh_block_take(c, body);
+    return out;
+}
+
+/* 前置语句串追加（Python " ".join(pre + [x])） */
+char *l_eh_cat(const char *pre, const char *x) {
+    return pre[0] ? lo_printf("%s %s", pre, x) : lo_strdup(x);
+}
+
+static const char *eh_ty(CType *ty) {
+    if (!ty) return "int";
+    if (ty->kind == TY_PTR) return l_type_c(ty);
+    if (ty->kind == TY_CLASS) return lo_printf("struct %s", l_flat(ty->name));
+    return type_name(ty);
+}
+
+const char *l_eh_ty(CType *ty) { return eh_ty(ty); }
+
+/* 调用节点的求值序子表达式个数/第 i 个：接收者 → 各实参（算子重载走 .call）。
+ * 按序号取（不物化数组——eh_eval 递归会重入）。 */
+static Node *call_root(Node *e) {
+    if ((e->k == NK_BIN || e->k == NK_ASSIGN) && e->call) return e->call;
+    return e;
+}
+
+int l_eh_call_count(Node *e) {
+    e = call_root(e);
+    return ast_count(e->items) + (e->k == NK_METHODCALL ? 1 : 0);
+}
+
+Node *l_eh_call_part(Node *e, int i) {
+    e = call_root(e);
+    if (e->k == NK_METHODCALL) {
+        if (i == 0) return e->a;
+        i--;
+    }
+    for (Node *a = e->items; a; a = a->next, i--)
+        if (i == 0) return a;
+    return NULL;
+}
+
+/* 非调用节点的子表达式，按生成 C 文本的求值序（赋值：纯赋值先右后左；
+ * 复合赋值先左值地址后右值） */
+static int kid_count(Node *e) {
+    switch (e->k) {
+    case NK_BIN: case NK_ASSIGN: return 2;
+    case NK_UN: case NK_INCDEC: case NK_MEMBER: case NK_NAMEDCAST: return 1;
+    case NK_COND: return 3;
+    case NK_FREECALL: return ast_count(e->items);     /* typeid 伪调用：接收者实参 */
+    default: return 0;
     }
 }
 
-static char *throw_stmt(Node *s, LowerCtx *c) {
-    if (!s->a) return lo_strdup("__ex_rth = 1;");
-    char *ce = l_expr(s->a, c, 0);
-    if (s->throw_cls) {
-        char *cf = l_flat(s->throw_cls);
-        char *call = lo_printf("__throw_obj(&(%s), sizeof(struct %s), %s_tiid);",
-                               ce, cf, cf);
-        if (c->tryd > 0)
-            return c->eh_suppress ? lo_printf("%s __ex_new = 1;", call) : call;
-        const char *retz = c->ret_void ? "return;" : "return 0;";
-        return lo_printf("%s %s  /* throw 即返——本帧展开起点 */", call, retz);
+static Node *kid_at(Node *e, int i) {
+    switch (e->k) {
+    case NK_BIN: return i == 0 ? e->a : e->b;
+    case NK_ASSIGN: {
+        int op = e->s != NULL;
+        if (i == 0) return op ? e->a : e->b;
+        return op ? e->b : e->a;
     }
-    int ti = (s->a->sty && s->a->sty->kind == TY_CHAR) ? 2 : 1;
-    char *call = lo_printf("__throw(%s, %d);", ce, ti);
-    if (c->tryd > 0)
-        return c->eh_suppress ? lo_printf("%s __ex_new = 1;", call) : call;
-    const char *retz = c->ret_void ? "return;" : "return 0;";
-    return lo_printf("%s %s  /* throw 即返——本帧展开起点 */", call, retz);
+    case NK_COND: return i == 0 ? e->a : (i == 1 ? e->b : e->c);
+    case NK_FREECALL:
+        for (Node *a = e->items; a; a = a->next, i--)
+            if (i == 0) return a;
+        return NULL;
+    default: return e->a;
+    }
 }
 
-static char *try_stmt(Node *s, LowerCtx *c, int is_const) {
-    for (Node *x = l_body_first(s->a); x; x = x->next) aug_stmt(x);
-    c->tryd++;
-    LowerCtx tc = *c;
-    tc.store = l_store_child(c->store);
-    tc.dtors = l_dtor_child(c->dtors);
-    char *parts = lo_strdup("");
-    for (Node *x = l_body_first(s->a); x; x = x->next) {
-        char *one = NULL;
-        if (x->k == NK_VARDECL && x->a && l_has_call(x->a)) {
-            /* 声明提升（不守卫）+ 赋值守卫（decl/uses 作用域割裂防御） */
-            char *base = lo_strdup(type_name(x->ty));
-            const char *cpre = (x->ty && x->ty->is_const) ? "const " : "";
-            char *ce = l_expr(x->a, &tc, 0);
-            char *decl = lo_printf("%s%s %s;", cpre, base, x->s);
-            char *asg = lo_printf("if (!__ex_active) { %s = %s; }", x->s, ce);
-            one = lo_printf("%s %s", decl, asg);
-        } else if (x->k == NK_VARDECL) {
-            one = l_stmt(x, &tc, is_const);    /* 纯声明不守卫 */
-        } else {
-            one = lo_printf("if (!__ex_active) { %s }",
-                            l_stmt(x, &tc, is_const));
-        }
-        parts = parts[0] ? lo_printf("%s %s", parts, one) : one;
-    }
-    c->tryd--;
-    char *chain = lo_strdup("");
-    for (Node *arm = s->items; arm; arm = arm->next) {
-        char *arm_s;
-        if (!arm->ty) {
-            LowerCtx cc = *c;
-            cc.store = l_store_child(c->store);
-            cc.dtors = l_dtor_child(c->dtors);
-            cc.eh_suppress = 1;
-            char *body = l_stmts(l_body_first(arm->b), &cc, is_const);
-            char *tail = l_ends_return(arm->b) ? lo_strdup("") :
-                lo_printf("%s if (!__ex_rth && !__ex_new) "
-                          "{ __ex_active = 0; } __ex_rth = 0; __ex_new = 0;",
-                          l_scope_dtors(&cc));
-            arm_s = lo_printf("if (1) { %s %s }", body, tail);
-        } else if (arm->ty->kind == TY_REF) {
-            const char *cls = arm->ty->pointee->name;
-            char *cf = l_flat(cls);
-            char *hname = lo_printf("__cm_%d", l_dc_next_seq());
-            char *acc = lo_strdup("");
-            for (int i = 0; i < GS->nclasses; i++) {
-                const char *k = GS->classes[i]->key;
-                if (strcmp(k, cls) && l_is_ancestor(GS, cls, k)) {
-                    char *sym = lo_printf("%s_tiid", l_flat(k));
-                    acc = acc[0] ? lo_printf("%s;%s", acc, sym) : sym;
-                }
+/* 两段式求值：返回前置语句串；*val_out=结果文本。所有调用节点（含嵌套）都
+ * 求入临时量并登记替换，结果文本不再含调用。 */
+char *l_eh_eval(Node *e, LowerCtx *c, char **val_out) {
+    char *pre = lo_strdup("");
+    if (l_eh_is_call(e)) {
+        int np = l_eh_call_count(e);
+        for (int i = 0; i < np; i++) {
+            Node *k = l_eh_call_part(e, i);
+            if (l_eh_has_call(k)) {
+                char *v;
+                pre = l_eh_cat(pre, l_eh_eval(k, c, &v));
             }
-            char *base_sym = lo_printf("%s_tiid", cf);
-            l_cm_add(hname, base_sym);
-            char *tmp = lo_strdup(acc);
-            char *save = NULL;
-            for (char *t = strtok_r(tmp, ";", &save); t;
-                 t = strtok_r(NULL, ";", &save))
-                l_cm_add(hname, t);
-            LowerCtx cc = *c;
-            cc.sc = sema_scope_new(c->sc);
-            cc.store = l_store_child(c->store);
-            cc.dtors = l_dtor_child(c->dtors);
-            cc.eh_suppress = 1;
-            sema_sc_declare(cc.sc, arm->s, arm->ty);
-            char *body = l_stmts(l_body_first(arm->b), &cc, is_const);
-            char *tail = l_ends_return(arm->b) ? lo_strdup("") :
-                lo_printf("%s if (!__ex_rth && !__ex_new) { __ex_active = 0; } "
-                          "__ex_rth = 0; __ex_new = 0;", l_scope_dtors(&cc));
-            arm_s = lo_printf(
-                "if (%s(__ex_ti)) { struct %s *%s = (struct %s *)__ex_obj; "
-                "%s %s }",
-                hname, cf, arm->s, cf, body, tail);
-        } else {
-            int ti = arm->ty->kind == TY_CHAR ? 2 : 1;
-            LowerCtx cc = *c;
-            cc.sc = sema_scope_new(c->sc);
-            cc.store = l_store_child(c->store);
-            cc.dtors = l_dtor_child(c->dtors);
-            cc.eh_suppress = 1;
-            sema_sc_declare(cc.sc, arm->s, arm->ty);
-            char *body = l_stmts(l_body_first(arm->b), &cc, is_const);
-            char *tail = l_ends_return(arm->b) ? lo_strdup("") :
-                lo_printf("%s if (!__ex_rth && !__ex_new) { __ex_active = 0; } "
-                          "__ex_rth = 0; __ex_new = 0;", l_scope_dtors(&cc));
-            arm_s = lo_printf(
-                "if (__ex_ti == %d) { int %s = __ex_obj; %s %s }",
-                ti, arm->s, body, tail);
         }
-        chain = chain[0] ? lo_printf("%s else %s", chain, arm_s) : arm_s;
+        EH_SEQ++;
+        char *n = lo_printf("__eh_t%d", EH_SEQ);
+        char *ctext;
+        if (e->sty && e->sty->kind == TY_REF) {
+            /* 引用返回：指针临时（转发本体；值语境=(*t)，引用实参=t） */
+            CType *pt = e->sty->pointee;
+            char *decl = (pt->kind == TY_CLASS)
+                ? lo_printf("%s *%s;", eh_ty(pt), n)
+                : lo_printf("%s%s *%s;", pt->is_const ? "const " : "",
+                            type_name(pt), n);
+            ctext = l_expr(e, c, 1);            /* 先渲染（子节点替换已生效） */
+            sub_add(e, n, 1);                   /* 再登记自身替换 */
+            *val_out = lo_printf("(*%s)", n);   /* 值语境=读引用对象 */
+            decl_add(decl);
+        } else {
+            char *decl = lo_printf("%s %s;", eh_ty(e->sty), n);
+            ctext = l_expr(e, c, 0);
+            sub_add(e, n, 0);
+            *val_out = n;
+            decl_add(decl);
+        }
+        return l_eh_cat(pre, l_eh_guard(lo_printf("%s = %s;", n, ctext)));
     }
-    if (c->terminate && c->tryd == 0)
-        chain = lo_printf("%s else { return 134; }", chain);
-    /* 0.1.20 根修：try 体生成独立 C 块，块内声明不再平铺到函数级。 */
-    char *tdt = l_scope_dtors(&tc);
-    if (parts[0])
-        return tdt[0]
-            ? lo_printf("{ %s %s }if (__ex_active) { %s }", parts, tdt, chain)
-            : lo_printf("{ %s }if (__ex_active) { %s }", parts, chain);
-    return lo_printf("{ }if (__ex_active) { %s }", chain);
+    if (e->k == NK_BIN && (!strcmp(e->s, "&&") || !strcmp(e->s, "||")) &&
+        l_eh_has_call(e->b)) {
+        /* 短路：右侧只在左侧未决出结果时求值（抛出后不再求右侧；左侧无调用
+         * 而右侧有调用时同样须语句化——否则右侧被提前无条件求值） */
+        char *tl;
+        char *pl = l_eh_eval(e->a, c, &tl);
+        char *n = l_eh_tmp("int");
+        sub_add(e, n, 0);                       /* 结果=临时量：父节点按名引用 */
+        char *tr;
+        char *pr = l_eh_eval(e->b, c, &tr);
+        const char *cond = !strcmp(e->s, "&&") ? n : lo_printf("!%s", n);
+        char *s1 = l_eh_cat(pl, l_eh_guard(lo_printf("%s = (%s != 0);", n, tl)));
+        char *inner = lo_printf("%s%s", pr,
+                                l_eh_guard(lo_printf("%s = (%s != 0);", n, tr)));
+        char *s2 = l_eh_guard(lo_printf("if (%s) { %s }", cond, inner));
+        *val_out = n;
+        return l_eh_cat(s1, s2);
+    }
+    if (e->k == NK_COND && (l_eh_has_call(e->b) || l_eh_has_call(e->c))) {
+        /* 三目：各支条件求值（抛出后不落任一支） */
+        char *tc;
+        char *pc = l_eh_eval(e->a, c, &tc);
+        char *n = l_eh_tmp(eh_ty(e->sty));
+        sub_add(e, n, 0);
+        char *cc = l_eh_cond();
+        char *tt;
+        char *pt = l_eh_eval(e->b, c, &tt);
+        char *te;
+        char *pe = l_eh_eval(e->c, c, &te);
+        char *pre2 = l_eh_cat(pc, l_eh_guard(lo_printf("%s = (%s != 0);", cc, tc)));
+        char *then_s = lo_printf("%s%s", pt, l_eh_guard(lo_printf("%s = %s;", n, tt)));
+        char *else_s = lo_printf("%s%s", pe, l_eh_guard(lo_printf("%s = %s;", n, te)));
+        char *s2 = l_eh_guard(lo_printf("if (%s) { %s }else { %s }", cc, then_s, else_s));
+        *val_out = n;
+        return l_eh_cat(pre2, s2);
+    }
+    int nk = kid_count(e);
+    for (int i = 0; i < nk; i++) {
+        Node *k = kid_at(e, i);
+        if (l_eh_has_call(k)) {
+            char *v;
+            pre = l_eh_cat(pre, l_eh_eval(k, c, &v));
+        }
+    }
+    *val_out = l_expr(e, c, 0);
+    return pre;
 }
 
-char *l_stmt_eh(Node *s, LowerCtx *c, int is_const) {
-    if (s->k == NK_THROW) return throw_stmt(s, c);
-    return try_stmt(s, c, is_const);
+/* 表达式语句文本（赋值类在语句位去外层括号，同 ExprStmt 既有口径） */
+char *l_eh_expr_stmt_text(Node *e, const char *te) {
+    size_t n = strlen(te);
+    if (e->k == NK_ASSIGN && n >= 2 && te[0] == '(' && te[n - 1] == ')')
+        return lo_printf("%.*s;", (int)n - 2, te + 1);
+    return lo_printf("%s;", te);
+}
+
+/* 单表达式语句的两段式：返回前置语句串；*commit_out=语句文本。根调用内联
+ * （最后效果）。 */
+char *l_eh_effect_stmt(Node *e, LowerCtx *c, char **commit_out) {
+    char *pre = lo_strdup("");
+    if (l_eh_is_call(e)) {
+        int np = l_eh_call_count(e);
+        for (int i = 0; i < np; i++) {
+            Node *k = l_eh_call_part(e, i);
+            if (l_eh_has_call(k)) {
+                char *v;
+                pre = l_eh_cat(pre, l_eh_eval(k, c, &v));
+            }
+        }
+        *commit_out = lo_printf("%s;", l_expr(e, c, 0));
+        return pre;
+    }
+    char *te = NULL;
+    pre = l_eh_eval(e, c, &te);
+    *commit_out = l_eh_expr_stmt_text(e, te);
+    return pre;
+}
+
+char *l_eh_delete_text(Node *s, const char *ce) {
+    char *out = lo_strdup("");
+    if (s->s2)
+        out = lo_printf("%s_dtor(%s);", l_flat(s->s2), ce);
+    char *last = (s->f2 && s->ty && s->ty->pointee)
+        ? lo_printf("%s_delete(%s);", l_flat(s->ty->pointee->name), ce)
+        : lo_printf("__tri_delete(%s);", ce);
+    return out[0] ? lo_printf("%s %s", out, last) : last;
 }
