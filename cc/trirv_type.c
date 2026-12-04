@@ -3,6 +3,7 @@
  * 逐步迁移；本文件不依赖 lexer，可独立单元测试。 */
 #include "trirv_type.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -40,7 +41,8 @@ static int is_int_kind(TypeKind k)
     return k == TY_BOOL || k == TY_CHAR || k == TY_SCHAR || k == TY_UCHAR
         || k == TY_SHORT || k == TY_USHORT || k == TY_INT || k == TY_UINT
         || k == TY_LONG || k == TY_ULONG || k == TY_LLONG
-        || k == TY_ULLONG || k == TY_ENUM;
+        || k == TY_ULLONG || k == TY_ENUM || k == TY_TINT
+        || k == TY_TINT2 || k == TY_TBOOL;
 }
 
 static int is_float_kind(TypeKind k)
@@ -121,9 +123,12 @@ Type *type_basic(TypeCtx *ctx, TypeKind kind)
     t = calloc(1, sizeof(*t));
     t->kind = kind;
     if (kind == TY_CHAR || kind == TY_SCHAR || kind == TY_UCHAR
-        || kind == TY_BOOL) {
+        || kind == TY_BOOL || kind == TY_TBOOL) {
         t->size = 1;
         t->align = 1;
+    } else if (kind == TY_TINT2) {
+        t->size = 4;
+        t->align = 4;
     } else if (kind == TY_VOID) {
         t->size = 1;
         t->align = 1;
@@ -207,43 +212,29 @@ static int struct_fields_same(TypeStruct *a, TypeStruct *b)
     return 1;
 }
 
-Type *type_struct(TypeCtx *ctx, const char *tag, int is_union,
-                  TypeField *fields, int nfields, int complete)
+static void layout_struct(Type *t)
 {
-    Type *t;
-    TypeStruct *sd;
+    TypeStruct *sd = t->sdef;
     unsigned off = 0, maxsz = 0, align = 9;
     int i;
-    if (!ctx || nfields < 0)
-        return NULL;
-    t = calloc(1, sizeof(*t));
-    sd = calloc(1, sizeof(*sd));
-    sd->tag = tag;
-    sd->nfields = nfields;
-    sd->complete = complete;
-    if (nfields) {
-        sd->fields = calloc((size_t)nfields, sizeof(TypeField));
-        for (i = 0; i < nfields; i++) {
-            sd->fields[i] = fields[i];
-            if (fields[i].type && fields[i].type->align > align)
-                align = fields[i].type->align;
-        }
-    }
-    t->kind = is_union ? TY_UNION : TY_STRUCT;
-    t->sdef = sd;
-    t->align = align;
-    if (!complete) {
+    if (!sd || !sd->complete) {
         t->size = 0;
-        return intern(ctx, t);
+        t->align = 9;
+        return;
     }
-    for (i = 0; i < nfields; i++) {
+    for (i = 0; i < sd->nfields; i++) {
+        Type *ft = sd->fields[i].type;
+        if (ft && ft->align > align)
+            align = ft->align;
+    }
+    for (i = 0; i < sd->nfields; i++) {
         Type *ft = sd->fields[i].type;
         unsigned a, sz;
         if (!ft)
             continue;
         a = ft->align ? ft->align : 1;
         sz = ft->size ? ft->size : 9;
-        if (is_union) {
+        if (t->kind == TY_UNION) {
             sd->fields[i].offset = 0;
             if (sz > maxsz)
                 maxsz = sz;
@@ -257,12 +248,62 @@ Type *type_struct(TypeCtx *ctx, const char *tag, int is_union,
             off += sz;
         }
     }
-    if (is_union)
+    if (t->kind == TY_UNION)
         off = maxsz;
     if (off < 9)
         off = 9;
+    t->align = align;
     t->size = align_up(off, align);
+}
+
+Type *type_struct(TypeCtx *ctx, const char *tag, int is_union,
+                  TypeField *fields, int nfields, int complete)
+{
+    Type *t;
+    TypeStruct *sd;
+    int i;
+    if (!ctx || nfields < 0)
+        return NULL;
+    t = calloc(1, sizeof(*t));
+    sd = calloc(1, sizeof(*sd));
+    sd->tag = tag;
+    sd->nfields = nfields;
+    sd->complete = complete != 0;
+    if (nfields) {
+        sd->fields = calloc((size_t)nfields, sizeof(TypeField));
+        for (i = 0; i < nfields; i++)
+            sd->fields[i] = fields[i];
+    }
+    t->kind = is_union ? TY_UNION : TY_STRUCT;
+    t->sdef = sd;
+    layout_struct(t);
     return intern(ctx, t);
+}
+
+Type *type_struct_incomplete(TypeCtx *ctx, const char *tag, int is_union)
+{
+    return type_struct(ctx, tag, is_union, NULL, 0, 0);
+}
+
+int type_struct_complete(Type *t, TypeField *fields, int nfields)
+{
+    TypeStruct *sd;
+    int i;
+    if (!t || !(t->kind == TY_STRUCT || t->kind == TY_UNION)
+        || !t->sdef || nfields < 0)
+        return 0;
+    sd = t->sdef;
+    free(sd->fields);
+    sd->fields = NULL;
+    sd->nfields = nfields;
+    sd->complete = 1;
+    if (nfields) {
+        sd->fields = calloc((size_t)nfields, sizeof(TypeField));
+        for (i = 0; i < nfields; i++)
+            sd->fields[i] = fields[i];
+    }
+    layout_struct(t);
+    return 1;
 }
 
 Type *type_bitfield(TypeCtx *ctx, Type *base, int bit_pos, int bit_size)
@@ -347,7 +388,8 @@ static int type_same(Type *a, Type *b)
     }
     if (a->kind == TY_STRUCT || a->kind == TY_UNION)
         return a->sdef == b->sdef
-            || (a->sdef && b->sdef && a->sdef->tag == b->sdef->tag
+            || (a->sdef && b->sdef && a->sdef->tag && b->sdef->tag
+                && !strcmp(a->sdef->tag, b->sdef->tag)
                 && struct_fields_same(a->sdef, b->sdef));
     if (a->kind == TY_BITFIELD)
         return a->bf_pos == b->bf_pos && a->bf_size == b->bf_size
@@ -515,6 +557,7 @@ static int parse_decl(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
 static int parse_suffixes(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
                           DList *out)
 {
+    (void)ctx;
     while (*pos < nt) {
         if (tk[*pos].kind == DT_LBRACK) {
             DNode nd;
@@ -682,4 +725,174 @@ int decl_parse(TypeCtx *ctx, Type *base, const DeclToken *tokens,
     out->name = name;
     list_free(&l);
     return 1;
+}
+
+/* ---- 字符串桥接（P1.4b）：现有 trirv_cc 类型串 → ADT ---- */
+
+static const char *skip_ws(const char *s)
+{
+    while (*s == ' ' || *s == '\t' || *s == '\n')
+        s++;
+    return s;
+}
+
+static Type *type_from_string_rec(TypeCtx *ctx, const char *raw,
+                                  Type *(*struct_cb)(const char *))
+{
+    char *s;
+    size_t n;
+    Type *t;
+    const char *p;
+    s = strdup(skip_ws(raw));
+    if (!s)
+        return NULL;
+    n = strlen(s);
+    while (n && (s[n - 1] == ' ' || s[n - 1] == '\t'))
+        s[--n] = 0;
+    if (!n) {
+        free(s);
+        return NULL;
+    }
+
+    if (s[n - 1] == '*') {
+        s[--n] = 0;
+        t = type_from_string_rec(ctx, s, struct_cb);
+        free(s);
+        return t ? type_ptr(ctx, t, 0) : NULL;
+    }
+    if (s[n - 1] == ']') {
+        char *lb = strrchr(s, '[');
+        char *end;
+        long long len;
+        if (!lb) {
+            free(s);
+            return NULL;
+        }
+        *lb = 0;
+        len = -1;
+        p = lb + 1;
+        if (*p && *p != ']') {
+            len = strtoll(p, &end, 10);
+            if (end == p) {
+                free(s);
+                return NULL;
+            }
+        }
+        t = type_from_string_rec(ctx, s, struct_cb);
+        free(s);
+        return t ? type_array(ctx, t, len, 0) : NULL;
+    }
+
+    if (!strncmp(s, "struct ", 7) || !strncmp(s, "union ", 6)) {
+        int is_union = s[0] == 'u';
+        const char *tag = s + (is_union ? 6 : 7);
+        t = struct_cb ? struct_cb(s) : NULL;
+        if (!t)
+            t = type_struct_incomplete(ctx, tag, is_union);
+        free(s);
+        return t;
+    }
+
+    if (!strcmp(s, "void")) t = type_basic(ctx, TY_VOID);
+    else if (!strcmp(s, "char")) t = type_basic(ctx, TY_CHAR);
+    else if (!strcmp(s, "uchar")) t = type_basic(ctx, TY_UCHAR);
+    else if (!strcmp(s, "schar")) t = type_basic(ctx, TY_SCHAR);
+    else if (!strcmp(s, "int")) t = type_basic(ctx, TY_INT);
+    else if (!strcmp(s, "unsigned") || !strcmp(s, "unsigned int"))
+        t = type_basic(ctx, TY_UINT);
+    else if (!strcmp(s, "long")) t = type_basic(ctx, TY_LONG);
+    else if (!strcmp(s, "unsigned long")) t = type_basic(ctx, TY_ULONG);
+    else if (!strcmp(s, "long long")) t = type_basic(ctx, TY_LLONG);
+    else if (!strcmp(s, "unsigned long long"))
+        t = type_basic(ctx, TY_ULLONG);
+    else if (!strcmp(s, "float")) t = type_basic(ctx, TY_FLOAT);
+    else if (!strcmp(s, "double")) t = type_basic(ctx, TY_DOUBLE);
+    else if (!strcmp(s, "long double")) t = type_basic(ctx, TY_LDOUBLE);
+    else if (!strcmp(s, "__tint")) t = type_basic(ctx, TY_TINT);
+    else if (!strcmp(s, "__tint2")) t = type_basic(ctx, TY_TINT2);
+    else if (!strcmp(s, "__tbool")) t = type_basic(ctx, TY_TBOOL);
+    else t = NULL;
+    free(s);
+    return t;
+}
+
+Type *type_from_string(TypeCtx *ctx, const char *s,
+                       Type *(*struct_cb)(const char *tag))
+{
+    if (!ctx || !s)
+        return NULL;
+    return type_from_string_rec(ctx, s, struct_cb);
+}
+
+static const char *basic_name(TypeKind k)
+{
+    switch (k) {
+    case TY_VOID: return "void";
+    case TY_BOOL: return "_Bool";
+    case TY_CHAR: return "char";
+    case TY_SCHAR: return "schar";
+    case TY_UCHAR: return "uchar";
+    case TY_SHORT: return "short";
+    case TY_USHORT: return "unsigned short";
+    case TY_INT: return "int";
+    case TY_UINT: return "unsigned";
+    case TY_LONG: return "long";
+    case TY_ULONG: return "unsigned long";
+    case TY_LLONG: return "long long";
+    case TY_ULLONG: return "unsigned long long";
+    case TY_FLOAT: return "float";
+    case TY_DOUBLE: return "double";
+    case TY_LDOUBLE: return "long double";
+    case TY_TINT: return "__tint";
+    case TY_TINT2: return "__tint2";
+    case TY_TBOOL: return "__tbool";
+    default: return "?";
+    }
+}
+
+char *type_to_string(Type *t)
+{
+    char *b, *r;
+    if (!t)
+        return NULL;
+    if (t->kind == TY_PTR) {
+        b = type_to_string(t->base);
+        if (!b) return NULL;
+        r = malloc(strlen(b) + 2);
+        sprintf(r, "%s*", b);
+        free(b);
+        return r;
+    }
+    if (t->kind == TY_ARRAY) {
+        b = type_to_string(t->base);
+        if (!b) return NULL;
+        r = malloc(strlen(b) + 48);
+        if (t->array_len < 0)
+            sprintf(r, "%s[]", b);
+        else
+            sprintf(r, "%s[%lld]", b, t->array_len);
+        free(b);
+        return r;
+    }
+    if (t->kind == TY_STRUCT || t->kind == TY_UNION) {
+        const char *tag = t->sdef && t->sdef->tag ? t->sdef->tag : "?";
+        r = malloc(strlen(tag) + 16);
+        sprintf(r, "%s %s", t->kind == TY_UNION ? "union" : "struct", tag);
+        return r;
+    }
+    if (t->kind == TY_BITINT) {
+        r = malloc(32);
+        sprintf(r, "_BitInt(%d)", t->bit_width);
+        return r;
+    }
+    if (t->kind == TY_COMPLEX) {
+        b = type_to_string(t->base);
+        if (!b) return NULL;
+        r = malloc(strlen(b) + 12);
+        sprintf(r, "_Complex %s", b);
+        free(b);
+        return r;
+    }
+    r = strdup(basic_name(t->kind));
+    return r;
 }

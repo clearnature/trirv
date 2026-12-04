@@ -11,7 +11,8 @@ typedef enum {
     TY_SHORT, TY_USHORT, TY_INT, TY_UINT, TY_LONG, TY_ULONG,
     TY_LLONG, TY_ULLONG, TY_FLOAT, TY_DOUBLE, TY_LDOUBLE,
     TY_PTR, TY_ARRAY, TY_FUNC, TY_STRUCT, TY_UNION, TY_ENUM,
-    TY_BITINT, TY_COMPLEX, TY_BITFIELD
+    TY_BITINT, TY_COMPLEX, TY_BITFIELD,
+    TY_TINT, TY_TINT2, TY_TBOOL
 } TypeKind;
 
 enum {
@@ -51,6 +52,13 @@ Type *type_struct(TypeCtx *ctx, const char *tag, int is_union,
 Type *type_bitfield(TypeCtx *ctx, Type *base, int bit_pos, int bit_size);
 Type *type_bitint(TypeCtx *ctx, int width, int is_signed);
 Type *type_complex(TypeCtx *ctx, Type *base);
+Type *type_struct_incomplete(TypeCtx *ctx, const char *tag, int is_union);
+int type_struct_complete(Type *t, TypeField *fields, int nfields);
+
+/* 字符串桥接：现有 trirv_cc 字符串类型 → ADT；struct 由回调提供。 */
+Type *type_from_string(TypeCtx *ctx, const char *s,
+                       Type *(*struct_cb)(const char *tag));
+char *type_to_string(Type *t);
 
 TypeKind type_kind(Type *t);
 unsigned type_size(Type *t);

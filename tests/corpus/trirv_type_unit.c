@@ -3,9 +3,19 @@
  * 用宿主 cc 编译运行。 */
 #include "trirv_type.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int fails;
+static TypeCtx *G_CTX;
+static Type *G_NODE;
+
+static Type *node_cb(const char *tag)
+{
+    if (!strcmp(tag, "struct Node"))
+        return G_NODE;
+    return NULL;
+}
 
 #define CK(cond) do { \
     if (!(cond)) { \
@@ -17,6 +27,7 @@ static int fails;
 int main(void)
 {
     TypeCtx *ctx = type_ctx_new();
+    G_CTX = ctx;
     CK(ctx != NULL);
 
     Type *ch = type_basic(ctx, TY_CHAR);
@@ -190,6 +201,34 @@ int main(void)
         CK(type_kind(r.type) == TY_ARRAY);
         CK(type_is_vla(r.type));
         CK(type_size(r.type) == 0);
+    }
+
+
+    {
+        Type *node = type_struct_incomplete(ctx, "Node", 0);
+        G_NODE = node;
+        TypeField nf[2];
+        nf[0].name = "next";
+        nf[0].type = type_ptr(ctx, node, 0);
+        nf[0].bit_pos = 0;
+        nf[0].bit_size = 0;
+        nf[1].name = "v";
+        nf[1].type = i;
+        nf[1].bit_pos = 0;
+        nf[1].bit_size = 0;
+        CK(type_struct_complete(node, nf, 2));
+        CK(type_size(node) == 18);
+        CK(type_from_string(ctx, "struct Node", node_cb) == node);
+        CK(type_size(type_from_string(ctx, "int*[3]", node_cb)) == 27);
+        CK(type_size(type_from_string(ctx, "int[3]*", node_cb)) == 9);
+        CK(type_size(type_from_string(ctx, "unsigned", node_cb)) == 9);
+        CK(type_size(type_from_string(ctx, "__tint2", node_cb)) == 4);
+        CK(type_size(type_from_string(ctx, "__tbool", node_cb)) == 1);
+        {
+            char *s1 = type_to_string(type_from_string(ctx, "int*[3]", node_cb));
+            CK(s1 && !strcmp(s1, "int*[3]"));
+            free(s1);
+        }
     }
 
     type_ctx_free(ctx);
