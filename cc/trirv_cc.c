@@ -1437,8 +1437,13 @@ static Node* parse_decl(void){
         }
         n->dnames[n->ndecls]=name;
         n->dtypes[n->ndecls]=canon_type(dty);
-        n->dtypes_adt[n->ndecls]=type_from_string(TYPE_CTX,
-                                    n->dtypes[n->ndecls],struct_type_cb);
+        /* 拆成独立语句：同一表达式里先写 n->dtypes 再把它作为 call 实参，
+         * 在自举 stage1 上曾出现实参读到 NULL（ADT 丢失）；显式分步稳定。 */
+        {
+            Type *cadt=type_from_string(TYPE_CTX,
+                                        n->dtypes[n->ndecls],struct_type_cb);
+            n->dtypes_adt[n->ndecls]=cadt;
+        }
         n->dinit [n->ndecls]=init;
         n->ndecls++;
     } while(accept(","));
@@ -3089,6 +3094,82 @@ static char* expr_type(Node*n){
     default: return "int";
     }
 }
+/* P1.5：表达式类型的 Type ADT 视图。字符串 expr_type 保留为迁移 shim；
+ * addr_of 与表达式 load 已优先走本函数；全局 load/store 仍暂走字符串
+ * （load_glob/store_glob 的 ADT 切换在自举 stage1 上另批验证）。 */
+static Type *expr_type_adt(Node*n){
+    Type *t;
+    if(!n) return type_basic(TYPE_CTX,TY_INT);
+    switch(n->k){
+    case N_NUM: return type_basic(TYPE_CTX,TY_INT);
+    case N_STR: return type_ptr(TYPE_CTX,type_basic(TYPE_CTX,TY_CHAR),0);
+    case N_CAST: case N_COMPOUND: return n->s?type_from_string(TYPE_CTX,n->s,struct_type_cb):NULL;
+    case N_SIZEOF: return type_basic(TYPE_CTX,TY_INT);
+    case N_VAR: {
+        LocVar*v=findloc(n->s);
+        if(v) return v->adt?v->adt:
+                      type_from_string(TYPE_CTX,v->ty,struct_type_cb);
+        { Global*g=global_find(n->s);
+          if(g) return g->adt?g->adt:
+                        type_from_string(TYPE_CTX,g->ty,struct_type_cb); }
+        return type_basic(TYPE_CTX,TY_INT);
+    }
+    case N_INDEX: {
+        Type *bt=expr_type_adt(n->l);
+        if(!bt) return type_basic(TYPE_CTX,TY_INT);
+        if(type_kind(bt)==TY_ARRAY) return type_base(bt);
+        return type_base(bt);
+    }
+    case N_MEMBER: {
+        Type *bt=expr_type_adt(n->l);
+        if(n->arrow&&bt) bt=type_base(bt);
+        if(bt){
+            char *sty=type_to_string(bt);
+            if(sty){
+                Member*m=member_find(sty,n->s);
+                free(sty);
+                if(m&&m->adt) return m->adt;
+            }
+        }
+        /* 基类型尚未物化（缺声明/自引用点）时退回字符串视图；
+         * 不得对 NULL 类型串调用 member_find。 */
+        {
+            char *sty=expr_type(n);
+            Member*m=sty?member_find(sty,n->s):NULL;
+            if(m&&m->adt) return m->adt;
+            if(sty) return type_from_string(TYPE_CTX,sty,struct_type_cb);
+        }
+        return type_basic(TYPE_CTX,TY_INT);
+    }
+    case N_DEREF: {
+        Type *bt=expr_type_adt(n->e);
+        return bt?type_base(bt):NULL;
+    }
+    case N_ADDR: {
+        Type *bt=expr_type_adt(n->e);
+        return bt?type_ptr(TYPE_CTX,bt,0):NULL;
+    }
+    case N_ASSIGN: case N_PREINC: return expr_type_adt(n->k==N_ASSIGN?n->l:n->e);
+    case N_POSTINC: return expr_type_adt(n->e);
+    case N_CALL: return type_from_string(TYPE_CTX,fn_ret_type(n->s),struct_type_cb);
+    case N_UN:
+        if(n->e && !strcmp(n->s,"~")){
+            Type *bt=expr_type_adt(n->e);
+            if(bt&&(type_kind(bt)==TY_TINT||type_kind(bt)==TY_TBOOL)) return bt;
+        }
+        return type_basic(TYPE_CTX,TY_INT);
+    case N_BIN: {
+        Type *lt=expr_type_adt(n->l), *rt=expr_type_adt(n->r);
+        if(!strcmp(n->s,"+")||!strcmp(n->s,"-")){
+            if(lt&&type_kind(lt)==TY_PTR&&rt&&type_kind(rt)!=TY_PTR) return lt;
+            if(rt&&type_kind(rt)==TY_PTR&&lt&&type_kind(lt)!=TY_PTR) return rt;
+        }
+        t=type_usual_arith(TYPE_CTX,lt,rt);
+        return t?t:type_basic(TYPE_CTX,TY_INT);
+    }
+    default: return type_basic(TYPE_CTX,TY_INT);
+    }
+}
 static void load_mem(int dst,int base,int off,const char*ty){
     chk_off(off);
     /* 载入按符号性选指令：signed char 用 LB（符号扩展），其余 char 用 LBU（零扩展）。
@@ -3109,6 +3190,28 @@ static void store_mem(int src,int base,int off,const char*ty){
     else if(!strcmp(ty,"__tbool"))
         emitf("SB %s, %d(%s)",regname(src),off,regname(base));
     else emitf("SW %s, %d(%s)",regname(src),off,regname(base));
+}
+static void load_mem_t(int dst,int base,int off,Type *ty){
+    TypeKind k=type_kind(ty);
+    chk_off(off);
+    if(k==TY_SCHAR || k==TY_TBOOL)
+        emitf("LB %s, %d(%s)",regname(dst),off,regname(base));
+    else if(k==TY_CHAR || k==TY_UCHAR)
+        emitf("LBU %s, %d(%s)",regname(dst),off,regname(base));
+    else if(k==TY_TINT2)
+        emitf("LW4 %s, %d(%s)",regname(dst),off,regname(base));
+    else
+        emitf("LW %s, %d(%s)",regname(dst),off,regname(base));
+}
+static void store_mem_t(int src,int base,int off,Type *ty){
+    TypeKind k=type_kind(ty);
+    chk_off(off);
+    if(k==TY_CHAR || k==TY_SCHAR || k==TY_UCHAR || k==TY_TBOOL)
+        emitf("SB %s, %d(%s)",regname(src),off,regname(base));
+    else if(k==TY_TINT2)
+        emitf("SW4 %s, %d(%s)",regname(src),off,regname(base));
+    else
+        emitf("SW %s, %d(%s)",regname(src),off,regname(base));
 }
 /* 0.1.16：任意栈帧偏移（自举 TU 帧 >1093 tryte）。小偏移一条 ADDI/LW；
  * 大偏移先用 SCRATCH 物化偏移再相加。地址寄存器不得与 SCRATCH 冲突。 */
@@ -3207,10 +3310,12 @@ static int addr_of(Node*n){
     }
     if(lv->k==N_DEREF){ int a=eval(lv->e); return rwcopy(a); }   /* *p 的地址= p 的值，不能改写 p */
     if(lv->k==N_INDEX){
-        char*bt=expr_type(lv->l);
-        char*et=is_array(bt)?array_elem(bt):strdup((char*)pointee(bt));
-        int es=ty_bytes(et);
-        int base = is_array(bt)? addr_of(lv->l) : rwcopy(eval(lv->l));   /* 指针变量要独立一份 */
+        Type *bt=expr_type_adt(lv->l);
+        Type *et=bt?type_base(bt):NULL;
+        int es=et?(int)type_size(et):9;
+        if(es<=0) es=9;
+        int base = (bt && type_kind(bt)==TY_ARRAY)? addr_of(lv->l)
+                                                    : rwcopy(eval(lv->l));
         int dbase = TDN;                        /* base 之后的水位 = 结果所在深度+1 */
         int idx  = eval(lv->r);
         if(es!=1){
@@ -3656,14 +3761,18 @@ static int eval_r(Node*n){
         return r;
     }
     case N_DEREF: {
-        char*ty=(char*)pointee(expr_type(n->e));
+        Type *bt=expr_type_adt(n->e);
+        Type *ty=bt?type_base(bt):NULL;
         /* 0.1.34 根修：struct/数组的“值”=首地址（与 N_VAR/N_MEMBER 同规则），
            *p 不得按标量 load_mem 读首字段——否则 `struct S b=*p;` 整块拷贝
            从首字段值当地址源，丢高偏移字段（RAII 同名用例挖出）。 */
-        if(struct_find(ty)||is_array(ty)) return addr_of(n);
+        if(ty && (type_kind(ty)==TY_STRUCT || type_kind(ty)==TY_UNION
+                  || type_kind(ty)==TY_ARRAY))
+            return addr_of(n);
         int a=eval(n->e);
         int d=dstof(a);
-        load_mem(d,a,0,ty);
+        if(ty) load_mem_t(d,a,0,ty);
+        else emitf("LW %s, 0(%s)",regname(d),regname(a));
         return d;
     }
     case N_ADDR: return addr_of(n->e);
@@ -3835,14 +3944,13 @@ static int eval_r(Node*n){
     case N_VAEND: { int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }
     case N_INDEX:
     case N_MEMBER: {
-        char*ty=expr_type(n);
+        Type *ty=expr_type_adt(n);
         int pa=addr_of(n);
-        if(struct_find(ty)) return pa;            /* 成员本身是结构体：值是首地址 */
-        if(is_array(ty)) return pa;               /* 数组成员退化为指针（C 数组→指针）——
-         * musl `f->wbuf` FILE 缓冲数组面：load_mem 试图加载数组内容到寄存器
-         * 导致 fwrite 缓冲空转（缓冲内容从未被 write syscall 读到） */
+        if(ty && (type_kind(ty)==TY_STRUCT || type_kind(ty)==TY_UNION))
+            return pa;                            /* 成员本身是结构体：值是首地址 */
+        if(ty && type_kind(ty)==TY_ARRAY) return pa; /* 数组成员退化为指针 */
         int d=dstof(pa);
-        if(strcmp(ty,"int")) load_mem(d,pa,0,ty);
+        if(ty) load_mem_t(d,pa,0,ty);
         else emitf("LW %s, 0(%s)",regname(d),regname(pa));
         return d;
     }
@@ -4454,6 +4562,7 @@ static void gen_func(Node*f){
     pp_set(!anycall&&!f->variadic, f->nparams);   /* 必须在寄存器分配之前定池 */
     for(int i=0;i<f->nparams;i++){
         LocVar*v=loc_new(); v->name=f->params[i]; v->ty=f->ptypes[i]; v->scope=pscope;
+        v->adt=type_from_string(TYPE_CTX,v->ty,struct_type_cb);
         int isarr; ty_size(v->ty,&isarr);
         /* 形参同理：char 类形参必须在入口按 tryte 归一化，故落栈后用 LB/LBU 读回。
          * struct 形参按值传：入口从 aN（= 源地址）逐字拷进本地副本，之后它就是
@@ -4467,7 +4576,7 @@ static void gen_func(Node*f){
             v->reg=10+abase+i; reg_take(v->reg);
         }
     }
-    if(f->variadic){ LocVar*vb=loc_new(); vb->name="__argbase"; vb->ty="int"; vb->spilled=1; vb->scope=pscope; }
+    if(f->variadic){ LocVar*vb=loc_new(); vb->name="__argbase"; vb->ty="int"; vb->adt=type_basic(TYPE_CTX,TY_INT); vb->spilled=1; vb->scope=pscope; }
     FUNC_SRET_LOC=-1;
     if(FUNC_SRET){ LocVar*vb=loc_new(); vb->name="__sretptr"; vb->ty="int*"; vb->spilled=1; vb->scope=pscope;
                    FUNC_SRET_LOC=NLOC-1; }   /* 必须排在形参之后：下面按 LOC[i] 索引形参 */

@@ -114,8 +114,14 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
 - 2026-12-04：P1.5 起步——`Node.dtypes_adt`、`Global.adt`、`LocVar.adt`、
   `Member.adt` 已填充；`TRV_TYPE_ASSERT=1` 在 global_add/collect_decls
   校验 ADT size 与字符串 ty_size 一致；新增 `trirv_cc_type_ast.py`。
-  字符串仍是 codegen 主表示，P1.5 的“删字符串”未完成。
-- P1.5 待续：`expr_type`/load_mem/addr_of 仍走字符串；
+- 2026-12-04：P1.5 表达式迁移——`expr_type_adt` 覆盖 N_VAR/INDEX/MEMBER/
+  DEREF/ADDR/ASSIGN/CALL/UN/BIN；`addr_of` 的 N_INDEX 用
+  `type_base`/`type_size`；eval 的 N_INDEX/N_MEMBER/N_DEREF 走
+  `load_mem_t`。`LocVar`（含形参）/`Global`/`Member` 的 adt 已填充，
+  `N_VAR` 在 adt 缺失时回退 `type_from_string`。修复自举 stage1 上
+  「同一表达式先写 `n->dtypes` 再把它作为 call 实参」读到 NULL 的
+  求值敏感点（显式分步）。152/152 全绿，L3 stage1 自编译 PASS。
+- P1.5 待续：`load_glob`/`store_glob` 与 `expr_type` 仍走字符串 shim；
   `type_from_string` 仍是迁移桥，生产路径尚未删除。
 
 ### P2
