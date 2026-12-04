@@ -2,9 +2,9 @@
 """trirv_cc VMT 形参边界契约（P3 诚实边界）。
 
 支持：1D VLA 形参 / 首维运行时+内维静态 / 省略首维+内维静态 /
-指向静态数组的指针形参。
-拒绝：内层维度运行时的多维 VLA 形参、指针到 VLA 形参（当前无
-runtime stride 求值，必须诚实拒绝，不能静默错码）。
+指向静态数组的指针形参；2D runtime VMT（int a[][m]、int a[n][m]、
+int (*p)[m]）在 prolog 求值 stride，sizeof(*p)/sizeof(p[0]) 可用。
+拒绝：三维及以上 runtime 内维（仅 2D VMT；诚实拒绝，不静默错码）。
 """
 import os
 import subprocess
@@ -32,19 +32,43 @@ int main(void){int a[2][5];a[1][2]=42;return sum(a);}
 int sum(int (*p)[5]){return p[1][2];}
 int main(void){int a[2][5];a[1][2]=42;return sum(a);}
 ''', 42),
+    ("省略首维内维运行时", r'''
+int sum(int m,int a[][m]){return a[1][2];}
+int main(void){int a[2][4];a[1][2]=42;return sum(4,a);}
+''', 42),
+    ("两维都运行时", r'''
+int sum(int n,int m,int a[n][m]){return a[1][2];}
+int main(void){int a[2][4];a[1][2]=42;return sum(2,4,a);}
+''', 42),
+    ("指针到 VLA", r'''
+int sum(int m,int (*p)[m]){return p[1][2];}
+int main(void){int a[2][4];a[1][2]=42;return sum(4,a);}
+''', 42),
+    ("全局维度指针到 VLA", r'''
+int m=4;
+int sum(int (*p)[m]){return p[1][2];}
+int main(void){int a[2][4];a[1][2]=42;return sum(a);}
+''', 42),
+    ("VMT sizeof 行宽", r'''
+int f(int m,int (*p)[m]){
+  if (sizeof(*p) != m*9) return 1;
+  if (sizeof(p[0]) != m*9) return 2;
+  return 0;
+}
+int main(void){int a[2][4];return f(4,a);}
+''', 0),
+    ("char VMT stride", r'''
+int f(int m,char (*p)[m]){
+  if (sizeof(*p) != m) return 1;
+  return p[1][2];
+}
+int main(void){char a[2][4];a[1][2]=42;return f(4,a);}
+''', 42),
 ]
 
 REJECT = [
-    ("省略首维内维运行时", r'''
-int f(int m,int a[][m]){return a[1][2];}
-int main(void){return 0;}
-'''),
-    ("两维都运行时", r'''
-int f(int n,int m,int a[n][m]){return a[1][2];}
-int main(void){return 0;}
-'''),
-    ("指针到 VLA", r'''
-int f(int m,int (*p)[m]){return p[1][2];}
+    ("三维运行时内维", r'''
+int f(int m,int k,int a[][m][k]){return a[1][2][3];}
 int main(void){return 0;}
 '''),
 ]

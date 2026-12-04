@@ -25,9 +25,28 @@ def run(cmd, timeout=180):
 def main():
     from _build_cache import build_host_cc
     cc = build_host_cc()
+    extras = [
+        ("VMT 数组形参", r'''
+int sum(int m,int a[][m]){return a[1][2];}
+int main(void){int a[2][4];a[1][2]=42;return sum(4,a);}
+''', 42),
+        ("VMT 指针形参", r'''
+int sum(int m,int (*p)[m]){return p[1][2];}
+int main(void){int a[2][4];a[1][2]=42;return sum(4,a);}
+''', 42),
+        ("VMT 行宽 sizeof", r'''
+int f(int m,int (*p)[m]){
+  if (sizeof(*p)!=m*9) return 1;
+  if (sizeof(p[0])!=m*9) return 2;
+  return 0;
+}
+int main(void){int a[2][4];return f(4,a);}
+''', 0),
+    ]
     d = _bootstrap.run_dir()
     bad = 0
-    for i, (tag, src, want) in enumerate(CASES):
+    allc = CASES + extras
+    for i, (tag, src, want) in enumerate(allc):
         cf = os.path.join(d, "vla_dual_%d.c" % i)
         open(cf, "w").write(src)
         rel = os.path.relpath(cf, ROOT)
@@ -49,7 +68,7 @@ def main():
               (tag, got.get("cc"), got.get("tcc"), want) if ok else
               "FAIL %s: cc=%s tcc=%s want=%d" %
               (tag, got.get("cc"), got.get("tcc"), want))
-    print("VLA 双前端差分：%d PASS / %d FAIL" % (len(CASES) - bad, bad))
+    print("VLA/VMT 双前端差分：%d PASS / %d FAIL" % (len(allc) - bad, bad))
     return 0 if bad == 0 else 1
 
 

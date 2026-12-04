@@ -190,7 +190,7 @@ SUITES = [
     ("trirv_tcc_native.py",       "tri-tcc trirv_native 方言属性 5 项", False, None),
     ("trirv_tcc_bitint.py",       "tri-tcc _BitInt(N) 支持 5 项", False, None),
     ("trirv_tcc_vla.py",          "tri-tcc VLA 9 项", False, None),
-    ("trirv_vla_dual.py",         "VLA 双前端差分 9 项", False, None),
+    ("trirv_vla_dual.py",         "VLA/VMT 双前端差分 12 项", False, None),
     ("trirv_cc_complex.py",       "trirv_cc _Complex 10 项", False, None),
     ("trirv_cc_vmt_param.py",     "trirv_cc VMT 形参边界 7 项", False, None),
     ("trirv_tcc_elfobj.py",       "tri-tcc ELF ET_REL 对象/链接", False, None),

@@ -158,12 +158,13 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
   “非字面量局部数组=VLA”预期。
 - 边界：VLA 初始化器、三维及以上 VLA、`switch case` 内 VLA 生命周期
   未纳入本轮；负字面量维度诚实拒绝。
-- VMT 形参边界：`int a[n]`、`int a[n][5]`/`int a[][5]`、`int (*p)[5]`
-  支持（静态内维保留跨距）；内层维度运行时（`int a[][m]`/
-  `int a[n][m]`）与 `int (*p)[m]` 当前诚实拒绝（需要 prolog 维度求值），
-  不再静默错码。契约 `tests/trirv_cc_vmt_param.py` 7 项。
-- 验证：全量 **155/155 PASS**（280.5s），L3 stage1 自编译逐字节恒等
-  PASS，双前端 9/9。
+- VMT 形参：`int a[n]`、`int a[n][5]`/`int a[][5]`、`int (*p)[5]`
+  支持；2D runtime VMT（`int a[][m]`/`int a[n][m]`/`int (*p)[m]`）
+  在 prolog 求值内层维度写 stride 槽，`sizeof(*p)`/`sizeof(p[0])`
+  读运行时行宽；3D 及以上 runtime 内维诚实拒绝。契约
+  `tests/trirv_cc_vmt_param.py` 11 项；双前端 VLA/VMT 12 项。
+- 验证：全量 **155/155 PASS**（281.8s），L3 stage1 自编译逐字节恒等
+  PASS，双前端 VLA/VMT 12/12。
 
 ### P5 执行记录（2026-12-04）
 - `_Complex float/double`（含 `double _Complex` 拼写）映射为内部 pair
