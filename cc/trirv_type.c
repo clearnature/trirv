@@ -355,6 +355,13 @@ TypeKind type_kind(Type *t) { return t ? t->kind : TY_VOID; }
 unsigned type_size(Type *t) { return t ? t->size : 0; }
 unsigned type_align(Type *t) { return t ? t->align : 1; }
 int type_is_vla(Type *t) { return t && t->is_vla; }
+TypeStruct *type_struct_info(Type *t)
+{
+    if (!t || (t->kind != TY_STRUCT && t->kind != TY_UNION))
+        return NULL;
+    return t->sdef;
+}
+
 Type *type_base(Type *t) { return t ? t->base : NULL; }
 long long type_array_len(Type *t)
 {

@@ -54,6 +54,7 @@ Type *type_bitint(TypeCtx *ctx, int width, int is_signed);
 Type *type_complex(TypeCtx *ctx, Type *base);
 Type *type_struct_incomplete(TypeCtx *ctx, const char *tag, int is_union);
 int type_struct_complete(Type *t, TypeField *fields, int nfields);
+TypeStruct *type_struct_info(Type *t);
 
 /* 字符串桥接：现有 trirv_cc 字符串类型 → ADT；struct 由回调提供。 */
 Type *type_from_string(TypeCtx *ctx, const char *s,

@@ -1191,7 +1191,7 @@ static TypeCtx *TYPE_CTX;
 static Type *struct_type_cb(const char *ty);
 static int parse_decl_simple_adt(Type *base, char **out_ty, char **out_name,
                                  int *out_empty);
-static char* expr_type(Node*n);                      /* 同上 */
+/* expr_type 字符串 shim 已退场（P1.5）：类型判定统一走 expr_type_adt。 */
 static Node* parse_unary(void){
     if(getenv("TRV_MEMB")&&cur()->s&&!strncmp(cur()->s,"size",4)) fprintf(stderr,"[unary] cur='%s'\n",cur()->s);
     /* sizeof（批次 6.3a：musl `sizeof *f` / `sizeof(struct S)` 面）——
@@ -3043,60 +3043,28 @@ static const char* fn_ret_type(const char*name){
     for(int i=0;i<NPROT;i++) if(!strcmp(PROTOS[i],name)) return PROTRETS[i];
     return "int";
 }
-/* 表达式类型（尽力而为；未知一律按 int 处理，与 C 的隐式 int 兼容） */
-static char* expr_type(Node*n){
-    if(!n) return "int";
-    switch(n->k){
-    case N_NUM: return "int";
-    case N_STR: return "char*";
-    case N_CAST: return n->s ? n->s : "int";   /* cast 后类型=目标类型 */
-    case N_COMPOUND: return n->s ? n->s : "int";
-    case N_SIZEOF: return "int";
-    case N_VAR: { LocVar*v=findloc(n->s);
-        if(!v){ Global*g=global_find(n->s); if(g) return g->ty; }
-        return v&&v->ty?v->ty:"int"; }
-    case N_INDEX: {
-        char*bt=expr_type(n->l);
-        return is_array(bt)?array_elem(bt):strdup((char*)pointee(bt));
-    }
-    /* 说明：is_array 已排除 int[3]*，指针走 pointee 分支 */
-    case N_MEMBER: {
-        Node*b=n->l;
-        char*bt=expr_type(b);
-        if(n->arrow) bt=(char*)pointee(bt);
-        Member*m=member_find(bt,n->s);
-        return m&&m->ty?m->ty:"int";
-    }
-    case N_DEREF: return (char*)pointee(expr_type(n->e));
-    case N_ADDR:  return ty_cat(expr_type(n->e),"*");
-    case N_ASSIGN:
-    case N_PREINC: return expr_type(n->k==N_ASSIGN?n->l:n->e);
-    case N_POSTINC: return expr_type(n->e);
-    case N_CALL:  return (char*)fn_ret_type(n->s);
-    case N_UN:
-        if(n->e && !strcmp(n->s,"~") && is_tinty(expr_type(n->e)))
-          return expr_type(n->e);            /* ~ 保持 Kleene 系类型 */
-        return "int";
-    case N_BIN: {
-        const char*op=n->s;
-        char*lt=expr_type(n->l), *rt=expr_type(n->r);
-        if(!strcmp(op,"&")||!strcmp(op,"|")){
-            if(is_tinty(lt) && is_tinty(rt))
-              return (!strcmp(lt,"__tint")||!strcmp(rt,"__tint"))?"__tint":"__tbool";
-        }
-        if(!strcmp(op,"+")||!strcmp(op,"-")){
-            if(is_ptr(lt)&&!is_ptr(rt)) return lt;
-            if(is_ptr(rt)&&!is_ptr(lt)) return rt;
-            if(is_array(lt)) return ty_cat(array_elem(lt),"*");
-        }
-        return "int";
-    }
-    default: return "int";
-    }
+/* 独立的字符串→ADT 取型入口：把调用从 N_VAR 的条件返回表达式中
+ * 拆出来，避免自举 stage1 上实参求值异常（同 parse_decl 的 ADT 丢失）。 */
+static Type *type_from_ty_string(const char *ty){
+    if(!ty) return NULL;
+    return type_from_string(TYPE_CTX,ty,struct_type_cb);
 }
-/* P1.5：表达式类型的 Type ADT 视图。字符串 expr_type 保留为迁移 shim；
- * addr_of 与表达式 load 已优先走本函数；全局 load/store 仍暂走字符串
- * （load_glob/store_glob 的 ADT 切换在自举 stage1 上另批验证）。 */
+static int type_is_tint_t(Type*t){
+    if(!t) return 0;
+    { TypeKind k=type_kind(t); return k==TY_TINT||k==TY_TBOOL; }
+}
+static int type_is_uint_t(Type*t){
+    return t && type_kind(t)==TY_UINT;   /* 等价旧 ty_uns("unsigned") */
+}
+static int type_is_ptr_t(Type*t){
+    return t && type_kind(t)==TY_PTR;
+}
+static int type_is_rec_t(Type*t){
+    if(!t) return 0;
+    { TypeKind k=type_kind(t); return k==TY_STRUCT||k==TY_UNION; }
+}
+/* P1.5：表达式类型的唯一视图。addr_of/表达式 load/全局 load-store/
+ * 一元与二元运算的类型判定均走本函数；字符串 expr_type 已删除。 */
 static Type *expr_type_adt(Node*n){
     Type *t;
     if(!n) return type_basic(TYPE_CTX,TY_INT);
@@ -3107,11 +3075,9 @@ static Type *expr_type_adt(Node*n){
     case N_SIZEOF: return type_basic(TYPE_CTX,TY_INT);
     case N_VAR: {
         LocVar*v=findloc(n->s);
-        if(v) return v->adt?v->adt:
-                      type_from_string(TYPE_CTX,v->ty,struct_type_cb);
+        if(v) return v->adt?v->adt:type_from_ty_string(v->ty);
         { Global*g=global_find(n->s);
-          if(g) return g->adt?g->adt:
-                        type_from_string(TYPE_CTX,g->ty,struct_type_cb); }
+          if(g) return g->adt?g->adt:type_from_ty_string(g->ty); }
         return type_basic(TYPE_CTX,TY_INT);
     }
     case N_INDEX: {
@@ -3124,20 +3090,20 @@ static Type *expr_type_adt(Node*n){
         Type *bt=expr_type_adt(n->l);
         if(n->arrow&&bt) bt=type_base(bt);
         if(bt){
-            char *sty=type_to_string(bt);
-            if(sty){
-                Member*m=member_find(sty,n->s);
-                free(sty);
-                if(m&&m->adt) return m->adt;
+            TypeStruct *sd=type_struct_info(bt);
+            if(sd){
+                for(int i=0;i<sd->nfields;i++)
+                    if(sd->fields[i].name&&!strcmp(sd->fields[i].name,n->s))
+                        return sd->fields[i].type?sd->fields[i].type
+                               :type_basic(TYPE_CTX,TY_INT);
+            } else {
+                char *sty=type_to_string(bt);
+                if(sty){
+                    Member*m=member_find(sty,n->s);
+                    free(sty);
+                    if(m&&m->adt) return m->adt;
+                }
             }
-        }
-        /* 基类型尚未物化（缺声明/自引用点）时退回字符串视图；
-         * 不得对 NULL 类型串调用 member_find。 */
-        {
-            char *sty=expr_type(n);
-            Member*m=sty?member_find(sty,n->s):NULL;
-            if(m&&m->adt) return m->adt;
-            if(sty) return type_from_string(TYPE_CTX,sty,struct_type_cb);
         }
         return type_basic(TYPE_CTX,TY_INT);
     }
@@ -3160,9 +3126,18 @@ static Type *expr_type_adt(Node*n){
         return type_basic(TYPE_CTX,TY_INT);
     case N_BIN: {
         Type *lt=expr_type_adt(n->l), *rt=expr_type_adt(n->r);
+        if(!strcmp(n->s,"&")||!strcmp(n->s,"|")){
+            if(type_is_tint_t(lt)&&type_is_tint_t(rt)){
+                if(type_kind(lt)==TY_TINT||type_kind(rt)==TY_TINT)
+                    return type_basic(TYPE_CTX,TY_TINT);
+                return type_basic(TYPE_CTX,TY_TBOOL);
+            }
+        }
         if(!strcmp(n->s,"+")||!strcmp(n->s,"-")){
             if(lt&&type_kind(lt)==TY_PTR&&rt&&type_kind(rt)!=TY_PTR) return lt;
             if(rt&&type_kind(rt)==TY_PTR&&lt&&type_kind(lt)!=TY_PTR) return rt;
+            if(lt&&type_kind(lt)==TY_ARRAY)
+                return type_ptr(TYPE_CTX,type_base(lt),0);
         }
         t=type_usual_arith(TYPE_CTX,lt,rt);
         return t?t:type_basic(TYPE_CTX,TY_INT);
@@ -3244,11 +3219,13 @@ static void load_glob(int dst,Global*g){
     /* 数据地址符号化（2026-11-22 §5.7）：烘焙常量在跨单元重排后错位（ecvt IN[40]
        实测踩烂库全局）；&name 在汇编期绑定到合并后的新槽 */
     emitf("ADDI %s, zero, &%s",regname(SCRATCH),g->name);
-    load_mem(dst,SCRATCH,0,g->ty);
+    if(g->adt) load_mem_t(dst,SCRATCH,0,g->adt);
+    else load_mem(dst,SCRATCH,0,g->ty);
 }
 static void store_glob(int src,Global*g){
     emitf("ADDI %s, zero, &%s",regname(SCRATCH),g->name);
-    store_mem(src,SCRATCH,0,g->ty);
+    if(g->adt) store_mem_t(src,SCRATCH,0,g->adt);
+    else store_mem(src,SCRATCH,0,g->ty);
 }
 /* 全串替换：old 字面量所有词边界命中处替换为 new；无命中返回 NULL。
  * 用于 TRVO 导入体的字符串符号改名（&__str_k → &__strimp_N）；
@@ -3334,20 +3311,32 @@ static int addr_of(Node*n){
         return base;
     }
     if(lv->k==N_MEMBER){
-        char*bt=expr_type(lv->l);
+        Type *bt=expr_type_adt(lv->l);
         int base;
         if(lv->arrow){
-            /* 0.025 修复（v3 零开销）：bt 是 struct 表持有的类型串（非
-               static buf），内层 eval 不影响它。pointee 的 static buf 放
-               到 eval 后调用——与 member_find 相邻无覆写间隙。 */
             base=rwcopy(eval(lv->l));
-            bt=(char*)pointee(bt);
+            if(bt) bt=type_base(bt);
         }
-        else if(is_array(bt)) base=addr_of(lv->l);
         else base=addr_of(lv->l);
-        Member*m=member_find(bt,lv->s);
-        if(!m){ fprintf(stderr,"UNSUPPORTED: unknown member '%s' (base '%s', arrow=%d, fn=%s)\n",lv->s,bt?bt:"(null)",lv->arrow,CURFN?CURFN:"?"); exit(2); }
-        if(m->off) addr_add_off(base,base,m->off);
+        int off=-1;
+        TypeStruct *sd=type_struct_info(bt);
+        if(sd){
+            for(int i=0;i<sd->nfields;i++)
+                if(sd->fields[i].name&&!strcmp(sd->fields[i].name,lv->s)){
+                    off=(int)sd->fields[i].offset; break;
+                }
+        } else {
+            char *sty=bt?type_to_string(bt):NULL;
+            Member*m=sty?member_find(sty,lv->s):NULL;
+            if(m) off=m->off;
+            free(sty);
+        }
+        if(off<0){
+            char *sty=bt?type_to_string(bt):NULL;
+            fprintf(stderr,"UNSUPPORTED: unknown member '%s' (base '%s', arrow=%d, fn=%s)\n",lv->s,sty?sty:"(null)",lv->arrow,CURFN?CURFN:"?");
+            free(sty); exit(2);
+        }
+        if(off) addr_add_off(base,base,off);
         return base;
     }
     return eval(n);
@@ -3387,7 +3376,10 @@ static int eval_r(Node*n){
     case N_SIZEOF: {                                /* gen 期折叠：局部类型此刻已在 LOC 表
      * （TDN 不归零——组合表达式里归零会让后续求值复用本寄存器覆写 18，实证 88≠80） */
         int r=tacq();
-        load_imm(r, ty_bytes(n->s ? n->s : expr_type(n->e)));
+        int sz;
+        if(n->s) sz=ty_bytes(n->s);
+        else { Type *st=expr_type_adt(n->e); sz=st?(int)type_size(st):9; }
+        load_imm(r, sz);
         return r;
     }
     case N_VAR: {
@@ -3437,7 +3429,7 @@ static int eval_r(Node*n){
         int a=eval(n->e);
         int d=dstof(a);                                  /* -x 不能原地改写 x */
         if(!strcmp(n->s,"-")){
-            if(is_tinty(expr_type(n->e))){
+            if(type_is_tint_t(expr_type_adt(n->e))){
                 fprintf(stderr,"UNSUPPORTED: __tint has no unary '-' (Kleene system)\n");
                 exit(2);
             }
@@ -3483,12 +3475,12 @@ static int eval_r(Node*n){
                 return d;
             }
         }
-        char*lt=expr_type(n->l), *rt=expr_type(n->r);
+        Type *lt=expr_type_adt(n->l), *rt=expr_type_adt(n->r);
         {   /* __tint/__tbool Kleene 门控（批B，2026-11-23）：与 tri-tcc C1 同口径。
                允许 & |（本征直发即 TAND/TOR）与 ==/!=（位型全等）；拒绝
                ^ < > <= >= + - * / % << >>；混 int 报错（==0/!=0 常量豁免）。
                && || 走 int 真值路径（与 tri-tcc 同，不入契约）。 */
-            int ltint=is_tinty(lt), rtint=is_tinty(rt);
+            int ltint=type_is_tint_t(lt), rtint=type_is_tint_t(rt);
             if(ltint&&rtint){
                 if(strcmp(op,"&")&&strcmp(op,"|")&&strcmp(op,"==")&&strcmp(op,"!=")){
                     fprintf(stderr,"UNSUPPORTED: __tint has no '%s' (Kleene system: no xor/order/arithmetic)\n",op);
@@ -3517,7 +3509,7 @@ static int eval_r(Node*n){
                ÷3^k 向零截断（SRAI，≡ 除法）或 raw ÷3^k（SRLI，无符号）。
                有符号性只看**左操作数**：移位量的符号性无关紧要，
                而 char/uchar 提升成 int 后必然非负，按有符号处理结果一致。 */
-            int uns = ty_uns(lt);
+            int uns = type_is_uint_t(lt);
             int isl = op[0]=='<';
             long long k;
             if(node_const_int(n->r,&k)){
@@ -3532,8 +3524,10 @@ static int eval_r(Node*n){
             TDN=d0+1;
             return d;
         }
-        if((!strcmp(op,"+")||!strcmp(op,"-"))&&is_ptr(lt)&&!is_ptr(rt)){
-            int es=ty_bytes(pointee(lt));
+        int lptr=type_is_ptr_t(lt), rptr=type_is_ptr_t(rt);
+        if((!strcmp(op,"+")||!strcmp(op,"-"))&&lptr&&!rptr){
+            Type *et=type_base(lt);
+            int es=et?(int)type_size(et):9; if(es<=0) es=9;
             if(es!=1&&!in_tpool(b)){         /* 偏移量在常驻寄存器里，不能原地缩放 */
                 load_imm(SCRATCH,es);
                 emitf("MUL %s, %s, %s",regname(d),regname(b),regname(SCRATCH));
@@ -3541,8 +3535,9 @@ static int eval_r(Node*n){
                 TDN=d0+1; return d;
             }
             if(es!=1){ load_imm(SCRATCH,es); emitf("MUL %s, %s, %s",regname(b),regname(b),regname(SCRATCH)); }
-        } else if(!strcmp(op,"+")&&is_ptr(rt)&&!is_ptr(lt)){
-            int es=ty_bytes(pointee(rt));
+        } else if(!strcmp(op,"+")&&rptr&&!lptr){
+            Type *et=type_base(rt);
+            int es=et?(int)type_size(et):9; if(es<=0) es=9;
             if(es!=1&&!in_tpool(a)){
                 load_imm(SCRATCH,es);
                 emitf("MUL %s, %s, %s",regname(d),regname(a),regname(SCRATCH));
@@ -3550,8 +3545,9 @@ static int eval_r(Node*n){
                 TDN=d0+1; return d;
             }
             if(es!=1){ load_imm(SCRATCH,es); emitf("MUL %s, %s, %s",regname(a),regname(a),regname(SCRATCH)); }
-        } else if(!strcmp(op,"-")&&is_ptr(lt)&&is_ptr(rt)){
-            int es=ty_bytes(pointee(lt));
+        } else if(!strcmp(op,"-")&&lptr&&rptr){
+            Type *et=type_base(lt);
+            int es=et?(int)type_size(et):9; if(es<=0) es=9;
             emitf("SUB %s, %s, %s",regname(d),regname(a),regname(b));
             if(es!=1){ load_imm(SCRATCH,es); emitf("DIV %s, %s, %s",regname(d),regname(d),regname(SCRATCH)); }
             TDN=d0+1;
@@ -3564,7 +3560,7 @@ static int eval_r(Node*n){
             TDN=d0+1;
             return d;
         }
-        int uns = ty_uns(lt)||ty_uns(rt);
+        int uns = type_is_uint_t(lt)||type_is_uint_t(rt);
         const char*ins=binop_insn(op);
         if(ins){
             if(uns&&!strcmp(ins,"DIV")) ins="DIVU";
@@ -3577,11 +3573,12 @@ static int eval_r(Node*n){
     }
     case N_ASSIGN: {
         Node*lv=n->l;
-        StructDef*sd=struct_find(expr_type(lv));
-        if(sd){                                          /* 结构体整块拷贝 */
+        Type *lvty=expr_type_adt(lv);
+        if(type_is_rec_t(lvty)){                         /* 结构体/联合体整块拷贝 */
             int dst=addr_of(lv);
             int src=addr_of(n->r);
-            for(int o=0;o<sd->size;o+=9){
+            int sz=(int)type_size(lvty); if(sz<0) sz=0;
+            for(int o=0;o<sz;o+=9){
                 emitf("LW %s, %d(%s)",regname(SCRATCH),o,regname(src));
                 emitf("SW %s, %d(%s)",regname(SCRATCH),o,regname(dst));
             }
@@ -3595,7 +3592,7 @@ static int eval_r(Node*n){
         if(lv->k==N_VAR&&n->r){
             LocVar*tg=findloc(lv->s);
             Node*rhs=n->r;
-            if(tg&&!tg->spilled&&tg->reg>0&&!is_ptr(expr_type(lv))){
+            if(tg&&!tg->spilled&&tg->reg>0&&!type_is_ptr_t(lvty)){
                 const char*R=regname(tg->reg);
                 if(rhs->k==N_NUM){ load_imm128(tg->reg,rhs->numw); return tg->reg; }
                 /* x = x ± 小常量 -> 一条 ADDI */
@@ -3652,13 +3649,16 @@ static int eval_r(Node*n){
             else if(l->spilled){ store_off(v,8,l->off,l->ty); }
             else if(l->reg!=v) emitf("ADDI %s, %s, 0",regname(l->reg),regname(v));
         } else if(lv->k==N_DEREF){
-            char*ty=(char*)pointee(expr_type(lv->e));
+            Type *bt=expr_type_adt(lv->e);
+            Type *ty=bt?type_base(bt):NULL;
             int pa=eval(lv->e);
-            store_mem(v,pa,0,ty);
+            if(ty) store_mem_t(v,pa,0,ty);
+            else store_mem(v,pa,0,"int");
         } else if(lv->k==N_INDEX||lv->k==N_MEMBER){
-            char*ty=expr_type(lv);
+            Type *ty=expr_type_adt(lv);
             int pa=addr_of(lv);
-            store_mem(v,pa,0,ty);
+            if(ty) store_mem_t(v,pa,0,ty);
+            else store_mem(v,pa,0,"int");
         } else {
             int pa=eval(lv);
             emitf("SW %s, 0(%s)",regname(v),regname(pa));
@@ -3709,14 +3709,19 @@ static int eval_r(Node*n){
             }
             return oldv;
         }
-        char*ty=expr_type(lv);
-        int step=is_ptr(ty)?d*ty_bytes(pointee(ty)):d;
+        Type *ty=expr_type_adt(lv);
+        int step=d;
+        if(type_is_ptr_t(ty)){
+            Type *et=type_base(ty);
+            int es=et?(int)type_size(et):9; if(es<=0) es=9;
+            step=d*es;
+        }
         int pa=(lv->k==N_MEMBER||lv->k==N_INDEX||lv->k==N_DEREF)?addr_of(lv):eval(lv);
         oldv=tacq();
-        load_mem(oldv,pa,0,ty);
+        if(ty) load_mem_t(oldv,pa,0,ty); else load_mem(oldv,pa,0,"int");
         int r2=tacq();
         emitf("ADDI %s, %s, %d",regname(r2),regname(oldv),step);
-        store_mem(r2,pa,0,ty);
+        if(ty) store_mem_t(r2,pa,0,ty); else store_mem(r2,pa,0,"int");
         return oldv;
     }
     case N_PREINC: {
@@ -3751,13 +3756,18 @@ static int eval_r(Node*n){
             }
             return r;
         }
-        char*ty=expr_type(lv);
-        int step=is_ptr(ty)?d*ty_bytes(pointee(ty)):d;
+        Type *ty=expr_type_adt(lv);
+        int step=d;
+        if(type_is_ptr_t(ty)){
+            Type *et=type_base(ty);
+            int es=et?(int)type_size(et):9; if(es<=0) es=9;
+            step=d*es;
+        }
         int pa=(lv->k==N_MEMBER||lv->k==N_INDEX||lv->k==N_DEREF)?addr_of(lv):eval(lv);
         int r=tacq();
-        load_mem(r,pa,0,ty);
+        if(ty) load_mem_t(r,pa,0,ty); else load_mem(r,pa,0,"int");
         emitf("ADDI %s, %s, %d",regname(r),regname(r),step);
-        store_mem(r,pa,0,ty);
+        if(ty) store_mem_t(r,pa,0,ty); else store_mem(r,pa,0,"int");
         return r;
     }
     case N_DEREF: {
@@ -4105,8 +4115,8 @@ static void gen_brfalse(Node*c,const char*lbl){
         int rel = !strcmp(op,"<")||!strcmp(op,">")||!strcmp(op,"<=")||
                   !strcmp(op,">=")||!strcmp(op,"==")||!strcmp(op,"!=");
         if(rel){
-            char*lt=expr_type(c->l),*rt=expr_type(c->r);
-            int uns=ty_uns(lt)||ty_uns(rt);
+            int uns=type_is_uint_t(expr_type_adt(c->l))
+                   ||type_is_uint_t(expr_type_adt(c->r));
             const char*SL=uns?"SLTU":"SLT";
             int a=eval(c->l);
             int b=eval(c->r);
@@ -4136,8 +4146,8 @@ static void gen_brtrue(Node*c,const char*lbl){
         int rel = !strcmp(op,"<")||!strcmp(op,">")||!strcmp(op,"<=")||
                   !strcmp(op,">=")||!strcmp(op,"==")||!strcmp(op,"!=");
         if(rel){
-            char*lt=expr_type(c->l),*rt=expr_type(c->r);
-            int uns=ty_uns(lt)||ty_uns(rt);
+            int uns=type_is_uint_t(expr_type_adt(c->l))
+                   ||type_is_uint_t(expr_type_adt(c->r));
             const char*SL=uns?"SLTU":"SLT";
             int a=eval(c->l);
             int b=eval(c->r);

@@ -92,7 +92,7 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
 - P1.3 类型规则：compatible/promote/usual arithmetic/assign convert。
 - P1.4 declarator 解析：指针/数组/函数/位域/VLA/限定符/抽象声明符。
 - P1.5 AST/表达式迁移 `Type*`；字符串类型 shim 逐项退场。
-- P1.6 删除 `expr_type` 的“未知按 int”兜底；类型错误必须诊断。
+- P1.6 删除 `expr_type_adt` 的“未知按 int”兜底；类型错误必须诊断。
 
 执行记录：
 - 2026-12-04：P1.1–P1.3 + P1.4a（独立 declarator parser）已实现，
@@ -121,8 +121,14 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
   `N_VAR` 在 adt 缺失时回退 `type_from_string`。修复自举 stage1 上
   「同一表达式先写 `n->dtypes` 再把它作为 call 实参」读到 NULL 的
   求值敏感点（显式分步）。152/152 全绿，L3 stage1 自编译 PASS。
-- P1.5 待续：`load_glob`/`store_glob` 与 `expr_type` 仍走字符串 shim；
-  `type_from_string` 仍是迁移桥，生产路径尚未删除。
+- 2026-12-04：P1.5 收尾——`load_glob`/`store_glob` 切到
+  `load_mem_t`/`store_mem_t`；`addr_of` 的 N_MEMBER、赋值/自增、
+  `sizeof`、分支比较全部改走 `expr_type_adt`；新增
+  `type_struct_info`（ADT 结构体字段直查，去 `member_find` 字符串
+  依赖）；**字符串 `expr_type` 已删除**，`expr_type_adt` 成为唯一
+  类型视图。`type_from_string` 仍是外部字符串输入/兼容桥（声明与
+  cast 字符串），不是表达式类型判定路径。152/152 全绿，L3 PASS，
+  cc 双编译器回审 43/43。
 
 ### P2
 - P2.1 `TRV_CC_STRICT` 默认；Python fallback 仅日志。
