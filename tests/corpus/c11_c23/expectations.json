@@ -149,6 +149,12 @@
       }
     },
     {
+      "file": "27_compound_scalar.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
       "file": "90_reject_complex.c",
       "std": "c11",
       "kind": "reject",

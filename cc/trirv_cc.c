@@ -5896,9 +5896,25 @@ static int vmt_index_depth(Node*l, LocVar**out, int*depth){
     }
     return 0;
 }
+/* 标量初始化项：拆掉包着标量的花括号（`(int){{7}}`、成员 `{3}`、`int x = {7}`）。
+ * 空列表原样返回（调用方按 0 处理）。与声明路径"标量 {x}：取第一个元素"同口径。 */
+static Node*scalar_init_item(Node*init){
+    Node*first=init;
+    while(first&&first->k==N_INITLIST&&first->lx->nitems>0) first=first->lx->items[0];
+    return first;
+}
 /* 把"元素的起始地址"算进寄存器并返回 */
 static int addr_of(Node*n){
     Node*lv = (n->k==N_ADDR)? n->e : n;
+    if(lv->k==N_COMPOUND&&!struct_find(lv->s)&&!is_array(lv->s)){
+        /* &(T){v}（标量复合字面量的地址）：对象落帧内匿名缓冲——值语境不占缓冲
+           （eval_r N_COMPOUND 直接走标量求值），只有取地址才真的物化 */
+        int base=SRET_BASE+(lv->cx?lv->cx->sret_off:-1);
+        int d0=TDN; int v=eval(lv);
+        store_off(v,8,base,lv->s);
+        TDN=d0;
+        { int a=tacq(); addr_add_off(a,8,base); return a; }
+    }
     if(lv->k==N_VAR){
         LocVar*v=findloc(lv->s);
         if(!v){
@@ -6043,9 +6059,21 @@ static int eval_r(Node*n){
          * （struct 表达式求值=首地址语义，与 sret 返回一致） */
         StructDef*sd=struct_find(n->s);
         int base=SRET_BASE+(n->cx?n->cx->sret_off:-1);   /* 未经 sret_slot_walk 时按 -1 */
+        if(!sd&&!is_array(n->s)){
+            /* 标量复合字面量 (int){5}：直接走标量求值路径——值 = 初始化式经 (T) 转换，
+               与 (T)v 同一条路，不占帧内缓冲（缓冲只给取地址，见 addr_of）。
+               此前落到下面的数组缓冲路径：gen_init_at ↔ gen_init_list_node 对
+               「标量类型 + 列表」互递归到栈溢出（rc=139）。 */
+            Node*it=n->e?scalar_init_item(n->e):NULL;
+            if(!it||it->k==N_INITLIST){                   /* (int){}：值为 0 */
+                int z=tacq(); emitf("ADDI %s, zero, 0",regname(z)); return z;
+            }
+            Node cv; memset(&cv,0,sizeof cv); cv.k=N_CAST; cv.s=n->s; cv.e=it;
+            return eval(&cv);
+        }
         if(!sd){
-            /* 数组/标量复合字面量 (int[3]){…} / (int){5}（2026-12-05；此前报
-               "不是 struct"）。缓冲先整体清零——C11 6.5.2.5：未列出的成员/元素为 0，
+            /* 数组复合字面量 (int[3]){…}（2026-12-05；此前报"不是 struct"）。
+               缓冲先整体清零——C11 6.5.2.5：未列出的成员/元素为 0，
                帧内缓冲是复用的，不清会读到上一轮调用的残留。 */
             int csz=ty_bytes(n->s);
             if(csz<=0||!n->e||n->e->k!=N_INITLIST){
@@ -6925,7 +6953,12 @@ static void gen_init_list_node(const char*ty,int off,Node*init,int*slot){
         *slot=idx;
         return;
     }
-    int c=0; gen_init_at(ty, off, init, &c);   /* 标量：单槽 */
+    /* 标量：花括号包着单个标量（成员 `{3}`、`int a[2] = {{3},{4}}、被取地址的
+       `int s = {7}`）。此前把列表原样传回 gen_init_at —— 互递归到栈溢出。 */
+    {   Node*it=scalar_init_item(init);
+        if(it->k==N_INITLIST){ store_off(0,8,off,ty); return; }   /* {}：值为 0 */
+        int c=0; gen_init_at(ty, off, it, &c);
+    }
 }
 
 static void gen_init_at(const char*ty,int off,Node*init,int*slot){

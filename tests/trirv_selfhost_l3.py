@@ -76,6 +76,13 @@ PROBES = [
      "enum { E0 = 1 + 2 * 3, E1 = -E0, E2 = ~E0 };\n"
      "_Static_assert(E0 == 7, \"a\");\n_Static_assert(E2 == -8, \"b\");\n"
      "int main(void){ return E0 + E1 + E2 + 9; }", 1),
+    ("compound_scalar",
+     # 标量复合字面量的 guest 列（2026-12-05）：trirv_cc 对「标量类型 + 列表」互递归到栈溢出
+     # （rc=139），共享语料此前没有标量形态。7 + 3 + 4 + 2 + 2 + 6 = 24。
+     "struct P{int x,y;};\n"
+     "int main(void){ int s=(int){7}; int t[2]={{3},{4}};\n"
+     "  struct P p=(struct P){(int){1}+1,{2}}; int *q=&(int){5}; *q+=1;\n"
+     "  return s + t[0] + t[1] + p.x + p.y + *q; }", 24),
 ]
 
 PINC = ["-I", "cpp/c/port"]        # 电池用例的 #include <stdarg.h>
