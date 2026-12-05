@@ -221,3 +221,47 @@ def sync_cc_bin(mode=None):
         if mode == "missing":
             mode = "o2"
     return bind_artifact(CC_BIN, canonical_cc(mode)), mode
+
+
+def ensure_trvo(out, src, extra=None, cc=None, timeout=300):
+    """cc/bin/trirv_cc 把一个 guest 库源编成 .trvo，按内容键决定是否重编。
+
+    键 = 编译器规范构建键（cc_build_key）+ 源文件内容 + extra 里每个 -I 目录下的全部文件
+    内容 + 其余 flags；键存 <out>.key。编译器升级、库源或其头文件改动都会重编。此前各
+    套件只按「源文件 mtime」判新旧：编译器换了仍复用旧 .trvo（TRVO 格式变更
+    73f49a1 之后实测 12 条 cpp 语料因旧格式 libc.trvo 假红）。返回 (动作, 编译结果)：
+    动作 'hit' 时结果为 None。"""
+    cc = cc or CC_BIN
+    extra = list(extra or [])
+    sync_cc_bin()
+    h = hashlib.sha256()
+    h.update(cc_build_key().encode())
+    with open(src, "rb") as fp:
+        h.update(fp.read())
+    for i, a in enumerate(extra):
+        if a == "-I" and i + 1 < len(extra):
+            d = extra[i + 1]
+            if not os.path.isabs(d):
+                d = os.path.join(ROOT, d)
+            for f in sorted(glob.glob(os.path.join(d, "**", "*"), recursive=True)):
+                if os.path.isfile(f):
+                    h.update(os.path.relpath(f, ROOT).encode())
+                    with open(f, "rb") as fp:
+                        h.update(fp.read())
+        else:
+            h.update(a.encode())
+    key = h.hexdigest()[:20]
+    kf = out + ".key"
+    if os.path.exists(out):
+        try:
+            with open(kf, encoding="utf-8") as fp:
+                if fp.read().strip() == key:
+                    return "hit", None
+        except OSError:
+            pass
+    r = subprocess.run([cc, src, out] + extra, capture_output=True, text=True, timeout=timeout)
+    if r.returncode == 0:
+        os.makedirs(os.path.dirname(os.path.abspath(kf)) or ".", exist_ok=True)
+        with open(kf, "w", encoding="utf-8") as fp:
+            fp.write(key + "\n")
+    return ("rebuilt" if r.returncode == 0 else "failed"), r

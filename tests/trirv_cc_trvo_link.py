@@ -17,6 +17,17 @@ TRVO 文件的 STR 记录排在 FUNC 之前，本单元的代码行永远错过�
   C 转发闭包：mid 单元 `-l` 了 u3 再导出 .trvo，下游只链 mid——u3 的字符串仍须正确
   D 生产拓扑：libc + musl + rt 的 strerror 全表逐条等于 tri_port_rt.c 的字面量
   E libc 堆耗尽提示：malloc 超限 → "[trirv libc] out of memory"、exit 134
+  F 地址初值：库单元里 const char *g="…" / int *p=&x / 成员与数组里的地址 / 带加数的地址
+    （arr+1、"…"+3）在主单元布局不同（40 个垫片全局 + 自带字符串）时仍指向对的地址；
+    经 mid 单元转发闭包后再链一次
+  G static 函数：不同单元（含主单元）各有一个同名 static 函数能链接且各调各的；
+    主单元调用未定义的外部函数时，即使某库里有同名 static 也不得被静默绑上
+  H 类型字段与记录长度：含空白的类型名（long long[8] / unsigned long long / 只在库里
+    定义的 struct）的 GLOB 尺寸与数据正确、PARAM 类型完整；600 元素初始化数组
+    （hex > 1024 字符）的初值不丢
+
+同根背景：TRVO 曾不是可重定位格式——导入单元代码里的字符串引用不按本单元改名（已修），
+地址初值把导出时的绝对地址烘焙进 GLOB 数据（F），static 函数被当全局符号导出（G）。
 """
 import os
 import re
@@ -54,7 +65,7 @@ U3_TABLE = [(0, "Success"), (2, "No such file or directory"), (4, "Interrupted s
             (12, "Out of memory"), (13, "Permission denied"), (17, "File exists"),
             (22, "Invalid argument"), (28, "No space left on device")]
 U3 = DECL + '''
-static const char *u3_null(const char *s) { if (!s) s = "(null)"; return s; }
+const char *u3_null(const char *s) { if (!s) s = "(null)"; return s; }
 char *u3_strerror(int e) {
     switch (e) {
 ''' + "".join('    case %d: return "%s";\n' % (c, t) for c, t in U3_TABLE) + '''    default: return "Unknown error";
@@ -207,7 +218,159 @@ const char *mid_own(void) { return "MID-OWN"; }
           r.returncode == 0 and got == "[trirv libc] out of memory\n"
           and m2 is not None and int(m2.group(1)) == 134, (r.stderr[-200:], got, err[-200:]))
 
-    print("TRVO 跨单元字符串引用：%d PASS / %d FAIL" % (ok, bad))
+    # ---------- F. 地址初值（重定位） ----------
+    ADR = DECL + '''
+int x = 5;
+int y = 7;
+int arr[4] = {1, 2, 3, 4};
+int *p = &x;
+int *q = &y;
+struct S { int a; const char *s; int *pp; };
+struct S s1 = {7, "IN-STRUCT", &y};
+const char *g = "LIB-G";
+const char *tab[2] = {"T0", "T1"};
+int *ptab[2] = {&x, &y};
+const char *off = "OFFSET-STRING" + 3;
+int *ap = arr + 1;
+int get_px(void) { return *p; }
+int get_qy(void) { return *q; }
+int get_sa(void) { return s1.a; }
+const char *get_ss(void) { return s1.s; }
+int get_spp(void) { return *s1.pp; }
+const char *get_g(void) { return g; }
+const char *get_tab(int i) { return tab[i]; }
+int get_ptab(int i) { return *ptab[i]; }
+const char *get_off(void) { return off; }
+int get_ap(void) { return *ap; }
+'''
+    ADR_EXTERN = ("int get_px(void); int get_qy(void); int get_sa(void); const char *get_ss(void);\n"
+                  "int get_spp(void); const char *get_g(void); const char *get_tab(int i);\n"
+                  "int get_ptab(int i); const char *get_off(void); int get_ap(void);\n")
+    with open(os.path.join(d, "adr.c"), "w") as fp:
+        fp.write(ADR)
+    adrp = os.path.join(d, "adr.trvo")
+    r = run([cc, rel(os.path.join(d, "adr.c")), rel(adrp)])
+    check("F 导出 adr.trvo（10 个带地址初值的全局）", r.returncode == 0, r.stderr[-300:])
+    pad = "".join("int pad%d[%d];\n" % (i, 50 + i) for i in range(40))        # 把主单元的全局区垫长
+    ADR_MAIN = (DECL + ADR_EXTERN + pad + 'const char *own = "OWN-STRING";\n' + LINE_FN + "int main(void) {\n"
+                "    pad0[3] = 1;\n"
+                '    line(own); line(get_ss()); line(get_g()); line(get_tab(0)); line(get_tab(1)); line(get_off());\n'
+                "    { char b[32]; int n = 0; int vs[7]; int i;\n"
+                "      vs[0] = get_px(); vs[1] = get_qy(); vs[2] = get_sa(); vs[3] = get_spp();\n"
+                "      vs[4] = get_ptab(0); vs[5] = get_ptab(1); vs[6] = get_ap();\n"
+                "      for (i = 0; i < 7; i++) { b[n++] = (char)('0' + vs[i]); b[n++] = ' '; }\n"
+                '      b[n++] = (char)(\'0\' + pad0[3]); b[n] = 0; line(b); }\n'
+                "    return pad0[3] - 1;\n}\n")
+    ADR_WANT = ("OWN-STRING\nIN-STRUCT\nLIB-G\nT0\nT1\nSET-STRING\n"
+                "5 7 7 7 5 7 2 1\n")
+    r, out, _ = build("adr", ADR_MAIN, [adrp])
+    got = vm_out(out)[0] if r.returncode == 0 else ""
+    check("F 库单元的地址初值在主单元布局不同时仍正确（全局/字符串/成员/数组/加数）",
+          r.returncode == 0 and got == ADR_WANT, (r.stderr[-200:] if r.returncode else "", got, ADR_WANT))
+    # 转发闭包：mid 单元 -l adr 再导出，下游只链 mid
+    mp, midp2 = os.path.join(d, "adrmid.c"), os.path.join(d, "adrmid.trvo")
+    with open(mp, "w") as fp:
+        fp.write(DECL + ADR_EXTERN + "const char *adrmid_own(void) { return \"MID2-OWN\"; }\n"
+                 "int adrmid_y(void) { return get_qy(); }\n")
+    r = run([cc, rel(mp), rel(midp2), "-l", rel(adrp)])
+    check("F mid 单元 -l adr 后导出 .trvo", r.returncode == 0, r.stderr[-300:])
+    m = ADR_MAIN.replace('line(own); line(get_ss());', 'line(adrmid_own()); line(get_ss());').replace(
+        "int get_px(void);", "const char *adrmid_own(void); int get_px(void);")
+    r, out, _ = build("adrfwd", m, [midp2])
+    got = vm_out(out)[0] if r.returncode == 0 else ""
+    check("F 经 mid 转发后地址初值仍正确", r.returncode == 0 and got == ADR_WANT.replace("OWN-STRING", "MID2-OWN"),
+          (r.stderr[-200:] if r.returncode else "", got))
+
+    # ---------- G. static 函数 ----------
+    with open(os.path.join(d, "s1.c"), "w") as fp:
+        fp.write("static int helper(int v) { return v + 1; }\n"
+                 "int s1_call(int v) { return helper(v) * 10; }\n"
+                 "int s1_indirect(int v) { int (*fp)(int) = helper; return fp(v) + 5; }\n")
+    with open(os.path.join(d, "s2.c"), "w") as fp:
+        fp.write("static int helper(int v) { return v + 2; }\n"
+                 "int s2_call(int v) { return helper(v) * 100; }\n")
+    with open(os.path.join(d, "sx.c"), "w") as fp:
+        fp.write("static int nope(void) { return 42; }\nint sx_call(void) { return nope(); }\n")
+    stv = {}
+    for name in ("s1", "s2", "sx"):
+        stv[name] = os.path.join(d, name + ".trvo")
+        r = run([cc, rel(os.path.join(d, name + ".c")), rel(stv[name])])
+        check("G 导出 %s.trvo（含 static 函数）" % name, r.returncode == 0, r.stderr[-200:])
+    s1txt = open(stv["s1"], errors="replace").read()
+    check("G TRVO 文本：static 函数带 static 标记（FUNC helper 1 static）", "FUNC helper 1 static" in s1txt,
+          [ln for ln in s1txt.splitlines() if ln.startswith("FUNC")])
+    m = (DECL + "int s1_call(int v); int s1_indirect(int v); int s2_call(int v);\n" + LINE_FN
+         + "static int helper(int v) { return v + 3; }\n"
+         + "int main(void) {\n    char b[16]; int n = 0; int vs[4]; int i;\n"
+         "      vs[0] = helper(0); vs[1] = s1_call(0); vs[2] = s2_call(0); vs[3] = s1_indirect(0);\n"
+         "      for (i = 0; i < 4; i++) { b[n++] = (char)('0' + vs[i] / 100); b[n++] = (char)('0' + vs[i] / 10 % 10);\n"
+         "                             b[n++] = (char)('0' + vs[i] % 10); b[n++] = ' '; }\n"
+         "      b[n] = 0; line(b);\n      return 0;\n}\n")
+    r, out, asm = build("st", m, [stv["s1"], stv["s2"]])
+    got = vm_out(out)[0] if r.returncode == 0 else ""
+    check("G 三个单元各有一个同名 static helper：能链接，且各调各的（含库内经函数指针调用）",
+          r.returncode == 0 and got == "003 010 200 006 \n", (r.stderr[-200:], got))
+    text = open(asm, errors="replace").read() if r.returncode == 0 else ""
+    labels = re.findall(r"^(\w+):$", text, re.M)
+    check("G 汇编里 helper 标签只有主单元的 1 个原名 + 每个导入单元 1 个带单元前缀的名字",
+          labels.count("helper") == 1 and len([x for x in labels if x.endswith("_helper") and x != "helper"]) == 2,
+          [x for x in labels if "helper" in x])
+    r, out, _ = build("undef", DECL + "int nope(void); int sx_call(void);\n" + LINE_FN
+                      + "int main(void) {\n    char b[8]; b[0] = (char)('0' + sx_call() / 10); b[1] = (char)('0' + sx_call() % 10);\n"
+                      "    b[2] = ' '; b[3] = (char)('0' + nope()); b[4] = 0; line(b); return 0;\n}\n", [stv["sx"]])
+    check("G 主单元调用未定义的外部函数：库里的同名 static 不得被静默绑上（link error + undefined reference）",
+          r.returncode != 0 and "undefined reference" in (r.stdout + r.stderr) and "nope" in (r.stdout + r.stderr),
+          (r.returncode, (r.stdout + r.stderr)[-300:]))
+
+    # ---------- H. 含空白的类型名 / 超长 GLOB 记录 ----------
+    bigvals = [i * 3 + 1 for i in range(300)]                    # 其余 300 个元素为 0
+    MW = (DECL + "struct Pt { int x; int y; };\nstatic long long LL[8];\n"
+          "static unsigned long long U = 12345;\nstruct Pt P = {3, 4};\nlong long S = 100;\n"
+          "int AFTER = 77;\nstatic int BIG[600] = {" + ", ".join(str(v) for v in bigvals) + "};\n"
+          "long long addll(long long a, long long b) { return a + b; }\n"
+          "int sumpt(struct Pt p) { return p.x + p.y; }\n"
+          "long long getll(int i) { return LL[i]; }\n"
+          "unsigned long long getu(void) { return U; }\n"
+          "int getpx(void) { return P.x; }\n"
+          "int getpy(void) { return P.y; }\n"
+          "int getafter(void) { return AFTER; }\n"
+          "int getbig(int i) { return BIG[i]; }\n"
+          "void setll(int i, long long v) { LL[i] = v; }\n")
+    with open(os.path.join(d, "mw.c"), "w") as fp:
+        fp.write(MW)
+    mwp = os.path.join(d, "mw.trvo")
+    r = run([cc, rel(os.path.join(d, "mw.c")), rel(mwp)])
+    check("H 导出 mw.trvo", r.returncode == 0, r.stderr[-300:])
+    gl = [ln.split(" ") for ln in open(mwp, errors="replace").read().splitlines() if ln.startswith("GLOB ")]
+    byname = {g[1]: g for g in gl}
+    ll, pp = byname.get("LL", []), byname.get("P", [])
+    check("H TRVO 文本：GLOB 类型带长度前缀、含空白完整、尺寸随记录走（long long[8]→72，struct Pt→18）",
+          len(ll) >= 7 and ll[2] == "12" and " ".join(ll[3:5]) == "long long[8]" and ll[5] == "72"
+          and len(pp) >= 6 and pp[2] == "9" and " ".join(pp[3:5]) == "struct Pt" and pp[5] == "18",
+          {k: v[2:6] for k, v in byname.items()})
+    check("H TRVO 文本：600 元素初始化数组的 hex 完整（600×9×2 = 10800 字符）",
+          len(byname.get("BIG", [""])[-1]) == 10800, len(byname.get("BIG", [""])[-1]))
+
+    m = (DECL + "struct Pt { int x; int y; };\n"
+         "long long addll(long long a, long long b); int sumpt(struct Pt p); long long getll(int i);\n"
+         "unsigned long long getu(void); int getpx(void); int getpy(void); int getafter(void);\n"
+         "int getbig(int i); void setll(int i, long long v);\n"
+         "struct Pt GP = {3, 4};\n" + LINE_FN + "int main(void) {\n"
+         "    char b[64]; int n = 0; int vs[10]; int i;\n"
+         "    vs[0] = (int)addll(100, 5);\n    setll(1, 9);\n"
+         "    vs[1] = sumpt(GP); vs[2] = (int)getll(1); vs[3] = (int)getu(); vs[4] = getpx(); vs[5] = getpy();\n"
+         "    vs[6] = getafter(); vs[7] = getbig(0); vs[8] = getbig(299); vs[9] = getbig(300);\n"
+         "    for (i = 0; i < 10; i++) {\n"
+         "      int x = vs[i]; char t[12]; int k = 0, j; if (!x) t[k++] = '0';\n"
+         "      while (x) { t[k++] = (char)('0' + x % 10); x /= 10; }\n"
+         "      for (j = k - 1; j >= 0; j--) b[n++] = t[j]; b[n++] = ' '; }\n"
+         "    b[n] = 0; line(b);\n    return 0;\n}\n")
+    r, out, _ = build("mw", m, [mwp])
+    got = vm_out(out)[0] if r.returncode == 0 else ""
+    want = "105 7 9 12345 3 4 77 %d %d 0 \n" % (bigvals[0], bigvals[299])
+    check("H 含空白类型的全局/形参 + 600 元素初始化数组：数值全部正确",
+          r.returncode == 0 and got == want, (r.stderr[-300:] if r.returncode else "", got, want))
+    print("TRVO 跨单元链接：%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1
 
 

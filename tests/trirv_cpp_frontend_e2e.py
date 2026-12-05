@@ -192,12 +192,11 @@ LIBC_FILES = ("test15_new.cpp", "test19_dtor.cpp", "test23_ops_ptr.cpp",
               "test31_casts.cpp", "test32_typeid.cpp", "test31c_dynamic.cpp",
               "test33_dyncast.cpp", "test37_raii.cpp", "test82_dtor_call_unwind.cpp")
 _needs_libc = any(f in LIBC_FILES for f, _w in BEHAVIOR)
-if _needs_libc and os.path.exists(LIBC_TVO) and \
-        os.path.getmtime(LIBC_TVO) < os.path.getmtime(LIBC_SRC):
-    os.remove(LIBC_TVO)                 # 源码更新 → 拒绝旧 trvo 假绿
-if _needs_libc and not os.path.exists(LIBC_TVO):
-    r = subprocess.run([CC, LIBC_SRC, LIBC_TVO], capture_output=True, text=True)
-    assert r.returncode == 0, f"libc trvo 构建失败: {r.stderr[:120]}"
+if _needs_libc:
+    # 按内容键重编（编译器 + 库源）：只看源文件 mtime 会在编译器升级后复用旧 .trvo
+    from _build_cache import ensure_trvo
+    _act, r = ensure_trvo(LIBC_TVO, LIBC_SRC)
+    assert r is None or r.returncode == 0, f"libc trvo 构建失败: {(r.stderr if r else '')[:120]}"
 LIBC_LINK = ["-l", LIBC_TVO] if _needs_libc else []
 
 for fn, want in BEHAVIOR:

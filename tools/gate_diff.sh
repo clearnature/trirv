@@ -13,9 +13,8 @@ TCC="tinycc/trirv-tcc"
 mkdir -p tmp/gate_diff
 # libc trvo（malloc/free——new/delete 语料依赖；两侧同一链接面）
 LIBC_TRVO="tmp/gate_diff/trirv_libc.trvo"
-if [ ! -f "$LIBC_TRVO" ]; then
-    cc/bin/trirv_cc cc/trirv_libc.c "$LIBC_TRVO" >/dev/null 2>&1 || true
-fi
+# 每次重编（不到 0.1s）：只按「文件是否存在」复用会在编译器升级后链到旧格式的 .trvo
+cc/bin/trirv_cc cc/trirv_libc.c "$LIBC_TRVO" >/dev/null 2>&1 || true
 needs_libc() {
     case "$1" in
         test15_new|test19_dtor|test23_ops_ptr|test24_virtual|test27_purevirtual|test30_newdel|test31_casts|test32_typeid|test31c_dynamic|test33_dyncast|test37_raii) return 0 ;;

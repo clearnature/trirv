@@ -3791,6 +3791,8 @@ typedef struct {
     int weak;          /* A6 顺延：弱全局（#pragma weak 无目标）——合并时让位强定义 */
     int align;         /* _Alignas 原始值（0=无）；生效对齐见 assign_glob_addrs */
     unsigned char *data;   /* 最终数据（gen_glob_data 之后有效） */
+    int ext_size;     /* TRVO 导入的显式尺寸（>0 时优先于 ty_bytes：struct 类型在导入单元未必可见，
+                         按 ty 重新推导会塌成 9，与后续全局重叠——2026-12-05） */
 } Global;
 static Global* global_find(const char*name);
 
@@ -3956,6 +3958,7 @@ static int s_elemsize(Node*pn){
     int es=et?(int)type_size(et):9;
     return es>0?es:9;
 }
+static int SVAL_STRSYM=-1, SVAL_STRADDR;          /* s_static 最近折叠的字符串（-1 = 无） */
 static int s_static(Node*n,SVal*out);
 /* 取左值表达式的地址（常量）：out = 对象地址 + 偏移 */
 static int s_addrn(Node*lv,SVal*out){
@@ -4009,7 +4012,9 @@ static int s_static(Node*n,SVal*out){
     if(!n) return 0;
     switch(n->k){
     case N_NUM: out->v=n->numw; return 1;
-    case N_STR: out->v=n->straddr; return 1;      /* 字符串字面量 = 地址（strings_walk 已分配） */
+    /* 字符串字面量 = 地址（strings_walk 已分配）。记下是哪条串：init_encode 据此写重定位
+       （"…"+3 这类地址常量经这里折叠，sym 为空，只有这里知道它指向字符串）。 */
+    case N_STR: SVAL_STRSYM=n->strsym; SVAL_STRADDR=n->straddr; out->v=n->straddr; return 1;
     case N_VAR: {
         { tri_wide cv; if(named_const(n->s,&cv)){ out->v=cv; return 1; } }   /* constexpr / 枚举常量 */
         Global*g=global_find(n->s);
@@ -4144,6 +4149,25 @@ static int s_static(Node*n,SVal*out){
     default: return 0;
     }
 }
+/* 地址初值重定位（2026-12-05）：TRVO 的 GLOB hex 曾把导出时的绝对地址烘焙进数据，
+ * 主单元布局一变（全局区更长的 main、或导入序不同）就成了垃圾指针——实测
+ * `const char *g="…"` / `int *p=&x` / 成员与数组里的地址跨单元取回全 0。现在
+ * init_encode 每写一个地址就记一笔（off = 对象内偏移），导出端写 RELOC 记录，
+ * gen_glob_data 末尾（全局地址与 STRSEG_START 均已定）统一回填；主单元与导入单元
+ * 走同一条路径。stridx>=0：目标是合并 STRSEG 的第 stridx 条字符串；否则是全局 gsym；
+ * addend = 地址常量里的加数（arr+1、"…"+3）。gname/gsym 指向 Global.name（稳定）。
+ * 导入来的记录 gname 是 strdup 的副本。 */
+typedef struct { const char *gname; int off; int stridx; const char *gsym; long long addend; } TReloc;
+static TReloc *RELOC; static int NRELOC, CAPRELOC;
+static const char *RELOC_CUR;          /* 正在编码初值的全局名 */
+static unsigned char *RELOC_BASE;      /* 该全局的数据基址（算 off） */
+static void reloc_add(const char *gsym,int stridx,long long addend,unsigned char *d){
+    if(!RELOC_CUR||!RELOC_BASE||!d||d<RELOC_BASE) return;
+    GROW(RELOC,CAPRELOC,NRELOC,TReloc);
+    RELOC[NRELOC].gname=RELOC_CUR; RELOC[NRELOC].off=(int)(d-RELOC_BASE);
+    RELOC[NRELOC].stridx=stridx; RELOC[NRELOC].gsym=gsym; RELOC[NRELOC].addend=addend; NRELOC++;
+}
+
 /* 初始化表达式 -> tryte 数据。只接受编译期常量：
  *   标量/指针：整数常量（可负）；指针也可为字符串（strinit=1，地址后填）
  *   数组：{a,b,c} 逐元素；char 数组可整体 "abc"，不足补零（NUL 由 calloc 保证）
@@ -4181,6 +4205,7 @@ static void init_encode(const char*ty,Node*init,unsigned char*d,int size,
             for(int i=0;i<init->slen&&i<size;i++) d[i]=(unsigned char)init->s[i];
         } else {
             enc_word(init->straddr,d,size<9?size:9);
+            reloc_add(NULL,init->strsym,0,d);
         }
         return;
     }
@@ -4223,10 +4248,14 @@ static void init_encode(const char*ty,Node*init,unsigned char*d,int size,
         return;
     }
     {   SVal sv;                                  /* 常量表达式折叠（s_static） */
+        SVAL_STRSYM=-1;
         if(s_static(init,&sv)){
             tri_wide a=sv.v;
             if(sv.sym) a+=sv.sym->addr;           /* 地址常量：此时地址已分配 */
             enc_word(a,d,size<9?size:9);
+            if(sv.sym) reloc_add(sv.sym->name,-1,sv.v,d);
+            else if(SVAL_STRSYM>=0) reloc_add(NULL,SVAL_STRSYM,sv.v-SVAL_STRADDR,d);
+            SVAL_STRSYM=-1;
             return;
         }
     }
@@ -4239,6 +4268,7 @@ static void global_init_data(const char*ty,Node*init,unsigned char**out_data,
     unsigned char*d=calloc(1,(size_t)size);
     if(!d && size>0){ fprintf(stderr,"out of memory for global data (%s)\n",
                                 current_glob_name?current_glob_name:"?"); exit(2); }
+    RELOC_CUR=current_glob_name; RELOC_BASE=d;   /* init_encode 的重定位按它算偏移 */
     *strinit=0;
     *addrsym=NULL;
     init_encode(ty,init,d,size,strinit,addrsym);
@@ -4327,6 +4357,7 @@ static void parse_program(void){
             }
         }
         char*ret=parse_type();
+        int fn_static=LAST_TYPE_STATIC;     /* 函数定义带 static：TRVO 导出时不进全局命名空间 */
         TOP_VOLATILE=LAST_TYPE_VOLATILE;
         /* C11 _Alignas（2026-12-05）：文件作用域对象的原始请求值；降对齐在此即报
          * （生效对齐到 assign_glob_addrs 统一算）。函数声明带 _Alignas 无对象语义，忽略。 */
@@ -4386,7 +4417,7 @@ static void parse_program(void){
                 { Global*fg=global_add(fname,strdup("int*"),0,gi); fg->align=galign; }
                 continue;
             }
-            Node*f=nnew(N_FUNC); f->rettype=ret; f->s=fname;
+            Node*f=nnew(N_FUNC); f->rettype=ret; f->s=fname; f->is_static=fn_static;
             f->ptypes=malloc(sizeof(char*)*32);
             f->params =malloc(sizeof(char*)*32);
             { int ptd=PTYPE_DEPTH;                                 /* 形参进入解析期可见性表 */
@@ -4496,7 +4527,7 @@ static void parse_program(void){
         }
         expect("(");
         int noar = at(")");                  /* `f()`：形参个数未知（C 无原型声明） */
-        Node*f=nnew(N_FUNC); f->rettype=ret; f->s=name;
+        Node*f=nnew(N_FUNC); f->rettype=ret; f->s=name; f->is_static=fn_static;
         f->ptypes=malloc(sizeof(char*)*32);
         f->params =malloc(sizeof(char*)*32);
         if(!at(")")){
@@ -4768,7 +4799,7 @@ static void assign_glob_addrs(void){
         int galn=9;
         if(g->align) galn=align_effective(g->name,g->align,ty_natural(g->ty),0);
         g->addr=((pos+galn-1)/galn)*galn;
-        g->size=ty_bytes(g->ty);
+        g->size=g->ext_size>0?g->ext_size:ty_bytes(g->ty);
         pos=g->addr+g->size;
     }
     GLOB_END = pos;                       /* 全局区末尾（字符串段实际起点） */
@@ -4792,6 +4823,7 @@ static void gen_glob_data(void){
                 exit(2);
             }
             enc_word(ta->addr,g->data,9);
+            RELOC_CUR=g->name; RELOC_BASE=g->data; reloc_add(g->addrsym,-1,0,g->data);
         }
     }
     /* TRVO 导入的 GLOB 初值回填（hex → data；tvo_import 收集） */
@@ -4806,6 +4838,24 @@ static void gen_glob_data(void){
             }
             break;
         }
+    }
+    /* 地址初值统一回填（重定位）：此时全局地址与 STRSEG_START 均已最终确定。主单元自己
+       的记录重写的是同一个值；导入单元的记录把 hex 里的陈旧绝对地址换成现布局的。 */
+    for(int i=0;i<NRELOC;i++){
+        TReloc *r=&RELOC[i]; Global*g=global_find(r->gname);
+        if(!g||!g->data) continue;
+        long long a=r->addend;
+        if(r->stridx>=0){
+            if(r->stridx>=NSTR){ fprintf(stderr,"link error: 重定位指向不存在的字符串 #%d（%s）\n",r->stridx,r->gname); exit(1); }
+            for(int t=0;t<r->stridx;t++) a+=STRLEN[t];
+            a+=STRSEG_START;
+        } else {
+            Global*t=r->gsym?global_find(r->gsym):NULL;
+            if(!t){ fprintf(stderr,"link error: undefined reference to '%s'（%s 的地址初值）\n",r->gsym,r->gname); exit(1); }
+            a+=t->addr;
+        }
+        if(r->off<0||r->off+9>g->size){ fprintf(stderr,"link error: 重定位越界（%s+%d）\n",r->gname,r->off); exit(1); }
+        enc_word(a,g->data+r->off,9);
     }
 }
 static const char *CURFN;
@@ -7786,55 +7836,125 @@ static char*tvo_relabel(const char*line){
     out[w]=0;
     return out;
 }
+/* 读一整行 TRVO 记录，不限长（GLOB 的 hex 初值可以很长；此前 fgets 的 1024 字缓冲把它
+   截断，超长全局的初值后半段静默丢失）。返回 0 = EOF。行存 TVO_LINE（含换行）。 */
+static char *TVO_LINE; static size_t CAPTVO_LINE;
+static int tvo_getline(FILE*fp){
+    size_t n=0;
+    for(;;){
+        if(n+1024>=CAPTVO_LINE){ CAPTVO_LINE=CAPTVO_LINE?CAPTVO_LINE*2:4096; TVO_LINE=realloc(TVO_LINE,CAPTVO_LINE); }
+        if(!fgets(TVO_LINE+n,1024,fp)){ if(!n) return 0; break; }
+        n+=strlen(TVO_LINE+n);
+        if(n&&TVO_LINE[n-1]=='\n') break;
+    }
+    return 1;
+}
+/* 导入单元的 static 函数改名 _XF<unit>_<name>：定义标签与单元内引用（直接调用、取址）
+ * 同改，不进全局命名空间。此前 static 函数被当全局符号导出：不同单元的同名 static
+ * 假重复链接错；主单元调用未定义的外部函数时被库里的同名 static 静默绑上
+ * （2026-12-05 实测：nope() 链到了别单元的 static nope）。按标识符词边界匹配。 */
+static char *TVO_ST; static int NTVO_ST, CAPTVO_ST, TVO_UNIT;   /* 名字定长 64 字一档 */
+static void tvo_static_add(const char*name){
+    if(NTVO_ST>=CAPTVO_ST){ CAPTVO_ST=CAPTVO_ST?CAPTVO_ST*2:16; TVO_ST=realloc(TVO_ST,(size_t)CAPTVO_ST*64); }
+    snprintf(TVO_ST+64*NTVO_ST,64,"%s",name); NTVO_ST++;
+}
+static int tvo_static_idx(const char*s,size_t n){
+    for(int k=0;k<NTVO_ST;k++) if(strlen(TVO_ST+64*k)==n&&!strncmp(TVO_ST+64*k,s,n)) return k;
+    return -1;
+}
+static char*tvo_static_rename(char *line){
+    if(!NTVO_ST) return line;
+    size_t cap=strlen(line); int hit=0; size_t i,j;
+    for(i=0;line[i];){
+        if(isalnum((unsigned char)line[i])||line[i]=='_'){ j=i; while(isalnum((unsigned char)line[j])||line[j]=='_') j++;
+            if(tvo_static_idx(line+i,j-i)>=0) hit++; i=j; } else i++;
+    }
+    if(!hit) return line;
+    cap+=32*(size_t)hit+1;
+    char*out=malloc(cap); size_t w=0;
+    for(i=0;line[i];){
+        if(isalnum((unsigned char)line[i])||line[i]=='_'){ j=i; while(isalnum((unsigned char)line[j])||line[j]=='_') j++;
+            int k=tvo_static_idx(line+i,j-i);
+            if(k>=0) w+=(size_t)snprintf(out+w,cap-w,"_XF%d_%s",TVO_UNIT,TVO_ST+64*k);
+            else { memcpy(out+w,line+i,j-i); w+=j-i; }
+            i=j; continue; }
+        out[w++]=line[i++];
+    }
+    out[w]=0; free(line); return out;
+}
+/* GLOB 记录解析：<name> <tylen> <ty（含空白）> <size> <align> <hex>。类型字段带长度前缀，
+ * 不再按空白分词；尺寸/对齐随记录走。 */
+static int tvo_glob_parse(char *line,char *name,size_t ncap,char **ty,int *size,int *align,char **hex){
+    char *p=line; while(*p&&*p!=' ') p++; while(*p==' ') p++;     /* 跳过关键字 */
+    char *nm=p; while(*p&&*p!=' ') p++; if(!*p) return 0; *p++=0;
+    snprintf(name,ncap,"%s",nm);
+    while(*p==' ') p++;
+    if(!(*p>='0'&&*p<='9')) return 0;
+    int tylen=atoi(p); while(*p>='0'&&*p<='9') p++;
+    while(*p==' ') p++;
+    if(tylen<=0||strlen(p)<(size_t)tylen) return 0;
+    *ty=p; p+=tylen; if(*p!=' ') return 0; *p=0;                  /* 类型串在此截断 */
+    p++; while(*p==' ') p++;
+    if(!(*p>='0'&&*p<='9')) return 0;
+    *size=atoi(p); while(*p>='0'&&*p<='9') p++;
+    while(*p==' ') p++;
+    if(!(*p>='0'&&*p<='9')) return 0;
+    *align=atoi(p); while(*p>='0'&&*p<='9') p++;
+    while(*p==' ') p++;
+    *hex=p;
+    size_t L=strlen(p); while(L&&(p[L-1]=='\n'||p[L-1]=='\r')) p[--L]=0;
+    return 1;
+}
 static void tvo_import(const char*path){
     FILE*fp=fopen(path,"r"); if(!fp){perror(path);exit(1);}
-    char line[1024];
-    if(!fgets(line,sizeof line,fp)||strncmp(line,"TRVO",4)!=0){
+    if(!tvo_getline(fp)||strncmp(TVO_LINE,"TRVO",4)!=0){
         fprintf(stderr,"link error: %s is not TRVO\n",path); exit(1);
     }
-    int tvo_variadic=0;          /* 当前 FUNC 行的变参标志（FUNC name nparams [v]） */
+    int tvo_variadic=0;          /* 当前 FUNC 行的变参标志（FUNC name nparams [v] [static]） */
     int str_base=NSTR;           /* 本单元首条 STR 在合并 STRSEG 里的下标（tvo_str_rename） */
+    char *gname=NULL;            /* 最近一条被接受的 GLOB 的名字副本（RELOC 记录归属它） */
     /* LBLBASE 死码清理（2026-11-22 A5b）：主流程 LBL=0 重置令导入端续接失效
      * （防冲突实际靠 tvo_relabel 的 _X<seq>_ 改写）。格式字段保留兼容旧文件，
      * 导入端不再累加。 */
-    /* 第一遍：先扫 FUNC 边界数，给 OUT 行预留单元前缀改写需要原行 */
-    while(fgets(line,sizeof line,fp)){
-        if(!strncmp(line,"GLOBW ",6)){
-            /* 弱全局（2026-11-22 A6 顺延）：主单元已有强初始化（AST init 非空）
-               → 弱定义与 hex 数据整体让位（不注册回填，防覆盖强值）；
-               否则同 GLOB（弱默认生效）。 */
-            char name[128],ty[128],hex[1024]={0};
-            if(sscanf(line,"GLOBW %127s %127s %1023s",name,ty,hex)>=2){
-                Global*exg=global_find(name);
-                if(!(exg && exg->init)){
-                    Global*g=global_add(name,ty,ty_bytes(ty),NULL);
-                    if(hex[0]){
-                        GROW(TVO_GNAME,CAPTGN,NTG,sizeof(char*));
-                        GROW(TVO_GHEX,CAPTGH,NTG,sizeof(char*));
-                        TVO_GNAME[NTG]=strdup(name); TVO_GHEX[NTG]=strdup(hex); NTG++;
-                    }
-                    (void)g;
-                }
+    NTVO_ST=0; TVO_UNIT++;       /* 每个导入单元一个 static 函数命名空间 */
+    while(tvo_getline(fp)){
+        char *line=TVO_LINE;
+        if(!strncmp(line,"GLOBW ",6)||!strncmp(line,"GLOB ",5)){
+            /* GLOBW 弱全局（2026-11-22 A6 顺延）：主单元已有强初始化（AST init 非空）
+               → 弱定义与 hex 数据整体让位（不注册回填，防覆盖强值）；否则同 GLOB。 */
+            int weak=line[4]=='W';
+            char name[128]; char *ty,*hex; int size=0,align=0;
+            gname=NULL;
+            if(!tvo_glob_parse(line,name,sizeof name,&ty,&size,&align,&hex)){
+                fprintf(stderr,"link error: 坏的 GLOB 记录（%s）\n",path); exit(1);
             }
-        } else if(!strncmp(line,"GLOB ",5)){
-            char name[128],ty[128],hex[1024];
-            hex[0]=0;
-            if(sscanf(line,"GLOB %127s %127s %1023s",name,ty,hex)>=2){
-                Global*exg=global_find(name);
-                if(exg && exg->init && hex[0]){
-                    fprintf(stderr,"link error: duplicate global '%s'（主单元有初始化，导入单元亦有数据）\n",name);
-                    exit(1);
-                }
-                Global*g=global_add(name,ty,ty_bytes(ty),NULL);
-                if(hex[0]){
-                    TVO_GNAME=grow(TVO_GNAME,&CAPTGN,NTG+1,sizeof(char*));
-                    TVO_GHEX=grow(TVO_GHEX,&CAPTGH,NTG+1,sizeof(char*));
-                    TVO_GNAME[NTG]=strdup(name);
-                    TVO_GHEX[NTG]=strdup(hex);
-                    NTG++;
-                }
-                (void)g;
+            Global*exg=global_find(name);
+            int yield_=weak&&exg&&exg->init;
+            if(!weak&&exg&&exg->init&&hex[0]){
+                fprintf(stderr,"link error: duplicate global '%s'（主单元有初始化，导入单元亦有数据）\n",name);
+                exit(1);
             }
+            if(yield_) continue;
+            {   Global*ig=global_add(name,ty,size,NULL);
+                if(ig){ ig->ext_size=size; if(align>0) ig->align=align; } }
+            if(hex[0]){
+                GROW(TVO_GNAME,CAPTGN,NTG,sizeof(char*));
+                GROW(TVO_GHEX,CAPTGH,NTG,sizeof(char*));
+                TVO_GNAME[NTG]=strdup(name); TVO_GHEX[NTG]=strdup(hex); NTG++;
+            }
+            gname=strdup(name);
+        } else if(!strncmp(line,"RELOC ",6)){
+            int off=0,add=0; char sym[128];
+            if(!gname) continue;                 /* 让位的弱全局：其重定位一并作废 */
+            if(sscanf(line,"RELOC %d %127s %d",&off,sym,&add)!=3){
+                fprintf(stderr,"link error: 坏的 RELOC 记录（%s）\n",path); exit(1);
+            }
+            int si=-1; char *gs=NULL;
+            if(!strncmp(sym,"__str_",6)) si=str_base+atoi(sym+6);   /* 本单元 STR 序号 → 合并下标 */
+            else gs=strdup(sym);
+            GROW(RELOC,CAPRELOC,NRELOC,TReloc);
+            RELOC[NRELOC].gname=gname; RELOC[NRELOC].off=off; RELOC[NRELOC].stridx=si;
+            RELOC[NRELOC].gsym=gs; RELOC[NRELOC].addend=add; NRELOC++;
         } else if(!strncmp(line,"ALIAS ",6)){
             char an[128],rn[128];
             if(sscanf(line,"ALIAS %127s %127s",an,rn)==2) alias_add(an,rn);
@@ -7856,44 +7976,65 @@ static void tvo_import(const char*path){
                 IMPORT_STR_BYTES += len;
             }
         } else if(!strncmp(line,"FUNC ",5)){
-            char fname[128]; int np=0;
-            if(sscanf(line,"FUNC %127s %d",fname,&np)!=2) continue;
-            {   /* 第三字段 v = 变参（旧文件无此字段 = 非变参）。手工扫描：
-                   guest 运行库的 sscanf 是极简实现（无 %c/%n），用它会令
-                   自举 stage1 与宿主行为分叉（L3 stage2 实测 exit 2）。 */
+            char rname[224]; int np=0; int tvo_static=0;
+            {   /* FUNC <name> <nparams> [v] [static]。手工扫描：guest 运行库的 sscanf 是极简
+                   实现（无 %c/%n），用它会令自举 stage1 与宿主行为分叉（L3 stage2 实测 exit 2）。 */
                 const char*q=strchr(line,' ');          /* "FUNC" 之后 */
                 while(*q==' ') q++;                     /* 名字（标识符，无空白） */
-                while(*q&&*q!=' ') q++;
+                const char*nm=q; while(*q&&*q!=' ') q++;
+                size_t nl=(size_t)(q-nm);
+                if(!nl||nl>=100||!*q) continue;
+                memcpy(rname,nm,nl); rname[nl]=0;
                 while(*q==' ') q++;                     /* 形参数 */
-                while(*q>='0'&&*q<='9') q++;
+                np=atoi(q); while(*q>='0'&&*q<='9') q++;
+                (void)np;                           /* 形参数以 PARAM 记录为准，这里只越过字段 */
                 while(*q==' '||*q=='\t') q++;
                 tvo_variadic = (q[0]=='v'&&(q[1]==0||q[1]==' '||q[1]=='\t'||q[1]=='\n'||q[1]=='\r'));
+                if(tvo_variadic){ q++; while(*q==' '||*q=='\t') q++; }
+                tvo_static = !strncmp(q,"static",6)
+                            &&(q[6]==0||q[6]==' '||q[6]=='\t'||q[6]=='\n'||q[6]=='\r');
+            }
+            if(tvo_static){             /* 改名 _XF<unit>_<name>，其 LINE 记录里的引用同改 */
+                tvo_static_add(rname);
+                char mn[224]; snprintf(mn,sizeof mn,"_XF%d_%s",TVO_UNIT,rname);
+                snprintf(rname,sizeof rname,"%s",mn);
             }
             {   /* 体首行插函数标签：assemble_all 的标签扫描靠它定位 */
-                char lab[136]; snprintf(lab,sizeof(lab),"%s:",fname);
+                char lab[232]; snprintf(lab,sizeof(lab),"%s:",rname);
                 GROW(TVO_OUT,CAPTVO,NTVO,char*); TVO_OUT[NTVO++]=strdup(lab);
             }
             TVO_SEQ++;                         /* 每个导入单元一个标签命名空间 */
-            for(int k=0;k<NFN;k++) if(!strcmp(FNS[k]->s,fname)){
-                fprintf(stderr,"link error: duplicate function '%s' (%s)\n",fname,path);
+            for(int k=0;k<NFN;k++) if(!strcmp(FNS[k]->s,rname)){
+                fprintf(stderr,"link error: duplicate function '%s' (%s)\n",rname,path);
                 exit(1);
             }
-            Node*f=nnew(N_FUNC); f->rettype=strdup("int"); f->s=strdup(fname);
+            Node*f=nnew(N_FUNC); f->rettype=strdup("int"); f->s=strdup(rname);
             f->variadic=tvo_variadic;         /* 调用点据此建 t6 变参数块 */
+            f->is_static=tvo_static;          /* 再导出时保留标记（转发闭包） */
             f->ptypes=malloc(sizeof(char*)*32); f->params=malloc(sizeof(char*)*32);
             f->fbody=NULL;                   /* 体在 TVO_OUT */
-            while(fgets(line,sizeof line,fp)){
+            while(tvo_getline(fp)){
+                line=TVO_LINE;
                 if(!strncmp(line,"PARAM ",6)){
-                    int pi; char pn[128],pt[128];
-                    if(sscanf(line,"PARAM %d %127s %127s",&pi,pn,pt)==3){
-                        f->params[pi]=strdup(pn); f->ptypes[pi]=strdup(pt);
-                        if(pi+1>f->nparams) f->nparams=pi+1;
+                    /* PARAM <i> <name> <tylen> <ty>：类型带长度前缀（同 GLOB） */
+                    int pi=atoi(line+6); char *q=line+6;
+                    while(*q>='0'&&*q<='9') q++; while(*q==' ') q++;
+                    char *pn=q; while(*q&&*q!=' ') q++; if(!*q) continue; *q++=0;
+                    while(*q==' ') q++;
+                    int tl=atoi(q); while(*q>='0'&&*q<='9') q++; while(*q==' ') q++;
+                    if(tl<=0||strlen(q)<(size_t)tl) continue;
+                    if(pi<0||pi>=32){
+                        fprintf(stderr,"link error: %s：%s 的形参数超过 32\n",path,rname); exit(1);
                     }
+                    char *pt=q; q[tl]=0;
+                    f->params[pi]=strdup(pn); f->ptypes[pi]=strdup(pt);
+                    if(pi+1>f->nparams) f->nparams=pi+1;
                 } else if(!strncmp(line,"LINE ",5)){
                     char *src_line=strdup(line+5);
                     size_t L=strlen(src_line);
                     while(L&&(src_line[L-1]=='\n'||src_line[L-1]=='\r')) src_line[--L]=0;
-                    GROW(TVO_OUT,CAPTVO,NTVO,char*); TVO_OUT[NTVO++]=tvo_str_rename(tvo_relabel(src_line),str_base);
+                    GROW(TVO_OUT,CAPTVO,NTVO,char*);
+                    TVO_OUT[NTVO++]=tvo_str_rename(tvo_static_rename(tvo_relabel(src_line)),str_base);
                 } else if(!strncmp(line,"ENDFUNC",7)) break;
             }
             FNS=grow(FNS,&CAPFN,NFN,sizeof(Node*)); FNS[NFN++]=f;
@@ -8758,7 +8899,13 @@ int main(int argc,char**argv){
         fprintf(out,"TRVO 1\n");
         fprintf(out,"LBLBASE %d\n",LBL);          /* 标签计数续接用 */
         for(int i=0;i<NGLOB;i++){
-            fprintf(out,"%s %s %s ",GLOBS[i].weak?"GLOBW":"GLOB",GLOBS[i].name,GLOBS[i].ty);
+            /* 类型字段带长度前缀：类型名可含空白（long long[8] / struct P），按空白分词会把
+               "long long[8]" 截成 "long"——导入端把后半截当 hex 解码、尺寸按 9 算，与后续
+               全局重叠（2026-12-05 实测）。格式：GLOB <name> <tylen> <ty> <size> <align> <hex>：
+               尺寸与 _Alignas 原始值随记录走，导入端不再按类型串重推（struct 在导入单元
+               未必可见）。 */
+            fprintf(out,"%s %s %d %s %d %d ",GLOBS[i].weak?"GLOBW":"GLOB",GLOBS[i].name,
+                    (int)strlen(GLOBS[i].ty),GLOBS[i].ty,GLOBS[i].size,GLOBS[i].align);
             /* 初值字节 hex（gen_glob_data 后 data 有效；坑实录：曾不导初值——
                导入端 global_add(init=NULL) 全零，strtod_tri 的 SD_P34=3^34
                等常量全丢 → raw=0。真实管线此前全走源码拼接未触发。） */
@@ -8766,6 +8913,14 @@ int main(int argc,char**argv){
                 for(int b=0;b<GLOBS[i].size;b++)
                     fprintf(out,"%02x",GLOBS[i].data[b]);
             fprintf(out,"\n");
+            /* 地址初值重定位：RELOC <off> <sym> <addend>。字符串目标写成本文件的 STR 序号
+               （= STRSEG 下标：下面的 STR 记录就是整份 STRSEG）。 */
+            for(int r=0;r<NRELOC;r++) if(RELOC[r].gname&&!strcmp(RELOC[r].gname,GLOBS[i].name)){
+                char rsym[160];
+                if(RELOC[r].stridx>=0) snprintf(rsym,sizeof rsym,"__str_%d",RELOC[r].stridx);
+                else snprintf(rsym,sizeof rsym,"%s",RELOC[r].gsym?RELOC[r].gsym:"?");
+                fprintf(out,"RELOC %d %s %d\n",RELOC[r].off,rsym,(int)RELOC[r].addend);
+            }
         }
         for(int i=0;i<NSTR;i++){
             fprintf(out,"STR %d ",STRLEN[i]);
@@ -8780,9 +8935,11 @@ int main(int argc,char**argv){
              * 若下游同时 -l 上游原件 → duplicate function 诚实报错（安全网）。
              * TRV_NO_FORWARD=1 恢复旧行为（平铺半闭包）。 */
             if(!FNS[i]->fbody && getenv("TRV_NO_FORWARD")) continue;
-            fprintf(out,"FUNC %s %d%s\n",FNS[i]->s,FNS[i]->nparams,FNS[i]->variadic?" v":"");
+            fprintf(out,"FUNC %s %d%s%s\n",FNS[i]->s,FNS[i]->nparams,FNS[i]->variadic?" v":"",
+                    FNS[i]->is_static?" static":"");   /* static 函数：导入端改名，不进全局命名空间 */
             for(int p=0;p<FNS[i]->nparams;p++)
-                fprintf(out,"PARAM %d %s %s\n",p,FNS[i]->params[p],FNS[i]->ptypes[p]);
+                fprintf(out,"PARAM %d %s %d %s\n",p,FNS[i]->params[p],
+                        (int)strlen(FNS[i]->ptypes[p]),FNS[i]->ptypes[p]);   /* 同 GLOB：类型带长度前缀 */
             /* 该函数的汇编行：OUT 里从 "name:" 之后到下一个顶层标签之前 */
             int in_fn=0;
             char ebuf[2048];                 /* LINE 记录归一缓冲（见 tvo_export_line） */

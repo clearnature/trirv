@@ -29,12 +29,10 @@ def libc_args(tag, tmpdir):
     if base not in LIBC_NEEDS:
         return []
     trvo = os.path.join(tmpdir, "trirv_libc.trvo")
-    if not os.path.exists(trvo):
-        cc = os.path.join(ROOT, "cc", "bin", "trirv_cc")
-        r = subprocess.run([cc, os.path.join(ROOT, "cc", "trirv_libc.c"),
-                            trvo], capture_output=True, text=True, timeout=60)
-        if r.returncode != 0:
-            return []
+    from _build_cache import ensure_trvo
+    _act, r = ensure_trvo(trvo, os.path.join(ROOT, "cc", "trirv_libc.c"))
+    if r is not None and r.returncode != 0:
+        return []
     return ["-l", trvo]
 
 
