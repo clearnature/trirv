@@ -1,5 +1,5 @@
 {
-  "comment": "TriRV 目标集 C11/C23 探针：positive 编译并执行；reject 必须编译失败且诊断含 error 子串。",
+  "comment": "TriRV 目标集 C11/C23 探针：positive 编译并执行；reject 必须编译失败且诊断含 error 子串。可选的 trirv_cc 对象覆盖该例在**主路线 trirv_cc** 上的期望（tools/c11_c23_probe_cc.py 读取；tri-tcc runner 忽略）：tri-tcc 专属的拒绝/能力差异在此显式登记，不靠隐式豁免。kind=xfail 表示已知缺口——必须编译失败且诊断含 error，单列计数不入 PASS。",
   "cases": [
     {
       "file": "01_static_assert.c",
@@ -83,7 +83,12 @@
       "file": "14_c23_keywords.c",
       "std": "c23",
       "kind": "positive",
-      "exit": 0
+      "exit": 0,
+      "trirv_cc": {
+        "kind": "xfail",
+        "error": "floating-point literal",
+        "note": "卡在 auto x = 1.5：trirv_cc 无浮点后端（TF45 浮点在 tri-tcc）。auto/constexpr/bool/static_assert 本身已支持——见 94_c23_keywords_int.c"
+      }
     },
     {
       "file": "93_bitint.c",
@@ -92,10 +97,57 @@
       "exit": 0
     },
     {
+      "file": "20_forward_decl.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "21_block_typedef.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 9
+    },
+    {
+      "file": "22_local_types.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "23_enum_constexpr.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "94_c23_keywords_int.c",
+      "std": "c23",
+      "kind": "positive",
+      "exit": 7
+    },
+    {
+      "file": "24_pp_directives.c",
+      "std": "c23",
+      "kind": "positive",
+      "exit": 5
+    },
+    {
+      "file": "25_qualifiers.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 14
+    },
+    {
       "file": "90_reject_complex.c",
       "std": "c11",
       "kind": "reject",
-      "error": "_Complex is not yet supported"
+      "error": "_Complex is not yet supported",
+      "trirv_cc": {
+        "kind": "positive",
+        "exit": 18,
+        "note": "trirv_cc 主线已交付 _Complex（P5：float/double complex = re/im 对，sizeof 18）；90 的拒绝是 tri-tcc 专属"
+      }
     },
     {
       "file": "91_reject_bitint65.c",
@@ -108,6 +160,68 @@
       "std": "c11",
       "kind": "reject",
       "error": "cannot reduce alignment"
+    },
+    {
+      "file": "95_reject_tag_conflict.c",
+      "std": "c11",
+      "kind": "reject",
+      "error": "redeclaration of 'T2'",
+      "trirv_cc": {
+        "kind": "reject",
+        "error": "does not match previous declaration"
+      }
+    },
+    {
+      "file": "96_reject_incomplete.c",
+      "std": "c11",
+      "kind": "reject",
+      "error": "incomplete type",
+      "trirv_cc": {
+        "kind": "reject",
+        "error": "has incomplete type"
+      }
+    },
+    {
+      "file": "97_reject_redefinition.c",
+      "std": "c11",
+      "kind": "reject",
+      "error": "struct/union/enum already defined",
+      "trirv_cc": {
+        "kind": "reject",
+        "error": "redefinition of 'struct R'"
+      }
+    },
+    {
+      "file": "98_reject_typedef_scope.c",
+      "std": "c11",
+      "kind": "reject",
+      "error": "'Q' undeclared",
+      "trirv_cc": {
+        "kind": "reject",
+        "error": "unknown type name 'Q'"
+      }
+    },
+    {
+      "file": "99_reject_error.c",
+      "std": "c11",
+      "kind": "reject",
+      "error": "#error"
+    },
+    {
+      "file": "100_reject_embed.c",
+      "std": "c23",
+      "kind": "reject",
+      "error": "not found",
+      "trirv_cc": {
+        "kind": "reject",
+        "error": "#embed is not supported"
+      }
+    },
+    {
+      "file": "101_reject_unknown_directive.c",
+      "std": "c11",
+      "kind": "reject",
+      "error": "invalid preprocessing directive"
     }
   ]
 }

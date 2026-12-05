@@ -848,6 +848,27 @@ static Type *type_from_string_rec(TypeCtx *ctx, const char *raw,
         return t;
     }
 
+    /* C23 _BitInt(N)（2026-12-05）：与 trirv_cc 的类型串同形（"unsigned " 前缀表无符号） */
+    if (!strncmp(s, "_BitInt(", 8) || !strncmp(s, "unsigned _BitInt(", 17)
+        || !strncmp(s, "signed _BitInt(", 15)) {
+        int uns = !strncmp(s, "unsigned ", 9);
+        int sgn = !strncmp(s, "signed ", 7);
+        const char *q = s + (uns ? 17 : sgn ? 15 : 8);
+        long long w = 0;
+        int nd = 0;
+        while (*q >= '0' && *q <= '9') {
+            w = w * 10 + (*q - '0');
+            if (w > 1000000) w = 1000001;
+            nd++;
+            q++;
+        }
+        if (nd && q[0] == ')' && q[1] == 0 && w >= 1 && w <= 64)
+            t = type_bitint(ctx, (int)w, !uns);
+        else
+            t = NULL;
+        free(s);
+        return t;
+    }
     if (!strcmp(s, "void")) t = type_basic(ctx, TY_VOID);
     else if (!strcmp(s, "char")) t = type_basic(ctx, TY_CHAR);
     else if (!strcmp(s, "uchar")) t = type_basic(ctx, TY_UCHAR);
@@ -855,6 +876,8 @@ static Type *type_from_string_rec(TypeCtx *ctx, const char *raw,
     else if (!strcmp(s, "int")) t = type_basic(ctx, TY_INT);
     else if (!strcmp(s, "unsigned") || !strcmp(s, "unsigned int"))
         t = type_basic(ctx, TY_UINT);
+    else if (!strcmp(s, "short")) t = type_basic(ctx, TY_SHORT);
+    else if (!strcmp(s, "unsigned short")) t = type_basic(ctx, TY_USHORT);
     else if (!strcmp(s, "long")) t = type_basic(ctx, TY_LONG);
     else if (!strcmp(s, "unsigned long")) t = type_basic(ctx, TY_ULONG);
     else if (!strcmp(s, "long long")) t = type_basic(ctx, TY_LLONG);
@@ -949,8 +972,10 @@ char *type_to_string(Type *t)
         return r;
     }
     if (t->kind == TY_BITINT) {
-        r = malloc(32);
-        sprintf(r, "_BitInt(%d)", t->bit_width);
+        r = malloc(48);
+        /* unsigned 必须打印出来：否则 unsigned _BitInt(4) 经 typeof/_Generic/canon_type
+           往返后丢符号性（2026-12-05） */
+        sprintf(r, "%s_BitInt(%d)", t->bit_signed ? "" : "unsigned ", t->bit_width);
         return r;
     }
     if (t->kind == TY_COMPLEX) {

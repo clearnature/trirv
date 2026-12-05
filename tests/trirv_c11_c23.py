@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""A3 门禁：TriRV 目标集 C11/C23 探针（15 正例 + 3 拒绝）。"""
+"""A3 门禁：TriRV 目标集 C11/C23 探针（22 正例 + 10 拒绝）——被测编译器是 **tri-tcc**（第二列）。
+
+主路线 trirv_cc 的同语料门禁见 trirv_c11_c23_cc.py。"""
 import os
 import subprocess
 import sys
@@ -16,9 +18,9 @@ def main():
     out = (r.stdout or "") + (r.stderr or "")
     print(out, end="")
     if r.returncode != 0:
-        print("C11/C23 门禁失败")
+        print("C11/C23（tri-tcc）门禁失败")
         return 1
-    print("C11/C23 门禁通过")
+    print("C11/C23（tri-tcc）门禁通过")
     return 0
 
 

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""C11/C23 目标集探针 runner（tri-tcc → TRV1 → C VM）。
+"""C11/C23 目标集探针 runner（tri-tcc → TRV1 → C VM）——被测编译器是 **tri-tcc 第二列**。
 
 语料：tests/corpus/c11_c23/；期望：同目录 expectations.json。
 positive 必须编译成功且 exit 精确匹配；reject 必须编译失败且诊断含
 expectations 的 error 子串。`--strict` 任一非预期 exit 1。
+expectations 里逐例的 trirv_cc 对象是主路线 trirv_cc 的专属期望覆盖，本 runner 忽略
+（见 tools/c11_c23_probe_cc.py）。
 """
 import argparse
 import json
@@ -60,7 +62,7 @@ def main():
         else:
             print(f"FAIL {name}: got={rr.returncode} want={c['exit']}")
             failed += 1
-    print(f"C11/C23 目标集: {passed} PASS / {failed} FAIL")
+    print(f"C11/C23 目标集（tri-tcc）: {passed} PASS / {failed} FAIL")
     return 0 if failed == 0 or not args.strict else 1
 
 

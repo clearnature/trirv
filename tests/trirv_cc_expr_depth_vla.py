@@ -104,8 +104,10 @@ TERNARY_ONLY = [
 NEG = [
     ("数组维度字面量 0（定长路径）", "int main(void){ int n = 1; int v[0]; return n; }\n",
      "array size 0 outside"),
+    # 2026-12-05：数组维度接受常量表达式后，-2 作为常量求值被上限检查拒绝（消息随之更准确；
+    # 旧文案 "must be a positive" 出自只认数字字面量的年代）。契约不变：拒绝 + 无产物 + 有诊断。
     ("数组维度字面量负数", "int main(void){ int n = 1; int v[-2]; return n; }\n",
-     "array size must be a positive"),
+     "array size -2 outside"),
     ("VLA 初始化式", "int main(void){ int n = 2; int v[n] = {1, 2}; return v[0]; }\n", "VLA initializer"),
     ("本地空维度无初始化器", "int main(void){ int n = 2; int v[]; return n; }\n", "本地空数组需带初始化器"),
 ]

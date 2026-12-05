@@ -42,14 +42,14 @@
 | 类型 | tri-tcc `sizeof` | trirv_cc | 说明 |
 |---|---:|---|---|
 | `char` | **1** | 1 | 1 tryte，0..242；不是 8-bit byte |
-| `short` | **9** | 9 | TriRV 子集把 short 提升为 9-tryte |
+| `short` | **9** | 9 | 同宽；2026-12-05 起 trirv_cc 里是**独立类型**（`_Generic`/`typeof` 可区分） |
 | `int` | **9** | 9 | 45 trit，不是 32-bit |
 | `long` | **9** | 9 | 同上 |
 | `long long` | **9** | 9 | 同上 |
 | 指针 | **9** | 9 | 45-trit 地址 |
-| `float`/`double` | **9** | 9 | TF45 |
-| `long double` | **9** | 拒绝 | trirv_cc 未接入 |
-| `_BitInt(N)` | N≤64：**9**；N>64 拒绝 | 未支持 | 二进制语义，存 `_BinInt` 运行库 |
+| `float`/`double` | **9** | 9（**无浮点后端**：运算按 45-trit 整数进行，`(double)1/2` 得 0；浮点字面量解析期报错） | tri-tcc = TF45 |
+| `long double` | **9** | 9（≡ `double`，同样无浮点后端） | |
+| `_BitInt(N)` | N≤64：**9**；N>64 拒绝 | N≤64：**9**；N>64 拒绝 | 二进制语义：tri-tcc 存 `_BinInt` 运行库；trirv_cc 对象存原始位型（0..2^N−1），载入还原符号 |
 | `__int128` | 拒绝（`__int128` undeclared） | 非 guest 类型 | 编译器实现内部仅 host 使用 |
 
 注意：`_BitInt(N)` 的 `sizeof=9` 是 TriRV 的容器 ABI；N 只决定
@@ -74,17 +74,22 @@
 | 特性/格式 | tri-tcc | trirv_cc | 状态 |
 |---|---|---|---|
 | VLA | **支持** | **局部 N 维（≤8）+ N 维 VMT 形参**；3D/4D 已测 | 向上栈 + 每层 stride 槽；双前端 VLA/VMT 18 项 + 边界 18 项 |
-| 位域 | 拒绝（`TriRV: bit-fields are not supported`） | 拒绝 | 二进制位语义未接入 |
+| 位域 | 拒绝（`TriRV: bit-fields are not supported`） | 拒绝（2026-12-05 起消息说明原因与替代：int/`_BitInt(N)` 成员） | 二进制位语义未接入 |
 | `_Complex` | 拒绝（`_Complex is not yet supported`） | **加减轻量**（pair ABI/size 18/`__real__`/`__imag__`） | 乘除/`conj` 未实现 |
-| `_BitInt(N≤64)` | 支持 | 未支持 | `VT_BININT_EXACT` + `_BinInt` |
-| `_BitInt(N>64)` | 拒绝（`maximum width is 64`） | 未支持 | 需新二进制多肢类型 |
+| `_BitInt(N≤64)` | 支持 | **支持**（2026-12-05；`bi.c` 69 项与 clang -std=c23 逐值一致） | tri-tcc：`VT_BININT_EXACT` + `_BinInt`；trirv_cc：存储/转型/返回/静态初值处回绕，两个位精度操作数运算按常用算术转换结果类型回绕 |
+| `_BitInt` 负数**全局**初始化 | **错编**（`_BitInt(4) g=-7` 读回 −4；2026-12-05 三列差分定位，未修） | 正确 | |
+| `_BitInt(N>64)` | 拒绝（`maximum width is 64`） | 拒绝（同消息） | 需新二进制多肢类型（ADR-43 出主线） |
 | `.trvo` TRVOBJ v2 | 支持 | — | 自举/并行链原生可重定位格式 |
 | ELF64 ET_REL | 支持 `.o` writer + 本链接器 reader/linker | — | 内部闭环；external GNU 互操作未注册 |
 | ELF64 ET_EXEC / loader | 无 | — | VM 只加载 TRV1/TRV2；`.elf` 仍是 ET_REL 检查镜像 |
 | 缺失 `#include` | 报错 | **硬报错** `file:line: fatal error`（2026-12-04） | `trirv_cc_include.py` 14 项 |
 | `volatile` | 支持 | **支持**（Type ADT quals，访存不合并） | `trirv_cc_honest_reject.py` |
 | `#pragma pack` / `packed` | `packed` 属性待补拒绝 | **拒绝** | 二进制布局语义；tri-tcc 侧改动需重跑固定点链 |
-| 浮点字面量 `0.5`/`1e-3` | 支持 | **未支持**（解析期诚实拒绝） | C++ 前端浮点透传的前置条件 |
+| 浮点字面量 `0.5`/`1e-3` | 支持 | **未支持**（解析期诚实拒绝；2026-12-05 起消息指明「无浮点后端」） | C++ 前端浮点透传的前置条件 |
+| C11 `_Generic`/`_Alignas`/`_Alignof`/`union`/匿名成员/柔性数组/指定初始化/复合字面量/`typeof` | 支持 | **支持**（2026-12-05；`tests/trirv_c11_c23_cc.py`） | `_Alignas` 非 static 局部拒绝 |
+| C23 `auto`/`constexpr`/`[[attribute]]`/`thread_local`/`nullptr`/`bool`/`0b`/`'`/`#elifdef`/`__VA_OPT__`/`__has_include` 族 | 支持 | **支持**（2026-12-05） | 浮点字面量是主线唯一 XFAIL |
+| pp `#error` / 未知指令 / `#include_next` | 报错 | **报错**（2026-12-05；此前**静默忽略**） | `#error` 生效、`#elifdef` 不再落到 `#else` |
+| `_Atomic` | — | **拒绝**（单线程 VM，非目标） | 准确消息（此前 `expect ';' got …`） |
 | 全局静态初值常量折叠 | 支持 | **支持**（地址常量/三元/比较） | `trirv_cc_static_init.py` 53 项 |
 | 变参调用 | 支持 | **支持**（TRVO 带变参标志；实参个数检查；函数指针调用布置参数块） | `trirv_cc_varargs.py` 16 项 |
 | C99 变参宏 `...`/`__VA_ARGS__` | 支持 | **支持**（含 GNU `args...`、`, ## __VA_ARGS__`；2026-12-05。此前形参表遇 `...` 原地死循环——c-testsuite 00083/84/85/97 >300s 不返回，语料门禁跑 tri-tcc 未覆盖） | `trirv_cc_pp.py` 26 项 |
@@ -163,8 +168,8 @@
 - 自举：seed `nc_v30` 754,118 B / `b5b327e6…`；
   `parallel2_vla ≡ parallel3_vla ≡ parallel4_vla` = 828,793 B /
   `2867bd60…`（p1 首代桥接 `a33b5093…`）。
-- 仍未支持：tri-tcc 位域/`_Complex`/`_BitInt(N>64)`；trirv_cc
-  `_BitInt`/VLA/位域/`_Complex`；外部 GNU ELF loader/ld 互操作。
+- 仍未支持：tri-tcc 位域/`_Complex`/`_BitInt(N>64)`（及 `_BitInt` 负数全局初始化错编）；
+  trirv_cc **浮点后端**/位域/`_Atomic`/宽字符串/`#embed`/`enum : T`；外部 GNU ELF loader/ld 互操作。
 - 2026-12-05 更新（二）：门禁 **164/164 PASS**（340.2s）。C++ 第一档语料
   68 正例 / 51 反例；strict oracle 119 语料 0 未分类；trirv_cc 既有缺陷
   #8–#12 见 `TRIRV-COMPLETE-FUNCTIONALITY.md` P10。

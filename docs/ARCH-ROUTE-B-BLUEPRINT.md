@@ -155,7 +155,12 @@
 * **C23 目标集**：`_Static_assert`、`_Generic`、`_Alignas`/`_Alignof`、`typeof`/
   `typeof_unqual`、`nullptr`、原生 `bool`/`true`/`false`、`0b` 字面量、数字分隔符
   `'`、`constexpr`、标准属性。
-  * **现状口径（见 §九-4）**：`trirv_cc` 实测 **0/10**（`docs/P8-AUDIT.md` §3.2）；
+  * **进展（2026-12-05，用户指令「trirv_cc 支持 C23，立刻实现」，先于 M5 执行）**：
+    `trirv_cc` 主线在共享语料 `tests/corpus/c11_c23/` 上 **31 PASS / 0 FAIL /
+    1 XFAIL**（浮点后端）；门禁 `tests/trirv_c11_c23_cc.py`，标签带编译器名。
+    同时补齐 C89/C99 基本面（前向声明、单一标签命名空间、块作用域 typedef、
+    `restrict`）与 pp 诚实化（`#error`、未知指令）。明细见 `docs/P8-AUDIT.md` §3.2。
+  * **旧口径（2026-12-04，见 §九-4）**：`trirv_cc` 实测 **0/10**（`docs/P8-AUDIT.md` §3.2）；
     现有契约 `TRIRV-COMPLETE-FUNCTIONALITY.md` 把「完整 POSIX/线程/`_Atomic` 全语义」
     列为非目标，VLA/`_Complex` 为已支持的 C99 子集特性（非排除项）。原文「排除 VLA、
     `_Complex`」与现状相反，已按现状改写；`_Atomic` 归属待决策。
@@ -220,7 +225,8 @@
   │  (C23 与 C++23 前端内存级合流，启用写侧 TRV_AUDIT_CANONICAL 审计)
   ▼
 [M6: C23/C++23 特性扩充与全量自举签字]
-     (补齐 C23 0/10 缺口与 C++23 现代特性，完成双列自举固定点与发布门禁)
+     (C23 目标集已于 2026-12-05 提前补齐 31/32（余浮点后端）；剩 C++23 现代特性、
+      trirv_cc 浮点后端 + P5 重做，完成双列自举固定点与发布门禁)
 ```
 
 ### 4.2 里程碑与量化退出闸门
@@ -233,7 +239,7 @@
 | **M3** Typed-HIR 中端 | `eval_r` 拆为 CFG 构建、常量折叠、控制流降级等独立 HIR Pass（运行时装配虚表） | M2 | 启用后全量 C 测试集与 L3 自举固定点逐字节一致 |
 | **M4** C++ 前端类型统一 | `cpp/c` 的 150 处 `CType` 调用与 178 处字段访问切换至统一 `Type*`；`cpp/src` 正式退役 | M1, M2 | 130 条 `.cpp` 语料降级 C 文本与 M0 Golden **100% 字节恒等**；L1/L2 自译全绿 |
 | **M5** 前端合流去 cfront | `tricpp` 直接发射共享 Typed-HIR，删除 C 文本生成管线；接入写侧规范审计 | M3, M4 | 77 正例运行输出与 53 反例诊断码与 Golden 完全一致；`TRV_AUDIT_CANONICAL=1` 零触发 |
-| **M6** 语言特性完备化 | 补齐 C23 目标集（`0/10 → 10/10`）与 C++23 现代特性 | M5 | 双前端差分、跨后端 L7、严格 Oracle、多代自举链全绿 |
+| **M6** 语言特性完备化 | C23 目标集（**2026-12-05 已提前做到 31 PASS / 0 FAIL / 1 XFAIL**，余项=浮点后端）与 C++23 现代特性 | M5 | 双前端差分、跨后端 L7、严格 Oracle、多代自举链全绿；`trirv_c11_c23_cc.py` XFAIL 归零 |
 
 **与 ADR-44 六步的对应**：Step 0 = M0；Step 1 = M1；Step 2+3 = M2；Step 4 = M3；
 Step 5 = M4；Step 6 = M5。M6 是 ADR-44 之后的特性扩充阶段。**M3 与 M4 可并行**
