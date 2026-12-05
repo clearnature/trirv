@@ -97,6 +97,14 @@ static uint32_t encR(int op,int f2,int rs2,int rs1,int funct,int rd){
  * （弛豫 +1 槽移动后续标签，LABS 重建自动反映——trirv_cc 每轮重扫
  * OUT 无基线累积问题）。数组容量跟随 CAPOUT（gen 定格后分配）。 */
 static int *RELAX, *RELAX_LBLV; static int RELAX_CUR=0, RELAX_MODE=0, RELAX_HIT=0;
+/* 最终编码轮标志（assemble_all 的编码循环置 1）。此前的坑（2026-12-05）：JAL/分支的
+ * 标签操作数查不到时静默走 atoi(标签名)=0，编成「跳转到自己」——导入单元里一个没改名的
+ * static 引用就这么无声通过。计数轮（prog 未分配）前向标签合法未定义，照旧容忍；最终轮里
+ * 非数字的未定义标签 = 未定义引用：收集齐全后在编码轮末尾统一报出、exit 3（链接器语义）。
+ * TRV_UNRESOLVED=ignore-all：显式放行（给明知只链了一部分对象的批量链接用），仍逐个打
+ * 警告并写明那些调用点被编成跳转到自身。 */
+static int ASM_FINAL=0;
+static char UNDEF_LBLS[32][32]; static int NUNDEF_LBLS;   /* 首轮见到的顺序，去重 */
 /* TRV2 输出模式（.trv2/TRV_FORMAT=2）：流制窗=tryte 口径——B/TC 分支门
  * 收窄为 ±273 槽（=±1093 tryte ÷ 3~4 tryte/指令的保守界），超窗走弛豫。
  * TRV1 槽制保持 ±1093 槽（ADR-16/17 双格式口径）。 */
@@ -7605,6 +7613,17 @@ static const char*alias_follow(const char*n){
     for(int i=0;i<NALIAS;i++) if(!strcmp(ALIAS_NAMES[i],n)) return ALIAS_REAL[i];
     return NULL;
 }
+/* 汇编文本的标签操作数位若全是数字（123 / -12）则是立即数，不是标签。 */
+static int asm_is_num(const char*s){
+    if(*s=='-'||*s=='+') s++;
+    if(!*s) return 0;
+    while(*s){ if(*s<'0'||*s>'9') return 0; s++; }
+    return 1;
+}
+static void asm_undef(const char*lab){
+    for(int i=0;i<NUNDEF_LBLS;i++) if(!strcmp(UNDEF_LBLS[i],lab)) return;
+    if(NUNDEF_LBLS<32){ snprintf(UNDEF_LBLS[NUNDEF_LBLS],32,"%s",lab); NUNDEF_LBLS++; }
+}
 static int find_label(const char*n){
     int i=lh_get(&LBL_H,LABS,n);
     if(i>=0) return LABS[i].idx;
@@ -7730,6 +7749,7 @@ static uint32_t asm_line(const char*line,int idx){
         int rs1=find_reg(ops[0]),rs2=find_reg(ops[1]);
         int lt=find_label(ops[2]);
         if(lt<0 && RELAX_MODE) lt=prev_label(ops[2]);   /* 计数期前向标签用上一轮布局 */
+        if(lt<0 && ASM_FINAL && !asm_is_num(ops[2])) asm_undef(ops[2]);
         int imm=(lt>=0)?(lt-idx):atoi(ops[2]);
         /* T10d：BEQ/BNE rs, zero, lbl → C-BEQ/C-BNE（vs zero 形态；
            步距只在 label 已解析时压缩，数字操作数路径保持全宽） */
@@ -7758,6 +7778,7 @@ static uint32_t asm_line(const char*line,int idx){
         int rd=find_reg(ops[0]);
         if(!strcmp(op,"JAL")){
             int lt=find_label(ops[1]);
+            if(lt<0 && ASM_FINAL && !asm_is_num(ops[1])) asm_undef(ops[1]);
             if(getenv("TRV_LABEL_DEBUG") && !strcmp(ops[1],"ecvt"))
               fprintf(stderr,"[ecvt-call] idx=%d lt=%d\n",idx,lt);
             int imm=(lt>=0)?(lt-idx):atoi(ops[1]);
@@ -7926,6 +7947,31 @@ static int tvo_glob_parse(char *line,char *name,size_t ncap,char **ty,int *size,
     size_t L=strlen(p); while(L&&(p[L-1]=='\n'||p[L-1]=='\r')) p[--L]=0;
     return 1;
 }
+/* FUNC <name> <nparams> [v] [static] 的手工扫描：guest 运行库的 sscanf 是极简实现
+ * （无 %c/%n），用它会令自举 stage1 与宿主行为分叉（L3 stage2 实测 exit 2）。
+ * 返回 -1 = 坏记录；0 = 有效；1 = 有效且 static。*variadic 写 0/1（可传 NULL 忽略）。
+ * 不用位标志：本征方言里 & 是逐 trit 取 min，1 & 4 == 1——按位判标志在 guest 上恒真
+ * （2026-12-05 实测：导入函数全被当成 static 改名，sprintf/printf 全部 undefined reference）。 */
+static int tvo_func_flags(const char*line,char*rname,size_t rcap,int*variadic){
+    const char*q=strchr(line,' ');              /* "FUNC" 之后 */
+    if(!q) return -1;
+    while(*q==' ') q++;                         /* 名字（标识符，无空白） */
+    const char*nm=q; while(*q&&*q!=' ') q++;
+    size_t nl=(size_t)(q-nm);
+    if(!nl||nl>=100||!*q) return -1;
+    if(rcap) { memcpy(rname,nm,nl); rname[nl]=0; }
+    if(variadic) *variadic=0;
+    while(*q==' ') q++;                         /* 形参数（以 PARAM 记录为准，这里只越过） */
+    int np=atoi(q); while(*q>='0'&&*q<='9') q++;
+    (void)np;
+    while(*q==' '||*q=='\t') q++;
+    if(q[0]=='v'&&(q[1]==0||q[1]==' '||q[1]=='\t'||q[1]=='\n'||q[1]=='\r')){
+        if(variadic) *variadic=1;
+        q++; while(*q==' '||*q=='\t') q++;
+    }
+    if(!strncmp(q,"static",6)&&(q[6]==0||q[6]==' '||q[6]=='\t'||q[6]=='\n'||q[6]=='\r')) return 1;
+    return 0;
+}
 static void tvo_import(const char*path){
     FILE*fp=fopen(path,"r"); if(!fp){perror(path);exit(1);}
     if(!tvo_getline(fp)||strncmp(TVO_LINE,"TRVO",4)!=0){
@@ -7938,6 +7984,21 @@ static void tvo_import(const char*path){
      * （防冲突实际靠 tvo_relabel 的 _X<seq>_ 改写）。格式字段保留兼容旧文件，
      * 导入端不再累加。 */
     NTVO_ST=0; TVO_UNIT++;       /* 每个导入单元一个 static 函数命名空间 */
+    /* 预扫一遍，先收齐本单元全部 static 函数名。改名靠「已登记的名字表」逐行匹配，
+     * 单遍流式导入只认得出向后引用——static 函数调用同单元里靠后定义的 static 函数时，
+     * LINE 里的名字原样留下，到主单元成了未定义标签（2026-12-05 实测：37a16c5 引入，
+     * 插桩 libc 的 hs_take→hs_app；汇编端当时把未定义标签静默编成跳转 0 = 死循环，
+     * 现已同时改为硬错误，见 asm_line 的 ASM_FINAL）。 */
+    while(tvo_getline(fp)){
+        if(!strncmp(TVO_LINE,"FUNC ",5)){
+            char sn[224];
+            if(tvo_func_flags(TVO_LINE,sn,sizeof sn,NULL)==1) tvo_static_add(sn);
+        }
+    }
+    fclose(fp); fp=fopen(path,"r"); if(!fp){perror(path);exit(1);}
+    if(!tvo_getline(fp)||strncmp(TVO_LINE,"TRVO",4)!=0){
+        fprintf(stderr,"link error: %s is not TRVO\n",path); exit(1);
+    }
     while(tvo_getline(fp)){
         char *line=TVO_LINE;
         if(!strncmp(line,"GLOBW ",6)||!strncmp(line,"GLOB ",5)){
@@ -7997,26 +8058,11 @@ static void tvo_import(const char*path){
                 IMPORT_STR_BYTES += len;
             }
         } else if(!strncmp(line,"FUNC ",5)){
-            char rname[224]; int np=0; int tvo_static=0;
-            {   /* FUNC <name> <nparams> [v] [static]。手工扫描：guest 运行库的 sscanf 是极简
-                   实现（无 %c/%n），用它会令自举 stage1 与宿主行为分叉（L3 stage2 实测 exit 2）。 */
-                const char*q=strchr(line,' ');          /* "FUNC" 之后 */
-                while(*q==' ') q++;                     /* 名字（标识符，无空白） */
-                const char*nm=q; while(*q&&*q!=' ') q++;
-                size_t nl=(size_t)(q-nm);
-                if(!nl||nl>=100||!*q) continue;
-                memcpy(rname,nm,nl); rname[nl]=0;
-                while(*q==' ') q++;                     /* 形参数 */
-                np=atoi(q); while(*q>='0'&&*q<='9') q++;
-                (void)np;                           /* 形参数以 PARAM 记录为准，这里只越过字段 */
-                while(*q==' '||*q=='\t') q++;
-                tvo_variadic = (q[0]=='v'&&(q[1]==0||q[1]==' '||q[1]=='\t'||q[1]=='\n'||q[1]=='\r'));
-                if(tvo_variadic){ q++; while(*q==' '||*q=='\t') q++; }
-                tvo_static = !strncmp(q,"static",6)
-                            &&(q[6]==0||q[6]==' '||q[6]=='\t'||q[6]=='\n'||q[6]=='\r');
-            }
-            if(tvo_static){             /* 改名 _XF<unit>_<name>，其 LINE 记录里的引用同改 */
-                tvo_static_add(rname);
+            char rname[224]; int tvo_static=0;
+            int tvo_ff=tvo_func_flags(line,rname,sizeof rname,&tvo_variadic);
+            if(tvo_ff<0) continue;
+            tvo_static = tvo_ff==1;
+            if(tvo_static){             /* 改名 _XF<unit>_<name>（名字已在预扫里登记），其 LINE 记录里的引用同改 */
                 char mn[224]; snprintf(mn,sizeof mn,"_XF%d_%s",TVO_UNIT,rname);
                 snprintf(rname,sizeof rname,"%s",mn);
             }
@@ -8251,6 +8297,7 @@ static uint32_t* assemble_all(int*pn){
      * 注意：这是独立缺陷，不是自举 stage1 乱码的根因（那个是变参原型缺失，
      * 见 fn_is_variadic）。驱动现只汇编一次，此处复位是防御。 */
     NSYM=0;
+    NUNDEF_LBLS=0;                  /* 每次汇编重新收集（见 ASM_FINAL） */
     if(!RELAX){ RELAX=calloc(CAPOUT?CAPOUT:1,sizeof(int));
                 RELAX_LBLV=calloc(CAPOUT?CAPOUT:1,sizeof(int)); }
     /* 三阶段（2026-11-22 §5.7）：
@@ -8309,6 +8356,7 @@ static uint32_t* assemble_all(int*pn){
     prog=calloc((size_t)progcap,sizeof(uint32_t));
     if(!prog){ fprintf(stderr,"[asm] prog alloc failed idx=%d cap=%d\n",idx,progcap); exit(3); }
     idx=0;
+    ASM_FINAL=1;                     /* 最终编码轮：未定义标签从这里起是硬错误 */
     for(int i=0;i<NOUT;i++){
         RELAX_CUR=i;
         char line[512]; strncpy(line,OUT[i],sizeof(line)-1); line[sizeof(line)-1]=0;
@@ -8345,6 +8393,20 @@ static uint32_t* assemble_all(int*pn){
                 prog[idx]=asm_line(s,idx); idx++;
             }
         }
+    }
+    ASM_FINAL=0;
+    if(NUNDEF_LBLS){
+        const char *un=getenv("TRV_UNRESOLVED");
+        int ignore = un&&!strcmp(un,"ignore-all");
+        for(int k=0;k<NUNDEF_LBLS;k++)
+            fprintf(stderr,"[asm] undefined label '%s'\n",UNDEF_LBLS[k]);
+        if(!ignore){
+            fprintf(stderr,"link error: %d 个未定义引用（目标文件允许，最终可执行链接不允许；"
+                            "部分链接可显式设 TRV_UNRESOLVED=ignore-all）\n",NUNDEF_LBLS);
+            exit(3);
+        }
+        fprintf(stderr,"[asm] 警告：%d 个未定义引用按 TRV_UNRESOLVED=ignore-all 放行，"
+                        "对应调用点被编成跳转到自身\n",NUNDEF_LBLS);
     }
     if(!RELAX_HIT) break;
     free(prog); prog=NULL;          /* 外层重迭代：上一版布局不再需要，避免堆泄漏 */
@@ -8911,7 +8973,11 @@ int main(int argc,char**argv){
         if(fmt&&!strcmp(fmt,"1")) is_trv2=0;
         OUT_FMT_TRV2=(is_trv2&&!is_trvo);
     }
-    int n; uint32_t*prog=assemble_all(&n);
+    /* TRVO 导出不消费汇编结果（导出的是 OUT 文本行与全局数据）。目标文件允许未定义
+     * 引用（留给链接期），而最终编码轮的未定义标签现为硬错误（见 ASM_FINAL）——库单元
+     * 的 _start 里 `JAL ra, main` 并没有 main。导出模式因此不汇编。 */
+    int n=0; uint32_t*prog=NULL;
+    if(!is_trvo) prog=assemble_all(&n);
 
     /* TRVO 导出模式：输出文件以 .trvo 结尾时写中间格式（可再链接）。
      * 文本行式：FUNC/PARAM/LINE/GLOB/STR/LBLBASE/END。 */

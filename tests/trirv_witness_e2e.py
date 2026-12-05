@@ -70,12 +70,19 @@ claim_bytes = [(h // 243 ** k) % 243 for k in range(9)]
 trvo = tempfile.mktemp(suffix=".trvo")
 r = subprocess.run([CC, LIB, trvo], capture_output=True, text=True)
 check("witness_tri 编译导出", r.returncode, 0)
+# witness_tri 的 w_ll_cert 调 bignum_tri 的 bn_mul_big / bn_cmp，须一并链接。此前只链
+# witness_tri：那两个调用点被汇编器静默编成「跳转到自己」，只因驱动没走到才没暴露；
+# 最终编码轮的未定义引用自 2026-12-05 起是硬错误。
+bnvo = tempfile.mktemp(suffix=".trvo")
+r = subprocess.run([CC, os.path.join(os.path.dirname(LIB), "bignum_tri.c"), bnvo],
+                   capture_output=True, text=True)
+check("bignum_tri 编译导出", r.returncode, 0)
 
 cf = tempfile.mktemp(suffix=".c")
 with open(cf, "w") as f:
     f.write(DRIVER)
 trv = tempfile.mktemp(suffix=".trv")
-r = subprocess.run([CC, cf, trv, "-l", trvo], capture_output=True, text=True)
+r = subprocess.run([CC, cf, trv, "-l", trvo, "-l", bnvo], capture_output=True, text=True)
 check("驱动链接", r.returncode, 0)
 
 # ---- 载入 + 注入外部见证 blob（mem poke，load 后 run 前）----

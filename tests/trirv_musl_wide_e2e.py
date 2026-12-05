@@ -96,7 +96,11 @@ with open(cf, "w") as f:
 args = [CC, cf, trv]
 for fn in ("strsep", "strlcpy", "memmove", "strcasecmp", "memccpy"):
     args += ["-l", os.path.join(OUTDIR, fn + ".trvo")]
-r = subprocess.run(args, capture_output=True, text=True)
+# 只链 5 个 string 单元 = 部分链接（个别单元引用别的目录的函数，测试程序不走那些路径；
+# 此前被汇编器静默编成「跳转到自己」）。最终编码轮的未定义引用现为硬错误（2026-12-05），
+# 这里显式放行，编译器仍逐个打 [asm] undefined label。
+r = subprocess.run(args, capture_output=True, text=True,
+                   env=dict(os.environ, TRV_UNRESOLVED="ignore-all"))
 check("功能/测试程序链接", r.returncode, 0)
 
 data = open(trv, "rb").read()

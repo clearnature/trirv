@@ -202,7 +202,11 @@ tf = tempfile.mktemp(suffix=".trv")
 cmd = [CC, driver, tf]
 for u in accepted:
     cmd += ["-l", u]
-r = subprocess.run(cmd, capture_output=True, text=True)
+# 这是 string+stdlib 目录的部分链接：个别单元引用别的目录（如 ctype 的 isspace），那些
+# 调用点此前被汇编器静默编成「跳转到自己」，驱动不走它们。最终编码轮的未定义引用现为
+# 硬错误（2026-12-05），这里按部分链接显式放行——编译器仍逐个打 [asm] undefined label。
+r = subprocess.run(cmd, capture_output=True, text=True,
+                   env=dict(os.environ, TRV_UNRESOLVED="ignore-all"))
 if r.returncode != 0:
     check("全量/增量链接 %d 单元" % len(accepted), "link ok", (r.stderr or "")[:120])
 else:

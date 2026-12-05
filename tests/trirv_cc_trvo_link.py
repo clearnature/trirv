@@ -25,6 +25,9 @@ TRVO 文件的 STR 记录排在 FUNC 之前，本单元的代码行永远错过�
   H 类型字段与记录长度：含空白的类型名（long long[8] / unsigned long long / 只在库里
     定义的 struct）的 GLOB 尺寸与数据正确、PARAM 类型完整；600 元素初始化数组
     （hex > 1024 字符）的初值不丢
+  I static 函数的前向引用：static 函数调用同单元里靠后定义的 static（含相互递归）经
+    多单元链接后仍指向本单元的实现；最终编码轮的未定义标签是硬错误（不再静默编成跳转 0），
+    一次报全；TRV_UNRESOLVED=ignore-all 是部分链接的显式出口（仍逐个点名并写明后果）
 
 同根背景：TRVO 曾不是可重定位格式——导入单元代码里的字符串引用不按本单元改名（已修），
 地址初值把导出时的绝对地址烘焙进 GLOB 数据（F），static 函数被当全局符号导出（G）。
@@ -92,8 +95,8 @@ CALLS = {
 }
 
 
-def run(cmd, timeout=300):
-    return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=timeout)
+def run(cmd, timeout=300, env=None):
+    return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, errors="replace", timeout=timeout, env=env)
 
 
 def rel(p):
@@ -370,6 +373,81 @@ int get_ap(void) { return *ap; }
     want = "105 7 9 12345 3 4 77 %d %d 0 \n" % (bigvals[0], bigvals[299])
     check("H 含空白类型的全局/形参 + 600 元素初始化数组：数值全部正确",
           r.returncode == 0 and got == want, (r.stderr[-300:] if r.returncode else "", got, want))
+
+    # ---------- I. static 函数的前向引用 / 未定义标签硬错误 ----------
+    # 2026-12-05（做自举堆分桶测量时挖出，37a16c5 引入）：导入端的 static 改名按「已登记的
+    # 名字表」逐行匹配，单遍流式导入只认得出向后引用——static 函数调用同单元里靠后定义的
+    # static 函数时，LINE 里的名字原样留下，到主单元成了未定义标签；汇编端又把未定义标签
+    # 静默编成跳转 0（= 死循环）。实测来自插桩 libc（hs_take → 靠后定义的 hs_app）：
+    # 同一份代码单 TU 正常、多单元死循环。期望值按源码手算：fwd(6) = (1+2+3)×2 = 12，
+    # 12×100 + 42 + 1001 = 2243，逐位压进缓冲是倒序。
+    fwd_lib = (DECL + "static int fwd_b(int n); static int fwd_c(int n);\n"
+               "static int fwd_a(int n) { return n <= 0 ? 0 : 1 + fwd_b(n - 1); }\n"
+               "static int fwd_b(int n) { return n <= 0 ? 0 : 2 + fwd_c(n - 1); }\n"
+               "static int fwd_c(int n) { return n <= 0 ? 0 : 3 + fwd_a(n - 1); }\n"
+               "static int tail(int v) { return v * 7; }\n"
+               "int lib_fwd(int n) { return fwd_a(n); }\n"
+               "int lib_tail(int v) { return tail(v); }\n")
+    with open(os.path.join(d, "fw.c"), "w") as fp:
+        fp.write(fwd_lib)
+    fwp = os.path.join(d, "fw.trvo")
+    r = run([cc, rel(os.path.join(d, "fw.c")), rel(fwp)])
+    check("I 导出 fw.trvo（static 函数调用靠后定义的 static + 三函数相互递归）", r.returncode == 0, r.stderr[-300:])
+    m = (DECL + "int lib_fwd(int n); int lib_tail(int v);\n" + LINE_FN
+         + "static int tail(int v) { return v + 1000; }\n"
+         + "int main(void) {\n    char b[16]; int n = 0; int x = lib_fwd(6) * 100 + lib_tail(6) + tail(1);\n"
+           "    while (x) { b[n++] = (char)('0' + x % 10); x /= 10; }\n    b[n] = 0; line(b); return 0;\n}\n")
+    r, out, asm = build("fw2", m, [fwp])
+    # 步数帽 3 亿（约 1.5 秒）：改名漏掉的前向引用在修前是死循环，不让它跑满默认步数
+    r2 = run([VM, "-m", "300000000", rel(out)]) if r.returncode == 0 else None
+    got = (r2.stdout + "\n".join(ln for ln in r2.stderr.splitlines() if not ln.startswith("[TriRV"))) if r2 else ""
+    check("I static 前向引用 + 相互递归经多单元链接后结果正确（各调各的 tail）",
+          r.returncode == 0 and r2 is not None and r2.returncode == 0 and got == "3422\n",
+          (r.stderr[-200:], r2 and r2.returncode, got))
+    text = open(asm, errors="replace").read() if r.returncode == 0 else ""
+    raw = [ln for ln in text.splitlines() if re.search(r"(?<!\w)fwd_[abc](?!\w)", ln)]
+    labels = re.findall(r"^(\w+):$", text, re.M)
+    mangled = sorted(x for x in labels if re.match(r"_XF\d+_fwd_[abc]$", x))
+    check("I 汇编层：fwd_a/b/c 的定义与全部引用都带单元前缀，无未改名残留（残留 %d 条）" % len(raw),
+          r.returncode == 0 and not raw and len(mangled) == 3 and len(set(mangled)) == 3
+          and labels.count("tail") == 1 and len([x for x in labels if re.match(r"_XF\d+_tail$", x)]) == 1,
+          (raw[:4], [x for x in labels if "fwd_" in x or "tail" in x]))
+    # 纵深：最终编码轮里非数字的未定义标签 = 硬错误。把一个合法 TRVO 里的调用目标改成不存在
+    # 的名字（目标文件文本可手改），链接必须失败并点名标签——而不是编出一条跳转 0。
+    sxt = open(stv["sx"], errors="replace").read()
+    badtxt = sxt.replace("JAL ra, nope", "JAL ra, no_such_label", 1)
+    badp = os.path.join(d, "bad.trvo")
+    with open(badp, "w") as fp:
+        fp.write(badtxt)
+    r, out, _ = build("badlbl", DECL + "int sx_call(void);\n" + LINE_FN
+                      + "int main(void) {\n    char b[4]; b[0] = (char)('0' + sx_call() / 10); b[1] = (char)('0' + sx_call() % 10);\n"
+                        "    b[2] = 10; b[3] = 0; line(b); return 0;\n}\n", [badp])
+    both = r.stdout + r.stderr
+    check("I 构造前提：sx.trvo 的函数体里确有一条 `JAL ra, nope` 可供篡改", badtxt != sxt,
+          [ln for ln in sxt.splitlines() if ln.startswith("LINE")][:6])
+    check("I 最终编码轮的未定义标签是硬错误（[asm] undefined label + 非零退出），不再静默编成跳转 0",
+          r.returncode != 0 and "undefined label" in both and "no_such_label" in both, (r.returncode, both[-300:]))
+    # 一次报全（不在第一个未定义标签处就退）+ 部分链接的显式出口。第二个库单元同样篡改：
+    # s1_call 体内的 `JAL ra, helper` 改成不存在的名字。
+    s1t = open(stv["s1"], errors="replace").read()
+    bad2 = s1t.replace("JAL ra, helper", "JAL ra, ghost_helper", 1)
+    badp2 = os.path.join(d, "bad2.trvo")
+    with open(badp2, "w") as fp:
+        fp.write(bad2)
+    r, out, _ = build("badlbl2", DECL + "int sx_call(void); int s1_call(int v);\n" + LINE_FN
+                      + "int main(void) {\n    char b[8]; b[0] = (char)('0' + sx_call()); b[1] = (char)('0' + s1_call(0));\n"
+                        "    b[2] = 0; line(b); return 0;\n}\n", [badp, badp2])
+    both = r.stdout + r.stderr
+    check("I 两个单元各有一个未定义标签：一次报全、点名两个、非零退出、不出产物",
+          bad2 != s1t and r.returncode != 0 and "no_such_label" in both and "ghost_helper" in both
+          and not os.path.exists(out), (bad2 != s1t, r.returncode, both[-300:], os.path.exists(out)))
+    mp = os.path.join(d, "main_badlbl2.c")
+    r2 = run([cc, rel(mp), rel(out)] + ["-l", rel(badp), "-l", rel(badp2)],
+             env=dict(os.environ, TRV_UNRESOLVED="ignore-all"))
+    both2 = r2.stdout + r2.stderr
+    check("I TRV_UNRESOLVED=ignore-all：部分链接显式放行——仍逐个点名，并写明调用点被编成跳转到自身",
+          r2.returncode == 0 and os.path.exists(out) and "no_such_label" in both2 and "ghost_helper" in both2
+          and "跳转到自身" in both2, (r2.returncode, both2[-400:]))
     print("TRVO 跨单元链接：%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1
 
