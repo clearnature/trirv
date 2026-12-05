@@ -1153,7 +1153,12 @@ static void lex(const char*src){
             }
             if(*p)p++;
             if(sn+1>=scap){ scap*=2; sbuf=realloc(sbuf,(size_t)scap); }
-            sbuf[sn++]='\0'; t.kind=TK_STR; t.s=sbuf; t.slen=sn; tok_push(t); continue;
+            sbuf[sn++]='\0';
+            /* 2026-12-05 省堆：收到实际长度。1024 的起步容量对短串是纯浪费——
+               自编译 2,228 条字面量常驻 2.28M tryte，而请求字节合计不到 0.2M。
+               缓冲此后只读（拼接字面量另开新缓冲），长度就是 slen（含结尾 NUL）。 */
+            sbuf=realloc(sbuf,(size_t)sn);
+            t.kind=TK_STR; t.s=sbuf; t.slen=sn; tok_push(t); continue;
         }
         if(*p=='\''){
             p++; char c=*p;
@@ -2621,6 +2626,19 @@ static int alnd_of(Node*fn,int idx){
     for(int i=0;i<NALND;i++) if(ALND[i].decl==fn&&ALND[i].idx==idx) return ALND[i].align;
     return 0;
 }
+/* 2026-12-05 省堆：声明符数组按实际个数收缩。parse_decl 按 64 槽预分配
+   （4 数组 × 576 tryte），而一条声明通常只有 1–2 个声明符——自编译 1,945 条
+   局部声明常驻 4.6M tryte（解析完成时活跃堆的 15%）。所有读取都以 ndecls 为界
+   （ast_release 释放的也是收缩后的指针）。做成独立函数：parse_decl 不新增局部
+   变量（见 parse_vla_decl 前的注意事项）。guest 的 realloc = malloc+copy+free，
+   腾出的整块正好被下一条声明的预分配复用。 */
+static void decl_fit(Node *n){
+    int k=n->ndecls>0?n->ndecls:1;
+    n->dnames    =realloc(n->dnames,    sizeof(char*)*(size_t)k);
+    n->dtypes    =realloc(n->dtypes,    sizeof(char*)*(size_t)k);
+    n->dtypes_adt=realloc(n->dtypes_adt,sizeof(Type*)*(size_t)k);
+    n->dinit     =realloc(n->dinit,     sizeof(Node*)*(size_t)k);
+}
 static Node* parse_decl(void){
     /* 声明: type name[=init], name[=init], ... ; */
     if(at("typedef")){
@@ -2860,6 +2878,7 @@ static Node* parse_decl(void){
         n->dinit [n->ndecls]=init;
         n->ndecls++;
     } while(accept(","));
+    decl_fit(n);
     if(!DECL_KEEP_SEMI) expect(";");
     return n;
 }
@@ -2908,12 +2927,14 @@ static int is_vla_decl_ahead(void){
 static Node* parse_vla_decl(void){
     char*base=parse_type();
     Node*n=nnew(N_DECL);
-    n->dnames=malloc(sizeof(char*)*64);
-    n->dtypes=malloc(sizeof(char*)*64);
-    n->dtypes_adt=malloc(sizeof(Type*)*64);
-    n->dinit=calloc(64,sizeof(Node*));
-    n->dvla_dims=malloc(sizeof(Node**)*64);
-    n->dvla_ndims=calloc(64,sizeof(int));
+    /* 本入口固定只声明一个声明符（ndecls=1）：数组按 1 槽分配（2026-12-05 省堆；
+       原按 64 槽，每条 VLA 声明多占 3.1K tryte）。 */
+    n->dnames=malloc(sizeof(char*));
+    n->dtypes=malloc(sizeof(char*));
+    n->dtypes_adt=malloc(sizeof(Type*));
+    n->dinit=calloc(1,sizeof(Node*));
+    n->dvla_dims=malloc(sizeof(Node**));
+    n->dvla_ndims=calloc(1,sizeof(int));
     char*name=take()->s;
     Node**dims=NULL; int nd=0;
     while(at("[")){
