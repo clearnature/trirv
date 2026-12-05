@@ -576,6 +576,7 @@ static unsigned qual_from_text(const char *s)
 
 static int decl_node_parse(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
                       int abstract, DList *out);
+static unsigned quals_union(unsigned a, unsigned b);
 
 static int parse_suffixes(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
                           DList *out)
@@ -661,7 +662,8 @@ static int decl_node_parse(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
         unsigned q = 0;
         (*pos)++;
         while (*pos < nt && tk[*pos].kind == DT_QUAL) {
-            q |= qual_from_text(tk[*pos].text);
+            q = quals_union(q, qual_from_text(tk[*pos].text));   /* 不能写 |=：三值目标上是逐 trit
+                                             取 min/max，const+volatile 会丢 const（2026-12-05） */
             (*pos)++;
         }
         if (nptr >= 16)

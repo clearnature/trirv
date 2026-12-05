@@ -291,6 +291,20 @@ Arena、e2e 补登记、堆峰值测量——M0-5 落库即关闭并转入 M1；
 M2 把 Arena 并入自举单元（`trirv_arena.[ch]` 约 12.6 KB）都会越线。**在降峰值之前，编译器源码
 不能再净增。**
 
+**M1 状态（2026-12-05，对照用户给的四项工作项）**
+
+| 工作项 | 状态 | 落点 |
+|---|---|---|
+| ① 导出未覆盖清单，补白盒单测 | ✔ 清单：`python3 tools/type_coverage.py`。基线 行 71.5% / 分支 49.8%；§九-3 的「21 个未执行函数」已过期——按 llvm-cov 完全未执行的是 8 个，`type_compatible` 只跑到开头两条守卫（5/30 行）。语料 `tests/corpus/trirv_type_whitebox.c`（P1 原 84 项 + 新增 194 项 = 278 项）扩成三列同源：宿主 gcc/clang 严格 + ASan/UBSan、trirv_cc → C VM、tri-tcc → C VM，输出逐字节相同。门禁 `tests/trirv_type_coverage.py` 实测 **行 97.2%（833/857）、分支 86.4%（731/846）、函数 100%（59/59）**——达到退出闸门 ≥90% / ≥80% | 本提交 |
+| ② 扩充类型原语（左右值引用与折叠 / 成员指针 / 类与虚表元数据 / 毒化类型单例） | **未做——受自举堆余量阻塞**（峰值 99.0%、余量 1.0%，任何净增源码都会越线；见上方 M0 状态表） | — |
+| ③ `TypeCtx` 接 `Arena` | **未做——同上**（Arena 并入自举单元本身约 +12.6 KB 源码） | — |
+
+补测顺带挖出并修掉一处宿主/guest 分叉：声明符解析器合并指针限定符用的是 `q |= …`——三值目标上
+`|` 是逐 trit 取 min/max，自举 guest 上 `int * const volatile p` 会丢 const（2026-12-04 的进制中立
+修订只改了 `quals_has/quals_union/quals_includes`，漏了这一处）；现改用 `quals_union`。
+另记两条 guest 事实：trirv_cc 丢弃宏体的 `#参数`（字符串化）——多数位置是语法错误，`S(x) + 1`
+这类会静默变成 `+ 1`；不支持 `__LINE__`。三列同源的测试语料因此按 (标签, 序号) 定位检查。
+
 ### 4.3 关键工程治理制度
 
 1. **制品一致性强制门禁**（修复 `cc/bin/trirv_cc` 漂移）——**已落地（2026-12-05，M0）**
@@ -402,7 +416,7 @@ M2 把 Arena 并入自举单元（`trirv_arena.[ch]` 约 12.6 KB）都会越线�
 |---|---|---|---|
 | 1 | 系统调用「约 33 个」 | **36** 个（`write … rename`） | 改为精确值 |
 | 2 | c-testsuite「195 PASS + 25 分类」 | ✔ 与 `tests/trirv_c99_corpus.py` 一致（共 220） | 保留，补总数 |
-| 3 | `trirv_type`「21 个未测函数」 | ✔ 精确 21 个：`type_align` `type_array_len` `type_bit_pos` `type_bit_size` `type_bit_width` `type_bitfield` `type_bitint` `type_compatible` `type_complex` `type_ctx_free` `type_field_offset` `type_func` `type_is_vla` `type_nparams` `type_param` `type_ret` `type_struct_same` `type_variadic` `free_type` `field_cmp` `qual_from_text` | 保留，补清单。**值得注意**：函数类型（`type_func/ret/param/nparams/variadic`）与兼容性判定（`type_compatible/struct_same`）在生产路径上从未被调用 |
+| 3 | `trirv_type`「21 个未测函数」 | ✔ 精确 21 个：`type_align` `type_array_len` `type_bit_pos` `type_bit_size` `type_bit_width` `type_bitfield` `type_bitint` `type_compatible` `type_complex` `type_ctx_free` `type_field_offset` `type_func` `type_is_vla` `type_nparams` `type_param` `type_ret` `type_struct_same` `type_variadic` `free_type` `field_cmp` `qual_from_text` | **2026-12-05 复核（llvm-cov，tools/type_coverage.py）：此清单已过期**——现有语料已把这 21 个全部执行到；按 llvm-cov 完全未执行的是 8 个（`type_struct_info` `type_quals` `type_is_volatile` `type_qualified` `qual_from_text` `basic_name` `quals_has` `quals_includes`），补测后 59/59 全执行、行 97.2% / 分支 86.4%（见 §4.2 M1 状态）。原记录：保留，补清单。**值得注意**：函数类型（`type_func/ret/param/nparams/variadic`）与兼容性判定（`type_compatible/struct_same`）在生产路径上从未被调用 |
 | 4 | C23「明确排除 VLA、位域与 `_Complex`」 | VLA 与 `_Complex` **是已支持**的 C99 子集特性（P3/P5 已落地）；位域按 ADR-43 拒绝 | 已按现状改写：排除项只剩位域；`_Atomic` 归属待决策 |
 | 5 | guest 堆峰值「< 80%，留足 > 12 MB 余量」 | **容量口径勘误**：guest 堆 = `[heap_base, mmap_ptr)` = `[1<<24, MEMSZ−1<<16)`，容量 **50,266,112 tryte**（此前引用的「67.0M」是最高的 brk 地址，不是容量；「56.6M」是解析完成那一点的 brk，不是峰值；12 MB ≈ 容量的 24%）。**实测（`tests/trirv_selfhost_heap.py`，2026-12-05，`37a16c5`）**：brk base 16,777,216 / parsed 57,151,162 / compiled 66,548,062 → 解析完成 40,373,946 tryte（80.3%），**峰值 49,770,846 tryte（99.0%），余量 495,266 tryte（1.0%）**。分桶（插桩 libc 副本，同日）：解析完成时活跃 29.7M tryte——约 5.7 万个中大对象（按结构体定义估算 AST `Node` ≈ 396 tryte/个，是主体）、约 10.9 万个小字符串、7.78K×576B（4.5M）、2.23K×1024B（2.3M）；活跃峰值 36.4M 出现在前端（解析完成前已达），brk 峰值比它多约 13.4M 的碎片 | 保留「< 80%」（目标 < 45%）为 **M2** 硬性验收；**当前未达标，余量只剩 1.0%**。对 M2 方案的两点含义（实测推论，待方案阶段复核）：① 活跃峰值在前端——**函数级回收（代码生成阶段）降不了峰值**，主体是 AST `Node`，瘦身才是主杠杆；② 碎片约 13M，词法器 token 数组的倍增 realloc 链是可见来源之一 |
 | 6 | 「三值逻辑 `1<<1=3`、`6^3=0`、`13&7=4`」 | ✔ 三条全部实测吻合；另补 8 条黄金例 | 已入 STD-TRV-ABI-01 |
