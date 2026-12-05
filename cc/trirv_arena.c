@@ -1,0 +1,254 @@
+/* trirv_arena.c — Arena 基础库实现（接口与所有权规则见 trirv_arena.h）。 */
+#include "trirv_arena.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+/* 块的 data 区起点自己对齐，不依赖 malloc 的对齐类：guest 的 malloc 返回的指针实测
+ * 不是字对齐的（两列 guest 编译器下都是 a % 9 == 1），宿主上也不假定 malloc 给到 16。
+ * 地址运算用 size_t——宿主与两列 guest 上它都与指针同宽（单测 t00 核对）。 */
+#define ARENA_PAD (ARENA_ALIGN - 1)
+#define ARENA_DATA(b) ((b)->data)
+
+static size_t arena_round_up(size_t n)
+{
+    size_t r = n % ARENA_ALIGN;
+    return r == 0 ? n : n + (ARENA_ALIGN - r);
+}
+
+static unsigned char *arena_align_ptr(unsigned char *p)
+{
+    return (unsigned char *)(((size_t)p + ARENA_PAD) / ARENA_ALIGN * ARENA_ALIGN);
+}
+
+/* 请求 n 字节占用的对齐后字节数；n == 0 按 1 字节；任何块都放不下（溢出）返回 0。 */
+static size_t arena_need(size_t n)
+{
+    if (n > ~(size_t)0 - sizeof(ArenaBlock) - ARENA_PAD - (ARENA_ALIGN - 1) - 1) return 0;
+    return arena_round_up(n == 0 ? 1 : n);
+}
+
+/* 取一块容量 ≥ need 的块接到当前块之后，成为新的当前块。失败返回 NULL，状态不变。 */
+static ArenaBlock *arena_take_block(Arena *a, size_t need)
+{
+    ArenaBlock **pp = &a->spare;
+    ArenaBlock *b = a->spare;
+    size_t size;
+    while (b != NULL && b->size < need) {      /* 复用链首次适配 */
+        pp = &b->next;
+        b = b->next;
+    }
+    if (b != NULL) {
+        *pp = b->next;                         /* 从复用链摘下 */
+        a->nspare--;
+    } else {
+        /* chunk == 0（全零的 Arena、destroy 之后）取默认块：零状态本身就是可用状态 */
+        size_t chunk = a->chunk == 0 ? ARENA_DEFAULT_CHUNK : a->chunk;
+        size = chunk > need ? chunk : need;    /* 大请求独占整块 */
+        b = (ArenaBlock *)malloc(sizeof(ArenaBlock) + ARENA_PAD + size);
+        if (b == NULL) return NULL;
+        b->size = size;
+        b->data = arena_align_ptr((unsigned char *)(b + 1));
+        a->held += size;
+        a->sys_allocs++;
+    }
+    if (a->cur == NULL) a->chain = b;          /* 首块 */
+    else a->cur->next = b;
+    b->next = NULL;
+    a->cur = b;
+    a->off = 0;
+    a->nblocks++;
+    return b;
+}
+
+void arena_init(Arena *a, size_t chunk)
+{
+    memset(a, 0, sizeof *a);
+    a->chunk = chunk == 0 ? 0 : arena_round_up(chunk);    /* 0 = 默认块 */
+}
+
+void *arena_alloc(Arena *a, size_t n)
+{
+    size_t need = arena_need(n);
+    size_t off;
+    unsigned char *base;
+    if (need == 0) return NULL;                /* 溢出：不放进去，状态不变 */
+    if (a->cur == NULL) {
+        if (arena_take_block(a, need) == NULL) return NULL;
+    } else {
+        off = arena_round_up(a->off);
+        if (off > a->cur->size || a->cur->size - off < need) {
+            if (arena_take_block(a, need) == NULL) return NULL;   /* 当前块尾部的余量作废到下次重置 */
+        }
+    }
+    base = ARENA_DATA(a->cur);
+    off = arena_round_up(a->off);
+    a->off = off + need;
+    a->live += need;
+    if (a->live > a->peak) a->peak = a->live;
+    return base + off;
+}
+
+void *arena_alloc_zero(Arena *a, size_t n)
+{
+    void *p = arena_alloc(a, n);
+    if (p != NULL) memset(p, 0, n == 0 ? 1 : n);
+    return p;
+}
+
+char *arena_strdup(Arena *a, const char *s)
+{
+    size_t len = strlen(s) + 1;
+    char *p = (char *)arena_alloc(a, len);
+    if (p != NULL) memcpy(p, s, len);
+    return p;
+}
+
+ArenaMark arena_mark(Arena *a)
+{
+    ArenaMark m;
+    m.block = a->cur;
+    m.off = a->off;
+    m.live = a->live;
+    return m;
+}
+
+void arena_rewind(Arena *a, ArenaMark m)
+{
+    ArenaBlock *first = m.block->next;         /* 标记块之后到当前块的整段（当前块恒为链尾） */
+    ArenaBlock *p;
+    size_t n = 0;
+    if (first != NULL) {
+        for (p = first; p != NULL; p = p->next) n++;
+        if (a->spare == NULL) a->spare = first;
+        else {
+            for (p = a->spare; p->next != NULL; p = p->next) { }   /* 接到复用链尾，保持分配序 */
+            p->next = first;
+        }
+        m.block->next = NULL;
+        a->nspare += n;
+        a->nblocks -= n;
+    }
+    a->cur = m.block;
+    a->off = m.off;
+    a->live = m.live;
+}
+
+void arena_reset(Arena *a)
+{
+    ArenaMark m;
+    if (a->chain == NULL) return;
+    m.block = a->chain;
+    m.off = 0;
+    m.live = 0;
+    arena_rewind(a, m);
+}
+
+void arena_compact(Arena *a, size_t keep)
+{
+    ArenaBlock **pp = &a->spare;
+    size_t total = 0;
+    while (*pp != NULL) {
+        ArenaBlock *b;
+        total += (*pp)->size;
+        if (total > keep) {                    /* 从这块起（含）全部释放 */
+            b = *pp;
+            *pp = NULL;
+            while (b != NULL) {
+                ArenaBlock *next = b->next;
+                a->held -= b->size;
+                a->nspare--;
+                free(b);
+                b = next;
+            }
+            return;
+        }
+        pp = &(*pp)->next;
+    }
+}
+
+void arena_destroy(Arena *a)
+{
+    ArenaBlock *b = a->chain;
+    ArenaBlock *next;
+    while (b != NULL) {
+        next = b->next;
+        free(b);
+        b = next;
+    }
+    b = a->spare;
+    while (b != NULL) {
+        next = b->next;
+        free(b);
+        b = next;
+    }
+    memset(a, 0, sizeof *a);
+}
+
+int arena_check(const Arena *a)
+{
+    const ArenaBlock *p;
+    size_t n = 0, held = 0, bad = 0;
+    int seen_cur = 0;
+    size_t fuel = a->nblocks + a->nspare + 2;     /* 步数上限：链上有环即判坏，不空转 */
+    if (a->chain == NULL || a->cur == NULL) {     /* 只有「全零」这一种无块状态是合法的 */
+        return (a->chain == NULL && a->cur == NULL && a->off == 0 && a->live == 0) ? 0 : 1;
+    }
+    for (p = a->chain; p != NULL; p = p->next) {  /* 走完整条链：容量与计数按全链核 */
+        n++;
+        held += p->size;
+        if (p == a->cur) seen_cur = 1;
+        if (fuel-- == 0) return 64;
+    }
+    if (!seen_cur || a->cur->next != NULL) bad |= 1;      /* cur 在链上且是链尾 */
+    if (n != a->nblocks) bad |= 2;
+    if (a->off > a->cur->size) bad |= 16;
+    if (a->live > held) bad |= 32;                        /* 存活字节不超过链上容量 */
+    n = 0;
+    for (p = a->spare; p != NULL; p = p->next) {
+        n++;
+        held += p->size;
+        if (fuel-- == 0) return 64;
+    }
+    if (n != a->nspare) bad |= 4;
+    if (held != a->held) bad |= 8;
+    return (int)bad;
+}
+
+/* ---------------------------------------------------------------- 双池 */
+void arena_set_init(ArenaSet *s, size_t retain)
+{
+    arena_init(&s->persistent, 0);
+    arena_init(&s->scoped, 0);
+    s->retain = retain;
+}
+
+void *arena_palloc(ArenaSet *s, size_t n)
+{
+    return arena_alloc(&s->persistent, n);
+}
+
+void *arena_palloc_zero(ArenaSet *s, size_t n)
+{
+    return arena_alloc_zero(&s->persistent, n);
+}
+
+void *arena_salloc(ArenaSet *s, size_t n)
+{
+    return arena_alloc(&s->scoped, n);
+}
+
+size_t arena_fn_end(ArenaSet *s)
+{
+    size_t freed = s->scoped.live;
+    arena_reset(&s->scoped);
+    arena_compact(&s->scoped, s->retain);
+    return freed;
+}
+
+void arena_set_destroy(ArenaSet *s)
+{
+    arena_destroy(&s->persistent);
+    arena_destroy(&s->scoped);
+    s->retain = 0;
+}
