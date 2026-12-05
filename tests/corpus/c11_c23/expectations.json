@@ -185,6 +185,12 @@
       "exit": 0
     },
     {
+      "file": "33_bool.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
       "file": "90_reject_complex.c",
       "std": "c11",
       "kind": "reject",

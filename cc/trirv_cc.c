@@ -357,6 +357,7 @@ static int is_kw(const char*s){
         "typeof","typeof_unqual",   /* C11 / C23 */
         "__typeof","__typeof__",     /* GNU 拼写，等同 typeof */
         "restrict","__restrict","__restrict__",   /* C99 限定符及 GNU 拼写（at()/accept() 只认 KW/OP 词性） */
+        "bool","_Bool",                 /* C99 _Bool / C23 bool（2026-12-05：此前 bool 是预处理宏 → int，无 0/1 归一）*/
         "_Noreturn","__noreturn__",                /* C11 */
         "_Atomic",                                 /* C11：见 parse_type（诚实拒绝） */
         "constexpr",                 /* C23（auto 已在表内作存储类）*/
@@ -1005,7 +1006,6 @@ static PMacro *pp_new_macro(const char *name, const char *body){
 static void pp_builtin(void){
     pp_new_macro("NULL","0");
     pp_new_macro("size_t","unsigned");
-    pp_new_macro("bool","int");
     pp_new_macro("true","1");
     pp_new_macro("false","0");
     pp_new_macro("__TRIRV__","1");
@@ -1909,6 +1909,12 @@ static char* parse_type(void){
         const char*kw=cur()->s; take();
         if(accept("_Complex")) snprintf(base,sizeof(base),"struct __trv_complex");
         else snprintf(base,sizeof(base),"%s",kw);
+    } else if(accept("bool")||accept("_Bool")){
+        /* _Bool / bool（C99/C23）：1-tryte 对象（与 tri-tcc 同 ABI：sizeof 1、数组步长 1），
+           存取即归一——赋值/初始化/传参/返回/转换一律落 0/1（见 store_mem 的 _Bool 分支、
+           N_RETURN、N_CAST）。规范串与 Type ADT 的 basic_name 一致。 */
+        while(accept_qual()){ }
+        snprintf(base,sizeof(base),"_Bool");
     } else if(accept("int")){
         while(accept_qual()){ }
         snprintf(base,sizeof(base),"int");
@@ -2031,7 +2037,26 @@ static Node* parse_primary(void){
         for(;;){
             int is_dflt=accept("default");
             char*aty=NULL;
-            if(!is_dflt){ aty=parse_type(); }
+            if(!is_dflt){
+                /* 关联类型名带限定符（const/volatile/restrict）：trirv_cc 不追踪限定符（const 在
+                   parse_type 里丢弃），带限定符的一支会与无限定的一支被当成同一类型、静默选错
+                   （`_Generic(p, const char *: 2, char *: 1)` 对 char *p 选了 2）。诚实拒绝。 */
+                int q=IPOS, dep=0, qhit=0;
+                for(;q<NTOK&&TOKS[q].kind!=TK_EOF;q++){
+                    const char*qt=TOKS[q].s;
+                    if(!qt) continue;
+                    if(!strcmp(qt,"(")||!strcmp(qt,"[")) dep++;
+                    else if(!strcmp(qt,")")||!strcmp(qt,"]")) dep--;
+                    else if(!strcmp(qt,":")&&dep<=0) break;
+                    else if(!strcmp(qt,"const")||!strcmp(qt,"volatile")||!strcmp(qt,"restrict")
+                            ||!strcmp(qt,"__restrict")||!strcmp(qt,"__restrict__")) qhit=1;
+                }
+                if(qhit){
+                    fprintf(stderr,"L%d: UNSUPPORTED: _Generic 关联类型带限定符——trirv_cc 不追踪 const/volatile"
+                                    "（请改用无限定的关联类型）\n",ln); exit(2);
+                }
+                aty=parse_type();
+            }
             expect(":");
             /* 延迟解析：只有匹配支才解析（非匹配支仍需 token 配平跳过） */
             int start=IPOS, depth=0;
@@ -2298,7 +2323,9 @@ static int const_eval(Node*n, tri_wide*out){
         else return 0;
         return 1;
     }
-    case N_CAST: return const_eval(n->e,out);           /* 整型 cast：值透传（子集）*/
+    case N_CAST: { int ok=const_eval(n->e,out);        /* 整型 cast：值透传（子集）*/
+                   if(ok&&n->s&&!strcmp(n->s,"_Bool")) *out=(*out!=0);   /* (_Bool)v = v != 0 */
+                   return ok; }
     case N_VAR: {
         /* 命名常量（2026-12-05）：C23 constexpr 对象、枚举常量。此前两者在
            _Static_assert / _Alignas / 数组维度等常量表达式里都"不是常量"。 */
@@ -2390,7 +2417,7 @@ static Node* parse_unary(void){
         take();
         static const char*tykw[]={"int","char","void","unsigned","signed",
                                   "struct","union","const","va_list","__tint2","__tint","__tbool",
-                                  "long","short","bool","enum","_Complex","double","float",
+                                  "long","short","bool","_Bool","enum","_Complex","double","float",
                                   "typeof","typeof_unqual","__typeof","__typeof__",
                                   "_Alignas","constexpr","_Thread_local","_BitInt",NULL};   /* 2026-12-05：C11/C23 */
         Node*out=nnew(N_SIZEOF);
@@ -3169,6 +3196,7 @@ static int is_decl_start(void){
         static const char*dt[]={"int","char","void","unsigned","signed","struct","union","va_list","const","extern","__tint2","__tint","__tbool",
             "static","inline","register","long","short","enum","__attribute__","volatile","_Complex","double","float",
             "typedef",                     /* 块作用域 typedef（2026-12-05） */
+            "bool","_Bool",               /* C99 _Bool / C23 bool：此前 bool 是宏，走不到这里 */
             "typeof","typeof_unqual",       /* C11 / C23（2026-12-05）*/
             "__typeof","__typeof__",         /* GNU 拼写 */
             "_Noreturn","_Atomic",           /* C11 */
@@ -3473,9 +3501,10 @@ static int is_array(const char *ty);
 static char *array_elem(const char *ty);
 static int natural_gcd(int a,int b){ int g=a>0?a:1, h=b; while(h){ int r=g%h; g=h; h=r; } return g; }
 static int natural_lcm(int a,int b){ return a/natural_gcd(a,b)*b; }
+static int is_bool_ty(const char*ty){ return ty&&!strcmp(ty,"_Bool"); }   /* C99 _Bool / C23 bool：1-tryte，存取即归一 */
 static int ty_natural(const char*ty){
     if(!ty||!*ty) return 9;
-    if(is_char_ty(ty)||!strcmp(ty,"__tbool")) return 1;
+    if(is_char_ty(ty)||!strcmp(ty,"__tbool")||is_bool_ty(ty)) return 1;
     if(!strcmp(ty,"__tint2")) return 4;
     if(is_ptr(ty)) return 9;
     if(is_array(ty)){ char*el=array_elem(ty); int a=ty_natural(el); return a>0?a:9; }
@@ -3545,6 +3574,7 @@ static int ty_align_of(const char *ty){
         if(adt && type_align(adt)>0) return (int)type_align(adt);
     }
     if(is_char_ty(ty)) return 1;
+    if(is_bool_ty(ty)) return 1;
     if(!strcmp(ty,"__tint2")) return 4;
     if(!strcmp(ty,"__tbool")) return 1;
     return 9;
@@ -3950,6 +3980,7 @@ static tri_wide ty_bytes_w(const char*ty,int*ok){
        避免长字符串/堆压力下把 char 误解析成 int。 */
     if(is_ptr(ty)) return 9;
     if(is_char_ty(ty)) return 1;
+    if(is_bool_ty(ty)) return 1;
     if(!strcmp(ty,"__tint2")) return 4;
     if(!strcmp(ty,"__tbool")) return 1;
     if(!strcmp(ty,"__tint")) return 9;
@@ -3970,6 +4001,7 @@ static tri_wide ty_bytes_w(const char*ty,int*ok){
         return n*es;
     }
     if(is_char_ty(ty)) return 1;
+    if(is_bool_ty(ty)) return 1;
     if(!strcmp(ty,"__tint2")) return 4;    /* __tint2 = 4 tryte（C2 方案 A） */
     if(!strcmp(ty,"__tbool")) return 1;    /* __tbool = 1 tryte（批B） */
     /* __tint = 9 tryte（默认分支同 int） */
@@ -4547,6 +4579,10 @@ static int init_list_expand(const char*ty,int off,Node*list){
 
 /* 0.1.16：聚合初始化递归编码（数组/结构体/嵌套花括号）。
  * 字符串地址在本函数调用前已分配（main 中 strings_walk -> gen_glob_data）。 */
+/* 标量叶子编码：_Bool 的静态初值归一到 0/1（`_Bool g = 5;` → 1） */
+static void enc_scalar(const char*ty,tri_wide v,unsigned char*d,int size){
+    enc_word(is_bool_ty(ty)?(v!=0):v,d,size<9?size:9);
+}
 static void init_encode(const char*ty,Node*init,unsigned char*d,int size,
                         int *strinit,char **addrsym){
     if(!init) return;
@@ -4586,12 +4622,12 @@ static void init_encode(const char*ty,Node*init,unsigned char*d,int size,
           }
           enc_word(bitint_raw_const(cv,bw),d,size<9?size:9); return;
       } }
-    if(init->k==N_NUM){ enc_word(init->numw,d,size<9?size:9); return; }
+    if(init->k==N_NUM){ enc_scalar(ty,init->numw,d,size); return; }
     if(init->k==N_UN&&!strcmp(init->s,"-")&&init->e->k==N_NUM){
-        enc_word(-init->e->numw,d,size<9?size:9); return;
+        enc_scalar(ty,-init->e->numw,d,size); return;
     }
     if(init->k==N_VAR){ tri_wide cv;
-        if(named_const(init->s,&cv)){ enc_word(cv,d,size<9?size:9); return; } }
+        if(named_const(init->s,&cv)){ enc_scalar(ty,cv,d,size); return; } }
     if(init->k==N_VAR || (init->k==N_UN&&!strcmp(init->s,"&")&&init->e->k==N_VAR)){
         Node*v = init->k==N_VAR ? init : init->e;
         if(is_known_fn(v->s)) s_fail(v,"函数地址作数据初值暂不支持");
@@ -4617,7 +4653,7 @@ static void init_encode(const char*ty,Node*init,unsigned char*d,int size,
         if(s_static(init,&sv)){
             tri_wide a=sv.v;
             if(sv.sym) a+=sv.sym->addr;           /* 地址常量：此时地址已分配 */
-            enc_word(a,d,size<9?size:9);
+            enc_scalar(ty,a,d,size);
             if(sv.sym) reloc_add(sv.sym->name,-1,sv.v,d);
             else if(SVAL_STRSYM>=0) reloc_add(NULL,SVAL_STRSYM,sv.v-SVAL_STRADDR,d);
             SVAL_STRSYM=-1;
@@ -5445,6 +5481,7 @@ static int A0_DIRECT;                             /* 调用结果就要留在 a0
  * 返回结构体多大；以及本帧里 sret 调用点缓冲区的基址。 */
 static int FUNC_SRET, FUNC_SRET_LOC, FUNC_RET_BYTES, SRET_BASE;
 static int FUNC_RET_BITW, FUNC_RET_BITS;      /* 当前函数返回类型是 _BitInt(N) 时的宽度/符号性 */
+static int FUNC_RET_BOOL;                     /* 当前函数返回类型是 _Bool：return 的值归一到 0/1 */
 
 /* 函数级大常量缓存
  * ----------------
@@ -5923,6 +5960,14 @@ static Type*bitint_result_t(Type*a,Type*b){
 static void bitint_canon_t(Type *ty,int d){
     if(ty&&type_kind(ty)==TY_BITINT) bitint_canon(d,type_bit_width(ty),ty->bit_signed);
 }
+/* `_Bool` 左值的赋值 / 前置自增，其表达式值 = 归一后的对象值（C 6.5.16p3：赋值的值是
+ * 左值在赋值后的值）。v 可能是常驻寄存器（右侧是寄存器变量）——不能就地改，先拷进临时。 */
+static int bool_canon_value(Type *ty,int v){
+    if(!ty||type_kind(ty)!=TY_BOOL) return v;
+    if(!in_tpool(v)){ int c=tacq(); emitf("ADDI %s, %s, 0",regname(c),regname(v)); v=c; }
+    emitf("SLTU %s, zero, %s",regname(v),regname(v));
+    return v;
+}
 static void load_mem(int dst,int base,int off,const char*ty){
     chk_off(off);
     { int bw,bs;
@@ -5931,9 +5976,11 @@ static void load_mem(int dst,int base,int off,const char*ty){
           if(bs) bitint_sign_extend(dst,bw);
           return;
       } }
+    if(is_bool_ty(ty))                                        /* _Bool：对象里只会是 0/1 */
+        emitf("LBU %s, %d(%s)",regname(dst),off,regname(base));
     /* 载入按符号性选指令：signed char 用 LB（符号扩展），其余 char 用 LBU（零扩展）。
      * 与 RISC-V 语义一致——LB/LH 符号扩展、LBU/LHU 零扩展。 */
-    if(is_char_ty(ty))
+    else if(is_char_ty(ty))
         emitf("%s %s, %d(%s)", char_signed(ty)?"LB":"LBU", regname(dst),off,regname(base));
     else if(!strcmp(ty,"__tint2"))
         emitf("LW4 %s, %d(%s)",regname(dst),off,regname(base));   /* sx20 符号扩展 */
@@ -5953,7 +6000,15 @@ static void store_mem(int src,int base,int off,const char*ty){
           emitf("SW %s, %d(%s)",regname(r),off,regname(base));
           TDN=save; return;
       } }
-    if(is_char_ty(ty)) emitf("SB %s, %d(%s)",regname(src),off,regname(base));
+    if(is_bool_ty(ty)){                                       /* _Bool：归一到 0/1 再存——在临时寄存器里
+                                                                  做，不改写调用方的寄存器（`int x = (b = 5);`
+                                                                  的表达式值另由 bool_canon_value 归一） */
+        int save=TDN; int r=tacq();
+        emitf("SLTU %s, zero, %s",regname(r),regname(src));
+        emitf("SB %s, %d(%s)",regname(r),off,regname(base));
+        TDN=save; return;
+    }
+    else if(is_char_ty(ty)) emitf("SB %s, %d(%s)",regname(src),off,regname(base));
     else if(!strcmp(ty,"__tint2"))
         emitf("SW4 %s, %d(%s)",regname(src),off,regname(base));   /* mod 3^20 截断 */
     else if(!strcmp(ty,"__tbool"))
@@ -5968,7 +6023,9 @@ static void load_mem_t(int dst,int base,int off,Type *ty){
         if(ty->bit_signed) bitint_sign_extend(dst,ty->bit_width);
         return;
     }
-    if(k==TY_SCHAR || k==TY_TBOOL)
+    if(k==TY_BOOL)                                            /* _Bool：对象里只会是 0/1 */
+        emitf("LBU %s, %d(%s)",regname(dst),off,regname(base));
+    else if(k==TY_SCHAR || k==TY_TBOOL)
         emitf("LB %s, %d(%s)",regname(dst),off,regname(base));
     else if(k==TY_CHAR || k==TY_UCHAR)
         emitf("LBU %s, %d(%s)",regname(dst),off,regname(base));
@@ -5985,6 +6042,12 @@ static void store_mem_t(int src,int base,int off,Type *ty){
         emitf("ADDI %s, %s, 0",regname(r),regname(src));
         bitint_to_raw(r,ty->bit_width);
         emitf("SW %s, %d(%s)",regname(r),off,regname(base));
+        TDN=save; return;
+    }
+    if(k==TY_BOOL){                                           /* _Bool：归一到 0/1 再存 */
+        int save=TDN; int r=tacq();
+        emitf("SLTU %s, zero, %s",regname(r),regname(src));
+        emitf("SB %s, %d(%s)",regname(r),off,regname(base));
         TDN=save; return;
     }
     if(k==TY_CHAR || k==TY_SCHAR || k==TY_UCHAR || k==TY_TBOOL)
@@ -6644,6 +6707,7 @@ static int eval_r(Node*n){
             if(!in_tpool(v)){ int c=tacq(); emitf("ADDI %s, %s, 0",regname(c),regname(v)); v=c; }
             bitint_canon_t(lvty,v);
         }
+        v=bool_canon_value(lvty,v);
         return v;
     }
     case N_POSTINC: {
@@ -6720,12 +6784,12 @@ static int eval_r(Node*n){
                 int step=is_ptr(gg->ty)?d*ty_bytes(pointee(gg->ty)):d;
                 load_glob(r,gg);
                 emitf("ADDI %s, %s, %d",regname(r),regname(r),step);
-                store_glob(r,gg); if(gg->adt) bitint_canon_t(gg->adt,r); return r;
+                store_glob(r,gg); if(gg->adt) bitint_canon_t(gg->adt,r); r=bool_canon_value(gg->adt,r); return r;
             } else if(l->is_static){
                 int step=is_ptr(l->ty)?d*ty_bytes(pointee(l->ty)):d;
                 load_glob(r,l->g);
                 emitf("ADDI %s, %s, %d",regname(r),regname(r),step);
-                store_glob(r,l->g); if(l->adt) bitint_canon_t(l->adt,r); return r;
+                store_glob(r,l->g); if(l->adt) bitint_canon_t(l->adt,r); r=bool_canon_value(l->adt,r); return r;
             } else if(!l->spilled){
                 int step=is_ptr(l->ty)?d*ty_bytes(pointee(l->ty)):d;
                 emitf("ADDI %s, %s, %d",regname(l->reg),regname(l->reg),step);
@@ -6737,7 +6801,7 @@ static int eval_r(Node*n){
                 store_off(r,8,l->off,l->ty);
             }
             if(l->adt) bitint_canon_t(l->adt,r);
-            return r;
+            return bool_canon_value(l->adt,r);
         }
         Type *ty=expr_type_adt(lv);
         int step=d;
@@ -6752,7 +6816,7 @@ static int eval_r(Node*n){
         emitf("ADDI %s, %s, %d",regname(r),regname(r),step);
         if(ty) store_mem_t(r,pa,0,ty); else store_mem(r,pa,0,"int");
         if(ty) bitint_canon_t(ty,r);
-        return r;
+        return bool_canon_value(ty,r);
     }
     case N_DEREF: {
         Type *bt=expr_type_adt(n->e);
@@ -6983,6 +7047,11 @@ static int eval_r(Node*n){
                （return 语境常量直落 a0=x10、d=tacq=x5，REM x5,x5 读垃圾实证） */
             emitf("REM %s, %s, %s",regname(d),regname(v),regname(SCRATCH));
             return d;
+        }
+        if(n->s && !strcmp(n->s,"_Bool") && !strchr(n->s,'*')){
+            /* (_Bool)v = v != 0（C 6.3.1.2）：一条 SLTU */
+            int v=eval(n->e);
+            return bool_canon_value(type_basic(TYPE_CTX,TY_BOOL),v);
         }
         if(n->s && !strcmp(n->s,"__tbool") && !strchr(n->s,'*')){
             int v=eval(n->e);
@@ -7468,10 +7537,13 @@ static void gen_stmt_r(Node*n){
                   && strcmp(n->expr->s,"__builtin_tri_lit")!=0){    /* return f(...)：结果直接留在 a0。
                        __builtin_tri_lit 结果在临时寄存器（gen 期直发，非 a0 ABI），
                        走下方通用拷贝路径——结构性误判实证：return 直返 0。 */
-            A0_DIRECT=1; eval(n->expr); A0_DIRECT=0;
+            /* 返回类型是 _Bool：结果不能直接留在 a0——取通用拷贝路径做归一 */
+            A0_DIRECT=!FUNC_RET_BOOL; eval(n->expr); A0_DIRECT=0;
         } else if(n->expr){ int r=eval(n->expr);
             /* 返回类型是 _BitInt(N)：`return 9;`（_BitInt(4)）交给调用方的必须是 −7 */
             if(FUNC_RET_BITW) bitint_canon(r,FUNC_RET_BITW,FUNC_RET_BITS);
+            /* 返回类型是 _Bool：`return 5;` 交给调用方的必须是 1（转换在被调方做） */
+            if(FUNC_RET_BOOL) r=bool_canon_value(type_basic(TYPE_CTX,TY_BOOL),r);
             if(r!=10) emitf("ADDI a0, %s, 0",regname(r)); }
         else emitf("ADDI a0, zero, 0");
         TDN=0;
@@ -7549,7 +7621,7 @@ static void collect_decls(Node*n,int scope){
              * 会原样返回 200 而不是 -43。 */
             v->spilled = v->is_vla || isarr || struct_find(v->ty)!=NULL
                        || is_bitint_ty(v->ty)          /* _BitInt：存取即回绕，必须经类型化存取 */
-                       || !strcmp(v->ty,"va_list") || is_char_ty(v->ty)
+                       || !strcmp(v->ty,"va_list") || is_char_ty(v->ty) || is_bool_ty(v->ty)
                        || type_is_volatile(v->adt);   /* volatile 对象每次访问都落内存槽 */
         }
         /* 初始化式里可能取址/调用，需要继续扫描（&x 必须把 x 赶到栈上） */
@@ -7705,6 +7777,7 @@ static void gen_func(Node*f){
     FUNC_RET_BYTES = FUNC_SRET ? ty_bytes(f->fx->rettype) : 0;
     FUNC_RET_BITW = 0; FUNC_RET_BITS = 0;
     if(f->fx->rettype) (void)bitint_of(f->fx->rettype,&FUNC_RET_BITW,&FUNC_RET_BITS);
+    FUNC_RET_BOOL = f->fx->rettype&&is_bool_ty(f->fx->rettype);
     int abase = FUNC_SRET?1:0;
     pp_set(!anycall&&!f->fx->variadic, f->fx->nparams);   /* 必须在寄存器分配之前定池 */
     for(int i=0;i<f->fx->nparams;i++){
@@ -7715,13 +7788,13 @@ static void gen_func(Node*f){
         /* 形参同理：char 类形参必须在入口按 tryte 归一化，故落栈后用 LB/LBU 读回。
          * struct 形参按值传：入口从 aN（= 源地址）逐字拷进本地副本，之后它就是
          * 一个普通结构体局部变量 —— 修改与调用方完全隔离。 */
-        v->spilled = isarr || is_char_ty(v->ty) || is_bitint_ty(v->ty) || struct_find(v->ty)!=NULL
+        v->spilled = isarr || is_char_ty(v->ty) || is_bool_ty(v->ty) || is_bitint_ty(v->ty) || struct_find(v->ty)!=NULL
                      || !strcmp(v->ty,"__tint2") || !strcmp(v->ty,"__tbool")
                      || !strcmp(v->ty,"va_list")    /* va_arg 需取 ap 的地址：必须落槽 */
                      || type_is_volatile(v->adt);
         /* 叶子函数没有调用会踩 a0-a7，形参可以直接留在它到达时的寄存器里，
            省掉 `ADDI sN, aM, 0` 这次搬运。池从 a_nparams 起，不会与它们冲突。 */
-        if(!anycall&&!isarr&&!is_char_ty(v->ty)&&!struct_find(v->ty)&&!type_is_volatile(v->adt)&&i<8-abase){
+        if(!anycall&&!isarr&&!is_char_ty(v->ty)&&!is_bool_ty(v->ty)&&!struct_find(v->ty)&&!type_is_volatile(v->adt)&&i<8-abase){
             v->reg=10+abase+i; reg_take(v->reg);
         }
     }
@@ -7874,7 +7947,7 @@ static void gen_func(Node*f){
              * 后续 LB/LBU 读回时符号性才与 C 一致；__tint2 形参同理——
              * SW4 把入参截/符号化到 20-trit（实参寄存器传的是全宽词，
              * 不截则 callee 读到未窄化值）。 */
-            if(is_char_ty(v->ty) || !strcmp(v->ty,"__tint2") || !strcmp(v->ty,"__tbool") || is_bitint_ty(v->ty)){
+            if(is_char_ty(v->ty) || is_bool_ty(v->ty) || !strcmp(v->ty,"__tint2") || !strcmp(v->ty,"__tbool") || is_bitint_ty(v->ty)){
                 int r=tacq(); emitf("ADDI %s, a%d, 0",regname(r),i+abase);
                 store_off(r,8,v->off,v->ty); TDN=0;
             } else { store_off(10+i+abase, 8, v->off, v->ty); }

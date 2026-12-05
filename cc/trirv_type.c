@@ -1220,6 +1220,7 @@ static Type *type_from_string_body(TypeCtx *ctx, const char *raw,
     else if (!strcmp(s, "__tint")) t = type_basic(ctx, TY_TINT);
     else if (!strcmp(s, "__tint2")) t = type_basic(ctx, TY_TINT2);
     else if (!strcmp(s, "__tbool")) t = type_basic(ctx, TY_TBOOL);
+    else if (!strcmp(s, "_Bool")) t = type_basic(ctx, TY_BOOL);   /* C99 _Bool / C23 bool（trirv_cc 规范串） */
     else t = NULL;
     return t;
 }

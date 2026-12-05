@@ -105,6 +105,12 @@ PROBES = [
      "struct S{char m[4]; int n;};\n"
      "int main(void){ int a[2][2]={{1,2},3}; struct Q q={1,2,3}; struct S s={\"AB\",7};\n"
      "  return a[0][0]+a[0][1]+a[1][0] + q.p.x+q.p.y+q.z + s.m[0]+s.m[1] + s.n; }", 150),
+    ("bool_norm",
+     # _Bool/bool 归一化的 guest 列（2026-12-05，ADR-45 v2 前置）：trirv_cc 此前把 bool 当成宏 → int，
+     # 也不认 _Bool。b=5→1（×100）、c=7→1（×10）、f(5)→1、a[1]=5→1（比较为假 +0）→ 111。
+     "bool f(int v){ return v; }\n"
+     "int main(void){ bool b = 5; bool c = 0; c = 7; _Bool a[3] = {0,5,1};\n"
+     "  return b*100 + c*10 + f(5) + (a[1] != 1); }", 111),
 ]
 
 PINC = ["-I", "cpp/c/port"]        # 电池用例的 #include <stdarg.h>
