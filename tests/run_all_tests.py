@@ -267,7 +267,7 @@ SUITES = [
     ("trirv_selfhost_l2_tcc.py",  "L1′ tri-tcc 第二列 77+53+ABI", True, None),
     ("trirv_selfhost_l3.py",      "L3 自编译 + stage2 固定点",   True, None),
     ("trirv_selfhost_heap.py",    "自举堆峰值测量（插桩自编译 ~150s）", True, None),
-    ("trirv_cc_pp.py", "trirv_cc 预处理契约 57 项（宏 # 字符串化 / ## 粘接 16 项、注释先于宏处理删除 10 项、空实参与连带再扫描 3 项）",  False, None),
+    ("trirv_cc_pp.py", "trirv_cc 预处理契约 72 项（宏 # 字符串化 / ## 粘接 16 项、注释先于宏处理删除 10 项、空实参与连带再扫描 3 项、宏调用跨行 15 项）",  False, None),
     ("trirv_cc_scope.py", "trirv_cc 块作用域契约 14 项", False, None),
     ("trirv_cc_type_unit.py", "Type ADT 单元三列同源——宿主严格 + ASan / trirv_cc / tri-tcc（456 项）", False, None),
     ("trirv_type_coverage.py", "trirv_type 覆盖率门禁——行 ≥90% / 分支 ≥80% 实测（M1 退出闸门）", False, None),

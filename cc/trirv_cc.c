@@ -1014,6 +1014,31 @@ static void pp_strip_comments(char *s){
         if(c=='"'||c=='\'') q=c;
     }
 }
+/* 读一个逻辑行（续行：反斜杠 + 换行合并）到 *line（容量 *lcap，不够就倍增）；返回消耗的物理行数。 */
+static int pp_read_line(const char **pp, char **line, int *lcap){
+    const char *p=*pp; int ln=0, phys=1;
+    while(*p && *p!='\n'){
+        if(*p=='\\' && p[1]=='\n'){ p+=2; phys++; continue; }
+        if(ln+1>=*lcap){ *lcap*=2; *line=realloc(*line,(size_t)*lcap); }
+        (*line)[ln++]=*p++;
+    }
+    if(*p=='\n') p++;
+    (*line)[ln]=0;
+    *pp=p;
+    return phys;
+}
+/* 行内字符串/字符字面量之外的括号差（左 − 右）。 */
+static int pp_paren_delta(const char *s){
+    int d=0; char q=0;
+    for(; *s; s++){
+        char c=*s;
+        if(q){ if(c=='\\'&&s[1]) s++; else if(c==q) q=0; continue; }
+        if(c=='"'||c=='\'') q=c;
+        else if(c=='(') d++;
+        else if(c==')') d--;
+    }
+    return d;
+}
 static void pp_process(char *src, const char *dir, int depth){
     PCond st[64]; int sp=0;
     PP_DIR=dir;
@@ -1023,14 +1048,7 @@ static void pp_process(char *src, const char *dir, int depth){
     char *line=malloc(8192); int ln=0; int lcap=8192;
     while(*p||ln){
         /* 逻辑行（续行 \\ + \n 合并） */
-        ln=0; int phys=1;
-        while(*p && *p!='\n'){
-            if(*p=='\\' && p[1]=='\n'){ p+=2; phys++; continue; }
-            if(ln+1>=lcap){ lcap*=2; line=realloc(line,(size_t)lcap); }
-            line[ln++]=*p++;
-        }
-        if(*p=='\n') p++;
-        line[ln]=0;
+        int phys=pp_read_line(&p,&line,&lcap); ln=(int)strlen(line);
         PP_LINE+=phys;
         if(getenv("PP_TRACE")) fprintf(stderr,"[ppt] %d %.*s\n",PP_N,ln<50?ln:50,line);
         const char *q=line; while(*q==' '||*q=='\t')q++;
@@ -1204,10 +1222,36 @@ static void pp_process(char *src, const char *dir, int depth){
             if(!*p && !ln) break;
             continue;
         }
+        /* 函数式宏调用可以跨行（C11 6.10.3.1：调用的实参由其后的预处理记号组成）。两种情形把后续逻辑行
+         * 接上（以空格相连）：本行在字符串/字符字面量之外左括号多于右括号——接到配平为止；本行末尾是
+         * 函数式宏名——下一行以 `(` 开头才接（`SQ` 换行 `(8)`）。遇到指令行即停（实参里夹指令行的写法
+         * 仍不支持——调用不配平、不展开，照旧响亮失败）。
+         * 此前按逻辑行孤立展开：`F(1,` 换行 `2)` 里的 F 不展开，被当成函数指针，到链接期才报
+         * undefined reference。接进来的物理行在行尾补回等量换行，其后的诊断行号不变。 */
+        int extra=0;
+        if(active&&*q!='#'){
+            int open=pp_paren_delta(line);
+            for(;;){
+                if(open<=0&&!pp_tail_funclike(line,ln)) break;
+                if(!*p) break;
+                int c2=8192; char *l2=malloc((size_t)c2);
+                if(!l2){ fprintf(stderr,"oom\n"); exit(1); }
+                const char *p2=p; int ph2=pp_read_line(&p2,&l2,&c2);
+                const char *q2=l2; while(*q2==' '||*q2=='\t')q2++;
+                if(*q2=='#'||(open<=0&&*q2!='(')){ free(l2); break; }
+                p=p2; PP_LINE+=ph2; extra+=ph2;
+                open+=pp_paren_delta(l2);
+                int need=ln+1+(int)strlen(l2)+1;
+                while(need>lcap){ lcap*=2; line=realloc(line,(size_t)lcap); }
+                line[ln++]=' '; strcpy(line+ln,l2); ln=(int)strlen(line);
+                free(l2);
+            }
+        }
         if(active){
             pp_expand(line,0,&PP_OUT,&PP_N,&PP_CAP);
         }
         pp_putc(&PP_OUT,&PP_N,&PP_CAP,'\n');
+        while(extra>0){ pp_putc(&PP_OUT,&PP_N,&PP_CAP,'\n'); extra--; }
         if(!*p&&!ln) break;
     }
     free(line);

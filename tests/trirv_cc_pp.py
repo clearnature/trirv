@@ -234,6 +234,39 @@ def main():
          "int main(void){\n/* a\n   b\n   c */\nint x = 11; return x; }\n", 11, []),
         ("escaped_backslash_then_comment",
          "int main(void){ const char *s = \"a\\\\\"; /* c */ return s[1] == 92 ? 14 : 1; }\n", 14, []),
+        # ---- 函数式宏调用跨行（2026-12-06，M2-2/S1b；ADR-46 在册的「宏实参不能跨行」）----
+        # C11 6.10.3.1：调用的实参由其后的预处理记号组成，可以跨行。预处理器按逻辑行展开，此前调用不配平
+        # 时整个不展开——`F(1,` 换行 `2)` 里的 F 被当成函数指针，到链接期才报 undefined reference。
+        ("invoke_args_split_lines",
+         "#define F(a,b) (a) + (b)\nint main(void){ return F(1,\n 2); }\n", 3, []),
+        ("invoke_stringize_split_lines",
+         "#define S(x) #x\n" + STREQ +
+         "int main(void){\n  if (!streq(S(a\n b), \"a b\")) return 1;\n  return 0; }\n", 0, []),
+        ("invoke_name_and_paren_split_lines",
+         "#define SQ(x) ((x)*(x))\nint main(void){ return SQ\n(8); }\n", 64, []),
+        ("invoke_many_lines_nested",
+         "#define MAX2(a,b) ((a) > (b) ? (a) : (b))\n#define G(x) ((x) + 1)\n"
+         "int main(void){\n  int m = MAX2(\n     G(\n       2),\n     G(\n       1));\n  return m;\n}\n", 3, []),
+        ("invoke_in_stmt_lines",
+         "#define SWAP(a,b) do { int t = a; a = b; b = t; } while (0)\n"
+         "int main(void){\n  int x = 1, y = 2;\n  SWAP(x,\n       y);\n  return x * 10 + y;\n}\n", 21, []),
+        ("invoke_with_blank_line_inside",
+         "#define F(a,b) (a) + (b)\nint main(void){ return F(1,\n\n  2); }\n", 3, []),
+        ("invoke_with_block_comment_lines_inside",
+         "#define F(a,b) (a) + (b)\nint main(void){ return F(1, /* first\n still comment */ 2); }\n", 3, []),
+        ("invoke_continuation_inside",
+         "#define F(a,b) (a) + (b)\n#define K \\\n 5\nint main(void){ return F(K,\n K); }\n", 10, []),
+        ("invoke_twice_on_joined_lines",
+         "#define F(a,b) (a) * 10 + (b)\nint main(void){ return F(F(1,\n 2),\n F(3,\n 4)); }\n", 154, []),
+        # 对照：不涉及宏的跨行写法行为不变；实参里夹指令行（合法 C）仍是逐行处理。
+        ("ctrl_def_params_split_lines_no_macro",
+         "static int add(int a,\n               int b) { return a + b; }\nint main(void) { return add(40, 2); }\n", 42, []),
+        ("ctrl_call_split_no_macro",
+         "static int add(int a, int b){ return a + b; }\nint main(void){ return add(40,\n  2); }\n", 42, []),
+        ("ctrl_directive_inside_parens",
+         "int main(void){\n  int a = (1\n#if 1\n           + 2\n#endif\n           );\n  return a;\n}\n", 3, []),
+        ("ctrl_string_with_paren",
+         "int main(void){ const char *s = \"(\"; return s[0] == '(' ? 5 : 1; }\n", 5, []),
     ]
     ok = 0
     for name, src, want, extra in cases:
@@ -276,6 +309,17 @@ def main():
         ("diag_obj_paste_at_end",
          "#define BAD x ##\nint main(void){ int x = 1; return BAD; }\n",
          "'##' cannot appear at end of macro expansion"),
+        # 跨行调用之后的语法错误：行号是它所在的物理行（第 4 行；上面一条 #define 让其后的行号整体偏 −1，
+        # 这是指令行不出输出行的既有行为，单行调用对照里第 3 行的错同样报 L2）。接进来的行要在行尾补回
+        # 等量换行，否则跨行调用每多一行、后面的诊断行号就再偏一行。
+        ("diag_line_after_multiline_invoke",
+         "#define F(a,b) (a) + (b)\nint main(void){ int x = F(1,\n  2);\n return 1 +; }\n",
+         "L3: parse_primary"),
+        # 已知边界（宿主接受）：调用跨过一条指令行。指令行不能被接进调用——接行在指令行前停住，
+        # 调用不配平、不展开，仍是响亮失败。修掉这条的那天请把它翻成正例。
+        ("boundary_invoke_across_directive",
+         "#define F(a,b) (a) + (b)\nint main(void){ return F(1,\n#if 1\n 2\n#endif\n ); }\n",
+         "undefined reference to 'F'"),
     ]
     for name, src, *rest in rejects:
         needle = rest[0] if rest else None      # 可选：诊断里必须出现的原文
