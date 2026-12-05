@@ -267,6 +267,30 @@
 Step 5 = M4；Step 6 = M5。M6 是 ADR-44 之后的特性扩充阶段。**M3 与 M4 可并行**
 （两者只共同依赖 M2），这是整个计划里唯一的并行点。
 
+**M0 状态（2026-12-05，逐项对照交付物与退出闸门）**
+
+| 交付物 / 闸门 | 状态 | 落点 |
+|---|---|---|
+| ADR-44 落库 | ✔ | `558e926` |
+| 补登记 e2e 表缺的 13 条语料 | ✔ 130/130（77 正 + 53 反），期望值 clang++ oracle 现测 | `a714f29` |
+| `cc/bin/trirv_cc` 与源码哈希自动校验 | ✔ 内容绑定门禁（16 项），见 §4.3-1 | `da0f3c2` |
+| `Arena` 基础库（全局持久池 + 函数级临时池） | ✔ 三列编译 + 运行 + 宿主 ASan，单测 48 项，变异 8/8 拦截 | `346476b` |
+| 130 条 Golden 清单冻结 + 校验 130/130 | ✔ 冻结点 `449962d`（git worktree 内用当时的 tricpp / trirv_cc / VM 生成）；回归门禁 `tests/trirv_routeb_golden.py` | `ecec8c2` |
+| 自举堆峰值测量方法 | ✔ 三探针测量套件 `tests/trirv_selfhost_heap.py`（base / parsed / compiled，容量从 VM 常量现读，慢套件）；**实测峰值 49,770,846 / 50,266,112 tryte = 99.0%，余量 495,266 tryte（1.0%），未达 80% 口径**——数值与分桶见 §九-5 | 本提交 |
+| `CompileCtx` 基础库 | **未做，归 M2**。它是 M2「消除 83 个全局 static」的载体，Arena 先行落地是它的地基 | — |
+| 外部语料受控固化（§4.3-2，c-testsuite 入库） | **未做，遗留项**。clean clone 的 `trirv_c99_corpus.py` 仍会 SKIP | — |
+
+**M0 的关闭口径（2026-12-05 用户裁定）**：以五项交付物为界——Golden 冻结与校验、内容绑定、
+Arena、e2e 补登记、堆峰值测量——M0-5 落库即关闭并转入 M1；CompileCtx 归 M2，外部语料固化留作
+遗留项。退出闸门三条现状：Golden 校验 130/130 ✔；`cc/bin/trirv_cc` 内容绑定校验通过 ✔；
+「基础库三列编译零警告 + 宿主 ASan」对 Arena 达标，对 CompileCtx 因未做而无从谈起。
+
+**M0-5 的结论比预期严重，直接约束 M1/M2（§九-5）**：峰值 99.0%、余量 1.0%。自编译的堆占用与
+编译器源码体积近似线性（多组源文件实测约 100 tryte / 字节），余量只够再净增约 5 KB 源码。M1 的
+「补单测、拉覆盖率」不增源码，不受影响；M1 的「扩充 `trirv_type`」「`TypeCtx` 接 Arena」，以及
+M2 把 Arena 并入自举单元（`trirv_arena.[ch]` 约 12.6 KB）都会越线。**在降峰值之前，编译器源码
+不能再净增。**
+
 ### 4.3 关键工程治理制度
 
 1. **制品一致性强制门禁**（修复 `cc/bin/trirv_cc` 漂移）——**已落地（2026-12-05，M0）**
@@ -380,7 +404,7 @@ Step 5 = M4；Step 6 = M5。M6 是 ADR-44 之后的特性扩充阶段。**M3 与
 | 2 | c-testsuite「195 PASS + 25 分类」 | ✔ 与 `tests/trirv_c99_corpus.py` 一致（共 220） | 保留，补总数 |
 | 3 | `trirv_type`「21 个未测函数」 | ✔ 精确 21 个：`type_align` `type_array_len` `type_bit_pos` `type_bit_size` `type_bit_width` `type_bitfield` `type_bitint` `type_compatible` `type_complex` `type_ctx_free` `type_field_offset` `type_func` `type_is_vla` `type_nparams` `type_param` `type_ret` `type_struct_same` `type_variadic` `free_type` `field_cmp` `qual_from_text` | 保留，补清单。**值得注意**：函数类型（`type_func/ret/param/nparams/variadic`）与兼容性判定（`type_compatible/struct_same`）在生产路径上从未被调用 |
 | 4 | C23「明确排除 VLA、位域与 `_Complex`」 | VLA 与 `_Complex` **是已支持**的 C99 子集特性（P3/P5 已落地）；位域按 ADR-43 拒绝 | 已按现状改写：排除项只剩位域；`_Atomic` 归属待决策 |
-| 5 | guest 堆峰值「< 80%，留足 > 12 MB 余量」 | guest 地址空间 64 MiB；12 MB ≈ 19%，与「<80%」自洽 | 保留；但「堆峰值」的测量方法目前**不存在**，M0 须先建测量 |
+| 5 | guest 堆峰值「< 80%，留足 > 12 MB 余量」 | **容量口径勘误**：guest 堆 = `[heap_base, mmap_ptr)` = `[1<<24, MEMSZ−1<<16)`，容量 **50,266,112 tryte**（此前引用的「67.0M」是最高的 brk 地址，不是容量；「56.6M」是解析完成那一点的 brk，不是峰值；12 MB ≈ 容量的 24%）。**实测（`tests/trirv_selfhost_heap.py`，2026-12-05，`37a16c5`）**：brk base 16,777,216 / parsed 57,151,162 / compiled 66,548,062 → 解析完成 40,373,946 tryte（80.3%），**峰值 49,770,846 tryte（99.0%），余量 495,266 tryte（1.0%）**。分桶（插桩 libc 副本，同日）：解析完成时活跃 29.7M tryte——约 5.7 万个中大对象（按结构体定义估算 AST `Node` ≈ 396 tryte/个，是主体）、约 10.9 万个小字符串、7.78K×576B（4.5M）、2.23K×1024B（2.3M）；活跃峰值 36.4M 出现在前端（解析完成前已达），brk 峰值比它多约 13.4M 的碎片 | 保留「< 80%」（目标 < 45%）为 **M2** 硬性验收；**当前未达标，余量只剩 1.0%**。对 M2 方案的两点含义（实测推论，待方案阶段复核）：① 活跃峰值在前端——**函数级回收（代码生成阶段）降不了峰值**，主体是 AST `Node`，瘦身才是主杠杆；② 碎片约 13M，词法器 token 数组的倍增 realloc 链是可见来源之一 |
 | 6 | 「三值逻辑 `1<<1=3`、`6^3=0`、`13&7=4`」 | ✔ 三条全部实测吻合；另补 8 条黄金例 | 已入 STD-TRV-ABI-01 |
 | 7 | 多核「8 核」 | 核数由启动参数 `-n` 决定（`hub.ncores = repeat`），非固定 8 | 改为「SMP，核数可配」 |
 | 8 | TF45「34+10+1」 | ✔（`trirv_float.h:14-15`） | 保留 |

@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""自举堆峰值测量（M0：蓝图 §九-5「堆峰值的测量方法目前不存在，M0 须先建测量」）。
+
+测什么：guest 里的编译器自编译一份 cc/trirv_cc.c，堆用到多高。三个探针：
+  base      main 开头的 brk(0)   = guest 堆起点（应等于 VM 的 heap_base）
+  parsed    解析完成、进入代码生成之前
+  compiled  TRV2 写出之后的 brk(0) = 峰值，成功编译的真实终点（main 末尾那条带「%d strings」的
+           compiled 打印属于 TRV1 回退分支，默认不走——探针挂在那里不会执行，实测踩过）。
+           guest libc 的 brk 只增不减：cc/trirv_libc.c 里 brk 只在 malloc 中查询/扩展，free
+           不把内存还给系统，所以终点的 brk 就是峰值。
+占用 = end − base；容量 = VM 的 mmap_ptr − heap_base，从 vm/trirv_vm.c 的常量现读。
+注意「67.0M」是最高的 brk 地址，不是容量——堆起点在 1<<24，容量是 50,266,112 tryte。
+
+怎么测：把编译器源码复制到 scratch，在三个位置各插一句打印（插桩不进仓库源码；guest 产物
+与真实 stage1 只差三条语句）；用宿主编译器把它编成 guest 产物，再让它在 VM 里编译真实的
+cc/trirv_cc.c；从 VM 输出读三行 TRVHEAP。
+
+余量闸门：蓝图 §九-5 的口径是堆峰值 < 80%。ENFORCE_BUDGET 现为 False——测量先行，
+Arena 接入 trirv_cc（M2）后置 True；分类逻辑由自证覆盖，不靠它现在会红。
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+import _bootstrap  # noqa: F401
+
+ROOT = _bootstrap._R
+SRC = os.path.join("cc", "trirv_cc.c")
+VM = os.path.join("vm", "bin", "trirv_vm")
+LIBS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),
+        ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
+STEPS = os.environ.get("TRV_L3_STAGE2_STEPS", "60000000000")
+ENFORCE_BUDGET = False
+BUDGET = 0.80
+DECL = "int brk(int addr);\n"
+MAIN_OPEN = "int main(int argc,char**argv){\n"
+PARSE_END_MARK = "    /* 能力闸门：未实现特性直接拒绝，交由统一后端回退到 Python 参考实现。\n"
+# 成功编译的真实终点：TRV2（默认格式）写出语句之后。main 末尾那条带「%d strings」的 compiled
+# 打印属于 TRV1 回退分支，默认不走——探针挂在那里不会执行（2026-12-05 实测踩过）。
+END_MARK = "        int rc=write_trv2(argv[2],prog,n);\n"
+
+
+def run(cmd, timeout=900):
+    return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
+                          errors="replace", timeout=timeout)
+
+
+def _c_int(expr):
+    """算 vm/trirv_vm.c 里的整数字面量表达式（只允许数字、括号、左移、减号）。"""
+    e = re.sub(r"(?<=\d)[uUlL]+\b", "", expr)
+    if not re.fullmatch(r"[0-9\s()<<-]+", e):
+        raise SystemExit("不认识的常量表达式: %r" % expr)
+    return eval(e, {"__builtins__": {}})          # noqa: S307——字符集已限定
+
+
+def vm_heap_constants():
+    src = open(os.path.join(ROOT, "vm", "trirv_vm.c"), encoding="utf-8", errors="replace").read()
+    memsz = _c_int(re.search(r"#define\s+MEMSZ\s+\(([^)]*)\)", src).group(1))
+    # 初始化语句（heap_base / mmap_ptr 另有运行期读写点，锚定到这一整句）
+    m = re.search(r"v->heap_base=([^;]+);v->brk_ptr=v->heap_base;v->mmap_ptr=([^;]+);", src)
+    if not m:
+        raise SystemExit("vm/trirv_vm.c 里没找到堆常量的初始化语句（锚点失效=测量失效）")
+    base = _c_int(m.group(1))
+    top = _c_int(m.group(2).replace("MEMSZ", str(memsz)))
+    return base, top
+
+
+def instrument(src_text):
+    """返回插桩后的源码；三个锚点各恰好命中一次，否则算失败（锚点失效=测量失效）。"""
+    s = src_text
+    for mark in (MAIN_OPEN, PARSE_END_MARK, END_MARK):
+        if s.count(mark) != 1:
+            raise SystemExit("插桩锚点失效：%r 命中 %d 处" % (mark.strip()[:48], s.count(mark)))
+    if DECL in s:
+        raise SystemExit("插桩锚点失效：源码里已有 brk 声明")
+    s = s.replace(MAIN_OPEN, DECL + MAIN_OPEN + '    fprintf(stderr,"TRVHEAP base %d\\n",brk(0));\n')
+    s = s.replace(PARSE_END_MARK, '    fprintf(stderr,"TRVHEAP parsed %d\\n",brk(0));\n' + PARSE_END_MARK)
+    s = s.replace(END_MARK, END_MARK + '        fprintf(stderr,"TRVHEAP compiled %d\\n",brk(0));\n')
+    return s
+
+
+def within_budget(usage, capacity, budget=BUDGET):
+    return 0 < usage < capacity * budget
+
+
+def main():
+    ok = bad = 0
+
+    def check(tag, cond, detail=""):
+        nonlocal ok, bad
+        if cond:
+            ok += 1
+            print("PASS %s" % tag)
+        else:
+            bad += 1
+            print("FAIL %s%s" % (tag, (": " + str(detail)[-400:]) if detail else ""))
+
+    heap_base, heap_top = vm_heap_constants()
+    capacity = heap_top - heap_base
+    d = _bootstrap.project_tmp("selfhost_heap")
+    os.makedirs(d, exist_ok=True)
+
+    # 插桩副本（不碰仓库源码）：trirv_cc.c + 它 include 的 trirv_type.[ch]
+    srcdir = os.path.join(d, "src")
+    shutil.rmtree(srcdir, ignore_errors=True)
+    os.makedirs(srcdir)
+    with open(os.path.join(ROOT, SRC), encoding="utf-8") as fp:
+        text = instrument(fp.read())
+    check("D 插桩恰好三处（base / parsed / end），brk 声明一处",
+          text.count("TRVHEAP") == 3 and text.count(DECL) == 1 and text.count(MAIN_OPEN) == 1,
+          (text.count("TRVHEAP"), text.count(DECL)))
+    with open(os.path.join(srcdir, "trirv_cc.c"), "w", encoding="utf-8") as fp:
+        fp.write(text)
+    for name in ("trirv_type.c", "trirv_type.h"):
+        shutil.copyfile(os.path.join(ROOT, "cc", name), os.path.join(srcdir, name))
+
+    from _build_cache import build_host_cc
+    cc = os.path.relpath(build_host_cc(), ROOT)
+    libs = []
+    for name, path, extra in LIBS:
+        trvo = os.path.join(os.path.relpath(d, ROOT), name + ".trvo")
+        r = run([cc, path, trvo] + extra, timeout=300)
+        check("A 构建 guest %s.trvo" % name, r.returncode == 0, r.stderr[-200:])
+        libs += ["-l", trvo]
+
+    stage = os.path.join(os.path.relpath(d, ROOT), "stage1_heap.trv")
+    r = run([cc, os.path.relpath(os.path.join(srcdir, "trirv_cc.c"), ROOT), stage, "-I", "cpp/c/port"] + libs)
+    check("A 插桩后的编译器被当前编译器编成 guest 产物", r.returncode == 0, r.stderr[-300:])
+
+    out = os.path.join(os.path.relpath(d, ROOT), "selfheap.trv")
+    if os.path.exists(os.path.join(ROOT, out)):
+        os.remove(os.path.join(ROOT, out))
+    t0 = time.time()
+    v = run([VM, "-m", STEPS, stage, "--", SRC, out, "-I", "cpp/c/port", "-I", "cc"] + libs)
+    dt = time.time() - t0
+    check("A 插桩编译器在 VM 里完成自编译（%.0fs）" % dt,
+          v.returncode == 0 and "halted=1" in v.stderr and os.path.exists(os.path.join(ROOT, out)),
+          (v.stderr or "")[-200:])
+    with open(os.path.join(ROOT, out), "rb") as fp:
+        head = fp.read(4)
+    check("A 自编译产物是 TRV2", head == b"TRV2", head)
+
+    text = (v.stdout or "") + "\n" + (v.stderr or "")
+    probes = {k: int(m) for k, m in re.findall(r"TRVHEAP (base|parsed|compiled) (-?\d+)", text)}
+    check("A 三个探针齐全（base / parsed / compiled）", set(probes) == {"base", "parsed", "compiled"}, probes)
+    if set(probes) != {"base", "parsed", "compiled"}:
+        print("自举堆峰值测量：%d PASS / %d FAIL（测量未成立）" % (ok, bad))
+        return 1
+    base, parsed, compiled = probes["base"], probes["parsed"], probes["compiled"]
+    print("  · brk：base=%d  parsed=%d  compiled=%d" % (base, parsed, compiled))
+    check("A base 等于 VM 的 heap_base（%d）" % heap_base, base == heap_base, base)
+    check("A brk 单调不减：base ≤ parsed ≤ compiled", base <= parsed <= compiled, probes)
+    usage, mid = compiled - base, parsed - base
+    check("A 占用为正且在容量之内（容量 %d tryte）" % capacity, 0 < usage < capacity, usage)
+    print("  · 堆占用：解析完成 %d tryte（%.1f%%）→ 编译完成（峰值）%d tryte（%.1f%%），余量 %d tryte（%.1f%%）"
+          % (mid, 100.0 * mid / capacity, usage, 100.0 * usage / capacity,
+             capacity - usage, 100.0 * (capacity - usage) / capacity))
+
+    if ENFORCE_BUDGET:
+        check("B 堆峰值 < %.0f%% 容量（蓝图 §九-5）" % (100 * BUDGET), within_budget(usage, capacity))
+    else:
+        print("  · 闸门未启用（ENFORCE_BUDGET=%s）：按 %.0f%% 口径当前%s；Arena 接入 trirv_cc（M2）后置 True"
+              % (ENFORCE_BUDGET, 100 * BUDGET, "达标" if within_budget(usage, capacity) else "未达标"))
+
+    # 分类逻辑自证：闸门启用时必须能红
+    check("D 预算判定：79% 达标", within_budget(int(capacity * 0.79), capacity))
+    check("D 预算判定：81% 超标", not within_budget(int(capacity * 0.81), capacity))
+    check("D 预算判定：占满或为 0 都不算达标",
+          not within_budget(capacity, capacity) and not within_budget(0, capacity))
+    print("自举堆峰值测量：%d PASS / %d FAIL（峰值 %d / 容量 %d tryte = %.1f%%）"
+          % (ok, bad, usage, capacity, 100.0 * usage / capacity))
+    return 0 if bad == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

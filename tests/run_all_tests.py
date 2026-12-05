@@ -262,6 +262,7 @@ SUITES = [
     ("trirv_selfhost_l2.py",      "L2 自译 77 正例+53 反例",      True, None),
     ("trirv_selfhost_l2_tcc.py",  "L1′ tri-tcc 第二列 77+53+ABI", True, None),
     ("trirv_selfhost_l3.py",      "L3 自编译 + stage2 固定点",   True, None),
+    ("trirv_selfhost_heap.py",    "自举堆峰值测量（插桩自编译 ~150s）", True, None),
     ("trirv_cc_pp.py", "trirv_cc 预处理契约 26 项",  False, None),
     ("trirv_cc_scope.py", "trirv_cc 块作用域契约 14 项", False, None),
     ("trirv_cc_type_unit.py", "trirv_cc Type ADT 单元 1 套", False, None),
