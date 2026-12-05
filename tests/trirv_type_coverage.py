@@ -59,7 +59,9 @@ def main():
     check("D 阈值判定：分支 79.9 不达标", not passes(90.0, 79.9))
     shell = _bootstrap.scratch("type_cov_shell", "shell.c")
     with open(shell, "w", encoding="utf-8") as fp:
-        fp.write('#include "trirv_type.h"\n#include "trirv_type.c"\n'
+        # M1 ③ 起 trirv_type.c 依赖 Arena：空壳同样并入 trirv_arena.c（unity 依赖闭包）
+        fp.write('#include "trirv_arena.h"\n#include "trirv_arena.c"\n'
+                 '#include "trirv_type.h"\n#include "trirv_type.c"\n'
                  'int main(void) { printf("type unit: PASS\\n"); return 0; }\n')
     try:
         low = tc.measure(shell)

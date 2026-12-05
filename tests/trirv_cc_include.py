@@ -7,6 +7,7 @@
     双引号 = 当前文件目录 → -I 列表；尖括号 = -I 列表。
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -125,14 +126,22 @@ def main():
             '#if 0\n#include "never_exists.h"\n#endif\nint main(void){return 4;}\n')
     rc, msg, ex = compile_run(cc, s)
     check("非活动 #if 分支不要求 include", rc == 0 and ex == 4, "rc=%r exit=%r %s" % (rc, ex, msg[:160]))
-    # 12. 自举矩阵场景：trirv_cc.c 以 #include "trirv_type.c" 内联 Type ADT，
-    #     源码离开 cc/ 目录且未给 -I cc 时必须报 include 缺失（而非静默出产物）
+    # 12. 自举矩阵场景：trirv_cc.c 以 unity include 内联各模块（现为 trirv_arena.c + trirv_type.c），
+    #     源码离开 cc/ 目录且未给 -I cc 时必须报 include 缺失（而非静默出产物）。
+    #     最先缺的是入口文件里第一个引号 include 的本地模块——从源码现取，不写死模块名。
     os.makedirs(os.path.join(d, "moved"), exist_ok=True)
     m = os.path.join(d, "moved", "trirv_cc.c")
     shutil.copyfile(os.path.join(ROOT, "cc", "trirv_cc.c"), m)
+    first_inc = None
+    for ln in open(m, encoding="utf-8", errors="replace"):
+        mm = re.match(r'\s*#\s*include\s*"([^"]+)"', ln)
+        if mm and os.path.isfile(os.path.join(ROOT, "cc", mm.group(1))):
+            first_inc = mm.group(1)
+            break
     rc, msg, _ = compile_run(cc, m, ["-I", "cpp/c/port", "-I", "cpp/c"])
-    check("缺 -I cc 时 trirv_type.c 报缺失",
-          rc != 0 and "fatal error: 'trirv_type.c' file not found" in msg,
+    check("缺 -I cc 时首个被并入的模块报缺失（%s）" % first_inc,
+          first_inc is not None and rc != 0
+          and "fatal error: '%s' file not found" % first_inc in msg,
           "rc=%r msg=%r" % (rc, msg.strip()[:200]))
     rc, msg, _ = compile_run(cc, m, ["-I", "cc", "-I", "cpp/c/port", "-I", "cpp/c"])
     check("给 -I cc 后进入链接阶段",

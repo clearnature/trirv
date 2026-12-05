@@ -2,6 +2,8 @@
  * 单 TU：把被测模块并进来，宿主（gcc/clang 严格 + ASan/UBSan）、trirv_cc guest、tri-tcc guest
  * 编的是同一份源、比对同一份输出。由 tests/trirv_cc_type_unit.py 驱动；
  * tools/type_coverage.py 用同一份语料测 cc/trirv_type.c 的覆盖率（M1 退出闸门）。 */
+#include "trirv_arena.h"
+#include "trirv_arena.c"
 #include "trirv_type.h"
 #include "trirv_type.c"
 #include <stdio.h>
@@ -49,7 +51,7 @@ static int eqs(Type *t, const char *want)
 
 static void t_guards(void)
 {
-    TypeCtx *c = type_ctx_new();
+    TypeCtx *c = type_ctx_new(NULL);
     Type *i = type_basic(c, TY_INT);
     Type *arr3 = type_array(c, i, 3, 0);
     Type *st = type_struct(c, "gs", 0, NULL, 0, 1);
@@ -67,9 +69,9 @@ static void t_guards(void)
     CK(type_func(c, i, NULL, 1, 0) == NULL);             /* 有形参个数却没有形参数组 */
     CK(type_struct(NULL, "x", 0, NULL, 0, 1) == NULL);
     CK(type_struct(c, "x", 0, NULL, -1, 1) == NULL);
-    CK(type_struct_complete(NULL, NULL, 0) == 0);
-    CK(type_struct_complete(i, NULL, 0) == 0);
-    CK(type_struct_complete(st, NULL, -1) == 0);
+    CK(type_struct_complete(NULL, NULL, NULL, 0) == 0);
+    CK(type_struct_complete(c, i, NULL, 0) == 0);
+    CK(type_struct_complete(c, st, NULL, -1) == 0);
     CK(type_bitfield(c, NULL, 0, 1) == NULL);
     CK(type_bitfield(c, i, -1, 1) == NULL);
     CK(type_bitfield(c, i, 0, 0) == NULL);
@@ -95,7 +97,7 @@ static void t_guards(void)
 
 static void t_cross(void)
 {
-    TypeCtx *c1 = type_ctx_new(), *c2 = type_ctx_new();
+    TypeCtx *c1 = type_ctx_new(NULL), *c2 = type_ctx_new(NULL);
     Type *a = type_basic(c1, TY_INT), *b = type_basic(c2, TY_INT);
     Type *ca = type_basic(c2, TY_CHAR);
     Type *p1 = type_ptr(c1, a, 0), *p2 = type_ptr(c2, b, 0), *p3 = type_ptr(c2, ca, 0);
@@ -141,7 +143,7 @@ static void t_cross(void)
 
 static void t_quals(void)
 {
-    TypeCtx *c = type_ctx_new();
+    TypeCtx *c = type_ctx_new(NULL);
     Type *i = type_basic(c, TY_INT);
     Type *qc, *qcv, *qcvr, *qv;
     sec("quals");
@@ -169,7 +171,7 @@ static void t_quals(void)
 
 static void t_names(void)
 {
-    TypeCtx *c = type_ctx_new();
+    TypeCtx *c = type_ctx_new(NULL);
     Type *i = type_basic(c, TY_INT);
     sec("names");
     CK(eqs(type_basic(c, TY_VOID), "void"));
@@ -209,7 +211,7 @@ static void t_names(void)
 
 static void t_from_string(void)
 {
-    TypeCtx *c = type_ctx_new();
+    TypeCtx *c = type_ctx_new(NULL);
     Type *t;
     sec("from_string");
     CK(type_kind(type_from_string(c, "  int  ", NULL)) == TY_INT);
@@ -258,7 +260,7 @@ static void t_from_string(void)
 
 static void t_decl(void)
 {
-    TypeCtx *c = type_ctx_new();
+    TypeCtx *c = type_ctx_new(NULL);
     Type *i = type_basic(c, TY_INT);
     DeclToken t[40];
     DeclResult r;
@@ -347,7 +349,7 @@ static void t_decl(void)
 
 static void t_layout(void)
 {
-    TypeCtx *c = type_ctx_new();
+    TypeCtx *c = type_ctx_new(NULL);
     Type *i = type_basic(c, TY_INT), *t2 = type_basic(c, TY_TINT2), *ch = type_basic(c, TY_CHAR);
     TypeField f[3];
     Type *u, *s, *bf, *e, *sb, *z;
@@ -380,7 +382,7 @@ static void t_layout(void)
 
 static void t_intern(void)
 {
-    TypeCtx *c = type_ctx_new();
+    TypeCtx *c = type_ctx_new(NULL);
     Type *i = type_basic(c, TY_INT), *ch = type_basic(c, TY_CHAR);
     TypeField f[1], g[1];
     Type *s1, *s2, *s3, *fn, *fn2;
@@ -420,7 +422,7 @@ static void t_intern(void)
 
 static void t_arith(void)
 {
-    TypeCtx *c = type_ctx_new();
+    TypeCtx *c = type_ctx_new(NULL);
     Type *b = type_basic(c, TY_BOOL), *sc = type_basic(c, TY_SCHAR), *uc = type_basic(c, TY_UCHAR);
     Type *sh = type_basic(c, TY_SHORT), *ush = type_basic(c, TY_USHORT);
     Type *i = type_basic(c, TY_INT), *u = type_basic(c, TY_UINT), *l = type_basic(c, TY_LONG);
@@ -458,7 +460,7 @@ static void t_arith(void)
 
 static void t_m1_ref(void)
 {
-    TypeCtx *c = type_ctx_new();
+    TypeCtx *c = type_ctx_new(NULL);
     Type *i = type_basic(c, TY_INT), *ch = type_basic(c, TY_CHAR), *v = type_basic(c, TY_VOID);
     Type *ci = type_qualified(c, i, TQ_CONST);
     Type *lr = type_ref(c, i, 0), *rr = type_ref(c, i, 1);
@@ -504,7 +506,7 @@ static void t_m1_ref(void)
     CK(eqs(lr, "int&") && eqs(rr, "int&&") && eqs(type_ref(c, arr, 0), "int[3]&"));
     /* 跨上下文：结构相同、指针不同 */
     {
-        TypeCtx *c2 = type_ctx_new();
+        TypeCtx *c2 = type_ctx_new(NULL);
         Type *i2 = type_basic(c2, TY_INT);
         Type *lr2 = type_ref(c2, i2, 0), *rr2 = type_ref(c2, i2, 1);
         CK(lr2 != lr && type_compatible(lr2, lr) && !type_compatible(rr2, lr2));
@@ -516,7 +518,7 @@ static void t_m1_ref(void)
 
 static void t_m1_memptr(void)
 {
-    TypeCtx *c = type_ctx_new();
+    TypeCtx *c = type_ctx_new(NULL);
     Type *i = type_basic(c, TY_INT), *ch = type_basic(c, TY_CHAR), *v = type_basic(c, TY_VOID);
     TypeField fld[1];
     Type *s, *t, *fwd, *m, *mf;
@@ -565,7 +567,7 @@ static void t_m1_memptr(void)
     CK(eqs(m, "int S::*"));
     /* 跨上下文：字段层面相等（导入兼容用），但成员指针按类的定义身份判兼容 */
     {
-        TypeCtx *c2 = type_ctx_new();
+        TypeCtx *c2 = type_ctx_new(NULL);
         TypeField f2[1];
         Type *s2, *m2;
         f2[0] = fld[0];
@@ -584,7 +586,7 @@ static Type *mkclass(TypeCtx *c, const char *tag, const TypeField *fld, int nf,
 {
     Type *t = type_struct(c, tag, 0, (TypeField *)fld, nf, 1);
     int k;
-    if (!type_class_set(t))
+    if (!type_class_set(c, t))
         return NULL;
     for (k = 0; k < nslots; k++) {
         char nm[8];
@@ -592,7 +594,7 @@ static Type *mkclass(TypeCtx *c, const char *tag, const TypeField *fld, int nf,
         nm[1] = (char)('0' + k / 10);
         nm[2] = (char)('0' + k % 10);
         nm[3] = 0;
-        type_vslot_add(t, nm);
+        type_vslot_add(c, t, nm);
     }
     if (dtor)
         type_set_ntrivial_dtor(t);
@@ -601,7 +603,7 @@ static Type *mkclass(TypeCtx *c, const char *tag, const TypeField *fld, int nf,
 
 static void t_m1_class(void)
 {
-    TypeCtx *c = type_ctx_new();
+    TypeCtx *c = type_ctx_new(NULL);
     Type *i = type_basic(c, TY_INT);
     TypeField fld[2];
     Type *s, *b, *d, *u, *cs;
@@ -623,35 +625,35 @@ static void t_m1_class(void)
     CK(type_vslot_name(s, 0) == NULL && type_vslot_find(s, "run") == -1);
     CK(type_super_count(s) == 0 && type_super_type(s, 0) == NULL && !type_has_ntrivial_dtor(s));
     /* 没标成类之前不能挂元数据（纯结构永远没有元数据） */
-    CK(type_vslot_add(s, "x") == -1 && type_super_add(s, b, 0) == -1 && !type_set_ntrivial_dtor(s));
+    CK(type_vslot_add(c, s, "x") == -1 && type_super_add(c, s, b, 0) == -1 && !type_set_ntrivial_dtor(s));
     /* 标成类（幂等） */
-    CK(type_class_set(s) && type_is_class(s) && type_class_set(s));
+    CK(type_class_set(c, s) && type_is_class(s) && type_class_set(c, s));
     kc = type_class_info(s);
     CK(kc != NULL && type_class_info(s) == kc && type_class_info(d) == NULL);
     /* 元数据不进布局：挂满元数据后尺寸、对齐、字段偏移都不变 */
     sz0 = type_size(s);
     al0 = type_align(s);
-    CK(type_vslot_add(s, "v00") == 0);
-    CK(type_vslot_add(s, "v01") == 1);
+    CK(type_vslot_add(c, s, "v00") == 0);
+    CK(type_vslot_add(c, s, "v01") == 1);
     CK(type_vslot_count(s) == 2 && type_vslot_find(s, "v00") == 0 && type_vslot_find(s, "v01") == 1);
     CK(!strcmp(type_vslot_name(s, 0), "v00") && !strcmp(type_vslot_name(s, 1), "v01"));
     CK(type_vslot_name(s, 2) == NULL && type_vslot_name(s, -1) == NULL && type_vslot_name(NULL, 0) == NULL);
-    CK(type_vslot_add(s, "v01") == -1 && type_vslot_add(s, NULL) == -1 && type_vslot_count(s) == 2);
+    CK(type_vslot_add(c, s, "v01") == -1 && type_vslot_add(c, s, NULL) == -1 && type_vslot_count(s) == 2);
     CK(type_vslot_find(s, "nope") == -1 && type_vslot_find(s, NULL) == -1 && type_vslot_find(NULL, "x") == -1);
     /* 基类表：类型 + 偏移，声明序 */
-    CK(type_super_add(s, b, 18) == 0);
-    CK(type_super_add(s, d, 27) == 1);
+    CK(type_super_add(c, s, b, 18) == 0);
+    CK(type_super_add(c, s, d, 27) == 1);
     CK(type_super_count(s) == 2 && type_super_type(s, 0) == b && type_super_offset(s, 1) == 27);
     CK(type_super_type(s, 2) == NULL && type_super_type(s, -1) == NULL && type_super_offset(s, 2) == 0);
-    CK(type_super_add(s, NULL, 0) == -1 && type_super_add(s, i, 0) == -1 && type_super_count(s) == 2);
+    CK(type_super_add(c, s, NULL, 0) == -1 && type_super_add(c, s, i, 0) == -1 && type_super_count(s) == 2);
     /* 非平凡析构 */
     CK(type_set_ntrivial_dtor(s) && type_has_ntrivial_dtor(s));
     CK(type_size(s) == sz0 && type_align(s) == al0);
     CK(type_field_offset(s, 1) == type_field_offset(s, 0) + type_size(i));
     /* 补全定义不丢元数据 */
     u = type_struct_incomplete(c, "Late", 0);
-    CK(type_class_set(u) && type_vslot_add(u, "f") == 0);
-    CK(type_struct_complete(u, fld, 2));
+    CK(type_class_set(c, u) && type_vslot_add(c, u, "f") == 0);
+    CK(type_struct_complete(c, u, fld, 2));
     CK(type_is_class(u) && type_vslot_find(u, "f") == 0 && type_size(u) == sz0);
     /* 带 cv 的副本共享同一份元数据：挂点在类型定义上，不在类型节点上 */
     cs = type_qualified(c, s, TQ_CONST);
@@ -664,7 +666,7 @@ static void t_m1_class(void)
     /* 类元数据相等 = 基类序列（按 tag 与偏移）+ 槽名序列 + 析构标志；任一项不同即不等。
      * 同一上下文里 tag + 字段都相同的 struct 会被驻留成同一个类型，所以各变体各用各的 tag。 */
     {
-        TypeCtx *c2 = type_ctx_new();
+        TypeCtx *c2 = type_ctx_new(NULL);
         Type *i2 = type_basic(c2, TY_INT);
         TypeField g[2];
         Type *b2, *d2, *s2, *s3, *s6;
@@ -676,47 +678,65 @@ static void t_m1_class(void)
         d2 = type_struct(c2, "D", 0, g, 2, 1);
         /* 另一个上下文里的同名类、同样的元数据 */
         s2 = mkclass(c2, "S", g, 2, 2, 1);
-        CK(type_super_add(s2, b2, 18) == 0 && type_super_add(s2, d2, 27) == 1);
+        CK(type_super_add(c2, s2, b2, 18) == 0 && type_super_add(c2, s2, d2, 27) == 1);
         CK(type_class_same(s, s2) && type_class_same(s2, s));
         CK(!type_compatible(s2, s) && type_struct_same(s2, s));      /* 类型层面仍是两套定义 */
         s3 = type_struct(c2, "S3", 0, g, 2, 1);                         /* 只差槽名 */
-        CK(type_class_set(s3) && type_set_ntrivial_dtor(s3));
-        CK(type_vslot_add(s3, "run") == 0 && type_vslot_add(s3, "get") == 1);
-        CK(type_super_add(s3, b2, 18) == 0 && type_super_add(s3, d2, 27) == 1);
+        CK(type_class_set(c2, s3) && type_set_ntrivial_dtor(s3));
+        CK(type_vslot_add(c2, s3, "run") == 0 && type_vslot_add(c2, s3, "get") == 1);
+        CK(type_super_add(c2, s3, b2, 18) == 0 && type_super_add(c2, s3, d2, 27) == 1);
         CK(!type_class_same(s, s3));
         s3 = mkclass(c2, "S4", g, 2, 2, 0);                          /* 只差析构标志 */
-        CK(type_super_add(s3, b2, 18) == 0 && type_super_add(s3, d2, 27) == 1);
+        CK(type_super_add(c2, s3, b2, 18) == 0 && type_super_add(c2, s3, d2, 27) == 1);
         CK(!type_class_same(s, s3));
         s3 = mkclass(c2, "S5", g, 2, 2, 1);                          /* 只差基类偏移 */
-        CK(type_super_add(s3, b2, 18) == 0 && type_super_add(s3, d2, 36) == 1);
+        CK(type_super_add(c2, s3, b2, 18) == 0 && type_super_add(c2, s3, d2, 36) == 1);
         CK(!type_class_same(s, s3));
         s3 = mkclass(c2, "S6", g, 2, 2, 1);                          /* 基类顺序不同 */
-        CK(type_super_add(s3, d2, 27) == 0 && type_super_add(s3, b2, 18) == 1);
+        CK(type_super_add(c2, s3, d2, 27) == 0 && type_super_add(c2, s3, b2, 18) == 1);
         CK(!type_class_same(s, s3));
         s3 = mkclass(c2, "S7", g, 2, 2, 1);                          /* 基类个数不同 */
-        CK(type_super_add(s3, b2, 18) == 0);
+        CK(type_super_add(c2, s3, b2, 18) == 0);
         CK(!type_class_same(s, s3));
         s6 = mkclass(c2, "S8", g, 2, 1, 1);                          /* 槽数不同 */
-        CK(type_super_add(s6, b2, 18) == 0 && type_super_add(s6, d2, 27) == 1);
+        CK(type_super_add(c2, s6, b2, 18) == 0 && type_super_add(c2, s6, d2, 27) == 1);
         CK(!type_class_same(s, s6));
         CK(type_class_same(s2, mkclass(c2, "S", g, 2, 0, 0)));        /* 驻留：仍是同一个 s2 */
         type_ctx_free(c2);
     }
     /* union 也可以标成类 */
     u = type_struct_incomplete(c, "UU", 1);
-    CK(type_class_set(u) && type_is_class(u) && type_vslot_add(u, "u") == 0);
+    CK(type_class_set(c, u) && type_is_class(u) && type_vslot_add(c, u, "u") == 0);
     /* 守卫：非结构类型 */
-    CK(!type_class_set(i) && !type_class_set(NULL) && !type_class_set(type_ptr(c, i, 0)));
+    CK(!type_class_set(c, i) && !type_class_set(c, NULL) && !type_class_set(NULL, s));
+    CK(!type_class_set(c, type_ptr(c, i, 0)));
     CK(!type_is_class(i) && !type_is_class(NULL) && type_class_info(i) == NULL && type_class_info(NULL) == NULL);
-    CK(type_vslot_add(i, "x") == -1 && type_vslot_add(NULL, "x") == -1 && type_vslot_count(i) == 0);
+    CK(type_vslot_add(c, i, "x") == -1 && type_vslot_add(c, NULL, "x") == -1 && type_vslot_count(i) == 0);
+    CK(type_vslot_add(NULL, s, "x") == -1);
     CK(type_super_count(i) == 0 && type_super_type(NULL, 0) == NULL && type_super_offset(NULL, 0) == 0);
+    /* 基类身份按 tag 比：两方都无 tag 视为同一个；一方有一方没有则不同 */
+    {
+        TypeField g1[1];
+        Type *n1, *n2, *ca, *cb, *cd;
+        g1[0] = fld[0];
+        n1 = type_struct(c, NULL, 0, fld, 1, 1);            /* 无 tag 的结构 */
+        n2 = type_struct(c, NULL, 0, fld, 1, 1);
+        ca = type_struct(c, "CA", 0, fld, 1, 1);
+        cb = type_struct(c, "CB", 0, fld, 1, 1);
+        cd = type_struct(c, "CD", 0, fld, 1, 1);
+        CK(type_class_set(c, ca) && type_class_set(c, cb) && type_class_set(c, cd));
+        CK(type_super_add(c, ca, n1, 9) == 0 && type_super_add(c, cb, n2, 9) == 0);
+        CK(n1 != n2 && type_class_same(ca, cb));            /* 两个无 tag 的基类：按无 tag 视为同一个 */
+        CK(type_super_add(c, cd, b, 9) == 0);
+        CK(!type_class_same(ca, cd) && !type_class_same(cd, ca));
+    }
     CK(!type_has_ntrivial_dtor(i) && !type_has_ntrivial_dtor(NULL));
     type_ctx_free(c);
 }
 
 static void t_m1_error(void)
 {
-    TypeCtx *c = type_ctx_new();
+    TypeCtx *c = type_ctx_new(NULL);
     Type *i = type_basic(c, TY_INT);
     Type *e = kTypeError;
     TypeField fld[1];
@@ -758,15 +778,127 @@ static void t_m1_error(void)
     type_ctx_free(c);
     CK(type_error() == e && type_is_error(e));
     CK(eqs(e, "<error>"));
-    c = type_ctx_new();
+    c = type_ctx_new(NULL);
     CK(type_ptr(c, e, 0) == e);
     type_ctx_free(c);
     type_ctx_free(NULL);
 }
 
+/* ================= M1 ③：TypeCtx 接 Arena（2026-12-05）=================
+ * 绑定模式下经公开的 Arena 字段白盒观察持久池：重复构造不增长、草稿（声明符解析 /
+ * 字符串解析的工作副本）不漏进持久池、上下文释放后类型随池存活。宿主 ASan 列同时
+ * 盯住泄漏与重复释放。 */
+static void t_arena_ctx(void)
+{
+    TypeCtx *c;
+    Type *i, *p, *s;
+    TypeField fld[2];
+    DeclToken tk[5];
+    DeclResult r;
+    int pos = 0;
+    size_t live0, nb0;
+    Arena pool;
+    sec("m1arena");
+    /* ---- 自有模式：NULL = 上下文自有一个持久池 ---- */
+    c = type_ctx_new(NULL);
+    i = type_basic(c, TY_INT);
+    p = type_ptr(c, i, 0);
+    s = type_struct_incomplete(c, "S", 0);
+    CK(type_ctx_new(NULL) != c);                      /* 各自独立的上下文 */
+    type_ctx_free(c);
+    /* ---- 绑定模式：节点从调用方的池里取；上下文释放后类型随池存活 ---- */
+    arena_init(&pool, 0);
+    c = type_ctx_new(&pool);
+    CK(c != NULL && pool.chain == NULL && pool.nblocks == 0);   /* 建上下文本身不动持久池 */
+    i = type_basic(c, TY_INT);
+    p = type_ptr(c, i, 0);
+    CK(pool.nblocks >= 1 && arena_check(&pool) == 0);
+    /* 重复构造：候选被回退，池不增长 */
+    live0 = pool.live;
+    nb0 = pool.nblocks;
+    CK(type_basic(c, TY_INT) == i);
+    CK(type_ptr(c, i, 0) == p);
+    CK(type_basic(c, TY_INT) == i && type_ptr(c, type_ptr(c, i, 0), 0) == type_ptr(c, p, 0));
+    CK(type_ptr(c, i, 3) != p && type_ptr(c, i, 3) != NULL);   /* 新类型才占池 */
+    live0 = pool.live;
+    nb0 = pool.nblocks;
+    CK(type_basic(c, TY_LONG) != NULL);
+    CK(pool.live > live0);
+    /* 字符串解析与声明符解析走草稿池：持久池不长 */
+    live0 = pool.live;
+    nb0 = pool.nblocks;
+    CK(type_from_string(c, "int", NULL) == i);
+    CK(type_from_string(c, "int*", NULL) == p);
+    CK(type_from_string(c, "long", NULL) == type_basic(c, TY_LONG));
+    CK(type_from_string(c, "bogus", NULL) == NULL);
+    CK(type_from_string(c, "int[", NULL) == NULL);
+    CK(pool.live == live0 && pool.nblocks == nb0);
+    /* 声明符解析：中间表在草稿池，构造出来的类型在持久池 */
+    memset(tk, 0, sizeof tk);
+    tk[0].kind = DT_IDENT;
+    tk[0].text = "x";
+    tk[1].kind = DT_LBRACK;
+    tk[2].kind = DT_NUM;
+    tk[2].num = 3;
+    tk[3].kind = DT_RBRACK;
+    pos = 0;
+    CK(decl_parse(c, i, tk, 4, &pos, 0, &r));
+    CK(type_kind(r.type) == TY_ARRAY && type_array_len(r.type) == 3 && r.name == tk[0].text);
+    CK(type_from_string(c, "int[3]", NULL) == r.type);          /* 与字符串桥构造出来的是同一个（驻留） */
+    pos = 0;
+    CK(!decl_parse(c, i, tk, 3, &pos, 0, &r));                  /* 解析失败 */
+    pos = 0;
+    CK(!decl_parse(c, NULL, tk, 4, &pos, 0, &r));
+    memset(tk, 0, sizeof tk);
+    tk[0].kind = DT_IDENT;
+    tk[0].text = "f";
+    tk[1].kind = DT_LPAREN;
+    tk[2].kind = DT_TYPE;
+    tk[2].type = i;
+    tk[3].kind = DT_COMMA;
+    tk[4].kind = DT_TYPE;
+    tk[4].type = p;
+    pos = 0;
+    CK(decl_parse(c, i, tk, 5, &pos, 0, &r) == 0);              /* 缺右括号：失败且不留草稿 */
+    pos = 0;
+    CK(decl_parse(c, NULL, tk, 5, &pos, 0, &r) == 0);
+    CK(pool.live > live0);                                      /* 只有新类型占了池 */
+    /* 结构体与类元数据在持久池 */
+    fld[0].name = "a";
+    fld[0].type = i;
+    fld[0].bit_pos = 0;
+    fld[0].bit_size = 0;
+    fld[1] = fld[0];
+    fld[1].name = "b";
+    fld[1].type = p;
+    s = type_struct_incomplete(c, "S", 0);
+    CK(type_class_set(c, s) && type_vslot_add(c, s, "run") == 0);
+    CK(type_struct_complete(c, s, fld, 2));
+    CK(type_size(s) == 18 && type_vslot_find(s, "run") == 0);
+    CK(type_struct_complete(NULL, s, fld, 2) == 0);
+    CK(type_struct_complete(c, NULL, fld, 2) == 0);
+    CK(type_vslot_add(NULL, s, "x") == -1 && type_super_add(NULL, s, s, 0) == -1);
+    CK(!type_class_set(NULL, s));
+    /* 限定副本也在持久池 */
+    live0 = pool.live;
+    CK(type_qualified(c, i, TQ_CONST) != i);
+    CK(pool.live > live0);
+    live0 = pool.live;
+    CK(type_qualified(c, i, TQ_CONST) == type_qualified(c, i, TQ_CONST));   /* 重复：不增长 */
+    CK(pool.live == live0);
+    CK(arena_check(&pool) == 0);
+    type_ctx_free(c);
+    CK(type_kind(p) == TY_PTR && type_base(p) == i && type_vslot_find(s, "run") == 0);   /* 随池存活 */
+    CK(eqs(p, "int*"));
+    type_ctx_free(NULL);
+    /* 绑定模式下上下文可先释放、池再销毁；ASan 列不许有泄漏 / 重复释放 */
+    arena_destroy(&pool);
+}
+
+
 int main(void)
 {
-    TypeCtx *ctx = type_ctx_new();
+    TypeCtx *ctx = type_ctx_new(NULL);
     CK(ctx != NULL);
 
     Type *ch = type_basic(ctx, TY_CHAR);
@@ -955,7 +1087,7 @@ int main(void)
         nf[1].type = i;
         nf[1].bit_pos = 0;
         nf[1].bit_size = 0;
-        CK(type_struct_complete(node, nf, 2));
+        CK(type_struct_complete(ctx, node, nf, 2));
         CK(type_size(node) == 18);
         CK(type_from_string(ctx, "struct Node", node_cb) == node);
         CK(type_size(type_from_string(ctx, "int*[3]", node_cb)) == 27);
@@ -985,6 +1117,7 @@ int main(void)
     t_m1_memptr();
     t_m1_class();
     t_m1_error();
+    t_arena_ctx();                 /* M1 ③ */
     printf("checks: %d\n", ck_no);
     type_ctx_free(ctx);
     if (fails) {

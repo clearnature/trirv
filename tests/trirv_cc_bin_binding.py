@@ -79,7 +79,8 @@ def main():
     # 依赖闭包：unity 的全部编译依赖都进构建键（新增被 include 的模块自动纳入）
     rel = [os.path.relpath(p, ROOT).replace(os.sep, "/") for p in bc.unity_deps(bc.CCSRC)]
     check("A 构建依赖闭包含 unity 入口与被 include 的模块/头文件：%s" % " ".join(rel),
-          {"cc/trirv_cc.c", "cc/trirv_type.c", "cc/trirv_type.h"} <= set(rel)
+          {"cc/trirv_cc.c", "cc/trirv_type.c", "cc/trirv_type.h",
+           "cc/trirv_arena.c", "cc/trirv_arena.h"} <= set(rel)      # M1 ③ 起 Arena 也在 unity 里
           and rel == [os.path.relpath(p, ROOT).replace(os.sep, "/") for p in bc.CCDEPS])
 
     # ---------- D. 自证 ----------

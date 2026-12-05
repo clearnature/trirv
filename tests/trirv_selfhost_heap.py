@@ -104,7 +104,14 @@ def main():
     d = _bootstrap.project_tmp("selfhost_heap")
     os.makedirs(d, exist_ok=True)
 
-    # 插桩副本（不碰仓库源码）：trirv_cc.c + 它 include 的 trirv_type.[ch]
+    # 插桩副本（不碰仓库源码）：trirv_cc.c + 它经引号 include 纳入的全部模块（unity 依赖闭包）。
+    # M1 ③ 起是 trirv_arena.[ch] + trirv_type.[ch]；闭包按源码现算，新增被 include 的模块自动跟入。
+    from _build_cache import unity_deps
+    entry = os.path.join(ROOT, SRC)
+    deps = [p for p in unity_deps(entry) if os.path.normpath(p) != os.path.normpath(entry)]
+    dep_rel = [os.path.relpath(p, os.path.dirname(entry)).replace(os.sep, "/") for p in deps]
+    check("A unity 依赖闭包含 Arena 与类型内核：%s" % " ".join(sorted(dep_rel)),
+          {"trirv_arena.c", "trirv_arena.h", "trirv_type.c", "trirv_type.h"} <= set(dep_rel), dep_rel)
     srcdir = os.path.join(d, "src")
     shutil.rmtree(srcdir, ignore_errors=True)
     os.makedirs(srcdir)
@@ -115,8 +122,10 @@ def main():
           (text.count("TRVHEAP"), text.count(DECL)))
     with open(os.path.join(srcdir, "trirv_cc.c"), "w", encoding="utf-8") as fp:
         fp.write(text)
-    for name in ("trirv_type.c", "trirv_type.h"):
-        shutil.copyfile(os.path.join(ROOT, "cc", name), os.path.join(srcdir, name))
+    for src, rel in zip(deps, dep_rel):
+        dst = os.path.join(srcdir, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(src, dst)
 
     from _build_cache import build_host_cc
     cc = os.path.relpath(build_host_cc(), ROOT)

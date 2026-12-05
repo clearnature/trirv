@@ -18,7 +18,9 @@
 #include <stdarg.h>
 
 /* P1.4b：Type ADT 以 unity include 进入 trirv_cc，保持自举单 TU。
- * 生产布局逐步改走 Type ADT；字符串路径仅作迁移 shim。 */
+ * 生产布局逐步改走 Type ADT；字符串路径仅作迁移 shim。
+ * M1 ③（2026-12-05）：TypeCtx 接 Arena——Arena 先于类型内核并入自举单元。 */
+#include "trirv_arena.c"
 #include "trirv_type.c"
 
 /* ===================== ISA 常量（对齐 trirv_isa.py）===================== */
@@ -3323,7 +3325,7 @@ static Type *struct_type_cb(const char *ty){
         fs[i].bit_size=0;
         if(!fs[i].type){ ok=0; break; }
     }
-    if(ok) type_struct_complete(t,fs,sd->nm);
+    if(ok) type_struct_complete(TYPE_CTX,t,fs,sd->nm);
     free(fs);
     if(ok && sd->layout_fix){
         /* 布局真值 = StructDef。两份布局此前恒一致（成员都落在 9 的倍数、互不重叠），
@@ -8799,7 +8801,7 @@ static int ast_deep_check(void){
 }
 
 int main(int argc,char**argv){
-    TYPE_CTX=type_ctx_new();
+    TYPE_CTX=type_ctx_new(NULL);
     complex_struct_init();
     if(argc<3){ fprintf(stderr,"usage: %s <src.c> <out.trv> [out.asm] [-l lib.c ...]\n",argv[0]); return 1; }
     /* 0.1.16：位置参数与选项顺序无关——把前两个非选项挪到 argv[1]/[2]，

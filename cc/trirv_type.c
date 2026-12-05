@@ -31,19 +31,26 @@ struct Type {
 
     Type *clazz;           /* TY_MEMPTR：所属类（M1 ②） */
 
-    int borrow;            /* payload（params/sdef）借用自原类型：释放时跳过 */
     Type *next;            /* interning chain */
 };
 
+/* 类型上下文（M1 ③：接 Arena）。类型节点与元数据都从持久池 pool 取——自有的 own，或调用方
+ * 绑定的池；草稿池 scratch 自有，放声明符解析的中间表与字符串解析的工作副本。Arena 没有
+ * 单对象释放：工厂里结构相同的候选用「标记—回退」整段收回，其余分配与上下文（绑定时与池）
+ * 同寿。type_to_string 的结果是输出而不是上下文状态，仍由调用方 free。 */
 struct TypeCtx {
     Type *head;
+    Arena *pool;
+    Arena own;
+    Arena scratch;
+    int owns;
 };
 
 /* 毒化类型单例（M1 ②）：静态只读存储，不属于任何 TypeCtx——next 恒 NULL、不进驻留链，
  * type_ctx_free 不碰它。字段按位置全部列出：Type 增删字段时这里必须跟着改（漏项 =
  * -Wmissing-field-initializers，实现标准锁的第 1 列会拦）。 */
 static const Type trirv_type_error = {
-    TY_ERROR, 0, 0, 1, NULL, 0, 0, NULL, NULL, 0, 0, NULL, 0, 0, 0, 0, NULL, 0, NULL
+    TY_ERROR, 0, 0, 1, NULL, 0, 0, NULL, NULL, 0, 0, NULL, 0, 0, 0, 0, NULL, NULL
 };
 Type *const kTypeError = (Type *)&trirv_type_error;
 
@@ -91,70 +98,46 @@ static int type_same(Type *a, Type *b);
 Type *type_error(void) { return kTypeError; }
 int type_is_error(Type *t) { return t && t->kind == TY_ERROR; }
 
-static void free_class(TypeClass *c)
+TypeCtx *type_ctx_new(Arena *persistent)
 {
-    int i;
-    if (!c)
-        return;
-    for (i = 0; i < c->nvslots; i++)
-        free(c->vslots[i]);
-    free(c->vslots);
-    free(c->supers);
-    free(c);
-}
-
-static void free_payload(Type *t)
-{
-    if (!t || t->borrow)
-        return;
-    free(t->params);
-    t->params = NULL;
-    if (t->sdef) {
-        free_class(t->sdef->cls);
-        t->sdef->cls = NULL;
-        free((char *)t->sdef->tag);
-        free(t->sdef->fields);
-        free(t->sdef);
-        t->sdef = NULL;
+    TypeCtx *ctx = calloc(1, sizeof(TypeCtx));
+    if (!ctx)
+        return NULL;
+    if (persistent) {
+        ctx->pool = persistent;           /* 绑定：类型节点随调用方的池存活，由池的主人销毁 */
+    } else {
+        arena_init(&ctx->own, 0);         /* 自有：type_ctx_free 时整池销毁 */
+        ctx->pool = &ctx->own;
+        ctx->owns = 1;
     }
-}
-
-static void free_type(Type *t)
-{
-    if (!t)
-        return;
-    free_payload(t);
-    free(t);
-}
-
-TypeCtx *type_ctx_new(void)
-{
-    return calloc(1, sizeof(TypeCtx));
+    arena_init(&ctx->scratch, 0);
+    return ctx;
 }
 
 void type_ctx_free(TypeCtx *ctx)
 {
-    Type *t;
     if (!ctx)
         return;
-    t = ctx->head;
-    while (t) {
-        Type *n = t->next;
-        free_type(t);
-        t = n;
-    }
+    if (ctx->owns)
+        arena_destroy(&ctx->own);
+    arena_destroy(&ctx->scratch);
     free(ctx);
 }
 
-static Type *intern(TypeCtx *ctx, Type *cand)
+static void *talloc(TypeCtx *ctx, size_t n)
+{
+    return arena_alloc_zero(ctx->pool, n);
+}
+
+/* 候选 cand 及其载荷是在标记 m 之后从持久池里取的：与已有类型结构相同 → 回退到 m（候选
+ * 整段作废，池不增长），返回已有类型；否则挂上链返回候选。调用方保证 m 之后只给这一个
+ * 候选分配过东西。 */
+static Type *intern(TypeCtx *ctx, Type *cand, ArenaMark m)
 {
     Type *t;
-    if (!ctx)
-        return NULL;
     for (t = ctx->head; t; t = t->next) {
         if (type_same(t, cand)) {
-            free_payload(cand);
-            free(cand);
+            arena_rewind(ctx->pool, m);
             return t;
         }
     }
@@ -165,11 +148,15 @@ static Type *intern(TypeCtx *ctx, Type *cand)
 
 Type *type_basic(TypeCtx *ctx, TypeKind kind)
 {
+    ArenaMark m;
     Type *t;
     if (!ctx || !(is_int_kind(kind) || is_float_kind(kind)
                   || kind == TY_VOID))
         return NULL;
-    t = calloc(1, sizeof(*t));
+    m = arena_mark(ctx->pool);
+    t = talloc(ctx, sizeof(*t));
+    if (!t)
+        return NULL;
     t->kind = kind;
     if (kind == TY_CHAR || kind == TY_SCHAR || kind == TY_UCHAR
         || kind == TY_BOOL || kind == TY_TBOOL) {
@@ -185,33 +172,41 @@ Type *type_basic(TypeCtx *ctx, TypeKind kind)
         t->size = 9;
         t->align = 9;
     }
-    return intern(ctx, t);
+    return intern(ctx, t, m);
 }
 
 Type *type_ptr(TypeCtx *ctx, Type *base, unsigned quals)
 {
+    ArenaMark m;
     Type *t;
     if (!ctx || !base)
         return NULL;
     if (type_is_error(base))
         return kTypeError;
-    t = calloc(1, sizeof(*t));
+    m = arena_mark(ctx->pool);
+    t = talloc(ctx, sizeof(*t));
+    if (!t)
+        return NULL;
     t->kind = TY_PTR;
     t->quals = quals;
     t->base = base;
     t->size = 9;
     t->align = 9;
-    return intern(ctx, t);
+    return intern(ctx, t, m);
 }
 
 Type *type_array(TypeCtx *ctx, Type *base, long long len, int vla)
 {
+    ArenaMark m;
     Type *t;
     if (!ctx || !base)
         return NULL;
     if (type_is_error(base))
         return kTypeError;
-    t = calloc(1, sizeof(*t));
+    m = arena_mark(ctx->pool);
+    t = talloc(ctx, sizeof(*t));
+    if (!t)
+        return NULL;
     t->kind = TY_ARRAY;
     t->base = base;
     t->array_len = len;
@@ -221,12 +216,13 @@ Type *type_array(TypeCtx *ctx, Type *base, long long len, int vla)
         t->size = 0;
     else
         t->size = (unsigned)((long long)base->size * len);
-    return intern(ctx, t);
+    return intern(ctx, t, m);
 }
 
 Type *type_func(TypeCtx *ctx, Type *ret, Type **params, int nparams,
                 int variadic)
 {
+    ArenaMark m;
     Type *t;
     int i;
     if (!ctx || !ret || nparams < 0)
@@ -238,7 +234,10 @@ Type *type_func(TypeCtx *ctx, Type *ret, Type **params, int nparams,
     for (i = 0; i < nparams; i++)
         if (type_is_error(params[i]))
             return kTypeError;
-    t = calloc(1, sizeof(*t));
+    m = arena_mark(ctx->pool);
+    t = talloc(ctx, sizeof(*t));
+    if (!t)
+        return NULL;
     t->kind = TY_FUNC;
     t->ret = ret;
     t->nparams = nparams;
@@ -246,11 +245,13 @@ Type *type_func(TypeCtx *ctx, Type *ret, Type **params, int nparams,
     t->size = 0;
     t->align = 1;
     if (nparams) {
-        t->params = calloc((size_t)nparams, sizeof(Type *));
+        t->params = talloc(ctx, (size_t)nparams * sizeof(Type *));
+        if (!t->params)
+            return NULL;
         for (i = 0; i < nparams; i++)
             t->params[i] = params[i];
     }
-    return intern(ctx, t);
+    return intern(ctx, t, m);
 }
 
 static int field_cmp(const TypeField *a, const TypeField *b)
@@ -321,6 +322,7 @@ static void layout_struct(Type *t)
 Type *type_struct(TypeCtx *ctx, const char *tag, int is_union,
                   TypeField *fields, int nfields, int complete)
 {
+    ArenaMark m;
     Type *t;
     TypeStruct *sd;
     int i;
@@ -329,20 +331,29 @@ Type *type_struct(TypeCtx *ctx, const char *tag, int is_union,
     for (i = 0; i < nfields; i++)
         if (fields[i].type && type_is_error(fields[i].type))
             return kTypeError;
-    t = calloc(1, sizeof(*t));
-    sd = calloc(1, sizeof(*sd));
-    sd->tag = tag ? strdup(tag) : NULL;
+    m = arena_mark(ctx->pool);
+    t = talloc(ctx, sizeof(*t));
+    if (!t)
+        return NULL;
+    sd = talloc(ctx, sizeof(*sd));
+    if (!sd)
+        return NULL;
+    sd->tag = tag ? arena_strdup(ctx->pool, tag) : NULL;
+    if (tag && !sd->tag)
+        return NULL;
     sd->nfields = nfields;
     sd->complete = complete != 0;
     if (nfields) {
-        sd->fields = calloc((size_t)nfields, sizeof(TypeField));
+        sd->fields = talloc(ctx, (size_t)nfields * sizeof(TypeField));
+        if (!sd->fields)
+            return NULL;
         for (i = 0; i < nfields; i++)
             sd->fields[i] = fields[i];
     }
     t->kind = is_union ? TY_UNION : TY_STRUCT;
     t->sdef = sd;
     layout_struct(t);
-    return intern(ctx, t);
+    return intern(ctx, t, m);
 }
 
 Type *type_struct_incomplete(TypeCtx *ctx, const char *tag, int is_union)
@@ -350,20 +361,21 @@ Type *type_struct_incomplete(TypeCtx *ctx, const char *tag, int is_union)
     return type_struct(ctx, tag, is_union, NULL, 0, 0);
 }
 
-int type_struct_complete(Type *t, TypeField *fields, int nfields)
+int type_struct_complete(TypeCtx *ctx, Type *t, TypeField *fields, int nfields)
 {
     TypeStruct *sd;
     int i;
-    if (!t || !(t->kind == TY_STRUCT || t->kind == TY_UNION)
+    if (!ctx || !t || !(t->kind == TY_STRUCT || t->kind == TY_UNION)
         || !t->sdef || nfields < 0)
         return 0;
     sd = t->sdef;
-    free(sd->fields);
-    sd->fields = NULL;
+    sd->fields = NULL;                /* 旧字段表留在池里（补全只发生一次） */
     sd->nfields = nfields;
     sd->complete = 1;
     if (nfields) {
-        sd->fields = calloc((size_t)nfields, sizeof(TypeField));
+        sd->fields = talloc(ctx, (size_t)nfields * sizeof(TypeField));
+        if (!sd->fields)
+            return 0;
         for (i = 0; i < nfields; i++)
             sd->fields[i] = fields[i];
     }
@@ -380,12 +392,12 @@ static TypeClass *class_of(Type *t)
     return is_record(t) && t->sdef ? t->sdef->cls : NULL;
 }
 
-int type_class_set(Type *t)
+int type_class_set(TypeCtx *ctx, Type *t)
 {
-    if (!is_record(t) || !t->sdef)
+    if (!ctx || !is_record(t) || !t->sdef)
         return 0;
     if (!t->sdef->cls) {
-        t->sdef->cls = calloc(1, sizeof(TypeClass));
+        t->sdef->cls = talloc(ctx, sizeof(TypeClass));
         if (!t->sdef->cls)
             return 0;
     }
@@ -414,20 +426,22 @@ int type_vslot_find(Type *t, const char *name)
     return -1;
 }
 
-int type_vslot_add(Type *t, const char *name)
+int type_vslot_add(TypeCtx *ctx, Type *t, const char *name)
 {
     TypeClass *c = class_of(t);
-    if (!c || !name || type_vslot_find(t, name) >= 0)
+    if (!ctx || !c || !name || type_vslot_find(t, name) >= 0)
         return -1;
-    if (c->nvslots >= c->vslots_cap) {
+    if (c->nvslots >= c->vslots_cap) {      /* 成倍取新表、拷贝旧表，旧表留在池里 */
         int cap = c->vslots_cap ? c->vslots_cap * 2 : 8;
-        char **n = realloc(c->vslots, (size_t)cap * sizeof(char *));
+        char **n = talloc(ctx, (size_t)cap * sizeof(char *));
         if (!n)
             return -1;
+        if (c->nvslots)
+            memcpy(n, c->vslots, (size_t)c->nvslots * sizeof(char *));
         c->vslots = n;
         c->vslots_cap = cap;
     }
-    c->vslots[c->nvslots] = strdup(name);
+    c->vslots[c->nvslots] = arena_strdup(ctx->pool, name);
     if (!c->vslots[c->nvslots])
         return -1;
     return c->nvslots++;
@@ -447,16 +461,18 @@ const char *type_vslot_name(Type *t, int index)
     return c->vslots[index];
 }
 
-int type_super_add(Type *t, Type *base, unsigned offset)
+int type_super_add(TypeCtx *ctx, Type *t, Type *base, unsigned offset)
 {
     TypeClass *c = class_of(t);
-    if (!c || !is_record(base) || !base->sdef || type_is_error(base))
+    if (!ctx || !c || !is_record(base) || !base->sdef || type_is_error(base))
         return -1;
     if (c->nsupers >= c->supers_cap) {
         int cap = c->supers_cap ? c->supers_cap * 2 : 4;
-        TypeSuper *n = realloc(c->supers, (size_t)cap * sizeof(TypeSuper));
+        TypeSuper *n = talloc(ctx, (size_t)cap * sizeof(TypeSuper));
         if (!n)
             return -1;
+        if (c->nsupers)
+            memcpy(n, c->supers, (size_t)c->nsupers * sizeof(TypeSuper));
         c->supers = n;
         c->supers_cap = cap;
     }
@@ -533,37 +549,46 @@ int type_class_same(Type *a, Type *b)
 
 Type *type_bitfield(TypeCtx *ctx, Type *base, int bit_pos, int bit_size)
 {
+    ArenaMark m;
     Type *t;
     if (!ctx || !base || bit_pos < 0 || bit_size <= 0)
         return NULL;
     if (type_is_error(base))
         return kTypeError;
-    t = calloc(1, sizeof(*t));
+    m = arena_mark(ctx->pool);
+    t = talloc(ctx, sizeof(*t));
+    if (!t)
+        return NULL;
     t->kind = TY_BITFIELD;
     t->base = base;
     t->bf_pos = bit_pos;
     t->bf_size = bit_size;
     t->size = base->size;
     t->align = base->align;
-    return intern(ctx, t);
+    return intern(ctx, t, m);
 }
 
 Type *type_bitint(TypeCtx *ctx, int width, int is_signed)
 {
+    ArenaMark m;
     Type *t;
     if (!ctx || width < 1 || width > 4096)
         return NULL;
-    t = calloc(1, sizeof(*t));
+    m = arena_mark(ctx->pool);
+    t = talloc(ctx, sizeof(*t));
+    if (!t)
+        return NULL;
     t->kind = TY_BITINT;
     t->bit_width = width;
     t->bit_signed = is_signed != 0;
     t->size = width <= 64 ? 9u : 9u * (unsigned)((width + 63) / 64);
     t->align = 9;
-    return intern(ctx, t);
+    return intern(ctx, t, m);
 }
 
 Type *type_complex(TypeCtx *ctx, Type *base)
 {
+    ArenaMark m;
     Type *t;
     if (!ctx || !base)
         return NULL;
@@ -571,18 +596,22 @@ Type *type_complex(TypeCtx *ctx, Type *base)
         return kTypeError;
     if (!is_float_kind(base->kind))
         return NULL;
-    t = calloc(1, sizeof(*t));
+    m = arena_mark(ctx->pool);
+    t = talloc(ctx, sizeof(*t));
+    if (!t)
+        return NULL;
     t->kind = TY_COMPLEX;
     t->base = base;
     t->size = base->size * 2;
     t->align = base->align;
-    return intern(ctx, t);
+    return intern(ctx, t, m);
 }
 
 /* ---- M1 ②：引用 / 成员指针 ---- */
 
 Type *type_ref(TypeCtx *ctx, Type *base, int rvalue)
 {
+    ArenaMark m;
     Type *t;
     if (!ctx || !base)
         return NULL;
@@ -594,12 +623,15 @@ Type *type_ref(TypeCtx *ctx, Type *base, int rvalue)
         return type_ref(ctx, base->base, 0);      /* 折叠：有 & 即 & */
     if (base->kind == TY_RVAL_REF)
         return type_ref(ctx, base->base, 1);      /* 折叠：&& + && → && */
-    t = calloc(1, sizeof(*t));
+    m = arena_mark(ctx->pool);
+    t = talloc(ctx, sizeof(*t));
+    if (!t)
+        return NULL;
     t->kind = rvalue ? TY_RVAL_REF : TY_LVAL_REF;
     t->base = base;
     t->size = 9;                                  /* 引用自身的存储 = 指针 */
     t->align = 9;
-    return intern(ctx, t);
+    return intern(ctx, t, m);
 }
 
 int type_is_ref(Type *t)
@@ -614,6 +646,7 @@ int type_is_rvalue_ref(Type *t)
 
 Type *type_memptr(TypeCtx *ctx, Type *clazz, Type *member)
 {
+    ArenaMark m;
     Type *t;
     if (!ctx || !clazz || !member)
         return NULL;
@@ -622,13 +655,16 @@ Type *type_memptr(TypeCtx *ctx, Type *clazz, Type *member)
     if (!is_record(clazz) || !clazz->sdef || member->kind == TY_VOID
         || type_is_ref(member))
         return NULL;
-    t = calloc(1, sizeof(*t));
+    m = arena_mark(ctx->pool);
+    t = talloc(ctx, sizeof(*t));
+    if (!t)
+        return NULL;
     t->kind = TY_MEMPTR;
     t->base = member;
     t->clazz = clazz;
     t->size = 9;
     t->align = 9;
-    return intern(ctx, t);
+    return intern(ctx, t, m);
 }
 
 int type_is_memptr(Type *t)
@@ -833,31 +869,21 @@ typedef struct {
     int cap;
 } DList;
 
-static int list_add(DList *l, DNode nd)
+/* 中间表在草稿池里增长：成倍取新表、拷贝旧表，旧表随 decl_parse 出口的回退一并作废 */
+static int list_add(DList *l, DNode nd, Arena *a)
 {
     if (l->count >= l->cap) {
         int cap = l->cap ? l->cap * 2 : 8;
-        DNode *n = realloc(l->n, (size_t)cap * sizeof(DNode));
+        DNode *n = arena_alloc(a, (size_t)cap * sizeof(DNode));
         if (!n)
             return 0;
+        if (l->count)
+            memcpy(n, l->n, (size_t)l->count * sizeof(DNode));
         l->n = n;
         l->cap = cap;
     }
     l->n[l->count++] = nd;
     return 1;
-}
-
-static void list_free(DList *l)
-{
-    int i;
-    if (!l)
-        return;
-    for (i = 0; i < l->count; i++)
-        free(l->n[i].params);
-    free(l->n);
-    l->n = NULL;
-    l->count = 0;
-    l->cap = 0;
 }
 
 static unsigned qual_from_text(const char *s)
@@ -880,7 +906,6 @@ static unsigned quals_union(unsigned a, unsigned b);
 static int parse_suffixes(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
                           DList *out)
 {
-    (void)ctx;
     while (*pos < nt) {
         if (tk[*pos].kind == DT_LBRACK) {
             DNode nd;
@@ -898,7 +923,7 @@ static int parse_suffixes(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
             if (*pos >= nt || tk[*pos].kind != DT_RBRACK)
                 return 0;
             (*pos)++;
-            if (!list_add(out, nd))
+            if (!list_add(out, nd, &ctx->scratch))
                 return 0;
         } else if (tk[*pos].kind == DT_LPAREN) {
             DNode nd;
@@ -918,9 +943,14 @@ static int parse_suffixes(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
                     if (*pos >= nt || tk[*pos].kind != DT_TYPE)
                         goto bad;
                     if (nd.nparams >= cap) {
+                        Type **np;
                         cap = cap ? cap * 2 : 4;
-                        nd.params = realloc(nd.params,
-                                            (size_t)cap * sizeof(Type *));
+                        np = arena_alloc(&ctx->scratch, (size_t)cap * sizeof(Type *));
+                        if (!np)
+                            goto bad;
+                        if (nd.nparams)
+                            memcpy(np, nd.params, (size_t)nd.nparams * sizeof(Type *));
+                        nd.params = np;
                     }
                     nd.params[nd.nparams++] = tk[*pos].type;
                     (*pos)++;
@@ -936,12 +966,11 @@ static int parse_suffixes(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
                     goto bad;
                 (*pos)++;
             }
-            if (!list_add(out, nd))
+            if (!list_add(out, nd, &ctx->scratch))
                 goto bad;
             continue;
         bad:
-            free(nd.params);
-            return 0;
+            return 0;                /* 参数表在草稿池里，decl_parse 出口回退 */
         } else {
             break;
         }
@@ -955,7 +984,6 @@ static int decl_node_parse(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
     unsigned ptrq[16];
     int nptr = 0;
     int i;
-    (void)ctx;
 
     while (*pos < nt && tk[*pos].kind == DT_STAR) {
         unsigned q = 0;
@@ -976,12 +1004,10 @@ static int decl_node_parse(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
         if (!decl_node_parse(ctx, tk, nt, pos, abstract, &inner))
             return 0;
         if (*pos >= nt || tk[*pos].kind != DT_RPAREN) {
-            list_free(&inner);
             return 0;
         }
         (*pos)++;
         if (!parse_suffixes(ctx, tk, nt, pos, &inner)) {
-            list_free(&inner);
             return 0;
         }
         *out = inner;
@@ -991,7 +1017,7 @@ static int decl_node_parse(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
         nd.kind = DN_NAME;
         nd.name = tk[*pos].text;
         (*pos)++;
-        if (!list_add(out, nd) || !parse_suffixes(ctx, tk, nt, pos, out))
+        if (!list_add(out, nd, &ctx->scratch) || !parse_suffixes(ctx, tk, nt, pos, out))
             return 0;
     } else {
         DNode nd;
@@ -1000,7 +1026,7 @@ static int decl_node_parse(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
         memset(&nd, 0, sizeof nd);
         nd.kind = DN_NAME;
         nd.name = NULL;
-        if (!list_add(out, nd) || !parse_suffixes(ctx, tk, nt, pos, out))
+        if (!list_add(out, nd, &ctx->scratch) || !parse_suffixes(ctx, tk, nt, pos, out))
             return 0;
     }
 
@@ -1009,7 +1035,7 @@ static int decl_node_parse(TypeCtx *ctx, const DeclToken *tk, int nt, int *pos,
         memset(&nd, 0, sizeof nd);
         nd.kind = DN_PTR;
         nd.quals = ptrq[i];
-        if (!list_add(out, nd))
+        if (!list_add(out, nd, &ctx->scratch))
             return 0;
     }
     return 1;
@@ -1019,17 +1045,18 @@ int decl_parse(TypeCtx *ctx, Type *base, const DeclToken *tokens,
                int ntokens, int *pos, int abstract, DeclResult *out)
 {
     DList l = {0};
+    ArenaMark m;
     Type *t;
     const char *name = NULL;
     int i;
+    int ok;
     if (!ctx || !base || !tokens || !pos || !out)
         return 0;
-    if (!decl_node_parse(ctx, tokens, ntokens, pos, abstract, &l)) {
-        list_free(&l);
-        return 0;
-    }
+    /* 中间表在草稿池里，本函数出口整段回退；下面构造类型走持久池——两池分开，互不作废 */
+    m = arena_mark(&ctx->scratch);
+    ok = decl_node_parse(ctx, tokens, ntokens, pos, abstract, &l);
     t = base;
-    for (i = l.count - 1; i >= 0; i--) {
+    for (i = l.count - 1; ok && i >= 0; i--) {
         DNode *nd = &l.n[i];
         if (nd->kind == DN_NAME) {
             name = nd->name;
@@ -1040,14 +1067,14 @@ int decl_parse(TypeCtx *ctx, Type *base, const DeclToken *tokens,
         } else if (nd->kind == DN_FUNC) {
             t = type_func(ctx, t, nd->params, nd->nparams, nd->variadic);
         }
-        if (!t) {
-            list_free(&l);
-            return 0;
-        }
+        if (!t)
+            ok = 0;
     }
+    arena_rewind(&ctx->scratch, m);
+    if (!ok)
+        return 0;
     out->type = t;
     out->name = name;
-    list_free(&l);
     return 1;
 }
 
@@ -1060,28 +1087,40 @@ static const char *skip_ws(const char *s)
     return s;
 }
 
+static Type *type_from_string_body(TypeCtx *ctx, const char *raw,
+                                  Type *(*struct_cb)(const char *));
+
+/* 每层的工作副本 s 在草稿池里：入口打标记、出口回退（递归层的标记打在本层副本之后，
+ * 各退各的）。构造出来的类型走持久池。 */
 static Type *type_from_string_rec(TypeCtx *ctx, const char *raw,
+                                  Type *(*struct_cb)(const char *))
+{
+    ArenaMark m = arena_mark(&ctx->scratch);
+    Type *t = type_from_string_body(ctx, raw, struct_cb);
+    arena_rewind(&ctx->scratch, m);
+    return t;
+}
+
+static Type *type_from_string_body(TypeCtx *ctx, const char *raw,
                                   Type *(*struct_cb)(const char *))
 {
     char *s;
     size_t n;
     Type *t;
     const char *p;
-    s = strdup(skip_ws(raw));
+    s = arena_strdup(&ctx->scratch, skip_ws(raw));
     if (!s)
         return NULL;
     n = strlen(s);
     while (n && (s[n - 1] == ' ' || s[n - 1] == '\t'))
         s[--n] = 0;
     if (!n) {
-        free(s);
         return NULL;
     }
 
     if (s[n - 1] == '*') {
         s[--n] = 0;
         t = type_from_string_rec(ctx, s, struct_cb);
-        free(s);
         return t ? type_ptr(ctx, t, 0) : NULL;
     }
     if (s[n - 1] == ']') {
@@ -1089,7 +1128,6 @@ static Type *type_from_string_rec(TypeCtx *ctx, const char *raw,
         long long dims[16];
         int nd = 0;
         if (!lb) {
-            free(s);
             return NULL;
         }
         *lb = 0;
@@ -1097,7 +1135,6 @@ static Type *type_from_string_rec(TypeCtx *ctx, const char *raw,
         while (*p) {
             long long len = -1;
             if (nd >= 16) {
-                free(s);
                 return NULL;
             }
             if (*p != ']') {
@@ -1106,19 +1143,16 @@ static Type *type_from_string_rec(TypeCtx *ctx, const char *raw,
                 while (*q >= '0' && *q <= '9') {
                     len = len * 10 + (*q - '0');
                     if (len > 0x7fffffffLL) {
-                        free(s);
                         return NULL;
                     }
                     q++;
                 }
                 if (q == p) {
-                    free(s);
                     return NULL;
                 }
                 p = q;
             }
             if (*p != ']') {
-                free(s);
                 return NULL;
             }
             p++;
@@ -1126,12 +1160,10 @@ static Type *type_from_string_rec(TypeCtx *ctx, const char *raw,
             if (*p == '[')
                 p++;
             else if (*p) {
-                free(s);
                 return NULL;
             }
         }
         t = type_from_string_rec(ctx, s, struct_cb);
-        free(s);
         if (!t) return NULL;
         /* 字符串是外层维度在前；ADT 构造要从内层往外层包。 */
         while (nd-- > 0)
@@ -1145,7 +1177,6 @@ static Type *type_from_string_rec(TypeCtx *ctx, const char *raw,
         t = struct_cb ? struct_cb(s) : NULL;
         if (!t)
             t = type_struct_incomplete(ctx, tag, is_union);
-        free(s);
         return t;
     }
 
@@ -1167,7 +1198,6 @@ static Type *type_from_string_rec(TypeCtx *ctx, const char *raw,
             t = type_bitint(ctx, (int)w, !uns);
         else
             t = NULL;
-        free(s);
         return t;
     }
     if (!strcmp(s, "void")) t = type_basic(ctx, TY_VOID);
@@ -1191,7 +1221,6 @@ static Type *type_from_string_rec(TypeCtx *ctx, const char *raw,
     else if (!strcmp(s, "__tint2")) t = type_basic(ctx, TY_TINT2);
     else if (!strcmp(s, "__tbool")) t = type_basic(ctx, TY_TBOOL);
     else t = NULL;
-    free(s);
     return t;
 }
 
@@ -1349,19 +1378,20 @@ static int quals_includes(unsigned a, unsigned b)
 
 Type *type_qualified(TypeCtx *ctx, Type *t, unsigned quals)
 {
+    ArenaMark m;
     Type *c;
     if (!ctx || !t || !quals || quals_includes(t->quals, quals))
         return t;
     if (type_is_error(t))
         return t;               /* 毒化类型没有限定形态：永远是那一个单例 */
-    c = malloc(sizeof(*c));
+    m = arena_mark(ctx->pool);
+    c = talloc(ctx, sizeof(*c));
     if (!c)
         return t;
     *c = *t;                    /* 浅拷贝：base/params/sdef 与原类型共享 */
     c->quals = quals_union(c->quals, quals);
-    c->borrow = 1;
     c->next = NULL;
-    return intern(ctx, c);      /* type_same 比较 quals：volatile int 与 int 不同型 */
+    return intern(ctx, c, m);   /* type_same 比较 quals：volatile int 与 int 不同型 */
 }
 
 int type_is_volatile(Type *t)

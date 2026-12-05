@@ -3,6 +3,8 @@
 
 #include <stddef.h>
 
+#include "trirv_arena.h"
+
 /* P1: trirv_cc 的规范化类型 ADT。
  * 这是宿主侧编译器基础设施，不是 guest 运行时类型。 */
 
@@ -45,7 +47,11 @@ typedef struct TypeStruct {
     TypeClass *cls;
 } TypeStruct;
 
-TypeCtx *type_ctx_new(void);
+/* M1 ③：TypeCtx 接 Arena。persistent == NULL 时上下文自有一个持久池，type_ctx_free 整池销毁；
+ * 传入调用方的持久池则「绑定」——类型节点与元数据从它里面取，type_ctx_free 只释放上下文
+ * 本身，类型节点随池存活、由池的主人销毁。声明符解析与字符串解析的中间数据走上下文自有的
+ * 草稿池，每次调用后回退。 */
+TypeCtx *type_ctx_new(Arena *persistent);
 void type_ctx_free(TypeCtx *ctx);
 
 Type *type_basic(TypeCtx *ctx, TypeKind kind);
@@ -63,7 +69,7 @@ Type *type_bitfield(TypeCtx *ctx, Type *base, int bit_pos, int bit_size);
 Type *type_bitint(TypeCtx *ctx, int width, int is_signed);
 Type *type_complex(TypeCtx *ctx, Type *base);
 Type *type_struct_incomplete(TypeCtx *ctx, const char *tag, int is_union);
-int type_struct_complete(Type *t, TypeField *fields, int nfields);
+int type_struct_complete(TypeCtx *ctx, Type *t, TypeField *fields, int nfields);
 TypeStruct *type_struct_info(Type *t);
 
 /* 字符串桥接：现有 trirv_cc 字符串类型 → ADT；struct 由回调提供。 */
@@ -112,14 +118,14 @@ Type *type_member_class(Type *t);
 /* ---- M1 ②：类 / 基类 / 虚表元数据 ----
  * 只有先经 type_class_set 标成类的 struct/union 才能挂元数据（纯结构永远没有）。
  * 带限定的类型副本（type_qualified）与原类型共享同一份元数据（挂点在类型定义上）。 */
-int type_class_set(Type *t);                      /* 幂等；非 struct/union 返回 0 */
+int type_class_set(TypeCtx *ctx, Type *t);        /* 幂等；非 struct/union 返回 0 */
 int type_is_class(Type *t);
 TypeClass *type_class_info(Type *t);              /* 纯结构 → NULL */
-int type_vslot_add(Type *t, const char *name);    /* 返回槽位下标；重名 / 非类 / 失败 → -1 */
+int type_vslot_add(TypeCtx *ctx, Type *t, const char *name);   /* 返回槽位下标；重名 / 非类 / 失败 → -1 */
 int type_vslot_find(Type *t, const char *name);   /* 槽位下标或 -1 */
 int type_vslot_count(Type *t);
 const char *type_vslot_name(Type *t, int index);  /* 越界 → NULL */
-int type_super_add(Type *t, Type *base, unsigned offset);   /* 基类表末尾追加；返回下标或 -1 */
+int type_super_add(TypeCtx *ctx, Type *t, Type *base, unsigned offset);   /* 基类表末尾追加；返回下标或 -1 */
 int type_super_count(Type *t);
 Type *type_super_type(Type *t, int index);        /* 越界 → NULL */
 unsigned type_super_offset(Type *t, int index);   /* 越界 → 0 */
