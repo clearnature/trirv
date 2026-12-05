@@ -182,7 +182,7 @@ SUITES = [
     ("trirv_arena_unit.py", "Arena 基础库单元——三列编译 + 运行 + 宿主 ASan（53 项）", False, None),
     ("trirv_routeb_golden.py", "路线 B Golden 回归——冻结点 449962d，130 条降级 C 哈希/退出码/诊断码", False, None),
     ("trirv_cc_trvo_link.py", "TRVO 跨单元链接 34 项——字符串引用/地址初值重定位/static 函数/类型字段/超长记录", False, None),
-    ("trirv_selfhost_std_lock.py", "实现标准锁定 STD-TRV-SELFHOST-03（宿主 C99 严格 + 词法锁 + 禁用语法）", False, None),
+    ("trirv_selfhost_std_lock.py", "实现标准锁定 STD-TRV-SELFHOST-03（宿主 -std=c11 严格 + 词法锁 + 禁用语法 + 位运算锁 + 断言锁 + _Static_assert 三列自证）", False, None),
     ("trirv_three_way.py",        "C 三向差分 clang/tri-tcc/nc/selfhost", False, None),
     ("trirv_tcc_native.py",       "tri-tcc trirv_native 方言属性 5 项", False, None),
     ("trirv_tcc_bitint.py",       "tri-tcc _BitInt(N) 支持 5 项", False, None),

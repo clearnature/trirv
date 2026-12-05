@@ -14,7 +14,7 @@
  * arena_compact 按上限把复用链里超出的整块真正释放。
  *
  * M2 之前与 trirv_type 同置 cc/ 顶层，归属蓝图 §二 的 ctx/ 子系统。
- * 实现标准：STD-TRV-SELFHOST-03（纯 C99 严格子集）。
+ * 实现标准：STD-TRV-SELFHOST-03（C99 严格子集 + _Static_assert，ADR-45）。
  */
 #ifndef TRIRV_ARENA_H
 #define TRIRV_ARENA_H

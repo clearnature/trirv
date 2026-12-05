@@ -7,7 +7,8 @@ tests/corpus/trirv_type_whitebox.c（单 TU：语料自己 #include 被测模块
 type_to_string 各类型分支、type_from_string 的数组/_BitInt/错误分支、decl 解析器的限定符/
 嵌套声明符/错误路径、结构体布局、驻留引擎、常用算术转换）。
 
-  列 1 宿主标准：gcc / clang 以 -std=c99 -pedantic -pedantic-errors -Wall -Wextra -Werror
+  列 1 宿主标准：gcc / clang 以 -std=c11 -pedantic -pedantic-errors -Wall -Wextra -Werror
+                 （实现基线 C99 子集 + _Static_assert，ADR-45；其余 C11 特性由实现标准锁的词法锁拦）
                  编译并运行；clang 另加 ASan/UBSan。
   列 2 主路线  ：trirv_cc 编译（链接 guest libc/musl/rt，同 L3 自举的链接面），C VM 运行。
   列 3 第二列  ：tri-tcc（-nostdlib 口径同 trirv_arena_unit），C VM 运行。
@@ -41,7 +42,7 @@ TCC_KNOWN = ("cast between pointer and integer of different size",)
 GUEST_LIBS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),
               ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
 # -Wno-deprecated-declarations：macOS SDK 把 sprintf 标成 deprecated（告警出自系统头的声明，不是自有文件）。
-STRICT = ["-std=c99", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
+STRICT = ["-std=c11", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
           "-Wno-deprecated-declarations"]
 ASAN = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
 
@@ -94,7 +95,7 @@ def main():
                             ("clang+ASan/UBSan", "clang", ASAN)):
         exe = os.path.join(d, "typeunit_" + str(len(out)))
         r = run([cc] + STRICT + extra + ["-I", "cc", UNIT, "-o", exe])
-        check("列 1 %s 严格 C99 零诊断编译" % name,
+        check("列 1 %s 严格 -std=c11 零诊断编译（实现基线 C99 子集 + _Static_assert，ADR-45）" % name,
               r.returncode == 0 and r.stdout == "" and r.stderr == "", r.stdout + r.stderr)
         if r.returncode != 0:
             continue

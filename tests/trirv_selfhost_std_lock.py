@@ -3,14 +3,26 @@
 
 编译器**用什么语言写**（实现语言标准）与编译器**能编译什么语言**（目标语言标准
 STD-TRV-LANG-02）是两件事。目标语言扩到 C23/C++23 的同时，`cc/trirv_cc.c` 自身
-必须留在纯 C99 严格子集里「只收不放」——理由：自举链的最弱一环是 trirv_cc 自己；
-保留极简 Stage0 种子的可移植性（换宿主/新架构时任意基础 C99 编译器即可拉起）；
+必须留在「C99 严格子集 + `_Static_assert`」里「只收不放」——理由：自举链的最弱一环是 trirv_cc 自己；
+保留极简 Stage0 种子的可移植性（换宿主/新架构时任意基础 C 编译器即可拉起）；
 新特性的边界缺陷不与编译器自举耦合。
+
+**ADR-45（2026-12-05 用户拍板）**：实现基线从纯 C99 修订为 **C99 严格子集 + `_Static_assert`**，
+不升格为 C11——其余 C11/C23/GNU 特性继续冻结。依据（探针实测）：trirv_cc 与 tri-tcc 都已正确支持
+`_Static_assert`（真断言过、假断言 `static assertion failed`、非常量与未定义标识符拒绝），宿主
+`-std=c11` 原生支持；断言用的常量求值本就存在，且编译器源码里的断言会先被宿主编译器独立判一次，
+TCB 增量极小，收益是把表长/枚举/偏移/布局不变量锁进每一次自举。第 1 列因此改用 `-std=c11`
+（仅借它放行这一个关键字的语法，其余非基线特性由词法锁拦）。被探针排除的候选：`enum E : T`
+（trirv_cc 不支持；布局上每个标量成员恒占一槽，堆收益为零；子字打包是独立 ABI 变更）、
+`<stdckdint.h>`（guest 无头文件；45-trit 字上尺寸乘法溢出不可达——真正可达的负长度已在 guest
+malloc 入口堵住）、`typeof`（C11 严格模式下宿主拒绝，放行须升 C23；纯 C99 宏已把类型与尺寸绑在
+同一 token 上）。
 
 trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住有人在编译器源码里写
 `_Generic`——所以本套件把实现标准**独立于 trirv_cc 的能力**锁成门禁：
 
-  A. 第 1 列·宿主标准：`$HOSTCC -std=c99 -pedantic -pedantic-errors -Wall -Wextra -Werror`
+  A. 第 1 列·宿主标准：`$HOSTCC -std=c11 -pedantic -pedantic-errors -Wall -Wextra -Werror`
+     （`-std=c11` 仅用于放行 `_Static_assert`，ADR-45）
      编译 unity 入口 cc/trirv_cc.c，并把每个模块 .c（trirv_type.c 及后续新增的统一编译器
      模块）再独立编译一次，全部零诊断。非 ISO 的宿主库依赖只允许白名单（现仅 `strdup`，
      POSIX/C23）——在严格模式隐藏它的宿主（glibc）上以隐式声明诊断形式出现，其余一律失败。
@@ -18,21 +30,29 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
      GNU 扩展一律不得出现（`__attribute__`/`__typeof__` 连 -pedantic 都不报）。
   C. 禁用语法子集（蓝图 STD-TRV-SELFHOST-03；trirv_cc 自 2026-12-05 起已能编译它们，
      所以更需要显式锁）：指定初始化器、复合字面量、柔性数组成员、匿名 struct/union
-     成员、`[[属性]]`。
+     成员、`[[属性]]`。第 1 列升到 `-std=c11` 后宿主也不再拒绝匿名成员——这一类只靠本条锁
+     （能红自证在 MUST_FLAG_SYNTAX）。
   E. 位运算锁：编译器源码里不得出现二元 `&` `|` `^`（含 `&=` `|=` `^=`）。本征方言里这三个
      运算逐 trit 取 min / max / XOR，位标志与掩码在 guest 上与宿主语义不同（`1 & 4 == 1`）——
      同一份源码宿主全绿、自举后全错（2026-12-05 实测：导入函数的 static/变参状态用位标志返回，
      guest 上每个导入函数都被当成 static 改名）。状态用独立的 int 或不同的返回值区分。
-  D. 自证（红门禁）：对每一类违规注入样本，A/B/C/E 的检查器必须报出；对干净 C99
-     样本必须零误报。检查器空转即本套件失败。
+  F. 断言锁：`_Static_assert` 的条件里出现 sizeof / offsetof 时，除下标 `[0]` 与字面量 `0` 之外
+     不得再有数字字面量——`sizeof(int) == 9`、`sizeof(Node) == 378` 只在 guest 成立，宿主列当场断掉；
+     `sizeof(void *) >= 2 * sizeof(int)` 反过来只在宿主成立。只许写宿主与 guest 恒成立的关系：
+     表长对枚举、大小与偏移的序关系、宽度关系。不含 sizeof / offsetof 的断言不受限。
+  D. 自证（红门禁）：对每一类违规注入样本，A/B/C/E/F 的检查器必须报出；对干净样本
+     （含合规的 `_Static_assert`）必须零误报。检查器空转即本套件失败。
+  G. `_Static_assert` 三列自证：真断言在宿主 `-std=c11`、trirv_cc、tri-tcc 三列都编得过，
+     假断言在三列都编不过（红）——放行它的前提是三列行为一致，每次运行都重新证明。
 
 范围 = Stage0 种子要编译的全部源码，自动发现（见 compiler_sources）：`cc/` 顶层的
 trirv_*.c/.h + 子系统目录 ctx/ lex/ type/ sema/ hir/ cg/，现为 `cc/trirv_cc.c`（unity 包含
-`trirv_type.c/.h`）。运行库（`cc/trirv_libc.c` 等）是 guest 侧目标代码，归 LANG-02 与 L3 管，不在此列。
+`trirv_arena.c/.h`、`trirv_type.c/.h`）。运行库（`cc/trirv_libc.c` 等）是 guest 侧目标代码，归 LANG-02 与 L3 管，不在此列。
 ASan/UBSan 下的全量执行由 `run_all_tests.py --san` 承担。
 函数地址作静态初值（蓝图禁用项）需要语义分析，本套件不查——trirv_cc 仍拒绝它，自举即报。
 
-放宽（把某特性纳入实现基线）须走 ADR 修订，不是改本文件的表。
+放宽（把某特性纳入实现基线）须走 ADR 修订，不是改本文件的表。在册修订：ADR-45（2026-12-05，
+`_Static_assert`）。
 """
 import os
 import re
@@ -50,7 +70,8 @@ CC_DIR = os.path.join(ROOT, "cc")
 # A 编译 unity 入口，并把每个模块 .c 再独立编译一次（unity 包含会掩盖缺失的 #include）；
 # B/C 逐文件检查——命中时报出真实文件名与行号（unity 展开后的行号对不上源文件）。
 UNITY_SRC = os.path.join("cc", "trirv_cc.c")
-KNOWN_SEED_SOURCES = {UNITY_SRC, os.path.join("cc", "trirv_type.c"), os.path.join("cc", "trirv_type.h")}
+KNOWN_SEED_SOURCES = {UNITY_SRC, os.path.join("cc", "trirv_arena.c"), os.path.join("cc", "trirv_arena.h"),
+                      os.path.join("cc", "trirv_type.c"), os.path.join("cc", "trirv_type.h")}
 # 蓝图 §二 的六个子系统落地目录（ctx/ lex/ type/ sema/ hir/ cg/），出现即纳入
 SUBSYSTEM_DIRS = ("ctx", "lex", "type", "sema", "hir", "cg")
 # cc/ 下的目标侧代码（guest 运行库/固件/工具）：归 LANG-02 与 L3 管，不是编译器实现
@@ -81,8 +102,9 @@ LINT_SOURCES = [os.path.join("cc", s) for s in compiler_sources(CC_DIR)]
 INCLUDE_DIRS = ["cc"] + [os.path.join("cc", d) for d in SUBSYSTEM_DIRS
                          if os.path.isdir(os.path.join(CC_DIR, d))]
 
-# 第 1 列：蓝图原命令（拍板口径另加 -pedantic-errors）+ 允许「隐式声明」降为警告以便套用 POSIX 白名单
-STRICT_FLAGS = ["-std=c99", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
+# 第 1 列：蓝图原命令（拍板口径另加 -pedantic-errors）+ 允许「隐式声明」降为警告以便套用 POSIX 白名单。
+# -std=c11（ADR-45，2026-12-05）：仅用于放行 _Static_assert 的语法；其余 C11 特性仍由 B 词法锁拦。
+STRICT_FLAGS = ["-std=c11", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
                 "-Wno-error=implicit-function-declaration"]
 # 非 ISO C99 的宿主库依赖白名单（名字, 依据）
 POSIX_ALLOWLIST = {
@@ -90,8 +112,9 @@ POSIX_ALLOWLIST = {
 }
 
 FORBIDDEN_IDENTS = {
-    # C11 关键字与 <std*.h> 宏形态
-    "_Static_assert": "C11 关键字", "static_assert": "C11 <assert.h> 宏 / C23 关键字",
+    # C11 关键字与 <std*.h> 宏形态。`_Static_assert` 自 ADR-45（2026-12-05）起在基线内，不在此表；
+    # `static_assert` 宏形态仍冻结（要经 <assert.h>，且与 C23 关键字同形）。
+    "static_assert": "C11 <assert.h> 宏 / C23 关键字",
     "_Generic": "C11 关键字",
     "_Alignas": "C11 关键字", "alignas": "C11 <stdalign.h> 宏",
     "_Alignof": "C11 关键字", "alignof": "C11 <stdalign.h> 宏",
@@ -380,11 +403,64 @@ def lint_bitwise(code):
     return hits
 
 
+def _paren_group(code, i):
+    """code[i] 是左括号：返回 (这对括号之间的内容, 右括号下标)。入参已 strip_c。"""
+    depth = 0
+    for j in range(i, len(code)):
+        if code[j] == "(":
+            depth += 1
+        elif code[j] == ")":
+            depth -= 1
+            if depth == 0:
+                return code[i + 1:j], j
+    return code[i + 1:], len(code)
+
+
+def _first_arg(arg):
+    """取实参表的第一个顶层实参（条件）。"""
+    depth = 0
+    for j, ch in enumerate(arg):
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            return arg[:j]
+    return arg
+
+
+def lint_assert_numbers(code):
+    """F：`_Static_assert` 的条件里不得写死平台绝对数。入参须已 strip_c + blank_directives。
+    返回 [(行, 规则, 说明)]。
+
+    条件里出现 sizeof / offsetof 时，除下标 `[0]` 与十进制字面量 `0` 之外不得再有数字字面量：
+    `sizeof(int) == 9`、`sizeof(Node) == 378` 只在 guest 成立；`sizeof(void *) >= 2 * sizeof(int)`
+    只在宿主成立——自举两列必有一列断掉。要锁数字就先把数字写成枚举（表长对枚举），
+    或者改写成序关系。不含 sizeof / offsetof 的断言（枚举上限之类）不受限。"""
+    hits = []
+    i, n = 0, len(code)
+    while i < n:
+        m = re.compile(r"\b_Static_assert\s*\(").search(code, i)
+        if m is None:
+            break
+        arg, end = _paren_group(code, m.end() - 1)
+        cond = _first_arg(arg)
+        if "sizeof" in cond or "offsetof" in cond:
+            probe = re.sub(r"\[\s*0\s*\]", "", cond)
+            probe = re.sub(r"(?<![\w.])0+(?![\w.])", "", probe)     # 十进制字面量 0（0x.. 后跟 x，不匹配）
+            if re.search(r"\d", probe):
+                hits.append((_line_of(code, m.start()), "F.断言字面量",
+                             "`%s`：含 sizeof/offsetof 的断言里不得出现 [0] 与 0 以外的数字字面量"
+                             "（平台绝对数；改成表长对枚举或序关系）" % " ".join(cond.split())[:70]))
+        i = end + 1
+    return hits
+
+
 def lint_source(text, src=""):
-    """对一份源码做 B+C+E。返回 (findings, stripped)。"""
+    """对一份源码做 B+C+E+F。返回 (findings, stripped)。"""
     stripped = strip_c(text)
     return lint_tokens(stripped, src) + lint_syntax(blank_directives(stripped)) \
-        + lint_bitwise(blank_directives(stripped)), stripped
+        + lint_bitwise(blank_directives(stripped)) + lint_assert_numbers(blank_directives(stripped)), stripped
 
 
 def non_posix_implicit(diag):
@@ -424,10 +500,10 @@ def main():
             print("FAIL %s%s" % (tag, (": " + detail) if detail else ""))
 
     # ---------- A. 第 1 列·宿主标准 ----------
-    check("范围发现含已知种子源（trirv_cc.c / trirv_type.c / trirv_type.h）：%d 个文件" % len(LINT_SOURCES),
+    check("范围发现含已知种子源（trirv_cc.c / trirv_arena.[ch] / trirv_type.[ch]）：%d 个文件" % len(LINT_SOURCES),
           KNOWN_SEED_SOURCES <= set(LINT_SOURCES), "漏：%s" % sorted(KNOWN_SEED_SOURCES - set(LINT_SOURCES)))
     good, diag, allowed = strict_compile(UNITY_SRC, INCLUDE_DIRS)
-    check("A 第 1 列 %s -std=c99 -pedantic -pedantic-errors -Wall -Wextra -Werror：%s" % (HOSTCC, UNITY_SRC),
+    check("A 第 1 列 %s -std=c11 -pedantic -pedantic-errors -Wall -Wextra -Werror：%s" % (HOSTCC, UNITY_SRC),
           good, diag.strip()[-1200:])
     for name in allowed:
         check("A POSIX 白名单依赖 %s（%s）" % (name, POSIX_ALLOWLIST[name]), True)
@@ -444,7 +520,7 @@ def main():
             text = fp.read()
         hits, stripped = lint_source(text, src)
         used_all |= exceptions_used(stripped, src)
-        check("B+C+E 词法/语法/位运算锁：%s（%d 行）" % (src, stripped.count("\n") + 1), not hits,
+        check("B+C+E+F 词法/语法/位运算/断言锁：%s（%d 行）" % (src, stripped.count("\n") + 1), not hits,
               "; ".join("%s:L%d %s %s" % ((src,) + h) for h in hits[:12]))
     declared = {(tok, stmt) for tok, es in TOKEN_EXCEPTIONS.items() for f, stmt in es}
     check("B 例外表无死条目（例外已从源码消除的须删表项）：%d 条在册" % len(declared),
@@ -454,7 +530,6 @@ def main():
 
     # ---------- D. 自证：检查器必须能红 ----------
     MUST_FLAG_TOKEN = [
-        ("_Static_assert", 'int main(void){ _Static_assert(1, "x"); return 0; }'),
         ("constexpr", "constexpr int k = 3;\nint main(void){ return k; }"),
         ("nullptr", "int main(void){ int *p = nullptr; return p == 0; }"),
         ("bool", "int main(void){ bool b = 1; return b ? 0 : 1; }"),
@@ -469,6 +544,33 @@ def main():
         hits, _ = lint_source(src)
         check("D 词法锁能红：'%s'" % word,
               any(word in h[2] and h[1] == "B.词法" for h in hits), "未报出")
+    # `_Static_assert` 在基线内（ADR-45）：词法锁不得再报它；`static_assert` 宏形态照旧要报
+    for tag, src in (("函数内", 'int main(void){ _Static_assert(1, "x"); return 0; }\n'),
+                     ("文件作用域", 'enum { K_COUNT = 3; };\n_Static_assert(K_COUNT > 2, "k");\nint main(void){ return 0; }\n'),
+                     ("无消息串", "int main(void){ _Static_assert(1); return 0; }\n")):
+        hits, _ = lint_source(src)
+        check("D 词法锁不误报 `_Static_assert`（%s）" % tag, not hits, "; ".join("L%d %s %s" % h for h in hits[:3]))
+    hits, _ = lint_source('#include <assert.h>\nint main(void){ static_assert(1, "x"); return 0; }\n')
+    check("D 词法锁能红：'static_assert' 宏形态仍冻结", any("static_assert" in h[2] for h in hits), "未报出")
+
+    # 规则 F 能红 / 不误报（ADR-45 的源码书写约束：断言只写宿主与 guest 恒成立的关系）
+    for src in ('_Static_assert(sizeof(int) == 9, "guest 绝对数");\n',
+                '_Static_assert(sizeof(struct Node) == 378, "guest 绝对数");\n',
+                '_Static_assert(sizeof(void *) >= 2 * sizeof(int), "只在宿主成立");\n',
+                '_Static_assert(offsetof(struct S, b) - offsetof(struct S, a) == 9, "偏移差");\n',
+                'int main(void){ _Static_assert(8 == sizeof(void *), "宿主绝对数"); return 0; }\n',
+                '_Static_assert(sizeof(int) == 9 /* 注释里的不算，字面量算 */, "x");\n'):
+        hits, _ = lint_source(src)
+        check("D 断言锁能红：%s" % src.strip()[:58], len(hits) == 1 and hits[0][1] == "F.断言字面量",
+              "; ".join("L%d %s %s" % h for h in hits[:3]))
+    for src in ('_Static_assert(sizeof tbl / sizeof tbl[0] == K_COUNT, "表长对枚举");\n',
+                '_Static_assert(sizeof(struct Sub) <= sizeof(struct Parent), "大小序关系");\n',
+                '_Static_assert(offsetof(struct S, b) > offsetof(struct S, a), "偏移序关系");\n',
+                '_Static_assert(sizeof(void *) >= sizeof(int), "宽度关系");\n',
+                '_Static_assert(sizeof(void *) % ARENA_ALIGN == 0, "0 是允许的字面量");\n',
+                '_Static_assert(K_COUNT <= 64, "不含 sizeof 的断言不受限");\n'):
+        hits, _ = lint_source(src)
+        check("D 断言锁不误报：%s" % src.strip()[:58], not hits, "; ".join("L%d %s %s" % h for h in hits[:3]))
     MUST_FLAG_SYNTAX = [
         ("C.指定初始化器", "struct P { int x, y; };\nint main(void){ struct P p = { .y = 2, .x = 1 }; return p.x; }"),
         ("C.指定初始化器", "int main(void){ int a[4] = { [2] = 7, [0] = 5 }; return a[2]; }"),
@@ -515,9 +617,11 @@ def main():
 #define WITH(x) ((x) + 1)
 typedef struct { int a; char *s; } T;
 typedef union { int i; char c[4]; } U;
-enum { A, B = 2 };
-static int tab[] = {1, 2, 3};
+enum { A, B = 2, TAB_N };
+_Static_assert(sizeof(void *) >= sizeof(int), "指针不窄于 int");
 static const char *names[] = {"typeof", "_Static_assert"};   /* 字符串同理 */
+static int tab[TAB_N] = {1, 2, 3};
+_Static_assert(sizeof tab / sizeof tab[0] == TAB_N, "表长对枚举");
 static int sum(int n, int *v){ int i, s = 0; for (i = 0; i < n; i++) s += v[i]; return s; }
 static void g(int a[], int n){ int i; for (i = 0, a[0] = 1; i < n; i++) a[i] = 0; }
 static void h(int (*cb)(void), char **argv){ if (cb) { argv[0] = 0; } }
@@ -549,7 +653,7 @@ int main(int argc, char **argv){
         check("D 位运算锁不误报取地址：%s" % src.strip().splitlines()[-1][:40], not hits,
               "; ".join("L%d %s %s" % h for h in hits[:3]))
     hits, _ = lint_source(CLEAN)
-    check("D 干净 C99 样本零误报（声明/控制流/typedef 匿名/嵌套初始化/宏/取地址/逻辑与或）", not hits,
+    check("D 干净样本零误报（声明/控制流/typedef 匿名/嵌套初始化/宏/取地址/逻辑与或/合规断言）", not hits,
           "; ".join("L%d %s %s" % h for h in hits[:8]))
     ex_ok = "typedef __int128 tri_wide;\n"
     ex_bad = ("typedef __int128 tri_wide;\n"
@@ -581,8 +685,8 @@ int main(int argc, char **argv){
 
     # 第 1 列的编译器必须真的拒绝越界写法
     COMPILE_MUST_FAIL = [
-        ("_Static_assert（C11）", 'int main(void){ _Static_assert(1, "x"); return 0; }'),
-        ("匿名 union 成员（C11）", "struct S { int a; union { int b; char c[4]; }; };\nint main(void){ return 0; }"),
+        # 匿名成员不在此列：第 1 列升到 -std=c11 后宿主不再拒绝它（C11 合法），只由 C 词法/语法锁拦，
+        # 能红自证在 MUST_FLAG_SYNTAX（"C.匿名成员"）。
         ("typeof（C23/GNU）", "int main(void){ int x = 1; typeof(x) y = x; return y; }"),
         ("[[属性]]（C23）", "[[nodiscard]] int f(void){ return 1; }\nint main(void){ return f(); }"),
         ("无原型声明 ()", "static int g(){ return 1; }\nint main(void){ return g(); }"),
@@ -599,7 +703,56 @@ int main(int argc, char **argv){
     with open(path, "w") as fp:
         fp.write(CLEAN)
     good, diag, _ = strict_compile(path)
-    check("D 第 1 列能绿：干净 C99 样本", good, diag.strip()[-400:])
+    check("D 第 1 列能绿：干净样本（含两条合规 `_Static_assert`，-std=c11）", good, diag.strip()[-400:])
+
+    # ---------- G. `_Static_assert` 三列自证（ADR-45）：真断言三列都过，假断言三列都红 ----------
+    SA_TRUE = ('enum { K_COUNT = 3 };\nstatic int tbl[K_COUNT];\n'
+               '_Static_assert(sizeof tbl / sizeof tbl[0] == K_COUNT, "tbl 对齐枚举");\n'
+               '_Static_assert(sizeof(void *) >= sizeof(int), "指针不窄于 int");\n'
+               'int main(void){ tbl[0] = K_COUNT; _Static_assert(1, "恒真"); return tbl[0] - 3; }\n')
+    SA_FALSE = SA_TRUE.replace('_Static_assert(1, "恒真");', '_Static_assert(K_COUNT == 4, "恒假");')
+    sa_t, sa_f = os.path.join(tmp, "sa_true.c"), os.path.join(tmp, "sa_false.c")
+    for path, text in ((sa_t, SA_TRUE), (sa_f, SA_FALSE)):
+        with open(path, "w") as fp:
+            fp.write(text)
+    good, diag, _ = strict_compile(sa_t)
+    check("G 宿主 -std=c11：真断言编得过", good, diag.strip()[-300:])
+    good, diag, _ = strict_compile(sa_f)
+    check("G 宿主 -std=c11：假断言编不过（红）", not good and "static assertion" in diag.lower(),
+          diag.strip()[-300:])
+    from _build_cache import build_host_cc
+    cc = os.path.relpath(build_host_cc(), ROOT)
+    for tag, path, want_ok in (("真断言编得过", sa_t, True), ("假断言编不过（红）", sa_f, False)):
+        out = path[:-2] + ".trv"
+        if os.path.exists(out):
+            os.remove(out)
+        r = subprocess.run([cc, os.path.relpath(path, ROOT), os.path.relpath(out, ROOT)],
+                           cwd=ROOT, capture_output=True, text=True, timeout=120)
+        both = r.stdout + r.stderr
+        if want_ok:
+            check("G trirv_cc：真断言编得过", r.returncode == 0 and os.path.exists(out), both[-300:])
+        else:
+            check("G trirv_cc：假断言编不过（红）",
+                  r.returncode != 0 and "static assertion" in both.lower() and not os.path.exists(out), both[-300:])
+    tcc = os.path.join(ROOT, "tinycc", "trirv-tcc")
+    if not os.path.exists(tcc):
+        print("SKIP G tri-tcc：%s 未构建（不计入 PASS）" % os.path.relpath(tcc, ROOT))
+    else:
+        tcc_flags = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int", "-Dtrue=1", "-Dfalse=0",
+                     "-D__TRIRV__=1", "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include"]
+        for tag, path, want_ok in (("真断言编得过", sa_t, True), ("假断言编不过（红）", sa_f, False)):
+            obj = path[:-2] + ".o"
+            if os.path.exists(obj):
+                os.remove(obj)
+            r = subprocess.run([os.path.relpath(tcc, ROOT)] + tcc_flags
+                               + ["-c", os.path.relpath(path, ROOT), "-o", os.path.relpath(obj, ROOT)],
+                               cwd=ROOT, capture_output=True, text=True, timeout=120)
+            both = r.stdout + r.stderr
+            if want_ok:
+                check("G tri-tcc：真断言编得过", r.returncode == 0 and os.path.exists(obj), both[-300:])
+            else:
+                check("G tri-tcc：假断言编不过（红）",
+                      r.returncode != 0 and "static assertion" in both.lower() and not os.path.exists(obj), both[-300:])
 
     print("实现标准锁定（STD-TRV-SELFHOST-03）契约：%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1

@@ -5187,6 +5187,10 @@ static int FUNC_RET_BITW, FUNC_RET_BITS;      /* 当前函数返回类型是 _Bi
  * 拿几个把它们预先装好，循环里直接当只读寄存器用。 */
 #define CC_MAX 2
 static tri_wide CC_V[CC_MAX]; static int CC_R[CC_MAX]; static int CC_N;   /* 45-trit 常量超 long long */
+/* ADR-45 后第一条进编译器源码的 _Static_assert：两张平行表必须等长。只写宿主与 guest 恒成立的关系，
+ * 不写死平台字节数（实现标准锁的规则 F 会拦后者）。trirv_cc 的常量求值不认带 sizeof 的条件表达式
+ * （`ARENA_ALIGN % sizeof(void *) == 0` 被拒，2026-12-05 实测）——断言写法以三列都编得过为准。 */
+_Static_assert(sizeof CC_V / sizeof CC_V[0] == sizeof CC_R / sizeof CC_R[0], "45-trit 常量值表与残数表等长");
 static void collect_fn_consts(Node*n){
     if(!n||CC_N>=CC_MAX) return;
     if(n->k==N_NUM){
