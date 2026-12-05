@@ -15,8 +15,9 @@
 与真实 stage1 只差三条语句）；用宿主编译器把它编成 guest 产物，再让它在 VM 里编译真实的
 cc/trirv_cc.c；从 VM 输出读三行 TRVHEAP。
 
-余量闸门：蓝图 §九-5 的口径是堆峰值 < 80%。ENFORCE_BUDGET 现为 False——测量先行，
-Arena 接入 trirv_cc（M2）后置 True；分类逻辑由自证覆盖，不靠它现在会红。
+余量闸门：蓝图 §九-5 的口径是堆峰值 < 80%。2026-12-05 省堆三刀（声明符数组/字面量缓冲按实际
+用量、稀疏弛豫表、输出行池 + 词法驻留）后实测 74.6%，闸门启用为回归护栏（此前为 False：测量先行，
+达标后再置 True）。余量约 25% ≈ 125 KB 源码当量——编译器源码净增到越线时本套件会红。
 """
 import os
 import re
@@ -33,7 +34,7 @@ VM = os.path.join("vm", "bin", "trirv_vm")
 LIBS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),
         ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
 STEPS = os.environ.get("TRV_L3_STAGE2_STEPS", "60000000000")
-ENFORCE_BUDGET = False
+ENFORCE_BUDGET = True
 BUDGET = 0.80
 DECL = "int brk(int addr);\n"
 MAIN_OPEN = "int main(int argc,char**argv){\n"
