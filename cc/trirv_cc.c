@@ -1297,9 +1297,69 @@ typedef enum {
     N_NUM,N_STR,N_VAR,N_BIN,N_UN,N_ASSIGN,N_CALL,N_INDEX,N_MEMBER,N_SIZEOF,
     N_PREINC,N_POSTINC,N_DEREF,N_ADDR,
     N_BLOCK,N_DECL,N_IF,N_WHILE,N_FOR,N_RETURN,N_EXPR,N_BREAK,N_CONT,
-    N_FUNC,N_INITLIST,N_VASTART,N_VAARG,N_VAEND,N_DOWHILE,N_CAST,N_LABEL,N_GOTO,N_SWITCH,N_CASE,N_DEFAULT,N_COMPOUND
+    N_FUNC,N_INITLIST,N_VASTART,N_VAARG,N_VAEND,N_DOWHILE,N_CAST,N_LABEL,N_GOTO,N_SWITCH,N_CASE,N_DEFAULT,N_COMPOUND,
+    /* 不是语法种类：ast_release 的释放标记，借 k 保存（节点进了释放队列，种类就不会再被读）。
+       此前借 sret_off 的 -2/-3；M2-1 起 sret_off 只在调用负载里，不是每个节点都有 */
+    N_REL_QUEUED,N_REL_KEEP
 } NodeKind;
 typedef struct Node Node;
+/* M2-1（ADR-46）：Node 低频字段外移。自举输入上创建的 59,122 个节点里约 86% 是表达式
+   （N_VAR 26.7% / N_NUM 10.4% / N_CALL 8.7%…），而声明、函数定义、列表、调用四类负载
+   占 42 字中的 22 字——每个节点都背着用不到的字段。负载拆进按需挂载的辅助结构后，
+   主 Node 为 23 字（guest 207 tryte，原 378）。负载按种类在 nnew 里挂载；通用遍历器
+   以负载指针是否为空来判断，不再依赖「calloc 清零、计数为 0」的巧合。 */
+typedef struct NodePreSlim NodePreSlim;
+/* 瘦身前的 42 字布局：只作下面 _Static_assert 的参照，不实例化 */
+struct NodePreSlim {
+    NodeKind k;
+    long long num;
+    tri_wide numw;
+    char *s;
+    int slen;
+    int straddr;
+    int strsym;
+    Node *l,*r,*e;
+    Node *cond,*then,*els,*init,*step,*expr;
+    Node *stmt;
+    Node *fbody;
+    Node **body;
+    Node **args; int nargs;
+    Node **items; int nitems;
+    char **dnames; char **dtypes; Node **dinit; int ndecls;
+    Type **dtypes_adt;
+    Node ***dvla_dims; int *dvla_ndims;
+    char **params; char **ptypes; int nparams;
+    char *rettype; int variadic;
+    int arrow;
+    int deref;
+    int sret_off;
+    int argblk;
+    int scope;
+    int is_static;
+    char **dgnames;
+};
+/* 四类负载：只挂在声明 / 函数定义 / 列表 / 调用节点上（见 Node 的 dx/fx/lx/cx） */
+typedef struct NodeDeclExt {
+    char **dnames; char **dtypes; Node **dinit; int ndecls;  /* decl（平行数组） */
+    Type **dtypes_adt;                                  /* P1.5 */
+    Node ***dvla_dims; int *dvla_ndims;                 /* P3 */
+    char **dgnames;     /* 0.1.20：static 局部提升后的全局名（与 dnames 平行） */
+    int is_static;      /* 0.1.20：局部声明带 static */
+} NodeDeclExt;
+typedef struct NodeFuncExt {
+    char **params; char **ptypes; int nparams;  /* func */
+    char *rettype; int variadic;
+    Node *fbody;        /* 函数体(block) */
+    int is_static;
+} NodeFuncExt;
+typedef struct NodeListExt {
+    Node **items; int nitems;   /* 块语句数组 / initlist / switch 的 case 表 */
+} NodeListExt;
+typedef struct NodeCallExt {
+    Node **args; int nargs;
+    int sret_off;       /* 本调用点的 sret 返回缓冲在帧内的偏移；-1 = 不需要 */
+    int argblk;         /* 0.1.18：调用嵌套深度→实参暂存块号（防嵌套调用互踩 ARG_OFF） */
+} NodeCallExt;
 struct Node {
     NodeKind k;
     long long num;
@@ -1311,25 +1371,46 @@ struct Node {
     Node *l,*r,*e;      /* 二元左右 / 一元子 */
     Node *cond,*then,*els,*init,*step,*expr;
     Node *stmt;         /* while/for 单语句体 */
-    Node *fbody;        /* 函数体(block) */
-    Node **body;        /* block 语句数组 */
-    Node **args; int nargs;
-    Node **items; int nitems;   /* initlist / decl 列表 */
-    char **dnames; char **dtypes; Node **dinit; int ndecls;  /* decl */
-    Type **dtypes_adt;                                  /* P1.5 */
-    Node ***dvla_dims; int *dvla_ndims;                 /* P3 */
-    char **params; char **ptypes; int nparams;  /* func */
-    char *rettype; int variadic;
     int arrow;          /* member -> */
-    int deref;          /* parse 辅助 */
-    int sret_off;       /* 本调用点的 sret 返回缓冲在帧内的偏移；-1 = 不需要 */
-    int argblk;         /* 0.1.18：调用嵌套深度→实参暂存块号（防嵌套调用互踩 ARG_OFF） */
     int scope;          /* 0.1.20：块作用域 id（collect_decls 分配；0=未分配/根） */
-    int is_static;      /* 0.1.20：局部声明带 static */
-    char **dgnames;     /* 0.1.20：static 局部提升后的全局名（与 dnames 平行） */
+    /* 按需挂载的负载（M2-1）：N_DECL→dx、N_FUNC→fx、N_BLOCK/N_INITLIST/N_SWITCH→lx、
+       N_CALL→cx（另有复合字面量借 cx 存匿名缓冲偏移）；其余种类恒为 NULL */
+    NodeDeclExt *dx;
+    NodeFuncExt *fx;
+    NodeListExt *lx;
+    NodeCallExt *cx;
 };
+/* 相对大小锁（规则 F：只用 sizeof 与 0，不写平台绝对尺寸） */
+_Static_assert(sizeof(NodeDeclExt) <= sizeof(Node), "声明负载不得大于主 Node");
+_Static_assert(sizeof(NodeFuncExt) <= sizeof(Node), "函数负载不得大于主 Node");
+_Static_assert(sizeof(NodeListExt) <= sizeof(Node), "列表负载不得大于主 Node");
+_Static_assert(sizeof(NodeCallExt) <= sizeof(Node), "调用负载不得大于主 Node");
+_Static_assert(sizeof(Node) < sizeof(NodePreSlim), "主 Node 必须小于瘦身前布局");
+/* 最重的一种节点（声明：主 + 负载）打包成一个结构来比较，而不是写 sizeof 相加：
+   自举编译器在 guest 上求值带 + - * 的常量表达式会除零（const_eval 的 M = 3^45
+   在 45-trit 字上回绕为 0，既有缺陷，另修）。 */
+typedef struct { Node main; NodeDeclExt decl; } NodeWithDecl;
+_Static_assert(sizeof(NodeWithDecl) <= sizeof(NodePreSlim),
+               "声明节点（主+负载）不得超过瘦身前的单个节点");
+/* Node 负载的全文件持久池：负载随节点创建、整次编译存活、不单独释放；
+   ast_release 回收的是节点本体与负载里的动态数组。 */
+static Arena EXT_POOL;
+static void *ext_alloc(size_t n){
+    void *p=arena_alloc_zero(&EXT_POOL,n);
+    if(!p){ fprintf(stderr,"trirv_cc: out of memory（Node 负载）\n"); exit(125); }
+    return p;
+}
 static Node* nnew(NodeKind k){
-    Node*n=calloc(1,sizeof(Node)); n->k=k; n->sret_off=-1; n->argblk=0; return n;
+    Node*n=calloc(1,sizeof(Node)); n->k=k;
+    /* 这些种类一定会用到各自的负载，创建时即挂载 */
+    switch(k){
+    case N_DECL: n->dx=ext_alloc(sizeof(NodeDeclExt)); break;
+    case N_FUNC: n->fx=ext_alloc(sizeof(NodeFuncExt)); break;
+    case N_BLOCK: case N_INITLIST: case N_SWITCH: n->lx=ext_alloc(sizeof(NodeListExt)); break;
+    case N_CALL: n->cx=ext_alloc(sizeof(NodeCallExt)); n->cx->sret_off=-1; break;
+    default: break;
+    }
+    return n;
 }
 /* P3/VMT：函数形参的运行时维度表达式与元素尺寸。按定义 Node 指针归属，
  * 不放进 Node/LocVar 以外的 ABI；prolog 负责求值成 stride 槽。 */
@@ -2044,8 +2125,8 @@ static Node* parse_primary(void){
             Node*n=nnew(N_CALL); n->s=name; n->num=TOKS[IPOS-1].line;
             int cap=0;
             if(!at(")")){
-                do { n->args=grow(n->args,&cap,n->nargs,sizeof(Node*));
-                     n->args[n->nargs++]=parse_expr(); } while(accept(","));
+                do { n->cx->args=grow(n->cx->args,&cap,n->cx->nargs,sizeof(Node*));
+                     n->cx->args[n->cx->nargs++]=parse_expr(); } while(accept(","));
             }
             expect(")");
             return n;
@@ -2064,8 +2145,8 @@ static Node* parse_primary(void){
                 n->e=target;                      /* 目标表达式挂在 e 上 */
                 int cap=0;
                 if(!at(")")){
-                    do { n->args=grow(n->args,&cap,n->nargs,sizeof(Node*));
-                         n->args[n->nargs++]=parse_expr(); } while(accept(","));
+                    do { n->cx->args=grow(n->cx->args,&cap,n->cx->nargs,sizeof(Node*));
+                         n->cx->args[n->cx->nargs++]=parse_expr(); } while(accept(","));
                 }
                 expect(")");
                 return n;
@@ -2101,8 +2182,8 @@ static Node* parse_postfix(void){
             call->e=(n->k==N_DEREF)?n->e:n;       /* N_VAR/N_MEMBER 目标=自身 */
             int cap=0;
             if(!at(")")){
-                do { call->args=grow(call->args,&cap,call->nargs,sizeof(Node*));
-                     call->args[call->nargs++]=parse_expr(); } while(accept(","));
+                do { call->cx->args=grow(call->cx->args,&cap,call->cx->nargs,sizeof(Node*));
+                     call->cx->args[call->cx->nargs++]=parse_expr(); } while(accept(","));
             }
             expect(")");
             n=call;
@@ -2472,10 +2553,10 @@ static const char* init_sub_ty(const char*ty,int pos,const char*name){
 static void init_desugar(const char*ty,Node*n){
     int any=0, maxpos=-1, cursor=0;
     int selfi=desg_of(n);                     /* 本列表自身的设计器（链式包装列表） */
-    for(int i=0;i<n->nitems;i++) if(desg_of(n->items[i])>=0) any=1;
+    for(int i=0;i<n->lx->nitems;i++) if(desg_of(n->lx->items[i])>=0) any=1;
     if(!any&&selfi<0) return;                 /* 纯位置列表：原样 */
-    for(int i=0;i<n->nitems;i++){
-        int di=desg_of(n->items[i]);
+    for(int i=0;i<n->lx->nitems;i++){
+        int di=desg_of(n->lx->items[i]);
         Desg*d=di<0?NULL:&DESG[di];
         if(!d&&selfi>=0&&i==0) d=&DESG[selfi];   /* {.y: 2}：唯一一项按本列表的设计器定位 */
         int pos=cursor;
@@ -2508,13 +2589,13 @@ static void init_desugar(const char*ty,Node*n){
     }
     Node**out=calloc((size_t)maxpos+1,sizeof(Node*));
     cursor=0;
-    for(int i=0;i<n->nitems;i++){
-        int di=desg_of(n->items[i]);
+    for(int i=0;i<n->lx->nitems;i++){
+        int di=desg_of(n->lx->items[i]);
         Desg*d=di<0?NULL:&DESG[di];
         if(!d&&selfi>=0&&i==0) d=&DESG[selfi];
         int pos=cursor;
         if(d){ pos = d->is_member ? init_member_index(ty,d->name) : d->index; }
-        Node*val = d ? d->item->items[0] : n->items[i];   /* 拆掉一层包装 */
+        Node*val = d ? d->item->lx->items[0] : n->lx->items[i];   /* 拆掉一层包装 */
         const char*subty=init_sub_ty(ty,pos,d?d->name:NULL);
         Node*prev=out[pos];
         int dvali=(val&&val->k==N_INITLIST)?desg_of(val):-1;           /* 设计器链更深一层 */
@@ -2526,11 +2607,11 @@ static void init_desugar(const char*ty,Node*n){
                3 仍留在 [1][0]。合并成一个列表交给该层脱糖按"后者覆盖"处理——
                内层包装节点自身就是"带设计器的项"，直接作为合并列表的项。 */
             Node*M=nnew(N_INITLIST);
-            int nb = (prev->k==N_INITLIST && desg_of(prev)<0) ? prev->nitems : 1;
-            M->items=malloc(sizeof(Node*)*(size_t)(nb+1));
-            if(nb==1) M->items[0]=prev;
-            else memcpy(M->items,prev->items,sizeof(Node*)*(size_t)nb);
-            M->items[nb]=val; M->nitems=nb+1;
+            int nb = (prev->k==N_INITLIST && desg_of(prev)<0) ? prev->lx->nitems : 1;
+            M->lx->items=malloc(sizeof(Node*)*(size_t)(nb+1));
+            if(nb==1) M->lx->items[0]=prev;
+            else memcpy(M->lx->items,prev->lx->items,sizeof(Node*)*(size_t)nb);
+            M->lx->items[nb]=val; M->lx->nitems=nb+1;
             init_desugar(subty,M);
             out[pos]=M;
         } else {
@@ -2540,7 +2621,7 @@ static void init_desugar(const char*ty,Node*n){
         cursor=pos+1;
     }
     for(int i=0;i<=maxpos;i++) if(!out[i]) out[i]=init_zero_node();
-    n->items=out; n->nitems=maxpos+1;
+    n->lx->items=out; n->lx->nitems=maxpos+1;
     if(selfi>=0) DESG[selfi].used=1;             /* 本列表已是纯位置列表 */
 }
 static Node* parse_initval(void);
@@ -2615,7 +2696,7 @@ static Node* parse_init_item(const char*ty,int*curpos,InitFr*fr,int*nfr){
     { const char*sv=INIT_TY; INIT_TY=cty; val=parse_initval(); INIT_TY=sv; }
     for(int i=nst-1;i>=0;i--){
         Node*w=nnew(N_INITLIST);
-        w->items=malloc(sizeof(Node*)); w->items[0]=val; w->nitems=1;
+        w->lx->items=malloc(sizeof(Node*)); w->lx->items[0]=val; w->lx->nitems=1;
         desg_add(w,sm_is[i],sm_name[i],sm_idx[i],ln);
         val=w; sm_wrap[i]=w;
     }
@@ -2647,15 +2728,15 @@ static Node* parse_initval_r(void){
                 if(nfr>0&&!at(".")&&!at("[")){
                     /* 链式设计器之后的位置项：续接到最内层未耗尽的帧 */
                     InitFr*cf=&fr[nfr-1];
-                    int icap=cf->list->nitems;
-                    cf->list->items=grow(cf->list->items,&icap,cf->list->nitems,sizeof(Node*));
+                    int icap=cf->list->lx->nitems;
+                    cf->list->lx->items=grow(cf->list->lx->items,&icap,cf->list->lx->nitems,sizeof(Node*));
                     { const char*sv=INIT_TY; INIT_TY=init_sub_ty(cf->ty,cf->pos,NULL);
                       Node*it=parse_initval(); INIT_TY=sv;
-                      cf->list->items[cf->list->nitems++]=it; }
+                      cf->list->lx->items[cf->list->lx->nitems++]=it; }
                     cf->pos++;
                 } else {
-                    n->items=grow(n->items,&cap,n->nitems,sizeof(Node*));
-                    n->items[n->nitems++]=parse_init_item(lty,&curpos,fr,&nfr);
+                    n->lx->items=grow(n->lx->items,&cap,n->lx->nitems,sizeof(Node*));
+                    n->lx->items[n->lx->nitems++]=parse_init_item(lty,&curpos,fr,&nfr);
                 }
                 if(!accept(",")) break;
                 if(at("}")) break;            /* 尾逗号 */
@@ -2711,11 +2792,11 @@ static int alnd_of(Node*fn,int idx){
    变量（见 parse_vla_decl 前的注意事项）。guest 的 realloc = malloc+copy+free，
    腾出的整块正好被下一条声明的预分配复用。 */
 static void decl_fit(Node *n){
-    int k=n->ndecls>0?n->ndecls:1;
-    n->dnames    =realloc(n->dnames,    sizeof(char*)*(size_t)k);
-    n->dtypes    =realloc(n->dtypes,    sizeof(char*)*(size_t)k);
-    n->dtypes_adt=realloc(n->dtypes_adt,sizeof(Type*)*(size_t)k);
-    n->dinit     =realloc(n->dinit,     sizeof(Node*)*(size_t)k);
+    int k=n->dx->ndecls>0?n->dx->ndecls:1;
+    n->dx->dnames    =realloc(n->dx->dnames,    sizeof(char*)*(size_t)k);
+    n->dx->dtypes    =realloc(n->dx->dtypes,    sizeof(char*)*(size_t)k);
+    n->dx->dtypes_adt=realloc(n->dx->dtypes_adt,sizeof(Type*)*(size_t)k);
+    n->dx->dinit     =realloc(n->dx->dinit,     sizeof(Node*)*(size_t)k);
 }
 static Node* parse_decl(void){
     /* 声明: type name[=init], name[=init], ... ; */
@@ -2775,21 +2856,21 @@ static Node* parse_decl(void){
     { int bl=strlen(base);
       while(bl>0&&base[bl-1]=='*') base[--bl]=0; }
     Node*n=nnew(N_DECL);
-    n->is_static=is_static;
-    n->dnames=malloc(sizeof(char*)*64);
-    n->dtypes=malloc(sizeof(char*)*64);
-    n->dtypes_adt=malloc(sizeof(Type*)*64);
-    n->dinit =malloc(sizeof(Node*)*64);
+    n->dx->is_static=is_static;
+    n->dx->dnames=malloc(sizeof(char*)*64);
+    n->dx->dtypes=malloc(sizeof(char*)*64);
+    n->dx->dtypes_adt=malloc(sizeof(Type*)*64);
+    n->dx->dinit =malloc(sizeof(Node*)*64);
     do{
         char*dty=NULL, *name=NULL;
         int had_empty=0, adt_ok=0;
         Type *base_adt=type_from_string(TYPE_CTX,
-                          n->ndecls==0?ty:base, struct_type_cb);
+                          n->dx->ndecls==0?ty:base, struct_type_cb);
         if(TYPE_CTX && base_adt)
             adt_ok=parse_decl_simple_adt(base_adt,&dty,&name,&had_empty);
         if(!adt_ok){
         /* 首声明符的星号已在 parse_type 并入 ty；后续声明符从 base 起步 */
-        if(n->ndecls==0) dty=ty;
+        if(n->dx->ndecls==0) dty=ty;
         else {
             /* 坑实录（ASAN stack-use-after-scope 抓获）：base 是本函数栈缓冲，
                裸存进 AST（n->dtypes）返回即悬垂——多声明符局部（int i, dp, j;
@@ -2817,12 +2898,12 @@ static Node* parse_decl(void){
             Node*finit=NULL;
             if(accept("=")){ INIT_TY=NULL; finit=parse_initval(); INIT_TY=NULL; }
             if(!DECL_KEEP_SEMI) expect(";");
-            n->dnames[n->ndecls]=fname; n->dtypes[n->ndecls]=strdup("int*");
-            n->dtypes_adt[n->ndecls]=type_from_string(TYPE_CTX,"int*",struct_type_cb);
-            n->dinit [n->ndecls]=finit; n->ndecls++;
+            n->dx->dnames[n->dx->ndecls]=fname; n->dx->dtypes[n->dx->ndecls]=strdup("int*");
+            n->dx->dtypes_adt[n->dx->ndecls]=type_from_string(TYPE_CTX,"int*",struct_type_cb);
+            n->dx->dinit [n->dx->ndecls]=finit; n->dx->ndecls++;
             if(dalign){                      /* fn-ptr 局部同样不得静默忽略 _Alignas */
                 (void)align_effective(fname,dalign,9,cur()->line);
-                if(is_static){ alnd_add(n,n->ndecls-1,dalign); algn_add(fname); }
+                if(is_static){ alnd_add(n,n->dx->ndecls-1,dalign); algn_add(fname); }
                 else {
                     fprintf(stderr,"L%d: error: _Alignas(%d) on non-static local '%s' is not yet supported"
                             " (stack realignment; use a static or file-scope object)\n",
@@ -2919,7 +3000,7 @@ static Node* parse_decl(void){
             /* 空第一维：C 语义由初始化器推断（本地 char s[]="abc" 面） */
             int n=0;
             if(init&&init->k==N_STR) n=init->slen+1;
-            else if(init&&init->k==N_INITLIST) n=init->nitems;
+            else if(init&&init->k==N_INITLIST) n=init->lx->nitems;
             if(n<=0){ fprintf(stderr,"UNSUPPORTED: 本地空数组需带初始化器\n"); exit(2); }
             char tmp[256]; snprintf(tmp,sizeof(tmp),"%s",dty);
             char *br=strchr(tmp,'['), *cl=br?strchr(br,']'):NULL;
@@ -2928,33 +3009,33 @@ static Node* parse_decl(void){
             else snprintf(buf2,sizeof(buf2),"%s[%d]",tmp,n);
             dty=strdup(buf2);
         }
-        n->dnames[n->ndecls]=name;
-        n->dtypes[n->ndecls]=canon_type(dty);
+        n->dx->dnames[n->dx->ndecls]=name;
+        n->dx->dtypes[n->dx->ndecls]=canon_type(dty);
         /* 拆成独立语句：同一表达式里先写 n->dtypes 再把它作为 call 实参，
          * 在自举 stage1 上曾出现实参读到 NULL（ADT 丢失）；显式分步稳定。 */
         {
             Type *cadt=type_from_string(TYPE_CTX,
-                                        n->dtypes[n->ndecls],struct_type_cb);
+                                        n->dx->dtypes[n->dx->ndecls],struct_type_cb);
             if(is_volatile&&cadt) cadt=type_apply_volatile(cadt);
-            n->dtypes_adt[n->ndecls]=cadt;
+            n->dx->dtypes_adt[n->dx->ndecls]=cadt;
         }
-        ptype_push(n->dnames[n->ndecls], n->dtypes[n->ndecls]);   /* 解析期可见 */
+        ptype_push(n->dx->dnames[n->dx->ndecls], n->dx->dtypes[n->dx->ndecls]);   /* 解析期可见 */
         if(dalign){
             /* C11 _Alignas 局部对象：降对齐即报；局部 static 提升为全局后按对齐落址；
              * 非 static 局部依赖运行期栈重对齐——未实现，诚实拒绝（绝不静默忽略：
              * 被忽略的 _Alignas 会让对齐假设在运行期才崩）。 */
             int dln=cur()->line;
-            (void)align_effective(name,dalign,ty_natural(n->dtypes[n->ndecls]),dln);
-            if(is_static){ alnd_add(n,n->ndecls,dalign); algn_add(name); }
+            (void)align_effective(name,dalign,ty_natural(n->dx->dtypes[n->dx->ndecls]),dln);
+            if(is_static){ alnd_add(n,n->dx->ndecls,dalign); algn_add(name); }
             else {
                 fprintf(stderr,"L%d: error: _Alignas(%d) on non-static local '%s' is not yet supported"
                         " (stack realignment; use a static or file-scope object)\n",
-                        dln,dalign,n->dnames[n->ndecls]);
+                        dln,dalign,n->dx->dnames[n->dx->ndecls]);
                 exit(1);
             }
         }
-        n->dinit [n->ndecls]=init;
-        n->ndecls++;
+        n->dx->dinit [n->dx->ndecls]=init;
+        n->dx->ndecls++;
     } while(accept(","));
     decl_fit(n);
     if(!DECL_KEEP_SEMI) expect(";");
@@ -3007,12 +3088,12 @@ static Node* parse_vla_decl(void){
     Node*n=nnew(N_DECL);
     /* 本入口固定只声明一个声明符（ndecls=1）：数组按 1 槽分配（2026-12-05 省堆；
        原按 64 槽，每条 VLA 声明多占 3.1K tryte）。 */
-    n->dnames=malloc(sizeof(char*));
-    n->dtypes=malloc(sizeof(char*));
-    n->dtypes_adt=malloc(sizeof(Type*));
-    n->dinit=calloc(1,sizeof(Node*));
-    n->dvla_dims=malloc(sizeof(Node**));
-    n->dvla_ndims=calloc(1,sizeof(int));
+    n->dx->dnames=malloc(sizeof(char*));
+    n->dx->dtypes=malloc(sizeof(char*));
+    n->dx->dtypes_adt=malloc(sizeof(Type*));
+    n->dx->dinit=calloc(1,sizeof(Node*));
+    n->dx->dvla_dims=malloc(sizeof(Node**));
+    n->dx->dvla_ndims=calloc(1,sizeof(int));
     char*name=take()->s;
     Node**dims=NULL; int nd=0;
     while(at("[")){
@@ -3026,11 +3107,11 @@ static Node* parse_vla_decl(void){
         dims=realloc(dims,sizeof(Node*)*(size_t)(nd+1)); dims[nd++]=d;
     }
     char buf[256]; snprintf(buf,sizeof(buf),"%s*",base);
-    n->dnames[0]=name; n->dtypes[0]=canon_type(buf);
+    n->dx->dnames[0]=name; n->dx->dtypes[0]=canon_type(buf);
     { Type*bt=type_from_string(TYPE_CTX,base,struct_type_cb);
       for(int d=nd-1;d>=0&&bt;d--) bt=type_array(TYPE_CTX,bt,-1,1);
-      n->dtypes_adt[0]=bt; }
-    n->dvla_dims[0]=dims; n->dvla_ndims[0]=nd; n->ndecls=1;
+      n->dx->dtypes_adt[0]=bt; }
+    n->dx->dvla_dims[0]=dims; n->dx->dvla_ndims[0]=nd; n->dx->ndecls=1;
     if(accept("=")){ fprintf(stderr,"UNSUPPORTED: VLA initializer\n"); exit(2); }
     expect(";");
     return n;
@@ -3156,7 +3237,7 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
         expect("{");
         /* 扁平收集：N_CASE/N_DEFAULT/普通语句（动态——自举源码 switch >64 项） */
         int scap=64;
-        n->items=malloc(sizeof(Node*)*scap);
+        n->lx->items=malloc(sizeof(Node*)*scap);
         while(!at("}")&&!atk(TK_EOF)){
             if(accept("case")){
                 /* case 常量:（限字面量/一元负号字面量） */
@@ -3173,15 +3254,15 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
                 Node*c=nnew(N_CASE);
                 c->num=neg?-vn->num:vn->num;
                 c->numw=neg?-vn->numw:vn->numw;   /* 45-trit 全精度，勿经 int 截断 */
-                n->items=grow(n->items,&scap,n->nitems,sizeof(Node*));
-                n->items[n->nitems++]=c;
+                n->lx->items=grow(n->lx->items,&scap,n->lx->nitems,sizeof(Node*));
+                n->lx->items[n->lx->nitems++]=c;
             } else if(accept("default")){
                 expect(":");
-                n->items=grow(n->items,&scap,n->nitems,sizeof(Node*));
-                n->items[n->nitems++]=nnew(N_DEFAULT);
+                n->lx->items=grow(n->lx->items,&scap,n->lx->nitems,sizeof(Node*));
+                n->lx->items[n->lx->nitems++]=nnew(N_DEFAULT);
             } else {
-                n->items=grow(n->items,&scap,n->nitems,sizeof(Node*));
-                n->items[n->nitems++]=parse_stmt();
+                n->lx->items=grow(n->lx->items,&scap,n->lx->nitems,sizeof(Node*));
+                n->lx->items[n->lx->nitems++]=parse_stmt();
             }
         }
         expect("}");
@@ -3220,8 +3301,8 @@ static Node* parse_block(void){
     expect("{"); Node*n=nnew(N_BLOCK); int cap=0;
     int ptd=++PTYPE_DEPTH;                     /* 解析期作用域：块内声明出块即不可见 */
     while(!at("}")&&!atk(TK_EOF)){
-        n->body=grow(n->body,&cap,n->nitems,sizeof(Node*));
-        n->body[n->nitems++]=parse_stmt();
+        n->lx->items=grow(n->lx->items,&cap,n->lx->nitems,sizeof(Node*));
+        n->lx->items[n->lx->nitems++]=parse_stmt();
     }
     ptype_pop(ptd); tag_pop(ptd); ltypedef_pop(ptd); PTYPE_DEPTH=ptd-1;
     expect("}"); return n;
@@ -4280,17 +4361,17 @@ static void init_encode(const char*ty,Node*init,unsigned char*d,int size,
     if(init->k==N_INITLIST){
         if(is_array(ty)){
             char*el=array_elem(ty); int esz=ty_bytes(el); int off=0;
-            for(int i=0;i<init->nitems&&off<size;i++){
-                init_encode(el,init->items[i],d+off,esz,strinit,addrsym);
+            for(int i=0;i<init->lx->nitems&&off<size;i++){
+                init_encode(el,init->lx->items[i],d+off,esz,strinit,addrsym);
                 off+=esz;
             }
             return;
         }
         StructDef*sd=struct_find(ty);
         if(sd){
-            for(int i=0;i<init->nitems&&i<sd->nm;i++){
+            for(int i=0;i<init->lx->nitems&&i<sd->nm;i++){
                 Member*m=&sd->m[i];
-                init_encode(m->ty,init->items[i],d+m->off,ty_bytes(m->ty),
+                init_encode(m->ty,init->lx->items[i],d+m->off,ty_bytes(m->ty),
                             strinit,addrsym);
             }
             return;
@@ -4516,12 +4597,12 @@ static void parse_program(void){
                 { Global*fg=global_add(fname,strdup("int*"),0,gi); fg->align=galign; }
                 continue;
             }
-            Node*f=nnew(N_FUNC); f->rettype=ret; f->s=fname; f->is_static=fn_static;
-            f->ptypes=malloc(sizeof(char*)*32);
-            f->params =malloc(sizeof(char*)*32);
+            Node*f=nnew(N_FUNC); f->fx->rettype=ret; f->s=fname; f->fx->is_static=fn_static;
+            f->fx->ptypes=malloc(sizeof(char*)*32);
+            f->fx->params =malloc(sizeof(char*)*32);
             { int ptd=PTYPE_DEPTH;                                 /* 形参进入解析期可见性表 */
-              for(int pi=0;pi<f->nparams;pi++) if(f->params[pi]) ptype_push(f->params[pi],f->ptypes[pi]);
-              f->fbody=parse_block();
+              for(int pi=0;pi<f->fx->nparams;pi++) if(f->fx->params[pi]) ptype_push(f->fx->params[pi],f->fx->ptypes[pi]);
+              f->fx->fbody=parse_block();
               ptype_pop(ptd); PTYPE_DEPTH=ptd; }
             FNS=grow(FNS,&CAPFN,NFN,sizeof(Node*)); FNS[NFN++]=f;
             continue;
@@ -4537,11 +4618,12 @@ static void parse_program(void){
             char gbase[256]; snprintf(gbase,sizeof(gbase),"%s",ret);
             { int bl=strlen(gbase); while(bl>0&&gbase[bl-1]=='*') gbase[--bl]=0; }
             int gfirst=1, gpend=0;
-            Node dmy={0}; Node*decl=&dmy;
-            decl->dnames=malloc(sizeof(char*)*64);
-            decl->dtypes=malloc(sizeof(char*)*64);
-            decl->dinit =malloc(sizeof(Node*)*64);
-            decl->ndecls=0;
+            /* 栈上的临时声明容器（k 为 0 即 N_NUM，只借 dx 的平行数组用）：负载也在栈上 */
+            NodeDeclExt dext={0}; Node dmy={0}; Node*decl=&dmy; decl->dx=&dext;
+            decl->dx->dnames=malloc(sizeof(char*)*64);
+            decl->dx->dtypes=malloc(sizeof(char*)*64);
+            decl->dx->dinit =malloc(sizeof(Node*)*64);
+            decl->dx->ndecls=0;
             char*gn=name;                       /* 首个名字（已在 746 行取过） */
             for(;;){
                 char*gty;
@@ -4561,33 +4643,33 @@ static void parse_program(void){
                 }
                 Node*init=NULL;
                 if(accept("=")){ INIT_TY=gty; init=parse_initval(); INIT_TY=NULL; }
-                decl->dnames[decl->ndecls]=gn;
-                decl->dtypes[decl->ndecls]=gty;
-                decl->dinit [decl->ndecls]=init;
-                decl->ndecls++;
+                decl->dx->dnames[decl->dx->ndecls]=gn;
+                decl->dx->dtypes[decl->dx->ndecls]=gty;
+                decl->dx->dinit [decl->dx->ndecls]=init;
+                decl->dx->ndecls++;
                 if(!accept(",")) break;
                 gpend=0; while(accept("*")) gpend++;
                 while(accept_qual()){ }               /* int a, * restrict b; */
                 gn=take()->s;                   /* 下一声明的名字 */
             }
             expect(";");
-            for(int i=0;i<decl->ndecls;i++){
-                char*gty=decl->dtypes[i];
+            for(int i=0;i<decl->dx->ndecls;i++){
+                char*gty=decl->dx->dtypes[i];
                 { char ib[256];                             /* 对象类型必须完整（C11 6.7p7） */
                   const char*ibad=incomplete_agg(gty,ib,sizeof(ib));
                   if(ibad){
                     fprintf(stderr,"L%d: error: variable '%s' has incomplete type '%s'\n",
-                            cur()->line,decl->dnames[i],ibad);
+                            cur()->line,decl->dx->dnames[i],ibad);
                     exit(1);
                   } }
                 if(is_array(gty)){
                     /* 未显式给维度且初始化为字符串/列表的：C 语义由初始化推断。
                        我们的 dim_text 对空维度记 "0" —— 这里按初始化补齐。 */
                     int cnt=array_count(gty);
-                    Node*init=decl->dinit[i];
+                    Node*init=decl->dx->dinit[i];
                     if(cnt==0&&init){
                         if(init->k==N_STR) cnt=init->slen+1;
-                        else if(init->k==N_INITLIST) cnt=init->nitems;
+                        else if(init->k==N_INITLIST) cnt=init->lx->nitems;
                     }
                     if(cnt<=0){ fprintf(stderr,"UNSUPPORTED: 全局数组需要显式维度\n"); exit(2); }
                     /* 0.1.16 勘误：空维度是**第一维**——必须就地替换 [0]，
@@ -4600,42 +4682,42 @@ static void parse_program(void){
                       else snprintf(buf,sizeof(buf),"%s[%d]",tmp,cnt);
                       gty=strdup(buf); }
                 }
-                {   Global*gg=global_add(decl->dnames[i],gty,0,decl->dinit[i]);
+                {   Global*gg=global_add(decl->dx->dnames[i],gty,0,decl->dx->dinit[i]);
                     if(TOP_VOLATILE&&gg->adt) gg->adt=type_apply_volatile(gg->adt);
-                    if(galign){ (void)align_effective(decl->dnames[i],galign,ty_natural(gty),0); gg->align=galign; }
+                    if(galign){ (void)align_effective(decl->dx->dnames[i],galign,ty_natural(gty),0); gg->align=galign; }
                     if(gconstexpr){
                         tri_wide cv=0;
-                        if(!decl->dinit[i]){
-                            fprintf(stderr,"error: constexpr variable '%s' requires an initializer\n",decl->dnames[i]);
+                        if(!decl->dx->dinit[i]){
+                            fprintf(stderr,"error: constexpr variable '%s' requires an initializer\n",decl->dx->dnames[i]);
                             exit(1);
                         }
-                        if(decl->dinit[i]->k!=N_STR&&decl->dinit[i]->k!=N_INITLIST){
-                            if(!const_eval(decl->dinit[i],&cv)){
+                        if(decl->dx->dinit[i]->k!=N_STR&&decl->dx->dinit[i]->k!=N_INITLIST){
+                            if(!const_eval(decl->dx->dinit[i],&cv)){
                                 fprintf(stderr,"error: constexpr variable '%s' must be initialized by a"
-                                        " constant expression\n",decl->dnames[i]); exit(1);
+                                        " constant expression\n",decl->dx->dnames[i]); exit(1);
                             }
-                            cexpr_add(decl->dnames[i],cv,-1);   /* -1=文件作用域：函数定义处的
+                            cexpr_add(decl->dx->dnames[i],cv,-1);   /* -1=文件作用域：函数定义处的
                                                                   ptype_pop(0) 不会弹掉 */
                         }
                     }
-                    gg->weak = is_weakg(decl->dnames[i]);
-                    if(getenv("TRV_ASM_DEBUG")&&gg->weak) fprintf(stderr,"[weakg] parse 标记 %s\n",decl->dnames[i]); }
+                    gg->weak = is_weakg(decl->dx->dnames[i]);
+                    if(getenv("TRV_ASM_DEBUG")&&gg->weak) fprintf(stderr,"[weakg] parse 标记 %s\n",decl->dx->dnames[i]); }
             }
-            free(decl->dnames); free(decl->dtypes); free(decl->dinit);
+            free(decl->dx->dnames); free(decl->dx->dtypes); free(decl->dx->dinit);
             continue;
         }
         expect("(");
         int noar = at(")");                  /* `f()`：形参个数未知（C 无原型声明） */
-        Node*f=nnew(N_FUNC); f->rettype=ret; f->s=name; f->is_static=fn_static;
-        f->ptypes=malloc(sizeof(char*)*32);
-        f->params =malloc(sizeof(char*)*32);
+        Node*f=nnew(N_FUNC); f->fx->rettype=ret; f->s=name; f->fx->is_static=fn_static;
+        f->fx->ptypes=malloc(sizeof(char*)*32);
+        f->fx->params =malloc(sizeof(char*)*32);
         if(!at(")")){
             int void_only = strcmp(ret,"void")==0 && at("void")
                             && TOKS[IPOS+1].s && !strcmp(TOKS[IPOS+1].s,")");
             if(void_only) take();              /* 吃掉 void，留给 expect(")") */
             if(!void_only){
                 do{
-                    if(accept("...")){ f->variadic=1; break; }
+                    if(accept("...")){ f->fx->variadic=1; break; }
                     if(at("void") && TOKS[IPOS+1].s && !strcmp(TOKS[IPOS+1].s,")")) {
                         take(); break;                     /* (void) 形参表：lookahead 再吃 */ 
                     }
@@ -4678,16 +4760,16 @@ static void parse_program(void){
                             strncat(pdims,dtmp,sizeof(pdims)-strlen(pdims)-1);
                         }
                         if(prt){
-                            vmt_add_multi(f,f->nparams,pndim,ty_bytes(pbase),vd,vs);
+                            vmt_add_multi(f,f->fx->nparams,pndim,ty_bytes(pbase),vd,vs);
                             char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s*",pbase); pt=strdup(pbuf);
                         } else {
                             char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s%s*",pbase,pdims);
                             pt=strdup(pbuf);
                         }
-                        if(PARAM_VOL) vol_param_add(f,f->nparams);
-                        f->ptypes[f->nparams]=pt;
-                        f->params [f->nparams]=pn;
-                        f->nparams++;
+                        if(PARAM_VOL) vol_param_add(f,f->fx->nparams);
+                        f->fx->ptypes[f->fx->nparams]=pt;
+                        f->fx->params [f->fx->nparams]=pn;
+                        f->fx->nparams++;
                         continue;                        /* 回 do-while 判定 "," */
                     }
                     /* const 限定词剥离（批次 6.3a：musl 原型 `const char *` 面——
@@ -4701,7 +4783,7 @@ static void parse_program(void){
                     if(at(",")||at(")")){
                         char anbuf[32];                    /* 必须逐参 strdup——static 缓冲
                                                               会被下一个匿名形参覆写（悬垂） */
-                        snprintf(anbuf,sizeof(anbuf),"_p%d",f->nparams);
+                        snprintf(anbuf,sizeof(anbuf),"_p%d",f->fx->nparams);
                         pn=strdup(anbuf);
                     } else {
                         pn=take()->s;
@@ -4736,7 +4818,7 @@ static void parse_program(void){
                             strncat(dims,tmp,sizeof(dims)-strlen(dims)-1);
                         }
                         if(vrt){
-                            vmt_add_multi(f,f->nparams,vn,ty_bytes(pbase),vd,vs);
+                            vmt_add_multi(f,f->fx->nparams,vn,ty_bytes(pbase),vd,vs);
                             char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s*",pbase); pt=strdup(pbuf);
                         }
                         if(!vrt && dims[0]){
@@ -4747,10 +4829,10 @@ static void parse_program(void){
                             pt=strdup(buf);
                         }
                     }
-                    if(PARAM_VOL) vol_param_add(f,f->nparams);
-                    f->ptypes[f->nparams]=pt;
-                    f->params [f->nparams]=pn;
-                    f->nparams++;
+                    if(PARAM_VOL) vol_param_add(f,f->fx->nparams);
+                    f->fx->ptypes[f->fx->nparams]=pt;
+                    f->fx->params [f->fx->nparams]=pn;
+                    f->fx->nparams++;
                 } while(accept(","));
             }
         }
@@ -4773,8 +4855,8 @@ static void parse_program(void){
                     PROTNP=realloc(PROTNP,sizeof(int)*CAPPRET);}
                 PROTOS[NPROT]=strdup(name);
                 PROTRETS[NPROT]=strdup(ret);
-                PROTVAR[NPROT]=f->variadic;
-                PROTNP[NPROT]=noar?-1:f->nparams;
+                PROTVAR[NPROT]=f->fx->variadic;
+                PROTNP[NPROT]=noar?-1:f->fx->nparams;
                 NPROT++;
             }
             continue;                          /* 签名不参与代码生成；供调用的 FNRETS 在统一阶段建表 */
@@ -4784,8 +4866,8 @@ static void parse_program(void){
                 exit(1);
             }
             { int ptd=PTYPE_DEPTH;
-              for(int pi=0;pi<f->nparams;pi++) if(f->params[pi]) ptype_push(f->params[pi],f->ptypes[pi]);
-              f->fbody=parse_block();
+              for(int pi=0;pi<f->fx->nparams;pi++) if(f->fx->params[pi]) ptype_push(f->fx->params[pi],f->fx->ptypes[pi]);
+              f->fx->fbody=parse_block();
               ptype_pop(ptd); PTYPE_DEPTH=ptd; }
         FNS=grow(FNS,&CAPFN,NFN,sizeof(Node*)); FNS[NFN++]=f;
     }
@@ -4801,28 +4883,27 @@ static void parse_program(void){
 static int STATIC_SEQ;
 static void hoist_static_walk(Node*n,const char*fn){
     if(!n) return;
-    if(n->k==N_DECL && n->is_static){
-        n->dgnames=calloc(64,sizeof(char*));
-        for(int i=0;i<n->ndecls;i++){
+    if(n->k==N_DECL && n->dx->is_static){
+        n->dx->dgnames=calloc(64,sizeof(char*));
+        for(int i=0;i<n->dx->ndecls;i++){
             char gname[256];
             snprintf(gname,sizeof(gname),"__static_%s_%d",fn?fn:"g",STATIC_SEQ++);
             /* 初值所有权转移给 Global；strings_walk(GLOBS[i].init) 负责字符串
              * 地址分配。非常量初值由 global_init_data 诚实拒绝。 */
-            {   Global*hg=global_add(gname,n->dtypes[i],0,n->dinit[i]);
+            {   Global*hg=global_add(gname,n->dx->dtypes[i],0,n->dx->dinit[i]);
                 hg->align=alnd_of(n,i); }           /* C11 _Alignas 局部 static */
-            n->dgnames[i]=strdup(gname);
-            n->dinit[i]=NULL;
+            n->dx->dgnames[i]=strdup(gname);
+            n->dx->dinit[i]=NULL;
         }
     }
     Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
     for(int i=0;i<10;i++) hoist_static_walk(all[i],fn);
-    if(n->body) for(int i=0;i<n->nitems;i++) hoist_static_walk(n->body[i],fn);
-    if(n->args) for(int i=0;i<n->nargs;i++) hoist_static_walk(n->args[i],fn);
-    if(n->items) for(int i=0;i<n->nitems;i++) hoist_static_walk(n->items[i],fn);
-    if(n->dinit) for(int i=0;i<n->ndecls;i++) hoist_static_walk(n->dinit[i],fn);
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++) hoist_static_walk(n->lx->items[i],fn);
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++) hoist_static_walk(n->cx->args[i],fn);
+    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) hoist_static_walk(n->dx->dinit[i],fn);
 }
 static void hoist_static_decls(void){
-    for(int i=0;i<NFN;i++) if(FNS[i]->fbody) hoist_static_walk(FNS[i]->fbody,FNS[i]->s);
+    for(int i=0;i<NFN;i++) if(FNS[i]->fx->fbody) hoist_static_walk(FNS[i]->fx->fbody,FNS[i]->s);
 }
 
 /* ===================== 寄存器式代码生成 =====================
@@ -5204,10 +5285,9 @@ static void collect_fn_consts(Node*n){
     }
     Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
     for(int i=0;i<10;i++) collect_fn_consts(all[i]);
-    if(n->body) for(int i=0;i<n->nitems;i++) collect_fn_consts(n->body[i]);
-    if(n->args) for(int i=0;i<n->nargs;i++) collect_fn_consts(n->args[i]);
-    if(n->items) for(int i=0;i<n->nitems;i++) collect_fn_consts(n->items[i]);
-    if(n->dinit) for(int i=0;i<n->ndecls;i++) collect_fn_consts(n->dinit[i]);
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++) collect_fn_consts(n->lx->items[i]);
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++) collect_fn_consts(n->cx->args[i]);
+    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) collect_fn_consts(n->dx->dinit[i]);
 }
 
 static int has_call(Node*n);   /* forward */
@@ -5262,18 +5342,17 @@ static void copy_words(int dstReg,int srcReg,int bytes){
 static void call_argblk_walk(Node*n,int depth,int *maxd){
     if(!n) return;
     if(n->k==N_CALL){
-        n->argblk=depth;
+        n->cx->argblk=depth;
         if(depth>*maxd) *maxd=depth;
         depth++;
     }
     Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
     for(int i=0;i<10;i++) call_argblk_walk(all[i],depth,maxd);
-    if(n->body) for(int i=0;i<n->nitems;i++) call_argblk_walk(n->body[i],depth,maxd);
-    if(n->args) for(int i=0;i<n->nargs;i++) call_argblk_walk(n->args[i],depth,maxd);
-    if(n->items) for(int i=0;i<n->nitems;i++) call_argblk_walk(n->items[i],depth,maxd);
-    if(n->dinit) for(int i=0;i<n->ndecls;i++) call_argblk_walk(n->dinit[i],depth,maxd);
-    if(n->dvla_dims) for(int i=0;i<n->ndecls;i++)
-        for(int d=0;d<n->dvla_ndims[i];d++) call_argblk_walk(n->dvla_dims[i][d],depth,maxd);
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++) call_argblk_walk(n->lx->items[i],depth,maxd);
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++) call_argblk_walk(n->cx->args[i],depth,maxd);
+    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) call_argblk_walk(n->dx->dinit[i],depth,maxd);
+    if(n->dx&&n->dx->dvla_dims) for(int i=0;i<n->dx->ndecls;i++)
+        for(int d=0;d<n->dx->dvla_ndims[i];d++) call_argblk_walk(n->dx->dvla_dims[i][d],depth,maxd);
     /* 复合语句体/分支等已由 all[] 覆盖；switch 的 items 单独走 */
 }
 /* sret 调用点缓冲编号：每个"返回 struct 的调用"各占一块独立缓冲，避免
@@ -5282,22 +5361,22 @@ static void call_argblk_walk(Node*n,int depth,int *maxd){
 static void sret_slot_walk(Node*n,int*cur){
     if(!n) return;
     if(n->k==N_CALL){
-        n->sret_off=-1;
+        n->cx->sret_off=-1;
         const char*rt=fn_ret_type(n->s);
-        if(struct_find(rt)){ n->sret_off=*cur; *cur+=ty_bytes(rt); }
+        if(struct_find(rt)){ n->cx->sret_off=*cur; *cur+=ty_bytes(rt); }
     }
     if(n->k==N_COMPOUND){
-        /* 复合字面量的匿名临时缓冲（帧内，与 sret 缓冲同区） */
-        n->sret_off=*cur; *cur+=ty_bytes(n->s);
+        /* 复合字面量的匿名临时缓冲（帧内，与 sret 缓冲同区）；偏移借调用负载存放 */
+        if(!n->cx) n->cx=ext_alloc(sizeof(NodeCallExt));
+        n->cx->sret_off=*cur; *cur+=ty_bytes(n->s);
     }
     Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
     for(int i=0;i<10;i++) sret_slot_walk(all[i],cur);
-    if(n->body) for(int i=0;i<n->nitems;i++) sret_slot_walk(n->body[i],cur);
-    if(n->args) for(int i=0;i<n->nargs;i++) sret_slot_walk(n->args[i],cur);
-    if(n->items) for(int i=0;i<n->nitems;i++) sret_slot_walk(n->items[i],cur);
-    if(n->dinit) for(int i=0;i<n->ndecls;i++) sret_slot_walk(n->dinit[i],cur);
-    if(n->dvla_dims) for(int i=0;i<n->ndecls;i++)
-        for(int d=0;d<n->dvla_ndims[i];d++) sret_slot_walk(n->dvla_dims[i][d],cur);
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++) sret_slot_walk(n->lx->items[i],cur);
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++) sret_slot_walk(n->cx->args[i],cur);
+    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) sret_slot_walk(n->dx->dinit[i],cur);
+    if(n->dx&&n->dx->dvla_dims) for(int i=0;i<n->dx->ndecls;i++)
+        for(int d=0;d<n->dx->dvla_ndims[i];d++) sret_slot_walk(n->dx->dvla_dims[i][d],cur);
 }
 
 static const char* binop_insn(const char*op){
@@ -5429,7 +5508,7 @@ static int fn_is_variadic(const char*name){
        未给原型的变参调用（stdio.h 曾缺 sprintf）被当定参编译、不建 t6
        变参数块 → 被调方 va_list 读到垃圾且无任何诊断（自举 stage1 的
        type_to_string 经 sprintf 产出乱码类型名的直接根因）。 */
-    for(int i=0;i<NFN;i++) if(!strcmp(FNS[i]->s,name)) return FNS[i]->variadic;
+    for(int i=0;i<NFN;i++) if(!strcmp(FNS[i]->s,name)) return FNS[i]->fx->variadic;
     for(int i=0;i<NFNRET;i++) if(!strcmp(FNEYS[i],name)){ if(FNVARGS[i]) return 1; break; }
     for(int i=0;i<NPROT;i++) if(!strcmp(PROTOS[i],name)) return PROTVAR[i];
     return 0;
@@ -5447,7 +5526,7 @@ static int fn_proto_sig(const char*name,int*np,int*var){
 static void call_arity_check(const char*name,int nargs,int line){
     int np=0, var=0;
     int k; for(k=0;k<NFN;k++) if(!strcmp(FNS[k]->s,name)) break;
-    if(k<NFN){ np=FNS[k]->nparams; var=FNS[k]->variadic; }
+    if(k<NFN){ np=FNS[k]->fx->nparams; var=FNS[k]->fx->variadic; }
     else if(findloc(name)||global_find(name)) return;   /* fn-ptr 变量被调：无签名 */
     else if(!fn_proto_sig(name,&np,&var)) return;       /* 隐式声明：签名未知 */
     if(np<0||var) return;                  /* 个数未知 / 变参：形参数只是下界 */
@@ -5925,7 +6004,7 @@ static int eval_r(Node*n){
         /* 复合字面量：成员初始化写入帧内匿名缓冲，表达式值=缓冲首地址
          * （struct 表达式求值=首地址语义，与 sret 返回一致） */
         StructDef*sd=struct_find(n->s);
-        int base=SRET_BASE+n->sret_off;
+        int base=SRET_BASE+(n->cx?n->cx->sret_off:-1);   /* 未经 sret_slot_walk 时按 -1 */
         if(!sd){
             /* 数组/标量复合字面量 (int[3]){…} / (int){5}（2026-12-05；此前报
                "不是 struct"）。缓冲先整体清零——C11 6.5.2.5：未列出的成员/元素为 0，
@@ -5941,8 +6020,8 @@ static int eval_r(Node*n){
             addr_add_off(ra, 8, base);
             return ra;
         }
-        for(int i=0;i<sd->nm && i<n->e->nitems;i++){
-            Node*it=n->e->items[i];
+        for(int i=0;i<sd->nm && i<n->e->lx->nitems;i++){
+            Node*it=n->e->lx->items[i];
             int sub=0;
             gen_init_at(sd->m[i].ty, base+sd->m[i].off, it, &sub);
         }
@@ -6474,7 +6553,7 @@ static int eval_r(Node*n){
     }
     case N_ADDR: return addr_of(n->e);
     case N_CALL: {
-        int nargs=n->nargs;
+        int nargs=n->cx->nargs;
         int sn=syscall_no(n->s);
         /* __builtin_tri_lit(x, a)：Post 文字运算直发（2026-11-23 内建，与
            tri-tcc 同名同语义；ternary-isa-design.md §6.1）。a 编译期常量
@@ -6482,13 +6561,13 @@ static int eval_r(Node*n){
         if(!strcmp(n->s,"__builtin_tri_lit")){
             Node *xa;
             if(nargs!=2){ fprintf(stderr,"UNSUPPORTED: __builtin_tri_lit expects 2 args\n"); exit(2); }
-            xa=n->args[1];
+            xa=n->cx->args[1];
             if(xa->k!=N_NUM || xa->numw<0 || xa->numw>2){
                 fprintf(stderr,"UNSUPPORTED: __builtin_tri_lit expects constant a in 0..2\n");
                 exit(2);
             }
             {
-                int r=eval(n->args[0]);
+                int r=eval(n->cx->args[0]);
                 int d=tacq();
                 emitf("LIT%d %s, %s, zero",(int)xa->numw,regname(d),regname(r));
                 /* 结果在临时寄存器而非 a0——return 语境的 A0_DIRECT 必须清零，
@@ -6528,7 +6607,7 @@ static int eval_r(Node*n){
            实测（修复前）：`int (*p)(int,...)=add; p(3,1,2,3)` 静默读垃圾返回 0。 */
         int fast = (sn<0)&&nargs<=nreg&&!fn_is_variadic(n->s)&&!indirect&&!via_var;
         for(int i=0;i<nargs&&fast;i++){
-            Node*arg=n->args[i];
+            Node*arg=n->cx->args[i];
             if(arg->k==N_NUM) continue;
             /* struct 实参必须传地址，不能读第一个字，故不进快路径 */
             if(arg->k==N_VAR){ LocVar*v=findloc(arg->s); if(v&&!is_array(v->ty)&&!struct_find(v->ty)) continue; }
@@ -6536,7 +6615,7 @@ static int eval_r(Node*n){
         }
         if(fast){
             for(int i=0;i<nargs;i++){
-                Node*arg=n->args[i];
+                Node*arg=n->cx->args[i];
                 if(arg->k==N_NUM){ load_imm128(10+abase+i,arg->numw); continue; }
                 LocVar*v=findloc(arg->s);
                 if(!v && getenv("TRV_ASM_DEBUG"))
@@ -6555,7 +6634,7 @@ static int eval_r(Node*n){
                 else if(!v->spilled&&v->reg>0){ if(v->reg!=10+abase+i) emitf("ADDI a%d, %s, 0",abase+i,regname(v->reg)); }
                 else load_off(10+abase+i, 8, v->off, v->ty);
             }
-            if(sret){ addr_add_off(10, 8, SRET_BASE+n->sret_off); }
+            if(sret){ addr_add_off(10, 8, SRET_BASE+n->cx->sret_off); }
             if(indirect){
                 /* 间接调用：目标表达式装临时寄存器再 JALR */
                 int tr=eval(n->e);
@@ -6578,11 +6657,11 @@ static int eval_r(Node*n){
                 } else emitf("JAL ra, %s",n->s);
             }
         } else {
-            int arg_stage = ARG_OFF + n->argblk * ARG_SZ;   /* 本调用深度的独立暂存块 */
+            int arg_stage = ARG_OFF + n->cx->argblk * ARG_SZ;   /* 本调用深度的独立暂存块 */
             /* 2) 实参逐个求值后暂存（嵌套调用会破坏 a0-a7，故不能直接放进 a 寄存器）。
                 struct 实参求值结果就是首地址（C 的按值传参由被调方入口拷贝实现）。 */
             for(int i=0;i<nargs;i++){
-                int r=eval(n->args[i]);
+                int r=eval(n->cx->args[i]);
                 store_off(r, 8, arg_stage+i*9, "int");
                 TDN=d0;
             }
@@ -6593,7 +6672,7 @@ static int eval_r(Node*n){
             for(int i=0;i<nargs&&i<nreg;i++) load_off(10+abase+i, 8, arg_stage+i*9, "int");
             if(sn>=0){ load_imm(A7,sn); emitf("ECALL"); }
             else {
-                if(sret){ addr_add_off(10, 8, SRET_BASE+n->sret_off); }
+                if(sret){ addr_add_off(10, 8, SRET_BASE+n->cx->sret_off); }
                 if(indirect){
                     int tr=eval(n->e);
                     /* 目标寄存器若恰是 t6，会冲掉刚布置的参数块基址——先挪走再重建 */
@@ -6768,8 +6847,8 @@ static void gen_init_list_node(const char*ty,int off,Node*init,int*slot){
     if(sd){                                  /* 结构体：按成员顺序填充 */
         int k=0;
         for(int i=0;i<sd->nm;i++){
-            if(k>=init->nitems) break;
-            Node*it=init->items[k++];
+            if(k>=init->lx->nitems) break;
+            Node*it=init->lx->items[k++];
             int sub=0;
             if(it->k==N_INITLIST) gen_init_list_node(sd->m[i].ty, off+sd->m[i].off, it, &sub);
             else { int c=0; gen_init_at(sd->m[i].ty, off+sd->m[i].off, it, &c); }
@@ -6781,17 +6860,17 @@ static void gen_init_list_node(const char*ty,int off,Node*init,int*slot){
         int count=array_count(ty);
         int idx=*slot;
         int all_scalar=1;
-        for(int i=0;i<init->nitems;i++) if(init->items[i]->k==N_INITLIST) all_scalar=0;
+        for(int i=0;i<init->lx->nitems;i++) if(init->lx->items[i]->k==N_INITLIST) all_scalar=0;
         if(all_scalar){
             /* C 扁平初始化：连续标量按最内层元素大小铺满整个数组 */
             const char*el=innermost_elem(ty); int els=ty_bytes(el);
-            for(int i=0;i<init->nitems;i++){
-                int c=0; gen_init_at(el, off+(*slot)*els, init->items[i], &c); (*slot)++;
+            for(int i=0;i<init->lx->nitems;i++){
+                int c=0; gen_init_at(el, off+(*slot)*els, init->lx->items[i], &c); (*slot)++;
             }
             return;
         }
-        for(int i=0;i<init->nitems;i++){
-            Node*it=init->items[i];
+        for(int i=0;i<init->lx->nitems;i++){
+            Node*it=init->lx->items[i];
             if(it->k==N_INITLIST){
                 int sub=0;
                 gen_init_list_node(et, off+idx*es, it, &sub);
@@ -6892,7 +6971,7 @@ static void gen_brtrue(Node*c,const char*lbl){
 /* P3 VLA 运行时分配（栈向上）：基址对齐到 9，size/stride 落隐式槽，
  * 分配量按 9 对齐抬高 sp；返回/函数尾声由 s0 统一恢复。 */
 static void gen_vla_decl(Node*n,int i,LocVar*v){
-    Node **dims=n->dvla_dims[i];
+    Node **dims=n->dx->dvla_dims[i];
     int nd=v->vla_ndims, elem=v->vla_elem;
     if(nd<1||nd>8){ fprintf(stderr,"UNSUPPORTED: VLA with %d dimensions\n",nd); exit(2); }
     int accoff=v->off+18+9*nd;          /* 累加器槽 */
@@ -6924,7 +7003,7 @@ static void gen_vla_decl(Node*n,int i,LocVar*v){
 static int ends_with_return(Node*n){
     if(!n) return 0;
     if(n->k==N_RETURN) return 1;
-    if(n->k==N_BLOCK&&n->nitems>0) return ends_with_return(n->body[n->nitems-1]);
+    if(n->k==N_BLOCK&&n->lx->nitems>0) return ends_with_return(n->lx->items[n->lx->nitems-1]);
     return 0;
 }
 
@@ -6966,7 +7045,7 @@ static void gen_stmt_r(Node*n){
          * pop，深度记账漂移，break/continue 的 VLA sp 回卷会取错标记 */
         GROW(BLKMARK,CAPBLKM,NBLK,LocVar*);
         BLKMARK[NBLK++]=mark;
-        for(int i=0;i<n->nitems;i++) gen_stmt(n->body[i]);
+        for(int i=0;i<n->lx->nitems;i++) gen_stmt(n->lx->items[i]);
         if(NBLK>0) NBLK--;
         if(mark){ int r=tacq(); load_off(r,8,mark->off,"int*");
                   emitf("ADDI sp, %s, 0",regname(r)); TDN=0; }
@@ -6995,23 +7074,23 @@ static void gen_stmt_r(Node*n){
         LOOPBLK[NLOOP]=NBLK; NLOOP++;
         /* 建 case 值→标签 映射 */
         int ncase=0; char*deflbl=0;
-        for(int i=0;i<n->nitems;i++){
-            if(n->items[i]->k==N_CASE) ncase++;
-            else if(n->items[i]->k==N_DEFAULT) deflbl=newlbl("swdef");
+        for(int i=0;i<n->lx->nitems;i++){
+            if(n->lx->items[i]->k==N_CASE) ncase++;
+            else if(n->lx->items[i]->k==N_DEFAULT) deflbl=newlbl("swdef");
         }
         char**clbl=malloc(sizeof(char*)*(size_t)(ncase?ncase:1));
         { int k=0;
-          for(int i=0;i<n->nitems;i++) if(n->items[i]->k==N_CASE)
+          for(int i=0;i<n->lx->nitems;i++) if(n->lx->items[i]->k==N_CASE)
               clbl[k++]=newlbl("case"); }
         /* 分发 */
         int k=0;
-        for(int i=0;i<n->nitems;i++){
-            if(n->items[i]->k==N_CASE){
+        for(int i=0;i<n->lx->nitems;i++){
+            if(n->lx->items[i]->k==N_CASE){
                 int t2=tacq();
                 /* case 常量按 45-trit 全精度物化：ADDI 直发会把 2^31 截成
                  * 负数（IMM7 overflow），2^63..2^64 截成 0/-1 → 永不匹配。
                  * 与 N_NUM 同走 load_imm128，禁止 (int) 窄化。 */
-                load_imm128(t2, n->items[i]->numw);
+                load_imm128(t2, n->lx->items[i]->numw);
                 emitf("SUB %s, %s, %s",regname(t2),regname(cv),regname(t2));
                 emitf("BEQ %s, zero, %s",regname(t2),clbl[k]);
                 TDN=cbase;          /* 比较用临时回收；cv 不被后续 case 覆写 */
@@ -7022,8 +7101,8 @@ static void gen_stmt_r(Node*n){
         TDN=0;                      /* 分发结束，case 体各自从零水位生成 */
         /* 体：N_CASE 输出对应标签，N_DEFAULT 输出 default 标签 */
         k=0;
-        for(int i=0;i<n->nitems;i++){
-            Node*it=n->items[i];
+        for(int i=0;i<n->lx->nitems;i++){
+            Node*it=n->lx->items[i];
             if(it->k==N_CASE){ lbl(clbl[k]); k++; }
             else if(it->k==N_DEFAULT){ lbl(deflbl); }
             else gen_stmt(it);
@@ -7034,11 +7113,11 @@ static void gen_stmt_r(Node*n){
         break;
     }
     case N_DECL:
-        for(int i=0;i<n->ndecls;i++){
-            LocVar*v=findloc(n->dnames[i]); if(!v) continue;
+        for(int i=0;i<n->dx->ndecls;i++){
+            LocVar*v=findloc(n->dx->dnames[i]); if(!v) continue;
             if(v->is_vla){ gen_vla_decl(n,i,v); continue; }
-            if(!n->dinit[i]) continue;
-            if(n->dinit[i]->k==N_INITLIST){
+            if(!n->dx->dinit[i]) continue;
+            if(n->dx->dinit[i]->k==N_INITLIST){
                 if(v->spilled){
                     /* C §6.7.9：初始化式未列出的元素=0（审计实证：不清零会
                      * 读到上一栈帧残留；现有用例恰在 main 首帧+内存初始全零
@@ -7046,27 +7125,27 @@ static void gen_stmt_r(Node*n){
                     int sz=ty_bytes(v->ty);
                     for(int zb=0; zb<sz; zb++)
                         store_off(0, 8, v->off+zb, "char");
-                    int slot=0; gen_init_at(v->ty, v->off, n->dinit[i], &slot);
+                    int slot=0; gen_init_at(v->ty, v->off, n->dx->dinit[i], &slot);
                 }
                 else {                                   /* 标量 {x}：取第一个元素 */
-                    Node*first=n->dinit[i];
-                    while(first&&first->k==N_INITLIST&&first->nitems>0) first=first->items[0];
+                    Node*first=n->dx->dinit[i];
+                    while(first&&first->k==N_INITLIST&&first->lx->nitems>0) first=first->lx->items[0];
                     TDN=0; int r=eval(first);
                     if(v->reg!=r) emitf("ADDI %s, %s, 0",regname(v->reg),regname(r));
                     TDN=0;
                 }
                 continue;
             }
-            if(!v->spilled&&n->dinit[i]->k==N_NUM){
-                load_imm128(v->reg,n->dinit[i]->numw); TDN=0; continue;
+            if(!v->spilled&&n->dx->dinit[i]->k==N_NUM){
+                load_imm128(v->reg,n->dx->dinit[i]->numw); TDN=0; continue;
             }
             /* char 数组字符串初始化（审计 2026-11-24 破案：原 SW 整字存的是
              * 字符串【地址】——`char m[3]="AB"` 得 200 幻影期望值，且
              * 9-tryte 整字越界写相邻局部变量）。C 语义=逐字符拷入：
              * LB 源串逐字节 → SB 落槽；≥N 截断（C 允许无 NUL 形态） */
             if(is_array(v->ty)&&is_char_ty(array_elem(v->ty))
-               &&n->dinit[i]->k==N_STR){
-                Node*st=n->dinit[i];
+               &&n->dx->dinit[i]->k==N_STR){
+                Node*st=n->dx->dinit[i];
                 int sa=tacq();                      /* 全程驻留：sa 与 ch 必须不同
                  * 寄存器（TDN 过早归零会让 LB 自毁源地址——首字节 65 后续 0 实证） */
                 emitf("ADDI %s, zero, &__str_%d",regname(sa),st->strsym);
@@ -7088,7 +7167,7 @@ static void gen_stmt_r(Node*n){
                 }
                 continue;
             }
-            TDN=0; int r=eval(n->dinit[i]);
+            TDN=0; int r=eval(n->dx->dinit[i]);
             if(v->spilled){
                 if(struct_find(v->ty)){          /* struct 初始化 = 从源地址整块拷入 */
                     int dst=tacq();
@@ -7210,23 +7289,23 @@ static void collect_decls(Node*n,int scope){
     if(!n) return;
     switch(n->k){
     case N_DECL:
-        for(int i=0;i<n->ndecls;i++){
+        for(int i=0;i<n->dx->ndecls;i++){
             /* 严格 C：同一作用域内重声明非法，诚实拒绝；父链同名是合法遮蔽，
              * 分配独立槽/类型。cpp 前端已根修为生成合法的 try 块/RAII 前导。 */
-            if(findloc_exact(n->dnames[i],scope)){
-                fprintf(stderr,"redeclaration of '%s' in same scope\n",n->dnames[i]);
+            if(findloc_exact(n->dx->dnames[i],scope)){
+                fprintf(stderr,"redeclaration of '%s' in same scope\n",n->dx->dnames[i]);
                 exit(1);
             }
             int vi=NLOC;                       /* v 在 LOC 的下标：跨 loc_new 后按此重取 */
-            LocVar*v=loc_new(); v->name=n->dnames[i]; v->ty=n->dtypes[i];
-            v->adt=n->dtypes_adt?n->dtypes_adt[i]:NULL; v->scope=scope;
-            if(n->dvla_ndims&&n->dvla_ndims[i]>0){
+            LocVar*v=loc_new(); v->name=n->dx->dnames[i]; v->ty=n->dx->dtypes[i];
+            v->adt=n->dx->dtypes_adt?n->dx->dtypes_adt[i]:NULL; v->scope=scope;
+            if(n->dx->dvla_ndims&&n->dx->dvla_ndims[i]>0){
                 char eb[256]; snprintf(eb,sizeof(eb),"%s",v->ty);
                 int el=strlen(eb); if(el>0&&eb[el-1]=='*') eb[--el]=0;
                 Type *bt=type_from_string(TYPE_CTX,eb,struct_type_cb);
-                for(int d=n->dvla_ndims[i]-1;d>=0&&bt;d--)
+                for(int d=n->dx->dvla_ndims[i]-1;d>=0&&bt;d--)
                     bt=type_array(TYPE_CTX,bt,-1,1);
-                v->is_vla=1; v->vla_ndims=n->dvla_ndims[i];
+                v->is_vla=1; v->vla_ndims=n->dx->dvla_ndims[i];
                 v->vla_elem=ty_bytes(eb); v->adt=bt; v->spilled=1;
                 /* 标记槽按函数内 scope 号索引、定长 256：此前 scope≥256 静默不建
                  * 标记 → 块退出不回收 VLA 栈（循环内=栈无界增长）→ 诚实拒绝 */
@@ -7244,14 +7323,14 @@ static void collect_decls(Node*n,int scope){
                         v->name,v->ty,type_size(v->adt));
                 exit(3);
             }
-            if(n->dgnames&&n->dgnames[i]){
+            if(n->dx->dgnames&&n->dx->dgnames[i]){
                 /* 0.1.20：局部 static 已提升为唯一 BSS 全局；名字解析仍按
                  * 块作用域可见，存取走全局地址，不占帧槽/寄存器。 */
                 v->is_static=1;
-                v->g=global_find(n->dgnames[i]);
+                v->g=global_find(n->dx->dgnames[i]);
                 if(!v->g){
                     fprintf(stderr,"internal: hoisted static '%s' missing global '%s'\n",
-                            n->dnames[i],n->dgnames[i]);
+                            n->dx->dnames[i],n->dx->dgnames[i]);
                     exit(2);
                 }
                 continue;
@@ -7266,14 +7345,14 @@ static void collect_decls(Node*n,int scope){
                        || type_is_volatile(v->adt);   /* volatile 对象每次访问都落内存槽 */
         }
         /* 初始化式里可能取址/调用，需要继续扫描（&x 必须把 x 赶到栈上） */
-        for(int i=0;i<n->ndecls;i++) collect_decls(n->dinit[i],scope);
-        if(n->dvla_dims) for(int i=0;i<n->ndecls;i++)
-            for(int d=0;d<n->dvla_ndims[i];d++)
-                collect_decls(n->dvla_dims[i][d],scope);
+        for(int i=0;i<n->dx->ndecls;i++) collect_decls(n->dx->dinit[i],scope);
+        if(n->dx->dvla_dims) for(int i=0;i<n->dx->ndecls;i++)
+            for(int d=0;d<n->dx->dvla_ndims[i];d++)
+                collect_decls(n->dx->dvla_dims[i][d],scope);
         break;
     case N_BLOCK: {
         int s=scope_new(scope); n->scope=s;
-        for(int i=0;i<n->nitems;i++) collect_decls(n->body[i],s);
+        for(int i=0;i<n->lx->nitems;i++) collect_decls(n->lx->items[i],s);
         break;
     }
     case N_IF: collect_decls(n->cond,scope);collect_decls(n->then,scope);collect_decls(n->els,scope); break;
@@ -7316,7 +7395,7 @@ static void collect_decls(Node*n,int scope){
         /* switch 体一个作用域（case 标签不另开）；控制表达式在外层求值 */
         int s=scope_new(scope); n->scope=s;
         collect_decls(n->cond,scope);
-        for(int i=0;i<n->nitems;i++) collect_decls(n->items[i],s);
+        for(int i=0;i<n->lx->nitems;i++) collect_decls(n->lx->items[i],s);
         break;
     }
     case N_POSTINC: collect_decls(n->e,scope); break;
@@ -7325,7 +7404,7 @@ static void collect_decls(Node*n,int scope){
     case N_INDEX: collect_decls(n->l,scope); collect_decls(n->r,scope); break;
     case N_MEMBER: collect_decls(n->l,scope); break;
     case N_SIZEOF: if(n->e) collect_decls(n->e,scope); break;
-    case N_CALL: for(int i=0;i<n->nargs;i++) collect_decls(n->args[i],scope); break;
+    case N_CALL: for(int i=0;i<n->cx->nargs;i++) collect_decls(n->cx->args[i],scope); break;
     case N_VASTART: case N_VAARG: case N_VAEND: collect_decls(n->e,scope); break;
     default: break;
     }
@@ -7347,15 +7426,14 @@ static int is_syscall_name(const char*s){
 static int max_args(Node*n){
     if(!n) return 0;
     int m=0;
-    if(n->k==N_CALL&&n->nargs>m) m=n->nargs;
+    if(n->k==N_CALL&&n->cx->nargs>m) m=n->cx->nargs;
     Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
     for(int i=0;i<10;i++){ int v=max_args(all[i]); if(v>m) m=v; }
-    if(n->body) for(int i=0;i<n->nitems;i++){ int v=max_args(n->body[i]); if(v>m) m=v; }
-    if(n->args) for(int i=0;i<n->nargs;i++){ int v=max_args(n->args[i]); if(v>m) m=v; }
-    if(n->items) for(int i=0;i<n->nitems;i++){ int v=max_args(n->items[i]); if(v>m) m=v; }
-    if(n->dinit) for(int i=0;i<n->ndecls;i++){ int v=max_args(n->dinit[i]); if(v>m) m=v; }
-    if(n->dvla_dims) for(int i=0;i<n->ndecls;i++)
-        for(int d=0;d<n->dvla_ndims[i];d++){ int v=max_args(n->dvla_dims[i][d]); if(v>m) m=v; }
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++){ int v=max_args(n->lx->items[i]); if(v>m) m=v; }
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++){ int v=max_args(n->cx->args[i]); if(v>m) m=v; }
+    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++){ int v=max_args(n->dx->dinit[i]); if(v>m) m=v; }
+    if(n->dx&&n->dx->dvla_dims) for(int i=0;i<n->dx->ndecls;i++)
+        for(int d=0;d<n->dx->dvla_ndims[i];d++){ int v=max_args(n->dx->dvla_dims[i][d]); if(v>m) m=v; }
     return m;
 }
 static int has_any_call(Node*n){
@@ -7363,15 +7441,14 @@ static int has_any_call(Node*n){
     if(n->k==N_CALL) return 1;                 /* 含 syscall：ECALL 同样吃 a0-a7 */
     Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
     for(int i=0;i<10;i++) if(has_any_call(all[i])) return 1;
-    if(n->body) for(int i=0;i<n->nitems;i++) if(has_any_call(n->body[i])) return 1;
-    if(n->args) for(int i=0;i<n->nargs;i++) if(has_any_call(n->args[i])) return 1;
-    if(n->items) for(int i=0;i<n->nitems;i++) if(has_any_call(n->items[i])) return 1;
-    if(n->dinit) for(int i=0;i<n->ndecls;i++) if(has_any_call(n->dinit[i])) return 1;
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++) if(has_any_call(n->lx->items[i])) return 1;
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++) if(has_any_call(n->cx->args[i])) return 1;
+    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) if(has_any_call(n->dx->dinit[i])) return 1;
 /* 局部 VLA 维度表达式（2026-12-05）：此前各预遍历都不走 dvla_dims——
        维度里的调用让函数被当成叶子：ra 不存、形参留在 a 系被调用冲掉
        （`int v[n + f(1)]` 实测 n 变成 f 的返回值，HEAD 即错）。 */
-    if(n->dvla_dims) for(int i=0;i<n->ndecls;i++)
-        for(int d=0;d<n->dvla_ndims[i];d++) if(has_any_call(n->dvla_dims[i][d])) return 1;
+    if(n->dx&&n->dx->dvla_dims) for(int i=0;i<n->dx->ndecls;i++)
+        for(int d=0;d<n->dx->dvla_ndims[i];d++) if(has_any_call(n->dx->dvla_dims[i][d])) return 1;
     return 0;
 }
 static int has_call(Node*n){
@@ -7381,21 +7458,20 @@ static int has_call(Node*n){
         /* 0.1.16：syscall 本身不 clobber ra，但实参里的普通调用会——
          * fseek 的 lseek(fd_of(f),…) 曾因此漏存 ra（返回跳回函数中部死循环）。 */
         if(n->e && has_call(n->e)) return 1;
-        for(int i=0;i<n->nargs;i++) if(has_call(n->args[i])) return 1;
+        for(int i=0;i<n->cx->nargs;i++) if(has_call(n->cx->args[i])) return 1;
         return 0;
     }
     Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
     for(int i=0;i<10;i++) if(has_call(all[i])) return 1;
-    if(n->body) for(int i=0;i<n->nitems;i++) if(has_call(n->body[i])) return 1;
-    if(n->args) for(int i=0;i<n->nargs;i++) if(has_call(n->args[i])) return 1;
-    if(n->items) for(int i=0;i<n->nitems;i++) if(has_call(n->items[i])) return 1;
-    if(n->dinit) for(int i=0;i<n->ndecls;i++) if(has_call(n->dinit[i])) return 1;
-    if(n->dvla_dims) for(int i=0;i<n->ndecls;i++)
-        for(int d=0;d<n->dvla_ndims[i];d++) if(has_call(n->dvla_dims[i][d])) return 1;
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++) if(has_call(n->lx->items[i])) return 1;
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++) if(has_call(n->cx->args[i])) return 1;
+    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) if(has_call(n->dx->dinit[i])) return 1;
+    if(n->dx&&n->dx->dvla_dims) for(int i=0;i<n->dx->ndecls;i++)
+        for(int d=0;d<n->dx->dvla_ndims[i];d++) if(has_call(n->dx->dvla_dims[i][d])) return 1;
     return 0;
 }
 static void gen_func(Node*f){
-    NLOC=0; CMPD_USED=0; memset(USEDREG,0,sizeof(USEDREG)); NLOOP=0; CURFN=f->s; NFIXED=f->nparams;
+    NLOC=0; CMPD_USED=0; memset(USEDREG,0,sizeof(USEDREG)); NLOOP=0; CURFN=f->s; NFIXED=f->fx->nparams;
     for(int i=0;i<256;i++) VLA_MARK[i]=-1;
     NBLK=0;
     NGOTOL=NGOTOG=0;                                /* C2：per-function 标签集 */
@@ -7403,8 +7479,8 @@ static void gen_func(Node*f){
     NSCOPE=0; scope_new(-1); int pscope=scope_new(0); CUR_SCOPE=pscope;
 
     FUNC_EPILOGUE=newlbl("epi");
-    int anycall=has_any_call(f->fbody);
-    int hascall=has_call(f->fbody);
+    int anycall=has_any_call(f->fx->fbody);
+    int hascall=has_call(f->fx->fbody);
     for(int vi=0;vi<NVMT;vi++) if(VMT[vi].fn==f){
         for(int d=0;d<VMT[vi].ndims;d++)
             if(VMT[vi].stat[d]<0 && has_call(VMT[vi].dim[d])){
@@ -7413,14 +7489,14 @@ static void gen_func(Node*f){
     }
     /* sret：返回 struct 的函数多一个隐藏参数 a0 = 调用方给的返回缓冲地址。
      * 参数寄存器的编号整体后移一位（a1..a7），与 Python 后端一致。 */
-    FUNC_SRET = struct_find(f->rettype)!=NULL;
-    FUNC_RET_BYTES = FUNC_SRET ? ty_bytes(f->rettype) : 0;
+    FUNC_SRET = struct_find(f->fx->rettype)!=NULL;
+    FUNC_RET_BYTES = FUNC_SRET ? ty_bytes(f->fx->rettype) : 0;
     FUNC_RET_BITW = 0; FUNC_RET_BITS = 0;
-    if(f->rettype) (void)bitint_of(f->rettype,&FUNC_RET_BITW,&FUNC_RET_BITS);
+    if(f->fx->rettype) (void)bitint_of(f->fx->rettype,&FUNC_RET_BITW,&FUNC_RET_BITS);
     int abase = FUNC_SRET?1:0;
-    pp_set(!anycall&&!f->variadic, f->nparams);   /* 必须在寄存器分配之前定池 */
-    for(int i=0;i<f->nparams;i++){
-        LocVar*v=loc_new(); v->name=f->params[i]; v->ty=f->ptypes[i]; v->scope=pscope;
+    pp_set(!anycall&&!f->fx->variadic, f->fx->nparams);   /* 必须在寄存器分配之前定池 */
+    for(int i=0;i<f->fx->nparams;i++){
+        LocVar*v=loc_new(); v->name=f->fx->params[i]; v->ty=f->fx->ptypes[i]; v->scope=pscope;
         v->adt=type_from_string(TYPE_CTX,v->ty,struct_type_cb);
         if(vol_param_of(f,i)&&v->adt) v->adt=type_apply_volatile(v->adt);
         int isarr; ty_size(v->ty,&isarr);
@@ -7460,11 +7536,11 @@ static void gen_func(Node*f){
             vent[nvent]=&VMT[vi]; vmv[nvent]=NVMTV; NVMTV++; nvent++;
         }
     }
-    if(f->variadic){ LocVar*vb=loc_new(); vb->name="__argbase"; vb->ty="int"; vb->adt=type_basic(TYPE_CTX,TY_INT); vb->spilled=1; vb->scope=pscope; }
+    if(f->fx->variadic){ LocVar*vb=loc_new(); vb->name="__argbase"; vb->ty="int"; vb->adt=type_basic(TYPE_CTX,TY_INT); vb->spilled=1; vb->scope=pscope; }
     FUNC_SRET_LOC=-1;
     if(FUNC_SRET){ LocVar*vb=loc_new(); vb->name="__sretptr"; vb->ty="int*"; vb->spilled=1; vb->scope=pscope;
                    FUNC_SRET_LOC=NLOC-1; }   /* 必须排在形参之后：下面按 LOC[i] 索引形参 */
-    collect_decls(f->fbody,pscope);
+    collect_decls(f->fx->fbody,pscope);
     CUR_SCOPE=pscope;
     /* __tint2 局部强制落槽（2026-11-23 C2 方案 A）：存取即窄化语义只在
        SW4/LW4 路径上，寄存器驻留值会绕过截断/符号扩展（x=4000000000
@@ -7497,7 +7573,7 @@ static void gen_func(Node*f){
        方案 A 的 s7-s11 + s2-s6/s1 抢占机制退役）——工作寄存器需求归零。 */
     /* 大常量预装到空闲的 callee-saved 寄存器（仅叶子函数：那里 s 系是空的） */
     CC_N=0;
-    collect_fn_consts(f->fbody);
+    collect_fn_consts(f->fx->fbody);
     if(!PP_SAVED&&CC_N>0){
         static int scout[6]={9,22,23,24,25,26};
         int got=0;
@@ -7521,13 +7597,13 @@ static void gen_func(Node*f){
     /* 跨调用区：7 个临时保存槽（按深度索引）+ 8 个实参暂存槽 */
     CSAVE_OFF = spillbase + spill;
     ARG_OFF   = CSAVE_OFF + TPOOL_CAP*9;
-    int narg_slots = 8; { int ma=max_args(f->fbody); if(ma>narg_slots) narg_slots=ma+2; }
-    int arg_maxd=0; call_argblk_walk(f->fbody,0,&arg_maxd);
+    int narg_slots = 8; { int ma=max_args(f->fx->fbody); if(ma>narg_slots) narg_slots=ma+2; }
+    int arg_maxd=0; call_argblk_walk(f->fx->fbody,0,&arg_maxd);
     int argsz=narg_slots*9; ARG_SZ=argsz;
     /* sret 缓冲跟在实参暂存区之后：每个返回 struct 的调用点各占一块。 */
     /* sret_slot_walk 无条件走：除调用返回缓冲外，复合字面量
      * (TYPE){...} 的匿名临时缓冲也在此分配（与调用无关）。 */
-    int sret_bytes=0; sret_slot_walk(f->fbody,&sret_bytes);
+    int sret_bytes=0; sret_slot_walk(f->fx->fbody,&sret_bytes);
     /* 无调用的叶子函数：实参暂存区/跨调用区不存在，sret/compound
      * 缓冲直接从 CSAVE_OFF 起（不必留 ARG 区） */
     SRET_BASE = hascall ? (ARG_OFF + (arg_maxd+1)*argsz) : CSAVE_OFF;
@@ -7548,14 +7624,14 @@ static void gen_func(Node*f){
     /* spill 偏移改为相对 s0 */
     if(need_frame) for(int i=0;i<NLOC;i++) if(LOC[i].spilled) LOC[i].off += spillbase;
     /* 变参函数：参数块基址在 t6，存入隐藏槽供 va_start/va_arg 使用 */
-    if(f->variadic){ LocVar*vb=findloc("__argbase");
+    if(f->fx->variadic){ LocVar*vb=findloc("__argbase");
         if(vb){ store_off(31, 8, vb->off, "int"); } }
     /* sret：a0 是调用方给的返回缓冲地址。后面的参数拷贝只用临时寄存器，不碰 a0。 */
     if(FUNC_SRET){ store_off(10, 8, LOC[FUNC_SRET_LOC].off, "int*"); }
     TDN=0;
     /* 参数寄存器窗口：sret 占掉 a0，只剩 a1..a7。多出来的从参数块 t6 + i*9 取
      * （块内索引不随 sret 平移，与调用方的存放位置一一对应）。 */
-    for(int i=8-abase;i<f->nparams;i++){
+    for(int i=8-abase;i<f->fx->nparams;i++){
         LocVar*v=&LOC[i];
         int r=tacq(); load_off(r, 31, i*9, "int");
         if(struct_find(v->ty)){                   /* 块里放的是源地址：拷进本地副本 */
@@ -7570,7 +7646,7 @@ static void gen_func(Node*f){
     for(int i=0;i<CC_N;i++) load_imm128(CC_R[i],(tri_wide)CC_V[i]);   /* 大常量只装一次 */
     /* 参数装载（在帧建立后） */
     TDN=0;
-    for(int i=0;i<f->nparams&&i<8-abase;i++){
+    for(int i=0;i<f->fx->nparams&&i<8-abase;i++){
         LocVar*v=&LOC[i];
         if(struct_find(v->ty)){
             /* 按值传参：aN 里是源地址，逐字拷进本地副本后就是普通结构体局部变量，
@@ -7616,8 +7692,8 @@ static void gen_func(Node*f){
             TDN=0;
         }
     }
-    gen_stmt(f->fbody);
-    if(!ends_with_return(f->fbody)) emitf("ADDI a0, zero, 0");   /* 仅兜底路径需要 */
+    gen_stmt(f->fx->fbody);
+    if(!ends_with_return(f->fx->fbody)) emitf("ADDI a0, zero, 0");   /* 仅兜底路径需要 */
     lbl(FUNC_EPILOGUE);
     if(need_frame){
         for(int k=0;k<ns;k++) emitf("LW %s, %d(s0)",regname(sregs[k]),savbase+k*9);
@@ -8168,11 +8244,11 @@ static void tvo_import(const char*path){
                 fprintf(stderr,"link error: duplicate function '%s' (%s)\n",rname,path);
                 exit(1);
             }
-            Node*f=nnew(N_FUNC); f->rettype=strdup("int"); f->s=strdup(rname);
-            f->variadic=tvo_variadic;         /* 调用点据此建 t6 变参数块 */
-            f->is_static=tvo_static;          /* 再导出时保留标记（转发闭包） */
-            f->ptypes=malloc(sizeof(char*)*32); f->params=malloc(sizeof(char*)*32);
-            f->fbody=NULL;                   /* 体在 TVO_OUT */
+            Node*f=nnew(N_FUNC); f->fx->rettype=strdup("int"); f->s=strdup(rname);
+            f->fx->variadic=tvo_variadic;         /* 调用点据此建 t6 变参数块 */
+            f->fx->is_static=tvo_static;          /* 再导出时保留标记（转发闭包） */
+            f->fx->ptypes=malloc(sizeof(char*)*32); f->fx->params=malloc(sizeof(char*)*32);
+            f->fx->fbody=NULL;                   /* 体在 TVO_OUT */
             while(tvo_getline(fp)){
                 line=TVO_LINE;
                 if(!strncmp(line,"PARAM ",6)){
@@ -8187,8 +8263,8 @@ static void tvo_import(const char*path){
                         fprintf(stderr,"link error: %s：%s 的形参数超过 32\n",path,rname); exit(1);
                     }
                     char *pt=q; q[tl]=0;
-                    f->params[pi]=strdup(pn); f->ptypes[pi]=strdup(pt);
-                    if(pi+1>f->nparams) f->nparams=pi+1;
+                    f->fx->params[pi]=strdup(pn); f->fx->ptypes[pi]=strdup(pt);
+                    if(pi+1>f->fx->nparams) f->fx->nparams=pi+1;
                 } else if(!strncmp(line,"LINE ",5)){
                     char *src_line=strdup(line+5);
                     size_t L=strlen(src_line);
@@ -8239,17 +8315,16 @@ static void scan_undef_node(Node*n,int *nundef,char (*names)[64]){
                 (*nundef)++;
             }
         }
-        for(int i=0;i<n->nargs;i++) scan_undef_node(n->args[i],nundef,names);
+        for(int i=0;i<n->cx->nargs;i++) scan_undef_node(n->cx->args[i],nundef,names);
         return;
     default:
         break;                                   /* 其余节点：只递归子节点 */
     }
     Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
     for(int i=0;i<10;i++) scan_undef_node(all[i],nundef,names);
-    if(n->body) for(int i=0;i<n->nitems;i++) scan_undef_node(n->body[i],nundef,names);
-    if(n->args) for(int i=0;i<n->nargs;i++) scan_undef_node(n->args[i],nundef,names);
-    if(n->items) for(int i=0;i<n->nitems;i++) scan_undef_node(n->items[i],nundef,names);
-    if(n->dinit) for(int i=0;i<n->ndecls;i++) scan_undef_node(n->dinit[i],nundef,names);
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++) scan_undef_node(n->lx->items[i],nundef,names);
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++) scan_undef_node(n->cx->args[i],nundef,names);
+    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) scan_undef_node(n->dx->dinit[i],nundef,names);
 }
 
 /* 窥孔优化：基本块内 ADDI 复制链传播 ============
@@ -8665,10 +8740,9 @@ static void strings_walk(Node*n){
     }
     Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
     for(int i=0;i<10;i++) strings_walk(all[i]);   /* N_DOWHILE: cond/stmt 已覆盖 */
-    if(n->body) for(int i=0;i<n->nitems;i++) strings_walk(n->body[i]);
-    if(n->args) for(int i=0;i<n->nargs;i++) strings_walk(n->args[i]);
-    if(n->items) for(int i=0;i<n->nitems;i++) strings_walk(n->items[i]);
-    if(n->dinit) for(int i=0;i<n->ndecls;i++) strings_walk(n->dinit[i]);
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++) strings_walk(n->lx->items[i]);
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++) strings_walk(n->cx->args[i]);
+    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) strings_walk(n->dx->dinit[i]);
 }
 /* ===================== 能力闸门 =====================
  * 编译器只承诺它真正实现的语义。对未实现特性（数组寻址、结构体成员、
@@ -8724,15 +8798,13 @@ static int ast_depth_ok(Node *root){
         ast_push(&st, &sp, &cap, n->step, f.d + 1);
         ast_push(&st, &sp, &cap, n->expr, f.d + 1);
         ast_push(&st, &sp, &cap, n->stmt, f.d + 1);
-        ast_push(&st, &sp, &cap, n->fbody, f.d + 1);
-        for (int i = 0; i < n->nitems; i++) {
-            ast_push(&st, &sp, &cap, n->body ? n->body[i] : 0, f.d + 1);
-            ast_push(&st, &sp, &cap, n->items ? n->items[i] : 0, f.d + 1);
-        }
-        for (int i = 0; i < n->nargs; i++)
-            ast_push(&st, &sp, &cap, n->args ? n->args[i] : 0, f.d + 1);
-        for (int i = 0; i < n->ndecls; i++)
-            ast_push(&st, &sp, &cap, n->dinit ? n->dinit[i] : 0, f.d + 1);
+        if (n->fx) ast_push(&st, &sp, &cap, n->fx->fbody, f.d + 1);
+        if (n->lx) for (int i = 0; i < n->lx->nitems; i++)
+            ast_push(&st, &sp, &cap, n->lx->items[i], f.d + 1);
+        if (n->cx) for (int i = 0; i < n->cx->nargs; i++)
+            ast_push(&st, &sp, &cap, n->cx->args[i], f.d + 1);
+        if (n->dx && n->dx->dinit) for (int i = 0; i < n->dx->ndecls; i++)
+            ast_push(&st, &sp, &cap, n->dx->dinit[i], f.d + 1);
     }
     free(st);
     return 1;
@@ -8742,13 +8814,14 @@ static int ast_depth_ok(Node *root){
    自身时 AST、token、OUT 文本并存，堆占用逼近 guest 内存上限（实测 99.86%），
    write_trv2 末段两笔大分配失败返回 NULL、未检查即写——砸穿低地址区（零页/
    全局/栈底），main 栈帧被毁、返回地址失效，VM 以 exit 0 停机且无产物。
-   sret_off 初值 -1（nnew），借 -2 作"已释放"标记，防同一 Node 被两处引用时
-   重复 free。keep=1 时保留根节点本体（fbody!=NULL 仍是"本单元有体"的判据）。
-   字符串属 token，不释放；Type 对象驻留，不释放。 */
+   释放标记借 k 字段的 N_REL_QUEUED / N_REL_KEEP（M2-1 之前借 sret_off 的 -2/-3），
+   防同一 Node 被两处引用时重复 free。keep=1 时保留根节点本体（fbody!=NULL 仍是
+   "本单元有体"的判据）。字符串属 token，不释放；Type 对象驻留，不释放；
+   负载结构（dx/lx/cx）属持久池，不释放——这里回收节点本体与负载里的动态数组。 */
 static Node **REL_Q; static int REL_N, REL_CAP;   /* 待释放节点队列（见下） */
 static void ast_release(Node *n, int keep){
-    if(!n||n->k==N_FUNC||n->sret_off<=-2) return;  /* -2 待释放 / -3 保留根 */
-    n->sret_off=keep?-3:-2;
+    if(!n||n->k==N_FUNC||n->k>=N_REL_QUEUED) return;  /* 已在释放队列 / 已保留的根 */
+    n->k=keep?N_REL_KEEP:N_REL_QUEUED;
     /* 只入队、不在遍历中 free：同一 Node 被两个字段引用（别名）时，第二次
        到访必须还能读到标记——先 free 会让标记随内存失效（ASan 实测 UAF）。 */
     if(REL_N>=REL_CAP){ REL_CAP=REL_CAP?REL_CAP*2:1024;
@@ -8759,31 +8832,35 @@ static void ast_release(Node *n, int keep){
     ast_release(n->cond,0); ast_release(n->then,0); ast_release(n->els,0);
     ast_release(n->init,0); ast_release(n->step,0); ast_release(n->expr,0);
     ast_release(n->stmt,0);
-    if(n->body) for(int i=0;i<n->nitems;i++) ast_release(n->body[i],0);
-    if(n->items) for(int i=0;i<n->nitems;i++) ast_release(n->items[i],0);
-    if(n->args) for(int i=0;i<n->nargs;i++) ast_release(n->args[i],0);
-    if(n->dinit) for(int i=0;i<n->ndecls;i++) ast_release(n->dinit[i],0);
-    if(n->dvla_dims) for(int i=0;i<n->ndecls;i++){      /* P3 VLA：每声明一组维度表达式 */
-        if(!n->dvla_dims[i]) continue;
-        for(int d=0;n->dvla_ndims&&d<n->dvla_ndims[i];d++) ast_release(n->dvla_dims[i][d],0);
-        free(n->dvla_dims[i]); n->dvla_dims[i]=NULL;
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++) ast_release(n->lx->items[i],0);
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++) ast_release(n->cx->args[i],0);
+    if(n->dx){
+        NodeDeclExt *dx=n->dx;
+        if(dx->dinit) for(int i=0;i<dx->ndecls;i++) ast_release(dx->dinit[i],0);
+        if(dx->dvla_dims) for(int i=0;i<dx->ndecls;i++){      /* P3 VLA：每声明一组维度表达式 */
+            if(!dx->dvla_dims[i]) continue;
+            for(int d=0;dx->dvla_ndims&&d<dx->dvla_ndims[i];d++) ast_release(dx->dvla_dims[i][d],0);
+            free(dx->dvla_dims[i]); dx->dvla_dims[i]=NULL;
+        }
     }
     if(keep){                        /* 根节点保留本体：清空子引用与数组 */
         n->l=n->r=n->e=n->cond=n->then=n->els=n->init=n->step=n->expr=n->stmt=NULL;
-        free(n->body); n->body=NULL; n->nitems=0;
-        free(n->args); n->args=NULL; n->nargs=0;
-        free(n->items); n->items=NULL;
-        free(n->dinit); n->dinit=NULL;
+        if(n->lx){ free(n->lx->items); n->lx->items=NULL; n->lx->nitems=0; }
+        if(n->cx){ free(n->cx->args); n->cx->args=NULL; n->cx->nargs=0; }
+        if(n->dx&&n->dx->dinit){ free(n->dx->dinit); n->dx->dinit=NULL; }
     }
 }
 /* 真正释放：每个函数体 gen 完立即 flush，队列只装得下一个函数的节点。 */
 static void ast_release_flush(void){
     for(int i=0;i<REL_N;i++){
         Node *n=REL_Q[i];
-        if(n->sret_off==-3) continue;
-        free(n->body); free(n->items); free(n->args); free(n->dinit);
-        free(n->dnames); free(n->dtypes); free(n->dgnames);
-        free(n->dvla_dims); free(n->dvla_ndims); free(n->dtypes_adt);
+        if(n->k==N_REL_KEEP) continue;
+        if(n->lx) free(n->lx->items);
+        if(n->cx) free(n->cx->args);
+        if(n->dx){
+            free(n->dx->dinit); free(n->dx->dnames); free(n->dx->dtypes); free(n->dx->dgnames);
+            free(n->dx->dvla_dims); free(n->dx->dvla_ndims); free(n->dx->dtypes_adt);
+        }
         free(n);
     }
     REL_N=0;
@@ -8902,7 +8979,7 @@ int main(int argc,char**argv){
     for(int i=0;i<NFN;i++){
         GROW(FNRETS,CAPFNRET,NFNRET,char*); GROW(FNVARGS,CAPFNVARGS,NFNRET,int);
         GROW(FNEYS,CAPFNEYS,NFNRET,char*);
-        FNRETS[NFNRET]=FNS[i]->rettype; FNVARGS[NFNRET]=FNS[i]->variadic; FNEYS[NFNRET]=FNS[i]->s; NFNRET++;
+        FNRETS[NFNRET]=FNS[i]->fx->rettype; FNVARGS[NFNRET]=FNS[i]->fx->variadic; FNEYS[NFNRET]=FNS[i]->s; NFNRET++;
     }
     /* TRVO 目标文件导入：FNS/GLOBS/STRSEG 追加（在地址分配之前，
      * 让导入的全局/字符串参与统一布局；函数汇编体在 assemble 前 append）。 */
@@ -8919,7 +8996,7 @@ int main(int argc,char**argv){
     for(int i=0;i<NGLOB;i++) if(GLOBS[i].init){
         strings_walk(GLOBS[i].init);
     }
-    for(int i=0;i<NFN;i++){ strings_walk(FNS[i]->fbody); }
+    for(int i=0;i<NFN;i++){ strings_walk(FNS[i]->fx->fbody); }
     /* C2 内存映射纪律（2026-11-22）：数据区顶（全局+字符串末尾）不得越过栈基址。
        旧行为：静默编译 → 栈帧与静态数据重叠 → 运行期互相踩踏（静默错码）。
        布局：数据 200..STACK_BASE-1（GBASE=200 起全局、字符串接后），栈向上。 */
@@ -8992,10 +9069,10 @@ int main(int argc,char**argv){
             }
         }
         for(int i=0;i<NFN;i++){
-            if(pass==1 && !FNS[i]->fbody) continue;  /* TRVO 导入：标签+体在 TVO_OUT */
+            if(pass==1 && !FNS[i]->fx->fbody) continue;  /* TRVO 导入：标签+体在 TVO_OUT */
             emitf("%s:",FNS[i]->s);
             if(pass==0) emitf("JALR zero, 0(ra)");   /* 占位：至少 1 条指令 */
-            else if(!FNS[i]->fbody){
+            else if(!FNS[i]->fx->fbody){
                 emitf("JALR zero, 0(ra)");           /* TRVO 单元独编（无导入）时占位 */
             } else {
                 gen_func(FNS[i]);
@@ -9011,10 +9088,10 @@ int main(int argc,char**argv){
                     if(!is_trvo){
                         static char undef_names[64][64];
                         int nundef=0;
-                        const char **pset=malloc(sizeof(char*)*(size_t)(FNS[i]->nparams?FNS[i]->nparams:1));
-                        for(int p=0;p<FNS[i]->nparams;p++) pset[p]=FNS[i]->params[p];
-                        UNDEF_PARAMS=pset; NUNDEF_PARAMS=FNS[i]->nparams;
-                        scan_undef_node(FNS[i]->fbody,&nundef,undef_names);
+                        const char **pset=malloc(sizeof(char*)*(size_t)(FNS[i]->fx->nparams?FNS[i]->fx->nparams:1));
+                        for(int p=0;p<FNS[i]->fx->nparams;p++) pset[p]=FNS[i]->fx->params[p];
+                        UNDEF_PARAMS=pset; NUNDEF_PARAMS=FNS[i]->fx->nparams;
+                        scan_undef_node(FNS[i]->fx->fbody,&nundef,undef_names);
                         if(nundef){
                             for(int u=0;u<nundef;u++)
                                 fprintf(stderr,"link error: undefined reference to '%s' (in %s)\n",
@@ -9024,7 +9101,7 @@ int main(int argc,char**argv){
                         free(pset);
                     }
                 }
-                ast_release(FNS[i]->fbody,1);          /* AST 已死：回收给末段大分配 */
+                ast_release(FNS[i]->fx->fbody,1);          /* AST 已死：回收给末段大分配 */
                 ast_release_flush();
             }
         }
@@ -9114,12 +9191,12 @@ int main(int argc,char**argv){
              * 本单元函数一并导出——.trvo 链可传递，下游一次 -l 拿到完整闭包。
              * 若下游同时 -l 上游原件 → duplicate function 诚实报错（安全网）。
              * TRV_NO_FORWARD=1 恢复旧行为（平铺半闭包）。 */
-            if(!FNS[i]->fbody && getenv("TRV_NO_FORWARD")) continue;
-            fprintf(out,"FUNC %s %d%s%s\n",FNS[i]->s,FNS[i]->nparams,FNS[i]->variadic?" v":"",
-                    FNS[i]->is_static?" static":"");   /* static 函数：导入端改名，不进全局命名空间 */
-            for(int p=0;p<FNS[i]->nparams;p++)
-                fprintf(out,"PARAM %d %s %d %s\n",p,FNS[i]->params[p],
-                        (int)strlen(FNS[i]->ptypes[p]),FNS[i]->ptypes[p]);   /* 同 GLOB：类型带长度前缀 */
+            if(!FNS[i]->fx->fbody && getenv("TRV_NO_FORWARD")) continue;
+            fprintf(out,"FUNC %s %d%s%s\n",FNS[i]->s,FNS[i]->fx->nparams,FNS[i]->fx->variadic?" v":"",
+                    FNS[i]->fx->is_static?" static":"");   /* static 函数：导入端改名，不进全局命名空间 */
+            for(int p=0;p<FNS[i]->fx->nparams;p++)
+                fprintf(out,"PARAM %d %s %d %s\n",p,FNS[i]->fx->params[p],
+                        (int)strlen(FNS[i]->fx->ptypes[p]),FNS[i]->fx->ptypes[p]);   /* 同 GLOB：类型带长度前缀 */
             /* 该函数的汇编行：OUT 里从 "name:" 之后到下一个顶层标签之前 */
             int in_fn=0;
             char ebuf[2048];                 /* LINE 记录归一缓冲（见 tvo_export_line） */
