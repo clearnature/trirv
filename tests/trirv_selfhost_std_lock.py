@@ -325,10 +325,30 @@ def lint_syntax(code):
     return hits
 
 
+_CAST_PTR = re.compile(r"^\s*(?:[A-Za-z_]\w*\s+)*[A-Za-z_]\w*\s*\*+\s*(?:(?:const|volatile)\s*)*$")
+
+
+def _cast_pointer(before):
+    """`before` 以 ')' 结尾：这对括号是不是「指针类型强制转换」——`(T *)` / `(struct S *)` /
+    `(const char *)` / `(T * const)`。只认以 `*` 收尾的说明符序列；`(a)`、`(int)`、`(a * b)`、
+    `(f(x))` 都不算。"""
+    depth = 0
+    for k in range(len(before) - 1, -1, -1):
+        ch = before[k]
+        if ch == ")":
+            depth += 1
+        elif ch == "(":
+            depth -= 1
+            if depth == 0:
+                return _CAST_PTR.match(before[k + 1:-1]) is not None
+    return False
+
+
 def lint_bitwise(code):
     """E：二元位运算。入参须已 strip_c + blank_directives。返回 [(行, 规则, 说明)]。
 
-    `&&` / `||` 是逻辑运算，放行；一元 `&`（取地址：前一非空白字符不是操作数结尾）放行；
+    `&&` / `||` 是逻辑运算，放行；一元 `&`（取地址）放行——前一记号不是操作数、`return &x` /
+    `sizeof &x`、或指针类型强制转换之后 `(T *)&x`（2026-12-05 补：初版把它误报成二元）；
     其余 `&` `|` `^` 与三种复合赋值一律报出。"""
     hits = []
     why = "本征方言里 & | ^ 逐 trit 取 min/max/XOR，位标志与掩码在 guest 上语义不同（1 & 4 == 1）"
@@ -348,6 +368,9 @@ def lint_bitwise(code):
             word = re.search(r"[A-Za-z_]\w*$", before)
             if prev not in (")", "]") and not re.match(r"[A-Za-z0-9_]", prev or " "):
                 i += 1                      # 取地址：前一记号不是操作数
+                continue
+            if prev == ")" and _cast_pointer(before):
+                i += 1                      # 取地址：`(T *)&x`，强制转换之后
                 continue
             if word and word.group(0) in ("return", "sizeof", "case", "else", "do"):
                 i += 1                      # 取地址：`return &x` / `sizeof &x`
@@ -475,6 +498,14 @@ def main():
         hits, _ = lint_source(src)
         check("D 位运算锁能红：'%s'" % op, any(h[1] == "E.位运算" and ("'%s'" % op) in h[2] for h in hits),
               "未报出（%s）" % "; ".join("%s %s" % (h[1], h[2]) for h in hits[:3]))
+    # 2026-12-05：放行「指针类型强制转换后取地址」之后，`)` 之后的 & 必须仍按二元报——括号里不是转换类型
+    for src in ("int f(int a, int b){ return (a) & b; }\n",
+                "int f(int a, int b, int c){ return (a * b) & c; }\n",
+                "int f(int a){ return (int) a & 1; }\n",
+                "int f(int *p){ return (*p) & 3; }\n"):
+        hits, _ = lint_source(src)
+        check("D 位运算锁能红（`)` 之后仍是二元 &）：%s" % src.strip()[-22:], len(hits) == 1 and hits[0][1] == "E.位运算",
+              "未报出（%s）" % "; ".join("%s %s" % (h[1], h[2]) for h in hits[:3]))
 
     CLEAN = r'''#include <stdio.h>
 #include <string.h>
@@ -499,6 +530,7 @@ int main(int argc, char **argv){
     struct { int q; } inner = {7};
     struct S { int tagless_check; };
     t.a = sum(3, tab); t.s = buf; u.i = 0; vla[0] = (int)wide + r; LOCK(t.a);
+    t.s = (char *)&t.a;                     /* 强制转换后取地址：一元 & */
     { int *q = &t.a; int (*fp)(void) = &vf; if ((n > 0 && n < 3) || n == 5) { q = &m[1][0]; h(fp, &argv[0]); }
       t.a += *q; r += fp != 0; }
     snprintf(buf, sizeof buf, "%d", WITH(A) + B); buf[0] = 'x'; buf[1] = '\0';
@@ -509,7 +541,10 @@ int main(int argc, char **argv){
 }
 '''
     for src in ("static int g[4];\nint *f(void){ return &g[2]; }\n",
-                "int f(int x){ return sizeof &x; }\n"):
+                "int f(int x){ return sizeof &x; }\n",
+                "static const int ci = 3;\nint *f(void){ return (int *)&ci; }\n",
+                "static const int ci = 3;\nint *f(void){ return (int * const)&ci; }\n",
+                "typedef struct { int a; } S;\nvoid *f(S *p){ return (const struct S * volatile)&p; }\n"):
         hits, _ = lint_source(src)
         check("D 位运算锁不误报取地址：%s" % src.strip().splitlines()[-1][:40], not hits,
               "; ".join("L%d %s %s" % h for h in hits[:3]))

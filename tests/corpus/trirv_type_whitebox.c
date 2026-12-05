@@ -64,6 +64,7 @@ static void t_guards(void)
     CK(type_func(NULL, i, NULL, 0, 0) == NULL);
     CK(type_func(c, NULL, NULL, 0, 0) == NULL);
     CK(type_func(c, i, NULL, -1, 0) == NULL);
+    CK(type_func(c, i, NULL, 1, 0) == NULL);             /* 有形参个数却没有形参数组 */
     CK(type_struct(NULL, "x", 0, NULL, 0, 1) == NULL);
     CK(type_struct(c, "x", 0, NULL, -1, 1) == NULL);
     CK(type_struct_complete(NULL, NULL, 0) == 0);
@@ -449,6 +450,320 @@ static void t_arith(void)
     type_ctx_free(c);
 }
 
+/* ================= M1 ②：类型原语扩充（2026-12-05）=================
+ * 引用（左右值 + 折叠）、成员指针、类/基类/虚表元数据挂点、毒化类型单例。参考物 = ADR-44 Step 1
+ * 与 cpp/c/cpp_sema.h 的 ClassInfo（vslots 槽名序列、bases 基类表）。
+ * 折叠按 M1 规格的四规则：&+&→&、&+&&→&、&&+&→&、&&+&&→&&（两者里有 & 就是 &）。
+ * 毒化类型「错误传播而非 NULL」：以它为成分构造派生类型，结果仍是毒化类型本身。 */
+
+static void t_m1_ref(void)
+{
+    TypeCtx *c = type_ctx_new();
+    Type *i = type_basic(c, TY_INT), *ch = type_basic(c, TY_CHAR), *v = type_basic(c, TY_VOID);
+    Type *ci = type_qualified(c, i, TQ_CONST);
+    Type *lr = type_ref(c, i, 0), *rr = type_ref(c, i, 1);
+    Type *arr = type_array(c, i, 3, 0), *fn = type_func(c, i, NULL, 0, 0);
+    Type *pr = type_ptr(c, i, 0);
+    sec("m1ref");
+    /* 新枚举接在末尾：既有种类的数值不变 */
+    /* trirv_cc 不支持宏调用的实参跨行（把 CK( 当成函数调用 → 链接报错）：CK 一律写在同一行 */
+    CK(TY_LVAL_REF == TY_TBOOL + 1 && TY_RVAL_REF == TY_TBOOL + 2);
+    CK(TY_MEMPTR == TY_TBOOL + 3 && TY_ERROR == TY_TBOOL + 4);
+    CK(type_kind(lr) == TY_LVAL_REF && type_kind(rr) == TY_RVAL_REF && lr != rr);
+    CK(type_ref(c, i, 0) == lr && type_ref(c, i, 1) == rr && type_ref(c, ch, 0) != lr);
+    CK(type_is_ref(lr) && type_is_ref(rr) && !type_is_ref(i) && !type_is_ref(NULL) && !type_is_ref(pr));
+    CK(type_is_rvalue_ref(rr) && !type_is_rvalue_ref(lr) && !type_is_rvalue_ref(NULL));
+    CK(type_base(lr) == i && type_base(rr) == i);
+    /* 引用自身的存储 = 指针（sizeof(T&) 的语言语义须先经 type_base 取被引用类型） */
+    CK(type_size(lr) == type_size(pr) && type_align(lr) == type_align(pr));
+    CK(type_size(rr) == type_size(pr) && type_size(type_ref(c, arr, 0)) == type_size(pr));
+    /* 被引用类型上的 cv 随 base 携带；引用类型自身不带限定 */
+    CK(type_base(type_ref(c, ci, 0)) == ci && type_ref(c, ci, 0) != lr);
+    CK(type_quals(lr) == 0 && type_quals(rr) == 0 && !type_is_volatile(type_ref(c, ci, 0)));
+    /* 折叠四规则 */
+    CK(type_ref(c, lr, 0) == lr);
+    CK(type_ref(c, lr, 1) == lr);
+    CK(type_ref(c, rr, 0) == lr);
+    CK(type_ref(c, rr, 1) == rr);
+    CK(type_ref(c, type_ref(c, type_ref(c, rr, 0), 1), 1) == lr);     /* 三层折叠 */
+    CK(type_base(type_ref(c, rr, 0)) == i);                            /* 折叠后引用的还是 i */
+    /* 可引用的类型：数组 / 函数 / 指针 */
+    CK(type_kind(type_base(type_ref(c, arr, 0))) == TY_ARRAY);
+    CK(type_base(type_ref(c, fn, 0)) == fn);
+    CK(type_kind(type_base(type_ref(c, pr, 1))) == TY_PTR);
+    /* 守卫 */
+    CK(type_ref(NULL, i, 0) == NULL && type_ref(c, NULL, 0) == NULL);
+    CK(type_ref(c, v, 0) == NULL && type_ref(c, v, 1) == NULL);
+    /* 等价与兼容：同种引用 + 被引用类型兼容 */
+    CK(type_compatible(lr, lr) && type_compatible(rr, rr));
+    CK(!type_compatible(lr, rr) && !type_compatible(lr, type_ref(c, ch, 0)));
+    CK(!type_compatible(lr, i) && !type_compatible(i, lr) && !type_compatible(rr, i));
+    /* 引用不是算术类型 */
+    CK(type_usual_arith(c, lr, i) == NULL && type_usual_arith(c, rr, rr) == NULL);
+    /* 串桥：只加后缀 */
+    CK(eqs(lr, "int&") && eqs(rr, "int&&") && eqs(type_ref(c, arr, 0), "int[3]&"));
+    /* 跨上下文：结构相同、指针不同 */
+    {
+        TypeCtx *c2 = type_ctx_new();
+        Type *i2 = type_basic(c2, TY_INT);
+        Type *lr2 = type_ref(c2, i2, 0), *rr2 = type_ref(c2, i2, 1);
+        CK(lr2 != lr && type_compatible(lr2, lr) && !type_compatible(rr2, lr2));
+        CK(!type_compatible(lr2, type_ref(c, ch, 0)));
+        type_ctx_free(c2);
+    }
+    type_ctx_free(c);
+}
+
+static void t_m1_memptr(void)
+{
+    TypeCtx *c = type_ctx_new();
+    Type *i = type_basic(c, TY_INT), *ch = type_basic(c, TY_CHAR), *v = type_basic(c, TY_VOID);
+    TypeField fld[1];
+    Type *s, *t, *fwd, *m, *mf;
+    sec("m1mp");
+    fld[0].name = "x";
+    fld[0].type = i;
+    fld[0].bit_pos = 0;
+    fld[0].bit_size = 0;
+    s = type_struct(c, "S", 0, fld, 1, 1);
+    t = type_struct(c, "T", 0, fld, 1, 1);          /* 字段相同、tag 不同 */
+    fwd = type_struct_incomplete(c, "Fwd", 0);
+    m = type_memptr(c, s, i);
+    /* 结构：base = 成员类型，clazz = 所属类 */
+    CK(type_kind(m) == TY_MEMPTR);
+    CK(type_is_memptr(m) && !type_is_memptr(type_ptr(c, i, 0)) && !type_is_memptr(NULL));
+    CK(type_base(m) == i && type_member_class(m) == s);
+    CK(type_member_class(type_ptr(c, i, 0)) == NULL && type_member_class(NULL) == NULL);
+    /* 存储同指针 */
+    CK(type_size(m) == type_size(type_ptr(c, i, 0)) && type_align(m) == type_align(type_ptr(c, i, 0)));
+    /* 驻留：类与成员类型都参与同一性 */
+    CK(type_memptr(c, s, i) == m);
+    CK(type_memptr(c, s, ch) != m && type_memptr(c, t, i) != m);
+    CK(type_memptr(c, s, type_basic(c, TY_INT)) == m);      /* 成员类型经驻留是同一个 */
+    /* 兼容：类的定义身份或成员类型不同即不同型 */
+    CK(type_compatible(m, m) && type_compatible(m, type_memptr(c, s, i)));
+    CK(!type_compatible(m, type_memptr(c, t, i)));
+    CK(!type_compatible(m, type_memptr(c, s, ch)));
+    CK(!type_compatible(m, type_ptr(c, i, 0)) && !type_compatible(type_ptr(c, i, 0), m));
+    /* 成员函数 / 数组成员 / 指针成员 / 嵌套成员指针 */
+    mf = type_memptr(c, s, type_func(c, i, NULL, 0, 0));
+    CK(type_kind(type_base(mf)) == TY_FUNC && mf != m);
+    CK(type_kind(type_base(type_memptr(c, s, type_array(c, i, 4, 0)))) == TY_ARRAY);
+    CK(type_kind(type_base(type_memptr(c, s, type_ptr(c, i, 0)))) == TY_PTR);
+    CK(type_is_memptr(type_base(type_memptr(c, s, m))));
+    /* 不完整类上可以构造成员指针（class C; int C::*p;）*/
+    CK(type_memptr(c, fwd, i) != NULL && type_member_class(type_memptr(c, fwd, i)) == fwd);
+    /* union 也可以作所属类 */
+    CK(type_memptr(c, type_struct_incomplete(c, "UU", 1), i) != NULL);
+    /* 守卫 */
+    CK(type_memptr(NULL, s, i) == NULL && type_memptr(c, NULL, i) == NULL);
+    CK(type_memptr(c, s, NULL) == NULL);
+    CK(type_memptr(c, i, i) == NULL && type_memptr(c, type_ptr(c, s, 0), i) == NULL);
+    CK(type_memptr(c, s, v) == NULL);                        /* 没有 void 成员指针 */
+    CK(type_memptr(c, s, type_ref(c, i, 0)) == NULL);        /* 引用不能作成员 */
+    /* 串桥 */
+    CK(eqs(m, "int S::*"));
+    /* 跨上下文：字段层面相等（导入兼容用），但成员指针按类的定义身份判兼容 */
+    {
+        TypeCtx *c2 = type_ctx_new();
+        TypeField f2[1];
+        Type *s2, *m2;
+        f2[0] = fld[0];
+        f2[0].type = type_basic(c2, TY_INT);
+        s2 = type_struct(c2, "S", 0, f2, 1, 1);
+        m2 = type_memptr(c2, s2, f2[0].type);
+        CK(m2 != m && !type_compatible(m2, m) && type_struct_same(s2, s));
+        type_ctx_free(c2);
+    }
+    type_ctx_free(c);
+}
+
+/* 造一个类：tag + 字段 + nslots 个槽（名字 v00、v01…）+ 是否非平凡析构 */
+static Type *mkclass(TypeCtx *c, const char *tag, const TypeField *fld, int nf,
+                     int nslots, int dtor)
+{
+    Type *t = type_struct(c, tag, 0, (TypeField *)fld, nf, 1);
+    int k;
+    if (!type_class_set(t))
+        return NULL;
+    for (k = 0; k < nslots; k++) {
+        char nm[8];
+        nm[0] = 'v';
+        nm[1] = (char)('0' + k / 10);
+        nm[2] = (char)('0' + k % 10);
+        nm[3] = 0;
+        type_vslot_add(t, nm);
+    }
+    if (dtor)
+        type_set_ntrivial_dtor(t);
+    return t;
+}
+
+static void t_m1_class(void)
+{
+    TypeCtx *c = type_ctx_new();
+    Type *i = type_basic(c, TY_INT);
+    TypeField fld[2];
+    Type *s, *b, *d, *u, *cs;
+    TypeClass *kc;
+    unsigned sz0, al0;
+    sec("m1cls");
+    fld[0].name = "a";
+    fld[0].type = i;
+    fld[0].bit_pos = 0;
+    fld[0].bit_size = 0;
+    fld[1] = fld[0];
+    fld[1].name = "b";
+    fld[1].type = type_ptr(c, i, 0);
+    s = type_struct(c, "S", 0, fld, 2, 1);
+    b = type_struct(c, "B", 0, fld, 1, 1);
+    d = type_struct(c, "D", 0, fld, 2, 1);           /* 与 S 字段相同、tag 不同、纯结构 */
+    /* 初态：纯结构，没有元数据 */
+    CK(!type_is_class(s) && type_class_info(s) == NULL && type_vslot_count(s) == 0);
+    CK(type_vslot_name(s, 0) == NULL && type_vslot_find(s, "run") == -1);
+    CK(type_super_count(s) == 0 && type_super_type(s, 0) == NULL && !type_has_ntrivial_dtor(s));
+    /* 没标成类之前不能挂元数据（纯结构永远没有元数据） */
+    CK(type_vslot_add(s, "x") == -1 && type_super_add(s, b, 0) == -1 && !type_set_ntrivial_dtor(s));
+    /* 标成类（幂等） */
+    CK(type_class_set(s) && type_is_class(s) && type_class_set(s));
+    kc = type_class_info(s);
+    CK(kc != NULL && type_class_info(s) == kc && type_class_info(d) == NULL);
+    /* 元数据不进布局：挂满元数据后尺寸、对齐、字段偏移都不变 */
+    sz0 = type_size(s);
+    al0 = type_align(s);
+    CK(type_vslot_add(s, "v00") == 0);
+    CK(type_vslot_add(s, "v01") == 1);
+    CK(type_vslot_count(s) == 2 && type_vslot_find(s, "v00") == 0 && type_vslot_find(s, "v01") == 1);
+    CK(!strcmp(type_vslot_name(s, 0), "v00") && !strcmp(type_vslot_name(s, 1), "v01"));
+    CK(type_vslot_name(s, 2) == NULL && type_vslot_name(s, -1) == NULL && type_vslot_name(NULL, 0) == NULL);
+    CK(type_vslot_add(s, "v01") == -1 && type_vslot_add(s, NULL) == -1 && type_vslot_count(s) == 2);
+    CK(type_vslot_find(s, "nope") == -1 && type_vslot_find(s, NULL) == -1 && type_vslot_find(NULL, "x") == -1);
+    /* 基类表：类型 + 偏移，声明序 */
+    CK(type_super_add(s, b, 18) == 0);
+    CK(type_super_add(s, d, 27) == 1);
+    CK(type_super_count(s) == 2 && type_super_type(s, 0) == b && type_super_offset(s, 1) == 27);
+    CK(type_super_type(s, 2) == NULL && type_super_type(s, -1) == NULL && type_super_offset(s, 2) == 0);
+    CK(type_super_add(s, NULL, 0) == -1 && type_super_add(s, i, 0) == -1 && type_super_count(s) == 2);
+    /* 非平凡析构 */
+    CK(type_set_ntrivial_dtor(s) && type_has_ntrivial_dtor(s));
+    CK(type_size(s) == sz0 && type_align(s) == al0);
+    CK(type_field_offset(s, 1) == type_field_offset(s, 0) + type_size(i));
+    /* 补全定义不丢元数据 */
+    u = type_struct_incomplete(c, "Late", 0);
+    CK(type_class_set(u) && type_vslot_add(u, "f") == 0);
+    CK(type_struct_complete(u, fld, 2));
+    CK(type_is_class(u) && type_vslot_find(u, "f") == 0 && type_size(u) == sz0);
+    /* 带 cv 的副本共享同一份元数据：挂点在类型定义上，不在类型节点上 */
+    cs = type_qualified(c, s, TQ_CONST);
+    CK(cs != s && type_is_class(cs) && type_class_info(cs) == kc);
+    CK(type_vslot_find(cs, "v01") == 1 && type_super_count(cs) == 2 && type_has_ntrivial_dtor(cs));
+    /* 元数据不参与纯结构等价性：字段相同即相等，D 没有任何元数据 */
+    CK(type_struct_same(s, d) && type_struct_same(d, s));
+    CK(!type_class_same(s, d) && !type_class_same(d, s) && !type_class_same(NULL, s) && !type_class_same(s, NULL));
+    CK(type_class_same(s, s));
+    /* 类元数据相等 = 基类序列（按 tag 与偏移）+ 槽名序列 + 析构标志；任一项不同即不等。
+     * 同一上下文里 tag + 字段都相同的 struct 会被驻留成同一个类型，所以各变体各用各的 tag。 */
+    {
+        TypeCtx *c2 = type_ctx_new();
+        Type *i2 = type_basic(c2, TY_INT);
+        TypeField g[2];
+        Type *b2, *d2, *s2, *s3, *s6;
+        g[0] = fld[0];
+        g[0].type = i2;
+        g[1] = fld[1];
+        g[1].type = type_ptr(c2, i2, 0);
+        b2 = type_struct(c2, "B", 0, g, 1, 1);
+        d2 = type_struct(c2, "D", 0, g, 2, 1);
+        /* 另一个上下文里的同名类、同样的元数据 */
+        s2 = mkclass(c2, "S", g, 2, 2, 1);
+        CK(type_super_add(s2, b2, 18) == 0 && type_super_add(s2, d2, 27) == 1);
+        CK(type_class_same(s, s2) && type_class_same(s2, s));
+        CK(!type_compatible(s2, s) && type_struct_same(s2, s));      /* 类型层面仍是两套定义 */
+        s3 = type_struct(c2, "S3", 0, g, 2, 1);                         /* 只差槽名 */
+        CK(type_class_set(s3) && type_set_ntrivial_dtor(s3));
+        CK(type_vslot_add(s3, "run") == 0 && type_vslot_add(s3, "get") == 1);
+        CK(type_super_add(s3, b2, 18) == 0 && type_super_add(s3, d2, 27) == 1);
+        CK(!type_class_same(s, s3));
+        s3 = mkclass(c2, "S4", g, 2, 2, 0);                          /* 只差析构标志 */
+        CK(type_super_add(s3, b2, 18) == 0 && type_super_add(s3, d2, 27) == 1);
+        CK(!type_class_same(s, s3));
+        s3 = mkclass(c2, "S5", g, 2, 2, 1);                          /* 只差基类偏移 */
+        CK(type_super_add(s3, b2, 18) == 0 && type_super_add(s3, d2, 36) == 1);
+        CK(!type_class_same(s, s3));
+        s3 = mkclass(c2, "S6", g, 2, 2, 1);                          /* 基类顺序不同 */
+        CK(type_super_add(s3, d2, 27) == 0 && type_super_add(s3, b2, 18) == 1);
+        CK(!type_class_same(s, s3));
+        s3 = mkclass(c2, "S7", g, 2, 2, 1);                          /* 基类个数不同 */
+        CK(type_super_add(s3, b2, 18) == 0);
+        CK(!type_class_same(s, s3));
+        s6 = mkclass(c2, "S8", g, 2, 1, 1);                          /* 槽数不同 */
+        CK(type_super_add(s6, b2, 18) == 0 && type_super_add(s6, d2, 27) == 1);
+        CK(!type_class_same(s, s6));
+        CK(type_class_same(s2, mkclass(c2, "S", g, 2, 0, 0)));        /* 驻留：仍是同一个 s2 */
+        type_ctx_free(c2);
+    }
+    /* union 也可以标成类 */
+    u = type_struct_incomplete(c, "UU", 1);
+    CK(type_class_set(u) && type_is_class(u) && type_vslot_add(u, "u") == 0);
+    /* 守卫：非结构类型 */
+    CK(!type_class_set(i) && !type_class_set(NULL) && !type_class_set(type_ptr(c, i, 0)));
+    CK(!type_is_class(i) && !type_is_class(NULL) && type_class_info(i) == NULL && type_class_info(NULL) == NULL);
+    CK(type_vslot_add(i, "x") == -1 && type_vslot_add(NULL, "x") == -1 && type_vslot_count(i) == 0);
+    CK(type_super_count(i) == 0 && type_super_type(NULL, 0) == NULL && type_super_offset(NULL, 0) == 0);
+    CK(!type_has_ntrivial_dtor(i) && !type_has_ntrivial_dtor(NULL));
+    type_ctx_free(c);
+}
+
+static void t_m1_error(void)
+{
+    TypeCtx *c = type_ctx_new();
+    Type *i = type_basic(c, TY_INT);
+    Type *e = kTypeError;
+    TypeField fld[1];
+    Type *pa[1];
+    sec("m1err");
+    /* 单例：静态只读，不属于任何上下文 */
+    CK(e != NULL && type_error() == e && kTypeError == type_error() && type_error() == type_error());
+    CK(type_is_error(e) && type_kind(e) == TY_ERROR);
+    CK(!type_is_error(NULL) && !type_is_error(i) && !type_is_error(type_basic(c, TY_VOID)));
+    CK(type_basic(c, TY_ERROR) == NULL);                 /* 只此一个：不经工厂产生 */
+    CK(type_size(e) == 0 && type_align(e) == 1);
+    CK(type_base(e) == NULL && type_quals(e) == 0 && !type_is_volatile(e) && !type_is_ref(e));
+    CK(type_member_class(e) == NULL && type_array_len(e) == -1 && type_nparams(e) == 0);
+    /* 传播而非 NULL：以毒化类型为成分构造派生类型，结果仍是毒化类型本身 */
+    CK(type_ptr(c, e, 0) == e);
+    CK(type_array(c, e, 3, 0) == e && type_array(c, i, 3, 0) != e);
+    CK(type_ref(c, e, 0) == e && type_ref(c, e, 1) == e);
+    CK(type_complex(c, e) == e);
+    CK(type_bitfield(c, e, 0, 1) == e);
+    CK(type_func(c, e, NULL, 0, 0) == e);                /* 返回类型毒化 */
+    pa[0] = i;
+    CK(type_func(c, i, pa, 1, 0) != e && !type_is_error(type_func(c, i, pa, 1, 0)));
+    pa[0] = e;
+    CK(type_func(c, i, pa, 1, 0) == e);                  /* 形参毒化 */
+    fld[0].name = "x";
+    fld[0].type = e;
+    fld[0].bit_pos = 0;
+    fld[0].bit_size = 0;
+    CK(type_struct(c, "Bad", 0, fld, 1, 1) == e);        /* 字段毒化 */
+    CK(type_memptr(c, e, i) == e);
+    CK(type_memptr(c, i, e) == e);                       /* 成员类型毒化：先于「所属方必须是结构」判 */
+    CK(type_memptr(c, i, i) == NULL);                    /* 没有毒化成分时照旧拒绝 */
+    CK(type_usual_arith(c, e, i) == e && type_usual_arith(c, i, e) == e);
+    CK(type_usual_arith(c, i, i) == i);
+    CK(type_qualified(c, e, TQ_CONST) == e && type_qualified(NULL, e, TQ_CONST) == e);
+    /* 等价：只与自己相等。级联诊断的抑制是 sema 的策略，不放在这里 */
+    CK(type_compatible(e, e) && !type_compatible(e, i) && !type_compatible(i, e) && !type_compatible(e, NULL));
+    /* 不属于任何上下文：上下文释放后单例照常可用 */
+    type_ctx_free(c);
+    CK(type_error() == e && type_is_error(e));
+    CK(eqs(e, "<error>"));
+    c = type_ctx_new();
+    CK(type_ptr(c, e, 0) == e);
+    type_ctx_free(c);
+    type_ctx_free(NULL);
+}
+
 int main(void)
 {
     TypeCtx *ctx = type_ctx_new();
@@ -665,6 +980,11 @@ int main(void)
     t_layout();
     t_intern();
     t_arith();
+    /* ---- M1 ② 类型原语扩充 ---- */
+    t_m1_ref();
+    t_m1_memptr();
+    t_m1_class();
+    t_m1_error();
     printf("checks: %d\n", ck_no);
     type_ctx_free(ctx);
     if (fails) {

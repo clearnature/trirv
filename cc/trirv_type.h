@@ -12,7 +12,9 @@ typedef enum {
     TY_LLONG, TY_ULLONG, TY_FLOAT, TY_DOUBLE, TY_LDOUBLE,
     TY_PTR, TY_ARRAY, TY_FUNC, TY_STRUCT, TY_UNION, TY_ENUM,
     TY_BITINT, TY_COMPLEX, TY_BITFIELD,
-    TY_TINT, TY_TINT2, TY_TBOOL
+    TY_TINT, TY_TINT2, TY_TBOOL,
+    /* M1 ②（ADR-44 Step 1）：C++ 语义容量。接在末尾，既有种类的数值不变。 */
+    TY_LVAL_REF, TY_RVAL_REF, TY_MEMPTR, TY_ERROR
 } TypeKind;
 
 enum {
@@ -23,6 +25,7 @@ enum {
 
 typedef struct Type Type;
 typedef struct TypeCtx TypeCtx;
+typedef struct TypeClass TypeClass;   /* 类/基类/虚表元数据（不透明；只经 type_class_* / type_vslot_* / type_super_* 访问） */
 
 typedef struct TypeField {
     const char *name;
@@ -37,6 +40,9 @@ typedef struct TypeStruct {
     TypeField *fields;
     int nfields;
     int complete;
+    /* 类元数据挂点（M1 ②）：跟在类型定义上，与字段/位域偏移分开存放，不参与
+     * type_same / type_compatible / type_struct_same。NULL = 纯结构。 */
+    TypeClass *cls;
 } TypeStruct;
 
 TypeCtx *type_ctx_new(void);
@@ -86,6 +92,51 @@ Type *type_param(Type *t, int index);
 
 int type_compatible(Type *a, Type *b);
 Type *type_usual_arith(TypeCtx *ctx, Type *a, Type *b);
+
+/* ---- M1 ②：引用（ADR-44 Step 1） ----
+ * 引用折叠（M1 规格的四规则）：&+& → &、&+&& → &、&&+& → &、&&+&& → &&（有 & 即 &）。
+ * 引用类型的 size/align 是引用自身的存储（= 指针）；sizeof(T&) 的语言语义须先经
+ * type_base 取被引用类型。cv 限定随被引用类型携带，引用类型自身 quals 恒 0。
+ * 不能引用 void（NULL）；base 是毒化类型时返回毒化类型。 */
+Type *type_ref(TypeCtx *ctx, Type *base, int rvalue);
+int type_is_ref(Type *t);
+int type_is_rvalue_ref(Type *t);
+
+/* ---- M1 ②：成员指针 T Cls::* ----
+ * base = 成员类型（type_base），clazz = 所属类（type_member_class）。size/align 同指针。
+ * 所属方须是 struct/union（不完整亦可）；成员类型不能是 void 或引用。 */
+Type *type_memptr(TypeCtx *ctx, Type *clazz, Type *member);
+int type_is_memptr(Type *t);
+Type *type_member_class(Type *t);
+
+/* ---- M1 ②：类 / 基类 / 虚表元数据 ----
+ * 只有先经 type_class_set 标成类的 struct/union 才能挂元数据（纯结构永远没有）。
+ * 带限定的类型副本（type_qualified）与原类型共享同一份元数据（挂点在类型定义上）。 */
+int type_class_set(Type *t);                      /* 幂等；非 struct/union 返回 0 */
+int type_is_class(Type *t);
+TypeClass *type_class_info(Type *t);              /* 纯结构 → NULL */
+int type_vslot_add(Type *t, const char *name);    /* 返回槽位下标；重名 / 非类 / 失败 → -1 */
+int type_vslot_find(Type *t, const char *name);   /* 槽位下标或 -1 */
+int type_vslot_count(Type *t);
+const char *type_vslot_name(Type *t, int index);  /* 越界 → NULL */
+int type_super_add(Type *t, Type *base, unsigned offset);   /* 基类表末尾追加；返回下标或 -1 */
+int type_super_count(Type *t);
+Type *type_super_type(Type *t, int index);        /* 越界 → NULL */
+unsigned type_super_offset(Type *t, int index);   /* 越界 → 0 */
+int type_set_ntrivial_dtor(Type *t);              /* 1 成功；非类 → 0 */
+int type_has_ntrivial_dtor(Type *t);
+int type_class_same(Type *a, Type *b);            /* 类元数据相等：基类序列（tag + 偏移）、槽名序列、
+                                                  * 析构标志；任一方不是类 → 0。与 type_same /
+                                                  * type_compatible 分开——那两个不看类元数据 */
+
+/* ---- M1 ②：毒化类型 ----
+ * 静态只读单例，不属于任何 TypeCtx（type_ctx_free 不碰它）。语义检查出错时把它挂到
+ * 表达式/声明上继续编译，一次收集多条诊断。以它为成分构造派生类型（type_ptr /
+ * type_array / type_func / type_ref / type_memptr / type_struct 的字段 …）得到的仍是它，
+ * 不是 NULL——错误沿类型树传播，调用方在消费点用 type_is_error 判断。 */
+extern Type *const kTypeError;
+Type *type_error(void);                           /* 恒等于 kTypeError */
+int type_is_error(Type *t);
 
 /* ---- P1.4 declarator parser（独立于 lexer 的 token 流） ---- */
 typedef enum {

@@ -29,12 +29,37 @@ struct Type {
     int bf_pos;
     int bf_size;
 
+    Type *clazz;           /* TY_MEMPTR：所属类（M1 ②） */
+
     int borrow;            /* payload（params/sdef）借用自原类型：释放时跳过 */
     Type *next;            /* interning chain */
 };
 
 struct TypeCtx {
     Type *head;
+};
+
+/* 毒化类型单例（M1 ②）：静态只读存储，不属于任何 TypeCtx——next 恒 NULL、不进驻留链，
+ * type_ctx_free 不碰它。字段按位置全部列出：Type 增删字段时这里必须跟着改（漏项 =
+ * -Wmissing-field-initializers，实现标准锁的第 1 列会拦）。 */
+static const Type trirv_type_error = {
+    TY_ERROR, 0, 0, 1, NULL, 0, 0, NULL, NULL, 0, 0, NULL, 0, 0, 0, 0, NULL, 0, NULL
+};
+Type *const kTypeError = (Type *)&trirv_type_error;
+
+/* 类元数据（M1 ②）：基类表（类型 + 子对象偏移）、虚表槽名序列（声明序）、非平凡析构标志。
+ * 挂在 TypeStruct 上，对外不透明。 */
+typedef struct TypeSuper {
+    Type *type;
+    unsigned offset;
+} TypeSuper;
+
+struct TypeClass {
+    TypeSuper *supers;
+    int nsupers, supers_cap;
+    char **vslots;
+    int nvslots, vslots_cap;
+    int ntrivial_dtor;
 };
 
 static int is_int_kind(TypeKind k)
@@ -51,12 +76,32 @@ static int is_float_kind(TypeKind k)
     return k == TY_FLOAT || k == TY_DOUBLE || k == TY_LDOUBLE;
 }
 
+static int is_record(Type *t)
+{
+    return t && (t->kind == TY_STRUCT || t->kind == TY_UNION);
+}
+
 static unsigned align_up(unsigned x, unsigned a)
 {
     return (x + a - 1) / a * a;
 }
 
 static int type_same(Type *a, Type *b);
+
+Type *type_error(void) { return kTypeError; }
+int type_is_error(Type *t) { return t && t->kind == TY_ERROR; }
+
+static void free_class(TypeClass *c)
+{
+    int i;
+    if (!c)
+        return;
+    for (i = 0; i < c->nvslots; i++)
+        free(c->vslots[i]);
+    free(c->vslots);
+    free(c->supers);
+    free(c);
+}
 
 static void free_payload(Type *t)
 {
@@ -65,6 +110,8 @@ static void free_payload(Type *t)
     free(t->params);
     t->params = NULL;
     if (t->sdef) {
+        free_class(t->sdef->cls);
+        t->sdef->cls = NULL;
         free((char *)t->sdef->tag);
         free(t->sdef->fields);
         free(t->sdef);
@@ -146,6 +193,8 @@ Type *type_ptr(TypeCtx *ctx, Type *base, unsigned quals)
     Type *t;
     if (!ctx || !base)
         return NULL;
+    if (type_is_error(base))
+        return kTypeError;
     t = calloc(1, sizeof(*t));
     t->kind = TY_PTR;
     t->quals = quals;
@@ -160,6 +209,8 @@ Type *type_array(TypeCtx *ctx, Type *base, long long len, int vla)
     Type *t;
     if (!ctx || !base)
         return NULL;
+    if (type_is_error(base))
+        return kTypeError;
     t = calloc(1, sizeof(*t));
     t->kind = TY_ARRAY;
     t->base = base;
@@ -180,6 +231,13 @@ Type *type_func(TypeCtx *ctx, Type *ret, Type **params, int nparams,
     int i;
     if (!ctx || !ret || nparams < 0)
         return NULL;
+    if (nparams > 0 && !params)
+        return NULL;
+    if (type_is_error(ret))
+        return kTypeError;
+    for (i = 0; i < nparams; i++)
+        if (type_is_error(params[i]))
+            return kTypeError;
     t = calloc(1, sizeof(*t));
     t->kind = TY_FUNC;
     t->ret = ret;
@@ -268,6 +326,9 @@ Type *type_struct(TypeCtx *ctx, const char *tag, int is_union,
     int i;
     if (!ctx || nfields < 0)
         return NULL;
+    for (i = 0; i < nfields; i++)
+        if (fields[i].type && type_is_error(fields[i].type))
+            return kTypeError;
     t = calloc(1, sizeof(*t));
     sd = calloc(1, sizeof(*sd));
     sd->tag = tag ? strdup(tag) : NULL;
@@ -310,11 +371,173 @@ int type_struct_complete(Type *t, TypeField *fields, int nfields)
     return 1;
 }
 
+/* ---- M1 ②：类 / 基类 / 虚表元数据 ----
+ * 只有经 type_class_set 标成类的 struct/union 才有元数据；挂在类型定义（TypeStruct）上，
+ * 所以带限定的类型副本共享同一份。不进 type_same / type_compatible / type_struct_same。 */
+
+static TypeClass *class_of(Type *t)
+{
+    return is_record(t) && t->sdef ? t->sdef->cls : NULL;
+}
+
+int type_class_set(Type *t)
+{
+    if (!is_record(t) || !t->sdef)
+        return 0;
+    if (!t->sdef->cls) {
+        t->sdef->cls = calloc(1, sizeof(TypeClass));
+        if (!t->sdef->cls)
+            return 0;
+    }
+    return 1;
+}
+
+int type_is_class(Type *t)
+{
+    return class_of(t) != NULL;
+}
+
+TypeClass *type_class_info(Type *t)
+{
+    return class_of(t);
+}
+
+int type_vslot_find(Type *t, const char *name)
+{
+    TypeClass *c = class_of(t);
+    int i;
+    if (!c || !name)
+        return -1;
+    for (i = 0; i < c->nvslots; i++)
+        if (!strcmp(c->vslots[i], name))
+            return i;
+    return -1;
+}
+
+int type_vslot_add(Type *t, const char *name)
+{
+    TypeClass *c = class_of(t);
+    if (!c || !name || type_vslot_find(t, name) >= 0)
+        return -1;
+    if (c->nvslots >= c->vslots_cap) {
+        int cap = c->vslots_cap ? c->vslots_cap * 2 : 8;
+        char **n = realloc(c->vslots, (size_t)cap * sizeof(char *));
+        if (!n)
+            return -1;
+        c->vslots = n;
+        c->vslots_cap = cap;
+    }
+    c->vslots[c->nvslots] = strdup(name);
+    if (!c->vslots[c->nvslots])
+        return -1;
+    return c->nvslots++;
+}
+
+int type_vslot_count(Type *t)
+{
+    TypeClass *c = class_of(t);
+    return c ? c->nvslots : 0;
+}
+
+const char *type_vslot_name(Type *t, int index)
+{
+    TypeClass *c = class_of(t);
+    if (!c || index < 0 || index >= c->nvslots)
+        return NULL;
+    return c->vslots[index];
+}
+
+int type_super_add(Type *t, Type *base, unsigned offset)
+{
+    TypeClass *c = class_of(t);
+    if (!c || !is_record(base) || !base->sdef || type_is_error(base))
+        return -1;
+    if (c->nsupers >= c->supers_cap) {
+        int cap = c->supers_cap ? c->supers_cap * 2 : 4;
+        TypeSuper *n = realloc(c->supers, (size_t)cap * sizeof(TypeSuper));
+        if (!n)
+            return -1;
+        c->supers = n;
+        c->supers_cap = cap;
+    }
+    c->supers[c->nsupers].type = base;
+    c->supers[c->nsupers].offset = offset;
+    return c->nsupers++;
+}
+
+int type_super_count(Type *t)
+{
+    TypeClass *c = class_of(t);
+    return c ? c->nsupers : 0;
+}
+
+Type *type_super_type(Type *t, int index)
+{
+    TypeClass *c = class_of(t);
+    if (!c || index < 0 || index >= c->nsupers)
+        return NULL;
+    return c->supers[index].type;
+}
+
+unsigned type_super_offset(Type *t, int index)
+{
+    TypeClass *c = class_of(t);
+    if (!c || index < 0 || index >= c->nsupers)
+        return 0;
+    return c->supers[index].offset;
+}
+
+int type_set_ntrivial_dtor(Type *t)
+{
+    TypeClass *c = class_of(t);
+    if (!c)
+        return 0;
+    c->ntrivial_dtor = 1;
+    return 1;
+}
+
+int type_has_ntrivial_dtor(Type *t)
+{
+    TypeClass *c = class_of(t);
+    return c ? c->ntrivial_dtor : 0;
+}
+
+/* 基类身份按 tag 比（两方都无 tag 视为同一个），偏移逐项比 */
+static int super_same(TypeSuper *a, TypeSuper *b)
+{
+    const char *ta = a->type->sdef->tag, *tb = b->type->sdef->tag;
+    if (a->offset != b->offset)
+        return 0;
+    if (!ta || !tb)
+        return ta == tb;
+    return !strcmp(ta, tb);
+}
+
+int type_class_same(Type *a, Type *b)
+{
+    TypeClass *ca = class_of(a), *cb = class_of(b);
+    int i;
+    if (!ca || !cb)
+        return 0;
+    if (ca->nsupers != cb->nsupers || ca->nvslots != cb->nvslots
+        || ca->ntrivial_dtor != cb->ntrivial_dtor)
+        return 0;
+    for (i = 0; i < ca->nsupers; i++)
+        if (!super_same(&ca->supers[i], &cb->supers[i]))
+            return 0;
+    for (i = 0; i < ca->nvslots; i++)
+        if (strcmp(ca->vslots[i], cb->vslots[i]))
+            return 0;
+    return 1;
+}
+
 Type *type_bitfield(TypeCtx *ctx, Type *base, int bit_pos, int bit_size)
 {
     Type *t;
     if (!ctx || !base || bit_pos < 0 || bit_size <= 0)
         return NULL;
+    if (type_is_error(base))
+        return kTypeError;
     t = calloc(1, sizeof(*t));
     t->kind = TY_BITFIELD;
     t->base = base;
@@ -342,7 +565,11 @@ Type *type_bitint(TypeCtx *ctx, int width, int is_signed)
 Type *type_complex(TypeCtx *ctx, Type *base)
 {
     Type *t;
-    if (!ctx || !base || !is_float_kind(base->kind))
+    if (!ctx || !base)
+        return NULL;
+    if (type_is_error(base))
+        return kTypeError;
+    if (!is_float_kind(base->kind))
         return NULL;
     t = calloc(1, sizeof(*t));
     t->kind = TY_COMPLEX;
@@ -350,6 +577,68 @@ Type *type_complex(TypeCtx *ctx, Type *base)
     t->size = base->size * 2;
     t->align = base->align;
     return intern(ctx, t);
+}
+
+/* ---- M1 ②：引用 / 成员指针 ---- */
+
+Type *type_ref(TypeCtx *ctx, Type *base, int rvalue)
+{
+    Type *t;
+    if (!ctx || !base)
+        return NULL;
+    if (type_is_error(base))
+        return kTypeError;
+    if (base->kind == TY_VOID)
+        return NULL;                              /* 不能引用 void */
+    if (base->kind == TY_LVAL_REF || (base->kind == TY_RVAL_REF && !rvalue))
+        return type_ref(ctx, base->base, 0);      /* 折叠：有 & 即 & */
+    if (base->kind == TY_RVAL_REF)
+        return type_ref(ctx, base->base, 1);      /* 折叠：&& + && → && */
+    t = calloc(1, sizeof(*t));
+    t->kind = rvalue ? TY_RVAL_REF : TY_LVAL_REF;
+    t->base = base;
+    t->size = 9;                                  /* 引用自身的存储 = 指针 */
+    t->align = 9;
+    return intern(ctx, t);
+}
+
+int type_is_ref(Type *t)
+{
+    return t && (t->kind == TY_LVAL_REF || t->kind == TY_RVAL_REF);
+}
+
+int type_is_rvalue_ref(Type *t)
+{
+    return t && t->kind == TY_RVAL_REF;
+}
+
+Type *type_memptr(TypeCtx *ctx, Type *clazz, Type *member)
+{
+    Type *t;
+    if (!ctx || !clazz || !member)
+        return NULL;
+    if (type_is_error(clazz) || type_is_error(member))
+        return kTypeError;
+    if (!is_record(clazz) || !clazz->sdef || member->kind == TY_VOID
+        || type_is_ref(member))
+        return NULL;
+    t = calloc(1, sizeof(*t));
+    t->kind = TY_MEMPTR;
+    t->base = member;
+    t->clazz = clazz;
+    t->size = 9;
+    t->align = 9;
+    return intern(ctx, t);
+}
+
+int type_is_memptr(Type *t)
+{
+    return t && t->kind == TY_MEMPTR;
+}
+
+Type *type_member_class(Type *t)
+{
+    return type_is_memptr(t) ? t->clazz : NULL;
 }
 
 TypeKind type_kind(Type *t) { return t ? t->kind : TY_VOID; }
@@ -408,6 +697,10 @@ static int type_same(Type *a, Type *b)
     if (a->kind == TY_BITINT)
         return a->bit_width == b->bit_width
             && a->bit_signed == b->bit_signed;
+    if (a->kind == TY_LVAL_REF || a->kind == TY_RVAL_REF)
+        return type_same(a->base, b->base);
+    if (a->kind == TY_MEMPTR)
+        return type_same(a->clazz, b->clazz) && type_same(a->base, b->base);
     return 1;
 }
 
@@ -461,6 +754,10 @@ int type_compatible(Type *a, Type *b)
     if (a->kind == TY_BITINT)
         return a->bit_width == b->bit_width
             && a->bit_signed == b->bit_signed;
+    if (a->kind == TY_LVAL_REF || a->kind == TY_RVAL_REF)
+        return type_compatible(a->base, b->base);
+    if (a->kind == TY_MEMPTR)
+        return type_compatible(a->clazz, b->clazz) && type_compatible(a->base, b->base);
     return 1;
 }
 
@@ -489,6 +786,8 @@ Type *type_usual_arith(TypeCtx *ctx, Type *a, Type *b)
     int ra, rb;
     if (!ctx || !a || !b)
         return NULL;
+    if (type_is_error(a) || type_is_error(b))
+        return kTypeError;
     ka = a->kind;
     kb = b->kind;
     if (ka == TY_COMPLEX || kb == TY_COMPLEX) {
@@ -933,8 +1232,28 @@ static const char *basic_name(TypeKind k)
 char *type_to_string(Type *t)
 {
     char *b, *r;
+    const char *ct;
     if (!t)
         return NULL;
+    if (t->kind == TY_ERROR)
+        return strdup("<error>");
+    if (t->kind == TY_LVAL_REF || t->kind == TY_RVAL_REF) {
+        b = type_to_string(t->base);
+        if (!b) return NULL;
+        r = malloc(strlen(b) + 3);
+        sprintf(r, "%s%s", b, t->kind == TY_RVAL_REF ? "&&" : "&");
+        free(b);
+        return r;
+    }
+    if (t->kind == TY_MEMPTR) {
+        ct = t->clazz && t->clazz->sdef && t->clazz->sdef->tag ? t->clazz->sdef->tag : "?";
+        b = type_to_string(t->base);
+        if (!b) return NULL;
+        r = malloc(strlen(b) + strlen(ct) + 5);
+        sprintf(r, "%s %s::*", b, ct);
+        free(b);
+        return r;
+    }
     if (t->kind == TY_PTR) {
         b = type_to_string(t->base);
         if (!b) return NULL;
@@ -1033,6 +1352,8 @@ Type *type_qualified(TypeCtx *ctx, Type *t, unsigned quals)
     Type *c;
     if (!ctx || !t || !quals || quals_includes(t->quals, quals))
         return t;
+    if (type_is_error(t))
+        return t;               /* 毒化类型没有限定形态：永远是那一个单例 */
     c = malloc(sizeof(*c));
     if (!c)
         return t;
