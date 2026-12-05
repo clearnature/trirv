@@ -41,6 +41,15 @@ void insert_free(int *blk) {
 int* malloc(int n) {
     int need; int *fh; int *prev; int *cur; int sz; int *nxt; int *rest;
     int baddr; int total;
+    if (n < 0) {
+        /* 2026-12-05：负长度诚实失败。尺寸算术出错（负的元素个数/字节数）传到这里，旧行为
+           是 need 变负 → 首个空闲块「够大」→ 切分点落在块头之前、再向空闲链插入一个假块：
+           静默破坏堆（实测 malloc(-40) 在空闲链非空时无诊断返回）。45-trit 字上乘法溢出
+           不可达（对象上限 3^14、堆 5e7），这类风险的咽喉点就是这一个入口；calloc/realloc
+           的负长度同样汇到此处。134 = 128+SIGABRT，与堆耗尽同一约定。 */
+        write(2, "[trirv libc] malloc: negative size\n", 35);
+        exit(134);
+    }
     need = 2 + (n + 8) / 9;          /* 2 字头 + ceil(n/9) 数据字 */
     fh = &TRI_FREE_HEAD;
     prev = 0;

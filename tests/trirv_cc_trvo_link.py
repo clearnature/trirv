@@ -16,7 +16,9 @@ TRVO 文件的 STR 记录排在 FUNC 之前，本单元的代码行永远错过�
     落在导入串区间
   C 转发闭包：mid 单元 `-l` 了 u3 再导出 .trvo，下游只链 mid——u3 的字符串仍须正确
   D 生产拓扑：libc + musl + rt 的 strerror 全表逐条等于 tri_port_rt.c 的字面量
-  E libc 堆耗尽提示：malloc 超限 → "[trirv libc] out of memory"、exit 134
+  E libc 堆耗尽提示：malloc 超限 → "[trirv libc] out of memory"、exit 134；
+    负长度（malloc/calloc/realloc）→ "[trirv libc] malloc: negative size"、exit 134，不再静默破坏堆；
+    零长度（malloc(0)/realloc(p,0)）语义不变
   F 地址初值：库单元里 const char *g="…" / int *p=&x / 成员与数组里的地址 / 带加数的地址
     （arr+1、"…"+3）在主单元布局不同（40 个垫片全局 + 自带字符串）时仍指向对的地址；
     经 mid 单元转发闭包后再链一次
@@ -220,6 +222,38 @@ const char *mid_own(void) { return "MID-OWN"; }
     check("E malloc 超限：stderr 是 \"[trirv libc] out of memory\"，exit 134",
           r.returncode == 0 and got == "[trirv libc] out of memory\n"
           and m2 is not None and int(m2.group(1)) == 134, (r.stderr[-200:], got, err[-200:]))
+
+    # 负长度（2026-12-05，核对「尺寸算术溢出」一类风险时实测）：尺寸算术出错（负的元素个数/字节数）
+    # 传到分配器，旧行为是 need 变负 → 首个空闲块「够大」→ 切分点落在块头之前、再向空闲链插入
+    # 一个假块——malloc(-40) 在空闲链非空时无诊断返回并静默破坏堆；空闲链为空时 brk 收缩失败，
+    # 报成「out of memory」。45-trit 字上乘法溢出不可达（对象上限 3^14、堆 5e7），咽喉点只有这一个
+    # 入口：负长度一律诚实失败，calloc/realloc 的负长度同样汇到此处。malloc(0)/realloc(p,0) 不受影响
+    # （期望 12 = malloc(0) 非空 ×10 + realloc(p,0) 返回 0 ×2，改动前实测）。
+    NEG_MSG = "[trirv libc] malloc: negative size\n"
+    NEG_DECL = ("int *malloc(int n);\nint *calloc(int n, int sz);\nint *realloc(int *p, int n);\n"
+                "void free(int *p);\n")
+
+    def expect_abort(tag, src, label):
+        r, out, _ = build(tag, src, libs)
+        got, err = vm_out(out) if r.returncode == 0 else ("", "")
+        m3 = re.search(r"exit=(\d+)", err)
+        check(label, r.returncode == 0 and got == NEG_MSG and m3 is not None and int(m3.group(1)) == 134,
+              (r.stderr[-200:], got, err[-200:]))
+
+    expect_abort("neg_malloc", NEG_DECL + "int main(void) { int *p = malloc(40); p[0] = 7; free(p); "
+                 "p = malloc(-40); p[0] = 1; return 0; }\n",
+                 "E malloc 负长度（空闲链非空）：\"[trirv libc] malloc: negative size\"，exit 134，不再静默破坏堆")
+    expect_abort("neg_calloc", NEG_DECL + "int main(void) { int *p = calloc(-1, 9); p[0] = 1; return 0; }\n",
+                 "E calloc 负长度：同一提示、exit 134")
+    expect_abort("neg_realloc", NEG_DECL + "int main(void) { int *p = malloc(18); p[0] = 1; "
+                  "p = realloc(p, -1); p[0] = 2; return 0; }\n",
+                  "E realloc 负长度：同一提示、exit 134")
+    r, out, _ = build("zero", NEG_DECL + "int main(void) { int *p = malloc(0); int *q = malloc(18); "
+                      "q[0] = 3; q = realloc(q, 0); return (p != 0) * 10 + (q == 0) * 2; }\n", libs)
+    _, err = vm_out(out) if r.returncode == 0 else ("", "")
+    m3 = re.search(r"exit=(\d+)", err)
+    check("E malloc(0) 非空、realloc(p,0) 释放并返回 0（守卫不影响零长度）",
+          r.returncode == 0 and m3 is not None and int(m3.group(1)) == 12, (r.stderr[-200:], err[-200:]))
 
     # ---------- F. 地址初值（重定位） ----------
     ADR = DECL + '''
