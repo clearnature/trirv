@@ -139,6 +139,16 @@
       "exit": 14
     },
     {
+      "file": "26_const_arith.c",
+      "std": "c11",
+      "kind": "reject",
+      "error": "constant expression expected",
+      "trirv_cc": {
+        "kind": "positive",
+        "exit": 0
+      }
+    },
+    {
       "file": "90_reject_complex.c",
       "std": "c11",
       "kind": "reject",

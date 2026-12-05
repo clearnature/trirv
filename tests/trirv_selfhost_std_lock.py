@@ -709,8 +709,12 @@ int main(int argc, char **argv){
     SA_TRUE = ('enum { K_COUNT = 3 };\nstatic int tbl[K_COUNT];\n'
                '_Static_assert(sizeof tbl / sizeof tbl[0] == K_COUNT, "tbl 对齐枚举");\n'
                '_Static_assert(sizeof(void *) >= sizeof(int), "指针不窄于 int");\n'
+               '_Static_assert(K_COUNT * 2 + 1 == 7, "带算术的常量表达式");\n'
                'int main(void){ tbl[0] = K_COUNT; _Static_assert(1, "恒真"); return tbl[0] - 3; }\n')
+    # 假断言同时改两处：命名常量比较、带 + * 的算术（2026-12-05：自举编译器曾在 guest 上对后者除零）
     SA_FALSE = SA_TRUE.replace('_Static_assert(1, "恒真");', '_Static_assert(K_COUNT == 4, "恒假");')
+    SA_FALSE = SA_FALSE.replace('_Static_assert(K_COUNT * 2 + 1 == 7, "带算术的常量表达式");',
+                                '_Static_assert(K_COUNT * 2 + 1 == 8, "恒假：带算术");')
     sa_t, sa_f = os.path.join(tmp, "sa_true.c"), os.path.join(tmp, "sa_false.c")
     for path, text in ((sa_t, SA_TRUE), (sa_f, SA_FALSE)):
         with open(path, "w") as fp:

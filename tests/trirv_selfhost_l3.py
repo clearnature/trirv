@@ -69,6 +69,13 @@ PROBES = [
     ("static_fold",
      # 三值方言值：1<<3=27、(7&3)|(8^1)=6；27+6-5+65=93
      "int g[4] = {1<<3, (7&3)|(8^1), -5, 'A'};\nint main(void){ return g[0] + g[1] + g[2] + g[3] - 93; }", 0),
+    ("const_arith",
+     # 编译期常量表达式的 guest 列（2026-12-05，M2-1 的 L3 首跑挖出）：带 + - * 的 _Static_assert /
+     # 枚举常量曾让 stage1 除零（const_eval 的 M=3^45 在 45-trit 字上是 0），而共享语料只在宿主
+     # 编译器上跑过。7 - 7 - 8 + 9 = 1。
+     "enum { E0 = 1 + 2 * 3, E1 = -E0, E2 = ~E0 };\n"
+     "_Static_assert(E0 == 7, \"a\");\n_Static_assert(E2 == -8, \"b\");\n"
+     "int main(void){ return E0 + E1 + E2 + 9; }", 1),
 ]
 
 PINC = ["-I", "cpp/c/port"]        # 电池用例的 #include <stdarg.h>

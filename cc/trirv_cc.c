@@ -1386,12 +1386,8 @@ _Static_assert(sizeof(NodeFuncExt) <= sizeof(Node), "函数负载不得大于主
 _Static_assert(sizeof(NodeListExt) <= sizeof(Node), "列表负载不得大于主 Node");
 _Static_assert(sizeof(NodeCallExt) <= sizeof(Node), "调用负载不得大于主 Node");
 _Static_assert(sizeof(Node) < sizeof(NodePreSlim), "主 Node 必须小于瘦身前布局");
-/* 最重的一种节点（声明：主 + 负载）打包成一个结构来比较，而不是写 sizeof 相加：
-   自举编译器在 guest 上求值带 + - * 的常量表达式会除零（const_eval 的 M = 3^45
-   在 45-trit 字上回绕为 0，既有缺陷，另修）。 */
-typedef struct { Node main; NodeDeclExt decl; } NodeWithDecl;
-_Static_assert(sizeof(NodeWithDecl) <= sizeof(NodePreSlim),
-               "声明节点（主+负载）不得超过瘦身前的单个节点");
+_Static_assert(sizeof(Node) + sizeof(NodeDeclExt) <= sizeof(NodePreSlim),
+               "最重的一种节点（声明：主+负载）不得超过瘦身前的单个节点");
 /* Node 负载的全文件持久池：负载随节点创建、整次编译存活、不单独释放；
    ast_release 回收的是节点本体与负载里的动态数组。 */
 static Arena EXT_POOL;
@@ -2205,29 +2201,72 @@ static Type *expr_type_adt(Node*n);                  /* P1.5：唯一的表达�
 /* ===================== 编译期常量表达式求值（2026-12-05，C11/C23）=====================
  * 服务于 _Static_assert / constexpr / _Alignas / 枚举 / _Generic 的整型常量表达式。
  * 口径：与运行期**逐条对齐**——算术按 45-trit 有符号字回绕；位运算按**三值本征**
- * （AND=min、OR=max、XOR=(a+b) mod 3，逐 trit；移位=乘/除 3 的幂）。黄金例见
- * docs/ARCH-ROUTE-B-BLUEPRINT.md STD-TRV-ABI-01（1<<1=3、6^3=0、13&7=4 …）。
+ * （AND=min、OR=max、XOR=(a+b) mod 3，逐 trit；移位=乘/除 3 的幂；~ = -x-1）。
+ * 黄金例见 docs/ARCH-ROUTE-B-BLUEPRINT.md STD-TRV-ABI-01（1<<1=3、6^3=0、13&7=4 …）。
+ * 每条规则都以 VM 运行期为准，门禁 tests/trirv_cc_const_eval.py 让宿主与 guest 两列的
+ * 折叠结果都对齐运行期实测。
  * 返回 0 = 非常量（含变量/调用/浮点），调用方决定拒绝还是回退。 */
 static int const_eval(Node*n, tri_wide*out);
 
-/* 三值位运算：值先规范化到 0..3^45-1（无符号字），逐 trit 运算后转回有符号。 */
+/* 45-trit 字的模 3^45。宿主 tri_wide 是 __int128，装得下；guest 上 tri_wide 就是 45-trit 字，
+ * 3^45 在字内回绕成 0——此后硬件乘加自己按 3^45 回绕，**不能再取模**（除零：自举编译器
+ * 求值带 + - * 的 _Static_assert 即 exit 136，2026-12-05 L3 实证）。下面每个助手都先判 M 是否为 0：
+ * 为 0 就让硬件回绕，不为 0 才在更宽的宿主整数上模拟同一种回绕。 */
 static tri_wide tri_word_mod(void){
-    static tri_wide m=0;
-    if(!m){ m=1; for(int i=0;i<45;i++) m*=3; }
+    static tri_wide m=0; static int inited=0;
+    if(!inited){ inited=1; m=1; for(int i=0;i<45;i++) m*=3; }
     return m;
 }
+/* 折回 45-trit 有符号字：范围 ±(3^45-1)/2，越过就减/加 3^45（VM 实测：3^44+3^44 = -3^44、
+   (3^45-1)/2+1 = -(3^45-1)/2、-(3^45-1)/2-1 = +(3^45-1)/2）。 */
+static tri_wide tri_wrap(tri_wide v){
+    tri_wide M=tri_word_mod();
+    if(!M) return v;
+    v%=M;
+    { tri_wide half=M/2; if(v>half) v-=M; else if(v<-half) v+=M; }
+    return v;
+}
+/* 有符号字 → 无符号规范形 0..3^45-1（VM 实测：(unsigned)(-1) = 3^45-1） */
+static tri_uw tri_to_uword(tri_wide a){
+    tri_wide M=tri_word_mod();
+    if(!M) return (tri_uw)a;
+    { tri_uw ua=(tri_uw)(a%M); if(a<0) ua=(tri_uw)(ua+(tri_uw)M); return ua; }
+}
+/* 无符号规范形 → 有符号字：位运算得到的字超过 (3^45-1)/2 时按有符号读为负数
+   （VM 实测：2<<44 = -3^44、5*3^44 = -3^44） */
+static tri_wide tri_from_uword(tri_uw q){
+    tri_wide M=tri_word_mod();
+    if(!M) return (tri_wide)q;
+    return tri_wrap((tri_wide)q);
+}
+/* 45-trit 字相乘：guest 硬件回绕；宿主 |a|,|b| ≤ 3^45，乘积到 3^90 超 __int128——
+   对无符号规范形做「倍加」取模（每步中间量 < 2·3^45），不用位运算 */
+static tri_wide tri_mul_wrap(tri_wide a, tri_wide b){
+    tri_wide M=tri_word_mod();
+    if(!M) return a*b;
+    { tri_uw m=(tri_uw)M, x=tri_to_uword(a), y=tri_to_uword(b), r=0;
+      while(y){
+          if(y%2) r=(tri_uw)((r+x)%m);
+          x=(tri_uw)((x*2)%m); y/=2;
+      }
+      return tri_from_uword(r); }
+}
+/* 三值位运算：值先规范化到无符号规范形，逐 trit 运算后转回有符号字。 */
 static tri_wide tri_bitop(const char*op, tri_wide a, tri_wide b){
     tri_wide M=tri_word_mod();
-    tri_uw ua=(tri_uw)(a%((tri_wide)M)); if(a<0) ua=(tri_uw)((tri_uw)ua+(tri_uw)M);
-    tri_uw ub=(tri_uw)(b%((tri_wide)M)); if(b<0) ub=(tri_uw)((tri_uw)ub+(tri_uw)M);
+    tri_uw ua=tri_to_uword(a), ub=tri_to_uword(b);
     tri_uw r=0, p=1;
     if(!strcmp(op,"<<")||!strcmp(op,">>")){
         tri_wide k=(tri_wide)ub;
         if(k<0||k>45){ return 0; }
         tri_uw q=ua;
-        if(op[0]=='<'){ for(tri_wide i=0;i<k;i++) q=(tri_uw)(q*3); return (tri_wide)(q%M); }
+        if(op[0]=='<'){
+            /* 每步取模：宿主上不取模会累计到 3^90 溢出；guest 上 M 为 0，硬件自己回绕 */
+            for(tri_wide i=0;i<k;i++){ q=(tri_uw)(q*3); if(M) q=(tri_uw)(q%(tri_uw)M); }
+            return tri_from_uword(q);
+        }
         for(tri_wide i=0;i<k;i++) q=(tri_uw)(q/3);
-        return (tri_wide)q;
+        return tri_from_uword(q);
     }
     for(int i=0;i<45;i++){
         int x=(int)(ua%3), y=(int)(ub%3), z;
@@ -2237,10 +2276,9 @@ static tri_wide tri_bitop(const char*op, tri_wide a, tri_wide b){
         else z = (x+y)%3;                      /* ^ */
         r=(tri_uw)(r+(tri_uw)z*p); p=(tri_uw)(p*3);
     }
-    return (tri_wide)(r%M);
+    return tri_from_uword(r);
 }
 static int const_eval(Node*n, tri_wide*out){
-    tri_wide M=tri_word_mod();
     if(!n) return 0;
     switch(n->k){
     case N_NUM: *out=n->numw; return 1;
@@ -2253,9 +2291,9 @@ static int const_eval(Node*n, tri_wide*out){
     case N_UN: {
         tri_wide v;
         if(!const_eval(n->e,&v)) return 0;
-        if(!strcmp(n->s,"-")) *out=(tri_wide)((-v)%M);
+        if(!strcmp(n->s,"-")) *out=tri_wrap(-v);
         else if(!strcmp(n->s,"!")) *out=(v==0);
-        else if(!strcmp(n->s,"~")) *out=(tri_wide)((v+1)%M);   /* 三值按位取反 = 每 trit +1（mod 3）*/
+        else if(!strcmp(n->s,"~")) *out=tri_wrap(-v-1);   /* VM 实测：~x = -x-1（~0=-1、~2=-3），不是逐 trit +1 */
         else if(!strcmp(n->s,"+")) *out=v;
         else return 0;
         return 1;
@@ -2270,10 +2308,10 @@ static int const_eval(Node*n, tri_wide*out){
         tri_wide a,b;
         if(!const_eval(n->l,&a)||!const_eval(n->r,&b)) return 0;
         const char*op=n->s;
-        if(!strcmp(op,"+")) *out=(tri_wide)((a+b)%M);
-        else if(!strcmp(op,"-")) *out=(tri_wide)((a-b)%M);
-        else if(!strcmp(op,"*")) *out=(tri_wide)((a*b)%M);
-        else if(!strcmp(op,"/")){ if(!b) return 0; *out=a/b; }
+        if(!strcmp(op,"+")) *out=tri_wrap(a+b);
+        else if(!strcmp(op,"-")) *out=tri_wrap(a-b);
+        else if(!strcmp(op,"*")) *out=tri_mul_wrap(a,b);
+        else if(!strcmp(op,"/")){ if(!b) return 0; *out=tri_wrap(a/b); }
         else if(!strcmp(op,"%")){ if(!b) return 0; *out=a%b; }
         else if(!strcmp(op,"<<")||!strcmp(op,">>")||!strcmp(op,"&")||!strcmp(op,"|")||!strcmp(op,"^"))
             *out=tri_bitop(op,a,b);
