@@ -14,6 +14,8 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
+STREQ = ("static int streq(const char *a, const char *b){ int i = 0; while (a[i] && a[i] == b[i]) i++;"
+         " return a[i] == b[i]; }\n")
 
 
 def build():
@@ -119,6 +121,119 @@ def main():
         # 「使用」而不是「定义」）。
         ("stringize_macro_defined_unused", "#define S(x) #x\nint main(void){ return 3; }\n", 3, []),
         ("paste_macro_defined_unused", "#define CAT(a,b) a##b\nint main(void){ return 3; }\n", 3, []),
+        # ---- 字符串化 / 粘接（M2-2，2026-12-06）----
+        # C11 6.10.3.2 / 6.10.3.3。期望值 = 宿主 clang -std=c11 实测（7 例均 exit 0），不从 VM 读。
+        # 此前 # 与 ## 只是原样抄进输出：`#define S(x) #x` 展开出的 `#q` 到词法层报内部转储或
+        # `expect ';' got 'end of file'`，一般 `a##b` 同样编不过。
+        ("str_basic",
+         "#define S(x) #x\n" + STREQ +
+         "int main(void){\n"
+         "  if (!streq(S(abc), \"abc\")) return 1;\n"
+         "  if (!streq(S(abc) \"d\", \"abcd\")) return 2;\n"
+         "  if (!streq(S( a   b ), \"a b\")) return 3;\n"
+         "  if (!streq(S(), \"\")) return 4;\n"
+         "  return 0; }\n", 0, []),
+        ("str_escapes",
+         "#define S(x) #x\n" + STREQ +
+         "int main(void){\n"
+         "  if (!streq(S(\"hi\"), \"\\\"hi\\\"\")) return 1;\n"
+         "  if (!streq(S('a'), \"'a'\")) return 2;\n"
+         "  if (!streq(S(\"a\\\"b\"), \"\\\"a\\\\\\\"b\\\"\")) return 3;\n"
+         "  if (!streq(S('\\''), \"'\\\\''\")) return 4;\n"
+         "  return 0; }\n", 0, []),
+        ("str_arg_not_expanded_and_multi",
+         "#define N 5\n#define S(x) #x\n#define X3(a,b) #a \"/\" #b\n" + STREQ +
+         "int main(void){\n"
+         "  if (!streq(S(N), \"N\")) return 1;\n"
+         "  if (!streq(X3(1,2), \"1/2\")) return 2;\n"
+         "  if (!streq(S(a b) S(c d), \"a bc d\")) return 3;\n"
+         "  if (!streq(S((a,b)), \"(a,b)\")) return 4;\n"
+         "  if (!streq(S(f(x)), \"f(x)\")) return 5;\n"
+         "  return 0; }\n", 0, []),
+        ("paste_basic",
+         "#define CAT(a,b) a##b\n#define CATS(a,b) a ## b\n#define AB 9\n"
+         "int main(void){\n"
+         "  int ab = 7, x = 5, y = 6;\n"
+         "  if (CAT(a,b) != 7) return 1;\n"
+         "  if (CATS(a, b) != 7) return 2;\n"
+         "  if (CAT(A,B) != 9) return 3;\n"
+         "  if (CAT(1,2) != 12) return 4;\n"
+         "  if (CAT(x,) != 5) return 5;\n"
+         "  if (CAT(,y) != 6) return 6;\n"
+         "  return 0; }\n", 0, []),
+        ("paste_operators",
+         "#define CAT(a,b) a##b\n"
+         "int main(void){\n"
+         "  if (!(1 CAT(<,=) 2)) return 1;\n"
+         "  if (!(3 CAT(=,=) 3)) return 2;\n"
+         "  if (!(2 CAT(!,=) 3)) return 3;\n"
+         "  if (!(1 CAT(=,=) 1)) return 4;\n"
+         "  return 0; }\n", 0, []),
+        ("paste_then_rescan_calls",
+         "#define CAT(a,b) a##b\n#define F2(x) x\n"
+         "int main(void){ int n = CAT(F,2)(11); return n == 11 ? 0 : 1; }\n", 0, []),
+        ("str_of_arg_containing_paste_op",
+         "#define S(x) #x\n" + STREQ +
+         "int main(void){ if (!streq(S(a ## b), \"a ## b\")) return 1; return 0; }\n", 0, []),
+        # 6b0655a 入册的 6 条字符串化负例（赋值 / return / 声明初值 / 表达式语句 / 实参 / 表达式里）
+        # 按原使用位置改写成合法 C 后翻正；粘接的两条（`a##b` / `a ## b`）已由 paste_basic 覆盖。
+        ("str_use_positions",
+         "#define S(x) #x\n" + STREQ +
+         "static const char *ret_s(void){ return S(q); }\n"
+         "static int slen(const char *s){ int n = 0; while (s[n]) n++; return n; }\n"
+         "int main(void){\n"
+         "  const char *y = 0; int q = 4;\n"
+         "  y = S(q); if (!streq(y, \"q\")) return 1;\n"
+         "  if (!streq(ret_s(), \"q\")) return 2;\n"
+         "  { const char *z = S(abc); if (!streq(z, \"abc\")) return 3; }\n"
+         "  if (q) S(abc);\n"
+         "  if (slen(S(hello)) != 5) return 4;\n"
+         "  if (!streq(S(x), \"x\")) return 5;\n"
+         "  return q - 4; }\n", 0, []),
+        # 顺带修掉的三处预处理缺口（做粘接测试时照出），期望值同为宿主实测：
+        # ① 末尾空实参 `F(x,)` 此前被丢弃（逗号后循环即退），实参数对不上、整个调用不展开；
+        # ② 一参宏的 `F()` 此前当成 0 个实参；
+        # ③ 再扫描要连同其后源码：替换列表末尾是函数式宏名、实参在后面（对象宏别名同样）。
+        ("object_macro_alias_then_call",
+         "#define F2(x) x\n#define NAME F2\n"
+         "int main(void){ return NAME(11) == 11 ? 0 : 1; }\n", 0, []),
+        ("empty_args_middle_and_trailing",
+         "#define TWO(a,b) a\n#define COUNT(a,b,c) 3\n#define SECOND(a,b) b\n"
+         "int main(void){ int z = 5 TWO(,); int c = COUNT(1,,3); int s = 6 SECOND(7,);\n"
+         "   return (z == 5 && c == 3 && s == 6) ? 0 : 1; }\n", 0, []),
+        # ---- 注释先于宏处理删除 + 对象宏 ##（2026-12-06，M2-2/S1 边界探针照出）----
+        # C11 翻译阶段 3（每个注释换成 一个空格）先于阶段 4（宏展开）。此前注释原样进 #if 表达式、
+        # 宏体与实参、留给词法器去删：前两条**静默走错分支**（宿主 5 / 4，trirv_cc 6 / 9）。
+        ("comment_in_if_expr",
+         "#if 1 /* c */ + 0\nint main(void){ return 5; }\n#else\nint main(void){ return 6; }\n#endif\n", 5, []),
+        ("comment_in_if_expr_defined",
+         "#define A 1\n#if defined(A) /* set */ && A /* one */\nint main(void){ return 4; }\n#else\n"
+         "int main(void){ return 9; }\n#endif\n", 4, []),
+        # `#define X 1 // c`：展开出的 `//` 曾吞掉同一行其后的源码（响亮失败）。
+        ("define_trailing_line_comment",
+         "#define X 1 // c\nint main(void){ int a = X, b = 2; return a + b; }\n", 3, []),
+        ("stringize_arg_with_comment",
+         "#define S(x) #x\n" + STREQ +
+         "int main(void){\n"
+         "  if (!streq(S(a /* c */ b), \"a b\")) return 1;\n"
+         "  if (!streq(S( a /*c*/ /*d*/ b ), \"a b\")) return 2;\n"
+         "  return 0; }\n", 0, []),
+        ("paste_comment_between",
+         "#define CAT(a,b) a ## /* c */ b\nint main(void){ int ab = 3; return CAT(a,b); }\n", 3, []),
+        # 对象宏里的 ## 同样粘接（C11 6.10.3.3）；`#` 在对象宏里是普通记号。
+        ("object_macro_paste",
+         "#define GLUE a ## b\n#define JOINED 1 ## 2\n"
+         "int main(void){ int ab = 7; return GLUE + JOINED - 5; }\n", 14, []),
+        ("object_macro_hash_is_plain_token", "#define HASH #\nint main(void){ return 3; }\n", 3, []),
+        # 预扫不得动字符串里的注释拼法、带引号的注释、以反斜杠结尾的行注释（续到下一行）。
+        ("comment_string_safety",
+         "int main(void){ const char *s = \"a//b/*c*/d\"; return s[1] == '/' ? 9 : 1; }\n", 9, []),
+        ("comment_with_quotes", "/* it's a \"quote\" */\nint main(void){ return 10; }\n", 10, []),
+        ("line_comment_spliced_continuation", "int main(void){ return 9; } // c \\\n still comment\n", 9, []),
+        ("multiline_block_comment_between_stmts",
+         "int main(void){\n/* a\n   b\n   c */\nint x = 11; return x; }\n", 11, []),
+        ("escaped_backslash_then_comment",
+         "int main(void){ const char *s = \"a\\\\\"; /* c */ return s[1] == 92 ? 14 : 1; }\n", 14, []),
     ]
     ok = 0
     for name, src, want, extra in cases:
@@ -133,30 +248,37 @@ def main():
          "#define F(a, b, ...) ((a) + (b))\nint main(void){ return F(1); }\n"),
         ("va_too_many_args_17_not_expanded",
          "#define F(a, ...) (a)\nint main(void){ return F(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18); }\n"),
+        # 末尾空实参入列之后，`G(x,)` 是两个实参（x 与空）——三参宏不得被展开（clang：too few arguments）
+        ("trailing_empty_arity_mismatch_not_expanded",
+         "#define G(a,b,c) (a)\nint main(void){ int x = 1; return G(x,); }\n"),
         ("param_list_invalid_char",
          "#define F(X Y) ((X) + (Y))\nint main(void){ return F(1, 2); }\n"),
         ("macro_name_too_long",
          "#define " + "A" * 300 + " 1\nint main(void){ return " + "A" * 300 + "; }\n"),
-        # ---- 字符串化 / 粘接未实现：使用即必须响亮失败、不留产物（2026-12-06）----
-        # 实测 9 个形状全部编译失败、没有静默通过的（2026-12-05 曾记「S(x) + 1 静默变成 + 1」，现已
-        # 不复现：空展开会留下一个报错 token）。诊断目前是内部 token 转储 / 误导性的
-        # `got 'end of file'`，这里只钉「非零退出 + 不留产物」，不钉文本。M2-2 实现字符串化时本节
-        # 翻成正例（期望值取宿主实测）。
-        ("stringize_in_assignment",
-         "#define S(x) #x\nint main(void){ int y = 0; y = S(q) + 1; return y; }\n"),
-        ("stringize_in_return", "#define S(x) #x\nint main(void){ return S(q) + 1; }\n"),
-        ("stringize_in_decl_init", "#define S(x) #x\nint main(void){ int y = S(q) - 1; return y + 10; }\n"),
-        ("stringize_as_stmt",
-         "#define S(x) #x\nint main(void){ int q = 4; if (q) S(abc); return q; }\n"),
-        ("stringize_as_arg",
-         "#define S(x) #x\nint len(const char *s);\nint main(void){ return len(S(hello)); }\n"),
-        ("stringize_in_expr", "#define S(x) #x\nint main(void){ int a = 1; return a + S(x); }\n"),
-        ("token_paste_func_macro",
-         "#define CAT(a,b) a##b\nint main(void){ int ab = 7; return CAT(a,b); }\n"),
-        ("token_paste_spaced",
-         "#define CAT(a,b) a ## b\nint main(void){ int ab = 7; return CAT(a,b); }\n"),
+        # ---- 字符串化 / 粘接的误用：必须响亮失败、不留产物，诊断措辞与 clang 一致（M2-2）----
+        # clang 在宏**定义处**报；trirv_cc 在宏**展开处**报——只定义不调用的坏宏不报（见上面两条正例）。
+        ("diag_hash_not_param",
+         "#define BAD(x) #y\nint main(void){ const char *s = BAD(1); return s[0] == 'y'; }\n",
+         "'#' is not followed by a macro parameter"),
+        ("diag_paste_at_end",
+         "#define BAD(x) x ##\nint main(void){ int a = 1; return BAD(a); }\n",
+         "'##' cannot appear at end of macro expansion"),
+        ("diag_paste_at_start",
+         "#define BAD(x) ## x\nint main(void){ int a = 1; return BAD(a); }\n",
+         "'##' cannot appear at start of macro expansion"),
+        ("diag_paste_invalid_token",
+         "#define CAT(a,b) a##b\nint main(void){ int a = 1; return CAT(a,+); }\n",
+         "pasting formed 'a+', an invalid preprocessing token"),
+        # 对象宏里的 ## 误用：同样是 clang 原文（此前是 `parse_primary: bad ''` 内部转储）。
+        ("diag_obj_paste_at_start",
+         "#define BAD ## x\nint main(void){ int x = 1; return BAD; }\n",
+         "'##' cannot appear at start of macro expansion"),
+        ("diag_obj_paste_at_end",
+         "#define BAD x ##\nint main(void){ int x = 1; return BAD; }\n",
+         "'##' cannot appear at end of macro expansion"),
     ]
-    for name, src in rejects:
+    for name, src, *rest in rejects:
+        needle = rest[0] if rest else None      # 可选：诊断里必须出现的原文
         cf = os.path.join(tmp, name + ".c")
         tf = os.path.join(tmp, name + ".trv")
         open(cf, "w").write(src)
@@ -164,8 +286,9 @@ def main():
             os.remove(tf)
         try:
             r = subprocess.run([binp, cf, tf], capture_output=True, text=True, timeout=60)
-            good = (r.returncode != 0 and not os.path.exists(tf))
-            msg = f"rc={r.returncode} artifact={os.path.exists(tf)}"
+            good = (r.returncode != 0 and not os.path.exists(tf)
+                    and (needle is None or needle in r.stderr))
+            msg = f"rc={r.returncode} artifact={os.path.exists(tf)} stderr={r.stderr.strip()[:80]}"
         except subprocess.TimeoutExpired:
             good, msg = False, "compile TIMEOUT>60s（死循环）"
         if good:

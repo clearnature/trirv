@@ -433,51 +433,176 @@ static int pp_isidc(int c){ return isalnum(c)||c=='_'; }
 static void pp_expand(const char *s, int depth, char **out, int *n, int *cap);
 
 /* 函数宏实参：按顶层逗号切分（字符串/括号感知）。
- * 返回实参数；超过 max 返回 -1（此前第 max+1 个起静默丢弃）。 */
+ * 返回实参数；超过 max 返回 -1（此前第 max+1 个起静默丢弃）。
+ * 2026-12-06：末尾空实参入列——`F(x,)` 的第二个实参是空（此前逗号后循环即退，实参数少一个、
+ * 整个调用不展开）。 */
 static int pp_split_args(const char *s, char **args, int max){
-    int n=0; const char *p=s;
-    while(*p && n<max){
-        char *a=malloc(strlen(p)+1); int k=0, dep=0; char q=0;
+    int n=0; const char *p=s; int cont=1;      /* cont：上一个实参以逗号结束，后面还有一个 */
+    if(!*s) return 0;
+    while(cont && n<max){
+        char *a=malloc(strlen(p)+1); int k=0, dep=0; char q=0; cont=0;
         while(*p){
             char c=*p;
             if(q){ a[k++]=c; if(c=='\\'&&p[1]){ a[k++]=*++p; } else if(c==q) q=0; p++; continue; }
             if(c=='"'||c=='\''){ q=c; a[k++]=c; p++; continue; }
             if(c=='('){ dep++; a[k++]=c; p++; continue; }
             if(c==')'){ dep--; a[k++]=c; p++; continue; }
-            if(c==','&&dep==0){ p++; break; }
+            if(c==','&&dep==0){ p++; cont=1; break; }
             a[k++]=c; p++;
         }
         a[k]=0; args[n++]=a;
     }
-    if(*p){ for(int i=0;i<n;i++) free(args[i]); return -1; }
+    if(*p||cont){ for(int i=0;i<n;i++) free(args[i]); return -1; }
     return n;
 }
-/* 宏体替换：形参名 → 实参展开。va_idx=变参形参下标（-1=非变参）。
- * GNU 逗号粘贴惯用法 `, ## __VA_ARGS__`：变参为空时连同前面的逗号一并吃掉。 */
+/* 保证 out 还能再写 extra 个字符（含结尾 NUL）。 */
+static void pp_reserve(char **out,int *n,int *cap,int extra){
+    if(*n+extra+1>*cap){
+        int nc=*cap?*cap:1024; while(*n+extra+1>nc) nc*=2;
+        *out=realloc(*out,(size_t)nc); *cap=nc;
+    }
+}
+/* 实参原文去首尾空白后写入。 */
+static void pp_put_raw(char **out,int *n,int *cap,const char *a){
+    int len=(int)strlen(a);
+    while(len>0&&(a[0]==' '||a[0]=='\t'||a[0]=='\n')){ a++; len--; }
+    while(len>0&&(a[len-1]==' '||a[len-1]=='\t'||a[len-1]=='\n')) len--;
+    pp_reserve(out,n,cap,len);
+    memcpy((*out)+*n,a,(size_t)len); *n+=len; (*out)[*n]=0;
+}
+/* `# 形参` → 字符串字面量（C11 6.10.3.2）：实参取未展开的原文；去首尾空白，中间空白序列压成一个
+ * 空格；字符常量与字符串字面量里的 " 与 \ 前各补一个反斜杠。 */
+static void pp_stringize(char **out,int *n,int *cap,const char *a){
+    const char *p=a; char q=0; int esc=0, sp=0;
+    while(*p==' '||*p=='\t'||*p=='\n') p++;
+    pp_putc(out,n,cap,'"');
+    for(; *p; p++){
+        char c=*p;
+        if(q){
+            if(c=='\\'){ pp_putc(out,n,cap,'\\'); pp_putc(out,n,cap,'\\'); esc=p[1]!=0; continue; }
+            if(c=='"'||c=='\''){ pp_putc(out,n,cap,'\\'); pp_putc(out,n,cap,c); if(!esc&&c==q) q=0; esc=0; continue; }
+            pp_putc(out,n,cap,c); esc=0; continue;
+        }
+        if(c=='"'||c=='\''){
+            q=c; if(sp){ pp_putc(out,n,cap,' '); sp=0; }
+            pp_putc(out,n,cap,'\\'); pp_putc(out,n,cap,c); continue;
+        }
+        if(c==' '||c=='\t'||c=='\n'){ sp=1; continue; }
+        if(sp){ pp_putc(out,n,cap,' '); sp=0; }
+        pp_putc(out,n,cap,c);
+    }
+    pp_putc(out,n,cap,'"');
+}
+/* 宏体里 `#` 之后是不是形参：是则字符串化并返回宏体里的新位置，否则返回 NULL。 */
+static const char *pp_hash_param(const char *p, char **params, int np, char **args,
+                                 char **out, int *n, int *cap){
+    const char *q=p+1; while(*q==' '||*q=='\t') q++;
+    if(pp_isid0((unsigned char)*q)){
+        const char *e=q; while(pp_isidc((unsigned char)*e)) e++;
+        int len=(int)(e-q);
+        if(len<255){ char name[256]; memcpy(name,q,(size_t)len); name[len]=0;
+            for(int i=0;i<np;i++) if(!strcmp(params[i],name)){
+                pp_stringize(out,n,cap,args[i]); return e; } }
+    }
+    return NULL;
+}
+/* 粘接结果必须是一个合法的预处理记号：标识符 / pp-数（可带前导 `.`）、2–3 字符的多字符运算符、
+ * 或「编码前缀 + 字面量」。否则是未定义行为——clang 报错，这里同样报错而不是编出坏记号。 */
+static int pp_paste_ok(const char *s,int len){
+    static const char *ops[]={"<<=",">>=","...","==","!=","<=",">=","&&","||","<<",">>","++","--","->",
+        "*=","/=","%=","+=","-=","&=","^=","|=","##",NULL};
+    int allid=1, k=(s[0]=='.')?1:0;
+    if(len<=1) return 1;
+    for(int i=k;i<len;i++) if(!pp_isidc((unsigned char)s[i])){ allid=0; break; }
+    if(allid) return 1;
+    for(int i=0;ops[i];i++) if((int)strlen(ops[i])==len&&!memcmp(ops[i],s,(size_t)len)) return 1;
+    if((s[0]=='L'||s[0]=='u'||s[0]=='U')&&(s[1]=='"'||s[1]=='\'')) return 1;
+    if(len>2&&!memcmp(s,"u8",2)&&(s[2]=='"'||s[2]=='\'')) return 1;
+    return 0;
+}
+/* 函数宏宏体替换：形参名 → 实参展开（C11 6.10.3）。
+ *  - `# 形参` → 字符串字面量（pp_stringize），实参取未展开的原文；
+ *  - `a ## b` → 粘接：左操作数是输出里已写入的最后一个记号，右操作数是形参（取未展开的实参原文）
+ *    或下一个记号；形参后紧跟 `##` 时它自己也取原文、不展开（粘接之后才由再扫描展开）。
+ *    GNU 逗号粘贴惯用法 `, ## __VA_ARGS__`：变参为空时连同前面的逗号一并吃掉；非空时不校验
+ *    粘接结果（逗号紧贴变参原文，写出来的程序不变）。
+ *  2026-12-06（M2-2）之前 # 与 ## 只是原样抄进输出，`#define S(x) #x` 与一般 `a##b` 都编不过
+ *  （词法层报内部转储 / `expect ';' got 'end of file'`）。宏体的字符串字面量是单个记号：里面的
+ *  内容不参与形参替换。 */
 static void pp_subst(const char *body, char **params, int np, char **args,
-                     char **out, int *n, int *cap, int depth, int va_idx){
-    const char *p=body;
+                     char **out, int *n, int *cap, int depth, int isobj){
+    const char *p=body; int seen=0;          /* seen：## 之前宏体里已有记号 */
     while(*p){
+        if(*p=='"'||*p=='\''){
+            char q=*p; pp_putc(out,n,cap,*p++);
+            while(*p){
+                if(*p=='\\'&&p[1]){ pp_putc(out,n,cap,*p++); pp_putc(out,n,cap,*p++); continue; }
+                pp_putc(out,n,cap,*p); if(*p==q){ p++; break; } p++;
+            }
+            seen=1; continue;
+        }
+        if(p[0]=='#'&&p[1]=='#'){
+            const char *r=p+2; while(*r==' '||*r=='\t') r++;
+            const char *rt=r; int rlen=0;
+            if(pp_isid0((unsigned char)*r)){
+                const char *e=r; while(pp_isidc((unsigned char)*e)) e++;
+                int len=(int)(e-r); char name[256]; int hit=-1;
+                if(len<255){ memcpy(name,r,(size_t)len); name[len]=0;
+                    for(int i=0;i<np;i++) if(!strcmp(params[i],name)){ hit=i; break; } }
+                if(hit>=0){ rt=args[hit]; rlen=(int)strlen(rt); }
+                else { rt=r; rlen=len; }
+                p=e;
+            } else if(*r){ rt=r; rlen=1; p=r+1; }
+            else { fprintf(stderr,"error: '##' cannot appear at end of macro expansion\n"); exit(1); }
+            if(!seen){ fprintf(stderr,"error: '##' cannot appear at start of macro expansion\n"); exit(1); }
+            while(rlen>0&&(*rt==' '||*rt=='\t'||*rt=='\n')){ rt++; rlen--; }
+            while(rlen>0&&(rt[rlen-1]==' '||rt[rlen-1]=='\t'||rt[rlen-1]=='\n')) rlen--;
+            int e=*n; while(e>0&&((*out)[e-1]==' '||(*out)[e-1]=='\t'||(*out)[e-1]=='\n')) e--;
+            int b=e; while(b>0&&pp_isidc((unsigned char)(*out)[b-1])) b--;
+            if(b==e&&e>0) b=e-1;
+            if(rlen>0){
+                if(e>b&&!(e-b==1&&(*out)[b]==',')){
+                    char cat[600]; int slen=e-b+rlen;
+                    if(slen>=(int)sizeof(cat)){ fprintf(stderr,"error: pasted token too long\n"); exit(1); }
+                    memcpy(cat,(*out)+b,(size_t)(e-b)); memcpy(cat+(e-b),rt,(size_t)rlen);
+                    if(!pp_paste_ok(cat,slen)){
+                        fprintf(stderr,"error: pasting formed '%.*s', an invalid preprocessing token\n",
+                                slen>200?200:slen,cat);
+                        exit(1);
+                    }
+                }
+                pp_reserve(out,n,cap,rlen);
+                memmove((*out)+e+rlen,(*out)+e,(size_t)(*n-e+1));
+                memcpy((*out)+e,rt,(size_t)rlen);
+                *n+=rlen;
+            } else if(e-b==1&&(*out)[b]==','){
+                memmove((*out)+b,(*out)+e,(size_t)(*n-e+1)); *n-=e-b;
+            }
+            continue;
+        }
+        if(*p=='#'){
+            if(isobj){ pp_putc(out,n,cap,*p++); seen=1; continue; }   /* 对象宏里 `#` 是普通记号 */
+            const char *nx=pp_hash_param(p,params,np,args,out,n,cap);
+            if(!nx){ fprintf(stderr,"error: '#' is not followed by a macro parameter\n"); exit(1); }
+            p=nx; seen=1; continue;
+        }
         if(pp_isid0((unsigned char)*p)){
             const char *q=p; while(pp_isidc((unsigned char)*q)) q++;
             int len=(int)(q-p); char name[256];
+            seen=1;
             if(len<255){ memcpy(name,p,len); name[len]=0;
                 int hit=-1;
                 for(int i=0;i<np;i++) if(!strcmp(params[i],name)){ hit=i; break; }
                 if(hit>=0){
-                    if(hit==va_idx){
-                        int e=*n; while(e>0&&((*out)[e-1]==' '||(*out)[e-1]=='\t')) e--;
-                        if(e>=2&&(*out)[e-2]=='#'&&(*out)[e-1]=='#'){
-                            int c=e-2; while(c>0&&((*out)[c-1]==' '||(*out)[c-1]=='\t')) c--;
-                            const char *v=args[hit]; while(*v==' '||*v=='\t') v++;
-                            if(c>0&&(*out)[c-1]==','){ *n=*v?c:c-1; }
-                            else *n=e-2;                 /* 无逗号的 `x ## __VA_ARGS__`：只去 ## */
-                            (*out)[*n]=0;
-                        }
-                    }
-                    pp_expand(args[hit], depth+1, out, n, cap); p=q; continue; }
+                    const char *r=q; while(*r==' '||*r=='\t') r++;
+                    if(r[0]=='#'&&r[1]=='#') pp_put_raw(out,n,cap,args[hit]);   /* 粘接的左操作数：原文 */
+                    else pp_expand(args[hit], depth+1, out, n, cap);
+                    p=q; continue; }
             }
+            while(p<q) pp_putc(out,n,cap,*p++);
+            continue;
         }
+        if(*p!=' '&&*p!='\t'&&*p!='\n') seen=1;
         pp_putc(out,n,cap,*p++);
     }
 }
@@ -519,6 +644,30 @@ static char* pp_va_opt(const char*body,int keep){
     }
     return out;
 }
+/* t 指向调用实参表的左括号：返回配对右括号之后的位置（括号平衡，跳过字符串/字符字面量）；
+ * 不配对返回 NULL。 */
+static const char *pp_call_end(const char *t){
+    const char *u=t+1; int d=1; char q=0;
+    while(*u&&d>0){
+        char c=*u;
+        if(q){ if(c=='\\'&&u[1]) u++; else if(c==q) q=0; u++; continue; }
+        if(c=='"'||c=='\''){ q=c; u++; continue; }
+        if(c=='(') d++; else if(c==')'){ d--; if(!d) break; }
+        u++;
+    }
+    return d==0?u+1:NULL;
+}
+/* 文本 s[0..len) 末尾的标识符是不是函数式宏名：是则返回该宏。 */
+static PMacro *pp_tail_funclike(const char *s,int len){
+    int e=len; while(e>0&&(s[e-1]==' '||s[e-1]=='\t')) e--;
+    int b=e; while(b>0&&pp_isidc((unsigned char)s[b-1])) b--;
+    if(e>b&&e-b<255){
+        char nm[256]; memcpy(nm,s+b,(size_t)(e-b)); nm[e-b]=0;
+        PMacro *m=pp_find(nm);
+        if(m&&m->funclike) return m;
+    }
+    return NULL;
+}
 static void pp_expand(const char *s, int depth, char **out, int *n, int *cap){
     if(depth>64){ fprintf(stderr,"macro expansion too deep\n"); exit(1); }
     const char *p=s;
@@ -544,7 +693,29 @@ static void pp_expand(const char *s, int depth, char **out, int *n, int *cap){
             PMacro *m=pp_find(name);
             if(!m){ while(p<q) pp_putc(out,n,cap,*p++); continue; }
             if(!m->funclike){
-                pp_expand(m->body, depth+1, out, n, cap); p=q; continue;
+                /* 对象宏里的 `##` 同样粘接（C11 6.10.3.3；`#` 在对象宏里是普通记号）。绝大多数对象宏
+                 * 不含 ##：先 strstr 再走替换路径，不给每次展开添分配。 */
+                char *sub=NULL; int sn=0, scap=0; const char *body=m->body;
+                if(strstr(body,"##")){
+                    pp_putc(&sub,&sn,&scap,0); sn=0;
+                    pp_subst(body,NULL,0,NULL,&sub,&sn,&scap,depth+1,1);
+                    body=sub;
+                }
+                /* 替换列表末尾是函数式宏名、实参在其后的源码里（`#define NAME F2` +
+                 * `NAME(11)`）：把调用接到替换文本后面整体再展开（C11 6.10.3.4 的「连同其后各
+                 * 预处理记号再扫描」）。此前 F2 被孤立展开、后面的 (11) 原样留下，到链接期才报
+                 * undefined reference。 */
+                const char *t=q; while(*t==' '||*t=='\t') t++;
+                int bl=(int)strlen(body); const char *ce=NULL;
+                if(*t=='('&&pp_tail_funclike(body,bl)) ce=pp_call_end(t);
+                if(ce){
+                    char *comb=malloc((size_t)(bl+1+(ce-t)+1));
+                    if(!comb){ fprintf(stderr,"oom\n"); exit(1); }
+                    memcpy(comb,body,(size_t)bl); comb[bl]=' ';
+                    memcpy(comb+bl+1,t,(size_t)(ce-t)); comb[bl+1+(ce-t)]=0;
+                    pp_expand(comb,depth+1,out,n,cap); free(comb); free(sub); p=ce; continue;
+                }
+                pp_expand(body, depth+1, out, n, cap); free(sub); p=q; continue;
             }
             const char *r=q; while(*r==' '||*r=='\t') r++;
             if(*r!='('){ while(p<q) pp_putc(out,n,cap,*p++); continue; }
@@ -562,6 +733,7 @@ static void pp_expand(const char *s, int depth, char **out, int *n, int *cap){
             memcpy(argtext,argstart,(size_t)(r-argstart)); argtext[r-argstart]=0;
             char *args[16]; int na=0;
             if(*argtext) na=pp_split_args(argtext,args,16);
+            else if(m->nparams==1&&!m->variadic){ args[0]=pp_strdup(""); na=1; }   /* `F()`：一个空实参 */
             /* 实参数须等于形参数；变参宏：≥ 具名形参数（多出的并入变参） */
             if(na<0 || !((!m->variadic&&na==m->nparams)||(m->variadic&&na>=m->nparams))){
                 while(p<q) pp_putc(out,n,cap,*p++);
@@ -586,7 +758,21 @@ static void pp_expand(const char *s, int depth, char **out, int *n, int *cap){
                 vo=pp_va_opt(m->body,keep);
             }
             char *sub=NULL; int sn=0, scap=0; pp_putc(&sub,&sn,&scap,0); sn=0;
-            pp_subst(vo?vo:m->body,params2,np2,args2,&sub,&sn,&scap,depth+1,m->variadic?m->nparams:-1);
+            pp_subst(vo?vo:m->body,params2,np2,args2,&sub,&sn,&scap,depth+1,0);
+            /* 替换列表末尾拼出的函数式宏名，实参在其后的源码里——`CAT(F,2)(11)` → `F2(11)`：
+             * 把紧跟的调用接到替换文本后面整体再展开，并把读指针推到该调用之后。 */
+            {   const char *t=r+1; while(*t==' '||*t=='\t') t++;
+                if(*t=='('&&pp_tail_funclike(sub,sn)){
+                    const char *ce=pp_call_end(t);
+                    if(ce){
+                        char *comb=malloc((size_t)(sn+1+(ce-t)+1));
+                        if(!comb){ fprintf(stderr,"oom\n"); exit(1); }
+                        memcpy(comb,sub,(size_t)sn); comb[sn]=' ';
+                        memcpy(comb+sn+1,t,(size_t)(ce-t)); comb[sn+1+(ce-t)]=0;
+                        free(sub); sub=comb; r=ce-1;      /* 下方统一的 p=r; if(*p==')') p++ */
+                    }
+                }
+            }
             pp_expand(sub,depth+1,out,n,cap);
             free(sub); free(vo); free(argtext); free(vatext);
             for(int i=0;i<na;i++) free(args[i]);
@@ -741,7 +927,7 @@ typedef struct { int active, taken, parent; } PCond;
 /* 当前预处理文件名/物理行号（include 缺失等诊断用）。递归进入 #include 时
  * 由调用者保存并在返回后恢复；续行按物理行计数，诊断行号与源文件一致。 */
 static const char *PP_FILE; static int PP_LINE;
-static void pp_process(const char *src, const char *dir, int depth);
+static void pp_process(char *src, const char *dir, int depth);
 /* #include 的操作数（C11 6.10.2）：字面量 "…" / <…>，或经宏展开后成为其一。
  * 2026-12-05 覆盖面探针：非字面量操作数（`#define H "x.h"` + `#include H`）此前被
  * **静默跳过**——头文件不存在也编过。 */
@@ -795,9 +981,43 @@ static void pp_do_include(const char*q,const char*dir,int depth){
     }
     free(ex);
 }
-static void pp_process(const char *src, const char *dir, int depth){
+/* 注释先于宏处理删除（C11 翻译阶段 3 先于阶段 4）：注释里的字符（换行除外）换成空格——跨行的块
+ * 注释仍占原来的行数，行号不变；字符串/字符字面量里的注释拼法不动；行注释以反斜杠结尾时续到
+ * 下一行（先拼接、后删注释）；引号不跨物理行（`#error don't` 里的撇号不吞后文）。就地改写 src。
+ * 此前注释原样进 #if 表达式、宏体与宏实参、留给词法器去删（2026-12-06 实测）：#if 表达式里夹
+ * 块注释（常量 1 后跟注释再 `+ 0`）静默走假分支；`#define X 1` 后跟行注释时，展开出的注释起点
+ * 吞掉同一行其后的源码；`#` 字符串化把注释抄进字符串；粘接运算符右侧的注释被当成操作数。 */
+static void pp_strip_comments(char *s){
+    int q=0, esc=0, lc=0, bc=0, splice=0;
+    for(char *p=s; *p; p++){
+        char c=*p;
+        if(bc){
+            if(c=='*'&&p[1]=='/'){ *p=' '; *++p=' '; bc=0; }
+            else if(c!='\n') *p=' ';
+            continue;
+        }
+        if(lc){
+            if(c=='\n'){ if(!splice) lc=0; splice=0; }
+            else { if(c=='\\') splice=1; else if(c!=' '&&c!='\t'&&c!='\r') splice=0; *p=' '; }
+            continue;
+        }
+        if(c=='\\'&&p[1]=='\n'){ p++; continue; }          /* 续行：原样留给逻辑行拼接 */
+        if(q){
+            if(esc) esc=0;
+            else if(c=='\\') esc=1;
+            else if(c==q||c=='\n') q=0;
+            continue;
+        }
+        if(c=='/'&&(p[1]=='/'||p[1]=='*')){         /* 先记种类、再抹空格 */
+            int line=(p[1]=='/'); *p=' '; p[1]=' '; p++; lc=line; bc=!line; splice=0; continue;
+        }
+        if(c=='"'||c=='\'') q=c;
+    }
+}
+static void pp_process(char *src, const char *dir, int depth){
     PCond st[64]; int sp=0;
     PP_DIR=dir;
+    pp_strip_comments(src);
     st[0].active=1; st[0].taken=0; st[0].parent=1;
     const char *p=src;
     char *line=malloc(8192); int ln=0; int lcap=8192;
