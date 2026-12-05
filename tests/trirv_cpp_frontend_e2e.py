@@ -111,6 +111,15 @@ BEHAVIOR = [
     ("test83_dtor_throw_normal.cpp", 134),  # 异常逃逸出析构体 = terminate
     ("test84_dtor_throw_member.cpp", 134),  # 成员析构体逃逸异常 = terminate
     ("test85_dtor_throw_unwind.cpp", 134),  # 展开中析构体再抛 = terminate
+    # ---- 2026-12-05 M0 补登记（ADR-44 §七-6：此前 7 条正例无期望值）；期望值=clang++ oracle 实测，
+    #      PyVM/CVM 同值；均无需链 libc ----
+    ("test50_default_methods.cpp", 69),   # 0.1.33 T5：默认实参（方法重载 + 全默认 ctor）
+    ("test51_operator_more.cpp", 94),     # 0.1.33 T5：成员运算符 + - == < >
+    ("test52_fn_template_two.cpp", 80),   # 0.1.33 T5：函数模板双类型参数 + 按需实例化
+    ("test53_mi_virtual.cpp", 33),        # 0.1.33 T5：多继承虚分派（位 0/位 1 两表）
+    ("test55_ctemplate_spec2.cpp", 86),   # 0.1.33 T5：类模板默认参数 + 全特化（方法体覆盖）
+    ("test56_namespace_free.cpp", 26),    # 0.1.33 T5：命名空间内自由函数 + 方法与重载
+    ("test59_class_byvalue.cpp", 77),     # 0.1.33 T5：类按值传参/返回（sret）
 ]
 # (文件, stderr 必含码)——拒绝性用例
 REJECT = [
@@ -163,6 +172,13 @@ REJECT = [
     # ---- 2026-12-05 第二档反例（隐式默认构造的触发条件；clang++ 同拒）----
     ("test86_deleted_default_neg.cpp", "E0"),   # 成员不可默认构造 → 隐式默认 ctor 删除，使用处拒绝
     ("test87_copy_only_neg.cpp", "E0"),         # 只声明拷贝 ctor → 无隐式默认构造
+    # ---- 2026-12-05 M0 补登记（ADR-44 §七-6：此前 6 条反例无期望码）；除注明者外 clang++ 同拒 ----
+    ("test21_fwd.cpp", "不完整类型"),            # 成员访问不完整类型 B（0.0.21 的指针穿透调用转负）
+    ("test35b_rethrow.cpp", "bare rethrow"),    # 子集边界：clang++ 接受（运行期 terminate）
+    ("test62_const_method.cpp", "K2"),          # 0.1.37：const 对象调用非 const 方法
+    ("test63_unrelated_static_cast.cpp", "无关类"),  # 0.1.37：static_cast 无关类指针
+    ("test64_use_before_decl.cpp", "先用后声明"),    # 0.1.37：全局先用后声明
+    ("test65_incomplete_member.cpp", "不完整类型"),  # 0.1.37：不完整类型成员调用
 ]
 
 os.makedirs(TMP, exist_ok=True)
