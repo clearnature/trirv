@@ -97,6 +97,14 @@ PROBES = [
      "int main(void){ struct P a={1,2}; struct Q q={a,3};\n"
      "  struct Q r=(struct Q){(struct P){4,5},6}; struct P b[2]={a, mk(1,2)};\n"
      "  return q.p.x+q.p.y+q.z + r.p.x+r.p.y+r.z + b[0].x + b[1].y; }", 24),
+    ("init_partial",
+     # 初始化列表的部分花括号 / 扁平填充 / 成员位置的字符串（2026-12-05）：此前 `{{1,2},3}` 空指针
+     # 解引用、`{1,2,3}`（成员是嵌套结构体）丢第三项、`{"AB",7}` 把串地址存进首元素。
+     # a = 6；q = 6；s.m[0]+s.m[1] = 65+66；s.n = 7 → 150。
+     "struct P{int x,y;}; struct Q{struct P p; int z;};\n"
+     "struct S{char m[4]; int n;};\n"
+     "int main(void){ int a[2][2]={{1,2},3}; struct Q q={1,2,3}; struct S s={\"AB\",7};\n"
+     "  return a[0][0]+a[0][1]+a[1][0] + q.p.x+q.p.y+q.z + s.m[0]+s.m[1] + s.n; }", 150),
 ]
 
 PINC = ["-I", "cpp/c/port"]        # 电池用例的 #include <stdarg.h>

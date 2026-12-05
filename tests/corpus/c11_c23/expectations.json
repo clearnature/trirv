@@ -167,6 +167,24 @@
       "exit": 0
     },
     {
+      "file": "30_char_array_str_init.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "31_partial_braces.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
+      "file": "32_anon_init.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
       "file": "90_reject_complex.c",
       "std": "c11",
       "kind": "reject",
