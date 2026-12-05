@@ -113,6 +113,12 @@ def main():
         ("include_I", '#include <s.h>\nint main(void){return S;}\n', 9,
          ["-I", os.path.join(tmp, "sub")]),
         ("string_safe", '#define X 1\nint main(void){ char *s = "X"; return X; }\n', 1, []),
+        # ---- 字符串化 / 粘接（2026-12-06）----
+        # trirv_cc 的预处理器只支持 GNU 逗号粘贴惯用法 `, ## __VA_ARGS__`；一般的 `a##b` 粘接与
+        # `#参数` 字符串化都没实现。只定义不调用是无害的（下面两条正例是拒绝项的前提：拒绝的确实是
+        # 「使用」而不是「定义」）。
+        ("stringize_macro_defined_unused", "#define S(x) #x\nint main(void){ return 3; }\n", 3, []),
+        ("paste_macro_defined_unused", "#define CAT(a,b) a##b\nint main(void){ return 3; }\n", 3, []),
     ]
     ok = 0
     for name, src, want, extra in cases:
@@ -131,6 +137,24 @@ def main():
          "#define F(X Y) ((X) + (Y))\nint main(void){ return F(1, 2); }\n"),
         ("macro_name_too_long",
          "#define " + "A" * 300 + " 1\nint main(void){ return " + "A" * 300 + "; }\n"),
+        # ---- 字符串化 / 粘接未实现：使用即必须响亮失败、不留产物（2026-12-06）----
+        # 实测 9 个形状全部编译失败、没有静默通过的（2026-12-05 曾记「S(x) + 1 静默变成 + 1」，现已
+        # 不复现：空展开会留下一个报错 token）。诊断目前是内部 token 转储 / 误导性的
+        # `got 'end of file'`，这里只钉「非零退出 + 不留产物」，不钉文本。M2-2 实现字符串化时本节
+        # 翻成正例（期望值取宿主实测）。
+        ("stringize_in_assignment",
+         "#define S(x) #x\nint main(void){ int y = 0; y = S(q) + 1; return y; }\n"),
+        ("stringize_in_return", "#define S(x) #x\nint main(void){ return S(q) + 1; }\n"),
+        ("stringize_in_decl_init", "#define S(x) #x\nint main(void){ int y = S(q) - 1; return y + 10; }\n"),
+        ("stringize_as_stmt",
+         "#define S(x) #x\nint main(void){ int q = 4; if (q) S(abc); return q; }\n"),
+        ("stringize_as_arg",
+         "#define S(x) #x\nint len(const char *s);\nint main(void){ return len(S(hello)); }\n"),
+        ("stringize_in_expr", "#define S(x) #x\nint main(void){ int a = 1; return a + S(x); }\n"),
+        ("token_paste_func_macro",
+         "#define CAT(a,b) a##b\nint main(void){ int ab = 7; return CAT(a,b); }\n"),
+        ("token_paste_spaced",
+         "#define CAT(a,b) a ## b\nint main(void){ int ab = 7; return CAT(a,b); }\n"),
     ]
     for name, src in rejects:
         cf = os.path.join(tmp, name + ".c")

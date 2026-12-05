@@ -30,6 +30,9 @@ TRVO 文件的 STR 记录排在 FUNC 之前，本单元的代码行永远错过�
   I static 函数的前向引用：static 函数调用同单元里靠后定义的 static（含相互递归）经
     多单元链接后仍指向本单元的实现；最终编码轮的未定义标签是硬错误（不再静默编成跳转 0），
     一次报全；TRV_UNRESOLVED=ignore-all 是部分链接的显式出口（仍逐个点名并写明后果）
+  J static 原型的内部链接传播（**XFAIL 在册**，修复排 M2-2）：`static int g(void);` 之后的无 static
+    定义按 C11 6.2.2p4 应是内部链接；现状被当外部导出，与另一 TU 的同名外部函数同链报假 duplicate。
+    对照组（定义带 static）必须通过。修好那天 XFAIL 变 XPASS、套件即红，逼着翻正
 
 同根背景：TRVO 曾不是可重定位格式——导入单元代码里的字符串引用不按本单元改名（已修），
 地址初值把导出时的绝对地址烘焙进 GLOB 数据（F），static 函数被当全局符号导出（G）。
@@ -482,7 +485,54 @@ int get_ap(void) { return *ap; }
     check("I TRV_UNRESOLVED=ignore-all：部分链接显式放行——仍逐个点名，并写明调用点被编成跳转到自身",
           r2.returncode == 0 and os.path.exists(out) and "no_such_label" in both2 and "ghost_helper" in both2
           and "跳转到自身" in both2, (r2.returncode, both2[-400:]))
-    print("TRVO 跨单元链接：%d PASS / %d FAIL" % (ok, bad))
+
+    # ---------- J. static 原型的内部链接传播（已知缺口，XFAIL 在册；修复排 M2-2）----------
+    # C11 6.2.2p4：函数声明不带存储类说明符时，若此前可见的声明是内部链接，它也是内部链接。
+    # trirv_cc 现状：`static int g(void);` 之后的 `int g(void){…}` 被当外部导出（TRVO 里是
+    # `FUNC g 0` 而非 `FUNC g 0 static`），与另一 TU 的同名外部函数同链报假 `duplicate function`。
+    # 这是合法 C（宿主 clang 可编可链、exit 1）。2026-12-05 审计点名，负例回归补于 2026-12-06。
+    n_xfail = 0
+
+    def xfail(tag, still_broken, detail=""):
+        """已知缺口在册。still_broken 为真 = XFAIL（计数，不算 FAIL）；为假 = 缺口已修——打 XPASS 并
+        算失败，逼着把本条翻正（届时把 xfail(...) 换成 check(..., not still_broken)）。"""
+        nonlocal bad, n_xfail
+        if still_broken:
+            n_xfail += 1
+            print("XFAIL %s（已知缺口，修复排 M2-2）" % tag)
+        else:
+            bad += 1
+            print("XPASS %s——缺口已修？请把本条翻成正例%s" % (tag, (": " + str(detail)[-300:]) if detail else ""))
+
+    tu_a = DECL + "static int g(void);\nint g(void) { return 1; }\nint call_g(void) { return g(); }\n"
+    tu_as = DECL + "static int g(void) { return 1; }\nint call_g(void) { return g(); }\n"
+    tu_b = DECL + "int g(void) { return 2; }\n"
+    jp = {}
+    for name, text in (("ja", tu_a), ("jas", tu_as), ("jb", tu_b)):
+        with open(os.path.join(d, name + ".c"), "w") as fp:
+            fp.write(text)
+        jp[name] = os.path.join(d, name + ".trvo")
+        r = run([cc, rel(os.path.join(d, name + ".c")), rel(jp[name])])
+        check("J 导出 %s.trvo" % name, r.returncode == 0, r.stderr[-300:])
+
+    def funcs(p):
+        with open(p, errors="replace") as fp:
+            return [ln.strip() for ln in fp if ln.startswith("FUNC ")]
+
+    jm = DECL + "int call_g(void);\nint main(void) { return call_g(); }\n"
+    r_s, out_s, _ = build("j_static_def", jm, [jp["jas"], jp["jb"]])
+    r_s2 = run([VM, "-m", "30000000", rel(out_s)]) if r_s.returncode == 0 else None
+    check("J 对照：定义带 static 时 g 不外导（FUNC g … static），与另一 TU 的同名外部函数同链成功、VM exit 1",
+          r_s.returncode == 0 and "FUNC g 0 static" in funcs(jp["jas"])
+          and r_s2 is not None and r_s2.returncode == 1, (r_s.stderr[-200:], r_s2 and r_s2.returncode))
+    r_b, out_b, _ = build("j_static_proto", jm, [jp["ja"], jp["jb"]])
+    both = r_b.stdout + r_b.stderr
+    r_b2 = run([VM, "-m", "30000000", rel(out_b)]) if r_b.returncode == 0 else None
+    still_broken = ("FUNC g 0 static" not in funcs(jp["ja"]) or r_b.returncode != 0
+                    or r_b2 is None or r_b2.returncode != 1)
+    xfail("J static 原型后的无 static 定义应继承内部链接：导出带 static、与同名外部函数同链成功、VM exit 1",
+          still_broken, "导出 %s；链接 rc=%s；%s" % (funcs(jp["ja"]), r_b.returncode, both.strip()[-160:]))
+    print("TRVO 跨单元链接：%d PASS / %d FAIL%s" % (ok, bad, "（另 %d 条 XFAIL：已知缺口在册）" % n_xfail if n_xfail else ""))
     return 0 if bad == 0 else 1
 
 
