@@ -83,6 +83,12 @@ PROBES = [
      "int main(void){ int s=(int){7}; int t[2]={{3},{4}};\n"
      "  struct P p=(struct P){(int){1}+1,{2}}; int *q=&(int){5}; *q+=1;\n"
      "  return s + t[0] + t[1] + p.x + p.y + *q; }", 24),
+    ("braces_addr",
+     # 花括号里的取地址（2026-12-05）：collect_decls 此前不扫初始化列表 / 复合字面量，
+     # 局部变量留在寄存器 → address of register-allocated local。5 + 2 = 7。
+     "struct S{int *p; int n;};\n"
+     "int main(void){ int g=5; int *q[2]={&g,0}; struct S s=(struct S){&g,2};\n"
+     "  return *q[0] + s.n; }", 7),
 ]
 
 PINC = ["-I", "cpp/c/port"]        # 电池用例的 #include <stdarg.h>

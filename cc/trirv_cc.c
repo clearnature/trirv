@@ -7472,6 +7472,10 @@ static void collect_decls(Node*n,int scope){
     case N_POSTINC: collect_decls(n->e,scope); break;
     case N_DEREF: collect_decls(n->e,scope); break;
     case N_CAST: collect_decls(n->e,scope); break;   /* *(int*)&x：取址藏在 cast 里，漏扫则 x 留寄存器 → 取址 UNSUPPORTED */
+    /* 花括号里同样可能取址/调用：初始化列表 { &x }、复合字面量 (T){…}。此前落 default
+       不扫 → x 留在寄存器 → "address of register-allocated local"（2026-12-05）。 */
+    case N_COMPOUND: collect_decls(n->e,scope); break;
+    case N_INITLIST: for(int i=0;i<n->lx->nitems;i++) collect_decls(n->lx->items[i],scope); break;
     case N_INDEX: collect_decls(n->l,scope); collect_decls(n->r,scope); break;
     case N_MEMBER: collect_decls(n->l,scope); break;
     case N_SIZEOF: if(n->e) collect_decls(n->e,scope); break;
