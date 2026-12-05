@@ -58,6 +58,12 @@ check("批量/统计行存在", len(m_ok), 1)
 ok_n = int(m_ok[0].split(":")[1].split("SKIP")[0].strip())
 check("批量/编译成功数>=40", ok_n >= 40, True)
 check("批量/编译失败数=0", "FAIL: 0" in r.stdout, True)
+# TRV-TEMP-FLOAT-GUARD：浮点接口单元（ecvt/fcvt/gcvt 的 double 形参 = TF45 raw 载体）在 trirv_cc 列
+# 经 long long 载体副本编译（tests/_bootstrap.float_transport_copy）。这层改写必须显式在册——恰好是
+# 这三个单元：多一个（新的浮点接口单元悄悄出现）或少一个（有人动了源文件）都要人来看。
+carrier = [l.split()[1].rstrip(':') for l in r.stdout.splitlines() if l.startswith("  ≈ ")]
+check("批量/浮点载体单元恰好 = stdlib/ecvt|fcvt|gcvt", sorted(carrier),
+      sorted(["stdlib/ecvt.c", "stdlib/fcvt.c", "stdlib/gcvt.c"]))
 
 # ================ 2. 新覆盖函数功能断言 ================
 TEST_SRC = """

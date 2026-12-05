@@ -47,8 +47,8 @@
 | `long` | **9** | 9 | 同上 |
 | `long long` | **9** | 9 | 同上 |
 | 指针 | **9** | 9 | 45-trit 地址 |
-| `float`/`double` | **9** | 9（**无浮点后端**：运算按 45-trit 整数进行，`(double)1/2` 得 0；浮点字面量解析期报错） | tri-tcc = TF45 |
-| `long double` | **9** | 9（≡ `double`，同样无浮点后端） | |
+| `float`/`double` | **9** | 9（**无浮点后端**；2026-12-06 起独立的 `float`/`double`——声明、形参、返回类型、强转——与浮点字面量都在解析期**响亮报错**（`TRV-TEMP-FLOAT-GUARD`，TF45 排期 M3 之后接入）；此前不带字面量的程序静默按 45-trit 整数算，`(double)1/2` 得 0） | tri-tcc = TF45 |
+| `long double` | **9** | 9（≡ `double`，同样解析期报错；`long double _Complex` 拼写已与 `_Complex long double` 等价） | |
 | `_BitInt(N)` | N≤64：**9**；N>64 拒绝 | N≤64：**9**；N>64 拒绝 | 二进制语义：tri-tcc 存 `_BinInt` 运行库；trirv_cc 对象存原始位型（0..2^N−1），载入还原符号 |
 | `__int128` | 拒绝（`__int128` undeclared） | 非 guest 类型 | 编译器实现内部仅 host 使用 |
 
@@ -85,7 +85,7 @@
 | 缺失 `#include` | 报错 | **硬报错** `file:line: fatal error`（2026-12-04） | `trirv_cc_include.py` 14 项 |
 | `volatile` | 支持 | **支持**（Type ADT quals，访存不合并） | `trirv_cc_honest_reject.py` |
 | `#pragma pack` / `packed` | `packed` 属性待补拒绝 | **拒绝** | 二进制布局语义；tri-tcc 侧改动需重跑固定点链 |
-| 浮点字面量 `0.5`/`1e-3` | 支持 | **未支持**（解析期诚实拒绝；2026-12-05 起消息指明「无浮点后端」） | C++ 前端浮点透传的前置条件 |
+| 浮点字面量 `0.5`/`1e-3` | 支持 | **未支持**（解析期诚实拒绝；2026-12-05 起消息指明「无浮点后端」；2026-12-06 起补齐 `1.` / `1f` 两个形态，并与独立浮点类型共用统一诊断，`trirv_cc_float_guard.py` 67 项） | C++ 前端浮点透传的前置条件 |
 | C11 `_Generic`/`_Alignas`/`_Alignof`/`union`/匿名成员/柔性数组/指定初始化/复合字面量/`typeof` | 支持 | **支持**（2026-12-05；`tests/trirv_c11_c23_cc.py`） | `_Alignas` 非 static 局部拒绝 |
 | C23 `auto`/`constexpr`/`[[attribute]]`/`thread_local`/`nullptr`/`bool`/`0b`/`'`/`#elifdef`/`__VA_OPT__`/`__has_include` 族 | 支持 | **支持**（2026-12-05） | 浮点字面量是主线唯一 XFAIL |
 | pp `#error` / 未知指令 / `#include_next` | 报错 | **报错**（2026-12-05；此前**静默忽略**） | `#error` 生效、`#elifdef` 不再落到 `#else` |

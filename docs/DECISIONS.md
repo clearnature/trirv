@@ -614,3 +614,73 @@ hint 缓存强化为对应任务）。
   `_build_cache.unity_deps` 跟进仓库自带的尖括号 include，内容寻址缓存随头文件失效。Arena 单测 53 → 55。
 - **实测（落地树）**：差分 22/22；锁 142/142；Arena 16/0（55 项）；Type ADT 16/0；L3 oracle 23/23 +
   电池 25/25 + 25/25 + 固定点；自举堆峰值 30,886,470 / 50,266,112 = 61.4%（头文件多 0.37 个百分点）。
+
+### ADR-45 v2 步骤 3：trirv_cc 目标语言侧临时浮点拦截扩面（2026-12-06 落地）
+
+- **性质**：目标语言的**临时缺口**拦截，不是能力口径——TF45 排在 M3 之后接入 trirv_cc，接通后走 ADR 修订
+  一次性拆除（`grep -n TRV-TEMP-FLOAT-GUARD cc/trirv_cc.c` 即得定义与全部调用点；门禁
+  `tests/trirv_cc_float_guard.py` 随之删除）。与 H 锁是两回事：H 锁管编译器自己的源码（`cc/`），本条管
+  被编译的程序。H 锁保留——它跑在快集里、报真实文件与行号，不必等到 L3。
+- **改动前实测**（`abc0c5b` 树的 trirv_cc）：浮点字面量已被拦，但不带字面量的浮点程序全部编得过，并在 VM
+  里静默按 9-tryte 整数算——`double a = 1, b = 2; a / b`、`(double)1 / 2` 的 `* 10` 宿主 5、guest 0；
+  声明（局部 / 全局 / static / extern / const / 数组 / 指针 / 多声明符）、形参、返回类型、强转、复合字面量、
+  typedef、结构体与联合体成员、`sizeof(double)`、`_Alignof(double)`、`typeof(double)`、`_Generic` 关联、
+  宏展开、`for` 初始化声明、函数指针等 30 种写法无一声响。另有两处字面量形态漏网：`1f` 报
+  `expect ';' got 'f'`、`1.` 报 `expect ';' got 'return'`。
+- **实现**（`cc/trirv_cc.c`，净增 21 行）：唯一出口 `float_guard`，诊断统一为
+  `L%d: error: floating-point {type|literal} '…' is not supported yet: trirv_cc has no floating-point backend
+  (TRV-TEMP-FLOAT-GUARD; the TF45 backend is scheduled after milestone M3 - see docs/DECISIONS.md ADR-45)`。
+  卡点四处：词法层两处（浮点字面量；补齐 `1.` / `1f`——`1L` 是长整型不拦，十六进制的 `f` 是数字位走不到
+  这里）+ `parse_type` 两处（`long double`；`double` / `float`）。**选在 `parse_type` 的理由**：它是独立
+  浮点类型的唯一入口，声明、形参、返回类型、强转、成员、typedef、`sizeof(类型)`、`_Generic` 关联全经此地，
+  一处设卡零漏网；代价是 `sizeof(double)` 这类本无害的写法也被拒（响亮、一致，登记为设计内）。
+- **豁免**：P5 `_Complex` 分支不动——`_Complex float` / `_Complex double` / `double _Complex` / `float _Complex` /
+  `_Complex long double` 与 `__real__` / `__imag__` 照旧。顺带补齐 `long double _Complex` 拼写：此前落到 `long`
+  的整数分支、把 `_Complex` 留在原地报 `expect ';' got …`，现在与 `_Complex long double` 是同一类型（本目标
+  浮点同宽）。豁免的边界：`double r = __real__ z;` 被拒（独立 double 声明），要用 `int` 接。
+- **验证**：
+  - 门禁 `tests/trirv_cc_float_guard.py`（67 项，约 9 秒，快集）：A 正例 16——整型程序（含词法邻域：后缀 /
+    十六进制 / 二进制 / 八进制 / 数字分隔符）与复数各拼写，编译 + VM 运行；B 负例 43——独立浮点类型 32 种
+    写法 + 字面量 11 种形态，必须编译失败、诊断带标记与拼写、**不产出 `.trv`**；C 宿主对照 2——两例在宿主上
+    exit 5；D 能红自证 6——把类型卡还原成改动前的放行后 30/32 负例被放行、两例重新「编得过 + VM 静默
+    exit 0」；拆掉 `_Complex` 豁免后后缀拼写转红；逐处带标记。
+  - 差分恒等：`tests/` `cpp/` `cc/` 下的 116 个 `.c` 新旧编译器对比，原本编得过的 38 个产物**逐字节相同**；
+    涉浮点的文件只变诊断文本。
+  - 波及面（全量门禁照出后逐项实测，四类）：
+    ① 自举链接单元（`cc/trirv_cc.c`、`trirv_type.c`、Arena、libc、musl、rt）与 guest 头 `cpp/c/port/*.h`
+    无任何独立浮点声明，自举不受影响；② `cc/trirv_guest_math.c` 含浮点字面量，trirv_cc 本来就编不了
+    （tri-tcc 列专用）；③ **guest libc 的浮点接口单元** `libc-musl/musl_tri/{ecvt,fcvt,gcvt}_tri.c` 与
+    `ecvt_mono_tri.c` 按设计由 trirv_cc 编译——musl 原型的 `double value` 形参在本目标上就是 TF45 raw
+    载体，库体是纯整数代码（`strtod_tri.c` 头注释）。拦截后它们被拒，全量门禁照出两处：
+    `trirv_float_libc_e2e.py`（浮点 libc 五函数契约，2512 项 FAIL）与 `libc-musl/batch_musl_compile.py`
+    （musl 单元批量管线，66 个里 3 个 FAIL）；④ `tests/trirv_trvo_e2e.py` 的 T9b（同样链 `ecvt_tri.c`）。
+    **一处判断失误如实记录**：落地前我只扫了 `tests/` `cpp/` `cc/` 下的 `.c`，看到 musl_tri 文件带
+    `double` 就推断「trirv_cc 本来就编不了、只归 tri-tcc 列」，还写进了文档——那是把
+    `trirv_guest_math.c`（有字面量）的情况错套过去，没有逐个验证。
+- **浮点载体单元的处理（trirv_cc 列）**：源文件不动（tri-tcc 列里 `double` 是真类型）。共用助手
+  `tests/_bootstrap.float_transport_copy` / `float_transport_text`：把**代码段**里的 `long double` /
+  `double` / `float` 换成同宽的 `long long`，注释与字符串字面量不动（只在注释里提到 double 的
+  `strtod_tri.c` 不算），副本落在进程草稿目录。拦截落地前的编译器实测：最终程序逐字节相同（`-l` 拼接，
+  ecvt/fcvt/gcvt 调用程序 7587 B；T9b 4175 B）；导出的 `.trvo` 每个被替换形参恰有一行不同
+  （`PARAM 0 value 6 double` → `PARAM 0 value 9 long long`），代码行全同。接入三处：批量管线（载体单元
+  单独列出，`≈` 行）、浮点 libc 契约套件（它生成的调用程序本来就按 `int raw` 看待这个接口）、T9b。
+  护栏：musl wide 套件新增「浮点载体单元恰好 = stdlib/ecvt|fcvt|gcvt」——多一个少一个都要人来看；
+  T9b 的四次编译 rc 入检（此前任一编译失败都只是**静默少跑**检查）。TRVO e2e 30 → 35（入册标签原写
+  「25 项」已更正）。
+- **取舍（已报用户，待定）**：按「独立的 `double` 形参一律拒绝」的口径，trirv_cc 在 TF45 接入前不能再
+  原样编译 guest libc 的浮点接口单元，只能靠载体副本绕行。若希望「只搬运、不算术」的载体用法继续
+  可编，替代设计是把拦截改成语义层检查（对浮点操作数做算术 / 比较才报错）——那偏离「解析期统一报错」
+  的决策，未经拍板不实施。
+- 顺带更正 `libc-musl/preprocess_musl.py` 里过时的 SKIP 理由（原文「DECISIONED: no FP on TriRV」，
+  ADR-38 已判为过时规则）：守卫保留，理由改为「trirv_cc 在 TF45 接入前无浮点后端」。
+- **残留（如实登记）**：P5 豁免内，`_Complex` 的成员参与运算仍是整数语义（`__real__ z / 2`：宿主 0.5、
+  guest 0；带字面量的写法已被拦），随 TF45 接入一并解决。
+- **门禁落地**：新增 `trirv_cc_float_guard.py`（套件 175 → 176）；锁套件 H 节的依据文字改写（142 项不变）；
+  musl wide 7 → 8（载体单元登记）；浮点 libc 契约 4928 项不变；`docs/FEATURE-WIDTH-SUPPORT.md` 里
+  「`(double)1/2` 得 0」的旧行为已改写。
+- **实测（落地树）**：浮点拦截门禁 67/67；差分恒等 38/38；P5 `_Complex` 10/10；复合左值 27/27；C11/C23
+  共享语料 trirv_cc 列 39 PASS / 0 FAIL / 1 XFAIL（不变）；锁 142/142；浮点 libc 契约 4928 PASS / 0 FAIL
+  （不变）；musl 批量管线 OK 65 / SKIP 1 / FAIL 0；TRVO e2e 35/35；L3 oracle 23 + 电池 25/25 + 25/25 +
+  固定点；自举堆峰值 30,918,861 / 50,266,112 = 61.5%（+0.06 个百分点）；**全量 176 套 176 PASS**
+  （337.2 s，`--jobs 4`，热缓存；同一编译器源码的上一轮冷缓存 531.8 s 是 174 PASS / 2 FAIL——就是上面
+  载体副本接入前转红的那两套）。以上均为 trirv_cc 主线列的数字。

@@ -206,9 +206,10 @@
   报错；但不带字面量的 `float` / `double` 变量与强制转换（`double a = 1, b = 2; a / b`、`(double)1 / 2`）
   在宿主 `-std=c23` 与 guest 自举下都编得过，在 VM 里静默按 9-tryte 整数算术执行（`a / b * 10`：宿主 5、
   guest 0）。它是 TF45 接通前拦截这类静默错编进入编译器源码的唯一机械屏障。**解除条件**：M3 之后 `TF45`
-  接入 trirv_cc 并通过 tri-tcc / VM 浮点对拍，走 ADR 修订删锁。目标语言侧的临时拦截同期扩面到独立的
-  `float` / `double` / `long double` 声明与强制转换（保留 P5 `_Complex` 豁免，标记
-  `TRV-TEMP-FLOAT-GUARD`），排在 M2-2 之前（`<stdckdint.h>` 步骤已于 2026-12-06 完成）。
+  接入 trirv_cc 并通过 tri-tcc / VM 浮点对拍，走 ADR 修订删锁。目标语言侧的临时拦截已于 2026-12-06 扩面
+  落地（ADR-45 v2 步骤 3：独立的 `float` / `double` / `long double` 与浮点字面量在 `parse_type` / 词法层
+  统一报错，保留 P5 `_Complex` 豁免，标记 `TRV-TEMP-FLOAT-GUARD`；门禁 `tests/trirv_cc_float_guard.py`
+  67 项），排在 M2-2 之前（`<stdckdint.h>` 步骤已于同日完成）。
 * **tri-tcc 双轨**：tri-tcc 本体冻结（ADR-17）。共享头（`cc/trirv_arena.h`、`cc/trirv_type.h`、
   `tests/corpus/trirv_type_whitebox.c`）带垫片：`__STDC_VERSION__ < 202311L` 时补 `bool _Bool` / `true 1` /
   `false 0` / `nullptr ((void *)0)`（全套 `#ifndef`）。**实测更正**：tri-tcc 默认模式报 `199901L`，但原生
@@ -432,7 +433,7 @@ trirv_cc 目标语言缺口——宏调用的实参不能跨行（诚实失败�
 | **M2-1** `Node` 低频字段外移 | 审计 42 个字段，把只属于声明 / 函数定义 / 初始化列表 / 调用的低频字段拆进按需分配的辅助结构（`NodeDeclExt` / `NodeFuncExt` / `NodeInitExt` / `NodeCallExt`），主 `Node` 只留类型化指针（约 25 字）；辅助结构从全文件持久 Arena 取；用 `_Static_assert` 锁主结构与辅助结构的相对大小（遵守规则 F） | 实现标准锁 + 宿主严格编译 + ASan/UBSan；**先 L3 固定点、再堆三探针**（目标 < 65%）；再全量门禁 |
 | **M2-2** `CompileCtx` 与错误恢复 | 显式上下文持有持久 Arena、函数级临时 Arena、符号表、`TypeCtx*`、诊断环缓冲；约 82 个文件级可变 `static` 分批迁入；毒化节点（`kTypeError` / `kExprError`）与错误计数上限替代 137 处 `exit(1)`；修掉「宏体内 `#参数` 静默丢弃」 | 「单次编译多错误恢复」与「宏 `#` 诊断」回归测试；L3 恒等 |
 | **M2-3** AST 全类型化 | 表达式与声明 `Node` 挂唯一权威 `Type*`（`TypeCtx` 驻留）；隐式算术转换与类型标注在语义阶段完成；清零 60 处字符串分派与字符串↔`Type` 往返桥接，改 `TypeKind` 分发与 `type_same`；**`DataLayout` 分离并入此步**（`TypeCtx` 持有布局描述，尺寸在构造时查它，约 40 行，随 AST 绑定 `Type*` 一并消除布局双轨）；严守位运算锁 | 三列全绿；L3 恒等 |
-| **M2-4** 目标语言加固与整体验收 | 堆余量充足的前提下补 `enum E : T`（只做语法与类型检查，不改结构体 9-tryte 槽位 ABI），补三列差分；`<stdckdint.h>` 已在 ADR-45 v2 步骤 2 完成放行与自用 | M2 总闸门：全量门禁全绿；L3 `stage2 ≡ stage1`；实现标准锁 142/142（v2 + 步骤 2）；自举堆峰值 **< 65%** |
+| **M2-4** 目标语言加固与整体验收 | 堆余量充足的前提下补 `enum E : T`（只做语法与类型检查，不改结构体 9-tryte 槽位 ABI），补三列差分；`<stdckdint.h>` 已在 ADR-45 v2 步骤 2 完成放行与自用；目标语言侧临时浮点拦截已在步骤 3 扩面（`trirv_cc_float_guard.py`） | M2 总闸门：全量门禁全绿；L3 `stage2 ≡ stage1`；实现标准锁 142/142（v2 + 步骤 2）；自举堆峰值 **< 65%** |
 
 **M2-1 进度（2026-12-05，已交付）**——闸门全部通过，实测如下：
 
@@ -552,12 +553,40 @@ trirv_cc 目标语言缺口——宏调用的实参不能跨行（诚实失败�
     超过 797,161 tryte 报 `JAL 超 imm13`（响亮失败）。
   * 最终树：全量 **175/175**（547.2 s，--jobs 4）；差分 22/22；锁 142/142；L3 固定点；自举堆峰值
     **30,886,470 / 50,266,112 = 61.4%**。
+* **ADR-45 v2 步骤 3（2026-12-06）：trirv_cc 目标语言侧临时浮点拦截扩面**（详见 `docs/DECISIONS.md`
+  「ADR-45 v2 步骤 3」）：
+  * 唯一出口 `float_guard`（`cc/trirv_cc.c`），卡点四处：词法层两处（浮点字面量，补齐 `1.` / `1f` 两个此前
+    报 `expect ';' got …` 的形态）+ `parse_type` 两处（`long double`；`double` / `float`）。诊断统一带
+    `TRV-TEMP-FLOAT-GUARD` 与 TF45 排期；TF45 接通后 grep 标记一次性拆除。
+  * 选在 `parse_type`：它是独立浮点类型的唯一入口——声明、形参、返回类型、强转、复合字面量、成员、typedef、
+    `sizeof(类型)`、`typeof(类型)`、`_Generic` 关联全经此地，一处设卡零漏网；代价是 `sizeof(double)` 这类
+    无害写法也被拒（响亮、一致）。豁免：P5 `_Complex` 分支不动；顺带补齐 `long double _Complex` 拼写。
+  * 新门禁 `tests/trirv_cc_float_guard.py`（67 项，约 9 秒）：正例 16 / 负例 43（必须编译失败、诊断带标记与
+    拼写、不产出 `.trv`）/ 宿主对照 2 / 能红自证 6。差分恒等：`tests/` `cpp/` `cc/` 下 116 个 `.c` 新旧
+    编译器对比，原本编得过的 38 个产物逐字节相同。
+  * 波及面（全量门禁照出后逐项实测）：自举链接单元与 guest 头无独立浮点声明；`cc/trirv_guest_math.c`
+    含浮点字面量、trirv_cc 本来就编不了；**guest libc 的浮点接口单元** `musl_tri/{ecvt,fcvt,gcvt}_tri.c` /
+    `ecvt_mono_tri.c` 按设计由 trirv_cc 编译（`double value` 形参 = TF45 raw 载体，库体是纯整数代码），
+    拦截后被拒——`trirv_float_libc_e2e.py`（2512 项）与 musl 批量管线（66 个里 3 个）两处转红。
+    **判断失误如实记录**：落地前我只扫了 `tests/` `cpp/` `cc/`，看到 musl_tri 文件带 `double` 就推断
+    「trirv_cc 本来就编不了、只归 tri-tcc 列」并写进文档，没有逐个验证。
+  * 载体副本：共用助手 `tests/_bootstrap.float_transport_copy`（代码段里的 `long double` / `double` /
+    `float` → `long long`，注释与字符串不动；源文件不动，tri-tcc 列里 `double` 是真类型）。拦截落地前的
+    编译器实测：最终程序逐字节相同（7587 B；T9b 4175 B），`.trvo` 只差 `PARAM` 类型串一行。接入批量管线
+    （载体单元 `≈` 行单独列出）、浮点 libc 契约套件、T9b；musl wide 套件登记「载体单元恰好这三个」。
+    套件 175 → 176；TRVO e2e 30 → 35；musl wide 7 → 8。
+  * 取舍（已报用户，待定）：按「独立的 `double` 形参一律拒绝」，trirv_cc 在 TF45 接入前不能再原样编译
+    guest libc 的浮点接口单元；替代设计（语义层检查：对浮点操作数做算术 / 比较才报错）偏离决策，未实施。
+  * 最终树：全量 **176/176**（337.2 s，热缓存，`--jobs 4`；同一编译器源码的上一轮冷缓存 531.8 s 是
+    174/176，缺的就是载体副本接入前转红的那两套）；浮点拦截门禁 67/67；锁 142/142；L3 固定点；
+    自举堆峰值 **30,918,861 / 50,266,112 = 61.5%**。
 * **仍开放（诚实登记）**：不完整类型的复合字面量 `(int[]){…}` 被拒；限定符不追踪（`const` 在
   `parse_type` 里丢弃——`_Generic` 关联类型带限定符已诚实拒绝，控制表达式带限定符同样不可靠；
   `typeof` 不带限定符）；括号里的逗号运算符 `(a, b)` 不支持；宏体的 `#参数` 字符串化与 `##` 粘接
   不支持（编译失败，诊断是内部转储）；`static` 原型的内部链接不传播到后继定义（`f` 被当外部导出，
-  与另一 TU 的同名外部函数同链报 `duplicate function`）；浮点字面量解析期拦截，但不带字面量的 `double`
-  运算仍静默按整数算（ADR-45 v2 步骤 3 扩面）。
+  与另一 TU 的同名外部函数同链报 `duplicate function`）；**P5 豁免内的残留**——`_Complex` 的成员参与
+  运算仍是整数语义（`__real__ z / 2`：宿主 0.5、guest 0；带字面量的写法已被拦），随 TF45 接入一并解决；
+  不合法的初始化 `int *q = (int){7};`（标量复合字面量不能初始化指针）缺诊断、照收得 0（归 M2-2 错误恢复）。
 
 **M2 的工程约束（ADR-46）**：Arena 接 `TypeCtx` 的堆净增（76.0% → 78.4%）已被接受并记入约束——
 Arena 负责**内存生命周期所有权与 UAF 防护**，不负责压低 `brk` 峰值；后续引入 `CompileCtx` 与双池

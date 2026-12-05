@@ -1087,6 +1087,23 @@ static char*str_intern(const char*s,int len){
       STAB[i]=d; STABN++; return d; }
 }
 
+/* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3
+ * 目标语言侧的临时浮点拦截——全部拦截点的唯一出口（词法层的浮点字面量两处 + parse_type 的独立
+ * 浮点类型两处；grep 本标记即得全部调用点）。
+ * trirv_cc 还没有浮点后端：double / float 目前退化成 9-tryte 整数。2026-12-05 起词法层已拒绝浮点
+ * 字面量，但不带字面量的程序仍然静默算错——`double a = 1, b = 2; a / b` 宿主 0.5、guest 0，
+ * `(double)1 / 2` 同理。这是**目标语言的临时缺口**，不是能力口径：TF45（VM 硬件 F 扩展，独立浮点
+ * 寄存器堆）排在里程碑 M3 之后接入 trirv_cc；接通并通过 tri-tcc / VM 浮点对拍后，走 ADR-45 修订
+ * 一次性拆除本函数与全部调用点。
+ * 豁免：P5 `_Complex float` / `_Complex double`（含 long double 拼写）落 pair 结构体，不经过这里。 */
+static void float_guard(int line, const char *kind, const char *name, int namelen){
+    if(namelen<0) namelen=(int)strlen(name);
+    fprintf(stderr,"L%d: error: floating-point %s '%.*s' is not supported yet: trirv_cc has no"
+            " floating-point backend (TRV-TEMP-FLOAT-GUARD; the TF45 backend is scheduled after"
+            " milestone M3 - see docs/DECISIONS.md ADR-45)\n",line,kind,namelen,name);
+    exit(1);
+}
+
 static void lex(const char*src){
     const char*p=src; LEXLINE=1;
     while(*p){
@@ -1168,27 +1185,27 @@ static void lex(const char*src){
 #endif
                 end++;
             }
-            /* 浮点字面量（2026-12-05）：词法层识别并诚实拒绝。trirv_cc **没有 F 后端**——
-             * double/float 目前退化为 9-tryte 整数（P5 复数即建立在该模型上），VM 的
-             * F 扩展（FADD/FLW/FCVT…，独立浮点寄存器堆）只有 tri-tcc 第二列在用。
-             * 此前 `1.5` 被切成 `1 . 5`、`1e5` 被切成 `1 e5`，报的是莫名其妙的
-             * parse 错误；这里给出指明出路的诊断。十进制小数/指数、十六进制浮点均覆盖。 */
+            /* 浮点字面量：词法层识别，经 float_guard 统一拒绝（TRV-TEMP-FLOAT-GUARD）。
+             * trirv_cc **没有 F 后端**——VM 的 F 扩展（FADD/FLW/FCVT…）目前只有 tri-tcc 第二列在用。
+             * 此前 `1.5` 被切成 `1 . 5`、`1e5` 被切成 `1 e5`，报的是莫名其妙的 parse 错误。
+             * 2026-12-05 首版只认「点后带数字」与指数两种形态，`1.` 报 expect ';' got 'return'、
+             * `1f` 报 expect ';' got 'f'——响亮失败但不知所云；2026-12-06 补齐这两种形态。
+             * 十进制小数 / 指数 / f 后缀、十六进制浮点均覆盖。`1L` 是长整型字面量，不拦。 */
             {   const char*f=end; int isflt=0;
-                if(*f=='.'){ const char*g=f+1; while(*g>='0'&&*g<='9')g++; if(g>f+1) isflt=1; f=g; }
+                /* `1.`：点后没有数字也是浮点字面量（点后再跟 `.` 的不算，如 GNU case 区间 `1 ... 5`） */
+                if(*f=='.'){ const char*g=f+1; while(*g>='0'&&*g<='9')g++; if(g>f+1||f[1]!='.') isflt=1; f=g; }
                 if((base==10&&(*f=='e'||*f=='E'))||(base==16&&(*f=='p'||*f=='P'))){
                     const char*g=f+1; if(*g=='+'||*g=='-')g++; if(*g>='0'&&*g<='9') isflt=1;
                 }
+                /* `1f` / `1F`：只有 f/F 后缀、无小数点与指数。十六进制的 f 是数字位，扫描已吃掉。 */
+                if(!isflt&&base!=16&&(*f=='f'||*f=='F')&&!isidc((unsigned char)f[1])) isflt=1;
                 if(isflt){
                     const char*g=end;                 /* 小数部分、指数、后缀 f/F/l/L */
                     if(*g=='.'){ g++; while((*g>='0'&&*g<='9')||(*g=='\''&&g[1]>='0'&&g[1]<='9'))g++; }
                     if(*g=='e'||*g=='E'||*g=='p'||*g=='P'){ g++; if(*g=='+'||*g=='-')g++;
                         while((*g>='0'&&*g<='9')||(*g=='\''&&g[1]>='0'&&g[1]<='9'))g++; }
                     if(*g=='f'||*g=='F'||*g=='l'||*g=='L') g++;
-                    fprintf(stderr,"L%d: error: floating-point literal '%.*s' is not supported:"
-                            " trirv_cc has no floating-point backend yet (TF45 arithmetic is"
-                            " implemented in tri-tcc; see docs/FEATURE-WIDTH-SUPPORT.md)\n",
-                            LEXLINE,(int)(g-num_start),num_start);
-                    exit(1);
+                    float_guard(LEXLINE,"literal",num_start,(int)(g-num_start));   /* TRV-TEMP-FLOAT-GUARD */
                 }
             }
             /* C 整型后缀 U/L/LL（宿主源码与自举互编都要）。2026-12-05：后缀串记入
@@ -1265,15 +1282,11 @@ static void lex(const char*src){
             exit(1);
         }
         if(*p=='.'&&p[1]>='0'&&p[1]<='9'){
-            /* 无整数部分的浮点字面量（.5 / .5e3）：同上，诚实拒绝 */
+            /* 无整数部分的浮点字面量（.5 / .5e3）：经 float_guard 统一拒绝（TRV-TEMP-FLOAT-GUARD） */
             const char*g=p+1; while(*g>='0'&&*g<='9')g++;
             if(*g=='e'||*g=='E'){ g++; if(*g=='+'||*g=='-')g++; while(*g>='0'&&*g<='9')g++; }
             if(*g=='f'||*g=='F'||*g=='l'||*g=='L') g++;
-            fprintf(stderr,"L%d: error: floating-point literal '%.*s' is not supported:"
-                    " trirv_cc has no floating-point backend yet (TF45 arithmetic is"
-                    " implemented in tri-tcc; see docs/FEATURE-WIDTH-SUPPORT.md)\n",
-                    LEXLINE,(int)(g-p),p);
-            exit(1);
+            float_guard(LEXLINE,"literal",p,(int)(g-p));
         }
         /* 多字符运算符 */
         static const char*ops[]={"...","<<=",">>=","==","!=","<=",">=","&&","||","<<",">>","++","--","->",
@@ -1881,7 +1894,13 @@ static char* parse_type(void){
         accept("int");
         snprintf(base,sizeof(base),"short");
     } else if(accept("long")){
-        if(accept("double")) snprintf(base,sizeof(base),"double");   /* 本目标浮点同宽（TF45） */
+        if(at("double")){
+            int dl=cur()->line; take();
+            /* P5 豁免：long double _Complex 与 _Complex long double 是同一类型（本目标浮点同宽）。
+             * 此前这个拼写落到下面的 else、把 `_Complex` 留在原地，报的是 expect ';' got …。 */
+            if(accept("_Complex")) snprintf(base,sizeof(base),"struct __trv_complex");
+            else float_guard(dl,"type","long double",-1);            /* TRV-TEMP-FLOAT-GUARD */
+        }
         else { int nl=0; while(accept("long")) nl++; accept("int");
                snprintf(base,sizeof(base),nl==0?"long":"long long"); }
     } else if(accept("_BitInt")){
@@ -1906,9 +1925,11 @@ static char* parse_type(void){
         accept("long"); accept("double"); accept("float");
         snprintf(base,sizeof(base),"struct __trv_complex");
     } else if(at("double")||at("float")){
-        const char*kw=cur()->s; take();
+        /* 独立的 double / float（变量、形参、返回类型、强转、成员、typedef、sizeof(类型)…都经这里）：
+         * TRV-TEMP-FLOAT-GUARD。后面紧跟 _Complex 的是 P5 豁免，落 pair 结构体。 */
+        const char*kw=cur()->s; int kwl=cur()->line; take();
         if(accept("_Complex")) snprintf(base,sizeof(base),"struct __trv_complex");
-        else snprintf(base,sizeof(base),"%s",kw);
+        else float_guard(kwl,"type",kw,-1);                          /* TRV-TEMP-FLOAT-GUARD */
     } else if(accept("bool")||accept("_Bool")){
         /* _Bool / bool（C99/C23）：1-tryte 对象（与 tri-tcc 同 ABI：sizeof 1、数组步长 1），
            存取即归一——赋值/初始化/传参/返回/转换一律落 0/1（见 store_mem 的 _Bool 分支、

@@ -363,16 +363,26 @@ else:
 # → 类型变垃圾字节（int*）→ ty_bytes 塌成 9 → 数组全局互相重叠 →
 # ec_core 的 SD_E 常量被 g_ec_buf 初始化循环踩踏 → 直链自旋（拼接式无导入
 # 路径故幸存）。修复后契约：直链 == 拼接式（双 VM 轨迹级一致）。
+# 载体（2026-12-06，ADR-45 配套：目标语言侧临时浮点拦截扩面，TRV-TEMP-FLOAT-GUARD）：ecvt_tri.c 的
+# `double value` 形参与 main 里的同名声明自步骤 3 起被 trirv_cc 在解析期拒绝。本段被测的是 TRVO 跨单元
+# 链接、不是浮点语义；trirv_cc 此前把 double 当 9-tryte 整数编，形参换成同宽的 long long 后最终程序逐字节
+# 不变（改动前后的编译器各实测 4175 B）。故经 _bootstrap.float_transport_text 在内存里做这一处替换，
+# 原文件不动（它由 tri-tcc 列按真 double 编）。每次编译的 rc 都入检——编译失败不再静默跳过整段
+# （此前 rc_u1 / rc_u2 / rc_d / rc_c 任一非零都只是少跑几条检查，汇总行里看不出来）。
 EC_CORE = os.path.join(ROOT, "libc-musl", "musl_tri", "ec_core_tri.c")
 ECVT = os.path.join(ROOT, "libc-musl", "musl_tri", "ecvt_tri.c")
 if os.path.exists(EC_CORE) and os.path.exists(ECVT):
+    ecvt_text, ecvt_nsub = _bootstrap.float_transport_text(open(ECVT).read())
+    check("T9b/ecvt 载体替换恰好 1 处（double 形参）", ecvt_nsub, 1)
     u1 = tempfile.mktemp(suffix=".trvo")
     u2 = tempfile.mktemp(suffix=".trvo")
     rc_u1, _ = compile_any(u1, main_src=open(EC_CORE).read())
-    rc_u2, _ = compile_any(u2, main_src=open(ECVT).read())
+    check("T9b/ec_core 编成 TRVO", rc_u1, 0)
+    rc_u2, _ = compile_any(u2, main_src=ecvt_text)
+    check("T9b/ecvt（double→long long 载体）编成 TRVO", rc_u2, 0)
     if rc_u1 == 0 and rc_u2 == 0:
         main_src = (
-            "extern char *ecvt(double value, int n, int *decpt, int *sign);\n"
+            "extern char *ecvt(long long value, int n, int *decpt, int *sign);\n"
             "int main(){\n"
             "  char buf[64]; int decpt; int sign; char *s;\n"
             "  s = ecvt(492400275253316431169, 4, &decpt, &sign);\n"
@@ -381,9 +391,11 @@ if os.path.exists(EC_CORE) and os.path.exists(ECVT):
         )
         trv_direct = tempfile.mktemp(suffix=".trv")
         rc_d, _ = compile_any(trv_direct, main_src=main_src, libs=[u1, u2])
-        cat_src = open(EC_CORE).read() + "\n" + open(ECVT).read() + "\n" + main_src
+        check("T9b/直链编译", rc_d, 0)
+        cat_src = open(EC_CORE).read() + "\n" + ecvt_text + "\n" + main_src
         trv_cat = tempfile.mktemp(suffix=".trv")
         rc_c, _ = compile_any(trv_cat, main_src=cat_src)
+        check("T9b/拼接编译", rc_c, 0)
         if rc_d == 0 and rc_c == 0:
             pD, mD = load_trv(trv_direct)
             pC, mC = load_trv(trv_cat)
