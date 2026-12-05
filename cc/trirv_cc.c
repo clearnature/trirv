@@ -4316,6 +4316,28 @@ static char** PROTOS; static int NPROT, CAPPROT;   /* 原型名登记（2026-11-
 static int *PROTNP;                        /* 原型形参数（-1 = `()` 无原型信息，2026-12-04） */
 static char** PROTRETS; static int *PROTVAR; static int CAPPRET;  /* 0.1.16：原型返回类型/变参——
     per-file 编译与 imported 变参函数调用都要用（旧实现只有定义进 FNRETS） */
+static int *PROTSTATIC;       /* 原型带 static = 内部链接；后继不带存储类说明符的定义继承它（C11 6.2.2p4） */
+
+/* 函数声明/定义处的链接（C11 6.2.2p4/p7；2026-12-06 M2-2/S2）。此前原型表不记 static：`static int g(void);`
+ * 之后的 `int g(void){…}` 被当外部导出，与另一 TU 的同名外部函数同链报假 duplicate function。
+ *  - 原型带 static：登记为内部链接，只增不减（`extern` 原型不改已确定的链接）；若此前有过不带 static
+ *    的原型或定义，是内外链接混用（UB）——照 clang 报错。原型表只收本源码里的原型，TRVO 导入的函数
+ *    不在其中，所以「一个 TU 的外部 g 与另一个 TU 的 static g 并存」的合法写法不受影响。
+ *  - 定义：原型登记过 static 就是内部链接；自带 static 而原型都没带 static，同样报错。 */
+static int fn_defined_external(const char *name){
+    for(int i=0;i<NFN;i++) if(FNS[i]->fx->fbody&&!FNS[i]->fx->is_static&&!strcmp(FNS[i]->s,name)) return 1;
+    return 0;
+}
+static int fn_link_static(const char *name,int fn_static){
+    int seen=0, ps=0;
+    for(int i=0;i<NPROT;i++) if(!strcmp(PROTOS[i],name)){ seen=1; ps=PROTSTATIC[i]; break; }
+    if(ps) return 1;
+    if(fn_static&&(seen||fn_defined_external(name))){
+        fprintf(stderr,"error: static declaration of '%s' follows non-static declaration\n",name);
+        exit(1);
+    }
+    return fn_static;
+}
 
 
 
@@ -5103,7 +5125,7 @@ static void parse_program(void){
                 { Global*fg=global_add(fname,strdup("int*"),0,gi); fg->align=galign; }
                 continue;
             }
-            Node*f=nnew(N_FUNC); f->fx->rettype=ret; f->s=fname; f->fx->is_static=fn_static;
+            Node*f=nnew(N_FUNC); f->fx->rettype=ret; f->s=fname; f->fx->is_static=fn_link_static(fname,fn_static);
             f->fx->ptypes=malloc(sizeof(char*)*32);
             f->fx->params =malloc(sizeof(char*)*32);
             { int ptd=PTYPE_DEPTH;                                 /* 形参进入解析期可见性表 */
@@ -5214,7 +5236,7 @@ static void parse_program(void){
         }
         expect("(");
         int noar = at(")");                  /* `f()`：形参个数未知（C 无原型声明） */
-        Node*f=nnew(N_FUNC); f->fx->rettype=ret; f->s=name; f->fx->is_static=fn_static;
+        Node*f=nnew(N_FUNC); f->fx->rettype=ret; f->s=name; f->fx->is_static=fn_link_static(name,fn_static);
         f->fx->ptypes=malloc(sizeof(char*)*32);
         f->fx->params =malloc(sizeof(char*)*32);
         if(!at(")")){
@@ -5358,12 +5380,21 @@ static void parse_program(void){
                 if(NPROT>=CAPPRET){CAPPRET=CAPPRET?CAPPRET*2:16;
                     PROTRETS=realloc(PROTRETS,sizeof(char*)*CAPPRET);
                     PROTVAR=realloc(PROTVAR,sizeof(int)*CAPPRET);
-                    PROTNP=realloc(PROTNP,sizeof(int)*CAPPRET);}
+                    PROTNP=realloc(PROTNP,sizeof(int)*CAPPRET);
+                    PROTSTATIC=realloc(PROTSTATIC,sizeof(int)*CAPPRET);}
                 PROTOS[NPROT]=strdup(name);
                 PROTRETS[NPROT]=strdup(ret);
                 PROTVAR[NPROT]=f->fx->variadic;
                 PROTNP[NPROT]=noar?-1:f->fx->nparams;
-                NPROT++;
+                PROTSTATIC[NPROT]=0;
+                k2=NPROT; NPROT++;
+            }
+            if(fn_static){                     /* 此前有过非 static 的原型或定义 = 混用链接，报错 */
+                if((seen&&!PROTSTATIC[k2])||fn_defined_external(name)){
+                    fprintf(stderr,"error: static declaration of '%s' follows non-static declaration\n",name);
+                    exit(1);
+                }
+                PROTSTATIC[k2]=1;               /* 只增不减：`extern` 原型不改已确定的链接 */
             }
             continue;                          /* 签名不参与代码生成；供调用的 FNRETS 在统一阶段建表 */
         }
