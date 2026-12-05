@@ -91,15 +91,17 @@ PROBES = [
      "  return *q[0] + s.n; }", 7),
     ("struct_subobj",
      # 结构体类型的成员/元素由表达式初始化（2026-12-05）：trirv_cc 此前把源地址存进第一个成员
-     # （静默错编）。q = 1 2 3、r = 4 5 6、a = {1 2, 1 2}；和 = 6 + 15 + 3 + 2 = 26。
+     # （静默错编）。q = 1 2 3、r = 4 5 6、b = {1 2, 1 2}；和 = (1+2+3) + (4+5+6) + b[0].x + b[1].y = 24（clang 实测）。
      "struct P{int x,y;}; struct Q{struct P p; int z;};\n"
      "struct P mk(int a,int b){ struct P t; t.x=a; t.y=b; return t; }\n"
      "int main(void){ struct P a={1,2}; struct Q q={a,3};\n"
      "  struct Q r=(struct Q){(struct P){4,5},6}; struct P b[2]={a, mk(1,2)};\n"
-     "  return q.p.x+q.p.y+q.z + r.p.x+r.p.y+r.z + b[0].x + b[1].y; }", 26),
+     "  return q.p.x+q.p.y+q.z + r.p.x+r.p.y+r.z + b[0].x + b[1].y; }", 24),
 ]
 
 PINC = ["-I", "cpp/c/port"]        # 电池用例的 #include <stdarg.h>
+# 期望值含三值方言值的探针（1<<3=27 等），宿主二进制上不同值——不进期望值 oracle
+HOST_DIVERGENT = {"static_fold"}
 
 # stage2 = 在 VM 里用 stage1 编译 cc/trirv_cc.c（不是宿主 stage0）。
 # 工作量 ~2e10 步（本机 ~3-10 分钟）；-m 默认 5e7 远远不够。
@@ -257,6 +259,24 @@ def main():
     # 根因是 stdio.h 缺 sprintf + 导入函数不带变参标志，见 trirv_cc_varargs.py）。
     # 每例：guest 产物 ≡ 宿主产物（逐字节）且运行退出码符合预期。
     libargs = [x for lib in libs for x in ("-l", os.path.relpath(lib, ROOT))]
+
+    # 期望值 oracle：探针的 want 曾因算术笔误写错（struct_subobj 写成 26、实为 24），到 guest 电池
+    # 才报出来、看着像自举错编。宿主 gcc 编译运行一遍，非三值专属的探针必须同值。
+    for name, src, want in PROBES:
+        if name in HOST_DIVERGENT:
+            continue
+        psrc = _bootstrap.project_tmp("l3", "oracle_%s.c" % name)
+        os.makedirs(os.path.dirname(psrc), exist_ok=True)
+        with open(psrc, "w") as f:
+            f.write(src + "\n")
+        exe = psrc[:-2]
+        r = run(["gcc", "-std=gnu11", "-w", "-o", exe, psrc], timeout=120)
+        got = run([exe], timeout=60).returncode & 0xFF if r.returncode == 0 else None
+        if got != want:
+            print(f"  FAIL [probe-oracle {name}] 宿主运行 exit={got} want={want}（期望值写错，"
+                  f"或该探针含三值专属值——后者登记进 HOST_DIVERGENT）")
+            return 1
+    print(f"L3 探针期望值 oracle：{len(PROBES) - len(HOST_DIVERGENT)} 例与宿主 gcc 运行一致 PASS")
 
     def battery(stage_trv, tag):
         pok = pbad = 0
