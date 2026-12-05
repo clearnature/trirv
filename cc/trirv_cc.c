@@ -5596,32 +5596,6 @@ static void store_glob(int src,Global*g){
     if(g->adt) store_mem_t(src,SCRATCH,0,g->adt);
     else store_mem(src,SCRATCH,0,g->ty);
 }
-/* 全串替换：old 字面量所有词边界命中处替换为 new；无命中返回 NULL。
- * 用于 TRVO 导入体的字符串符号改名（&__str_k → &__strimp_N）；
- * 标识符字符跟随时不替换，防 xy__str_1 误改（tvo_relabel 同款边界）。 */
-static char*str_replace_all(const char*line,const char*old,const char*new){
-    size_t lo=strlen(old),ln=strlen(new);
-    const char*p=line; int hits=0;
-    while((p=strstr(p,old))){
-        if(p>line&&(isalnum((unsigned char)p[-1])||p[-1]=='_')){p++;continue;}
-        if(isalnum((unsigned char)p[lo])||p[lo]=='_'){p++;continue;}
-        hits++; p+=lo;
-    }
-    if(!hits) return NULL;
-    char*out=malloc(strlen(line)+hits*(ln>lo?ln-lo:lo-ln)+2);
-    char*w=out; const char*q=line;
-    p=line;
-    while((p=strstr(p,old))){
-        if(p>line&&(isalnum((unsigned char)p[-1])||p[-1]=='_')){p++;continue;}
-        if(isalnum((unsigned char)p[lo])||p[lo]=='_'){p++;continue;}
-        size_t skip=p-q;
-        memcpy(w,q,skip); w+=skip;
-        memcpy(w,new,ln); w+=ln;
-        p+=lo; q=p;
-    }
-    strcpy(w,q);
-    return out;
-}
 static int vmt_index_depth(Node*l, LocVar**out, int*depth){
     if(!l) return 0;
     if(l->k==N_VAR){ LocVar*v=findloc(l->s);
@@ -7748,8 +7722,47 @@ static uint32_t asm_line(const char*line,int idx){
  * 函数登记 FNS（fbody=NULL 标记"体已在 TVO_OUT"，gen_func 跳过），
  * 标签计数续接（LBLBASE），全局/字符串地址由既有分配器统一排布。 */
 static char **TVO_OUT; static int NTVO, CAPTVO;
-static int nstr_imp_records;   /* 导入 STR 计数：改名映射 __str_k → __strimp_N */
 static int TVO_SEQ;                        /* 导入单元序号：标签改写 _L<n> -> _X<seq>_<n> */
+/* 导入单元代码行里的 &__str_<k> → &__strimp_<base+k>（2026-12-05 根修）。
+ * k 是该 TRVO 自己的 STR 序号，base 是本单元首条 STR 在合并 STRSEG 里的下标。
+ * 此前的做法是读 STR 记录时去改写「已在 TVO_OUT 里的行」——而 TRVO 的 STR 记录排在
+ * FUNC 之前，本单元的代码行当时还不存在，于是永远错过自己的改名，反被后面导入的、
+ * 恰好有同号 STR 的单元改错；没人改名的落到合并 STRSEG 的前缀（= 首个导入单元的串）。
+ * 生产拓扑（libc + musl + rt）实测：rt 的 strerror/perror/"%s" 的 "(null)" 整体错位一格，
+ * libc 的 OOM 提示变成 rt 的 "(null)"。只认 "&__str_" + 数字 + 非数字边界
+ * （&__str_1 与 &__str_12 不互混；&__strimp_ 第 7 字符是 'i'，不会当成 &__str_）。
+ * 返回新串并释放 line；无引用时原样返回 line。 */
+static char*tvo_str_rename(char *line,int base){
+    size_t cap=strlen(line); int nref=0; size_t i;
+    for(i=0;i+7<=cap;i++)
+        if(line[i]=='&'&&!strncmp(line+i,"&__str_",7)&&line[i+7]>='0'&&line[i+7]<='9') nref++;
+    if(!nref) return line;
+    cap+=16*(size_t)nref+1;
+    char*out=malloc(cap); size_t w=0;
+    for(i=0;line[i];){
+        if(line[i]=='&'&&!strncmp(line+i,"&__str_",7)&&line[i+7]>='0'&&line[i+7]<='9'){
+            int k=atoi(line+i+7);
+            w+=(size_t)snprintf(out+w,cap-w,"&__strimp_%d",k+base);
+            i+=7; while(line[i]>='0'&&line[i]<='9') i++;
+            continue;
+        }
+        out[w++]=line[i++];
+    }
+    out[w]=0; free(line); return out;
+}
+/* 导出端归一：OUT 里的 &__strimp_<j> 写成 &__str_<j>（j 不变——导出的 STR 记录就是整份
+ * STRSEG，j 即本文件的 STR 序号）。导入单元的函数是转发闭包（A5a），其代码在 OUT 里
+ * 是 &__strimp_；不归一的话下游会把它当「已改名」跳过，落到错误地址。 */
+static void tvo_export_line(const char*L,char*buf,size_t cap){
+    size_t w=0;
+    for(;*L&&w+1<cap;){
+        if(L[0]=='&'&&!strncmp(L,"&__strimp_",10)&&w+8<cap){
+            memcpy(buf+w,"&__str_",7); w+=7; L+=10; continue;
+        }
+        buf[w++]=*L++;
+    }
+    buf[w]=0;
+}
 /* 把行内所有 _L<数字> token 改写为 _X<seq>_<数字>（定义与引用同形，全改）。
  * 标签出现在两种位置：行首 "LABEL:" 与跳转目标操作数。数字边界用
  * 非字母数字判定，_L1 与 _L12 不会互混。 */
@@ -7780,7 +7793,7 @@ static void tvo_import(const char*path){
         fprintf(stderr,"link error: %s is not TRVO\n",path); exit(1);
     }
     int tvo_variadic=0;          /* 当前 FUNC 行的变参标志（FUNC name nparams [v]） */
-    nstr_imp_records=0;          /* 0.1.18：每个 TRVO 的 __str_k 从 0 起——跨单元累加会漏改名 */
+    int str_base=NSTR;           /* 本单元首条 STR 在合并 STRSEG 里的下标（tvo_str_rename） */
     /* LBLBASE 死码清理（2026-11-22 A5b）：主流程 LBL=0 重置令导入端续接失效
      * （防冲突实际靠 tvo_relabel 的 _X<seq>_ 改写）。格式字段保留兼容旧文件，
      * 导入端不再累加。 */
@@ -7834,19 +7847,10 @@ static void tvo_import(const char*path){
                 for(int k=0;k<len;k++){
                     unsigned b; sscanf(hex+2*k,"%2x",&b); buf[k]=(char)b;
                 }
-                /* 字符串符号化（2026-11-22 §5.7）：导入单元的第 k 条 STR 对应
-                   其代码里的 &__str_k 引用；合并后 STRSEG 下标 = NSTR（追加序），
-                   新符号名 __strimp_<NSTR>。STRBASE 同步预留，防与主单元字符串
-                   重叠（主 assign_strings 从推进后的 STRBASE 起分配）。 */
-                {   char from[64],to[64];
-                    snprintf(from,sizeof(from),"&__str_%d",nstr_imp_records);
-                    snprintf(to,sizeof(to),"&__strimp_%d",NSTR);
-                    for(int li=0;li<NTVO;li++){
-                        char*nw=str_replace_all(TVO_OUT[li],from,to);
-                        if(nw){ TVO_OUT[li]=nw; }
-                    }
-                    nstr_imp_records++;
-                }
+                /* 字符串符号化（2026-11-22 §5.7）：本单元代码里的 &__str_k 在读到 LINE 记录时
+                   由 tvo_str_rename 改成 &__strimp_<str_base+k>（2026-12-05 根修，见其注释）。
+                   STRBASE 同步预留，防与主单元字符串重叠（主 assign_strings 从推进后的
+                   STRBASE 起分配）。 */
                 GROW(STRSEG,CAPSTR,NSTR,char*); GROW(STRLEN,CAPSTRLEN,NSTR,int);
                 STRSEG[NSTR]=buf; STRLEN[NSTR]=len; NSTR++;
                 IMPORT_STR_BYTES += len;
@@ -7889,7 +7893,7 @@ static void tvo_import(const char*path){
                     char *src_line=strdup(line+5);
                     size_t L=strlen(src_line);
                     while(L&&(src_line[L-1]=='\n'||src_line[L-1]=='\r')) src_line[--L]=0;
-                    GROW(TVO_OUT,CAPTVO,NTVO,char*); TVO_OUT[NTVO++]=tvo_relabel(src_line);
+                    GROW(TVO_OUT,CAPTVO,NTVO,char*); TVO_OUT[NTVO++]=tvo_str_rename(tvo_relabel(src_line),str_base);
                 } else if(!strncmp(line,"ENDFUNC",7)) break;
             }
             FNS=grow(FNS,&CAPFN,NFN,sizeof(Node*)); FNS[NFN++]=f;
@@ -8781,6 +8785,7 @@ int main(int argc,char**argv){
                 fprintf(out,"PARAM %d %s %s\n",p,FNS[i]->params[p],FNS[i]->ptypes[p]);
             /* 该函数的汇编行：OUT 里从 "name:" 之后到下一个顶层标签之前 */
             int in_fn=0;
+            char ebuf[2048];                 /* LINE 记录归一缓冲（见 tvo_export_line） */
             for(int k=0;k<NOUT;k++){
                 const char*L=OUT[k];
                 size_t len=strlen(L);
@@ -8794,7 +8799,7 @@ int main(int argc,char**argv){
                     if(!in_fn) continue;
                     /* 函数体内局部标签：原样 LINE */
                 }
-                if(in_fn) fprintf(out,"LINE %s\n",L);
+                if(in_fn){ tvo_export_line(L,ebuf,sizeof ebuf); fprintf(out,"LINE %s\n",ebuf); }
             }
             fprintf(out,"ENDFUNC\n");
         }
