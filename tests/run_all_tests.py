@@ -31,27 +31,21 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PY = sys.executable or "python3"
 
+from _build_cache import sync_cc_bin  # noqa: E402（脚本目录 = tests/）
+
 
 def _build_binaries():
-    """确保 C 编译器与 C VM 是最新的（源码比二进制新就重建）。"""
+    """确保 C 编译器与 C VM 是最新的（编译器=内容绑定；VM=源码比产物新就重建）。"""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    cc_src = os.path.join(root, "cc", "trirv_cc.c")
-    cc_bin = os.path.join(root, "cc", "bin", "trirv_cc")
     vm_src = os.path.join(root, "vm", "trirv_vm.c")
     vm_bin = os.path.join(root, "vm", "bin", "trirv_vm")
     notes = []
-    if os.path.exists(cc_src) and (not os.path.exists(cc_bin)
-                                   or os.path.getmtime(cc_bin) < os.path.getmtime(cc_src)):
-        for c in ("clang", "gcc", "cc"):
-            r = subprocess.run([c, "-std=gnu11", "-O2", "-o", cc_bin, cc_src, "-lm"],
-                               capture_output=True, text=True)
-            if r.returncode == 0:
-                notes.append(f"重建 trirv_cc（{c}）")
-                break
-        else:
-            print("FATAL: trirv_cc 重建失败——拒绝用旧二进制继续回归"
-                  "（源码改坏+旧二进制残留时全绿是假绿）")
-            sys.exit(1)
+    # trirv_cc：内容绑定（蓝图 §4.3-1）——规范路径产物必须与当前源码的规范构建逐字节一致。
+    # 不再看 mtime：unity 里 #include 的 trirv_type.c/.h 改动不触发、拷来的旧产物 mtime
+    # 可以更新，都是假绿通道；规范构建失败时 build_host_cc 直接硬失败，同样拒绝用旧产物继续回归。
+    act, mode = sync_cc_bin()
+    if act == "synced":
+        notes.append(f"cc/bin/trirv_cc 已绑定当前源码（{mode}；原产物与规范构建不一致，已替换）")
     # trirv_float.h 也是 vm 依赖（审计实证：头文件改后不触发重建→旧二进制假绿）
     vm_hdr = os.path.join(root, "trirv_float.h")
     vm_stale = (not os.path.exists(vm_bin)
@@ -107,34 +101,31 @@ def _build_forced(cc_src, cc_bin, flags):
 def _build_san():
     """ADR-29 门禁：ASan/UBSan 版编译器与 CVM 写到规范路径（套件用绝对路径）。"""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    pairs = (("trirv_cc", os.path.join(root, "cc", "trirv_cc.c"),
-              os.path.join(root, "cc", "bin", "trirv_cc")),
-             ("trirv_vm", os.path.join(root, "vm", "trirv_vm.c"),
-              os.path.join(root, "vm", "bin", "trirv_vm")))
     flags = ["-std=gnu11", "-O1", "-g", "-fsanitize=address,undefined",
              "-fno-omit-frame-pointer"]
     notes = []
-    for tag, s, b in pairs:
-        r = subprocess.run(["clang"] + flags + ["-o", b, s, "-lm"],
-                           capture_output=True, text=True)
-        if r.returncode != 0:
-            # 审计实证：静默退化=门禁假绿——san 版构建失败必须硬失败
-            print(f"FATAL: {tag} ASan/UBSan 构建失败: {r.stderr[-200:]}")
-            sys.exit(1)
-        notes.append(f"{tag} ASan/UBSan 构建✓")
+    # trirv_cc：ASan 规范构建经内容绑定落到规范路径（构建失败由 build_host_cc 硬失败）
+    sync_cc_bin("asan")
+    notes.append("trirv_cc ASan/UBSan 构建✓")
+    r = subprocess.run(["clang"] + flags + ["-I", root, "-o",
+                                            os.path.join(root, "vm", "bin", "trirv_vm"),
+                                            os.path.join(root, "vm", "trirv_vm.c"), "-lm"],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        # 审计实证：静默退化=门禁假绿——san 版构建失败必须硬失败
+        print(f"FATAL: trirv_vm ASan/UBSan 构建失败: {r.stderr[-200:]}")
+        sys.exit(1)
+    notes.append("trirv_vm ASan/UBSan 构建✓")
     return notes
 
 
 def _restore_o2():
-    """--san 跑完恢复 O2 规范二进制（强制重建——san 版 mtime 更新会骗过常规检查）。"""
+    """--san 跑完恢复 O2 规范产物（trirv_cc=内容绑定；VM 强制重建——san 版 mtime 更新会骗过常规检查）。"""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    pairs = (("trirv_cc", os.path.join(root, "cc", "trirv_cc.c"),
-              os.path.join(root, "cc", "bin", "trirv_cc")),
-             ("trirv_vm", os.path.join(root, "vm", "trirv_vm.c"),
-              os.path.join(root, "vm", "bin", "trirv_vm")))
-    notes = []
-    for tag, s, b in pairs:
-        notes.append(f"{tag} 恢复 O2：{_build_forced(s, b, ['-std=gnu11', '-O2'])}")
+    notes = [f"trirv_cc 恢复 O2：{sync_cc_bin('o2')[0]}（内容绑定）"]
+    notes.append("trirv_vm 恢复 O2：" + _build_forced(
+        os.path.join(root, "vm", "trirv_vm.c"), os.path.join(root, "vm", "bin", "trirv_vm"),
+        ['-std=gnu11', '-O2']))
     return notes
 
 
@@ -187,6 +178,7 @@ SUITES = [
     ("trirv_guest_abi_subset.py", "guest ABI 子集 setjmp/变参/qsort/malloc/include 11 项", False, None),
     ("trirv_c11_c23.py",          "C11/C23 目标集 22+10 探针（tri-tcc 列）", False, None),
     ("trirv_c11_c23_cc.py",       "C11/C23 目标集 32 例（trirv_cc 主线，含 XFAIL 分列）", False, None),
+    ("trirv_cc_bin_binding.py", "制品一致性 cc/bin/trirv_cc 与源码内容绑定（蓝图 §4.3-1）", False, None),
     ("trirv_selfhost_std_lock.py", "实现标准锁定 STD-TRV-SELFHOST-03（宿主 C99 严格 + 词法锁 + 禁用语法）", False, None),
     ("trirv_three_way.py",        "C 三向差分 clang/tri-tcc/nc/selfhost", False, None),
     ("trirv_tcc_native.py",       "tri-tcc trirv_native 方言属性 5 项", False, None),
@@ -246,7 +238,7 @@ SUITES = [
     ("trirv_compound_e2e.py",     "复合字面量契约 6 项",      False, None),
     ("trirv_qsort_tri_e2e.py",    "qsort 三进制重写 4 项",    False, None),
     ("trirv_strtol_tri_e2e.py",   "strtol 三进制重写 4 项",   False, None),
-    ("trirv_cpp_frontend_e2e.py", "cpp 前端契约 241 项",  False, None),
+    ("trirv_cpp_frontend_e2e.py", "cpp 前端契约 267 项（130 条语料全登记）",  False, None),
     ("trirv_cpp_audit.py", "cpp 回审模糊 97 项",  False, None),
     ("trirv_cc_audit.py", "cc 双编译器回审 68 项",  False, None),
     ("trirv_cpp_cport_types.py", "cpp cport types 7 项",  False, None),

@@ -10,6 +10,7 @@ gcc 版本 + 额外 flags；命中直接返回路径，未命中加 flock 构建
 import glob
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -22,9 +23,34 @@ except ImportError:            # Windows：无 flock；并发构建靠原子 os.
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CSRC = os.path.join(ROOT, "cpp", "c")
 CCSRC = os.path.join(ROOT, "cc", "trirv_cc.c")
-CCDEPS = [CCSRC,
-          os.path.join(ROOT, "cc", "trirv_type.c"),
-          os.path.join(ROOT, "cc", "trirv_type.h")]
+
+
+def unity_deps(entry):
+    """entry 经引号 #include 递归纳入的本地源文件 = unity 单 TU 的全部编译依赖。
+
+    cc/trirv_cc.c 以 #include "trirv_type.c" 单 TU 编译：被包含的模块/头文件改动同样
+    改变产物，只看入口文件（的 mtime 或内容）都会漏。条件编译分支里的 include 一并纳入。"""
+    seen = []
+
+    def visit(p):
+        if p in seen:
+            return
+        seen.append(p)
+        try:
+            with open(p, encoding="utf-8", errors="replace") as fp:
+                text = fp.read()
+        except OSError:
+            return
+        for inc in re.findall(r'^[ \t]*#[ \t]*include[ \t]*"([^"\n]+)"', text, re.M):
+            q = os.path.normpath(os.path.join(os.path.dirname(p), inc))
+            if os.path.isfile(q):
+                visit(q)
+
+    visit(entry)
+    return seen
+
+
+CCDEPS = unity_deps(CCSRC)
 CACHE = os.path.join(ROOT, "tmp", "build_cache")
 EXE = ".exe" if os.name == "nt" else ""
 
@@ -99,13 +125,8 @@ def build_cport(extra=None, timeout=300):
     return target
 
 
-def build_host_cc(extra=None, timeout=300):
-    """返回内容寻址的宿主 gcc trirv_cc 二进制（不存在则构建）。
-
-    trirv_cc 是单文件 20 万行量级，gcc -O2 约 1.4s；十几个 cc 契约套件
-    每次各自重建，缓存后全门禁只编一次。
-    """
-    extra = list(extra or [])
+def cc_build_key(extra=None):
+    """宿主 trirv_cc 的内容寻址键：unity 全部编译依赖的内容 + 宿主编译器 + 额外 flags。"""
     h = hashlib.sha256()
     for dep in CCDEPS:
         h.update(os.path.relpath(dep, ROOT).encode())
@@ -113,8 +134,18 @@ def build_host_cc(extra=None, timeout=300):
             h.update(fp.read())
     h.update(HOSTCC.encode())
     h.update(_toolline([HOSTCC, "--version"]).encode())
-    h.update("\0".join(extra).encode())
-    key = h.hexdigest()[:20]
+    h.update("\0".join(extra or []).encode())
+    return h.hexdigest()[:20]
+
+
+def build_host_cc(extra=None, timeout=300):
+    """返回内容寻址的宿主 gcc trirv_cc 二进制（不存在则构建）。
+
+    trirv_cc 是单文件 20 万行量级，gcc -O2 约 1.4s；十几个 cc 契约套件
+    每次各自重建，缓存后全门禁只编一次。
+    """
+    extra = list(extra or [])
+    key = cc_build_key(extra)
     os.makedirs(CACHE, exist_ok=True)
     target = os.path.join(CACHE, "trirv_cc-" + key) + EXE
     if os.path.exists(target):
@@ -138,3 +169,55 @@ def build_host_cc(extra=None, timeout=300):
             sys.exit(1)
         os.replace(tmp, target)
     return target
+
+
+# ---------------------------------------------------------------- 制品一致性（蓝图 §4.3-1）
+CC_BIN = os.path.join(ROOT, "cc", "bin", "trirv_cc") + EXE
+SAN_FLAGS = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
+
+
+def build_mode(path):
+    """产物对应的规范构建模式：'missing' / 'asan' / 'o2'——按内容识别，不看 mtime。"""
+    if not os.path.exists(path):
+        return "missing"
+    with open(path, "rb") as fp:
+        return "asan" if b"__asan_init" in fp.read() else "o2"
+
+
+def canonical_cc(mode):
+    """给定模式的规范构建产物（内容寻址缓存；源码一变键就变）。"""
+    return build_host_cc(SAN_FLAGS if mode == "asan" else None)
+
+
+def bind_artifact(bin_path, canonical_path):
+    """让 bin_path 与规范构建逐字节一致（内容绑定）。
+
+    返回 'fresh'（已一致）或 'synced'（已被规范构建替换）。不看 mtime：mtime 更新的
+    陈旧产物、从别处拷来的产物一律按内容判定。先写临时文件再 rename，并行中的其它
+    进程不会读到半个文件。"""
+    if os.path.exists(bin_path):
+        with open(bin_path, "rb") as a, open(canonical_path, "rb") as b:
+            if a.read() == b.read():
+                return "fresh"
+    os.makedirs(os.path.dirname(bin_path), exist_ok=True)
+    tmp = bin_path + f".tmp.{os.getpid()}"
+    shutil.copyfile(canonical_path, tmp)
+    shutil.copymode(canonical_path, tmp)
+    os.replace(tmp, bin_path)
+    return "synced"
+
+
+def sync_cc_bin(mode=None):
+    """门禁入口：规范路径产物 cc/bin/trirv_cc 与当前源码的规范构建绑定。返回 (动作, 模式)。
+
+    cc/bin/trirv_cc 被 38 个门禁套件与 tools/audit_cc.py、tools/gate_diff.sh 直接调用。
+    此前的保证只有 runner 的一条 mtime 规则，漏掉三类情况：unity 里 #include 的
+    trirv_type.c/.h 改动不触发重建；拷来的旧产物 mtime 可以更新；runner 用 clang、
+    缓存套件用 build_host_cc()，同一轮门禁里不同套件测的不是同一份编译器。
+    现按「内容 = 当前依赖的规范构建」判定，不一致就替换。模式不指定时按现有产物识别
+    （ASan 构建换成 ASan 规范构建，nightly 的 ASan 覆盖不被冲掉）。"""
+    if mode is None:
+        mode = build_mode(CC_BIN)
+        if mode == "missing":
+            mode = "o2"
+    return bind_artifact(CC_BIN, canonical_cc(mode)), mode

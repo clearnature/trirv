@@ -269,11 +269,21 @@ Step 5 = M4；Step 6 = M5。M6 是 ADR-44 之后的特性扩充阶段。**M3 与
 
 ### 4.3 关键工程治理制度
 
-1. **制品一致性强制门禁**（修复 `cc/bin/trirv_cc` 漂移）
-   * 现状：门禁套件经 `tests/_build_cache.build_host_cc()` 按源码内容哈希现编；
-     `cc/bin/trirv_cc` 是手工拷贝的产物，**与源码是否一致无任何门禁保证**。
-   * 制度：废除手工拷贝。门禁启动时首先校验 `cc/bin/trirv_cc` 与当前源码哈希绑定，
-     不一致直接阻断测试。编译器源码变更自动触发重建。
+1. **制品一致性强制门禁**（修复 `cc/bin/trirv_cc` 漂移）——**已落地（2026-12-05，M0）**
+   * 现状（治理前）：门禁套件经 `tests/_build_cache.build_host_cc()` 按源码内容哈希现编；
+     `cc/bin/trirv_cc` 是手工拷贝的产物，另有 38 个套件与 `tools/audit_cc.py`、
+     `tools/gate_diff.sh` 直接调用它。此前的保证只有 runner 的一条 mtime 规则，漏三类情况：
+     unity 里 `#include` 的 `trirv_type.c/.h` 改动不触发重建；拷来的旧产物 mtime 可以更新；
+     runner 用 clang、缓存套件用 gcc，同一轮门禁里测的不是同一份编译器
+     （实测 295,960 B vs 308,040 B；两份产物在 157 份降级 C 上输出逐字节相同）。
+   * 制度：**内容绑定**（`tests/_build_cache.py` 的 `sync_cc_bin` + 门禁
+     `tests/trirv_cc_bin_binding.py`）。规范路径产物必须与「当前 unity 全部编译依赖的规范
+     构建」逐字节一致，不一致即由规范构建替换——runner 启动时先做，套件独立运行时也做；
+     规范构建失败则硬失败，拒绝用旧产物继续回归。依赖集由 `#include "…"` 递归推导
+     （`unity_deps`），构建键只依赖内容，不看任何 mtime。ASan 产物按内容识别并换成 ASan
+     规范构建（`--san` 与 nightly 的 ASan 覆盖不被冲掉）。手工拷贝不再有意义：下一轮门禁即替换。
+     自证：mtime 更新的陈旧产物必须被替换、只改被 include 的头文件必须换键、模式识别分得清
+     asan / o2 / missing。
 
 2. **外部语料受控固化**（消除 clean clone `SKIP` 假绿）
    * 现状：`c-testsuite` 位于 `tmp/c-testsuite`（不入库），缺失时门禁 **SKIP**。
