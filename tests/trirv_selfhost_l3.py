@@ -105,6 +105,8 @@ PROBES = [
      "struct S{char m[4]; int n;};\n"
      "int main(void){ int a[2][2]={{1,2},3}; struct Q q={1,2,3}; struct S s={\"AB\",7};\n"
      "  return a[0][0]+a[0][1]+a[1][0] + q.p.x+q.p.y+q.z + s.m[0]+s.m[1] + s.n; }", 150),
+    # 用了 C23 才成为关键字的特性（bool 等）的探针：宿主 oracle 换 -std=gnu23，其余仍是 gnu11。
+    # 首版漏了这一条——oracle 以 gnu11 编 `bool f(int v)`，宿主编译失败报成 exit=None。
     ("bool_norm",
      # _Bool/bool 归一化的 guest 列（2026-12-05，ADR-45 v2 前置）：trirv_cc 此前把 bool 当成宏 → int，
      # 也不认 _Bool。b=5→1（×100）、c=7→1（×10）、f(5)→1、a[1]=5→1（比较为假 +0）→ 111。
@@ -116,6 +118,7 @@ PROBES = [
 PINC = ["-I", "cpp/c/port"]        # 电池用例的 #include <stdarg.h>
 # 期望值含三值方言值的探针（1<<3=27 等），宿主二进制上不同值——不进期望值 oracle
 HOST_DIVERGENT = {"static_fold"}
+HOST_C23 = {"bool_norm"}           # 宿主 oracle 用 -std=gnu23 编的探针
 
 # stage2 = 在 VM 里用 stage1 编译 cc/trirv_cc.c（不是宿主 stage0）。
 # 工作量 ~2e10 步（本机 ~3-10 分钟）；-m 默认 5e7 远远不够。
@@ -284,7 +287,8 @@ def main():
         with open(psrc, "w") as f:
             f.write(src + "\n")
         exe = psrc[:-2]
-        r = run(["gcc", "-std=gnu11", "-w", "-o", exe, psrc], timeout=120)
+        std = "-std=gnu23" if name in HOST_C23 else "-std=gnu11"
+        r = run(["gcc", std, "-w", "-o", exe, psrc], timeout=120)
         got = run([exe], timeout=60).returncode & 0xFF if r.returncode == 0 else None
         if got != want:
             print(f"  FAIL [probe-oracle {name}] 宿主运行 exit={got} want={want}（期望值写错，"
