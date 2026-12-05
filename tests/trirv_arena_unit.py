@@ -20,6 +20,7 @@ import subprocess
 import sys
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
+from _build_cache import HOST_STDCKDINT_INC    # <stdckdint.h>（cc/trirv_arena.c 自用）：仓库自带，经 port_host 转发头与 guest 两列同源
 
 ROOT = _bootstrap._R
 UNIT = "tests/corpus/trirv_arena_unit.c"
@@ -88,7 +89,7 @@ def main():
     for name, cc, extra in (("gcc", "gcc", ["-O2"]), ("clang", "clang", ["-O2"]),
                             ("clang+ASan/UBSan", "clang", ASAN)):
         exe = os.path.join(d, "arena_" + str(len(out)))
-        r = run([cc] + STRICT + extra + ["-I", "cc", UNIT, "-o", exe])
+        r = run([cc] + STRICT + extra + ["-I", "cc"] + HOST_STDCKDINT_INC + [UNIT, "-o", exe])
         check("列 1 %s 严格 -std=c23 零诊断编译（实现基线 C23 精选工程子集，ADR-45 v2）" % name,
               r.returncode == 0 and r.stdout == "" and r.stderr == "", r.stdout + r.stderr)
         if r.returncode != 0:

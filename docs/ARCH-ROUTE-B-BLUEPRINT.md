@@ -109,6 +109,8 @@
 （30,129,093 tryte）——常量表达式求值（`da05670`）与初始化代码生成三处（`d3591e0` / `040433a` / `27c5afa`）。
 **再两笔之后（2026-12-05，见 §4.2）**：`cc/trirv_cc.c` 9,555 行；自举堆峰值 **61.1%**（30,698,964 tryte）
 ——初始化列表按 C11 6.7.9 统一展开（`bd6a6f7`）与 `_Bool`/`bool` 落到语言层（`edbb1f5`）。
+**ADR-45 v2 步骤 2 之后（2026-12-06，见 §4.2）**：`<stdckdint.h>` 三列验证放行并在 `cc/trirv_arena.c` 自用
+（两处 `ckd_add` 尺寸计算，其一修掉一道真实的申请尺寸回绕）；自举堆峰值 **61.4%**（30,886,470 tryte）。
 
 重构按单一职责拆为 6 个正交子系统，
 所有可变状态收敛至显式上下文对象 `CompileCtx`：
@@ -193,7 +195,8 @@
 （`tests/trirv_c23_features_diff.py`），再进编译器源码。
 
 * **放行**：`_Static_assert`、`typeof` / `typeof_unqual`、`_Generic`、原生 `bool` / `true` / `false` /
-  `nullptr`。`<stdckdint.h>` 另行验证后放行（ADR-45 v2 步骤 2）。
+  `nullptr`，以及 `<stdckdint.h>`（ADR-45 v2 步骤 2，2026-12-06：实现 `cpp/c/port/stdckdint.h`——自包含
+  可移植的 C23 7.20 `ckd_add`/`ckd_sub`/`ckd_mul`，三列编同一份；门禁 `tests/trirv_stdckdint_diff.py`）。
 * **三条红线**：① E 类位运算锁；② F 类中立断言锁；③ 先验证后自用 + 禁区——`auto` 类型推导、扩增
   `__int128`、**H. 过渡期浮点锁**；`constexpr` / `_BitInt` / `#embed` / `[[属性]]` / GNU 扩展仍由
   词法/语法锁封锁。
@@ -205,7 +208,7 @@
   guest 0）。它是 TF45 接通前拦截这类静默错编进入编译器源码的唯一机械屏障。**解除条件**：M3 之后 `TF45`
   接入 trirv_cc 并通过 tri-tcc / VM 浮点对拍，走 ADR 修订删锁。目标语言侧的临时拦截同期扩面到独立的
   `float` / `double` / `long double` 声明与强制转换（保留 P5 `_Complex` 豁免，标记
-  `TRV-TEMP-FLOAT-GUARD`），排在 `<stdckdint.h>` 之后、M2-2 之前。
+  `TRV-TEMP-FLOAT-GUARD`），排在 M2-2 之前（`<stdckdint.h>` 步骤已于 2026-12-06 完成）。
 * **tri-tcc 双轨**：tri-tcc 本体冻结（ADR-17）。共享头（`cc/trirv_arena.h`、`cc/trirv_type.h`、
   `tests/corpus/trirv_type_whitebox.c`）带垫片：`__STDC_VERSION__ < 202311L` 时补 `bool _Bool` / `true 1` /
   `false 0` / `nullptr ((void *)0)`（全套 `#ifndef`）。**实测更正**：tri-tcc 默认模式报 `199901L`，但原生
@@ -226,10 +229,16 @@
 
 | 列 | 命令 | 附加 |
 |---|---|---|
-| 1 宿主标准 | `gcc -std=c23 -pedantic -pedantic-errors -Wall -Wextra -Werror`（C23 档；放行哪些特性由禁用表决定） | + `-fsanitize=address,undefined`（仅宿主） |
+| 1 宿主标准 | `gcc -std=c23 -pedantic -pedantic-errors -Wall -Wextra -Werror -I cpp/c/port_host`（C23 档；放行哪些特性由禁用表决定） | + `-fsanitize=address,undefined`（仅宿主） |
 | 2 主路线 | `trirv_cc -I cpp/c/port -I cc` | — |
 | 3 第二列 | `tri-tcc -I cpp/c/port`（共享头带 v2 垫片） | — |
 
+* **仓库自带的标准头（`<stdckdint.h>`，ADR-45 v2 步骤 2）**：实现只有一份 `cpp/c/port/stdckdint.h`，三列各经
+  自己的入口找到它——宿主构建 `-I cpp/c/port_host`（`tests/_build_cache.py` 的 `HOST_STDCKDINT_INC`，各宿主
+  构建点统一引用）、trirv_cc 自举 `-I cpp/c/port`、tri-tcc `-I cpp/c/port_tcc`。两条实测约束：编译器源码里只能
+  写尖括号形式——VM 的文件沙箱拒绝带 `..` 的路径，`"../cpp/c/port/stdckdint.h"` 在自举列 `file not found`；
+  宿主入口的作用是三列同源而不是补缺——自带 `<stdckdint.h>` 的宿主工具链（Apple clang 21）没有入口时会静默
+  用它自己的。头文件在 `_build_cache.unity_deps` 的依赖闭包里（内容寻址缓存随它失效），并受同一套词法锁约束。
 * **源码书写约束（宿主/guest 中立，规则 F 机器可查）**：编译器源码里的 `_Static_assert` 禁止
   写死平台绝对字节/tryte 数（`sizeof(int) == 9`、`sizeof(Node) == 378` 只在 guest 成立，
   `sizeof(void *) >= 2 * sizeof(int)` 只在宿主成立），只允许宿主与 guest 恒成立的不变量：
@@ -247,9 +256,10 @@
   OOM 立即诊断退出；所有文件内 `static` 符号带模块前缀（`type_`、`hir_`、`sema_`…），
   防止 unity amalgam 符号冲突；禁止调用**自举链接单元内未定义**的宿主库函数
   （`strtol`、`isxdigit` 等，见 ADR-44 §七-4）。
-* **门禁（2026-12-05，`tests/trirv_selfhost_std_lock.py`，128 项（v2），fast 集；初版 50 项，
+* **门禁（2026-12-05，`tests/trirv_selfhost_std_lock.py`，142 项（v2 + 步骤 2），fast 集；初版 50 项，
   M1 ② 时补 7 项位运算锁自证，ADR-45 再补三列自证与断言锁至 76 项，ADR-45 v2 补过渡期浮点锁、
-  `_Generic` 限定符锁与放行特性三列自证至 128 项）**：
+  `_Generic` 限定符锁与放行特性三列自证至 128 项，步骤 2 补 `<stdckdint.h>` 放行自证与依赖闭包词法锁
+  至 142 项）**：
   范围自动发现（`cc/` 顶层 `trirv_*.c/.h` + 子系统目录 `ctx/ lex/ type/ sema/ hir/ cg/`，
   新增统一编译器模块无需改套件）。三条硬规则：① 第 1 列命令（`$HOSTCC -std=c23 -pedantic
   -pedantic-errors -Wall -Wextra -Werror`，ADR-45 v2）编译 unity 入口，每个模块 `.c` 另行独立编译
@@ -281,7 +291,12 @@
   const / volatile / restrict（trirv_cc 不追踪限定符）；⑧ **放行特性三列自证（J）**——同一份用了
   `_Static_assert`/`typeof`/`typeof_unqual`/`_Generic`/`bool`/`true`/`false`/`nullptr` 的样本，宿主 c23、
   trirv_cc（VM 运行 exit 0）、tri-tcc 三列都编得过；共享头垫片在宿主 `-std=gnu11` 上自证（无垫片
-  `bool` 编不过、有垫片编得过），并钉住「tri-tcc 默认模式原生认 bool / nullptr」这条实测事实。
+  `bool` 编不过、有垫片编得过），并钉住「tri-tcc 默认模式原生认 bool / nullptr」这条实测事实；
+  ⑨ **`<stdckdint.h>` 放行自证（K，ADR-45 v2 步骤 2）**——同一份样本（UMAX + 1 回绕到 0、0 − 1 回绕到 UMAX、
+  UMAX × 2 回绕到 UMAX − 1、越界数乘零不溢出）宿主 c23 / trirv_cc（VM 运行 exit 0）/ tri-tcc 三列都编得过；
+  plain char 作结果类型三列都编不过；词法锁的范围从 `cc/` 扩到编译器源码的依赖闭包（`unity_deps` 里 `cc/`
+  之外的文件，现为该头及其宿主转发头——位运算锁不再有免检区，带能红自证）；自用在位（`cc/trirv_arena.c`
+  引入并有两处 `ckd_add`）；`-H` 证明第 1 列实际包含的是仓库的头而不是工具链自带的。
 * **在册例外（只减不增；新增 = 放宽实现基线，走 ADR 修订）**：
   * 宿主侧 `typedef __int128 tri_wide;` / `typedef unsigned __int128 tri_uw;`
     （`#ifdef __TRIRV__` 的 `#else` 分支；guest 侧用原生 `long`）——实现源码对非 ISO C99 的
@@ -417,7 +432,7 @@ trirv_cc 目标语言缺口——宏调用的实参不能跨行（诚实失败�
 | **M2-1** `Node` 低频字段外移 | 审计 42 个字段，把只属于声明 / 函数定义 / 初始化列表 / 调用的低频字段拆进按需分配的辅助结构（`NodeDeclExt` / `NodeFuncExt` / `NodeInitExt` / `NodeCallExt`），主 `Node` 只留类型化指针（约 25 字）；辅助结构从全文件持久 Arena 取；用 `_Static_assert` 锁主结构与辅助结构的相对大小（遵守规则 F） | 实现标准锁 + 宿主严格编译 + ASan/UBSan；**先 L3 固定点、再堆三探针**（目标 < 65%）；再全量门禁 |
 | **M2-2** `CompileCtx` 与错误恢复 | 显式上下文持有持久 Arena、函数级临时 Arena、符号表、`TypeCtx*`、诊断环缓冲；约 82 个文件级可变 `static` 分批迁入；毒化节点（`kTypeError` / `kExprError`）与错误计数上限替代 137 处 `exit(1)`；修掉「宏体内 `#参数` 静默丢弃」 | 「单次编译多错误恢复」与「宏 `#` 诊断」回归测试；L3 恒等 |
 | **M2-3** AST 全类型化 | 表达式与声明 `Node` 挂唯一权威 `Type*`（`TypeCtx` 驻留）；隐式算术转换与类型标注在语义阶段完成；清零 60 处字符串分派与字符串↔`Type` 往返桥接，改 `TypeKind` 分发与 `type_same`；**`DataLayout` 分离并入此步**（`TypeCtx` 持有布局描述，尺寸在构造时查它，约 40 行，随 AST 绑定 `Type*` 一并消除布局双轨）；严守位运算锁 | 三列全绿；L3 恒等 |
-| **M2-4** 目标语言加固与整体验收 | 堆余量充足的前提下补 `enum E : T`（只做语法与类型检查，不改结构体 9-tryte 槽位 ABI），补三列差分；`<stdckdint.h>` 已提前到 ADR-45 v2 步骤 2 | M2 总闸门：全量门禁全绿；L3 `stage2 ≡ stage1`；实现标准锁 128/128（v2）；自举堆峰值 **< 65%** |
+| **M2-4** 目标语言加固与整体验收 | 堆余量充足的前提下补 `enum E : T`（只做语法与类型检查，不改结构体 9-tryte 槽位 ABI），补三列差分；`<stdckdint.h>` 已在 ADR-45 v2 步骤 2 完成放行与自用 | M2 总闸门：全量门禁全绿；L3 `stage2 ≡ stage1`；实现标准锁 142/142（v2 + 步骤 2）；自举堆峰值 **< 65%** |
 
 **M2-1 进度（2026-12-05，已交付）**——闸门全部通过，实测如下：
 
@@ -521,6 +536,22 @@ trirv_cc 目标语言缺口——宏调用的实参不能跨行（诚实失败�
     共享语料 33，L3 探针 `bool_norm`。
   * 最终树（`6b5f8e0`）：全量 **174/174**（551.5 s）；L3 oracle 23 + 电池 25/25 + 25/25 + 固定点；
     自举堆峰值 **30,698,964 / 50,266,112 = 61.1%**。
+* **ADR-45 v2 步骤 2（2026-12-06）：`<stdckdint.h>` 三列验证放行与 Arena 尺寸计算加固**（详见
+  `docs/DECISIONS.md`「ADR-45 v2 步骤 2」）：
+  * `cpp/c/port/stdckdint.h`——自包含可移植的 C23 7.20 `ckd_add`/`ckd_sub`/`ckd_mul`（不依赖 `<limits.h>`、
+    不依赖 `__builtin_*`）；三列入口 `cpp/c/port_host/`（宿主构建）、`cpp/c/port/`（trirv_cc 自举）、
+    `cpp/c/port_tcc/`（tri-tcc）。新门禁 `tests/trirv_stdckdint_diff.py`（22 项，约 18 秒）：宿主对
+    `__builtin_*_overflow` 768,000 例 × 两档位；三列模型差分各 18,020 例（10×10 操作数类型对全覆盖 + 四类
+    命名边界）；负例；9 个变异体全被抓。套件 174 → 175。
+  * `cc/trirv_arena.c` 自用两处 `ckd_add`。`arena_take_block` 的 `malloc(块头 + 数据区)` 原先没有尺寸回绕
+    检查：`chunk` 很大时按回绕后的小尺寸申请、`b->size` 却记巨大值——新测试对旧代码开 ASan 报
+    `heap-buffer-overflow in arena_alloc`。Arena 单测 53 → 55（t07 的界值改为运行期求：tri-tcc 把常量
+    表达式里的 `~(size_t)0` 折成 2^64−1，落到 45-trit 不是 size_t 最大值）。
+  * 顺带钉下的实测事实：VM 文件沙箱拒绝带 `..` 的路径（guest 进程打不开 `cc/../x`）；guest 两列对 char 族
+    的收窄符合 C 语义（一律 mod 243）；trirv_cc 的 JAL 立即数 13 trit——同一编译单元内调用点到被调函数
+    超过 797,161 tryte 报 `JAL 超 imm13`（响亮失败）。
+  * 最终树：全量 **175/175**（547.2 s，--jobs 4）；差分 22/22；锁 142/142；L3 固定点；自举堆峰值
+    **30,886,470 / 50,266,112 = 61.4%**。
 * **仍开放（诚实登记）**：不完整类型的复合字面量 `(int[]){…}` 被拒；限定符不追踪（`const` 在
   `parse_type` 里丢弃——`_Generic` 关联类型带限定符已诚实拒绝，控制表达式带限定符同样不可靠；
   `typeof` 不带限定符）；括号里的逗号运算符 `(a, b)` 不支持；宏体的 `#参数` 字符串化与 `##` 粘接

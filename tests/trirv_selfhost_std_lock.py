@@ -19,7 +19,7 @@ STD-TRV-LANG-02）是两件事。目标语言扩到 C23/C++23 的同时，`cc/tr
 clang -std=c23 / trirv_cc / tri-tcc 三列验证（tests/trirv_c23_features_diff.py），再进编译器源码：
   - 第 1 列改 `-std=c23 -pedantic -pedantic-errors -Wall -Wextra -Werror`；
   - 放行 `_Static_assert`、`typeof` / `typeof_unqual`、`_Generic`、原生 `bool` / `true` / `false` /
-    `nullptr`（`<stdckdint.h>` 另行验证后放行，ADR-45 v2 步骤 2）；
+    `nullptr`，以及 `<stdckdint.h>`（2026-12-06 验证后放行，见 K）；
   - 禁区（红线 ③）：`auto` 类型推导；扩增 `__int128`（在册两行只减不增）；浮点——**仅编译器自身
     源码的过渡期自举约束，不是语言能力限制**（见下 H）；
   - `constexpr` / `_BitInt` / `#embed` / `[[属性]]` / GNU 扩展等其余 C23 特性仍由词法/语法锁封锁。
@@ -73,6 +73,19 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
      `_Generic` / `bool` / `true` / `false` / `nullptr` 的样本，宿主 c23、trirv_cc、tri-tcc 三列都
      编得过。共享头垫片在它承重的列上自证——宿主 `-std=gnu11`（产物构建档位）：没有垫片 bool
      编不过，带上编得过。
+  K. `<stdckdint.h>` 放行自证（ADR-45 v2 步骤 2，2026-12-06）：实现是仓库自带的 cpp/c/port/stdckdint.h
+     （C23 7.20 的 ckd_add / ckd_sub / ckd_mul，自包含可移植；三列差分门禁 tests/trirv_stdckdint_diff.py）。
+     编译器源码经各列自己的入口找到同一份头：trirv_cc 自举 -I cpp/c/port、tri-tcc -I cpp/c/port_tcc、
+     宿主构建 -I cpp/c/port_host（_build_cache.HOST_STDCKDINT_INC——作用是三列同源，不是补缺：自带
+     <stdckdint.h> 的宿主工具链（Apple clang 21）没有入口时会静默用上它自己的）。不能写成引号相对路径
+     ../cpp/c/port/stdckdint.h——VM 的文件沙箱拒绝带 .. 的路径，自举列会 file not found（2026-12-06 实测）。
+     本条每次运行重新证明四件事：
+     ① 同一份样本（溢出 / 回绕 / 越界数乘零）宿主 c23、trirv_cc、tri-tcc 三列都编得过，宿主与 trirv_cc
+        在 VM 外 / 内运行 exit=0；plain char 作结果类型三列都编不过（放行不等于放水）；
+     ② 该头在编译器源码的依赖闭包里（_build_cache.unity_deps 跟进尖括号 include → 内容寻址缓存随它失效），
+        并同样受 B/C/E/F/H/I 词法锁约束——位运算锁覆盖整个闭包，不只 cc/；
+     ③ 编译器源码确实自用了它（cc/trirv_arena.c 两处尺寸计算）；
+     ④ 宿主构建入口生效：带上 -I cpp/c/port_host 后，-H 显示宿主编译器包含的是仓库的头，不是工具链自带的。
 
 范围 = Stage0 种子要编译的全部源码，自动发现（见 compiler_sources）：`cc/` 顶层的
 trirv_*.c/.h + 子系统目录 ctx/ lex/ type/ sema/ hir/ cg/，现为 `cc/trirv_cc.c`（unity 包含
@@ -89,7 +102,7 @@ import subprocess
 import sys
 
 import _bootstrap
-from _build_cache import HOSTCC
+from _build_cache import HOSTCC, HOST_STDCKDINT_INC, unity_deps, CCSRC as _UNITY_ENTRY
 
 ROOT = _bootstrap._R
 CC_DIR = os.path.join(ROOT, "cc")
@@ -128,13 +141,20 @@ def compiler_sources(cc_dir):
 
 
 LINT_SOURCES = [os.path.join("cc", s) for s in compiler_sources(CC_DIR)]
+# 编译器源码依赖闭包里 cc/ 之外的文件：现为仓库自带的标准头 cpp/c/port/stdckdint.h 及其宿主转发头。
+# 词法锁覆盖整个闭包——它们被编进编译器，与 cc/ 里的源码同等对待（规则 K ②）。
+CLOSURE_SOURCES = sorted(p for p in (os.path.relpath(x, ROOT).replace(os.sep, "/") for x in unity_deps(_UNITY_ENTRY))
+                         if not p.startswith("cc/"))
 INCLUDE_DIRS = ["cc"] + [os.path.join("cc", d) for d in SUBSYSTEM_DIRS
                          if os.path.isdir(os.path.join(CC_DIR, d))]
 
 # 第 1 列：蓝图原命令（拍板口径另加 -pedantic-errors）+ 允许「隐式声明」降为警告以便套用 POSIX 白名单。
 # -std=c23（ADR-45 v2，2026-12-05）：C23 档——放行哪些特性由 B 的禁用表决定，不再靠标准档位。
+# <stdckdint.h>（ADR-45 v2 放行，cc/trirv_arena.c 自用）是仓库自带的标准头，经 cpp/c/port_host 的转发头提供
+# （_build_cache.HOST_STDCKDINT_INC；guest 两列走 -I cpp/c/port 与 -I cpp/c/port_tcc）——三列同源，不用宿主
+# 工具链恰好自带的那个头。
 STRICT_FLAGS = ["-std=c23", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
-                "-Wno-error=implicit-function-declaration"]
+                "-Wno-error=implicit-function-declaration"] + HOST_STDCKDINT_INC
 # 宿主库依赖白名单（名字, 依据）；strdup 自 C23 起是 ISO C
 POSIX_ALLOWLIST = {
     "strdup": "POSIX.1-2001 / C23 标准化；源码中大量使用，guest 链接单元亦有定义",
@@ -592,7 +612,7 @@ def main():
 
     # ---------- B/C. 词法锁 + 禁用语法 ----------
     used_all = set()
-    for src in LINT_SOURCES:
+    for src in LINT_SOURCES + CLOSURE_SOURCES:
         with open(os.path.join(ROOT, src), encoding="utf-8", errors="replace") as fp:
             text = fp.read()
         hits, stripped = lint_source(text, src)
@@ -969,6 +989,75 @@ int main(int argc, char **argv){
               okc, both[-300:])
         okc, both = tcc_compile(shim_c, tcc_flags, "tcc")
         check("J tri-tcc 默认模式：共享头垫片与内建不冲突，编得过", okc, both[-300:])
+
+    # ---------- K. `<stdckdint.h>` 放行自证（ADR-45 v2 步骤 2）----------
+    # 样本只用宽类型：UMAX 在运行期求（tri-tcc 的常量折叠是 64 位二进制模型，常量表达式里的 ~0ULL 不对）。
+    # 四种判定在二进制补码与 45-trit 平衡三进制上同值：UMAX + 1 回绕到 0、0 − 1 回绕到 UMAX、
+    # UMAX × 2 回绕到 UMAX − 1、越界数乘零不溢出。
+    CKD_SRC = ('#include <stdckdint.h>\n'
+               'int main(void){\n'
+               '    unsigned long long z = 0, total;\n'
+               '    z = ~z;\n'
+               '    if (ckd_add(&total, 1, 2) || total != 3) return 1;\n'
+               '    if (!ckd_add(&total, z, 1) || total != 0) return 2;\n'
+               '    if (!ckd_sub(&total, 0, 1) || total != z) return 3;\n'
+               '    if (!ckd_mul(&total, z, 2) || total != z - 1) return 4;\n'
+               '    if (ckd_mul(&total, z, 0) || total != 0) return 5;\n'
+               '    return 0;\n'
+               '}\n')
+    CKD_BAD = ('#include <stdckdint.h>\n'
+               'int main(void){ char r; r = 0; if (ckd_add(&r, 1, 2)) return 1; return r != 3; }\n')
+    ckd_c, ckd_b = os.path.join(tmp, "ckd_true.c"), os.path.join(tmp, "ckd_bad.c")
+    for path, text in ((ckd_c, CKD_SRC), (ckd_b, CKD_BAD)):
+        with open(path, "w") as fp:
+            fp.write(text)
+    good, diag, _ = strict_compile(ckd_c)
+    check("K 宿主 -std=c23：<stdckdint.h> 样本零诊断编过（经 cpp/c/port_host 转发头）", good, diag.strip()[-300:])
+    exe = os.path.join(tmp, "ckd_true_host")
+    r = subprocess.run([HOSTCC] + STRICT_FLAGS + [ckd_c, "-o", exe], cwd=ROOT, capture_output=True, text=True, timeout=120)
+    v = subprocess.run([exe], capture_output=True, text=True, timeout=60) if r.returncode == 0 else None
+    check("K 宿主：样本运行 exit=0（溢出 / 回绕 / 乘零判定全对）",
+          r.returncode == 0 and v is not None and v.returncode == 0, (r.stderr + (v.stdout if v else ""))[-300:])
+    okc, both = cc_compile(ckd_c, "cc")
+    check("K trirv_cc：<stdckdint.h> 样本编得过（经 -I cpp/c/port）", okc, both[-300:])
+    if okc:
+        v = subprocess.run([VM, ckd_c[:-2] + ".cc.trv"], capture_output=True, text=True, timeout=120)
+        exit_code = v.stderr.split("exit=")[-1].split()[0] if "exit=" in v.stderr else None
+        check("K trirv_cc：样本在 VM 上运行 exit=0（45-trit 上同样四种判定全对）", exit_code == "0", (v.stdout + v.stderr)[-200:])
+    good, diag, _ = strict_compile(ckd_b)
+    check("K 宿主：plain char 作结果类型编不过（红）", not good and "generic association" in diag.lower(), diag.strip()[-300:])
+    okc, both = cc_compile(ckd_b, "cc")
+    check("K trirv_cc：plain char 作结果类型编不过（红）", not okc and "no matching association" in both, both[-300:])
+    if not os.path.exists(tcc):
+        print("SKIP K tri-tcc：%s 未构建（不计入 PASS）" % os.path.relpath(tcc, ROOT))
+    else:
+        okc, both = tcc_compile(ckd_c, tcc_flags, "tcc")
+        check("K tri-tcc：<stdckdint.h> 样本编得过（经 cpp/c/port_tcc 转发头）", okc, both[-300:])
+        okc, both = tcc_compile(ckd_b, tcc_flags, "tcc")
+        check("K tri-tcc：plain char 作结果类型编不过（红）", not okc and "does not match any association" in both, both[-300:])
+    check("K 依赖闭包含 <stdckdint.h> 实现与宿主转发头（内容寻址缓存随它们失效）：%s" % " ".join(CLOSURE_SOURCES),
+          {"cpp/c/port/stdckdint.h", "cpp/c/port_host/stdckdint.h"} <= set(CLOSURE_SOURCES), CLOSURE_SOURCES)
+    with open(os.path.join(ROOT, "cc", "trirv_arena.c"), encoding="utf-8") as fp:
+        arena_text = fp.read()
+    check("K 编译器源码自用 <stdckdint.h>：cc/trirv_arena.c 引入并有两处 ckd_add 尺寸计算",
+          "#include <stdckdint.h>" in arena_text and arena_text.count("ckd_add(") == 2,
+          "include=%s ckd_add=%d" % ("#include <stdckdint.h>" in arena_text, arena_text.count("ckd_add(")))
+    with open(os.path.join(ROOT, "cpp", "c", "port", "stdckdint.h"), encoding="utf-8") as fp:
+        hdr_text = fp.read()
+    hits, _ = lint_source(hdr_text + "\nstatic int k_bad(int a, int b){ return (a & b) + 1; }\n", "cpp/c/port/stdckdint.h")
+    check("K 能红：头文件里出现二元 & 时词法锁报出（闭包不是免检区）", any("E" in str(h) for h in hits), hits[:3])
+    # 入口生效的自证用 -H：本机 Apple clang 21 自带 <stdckdint.h>（走 __builtin_*_overflow，gnu11 档位也可用），
+    # 没有入口时不会报错、而是静默用它自己的——所以「承重」要证的不是编得过/编不过，而是到底包含了谁。
+    obj = os.path.join(tmp, "k_entry.o")
+    cmd = [HOSTCC] + STRICT_FLAGS + ["-H", "-c", "-o", obj]
+    for dd in INCLUDE_DIRS:
+        cmd += ["-I", os.path.join(ROOT, dd)]
+    r = subprocess.run(cmd + [os.path.join(ROOT, UNITY_SRC)], cwd=ROOT, capture_output=True, text=True, timeout=300)
+    used = [ln.strip(". ") for ln in r.stderr.splitlines() if "stdckdint.h" in ln]     # 入口是绝对路径，-H 也打绝对路径
+    check("K 宿主构建入口生效：第 1 列 -H 显示包含的是仓库的头（转发头 + 实现），不是工具链自带的 <stdckdint.h>",
+          r.returncode == 0 and len(used) == 2
+          and all(u.endswith("port_host/stdckdint.h") or u.endswith("port_host/../port/stdckdint.h") for u in used),
+          "rc=%d -H: %s" % (r.returncode, used))
 
     print("实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1

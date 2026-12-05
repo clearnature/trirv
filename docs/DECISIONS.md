@@ -525,7 +525,7 @@ hint 缓存强化为对应任务）。
 - **第 1 列**改 `-std=c23 -pedantic -pedantic-errors -Wall -Wextra -Werror`（宿主库依赖仍只放行
   `strdup`；`__int128` 在册两行只减不增）。
 - **放行**：`_Static_assert`、`typeof` / `typeof_unqual`、`_Generic`、原生 `bool` / `true` / `false` /
-  `nullptr`。`<stdckdint.h>` 须先在 trirv_cc 与 `cpp/c/port` 补齐并三列验证后启用（步骤 2）。
+  `nullptr`，以及 `<stdckdint.h>`（2026-12-06 三列验证后放行，见下「步骤 2」）。
 - **依据（三列实测）**：`tests/trirv_c23_features_diff.py`（clang `-std=c23` / trirv_cc / tri-tcc，
   63 例 176 项）——trirv_cc 在 `edbb1f5` 把 `_Bool`/`bool` 落到语言层（1-tryte 对象、存取即归一到
   0/1，ABI 与 tri-tcc 一致）；`typeof` / `typeof_unqual` / `_Generic` / `nullptr` 三列行为一致；
@@ -566,6 +566,51 @@ hint 缓存强化为对应任务）。
 - **仍不纳入**：`enum E : T`（布局上每个标量成员恒占一槽，堆收益为零；子字打包是独立的跨编译器 ABI
   变更）；`ARENA_NEW` 用 `typeof` 封装（纯 C99 宏已把类型与尺寸绑在同一 token 上）；`typeof` 版
   `SWAP` / `MIN` / `MAX` / `ARENA_CLONE`——现无调用点，出现第一个调用点时直接写成单次求值版。
-- **实测（落地树）**：锁 128/128；Arena 单测 16/0、Type ADT 三列同源 16/0（456 项）、覆盖率门禁 8/0；
+- **实测（落地树）**：锁 128/128（步骤 2 后 142/142）；Arena 单测 16/0、Type ADT 三列同源 16/0（456 项）、覆盖率门禁 8/0；
   L3 oracle 23/23 + 电池 25/25 + 25/25 + 固定点；自举堆峰值 30,698,964 / 50,266,112 = 61.1%
   （垫片只多 18 tryte：guest 是 C23 模式，`#if` 块整段跳过）。
+
+### ADR-45 v2 步骤 2：`<stdckdint.h>` 三列验证放行与 Arena 尺寸计算加固（2026-12-06 落地）
+- **交付物**：`cpp/c/port/stdckdint.h`——ISO C23 7.20 `ckd_add` / `ckd_sub` / `ckd_mul` 的自包含可移植实现
+  （不依赖 `<limits.h>`、不依赖 `__builtin_*`）。做成可移植头而不是 trirv_cc 内建：tri-tcc 本体冻结
+  （ADR-17），内建只能服务一列；可移植头让三列编的是同一份源码。
+- **语义**（C23 7.20.1）：把 a、b 当作无限精度整数算出精确结果 E；E 落在 `*result` 类型值域内 → 存入并返回
+  false；否则返回 true 并存「按 `*result` 位宽回绕」的值。三个入口对 `result` / `a` / `b` 各求值一次。
+- **写法受实测事实约束**（VM 运行期）：guest 的 char 是 1 tryte = 5 trit（有符号 ±121 / 无符号 0..242），
+  其余整型 45 trit，有符号值域对称；结果类型的界在运行期从类型自己求（tri-tcc 的常量折叠是 64 位二进制
+  模型）；回绕值显式取模落进值域（trirv_cc 表达式里对 char 族的强转不收窄）；类型分派全靠 `_Generic`
+  （trirv_cc 不支持宏 `##`）；tri-tcc 把 short 当 int、unsigned short 当 unsigned，关联表里不能重复列。
+- **三列入口（三列同源）**：trirv_cc 自举 `-I cpp/c/port`；tri-tcc 经 `cpp/c/port_tcc/stdckdint.h` 转发
+  （它自带的头走 `__tcc_*_overflow`，是 64 位二进制模型）；宿主构建经 `cpp/c/port_host/stdckdint.h` 转发
+  （`tests/_build_cache.py` 的 `HOST_STDCKDINT_INC`，7 处宿主构建点统一引用）。**两条实测更正**：
+  ① 不能写成引号相对路径 `../cpp/c/port/stdckdint.h`——VM 的文件沙箱拒绝带 `..` 的路径，自举列直接
+  `file not found`；② 宿主工具链未必缺这个头——Apple clang 21 自带一个走 `__builtin_*_overflow` 的
+  （`-std=gnu11` 也可用），没有入口时会**静默**用它自己的；入口的作用是确定性（宿主产物与 guest 两列
+  用同一份实现），不是补缺。
+- **验证**（门禁 `tests/trirv_stdckdint_diff.py`，22 项，约 18 秒）：A 宿主对 `__builtin_*_overflow`
+  768,000 例 × 两个档位（`-std=c23 -pedantic` + UBSan；`-std=gnu11` 产物构建档位）0 FAIL；B 模型差分
+  三列（clang + UBSan / trirv_cc / tri-tcc）各 18,020 例——10×10 操作数类型对 × 10 结果类型 × 3 运算 ×
+  6 组值，另含四类命名边界（正负向溢出、负数 → 无符号、越界数乘零、超宽乘积）——0 FAIL；C 负例：plain
+  char / `_Bool` 作结果类型三列编译期拒绝，枚举按兼容整数类型接受（标准只建议诊断，clang 自带头同样如此）；
+  D 变异自检：9 个变异体全部被抓（7 个 45-trit 上可检出的由 trirv_cc 哨兵抓，2 个只在补码宿主承重的由
+  宿主 oracle 抓）。
+- **等价变异（如实登记）**：三条逻辑黑盒差分检不出。「幅值和回绕」只在补码宿主承重——45-trit 上
+  2·SMAX = 3^45−1，两个有符号操作数的幅值和永不越出 3^45；「`|SMIN| = SMAX + UMAX % 2`」同理——guest 的
+  UMAX 是偶数；「有符号回绕值显式落负」在三列上都是等价变异——最终强转 + 赋值就完成回绕，它存在只为不让
+  头文件依赖实现定义的越界转换（C23 6.3.1.3）。
+- **自用（Dogfooding）**：`cc/trirv_arena.c` 两处 `ckd_add`。`arena_need`：判定与原先的
+  「`n > ~(size_t)0 − 常量`」等价，但不再依赖编译器对 `~` 的常量折叠；`arena_take_block`：
+  `malloc(块头 + 数据区)` 的申请尺寸回绕检查——**原先没有这道检查**，`chunk` 很大时按回绕后的小尺寸申请、
+  `b->size` 却记着巨大值。红 → 绿实证：新测试对旧代码 2 条 FAIL，开 ASan 报
+  `heap-buffer-overflow ... in arena_alloc`。arena.c 没有乘法位点，`ckd_sub` / `ckd_mul` 无调用点。
+- **顺带钉下的实测事实**（2026-12-06，trirv_cc 与 tri-tcc 逐项一致）：char 族收窄符合 C 语义，一律
+  mod 243（`(unsigned char)-121 = 122`、`(unsigned char)-1 = 242`、`(signed char)183 = -60`）；tri-tcc 把
+  常量表达式里的 `~(size_t)0` 折成 2^64−1，落到 45-trit 约 7.2×10²⁰——不是 size_t 最大值，Arena 单测 t07
+  因此改为运行期求界值；trirv_cc 的 JAL 立即数是 13 trit，同一编译单元内调用点到被调函数超过 797,161
+  tryte 报 `JAL 超 imm13`（响亮失败，非静默；门禁程序按叶子分片绕开）。
+- **门禁落地**：新增 `trirv_stdckdint_diff.py`（套件 174 → 175）；锁套件 128 → 142——新增 **K. `<stdckdint.h>`
+  放行自证**：三列样本（溢出 / 回绕 / 乘零）编得过且算得对、plain char 三列必红、依赖闭包含头文件并受
+  同一套词法锁（位运算锁覆盖整个闭包，不只 `cc/`）、自用在位、`-H` 证明宿主构建实际包含的是仓库的头；
+  `_build_cache.unity_deps` 跟进仓库自带的尖括号 include，内容寻址缓存随头文件失效。Arena 单测 53 → 55。
+- **实测（落地树）**：差分 22/22；锁 142/142；Arena 16/0（55 项）；Type ADT 16/0；L3 oracle 23/23 +
+  电池 25/25 + 25/25 + 固定点；自举堆峰值 30,886,470 / 50,266,112 = 61.4%（头文件多 0.37 个百分点）。

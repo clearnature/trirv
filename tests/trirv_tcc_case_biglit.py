@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 import _bootstrap
+from _build_cache import HOST_STDCKDINT_INC    # 编译器源码里的 <stdckdint.h>：仓库自带，经 port_host 转发头与 guest 两列同源
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
@@ -72,7 +73,7 @@ CASES = [
 
 def build_cc(out):
     binp = os.path.join(out, "trirv_cc_case_biglit")
-    r = subprocess.run(["gcc", "-std=gnu11", "-O2", "-o", binp, SRC],
+    r = subprocess.run(["gcc", "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC + ["-o", binp, SRC],
                        capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         raise SystemExit(f"trirv_cc 构建失败: {r.stderr[:300]}")

@@ -27,6 +27,7 @@ import subprocess
 import sys
 
 import _bootstrap
+from _build_cache import HOST_STDCKDINT_INC    # 编译器源码里的 <stdckdint.h>：仓库自带，经 port_host 转发头与 guest 两列同源
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
@@ -132,7 +133,7 @@ def run(cmd, timeout=300):
 
 def build_stage0(out):
     cc = os.path.join(out, "trirv_cc_stage0")
-    r = run(["gcc", "-std=gnu11", "-O2", "-o", cc, SRC], timeout=300)
+    r = run(["gcc", "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC + ["-o", cc, SRC], timeout=300)
     if r.returncode != 0:
         return None, None, f"stage0 构建失败: {r.stderr[:200]}"
     libs = []

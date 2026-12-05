@@ -24,12 +24,24 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CSRC = os.path.join(ROOT, "cpp", "c")
 CCSRC = os.path.join(ROOT, "cc", "trirv_cc.c")
 
+# 仓库自带的标准头：编译器源码 #include <stdckdint.h>（cc/trirv_arena.c，ADR-45 v2 放行）。三列各有一个
+# 入口指向同一份实现 cpp/c/port/stdckdint.h（三列同源）：
+#   trirv_cc 自举  -I cpp/c/port        tri-tcc  -I cpp/c/port_tcc        宿主构建  -I cpp/c/port_host
+# 宿主构建点（build_host_cc、L3 stage0、锁的第 1 列、Arena 单元第 1 列 …）统一引用 HOST_STDCKDINT_INC。
+# 它的作用是确定性，不是补缺：没有入口时，工具链自带 <stdckdint.h> 的宿主会静默改用它（Apple clang 21 自带
+# 一个走 __builtin_*_overflow 的，gnu11 档位也可用——2026-12-06 实测 -H），没有的宿主才报 file not found。
+# 不能 -I cpp/c/port：那会把 guest 的 <stdio.h> <string.h> 排到 SDK 前面。
+PORT_HOST_DIR = os.path.join(CSRC, "port_host")
+HOST_STDCKDINT_INC = ["-I", PORT_HOST_DIR]
+
 
 def unity_deps(entry):
     """entry 经引号 #include 递归纳入的本地源文件 = unity 单 TU 的全部编译依赖。
 
     cc/trirv_cc.c 以 #include "trirv_type.c" 单 TU 编译：被包含的模块/头文件改动同样
-    改变产物，只看入口文件（的 mtime 或内容）都会漏。条件编译分支里的 include 一并纳入。"""
+    改变产物，只看入口文件（的 mtime 或内容）都会漏。条件编译分支里的 include 一并纳入。
+    仓库自带的标准头（<stdckdint.h>：cpp/c/port_host 下有同名文件的尖括号 include）同样跟进——
+    转发头再经引号 include 到实现，两头都在闭包里。"""
     seen = []
 
     def visit(p):
@@ -41,8 +53,11 @@ def unity_deps(entry):
                 text = fp.read()
         except OSError:
             return
-        for inc in re.findall(r'^[ \t]*#[ \t]*include[ \t]*"([^"\n]+)"', text, re.M):
-            q = os.path.normpath(os.path.join(os.path.dirname(p), inc))
+        incs = re.findall(r'^[ \t]*#[ \t]*include[ \t]*"([^"\n]+)"', text, re.M)
+        incs += [os.path.join(PORT_HOST_DIR, a) for a in re.findall(r'^[ \t]*#[ \t]*include[ \t]*<([^>\n]+)>', text, re.M)
+                 if os.path.isfile(os.path.join(PORT_HOST_DIR, a))]
+        for inc in incs:
+            q = os.path.normpath(inc if os.path.isabs(inc) else os.path.join(os.path.dirname(p), inc))
             if os.path.isfile(q):
                 visit(q)
 
@@ -157,7 +172,7 @@ def build_host_cc(extra=None, timeout=300):
             return target
         base = target[:-len(EXE)] if EXE else target
         tmp = base + f".tmp.{os.getpid()}" + EXE
-        cmd = ([HOSTCC, "-std=gnu11", "-O2"] + extra
+        cmd = ([HOSTCC, "-std=gnu11", "-O2"] + extra + HOST_STDCKDINT_INC
                + ["-o", tmp, CCSRC])
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         if r.returncode != 0:

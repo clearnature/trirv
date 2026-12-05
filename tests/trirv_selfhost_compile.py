@@ -11,6 +11,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _build_cache import HOST_STDCKDINT_INC    # 编译器源码里的 <stdckdint.h>：仓库自带，经 port_host 转发头与 guest 两列同源
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CC_SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
 
@@ -34,7 +37,7 @@ def classify(msg):
 
 def build_cc(tmp):
     out = os.path.join(tmp, "trirv_cc")
-    r = subprocess.run(["gcc", "-std=gnu11", "-O2", "-o", out, CC_SRC],
+    r = subprocess.run(["gcc", "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC + ["-o", out, CC_SRC],
                        capture_output=True, text=True, timeout=300)
     if r.returncode != 0:
         print(f"trirv_cc 构建失败: {r.stderr[:300]}")

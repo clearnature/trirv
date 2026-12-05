@@ -28,6 +28,15 @@ static size_t up(size_t n)
     return r == 0 ? n : n + (ARENA_ALIGN - r);
 }
 
+/* size_t 的最大值在运行期求，不写成 ~(size_t)0：tri-tcc 的常量折叠是 64 位二进制模型，常量表达式里的
+ * ~(size_t)0 会折成 2^64-1，落到 45-trit 目标上回绕成约 7.2×10^20——并不是 size_t 的最大值（2026-12-06 实测）。 */
+static size_t umax(void)
+{
+    size_t z = 0;
+    z = ~z;
+    return z;
+}
+
 static int aligned(const void *p)
 {
     return (size_t)p % ARENA_ALIGN == 0;
@@ -280,12 +289,22 @@ static void test_overflow(void)
     p = (unsigned char *)arena_alloc(&a, 10);
     live0 = a.live;
     sa0 = a.sys_allocs;
-    check(p != NULL && arena_alloc(&a, ~(size_t)0) == NULL && arena_alloc(&a, ~(size_t)0 - 4) == NULL,
+    check(p != NULL && arena_alloc(&a, umax()) == NULL && arena_alloc(&a, umax() - 4) == NULL,
           "t07 oversized request returns NULL");
     check(a.live == live0 && a.sys_allocs == sa0 && a.nblocks == 1 && a.off == up(10)
           && arena_check(&a) == 0, "t07 failed request leaves the arena unchanged");
     p = (unsigned char *)arena_alloc(&a, 8);
     check(p != NULL && a.live == live0 + up(8), "t07 arena still works afterwards");
+    arena_destroy(&a);
+
+    /* 块头 + 数据区的申请尺寸回绕：chunk 取「最大值向下对齐」——请求本身合法（10 字节），但块头 + chunk
+     * 放不进 size_t。原先这里没有检查：按回绕后的小尺寸申请、b->size 却记着巨大值。 */
+    arena_init(&a, up(umax() - (ARENA_ALIGN - 1)));
+    check(a.chunk > umax() - ARENA_ALIGN && arena_alloc(&a, 10) == NULL,
+          "t07 oversized chunk: allocation refused instead of a wrapped malloc size");
+    check(a.nblocks == 0 && a.sys_allocs == 0 && a.chain == NULL && a.held == 0 && arena_check(&a) == 0
+          && arena_alloc(&a, 10) == NULL,
+          "t07 oversized chunk: refused allocation leaves the arena unchanged");
     arena_destroy(&a);
 }
 

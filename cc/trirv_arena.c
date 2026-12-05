@@ -4,6 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* <stdckdint.h>（C23 7.20，ADR-45 v2 放行）：实现在 cpp/c/port/stdckdint.h，各列经自己的入口找到同一份头——
+ * trirv_cc 自举 -I cpp/c/port，tri-tcc -I cpp/c/port_tcc，宿主构建 -I cpp/c/port_host（三列同源：不用工具链
+ * 恰好自带的那个头）。
+ * 不能写引号相对路径 ../cpp/c/port/stdckdint.h：VM 的文件沙箱拒绝带 .. 的路径，自举列会 file not found
+ * （2026-12-06 实测）。依赖闭包由 _build_cache.unity_deps 跟进，头文件一改缓存即失效。
+ * 三列差分门禁：tests/trirv_stdckdint_diff.py（宿主对 __builtin_*_overflow + 45-trit 模型）。 */
+#include <stdckdint.h>
+
 /* 块的 data 区起点自己对齐，不依赖 malloc 的对齐类：guest 的 malloc 返回的指针实测
  * 不是字对齐的（两列 guest 编译器下都是 a % 9 == 1），宿主上也不假定 malloc 给到 16。
  * 地址运算用 size_t——宿主与两列 guest 上它都与指针同宽（单测 t00 核对）。 */
@@ -24,7 +32,10 @@ static unsigned char *arena_align_ptr(unsigned char *p)
 /* 请求 n 字节占用的对齐后字节数；n == 0 按 1 字节；任何块都放不下（溢出）返回 0。 */
 static size_t arena_need(size_t n)
 {
-    if (n > ~(size_t)0 - sizeof(ArenaBlock) - ARENA_PAD - (ARENA_ALIGN - 1) - 1) return 0;
+    size_t total;
+    /* 块头 + 对齐垫 + 取整余量连同请求本身放不进 size_t 即溢出。ckd_add 只在精确结果越出 size_t 值域时
+     * 报溢出（C23 7.20.1）——判定与原先的「n > ~(size_t)0 − 常量」等价，但不再依赖编译器对 ~ 的常量折叠。 */
+    if (ckd_add(&total, n, sizeof(ArenaBlock) + ARENA_PAD + (ARENA_ALIGN - 1) + 1)) return 0;
     return arena_round_up(n == 0 ? 1 : n);
 }
 
@@ -33,7 +44,7 @@ static ArenaBlock *arena_take_block(Arena *a, size_t need)
 {
     ArenaBlock **pp = &a->spare;
     ArenaBlock *b = a->spare;
-    size_t size;
+    size_t size, raw;
     while (b != NULL && b->size < need) {      /* 复用链首次适配 */
         pp = &b->next;
         b = b->next;
@@ -45,7 +56,10 @@ static ArenaBlock *arena_take_block(Arena *a, size_t need)
         /* chunk == 0（全零的 Arena、destroy 之后）取默认块：零状态本身就是可用状态 */
         size_t chunk = a->chunk == 0 ? ARENA_DEFAULT_CHUNK : a->chunk;
         size = chunk > need ? chunk : need;    /* 大请求独占整块 */
-        b = (ArenaBlock *)malloc(sizeof(ArenaBlock) + ARENA_PAD + size);
+        /* 块头 + 数据区的申请尺寸：回绕就不申请。原先没有这道检查——chunk 很大时会按回绕后的小尺寸申请，
+         * 而 b->size 记的是巨大值，后续按它写入就越界。 */
+        if (ckd_add(&raw, sizeof(ArenaBlock) + ARENA_PAD, size)) return NULL;
+        b = (ArenaBlock *)malloc(raw);
         if (b == NULL) return NULL;
         b->size = size;
         b->data = arena_align_ptr((unsigned char *)(b + 1));
