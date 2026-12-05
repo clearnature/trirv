@@ -179,7 +179,7 @@ SUITES = [
     ("trirv_c11_c23.py",          "C11/C23 目标集 22+10 探针（tri-tcc 列）", False, None),
     ("trirv_c11_c23_cc.py",       "C11/C23 目标集 32 例（trirv_cc 主线，含 XFAIL 分列）", False, None),
     ("trirv_cc_bin_binding.py", "制品一致性 cc/bin/trirv_cc 与源码内容绑定（蓝图 §4.3-1）", False, None),
-    ("trirv_arena_unit.py", "Arena 基础库单元——三列编译 + 运行 + 宿主 ASan（48 项）", False, None),
+    ("trirv_arena_unit.py", "Arena 基础库单元——三列编译 + 运行 + 宿主 ASan（53 项）", False, None),
     ("trirv_routeb_golden.py", "路线 B Golden 回归——冻结点 449962d，130 条降级 C 哈希/退出码/诊断码", False, None),
     ("trirv_cc_trvo_link.py", "TRVO 跨单元链接 34 项——字符串引用/地址初值重定位/static 函数/类型字段/超长记录", False, None),
     ("trirv_selfhost_std_lock.py", "实现标准锁定 STD-TRV-SELFHOST-03（宿主 C99 严格 + 词法锁 + 禁用语法）", False, None),

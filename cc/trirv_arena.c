@@ -115,9 +115,13 @@ ArenaMark arena_mark(Arena *a)
 
 void arena_rewind(Arena *a, ArenaMark m)
 {
-    ArenaBlock *first = m.block->next;         /* 标记块之后到当前块的整段（当前块恒为链尾） */
+    ArenaBlock *first;
     ArenaBlock *p;
     size_t n = 0;
+    /* 标记打在空池上（m.block == NULL）：整条块链都作废，回到全零状态——首块的 next 落在
+     * chain 上而不是某个块的 next 里。2026-12-05：初版直接读 m.block->next，空池标记即
+     * 空指针解引用（宿主 SEGV；guest 读零页后静默带着坏链继续）。 */
+    first = m.block != NULL ? m.block->next : a->chain;
     if (first != NULL) {
         for (p = first; p != NULL; p = p->next) n++;
         if (a->spare == NULL) a->spare = first;
@@ -125,7 +129,8 @@ void arena_rewind(Arena *a, ArenaMark m)
             for (p = a->spare; p->next != NULL; p = p->next) { }   /* 接到复用链尾，保持分配序 */
             p->next = first;
         }
-        m.block->next = NULL;
+        if (m.block != NULL) m.block->next = NULL;
+        else a->chain = NULL;
         a->nspare += n;
         a->nblocks -= n;
     }

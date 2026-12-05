@@ -145,7 +145,7 @@ static void test_rewind(void)
 {
     Arena a;
     ArenaMark mark;
-    unsigned char *keep, *b1, *b2, *b3, *c1, *c2, *c3, *p0;
+    unsigned char *keep, *b1, *b2, *b3, *c1, *c2, *c3, *p0, *p1;
     size_t live0, nb0, sa0;
 
     arena_init(&a, 144);
@@ -191,6 +191,26 @@ static void test_rewind(void)
           && a.nspare == 0 && arena_check(&a) == 0, "t05 in-block rewind");
     take(&a, 8, 2, 11);
     check(obj[2] == p0 && filled(obj[0], 16, 8), "t05 in-block rewind: next allocation lands on the mark");
+    arena_destroy(&a);
+
+    /* 空池上打标记再回退：回到全零状态，开出的块进复用链。2026-12-05 补——M0 的 48 项没有这条：
+     * 初版 rewind 直接读 m.block->next，标记打在空池上时 m.block == NULL（宿主 UBSan+ASan 实测
+     * SEGV；guest 上读零页静默继续）。TypeCtx 接 Arena 后，全新上下文第一次解析类型就走这条路。 */
+    arena_init(&a, 0);
+    mark = arena_mark(&a);
+    check(mark.block == NULL && mark.off == 0 && mark.live == 0, "t05 mark on an empty arena has no current block");
+    p0 = (unsigned char *)arena_alloc(&a, 24);
+    sa0 = a.sys_allocs;
+    check(p0 != NULL && a.nblocks == 1, "t05 empty-mark: the first allocation opens one block");
+    arena_rewind(&a, mark);
+    check(a.chain == NULL && a.cur == NULL && a.off == 0 && a.live == 0 && a.nblocks == 0
+          && a.nspare == 1 && arena_check(&a) == 0, "t05 empty-mark rewind: back to the empty state, block kept as spare");
+    p1 = (unsigned char *)arena_alloc(&a, 16);
+    check(p1 == p0 && a.sys_allocs == sa0 && arena_check(&a) == 0, "t05 empty-mark rewind: next allocation reuses the spare block");
+    /* 空池标记回退后再 reset：仍然全零 */
+    arena_rewind(&a, mark);
+    arena_reset(&a);
+    check(a.chain == NULL && a.cur == NULL && arena_check(&a) == 0, "t05 empty-mark rewind then reset: still empty");
     arena_destroy(&a);
 }
 
