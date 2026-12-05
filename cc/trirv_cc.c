@@ -1044,6 +1044,47 @@ static void pp_reset(void){
     NPMAC=0;
 }
 
+/* 2026-12-05 省堆：标识符/运算符文本驻留。词法器原先每出一个 token 就 malloc 一份
+   文本，且从不释放（AST 节点、符号表按指针引用名字，没有任何 free(n->s)）——
+   自编译约 6.2 万个小块，guest 上每块连头 27 tryte，共约 1.7M。驻留后同文本共享
+   一份，读侧（strcmp/strlen）不变，也不依赖指针序。表在堆上（不占静态数据区），
+   开放寻址，装填过 7 成即翻倍；下标取模，不假设表长是 2 的幂。 */
+static char **STAB; static unsigned STABC, STABN;
+/* 乘加散列（不用 FNV-1a 的 ^：实现标准锁禁用二元位运算，见 tests/trirv_selfhost_std_lock.py
+ * E 条）。乘子与 2^32、3^45 都互素，逐字符可逆；散列值只在本次进程内使用。 */
+static unsigned str_hash(const char*s,int len){
+    unsigned h=2166136261u;
+    for(int i=0;i<len;i++) h=h*16777619u+(unsigned char)s[i];
+    return h;
+}
+static void stab_grow(void){
+    unsigned nc=STABC*2+1, i, j;
+    char **nt=calloc(nc,sizeof(char*));
+    if(!nt){ fprintf(stderr,"trirv_cc: out of memory（str_intern）\n"); exit(125); }
+    for(i=0;i<STABC;i++) if(STAB[i]){
+        j=str_hash(STAB[i],(int)strlen(STAB[i]))%nc;
+        while(nt[j]) if(++j==nc) j=0;
+        nt[j]=STAB[i];
+    }
+    free(STAB); STAB=nt; STABC=nc;
+}
+static char*str_intern(const char*s,int len){
+    unsigned h, i;
+    if(!STAB){
+        STABC=6561; STAB=calloc(STABC,sizeof(char*)); STABN=0;   /* 6561 = 3^8 */
+        if(!STAB){ fprintf(stderr,"trirv_cc: out of memory（str_intern）\n"); exit(125); }
+    }
+    if((STABN+1)*10>STABC*7) stab_grow();
+    h=str_hash(s,len); i=h%STABC;
+    while(STAB[i]){
+        if(!strncmp(STAB[i],s,(size_t)len)&&!STAB[i][len]) return STAB[i];
+        if(++i==STABC) i=0;
+    }
+    { char*d=malloc((size_t)len+1); memcpy(d,s,(size_t)len); d[len]=0;
+      if(!d){ fprintf(stderr,"trirv_cc: out of memory（str_intern）\n"); exit(125); }
+      STAB[i]=d; STABN++; return d; }
+}
+
 static void lex(const char*src){
     const char*p=src; LEXLINE=1;
     while(*p){
@@ -1206,7 +1247,7 @@ static void lex(const char*src){
         }
         if(isid0((unsigned char)*p)){
             const char*q=p; while(isidc((unsigned char)*q))q++;
-            int len=q-p; char*s=malloc(len+1); memcpy(s,p,len); s[len]=0;
+            int len=q-p; char*s=str_intern(p,len);
             if((*q=='"'||*q=='\'')&&(!strcmp(s,"L")||!strcmp(s,"u")||!strcmp(s,"U")||!strcmp(s,"u8"))){
                 /* L"x" / u"x" / U"x" / u8"x"（及字符形式）：无宽字符运行时（libc 缺口清单里的
                  * wchar 项）。此前拆成标识符 + 字符串，报 "expect ';' got 'string literal'"。 */
@@ -1237,11 +1278,10 @@ static void lex(const char*src){
             "*=","/=","%=","+=","-=","&=","^=","|=",NULL};
         int matched=0;
         for(int i=0;ops[i];i++){ int L=strlen(ops[i]);
-            if(!strncmp(p,ops[i],L)){ char*s=malloc(L+1); memcpy(s,ops[i],L); s[L]=0;
-                t.kind=TK_OP; t.s=s; tok_push(t); p+=L; matched=1; break; }
+            if(!strncmp(p,ops[i],L)){ t.kind=TK_OP; t.s=(char*)ops[i]; tok_push(t); p+=L; matched=1; break; }
         }
         if(matched) continue;
-        { char*s=malloc(2); s[0]=*p; s[1]=0; t.kind=TK_OP; t.s=s; tok_push(t); p++; }
+        { t.kind=TK_OP; t.s=str_intern(p,1); tok_push(t); p++; }
     }
     Token e={0}; e.kind=TK_EOF; e.s=""; tok_push(e);
     /* token 数组按 2 倍扩容，收尾时把尾部空闲槽还给堆：自编译 ~8 万 token 时容量
@@ -4920,10 +4960,30 @@ static char **LOOPEND, **LOOPCONT;
 static int NLOOP, CAPLOOP, CAPLOOPC, CAPLOOPB;   /* CAPLOOPB：LOOPBLK 容量 */
 static char *FUNC_EPILOGUE;   /* 当前函数的 epilogue 标签（return 跳这里统一恢复帧） */
 
+/* 2026-12-05 省堆：输出行文本走行池。emitf 的行文本只读、不单条释放（汇编前只做指针级
+   压缩），此前每行一份 strdup：自编译约 17 万行，guest 上每块连头 27–45 tryte，合计约
+   6.1M。实测它们还把解析完成时留下的唯一整块空闲区（已释放的 token 数组，约 6.7M）
+   从底部蚕食掉，汇编末尾的大数组（OUT 扩容 2.36M / prog 2.40M / 符号展开表 2×1.18M）
+   要整块连续空间，只能顶高 brk。行池按 25 万 tryte 的块 bump 分配：同样的行约 2.9M，
+   且不再用十几万个小块切碎空闲区。换块时旧块尾部余量作废（上限一块）。
+   两遍生成的第 0 遍占位行留在池里不回收（每函数 2 行，量小）。 */
+static char *OUTPOOL; static int OUTPOOL_N, OUTPOOL_CAP;
+static char*out_pool(const char*s){
+    int n=(int)strlen(s)+1;
+    if(!OUTPOOL||OUTPOOL_N+n>OUTPOOL_CAP){
+        int cap=n>250000?n:250000;
+        OUTPOOL=malloc((size_t)cap);
+        if(!OUTPOOL){ fprintf(stderr,"trirv_cc: out of memory（输出行池）\n"); exit(125); }
+        OUTPOOL_N=0; OUTPOOL_CAP=cap;
+    }
+    memcpy(OUTPOOL+OUTPOOL_N,s,(size_t)n);
+    OUTPOOL_N+=n;
+    return OUTPOOL+OUTPOOL_N-n;
+}
 static void emitf(const char*fmt,...){
     char buf[512]; va_list ap; va_start(ap,fmt); vsnprintf(buf,sizeof(buf),fmt,ap); va_end(ap);
     if(NOUT>=CAPOUT){CAPOUT=CAPOUT?CAPOUT*2:256;OUT=realloc(OUT,CAPOUT*sizeof(char*));}
-    OUT[NOUT++]=strdup(buf);
+    OUT[NOUT++]=out_pool(buf);
 }
 static char* newlbl(const char*tag){ char b[32]; snprintf(b,sizeof(b),"_L%d",++LBL); (void)tag; return strdup(b); }
 static void lbl(const char*s){ emitf("%s:",s); }
