@@ -190,10 +190,17 @@
   OOM 立即诊断退出；所有文件内 `static` 符号带模块前缀（`type_`、`hir_`、`sema_`…），
   防止 unity amalgam 符号冲突；禁止调用**自举链接单元内未定义**的宿主库函数
   （`strtol`、`isxdigit` 等，见 ADR-44 §七-4）。
-* **门禁（2026-12-05，`tests/trirv_selfhost_std_lock.py`）**：第 1 列命令（`$HOSTCC -std=c99
-  -pedantic -Wall -Wextra -Werror`）零诊断 + 词法锁（C11/C23 关键字、头文件宏形态、GNU 扩展；
-  `__attribute__`/`__typeof__` 连 `-pedantic` 都不报）+ 禁用语法子集（指定初始化器、复合字面量、
-  柔性数组成员、匿名成员、`[[属性]]`）+ 自证（每类违规注入后检查器必须报出，干净 C99 样本零误报）。
+* **门禁（2026-12-05，`tests/trirv_selfhost_std_lock.py`，38 项，fast 集；拍板 2026-12-05）**：
+  范围自动发现（`cc/` 顶层 `trirv_*.c/.h` + 子系统目录 `ctx/ lex/ type/ sema/ hir/ cg/`，
+  新增统一编译器模块无需改套件）。两条硬规则：① 第 1 列命令（`$HOSTCC -std=c99 -pedantic
+  -pedantic-errors -Wall -Wextra -Werror`）编译 unity 入口，每个模块 `.c` 另行独立编译
+  （unity 包含会掩盖缺失的 `#include`），零诊断；② 词法级红线扫描——先剥离注释与字符串/字符
+  字面量，命中 C11/C23 关键字（`_Generic`/`_Static_assert`/`_Alignas`/`_Alignof`/`typeof`/
+  `typeof_unqual`/`constexpr`/`nullptr`/`_BitInt`/`_Atomic`/`thread_local`…）、头文件宏形态、
+  GNU 扩展或 `[[` 属性括号即 FAIL 并报出文件名与行号（`__attribute__`/`__typeof__` 连
+  `-pedantic` 都不报，只能靠词法拦）。另附禁用语法子集（指定初始化器、复合字面量、
+  柔性数组成员、匿名成员）与自证（每类违规注入后检查器必须报出，范围发现对合成目录能红
+  且不误收，干净 C99 样本零误报）。
   动机：`trirv_cc` 的目标语言自 2026-12-05 起已能编译禁用语法子集里的写法，「自举固定点通过」
   不再能拦住它们进入编译器源码——实现标准必须独立于 trirv_cc 的自身能力被锁住。
 * **在册例外（只减不增；新增 = 放宽实现基线，走 ADR 修订）**：

@@ -10,9 +10,10 @@ STD-TRV-LANG-02）是两件事。目标语言扩到 C23/C++23 的同时，`cc/tr
 trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住有人在编译器源码里写
 `_Generic`——所以本套件把实现标准**独立于 trirv_cc 的能力**锁成门禁：
 
-  A. 第 1 列·宿主标准：`$HOSTCC -std=c99 -pedantic -Wall -Wextra -Werror -c cc/trirv_cc.c`
-     零诊断。非 ISO 的宿主库依赖只允许白名单（现仅 `strdup`，POSIX/C23）——在
-     严格模式隐藏它的宿主（glibc）上以隐式声明诊断形式出现，其余一律失败。
+  A. 第 1 列·宿主标准：`$HOSTCC -std=c99 -pedantic -pedantic-errors -Wall -Wextra -Werror`
+     编译 unity 入口 cc/trirv_cc.c，并把每个模块 .c（trirv_type.c 及后续新增的统一编译器
+     模块）再独立编译一次，全部零诊断。非 ISO 的宿主库依赖只允许白名单（现仅 `strdup`，
+     POSIX/C23）——在严格模式隐藏它的宿主（glibc）上以隐式声明诊断形式出现，其余一律失败。
   B. 词法锁（与编译器无关）：去注释/字面量后，C11/C23 关键字、C11+ 头文件宏形态、
      GNU 扩展一律不得出现（`__attribute__`/`__typeof__` 连 -pedantic 都不报）。
   C. 禁用语法子集（蓝图 STD-TRV-SELFHOST-03；trirv_cc 自 2026-12-05 起已能编译它们，
@@ -21,8 +22,9 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
   D. 自证（红门禁）：对每一类违规注入样本，A/B/C 的检查器必须报出；对干净 C99
      样本必须零误报。检查器空转即本套件失败。
 
-范围 = Stage0 种子要编译的全部源码：`cc/trirv_cc.c`（unity 包含 `trirv_type.c/.h`）。
-运行库（`cc/trirv_libc.c` 等）是 guest 侧目标代码，归 LANG-02 与 L3 管，不在此列。
+范围 = Stage0 种子要编译的全部源码，自动发现（见 compiler_sources）：`cc/` 顶层的
+trirv_*.c/.h + 子系统目录 ctx/ lex/ type/ sema/ hir/ cg/，现为 `cc/trirv_cc.c`（unity 包含
+`trirv_type.c/.h`）。运行库（`cc/trirv_libc.c` 等）是 guest 侧目标代码，归 LANG-02 与 L3 管，不在此列。
 ASan/UBSan 下的全量执行由 `run_all_tests.py --san` 承担。
 函数地址作静态初值（蓝图禁用项）需要语义分析，本套件不查——trirv_cc 仍拒绝它，自举即报。
 
@@ -37,13 +39,46 @@ import _bootstrap
 from _build_cache import HOSTCC
 
 ROOT = _bootstrap._R
+CC_DIR = os.path.join(ROOT, "cc")
 
-# Stage0 种子编译的全部实现源码（A 只编 unity 入口；B/C 逐文件词法检查）
+# Stage0 种子编译的实现源码 = 自动发现，新增模块无需改本文件：
+#   cc/ 顶层的 trirv_*.c/.h（unity 入口 cc/trirv_cc.c 也在其中）+ 子系统目录下的全部 .c/.h。
+# A 编译 unity 入口，并把每个模块 .c 再独立编译一次（unity 包含会掩盖缺失的 #include）；
+# B/C 逐文件检查——命中时报出真实文件名与行号（unity 展开后的行号对不上源文件）。
 UNITY_SRC = os.path.join("cc", "trirv_cc.c")
-LINT_SOURCES = [UNITY_SRC, os.path.join("cc", "trirv_type.c"), os.path.join("cc", "trirv_type.h")]
+KNOWN_SEED_SOURCES = {UNITY_SRC, os.path.join("cc", "trirv_type.c"), os.path.join("cc", "trirv_type.h")}
+# 蓝图 §二 的六个子系统落地目录（ctx/ lex/ type/ sema/ hir/ cg/），出现即纳入
+SUBSYSTEM_DIRS = ("ctx", "lex", "type", "sema", "hir", "cg")
+# cc/ 下的目标侧代码（guest 运行库/固件/工具）：归 LANG-02 与 L3 管，不是编译器实现
+NON_COMPILER_SOURCES = {
+    "trirv_bchar_libc.c", "trirv_bin.c", "trirv_binmem.c", "trirv_busybox.c", "trirv_crt.c",
+    "trirv_firmware.c", "trirv_guest_math.c", "trirv_guest_mem.c", "trirv_libc.c",
+    "trirv_mem_bytes.c", "trirv_musl.c", "trirv_stdio.c",
+}
 
-# 第 1 列：蓝图原命令 + 允许「隐式声明」降为警告以便套用 POSIX 白名单
-STRICT_FLAGS = ["-std=c99", "-pedantic", "-Wall", "-Wextra", "-Werror",
+
+def compiler_sources(cc_dir):
+    """发现编译器实现源码，返回相对 cc_dir 的路径（'/' 分隔）。"""
+    out = []
+    for name in sorted(os.listdir(cc_dir)):
+        p = os.path.join(cc_dir, name)
+        if os.path.isdir(p):
+            if name in SUBSYSTEM_DIRS:
+                for dp, dns, fns in os.walk(p):
+                    dns.sort()
+                    out += [os.path.relpath(os.path.join(dp, fn), cc_dir).replace(os.sep, "/")
+                            for fn in sorted(fns) if fn.endswith((".c", ".h"))]
+        elif name.startswith("trirv_") and name.endswith((".c", ".h")) and name not in NON_COMPILER_SOURCES:
+            out.append(name)
+    return out
+
+
+LINT_SOURCES = [os.path.join("cc", s) for s in compiler_sources(CC_DIR)]
+INCLUDE_DIRS = ["cc"] + [os.path.join("cc", d) for d in SUBSYSTEM_DIRS
+                         if os.path.isdir(os.path.join(CC_DIR, d))]
+
+# 第 1 列：蓝图原命令（拍板口径另加 -pedantic-errors）+ 允许「隐式声明」降为警告以便套用 POSIX 白名单
+STRICT_FLAGS = ["-std=c99", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
                 "-Wno-error=implicit-function-declaration"]
 # 非 ISO C99 的宿主库依赖白名单（名字, 依据）
 POSIX_ALLOWLIST = {
@@ -329,11 +364,18 @@ def main():
             print("FAIL %s%s" % (tag, (": " + detail) if detail else ""))
 
     # ---------- A. 第 1 列·宿主标准 ----------
-    good, diag, allowed = strict_compile(UNITY_SRC, ["cc"])
-    check("A 第 1 列 %s -std=c99 -pedantic -Wall -Wextra -Werror：%s" % (HOSTCC, UNITY_SRC),
+    check("范围发现含已知种子源（trirv_cc.c / trirv_type.c / trirv_type.h）：%d 个文件" % len(LINT_SOURCES),
+          KNOWN_SEED_SOURCES <= set(LINT_SOURCES), "漏：%s" % sorted(KNOWN_SEED_SOURCES - set(LINT_SOURCES)))
+    good, diag, allowed = strict_compile(UNITY_SRC, INCLUDE_DIRS)
+    check("A 第 1 列 %s -std=c99 -pedantic -pedantic-errors -Wall -Wextra -Werror：%s" % (HOSTCC, UNITY_SRC),
           good, diag.strip()[-1200:])
     for name in allowed:
         check("A POSIX 白名单依赖 %s（%s）" % (name, POSIX_ALLOWLIST[name]), True)
+    # 每个模块 .c 独立编译：unity 包含会掩盖缺失的 #include
+    for src in LINT_SOURCES:
+        if src.endswith(".c") and src != UNITY_SRC:
+            good, diag, _ = strict_compile(src, INCLUDE_DIRS)
+            check("A 第 1 列 模块独立编译：%s" % src, good, diag.strip()[-1200:])
 
     # ---------- B/C. 词法锁 + 禁用语法 ----------
     used_all = set()
@@ -343,7 +385,7 @@ def main():
         hits, stripped = lint_source(text, src)
         used_all |= exceptions_used(stripped, src)
         check("B+C 词法/语法锁：%s（%d 行）" % (src, stripped.count("\n") + 1), not hits,
-              "; ".join("L%d %s %s" % h for h in hits[:12]))
+              "; ".join("%s:L%d %s %s" % ((src,) + h) for h in hits[:12]))
     declared = {(tok, stmt) for tok, es in TOKEN_EXCEPTIONS.items() for f, stmt in es}
     check("B 例外表无死条目（例外已从源码消除的须删表项）：%d 条在册" % len(declared),
           declared == used_all, "表内有而源码已无：%s" % sorted(declared - used_all))
@@ -426,8 +468,24 @@ int main(int argc, char **argv){
           not non_posix_implicit("x.c:1:1: warning: implicit declaration of function 'strdup'")
           and non_posix_implicit("x.c:1:1: warning: implicit declaration of function 'strtoul'") == {"strtoul"})
 
-    # 第 1 列的编译器必须真的拒绝越界写法
+    # 范围发现必须能红：新增模块/子系统目录自动纳入；目标侧代码、脚本、非子系统目录不误收
     tmp = _bootstrap.run_dir()
+    tmp_cc = os.path.join(tmp, "cc")
+    for rel in ("trirv_cc.c", "trirv_type.c", "trirv_type.h", "trirv_arena.c", "trirv_arena.h",
+                "trirv_hir.c", "trirv_libc.c", "trirv_guest_math.c", "trirv_cc.py", "notes.md",
+                "ctx/trirv_ctx.c", "hir/pass_layout.c", "tools/trirv_tool.c", "cc/__pycache__/x.c"):
+        p = os.path.join(tmp_cc, rel)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "w").close()
+    must = {"trirv_arena.c", "trirv_arena.h", "trirv_hir.c", "ctx/trirv_ctx.c", "hir/pass_layout.c"}
+    must_not = {"trirv_libc.c", "trirv_guest_math.c", "trirv_cc.py", "notes.md",
+                "tools/trirv_tool.c", "cc/__pycache__/x.c"}
+    found = set(compiler_sources(tmp_cc))
+    check("D 范围发现能红：新增模块与子系统目录自动纳入", must <= found, "漏：%s" % sorted(must - found))
+    check("D 范围发现不误收：目标侧运行库/脚本/非子系统目录", not (found & must_not),
+          "误收：%s" % sorted(found & must_not))
+
+    # 第 1 列的编译器必须真的拒绝越界写法
     COMPILE_MUST_FAIL = [
         ("_Static_assert（C11）", 'int main(void){ _Static_assert(1, "x"); return 0; }'),
         ("匿名 union 成员（C11）", "struct S { int a; union { int b; char c[4]; }; };\nint main(void){ return 0; }"),
