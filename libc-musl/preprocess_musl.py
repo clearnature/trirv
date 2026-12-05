@@ -211,9 +211,13 @@ def preprocess(text):
     if re.search(r'\(\s*[a-z_]+_t\s*\)\s*\{', text):
         text = '#error TRIRV_SKIP: compound literal (type){...} -> rewrite in musl_tri\n' + text
     # 浮点（double/float 字面量）—— P4 起 musl_tri/ 有三进制原生重写
-    # （strtod_tri/ecvt_tri，TF45 raw ABI），此守卫仅拦未经重写的上游文件
+    # （strtod_tri/ecvt_tri，TF45 raw ABI），此守卫仅拦未经重写的上游文件。
+    # 2026-12-06：理由文案更正。原文「DECISIONED: no FP on TriRV」已过时（ADR-38）——浮点是 TriRV
+    # 的核心能力（TF45 / F 扩展，tri-tcc 在用）；这里跳过的唯一原因是 trirv_cc 在 TF45 接入前
+    # 没有浮点后端（TRV-TEMP-FLOAT-GUARD），上游浮点单元要等接入后再评估。
     if re.search(r'\b(double|float)\b', text):
-        text = '#error TRIRV_SKIP(DECISIONED: no FP on TriRV, see README section 6)\n' + text
+        text = ('#error TRIRV_SKIP(上游浮点单元：trirv_cc 在 TF45 接入前无浮点后端，'
+                '排期 M3 之后；三进制原生重写见 musl_tri/)\n' + text)
     # stdio 内部依赖（vfprintf 内部 scan 系；FILE 已随批次 6 桥受支持——
     # 桥+锁桩+虚拟磁盘面落地，本名单移除 FILE，2026-11-24）
     if re.search(r'\b(sh_fromstring|__intscan|shlim|shcnt)\b', text):
