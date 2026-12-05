@@ -6970,7 +6970,15 @@ static void gen_init_at(const char*ty,int off,Node*init,int*slot){
         return;
     }
     TDN=0; int r=eval(init);
-    store_off(r,8,off,ty);
+    if(struct_find(ty)){
+        /* 结构体类型的成员/元素由表达式初始化（`struct Q q = { p, 3 }`、
+           `{ mk(1,2), 3 }`、`(struct Q){ (struct P){7,8}, 9 }`）：表达式的值是首地址，
+           要从源地址整块拷入——与顶层声明 `struct P b = a;` 同一做法。此前走下面的
+           store_off，把源地址存进了第一个成员（静默错编：262162 0 3）。 */
+        int dst=tacq();
+        addr_add_off(dst, 8, off);
+        copy_words(dst,r,ty_bytes(ty));
+    } else store_off(r,8,off,ty);
     TDN=0;
 }
 

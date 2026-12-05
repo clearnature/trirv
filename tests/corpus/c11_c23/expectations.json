@@ -161,6 +161,12 @@
       "exit": 0
     },
     {
+      "file": "29_struct_subobj_copy.c",
+      "std": "c11",
+      "kind": "positive",
+      "exit": 0
+    },
+    {
       "file": "90_reject_complex.c",
       "std": "c11",
       "kind": "reject",

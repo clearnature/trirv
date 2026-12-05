@@ -89,6 +89,14 @@ PROBES = [
      "struct S{int *p; int n;};\n"
      "int main(void){ int g=5; int *q[2]={&g,0}; struct S s=(struct S){&g,2};\n"
      "  return *q[0] + s.n; }", 7),
+    ("struct_subobj",
+     # 结构体类型的成员/元素由表达式初始化（2026-12-05）：trirv_cc 此前把源地址存进第一个成员
+     # （静默错编）。q = 1 2 3、r = 4 5 6、a = {1 2, 1 2}；和 = 6 + 15 + 3 + 2 = 26。
+     "struct P{int x,y;}; struct Q{struct P p; int z;};\n"
+     "struct P mk(int a,int b){ struct P t; t.x=a; t.y=b; return t; }\n"
+     "int main(void){ struct P a={1,2}; struct Q q={a,3};\n"
+     "  struct Q r=(struct Q){(struct P){4,5},6}; struct P b[2]={a, mk(1,2)};\n"
+     "  return q.p.x+q.p.y+q.z + r.p.x+r.p.y+r.z + b[0].x + b[1].y; }", 26),
 ]
 
 PINC = ["-I", "cpp/c/port"]        # 电池用例的 #include <stdarg.h>
