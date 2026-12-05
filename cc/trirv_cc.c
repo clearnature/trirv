@@ -95,8 +95,36 @@ static uint32_t encR(int op,int f2,int rs2,int rs1,int funct,int rd){
  * 反条件分支(imm=2 固定槽距) + JAL zero 承担长跳（2 槽布局）。
  * RELAX_HIT=本轮有新增标记 → assemble_all 外层再迭代一轮
  * （弛豫 +1 槽移动后续标签，LABS 重建自动反映——trirv_cc 每轮重扫
- * OUT 无基线累积问题）。数组容量跟随 CAPOUT（gen 定格后分配）。 */
-static int *RELAX, *RELAX_LBLV; static int RELAX_CUR=0, RELAX_MODE=0, RELAX_HIT=0;
+ * OUT 无基线累积问题）。标记存稀疏有序表（rlx_*，2026-12-05 省堆）。 */
+static int RELAX_CUR=0, RELAX_MODE=0, RELAX_HIT=0;
+/* 2026-12-05 省堆：弛豫标记改稀疏表——按 OUT 行号有序的 (行号, 标签槽) 对。原实现按
+ * CAPOUT 各 calloc 一份 int 数组：自编译 CAPOUT=262144 时两份共 4.72M tryte，在汇编末尾
+ * 才分配、要整块连续空间，而真正被标记的行只有几百条。语义不变：RELAX[i]=1 ⇔ 表里有
+ * 行号 i，RELAX_LBLV[i] ⇔ 其标签槽。二分定位，不依赖标记出现的顺序。 */
+static int *RLX_IDX, *RLX_LV; static int NRLX, CAPRLX;
+static int rlx_pos(int i){                     /* 第一个行号 >= i 的表项下标 */
+    int lo=0, hi=NRLX;
+    while(lo<hi){ int mid=lo+(hi-lo)/2; if(RLX_IDX[mid]<i) lo=mid+1; else hi=mid; }
+    return lo;
+}
+static int rlx_find(int i){ int p=rlx_pos(i); return (p<NRLX&&RLX_IDX[p]==i)?p:-1; }
+static int rlx_mark(int i,int lt){             /* 返回 1 = 新增标记；已有则只刷新标签槽 */
+    int p=rlx_pos(i);
+    if(p<NRLX&&RLX_IDX[p]==i){ RLX_LV[p]=lt; return 0; }
+    if(NRLX>=CAPRLX){
+        int nc=CAPRLX?CAPRLX*2:256; int *ni=realloc(RLX_IDX,(size_t)nc*sizeof(int));
+        int *nl;
+        if(!ni){ fprintf(stderr,"trirv_cc: out of memory（弛豫表）\n"); exit(125); }
+        RLX_IDX=ni;
+        nl=realloc(RLX_LV,(size_t)nc*sizeof(int));
+        if(!nl){ fprintf(stderr,"trirv_cc: out of memory（弛豫表）\n"); exit(125); }
+        RLX_LV=nl; CAPRLX=nc;
+    }
+    memmove(&RLX_IDX[p+1],&RLX_IDX[p],(size_t)(NRLX-p)*sizeof(int));
+    memmove(&RLX_LV[p+1],&RLX_LV[p],(size_t)(NRLX-p)*sizeof(int));
+    RLX_IDX[p]=i; RLX_LV[p]=lt; NRLX++;
+    return 1;
+}
 /* 最终编码轮标志（assemble_all 的编码循环置 1）。此前的坑（2026-12-05）：JAL/分支的
  * 标签操作数查不到时静默走 atoi(标签名)=0，编成「跳转到自己」——导入单元里一个没改名的
  * static 引用就这么无声通过。计数轮（prog 未分配）前向标签合法未定义，照旧容忍；最终轮里
@@ -7763,12 +7791,11 @@ static uint32_t asm_line(const char*line,int idx){
            宿主 gcc 的 d->fu^1 自举后把 BNE 编成 BLT（stage2 实证）。
            分支 funct 对：BEQ(0)↔BNE(1)、BLT(2)↔BGE(3)、BLTU(4)↔BGEU(5)。 */
         if(lt>=0 && (imm>lim || imm<-lim)){
-            if(!RELAX[RELAX_CUR]){ RELAX[RELAX_CUR]=1; RELAX_HIT=1; }
-            /* 坑实录（批次 8 strftime 6 分支 TRV2 实证）：RELAX_LBLV 只在首次
+            /* 坑实录（批次 8 strftime 6 分支 TRV2 实证）：标签槽若只在首次
              * 标记时写入 → 标签表随弛豫收敛移动后仍是旧值，展开 JAL 指向
              * 陈旧目标（差 2 槽=8 tryte，恰好跳过循环头检查 → 死循环）。
-             * 每次发射都必须刷新为当前标签表取值。 */
-            RELAX_LBLV[RELAX_CUR]=lt;
+             * rlx_mark 每次发射都把标签槽刷新为当前标签表取值；新增标记才算命中。 */
+            if(rlx_mark(RELAX_CUR,lt)) RELAX_HIT=1;
             int rev = (d->fu%2) ? d->fu-1 : d->fu+1;
             return encS(d->op,RELAX_MODE?2:imm,rs2,rs1,rev);
         }
@@ -8298,8 +8325,7 @@ static uint32_t* assemble_all(int*pn){
      * 见 fn_is_variadic）。驱动现只汇编一次，此处复位是防御。 */
     NSYM=0;
     NUNDEF_LBLS=0;                  /* 每次汇编重新收集（见 ASM_FINAL） */
-    if(!RELAX){ RELAX=calloc(CAPOUT?CAPOUT:1,sizeof(int));
-                RELAX_LBLV=calloc(CAPOUT?CAPOUT:1,sizeof(int)); }
+    /* 弛豫标记表（rlx_*）按需增长，汇编入口不再预分配 */
     /* 三阶段（2026-11-22 §5.7）：
      * 0) 定点迭代：标签收集 + &符号行展开计数。&引用可前向（如主程序引用
      *    导入单元的函数标签），首轮未命中按保守上界 7 条预占；LABS 每轮
@@ -8342,7 +8368,7 @@ static uint32_t* assemble_all(int*pn){
                 RELAX_CUR=i; RELAX_MODE=1;
                 asm_line(s,idx);
                 RELAX_MODE=0;
-                idx += 1 + RELAX[i];             /* 弛豫行占 2 槽（ADR-16） */
+                idx += 1 + (rlx_find(i)>=0);     /* 弛豫行占 2 槽（ADR-16） */
             }
         }
     }
@@ -8383,11 +8409,12 @@ static uint32_t* assemble_all(int*pn){
             continue;
         }
         if(*s){
-            if(RELAX[i]){                          /* 弛豫行：反条件词 + JAL zero 长跳 */
+            int rlx = rlx_find(i);
+            if(rlx>=0){                            /* 弛豫行：反条件词 + JAL zero 长跳 */
                 if(idx+2>progcap){ fprintf(stderr,"[asm] prog overflow relax idx=%d cap=%d\n",idx,progcap); exit(3); }
                 RELAX_MODE=1;
                 prog[idx]=asm_line(s,idx); RELAX_MODE=0; idx++;
-                prog[idx]=encU(O_JAL,RELAX_LBLV[i]-idx,ZERO); idx++;
+                prog[idx]=encU(O_JAL,RLX_LV[rlx]-idx,ZERO); idx++;
             } else {
                 if(idx+1>progcap){ fprintf(stderr,"[asm] prog overflow idx=%d cap=%d\n",idx,progcap); exit(3); }
                 prog[idx]=asm_line(s,idx); idx++;
