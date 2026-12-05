@@ -1,0 +1,924 @@
+{
+ "corpus": "cpp/tests/*.cpp（相对树根路径；降级 C 不嵌路径）",
+ "counts": {
+  "negative": 53,
+  "positive": 77
+ },
+ "entries": {
+  "test01_counter.cpp": {
+   "exit": 2,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "82db45c21a65f73097878223119f39fbaac359f9ceca5a94bcfe9ef3cfbb15fc",
+   "pyvm_exit": 2
+  },
+  "test02_vector.cpp": {
+   "exit": 11,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "24e2832702a692b3444b8a68616c9b454ecbbaef0314976a8f048f6138f4a064",
+   "pyvm_exit": 11
+  },
+  "test03_inherit.cpp": {
+   "exit": 5,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "4f4c800ea18c93c99213f2b43bc2a4e1f747ea2e0fa8de58ed041a61f4aa904a",
+   "pyvm_exit": 5
+  },
+  "test04_ref.cpp": {
+   "exit": 99,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "f136334a6f8f7a06cdc00bcf7aa3562173ce2e7f40082828e2c95b6ce4e99fab",
+   "pyvm_exit": 99
+  },
+  "test05_refparam.cpp": {
+   "exit": 25,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "e21b12f6cb5a71a08e0f8a58bbba730071639f91c7ba4117718d0d7282ca315b",
+   "pyvm_exit": 25
+  },
+  "test06_const.cpp": {
+   "exit": 19,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "201f9730de684e63dd13b3df136e51482a3b63f79a175523c7b92dd76ac1a023",
+   "pyvm_exit": 19
+  },
+  "test07_overload.cpp": {
+   "exit": 160,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "7437fd6f27c521d68429c2581db3a9b300f5588a34b9b34c850c4749a36e5131",
+   "pyvm_exit": 160
+  },
+  "test08a_n8_ref.cpp": {
+   "code": "N8",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] N8: 非 const 引用形参绑定临时量——C++ 法：非常量左值引用不延寿，保持拒绝",
+   "rc": 2
+  },
+  "test08b_lifetime.cpp": {
+   "exit": 7,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "b4bafd7fa9621045c58926303f72f98127748db6f844e79c6a842b4cdbbd2948",
+   "pyvm_exit": 7
+  },
+  "test09_sema.cpp": {
+   "exit": 70,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "7b374617792e118b0c68f84849cc63bd02479d04831b25499c3f22123af46050",
+   "pyvm_exit": 70
+  },
+  "test10_lifetime.cpp": {
+   "exit": 56,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "53ea6a34b6f22dac0bfc9e66a910ab204d887abc978b0856323ae8017625214f",
+   "pyvm_exit": 56
+  },
+  "test11_default.cpp": {
+   "exit": 69,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "73a604785872471f8760d0bd25daf0785bcb1cabf3c9a6ba094895cf0466644d",
+   "pyvm_exit": 69
+  },
+  "test12_freefunc.cpp": {
+   "exit": 33,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "2692a9891f1e12532752ed8b899eecffa67eb782df4a2b8a417db3e4e424714a",
+   "pyvm_exit": 33
+  },
+  "test13_namespaces.cpp": {
+   "exit": 44,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "807992e479d2120ecebc6cdfb807399f1c6c27cf509e732210fe0613d6c7aad7",
+   "pyvm_exit": 44
+  },
+  "test14_externc.cpp": {
+   "exit": 25,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "4ba665ee41f4dbef8527cd053a82f89bb2738f59f6a75ca5ecb4f84797ee457f",
+   "pyvm_exit": 25
+  },
+  "test15_new.cpp": {
+   "exit": 57,
+   "kind": "positive",
+   "libc": true,
+   "lowered_sha256": "0556b7cbe6cf2e5a4ca6950aafecaebd6698b05629d3476bc7c3df6a58f7c008",
+   "pyvm_exit": 57
+  },
+  "test16_operators.cpp": {
+   "exit": 122,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "23f777363659cd1678b4aa6b7140cae7b6c97cdf3378ca2dce839a85c5d59e03",
+   "pyvm_exit": 122
+  },
+  "test17_ctor_expr.cpp": {
+   "exit": 44,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "45ee84bc5209fa2fa9a5287f6658b7cb5207e409bb75f2ceb54a4d59085a20d8",
+   "pyvm_exit": 44
+  },
+  "test18_struct_assign.cpp": {
+   "exit": 136,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "2a45d6364f2ded387259b7712e814b7e98047c892326de1de5a3c6403b3a04fc",
+   "pyvm_exit": 136
+  },
+  "test19_dtor.cpp": {
+   "exit": 28,
+   "kind": "positive",
+   "libc": true,
+   "lowered_sha256": "b4c556e5ed6c1204bfda29380abd0b6c41909a68d55dbb8e89779a2571ffd098",
+   "pyvm_exit": 28
+  },
+  "test20_static.cpp": {
+   "exit": 9,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "edafdbec140162290747999bfa816b83a69886f5cbe927c2fec7e1b5035ea033",
+   "pyvm_exit": 9
+  },
+  "test21_fwd.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 不完整类型方法调用",
+   "rc": 2
+  },
+  "test22_nested.cpp": {
+   "exit": 17,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "a1f242f120df8bfe63bad735aa6efb2cac3853093f0ade912f7382eb36b71573",
+   "pyvm_exit": 17
+  },
+  "test23_ops_ptr.cpp": {
+   "exit": 118,
+   "kind": "positive",
+   "libc": true,
+   "lowered_sha256": "9c99c7858789a01c67525eb8361f251994b4ce38185c41e80861b7819ad903a5",
+   "pyvm_exit": 118
+  },
+  "test24_virtual.cpp": {
+   "exit": 59,
+   "kind": "positive",
+   "libc": true,
+   "lowered_sha256": "c5286530bac31aff332b32d5f644d794869b63891540cd70158041ff1b6f2339",
+   "pyvm_exit": 59
+  },
+  "test27_purevirtual.cpp": {
+   "exit": 30,
+   "kind": "positive",
+   "libc": true,
+   "lowered_sha256": "15f18cce324d8a171a91a9cb4f38ff56e49d02d1717f998335a2b7951c60f8ae",
+   "pyvm_exit": 30
+  },
+  "test27b_abstract_new.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 抽象类不可实例化",
+   "rc": 2
+  },
+  "test28_access.cpp": {
+   "exit": 36,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "290c06e3b30a294a5a285e7a7473536ddb222c3266dddda9ec6dba3439ebec65",
+   "pyvm_exit": 36
+  },
+  "test28b_private_ext.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 访问控制：Vault::gold 是私有成员，当前语境不可访问",
+   "rc": 2
+  },
+  "test28c_protected_ext.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 访问控制：Base::prot 是受保护成员，当前语境不可访问",
+   "rc": 2
+  },
+  "test28d_private_derived.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 访问控制：B2::hidden 是私有成员，当前语境不可访问",
+   "rc": 2
+  },
+  "test29_copy.cpp": {
+   "exit": 161,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "daa1c37bab0c60df3283dc021ad2ddc9a1455898d6f48241e48bc0686c5066a2",
+   "pyvm_exit": 161
+  },
+  "test29b_mismatch.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 拷贝初始化类型不匹配",
+   "rc": 2
+  },
+  "test30_newdel.cpp": {
+   "exit": 42,
+   "kind": "positive",
+   "libc": true,
+   "lowered_sha256": "9bf17c3c82dc2a3cd2a62f343db54d3eb8f997c3893af6df89485c5514567ae3",
+   "pyvm_exit": 42
+  },
+  "test30b_explicit.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: explicit 构造禁止隐式转换",
+   "rc": 2
+  },
+  "test31_casts.cpp": {
+   "exit": 177,
+   "kind": "positive",
+   "libc": true,
+   "lowered_sha256": "5ca6016fe47ddf66bb61a4bd21d5f5de661b749ac6fdc04473e9e206999b5db9",
+   "pyvm_exit": 177
+  },
+  "test31b_static_int_ptr.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: static_cast 子集外（ptr↔num 用 reinterpret_cast）",
+   "rc": 2
+  },
+  "test31c_dynamic.cpp": {
+   "exit": 0,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "15a20bbe63fdff3bf841b9c5553ba3c2768daba962f15cc2565232981f3da933",
+   "pyvm_exit": 0
+  },
+  "test32_typeid.cpp": {
+   "exit": 13,
+   "kind": "positive",
+   "libc": true,
+   "lowered_sha256": "95559f4b7cf96c3af3cec032b0403ea56e89a8dfb26c5bbae96a68268d12f8db",
+   "pyvm_exit": 13
+  },
+  "test32b_operand.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: typeid 操作数须为对象/类名",
+   "rc": 2
+  },
+  "test33_dyncast.cpp": {
+   "exit": 44,
+   "kind": "positive",
+   "libc": true,
+   "lowered_sha256": "df816f8f4499974904506ce6efe5176f7c40724e5649e8068545ccb25ef8afbc",
+   "pyvm_exit": 44
+  },
+  "test33b_unrelated.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: dynamic_cast 无关类型",
+   "rc": 2
+  },
+  "test35_eh.cpp": {
+   "exit": 89,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "49e76b071ab7ffb17897c231fa8184e1c532106950038b05581f5528801892f5",
+   "pyvm_exit": 89
+  },
+  "test35b_rethrow.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: bare rethrow 须在 catch 内",
+   "rc": 2
+  },
+  "test36_multicatch.cpp": {
+   "exit": 146,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "3f5f3f14464bba66291f05bbf32c2835b6e2c2090b3d8fb4021c3382e7181913",
+   "pyvm_exit": 146
+  },
+  "test36b_rethrow_scope.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: bare rethrow 须在 catch 内",
+   "rc": 2
+  },
+  "test36c_terminate.cpp": {
+   "exit": 134,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "8a4d8bf272ce47cf71e73048439b347b8520b84b1679327ecaf509b518449e9c",
+   "pyvm_exit": 134
+  },
+  "test37_raii.cpp": {
+   "exit": 13,
+   "kind": "positive",
+   "libc": true,
+   "lowered_sha256": "d375a22ae76440ece2b0ff05e6cae48aa0c8e7d5d7d4ac77aaa7e5a73e1957f8",
+   "pyvm_exit": 13
+  },
+  "test38_exinherit.cpp": {
+   "exit": 11,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "c612f7c867108b6eedc244bc86b11f1fb097503c4cd236a890b1f99840917daa",
+   "pyvm_exit": 11
+  },
+  "test39_template.cpp": {
+   "exit": 81,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "9e0ce78fbd0fbade566745747d3a7ea9b7e47b5c8a8adac13f268845f19e334d",
+   "pyvm_exit": 81
+  },
+  "test39b_deduct_mismatch.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 模板实参类型不一致",
+   "rc": 2
+  },
+  "test40_template.cpp": {
+   "exit": 74,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "a8ba0573825012be539c9a10ce37674841b4e22aa6a98d9fed83db552244fce4",
+   "pyvm_exit": 74
+  },
+  "test40b_targ_count.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 模板显式实参数与类型参数数不一致",
+   "rc": 2
+  },
+  "test41_ctemplate.cpp": {
+   "exit": 28,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "6142fe4470b53fc3a3f6764764b86148e1829ee3b57c5480a21ca0230992e888",
+   "pyvm_exit": 28
+  },
+  "test41b_ext_concrete.cpp": {
+   "code": "L0",
+   "error": "ParseError",
+   "kind": "negative",
+   "message": "[ParseError] L0: 外联定义限模板参数形态 Box2__int（具体实参外联=E0）",
+   "rc": 2
+  },
+  "test42_ctemplate2.cpp": {
+   "exit": 136,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "01ea80859a6c401fc82f14f552733b5a5cf79d429d23c206e237c5fa1d479f21",
+   "pyvm_exit": 136
+  },
+  "test42b_missing_nondefault.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 模板实参数不足且缺省位无默认",
+   "rc": 2
+  },
+  "test43_multiinherit.cpp": {
+   "exit": 21,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "7f3d3fa28c978e6905f9463699c45a223da9c66188822ef479734999e8fefb4c",
+   "pyvm_exit": 21
+  },
+  "test43b_ambiguous_member.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 成员二义（多基类同名字面——子集拒绝）",
+   "rc": 2
+  },
+  "test44_mivirtual.cpp": {
+   "exit": 33,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "8fe8dc6fb6304b96638df43c85759bf80bc43d90d3285057991020cbb8e6d45c",
+   "pyvm_exit": 33
+  },
+  "test44b_same_slot.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 多基类同名虚槽（子集拒绝——二义分派）",
+   "rc": 2
+  },
+  "test45_integration.cpp": {
+   "exit": 173,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "e66cbaadb5f8bfc49cc7d3ec693d04ac852cd663d91f8a71341de81cb5a3f91d",
+   "pyvm_exit": 173
+  },
+  "test46a_self_inherit.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 类继承自身（审计 F1）",
+   "rc": 2
+  },
+  "test46b_freedfl.cpp": {
+   "code": "L3",
+   "error": "ParseError",
+   "kind": "negative",
+   "message": "[ParseError] L3: 自由函数默认实参暂不支持（方法默认实参=0.0.11）",
+   "rc": 2
+  },
+  "test46c_targs_nontmpl.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 非模板函数（显式模板实参不适用）",
+   "rc": 2
+  },
+  "test46d_try_nocatch.cpp": {
+   "code": "L3",
+   "error": "ParseError",
+   "kind": "negative",
+   "message": "[ParseError] L3: try 无 catch（0.1.1c 审计 F4：曾误收）",
+   "rc": 2
+  },
+  "test46e_ptr_int.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 整数→指针隐式转换（reinterpret_cast=0.0.31 子集拒绝；零指针字面量 0 除外）",
+   "rc": 2
+  },
+  "test46f_undef_class.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 形参类型未定义",
+   "rc": 2
+  },
+  "test47a_const_write.cpp": {
+   "code": "K3",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] K3: const 对象不可赋值",
+   "rc": 2
+  },
+  "test47b_eh_nineint.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: throw 对象尺寸超 __ex_buf 容量 72（≤8 int 槽）",
+   "rc": 2
+  },
+  "test47c_lit_range.cpp": {
+   "code": "L3",
+   "error": "ParseError",
+   "kind": "negative",
+   "message": "[ParseError] L3: 字面量超 45-trit 字值域（<3^45）",
+   "rc": 2
+  },
+  "test47d_deep_blocks.cpp": {
+   "code": "L3",
+   "error": "ParseError",
+   "kind": "negative",
+   "message": "[ParseError] L3: 块嵌套过深（>150）——子集边界",
+   "rc": 2
+  },
+  "test47e_eh_eightint.cpp": {
+   "exit": 36,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "b0cc68c5f1389a36e4290ab31f383f406a737cfc15219216daddcef175864c0f",
+   "pyvm_exit": 36
+  },
+  "test48_div_zero.cpp": {
+   "exit": 136,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "ccafda54d7341fc67e742fa031a1661449b34c61e23911a1e753d3e18d8ab64a",
+   "pyvm_exit": 136
+  },
+  "test50_default_methods.cpp": {
+   "exit": 69,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "ceb38f84856a9154ee1b8af277cb4d7f5a01c29cc1e9b40d4d58507742b48084",
+   "pyvm_exit": 69
+  },
+  "test51_operator_more.cpp": {
+   "exit": 94,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "2e0edd9f1587c1086e07923f229dba85cbaa9c8bfccab79dcc21841537899a4c",
+   "pyvm_exit": 94
+  },
+  "test52_fn_template_two.cpp": {
+   "exit": 80,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "116f4aeec6ff39b9172202bedb37b0284714fd950ddd0b12fd0b136db4a1d152",
+   "pyvm_exit": 80
+  },
+  "test53_mi_virtual.cpp": {
+   "exit": 33,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "8fe8dc6fb6304b96638df43c85759bf80bc43d90d3285057991020cbb8e6d45c",
+   "pyvm_exit": 33
+  },
+  "test54_eh_rethrow.cpp": {
+   "exit": 24,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "debde94eef4f2a9dc721f2b0e7809490670eb648b0bf6272d7dce81a9e6ad69a",
+   "pyvm_exit": 24
+  },
+  "test55_ctemplate_spec2.cpp": {
+   "exit": 86,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "df5277c52b395404810481d868e4b60696242391637c4bee4b6ef40af50ce2b1",
+   "pyvm_exit": 86
+  },
+  "test56_namespace_free.cpp": {
+   "exit": 26,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "1e894907c05f94d35f3d7a494eaacd82d49ce42078ad231b4d3d3577cf59a682",
+   "pyvm_exit": 26
+  },
+  "test57_fwd_method.cpp": {
+   "exit": 5,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "887474c05ba4b785b83cdd30cc29efd06e42ccb6e2c16a9d39db3dbddf758aea",
+   "pyvm_exit": 5
+  },
+  "test58_ctor_dtor_log.cpp": {
+   "exit": 63,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "f36bb0bfbcf37414072cff45bcda4600492fb93f5201231215ad6a2b9520e1b5",
+   "pyvm_exit": 63
+  },
+  "test59_class_byvalue.cpp": {
+   "exit": 77,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "eac7ada595fee79981fac36a04b7d6c9c50b60ae225a0802cc3df497724648e9",
+   "pyvm_exit": 77
+  },
+  "test60_raii_dup.cpp": {
+   "exit": 33,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "0957bd0eb2e6cb407bde972dc5d312ca8e1dc60980a8d7cd9d64680f0e3cede7",
+   "pyvm_exit": 33
+  },
+  "test61_block_dtor.cpp": {
+   "exit": 66,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "a24c9938aefb4b66a2626b84c6bd3c6c88185cd808057cb247c54a12934b1025",
+   "pyvm_exit": 66
+  },
+  "test62_const_method.cpp": {
+   "code": "K2",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] K2: const 对象调用非 const 方法",
+   "rc": 2
+  },
+  "test63_unrelated_static_cast.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: static_cast 无关类",
+   "rc": 2
+  },
+  "test64_use_before_decl.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 全局变量先用后声明",
+   "rc": 2
+  },
+  "test65_incomplete_member.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 不完整类型方法调用",
+   "rc": 2
+  },
+  "test66_compound_assign.cpp": {
+   "exit": 65,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "439d33a31cbacf4e4ad669e7f5579949342461c434c1ff96b3a1356191ef85a5",
+   "pyvm_exit": 65
+  },
+  "test66b_compound_const.cpp": {
+   "code": "K3",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] K3: const 对象不可赋值",
+   "rc": 2
+  },
+  "test66c_compound_badtype.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 复合赋值类型不匹配（限算术型 / 指针 ± 整型；对象复合赋值=子集外）",
+   "rc": 2
+  },
+  "test66d_compound_const_method.cpp": {
+   "code": "K1",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] K1: const 方法内写成员",
+   "rc": 2
+  },
+  "test67_incdec.cpp": {
+   "exit": 161,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "60eae0b73500a4c6f7db287accc56e3184327f72eace3aa24a8da4e115881e49",
+   "pyvm_exit": 161
+  },
+  "test67b_incdec_rvalue.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: ++/-- 操作数须为左值",
+   "rc": 2
+  },
+  "test68_ternary.cpp": {
+   "exit": 250,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "1771d79909fb6a360fb7f7303a941bd8639b3d708af98f6ac2a39c37ae32b683",
+   "pyvm_exit": 250
+  },
+  "test68b_ternary_types.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 三目运算类型不匹配（限算术型 / 同型指针）",
+   "rc": 2
+  },
+  "test69_switch.cpp": {
+   "exit": 31,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "6c7d4b064d80a7a8a4d1f2449024045512151767721402ff30f54e0c14e0c11a",
+   "pyvm_exit": 31
+  },
+  "test69b_switch_nonconst.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: case 标签须为整型常量表达式",
+   "rc": 2
+  },
+  "test69c_switch_dup.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: switch 重复 case 值",
+   "rc": 2
+  },
+  "test69d_switch_two_default.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: switch 重复 default",
+   "rc": 2
+  },
+  "test69e_switch_decl.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: switch 体内直接声明须置于块中（跨 case 标签跳过初始化=ill-formed）",
+   "rc": 2
+  },
+  "test69f_switch_ptr_cond.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: switch 控制表达式须为整型",
+   "rc": 2
+  },
+  "test69g_switch_fold.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: case 标签须为整型常量表达式",
+   "rc": 2
+  },
+  "test70_char_literal.cpp": {
+   "exit": 135,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "3b5f237df31c58389969fbc2984f34466654c228f73ad9a860298b34d559f043",
+   "pyvm_exit": 135
+  },
+  "test70b_char_multichar.cpp": {
+   "code": "L3",
+   "error": "LexError",
+   "kind": "negative",
+   "message": "[LexError] L3: 字符字面量须为单字符（多字符=子集外）",
+   "rc": 2
+  },
+  "test70c_char_range.cpp": {
+   "code": "L4",
+   "error": "LexError",
+   "kind": "negative",
+   "message": "[LexError] L4: 字符字面量 255 超出 char 值域（0..242）——子集外",
+   "rc": 2
+  },
+  "test70d_char_unterminated.cpp": {
+   "code": "L3",
+   "error": "LexError",
+   "kind": "negative",
+   "message": "[LexError] L3: 未闭合字符字面量",
+   "rc": 2
+  },
+  "test71_bool_literal.cpp": {
+   "exit": 118,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "e96f4766a04772aafa9771b7a5f7fa8bbc48821d4bb0b2569564d082f9a52a33",
+   "pyvm_exit": 118
+  },
+  "test72_tmpl_class_kw.cpp": {
+   "exit": 144,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "3b92c170cb8bf8b441065bcd5f235a88a686429a271e789eeab2fdde461d716a",
+   "pyvm_exit": 144
+  },
+  "test73_loop_ctrl.cpp": {
+   "exit": 163,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "9c4ffaa92f74f76e838b77c8658ab96739e58bd257fcebaa92b72788f7a54c2f",
+   "pyvm_exit": 163
+  },
+  "test73b_break_outside.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: break 不在 switch/循环内",
+   "rc": 2
+  },
+  "test73c_continue_outside.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: continue 不在循环内",
+   "rc": 2
+  },
+  "test74_nonblock_body.cpp": {
+   "exit": 41,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "c7f2c1ccd879eabd4b13bd27dad5c681ef2387ccceaf071eb864e80357c4181c",
+   "pyvm_exit": 41
+  },
+  "test74b_scope_leak.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 未声明标识符",
+   "rc": 2
+  },
+  "test74c_scope_leak_if.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: 未声明标识符",
+   "rc": 2
+  },
+  "test75_switch_raii.cpp": {
+   "exit": 245,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "4892ec1c9151e7b6bdd269ac385c3d306cd6b2d47397e24438e46d874e3578b9",
+   "pyvm_exit": 245
+  },
+  "test76_try_loop_ctrl.cpp": {
+   "exit": 203,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "8dbe6b3cf12add538ceff52c4eee84225d1f7e0e4638bce16e15f5646f69bf06",
+   "pyvm_exit": 203
+  },
+  "test77_member_init.cpp": {
+   "exit": 73,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "2137c086a45ef25ae2d1e3bc11855bf8c9020a31792f8074f2b9a03c8d2c6871",
+   "pyvm_exit": 73
+  },
+  "test78_ctor_unwind_base.cpp": {
+   "exit": 133,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "77504320e286b48ceb5185756f2e1a7e3a5f1cb52921068d61152dc97615653a",
+   "pyvm_exit": 133
+  },
+  "test79_ctor_unwind_member.cpp": {
+   "exit": 250,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "a0344272b7f23622dc8f1981380f76532c2b48abeb60a29072cbc75ecc3ccfc9",
+   "pyvm_exit": 250
+  },
+  "test80_ctor_body_throw.cpp": {
+   "exit": 13,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "3a79d22f996d069c2a1958787fc9bc34dd59e15ae347be30525654ed9ee35a49",
+   "pyvm_exit": 13
+  },
+  "test81_implicit_dtor.cpp": {
+   "exit": 2,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "f71372e9e4a0634acdc5cba672f0cf83f10bb889d24fa956828277bf9d3ebc58",
+   "pyvm_exit": 2
+  },
+  "test82_dtor_call_unwind.cpp": {
+   "exit": 17,
+   "kind": "positive",
+   "libc": true,
+   "lowered_sha256": "133557e4c8d01b2a391c67fdae3868bfb32f768b129c60d2a8fc56eb6b833548",
+   "pyvm_exit": 17
+  },
+  "test83_dtor_throw_normal.cpp": {
+   "exit": 134,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "8d1d26503394aba0d1279de22ae1f32b29e1cb441ea9f4287e03ded95184700f",
+   "pyvm_exit": 134
+  },
+  "test84_dtor_throw_member.cpp": {
+   "exit": 134,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "68e6d5297f1a38ed57df1f3b36cdb196d165b4f90f3ea2d58bfd0c74bb336677",
+   "pyvm_exit": 134
+  },
+  "test85_dtor_throw_unwind.cpp": {
+   "exit": 134,
+   "kind": "positive",
+   "libc": false,
+   "lowered_sha256": "930ce885e5b40b69e98967aa6693a6d3542dc4e1507d17f94e55c01d8d7218f6",
+   "pyvm_exit": 134
+  },
+  "test86_deleted_default_neg.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: U 无默认构造（基类/类类型成员不可默认构造）",
+   "rc": 2
+  },
+  "test87_copy_only_neg.cpp": {
+   "code": "E0",
+   "error": "SemaError",
+   "kind": "negative",
+   "message": "[SemaError] E0: K 无 0 参构造",
+   "rc": 2
+  }
+ },
+ "frozen_at": "449962d8f428bdbc641527bb4df9a91d78071d94",
+ "frozen_on": "2026-12-05",
+ "pipeline": "tricpp(cpp/c) → 降级 C → trirv_cc(cc/trirv_cc.c, -I cpp/c/port, 缺符号时链 libc.trvo) → C VM + PyVM 退出码；反例记 tricpp 的拒绝退出码与诊断类别",
+ "producer": "tools/routeb_golden.py freeze",
+ "schema": 1
+}
