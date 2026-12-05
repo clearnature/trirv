@@ -2,6 +2,9 @@
  * 导入本单元，同链可组合——同名强符号去重约束解除）。
  * 原单体文件头注释（上游差异/走位不变式/窗口纪律）全文移此，见 git 历史
  * 与 ecvt_tri.c 引用。 */
+/* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3
+ * 浮点接口单元：double 形参在本 ABI 是 TF45 raw 载体（9 tryte）。本单元只搬运——经指针别名取位型，
+ * 不做浮点算术 / 比较 / 整浮转换；trirv_cc 的临时浮点拦截（语义层）放行这种同类型搬运。 */
 
 int g_ec_w[6];        /* 主累加器 A */
 int g_ec_buf[17];     /* ecvt 数字串（'0'..'9'）；musl n=16 规则下 g_ec_buf[16]=0 需第 17 格 */

@@ -59,11 +59,25 @@ ok_n = int(m_ok[0].split(":")[1].split("SKIP")[0].strip())
 check("批量/编译成功数>=40", ok_n >= 40, True)
 check("批量/编译失败数=0", "FAIL: 0" in r.stdout, True)
 # TRV-TEMP-FLOAT-GUARD：浮点接口单元（ecvt/fcvt/gcvt 的 double 形参 = TF45 raw 载体）在 trirv_cc 列
-# 经 long long 载体副本编译（tests/_bootstrap.float_transport_copy）。这层改写必须显式在册——恰好是
-# 这三个单元：多一个（新的浮点接口单元悄悄出现）或少一个（有人动了源文件）都要人来看。
-carrier = [l.split()[1].rstrip(':') for l in r.stdout.splitlines() if l.startswith("  ≈ ")]
-check("批量/浮点载体单元恰好 = stdlib/ecvt|fcvt|gcvt", sorted(carrier),
+# 原生编译——2026-12-06 用户拍板：临时浮点拦截改在语义层（只拒算术 / 比较 / 真值 / 整浮转换），同类型
+# 载体搬运放行，不再经 long long 载体副本。登记行必须显式在册、且恰好是这三个单元：多一个（新的浮点
+# 接口单元悄悄出现）或少一个（有人动了登记表）都要人来看；同时按源码实测——批处理脚本不再做任何
+# 文本改写，所以「代码段里带 double/float 的 tri 重写单元」这个集合本身就应当等于登记表。
+float_ifc = [l.split()[1].rstrip(':') for l in r.stdout.splitlines() if l.startswith("  ≈ ")]
+check("批量/浮点接口单元恰好 = stdlib/ecvt|fcvt|gcvt", sorted(float_ifc),
       sorted(["stdlib/ecvt.c", "stdlib/fcvt.c", "stdlib/gcvt.c"]))
+check("批量/浮点接口单元是原生编译（无载体副本行）",
+      [l for l in r.stdout.splitlines() if "浮点" in l and not l.startswith("  ≈ ")],
+      ["浮点接口单元（trirv_cc 列原生编译，TRV-TEMP-FLOAT-GUARD）：3"])
+import re as _re
+_batch = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "libc-musl",
+                           "batch_musl_compile.py"), encoding="utf-8").read()
+_tri = dict(_re.findall(r'"([a-z]+\.c)": f"\{_SCRIPT}/musl_tri/([a-z_]+\.c)"', _batch))
+_src_float = sorted(name for name, tri in _tri.items()
+                    if _re.search(r"\b(double|float)\b", _bootstrap._blank_noncode(open(
+                        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                     "libc-musl", "musl_tri", tri), encoding="utf-8").read())))
+check("批量/源码里带浮点类型的 tri 重写单元 = 登记表", _src_float, sorted(["ecvt.c", "fcvt.c", "gcvt.c"]))
 
 # ================ 2. 新覆盖函数功能断言 ================
 TEST_SRC = """

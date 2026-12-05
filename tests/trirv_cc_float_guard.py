@@ -1,19 +1,27 @@
 #!/usr/bin/env python3
-"""门禁：trirv_cc 目标语言侧的临时浮点拦截（TRV-TEMP-FLOAT-GUARD）。
+"""门禁：trirv_cc 目标语言侧的临时浮点拦截（TRV-TEMP-FLOAT-GUARD，语义层）。
 
-ADR-45 配套（2026-12-06 用户拍板）：trirv_cc 还没有浮点后端——TF45（VM 硬件 F 扩展）排在里程碑 M3
-之后接入。在此之前，独立的 float / double / long double 与浮点字面量必须在解析期**响亮报错**。此前只有
-字面量被拦，不带字面量的程序（`double a = 1, b = 2; a / b`、`(double)1 / 2`）编得过，在 VM 里静默按
-9-tryte 整数算（宿主 5、guest 0）。P5 `_Complex` 豁免必须保留。这是**目标语言的临时缺口**，不是能力
-口径；TF45 落地后 grep 标记一次性拆除（本套件随之删除）。
+ADR-45 配套。2026-12-06 用户拍板（取代同日步骤 3 初版「解析期见浮点类型名就拒」）：trirv_cc 还没有
+浮点后端——TF45（VM 硬件 F 扩展）排在里程碑 M3 之后接入。在此之前：
 
-四段：
-  A 正例：整型程序（含词法邻域：后缀 / 十六进制 / 二进制 / 数字分隔符）不受影响 + P5 _Complex 各拼写，
-          编译 + VM 运行，期望 = 退出码。
-  B 负例：独立浮点类型 32 种写法 + 浮点字面量 8 种形态——必须编译失败、诊断带统一标记与拼写、不产出 .trv。
-  C 宿主对照：用户点名的两例在宿主上的真实答案——拦截所防的静默错值是可观测的。
-  D 能红自证：把类型卡还原成改动前的放行 → 负例必红（两例重新静默得 0）；把 `_Complex` 豁免拆掉 →
-          正例必红；拦截点标记齐全（定义 1 + 调用 ≥ 4，逐处带 TRV-TEMP-FLOAT-GUARD）。
+  放行——同类型 9-tryte 载体搬运与声明：float / double / long double 在本目标同一表示（TF45，9 tryte），
+        仅做参数传递、返回值转发、va_arg 提取、同类型赋值时是原样拷贝，不存在语义失真；一刀切封杀会
+        让 guest libc 的浮点接口单元（ecvt/fcvt/gcvt 的 `double value` 形参）与跨单元 .trvo 互操作断掉。
+  拒绝——浮点字面量（词法层）；浮点算术、一元负号、关系/相等比较；整数↔浮点数值转换（显式强转与隐式，
+        含初始化、赋值、传参、返回）。这些一旦编过就是静默的 9-tryte 整数语义错编（宿主 5、guest 0）。
+  附加——真值判断（if/while/for/do/三目条件、!、&&、||、switch、下标）即与 0.0 比较，同样拒绝。
+  豁免——P5 `_Complex` 及其分量（__real__/__imag__）：既有 P5 套件对分量做整数语义运算，保持零回归。
+
+这是**目标语言的临时缺口**，不是能力口径；TF45 落地后 grep 标记一次性拆除（本套件随之删除）。
+
+五段：
+  A 正例：整型程序不受影响；载体搬运与声明（位型逐 trit 自检：原样进、原样出）；guest libc 浮点接口
+          单元原生编出 .trvo（不再经 long long 载体副本）；P5 _Complex 各拼写。
+  B 负例：浮点字面量；算术/复合赋值/++/--/一元负号；比较与真值；显式与隐式整浮转换；经函数指针的浮点实参。
+          必须编译失败、诊断带统一标记与类别、不产出 .trv。
+  C 宿主对照：被拦下的程序在宿主上的真实答案——拦截所防的静默错值是可观测的。
+  D 能红自证：关掉语义检查 → 负例泄漏、用户两例重新「编得过 + 静默 exit 0」；拆 _Complex 豁免、
+     拆 P5 分量豁免 → 正例转红；标记齐全（编译器的拦截点与放行分支、guest libc 浮点接口单元）。
 """
 import os
 import re
@@ -26,9 +34,10 @@ from _build_cache import HOSTCC, HOST_STDCKDINT_INC, CCSRC, build_host_cc
 ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm/bin/trirv_vm")
 MARK = "TRV-TEMP-FLOAT-GUARD"
+MUSL_TRI = os.path.join(ROOT, "libc-musl", "musl_tri")
 
 # (标签, 源码, VM 期望退出码)
-POS = [
+POS_INT = [
     ("int 除法", "int main(void){ int a = 1, b = 2; return a / b * 10 + b / a; }", 2),
     ("long 族", """
 int main(void){
@@ -46,6 +55,161 @@ int main(void){
     ("整型强转",
      "int main(void){ long x = (long)1; int y = (int)3; char c = (char)65; unsigned u = (unsigned)7;"
      " return (int)(x / 2 + y + c + u); }", 75),
+]
+
+# 载体搬运与声明：全部自检（raw 经指针别名写入浮点对象，搬运后读回必须相等），全对 exit 0。
+# 宿主不能做 oracle：宿主 double 是 IEEE-754，别名写入不是位型搬运；期望值由「位型不变」这一契约给出。
+POS_CARRIER = [
+    ("原型 + 传参 + 返回 + 指针解引用", """
+double id(double x){ return x; }
+double load(double *p){ return *p; }
+int main(void){
+  long long raw = 123456789012345LL, back = 0;
+  double a, b, c;
+  *(long long *)&a = raw;
+  b = id(a);
+  c = load(&a);
+  back = *(long long *)&b; if (back != raw) return 1;
+  back = *(long long *)&c; if (back != raw) return 2;
+  return 0;
+}
+""", 0),
+    ("va_arg(ap, double) 提取（1 个与第 2 个）", """
+#include <stdarg.h>
+double pick(int i, ...){ va_list ap; double r; va_start(ap, i); r = va_arg(ap, double); va_end(ap); return r; }
+double pick2(int i, ...){ va_list ap; double r; va_start(ap, i); r = va_arg(ap, double); r = va_arg(ap, double); va_end(ap); return r; }
+int main(void){
+  double a, b, c, d; long long raw = 987654321098765432LL, raw2 = 123456789123456789LL;
+  *(long long *)&a = raw; *(long long *)&b = raw2;
+  c = pick(1, a);
+  if (*(long long *)&c != raw) return 1;
+  d = pick2(1, a, b);
+  if (*(long long *)&d != raw2) return 2;
+  return 0;
+}
+""", 0),
+    ("数组元素 / 结构体成员 / 全局", """
+double g;
+struct S { int tag; double v; double w[2]; };
+int main(void){
+  double a[3]; struct S s; double t; long long r1 = 555555555555555555LL, r2 = 777777777777777777LL;
+  *(long long *)&a[1] = r1; a[2] = a[1]; t = a[2];
+  if (*(long long *)&t != r1) return 1;
+  s.v = a[1]; s.w[0] = s.v; g = s.w[0];
+  if (*(long long *)&g != r1) return 2;
+  *(long long *)&s.w[1] = r2; a[0] = s.w[1];
+  if (*(long long *)&a[0] != r2) return 3;
+  return 0;
+}
+""", 0),
+    ("float / double / long double 同表示：sizeof 与互赋", """
+int main(void){
+  double d; float f; long double ld; long long raw = 424242424242424242LL;
+  double arr[2]; struct P { float x; long double y; } p;
+  if (sizeof(float) != 9 || sizeof(double) != 9 || sizeof(long double) != 9) return 1;
+  if (sizeof arr != 18 || sizeof(struct P) != 18) return 2;
+  *(long long *)&f = raw; d = f; ld = d;
+  if (*(long long *)&ld != raw) return 3;
+  p.x = f; p.y = ld; d = p.y;
+  return *(long long *)&d == raw ? 0 : 4;
+}
+""", 0),
+    ("typedef + 只给原型的调用 + 函数指针声明", """
+typedef double real;
+real echo(real x);
+double (*fp)(double);
+int main(void){
+  real a, b; long long raw = 313131313131313131LL;
+  *(long long *)&a = raw; b = echo(a); fp = echo;
+  if (*(long long *)&b != raw) return 1;
+  if (fp == 0) return 2;
+  return 0;
+}
+real echo(real x){ return x; }
+""", 0),
+    ("指针运算与 (void)", """
+int main(void){
+  double d, e, *p, *q; long long raw = 202020202020202020LL;
+  *(long long *)&d = raw;
+  p = &d; *p = d; q = p + 1; q[-1] = e = *p;
+  if (*(long long *)&e != raw) return 1;
+  if (&d != p) return 2;
+  (void)d;
+  return 0;
+}
+""", 0),
+    ("guest libc 载体惯用法：raw = *(int *)&value", """
+int core(int raw){ return raw % 251; }
+int take(double value){ int raw; raw = *(int *)&value; return core(raw); }
+long long roundtrip(double value){ return *(long long *)&value; }
+int main(void){
+  double a; long long raw = 98765432109876543LL;
+  *(long long *)&a = raw;
+  if (take(a) != (int)(raw % 251)) return 1;
+  if (roundtrip(a) != raw) return 2;
+  return 0;
+}
+""", 0),
+    ("含 double 成员的结构体按值返回", """
+struct S { int tag; double v; };
+struct S make(double v){ struct S s; s.tag = 7; s.v = v; return s; }
+int main(void){
+  double a; struct S s; long long raw = 606060606060606060LL;
+  *(long long *)&a = raw;
+  s = make(a);
+  if (s.tag != 7) return 1;
+  return *(long long *)&s.v == raw ? 0 : 2;
+}
+""", 0),
+    ("同类型复合字面量与三目", """
+int main(void){
+  double a, b, c; long long raw = 151515151515151515LL; int cond = 1;
+  *(long long *)&a = raw;
+  b = (double){a};
+  c = cond ? a : b;
+  if (*(long long *)&b != raw) return 1;
+  if (*(long long *)&c != raw) return 2;
+  return 0;
+}
+""", 0),
+    ("声明初始化式取自调用与同类型对象", """
+double src(void){ double z; *(long long *)&z = 111111111111111111LL; return z; }
+double g0;
+int main(void){
+  double a = src();
+  double b = a;
+  double *p = &a;
+  if (*(long long *)&a != 111111111111111111LL) return 1;
+  if (*(long long *)&b != 111111111111111111LL) return 2;
+  if (p == 0) return 3;
+  return sizeof g0 == 9 ? 0 : 4;
+}
+""", 0),
+    ("声明面：全局 / static / 指针 / sizeof / _Alignof / typeof / 宏展开", """
+#define R double
+double e;
+static double s;
+int main(void){
+  R x; typeof(double) y = x; typeof(y) z = y;
+  double *p = &e; const double *q = &s;
+  if (p == 0 || q == 0) return 1;
+  if (sizeof(double) != 9 || sizeof(x) != 9) return 2;
+  if (_Alignof(double) != 9) return 3;
+  if (sizeof s != 9) return 4;
+  z = y;
+  return 0;
+}
+""", 0),
+    ("联合体成员同类型搬运", """
+float g;
+union U { int i; float f; };
+int main(void){ union U u; u.f = g; if (sizeof u.f != 9) return 1; return 0; }
+""", 0),
+    ("double 接住 __real__（P5 分量豁免）",
+     "int main(void){ _Complex double z = {3, 4}; double r = __real__ z; return *(long long *)&r == 3 ? 0 : 1; }", 0),
+]
+
+POS_CX = [
     ("_Complex double 加法", """
 int main(void){
   _Complex double a = {1, 2}; _Complex double b = {3, 4}; _Complex double c; c = a + b;
@@ -102,49 +266,117 @@ int main(void){ long double _Complex c = addc(a, b); if (__real__ c != 11 || __i
      " if (__real__ *p != 1 || __imag__ *p != 2) return 1; return 4; }", 4),
 ]
 
-# (标签, 源码, 诊断里必须出现的拼写)
-NEG_TYPE = [
-    ("用户例 1：double 声明后相除", "int main(void){ double a = 1, b = 2; a / b; return 0; }", "double"),
-    ("用户例 1：结果带出", "int main(void){ double a = 1, b = 2; return (int)(a / b * 10); }", "double"),
-    ("用户例 2：(double) 强转", "int main(void){ return (int)((double)1 / 2 * 10); }", "double"),
-    ("局部 float", "int main(void){ float x; x = 1; return (int)x; }", "float"),
-    ("局部 long double", "int main(void){ long double x; return 0; }", "long double"),
-    ("全局 double", "double g; int main(void){ g = 1; return 0; }", "double"),
-    ("static double", "static double s; int main(void){ return 0; }", "double"),
-    ("extern double", "extern double e; int main(void){ return 0; }", "double"),
-    ("const double 初始化", "int main(void){ const double c = 3; return (int)c; }", "double"),
-    ("double 数组", "int main(void){ double v[4]; v[0] = 1; return (int)v[0]; }", "double"),
-    ("double 指针", "int main(void){ double *p; return p == 0; }", "double"),
-    ("多声明符里的第二个", "int main(void){ int i; double a, b = 2; return i + (int)b; }", "double"),
-    ("结构体成员", "struct S { double re; int im; }; int main(void){ struct S s; s.re = 1; s.im = 2; return (int)s.re + s.im; }",
-     "double"),
-    ("联合体成员", "union U { int i; float f; }; int main(void){ union U u; u.f = 1; return (int)u.f; }", "float"),
-    ("函数定义的形参", "double half(double x){ return x / 2; } int main(void){ return (int)half(1); }", "double"),
-    ("原型形参", "void g(float); int main(void){ g(1); return 0; }", "float"),
-    ("返回类型", "double one(void){ return 1; } int main(void){ return (int)one(); }", "double"),
-    ("long double 形参", "long double f(long double x); int main(void){ return 0; }", "long double"),
-    ("(float) 强转", "int main(void){ return (int)(float)2; }", "float"),
-    ("(long double) 强转", "int main(void){ return (int)(long double)3; }", "long double"),
-    ("double 复合字面量", "int main(void){ return *(double){7}; }", "double"),
-    ("typedef double", "typedef double real; int main(void){ real r = 1; return (int)r; }", "double"),
-    ("sizeof(double)", "int main(void){ return (int)sizeof(double); }", "double"),
-    ("_Generic 关联", "int main(void){ return _Generic(1, double: 1, default: 0); }", "double"),
-    ("宏展开出的 double", "#define R double\nint main(void){ R x = 1; return (int)x; }", "double"),
-    ("for 初始化声明", "int main(void){ int n = 0; for (double x = 0; n < 1; n = n + 1) x = x; return n; }", "double"),
-    ("返回 double 的函数指针", "double (*fp)(void); int main(void){ return fp == 0; }", "double"),
-    ("K&R 形参声明", "double f(a) double a; { return a; } int main(void){ return (int)f(1); }", "double"),
-    ("_Alignof(double)", "int main(void){ return (int)_Alignof(double); }", "double"),
-    ("typeof(double)", "int main(void){ typeof(double) x = 1; return (int)x; }", "double"),
-    ("double 接住 __real__", "int main(void){ _Complex double z = {3, 4}; double r = __real__ z; return (int)r; }", "double"),
-    ("行号落在出错 token", "int main(void){\n  int ok = 1;\n  float bad;\n  return ok;\n }", "L3:"),
-]
+# guest libc 浮点接口单元：`double value` 形参 = TF45 raw 载体，必须原生编出 .trvo（不走载体副本）
+LIBC_UNITS = ["ecvt_tri.c", "fcvt_tri.c", "gcvt_tri.c", "ecvt_mono_tri.c"]
 
 LITS = ["1.5", ".5", "1e5", "1.0", "0x1p3", "1f", "1.5e-3L", "1.", "1.f", "2F", ".5e3"]
 NEG_LIT = [("字面量 %s" % l, "int main(void){ int x = %s; return x; }" % l, l) for l in LITS]
 
-HOST_CASES = [
-    ("宿主：double a = 1, b = 2; a / b", "int main(void){ double a = 1, b = 2; return (int)(a / b * 10); }", 5),
-    ("宿主：(double)1 / 2", "int main(void){ return (int)((double)1 / 2 * 10); }", 5),
+# 负例公共前缀：g 是已定义的 double 全局；a/b/arr 由 g 同类型初始化（合法），i 是 int。
+PRE = ("double g;\n"
+       "int main(void){ double a = g, b = g; int i = 1; double arr[2] = {g, g}; int x[2] = {0, 0};"
+       " char c = 0; unsigned u = 0; _Bool bo = 0;\n"
+       "  struct S { double v; int t; } s; struct S s2;\n"
+       "  %s\n"
+       "  return 0; }\n")
+
+
+def pre(stmt):
+    return PRE % stmt
+
+
+CONV = "floating-point conversion"
+ARITH = "floating-point arithmetic"
+CMP = "floating-point comparison"
+TRUTH = "floating-point truth"
+
+
+def _neg_bin(kind, fmt):
+    return [("二元 %s" % op, pre("a %s b;" % op), "%s '%s'" % (kind, op)) for op in fmt]
+
+
+def _neg_cmp():
+    return [("比较 %s" % op, pre("i = (a %s b);" % op), "%s '%s'" % (CMP, op))
+            for op in ["<", ">", "<=", ">=", "==", "!="]]
+
+
+NEG_SEM = [
+    # ---- 用户点名的三例 ----
+    ("用户例：double a = 1, b = 2; a / b（初始化处先报整→浮隐式转换）",
+     "int main(void){ double a = 1, b = 2; a / b; return 0; }", CONV),
+    ("用户例变体：double a, b; a / b（同类型变量运算）",
+     "double g;\nint main(void){ double a = g, b = g; a / b; return 0; }", ARITH + " '/'"),
+    ("用户例：(double)1 / 2（显式强转）", "int main(void){ return (int)((double)1 / 2 * 10); }", CONV),
+    ("(double)1 单独强转", "int main(void){ double a; a = (double)1; return 0; }", CONV),
+    ("(int)d 浮→整强转", "double g;\nint main(void){ return (int)g; }", CONV),
+] + _neg_bin(ARITH, ["+", "-", "*", "/", "%"]) + [
+    ("混合 int：a + i", pre("a + i;"), ARITH + " '+'"),
+    ("混合 int（浮点在右）：i * a", pre("i * a;"), ARITH + " '*'"),
+    ("复合赋值 +=", pre("a += b;"), ARITH + " '+='"),
+    ("复合赋值 -=", pre("a -= i;"), ARITH + " '-='"),
+    ("复合赋值 *=", pre("a *= 2;"), ARITH + " '*='"),
+    ("复合赋值 /=", pre("a /= b;"), ARITH + " '/='"),
+    ("复合赋值 %=", pre("a %= 3;"), ARITH + " '%='"),
+    ("后缀 ++", pre("a++;"), ARITH + " '++'"),
+    ("后缀 --", pre("b--;"), ARITH + " '--'"),
+    ("前缀 ++", pre("++a;"), ARITH + " '++'"),
+    ("前缀 --", pre("--b;"), ARITH + " '--'"),
+    ("一元负号", pre("-a;"), "floating-point negation"),
+    ("一元负号赋给 int", pre("i = -a;"), "floating-point negation"),
+    ("一元 ~", pre("~a;"), "floating-point operation"),
+] + _neg_cmp() + [
+    ("比较：与 int（浮点在右）", pre("i = (0 == a);"), CMP + " '=='"),
+    ("真值：if", pre("if (a) i = 2;"), TRUTH),
+    ("真值：while", pre("while (a) break;"), TRUTH),
+    ("真值：for", pre("for (; a; ) break;"), TRUTH),
+    ("真值：do-while", pre("do { break; } while (a);"), TRUTH),
+    ("真值：三目条件", pre("i = a ? 1 : 2;"), TRUTH),
+    ("真值：!", pre("i = !a;"), TRUTH),
+    ("真值：&&", pre("i = (a && i);"), TRUTH),
+    ("真值：||", pre("i = (i || a);"), TRUTH),
+    ("真值：switch", pre("switch (a) { case 1: break; }"), TRUTH),
+    ("真值：数组下标", pre("i = x[a];"), TRUTH),
+    # ---- 转换：显式 ----
+    ("强转 (double)i", pre("a = (double)i;"), CONV),
+    ("强转 (long)a", pre("i = (long)a;"), CONV),
+    ("强转 (char)a", pre("c = (char)a;"), CONV),
+    ("强转 (unsigned)a", pre("u = (unsigned)a;"), CONV),
+    ("强转 (_Bool)a", pre("bo = (_Bool)a;"), CONV),
+    ("强转 (float)i", pre("a = (float)i;"), CONV),
+    ("强转 (long double)i", pre("a = (long double)i;"), CONV),
+    ("强转 浮点→指针", pre("i = (int)(void *)a;"), CONV),
+    ("强转 指针→浮点", pre("a = (double)&g;"), CONV),
+    # ---- 转换：隐式（初始化 / 赋值 / 成员 / 聚合初始化 / 三目 / 复合字面量）----
+    ("隐式 double d = 1", pre("double d = 1;"), CONV),
+    ("隐式 double d = i", pre("double d = i;"), CONV),
+    ("隐式 float f = 1", pre("float f = 1;"), CONV),
+    ("隐式 long double ld = i", pre("long double ld = i;"), CONV),
+    ("隐式 i = a", pre("i = a;"), CONV),
+    ("隐式 char = a", pre("c = a;"), CONV),
+    ("隐式 unsigned = a", pre("u = a;"), CONV),
+    ("隐式 _Bool = a", pre("bo = a;"), CONV),
+    ("隐式 a = 字符常量", pre("a = 'c';"), CONV),
+    ("隐式 数组元素 arr[0] = 1", pre("arr[0] = 1;"), CONV),
+    ("隐式 数组元素 x[0] = a", pre("x[0] = a;"), CONV),
+    ("隐式 成员 s.v = 1", pre("s.v = 1;"), CONV),
+    ("隐式 成员 s.t = a", pre("s.t = a;"), CONV),
+    ("隐式 结构体初始化 {1, 2}（double 成员收 int）",
+     "struct S { double v; int t; };\nint main(void){ struct S s = {1, 2}; return s.t; }", CONV),
+    ("隐式 数组初始化 {1, 2}", "int main(void){ double a[2] = {1, 2}; return 0; }", CONV),
+    ("隐式 复合字面量 (double){i}", pre("a = (double){i};"), CONV),
+    ("隐式 复合字面量 (double){1}", pre("a = (double){1};"), CONV),
+    ("隐式 三目两臂不合 a : 1", pre("a = i ? a : 1;"), CONV),
+    ("隐式 三目两臂不合 1 : a", pre("a = i ? 1 : a;"), CONV),
+    # ---- 转换：调用实参与返回 ----
+    ("实参：原型 double f(double) 收 int", "double f(double);\nint main(void){ f(1); return 0; }\ndouble f(double x){ return x; }", CONV),
+    ("实参：原型 int f(int) 收 double", "int f(int);\ndouble g;\nint main(void){ f(g); return 0; }\nint f(int x){ return x; }", CONV),
+    ("实参：定义在前、无原型，double 形参收 int", "double f(double x){ return x; }\nint main(void){ int i = 1; f(i); return 0; }", CONV),
+    ("返回：double 函数 return 1", "double r(void){ return 1; }\nint main(void){ return 0; }", CONV),
+    ("返回：int 函数 return double", "double g;\nint r(void){ return g; }\nint main(void){ return 0; }", CONV),
+    # ---- 经函数指针：签名不进类型系统，浮点实参一律拒绝 ----
+    ("函数指针调用传 double",
+     "double id(double);\ndouble (*fp)(double);\nint main(void){ double a; fp = id; fp(a); return 0; }\n"
+     "double id(double x){ return x; }", "floating-point argument"),
 ]
 
 
@@ -177,7 +409,7 @@ def run_vm(trv):
     return subprocess.run([VM, trv], cwd=ROOT, capture_output=True, text=True, timeout=60).returncode
 
 
-def run_pos(cc, d, tag, src, want, i):
+def run_pos(cc, d, src, want, i):
     rc, err, produced, trv = compile_c(cc, d, "fg_p%d" % i, src)
     if rc != 0 or not produced:
         return "编译失败 rc=%d %s" % (rc, err.strip().split("\n")[0][:160])
@@ -185,11 +417,11 @@ def run_pos(cc, d, tag, src, want, i):
     return None if got == want else "VM exit=%r want=%d" % (got, want)
 
 
-def run_neg(cc, d, tag, src, spell, i):
+def run_neg(cc, d, src, needle, i):
     rc, err, produced, _ = compile_c(cc, d, "fg_n%d" % i, src)
     if rc == 0:
         return "编译通过（rc=0）——本该响亮报错"
-    miss = [x for x in (MARK, spell, "error:") if x not in err]
+    miss = [x for x in (MARK, needle, "error:") if x not in err]
     if miss:
         return "诊断缺 %r：%s" % (miss, err.strip().split("\n")[0][:160])
     if produced:
@@ -203,7 +435,7 @@ def build_mutant(d, tag, repls):
     with open(CCSRC) as f:
         src = f.read()
     for pat, rep in repls:
-        src, n = re.subn(pat, rep, src)
+        src, n = re.subn(pat, rep, src, flags=re.S)
         if n != 1:
             check("D 变异 %s 锚点唯一命中" % tag, False, "正则 %r 命中 %d 处（应为 1）" % (pat, n))
             return None
@@ -222,77 +454,125 @@ def build_mutant(d, tag, repls):
 def main():
     cc = build_host_cc()
     d = _bootstrap.run_dir()
+    pos = POS_INT + POS_CARRIER + POS_CX
 
     # ---- A 正例 ----
-    for i, (tag, src, want) in enumerate(POS):
-        why = run_pos(cc, d, tag, src, want, i)
+    for i, (tag, src, want) in enumerate(pos):
+        why = run_pos(cc, d, src, want, i)
         check("A 正例 %s" % tag, why is None, why)
+    # guest libc 浮点接口单元原生编出 .trvo：形参记录里就是 double（不是载体副本的 long long）
+    for i, unit in enumerate(LIBC_UNITS):
+        up = os.path.join(MUSL_TRI, unit)
+        out = os.path.join(d, "fg_unit%d.trvo" % i)
+        if os.path.exists(out):
+            os.remove(out)
+        r = subprocess.run([cc, os.path.relpath(up, ROOT), os.path.relpath(out, ROOT)], cwd=ROOT,
+                           capture_output=True, text=True, timeout=180)
+        text = open(out, errors="replace").read() if os.path.exists(out) else ""
+        params = [ln for ln in text.splitlines() if ln.startswith("PARAM ") and ln.endswith(" double")]
+        check("A guest libc 浮点接口单元原生编出 .trvo：%s（rc=%d，double 形参记录 %d 条）" % (unit, r.returncode, len(params)),
+              r.returncode == 0 and len(params) >= 1, r.stderr.strip().split("\n")[0][:160])
 
     # ---- B 负例 ----
-    for i, (tag, src, spell) in enumerate(NEG_TYPE):
-        why = run_neg(cc, d, tag, src, spell, i)
-        check("B 负例·独立浮点类型 %s" % tag, why is None, why)
-    for i, (tag, src, spell) in enumerate(NEG_LIT):
-        why = run_neg(cc, d, tag, src, spell, 100 + i)
+    for i, (tag, src, needle) in enumerate(NEG_LIT):
+        why = run_neg(cc, d, src, needle, i)
         check("B 负例·浮点字面量 %s" % tag, why is None, why)
+    for i, (tag, src, needle) in enumerate(NEG_SEM):
+        why = run_neg(cc, d, src, needle, 100 + i)
+        check("B 负例·语义 %s" % tag, why is None, why)
 
     # ---- C 宿主对照：被拦下的程序在宿主上的真实答案 ----
-    for i, (tag, src, want) in enumerate(HOST_CASES):
+    host_cases = [
+        ("double a = 1, b = 2; a / b", "int main(void){ double a = 1, b = 2; return (int)(a / b * 10); }", 5),
+        ("(double)1 / 2", "int main(void){ return (int)((double)1 / 2 * 10); }", 5),
+        ("double a = 7, b = 2; a / b", "int main(void){ double a = 7, b = 2; return (int)(a / b * 10); }", 35),
+        ("-(double)3 / 2", "int main(void){ return (int)(-(double)3 / 2 * 10); }", -15),
+    ]
+    for i, (tag, src, want) in enumerate(host_cases):
         cf = os.path.join(d, "fg_host%d.c" % i)
         exe = os.path.join(d, "fg_host%d" % i)
         with open(cf, "w") as f:
             f.write(src)
         r = subprocess.run([HOSTCC, "-std=c11", "-o", exe, cf], capture_output=True, text=True, timeout=120)
         got = subprocess.run([exe], capture_output=True, text=True, timeout=30).returncode if r.returncode == 0 else None
-        check("C %s → exit %d（guest 此前静默得 0）" % (tag, want), got == want, "got=%r" % got)
+        check("C 宿主 %s → exit %d" % (tag, want & 0xFF), got == (want & 0xFF), "got=%r" % got)
 
     # ---- D 能红自证 ----
-    # D1 还原类型卡 = 改动前的放行：parse_type 两处 float_guard(...) 换回原先的 snprintf。
-    m1 = build_mutant(d, "noguard", [
-        (r'float_guard\(dl,"type","long double",-1\)', r'snprintf(base,sizeof(base),"double")'),
-        (r'float_guard\(kwl,"type",kw,-1\)', r'snprintf(base,sizeof(base),"%s",kw)'),
+    # D1 关掉语义检查（字面量拦截保留）：负例泄漏，用户两例重新「编得过 + 静默 exit 0」。
+    m1 = build_mutant(d, "nosem", [
+        (r'(static void float_guard\(int line, const char \*kind, const char \*name, int namelen, const char \*extra\)\{)',
+         r'\1 if(strcmp(kind,"literal")) return;'),
     ])
     if m1:
-        leaked = [tag for i, (tag, src, spell) in enumerate(NEG_TYPE)
+        leaked = [tag for i, (tag, src, needle) in enumerate(NEG_SEM)
                   if compile_c(m1, d, "fg_m1_%d" % i, src)[0] == 0]
-        # 更直接的证据：用户两例在变异体上重新「编得过 + 静默得 0」。
-        rc1, _, prod1, trv1 = compile_c(m1, d, "fg_m1_user1", NEG_TYPE[0][1])
-        vm1 = run_vm(trv1) if prod1 else None
-        rc2, _, prod2, trv2 = compile_c(m1, d, "fg_m1_user2", NEG_TYPE[1][1])
-        vm2 = run_vm(trv2) if prod2 else None
-        check("D1 能红：还原类型卡后独立浮点类型负例被放行至少 30 个（共 %d 个，实际 %d）" % (len(NEG_TYPE), len(leaked)),
-              len(leaked) >= 30, leaked[:5])
-        check("D1 能红：还原后 `double a = 1, b = 2; a / b` 重新编得过且 VM 静默 exit 0", rc1 == 0 and vm1 == 0,
-              "rc=%r vm=%r" % (rc1, vm1))
-        check("D1 能红：还原后 `(double)1 / 2 * 10` 重新编得过且 VM 静默 exit 0（宿主 5）", rc2 == 0 and vm2 == 0,
-              "rc=%r vm=%r" % (rc2, vm2))
-        # 字面量卡不受 D1 影响（词法层各自带标记）。
-        still = [tag for i, (tag, src, spell) in enumerate(NEG_LIT)
-                 if run_neg(m1, d, tag, src, spell, 200 + i) is not None]
+        check("D1 能红：关掉语义检查后语义负例全部被放行（共 %d 个，实际 %d）" % (len(NEG_SEM), len(leaked)),
+              len(leaked) == len(NEG_SEM), [t for t, _, _ in NEG_SEM if t not in leaked][:6])
+        still = [tag for i, (tag, src, needle) in enumerate(NEG_LIT)
+                 if run_neg(m1, d, src, needle, 200 + i) is not None]
         check("D1 字面量拦截仍在（变异体上 %d/%d 仍被拒）" % (len(NEG_LIT) - len(still), len(NEG_LIT)), not still, still)
+        # 关掉后三例都重新编得过。前两例静默算错（exit 0，宿主 5）；第三例是两个未初始化（为 0）的
+        # double 相除，按整数语义落到除零陷阱 exit 136——比静默更响，但同样是错编的运行期后果。
+        for j, (tag, src, wvm) in enumerate([
+                ("double a = 1, b = 2; a / b", NEG_SEM[0][1], 0),
+                ("(double)1 / 2 * 10", NEG_SEM[2][1], 0),
+                ("double a, b; a / b", NEG_SEM[1][1], 136)]):
+            rc, _, prod, trv = compile_c(m1, d, "fg_m1_user%d" % j, src)
+            v = run_vm(trv) if prod else None
+            check("D1 能红：关掉后 `%s` 重新编得过，VM exit %d%s" % (tag, wvm, "（静默算错，宿主 5）" if j < 2 else "（除零陷阱）"),
+                  rc == 0 and v == wvm, "rc=%r vm=%r" % (rc, v))
+        # 关掉后载体正例仍通过（语义检查不是载体搬运的必要条件）
+        okc = sum(1 for i, (tag, src, want) in enumerate(POS_CARRIER)
+                  if run_pos(m1, d, src, want, i) is None)
+        check("D1 载体正例在变异体上照常通过 %d/%d" % (okc, len(POS_CARRIER)), okc == len(POS_CARRIER))
 
-    # D2 拆掉 _Complex 豁免：double/float 分支的 accept("_Complex") 恒假 → 后缀拼写的复数正例必红
-    #    （`_Complex double` / `_Complex long double` 前缀拼写走的是另外两个分支，不受影响）。
+    # D2 拆掉 parse_type 的 _Complex 后缀豁免：`double _Complex` / `float _Complex` 拼写的正例必红
     m2 = build_mutant(d, "nocx", [
-        (r'if\(accept\("_Complex"\)\) snprintf\(base,sizeof\(base\),"struct __trv_complex"\);\s+else float_guard\(kwl',
-         r'if(0) snprintf(base,sizeof(base),"struct __trv_complex"); else float_guard(kwl'),
+        (r'if\(accept\("_Complex"\)\) snprintf\(base,sizeof\(base\),"struct __trv_complex"\);(\s+)else snprintf\(base,sizeof\(base\),"%s",kw\);',
+         r'if(0) snprintf(base,sizeof(base),"struct __trv_complex");\1else snprintf(base,sizeof(base),"%s",kw);'),
     ])
     if m2:
-        red = [tag for i, (tag, src, want) in enumerate(POS) if run_pos(m2, d, tag, src, want, i) is not None]
-        check("D2 能红：拆掉 _Complex 豁免后复数正例转红（后缀拼写 2 例，实际 %d）" % len(red), len(red) >= 2, red)
+        red = [tag for i, (tag, src, want) in enumerate(POS_CX) if run_pos(m2, d, src, want, i) is not None]
+        check("D2 能红：拆掉 _Complex 豁免后复数正例转红（后缀拼写，实际 %d）" % len(red), len(red) >= 2, red)
 
-    # D3 标记齐全：每个 float_guard( 出现处（定义 + 调用）附近都带 TRV-TEMP-FLOAT-GUARD。
+    # D3 拆掉语义检查里的 P5 分量豁免：对分量做整数语义运算的复数正例必红
+    m3 = build_mutant(d, "nocxpart", [
+        (r'f=is_cx_part\(n\);', r'f=0;'),
+    ])
+    if m3:
+        red = [tag for i, (tag, src, want) in enumerate(POS_CX) if run_pos(m3, d, src, want, i) is not None]
+        check("D3 能红：拆掉 P5 分量豁免后复数正例转红（实际 %d）" % len(red), len(red) >= 8, red)
+
+    # D4 标记齐全：编译器里每个拦截点（float_guard 调用）与放行分支附近都带 TRV-TEMP-FLOAT-GUARD；
+    #    guest libc 的浮点接口单元（代码段出现 double 的）逐个文件带标记。
     with open(CCSRC) as f:
         lines = f.read().split("\n")
     sites = [i for i, l in enumerate(lines) if "float_guard(" in l]
-    unmarked = [i + 1 for i in sites
-                if not any(MARK in lines[j] for j in range(max(0, i - 12), i + 1))]
-    check("D3 拦截点标记齐全：float_guard 出现 %d 处（定义 1 + 调用 ≥ 4），逐处带 %s" % (len(sites), MARK),
-          len(sites) >= 5 and not unmarked, "未标记行 %r" % unmarked)
+    unmarked = [i + 1 for i in sites if not any(MARK in lines[j] for j in range(max(0, i - 12), i + 1))]
+    allow = [i for i, l in enumerate(lines)
+             if 'snprintf(base,sizeof(base),"%s",kw)' in l or 'snprintf(base,sizeof(base),"long double")' in l]
+    allow_unmarked = [i + 1 for i in allow if not any(MARK in lines[j] for j in range(max(0, i - 4), i + 2))]
+    # 语义层三个调用点：float_conv（转换）/ float_on（算术、比较、真值…）/ fsem_call（经函数指针的浮点实参）
+    check("D4 拦截点标记齐全：float_guard 出现 %d 处（定义 1 + 字面量 2 + 语义调用 3），逐处带 %s" % (len(sites), MARK),
+          len(sites) == 6 and not unmarked, "未标记行 %r" % unmarked)
+    check("D4 放行分支带标记：parse_type 的 double/float 与 long double 两处（共 %d 处）" % len(allow),
+          len(allow) == 2 and not allow_unmarked, "未标记行 %r" % allow_unmarked)
+    float_units = []
+    for fn in sorted(os.listdir(MUSL_TRI)):
+        if not fn.endswith(".c"):
+            continue
+        text = open(os.path.join(MUSL_TRI, fn), errors="replace").read()
+        code = _bootstrap._blank_noncode(text) if hasattr(_bootstrap, "_blank_noncode") else text
+        if re.search(r"\b(double|float)\b", code):
+            float_units.append(fn)
+    check("D4 浮点接口单元识别：musl_tri 里代码段含 double/float 的单元 = %r" % float_units,
+          sorted(float_units) == sorted(LIBC_UNITS), float_units)
+    nomark = [fn for fn in float_units if MARK not in open(os.path.join(MUSL_TRI, fn), errors="replace").read()]
+    check("D4 浮点接口单元逐个带 %s（%d 个文件）" % (MARK, len(float_units)), float_units and not nomark, nomark)
 
     # 末行用 runner 的 SUMMARY_PATS 优先格式（N/N 通过）：本套件输出里天然有 `(double)1 / 2` 这样的文本，
     # 落到兜底的「从末尾找 N/N」会被抓成 1/2。
-    print("临时浮点拦截契约（TRV-TEMP-FLOAT-GUARD）：%d/%d 通过" % (G.n - G.bad, G.n))
+    print("临时浮点拦截契约（TRV-TEMP-FLOAT-GUARD，语义层）：%d/%d 通过" % (G.n - G.bad, G.n))
     return 0 if G.bad == 0 else 1
 
 

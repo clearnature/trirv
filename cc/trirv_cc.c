@@ -1351,22 +1351,27 @@ static char*str_intern(const char*s,int len){
       STAB[i]=d; STABN++; return d; }
 }
 
-/* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3
- * 目标语言侧的临时浮点拦截——全部拦截点的唯一出口（词法层的浮点字面量两处 + parse_type 的独立
- * 浮点类型两处；grep 本标记即得全部调用点）。
- * trirv_cc 还没有浮点后端：double / float 目前退化成 9-tryte 整数。2026-12-05 起词法层已拒绝浮点
- * 字面量，但不带字面量的程序仍然静默算错——`double a = 1, b = 2; a / b` 宿主 0.5、guest 0，
- * `(double)1 / 2` 同理。这是**目标语言的临时缺口**，不是能力口径：TF45（VM 硬件 F 扩展，独立浮点
- * 寄存器堆）排在里程碑 M3 之后接入 trirv_cc；接通并通过 tri-tcc / VM 浮点对拍后，走 ADR-45 修订
- * 一次性拆除本函数与全部调用点。
+/* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
+/* 目标语言侧的临时浮点拦截——全部拦截点的唯一出口（grep 本标记即得全部调用点）：
+ *   词法层：浮点字面量两处；
+ *   语义层（2026-12-06 用户拍板，取代同日初版「parse_type 见类型名就拒」）：浮点算术 / 比较 / 真值 /
+ *   整浮转换，见下文 fsem 一族。放行的是「同类型 9-tryte 载体搬运」——声明、原型、指针、sizeof、
+ *   va_arg、同类型赋值/传参/返回；guest libc 的浮点接口单元（ecvt/fcvt/gcvt 的 double 形参 = TF45
+ *   raw 载体）靠它原生编译，不再经 long long 载体副本。
+ * trirv_cc 还没有浮点后端：double / float 目前退化成 9-tryte 整数。带字面量或做运算的程序一旦编过
+ * 就是静默算错——`double a = 1, b = 2; a / b` 宿主 0.5、guest 0，`(double)1 / 2` 同理。这是**目标语言
+ * 的临时缺口**，不是能力口径：TF45（VM 硬件 F 扩展，独立浮点寄存器堆）排在里程碑 M3 之后接入
+ * trirv_cc；接通并通过 tri-tcc / VM 浮点对拍后，走 ADR-45 修订一次性拆除本函数与全部调用点。
  * 豁免：P5 `_Complex float` / `_Complex double`（含 long double 拼写）落 pair 结构体，不经过这里。 */
-static void float_guard(int line, const char *kind, const char *name, int namelen){
+static void float_guard(int line, const char *kind, const char *name, int namelen, const char *extra){
     if(namelen<0) namelen=(int)strlen(name);
-    fprintf(stderr,"L%d: error: floating-point %s '%.*s' is not supported yet: trirv_cc has no"
+    if(!extra) extra="";
+    fprintf(stderr,"L%d: error: floating-point %s '%.*s'%s is not supported yet: trirv_cc has no"
             " floating-point backend (TRV-TEMP-FLOAT-GUARD; the TF45 backend is scheduled after"
-            " milestone M3 - see docs/DECISIONS.md ADR-45)\n",line,kind,namelen,name);
+            " milestone M3 - see docs/DECISIONS.md ADR-45)\n",line,kind,namelen,name,extra);
     exit(1);
 }
+static int FLOAT_SEEN;          /* 本文件出现过浮点类型名（parse_type 置位）：语义走查 fsem 的总开关 */
 
 static void lex(const char*src){
     const char*p=src; LEXLINE=1;
@@ -1469,7 +1474,7 @@ static void lex(const char*src){
                     if(*g=='e'||*g=='E'||*g=='p'||*g=='P'){ g++; if(*g=='+'||*g=='-')g++;
                         while((*g>='0'&&*g<='9')||(*g=='\''&&g[1]>='0'&&g[1]<='9'))g++; }
                     if(*g=='f'||*g=='F'||*g=='l'||*g=='L') g++;
-                    float_guard(LEXLINE,"literal",num_start,(int)(g-num_start));   /* TRV-TEMP-FLOAT-GUARD */
+                    float_guard(LEXLINE,"literal",num_start,(int)(g-num_start),NULL);   /* TRV-TEMP-FLOAT-GUARD */
                 }
             }
             /* C 整型后缀 U/L/LL（宿主源码与自举互编都要）。2026-12-05：后缀串记入
@@ -1550,7 +1555,7 @@ static void lex(const char*src){
             const char*g=p+1; while(*g>='0'&&*g<='9')g++;
             if(*g=='e'||*g=='E'){ g++; if(*g=='+'||*g=='-')g++; while(*g>='0'&&*g<='9')g++; }
             if(*g=='f'||*g=='F'||*g=='l'||*g=='L') g++;
-            float_guard(LEXLINE,"literal",p,(int)(g-p));
+            float_guard(LEXLINE,"literal",p,(int)(g-p),NULL);   /* TRV-TEMP-FLOAT-GUARD */
         }
         /* 多字符运算符 */
         static const char*ops[]={"...","<<=",">>=","==","!=","<=",">=","&&","||","<<",">>","++","--","->",
@@ -2159,11 +2164,15 @@ static char* parse_type(void){
         snprintf(base,sizeof(base),"short");
     } else if(accept("long")){
         if(at("double")){
-            int dl=cur()->line; take();
+            take();
             /* P5 豁免：long double _Complex 与 _Complex long double 是同一类型（本目标浮点同宽）。
              * 此前这个拼写落到下面的 else、把 `_Complex` 留在原地，报的是 expect ';' got …。 */
             if(accept("_Complex")) snprintf(base,sizeof(base),"struct __trv_complex");
-            else float_guard(dl,"type","long double",-1);            /* TRV-TEMP-FLOAT-GUARD */
+            /* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
+            /* TRV-TEMP-FLOAT-GUARD: 放行——long double 是与 double 同宽的载体类型（9 tryte；声明、原型、
+             * 指针、同类型搬运）；算术、比较、整浮转换在语义层拦（fsem）。此前这一支是解析期硬拒。 */
+            else snprintf(base,sizeof(base),"long double");
+            FLOAT_SEEN=1;
         }
         else { int nl=0; while(accept("long")) nl++; accept("int");
                snprintf(base,sizeof(base),nl==0?"long":"long long"); }
@@ -2188,12 +2197,16 @@ static char* parse_type(void){
          * （re/im 各 9 tryte，总 18）。float/double 在本目标同宽。 */
         accept("long"); accept("double"); accept("float");
         snprintf(base,sizeof(base),"struct __trv_complex");
+        FLOAT_SEEN=1;                 /* 同是浮点类型名：分量豁免（is_cx_part）是它唯一的保护，须被走查覆盖 */
     } else if(at("double")||at("float")){
-        /* 独立的 double / float（变量、形参、返回类型、强转、成员、typedef、sizeof(类型)…都经这里）：
-         * TRV-TEMP-FLOAT-GUARD。后面紧跟 _Complex 的是 P5 豁免，落 pair 结构体。 */
-        const char*kw=cur()->s; int kwl=cur()->line; take();
+        /* 放行——独立的 double / float 是 9-tryte 载体类型（变量、形参、返回类型、指针、强转、成员、
+         * typedef、sizeof(类型)…都经这里）；同类型搬运是原样拷贝，算术、比较、真值与整浮转换在语义层
+         * 拦（fsem）。此前这一支是解析期硬拒（同日步骤 3 初版）。 */
+        /* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
+        const char*kw=cur()->s; take();
         if(accept("_Complex")) snprintf(base,sizeof(base),"struct __trv_complex");
-        else float_guard(kwl,"type",kw,-1);                          /* TRV-TEMP-FLOAT-GUARD */
+        else snprintf(base,sizeof(base),"%s",kw);
+        FLOAT_SEEN=1;
     } else if(accept("bool")||accept("_Bool")){
         /* _Bool / bool（C99/C23）：1-tryte 对象（与 tri-tcc 同 ABI：sizeof 1、数组步长 1），
            存取即归一——赋值/初始化/传参/返回/转换一律落 0/1（见 store_mem 的 _Bool 分支、
@@ -3649,12 +3662,252 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
     }
     expect(";"); return n;
 }
+
+/* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
+/* ===================== 临时浮点拦截·语义层（2026-12-06 用户拍板）=====================
+ * 触发条件是「出现浮点值计算或跨类型数值转换」，不是「出现浮点类型名」。放行的是同类型载体搬运：
+ * float / double / long double 在本目标是同一种 9-tryte 表示（TF45 raw），声明、原型、指针、sizeof、
+ * va_arg、同类型赋值/传参/返回都是原样拷贝，不存在语义失真；一刀切会让 #include <stdlib.h> /
+ * <math.h> 的程序死在头文件里，并切断 guest libc 与 tri-tcc 编出的浮点单元之间的 .trvo ABI 衔接。
+ * 一律响亮拒绝——编得过就是静默的整数语义错编：
+ *   算术 + - * / % 等、复合赋值、++/--、一元负号；
+ *   关系/相等比较，以及真值判断（if/while/for/do/三目的条件、!、&&、||、switch、数组下标——
+ *   浮点真值即与 0.0 比较）；
+ *   整数↔浮点转换：显式强转，与隐式转换（初始化、赋值、传参、返回、三目两臂不合）。
+ * 时机：每条语句解析完的那一刻（parse_block 循环逐条调用）——此时块内局部变量还在解析期
+ * 可见性表里；嵌套块各自负责自己那条，switch 体与外层同作用域、由 switch 语句自己走一遍。
+ * 省时开关 FLOAT_SEEN：本文件没出现过浮点类型名（parse_type 置位）就整体不走查——编译器自身
+ * 与绝大多数程序分文不付。
+ * 豁免：P5 `_Complex` 的分量——__real__ / __imag__ 生成 struct __trv_complex 的 re/im 成员访问，
+ * 既有 P5 套件对分量做整数语义运算；分量记为 -1：不参与运算检查，与任何类型相容。
+ * 已知边界：函数指针的签名不进类型系统（一律 int*）——经函数指针的调用，浮点实参一律拒绝；
+ * 无原型 `()`、隐式声明与变参尾部的形参类型未知，实参照常放行（va_arg 提取靠它）；
+ * 聚合初始化的花括号省略写法只走查表达式、不做整浮对照。 */
+static const char *CUR_FN_RET;               /* 正在解析其函数体的返回类型（return 的转换检查） */
+static const char *fn_param_type_now(const char *name,int i);
+static const char *fn_ret_type_now(const char *name);
+static int fsem_via_fnptr(const char *name);
+static int type_is_complex_t(Type *t);
+static int type_is_float_t(Type *t){
+    TypeKind k=t?type_kind(t):TY_INT;
+    return k==TY_FLOAT||k==TY_DOUBLE||k==TY_LDOUBLE;
+}
+static const char *float_name_of(Type *t){
+    TypeKind k=t?type_kind(t):TY_INT;
+    return k==TY_FLOAT?"float":k==TY_LDOUBLE?"long double":"double";
+}
+/* 类型串的「是浮点标量」：走 Type ADT（typedef 在 parse_type 已展开；指针/数组不算）。 */
+static int tystr_is_float(const char *ty){
+    Type *t=ty?type_from_string(TYPE_CTX,ty,struct_type_cb):NULL;
+    return t?type_is_float_t(t):0;
+}
+static int is_cx_part(Node *n){
+    Type *bt;
+    if(n->k!=N_MEMBER||!n->l||(strcmp(n->s,"re")&&strcmp(n->s,"im"))) return 0;
+    bt=expr_type_adt(n->l);
+    return type_is_complex_t(n->arrow&&bt?type_base(bt):bt);
+}
+/* 诊断里的类型名：优先用类型串，其次取表达式的类型。 */
+static const char *fsem_tyname(Node *n, const char *ty, char *buf, int bsz){
+    Type *t;
+    if(ty){ snprintf(buf,bsz,"%s",ty); return buf; }
+    t=expr_type_adt(n);
+    if(type_is_float_t(t)) return float_name_of(t);
+    if(t){ char *s=type_to_string(t); snprintf(buf,bsz,"%s",s?s:"int"); free(s); return buf; }
+    return "int";
+}
+/* 整浮转换：from（表达式节点 fn 或类型串 fty）→ to（节点 tn / 类型串 tty）。 */
+static void float_conv(int line, Node *fn, const char *fty, Node *tn, const char *tty){
+    char a[40], b[40], msg[96];
+    snprintf(msg,sizeof(msg),"%s -> %s",fsem_tyname(fn,fty,a,sizeof a),fsem_tyname(tn,tty,b,sizeof b));
+    float_guard(line,"conversion",msg,-1,NULL);                   /* TRV-TEMP-FLOAT-GUARD */
+}
+static void float_on(int line, const char *kind, const char *what, Type *t){
+    char ex[48]; snprintf(ex,sizeof(ex)," on '%s'",float_name_of(t));
+    float_guard(line,kind,what,-1,ex);                            /* TRV-TEMP-FLOAT-GUARD */
+}
+static int fsem(Node *n, int line);
+/* 初始化式对声明类型 ty 的整浮转换检查。标量：初始化表达式（或单元素花括号）；数组：逐元素按
+ * 元素类型；结构体/联合体：花括号项数不超过成员数、成员全是标量时逐成员对照，其余（嵌套聚合、
+ * 花括号省略）只走查表达式。 */
+static void fsem_init(Node *init, const char *ty, int line){
+    int tf=tystr_is_float(ty), n, i, flat=1;
+    StructDef *sd;
+    if(!init||init->k==N_STR) return;
+    if(init->k!=N_INITLIST){
+        int ef=fsem(init,line);
+        if(ef>=0&&ef!=tf) float_conv(line, init,NULL,NULL,ty);
+        return;
+    }
+    n=init->lx->nitems;
+    if(is_array(ty)){
+        char *el=array_elem(ty);
+        for(i=0;i<n;i++) fsem_init(init->lx->items[i],el,line);
+        free(el);
+        return;
+    }
+    sd=agg_of(ty);
+    if(sd&&!strcmp(sd->name,"__trv_complex")){   /* P5：{1, 2} 以整数初值写 re/im 是既有用法，豁免 */
+        for(i=0;i<n;i++) (void)fsem(init->lx->items[i],line);
+        return;
+    }
+    if(sd){
+        for(i=0;i<sd->nm;i++)
+            if(sd->m[i].anon||is_array(sd->m[i].ty)||agg_of(sd->m[i].ty)) flat=0;
+        if(flat&&n<=sd->nm){
+            for(i=0;i<n;i++) fsem_init(init->lx->items[i],sd->m[i].ty,line);
+            return;
+        }
+    } else if(n==1){
+        fsem_init(init->lx->items[0],ty,line);
+        return;
+    }
+    for(i=0;i<n;i++) (void)fsem(init->lx->items[i],line);
+}
+static int fsem_call(Node *n, int line){
+    const char *rt;
+    int i;
+    if(n->num>0) line=(int)n->num;
+    if(n->e||fsem_via_fnptr(n->s)){      /* 经函数指针：签名不在类型系统里 */
+        (void)fsem(n->e,line);
+        for(i=0;i<n->cx->nargs;i++)
+            if(fsem(n->cx->args[i],line)>0)
+                float_guard(line,"argument","indirect call",-1," (function-pointer signatures are not modelled)");   /* TRV-TEMP-FLOAT-GUARD */
+        return 0;
+    }
+    for(i=0;i<n->cx->nargs;i++){
+        int af=fsem(n->cx->args[i],line);
+        const char *pt=fn_param_type_now(n->s,i);
+        if(pt&&af>=0&&af!=tystr_is_float(pt)) float_conv(line, n->cx->args[i],NULL,NULL,pt);
+    }
+    rt=fn_ret_type_now(n->s);
+    return rt?tystr_is_float(rt):0;
+}
+/* 表达式的浮点性：1 = 浮点值，0 = 非浮点，-1 = P5 复数分量（豁免）。line 是所在语句的首行；
+ * 赋值与调用自带源行（n->num）、自增自带 n->slen，诊断尽量指向准确的那一行。 */
+static int fsem(Node *n, int line){
+    Type *lt,*rt; int f,g,k; const char *pt;
+    if(!n) return 0;
+    switch(n->k){
+    case N_NUM: case N_STR: case N_SIZEOF: return 0;    /* sizeof 的操作数不求值；字面量词法层已拒 */
+    case N_VAR: return type_is_float_t(expr_type_adt(n));
+    case N_INDEX:
+        if(fsem(n->r,line)>0) float_on(line,"truth","array subscript",expr_type_adt(n->r));
+        (void)fsem(n->l,line);
+        return type_is_float_t(expr_type_adt(n));
+    case N_MEMBER:
+        f=is_cx_part(n); (void)fsem(n->l,line);
+        return f?-1:type_is_float_t(expr_type_adt(n));
+    case N_DEREF: (void)fsem(n->e,line); return type_is_float_t(expr_type_adt(n));
+    case N_ADDR: (void)fsem(n->e,line); return 0;
+    case N_UN:
+        f=fsem(n->e,line);
+        if(f>0) float_on(line, !strcmp(n->s,"-")?"negation":!strcmp(n->s,"!")?"truth":"operation", n->s,
+                         expr_type_adt(n->e));
+        return 0;
+    case N_BIN:
+        f=fsem(n->l,line); g=fsem(n->r,line);
+        if(!(f>0||g>0)) return 0;
+        lt=expr_type_adt(n->l); rt=expr_type_adt(n->r);
+        k=type_kind(lt); if((k==TY_PTR||k==TY_ARRAY)&&g<=0) return 0;      /* 指针 ± 整数 */
+        k=type_kind(rt); if((k==TY_PTR||k==TY_ARRAY)&&f<=0) return 0;
+        pt=n->s;
+        float_on(line, (!strcmp(pt,"&&")||!strcmp(pt,"||"))?"truth"
+                     : (pt[0]=='<'||pt[0]=='>'||!strcmp(pt,"==")||!strcmp(pt,"!="))?"comparison":"arithmetic",
+                     pt, expr_type_adt(f>0?n->l:n->r));
+        return 0;
+    case N_ASSIGN:
+        if(n->num>0) line=(int)n->num;
+        if(n->r&&n->r->k==N_BIN&&n->r->l==n->l){    /* 复合赋值 a op= b：解析成 a = a op b，左操作数共用同一节点 */
+            f=fsem(n->l,line); g=fsem(n->r->r,line);
+            if(f>0||g>0){
+                lt=expr_type_adt(n->l); k=type_kind(lt);
+                if(!((k==TY_PTR||k==TY_ARRAY)&&g<=0)){
+                    char opb[8]; snprintf(opb,sizeof(opb),"%s=",n->r->s);
+                    float_on(line,"arithmetic",opb,expr_type_adt(f>0?n->l:n->r->r));
+                }
+            }
+            return f<0?g:f;
+        }
+        f=fsem(n->l,line); g=fsem(n->r,line);
+        if(f>=0&&g>=0&&f!=g) float_conv(line, g?n->r:n->l, NULL, f?n->l:n->r, NULL);
+        return f<0?g:f;
+    case N_PREINC: case N_POSTINC:
+        if(n->slen>0) line=n->slen;
+        if(fsem(n->e,line)>0) float_on(line,"arithmetic",n->num>0?"++":"--",expr_type_adt(n->e));
+        return 0;
+    case N_IF:                                             /* 表达式位置的三目 */
+        if(fsem(n->cond,line)>0) float_on(line,"truth","?:",expr_type_adt(n->cond));
+        f=fsem(n->then,line); g=fsem(n->els,line);
+        if(f>=0&&g>=0&&f!=g) float_conv(line, f?n->then:n->els, NULL, f?n->els:n->then, NULL);
+        return f<0?g:f;
+    case N_CAST:
+        f=fsem(n->e,line); g=tystr_is_float(n->s);
+        if(f>=0&&f!=g&&strcmp(n->s,"void")) float_conv(line, n->e,NULL,NULL,n->s);   /* (void) 是丢弃 */
+        return g;
+    case N_CALL: return fsem_call(n,line);
+    case N_VAARG: (void)fsem(n->e,line); return tystr_is_float(n->s);
+    case N_COMPOUND:
+        fsem_init(n->e, n->s, line);
+        return tystr_is_float(n->s);
+    case N_INITLIST:
+        for(k=0;k<n->lx->nitems;k++) (void)fsem(n->lx->items[k],line);
+        return 0;
+    default: return 0;
+    }
+}
+/* 逗号列表（表达式语句、for 的 init/step 段）：逐项走查，返回最后一项的浮点性。
+ * 三目的 els 是第三臂，不是列表。 */
+static int fsem_chain(Node *e,int line){
+    int f=0;
+    for(; e; e=(e->k==N_IF)?NULL:e->els) f=fsem(e,line);
+    return f;
+}
+/* 一条语句（不含嵌套块——块由它自己的 parse_block 循环逐条检查）。 */
+static void fsem_stmt(Node *n, int line){
+    int i;
+    if(!n||n->k==N_BLOCK) return;
+    switch(n->k){
+    case N_DECL:
+        for(i=0;i<n->dx->ndecls;i++) fsem_init(n->dx->dinit[i], n->dx->dtypes[i], line);
+        break;
+    case N_EXPR: fsem_chain(n->expr,line); break;
+    case N_RETURN:
+        if(n->expr){
+            i=fsem(n->expr,line);
+            if(CUR_FN_RET&&i>=0&&i!=tystr_is_float(CUR_FN_RET)) float_conv(line, n->expr,NULL,NULL,CUR_FN_RET);
+        }
+        break;
+    case N_IF:
+        if(fsem(n->cond,line)>0) float_on(line,"truth","if",expr_type_adt(n->cond));
+        fsem_stmt(n->then,line); fsem_stmt(n->els,line); break;
+    case N_WHILE:
+        if(fsem(n->cond,line)>0) float_on(line,"truth","while",expr_type_adt(n->cond));
+        fsem_stmt(n->stmt,line); break;
+    case N_DOWHILE:
+        fsem_stmt(n->stmt,line);
+        if(fsem(n->cond,line)>0) float_on(line,"truth","do-while",expr_type_adt(n->cond));
+        break;
+    case N_FOR:
+        if(n->init){ if(n->init->k==N_DECL) fsem_stmt(n->init,line); else fsem_chain(n->init,line); }
+        if(n->cond&&fsem(n->cond,line)>0) float_on(line,"truth","for",expr_type_adt(n->cond));
+        if(n->step) fsem_chain(n->step,line);
+        fsem_stmt(n->stmt,line); break;
+    case N_SWITCH:
+        if(fsem(n->cond,line)>0) float_on(line,"truth","switch",expr_type_adt(n->cond));
+        for(i=0;i<n->lx->nitems;i++) fsem_stmt(n->lx->items[i],line);   /* 体内语句平铺，与外层同作用域 */
+        break;
+    default: break;
+    }
+}
 static Node* parse_block(void){
     expect("{"); Node*n=nnew(N_BLOCK); int cap=0;
     int ptd=++PTYPE_DEPTH;                     /* 解析期作用域：块内声明出块即不可见 */
     while(!at("}")&&!atk(TK_EOF)){
+        int ln=cur()->line;
         n->lx->items=grow(n->lx->items,&cap,n->lx->nitems,sizeof(Node*));
         n->lx->items[n->lx->nitems++]=parse_stmt();
+        if(FLOAT_SEEN) fsem_stmt(n->lx->items[n->lx->nitems-1],ln);   /* TRV-TEMP-FLOAT-GUARD：语句解析完即查 */
     }
     ptype_pop(ptd); tag_pop(ptd); ltypedef_pop(ptd); PTYPE_DEPTH=ptd-1;
     expect("}"); return n;
@@ -4317,6 +4570,25 @@ static int *PROTNP;                        /* 原型形参数（-1 = `()` 无原
 static char** PROTRETS; static int *PROTVAR; static int CAPPRET;  /* 0.1.16：原型返回类型/变参——
     per-file 编译与 imported 变参函数调用都要用（旧实现只有定义进 FNRETS） */
 static int *PROTSTATIC;       /* 原型带 static = 内部链接；后继不带存储类说明符的定义继承它（C11 6.2.2p4） */
+static char ***PROTPT;        /* 原型形参类型表（逐原型指向其形参类型数组；TRV-TEMP-FLOAT-GUARD 传参转换检查） */
+
+/* 函数 name 第 i 个形参的类型串——解析期可见的口径（TRV-TEMP-FLOAT-GUARD 语义层用）：本文件里
+ * 已解析的定义优先，其次原型登记。形参类型未知——无原型 `()`、变参尾部、隐式声明、没见过原型
+ * 而定义在后面的函数——返回 NULL，调用处按「无法对照」放行。 */
+static const char *fn_param_type_now(const char *name,int i){
+    int k;
+    for(k=0;k<NFN;k++) if(!strcmp(FNS[k]->s,name)) return i<FNS[k]->fx->nparams?FNS[k]->fx->ptypes[i]:NULL;
+    for(k=0;k<NPROT;k++) if(!strcmp(PROTOS[k],name))
+        return (PROTNP[k]>=0&&i<PROTNP[k]&&PROTPT[k])?PROTPT[k][i]:NULL;
+    return NULL;
+}
+/* 函数 name 的返回类型串，同一口径；没见过的名字返回 NULL。 */
+static const char *fn_ret_type_now(const char *name){
+    int k;
+    for(k=0;k<NFN;k++) if(!strcmp(FNS[k]->s,name)) return FNS[k]->fx->rettype;
+    for(k=0;k<NPROT;k++) if(!strcmp(PROTOS[k],name)) return PROTRETS[k];
+    return NULL;
+}
 
 /* 函数声明/定义处的链接（C11 6.2.2p4/p7；2026-12-06 M2-2/S2）。此前原型表不记 static：`static int g(void);`
  * 之后的 `int g(void){…}` 被当外部导出，与另一 TU 的同名外部函数同链报假 duplicate function。
@@ -4378,6 +4650,15 @@ static int typeof_align_ok(const char*name){
 static Global* global_find(const char*name){
     for(int i=0;i<NGLOB;i++) if(!strcmp(GLOBS[i].name,name)) return &GLOBS[i];
     return NULL;
+}
+
+/* 裸名字调用 name(...) 是不是经函数指针：解析期语法上分不出，按名字的可见声明判断——
+ * 局部/形参的同名对象优先（遮蔽函数）；其次是本文件的定义/原型，那是函数；再是全局对象
+ * （函数指针全局）；都不是 = 没声明过的外部函数，按未知签名放行。 */
+static int fsem_via_fnptr(const char *name){
+    if(ptype_find(name)) return 1;
+    if(fn_ret_type_now(name)) return 0;
+    return global_find(name)!=NULL;
 }
 static char**WEAKG_NAMES; static int NWEAKG, CAPWEAKG;   /* 弱全局名集合（无目标形态）*/
 static int is_weakg(const char*n){
@@ -5130,7 +5411,7 @@ static void parse_program(void){
             f->fx->params =malloc(sizeof(char*)*32);
             { int ptd=PTYPE_DEPTH;                                 /* 形参进入解析期可见性表 */
               for(int pi=0;pi<f->fx->nparams;pi++) if(f->fx->params[pi]) ptype_push(f->fx->params[pi],f->fx->ptypes[pi]);
-              f->fx->fbody=parse_block();
+              CUR_FN_RET=ret; f->fx->fbody=parse_block(); CUR_FN_RET=NULL;   /* TRV-TEMP-FLOAT-GUARD：return 的转换检查 */
               ptype_pop(ptd); PTYPE_DEPTH=ptd; }
             FNS=grow(FNS,&CAPFN,NFN,sizeof(Node*)); FNS[NFN++]=f;
             continue;
@@ -5146,6 +5427,7 @@ static void parse_program(void){
             char gbase[256]; snprintf(gbase,sizeof(gbase),"%s",ret);
             { int bl=strlen(gbase); while(bl>0&&gbase[bl-1]=='*') gbase[--bl]=0; }
             int gfirst=1, gpend=0;
+            int decl_ln=cur()->line;         /* 声明首行（全局初值的语义诊断用） */
             /* 栈上的临时声明容器（k 为 0 即 N_NUM，只借 dx 的平行数组用）：负载也在栈上 */
             NodeDeclExt dext={0}; Node dmy={0}; Node*decl=&dmy; decl->dx=&dext;
             decl->dx->dnames=malloc(sizeof(char*)*64);
@@ -5230,6 +5512,7 @@ static void parse_program(void){
                     }
                     gg->weak = is_weakg(decl->dx->dnames[i]);
                     if(getenv("TRV_ASM_DEBUG")&&gg->weak) fprintf(stderr,"[weakg] parse 标记 %s\n",decl->dx->dnames[i]); }
+                if(FLOAT_SEEN) fsem_init(decl->dx->dinit[i],gty,decl_ln);   /* TRV-TEMP-FLOAT-GUARD：全局初值 */
             }
             free(decl->dx->dnames); free(decl->dx->dtypes); free(decl->dx->dinit);
             continue;
@@ -5381,12 +5664,14 @@ static void parse_program(void){
                     PROTRETS=realloc(PROTRETS,sizeof(char*)*CAPPRET);
                     PROTVAR=realloc(PROTVAR,sizeof(int)*CAPPRET);
                     PROTNP=realloc(PROTNP,sizeof(int)*CAPPRET);
-                    PROTSTATIC=realloc(PROTSTATIC,sizeof(int)*CAPPRET);}
+                    PROTSTATIC=realloc(PROTSTATIC,sizeof(int)*CAPPRET);
+                    PROTPT=realloc(PROTPT,sizeof(char**)*CAPPRET);}
                 PROTOS[NPROT]=strdup(name);
                 PROTRETS[NPROT]=strdup(ret);
                 PROTVAR[NPROT]=f->fx->variadic;
                 PROTNP[NPROT]=noar?-1:f->fx->nparams;
                 PROTSTATIC[NPROT]=0;
+                PROTPT[NPROT]=noar?NULL:f->fx->ptypes;
                 k2=NPROT; NPROT++;
             }
             if(fn_static){                     /* 此前有过非 static 的原型或定义 = 混用链接，报错 */
@@ -5404,7 +5689,7 @@ static void parse_program(void){
             }
             { int ptd=PTYPE_DEPTH;
               for(int pi=0;pi<f->fx->nparams;pi++) if(f->fx->params[pi]) ptype_push(f->fx->params[pi],f->fx->ptypes[pi]);
-              f->fx->fbody=parse_block();
+              CUR_FN_RET=ret; f->fx->fbody=parse_block(); CUR_FN_RET=NULL;   /* TRV-TEMP-FLOAT-GUARD：return 的转换检查 */
               ptype_pop(ptd); PTYPE_DEPTH=ptd; }
         FNS=grow(FNS,&CAPFN,NFN,sizeof(Node*)); FNS[NFN++]=f;
     }
@@ -6154,12 +6439,13 @@ static Type *expr_type_adt(Node*n){
     case N_VAR: {
         LocVar*v=findloc(n->s);
         if(v) return v->adt?v->adt:type_from_ty_string(v->ty);
-        { Global*g=global_find(n->s);
-          if(g) return g->adt?g->adt:type_from_ty_string(g->ty); }
-        {   /* 解析期可见性表（2026-12-05）：gen 期之前的局部变量/形参类型 */
+        {   /* 解析期可见性表（2026-12-05）：gen 期之前的局部变量/形参类型。先于全局查——块内同名局部
+              遮蔽全局（此前全局抢先命中，遮蔽时拿到的是全局的类型）。gen 期本表恒空，顺序无影响。 */
             const char*pt=ptype_find(n->s);
             if(pt) return type_from_string(TYPE_CTX,(char*)pt,struct_type_cb);
         }
+        { Global*g=global_find(n->s);
+          if(g) return g->adt?g->adt:type_from_ty_string(g->ty); }
         return type_basic(TYPE_CTX,TY_INT);
     }
     case N_INDEX: {

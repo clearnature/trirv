@@ -108,19 +108,14 @@ def run_musl_batch():
     return out, r
 
 
-# ---------------------------------------------------------------- 浮点载体库源（trirv_cc 列）
-# TRV-TEMP-FLOAT-GUARD：trirv_cc 在 TF45 接入前于解析期拒绝独立的浮点类型（ADR-45 v2 步骤 3，
-# 门禁 tests/trirv_cc_float_guard.py）。guest libc 的浮点接口单元（libc-musl/musl_tri/ecvt_tri.c 等）
-# 按设计用 double 形参承载 TF45 raw——库体是纯整数代码，double 只是 9-tryte 载体（strtod_tri.c 头注释）。
-# tri-tcc 列里 double 是真类型，源文件不能动；trirv_cc 列改链这里的临时副本：long double / double /
-# float 换成同宽的 long long。拦截落地前的编译器实测（2026-12-06）：最终程序逐字节相同（-l 拼接）；
-# 导出的 .trvo 只在每个被替换形参的 PARAM 类型串一行上不同（double → long long），代码行全同。
-# TF45 接入、拦截拆除后，本助手与全部调用点一并删除。
-import re as _re
-
-_FLOAT_TYPE_RE = _re.compile(r"\blong[ \t]+double\b|\bdouble\b|\bfloat\b")
-
-
+# ---------------------------------------------------------------- 代码段提取
+# _blank_noncode：把注释与字符串/字符字面量换成等长空白，只留代码段。门禁用它判定「哪些库单元的代码里
+# 真的出现浮点类型名」（tests/trirv_cc_float_guard.py、tests/trirv_musl_wide_e2e.py）。
+# 2026-12-06 之前这里还有一对浮点载体改写助手（float_transport_text / float_transport_copy：给 trirv_cc 列
+# 生成 long long 副本），配套 trirv_cc「解析期拒绝独立浮点类型」的初版拦截。用户随后拍板拦截改在语义层
+# （TRV-TEMP-FLOAT-GUARD：只拒浮点算术 / 比较 / 真值 / 整浮转换，同类型 9-tryte 载体搬运放行），guest
+# libc 的浮点接口单元（libc-musl/musl_tri/ecvt_tri.c 等）由 trirv_cc 原生编译，改写助手连同全部调用点
+# 一并删除。
 def _blank_noncode(text):
     """把注释与字符串/字符字面量换成等长空白（偏移与行号不变），只留代码段。"""
     out = []
@@ -146,27 +141,3 @@ def _blank_noncode(text):
         else:
             out.append(c); i += 1
     return ''.join(out)
-
-
-def float_transport_text(text):
-    """把**代码段**里的浮点类型关键词换成 long long 载体，注释与字符串字面量不动。
-    返回 (新文本, 替换次数)。只在注释里提到 double 的文件不算（strtod_tri.c 的头注释就是）。"""
-    spans = [m.span() for m in _FLOAT_TYPE_RE.finditer(_blank_noncode(text))]
-    new = text
-    for a, b in reversed(spans):
-        new = new[:a] + "long long" + new[b:]
-    return new, len(spans)
-
-
-def float_transport_copy(src_path):
-    """库源的载体副本，返回 (路径, 替换次数)。源文件不含浮点类型关键词时原样返回。
-    副本落在本进程的草稿目录，文件名保留原名（含 .c 后缀）。"""
-    with open(src_path) as f:
-        text = f.read()
-    new, n = float_transport_text(text)
-    if n == 0:
-        return src_path, 0
-    out = scratch("float_transport", _os.path.basename(src_path))
-    with open(out, "w") as f:
-        f.write(new)
-    return out, n

@@ -537,12 +537,12 @@ def suite_ecvt_fcvt_gcvt():
     def suite_one(fn_name, decl_head, call_specs, check_fn):
         MT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "libc-musl", "musl_tri")
         # TRV-TEMP-FLOAT-GUARD：ecvt/fcvt/gcvt 的 musl 原型是 double 形参——在本目标上就是 TF45 raw 载体，
-        # 库体是纯整数代码（strtod_tri.c 头注释）。trirv_cc 在 TF45 接入前于解析期拒绝独立的浮点类型，
-        # 这里改链 long long 载体副本（_bootstrap.float_transport_copy；上面的调用程序本来就按 int raw
-        # 看待这个接口）。拦截落地前的编译器实测：原库与载体副本的最终程序逐字节相同（7587 B）；
-        # 导出的 .trvo 只在 PARAM 类型串一行上不同。源文件不动——tri-tcc 列里 double 是真类型。
-        LIBS = [_bootstrap.float_transport_copy(os.path.join(MT, f))[0]
-                for f in ("ec_core_tri.c", "ecvt_tri.c", "fcvt_tri.c", "gcvt_tri.c")]
+        # 库体是纯整数代码（strtod_tri.c 头注释）。2026-12-06 用户拍板：trirv_cc 的临时浮点拦截改在语义层
+        # （只拒浮点算术 / 比较 / 真值 / 整浮转换），同类型载体搬运放行——库单元原生编译，不再经 long long
+        # 载体副本。调用程序按真接口写：`double v;` 经指针别名写入 raw 位型再传参（与库内
+        # `raw = *(int *)&value;` 同一惯用法）。此前调用程序声明的是 `int raw` 形参、把整数直接传给
+        # 库里的 double 形参——那是跨单元看不见的 int→double 隐式转换，正是语义层要拒的写法。
+        LIBS = [os.path.join(MT, f) for f in ("ec_core_tri.c", "ecvt_tri.c", "fcvt_tri.c", "gcvt_tri.c")]
 
         def one(item):
             k, (call_src, oracle_args) = item
@@ -581,12 +581,12 @@ def suite_ecvt_fcvt_gcvt():
     for nn in ns:
         eff = nn if 1 <= nn <= 16 else 15      # musl 钳制：n<1||n>16 → 15
         for raw in raws:
-            call_src = ('    { int rv = %d; int dp = -9, sg = -9;'
-                        ' int *b = ecvt(rv, %d, &dp, &sg);'
+            call_src = ('    { int rv = %d; double v; *(int *)&v = rv; int dp = -9, sg = -9;'
+                        ' int *b = ecvt(v, %d, &dp, &sg);'
                         ' write(1, &dp, 9); write(1, &sg, 9);'
                         ' write(1, b, 9 * %d); }' % (raw, eff, eff + 1))
             call_specs.append((call_src, (raw, nn)))
-    suite_one("ecvt", "int *ecvt(int raw, int n, int *decpt, int *sign);\n",
+    suite_one("ecvt", "char *ecvt(double value, int n, int *decpt, int *sign);\n",
               call_specs, ecvt_check)
 
     # ---- fcvt ----
@@ -624,12 +624,12 @@ def suite_ecvt_fcvt_gcvt():
     call_specs = []
     for nn in nsf:
         for raw in raws:
-            call_src = ('    { int rv = %d; int dp = -9, sg = -9;'
-                        ' char *b = fcvt(rv, %d, &dp, &sg);'
+            call_src = ('    { int rv = %d; double v; *(int *)&v = rv; int dp = -9, sg = -9;'
+                        ' char *b = fcvt(v, %d, &dp, &sg);'
                         ' write(1, &dp, 9); write(1, &sg, 9);'
                         ' write(1, b, 144); }' % (raw, nn))
             call_specs.append((call_src, (raw, nn)))
-    suite_one("fcvt", "int *fcvt(int raw, int n, int *decpt, int *sign);\n",
+    suite_one("fcvt", "char *fcvt(double value, int n, int *decpt, int *sign);\n",
               call_specs, fcvt_check)
 
     # ---- gcvt ----
@@ -644,10 +644,10 @@ def suite_ecvt_fcvt_gcvt():
     call_specs = []
     for nn in nsg:
         for raw in raws:
-            call_src = ('    { int rv = %d; char GB[64]; char *b = gcvt(rv, %d, GB);'
+            call_src = ('    { int rv = %d; double v; *(int *)&v = rv; char GB[64]; char *b = gcvt(v, %d, GB);'
                         ' write(1, GB, 64); }' % (raw, nn))
             call_specs.append((call_src, (raw, nn)))
-    suite_one("gcvt", "int *gcvt(int raw, int n, char *buf);\n",
+    suite_one("gcvt", "char *gcvt(double value, int n, char *buf);\n",
               call_specs, gcvt_check)
 
 

@@ -64,8 +64,10 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
      `double` 变量与强制转换（`double a = 1, b = 2; a / b`、`(double)1 / 2`）在宿主 `-std=c23` 与 guest
      自举下都编得过，在 VM 里静默按 9-tryte 整数算术执行（`a / b * 10`：宿主 5、guest 0）——同一份源码
      宿主全绿、自举后静默全错。同日步骤 3 起，目标语言侧的临时拦截已扩面（TRV-TEMP-FLOAT-GUARD，
-     tests/trirv_cc_float_guard.py）：独立的浮点类型与浮点字面量在解析期统一报错，自举列因此也会响亮
-     失败。本锁仍保留——它跑在快集里、报真实文件与行号，不必等到 L3；解除走 ADR 修订。
+     tests/trirv_cc_float_guard.py；同日经用户拍板改为语义层）：浮点字面量与浮点算术 / 比较 / 真值 /
+     整浮转换在 trirv_cc 列编译期响亮报错，所以自举列对「会算错」的写法仍会响亮失败——但纯声明与
+     同类型载体搬运（`double x;`、`double f(double);`）不再报错。本锁仍保留——它连纯声明也拦、跑在
+     快集里、报真实文件与行号，不必等到 L3；解除走 ADR 修订。
      解除条件：M3 之后 TF45 硬件 F 扩展指令接入 trirv_cc、并通过 tri-tcc / VM 浮点对拍后，走 ADR
      修订删除本锁。
   I. `_Generic` 限定符锁：`_Generic(...)` 的关联类型不得带 const / volatile / restrict。trirv_cc 不
