@@ -1,37 +1,49 @@
 #!/usr/bin/env python3
-"""实现标准锁定（STD-TRV-SELFHOST-03，docs/ARCH-ROUTE-B-BLUEPRINT.md）。
+"""实现标准锁定（STD-TRV-SELFHOST-03 v2，docs/ARCH-ROUTE-B-BLUEPRINT.md）。
 
 编译器**用什么语言写**（实现语言标准）与编译器**能编译什么语言**（目标语言标准
-STD-TRV-LANG-02）是两件事。目标语言扩到 C23/C++23 的同时，`cc/trirv_cc.c` 自身
-必须留在「C99 严格子集 + `_Static_assert`」里「只收不放」——理由：自举链的最弱一环是 trirv_cc 自己；
-保留极简 Stage0 种子的可移植性（换宿主/新架构时任意基础 C 编译器即可拉起）；
-新特性的边界缺陷不与编译器自举耦合。
+STD-TRV-LANG-02）是两件事。目标语言扩到 C23/C++23 的同时，`cc/trirv_cc.c` 自身留在
+「C23 精选工程子集」里——理由：自举链的最弱一环是 trirv_cc 自己；新特性的边界缺陷不与
+编译器自举耦合；自举固定点通过不再能拦住有人在编译器源码里写某个新特性，所以实现标准
+独立于 trirv_cc 的能力、由本套件锁成门禁。
 
-**ADR-45（2026-12-05 用户拍板）**：实现基线从纯 C99 修订为 **C99 严格子集 + `_Static_assert`**，
-不升格为 C11——其余 C11/C23/GNU 特性继续冻结。依据（探针实测）：trirv_cc 与 tri-tcc 都已正确支持
-`_Static_assert`（真断言过、假断言 `static assertion failed`、非常量与未定义标识符拒绝），宿主
-`-std=c11` 原生支持；断言用的常量求值本就存在，且编译器源码里的断言会先被宿主编译器独立判一次，
-TCB 增量极小，收益是把表长/枚举/偏移/布局不变量锁进每一次自举。第 1 列因此改用 `-std=c11`
-（仅借它放行这一个关键字的语法，其余非基线特性由词法锁拦）。被探针排除的候选：`enum E : T`
-（trirv_cc 不支持；布局上每个标量成员恒占一槽，堆收益为零；子字打包是独立 ABI 变更）、
-`<stdckdint.h>`（guest 无头文件；45-trit 字上尺寸乘法溢出不可达——真正可达的负长度已在 guest
-malloc 入口堵住）、`typeof`（C11 严格模式下宿主拒绝，放行须升 C23；纯 C99 宏已把类型与尺寸绑在
-同一 token 上）。
+**ADR-45（2026-12-05 用户拍板）**：实现基线从纯 C99 修订为 C99 严格子集 + `_Static_assert`
+（第 1 列 `-std=c11`）。依据（探针实测）：trirv_cc 与 tri-tcc 都已正确支持 `_Static_assert`
+（真断言过、假断言 `static assertion failed`、非常量与未定义标识符拒绝）；断言用的常量求值本就
+存在，且编译器源码里的断言会先被宿主编译器独立判一次——收益是把表长/枚举/偏移/布局不变量锁进
+每一次自举。当时排除、v2 仍不纳入：`enum E : T`（布局上每个标量成员恒占一槽，堆收益为零；
+子字打包是独立的跨编译器 ABI 变更）。
+
+**ADR-45 v2（2026-12-05 用户拍板，取代 ADR-46 ①「`_Generic` 不进实现基线」）**：实现基线升级为
+**C23 精选工程子集**（不再迁就 C99 种子编译器），原则「先验证、后自用」——每个放行项先在
+clang -std=c23 / trirv_cc / tri-tcc 三列验证（tests/trirv_c23_features_diff.py），再进编译器源码：
+  - 第 1 列改 `-std=c23 -pedantic -pedantic-errors -Wall -Wextra -Werror`；
+  - 放行 `_Static_assert`、`typeof` / `typeof_unqual`、`_Generic`、原生 `bool` / `true` / `false` /
+    `nullptr`（`<stdckdint.h>` 另行验证后放行，ADR-45 v2 步骤 2）；
+  - 禁区（红线 ③）：`auto` 类型推导；扩增 `__int128`（在册两行只减不增）；浮点——**仅编译器自身
+    源码的过渡期自举约束，不是语言能力限制**（见下 H）；
+  - `constexpr` / `_BitInt` / `#embed` / `[[属性]]` / GNU 扩展等其余 C23 特性仍由词法/语法锁封锁。
+标准档位早于 C23 的编译列里 bool / nullptr 不是关键字——宿主产物构建就是 `-std=gnu11`
+（tests/_build_cache.py）：共享头里的垫片（`__STDC_VERSION__ < 202311L` 时补 `bool _Bool` /
+`true 1` / `false 0` / `nullptr ((void *)0)`，全套 `#ifndef`）让各列编同一份源码。tri-tcc（本体冻结，
+ADR-17）默认模式报 `199901L`，但原生就认这四个词（2026-12-06 实测：`-nostdinc`、不加 `-D` 也编得过）
+——垫片对它只是无害冗余。
 
 trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住有人在编译器源码里写
-`_Generic`——所以本套件把实现标准**独立于 trirv_cc 的能力**锁成门禁：
+`constexpr`——所以本套件把实现标准**独立于 trirv_cc 的能力**锁成门禁：
 
-  A. 第 1 列·宿主标准：`$HOSTCC -std=c11 -pedantic -pedantic-errors -Wall -Wextra -Werror`
-     （`-std=c11` 仅用于放行 `_Static_assert`，ADR-45）
+  A. 第 1 列·宿主标准：`$HOSTCC -std=c23 -pedantic -pedantic-errors -Wall -Wextra -Werror`
+     （ADR-45 v2：C23 档；放行哪些特性由 B 的禁用表决定，不再靠标准档位）
      编译 unity 入口 cc/trirv_cc.c，并把每个模块 .c（trirv_type.c 及后续新增的统一编译器
      模块）再独立编译一次，全部零诊断。非 ISO 的宿主库依赖只允许白名单（现仅 `strdup`，
      POSIX/C23）——在严格模式隐藏它的宿主（glibc）上以隐式声明诊断形式出现，其余一律失败。
-  B. 词法锁（与编译器无关）：去注释/字面量后，C11/C23 关键字、C11+ 头文件宏形态、
-     GNU 扩展一律不得出现（`__attribute__`/`__typeof__` 连 -pedantic 都不报）。
+  B. 词法锁（与编译器无关）：去注释/字面量后，禁用表里的 C11/C23 关键字、头文件宏形态、
+     GNU 扩展一律不得出现（`__attribute__`/`__typeof__`/`constexpr`/`auto` 连 -pedantic 都不报）。
+     ADR-45 v2 放行的 `typeof`/`typeof_unqual`/`_Generic`/`bool`/`true`/`false`/`nullptr` 不在表里。
   C. 禁用语法子集（蓝图 STD-TRV-SELFHOST-03；trirv_cc 自 2026-12-05 起已能编译它们，
      所以更需要显式锁）：指定初始化器、复合字面量、柔性数组成员、匿名 struct/union
-     成员、`[[属性]]`。第 1 列升到 `-std=c11` 后宿主也不再拒绝匿名成员——这一类只靠本条锁
-     （能红自证在 MUST_FLAG_SYNTAX）。
+     成员、`[[属性]]`。第 1 列升到 `-std=c23` 后宿主连匿名成员和 `[[属性]]` 都放行——这一类
+     只靠本条锁（能红自证在 MUST_FLAG_SYNTAX）。
   E. 位运算锁：编译器源码里不得出现二元 `&` `|` `^`（含 `&=` `|=` `^=`）。本征方言里这三个
      运算逐 trit 取 min / max / XOR，位标志与掩码在 guest 上与宿主语义不同（`1 & 4 == 1`）——
      同一份源码宿主全绿、自举后全错（2026-12-05 实测：导入函数的 static/变参状态用位标志返回，
@@ -42,8 +54,25 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
      表长对枚举、大小与偏移的序关系、宽度关系。不含 sizeof / offsetof 的断言不受限。
   D. 自证（红门禁）：对每一类违规注入样本，A/B/C/E/F 的检查器必须报出；对干净样本
      （含合规的 `_Static_assert`）必须零误报。检查器空转即本套件失败。
-  G. `_Static_assert` 三列自证：真断言在宿主 `-std=c11`、trirv_cc、tri-tcc 三列都编得过，
-     假断言在三列都编不过（红）——放行它的前提是三列行为一致，每次运行都重新证明。
+  G. `_Static_assert` 三列自证：真断言在宿主 `-std=c23`、trirv_cc、tri-tcc 三列都编得过，
+     假断言（含用 `false` 关键字写的）在三列都编不过（红）——放行它的前提是三列行为一致，
+     每次运行都重新证明。
+  H. 过渡期浮点锁（编译器源码 `cc/`，TF45 接通前）：**编译器自身源码的过渡期自举约束，与目标语言
+     能力（STD-TRV-LANG-02）无关**——目标语言的浮点是既定核心能力（VM 已有硬件 F 扩展指令，排期
+     M3 之后、M5 之前由 trirv_cc 接入 TF45）。接入之前，编译器源码里不出现浮点字面量与浮点类型关键字。
+     依据（2026-12-06 实测）：浮点字面量在 trirv_cc 解析期已响亮报错；但不带字面量的 `float` / `double`
+     变量与强制转换（`double a = 1, b = 2; a / b`、`(double)1 / 2`）在宿主 `-std=c23` 与 guest 自举下
+     都编得过，在 VM 里静默按 9-tryte 整数算术执行（`a / b * 10`：宿主 5、guest 0）——同一份源码
+     宿主全绿、自举后静默全错，TF45 接通前只有本锁拦得住。
+     解除条件：M3 之后 TF45 硬件 F 扩展指令接入 trirv_cc、并通过 tri-tcc / VM 浮点对拍后，走 ADR
+     修订删除本锁。
+  I. `_Generic` 限定符锁：`_Generic(...)` 的关联类型不得带 const / volatile / restrict。trirv_cc 不
+     追踪限定符（const 在 parse_type 里丢弃），带限定符的关联类型会被它诚实拒绝——这里提前到锁里，
+     报真实文件与行号。
+  J. 放行特性三列自证（ADR-45 v2）：同一份用了 `_Static_assert` / `typeof` / `typeof_unqual` /
+     `_Generic` / `bool` / `true` / `false` / `nullptr` 的样本，宿主 c23、trirv_cc、tri-tcc 三列都
+     编得过。共享头垫片在它承重的列上自证——宿主 `-std=gnu11`（产物构建档位）：没有垫片 bool
+     编不过，带上编得过。
 
 范围 = Stage0 种子要编译的全部源码，自动发现（见 compiler_sources）：`cc/` 顶层的
 trirv_*.c/.h + 子系统目录 ctx/ lex/ type/ sema/ hir/ cg/，现为 `cc/trirv_cc.c`（unity 包含
@@ -52,7 +81,7 @@ ASan/UBSan 下的全量执行由 `run_all_tests.py --san` 承担。
 函数地址作静态初值（蓝图禁用项）需要语义分析，本套件不查——trirv_cc 仍拒绝它，自举即报。
 
 放宽（把某特性纳入实现基线）须走 ADR 修订，不是改本文件的表。在册修订：ADR-45（2026-12-05，
-`_Static_assert`）。
+`_Static_assert`）、ADR-45 v2（2026-12-05，C23 精选工程子集）。H 锁的解除同样走 ADR。
 """
 import os
 import re
@@ -103,29 +132,30 @@ INCLUDE_DIRS = ["cc"] + [os.path.join("cc", d) for d in SUBSYSTEM_DIRS
                          if os.path.isdir(os.path.join(CC_DIR, d))]
 
 # 第 1 列：蓝图原命令（拍板口径另加 -pedantic-errors）+ 允许「隐式声明」降为警告以便套用 POSIX 白名单。
-# -std=c11（ADR-45，2026-12-05）：仅用于放行 _Static_assert 的语法；其余 C11 特性仍由 B 词法锁拦。
-STRICT_FLAGS = ["-std=c11", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
+# -std=c23（ADR-45 v2，2026-12-05）：C23 档——放行哪些特性由 B 的禁用表决定，不再靠标准档位。
+STRICT_FLAGS = ["-std=c23", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
                 "-Wno-error=implicit-function-declaration"]
-# 非 ISO C99 的宿主库依赖白名单（名字, 依据）
+# 宿主库依赖白名单（名字, 依据）；strdup 自 C23 起是 ISO C
 POSIX_ALLOWLIST = {
     "strdup": "POSIX.1-2001 / C23 标准化；源码中大量使用，guest 链接单元亦有定义",
 }
 
 FORBIDDEN_IDENTS = {
-    # C11 关键字与 <std*.h> 宏形态。`_Static_assert` 自 ADR-45（2026-12-05）起在基线内，不在此表；
-    # `static_assert` 宏形态仍冻结（要经 <assert.h>，且与 C23 关键字同形）。
+    # ADR-45 v2 放行、不在此表：_Static_assert / typeof / typeof_unqual / _Generic / bool / true / false / nullptr。
+    # `static_assert`（<assert.h> 宏，与 C23 关键字同形）仍冻结：v2 只放行 `_Static_assert`。
     "static_assert": "C11 <assert.h> 宏 / C23 关键字",
-    "_Generic": "C11 关键字",
     "_Alignas": "C11 关键字", "alignas": "C11 <stdalign.h> 宏",
     "_Alignof": "C11 关键字", "alignof": "C11 <stdalign.h> 宏",
     "_Thread_local": "C11 关键字", "thread_local": "C11 <threads.h> 宏 / C23 关键字",
     "_Atomic": "C11 关键字", "_Noreturn": "C11 关键字", "noreturn": "C11 <stdnoreturn.h> 宏",
     "char16_t": "C11 <uchar.h>", "char32_t": "C11 <uchar.h>",
-    # C23 关键字
-    "typeof": "C23 关键字（GNU 扩展同形）", "typeof_unqual": "C23 关键字",
-    "constexpr": "C23 关键字", "nullptr": "C23 关键字", "nullptr_t": "C23 <stddef.h>",
-    "bool": "C23 关键字", "true": "C23 关键字", "false": "C23 关键字",
-    "char8_t": "C23 <uchar.h>", "_BitInt": "C23 关键字",
+    # 仍冻结的 C23 关键字与头文件宏形态
+    "constexpr": "C23 关键字（未验证）", "nullptr_t": "C23 <stddef.h>（未验证）",
+    "unreachable": "C23 <stddef.h>", "char8_t": "C23 <uchar.h>",
+    "_BitInt": "C23 关键字（trirv_cc 目标侧拒绝，ADR-43）",
+    "_Decimal32": "C23 十进制浮点", "_Decimal64": "C23 十进制浮点", "_Decimal128": "C23 十进制浮点",
+    # 红线 ③：编译器源码里不隐藏变量类型（C23 起 auto 是类型推导；C99 存储类的写法同样不要用）
+    "auto": "C23 类型推导（实现基线禁区）",
     # GNU 扩展
     "__attribute__": "GNU 扩展", "__attribute": "GNU 扩展",
     "__asm__": "GNU 扩展", "__asm": "GNU 扩展", "asm": "GNU 扩展",
@@ -456,11 +486,56 @@ def lint_assert_numbers(code):
     return hits
 
 
+_FLOAT_LIT = re.compile(
+    r"(?<![\w.])\d+\.\d*(?:[eE][+-]?\d+)?[fFlL]?(?![\w.])"           # 1.5  1.  1.e3  1.5f  1.0L
+    r"|(?<![\w.)\]])\.\d+(?:[eE][+-]?\d+)?[fFlL]?(?![\w.])"           # .5  .5e1
+    r"|(?<![\w.])\d+[eE][+-]?\d+[fFlL]?(?![\w.])"                     # 1e5  1E-3L
+    r"|(?<![\w.])\d+[fF](?![\w.])"                                    # 1f
+    r"|\b0[xX][0-9A-Fa-f]*\.[0-9A-Fa-f]*(?:[pP][+-]?\d+)?[fFlL]?"      # 0x1.8p3
+    r"|\b0[xX][0-9A-Fa-f]+[pP][+-]?\d+[fFlL]?")                        # 0x1p3
+_FLOAT_TYPES = re.compile(r"\b(?:float|double|_Complex|_Imaginary)\b")
+_GENERIC_QUALS = re.compile(r"\b(?:const|volatile|restrict)\b")
+
+
+def lint_float(code):
+    """H：过渡期浮点锁（编译器源码 cc/，TF45 接通前）。入参须已 strip_c + blank_directives。
+    返回 [(行, 规则, 说明)]。
+
+    编译器自身源码的过渡期自举约束，与目标语言能力无关（见模块说明 H）。浮点字面量
+    （1.5 / 1. / .5 / 1e5 / 1f / 0x1.8p3 / 0x1p3）与浮点类型关键字（float / double /
+    _Complex / _Imaginary）一律报出。类型名字符串（"double"）在 strip_c 里已抹空，不受影响；
+    整数后缀 L / LL / UL 不算（100L、1ULL）；成员访问 a[1].y 不算。"""
+    why = "编译器源码在 TF45 接通前不用浮点（guest 上静默按 9-tryte 整数算）"
+    hits = [(_line_of(code, m.start()), "H.过渡期浮点", "浮点字面量 '%s'：%s" % (m.group(0), why))
+            for m in _FLOAT_LIT.finditer(code)]
+    hits += [(_line_of(code, m.start()), "H.过渡期浮点", "'%s'：浮点类型关键字——%s" % (m.group(0), why))
+             for m in _FLOAT_TYPES.finditer(code)]
+    hits.sort(key=lambda h: h[0])
+    return hits
+
+
+def lint_generic_quals(code):
+    """I：`_Generic(...)` 的关联类型不得带限定符。入参须已 strip_c + blank_directives。
+    返回 [(行, 规则, 说明)]。
+
+    trirv_cc 不追踪限定符（const 在 parse_type 里丢弃）：带限定符的关联类型与无限定的那一支
+    被当成同一类型，此前按书写顺序静默选支，现诚实拒绝（exit 2）。这里提前报出真实文件与行号。"""
+    hits = []
+    for m in re.finditer(r"\b_Generic\s*\(", code):
+        arg, _end = _paren_group(code, m.end() - 1)
+        if _GENERIC_QUALS.search(arg):
+            hits.append((_line_of(code, m.start()), "I._Generic 限定符",
+                         "`%s`：关联类型带限定符——trirv_cc 不追踪限定符，只写无限定的关联类型"
+                         % " ".join(arg.split())[:60]))
+    return hits
+
+
 def lint_source(text, src=""):
-    """对一份源码做 B+C+E+F。返回 (findings, stripped)。"""
+    """对一份源码做 B+C+E+F+H+I。返回 (findings, stripped)。"""
     stripped = strip_c(text)
-    return lint_tokens(stripped, src) + lint_syntax(blank_directives(stripped)) \
-        + lint_bitwise(blank_directives(stripped)) + lint_assert_numbers(blank_directives(stripped)), stripped
+    code = blank_directives(stripped)
+    return lint_tokens(stripped, src) + lint_syntax(code) + lint_bitwise(code) \
+        + lint_assert_numbers(code) + lint_float(code) + lint_generic_quals(code), stripped
 
 
 def non_posix_implicit(diag):
@@ -473,10 +548,12 @@ def non_posix_implicit(diag):
 
 
 # ---------------------------------------------------------------- 第 1 列
-def strict_compile(src, extra_inc=()):
-    """按蓝图第 1 列命令编译；返回 (ok, 诊断文本, 白名单命中)。"""
+def strict_compile(src, extra_inc=(), std=None):
+    """按蓝图第 1 列命令编译；std 覆盖标准档位（默认 STRICT_FLAGS 的 -std=c23）。
+    返回 (ok, 诊断文本, 白名单命中)。"""
     obj = os.path.join(_bootstrap.run_dir(), "std_lock.o")
-    cmd = [HOSTCC] + STRICT_FLAGS + ["-c", "-o", obj]
+    flags = STRICT_FLAGS if std is None else [std] + STRICT_FLAGS[1:]
+    cmd = [HOSTCC] + flags + ["-c", "-o", obj]
     for d in extra_inc:
         cmd += ["-I", os.path.join(ROOT, d)]
     cmd.append(os.path.join(ROOT, src) if not os.path.isabs(src) else src)
@@ -503,7 +580,7 @@ def main():
     check("范围发现含已知种子源（trirv_cc.c / trirv_arena.[ch] / trirv_type.[ch]）：%d 个文件" % len(LINT_SOURCES),
           KNOWN_SEED_SOURCES <= set(LINT_SOURCES), "漏：%s" % sorted(KNOWN_SEED_SOURCES - set(LINT_SOURCES)))
     good, diag, allowed = strict_compile(UNITY_SRC, INCLUDE_DIRS)
-    check("A 第 1 列 %s -std=c11 -pedantic -pedantic-errors -Wall -Wextra -Werror：%s" % (HOSTCC, UNITY_SRC),
+    check("A 第 1 列 %s -std=c23 -pedantic -pedantic-errors -Wall -Wextra -Werror：%s" % (HOSTCC, UNITY_SRC),
           good, diag.strip()[-1200:])
     for name in allowed:
         check("A POSIX 白名单依赖 %s（%s）" % (name, POSIX_ALLOWLIST[name]), True)
@@ -520,7 +597,8 @@ def main():
             text = fp.read()
         hits, stripped = lint_source(text, src)
         used_all |= exceptions_used(stripped, src)
-        check("B+C+E+F 词法/语法/位运算/断言锁：%s（%d 行）" % (src, stripped.count("\n") + 1), not hits,
+        check("B+C+E+F+H+I 词法/语法/位运算/断言/过渡期浮点/_Generic 限定符锁：%s（%d 行）"
+              % (src, stripped.count("\n") + 1), not hits,
               "; ".join("%s:L%d %s %s" % ((src,) + h) for h in hits[:12]))
     declared = {(tok, stmt) for tok, es in TOKEN_EXCEPTIONS.items() for f, stmt in es}
     check("B 例外表无死条目（例外已从源码消除的须删表项）：%d 条在册" % len(declared),
@@ -531,25 +609,41 @@ def main():
     # ---------- D. 自证：检查器必须能红 ----------
     MUST_FLAG_TOKEN = [
         ("constexpr", "constexpr int k = 3;\nint main(void){ return k; }"),
-        ("nullptr", "int main(void){ int *p = nullptr; return p == 0; }"),
-        ("bool", "int main(void){ bool b = 1; return b ? 0 : 1; }"),
-        ("typeof", "int main(void){ int x = 1; typeof(x) y = x; return y; }"),
+        ("auto", "int main(void){ auto x = 1; return x; }"),
+        ("auto", "int main(void){ auto int x = 1; return x; }"),
+        ("nullptr_t", "int main(void){ nullptr_t p = nullptr; return p == 0; }"),
+        ("_BitInt", "int main(void){ _BitInt(65) x = 1; return (int)x; }"),
         ("__typeof__", "int main(void){ int x = 1; __typeof__(x) y = x; return y; }"),
         ("__attribute__", "__attribute__((unused)) static int g;\nint main(void){ return 0; }"),
         ("__builtin_", "int f(unsigned x){ return __builtin_clz(x); }"),
         ("_Alignas", "_Alignas(16) int g;\nint main(void){ return 0; }"),
-        ("_Generic", "int main(void){ return _Generic(1, int: 1, default: 0); }"),
+        ("thread_local", "thread_local int g;\nint main(void){ return 0; }"),
     ]
     for word, src in MUST_FLAG_TOKEN:
         hits, _ = lint_source(src)
         check("D 词法锁能红：'%s'" % word,
               any(word in h[2] and h[1] == "B.词法" for h in hits), "未报出")
-    # `_Static_assert` 在基线内（ADR-45）：词法锁不得再报它；`static_assert` 宏形态照旧要报
-    for tag, src in (("函数内", 'int main(void){ _Static_assert(1, "x"); return 0; }\n'),
-                     ("文件作用域", 'enum { K_COUNT = 3; };\n_Static_assert(K_COUNT > 2, "k");\nint main(void){ return 0; }\n'),
-                     ("无消息串", "int main(void){ _Static_assert(1); return 0; }\n")):
+    # ADR-45 v2 放行的词：锁不得再报它们（`static_assert` 宏形态照旧要报）
+    RELEASED = (
+        ("_Static_assert 函数内", 'int main(void){ _Static_assert(1, "x"); return 0; }\n'),
+        ("_Static_assert 文件作用域",
+         'enum { K_COUNT = 3; };\n_Static_assert(K_COUNT > 2, "k");\nint main(void){ return 0; }\n'),
+        ("_Static_assert 无消息串", "int main(void){ _Static_assert(1); return 0; }\n"),
+        ("bool / true / false",
+         "bool f(int v){ return v != 0; }\nint main(void){ bool b = true; return b == false; }\n"),
+        ("nullptr", "int main(void){ int *p = nullptr; return p == 0; }\n"),
+        ("typeof / typeof_unqual",
+         "int main(void){ int x = 1; typeof(x) y = x; typeof_unqual(const int) z = y; return y + z; }\n"),
+        ("_Generic（无限定符）", "int main(void){ int x = 1; return _Generic(x, int: 1, default: 0); }\n"),
+        ("共享头垫片块",
+         '#if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L\n'
+         '#ifndef bool\n#define bool _Bool\n#endif\n#ifndef true\n#define true 1\n#endif\n'
+         '#ifndef false\n#define false 0\n#endif\n#ifndef nullptr\n#define nullptr ((void *)0)\n#endif\n'
+         '#endif\nint main(void){ return 0; }\n'),
+    )
+    for tag, src in RELEASED:
         hits, _ = lint_source(src)
-        check("D 词法锁不误报 `_Static_assert`（%s）" % tag, not hits, "; ".join("L%d %s %s" % h for h in hits[:3]))
+        check("D 锁不误报放行项（%s）" % tag, not hits, "; ".join("L%d %s %s" % h for h in hits[:3]))
     hits, _ = lint_source('#include <assert.h>\nint main(void){ static_assert(1, "x"); return 0; }\n')
     check("D 词法锁能红：'static_assert' 宏形态仍冻结", any("static_assert" in h[2] for h in hits), "未报出")
 
@@ -571,6 +665,34 @@ def main():
                 '_Static_assert(K_COUNT <= 64, "不含 sizeof 的断言不受限");\n'):
         hits, _ = lint_source(src)
         check("D 断言锁不误报：%s" % src.strip()[:58], not hits, "; ".join("L%d %s %s" % h for h in hits[:3]))
+    # H 过渡期浮点锁能红 / 不误报（ADR-45 v2 红线 ③）
+    for stmt in ("double x = 1.5;", "double x = 1.;", "double x = .5;", "double x = 1e5;", "float x = 1f;",
+                 "float x = 2.F;", "double x = 0x1.8p3;", "double x = 0x1p3;", "long double x = 1.5e-3L;",
+                 "struct S { double re; };", "int n = sizeof(double);", "double _Complex z;",
+                 "static double ratio = 3. / 4;"):
+        hits, _ = lint_source(stmt + "\n")
+        check("D 浮点锁能红：%s" % stmt, any(h[1] == "H.过渡期浮点" for h in hits),
+              "未报出（%s）" % "; ".join("%s %s" % (h[1], h[2]) for h in hits[:3]))
+    for stmt in ("int x = a[1].y;", "int x = a[12].ab;", "long x = 100L;", "unsigned long long x = 1ULL;",
+                 "int x = 0x1E5;", "int x = a.m1.m2;", "struct A1 { int B2; } a1;", "int x = 1 ? 2 : 3;",
+                 "long v = 202311L;", "int x = f(1).g;", "unsigned x = 0xEu;",
+                 'static const char *t = "double 1.5";   /* float .5e1 */'):
+        hits, _ = lint_source(stmt + "\n")
+        check("D 浮点锁不误报：%s" % stmt, not hits, "; ".join("L%d %s %s" % h for h in hits[:3]))
+    # I _Generic 限定符锁能红 / 不误报
+    for src in ("int main(void){ const int x = 1; return _Generic(x, const int: 1, int: 2, default: 0); }\n",
+                "int f(int *p){ return _Generic(p, int * restrict: 1, default: 0); }\n",
+                "int f(const char *s){ return _Generic(s, char *: 1, const volatile char *: 2, default: 0); }\n"):
+        hits, _ = lint_source(src)
+        check("D _Generic 限定符锁能红：%s" % src.strip()[:56],
+              len(hits) == 1 and hits[0][1] == "I._Generic 限定符",
+              "; ".join("L%d %s %s" % h for h in hits[:3]))
+    for src in ("int main(void){ return _Generic(1, int: 1, default: 0); }\n",
+                "int main(void){ const int x = 1; return _Generic(x, int: 1, default: 0); }\n",
+                "typedef struct { const int *p; } S;\nint main(void){ S s = {0}; return _Generic(s, S: 1, default: 0); }\n"):
+        hits, _ = lint_source(src)
+        check("D _Generic 限定符锁不误报：%s" % src.strip()[-38:], not hits,
+              "; ".join("L%d %s %s" % h for h in hits[:3]))
     MUST_FLAG_SYNTAX = [
         ("C.指定初始化器", "struct P { int x, y; };\nint main(void){ struct P p = { .y = 2, .x = 1 }; return p.x; }"),
         ("C.指定初始化器", "int main(void){ int a[4] = { [2] = 7, [0] = 5 }; return a[2]; }"),
@@ -627,9 +749,12 @@ static void g(int a[], int n){ int i; for (i = 0, a[0] = 1; i < n; i++) a[i] = 0
 static void h(int (*cb)(void), char **argv){ if (cb) { argv[0] = 0; } }
 static int inline_fn(int x) { return x; }
 static int vf(void) { return 1; }
+static bool in_tab(int i){ return i >= 0 && i < TAB_N; }
 int main(int argc, char **argv){
     T t; U u; char buf[16]; int m[2][2] = {{1, 2}, {3, 4}}; int n = argc;
     int vla[n > 1 ? n : 1]; long long wide = 1; register int r = 0;
+    bool ok = in_tab(0); void *np = nullptr; typeof(t.a) ta = t.a;
+    int sel = _Generic(ta, int: 1, default: 0);
     struct P { int x, y; } p = {1, 2};
     struct { int q; } inner = {7};
     struct S { int tagless_check; };
@@ -641,7 +766,7 @@ int main(int argc, char **argv){
     while (n > 0) { n--; } if (n) { n = 0; } else { n = 1; }
     switch (n) { case 0: break; default: break; }
     g(vla, 1); h(vf, argv); r += inline_fn(n);
-    return m[1][0] + p.x + p.y + inner.q + vla[0] + (names[0] != 0);
+    return m[1][0] + p.x + p.y + inner.q + vla[0] + (names[0] != 0) + (ok ? 0 : 1) + (np != 0) + sel - 1;
 }
 '''
     for src in ("static int g[4];\nint *f(void){ return &g[2]; }\n",
@@ -685,11 +810,9 @@ int main(int argc, char **argv){
 
     # 第 1 列的编译器必须真的拒绝越界写法
     COMPILE_MUST_FAIL = [
-        # 匿名成员不在此列：第 1 列升到 -std=c11 后宿主不再拒绝它（C11 合法），只由 C 词法/语法锁拦，
-        # 能红自证在 MUST_FLAG_SYNTAX（"C.匿名成员"）。
-        ("typeof（C23/GNU）", "int main(void){ int x = 1; typeof(x) y = x; return y; }"),
-        ("[[属性]]（C23）", "[[nodiscard]] int f(void){ return 1; }\nint main(void){ return f(); }"),
-        ("无原型声明 ()", "static int g(){ return 1; }\nint main(void){ return g(); }"),
+        # ADR-45 v2：typeof、[[属性]]、无原型 () 在 -std=c23 下宿主都放行（typeof 已放行；[[属性]] 由 C 锁拦，
+        # 能红自证在 MUST_FLAG_SYNTAX；匿名成员同理，C11 起合法）。
+        ("K&R 旧式函数定义（C23 起不再合法）", "static int g(a) int a; { return a; }\nint main(void){ return g(1); }"),
         ("GNU 语句表达式", "int main(void){ int x = ({ int t = 1; t + 1; }); return x; }"),
     ]
     for tag, src in COMPILE_MUST_FAIL:
@@ -703,10 +826,13 @@ int main(int argc, char **argv){
     with open(path, "w") as fp:
         fp.write(CLEAN)
     good, diag, _ = strict_compile(path)
-    check("D 第 1 列能绿：干净样本（含两条合规 `_Static_assert`，-std=c11）", good, diag.strip()[-400:])
+    check("D 第 1 列能绿：干净样本（含合规 `_Static_assert` 与放行的 bool/typeof/_Generic/nullptr，-std=c23）",
+          good, diag.strip()[-400:])
 
     # ---------- G. `_Static_assert` 三列自证（ADR-45）：真断言三列都过，假断言三列都红 ----------
-    SA_TRUE = ('enum { K_COUNT = 3 };\nstatic int tbl[K_COUNT];\n'
+    # 样本带上共享头 trirv_arena.h、编译带自举口径的 -I：顺带验证垫片块本身在三列都编得过。
+    SA_TRUE = ('#include "trirv_arena.h"\n'
+               'enum { K_COUNT = 3 };\nstatic int tbl[K_COUNT];\n'
                '_Static_assert(sizeof tbl / sizeof tbl[0] == K_COUNT, "tbl 对齐枚举");\n'
                '_Static_assert(sizeof(void *) >= sizeof(int), "指针不窄于 int");\n'
                '_Static_assert(K_COUNT * 2 + 1 == 7, "带算术的常量表达式");\n'
@@ -715,50 +841,136 @@ int main(int argc, char **argv){
     SA_FALSE = SA_TRUE.replace('_Static_assert(1, "恒真");', '_Static_assert(K_COUNT == 4, "恒假");')
     SA_FALSE = SA_FALSE.replace('_Static_assert(K_COUNT * 2 + 1 == 7, "带算术的常量表达式");',
                                 '_Static_assert(K_COUNT * 2 + 1 == 8, "恒假：带算术");')
-    sa_t, sa_f = os.path.join(tmp, "sa_true.c"), os.path.join(tmp, "sa_false.c")
-    for path, text in ((sa_t, SA_TRUE), (sa_f, SA_FALSE)):
+    # ADR-45 v2：用 false 关键字写的假断言同样三列必红
+    SA_FALSE2 = SA_TRUE.replace('_Static_assert(1, "恒真");', '_Static_assert(false, "恒假：false 关键字");')
+    sa_t = os.path.join(tmp, "sa_true.c")
+    sa_f, sa_f2 = os.path.join(tmp, "sa_false.c"), os.path.join(tmp, "sa_false2.c")
+    for path, text in ((sa_t, SA_TRUE), (sa_f, SA_FALSE), (sa_f2, SA_FALSE2)):
         with open(path, "w") as fp:
             fp.write(text)
-    good, diag, _ = strict_compile(sa_t)
-    check("G 宿主 -std=c11：真断言编得过", good, diag.strip()[-300:])
-    good, diag, _ = strict_compile(sa_f)
-    check("G 宿主 -std=c11：假断言编不过（红）", not good and "static assertion" in diag.lower(),
-          diag.strip()[-300:])
+    sa_cases = ((sa_t, True), (sa_f, False), (sa_f2, False))
+    for path, want_ok in sa_cases:
+        good, diag, _ = strict_compile(path, ("cc",))
+        if want_ok:
+            check("G 宿主 -std=c23：真断言编得过", good, diag.strip()[-300:])
+        else:
+            check("G 宿主 -std=c23：假断言编不过（红）：%s" % os.path.basename(path),
+                  not good and "static assertion" in diag.lower(), diag.strip()[-300:])
     from _build_cache import build_host_cc
     cc = os.path.relpath(build_host_cc(), ROOT)
-    for tag, path, want_ok in (("真断言编得过", sa_t, True), ("假断言编不过（红）", sa_f, False)):
+    for path, want_ok in sa_cases:
         out = path[:-2] + ".trv"
         if os.path.exists(out):
             os.remove(out)
-        r = subprocess.run([cc, os.path.relpath(path, ROOT), os.path.relpath(out, ROOT)],
+        r = subprocess.run([cc, os.path.relpath(path, ROOT), os.path.relpath(out, ROOT),
+                            "-I", "cpp/c/port", "-I", "cc"],
                            cwd=ROOT, capture_output=True, text=True, timeout=120)
         both = r.stdout + r.stderr
         if want_ok:
             check("G trirv_cc：真断言编得过", r.returncode == 0 and os.path.exists(out), both[-300:])
         else:
-            check("G trirv_cc：假断言编不过（红）",
+            check("G trirv_cc：假断言编不过（红）：%s" % os.path.basename(path),
                   r.returncode != 0 and "static assertion" in both.lower() and not os.path.exists(out), both[-300:])
     tcc = os.path.join(ROOT, "tinycc", "trirv-tcc")
-    if not os.path.exists(tcc):
-        print("SKIP G tri-tcc：%s 未构建（不计入 PASS）" % os.path.relpath(tcc, ROOT))
-    else:
-        tcc_flags = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int", "-Dtrue=1", "-Dfalse=0",
-                     "-D__TRIRV__=1", "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include"]
-        for tag, path, want_ok in (("真断言编得过", sa_t, True), ("假断言编不过（红）", sa_f, False)):
-            obj = path[:-2] + ".o"
-            if os.path.exists(obj):
-                os.remove(obj)
-            r = subprocess.run([os.path.relpath(tcc, ROOT)] + tcc_flags
-                               + ["-c", os.path.relpath(path, ROOT), "-o", os.path.relpath(obj, ROOT)],
-                               cwd=ROOT, capture_output=True, text=True, timeout=120)
-            both = r.stdout + r.stderr
-            if want_ok:
-                check("G tri-tcc：真断言编得过", r.returncode == 0 and os.path.exists(obj), both[-300:])
-            else:
-                check("G tri-tcc：假断言编不过（红）",
-                      r.returncode != 0 and "static assertion" in both.lower() and not os.path.exists(obj), both[-300:])
+    VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 
-    print("实现标准锁定（STD-TRV-SELFHOST-03）契约：%d PASS / %d FAIL" % (ok, bad))
+    def tcc_compile(path, flags, tag):
+        """tri-tcc 只编译；返回 (是否编过, 诊断)。"""
+        obj = path[:-2] + "." + tag + ".o"
+        if os.path.exists(obj):
+            os.remove(obj)
+        r = subprocess.run([os.path.relpath(tcc, ROOT)] + flags
+                           + ["-c", os.path.relpath(path, ROOT), "-o", os.path.relpath(obj, ROOT)],
+                           cwd=ROOT, capture_output=True, text=True, timeout=120)
+        return r.returncode == 0 and os.path.exists(obj), r.stdout + r.stderr
+
+    def cc_compile(path, tag):
+        """trirv_cc 只编译；返回 (是否编过, 诊断)。产物 <名>.<tag>.trv。"""
+        out = path[:-2] + "." + tag + ".trv"
+        if os.path.exists(out):
+            os.remove(out)
+        r = subprocess.run([cc, os.path.relpath(path, ROOT), os.path.relpath(out, ROOT),
+                            "-I", "cpp/c/port", "-I", "cc"],
+                           cwd=ROOT, capture_output=True, text=True, timeout=120)
+        return r.returncode == 0 and os.path.exists(out), r.stdout + r.stderr
+
+    # ---------- J. ADR-45 v2 放行特性：同一份样本三列都编得过；含 false 的假断言三列都红 ----------
+    V2_TRUE = ('enum { K_COUNT = 3 };\nstatic int tbl[K_COUNT];\n'
+               '_Static_assert(K_COUNT == 3, "枚举");\n'
+               '_Static_assert(sizeof tbl / sizeof tbl[0] == K_COUNT, "表长对枚举");\n'
+               'static bool is_even(int v){ return v % 2 == 0; }\n'
+               'static int widen(int v){ return v; }\n'
+               'int main(void){\n'
+               '    int x = 1; typeof(x) y = x + 1; typeof_unqual(const int) z = y;\n'
+               '    bool b = true; void *p = b ? nullptr : &tbl;\n'
+               '    int k = _Generic(y, int: widen(y), default: 0);\n'
+               '    return (b == false || p != nullptr || z != 2 || k != 2 || !is_even(2)) ? 1 : 0;\n'
+               '}\n')
+    V2_FALSE = V2_TRUE.replace('_Static_assert(K_COUNT == 3, "枚举");', '_Static_assert(false, "恒假");')
+    v2_t, v2_f = os.path.join(tmp, "v2_true.c"), os.path.join(tmp, "v2_false.c")
+    for path, text in ((v2_t, V2_TRUE), (v2_f, V2_FALSE)):
+        with open(path, "w") as fp:
+            fp.write(text)
+    good, diag, _ = strict_compile(v2_t)
+    check("J 宿主 -std=c23：放行特性样本编得过", good, diag.strip()[-300:])
+    good, diag, _ = strict_compile(v2_f)
+    check("J 宿主 -std=c23：含 false 的假断言编不过（红）",
+          not good and "static assertion" in diag.lower(), diag.strip()[-300:])
+    okc, both = cc_compile(v2_t, "cc")
+    check("J trirv_cc：放行特性样本编得过", okc, both[-300:])
+    if okc:
+        v = subprocess.run([VM, v2_t[:-2] + ".cc.trv"], capture_output=True, text=True, timeout=120)
+        exit_code = v.stderr.split("exit=")[-1].split()[0] if "exit=" in v.stderr else None
+        check("J trirv_cc：放行特性样本在 VM 上运行 exit=0", exit_code == "0", (v.stdout + v.stderr)[-200:])
+    okc, both = cc_compile(v2_f, "cc")
+    check("J trirv_cc：含 false 的假断言编不过（红）",
+          not okc and "static assertion" in both.lower(), both[-300:])
+    # 垫片自证。承重的列是宿主产物构建（-std=gnu11，tests/_build_cache.py）：那里 bool / nullptr 不是关键字。
+    # tri-tcc 默认模式报 __STDC_VERSION__ = 199901L，但原生就认这四个词（2026-12-06 实测：-nostdinc、不加 -D
+    # 也编得过）——垫片对它不是必需，靠 #ifndef 守卫与它的内建不冲突；下面把这条事实也钉成检查。
+    SHIM_SRC = ('#include "trirv_arena.h"\n'
+                'static bool ready(void){ return true; }\n'
+                'int main(void){ bool b = false; void *p = nullptr; return (ready() == b || p != nullptr) ? 1 : 0; }\n')
+    shim_c, noshim_c = os.path.join(tmp, "shim.c"), os.path.join(tmp, "shim_nohdr.c")
+    with open(shim_c, "w") as fp:
+        fp.write(SHIM_SRC)
+    with open(noshim_c, "w") as fp:
+        fp.write(SHIM_SRC.replace('#include "trirv_arena.h"\n', ""))
+    good, diag, _ = strict_compile(noshim_c, std="-std=gnu11")
+    check("J 宿主 -std=gnu11（产物构建档位）：没有垫片，bool 编不过（垫片承重的前提）",
+          not good and "bool" in diag, diag.strip()[-300:])
+    good, diag, _ = strict_compile(shim_c, ("cc",), std="-std=gnu11")
+    check("J 宿主 -std=gnu11：共享头垫片补上 bool / true / false / nullptr，编得过", good, diag.strip()[-300:])
+    for rel in ("cc/trirv_arena.h", "cc/trirv_type.h", "tests/corpus/trirv_type_whitebox.c"):
+        with open(os.path.join(ROOT, rel), encoding="utf-8") as fp:
+            text = fp.read()
+        check("J 垫片在位：%s" % rel,
+              "__STDC_VERSION__ < 202311L" in text and "#define bool _Bool" in text
+              and "#define nullptr ((void *)0)" in text, "缺垫片块（ADR-45 v2）")
+    if not os.path.exists(tcc):
+        print("SKIP G/J tri-tcc：%s 未构建（不计入 PASS）" % os.path.relpath(tcc, ROOT))
+    else:
+        tcc_flags = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-D__TRIRV__=1",
+                     "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include", "-I", "cc"]
+        for path, want_ok in sa_cases:
+            okc, both = tcc_compile(path, tcc_flags, "tcc")
+            if want_ok:
+                check("G tri-tcc：真断言编得过", okc, both[-300:])
+            else:
+                check("G tri-tcc：假断言编不过（红）：%s" % os.path.basename(path),
+                      not okc and "static assertion" in both.lower(), both[-300:])
+        okc, both = tcc_compile(v2_t, ["-std=c23"] + tcc_flags, "c23")
+        check("J tri-tcc -std=c23：放行特性样本编得过", okc, both[-300:])
+        okc, both = tcc_compile(v2_f, ["-std=c23"] + tcc_flags, "c23")
+        check("J tri-tcc -std=c23：含 false 的假断言编不过（红）",
+              not okc and "static assertion" in both.lower(), both[-300:])
+        okc, both = tcc_compile(noshim_c, tcc_flags, "tcc")
+        check("J tri-tcc 默认模式没有垫片也认 bool / nullptr（实测事实；哪天变了这条会红，提示前提翻转）",
+              okc, both[-300:])
+        okc, both = tcc_compile(shim_c, tcc_flags, "tcc")
+        check("J tri-tcc 默认模式：共享头垫片与内建不冲突，编得过", okc, both[-300:])
+
+    print("实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1
 
 

@@ -5,6 +5,23 @@
 
 #include "trirv_arena.h"
 
+/* ADR-45 v2 垫片（与 trirv_arena.h 同文；本头被单独包含时也成立）：C23 之前的模式补
+ * bool / true / false / nullptr，三列编同一份源码。全套 #ifndef，命令行 -D 优先。 */
+#if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L
+#ifndef bool
+#define bool _Bool
+#endif
+#ifndef true
+#define true 1
+#endif
+#ifndef false
+#define false 0
+#endif
+#ifndef nullptr
+#define nullptr ((void *)0)
+#endif
+#endif
+
 /* P1: trirv_cc 的规范化类型 ADT。
  * 这是宿主侧编译器基础设施，不是 guest 运行时类型。 */
 

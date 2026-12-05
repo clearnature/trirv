@@ -458,7 +458,7 @@ hint 缓存强化为对应任务）。
   （系统调用精确 36 个、`trirv_type` 21 个未执行函数清单、11 条三值位运算
   黄金例机器核对 11/11）。
 
-### ADR-45 实现标准修订：`STD-TRV-SELFHOST-03` 升级为 C99 + `_Static_assert`（2026-12-05）
+### ADR-45 实现标准修订：`STD-TRV-SELFHOST-03` 升级为 C99 + `_Static_assert`（2026-12-05；已被 ADR-45 v2 取代）
 - **决策**：编译器实现语言基线从「纯 C99 严格子集」修订为
   **「C99 严格子集 + `_Static_assert`」**，不升格为 C11——其余 C11/C23/GNU
   特性继续冻结。第 1 列宿主命令改 `-std=c11 -pedantic -pedantic-errors
@@ -489,7 +489,8 @@ hint 缓存强化为对应任务）。
 
 ### ADR-46 M2 执行计划、四项架构条目落点与遗留议题终局定案（2026-12-05）
 - **三项议题拍板**：① `_Generic` **不进**实现基线，ADR-45 冻结不重开（`typeof` 与
-  `bool`/`nullptr` 须升 `-std=c23`，同样继续禁用）；② Arena 接 `TypeCtx` 的堆净增
+  `bool`/`nullptr` 须升 `-std=c23`，同样继续禁用）——**已被同日的 ADR-45 v2 取代**（见下一条：
+  `_Generic`/`typeof`/`bool`/`nullptr` 进基线，第 1 列升 `-std=c23`）；② Arena 接 `TypeCtx` 的堆净增
   （76.0% → 78.4%）确认接受，并写成 M2 工程约束——Arena 负责**内存生命周期所有权与
   UAF 防护**，不负责压低 brk 峰值，严禁默认假定「用 Arena 就会省堆」，所有布局改动
   必须过 `tests/trirv_selfhost_heap.py` 三探针实测；③ M2 从 **M2-1（`Node` 低频字段
@@ -515,3 +516,56 @@ hint 缓存强化为对应任务）。
   全覆盖」契约（31/32，缺口 TF45 排在 M3 之后，M5 前不扩充 `_Atomic` 全内存序等
   新特性）；`__int128` 宿主例外保留在册两行（只减不增），仅在适配无 `__int128` 的
   Stage0 宿主时替换为可移植多肢 helper。
+
+### ADR-45 修订 v2：`STD-TRV-SELFHOST-03` 升级为 C23 精选工程子集（2026-12-05 用户拍板，2026-12-06 落地）
+- **决策**：编译器实现语言基线从「C99 严格子集 + `_Static_assert`」升级为 **「C23 精选工程子集」**
+  （立足 GCC 16 / Clang 23，不再迁就 C99 种子编译器），取代 ADR-46 ①「`_Generic` 不进实现基线、
+  ADR-45 冻结不重开」的定案。原则 **「先验证、后自用」**：每个放行项先在 clang `-std=c23` /
+  trirv_cc / tri-tcc 三列验证，再进编译器源码。
+- **第 1 列**改 `-std=c23 -pedantic -pedantic-errors -Wall -Wextra -Werror`（宿主库依赖仍只放行
+  `strdup`；`__int128` 在册两行只减不增）。
+- **放行**：`_Static_assert`、`typeof` / `typeof_unqual`、`_Generic`、原生 `bool` / `true` / `false` /
+  `nullptr`。`<stdckdint.h>` 须先在 trirv_cc 与 `cpp/c/port` 补齐并三列验证后启用（步骤 2）。
+- **依据（三列实测）**：`tests/trirv_c23_features_diff.py`（clang `-std=c23` / trirv_cc / tri-tcc，
+  63 例 176 项）——trirv_cc 在 `edbb1f5` 把 `_Bool`/`bool` 落到语言层（1-tryte 对象、存取即归一到
+  0/1，ABI 与 tri-tcc 一致）；`typeof` / `typeof_unqual` / `_Generic` / `nullptr` 三列行为一致；
+  假断言（含 `false` 关键字写的）三列必红。
+- **三条红线**：① **E 类位运算锁**（禁二元 `&` `|` `^` 及其复合赋值；一元取地址含 `(T *)&x` 放行）
+  ——本征方言里这三个运算逐 trit 取 min / max / XOR；② **F 类中立断言锁**（含 `sizeof` / `offsetof`
+  的断言除 `0` 与 `[0]` 外不得有数字字面量）；③ **先验证后自用 + 禁区**：`auto` 类型推导、扩增
+  `__int128`，以及 **H. 过渡期浮点锁**；`constexpr` / `_BitInt` / `#embed` / `[[属性]]` / GNU 扩展等
+  仍由词法/语法锁封锁。
+- **H. 过渡期浮点锁（编译器源码 `cc/`，TF45 接通前）**：**编译器自身源码的过渡期自举约束，与目标语言
+  能力（`STD-TRV-LANG-02`）无关**——目标语言的浮点是既定核心能力，从未禁用：VM 已有硬件 F 扩展指令
+  （`FADD`/`FSUB`/`FMUL`/`FDIV`/`FLW`/`FSW`，`tri-tcc` 已在用），排期 M3（Typed-HIR）之后、M5 之前
+  由 trirv_cc 接入 `TF45`。依据（2026-12-06 实测）：浮点字面量在 trirv_cc 解析期已响亮报错；但不带
+  字面量的 `float` / `double` 变量与强制转换（`double a = 1, b = 2; a / b`、`(double)1 / 2`）在宿主
+  `-std=c23` 与 guest 自举下都编得过，在 VM 里静默按 9-tryte 整数算术执行（`a / b * 10`：宿主 5、
+  guest 0）——同一份源码宿主全绿、自举后静默全错，它是 TF45 接通前拦截这类静默错编进入编译器源码的
+  唯一机械屏障。**解除条件**：M3 之后 `TF45` 硬件 F 扩展指令接入 trirv_cc、并通过 tri-tcc / VM 浮点
+  对拍后，走 ADR 修订删除 H 锁。
+- **配套（2026-12-06 用户拍板）**：trirv_cc **目标语言侧**的临时浮点拦截面从「浮点字面量」扩大到
+  「独立的 `float` / `double` / `long double` 声明（变量、形参、返回类型）与强制转换」，解析期报错；
+  保留 P5 `_Complex` 豁免（`_Complex float` / `_Complex double` / `__real__` / `__imag__`）；所有拦截点
+  标 `TRV-TEMP-FLOAT-GUARD`，TF45 落地后一次性拆除。排在 `<stdckdint.h>` 之后、M2-2 之前。
+- **tri-tcc 双轨**：编译器本体不改（ADR-17 冻结）。共享头（`cc/trirv_arena.h`、`cc/trirv_type.h`、
+  `tests/corpus/trirv_type_whitebox.c`）带垫片：`#if !defined(__STDC_VERSION__) || __STDC_VERSION__ <
+  202311L` 时补 `bool _Bool` / `true 1` / `false 0` / `nullptr ((void *)0)`（全套 `#ifndef`，命令行
+  `-D` 优先）。**实测更正**：tri-tcc 默认模式报 `__STDC_VERSION__ = 199901L`，但原生就认这四个词
+  （`-nostdinc`、不加 `-D`、连 `-std=c11` 也编得过）——垫片对它只是无害冗余；**真正承重的是宿主产物
+  构建**：`tests/_build_cache.py` 用 `-std=gnu11`，没有垫片 `bool` 编不过（`use of undeclared identifier
+  'bool'`）。单测套件 tri-tcc 列仍带 `-Dbool=int`（现无源码使用 `bool`，三列输出不变）——首次在编译器
+  源码里自用 `bool` 时须同步删去该 `-D`，让三列都是 `_Bool`（1 tryte）。
+- **门禁落地**（`tests/trirv_selfhost_std_lock.py`，76 → 128 项）：第 1 列切 `-std=c23`；词法锁移出
+  放行词、新增 `auto`（含 C99 存储类写法）与 `unreachable`/`char8_t`/`_Decimal*`；新增 **I. `_Generic`
+  限定符锁**（关联类型带 const / volatile / restrict——trirv_cc 不追踪限定符，只写无限定的关联类型）；
+  新增 H 锁（浮点字面量 + 浮点类型关键字，成员访问与整数后缀不误报）；放行项零误报与逐条能红自证；
+  `_Static_assert` 三列自证加 `false` 关键字假断言；新增 **J. 放行特性三列自证**（同一份样本宿主 c23 /
+  trirv_cc（VM 运行 exit 0）/ tri-tcc 都编得过）与垫片自证（宿主 gnu11：无垫片必红、有垫片必绿）。
+  单测套件（`trirv_arena_unit` / `trirv_cc_type_unit`）的「列 1 宿主标准」同步切 `-std=c23`。
+- **仍不纳入**：`enum E : T`（布局上每个标量成员恒占一槽，堆收益为零；子字打包是独立的跨编译器 ABI
+  变更）；`ARENA_NEW` 用 `typeof` 封装（纯 C99 宏已把类型与尺寸绑在同一 token 上）；`typeof` 版
+  `SWAP` / `MIN` / `MAX` / `ARENA_CLONE`——现无调用点，出现第一个调用点时直接写成单次求值版。
+- **实测（落地树）**：锁 128/128；Arena 单测 16/0、Type ADT 三列同源 16/0（456 项）、覆盖率门禁 8/0；
+  L3 oracle 23/23 + 电池 25/25 + 25/25 + 固定点；自举堆峰值 30,698,964 / 50,266,112 = 61.1%
+  （垫片只多 18 tryte：guest 是 C23 模式，`#if` 块整段跳过）。

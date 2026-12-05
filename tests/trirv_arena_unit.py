@@ -5,8 +5,8 @@
 函数级临时池，函数结束即重置）。测试源：tests/corpus/trirv_arena_unit.c（白盒，
 输出不含任何与目标相关的数值，期望值按 ARENA_ALIGN 现算）。
 
-  列 1 宿主标准：gcc / clang 以 -std=c11 -pedantic -pedantic-errors -Wall -Wextra -Werror
-                 （实现基线 C99 子集 + _Static_assert，ADR-45；其余 C11 特性由实现标准锁的词法锁拦）
+  列 1 宿主标准：gcc / clang 以 -std=c23 -pedantic -pedantic-errors -Wall -Wextra -Werror
+                 （实现基线 C23 精选工程子集，ADR-45 v2；放行哪些特性由实现标准锁的禁用表决定）
                  编译并运行；clang 另加 ASan/UBSan 运行（蓝图「基础库三列编译零警告 +
                  宿主 ASan」）。
   列 2 主路线  ：trirv_cc -I cpp/c/port 编译（链接 guest stdio/libc/musl），C VM 运行。
@@ -36,7 +36,7 @@ OWNED = ("cc/trirv_arena.c", "cc/trirv_arena.h", "tests/corpus/trirv_arena_unit.
 TCC_KNOWN = ("cast between pointer and integer of different size",)
 GUEST_LIBS = (("stdio", "cc/trirv_stdio.c"), ("libc", "cc/trirv_libc.c"),
               ("musl", "cc/trirv_musl.c"))
-STRICT = ["-std=c11", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror"]
+STRICT = ["-std=c23", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror"]
 ASAN = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
 
 
@@ -89,7 +89,7 @@ def main():
                             ("clang+ASan/UBSan", "clang", ASAN)):
         exe = os.path.join(d, "arena_" + str(len(out)))
         r = run([cc] + STRICT + extra + ["-I", "cc", UNIT, "-o", exe])
-        check("列 1 %s 严格 -std=c11 零诊断编译（实现基线 C99 子集 + _Static_assert，ADR-45）" % name,
+        check("列 1 %s 严格 -std=c23 零诊断编译（实现基线 C23 精选工程子集，ADR-45 v2）" % name,
               r.returncode == 0 and r.stdout == "" and r.stderr == "", r.stdout + r.stderr)
         if r.returncode != 0:
             continue

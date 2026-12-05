@@ -14,12 +14,33 @@
  * arena_compact 按上限把复用链里超出的整块真正释放。
  *
  * M2 之前与 trirv_type 同置 cc/ 顶层，归属蓝图 §二 的 ctx/ 子系统。
- * 实现标准：STD-TRV-SELFHOST-03（C99 严格子集 + _Static_assert，ADR-45）。
+ * 实现标准：STD-TRV-SELFHOST-03 v2（C23 精选工程子集，ADR-45 v2）。
  */
 #ifndef TRIRV_ARENA_H
 #define TRIRV_ARENA_H
 
 #include <stddef.h>
+
+/* ADR-45 v2 垫片（2026-12-06）：实现基线放行原生 bool / true / false / nullptr（C23 关键字）。标准档位
+ * 早于 C23 的编译列里它们不是关键字——宿主产物构建就是 -std=gnu11（tests/_build_cache.py）；宿主
+ * -std=c23 与 trirv_cc（C23 模式）原生支持。这里按档位补成等价写法，各列编的是同一份源码。全套 #ifndef：
+ * 命令行 -D 优先，也不与内建定义冲突（tri-tcc 默认模式报 199901L，但原生就认这四个词，2026-12-06 实测——
+ * 垫片对它只是无害冗余；tri-tcc 本体冻结，ADR-17）。bool 一律落 _Bool（1 tryte）——各列输出要逐字节
+ * 一致，不要用 int 代替。 */
+#if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L
+#ifndef bool
+#define bool _Bool
+#endif
+#ifndef true
+#define true 1
+#endif
+#ifndef false
+#define false 0
+#endif
+#ifndef nullptr
+#define nullptr ((void *)0)
+#endif
+#endif
 
 /* 对齐按目标模型判定，不看厂商宏（trirv_cc 定义 __TRIRV__、tri-tcc 定义 __trirv，
  * 两列口径不一致）：指针宽 9 tryte 即 TriRV 目标——字 = 9 tryte，所有非 char 对象

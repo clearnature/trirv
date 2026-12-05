@@ -10,6 +10,23 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* ADR-45 v2 垫片（与 trirv_arena.h 同文；两个头在前面已经带上，这里只是让本文件自洽）：
+ * C23 之前的模式补 bool / true / false / nullptr。全套 #ifndef，命令行 -D 优先。 */
+#if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L
+#ifndef bool
+#define bool _Bool
+#endif
+#ifndef true
+#define true 1
+#endif
+#ifndef false
+#define false 0
+#endif
+#ifndef nullptr
+#define nullptr ((void *)0)
+#endif
+#endif
+
 static int fails;
 static int ck_no;                 /* 检查序号：guest 列没有 __LINE__，按 (标签, 序号) 定位 */
 static const char *ck_tag = "base";
