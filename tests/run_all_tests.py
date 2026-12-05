@@ -187,6 +187,7 @@ SUITES = [
     ("trirv_guest_abi_subset.py", "guest ABI 子集 setjmp/变参/qsort/malloc/include 11 项", False, None),
     ("trirv_c11_c23.py",          "C11/C23 目标集 22+10 探针（tri-tcc 列）", False, None),
     ("trirv_c11_c23_cc.py",       "C11/C23 目标集 32 例（trirv_cc 主线，含 XFAIL 分列）", False, None),
+    ("trirv_selfhost_std_lock.py", "实现标准锁定 STD-TRV-SELFHOST-03（宿主 C99 严格 + 词法锁 + 禁用语法）", False, None),
     ("trirv_three_way.py",        "C 三向差分 clang/tri-tcc/nc/selfhost", False, None),
     ("trirv_tcc_native.py",       "tri-tcc trirv_native 方言属性 5 项", False, None),
     ("trirv_tcc_bitint.py",       "tri-tcc _BitInt(N) 支持 5 项", False, None),

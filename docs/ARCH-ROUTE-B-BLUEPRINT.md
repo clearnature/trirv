@@ -190,6 +190,21 @@
   OOM 立即诊断退出；所有文件内 `static` 符号带模块前缀（`type_`、`hir_`、`sema_`…），
   防止 unity amalgam 符号冲突；禁止调用**自举链接单元内未定义**的宿主库函数
   （`strtol`、`isxdigit` 等，见 ADR-44 §七-4）。
+* **门禁（2026-12-05，`tests/trirv_selfhost_std_lock.py`）**：第 1 列命令（`$HOSTCC -std=c99
+  -pedantic -Wall -Wextra -Werror`）零诊断 + 词法锁（C11/C23 关键字、头文件宏形态、GNU 扩展；
+  `__attribute__`/`__typeof__` 连 `-pedantic` 都不报）+ 禁用语法子集（指定初始化器、复合字面量、
+  柔性数组成员、匿名成员、`[[属性]]`）+ 自证（每类违规注入后检查器必须报出，干净 C99 样本零误报）。
+  动机：`trirv_cc` 的目标语言自 2026-12-05 起已能编译禁用语法子集里的写法，「自举固定点通过」
+  不再能拦住它们进入编译器源码——实现标准必须独立于 trirv_cc 的自身能力被锁住。
+* **在册例外（只减不增；新增 = 放宽实现基线，走 ADR 修订）**：
+  * 宿主侧 `typedef __int128 tri_wide;` / `typedef unsigned __int128 tri_uw;`
+    （`#ifdef __TRIRV__` 的 `#else` 分支；guest 侧用原生 `long`）——实现源码对非 ISO C99 的
+    **唯一现存依赖**。没有 `__int128` 的严格 C99 宿主编不出宿主版 trirv_cc，是 Stage0 种子
+    可移植性的待办项（需可移植的 128 位宽整型实现）。
+  * 非 ISO 宿主库依赖白名单：`strdup`（POSIX.1-2001 / C23）。
+* **列的现状**：第 1 列由本门禁执行；第 2 列由 L3 固定点执行；**第 3 列对 `cc/trirv_cc.c`
+  目前没有可运行通道**（`cpp/c/port` 与 `cpp/c/port_tcc` 两套 guest 头各走各的，实测在头文件
+  阶段即停）——tri-tcc 现经共享语料 `tests/corpus/c11_c23/` 与降级 C 做差分。
 
 ### STD-TRV-CANON-04：容器编码与规范审计
 
