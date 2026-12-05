@@ -185,10 +185,13 @@ void arena_destroy(Arena *a)
     memset(a, 0, sizeof *a);
 }
 
+/* 返回首个被违反的不变量编号（0 = 一致）。此前按位累加各项违例——本征方言里 |= 是
+ * 逐 trit 取 max，多项同时违反时的「位码」在 guest 上不成立（1 | 2 == 2）；单违例的编号
+ * 不变。2026-12-05：实现标准锁定的位运算锁（tests/trirv_selfhost_std_lock.py E 条）。 */
 int arena_check(const Arena *a)
 {
     const ArenaBlock *p;
-    size_t n = 0, held = 0, bad = 0;
+    size_t n = 0, held = 0;
     int seen_cur = 0;
     size_t fuel = a->nblocks + a->nspare + 2;     /* 步数上限：链上有环即判坏，不空转 */
     if (a->chain == NULL || a->cur == NULL) {     /* 只有「全零」这一种无块状态是合法的 */
@@ -200,19 +203,19 @@ int arena_check(const Arena *a)
         if (p == a->cur) seen_cur = 1;
         if (fuel-- == 0) return 64;
     }
-    if (!seen_cur || a->cur->next != NULL) bad |= 1;      /* cur 在链上且是链尾 */
-    if (n != a->nblocks) bad |= 2;
-    if (a->off > a->cur->size) bad |= 16;
-    if (a->live > held) bad |= 32;                        /* 存活字节不超过链上容量 */
+    if (!seen_cur || a->cur->next != NULL) return 1;        /* cur 在链上且是链尾 */
+    if (n != a->nblocks) return 2;
+    if (a->off > a->cur->size) return 16;
+    if (a->live > held) return 32;                          /* 存活字节不超过链上容量 */
     n = 0;
     for (p = a->spare; p != NULL; p = p->next) {
         n++;
         held += p->size;
         if (fuel-- == 0) return 64;
     }
-    if (n != a->nspare) bad |= 4;
-    if (held != a->held) bad |= 8;
-    return (int)bad;
+    if (n != a->nspare) return 4;
+    if (held != a->held) return 8;
+    return 0;
 }
 
 /* ---------------------------------------------------------------- 双池 */

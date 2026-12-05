@@ -227,7 +227,7 @@ static void test_reset_compact(void)
     check(a.sys_allocs == sa0 + 2, "t06 after compact the next generation mallocs again");
     check(all_intact(3 * slots), "t06 objects intact after regenerating");
 
-    /* arena_check 必须能红：逐个计数器拨错，返回对应位码 */
+    /* arena_check 必须能红：逐个计数器拨错，返回对应编号（单违例；编号不是位码） */
     bad = a;
     bad.nblocks++;
     check(arena_check(&bad) == 2, "t06 arena_check red: nblocks mismatch -> 2");

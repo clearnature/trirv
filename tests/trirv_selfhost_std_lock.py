@@ -19,7 +19,11 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
   C. 禁用语法子集（蓝图 STD-TRV-SELFHOST-03；trirv_cc 自 2026-12-05 起已能编译它们，
      所以更需要显式锁）：指定初始化器、复合字面量、柔性数组成员、匿名 struct/union
      成员、`[[属性]]`。
-  D. 自证（红门禁）：对每一类违规注入样本，A/B/C 的检查器必须报出；对干净 C99
+  E. 位运算锁：编译器源码里不得出现二元 `&` `|` `^`（含 `&=` `|=` `^=`）。本征方言里这三个
+     运算逐 trit 取 min / max / XOR，位标志与掩码在 guest 上与宿主语义不同（`1 & 4 == 1`）——
+     同一份源码宿主全绿、自举后全错（2026-12-05 实测：导入函数的 static/变参状态用位标志返回，
+     guest 上每个导入函数都被当成 static 改名）。状态用独立的 int 或不同的返回值区分。
+  D. 自证（红门禁）：对每一类违规注入样本，A/B/C/E 的检查器必须报出；对干净 C99
      样本必须零误报。检查器空转即本套件失败。
 
 范围 = Stage0 种子要编译的全部源码，自动发现（见 compiler_sources）：`cc/` 顶层的
@@ -321,10 +325,43 @@ def lint_syntax(code):
     return hits
 
 
+def lint_bitwise(code):
+    """E：二元位运算。入参须已 strip_c + blank_directives。返回 [(行, 规则, 说明)]。
+
+    `&&` / `||` 是逻辑运算，放行；一元 `&`（取地址：前一非空白字符不是操作数结尾）放行；
+    其余 `&` `|` `^` 与三种复合赋值一律报出。"""
+    hits = []
+    why = "本征方言里 & | ^ 逐 trit 取 min/max/XOR，位标志与掩码在 guest 上语义不同（1 & 4 == 1）"
+    i, n = 0, len(code)
+    while i < n:
+        c = code[i]
+        if c not in "&|^":
+            i += 1
+            continue
+        if code.startswith("&&", i) or code.startswith("||", i):
+            i += 2
+            continue
+        op = code[i:i + 2] if code[i + 1:i + 2] == "=" else c
+        if c == "&" and op == "&":
+            before = code[:i].rstrip()
+            prev = before[-1:]
+            word = re.search(r"[A-Za-z_]\w*$", before)
+            if prev not in (")", "]") and not re.match(r"[A-Za-z0-9_]", prev or " "):
+                i += 1                      # 取地址：前一记号不是操作数
+                continue
+            if word and word.group(0) in ("return", "sizeof", "case", "else", "do"):
+                i += 1                      # 取地址：`return &x` / `sizeof &x`
+                continue
+        hits.append((_line_of(code, i), "E.位运算", "'%s'：%s" % (op, why)))
+        i += len(op)
+    return hits
+
+
 def lint_source(text, src=""):
-    """对一份源码做 B+C。返回 (findings, stripped)。"""
+    """对一份源码做 B+C+E。返回 (findings, stripped)。"""
     stripped = strip_c(text)
-    return lint_tokens(stripped, src) + lint_syntax(blank_directives(stripped)), stripped
+    return lint_tokens(stripped, src) + lint_syntax(blank_directives(stripped)) \
+        + lint_bitwise(blank_directives(stripped)), stripped
 
 
 def non_posix_implicit(diag):
@@ -384,7 +421,7 @@ def main():
             text = fp.read()
         hits, stripped = lint_source(text, src)
         used_all |= exceptions_used(stripped, src)
-        check("B+C 词法/语法锁：%s（%d 行）" % (src, stripped.count("\n") + 1), not hits,
+        check("B+C+E 词法/语法/位运算锁：%s（%d 行）" % (src, stripped.count("\n") + 1), not hits,
               "; ".join("%s:L%d %s %s" % ((src,) + h) for h in hits[:12]))
     declared = {(tok, stmt) for tok, es in TOKEN_EXCEPTIONS.items() for f, stmt in es}
     check("B 例外表无死条目（例外已从源码消除的须删表项）：%d 条在册" % len(declared),
@@ -424,6 +461,21 @@ def main():
         check("D 语法锁能红：%s" % rule, any(h[1] == rule for h in hits),
               "未报出（%s）" % "; ".join("%s %s" % (h[1], h[2]) for h in hits[:3]))
 
+    MUST_FLAG_BITWISE = [
+        ("&", "int f(int fl){ return (fl & 4) != 0; }"),
+        ("&", "int *f(int v[4]){ return v & 0; }"),          # `]`/标识符之后的 & 是二元的
+
+        ("|=", "int g(int fl){ fl |= 2; return fl; }"),
+        ("^", "int h(int a, int b){ return a ^ b; }"),
+        ("|", "int k(int a){ return a | 1; }"),
+        ("&=", "int m(int a){ a &= 3; return a; }"),
+        ("^=", "int n_(int a){ a ^= 1; return a; }"),
+    ]
+    for op, src in MUST_FLAG_BITWISE:
+        hits, _ = lint_source(src)
+        check("D 位运算锁能红：'%s'" % op, any(h[1] == "E.位运算" and ("'%s'" % op) in h[2] for h in hits),
+              "未报出（%s）" % "; ".join("%s %s" % (h[1], h[2]) for h in hits[:3]))
+
     CLEAN = r'''#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -447,6 +499,8 @@ int main(int argc, char **argv){
     struct { int q; } inner = {7};
     struct S { int tagless_check; };
     t.a = sum(3, tab); t.s = buf; u.i = 0; vla[0] = (int)wide + r; LOCK(t.a);
+    { int *q = &t.a; int (*fp)(void) = &vf; if ((n > 0 && n < 3) || n == 5) { q = &m[1][0]; h(fp, &argv[0]); }
+      t.a += *q; r += fp != 0; }
     snprintf(buf, sizeof buf, "%d", WITH(A) + B); buf[0] = 'x'; buf[1] = '\0';
     while (n > 0) { n--; } if (n) { n = 0; } else { n = 1; }
     switch (n) { case 0: break; default: break; }
@@ -454,8 +508,13 @@ int main(int argc, char **argv){
     return m[1][0] + p.x + p.y + inner.q + vla[0] + (names[0] != 0);
 }
 '''
+    for src in ("static int g[4];\nint *f(void){ return &g[2]; }\n",
+                "int f(int x){ return sizeof &x; }\n"):
+        hits, _ = lint_source(src)
+        check("D 位运算锁不误报取地址：%s" % src.strip().splitlines()[-1][:40], not hits,
+              "; ".join("L%d %s %s" % h for h in hits[:3]))
     hits, _ = lint_source(CLEAN)
-    check("D 干净 C99 样本零误报（声明/控制流/typedef 匿名/嵌套初始化/宏）", not hits,
+    check("D 干净 C99 样本零误报（声明/控制流/typedef 匿名/嵌套初始化/宏/取地址/逻辑与或）", not hits,
           "; ".join("L%d %s %s" % h for h in hits[:8]))
     ex_ok = "typedef __int128 tri_wide;\n"
     ex_bad = ("typedef __int128 tri_wide;\n"

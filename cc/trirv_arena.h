@@ -75,9 +75,10 @@ void arena_rewind(Arena *a, ArenaMark m);        /* 其后分配的字节全部�
 void arena_reset(Arena *a);                      /* 代际重置：块转入复用链，peak 保留 */
 void arena_compact(Arena *a, size_t keep);       /* 复用链累计超过 keep 字节的整块起全部释放 */
 void arena_destroy(Arena *a);
-int arena_check(const Arena *a);                 /* 不变量自检：0 = 一致；位码 1 cur 非链尾 /
-                                                   * 2 nblocks 不符 / 4 nspare 不符 / 8 held 不符 /
-                                                   * 16 off 越界 / 32 live 越界 / 64 链上有环 */
+int arena_check(const Arena *a);                 /* 不变量自检：0 = 一致；否则返回首个被违反的编号
+                                                   * 1 cur 非链尾 / 2 nblocks 不符 / 4 nspare 不符 / 8 held 不符 /
+                                                   * 16 off 越界 / 32 live 越界 / 64 链上有环。
+                                                   * 编号不是位码（本征方言无按位或）：多项同时违反只报最前一项 */
 
 void arena_set_init(ArenaSet *s, size_t retain);
 void *arena_palloc(ArenaSet *s, size_t n);       /* 全局持久池 */
