@@ -525,8 +525,9 @@ hint 缓存强化为对应任务）。
   （`ty_bytes` / `global_add` / `require_lvalue` / `collect_decls` / `goto_check`）；`eval_r` 的 17 处是 `exit(2)`
   能力闸，不转。**指针对象初始化式检查的范围**：只拦非常量的整数表达式（标量复合字面量、`int *p = a;`、
   `(long)&a`）；整数常量直接作地址（`int *p = 500;`）照收——那是裸地址扩展（clang 报错），既有契约
-  `tests/trirv_ptr_e2e.py` 的 5 个用例依赖它，是否收紧待用户拍板。实现记录见 `ARCH-ROUTE-B-BLUEPRINT.md`
-  「M2-2 进度」。
+  `tests/trirv_ptr_e2e.py` 的 5 个用例依赖它。**用户 2026-12-06 拍板：维持现状、暂不收紧**——待引入警告分级
+  （如 `-Wint-conversion`）或统一治理低层测试写法时，再升级为诊断或要求显式强转 `(int *)500`。实现记录见
+  `ARCH-ROUTE-B-BLUEPRINT.md`「M2-2 进度」。
 - **M2 起算基线（2026-12-05 M1 收官后实测）**：`cc/trirv_cc.c` 9,193 行；`exit(1)`
   137 处（另 58 处其它退出码）；文件级可变 `static` 约 82 个；`const char *ty` 形参
   60 处；`eval_r` 约 750 行；自举堆峰值 78.4%（容量 50,266,112 tryte）。
