@@ -65,7 +65,7 @@ S = isa.to_signed_word
 # 宿主垫片：brk 垫在静态 long 数组上（步长 8 = sizeof(long)）。brk(0) 返回当前堆顶的地址；
 # brk(addr) 的 addr 是「当前堆顶地址 + 8 × 字数增量」，这里换算回字数。不 include 任何
 # 系统头：系统头的 brk/write 声明会与这里、与适配副本里的声明冲突。
-HOST_SHIM = r"""long write(long fd, void *buf, unsigned long n);
+HOST_SHIM = r"""long write(long fd, const void *buf, unsigned long n);
 void exit(int status);
 #define HH_MAX (4UL << 20)
 static long HH[HH_MAX];
@@ -109,11 +109,12 @@ MUTANTS = [
     ("吞并后不贴顶补差", [(" && tri_grow_top(need - have)", "")], ("t06",)),
 ]
 
-# 语料开头两条系统函数原型在宿主上另有形状（exit 的形参就是 int），词法替换时原样保留
-HOST_KEEP = {"void exit(int status);": "\x00exit\x00",
-             "int write(int fd, void *buf, unsigned n);": "\x00write\x00"}
+# libc 开头三条系统函数原型里的两条在宿主上另有形状（exit 的形参就是 int），词法替换时原样保留，
+# 再按垫片的形状重新声明（同一翻译单元里的重复声明必须类型一致）
+HOST_KEEP = {"void exit(int code);": "\x00exit\x00",
+             "int write(int fd, const void *buf, int count);": "\x00write\x00"}
 HOST_DECL = {"\x00exit\x00": "void exit(int status);",
-             "\x00write\x00": "long write(long fd, void *buf, unsigned long n);"}
+             "\x00write\x00": "long write(long fd, const void *buf, unsigned long n);"}
 # 步长适配表：libc 与语料里每个「每字 9 个地址单位 / 对齐余量 8」的写法各列一条，
 # 锚点必须恰好出现一次——libc 改了算术写法这里先报错。
 HOST_STRIDE_LIBC = [

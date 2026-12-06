@@ -14,9 +14,7 @@
  * 每个分配型用例开头用 wb_pad 把这一块整个占掉——之后每块都从堆顶分配、彼此相邻，
  * 用例里的地址期望才成立；结束时连填充块一起释放，堆回到原形态。t00 核对起点，
  * t15 核对收尾。 */
-int write(int fd, void *buf, unsigned n);   /* libc 的诊断路径用到 write/exit 而自己不带原型 */
-void exit(int status);
-#include "trirv_libc.c"
+#include "trirv_libc.c"                    /* write / exit / brk 的原型由 libc 自己带 */
 
 static int WB_MASK;               /* 三进制失败掩码：逐项 mask = mask * 3 + f，先调用的用例在高位 */
 static int WB_BASE;               /* main 开头的堆顶；此时堆里没有任何块，即堆底 */

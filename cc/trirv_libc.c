@@ -24,7 +24,12 @@
      int*  realloc(int *p,int n)
    ============================================================ */
 
+/* 系统调用入口的原型。本文件不能 #include，三条原型与 cpp/c/port_tcc/unistd.h、stdlib.h 同一拼写：
+   trirv_cc 按名字把它们编成 syscall 直连，tri-tcc 列由 syscall_shim 提供，宿主列由套件的垫片提供。
+   此前 write / exit 是隐式声明，靠嵌入本文件的语料在前面替它声明（2026-12-07 补上）。 */
 int brk(int addr);
+int write(int fd, const void *buf, int count);
+void exit(int code);
 
 /* 无符号最大值在运行期求，不写成 (unsigned)-1 这类常量表达式：tri-tcc 的常量折叠是
    64 位二进制模型，常量表达式折出来的值落到 45-trit 目标上并不是最大值。 */
