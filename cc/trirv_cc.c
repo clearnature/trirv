@@ -2049,12 +2049,15 @@ static void tri_wide_dec(tri_wide v,char*out,size_t cap){
     out[n]=0;
 }
 static Node *parse_expr(void);
+static Node* parse_comma_expr(void);
 static Node* parse_assign(void);
 static int const_eval(Node*n, tri_wide*out);
 static const char* incomplete_agg(const char*ty,char*buf,size_t cap);   /* 不完整聚合体诊断 */
 static void array_dim_text(char*out,size_t cap){
     Token*t=cur();
-    if(t->kind!=TK_NUM){
+    /* 字面量打头的算式（int a[1+2]、a[1 ? 2 : 3]）也走常量表达式通道（M2-3a B3）：此前只认孤零零的字面量，
+       其后跟运算符就报 expect ']' */
+    if(t->kind!=TK_NUM||!LEX.TOKS[LEX.IPOS+1].s||strcmp(LEX.TOKS[LEX.IPOS+1].s,"]")){
         /* 命名常量 / 常量表达式维度（2026-12-05）：`enum {N=5}; int a[N];`、
            `constexpr int K=3; int b[K+1];`、`int c[sizeof(int)]`——C89 起就合法，
            此前只认数字字面量（"must be a positive integer literal"）。
@@ -2276,7 +2279,7 @@ static void enum_body(void){
         eln=cur()->line;
         em_name=take()->s;
         if(accept("=")){
-            Node*ee=parse_assign();
+            Node*ee=parse_expr();           /* C11 6.7.2.2：枚举值是 constant-expression = 条件表达式（含 ?:） */
             if(!const_eval(ee,&em_val)){
                 cx_errorf("L%d: enumerator value for '%s' must be an integer constant expression\n",
                         eln,em_name);
@@ -2576,6 +2579,50 @@ static int is_cast_ambiguous(void){
 static Node* parse_initval(void);       /* 复合字面量 (T){...} 引用 */
 static void gen_init_at(const char*ty,int off,Node*init,int*slot);
              /* 当前初始化列表的目标类型（指定初始化器脱糖用，定义见后） */
+/* 「char 的数组」只按语义类型判：对象类型本身，或「说明符 + 吸收的星号数 + 维度数」（旧声明符循环还没有
+ * 语义类型时用）。识别的是 char s[] = {"abc"} 这种花括号可省的写法（M2-3a B3）。 */
+static int type_is_char_array(Type *obj){
+    TypeKind k;
+    if(!obj||type_kind(obj)!=TY_ARRAY) return 0;
+    k=type_kind(type_base(obj));
+    return k==TY_CHAR||k==TY_SCHAR||k==TY_UCHAR;
+}
+static int spec_is_char_array(Type *spec, int nstars, int ndim){
+    Type *el; TypeKind k;
+    if(!spec||nstars) return 0;
+    if(type_kind(spec)==TY_ARRAY){ if(ndim) return 0; el=type_base(spec); }
+    else { if(ndim!=1) return 0; el=spec; }
+    k=type_kind(el);
+    return k==TY_CHAR||k==TY_SCHAR||k==TY_UCHAR;
+}
+/* 初始化式是「花括号里单个字符串字面量」而目标类型是 char 的数组：C 里这对花括号可省，按省略后的形态交给
+ * 下游（整个数组由串填充，与 char s[] = "abc" 同一条路）。此前这种写法被展开成「首元素 = 串地址」：
+ * 局部静默错值、静态重定位越界。 */
+static Node *unwrap_char_str(Node *init, int is_char_array){
+    if(!is_char_array||!init||init->k!=N_INITLIST||init->lx->nitems!=1) return init;
+    return init->lx->items[0]->k==N_STR?init->lx->items[0]:init;
+}
+/* 复合字面量的空第一维（M2-3a B3）：(int[]){5, 6, 7} 按初始化表回填，与声明 int a[] = {…} 同一规则。
+ * 内维定长（一行 m 个标量）时：花括号子项与字符串各占一行，散项凑满一行算一行。不是这种形态的原样返回。 */
+static char *compound_fill_dim(char *ty, Node *init){
+    char *b=strchr(ty,'[');
+    long m=1, rows=0, fill=0;
+    if(!b||b[1]!=']') return ty;
+    for(char *p=b+2;*p=='[';p=strchr(p,']')+1) m*=atoi(p+1);   /* atoi：自举链接单元有它（strtol 没有） */
+    if(init&&init->k==N_STR) rows=init->slen;                       /* (char[]){"abc"}：slen 含结尾 NUL */
+    else{
+        if(!init||init->k!=N_INITLIST) return ty;
+        for(int i=0;i<init->lx->nitems;i++){
+            Node*it=init->lx->items[i];
+            if(m>1&&(it->k==N_INITLIST||it->k==N_STR)){ rows+=(fill>0); fill=0; rows++; }
+            else if(++fill>=m){ rows++; fill=0; }
+        }
+        rows+=(fill>0);
+    }
+    if(rows<1) return ty;
+    char buf[256]; snprintf(buf,sizeof(buf),"%.*s[%ld]%s",(int)(b-ty),ty,rows,b+2);
+    return strdup(buf);
+}
 static Node* parse_primary(void){
     if(atk(TK_ERR)){ take(); CX.err_bad=1; return nnew(N_ERR); }   /* S4：词法层已报错的字面量——毒化并丢弃所在语句 */
     if(atk(TK_NUM)){ Token*tk=take(); Node*n=nnew(N_NUM); n->num=tk->num; n->numw=tk->numw; n->s=tk->s; return n; }
@@ -2687,7 +2734,10 @@ static Node* parse_primary(void){
                 const char*svty=SYM.INIT_TY; SYM.INIT_TY=sv;         /* 复合字面量：列表按 sv 脱糖 */
                 Node*init=parse_initval();
                 SYM.INIT_TY=svty;
-                Node*n=nnew(N_COMPOUND); n->s=sv; n->e=init;
+                Node*n=nnew(N_COMPOUND); n->s=sv;
+                n->e=unwrap_char_str(init,type_is_char_array(expr_type_adt(n)));   /* (char[]){"abc"} */
+                sv=compound_fill_dim(sv,n->e);
+                n->s=sv;
                 return n;
             }
             LEX.IPOS=save;   /* 非 {：回溯重走 cast 路径（会再次吃 ')'） */
@@ -2699,7 +2749,7 @@ static Node* parse_primary(void){
               n->e=parse_unary();
               return n; }
         }
-        Node*n=parse_expr(); expect(")"); return n;
+        Node*n=parse_comma_expr(); expect(")"); return n;   /* 括号里是完整 expression：可带逗号 */
     }
     if(atk(TK_ID)){
         char*name=take()->s;
@@ -2769,7 +2819,7 @@ static Node* parse_primary(void){
 static Node* parse_postfix(void){
     Node*n=parse_primary();
     for(;;){
-        if(accept("[")){ Node*i=parse_expr(); expect("]"); Node*x=nnew(N_INDEX); x->l=n; x->r=i; n=x; }
+        if(accept("[")){ Node*i=parse_comma_expr(); expect("]"); Node*x=nnew(N_INDEX); x->l=n; x->r=i; n=x; }
         else if(at("(")&&(n->k==N_DEREF||n->k==N_VAR||n->k==N_MEMBER||n->k==N_INDEX||n->k==N_CALL
                           ||(n->k==N_CAST&&n->s&&strchr(n->s,'*')))){
             /* 间接调用（批次 2.6 加裸变量形态；M2-3a B1 加下标与调用结果形态）：
@@ -2913,10 +2963,16 @@ static int const_eval(Node*n, tri_wide*out){
            _Static_assert / _Alignas / 数组维度等常量表达式里都"不是常量"。 */
         return named_const(n->s,out);
     }
+    case N_IF: {                                          /* 三目（M2-3a B3）：值取选中的一臂，另一臂不求值（C23 6.6） */
+        tri_wide c;
+        if(!const_eval(n->cond,&c)) return 0;
+        return const_eval(c?n->then:n->els,out);
+    }
     case N_BIN: {
         tri_wide a,b;
         if(!const_eval(n->l,&a)||!const_eval(n->r,&b)) return 0;
         const char*op=n->s;
+        if(!strcmp(op,",")){ *out=b; return 1; }          /* 逗号：值取右操作数（ISO C 的整数常量表达式不收逗号，这里按 GCC 折叠扩展收） */
         if(!strcmp(op,"+")) *out=tri_wrap(a+b);
         else if(!strcmp(op,"-")) *out=tri_wrap(a-b);
         else if(!strcmp(op,"*")) *out=tri_mul_wrap(a,b);
@@ -3373,7 +3429,7 @@ static Node* parse_unary(void){
                  * 解析期未入 LOC 表——解析期折叠曾得 int 幻影 9，审计侧案发点） */
                 return out;
             }
-            out->e=parse_expr();                     /* 非类型：表达式形态 */
+            out->e=parse_comma_expr();                 /* 非类型：表达式形态（括号是 sizeof 自己的，操作数可带逗号） */
             expect(")");
             return out;
         }
@@ -3441,7 +3497,7 @@ static Node* parse_expr_r(void){  /* F8f 包装式：体在此，帽在包装 */
     Node*c=parse_assign();
     if(at("?")){
         take();
-        Node*a=parse_expr();
+        Node*a=parse_comma_expr();          /* C11 6.5.15：第二操作数是 expression，可带逗号 */
         expect(":");
         Node*b=parse_expr();
         Node*n=nnew(N_IF);
@@ -3914,6 +3970,9 @@ static Node* parse_decl(void){
           } }
         Node*init=NULL;
         if(accept("=")){ SYM.INIT_TY=dty; init=parse_initval(); SYM.INIT_TY=NULL; }
+        if(init) init=unwrap_char_str(init,dadt?type_is_char_array(dadt)      /* char s[] = {"abc"} */
+                     :spec_is_char_array(n->dx->ndecls==0?ty_adt:base_adt0,
+                                         n->dx->ndecls==0?ty_nstars:nst,ndim));
         ptr_init_check(dty,init,cur()->line);
         if(dis_auto){
             /* C23 10.37：auto 的类型 = 初始化式的类型（去掉顶层限定；数组/函数类型不可）。
@@ -3971,7 +4030,7 @@ static Node* parse_decl(void){
             /* 空第一维：C 语义由初始化器推断（本地 char s[]="abc" 面）。维度回填后的语义类型按回填后的串重建 */
             dadt=NULL;
             int n=0;
-            if(init&&init->k==N_STR) n=init->slen+1;
+            if(init&&init->k==N_STR) n=init->slen;      /* slen 含结尾 NUL（词法层口径）；此前多算一个元素，sizeof 偏大（M2-3a B3） */
             else if(init&&init->k==N_INITLIST) n=init->lx->nitems;
             if(n<=0){ fprintf(stderr,"UNSUPPORTED: 本地空数组需带初始化器\n"); exit(2); }
             char tmp[256]; snprintf(tmp,sizeof(tmp),"%s",dty);
@@ -4140,6 +4199,15 @@ static Node* parse_body_stmt(void){
     return n;
 }
 static Node* parse_expr_r(void);
+/* 逗号表达式（M2-3a B3）：expression = 赋值表达式 (',' 赋值表达式)*，左结合。节点用 N_BIN、算子
+ * ","：左操作数求值后丢弃，值与类型取右操作数。表达式语句与 for 的 init / step 段照旧走 ->els 链。 */
+static Node* parse_comma_expr(void){
+    Node*n=parse_expr();
+    while(at(",")){
+        take(); Node*x=nnew(N_BIN); x->s=","; x->l=n; x->r=parse_expr(); n=x;
+    }
+    return n;
+}
 static Node* parse_expr(void){
     if(++SYM.EDEPTH>AST_DEPTH_MAX){
         fprintf(stderr,"expression nesting too deep (>%d)\n",AST_DEPTH_MAX); exit(1); }
@@ -4160,13 +4228,13 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
     }
     if(at("{")) return parse_block();
     if(accept("if")){
-        expect("("); Node*n=nnew(N_IF); n->cond=parse_expr(); expect(")");
+        expect("("); Node*n=nnew(N_IF); n->cond=parse_comma_expr(); expect(")");
         n->then=parse_body_stmt();
         if(accept("else")) n->els=parse_body_stmt();
         return n;
     }
     if(accept("while")){
-        expect("("); Node*n=nnew(N_WHILE); n->cond=parse_expr(); expect(")");
+        expect("("); Node*n=nnew(N_WHILE); n->cond=parse_comma_expr(); expect(")");
         n->stmt=parse_body_stmt(); return n;
     }
     if(accept("do")){
@@ -4176,7 +4244,7 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
            与 do-while 不符 —— 所以专门发 N_DOWHILE。 */
         Node*n=nnew(N_DOWHILE);
         n->stmt=parse_body_stmt();
-        expect("while"); expect("("); n->cond=parse_expr(); expect(")"); expect(";");
+        expect("while"); expect("("); n->cond=parse_comma_expr(); expect(")"); expect(";");
         return n;
     }
     if(accept("for")){
@@ -4191,7 +4259,7 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
             }
         }
         expect(";");
-        if(!at(";")) n->cond=parse_expr();
+        if(!at(";")) n->cond=parse_comma_expr();
         expect(";");
         if(!at(")")){
             /* step 段支持逗号列表 i++, r++（musl 双指针惯用法）：
@@ -4206,26 +4274,22 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
         expect(")"); n->stmt=parse_body_stmt(); return n;
     }
     if(accept("switch")){
-        expect("("); Node*n=nnew(N_SWITCH); n->cond=parse_expr(); expect(")");
+        expect("("); Node*n=nnew(N_SWITCH); n->cond=parse_comma_expr(); expect(")");
         expect("{");
         /* 扁平收集：N_CASE/N_DEFAULT/普通语句（动态——自举源码 switch >64 项） */
         int scap=64;
         n->lx->items=malloc(sizeof(Node*)*scap);
         while(!at("}")&&!atk(TK_EOF)){
             if(accept("case")){
-                /* case 常量:（限字面量/一元负号字面量） */
-                int neg=accept("-");
-                Node*vn=parse_primary();
-                /* 子集只支持整数字面量（可带一元负号）。非字面量 primary
-                 * （const 标识符/括号表达式）曾因只取 num 被静默当成 0，
-                 * 与任何非零条件都不匹配——明确拒绝，不静默错码。 */
-                if(vn->k!=N_NUM){
-                    cx_errorf("L%d: case constant must be an integer literal\n",cur()->line);
-                }
+                /* case 常量表达式:（M2-3a B3：C11 6.8.1 constant-expression = 条件表达式，解析期 const_eval。
+                 * 此前只收（可带负号的）字面量，其余报「must be an integer literal」） */
+                int cln=cur()->line;
+                tri_wide cv=0;
+                if(!const_eval(parse_expr(),&cv))
+                    cx_errorf("L%d: error: case label is not an integer constant expression\n",cln);
                 expect(":");
                 Node*c=nnew(N_CASE);
-                c->num=neg?-vn->num:vn->num;
-                c->numw=neg?-vn->numw:vn->numw;   /* 45-trit 全精度，勿经 int 截断 */
+                c->num=(long long)cv; c->numw=cv;      /* 45-trit 全精度，勿经 int 截断 */
                 n->lx->items=grow(n->lx->items,&scap,n->lx->nitems,sizeof(Node*));
                 n->lx->items[n->lx->nitems++]=c;
             } else if(accept("default")){
@@ -4245,7 +4309,7 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
     }
     if(accept("return")){
         Node*n=nnew(N_RETURN);
-        if(!at(";")) n->expr=parse_expr();
+        if(!at(";")) n->expr=parse_comma_expr();
         expect(";"); return n;
     }
     if(accept(";")) return nnew(N_BLOCK);   /* 空语句 ";"（for(...); 惯用法） */
@@ -4391,6 +4455,7 @@ static int fsem(Node *n, int line){
                          expr_type_adt(n->e));
         return 0;
     case N_BIN:
+        if(!strcmp(n->s,",")) return fsem(n->r,line);   /* 逗号表达式：浮点性只看右操作数（左操作数的值丢弃） */
         f=fsem(n->l,line); g=fsem(n->r,line);
         if(!(f>0||g>0)) return 0;
         lt=expr_type_adt(n->l); rt=expr_type_adt(n->r);
@@ -5969,18 +6034,20 @@ static void parse_program(void){
             Type *gbase_adt=type_peel_ptr(ret_spec_adt,ret_nstars);   /* 其余声明符的基类型（语义） */
             Type *gadt_cur=gvia?gobj_adt:NULL;
             char *gty_gram=NULL;
+            int gstars=ret_nstars;               /* 当前声明符在类型名之后吸收的星号数 */
             for(;;){
                 char*gty;
+                int gnd=0;                       /* 当前声明符的维度数 */
                 if(gfirst){ gty=base_ty; gfirst=0; }
                 else if(gty_gram){ gty=gty_gram; gty_gram=NULL; }
                 else {
-                    gty=strdup(gbase);
+                    gty=strdup(gbase); gstars=gpend;
                     for(int k=0;k<gpend;k++){ char b2[256]; snprintf(b2,sizeof(b2),"%s*",gty); gty=strdup(b2); }
                 }
                 for(;;){
                     if(at("[")&&LEX.TOKS[LEX.IPOS+1].s&&!strcmp(LEX.TOKS[LEX.IPOS+1].s,"[")){ skip_attr(); continue; }  /* [[attr]] */
                     if(!at("[")) break;
-                    take(); char cnt[32]="";
+                    take(); gnd++; char cnt[32]="";
                     if(!at("]")) array_dim_text(cnt,sizeof(cnt));   /* 空维度 [] */
                     expect("]");
                     char buf[256]; snprintf(buf,sizeof(buf),"%s[%s]",gty,cnt);
@@ -5988,6 +6055,8 @@ static void parse_program(void){
                 }
                 Node*init=NULL;
                 if(accept("=")){ SYM.INIT_TY=gty; init=parse_initval(); SYM.INIT_TY=NULL; }
+                if(init) init=unwrap_char_str(init,gadt_cur?type_is_char_array(gadt_cur)   /* static char g[] = {"abc"} */
+                     :spec_is_char_array(decl->dx->ndecls==0?ret_spec_adt:gbase_adt,gstars,gnd));
                 ptr_init_check(gty,init,decl_ln);
                 decl->dx->dnames[decl->dx->ndecls]=gn;
                 decl->dx->dtypes[decl->dx->ndecls]=gty;
@@ -6027,7 +6096,7 @@ static void parse_program(void){
                     int cnt=array_count(gty);
                     Node*init=decl->dx->dinit[i];
                     if(cnt==0&&init){
-                        if(init->k==N_STR) cnt=init->slen+1;
+                        if(init->k==N_STR) cnt=init->slen;   /* slen 含结尾 NUL；此前多算一个元素（M2-3a B3） */
                         else if(init->k==N_INITLIST) cnt=init->lx->nitems;
                     }
                     if(cnt<=0){ fprintf(stderr,"UNSUPPORTED: 全局数组需要显式维度\n"); exit(2); }
@@ -7306,6 +7375,7 @@ static Type *expr_type_adt(Node*n){
         }
         return type_basic(CX.types,TY_INT);
     case N_BIN: {
+        if(!strcmp(n->s,",")) return expr_type_adt(n->r);     /* 逗号表达式：类型取右操作数 */
         Type *lt=expr_type_adt(n->l), *rt=expr_type_adt(n->r);
         if(!strcmp(n->s,"&")||!strcmp(n->s,"|")){
             if(type_is_tint_t(lt)&&type_is_tint_t(rt)){
@@ -7684,6 +7754,10 @@ static int call_target_reg(Node *e){
     if(e->k==N_DEREF&&!(t&&type_kind(t)==TY_PTR)) return eval(e->e);
     return eval(e);
 }
+/* 初始化式生成（gen_init_at）放临时寄存器的水位基线：语句级声明是 0；复合字面量在表达式里求值时是
+ * 进入时的 TDN——外层表达式可能有活着的临时（`x * 2 + (struct P){7}.a` 应得 67，此前初始化式把水位
+ * 归零、覆写外层的临时，实得 14）。eval_r N_COMPOUND 进入时置位、返回前复原。 */
+static int INIT_TDN_BASE;
 static int eval_r(Node*n){
     if(!n||n->k==N_ERR){ int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }   /* 毒化表达式按 0（出错不进代码生成，此路不可达） */
     int d0=CG.TDN;
@@ -7710,14 +7784,17 @@ static int eval_r(Node*n){
                缓冲先整体清零——C11 6.5.2.5：未列出的成员/元素为 0，
                帧内缓冲是复用的，不清会读到上一轮调用的残留。 */
             int csz=ty_bytes(n->s);
-            if(csz<=0||!n->e||n->e->k!=N_INITLIST){
+            if(csz<=0||!n->e||(n->e->k!=N_INITLIST&&n->e->k!=N_STR)){
                 fprintf(stderr,"UNSUPPORTED: 复合字面量类型 '%s' 不完整或初始化式非列表\n",n->s); exit(2);
             }
+            int tb=INIT_TDN_BASE; INIT_TDN_BASE=d0;
             for(int zb=0; zb<csz; zb++) store_off(0, 8, base+zb, "char");
             int sub=0;
             gen_init_at(n->s, base, n->e, &sub);
+            CG.TDN=d0;
             int ra=tacq();
             addr_add_off(ra, 8, base);
+            INIT_TDN_BASE=tb;
             return ra;
         }
         /* 初始化列表走与声明同一条路（部分花括号 / 扁平续填 / 字符串 / 嵌套聚合体值）。
@@ -7725,13 +7802,14 @@ static int eval_r(Node*n){
         if(!n->e||n->e->k!=N_INITLIST){
             fprintf(stderr,"UNSUPPORTED: 复合字面量类型 '%s' 的初始化式非列表\n",n->s); exit(2);
         }
+        int tb=INIT_TDN_BASE; INIT_TDN_BASE=d0;
         {   int csz=ty_bytes(n->s), zb;
-            for(zb=0; zb<csz; zb++) store_off(0, 8, base+zb, "char");
-            CG.TDN=0; }
+            for(zb=0; zb<csz; zb++) store_off(0, 8, base+zb, "char"); }
         {   int sub=0; gen_init_at(n->s, base, n->e, &sub); }
-        CG.TDN=0;
+        CG.TDN=d0;
         int r=tacq();
         addr_add_off(r, 8, base);
+        INIT_TDN_BASE=tb;
         return r;
     }
     case N_NUM: {
@@ -7832,6 +7910,12 @@ static int eval_r(Node*n){
     }
     case N_BIN: {
         const char*op=n->s;
+        if(!strcmp(op,",")){                            /* 逗号表达式：左操作数求值后丢弃，值与类型取右操作数 */
+            eval(n->l); CG.TDN=d0;
+            int r=eval(n->r);
+            if(r!=CG.TPOOL[d0]){ emitf("ADDI %s, %s, 0",regname(CG.TPOOL[d0]),regname(r)); r=CG.TPOOL[d0]; }
+            CG.TDN=d0+1; return r;
+        }
         if(!strcmp(op,"&&")||!strcmp(op,"||")){          /* C 短路语义 */
             int a=eval(n->l);
             int d=dstof(a);
@@ -8589,7 +8673,7 @@ static void gen_init_at(const char*ty,int off,Node*init,int*slot){
             int dst=off+(*slot)*es;
             int ncopy=init->slen, cap=array_count(ty);
             if(ncopy>cap) ncopy=cap;                 /* 无 NUL 形态（C 标准 §6.7.9） */
-            CG.TDN=0;
+            CG.TDN=INIT_TDN_BASE;
             {   int sa=tacq();                      /* 全程驻留：TDN 停在 sa 之上，ch 每轮取同一临时 */
                 emitf("ADDI %s, zero, &__str_%d",regname(sa),init->strsym);
                 for(int b=0;b<ncopy;b++){
@@ -8604,7 +8688,7 @@ static void gen_init_at(const char*ty,int off,Node*init,int*slot){
         (*slot)++;
         return;
     }
-    CG.TDN=0; int r=eval(init);
+    CG.TDN=INIT_TDN_BASE; int r=eval(init);
     /* 结构体目标 + 值类型为聚合体的表达式（`struct Q q = { p, 3 }`、`{ mk(1,2), 3 }`、
        `(struct Q){ (struct P){7,8}, 9 }`）：表达式的值是首地址，要从源地址整块拷入——与顶层
        声明 `struct P b = a;` 同一做法。此前走下面的 store_off，把源地址存进了第一个成员
@@ -8614,7 +8698,7 @@ static void gen_init_at(const char*ty,int off,Node*init,int*slot){
         addr_add_off(dst, 8, off);
         copy_words(dst,r,ty_bytes(ty));
     } else store_off(r,8,off,ty);
-    CG.TDN=0;
+    CG.TDN=INIT_TDN_BASE;
 }
 
 /* 生成"cond 为假就跳到 lbl"的最短序列。

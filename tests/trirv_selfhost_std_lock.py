@@ -678,6 +678,16 @@ TY_ANCHORS = [
      'static int use(struct V v){ return v.x * 100 + v.y * 10 + v.z; }\n'
      'int main(void){ struct V (*f)(int) = mk; struct V v = f(2), w; w = f(5);\n'
      '  return (v.x + w.z) + use(f(1)) % 10 + f(3).y; }\n'),
+    # M2-3a B3（常量表达式层）：逗号表达式进括号 / 下标 / 控制表达式，case 常量表达式，复合字面量空第一维
+    ("逗号表达式 + case 常量表达式 + 复合字面量空第一维（B3）",
+     'static int g;\n'
+     'static int f(int x){ g += x; return x * 2; }\n'
+     'static int one(int *a){ return a[1]; }\n'
+     'int main(void){ int i = 0, r = 0; static int tab[1 ? 4 : 9];\n'
+     '  if (i = 2, i > 1) r += 10;\n'
+     '  while (i++, i < 5) r += i;\n'
+     '  switch (r) { case 7 + 10: return one((int[]){3, 40, 5}) + (f(1), tab[0]) + (int)(sizeof(tab) / sizeof(tab[0])); }\n'
+     '  return 0; }\n'),
 ]
 
 

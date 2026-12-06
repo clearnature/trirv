@@ -4,7 +4,7 @@
   "cat": "文法",
   "code": "int main(void){ int a = (1, 2); return a; }",
   "cls": "gap_m2_3a",
-  "cc": false,
+  "cc": true,
   "tcc": true
  },
  {
@@ -60,7 +60,7 @@
   "cat": "文法",
   "code": "static int tab[(1, 8)]; int main(void){ return (int)(sizeof(tab) / sizeof(tab[0])); }",
   "cls": "gap_m2_3a",
-  "cc": false,
+  "cc": true,
   "tcc": true
  },
  {
@@ -492,7 +492,7 @@
   "cat": "文法",
   "code": "static int f(int *a){ return a[1]; } int main(void){ return f((int[]){5, 6, 7}); }",
   "cls": "gap_m2_3a",
-  "cc": false,
+  "cc": true,
   "tcc": true
  },
  {
@@ -660,7 +660,7 @@
   "cat": "文法",
   "code": "int main(void){ int x = 3; switch(x){ case 1 + 2: return 5; default: return 0; } }",
   "cls": "gap_m2_3a",
-  "cc": false,
+  "cc": true,
   "tcc": true
  },
  {
