@@ -369,7 +369,7 @@ typedef __int128 tri_wide;
 typedef unsigned __int128 tri_uw;
 #endif
 
-typedef enum { TK_EOF,TK_ID,TK_NUM,TK_STR,TK_KW,TK_OP } TokKind;
+typedef enum { TK_EOF,TK_ID,TK_NUM,TK_STR,TK_KW,TK_OP,TK_ERR } TokKind;   /* TK_ERR：词法层已报错的字面量（S4） */
 /* 枚举常量表：enum 成员 → 编译期值（parse_type 注册，parse_primary 查找） */
 typedef struct { char*name; tri_wide val; } EnumConst;
 typedef struct {
@@ -1441,16 +1441,15 @@ static char*str_intern(const char*s,int len){
 static void float_guard(int line, const char *kind, const char *name, int namelen, const char *extra){
     if(namelen<0) namelen=(int)strlen(name);
     if(!extra) extra="";
-    fprintf(stderr,"L%d: error: floating-point %s '%.*s'%s is not supported yet: trirv_cc has no"
+    cx_errorf("L%d: error: floating-point %s '%.*s'%s is not supported yet: trirv_cc has no"
             " floating-point backend (TRV-TEMP-FLOAT-GUARD; the TF45 backend is scheduled after"
             " milestone M3 - see docs/DECISIONS.md ADR-45)\n",line,kind,namelen,name,extra);
-    exit(1);
 }
 
 static void lex(const char*src){
-    const char*p=src; LEX.LEXLINE=1;
+    const char*p=src; LEX.LEXLINE=1; CX.err_bad=0;   /* 词法层按行记账：预处理层的错误不带到词法 */
     while(*p){
-        if(*p=='\n'){ LEX.LEXLINE++; p++; continue; }
+        if(*p=='\n'){ LEX.LEXLINE++; CX.err_bad=0; p++; continue; }   /* 每行报第一条，其余视为级联 */
         if(isspace((unsigned char)*p)){p++;continue;}
         if(p[0]=='/'&&p[1]=='/'){ while(*p&&*p!='\n')p++; continue; }
         if(p[0]=='/'&&p[1]=='*'){ p+=2; while(*p&&!(p[0]=='*'&&p[1]=='/')){ if(*p=='\n')LEX.LEXLINE++; p++; }
@@ -1549,6 +1548,7 @@ static void lex(const char*src){
                         while((*g>='0'&&*g<='9')||(*g=='\''&&g[1]>='0'&&g[1]<='9'))g++; }
                     if(*g=='f'||*g=='F'||*g=='l'||*g=='L') g++;
                     float_guard(LEX.LEXLINE,"literal",num_start,(int)(g-num_start),NULL);   /* TRV-TEMP-FLOAT-GUARD */
+                    t.kind=TK_ERR; t.s="<error>"; tok_push(t); p=g; continue;   /* S4：整个字面量吞成一个出错记号 */
                 }
             }
             /* C 整型后缀 U/L/LL（宿主源码与自举互编都要）。2026-12-05：后缀串记入
@@ -1559,14 +1559,14 @@ static void lex(const char*src){
                  * 损坏且与 tri-tcc 不一致 132 vs 255；cpp 前端 G3 已挡
                  * 直发 C 通道） */
 #ifdef __TRIRV__
-                if(ovf){ fprintf(stderr,
+                if(ovf){ cx_errorf(
                     "literal overflow: %.*s exceeds 45-trit word (3^45)\n",
-                    (int)(end-lit_start), lit_start); exit(1); }
+                    (int)(end-lit_start), lit_start); }
 #else
                 tri_wide lim=1; for(int i=0;i<45;i++) lim*=3;
-                if(v>=lim){ fprintf(stderr,
+                if(v>=lim){ cx_errorf(
                     "literal overflow: %.*s exceeds 45-trit word (3^45)\n",
-                    (int)(end-lit_start), lit_start); exit(1); }
+                    (int)(end-lit_start), lit_start); }
 #endif
             }
             t.kind=TK_NUM; t.num=(long long)v; t.numw=v; tok_push(t); p=end; continue;
@@ -1613,9 +1613,8 @@ static void lex(const char*src){
             if((*q=='"'||*q=='\'')&&(!strcmp(s,"L")||!strcmp(s,"u")||!strcmp(s,"U")||!strcmp(s,"u8"))){
                 /* L"x" / u"x" / U"x" / u8"x"（及字符形式）：无宽字符运行时（libc 缺口清单里的
                  * wchar 项）。此前拆成标识符 + 字符串，报 "expect ';' got 'string literal'"。 */
-                fprintf(stderr,"L%d: error: %s string literals are not supported by trirv_cc"
-                        " (no wide/char16_t/char32_t/char8_t runtime)\n",LEX.LEXLINE,s);
-                exit(1);
+                cx_errorf("L%d: error: %s string literals are not supported by trirv_cc"
+                        " (no wide/char16_t/char32_t/char8_t runtime)\n",LEX.LEXLINE,s); t.kind=TK_ERR; t.s="<error>"; tok_push(t); p=q; continue;
             }
             t.s=s; t.kind=is_kw(s)?TK_KW:TK_ID; tok_push(t); p=q; continue;
         }
@@ -1630,6 +1629,7 @@ static void lex(const char*src){
             if(*g=='e'||*g=='E'){ g++; if(*g=='+'||*g=='-')g++; while(*g>='0'&&*g<='9')g++; }
             if(*g=='f'||*g=='F'||*g=='l'||*g=='L') g++;
             float_guard(LEX.LEXLINE,"literal",p,(int)(g-p),NULL);   /* TRV-TEMP-FLOAT-GUARD */
+            t.kind=TK_ERR; t.s="<error>"; tok_push(t); p=g; continue;   /* S4：同上 */
         }
         /* 多字符运算符 */
         static const char*ops[]={"...","<<=",">>=","==","!=","<=",">=","&&","||","<<",">>","++","--","->",
@@ -2547,6 +2547,7 @@ static Node* parse_initval(void);       /* 复合字面量 (T){...} 引用 */
 static void gen_init_at(const char*ty,int off,Node*init,int*slot);
              /* 当前初始化列表的目标类型（指定初始化器脱糖用，定义见后） */
 static Node* parse_primary(void){
+    if(atk(TK_ERR)){ take(); CX.err_bad=1; return nnew(N_ERR); }   /* S4：词法层已报错的字面量——毒化并丢弃所在语句 */
     if(atk(TK_NUM)){ Token*tk=take(); Node*n=nnew(N_NUM); n->num=tk->num; n->numw=tk->numw; n->s=tk->s; return n; }
     if(atk(TK_STR)){
         Token*t=take(); Node*n=nnew(N_STR); n->s=t->s; n->slen=t->slen;
@@ -2619,7 +2620,7 @@ static Node* parse_primary(void){
             int match = is_dflt ? 0 : (cts&&aty&&!strcmp(cts,aty));
             if(is_dflt){
                 ndflt++;
-                if(ndflt>1){ fprintf(stderr,"L%d: _Generic: multiple default associations\n",ln); exit(1); }
+                if(ndflt>1){ cx_errorf("L%d: _Generic: multiple default associations\n",ln); }
                 int sv=LEX.IPOS; LEX.IPOS=start; dflt=parse_expr(); LEX.IPOS=sv;
             }
             else if(match&&!chosen){ int sv=LEX.IPOS; LEX.IPOS=start; chosen=parse_expr(); LEX.IPOS=sv; }
@@ -2628,7 +2629,7 @@ static Node* parse_primary(void){
         }
         expect(")");
         if(!chosen){
-            if(!dflt){ fprintf(stderr,"L%d: _Generic: no matching association for type '%s'\n",ln,cts?cts:"?"); exit(1); }
+            if(!dflt){ cx_errorf("L%d: _Generic: no matching association for type '%s'\n",ln,cts?cts:"?"); chosen=nnew(N_ERR); }
             chosen=dflt;
         }
         return chosen;
@@ -2726,11 +2727,12 @@ static Node* parse_primary(void){
         }
         Node*n=nnew(N_VAR); n->s=name; return n;
     }
-    fprintf(stderr,"L%d: parse_primary: bad '%s' (prev='%s')\n",cur()->line,cur()->s,
+    int fresh=!CX.err_bad;
+    cx_errorf("L%d: parse_primary: bad '%s' (prev='%s')\n",cur()->line,cur()->s,
             LEX.IPOS>0&&LEX.TOKS[LEX.IPOS-1].s?LEX.TOKS[LEX.IPOS-1].s:"?");
-    { int k; for(k=LEX.IPOS-3;k<LEX.IPOS+3;k++)
+    if(fresh){ int k; for(k=LEX.IPOS-3;k<LEX.IPOS+3;k++)
         if(k>=0&&k<LEX.NTOK&&LEX.TOKS[k].s) fprintf(stderr,"   tok[%d]='%s'\n",k,LEX.TOKS[k].s); }
-    exit(1);
+    return nnew(N_ERR);
 }
 static Node* parse_postfix(void){
     Node*n=parse_primary();
@@ -2913,23 +2915,21 @@ static void parse_static_assert(int ln){
     tri_wide v=0;
     expect("(");
     Node*e=parse_expr();
-    if(!const_eval(e,&v)){
-        fprintf(stderr,"L%d: _Static_assert: expression is not an integer constant expression\n",ln);
-        exit(1);
+    int ice=const_eval(e,&v);
+    if(!ice){
+        cx_errorf("L%d: _Static_assert: expression is not an integer constant expression\n",ln);
     }
     if(at(",")){
         take();
         if(atk(TK_STR)) take();
         else if(!at(")")){
-            fprintf(stderr,"L%d: _Static_assert: expected string literal message\n",cur()->line);
-            exit(1);
+            cx_errorf("L%d: _Static_assert: expected string literal message\n",cur()->line);
         }
     }
     expect(")");
     expect(";");
-    if(v==0){
-        fprintf(stderr,"L%d: error: static assertion failed\n",ln);
-        exit(1);
+    if(ice&&v==0){
+        cx_errorf("L%d: error: static assertion failed\n",ln);
     }
 }
 static char *canon_type(const char*ty);               /* P1.4c Type ADT 规范化 */
@@ -2946,14 +2946,13 @@ static Node* parse_unary(void){
     if(at("_Alignof")||at("alignof")){
         int ln=cur()->line;
         take();
-        if(!at("(")){ fprintf(stderr,"L%d: %s requires a parenthesized type name\n",ln,LEX.TOKS[LEX.IPOS-1].s); exit(1); }
+        if(!at("(")){ cx_errorf("L%d: %s requires a parenthesized type name\n",ln,LEX.TOKS[LEX.IPOS-1].s);return nnew(N_ERR); }
         take();
         char*ty=parse_type();
         expect(")");
         { char ib[256];
           if(incomplete_agg(ty,ib,sizeof(ib))){
-            fprintf(stderr,"L%d: error: invalid application of '_Alignof' to an incomplete type '%s'\n",ln,ib);
-            exit(1);
+            cx_errorf("L%d: error: invalid application of '_Alignof' to an incomplete type '%s'\n",ln,ib); return nnew(N_ERR);
           } }
         Node*n=nnew(N_NUM);
         n->num=ty_align_of(ty); n->numw=n->num;
@@ -2984,9 +2983,8 @@ static Node* parse_unary(void){
                 expect(")");
                 { const char*ibad=incomplete_agg(ty,ib,sizeof(ib));
                   if(ibad){
-                    fprintf(stderr,"L%d: error: invalid application of 'sizeof' to an incomplete type '%s'\n",
-                            LEX.TOKS[LEX.IPOS-1].line,ibad);
-                    exit(1);
+                    cx_errorf("L%d: error: invalid application of 'sizeof' to an incomplete type '%s'\n",
+                            LEX.TOKS[LEX.IPOS-1].line,ibad); return nnew(N_ERR);
                   } }
                 out->s=strdup(ty);                   /* gen 期折叠（局部类型
                  * 解析期未入 LOC 表——解析期折叠曾得 int 幻影 9，审计侧案发点） */
@@ -3157,22 +3155,19 @@ static void init_desugar(const char*ty,Node*n){
             if(d->is_member){
                 pos=init_member_index(ty,d->name);
                 if(pos<0){
-                    fprintf(stderr,"L%d: error: unknown field '%s' in initializer of '%s'\n",
-                            d->line,d->name?d->name:"?",ty?ty:"?");
-                    exit(1);
+                    cx_errorf("L%d: error: unknown field '%s' in initializer of '%s'\n",
+                            d->line,d->name?d->name:"?",ty?ty:"?"); return;
                 }
             } else {
                 if(!is_array(ty)){
-                    fprintf(stderr,"L%d: error: array designator used on non-array type '%s'\n",
-                            d->line,ty?ty:"?");
-                    exit(1);
+                    cx_errorf("L%d: error: array designator used on non-array type '%s'\n",
+                            d->line,ty?ty:"?"); return;
                 }
                 pos=d->index;
             }
         } else if(!is_array(ty)&&!agg_of(ty)){
-            fprintf(stderr,"L%d: error: braces around scalar initializer of '%s' contain a designator\n",
-                    cur()->line,ty?ty:"?");
-            exit(1);
+            cx_errorf("L%d: error: braces around scalar initializer of '%s' contain a designator\n",
+                    cur()->line,ty?ty:"?"); return;
         }
         if(pos>maxpos) maxpos=pos;
         cursor=pos+1;
@@ -3253,12 +3248,11 @@ static Node* parse_init_item(const char*ty,int*curpos,InitFr*fr,int*nfr){
             fprintf(stderr,"L%d: error: designator chain too deep (>32)\n",ln); exit(1); }
         if(accept(".")){
             if(!atk(TK_ID)){
-                fprintf(stderr,"L%d: error: expected member name after '.' in initializer\n",ln); exit(1); }
+                cx_errorf("L%d: error: expected member name after '.' in initializer\n",ln); return nnew(N_ERR); }
             const char*mn=cur()->s; take();
             if(!cty||!member_find(cty,mn)){
-                fprintf(stderr,"L%d: error: unknown field '%s' in initializer%s\n",ln,mn,
-                        cty?"":" (braced scalar has no members)");
-                exit(1);
+                cx_errorf("L%d: error: unknown field '%s' in initializer%s\n",ln,mn,
+                        cty?"":" (braced scalar has no members)"); return nnew(N_ERR);
             }
             sm_is[nst]=1; sm_name[nst]=mn; sm_idx[nst]=0; sm_pos[nst]=init_member_index(cty,mn); nst++;
             cty=init_sub_ty(cty,0,mn);
@@ -3266,19 +3260,16 @@ static Node* parse_init_item(const char*ty,int*curpos,InitFr*fr,int*nfr){
             take();
             Node*e=parse_expr(); tri_wide v=0;
             if(!const_eval(e,&v)||v<0){
-                fprintf(stderr,"L%d: error: array designator index must be a non-negative integer constant\n",ln);
-                exit(1);
+                cx_errorf("L%d: error: array designator index must be a non-negative integer constant\n",ln); return nnew(N_ERR);
             }
             expect("]");
             if(!is_array(cty)){
-                fprintf(stderr,"L%d: error: array designator used on non-array type '%s'\n",ln,cty?cty:"?");
-                exit(1);
+                cx_errorf("L%d: error: array designator used on non-array type '%s'\n",ln,cty?cty:"?"); return nnew(N_ERR);
             }
             { int cnt=array_count(cty);
               if(cnt>0&&v>=cnt){
-                  fprintf(stderr,"L%d: error: array designator index %lld exceeds array bounds (%d)\n",
-                          ln,(long long)v,cnt);
-                  exit(1);
+                  cx_errorf("L%d: error: array designator index %lld exceeds array bounds (%d)\n",
+                          ln,(long long)v,cnt); return nnew(N_ERR);
               } }
             sm_is[nst]=0; sm_name[nst]=NULL; sm_idx[nst]=(int)v; sm_pos[nst]=(int)v; nst++;
             cty=init_sub_ty(cty,0,NULL);
@@ -3746,9 +3737,9 @@ static Node* parse_body_stmt(void){
     int ln=cur()->line;
     Node*n=parse_stmt();
     if(n->k==N_DECL){
-        fprintf(stderr,"L%d: declaration is not a statement（声明须置于块中）\n",ln); exit(1); }
+        cx_errorf("L%d: declaration is not a statement（声明须置于块中）\n",ln); }
     if(n->k==N_LABEL){
-        fprintf(stderr,"L%d: label is not allowed as a single-statement body（标签语句须置于块中）\n",ln); exit(1); }
+        cx_errorf("L%d: label is not allowed as a single-statement body（标签语句须置于块中）\n",ln); }
     return n;
 }
 static Node* parse_expr_r(void);
@@ -3832,8 +3823,7 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
                  * （const 标识符/括号表达式）曾因只取 num 被静默当成 0，
                  * 与任何非零条件都不匹配——明确拒绝，不静默错码。 */
                 if(vn->k!=N_NUM){
-                    fprintf(stderr,"L%d: case constant must be an integer literal\n",cur()->line);
-                    exit(1);
+                    cx_errorf("L%d: case constant must be an integer literal\n",cur()->line);
                 }
                 expect(":");
                 Node*c=nnew(N_CASE);
@@ -3876,9 +3866,8 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
         /* `Q q = 1;` 而 Q 不是可见的类型名（典型：出了作用域的块内 typedef）——
          * 此前报 "expect ';' got 'q'"，指向错误的位置。C 里"标识符 标识符"不可能是
          * 表达式语句，所以这里一定是把未知类型名当了表达式。 */
-        fprintf(stderr,"L%d: error: unknown type name '%s' (not a typedef name visible here;\n"
+        cx_errorf("L%d: error: unknown type name '%s' (not a typedef name visible here;\n"
                 "  block-scope typedefs are not visible outside their block)\n",cur()->line,n->expr->s);
-        exit(1);
     }
     expect(";"); return n;
 }
