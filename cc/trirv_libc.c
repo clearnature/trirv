@@ -9,6 +9,11 @@
      - 块头 2 字：blk[0]=size（整块字数，含头），blk[1]=next（空闲块地址）
        数据区从 blk+2 起（字地址）
      - 空闲链表按地址升序；free 时主动与前后相邻空闲块合并
+     - 尺寸算术（2026-12-06）：n → 需求字数、堆顶推进量都经本文件自包含的溢出检查函数。
+       本文件不能 #include 任何头、也不定义宏（它被若干套件整份嵌进源码直接编译）；
+       guest 上 n 是有符号 45-trit 且已拒负值，其实到不了溢出——纯防御。
+     - realloc 能原地就原地（2026-12-06，M2-3 第 0 步）：收缩原地切尾；扩张先吞并物理
+       后继空闲块，不够且贴顶就推进 brk，都不行才搬家。
 
    对外 API：
      int* malloc(int n)        n = 请求 tryte 数，返回数据区字指针
@@ -18,6 +23,65 @@
    ============================================================ */
 
 int brk(int addr);
+
+/* 无符号最大值在运行期求，不写成 (unsigned)-1 这类常量表达式：tri-tcc 的常量折叠是
+   64 位二进制模型，常量表达式折出来的值落到 45-trit 目标上并不是最大值。 */
+static unsigned tri_umax(void) {
+    unsigned z;
+    z = 0;
+    return z - 1;
+}
+
+/* out = a + b；溢出返回 1（out 不动） */
+static int tri_add_ovf(unsigned a, unsigned b, unsigned *out) {
+    unsigned mx;
+    mx = tri_umax();
+    if (a > mx - b) return 1;
+    *out = a + b;
+    return 0;
+}
+
+/* out = a * b；溢出返回 1（out 不动） */
+static int tri_mul_ovf(unsigned a, unsigned b, unsigned *out) {
+    unsigned mx;
+    mx = tri_umax();
+    if (b != 0 && a > mx / b) return 1;
+    *out = a * b;
+    return 0;
+}
+
+/* out = n 向上取整到 9 的倍数（n tryte 占多少 tryte）；放不下返回 1（out 不动） */
+static int tri_align9_ovf(unsigned n, unsigned *out) {
+    unsigned mx; unsigned words;
+    mx = tri_umax();
+    if (n > mx - 8) return 1;
+    words = (n + 8) / 9;
+    if (words > mx / 9) return 1;
+    *out = words * 9;
+    return 0;
+}
+
+/* out = 请求 n tryte 需要的整块字数（2 字头 + ceil(n/9) 数据字）；放不下返回 1 */
+static int tri_need(int n, int *out) {
+    unsigned bytes; unsigned words;
+    if (tri_align9_ovf(n, &bytes)) return 1;
+    if (tri_add_ovf(bytes / 9, 2, &words)) return 1;
+    *out = words;
+    return 0;
+}
+
+/* 把堆顶再推进 words 个字（每字 9 tryte），成功返回 1。
+   推进之后用 brk(0) 复查，不依赖 brk() 的返回值约定。 */
+static int tri_grow_top(int words) {
+    int base; int newtop; unsigned add; unsigned total;
+    base = brk(0);
+    if (tri_mul_ovf(words, 9, &add)) return 0;
+    if (tri_add_ovf(base, add, &total)) return 0;
+    newtop = total;
+    if (newtop < 0) return 0;
+    brk(newtop);
+    return brk(0) == newtop;
+}
 
 /* 跨调用状态：空闲链表头（BSS，0=空链表） */
 int TRI_FREE_HEAD;
@@ -40,7 +104,7 @@ void insert_free(int *blk) {
 /* 首次适配分配：优先复用空闲块，否则向 brk 扩展 */
 int* malloc(int n) {
     int need; int *fh; int *prev; int *cur; int sz; int *nxt; int *rest;
-    int baddr; int total;
+    int baddr;
     if (n < 0) {
         /* 2026-12-05：负长度诚实失败。尺寸算术出错（负的元素个数/字节数）传到这里，旧行为
            是 need 变负 → 首个空闲块「够大」→ 切分点落在块头之前、再向空闲链插入一个假块：
@@ -50,7 +114,7 @@ int* malloc(int n) {
         write(2, "[trirv libc] malloc: negative size\n", 35);
         exit(134);
     }
-    need = 2 + (n + 8) / 9;          /* 2 字头 + ceil(n/9) 数据字 */
+    if (tri_need(n, &need)) return 0;  /* 2 字头 + ceil(n/9) 数据字；溢出只可能在 n 贴近无符号上界时 */
     fh = &TRI_FREE_HEAD;
     prev = 0;
     cur = *fh;
@@ -75,8 +139,7 @@ int* malloc(int n) {
         cur = *(cur + 1);
     }
     baddr = brk(0);                  /* 查询当前堆顶 */
-    total = baddr + need * 9;
-    if (brk(total) != total) {      /* 扩展失败 */
+    if (!tri_grow_top(need)) {       /* 扩展失败 */
         /* 2026-12-05：堆耗尽诚实失败。旧行为返回 0，而调用方（编译器）普遍
            不检查——NULL 写会砸穿零页/全局/栈底，表现为静默损坏（L3 stage2
            实测：main 栈帧被毁后 VM 以 exit 0 停机且无产物）。134 = 128+SIGABRT。
@@ -138,18 +201,48 @@ int* calloc(int n, int sz) {
     return p;
 }
 
-/* 调整大小：新分配 + 复制 min(old,new) + 释放旧块 */
+/* 调整大小。旧实现无条件「新分配 + 复制 min(old,new) + 释放旧块」，连收缩也搬家：任何
+   「翻倍增长的大数组」每扩一次都在堆顶新开一份、旧块变成下方的洞。现在能原地就原地：
+     收缩：原地，切下的尾部（够一个最小块才切）交还空闲表，由 free 负责与后继合并；
+     扩张：先吞并物理后继空闲块；不够且后继贴顶（或本块贴顶）就推进 brk；都不行才搬家。
+   判定顺序是负长度 → 空指针 → 零长度，所以 realloc(0, 0) 与 malloc(0) 同义。 */
 int* realloc(int *p, int n) {
-    int *np; int oldw; int words; int i;
-    if (n == 0) { free(p); return 0; }   /* C 语义：realloc(p,0) 释放并返回 NULL */
+    int *blk; int *np; int *fh; int *prev; int *cur; int *top; int *rest;
+    int osz; int need; int have; int copy; int i;
+    if (n < 0) return malloc(n);        /* 沿用 malloc 的负长度诊断（exit 134），走不到返回 */
     if (p == 0) return malloc(n);
-    np = malloc(n);
+    if (n == 0) { free(p); return 0; }  /* C 语义：realloc(p,0) 释放并返回 NULL */
+    if (tri_need(n, &need)) return 0;
+    blk = p - 2;
+    osz = *blk;                         /* 旧整块字数，含头 */
+    if (need <= osz) {                  /* 收缩：原地 */
+        if (osz - need >= 3) { *blk = need; rest = blk + need; *rest = osz - need; *(rest + 1) = 0; free(rest + 2); }
+        return p;
+    }
+    top = brk(0);
+    fh = &TRI_FREE_HEAD;
+    prev = 0;
+    cur = *fh;                          /* 空闲表按地址升序：循环结束时 cur 是首个不在 blk 之下的空闲块 */
+    while (cur != 0 && cur < blk) { prev = cur; cur = *(cur + 1); }
+    if (cur == blk + osz) {             /* 物理后继是空闲块：并入 */
+        have = osz + *cur;
+        if (have < need && cur + *cur == top && tri_grow_top(need - have)) have = need;
+        if (have >= need) {
+            if (prev == 0) *fh = *(cur + 1); else *(prev + 1) = *(cur + 1);   /* 摘链 */
+            if (have - need >= 3) {          /* 余量够一个最小块才切回去；不够就整块都归它，块头写合并后的字数 */
+                *blk = need; rest = blk + need; *rest = have - need; *(rest + 1) = 0; free(rest + 2);
+            } else *blk = have;
+            return p;
+        }
+    } else if (blk + osz == top) {      /* 块尾紧贴堆顶：直接推进 brk */
+        if (tri_grow_top(need - osz)) { *blk = need; return p; }
+    }
+    np = malloc(n);                     /* 都不行：搬家 */
     if (np == 0) return 0;
-    oldw = *(p - 2) - 2;             /* 旧数据字数 */
-    words = (n + 8) / 9;
-    if (oldw > words) oldw = words;  /* 复制较小者，避免越界 */
+    copy = osz - 2;                     /* 旧数据字数 */
+    if (copy > need - 2) copy = need - 2;
     i = 0;
-    while (i < oldw) { *(np + i) = *(p + i); i = i + 1; }
+    while (i < copy) { *(np + i) = *(p + i); i = i + 1; }
     free(p);
     return np;
 }

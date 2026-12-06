@@ -155,6 +155,7 @@ SUITES = [
     ("trirv_struct_e2e.py",       "结构体",                  False, None),
     ("trirv_ptr_e2e.py",          "指针",                    False, None),
     ("trirv_malloc_e2e.py",       "malloc/free",            False, None),
+    ("trirv_libc_realloc_wb.py",  "guest 分配器白盒——realloc 原地扩张/收缩 + 尺寸算术溢出检查（四列 19 项；基线跑红 + 6 个变异体）", False, None),
     ("trirv_syscall_e2e.py",      "系统调用",                False, None),
     ("trirv_fmt_e2e.py",          "格式化输出",              False, None),
     ("trirv_vararg_e2e.py",       "变参",                    False, None),
