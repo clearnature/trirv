@@ -103,7 +103,8 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
 trirv_*.c/.h + 子系统目录 ctx/ lex/ type/ sema/ hir/ cg/，现为 `cc/trirv_cc.c`（unity 包含
 `trirv_arena.c/.h`、`trirv_type.c/.h`）。运行库（`cc/trirv_libc.c` 等）是 guest 侧目标代码，归 LANG-02 与 L3 管，不在此列。
 ASan/UBSan 下的全量执行由 `run_all_tests.py --san` 承担。
-函数地址作静态初值（蓝图禁用项）需要语义分析，本套件不查——trirv_cc 仍拒绝它，自举即报。
+函数地址作静态初值（蓝图禁用项）本套件不查（自举源码不用它）；M2-3a B4（2026-12-07）起 trirv_cc 收
+f / &f / 强转三种直接形态，归 tests/trirv_cc_fn_addr_static.py 管，L 节另有一个语义锚。
 
 放宽（把某特性纳入实现基线）须走 ADR 修订，不是改本文件的表。在册修订：ADR-45（2026-12-05，
 `_Static_assert`）、ADR-45 v2（2026-12-05，C23 精选工程子集）。H 锁的解除同样走 ADR。
@@ -688,6 +689,13 @@ TY_ANCHORS = [
      '  while (i++, i < 5) r += i;\n'
      '  switch (r) { case 7 + 10: return one((int[]){3, 40, 5}) + (f(1), tab[0]) + (int)(sizeof(tab) / sizeof(tab[0])); }\n'
      '  return 0; }\n'),
+    # M2-3a B4：函数地址作静态初值（记重定位，汇编后按标签地址回填）
+    ("函数指针数组作静态初值（B4）",
+     'static int inc(int x){ return x + 1; }\n'
+     'static int dbl(int x){ return x * 2; }\n'
+     'static int (*tab[2])(int) = {inc, dbl};\n'
+     'static int (*fp)(int) = inc;\n'
+     'int main(void){ return tab[1](tab[0](3)) + fp(9); }\n'),
 ]
 
 

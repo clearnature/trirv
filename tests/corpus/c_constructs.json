@@ -76,7 +76,7 @@
   "cat": "语义",
   "code": "static int f(int x){ return x + 1; } static int (*fp)(int) = f; int main(void){ return fp(1); }",
   "cls": "gap_m2_3a",
-  "cc": false,
+  "cc": true,
   "tcc": true
  },
  {
@@ -164,7 +164,7 @@
   "cat": "文法",
   "code": "static int f1(int x){ return x + 1; } static int f2(int x){ return x + 2; } static int (*tab[2])(int) = {f1, f2}; int main(void){ return tab[1](tab[0](0)); }",
   "cls": "gap_m2_3a",
-  "cc": false,
+  "cc": true,
   "tcc": true
  },
  {
@@ -180,7 +180,7 @@
   "cat": "文法",
   "code": "typedef int F(int); static int impl(int x){ return x * 2; } static F *fp = impl; int main(void){ return fp(4); }",
   "cls": "gap_m2_3a",
-  "cc": false,
+  "cc": true,
   "tcc": true
  },
  {

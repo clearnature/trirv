@@ -9,6 +9,10 @@ trirv_cc 只认三种形态（整数字面量 / 取负字面量 / 取全局地�
 
 值口径：三值本征方言——`1<<3` 是 ×3^3=27，`& | ^` 是逐 trit min/max/(a+b) mod 3，
 两例的期望值与 tri-tcc 一致、与二进制 C 不同（目标模型差异，非 bug）。
+
+函数地址作静态初值（M2-3a B4，2026-12-07）：此前没有这条通道、只能拒（本套件当时把它列在 REJECTS 里）；
+现在记重定位、汇编后按标签地址回填，按值工作。完整的覆盖面在 tests/trirv_cc_fn_addr_static.py，
+这里留两项防回退。
 """
 import os
 import subprocess
@@ -69,6 +73,13 @@ CASES = [
     ("const_global", "const int c=9;\nint *p=(int*)&c;\nint main(void){return c;}", 9),
     ("fnptr_zero", "int f(void){return 4;}\nint (*pf)(void) = 0;\n"
                    "int main(void){ if(pf) return 1; pf = f; return pf(); }", 4),
+    # M2-3a B4：函数地址作静态初值。这两项此前列在 REJECTS 里（当时没有这条通道，只能拒）；
+    # 现在按值工作：经 typedef 的函数指针、&f、强转成整数（本 ABI 指针与 long 同为 9 tryte）。
+    ("fn_addr_typedef", "int f(void){return 4;}\ntypedef int (*fn_t)(void);\nfn_t g=f;\n"
+                        "int main(void){return g();}", 4),
+    ("fn_addr_as_integer", "int f(void){return 4;}\nint k(void){return 9;}\nlong g=(long)&f;\n"
+                           "long h=(long)f;\nlong m=(long)k;\n"
+                           "int main(void){return (g==h) + (g!=m) + (g!=0)*2 + (m!=0)*4;}", 8),
 ]
 
 # (标签, 源码, 报错必须包含的关键字)——非法/未支持初值必须非零退出且不留产物
@@ -78,9 +89,6 @@ REJECTS = [
     ("read_nonconst", "int a=1;\nint b=a;\nint main(void){return b;}", "非常量"),
     ("neg_shift", "int x=1<<-1;\nint main(void){return x;}", "移位量为负"),
     ("shift_overflow", "long x=3<<44;\nint main(void){return (int)x;}", "超出 45-trit"),
-    ("func_addr", "int f(void){return 4;}\ntypedef int (*fn_t)(void);\nfn_t g=f;\n"
-                  "int main(void){return g();}", "函数地址"),
-    ("addr_of_func", "int f(void){return 4;}\nlong g=(long)&f;\nint main(void){return 0;}", "函数地址"),
     ("static_to_auto", "int f(void){ int x=1; static int *p=&x; return p!=0; }\n"
                        "int main(void){return f();}", "编译期常量"),
     ("unknown_symbol", "extern_undefined int *p=&no_such;\nint main(void){return 0;}", ""),

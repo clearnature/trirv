@@ -5369,11 +5369,13 @@ static void enc_word(tri_wide v,unsigned char*d,int nbytes){
  * 自举约束（L3）：折叠结果在宿主（__int128）与 guest（45-trit long）上必须
  * 逐值一致——这里不用 << & | ^ ~ 这些两端语义不同的运算符，只用 + - * / %
  * 与比较；中间值超出 45-trit 在宿主上诚实报错（guest 上本就回绕）。
- * 已知未支持：函数地址作数据初值（函数地址由汇编期符号记录绑定，数据区无此
- * 通道）；static 局部对象之间互相取址（gen_glob_data 时 LocVar 尚未建立）。 */
+ * 函数地址作初值（f / &f / (T)f，M2-3a B4）：记一条指向函数名的重定位，汇编结束、标签地址最终确定之后按
+ * 标签地址回填（reloc_resolve）；TRVO 线上与对象地址同一条 RELOC 记录。仍不支持：函数地址参与算术或
+ * 复合表达式、static 局部对象之间互相取址（gen_glob_data 时 LocVar 尚未建立）。 */
 static Type *expr_type_adt(Node*n);
 static int type_is_uint_t(Type*t);
 static int is_known_fn(const char*name);
+static int find_label(const char*n);
 static tri_wide s_pow3(int k){ tri_wide p=1; while(k-->0) p*=3; return p; }
 static tri_wide s_half(void){                     /* (3^45-1)/2 = 3^44 + Σ3^i(i<44) */
     tri_wide h=0; for(int i=0;i<44;i++) h=h*3+1;
@@ -5433,7 +5435,7 @@ static int s_addrn(Node*lv,SVal*out){
     if(lv->k==N_VAR){
         Global*g=global_find(lv->s);
         if(!g){
-            if(is_known_fn(lv->s)) s_fail(lv,"函数地址作数据初值暂不支持");
+            if(is_known_fn(lv->s)) s_fail(lv,"函数地址参与算术或复合表达式作数据初值暂不支持（只支持 f / &f / 强转）");
             return 0;
         }
         out->sym=g; return 1;
@@ -5486,7 +5488,7 @@ static int s_static(Node*n,SVal*out){
         { tri_wide cv; if(named_const(n->s,&cv)){ out->v=cv; return 1; } }   /* constexpr / 枚举常量 */
         Global*g=global_find(n->s);
         if(!g){
-            if(is_known_fn(n->s)) s_fail(n,"函数地址作数据初值暂不支持");
+            if(is_known_fn(n->s)) s_fail(n,"函数地址参与算术或复合表达式作数据初值暂不支持（只支持 f / &f / 强转）");
             return 0;
         }
         { Type *t=expr_type_adt(n);
@@ -5810,9 +5812,17 @@ static void init_encode(const char*ty,Node*init,unsigned char*d,int size,
     }
     if(init->k==N_VAR){ tri_wide cv;
         if(named_const(init->s,&cv)){ enc_scalar(ty,cv,d,size); return; } }
+    {   /* 函数地址作初值（M2-3a B4）：f / &f / (T)f / (T)&f。函数地址到汇编结束才最终确定（窥孔优化会前移标签，
+           导入单元的代码后拼），所以数据里先写 0、记一条指向函数名的重定位：reloc_resolve(0) 对它延后，
+           汇编之后由 reloc_resolve(1) 按标签地址回填。 */
+        Node*fv=init;
+        while(fv->k==N_CAST) fv=fv->e;
+        if((fv->k==N_ADDR||(fv->k==N_UN&&fv->s&&!strcmp(fv->s,"&")))&&fv->e->k==N_VAR) fv=fv->e;
+        if(fv->k==N_VAR&&is_known_fn(fv->s)){ enc_scalar(ty,0,d,size); reloc_add(fv->s,-1,0,d); return; }
+    }
     if(init->k==N_VAR || (init->k==N_UN&&!strcmp(init->s,"&")&&init->e->k==N_VAR)){
         Node*v = init->k==N_VAR ? init : init->e;
-        if(is_known_fn(v->s)) s_fail(v,"函数地址作数据初值暂不支持");
+        if(is_known_fn(v->s)) s_fail(v,"函数地址参与算术或复合表达式作数据初值暂不支持（只支持 f / &f / 强转）");
         if(init->k==N_VAR){
             /* 裸全局名只有数组/结构体才是"首地址"常量。标量全局的**值**不是
                常量表达式（`int a=1; int b=a;`，GCC 报 initializer element is
@@ -6524,6 +6534,7 @@ static VmtVar *vmt_var_of(LocVar*v){
 #define TRI_STACK_BASE 262144
 static void assign_glob_addrs(void);     /* 全局地址分配（会改写 STRBASE），实现见下方 */
 static void gen_glob_data(void);         /* 全局数据生成（依赖字符串地址），实现见下方 */
+static void reloc_resolve(int after_asm); /* 地址初值回填（重定位）；汇编之后再跑一遍回填函数地址 */
 
 /* ===================== 全局变量（续）：地址分配与数据生成 ===================== */
 static void assign_glob_addrs(void){
@@ -6582,20 +6593,33 @@ static void gen_glob_data(void){
             break;
         }
     }
-    /* 地址初值统一回填（重定位）：此时全局地址与 STRSEG_START 均已最终确定。主单元自己
+    /* 地址初值回填（重定位）第一遍：此时全局地址与 STRSEG_START 均已最终确定。主单元自己
        的记录重写的是同一个值；导入单元的记录把 hex 里的陈旧绝对地址换成现布局的。 */
+    reloc_resolve(0);
+}
+
+/* 地址初值回填（重定位）。after_asm=0：gen_glob_data 里跑一遍——对象地址与字符串地址此时已定；
+ * after_asm=1：assemble_all 之后——函数地址此刻才最终确定（窥孔优化会前移标签、导入单元的代码后拼），
+ * 按标签地址回填。TRVO 导入的 RELOC 记录与本单元自己记的走同一张表（M2-3a B4）。 */
+static void reloc_resolve(int after_asm){
     for(int i=0;i<SYM.NRELOC;i++){
         TReloc *r=&SYM.RELOC[i]; Global*g=global_find(r->gname);
         if(!g||!g->data) continue;
-        long long a=r->addend;
+        long long a=r->addend, ta=-1;
         if(r->stridx>=0){
             if(r->stridx>=CG.NSTR){ fprintf(stderr,"link error: 重定位指向不存在的字符串 #%d（%s）\n",r->stridx,r->gname); exit(1); }
             for(int t=0;t<r->stridx;t++) a+=CG.STRLEN[t];
             a+=CG.STRSEG_START;
         } else {
             Global*t=r->gsym?global_find(r->gsym):NULL;
-            if(!t){ fprintf(stderr,"link error: undefined reference to '%s'（%s 的地址初值）\n",r->gsym,r->gname); exit(1); }
-            a+=t->addr;
+            if(t) ta=t->addr;
+            else if(r->gsym&&is_known_fn(r->gsym)){          /* 函数地址：标签地址要等汇编结束 */
+                int la=after_asm?find_label(r->gsym):-1;
+                if(la<0&&!after_asm) continue;
+                if(la>=0) ta=(long long)la*4;
+            }
+            if(ta<0){ fprintf(stderr,"link error: undefined reference to '%s'（%s 的地址初值）\n",r->gsym?r->gsym:"?",r->gname); exit(1); }
+            a+=ta;
         }
         if(r->off<0||r->off+9>g->size){ fprintf(stderr,"link error: 重定位越界（%s+%d）\n",r->gname,r->off); exit(1); }
         enc_word(a,g->data+r->off,9);
@@ -10043,7 +10067,7 @@ static void tvo_import(const char*path){
             }
             int si=-1; char *gs=NULL;
             if(!strncmp(sym,"__str_",6)) si=str_base+atoi(sym+6);   /* 本单元 STR 序号 → 合并下标 */
-            else gs=strdup(sym);
+            else gs=tvo_static_rename(strdup(sym));   /* 引用的是本单元的 static 函数时随 FUNC 记录一起改名（M2-3a B4） */
             GROW(SYM.RELOC,SYM.CAPRELOC,SYM.NRELOC,TReloc);
             SYM.RELOC[SYM.NRELOC].gname=gname; SYM.RELOC[SYM.NRELOC].off=off; SYM.RELOC[SYM.NRELOC].stridx=si;
             SYM.RELOC[SYM.NRELOC].gsym=gs; SYM.RELOC[SYM.NRELOC].addend=add; SYM.NRELOC++;
@@ -11043,6 +11067,7 @@ int main(int argc,char**argv){
     int n=0; uint32_t*prog=NULL;
     if(!is_trvo){
         prog=assemble_all(&n);
+        reloc_resolve(1);            /* 函数地址初值：标签地址此刻才最终确定（M2-3a B4） */
         if(prog) cg_out_release();   /* 映像已生成：行池与 OUT 让位给 write_trv2 的 w/off/stream */
     }
 
