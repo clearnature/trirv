@@ -1637,9 +1637,9 @@ static void lex(const char*src){
         { t.kind=TK_OP; t.s=str_intern(p,1); tok_push(t); p++; }
     }
     Token e={0}; e.kind=TK_EOF; e.s=""; tok_push(e);
-    /* token 数组按 2 倍扩容，收尾时把尾部空闲槽还给堆：自编译 ~8 万 token 时容量
-     * 131072×81 tryte≈10.6M，实用 6.5M——多出的 4M 在解析期即可被 AST 复用。
-     * （guest 堆上限 67M tryte；2026-12-05 自举堆顶实测：解析末 59.6M、代码生成越线） */
+    /* token 数组按 2 倍扩容，收尾时把尾部空闲槽还给堆（realloc 原地收缩，ADR-47）。
+     * Token 63 tryte：自编译约 13.1 万记号、容量 131072 槽 = 8.26M tryte，解析后整块
+     * 释放（见 main）。guest 堆容量 50,266,112 tryte；自举堆峰值的构成见 ADR-47。 */
     LEX.TOKS=realloc(LEX.TOKS,(size_t)LEX.NTOK*sizeof(Token)); LEX.CAPTOK=LEX.NTOK;
 }
 
@@ -9573,10 +9573,15 @@ static uint32_t* assemble_all(int*pn){
      * 外层（ADR-16，批次 3.4）：弛豫标记改变布局 → RELAX_HIT 驱动
      * 再迭代（弛豫标记幂等，新增才算——实测 2 轮收敛）。 */
     uint32_t*prog=NULL;
+    int progcap_have=0;   /* prog 现有容量（槽数）：外层再迭代时够用就复用，不重新分配 */
     FILE *MAPF = getenv("TRV_MAP") ? fopen("/tmp/map.dump","w") : NULL;
     for(int outer=0; outer<6; outer++){
     int idx=0, prev=-1, rounds=0;
     while(idx!=prev && rounds<10){
+        /* 上一轮开始前的那份快照已无人引用：LABS 马上重建，PL_H 只存下标且马上重建。
+         * 不归还的话，每轮重新 strdup 的标签串全部留到进程结束（自编译 16,149 个
+         * 标签 × 6 轮 = 96,894 个串，见 ADR-47 账单二） */
+        for(int q=0;q<LINK.NPLAB;q++) free(LINK.PLABS[q].name);
         /* 保存上一轮标签位置（前向引用计数用） */
         LINK.NPLAB=0;
         for(int q=0;q<LINK.NLAB;q++){
@@ -9617,9 +9622,17 @@ static uint32_t* assemble_all(int*pn){
         for(int i=0;i<LINK.NLAB;i++) fprintf(lf,"%s %d\n",LINK.LABS[i].name,LINK.LABS[i].idx);
         fclose(lf);
     }
-    int progcap=idx+CG.NOUT+64;
-    prog=calloc((size_t)progcap,sizeof(uint32_t));
-    if(!prog){ fprintf(stderr,"[asm] prog alloc failed idx=%d cap=%d\n",idx,progcap); exit(3); }
+    /* 按实际所需分配（此前 idx+CG.NOUT+64，自编译 2.04 倍超额）：计数轮已定点，
+     * 编码轮恰好写 idx 槽；&符号行逐条最多十几个槽，写前有越界检查兜底 */
+    int progcap=idx+64;
+    if(progcap_have<progcap){
+        free(prog);
+        prog=calloc((size_t)progcap,sizeof(uint32_t));
+        if(!prog){ fprintf(stderr,"[asm] prog alloc failed idx=%d cap=%d\n",idx,progcap); exit(3); }
+        progcap_have=progcap;
+    } else {
+        memset(prog,0,(size_t)progcap*sizeof(uint32_t));   /* 复用：与全新 calloc 等价 */
+    }
     idx=0;
     ASM.ASM_FINAL=1;                     /* 最终编码轮：未定义标签从这里起是硬错误 */
     for(int i=0;i<CG.NOUT;i++){
@@ -9636,6 +9649,8 @@ static uint32_t* assemble_all(int*pn){
                 fprintf(stderr,"[asm] unknown symbol &%s\n",sym);
                 return NULL;
             }
+            /* 容量按计数轮精确分配，一行 &sym 最多展开十几个槽：写前先验，越界诚实停机 */
+            if(idx+32>progcap){ fprintf(stderr,"[asm] prog overflow sym idx=%d cap=%d\n",idx,progcap); exit(3); }
             if(is_lbl){
                 int e0=idx; idx = sym_emit(prog,idx,rd,v);
                 if(idx>progcap){ fprintf(stderr,"[asm] prog overflow sym idx=%d cap=%d\n",idx,progcap); exit(3); }
@@ -9675,8 +9690,7 @@ static uint32_t* assemble_all(int*pn){
                         "对应调用点被编成跳转到自身\n",ASM.NUNDEF_LBLS);
     }
     if(!ASM.RELAX_HIT) break;
-    free(prog); prog=NULL;          /* 外层重迭代：上一版布局不再需要，避免堆泄漏 */
-    ASM.RELAX_HIT=0;
+    ASM.RELAX_HIT=0;                /* 外层重迭代：prog 缓冲留给下一轮按需复用，不再释放 */
     } /* outer：弛豫布局再迭代 */
     if(MAPF) fclose(MAPF);
     return prog;
@@ -10090,8 +10104,9 @@ int main(int argc,char**argv){
         if (!ast_deep_check()) exit(1);   /* 0.1.21：递归遍历前的总闸 */
         /* 此后不再读 token（lex 只在此处调用一次；AST 只借用 token 的字符串
            指针，字符串各自独立分配，不随数组释放）。预处理文本同理。
-           token 结构数组在自编译里约 10MB——与 AST、OUT 并存时是堆峰值的
-           主要成分（见 ast_release 的容量根因说明）。 */
+           token 结构数组在自编译里 8.26M tryte（131072×63）——释放后的整块
+           空洞随后被输出行池、OUT、标签表吃掉；峰值移到最终汇编的大缓冲
+           （见 ADR-47 两份账单）。 */
         free(LEX.TOKS); LEX.TOKS=NULL; LEX.CAPTOK=0; LEX.NTOK=0;
     }
     /* 能力闸门：未实现特性直接拒绝，交由统一后端回退到 Python 参考实现。
