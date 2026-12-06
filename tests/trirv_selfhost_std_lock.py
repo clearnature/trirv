@@ -671,6 +671,13 @@ TY_ANCHORS = [
      'int main(void){ int t[2] = { 3, 4 }; int (*d)[2] = &t, *e = t;\n'
      '  tab[0] = inc; tab[1] = dbl;\n'
      '  return tab[1](pick(tab[0], (*d)[0])) + *e + (*d)[1]; }\n'),
+    # M2-3a B2（根治）：经函数指针按值返回结构体，与直接调用同一套返回缓冲区
+    ("经函数指针按值返回结构体（B2 根治）",
+     'struct V { int x, y, z; };\n'
+     'static struct V mk(int a){ struct V v; v.x = a; v.y = a + 1; v.z = a + 2; return v; }\n'
+     'static int use(struct V v){ return v.x * 100 + v.y * 10 + v.z; }\n'
+     'int main(void){ struct V (*f)(int) = mk; struct V v = f(2), w; w = f(5);\n'
+     '  return (v.x + w.z) + use(f(1)) % 10 + f(3).y; }\n'),
 ]
 
 

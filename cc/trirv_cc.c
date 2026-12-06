@@ -63,6 +63,8 @@ static void cx_errorf(const char *fmt, ...){
     }
     CX.err_bad=1;
 }
+/* 出过诊断的编译到此为止：不进下一阶段、不留产物。前端结束（S4）与代码生成期（M2-3a B2）同一个闸门。 */
+static void err_gate(void){ if(CX.err_cnt) exit(1); }
 
 /* ===================== ISA 常量（对齐 trirv_isa.py）===================== */
 #define XLEN 45
@@ -1704,6 +1706,7 @@ typedef struct NodeFuncExt {
     Node *fbody;        /* 函数体(block) */
     int is_static;
     Type **ptypes_adt;  /* M2-3a B1：形参的语义类型，按需分配；只有函数指针形参的槽位非空 */
+    Type *ret_adt;      /* M2-3a B2：返回类型的语义类型；返回函数指针且签名已知时是「指向函数的指针」 */
 } NodeFuncExt;
 typedef struct NodeListExt {
     Node **items; int nitems;   /* 块语句数组 / initlist / switch 的 case 表 */
@@ -1712,6 +1715,7 @@ typedef struct NodeCallExt {
     Node **args; int nargs;
     int sret_off;       /* 本调用点的 sret 返回缓冲在帧内的偏移；-1 = 不需要 */
     int argblk;         /* 0.1.18：调用嵌套深度→实参暂存块号（防嵌套调用互踩 ARG_OFF） */
+    Type *fty;          /* M2-3a B2：被调的函数类型（带签名），sret_slot_walk 定下后缓存；NULL = 直接调用或未知 */
 } NodeCallExt;
 struct Node {
     NodeKind k;
@@ -1835,6 +1839,8 @@ typedef struct { const char *gname; int off; int stridx; const char *gsym; long 
 typedef struct { const char*ty; int off; Node*item; } InitStep;
 /* ---- 模块状态 SYM（M2-2/S3）----
  * 原文件级 static 迁入，单层实例：成员名不变，引用写作 SYM.<成员>（不写 CX.xxx->）。 */
+/* 函数类型 → 返回类型布局串（见 SymState.FNRET_ADT） */
+typedef struct { Type *fn; char *ret_lty; } FnRetEnt;
 typedef struct SymState {
     Arena EXT_POOL;
     VmtEntry VMT[64];
@@ -1854,6 +1860,9 @@ typedef struct SymState {
     int DEF_IS_UNION;   /* struct_def_semi 的种类：1=union（由调用方置位后复位） */
     int LAST_TYPE_TAGGED;   /* parse_type 的说明符是带标签的 struct/union/enum（纯类型声明合法） */
     int PT_NO_ARRAY;   /* 调用 parse_type 前置 1：不吸收紧跟说明符的抽象数组维度 [N]（由调用方自己解析）*/
+    /* M2-3a B2：函数类型 → 返回类型的布局串。声明符文法每造出一个函数类型就登记一条（Type 经驻留是稳定
+       指针，按指针查）。调用点据此拿到被调的返回类型串，sret 判定与缓冲尺寸同直接调用走同一套。 */
+    FnRetEnt *FNRET_ADT; int NFNRET_ADT; int CAPFNRET_ADT;
     /* typeof(_Alignas 对象) 拒绝用：名字是否指向带 _Alignas 的全局/局部 static。
      * ALND 登记的是声明节点+下标（见 parse_decl），这里按声明符名字另存一份。 */
     char *ALGN;
@@ -1926,6 +1935,7 @@ typedef struct SymState {
     int CAPPROT;   /* 原型名登记（2026-11-22）：N_CALL 符号直发的判据 */
     int *PROTNP;   /* 原型形参数（-1 = `()` 无原型信息，2026-12-04） */
     char **PROTRETS;
+    Type **PROTRET_ADT;  /* M2-3a B2：与 PROTRETS 平行；原型返回函数指针且签名已知时非空 */
     int *PROTVAR;
     int CAPPRET;
     int *PROTSTATIC;   /* 原型带 static = 内部链接；后继不带存储类说明符的定义继承它（C11 6.2.2p4） */
@@ -2554,7 +2564,7 @@ static char* parse_type_adt(Type **padt, int *pnstars, char *pbase){
 static char* parse_type(void){ return parse_type_adt(NULL,NULL,NULL); }
 
 static Node* parse_unary(void);   /* forward：cast 在 parse_primary 里递归用 */
-static char *parse_type_name(void);   /* 类型名 = 说明符 + 抽象声明符（定义见声明符文法一节） */
+static char *parse_type_name(Type **fnptr);   /* 类型名 = 说明符 + 抽象声明符；类型名是函数指针时经 fnptr 带出带签名的类型 */
 
 /* cast 消歧：当前在 "(" 之后。KW 类型 -> 一定 cast。
  * （变量名与 KW 不会有交集，无需二义分析） */
@@ -2670,7 +2680,7 @@ static Node* parse_primary(void){
              * 注意 C99 语法 (type){init} 的 ')' 在 type 之后、'{' 之前，
              * 所以 parse_type 返回时 cur==")" 需先回溯再看 "{"。 */
             int save=LEX.IPOS;
-            char*sv = parse_type_name();
+            char*sv = parse_type_name(NULL);
             /* (type){init}：type 之后是 ')' 再 '{'——先吃 ')' 再探测 */
             expect(")");
             if(at("{")){
@@ -2681,11 +2691,13 @@ static Node* parse_primary(void){
                 return n;
             }
             LEX.IPOS=save;   /* 非 {：回溯重走 cast 路径（会再次吃 ')'） */
-            sv = parse_type_name();
-            expect(")");
-            Node*n=nnew(N_CAST); n->s=sv;
-            n->e=parse_unary();
-            return n;
+            { Type *cadt=NULL;                      /* 强转到的类型是函数指针时，带签名的语义类型 */
+              sv = parse_type_name(&cadt);
+              expect(")");
+              Node*n=nnew(N_CAST); n->s=sv;
+              if(cadt){ n->cx=ext_alloc(sizeof(NodeCallExt)); n->cx->fty=cadt; }   /* 借调用负载的 fty 槽（M2-3a B2） */
+              n->e=parse_unary();
+              return n; }
         }
         Node*n=parse_expr(); expect(")"); return n;
     }
@@ -2769,6 +2781,7 @@ static Node* parse_postfix(void){
             take();                               /* ( */
             Node*call=nnew(N_CALL);
             call->s=strdup("(*target)");
+            call->num=LEX.TOKS[LEX.IPOS-1].line;   /* 调用所在行（诊断用；N_CALL 不用 num） */
             call->e=n;
             int cap=0;
             if(!at(")")){
@@ -2955,7 +2968,7 @@ static Type *struct_type_cb(const char *ty);
 static int ty_align_of(const char *ty);          /* C11 _Alignof（定义在 struct_type_cb 之后）*/
 static int is_char_ty(const char *ty);
 static int parse_decl_simple_adt(Type *base, char **out_ty, char **out_name,
-                                 int *out_empty);
+                                 int *out_empty, Type **out_adt);
 
 /* parse_type 的带类型视图出口（M2-3a B1）：同一份说明符，除类型串外一并给出 Type*。桥接调用点只有
  * 本函数一处（原 parse_decl 里那处并入这里）：说明符是「别名 '*'*」时直接取别名登记的类型（函数类型
@@ -2964,6 +2977,13 @@ static char *parse_type_ty(Type **padt, int *pnstars, char *pbase){
     char *s=parse_type_adt(padt,pnstars,pbase);
     if(!*padt&&s&&*s) *padt=type_from_string(CX.types,s,struct_type_cb);
     return s;
+}
+/* 类型里带不带函数签名：函数类型本身，或指针 / 数组往里能遇到函数类型。
+ * 只在这种类型上才用登记的语义类型替换按串重建的那份——其余类型沿用原路，产物不变。 */
+static int type_has_fn(Type *t){
+    int depth=0;
+    while(t&&(type_kind(t)==TY_PTR||type_kind(t)==TY_ARRAY)&&depth++<8) t=type_base(t);
+    return t&&type_kind(t)==TY_FUNC;
 }
 /* 剥掉最外层 n 级指针（不够剥就有多少剥多少）。多声明符（int *a, b;）的后续声明符，语义类型 =
  * 说明符的语义类型剥掉类型名之后吸收的那几个星号——按个数剥，别名自带的星号（typedef int (*F)(int);
@@ -3137,6 +3157,25 @@ static int decl_suffixes(DOpList *L){
     return 1;
 }
 
+/* 函数类型 → 返回类型的布局串（SymState.FNRET_ADT）。函数类型经驻留是稳定指针，同一签名只登记一次。 */
+static void fnret_lty_add(Type *fn, const char *lty){
+    int i;
+    for(i=0;i<SYM.NFNRET_ADT;i++) if(SYM.FNRET_ADT[i].fn==fn) return;
+    if(SYM.NFNRET_ADT>=SYM.CAPFNRET_ADT){       /* GROW 宏定义在后（parse_block 之后），这里手写扩容 */
+        int nc=SYM.CAPFNRET_ADT?SYM.CAPFNRET_ADT*2:16;
+        FnRetEnt *na=(FnRetEnt*)realloc(SYM.FNRET_ADT,(size_t)nc*sizeof(FnRetEnt));
+        if(!na){ fprintf(stderr,"trirv_cc: out of memory（函数类型表）\n"); exit(125); }
+        SYM.FNRET_ADT=na; SYM.CAPFNRET_ADT=nc;
+    }
+    SYM.FNRET_ADT[SYM.NFNRET_ADT].fn=fn;
+    SYM.FNRET_ADT[SYM.NFNRET_ADT].ret_lty=strdup(lty?lty:"int");
+    SYM.NFNRET_ADT++;
+}
+static const char *fnret_lty_of(Type *fn){
+    int i;
+    for(i=0;i<SYM.NFNRET_ADT;i++) if(SYM.FNRET_ADT[i].fn==fn) return SYM.FNRET_ADT[i].ret_lty;
+    return NULL;
+}
 static int decl_fold(DOpList *L, Type *base, const char *base_lty, int ret_spelling, DclInfo *out){
     /* 从最后一个算子往前把类型叠到说明符上，同时拼布局类型串。折叠途中「当前类型是函数」的那一层
      * 没有对象布局：再被指针包住就是函数指针，到头都没被包住则声明的是函数本身。
@@ -3180,6 +3219,7 @@ static int decl_fold(DOpList *L, Type *base, const char *base_lty, int ret_spell
             memcpy(rtlty,lty,sizeof lty); isfunc=1;
             if(t) t=type_func(CX.types,t,op->params,op->nparams,op->variadic);
             free(op->params); op->params=NULL;
+            if(t) fnret_lty_add(t,rtlty);      /* 函数类型 → 返回类型串：调用点取被调返回类型用 */
             /* 折叠从最外层往里走：后写的是最里层的函数后缀——声明的是函数时，那就是它自己的形参表 */
             out->fn_lp=op->lp; out->fn_lp_end=op->lp_end;
         }
@@ -3208,14 +3248,18 @@ static int decl_parse_dcl(Type *base, const char *base_lty, int abstract, int re
  * 以 "(*" 开头的抽象声明符（int (*)(int)、int (*)[3]、int (*[2])(void)）交给声明符文法，得到布局串
  * （函数指针 "int*"）；其余形态 parse_type 自己已覆盖（int *、int[3]）。此前 sizeof(int (*)(int))
  * 与 (int (*)(int))p 这类写法在说明符之后遇到 '(' 即报错。 */
-static char *parse_type_name(void){
-    Type *tnadt=NULL;
+static char *parse_type_name(Type **fnptr){
+    Type *tnadt=NULL, *dt=NULL;
     char *s=parse_type_ty(&tnadt,NULL,NULL);
     DclInfo tndi;
+    dt=tnadt;                                 /* 说明符自己就是函数指针别名（(F)p）时 */
     if(at("(")&&LEX.TOKS[LEX.IPOS+1].s&&!strcmp(LEX.TOKS[LEX.IPOS+1].s,"*")){
         if(!decl_parse_dcl(tnadt,s,1,0,&tndi)) return s;      /* 已报错：记号停在出错处 */
         if(!tndi.fty) s=tndi.lty;
+        dt=tndi.type;
     }
+    /* 类型名是「指向函数的指针」时带出它的语义类型（强转后即调用的目标要靠它建返回缓冲区） */
+    if(fnptr) *fnptr=(dt&&type_kind(dt)==TY_PTR&&type_kind(type_base(dt))==TY_FUNC)?dt:NULL;
     return s;
 }
 
@@ -3287,7 +3331,7 @@ static Node* parse_unary(void){
         take();
         if(!at("(")){ cx_errorf("L%d: %s requires a parenthesized type name\n",ln,LEX.TOKS[LEX.IPOS-1].s);return nnew(N_ERR); }
         take();
-        char*ty=parse_type_name();
+        char*ty=parse_type_name(NULL);
         expect(")");
         { char ib[256];
           if(incomplete_agg(ty,ib,sizeof(ib))){
@@ -3318,7 +3362,7 @@ static Node* parse_unary(void){
             take();                                  /* ( */
             if(is_type){
                 char ib[256];
-                char*ty=parse_type_name();
+                char*ty=parse_type_name(NULL);
                 expect(")");
                 { const char*ibad=incomplete_agg(ty,ib,sizeof(ib));
                   if(ibad){
@@ -3791,13 +3835,13 @@ static Node* parse_decl(void){
     n->dx->dinit =malloc(sizeof(Node*)*64);
     do{
         char*dty=NULL, *name=NULL;
-        int had_empty=0, adt_ok=0, nst=0;
-        Type *dadt=NULL;                     /* 声明符文法给出的语义类型（函数指针带签名）；简单声明符为 NULL */
+        int had_empty=0, adt_ok=0, nst=0, ndim=0;
+        Type *dadt=NULL;                     /* 声明符的语义类型（函数指针带签名）；没有就是 NULL */
         Type *base_adt=n->dx->ndecls==0?ty_adt:base_adt0;
         /* 说明符是函数类型别名时不交给简单声明符解析器：它认不出「函数的数组」是非法类型
            （typedef int F(int); F a[2]; 曾被静默收成数组），交给下面的文法报错。 */
         if(CX.types && base_adt && type_kind(base_adt)!=TY_FUNC)
-            adt_ok=parse_decl_simple_adt(base_adt,&dty,&name,&had_empty);
+            adt_ok=parse_decl_simple_adt(base_adt,&dty,&name,&had_empty,&dadt);
         if(!adt_ok){
         /* 首声明符的星号已在 parse_type 并入 ty；后续声明符从 base 起步 */
         if(n->dx->ndecls==0) dty=ty;
@@ -3845,6 +3889,7 @@ static Node* parse_decl(void){
         /* 数组维度并入类型: int a[100] -> "int[100]" */
         had_empty=0;
         for(;;){
+            if(at("[")) ndim++;
             /* 声明符之后的属性可夹在维度之间：int x [[maybe_unused]]; int y[3] [[attr]] [4] */
             if(at("[")&&LEX.TOKS[LEX.IPOS+1].s&&!strcmp(LEX.TOKS[LEX.IPOS+1].s,"[")){ skip_attr(); continue; }
             if(!at("[")) break;
@@ -3858,6 +3903,10 @@ static Node* parse_decl(void){
         }
         }
         }
+        /* 首声明符名字后面既没有星号也没有维度（int x; / F f;）：说明符的类型就是它的类型，语义类型
+           直接取说明符的。别名是函数指针（typedef int (*F)(int); F f = inc;）时签名由此保住；
+           加了星号或维度的，dadt 为空，仍按布局串重建（走了简单声明符解析器的除外——它交出了 Type*）。 */
+        if(!dadt&&n->dx->ndecls==0&&nst==0&&ndim==0) dadt=ty_adt;
         { char ib[256];                                 /* 对象类型必须完整（C11 6.7p7） */
           const char*ibad=incomplete_agg(dty,ib,sizeof(ib));
           if(ibad){
@@ -3919,7 +3968,8 @@ static Node* parse_decl(void){
             }
         }
         if(had_empty){
-            /* 空第一维：C 语义由初始化器推断（本地 char s[]="abc" 面） */
+            /* 空第一维：C 语义由初始化器推断（本地 char s[]="abc" 面）。维度回填后的语义类型按回填后的串重建 */
+            dadt=NULL;
             int n=0;
             if(init&&init->k==N_STR) n=init->slen+1;
             else if(init&&init->k==N_INITLIST) n=init->lx->nitems;
@@ -4435,100 +4485,6 @@ static void fsem_stmt(Node *n, int line){
     default: break;
     }
 }
-/* ===================== 经函数指针按值返回聚合体·止血（ADR-48，2026-12-06）=====================
- * 函数指针的签名不进类型系统（一律 int*），调用点不知道被调返回什么，返回缓冲区（sret）无从建立：
- * 值语境要聚合体时，此前把 a0 当标量静默取回——`struct V (*f)(int) = mk; struct V v = f(2);`
- * 应得 9、实得 3，零诊断（直接调用 `mk(2)` 正确）。局部 / 形参 / 结构体成员 / 全局 / typedef
- * 五种函数指针形态、初始化 / 赋值 / return / 做实参 / 成员访问几种语境都中
- * （tests/trirv_cc_fnptr_agg_ret.py）。时机与浮点拦截相同：每条语句解析完的那一刻（块内局部
- * 变量仍在解析期可见性表里）按「目标是聚合体、源是经函数指针的调用」识别，cx_errorf 报错；
- * 出过错的编译不进代码生成（main 的 S4 闸门）。根治 = M2-3a 的递归下降声明符文法让函数指针
- * 携带完整签名，届时在间接调用点建立返回缓冲区、负例转正例，本段整体撤除。
- * 查不到的两处（如实登记）：被调函数没见过原型、定义在后面时的「做实参」语境；花括号省略的
- * 初始化表里、某个被省略花括号的聚合体成员之后的项。 */
-static int call_via_fnptr(Node *n){
-    if(!n||n->k!=N_CALL) return 0;
-    if(n->e) return 1;                       /* (*fp)(…) / o.f(…) / ((T)fp)(…) */
-    return fsem_via_fnptr(n->s)!=0;          /* 裸名字：局部 / 形参 / 全局的函数指针变量被调 */
-}
-/* 源表达式的值是不是经函数指针的调用（三目的的某一臂是也算） */
-static int agg_src_is_fnptr_call(Node *e){
-    if(!e) return 0;
-    if(e->k==N_CALL) return call_via_fnptr(e);
-    if(e->k==N_IF) return agg_src_is_fnptr_call(e->then)||agg_src_is_fnptr_call(e->els);
-    return 0;
-}
-static void fnptr_agg_error(int line){
-    cx_errorf("L%d: error: unsupported: struct/union returned by value through a function pointer"
-              "——暂不支持经函数指针按值返回聚合体（函数指针的签名不在类型系统里，无法建立返回缓冲区；"
-              "M2-3a 根治）\n",line);
-}
-static int expr_is_agg_value(Node *e){
-    Type *t=e?expr_type_adt(e):NULL;
-    TypeKind k=t?type_kind(t):TY_VOID;
-    return k==TY_STRUCT||k==TY_UNION||k==TY_ARRAY;
-}
-/* 初始化式里值语境要聚合体的位置：单个表达式对聚合体目标；初始化表 → 数组的每个元素、结构体
- * 的逐成员对位（成员自己带花括号就递归进去）。花括号省略时，聚合体成员位置上的表达式按 C 语义
- * 既可能整体初始化该成员、也可能只填它第一个标量成员——函数指针的返回类型未知，分不出来，一律
- * 报错（写成显式花括号即可）；遇到省略花括号填标量成员就不再往后对位。 */
-static void fnptr_agg_init(Node *init, const char *ty, int line){
-    StructDef *sd; int i, n;
-    if(!init) return;
-    if(init->k!=N_INITLIST){
-        if(agg_of(ty)&&agg_src_is_fnptr_call(init)) fnptr_agg_error(line);
-        return;
-    }
-    n=init->lx->nitems;
-    if(is_array(ty)){
-        char *el=array_elem(ty);
-        for(i=0;i<n;i++) fnptr_agg_init(init->lx->items[i],el,line);
-        free(el);
-        return;
-    }
-    sd=agg_of(ty);
-    if(!sd) return;                           /* 标量的 {x}：里面没有聚合体目标 */
-    for(i=0;i<sd->nm&&i<n;i++){
-        Node *it=init->lx->items[i];
-        if(it->k==N_INITLIST){ fnptr_agg_init(it,sd->m[i].ty,line); continue; }
-        if(agg_of(sd->m[i].ty)||is_array(sd->m[i].ty)){
-            if(agg_src_is_fnptr_call(it)) fnptr_agg_error(line);
-            if(!expr_is_agg_value(it)) return;
-        }
-    }
-}
-static void fnptr_agg_walk(Node *n, int line){
-    Type *lt; TypeKind lk; int i;
-    if(!n||n->k==N_BLOCK||n->k==N_INITLIST) return;
-    switch(n->k){
-    case N_DECL:
-        for(i=0;i<n->dx->ndecls;i++) fnptr_agg_init(n->dx->dinit[i],n->dx->dtypes[i],line);
-        break;
-    case N_RETURN:
-        if(SYM.CUR_FN_RET&&agg_of(SYM.CUR_FN_RET)&&agg_src_is_fnptr_call(n->expr)) fnptr_agg_error(line);
-        break;
-    case N_ASSIGN:
-        lt=expr_type_adt(n->l); lk=lt?type_kind(lt):TY_VOID;
-        if((lk==TY_STRUCT||lk==TY_UNION)&&agg_src_is_fnptr_call(n->r)) fnptr_agg_error(line);
-        break;
-    case N_CALL:
-        if(!call_via_fnptr(n))
-            for(i=0;i<n->cx->nargs;i++)
-                if(agg_src_is_fnptr_call(n->cx->args[i])&&fn_param_type_now(n->s,i)
-                   &&agg_of(fn_param_type_now(n->s,i))) fnptr_agg_error(line);
-        break;
-    case N_MEMBER: case N_INDEX:
-        if(agg_src_is_fnptr_call(n->l)) fnptr_agg_error(line);
-        break;
-    default: break;
-    }
-    /* 子节点 + 不是独立块的子语句（if / 循环体）；独立块由它自己的语句循环逐条查 */
-    fnptr_agg_walk(n->l,line); fnptr_agg_walk(n->r,line); fnptr_agg_walk(n->e,line);
-    fnptr_agg_walk(n->cond,line); fnptr_agg_walk(n->then,line); fnptr_agg_walk(n->els,line);
-    fnptr_agg_walk(n->init,line); fnptr_agg_walk(n->step,line);
-    fnptr_agg_walk(n->expr,line); fnptr_agg_walk(n->stmt,line);
-    if(n->cx) for(i=0;i<n->cx->nargs;i++) fnptr_agg_walk(n->cx->args[i],line);
-}
 /* S4：语句级恢复。本条语句期间出过错（含词法层已报错、这里才被毒化的）→ 丢弃本条（毒化节点的唯一
  * 出口）；没在 ; 或本条自己的 } 上自然收尾、或一个记号都没吃，才同步到本条的 ; 或 }——花括号从语句
  * 起点数配平（`int v[3] = {[9] = 1};` 的初始化列表括号在此之前已吃掉，从出错处起数会把它当成块尾）。
@@ -4560,9 +4516,6 @@ static Node* parse_block(void){
         int e0=CX.err_cnt;
         n->lx->items=grow(n->lx->items,&cap,n->lx->nitems,sizeof(Node*));
         n->lx->items[n->lx->nitems++]=parse_stmt_rc();
-        /* ADR-48 止血：经函数指针按值返回聚合体。报错后 err_bad 还原——语句已解析完，由 main 的
-           「前端出过错即退出」作废整次编译；留着会让下一条语句的真错误被当级联吞掉。 */
-        if(CX.err_cnt==e0){ int b0=CX.err_bad; fnptr_agg_walk(n->lx->items[n->lx->nitems-1],ln); CX.err_bad=b0; }
         if(LEX.FLOAT_SEEN&&CX.err_cnt==e0) fsem_stmt(n->lx->items[n->lx->nitems-1],ln);   /* TRV-TEMP-FLOAT-GUARD：语句解析完即查；出过错的语句已丢弃，不走查 */
     }
     ptype_pop(ptd); tag_pop(ptd); ltypedef_pop(ptd); SYM.PTYPE_DEPTH=ptd-1;
@@ -4652,7 +4605,9 @@ static Type *struct_type_cb(const char *ty){
     if(!fs) return NULL;
     for(i=0;i<sd->nm;i++){
         fs[i].name=sd->m[i].name;
-        fs[i].type=type_from_string(CX.types,sd->m[i].ty,struct_type_cb);
+        fs[i].type=(sd->m[i].adt&&type_has_fn(sd->m[i].adt))
+                   ?sd->m[i].adt                         /* 函数指针（数组）成员：带签名的那份，o.mk(…) 才认得出返回类型 */
+                   :type_from_string(CX.types,sd->m[i].ty,struct_type_cb);
         fs[i].bit_pos=0;
         fs[i].bit_size=0;
         if(!fs[i].type){ ok=0; break; }
@@ -4802,7 +4757,7 @@ static char *canon_type(const char *ty){
 /* P1.4d：用 decl_parse 接住“指针/名字/数组”声明符；遇到函数参数表、
  * 函数指针等复杂形态返回 0，由旧路径兜底。 */
 static int parse_decl_simple_adt(Type *base, char **out_ty, char **out_name,
-                                 int *out_empty)
+                                 int *out_empty, Type **out_adt)
 {
     int save=LEX.IPOS, nd=0, pos=0, empty=0, i, compound=0;
     DeclToken dt[16];
@@ -4854,6 +4809,7 @@ static int parse_decl_simple_adt(Type *base, char **out_ty, char **out_name,
     ty=type_to_string(r.type);
     if(!ty) goto fail;
     *out_ty=ty; *out_name=(char*)r.name; *out_empty=empty;
+    if(out_adt) *out_adt=r.type;               /* 它构造的语义类型：基类型带签名时（函数指针别名）随之带上 */
     return 1;
 fail:
     for(i=0;i<nd;i++) { /* no owned payload in tokens */ }
@@ -5980,6 +5936,7 @@ static void parse_program(void){
                  * 记号退回到它自己的形参表（文法记下了位置），常规路径解析完形参再跳到声明符末尾。 */
                 gname_gram=(char*)gdi.name;
                 ret=gdi.lty;
+                ret_adt=gdi.fty?type_ret(gdi.fty):ret_adt;   /* 返回类型的语义类型：返回函数指针时带签名 */
                 fn_lp_end=gdi.fn_lp_end; dcl_end=gdi.end;
                 LEX.IPOS=gdi.fn_lp;
                 gvia=1;
@@ -6111,7 +6068,7 @@ static void parse_program(void){
         }
         expect("(");
         int noar = at(")");                  /* `f()`：形参个数未知（C 无原型声明） */
-        Node*f=nnew(N_FUNC); f->fx->rettype=ret; f->s=name; f->fx->is_static=fn_link_static(name,fn_static);
+        Node*f=nnew(N_FUNC); f->fx->rettype=ret; f->fx->ret_adt=ret_adt; f->s=name; f->fx->is_static=fn_link_static(name,fn_static);
         f->fx->ptypes=malloc(sizeof(char*)*32);
         f->fx->params =malloc(sizeof(char*)*32);
         if(!at(")")){
@@ -6301,9 +6258,12 @@ static void parse_program(void){
                     SYM.PROTVAR=realloc(SYM.PROTVAR,sizeof(int)*SYM.CAPPRET);
                     SYM.PROTNP=realloc(SYM.PROTNP,sizeof(int)*SYM.CAPPRET);
                     SYM.PROTSTATIC=realloc(SYM.PROTSTATIC,sizeof(int)*SYM.CAPPRET);
-                    SYM.PROTPT=realloc(SYM.PROTPT,sizeof(char**)*SYM.CAPPRET);}
+                    SYM.PROTPT=realloc(SYM.PROTPT,sizeof(char**)*SYM.CAPPRET);
+                    SYM.PROTRET_ADT=realloc(SYM.PROTRET_ADT,sizeof(Type*)*SYM.CAPPRET);}
                 SYM.PROTOS[SYM.NPROT]=strdup(name);
                 SYM.PROTRETS[SYM.NPROT]=strdup(ret);
+                SYM.PROTRET_ADT[SYM.NPROT]=(ret_adt&&type_kind(ret_adt)==TY_PTR
+                                             &&type_kind(type_base(ret_adt))==TY_FUNC)?ret_adt:NULL;
                 SYM.PROTVAR[SYM.NPROT]=f->fx->variadic;
                 SYM.PROTNP[SYM.NPROT]=noar?-1:f->fx->nparams;
                 SYM.PROTSTATIC[SYM.NPROT]=0;
@@ -6339,7 +6299,9 @@ static void hoist_static_walk(Node*n,const char*fn){
             /* 初值所有权转移给 Global；strings_walk(GLOBS[i].init) 负责字符串
              * 地址分配。非常量初值由 global_init_data 诚实拒绝。 */
             {   Global*hg=global_add(gname,n->dx->dtypes[i],0,n->dx->dinit[i]);
-                hg->align=alnd_of(n,i); }           /* C11 _Alignas 局部 static */
+                hg->align=alnd_of(n,i);            /* C11 _Alignas 局部 static */
+                /* 局部 static 函数指针：按名访问走 Global，语义类型（带签名）一并带过去 */
+                if(hg&&n->dx->dtypes_adt&&n->dx->dtypes_adt[i]) hg->adt=n->dx->dtypes_adt[i]; }
             n->dx->dgnames[i]=strdup(gname);
             n->dx->dinit[i]=NULL;
         }
@@ -6402,6 +6364,7 @@ typedef struct CgState {
     char **FNRETS;
     int *FNVARGS;
     char **FNEYS;
+    Type **FNRET_ADT;   /* M2-3a B2：与 FNRETS 平行，返回类型的语义类型（返回函数指针时带签名）；多数为空 */
     int NFNRET;
     int CAPFNRET;
     int CAPFNVARGS;
@@ -6688,6 +6651,10 @@ static LocVar* findloc_any(const char*name);
 static LocVar* findloc(const char*name){
     return findloc_at(name,CG.CUR_SCOPE);
 }
+static int loc_or_glob_exists(const char *name){
+    if(findloc(name)) return 1;
+    return global_find(name)!=NULL;
+}
 /* 同一作用域内已有同名（C 非法重声明）；跨层同名是合法遮蔽 */
 static LocVar* findloc_exact(const char*name,int scope){
     for(int i=CG.NLOC-1;i>=0;i--)
@@ -6836,6 +6803,8 @@ static int rwcopy(int src){
 /* 整块拷贝：dst/src 都是地址寄存器，struct 尺寸已按 9 tryte 对齐（见 struct_def）。
  * 用一个固定 scratch 走字，不占临时池 —— 与 N_ASSIGN 的结构体赋值同一套做法。 */
 static const char* fn_ret_type(const char*name);   /* 定义在后面 */
+static Type *call_fn_type(Node *n);               /* 调用点的被调函数类型（定义在 expr_type_adt 之前） */
+static const char *call_ret_lty(Node *n);
 static void copy_words(int dstReg,int srcReg,int bytes){
     for(int o=0;o<bytes;o+=9){
         emitf("LW %s, %d(%s)",regname(SCRATCH),o,regname(srcReg));
@@ -6865,11 +6834,128 @@ static void call_argblk_walk(Node*n,int depth,int *maxd){
 /* sret 调用点缓冲编号：每个"返回 struct 的调用"各占一块独立缓冲，避免
  * f(g(),h()) 里两个缓冲互相覆盖。帧大小必须先于代码生成确定，所以先走一遍 AST
  * 编号；字段固定在节点上（每个节点只生成一次代码），循环里复用同一块是安全的。 */
+/* ===================== 聚合体语境 × 无签名函数指针·护栏（M2-3a B2）=====================
+ * 函数指针现在带签名：局部变量 / 形参 / 成员 / 全局 / 别名上的函数指针，调用点按被调的函数类型建立
+ * 返回缓冲区（sret_slot_walk、eval_r 的 N_CALL），经函数指针按值返回聚合体与直接调用同一套。
+ * 仍会有被调对象的类型里没有签名的时候——函数指针被强转成别的指针类型再调用（C 里本就是未定义
+ * 行为）、原型没写全的返回值等。这时返回类型未知、缓冲区无从建立：值语境要聚合体就必须报错，
+ * 不能回到「把 a0 当标量取回」的静默错编（ADR-48 的原始症状）。
+ * 时机：代码生成期，sret_slot_walk 定完本函数每个调用的函数类型之后。类型信息比解析期全（局部变量
+ * 的 Type* 已建），判定按「这个调用有没有签名」而不是「是不是经函数指针」。ADR-48 的解析期止血
+ * （fnptr_agg_walk 一族）因此整体撤除；它查不到的三处（被调没见过原型时的做实参、省略花括号的聚合体
+ * 成员之后带尾项、结果被丢弃）对带签名的调用是正确的代码，对无签名的调用前两处在此报错。 */
+static int loc_or_glob_exists(const char *name);  /* 代码生成期：名字是不是本函数的局部 / 形参，或全局对象 */
+static int call_untyped_fnptr(Node *n){
+    if(!n||n->k!=N_CALL) return 0;
+    if(n->cx->fty) return 0;                            /* 签名已知：调用点已按它处理 */
+    if(n->s[0]=='(') return 1;                          /* (*fp)(…) / o.f(…) / tab[i](…) / pick(0)(…) */
+    return loc_or_glob_exists(n->s);                    /* 裸名字：函数指针变量被调 */
+}
+/* 源表达式的值是不是「无签名的函数指针调用」（三目的的某一臂是也算）；是则带出调用所在行 */
+static int agg_src_is_untyped_call(Node *e, int *line){
+    if(!e) return 0;
+    if(e->k==N_CALL){ if(call_untyped_fnptr(e)){ if(line) *line=(int)e->num; return 1; } return 0; }
+    if(e->k==N_IF) return agg_src_is_untyped_call(e->then,line)||agg_src_is_untyped_call(e->els,line);
+    return 0;
+}
+static void untyped_agg_error(int line){
+    cx_errorf("L%d: error: call through an object with no function type where a struct/union value is required"
+              "——被调对象的类型不带函数签名（强转过的指针、原型没写全的返回值等），建立不了返回缓冲区；"
+              "请用带完整签名的函数指针类型\n",line);
+}
+static int expr_is_agg_value(Node *e){
+    Type *t=e?expr_type_adt(e):NULL;
+    TypeKind k=t?type_kind(t):TY_VOID;
+    return k==TY_STRUCT||k==TY_UNION||k==TY_ARRAY;
+}
+/* 初始化式里值语境要聚合体的位置：单个表达式对聚合体目标；初始化表 → 数组的每个元素、结构体
+ * 的逐成员对位（成员自己带花括号就递归进去）。花括号省略时，聚合体成员位置上的表达式按 C 语义
+ * 既可能整体初始化该成员、也可能只填它第一个标量成员——无签名的调用分不出来，一律报错。 */
+static void untyped_agg_init(Node *init, const char *ty, int line){
+    StructDef *sd; int i, n, cl;
+    if(!init) return;
+    if(init->k!=N_INITLIST){
+        cl=line;
+        if(agg_of(ty)&&agg_src_is_untyped_call(init,&cl)) untyped_agg_error(cl);
+        return;
+    }
+    n=init->lx->nitems;
+    if(is_array(ty)){
+        char *el=array_elem(ty);
+        for(i=0;i<n;i++) untyped_agg_init(init->lx->items[i],el,line);
+        free(el);
+        return;
+    }
+    sd=agg_of(ty);
+    if(!sd) return;                           /* 标量的 {x}：里面没有聚合体目标 */
+    for(i=0;i<sd->nm&&i<n;i++){
+        Node *it=init->lx->items[i];
+        if(it->k==N_INITLIST){ untyped_agg_init(it,sd->m[i].ty,line); continue; }
+        if(agg_of(sd->m[i].ty)||is_array(sd->m[i].ty)){
+            cl=line;
+            if(agg_src_is_untyped_call(it,&cl)) untyped_agg_error(cl);
+            if(!expr_is_agg_value(it)) return;
+        }
+    }
+}
+/* fnret = 当前函数的返回类型串（return 语句的语境）。line = 声明 / 语句所在行，调用自己带行时用调用行。 */
+static void untyped_agg_walk(Node *n, const char *fnret, int line){
+    Type *lt; TypeKind lk; int i, cl, saved;
+    if(!n||n->k==N_INITLIST) return;
+    saved=CG.CUR_SCOPE;                     /* 与 gen_stmt 同步切换作用域（见 sret_slot_walk） */
+    if((n->k==N_BLOCK||n->k==N_SWITCH||n->k==N_FOR)&&n->scope) CG.CUR_SCOPE=n->scope;
+    switch(n->k){
+    case N_DECL:
+        for(i=0;i<n->dx->ndecls;i++) untyped_agg_init(n->dx->dinit[i],n->dx->dtypes[i],line);
+        break;
+    case N_RETURN:
+        cl=line;
+        if(fnret&&agg_of(fnret)&&agg_src_is_untyped_call(n->expr,&cl)) untyped_agg_error(cl);
+        break;
+    case N_ASSIGN:
+        lt=expr_type_adt(n->l); lk=lt?type_kind(lt):TY_VOID;
+        cl=line;
+        if((lk==TY_STRUCT||lk==TY_UNION)&&agg_src_is_untyped_call(n->r,&cl)) untyped_agg_error(cl);
+        break;
+    case N_CALL:
+        if(!call_untyped_fnptr(n))
+            for(i=0;i<n->cx->nargs;i++){
+                cl=(int)n->num;
+                if(agg_src_is_untyped_call(n->cx->args[i],&cl)&&fn_param_type_now(n->s,i)
+                   &&agg_of(fn_param_type_now(n->s,i))) untyped_agg_error(cl);
+            }
+        break;
+    case N_MEMBER: case N_INDEX:
+        cl=line;
+        if(agg_src_is_untyped_call(n->l,&cl)) untyped_agg_error(cl);
+        break;
+    default: break;
+    }
+    /* 全部子节点：块语句、分支、循环体、实参、初始化式都走到底 */
+    untyped_agg_walk(n->l,fnret,line); untyped_agg_walk(n->r,fnret,line); untyped_agg_walk(n->e,fnret,line);
+    untyped_agg_walk(n->cond,fnret,line); untyped_agg_walk(n->then,fnret,line); untyped_agg_walk(n->els,fnret,line);
+    untyped_agg_walk(n->init,fnret,line); untyped_agg_walk(n->step,fnret,line);
+    untyped_agg_walk(n->expr,fnret,line); untyped_agg_walk(n->stmt,fnret,line);
+    if(n->lx) for(i=0;i<n->lx->nitems;i++) untyped_agg_walk(n->lx->items[i],fnret,line);
+    if(n->cx) for(i=0;i<n->cx->nargs;i++) untyped_agg_walk(n->cx->args[i],fnret,line);
+    if(n->dx&&n->dx->dinit) for(i=0;i<n->dx->ndecls;i++) untyped_agg_walk(n->dx->dinit[i],fnret,line);
+    if(n->dx&&n->dx->dvla_dims) for(i=0;i<n->dx->ndecls;i++)
+        for(int d=0;d<n->dx->dvla_ndims[i];d++) untyped_agg_walk(n->dx->dvla_dims[i][d],fnret,line);
+    CG.CUR_SCOPE=saved;
+}
 static void sret_slot_walk(Node*n,int*cur){
+    int saved;
     if(!n) return;
+    /* 名字按词法作用域解析（与 gen_stmt 同步切换）：局部变量 / 形参的语义类型 collect_decls 已建好，
+       但 findloc 只认「当前作用域的祖先链」上可见的名字——不切作用域，块里声明的函数指针查不到 */
+    saved=CG.CUR_SCOPE;
+    if((n->k==N_BLOCK||n->k==N_SWITCH||n->k==N_FOR)&&n->scope) CG.CUR_SCOPE=n->scope;
     if(n->k==N_CALL){
         n->cx->sret_off=-1;
-        const char*rt=fn_ret_type(n->s);
+        /* M2-3a B2：经函数指针的调用按被调的函数类型建立返回缓冲区（此前只有按名字的直接调用认得出）。
+           这一趟在 collect_decls 之后，局部变量 / 形参 / 全局的语义类型都已就位；定下即缓存在节点上。 */
+        n->cx->fty=call_fn_type(n);
+        const char*rt=call_ret_lty(n);
         if(struct_find(rt)){ n->cx->sret_off=*cur; *cur+=ty_bytes(rt); }
     }
     if(n->k==N_COMPOUND){
@@ -6884,6 +6970,7 @@ static void sret_slot_walk(Node*n,int*cur){
     if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) sret_slot_walk(n->dx->dinit[i],cur);
     if(n->dx&&n->dx->dvla_dims) for(int i=0;i<n->dx->ndecls;i++)
         for(int d=0;d<n->dx->dvla_ndims[i];d++) sret_slot_walk(n->dx->dvla_dims[i][d],cur);
+    CG.CUR_SCOPE=saved;
 }
 
 static const char* binop_insn(const char*op){
@@ -7102,6 +7189,36 @@ static void require_lvalue(Node*n,int line){
         exit(2);
     }
 }
+/* 定义过的函数的返回类型（语义，M2-3a B2）：返回函数指针且签名已知时是「指向函数的指针」 */
+static Type *fn_ret_adt(const char *name){
+    for(int i=0;i<CG.NFNRET;i++) if(!strcmp(CG.FNEYS[i],name)) return CG.FNRET_ADT[i];
+    for(int i=0;i<SYM.NPROT;i++) if(!strcmp(SYM.PROTOS[i],name)) return SYM.PROTRET_ADT[i];   /* 只有原型 */
+    return NULL;
+}
+/* 调用点的被调函数类型（带签名）；NULL = 直接调用、或被调对象的类型里没有签名（强转过的指针等）。
+ * 间接调用的目标节点原样挂在 n->e（含解引用那一层——函数指称 *fp 的类型就是函数）；裸名字是被调的
+ * 函数指针变量（局部 / 形参 / 全局）。局部变量、形参、成员、全局的语义类型自 B1 起带签名。
+ * 解析期查不到（局部变量表还没建）——返回 NULL，调用方回落到按名字查返回类型串的老路。 */
+static Type *call_fn_type(Node *n){
+    Type *t=NULL;
+    if(!n||n->k!=N_CALL) return NULL;
+    if(n->cx->fty) return n->cx->fty;
+    if(n->e) t=expr_type_adt(n->e);
+    else {
+        LocVar *v=findloc(n->s);
+        if(v) t=v->adt;
+        else { Global *g=global_find(n->s); if(g) t=g->adt; }
+    }
+    if(!t) return NULL;
+    if(type_kind(t)==TY_PTR) t=type_base(t);
+    return type_kind(t)==TY_FUNC ? t : NULL;
+}
+/* 被调的返回类型串：签名已知取函数类型登记的，否则按名字查（直接调用 / 原型），都没有就是 "int"。 */
+static const char *call_ret_lty(Node *n){
+    Type *ft=call_fn_type(n);
+    const char *s=ft?fnret_lty_of(ft):NULL;
+    return s?s:fn_ret_type(n->s);
+}
 static Type *expr_type_adt(Node*n){
     Type *t;
     if(!n) return type_basic(CX.types,TY_INT);
@@ -7119,7 +7236,10 @@ static Type *expr_type_adt(Node*n){
         return type_basic(CX.types,TY_INT);
     }
     case N_STR: return type_ptr(CX.types,type_basic(CX.types,TY_CHAR),0);
-    case N_CAST: case N_COMPOUND: return n->s?type_from_string(CX.types,n->s,struct_type_cb):NULL;
+    case N_CAST: case N_COMPOUND:
+        /* 强转到函数指针类型（(int (*)(int))p）：类型名里抽象声明符的语义类型带签名 */
+        if(n->k==N_CAST&&n->cx&&n->cx->fty) return n->cx->fty;
+        return n->s?type_from_string(CX.types,n->s,struct_type_cb):NULL;
     case N_SIZEOF: return type_basic(CX.types,TY_INT);
     case N_VAR: {
         LocVar*v=findloc(n->s);
@@ -7170,7 +7290,15 @@ static Type *expr_type_adt(Node*n){
     }
     case N_ASSIGN: case N_PREINC: return expr_type_adt(n->k==N_ASSIGN?n->l:n->e);
     case N_POSTINC: return expr_type_adt(n->e);
-    case N_CALL: return type_from_string(CX.types,fn_ret_type(n->s),struct_type_cb);
+    case N_CALL: {
+        /* 被调签名已知（经函数指针）→ 返回类型的语义类型；直接调用返回函数指针 → 带签名的指针类型
+         * （pick(0)(4) 这类调用结果再被调用时才有返回类型可查）；其余按返回类型串取 */
+        Type *ft=call_fn_type(n);
+        if(ft) return type_ret(ft);
+        {   Type *ra=fn_ret_adt(n->s);
+            if(ra) return ra; }
+        return type_from_string(CX.types,fn_ret_type(n->s),struct_type_cb);
+    }
     case N_UN:
         if(n->e && !strcmp(n->s,"~")){
             Type *bt=expr_type_adt(n->e);
@@ -8167,7 +8295,7 @@ static int eval_r(Node*n){
         if(sn<0&&!indirect&&!via_var) call_arity_check(n->s,nargs,(int)n->num);
         /* 返回 struct 的调用走 sret：a0 = 本帧里那块返回缓冲的地址，
          * 实参寄存器窗口整体后移一位；调用完成后 a0 会把缓冲地址带回来。 */
-        int sret = (sn<0) && struct_find(fn_ret_type(n->s))!=NULL;
+        int sret = (sn<0) && struct_find(call_ret_lty(n))!=NULL;   /* 直接调用与签名已知的函数指针调用同一判据 */
         int abase = sret?1:0;
         int nreg  = 8-abase;
         /* "return f(...) 结果直留 a0"这个标记只对本层调用有效。实参里还有嵌套调用时
@@ -9196,6 +9324,7 @@ static void gen_func(Node*f){
     /* sret_slot_walk 无条件走：除调用返回缓冲外，复合字面量
      * (TYPE){...} 的匿名临时缓冲也在此分配（与调用无关）。 */
     int sret_bytes=0; sret_slot_walk(f->fx->fbody,&sret_bytes);
+    untyped_agg_walk(f->fx->fbody,f->fx->rettype,0);   /* 无签名的函数指针调用出现在聚合体语境 → 报错（M2-3a B2） */
     /* 无调用的叶子函数：实参暂存区/跨调用区不存在，sret/compound
      * 缓冲直接从 CSAVE_OFF 起（不必留 ARG 区） */
     CG.SRET_BASE = hascall ? (CG.ARG_OFF + (arg_maxd+1)*argsz) : CG.CSAVE_OFF;
@@ -10622,7 +10751,7 @@ int main(int argc,char**argv){
          * 此前留到解析结束才释放——解析期白占 ~1M tryte。 */
         { for(int i=0;i<nf;i++) free(bufs[i]); free(src); }
         parse_program();
-        if(CX.err_cnt) exit(1);   /* S4：前端出过错——不进代码生成、不留产物 */
+        err_gate();                /* S4：前端出过错——不进代码生成、不留产物 */
         if (!ast_deep_check()) exit(1);   /* 0.1.21：递归遍历前的总闸 */
         /* 此后不再读 token（lex 只在此处调用一次；AST 只借用 token 的字符串
            指针，字符串各自独立分配，不随数组释放）。预处理文本同理。
@@ -10655,7 +10784,11 @@ int main(int argc,char**argv){
     for(int i=0;i<SYM.NFN;i++){
         GROW(CG.FNRETS,CG.CAPFNRET,CG.NFNRET,char*); GROW(CG.FNVARGS,CG.CAPFNVARGS,CG.NFNRET,int);
         GROW(CG.FNEYS,CG.CAPFNEYS,CG.NFNRET,char*);
-        CG.FNRETS[CG.NFNRET]=SYM.FNS[i]->fx->rettype; CG.FNVARGS[CG.NFNRET]=SYM.FNS[i]->fx->variadic; CG.FNEYS[CG.NFNRET]=SYM.FNS[i]->s; CG.NFNRET++;
+        CG.FNRETS[CG.NFNRET]=SYM.FNS[i]->fx->rettype; CG.FNVARGS[CG.NFNRET]=SYM.FNS[i]->fx->variadic; CG.FNEYS[CG.NFNRET]=SYM.FNS[i]->s;
+        { Type **na=(Type**)realloc(CG.FNRET_ADT,sizeof(Type*)*(size_t)CG.CAPFNRET);   /* 与 FNRETS 同步扩容 */
+          if(!na){ fprintf(stderr,"trirv_cc: out of memory（函数返回类型表）\n"); exit(125); }
+          CG.FNRET_ADT=na; }
+        CG.FNRET_ADT[CG.NFNRET]=SYM.FNS[i]->fx->ret_adt; CG.NFNRET++;
     }
     /* TRVO 目标文件导入：FNS/GLOBS/STRSEG 追加（在地址分配之前，
      * 让导入的全局/字符串参与统一布局；函数汇编体在 assemble 前 append）。 */
@@ -10752,6 +10885,7 @@ int main(int argc,char**argv){
                 emitf("JALR zero, 0(ra)");           /* TRVO 单元独编（无导入）时占位 */
             } else {
                 gen_func(SYM.FNS[i]);
+                err_gate();                         /* 代码生成期诊断（聚合体语境 × 无签名函数指针）：不留产物 */
                 goto_check();                        /* C2：未定义标签校验 */
                 /* 函数体 AST 在本分支末尾 ast_release（gen+scan 之后） */
                 /* 链接期未定义引用检测：此刻 findloc 恰好覆盖本函数的
