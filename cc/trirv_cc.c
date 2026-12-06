@@ -1676,8 +1676,10 @@ typedef struct Node Node;
 /* M2-1（ADR-46）：Node 低频字段外移。自举输入上创建的 59,122 个节点里约 86% 是表达式
    （N_VAR 26.7% / N_NUM 10.4% / N_CALL 8.7%…），而声明、函数定义、列表、调用四类负载
    占 42 字中的 22 字——每个节点都背着用不到的字段。负载拆进按需挂载的辅助结构后，
-   主 Node 为 23 字（guest 207 tryte，原 378）。负载按种类在 nnew 里挂载；通用遍历器
-   以负载指针是否为空来判断，不再依赖「calloc 清零、计数为 0」的巧合。 */
+   负载按种类在 nnew 里挂载；通用遍历器
+   以负载指针是否为空来判断，不再依赖「calloc 清零、计数为 0」的巧合。
+   M2-3b N0-b（2026-12-07）：数值槽 num 并入 numw，主 Node 为 22 字（guest 198 tryte）——
+   自举输入上 72,608 个节点，省一个字就是 653,472 tryte。 */
 typedef struct NodePreSlim NodePreSlim;
 /* 瘦身前的 42 字布局：只作下面 _Static_assert 的参照，不实例化 */
 struct NodePreSlim {
@@ -1735,8 +1737,7 @@ typedef struct NodeCallExt {
 } NodeCallExt;
 struct Node {
     NodeKind k;
-    long long num;
-    tri_wide numw;      /* N_NUM 的全精度字面量 */
+    tri_wide numw;      /* 数值槽：N_NUM 的全精度字面量；其余种类借放行号 / 小整数（原 num 并入） */
     char *s;            /* 名称/运算符/成员名 */
     int slen;           /* TK_STR 字节长度 */
     int straddr;
@@ -2642,7 +2643,7 @@ static char *compound_fill_dim(char *ty, Node *init){
 }
 static Node* parse_primary(void){
     if(atk(TK_ERR)){ take(); CX.err_bad=1; return nnew(N_ERR); }   /* S4：词法层已报错的字面量——毒化并丢弃所在语句 */
-    if(atk(TK_NUM)){ Token*tk=take(); Node*n=nnew(N_NUM); n->num=(long long)tk->numw; n->numw=tk->numw; n->s=tk->s; return n; }
+    if(atk(TK_NUM)){ Token*tk=take(); Node*n=nnew(N_NUM); n->numw=tk->numw; n->s=tk->s; return n; }
     if(atk(TK_STR)){
         Token*t=take(); Node*n=nnew(N_STR); n->s=t->s; n->slen=t->slen;
         while(atk(TK_STR)){                        /* 相邻字符串字面量拼接 */
@@ -2780,7 +2781,6 @@ static Node* parse_primary(void){
         int ei = enumc_find(name);
         if (ei >= 0) {
             Node*n = nnew(N_NUM);
-            n->num = (long long)LEX.ENUMC[ei].val;
             n->numw = LEX.ENUMC[ei].val;
             return n;
         }
@@ -2798,7 +2798,7 @@ static Node* parse_primary(void){
         if(accept("(")){
             /* 被调名所在源行借用 num（N_CALL 不用它；Node 每多一个字段，
                自编译多耗 ~1.4MB 堆——已贴着 guest 内存上限，见 ast_release） */
-            Node*n=nnew(N_CALL); n->s=name; n->num=LEX.TOKS[LEX.IPOS-1].line;
+            Node*n=nnew(N_CALL); n->s=name; n->numw=LEX.TOKS[LEX.IPOS-1].line;
             int cap=0;
             if(!at(")")){
                 do { n->cx->args=grow(n->cx->args,&cap,n->cx->nargs,sizeof(Node*));
@@ -2854,7 +2854,7 @@ static Node* parse_postfix(void){
             take();                               /* ( */
             Node*call=nnew(N_CALL);
             call->s=strdup("(*target)");
-            call->num=LEX.TOKS[LEX.IPOS-1].line;   /* 调用所在行（诊断用；N_CALL 不用 num） */
+            call->numw=LEX.TOKS[LEX.IPOS-1].line;   /* 调用所在行（诊断用；N_CALL 的数值槽不放数值，只放行号） */
             call->e=n;
             int cap=0;
             if(!at(")")){
@@ -2869,8 +2869,8 @@ static Node* parse_postfix(void){
             char*mt=take_name(cur()->line);
             Node*x=nnew(N_MEMBER); x->l=n; x->s=mt; x->arrow=arrow; n=x;
         }
-        else if(accept("++")){ Node*x=nnew(N_POSTINC); x->e=n; x->num=1; x->slen=cur()->line; n=x; }
-        else if(accept("--")){ Node*x=nnew(N_POSTINC); x->e=n; x->num=-1; x->slen=cur()->line; n=x; }
+        else if(accept("++")){ Node*x=nnew(N_POSTINC); x->e=n; x->numw=1; x->slen=cur()->line; n=x; }
+        else if(accept("--")){ Node*x=nnew(N_POSTINC); x->e=n; x->numw=-1; x->slen=cur()->line; n=x; }
         else break;
     }
     return n;
@@ -3418,7 +3418,7 @@ static Node* parse_unary(void){
             cx_errorf("L%d: error: invalid application of '_Alignof' to an incomplete type '%s'\n",ln,ib); return nnew(N_ERR);
           } }
         Node*n=nnew(N_NUM);
-        n->num=ty_align_of(ty); n->numw=n->num;
+        n->numw=ty_align_of(ty);
         return n;
     }
     /* sizeof（批次 6.3a：musl `sizeof *f` / `sizeof(struct S)` 面）——
@@ -3465,8 +3465,8 @@ static Node* parse_unary(void){
         Node*x=nnew(N_MEMBER); x->s=im?"im":"re"; x->l=parse_unary();
         return x;
     }
-    if(accept("++")){ int ln=cur()->line; Node*x=nnew(N_PREINC); x->num=1; x->e=parse_unary(); x->slen=ln; return x; }
-    if(accept("--")){ int ln=cur()->line; Node*x=nnew(N_PREINC); x->num=-1; x->e=parse_unary(); x->slen=ln; return x; }
+    if(accept("++")){ int ln=cur()->line; Node*x=nnew(N_PREINC); x->numw=1; x->e=parse_unary(); x->slen=ln; return x; }
+    if(accept("--")){ int ln=cur()->line; Node*x=nnew(N_PREINC); x->numw=-1; x->e=parse_unary(); x->slen=ln; return x; }
     if(accept("-")){ Node*x=nnew(N_UN); x->s="-"; x->e=parse_unary(); return x; }
     if(accept("+")){ return parse_unary(); }
     if(accept("!")){ Node*x=nnew(N_UN); x->s="!"; x->e=parse_unary(); return x; }
@@ -3504,7 +3504,7 @@ static Node* parse_assign(void){
     Node*l=parse_bin(1);
     if(at("=")){
         take(); Node*r=parse_expr_r();
-        Node*x=nnew(N_ASSIGN); x->l=l; x->r=r; x->num=cur()->line; return x;   /* num=行号（左值诊断用） */
+        Node*x=nnew(N_ASSIGN); x->l=l; x->r=r; x->numw=cur()->line; return x;   /* 数值槽放行号（左值诊断用） */
     }
     /* 复合赋值 a+=b -> a = a+b */
     static const char*cs[]={"*=","/=","%=","+=","-=","<<=",">>=","&=","^=","|=",NULL};
@@ -3512,7 +3512,7 @@ static Node* parse_assign(void){
         take(); Node*r=parse_expr_r();
         char op[4]; strncpy(op,cs[i],strlen(cs[i])-1); op[strlen(cs[i])-1]=0;
         Node*bin=nnew(N_BIN); bin->s=strdup(op); bin->l=l; bin->r=r;
-        Node*x=nnew(N_ASSIGN); x->l=l; x->r=bin; x->num=cur()->line; return x;
+        Node*x=nnew(N_ASSIGN); x->l=l; x->r=bin; x->numw=cur()->line; return x;
     }
     return l;
 }
@@ -3578,7 +3578,7 @@ static int desg_of(Node*item){
     return -1;
 }
 static Node* init_zero_node(void){
-    Node*z=nnew(N_NUM); z->num=0; z->numw=0; return z;
+    Node*z=nnew(N_NUM); z->numw=0; return z;
 }
 /* 聚合体解析（含 typedef 别名，与 member_find 同口径） */
 static StructDef* agg_of(const char*ty){
@@ -4155,8 +4155,8 @@ static Node* parse_vla_decl(void){
         take();
         if(at("]")){ fprintf(stderr,"UNSUPPORTED: empty VLA dimension\n"); exit(2); }
         Node*d=parse_expr(); expect("]");
-        if((d->k==N_NUM&&d->num<=0)
-           ||(d->k==N_UN&&d->e&&d->e->k==N_NUM&&d->num<=0)){
+        if((d->k==N_NUM&&d->numw<=0)
+           ||(d->k==N_UN&&d->e&&d->e->k==N_NUM&&d->numw<=0)){
             fprintf(stderr,"UNSUPPORTED: VLA dimension must be positive\n"); exit(2);
         }
         dims=realloc(dims,sizeof(Node*)*(size_t)(nd+1)); dims[nd++]=d;
@@ -4313,7 +4313,7 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
                     cx_errorf("L%d: error: case label is not an integer constant expression\n",cln);
                 expect(":");
                 Node*c=nnew(N_CASE);
-                c->num=(long long)cv; c->numw=cv;      /* 45-trit 全精度，勿经 int 截断 */
+                c->numw=cv;      /* 45-trit 全精度，勿经 int 截断 */
                 n->lx->items=grow(n->lx->items,&scap,n->lx->nitems,sizeof(Node*));
                 n->lx->items[n->lx->nitems++]=c;
             } else if(accept("default")){
@@ -4440,7 +4440,7 @@ static void fsem_init(Node *init, const char *ty, int line){
 static int fsem_call(Node *n, int line){
     const char *rt;
     int i;
-    if(n->num>0) line=(int)n->num;
+    if(n->numw>0) line=(int)n->numw;
     if(n->e||fsem_via_fnptr(n->s)){      /* 经函数指针：签名不在类型系统里 */
         (void)fsem(n->e,line);
         for(i=0;i<n->cx->nargs;i++)
@@ -4457,7 +4457,7 @@ static int fsem_call(Node *n, int line){
     return rt?tystr_is_float(rt):0;
 }
 /* 表达式的浮点性：1 = 浮点值，0 = 非浮点，-1 = P5 复数分量（豁免）。line 是所在语句的首行；
- * 赋值与调用自带源行（n->num）、自增自带 n->slen，诊断尽量指向准确的那一行。 */
+ * 赋值与调用自带源行（n->numw）、自增自带 n->slen，诊断尽量指向准确的那一行。 */
 static int fsem(Node *n, int line){
     Type *lt,*rt; int f,g,k; const char *pt;
     if(!n) return 0;
@@ -4491,7 +4491,7 @@ static int fsem(Node *n, int line){
                      pt, expr_type_adt(f>0?n->l:n->r));
         return 0;
     case N_ASSIGN:
-        if(n->num>0) line=(int)n->num;
+        if(n->numw>0) line=(int)n->numw;
         if(n->r&&n->r->k==N_BIN&&n->r->l==n->l){    /* 复合赋值 a op= b：解析成 a = a op b，左操作数共用同一节点 */
             f=fsem(n->l,line); g=fsem(n->r->r,line);
             if(f>0||g>0){
@@ -4508,7 +4508,7 @@ static int fsem(Node *n, int line){
         return f<0?g:f;
     case N_PREINC: case N_POSTINC:
         if(n->slen>0) line=n->slen;
-        if(fsem(n->e,line)>0) float_on(line,"arithmetic",n->num>0?"++":"--",expr_type_adt(n->e));
+        if(fsem(n->e,line)>0) float_on(line,"arithmetic",n->numw>0?"++":"--",expr_type_adt(n->e));
         return 0;
     case N_IF:                                             /* 表达式位置的三目 */
         if(fsem(n->cond,line)>0) float_on(line,"truth","?:",expr_type_adt(n->cond));
@@ -6972,7 +6972,7 @@ static int call_untyped_fnptr(Node *n){
 /* 源表达式的值是不是「无签名的函数指针调用」（三目的的某一臂是也算）；是则带出调用所在行 */
 static int agg_src_is_untyped_call(Node *e, int *line){
     if(!e) return 0;
-    if(e->k==N_CALL){ if(call_untyped_fnptr(e)){ if(line) *line=(int)e->num; return 1; } return 0; }
+    if(e->k==N_CALL){ if(call_untyped_fnptr(e)){ if(line) *line=(int)e->numw; return 1; } return 0; }
     if(e->k==N_IF) return agg_src_is_untyped_call(e->then,line)||agg_src_is_untyped_call(e->els,line);
     return 0;
 }
@@ -7038,7 +7038,7 @@ static void untyped_agg_walk(Node *n, const char *fnret, int line){
     case N_CALL:
         if(!call_untyped_fnptr(n))
             for(i=0;i<n->cx->nargs;i++){
-                cl=(int)n->num;
+                cl=(int)n->numw;
                 if(agg_src_is_untyped_call(n->cx->args[i],&cl)&&fn_param_type_now(n->s,i)
                    &&agg_of(fn_param_type_now(n->s,i))) untyped_agg_error(cl);
             }
@@ -7194,15 +7194,15 @@ static void mul_const_into(int dst,int src,long long c){
     while(k<c){    emitf("ADD %s, %s, %s",regname(dst),regname(dst),regname(src)); k++; }
 }
 /* 字面量是否真的落在 long long 内（num 是截断值，用 numw 校验） */
-static int num_fits_ll(Node*n){ return n->numw==(tri_wide)n->num; }
+static int num_fits_ll(Node*n){ return n->numw==(tri_wide)(long long)n->numw; }
 /* 字面量整数取值（用于移位量这类必须是编译期常量的位置）。
  * 顺带折叠一元负号：`-1` 在 AST 里是 N_UN('-', N_NUM)，不折叠就当成变量移位量，
  * 于是 `x << -1` 会静默走运行时路径（按 0 次处理），把 UB 藏起来。 */
 static int node_const_int(Node*n,long long*out){
     if(!n) return 0;
-    if(n->k==N_NUM&&num_fits_ll(n)){ *out=n->num; return 1; }
+    if(n->k==N_NUM&&num_fits_ll(n)){ *out=(long long)n->numw; return 1; }
     if(n->k==N_UN&&n->s&&!strcmp(n->s,"-")&&n->e&&n->e->k==N_NUM&&num_fits_ll(n->e)){
-        *out=-n->e->num; return 1;
+        *out=-(long long)n->e->numw; return 1;
     }
     return 0;
 }
@@ -7987,7 +7987,7 @@ static int eval_r(Node*n){
         if(!strcmp(op,"*")&&(n->l->k==N_NUM||n->r->k==N_NUM)){
             Node*nm=n->r->k==N_NUM?n->r:n->l;
             Node*vr=n->r->k==N_NUM?n->l:n->r;
-            long long c=nm->num;
+            long long c=(long long)nm->numw;
             if(num_fits_ll(nm)&&c!=0&&c!=1&&c!=-1&&vr->k!=N_NUM&&mul_chain_cost(c)<=12){
                 int a=eval(vr);
                 int d=tacq();                          /* 必须与 a 分开：a 的原值还要用 */
@@ -8134,7 +8134,7 @@ static int eval_r(Node*n){
     }
     case N_ASSIGN: {
         Node*lv=n->l;
-        require_lvalue(lv,(int)n->num);
+        require_lvalue(lv,(int)n->numw);
         Type *lvty=expr_type_adt(lv);
         /* 复合赋值 × 非平凡左值：地址只求一次（C 法：E1 仅求值一次）。
          * 复合赋值在解析期展开成 N_ASSIGN{l=lv, s=op, r=Bin(op, lv, r)}——r 与 l
@@ -8194,13 +8194,13 @@ static int eval_r(Node*n){
                 /* x = x ± 小常量 -> 一条 ADDI */
                 if(rhs->k==N_BIN&&rhs->l&&rhs->l->k==N_VAR&&!strcmp(rhs->l->s,lv->s)&&
                    rhs->r&&rhs->r->k==N_NUM&&num_fits_ll(rhs->r)&&(!strcmp(rhs->s,"+")||!strcmp(rhs->s,"-"))){
-                    long long c=rhs->r->num; if(!strcmp(rhs->s,"-")) c=-c;
+                    long long c=(long long)rhs->r->numw; if(!strcmp(rhs->s,"-")) c=-c;
                     if(c>=-1093&&c<=1093){ emitf("ADDI %s, %s, %lld",R,R,c); return tg->reg; }
                 }
                 /* x = x * 小常量：加法链比 MUL 快一个数量级 */
                 if(rhs->k==N_BIN&&!strcmp(rhs->s,"*")&&rhs->l&&rhs->l->k==N_VAR&&
                    !strcmp(rhs->l->s,lv->s)&&rhs->r&&rhs->r->k==N_NUM){
-                    long long c=rhs->r->num;
+                    long long c=(long long)rhs->r->numw;
                     if(num_fits_ll(rhs->r)&&c!=0&&c!=1&&c!=-1&&mul_chain_cost(c)<=12){
                         int t=tacq();
                         mul_const_into(t,tg->reg,c<0?-c:c);
@@ -8272,7 +8272,7 @@ static int eval_r(Node*n){
         /* 后缀：表达式值为【旧值】，副作用是 +d 写回。
          * 0.1.20：指针 ++/-- 必须按 pointee 大小缩放（p++ 曾直接 +1，
          * 指针到 typedef struct 的表遍历每次只走 1 tryte → find_inst 全 miss）。 */
-        Node*lv=n->e; int d=(int)n->num;
+        Node*lv=n->e; int d=(int)n->numw;
         require_lvalue(lv,n->slen);
         int oldv;
         if(lv->k==N_VAR){
@@ -8328,7 +8328,7 @@ static int eval_r(Node*n){
         return oldv;
     }
     case N_PREINC: {
-        Node*lv=n->e; int d=(int)n->num;
+        Node*lv=n->e; int d=(int)n->numw;
         require_lvalue(lv,n->slen);
         if(lv->k==N_VAR){
             LocVar*l=findloc(lv->s);
@@ -8426,7 +8426,7 @@ static int eval_r(Node*n){
             int k; for(k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,n->s)) break;
             via_var = (k==SYM.NFN) && (findloc(n->s)!=NULL || global_find(n->s)!=NULL);
         }
-        if(sn<0&&!indirect&&!via_var) call_arity_check(n->s,nargs,(int)n->num);
+        if(sn<0&&!indirect&&!via_var) call_arity_check(n->s,nargs,(int)n->numw);
         /* 返回 struct 的调用走 sret：a0 = 本帧里那块返回缓冲的地址，
          * 实参寄存器窗口整体后移一位；调用完成后 a0 会把缓冲地址带回来。 */
         int sret = (sn<0) && struct_find(call_ret_lty(n))!=NULL;   /* 直接调用与签名已知的函数指针调用同一判据 */
