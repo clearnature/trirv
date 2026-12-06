@@ -3480,6 +3480,8 @@ static Node* parse_decl(void){
             n->dx->dnames[n->dx->ndecls]=fname; n->dx->dtypes[n->dx->ndecls]=strdup("int*");
             n->dx->dtypes_adt[n->dx->ndecls]=type_from_string(CX.types,"int*",struct_type_cb);
             n->dx->dinit [n->dx->ndecls]=finit; n->dx->ndecls++;
+            ptype_push(fname,"int*");          /* 解析期可见（与普通局部同口径）——此前这条提前返回的路径不登记，
+                                                  解析期按名字查不到它，经它调用的点认不出是函数指针（ADR-48 止血） */
             if(dalign){                      /* fn-ptr 局部同样不得静默忽略 _Alignas */
                 (void)align_effective(fname,dalign,9,cur()->line);
                 if(is_static){ alnd_add(n,n->dx->ndecls-1,dalign); algn_add(fname); }
@@ -4090,6 +4092,100 @@ static void fsem_stmt(Node *n, int line){
     default: break;
     }
 }
+/* ===================== 经函数指针按值返回聚合体·止血（ADR-48，2026-12-06）=====================
+ * 函数指针的签名不进类型系统（一律 int*），调用点不知道被调返回什么，返回缓冲区（sret）无从建立：
+ * 值语境要聚合体时，此前把 a0 当标量静默取回——`struct V (*f)(int) = mk; struct V v = f(2);`
+ * 应得 9、实得 3，零诊断（直接调用 `mk(2)` 正确）。局部 / 形参 / 结构体成员 / 全局 / typedef
+ * 五种函数指针形态、初始化 / 赋值 / return / 做实参 / 成员访问几种语境都中
+ * （tests/trirv_cc_fnptr_agg_ret.py）。时机与浮点拦截相同：每条语句解析完的那一刻（块内局部
+ * 变量仍在解析期可见性表里）按「目标是聚合体、源是经函数指针的调用」识别，cx_errorf 报错；
+ * 出过错的编译不进代码生成（main 的 S4 闸门）。根治 = M2-3a 的递归下降声明符文法让函数指针
+ * 携带完整签名，届时在间接调用点建立返回缓冲区、负例转正例，本段整体撤除。
+ * 查不到的两处（如实登记）：被调函数没见过原型、定义在后面时的「做实参」语境；花括号省略的
+ * 初始化表里、某个被省略花括号的聚合体成员之后的项。 */
+static int call_via_fnptr(Node *n){
+    if(!n||n->k!=N_CALL) return 0;
+    if(n->e) return 1;                       /* (*fp)(…) / o.f(…) / ((T)fp)(…) */
+    return fsem_via_fnptr(n->s)!=0;          /* 裸名字：局部 / 形参 / 全局的函数指针变量被调 */
+}
+/* 源表达式的值是不是经函数指针的调用（三目的的某一臂是也算） */
+static int agg_src_is_fnptr_call(Node *e){
+    if(!e) return 0;
+    if(e->k==N_CALL) return call_via_fnptr(e);
+    if(e->k==N_IF) return agg_src_is_fnptr_call(e->then)||agg_src_is_fnptr_call(e->els);
+    return 0;
+}
+static void fnptr_agg_error(int line){
+    cx_errorf("L%d: error: unsupported: struct/union returned by value through a function pointer"
+              "——暂不支持经函数指针按值返回聚合体（函数指针的签名不在类型系统里，无法建立返回缓冲区；"
+              "M2-3a 根治）\n",line);
+}
+static int expr_is_agg_value(Node *e){
+    Type *t=e?expr_type_adt(e):NULL;
+    TypeKind k=t?type_kind(t):TY_VOID;
+    return k==TY_STRUCT||k==TY_UNION||k==TY_ARRAY;
+}
+/* 初始化式里值语境要聚合体的位置：单个表达式对聚合体目标；初始化表 → 数组的每个元素、结构体
+ * 的逐成员对位（成员自己带花括号就递归进去）。花括号省略时，聚合体成员位置上的表达式按 C 语义
+ * 既可能整体初始化该成员、也可能只填它第一个标量成员——函数指针的返回类型未知，分不出来，一律
+ * 报错（写成显式花括号即可）；遇到省略花括号填标量成员就不再往后对位。 */
+static void fnptr_agg_init(Node *init, const char *ty, int line){
+    StructDef *sd; int i, n;
+    if(!init) return;
+    if(init->k!=N_INITLIST){
+        if(agg_of(ty)&&agg_src_is_fnptr_call(init)) fnptr_agg_error(line);
+        return;
+    }
+    n=init->lx->nitems;
+    if(is_array(ty)){
+        char *el=array_elem(ty);
+        for(i=0;i<n;i++) fnptr_agg_init(init->lx->items[i],el,line);
+        free(el);
+        return;
+    }
+    sd=agg_of(ty);
+    if(!sd) return;                           /* 标量的 {x}：里面没有聚合体目标 */
+    for(i=0;i<sd->nm&&i<n;i++){
+        Node *it=init->lx->items[i];
+        if(it->k==N_INITLIST){ fnptr_agg_init(it,sd->m[i].ty,line); continue; }
+        if(agg_of(sd->m[i].ty)||is_array(sd->m[i].ty)){
+            if(agg_src_is_fnptr_call(it)) fnptr_agg_error(line);
+            if(!expr_is_agg_value(it)) return;
+        }
+    }
+}
+static void fnptr_agg_walk(Node *n, int line){
+    Type *lt; TypeKind lk; int i;
+    if(!n||n->k==N_BLOCK||n->k==N_INITLIST) return;
+    switch(n->k){
+    case N_DECL:
+        for(i=0;i<n->dx->ndecls;i++) fnptr_agg_init(n->dx->dinit[i],n->dx->dtypes[i],line);
+        break;
+    case N_RETURN:
+        if(SYM.CUR_FN_RET&&agg_of(SYM.CUR_FN_RET)&&agg_src_is_fnptr_call(n->expr)) fnptr_agg_error(line);
+        break;
+    case N_ASSIGN:
+        lt=expr_type_adt(n->l); lk=lt?type_kind(lt):TY_VOID;
+        if((lk==TY_STRUCT||lk==TY_UNION)&&agg_src_is_fnptr_call(n->r)) fnptr_agg_error(line);
+        break;
+    case N_CALL:
+        if(!call_via_fnptr(n))
+            for(i=0;i<n->cx->nargs;i++)
+                if(agg_src_is_fnptr_call(n->cx->args[i])&&fn_param_type_now(n->s,i)
+                   &&agg_of(fn_param_type_now(n->s,i))) fnptr_agg_error(line);
+        break;
+    case N_MEMBER: case N_INDEX:
+        if(agg_src_is_fnptr_call(n->l)) fnptr_agg_error(line);
+        break;
+    default: break;
+    }
+    /* 子节点 + 不是独立块的子语句（if / 循环体）；独立块由它自己的语句循环逐条查 */
+    fnptr_agg_walk(n->l,line); fnptr_agg_walk(n->r,line); fnptr_agg_walk(n->e,line);
+    fnptr_agg_walk(n->cond,line); fnptr_agg_walk(n->then,line); fnptr_agg_walk(n->els,line);
+    fnptr_agg_walk(n->init,line); fnptr_agg_walk(n->step,line);
+    fnptr_agg_walk(n->expr,line); fnptr_agg_walk(n->stmt,line);
+    if(n->cx) for(i=0;i<n->cx->nargs;i++) fnptr_agg_walk(n->cx->args[i],line);
+}
 /* S4：语句级恢复。本条语句期间出过错（含词法层已报错、这里才被毒化的）→ 丢弃本条（毒化节点的唯一
  * 出口）；没在 ; 或本条自己的 } 上自然收尾、或一个记号都没吃，才同步到本条的 ; 或 }——花括号从语句
  * 起点数配平（`int v[3] = {[9] = 1};` 的初始化列表括号在此之前已吃掉，从出错处起数会把它当成块尾）。
@@ -4121,6 +4217,9 @@ static Node* parse_block(void){
         int e0=CX.err_cnt;
         n->lx->items=grow(n->lx->items,&cap,n->lx->nitems,sizeof(Node*));
         n->lx->items[n->lx->nitems++]=parse_stmt_rc();
+        /* ADR-48 止血：经函数指针按值返回聚合体。报错后 err_bad 还原——语句已解析完，由 main 的
+           「前端出过错即退出」作废整次编译；留着会让下一条语句的真错误被当级联吞掉。 */
+        if(CX.err_cnt==e0){ int b0=CX.err_bad; fnptr_agg_walk(n->lx->items[n->lx->nitems-1],ln); CX.err_bad=b0; }
         if(LEX.FLOAT_SEEN&&CX.err_cnt==e0) fsem_stmt(n->lx->items[n->lx->nitems-1],ln);   /* TRV-TEMP-FLOAT-GUARD：语句解析完即查；出过错的语句已丢弃，不走查 */
     }
     ptype_pop(ptd); tag_pop(ptd); ltypedef_pop(ptd); SYM.PTYPE_DEPTH=ptd-1;
