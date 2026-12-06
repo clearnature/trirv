@@ -209,7 +209,7 @@ SUITES = [
     ("trirv_tcc_abi_fuzz.py",     "tri-tcc ABI 差分模糊 64 例", True, None),
     ("trirv_tcc_hermetic.py",     "L1′ 产物 hermetic 双构建",   False, None),
     ("trirv_tcc_multi_tu.py",     "tri-tcc TRVOBJ 多 TU 链接 21 项", False, None),
-    ("trirv_c99_corpus.py",       "c-testsuite 外部语料 196+24 分类", True, None),
+    ("trirv_c99_corpus.py",       "c-testsuite 外部语料（third_party 子模块）196+24 分类；缺语料 FAIL", True, None),
     ("trirv_guest_float_const.py", "guest TF45 大常量回归",      True, None),
     ("trirv_mini_selfhost.py",    "Mini-Selfhost 多TU/浮点 43s",  True, None),
     ("trirv_tcc_cpp_fuzz.py",     "tcc C++ 语料变异模糊 40 例", True, None),

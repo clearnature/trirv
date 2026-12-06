@@ -2,9 +2,11 @@
 """c-testsuite single-exec 外部 C 语料 runner（tri-tcc + C VM）。
 
 用法：
-  python3 tools/c99_corpus.py [--corpus tmp/c-testsuite] [--strict]
+  python3 tools/c99_corpus.py [--corpus third_party/c-testsuite] [--strict]
 
-默认语料目录不入库（tmp/ 忽略）；本脚本只读取 .c/.tags/.expected。
+默认语料目录是 gitlink 子模块 third_party/c-testsuite（上游 github.com/c-testsuite/c-testsuite
+@ 5c72756，2026-12-06 入库，ADR-48）；缺失时先 git submodule update --init third_party/c-testsuite。
+本脚本只读取 .c/.tags/.expected。
 先跑 portable/no-libc 子集（瘦运行库），再跑 needs-libc/needs-cpp
 子集（完整 guest 运行库）。--strict 时任一非预期失败 exit 1；默认只
 打印分类报告，便于把失败归入目标模型/缺失库。
@@ -50,12 +52,12 @@ def run_one(src, libs, outdir, steps):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--corpus", default=os.path.join(ROOT, "tmp/c-testsuite"))
+    ap.add_argument("--corpus", default=os.path.join(ROOT, "third_party/c-testsuite"))
     ap.add_argument("--strict", action="store_true")
     args = ap.parse_args()
     files = sorted(glob.glob(os.path.join(args.corpus, "tests/single-exec/*.c")))
     if not files:
-        print("corpus not found: " + args.corpus)
+        print("corpus not found: %s（git submodule update --init third_party/c-testsuite）" % args.corpus)
         return 2
     outdir = os.path.join(ROOT, "tmp/c99_corpus_out")
     os.makedirs(outdir, exist_ok=True)
