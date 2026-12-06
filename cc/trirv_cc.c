@@ -2053,13 +2053,11 @@ static void array_dim_text(char*out,size_t cap){
         int dln=t->line;
         Node*de=parse_expr(); tri_wide dv=0;
         if(!const_eval(de,&dv)){
-            fprintf(stderr,"L%d: array size must be a constant expression\n",dln);
-            exit(1);
+            cx_errorf("L%d: array size must be a constant expression\n",dln); strcpy(out,"1"); return;
         }
         if(dv<=0||dv>TRI_MAX_OBJ_BYTES){
             char vs[64]; tri_wide_dec(dv,vs,sizeof(vs));
-            fprintf(stderr,"L%d: array size %s outside [1, %d]\n",dln,vs,TRI_MAX_OBJ_BYTES);
-            exit(1);
+            cx_errorf("L%d: array size %s outside [1, %d]\n",dln,vs,TRI_MAX_OBJ_BYTES); strcpy(out,"1"); return;
         }
         tri_wide_dec(dv,out,cap);
         return;
@@ -2068,9 +2066,8 @@ static void array_dim_text(char*out,size_t cap){
     tri_wide v=t->numw;
     if(v<=0 || v>TRI_MAX_OBJ_BYTES){
         char vs[64]; tri_wide_dec(v,vs,sizeof(vs));
-        fprintf(stderr,"L%d: array size %s outside [1, %d]\n",
-                t->line,vs,TRI_MAX_OBJ_BYTES);
-        exit(1);
+        cx_errorf("L%d: array size %s outside [1, %d]\n",
+                t->line,vs,TRI_MAX_OBJ_BYTES); strcpy(out,"1"); return;
     }
     tri_wide_dec(v,out,cap);
 }
@@ -2104,14 +2101,14 @@ static void skip_attr(void){
             else if(cur()->s){
                 const char*w=cur()->s;
                 if(!strcmp(w,"packed")){
-                    fprintf(stderr,"L%d: fatal error: [[packed]] is not supported on TriRV"
-                            " (struct members are 9-tryte slots)\n",aln); exit(1);
+                    cx_errorf("L%d: fatal error: [[packed]] is not supported on TriRV"
+                            " (struct members are 9-tryte slots)\n",aln);
                 }
                 if(!strcmp(w,"aligned")){
-                    fprintf(stderr,"L%d: error: [[aligned]] is not supported; use _Alignas(N)\n",aln); exit(1);
+                    cx_errorf("L%d: error: [[aligned]] is not supported; use _Alignas(N)\n",aln);
                 }
                 if(!strcmp(w,"vector_size")){
-                    fprintf(stderr,"L%d: error: [[gnu::vector_size]] is not supported on TriRV\n",aln); exit(1);
+                    cx_errorf("L%d: error: [[gnu::vector_size]] is not supported on TriRV\n",aln);
                 }
             }
             take();
@@ -2124,9 +2121,8 @@ static void skip_attr(void){
                                    ||!strcmp(cur()->s,"__packed__"))){
                     /* TriRV 结构体成员一律占 9-tryte 槽，做不了紧排；静默忽略会把
                      * 偏移错位带到运行期——诚实拒绝（2026-12-04）。 */
-                    fprintf(stderr,"L%d: fatal error: __attribute__((packed)) is not supported"
+                    cx_errorf("L%d: fatal error: __attribute__((packed)) is not supported"
                             " on TriRV (struct members are 9-tryte slots)\n",cur()->line);
-                    exit(1);
                 }
                 if(atk(TK_EOF)) break; take(); }while(d>0); }
     }
@@ -2205,9 +2201,8 @@ static int tag_new(const char*name,int kind){
 }
 static void tag_check_kind(int i,int kind,int line){
     if(SYM.TAGS[i].kind!=kind){
-        fprintf(stderr,"L%d: error: use of tag '%s' with tag type that does not match previous declaration"
+        cx_errorf("L%d: error: use of tag '%s' with tag type that does not match previous declaration"
                 " (previously declared as %s)\n",line,SYM.TAGS[i].name,tag_kind_str(SYM.TAGS[i].kind));
-        exit(1);
     }
 }
 /* 定义体开始（defining=1）或独立的 `struct S;` 声明（defining=0）：当前作用域已有同名标签
@@ -2218,8 +2213,7 @@ static int tag_declare(const char*name,int kind,int line,int defining){
     if(t>=0){
         tag_check_kind(t,kind,line);
         if(defining&&SYM.TAGS[t].defined){
-            fprintf(stderr,"L%d: error: redefinition of '%s %s'\n",line,tag_kind_str(kind),name);
-            exit(1);
+            cx_errorf("L%d: error: redefinition of '%s %s'\n",line,tag_kind_str(kind),name);
         }
         return t;
     }
@@ -2267,9 +2261,8 @@ static void enum_body(void){
         if(accept("=")){
             Node*ee=parse_assign();
             if(!const_eval(ee,&em_val)){
-                fprintf(stderr,"L%d: enumerator value for '%s' must be an integer constant expression\n",
+                cx_errorf("L%d: enumerator value for '%s' must be an integer constant expression\n",
                         eln,em_name);
-                exit(1);
             }
         }
         if(LEX.NUM_ENUMC>=256){
@@ -2301,9 +2294,8 @@ static char* parse_type(void){
         if(at("_Atomic")){
             /* C11 原子类型：VM 单线程、无内存序模型——全语义是路线 B 的非目标（蓝图「C23 完整口径」）。
              * 此前落到表达式路径报 "expect ';' got …"，位置错、不说原因。 */
-            fprintf(stderr,"L%d: error: '_Atomic' is not supported by trirv_cc (single-threaded VM; no memory model)\n",
-                    cur()->line);
-            exit(1);
+            cx_errorf("L%d: error: '_Atomic' is not supported by trirv_cc (single-threaded VM; no memory model)\n",
+                    cur()->line); take(); continue;
         }
         if(accept("constexpr")){ SYM.LAST_TYPE_CONSTEXPR=1; continue; }   /* C23 */
         if(accept("_Alignas")){ SYM.LAST_TYPE_ALIGN=alignas_arg(); continue; }   /* 说明符首位 */
@@ -2316,7 +2308,7 @@ static char* parse_type(void){
         }
         break;
     }
-    if(!(atk(TK_KW)||atk(TK_ID))){ fprintf(stderr,"L%d: parse_type: bad token '%s'\n",cur()->line,cur()->s); exit(1); }
+    if(!(atk(TK_KW)||atk(TK_ID))){ cx_errorf("L%d: parse_type: bad token '%s'\n",cur()->line,cur()->s); return strdup(""); }
     while(accept_qual()){ }               /* 限定符：const 丢弃；volatile 记入 quals */
     while(accept("extern")){ }              /* 存储类说明符：纯引用语义（2026-11-22 A3）——
                                                不分配存储，绑定到定义单元的符号 */
@@ -2345,16 +2337,15 @@ static char* parse_type(void){
             /* _Alignas 的对齐不在本编译器的类型串里：typeof(_Alignas 对象) 若静默取
                基础类型，_Alignof(typeof(x)) / 按它声明的对象都会丢对齐——诚实拒绝。 */
             if(e && e->k==N_VAR && !typeof_align_ok(e->s)){
-                fprintf(stderr,"L%d: error: typeof applied to an object declared _Alignas"
+                cx_errorf("L%d: error: typeof applied to an object declared _Alignas"
                         " ('%s') is not yet supported (alignment is not carried in the type)\n",
                         ln,e->s?e->s:"?");
-                exit(1);
             }
             Type*t=expr_type_adt(e);
-            if(!t){ fprintf(stderr,"L%d: typeof: cannot determine expression type\n",ln); exit(1); }
+            if(!t){ cx_errorf("L%d: typeof: cannot determine expression type\n",ln); t=type_basic(CX.types,TY_INT); }
             if(unqual) t=type_basic(CX.types,type_kind(t));   /* 去限定：回到基本形态（保留 kind）*/
             ty=type_to_string(t);
-            if(!ty){ fprintf(stderr,"L%d: typeof: unsupported expression type\n",ln); exit(1); }
+            if(!ty){ cx_errorf("L%d: typeof: unsupported expression type\n",ln); ty=strdup("int"); }
         }
         expect(")");
         SYM.LAST_TYPE_VOLATILE=0;                  /* typeof 取源类型的限定；本实现不追踪 const */
@@ -3396,7 +3387,7 @@ static Node* parse_decl(void){
             return nnew(N_BLOCK);
         }
         if(!strcmp(real,"auto")){
-            fprintf(stderr,"L%d: error: 'auto' cannot be used in a typedef\n",cur()->line); exit(1);
+            cx_errorf("L%d: error: 'auto' cannot be used in a typedef\n",cur()->line); return nnew(N_BLOCK);
         }
         { char*nm=take_name(cur()->line);
           while(at("[")&&LEX.TOKS[LEX.IPOS+1].s&&!strcmp(LEX.TOKS[LEX.IPOS+1].s,"[")) skip_attr();   /* [[attr]] */
@@ -3412,6 +3403,7 @@ static Node* parse_decl(void){
         return nnew(N_BLOCK);
     }
     char*ty=parse_type();
+    if(!*ty){ while(!at(";")&&!atk(TK_EOF)) LEX.IPOS++; return nnew(N_BLOCK); }   /* S4：类型串为空 = 此处已报错 */
     if(at(";")&&SYM.LAST_TYPE_TAGGED&&strchr(ty,'*')==NULL&&strchr(ty,'[')==NULL){
         /* 块内纯类型声明（无声明符）：struct S; / struct S { … }; / union U { … }; /
          * enum E { … };——只声明标签（与枚举常量），不产生语句。此前被当成缺声明符报错
@@ -3480,10 +3472,9 @@ static Node* parse_decl(void){
                 (void)align_effective(fname,dalign,9,cur()->line);
                 if(is_static){ alnd_add(n,n->dx->ndecls-1,dalign); algn_add(fname); }
                 else {
-                    fprintf(stderr,"L%d: error: _Alignas(%d) on non-static local '%s' is not yet supported"
+                    cx_errorf("L%d: error: _Alignas(%d) on non-static local '%s' is not yet supported"
                             " (stack realignment; use a static or file-scope object)\n",
                             cur()->line,dalign,fname);
-                    exit(1);
                 }
             }
             return n;
@@ -3505,8 +3496,8 @@ static Node* parse_decl(void){
             take(); char cnt[32]=""; 
             if(!at("]")) array_dim_text(cnt,sizeof(cnt)); else had_empty=1;  /* [] 空维度 */
             expect("]");
-            if(!strcmp(cnt,"0")){ if(!had_empty){ fprintf(stderr,  /* 0.1.1c F8e */
-                "zero-size array\n"); exit(1); } }
+            if(!strcmp(cnt,"0")){ if(!had_empty){ cx_errorf(  /* 0.1.1c F8e */
+                "zero-size array\n"); } }
             char buf[256]; snprintf(buf,sizeof(buf),"%s[%s]",dty,cnt);
             dty=strdup(buf);                 /* 按实际长度分配（此前 malloc(256)） */
         }
@@ -3514,8 +3505,7 @@ static Node* parse_decl(void){
         { char ib[256];                                 /* 对象类型必须完整（C11 6.7p7） */
           const char*ibad=incomplete_agg(dty,ib,sizeof(ib));
           if(ibad){
-            fprintf(stderr,"L%d: error: variable '%s' has incomplete type '%s'\n",cur()->line,name?name:"?",ibad);
-            exit(1);
+            cx_errorf("L%d: error: variable '%s' has incomplete type '%s'\n",cur()->line,name?name:"?",ibad);
           } }
         Node*init=NULL;
         if(accept("=")){ SYM.INIT_TY=dty; init=parse_initval(); SYM.INIT_TY=NULL; }
@@ -3524,31 +3514,31 @@ static Node* parse_decl(void){
              * 每个声明符各自推导：`auto a = 1, b = &a;`。 */
             int aln=cur()->line;
             if(!init){
-                fprintf(stderr,"L%d: error: 'auto' requires an initializer\n",aln); exit(1);
+                cx_errorf("L%d: error: 'auto' requires an initializer\n",aln); break;
             }
             if(init->k==N_INITLIST){
-                fprintf(stderr,"L%d: error: cannot deduce 'auto' from a braced initializer list\n",aln); exit(1);
+                cx_errorf("L%d: error: cannot deduce 'auto' from a braced initializer list\n",aln);
             }
             Type*it=expr_type_adt(init);
             if(!it){
-                fprintf(stderr,"L%d: error: cannot deduce the type of initializer for 'auto' '%s'\n",
-                        aln,name?name:"?"); exit(1);
+                cx_errorf("L%d: error: cannot deduce the type of initializer for 'auto' '%s'\n",
+                        aln,name?name:"?"); it=type_basic(CX.types,TY_INT);
             }
             if(type_kind(it)==TY_ARRAY) it=type_ptr(CX.types,type_base(it),0);   /* 数组→指针 */
             else if(type_kind(it)==TY_FUNC) it=type_ptr(CX.types,it,0);          /* 函数→指针 */
             if(type_kind(it)==TY_ARRAY||type_kind(it)==TY_FUNC){
-                fprintf(stderr,"L%d: error: 'auto' '%s' deduced as %s type, which is not allowed\n",
-                        aln,name?name:"?",type_kind(it)==TY_ARRAY?"array":"function"); exit(1);
+                cx_errorf("L%d: error: 'auto' '%s' deduced as %s type, which is not allowed\n",
+                        aln,name?name:"?",type_kind(it)==TY_ARRAY?"array":"function");
             }
             { Type*ut=type_kind(it)<TY_PTR?type_basic(CX.types,type_kind(it)):it;   /* 基本类型去顶层限定 */
               char*ds=type_to_string(ut);
               if(!ds){
-                  fprintf(stderr,"L%d: error: unsupported deduced type for 'auto' '%s'\n",aln,name?name:"?"); exit(1);
+                  cx_errorf("L%d: error: unsupported deduced type for 'auto' '%s'\n",aln,name?name:"?"); ds=(char*)"int";
               }
               dty=strdup(ds); }
             if(auto_first&&strcmp(auto_first,dty)){
-                fprintf(stderr,"L%d: error: 'auto' deduced as '%s' in one declarator and as '%s' in another\n",
-                        aln,auto_first,dty); exit(1);
+                cx_errorf("L%d: error: 'auto' deduced as '%s' in one declarator and as '%s' in another\n",
+                        aln,auto_first,dty);
             }
             if(!auto_first) auto_first=dty;
         }
@@ -3556,19 +3546,19 @@ static Node* parse_decl(void){
             /* C23 constexpr 对象：初始化式必须是整型/地址常量表达式（浮点常量本编译器不支持） */
             int cln=cur()->line;
             if(!init){
-                fprintf(stderr,"L%d: error: constexpr variable '%s' requires an initializer\n",
-                        cln,name?name:"?"); exit(1);
+                cx_errorf("L%d: error: constexpr variable '%s' requires an initializer\n",
+                        cln,name?name:"?"); break;
             }
             if(init->k!=N_STR&&init->k!=N_INITLIST){
                 tri_wide cv=0;
                 if(!const_eval(init,&cv)&&!(init->k==N_UN&&!strcmp(init->s,"&"))){
-                    fprintf(stderr,"L%d: error: constexpr variable '%s' must be initialized by a"
-                            " constant expression\n",cln,name?name:"?"); exit(1);
+                    cx_errorf("L%d: error: constexpr variable '%s' must be initialized by a"
+                            " constant expression\n",cln,name?name:"?");
                 }
                 if(init->k!=N_UN) cexpr_add(name,cv,SYM.PTYPE_DEPTH);   /* 地址常量不进值表 */
             } else if(init->k==N_INITLIST){
-                fprintf(stderr,"L%d: error: constexpr variable '%s' of aggregate type is not yet supported\n",
-                        cln,name?name:"?"); exit(1);
+                cx_errorf("L%d: error: constexpr variable '%s' of aggregate type is not yet supported\n",
+                        cln,name?name:"?");
             }
         }
         if(had_empty){
@@ -3603,10 +3593,9 @@ static Node* parse_decl(void){
             (void)align_effective(name,dalign,ty_natural(n->dx->dtypes[n->dx->ndecls]),dln);
             if(is_static){ alnd_add(n,n->dx->ndecls,dalign); algn_add(name); }
             else {
-                fprintf(stderr,"L%d: error: _Alignas(%d) on non-static local '%s' is not yet supported"
+                cx_errorf("L%d: error: _Alignas(%d) on non-static local '%s' is not yet supported"
                         " (stack realignment; use a static or file-scope object)\n",
                         dln,dalign,n->dx->dnames[n->dx->ndecls]);
-                exit(1);
             }
         }
         n->dx->dinit [n->dx->ndecls]=init;
@@ -4257,9 +4246,8 @@ static int ty_natural(const char*ty){
  * 同时满足两者（与 tri-tcc 的 tri_lcm(base,a) 同规则，两列布局一致）。 */
 static int align_effective(const char*name,int align,int natural,int line){
     if(align&&align<natural){
-        fprintf(stderr,"L%d: error: '_Alignas' specifiers cannot reduce alignment of '%s'"
+        cx_errorf("L%d: error: '_Alignas' specifiers cannot reduce alignment of '%s'"
                         " (requested %d, natural %d)\n",line,name?name:"?",align,natural);
-        exit(1);
     }
     if(align&&align>natural) return natural_lcm(natural,align);
     return natural;
@@ -4273,24 +4261,20 @@ static const char*bitint_spec(int uns){
     expect("(");
     Node*e=parse_expr(); tri_wide v=0;
     if(!const_eval(e,&v)){
-        fprintf(stderr,"L%d: error: '_BitInt' argument is not an integer constant expression\n",ln);
-        exit(1);
+        cx_errorf("L%d: error: '_BitInt' argument is not an integer constant expression\n",ln);
     }
     expect(")");
     if(v<=0){
-        fprintf(stderr,"L%d: error: '_BitInt' argument '%lld' is not a positive integer constant expression\n",
-                ln,(long long)v);
-        exit(1);
+        cx_errorf("L%d: error: '_BitInt' argument '%lld' is not a positive integer constant expression\n",
+                ln,(long long)v); v=8;
     }
     if(!uns&&v<2){
-        fprintf(stderr,"L%d: error: 'signed _BitInt' argument must be at least 2\n",ln);
-        exit(1);
+        cx_errorf("L%d: error: 'signed _BitInt' argument must be at least 2\n",ln); v=2;
     }
     if(v>64){
-        fprintf(stderr,"L%d: error: bit-precise integer type '_BitInt(%lld)' is not supported:"
+        cx_errorf("L%d: error: bit-precise integer type '_BitInt(%lld)' is not supported:"
                 " the maximum width is 64 (trirv_cc; _BitInt(N>64) is out of mainline per ADR-43)\n",
-                ln,(long long)v);
-        exit(1);
+                ln,(long long)v); v=64;
     }
     static char bt[48];
     snprintf(bt,sizeof(bt),"%s_BitInt(%lld)",uns?"unsigned ":"",(long long)v);
@@ -4335,15 +4319,13 @@ static int alignas_arg(void){
         Node*e=parse_expr();
         tri_wide v=0;
         if(!const_eval(e,&v)){
-            fprintf(stderr,"L%d: error: _Alignas argument must be an integer constant expression\n",ln);
-            exit(1);
+            cx_errorf("L%d: error: _Alignas argument must be an integer constant expression\n",ln); v=9;
         }
         a=(int)v;
     }
     expect(")");
     if(a<=0){
-        fprintf(stderr,"L%d: error: alignment must be positive\n",ln);
-        exit(1);
+        cx_errorf("L%d: error: alignment must be positive\n",ln); a=9;
     }
     return a;
 }
@@ -4484,7 +4466,7 @@ static void struct_def_semi(const char*name,int semi){
     expect("{");
     int pos=0, maxaln=9;                                /* 成员对齐最大值（__tint2=4 档时 4） */
     while(!at("}")){
-        int mln=cur()->line;
+        int mln=cur()->line, m0=LEX.IPOS;   /* S4：整轮没吃记号（文件尾/失步）即停 */
         char*mty=parse_type();
         int malign=SYM.LAST_TYPE_ALIGN;                     /* 成员上的 _Alignas（C11 6.7.5） */
         SYM.MEMB_VOLATILE=SYM.LAST_TYPE_VOLATILE;
@@ -4493,16 +4475,14 @@ static void struct_def_semi(const char*name,int semi){
          * 外层 struct：匿名聚合体按其对齐落位，成员偏移 = 基址 + 内部偏移；
          * 外层 union：一律偏移 0。 */
         if(at(":")){
-            fprintf(stderr,"L%d: error: bit-fields are not supported on TriRV (struct members are 9-tryte slots;"
-                    " ADR-43) — use an int or _BitInt(N) member\n",mln);
-            exit(1);
+            cx_errorf("L%d: error: bit-fields are not supported on TriRV (struct members are 9-tryte slots;"
+                    " ADR-43) — use an int or _BitInt(N) member\n",mln); take(); (void)parse_assign();
         }
         if(at(";")){
             StructDef*an=struct_find(mty);
             if(!an){
-                fprintf(stderr,"L%d: error: declaration does not declare anything"
-                        " (anonymous member must have struct or union type)\n",mln);
-                exit(1);
+                cx_errorf("L%d: error: declaration does not declare anything"
+                        " (anonymous member must have struct or union type)\n",mln); take(); continue;
             }
             take();
             { int aaln=an->aln>0?an->aln:9;
@@ -4593,9 +4573,8 @@ static void struct_def_semi(const char*name,int semi){
             }
             char*mn=take_name(cur()->line);
             if(at(":")){                    /* 位域：命名成员形态 */
-                fprintf(stderr,"L%d: error: bit-fields are not supported on TriRV (struct members are 9-tryte slots;"
-                        " ADR-43) — use an int or _BitInt(N) member\n",mln);
-                exit(1);
+                cx_errorf("L%d: error: bit-fields are not supported on TriRV (struct members are 9-tryte slots;"
+                        " ADR-43) — use an int or _BitInt(N) member\n",mln); take(); (void)parse_assign();
             }
             /* 成员数组维度必须走 dim_text（TK_NUM 的 s 字段为 NULL——
              * cur()->s 直取会得到 "char[(null)]"→bytes=0，审计侧案发点） */
@@ -4615,22 +4594,21 @@ static void struct_def_semi(const char*name,int semi){
             if(strchr(mty2,'[') && strchr(mty2,'[')[1]==']' && mty2[strlen(mty2)-1]!='*'){
                 int fln=cur()->line;
                 if(isu){
-                    fprintf(stderr,"L%d: error: flexible array member '%s' in a union\n",fln,mn?mn:"?"); exit(1);
+                    cx_errorf("L%d: error: flexible array member '%s' in a union\n",fln,mn?mn:"?");
                 }
                 if(!(at(";")&&LEX.TOKS[LEX.IPOS+1].s&&!strcmp(LEX.TOKS[LEX.IPOS+1].s,"}"))){
-                    fprintf(stderr,"L%d: error: flexible array member '%s' must be the last member\n",
-                            fln,mn?mn:"?"); exit(1);
+                    cx_errorf("L%d: error: flexible array member '%s' must be the last member\n",
+                            fln,mn?mn:"?");
                 }
                 if(sd.nm==0){
-                    fprintf(stderr,"L%d: error: flexible array member '%s' in a struct with no other members\n",
-                            fln,mn?mn:"?"); exit(1);
+                    cx_errorf("L%d: error: flexible array member '%s' in a struct with no other members\n",
+                            fln,mn?mn:"?");
                 }
             }
             { char ib[256];                                 /* 成员类型必须完整（C11 6.7.2.1p3） */
               const char*ibad=incomplete_agg(mty2,ib,sizeof(ib));
               if(ibad){
-                fprintf(stderr,"L%d: error: field '%s' has incomplete type '%s'\n",mln,mn?mn:"?",ibad);
-                exit(1);
+                cx_errorf("L%d: error: field '%s' has incomplete type '%s'\n",mln,mn?mn:"?",ibad);
               } }
             int aln = !strcmp(mty2,"__tint2") ? 4 : 9;      /* __tint2 4-对齐档（C2 方案 A），
                                                                其余成员仍 9-对齐（ABI §6） */
@@ -4658,6 +4636,7 @@ static void struct_def_semi(const char*name,int semi){
             if(!accept(",")) break;
         }
         expect(";");
+        if(LEX.IPOS==m0) break;
     }
     expect("}"); skip_attr(); if(semi) expect(";");    /* } __attribute__((…)) ; */
 
@@ -4802,8 +4781,7 @@ static int fn_link_static(const char *name,int fn_static){
     for(int i=0;i<SYM.NPROT;i++) if(!strcmp(SYM.PROTOS[i],name)){ seen=1; ps=SYM.PROTSTATIC[i]; break; }
     if(ps) return 1;
     if(fn_static&&(seen||fn_defined_external(name))){
-        fprintf(stderr,"error: static declaration of '%s' follows non-static declaration\n",name);
-        exit(1);
+        cx_errorf("error: static declaration of '%s' follows non-static declaration\n",name);
     }
     return fn_static;
 }
@@ -5467,7 +5445,7 @@ static void parse_program(void){
                并入别名类型串；struct 别名也支持）。 */
             if(getenv("TRV_TOP")) fprintf(stderr,"[alias] real='%s' nm='%s'\n",real,cur()->s);
             if(!strcmp(real,"auto")){
-                fprintf(stderr,"L%d: error: 'auto' cannot be used in a typedef\n",cur()->line); exit(1);
+                cx_errorf("L%d: error: 'auto' cannot be used in a typedef\n",cur()->line);
             }
             char*nm=take_name(cur()->line);
             while(at("[")&&LEX.TOKS[LEX.IPOS+1].s&&!strcmp(LEX.TOKS[LEX.IPOS+1].s,"[")) skip_attr();   /* [[attr]] */
@@ -5522,8 +5500,7 @@ static void parse_program(void){
         int galign=SYM.LAST_TYPE_ALIGN;
         int gconstexpr=SYM.LAST_TYPE_CONSTEXPR;   /* C23 constexpr（文件作用域对象） */
         if(!strcmp(ret,"auto")){
-            fprintf(stderr,"L%d: error: 'auto' is not allowed at file scope (C23 6.9.2p1)\n",cur()->line);
-            exit(1);
+            cx_errorf("L%d: error: 'auto' is not allowed at file scope (C23 6.9.2p1)\n",cur()->line);
         }
         if(at(";")&&SYM.LAST_TYPE_TAGGED&&strchr(ret,'*')==NULL&&strchr(ret,'[')==NULL){
             /* 纯类型声明（无声明符）：struct S; / union U;——此前落进对象声明路径，
@@ -5549,8 +5526,7 @@ static void parse_program(void){
                 } while(d>0);
             }
             for(int k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,fname)){
-                fprintf(stderr,"link error: duplicate function '%s'\n",fname);
-                exit(1);
+                cx_errorf("link error: duplicate function '%s'\n",fname);
             }
             /* A6 顺延（2026-11-22）：无体形态 = 全局 fn-ptr 声明
              *   int (*gp)(void);   —— 注册为通用指针型全局（9 tryte），
@@ -5567,9 +5543,8 @@ static void parse_program(void){
                 take();
                 Node*gi=parse_expr();
                 if(!at(";")&&!at(",")){
-                    fprintf(stderr,"L%d: expect ';' got '%s'（全局函数指针只支持单声明符带初值）\n",
+                    cx_errorf("L%d: expect ';' got '%s'（全局函数指针只支持单声明符带初值）\n",
                             cur()->line,cur()->s?cur()->s:"?");
-                    exit(1);
                 }
                 take();
                 { Global*fg=global_add(fname,strdup("int*"),0,gi); fg->align=galign; }
@@ -5637,9 +5612,8 @@ static void parse_program(void){
                 { char ib[256];                             /* 对象类型必须完整（C11 6.7p7） */
                   const char*ibad=incomplete_agg(gty,ib,sizeof(ib));
                   if(ibad){
-                    fprintf(stderr,"L%d: error: variable '%s' has incomplete type '%s'\n",
+                    cx_errorf("L%d: error: variable '%s' has incomplete type '%s'\n",
                             cur()->line,decl->dx->dnames[i],ibad);
-                    exit(1);
                   } }
                 if(is_array(gty)){
                     /* 未显式给维度且初始化为字符串/列表的：C 语义由初始化推断。
@@ -5667,13 +5641,12 @@ static void parse_program(void){
                     if(gconstexpr){
                         tri_wide cv=0;
                         if(!decl->dx->dinit[i]){
-                            fprintf(stderr,"error: constexpr variable '%s' requires an initializer\n",decl->dx->dnames[i]);
-                            exit(1);
+                            cx_errorf("error: constexpr variable '%s' requires an initializer\n",decl->dx->dnames[i]); decl->dx->dinit[i]=nnew(N_ERR);
                         }
                         if(decl->dx->dinit[i]->k!=N_STR&&decl->dx->dinit[i]->k!=N_INITLIST){
                             if(!const_eval(decl->dx->dinit[i],&cv)){
-                                fprintf(stderr,"error: constexpr variable '%s' must be initialized by a"
-                                        " constant expression\n",decl->dx->dnames[i]); exit(1);
+                                cx_errorf("error: constexpr variable '%s' must be initialized by a"
+                                        " constant expression\n",decl->dx->dnames[i]);
                             }
                             cexpr_add(decl->dx->dnames[i],cv,-1);   /* -1=文件作用域：函数定义处的
                                                                   ptype_pop(0) 不会弹掉 */
@@ -5845,16 +5818,14 @@ static void parse_program(void){
             }
             if(fn_static){                     /* 此前有过非 static 的原型或定义 = 混用链接，报错 */
                 if((seen&&!SYM.PROTSTATIC[k2])||fn_defined_external(name)){
-                    fprintf(stderr,"error: static declaration of '%s' follows non-static declaration\n",name);
-                    exit(1);
+                    cx_errorf("error: static declaration of '%s' follows non-static declaration\n",name);
                 }
                 SYM.PROTSTATIC[k2]=1;               /* 只增不减：`extern` 原型不改已确定的链接 */
             }
             continue;                          /* 签名不参与代码生成；供调用的 FNRETS 在统一阶段建表 */
         }
         for(int k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,name)){
-                fprintf(stderr,"link error: duplicate function '%s'\n",name);
-                exit(1);
+                cx_errorf("link error: duplicate function '%s'\n",name);
             }
             { int ptd=SYM.PTYPE_DEPTH;
               for(int pi=0;pi<f->fx->nparams;pi++) if(f->fx->params[pi]) ptype_push(f->fx->params[pi],f->fx->ptypes[pi]);
