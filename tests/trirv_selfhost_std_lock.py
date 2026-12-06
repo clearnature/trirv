@@ -89,7 +89,15 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
      ② 该头在编译器源码的依赖闭包里（_build_cache.unity_deps 跟进尖括号 include → 内容寻址缓存随它失效），
         并同样受 B/C/E/F/H/I 词法锁约束——位运算锁覆盖整个闭包，不只 cc/；
      ③ 编译器源码确实自用了它（cc/trirv_arena.c 两处尺寸计算）；
-     ④ 宿主构建入口生效：带上 -I cpp/c/port_host 后，-H 显示宿主编译器包含的是仓库的头，不是工具链自带的。
+        ④ 宿主构建入口生效：带上 -I cpp/c/port_host 后，-H 显示宿主编译器包含的是仓库的头，不是工具链自带的。
+  L. 类型字符串单调棘轮（ADR-48，M2-3）：编译器里「类型当字符串用」的通道分批换成 `Type*`。四个计数只降不升，
+     且上限表必须等于当前实测（TY_RATCHET）：回升即 FAIL；下降了就同批下调表值，免得旧上限留出回涨的空间。
+     ① `const char *ty` 声明；② 桥接函数 `type_from_string` / `type_to_string` 的调用点；③ 字符串类型助手的
+     调用点（闭集函数名 TY_HELPER_NAMES——不依赖变量叫什么，改名绕不过）；④ `strcmp` / `strncmp` 实参里直接
+     出现类型串变量的调用点。能红自证：变异样本的四处新增必须各被计数，只用 `Type*` API 的干净样本必须零计数。
+     语义锚（防绕过——靠让编译器拒绝更多程序来降计数不算进步）：TY_ANCHORS 里的程序必须被 trirv_cc 接受，
+     且在 VM 上的退出码等于宿主运行结果（期望值每次现跑宿主取，不写死）。M2-3b 收口时四项归零（TRVO 线格式的
+     类型串编解码点除外，见 ADR）。
 
 范围 = Stage0 种子要编译的全部源码，自动发现（见 compiler_sources）：`cc/` 顶层的
 trirv_*.c/.h + 子系统目录 ctx/ lex/ type/ sema/ hir/ cg/，现为 `cc/trirv_cc.c`（unity 包含
@@ -569,6 +577,92 @@ def non_posix_implicit(diag):
         if m.group(1) not in POSIX_ALLOWLIST:
             bad.add(m.group(1))
     return bad
+
+
+# ---------------------------------------------------------------- L. 类型字符串单调棘轮
+# (键, 说明, 上限)。上限只降不升，且必须等于当前实测：回升即 FAIL；下降了就同批下调表值。
+TY_RATCHET = [
+    ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 73),
+    ("bridge", "type_from_string( + type_to_string( 调用点", 32),
+    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 206),
+    ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点", 37),
+]
+# 字符串类型助手的全部入口：吃或吐「类型串」的编译器内部函数。新增同类函数必须进这张表（表外的新函数
+# 不被 ③ 计数——评审时核对；M2-3b 收口时这些函数的字符串版全部删除）。
+TY_HELPER_NAMES = (
+    "ty_bytes", "ty_bytes_w", "ty_size", "ty_natural", "ty_align_of", "is_ptr", "is_array",
+    "is_char_ty", "is_bool_ty", "pointee", "array_elem", "array_count", "struct_find",
+    "member_find", "canon_type", "innermost_elem", "char_signed", "bitint_of", "is_bitint_ty",
+    "tystr_is_float", "type_from_ty_string",
+)
+# ④ 的口径：实参文本里出现这些名字之一（源码里承载类型串的变量名；源码参数表为对齐可能有多空格，故用 \s*）
+_TY_NAME = re.compile(r"(?<![A-Za-z0-9_])(ty|ty[0-9]+|dty|pt|rt|ret|mty|mty[0-9]+|sty)(?![A-Za-z0-9_])")
+
+
+def _call_args(code, name):
+    """code 里所有 name( … ) 调用的实参文本（括号配平）。"""
+    out = []
+    for m in re.finditer(r"\b%s\s*\(" % re.escape(name), code):
+        i, d = m.end(), 1
+        while i < len(code) and d > 0:
+            if code[i] == "(":
+                d += 1
+            elif code[i] == ")":
+                d -= 1
+            i += 1
+        out.append(code[m.end():i - 1])
+    return out
+
+
+def ty_ratchet_counts(code):
+    """对 strip_c + blank_directives 之后的 cc/trirv_cc.c 数四项。返回 {键: 计数}。"""
+    c = {}
+    c["ty_decl"] = len(re.findall(r"const\s+char\s*\*\s*ty(?![A-Za-z0-9_])", code))
+    c["bridge"] = (len(re.findall(r"\btype_from_string\s*\(", code))
+                   + len(re.findall(r"\btype_to_string\s*\(", code)))
+    n = 0
+    for h in TY_HELPER_NAMES:
+        uses = len(re.findall(r"\b%s\s*\(" % re.escape(h), code))
+        decls = len(re.findall(r"^static\s[^;\n]*?\b%s\s*\(" % re.escape(h), code, flags=re.M))
+        n += uses - decls                 # 定义与前置声明都以 static 起行（本文件的单行签名体例），不算调用
+    c["ty_helper"] = n
+    n = 0
+    for fn in ("strcmp", "strncmp"):
+        for args in _call_args(code, fn):
+            if _TY_NAME.search(args):
+                n += 1
+    c["ty_strcmp"] = n
+    return c
+
+
+# 能红自证用：四处新增（声明 +1、桥接 +1、助手 +2、类型串比较 +2）。写法在 strip_c 之后仍成立（不带字面量）。
+TY_MUT = ("\nstatic int ratchet_mut(int *x){\n"
+          "    const char *ty = 0; const char *pt = 0;\n"
+          "    if (!type_from_string(0, ty, 0)) return 1;\n"
+          "    if (ty_bytes(ty) + is_ptr(pt) != 0) return 2;\n"
+          "    if (!strcmp(ty, pt) || !strncmp(pt, ty, 2)) return 3;\n"
+          "    return x != 0;\n}\n")
+TY_MUT_WANT = {"ty_decl": 1, "bridge": 1, "ty_helper": 2, "ty_strcmp": 2}
+# 干净样本：只用 Type* API，四项都必须零计数。
+TY_CLEAN = ("\nstatic int ratchet_clean(Type *a, Type *b){\n"
+            "    if (type_kind(a) != TY_PTR || !type_compatible(a, b)) return 1;\n"
+            "    return (int)(type_size(a) + type_align(b) + (type_base(a) != 0));\n}\n")
+# 语义锚（防绕过）：必须被 trirv_cc 接受，且 VM 退出码 = 宿主运行结果（期望值每次现跑宿主取）。
+# 各批把本批交付的构造加进来——计数是靠「能编的程序变多」降下来的，不是靠拒绝更多程序。
+TY_ANCHORS = [
+    ("直接调用按值返回结构体",
+     'struct V { int x, y, z; };\n'
+     'static struct V mk(int k){ struct V v; v.x = k + 1; v.y = k + 2; v.z = k + 3; return v; }\n'
+     'int main(void){ struct V v = mk(2); struct V w = mk(5); return v.x + w.z; }\n'),
+    ("函数指针 typedef 与函数指针声明符（标量返回）",
+     'typedef int (*F)(int);\n'
+     'static int inc(int x){ return x + 1; }\n'
+     'int main(void){ F f = inc; int (*g)(int) = inc; return f(4) + g(4); }\n'),
+    ("数组形参退化 + 指向数组的指针 + 下标",
+     'typedef int A[4];\n'
+     'static int sum(int a[], int n){ int i, s = 0; for (i = 0; i < n; i++) s = s + a[i]; return s; }\n'
+     'int main(void){ int t[4] = { 1, 2, 3, 4 }; A *p = (A *)&t; return sum(t, 4) + (*p)[2]; }\n'),
+]
 
 
 # ---------------------------------------------------------------- 第 1 列
@@ -1062,6 +1156,45 @@ int main(int argc, char **argv){
           r.returncode == 0 and len(used) == 2
           and all(u.endswith("port_host/stdckdint.h") or u.endswith("port_host/../port/stdckdint.h") for u in used),
           "rc=%d -H: %s" % (r.returncode, used))
+
+    # ---------- L. 类型字符串单调棘轮（ADR-48，M2-3）----------
+    with open(os.path.join(ROOT, "cc", "trirv_cc.c"), encoding="utf-8") as fp:
+        cc_text = fp.read()
+    cc_code = blank_directives(strip_c(cc_text))
+    cnt = ty_ratchet_counts(cc_code)
+    for key, desc, cap in TY_RATCHET:
+        if cnt[key] > cap:
+            why = "回升：新增的类型串通道改用 Type* API"
+        elif cnt[key] < cap:
+            why = "已下降：请把 TY_RATCHET 里 %s 的上限下调到 %d" % (key, cnt[key])
+        else:
+            why = ""
+        check("L 棘轮 %s：%d = 上限 %d（%s）" % (key, cnt[key], cap, desc), cnt[key] == cap, why)
+    mcnt = ty_ratchet_counts(cc_code + TY_MUT)
+    deltas = {k: mcnt[k] - cnt[k] for k in TY_MUT_WANT}
+    check("L 能红自证：变异样本的新增全部被计数（声明 +1 / 桥接 +1 / 助手 +2 / 类型串比较 +2）",
+          deltas == TY_MUT_WANT, "实测增量 %s" % deltas)
+    ccnt = ty_ratchet_counts(cc_code + TY_CLEAN)
+    zero = {k: ccnt[k] - cnt[k] for k in TY_MUT_WANT}
+    check("L 干净样本：只用 Type* API 的代码零计数", all(v == 0 for v in zero.values()), "实测增量 %s" % zero)
+    for i, (name, src) in enumerate(TY_ANCHORS):
+        path = os.path.join(tmp, "ty_anchor%d.c" % i)
+        with open(path, "w") as fp:
+            fp.write(src)
+        exe = os.path.join(tmp, "ty_anchor%d_host" % i)
+        r = subprocess.run([HOSTCC, "-std=c23", "-w", path, "-o", exe], cwd=ROOT,
+                           capture_output=True, text=True, timeout=120)
+        h = subprocess.run([exe], capture_output=True, text=True, timeout=60) if r.returncode == 0 else None
+        want = h.returncode & 0xff if h is not None else None
+        okc, both = cc_compile(path, "cc")
+        check("L 语义锚 trirv_cc 编得过：%s" % name, okc, both[-300:])
+        got = None
+        if okc:
+            v = subprocess.run([VM, path[:-2] + ".cc.trv"], capture_output=True, text=True, timeout=120)
+            if "exit=" in v.stderr:
+                got = int(v.stderr.split("exit=")[-1].split()[0]) & 0xff
+        check("L 语义锚 VM 退出码 = 宿主运行结果：%s" % name, want is not None and got == want,
+              "宿主 %s / VM %s" % (want, got))
 
     print("实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1
