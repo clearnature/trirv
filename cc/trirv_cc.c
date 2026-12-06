@@ -376,7 +376,6 @@ typedef enum { TK_EOF,TK_ID,TK_NUM,TK_STR,TK_KW,TK_OP,TK_ERR } TokKind;   /* TK_
 typedef struct { char*name; tri_wide val; } EnumConst;
 typedef struct {
     TokKind kind;
-    long long num;      /* TK_NUM（截断值，供维度等小整数用） */
     tri_wide numw;      /* TK_NUM 全 45-trit 精度 */
     char *s;            /* TK_ID/TK_KW/TK_OP 文本, TK_STR 解码字节 */
     int slen;           /* TK_STR 长度 */
@@ -1583,7 +1582,7 @@ static void lex(const char*src){
                     (int)(end-lit_start), lit_start); }
 #endif
             }
-            t.kind=TK_NUM; t.num=(long long)v; t.numw=v; tok_push(t); p=end; continue;
+            t.kind=TK_NUM; t.numw=v; tok_push(t); p=end; continue;
         }
         if(*p=='"'){
             /* 0.1.21 根修：字面量缓冲原为 malloc(1024) 无界写入——>1KB 的
@@ -1618,7 +1617,7 @@ static void lex(const char*src){
             if(c=='\\'&&p[1]){ p++; c=*p;
                 if(c=='n')c='\n'; else if(c=='t')c='\t'; else if(c=='r')c='\r';
                 else if(c=='0')c='\0'; else if(c=='\\')c='\\'; else if(c=='\'')c='\''; }
-            t.kind=TK_NUM; t.num=(unsigned char)c; t.numw=(tri_wide)(unsigned char)c; tok_push(t);
+            t.kind=TK_NUM; t.numw=(tri_wide)(unsigned char)c; tok_push(t);
             p++; if(*p=='\'')p++; continue;
         }
         if(isid0((unsigned char)*p)){
@@ -1657,7 +1656,7 @@ static void lex(const char*src){
     }
     Token e={0}; e.kind=TK_EOF; e.s=""; tok_push(e);
     /* token 数组按 2 倍扩容，收尾时把尾部空闲槽还给堆（realloc 原地收缩，ADR-47）。
-     * Token 63 tryte：自编译约 13.1 万记号、容量 131072 槽 = 8.26M tryte，解析后整块
+     * Token 54 tryte：自编译约 13 万记号、容量 131072 槽 = 7.08M tryte，解析后整块
      * 释放（见 main）。guest 堆容量 50,266,112 tryte；自举堆峰值的构成见 ADR-47。 */
     LEX.TOKS=realloc(LEX.TOKS,(size_t)LEX.NTOK*sizeof(Token)); LEX.CAPTOK=LEX.NTOK;
 }
@@ -2643,7 +2642,7 @@ static char *compound_fill_dim(char *ty, Node *init){
 }
 static Node* parse_primary(void){
     if(atk(TK_ERR)){ take(); CX.err_bad=1; return nnew(N_ERR); }   /* S4：词法层已报错的字面量——毒化并丢弃所在语句 */
-    if(atk(TK_NUM)){ Token*tk=take(); Node*n=nnew(N_NUM); n->num=tk->num; n->numw=tk->numw; n->s=tk->s; return n; }
+    if(atk(TK_NUM)){ Token*tk=take(); Node*n=nnew(N_NUM); n->num=(long long)tk->numw; n->numw=tk->numw; n->s=tk->s; return n; }
     if(atk(TK_STR)){
         Token*t=take(); Node*n=nnew(N_STR); n->s=t->s; n->slen=t->slen;
         while(atk(TK_STR)){                        /* 相邻字符串字面量拼接 */
@@ -4874,10 +4873,10 @@ static int parse_decl_simple_adt(Type *base, char **out_ty, char **out_name,
             dt[nd].num=0; dt[nd].type=NULL; nd++; compound=1; take();
             if(atk(TK_NUM)){
                 Token *n=cur();
-                if(n->num<=0 || n->num>TRI_MAX_OBJ_BYTES) goto fail;
+                if(n->numw<=0 || n->numw>TRI_MAX_OBJ_BYTES) goto fail;
                 if(nd>=16) goto fail;
                 dt[nd].kind=DT_NUM; dt[nd].text=NULL;
-                dt[nd].num=n->num; dt[nd].type=NULL; nd++; take();
+                dt[nd].num=(long long)n->numw; dt[nd].type=NULL; nd++; take();
             } else if(at("]")) {
                 empty=1;
             } else goto fail;
@@ -6248,7 +6247,7 @@ static void parse_program(void){
                             take(); decl_array_quals(); char cnt[32]=""; Node *dd=NULL; long long sc=-1;
                             if(!at("]")){
                                 if(cur()->kind==TK_NUM){
-                                    dd=NULL; sc=cur()->num;
+                                    dd=NULL; sc=(long long)cur()->numw;
                                     array_dim_text(cnt,sizeof(cnt));
                                 } else { dd=parse_expr(); prt++; snprintf(cnt,sizeof(cnt),"0"); sc=-1; }
                             }
@@ -6303,7 +6302,7 @@ static void parse_program(void){
                             Node *dd=NULL; long long sc=-1; int rt=0;
                             if(!at("]")){
                                 if(cur()->kind==TK_NUM){
-                                    sc=cur()->num; array_dim_text(cnt,sizeof(cnt));
+                                    sc=(long long)cur()->numw; array_dim_text(cnt,sizeof(cnt));
                                 } else { dd=parse_expr(); rt=1; snprintf(cnt,sizeof(cnt),"0"); sc=-1; }
                             }
                             expect("]");
