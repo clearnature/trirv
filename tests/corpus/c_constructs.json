@@ -1,0 +1,1018 @@
+[
+ {
+  "name": "comma_init",
+  "cat": "文法",
+  "code": "int main(void){ int a = (1, 2); return a; }",
+  "cls": "gap_m2_3a",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "comma_for",
+  "cat": "文法",
+  "code": "int main(void){ int i, j, s = 0; for(i = 0, j = 10; i < j; i++, j--) s += i; return s; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "ternary_chain",
+  "cat": "文法",
+  "code": "int main(void){ int a = 5; int b = a > 3 ? a > 4 ? 10 : 20 : 30; return b; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "assign_chain",
+  "cat": "文法",
+  "code": "int main(void){ int a, b, c; a = b = c = 7; return a + b + c; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "ptr_compound_assign",
+  "cat": "文法",
+  "code": "int main(void){ int t[4]; int *p = t; p += 2; p -= 1; *p = 3; return t[1]; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "cast_paren_expr",
+  "cat": "文法",
+  "code": "int main(void){ long long x = 5; int y = (int)(x * 3 + 1); return y; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "sizeof_expr_paren",
+  "cat": "文法",
+  "code": "int main(void){ int a[10]; int n = 10; return (int)(sizeof(a) / sizeof(a[0])) + (int)sizeof(n); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "cond_in_sizeof_const",
+  "cat": "文法",
+  "code": "static int tab[(1, 8)]; int main(void){ return (int)(sizeof(tab) / sizeof(tab[0])); }",
+  "cls": "gap_m2_3a",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "adl_addr_array",
+  "cat": "文法",
+  "code": "static int t[8]; static int *q = &t[2]; static int *r = t + 3; int main(void){ return (int)(q - r) + 4; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "fnptr_static_init",
+  "cat": "语义",
+  "code": "static int f(int x){ return x + 1; } static int (*fp)(int) = f; int main(void){ return fp(1); }",
+  "cls": "gap_m2_3a",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "cond_expr_ptrs",
+  "cat": "文法",
+  "code": "static int a, b; int main(void){ int c = 1; int *p = c ? &a : &b; *p = 3; return a; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "logical_short_circuit",
+  "cat": "文法",
+  "code": "static int g; static int side(void){ g++; return 1; } int main(void){ int x = 0; if(x || side()) g += 10; if(x && side()) g += 100; return g; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "bit_not_shift_mix",
+  "cat": "目标模型",
+  "code": "int main(void){ unsigned a = 12; a = ~a; a = a << 2; a = a >> 1; return (int)(a & 7u); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "char_class_compare",
+  "cat": "文法",
+  "code": "int main(void){ char c = 'm'; int ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); return ok; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "neg_unsigned_wrap",
+  "cat": "语义",
+  "code": "int main(void){ unsigned u = 5; unsigned v = -u; return v > 100u; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "float_literal",
+  "cat": "策略",
+  "code": "int main(void){ double d = 1.5; return (int)d; }",
+  "cls": "by_design",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "double_carrier_only",
+  "cat": "策略",
+  "code": "static double passthrough(double v){ return v; } int main(void){ double v; *(long long *)&v = 0; return (int)passthrough(v); }",
+  "cls": "by_design",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "multi_declarators",
+  "cat": "文法",
+  "code": "int main(void){ int *a, b, c[3], (*d)[2], *e[4]; int t[2]; b = 1; a = &b; c[0] = b; d = &t; e[0] = a; return c[0] + (*d)[0] + *e[0]; }",
+  "cls": "gap_m2_3a",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "ptr_to_array_param",
+  "cat": "文法",
+  "code": "static int sum(int (*p)[3], int n){ int s = 0; for(int i = 0; i < n; i++) s += p[i][1]; return s; } int main(void){ int t[2][3]; t[0][1] = 4; t[1][1] = 5; return sum(t, 2); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "array_param_flat",
+  "cat": "文法",
+  "code": "static int f(int a[][4], int n){ return a[n - 1][2]; } int main(void){ int t[3][4]; t[2][2] = 9; return f(t, 3); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "fnptr_array",
+  "cat": "文法",
+  "code": "static int f1(int x){ return x + 1; } static int f2(int x){ return x + 2; } static int (*tab[2])(int) = {f1, f2}; int main(void){ return tab[1](tab[0](0)); }",
+  "cls": "gap_m2_3a",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "complex_declarator",
+  "cat": "文法",
+  "code": "typedef int (*Fn)(int); static int g(int x){ return x; } static Fn pick(int k){ (void)k; return g; } int main(void){ Fn f = pick(0); return f(3); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "typedef_fn_type",
+  "cat": "文法",
+  "code": "typedef int F(int); static int impl(int x){ return x * 2; } static F *fp = impl; int main(void){ return fp(4); }",
+  "cls": "gap_m2_3a",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "volatile_local",
+  "cat": "语义",
+  "code": "int main(void){ volatile int x = 0; x = x + 1; return x; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "volatile_pointer",
+  "cat": "语义",
+  "code": "static int d; int main(void){ volatile int *p = &d; *p = 4; return *p; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "register_storage",
+  "cat": "文法",
+  "code": "int main(void){ register int i, s = 0; for(i = 0; i < 5; i++) s += i; return s; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "restrict_param",
+  "cat": "语义",
+  "code": "static void cp(int *restrict a, int *restrict b, int n){ for(int i = 0; i < n; i++) a[i] = b[i]; } int main(void){ int x[3], y[3]; y[0] = 7; cp(x, y, 3); return x[0]; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "inline_static",
+  "cat": "文法",
+  "code": "static inline int sq(int x){ return x * x; } int main(void){ return sq(5); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "inline_extern",
+  "cat": "文法",
+  "code": "inline int sq2(int x){ return x * x; } extern int sq2(int); int main(void){ return sq2(4); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "const_positions",
+  "cat": "语义",
+  "code": "int main(void){ int a = 1; int *const p = &a; const int *const q = &a; *p = 2; return *q; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "enum_trailing_comma",
+  "cat": "文法",
+  "code": "enum E { A = 1, B = 2, }; int main(void){ enum E e = B; return e; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "enum_fixed_underlying",
+  "cat": "目标/语义",
+  "code": "enum E : unsigned { A = 1, B = 2 }; int main(void){ return (int)(enum E)B; }",
+  "cls": "m2_4",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "bitfield_basic",
+  "cat": "目标/语义",
+  "code": "struct P { unsigned a : 3; unsigned b : 5; }; int main(void){ struct P p; p.a = 5; p.b = 17; return (int)(p.a + p.b); }",
+  "cls": "by_design",
+  "cc": false,
+  "tcc": false
+ },
+ {
+  "name": "atomic_int",
+  "cat": "语义",
+  "code": "int main(void){ _Atomic int x = 0; x = x + 1; return x; }",
+  "cls": "by_design",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "alignas_local",
+  "cat": "语义",
+  "code": "int main(void){ _Alignas(9) int x = 1; return x; }",
+  "cls": "by_design",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "alignas_static",
+  "cat": "语义",
+  "code": "int main(void){ static _Alignas(9) int x = 1; return x; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "atomic_type_qual_expanded",
+  "cat": "语义",
+  "code": "#include <stdatomic.h>\nint main(void){ atomic_int x = 0; return x; }",
+  "cls": "by_design",
+  "cc": false,
+  "tcc": false
+ },
+ {
+  "name": "knr_definition",
+  "cat": "历史",
+  "code": "int add(a, b) int a; int b; { return a + b; } int main(void){ return add(1, 2); }",
+  "cls": "obsolete_c23",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "no_proto_declaration",
+  "cat": "历史",
+  "code": "int f(); int f(int a, int b){ return a + b; } int main(void){ return f(1, 2); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "implicit_int_return",
+  "cat": "历史",
+  "code": "g(x){ return x; } int main(void){ return g(1); }",
+  "cls": "obsolete_c23",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "implicit_fn_decl",
+  "cat": "历史",
+  "code": "int main(void){ int n = later(3); return n; } int later(int x){ return x; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "old_style_empty_params",
+  "cat": "历史",
+  "code": "static int f(){ return 1; } int main(void){ return f(); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "static_array_param",
+  "cat": "语义",
+  "code": "static int f(int a[static 3]){ return a[2]; } int main(void){ int t[3]; t[2] = 8; return f(t); }",
+  "cls": "gap_m2_3a",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "qual_array_param",
+  "cat": "语义",
+  "code": "static int f(const int a[const 3]){ return a[1]; } int main(void){ int t[3]; t[1] = 6; return f(t); }",
+  "cls": "gap_m2_3a",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "label_then_decl",
+  "cat": "文法",
+  "code": "int main(void){ int i = 0; goto out; out: int x = 3; for(;;){ i += x; break; } return i; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "case_range_gnu",
+  "cat": "GNU 扩展",
+  "code": "int main(void){ int x = 2; switch(x){ case 1 ... 3: return 10; default: return 0; } }",
+  "cls": "extension",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "stmt_expr_gnu",
+  "cat": "GNU 扩展",
+  "code": "int main(void){ int a = ({ int t = 3; t * 2; }); return a; }",
+  "cls": "extension",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "typeof_var",
+  "cat": "文法",
+  "code": "int main(void){ int a = 3; typeof(a) b = a * 2; return b; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "typeof_in_struct",
+  "cat": "文法",
+  "code": "int main(void){ long long v = 1; struct S { typeof(v) x; int y; }; struct S s; s.x = 4; s.y = 2; return (int)s.x + s.y; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "attribute_packed",
+  "cat": "扩展",
+  "code": "struct __attribute__((packed)) S { char c; int i; }; int main(void){ struct S s; s.c = 1; s.i = 2; return (int)sizeof(s) + s.i; }",
+  "cls": "extension",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "attribute_noreturn",
+  "cat": "扩展",
+  "code": "__attribute__((noreturn)) static void die(void){ for(;;); } int main(void){ int a = 0; if(a) die(); return a; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "pragma_pack",
+  "cat": "扩展",
+  "code": "#pragma pack(1)\nstruct S { char c; int i; };\n#pragma pack()\nint main(void){ struct S s; s.i = 2; return s.i; }",
+  "cls": "extension",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "pragma_once",
+  "cat": "扩展",
+  "code": "#pragma once\nint main(void){ return 0; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "builtin_expect",
+  "cat": "扩展",
+  "code": "int main(void){ int a = 1; if(__builtin_expect(a, 1)) a += 2; return a; }",
+  "cls": "extension",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "designated_nested",
+  "cat": "文法",
+  "code": "struct In { int x, y; }; struct Out { int a; struct In in; int t[4]; }; static struct Out o = { .a = 1, .in = { .y = 2 }, .t[3] = 9 }; int main(void){ return o.a + o.in.y + o.t[3]; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "designated_range_array",
+  "cat": "GNU 扩展",
+  "code": "static int t[8] = { [0 ... 3] = 1, [7] = 5 }; int main(void){ return t[2] + t[7]; }",
+  "cls": "extension",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "nested_braces_omitted",
+  "cat": "文法",
+  "code": "static int m[2][3] = { 1, 2, 3, 4, 5, 6 }; int main(void){ return m[1][2]; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "string_array_init",
+  "cat": "文法",
+  "code": "static const char *names[3] = { \"aa\", \"bb\", \"cc\" }; int main(void){ return (int)names[2][0]; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "char_array_str_init",
+  "cat": "文法",
+  "code": "static char buf[8] = \"abc\"; int main(void){ return (int)buf[7] + buf[0]; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "compound_literal_struct",
+  "cat": "文法",
+  "code": "struct P { int x, y; }; static int sum(struct P p){ return p.x + p.y; } int main(void){ return sum((struct P){3, 4}); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "compound_literal_ptr",
+  "cat": "文法",
+  "code": "int main(void){ int *q = &(int){7}; return *q; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "compound_literal_array",
+  "cat": "文法",
+  "code": "static int f(int *a){ return a[1]; } int main(void){ return f((int[]){5, 6, 7}); }",
+  "cls": "gap_m2_3a",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "static_init_address_of_member",
+  "cat": "语义",
+  "code": "struct S { int a, b; }; static struct S s; static int *p = &s.b; int main(void){ *p = 5; return s.b; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "static_init_ptr_to_string_literal",
+  "cat": "语义",
+  "code": "static const char *msg = \"hi\"; int main(void){ return (int)msg[1]; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "static_init_arith_const",
+  "cat": "文法",
+  "code": "static const int N = 8; static int t[N * 2 + 1]; static int k = N * 3; int main(void){ return k + (int)(sizeof(t) / sizeof(t[0])); }",
+  "cls": "invalid_case",
+  "cc": false,
+  "tcc": false
+ },
+ {
+  "name": "union_init_first",
+  "cat": "文法",
+  "code": "union U { int i; char c[4]; }; static union U u = { 65 }; int main(void){ return u.c[0] + (int)(u.i - 65); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "local_aggregate_zero",
+  "cat": "文法",
+  "code": "struct S { int a; char b[7]; }; int main(void){ struct S s = {}; struct S t = {0}; return t.a + (int)sizeof(s); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "anon_struct_init",
+  "cat": "文法",
+  "code": "struct S { struct { int x, y; }; int z; }; int main(void){ struct S s = { 1, 2, 3 }; return s.x + s.y + s.z; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "flex_array_member",
+  "cat": "文法",
+  "code": "#include <stdlib.h>\nstruct S { int n; int d[]; }; int main(void){ return (int)sizeof(struct S); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "pp_variadic_macro",
+  "cat": "预处理",
+  "code": "#define LOG(fmt, ...) (void)(fmt)\nint main(void){ LOG(\"x\", 1, 2); return 0; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "pp_stringize_paste",
+  "cat": "预处理",
+  "code": "#define CAT(a, b) a##b\n#define STR(x) #x\nint main(void){ int CAT(v, 1) = 4; return v1 + (int)sizeof(STR(ab)); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "pp_ifdef_elif_undef",
+  "cat": "预处理",
+  "code": "#define A 1\n#undef A\n#ifdef A\n#define B 1\n#elif defined(C)\n#define B 2\n#else\n#define B 3\n#endif\nint main(void){ return B; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "pp_defined_expr",
+  "cat": "预处理",
+  "code": "#define A 2\n#if defined(A) && A > 1\nint main(void){ return 1; }\n#else\nint main(void){ return 0; }\n#endif",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "pp_line_file",
+  "cat": "预处理",
+  "code": "int main(void){ int a = __LINE__; const char *f = __FILE__; return a + (int)(f[0] == 'x'); }",
+  "cls": "gap_m2_3a",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "pp_func",
+  "cat": "预处理",
+  "code": "static const char *nm(void){ return __func__; } int main(void){ return (int)(nm()[0] == 'n'); }",
+  "cls": "gap_m2_3a",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "pp_pragma_stdc",
+  "cat": "预处理",
+  "code": "#pragma STDC FP_CONTRACT OFF\nint main(void){ return 0; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "pp_error_line_directive",
+  "cat": "预处理",
+  "code": "#line 100 \"x.c\"\nint main(void){ return 0; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "pp_multiline_macro_call",
+  "cat": "预处理",
+  "code": "#define ADD(a, b) ((a) + (b))\nint main(void){ return ADD(1,\n            2); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "pp_charify_concat_strings",
+  "cat": "词法",
+  "code": "int main(void){ const char *s = \"ab\" \"cd\"; return (int)(s[2] == 'c'); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "pp_octal_hex_escapes",
+  "cat": "词法",
+  "code": "int main(void){ const char *s = \"\\101\\x42\"; return (int)(s[0] == 'A' && s[1] == 'B'); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "pp_trigraph_digraph",
+  "cat": "历史",
+  "code": "int main(void){ int a<:3:> = {1, 2, 3}; return a<:1:>; }",
+  "cls": "obsolete_c23",
+  "cc": false,
+  "tcc": false
+ },
+ {
+  "name": "pp_embed",
+  "cat": "C23",
+  "code": "#embed \"x.bin\"\nint main(void){ return 0; }",
+  "cls": "by_design",
+  "cc": false,
+  "tcc": false
+ },
+ {
+  "name": "switch_const_expr_case",
+  "cat": "文法",
+  "code": "int main(void){ int x = 3; switch(x){ case 1 + 2: return 5; default: return 0; } }",
+  "cls": "gap_m2_3a",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "switch_enum",
+  "cat": "文法",
+  "code": "enum C { A, B, C }; int main(void){ enum C c = B; switch(c){ case A: return 1; case B: return 2; case C: return 3; } return 0; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "nested_switch_fallthrough",
+  "cat": "文法",
+  "code": "int main(void){ int a = 1, b = 2, r = 0; switch(a){ case 1: switch(b){ case 2: r += 20; default: r += 1; } r += 10; default: r += 100; } return r; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "do_while_continue",
+  "cat": "文法",
+  "code": "int main(void){ int i = 0, s = 0; do { i++; if(i % 2) continue; s += i; } while(i < 6); return s; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "goto_out_of_nested",
+  "cat": "文法",
+  "code": "int main(void){ int s = 0; for(int i = 0; i < 3; i++){ for(int j = 0; j < 3; j++){ if(j == 1) goto done; s += 1; } } done: return s; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "struct_by_value_both_ways",
+  "cat": "语义",
+  "code": "struct V { int x, y, z; }; static struct V mk(int a){ struct V v; v.x = a; v.y = a + 1; v.z = a + 2; return v; } static int use(struct V v){ return v.x + v.y + v.z; } int main(void){ return use(mk(3)); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "struct_ptr_arith",
+  "cat": "文法",
+  "code": "struct N { int v; struct N *next; }; int main(void){ struct N b[3]; b[0].v = 1; b[1].v = 2; b[2].v = 3; struct N *p = b; p++; p->v += 10; return (p - b) * 100 + p->v; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "self_referential_forward",
+  "cat": "文法",
+  "code": "struct S; typedef struct S S; struct S { S *next; int v; }; static S a, b; int main(void){ a.next = &b; b.v = 5; return a.next->v; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "union_punning",
+  "cat": "语义",
+  "code": "union U { unsigned u; unsigned char c[4]; }; int main(void){ union U x; x.u = 300; return (int)x.c[0]; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "typedef_redeclare_same",
+  "cat": "文法",
+  "code": "typedef int T; typedef int T; int main(void){ T a = 1; return a; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "incomplete_then_complete",
+  "cat": "文法",
+  "code": "struct Fwd; static struct Fwd *gp; struct Fwd { int a; }; int main(void){ struct Fwd f; f.a = 2; gp = &f; return gp->a; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "long_long_arith",
+  "cat": "语义",
+  "code": "int main(void){ long long a = 4000000000LL; unsigned long long b = 10000000000ULL; a += 2; b -= 1; return (int)(a - 4000000000LL + (b % 7)); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "char_signed_unsigned",
+  "cat": "语义",
+  "code": "int main(void){ signed char a = -1; unsigned char b = 200; char c = 'z'; return (int)(a + b) + c; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "short_int_types",
+  "cat": "语义",
+  "code": "int main(void){ short s = -5; unsigned short us = 65500; long l = 100000L; unsigned long ul = 4000000000UL; return (int)(s + 5) + (int)(us % 7) + (int)(l % 9) + (int)(ul % 11); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "stdckdint_usage",
+  "cat": "C23",
+  "code": "#include <stdckdint.h>\nint main(void){ int r = 0; int ok = ckd_add(&r, 2147483000, 100); return ok ? 1 : r; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "generic_dispatch",
+  "cat": "C11",
+  "code": "#include <stdlib.h>\nstatic int fi(int x){ return 1; } static int fd(double x){ return 2; } int main(void){ int a = 1; int (*f)(int) = 0; f = _Generic(a, int: fi, double: fd); return f(a); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "generic_qual_adjust",
+  "cat": "C11",
+  "code": "static int fi(int x){ return 1; } static int fl(long x){ return 2; } int main(void){ const int a = 1; return _Generic(a, int: fi, long: fl)(0); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "static_assert_c11",
+  "cat": "C11",
+  "code": "struct S { int a; char b; }; _Static_assert(sizeof(int) == 9, \"int is 9 tryte\"); int main(void){ return 0; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "nullptr_keyword",
+  "cat": "C23",
+  "code": "int main(void){ int *p = nullptr; return p == nullptr; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "bool_true_false",
+  "cat": "C23",
+  "code": "int main(void){ bool b = true; if(b) b = false; return b; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "binary_literal_sep",
+  "cat": "C23",
+  "code": "int main(void){ int a = 0b1011; int b = 1'000'000; return a + (b % 7); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "bitint_small",
+  "cat": "C23",
+  "code": "int main(void){ _BitInt(24) a = 5; a += 1; return (int)a; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "bitint_wide",
+  "cat": "C23",
+  "code": "int main(void){ _BitInt(128) a = 5; a += 1; return (int)a; }",
+  "cls": "by_design",
+  "cc": false,
+  "tcc": false
+ },
+ {
+  "name": "wide_string_literal",
+  "cat": "C11",
+  "code": "int main(void){ const wchar_t *s = L\"abc\"; return (int)(s[0] == 'a'); }",
+  "cls": "by_design",
+  "cc": false,
+  "tcc": false
+ },
+ {
+  "name": "u8_string_literal",
+  "cat": "C11",
+  "code": "int main(void){ const char *s = u8\"abc\"; return (int)(s[0] == 'a'); }",
+  "cls": "by_design",
+  "cc": false,
+  "tcc": true
+ },
+ {
+  "name": "complex_real_imag",
+  "cat": "C99",
+  "code": "int main(void){ double _Complex z = 0; return (int)__real__(z); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": false
+ },
+ {
+  "name": "vla_1d",
+  "cat": "C99",
+  "code": "int main(void){ int n = 4; int a[n]; for(int i = 0; i < n; i++) a[i] = i; return a[3]; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "vla_2d",
+  "cat": "C99",
+  "code": "int main(void){ int n = 2, m = 3; int a[n][m]; for(int i = 0; i < n; i++) for(int j = 0; j < m; j++) a[i][j] = i * m + j; return a[1][2]; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "vla_sizeof_runtime",
+  "cat": "C99",
+  "code": "static int f(int n){ int a[n]; return (int)sizeof(a); } int main(void){ return f(4); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "variadic_va_list",
+  "cat": "语义",
+  "code": "#include <stdarg.h>\nstatic int add(int n, ...){ va_list ap; int s = 0; va_start(ap, n); for(int i = 0; i < n; i++) s += va_arg(ap, int); va_end(ap); return s; } int main(void){ return add(3, 1, 2, 3); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "varargs_mixed_types",
+  "cat": "语义",
+  "code": "#include <stdarg.h>\nstatic long long mix(int n, ...){ va_list ap; long long s = 0; va_start(ap, n); for(int i = 0; i < n; i++){ if(i % 2) s += va_arg(ap, long long); else s += va_arg(ap, int); } va_end(ap); return s; } int main(void){ return (int)mix(4, 1, 10LL, 2, 20LL); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "fnptr_through_struct",
+  "cat": "文法",
+  "code": "struct Ops { int (*add)(int, int); }; static int plus(int a, int b){ return a + b; } int main(void){ struct Ops o; o.add = plus; return o.add(2, 3); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "fnptr_as_param",
+  "cat": "文法",
+  "code": "static int apply(int (*f)(int), int x){ return f(x); } static int dbl(int x){ return x * 2; } int main(void){ return apply(dbl, 5); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "recursion_mutex",
+  "cat": "文法",
+  "code": "static unsigned fib(unsigned n){ return n < 2 ? n : fib(n - 1) + fib(n - 2); } int main(void){ return (int)fib(12); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "static_local_persist",
+  "cat": "语义",
+  "code": "static int counter(void){ static int n; n++; return n; } int main(void){ counter(); counter(); return counter(); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "string_to_char_ptr",
+  "cat": "历史",
+  "code": "int main(void){ char *s = \"abc\"; return (int)s[1]; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "implicit_void_ptr_conv",
+  "cat": "语义",
+  "code": "static int buf[4];\nint main(void){ void *v = buf; int *p = v; p[0] = 3; int r = p[0]; return r; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "cast_discard_qual",
+  "cat": "语义",
+  "code": "static const int t[3] = {1, 2, 3}; int main(void){ int *p = (int *)t; (void)p; return t[1]; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "negative_array_index",
+  "cat": "语义",
+  "code": "int main(void){ int t[5]; int *p = t + 2; p[0] = 4; p[-2] = 1; p[2] = 9; return t[0] + t[4]; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "cond_assign_in_test",
+  "cat": "文法",
+  "code": "static int nd(void){ static int n; n++; return n; } int main(void){ int x; while((x = nd()) < 3) ; return x; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "array_of_struct_const",
+  "cat": "文法",
+  "code": "struct E { const char *k; int v; }; static const struct E tab[] = { {\"a\", 1}, {\"b\", 2}, {0, 0} }; int main(void){ int s = 0; for(int i = 0; tab[i].k; i++) s += tab[i].v; return s; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "pointer_to_pointer",
+  "cat": "文法",
+  "code": "int main(void){ int a = 3; int *p = &a; int **pp = &p; **pp = 7; return a; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "ternary_assign_lvalue",
+  "cat": "文法",
+  "code": "int main(void){ int a, b; int c = 0; *(c ? &a : &b) = 5; return c ? b : 0; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "mod_neg_div",
+  "cat": "语义",
+  "code": "int main(void){ int a = -7, b = 3; return a / b + a % b; }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ },
+ {
+  "name": "udiv_mod",
+  "cat": "语义",
+  "code": "int main(void){ unsigned a = 4294967295u; return (int)(a % 97u); }",
+  "cls": "ok",
+  "cc": true,
+  "tcc": true
+ }
+]

@@ -279,6 +279,7 @@ SUITES = [
     ("trirv_cc_deref.py", "trirv_cc struct 解引用拷贝 2 项", False, None),
     ("trirv_cc_fnptr_agg_ret.py", "trirv_cc 经函数指针按值返回聚合体——诚实拒绝（正例 13 / 负例 18 / 保守拒绝 1）", False, None),
     ("trirv_cpp_vcall_agg_ret.py", "C++ 前端 × trirv_cc：虚函数按值返回类对象——诚实拒绝（负例 2 / 正例 1）", False, None),
+    ("trirv_cc_c_constructs.py", "trirv_cc 常用 C 构造覆盖面 127 例（基线冻结、只进不退；M2-3a 真缺口 12）", False, None),
     ("trirv_oracle_strict.py", "cpp strict oracle L1-L5", True, None),
     ("trirv_cpp_semantics_fuzz.py", "L6 C++ 语义变异模糊 64 例", False, None),
     ("trirv_cpp_cross_backend.py", "L7 跨后端运行时 77 例", False, None),
