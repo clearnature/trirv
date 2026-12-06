@@ -5955,6 +5955,9 @@ typedef struct CgState {
     char *OUTPOOL;
     int OUTPOOL_N;
     int OUTPOOL_CAP;
+    char **OUTPOOL_ALL;   /* 行池全部块（含已满的）：汇编映像生成后整池归还，见 cg_out_release */
+    int NOUTPOOL_ALL;
+    int CAPOUTPOOL_ALL;
     /* 持久化寄存器池
      * ---------------
      * 有调用的函数只能用 callee-saved 的 s1,s2..s6——被调者不会破坏它们，
@@ -6093,7 +6096,9 @@ static void gen_glob_data(void){
    从底部蚕食掉，汇编末尾的大数组（OUT 扩容 2.36M / prog 2.40M / 符号展开表 2×1.18M）
    要整块连续空间，只能顶高 brk。行池按 25 万 tryte 的块 bump 分配：同样的行约 2.9M，
    且不再用十几万个小块切碎空闲区。换块时旧块尾部余量作废（上限一块）。
-   两遍生成的第 0 遍占位行留在池里不回收（每函数 2 行，量小）。 */
+   两遍生成的第 0 遍占位行留在池里不回收（每函数 2 行，量小）。
+   每块登记进 OUTPOOL_ALL——旧块的行仍被 OUT 引用，不能换块就释放；汇编映像生成后
+   由 cg_out_release 整池归还（ADR-47 账单二）。 */
 static char*out_pool(const char*s){
     int n=(int)strlen(s)+1;
     if(!CG.OUTPOOL||CG.OUTPOOL_N+n>CG.OUTPOOL_CAP){
@@ -6101,6 +6106,8 @@ static char*out_pool(const char*s){
         CG.OUTPOOL=malloc((size_t)cap);
         if(!CG.OUTPOOL){ fprintf(stderr,"trirv_cc: out of memory（输出行池）\n"); exit(125); }
         CG.OUTPOOL_N=0; CG.OUTPOOL_CAP=cap;
+        GROW(CG.OUTPOOL_ALL,CG.CAPOUTPOOL_ALL,CG.NOUTPOOL_ALL,sizeof(char*));
+        CG.OUTPOOL_ALL[CG.NOUTPOOL_ALL++]=CG.OUTPOOL;
     }
     memcpy(CG.OUTPOOL+CG.OUTPOOL_N,s,(size_t)n);
     CG.OUTPOOL_N+=n;
@@ -6110,6 +6117,16 @@ static void emitf(const char*fmt,...){
     char buf[512]; va_list ap; va_start(ap,fmt); vsnprintf(buf,sizeof(buf),fmt,ap); va_end(ap);
     if(CG.NOUT>=CG.CAPOUT){CG.CAPOUT=CG.CAPOUT?CG.CAPOUT*2:256;CG.OUT=realloc(CG.OUT,CG.CAPOUT*sizeof(char*));}
     CG.OUT[CG.NOUT++]=out_pool(buf);
+}
+/* 行池与 OUT 整体归还。汇编映像（assemble_all）生成之后两者再无读者——write_trv2 只读映像。
+   自编译里行池约 2.5M + OUT 2.36M，此前留到进程结束；先归还，随后分配的 w/off/stream
+   才落得进空洞、不再顶高 brk（ADR-47 账单二）。调用之后 emitf 不可再用。 */
+static void cg_out_release(void){
+    for(int i=0;i<CG.NOUTPOOL_ALL;i++) free(CG.OUTPOOL_ALL[i]);
+    free(CG.OUTPOOL_ALL);
+    CG.OUTPOOL_ALL=NULL; CG.NOUTPOOL_ALL=0; CG.CAPOUTPOOL_ALL=0;
+    CG.OUTPOOL=NULL; CG.OUTPOOL_N=0; CG.OUTPOOL_CAP=0;
+    free(CG.OUT); CG.OUT=NULL; CG.NOUT=0; CG.CAPOUT=0;
 }
 static char* newlbl(const char*tag){ char b[32]; snprintf(b,sizeof(b),"_L%d",++CG.LBL); (void)tag; return strdup(b); }
 static void lbl(const char*s){ emitf("%s:",s); }
@@ -10105,8 +10122,8 @@ int main(int argc,char**argv){
         /* 此后不再读 token（lex 只在此处调用一次；AST 只借用 token 的字符串
            指针，字符串各自独立分配，不随数组释放）。预处理文本同理。
            token 结构数组在自编译里 8.26M tryte（131072×63）——释放后的整块
-           空洞随后被输出行池、OUT、标签表吃掉；峰值移到最终汇编的大缓冲
-           （见 ADR-47 两份账单）。 */
+           空洞随后在代码生成期被输出行池、OUT、标签表占用；汇编映像生成后
+           行池与 OUT 再整体归还（cg_out_release）。堆峰值的构成见 ADR-47。 */
         free(LEX.TOKS); LEX.TOKS=NULL; LEX.CAPTOK=0; LEX.NTOK=0;
     }
     /* 能力闸门：未实现特性直接拒绝，交由统一后端回退到 Python 参考实现。
@@ -10301,7 +10318,10 @@ int main(int argc,char**argv){
      * 引用（留给链接期），而最终编码轮的未定义标签现为硬错误（见 ASM_FINAL）——库单元
      * 的 _start 里 `JAL ra, main` 并没有 main。导出模式因此不汇编。 */
     int n=0; uint32_t*prog=NULL;
-    if(!is_trvo) prog=assemble_all(&n);
+    if(!is_trvo){
+        prog=assemble_all(&n);
+        if(prog) cg_out_release();   /* 映像已生成：行池与 OUT 让位给 write_trv2 的 w/off/stream */
+    }
 
     /* TRVO 导出模式：输出文件以 .trvo 结尾时写中间格式（可再链接）。
      * 文本行式：FUNC/PARAM/LINE/GLOB/STR/LBLBASE/END。 */
