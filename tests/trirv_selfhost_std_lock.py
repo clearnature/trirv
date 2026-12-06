@@ -583,8 +583,8 @@ def non_posix_implicit(diag):
 # (键, 说明, 上限)。上限只降不升，且必须等于当前实测：回升即 FAIL；下降了就同批下调表值。
 TY_RATCHET = [
     ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 73),
-    ("bridge", "type_from_string( + type_to_string( 调用点", 32),
-    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 206),
+    ("bridge", "type_from_string( + type_to_string( 调用点", 31),
+    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 205),
     ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点", 37),
 ]
 # 字符串类型助手的全部入口：吃或吐「类型串」的编译器内部函数。新增同类函数必须进这张表（表外的新函数
@@ -662,6 +662,15 @@ TY_ANCHORS = [
      'typedef int A[4];\n'
      'static int sum(int a[], int n){ int i, s = 0; for (i = 0; i < n; i++) s = s + a[i]; return s; }\n'
      'int main(void){ int t[4] = { 1, 2, 3, 4 }; A *p = (A *)&t; return sum(t, 4) + (*p)[2]; }\n'),
+    # M2-3a B1（声明符文法）：函数指针数组、指向数组的指针、多声明符混排——此前靠字面匹配 ( * 名 ) 的形态
+    ("函数指针数组 + 指向数组的指针 + 多声明符混排",
+     'static int inc(int x){ return x + 1; }\n'
+     'static int dbl(int x){ return x * 2; }\n'
+     'static int (*tab[2])(int);\n'
+     'static int pick(int (*f)(int), int x){ return f(x); }\n'
+     'int main(void){ int t[2] = { 3, 4 }; int (*d)[2] = &t, *e = t;\n'
+     '  tab[0] = inc; tab[1] = dbl;\n'
+     '  return tab[1](pick(tab[0], (*d)[0])) + *e + (*d)[1]; }\n'),
 ]
 
 

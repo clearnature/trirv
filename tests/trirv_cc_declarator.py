@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""trirv_cc 声明符文法门禁（M2-3a B1，ADR-48，2026-12-07）。
+
+背景：此前声明符靠字面匹配 `( * 名 )`，函数指针在四处（局部、块作用域 typedef、结构体成员、文件作用域、
+形参表）被抹成 "int*"，签名解析完就丢；括号嵌套、函数指针数组、函数类型别名、原型里的无名函数指针形参
+一律报错或走错路。本批换成递归下降声明符（C11 6.7.6），函数指针带完整签名。这是 B2 根治
+「经函数指针按值返回聚合体」的前提。
+
+契约：每个程序先在宿主编译器上编译运行取正确值（期望值现测，不写死），再要求 trirv_cc 接受它、
+产物在 VM 上的退出码与宿主相同。布局不能直接拿宿主比对（指针 9 tryte 对 8 字节），所以布局用
+与字长无关的布尔不变量检查。
+
+覆盖：
+  - 局部声明：多声明符混排（指针 / 数组 / 指向数组的指针 / 指针数组 / 函数指针）、函数指针数组、
+    指向函数指针的指针、返回「指向数组的指针」的函数。
+  - 块作用域与文件作用域 typedef：函数指针、函数指针数组、指向数组的指针、数组别名、多声明符 typedef。
+  - 文件作用域对象：函数指针、函数指针数组、与普通对象混排、带初值；括号形态的函数定义。
+  - 结构体成员：函数指针、函数指针数组、指向数组的指针、typedef 成员、多声明符成员、布局不变量。
+  - 形参：函数指针、函数指针数组、无名形态（原型）、嵌套签名里的函数指针形参、指向「函数指针数组」的指针、
+    函数类型别名形参（按 C 语义调整成函数指针）、`[static N]` / `[const N]`；指向数组的指针形参仍走原路。
+  - 诊断：把函数本身声明成对象 / 成员必须报错、不留产物。
+
+编译器 = trirv_cc（宿主 gcc 构建），产物交 VM 运行。TRV_CC_BIN 可换成别的编译器二进制（对基线跑红用）。
+"""
+import os
+import subprocess
+import sys
+
+import _bootstrap
+from _build_cache import HOSTCC, build_host_cc
+
+ROOT = _bootstrap._R
+VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
+
+PRELUDE = """static int inc(int x){ return x + 1; }
+static int dbl(int x){ return x * 2; }
+static int add2(int a, int b){ return a + b; }
+static int sq(int x){ return x * x; }
+static int tri(int a, int b, int c){ return a * 49 + b * 7 + c; }
+"""
+
+# (名字, 期望的进程退出码【入库时宿主编译器实测；每次运行再对宿主复核】, 源码正文)
+CASES = [
+    # ---- 局部声明 ----
+    ("local_mixed_declarators", 55,
+     "int main(void){ int t[2] = {5, 7}; int *a, b = 3, c[3] = {11, 0, 0}, (*d)[2] = &t, *e[4] = {&b, 0, 0, 0};\n"
+     "  a = &b; c[1] = 13; e[1] = &c[1];\n"
+     "  return *a + c[0] + c[1] + (*d)[0] + (*d)[1] + *e[0] + *e[1]; }"),
+    ("local_fnptr_after_comma", 9,
+     "int main(void){ int x = 2, (*f)(int) = dbl, y = 3; return x + f(x) + y; }"),
+    ("local_fnptr_array_init", 8,
+     "int main(void){ int (*tab[2])(int) = {inc, dbl}; return tab[1](tab[0](3)); }"),
+    ("local_fnptr_array_assign", 8,
+     "int main(void){ int (*tab[2])(int); tab[0] = inc; tab[1] = dbl; return tab[1](tab[0](3)); }"),
+    ("local_ptr_to_array_2d", 11,
+     "int main(void){ int m[2][3] = {{1, 2, 3}, {4, 5, 6}}; int (*p)[3] = m; int r = p[1][2]; p = m + 1;\n"
+     "  return r + p[0][1]; }"),
+    ("local_ptr_to_fnptr", 7,
+     "int main(void){ int (*f)(int) = inc; int (**pp)(int) = &f; return (*pp)(6); }"),
+    ("local_fnptr_three_params", 66,
+     "int main(void){ int (*f)(int, int, int) = tri; return f(1, 2, 3); }"),
+    ("local_fnptr_returning_ptr_to_array", 30,
+     "static int buf[2] = {10, 20};\n"
+     "static int (*pick(void))[2] { return &buf; }\n"
+     "int main(void){ int (*(*q)(void))[2] = pick; int (*pa)[2] = q(); return (*pa)[0] + (*pa)[1]; }"),
+    ("local_fnptr_decl_struct_ret", 3,
+     "struct V { int x; };\n"
+     "static struct V mk(int a){ struct V v; v.x = a; return v; }\n"
+     "int main(void){ struct V (*f)(int) = mk; struct V (*tab[2])(int); tab[0] = f; tab[1] = 0;\n"
+     "  return (f != 0) + (tab[0] != 0) + (tab[1] == 0); }"),
+    # ---- 块作用域 typedef ----
+    ("block_typedef_fnptr_pair", 5,
+     "int main(void){ typedef int (*F)(int); F a = inc, b = dbl; return a(b(2)); }"),
+    ("block_typedef_fnptr_array", 5,
+     "int main(void){ typedef int (*FA[2])(int); FA t = {inc, dbl}; return t[0](t[1](2)); }"),
+    ("block_typedef_ptr_to_array", 7,
+     "int main(void){ typedef int (*PA)[3]; int m[2][3] = {{1, 2, 3}, {4, 5, 6}}; PA p = m;\n"
+     "  return p[1][0] + p[0][2]; }"),
+    ("block_typedef_array_alias", 6,
+     "int main(void){ typedef int A3[3]; A3 a = {1, 2, 3}; return a[0] + a[1] + a[2]; }"),
+    ("block_typedef_multi", 18,
+     "int main(void){ typedef int *P, (*F)(int); int v = 6; P q = &v; F f = dbl; return *q + f(v); }"),
+    ("block_typedef_ptr_to_fnptr", 8,
+     "int main(void){ typedef int (*F)(int); F f = inc, *pf = &f; F g = dbl; *pf = g; return f(4); }"),
+    # ---- 文件作用域 typedef ----
+    ("file_typedef_fnptr", 16,
+     "typedef int (*F)(int);\nstatic F gf;\nint main(void){ gf = sq; return gf(4); }"),
+    ("file_typedef_fnptr_array", 4,
+     "typedef int (*FT[2])(int);\nstatic FT tab;\nint main(void){ tab[0] = inc; tab[1] = dbl; return tab[1](tab[0](1)); }"),
+    ("file_typedef_ptr_to_array", 5,
+     "typedef int (*PA)[2];\nstatic int m[2][2] = {{1, 2}, {3, 4}};\nstatic PA p;\n"
+     "int main(void){ p = m; return p[1][1] + (*p)[0]; }"),
+    ("file_typedef_multi", 9,
+     "typedef int *PI, (*FP)(int);\nstatic FP f;\nint main(void){ int v = 3; PI q = &v; f = dbl; return *q + f(v); }"),
+    ("file_typedef_of_typedef", 7,
+     "typedef int (*F)(int);\ntypedef F G;\ntypedef G GA[2];\n"
+     "int main(void){ F f = dbl; GA t = {f, 0}; G g = t[0]; return g(3) + (t[1] == 0); }"),
+    ("file_typedef_ptr_to_fnptr", 8,
+     "typedef int (*F)(int);\ntypedef F *PF;\n"
+     "int main(void){ F f = inc; PF pf = &f; F g = *pf; *pf = dbl; return g(3) + f(2); }"),
+    # ---- 文件作用域对象 ----
+    ("file_global_fnptr_pair", 13,
+     "static int (*gp)(int), (*gq)(int);\nint main(void){ gp = sq; gq = inc; return gp(3) + gq(3); }"),
+    ("file_global_fnptr_array", 13,
+     "static int (*tab[2])(int);\nint main(void){ tab[0] = sq; tab[1] = inc; return tab[0](3) + tab[1](3); }"),
+    ("file_global_mixed_objects", 9,
+     "static int x = 5, (*f)(int), *q, y = 2;\nint main(void){ f = dbl; q = &x; return f(y) + *q; }"),
+    ("file_global_ptr_to_array", 7,
+     "static int m[2][2] = {{1, 2}, {3, 4}};\nstatic int (*p)[2];\nint main(void){ p = m + 1; return p[0][1] + (*p)[0]; }"),
+    ("file_global_fnptr_init_zero", 10,
+     "static int (*gp)(int) = 0;\nint main(void){ gp = inc; return gp(9); }"),
+    ("file_extern_fnptr_proto", 6,
+     "extern int (*gp)(int);\nint (*gp)(int);\nint main(void){ gp = dbl; return gp(3); }"),
+    ("file_fn_def_paren_form", 6,
+     "static int v6 = 6;\nstatic int (*six(void)) { return &v6; }\nint main(void){ return *six(); }"),
+    ("file_fn_proto_after_complex_global", 3,
+     "static int (*gp)(int);\nstatic int three(void);\nint main(void){ gp = 0; return three(); }\n"
+     "static int three(void){ return 3; }"),
+    # ---- 结构体成员 ----
+    ("member_fnptr_mixed", 42,
+     "struct Ops { int (*add)(int, int); int k; int (*tab[2])(int); int (*pa)[2]; };\n"
+     "int main(void){ int t[2] = {20, 30}; struct Ops o; o.k = 4; o.add = add2; o.tab[0] = inc; o.tab[1] = sq; o.pa = t;\n"
+     "  return o.add(1, 2) + o.k + o.tab[0](o.tab[1](2)) + (*o.pa)[1]; }"),
+    ("member_multi_declarator", 16,
+     "struct O { int (*f)(int), g, (*h)(int); };\n"
+     "int main(void){ struct O o; o.g = 5; o.f = inc; o.h = dbl; return o.f(o.g) + o.h(o.g); }"),
+    ("member_typedef_fnptr", 12,
+     "typedef int (*F)(int);\nstruct O { F f; F tab[2]; };\n"
+     "int main(void){ struct O o; o.f = sq; o.tab[0] = inc; o.tab[1] = o.f; return o.tab[0](2) + o.tab[1](3); }"),
+    ("member_ptr_to_array", 10,
+     "struct O { int (*pa)[3]; };\n"
+     "int main(void){ int m[2][3] = {{1, 2, 3}, {4, 5, 6}}; struct O o; o.pa = m + 1; return (*o.pa)[0] + o.pa[0][2]; }"),
+    ("member_fnptr_ptr_to_fn_array", 4,
+     "struct O { int (*(*p)[2])(int); };\n"
+     "int main(void){ int (*t[2])(int) = {inc, dbl}; struct O o; o.p = &t; int (*g)(int) = (*o.p)[0]; return g(3); }"),
+    ("member_ptr_to_fnptr", 9,
+     "struct O { int (**pp)(int); };\n"
+     "int main(void){ int (*f)(int) = inc; struct O o; o.pp = &f; return (*o.pp)(8); }"),
+    ("member_layout_invariants", 31,
+     "struct O { int (*add)(int, int); char c; int (*tab[2])(int); };\n"
+     "struct P { int (*pa)[3]; };\n"
+     "int main(void){ int r = 0; int (*tab[2])(int); int (*f)(int);\n"
+     "  if(sizeof(int (*)(int, int)) == sizeof(void *)) r += 1;\n"
+     "  if(sizeof(tab) == 2 * sizeof(void *)) r += 2;\n"
+     "  if(sizeof(f) == sizeof(void *)) r += 4;\n"
+     "  if(sizeof(struct O) == 4 * sizeof(void *)) r += 8;\n"
+     "  if(sizeof(struct P) == sizeof(void *) && sizeof(int (*)[3]) == sizeof(void *)) r += 16;\n"
+     "  (void)f; return r; }"),
+    # ---- 形参 ----
+    ("param_fnptr_basic", 10,
+     "static int apply(int (*f)(int), int x){ return f(x); }\nint main(void){ return apply(dbl, 5); }"),
+    ("param_fnptr_array", 13,
+     "static int pick(int (*tab[2])(int), int i, int x){ return tab[i](x); }\n"
+     "int main(void){ int (*t[2])(int) = {inc, sq}; return pick(t, 1, 3) + pick(t, 0, 3); }"),
+    ("param_abstract_fnptr_proto", 42,
+     "static int apply(int (*)(int), int);\nstatic int apply(int (*f)(int), int x){ return f(x); }\n"
+     "int main(void){ return apply(inc, 41); }"),
+    ("param_fnptr_in_signature", 9,
+     "static int twice(int (*f)(int (*)(int), int), int x){ int (*g)(int) = inc; return f(g, x); }\n"
+     "static int use(int (*g)(int), int x){ return g(x) + g(g(x)); }\nint main(void){ return twice(use, 3); }"),
+    ("param_ptr_to_fnptr_array", 10,
+     "static int run(int (*(*p)[2])(int), int i, int x){ int (*g)(int) = (*p)[i]; return g(x); }\n"
+     "int main(void){ int (*t[2])(int) = {inc, dbl}; return run(&t, 1, 5); }"),
+    ("param_fn_type_alias", 12,
+     "typedef int F(int);\nstatic int g(F f){ return f(6); }\nint main(void){ return g(dbl); }"),
+    ("param_static_and_qual", 10,
+     "static int f(int a[static 3]){ return a[2]; }\nstatic int g(const int a[const 3]){ return a[1]; }\n"
+     "int main(void){ int t[3] = {1, 2, 8}; return f(t) + g(t); }"),
+    ("param_static_abstract_proto", 8,
+     "static int f(int a[static 3]);\nstatic int f(int a[3]){ return a[2]; }\n"
+     "int main(void){ int t[3] = {1, 2, 8}; return f(t); }"),
+    ("param_static_abstract", 8,
+     "static int f(int[static 3]);\nstatic int f(int a[3]){ return a[2]; }\n"
+     "int main(void){ int t[3] = {1, 2, 8}; return f(t); }"),
+    ("param_ptr_to_array_static_dim", 6,
+     "static int pick2(int (*p)[3], int i, int j){ int (*q)[3] = p + i; return (*q)[j]; }\n"
+     "int main(void){ int m[2][3] = {{1, 2, 3}, {4, 5, 6}}; return pick2(m, 1, 2); }"),
+    ("param_fnptr_typedef", 7,
+     "typedef int (*F)(int);\nstatic int apply(F f, int x){ return f(x); }\nint main(void){ return apply(inc, 6); }"),
+    ("param_fnptr_typedef_array", 6,
+     "typedef int (*F)(int);\nstatic int first(F t[2]){ return t[0](3); }\n"
+     "int main(void){ F t[2] = {dbl, inc}; return first(t); }"),
+    # ---- 类型名里的抽象声明符 / 解引用调用 ----
+    ("type_name_abstract", 7,
+     "int main(void){ int r = 0; int (*tab[2])(void);\n"
+     "  if(sizeof(int (*)(int)) == sizeof(void *)) r += 1;\n"
+     "  if(sizeof(int (*)[3]) == sizeof(void *)) r += 2;\n"
+     "  if(sizeof(int (*[2])(void)) == 2 * sizeof(void *)) r += 4;\n"
+     "  (void)tab; return r; }"),
+    ("cast_fnptr_type", 10,
+     "int main(void){ int (*f)(int) = dbl; void (*g)(void) = (void (*)(void))f; return f(5) + (g == 0); }"),
+    ("call_deref_ptr_to_fnptr", 7,
+     "int main(void){ int (*f)(int) = inc; int (**pp)(int) = &f; return (*pp)(6) + (f == 0); }"),
+    ("call_deref_index_arith", 8,
+     "int main(void){ int (*tab[2])(int) = {inc, dbl}; return (*(tab + 1))(4); }"),
+    ("call_result", 5,
+     "static int (*pick(int i))(int){ int (*t[2])(int) = {inc, dbl}; return t[i]; }\n"
+     "int main(void){ return pick(0)(4); }"),
+    # ---- 诊断 ----
+    ("NEG_local_function_type_object", None,
+     "int main(void){ typedef int F(int); F f = 0; return 0; }"),
+    ("NEG_member_function_type", None,
+     "typedef int F(int);\nstruct S { F m; int x; };\nint main(void){ return 0; }"),
+    ("NEG_array_of_functions", None,
+     "typedef int F(int);\nint main(void){ F a[2]; return 0; }"),
+    ("NEG_function_returning_function", None,
+     "typedef int F(int);\nint main(void){ F (g)(int); (void)g; return 0; }"),
+]
+
+
+def run(cmd, timeout=180):
+    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+    return r.returncode, (r.stdout + r.stderr)
+
+
+def vm_exit(trv):
+    rc, msg = run([VM, trv], 60)
+    if "exit=" not in msg:
+        return None
+    return int(msg.split("exit=")[-1].split()[0]) & 0xff
+
+
+def host_oracle(cc, src, exe):
+    """宿主编译器编译并运行同一份源码，返回进程退出码（合法 C 的正确值）。"""
+    rc, msg = run([cc, "-std=c23", "-w", "-o", exe, src], 120)
+    if rc != 0:
+        return None, msg.strip()[-160:]
+    r = subprocess.run([exe], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    return r.returncode & 0xff, ""
+
+
+def main():
+    cc = os.environ.get("TRV_CC_BIN") or build_host_cc()
+    d = _bootstrap.run_dir()
+    ok = bad = 0
+
+    def check(tag, cond, detail=""):
+        nonlocal ok, bad
+        if cond:
+            ok += 1
+            print("PASS %s" % tag)
+        else:
+            bad += 1
+            print("FAIL %s: %s" % (tag, detail[:260]))
+
+    def put(name, text):
+        p = os.path.join(d, name)
+        with open(p, "w") as fp:
+            fp.write(text)
+        return p
+
+    npos = nneg = 0
+    for name, want, body in CASES:
+        s = put("dcl_%s.c" % name, PRELUDE + body + "\n")
+        trv = s[:-2] + ".trv"
+        if os.path.exists(trv):
+            os.remove(trv)
+        if name.startswith("NEG_"):
+            # 诊断用例：同样必须是宿主拒绝的非法 C，trirv_cc 报错退出、不留产物
+            nneg += 1
+            hval, herr = host_oracle(HOSTCC, s, s[:-2] + ".host")
+            check("负例 %s：宿主也拒绝（非法 C）" % name[4:], hval is None, "宿主收了: %r" % hval)
+            rc, msg = run([cc, s, trv])
+            check("负例 %s：trirv_cc 报错退出、不留产物" % name[4:],
+                  rc != 0 and not os.path.exists(trv) and "error" in msg,
+                  "rc=%r msg=%r" % (rc, msg.strip()[-240:]))
+            continue
+        npos += 1
+        hval, herr = host_oracle(HOSTCC, s, s[:-2] + ".host")
+        check("正例 %s：宿主 oracle = %s" % (name, want), hval == want,
+              "宿主 %r %s" % (hval, herr))
+        rc, msg = run([cc, s, trv])
+        got = vm_exit(trv) if rc == 0 else None
+        check("正例 %s：trirv_cc 编译并在 VM 里得 %s" % (name, want), rc == 0 and got == hval,
+              "rc=%r vm=%r %s" % (rc, got, msg.strip()[-200:]))
+
+    print("trirv_cc 声明符文法（运行期对拍宿主）：正例 %d / 负例 %d，共 %d PASS / %d FAIL"
+          % (npos, nneg, ok, bad))
+    return 0 if bad == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
