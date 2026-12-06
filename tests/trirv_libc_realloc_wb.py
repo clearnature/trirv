@@ -12,8 +12,9 @@
                  unsigned → unsigned long、分配器四个入口名加前缀（避开宿主的内建 malloc
                  声明与 ASan 的拦截器）、步长 9 → 8（对齐余量 8 → 7；显式适配表，每条锚点
                  必须恰好出现一次），前面接一个把 brk 垫在静态 long 数组上的垫片；main
-                 那一行原样。语料按步长参数化，同一份在两处跑。libc 在目标上 int 与指针
-                 同宽、互相直接赋值，这一列用 -Wno-int-conversion 放行（唯一的已知例外）。
+                 那一行原样。语料按步长参数化，同一份在两处跑。libc 与语料里 int 与指针之间
+                 一律写显式强转（2026-12-07 起；此前 libc 的空闲表头与块头 next 槽是 int，
+                 沿链走、摘链、挂链都是直接赋值），这一列不放行任何诊断。
   列 2 trirv_cc：语料自己 #include 了 libc，不链 libc.trvo；C VM 运行。
   列 3 tri-tcc ：同上（-nostdlib 口径同 trirv_arena_unit，brk 由 syscall_shim 提供）。
   列 4 trirv_cc → PyVM：libc 文本 + 语料正文经 trirv_cc_backend.compile_c（与
@@ -48,13 +49,10 @@ TCC_CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
               "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include", "-I", "cc"]
 TCC_SHIM = "cpp/c/port_tcc/syscall_shim.c"        # 提供 brk；libc 由语料 #include，不再链接
 OWNED = ("cc/trirv_libc.c", "tests/corpus/trirv_libc_whitebox.c")
-# libc 与语料里 int↔指针的直接赋值是目标上的既定写法（guest 两者同宽）；tri-tcc 对任何
-# 指针↔整数转换都报类型级告警（显式转换与赋值两种措辞），列 3 按已知口径放行。
-TCC_KNOWN = ("cast between pointer and integer of different size",
-             "assignment makes pointer from integer without a cast",
-             "assignment makes integer from pointer without a cast")
+# tri-tcc 按它自己的类型模型对指针与整数的混处报类型级告警（2026-12-07 实测：libc 与语料里
+# 已经没有不带强转的指针↔整数赋值，剩下的只有这一条措辞），列 3 按已知口径放行。
+TCC_KNOWN = ("cast between pointer and integer of different size",)
 STRICT = ["-std=c23", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror"]
-HOST_RELAX = ["-Wno-int-conversion"]        # 仅放行 libc 既有的 int↔指针直接赋值
 ASAN = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
 MAIN_LINE = "int main(void) { return wb_run(); }"
 NAMES = ["t00 起点", "t01 无符号最大值", "t02 对齐/需求字数边界", "t03 加/乘溢出边界",
@@ -100,7 +98,7 @@ static int tri_need(int n, int *out) { *out = 2 + (n + 8) / 9; return 0; }
 # libc 改了写法这里会先报错，逼着同步。
 MUTANTS = [
     ("删掉堆顶扩张分支", [("if (blk + osz == top) {", "if (0) {")], ("t04", "t09", "t11")),
-    ("吞并后继后不摘链", [("if (prev == 0) *fh = *(cur + 1); else *(prev + 1) = *(cur + 1);", ";")],
+    ("吞并后继后不摘链", [("if (prev == 0) *fh = *((int **)cur + 1); else *((int **)prev + 1) = *((int **)cur + 1);", ";")],
      ("t05", "t05b", "t06")),
     ("吞并后余量不足 3 字仍按 need 写块头", [("} else *blk = have;", "} else *blk = need;")],
      ("t05b", "t13")),       # 2026-12-06 白盒首跑抓到的真 bug：余下 1–2 字没人认领，块链断开
@@ -241,8 +239,8 @@ def main():
         for name, hcc, extra in (("gcc", "gcc", ["-O2"]), ("clang", "clang", ["-O2"]),
                                  ("clang+ASan/UBSan", "clang", ASAN)):
             exe = os.path.join(d, "libc_wb_" + name.replace("/", "_").replace("+", "_"))
-            r = run([hcc] + STRICT + HOST_RELAX + extra + [tu, "-o", exe])
-            check("列 1 宿主 %s 严格 -std=c23 零诊断编译（测试本地适配副本）" % name,
+            r = run([hcc] + STRICT + extra + [tu, "-o", exe])
+            check("列 1 宿主 %s 严格 -std=c23 零诊断编译（不放行任何告警；测试本地适配副本）" % name,
                   r.returncode == 0 and r.stdout == "" and r.stderr == "", r.stdout + r.stderr)
             if r.returncode != 0:
                 continue

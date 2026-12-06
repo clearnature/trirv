@@ -51,14 +51,14 @@ static void wb(int f)
 static int *wb_top(void)
 {
     int *t;
-    t = brk(0);
+    t = (int *)brk(0);
     return t;
 }
 
 static int *wb_base(void)
 {
     int *b;
-    b = WB_BASE;
+    b = (int *)WB_BASE;
     return b;
 }
 
@@ -124,7 +124,7 @@ static int wb_freelist_ok(void)
             if (prev + *prev == cur) return 5;
         }
         prev = cur;
-        cur = *(cur + 1);
+        cur = *((int **)cur + 1);
         n = n + 1;
         if (n > 100000) return 6;
     }

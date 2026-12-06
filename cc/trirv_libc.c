@@ -14,6 +14,8 @@
        guest 上 n 是有符号 45-trit 且已拒负值，其实到不了溢出——纯防御。
      - realloc 能原地就原地（2026-12-06，M2-3 第 0 步）：收缩原地切尾；扩张先吞并物理
        后继空闲块，不够且贴顶就推进 brk，都不行才搬家。
+     - int 与指针同宽（都是 1 个字），但两者之间一律写显式强转（2026-12-07）：brk 的
+       返回值是 int，拿它当字指针用的地方写 (int *)。
 
    对外 API：
      int* malloc(int n)        n = 请求 tryte 数，返回数据区字指针
@@ -83,28 +85,30 @@ static int tri_grow_top(int words) {
     return brk(0) == newtop;
 }
 
-/* 跨调用状态：空闲链表头（BSS，0=空链表） */
-int TRI_FREE_HEAD;
+/* 跨调用状态：空闲链表头（BSS，0=空链表）。块头的 next 槽（第 1 个字）与它存的都是字地址，
+   一律按指针类型读写（2026-12-07）：此前 next 槽与表头都是 int，沿链走、摘链、挂链每一步都是
+   一次 int 与指针的直接赋值。 */
+int *TRI_FREE_HEAD;
 
 /* 按地址升序把 blk 插入空闲链表 */
 void insert_free(int *blk) {
-    int *fh; int *prev; int *cur;
+    int **fh; int *prev; int *cur;
     fh = &TRI_FREE_HEAD;
     prev = 0;
     cur = *fh;
     while (cur != 0 && cur < blk) {
         prev = cur;
-        cur = *(cur + 1);
+        cur = *((int **)cur + 1);
     }
-    *(blk + 1) = cur;
+    *((int **)blk + 1) = cur;
     if (prev == 0) *fh = blk;
-    else *(prev + 1) = blk;
+    else *((int **)prev + 1) = blk;
 }
 
 /* 首次适配分配：优先复用空闲块，否则向 brk 扩展 */
 int* malloc(int n) {
-    int need; int *fh; int *prev; int *cur; int sz; int *nxt; int *rest;
-    int baddr;
+    int need; int **fh; int *prev; int *cur; int sz; int *nxt; int *rest;
+    int *baddr;
     if (n < 0) {
         /* 2026-12-05：负长度诚实失败。尺寸算术出错（负的元素个数/字节数）传到这里，旧行为
            是 need 变负 → 首个空闲块「够大」→ 切分点落在块头之前、再向空闲链插入一个假块：
@@ -121,9 +125,9 @@ int* malloc(int n) {
     while (cur != 0) {
         sz = *cur;                   /* cur[0] = 块大小（字） */
         if (sz >= need) {
-            nxt = *(cur + 1);        /* cur[1] = next */
+            nxt = *((int **)cur + 1);        /* cur[1] = next */
             if (prev == 0) *fh = nxt;
-            else *(prev + 1) = nxt;
+            else *((int **)prev + 1) = nxt;
             if (sz - need >= 3) {    /* 剩余够放一个最小块则切分 */
                 rest = cur + need;
                 *cur = need;          /* 0.1.20：切分后分配块头必须改成 need。
@@ -136,9 +140,9 @@ int* malloc(int n) {
             return cur + 2;          /* 数据区 = 块头 + 2 字 */
         }
         prev = cur;
-        cur = *(cur + 1);
+        cur = *((int **)cur + 1);
     }
-    baddr = brk(0);                  /* 查询当前堆顶 */
+    baddr = (int *)brk(0);           /* 查询当前堆顶（brk 的返回值是 int，转成字指针要写显式强转） */
     if (!tri_grow_top(need)) {       /* 扩展失败 */
         /* 2026-12-05：堆耗尽诚实失败。旧行为返回 0，而调用方（编译器）普遍
            不检查——NULL 写会砸穿零页/全局/栈底，表现为静默损坏（L3 stage2
@@ -155,7 +159,7 @@ int* malloc(int n) {
 
 /* 释放并与相邻空闲块合并 */
 void free(int *p) {
-    int *blk; int *fh; int *prev; int *cur; int sz; int *nxt;
+    int *blk; int **fh; int *prev; int *cur; int sz; int *nxt;
     if (p == 0) return;
     blk = p - 2;
     fh = &TRI_FREE_HEAD;
@@ -163,24 +167,24 @@ void free(int *p) {
     cur = *fh;
     while (cur != 0 && cur < blk) {  /* 定位插入点：cur 是首个 > blk 的空闲块 */
         prev = cur;
-        cur = *(cur + 1);
+        cur = *((int **)cur + 1);
     }
     sz = *blk;
     /* 与后继合并：cur 恰好紧邻 blk 末尾 */
     if (cur != 0 && cur == blk + sz) {
-        nxt = *(cur + 1);
+        nxt = *((int **)cur + 1);
         sz = sz + *cur;
         cur = nxt;
     }
     /* 与前驱合并：prev 末尾恰好紧邻 blk */
     if (prev != 0 && prev + *prev == blk) {
         *prev = *prev + sz;
-        *(prev + 1) = cur;
+        *((int **)prev + 1) = cur;
     } else {
         *blk = sz;
-        *(blk + 1) = cur;
+        *((int **)blk + 1) = cur;
         if (prev == 0) *fh = blk;
-        else *(prev + 1) = blk;
+        else *((int **)prev + 1) = blk;
     }
 }
 
@@ -207,7 +211,7 @@ int* calloc(int n, int sz) {
      扩张：先吞并物理后继空闲块；不够且后继贴顶（或本块贴顶）就推进 brk；都不行才搬家。
    判定顺序是负长度 → 空指针 → 零长度，所以 realloc(0, 0) 与 malloc(0) 同义。 */
 int* realloc(int *p, int n) {
-    int *blk; int *np; int *fh; int *prev; int *cur; int *top; int *rest;
+    int *blk; int *np; int **fh; int *prev; int *cur; int *top; int *rest;
     int osz; int need; int have; int copy; int i;
     if (n < 0) return malloc(n);        /* 沿用 malloc 的负长度诊断（exit 134），走不到返回 */
     if (p == 0) return malloc(n);
@@ -219,16 +223,16 @@ int* realloc(int *p, int n) {
         if (osz - need >= 3) { *blk = need; rest = blk + need; *rest = osz - need; *(rest + 1) = 0; free(rest + 2); }
         return p;
     }
-    top = brk(0);
+    top = (int *)brk(0);
     fh = &TRI_FREE_HEAD;
     prev = 0;
     cur = *fh;                          /* 空闲表按地址升序：循环结束时 cur 是首个不在 blk 之下的空闲块 */
-    while (cur != 0 && cur < blk) { prev = cur; cur = *(cur + 1); }
+    while (cur != 0 && cur < blk) { prev = cur; cur = *((int **)cur + 1); }
     if (cur == blk + osz) {             /* 物理后继是空闲块：并入 */
         have = osz + *cur;
         if (have < need && cur + *cur == top && tri_grow_top(need - have)) have = need;
         if (have >= need) {
-            if (prev == 0) *fh = *(cur + 1); else *(prev + 1) = *(cur + 1);   /* 摘链 */
+            if (prev == 0) *fh = *((int **)cur + 1); else *((int **)prev + 1) = *((int **)cur + 1);   /* 摘链 */
             if (have - need >= 3) {          /* 余量够一个最小块才切回去；不够就整块都归它，块头写合并后的字数 */
                 *blk = need; rest = blk + need; *rest = have - need; *(rest + 1) = 0; free(rest + 2);
             } else *blk = have;
