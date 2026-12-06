@@ -634,8 +634,8 @@ static void pp_subst(const char *body, char **params, int np, char **args,
                 else { rt=r; rlen=len; }
                 p=e;
             } else if(*r){ rt=r; rlen=1; p=r+1; }
-            else { fprintf(stderr,"error: '##' cannot appear at end of macro expansion\n"); exit(1); }
-            if(!seen){ fprintf(stderr,"error: '##' cannot appear at start of macro expansion\n"); exit(1); }
+            else { cx_errorf("error: '##' cannot appear at end of macro expansion\n"); break; }
+            if(!seen){ cx_errorf("error: '##' cannot appear at start of macro expansion\n"); }
             while(rlen>0&&(*rt==' '||*rt=='\t'||*rt=='\n')){ rt++; rlen--; }
             while(rlen>0&&(rt[rlen-1]==' '||rt[rlen-1]=='\t'||rt[rlen-1]=='\n')) rlen--;
             int e=*n; while(e>0&&((*out)[e-1]==' '||(*out)[e-1]=='\t'||(*out)[e-1]=='\n')) e--;
@@ -647,9 +647,8 @@ static void pp_subst(const char *body, char **params, int np, char **args,
                     if(slen>=(int)sizeof(cat)){ fprintf(stderr,"error: pasted token too long\n"); exit(1); }
                     memcpy(cat,(*out)+b,(size_t)(e-b)); memcpy(cat+(e-b),rt,(size_t)rlen);
                     if(!pp_paste_ok(cat,slen)){
-                        fprintf(stderr,"error: pasting formed '%.*s', an invalid preprocessing token\n",
-                                slen>200?200:slen,cat);
-                        exit(1);
+                        cx_errorf("error: pasting formed '%.*s', an invalid preprocessing token\n",
+                                slen>200?200:slen,cat); rlen=0;
                     }
                 }
                 pp_reserve(out,n,cap,rlen);
@@ -664,7 +663,7 @@ static void pp_subst(const char *body, char **params, int np, char **args,
         if(*p=='#'){
             if(isobj){ pp_putc(out,n,cap,*p++); seen=1; continue; }   /* 对象宏里 `#` 是普通记号 */
             const char *nx=pp_hash_param(p,params,np,args,out,n,cap);
-            if(!nx){ fprintf(stderr,"error: '#' is not followed by a macro parameter\n"); exit(1); }
+            if(!nx){ cx_errorf("error: '#' is not followed by a macro parameter\n"); pp_putc(out,n,cap,*p++); continue; }
             p=nx; seen=1; continue;
         }
         if(pp_isid0((unsigned char)*p)){
@@ -978,8 +977,7 @@ static long long pp_eval(const char *expr){
                     r=pp_has_op(fops[foi],a,(int)(e-a));
                     q=*e?e+1:e;
                 } else {
-                    fprintf(stderr,"error: missing '(' after %s in preprocessor condition\n",fops[foi]);
-                    exit(1);
+                    cx_errorf("error: missing '(' after %s in preprocessor condition\n",fops[foi]); r=0; q=p+strlen(fops[foi]);
                 }
                 { char nb[32]; snprintf(nb,sizeof(nb),"%lld",r); pp_puts(&buf,&n,&cap,nb); }
                 p=q; continue;
@@ -1016,9 +1014,8 @@ static void pp_do_include(const char*q,const char*dir,int depth){
         q=ex; while(*q==' '||*q=='\t')q++;
     }
     if(!(*q=='"'||*q=='<')){
-        fprintf(stderr,"%s:%d: fatal error: #include expects \"FILENAME\" or <FILENAME>\n",
-                PP.PP_FILE?PP.PP_FILE:"<input>",PP.PP_LINE);
-        exit(1);
+        cx_errorf("%s:%d: fatal error: #include expects \"FILENAME\" or <FILENAME>\n",
+                PP.PP_FILE?PP.PP_FILE:"<input>",PP.PP_LINE); return;
     }
     {
         char path[1024]; int pn=0;
@@ -1125,7 +1122,7 @@ static void pp_process(char *src, const char *dir, int depth){
     while(*p||ln){
         /* 逻辑行（续行 \\ + \n 合并） */
         int phys=pp_read_line(&p,&line,&lcap); ln=(int)strlen(line);
-        PP.PP_LINE+=phys;
+        PP.PP_LINE+=phys; CX.err_bad=0;   /* S4：每个逻辑行重新记账 */
         if(getenv("PP_TRACE")) fprintf(stderr,"[ppt] %d %.*s\n",PP.out_n,ln<50?ln:50,line);
         const char *q=line; while(*q==' '||*q=='\t')q++;
         int active=st[sp].active;
@@ -1140,7 +1137,7 @@ static void pp_process(char *src, const char *dir, int depth){
                 while(*q&&(pp_isidc((unsigned char)*q))&&nn<255) name[nn++]=*q++;
                 name[nn]=0;
                 if(!nn||pp_isidc((unsigned char)*q)){
-                    fprintf(stderr,"%s:%d: error: invalid or too-long macro name\n",PP.PP_FILE,PP.PP_LINE); exit(1); }
+                    cx_errorf("%s:%d: error: invalid or too-long macro name\n",PP.PP_FILE,PP.PP_LINE); goto skip; }
                 int funclike=(*q=='(');
                 char *params[16]; int np=0;
                 int variadic=0; char vaname[128]="__VA_ARGS__";
@@ -1154,8 +1151,8 @@ static void pp_process(char *src, const char *dir, int depth){
                             char pn[128]; int k=0;
                             while(*q&&(pp_isidc((unsigned char)*q))&&k<127) pn[k++]=*q++;
                             if(!k||pp_isidc((unsigned char)*q)){
-                                fprintf(stderr,"%s:%d: error: invalid character or too-long name in macro parameter list of '%s'\n",
-                                        PP.PP_FILE,PP.PP_LINE,name); exit(1); }
+                                cx_errorf("%s:%d: error: invalid character or too-long name in macro parameter list of '%s'\n",
+                                        PP.PP_FILE,PP.PP_LINE,name); goto skip; }
                             pn[k]=0;
                             while(isspace((unsigned char)*q))q++;
                             if(q[0]=='.'&&q[1]=='.'&&q[2]=='.'){ variadic=1; memcpy(vaname,pn,(size_t)k+1); q+=3; }
@@ -1166,8 +1163,8 @@ static void pp_process(char *src, const char *dir, int depth){
                         while(isspace((unsigned char)*q))q++;
                         /* C 法：形参之间必须有逗号（`X Y` 曾被当成 `X,Y` 静默接受） */
                         if(*q!=','&&*q!=')'&&*q){
-                            fprintf(stderr,"%s:%d: error: ',' expected in macro parameter list of '%s'\n",
-                                    PP.PP_FILE,PP.PP_LINE,name); exit(1); }
+                            cx_errorf("%s:%d: error: ',' expected in macro parameter list of '%s'\n",
+                                    PP.PP_FILE,PP.PP_LINE,name); goto skip; }
                         if(*q==',')q++;
                     }
                     if(*q==')')q++;
@@ -1214,9 +1211,8 @@ static void pp_process(char *src, const char *dir, int depth){
                 if(active){ const char*q2=q;
                     while(*q2==' '||*q2=='\t')q2++;
                     if(!strncmp(q2,"pack",4)&&!pp_isidc((unsigned char)q2[4])){
-                        fprintf(stderr,"%s:%d: fatal error: #pragma pack is not supported on TriRV (struct members are 9-tryte slots)\n",
-                                PP.PP_FILE?PP.PP_FILE:"<input>",PP.PP_LINE);
-                        exit(1);
+                        cx_errorf("%s:%d: fatal error: #pragma pack is not supported on TriRV (struct members are 9-tryte slots)\n",
+                                PP.PP_FILE?PP.PP_FILE:"<input>",PP.PP_LINE); goto skip;
                     }
                 }
                 /* 保留给词法器（#pragma weak 等） */
@@ -1229,9 +1225,8 @@ static void pp_process(char *src, const char *dir, int depth){
                  * 仅活动分支生效（#if 0 里的 #error 不算）。 */
                 if(active){
                     while(*q==' '||*q=='\t')q++;
-                    fprintf(stderr,"%s:%d: fatal error: #error%s%s\n",
-                            PP.PP_FILE?PP.PP_FILE:"<input>",PP.PP_LINE,*q?" ":"",q);
-                    exit(1);
+                    cx_errorf("%s:%d: fatal error: #error%s%s\n",
+                            PP.PP_FILE?PP.PP_FILE:"<input>",PP.PP_LINE,*q?" ":"",q); goto skip;
                 }
             } else if(!strcmp(d,"warning")){
                 if(active){
@@ -1268,9 +1263,8 @@ static void pp_process(char *src, const char *dir, int depth){
                         while(*q&&pp_isidc((unsigned char)*q)&&nn<255) name[nn++]=*q++;
                         name[nn]=0;
                         if(!nn){
-                            fprintf(stderr,"%s:%d: error: macro name missing after #%s\n",
-                                    PP.PP_FILE?PP.PP_FILE:"<input>",PP.PP_LINE,d);
-                            exit(1);
+                            cx_errorf("%s:%d: error: macro name missing after #%s\n",
+                                    PP.PP_FILE?PP.PP_FILE:"<input>",PP.PP_LINE,d); goto skip;
                         }
                         cond=pp_find(name)!=NULL;
                         if(!strcmp(d,"elifndef")) cond=!cond;
@@ -1284,17 +1278,18 @@ static void pp_process(char *src, const char *dir, int depth){
                 /* 未知指令必须诊断（clang/gcc 同此）。此前一律静默忽略：#embed、#include_next、
                  * 拼错的 #inclued 都编过。仅活动分支（#if 0 块里的旧行不报）。 */
                 if(!strcmp(d,"embed"))
-                    fprintf(stderr,"%s:%d: fatal error: #embed is not supported by trirv_cc (C23 7.6)\n",
+                    cx_errorf("%s:%d: fatal error: #embed is not supported by trirv_cc (C23 7.6)\n",
                             PP.PP_FILE?PP.PP_FILE:"<input>",PP.PP_LINE);
                 else if(!strcmp(d,"include_next"))
-                    fprintf(stderr,"%s:%d: fatal error: #include_next is not supported by trirv_cc"
+                    cx_errorf("%s:%d: fatal error: #include_next is not supported by trirv_cc"
                             " (header search chain is not modelled)\n",
                             PP.PP_FILE?PP.PP_FILE:"<input>",PP.PP_LINE);
                 else
-                    fprintf(stderr,"%s:%d: fatal error: invalid preprocessing directive '#%s'\n",
+                    cx_errorf("%s:%d: fatal error: invalid preprocessing directive '#%s'\n",
                             PP.PP_FILE?PP.PP_FILE:"<input>",PP.PP_LINE,d);
-                exit(1);
+                goto skip;   /* S4：未知指令整行跳过 */
             }
+skip:       /* S4：出错的指令到此，按行尾收场 */
             if(!*p && !ln) break;
             continue;
         }
