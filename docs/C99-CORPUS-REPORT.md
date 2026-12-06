@@ -1,7 +1,8 @@
 # c-testsuite single-exec 外部 C 语料报告（2026-12-04）
 
 语料：`c-testsuite/c-testsuite` commit `5c7275656d751de0e68b2d340a95b5681858ed07`
-（220 个 `tests/single-exec/*.c`，不入库；本地在 `tmp/c-testsuite/`）。
+（220 个 `tests/single-exec/*.c`；**2026-12-06 起**作为 gitlink 子模块 `third_party/c-testsuite` 入库，ADR-48——
+此前放在不入库的 `tmp/c-testsuite/`，门禁缺语料时静默 SKIP）。
 
 运行器：`tools/c99_corpus.py`（宿主 tri-tcc + `trirv_vm_fast`）。
 - portable/no-libc 子集：瘦运行库 `trirv_bin.c + trirv_mem_bytes.c`；
@@ -39,8 +40,8 @@ PASS 196 | compile_fail 11 | run_fail 6 | stdout_diff 7  (220)
 ## 复现
 
 ```sh
-git clone --depth 1 https://github.com/c-testsuite/c-testsuite tmp/c-testsuite
-python3 tools/c99_corpus.py
+git submodule update --init third_party/c-testsuite
+python3 tools/c99_corpus.py            # 默认 --corpus third_party/c-testsuite
 # --strict 仅用于本地回归；目标模型差异需先用 skip list 过滤
 ```
 
