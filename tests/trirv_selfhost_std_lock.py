@@ -696,6 +696,13 @@ TY_ANCHORS = [
      'static int (*tab[2])(int) = {inc, dbl};\n'
      'static int (*fp)(int) = inc;\n'
      'int main(void){ return tab[1](tab[0](3)) + fp(9); }\n'),
+    # M2-3a B5：预定义名 __LINE__ / __FILE__ / __func__
+    ("__LINE__ / __func__（B5）",
+     '#line 50\n'
+     'static const char *who(void){ return __func__; }\n'
+     'static int tab[__LINE__];\n'
+     'int main(void){ return (__LINE__ > 50) + (who()[0] == 119) * 2 + (sizeof(__func__) == 5) * 4\n'
+     '  + (int)(sizeof(tab) / sizeof(tab[0])) * 0; }\n'),
 ]
 
 

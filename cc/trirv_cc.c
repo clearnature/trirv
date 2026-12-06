@@ -750,6 +750,20 @@ static PMacro *pp_tail_funclike(const char *s,int len){
     }
     return NULL;
 }
+/* 预定义名 __LINE__ / __FILE__（C11 6.10.8.1；M2-3a B5）：用户没有 #define 它们时，由预处理器按当前行号、
+ * 当前文件名替换——不是登记在宏表里的宏，所以 #line 改过的行号与文件名、#include 进来的头文件都自然生效。
+ * 返回替换文本（调用方释放）；不是这两个名字返回 NULL。不建模 #undef __LINE__。 */
+static char *pp_predef(const char *name){
+    char *b; const char *c; size_t n=3;
+    if(!strcmp(name,"__LINE__")){ b=malloc(16); if(b) snprintf(b,16,"%d",PP.PP_LINE); return b; }
+    if(strcmp(name,"__FILE__")) return NULL;
+    for(c=PP.PP_FILE?PP.PP_FILE:"";*c;c++) n+=(*c=='"'||*c=='\\')?2:1;
+    b=malloc(n); if(!b) return NULL;
+    char *w=b; *w++='"';
+    for(c=PP.PP_FILE?PP.PP_FILE:"";*c;c++){ if(*c=='"'||*c=='\\') *w++='\\'; *w++=*c; }
+    *w++='"'; *w=0;
+    return b;
+}
 static void pp_expand(const char *s, int depth, char **out, int *n, int *cap){
     if(depth>64){ fprintf(stderr,"macro expansion too deep\n"); exit(1); }
     const char *p=s;
@@ -773,6 +787,8 @@ static void pp_expand(const char *s, int depth, char **out, int *n, int *cap){
             if(len>=255){ while(p<q) pp_putc(out,n,cap,*p++); continue; }
             memcpy(name,p,len); name[len]=0;
             PMacro *m=pp_find(name);
+            if(!m){ char *pd=pp_predef(name);        /* __LINE__ / __FILE__：按当前行号、文件名替换 */
+                     if(pd){ pp_expand(pd,depth+1,out,n,cap); free(pd); p=q; continue; } }
             if(!m){ while(p<q) pp_putc(out,n,cap,*p++); continue; }
             if(!m->funclike){
                 /* 对象宏里的 `##` 同样粘接（C11 6.10.3.3；`#` 在对象宏里是普通记号）。绝大多数对象宏
@@ -880,9 +896,10 @@ static long long pp_primary(const char **pp){
     if(pp_isid0((unsigned char)*p)){
         const char*q=p; while(pp_isidc((unsigned char)*q))q++;
         char nm[256]; int len=(int)(q-p); if(len>255)len=255; memcpy(nm,p,len); nm[len]=0;
-        *pp=q; PMacro*m=pp_find(nm); if(!m) return 0;
+        *pp=q; PMacro*m=pp_find(nm); char*pd=NULL;
+        if(!m){ pd=pp_predef(nm); if(!pd) return 0; }   /* #if __LINE__ … */
         char*sub=NULL; int sn=0,scap=0; pp_putc(&sub,&sn,&scap,0); sn=0;
-        pp_expand(m->body,1,&sub,&sn,&scap);
+        pp_expand(m?m->body:pd,1,&sub,&sn,&scap); free(pd);
         const char*sp=sub; long long v=pp_expr(&sp); free(sub); return v;
     }
     *pp=p; return 0;
@@ -1236,7 +1253,7 @@ static void pp_process(char *src, const char *dir, int depth){
                     fprintf(stderr,"%s:%d: warning: %s\n",PP.PP_FILE?PP.PP_FILE:"<input>",PP.PP_LINE,q);
                 }
             } else if(!strcmp(d,"line")){
-                /* #line 数字 ["文件"]：只影响此后的诊断行号/文件名（__LINE__/__FILE__ 未内建） */
+                /* #line 数字 ["文件"]：改此后的诊断行号/文件名，__LINE__ / __FILE__ 随之（M2-3a B5） */
                 if(active){
                     char*ex=NULL; int en=0,ecap=0; pp_putc(&ex,&en,&ecap,0); en=0;
                     pp_expand(q,0,&ex,&en,&ecap);
@@ -1915,6 +1932,7 @@ typedef struct SymState {
      * 无原型 `()`、隐式声明与变参尾部的形参类型未知，实参照常放行（va_arg 提取靠它）；
      * 聚合初始化的花括号省略写法只走查表达式、不做整浮对照。 */
     const char *CUR_FN_RET;   /* 正在解析其函数体的返回类型（return 的转换检查） */
+    const char *CUR_FN_NAME;  /* 正在解析其函数体的函数名（__func__，M2-3a B5）；函数体之外为 NULL */
     /* ===================== 类型系统 =====================
      * 类型用字符串表示：int / char / unsigned / void / va_list /
      * "struct S" / 后缀 * / 后缀 [n]（可多维）。与 trirv_cc.py 约定一致：
@@ -2753,6 +2771,12 @@ static Node* parse_primary(void){
     }
     if(atk(TK_ID)){
         char*name=take()->s;
+        if(!strcmp(name,"__func__")&&SYM.CUR_FN_NAME){
+            /* C11 6.4.2.2：函数体开头隐含 static const char __func__[] = "函数名";
+               按字符串字面量节点交给下游（slen 含结尾 NUL；sizeof 走 N_SIZEOF 的串分支） */
+            Node*n=nnew(N_STR); n->s=strdup(SYM.CUR_FN_NAME); n->slen=(int)strlen(SYM.CUR_FN_NAME)+1;
+            return n;
+        }
         /* 枚举常量查找：TK_ID → N_NUM（编译期值替换） */
         int ei = enumc_find(name);
         if (ei >= 0) {
@@ -2942,6 +2966,7 @@ static int const_eval(Node*n, tri_wide*out){
     case N_SIZEOF: {
         int sz;
         if(n->s) sz=ty_bytes(n->s);
+        else if(n->e&&n->e->k==N_STR) sz=n->e->slen;    /* sizeof("abc") / sizeof(__func__)：串的元素数 */
         else { Type *st=n->e?expr_type_adt(n->e):NULL; sz=st?(int)type_size(st):9; }
         *out=sz; return 1;
     }
@@ -6362,7 +6387,8 @@ static void parse_program(void){
             }
             { int ptd=SYM.PTYPE_DEPTH;
               for(int pi=0;pi<f->fx->nparams;pi++) if(f->fx->params[pi]) ptype_push(f->fx->params[pi],f->fx->ptypes[pi]);
-              SYM.CUR_FN_RET=ret; f->fx->fbody=parse_block(); SYM.CUR_FN_RET=NULL;   /* TRV-TEMP-FLOAT-GUARD：return 的转换检查 */
+              SYM.CUR_FN_RET=ret; SYM.CUR_FN_NAME=name; f->fx->fbody=parse_block();   /* TRV-TEMP-FLOAT-GUARD：return 的转换检查 */
+              SYM.CUR_FN_RET=NULL; SYM.CUR_FN_NAME=NULL;
               ptype_pop(ptd); SYM.PTYPE_DEPTH=ptd; }
         SYM.FNS=grow(SYM.FNS,&SYM.CAPFN,SYM.NFN,sizeof(Node*)); SYM.FNS[SYM.NFN++]=f;
     }
@@ -7866,6 +7892,7 @@ static int eval_r(Node*n){
         }
         int sz;
         if(n->s) sz=ty_bytes(n->s);
+        else if(n->e&&n->e->k==N_STR) sz=n->e->slen;    /* sizeof("abc") / sizeof(__func__)：串的元素数 */
         else { Type *st=expr_type_adt(n->e); sz=st?(int)type_size(st):9; }
         load_imm(r, sz);
         return r;

@@ -51,7 +51,10 @@ def main():
     open(os.path.join(tmp, "guard.h"), "w").write(
         "#ifndef GUARD_H\n#define GUARD_H\n#define G 5\n#endif\n")
     os.makedirs(os.path.join(tmp, "sub"), exist_ok=True)
-    open(os.path.join(tmp, "sub", "s.h"), "w").write("#define S 9\n")
+    # sub/s.h：第 1 行 S（既有用例）；第 2、3 行在头文件里就地取 __FILE__ / __LINE__ 的值（M2-3a B5）。
+    # 必须是对象定义：宏体里的 __FILE__ 是到使用处才展开的，取到的是使用它的那个文件的名字。
+    open(os.path.join(tmp, "sub", "s.h"), "w").write(
+        "#define S 9\nstatic const char HDR_NAME[] = __FILE__;\nstatic const int HDR_LN = __LINE__;\n")
     cases = [
         ("object_macro", "#define X 42\nint main(void){return X;}\n", 42, []),
         ("nested_macro", "#define A 3\n#define B (A+4)\nint main(void){return B;}\n", 7, []),
@@ -269,6 +272,38 @@ def main():
          "int main(void){ const char *s = \"(\"; return s[0] == '(' ? 5 : 1; }\n", 5, []),
     ]
     ok = 0
+    # ---- M2-3a B5：预定义名 __LINE__ / __FILE__（预处理器按当前行号、文件名替换）与 __func__（函数体里
+    # 隐含的 static const char __func__[]）。此前三者都是「未声明标识符」。期望值入库时宿主编译器实测。----
+    cases += [
+        ("predef_line_two_objects", "int a = __LINE__;\nint b = __LINE__;\nint main(void){return b * 10 + a;}\n", 21, []),
+        ("predef_line_in_body", "int main(void){\n return __LINE__;\n}\n", 2, []),
+        ("predef_line_via_macro", "#define WHERE __LINE__\nint main(void){\n return WHERE;\n}\n", 3, []),
+        ("predef_line_macro_arg_next_line", "#define F(x) (x)\nint main(void){ return F(\n__LINE__); }\n", 3, []),
+        ("predef_line_directive", "#line 100\nint main(void){ return __LINE__; }\n", 100, []),
+        ("predef_line_file_directive",
+         '#line 200 "zz.c"\nconst char *f = __FILE__;\nint main(void){ return (__LINE__ == 201) * 4 + (f[0] == 122) + (f[1] == 122); }\n',
+         6, []),
+        ("predef_line_user_defined_wins", "#define __LINE__ 77\nint main(void){ return __LINE__; }\n", 77, []),
+        ("predef_line_in_if", "#if __LINE__ == 1\n#define OK 7\n#else\n#define OK 9\n#endif\nint main(void){ return OK; }\n",
+         7, []),
+        ("predef_line_as_array_dim", "static int tab[__LINE__];\nint main(void){ return (int)(sizeof tab / sizeof tab[0]) == 1; }\n", 1, []),
+        ("predef_line_as_case_label", "int main(void){\n switch(2){ case __LINE__: return 5; } return 0; }\n", 5, []),
+        ("predef_line_stringized_verbatim", STREQ + "#define Sx(x) #x\nconst char *s = Sx(__LINE__);\n"
+         "int main(void){ return streq(s, \"__LINE__\"); }\n", 1, []),
+        ("predef_file_is_this_source",
+         "int main(void){ const char *f = __FILE__; int n = 0; while (f[n]) n++;\n"
+         "  return (f[n-1] == 99) + (f[n-2] == 46) + (f[n-3] == 109); }\n", 3, []),
+        ("predef_file_line_in_header_restored",
+         '#include "sub/s.h"\nint a = __LINE__;\n'
+         "int main(void){ const char *h = HDR_NAME; int n = 0; while (h[n]) n++;\n"
+         "  return (a == 2) + (HDR_LN == 3) + (h[n-1] == 104) + (h[n-2] == 46) + (h[n-3] == 115); }\n", 5, []),
+        ("predef_func_name", STREQ + 'static const char *nm(void){ return __func__; }\n'
+         'int main(void){ return streq(nm(), "nm") * 2 + streq(__func__, "main"); }\n', 3, []),
+        ("predef_func_sizeof", "static int abcdefghij(void){ return (int)sizeof(__func__); }\n"
+         "int main(void){ return abcdefghij(); }\n", 11, []),
+        ("predef_func_array_size", "int main(void){ char b[sizeof(__func__)]; b[0] = 65; return (int)(sizeof b == 5); }\n", 1, []),
+        ("sizeof_string_literal", "int main(void){ return (int)sizeof(\"abc\") + (int)(sizeof(\"a\" \"b\") == 3); }\n", 5, []),
+    ]
     for name, src, want, extra in cases:
         good, msg = run(binp, src, want, extra)
         if good:

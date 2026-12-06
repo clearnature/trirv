@@ -588,7 +588,7 @@
   "cat": "预处理",
   "code": "int main(void){ int a = __LINE__; const char *f = __FILE__; return a + (int)(f[0] == 'x'); }",
   "cls": "gap_m2_3a",
-  "cc": false,
+  "cc": true,
   "tcc": true
  },
  {
@@ -596,7 +596,7 @@
   "cat": "预处理",
   "code": "static const char *nm(void){ return __func__; } int main(void){ return (int)(nm()[0] == 'n'); }",
   "cls": "gap_m2_3a",
-  "cc": false,
+  "cc": true,
   "tcc": true
  },
  {
