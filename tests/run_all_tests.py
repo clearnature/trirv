@@ -196,6 +196,7 @@ SUITES = [
     ("trirv_cc_vmt_param.py",     "trirv_cc VMT 形参 N 维 18 项", False, None),
     ("trirv_cc_include.py",       "trirv_cc include 搜索/缺失硬报错 14 项", False, None),
     ("trirv_cc_honest_reject.py", "trirv_cc pack/packed/volatile 契约 17 项", False, None),
+    ("trirv_cc_multi_error.py", "trirv_cc 多错误恢复契约 38 项（M2-2/S4：语法/语义/常量求值/预处理/类型/词法各处一次报全、级联不重复、首条诊断逐字节不变、err_cap=20、出错零产物、指针对象的非常量整数初始化式拒绝、名字位非标识符不崩溃）", False, None),
     ("trirv_cc_varargs.py",      "trirv_cc 变参调用/实参个数契约 16 项", False, None),
     ("trirv_cc_switch_ctrl.py",  "trirv_cc switch/continue × VLA 标记契约 33 项", False, None),
     ("trirv_cc_compound_lvalue.py", "trirv_cc 复合赋值 × 非平凡左值契约 27 项", False, None),

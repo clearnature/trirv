@@ -3359,6 +3359,23 @@ static void decl_fit(Node *n){
     n->dx->dtypes_adt=realloc(n->dx->dtypes_adt,sizeof(Type*)*(size_t)k);
     n->dx->dinit     =realloc(n->dx->dinit,     sizeof(Node*)*(size_t)k);
 }
+/* S4/e：指针对象的初始化式是**非常量的整数表达式**时报错（C11 6.7.9p11：必须是指针类型或空指针
+ * 常量）。在册缺口 `int *q = (int){7};`（标量复合字面量此前照收、q 指向地址 7）与忘写 & 的
+ * `int *p = a;`、`(long)&a` 都在这里拦。只报能证明是整数的形态：标量复合字面量 / 强转到整数类型 /
+ * 类型已知的整数变量——调用、函数名等在这台编译器里类型推断按 int 兜底，据此报会误拒函数名初始化
+ * 函数指针。**整数常量照收**：`int *p = 500;` 是裸地址扩展（clang 报错），既有契约与用例依赖它，
+ * 要收紧须同步改那些用例。数组的花括号初始化不在此查（逐元素路径在代码生成期）。 */
+static Global* global_find(const char*name);   /* 定义在后；这里查全局变量的类型 */
+static void ptr_init_check(const char*ty,Node*init,int line){
+    Type*t; tri_wide v=0; int k, certain;
+    if(!init||!strchr(ty,'*')||init->k==N_INITLIST||init->k==N_STR) return;
+    certain=init->k==N_COMPOUND||init->k==N_CAST||(init->k==N_VAR&&(ptype_find(init->s)||global_find(init->s)));
+    t=expr_type_adt(init); k=t?type_kind(t):TY_ERROR;
+    if(!certain||!((k>=TY_BOOL&&k<=TY_ULLONG)||k==TY_ENUM||k==TY_BITINT)) return;
+    if(const_eval(init,&v)) return;          /* 整数常量（含空指针常量 0）：照收 */
+    cx_errorf("L%d: error: incompatible integer to pointer conversion initializing '%s' with an expression of type '%s'\n",
+        line,ty,type_to_string(t));
+}
 static Node* parse_decl(void){
     /* 声明: type name[=init], name[=init], ... ; */
     if(at("typedef")){
@@ -3504,6 +3521,7 @@ static Node* parse_decl(void){
           } }
         Node*init=NULL;
         if(accept("=")){ SYM.INIT_TY=dty; init=parse_initval(); SYM.INIT_TY=NULL; }
+        ptr_init_check(dty,init,cur()->line);
         if(dis_auto){
             /* C23 10.37：auto 的类型 = 初始化式的类型（去掉顶层限定；数组/函数类型不可）。
              * 每个声明符各自推导：`auto a = 1, b = &a;`。 */
@@ -5592,6 +5610,7 @@ static void parse_program(void){
                 }
                 Node*init=NULL;
                 if(accept("=")){ SYM.INIT_TY=gty; init=parse_initval(); SYM.INIT_TY=NULL; }
+                ptr_init_check(gty,init,decl_ln);
                 decl->dx->dnames[decl->dx->ndecls]=gn;
                 decl->dx->dtypes[decl->dx->ndecls]=gty;
                 decl->dx->dinit [decl->dx->ndecls]=init;
