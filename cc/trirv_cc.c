@@ -44,11 +44,25 @@ typedef struct {
     Arena *perm;              /* 持久 Arena（Node 负载等全文件存活的对象） */
     Arena *fn_tmp;            /* 函数级临时 Arena（尚未引入：恒 0） */
     TypeCtx *types;           /* 类型上下文（原 TYPE_CTX；main 里 type_ctx_new 赋值） */
-    int err_cnt, err_cap;     /* 错误计数与上限（S4：毒化节点替代 exit(1) 时启用） */
-    char *diag_buf;           /* 诊断环缓冲（S4） */
+    int err_cnt, err_cap;     /* 错误计数与上限：cx_errorf 计数，到上限温和中止 */
+    int err_bad;              /* 本条语句/声明已出过错——其后的诊断视为级联，不再打印 */
+    char *diag_buf;           /* 诊断缓冲：S4 不分配（cx_errorf 直接打印） */
 } CompileCtx;
 static CompileCtx CX;
 static void cx_init(void);    /* 定义在 main 之前：那时各模块状态都已定义完 */
+
+/* S4（M2-2）：统一诊断出口。消息原样打印（调用方的格式串自带 "L%d: error: " 等前缀，与此前逐一
+ * fprintf 时逐字节相同）；计入 CX.err_cnt，到上限温和中止。同一条语句/声明只报第一条：出错后
+ * CX.err_bad 置位，其后的诊断视为级联丢弃，由语句循环 / 顶层循环丢弃本条（没自然收尾才同步到边界）。
+ * 不分配诊断缓冲，不用 setjmp。 */
+static void cx_errorf(const char *fmt, ...){
+    va_list ap;
+    if(!CX.err_bad){
+        va_start(ap,fmt); vfprintf(stderr,fmt,ap); va_end(ap);
+        if(++CX.err_cnt>=CX.err_cap){ fprintf(stderr,"trirv_cc: too many errors, stopping\n"); exit(1); }
+    }
+    CX.err_bad=1;
+}
 
 /* ===================== ISA 常量（对齐 trirv_isa.py）===================== */
 #define XLEN 45
@@ -1640,6 +1654,7 @@ typedef enum {
     N_PREINC,N_POSTINC,N_DEREF,N_ADDR,
     N_BLOCK,N_DECL,N_IF,N_WHILE,N_FOR,N_RETURN,N_EXPR,N_BREAK,N_CONT,
     N_FUNC,N_INITLIST,N_VASTART,N_VAARG,N_VAEND,N_DOWHILE,N_CAST,N_LABEL,N_GOTO,N_SWITCH,N_CASE,N_DEFAULT,N_COMPOUND,
+    N_ERR,   /* S4：毒化表达式——出错处的占位；所在语句由语句循环丢弃，不进代码生成 */
     /* 不是语法种类：ast_release 的释放标记，借 k 保存（节点进了释放队列，种类就不会再被读）。
        此前借 sret_off 的 -2/-3；M2-1 起 sret_off 只在调用负载里，不是每个节点都有 */
     N_REL_QUEUED,N_REL_KEEP
@@ -1979,7 +1994,7 @@ static void *grow(void*p,int*cap,int need,int sz){
 static Token* cur(void){ return &LEX.TOKS[LEX.IPOS]; }
 static int at(const char*v){ Token*t=cur(); return t->s&&!strcmp(t->s,v)&&(t->kind==TK_OP||t->kind==TK_KW); }
 static int atk(TokKind k){ return cur()->kind==k; }
-static Token* take(void){ return &LEX.TOKS[LEX.IPOS++]; }
+static Token* take(void){ Token*t=&LEX.TOKS[LEX.IPOS]; if(t->kind!=TK_EOF) LEX.IPOS++; return t; }   /* S4：结尾记号不越过——出错恢复后各循环在文件尾停得住 */
 /* 诊断用的 token 描述（2026-12-05）：TK_NUM/TK_STR 的 s 不是词文本（数字的 s 现为
    后缀串），此前 expect 报错一律打 "got '(null)'"——`_BitInt(65) x` 的真实位置
    （数字 65 处）被掩盖。只影响报错文本。 */
@@ -2001,8 +2016,16 @@ static void tok_context(void){
         if(i>=0&&LEX.TOKS[i].s) fprintf(stderr,"    tok[%d]=L%d '%s'\n",i,LEX.TOKS[i].line,LEX.TOKS[i].s);
     fprintf(stderr,"    tok[%d]=L%d '%s'  <- here\n",LEX.IPOS,cur()->line,tok_desc());
 }
-static Token* expect(const char*v){ if(!at(v)){ fprintf(stderr,"L%d: expect '%s' got '%s'\n",cur()->line,v,tok_desc()); if(getenv("TRV_CTX")) tok_context(); exit(1);} return take(); }
+static Token* expect(const char*v){ if(!at(v)){ cx_errorf("L%d: expect '%s' got '%s'\n",cur()->line,v,tok_desc()); if(getenv("TRV_CTX")) tok_context(); return cur();} return take(); }
 static int accept(const char*v){ if(at(v)){LEX.IPOS++;return 1;} return 0; }
+/* S4：名字位（声明符 / 标签 / 成员 / 形参 / goto 标签）上是数字或字符串字面量时，不能直接取 take()->s：
+ * 数字记号的 s 是后缀串（多半为空），后面的 strcmp / strdup 空指针崩溃——顶层 `int 5;`、`typedef int 5;`、
+ * `goto 5;` 即 SIGSEGV；`struct S { int 5; };`、`void f(int 5){}` 则静默编过。只拦这两种（其余记号照旧走
+ * 原有的 expect 诊断，首条诊断不变）：报错、不吃记号、名字记空串。 */
+static char* take_name(int line){
+    if(atk(TK_NUM)||atk(TK_STR)){ cx_errorf("L%d: error: expected identifier, got '%s'\n",line,tok_desc()); return ""; }
+    return take()->s;
+}
 /* 数组维度：子集只接受正整数字面量（45-trit 全精度）。
  * 上限 3^14=4782969 trytes：16MiB 栈的约 29%，给多对象留余量；
  * 禁止 atoi/int 截断造成静默小帧。 */
@@ -2055,6 +2078,7 @@ static void array_dim_text(char*out,size_t cap){
 
 static Node *parse_expr(void);
 static Node *parse_stmt(void);
+static Node *parse_stmt_rc(void);
 static Node *parse_block(void);
 
 static const char* typedef_find(const char*name){
@@ -2477,7 +2501,7 @@ static char* parse_type(void){
             /* 带标签的 struct T / union T。独立的 `struct T;` 是声明（当前作用域没有则新建）；
              * 其余是类型引用（绑定可见的同名标签，不新建）。类型串用 uname（块作用域唯一）。
              * 定义体由 struct_def_semi 登记（它自己再调 tag_declare(defining=1)）。 */
-            char*nm=take()->s;
+            char*nm=take_name(cur()->line);
             int ti=-1;
             skip_attr();                 /* struct T __attribute__((…)) {…} */
             if(nm&&*nm&&!at("{")) ti=at(";")?tag_declare(nm,isu?1:0,sln,0):tag_ref(nm,isu?1:0,sln);
@@ -2736,7 +2760,7 @@ static Node* parse_postfix(void){
         }
         else if(at(".")||at("->")){
             int arrow = at("->"); take();
-            char*mt=take()->s;
+            char*mt=take_name(cur()->line);
             Node*x=nnew(N_MEMBER); x->l=n; x->s=mt; x->arrow=arrow; n=x;
         }
         else if(accept("++")){ Node*x=nnew(N_POSTINC); x->e=n; x->num=1; x->slen=cur()->line; n=x; }
@@ -3368,7 +3392,7 @@ static Node* parse_decl(void){
         real=parse_type();
         if(at("(")&&LEX.TOKS[LEX.IPOS+1].s&&!strcmp(LEX.TOKS[LEX.IPOS+1].s,"*")){
             take(); expect("*");
-            char*nm=take()->s;
+            char*nm=take_name(cur()->line);
             expect(")");
             if(at("(")){                        /* 跳过参数表 */
                 int d=0;
@@ -3383,7 +3407,7 @@ static Node* parse_decl(void){
         if(!strcmp(real,"auto")){
             fprintf(stderr,"L%d: error: 'auto' cannot be used in a typedef\n",cur()->line); exit(1);
         }
-        { char*nm=take()->s;
+        { char*nm=take_name(cur()->line);
           while(at("[")&&LEX.TOKS[LEX.IPOS+1].s&&!strcmp(LEX.TOKS[LEX.IPOS+1].s,"[")) skip_attr();   /* [[attr]] */
           while(accept("[")){
               char cnt[32]="";                       /* 维度走统一通道（常量表达式 + 上限校验） */
@@ -3448,7 +3472,7 @@ static Node* parse_decl(void){
          * 类型记 "int*"（通用指针，9 tryte）；形参表解析后丢弃（签名不参与布局）。 */
         if(at("(")){
             take(); expect("*");
-            char*fname=take()->s; expect(")");
+            char*fname=take_name(cur()->line); expect(")");
             if(at("(")){ int dp=0;
                 do{ if(at("("))dp++; else if(at(")"))dp--;
                     else if(atk(TK_EOF)) break; take(); }while(dp>0);
@@ -3473,7 +3497,7 @@ static Node* parse_decl(void){
             }
             return n;
         }
-        name=take()->s;
+        name=take_name(cur()->line);
         if(at("(")){                       /* 块内函数原型：extern T f(...); */
             int dp=0;
             do{ if(at("("))dp++; else if(at(")"))dp--;
@@ -3654,7 +3678,7 @@ static Node* parse_vla_decl(void){
     n->dx->dinit=calloc(1,sizeof(Node*));
     n->dx->dvla_dims=malloc(sizeof(Node**));
     n->dx->dvla_ndims=calloc(1,sizeof(int));
-    char*name=take()->s;
+    char*name=take_name(cur()->line);
     Node**dims=NULL; int nd=0;
     while(at("[")){
         take();
@@ -3823,14 +3847,14 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
                 n->lx->items[n->lx->nitems++]=nnew(N_DEFAULT);
             } else {
                 n->lx->items=grow(n->lx->items,&scap,n->lx->nitems,sizeof(Node*));
-                n->lx->items[n->lx->nitems++]=parse_stmt();
+                n->lx->items[n->lx->nitems++]=parse_stmt_rc();
             }
         }
         expect("}");
         return n;
     }
     if(accept("goto")){
-        Node*n=nnew(N_GOTO); n->s=take()->s; expect(";"); return n;
+        Node*n=nnew(N_GOTO); n->s=take_name(cur()->line); expect(";"); return n;
     }
     if(accept("return")){
         Node*n=nnew(N_RETURN);
@@ -3878,7 +3902,7 @@ static int tystr_is_float(const char *ty){
 }
 static int is_cx_part(Node *n){
     Type *bt;
-    if(n->k!=N_MEMBER||!n->l||(strcmp(n->s,"re")&&strcmp(n->s,"im"))) return 0;
+    if(n->k!=N_MEMBER||!n->l||!n->s||(strcmp(n->s,"re")&&strcmp(n->s,"im"))) return 0;
     bt=expr_type_adt(n->l);
     return type_is_complex_t(n->arrow&&bt?type_base(bt):bt);
 }
@@ -3964,7 +3988,7 @@ static int fsem(Node *n, int line){
     Type *lt,*rt; int f,g,k; const char *pt;
     if(!n) return 0;
     switch(n->k){
-    case N_NUM: case N_STR: case N_SIZEOF: return 0;    /* sizeof 的操作数不求值；字面量词法层已拒 */
+    case N_NUM: case N_STR: case N_SIZEOF: case N_ERR: return 0;    /* sizeof 的操作数不求值；字面量词法层已拒；毒化表达式不报 */
     case N_VAR: return type_is_float_t(expr_type_adt(n));
     case N_INDEX:
         if(fsem(n->r,line)>0) float_on(line,"truth","array subscript",expr_type_adt(n->r));
@@ -4075,14 +4099,38 @@ static void fsem_stmt(Node *n, int line){
     default: break;
     }
 }
+/* S4：语句级恢复。本条语句期间出过错（含词法层已报错、这里才被毒化的）→ 丢弃本条（毒化节点的唯一
+ * 出口）；没在 ; 或本条自己的 } 上自然收尾、或一个记号都没吃，才同步到本条的 ; 或 }——花括号从语句
+ * 起点数配平（`int v[3] = {[9] = 1};` 的初始化列表括号在此之前已吃掉，从出错处起数会把它当成块尾）。
+ * 进入前就带着错的（外层构造的头出了错）原样带出去：由外层语句循环丢弃外层整条。不用 setjmp。 */
+static Node* parse_stmt_rc(void){
+    int p0=LEX.IPOS, e0=CX.err_cnt, b0=CX.err_bad, d=0, i;
+    Node*n=parse_stmt();
+    if(CX.err_cnt!=e0||CX.err_bad!=b0||LEX.IPOS==p0){
+        Token*pv=LEX.IPOS>p0?&LEX.TOKS[LEX.IPOS-1]:NULL;
+        for(i=p0;i<LEX.IPOS;i++){ Token*t=&LEX.TOKS[i]; if(t->s&&!strcmp(t->s,"{")) d++; else if(t->s&&!strcmp(t->s,"}")) d--; }
+        if(LEX.IPOS==p0||d>0||!(pv->s&&(!strcmp(pv->s,";")||!strcmp(pv->s,"}")))){
+            while(!atk(TK_EOF)){                 /* 同步：到本条的 ; 或本条最后一个 } 为止，块的 } 留给块循环 */
+                if(at("{")) d++;
+                else if(at("}")){ if(d<=0) break; LEX.IPOS++; d--; if(!d) break; continue; }
+                else if(at(";")&&!d){ LEX.IPOS++; break; }
+                LEX.IPOS++;
+            }
+        }
+        n=nnew(N_EXPR);
+    }
+    CX.err_bad=b0;
+    return n;
+}
 static Node* parse_block(void){
     expect("{"); Node*n=nnew(N_BLOCK); int cap=0;
     int ptd=++SYM.PTYPE_DEPTH;                     /* 解析期作用域：块内声明出块即不可见 */
     while(!at("}")&&!atk(TK_EOF)){
         int ln=cur()->line;
+        int e0=CX.err_cnt;
         n->lx->items=grow(n->lx->items,&cap,n->lx->nitems,sizeof(Node*));
-        n->lx->items[n->lx->nitems++]=parse_stmt();
-        if(LEX.FLOAT_SEEN) fsem_stmt(n->lx->items[n->lx->nitems-1],ln);   /* TRV-TEMP-FLOAT-GUARD：语句解析完即查 */
+        n->lx->items[n->lx->nitems++]=parse_stmt_rc();
+        if(LEX.FLOAT_SEEN&&CX.err_cnt==e0) fsem_stmt(n->lx->items[n->lx->nitems-1],ln);   /* TRV-TEMP-FLOAT-GUARD：语句解析完即查；出过错的语句已丢弃，不走查 */
     }
     ptype_pop(ptd); tag_pop(ptd); ltypedef_pop(ptd); SYM.PTYPE_DEPTH=ptd-1;
     expect("}"); return n;
@@ -4515,7 +4563,7 @@ static void struct_def_semi(const char*name,int semi){
                  * （与顶层 fn-ptr 声明同口径），成员记 int* 型 */
                 take();                              /* ( */
                 expect("*");
-                char*fmn=take()->s;
+                char*fmn=take_name(cur()->line);
                 expect(")");                         /* ) */
                 if(at("(")){                         /* 跳过 (参数表) */
                     int d=0;
@@ -4554,7 +4602,7 @@ static void struct_def_semi(const char*name,int semi){
                     mty2=strdup(b2);
                 }
             }
-            char*mn=take()->s;
+            char*mn=take_name(cur()->line);
             if(at(":")){                    /* 位域：命名成员形态 */
                 fprintf(stderr,"L%d: error: bit-fields are not supported on TriRV (struct members are 9-tryte slots;"
                         " ADR-43) — use an int or _BitInt(N) member\n",mln);
@@ -5375,10 +5423,30 @@ static void global_init_data(const char*ty,Node*init,unsigned char**out_data,
 }
 /* 地址分配与数据生成挪到 STRBASE 定义之后（见 "全局变量（续）"）。 */
 
+/* S4：顶层同步——从出错声明的起点数花括号配平，向前跳到它的 ; 或函数体的 }。 */
+static void top_resync(int start){
+    int d=0;
+    for(int i=start;i<LEX.IPOS;i++){
+        if(LEX.TOKS[i].s&&!strcmp(LEX.TOKS[i].s,"{")) d++; else if(LEX.TOKS[i].s&&!strcmp(LEX.TOKS[i].s,"}")) d--; }
+    while(!atk(TK_EOF)){
+        if(at("{")) d++;
+        else if(at("}")){ if(d<=0){ LEX.IPOS++; return; } d--; }
+        else if(at(";")&&!d){ LEX.IPOS++; return; }
+        LEX.IPOS++;
+    }
+}
 static void parse_program(void){
     int TOP_VOLATILE = 0;   /* 原文件级 static，仅本函数先写后读：下放为局部（M2-2/S3）*/
     int PARAM_VOL = 0;   /* 原文件级 static，仅本函数先写后读：下放为局部（M2-2/S3）*/
+    int top_start=0;
     while(!atk(TK_EOF)){
+        if(CX.err_bad){                      /* S4：上一个顶层声明出过错——没在 ; 或 } 上收尾才同步到声明边界 */
+            Token*pv=LEX.IPOS>top_start?&LEX.TOKS[LEX.IPOS-1]:NULL;
+            if(LEX.IPOS==top_start||!(pv->s&&(!strcmp(pv->s,";")||!strcmp(pv->s,"}")))) top_resync(top_start);
+            CX.err_bad=0;
+            if(atk(TK_EOF)) break;         /* 同步恰落在文件尾：不再多走一轮 */
+        }
+        top_start=LEX.IPOS;
         if(getenv("TRV_TOP")) fprintf(stderr,"[top] '%s' kind=%d\n",cur()->s,cur()->kind);
         skip_attr();                         /* [[noreturn]] void f(…) / [[deprecated]] int x; */
         if(at("_Static_assert")||at("static_assert")){ int ln=cur()->line; take(); parse_static_assert(ln); continue; }
@@ -5393,7 +5461,7 @@ static void parse_program(void){
                 real=parse_type();
                 if(at("(")&&LEX.TOKS[LEX.IPOS+1].s&&!strcmp(LEX.TOKS[LEX.IPOS+1].s,"*")){
                     take(); expect("*");
-                    char*nm=take()->s;
+                    char*nm=take_name(cur()->line);
                     expect(")");
                     if(at("(")){                        /* 跳过参数表 */
                         int d=0;
@@ -5412,7 +5480,7 @@ static void parse_program(void){
             if(!strcmp(real,"auto")){
                 fprintf(stderr,"L%d: error: 'auto' cannot be used in a typedef\n",cur()->line); exit(1);
             }
-            char*nm=take()->s;
+            char*nm=take_name(cur()->line);
             while(at("[")&&LEX.TOKS[LEX.IPOS+1].s&&!strcmp(LEX.TOKS[LEX.IPOS+1].s,"[")) skip_attr();   /* [[attr]] */
             while(accept("[")){
                 /* 坑实录：TK_NUM 的 s 为 NULL，直取 dim->s 会生成
@@ -5480,7 +5548,7 @@ static void parse_program(void){
         if(at("(")&&LEX.TOKS[LEX.IPOS+1].s&&!strcmp(LEX.TOKS[LEX.IPOS+1].s,"*")){
             take();                              /* ( */
             expect("*");
-            char*fname=take()->s;                /* 函数名 */
+            char*fname=take_name(cur()->line);                /* 函数名 */
             expect(")");                         /* ) */
             if(at("(")){                         /* 跳过 (参数表) */
                 int d=0;
@@ -5528,7 +5596,7 @@ static void parse_program(void){
             SYM.FNS=grow(SYM.FNS,&SYM.CAPFN,SYM.NFN,sizeof(Node*)); SYM.FNS[SYM.NFN++]=f;
             continue;
         }
-        char*name=take()->s;
+        char*name=take_name(cur()->line);
         skip_attr();
         /* 全局声明：type name ; / type name = init ; / type name[N] ... ;
          * type name, name2 ;   （函数则下一个 token 是 "("） */
@@ -5572,7 +5640,7 @@ static void parse_program(void){
                 if(!accept(",")) break;
                 gpend=0; while(accept("*")) gpend++;
                 while(accept_qual()){ }               /* int a, * restrict b; */
-                gn=take()->s;                   /* 下一声明的名字 */
+                gn=take_name(cur()->line);                   /* 下一声明的名字 */
             }
             expect(";");
             for(int i=0;i<decl->dx->ndecls;i++){
@@ -5624,7 +5692,7 @@ static void parse_program(void){
                     }
                     gg->weak = is_weakg(decl->dx->dnames[i]);
                     if(getenv("TRV_ASM_DEBUG")&&gg->weak) fprintf(stderr,"[weakg] parse 标记 %s\n",decl->dx->dnames[i]); }
-                if(LEX.FLOAT_SEEN) fsem_init(decl->dx->dinit[i],gty,decl_ln);   /* TRV-TEMP-FLOAT-GUARD：全局初值 */
+                if(LEX.FLOAT_SEEN&&!CX.err_bad) fsem_init(decl->dx->dinit[i],gty,decl_ln);   /* TRV-TEMP-FLOAT-GUARD：全局初值；出过错的声明不走查 */
             }
             free(decl->dx->dnames); free(decl->dx->dtypes); free(decl->dx->dinit);
             continue;
@@ -5653,7 +5721,7 @@ static void parse_program(void){
                     if(at("(")&&LEX.TOKS[LEX.IPOS+1].s&&!strcmp(LEX.TOKS[LEX.IPOS+1].s,"*")){
                         take();                          /* ( */
                         expect("*");
-                        char*pn=take()->s;               /* 名字 */
+                        char*pn=take_name(cur()->line);               /* 名字 */
                         expect(")");                     /* ) */
                         if(at("(")){                     /* (参数表) 逐层跳过 */
                             int d=0;
@@ -5709,7 +5777,7 @@ static void parse_program(void){
                         snprintf(anbuf,sizeof(anbuf),"_p%d",f->fx->nparams);
                         pn=strdup(anbuf);
                     } else {
-                        pn=take()->s;
+                        pn=take_name(cur()->line);
                     }
                     /* 数组形参退化指针 */
                     {   /* 形参数组退化为指针：int a[5] -> int*；int m[][3] -> int[3]* */
@@ -6565,6 +6633,7 @@ static void require_lvalue(Node*n,int line){
 static Type *expr_type_adt(Node*n){
     Type *t;
     if(!n) return type_basic(CX.types,TY_INT);
+    if(n->k==N_ERR) return kTypeError;   /* S4：毒化表达式 */
     switch(n->k){
     case N_NUM: {
         /* 整型字面量后缀（2026-12-05）：L→long、LL→long long；U 组合为对应无符号。
@@ -7007,7 +7076,7 @@ static LocVar *vmt_of(Node*n){
     return NULL;
 }
 static int eval_r(Node*n){
-    if(!n){ int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }
+    if(!n||n->k==N_ERR){ int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }   /* 毒化表达式按 0（出错不进代码生成，此路不可达） */
     int d0=CG.TDN;
     switch(n->k){
     case N_COMPOUND: {
@@ -9947,7 +10016,7 @@ static void cx_init(void){
     CX.perm=&SYM.EXT_POOL;
     CX.fn_tmp=0;
     CX.types=0;
-    CX.err_cnt=0; CX.err_cap=0; CX.diag_buf=0;
+    CX.err_cnt=0; CX.err_bad=0; CX.err_cap=20; CX.diag_buf=0;   /* 错误上限 20：到即温和中止 */
     /* 非零默认值（原声明初值，共 11 项）*/
     ASM.COMPACT_MODE = -1;
     LEX.LEXLINE = 1;
@@ -10043,6 +10112,7 @@ int main(int argc,char**argv){
          * 此前留到解析结束才释放——解析期白占 ~1M tryte。 */
         { for(int i=0;i<nf;i++) free(bufs[i]); free(src); }
         parse_program();
+        if(CX.err_cnt) exit(1);   /* S4：前端出过错——不进代码生成、不留产物 */
         if (!ast_deep_check()) exit(1);   /* 0.1.21：递归遍历前的总闸 */
         /* 此后不再读 token（lex 只在此处调用一次；AST 只借用 token 的字符串
            指针，字符串各自独立分配，不随数组释放）。预处理文本同理。
