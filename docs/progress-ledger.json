@@ -356,6 +356,23 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 十一套件 + diffid + 堆 + L3"
+    },
+    {
+      "batch": "C2-e3a——mem 家族 adt 尾参穿线（load_off/store_off/load_mem/store_mem 增 Type*adt 尾参、函数头语义优先分派（同 load_glob/store_glob 双路）；load_off_t/store_off_t 语义版大偏移包装；68 站点穿线：16 实传（v/l/h adt、cx->fty、el_t/adt）+ 52 合成槽 NULL（e3b 换规范单例）+ 4 同行混写严格编译抓漏）；棘轮 94 不变",
+      "commit": "本笔",
+      "src_sha256_16": "559f5d6985ceceae",
+      "lines": 11506,
+      "ratchet": {
+        "ty_decl": 69,
+        "bridge": 10,
+        "ty_helper": 94,
+        "ty_strcmp": 37
+      },
+      "heap_peak_tryte": 29587896,
+      "heap_note": "worktree wt_c2e3 探针实测（落地源码 sha 相同）；比 C2-e2 +91,071 tryte（_t 包装与分派行）",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 十一套件 + diffid×2（含 ASan）+ 堆 + L3"
     }
   ]
 }

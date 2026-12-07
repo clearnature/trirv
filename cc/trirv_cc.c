@@ -7420,10 +7420,14 @@ static int is_known_fn(const char*name){
  * n->s 形如 "f(...)"（直接函数指针调用）或 "(*fp)(...)"（指针解引用）。
  * - 裸名字是已知函数 -> load_imm 其指令下标地址（JAL 的目标值）
  * - (*fp) -> 求值 fp 变量（里面是函数地址） */
-static void load_mem(int dst,int base,int off,const char*ty);   /* forward：实现在下 */
-static void load_off(int dst,int base,int off,const char*ty);   /* 任意偏移（0.1.16） */
+static void load_mem(int dst,int base,int off,const char*ty,Type*adt);   /* forward：实现在下；adt 语义优先（C2-e3） */
+static void load_off(int dst,int base,int off,const char*ty,Type*adt);   /* 任意偏移（0.1.16） */
+static void load_mem_t(int dst,int base,int off,Type *ty);   /* 语义版全 kind 分派（双路范式：load_glob 先例） */
+static void store_mem_t(int src,int base,int off,Type *ty);
+static void load_off_t(int dst,int base,int off,Type *ty);   /* 语义版大偏移包装 */
+static void store_off_t(int src,int base,int off,Type *ty);
 static void load_glob(int dst,Global*g);
-static void store_off(int src,int base,int off,const char*ty);
+static void store_off(int src,int base,int off,const char*ty,Type*adt);
 
 /* 求值 n，结果放在返回的寄存器里；进入时 TDN=d0，返回后 TDN=d0+1 且结果 = TPOOL[d0] */
 /* ===================== 类型推导与左值寻址 ===================== */
@@ -7761,7 +7765,8 @@ static int bool_canon_value(Type *ty,int v){
     emitf("SLTU %s, zero, %s",regname(v),regname(v));
     return v;
 }
-static void load_mem(int dst,int base,int off,const char*ty){
+static void load_mem(int dst,int base,int off,const char*ty,Type*adt){
+    if(adt){ load_mem_t(dst,base,off,adt); return; }   /* C2-e3：语义优先/串回退（同 load_glob 双路） */
     chk_off(off);
     { int bw,bs;
       if(bitint_of(ty,&bw,&bs)){                              /* C23 _BitInt(N)：读原始位型 → 有符号还原 */
@@ -7781,7 +7786,8 @@ static void load_mem(int dst,int base,int off,const char*ty){
         emitf("LB %s, %d(%s)",regname(dst),off,regname(base));    /* 有符号字节容器（精确往返） */
     else emitf("LW %s, %d(%s)",regname(dst),off,regname(base));
 }
-static void store_mem(int src,int base,int off,const char*ty){
+static void store_mem(int src,int base,int off,const char*ty,Type*adt){
+    if(adt){ store_mem_t(src,base,off,adt); return; }   /* C2-e3：语义优先/串回退（同 store_glob 双路） */
     chk_off(off);
     { int bw,bs;
       if(bitint_of(ty,&bw,&bs)){                              /* C23 _BitInt(N)：存原始位型。
@@ -7863,31 +7869,48 @@ static void addr_add_off(int dst, int base, int off) {
         emitf("ADD %s, %s, %s", regname(dst), regname(base), regname(dst));
     }
 }
-static void load_off(int dst, int base, int off, const char *ty) {
-    if (off_small(off)) { load_mem(dst, base, off, ty); return; }
+/* C2-e3：语义版大偏移包装（镜像 load_off 体例；off 拆分与 SCRATCH 冲突处理同串版） */
+static void load_off_t(int dst, int base, int off, Type *ty) {
+    if (off_small(off)) { load_mem_t(dst, base, off, ty); return; }
     int adr = (dst == SCRATCH) ? 31 : SCRATCH;
     load_imm(adr, off);
     emitf("ADD %s, %s, %s", regname(adr), regname(base), regname(adr));
-    load_mem(dst, adr, 0, ty);
+    load_mem_t(dst, adr, 0, ty);
 }
-static void store_off(int src, int base, int off, const char *ty) {
-    if (off_small(off)) { store_mem(src, base, off, ty); return; }
+static void store_off_t(int src, int base, int off, Type *ty) {
+    if (off_small(off)) { store_mem_t(src, base, off, ty); return; }
     int adr = (src == SCRATCH) ? 31 : SCRATCH;
     load_imm(adr, off);
     emitf("ADD %s, %s, %s", regname(adr), regname(base), regname(adr));
-    store_mem(src, adr, 0, ty);
+    store_mem_t(src, adr, 0, ty);
+}
+static void load_off(int dst, int base, int off, const char *ty, Type *adt) {
+    if (adt) { load_off_t(dst, base, off, adt); return; }   /* C2-e3：语义优先/串回退 */
+    if (off_small(off)) { load_mem(dst, base, off, ty, NULL); return; }
+    int adr = (dst == SCRATCH) ? 31 : SCRATCH;
+    load_imm(adr, off);
+    emitf("ADD %s, %s, %s", regname(adr), regname(base), regname(adr));
+    load_mem(dst, adr, 0, ty, NULL);
+}
+static void store_off(int src, int base, int off, const char *ty, Type *adt) {
+    if (adt) { store_off_t(src, base, off, adt); return; }   /* C2-e3：语义优先/串回退 */
+    if (off_small(off)) { store_mem(src, base, off, ty, NULL); return; }
+    int adr = (src == SCRATCH) ? 31 : SCRATCH;
+    load_imm(adr, off);
+    emitf("ADD %s, %s, %s", regname(adr), regname(base), regname(adr));
+    store_mem(src, adr, 0, ty, NULL);
 }
 static void load_glob(int dst,Global*g){
     /* 数据地址符号化（2026-11-22 §5.7）：烘焙常量在跨单元重排后错位（ecvt IN[40]
        实测踩烂库全局）；&name 在汇编期绑定到合并后的新槽 */
     emitf("ADDI %s, zero, &%s",regname(SCRATCH),g->name);
     if(g->adt) load_mem_t(dst,SCRATCH,0,g->adt);
-    else load_mem(dst,SCRATCH,0,g->ty);
+    else load_mem(dst,SCRATCH,0,g->ty,NULL);
 }
 static void store_glob(int src,Global*g){
     emitf("ADDI %s, zero, &%s",regname(SCRATCH),g->name);
     if(g->adt) store_mem_t(src,SCRATCH,0,g->adt);
-    else store_mem(src,SCRATCH,0,g->ty);
+    else store_mem(src,SCRATCH,0,g->ty,NULL);
 }
 /* 地址表达式的深度：以带运行期维度的数组变量（VMT 形参 / VLA）为根逐层数——取下标剥一层（深度 +1），
  * 解引用等价于 [0]（深度 +1），取地址回到指针（深度 -1），指针 ± 整数、p++ 的值不改深度。
@@ -7937,7 +7960,7 @@ static int addr_of(Node*n){
            （eval_r N_COMPOUND 直接走标量求值），只有取地址才真的物化 */
         int base=CG.SRET_BASE+(lv->cx?lv->cx->sret_off:-1);
         int d0=CG.TDN; int v=eval(lv);
-        store_off(v,8,base,lv->s);
+        store_off(v,8,base,lv->s,lv->cx?lv->cx->fty:NULL);
         CG.TDN=d0;
         { int a=tacq(); addr_add_off(a,8,base); return a; }
     }
@@ -7959,7 +7982,7 @@ static int addr_of(Node*n){
             emitf("ADDI %s, zero, &%s",regname(r),v->g->name);
             return r;
         }
-        if(v->is_vla){ int r=tacq(); load_off(r,8,v->off,"int*"); return r; }
+        if(v->is_vla){ int r=tacq(); load_off(r,8,v->off,"int*",NULL); return r; }
         if(!v->spilled){
             fprintf(stderr,"UNSUPPORTED: address of register-allocated local '%s'\n",lv->s);
             exit(2);
@@ -7987,7 +8010,7 @@ static int addr_of(Node*n){
         int idx  = eval(lv->r);
         if(rt_stride){
             int st=tacq();
-            load_off(st, 8, stride_off, "int");
+            load_off(st, 8, stride_off, "int", NULL);
             if(in_tpool(idx)) emitf("MUL %s, %s, %s",regname(idx),regname(idx),regname(st));
             else { int t=tacq(); emitf("MUL %s, %s, %s",regname(t),regname(idx),regname(st)); idx=t; }
         } else if(es!=1){
@@ -8052,10 +8075,10 @@ static void complex_bin_into(int dst,Node*bin){
     for(int off=0;off<18;off+=9){
         CG.TDN=save;
         int a=tacq(), b=tacq();
-        load_mem(a,l,off,"int");
-        load_mem(b,r,off,"int");
+        load_mem(a,l,off,"int",NULL);
+        load_mem(b,r,off,"int",NULL);
         emitf("%s %s, %s, %s",sub?"SUB":"ADD",regname(a),regname(a),regname(b));
-        store_mem(a,dst,off,"int");
+        store_mem(a,dst,off,"int",NULL);
     }
     CG.TDN=save;
 }
@@ -8070,7 +8093,7 @@ static LocVar *vmt_of(Node*n, int *depth){
 static void inc_step_add(int dst,int src,LocVar *l,Global *g,int d){
     int so=(l&&l->is_vmt)?rt_stride_off(l,0):-1;
     if(so>=0){
-        int st=tacq(); load_off(st,8,so,"int");
+        int st=tacq(); load_off(st,8,so,"int",NULL);
         emitf("%s %s, %s, %s",d<0?"SUB":"ADD",regname(dst),regname(src),regname(st));
         return;
     }
@@ -8125,7 +8148,7 @@ static int eval_r(Node*n){
                 fprintf(stderr,"UNSUPPORTED: 复合字面量类型 '%s' 不完整或初始化式非列表\n",n->s); exit(2);
             }
             int tb=INIT_TDN_BASE; INIT_TDN_BASE=d0;
-            for(int zb=0; zb<csz; zb++) store_off(0, 8, base+zb, "char");
+            for(int zb=0; zb<csz; zb++) store_off(0, 8, base+zb, "char", NULL);
             int sub=0;
             gen_init_at(expr_type_adt(n), n->s, base, n->e, &sub);   /* C2-e1 */
             CG.TDN=d0;
@@ -8141,7 +8164,7 @@ static int eval_r(Node*n){
         }
         int tb=INIT_TDN_BASE; INIT_TDN_BASE=d0;
         {   int csz=(int)type_size(expr_type_adt(n)), zb;   /* C2-c */
-            for(zb=0; zb<csz; zb++) store_off(0, 8, base+zb, "char"); }
+            for(zb=0; zb<csz; zb++) store_off(0, 8, base+zb, "char", NULL); }
         {   int sub=0; gen_init_at(expr_type_adt(n), n->s, base, n->e, &sub); }   /* C2-e1 */
         CG.TDN=d0;
         int r=tacq();
@@ -8159,11 +8182,11 @@ static int eval_r(Node*n){
         int r=tacq();
         if(!n->s && n->e){
             Node*e=n->e; LocVar*v=NULL; int vdepth=-1;
-            if(e->k==N_VAR){ v=findloc(e->s); if(v&&v->is_vla){ load_off(r,8,v->off+9,"int"); return r; } }
+            if(e->k==N_VAR){ v=findloc(e->s); if(v&&v->is_vla){ load_off(r,8,v->off+9,"int",NULL); return r; } }
             else if(e->k==N_INDEX||e->k==N_DEREF){   /* 被取下标 / 被解引用的那一层：大小 = 该深度的步长槽 */
                 vmt_index_depth(e->k==N_INDEX?e->l:e->e,&v,&vdepth);
                 int so=rt_stride_off(v,vdepth);
-                if(so>=0){ load_off(r,8,so,"int"); return r; }
+                if(so>=0){ load_off(r,8,so,"int",NULL); return r; }
             }
         }
         Type *sof=n->cx?n->cx->fty:NULL;   /* C2-c：类型形态走操作数语义类型（解析期随节点） */
@@ -8214,7 +8237,7 @@ static int eval_r(Node*n){
             fprintf(stderr,"UNSUPPORTED: undeclared identifier '%s'\n",n->s);
             exit(2);
         }
-        load_off(r,8,v->off,v->ty);                            /* 按类型选 LB/LBU/LW */
+        load_off(r,8,v->off,v->ty,v->adt);                            /* 按类型选 LB/LBU/LW */
         return r;
     }
     case N_UN: {
@@ -8346,7 +8369,7 @@ static int eval_r(Node*n){
         LocVar *rvmt=rptr?vmt_of(n->r,&rdepth):NULL;
         if((!strcmp(op,"+")||!strcmp(op,"-"))&&lptr&&!rptr){
             int so=rt_stride_off(lvmt,ldepth), st=-1;   /* 运行期步长：VMT 形参与 VLA，含解引用出来的数组 */
-            if(so>=0){ st=tacq(); load_off(st,8,so,"int"); }
+            if(so>=0){ st=tacq(); load_off(st,8,so,"int",NULL); }
             Type *et=type_base(lt);
             int es=et?(int)type_size(et):9; if(es<=0) es=9;
             if((st>=0||es!=1)&&!in_tpool(b)){
@@ -8364,7 +8387,7 @@ static int eval_r(Node*n){
             else if(es!=1){ load_imm(SCRATCH,es); emitf("MUL %s, %s, %s",regname(b),regname(b),regname(SCRATCH)); }
         } else if(!strcmp(op,"+")&&rptr&&!lptr){
             int so=rt_stride_off(rvmt,rdepth), st=-1;
-            if(so>=0){ st=tacq(); load_off(st,8,so,"int"); }
+            if(so>=0){ st=tacq(); load_off(st,8,so,"int",NULL); }
             Type *et=type_base(rt);
             int es=et?(int)type_size(et):9; if(es<=0) es=9;
             if((st>=0||es!=1)&&!in_tpool(a)){
@@ -8380,7 +8403,7 @@ static int eval_r(Node*n){
         } else if(!strcmp(op,"-")&&lptr&&rptr){
             emitf("SUB %s, %s, %s",regname(d),regname(a),regname(b));
             int so=rt_stride_off(lvmt,ldepth);
-            if(so>=0){ int st=tacq(); load_off(st,8,so,"int");
+            if(so>=0){ int st=tacq(); load_off(st,8,so,"int",NULL);
                       emitf("DIV %s, %s, %s",regname(d),regname(d),regname(st)); }
             else { Type *et=type_base(lt); int es=et?(int)type_size(et):9; if(es<=0) es=9;
                    if(es!=1){ load_imm(SCRATCH,es); emitf("DIV %s, %s, %s",regname(d),regname(d),regname(SCRATCH)); } }
@@ -8432,7 +8455,7 @@ static int eval_r(Node*n){
             int d0=CG.TDN;
             int pa=addr_of(lv);                       /* 地址恰一次 */
             LocVar*h=&CG.LOC[n->strsym-1];               /* addr_of 后按 下标重取（LOC 可能已扩容） */
-            store_off(pa,8,h->off,"int*");
+            store_off(pa,8,h->off,"int*",h->adt);
             CG.TDN=d0;                                   /* 释放地址临时 */
             Node*un=nnew(N_VAR); un->s=h->name;
             Node*dr=nnew(N_DEREF); dr->e=un;
@@ -8520,19 +8543,19 @@ static int eval_r(Node*n){
                 fprintf(stderr,"UNSUPPORTED: undeclared identifier '%s'\n",lv->s);
                 exit(2);
             }
-            else if(l->spilled){ store_off(v,8,l->off,l->ty); }
+            else if(l->spilled){ store_off(v,8,l->off,l->ty,l->adt); }
             else if(l->reg!=v) emitf("ADDI %s, %s, 0",regname(l->reg),regname(v));
         } else if(lv->k==N_DEREF){
             Type *bt=expr_type_adt(lv->e);
             Type *ty=bt?type_base(bt):NULL;
             int pa=eval(lv->e);
             if(ty) store_mem_t(v,pa,0,ty);
-            else store_mem(v,pa,0,"int");
+            else store_mem(v,pa,0,"int",NULL);
         } else if(lv->k==N_INDEX||lv->k==N_MEMBER){
             Type *ty=expr_type_adt(lv);
             int pa=addr_of(lv);
             if(ty) store_mem_t(v,pa,0,ty);
-            else store_mem(v,pa,0,"int");
+            else store_mem(v,pa,0,"int",NULL);
         } else {
             int pa=eval(lv);
             emitf("SW %s, 0(%s)",regname(v),regname(pa));
@@ -8579,10 +8602,10 @@ static int eval_r(Node*n){
                 emitf("ADDI %s, %s, 0",regname(oldv),regname(l->reg));
                 inc_step_add(l->reg,l->reg,l,NULL,d);
             } else {
-                load_off(oldv,8,l->off,l->ty);
+                load_off(oldv,8,l->off,l->ty,l->adt);
                 int r2=tacq();
                 inc_step_add(r2,oldv,l,NULL,d);
-                store_off(r2,8,l->off,l->ty);
+                store_off(r2,8,l->off,l->ty,l->adt);
             }
             return oldv;
         }
@@ -8595,10 +8618,10 @@ static int eval_r(Node*n){
         }
         int pa=(lv->k==N_MEMBER||lv->k==N_INDEX||lv->k==N_DEREF)?addr_of(lv):eval(lv);
         oldv=tacq();
-        if(ty) load_mem_t(oldv,pa,0,ty); else load_mem(oldv,pa,0,"int");
+        if(ty) load_mem_t(oldv,pa,0,ty); else load_mem(oldv,pa,0,"int",NULL);
         int r2=tacq();
         emitf("ADDI %s, %s, %d",regname(r2),regname(oldv),step);
-        if(ty) store_mem_t(r2,pa,0,ty); else store_mem(r2,pa,0,"int");
+        if(ty) store_mem_t(r2,pa,0,ty); else store_mem(r2,pa,0,"int",NULL);
         return oldv;
     }
     case N_PREINC: {
@@ -8624,9 +8647,9 @@ static int eval_r(Node*n){
                 inc_step_add(l->reg,l->reg,l,NULL,d);
                 if(l->reg!=r) emitf("ADDI %s, %s, 0",regname(r),regname(l->reg));
             } else {
-                load_off(r,8,l->off,l->ty);
+                load_off(r,8,l->off,l->ty,l->adt);
                 inc_step_add(r,r,l,NULL,d);
-                store_off(r,8,l->off,l->ty);
+                store_off(r,8,l->off,l->ty,l->adt);
             }
             if(l->adt) bitint_canon_t(l->adt,r);
             return bool_canon_value(l->adt,r);
@@ -8640,9 +8663,9 @@ static int eval_r(Node*n){
         }
         int pa=(lv->k==N_MEMBER||lv->k==N_INDEX||lv->k==N_DEREF)?addr_of(lv):eval(lv);
         int r=tacq();
-        if(ty) load_mem_t(r,pa,0,ty); else load_mem(r,pa,0,"int");
+        if(ty) load_mem_t(r,pa,0,ty); else load_mem(r,pa,0,"int",NULL);
         emitf("ADDI %s, %s, %d",regname(r),regname(r),step);
-        if(ty) store_mem_t(r,pa,0,ty); else store_mem(r,pa,0,"int");
+        if(ty) store_mem_t(r,pa,0,ty); else store_mem(r,pa,0,"int",NULL);
         if(ty) bitint_canon_t(ty,r);
         return bool_canon_value(ty,r);
     }
@@ -8709,7 +8732,7 @@ static int eval_r(Node*n){
         int direct_here = CG.A0_DIRECT;
         CG.A0_DIRECT = 0;
         /* 1) 活跃临时全部落栈：被调者会破坏 t 系列寄存器。索引=深度，嵌套不会互相覆盖。 */
-        for(int i=0;i<d0;i++) store_off(CG.TPOOL[i], 8, CG.CSAVE_OFF+i*9, "int");
+        for(int i=0;i<d0;i++) store_off(CG.TPOOL[i], 8, CG.CSAVE_OFF+i*9, "int", NULL);
         /* 快路径：实参全是常量或标量变量、不超过寄存器窗口且非变参时，
            直接装进 a 寄存器，省掉"先写暂存区再读回"的两趟访存。 */
         /* 间接调用：被调签名在调用点不可知（fn-ptr 声明的形参表不入类型串）——
@@ -8742,7 +8765,7 @@ static int eval_r(Node*n){
                 }
                 else if(v->is_static) load_glob(10+abase+i, v->g);
                 else if(!v->spilled&&v->reg>0){ if(v->reg!=10+abase+i) emitf("ADDI a%d, %s, 0",abase+i,regname(v->reg)); }
-                else load_off(10+abase+i, 8, v->off, v->ty);
+                else load_off(10+abase+i, 8, v->off, v->ty, v->adt);
             }
             if(sret){ addr_add_off(10, 8, CG.SRET_BASE+n->cx->sret_off); }
             if(indirect){
@@ -8785,14 +8808,14 @@ static int eval_r(Node*n){
                 struct 实参求值结果就是首地址（C 的按值传参由被调方入口拷贝实现）。 */
             for(int i=0;i<nargs;i++){
                 int r=eval(n->cx->args[i]);
-                store_off(r, 8, arg_stage+i*9, "int");
+                store_off(r, 8, arg_stage+i*9, "int", NULL);
                 CG.TDN=d0+tkeep;
             }
             /* 变参或被调函数形参超过寄存器窗口：参数块在帧内连续排布，块基址进 t6。
                块放在帧内（而不是 sp 之下）是为了不与已求值的实参暂存区互相踩踏。 */
             int need_block = (sn<0) && (fn_is_variadic(n->s)||indirect||via_var||nargs>nreg);
             if(need_block) addr_add_off(31, 8, arg_stage);
-            for(int i=0;i<nargs&&i<nreg;i++) load_off(10+abase+i, 8, arg_stage+i*9, "int");
+            for(int i=0;i<nargs&&i<nreg;i++) load_off(10+abase+i, 8, arg_stage+i*9, "int", NULL);
             if(sn>=0){ load_imm(A7,sn); emitf("ECALL"); }
             else {
                 if(sret){ addr_add_off(10, 8, CG.SRET_BASE+n->cx->sret_off); }
@@ -8833,10 +8856,10 @@ static int eval_r(Node*n){
            先恢复其余临时 → 返回值挪进新临时 → 最后恢复 a0 原值。
            A0_DIRECT（return f(...)）时活跃临时已无人使用，a0 原值不恢复。 */
         int a0ix=-1; for(int i=0;i<d0;i++) if(CG.TPOOL[i]==10){ a0ix=i; break; }
-        for(int i=0;i<d0;i++) if(i!=a0ix) load_off(CG.TPOOL[i], 8, CG.CSAVE_OFF+i*9, "int");
+        for(int i=0;i<d0;i++) if(i!=a0ix) load_off(CG.TPOOL[i], 8, CG.CSAVE_OFF+i*9, "int", NULL);
         int r=tacq();
         if(!CG.A0_DIRECT) emitf("ADDI %s, a0, 0",regname(r));   /* return f() 时 a0 已是结果 */
-        if(a0ix>=0&&!CG.A0_DIRECT) load_off(10, 8, CG.CSAVE_OFF+a0ix*9, "int");
+        if(a0ix>=0&&!CG.A0_DIRECT) load_off(10, 8, CG.CSAVE_OFF+a0ix*9, "int", NULL);
         return r;
     }
     case N_VASTART: {
@@ -8844,7 +8867,7 @@ static int eval_r(Node*n){
         if(!ab){ fprintf(stderr,"UNSUPPORTED: va_start outside variadic function\n"); exit(2); }
         int pa=addr_of(n->e);
         int r=tacq();
-        load_off(r, 8, ab->off, "int");
+        load_off(r, 8, ab->off, "int", NULL);
         if(CG.NFIXED) emitf("ADDI %s, %s, %d",regname(r),regname(r),CG.NFIXED*9);
         emitf("SW %s, 0(%s)",regname(r),regname(pa));
         emitf("ADDI %s, zero, 0",regname(r));
@@ -8854,7 +8877,7 @@ static int eval_r(Node*n){
         int pa=addr_of(n->e);
         int c=tacq(), v=tacq();
         emitf("LW %s, 0(%s)",regname(c),regname(pa));
-        load_mem(v,c,0,n->s);
+        load_mem(v,c,0,n->s,n->cx?n->cx->fty:NULL);
         emitf("ADDI %s, %s, 9",regname(c),regname(c));
         emitf("SW %s, 0(%s)",regname(c),regname(pa));
         emitf("ADDI %s, %s, 0",regname(CG.TPOOL[d0]),regname(v));
@@ -8996,13 +9019,13 @@ static void gen_init_at(Type*adt,const char*ty,int off,Node*init,int*slot){
                 for(int b=0;b<ncopy;b++){
                     int ch=tacq();
                     emitf("LB %s, %d(%s)",regname(ch),b,regname(sa));
-                    store_off(ch,8,dst+b,"char");
+                    store_off(ch,8,dst+b,"char",NULL);
                 } }
-            for(int b=ncopy;b<cap;b++) store_off(0,8,dst+b,"char");
+            for(int b=ncopy;b<cap;b++) store_off(0,8,dst+b,"char",NULL);
             return;
         } }
         {   char*els=ty_print(el_t);   /* C2-e1：元素布局串由语义类型打印（el 串随 innermost_elem 退役） */
-            store_off(eval(init), 8, off + (*slot)*es, els);
+            store_off(eval(init), 8, off + (*slot)*es, els, el_t);
             free(els); }
         (*slot)++;
         return;
@@ -9016,7 +9039,7 @@ static void gen_init_at(Type*adt,const char*ty,int off,Node*init,int*slot){
         int dst=tacq();
         addr_add_off(dst, 8, off);
         copy_words(dst,r,(long long)type_size(adt));
-    } else store_off(r,8,off,ty);
+    } else store_off(r,8,off,ty,adt);
     CG.TDN=INIT_TDN_BASE;
 }
 
@@ -9093,23 +9116,23 @@ static void gen_vla_decl(Node*n,int i,LocVar*v){
     if(nd<1||nd>8){ fprintf(stderr,"UNSUPPORTED: VLA with %d dimensions\n",nd); exit(2); }
     int accoff=v->off+18+9*nd;          /* 累加器槽 */
     int a=tacq(); load_imm(a,elem);
-    store_off(a,8,accoff,"int"); CG.TDN=0;
+    store_off(a,8,accoff,"int",NULL); CG.TDN=0;
     for(int l=nd-1;l>=0;l--){
         int d=eval(dims[l]);
         int acc=tacq();
-        load_off(acc,8,l==nd-1?accoff:(v->off+18+9*(l+1)),"int");
+        load_off(acc,8,l==nd-1?accoff:(v->off+18+9*(l+1)),"int",NULL);
         emitf("MUL %s, %s, %s",regname(acc),regname(acc),regname(d));
-        store_off(acc,8,v->off+18+9*l,"int");
+        store_off(acc,8,v->off+18+9*l,"int",NULL);
         CG.TDN=0;
     }
-    int total=tacq(); load_off(total,8,v->off+18,"int");
-    store_off(total,8,v->off+9,"int");
+    int total=tacq(); load_off(total,8,v->off+18,"int",NULL);
+    store_off(total,8,v->off+9,"int",NULL);
     int base=tacq();
     emitf("ADDI %s, sp, 8",regname(base));
     load_imm(SCRATCH,9);
     emitf("DIV %s, %s, %s",regname(base),regname(base),regname(SCRATCH));
     emitf("MUL %s, %s, %s",regname(base),regname(base),regname(SCRATCH));
-    store_off(base, 8, v->off, "int*");
+    store_off(base, 8, v->off, "int*", NULL);
     int al=tacq();
     emitf("ADDI %s, %s, 8",regname(al),regname(total));
     emitf("DIV %s, %s, %s",regname(al),regname(al),regname(SCRATCH));
@@ -9153,14 +9176,14 @@ static void gen_stmt_r(Node*n){
         int mkix=(n->scope>0&&n->scope<256)?CG.VLA_MARK[n->scope]:-1;
         LocVar*mark=mkix>=0?&CG.LOC[mkix]:NULL;
         if(mark){ int r=tacq(); emitf("ADDI %s, sp, 0",regname(r));
-                  store_off(r,8,mark->off,"int*"); CG.TDN=0; }
+                  store_off(r,8,mark->off,"int*",NULL); CG.TDN=0; }
         /* 2026-12-05：标记栈改动态——此前定长 64，超深嵌套静默跳过 push 却照常
          * pop，深度记账漂移，break/continue 的 VLA sp 回卷会取错标记 */
         GROW(CG.BLKMARK,CG.CAPBLKM,CG.NBLK,LocVar*);
         CG.BLKMARK[CG.NBLK++]=mark;
         for(int i=0;i<n->lx->nitems;i++) gen_stmt(n->lx->items[i]);
         if(CG.NBLK>0) CG.NBLK--;
-        if(mark){ int r=tacq(); load_off(r,8,mark->off,"int*");
+        if(mark){ int r=tacq(); load_off(r,8,mark->off,"int*",NULL);
                   emitf("ADDI sp, %s, 0",regname(r)); CG.TDN=0; }
         CG.CUR_SCOPE=save;
         break;
@@ -9237,7 +9260,7 @@ static void gen_stmt_r(Node*n){
                      * 而侥幸全绿）。整块清零后再按列表填。 */
                     int sz=(int)type_size(v->adt);   /* C2-c：语义尺寸（v->adt 按构造恒有） */
                     for(int zb=0; zb<sz; zb++)
-                        store_off(0, 8, v->off+zb, "char");
+                        store_off(0, 8, v->off+zb, "char", NULL);
                     int slot=0; gen_init_at(v->adt, v->ty, v->off, n->dx->dinit[i], &slot);   /* C2-e1 */
                 }
                 else {                                   /* 标量 {x}：取第一个元素 */
@@ -9271,13 +9294,13 @@ static void gen_stmt_r(Node*n){
                 for(int b2=0;b2<ncopy;b2++){
                     int ch=tacq();
                     emitf("LB %s, %d(%s)",regname(ch),b2,regname(sa));
-                    store_off(ch, 8, v->off+b2, "char");
+                    store_off(ch, 8, v->off+b2, "char", NULL);
                 }
                 CG.TDN=0;
                 /* 其余元素补 NUL（仅当数组比串长——C 要求尾部零填充） */
                 { int cap=array_count(v->ty);
                   for(int b2=ncopy;b2<cap;b2++)
-                      store_off(0, 8, v->off+b2, "char");
+                      store_off(0, 8, v->off+b2, "char", NULL);
                 }
                 continue;
             } }
@@ -9287,7 +9310,7 @@ static void gen_stmt_r(Node*n){
                     int dst=tacq();
                     addr_add_off(dst, 8, v->off);
                     copy_words(dst,r,(long long)type_size(v->adt));   /* C2-c */
-                } else store_off(r,8,v->off,v->ty);
+                } else store_off(r,8,v->off,v->ty,v->adt);
             }
             else if(v->reg!=r) emitf("ADDI %s, %s, 0",regname(v->reg),regname(r));
             CG.TDN=0;
@@ -9359,7 +9382,7 @@ static void gen_stmt_r(Node*n){
             /* 返回 struct：把值拷进调用方给的缓冲，再把缓冲地址带回去。
              * struct 类型表达式求值 = 首地址，直接 addr_of 即可覆盖变量/成员/调用三种形态。 */
             int dst=tacq();
-            load_off(dst, 8, CG.LOC[CG.FUNC_SRET_LOC].off, "int*");
+            load_off(dst, 8, CG.LOC[CG.FUNC_SRET_LOC].off, "int*", NULL);
             if(n->expr->k==N_BIN && (!strcmp(n->expr->s,"+")||!strcmp(n->expr->s,"-"))
                && type_is_complex_t(expr_type_adt(n->expr->l))
                && type_is_complex_t(expr_type_adt(n->expr->r))){
@@ -9394,7 +9417,7 @@ static void gen_stmt_r(Node*n){
         else if(CG.NLOOP<=0||!CG.LOOPCONT[CG.NLOOP-1]){ fprintf(stderr,"continue outside loop\n"); exit(1); }
         for(int i=CG.NBLK-1;i>=CG.LOOPBLK[CG.NLOOP-1];i--)
             if(CG.BLKMARK[i]){ LocVar*m=CG.BLKMARK[i]; int r=tacq();
-                load_off(r,8,m->off,"int*"); emitf("ADDI sp, %s, 0",regname(r)); CG.TDN=0; break; }
+                load_off(r,8,m->off,"int*",NULL); emitf("ADDI sp, %s, 0",regname(r)); CG.TDN=0; break; }
         emitf("JAL zero, %s",isbr?CG.LOOPEND[CG.NLOOP-1]:CG.LOOPCONT[CG.NLOOP-1]);
         break;
     }
@@ -9743,21 +9766,21 @@ static void gen_func(Node*f){
     }
     /* 变参函数：参数块基址在 t6，存入隐藏槽供 va_start/va_arg 使用 */
     if(f->fx->variadic){ LocVar*vb=findloc("__argbase");
-        if(vb){ store_off(31, 8, vb->off, "int"); } }
+        if(vb){ store_off(31, 8, vb->off, "int", NULL); } }
     /* sret：a0 是调用方给的返回缓冲地址。后面的参数拷贝只用临时寄存器，不碰 a0。 */
-    if(CG.FUNC_SRET){ store_off(10, 8, CG.LOC[CG.FUNC_SRET_LOC].off, "int*"); }
+    if(CG.FUNC_SRET){ store_off(10, 8, CG.LOC[CG.FUNC_SRET_LOC].off, "int*", NULL); }
     CG.TDN=0;
     /* 参数寄存器窗口：sret 占掉 a0，只剩 a1..a7。多出来的从参数块 t6 + i*9 取
      * （块内索引不随 sret 平移，与调用方的存放位置一一对应）。 */
     for(int i=8-abase;i<f->fx->nparams;i++){
         LocVar*v=&CG.LOC[i];
-        int r=tacq(); load_off(r, 31, i*9, "int");
+        int r=tacq(); load_off(r, 31, i*9, "int", NULL);
         if(struct_of(v->adt)){                   /* 块里放的是源地址：拷进本地副本 */
             int dst=tacq();
             addr_add_off(dst, 8, v->off);
             copy_words(dst,r,(long long)type_size(v->adt));   /* C2-c */
         }
-        else if(v->spilled) store_off(r,8,v->off,v->ty);
+        else if(v->spilled) store_off(r,8,v->off,v->ty,v->adt);
         else emitf("ADDI %s, %s, 0",regname(v->reg),regname(r));
         CG.TDN=0;
     }
@@ -9782,8 +9805,8 @@ static void gen_func(Node*f){
              * 不截则 callee 读到未窄化值）。 */
             if(is_char_t(v->adt) || (v->adt&&type_kind(v->adt)==TY_BOOL) || !strcmp(v->ty,"__tint2") || !strcmp(v->ty,"__tbool") || is_bitint_ty(v->ty)){
                 int r=tacq(); emitf("ADDI %s, a%d, 0",regname(r),i+abase);
-                store_off(r,8,v->off,v->ty); CG.TDN=0;
-            } else { store_off(10+i+abase, 8, v->off, v->ty); }
+                store_off(r,8,v->off,v->ty,v->adt); CG.TDN=0;
+            } else { store_off(10+i+abase, 8, v->off, v->ty, v->adt); }
         }
         else if(v->reg!=10+abase+i) emitf("ADDI %s, a%d, 0",regname(v->reg),i+abase);
     }
@@ -9798,15 +9821,15 @@ static void gen_func(Node*f){
         VmtVar *vv=&CG.VMTV[vmv[vi]];
         int nd=vent[vi]->ndims;
         int a=tacq(); load_imm(a,vent[vi]->elem);
-        store_off(a,8,vv->stride_off[nd],"int"); CG.TDN=0;
+        store_off(a,8,vv->stride_off[nd],"int",NULL); CG.TDN=0;
         for(int l=nd-1;l>=0;l--){
             int d;
             if(vent[vi]->stat[l]>=0){ d=tacq(); load_imm(d,vent[vi]->stat[l]); }
             else d=eval(vent[vi]->dim[l]);
             int acc=tacq();
-            load_off(acc,8,vv->stride_off[l+1],"int");
+            load_off(acc,8,vv->stride_off[l+1],"int",NULL);
             emitf("MUL %s, %s, %s",regname(acc),regname(acc),regname(d));
-            store_off(acc,8,vv->stride_off[l],"int");
+            store_off(acc,8,vv->stride_off[l],"int",NULL);
             CG.TDN=0;
         }
     }
