@@ -1783,7 +1783,22 @@ typedef struct { char*name; char*real; int depth; Type *adt; Type *ladt; } LType
  * 对它们查不到类型而回落成 int，`_Generic(c, char: 1, int: 2)` 会静默选错支。
  * 本表按块深度栈式登记 {名字, 类型串}；expr_type_adt 的 N_VAR 分支在 findloc/global
  * 都未命中时查这里。类型串指向声明处的 dtypes/dnames（AST 存活期内有效）。 */
-typedef struct { const char *name; const char *ty; Type *adt; int depth; } PTypeEnt;
+
+/* ---- B7：统一作用域符号表（六张解析期平表逐张迁入；每迁一张跑差分恒等，全迁完删旧表）----
+ * 条目（SymEnt）单数组按时间序追加；查找按种类过滤（反向扫描 = 各原平表的同序）。
+ * 作用域栈记每层进层时的 NSE 基线，sym_close 截断——与原 depth+pop 弹出等价，
+ * 堆上无每层分配、无零散小块。条目负载未用字段恒 NULL/0。 */
+#define SK_VAR     1   /* 变量/形参（原 PTYPES） */
+#define SK_TYPEDEF 2   /* typedef 别名（原 LTDEFS + TYPEDEFS） */
+#define SK_TAG     3   /* struct/union/enum 标签（原 TAGS） */
+#define SK_CEXPR   4   /* constexpr 对象值（原 CEX） */
+#define SK_ENUMC   5   /* 枚举常量（原 LEX.ENUMC；迁入起获得块作用域） */
+typedef struct SymEnt {
+    const char *name; int kind; int depth;
+    const char *ty; Type *adt; Type *ladt;      /* VAR / TYPEDEF 负载 */
+    const char *uname; int ukind; int udef;     /* TAG 负载：类型串名 / 种类 / 已见定义体 */
+    tri_wide val;                               /* CEXPR / ENUMC 负载 */
+} SymEnt;
 typedef struct { const char*name; tri_wide val; int depth; } CExpr;
 /* 标签命名空间（C11 6.7.2.3；2026-12-05）：struct/union/enum 的标签**共用**一个命名空间，
  * 类型的身份 = （作用域, 标签）。此前只有无作用域的 STRUCTS 平表：struct X 与 union X 被
@@ -1886,10 +1901,13 @@ typedef struct SymState {
      * ALND 登记的是声明节点+下标（见 parse_decl），这里按声明符名字另存一份。 */
     char *ALGN;
     int NALGN;   /* NALGN 条 × 64 字节的平铺缓冲（自举子集：不支持指向数组的指针声明符） */
-    PTypeEnt *PTYPES;
-    int NPTYPE;
-    int CAPPTYPE;
-    int PTYPE_DEPTH;
+    SymEnt *SE;    /* B7：统一作用域符号表条目（时间序；查找按 SK_* 过滤） */
+    int NSE;
+    int CAPSE;
+    int *SCOPE;    /* 作用域栈：每层进层时的 NSE 基线（sym_close 截断用） */
+    int NSCOPE;
+    int CAPSCOPE;
+    int PTYPE_DEPTH;   /* 迁移期保留：TAGS / LTDEFS / CEX 仍按它登记与弹出 */
     CExpr CEX[512];
     int NCEX;
     TagEnt *TAGS;
@@ -2196,17 +2214,44 @@ static void alignas_trailing(void);
 static int ty_natural(const char *ty);               /* 类型自然对齐（定义在 struct_type_cb 之后） */
 static int align_effective(const char *name,int align,int natural,int line);
 static int bitint_spec(int uns);              /* C23 _BitInt(N) 说明符：返回宽度（定义在 parse_type 之后） */
+/* ---- B7：作用域栈与统一表 ---- */
+static void sym_open(void){
+    if(SYM.NSCOPE>=SYM.CAPSCOPE){
+        SYM.CAPSCOPE=SYM.CAPSCOPE?SYM.CAPSCOPE*2:64;
+        SYM.SCOPE=realloc(SYM.SCOPE,(size_t)SYM.CAPSCOPE*sizeof(int));
+        if(!SYM.SCOPE){ fprintf(stderr,"trirv_cc: out of memory（作用域栈）\n"); exit(125); }
+    }
+    SYM.SCOPE[SYM.NSCOPE++]=SYM.NSE;
+}
+static void sym_close(void){
+    if(SYM.NSCOPE>0) SYM.NSE=SYM.SCOPE[--SYM.NSCOPE];
+}
+static SymEnt *sym_put(const char *name,int kind){
+    if(SYM.NSE>=SYM.CAPSE){
+        SYM.CAPSE=SYM.CAPSE?SYM.CAPSE*2:64;
+        SYM.SE=realloc(SYM.SE,(size_t)SYM.CAPSE*sizeof(SymEnt));
+        if(!SYM.SE){ fprintf(stderr,"trirv_cc: out of memory（符号表）\n"); exit(125); }
+    }
+    {   SymEnt*e=&SYM.SE[SYM.NSE++];
+        e->name=name; e->kind=kind; e->depth=SYM.NSCOPE-1;
+        e->ty=NULL; e->adt=NULL; e->ladt=NULL; e->uname=NULL; e->ukind=0; e->udef=0; e->val=0;
+        return e; }
+}
+/* 时间序反向扫描：最内层/最新登记先命中（与各原平表的反向扫描同序）。 */
+static SymEnt *sym_find_top(const char *name,int kind){
+    int i;
+    for(i=SYM.NSE-1;i>=0;i--) if(SYM.SE[i].kind==kind&&!strcmp(SYM.SE[i].name,name)) return &SYM.SE[i];
+    return NULL;
+}
 static void ptype_push(const char *name, const char *ty, Type *adt){
-    if(SYM.NPTYPE>=SYM.CAPPTYPE){ SYM.CAPPTYPE=SYM.CAPPTYPE?SYM.CAPPTYPE*2:64; SYM.PTYPES=realloc(SYM.PTYPES,(size_t)SYM.CAPPTYPE*sizeof(PTypeEnt)); }
-    SYM.PTYPES[SYM.NPTYPE].name=name; SYM.PTYPES[SYM.NPTYPE].ty=ty; SYM.PTYPES[SYM.NPTYPE].adt=adt; SYM.PTYPES[SYM.NPTYPE].depth=SYM.PTYPE_DEPTH; SYM.NPTYPE++;
+    SymEnt*e=sym_put(name,SK_VAR);
+    e->ty=ty; e->adt=adt;
 }
 static Type *ptype_find_adt(const char *name){
-    for(int i=SYM.NPTYPE-1;i>=0;i--) if(!strcmp(SYM.PTYPES[i].name,name)) return SYM.PTYPES[i].adt;
-    return NULL;
+    SymEnt*e=sym_find_top(name,SK_VAR); return e?e->adt:NULL;
 }
 static const char *ptype_find(const char *name){
-    for(int i=SYM.NPTYPE-1;i>=0;i--) if(!strcmp(SYM.PTYPES[i].name,name)) return SYM.PTYPES[i].ty;
-    return NULL;
+    SymEnt*e=sym_find_top(name,SK_VAR); return e?e->ty:NULL;
 }
 /* C23 constexpr 对象的值表（2026-12-05）：const_eval 的 N_VAR 分支查这里——
    `constexpr int K = 3; constexpr int L = K + 1; static_assert(L == 4);`
@@ -2228,7 +2273,7 @@ static int named_const(const char*name, tri_wide*out){
     return 0;
 }
 static void ptype_pop(int depth){
-    while(SYM.NPTYPE>0&&SYM.PTYPES[SYM.NPTYPE-1].depth>=depth) SYM.NPTYPE--;
+    /* B7-a：PTYPES 迁入统一表——变量条目出块由 sym_close 截断；这里只剩 CEX 的按深度弹出 */
     while(SYM.NCEX>0&&SYM.CEX[SYM.NCEX-1].depth>=depth) SYM.NCEX--;
 }
 static const char* tag_kind_str(int k){ return k==1?"union":k==2?"enum":"struct"; }
@@ -4705,6 +4750,7 @@ static Node* parse_stmt_rc(void){
 static Node* parse_block(void){
     expect("{"); Node*n=nnew(N_BLOCK); int cap=0;
     int ptd=++SYM.PTYPE_DEPTH;                     /* 解析期作用域：块内声明出块即不可见 */
+    sym_open();                                    /* B7：统一表本层基线（SK_VAR 条目出块截断） */
     while(!at("}")&&!atk(TK_EOF)){
         int ln=cur()->line;
         int e0=CX.err_cnt;
@@ -4712,7 +4758,7 @@ static Node* parse_block(void){
         n->lx->items[n->lx->nitems++]=parse_stmt_rc();
         if(LEX.FLOAT_SEEN&&CX.err_cnt==e0) fsem_stmt(n->lx->items[n->lx->nitems-1],ln);   /* TRV-TEMP-FLOAT-GUARD：语句解析完即查；出过错的语句已丢弃，不走查 */
     }
-    ptype_pop(ptd); tag_pop(ptd); ltypedef_pop(ptd); SYM.PTYPE_DEPTH=ptd-1;
+    ptype_pop(ptd); tag_pop(ptd); ltypedef_pop(ptd); sym_close(); SYM.PTYPE_DEPTH=ptd-1;
     expect("}"); return n;
 }
 
@@ -6578,11 +6624,11 @@ static void parse_program(void){
         for(int k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,name)){
                 cx_errorf("link error: duplicate function '%s'\n",name);
             }
-            { int ptd=SYM.PTYPE_DEPTH;
+            { sym_open();                       /* B7：函数形参作用域——形参进统一表，体解析完截断 */
               for(int pi=0;pi<f->fx->nparams;pi++) if(f->fx->params[pi]) ptype_push(f->fx->params[pi],f->fx->ptypes[pi],f->fx->ptypes_adt?f->fx->ptypes_adt[pi]:NULL);
               SYM.CUR_FN_RET=ret; SYM.CUR_FN_RET_ADT=ret_adt; SYM.CUR_FN_NAME=name; f->fx->fbody=parse_block();   /* TRV-TEMP-FLOAT-GUARD：return 的转换检查 */
               SYM.CUR_FN_RET=NULL; SYM.CUR_FN_RET_ADT=NULL; SYM.CUR_FN_NAME=NULL;
-              ptype_pop(ptd); SYM.PTYPE_DEPTH=ptd; }
+              sym_close(); }
         SYM.FNS=grow(SYM.FNS,&SYM.CAPFN,SYM.NFN,sizeof(Node*)); SYM.FNS[SYM.NFN++]=f;
     }
 }

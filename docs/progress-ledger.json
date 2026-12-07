@@ -119,6 +119,18 @@
             "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "里程碑冷缓存全量（wt_b6m，185 套 643.5 秒 185 PASS / FAIL 0）——首轮 704 秒时 ty_decl 72>71 棘轮回升被锁拦（intern_elem 前置声明多一行 const char *ty），定义搬到首用点前回到 71 后重跑干净"
+    },
+    {
+      "batch": "B7-a——统一作用域符号表地基（SymEnt + SK_* 种类过滤 + sym_open/close/put）+ PTYPES 迁入 SK_VAR",
+      "commit": "本笔",
+      "src_sha256_16": "e5d0712d4a5cffde",
+      "lines": 11469,
+      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 167, "ty_strcmp": 37},
+      "heap_peak_tryte": 29402505,
+      "heap_note": "SymEnt 10 字单数组 + 作用域栈（每层记 NSE 基线，sym_close 截断 = 原 depth+pop 等价）；函数形参改函数定义处 sym_open/close；比 B6 多 67,257 tryte",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "B7 为六步迁移批次，冷缓存全量留给 B7-f 落地；本步快车道 + 四套件（见提交说明）"
     }
   ]
 }
