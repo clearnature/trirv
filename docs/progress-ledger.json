@@ -143,6 +143,18 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "B7 为六步迁移批次，冷缓存全量留给 B7-f 落地；本步快车道 + constexpr/127例 + L3"
+    },
+    {
+      "batch": "B7-c——块作用域 typedef（LTDEFS）迁入统一表（SK_TYPEDEF），两段式查找保序（块级反向 → 文件级 TYPEDEFS 正序暂留）；声明符套件 198 → 203 正例（+5：遮蔽/同型重定义/跨块不泄漏/文件级回退/前向结构体经别名回填）",
+      "commit": "本笔",
+      "src_sha256_16": "99db6a0b10ccb8c1",
+      "lines": 11463,
+      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 167, "ty_strcmp": 37},
+      "heap_peak_tryte": 29338047,
+      "heap_note": "worktree wt_b7c 探针实测（落地源码 sha 相同）；LTDEFS 平表退役、条目按需进堆；比 B7-b 降 33,507 tryte。待收清单：INIT_TDN_BASE（:8080，S3 漏网）——B7/C2–B8 期间不动（用户 2026-12-07 指令）",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "B7 为六步迁移批次，冷缓存全量留给 B7-f 落地；本步 worktree 四类 + 声明符 208/0 + L3"
     }
   ]
 }

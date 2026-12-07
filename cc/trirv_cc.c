@@ -1776,8 +1776,8 @@ typedef struct { Node *fn; int idx; int ndims; int elem;
  * 别名说明符的类型串从它来，不再拼串。 */
 typedef struct { char*name; char*real; Type *adt; Type *ladt; } Typedef;
 /* 块作用域 typedef（C11 6.7.8；2026-12-05）：此前块内 typedef 直接报 parse_primary: bad——
- * 只有文件作用域别名。按块深度栈式登记，出块弹出；查找先于文件作用域表（可遮蔽）。 */
-typedef struct { char*name; char*real; int depth; Type *adt; Type *ladt; } LTypedef;
+ * 只有文件作用域别名。B7-c 迁入统一表（SK_TYPEDEF，depth≥0 为块级，出块 sym_close 截断）；
+ * 文件作用域别名暂留 TYPEDEFS 平表（B7-d 迁入）。查找先于文件作用域表（可遮蔽）。 */
 /* 解析期类型可见性表（2026-12-05，C11 _Generic / typeof 的正确性前提）：
  * 局部变量与形参的类型要到 gen 期 collect_decls 才进 LOC 表——解析期 expr_type_adt
  * 对它们查不到类型而回落成 int，`_Generic(c, char: 1, int: 2)` 会静默选错支。
@@ -1881,9 +1881,6 @@ typedef struct SymState {
     Typedef *TYPEDEFS;
     int NTDEF;
     int CAPTDEF;
-    LTypedef *LTDEFS;
-    int NLTDEF;
-    int CAPLTDEF;
     /* parse_type 最近一次是否吃到 static。parse_decl 读它决定局部 static
      * 是否走“提升为唯一 BSS 全局”（文件级 static 由全局路径处理，忽略此标志）。 */
     int LAST_TYPE_STATIC;
@@ -2127,23 +2124,34 @@ static Node *parse_stmt(void);
 static Node *parse_stmt_rc(void);
 static Node *parse_block(void);
 
-static const char* typedef_find(const char*name){
+/* 块作用域别名查找（B7-c）：统一表反向扫描（SK_TYPEDEF 且 depth≥0），最内层先命中——
+ * 与旧 LTDEFS 平表的反向扫描同序。文件作用域别名暂留 TYPEDEFS 平表**正序**扫描
+ * （B7-d 迁入后并入统一表）：文件级同名重复登记时保持先来者先命中。 */
+static SymEnt *typedef_ent_block(const char*name){
     int i;
-    for(i=SYM.NLTDEF-1;i>=0;i--) if(!strcmp(SYM.LTDEFS[i].name,name)) return SYM.LTDEFS[i].real;
+    for(i=SYM.NSE-1;i>=0;i--) if(SYM.SE[i].kind==SK_TYPEDEF&&SYM.SE[i].depth>=0&&!strcmp(SYM.SE[i].name,name)) return &SYM.SE[i];
+    return NULL;
+}
+static const char* typedef_find(const char*name){
+    SymEnt*e=typedef_ent_block(name);
+    int i;
+    if(e) return e->ty;
     for(i=0;i<SYM.NTDEF;i++) if(!strcmp(SYM.TYPEDEFS[i].name,name)) return SYM.TYPEDEFS[i].real;
     return NULL;
 }
 /* 别名登记的函数类型（M2-3a B1）；查找顺序同 typedef_find（块作用域先于文件作用域）。 */
 static Type *typedef_find_adt(const char*name){
+    SymEnt*e=typedef_ent_block(name);
     int i;
-    for(i=SYM.NLTDEF-1;i>=0;i--) if(!strcmp(SYM.LTDEFS[i].name,name)) return SYM.LTDEFS[i].adt;
+    if(e) return e->adt;
     for(i=0;i<SYM.NTDEF;i++) if(!strcmp(SYM.TYPEDEFS[i].name,name)) return SYM.TYPEDEFS[i].adt;
     return NULL;
 }
 /* 别名登记的布局类型（M2-3b C1）；查找顺序同上。 */
 static Type *typedef_find_ladt(const char*name){
+    SymEnt*e=typedef_ent_block(name);
     int i;
-    for(i=SYM.NLTDEF-1;i>=0;i--) if(!strcmp(SYM.LTDEFS[i].name,name)) return SYM.LTDEFS[i].ladt;
+    if(e) return e->ladt;
     for(i=0;i<SYM.NTDEF;i++) if(!strcmp(SYM.TYPEDEFS[i].name,name)) return SYM.TYPEDEFS[i].ladt;
     return NULL;
 }
@@ -2326,17 +2334,10 @@ static void tag_pop(int depth){
     while(SYM.NTAG>0&&SYM.TAGS[SYM.NTAG-1].depth>=depth) SYM.NTAG--;
 }
 static void ltypedef_add(const char*name,const char*real,Type *adt,Type *ladt){
-    if(SYM.NLTDEF>=SYM.CAPLTDEF){
-        SYM.CAPLTDEF=SYM.CAPLTDEF?SYM.CAPLTDEF*2:64;
-        SYM.LTDEFS=realloc(SYM.LTDEFS,(size_t)SYM.CAPLTDEF*sizeof(LTypedef));
-    }
-    SYM.LTDEFS[SYM.NLTDEF].name=strdup(name); SYM.LTDEFS[SYM.NLTDEF].real=strdup(real);
-    SYM.LTDEFS[SYM.NLTDEF].depth=SYM.PTYPE_DEPTH;
-    SYM.LTDEFS[SYM.NLTDEF].adt=adt;                 /* 函数类型别名的 Type*（M2-3a B1）；其余 NULL */
-    SYM.LTDEFS[SYM.NLTDEF].ladt=ladt; SYM.NLTDEF++;   /* 布局类型（M2-3b C1）：别名说明符从它打印 */
-}
-static void ltypedef_pop(int depth){
-    while(SYM.NLTDEF>0&&SYM.LTDEFS[SYM.NLTDEF-1].depth>=depth) SYM.NLTDEF--;
+    /* B7-c：条目按构造借用声明处字符串（Token/AST 存活整编译）——旧版对 name/real 的
+     * strdup 是历史防御，借语义与 TYPEDEFS 侧（real 直接借用）一致，本批起两处都不再拷贝。 */
+    SymEnt*e=sym_put(name,SK_TYPEDEF);
+    e->ty=real; e->adt=adt; e->ladt=ladt;
 }
 /* enum 定义体 { A [= 整型常量表达式], B, … }：成员注册到 ENUMC 表。
  * 2026-12-05 起枚举值可写常量表达式（`A = 1 << 4`、`B = A + 1`、`S = sizeof(int)`）——
@@ -3994,7 +3995,7 @@ static Node* parse_decl(void){
     if(at("typedef")){
         /* 块作用域 typedef（C11 6.7.8p4）：与顶层同一套声明符文法（M2-3a B1）——函数指针
          * typedef int (*F)(int);、函数类型 typedef int F(int);（别名登记 TY_FUNC）、数组别名
-         * typedef int A[3];、多声明符 typedef int *P, (*FP)(void);。别名进 LTDEFS。
+         * typedef int A[3];、多声明符 typedef int *P, (*FP)(void);。别名进统一表（SK_TYPEDEF）。
          * 出错返回毒化节点：错误已报，记号停在出错处，由语句层同步。 */
         Type *tadt=NULL, *tldt=NULL;      /* 说明符的语义类型 / 布局类型 */
         int td_nstars=0;
@@ -4752,7 +4753,7 @@ static Node* parse_block(void){
         n->lx->items[n->lx->nitems++]=parse_stmt_rc();
         if(LEX.FLOAT_SEEN&&CX.err_cnt==e0) fsem_stmt(n->lx->items[n->lx->nitems-1],ln);   /* TRV-TEMP-FLOAT-GUARD：语句解析完即查；出过错的语句已丢弃，不走查 */
     }
-    tag_pop(ptd); ltypedef_pop(ptd); sym_close(); SYM.PTYPE_DEPTH=ptd-1;
+    tag_pop(ptd); sym_close(); SYM.PTYPE_DEPTH=ptd-1;
     expect("}"); return n;
 }
 

@@ -426,6 +426,41 @@ int main(void){ static struct Node a, b, c; static struct Node *list[3];
   a.k = 3; b.k = 9; c.k = 5; a.next = &b; b.next = &c; c.next = 0; list[0] = &a; list[1] = &b; list[2] = &c;
   return (td_first(&a) == 3) + (td_second(&a) == 9) * 2 + (td_depth(&a) == 3) * 4 + (td_sum(list, 3) == 17) * 8; }
 """),
+    # ---- B7-c：统一表两段式查找保序（块级 SK_TYPEDEF 反向 → 文件级 TYPEDEFS 正序）----
+    # 遮蔽：文件级 T=int*，块内 T=int[3]；块内按数组别名用，块外按指针用。
+    # 任一方向失守（遮蔽失败 / 出块未恢复）都是宿主编译错误，套件当场红。
+    ("typedef_shadow_block_over_file", 0,
+     "typedef int *T;\n"
+     "int main(void){ { typedef int T[3]; T v = {1, 2, 3}; if(v[0] + v[1] + v[2] != 6) return 1; }\n"
+     "  { T p; int x = 9; p = &x; if(*p != 9) return 2; }\n"
+     "  T q = 0; return q == 0 ? 0 : 3; }"),
+    # 同块同名同类型重复登记：C11 6.7p3 允许（同型重复定义合法）；统一表反向扫描按时间序取后者。
+    # 同名不同型的同块重复是 C 错误、trirv_cc 现状宽松收下（反向取后者）——登记为已知宽松，
+    # 无法进宿主实测正例集。
+    ("typedef_same_scope_redef_same_type", 0,
+     "typedef int T;\n"
+     "int main(void){ typedef int T; typedef int T; T v = 300; if(v != 300) return 1; return 0; }"),
+    # 跨块：块 A 的数组别名出块必须消失——块 B 引用 T 只能命中文件级 int*；
+    # 若块 A 泄漏，块 B 的 T p 变成数组、p = &x 宿主报错。
+    ("typedef_sibling_blocks_no_leak", 0,
+     "typedef int *T;\n"
+     "int main(void){ { typedef int T[3]; T v = {4, 5, 6}; if(v[2] != 6) return 1; }\n"
+     "  { T p; int x = 9; p = &x; if(*p != 9) return 2; }\n"
+     "  T q = 0; return q == 0 ? 0 : 3; }"),
+    # 文件级回退：块内不定义 T，直接用文件级 int*；同时验证声明路径与形参路径同一查找。
+    ("typedef_file_fallback_in_block", 0,
+     "typedef int *T;\n"
+     "static int probe(T p){ return *p; }\n"
+     "int main(void){ { T v; int x = 300; v = &x; if(*v != 300) return 1; if(probe(v) != 300) return 2; }\n"
+     "  T w = 0; return w == 0 ? 0 : 3; }"),
+    # 前向结构体回填链：typedef struct S T 写在定义之前——别名条目持有的 Type* 必须与
+    # 定义收尾时更新的驻留节点是同一个（就地补全），经别名访问成员才不落空。
+    ("typedef_fwd_struct_complete_via_alias", 7,
+     "typedef struct S T;\n"
+     "static T *gp;\n"
+     "struct S { int a; int b; };\n"
+     "int main(void){ struct S v; v.a = 3; v.b = 4; gp = &v; return gp->a + gp->b; }"),
+
     # ---- 诊断 ----
     ("NEG_local_function_type_object", None,
      "int main(void){ typedef int F(int); F f = 0; return 0; }"),
