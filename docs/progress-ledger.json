@@ -93,6 +93,18 @@
       "heap_peak_tryte": 28622619,
       "heap_note": "步长三处共用一张表、自增自减走步长槽、gen_func 开头复位步长表、步长槽偏移在 spillbase 调整后登记；VMT 套件 18 → 30；比 C1-2 多 441 tryte；解析点 27,182,826",
       "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "185 套 666.3 秒 184 PASS（worktree 带类型串探针：std_lock 两项红为探针补丁所致；干净主树未单独跑全量，留给 M2-3b 收官的冷缓存全量）"
+    },
+    {
+      "batch": "桥接前置批（类型桥 19 → 10；fsem 全量走语义类型）",
+      "commit": "本笔",
+      "src_sha256_16": "89b20fb61f185ba8",
+      "lines": 11402,
+      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 168, "ty_strcmp": 37},
+      "heap_peak_tryte": 28736271,
+      "heap_note": "成员查找 / 强转与复合字面量 / 可见性表 / 原型返回 / fsem / _Alignof / N_VAR 回退九处改按构造直取；强转·复合字面量·va_arg 每节点多一个 NodeCallExt 负载；比 dfb71d5 多 113,652 tryte；解析点见堆探针",
+      "l3": "PASS",
       "diffid": "44/44"
     }
   ]

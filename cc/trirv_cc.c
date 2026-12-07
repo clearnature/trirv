@@ -1782,7 +1782,7 @@ typedef struct { char*name; char*real; int depth; Type *adt; Type *ladt; } LType
  * 对它们查不到类型而回落成 int，`_Generic(c, char: 1, int: 2)` 会静默选错支。
  * 本表按块深度栈式登记 {名字, 类型串}；expr_type_adt 的 N_VAR 分支在 findloc/global
  * 都未命中时查这里。类型串指向声明处的 dtypes/dnames（AST 存活期内有效）。 */
-typedef struct { const char *name; const char *ty; int depth; } PTypeEnt;
+typedef struct { const char *name; const char *ty; Type *adt; int depth; } PTypeEnt;
 typedef struct { const char*name; tri_wide val; int depth; } CExpr;
 /* 标签命名空间（C11 6.7.2.3；2026-12-05）：struct/union/enum 的标签**共用**一个命名空间，
  * 类型的身份 = （作用域, 标签）。此前只有无作用域的 STRUCTS 平表：struct X 与 union X 被
@@ -1933,6 +1933,7 @@ typedef struct SymState {
      * 无原型 `()`、隐式声明与变参尾部的形参类型未知，实参照常放行（va_arg 提取靠它）；
      * 聚合初始化的花括号省略写法只走查表达式、不做整浮对照。 */
     const char *CUR_FN_RET;   /* 正在解析其函数体的返回类型（return 的转换检查） */
+    Type *CUR_FN_RET_ADT;     /* 同上：语义返回类型（桥接清零批） */
     const char *CUR_FN_NAME;  /* 正在解析其函数体的函数名（__func__，M2-3a B5）；函数体之外为 NULL */
     /* ===================== 类型系统 =====================
      * 类型用字符串表示：int / char / unsigned / void / va_list /
@@ -1959,6 +1960,7 @@ typedef struct SymState {
     int CAPPRET;
     int *PROTSTATIC;   /* 原型带 static = 内部链接；后继不带存储类说明符的定义继承它（C11 6.2.2p4） */
     char ***PROTPT;   /* 原型形参类型表（逐原型指向其形参类型数组；TRV-TEMP-FLOAT-GUARD 传参转换检查） */
+    Type ***PROTPT_ADT;   /* 同上：形参的语义类型（桥接清零批） */
     Global *GLOBS;
     int NGLOB;
     int CAPGLOB;
@@ -2193,9 +2195,13 @@ static void alignas_trailing(void);
 static int ty_natural(const char *ty);               /* 类型自然对齐（定义在 struct_type_cb 之后） */
 static int align_effective(const char *name,int align,int natural,int line);
 static int bitint_spec(int uns);              /* C23 _BitInt(N) 说明符：返回宽度（定义在 parse_type 之后） */
-static void ptype_push(const char *name, const char *ty){
+static void ptype_push(const char *name, const char *ty, Type *adt){
     if(SYM.NPTYPE>=SYM.CAPPTYPE){ SYM.CAPPTYPE=SYM.CAPPTYPE?SYM.CAPPTYPE*2:64; SYM.PTYPES=realloc(SYM.PTYPES,(size_t)SYM.CAPPTYPE*sizeof(PTypeEnt)); }
-    SYM.PTYPES[SYM.NPTYPE].name=name; SYM.PTYPES[SYM.NPTYPE].ty=ty; SYM.PTYPES[SYM.NPTYPE].depth=SYM.PTYPE_DEPTH; SYM.NPTYPE++;
+    SYM.PTYPES[SYM.NPTYPE].name=name; SYM.PTYPES[SYM.NPTYPE].ty=ty; SYM.PTYPES[SYM.NPTYPE].adt=adt; SYM.PTYPES[SYM.NPTYPE].depth=SYM.PTYPE_DEPTH; SYM.NPTYPE++;
+}
+static Type *ptype_find_adt(const char *name){
+    for(int i=SYM.NPTYPE-1;i>=0;i--) if(!strcmp(SYM.PTYPES[i].name,name)) return SYM.PTYPES[i].adt;
+    return NULL;
 }
 static const char *ptype_find(const char *name){
     for(int i=SYM.NPTYPE-1;i>=0;i--) if(!strcmp(SYM.PTYPES[i].name,name)) return SYM.PTYPES[i].ty;
@@ -2677,7 +2683,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
 static char* parse_type(void){ return parse_type_adt(NULL,NULL,NULL,NULL); }
 
 static Node* parse_unary(void);   /* forward：cast 在 parse_primary 里递归用 */
-static char *parse_type_name(Type **fnptr);   /* 类型名 = 说明符 + 抽象声明符；类型名是函数指针时经 fnptr 带出带签名的类型 */
+static char *parse_type_name(Type **fnptr, Type **adtout);   /* 类型名 = 说明符 + 抽象声明符；fnptr 仅在「指向函数的指针」时带出签名类型，adtout 恒带语义类型 */
 
 /* cast 消歧：当前在 "(" 之后。KW 类型 -> 一定 cast。
  * （变量名与 KW 不会有交集，无需二义分析） */
@@ -2836,8 +2842,8 @@ static Node* parse_primary(void){
              * (TYPE){init}；否则回溯按 cast 解析（(char)x 等）。
              * 注意 C99 语法 (type){init} 的 ')' 在 type 之后、'{' 之前，
              * 所以 parse_type 返回时 cur==")" 需先回溯再看 "{"。 */
-            int save=LEX.IPOS;
-            char*sv = parse_type_name(NULL);
+            int save=LEX.IPOS; Type *ctgt=NULL;   /* 目标语义类型：复合字面量与强转共用出参（桥接清零批） */
+            char*sv = parse_type_name(NULL,&ctgt);
             /* (type){init}：type 之后是 ')' 再 '{'——先吃 ')' 再探测 */
             expect(")");
             if(at("{")){
@@ -2845,17 +2851,28 @@ static Node* parse_primary(void){
                 Node*init=parse_initval();
                 SYM.INIT_TY=svty;
                 Node*n=nnew(N_COMPOUND); n->s=sv;
+                if(ctgt){ n->cx=ext_alloc(sizeof(NodeCallExt)); n->cx->fty=ctgt; n->cx->sret_off=-1; }   /* 借调用负载的 fty 槽存目标语义类型 */
                 n->e=unwrap_char_str(init,type_is_char_array(expr_type_adt(n)));   /* (char[]){"abc"} */
+                { char *pre=sv;
                 sv=compound_fill_dim(sv,n->e);
                 n->s=sv;
+                if(ctgt&&type_kind(ctgt)==TY_ARRAY&&sv!=pre&&sv&&strchr(sv,'[')){
+                    /* 空首维被回填：ADT 最外层维度同步成列表行数（sizeof 走语义类型） */
+                    Type *base=type_base(ctgt);
+                    char *b=strchr(sv,'['); long rows=0;
+                    if(b&&b[1]!=']') rows=atol(b+1);
+                    if(rows>0) ctgt=type_array(CX.types,base,(int)rows,0);
+                    n->cx->fty=ctgt;
+                }
+                }
                 return n;
             }
             LEX.IPOS=save;   /* 非 {：回溯重走 cast 路径（会再次吃 ')'） */
-            { Type *cadt=NULL;                      /* 强转到的类型是函数指针时，带签名的语义类型 */
-              sv = parse_type_name(&cadt);
+            { Type *cadt=NULL;
+              sv = parse_type_name(&cadt,&ctgt);   /* ctgt 复用外层出参 */
               expect(")");
               Node*n=nnew(N_CAST); n->s=sv;
-              if(cadt){ n->cx=ext_alloc(sizeof(NodeCallExt)); n->cx->fty=cadt; }   /* 借调用负载的 fty 槽（M2-3a B2） */
+              if(ctgt){ n->cx=ext_alloc(sizeof(NodeCallExt)); n->cx->fty=ctgt; n->cx->sret_off=-1; }   /* 借调用负载的 fty 槽（M2-3a B2 起只存函数指针，本批起恒存） */
               n->e=parse_unary();
               return n; }
         }
@@ -2881,7 +2898,8 @@ static Node* parse_primary(void){
             if(accept("(")){
                 Node*n=nnew(!strcmp(name,"va_start")?N_VASTART:(!strcmp(name,"va_arg")?N_VAARG:N_VAEND));
                 n->e=parse_expr();
-                if(n->k==N_VAARG){ expect(","); n->s=parse_type(); }
+                if(n->k==N_VAARG){ Type *vadt=NULL; expect(","); n->s=parse_type_adt(&vadt,NULL,NULL,NULL);
+                    if(vadt){ n->cx=ext_alloc(sizeof(NodeCallExt)); n->cx->fty=vadt; n->cx->sret_off=-1; } }
                 else if(n->k==N_VASTART && at(",")){ take(); parse_expr(); } /* va_start(ap,last) */
                 expect(")");
                 return n;
@@ -3138,7 +3156,7 @@ static void parse_static_assert(int ln){
 static char *canon_type(const char*ty);               /* P1.4c Type ADT 规范化 */
 static Type *struct_type_cb(const char *ty);
 static Type *struct_type_of(StructDef *sd);
-static int ty_align_of(const char *ty);          /* C11 _Alignof（定义在 struct_type_cb 之后）*/
+static int ty_align_of(Type *adt, const char *ty);   /* C11 _Alignof（adt = 语义类型；ty 仍用于 StructDef 的 _Alignas 覆盖）*/
 static int is_char_ty(const char *ty);
 static int parse_decl_simple_adt(Type *base, char **out_ty, char **out_name,
                                  int *out_empty, Type **out_adt);
@@ -3400,7 +3418,7 @@ static int decl_parse_dcl(Type *base, Type *base_ladt, int abstract, int ret_spe
  * 以 "(*" 开头的抽象声明符（int (*)(int)、int (*)[3]、int (*[2])(void)）交给声明符文法，得到布局串
  * （函数指针 "int*"）；其余形态 parse_type 自己已覆盖（int *、int[3]）。此前 sizeof(int (*)(int))
  * 与 (int (*)(int))p 这类写法在说明符之后遇到 '(' 即报错。 */
-static char *parse_type_name(Type **fnptr){
+static char *parse_type_name(Type **fnptr, Type **adtout){
     Type *tnadt=NULL, *tnldt=NULL, *dt=NULL;
     char *s=parse_type_adt(&tnadt,&tnldt,NULL,NULL);
     DclInfo tndi;
@@ -3412,6 +3430,7 @@ static char *parse_type_name(Type **fnptr){
     }
     /* 类型名是「指向函数的指针」时带出它的语义类型（强转后即调用的目标要靠它建返回缓冲区） */
     if(fnptr) *fnptr=(dt&&type_kind(dt)==TY_PTR&&type_kind(type_base(dt))==TY_FUNC)?dt:NULL;
+    if(adtout) *adtout=dt;                  /* 按构造的语义类型：强转 / 复合字面量 / _Alignof 直接用它 */
     return s;
 }
 
@@ -3483,16 +3502,17 @@ static Node* parse_unary(void){
         take();
         if(!at("(")){ cx_errorf("L%d: %s requires a parenthesized type name\n",ln,LEX.TOKS[LEX.IPOS-1].s);return nnew(N_ERR); }
         take();
-        char*ty=parse_type_name(NULL);
+        { Type *aladt=NULL; char*ty=parse_type_name(NULL,&aladt);
         expect(")");
         { char ib[256];
           if(incomplete_agg(ty,ib,sizeof(ib))){
             cx_errorf("L%d: error: invalid application of '_Alignof' to an incomplete type '%s'\n",ln,ib); return nnew(N_ERR);
           } }
         Node*n=nnew(N_NUM);
-        n->numw=ty_align_of(ty);
+        n->numw=ty_align_of(aladt,ty);
         return n;
-    }
+        }                                   /* aladt 声明块 */
+    }                                       /* _Alignof */
     /* sizeof（批次 6.3a：musl `sizeof *f` / `sizeof(struct S)` 面）——
      * 编译期常量折叠为 N_NUM。括号形态优先按类型名解析（类型起始词或
      * typedef 名判定；误入表达式时回溯），表达式形态含无括号一元式。 */
@@ -3514,7 +3534,7 @@ static Node* parse_unary(void){
             take();                                  /* ( */
             if(is_type){
                 char ib[256];
-                char*ty=parse_type_name(NULL);
+                char*ty=parse_type_name(NULL,NULL);
                 expect(")");
                 { const char*ibad=incomplete_agg(ty,ib,sizeof(ib));
                   if(ibad){
@@ -4155,7 +4175,8 @@ static Node* parse_decl(void){
             if(is_volatile&&cadt) cadt=type_apply_volatile(cadt);
             n->dx->dtypes_adt[n->dx->ndecls]=cadt;
         }
-        ptype_push(n->dx->dnames[n->dx->ndecls], n->dx->dtypes[n->dx->ndecls]);   /* 解析期可见 */
+        ptype_push(n->dx->dnames[n->dx->ndecls], n->dx->dtypes[n->dx->ndecls],
+                   n->dx->dtypes_adt?n->dx->dtypes_adt[n->dx->ndecls]:NULL);   /* 解析期可见（语义类型随名） */
         if(dalign){
             /* C11 _Alignas 局部对象：降对齐即报；局部 static 提升为全局后按对齐落址；
              * 非 static 局部依赖运行期栈重对齐——未实现，诚实拒绝（绝不静默忽略：
@@ -4438,7 +4459,9 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
     expect(";"); return n;
 }
 
+static Type *fn_ret_adt(const char *name);
 static const char *fn_param_type_now(const char *name,int i);
+static Type *fn_param_adt_now(const char *name,int i);
 static const char *fn_ret_type_now(const char *name);
 static int fsem_via_fnptr(const char *name);
 static int type_is_complex_t(Type *t);
@@ -4450,11 +4473,7 @@ static const char *float_name_of(Type *t){
     TypeKind k=t?type_kind(t):TY_INT;
     return k==TY_FLOAT?"float":k==TY_LDOUBLE?"long double":"double";
 }
-/* 类型串的「是浮点标量」：走 Type ADT（typedef 在 parse_type 已展开；指针/数组不算）。 */
-static int tystr_is_float(const char *ty){
-    Type *t=ty?type_from_string(CX.types,ty,struct_type_cb):NULL;
-    return t?type_is_float_t(t):0;
-}
+/* tystr_is_float 已删（桥接清零批）：fsem 全部走语义类型（type_is_float_t）。 */
 static int is_cx_part(Node *n){
     Type *bt;
     if(n->k!=N_MEMBER||!n->l||!n->s||(strcmp(n->s,"re")&&strcmp(n->s,"im"))) return 0;
@@ -4484,8 +4503,8 @@ static int fsem(Node *n, int line);
 /* 初始化式对声明类型 ty 的整浮转换检查。标量：初始化表达式（或单元素花括号）；数组：逐元素按
  * 元素类型；结构体/联合体：花括号项数不超过成员数、成员全是标量时逐成员对照，其余（嵌套聚合、
  * 花括号省略）只走查表达式。 */
-static void fsem_init(Node *init, const char *ty, int line){
-    int tf=tystr_is_float(ty), n, i, flat=1;
+static void fsem_init(Node *init, const char *ty, Type *tadt, int line){
+    int tf=type_is_float_t(tadt), n, i, flat=1;   /* 测试走语义类型；ty 只留给诊断文本 */
     StructDef *sd;
     if(!init||init->k==N_STR) return;
     if(init->k!=N_INITLIST){
@@ -4496,7 +4515,7 @@ static void fsem_init(Node *init, const char *ty, int line){
     n=init->lx->nitems;
     if(is_array(ty)){
         char *el=array_elem(ty);
-        for(i=0;i<n;i++) fsem_init(init->lx->items[i],el,line);
+        for(i=0;i<n;i++) fsem_init(init->lx->items[i],el,tadt?type_base(tadt):NULL,line);
         free(el);
         return;
     }
@@ -4509,17 +4528,16 @@ static void fsem_init(Node *init, const char *ty, int line){
         for(i=0;i<sd->nm;i++)
             if(sd->m[i].anon||is_array(sd->m[i].ty)||agg_of(sd->m[i].ty)) flat=0;
         if(flat&&n<=sd->nm){
-            for(i=0;i<n;i++) fsem_init(init->lx->items[i],sd->m[i].ty,line);
+            for(i=0;i<n;i++) fsem_init(init->lx->items[i],sd->m[i].ty,sd->m[i].adt,line);
             return;
         }
     } else if(n==1){
-        fsem_init(init->lx->items[0],ty,line);
+        fsem_init(init->lx->items[0],ty,tadt,line);
         return;
     }
     for(i=0;i<n;i++) (void)fsem(init->lx->items[i],line);
 }
 static int fsem_call(Node *n, int line){
-    const char *rt;
     int i;
     if(n->numw>0) line=(int)n->numw;
     if(n->e||fsem_via_fnptr(n->s)){      /* 经函数指针：签名不在类型系统里 */
@@ -4532,10 +4550,10 @@ static int fsem_call(Node *n, int line){
     for(i=0;i<n->cx->nargs;i++){
         int af=fsem(n->cx->args[i],line);
         const char *pt=fn_param_type_now(n->s,i);
-        if(pt&&af>=0&&af!=tystr_is_float(pt)) float_conv(line, n->cx->args[i],NULL,NULL,pt);
+        Type *pa=fn_param_adt_now(n->s,i);   /* 测试走语义类型；pt 只留给诊断文本 */
+        if(pa&&af>=0&&af!=type_is_float_t(pa)) float_conv(line, n->cx->args[i],NULL,NULL,pt);
     }
-    rt=fn_ret_type_now(n->s);
-    return rt?tystr_is_float(rt):0;
+    { Type *ra=fn_ret_adt(n->s); return ra?type_is_float_t(ra):0; }
 }
 /* 表达式的浮点性：1 = 浮点值，0 = 非浮点，-1 = P5 复数分量（豁免）。line 是所在语句的首行；
  * 赋值与调用自带源行（n->numw）、自增自带 n->slen，诊断尽量指向准确的那一行。 */
@@ -4597,14 +4615,14 @@ static int fsem(Node *n, int line){
         if(f>=0&&g>=0&&f!=g) float_conv(line, f?n->then:n->els, NULL, f?n->els:n->then, NULL);
         return f<0?g:f;
     case N_CAST:
-        f=fsem(n->e,line); g=tystr_is_float(n->s);
+        f=fsem(n->e,line); g=(n->cx&&n->cx->fty)?type_is_float_t(n->cx->fty):0;   /* 目标语义类型在 cx->fty（桥接清零批） */
         if(f>=0&&f!=g&&strcmp(n->s,"void")) float_conv(line, n->e,NULL,NULL,n->s);   /* (void) 是丢弃 */
         return g;
     case N_CALL: return fsem_call(n,line);
-    case N_VAARG: (void)fsem(n->e,line); return tystr_is_float(n->s);
+    case N_VAARG: (void)fsem(n->e,line); return (n->cx&&n->cx->fty)?type_is_float_t(n->cx->fty):0;
     case N_COMPOUND:
-        fsem_init(n->e, n->s, line);
-        return tystr_is_float(n->s);
+        fsem_init(n->e, n->s, n->cx?n->cx->fty:NULL, line);
+        return (n->cx&&n->cx->fty)?type_is_float_t(n->cx->fty):0;
     case N_INITLIST:
         for(k=0;k<n->lx->nitems;k++) (void)fsem(n->lx->items[k],line);
         return 0;
@@ -4624,13 +4642,14 @@ static void fsem_stmt(Node *n, int line){
     if(!n||n->k==N_BLOCK) return;
     switch(n->k){
     case N_DECL:
-        for(i=0;i<n->dx->ndecls;i++) fsem_init(n->dx->dinit[i], n->dx->dtypes[i], line);
+        for(i=0;i<n->dx->ndecls;i++) fsem_init(n->dx->dinit[i], n->dx->dtypes[i],
+                            n->dx->dtypes_adt?n->dx->dtypes_adt[i]:NULL, line);
         break;
     case N_EXPR: fsem_chain(n->expr,line); break;
     case N_RETURN:
         if(n->expr){
             i=fsem(n->expr,line);
-            if(SYM.CUR_FN_RET&&i>=0&&i!=tystr_is_float(SYM.CUR_FN_RET)) float_conv(line, n->expr,NULL,NULL,SYM.CUR_FN_RET);
+            if(SYM.CUR_FN_RET_ADT&&i>=0&&i!=type_is_float_t(SYM.CUR_FN_RET_ADT)) float_conv(line, n->expr,NULL,NULL,SYM.CUR_FN_RET);
         }
         break;
     case N_IF:
@@ -4870,18 +4889,15 @@ static int bitint_spec(int uns){
  * char、__tbool 为 1；__tint2 为 4；struct/union/数组取成员/元素最大对齐
  * （layout_struct 默认 9）；其余标量与指针 9。
  * 在解析期折叠为 N_NUM——类型此时已完整登记（C 作用域规则），不新增节点种类。 */
-static int ty_align_of(const char *ty){
+static int ty_align_of(Type *adt, const char *ty){
     if(!ty||!*ty) return 9;
     {   /* 已登记的聚合体以布局真值为准（_Alignas 成员抬高了 aln 时 ADT 不知道）；
          * 数组对齐 = 元素对齐 */
         StructDef*sd=struct_find(ty);
         if(sd&&sd->aln>0) return sd->aln;
-        if(is_array(ty)){ char*el=array_elem(ty); int a=ty_align_of(el); return a>0?a:9; }
+        if(is_array(ty)){ char*el=array_elem(ty); int a=ty_align_of(type_base(adt),el); free(el); return a>0?a:9; }
     }
-    if(CX.types){
-        Type *adt=type_from_string(CX.types,(char*)ty,struct_type_cb);
-        if(adt && type_align(adt)>0) return (int)type_align(adt);
-    }
+    if(adt && type_align(adt)>0) return (int)type_align(adt);
     if(is_char_ty(ty)) return 1;
     if(is_bool_ty(ty)) return 1;
     if(!strcmp(ty,"__tint2")) return 4;
@@ -5608,12 +5624,7 @@ static int s_addrn(Node*lv,SVal*out){
                 if(sd->fields[i].name&&!strcmp(sd->fields[i].name,lv->s)){
                     off=(int)sd->fields[i].offset; break;
                 }
-        } else {
-            char *sty=bt?type_to_string(bt):NULL;
-            Member*m=sty?member_find(sty,lv->s):NULL;
-            if(m) off=m->off;
-            free(sty);
-        }
+        }                                   /* C1-2 起结构体定义即登记进 Type ADT，串回退已死（桥接清零批） */
         if(off<0) s_fail(lv,"未知成员");
         out->v+=off;
         return 1;
@@ -6378,7 +6389,8 @@ static void parse_program(void){
                     }
                     gg->weak = is_weakg(decl->dx->dnames[i]);
                     if(getenv("TRV_ASM_DEBUG")&&gg->weak) fprintf(stderr,"[weakg] parse 标记 %s\n",decl->dx->dnames[i]); }
-                if(LEX.FLOAT_SEEN&&!CX.err_bad) fsem_init(decl->dx->dinit[i],gty,decl_ln);   /* TRV-TEMP-FLOAT-GUARD：全局初值；出过错的声明不走查 */
+                if(LEX.FLOAT_SEEN&&!CX.err_bad) fsem_init(decl->dx->dinit[i],gty,
+                    decl->dx->dtypes_adt?decl->dx->dtypes_adt[i]:NULL,decl_ln);   /* TRV-TEMP-FLOAT-GUARD：全局初值；出过错的声明不走查 */
             }
             free(decl->dx->dnames); free(decl->dx->dtypes); free(decl->dx->dinit); free(decl->dx->dtypes_adt);
             continue;
@@ -6542,15 +6554,16 @@ static void parse_program(void){
                     SYM.PROTNP=realloc(SYM.PROTNP,sizeof(int)*SYM.CAPPRET);
                     SYM.PROTSTATIC=realloc(SYM.PROTSTATIC,sizeof(int)*SYM.CAPPRET);
                     SYM.PROTPT=realloc(SYM.PROTPT,sizeof(char**)*SYM.CAPPRET);
+                    SYM.PROTPT_ADT=realloc(SYM.PROTPT_ADT,sizeof(Type**)*SYM.CAPPRET);
                     SYM.PROTRET_ADT=realloc(SYM.PROTRET_ADT,sizeof(Type*)*SYM.CAPPRET);}
                 SYM.PROTOS[SYM.NPROT]=strdup(name);
                 SYM.PROTRETS[SYM.NPROT]=strdup(ret);
-                SYM.PROTRET_ADT[SYM.NPROT]=(ret_adt&&type_kind(ret_adt)==TY_PTR
-                                             &&type_kind(type_base(ret_adt))==TY_FUNC)?ret_adt:NULL;
+                SYM.PROTRET_ADT[SYM.NPROT]=ret_adt;   /* 恒登记语义返回类型（桥接清零批） */
                 SYM.PROTVAR[SYM.NPROT]=f->fx->variadic;
                 SYM.PROTNP[SYM.NPROT]=noar?-1:f->fx->nparams;
                 SYM.PROTSTATIC[SYM.NPROT]=0;
                 SYM.PROTPT[SYM.NPROT]=noar?NULL:f->fx->ptypes;
+                SYM.PROTPT_ADT[SYM.NPROT]=noar?NULL:f->fx->ptypes_adt;
                 k2=SYM.NPROT; SYM.NPROT++;
             }
             if(fn_static){                     /* 此前有过非 static 的原型或定义 = 混用链接，报错 */
@@ -6565,9 +6578,9 @@ static void parse_program(void){
                 cx_errorf("link error: duplicate function '%s'\n",name);
             }
             { int ptd=SYM.PTYPE_DEPTH;
-              for(int pi=0;pi<f->fx->nparams;pi++) if(f->fx->params[pi]) ptype_push(f->fx->params[pi],f->fx->ptypes[pi]);
-              SYM.CUR_FN_RET=ret; SYM.CUR_FN_NAME=name; f->fx->fbody=parse_block();   /* TRV-TEMP-FLOAT-GUARD：return 的转换检查 */
-              SYM.CUR_FN_RET=NULL; SYM.CUR_FN_NAME=NULL;
+              for(int pi=0;pi<f->fx->nparams;pi++) if(f->fx->params[pi]) ptype_push(f->fx->params[pi],f->fx->ptypes[pi],f->fx->ptypes_adt?f->fx->ptypes_adt[pi]:NULL);
+              SYM.CUR_FN_RET=ret; SYM.CUR_FN_RET_ADT=ret_adt; SYM.CUR_FN_NAME=name; f->fx->fbody=parse_block();   /* TRV-TEMP-FLOAT-GUARD：return 的转换检查 */
+              SYM.CUR_FN_RET=NULL; SYM.CUR_FN_RET_ADT=NULL; SYM.CUR_FN_NAME=NULL;
               ptype_pop(ptd); SYM.PTYPE_DEPTH=ptd; }
         SYM.FNS=grow(SYM.FNS,&SYM.CAPFN,SYM.NFN,sizeof(Node*)); SYM.FNS[SYM.NFN++]=f;
     }
@@ -7430,12 +7443,8 @@ static const char* fn_ret_type(const char*name){
     for(int i=0;i<SYM.NPROT;i++) if(!strcmp(SYM.PROTOS[i],name)) return SYM.PROTRETS[i];
     return "int";
 }
-/* 独立的字符串→ADT 取型入口：把调用从 N_VAR 的条件返回表达式中
- * 拆出来，避免自举 stage1 上实参求值异常（同 parse_decl 的 ADT 丢失）。 */
-static Type *type_from_ty_string(const char *ty){
-    if(!ty) return NULL;
-    return type_from_string(CX.types,ty,struct_type_cb);
-}
+/* type_from_ty_string 已删（桥接清零批）：N_VAR 的语义类型自 C1-2 起按构造恒有；
+ * 当年的 wrapper 是为绕 stage1 的实参求值异常与 parse_decl ADT 丢失——两条根因都已根治。 */
 static int type_is_tint_t(Type*t){
     if(!t) return 0;
     { TypeKind k=type_kind(t); return k==TY_TINT||k==TY_TBOOL; }
@@ -7481,7 +7490,16 @@ static void require_lvalue(Node*n,int line){
 /* 定义过的函数的返回类型（语义，M2-3a B2）：返回函数指针且签名已知时是「指向函数的指针」 */
 static Type *fn_ret_adt(const char *name){
     for(int i=0;i<CG.NFNRET;i++) if(!strcmp(CG.FNEYS[i],name)) return CG.FNRET_ADT[i];
-    for(int i=0;i<SYM.NPROT;i++) if(!strcmp(SYM.PROTOS[i],name)) return SYM.PROTRET_ADT[i];   /* 只有原型 */
+    for(int i=0;i<SYM.NFN;i++) if(!strcmp(SYM.FNS[i]->s,name)&&SYM.FNS[i]->fx->ret_adt) return SYM.FNS[i]->fx->ret_adt;   /* 解析期：定义即可查；TRVO 导入单元的 fx->ret_adt 为空，落到原型表 */
+    for(int i=0;i<SYM.NPROT;i++) if(!strcmp(SYM.PROTOS[i],name)) return SYM.PROTRET_ADT[i];
+    return NULL;
+}
+/* 函数 name 第 i 个形参的语义类型（fsem 传参转换检查用）；定义与原型都查。 */
+static Type *fn_param_adt_now(const char *name,int i){
+    int k;
+    for(k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,name)&&SYM.FNS[k]->fx->ptypes_adt) return i<SYM.FNS[k]->fx->nparams?SYM.FNS[k]->fx->ptypes_adt[i]:NULL;   /* 导入单元的 ptypes_adt 为空，落到原型表 */
+    for(k=0;k<SYM.NPROT;k++) if(!strcmp(SYM.PROTOS[k],name))
+        return (SYM.PROTNP[k]>=0&&i<SYM.PROTNP[k]&&SYM.PROTPT_ADT[k])?SYM.PROTPT_ADT[k][i]:NULL;
     return NULL;
 }
 /* 调用点的被调函数类型（带签名）；NULL = 直接调用、或被调对象的类型里没有签名（强转过的指针等）。
@@ -7526,20 +7544,20 @@ static Type *expr_type_adt(Node*n){
     }
     case N_STR: return type_ptr(CX.types,type_basic(CX.types,TY_CHAR),0);
     case N_CAST: case N_COMPOUND:
-        /* 强转到函数指针类型（(int (*)(int))p）：类型名里抽象声明符的语义类型带签名 */
-        if(n->k==N_CAST&&n->cx&&n->cx->fty) return n->cx->fty;
-        return n->s?type_from_string(CX.types,n->s,struct_type_cb):NULL;
+        /* 强转 / 复合字面量的目标类型：解析期按构造存进 cx->fty（桥接清零批）。
+           解析失败（目标没建成）返回 NULL——出错语句本就被毒化丢弃。 */
+        return (n->cx&&n->cx->fty)?n->cx->fty:NULL;
     case N_SIZEOF: return type_basic(CX.types,TY_INT);
     case N_VAR: {
         LocVar*v=findloc(n->s);
-        if(v) return v->adt?v->adt:type_from_ty_string(v->ty);
+        if(v) return v->adt;                  /* 语义类型按构造恒有（桥接清零批）；空 = 让调用方按未知处理 */
         {   /* 解析期可见性表（2026-12-05）：gen 期之前的局部变量/形参类型。先于全局查——块内同名局部
               遮蔽全局（此前全局抢先命中，遮蔽时拿到的是全局的类型）。gen 期本表恒空，顺序无影响。 */
-            const char*pt=ptype_find(n->s);
-            if(pt) return type_from_string(CX.types,(char*)pt,struct_type_cb);
+            { Type *pa=ptype_find_adt(n->s);
+              if(pa) return pa; }                 /* 解析期可见性表：语义类型按构造随名登记（桥接清零批） */
         }
         { Global*g=global_find(n->s);
-          if(g) return g->adt?g->adt:type_from_ty_string(g->ty); }
+          if(g) return g->adt; }
         return type_basic(CX.types,TY_INT);
     }
     case N_INDEX: {
@@ -7558,13 +7576,6 @@ static Type *expr_type_adt(Node*n){
                     if(sd->fields[i].name&&!strcmp(sd->fields[i].name,n->s))
                         return sd->fields[i].type?sd->fields[i].type
                                :type_basic(CX.types,TY_INT);
-            } else {
-                char *sty=type_to_string(bt);
-                if(sty){
-                    Member*m=member_find(sty,n->s);
-                    free(sty);
-                    if(m&&m->adt) return m->adt;
-                }
             }
         }
         return type_basic(CX.types,TY_INT);
@@ -7586,7 +7597,7 @@ static Type *expr_type_adt(Node*n){
         if(ft) return type_ret(ft);
         {   Type *ra=fn_ret_adt(n->s);
             if(ra) return ra; }
-        return type_from_string(CX.types,fn_ret_type(n->s),struct_type_cb);
+        return type_basic(CX.types,TY_INT);   /* 没登记过名字 = 隐式声明（C89 默认 int） */
     }
     case N_UN:
         if(n->e && !strcmp(n->s,"~")){
@@ -7932,12 +7943,7 @@ static int addr_of(Node*n){
                 if(sd->fields[i].name&&!strcmp(sd->fields[i].name,lv->s)){
                     off=(int)sd->fields[i].offset; break;
                 }
-        } else {
-            char *sty=bt?type_to_string(bt):NULL;
-            Member*m=sty?member_find(sty,lv->s):NULL;
-            if(m) off=m->off;
-            free(sty);
-        }
+        }                                   /* 成员表从 Type ADT 取（C1-2 起定义即登记） */
         if(off<0){
             char *sty=bt?type_to_string(bt):NULL;
             fprintf(stderr,"UNSUPPORTED: unknown member '%s' (base '%s', base-expr kind=%d name=%s, arrow=%d, fn=%s)\n",
