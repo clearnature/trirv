@@ -1451,6 +1451,30 @@ int main(int argc, char **argv){
     mut_code = cc_code + "\nstatic void l5_probe(Node*n){ n->ty = type_basic(CX.types,TY_INT); }\n"
     wmut = len(re.findall(r"n->ty\s*=[^=]", mut_code))
     check("L5 能红自证：第二处 n->ty 赋值被数出（%d → %d）" % (wty, wmut), wmut == wty + 1, "实测 %d" % wmut)
+
+    # ---------- L6. 统一作用域符号表：旧六表符号不得再现（2026-12-07 用户批准；B7-f 收官）----------
+    # B7-a..e 把 PTYPES / CEX / LTDEFS / TYPEDEFS / TAGS / LEX.ENUMC 逐张迁入 SymEnt 统一表并删除
+    # 旧存储；本锁拦旧平表的字段 / 类型 / 弹出函数任何形式的回潮。cc_code 已 strip_c + blank_directives，
+    # 注释与字面量里的历史名不算。ptype_push / ptype_find / ltypedef_add / tag_* 等 wrapper 名是
+    # 统一表的单路径入口，不在本锁范围（改名归 C 系列命名清理）。
+    RETIRED_SYM = [r"\bPTYPES\b", r"\bNPTYPE\b", r"\bCAPPTYPE\b", r"\bPTypeEnt\b", r"\bptype_pop\b",
+                   r"\bCEX\b", r"\bNCEX\b", r"\bCExpr\b",
+                   r"\bLTDEFS\b", r"\bNLTDEF\b", r"\bCAPLTDEF\b", r"\bLTypedef\b", r"\bltypedef_pop\b",
+                   r"\bTYPEDEFS\b", r"\bNTDEF\b", r"\bCAPTDEF\b",
+                   r"\bTAGS\b", r"\bNTAG\b", r"\bCAPTAG\b", r"\bTagEnt\b", r"\btag_pop\b",
+                   r"\bENUMC\b", r"\bNUM_ENUMC\b", r"\bEnumConst\b", r"\benumc_find\b",
+                   r"\bPTYPE_DEPTH\b"]
+    r6hits = []
+    for _pat in RETIRED_SYM:
+        _m = re.search(_pat, cc_code)
+        if _m:
+            _ln = cc_code.count("\n", 0, _m.start()) + 1
+            r6hits.append("%s @ L%d" % (_pat.replace("\\b", ""), _ln))
+    check("L6 统一表收官：旧六表符号 0 命中（B7-a..e 已迁入删除；%d 个标识符，注释不计）" % len(RETIRED_SYM),
+          not r6hits, "; ".join(r6hits[:6]))
+    mut6 = cc_code + "\nstatic TagEnt l6_probe;\n"
+    check("L6 能红自证：样本重新引入旧表类型被数出", re.search(r"\bTagEnt\b", mut6) is not None,
+          "变异样本未命中——锁规则失效")
     for i, (name, src) in enumerate(TY_ANCHORS):
         path = os.path.join(tmp, "ty_anchor%d.c" % i)
         with open(path, "w") as fp:
