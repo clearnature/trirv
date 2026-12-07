@@ -10,7 +10,12 @@
       "commit": "c50272c",
       "src_sha256_16": "8ce5ecef402e0036",
       "lines": 11218,
-      "ratchet": {"ty_decl": 73, "bridge": 31, "ty_helper": 205, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 73,
+        "bridge": 31,
+        "ty_helper": 205,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 30074877,
       "heap_note": "ADR-49 收官基线（蓝图里的 59.8%）；距 60.0% 红线 84,790 tryte"
     },
@@ -19,7 +24,12 @@
       "commit": "fb082e5",
       "src_sha256_16": "605c1370729c189c",
       "lines": 11217,
-      "ratchet": {"ty_decl": 73, "bridge": 31, "ty_helper": 205, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 73,
+        "bridge": 31,
+        "ty_helper": 205,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 28824813,
       "heap_note": "Token 瘦身（num 并入 numw）；detached worktree 上探针 16/0，落地文件与它逐字节相同",
       "l3": "PASS",
@@ -30,7 +40,12 @@
       "commit": "2e3241b",
       "src_sha256_16": "ec4fd2c85c4c6486",
       "lines": 11217,
-      "ratchet": {"ty_decl": 73, "bridge": 31, "ty_helper": 205, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 73,
+        "bridge": 31,
+        "ty_helper": 205,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 28276920,
       "heap_note": "Node.num 并入 numw（给 B6 的 Type *ty 腾一个字）；worktree 上探针 16/0",
       "l3": "PASS",
@@ -41,7 +56,12 @@
       "commit": "d8cbe56",
       "src_sha256_16": "9a2f74c94ee82916",
       "lines": 11257,
-      "ratchet": {"ty_decl": 73, "bridge": 29, "ty_helper": 202, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 73,
+        "bridge": 29,
+        "ty_helper": 202,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 28430919,
       "heap_note": "说明符按构造给类型；worktree 上探针 16/0；比 N0-b 多 153,999 tryte",
       "l3": "PASS",
@@ -53,7 +73,12 @@
       "commit": "1c54e9d",
       "src_sha256_16": "0139e7baead12b17",
       "lines": 11321,
-      "ratchet": {"ty_decl": 73, "bridge": 29, "ty_helper": 202, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 73,
+        "bridge": 29,
+        "ty_helper": 202,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 28531251,
       "heap_note": "数组维度一律套在最外层（dims_fold / dims_print / spec_abstract_arrays / param_array_decay），形参退化按构造取指向首元素的指针；比 C1-1 多 100,332 tryte；解析点 27,089,550",
       "l3": "PASS",
@@ -65,7 +90,12 @@
       "commit": "944c827",
       "src_sha256_16": "48c707f107f1b09a",
       "lines": 11336,
-      "ratchet": {"ty_decl": 73, "bridge": 29, "ty_helper": 202, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 73,
+        "bridge": 29,
+        "ty_helper": 202,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 28550592,
       "heap_note": "静态初始化表里的裸数组名逐元素记重定位（addrsym 出参与 Global.addrsym 删除）；array_elem / array_count 取结尾维度组；比上一批多 19,341 tryte；解析点 27,108,369",
       "l3": "PASS",
@@ -77,7 +107,12 @@
       "commit": "bc2e416",
       "src_sha256_16": "c77608f0cd7804a5",
       "lines": 11377,
-      "ratchet": {"ty_decl": 73, "bridge": 19, "ty_helper": 201, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 73,
+        "bridge": 19,
+        "ty_helper": 201,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 28622178,
       "heap_note": "登记处（成员 / 文件作用域对象 / 局部 / VLA / 形参）全程按构造给 Type*，结构体定义完成即登记进 Type ADT；形参语义类型表按形参个数分配；比上一批多 71,586 tryte；解析点 27,174,573",
       "l3": "PASS",
@@ -89,7 +124,12 @@
       "commit": "本笔",
       "src_sha256_16": "1e826784e423d4ab",
       "lines": 11396,
-      "ratchet": {"ty_decl": 73, "bridge": 19, "ty_helper": 180, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 73,
+        "bridge": 19,
+        "ty_helper": 180,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 28622619,
       "heap_note": "步长三处共用一张表、自增自减走步长槽、gen_func 开头复位步长表、步长槽偏移在 spillbase 调整后登记；VMT 套件 18 → 30；比 C1-2 多 441 tryte；解析点 27,182,826",
       "l3": "PASS",
@@ -101,7 +141,12 @@
       "commit": "本笔",
       "src_sha256_16": "89b20fb61f185ba8",
       "lines": 11402,
-      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 168, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 71,
+        "bridge": 10,
+        "ty_helper": 168,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 28736271,
       "heap_note": "成员查找 / 强转与复合字面量 / 可见性表 / 原型返回 / fsem / _Alignof / N_VAR 回退九处改按构造直取；强转·复合字面量·va_arg 每节点多一个 NodeCallExt 负载；比 dfb71d5 多 113,652 tryte；解析点见堆探针",
       "l3": "PASS",
@@ -113,10 +158,15 @@
       "commit": "本笔",
       "src_sha256_16": "5c1c45b2425d1232",
       "lines": 11423,
-      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 167, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 71,
+        "bridge": 10,
+        "ty_helper": 167,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 29335248,
       "heap_note": "Node.ty 每节点 +9 tryte（N0-b 腾出的那一字）；TY_ANNOT 窗口记忆化（gen_stmt 期间置位，与逐次重算逐字节一致）；pointee 改调用方缓冲；array_elem 七处泄漏点清零；锁 L5 单写点（n->ty 恰 1 处）入锁；intern_elem 定义搬到首用点前，删前置声明（ty_decl 回到 71 无回升）",
-            "l3": "PASS",
+      "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "里程碑冷缓存全量（wt_b6m，185 套 643.5 秒 185 PASS / FAIL 0）——首轮 704 秒时 ty_decl 72>71 棘轮回升被锁拦（intern_elem 前置声明多一行 const char *ty），定义搬到首用点前回到 71 后重跑干净"
     },
@@ -125,7 +175,12 @@
       "commit": "本笔",
       "src_sha256_16": "e5d0712d4a5cffde",
       "lines": 11469,
-      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 167, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 71,
+        "bridge": 10,
+        "ty_helper": 167,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 29402505,
       "heap_note": "SymEnt 10 字单数组 + 作用域栈（每层记 NSE 基线，sym_close 截断 = 原 depth+pop 等价）；函数形参改函数定义处 sym_open/close；比 B6 多 67,257 tryte",
       "l3": "PASS",
@@ -137,7 +192,12 @@
       "commit": "本笔",
       "src_sha256_16": "9e52a8ccdf6b501d",
       "lines": 11462,
-      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 167, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 71,
+        "bridge": 10,
+        "ty_helper": 167,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 29371554,
       "heap_note": "CEX[512]×3 字（13,824 tryte）移出 SymState 静态区，条目按需进堆；比 B7-a 降 30,951 tryte",
       "l3": "PASS",
@@ -149,7 +209,12 @@
       "commit": "本笔",
       "src_sha256_16": "99db6a0b10ccb8c1",
       "lines": 11463,
-      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 167, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 71,
+        "bridge": 10,
+        "ty_helper": 167,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 29338047,
       "heap_note": "worktree wt_b7c 探针实测（落地源码 sha 相同）；LTDEFS 平表退役、条目按需进堆；比 B7-b 降 33,507 tryte。待收清单：INIT_TDN_BASE（:8080，S3 漏网）——B7/C2–B8 期间不动（用户 2026-12-07 指令）",
       "l3": "PASS",
@@ -161,7 +226,12 @@
       "commit": "本笔",
       "src_sha256_16": "d0bf8d46cae467b1",
       "lines": 11428,
-      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 167, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 71,
+        "bridge": 10,
+        "ty_helper": 167,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 29243385,
       "heap_note": "worktree wt_b7d 探针实测（落地源码 sha 相同）；TAGS/TYPEDEFS 平表与其条目负载退役；比 B7-c 降 94,662 tryte。并批依据 = 用户 2026-12-07 授权条件（B7-c 两段式实测稳定）",
       "l3": "PASS",
@@ -173,7 +243,12 @@
       "commit": "本笔",
       "src_sha256_16": "0bf27a60aa2102bc",
       "lines": 11419,
-      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 167, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 71,
+        "bridge": 10,
+        "ty_helper": 167,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 29206953,
       "heap_note": "worktree wt_b7e 探针实测（落地源码 sha 相同）；LEX.ENUMC 静态数组（2×256 字）退役；比 B7-d 降 36,432 tryte",
       "l3": "PASS",
@@ -185,7 +260,12 @@
       "commit": "本笔",
       "src_sha256_16": "5ebc06555d7e7f0e",
       "lines": 11445,
-      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 153, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 71,
+        "bridge": 10,
+        "ty_helper": 153,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 29253699,
       "heap_note": "StructDef.adt 反查挂点 + struct_of/sret_target；18 处迁移；sret 耦合谓词根修（直接调用 fty=NULL、complex 哨兵无 ADT 身份——三处失步实测栈破坏 exit 135，当轮修掉）",
       "l3": "PASS",
@@ -197,7 +277,12 @@
       "commit": "本笔",
       "src_sha256_16": "20ad8d271feeccda",
       "lines": 11446,
-      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 141, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 71,
+        "bridge": 10,
+        "ty_helper": 141,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 29281662,
       "heap_note": "12 处 kind 替换（串/kind 同源零产物变化，diffid 44/44 自编译基线=新：True 实证）；比 C2-a +27,990 tryte",
       "l3": "PASS",
@@ -209,7 +294,12 @@
       "commit": "本笔",
       "src_sha256_16": "ad05887b4dc43d2a",
       "lines": 11449,
-      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 129, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 71,
+        "bridge": 10,
+        "ty_helper": 129,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 29335041,
       "heap_note": "type_size(adt)≡ty_bytes(串) 对全部 44 差分输入逐字节同产物（自编译基线=新：True 实证）；保留 13 处 = 8044/7289/9580 双路范式 + VMT 6512（动静分离豁免）+ init 世界 + 布局构建；比 C2-b +53,379 tryte",
       "l3": "PASS",
@@ -221,7 +311,12 @@
       "commit": "本笔",
       "src_sha256_16": "6b0c9e5e5df4878c",
       "lines": 11456,
-      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 120, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 71,
+        "bridge": 10,
+        "ty_helper": 120,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 29352087,
       "heap_note": "9 处判谓词（v->adt/ret_adt 按构造恒有；导入函数不进 gen_func 故 FUNC_RET_BOOL 语义化安全）；余 21 处串世界归属 C2-e/f（store_off 家族 4 + enc 1 + 助手内部 8 + 双路 2 + agq 6）；比 C2-c +17,046 tryte",
       "l3": "PASS",
@@ -233,12 +328,34 @@
       "commit": "本笔",
       "src_sha256_16": "95b490ee52ffd372",
       "lines": 11458,
-      "ratchet": {"ty_decl": 69, "bridge": 10, "ty_helper": 98, "ty_strcmp": 37},
+      "ratchet": {
+        "ty_decl": 69,
+        "bridge": 10,
+        "ty_helper": 98,
+        "ty_strcmp": 37
+      },
       "heap_peak_tryte": 29408238,
       "heap_note": "diffid 44/44（自编译基线=新：True）实证 type_size/kind≡串口径对全部 44 输入逐字节同产物；比 C2-d +56,151 tryte（InitStep.adt 字段 + adt 形参）",
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 九套件 + diffid + 堆 + L3"
+    },
+    {
+      "batch": "C2-e2——解析侧 INIT_TY_ADT 穿线（SymState.INIT_TY_ADT 平行字段：parse_decl/parse_program 两处 decl 入口；init_sub_ty/init_member_index/init_desugar/parse_init_item 带叶子 adt；设计器链 cadt 平行 + sm_cadt[32]；InitFr.adt + 续接 init_sub_ty(cf->adt,..)；agg_exhausted 迁 kind/尺寸比口径）；member_find 调用 2→1（init_member_index 迁 agg_target）；ty_helper 98→94",
+      "commit": "本笔",
+      "src_sha256_16": "a24e33b2891e9047",
+      "lines": 11483,
+      "ratchet": {
+        "ty_decl": 69,
+        "bridge": 10,
+        "ty_helper": 94,
+        "ty_strcmp": 37
+      },
+      "heap_peak_tryte": 29496825,
+      "heap_note": "worktree wt_c2e2 探针实测（落地源码 sha 相同）；解析点 28,047,078（55.8%）；比 C2-e1 +88,587 tryte（InitFr.adt/sm_cadt[32]/adt 形参与出参）",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 十一套件 + diffid + 堆 + L3"
     }
   ]
 }

@@ -1905,6 +1905,7 @@ typedef struct SymState {
     int NDESG;
     int CAPDESG;
     const char *INIT_TY;   /* 正在解析的初始化列表的目标类型串 */
+    Type *INIT_TY_ADT;     /* C2-e2：同一目标的语义类型（与 INIT_TY 同设读对） */
     int DECL_KEEP_SEMI;
     VolParam VOLP[128];
     int NVOLP;
@@ -3688,8 +3689,9 @@ static StructDef* agg_of(const char*ty){
     if(!sd){ const char*t2=typedef_find(ty); if(t2&&t2!=ty) sd=struct_find(t2); }
     return sd;
 }
-static int init_member_index(const char*ty,const char*name){
-    StructDef*sd=agg_of(ty);
+static StructDef* agg_target(Type *rtadt,const char *rtlty);
+static int init_member_index(Type*adt,const char*ty,const char*name){
+    StructDef*sd=agg_target(adt,ty);   /* C2-e2：语义优先/串回退 */
     if(!sd) return -1;
     for(int i=0;i<sd->nm;i++) if(!strcmp(sd->m[i].name,name)) return i;
     return -1;
@@ -3699,16 +3701,27 @@ static const char*intern_elem(const char*ty){
     char*et=array_elem(ty); const char*r=str_intern(et,(int)strlen(et)); free(et); return r;
 }
 /* 初始化位置 pos（或成员 name）处的子项类型 */
-static const char* init_sub_ty(const char*ty,int pos,const char*name){
-    if(!ty) return NULL;
-    if(is_array(ty)) return intern_elem(ty);   /* 借用语义：驻留，不交所有权（调用方不释放） */
-    if(name){ Member*m=member_find(ty,name); return m?m->ty:NULL; }
-    { StructDef*sd=agg_of(ty);
-      if(sd&&pos>=0&&pos<sd->nm) return sd->m[pos].ty; }
+static StructDef* agg_target(Type *rtadt,const char *rtlty);
+static const char* init_sub_ty(Type*adt,const char*ty,int pos,const char*name,Type**subout){
+    if(!ty) { if(subout) *subout=NULL; return NULL; }
+    if(adt&&type_kind(adt)==TY_ARRAY){
+        if(subout) *subout=type_base(adt);   /* C2-e2：元素语义类型（kind 下降） */
+        return intern_elem(ty);              /* 借用语义：驻留，不交所有权（调用方不释放） */
+    }
+    if(name){
+        Member*m=member_find(ty,name);       /* 串层：命名成员的布局串 */
+        if(subout) *subout=(m&&m->adt)?m->adt:NULL;
+        return m?m->ty:NULL;
+    }
+    { StructDef*sd=agg_target(adt,ty);       /* C2-e2：语义优先/串回退（同 agg_target 口径） */
+      if(sd&&pos>=0&&pos<sd->nm){
+          if(subout) *subout=sd->m[pos].adt;
+          return sd->m[pos].ty; } }
+    if(subout) *subout=NULL;
     return NULL;
 }
 /* 把带设计器的列表展开成位置列表（原地替换 items） */
-static void init_desugar(const char*ty,Node*n){
+static void init_desugar(Type*adt,const char*ty,Node*n){   /* C2-e2：adt 与 ty 同源 */
     int any=0, maxpos=-1, cursor=0;
     int selfi=desg_of(n);                     /* 本列表自身的设计器（链式包装列表） */
     for(int i=0;i<n->lx->nitems;i++) if(desg_of(n->lx->items[i])>=0) any=1;
@@ -3720,19 +3733,19 @@ static void init_desugar(const char*ty,Node*n){
         int pos=cursor;
         if(d){
             if(d->is_member){
-                pos=init_member_index(ty,d->name);
+                pos=init_member_index(adt,ty,d->name);
                 if(pos<0){
                     cx_errorf("L%d: error: unknown field '%s' in initializer of '%s'\n",
                             d->line,d->name?d->name:"?",ty?ty:"?"); return;
                 }
             } else {
-                if(!is_array(ty)){
+                if(!(adt&&type_kind(adt)==TY_ARRAY)){
                     cx_errorf("L%d: error: array designator used on non-array type '%s'\n",
                             d->line,ty?ty:"?"); return;
                 }
                 pos=d->index;
             }
-        } else if(!is_array(ty)&&!agg_of(ty)){
+        } else if(!(adt&&type_kind(adt)==TY_ARRAY)&&!agg_target(adt,ty)){
             cx_errorf("L%d: error: braces around scalar initializer of '%s' contain a designator\n",
                     cur()->line,ty?ty:"?"); return;
         }
@@ -3749,9 +3762,10 @@ static void init_desugar(const char*ty,Node*n){
         Desg*d=di<0?NULL:&SYM.DESG[di];
         if(!d&&selfi>=0&&i==0) d=&SYM.DESG[selfi];
         int pos=cursor;
-        if(d){ pos = d->is_member ? init_member_index(ty,d->name) : d->index; }
+        if(d){ pos = d->is_member ? init_member_index(adt,ty,d->name) : d->index; }
         Node*val = d ? d->item->lx->items[0] : n->lx->items[i];   /* 拆掉一层包装 */
-        const char*subty=init_sub_ty(ty,pos,d?d->name:NULL);
+        Type*subadt=NULL;
+        const char*subty=init_sub_ty(adt,ty,pos,d?d->name:NULL,&subadt);
         Node*prev=out[pos];
         int dvali=(val&&val->k==N_INITLIST)?desg_of(val):-1;           /* 设计器链更深一层 */
         Desg*dval=dvali<0?NULL:&SYM.DESG[dvali];
@@ -3767,10 +3781,10 @@ static void init_desugar(const char*ty,Node*n){
             if(nb==1) M->lx->items[0]=prev;
             else memcpy(M->lx->items,prev->lx->items,sizeof(Node*)*(size_t)nb);
             M->lx->items[nb]=val; M->lx->nitems=nb+1;
-            init_desugar(subty,M);
+            init_desugar(subadt,subty,M);
             out[pos]=M;
         } else {
-            if(val&&val->k==N_INITLIST) init_desugar(subty,val);
+            if(val&&val->k==N_INITLIST) init_desugar(subadt,subty,val);
             out[pos]=val;                        /* 同一子对象、同等粒度：后者覆盖（C：无需诊断） */
         }
         cursor=pos+1;
@@ -3786,43 +3800,50 @@ static Node* parse_initval(void);
  * 成员；`{ [1][1]=5, [0][0]=1, 2 }` 的 2 落到 [0][1]）。帧 = 包装列表 + 其类型 + 游标；
  * 最外层帧就是本列表自身（由调用方的 curpos 表示，不占栈位）。 */
 #define INIT_FR_MAX 40
-typedef struct { Node *list; const char *ty; int pos; } InitFr;
-static int agg_exhausted(const char*ty,int pos){
+typedef struct { Node *list; const char *ty; Type *adt; int pos; } InitFr;   /* adt（C2-e2）：与 ty 同源 */
+static int agg_exhausted(Type*adt,const char*ty,int pos){
     if(!ty) return 1;
-    if(is_array(ty)){ int c=array_count(ty); return c>0&&pos>=c; }
-    { StructDef*sd=agg_of(ty);
+    if(adt&&type_kind(adt)==TY_ARRAY){
+        Type*et_t=type_base(adt); int es=(int)type_size(et_t);
+        int c=es>0?(int)(type_size(adt)/es):0;
+        return c>0&&pos>=c; }
+    { StructDef*sd=agg_target(adt,ty);
       if(sd) return pos>=sd->nm;
-      if(is_ptr(ty)) return 1; }
+      if(adt&&type_kind(adt)==TY_PTR) return 1; }
     return 1;                               /* 标量容器：一个位置即耗尽 */
 }
 /* 初始化列表的单个项：位置项或"设计器链 = 初始化式" */
-static Node* parse_init_item(const char*ty,int*curpos,InitFr*fr,int*nfr){
+static Node* parse_init_item(Type*adt,const char*ty,int*curpos,InitFr*fr,int*nfr){
     int ln=cur()->line;
     if(!at(".")&&!at("[")){
-        const char*sv=SYM.INIT_TY; SYM.INIT_TY=init_sub_ty(ty,*curpos,NULL);
-        Node*it=parse_initval(); SYM.INIT_TY=sv;
+        Type*svadt=SYM.INIT_TY_ADT; const char*sv=SYM.INIT_TY;
+        Type*subadt=NULL;
+        const char*subty=init_sub_ty(adt,ty,*curpos,NULL,&subadt);   /* C2-e2 */
+        SYM.INIT_TY=subty; SYM.INIT_TY_ADT=subadt;
+        Node*it=parse_initval(); SYM.INIT_TY=sv; SYM.INIT_TY_ADT=svadt;
         (*curpos)++;
         return it;
     }
     int sm_is[32]; const char*sm_name[32]; int sm_idx[32]; int nst=0;
-    const char*sm_cty[32];                    /* 第 i 步所在聚合体的类型 */
+    const char*sm_cty[32]; Type*sm_cadt[32];  /* 第 i 步所在聚合体的类型（串+语义，C2-e2） */
     int sm_pos[32];                           /* 第 i 步的设计位置 */
     Node*sm_wrap[32];                         /* 第 i 步的包装列表（含该项的下一层） */
-    const char*cty=ty;
+    const char*cty=ty; Type*cadt=adt;   /* C2-e2：语义类型平行伴随 */
     while(at(".")||at("[")){
-        if(nst<32) sm_cty[nst]=cty;
+        if(nst<32){ sm_cty[nst]=cty; sm_cadt[nst]=cadt; }
         if(nst>=32){
             fprintf(stderr,"L%d: error: designator chain too deep (>32)\n",ln); exit(1); }
         if(accept(".")){
             if(!atk(TK_ID)){
                 cx_errorf("L%d: error: expected member name after '.' in initializer\n",ln); return nnew(N_ERR); }
             const char*mn=cur()->s; take();
-            if(!cty||!member_find(cty,mn)){
-                cx_errorf("L%d: error: unknown field '%s' in initializer%s\n",ln,mn,
-                        cty?"":" (braced scalar has no members)"); return nnew(N_ERR);
-            }
-            sm_is[nst]=1; sm_name[nst]=mn; sm_idx[nst]=0; sm_pos[nst]=init_member_index(cty,mn); nst++;
-            cty=init_sub_ty(cty,0,mn);
+            { int mchk=init_member_index(cadt,cty,mn);   /* C2-e2：成员存在性走语义优先谓词 */
+              if(!cty||mchk<0){
+                  cx_errorf("L%d: error: unknown field '%s' in initializer%s\n",ln,mn,
+                          cty?"":" (braced scalar has no members)"); return nnew(N_ERR);
+              } }
+            sm_is[nst]=1; sm_name[nst]=mn; sm_idx[nst]=0; sm_pos[nst]=init_member_index(cadt,cty,mn); nst++;
+            { Type*subadt=NULL; cty=init_sub_ty(cadt,cty,0,mn,&subadt); cadt=subadt; }
         } else {
             take();
             Node*e=parse_expr(); tri_wide v=0;
@@ -3830,7 +3851,7 @@ static Node* parse_init_item(const char*ty,int*curpos,InitFr*fr,int*nfr){
                 cx_errorf("L%d: error: array designator index must be a non-negative integer constant\n",ln); return nnew(N_ERR);
             }
             expect("]");
-            if(!is_array(cty)){
+            if(!(cadt&&type_kind(cadt)==TY_ARRAY)){
                 cx_errorf("L%d: error: array designator used on non-array type '%s'\n",ln,cty?cty:"?"); return nnew(N_ERR);
             }
             { int cnt=array_count(cty);
@@ -3839,12 +3860,13 @@ static Node* parse_init_item(const char*ty,int*curpos,InitFr*fr,int*nfr){
                           ln,(long long)v,cnt); return nnew(N_ERR);
               } }
             sm_is[nst]=0; sm_name[nst]=NULL; sm_idx[nst]=(int)v; sm_pos[nst]=(int)v; nst++;
-            cty=init_sub_ty(cty,0,NULL);
+            { Type*subadt=NULL; cty=init_sub_ty(cadt,cty,0,NULL,&subadt); cadt=subadt; }
         }
     }
     expect("=");
     Node*val;
-    { const char*sv=SYM.INIT_TY; SYM.INIT_TY=cty; val=parse_initval(); SYM.INIT_TY=sv; }
+    { const char*sv=SYM.INIT_TY; Type*svadt=SYM.INIT_TY_ADT;
+      SYM.INIT_TY=cty; SYM.INIT_TY_ADT=cadt; val=parse_initval(); SYM.INIT_TY=sv; SYM.INIT_TY_ADT=svadt; }
     for(int i=nst-1;i>=0;i--){
         Node*w=nnew(N_INITLIST);
         w->lx->items=malloc(sizeof(Node*)); w->lx->items[0]=val; w->lx->nitems=1;
@@ -3855,7 +3877,7 @@ static Node* parse_init_item(const char*ty,int*curpos,InitFr*fr,int*nfr){
     /* 顺延帧栈：外→内（W_1 … W_{n-1}）；链深 1 时只有最外层（curpos） */
     *nfr=0;
     for(int i=1;i<nst&&*nfr<INIT_FR_MAX;i++){
-        fr[*nfr].list=sm_wrap[i]; fr[*nfr].ty=sm_cty[i];
+        fr[*nfr].list=sm_wrap[i]; fr[*nfr].ty=sm_cty[i]; fr[*nfr].adt=sm_cadt[i];
         fr[*nfr].pos=sm_pos[i]+1; (*nfr)++;
     }
     return val;
@@ -3870,31 +3892,34 @@ static Node* parse_initval(void){
 static Node* parse_initval_r(void){
     if(accept("{")){
         Node*n=nnew(N_INITLIST); int cap=0;
-        const char*lty=SYM.INIT_TY; int curpos=0;
+        const char*lty=SYM.INIT_TY; Type*ladt=SYM.INIT_TY_ADT; int curpos=0;   /* C2-e2 */
         InitFr fr[INIT_FR_MAX]; int nfr=0;   /* 位置项的顺延帧栈（最内层 = fr[nfr-1]） */
         if(!at("}")){
             for(;;){
                 /* 先弹掉已耗尽的内层帧（`.p.y = 1, 4`：y 是 p 的末成员 → 4 属于外层） */
-                while(nfr>0&&agg_exhausted(fr[nfr-1].ty,fr[nfr-1].pos)) nfr--;
+                while(nfr>0&&agg_exhausted(fr[nfr-1].adt,fr[nfr-1].ty,fr[nfr-1].pos)) nfr--;
                 if(nfr>0&&!at(".")&&!at("[")){
                     /* 链式设计器之后的位置项：续接到最内层未耗尽的帧 */
                     InitFr*cf=&fr[nfr-1];
                     int icap=cf->list->lx->nitems;
                     cf->list->lx->items=grow(cf->list->lx->items,&icap,cf->list->lx->nitems,sizeof(Node*));
-                    { const char*sv=SYM.INIT_TY; SYM.INIT_TY=init_sub_ty(cf->ty,cf->pos,NULL);
-                      Node*it=parse_initval(); SYM.INIT_TY=sv;
+                    { Type*svadt=SYM.INIT_TY_ADT; const char*sv=SYM.INIT_TY;
+                      Type*subadt=NULL;
+                      const char*subty=init_sub_ty(cf->adt,cf->ty,cf->pos,NULL,&subadt);   /* C2-e2 */
+                      SYM.INIT_TY=subty; SYM.INIT_TY_ADT=subadt;
+                      Node*it=parse_initval(); SYM.INIT_TY=sv; SYM.INIT_TY_ADT=svadt;
                       cf->list->lx->items[cf->list->lx->nitems++]=it; }
                     cf->pos++;
                 } else {
                     n->lx->items=grow(n->lx->items,&cap,n->lx->nitems,sizeof(Node*));
-                    n->lx->items[n->lx->nitems++]=parse_init_item(lty,&curpos,fr,&nfr);
+                    n->lx->items[n->lx->nitems++]=parse_init_item(ladt,lty,&curpos,fr,&nfr);   /* C2-e2 */
                 }
                 if(!accept(",")) break;
                 if(at("}")) break;            /* 尾逗号 */
             }
         }
         expect("}");
-        init_desugar(lty,n);                  /* 指定初始化器 → 位置列表（无设计器则原样） */
+        init_desugar(ladt,lty,n);             /* 指定初始化器 → 位置列表（无设计器则原样；C2-e2） */
         return n;
     }
     return parse_expr();
@@ -4104,7 +4129,7 @@ static Node* parse_decl(void){
             cx_errorf("L%d: error: variable '%s' has incomplete type '%s'\n",cur()->line,name?name:"?",ibad);
           } }
         Node*init=NULL;
-        if(accept("=")){ SYM.INIT_TY=dty; init=parse_initval(); SYM.INIT_TY=NULL; }
+        if(accept("=")){ SYM.INIT_TY=dty; SYM.INIT_TY_ADT=dadt; init=parse_initval(); SYM.INIT_TY=NULL; SYM.INIT_TY_ADT=NULL; }   /* C2-e2 */
         if(init) init=unwrap_char_str(init,dadt?type_is_char_array(dadt)      /* char s[] = {"abc"} */
                      :spec_is_char_array(n->dx->ndecls==0?ty_adt:base_adt0,
                                          n->dx->ndecls==0?ty_nstars:nst,ndim));
@@ -6347,7 +6372,7 @@ static void parse_program(void){
                 if(gadt_cur&&gd.n) gadt_cur=dims_fold(gadt_cur,gd.v,gd.n);
                 dims_free(&gd);
                 Node*init=NULL;
-                if(accept("=")){ SYM.INIT_TY=gty; init=parse_initval(); SYM.INIT_TY=NULL; }
+                if(accept("=")){ SYM.INIT_TY=gty; SYM.INIT_TY_ADT=gadt_cur; init=parse_initval(); SYM.INIT_TY=NULL; SYM.INIT_TY_ADT=NULL; }   /* C2-e2：gadt_cur = 维度折叠后的语义类型 */
                 if(init) init=unwrap_char_str(init,gadt_cur?type_is_char_array(gadt_cur)   /* static char g[] = {"abc"} */
                      :spec_is_char_array(decl->dx->ndecls==0?ret_spec_adt:gbase_adt,gstars,gnd));
                 ptr_init_check(gty,init,decl_ln);
