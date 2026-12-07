@@ -102,6 +102,10 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
      登记在 FUNC_LEN_OVER 里，只降不升，且表值必须等于当前实测——涨了即 FAIL，降了就同批下调，降到上限以内
      就从表里删掉。行数 = 签名首行到行首 '}'，注释行计入。不搞双阈值；M3 拆中端后 eval_r 回到上限以内。
      能红自证：501 行的新函数、涨 1 行的存量函数、降 1 行的存量函数都必须被报出来；恰 500 行的放行。
+  L3. 进度账本（2026-12-07 用户批准）：docs/progress-ledger.json 每个改动 cc/trirv_cc.c 的批次一条
+     （批次、源码指纹、四项棘轮、自举堆峰值、L3 与差分结果）。本锁核对最后一条贴着当前源码指纹与当前四项实测、
+     堆峰值不越 60.0% 红线、各批棘轮只降不升、批次与指纹不重复。堆峰值锁不复测（归 tests/trirv_selfhost_heap.py）。
+     看板：python3 tools/ledger_show.py。能红自证：指纹过期 / 棘轮不符 / 堆越线 / 棘轮回升各被报出。
 
 范围 = Stage0 种子要编译的全部源码，自动发现（见 compiler_sources）：`cc/` 顶层的
 trirv_*.c/.h + 子系统目录 ctx/ lex/ type/ sema/ hir/ cg/，现为 `cc/trirv_cc.c`（unity 包含
@@ -113,6 +117,9 @@ f / &f / 强转三种直接形态，归 tests/trirv_cc_fn_addr_static.py 管，L
 放宽（把某特性纳入实现基线）须走 ADR 修订，不是改本文件的表。在册修订：ADR-45（2026-12-05，
 `_Static_assert`）、ADR-45 v2（2026-12-05，C23 精选工程子集）。H 锁的解除同样走 ADR。
 """
+import copy
+import hashlib
+import json
 import os
 import re
 import subprocess
@@ -795,6 +802,61 @@ def _fl_func(name, n):
     return "static int %s(int a){\n" % name + "    a = a + 1;\n" * (n - 2) + "}\n"
 
 
+# ---------------------------------------------------------------- L3. 进度账本（2026-12-07 用户批准）
+LEDGER_PATH = os.path.join(ROOT, "docs", "progress-ledger.json")
+LEDGER_KEYS = ("batch", "commit", "src_sha256_16", "ratchet", "heap_peak_tryte")
+
+
+def ledger_violations(led, src_sha16, counts, capacity, redline):
+    """核对账本，返回原因列表（空 = 通过）。capacity 是堆容量（tryte），redline 是红线百分比。"""
+    ent = led.get("entries") if isinstance(led, dict) else None
+    if not ent:
+        return ["账本没有条目"]
+    bad = []
+    for e in ent:
+        for k in LEDGER_KEYS:
+            if k not in e:
+                bad.append("条目缺字段 %s：%r" % (k, e.get("batch")))
+    if bad:
+        return bad
+    last = ent[-1]
+    if last["src_sha256_16"] != src_sha16:
+        bad.append("最后一条（%s）的源码指纹 %s 不是当前的 %s：改了 cc/trirv_cc.c 就要补一条" % (
+            last["batch"], last["src_sha256_16"], src_sha16))
+    if last["ratchet"] != counts:
+        bad.append("最后一条（%s）的棘轮 %r 与当前实测 %r 不一致" % (last["batch"], last["ratchet"], counts))
+    peak = last["heap_peak_tryte"]
+    if type(peak) is not int or peak <= 0:
+        bad.append("最后一条（%s）的堆峰值不是正整数：%r" % (last["batch"], peak))
+    elif peak * 100 > capacity * redline:
+        bad.append("最后一条（%s）的堆峰值 %d tryte 越过 %.1f%% 红线（%d tryte）" % (
+            last["batch"], peak, redline, int(capacity * redline / 100)))
+    seen_b, seen_s = set(), set()
+    for i, e in enumerate(ent):
+        if e["batch"] in seen_b:
+            bad.append("批次名重复：%s" % e["batch"])
+        if e["src_sha256_16"] in seen_s:
+            bad.append("源码指纹重复：%s" % e["src_sha256_16"])
+        seen_b.add(e["batch"])
+        seen_s.add(e["src_sha256_16"])
+        if i:
+            up = [k for k in counts if e["ratchet"].get(k, 0) > ent[i - 1]["ratchet"].get(k, 0)]
+            if up:
+                bad.append("%s 的棘轮比上一批回升：%s" % (e["batch"], "、".join(up)))
+    return bad
+
+
+# 能红自证用：两批、棘轮只降不升的合格账本。
+_LED_OK = {"entries": [
+    {"batch": "甲", "commit": "1111111", "src_sha256_16": "0000000000000001",
+     "ratchet": {"ty_decl": 73, "bridge": 31, "ty_helper": 205, "ty_strcmp": 37}, "heap_peak_tryte": 1000},
+    {"batch": "乙", "commit": "2222222", "src_sha256_16": "0000000000000002",
+     "ratchet": {"ty_decl": 73, "bridge": 30, "ty_helper": 205, "ty_strcmp": 37}, "heap_peak_tryte": 900}]}
+_LED_SHA = "0000000000000002"
+_LED_CNT = _LED_OK["entries"][1]["ratchet"]
+_LED_CAP, _LED_RED = 50266112, 60.0
+
+
 def strict_compile(src, extra_inc=(), std=None):
     """按蓝图第 1 列命令编译；std 覆盖标准档位（默认 STRICT_FLAGS 的 -std=c23）。
     返回 (ok, 诊断文本, 白名单命中)。"""
@@ -1325,6 +1387,36 @@ int main(int argc, char **argv){
     check("L 边界：恰 %d 行的新函数、表值等于实测的存量超线函数都放行" % FUNC_LEN_CAP,
           not func_len_violations(func_lengths(_fl_func("fl_a", FUNC_LEN_CAP) + _fl_func("fl_b", FUNC_LEN_CAP + 1)),
                                   [("fl_b", FUNC_LEN_CAP + 1)], FUNC_LEN_CAP))
+
+    # ---------- L3. 进度账本（2026-12-07 用户批准）----------
+    src_sha16 = hashlib.sha256(cc_text.encode("utf-8")).hexdigest()[:16]
+    led, lerr = None, ""
+    try:
+        with open(LEDGER_PATH, encoding="utf-8") as fp:
+            led = json.load(fp)
+    except (OSError, ValueError) as ex:
+        lerr = str(ex)
+    if led is None:
+        check("L 进度账本：读得到 docs/progress-ledger.json", False, lerr)
+    else:
+        cap = led.get("heap_capacity_tryte") or 0
+        red = led.get("heap_redline_pct") or 0
+        lv = ledger_violations(led, src_sha16, cnt, cap, red)
+        last = (led.get("entries") or [{}])[-1]
+        peak = last.get("heap_peak_tryte") or 0
+        check("L 进度账本：最后一条贴着当前源码与四项棘轮，堆峰值 ≤ %.1f%%，各批棘轮只降不升（%d 批；最新 %s：堆 %s tryte = %.2f%%）" % (
+            red, len(led.get("entries") or []), last.get("batch"), "{:,}".format(peak), peak * 100.0 / cap if cap else 0.0),
+            not lv, "; ".join(lv))
+        ok0 = ledger_violations(copy.deepcopy(_LED_OK), _LED_SHA, dict(_LED_CNT), _LED_CAP, _LED_RED)
+        m1 = copy.deepcopy(_LED_OK); m1["entries"][1]["src_sha256_16"] = "0000000000000009"
+        m2 = copy.deepcopy(_LED_OK); m2["entries"][1]["ratchet"]["bridge"] = 29
+        m3 = copy.deepcopy(_LED_OK); m3["entries"][1]["heap_peak_tryte"] = int(_LED_CAP * _LED_RED / 100) + 1
+        m4 = copy.deepcopy(_LED_OK); m4["entries"][0]["ratchet"]["bridge"] = 29   # 上一批更低 = 回升
+        got = [ledger_violations(m, _LED_SHA, dict(_LED_CNT), _LED_CAP, _LED_RED) for m in (m1, m2, m3, m4)]
+        check("L 能红自证：指纹过期 / 棘轮不符 / 堆越线 / 棘轮回升 各被报出，合格账本零报出",
+              ok0 == [] and [len(g) for g in got] == [1, 1, 1, 1]
+              and all(k in g[0] for k, g in zip(("指纹", "棘轮", "红线", "回升"), got)),
+              "实测 %r" % got)
     for i, (name, src) in enumerate(TY_ANCHORS):
         path = os.path.join(tmp, "ty_anchor%d.c" % i)
         with open(path, "w") as fp:

@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "title": "M2-3b 进度账本（Route B：AST 全类型化）",
+  "note": "每个改动 cc/trirv_cc.c 的批次一条，跨会话可恢复：批次、源码指纹、四项类型串棘轮、自举堆峰值、固定点与差分结果。实现标准锁（L3）核对最后一条贴着当前源码与当前棘轮、堆峰值不越 60.0% 红线、各批棘轮只降不升。堆峰值由 tests/trirv_selfhost_heap.py 实测，锁不复测；没重测的批次在 heap_note 里写明。看板：python3 tools/ledger_show.py",
+  "heap_capacity_tryte": 50266112,
+  "heap_redline_pct": 60.0,
+  "entries": [
+    {
+      "batch": "M2-3a 收官",
+      "commit": "c50272c",
+      "src_sha256_16": "8ce5ecef402e0036",
+      "lines": 11218,
+      "ratchet": {"ty_decl": 73, "bridge": 31, "ty_helper": 205, "ty_strcmp": 37},
+      "heap_peak_tryte": 30074877,
+      "heap_note": "ADR-49 收官基线（蓝图里的 59.8%）；距 60.0% 红线 84,790 tryte"
+    },
+    {
+      "batch": "N0-a",
+      "commit": "fb082e5",
+      "src_sha256_16": "605c1370729c189c",
+      "lines": 11217,
+      "ratchet": {"ty_decl": 73, "bridge": 31, "ty_helper": 205, "ty_strcmp": 37},
+      "heap_peak_tryte": 28824813,
+      "heap_note": "Token 瘦身（num 并入 numw）；detached worktree 上探针 16/0，落地文件与它逐字节相同",
+      "l3": "PASS",
+      "diffid": "44/44"
+    },
+    {
+      "batch": "N0-b",
+      "commit": "2e3241b",
+      "src_sha256_16": "ec4fd2c85c4c6486",
+      "lines": 11217,
+      "ratchet": {"ty_decl": 73, "bridge": 31, "ty_helper": 205, "ty_strcmp": 37},
+      "heap_peak_tryte": 28276920,
+      "heap_note": "Node.num 并入 numw（给 B6 的 Type *ty 腾一个字）；worktree 上探针 16/0",
+      "l3": "PASS",
+      "diffid": "44/44"
+    },
+    {
+      "batch": "C1-1",
+      "commit": "d8cbe56",
+      "src_sha256_16": "9a2f74c94ee82916",
+      "lines": 11257,
+      "ratchet": {"ty_decl": 73, "bridge": 29, "ty_helper": 202, "ty_strcmp": 37},
+      "heap_peak_tryte": 28430919,
+      "heap_note": "说明符按构造给类型；worktree 上探针 16/0；比 N0-b 多 153,999 tryte",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "184 套 692 秒 182 PASS（带探针：std_lock 因探针补丁红；浮点拦截套件更新锚点后单独重跑 135/135）"
+    }
+  ]
+}
