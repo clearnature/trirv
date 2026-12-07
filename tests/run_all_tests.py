@@ -194,7 +194,7 @@ SUITES = [
     ("trirv_vla_dual.py",         "VLA/VMT 双前端差分 18 项", False, None),
     ("trirv_cc_complex.py",       "trirv_cc _Complex 10 项", False, None),
     ("trirv_cc_float_guard.py",   "trirv_cc 临时浮点拦截 TRV-TEMP-FLOAT-GUARD 语义层 135 项（放行：纯整数程序不受影响 5 + 同类型 9-tryte 载体搬运 13 + guest libc 浮点接口单元原生编出 .trvo 4 + P5 _Complex 11；拒绝：浮点字面量 11 + 算术/比较/真值/整浮转换 75，不留产物；宿主对照 4；变异能红 8；标记齐全 4）", False, None),
-    ("trirv_cc_vmt_param.py",     "trirv_cc VMT / VLA 运行期步长 30 项（N 维形参、解引用、指针运算、步长表按函数登记）", False, None),
+    ("trirv_cc_vmt_param.py",     "trirv_cc VMT / VLA 运行期步长 36 项（含诚实拒绝负例与作用域栈水位用例）（N 维形参、解引用、指针运算、步长表按函数登记）", False, None),
     ("trirv_cc_include.py",       "trirv_cc include 搜索/缺失硬报错 14 项", False, None),
     ("trirv_cc_honest_reject.py", "trirv_cc pack/packed/volatile 契约 17 项", False, None),
     ("trirv_cc_multi_error.py", "trirv_cc 多错误恢复契约 38 项（M2-2/S4：语法/语义/常量求值/预处理/类型/词法各处一次报全、级联不重复、首条诊断逐字节不变、err_cap=20、出错零产物、指针对象的非常量整数初始化式拒绝、名字位非标识符不崩溃）", False, None),

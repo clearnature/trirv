@@ -1417,6 +1417,29 @@ int main(int argc, char **argv){
               ok0 == [] and [len(g) for g in got] == [1, 1, 1, 1]
               and all(k in g[0] for k, g in zip(("指纹", "棘轮", "红线", "回升"), got)),
               "实测 %r" % got)
+
+    # ---------- L4. 自举源码 VLA 计数锁（2026-12-07 用户批准：永久零 VLA，只增不减棘轮 = 0）----------
+    # 「实现语言」与「目标语言」分开（本文件头注）：目标语言保 VLA（语义锚的正例），编译器自身源码
+    # 零 VLA——栈帧全静态，宿主与目标机的栈调整差异面归零。检测用宿主 -Werror=vla（clang / gcc 都认，
+    # 宏与枚举常数维度也认得出）；四份文件各自单独过一遍。
+    VLA_FILES = ["cc/trirv_cc.c", "cc/trirv_type.c", "cc/trirv_arena.c", "cc/trirv_libc.c"]
+    vhits = []
+    for rel in VLA_FILES:
+        r = subprocess.run([HOSTCC, "-Werror=vla", "-fsyntax-only",
+                            "-I", os.path.join(ROOT, "cpp/c/port_host"),
+                            "-I", os.path.join(ROOT, "cc"), os.path.join(ROOT, rel)],
+                           cwd=ROOT, capture_output=True, text=True, timeout=120)
+        if r.returncode != 0 or "variable length array" in (r.stderr or ""):
+            vhits.append("%s: %s" % (rel, ((r.stderr or "").strip().splitlines() + ["?"])[0][:120]))
+    check("L4 自举源码 VLA 计数 == 0（%s；宿主 -Werror=vla）" % "、".join(VLA_FILES),
+          not vhits, "; ".join(vhits))
+    _vla_mut = os.path.join(tmp, "vla_mut.c")
+    with open(_vla_mut, "w") as fp:
+        fp.write("int f(int n){ int a[n]; return a[0]; }\nint fixed(int n){ int a[8]; return a[0]; }\n")
+    rm = subprocess.run([HOSTCC, "-Werror=vla", "-fsyntax-only", _vla_mut],
+                        capture_output=True, text=True, timeout=60)
+    check("L4 能红自证：带 VLA 的样本被拦（-Werror=vla 生效）、同形定长样本放行", rm.returncode != 0,
+          (rm.stderr or "").strip()[-200:])
     for i, (name, src) in enumerate(TY_ANCHORS):
         path = os.path.join(tmp, "ty_anchor%d.c" % i)
         with open(path, "w") as fp:

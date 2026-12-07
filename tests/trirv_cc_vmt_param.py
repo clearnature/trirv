@@ -8,7 +8,11 @@ sizeof 各层行宽可读；p±k / p-q 用对应层的 stride。
 2026-12-07 起步长按「深度」统一取：取下标、解引用（(*p)[i] 等价于 p[0][i]）、
 取地址、指针 ± 整数，下标 / sizeof / 指针运算三处共用同一张步长表，
 VMT 形参与局部 VLA 同口径；步长表按函数登记（此前后面的函数会拿到
-前面函数同序号形参的条目）。这批用例（后 10 项）的期望值取宿主编译器实测。
+前面函数同序号形参的条目）。2026-12-07 晚补的门禁（用户批准的四项 VLA/VMT 规范）：非叶函数 + 纯运行期二维指针形参、
+循环内局部 VLA 的作用域栈水位（普通退出 / 内层 break / goto 跳出带 VLA 的块，不触 VM 栈上限
+护栏）、未支持组合的诚实拒绝负例（只限类型形态的 VLA sizeof：`sizeof(int[n])`、`sizeof(int[f()])`；
+表达式形态 `sizeof(a[f()])` 是正确支持的——C11 6.5.3.4 只有 VLA 类型操作数才求值，宿主与 trirv_cc
+同为「不调用 f()」）。这批用例（后 14 项）的期望值取宿主编译器实测。
 REJECT 现为空：三维及以上运行期维度已在 ALLOWED 里按正例收着。
 """
 import os
@@ -230,9 +234,45 @@ int c3(int n,int (*p)[2][n]){ long a=sid((long)&p); p--; return ((*p)[0][1]==8)+
 int main(void){int c=1,i,j,l;for(i=0;i<3;i++)for(j=0;j<2;j++)for(l=0;l<3;l++)g[i][j][l]=c++;
   return c1(3,g)+c2(3,g)*4+c3(3,g+2)*16;}
 ''', 63),
+    ("非叶函数 + 纯运行期二维指针形参", r'''
+/* 非叶函数 + 纯运行期二维指针形参：int (*p)[n][m] 的各层步长 */
+static int sid(int x){ return x; }
+int f(int n,int m,int (*p)[n][m], int *base){ int t=sid(1);
+  int r = ((int*)((*p) + 1) - base == m);
+  r += ((int*)((*p)[0] + 1) - base == 1) * 2;
+  r += ((*p)[1][m-1] == 6) * 4;
+  r += (sizeof(*p) == n*m*sizeof(int)) * 8;
+  r += (sizeof((*p)[0]) == m*sizeof(int)) * 16;
+  return r*t; }
+int main(void){ static int g[2][3]; int i,j,c=1; for(i=0;i<2;i++) for(j=0;j<3;j++) g[i][j]=c++;
+  return f(2,3,g,&g[0][0]); }
+''', 31),
+    ("循环内局部 VLA（十万次迭代，块退出还原 sp）", r'''
+/* 循环内局部 VLA：十万次迭代，块退出把 sp 还原（不触碰 VM 栈上限护栏） */
+int wl(int n){ int i,s=0; for(i=0;i<100000;i++){ int a[n]; a[0]=i%251; a[n-1]=(i+1)%127; s+=a[0]+a[n-1]; } return s%9973; }
+int main(void){ return wl(64); }
+''', 102),
+    ("循环内局部 VLA + 内层 break", r'''
+/* 循环内局部 VLA + 内层 break：块退出与 break 都回卷 sp */
+int wb(int n){ int i,s=0,j; for(i=0;i<50000;i++){ int a[n]; for(j=0;j<n;j++) a[j]=j%7; for(j=0;j<n;j++){ if(j==n/2) break; s+=a[j]; } s+=a[n-1]; } return s%9973; }
+int main(void){ return wb(64); }
+''', 129),
+    ("循环内局部 VLA + goto 跳出带 VLA 的块", r'''
+/* 循环内局部 VLA + goto 跳出带 VLA 的块：二十万次迭代无水位累积 */
+int wg(int n){ int i,s=0; for(i=0;i<100000;i++){ int a[n]; a[0]=i%251; if(a[0]==7) goto out; s+=a[0]; out: a[n-1]=i%127; s+=a[n-1]; } return s%9973; }
+int main(void){ return wg(64); }
+''', 63),
 ]
 
 REJECT = [
+    ("sizeof 运行期维度的 VLA 类型（int[n]）", r'''
+int f(int n){ return (int)sizeof(int[n]); }
+''', "array size must be a constant expression"),
+    ("sizeof VLA 类型（维度带副作用，标准要求执行，未支持须拒绝）", r'''
+static int cnt=0;
+int f(void){ cnt++; return 2; }
+int main(void){ return (int)sizeof(int[f()]) + cnt; }
+''', "array size must be a constant expression"),
 ]
 
 
@@ -260,7 +300,7 @@ def main():
               "FAIL %s: got=%r want=%d rc=%d %s" %
               (tag, got, want, r.returncode,
                ((r.stdout or "") + (r.stderr or ""))[-160:]))
-    for i, (tag, src) in enumerate(REJECT):
+    for i, (tag, src, needle_txt) in enumerate(REJECT):
         cf = os.path.join(d, "vmt_no_%d.c" % i)
         open(cf, "w").write(src)
         r = subprocess.run([cc, os.path.relpath(cf, ROOT),
@@ -268,7 +308,7 @@ def main():
                            cwd=ROOT, capture_output=True, text=True,
                            timeout=180)
         msg = (r.stdout or "") + (r.stderr or "")
-        ok = r.returncode != 0 and "runtime stride" in msg
+        ok = r.returncode != 0 and needle_txt in msg
         bad += 0 if ok else 1
         print("PASS %s: 诚实拒绝" % tag if ok else
               "FAIL %s: rc=%d %s" % (tag, r.returncode, msg[-160:]))
