@@ -1807,7 +1807,9 @@ typedef struct { char*name; char*ty; int off; Type *adt; int anon; } Member;
 /* aln：聚合体的对齐要求（= 成员最大槽对齐；_Alignas 可抬高，2026-12-05）；
  * is_union：union 布局（全体成员偏移 0，尺寸=最大成员按 aln 圆整）。 */
 typedef struct { char*name; int size; Member*m; int nm, cap; int aln; int is_union; int layout_fix;
-                  char **anon_ty; int *anon_off; int nanon; } StructDef;
+                  char **anon_ty; int *anon_off; int nanon; Type *adt; } StructDef;   /* adt（C2-a）：登记进
+    Type ADT 的那份语义类型（struct_type_of 置位）——struct_of 按指针恒等反查布局；手工登记的
+    哨兵（__trv_complex）与导入不透明聚合体恒 NULL。 */
 /* ---- 指定初始化器（C99 6.7.9；2026-12-05）----
  * `.成员 = v` / `[下标] = v` 及链式 `.a.b[2] = v`。解析期**脱糖成位置列表**
  * （空洞补 0），四个消费方（局部声明 / 全局初值编码 / 复合字面量 / 数组尺寸推断）
@@ -4742,6 +4744,27 @@ static StructDef* struct_find(const char*ty){
     }
     return NULL;
 }
+/* Type* → 布局表（C2-a）：按 StructDef.adt 指针恒等反查（线性扫表，自编译 31 条，非热点）。
+ * 哨兵（__trv_complex 手工登记）与导入不透明聚合体 adt=NULL，查不到 = 与旧串路径同判。
+ * 不在 TY_HELPER_NAMES 闭集：吃 Type* 不吃类型串，不是字符串类型助手。 */
+static StructDef* struct_of(Type *t){
+    int i, k;
+    if(!t) return NULL;
+    k=type_kind(t);
+    if(k!=TY_STRUCT&&k!=TY_UNION) return NULL;
+    for(i=0;i<SYM.NSTRUCT;i++) if(SYM.STRUCTS[i].adt==t) return &SYM.STRUCTS[i];
+    return NULL;
+}
+
+/* sret 目标判定（C2-a）——三处调用点（sret_slot_walk / eval_r N_CALL / gen_func FUNC_SRET）共用，
+ * 失步 = 调用方/被调方帧布局错位（实测栈破坏 exit 135）。语义返回类型优先走 struct_of；
+ * 直接调用无 fty 缓存（call_fn_type 对直接调用返回 NULL）、P5 complex 哨兵 StructDef 无 ADT
+ * 身份（__trv_complex 从不登记 Type ADT）→ 回退布局串查表。吃类型串，属闭集助手（TY_HELPER_NAMES）。 */
+static StructDef* sret_target(Type *rtadt,const char *rtlty){
+    StructDef*sd=struct_find(rtlty);       /* 串优先：布局表命中 = 与旧行为逐字节同 */
+    if(sd) return sd;
+    return struct_of(rtadt);               /* 串未命中才走语义（44 例差分对它裁决） */
+}
 /* 不完整聚合体诊断（C11 6.7p7 / 6.5.3.4p1 / 6.7.2.1p3；2026-12-05）：`struct S;` 前向声明
  * 此前被拒，所以"从未定义的 struct 当完整类型用"进不来；现在前向声明可用，这一路必须
  * 有诊断——否则 ty_bytes 取不到布局按 0 处理（sizeof 得 9、对象不占空间）静默错编。
@@ -4761,7 +4784,8 @@ static const char* incomplete_agg(const char*ty,char*buf,size_t cap){
 }
 /* P5：_Complex 的 pair ABI 复用结构体布局：re@0、im@9、size 18、align 9。 */
 static void complex_struct_init(void){
-    if(struct_find("struct __trv_complex")) return;
+    { int ci; for(ci=0;ci<SYM.NSTRUCT;ci++)   /* C2-a：幂等探针改按名扫布局表（哨兵不进 Type ADT，struct_of 不可用） */
+        if(!strcmp(SYM.STRUCTS[ci].name,"__trv_complex")) return; }
     StructDef sd={0};
     sd.name=strdup("__trv_complex");
     sd.m=malloc(sizeof(Member)*2);
@@ -4807,6 +4831,7 @@ static Type *struct_type_of(StructDef *sd){
     t=type_struct_incomplete(CX.types,sd->name,sd->is_union);
     if(!t) return NULL;
     SYM.TYPE_STRUCT_CACHE[idx]=t;
+    sd->adt=t;    /* C2-a：反向挂点（struct_of 反查）；缓存命中路径同一份 sd，不再重设 */
     fs=calloc((size_t)(sd->nm?sd->nm:1),sizeof(TypeField));
     if(!fs) return NULL;
     for(i=0;i<sd->nm;i++){
@@ -4901,7 +4926,7 @@ static int ty_align_of(Type *adt, const char *ty){
     if(!ty||!*ty) return 9;
     {   /* 已登记的聚合体以布局真值为准（_Alignas 成员抬高了 aln 时 ADT 不知道）；
          * 数组对齐 = 元素对齐 */
-        StructDef*sd=struct_find(ty);
+        StructDef*sd=struct_of(adt);   /* C2-a：语义类型反查（adt 空只可能是毒化语句，到不了这） */
         if(sd&&sd->aln>0) return sd->aln;
         if(is_array(ty)){ char*el=array_elem(ty); int a=ty_align_of(type_base(adt),el); free(el); return a>0?a:9; }
     }
@@ -5993,7 +6018,7 @@ static void init_encode(const char*ty,Node*init,unsigned char*d,int size,
                 Type *vt=vg->adt;
                 if(vt) isaddr=(type_kind(vt)==TY_ARRAY||type_kind(vt)==TY_STRUCT
                                ||type_kind(vt)==TY_UNION);
-                else isaddr=(is_array(vg->ty)||struct_find(vg->ty)!=NULL);
+                else isaddr=(is_array(vg->ty)||struct_of(vg->adt)!=NULL);
             }
             if(!isaddr) s_fail(v,"读取了非常量对象的值");
         }
@@ -7256,7 +7281,8 @@ static void sret_slot_walk(Node*n,int*cur){
            这一趟在 collect_decls 之后，局部变量 / 形参 / 全局的语义类型都已就位；定下即缓存在节点上。 */
         n->cx->fty=call_fn_type(n);
         const char*rt=call_ret_lty(n);
-        if(struct_find(rt)){ n->cx->sret_off=*cur; *cur+=ty_bytes(rt); }
+        { Type*rtt=n->cx->fty?type_ret(n->cx->fty):NULL;   /* C2-a：语义优先；直接调用回退串（见 sret_target） */
+          if(sret_target(rtt,rt)){ n->cx->sret_off=*cur; *cur+=ty_bytes(rt); } }
     }
     if(n->k==N_COMPOUND){
         /* 复合字面量的匿名临时缓冲（帧内，与 sret 缓冲同区）；偏移借调用负载存放 */
@@ -7865,7 +7891,7 @@ static Node*scalar_init_item(Node*init){
 /* 把"元素的起始地址"算进寄存器并返回 */
 static int addr_of(Node*n){
     Node*lv = (n->k==N_ADDR)? n->e : n;
-    if(lv->k==N_COMPOUND&&!struct_find(lv->s)&&!is_array(lv->s)){
+    if(lv->k==N_COMPOUND&&!struct_of(lv->cx?lv->cx->fty:NULL)&&!is_array(lv->s)){
         /* &(T){v}（标量复合字面量的地址）：对象落帧内匿名缓冲——值语境不占缓冲
            （eval_r N_COMPOUND 直接走标量求值），只有取地址才真的物化 */
         int base=CG.SRET_BASE+(lv->cx?lv->cx->sret_off:-1);
@@ -8035,7 +8061,7 @@ static int eval_r(Node*n){
     case N_COMPOUND: {
         /* 复合字面量：成员初始化写入帧内匿名缓冲，表达式值=缓冲首地址
          * （struct 表达式求值=首地址语义，与 sret 返回一致） */
-        StructDef*sd=struct_find(n->s);
+        StructDef*sd=struct_of(expr_type_adt(n));
         int base=CG.SRET_BASE+(n->cx?n->cx->sret_off:-1);   /* 未经 sret_slot_walk 时按 -1 */
         if(!sd&&!is_array(n->s)){
             /* 标量复合字面量 (int){5}：直接走标量求值路径——值 = 初始化式经 (T) 转换，
@@ -8110,7 +8136,7 @@ static int eval_r(Node*n){
         LocVar*v=findloc(n->s);
         /* 局部 static：对象在全局区，名字仍按块作用域解析。 */
         if(v&&v->is_static){
-            if(is_array(v->ty)||struct_find(v->ty)) return addr_of(n);
+            if(is_array(v->ty)||struct_of(v->adt)) return addr_of(n);
             int r=tacq();
             load_glob(r,v->g);
             return r;
@@ -8121,7 +8147,7 @@ static int eval_r(Node*n){
         if(!v){
             Global*g=global_find(n->s);
             if(g){
-                if(is_array(g->ty)||struct_find(g->ty)) return addr_of(n);
+                if(is_array(g->ty)||struct_of(g->adt)) return addr_of(n);
                 int r=tacq();
                 load_glob(r,g);
                 return r;
@@ -8134,7 +8160,7 @@ static int eval_r(Node*n){
         }
         /* 数组名求值 = 数组首地址（C 的退化规则）；结构体同理 —— 结构体右值的
          * "值"就是首地址，真正按值拷贝由赋值/传参/返回这些消费方自己做。 */
-        if(v&&(is_array(v->ty)||struct_find(v->ty))) return addr_of(n);
+        if(v&&(is_array(v->ty)||struct_of(v->adt))) return addr_of(n);
         /* 常驻寄存器里的变量直接返回其寄存器，省掉 `ADDI t, s, 0` 这次拷贝。
            结果因此是只读的，上级若要写必须先 dstof()。 */
         if(v&&!v->spilled&&v->reg>0) return v->reg;
@@ -8631,9 +8657,9 @@ static int eval_r(Node*n){
         }
         if(sn<0&&!indirect&&!via_var) call_arity_check(n->s,nargs,(int)n->numw);
         /* 返回 struct 的调用走 sret：a0 = 本帧里那块返回缓冲的地址，
-         * 实参寄存器窗口整体后移一位；调用完成后 a0 会把缓冲地址带回来。 */
-        int sret = (sn<0) && struct_find(call_ret_lty(n))!=NULL;   /* 直接调用与签名已知的函数指针调用同一判据 */
-        int abase = sret?1:0;
+         * 实参寄存器窗口整体后移一位；调用完成后 a0 会把缓冲地址带回来。C2-a：判定改 sret_target（语义优先，回退串）。 */
+        int sret, abase; { Type*cft=n->cx?n->cx->fty:NULL;
+          sret = (sn<0) && sret_target(cft?type_ret(cft):NULL,call_ret_lty(n))!=NULL; abase = sret?1:0; }
         int nreg  = 8-abase;
         /* "return f(...) 结果直留 a0"这个标记只对本层调用有效。实参里还有嵌套调用时
          * 内层调用会跟着跳过 `ADDI r, a0, 0`，把寄存器池里一个失效的旧值当返回值存下去。
@@ -8653,7 +8679,7 @@ static int eval_r(Node*n){
             Node*arg=n->cx->args[i];
             if(arg->k==N_NUM) continue;
             /* struct 实参必须传地址，不能读第一个字，故不进快路径 */
-            if(arg->k==N_VAR){ LocVar*v=findloc(arg->s); if(v&&!is_array(v->ty)&&!struct_find(v->ty)) continue; }
+            if(arg->k==N_VAR){ LocVar*v=findloc(arg->s); if(v&&!is_array(v->ty)&&!struct_of(v->adt)) continue; }
             fast=0;
         }
         if(fast){
@@ -9220,7 +9246,7 @@ static void gen_stmt_r(Node*n){
             } }
             CG.TDN=0; int r=eval(n->dx->dinit[i]);
             if(v->spilled){
-                if(struct_find(v->ty)){          /* struct 初始化 = 从源地址整块拷入 */
+                if(struct_of(v->adt)){          /* struct 初始化 = 从源地址整块拷入 */
                     int dst=tacq();
                     addr_add_off(dst, 8, v->off);
                     copy_words(dst,r,ty_bytes(v->ty));
@@ -9391,7 +9417,7 @@ static void collect_decls(Node*n,int scope){
             /* 1-tryte 整数必须落栈：赋值要按 tryte 截断（SB mod 243），读取要按符号性
              * 扩展（LB/LBU）。放在寄存器里就没有这个归一化点，signed char c=200
              * 会原样返回 200 而不是 -43。 */
-            v->spilled = v->is_vla || isarr || struct_find(v->ty)!=NULL
+            v->spilled = v->is_vla || isarr || struct_of(v->adt)!=NULL
                        || is_bitint_ty(v->ty)          /* _BitInt：存取即回绕，必须经类型化存取 */
                        || !strcmp(v->ty,"va_list") || is_char_ty(v->ty) || is_bool_ty(v->ty)
                        || type_is_volatile(v->adt);   /* volatile 对象每次访问都落内存槽 */
@@ -9546,7 +9572,7 @@ static void gen_func(Node*f){
     }
     /* sret：返回 struct 的函数多一个隐藏参数 a0 = 调用方给的返回缓冲地址。
      * 参数寄存器的编号整体后移一位（a1..a7），与 Python 后端一致。 */
-    CG.FUNC_SRET = struct_find(f->fx->rettype)!=NULL;
+    CG.FUNC_SRET = sret_target(f->fx->ret_adt,f->fx->rettype)!=NULL;   /* C2-a：语义优先，哨兵回退串 */
     CG.FUNC_RET_BYTES = CG.FUNC_SRET ? ty_bytes(f->fx->rettype) : 0;
     CG.FUNC_RET_BITW = 0; CG.FUNC_RET_BITS = 0;
     if(f->fx->rettype) (void)bitint_of(f->fx->rettype,&CG.FUNC_RET_BITW,&CG.FUNC_RET_BITS);
@@ -9562,13 +9588,13 @@ static void gen_func(Node*f){
         /* 形参同理：char 类形参必须在入口按 tryte 归一化，故落栈后用 LB/LBU 读回。
          * struct 形参按值传：入口从 aN（= 源地址）逐字拷进本地副本，之后它就是
          * 一个普通结构体局部变量 —— 修改与调用方完全隔离。 */
-        v->spilled = isarr || is_char_ty(v->ty) || is_bool_ty(v->ty) || is_bitint_ty(v->ty) || struct_find(v->ty)!=NULL
+        v->spilled = isarr || is_char_ty(v->ty) || is_bool_ty(v->ty) || is_bitint_ty(v->ty) || struct_of(v->adt)!=NULL
                      || !strcmp(v->ty,"__tint2") || !strcmp(v->ty,"__tbool")
                      || !strcmp(v->ty,"va_list")    /* va_arg 需取 ap 的地址：必须落槽 */
                      || type_is_volatile(v->adt);
         /* 叶子函数没有调用会踩 a0-a7，形参可以直接留在它到达时的寄存器里，
            省掉 `ADDI sN, aM, 0` 这次搬运。池从 a_nparams 起，不会与它们冲突。 */
-        if(!anycall&&!isarr&&!is_char_ty(v->ty)&&!is_bool_ty(v->ty)&&!struct_find(v->ty)&&!type_is_volatile(v->adt)&&i<8-abase){
+        if(!anycall&&!isarr&&!is_char_ty(v->ty)&&!is_bool_ty(v->ty)&&!struct_of(v->adt)&&!type_is_volatile(v->adt)&&i<8-abase){
             v->reg=10+abase+i; reg_take(v->reg);
         }
     }
@@ -9688,7 +9714,7 @@ static void gen_func(Node*f){
     for(int i=8-abase;i<f->fx->nparams;i++){
         LocVar*v=&CG.LOC[i];
         int r=tacq(); load_off(r, 31, i*9, "int");
-        if(struct_find(v->ty)){                   /* 块里放的是源地址：拷进本地副本 */
+        if(struct_of(v->adt)){                   /* 块里放的是源地址：拷进本地副本 */
             int dst=tacq();
             addr_add_off(dst, 8, v->off);
             copy_words(dst,r,ty_bytes(v->ty));
@@ -9702,7 +9728,7 @@ static void gen_func(Node*f){
     CG.TDN=0;
     for(int i=0;i<f->fx->nparams&&i<8-abase;i++){
         LocVar*v=&CG.LOC[i];
-        if(struct_find(v->ty)){
+        if(struct_of(v->adt)){
             /* 按值传参：aN 里是源地址，逐字拷进本地副本后就是普通结构体局部变量，
              * 之后的成员读写与取址全都走既有路径，调用方完全看不到这里的变化。 */
             int dst=tacq(), src=tacq();

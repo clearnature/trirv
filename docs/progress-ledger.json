@@ -179,6 +179,18 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "B7 为六步迁移批次，冷缓存全量留给 B7-f 落地；本步 worktree 五套件 + diffid + 堆 + 主树 L3"
+    },
+    {
+      "batch": "C2-a——struct_find 布局查表迁 Type* 主路径（struct_of + StructDef.adt 反查）；sret 三处判定收拢为耦合谓词 sret_target（串优先/语义回退，闭集登记）；ty_helper 167→153",
+      "commit": "本笔",
+      "src_sha256_16": "5ebc06555d7e7f0e",
+      "lines": 11445,
+      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 153, "ty_strcmp": 37},
+      "heap_peak_tryte": 29253699,
+      "heap_note": "StructDef.adt 反查挂点 + struct_of/sret_target；18 处迁移；sret 耦合谓词根修（直接调用 fty=NULL、complex 哨兵无 ADT 身份——三处失步实测栈破坏 exit 135，当轮修掉）",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 四类 + 九套件 + diffid + 主树 L3"
     }
   ]
 }

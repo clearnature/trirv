@@ -596,7 +596,7 @@ def non_posix_implicit(diag):
 TY_RATCHET = [
     ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 71),
     ("bridge", "type_from_string( + type_to_string( 调用点", 10),
-    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 167),
+    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 153),
     ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点", 37),
 ]
 # 字符串类型助手的全部入口：吃或吐「类型串」的编译器内部函数。新增同类函数必须进这张表（表外的新函数
@@ -605,6 +605,8 @@ TY_HELPER_NAMES = (
     "ty_bytes", "ty_bytes_w", "ty_size", "ty_natural", "ty_align_of", "is_ptr", "is_array",
     "is_char_ty", "is_bool_ty", "pointee", "array_elem", "array_count", "struct_find",
     "member_find", "canon_type", "innermost_elem", "char_signed", "bitint_of", "is_bitint_ty",
+        # C2-a：sret 三处判定共用的双路助手（语义优先；哨兵与直接调用回退串）
+    "sret_target",
     "tystr_is_float", "type_from_ty_string",
 )
 # ④ 的口径：实参文本里出现这些名字之一（源码里承载类型串的变量名；源码参数表为对齐可能有多空格，故用 \s*）
