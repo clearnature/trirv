@@ -143,6 +143,18 @@ CASES = [
     ("ice_case_cast_product", 2,
      "enum { W = 3 };\n"
      "int main(void){ switch(6){ case 1 + 2 * 2: return 1; case (int)(W * 2): return 2; } return 0; }"),
+    # ---- B7-e：枚举常量获得块作用域（统一表 SK_ENUMC；出块截断，内层遮蔽外层）----
+    ("enum_shadow_block_over_file", 0,
+     "enum { A = 7 };\n"
+     "int main(void){ { enum { A = 2 }; if(A != 2) return 1; _Static_assert(A == 2, \"inner\"); }\n"
+     "  if(A != 7) return 2; _Static_assert(A == 7, \"outer\"); return 0; }"),
+    ("enum_sibling_blocks_no_leak", 0,
+     "enum { A = 7 };\n"
+     "int main(void){ { enum { A = 2 }; if(A != 2) return 1; }\n"
+     "  { if(A != 7) return 2; _Static_assert(A == 7, \"after\"); }\n"
+     "  return 0; }"),
+    ("enum_case_label_block_scope", 5,
+     "int main(void){ { enum { C = 5 }; switch(5){ case C: return 5; } return 2; } }"),
     # 逗号出现在被求值的常量表达式里不是 ISO C：宿主 clang 按 GNU 折叠扩展收，trirv_cc 同样收
     ("ext_comma_static_array_dim", 8,
      "static int tab[(1, 8)]; int main(void){ return (int)(sizeof(tab) / sizeof(tab[0])); }"),

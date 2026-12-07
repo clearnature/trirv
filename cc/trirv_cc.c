@@ -372,8 +372,9 @@ typedef unsigned __int128 tri_uw;
 #endif
 
 typedef enum { TK_EOF,TK_ID,TK_NUM,TK_STR,TK_KW,TK_OP,TK_ERR } TokKind;   /* TK_ERR：词法层已报错的字面量（S4） */
-/* 枚举常量表：enum 成员 → 编译期值（parse_type 注册，parse_primary 查找） */
-typedef struct { char*name; tri_wide val; } EnumConst;
+/* 枚举常量（B7-e）：enum 成员 → 编译期值，迁入统一表 SK_ENUMC——parse_type 注册、
+ * parse_primary / named_const 查找；获得真块作用域（出块 sym_close 截断，反向扫描 =
+ * 内层遮蔽外层）。原 LEX.ENUMC 平表（256 定容硬上限）退役。 */
 typedef struct {
     TokKind kind;
     tri_wide numw;      /* TK_NUM 全 45-trit 精度 */
@@ -385,8 +386,6 @@ typedef struct {
 /* ---- 模块状态 LEX（M2-2/S3）----
  * 原文件级 static 迁入，单层实例：成员名不变，引用写作 LEX.<成员>（不写 CX.xxx->）。 */
 typedef struct LexState {
-    EnumConst ENUMC[256];
-    int NUM_ENUMC;
     Token *TOKS;
     int NTOK;
     int CAPTOK;
@@ -399,10 +398,6 @@ typedef struct LexState {
     int FLOAT_SEEN;   /* 本文件出现过浮点类型名（parse_type 置位）：语义走查 fsem 的总开关 */
 } LexState;
 static LexState LEX;          /* 零初始化；非零默认值见 cx_init() */
-
-static int enumc_find(const char*name){
-    int i=0; while(i<LEX.NUM_ENUMC){ if(!strcmp(name,LEX.ENUMC[i].name)) return i; i=i+1; } return -1;
-}
 
 
 static int isid0(int c){ return isalpha(c)||c=='_'; }
@@ -2255,7 +2250,7 @@ static int cexpr_find(const char*name, tri_wide*out){
 static int named_const(const char*name, tri_wide*out){
     if(!name) return 0;
     if(cexpr_find(name,out)) return 1;
-    for(int i=0;i<LEX.NUM_ENUMC;i++) if(!strcmp(LEX.ENUMC[i].name,name)){ *out=LEX.ENUMC[i].val; return 1; }
+    { SymEnt*e=sym_find_top(name,SK_ENUMC); if(e){ *out=e->val; return 1; } }
     return 0;
 }
 static const char* tag_kind_str(int k){ return k==1?"union":k==2?"enum":"struct"; }
@@ -2331,12 +2326,8 @@ static void enum_body(void){
                         eln,em_name);
             }
         }
-        if(LEX.NUM_ENUMC>=256){
-            fprintf(stderr,"L%d: error: too many enum constants (>256)\n",eln); exit(1);
-        }
-        LEX.ENUMC[LEX.NUM_ENUMC].name=strdup(em_name);
-        LEX.ENUMC[LEX.NUM_ENUMC].val=em_val;
-        LEX.NUM_ENUMC++;
+        { SymEnt*e=sym_put(em_name,SK_ENUMC);   /* B7-e：名字借用记号串；块作用域由当前层基线承载 */
+          e->val=em_val; }
         next=em_val+1;
         if(!accept(",")) break;
     }
@@ -2899,13 +2890,13 @@ static Node* parse_primary(void){
             Node*n=nnew(N_STR); n->s=strdup(SYM.CUR_FN_NAME); n->slen=(int)strlen(SYM.CUR_FN_NAME)+1;
             return n;
         }
-        /* 枚举常量查找：TK_ID → N_NUM（编译期值替换） */
-        int ei = enumc_find(name);
-        if (ei >= 0) {
-            Node*n = nnew(N_NUM);
-            n->numw = LEX.ENUMC[ei].val;
-            return n;
-        }
+        /* 枚举常量查找：TK_ID → N_NUM（编译期值替换；B7-e 起块作用域，内层遮蔽外层） */
+        { SymEnt*ee = sym_find_top(name,SK_ENUMC);
+          if (ee) {
+              Node*n = nnew(N_NUM);
+              n->numw = ee->val;
+              return n;
+          } }
         /* 变参内建：va_arg 第二个实参是类型，不能按表达式解析 */
         if(!strcmp(name,"va_start")||!strcmp(name,"va_arg")||!strcmp(name,"va_end")){
             if(accept("(")){

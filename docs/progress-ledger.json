@@ -167,6 +167,18 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "B7 为六步迁移批次，冷缓存全量留给 B7-f 落地；本步 worktree 六套件 + diffid + 堆 + 主树 L3"
+    },
+    {
+      "batch": "B7-e——枚举常量（LEX.ENUMC）迁入统一表（SK_ENUMC）并获得真块作用域；256 定容上限退役（exit 55→54）；constexpr 套件 +3 用例（遮蔽/跨块/块内 case）",
+      "commit": "本笔",
+      "src_sha256_16": "0bf27a60aa2102bc",
+      "lines": 11419,
+      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 167, "ty_strcmp": 37},
+      "heap_peak_tryte": 29206953,
+      "heap_note": "worktree wt_b7e 探针实测（落地源码 sha 相同）；LEX.ENUMC 静态数组（2×256 字）退役；比 B7-d 降 36,432 tryte",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "B7 为六步迁移批次，冷缓存全量留给 B7-f 落地；本步 worktree 五套件 + diffid + 堆 + 主树 L3"
     }
   ]
 }
