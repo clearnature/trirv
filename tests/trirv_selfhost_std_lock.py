@@ -596,7 +596,7 @@ def non_posix_implicit(diag):
 TY_RATCHET = [
     ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 71),
     ("bridge", "type_from_string( + type_to_string( 调用点", 10),
-    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 168),
+    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 167),
     ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点", 37),
 ]
 # 字符串类型助手的全部入口：吃或吐「类型串」的编译器内部函数。新增同类函数必须进这张表（表外的新函数
@@ -1440,6 +1440,17 @@ int main(int argc, char **argv){
                         capture_output=True, text=True, timeout=60)
     check("L4 能红自证：带 VLA 的样本被拦（-Werror=vla 生效）、同形定长样本放行", rm.returncode != 0,
           (rm.stderr or "").strip()[-200:])
+
+    # ---------- L5. AST 类型缓存单写点（2026-12-07 用户批准；B6）----------
+    # n->ty 只允许在 expr_type_adt 里写（TY_ANNOT 窗口内）：解析期写会把字符串反推的答案冻进
+    # AST。文本单点检查 + 变异能红：样本多一处赋值必须被数出来。
+    wty = len(re.findall(r"n->ty\s*=[^=]", cc_code))
+    tref = len(re.findall(r"TY_ANNOT", cc_code))
+    check("L5 AST 类型缓存单写点：n->ty 赋值恰 1 处（expr_type_adt 的 TY_ANNOT 窗口内，TY_ANNOT 引用 %d 处）" % tref,
+          wty == 1, "实测 %d 处——缓存只能从 expr_type_adt 写，解析期写会把字符串反推的答案冻进 n->ty" % wty)
+    mut_code = cc_code + "\nstatic void l5_probe(Node*n){ n->ty = type_basic(CX.types,TY_INT); }\n"
+    wmut = len(re.findall(r"n->ty\s*=[^=]", mut_code))
+    check("L5 能红自证：第二处 n->ty 赋值被数出（%d → %d）" % (wty, wmut), wmut == wty + 1, "实测 %d" % wmut)
     for i, (name, src) in enumerate(TY_ANCHORS):
         path = os.path.join(tmp, "ty_anchor%d.c" % i)
         with open(path, "w") as fp:

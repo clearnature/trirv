@@ -105,7 +105,20 @@
       "heap_peak_tryte": 28736271,
       "heap_note": "成员查找 / 强转与复合字面量 / 可见性表 / 原型返回 / fsem / _Alignof / N_VAR 回退九处改按构造直取；强转·复合字面量·va_arg 每节点多一个 NodeCallExt 负载；比 dfb71d5 多 113,652 tryte；解析点见堆探针",
       "l3": "PASS",
-      "diffid": "44/44"
+      "diffid": "44/44",
+      "full_gate": "185 套 666.3 秒 184 PASS（worktree 带类型串探针：std_lock 两项红为探针补丁所致；干净主树未单独跑全量，留给 M2-3b 收官的冷缓存全量）"
+    },
+    {
+      "batch": "B6——AST 挂 Type*（TY_ANNOT 窗口记忆化）+ pointee 传缓冲 + array_elem 泄漏点清零",
+      "commit": "本笔",
+      "src_sha256_16": "5c1c45b2425d1232",
+      "lines": 11423,
+      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 167, "ty_strcmp": 37},
+      "heap_peak_tryte": 29335248,
+      "heap_note": "Node.ty 每节点 +9 tryte（N0-b 腾出的那一字）；TY_ANNOT 窗口记忆化（gen_stmt 期间置位，与逐次重算逐字节一致）；pointee 改调用方缓冲；array_elem 七处泄漏点清零；锁 L5 单写点（n->ty 恰 1 处）入锁；intern_elem 定义搬到首用点前，删前置声明（ty_decl 回到 71 无回升）",
+            "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "里程碑冷缓存全量（wt_b6m，185 套 643.5 秒 185 PASS / FAIL 0）——首轮 704 秒时 ty_decl 72>71 棘轮回升被锁拦（intern_elem 前置声明多一行 const char *ty），定义搬到首用点前回到 71 后重跑干净"
     }
   ]
 }
