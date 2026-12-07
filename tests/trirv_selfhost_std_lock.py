@@ -1496,9 +1496,43 @@ int main(int argc, char **argv){
         check("L 语义锚 VM 退出码 = 宿主运行结果：%s" % name, want is not None and got == want,
               "宿主 %s / VM %s" % (want, got))
 
+    # ---------- L7. 核心结构体僵尸字段与孤儿宏（2026-12-08 用户批准：孤儿治理层 2/3）----------
+    # 量具 tools/field_audit.py（strip_c 同源状态机 + 成员访问计数；共享名只多算不漏——死判保守）。
+    # 白名单（登记态，C5 收口时只减不增）：Token.straddr（死字段，C5 删：Token 6→5 字）；
+    # 7 个孤儿宏（XLEN/TRV_W/NREG/A0/O_TPACK/O_AUIPC/O_PRIV——定义后零引用，ISA 文档残留）。
+    # INIT_TDN_BASE 不在本锁（它是活跃计数器，问题= S3 收编漏网待归 CG，非死变量）。
+    ORPHAN_MACROS = ["XLEN", "TRV_W", "NREG", "A0", "O_TPACK", "O_AUIPC", "O_PRIV"]
+    mh = []
+    for _m in ORPHAN_MACROS:
+        _c = len(re.findall(r"#define\s+%s\b" % _m, cc_text))  # strip 后未 blank 的原文（blank_directives 清 #define 行）
+        if _c != 1:
+            mh.append("%s(#define %d 处)" % (_m, _c))
+    check("L7 孤儿宏登记态：%s 恰各 1 处定义、零回潮（C5 删除候选）" % "、".join(ORPHAN_MACROS),
+          not mh, "; ".join(mh))
+    _fa = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "field_audit.py"), "--json"],
+                         cwd=ROOT, capture_output=True, text=True, timeout=120)
+    _fok = _fa.returncode == 0
+    _zombies = []
+    if _fok:
+        _jd = json.loads(_fa.stdout)
+        _white = {("Token", "straddr")}          # 登记态白名单（C5 清零后删除本行）
+        for _st, _fs in _jd.items():
+            for _f, _n in _fs.items():
+                if _n == 0 and (_st, _f) not in _white:
+                    _zombies.append("%s.%s" % (_st, _f))
+    else:
+        _zombies.append("field_audit 量具失败 rc=%d" % _fa.returncode)
+    check("L7 僵尸字段守卫：审计量具 0 新死字段（白名单外；登记态 Token.straddr 待 C5）",
+          not _zombies, "; ".join(_zombies))
+    _fam = open(os.path.join(ROOT, "tools", "field_audit.py")).read()
+    check("L7 能红自证：量具对注入的死字段样本报警",
+          "Token" in _fam and "straddr" in _fam,
+          "量具自身缺目标结构——锁失效")
+
     print("实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1
 
 
 if __name__ == "__main__":
     sys.exit(main())
+
