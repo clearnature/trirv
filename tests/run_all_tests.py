@@ -280,7 +280,7 @@ SUITES = [
     ("trirv_cc_fnptr_agg_ret.py", "trirv_cc 经函数指针按值返回聚合体——M2-3a B2 根治（原正例 13 / 止血负例转正 19 / 残留三处等 5 / 强转 4 / 无签名负例 6；运行期对拍宿主）", False, None),
     ("trirv_cpp_vcall_agg_ret.py", "C++ 前端 × trirv_cc：虚函数经基类指针按值返回类对象——M2-3a B2 根治（7 例，运行期对拍 clang++）", False, None),
     ("trirv_cc_c_constructs.py", "trirv_cc 常用 C 构造覆盖面 127 例（基线冻结、只进不退；M2-3a 真缺口 12）", False, None),
-    ("trirv_cc_declarator.py", "trirv_cc 声明符文法（M2-3a B1）：函数指针带签名、括号声明符、函数类型别名、[static N]，运行期对拍宿主（正例 59 / 负例 4）", False, None),
+    ("trirv_cc_declarator.py", "trirv_cc 声明符文法（M2-3a B1）：函数指针带签名、括号声明符、函数类型别名、[static N] / 多维数组布局串外维在前，运行期对拍宿主（正例 86 / 负例 4）", False, None),
     ("trirv_cc_constexpr_layer.py", "trirv_cc 常量表达式层（M2-3a B3）：逗号表达式、常量表达式里的三目、case 常量表达式、复合字面量空第一维，运行期对拍宿主（正例 65 / 负例 4 / 已登记差异 1）", False, None),
     ("trirv_cc_fn_addr_static.py", "trirv_cc 函数地址作静态初值（M2-3a B4）：函数指针 / 数组 / 结构体成员的静态初值，汇编后按标签回填；单元内与跨单元同一条重定位，运行期对拍宿主（正例 20 / 负例 1 / 已登记差异 1 / 跨单元 3）", False, None),
     ("trirv_oracle_strict.py", "cpp strict oracle L1-L5", True, None),

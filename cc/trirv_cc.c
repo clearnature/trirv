@@ -2355,18 +2355,53 @@ static void agg_spec_type(const char *name, int isu, Type **ps, Type **pl){
     *ps=t; *pl=t?t:struct_type_cb(name);
     if(!*ps&&!*pl) *ps=*pl=type_struct_incomplete(CX.types,name+(isu?6:7),isu);
 }
-/* 给类型套一维数组，新维度垫在元素一侧：按书写顺序逐维调用，得到「外维在前」的层次——先 2 后 3，
- * 结果是 2 个「3 个 int」（int[2][3]），空维度 [] 记长度 -1。说明符的抽象数组（sizeof(int[2][3])、
- * (int[][2]){…}）按这个顺序调用。声明符文法的折叠从最里层的后缀写起，同一个函数在那里得到既有的
- * 布局口径（int (*d)[2][3] → int[3][2]*）；语义类型照 C 的意思另叠一份。t 为空一路返回空。 */
-static Type *arr_dim_inner(Type *t, long long len){
-    Type *inner;
-    if(!t) return NULL;
-    if(type_kind(t)==TY_ARRAY&&!type_is_vla(t)){
-        inner=arr_dim_inner(type_base(t),len);
-        return inner==type_base(t)?t:type_array(CX.types,inner,type_array_len(t),0);
+/* 声明符 / 说明符的数组维度套在类型的最外层：T d[N] 是 N 个 T（C11 6.7.6p1）。书写顺序 d[N][M]
+ * 里先写的 N 是最外层，所以维度收齐之后从最后一维往回叠（lens 按书写顺序；空维度 [] 记 -1）。
+ * 基类型自身是数组时这一点才是关键：typedef int G[2][3]; G x[2] 的 x 是 2 个 G，即 int[2][2][3]；
+ * 把 [2] 接到 G 的维度后面（int[2][3][2]）会让 x 成了「2 个 [3] 个 [2]」，逐级下标的跨距全错。
+ * t 为空一路返回空。 */
+static Type *dims_fold(Type *t, const long long *lens, int n){
+    int i;
+    for(i=n-1;t&&i>=0;i--) t=type_array(CX.types,t,lens[i],0);
+    return t;
+}
+static char *dims_print(Type *lt, const long long *lens, int n){
+    lt=dims_fold(lt,lens,n);
+    return lt?ty_print(lt):NULL;
+}
+/* 声明符维度的布局基类型：只在它自身是数组类型时返回（先脱掉本声明符的 nptr 个 '*'）；
+ * 其余情况的布局串照旧接尾，与按构造打印逐字节相同。 */
+static Type *dcl_arr_base(Type *lt, int nptr){
+    while(lt&&nptr>0){ lt=type_ptr(CX.types,lt,0); nptr--; }
+    return lt&&type_kind(lt)==TY_ARRAY?lt:NULL;
+}
+/* 说明符之后的抽象数组 T[N][M]（2026-12-05）：紧跟类型的 "[" 只可能是类型名的一部分（声明 `int a[4]` 的
+ * "[" 在名字之后，到不了这里）——sizeof(int[4])、_Alignof(int[4])、_Generic 关联类型、typedef int Row[4];
+ * 数组别名再套维度 sizeof(A[3]) 都需要它。三个出口（typeof、别名、其余说明符）统一走这里。
+ * 维度收齐后从最后一维往回叠（dims_fold）：书写顺序 = 外维在前，int[2][3] 就是 2 个 int[3]；
+ * 别名自身是数组时新维在它的外层（typedef int G[2]; sizeof(G[3]) 是 int[2][3]）。
+ * 维度表按需增长——不设新的维度上限。 */
+static void spec_abstract_arrays(Type **pt, Type **plt){
+    Type *t0=*pt, *lt0=*plt, *t=t0, *lt=lt0;
+    long long dlbuf[16], *dl=dlbuf; int nd=0, cap=16;
+    if(!at("[")||SYM.PT_NO_ARRAY) return;
+    while(at("[")){
+        take();
+        decl_array_quals();                /* [static N] / [const N]（抽象形参 int[static 3]） */
+        char cnt[32]=""; long long alen=-1;   /* 空维度 [] = 不完整数组类型（int[]） */
+        if(!at("]")){ array_dim_text(cnt,sizeof(cnt)); alen=atoi(cnt); }
+        expect("]");
+        if(nd>=cap){
+            long long *nb=realloc(dl==dlbuf?NULL:dl,(size_t)cap*2*sizeof(long long));
+            if(!nb){ fprintf(stderr,"trirv_cc: out of memory（数组维度表）\n"); exit(125); }
+            if(dl==dlbuf) memcpy(nb,dlbuf,sizeof dlbuf);
+            dl=nb; cap*=2;
+        }
+        dl[nd++]=alen;
+        lt=dims_fold(lt0,dl,nd); t=dims_fold(t0,dl,nd);
     }
-    return type_array(CX.types,t,len,0);
+    if(dl!=dlbuf) free(dl);
+    *pt=t; *plt=lt;
 }
 /* _Complex 的载体类型：re / im 两个 TF45 字的结构体 __trv_complex（main 里的 complex_struct_init 登记）。 */
 static Type *complex_type(void){
@@ -2464,6 +2499,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
         while(at("*")){ take(); nst++; if(t) t=type_ptr(CX.types,t,0); if(lt) lt=type_ptr(CX.types,lt,0); }
         while(accept_qual()){ }           /* 指针说明符后的限定符 */
         alignas_trailing();
+        spec_abstract_arrays(&t,&lt);
         skip_attr();
         return spec_out(padt,pldt,t,lt,nst,pnstars);
     }
@@ -2478,6 +2514,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
         while(at("*")){ take(); nst++; if(t) t=type_ptr(CX.types,t,0); if(lt) lt=type_ptr(CX.types,lt,0); }
         while(accept_qual()){ }       /* 指针说明符后的限定词 */
         alignas_trailing();
+        spec_abstract_arrays(&t,&lt);  /* 数组别名再套维度：sizeof(A[3])、int f(A[3]) */
         return spec_out(padt,pldt,t,lt,nst,pnstars);
     }
     /* char 的符号性：RISC-V psABI 规定 char 默认无符号（GCC DEFAULT_SIGNED_CHAR=0），
@@ -2617,15 +2654,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
     /* 抽象数组类型 T[N]（2026-12-05）：紧跟类型的 "[" 只可能是类型名的一部分
        （声明 `int a[4]` 的 "[" 在名字之后，到不了这里）——sizeof(int[4])、
        _Alignof(int[4])、_Generic 关联类型、typedef int Row[4]; 都需要它。 */
-    while(at("[")&&!SYM.PT_NO_ARRAY){
-        take();
-        decl_array_quals();                /* [static N] / [const N]（抽象形参 int[static 3]） */
-        char cnt[32]=""; long long alen=-1;   /* 空维度 [] = 不完整数组类型（int[]） */
-        if(!at("]")){ array_dim_text(cnt,sizeof(cnt)); alen=atoi(cnt); }
-        expect("]");
-        if(lt) lt=arr_dim_inner(lt,alen);     /* 书写顺序 = 外维在前：int[2][3] 就是 2 个 int[3] */
-        if(t) t=arr_dim_inner(t,alen);
-    }
+    spec_abstract_arrays(&t,&lt);
     skip_attr();
     {   char *s=spec_out(padt,pldt,t,lt,nst,pnstars);
         if(s&&(int)strlen(s)>=252){ fprintf(stderr,"L%d: type name too long\n",cur()->line); exit(1); }
@@ -3324,7 +3353,8 @@ static int decl_fold(DOpList *L, Type *base, Type *base_ladt, int ret_spelling, 
         } else if(op->kind==DOP_ARR){
             if(isfunc||fnbase){ cx_errorf("L%d: error: an array of functions is not a valid type\n",cur()->line); ok=0; break; }
             if(op->len<0) out->had_empty=1;
-            lt=arr_dim_inner(lt,op->len);
+            /* 与语义类型同序外套：折叠从最里层的后缀写起，后写的后缀是外维——int (*q)[2][3] → int[2][3]* */
+            lt=type_array(CX.types,lt,op->len,0);
             t=type_array(CX.types,t,op->len,0);
         } else {
             if(isfunc||fnbase){ cx_errorf("L%d: error: a function returning a function is not a valid type\n",cur()->line); ok=0; break; }
@@ -5091,13 +5121,16 @@ static void struct_def_semi(const char*name,int semi){
             while(accept_qual()){ }                   /* int * restrict p; */
             /* 首声明符的星号已在 parse_type 并入 mty；后续声明符从
              * 去尾星号的基类型起步（int *a, *b 的 b 也是 int*）。 */
-            if(mfirst){ mty2=mty; mfirst=0; }
+            Type *mbl;                             /* 说明符类型自身是数组时的布局基类型（维度按构造叠加） */
+            long long mlens[16]; int mnl=0;        /* 成员的数组维度（书写顺序） */
+            if(mfirst){ mty2=mty; mbl=dcl_arr_base(mty_ldt,0); mfirst=0; }
             else {
                 mty2=strdup(mbase);
                 for(int k=0;k<stars;k++){
                     char b2[256]; snprintf(b2,sizeof(b2),"%s*",mty2);
                     mty2=strdup(b2);
                 }
+                mbl=dcl_arr_base(mbase_ldt,stars);
             }
             mn=take_name(cur()->line);
             if(at(":")){                    /* 位域：命名成员形态 */
@@ -5112,9 +5145,12 @@ static void struct_def_semi(const char*name,int semi){
                 char cnt[32]="";
                 if(!at("]")) array_dim_text(cnt,sizeof(cnt));
                 expect("]");
+                if(mnl<16) mlens[mnl++]=*cnt?(long long)atoi(cnt):-1; else mbl=NULL;
                 char buf[96]; snprintf(buf,sizeof(buf),"%s[%s]",mty2,cnt);
                 mty2=strdup(buf);
             }
+            /* 说明符类型是数组别名（typedef int G[2][3]; struct S { G g[2]; }）：成员是 2 个 G，int[2][2][3] */
+            if(mbl&&mnl){ char *ps=dims_print(mbl,mlens,mnl); if(ps) mty2=ps; }
 member_reg:
             /* 柔性数组成员（C99 6.7.2.1p16；2026-12-05）：`int a[];`——空首维、尺寸 0、
                只能是 struct 的最后一个成员（union 里非法）。存储由调用方按需多给
@@ -5941,6 +5977,66 @@ static void top_resync(int start){
         LEX.IPOS++;
     }
 }
+/* 形参的数组退化（C11 6.7.6.3p7）：说明符类型套上声明符维度之后要是数组，首维退化为指针、内层维度保留——
+ * int a[5] → int*，int m[][3] → int[3]*。返回退化后的布局串；运行期维度（VLA）照旧记进 VMT。
+ * 布局串按构造给出：声明符维度套在说明符类型的外层（dims_fold），整个类型是数组就取「指向首元素的指针」。
+ * 数组别名再带维度时这一点才是关键——typedef int G[2][3]; int f(G x[2]) 的 x 是「2 个 G」退化的指针，
+ * 即 int[2][3]*；按布局串拆分会把说明符自带的维度排到前面，得到 int[3][2]*。
+ * 说明符自带的维度（抽象数组形参 int f(int[3])）只在说明符类型真是数组时才拆出来记下：别名是指向数组的
+ * 指针（typedef int (*PA)[2][3]; int f(PA p)）时串是 int[2][3]*，它已经是指针，拆了会把行指针削成 int[3]*。
+ * *psem：单维数组形参的语义类型 = 指向说明符类型的指针——对函数指针别名元素
+ * （typedef int (*F)(int); int f(F t[2])）保住签名；其余形参照旧不登记。 */
+static char *param_array_decay(Node *f, char *pt, Type *padt, Type *pldt, Type **psem){
+    char dims[128]="";
+    char *pbase=strdup(pt);
+    int ndim=0, vrt=0, nsl=0;
+    Node *vd[VMT_MAXD]; long long vs[VMT_MAXD]; long long sl[VMT_MAXD]; int vn=0;
+    if(!padt||type_kind(padt)==TY_ARRAY){ char*br0=strchr(pbase,'[');
+        if(br0){ snprintf(dims,sizeof(dims),"%s",br0); *br0=0;
+                 for(const char*q=dims;*q;q++) if(*q=='[') ndim++; } }
+    while(accept("[")){                   /* [static N] / [const N]：限定词与 static 对退化后的指针无语义 */
+        decl_array_quals(); char cnt[32]="";
+        Node *dd=NULL; long long sc=-1; int rt=0;
+        if(!at("]")){
+            if(cur()->kind==TK_NUM){
+                sc=(long long)cur()->numw; array_dim_text(cnt,sizeof(cnt));
+            } else { dd=parse_expr(); rt=1; snprintf(cnt,sizeof(cnt),"0"); sc=-1; }
+        }
+        expect("]");
+        if(nsl<VMT_MAXD) sl[nsl++]=sc;    /* 声明符维度（书写顺序；空维 -1） */
+        if(ndim>=1){                      /* 首维退化为指针，只保留内层维度 */
+            if(vn>=VMT_MAXD){ fprintf(stderr,"UNSUPPORTED: too many VLA dimensions\n"); exit(2); }
+            vd[vn]=dd; vs[vn]=sc; vn++;
+            if(rt) vrt=1;
+        }
+        ndim++;
+        char tmp[160]; snprintf(tmp,sizeof(tmp),"[%s]",cnt);
+        strncat(dims,tmp,sizeof(dims)-strlen(dims)-1);
+    }
+    if(vrt){
+        vmt_add_multi(f,f->fx->nparams,vn,ty_bytes(pbase),vd,vs);
+        char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s*",pbase); pt=strdup(pbuf);
+    } else if(dims[0]){
+        int by_adt=0;
+        if(padt&&pldt){
+            Type *L=dims_fold(pldt,sl,nsl);
+            if(L&&type_kind(L)==TY_ARRAY){
+                char *ps=ty_print(type_ptr(CX.types,type_base(L),0));
+                if(ps){ pt=ps; by_adt=1; }
+            }
+        }
+        if(!by_adt){
+            /* 去掉第一维（它退化为指针），其余维度保留 */
+            char*first_end=strchr(dims,']');
+            char rest[128]=""; if(first_end&&first_end[1]) snprintf(rest,sizeof(rest),"%s",first_end+1);
+            char buf[256]; snprintf(buf,sizeof(buf),"%s%s*",pbase,rest);   /* pbase：抽象形态下 pt 自带 [..] */
+            pt=strdup(buf);
+        }
+        if(ndim==1&&padt&&type_kind(padt)==TY_PTR) *psem=type_ptr(CX.types,padt,0);
+    }
+    free(pbase);
+    return pt;
+}
 static void parse_program(void){
     int TOP_VOLATILE = 0;   /* 原文件级 static，仅本函数先写后读：下放为局部（M2-2/S3）*/
     int PARAM_VOL = 0;   /* 原文件级 static，仅本函数先写后读：下放为局部（M2-2/S3）*/
@@ -6112,11 +6208,14 @@ static void parse_program(void){
             for(;;){
                 char*gty;
                 int gnd=0;                       /* 当前声明符的维度数 */
-                if(gfirst){ gty=base_ty; gfirst=0; }
+                long long glens[16]; int gnl=0; /* 当前声明符的维度（书写顺序） */
+                Type *glt=NULL;                 /* 说明符类型自身是数组时的布局基类型（维度按构造叠加） */
+                if(gfirst){ gty=base_ty; glt=dcl_arr_base(ret_ldt,0); gfirst=0; }
                 else if(gty_gram){ gty=gty_gram; gty_gram=NULL; }
                 else {
                     gty=strdup(gbase); gstars=gpend;
                     for(int k=0;k<gpend;k++){ char b2[256]; snprintf(b2,sizeof(b2),"%s*",gty); gty=strdup(b2); }
+                    glt=dcl_arr_base(gbase_ldt,gpend);
                 }
                 for(;;){
                     if(at("[")&&LEX.TOKS[LEX.IPOS+1].s&&!strcmp(LEX.TOKS[LEX.IPOS+1].s,"[")){ skip_attr(); continue; }  /* [[attr]] */
@@ -6124,9 +6223,12 @@ static void parse_program(void){
                     take(); gnd++; char cnt[32]="";
                     if(!at("]")) array_dim_text(cnt,sizeof(cnt));   /* 空维度 [] */
                     expect("]");
+                    if(gnl<16) glens[gnl++]=*cnt?(long long)atoi(cnt):-1; else glt=NULL;
                     char buf[256]; snprintf(buf,sizeof(buf),"%s[%s]",gty,cnt);
                     gty=strdup(buf);
                 }
+                /* 说明符类型是数组别名（typedef int G[2][3]; G x[2];）：x 是 2 个 G，int[2][2][3] */
+                if(glt&&gnl){ char *ps=dims_print(glt,glens,gnl); if(ps) gty=ps; }
                 Node*init=NULL;
                 if(accept("=")){ SYM.INIT_TY=gty; init=parse_initval(); SYM.INIT_TY=NULL; }
                 if(init) init=unwrap_char_str(init,gadt_cur?type_is_char_array(gadt_cur)   /* static char g[] = {"abc"} */
@@ -6301,8 +6403,12 @@ static void parse_program(void){
                             vmt_add_multi(f,f->fx->nparams,pndim,ty_bytes(pbase),vd,vs);
                             char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s*",pbase); pt=strdup(pbuf);
                         } else {
-                            char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s%s*",pbase,pdims);
-                            pt=strdup(pbuf);
+                            /* 说明符是数组别名（typedef int G[2][3]; int f(G (*p)[2])）：p 指向「2 个 G」，
+                               维度套在它的外层——int[2][2][3]*；按串接尾会得到 int[2][3][2]* */
+                            Type *pab=dcl_arr_base(pldt,0);
+                            char *ps=pab?dims_print(pab,vs,pndim):NULL;
+                            if(ps){ char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s*",ps); free(ps); pt=strdup(pbuf); }
+                            else { char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s%s*",pbase,pdims); pt=strdup(pbuf); }
                         }
                         if(PARAM_VOL) vol_param_add(f,f->fx->nparams);
                         f->fx->ptypes[f->fx->nparams]=pt;
@@ -6327,49 +6433,7 @@ static void parse_program(void){
                         pn=take_name(cur()->line);
                     }
                     /* 数组形参退化指针 */
-                    {   /* 形参数组退化为指针：int a[5] -> int*；int m[][3] -> int[3]* */
-                        char dims[128]=""; 
-                        char *pbase=strdup(pt);
-                        int ndim=0, vrt=0;
-                        Node *vd[VMT_MAXD]; long long vs[VMT_MAXD]; int vn=0;
-                        /* 抽象数组形参 int f(int[3])（2026-12-05）：parse_type 已把 [3]
-                           并入类型串——拆回 base + dims，走同一条首维退化路径 */
-                        { char*br0=strchr(pbase,'[');
-                          if(br0){ snprintf(dims,sizeof(dims),"%s",br0); *br0=0;
-                                   for(const char*q=dims;*q;q++) if(*q=='[') ndim++; } }
-                        while(accept("[")){               /* [static N] / [const N]：限定词与 static 对退化后的指针无语义 */
-                            decl_array_quals(); char cnt[32]="";
-                            Node *dd=NULL; long long sc=-1; int rt=0;
-                            if(!at("]")){
-                                if(cur()->kind==TK_NUM){
-                                    sc=(long long)cur()->numw; array_dim_text(cnt,sizeof(cnt));
-                                } else { dd=parse_expr(); rt=1; snprintf(cnt,sizeof(cnt),"0"); sc=-1; }
-                            }
-                            expect("]");
-                            if(ndim>=1){  /* 首维退化为指针，只保留内层维度 */
-                                if(vn>=VMT_MAXD){ fprintf(stderr,"UNSUPPORTED: too many VLA dimensions\n"); exit(2); }
-                                vd[vn]=dd; vs[vn]=sc; vn++;
-                                if(rt) vrt=1;
-                            }
-                            ndim++;
-                            char tmp[160]; snprintf(tmp,sizeof(tmp),"[%s]",cnt);
-                            strncat(dims,tmp,sizeof(dims)-strlen(dims)-1);
-                        }
-                        if(vrt){
-                            vmt_add_multi(f,f->fx->nparams,vn,ty_bytes(pbase),vd,vs);
-                            char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s*",pbase); pt=strdup(pbuf);
-                        }
-                        if(!vrt && dims[0]){
-                            /* 去掉第一维（它退化为指针），其余维度保留 */
-                            char*first_end=strchr(dims,']');
-                            char rest[128]=""; if(first_end&&first_end[1]) snprintf(rest,sizeof(rest),"%s",first_end+1);
-                            char buf[256]; snprintf(buf,sizeof(buf),"%s%s*",pbase,rest);   /* pbase：抽象形态下 pt 自带 [..] */
-                            pt=strdup(buf);
-                            /* 单维数组形参的语义类型 = 指向说明符类型的指针：对普通类型与按布局串取的相同，
-                             * 对函数指针别名元素（typedef int (*F)(int); int f(F t[2])）保住签名 */
-                            if(ndim==1&&padt&&type_kind(padt)==TY_PTR) psem=type_ptr(CX.types,padt,0);
-                        }
-                    }
+                    pt=param_array_decay(f,pt,padt,pldt,&psem);
                     if(PARAM_VOL) vol_param_add(f,f->fx->nparams);
                     f->fx->ptypes[f->fx->nparams]=pt;
                     f->fx->params [f->fx->nparams]=pn;

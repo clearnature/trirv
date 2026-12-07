@@ -18,6 +18,10 @@
   - 结构体成员：函数指针、函数指针数组、指向数组的指针、typedef 成员、多声明符成员、布局不变量。
   - 形参：函数指针、函数指针数组、无名形态（原型）、嵌套签名里的函数指针形参、指向「函数指针数组」的指针、
     函数类型别名形参（按 C 语义调整成函数指针）、`[static N]` / `[const N]`；指向数组的指针形参仍走原路。
+  - 多维数组的布局串外维在前：数组别名（typedef int G[2][3]）作形参 / 局部 / 文件作用域 / 成员、
+    数组的数组别名（G x[2]、含空首维）、数组别名再带维度的形参（G x[2]、A[3]、G (*p)[2]）、别名上的抽象维度
+    （sizeof(A[3])）、指向多维数组的指针别名（形参、返回、成员、数组）、带数组别名形参的函数指针签名、
+    typeof 出来的指向数组的指针、三维、数组别名上的变长数组。
   - 诊断：把函数本身声明成对象 / 成员必须报错、不留产物。
 
 编译器 = trirv_cc（宿主 gcc 构建），产物交 VM 运行。TRV_CC_BIN 可换成别的编译器二进制（对基线跑红用）。
@@ -218,6 +222,140 @@ CASES = [
     ("abs_typeof_2d_array", 35,
      "int main(void){ typeof(int[2][3]) t; t[0][0] = 3; t[1][2] = 4; return t[0][0] * 10 + t[1][2]\n"
      "  + (sizeof(t) == 6 * sizeof(int)); }"),
+    # ---- 多维数组的布局串一律外维在前（M2-3b 修复）：数组别名、指向多维数组的指针，经文法 / 文件作用域 /
+    # 结构体成员 / 形参退化四条路。此前 typedef int G[2][3] 的类型串是 int[3][2]、G x[2] 是 int[2][3][2]，
+    # 指向数组的指针别名当形参时被拆成 int[2]*：下面每个程序在修复前都算错（或被拒）。 ----
+    ("md_td_2d_array_param", 32,
+     "typedef int G[2][3];\nstatic G g = {{1, 2, 3}, {4, 5, 6}};\n"
+     "static int total(G m){ int r = 0; for(int i = 0; i < 2; i++) for(int j = 0; j < 3; j++) r += m[i][j]; return r; }\n"
+     "int main(void){ G l; l[1][2] = 9; l[0][0] = 1;\n"
+     "  return total(g) + l[1][2] + l[0][0] + (sizeof(G) == 6 * sizeof(int)); }"),
+    ("md_td_2d_param_read_write", 194,
+     "typedef int G[2][3];\nstatic G g = {{1, 2, 3}, {4, 5, 6}};\n"
+     "static int at(G m, int i, int j){ return m[i][j]; }\n"
+     "static int fill(G x){ x[1][2] = 9; x[0][0] = 4; return x[1][2] + x[0][0]; }\n"
+     "int main(void){ int r = fill(g); return at(g, 1, 2) * 10 + g[0][0] + (r == 13) * 100; }"),
+    ("md_td_2d_block_scope", 31,
+     "int main(void){ typedef int G[2][3]; G g = {{1, 2, 3}, {4, 5, 6}}; int s = 0;\n"
+     "  for(int i = 0; i < 2; i++) for(int j = 0; j < 3; j++) s += g[i][j];\n"
+     "  G h[2] = {{{1, 2, 3}, {4, 5, 6}}, {{7, 8, 9}, {10, 11, 12}}};\n"
+     "  return (g[1][2] == 6) + (g[0][2] == 3) * 2 + (s == 21) * 4 + (h[1][1][2] == 12) * 8 + (h[0][1][0] == 4) * 16; }"),
+    ("md_td_array_of_td_2d_file", 15,
+     "typedef int G[2][3];\nstatic G x[2] = {{{1, 2, 3}, {4, 5, 6}}, {{7, 8, 9}, {10, 11, 12}}};\n"
+     "int main(void){ return (x[1][1][2] == 12) + (x[0][1][0] == 4) * 2 + (x[1][0][1] == 8) * 4\n"
+     "  + (sizeof(x) == 12 * sizeof(int)) * 8; }"),
+    ("md_td_array_of_td_2d_local", 15,
+     "typedef int G[2][3];\n"
+     "int main(void){ G x[2] = {{{1, 2, 3}, {4, 5, 6}}, {{7, 8, 9}, {10, 11, 12}}};\n"
+     "  return (x[1][1][2] == 12) + (x[0][1][0] == 4) * 2 + (x[1][0][1] == 8) * 4 + (sizeof(x) == 12 * sizeof(int)) * 8; }"),
+    ("md_td_array_of_td_1d", 15,
+     "typedef int A[3];\nstatic A y[2] = {{1, 2, 3}, {4, 5, 6}};\n"
+     "int main(void){ A x[2] = {{1, 2, 3}, {4, 5, 6}};\n"
+     "  return (x[1][0] == 4) + (x[0][2] == 3) * 2 + (y[1][0] == 4) * 4 + (sizeof(x) == 6 * sizeof(int)) * 8; }"),
+    ("md_td_array_of_td_incomplete", 15,
+     "typedef int A[2];\nstatic A x[] = {{1, 2}, {3, 4}, {5, 6}};\n"
+     "int main(void){ return (x[2][1] == 6) + (x[0][1] == 2) * 2 + (x[1][0] == 3) * 4 + (sizeof(x) == 6 * sizeof(int)) * 8; }"),
+    ("md_td_ptr_to_2d_param", 7,
+     "typedef int (*PA)[2][3];\n"
+     "static int m[3][2][3] = {{{1, 2, 3}, {4, 5, 6}}, {{7, 8, 9}, {10, 11, 12}}, {{13, 14, 15}, {16, 17, 18}}};\n"
+     "static int get(PA p){ return p[1][1][2] + p[0][1][0]; }\n"
+     "int main(void){ PA p = m; return (get(p) == 16) + (p[2][0][1] == 14) * 2 + (sizeof(PA) == sizeof(int *)) * 4; }"),
+    ("md_td_ptr_to_2d_uses", 15,
+     "typedef int (*PA)[2][3];\n"
+     "static int m[3][2][3] = {{{1, 2, 3}, {4, 5, 6}}, {{7, 8, 9}, {10, 11, 12}}, {{13, 14, 15}, {16, 17, 18}}};\n"
+     "static PA pick(int i){ return m + i; }\nstruct S { PA p; int z; };\n"
+     "static int sum2(PA *pp, int n){ int r = 0; for(int i = 0; i < n; i++) r += (*pp)[i][1][2]; return r; }\n"
+     "int main(void){ PA a[2]; a[0] = m; a[1] = m + 2; struct S s; s.p = m + 1; s.z = 0;\n"
+     "  return (pick(2)[0][1][1] == 17) + (s.p[0][1][2] == 12) * 2 + (a[1][0][0][1] == 14) * 4 + (sum2(a, 1) == 6) * 8; }"),
+    ("md_td_ptr_to_2d_array_param", 1,
+     "typedef int (*PA)[2][3];\n"
+     "static int m[3][2][3] = {{{1, 2, 3}, {4, 5, 6}}, {{7, 8, 9}, {10, 11, 12}}, {{13, 14, 15}, {16, 17, 18}}};\n"
+     "static int f(PA p[2]){ return p[1][0][1][2] * 100 + p[0][0][1][0] * 10 + p[1][1][0][1]; }\n"
+     "int main(void){ PA a[2]; a[0] = m + 1; a[1] = m; return f(a) == 708; }"),
+    ("md_td_2d_fnptr_signature", 7,
+     "typedef int G[2][3];\nstatic int m[2][3] = {{1, 2, 3}, {4, 5, 6}};\n"
+     "static int total(G x){ int r = 0; for(int i = 0; i < 2; i++) for(int j = 0; j < 3; j++) r += x[i][j]; return r; }\n"
+     "static int at(G x, int i, int j){ return x[i][j]; }\n"
+     "int main(void){ int (*tp)(G) = total; int (*ap)(G, int, int) = at; int (*tab[2])(G) = {total, total};\n"
+     "  return (tp(m) == 21) + (ap(m, 1, 0) == 4) * 2 + (tab[1](m) == 21) * 4; }"),
+    ("md_td_2d_ptr_arith", 15,
+     "typedef int G[2][3];\nstatic G x[2] = {{{1, 2, 3}, {4, 5, 6}}, {{7, 8, 9}, {10, 11, 12}}};\n"
+     "int main(void){ G *p = x; int *q = (int *)x;\n"
+     "  return (p[1][0][2] == 9) + (&p[1][0][0] == q + 6) * 2 + (&p[0][1][0] == q + 3) * 4\n"
+     "  + (sizeof(*p) == 6 * sizeof(int)) * 8; }"),
+    ("md_td_ptr_param", 3,
+     "typedef int G[2][3];\nstatic G x[2] = {{{1, 2, 3}, {4, 5, 6}}, {{7, 8, 9}, {10, 11, 12}}};\n"
+     "static int f(G *p){ return p[0][1][2] * 100 + p[0][0][1] * 10; }\n"
+     "int main(void){ return (f(x) == 620) + (f(x + 1) == 1280) * 2; }"),
+    ("md_td_3d_and_ptr_param", 15,
+     "typedef int G3[2][3][4];\nstatic G3 x[2];\nstatic int k(int (*q)[2][3][4]){ return q[1][1][2][3]; }\n"
+     "int main(void){ int (*q)[2][3][4] = x; x[1][1][2][3] = 7; x[0][1][0][1] = 3;\n"
+     "  return (k(x) == 7) + (x[0][1][0][1] == 3) * 2 + (q[0][1][2][0] == 0) * 4 + (sizeof(x) == 48 * sizeof(int)) * 8; }"),
+    ("md_td_2d_member", 15,
+     "typedef int G[2][3];\nstruct S { int a; G g; };\nstatic struct S s = {5, {{1, 2, 3}, {4, 5, 6}}};\n"
+     "int main(void){ struct S t; t.a = 1; t.g[0][0] = 7; t.g[1][2] = 9;\n"
+     "  return (s.g[1][2] == 6) + (s.g[0][1] == 2) * 2 + (t.g[0][0] + t.g[1][2] + t.a == 17) * 4\n"
+     "  + (sizeof(struct S) == 7 * sizeof(int)) * 8; }"),
+    ("md_member_array_of_td_2d", 15,
+     "typedef int G[2][3];\nstruct S { int a; G g[2]; };\n"
+     "static struct S s = {1, {{{1, 2, 3}, {4, 5, 6}}, {{7, 8, 9}, {10, 11, 12}}}};\n"
+     "int main(void){ struct S t; t.a = 0; t.g[1][1][2] = 5; t.g[0][1][0] = 7;\n"
+     "  return (s.g[1][1][2] == 12) + (s.g[0][1][0] == 4) * 2 + (t.g[1][1][2] + t.g[0][1][0] == 12) * 4\n"
+     "  + (sizeof(struct S) == 13 * sizeof(int)) * 8; }"),
+    ("md_typeof_ptr_to_array_param", 15,
+     "static int m[2][3] = {{1, 2, 3}, {4, 5, 6}};\n"
+     "static int g(typeof(*m) *p){ return p[1][2] * 10 + p[0][1]; }\n"
+     "static int h(typeof(m) (*p)){ return (*p)[1][0] * 10 + (*p)[0][2]; }\n"
+     "int main(void){ typeof(*m) *p = m; typedef typeof(*m) *PQ; PQ q = m + 1;\n"
+     "  return (g(m) == 62) + (p[1][0] == 4) * 2 + (q[0][2] == 6) * 4 + (h(m) == 43) * 8; }"),
+    ("md_td_2d_flat_equivalence", 7,
+     "typedef int G[2][3];\n"
+     "int main(void){ G g = {{1, 2, 3}, {4, 5, 6}}; int *p = (int *)g; int same = 0, s = 0;\n"
+     "  for(int i = 0; i < 2; i++) for(int j = 0; j < 3; j++){ same += g[i][j] == p[i * 3 + j]; s += g[i][j]; }\n"
+     "  return (same == 6) + (s == 21) * 2 + (sizeof(g) == 6 * sizeof(int)) * 4; }"),
+    ("md_ptr_to_td_2d_local", 15,
+     "typedef int G[2][3];\n"
+     "int main(void){ G g = {{1, 2, 3}, {4, 5, 6}}; G h[2] = {{{1, 2, 3}, {4, 5, 6}}, {{7, 8, 9}, {10, 11, 12}}};\n"
+     "  G *q = &g; G (*pq)[2] = &h;\n"
+     "  return ((*q)[1][2] == 6) + ((*pq)[1][1][2] == 12) * 2 + ((*pq)[0][0][1] == 2) * 4\n"
+     "  + (sizeof(*pq) == 12 * sizeof(int)) * 8; }"),
+    ("md_ptr_to_2d_deref", 7,
+     "int main(void){ int m[2][3] = {{1, 2, 3}, {4, 5, 6}}; int (*q)[2][3] = &m;\n"
+     "  return ((*q)[1][2] == 6) + ((*q)[0][1] == 2) * 2 + (sizeof(*q) == 6 * sizeof(int)) * 4; }"),
+    ("md_param_array_of_td", 3,
+     "typedef int G[2][3];\nstatic G a[2] = {{{1, 2, 3}, {4, 5, 6}}, {{7, 8, 9}, {10, 11, 12}}};\n"
+     "static int f(G x[2]){ return x[1][1][2] * 100 + x[0][1][0] * 10 + x[1][0][1]; }\n"
+     "static int proto(G x[2]);\n"
+     "int main(void){ return (f(a) == 1248) + (proto(a) == 1248) * 2; }\n"
+     "static int proto(G x[2]){ return x[1][1][2] * 100 + x[0][1][0] * 10 + x[1][0][1]; }"),
+    ("md_param_array_of_td_1d", 3,
+     "typedef int A[2];\nstatic A a[3] = {{1, 2}, {3, 4}, {5, 6}};\n"
+     "static int f(A x[3]){ return x[2][1] * 100 + x[0][1] * 10 + x[1][0]; }\n"
+     "static int g(A x[]){ return x[2][0] * 10 + x[1][1]; }\n"
+     "int main(void){ return (f(a) == 623) + (g(a) == 54) * 2; }"),
+    ("md_param_alias_abstract", 15,
+     "typedef int A[2];\nstatic A a[3] = {{1, 2}, {3, 4}, {5, 6}};\n"
+     "static int h(A[3]);\nstatic int k(A x[]){ return x[2][1] * 10 + x[1][0]; }\n"
+     "static int h(A x[3]){ return x[2][0] * 10 + x[1][1]; }\n"
+     "int main(void){ return (h(a) == 54) + (k(a) == 63) * 2 + (sizeof(A[3]) == 6 * sizeof(int)) * 4\n"
+     "  + (_Alignof(A[3]) == _Alignof(int)) * 8; }"),
+    ("md_alias_abstract_dims", 7,
+     "typedef int G[2][3];\n"
+     "int main(void){ return (sizeof(G[2]) == 12 * sizeof(int)) + (sizeof(G[2][2]) == 24 * sizeof(int)) * 2\n"
+     "  + (_Alignof(G[2]) == _Alignof(int)) * 4; }"),
+    ("md_param_ptr_to_array_of_td", 1,
+     "typedef int G[2][3];\nstatic G a[2] = {{{1, 2, 3}, {4, 5, 6}}, {{7, 8, 9}, {10, 11, 12}}};\n"
+     "static int f(G (*p)[2]){ return p[0][1][1][2] * 100 + p[0][0][1][0] * 10; }\n"
+     "int main(void){ return f(&a) == 1240; }"),
+    ("md_fn_ret_td_ptr", 3,
+     "typedef int G[2][3];\nstatic G a[2] = {{{1, 2, 3}, {4, 5, 6}}, {{7, 8, 9}, {10, 11, 12}}};\n"
+     "static G *pick(int i){ return a + i; }\nstatic G *(*tab[1])(int) = {pick};\n"
+     "int main(void){ G *p = pick(1); return (p[0][1][2] == 12) + (tab[0](0)[0][0][1] == 2) * 2; }"),
+    ("md_vla_of_td", 7,
+     "typedef int A[2];\n"
+     "int main(void){ int n = 3; A v[n]; int k = 0;\n"
+     "  for(int i = 0; i < n; i++) for(int j = 0; j < 2; j++) v[i][j] = k++;\n"
+     "  return (v[2][1] == 5) + (v[1][0] == 2) * 2 + (v[0][1] == 1) * 4; }"),
     # ---- 诊断 ----
     ("NEG_local_function_type_object", None,
      "int main(void){ typedef int F(int); F f = 0; return 0; }"),

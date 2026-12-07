@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "title": "M2-3b 进度账本（Route B：AST 全类型化）",
-  "note": "每个改动 cc/trirv_cc.c 的批次一条，跨会话可恢复：批次、源码指纹、四项类型串棘轮、自举堆峰值、固定点与差分结果。实现标准锁（L3）核对最后一条贴着当前源码与当前棘轮、堆峰值不越 60.0% 红线、各批棘轮只降不升。堆峰值由 tests/trirv_selfhost_heap.py 实测，锁不复测；没重测的批次在 heap_note 里写明。看板：python3 tools/ledger_show.py",
+  "note": "每个改动 cc/trirv_cc.c 的批次一条，跨会话可恢复：批次、源码指纹、四项类型串棘轮、自举堆峰值、固定点与差分结果。实现标准锁（L3）核对最后一条贴着当前源码与当前棘轮、堆峰值不越 60.0% 红线、各批棘轮只降不升。堆峰值由 tests/trirv_selfhost_heap.py 实测，锁不复测；没重测的批次在 heap_note 里写明。commit 写「本笔」= 收录该条目的提交自身（提交号在提交前不可知），下一批补填。看板：python3 tools/ledger_show.py",
   "heap_capacity_tryte": 50266112,
   "heap_redline_pct": 60.0,
   "entries": [
@@ -47,6 +47,17 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "184 套 692 秒 182 PASS（带探针：std_lock 因探针补丁红；浮点拦截套件更新锚点后单独重跑 135/135）"
+    },
+    {
+      "batch": "多维布局修复",
+      "commit": "本笔",
+      "src_sha256_16": "0139e7baead12b17",
+      "lines": 11321,
+      "ratchet": {"ty_decl": 73, "bridge": 29, "ty_helper": 202, "ty_strcmp": 37},
+      "heap_peak_tryte": 28531251,
+      "heap_note": "数组维度一律套在最外层（dims_fold / dims_print / spec_abstract_arrays / param_array_decay），形参退化按构造取指向首元素的指针；比 C1-1 多 100,332 tryte；解析点 27,089,550",
+      "l3": "PASS",
+      "diffid": "44/44"
     }
   ]
 }
