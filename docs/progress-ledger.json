@@ -50,12 +50,24 @@
     },
     {
       "batch": "多维布局修复",
-      "commit": "本笔",
+      "commit": "1c54e9d",
       "src_sha256_16": "0139e7baead12b17",
       "lines": 11321,
       "ratchet": {"ty_decl": 73, "bridge": 29, "ty_helper": 202, "ty_strcmp": 37},
       "heap_peak_tryte": 28531251,
       "heap_note": "数组维度一律套在最外层（dims_fold / dims_print / spec_abstract_arrays / param_array_decay），形参退化按构造取指向首元素的指针；比 C1-1 多 100,332 tryte；解析点 27,089,550",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "184 套 682 秒 183 PASS（带探针：std_lock 两项红均探针补丁所致）"
+    },
+    {
+      "batch": "初始化式地址值修复",
+      "commit": "本笔",
+      "src_sha256_16": "48c707f107f1b09a",
+      "lines": 11336,
+      "ratchet": {"ty_decl": 73, "bridge": 29, "ty_helper": 202, "ty_strcmp": 37},
+      "heap_peak_tryte": 28550592,
+      "heap_note": "静态初始化表里的裸数组名逐元素记重定位（addrsym 出参与 Global.addrsym 删除）；array_elem / array_count 取结尾维度组；比上一批多 19,341 tryte；解析点 27,108,369",
       "l3": "PASS",
       "diffid": "44/44"
     }

@@ -1831,7 +1831,6 @@ typedef struct {
     int size;          /* tryte 数 */
     Node *init;        /* 初始化表达式（编译期常量 / INITLIST / 字符串），NULL=零 */
     int strinit;       /* 1 = init 是 N_STR 且 ty 是指针：数据=字符串地址，延迟回填 */
-    char *addrsym;     /* 0.1.16：init 是 &全局 或 全局数组名 → 延迟填该全局地址 */
     int weak;          /* A6 顺延：弱全局（#pragma weak 无目标）——合并时让位强定义 */
     int align;         /* _Alignas 原始值（0=无）；生效对齐见 assign_glob_addrs */
     unsigned char *data;   /* 最终数据（gen_glob_data 之后有效） */
@@ -5222,19 +5221,40 @@ static Member* member_find(const char*sty,const char*mn){
     for(int i=0;i<sd->nm;i++) if(!strcmp(sd->m[i].name,mn)) return &sd->m[i];
     return NULL;
 }
-/* 去掉最外层 [n]：int[5] -> int；int[3][4] -> int[4] */
+/* 去掉最外层 [n]：int[5] -> int；int[3][4] -> int[4]；int[6]*[2] -> int[6]*。
+ * 最外层的维度组是**结尾那段连续维度组的第一组**，不能笼统取第一个 '['：打印口径（type_to_string）是
+ * 元素类型串 + 维度组序列、外维在前，元素类型自身是数组时维度组直接续在后面（int[2][3] 是「2 个 int[3]」），
+ * 是指向数组的指针时中间隔一个 '*'（int[6]*[2] 是「2 个 int[6]*」）。取第一个 '[' 会把 int[6]*[2] 的
+ * 元素类型取成 int*[2]，「指向数组的指针」数组的初始化式从第 2 项起就存错位置。
+ * array_count 里是同一段回扫（没有另立字符串类型助手：棘轮四项不变）。 */
 static char* array_elem(const char*ty){
-    const char*b=strchr(ty,'[');
+    const char*b=NULL, *e;
+    size_t n=ty?strlen(ty):0;
+    char*out;
+    if(n&&ty[n-1]==']'){
+        while(n>0&&ty[n-1]==']'){
+            while(n>0&&ty[n-1]!='[') n--;
+            if(n==0){ n=0; break; }             /* 括号不配平：不是类型串 */
+            b=ty+n-1; n--;
+        }
+    }
     if(!b) return strdup(ty);
-    const char*e=strchr(b,']');
-    char*out=malloc(strlen(ty)+1);
-    size_t n=(size_t)(b-ty);
-    memcpy(out,ty,n); out[n]=0;
+    e=strchr(b,']');
+    out=malloc(strlen(ty)+1);
+    memcpy(out,ty,(size_t)(b-ty)); out[b-ty]=0;
     if(e&&e[1]) strcat(out,e+1);
     return out;
 }
 static int array_count(const char*ty){
-    const char*b=strchr(ty,'[');
+    const char*b=NULL;
+    size_t n=ty?strlen(ty):0;
+    if(n&&ty[n-1]==']'){
+        while(n>0&&ty[n-1]==']'){
+            while(n>0&&ty[n-1]!='[') n--;
+            if(n==0){ n=0; break; }
+            b=ty+n-1; n--;
+        }
+    }
     return b?atoi(b+1):0;
 }
 static const char* pointee(const char*ty){
@@ -5864,7 +5884,7 @@ static void enc_scalar(const char*ty,tri_wide v,unsigned char*d,int size){
     enc_word(is_bool_ty(ty)?(v!=0):v,d,size<9?size:9);
 }
 static void init_encode(const char*ty,Node*init,unsigned char*d,int size,
-                        int *strinit,char **addrsym){
+                        int *strinit){
     if(!init) return;
     if(init->k==N_INITLIST){
         /* 与运行期同一份展开（部分花括号 / 扁平续填 / 字符串 / 聚合体值）；未列出的叶子
@@ -5876,7 +5896,7 @@ static void init_encode(const char*ty,Node*init,unsigned char*d,int size,
             int sz=ty_bytes(st.ty);
             if(st.off>=size) break;
             if(sz<1||st.off+sz>size) sz=size-st.off;
-            init_encode(st.ty,st.item,d+st.off,sz,strinit,addrsym);
+            init_encode(st.ty,st.item,d+st.off,sz,strinit);
         }
         SYM.ICONSUME_DEPTH--;
         return;
@@ -5933,7 +5953,11 @@ static void init_encode(const char*ty,Node*init,unsigned char*d,int size,
             }
             if(!isaddr) s_fail(v,"读取了非常量对象的值");
         }
-        if(addrsym) *addrsym = strdup(v->s);
+        /* 逐元素记重定位（与下面常量折叠一支同一做法）。此前只把符号名经 addrsym 交给调用方、在对象的
+           首地址补一条：静态指针数组的初始化表里写裸数组名 / 结构体名
+           （static char *names[2] = {buf1, buf2};）时只有首元素拿到地址（还是最后那个名字），其余元素是 0。 */
+        enc_scalar(ty,0,d,size);
+        reloc_add(v->s,-1,0,d);
         return;
     }
     {   SVal sv;                                  /* 常量表达式折叠（s_static） */
@@ -5953,14 +5977,13 @@ static void init_encode(const char*ty,Node*init,unsigned char*d,int size,
     exit(2);
 }
 static void global_init_data(const char*ty,Node*init,unsigned char**out_data,
-                             int size,int *strinit,char **addrsym){
+                             int size,int *strinit){
     unsigned char*d=calloc(1,(size_t)size);
     if(!d && size>0){ fprintf(stderr,"out of memory for global data (%s)\n",
                                 SYM.current_glob_name?SYM.current_glob_name:"?"); exit(2); }
     SYM.RELOC_CUR=SYM.current_glob_name; SYM.RELOC_BASE=d;   /* init_encode 的重定位按它算偏移 */
     *strinit=0;
-    *addrsym=NULL;
-    init_encode(ty,init,d,size,strinit,addrsym);
+    init_encode(ty,init,d,size,strinit);
     *out_data=d;
 }
 /* 地址分配与数据生成挪到 STRBASE 定义之后（见 "全局变量（续）"）。 */
@@ -6695,18 +6718,10 @@ static void gen_glob_data(void){
     for(int i=0;i<SYM.NGLOB;i++){
         Global*g=&SYM.GLOBS[i];
         SYM.current_glob_name=g->name;
-        global_init_data(g->ty,g->init,&g->data,g->size,&g->strinit,&g->addrsym);
+        global_init_data(g->ty,g->init,&g->data,g->size,&g->strinit);
         if(g->strinit){                   /* 指针初始化为字符串字面量 */
             Node*strnode=g->init;
             enc_word(strnode->straddr,g->data,9);
-        } else if(g->addrsym){            /* 指针初始化为另一全局地址（地址已分配） */
-            Global*ta=global_find(g->addrsym);
-            if(!ta){
-                fprintf(stderr,"UNSUPPORTED: 全局初值引用未知符号 '%s'\n",g->addrsym);
-                exit(2);
-            }
-            enc_word(ta->addr,g->data,9);
-            SYM.RELOC_CUR=g->name; SYM.RELOC_BASE=g->data; reloc_add(g->addrsym,-1,0,g->data);
         }
     }
     /* TRVO 导入的 GLOB 初值回填（hex → data；tvo_import 收集） */

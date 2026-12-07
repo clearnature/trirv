@@ -283,6 +283,7 @@ SUITES = [
     ("trirv_cc_declarator.py", "trirv_cc 声明符文法（M2-3a B1）：函数指针带签名、括号声明符、函数类型别名、[static N] / 多维数组布局串外维在前，运行期对拍宿主（正例 86 / 负例 4）", False, None),
     ("trirv_cc_constexpr_layer.py", "trirv_cc 常量表达式层（M2-3a B3）：逗号表达式、常量表达式里的三目、case 常量表达式、复合字面量空第一维，运行期对拍宿主（正例 65 / 负例 4 / 已登记差异 1）", False, None),
     ("trirv_cc_fn_addr_static.py", "trirv_cc 函数地址作静态初值（M2-3a B4）：函数指针 / 数组 / 结构体成员的静态初值，汇编后按标签回填；单元内与跨单元同一条重定位，运行期对拍宿主（正例 20 / 负例 1 / 已登记差异 1 / 跨单元 3）", False, None),
+    ("trirv_cc_static_addr_table.py", "trirv_cc 静态初始化表里的地址值：裸数组名、指向数组的指针表、结构体成员、指定初始化器；局部的指向数组的指针数组初始化式，运行期对拍宿主（正例 29 / 负例 1 / 跨单元 1）", False, None),
     ("trirv_oracle_strict.py", "cpp strict oracle L1-L5", True, None),
     ("trirv_cpp_semantics_fuzz.py", "L6 C++ 语义变异模糊 64 例", False, None),
     ("trirv_cpp_cross_backend.py", "L7 跨后端运行时 77 例", False, None),
