@@ -2005,6 +2005,7 @@ static Node* nnew(NodeKind k){
     case N_FUNC: n->fx=ext_alloc(sizeof(NodeFuncExt)); break;
     case N_BLOCK: case N_INITLIST: case N_SWITCH: n->lx=ext_alloc(sizeof(NodeListExt)); break;
     case N_CALL: n->cx=ext_alloc(sizeof(NodeCallExt)); n->cx->sret_off=-1; break;
+    case N_SIZEOF: n->cx=ext_alloc(sizeof(NodeCallExt)); n->cx->sret_off=-1; break;   /* C2-c：fty 存 sizeof 操作数的语义类型 */
     default: break;
     }
     return n;
@@ -3079,10 +3080,10 @@ static int const_eval(Node*n, tri_wide*out){
     switch(n->k){
     case N_NUM: *out=n->numw; return 1;
     case N_SIZEOF: {
-        int sz;
-        if(n->s) sz=ty_bytes(n->s);
-        else if(n->e&&n->e->k==N_STR) sz=n->e->slen;    /* sizeof("abc") / sizeof(__func__)：串的元素数 */
-        else { Type *st=n->e?expr_type_adt(n->e):NULL; sz=st?(int)type_size(st):9; }
+        Type *sof=n->cx?n->cx->fty:NULL;   /* C2-c：类型形态的操作数语义类型（解析期随节点） */
+        int sz = sof ? (int)type_size(sof)
+             : (n->e&&n->e->k==N_STR) ? n->e->slen    /* sizeof("abc") / sizeof(__func__)：串的元素数 */
+             : (n->e ? (int)type_size(expr_type_adt(n->e)) : 9);
         *out=sz; return 1;
     }
     case N_UN: {
@@ -3540,14 +3541,15 @@ static Node* parse_unary(void){
             take();                                  /* ( */
             if(is_type){
                 char ib[256];
-                char*ty=parse_type_name(NULL,NULL);
+                { Type*sadt=NULL; char*ty=parse_type_name(NULL,&sadt);
                 expect(")");
                 { const char*ibad=incomplete_agg(ty,ib,sizeof(ib));
                   if(ibad){
                     cx_errorf("L%d: error: invalid application of 'sizeof' to an incomplete type '%s'\n",
                             LEX.TOKS[LEX.IPOS-1].line,ibad); return nnew(N_ERR);
                   } }
-                out->s=strdup(ty);                   /* gen 期折叠（局部类型
+                out->s=strdup(ty);
+                out->cx->fty=sadt; }   /* C2-c：操作数语义类型随节点（三处消费点 type_size 直取） */                   /* gen 期折叠（局部类型
                  * 解析期未入 LOC 表——解析期折叠曾得 int 幻影 9，审计侧案发点） */
                 return out;
             }
@@ -5694,8 +5696,9 @@ static int s_static(Node*n,SVal*out){
         return 0;
     }
     case N_SIZEOF:
-        if(n->s) out->v=ty_bytes(n->s);
-        else { Type *st=expr_type_adt(n->e); out->v=st?(tri_wide)type_size(st):9; }
+        { Type *sof=n->cx?n->cx->fty:NULL;   /* C2-c */
+          if(sof) out->v=(tri_wide)type_size(sof);
+          else { Type *st=expr_type_adt(n->e); out->v=st?(tri_wide)type_size(st):9; } }
         return 1;
     case N_CAST: {
         SVal in; if(!s_static(n->e,&in)) return 0;
@@ -6783,7 +6786,7 @@ static void assign_glob_addrs(void){
     for(int i=0;i<SYM.NGLOB;i++){
         Global*g=&SYM.GLOBS[i];
         if(amp_reserved(g->name)){       /* T11 AMP 共享窗：地址已定，不占全局区 */
-            g->size=ty_bytes(g->ty);
+            g->size=(int)type_size(g->adt);   /* C2-c */
             if(g->size>AMP_SHARED_SZ){
                 fprintf(stderr,"UNSUPPORTED: __amp_shared 超过 %d tryte 共享窗（声明 %d）\n",AMP_SHARED_SZ,g->size);
                 exit(2);
@@ -6796,7 +6799,7 @@ static void assign_glob_addrs(void){
         int galn=9;
         if(g->align) galn=align_effective(g->name,g->align,ty_natural(g->ty),0);
         g->addr=((pos+galn-1)/galn)*galn;
-        g->size=g->ext_size>0?g->ext_size:ty_bytes(g->ty);
+        g->size=g->ext_size>0?g->ext_size:(int)type_size(g->adt);   /* C2-c */
         pos=g->addr+g->size;
     }
     CG.GLOB_END = pos;                       /* 全局区末尾（字符串段实际起点） */
@@ -7288,7 +7291,7 @@ static void sret_slot_walk(Node*n,int*cur){
     if(n->k==N_COMPOUND){
         /* 复合字面量的匿名临时缓冲（帧内，与 sret 缓冲同区）；偏移借调用负载存放 */
         if(!n->cx) n->cx=ext_alloc(sizeof(NodeCallExt));
-        n->cx->sret_off=*cur; *cur+=ty_bytes(n->s);
+        n->cx->sret_off=*cur; *cur+=(int)type_size(n->cx->fty);   /* C2-c：目标语义类型随节点 */
     }
     Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
     for(int i=0;i<10;i++) sret_slot_walk(all[i],cur);
@@ -8080,7 +8083,7 @@ static int eval_r(Node*n){
             /* 数组复合字面量 (int[3]){…}（2026-12-05；此前报"不是 struct"）。
                缓冲先整体清零——C11 6.5.2.5：未列出的成员/元素为 0，
                帧内缓冲是复用的，不清会读到上一轮调用的残留。 */
-            int csz=ty_bytes(n->s);
+            int csz=(int)type_size(expr_type_adt(n));   /* C2-c */
             if(csz<=0||!n->e||(n->e->k!=N_INITLIST&&n->e->k!=N_STR)){
                 fprintf(stderr,"UNSUPPORTED: 复合字面量类型 '%s' 不完整或初始化式非列表\n",n->s); exit(2);
             }
@@ -8100,7 +8103,7 @@ static int eval_r(Node*n){
             fprintf(stderr,"UNSUPPORTED: 复合字面量类型 '%s' 的初始化式非列表\n",n->s); exit(2);
         }
         int tb=INIT_TDN_BASE; INIT_TDN_BASE=d0;
-        {   int csz=ty_bytes(n->s), zb;
+        {   int csz=(int)type_size(expr_type_adt(n)), zb;   /* C2-c */
             for(zb=0; zb<csz; zb++) store_off(0, 8, base+zb, "char"); }
         {   int sub=0; gen_init_at(n->s, base, n->e, &sub); }
         CG.TDN=d0;
@@ -8126,10 +8129,10 @@ static int eval_r(Node*n){
                 if(so>=0){ load_off(r,8,so,"int"); return r; }
             }
         }
-        int sz;
-        if(n->s) sz=ty_bytes(n->s);
-        else if(n->e&&n->e->k==N_STR) sz=n->e->slen;    /* sizeof("abc") / sizeof(__func__)：串的元素数 */
-        else { Type *st=expr_type_adt(n->e); sz=st?(int)type_size(st):9; }
+        Type *sof=n->cx?n->cx->fty:NULL;   /* C2-c：类型形态走操作数语义类型（解析期随节点） */
+        int sz = sof ? (int)type_size(sof)
+             : (n->e&&n->e->k==N_STR) ? n->e->slen
+             : (n->e ? (int)type_size(expr_type_adt(n->e)) : 9);
         load_imm(r, sz);
         return r;
     }
@@ -9199,7 +9202,7 @@ static void gen_stmt_r(Node*n){
                     /* C §6.7.9：初始化式未列出的元素=0（审计实证：不清零会
                      * 读到上一栈帧残留；现有用例恰在 main 首帧+内存初始全零
                      * 而侥幸全绿）。整块清零后再按列表填。 */
-                    int sz=ty_bytes(v->ty);
+                    int sz=(int)type_size(v->adt);   /* C2-c：语义尺寸（v->adt 按构造恒有） */
                     for(int zb=0; zb<sz; zb++)
                         store_off(0, 8, v->off+zb, "char");
                     int slot=0; gen_init_at(v->ty, v->off, n->dx->dinit[i], &slot);
@@ -9250,7 +9253,7 @@ static void gen_stmt_r(Node*n){
                 if(struct_of(v->adt)){          /* struct 初始化 = 从源地址整块拷入 */
                     int dst=tacq();
                     addr_add_off(dst, 8, v->off);
-                    copy_words(dst,r,ty_bytes(v->ty));
+                    copy_words(dst,r,(long long)type_size(v->adt));   /* C2-c */
                 } else store_off(r,8,v->off,v->ty);
             }
             else if(v->reg!=r) emitf("ADDI %s, %s, 0",regname(v->reg),regname(r));
@@ -9718,7 +9721,7 @@ static void gen_func(Node*f){
         if(struct_of(v->adt)){                   /* 块里放的是源地址：拷进本地副本 */
             int dst=tacq();
             addr_add_off(dst, 8, v->off);
-            copy_words(dst,r,ty_bytes(v->ty));
+            copy_words(dst,r,(long long)type_size(v->adt));   /* C2-c */
         }
         else if(v->spilled) store_off(r,8,v->off,v->ty);
         else emitf("ADDI %s, %s, 0",regname(v->reg),regname(r));
@@ -9735,7 +9738,7 @@ static void gen_func(Node*f){
             int dst=tacq(), src=tacq();
             addr_add_off(dst, 8, v->off);
             emitf("ADDI %s, a%d, 0",regname(src),i+abase);
-            copy_words(dst,src,ty_bytes(v->ty));
+            copy_words(dst,src,(long long)type_size(v->adt));   /* C2-c */
             CG.TDN=0;
         }
         else if(v->spilled){

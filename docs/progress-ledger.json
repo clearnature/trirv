@@ -203,6 +203,18 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 九套件 + diffid + 堆 + L3"
+    },
+    {
+      "batch": "C2-c——ty_bytes 布局串尺寸迁 type_size 语义尺寸（12 处删除）；sizeof 三元组走解析期 capture（N_SIZEOF 挂 cx 存操作数 adt）；ty_helper 141→129",
+      "commit": "本笔",
+      "src_sha256_16": "ad05887b4dc43d2a",
+      "lines": 11449,
+      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 129, "ty_strcmp": 37},
+      "heap_peak_tryte": 29335041,
+      "heap_note": "type_size(adt)≡ty_bytes(串) 对全部 44 差分输入逐字节同产物（自编译基线=新：True 实证）；保留 13 处 = 8044/7289/9580 双路范式 + VMT 6512（动静分离豁免）+ init 世界 + 布局构建；比 C2-b +53,379 tryte",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 九套件 + diffid + 堆 + L3"
     }
   ]
 }
