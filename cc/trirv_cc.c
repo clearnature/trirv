@@ -1773,11 +1773,9 @@ typedef struct { Node *fn; int idx; int ndims; int elem;
  * adt（M2-3a B1）：别名登记的函数类型（typedef int F(int);）——此时 real 只能给布局（返回类型的串），
  * 语义类型必须是 TY_FUNC，`F *p` 才知道 p 指向的是函数。其余别名为 NULL（用到时经桥接按 real 取）。 */
 /* ladt（M2-3b C1）：别名的布局类型——real 由它打印（函数指针别名记 "int*"、函数类型别名记返回类型），
- * 别名说明符的类型串从它来，不再拼串。 */
-typedef struct { char*name; char*real; Type *adt; Type *ladt; } Typedef;
-/* 块作用域 typedef（C11 6.7.8；2026-12-05）：此前块内 typedef 直接报 parse_primary: bad——
- * 只有文件作用域别名。B7-c 迁入统一表（SK_TYPEDEF，depth≥0 为块级，出块 sym_close 截断）；
- * 文件作用域别名暂留 TYPEDEFS 平表（B7-d 迁入）。查找先于文件作用域表（可遮蔽）。 */
+ * 别名说明符的类型串从它来，不再拼串。
+ * B7-d：块级（B7-c）与文件级 typedef 全部走统一表 SK_TYPEDEF——块级条目 depth≥0（sym_close 截断），
+ * 文件级条目 depth<0（永不截断）；查找两段式保序：块级反向（最内层先）→ 文件级正序（先来者先命中）。 */
 /* 解析期类型可见性表（2026-12-05，C11 _Generic / typeof 的正确性前提）：
  * 局部变量与形参的类型要到 gen 期 collect_decls 才进 LOC 表——解析期 expr_type_adt
  * 对它们查不到类型而回落成 int，`_Generic(c, char: 1, int: 2)` 会静默选错支。
@@ -1803,12 +1801,12 @@ typedef struct SymEnt {
  * 类型的身份 = （作用域, 标签）。此前只有无作用域的 STRUCTS 平表：struct X 与 union X 被
  * 当成两个类型静默接受、同一标签重复定义无诊断、块内同名标签遮蔽外层时按名查布局会拿错
  * （clang 与 tri-tcc 均对前者报错；三列差分同源探针挖出）。
- * depth 沿用 PTYPE_DEPTH（文件作用域 0，块内 ≥1），出块由 tag_pop 弹出。
- * kind：0=struct 1=union 2=enum；defined=已见到定义体。
+ * B7-d 迁入统一表（SK_TAG）：负载挂 SymEnt（uname/ukind/udef），depth = NSCOPE−1，
+ * 出块由 sym_close 截断。kind：0=struct 1=union 2=enum；udef=已见到定义体。
  * uname = 类型串里用的名字（"struct <uname>"）：文件作用域就是标签本身；块作用域加 "@序号"
  * 后缀保证唯一——类型串不带作用域，gen 期按名查布局/成员，必须能区分遮蔽的同名标签。
- * '@' 不可能出现在源码标识符里，不会与真名冲突。 */
-typedef struct { const char*name; const char*uname; int kind; int depth; int defined; } TagEnt;
+ * '@' 不可能出现在源码标识符里，不会与真名冲突。tag_* 的下标 API 保持：SE 只追加、
+ * 截断只砍尾部，活条目的下标在扩容（搬移内容）后不变。 */
 /* Member / StructDef（2026-12-05 定义前移：指定初始化器脱糖在解析期就要按成员定位） */
 typedef struct { char*name; char*ty; int off; Type *adt; int anon; } Member;
 /* aln：聚合体的对齐要求（= 成员最大槽对齐；_Alignas 可抬高，2026-12-05）；
@@ -1878,9 +1876,6 @@ typedef struct SymState {
     Arena EXT_POOL;
     VmtEntry VMT[64];
     int NVMT;
-    Typedef *TYPEDEFS;
-    int NTDEF;
-    int CAPTDEF;
     /* parse_type 最近一次是否吃到 static。parse_decl 读它决定局部 static
      * 是否走“提升为唯一 BSS 全局”（文件级 static 由全局路径处理，忽略此标志）。 */
     int LAST_TYPE_STATIC;
@@ -1903,10 +1898,6 @@ typedef struct SymState {
     int *SCOPE;    /* 作用域栈：每层进层时的 NSE 基线（sym_close 截断用） */
     int NSCOPE;
     int CAPSCOPE;
-    int PTYPE_DEPTH;   /* 迁移期保留：TAGS / LTDEFS 仍按它登记与弹出 */
-    TagEnt *TAGS;
-    int NTAG;
-    int CAPTAG;
     int TAG_SEQ;
     int PDEPTH;   /* 语句/表达式解析深度（包装式计数防平级累加） */
     int EDEPTH;
@@ -2124,36 +2115,25 @@ static Node *parse_stmt(void);
 static Node *parse_stmt_rc(void);
 static Node *parse_block(void);
 
-/* 块作用域别名查找（B7-c）：统一表反向扫描（SK_TYPEDEF 且 depth≥0），最内层先命中——
- * 与旧 LTDEFS 平表的反向扫描同序。文件作用域别名暂留 TYPEDEFS 平表**正序**扫描
- * （B7-d 迁入后并入统一表）：文件级同名重复登记时保持先来者先命中。 */
-static SymEnt *typedef_ent_block(const char*name){
+/* 别名查找（B7-d）：两段式全在统一表——先块级（depth≥0，反向扫描=最内层先命中，
+ * 与旧 LTDEFS 平表同序），未命中再文件级（depth<0，**正序**扫描=先来者先命中，
+ * 与旧 TYPEDEFS 平表同序）。 */
+static SymEnt *typedef_ent(const char*name){
     int i;
     for(i=SYM.NSE-1;i>=0;i--) if(SYM.SE[i].kind==SK_TYPEDEF&&SYM.SE[i].depth>=0&&!strcmp(SYM.SE[i].name,name)) return &SYM.SE[i];
+    for(i=0;i<SYM.NSE;i++) if(SYM.SE[i].kind==SK_TYPEDEF&&SYM.SE[i].depth<0&&!strcmp(SYM.SE[i].name,name)) return &SYM.SE[i];
     return NULL;
 }
 static const char* typedef_find(const char*name){
-    SymEnt*e=typedef_ent_block(name);
-    int i;
-    if(e) return e->ty;
-    for(i=0;i<SYM.NTDEF;i++) if(!strcmp(SYM.TYPEDEFS[i].name,name)) return SYM.TYPEDEFS[i].real;
-    return NULL;
+    SymEnt*e=typedef_ent(name); return e?e->ty:NULL;
 }
 /* 别名登记的函数类型（M2-3a B1）；查找顺序同 typedef_find（块作用域先于文件作用域）。 */
 static Type *typedef_find_adt(const char*name){
-    SymEnt*e=typedef_ent_block(name);
-    int i;
-    if(e) return e->adt;
-    for(i=0;i<SYM.NTDEF;i++) if(!strcmp(SYM.TYPEDEFS[i].name,name)) return SYM.TYPEDEFS[i].adt;
-    return NULL;
+    SymEnt*e=typedef_ent(name); return e?e->adt:NULL;
 }
 /* 别名登记的布局类型（M2-3b C1）；查找顺序同上。 */
 static Type *typedef_find_ladt(const char*name){
-    SymEnt*e=typedef_ent_block(name);
-    int i;
-    if(e) return e->ladt;
-    for(i=0;i<SYM.NTDEF;i++) if(!strcmp(SYM.TYPEDEFS[i].name,name)) return SYM.TYPEDEFS[i].ladt;
-    return NULL;
+    SymEnt*e=typedef_ent(name); return e?e->ladt:NULL;
 }
 static void struct_def_semi(const char*name,int semi);   /* 匿名 struct（typedef 用，semi=0） */
 static void skip_attr(void){
@@ -2279,29 +2259,24 @@ static int named_const(const char*name, tri_wide*out){
     return 0;
 }
 static const char* tag_kind_str(int k){ return k==1?"union":k==2?"enum":"struct"; }
-static const char* tag_uname(int i){ return (i>=0&&i<SYM.NTAG)?SYM.TAGS[i].uname:"?"; }
-/* 当前作用域的同名标签（无则 -1）。下标而非指针返回：TAGS 扩容会搬家。 */
+static const char* tag_uname(int i){ return (i>=0&&i<SYM.NSE)?SYM.SE[i].uname:"?"; }
+/* 当前作用域的同名标签（无则 -1）。下标而非指针返回：SE 扩容会搬内容（下标不变）。 */
 static int tag_same_scope(const char*name){
     int i;
-    for(i=SYM.NTAG-1;i>=0;i--) if(!strcmp(SYM.TAGS[i].name,name)&&SYM.TAGS[i].depth==SYM.PTYPE_DEPTH) return i;
+    for(i=SYM.NSE-1;i>=0;i--) if(SYM.SE[i].kind==SK_TAG&&!strcmp(SYM.SE[i].name,name)&&SYM.SE[i].depth==SYM.NSCOPE-1) return i;
     return -1;
 }
 static int tag_new(const char*name,int kind){
-    TagEnt*t;
-    if(SYM.NTAG>=SYM.CAPTAG){
-        SYM.CAPTAG=SYM.CAPTAG?SYM.CAPTAG*2:64;
-        SYM.TAGS=realloc(SYM.TAGS,(size_t)SYM.CAPTAG*sizeof(TagEnt));
-    }
-    t=&SYM.TAGS[SYM.NTAG];
-    t->name=strdup(name); t->kind=kind; t->depth=SYM.PTYPE_DEPTH; t->defined=0;
-    if(SYM.PTYPE_DEPTH>0){ char ub[112]; snprintf(ub,sizeof(ub),"%s@%d",name,SYM.TAG_SEQ++); t->uname=strdup(ub); }
-    else t->uname=t->name;
-    return SYM.NTAG++;
+    SymEnt*e=sym_put(name,SK_TAG);   /* name 借用记号串（存活整编译） */
+    e->ukind=kind;
+    if(SYM.NSCOPE-1>=0){ char ub[112]; snprintf(ub,sizeof(ub),"%s@%d",name,SYM.TAG_SEQ++); e->uname=strdup(ub); }
+    else e->uname=name;
+    return SYM.NSE-1;
 }
 static void tag_check_kind(int i,int kind,int line){
-    if(SYM.TAGS[i].kind!=kind){
+    if(SYM.SE[i].ukind!=kind){
         cx_errorf("L%d: error: use of tag '%s' with tag type that does not match previous declaration"
-                " (previously declared as %s)\n",line,SYM.TAGS[i].name,tag_kind_str(SYM.TAGS[i].kind));
+                " (previously declared as %s)\n",line,SYM.SE[i].name,tag_kind_str(SYM.SE[i].ukind));
     }
 }
 /* 定义体开始（defining=1）或独立的 `struct S;` 声明（defining=0）：当前作用域已有同名标签
@@ -2311,7 +2286,7 @@ static int tag_declare(const char*name,int kind,int line,int defining){
     int t=tag_same_scope(name);
     if(t>=0){
         tag_check_kind(t,kind,line);
-        if(defining&&SYM.TAGS[t].defined){
+        if(defining&&SYM.SE[t].udef){
             cx_errorf("L%d: error: redefinition of '%s %s'\n",line,tag_kind_str(kind),name);
         }
         return t;
@@ -2324,14 +2299,11 @@ static int tag_declare(const char*name,int kind,int line,int defining){
 static int tag_ref(const char*name,int kind,int line){
     int i,t=tag_same_scope(name);
     if(t<0){
-        for(i=SYM.NTAG-1;i>=0;i--) if(!strcmp(SYM.TAGS[i].name,name)){ t=i; break; }
+        for(i=SYM.NSE-1;i>=0;i--) if(SYM.SE[i].kind==SK_TAG&&!strcmp(SYM.SE[i].name,name)){ t=i; break; }
     }
     if(t<0) return tag_new(name,kind);
     tag_check_kind(t,kind,line);
     return t;
-}
-static void tag_pop(int depth){
-    while(SYM.NTAG>0&&SYM.TAGS[SYM.NTAG-1].depth>=depth) SYM.NTAG--;
 }
 static void ltypedef_add(const char*name,const char*real,Type *adt,Type *ladt){
     /* B7-c：条目按构造借用声明处字符串（Token/AST 存活整编译）——旧版对 name/real 的
@@ -4744,8 +4716,7 @@ static Node* parse_stmt_rc(void){
 }
 static Node* parse_block(void){
     expect("{"); Node*n=nnew(N_BLOCK); int cap=0;
-    int ptd=++SYM.PTYPE_DEPTH;                     /* 解析期作用域：块内声明出块即不可见 */
-    sym_open();                                    /* B7：统一表本层基线（SK_VAR 条目出块截断） */
+    sym_open();                                    /* 解析期作用域：块内声明出块即不可见（B7：统一表本层基线） */
     while(!at("}")&&!atk(TK_EOF)){
         int ln=cur()->line;
         int e0=CX.err_cnt;
@@ -4753,7 +4724,7 @@ static Node* parse_block(void){
         n->lx->items[n->lx->nitems++]=parse_stmt_rc();
         if(LEX.FLOAT_SEEN&&CX.err_cnt==e0) fsem_stmt(n->lx->items[n->lx->nitems-1],ln);   /* TRV-TEMP-FLOAT-GUARD：语句解析完即查；出过错的语句已丢弃，不走查 */
     }
-    tag_pop(ptd); sym_close(); SYM.PTYPE_DEPTH=ptd-1;
+    sym_close();
     expect("}"); return n;
 }
 
@@ -5299,7 +5270,7 @@ member_reg:
     if(getenv("TRV_MEMB")) fprintf(stderr,"[sdef] %s size=%d nm=%d pos=%d\n",sd.name,sd.size,sd.nm,pos);
     GROW(SYM.STRUCTS,SYM.CAPSTRUCT,SYM.NSTRUCT,StructDef);
     SYM.STRUCTS[SYM.NSTRUCT++]=sd;
-    if(tg>=0) SYM.TAGS[tg].defined=1;
+    if(tg>=0) SYM.SE[tg].udef=1;
     (void)struct_type_of(&SYM.STRUCTS[SYM.NSTRUCT-1]);   /* 定义完成即登记进 Type ADT */
 }
 /* typedef 名解引用（批次 6.3a：musl FILE 经 `typedef struct _IO_FILE FILE;`
@@ -6192,18 +6163,12 @@ static void parse_program(void){
                 }
                 if(!accept(",")){
                     expect(";");
-                    GROW(SYM.TYPEDEFS,SYM.CAPTDEF,SYM.NTDEF,Typedef);
-                    SYM.TYPEDEFS[SYM.NTDEF].name=strdup((char*)tddi.name);
-                    SYM.TYPEDEFS[SYM.NTDEF].real=tddi.lty;
-                    SYM.TYPEDEFS[SYM.NTDEF].adt=tddi.fty?tddi.fty:tddi.type;
-                    SYM.TYPEDEFS[SYM.NTDEF].ladt=tddi.ltype; SYM.NTDEF++;
+                    { SymEnt*e=sym_put(tddi.name,SK_TYPEDEF);   /* B7-d：文件级别名（stamp −1，永不截断） */
+                      e->ty=tddi.lty; e->adt=tddi.fty?tddi.fty:tddi.type; e->ladt=tddi.ltype; }
                     break;
                 }
-                GROW(SYM.TYPEDEFS,SYM.CAPTDEF,SYM.NTDEF,Typedef);
-                SYM.TYPEDEFS[SYM.NTDEF].name=strdup((char*)tddi.name);
-                SYM.TYPEDEFS[SYM.NTDEF].real=tddi.lty;
-                SYM.TYPEDEFS[SYM.NTDEF].adt=tddi.fty?tddi.fty:tddi.type;
-                SYM.TYPEDEFS[SYM.NTDEF].ladt=tddi.ltype; SYM.NTDEF++;
+                { SymEnt*e=sym_put(tddi.name,SK_TYPEDEF);
+                  e->ty=tddi.lty; e->adt=tddi.fty?tddi.fty:tddi.type; e->ladt=tddi.ltype; }
                 tdfirst=0;
             }
             if(getenv("TRV_TOP")) fprintf(stderr,"[alias] real='%s' nm='%s'\n",tdreal,cur()->s);

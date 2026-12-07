@@ -155,6 +155,18 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "B7 为六步迁移批次，冷缓存全量留给 B7-f 落地；本步 worktree 四类 + 声明符 208/0 + L3"
+    },
+    {
+      "batch": "B7-d——TAGS 与文件级 TYPEDEFS 并批迁入统一表（SK_TAG / SK_TYPEDEF）；PTYPE_DEPTH 退役（出块弹出收敛为 sym_close 单入口）",
+      "commit": "本笔",
+      "src_sha256_16": "d0bf8d46cae467b1",
+      "lines": 11428,
+      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 167, "ty_strcmp": 37},
+      "heap_peak_tryte": 29243385,
+      "heap_note": "worktree wt_b7d 探针实测（落地源码 sha 相同）；TAGS/TYPEDEFS 平表与其条目负载退役；比 B7-c 降 94,662 tryte。并批依据 = 用户 2026-12-07 授权条件（B7-c 两段式实测稳定）",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "B7 为六步迁移批次，冷缓存全量留给 B7-f 落地；本步 worktree 六套件 + diffid + 堆 + 主树 L3"
     }
   ]
 }
