@@ -191,6 +191,18 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 四类 + 九套件 + diffid + 主树 L3"
+    },
+    {
+      "batch": "C2-b——is_array 布局串判定迁语义 kind（12 处：type_kind==TY_ARRAY，adt 与串同源声明派生）；18 处串世界归属 C2-c/e；ty_helper 153→141",
+      "commit": "本笔",
+      "src_sha256_16": "20ad8d271feeccda",
+      "lines": 11446,
+      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 141, "ty_strcmp": 37},
+      "heap_peak_tryte": 29281662,
+      "heap_note": "12 处 kind 替换（串/kind 同源零产物变化，diffid 44/44 自编译基线=新：True 实证）；比 C2-a +27,990 tryte",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 九套件 + diffid + 堆 + L3"
     }
   ]
 }

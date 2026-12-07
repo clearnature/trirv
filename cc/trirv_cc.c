@@ -4536,7 +4536,7 @@ static void fsem_init(Node *init, const char *ty, Type *tadt, int line){
     }
     if(sd){
         for(i=0;i<sd->nm;i++)
-            if(sd->m[i].anon||is_array(sd->m[i].ty)||agg_of(sd->m[i].ty)) flat=0;
+            if(sd->m[i].anon||(sd->m[i].adt&&type_kind(sd->m[i].adt)==TY_ARRAY)||agg_of(sd->m[i].ty)) flat=0;   /* C2-b */
         if(flat&&n<=sd->nm){
             for(i=0;i<n;i++) fsem_init(init->lx->items[i],sd->m[i].ty,sd->m[i].adt,line);
             return;
@@ -4928,7 +4928,7 @@ static int ty_align_of(Type *adt, const char *ty){
          * 数组对齐 = 元素对齐 */
         StructDef*sd=struct_of(adt);   /* C2-a：语义类型反查（adt 空只可能是毒化语句，到不了这） */
         if(sd&&sd->aln>0) return sd->aln;
-        if(is_array(ty)){ char*el=array_elem(ty); int a=ty_align_of(type_base(adt),el); free(el); return a>0?a:9; }
+        if(adt&&type_kind(adt)==TY_ARRAY){ char*el=array_elem(ty); int a=ty_align_of(type_base(adt),el); free(el); return a>0?a:9; }   /* C2-b */
     }
     if(adt && type_align(adt)>0) return (int)type_align(adt);
     if(is_char_ty(ty)) return 1;
@@ -6362,6 +6362,7 @@ static void parse_program(void){
             expect(";");
             for(int i=0;i<decl->dx->ndecls;i++){
                 char*gty=decl->dx->dtypes[i];
+                Type*gadt=decl->dx->dtypes_adt?decl->dx->dtypes_adt[i]:NULL;   /* C2-b：语义 kind 与 gty 同源 */
                 { char ib[256];                             /* 对象类型必须完整（C11 6.7p7） */
                   const char*ibad=incomplete_agg(gty,ib,sizeof(ib));
                   if(ibad){
@@ -6369,7 +6370,7 @@ static void parse_program(void){
                             cur()->line,decl->dx->dnames[i],ibad);
                   } }
                 int gfill=0;                              /* 回填后的首维元素数（0 = 没有回填） */
-                if(is_array(gty)){
+                if(gadt&&type_kind(gadt)==TY_ARRAY){   /* C2-b：语义 kind（gadt 与 gty 同源声明派生） */
                     /* 未显式给维度且初始化为字符串/列表的：C 语义由初始化推断。
                        我们的 dim_text 对空维度记 "0" —— 这里按初始化补齐。 */
                     int cnt=array_count(gty);
@@ -7216,7 +7217,7 @@ static void untyped_agg_init(Node *init, const char *ty, int line){
     for(i=0;i<sd->nm&&i<n;i++){
         Node *it=init->lx->items[i];
         if(it->k==N_INITLIST){ untyped_agg_init(it,sd->m[i].ty,line); continue; }
-        if(agg_of(sd->m[i].ty)||is_array(sd->m[i].ty)){
+        if(agg_of(sd->m[i].ty)||(sd->m[i].adt&&type_kind(sd->m[i].adt)==TY_ARRAY)){   /* C2-b */
             cl=line;
             if(agg_src_is_untyped_call(it,&cl)) untyped_agg_error(cl);
             if(!expr_is_agg_value(it)) return;
@@ -7891,7 +7892,7 @@ static Node*scalar_init_item(Node*init){
 /* 把"元素的起始地址"算进寄存器并返回 */
 static int addr_of(Node*n){
     Node*lv = (n->k==N_ADDR)? n->e : n;
-    if(lv->k==N_COMPOUND&&!struct_of(lv->cx?lv->cx->fty:NULL)&&!is_array(lv->s)){
+    if(lv->k==N_COMPOUND&&!struct_of(lv->cx?lv->cx->fty:NULL)&&!(lv->cx&&lv->cx->fty&&type_kind(lv->cx->fty)==TY_ARRAY)){   /* C2-b */
         /* &(T){v}（标量复合字面量的地址）：对象落帧内匿名缓冲——值语境不占缓冲
            （eval_r N_COMPOUND 直接走标量求值），只有取地址才真的物化 */
         int base=CG.SRET_BASE+(lv->cx?lv->cx->sret_off:-1);
@@ -8063,7 +8064,7 @@ static int eval_r(Node*n){
          * （struct 表达式求值=首地址语义，与 sret 返回一致） */
         StructDef*sd=struct_of(expr_type_adt(n));
         int base=CG.SRET_BASE+(n->cx?n->cx->sret_off:-1);   /* 未经 sret_slot_walk 时按 -1 */
-        if(!sd&&!is_array(n->s)){
+        if(!sd&&!(expr_type_adt(n)&&type_kind(expr_type_adt(n))==TY_ARRAY)){   /* C2-b：语义 kind */
             /* 标量复合字面量 (int){5}：直接走标量求值路径——值 = 初始化式经 (T) 转换，
                与 (T)v 同一条路，不占帧内缓冲（缓冲只给取地址，见 addr_of）。
                此前落到下面的数组缓冲路径：gen_init_at ↔ gen_init_list_node 对
@@ -8136,7 +8137,7 @@ static int eval_r(Node*n){
         LocVar*v=findloc(n->s);
         /* 局部 static：对象在全局区，名字仍按块作用域解析。 */
         if(v&&v->is_static){
-            if(is_array(v->ty)||struct_of(v->adt)) return addr_of(n);
+            if((v->adt&&type_kind(v->adt)==TY_ARRAY)||struct_of(v->adt)) return addr_of(n);   /* C2-b */
             int r=tacq();
             load_glob(r,v->g);
             return r;
@@ -8147,7 +8148,7 @@ static int eval_r(Node*n){
         if(!v){
             Global*g=global_find(n->s);
             if(g){
-                if(is_array(g->ty)||struct_of(g->adt)) return addr_of(n);
+                if((g->adt&&type_kind(g->adt)==TY_ARRAY)||struct_of(g->adt)) return addr_of(n);   /* C2-b */
                 int r=tacq();
                 load_glob(r,g);
                 return r;
@@ -8160,7 +8161,7 @@ static int eval_r(Node*n){
         }
         /* 数组名求值 = 数组首地址（C 的退化规则）；结构体同理 —— 结构体右值的
          * "值"就是首地址，真正按值拷贝由赋值/传参/返回这些消费方自己做。 */
-        if(v&&(is_array(v->ty)||struct_of(v->adt))) return addr_of(n);
+        if(v&&((v->adt&&type_kind(v->adt)==TY_ARRAY)||struct_of(v->adt))) return addr_of(n);   /* C2-b */
         /* 常驻寄存器里的变量直接返回其寄存器，省掉 `ADDI t, s, 0` 这次拷贝。
            结果因此是只读的，上级若要写必须先 dstof()。 */
         if(v&&!v->spilled&&v->reg>0) return v->reg;
@@ -8460,7 +8461,7 @@ static int eval_r(Node*n){
                 /* x = 另一个常驻变量 */
                 if(rhs->k==N_VAR){
                     LocVar*sv=findloc(rhs->s);
-                    if(sv&&!sv->spilled&&sv->reg>0&&!is_array(sv->ty)){
+                    if(sv&&!sv->spilled&&sv->reg>0&&!(sv->adt&&type_kind(sv->adt)==TY_ARRAY)){   /* C2-b */
                         if(sv->reg!=tg->reg) emitf("ADDI %s, %s, 0",R,regname(sv->reg));
                         return tg->reg;
                     }
@@ -8679,7 +8680,7 @@ static int eval_r(Node*n){
             Node*arg=n->cx->args[i];
             if(arg->k==N_NUM) continue;
             /* struct 实参必须传地址，不能读第一个字，故不进快路径 */
-            if(arg->k==N_VAR){ LocVar*v=findloc(arg->s); if(v&&!is_array(v->ty)&&!struct_of(v->adt)) continue; }
+            if(arg->k==N_VAR){ LocVar*v=findloc(arg->s); if(v&&!(v->adt&&type_kind(v->adt)==TY_ARRAY)&&!struct_of(v->adt)) continue; }   /* C2-b */
             fast=0;
         }
         if(fast){
@@ -9220,7 +9221,7 @@ static void gen_stmt_r(Node*n){
              * 9-tryte 整字越界写相邻局部变量）。C 语义=逐字符拷入：
              * LB 源串逐字节 → SB 落槽；≥N 截断（C 允许无 NUL 形态） */
             {   char*el0=NULL; int isc=0;
-            if(is_array(v->ty)){ el0=array_elem(v->ty); isc=is_char_ty(el0); free(el0); }
+            if(v->adt&&type_kind(v->adt)==TY_ARRAY){ el0=array_elem(v->ty); isc=is_char_ty(el0); free(el0); }   /* C2-b */
             if(isc&&n->dx->dinit[i]->k==N_STR){
                 Node*st=n->dx->dinit[i];
                 int sa=tacq();                      /* 全程驻留：sa 与 ch 必须不同
