@@ -596,7 +596,7 @@ def non_posix_implicit(diag):
 TY_RATCHET = [
     ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 73),
     ("bridge", "type_from_string( + type_to_string( 调用点", 19),
-    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 201),
+    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 180),
     ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点", 37),
 ]
 # 字符串类型助手的全部入口：吃或吐「类型串」的编译器内部函数。新增同类函数必须进这张表（表外的新函数
@@ -744,7 +744,7 @@ TY_ANCHORS = [
 # ---------------------------------------------------------------- L2. 函数行数棘轮（2026-12-07 用户批准）
 # (函数名, 登记行数)。存量超线函数只降不升，且必须等于当前实测：涨了即 FAIL；降了同批下调；降到上限以内就删。
 FUNC_LEN_CAP = 500
-FUNC_LEN_OVER = [("eval_r", 883)]
+FUNC_LEN_OVER = [("eval_r", 865)]
 _FL_HEAD = re.compile(r"^(?:static\s+|const\s+|unsigned\s+|struct\s+)*(?:[A-Za-z_]\w*[\s\*]+)+([A-Za-z_]\w*)\s*\(")
 
 

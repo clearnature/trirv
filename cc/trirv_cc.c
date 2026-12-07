@@ -7801,15 +7801,38 @@ static void store_glob(int src,Global*g){
     if(g->adt) store_mem_t(src,SCRATCH,0,g->adt);
     else store_mem(src,SCRATCH,0,g->ty);
 }
+/* 地址表达式的深度：以带运行期维度的数组变量（VMT 形参 / VLA）为根逐层数——取下标剥一层（深度 +1），
+ * 解引用等价于 [0]（深度 +1），取地址回到指针（深度 -1），指针 ± 整数、p++ 的值不改深度。
+ * 深度 d 的数组操作数再取下标，步长取第 d 个运行期步长槽：int (*p)[2][n] 的 (*p)[i][j]
+ * 与 p[0][i][j] 同深度。此前只认「变量」与「下标链」，解引用出来的数组按 9 tryte 步进
+ * （(*p)[i][j] 读错行，c50272c 起即如此）。取不到返回 0。 */
 static int vmt_index_depth(Node*l, LocVar**out, int*depth){
+    Node *inner=NULL;
     if(!l) return 0;
     if(l->k==N_VAR){ LocVar*v=findloc(l->s);
         if(v&&(v->is_vmt||v->is_vla)){ *out=v; *depth=0; return 1; } return 0; }
-    if(l->k==N_INDEX){
-        LocVar*v=NULL; int d=0;
-        if(vmt_index_depth(l->l,&v,&d)){ *out=v; *depth=d+1; return 1; }
+    if(l->k==N_INDEX||l->k==N_DEREF) inner=(l->k==N_INDEX)?l->l:l->e;
+    else if(l->k==N_ADDR&&l->e) inner=l->e;      /* &a[i]：回到指针，深度减一 */
+    else if(l->k==N_BIN&&l->s&&(!strcmp(l->s,"+")||!strcmp(l->s,"-"))){
+        Type *lt=expr_type_adt(l->l);             /* 指针 ± 整数：只看指针一侧 */
+        inner=(lt&&(type_is_ptr_t(lt)||type_kind(lt)==TY_ARRAY))?l->l:l->r;
+    }
+    else if((l->k==N_POSTINC||l->k==N_PREINC)&&l->e) inner=l->e;
+    if(!inner) return 0;
+    {   LocVar*v=NULL; int d=0;
+        if(vmt_index_depth(inner,&v,&d)){
+            if(l->k==N_ADDR){ if(d<1) return 0; *out=v; *depth=d-1; return 1; }
+            *out=v; *depth=(l->k==N_INDEX||l->k==N_DEREF)?d+1:d; return 1; }
     }
     return 0;
+}
+/* 深度为 depth 的数组操作数取下标用的运行期步长槽（VMT 形参查 stride_off 表，VLA 查维度槽）。
+ * 这一层是静态大小则返回 -1：调用方按类型大小算。下标、sizeof、指针运算三处共用。 */
+static int rt_stride_off(LocVar*v,int depth){
+    if(!v||depth<0) return -1;
+    if(v->is_vmt){ VmtVar*vi=vmt_var_of(v); return (vi&&depth<vi->ndims)?vi->stride_off[depth]:-1; }
+    if(v->is_vla){ int levels=v->vla_ndims-1; return depth<levels?v->off+18+9*(depth+1):-1; }
+    return -1;
 }
 /* 标量初始化项：拆掉包着标量的花括号（`(int){{7}}`、成员 `{3}`、`int x = {7}`）。
  * 空列表原样返回（调用方按 0 处理）。与声明路径"标量 {x}：取第一个元素"同口径。 */
@@ -7869,16 +7892,8 @@ static int addr_of(Node*n){
         int base = (bt && type_kind(bt)==TY_ARRAY)? addr_of(lv->l)
                                                     : rwcopy(eval(lv->l));
         LocVar *vv=NULL; int vdepth=-1;
-        if(lv->l->k==N_VAR){ vv=findloc(lv->l->s); if(vv) vdepth=0; }
-        else if(lv->l->k==N_INDEX){ vmt_index_depth(lv->l,&vv,&vdepth); }
-        int stride_off=-1;
-        if(vv&&vv->is_vmt){
-            VmtVar*vi=vmt_var_of(vv);
-            if(vi&&vdepth>=0&&vdepth<vi->ndims) stride_off=vi->stride_off[vdepth];
-        } else if(vv&&vv->is_vla){
-            int levels=vv->vla_ndims-1;
-            if(vdepth>=0&&vdepth<levels) stride_off=vv->off+18+9*(vdepth+1);
-        }
+        vmt_index_depth(lv->l,&vv,&vdepth);
+        int stride_off=rt_stride_off(vv,vdepth);
         int rt_stride = stride_off>=0;
         int dbase = CG.TDN;                        /* base 之后的水位 = 结果所在深度+1 */
         int idx  = eval(lv->r);
@@ -7961,9 +7976,27 @@ static void complex_bin_into(int dst,Node*bin){
     }
     CG.TDN=save;
 }
-static LocVar *vmt_of(Node*n){
-    if(n&&n->k==N_VAR){ LocVar*v=findloc(n->s); if(v&&v->is_vmt) return v; }
+static LocVar *vmt_of(Node*n, int *depth){
+    LocVar *v=NULL; int d=-1;
+    if(vmt_index_depth(n,&v,&d)){ *depth=d; return v; }
     return NULL;
+}
+/* 自增自减的步长加法：dst = src + 步长。指针按所指对象的大小缩放（语义类型优先，取不到按布局串）；
+ * 所指对象带运行期维度（指向数组的指针形参，p++ / --p）时步长在步长槽里，走 ADD / SUB——
+ * 此前一律拼成立即数，p++ 走不满一行。d 只取 ±1。l 与 g 恰一非空（局部变量 / 全局量）。 */
+static void inc_step_add(int dst,int src,LocVar *l,Global *g,int d){
+    int so=(l&&l->is_vmt)?rt_stride_off(l,0):-1;
+    if(so>=0){
+        int st=tacq(); load_off(st,8,so,"int");
+        emitf("%s %s, %s, %s",d<0?"SUB":"ADD",regname(dst),regname(src),regname(st));
+        return;
+    }
+    long long es=0;
+    Type *t=(l&&l->adt)?l->adt:(g?g->adt:NULL);
+    if(t&&type_is_ptr_t(t)){ Type *et=type_base(t); if(et) es=type_size(et); }
+    if(es<=0){ char *sty=l?l->ty:(g?g->ty:NULL);   /* 语义类型缺席（TRVO 导入等）退回布局串 */
+        es=is_ptr(sty)?ty_bytes(pointee(sty)):1; }
+    emitf("ADDI %s, %s, %lld",regname(dst),regname(src),d*es);
 }
 /* 间接调用的被调地址所在寄存器。解引用形态 (*fp)(…)：fp 指向函数时，函数指称的地址就是 fp 的值——
  * 那一层解引用不发射 load（类型未知也按这个旧口径）；fp 指向「函数指针」时（int (**pp)(int); (*pp)(…)，
@@ -8042,22 +8075,11 @@ static int eval_r(Node*n){
         int r=tacq();
         if(!n->s && n->e){
             Node*e=n->e; LocVar*v=NULL; int vdepth=-1;
-            if(e->k==N_DEREF&&e->e&&e->e->k==N_VAR){
-                v=findloc(e->e->s); if(v&&v->is_vmt) vdepth=0;
-            } else if(e->k==N_INDEX){
-                vmt_index_depth(e->l,&v,&vdepth);
-            }
-            if(v&&v->is_vmt&&vdepth>=0){
-                VmtVar*vi=vmt_var_of(v);
-                if(vi&&vdepth<vi->ndims){ load_off(r,8,vi->stride_off[vdepth],"int"); return r; }
-            }
             if(e->k==N_VAR){ v=findloc(e->s); if(v&&v->is_vla){ load_off(r,8,v->off+9,"int"); return r; } }
-            else if(e->k==N_INDEX){
-                v=NULL; vdepth=-1; vmt_index_depth(e->l,&v,&vdepth);
-                if(v&&v->is_vla&&vdepth>=0){
-                    int levels=v->vla_ndims-1;
-                    if(vdepth<levels){ load_off(r,8,v->off+18+9*(vdepth+1),"int"); return r; }
-                }
+            else if(e->k==N_INDEX||e->k==N_DEREF){   /* 被取下标 / 被解引用的那一层：大小 = 该深度的步长槽 */
+                vmt_index_depth(e->k==N_INDEX?e->l:e->e,&v,&vdepth);
+                int so=rt_stride_off(v,vdepth);
+                if(so>=0){ load_off(r,8,so,"int"); return r; }
             }
         }
         int sz;
@@ -8235,11 +8257,12 @@ static int eval_r(Node*n){
          * 自编译源码不走这条路径，自举固定点与既有套件都没暴露（探针 15/22 错）。 */
         int lptr=type_is_ptr_t(lt)||(lt&&type_kind(lt)==TY_ARRAY);
         int rptr=type_is_ptr_t(rt)||(rt&&type_kind(rt)==TY_ARRAY);
-        LocVar *lvmt=lptr?vmt_of(n->l):NULL;
-        LocVar *rvmt=rptr?vmt_of(n->r):NULL;
+        int ldepth=-1, rdepth=-1;
+        LocVar *lvmt=lptr?vmt_of(n->l,&ldepth):NULL;
+        LocVar *rvmt=rptr?vmt_of(n->r,&rdepth):NULL;
         if((!strcmp(op,"+")||!strcmp(op,"-"))&&lptr&&!rptr){
-            int st=-1; VmtVar*lvi=lvmt?vmt_var_of(lvmt):NULL;
-            if(lvi){ st=tacq(); load_off(st,8,lvi->stride_off[0],"int"); }
+            int so=rt_stride_off(lvmt,ldepth), st=-1;   /* 运行期步长：VMT 形参与 VLA，含解引用出来的数组 */
+            if(so>=0){ st=tacq(); load_off(st,8,so,"int"); }
             Type *et=type_base(lt);
             int es=et?(int)type_size(et):9; if(es<=0) es=9;
             if((st>=0||es!=1)&&!in_tpool(b)){
@@ -8256,8 +8279,8 @@ static int eval_r(Node*n){
             if(st>=0) emitf("MUL %s, %s, %s",regname(b),regname(b),regname(st));
             else if(es!=1){ load_imm(SCRATCH,es); emitf("MUL %s, %s, %s",regname(b),regname(b),regname(SCRATCH)); }
         } else if(!strcmp(op,"+")&&rptr&&!lptr){
-            int st=-1; VmtVar*rvi=rvmt?vmt_var_of(rvmt):NULL;
-            if(rvi){ st=tacq(); load_off(st,8,rvi->stride_off[0],"int"); }
+            int so=rt_stride_off(rvmt,rdepth), st=-1;
+            if(so>=0){ st=tacq(); load_off(st,8,so,"int"); }
             Type *et=type_base(rt);
             int es=et?(int)type_size(et):9; if(es<=0) es=9;
             if((st>=0||es!=1)&&!in_tpool(a)){
@@ -8272,8 +8295,8 @@ static int eval_r(Node*n){
             else if(es!=1){ load_imm(SCRATCH,es); emitf("MUL %s, %s, %s",regname(a),regname(a),regname(SCRATCH)); }
         } else if(!strcmp(op,"-")&&lptr&&rptr){
             emitf("SUB %s, %s, %s",regname(d),regname(a),regname(b));
-            VmtVar*lvi=lvmt?vmt_var_of(lvmt):NULL;
-            if(lvi){ int st=tacq(); load_off(st,8,lvi->stride_off[0],"int");
+            int so=rt_stride_off(lvmt,ldepth);
+            if(so>=0){ int st=tacq(); load_off(st,8,so,"int");
                       emitf("DIV %s, %s, %s",regname(d),regname(d),regname(st)); }
             else { Type *et=type_base(lt); int es=et?(int)type_size(et):9; if(es<=0) es=9;
                    if(es!=1){ load_imm(SCRATCH,es); emitf("DIV %s, %s, %s",regname(d),regname(d),regname(SCRATCH)); } }
@@ -8456,29 +8479,25 @@ static int eval_r(Node*n){
                     exit(2);
                 }
                 {
-                    int step=is_ptr(gg->ty)?d*ty_bytes(pointee(gg->ty)):d;
                     load_glob(oldv,gg);
                     int r2=tacq();
-                    emitf("ADDI %s, %s, %d",regname(r2),regname(oldv),step);
+                    inc_step_add(r2,oldv,NULL,gg,d);
                     store_glob(r2,gg);
                     return oldv;
                 }
             } else if(l->is_static){
-                int step=is_ptr(l->ty)?d*ty_bytes(pointee(l->ty)):d;
                 load_glob(oldv,l->g);
                 int r2=tacq();
-                emitf("ADDI %s, %s, %d",regname(r2),regname(oldv),step);
+                inc_step_add(r2,oldv,l,NULL,d);
                 store_glob(r2,l->g);
                 return oldv;
             } else if(!l->spilled){
-                int step=is_ptr(l->ty)?d*ty_bytes(pointee(l->ty)):d;
                 emitf("ADDI %s, %s, 0",regname(oldv),regname(l->reg));
-                emitf("ADDI %s, %s, %d",regname(l->reg),regname(l->reg),step);
+                inc_step_add(l->reg,l->reg,l,NULL,d);
             } else {
-                int step=is_ptr(l->ty)?d*ty_bytes(pointee(l->ty)):d;
                 load_off(oldv,8,l->off,l->ty);
                 int r2=tacq();
-                emitf("ADDI %s, %s, %d",regname(r2),regname(oldv),step);
+                inc_step_add(r2,oldv,l,NULL,d);
                 store_off(r2,8,l->off,l->ty);
             }
             return oldv;
@@ -8510,23 +8529,19 @@ static int eval_r(Node*n){
                     fprintf(stderr,"UNSUPPORTED: undeclared identifier '%s'\n",lv->s);
                     exit(2);
                 }
-                int step=is_ptr(gg->ty)?d*ty_bytes(pointee(gg->ty)):d;
                 load_glob(r,gg);
-                emitf("ADDI %s, %s, %d",regname(r),regname(r),step);
+                inc_step_add(r,r,NULL,gg,d);
                 store_glob(r,gg); if(gg->adt) bitint_canon_t(gg->adt,r); r=bool_canon_value(gg->adt,r); return r;
             } else if(l->is_static){
-                int step=is_ptr(l->ty)?d*ty_bytes(pointee(l->ty)):d;
                 load_glob(r,l->g);
-                emitf("ADDI %s, %s, %d",regname(r),regname(r),step);
+                inc_step_add(r,r,l,NULL,d);
                 store_glob(r,l->g); if(l->adt) bitint_canon_t(l->adt,r); r=bool_canon_value(l->adt,r); return r;
             } else if(!l->spilled){
-                int step=is_ptr(l->ty)?d*ty_bytes(pointee(l->ty)):d;
-                emitf("ADDI %s, %s, %d",regname(l->reg),regname(l->reg),step);
+                inc_step_add(l->reg,l->reg,l,NULL,d);
                 if(l->reg!=r) emitf("ADDI %s, %s, 0",regname(r),regname(l->reg));
             } else {
-                int step=is_ptr(l->ty)?d*ty_bytes(pointee(l->ty)):d;
                 load_off(r,8,l->off,l->ty);
-                emitf("ADDI %s, %s, %d",regname(r),regname(r),step);
+                inc_step_add(r,r,l,NULL,d);
                 store_off(r,8,l->off,l->ty);
             }
             if(l->adt) bitint_canon_t(l->adt,r);
@@ -9492,6 +9507,7 @@ static int has_call(Node*n){
 }
 static void gen_func(Node*f){
     CG.NLOC=0; CG.CMPD_USED=0; memset(CG.USEDREG,0,sizeof(CG.USEDREG)); CG.NLOOP=0; CG.CURFN=f->s; CG.NFIXED=f->fx->nparams;
+    CG.NVMTV=0;                         /* 步长表按函数登记：形参序号在每个函数里重新数，不能沿用前面函数的条目 */
     for(int i=0;i<256;i++) CG.VLA_MARK[i]=-1;
     CG.NBLK=0;
     CG.NGOTOL=CG.NGOTOG=0;                                /* C2：per-function 标签集 */
@@ -9577,11 +9593,6 @@ static void gen_func(Node*f){
         CG.LOC[i].off=spill;
         spill += CG.LOC[i].is_vla ? 18 + 9*(CG.LOC[i].vla_ndims+1) : ty_size(CG.LOC[i].ty,NULL);
     }
-    for(int vi=0;vi<nvent;vi++){
-        VmtVar *vv=&CG.VMTV[vmv[vi]];
-        for(int d=0;d<=vent[vi]->ndims;d++)
-            vv->stride_off[d]=CG.LOC[vhid[vi][d]].off;
-    }
     /* 位运算/移位不再占任何 callee-saved 工作寄存器（2026-11-22 本征直发，
        方案 A 的 s7-s11 + s2-s6/s1 抢占机制退役）——工作寄存器需求归零。 */
     /* 大常量预装到空闲的 callee-saved 寄存器（仅叶子函数：那里 s 系是空的） */
@@ -9637,6 +9648,14 @@ static void gen_func(Node*f){
         fprintf(stderr,"[loc] %-8s ty=%-10s sp=%d off=%d reg=%d\n",CG.LOC[i].name,CG.LOC[i].ty,CG.LOC[i].spilled,CG.LOC[i].off,CG.LOC[i].reg);
     /* spill 偏移改为相对 s0 */
     if(need_frame) for(int i=0;i<CG.NLOC;i++) if(CG.LOC[i].spilled) CG.LOC[i].off += spillbase;
+    /* 步长槽的最终偏移在这里才定：此前在 spillbase 调整之前就拷进 VmtVar，叶函数
+       spillbase=0 看不出来，非叶函数全部下移 ns*9——stride[1] 正好写进同函数的
+       形参槽（形参当场被踩，p3 探针 VM −20 / 宿主 0，c50272c 起即如此）。 */
+    for(int vi=0;vi<nvent;vi++){
+        VmtVar *vv=&CG.VMTV[vmv[vi]];
+        for(int d=0;d<=vent[vi]->ndims;d++)
+            vv->stride_off[d]=CG.LOC[vhid[vi][d]].off;
+    }
     /* 变参函数：参数块基址在 t6，存入隐藏槽供 va_start/va_arg 使用 */
     if(f->fx->variadic){ LocVar*vb=findloc("__argbase");
         if(vb){ store_off(31, 8, vb->off, "int"); } }

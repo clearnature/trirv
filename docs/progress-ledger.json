@@ -74,7 +74,7 @@
     },
     {
       "batch": "C1-2 登记处全程构造",
-      "commit": "本笔",
+      "commit": "bc2e416",
       "src_sha256_16": "c77608f0cd7804a5",
       "lines": 11377,
       "ratchet": {"ty_decl": 73, "bridge": 19, "ty_helper": 201, "ty_strcmp": 37},
@@ -83,6 +83,17 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "185 套 666.3 秒 184 PASS（worktree 带类型串探针：std_lock 两项红为探针补丁所致；干净主树未单独跑全量，留给 M2-3b 收官的冷缓存全量）"
+    },
+    {
+      "batch": "运行期步长四处根因（解引用深度 / 跨函数条目 / p++ 步长 / 步长槽偏移）",
+      "commit": "本笔",
+      "src_sha256_16": "1e826784e423d4ab",
+      "lines": 11396,
+      "ratchet": {"ty_decl": 73, "bridge": 19, "ty_helper": 180, "ty_strcmp": 37},
+      "heap_peak_tryte": 28622619,
+      "heap_note": "步长三处共用一张表、自增自减走步长槽、gen_func 开头复位步长表、步长槽偏移在 spillbase 调整后登记；VMT 套件 18 → 30；比 C1-2 多 441 tryte；解析点 27,182,826",
+      "l3": "PASS",
+      "diffid": "44/44"
     }
   ]
 }
