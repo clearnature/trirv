@@ -227,6 +227,18 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 九套件 + diffid + 堆 + L3"
+    },
+    {
+      "batch": "C2-e1——init 展开主干穿线（init_list_expand/init_encode/gen_init_at/gen_init_list_node/agg_cap/agg_leaf/init_item_whole 带叶子 adt；InitStep.adt；istep_add；enc_scalar bool 语义化；global_init_data 带 adt）；innermost_elem 整函数删（零调用者）；sret_target→agg_target 共用（init 主干聚合查找同谓词）；ty_helper 120→98、ty_decl 71→69",
+      "commit": "本笔",
+      "src_sha256_16": "95b490ee52ffd372",
+      "lines": 11458,
+      "ratchet": {"ty_decl": 69, "bridge": 10, "ty_helper": 98, "ty_strcmp": 37},
+      "heap_peak_tryte": 29408238,
+      "heap_note": "diffid 44/44（自编译基线=新：True）实证 type_size/kind≡串口径对全部 44 输入逐字节同产物；比 C2-d +56,151 tryte（InitStep.adt 字段 + adt 形参）",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 九套件 + diffid + 堆 + L3"
     }
   ]
 }
