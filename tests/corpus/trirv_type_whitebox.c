@@ -801,6 +801,63 @@ static void t_m1_error(void)
     type_ctx_free(NULL);
 }
 
+/* ================= M2-3b C1：按名引用的不透明类型（2026-12-07）=================
+ * 说明符只认得名字的三类（关键字类型 va_list、C23 auto 的推断标记、被回落支接受的未知类型名）：
+ * 此前 type_from_string 认不出名字返回 NULL，这些类型串往返不出来。这里盯住：同名驻留、
+ * 布局按一个字、打印名字本身、指针 / 数组 / 函数签名 / 限定副本上包得住、兼容只认同名、
+ * 字符串解析那条路不产生它。 */
+static void t_c1_opaque(void)
+{
+    TypeCtx *c = type_ctx_new(NULL);
+    Type *i = type_basic(c, TY_INT);
+    Type *va = type_opaque(c, "va_list");
+    Type *va2 = type_opaque(c, "va_list");
+    Type *au = type_opaque(c, "auto");
+    Type *p, *a, *q, *f;
+    Type *pa[1];
+    sec("c1opaque");
+    CK(va != NULL && va2 == va && au != NULL && au != va);
+    CK(type_kind(va) == TY_OPAQUE && type_base(va) == NULL && type_array_len(va) == -1);
+    CK(type_opaque_name(va) && !strcmp(type_opaque_name(va), "va_list"));
+    CK(type_opaque_name(au) && !strcmp(type_opaque_name(au), "auto"));
+    CK(type_opaque_name(i) == NULL && type_opaque_name(NULL) == NULL);
+    CK(type_opaque(NULL, "x") == NULL && type_opaque(c, NULL) == NULL && type_opaque(c, "") == NULL);
+    /* 布局按一个字；不是聚合体、不是引用、不是毒化 */
+    CK(type_size(va) == 9 && type_align(va) == 9 && type_quals(va) == 0 && !type_is_volatile(va));
+    CK(!type_is_error(va) && !type_is_ref(va) && !type_is_vla(va) && type_struct_info(va) == NULL);
+    CK(type_nparams(va) == 0 && type_member_class(va) == NULL && type_ret(va) == NULL);
+    /* 打印名字本身；包一层指针 / 数组之后与基本类型同一写法 */
+    CK(eqs(va, "va_list") && eqs(au, "auto"));
+    p = type_ptr(c, va, 0);
+    a = type_array(c, va, 3, 0);
+    CK(p != NULL && a != NULL && eqs(p, "va_list*") && eqs(a, "va_list[3]"));
+    CK(type_size(p) == 9 && type_size(a) == 27 && type_base(p) == va && type_base(a) == va);
+    /* 驻留：同名同类型；异名不同类型 */
+    CK(type_ptr(c, type_opaque(c, "va_list"), 0) == p);
+    CK(type_ptr(c, au, 0) != p && !type_compatible(type_ptr(c, au, 0), p));
+    /* 兼容只认同名 */
+    CK(type_compatible(va, va) && type_compatible(va, type_opaque(c, "va_list")));
+    CK(!type_compatible(va, au) && !type_compatible(va, i) && !type_compatible(va, NULL));
+    /* 限定副本：带 volatile，名字与布局不变 */
+    q = type_qualified(c, va, TQ_VOLATILE);
+    CK(q != NULL && q != va && type_is_volatile(q) && type_size(q) == 9 && eqs(q, "va_list"));
+    CK(type_compatible(q, va));
+    /* 作返回类型与形参类型都构造得出 */
+    pa[0] = va;
+    f = type_func(c, va, pa, 1, 0);
+    CK(f != NULL && type_ret(f) == va && type_param(f, 0) == va);
+    /* 不参与常用算术转换 */
+    CK(type_usual_arith(c, va, i) == NULL && type_usual_arith(c, va, va) == NULL);
+    /* 字符串解析那条路不产生它：认不出名字照旧 NULL */
+    CK(type_from_string(c, "va_list", node_cb) == NULL);
+    CK(type_from_string(c, "auto", node_cb) == NULL);
+    /* 跨上下文：同名是另一个类型 */
+    type_ctx_free(c);
+    c = type_ctx_new(NULL);
+    CK(type_opaque(c, "va_list") != NULL && type_opaque(c, "va_list") != va);
+    type_ctx_free(c);
+}
+
 /* ================= M1 ③：TypeCtx 接 Arena（2026-12-05）=================
  * 绑定模式下经公开的 Arena 字段白盒观察持久池：重复构造不增长、草稿（声明符解析 /
  * 字符串解析的工作副本）不漏进持久池、上下文释放后类型随池存活。宿主 ASan 列同时
@@ -1135,6 +1192,7 @@ int main(void)
     t_m1_class();
     t_m1_error();
     t_arena_ctx();                 /* M1 ③ */
+    t_c1_opaque();                 /* M2-3b C1 */
     printf("checks: %d\n", ck_no);
     type_ctx_free(ctx);
     if (fails) {

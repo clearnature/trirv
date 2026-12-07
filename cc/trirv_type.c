@@ -607,6 +607,44 @@ Type *type_complex(TypeCtx *ctx, Type *base)
     return intern(ctx, t, m);
 }
 
+/* ---- M2-3b C1：按名引用的类型（不透明）----
+ * 说明符里有三种只认得名字的类型：关键字类型 va_list、C23 auto 的推断标记、被回落支接受的
+ * 未知类型名。它们的共同点是没有可拆解的结构——布局按一个字（与指针同宽），名字就是类型串。
+ * 名字存放在 sdef->tag（只借这一个槽位，没有字段表）。同名驻留为同一个类型。
+ * 字符串解析那条路（type_from_string）不产生它：认不出名字返回 NULL 是既有口径，没有动。 */
+Type *type_opaque(TypeCtx *ctx, const char *name)
+{
+    ArenaMark m;
+    Type *t;
+    TypeStruct *ts;
+    char *copy;
+    if (!ctx || !name || !*name)
+        return NULL;
+    for (t = ctx->head; t; t = t->next)
+        if (t->kind == TY_OPAQUE && !strcmp(t->sdef->tag, name))
+            return t;
+    m = arena_mark(ctx->pool);
+    t = talloc(ctx, sizeof(*t));
+    ts = talloc(ctx, sizeof(*ts));
+    copy = arena_strdup(ctx->pool, name);
+    if (!t || !ts || !copy) {
+        arena_rewind(ctx->pool, m);
+        return NULL;
+    }
+    t->kind = TY_OPAQUE;
+    t->sdef = ts;
+    t->size = 9;
+    t->align = 9;
+    ts->tag = copy;
+    ts->complete = 1;
+    return intern(ctx, t, m);
+}
+
+const char *type_opaque_name(Type *t)
+{
+    return t && t->kind == TY_OPAQUE && t->sdef ? t->sdef->tag : NULL;
+}
+
 /* ---- M1 ②：引用 / 成员指针 ---- */
 
 Type *type_ref(TypeCtx *ctx, Type *base, int rvalue)
@@ -737,6 +775,9 @@ static int type_same(Type *a, Type *b)
         return type_same(a->base, b->base);
     if (a->kind == TY_MEMPTR)
         return type_same(a->clazz, b->clazz) && type_same(a->base, b->base);
+    if (a->kind == TY_OPAQUE)
+        return a->sdef && b->sdef && a->sdef->tag && b->sdef->tag
+            && !strcmp(a->sdef->tag, b->sdef->tag);
     return 1;
 }
 
@@ -794,6 +835,10 @@ int type_compatible(Type *a, Type *b)
         return type_compatible(a->base, b->base);
     if (a->kind == TY_MEMPTR)
         return type_compatible(a->clazz, b->clazz) && type_compatible(a->base, b->base);
+    if (a->kind == TY_OPAQUE)
+        return a->sdef == b->sdef
+            || (a->sdef && b->sdef && a->sdef->tag && b->sdef->tag
+                && !strcmp(a->sdef->tag, b->sdef->tag));
     return 1;
 }
 
@@ -1336,6 +1381,10 @@ char *type_to_string(Type *t)
         sprintf(r, "_Complex %s", b);
         free(b);
         return r;
+    }
+    if (t->kind == TY_OPAQUE) {
+        const char *on = type_opaque_name(t);
+        return strdup(on ? on : "?");
     }
     r = strdup(basic_name(t->kind));
     return r;

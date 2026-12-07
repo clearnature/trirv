@@ -196,6 +196,28 @@ CASES = [
     ("call_result", 5,
      "static int (*pick(int i))(int){ int (*t[2])(int) = {inc, dbl}; return t[i]; }\n"
      "int main(void){ return pick(0)(4); }"),
+    # ---- 多维抽象数组类型名（M2-3b C1）：说明符里的 T[N][M]、typedef、复合字面量、抽象形参、强转、typeof ----
+    ("abs_sizeof_alignof_2d_3d", 38,
+     "int main(void){ int a[2][3][4]; a[1][2][3] = 5; a[0][1][2] = 7;\n"
+     "  return a[1][2][3] * a[0][1][2] + (sizeof(int[2][3][4]) == 24 * sizeof(int))\n"
+     "       + (sizeof(int[2][3]) == 6 * sizeof(int)) + (_Alignof(int[2][3]) == _Alignof(int)); }"),
+    ("abs_compound_literal_2d", 34,
+     "int main(void){ int *e = (int[2][3]){{9, 8, 7}, {6, 5, 4}}; int *f = (int[][2]){{1, 2}, {3, 4}, {5, 6}};\n"
+     "  return e[3] * e[5] + f[3] + f[5]; }"),
+    ("abs_abstract_params_2d", 72,
+     "static int m[2][3] = {{1, 2, 3}, {4, 5, 6}};\nstatic int c[2][3][4];\n"
+     "static int f(int x[2][3]){ return x[1][2]; }\nstatic int h(int x[][3]){ return x[1][1]; }\n"
+     "static int k(int (*x)[3][4]){ return x[1][2][3]; }\n"
+     "int main(void){ c[1][2][3] = 7; return f(m) * 10 + h(m) + k(c); }"),
+    ("abs_cast_ptr_to_2d_array", 65,
+     "int main(void){ int a[2][3] = {{1, 2, 3}, {4, 5, 6}}; int (*p)[2][3] = (int (*)[2][3])a;\n"
+     "  int *q = (int *)a; return (*p)[1][2] * 10 + q[4]; }"),
+    ("abs_typedef_ptr_to_2d_array", 68,
+     "typedef int (*PA)[3][4];\n"
+     "int main(void){ int a[2][3][4]; PA p = a; p[1][2][3] = 6; p[0][1][2] = 8; return p[1][2][3] * 10 + p[0][1][2]; }"),
+    ("abs_typeof_2d_array", 35,
+     "int main(void){ typeof(int[2][3]) t; t[0][0] = 3; t[1][2] = 4; return t[0][0] * 10 + t[1][2]\n"
+     "  + (sizeof(t) == 6 * sizeof(int)); }"),
     # ---- 诊断 ----
     ("NEG_local_function_type_object", None,
      "int main(void){ typedef int F(int); F f = 0; return 0; }"),

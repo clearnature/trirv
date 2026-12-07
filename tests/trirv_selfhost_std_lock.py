@@ -584,8 +584,8 @@ def non_posix_implicit(diag):
 # (键, 说明, 上限)。上限只降不升，且必须等于当前实测：回升即 FAIL；下降了就同批下调表值。
 TY_RATCHET = [
     ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 73),
-    ("bridge", "type_from_string( + type_to_string( 调用点", 31),
-    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 205),
+    ("bridge", "type_from_string( + type_to_string( 调用点", 29),
+    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 202),
     ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点", 37),
 ]
 # 字符串类型助手的全部入口：吃或吐「类型串」的编译器内部函数。新增同类函数必须进这张表（表外的新函数
@@ -703,6 +703,29 @@ TY_ANCHORS = [
      'static int tab[__LINE__];\n'
      'int main(void){ return (__LINE__ > 50) + (who()[0] == 119) * 2 + (sizeof(__func__) == 5) * 4\n'
      '  + (int)(sizeof(tab) / sizeof(tab[0])) * 0; }\n'),
+    # M2-3b C1（说明符按构造给类型）：只认得名字的类型 va_list 是不透明类型，变参函数照常可用；
+    # 别名说明符的类型串从登记的布局类型打印——函数指针别名、指向数组的指针别名、多声明符别名。
+    ("只有名字的类型 va_list 与别名说明符（C1）",
+     '#include <stdarg.h>\n'
+     'static int sum(int n, ...){ va_list ap; int i, s = 0; va_start(ap, n);\n'
+     '  for(i = 0; i < n; i++) s += va_arg(ap, int); va_end(ap); return s; }\n'
+     'typedef int (*FP)(int);\n'
+     'typedef int (*PA)[3];\n'
+     'static int inc(int x){ return x + 1; }\n'
+     'int main(void){ int t[2][3] = {{1, 2, 3}, {4, 5, 6}}; PA p = t; FP f = inc;\n'
+     '  return sum(3, 100, 20, f(2)) + p[1][2] - 6 + ((int)sizeof(*p) == 3 * (int)sizeof(int)) - 1; }\n'),
+    # M2-3b C1：说明符里的多维抽象数组类型名——维度按书写顺序落进类型（外维在前）：
+    # sizeof(int[2][3])、(int[2][3]){…}、(int[][2]){…}、抽象形参 int f(int x[2][3])、typeof(int[2][3])。
+    # 期望值与字长无关（sizeof 只做相等比较）。
+    ("多维抽象数组类型名（C1）",
+     'static int f(int x[2][3]){ return x[1][2]; }\n'
+     'int main(void){ int m[2][3] = {{1, 2, 3}, {4, 5, 6}}; int r = 0;\n'
+     '  r += (sizeof(int[2][3]) == 6 * sizeof(int)) + (sizeof(int[2][3][4]) == 24 * sizeof(int));\n'
+     '  { int *e = (int[2][3]){{9, 8, 7}, {6, 5, 4}}; r += e[3] * e[5]; }\n'
+     '  { int *q = (int[][2]){{1, 2}, {3, 4}, {5, 6}}; r += q[2] + q[5]; }\n'
+     '  r += f(m);\n'
+     '  { typeof(int[2][3]) t; t[0][1] = 7; t[1][0] = 8; r += t[0][1] + t[1][0]; }\n'
+     '  return r; }\n'),
 ]
 
 

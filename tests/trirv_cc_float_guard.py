@@ -527,9 +527,10 @@ def main():
         check("D1 载体正例在变异体上照常通过 %d/%d" % (okc, len(POS_CARRIER)), okc == len(POS_CARRIER))
 
     # D2 拆掉 parse_type 的 _Complex 后缀豁免：`double _Complex` / `float _Complex` 拼写的正例必红
+    # （M2-3b C1 起说明符按构造给类型：这一支是 `if(accept("_Complex")) t=complex_type(); else t=type_basic(…)`）
     m2 = build_mutant(d, "nocx", [
-        (r'if\(accept\("_Complex"\)\) snprintf\(base,sizeof\(base\),"struct __trv_complex"\);(\s+)else snprintf\(base,sizeof\(base\),"%s",kw\);',
-         r'if(0) snprintf(base,sizeof(base),"struct __trv_complex");\1else snprintf(base,sizeof(base),"%s",kw);'),
+        (r'if\(accept\("_Complex"\)\) t=complex_type\(\);(\s+)else t=type_basic\(CX\.types,!strcmp\(kw,"double"\)\?TY_DOUBLE:TY_FLOAT\);',
+         r'if(0) t=complex_type();\1else t=type_basic(CX.types,!strcmp(kw,"double")?TY_DOUBLE:TY_FLOAT);'),
     ])
     if m2:
         red = [tag for i, (tag, src, want) in enumerate(POS_CX) if run_pos(m2, d, src, want, i) is not None]
@@ -549,8 +550,10 @@ def main():
         lines = f.read().split("\n")
     sites = [i for i, l in enumerate(lines) if "float_guard(" in l]
     unmarked = [i + 1 for i in sites if not any(MARK in lines[j] for j in range(max(0, i - 12), i + 1))]
+    # 放行分支（M2-3b C1 起按构造给类型）：独立的 double / float 那一支，与 long double 那一支
     allow = [i for i, l in enumerate(lines)
-             if 'snprintf(base,sizeof(base),"%s",kw)' in l or 'snprintf(base,sizeof(base),"long double")' in l]
+             if 'else t=type_basic(CX.types,!strcmp(kw,"double")?TY_DOUBLE:TY_FLOAT);' in l
+             or 'else t=type_basic(CX.types,TY_LDOUBLE);' in l]
     allow_unmarked = [i + 1 for i in allow if not any(MARK in lines[j] for j in range(max(0, i - 4), i + 2))]
     # 语义层三个调用点：float_conv（转换）/ float_on（算术、比较、真值…）/ fsem_call（经函数指针的浮点实参）
     check("D4 拦截点标记齐全：float_guard 出现 %d 处（定义 1 + 字面量 2 + 语义调用 3），逐处带 %s" % (len(sites), MARK),

@@ -33,7 +33,9 @@ typedef enum {
     TY_BITINT, TY_COMPLEX, TY_BITFIELD,
     TY_TINT, TY_TINT2, TY_TBOOL,
     /* M1 ②（ADR-44 Step 1）：C++ 语义容量。接在末尾，既有种类的数值不变。 */
-    TY_LVAL_REF, TY_RVAL_REF, TY_MEMPTR, TY_ERROR
+    TY_LVAL_REF, TY_RVAL_REF, TY_MEMPTR, TY_ERROR,
+    /* M2-3b C1：按名引用的不透明类型（va_list、auto 标记、未知类型名）。同样接在末尾。 */
+    TY_OPAQUE
 } TypeKind;
 
 enum {
@@ -85,6 +87,12 @@ Type *type_struct(TypeCtx *ctx, const char *tag, int is_union,
 Type *type_bitfield(TypeCtx *ctx, Type *base, int bit_pos, int bit_size);
 Type *type_bitint(TypeCtx *ctx, int width, int is_signed);
 Type *type_complex(TypeCtx *ctx, Type *base);
+/* ---- M2-3b C1：按名引用的不透明类型 ----
+ * 只知道名字的类型：关键字类型 va_list、C23 auto 的推断标记、被说明符回落支接受的未知类型名。
+ * 布局按一个字（与指针同宽）；同名驻留为同一个类型；type_to_string 打印名字本身。
+ * type_from_string 不产生它（认不出名字照旧返回 NULL）。 */
+Type *type_opaque(TypeCtx *ctx, const char *name);
+const char *type_opaque_name(Type *t);           /* 不是不透明类型 → NULL */
 Type *type_struct_incomplete(TypeCtx *ctx, const char *tag, int is_union);
 int type_struct_complete(TypeCtx *ctx, Type *t, TypeField *fields, int nfields);
 TypeStruct *type_struct_info(Type *t);

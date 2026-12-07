@@ -1771,10 +1771,12 @@ typedef struct { Node *fn; int idx; int ndims; int elem;
 /* typedef 名 -> 原类型字符串。C 子集：typedef 只做纯别名（无指针/数组组合声明）。
  * adt（M2-3a B1）：别名登记的函数类型（typedef int F(int);）——此时 real 只能给布局（返回类型的串），
  * 语义类型必须是 TY_FUNC，`F *p` 才知道 p 指向的是函数。其余别名为 NULL（用到时经桥接按 real 取）。 */
-typedef struct { char*name; char*real; Type *adt; } Typedef;
+/* ladt（M2-3b C1）：别名的布局类型——real 由它打印（函数指针别名记 "int*"、函数类型别名记返回类型），
+ * 别名说明符的类型串从它来，不再拼串。 */
+typedef struct { char*name; char*real; Type *adt; Type *ladt; } Typedef;
 /* 块作用域 typedef（C11 6.7.8；2026-12-05）：此前块内 typedef 直接报 parse_primary: bad——
  * 只有文件作用域别名。按块深度栈式登记，出块弹出；查找先于文件作用域表（可遮蔽）。 */
-typedef struct { char*name; char*real; int depth; Type *adt; } LTypedef;
+typedef struct { char*name; char*real; int depth; Type *adt; Type *ladt; } LTypedef;
 /* 解析期类型可见性表（2026-12-05，C11 _Generic / typeof 的正确性前提）：
  * 局部变量与形参的类型要到 gen 期 collect_decls 才进 LOC 表——解析期 expr_type_adt
  * 对它们查不到类型而回落成 int，`_Generic(c, char: 1, int: 2)` 会静默选错支。
@@ -2121,6 +2123,13 @@ static Type *typedef_find_adt(const char*name){
     for(i=0;i<SYM.NTDEF;i++) if(!strcmp(SYM.TYPEDEFS[i].name,name)) return SYM.TYPEDEFS[i].adt;
     return NULL;
 }
+/* 别名登记的布局类型（M2-3b C1）；查找顺序同上。 */
+static Type *typedef_find_ladt(const char*name){
+    int i;
+    for(i=SYM.NLTDEF-1;i>=0;i--) if(!strcmp(SYM.LTDEFS[i].name,name)) return SYM.LTDEFS[i].ladt;
+    for(i=0;i<SYM.NTDEF;i++) if(!strcmp(SYM.TYPEDEFS[i].name,name)) return SYM.TYPEDEFS[i].ladt;
+    return NULL;
+}
 static void struct_def_semi(const char*name,int semi);   /* 匿名 struct（typedef 用，semi=0） */
 static void skip_attr(void){
     /* C23 标准属性 [[…]]（2026-12-05）：语法上接受并跳过——这些属性只影响诊断/优化提示
@@ -2184,7 +2193,7 @@ static int alignas_arg(void);                        /* C11 _Alignas 实参（�
 static void alignas_trailing(void);
 static int ty_natural(const char *ty);               /* 类型自然对齐（定义在 struct_type_cb 之后） */
 static int align_effective(const char *name,int align,int natural,int line);
-static const char*bitint_spec(int uns);          /* C23 _BitInt(N) 说明符（定义在 parse_type 之后） */
+static int bitint_spec(int uns);              /* C23 _BitInt(N) 说明符：返回宽度（定义在 parse_type 之后） */
 static void ptype_push(const char *name, const char *ty){
     if(SYM.NPTYPE>=SYM.CAPPTYPE){ SYM.CAPPTYPE=SYM.CAPPTYPE?SYM.CAPPTYPE*2:64; SYM.PTYPES=realloc(SYM.PTYPES,(size_t)SYM.CAPPTYPE*sizeof(PTypeEnt)); }
     SYM.PTYPES[SYM.NPTYPE].name=name; SYM.PTYPES[SYM.NPTYPE].ty=ty; SYM.PTYPES[SYM.NPTYPE].depth=SYM.PTYPE_DEPTH; SYM.NPTYPE++;
@@ -2271,14 +2280,15 @@ static int tag_ref(const char*name,int kind,int line){
 static void tag_pop(int depth){
     while(SYM.NTAG>0&&SYM.TAGS[SYM.NTAG-1].depth>=depth) SYM.NTAG--;
 }
-static void ltypedef_add(const char*name,const char*real,Type *adt){
+static void ltypedef_add(const char*name,const char*real,Type *adt,Type *ladt){
     if(SYM.NLTDEF>=SYM.CAPLTDEF){
         SYM.CAPLTDEF=SYM.CAPLTDEF?SYM.CAPLTDEF*2:64;
         SYM.LTDEFS=realloc(SYM.LTDEFS,(size_t)SYM.CAPLTDEF*sizeof(LTypedef));
     }
     SYM.LTDEFS[SYM.NLTDEF].name=strdup(name); SYM.LTDEFS[SYM.NLTDEF].real=strdup(real);
     SYM.LTDEFS[SYM.NLTDEF].depth=SYM.PTYPE_DEPTH;
-    SYM.LTDEFS[SYM.NLTDEF].adt=adt; SYM.NLTDEF++;   /* 函数类型别名的 Type*（M2-3a B1）；其余 NULL */
+    SYM.LTDEFS[SYM.NLTDEF].adt=adt;                 /* 函数类型别名的 Type*（M2-3a B1）；其余 NULL */
+    SYM.LTDEFS[SYM.NLTDEF].ladt=ladt; SYM.NLTDEF++;   /* 布局类型（M2-3b C1）：别名说明符从它打印 */
 }
 static void ltypedef_pop(int depth){
     while(SYM.NLTDEF>0&&SYM.LTDEFS[SYM.NLTDEF-1].depth>=depth) SYM.NLTDEF--;
@@ -2319,15 +2329,64 @@ static void enum_body(void){
 static char* parse_type(void);            /* 函数体内 typeof 分支递归用到 */
 static void decl_array_quals(void);       /* 抽象数组维度里的 static / 限定词（定义见声明符文法一节） */
 
-/* 说明符解析本体。padt 非空时带出说明符的语义类型（M2-3a B1）：只有「别名 '*'*」这一种说明符
- * 直接给得出（别名登记的 Type* 逐层包指针），其余形态留空、由 parse_type_ty 按类型串取。
+/* 类型串的唯一打印出口（M2-3b C1）：类型串从 Type* 打印，只给代码生成与 TRVO 用。 */
+static char *ty_print(Type *t){ return t?type_to_string(t):NULL; }
+static Type *struct_type_cb(const char *agg);
+/* 说明符收尾：带出语义类型与布局类型，类型串由布局类型打印；没有布局类型时按语义类型打印，
+ * 两个都没有只得空串（分配失败）。 */
+static char *spec_out(Type **padt, Type **pldt, Type *t, Type *lt, int nst, int *pnstars){
+    if(pnstars) *pnstars=nst;
+    if(padt) *padt=t;
+    if(pldt) *pldt=lt;
+    if(!lt) lt=t;
+    return lt?ty_print(lt):strdup("");
+}
+/* 多声明符的后续声明符从「吸收星号之前的说明符串」起步：趁还没吃星号先记一份。 */
+static void spec_pbase(Type *lt, char *pbase){
+    char *bs=ty_print(lt);
+    snprintf(pbase,256,"%s",bs?bs:"");
+    free(bs);
+}
+/* 说明符按名取聚合体类型（"struct X" / "union X"）。struct_type_cb 认不出（标签还没定义）就给不完整的那份，
+ * 与此前按类型串取类型的口径相同。成员里还有认不出的类型时它第一次交不出（空），但类型已进缓存，再取一次
+ * 拿得到不完整的那份：语义类型沿用第一次的结果，布局类型取缓存里的——类型串照样打印得出来。 */
+static void agg_spec_type(const char *name, int isu, Type **ps, Type **pl){
+    Type *t=struct_type_cb(name);
+    *ps=t; *pl=t?t:struct_type_cb(name);
+    if(!*ps&&!*pl) *ps=*pl=type_struct_incomplete(CX.types,name+(isu?6:7),isu);
+}
+/* 给类型套一维数组，新维度垫在元素一侧：按书写顺序逐维调用，得到「外维在前」的层次——先 2 后 3，
+ * 结果是 2 个「3 个 int」（int[2][3]），空维度 [] 记长度 -1。说明符的抽象数组（sizeof(int[2][3])、
+ * (int[][2]){…}）按这个顺序调用。声明符文法的折叠从最里层的后缀写起，同一个函数在那里得到既有的
+ * 布局口径（int (*d)[2][3] → int[3][2]*）；语义类型照 C 的意思另叠一份。t 为空一路返回空。 */
+static Type *arr_dim_inner(Type *t, long long len){
+    Type *inner;
+    if(!t) return NULL;
+    if(type_kind(t)==TY_ARRAY&&!type_is_vla(t)){
+        inner=arr_dim_inner(type_base(t),len);
+        return inner==type_base(t)?t:type_array(CX.types,inner,type_array_len(t),0);
+    }
+    return type_array(CX.types,t,len,0);
+}
+/* _Complex 的载体类型：re / im 两个 TF45 字的结构体 __trv_complex（main 里的 complex_struct_init 登记）。 */
+static Type *complex_type(void){
+    Type *t=struct_type_cb("struct __trv_complex");
+    return t?t:type_struct_incomplete(CX.types,"__trv_complex",0);
+}
+/* 说明符解析本体（M2-3b C1：按构造给类型）。padt 带出说明符的语义类型 S，pldt 带出布局类型 L，返回的类型串
+ * 由 L 打印——说明符自己不再拼串。S 与 L 只在别名说明符上不同：别名登记时函数指针记 "int*"、函数类型别名记
+ * 返回类型，别名说明符取登记的那份布局类型。只有名字的类型——关键字类型 va_list、C23 auto 的推断标记、被回落支
+ * 接受的未知类型名——是不透明类型（type_opaque），名字就是类型串。
  * pbase 非空时（256 字节缓冲）带出吸收星号之前的说明符串——多声明符（int *a, b;）的后续声明符
  * 从它起步；别名自带的星号留在里面（typedef char *strp; strp a, b; 的 b 也是 strp）。
  * 按调用传参而不是记在全局：说明符里可以嵌着成员解析（struct X { T a; } x;），内层 parse_type
  * 会把全局量覆盖成成员的类型。 */
-static char* parse_type_adt(Type **padt, int *pnstars, char *pbase){
+static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase){
+    Type *t=NULL, *lt=NULL;            /* 语义类型 / 布局类型 */
+    int nst=0;                         /* 类型名之后吸收的星号个数 */
     skip_attr();
     if(padt) *padt=NULL;
+    if(pldt) *pldt=NULL;
     if(pnstars) *pnstars=0;
     SYM.LAST_TYPE_STATIC=0;
     SYM.LAST_TYPE_VOLATILE=0;
@@ -2352,7 +2411,10 @@ static char* parse_type_adt(Type **padt, int *pnstars, char *pbase){
             /* C23 10.37.1：`auto` 是存储类说明符**也是**类型说明符。
              *   auto int x;   —— 旧存储类用法（后面还有类型说明符）：继续读类型。
              *   auto x = 1;   —— 类型推断：返回标记串 "auto"，由声明处用初始化式推导。 */
-            if(!(atk(TK_KW)||(atk(TK_ID)&&typedef_find(cur()->s)))) return strdup("auto");
+            if(!(atk(TK_KW)||(atk(TK_ID)&&typedef_find(cur()->s)))){
+                t=lt=type_opaque(CX.types,"auto");
+                return spec_out(padt,pldt,t,lt,0,pnstars);
+            }
             continue;
         }
         break;
@@ -2362,139 +2424,123 @@ static char* parse_type_adt(Type **padt, int *pnstars, char *pbase){
     while(accept("extern")){ }              /* 存储类说明符：纯引用语义（2026-11-22 A3）——
                                                不分配存储，绑定到定义单元的符号 */
     /* C11 typeof / C23 typeof_unqual（2026-12-05）：由已解析表达式的类型或类型名
-     * 得到声明类型。表达式形态经 expr_type_adt → type_to_string；类型形态直接取
-     * parse_type 的串。typeof_unqual = 去顶层限定（本实现 const 丢弃、仅 volatile
-     * 记入 quals——去 volatile 即去限定）。两形态以"先试类型、失败回退表达式"区分。 */
+     * 得到声明类型。类型形态直接取说明符的类型；表达式形态取 expr_type_adt。
+     * typeof_unqual = 去顶层限定（本实现 const 丢弃、仅 volatile 记入 quals——去 volatile 即去限定）。
+     * 两形态以"先试类型、失败回退表达式"区分。表达式的类型是函数指针时，类型串照旧是 "?*"——
+     * type_to_string 对函数类型打 "?"，这串按一个指针字用，语义类型是带签名的那份。 */
     if(at("typeof")||at("typeof_unqual")||at("__typeof")||at("__typeof__")){
         int unqual=!strcmp(cur()->s,"typeof_unqual");
         int ln=cur()->line;
         take();
         expect("(");
-        char*ty=NULL;
         int save=LEX.IPOS;
         if(atk(TK_KW)||atk(TK_ID)){
-            /* 类型形态：先吃 ")" 确认是类型，再回溯重新取串 */
+            /* 类型形态：先吃 ")" 确认是类型，再回溯重新取 */
             int save2=LEX.IPOS; int is_ty=1;
             if(atk(TK_KW)||typedef_find(cur()->s)){ (void)parse_type(); if(!at(")")) is_ty=0; }
             else is_ty=0;
             LEX.IPOS=save2;
-            if(is_ty){ ty=parse_type(); }
+            if(is_ty){ char *ts=parse_type_adt(&t,&lt,NULL,NULL); free(ts); }   /* 说明符出错时 ts 是空串、类型为空 */
         }
-        if(!ty){
+        if(!t&&!lt){
             LEX.IPOS=save;
             Node*e=parse_expr();
-            /* _Alignas 的对齐不在本编译器的类型串里：typeof(_Alignas 对象) 若静默取
+            /* _Alignas 的对齐不在本编译器的类型里：typeof(_Alignas 对象) 若静默取
                基础类型，_Alignof(typeof(x)) / 按它声明的对象都会丢对齐——诚实拒绝。 */
             if(e && e->k==N_VAR && !typeof_align_ok(e->s)){
                 cx_errorf("L%d: error: typeof applied to an object declared _Alignas"
                         " ('%s') is not yet supported (alignment is not carried in the type)\n",
                         ln,e->s?e->s:"?");
             }
-            Type*t=expr_type_adt(e);
+            t=expr_type_adt(e);
             if(!t){ cx_errorf("L%d: typeof: cannot determine expression type\n",ln); t=type_basic(CX.types,TY_INT); }
             if(unqual) t=type_basic(CX.types,type_kind(t));   /* 去限定：回到基本形态（保留 kind）*/
-            ty=type_to_string(t);
-            if(!ty){ cx_errorf("L%d: typeof: unsupported expression type\n",ln); ty=strdup("int"); }
+            if(!t){ cx_errorf("L%d: typeof: unsupported expression type\n",ln); t=type_basic(CX.types,TY_INT); }
+            lt=t;
         }
         expect(")");
         SYM.LAST_TYPE_VOLATILE=0;                  /* typeof 取源类型的限定；本实现不追踪 const */
-        if(!ty) ty=strdup("int");
-        {   /* 类型串按实际长度分配。此前 malloc(len+256)：类型串平均十几字节，自编译里
-             * 上万次 parse_type/声明符各白占 ~250 tryte（合计 ~3.5M，guest 堆上限 67M）。 */
-            char rbuf[512]; int len;
-            snprintf(rbuf,sizeof(rbuf),"%s",ty); len=(int)strlen(rbuf);
-            if(pbase) snprintf(pbase,256,"%s",rbuf);
-            while(at("*")){ take(); if(pnstars) (*pnstars)++;
-                if(len<(int)sizeof(rbuf)-2){ rbuf[len++]='*'; rbuf[len]=0; } }
-            while(accept_qual()){ }           /* 指针说明符后的限定符 */
-            alignas_trailing();
-            skip_attr();
-            return strdup(rbuf);
-        }
+        if(pbase) spec_pbase(lt,pbase);
+        while(at("*")){ take(); nst++; if(t) t=type_ptr(CX.types,t,0); if(lt) lt=type_ptr(CX.types,lt,0); }
+        while(accept_qual()){ }           /* 指针说明符后的限定符 */
+        alignas_trailing();
+        skip_attr();
+        return spec_out(padt,pldt,t,lt,nst,pnstars);
     }
     /* typedef 别名（0.1.16 勘误：必须放在 const/extern 之后——
      * `extern PTok *P_toks;` 曾因 extern 先行而退化成裸 "PTok*"，
-     * 结构体数组下标按 9 缩放 → 词法器 token 表全错）。 */
-    if(atk(TK_ID)){
-        const char*real=typedef_find(cur()->s);
-        if(real){
-            Type *tadt=typedef_find_adt(cur()->s);
-            take();
-            {   char tbuf[512]; snprintf(tbuf,sizeof(tbuf),"%s",real);
-                int len=(int)strlen(tbuf);                    /* 按实际长度分配（见 typeof 分支注） */
-                if(pbase) snprintf(pbase,256,"%s",tbuf);
-                while(at("*")){ take(); if(pnstars) (*pnstars)++;
-                    if(len<(int)sizeof(tbuf)-2){ tbuf[len++]='*'; tbuf[len]=0; }
-                    if(tadt) tadt=type_ptr(CX.types,tadt,0); }   /* 函数类型别名后的 '*'：语义层同步包指针 */
-                while(accept_qual()){ }       /* 指针说明符后的限定词 */
-                alignas_trailing();
-                if(padt) *padt=tadt;
-                return strdup(tbuf); }
-        }
+     * 结构体数组下标按 9 缩放 → 词法器 token 表全错）。类型串从别名登记的布局类型打印。 */
+    if(atk(TK_ID)&&typedef_find(cur()->s)){
+        t=typedef_find_adt(cur()->s); lt=typedef_find_ladt(cur()->s);
+        take();
+        if(!lt) lt=t;
+        if(pbase) spec_pbase(lt,pbase);
+        while(at("*")){ take(); nst++; if(t) t=type_ptr(CX.types,t,0); if(lt) lt=type_ptr(CX.types,lt,0); }
+        while(accept_qual()){ }       /* 指针说明符后的限定词 */
+        alignas_trailing();
+        return spec_out(padt,pldt,t,lt,nst,pnstars);
     }
-    char base[128];
     /* char 的符号性：RISC-V psABI 规定 char 默认无符号（GCC DEFAULT_SIGNED_CHAR=0），
      * 与 TriRV 的 tryte 值域 0..242 天然吻合。故 char/unsigned char 走 LBU 零扩展，
      * 只有显式 signed char 走 LB 符号扩展取 -121..121。 */
     /* 整型变体是**不同的类型**（2026-12-05，C11 _Generic / C23 typeof 的正确性前提）：
      * 此前 long/short 一律归一成 "int"、unsigned long 归一成 "unsigned"，
      * `_Generic(1L, int: 1)` 会静默命中 int 支。本 ABI 各整型同宽（9 tryte）——
-     * 区别只在类型标识（与 ILP32 下 int≡long 同宽同理）。串名与 Type ADT 的
-     * basic_name/type_from_string 规范名逐字一致（short/unsigned short/long/
-     * unsigned long/long long/unsigned long long），两层往返无损。
-     * 无符号性判定见 type_is_uint_t()——新增串已登记，勿再按 "unsigned" 全等判。 */
+     * 区别只在类型标识（与 ILP32 下 int≡long 同宽同理）。类型串就是 Type ADT 的
+     * basic_name（short / unsigned short / long / unsigned long / long long / unsigned long long）。
+     * 无符号性判定见 type_is_uint_t()——按种类判，勿按 "unsigned" 全等判。 */
     if(accept("unsigned")){
         while(accept_qual()){ }              /* unsigned const char 顺序 */
-        if(accept("char")) snprintf(base,sizeof(base),"uchar");
-        else if(accept("_BitInt")) snprintf(base,sizeof(base),"%s",bitint_spec(1));
-        else if(accept("short")){ accept("int"); snprintf(base,sizeof(base),"unsigned short"); }
+        if(accept("char")) t=type_basic(CX.types,TY_UCHAR);
+        else if(accept("_BitInt")) t=type_bitint(CX.types,bitint_spec(1),0);
+        else if(accept("short")){ accept("int"); t=type_basic(CX.types,TY_USHORT); }
         else { int nl=0; while(accept("long")) nl++; accept("int");
-               snprintf(base,sizeof(base),nl==0?"unsigned":nl==1?"unsigned long":"unsigned long long"); }
+               t=type_basic(CX.types,nl==0?TY_UINT:nl==1?TY_ULONG:TY_ULLONG); }
     } else if(accept("signed")){
         while(accept_qual()){ }
-        if(accept("char")) snprintf(base,sizeof(base),"schar");
-        else if(accept("_BitInt")) snprintf(base,sizeof(base),"%s",bitint_spec(0));
-        else if(accept("short")){ accept("int"); snprintf(base,sizeof(base),"short"); }
+        if(accept("char")) t=type_basic(CX.types,TY_SCHAR);
+        else if(accept("_BitInt")) t=type_bitint(CX.types,bitint_spec(0),1);
+        else if(accept("short")){ accept("int"); t=type_basic(CX.types,TY_SHORT); }
         else { int nl=0; while(accept("long")) nl++; accept("int");
-               snprintf(base,sizeof(base),nl==0?"int":nl==1?"long":"long long"); }
+               t=type_basic(CX.types,nl==0?TY_INT:nl==1?TY_LONG:TY_LLONG); }
     } else if(accept("short")){
         accept("int");
-        snprintf(base,sizeof(base),"short");
+        t=type_basic(CX.types,TY_SHORT);
     } else if(accept("long")){
         if(at("double")){
             take();
             /* P5 豁免：long double _Complex 与 _Complex long double 是同一类型（本目标浮点同宽）。
              * 此前这个拼写落到下面的 else、把 `_Complex` 留在原地，报的是 expect ';' got …。 */
-            if(accept("_Complex")) snprintf(base,sizeof(base),"struct __trv_complex");
+            if(accept("_Complex")) t=complex_type();
             /* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
             /* TRV-TEMP-FLOAT-GUARD: 放行——long double 是与 double 同宽的载体类型（9 tryte；声明、原型、
              * 指针、同类型搬运）；算术、比较、整浮转换在语义层拦（fsem）。此前这一支是解析期硬拒。 */
-            else snprintf(base,sizeof(base),"long double");
+            else t=type_basic(CX.types,TY_LDOUBLE);
             LEX.FLOAT_SEEN=1;
         }
         else { int nl=0; while(accept("long")) nl++; accept("int");
-               snprintf(base,sizeof(base),nl==0?"long":"long long"); }
+               t=type_basic(CX.types,nl==0?TY_LONG:TY_LLONG); }
     } else if(accept("_BitInt")){
         /* C23 _BitInt(N)：位精度整数（2026-12-05）。对象里存 n 位二补码原始位型，
            读写经 load_mem/store_mem 做回绕/符号还原（见 bitint_of）。 */
-        snprintf(base,sizeof(base),"%s",bitint_spec(0));
+        t=type_bitint(CX.types,bitint_spec(0),1);
     } else if(accept("__tint2")){
         /* __tint2（2026-11-23 C2 方案 A）：4-tryte/20-trit 档——存取即窄化
            （SW4 mod 3^20 截断 / LW4 sx20 符号扩展），寄存器内 int 语义 */
-        snprintf(base,sizeof(base),"__tint2");
+        t=type_basic(CX.types,TY_TINT2);
     } else if(accept("__tint")){
         /* __tint（批B）：Kleene 逻辑词（9 tryte，与 int 同宽）——& | ~ ==
            != 真值判断直发，^/序比较/算术/混 int 门控拒绝 */
-        snprintf(base,sizeof(base),"__tint");
+        t=type_basic(CX.types,TY_TINT);
     } else if(accept("__tbool")){
         /* __tbool（批B）：1-tryte Kleene 布尔（值域 0/1/2，与 __tint 同编码）——
            有符号 LB 容器（与 tri-tcc VT_DEFSIGN 口径一致，精确往返） */
-        snprintf(base,sizeof(base),"__tbool");
+        t=type_basic(CX.types,TY_TBOOL);
     } else if(accept("_Complex")){
         /* P5：_Complex [float|double] → 两个 TF45 字的结构体 ABI
          * （re/im 各 9 tryte，总 18）。float/double 在本目标同宽。 */
         accept("long"); accept("double"); accept("float");
-        snprintf(base,sizeof(base),"struct __trv_complex");
+        t=complex_type();
         LEX.FLOAT_SEEN=1;                 /* 同是浮点类型名：分量豁免（is_cx_part）是它唯一的保护，须被走查覆盖 */
     } else if(at("double")||at("float")){
         /* 放行——独立的 double / float 是 9-tryte 载体类型（变量、形参、返回类型、指针、强转、成员、
@@ -2502,21 +2548,21 @@ static char* parse_type_adt(Type **padt, int *pnstars, char *pbase){
          * 拦（fsem）。此前这一支是解析期硬拒（同日步骤 3 初版）。 */
         /* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
         const char*kw=cur()->s; take();
-        if(accept("_Complex")) snprintf(base,sizeof(base),"struct __trv_complex");
-        else snprintf(base,sizeof(base),"%s",kw);
+        if(accept("_Complex")) t=complex_type();
+        else t=type_basic(CX.types,!strcmp(kw,"double")?TY_DOUBLE:TY_FLOAT);
         LEX.FLOAT_SEEN=1;
     } else if(accept("bool")||accept("_Bool")){
         /* _Bool / bool（C99/C23）：1-tryte 对象（与 tri-tcc 同 ABI：sizeof 1、数组步长 1），
            存取即归一——赋值/初始化/传参/返回/转换一律落 0/1（见 store_mem 的 _Bool 分支、
-           N_RETURN、N_CAST）。规范串与 Type ADT 的 basic_name 一致。 */
+           N_RETURN、N_CAST）。类型串与 Type ADT 的 basic_name 一致。 */
         while(accept_qual()){ }
-        snprintf(base,sizeof(base),"_Bool");
+        t=type_basic(CX.types,TY_BOOL);
     } else if(accept("int")){
         while(accept_qual()){ }
-        snprintf(base,sizeof(base),"int");
+        t=type_basic(CX.types,TY_INT);
     }
-    else if(accept("char")) snprintf(base,sizeof(base),"char");
-    else if(accept("void")) snprintf(base,sizeof(base),"void");
+    else if(accept("char")) t=type_basic(CX.types,TY_CHAR);
+    else if(accept("void")) t=type_basic(CX.types,TY_VOID);
     else if(accept("enum")){
         /* enum 解析：可选名 + { 成员 }；类型=int。成员注册到 ENUMC 表，后续表达式查找
          * 为编译期常量。标签进标签命名空间（与 struct/union 同名即冲突）。 */
@@ -2526,7 +2572,7 @@ static char* parse_type_adt(Type **padt, int *pnstars, char *pbase){
             tag_declare(en,2,eln,at("{")?1:0);
         }
         if(at("{")) enum_body();
-        snprintf(base,sizeof(base),"int");       /* enum 类型 = int */
+        t=type_basic(CX.types,TY_INT);      /* enum 类型 = int */
         SYM.LAST_TYPE_TAGGED=1;
     }
     else if(at("struct")||at("union")){
@@ -2537,33 +2583,35 @@ static char* parse_type_adt(Type **padt, int *pnstars, char *pbase){
         SYM.LAST_TYPE_TAGGED=1;
         take();
         skip_attr();                     /* struct __attribute__((…)) T：合法位置 */
+        char aname[128];
         if(at("{")){
             /* 匿名 struct 定义（typedef struct {...} NAME; 用）：
             生成内部名并解析成员体 */
             char anm[32]; snprintf(anm,sizeof(anm),"__anon%d",LEX.ANON_SEQ++);
             { int sv=SYM.LAST_TYPE_VOLATILE; SYM.DEF_IS_UNION=isu; struct_def_semi(anm,0); SYM.DEF_IS_UNION=0; SYM.LAST_TYPE_VOLATILE=sv; }
-            snprintf(base,sizeof(base),"%s %s",isu?"union":"struct",anm);
+            snprintf(aname,sizeof(aname),"%s %s",isu?"union":"struct",anm);
             SYM.LAST_TYPE_TAGGED=1;           /* 成员解析会复位标志：定义体之后再置位 */
         } else {
             /* 带标签的 struct T / union T。独立的 `struct T;` 是声明（当前作用域没有则新建）；
-             * 其余是类型引用（绑定可见的同名标签，不新建）。类型串用 uname（块作用域唯一）。
+             * 其余是类型引用（绑定可见的同名标签，不新建）。类型名用 uname（块作用域唯一）。
              * 定义体由 struct_def_semi 登记（它自己再调 tag_declare(defining=1)）。 */
             char*nm=take_name(cur()->line);
             int ti=-1;
             skip_attr();                 /* struct T __attribute__((…)) {…} */
             if(nm&&*nm&&!at("{")) ti=at(";")?tag_declare(nm,isu?1:0,sln,0):tag_ref(nm,isu?1:0,sln);
             if(at("{")){ int sv=SYM.LAST_TYPE_VOLATILE; SYM.DEF_IS_UNION=isu; struct_def_semi(nm,0); SYM.DEF_IS_UNION=0; SYM.LAST_TYPE_VOLATILE=sv; }   /* typedef struct T {…} T; */
-            if(ti<0&&nm&&*nm) ti=tag_same_scope(nm);      /* 刚定义的标签：类型串用它在当前作用域的 uname */
-            if(ti>=0) snprintf(base,sizeof(base),"%s %s",isu?"union":"struct",tag_uname(ti));
-            else snprintf(base,sizeof(base),"%s %s",isu?"union":"struct",nm?nm:"?");
+            if(ti<0&&nm&&*nm) ti=tag_same_scope(nm);      /* 刚定义的标签：类型名用它在当前作用域的 uname */
+            if(ti>=0) snprintf(aname,sizeof(aname),"%s %s",isu?"union":"struct",tag_uname(ti));
+            else snprintf(aname,sizeof(aname),"%s %s",isu?"union":"struct",nm?nm:"?");
             SYM.LAST_TYPE_TAGGED=1;           /* 成员解析会复位标志：定义体之后再置位 */
         }
+        agg_spec_type(aname,isu,&t,&lt);
     }
-    else if(accept("va_list")) snprintf(base,sizeof(base),"va_list");
-    else { snprintf(base,sizeof(base),"%s",take()->s); }
-    int len=strlen(base); char tbuf[256]; strcpy(tbuf,base); char*ty=tbuf;   /* 栈上拼装，返回时按实际长度分配 */
-    if(pbase) snprintf(pbase,256,"%s",ty);
-    while(at("*")){ take(); ty[len++]='*'; ty[len]=0; if(pnstars) (*pnstars)++; }
+    else if(accept("va_list")) t=lt=type_opaque(CX.types,"va_list");
+    else { t=lt=type_opaque(CX.types,take()->s); }     /* 只认得名字：不透明类型，名字就是类型串 */
+    if(!lt) lt=t;
+    if(pbase) spec_pbase(lt,pbase);
+    while(at("*")){ take(); nst++; if(t) t=type_ptr(CX.types,t,0); if(lt) lt=type_ptr(CX.types,lt,0); }
     while(accept_qual()){ }              /* int * restrict p：指针说明符后的限定符 */
     alignas_trailing();                  /* int _Alignas(16) x; 类型之后的说明符 */
     /* 抽象数组类型 T[N]（2026-12-05）：紧跟类型的 "[" 只可能是类型名的一部分
@@ -2572,17 +2620,18 @@ static char* parse_type_adt(Type **padt, int *pnstars, char *pbase){
     while(at("[")&&!SYM.PT_NO_ARRAY){
         take();
         decl_array_quals();                /* [static N] / [const N]（抽象形参 int[static 3]） */
-        char cnt[32]="";                      /* 空维度 [] = 不完整数组类型（int[]） */
-        if(!at("]")) array_dim_text(cnt,sizeof(cnt));
+        char cnt[32]=""; long long alen=-1;   /* 空维度 [] = 不完整数组类型（int[]） */
+        if(!at("]")){ array_dim_text(cnt,sizeof(cnt)); alen=atoi(cnt); }
         expect("]");
-        int cl=(int)strlen(cnt);
-        if(len+cl+2>=252){ fprintf(stderr,"L%d: type name too long\n",cur()->line); exit(1); }
-        ty[len++]='['; memcpy(ty+len,cnt,(size_t)cl); len+=cl; ty[len++]=']'; ty[len]=0;
+        if(lt) lt=arr_dim_inner(lt,alen);     /* 书写顺序 = 外维在前：int[2][3] 就是 2 个 int[3] */
+        if(t) t=arr_dim_inner(t,alen);
     }
     skip_attr();
-    return strdup(ty);      /* 返回后类型串只读：四处原地写都在本函数内（2026-12-05 审计） */
+    {   char *s=spec_out(padt,pldt,t,lt,nst,pnstars);
+        if(s&&(int)strlen(s)>=252){ fprintf(stderr,"L%d: type name too long\n",cur()->line); exit(1); }
+        return s; }
 }
-static char* parse_type(void){ return parse_type_adt(NULL,NULL,NULL); }
+static char* parse_type(void){ return parse_type_adt(NULL,NULL,NULL,NULL); }
 
 static Node* parse_unary(void);   /* forward：cast 在 parse_primary 里递归用 */
 static char *parse_type_name(Type **fnptr);   /* 类型名 = 说明符 + 抽象声明符；类型名是函数指针时经 fnptr 带出带签名的类型 */
@@ -3050,14 +3099,6 @@ static int is_char_ty(const char *ty);
 static int parse_decl_simple_adt(Type *base, char **out_ty, char **out_name,
                                  int *out_empty, Type **out_adt);
 
-/* parse_type 的带类型视图出口（M2-3a B1）：同一份说明符，除类型串外一并给出 Type*。桥接调用点只有
- * 本函数一处（原 parse_decl 里那处并入这里）：说明符是「别名 '*'*」时直接取别名登记的类型（函数类型
- * 别名即 TY_FUNC），其余按类型串取。取不到（NULL）不算错——调用方按布局串回落。 */
-static char *parse_type_ty(Type **padt, int *pnstars, char *pbase){
-    char *s=parse_type_adt(padt,pnstars,pbase);
-    if(!*padt&&s&&*s) *padt=type_from_string(CX.types,s,struct_type_cb);
-    return s;
-}
 /* 类型里带不带函数签名：函数类型本身，或指针 / 数组往里能遇到函数类型。
  * 只在这种类型上才用登记的语义类型替换按串重建的那份——其余类型沿用原路，产物不变。 */
 static int type_has_fn(Type *t){
@@ -3086,7 +3127,8 @@ static Type *type_peel_ptr(Type *t, int n){
  *   int (*d)[2]        → [名字 d, 指针, 数组 2]  → int[2] → 指向它的指针
  *   int (*tab[2])(int) → [名字, 数组 2, 函数(int), 指针] → 函数 → 指针 → 数组
  * 旧路径在四处把函数指针抹成 "int*"、签名解析后丢弃——根因是声明符靠字面匹配 ( * 名 )。 */
-typedef struct { char *lty; Type *type; Type *fty; const char *name; int had_empty;
+/* ltype（M2-3b C1）：布局类型——lty 由它打印；type 是语义类型（函数指针带签名）。 */
+typedef struct { char *lty; Type *type; Type *ltype; Type *fty; const char *name; int had_empty;
                  int fn_lp, fn_lp_end, end;    /* 声明的是函数时：它自己的形参表 ( … ) 与整个声明符在记号流里的位置 */
                } DclInfo;
 enum { DOP_NAME, DOP_PTR, DOP_ARR, DOP_FUNC };
@@ -3098,7 +3140,7 @@ typedef struct { DOp *v; int n, cap; } DOpList;
 
 static int decl_declarator(DOpList *L, int abstract);
 static int decl_suffixes(DOpList *L);
-static int decl_parse_dcl(Type *base, const char *base_lty, int abstract, int ret_spelling, DclInfo *out);
+static int decl_parse_dcl(Type *base, Type *base_ladt, int abstract, int ret_spelling, DclInfo *out);
 
 static void dop_add(DOpList *L, DOp op){
     if(L->n>=L->cap){
@@ -3148,16 +3190,15 @@ static int decl_param_list(DOp *f){
     if(accept(")")) return 1;                        /* ()：不带形参信息 */
     if(at("void")&&LEX.TOKS[LEX.IPOS+1].s&&!strcmp(LEX.TOKS[LEX.IPOS+1].s,")")){ take(); take(); return 1; }
     for(;;){
-        Type *padt=NULL;
-        char *pty;
+        Type *padt=NULL, *pldt=NULL;
         char dims[8][32];
         int empty[8], ndim=0;
         if(accept("...")){ f->variadic=1; break; }
-        SYM.PT_NO_ARRAY=1; pty=parse_type_ty(&padt,NULL,NULL); SYM.PT_NO_ARRAY=0;
+        SYM.PT_NO_ARRAY=1; { char *ps=parse_type_adt(&padt,&pldt,NULL,NULL); free(ps); } SYM.PT_NO_ARRAY=0;
         while(accept_qual()){ }
         if(at_complex_declarator()){
             DclInfo di;
-            if(!decl_parse_dcl(padt,pty,1,0,&di)) return 0;
+            if(!decl_parse_dcl(padt,pldt,1,0,&di)) return 0;
             padt=di.type;
         } else if(atk(TK_ID)) take();                 /* 形参名 */
         while(at("[")){
@@ -3256,69 +3297,62 @@ static const char *fnret_lty_of(Type *fn){
     for(i=0;i<SYM.NFNRET_ADT;i++) if(SYM.FNRET_ADT[i].fn==fn) return SYM.FNRET_ADT[i].ret_lty;
     return NULL;
 }
-static int decl_fold(DOpList *L, Type *base, const char *base_lty, int ret_spelling, DclInfo *out){
-    /* 从最后一个算子往前把类型叠到说明符上，同时拼布局类型串。折叠途中「当前类型是函数」的那一层
-     * 没有对象布局：再被指针包住就是函数指针，到头都没被包住则声明的是函数本身。
+static int decl_fold(DOpList *L, Type *base, Type *base_ladt, int ret_spelling, DclInfo *out){
+    /* 从最后一个算子往前把类型叠到说明符上，语义类型与布局类型各叠一份，布局类型打印成布局类型串。
+     * 折叠途中「当前类型是函数」的那一层没有对象布局：再被指针包住就是函数指针，到头都没被包住则声明
+     * 的是函数本身。
      * 函数指针的布局串有两种既有口径：多数位置打印成 "int*"；形参表打印成「返回类型的串 + "*"」
      * （void (*fn)(void) 的形参是 "void*"）。ret_spelling 选后一种——目标文件（TRVO）的 PARAM 记录
      * 带这个串，口径变了产物就不再逐字节相同。 */
-    char lty[256], rtlty[256];
-    Type *t=base;
+    Type *t=base, *lt=base_ladt, *rlt=NULL;   /* t：语义类型；lt：布局类型；rlt：函数后缀出现时的返回类型 */
     /* 说明符本身是函数类型别名（typedef int F(int);）时，再套数组或函数后缀都不是合法类型 */
     int fnbase=(base&&type_kind(base)==TY_FUNC)?1:0;
     int isfunc=0, ok=1, i;
     /* 语义类型允许缺位：说明符的 Type* 构造不出来（t 进来就是空）时构造函数一路返回空，
-     * 布局串照常拼出，调用方回落到按布局串取类型。缺位不是错误——不报错、不丢声明。 */
-    snprintf(lty,sizeof lty,"%s",base_lty?base_lty:"int");
+     * 布局类型照常叠。缺位不是错误——不报错、不丢声明。 */
+    if(!lt) lt=base;
     for(i=L->n-1;ok&&i>=0;i--){
         DOp *op=&L->v[i];
         if(op->kind==DOP_NAME){ out->name=op->name; continue; }
         if(op->kind==DOP_PTR){
             if(isfunc){
-                if(ret_spelling){ char rb[256]; memcpy(rb,rtlty,sizeof rb); snprintf(lty,sizeof lty,"%s*",rb); }
-                else snprintf(lty,sizeof lty,"int*");
+                lt=type_ptr(CX.types,(ret_spelling&&rlt)?rlt:type_basic(CX.types,TY_INT),0);
                 isfunc=0;
             }
-            else {
-                size_t bl=strlen(lty);
-                if(bl+2>sizeof lty){ ok=0; break; }
-                lty[bl]='*'; lty[bl+1]=0;
-            }
+            else lt=type_ptr(CX.types,lt,0);
             t=type_ptr(CX.types,t,0);
         } else if(op->kind==DOP_ARR){
             if(isfunc||fnbase){ cx_errorf("L%d: error: an array of functions is not a valid type\n",cur()->line); ok=0; break; }
             if(op->len<0) out->had_empty=1;
-            {
-                size_t bl=strlen(lty), dl=strlen(op->dim);
-                if(bl+dl+3>sizeof lty){ ok=0; break; }
-                lty[bl++]='['; memcpy(lty+bl,op->dim,dl+1); bl+=dl; lty[bl++]=']'; lty[bl]=0;
-            }
+            lt=arr_dim_inner(lt,op->len);
             t=type_array(CX.types,t,op->len,0);
         } else {
             if(isfunc||fnbase){ cx_errorf("L%d: error: a function returning a function is not a valid type\n",cur()->line); ok=0; break; }
-            memcpy(rtlty,lty,sizeof lty); isfunc=1;
+            rlt=lt; isfunc=1;
             if(t) t=type_func(CX.types,t,op->params,op->nparams,op->variadic);
             free(op->params); op->params=NULL;
-            if(t) fnret_lty_add(t,rtlty);      /* 函数类型 → 返回类型串：调用点取被调返回类型用 */
+            if(t){ char *rs=ty_print(rlt); fnret_lty_add(t,rs); free(rs); }   /* 函数类型 → 返回类型串：调用点取被调返回类型用 */
             /* 折叠从最外层往里走：后写的是最里层的函数后缀——声明的是函数时，那就是它自己的形参表 */
             out->fn_lp=op->lp; out->fn_lp_end=op->lp_end;
         }
     }
     if(ok){
-        if(isfunc) memcpy(lty,rtlty,sizeof lty);           /* 声明的是函数：布局串 = 返回类型的串 */
+        if(isfunc) lt=rlt;                          /* 声明的是函数：布局类型 = 返回类型 */
         if(t&&(isfunc||type_kind(t)==TY_FUNC)) out->fty=t;
-        out->type=t; out->lty=strdup(lty);
+        out->type=t; out->ltype=lt;
+        out->lty=ty_print(lt);
+        if(!out->lty) out->lty=strdup("int");
     }
     return ok;
 }
 
-/* 解析一个声明符。base / base_lty = 说明符的语义类型与布局串（首声明符的 '*' 已被 parse_type 并入）。
+/* 解析一个声明符。base / base_ladt = 说明符的语义类型与布局类型（首声明符的 '*' 已被 parse_type 并入）。
  * 成功返回 1；失败返回 0——此时已报错、记号停在出错处，由调用方决定怎样跳过这条声明。 */
-static int decl_parse_dcl(Type *base, const char *base_lty, int abstract, int ret_spelling, DclInfo *out){
+static int decl_parse_dcl(Type *base, Type *base_ladt, int abstract, int ret_spelling, DclInfo *out){
     DOpList L={0};
     int ok;
     memset(out,0,sizeof *out);
-    ok=decl_declarator(&L,abstract)&&decl_fold(&L,base,base_lty,ret_spelling,out);
+    ok=decl_declarator(&L,abstract)&&decl_fold(&L,base,base_ladt,ret_spelling,out);
     out->end=LEX.IPOS;
     dop_free(&L);
     return ok;
@@ -3329,12 +3363,12 @@ static int decl_parse_dcl(Type *base, const char *base_lty, int abstract, int re
  * （函数指针 "int*"）；其余形态 parse_type 自己已覆盖（int *、int[3]）。此前 sizeof(int (*)(int))
  * 与 (int (*)(int))p 这类写法在说明符之后遇到 '(' 即报错。 */
 static char *parse_type_name(Type **fnptr){
-    Type *tnadt=NULL, *dt=NULL;
-    char *s=parse_type_ty(&tnadt,NULL,NULL);
+    Type *tnadt=NULL, *tnldt=NULL, *dt=NULL;
+    char *s=parse_type_adt(&tnadt,&tnldt,NULL,NULL);
     DclInfo tndi;
     dt=tnadt;                                 /* 说明符自己就是函数指针别名（(F)p）时 */
     if(at("(")&&LEX.TOKS[LEX.IPOS+1].s&&!strcmp(LEX.TOKS[LEX.IPOS+1].s,"*")){
-        if(!decl_parse_dcl(tnadt,s,1,0,&tndi)) return s;      /* 已报错：记号停在出错处 */
+        if(!decl_parse_dcl(tnadt,tnldt,1,0,&tndi)) return s;   /* 已报错：记号停在出错处 */
         if(!tndi.fty) s=tndi.lty;
         dt=tndi.type;
     }
@@ -3860,23 +3894,23 @@ static Node* parse_decl(void){
          * typedef int (*F)(int);、函数类型 typedef int F(int);（别名登记 TY_FUNC）、数组别名
          * typedef int A[3];、多声明符 typedef int *P, (*FP)(void);。别名进 LTDEFS。
          * 出错返回毒化节点：错误已报，记号停在出错处，由语句层同步。 */
-        Type *tadt=NULL;
+        Type *tadt=NULL, *tldt=NULL;      /* 说明符的语义类型 / 布局类型 */
         int td_nstars=0;
         char *real;
         take();
         char ltbase[256];                 /* 吸收星号之前的说明符串：其余声明符的基类型 */
-        real=parse_type_ty(&tadt,&td_nstars,ltbase);
+        real=parse_type_adt(&tadt,&tldt,&td_nstars,ltbase);
         Type *ltbase_adt=type_peel_ptr(tadt,td_nstars);
+        Type *ltbase_ldt=type_peel_ptr(tldt,td_nstars);
         int ltb_first=1;
         for(;;){
             DclInfo ltdi;
-            Type *db=ltb_first?tadt:ltbase_adt;
-            const char *dbl=ltb_first?real:ltbase;
-            if(!decl_parse_dcl(db,dbl,0,0,&ltdi)) return nnew(N_ERR);
-            if(!strcmp(dbl,"auto")){
+            Type *db=ltb_first?tadt:ltbase_adt, *db_l=ltb_first?tldt:ltbase_ldt;
+            if(!decl_parse_dcl(db,db_l,0,0,&ltdi)) return nnew(N_ERR);
+            if(!strcmp(ltb_first?real:ltbase,"auto")){
                 cx_errorf("L%d: error: 'auto' cannot be used in a typedef\n",cur()->line);
             }
-            ltypedef_add(ltdi.name,canon_type(ltdi.lty),ltdi.fty?ltdi.fty:ltdi.type);
+            ltypedef_add(ltdi.name,ltdi.lty,ltdi.fty?ltdi.fty:ltdi.type,ltdi.ltype);
             if(!accept(",")){
                 if(!SYM.DECL_KEEP_SEMI) expect(";");
                 return nnew(N_BLOCK);
@@ -3885,9 +3919,10 @@ static Node* parse_decl(void){
         }
     }
     Type *ty_adt=NULL;                    /* 说明符的语义类型（M2-3a B1） */
+    Type *ty_ldt=NULL;                    /* 说明符的布局类型（M2-3b C1）：声明符文法打印类型串用 */
     int ty_nstars=0;                      /* 类型名之后吸收的星号个数（首声明符的 '*' 已并入 ty） */
     char base[256];
-    char*ty=parse_type_ty(&ty_adt,&ty_nstars,base);
+    char*ty=parse_type_adt(&ty_adt,&ty_ldt,&ty_nstars,base);
     if(!*ty){ while(!at(";")&&!atk(TK_EOF)) LEX.IPOS++; return nnew(N_BLOCK); }   /* S4：类型串为空 = 此处已报错 */
     if(at(";")&&SYM.LAST_TYPE_TAGGED&&strchr(ty,'*')==NULL&&strchr(ty,'[')==NULL){
         /* 块内纯类型声明（无声明符）：struct S; / struct S { … }; / union U { … }; /
@@ -3907,6 +3942,7 @@ static Node* parse_decl(void){
      * （typedef char *strp; strp a, b; 的 b 也是 strp——此前被剥成 char）。
      * base_adt0 = 对应的语义类型（M2-3a B1）。 */
     Type *base_adt0=type_peel_ptr(ty_adt,ty_nstars);
+    Type *base_ldt0=type_peel_ptr(ty_ldt,ty_nstars);   /* 对应的布局类型 */
     Node*n=nnew(N_DECL);
     n->dx->is_static=is_static;
     n->dx->dnames=malloc(sizeof(char*)*64);
@@ -3944,10 +3980,10 @@ static Node* parse_decl(void){
         int via_gram=0;
         if(at_complex_declarator()||(base_adt&&type_kind(base_adt)==TY_FUNC&&!fn_alias_direct())){
             DclInfo di;
-            Type *gb=base_adt;
+            Type *gb=base_adt, *gl=n->dx->ndecls==0?ty_ldt:base_ldt0;
             int gk;
-            for(gk=0;gk<nst&&gb;gk++) gb=type_ptr(CX.types,gb,0);
-            if(!decl_parse_dcl(gb,dty,0,0,&di)) return nnew(N_ERR);
+            for(gk=0;gk<nst;gk++){ if(gb) gb=type_ptr(CX.types,gb,0); if(gl) gl=type_ptr(CX.types,gl,0); }
+            if(!decl_parse_dcl(gb,gl,0,0,&di)) return nnew(N_ERR);
             if(di.fty){
                 cx_errorf("L%d: error: '%s' is declared as a function type; declare a pointer (*name) or use a typedef\n",
                           cur()->line,di.name?di.name:"?");
@@ -4020,11 +4056,12 @@ static Node* parse_decl(void){
                         aln,name?name:"?",type_kind(it)==TY_ARRAY?"array":"function");
             }
             { Type*ut=type_kind(it)<TY_PTR?type_basic(CX.types,type_kind(it)):it;   /* 基本类型去顶层限定 */
-              char*ds=type_to_string(ut);
+              char*ds=ty_print(ut);
               if(!ds){
-                  cx_errorf("L%d: error: unsupported deduced type for 'auto' '%s'\n",aln,name?name:"?"); ds=(char*)"int";
+                  cx_errorf("L%d: error: unsupported deduced type for 'auto' '%s'\n",aln,name?name:"?"); dty=strdup("int");
               }
-              dty=strdup(ds); }
+              else { dty=strdup(ds); free(ds); }
+              dadt=ut; }                        /* auto 的语义类型 = 推导出的类型 */
             if(auto_first&&strcmp(auto_first,dty)){
                 cx_errorf("L%d: error: 'auto' deduced as '%s' in one declarator and as '%s' in another\n",
                         aln,auto_first,dty);
@@ -4752,10 +4789,10 @@ static int align_effective(const char*name,int align,int natural,int line){
     return natural;
 }
 
-/* C23 _BitInt(N) 说明符（2026-12-05）：解析 "(常量表达式)" 并做约束检查。
+/* C23 _BitInt(N) 说明符（2026-12-05）：解析 "(常量表达式)" 并做约束检查，返回宽度 N。
  * 宽度上限 64——与 tri-tcc 第二列同口径（>64 的 _BitInt/_BinBig 出主线，ADR-43）。
- * 返回规范类型串 "_BitInt(N)" / "unsigned _BitInt(N)"（静态缓冲，调用方立即拷走）。 */
-static const char*bitint_spec(int uns){
+ * 类型由 type_bitint 按宽度构造，类型串（"_BitInt(N)" / "unsigned _BitInt(N)"）由它打印。 */
+static int bitint_spec(int uns){
     int ln=cur()->line;
     expect("(");
     Node*e=parse_expr(); tri_wide v=0;
@@ -4775,9 +4812,7 @@ static const char*bitint_spec(int uns){
                 " the maximum width is 64 (trirv_cc; _BitInt(N>64) is out of mainline per ADR-43)\n",
                 ln,(long long)v); v=64;
     }
-    static char bt[48];
-    snprintf(bt,sizeof(bt),"%s_BitInt(%lld)",uns?"unsigned ":"",(long long)v);
-    return bt;
+    return (int)v;
 }
 /* C11 _Alignof(T) / alignof(T)（2026-12-05）：类型名 → 对齐（tryte）。
  * 规则 = Type ADT 的 align（与 layout_struct / ty_bytes 同源）：
@@ -4967,10 +5002,10 @@ static void struct_def_semi(const char*name,int semi){
     int pos=0, maxaln=9;                                /* 成员对齐最大值（__tint2=4 档时 4） */
     while(!at("}")){
         int mln=cur()->line, m0=LEX.IPOS;   /* S4：整轮没吃记号（文件尾/失步）即停 */
-        Type *mty_adt=NULL;              /* 成员说明符的语义类型（M2-3a B1） */
+        Type *mty_adt=NULL, *mty_ldt=NULL;   /* 成员说明符的语义类型 / 布局类型（M2-3a B1 / M2-3b C1） */
         int mty_nstars=0;                /* 类型名之后吸收的星号个数（首声明符的 '*' 已并入 mty） */
         char mbase[256];
-        char*mty=parse_type_ty(&mty_adt,&mty_nstars,mbase);
+        char*mty=parse_type_adt(&mty_adt,&mty_ldt,&mty_nstars,mbase);
         int malign=SYM.LAST_TYPE_ALIGN;                     /* 成员上的 _Alignas（C11 6.7.5） */
         SYM.MEMB_VOLATILE=SYM.LAST_TYPE_VOLATILE;
         /* 匿名 struct/union 成员（C11 6.7.2.1；2026-12-05）：`union { int b; int c; };`
@@ -5027,6 +5062,7 @@ static void struct_def_semi(const char*name,int semi){
          * 基础类型的星号已由 parse_type 吃掉，此处只补本声明符自带的。 */
         int mfirst=1;
         Type *mbase_adt=type_peel_ptr(mty_adt,mty_nstars);   /* 其余声明符的基类型（语义） */
+        Type *mbase_ldt=type_peel_ptr(mty_ldt,mty_nstars);   /* 对应的布局类型 */
         for(;;){
             char *mty2, *mn;
             Type *gadt=NULL;              /* 声明符文法给出的语义类型（函数指针带签名）；简单声明符为 NULL */
@@ -5036,7 +5072,7 @@ static void struct_def_semi(const char*name,int semi){
                    语义类型带函数签名。此前这里字面匹配 ( * 名 )、跳过参数表、成员记 int* 型且 adt 为空——
                    musl FILE 的 `size_t (*read)(…)` 与 C++ 前端降级出的虚表槽位都走这里。 */
                 DclInfo di;
-                if(!decl_parse_dcl(dbase,mfirst?mty:mbase,0,0,&di)){
+                if(!decl_parse_dcl(dbase,mfirst?mty_ldt:mbase_ldt,0,0,&di)){
                     while(!at(";")&&!at("}")&&!atk(TK_EOF)) take();
                     break;
                 }
@@ -5927,33 +5963,35 @@ static void parse_program(void){
              * typedef int F(int);（别名登记 TY_FUNC）、数组别名 typedef int A[3];、指针别名、
              * 多声明符 typedef int *P, A[2], (*FP)(void);。布局类型串与旧口径相同（函数指针 "int*"），
              * 语义类型带签名——此前形如 ( * 名 ) 的只记 "int*"、签名解析完就丢。 */
-            Type *tdadt=NULL;
+            Type *tdadt=NULL, *tdldt=NULL;   /* 说明符的语义类型 / 布局类型 */
             int td_nstars=0;
             char tdbase[256];             /* 吸收星号之前的说明符串：其余声明符的基类型 */
-            char *tdreal=parse_type_ty(&tdadt,&td_nstars,tdbase);
+            char *tdreal=parse_type_adt(&tdadt,&tdldt,&td_nstars,tdbase);
             Type *tdbase_adt=type_peel_ptr(tdadt,td_nstars);
+            Type *tdbase_ldt=type_peel_ptr(tdldt,td_nstars);
             int tdfirst=1;
             for(;;){
                 DclInfo tddi;
-                Type *db=tdfirst?tdadt:tdbase_adt;
-                const char *dbl=tdfirst?tdreal:tdbase;
+                Type *db=tdfirst?tdadt:tdbase_adt, *db_l=tdfirst?tdldt:tdbase_ldt;
                 /* 出错即离开：错误已报，记号停在出错处，交给 parse_program 循环头同步到声明边界 */
-                if(!decl_parse_dcl(db,dbl,0,0,&tddi)) break;
-                if(!strcmp(dbl,"auto")){
+                if(!decl_parse_dcl(db,db_l,0,0,&tddi)) break;
+                if(!strcmp(tdfirst?tdreal:tdbase,"auto")){
                     cx_errorf("L%d: error: 'auto' cannot be used in a typedef\n",cur()->line);
                 }
                 if(!accept(",")){
                     expect(";");
                     GROW(SYM.TYPEDEFS,SYM.CAPTDEF,SYM.NTDEF,Typedef);
                     SYM.TYPEDEFS[SYM.NTDEF].name=strdup((char*)tddi.name);
-                    SYM.TYPEDEFS[SYM.NTDEF].real=canon_type(tddi.lty);
-                    SYM.TYPEDEFS[SYM.NTDEF].adt=tddi.fty?tddi.fty:tddi.type; SYM.NTDEF++;
+                    SYM.TYPEDEFS[SYM.NTDEF].real=tddi.lty;
+                    SYM.TYPEDEFS[SYM.NTDEF].adt=tddi.fty?tddi.fty:tddi.type;
+                    SYM.TYPEDEFS[SYM.NTDEF].ladt=tddi.ltype; SYM.NTDEF++;
                     break;
                 }
                 GROW(SYM.TYPEDEFS,SYM.CAPTDEF,SYM.NTDEF,Typedef);
                 SYM.TYPEDEFS[SYM.NTDEF].name=strdup((char*)tddi.name);
-                SYM.TYPEDEFS[SYM.NTDEF].real=canon_type(tddi.lty);
-                SYM.TYPEDEFS[SYM.NTDEF].adt=tddi.fty?tddi.fty:tddi.type; SYM.NTDEF++;
+                SYM.TYPEDEFS[SYM.NTDEF].real=tddi.lty;
+                SYM.TYPEDEFS[SYM.NTDEF].adt=tddi.fty?tddi.fty:tddi.type;
+                SYM.TYPEDEFS[SYM.NTDEF].ladt=tddi.ltype; SYM.NTDEF++;
                 tdfirst=0;
             }
             if(getenv("TRV_TOP")) fprintf(stderr,"[alias] real='%s' nm='%s'\n",tdreal,cur()->s);
@@ -5987,9 +6025,10 @@ static void parse_program(void){
             }
         }
         Type *ret_adt=NULL;                    /* 说明符的语义类型（M2-3a B1） */
+        Type *ret_ldt=NULL;                    /* 说明符的布局类型（M2-3b C1） */
         int ret_nstars=0;                      /* 类型名之后吸收的星号个数（首声明符的 '*' 已并入 ret） */
         char ret_spec_base[256];              /* 吸收星号之前的说明符串：其余声明符的基类型 */
-        char*ret=parse_type_ty(&ret_adt,&ret_nstars,ret_spec_base);
+        char*ret=parse_type_adt(&ret_adt,&ret_ldt,&ret_nstars,ret_spec_base);
         Type *ret_spec_adt=ret_adt;            /* 说明符的语义类型留一份：括号声明符会把 ret / ret_adt 换成
                                                  首声明符的类型 */
         int fn_static=SYM.LAST_TYPE_STATIC;     /* 函数定义带 static：TRVO 导出时不进全局命名空间 */
@@ -6028,7 +6067,7 @@ static void parse_program(void){
             gvia=1;
         } else if(at_complex_declarator()||(ret_adt&&type_kind(ret_adt)==TY_FUNC&&!fn_alias_direct())){
             DclInfo gdi;
-            if(!decl_parse_dcl(ret_adt,ret,0,0,&gdi)) continue;     /* 已报错：循环头同步到声明边界 */
+            if(!decl_parse_dcl(ret_adt,ret_ldt,0,0,&gdi)) continue;   /* 已报错：循环头同步到声明边界 */
             if(gdi.fty){
                 /* 声明的是函数（int (*six(void)) {…} 按 C 是「返回 int* 的函数」——*six(void) 是 int，
                  * 此前一律当成返回 int）。返回类型取折叠后的串；形参表交回下面的常规路径登记：
@@ -6066,6 +6105,7 @@ static void parse_program(void){
             /* 括号声明符（M2-3a B1）：首声明符若已由文法解析完，语义类型在 gobj_adt；',' 之后再遇括号声明符
              * （int a, (*fp)(void);）同样走文法。gadt_cur / gty_gram 在循环里从 ',' 分支传到下一轮。 */
             Type *gbase_adt=type_peel_ptr(ret_spec_adt,ret_nstars);   /* 其余声明符的基类型（语义） */
+            Type *gbase_ldt=type_peel_ptr(ret_ldt,ret_nstars);       /* 对应的布局类型 */
             Type *gadt_cur=gvia?gobj_adt:NULL;
             char *gty_gram=NULL;
             int gstars=ret_nstars;               /* 当前声明符在类型名之后吸收的星号数 */
@@ -6100,7 +6140,7 @@ static void parse_program(void){
                 if(!accept(",")) break;
                 if(at_complex_declarator()||(gbase_adt&&type_kind(gbase_adt)==TY_FUNC&&!fn_alias_direct())){
                     DclInfo gdi2;
-                    if(!decl_parse_dcl(gbase_adt,gbase,0,0,&gdi2)) break;      /* 已报错：停在原地，由 expect(";") 收尾 */
+                    if(!decl_parse_dcl(gbase_adt,gbase_ldt,0,0,&gdi2)) break;  /* 已报错：停在原地，由 expect(";") 收尾 */
                     if(gdi2.fty){
                         cx_errorf("L%d: error: function '%s' has no parameter list written after its name\n",
                                   cur()->line,gdi2.name?gdi2.name:"?");
@@ -6184,8 +6224,8 @@ static void parse_program(void){
                     if(at("void") && LEX.TOKS[LEX.IPOS+1].s && !strcmp(LEX.TOKS[LEX.IPOS+1].s,")")) {
                         take(); break;                     /* (void) 形参表：lookahead 再吃 */ 
                     }
-                    Type *padt=NULL;                 /* 形参说明符的语义类型（M2-3a B1） */
-                    char*pt=parse_type_ty(&padt,NULL,NULL);
+                    Type *padt=NULL, *pldt=NULL;    /* 形参说明符的语义类型 / 布局类型 */
+                    char*pt=parse_type_adt(&padt,&pldt,NULL,NULL);
                     PARAM_VOL=SYM.LAST_TYPE_VOLATILE;
                     int pfnalias=0;                  /* 形参写成函数类型（typedef int F(int); int g(F f)） */
                     Type *psem=NULL;                 /* 形参的语义类型：只有给得出签名时才登记（M2-3a B1） */
@@ -6208,7 +6248,7 @@ static void parse_program(void){
                         char *pn;
                         while(LEX.TOKS[psj].s&&!strcmp(LEX.TOKS[psj].s,"*")) psj++;
                         if(LEX.TOKS[psj].s&&!strcmp(LEX.TOKS[psj].s,")")) pabs=1;
-                        if(!decl_parse_dcl(padt,pt,pabs,1,&pdi)){ decl_skip_param(); continue; }
+                        if(!decl_parse_dcl(padt,pldt,pabs,1,&pdi)){ decl_skip_param(); continue; }
                         if(pdi.fty){
                             cx_errorf("L%d: error: parameter '%s' is declared as a function type\n",
                                       cur()->line,pdi.name?pdi.name:"?");
