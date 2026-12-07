@@ -4758,6 +4758,12 @@ static StructDef* struct_of(Type *t){
     return NULL;
 }
 
+/* C2-d：char 系（plain/unsigned/signed char）判定的语义版——吃 Type* 不吃串，不入闭集 */
+static int is_char_t(Type *t){
+    if(!t) return 0;
+    int k=type_kind(t);
+    return k==TY_CHAR||k==TY_UCHAR||k==TY_SCHAR;
+}
 /* sret 目标判定（C2-a）——三处调用点（sret_slot_walk / eval_r N_CALL / gen_func FUNC_SRET）共用，
  * 失步 = 调用方/被调方帧布局错位（实测栈破坏 exit 135）。语义返回类型优先走 struct_of；
  * 直接调用无 fty 缓存（call_fn_type 对直接调用返回 NULL）、P5 complex 哨兵 StructDef 无 ADT
@@ -9423,7 +9429,7 @@ static void collect_decls(Node*n,int scope){
              * 会原样返回 200 而不是 -43。 */
             v->spilled = v->is_vla || isarr || struct_of(v->adt)!=NULL
                        || is_bitint_ty(v->ty)          /* _BitInt：存取即回绕，必须经类型化存取 */
-                       || !strcmp(v->ty,"va_list") || is_char_ty(v->ty) || is_bool_ty(v->ty)
+                       || !strcmp(v->ty,"va_list") || is_char_t(v->adt) || (v->adt&&type_kind(v->adt)==TY_BOOL)   /* C2-d */
                        || type_is_volatile(v->adt);   /* volatile 对象每次访问都落内存槽 */
         }
         /* 初始化式里可能取址/调用，需要继续扫描（&x 必须把 x 赶到栈上） */
@@ -9580,7 +9586,8 @@ static void gen_func(Node*f){
     CG.FUNC_RET_BYTES = CG.FUNC_SRET ? ty_bytes(f->fx->rettype) : 0;
     CG.FUNC_RET_BITW = 0; CG.FUNC_RET_BITS = 0;
     if(f->fx->rettype) (void)bitint_of(f->fx->rettype,&CG.FUNC_RET_BITW,&CG.FUNC_RET_BITS);
-    CG.FUNC_RET_BOOL = f->fx->rettype&&is_bool_ty(f->fx->rettype);
+    { Type*rat=f->fx->ret_adt;   /* C2-d：本单元定义恒有语义返回类型（导入函数不进 gen_func） */
+      CG.FUNC_RET_BOOL = rat&&type_kind(rat)==TY_BOOL; }
     int abase = CG.FUNC_SRET?1:0;
     pp_set(!anycall&&!f->fx->variadic, f->fx->nparams);   /* 必须在寄存器分配之前定池 */
     for(int i=0;i<f->fx->nparams;i++){
@@ -9592,13 +9599,13 @@ static void gen_func(Node*f){
         /* 形参同理：char 类形参必须在入口按 tryte 归一化，故落栈后用 LB/LBU 读回。
          * struct 形参按值传：入口从 aN（= 源地址）逐字拷进本地副本，之后它就是
          * 一个普通结构体局部变量 —— 修改与调用方完全隔离。 */
-        v->spilled = isarr || is_char_ty(v->ty) || is_bool_ty(v->ty) || is_bitint_ty(v->ty) || struct_of(v->adt)!=NULL
+        v->spilled = isarr || is_char_t(v->adt) || (v->adt&&type_kind(v->adt)==TY_BOOL) || is_bitint_ty(v->ty) || struct_of(v->adt)!=NULL   /* C2-d */
                      || !strcmp(v->ty,"__tint2") || !strcmp(v->ty,"__tbool")
                      || !strcmp(v->ty,"va_list")    /* va_arg 需取 ap 的地址：必须落槽 */
                      || type_is_volatile(v->adt);
         /* 叶子函数没有调用会踩 a0-a7，形参可以直接留在它到达时的寄存器里，
            省掉 `ADDI sN, aM, 0` 这次搬运。池从 a_nparams 起，不会与它们冲突。 */
-        if(!anycall&&!isarr&&!is_char_ty(v->ty)&&!is_bool_ty(v->ty)&&!struct_of(v->adt)&&!type_is_volatile(v->adt)&&i<8-abase){
+        if(!anycall&&!isarr&&!is_char_t(v->adt)&&!(v->adt&&type_kind(v->adt)==TY_BOOL)&&!struct_of(v->adt)&&!type_is_volatile(v->adt)&&i<8-abase){
             v->reg=10+abase+i; reg_take(v->reg);
         }
     }
@@ -9746,7 +9753,7 @@ static void gen_func(Node*f){
              * 后续 LB/LBU 读回时符号性才与 C 一致；__tint2 形参同理——
              * SW4 把入参截/符号化到 20-trit（实参寄存器传的是全宽词，
              * 不截则 callee 读到未窄化值）。 */
-            if(is_char_ty(v->ty) || is_bool_ty(v->ty) || !strcmp(v->ty,"__tint2") || !strcmp(v->ty,"__tbool") || is_bitint_ty(v->ty)){
+            if(is_char_t(v->adt) || (v->adt&&type_kind(v->adt)==TY_BOOL) || !strcmp(v->ty,"__tint2") || !strcmp(v->ty,"__tbool") || is_bitint_ty(v->ty)){
                 int r=tacq(); emitf("ADDI %s, a%d, 0",regname(r),i+abase);
                 store_off(r,8,v->off,v->ty); CG.TDN=0;
             } else { store_off(10+i+abase, 8, v->off, v->ty); }

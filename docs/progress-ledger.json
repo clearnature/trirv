@@ -215,6 +215,18 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 九套件 + diffid + 堆 + L3"
+    },
+    {
+      "batch": "C2-d——判谓词族迁语义 kind（9 处：is_char_t 语义版助手（TY_CHAR/UCHAR/SCHAR）+ TY_BOOL 判定；collect_decls/gfunc_prolog/param 留驻与 FUNC_RET_BOOL）；ty_helper 129→120",
+      "commit": "本笔",
+      "src_sha256_16": "6b0c9e5e5df4878c",
+      "lines": 11456,
+      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 120, "ty_strcmp": 37},
+      "heap_peak_tryte": 29352087,
+      "heap_note": "9 处判谓词（v->adt/ret_adt 按构造恒有；导入函数不进 gen_func 故 FUNC_RET_BOOL 语义化安全）；余 21 处串世界归属 C2-e/f（store_off 家族 4 + enc 1 + 助手内部 8 + 双路 2 + agq 6）；比 C2-c +17,046 tryte",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 九套件 + diffid + 堆 + L3"
     }
   ]
 }
