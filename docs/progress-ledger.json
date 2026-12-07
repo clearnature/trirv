@@ -131,6 +131,18 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "B7 为六步迁移批次，冷缓存全量留给 B7-f 落地；本步快车道 + 四套件（见提交说明）"
+    },
+    {
+      "batch": "B7-b——constexpr 值表（CEX）迁入统一作用域表（SK_CEXPR）；>512 定容上限与 depth=-1 灰技巧退役",
+      "commit": "本笔",
+      "src_sha256_16": "9e52a8ccdf6b501d",
+      "lines": 11462,
+      "ratchet": {"ty_decl": 71, "bridge": 10, "ty_helper": 167, "ty_strcmp": 37},
+      "heap_peak_tryte": 29371554,
+      "heap_note": "CEX[512]×3 字（13,824 tryte）移出 SymState 静态区，条目按需进堆；比 B7-a 降 30,951 tryte",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "B7 为六步迁移批次，冷缓存全量留给 B7-f 落地；本步快车道 + constexpr/127例 + L3"
     }
   ]
 }

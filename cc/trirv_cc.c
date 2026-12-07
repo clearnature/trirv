@@ -1799,7 +1799,6 @@ typedef struct SymEnt {
     const char *uname; int ukind; int udef;     /* TAG 负载：类型串名 / 种类 / 已见定义体 */
     tri_wide val;                               /* CEXPR / ENUMC 负载 */
 } SymEnt;
-typedef struct { const char*name; tri_wide val; int depth; } CExpr;
 /* 标签命名空间（C11 6.7.2.3；2026-12-05）：struct/union/enum 的标签**共用**一个命名空间，
  * 类型的身份 = （作用域, 标签）。此前只有无作用域的 STRUCTS 平表：struct X 与 union X 被
  * 当成两个类型静默接受、同一标签重复定义无诊断、块内同名标签遮蔽外层时按名查布局会拿错
@@ -1907,9 +1906,7 @@ typedef struct SymState {
     int *SCOPE;    /* 作用域栈：每层进层时的 NSE 基线（sym_close 截断用） */
     int NSCOPE;
     int CAPSCOPE;
-    int PTYPE_DEPTH;   /* 迁移期保留：TAGS / LTDEFS / CEX 仍按它登记与弹出 */
-    CExpr CEX[512];
-    int NCEX;
+    int PTYPE_DEPTH;   /* 迁移期保留：TAGS / LTDEFS 仍按它登记与弹出 */
     TagEnt *TAGS;
     int NTAG;
     int CAPTAG;
@@ -2255,14 +2252,15 @@ static const char *ptype_find(const char *name){
 }
 /* C23 constexpr 对象的值表（2026-12-05）：const_eval 的 N_VAR 分支查这里——
    `constexpr int K = 3; constexpr int L = K + 1; static_assert(L == 4);`
-   按块深度栈式登记，与 PTYPES 同步弹出。文件作用域 depth=-1——不能用 0：函数定义处
-   会调用 ptype_pop(0) 清形参表，depth=0 的条目会被一并弹掉。 */
-static void cexpr_add(const char*name, tri_wide val, int depth){
-    if(SYM.NCEX>=512){ fprintf(stderr,"error: too many constexpr objects (>512)\n"); exit(1); }
-    SYM.CEX[SYM.NCEX].name=name; SYM.CEX[SYM.NCEX].val=val; SYM.CEX[SYM.NCEX].depth=depth; SYM.NCEX++;
+   B7-b 迁入统一表（SK_CEXPR）：条目按时间序追加、出块由 sym_close 截断到本层基线。
+   文件作用域条目在其后任何 sym_open/close 循环的基线之内，不被回收——原 depth=-1
+   灰技巧连同 >512 定容上限一并退役（统一表按需扩容）。 */
+static void cexpr_add(const char*name, tri_wide val){
+    SymEnt*e=sym_put(name,SK_CEXPR); e->val=val;
 }
 static int cexpr_find(const char*name, tri_wide*out){
-    for(int i=SYM.NCEX-1;i>=0;i--) if(!strcmp(SYM.CEX[i].name,name)){ *out=SYM.CEX[i].val; return 1; }
+    SymEnt*e=sym_find_top(name,SK_CEXPR);
+    if(e){ *out=e->val; return 1; }
     return 0;
 }
 /* 具名整型常量：constexpr 对象、枚举常量（const_eval / 静态初值折叠共用） */
@@ -2271,10 +2269,6 @@ static int named_const(const char*name, tri_wide*out){
     if(cexpr_find(name,out)) return 1;
     for(int i=0;i<LEX.NUM_ENUMC;i++) if(!strcmp(LEX.ENUMC[i].name,name)){ *out=LEX.ENUMC[i].val; return 1; }
     return 0;
-}
-static void ptype_pop(int depth){
-    /* B7-a：PTYPES 迁入统一表——变量条目出块由 sym_close 截断；这里只剩 CEX 的按深度弹出 */
-    while(SYM.NCEX>0&&SYM.CEX[SYM.NCEX-1].depth>=depth) SYM.NCEX--;
 }
 static const char* tag_kind_str(int k){ return k==1?"union":k==2?"enum":"struct"; }
 static const char* tag_uname(int i){ return (i>=0&&i<SYM.NTAG)?SYM.TAGS[i].uname:"?"; }
@@ -4194,7 +4188,7 @@ static Node* parse_decl(void){
                     cx_errorf("L%d: error: constexpr variable '%s' must be initialized by a"
                             " constant expression\n",cln,name?name:"?");
                 }
-                if(init->k!=N_UN) cexpr_add(name,cv,SYM.PTYPE_DEPTH);   /* 地址常量不进值表 */
+                if(init->k!=N_UN) cexpr_add(name,cv);   /* 地址常量不进值表 */
             } else if(init->k==N_INITLIST){
                 cx_errorf("L%d: error: constexpr variable '%s' of aggregate type is not yet supported\n",
                         cln,name?name:"?");
@@ -4758,7 +4752,7 @@ static Node* parse_block(void){
         n->lx->items[n->lx->nitems++]=parse_stmt_rc();
         if(LEX.FLOAT_SEEN&&CX.err_cnt==e0) fsem_stmt(n->lx->items[n->lx->nitems-1],ln);   /* TRV-TEMP-FLOAT-GUARD：语句解析完即查；出过错的语句已丢弃，不走查 */
     }
-    ptype_pop(ptd); tag_pop(ptd); ltypedef_pop(ptd); sym_close(); SYM.PTYPE_DEPTH=ptd-1;
+    tag_pop(ptd); ltypedef_pop(ptd); sym_close(); SYM.PTYPE_DEPTH=ptd-1;
     expect("}"); return n;
 }
 
@@ -6430,8 +6424,7 @@ static void parse_program(void){
                                 cx_errorf("error: constexpr variable '%s' must be initialized by a"
                                         " constant expression\n",decl->dx->dnames[i]);
                             }
-                            cexpr_add(decl->dx->dnames[i],cv,-1);   /* -1=文件作用域：函数定义处的
-                                                                  ptype_pop(0) 不会弹掉 */
+                            cexpr_add(decl->dx->dnames[i],cv);   /* 文件作用域条目：之后任何 sym_open/close 的基线都含它，不回收 */
                         }
                     }
                     gg->weak = is_weakg(decl->dx->dnames[i]);
