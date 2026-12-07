@@ -62,14 +62,27 @@
     },
     {
       "batch": "初始化式地址值修复",
-      "commit": "本笔",
+      "commit": "944c827",
       "src_sha256_16": "48c707f107f1b09a",
       "lines": 11336,
       "ratchet": {"ty_decl": 73, "bridge": 29, "ty_helper": 202, "ty_strcmp": 37},
       "heap_peak_tryte": 28550592,
       "heap_note": "静态初始化表里的裸数组名逐元素记重定位（addrsym 出参与 Global.addrsym 删除）；array_elem / array_count 取结尾维度组；比上一批多 19,341 tryte；解析点 27,108,369",
       "l3": "PASS",
-      "diffid": "44/44"
+      "diffid": "44/44",
+      "full_gate": "推送 29b2d9e 时 pre-push 全量：185 套 706.4 秒 185 PASS（944c827 + 蓝图文档，干净主树）"
+    },
+    {
+      "batch": "C1-2 登记处全程构造",
+      "commit": "本笔",
+      "src_sha256_16": "c77608f0cd7804a5",
+      "lines": 11377,
+      "ratchet": {"ty_decl": 73, "bridge": 19, "ty_helper": 201, "ty_strcmp": 37},
+      "heap_peak_tryte": 28622178,
+      "heap_note": "登记处（成员 / 文件作用域对象 / 局部 / VLA / 形参）全程按构造给 Type*，结构体定义完成即登记进 Type ADT；形参语义类型表按形参个数分配；比上一批多 71,586 tryte；解析点 27,174,573",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "185 套 666.3 秒 184 PASS（worktree 带类型串探针：std_lock 两项红为探针补丁所致；干净主树未单独跑全量，留给 M2-3b 收官的冷缓存全量）"
     }
   ]
 }

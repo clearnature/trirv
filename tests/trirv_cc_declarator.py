@@ -22,6 +22,11 @@
     数组的数组别名（G x[2]、含空首维）、数组别名再带维度的形参（G x[2]、A[3]、G (*p)[2]）、别名上的抽象维度
     （sizeof(A[3])）、指向多维数组的指针别名（形参、返回、成员、数组）、带数组别名形参的函数指针签名、
     typeof 出来的指向数组的指针、三维、数组别名上的变长数组。
+  - 数组别名带运行期维度当形参（M2-3b C1-2）：typedef int G[2][3]; int f(int n, G m[n]); 的 m 是指向 G 的指针；
+    静态内维（G m[n][2]）、两个运行期维度（G m[n][k]）、指向数组的指针 G (*p)[n]。
+  - 结构体类型登记（C1-2）：typedef 写在结构体定义之前、只经指针形参使用成员；前向声明 + 原型在定义之前；
+    成员是指向后定义的结构体的指针。其中一例是跨单元：库单元只经指针形参使用结构体、导出 .trvo，主单元
+    声明对象并链接。
   - 诊断：把函数本身声明成对象 / 成员必须报错、不留产物。
 
 编译器 = trirv_cc（宿主 gcc 构建），产物交 VM 运行。TRV_CC_BIN 可换成别的编译器二进制（对基线跑红用）。
@@ -356,6 +361,71 @@ CASES = [
      "int main(void){ int n = 3; A v[n]; int k = 0;\n"
      "  for(int i = 0; i < n; i++) for(int j = 0; j < 2; j++) v[i][j] = k++;\n"
      "  return (v[2][1] == 5) + (v[1][0] == 2) * 2 + (v[0][1] == 1) * 4; }"),
+    # ---- 数组别名带运行期维度当形参：m 是指向 G 的指针，别名自带的维度不能丢 ----
+    ("mr_td_vla_param_sum", 7,
+     "typedef int G[2][3];\nstatic G a[2] = {{{1, 2, 3}, {4, 5, 6}}, {{7, 8, 9}, {10, 11, 12}}};\n"
+     "static int sum(int n, G m[n]){ int s = 0; for(int i = 0; i < n; i++) for(int j = 0; j < 2; j++) for(int k = 0; k < 3; k++) s += m[i][j][k];\n"
+     "  return s; }\n"
+     "int main(void){ return (sum(2, a) == 78) + (sum(1, a) == 21) * 2 + (sum(0, a) == 0) * 4; }"),
+    ("mr_td_vla_param_layout", 31,
+     "typedef int G[2][3];\n"
+     "static int eq(int n, G m[n]){ return (m + 1 == &m[1]) + (sizeof(m[0]) == sizeof(G)) * 2 + (sizeof(m[0][0]) == sizeof(int[3])) * 4\n"
+     "  + (sizeof(m[0][0][0]) == sizeof(int)) * 8 + (sizeof(m) == sizeof(G *)) * 16; }\n"
+     "int main(void){ static G a[3]; return eq(3, a); }"),
+    ("mr_td_vla_param_static_inner", 3,
+     "typedef int G[2][3];\nstatic G a[2][2];\n"
+     "static int sum(int n, G m[n][2]){ int s = 0; for(int i = 0; i < n; i++) for(int j = 0; j < 2; j++) for(int r = 0; r < 2; r++) for(int c = 0; c < 3; c++) s += m[i][j][r][c];\n"
+     "  return s; }\n"
+     "static int eq(int n, G m[n][2]){ return (m + 1 == &m[1]) + (sizeof(m[0]) == 2 * sizeof(G)) * 2 + (sizeof(m[0][0]) == sizeof(G)) * 4; }\n"
+     "int main(void){ int k = 1; for(int i = 0; i < 2; i++) for(int j = 0; j < 2; j++) for(int r = 0; r < 2; r++) for(int c = 0; c < 3; c++) a[i][j][r][c] = k++;\n"
+     "  return (sum(2, a) == 300) + (eq(2, a) == 7) * 2; }"),
+    ("mr_td_vla_param_two_runtime", 15,
+     "typedef int G[2][3];\nstatic G a[3][2];\n"
+     "static int sum(int n, int k, G m[n][k]){ int s = 0; for(int i = 0; i < n; i++) for(int j = 0; j < k; j++) for(int r = 0; r < 2; r++) for(int c = 0; c < 3; c++) s += m[i][j][r][c];\n"
+     "  return s; }\n"
+     "static int eq(int n, int k, G m[n][k]){ return (m + 1 == &m[1]) + (sizeof(m[0]) == k * sizeof(G)) * 2 + (sizeof(m[0][0]) == sizeof(G)) * 4; }\n"
+     "int main(void){ int c = 1; for(int i = 0; i < 3; i++) for(int j = 0; j < 2; j++) for(int r = 0; r < 2; r++) for(int q = 0; q < 3; q++) a[i][j][r][q] = c++;\n"
+     "  return (sum(3, 2, a) == 666) + (sum(1, 2, a) == 78) * 2 + (eq(3, 2, a) == 7) * 4 + (eq(1, 1, a) == 7) * 8; }"),
+    ("mr_td_vla_ptr_param", 7,
+     "typedef int G[2][3];\nstatic G a[3], b[2];\n"
+     "static int sum(int n, G (*p)[n]){ int s = 0; for(int i = 0; i < n; i++) for(int j = 0; j < 2; j++) for(int k = 0; k < 3; k++) s += (*p)[i][j][k]; return s; }\n"
+     "int main(void){ int c = 1; for(int i = 0; i < 3; i++) for(int j = 0; j < 2; j++) for(int k = 0; k < 3; k++) a[i][j][k] = c++;\n"
+     "  for(int i = 0; i < 2; i++) for(int j = 0; j < 2; j++) for(int k = 0; k < 3; k++) b[i][j][k] = c++;\n"
+     "  return (sum(3, &a) == 171) + (sum(2, &b) == 294) * 2 + (sizeof(*&a) == 3 * sizeof(G)) * 4; }"),
+    # ---- 结构体类型登记：类型全程按构造传之后，成员表在定义完成时登记，不再靠生成期按类型串补 ----
+    ("ms_typedef_before_def_no_local", 31,
+     "typedef struct Node Node;\nstruct Node { int k; Node *left, *right; };\n"
+     "static int total(Node *e){ return e ? e->k + total(e->left) + total(e->right) : 0; }\n"
+     "int walk(Node **list, int n){ int s = 0; for(int i = 0; i < n; i++) s += list[i]->k; return s; }\n"
+     "int main(void){ static Node t[4]; static Node *ptrs[4]; for(int i = 0; i < 4; i++){ t[i].k = i + 1; ptrs[i] = &t[i]; }\n"
+     "  t[0].left = &t[1]; t[0].right = &t[2]; t[1].left = &t[3];\n"
+     "  return (total(&t[0]) == 10) + (walk(ptrs, 4) == 10) * 2 + (t[0].left->k == 2) * 4 + (sizeof(Node) >= 3 * sizeof(int)) * 8 + (t[3].left == 0) * 16; }"),
+    ("ms_fwd_proto_before_def", 5,
+     "struct Node;\nint depth(struct Node *e);\nstruct Node { int k; struct Node *next; };\n"
+     "int depth(struct Node *e){ return e ? 1 + depth(e->next) : 0; }\n"
+     "int main(void){ static struct Node a, b; a.k = 1; b.k = 2; a.next = &b; return (depth(&a) == 2) + (depth(0) == 0) * 4; }"),
+    ("ms_member_ptr_to_later_struct", 3,
+     "struct B;\nstruct A { int id; struct B *b; };\nstruct B { int x; struct A *back; };\n"
+     "static struct A a; static struct B b;\nint closed(struct A *p){ return p->b->back == p; }\nint val(struct B *q){ return q->x + q->back->id; }\n"
+     "int main(void){ a.id = 4; a.b = &b; b.x = 5; b.back = &a; return closed(&a) + (val(&b) == 9) * 2; }"),
+    # ---- 跨单元：(名字, 期望的进程退出码, 库单元源码, 主单元源码)。库单元只经指针形参使用结构体 ----
+    ("xu_typedef_before_def_ptr_only_unit", 15,
+     """typedef struct Node Node;
+struct Node { int k; Node *next; };
+int td_first(Node *e){ return e->k; }
+int td_second(Node *e){ return e->next->k; }
+int td_depth(Node *e){ return e ? 1 + td_depth(e->next) : 0; }
+int td_sum(Node **list, int n){ int s = 0; for(int i = 0; i < n; i++) s += list[i]->k; return s; }
+""",
+     """struct Node { int k; struct Node *next; };
+extern int td_first(struct Node *e);
+extern int td_second(struct Node *e);
+extern int td_depth(struct Node *e);
+extern int td_sum(struct Node **list, int n);
+int main(void){ static struct Node a, b, c; static struct Node *list[3];
+  a.k = 3; b.k = 9; c.k = 5; a.next = &b; b.next = &c; c.next = 0; list[0] = &a; list[1] = &b; list[2] = &c;
+  return (td_first(&a) == 3) + (td_second(&a) == 9) * 2 + (td_depth(&a) == 3) * 4 + (td_sum(list, 3) == 17) * 8; }
+"""),
     # ---- 诊断 ----
     ("NEG_local_function_type_object", None,
      "int main(void){ typedef int F(int); F f = 0; return 0; }"),
@@ -380,9 +450,10 @@ def vm_exit(trv):
     return int(msg.split("exit=")[-1].split()[0]) & 0xff
 
 
-def host_oracle(cc, src, exe):
-    """宿主编译器编译并运行同一份源码，返回进程退出码（合法 C 的正确值）。"""
-    rc, msg = run([cc, "-std=c23", "-w", "-o", exe, src], 120)
+def host_oracle(cc, *args):
+    """宿主编译器编译并运行同一份源码（跨单元时库单元在前，见调用处），返回进程退出码（合法 C 的正确值）。"""
+    srcs = list(args[:-1]); exe = args[-1]
+    rc, msg = run([cc, "-std=c23", "-w", "-o", exe] + srcs, 120)
     if rc != 0:
         return None, msg.strip()[-160:]
     r = subprocess.run([exe], cwd=ROOT, capture_output=True, text=True, timeout=60)
@@ -409,8 +480,26 @@ def main():
             fp.write(text)
         return p
 
-    npos = nneg = 0
-    for name, want, body in CASES:
+    npos = nneg = nmulti = 0
+    for ent in CASES:
+        name, want, body = ent[0], ent[1], ent[2]
+        if name.startswith("xu_"):
+            # 跨单元：库单元导出 .trvo（它自己没有该结构体类型的对象，成员只经指针形参触达），主单元 -l 它链接
+            nmulti += 1
+            lib = put("dcl_%s_lib.c" % name, body); main_src = put("dcl_%s_main.c" % name, ent[3])
+            trv = main_src[:-2] + ".trv"; trvo = lib[:-2] + ".trvo"
+            for stale in (trv, trvo):
+                if os.path.exists(stale):
+                    os.remove(stale)
+            hval, herr = host_oracle(HOSTCC, lib, main_src, s[:-2] + ".host")
+            check("跨单元 %s：宿主 oracle = %s" % (name, want), hval == want, "宿主 %r %s" % (hval, herr))
+            rc, msg = run([cc, os.path.relpath(lib, ROOT), os.path.relpath(trvo, ROOT)])
+            if rc == 0:
+                rc, msg = run([cc, os.path.relpath(main_src, ROOT), os.path.relpath(trv, ROOT), "-l", os.path.relpath(trvo, ROOT)])
+            got = vm_exit(trv) if rc == 0 and os.path.exists(trv) else None
+            check("跨单元 %s：trirv_cc 导出 .trvo、主单元链接，VM 里得 %s" % (name, want), got == hval,
+                  "rc=%r vm=%r %s" % (rc, got, msg.strip()[-200:]))
+            continue
         s = put("dcl_%s.c" % name, PRELUDE + body + "\n")
         trv = s[:-2] + ".trv"
         if os.path.exists(trv):
@@ -434,8 +523,8 @@ def main():
         check("正例 %s：trirv_cc 编译并在 VM 里得 %s" % (name, want), rc == 0 and got == hval,
               "rc=%r vm=%r %s" % (rc, got, msg.strip()[-200:]))
 
-    print("trirv_cc 声明符文法（运行期对拍宿主）：正例 %d / 负例 %d，共 %d PASS / %d FAIL"
-          % (npos, nneg, ok, bad))
+    print("trirv_cc 声明符文法（运行期对拍宿主）：正例 %d / 负例 %d / 跨单元 %d，共 %d PASS / %d FAIL"
+          % (npos, nneg, nmulti, ok, bad))
     return 0 if bad == 0 else 1
 
 
