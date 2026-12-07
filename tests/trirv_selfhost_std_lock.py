@@ -98,6 +98,10 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
      语义锚（防绕过——靠让编译器拒绝更多程序来降计数不算进步）：TY_ANCHORS 里的程序必须被 trirv_cc 接受，
      且在 VM 上的退出码等于宿主运行结果（期望值每次现跑宿主取，不写死）。M2-3b 收口时四项归零（TRVO 线格式的
      类型串编解码点除外，见 ADR）。
+  L2. 函数行数棘轮（2026-12-07 用户批准）：cc/trirv_cc.c 的常规函数硬上限 500 行（FUNC_LEN_CAP）；存量超线函数
+     登记在 FUNC_LEN_OVER 里，只降不升，且表值必须等于当前实测——涨了即 FAIL，降了就同批下调，降到上限以内
+     就从表里删掉。行数 = 签名首行到行首 '}'，注释行计入。不搞双阈值；M3 拆中端后 eval_r 回到上限以内。
+     能红自证：501 行的新函数、涨 1 行的存量函数、降 1 行的存量函数都必须被报出来；恰 500 行的放行。
 
 范围 = Stage0 种子要编译的全部源码，自动发现（见 compiler_sources）：`cc/` 顶层的
 trirv_*.c/.h + 子系统目录 ctx/ lex/ type/ sema/ hir/ cg/，现为 `cc/trirv_cc.c`（unity 包含
@@ -730,6 +734,67 @@ TY_ANCHORS = [
 
 
 # ---------------------------------------------------------------- 第 1 列
+# ---------------------------------------------------------------- L2. 函数行数棘轮（2026-12-07 用户批准）
+# (函数名, 登记行数)。存量超线函数只降不升，且必须等于当前实测：涨了即 FAIL；降了同批下调；降到上限以内就删。
+FUNC_LEN_CAP = 500
+FUNC_LEN_OVER = [("eval_r", 883)]
+_FL_HEAD = re.compile(r"^(?:static\s+|const\s+|unsigned\s+|struct\s+)*(?:[A-Za-z_]\w*[\s\*]+)+([A-Za-z_]\w*)\s*\(")
+
+
+def func_lengths(code):
+    """对 strip_c + blank_directives 之后的 cc/trirv_cc.c 量每个顶层函数定义的行数：签名首行到行首 '}'。
+    签名行在行首、含 '('、不以 ';' 结尾（typedef 不算），其后最多隔 12 行出现行首 '{'（或同一行起花括号）。"""
+    lines = code.split("\n")
+    out, i, n = {}, 0, len(lines)
+    while i < n:
+        ln = lines[i]
+        m = _FL_HEAD.match(ln)
+        if m and not ln.startswith("typedef") and not ln.rstrip().endswith(";"):
+            if ln.rstrip().endswith("{"):
+                j = i
+            else:
+                j = i + 1
+                while j < n and j <= i + 12 and not lines[j].lstrip().startswith("{"):
+                    if lines[j].rstrip().endswith(";"):
+                        break
+                    j += 1
+            if j == i or (j <= i + 12 and j < n and lines[j].lstrip().startswith("{")):
+                k = j
+                while k < n and lines[k] != "}":
+                    k += 1
+                out[m.group(1)] = max(out.get(m.group(1), 0), k - i + 1)
+                i = k + 1
+                continue
+        i += 1
+    return out
+
+
+def func_len_violations(lengths, over, cap):
+    """返回 [(函数名, 实测行数, 原因)]；空表 = 没有违规。"""
+    bad = []
+    table = dict(over)
+    for name, ln in sorted(lengths.items()):
+        if name in table:
+            if ln > table[name]:
+                bad.append((name, ln, "回升：存量超线函数 %d → %d 行，只降不升" % (table[name], ln)))
+            elif ln < table[name]:
+                bad.append((name, ln, "已下降：请把 FUNC_LEN_OVER 里 %s 的表值下调到 %d（≤ %d 时从表里删掉）"
+                           % (name, ln, cap)))
+            elif ln <= cap:
+                bad.append((name, ln, "已降到上限以内：请把 %s 从 FUNC_LEN_OVER 里删掉" % name))
+        elif ln > cap:
+            bad.append((name, ln, "新超线：%d 行 > 硬上限 %d" % (ln, cap)))
+    for name, _ in over:
+        if name not in lengths:
+            bad.append((name, 0, "表里登记的函数已不存在，请从 FUNC_LEN_OVER 里删掉"))
+    return bad
+
+
+def _fl_func(name, n):
+    """能红自证用：恰好 n 行的函数（签名行 + n-2 行函数体 + 行首 '}'）。"""
+    return "static int %s(int a){\n" % name + "    a = a + 1;\n" * (n - 2) + "}\n"
+
+
 def strict_compile(src, extra_inc=(), std=None):
     """按蓝图第 1 列命令编译；std 覆盖标准档位（默认 STRICT_FLAGS 的 -std=c23）。
     返回 (ok, 诊断文本, 白名单命中)。"""
@@ -1241,6 +1306,25 @@ int main(int argc, char **argv){
     ccnt = ty_ratchet_counts(cc_code + TY_CLEAN)
     zero = {k: ccnt[k] - cnt[k] for k in TY_MUT_WANT}
     check("L 干净样本：只用 Type* API 的代码零计数", all(v == 0 for v in zero.values()), "实测增量 %s" % zero)
+
+    # ---------- L2. 函数行数棘轮（2026-12-07 用户批准）----------
+    flen = func_lengths(cc_code)
+    fv = func_len_violations(flen, FUNC_LEN_OVER, FUNC_LEN_CAP)
+    top = sorted(flen.items(), key=lambda t: -t[1])[:3]
+    check("L 函数行数：常规函数 ≤ %d 行；存量超线 %s 只降不升、表值等于实测（量到 %d 个函数，最长：%s）" % (
+        FUNC_LEN_CAP, "、".join("%s %d" % t for t in FUNC_LEN_OVER), len(flen),
+        "，".join("%s %d" % t for t in top)), not fv, "; ".join("%s（%d 行）：%s" % v for v in fv))
+    mv = func_len_violations(func_lengths(_fl_func("fl_big", FUNC_LEN_CAP + 1)), [], FUNC_LEN_CAP)
+    check("L 能红自证：%d 行的新函数被拦" % (FUNC_LEN_CAP + 1),
+          [w[:3] for _, _, w in mv] == ["新超线"], "实测 %r" % mv)
+    gv = func_len_violations(func_lengths(_fl_func("fl_big", 11)), [("fl_big", 10)], FUNC_LEN_CAP)
+    dv = func_len_violations(func_lengths(_fl_func("fl_big", 9)), [("fl_big", 10)], FUNC_LEN_CAP)
+    check("L 能红自证：存量函数涨 1 行被拦、降 1 行要求下调表值",
+          [w[:2] for _, _, w in gv] == ["回升"] and [w[:3] for _, _, w in dv] == ["已下降"],
+          "涨：%r；降：%r" % (gv, dv))
+    check("L 边界：恰 %d 行的新函数、表值等于实测的存量超线函数都放行" % FUNC_LEN_CAP,
+          not func_len_violations(func_lengths(_fl_func("fl_a", FUNC_LEN_CAP) + _fl_func("fl_b", FUNC_LEN_CAP + 1)),
+                                  [("fl_b", FUNC_LEN_CAP + 1)], FUNC_LEN_CAP))
     for i, (name, src) in enumerate(TY_ANCHORS):
         path = os.path.join(tmp, "ty_anchor%d.c" % i)
         with open(path, "w") as fp:

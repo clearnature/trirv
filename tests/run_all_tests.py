@@ -186,7 +186,7 @@ SUITES = [
     ("trirv_arena_unit.py", "Arena 基础库单元——三列编译 + 运行 + 宿主 ASan（55 项；含 ckd_add 尺寸回绕加固）", False, None),
     ("trirv_routeb_golden.py", "路线 B Golden 回归——冻结点 449962d，130 条降级 C 哈希/退出码/诊断码", False, None),
     ("trirv_cc_trvo_link.py", "TRVO 跨单元链接 57 项——字符串引用/地址初值重定位/static 函数与 static 原型内部链接/混用链接拒绝/类型字段/超长记录/未定义标签硬错误/负长度", False, None),
-    ("trirv_selfhost_std_lock.py", "实现标准锁定 STD-TRV-SELFHOST-03 v2（宿主 -std=c23 严格 + 词法锁 + 禁用语法 + 位运算锁 + 断言锁 + 过渡期浮点锁 + _Generic 限定符锁 + _Static_assert/放行特性三列自证 + <stdckdint.h> 放行自证与依赖闭包词法锁 + 类型字符串单调棘轮 73/29/202/37 与语义锚）", False, None),
+    ("trirv_selfhost_std_lock.py", "实现标准锁定 STD-TRV-SELFHOST-03 v2（宿主 -std=c23 严格 + 词法锁 + 禁用语法 + 位运算锁 + 断言锁 + 过渡期浮点锁 + _Generic 限定符锁 + _Static_assert/放行特性三列自证 + <stdckdint.h> 放行自证与依赖闭包词法锁 + 类型字符串单调棘轮 73/29/202/37 与语义锚 + 函数行数棘轮：500 行硬上限、eval_r 883 只降不升）", False, None),
     ("trirv_three_way.py",        "C 三向差分 clang/tri-tcc/nc/selfhost", False, None),
     ("trirv_tcc_native.py",       "tri-tcc trirv_native 方言属性 5 项", False, None),
     ("trirv_tcc_bitint.py",       "tri-tcc _BitInt(N) 支持 5 项", False, None),
