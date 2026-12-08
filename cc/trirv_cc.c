@@ -6614,6 +6614,8 @@ typedef struct { int var_idx; int ndims; int stride_off[9]; } VmtVar;
 #define CC_MAX 2
 /* ---- 模块状态 CG（M2-2/S3）----
  * 原文件级 static 迁入，单层实例：成员名不变，引用写作 CG.<成员>（不写 CX.xxx->）。 */
+typedef struct { long long *recs; int nrec; } RecBlock;   /* M3-04：函数级记录块 */
+
 typedef struct CgState {
     /* M3-02：定长指令记录缓冲（一字 9 tryte）取代汇编文本行池 + 指针数组。
      * 记录只存进程内 atom/raw 编号，不写入 .trv/.trvo；见 rec_* 层。 */
@@ -6622,6 +6624,10 @@ typedef struct CgState {
     int CAPREC_SLABS;
     long long *RECF;      /* 单块收尾后的连续记录（cg_out_release 整块归还） */
     int NREC;
+    /* M3-04：函数级记录块（按发射/FNS 顺序拼接；deferred 函数可后填） */
+    RecBlock *BLOCKS;
+    int NBLOCKS;
+    int CAPBLOCKS;
     char **RAW_TXT;       /* RAW/RAW_SYM 行原文（按 raw id） */
     int NRAW;
     int CAPRAW;
@@ -6956,6 +6962,47 @@ static void rec_push(long long r){
 static void rec_reset(void){
     for(int i=0;i<CG.NRAW;i++) free(CG.RAW_TXT[i]);
     CG.NRAW=0; CG.NREC=0;
+    if(CG.RECF){ free(CG.RECF); CG.RECF=NULL; }   /* 窥孔重建/pass 切换前 */
+}
+/* M3-04：函数级记录块。begin 清空当前流；end 把当前流拷成独立块。 */
+static void rec_stream_clear(void){ CG.NREC=0; }
+static void rec_block_begin(void){ rec_stream_clear(); }
+static void rec_block_end(void){
+    if(!CG.NREC) return;
+    if(CG.NBLOCKS>=CG.CAPBLOCKS){
+        int nc=CG.CAPBLOCKS?CG.CAPBLOCKS*2:16;
+        RecBlock *nb=realloc(CG.BLOCKS,(size_t)nc*sizeof(RecBlock));
+        if(!nb){ fprintf(stderr,"trirv_cc: out of memory（记录块表）\n"); exit(125); }
+        CG.BLOCKS=nb; CG.CAPBLOCKS=nc;
+    }
+    long long *b=malloc(sizeof(long long)*(size_t)CG.NREC);
+    if(!b){ fprintf(stderr,"trirv_cc: out of memory（记录块）\n"); exit(125); }
+    for(int i=0;i<CG.NREC;i++) b[i]=rec_getv(i);
+    CG.BLOCKS[CG.NBLOCKS].recs=b;
+    CG.BLOCKS[CG.NBLOCKS].nrec=CG.NREC;
+    CG.NBLOCKS++;
+    rec_stream_clear();
+}
+/* 按序拼接：所有块（发射顺序）→ 当前流 → 单一 RECF；消费端保持扁平视图。 */
+static void rec_concat_blocks(void){
+    if(CG.RECF) return;
+    int total=CG.NREC;
+    for(int b=0;b<CG.NBLOCKS;b++) total+=CG.BLOCKS[b].nrec;
+    if(!total) return;
+    long long *f=malloc(sizeof(long long)*(size_t)total);
+    if(!f){ fprintf(stderr,"trirv_cc: out of memory（记录拼接）\n"); exit(125); }
+    int k=0;
+    for(int b=0;b<CG.NBLOCKS;b++){
+        for(int i=0;i<CG.BLOCKS[b].nrec;i++) f[k++]=CG.BLOCKS[b].recs[i];
+        free(CG.BLOCKS[b].recs);
+    }
+    free(CG.BLOCKS);
+    CG.BLOCKS=NULL; CG.NBLOCKS=0; CG.CAPBLOCKS=0;
+    for(int i=0;i<CG.NREC;i++) f[k++]=rec_getv(i);
+    for(int s=0;s<CG.NREC_SLABS;s++) free(CG.REC_SLABS[s]);
+    free(CG.REC_SLABS);
+    CG.REC_SLABS=NULL; CG.NREC_SLABS=0; CG.CAPREC_SLABS=0;
+    CG.RECF=f; CG.NREC=total;
 }
 static void rec_finalize(void){
     if(CG.RECF||!CG.NREC) return;
@@ -6990,6 +7037,12 @@ static void rec_text(long long r,char*buf,int cap){
         if(ix<0||!ITAB[ix].n){ buf[0]=0; return; }
         const InstDef*d=&ITAB[ix];
         int a=rec_a(r);
+        if(!strcmp(d->n,"ECALL")||!strcmp(d->n,"FENCE.I")){
+            /* 无操作数指令：ITAB 里是 fmt1 占位，按 fmt1 渲染会破坏往返校验
+             * （自举输入 201 条 ECALL 全量降级 RAW 的根因）。 */
+            snprintf(buf,(size_t)cap,"%s",d->n);
+            return;
+        }
         if(d->fmt==0){
             if(!strcmp(d->n,"TNOT"))
                 snprintf(buf,(size_t)cap,"TNOT %s, %s",regname(rec_b0(r)),regname(rec_b1(r)));
@@ -7195,6 +7248,9 @@ static void out_emit_line(const char*line){ rec_from_line(line); }
 /* 记录整体归还：汇编映像（assemble_all）生成之后记录/atom/RAW 再无读者。
    一次性释放，给 write_trv2 的 off/stream 留连续空洞（M3-02 §6.4）。 */
 static void cg_out_release(void){
+    for(int b=0;b<CG.NBLOCKS;b++) free(CG.BLOCKS[b].recs);
+    free(CG.BLOCKS);
+    CG.BLOCKS=NULL; CG.NBLOCKS=0; CG.CAPBLOCKS=0;
     if(CG.RECF){ free(CG.RECF); CG.RECF=NULL; }
     for(int s=0;s<CG.NREC_SLABS;s++) free(CG.REC_SLABS[s]);
     free(CG.REC_SLABS);
@@ -7213,26 +7269,38 @@ static void lbl(const char*s){ emitf("%s:",s); }
 
 /* 相邻跳转消除（记录级）：`JAL zero, L` 紧邻 `L:` 时等于空转，直接删掉。
  * 只处理"跳转目标就是下一条指令"这一种，语义上恒等，不依赖数据流分析。 */
-static void drop_jump_to_next(void){
+static int drop_jump_span(long long *a,int n){
     int w=0;
-    for(int i=0;i<CG.NREC;i++){
-        long long r=rec_getv(i);
+    for(int i=0;i<n;i++){
+        long long r=a[i];
         int skip=0;
         int kind=rec_kind(r);
         if(kind>=REC_KIND_INS){
             int ix=kind-REC_KIND_INS;
             if(ITAB[ix].n&&ITAB[ix].fmt==3&&!strcmp(ITAB[ix].n,"JAL")&&rec_b0(r)==0){
                 int id=rec_a(r);
-                for(int j=i+1;j<CG.NREC;j++){
-                    long long q=rec_getv(j);
+                for(int j=i+1;j<n;j++){
+                    long long q=a[j];
                     if(rec_kind(q)==REC_KIND_LABEL){ if(rec_a(q)==id) skip=1; }
                     else break;                       /* 标签之后还有指令，就不是空转 */
                 }
             }
         }
-        if(!skip) rec_setv(w++,r);
+        if(!skip) a[w++]=r;
     }
-    CG.NREC=w;
+    return w;
+}
+static void drop_jump_to_next(void){
+    for(int b=0;b<CG.NBLOCKS;b++) CG.BLOCKS[b].nrec=drop_jump_span(CG.BLOCKS[b].recs,CG.BLOCKS[b].nrec);
+    if(CG.NREC){
+        long long *t=malloc(sizeof(long long)*(size_t)CG.NREC);
+        if(!t){ fprintf(stderr,"trirv_cc: out of memory（drop 视图）\n"); exit(125); }
+        for(int i=0;i<CG.NREC;i++) t[i]=rec_getv(i);
+        int w=drop_jump_span(t,CG.NREC);
+        for(int i=0;i<w;i++) rec_setv(i,t[i]);
+        CG.NREC=w;
+        free(t);
+    }
 }
 
 
@@ -7668,6 +7736,17 @@ static int fn_label_addr(const char*name){
     int id=atom_lookup(name);
     if(id<0) return -1;
     int idx=0;                              /* codegen 期口径：标签前的非标签记录数 */
+    for(int b=0;b<CG.NBLOCKS;b++){
+        for(int k=0;k<CG.BLOCKS[b].nrec;k++){
+            long long r=CG.BLOCKS[b].recs[k];
+            if(rec_kind(r)==REC_KIND_LABEL){
+                if(rec_a(r)==id) return idx*4;
+                continue;
+            }
+            if(rec_kind(r)==REC_KIND_EMPTY) continue;
+            idx++;
+        }
+    }
     for(int k=0;k<CG.NREC;k++){
         long long r=rec_getv(k);
         if(rec_kind(r)==REC_KIND_LABEL){
@@ -11673,8 +11752,10 @@ int main(int argc,char**argv){
                 emitf("ECALL");
             }
         }
+        if(pass==1) rec_block_end();                 /* _start 合成块 */
         for(int i=0;i<SYM.NFN;i++){
             if(pass==1 && !SYM.FNS[i]->fx->fbody) continue;  /* TRVO 导入：标签+体在 TVO_OUT */
+            if(pass==1) rec_block_begin();            /* 每函数一块（deferred 可后填） */
             emitf("%s:",SYM.FNS[i]->s);
             if(pass==0) emitf("JALR zero, 0(ra)");   /* 占位：至少 1 条指令 */
             else if(!SYM.FNS[i]->fx->fbody){
@@ -11710,6 +11791,7 @@ int main(int argc,char**argv){
                 ast_release(SYM.FNS[i]->fx->fbody,1);          /* AST 已死：回收给末段大分配 */
                 ast_release_flush();
             }
+            if(pass==1) rec_block_end();
         }
     }
     for(int i=0;i<SYM.NGLOB;i++) ast_release(SYM.GLOBS[i].init,0);
@@ -11723,7 +11805,10 @@ int main(int argc,char**argv){
     /* TRVO 导入的汇编体：两遍 gen 已定稿，append 到 OUT 末尾
      * （assemble_all 的标签扫描会自动解析它们之间的引用）。
      * 必须在 asm dump / peephole / assemble_all 之前。 */
+    rec_block_begin();
     for(int i=0;i<LINK.NTVO;i++) out_emit_line(LINK.TVO_OUT[i]);
+    rec_block_end();
+    rec_concat_blocks();                 /* M3-04：块按序拼成扁平 RECF（消费端不变） */
     if(getenv("TRV_DUMP_ASM")){ for(int i=0;i<CG.NREC;i++){ char b[2048]; rec_text(rec_getv(i),b,sizeof(b)); fprintf(stderr,"%s\n",b); } }
     /* 第三个位置参数（可选）：把汇编文本写入文件。必须确认 argv[3] 不是
      * 选项——`-I cpp/c/port` 会把 "-I" 放在 argv[3]，旧实现遂在 cwd
