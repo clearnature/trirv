@@ -488,7 +488,7 @@
     },
     {
       "batch": "C5-2 存量总清（缩围裁决：熔断实测全量改动堆 60.5% 越线，机制=Token 删除经 guest realloc 倍增死块带×gen 期大池复用失配 +2,359,116≈2^18×9，五连变体实验定位）——落地 ①7 孤儿宏删（XLEN/TRV_W/NREG/A0/O_TPACK/O_AUIPC/O_PRIV，L7 在册零引用，锁改退役终态恰 0 处）②INIT_TDN_BASE 归 CG（static→CgState 字段，9 处字符串实例 CG. 前缀；专项验收三项：保存/恢复对完整 8 站点语义成对、CG.TDN 单路权威、L7 锁登记旧符号不得再现）③Token.straddr 删除撤出本批（与 token 数组分段池合并为后续堆优化批），L7 白名单维持登记态、field_audit Token 保持 6 字段；锁 187/0；不改类型通道（五棘轮 48/0/38/3/32 不变）",
-      "commit": "本笔",
+      "commit": "253bc2b",
       "src_sha256_16": "06f17b0fcad3ae55",
       "lines": 11377,
       "ratchet": {
@@ -502,7 +502,30 @@
       "heap_note": "实测（缩围变体六跑：29,309,787 = 58.3%，比 C4 基线 58.4% 净 −25,929；熔断链 60.5%→分离实验→缩围全部入 tmp/log_heap_*）",
       "l3": "PASS",
       "diffid": "44/44",
-      "full_gate": "电池 12/12 + diffid 44/44（ASan 0）+ L3 25/0×2 固定点 + 锁 187/0（主树字节态终验）+ 堆 58.3%；本地提交后与 C5-1 一起推（本地门禁绿即推，无窗口暂停点）"
+      "full_gate": "电池 12/12 + diffid 44/44（ASan 0）+ L3 25/0×2 固定点 + 锁 187/0（主树字节态终验）+ 堆 58.3%；本地提交后与 C5-1 一起推（本地门禁绿即推，无窗口暂停点）",
+      "push": {
+        "remote_sha": "253bc2b",
+        "time": "2026-12-08 15:13:22 +0800",
+        "scope": "C5-1(01a8639)+C5-2(253bc2b) 两笔合推（撤回观察窗后首推；单次 pre-push 全量 186/0 640.6s）"
+      }
+    },
+    {
+      "batch": "B8-d——_Generic 分派语义化：关联解析切 parse_type_name（语义出参恒带 Type*，与 cast/复合字面量同一条路），strcmp(cts,aty)→type_same(ct,aty_adt)（2820 strcmp 亡；解码尾巴消除——无 type_from_string 环节，struct 经 struct_type_cb 同源 sdef 恒等）；cts 渲染降级 no-match 诊断（豁免行理由更新）；ty_strcmp 3→2（ty_strcmp 亡 1）；qualifier 诚实拒绝保持（type_same 比较前两侧 quals 恒 0）；B8-a 熔断教训执行：先跑含语义锚的完整锁（J 三列自证+全锚 VM 对拍）再动账本",
+      "commit": "本笔",
+      "src_sha256_16": "fe4220b08f007b48",
+      "lines": 11377,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 0,
+        "ty_helper": 38,
+        "ty_strcmp": 2,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 29310039,
+      "heap_note": "实测（B8-d 后重跑探针；分派语义化预期无驻留增量，B8-d 堆硬闸门执行）",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "电池 12 套 + trirv_c23_features_diff（_Generic 分派验证器）+ diffid 44/44 + L3 25/0×2 + 锁 187/0（ty_strcmp 2）+ 堆 ≤60% 硬闸门"
     }
   ]
 }

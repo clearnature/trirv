@@ -600,7 +600,7 @@ TY_RATCHET = [
     ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 48),
     ("bridge", "type_from_string( + type_to_string( 调用点（8 处全部登记豁免后应=0）", 0),
     ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 38),
-    ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点（C5-1 清点：名单 +cts|aty，L2820 纳入；清点修正见条目 census 键）", 3),
+    ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点（C5-1 清点 +cts|aty；B8-d：2820 分派 type_same 语义化后除名）", 2),
     ("ty_strchr", "strchr / strstr 类型串形状探针（C5-1 新立：全量口径基线 32——25 行锚+行计数贴表+根名 24 双向核对；18 处 EXCL 排除登记）", 32),
 ]
 # TRV-TY-EXEMPT 豁免登记（C4，2026-12-08 用户拍板；统一格式 /* TRV-TY-EXEMPT: <站点> <理由> <审计批> */）。
@@ -611,7 +611,7 @@ TY_RATCHET = [
 TY_EXEMPT = [
     # (站点, 理由, 审计批, 行内容锚——strip_c 后仍存活的真实代码文本，全文件唯一, 期望(bridge,helper))
     ("print",            "诊断/产出打印唯一出口（ty_print 驻点；10 调用者实证）",  "C4", "ty_print(Type *t)", (1, 0)),
-    ("generic-dispatch", "_Generic 关联分派串匹配（strcmp(cts,aty)，非纯诊断；B8 串层分派退役点）",
+    ("generic-dispatch", "_Generic 控制类型渲染（2820 分派已 type_same 语义化，渲染仅 no-match 诊断）",
                                                                                    "C4", "ct?type_to_string(ct):NULL", (1, 0)),
     ("intptr-diag",      "int→ptr 转换诊断打印",                                   "C4", "line,ty,type_to_string(t));", (1, 0)),
     ("exprname-diag",    "表达式类型名诊断打印",                                   "C4", "char *s=type_to_string(t); snprintf", (1, 0)),

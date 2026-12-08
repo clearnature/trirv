@@ -2774,12 +2774,12 @@ static Node* parse_primary(void){
             else if(ck==TY_FUNC) ct=type_ptr(CX.types,ct,0);
             else if(ck<TY_PTR) ct=type_basic(CX.types,ck);      /* 去顶层限定 */
         }
-        char*cts=ct?type_to_string(ct):NULL; /* TRV-TY-EXEMPT: generic-dispatch _Generic 关联分派串匹配（B8 串层分派退役点） C4 */
+        char*cts=ct?type_to_string(ct):NULL; /* TRV-TY-EXEMPT: generic-dispatch _Generic 控制类型渲染（分派已 type_same 语义化，此渲染仅 no-match 诊断） C4 */
         expect(",");
         Node*chosen=NULL; Node*dflt=NULL; int ndflt=0;
         for(;;){
             int is_dflt=accept("default");
-            char*aty=NULL;
+            Type*aty_adt=NULL;
             if(!is_dflt){
                 /* 关联类型名带限定符（const/volatile/restrict）：trirv_cc 不追踪限定符（const 在
                    parse_type 里丢弃），带限定符的一支会与无限定的一支被当成同一类型、静默选错
@@ -2798,7 +2798,7 @@ static Node* parse_primary(void){
                     fprintf(stderr,"L%d: UNSUPPORTED: _Generic 关联类型带限定符——trirv_cc 不追踪 const/volatile"
                                     "（请改用无限定的关联类型）\n",ln); exit(2);
                 }
-                aty=parse_type();
+                parse_type_name(NULL,&aty_adt);   /* B8-d：关联类型名走语义出参（与 cast/复合字面量同一条路） */
             }
             expect(":");
             /* 延迟解析：只有匹配支才解析（非匹配支仍需 token 配平跳过） */
@@ -2810,7 +2810,7 @@ static Node* parse_primary(void){
                 else if(at(",")&&depth==0) break;
                 take();
             }
-            int match = is_dflt ? 0 : (cts&&aty&&!strcmp(cts,aty));
+            int match = is_dflt ? 0 : (ct&&aty_adt&&type_same(ct,aty_adt));   /* B8-d：分派语义化；cts 只剩 no-match 诊断 */
             if(is_dflt){
                 ndflt++;
                 if(ndflt>1){ cx_errorf("L%d: _Generic: multiple default associations\n",ln); }
