@@ -574,7 +574,7 @@
     },
     {
       "batch": "T-M3-02 B1-D——缺陷子批（用户裁决）：D1 根因修复 mul_chain_cost（(int)(ac-k) 截断回绕 → 3^30 量级误判 ≤12 预算 → mul_const_into 逐单位发射 6.5e13 条 ADD；改规模守卫 ac>4096 直接回通用乘法 + 余数 long long 判预算）；D2 mul_const_into 越界守卫 + rec_push 记录硬上限 4,000,000（TRV_REC_MAX 供回归）；D3 回退 B1 的 rec_pack 运行时乘链绕过（恢复直接常量）；新增 tests/trirv_cc_big_const_mul.py 并注册 fast",
-      "commit": "本笔",
+      "commit": "da24d54",
       "src_sha256_16": "97a0073c881c4834",
       "lines": 11753,
       "ratchet": {
@@ -589,6 +589,24 @@
       "l3": "PASS（stage2≡stage1，25/0×2；oracle 23 例宿主一致）",
       "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
       "full_gate": "fast 168/168 PASS（362.5s，TRV_CC_STRICT=1；含新套件 big_const_mul 82/82）；锁 188/0；diffid 44/44；L3 25/0×2；六锚点堆探针 P1/P2（28,688,706 = 57.08%）；同批修测试基建竞态（backend 原子重建）"
+    },
+    {
+      "batch": "T-M3-02 B2a——汇编侧直接消费记录：rec_encode 按字段直编（R/I/S/U、JAL/分支、TC 压缩、弛豫标记），去掉 rec_text→asm_line 的逐行 sscanf/atoi/find_reg 重解析；LABEL 直取 atom；CSRR* 强制 RAW 走专用编码；RAW/SYM 保留文本路径；CURASM 仍 rec_text 保诊断。VM 自编译步数 35.8G→24.7G（−31%）、时间 264s→212s（−20%）；B2 拆 B2a（本批）/B2b（emit 侧 typed API，后置）",
+      "commit": "本笔",
+      "src_sha256_16": "1e02946f824a2e03",
+      "lines": 11838,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 0,
+        "ty_helper": 38,
+        "ty_strcmp": 2,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 28891683,
+      "heap_note": "六锚点直跑（B2a 后）：base 16,777,216 / postlex 34,070,851（ntok=146,053）/ postparse 45,668,899 = pregen_rel = post_release = compiled（P1/P2）；占用 28,891,683 = 57.48%（源码 +85 行；仍低于基线 29,310,039）；nrec=173,488 / natom=14,084 / nraw=197；VM 自编译 24.7G 步 / 211.7s（B1-D 为 35.8G 步 / 264.0s：−31% 步数、−20% 时间）",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
+      "full_gate": "fast 168/168 PASS（353.7s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；六锚点堆探针 P1/P2（28,891,683 = 57.48%）；VM 自编译 24.7G 步/211.7s（较 B1-D −31%/−20%）"
     }
   ]
 }

@@ -7070,6 +7070,7 @@ static long long rec_try(const char*line,int*ok){
     const InstDef*d=find_inst(op);
     if(!d) return 0;
     if(d->fmt==5) return 0;                       /* TC 文本 → RAW */
+    if(!strncmp(op,"CSRR",4)) return 0;           /* CSR 仅 TRVO 文本输入：走 asm_line 专用编码分支 */
     if(!strcmp(op,"ECALL")||!strcmp(op,"FENCE.I")||!strcmp(op,"FENCE")||!strcmp(op,"EBREAK")){
         *ok=1;
         return rec_pack((int)(d-ITAB)+REC_KIND_INS,0,0,0);
@@ -10872,6 +10873,71 @@ static int sym_parse_lbl(const char*line,char*sym,int symcap,long long*val,int*r
 }
 
 
+/* M3-02 B2a：记录级编码——汇编侧不再把指令行还原成文本再逐行解析。
+ * RAW/RAW_SYM/SYM 行仍走文本路径（rec_text + asm_line/sym_parse_lbl）；
+ * 指令记录直接按字段编码。ASM.CURASM 仍用 rec_text 生成，保持诊断原文。 */
+static int rec_label_slot(int atomid,int allow_prev){
+    const char*n=atom_name(atomid);
+    int lt=find_label(n);
+    if(lt<0&&allow_prev&&ASM.RELAX_MODE) lt=prev_label(n);
+    if(lt<0&&ASM.ASM_FINAL) asm_undef(n);
+    return lt;
+}
+static uint32_t rec_encode(long long r,int idx){
+    int kind=rec_kind(r);
+    int ix=kind-REC_KIND_INS;
+    const InstDef*d=&ITAB[ix];
+    int a=rec_a(r), b=rec_b(r), c=rec_c(r);
+    int b0=b%243,b1=b/243,c0=c%243;
+    int imm=a-REC_BIAS;
+    { char lb[512]; rec_text(r,lb,sizeof lb); snprintf(ASM.CURASM,sizeof ASM.CURASM,"%s",lb); }
+    if(!strcmp(d->n,"ECALL")) return encI(O_SYSTEM,0,0,0,0);
+    if(!strcmp(d->n,"FENCE.I")) return encI(O_FENCE,1,0,0,0);
+    if(d->fmt==0){
+        if(!strcmp(d->n,"TNOT")) return encR(O_TLOGIC,2,0,b1,0,b0);
+        return encR(d->op,d->f2,c0,b1,d->fu,b0);
+    }
+    if(d->fmt==1){
+        if(rec_is_load(d->n)){
+            if(tc_compact()&&!strcmp(d->n,"LW")&&b1==TC_FP&&tc_reg(b0)>=0
+               &&imm>=-IMM7_LIM&&imm<=IMM7_LIM)
+                return enc_tc(1,tc_reg(b0),imm);
+            return encI(d->op,imm,b1,d->fu,b0);
+        }
+        if(tc_compact()&&!strcmp(d->n,"ADDI")&&tc_reg(b0)>=0&&tc_reg(b1)>=0
+           &&imm>=-40&&imm<=40)
+            return enc_tc_addi(tc_reg(b0),tc_reg(b1),imm);
+        return encI(d->op,imm,b1,d->fu,b0);
+    }
+    if(d->fmt==2){
+        if(rec_is_store(d->n)){
+            if(tc_compact()&&!strcmp(d->n,"SW")&&b1==TC_FP&&tc_reg(b0)>=0
+               &&imm>=-IMM7_LIM&&imm<=IMM7_LIM)
+                return enc_tc(2,tc_reg(b0),imm);
+            return encS(d->op,imm,b0,b1,d->fu);
+        }
+        int lt=rec_label_slot(a,1);
+        int bimm=(lt>=0)?(lt-idx):0;
+        int lim=br_window_slots();
+        if(tc_compact()&&b1==0&&lt>=0&&tc_reg(b0)>=0&&bimm>=-lim&&bimm<=lim)
+            return enc_tc(!strcmp(d->n,"BEQ")?3:4,tc_reg(b0),bimm);
+        if(lt>=0&&(bimm>lim||bimm<-lim)){
+            if(rlx_mark(ASM.RELAX_CUR,lt)) ASM.RELAX_HIT=1;
+            int rev=(d->fu%2)?d->fu-1:d->fu+1;
+            return encS(d->op,ASM.RELAX_MODE?2:bimm,b1,b0,rev);
+        }
+        return encS(d->op,bimm,b1,b0,d->fu);
+    }
+    if(!strcmp(d->n,"JAL")){
+        int lt=rec_label_slot(a,0);
+        int jimm=(lt>=0)?(lt-idx):0;
+        if(tc_compact()&&lt>=0&&(b0==ZERO||b0==RA)&&jimm>=-2460&&jimm<=2460)
+            return enc_tc_jump(b0==RA?1:0,jimm);
+        return encU(O_JAL,jimm,b0);
+    }
+    return encU(d->op,imm,b0);                /* LUI */
+}
+
 static uint32_t* assemble_all(int*pn){
     /* 符号地址展开记录描述“本次汇编”的布局：跨调用累加会让 write_trv2 按
      * 旧布局的槽位回写（2026-12-04 实测：旧驱动 TRV2 路径汇编两次，长分支
@@ -10910,10 +10976,21 @@ static uint32_t* assemble_all(int*pn){
         lh_build(&LINK.LBL_H,LINK.LABS,0);
         lh_build(&LINK.LBL_H,LINK.LABS,0);
         for(int i=0;i<CG.NREC;i++){
-            char line[512]; rec_text(rec_getv(i),line,sizeof(line));
+            long long rec=rec_getv(i);
+            int kd=rec_kind(rec);
+            if(kd==REC_KIND_EMPTY) continue;
+            if(kd==REC_KIND_LABEL){ add_label(atom_name(rec_a(rec)),idx); continue; }
+            if(kd>=REC_KIND_INS){
+                /* B2a：指令记录直接判距/计数（不再还原文本重解析） */
+                ASM.RELAX_CUR=i; ASM.RELAX_MODE=1;
+                rec_encode(rec,idx);
+                ASM.RELAX_MODE=0;
+                idx += 1 + (rlx_find(i)>=0);     /* 弛豫行占 2 槽（ADR-16） */
+                continue;
+            }
+            char line[512]; rec_text(rec,line,sizeof(line));
             char*s=line; while(*s==' '||*s=='\t')s++;
             if(*s&&strchr(s,':')){ char*colon=strchr(s,':'); *colon=0; add_label(s,idx); *colon=':';
-                /* 该行只有标签 */
                 char*t=colon+1; while(*t==' ')t++; if(*t) idx++;
             } else if(*s&&strchr(s,'&')){
                 char sym[128]; long long v; int rd;
@@ -10922,14 +10999,10 @@ static uint32_t* assemble_all(int*pn){
                 else
                     idx = sym_emit(NULL,idx,rd,v); /* 仅计数 */
             } else if(*s){
-                /* 计数期也必须跑一遍分支判距：长分支在首次编码前就标记
-                 * RELAX，否则第一轮 encode 直接 IMM7 overflow（自举源实证）。
-                 * asm_line 在 prog 未分配时只算不写；RELAX_MODE=1 让超窗分支
-                 * 不再触发 imm7ok（标记后按 2 槽计）。 */
                 ASM.RELAX_CUR=i; ASM.RELAX_MODE=1;
                 asm_line(s,idx);
                 ASM.RELAX_MODE=0;
-                idx += 1 + (rlx_find(i)>=0);     /* 弛豫行占 2 槽（ADR-16） */
+                idx += 1 + (rlx_find(i)>=0);
             }
         }
     }
@@ -10954,7 +11027,27 @@ static uint32_t* assemble_all(int*pn){
     ASM.ASM_FINAL=1;                     /* 最终编码轮：未定义标签从这里起是硬错误 */
     for(int i=0;i<CG.NREC;i++){
         ASM.RELAX_CUR=i;
-        char line[512]; rec_text(rec_getv(i),line,sizeof(line));
+        long long rec=rec_getv(i);
+        int kd=rec_kind(rec);
+        if(kd==REC_KIND_EMPTY) continue;
+        if(kd==REC_KIND_LABEL){
+            if(MAPF) fprintf(MAPF,"%s %d\n",atom_name(rec_a(rec)),idx);
+            continue;
+        }
+        if(kd>=REC_KIND_INS){
+            int rlx=rlx_find(i);
+            if(rlx>=0){
+                if(idx+2>progcap){ fprintf(stderr,"[asm] prog overflow relax idx=%d cap=%d\n",idx,progcap); exit(3); }
+                ASM.RELAX_MODE=1;
+                prog[idx]=rec_encode(rec,idx); ASM.RELAX_MODE=0; idx++;
+                prog[idx]=encU(O_JAL,ASM.RLX_LV[rlx]-idx,ZERO); idx++;
+            } else {
+                if(idx+1>progcap){ fprintf(stderr,"[asm] prog overflow idx=%d cap=%d\n",idx,progcap); exit(3); }
+                prog[idx]=rec_encode(rec,idx); idx++;
+            }
+            continue;
+        }
+        char line[512]; rec_text(rec,line,sizeof(line));
         char*s=line; while(*s==' '||*s=='\t')s++;
         if(*s&&strchr(s,':')){ char*colon=strchr(s,':'); *colon=':';
             if(MAPF){ char nm[128]; snprintf(nm,sizeof(nm),"%.*s",(int)(colon-s),s); fprintf(MAPF,"%s %d\n",nm,idx); }
@@ -10980,16 +11073,8 @@ static uint32_t* assemble_all(int*pn){
             continue;
         }
         if(*s){
-            int rlx = rlx_find(i);
-            if(rlx>=0){                            /* 弛豫行：反条件词 + JAL zero 长跳 */
-                if(idx+2>progcap){ fprintf(stderr,"[asm] prog overflow relax idx=%d cap=%d\n",idx,progcap); exit(3); }
-                ASM.RELAX_MODE=1;
-                prog[idx]=asm_line(s,idx); ASM.RELAX_MODE=0; idx++;
-                prog[idx]=encU(O_JAL,ASM.RLX_LV[rlx]-idx,ZERO); idx++;
-            } else {
-                if(idx+1>progcap){ fprintf(stderr,"[asm] prog overflow idx=%d cap=%d\n",idx,progcap); exit(3); }
-                prog[idx]=asm_line(s,idx); idx++;
-            }
+            if(idx+1>progcap){ fprintf(stderr,"[asm] prog overflow idx=%d cap=%d\n",idx,progcap); exit(3); }
+            prog[idx]=asm_line(s,idx); idx++;
         }
     }
     ASM.ASM_FINAL=0;
