@@ -441,6 +441,23 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "C3b 为桥优先批；K 产物逐字节一致先行实证；电池+L3 过后提交；C3 收官冷全量随 C3b/C5 合流批"
+    },
+    {
+      "batch": "C4——TRV-TY-EXEMPT 豁免机制落地：8 bridge（print/generic-dispatch/intptr-diag/exprname-diag/decl-out-ty/member-diag/decode/trvo）+ 4 通道（st-init 双路/vmt/pointee-sentinel/type-assert）逐处行内标注（站点/理由/审计批三齐，B8 审计清单逐条可查）；std_lock 新增 TY_EXEMPT 12 行登记（锚唯一、只减不增、未登记标注锁红、能红实测：未标注新增桥接 bridge 0→1 越限）+ _mask_exempt 锚定抹行计数 + 行计数贴表（每行期望 (bridge,helper) 实计入表，防已豁免行再添计数体）；审核修正：2784 理由「_Generic 分派诊断打印」→「关联分派串匹配」（strcmp(cts,aty) 实证非纯诊断）；TY_RATCHET bridge 8→0、ty_helper 44→38（pointee 哨兵三连整行豁免计入）、ty_decl 48 / ty_strcmp 2 不变",
+      "commit": "本笔",
+      "src_sha256_16": "5830836d49ac85bc",
+      "lines": 11384,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 0,
+        "ty_helper": 38,
+        "ty_strcmp": 2
+      },
+      "heap_peak_tryte": 29335680,
+      "heap_note": "实测（本批重跑探针：VM 自编译 259s；峰值 29,335,680 = 58.4%，余量 41.6%；纯注释级改动，较 C3b 沿用值 −33,795）",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "电池 12 套（type_unit/type_coverage/vmt_param/complex/declarator/multi_error/static/static_addr_table/static_init/constexpr_layer/c_constructs/shape_oracle）+ 锁 184/0（含 C4 新增豁免登记检查与棘轮 48/0/38/2 上限=实测）+ 差分恒等 44/44 （链接 1/1、ASan/UBSan 0、自编译基线=新 True）；推送门槛：C4 提交后冷缓存全量 186 套单独跑"
     }
   ]
 }

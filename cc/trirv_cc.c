@@ -2342,7 +2342,7 @@ static char* parse_type(void);            /* 函数体内 typeof 分支递归用
 static void decl_array_quals(void);       /* 抽象数组维度里的 static / 限定词（定义见声明符文法一节） */
 
 /* 类型串的唯一打印出口（M2-3b C1）：类型串从 Type* 打印，只给代码生成与 TRVO 用。 */
-static char *ty_print(Type *t){ return t?type_to_string(t):NULL; }
+static char *ty_print(Type *t){ return t?type_to_string(t):NULL; }   /* TRV-TY-EXEMPT: print 诊断/产出打印唯一出口（ty_print 驻点） C4 */
 static Type *struct_type_cb(const char *agg);
 /* 说明符收尾：带出语义类型与布局类型，类型串由布局类型打印；没有布局类型时按语义类型打印，
  * 两个都没有只得空串（分配失败）。 */
@@ -2781,7 +2781,7 @@ static Node* parse_primary(void){
             else if(ck==TY_FUNC) ct=type_ptr(CX.types,ct,0);
             else if(ck<TY_PTR) ct=type_basic(CX.types,ck);      /* 去顶层限定 */
         }
-        char*cts=ct?type_to_string(ct):NULL;
+        char*cts=ct?type_to_string(ct):NULL; /* TRV-TY-EXEMPT: generic-dispatch _Generic 关联分派串匹配（B8 串层分派退役点） C4 */
         expect(",");
         Node*chosen=NULL; Node*dflt=NULL; int ndflt=0;
         for(;;){
@@ -3982,7 +3982,7 @@ static void ptr_init_check(const char*ty,Node*init,int line){
     if(!certain||!((k>=TY_BOOL&&k<=TY_ULLONG)||k==TY_ENUM||k==TY_BITINT)) return;
     if(const_eval(init,&v)) return;          /* 整数常量（含空指针常量 0）：照收 */
     cx_errorf("L%d: error: incompatible integer to pointer conversion initializing '%s' with an expression of type '%s'\n",
-        line,ty,type_to_string(t));
+        line,ty,type_to_string(t)); /* TRV-TY-EXEMPT: intptr-diag int→ptr 转换诊断打印 C4 */
 }
 static Node* parse_decl(void){
     /* 声明: type name[=init], name[=init], ... ; */
@@ -4526,7 +4526,7 @@ static const char *fsem_tyname(Node *n, const char *ty, char *buf, int bsz){
     if(ty){ snprintf(buf,bsz,"%s",ty); return buf; }
     t=expr_type_adt(n);
     if(type_is_float_t(t)) return float_name_of(t);
-    if(t){ char *s=type_to_string(t); snprintf(buf,bsz,"%s",s?s:"int"); free(s); return buf; }
+    if(t){ char *s=type_to_string(t); snprintf(buf,bsz,"%s",s?s:"int"); free(s); return buf; } /* TRV-TY-EXEMPT: exprname-diag 表达式类型名诊断打印 C4 */
     return "int";
 }
 /* 整浮转换：from（表达式节点 fn 或类型串 fty）→ to（节点 tn / 类型串 tty）。 */
@@ -5040,7 +5040,7 @@ static int parse_decl_simple_adt(Type *base, char **out_ty, char **out_name,
     }
     if(!nd || !compound) goto fail;
     if(!decl_parse(CX.types,base,dt,nd,&pos,0,&r) || pos!=nd) goto fail;
-    ty=type_to_string(r.type);
+    ty=type_to_string(r.type); /* TRV-TY-EXEMPT: decl-out-ty 声明产物类型串（B8 串层退役收口点） C4 */
     if(!ty) goto fail;
     *out_ty=ty; *out_name=(char*)r.name; *out_empty=empty;
     if(out_adt) *out_adt=r.type;               /* 它构造的语义类型：基类型带签名时（函数指针别名）随之带上 */
@@ -5338,7 +5338,7 @@ static tri_wide ty_bytes_w(const char*ty,int*ok){
     if(!ty) return 9;
     /* C3b：桥优先——Type ADT 接管全部尺寸（标量/复合/静态数组递归）；布局表
        与串层递归只兜空结构(size=0)与桥未解码的残量。CX.types 自 main 起恒非空。 */
-    Type *adt=type_from_string(CX.types,ty,struct_type_cb);
+    Type *adt=type_from_string(CX.types,ty,struct_type_cb); /* TRV-TY-EXEMPT: decode 尺寸解码唯一入口（ty_bytes_w） C4 */
     if(adt && type_kind(adt)!=TY_VOID && type_size(adt)>0)
         return (tri_wide)type_size(adt);
     if(is_array(ty)){
@@ -5933,7 +5933,7 @@ static void init_encode(Type*adt,const char*ty,Node*init,unsigned char*d,int siz
         SYM.ICONSUME_DEPTH++;
         for(int i=n0;i<n;i++){
             InitStep st=SYM.ISTEPS[i];
-            int sz=st.adt?(int)type_size(st.adt):ty_bytes(st.ty);   /* C2-e1 */
+            int sz=st.adt?(int)type_size(st.adt):ty_bytes(st.ty);   /* C2-e1 */ /* TRV-TY-EXEMPT: st-init init 编码尺寸双路（adt 空时布局表兜底；C5 复核统一表） C4 */
             if(st.off>=size) break;
             if(sz<1||st.off+sz>size) sz=size-st.off;
             init_encode(st.adt,st.ty,st.item,d+st.off,sz,strinit);
@@ -6477,7 +6477,7 @@ static void parse_program(void){
                             strncat(pdims,dtmp,sizeof(pdims)-strlen(pdims)-1);
                         }
                         if(prt){
-                            vmt_add_multi(f,f->fx->nparams,pndim,ty_bytes(pbase),vd,vs);
+                            vmt_add_multi(f,f->fx->nparams,pndim,ty_bytes(pbase),vd,vs); /* TRV-TY-EXEMPT: vmt VMT 参数块尺寸（ABI 边界；已批豁免维持） C4 */
                             char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s*",pbase); pt=strdup(pbuf);
                         } else {
                             /* 说明符是数组别名（typedef int G[2][3]; int f(G (*p)[2])）：p 指向「2 个 G」，
@@ -7917,7 +7917,7 @@ static int addr_of(Node*n){
                 }
         }                                   /* 成员表从 Type ADT 取（C1-2 起定义即登记） */
         if(off<0){
-            char *sty=bt?type_to_string(bt):NULL;
+            char *sty=bt?type_to_string(bt):NULL; /* TRV-TY-EXEMPT: member-diag 未知成员诊断打印 C4 */
             fprintf(stderr,"UNSUPPORTED: unknown member '%s' (base '%s', base-expr kind=%d name=%s, arrow=%d, fn=%s)\n",
                     lv->s,sty?sty:"(null)",lv->l?lv->l->k:-1,(lv->l&&lv->l->s)?lv->l->s:"?",lv->arrow,CG.CURFN?CG.CURFN:"?");
             free(sty); exit(2);
@@ -7973,7 +7973,7 @@ static void inc_step_add(int dst,int src,LocVar *l,Global *g,int d){
     Type *t=(l&&l->adt)?l->adt:(g?g->adt:NULL);
     if(t&&type_is_ptr_t(t)){ Type *et=type_base(t); if(et) es=type_size(et); }
     if(es<=0){ char *sty=l?l->ty:(g?g->ty:NULL);   /* 语义类型缺席（TRVO 导入等）退回布局串 */
-        if(is_ptr(sty)){ char pb[160]; pointee(sty,pb,sizeof pb); es=ty_bytes(pb); }
+        if(is_ptr(sty)){ char pb[160]; pointee(sty,pb,sizeof pb); es=ty_bytes(pb); } /* TRV-TY-EXEMPT: pointee-sentinel pointee 哨兵三连（B8 复核 Type* 空判定） C4 */
         else es=1; }
     emitf("ADDI %s, %s, %lld",regname(dst),regname(src),d*es);
 }
@@ -9330,7 +9330,7 @@ static void collect_decls(Node*n,int scope){
                 v=&CG.LOC[vi];                    /* 上面的 loc_new 可能已扩容 LOC */
             }
             if(getenv("TRV_TYPE_ASSERT") && v->adt && !v->is_vla
-               && (int)type_size(v->adt)!=ty_bytes(v->ty)){
+               && (int)type_size(v->adt)!=ty_bytes(v->ty)){ /* TRV-TY-EXEMPT: type-assert 调试期跨源对账（B8 复核 NDEBUG 编译掉） C4 */
                 fprintf(stderr,"TYPE MISMATCH local '%s' ty=%s adt=%u\n",
                         v->name,v->ty,type_size(v->adt));
                 exit(3);
@@ -10244,7 +10244,7 @@ static void tvo_import(const char*path){
             }
             if(yield_) continue;
             {   /* 语义类型从 TRVO 线上的类型串取（导入导出是类型串的合法通道）；主单元已有同名对象时不重取 */
-                Global*ig=global_add(name,ty,size,NULL,exg?NULL:type_from_string(CX.types,ty,struct_type_cb));
+                Global*ig=global_add(name,ty,size,NULL,exg?NULL:type_from_string(CX.types,ty,struct_type_cb)); /* TRV-TY-EXEMPT: trvo TRVO 导入解码（既定编解码边界） C4 */
                 if(ig){ ig->ext_size=size; if(align>0) ig->align=align; } }
             if(hex[0]){
                 GROW(CG.TVO_GNAME,CG.CAPTGN,CG.NTG,sizeof(char*));

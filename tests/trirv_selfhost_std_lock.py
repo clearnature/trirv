@@ -593,12 +593,44 @@ def non_posix_implicit(diag):
 
 # ---------------------------------------------------------------- L. 类型字符串单调棘轮
 # (键, 说明, 上限)。上限只降不升，且必须等于当前实测：回升即 FAIL；下降了就同批下调表值。
+# C4 起（2026-12-08 用户拍板）：行内带 /* TRV-TY-EXEMPT: … */ 标注的行在计数前整行抹掉
+# （_mask_exempt 按锚定位，不依赖 raw/stripped 行号对齐）。豁免 = TY_EXEMPT 表登记过的
+# 设计边界，只减不增；未登记的新标注一律锁红。
 TY_RATCHET = [
     ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 48),
-    ("bridge", "type_from_string( + type_to_string( 调用点", 8),
-    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 44),
+    ("bridge", "type_from_string( + type_to_string( 调用点（8 处全部登记豁免后应=0）", 0),
+    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 38),
     ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点", 2),
 ]
+# TRV-TY-EXEMPT 豁免登记（C4，2026-12-08 用户拍板；统一格式 /* TRV-TY-EXEMPT: <站点> <理由> <审计批> */）。
+# 每处豁免不是「跳过」，是「登记为设计边界」：站点、理由、锚三者齐全，B8 审计清单逐条可查。
+# 第 5 列 = 该行期望的 (bridge, helper) 实计数：整行豁免把计数体一并隐掉，靠「行计数贴表」
+# 防在已豁免行上再添新的计数体（审核 2026-12-08 补）；行计数变了（新增/退役/改动）即 FAIL。
+# 只减不增：退役 = 同一提交里删源码标注 + 删本表行；新增标注（未同时登记）一律 FAIL。
+TY_EXEMPT = [
+    # (站点, 理由, 审计批, 行内容锚——strip_c 后仍存活的真实代码文本，全文件唯一, 期望(bridge,helper))
+    ("print",            "诊断/产出打印唯一出口（ty_print 驻点；10 调用者实证）",  "C4", "ty_print(Type *t)", (1, 0)),
+    ("generic-dispatch", "_Generic 关联分派串匹配（strcmp(cts,aty)，非纯诊断；B8 串层分派退役点）",
+                                                                                   "C4", "ct?type_to_string(ct):NULL", (1, 0)),
+    ("intptr-diag",      "int→ptr 转换诊断打印",                                   "C4", "line,ty,type_to_string(t));", (1, 0)),
+    ("exprname-diag",    "表达式类型名诊断打印",                                   "C4", "char *s=type_to_string(t); snprintf", (1, 0)),
+    ("decl-out-ty",      "声明产物类型串（B8 串层退役收口点）",                    "C4", "ty=type_to_string(r.type);", (1, 0)),
+    ("member-diag",      "未知成员诊断打印",                                       "C4", "bt?type_to_string(bt):NULL", (1, 0)),
+    ("decode",           "尺寸解码唯一入口（ty_bytes_w）",                         "C4", "Type *adt=type_from_string(CX.types,ty,struct_type_cb);", (1, 0)),
+    ("trvo",             "TRVO 导入解码（既定编解码边界）",                        "C4", "exg?NULL:type_from_string(CX.types,ty,struct_type_cb));", (1, 0)),
+    ("st-init",          "init 编码尺寸双路（adt 空时布局表兜底；C5 复核统一表）", "C4", "ty_bytes(st.ty)", (0, 1)),
+    ("vmt",              "VMT 参数块尺寸（ABI 边界；已批豁免维持）",               "C4", "ty_bytes(pbase)", (0, 1)),
+    ("pointee-sentinel", "pointee 哨兵三连（B8 复核 Type* 空判定）",               "C4", "es=ty_bytes(pb)", (0, 3)),
+    ("type-assert",      "调试期跨源对账（B8 复核 NDEBUG 编译掉）",                "C4", "ty_bytes(v->ty)", (0, 1)),
+]
+
+
+def _mask_exempt(code):
+    """C4 豁免标注：带 TY_EXEMPT 锚的行整行抹掉后再数棘轮（按锚定位，不按行号）。"""
+    return "\n".join("" if any(a in ln for _, _, _, a, _want in TY_EXEMPT) else ln
+                     for ln in code.split("\n"))
+
+
 # 字符串类型助手的全部入口：吃或吐「类型串」的编译器内部函数。新增同类函数必须进这张表（表外的新函数
 # 不被 ③ 计数——评审时核对；M2-3b 收口时这些函数的字符串版全部删除）。
 TY_HELPER_NAMES = (
@@ -1355,7 +1387,8 @@ int main(int argc, char **argv){
     with open(os.path.join(ROOT, "cc", "trirv_cc.c"), encoding="utf-8") as fp:
         cc_text = fp.read()
     cc_code = blank_directives(strip_c(cc_text))
-    cnt = ty_ratchet_counts(cc_code)
+    raw_lines = cc_text.split("\n")
+    cnt = ty_ratchet_counts(_mask_exempt(cc_code))
     for key, desc, cap in TY_RATCHET:
         if cnt[key] > cap:
             why = "回升：新增的类型串通道改用 Type* API"
@@ -1364,13 +1397,36 @@ int main(int argc, char **argv){
         else:
             why = ""
         check("L 棘轮 %s：%d = 上限 %d（%s）" % (key, cnt[key], cap, desc), cnt[key] == cap, why)
-    mcnt = ty_ratchet_counts(cc_code + TY_MUT)
+    mcnt = ty_ratchet_counts(_mask_exempt(cc_code) + TY_MUT)
     deltas = {k: mcnt[k] - cnt[k] for k in TY_MUT_WANT}
     check("L 能红自证：变异样本的新增全部被计数（声明 +1 / 桥接 +1 / 助手 +2 / 类型串比较 +2）",
           deltas == TY_MUT_WANT, "实测增量 %s" % deltas)
-    ccnt = ty_ratchet_counts(cc_code + TY_CLEAN)
+    ccnt = ty_ratchet_counts(_mask_exempt(cc_code) + TY_CLEAN)
     zero = {k: ccnt[k] - cnt[k] for k in TY_MUT_WANT}
     check("L 干净样本：只用 Type* API 的代码零计数", all(v == 0 for v in zero.values()), "实测增量 %s" % zero)
+    reg_idx, ok, why = set(), True, []
+    for site, reason, batch, anchor, want in TY_EXEMPT:
+        hits = [i for i, ln in enumerate(raw_lines) if anchor in ln]
+        mh = [i for i in hits if "TRV-TY-EXEMPT" in raw_lines[i]]
+        reg_idx.update(mh)
+        if len(hits) != 1 or len(mh) != 1:
+            ok = False
+            why.append("%s 锚%d处/已标注%d处" % (site, len(hits), len(mh)))
+        else:
+            ln = raw_lines[hits[0]]
+            gb = len(re.findall(r"\btype_(?:from|to)_string\s*\(", ln))
+            gh = sum(len(re.findall(r"\b%s\s*\(" % re.escape(h), ln)) for h in TY_HELPER_NAMES)
+            if (gb, gh) != tuple(want):
+                ok = False
+                why.append("%s 行实计 b%d/h%d ≠ 登记 b%d/h%d（整行豁免禁再添计数体）" % (site, gb, gh, want[0], want[1]))
+    stray = sorted(i + 1 for i, ln in enumerate(raw_lines)
+                   if "TRV-TY-EXEMPT" in ln and i not in reg_idx)
+    if stray:
+        ok = False
+        why.append("未登记标注第%s行" % stray)
+    nb = sum(1 for i in reg_idx if re.search(r"\btype_(from|to)_string\s*\(", raw_lines[i]))
+    check("L 豁免登记：%d 处（bridge %d + 通道 %d）锚唯一、逐处标注、行计数贴表、无未登记（只减不增；B8 审计清单）"
+          % (len(TY_EXEMPT), nb, len(TY_EXEMPT) - nb), ok, "; ".join(why[:4]))
 
     # ---------- L2. 函数行数棘轮（2026-12-07 用户批准）----------
     flen = func_lengths(cc_code)
