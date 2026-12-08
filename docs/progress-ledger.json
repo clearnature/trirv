@@ -390,6 +390,23 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 十套件 + diffid（含 ASan）+ 堆 + L3"
+    },
+    {
+      "batch": "C2-f——尾部 6 助手退役（member_find→agg_target 查表、bitint_of/is_bitint_ty→kind+bit_width、ty_size→type_size+kind、ty_align_of→type_align 塌缩+语义递归、canon_type→ty_print(adt)；pointee 双路哨兵归 C3 豁免、ty_bytes_w 归 C5）；ty_helper 87→66（ty_align_of 纯语义化出闭集）、ty_decl 61→54、bridge 10→8、ty_strcmp 32→30；战实录：stride 语义化暴露 4 个合成局部（__sretptr/__cmpd_N/__vla_mark/__vmt_stride）adt=NULL→type_size(NULL)=0→槽静默别名——锁 K 锚先红、指令级对拍+TRV_DUMP_LOC 定位根因，四处创建点按构造补 adt + spilled 局部诚实守卫",
+      "commit": "本笔",
+      "src_sha256_16": "3518a0ac4dd92544",
+      "lines": 11406,
+      "ratchet": {
+        "ty_decl": 54,
+        "bridge": 8,
+        "ty_helper": 66,
+        "ty_strcmp": 30
+      },
+      "heap_peak_tryte": 29369475,
+      "heap_note": "worktree wt_c2e3 探针实测（落地源码 sha 相同）；比 C2-e3b −62,253 tryte",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "C 系列收官批；C2 里程碑冷缓存全量落地后单独跑（186 套）"
     }
   ]
 }

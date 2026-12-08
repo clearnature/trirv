@@ -594,15 +594,15 @@ def non_posix_implicit(diag):
 # ---------------------------------------------------------------- L. 类型字符串单调棘轮
 # (键, 说明, 上限)。上限只降不升，且必须等于当前实测：回升即 FAIL；下降了就同批下调表值。
 TY_RATCHET = [
-    ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 61),
-    ("bridge", "type_from_string( + type_to_string( 调用点", 10),
-    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 87),
-    ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点", 32),
+    ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 54),
+    ("bridge", "type_from_string( + type_to_string( 调用点", 8),
+    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 66),
+    ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点", 30),
 ]
 # 字符串类型助手的全部入口：吃或吐「类型串」的编译器内部函数。新增同类函数必须进这张表（表外的新函数
 # 不被 ③ 计数——评审时核对；M2-3b 收口时这些函数的字符串版全部删除）。
 TY_HELPER_NAMES = (
-    "ty_bytes", "ty_bytes_w", "ty_size", "ty_natural", "ty_align_of", "is_ptr", "is_array",
+    "ty_bytes", "ty_bytes_w", "ty_size", "ty_natural", "is_ptr", "is_array",
     "is_char_ty", "is_bool_ty", "pointee", "array_elem", "array_count", "struct_find",
     "member_find", "canon_type", "innermost_elem", "char_signed", "bitint_of", "is_bitint_ty",
         # C2-a：sret 三处判定共用的双路助手（语义优先；哨兵与直接调用回退串）
@@ -1460,7 +1460,8 @@ int main(int argc, char **argv){
     # 旧存储；本锁拦旧平表的字段 / 类型 / 弹出函数任何形式的回潮。cc_code 已 strip_c + blank_directives，
     # 注释与字面量里的历史名不算。ptype_push / ptype_find / ltypedef_add / tag_* 等 wrapper 名是
     # 统一表的单路径入口，不在本锁范围（改名归 C 系列命名清理）。
-    RETIRED_SYM = [r"\bPTYPES\b", r"\bNPTYPE\b", r"\bCAPPTYPE\b", r"\bPTypeEnt\b", r"\bptype_pop\b",
+    RETIRED_SYM = [r"\bmember_find\b", r"\bbitint_of\b", r"\bis_bitint_ty\b", r"\bty_size\b", r"\bcanon_type\b", r"\bchar_signed\b",
+                   r"\bPTYPES\b", r"\bNPTYPE\b", r"\bCAPPTYPE\b", r"\bPTypeEnt\b", r"\bptype_pop\b",
                    r"\bCEX\b", r"\bNCEX\b", r"\bCExpr\b",
                    r"\bLTDEFS\b", r"\bNLTDEF\b", r"\bCAPLTDEF\b", r"\bLTypedef\b", r"\bltypedef_pop\b",
                    r"\bTYPEDEFS\b", r"\bNTDEF\b", r"\bCAPTDEF\b",

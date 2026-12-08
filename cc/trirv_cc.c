@@ -3161,10 +3161,9 @@ static void parse_static_assert(int ln){
         cx_errorf("L%d: error: static assertion failed\n",ln);
     }
 }
-static char *canon_type(const char*ty);               /* P1.4c Type ADT 规范化 */
 static Type *struct_type_cb(const char *ty);
 static Type *struct_type_of(StructDef *sd);
-static int ty_align_of(Type *adt, const char *ty);   /* C11 _Alignof（adt = 语义类型；ty 仍用于 StructDef 的 _Alignas 覆盖）*/
+static int ty_align_of(Type *adt);   /* C11 _Alignof（adt = 语义类型；ty 仍用于 StructDef 的 _Alignas 覆盖）*/
 static int is_char_ty(const char *ty);
 static int parse_decl_simple_adt(Type *base, char **out_ty, char **out_name,
                                  int *out_empty, Type **out_adt);
@@ -3517,7 +3516,7 @@ static Node* parse_unary(void){
             cx_errorf("L%d: error: invalid application of '_Alignof' to an incomplete type '%s'\n",ln,ib); return nnew(N_ERR);
           } }
         Node*n=nnew(N_NUM);
-        n->numw=ty_align_of(aladt,ty);
+        n->numw=ty_align_of(aladt);
         return n;
         }                                   /* aladt 声明块 */
     }                                       /* _Alignof */
@@ -3658,7 +3657,6 @@ static Node* parse_initval_r(void);
 static int eval_r(Node*n);
 static void gen_stmt_r(Node*n);
 static StructDef* struct_find(const char*ty);
-static Member* member_find(const char*sty,const char*mn);
 static int is_array(const char*ty);
 static int is_ptr(const char*ty);
 static char* array_elem(const char*ty);
@@ -3709,9 +3707,13 @@ static const char* init_sub_ty(Type*adt,const char*ty,int pos,const char*name,Ty
         return intern_elem(ty);              /* 借用语义：驻留，不交所有权（调用方不释放） */
     }
     if(name){
-        Member*m=member_find(ty,name);       /* 串层：命名成员的布局串 */
-        if(subout) *subout=(m&&m->adt)?m->adt:NULL;
-        return m?m->ty:NULL;
+        StructDef*sd=agg_target(adt,ty);     /* C2-f：语义优先/串回退（member_find 退役） */
+        if(sd) for(int i=0;i<sd->nm;i++) if(!strcmp(sd->m[i].name,name)){
+            if(subout) *subout=sd->m[i].adt;
+            return sd->m[i].ty;
+        }
+        if(subout) *subout=NULL;
+        return NULL;
     }
     { StructDef*sd=agg_target(adt,ty);       /* C2-e2：语义优先/串回退（同 agg_target 口径） */
       if(sd&&pos>=0&&pos<sd->nm){
@@ -4204,7 +4206,7 @@ static Node* parse_decl(void){
             dty=strdup(buf2);
         }
         n->dx->dnames[n->dx->ndecls]=name;
-        n->dx->dtypes[n->dx->ndecls]=canon_type(dty);
+        n->dx->dtypes[n->dx->ndecls]=dadt?ty_print(dadt):strdup(dty);   /* C2-f：ADT 打印取代串规范化 */
         /* 拆成独立语句：同一表达式里先写 n->dtypes 再把它作为 call 实参，
          * 在自举 stage1 上曾出现实参读到 NULL（ADT 丢失）；显式分步稳定。 */
         {
@@ -4301,7 +4303,7 @@ static Node* parse_vla_decl(void){
         dims=realloc(dims,sizeof(Node*)*(size_t)(nd+1)); dims[nd++]=d;
     }
     char buf[256]; snprintf(buf,sizeof(buf),"%s*",base);
-    n->dx->dnames[0]=name; n->dx->dtypes[0]=canon_type(buf);
+    n->dx->dnames[0]=name; n->dx->dtypes[0]=vadt?ty_print(vadt):strdup(buf);   /* C2-f：ADT 打印取代串规范化 */
     { Type*bt=vadt;                    /* 语义类型按构造给出（M2-3b C1-2）：每一维都是运行期维度 */
       for(int d=nd-1;d>=0&&bt;d--) bt=type_array(CX.types,bt,-1,1);
       n->dx->dtypes_adt[0]=bt; }
@@ -4955,19 +4957,15 @@ static int bitint_spec(int uns){
  * char、__tbool 为 1；__tint2 为 4；struct/union/数组取成员/元素最大对齐
  * （layout_struct 默认 9）；其余标量与指针 9。
  * 在解析期折叠为 N_NUM——类型此时已完整登记（C 作用域规则），不新增节点种类。 */
-static int ty_align_of(Type *adt, const char *ty){
-    if(!ty||!*ty) return 9;
+static int ty_align_of(Type *adt){
+    if(!adt) return 9;   /* 毒化兜底；原串回退分支（is_char_ty/is_bool_ty/__tint2/__tbool 的 strcmp）随语义化退役 */
     {   /* 已登记的聚合体以布局真值为准（_Alignas 成员抬高了 aln 时 ADT 不知道）；
          * 数组对齐 = 元素对齐 */
         StructDef*sd=struct_of(adt);   /* C2-a：语义类型反查（adt 空只可能是毒化语句，到不了这） */
         if(sd&&sd->aln>0) return sd->aln;
-        if(adt&&type_kind(adt)==TY_ARRAY){ char*el=array_elem(ty); int a=ty_align_of(type_base(adt),el); free(el); return a>0?a:9; }   /* C2-b */
+        if(type_kind(adt)==TY_ARRAY){ int a=ty_align_of(type_base(adt)); return a>0?a:9; }   /* C2-f：语义递归 */
     }
-    if(adt && type_align(adt)>0) return (int)type_align(adt);
-    if(is_char_ty(ty)) return 1;
-    if(is_bool_ty(ty)) return 1;
-    if(!strcmp(ty,"__tint2")) return 4;
-    if(!strcmp(ty,"__tbool")) return 1;
+    if(type_align(adt)>0) return (int)type_align(adt);
     return 9;
 }
 /* C11 _Alignas 实参（2026-12-05）：_Alignas(常量表达式) 或 _Alignas(类型名)。
@@ -5000,16 +4998,6 @@ static void alignas_trailing(void){ if(accept("_Alignas")) SYM.LAST_TYPE_ALIGN=a
 
 /* P1.4c：声明/typedef 的字符串类型经 Type ADT 规范化；无法解析的
  * 旧形态（如 va_list）原样保留。 */
-static char *canon_type(const char *ty){
-    Type *t;
-    char *s;
-    if(!ty) return NULL;
-    if(!CX.types) return strdup(ty);
-    t=type_from_string(CX.types,ty,struct_type_cb);
-    if(!t) return strdup(ty);
-    s=type_to_string(t);
-    return s?s:strdup(ty);
-}
 
 /* P1.4d：用 decl_parse 接住“指针/名字/数组”声明符；遇到函数参数表、
  * 函数指针等复杂形态返回 0，由旧路径兜底。 */
@@ -5083,22 +5071,6 @@ fail:
  * 回绕点 = 存入 _BitInt 对象（store_mem*）、cast 到 _BitInt（eval N_CAST）、
  * 函数返回 _BitInt（N_RETURN）、静态初值（init_encode）。
  * 只认"恰为 _BitInt(N)"的串：带星号或方括号后缀的是指针/数组，不是位精度整数本身。 */
-static int bitint_of(const char*ty,int*width,int*sgnd){
-    int u=0, n=0, nd=0;
-    const char*p=ty, *q;
-    if(!ty||!*ty) return 0;
-    if(!strncmp(p,"unsigned ",9)){ u=1; p+=9; }
-    else if(!strncmp(p,"signed ",7)) p+=7;
-    if(strncmp(p,"_BitInt(",8)) return 0;
-    q=p+8;
-    while(*q>='0'&&*q<='9'){ n=n*10+(*q-'0'); if(n>1000000) return 0; nd++; q++; }
-    if(!nd||q[0]!=')'||q[1]) return 0;
-    if(n<1||n>64) return 0;
-    if(width) *width=n;
-    if(sgnd) *sgnd=!u;
-    return 1;
-}
-static int is_bitint_ty(const char*ty){ return bitint_of(ty,NULL,NULL); }
 static tri_wide bitint_pow2(int n){ tri_wide v=1; for(int i=0;i<n;i++) v*=2; return v; }
 /* 任意整数 → _BitInt(N) 的原始位型（v mod 2^N，非负）——编译期版本 */
 static tri_wide bitint_raw_const(tri_wide v,int n){
@@ -5323,13 +5295,6 @@ member_reg:
 }
 /* typedef 名解引用（批次 6.3a：musl FILE 经 `typedef struct _IO_FILE FILE;`
  * 使用——成员访问按别名查不到结构体，先解一层 typedef） */
-static Member* member_find(const char*sty,const char*mn){
-    StructDef*sd=struct_find(sty);
-    if(!sd){ const char*t2=typedef_find(sty); if(t2&&t2!=sty) sd=struct_find(t2); }
-    if(!sd) return NULL;
-    for(int i=0;i<sd->nm;i++) if(!strcmp(sd->m[i].name,mn)) return &sd->m[i];
-    return NULL;
-}
 /* 去掉最外层 [n]：int[5] -> int；int[3][4] -> int[4]；int[6]*[2] -> int[6]*。
  * 最外层的维度组是**结尾那段连续维度组的第一组**，不能笼统取第一个 '['：打印口径（type_to_string）是
  * 元素类型串 + 维度组序列、外维在前，元素类型自身是数组时维度组直接续在后面（int[2][3] 是「2 个 int[3]」），
@@ -5432,10 +5397,6 @@ static int ty_bytes(const char*ty){
         exit(1);
     }
     return (int)n;
-}
-static int ty_size(const char*ty,int *isarr){
-    if(isarr) *isarr=is_array(ty)?1:0;
-    return ty_bytes(ty);
 }
 
     /* 0.1.16：原型返回类型/变参——
@@ -6018,8 +5979,8 @@ static void init_encode(Type*adt,const char*ty,Node*init,unsigned char*d,int siz
         }
         return;
     }
-    { int bw,bs;
-      if(bitint_of(ty,&bw,&bs)){                             /* C23 _BitInt(N) 全局对象：初值存原始位型 */
+    { int bw;
+      if(adt&&type_kind(adt)==TY_BITINT){ bw=adt->bit_width;   /* C2-f：语义版（原串解析退役，bs 随之不再读）；_BitInt 全局对象初值存原始位型 */
           tri_wide cv=0; int known=0;
           if(init->k==N_NUM){ cv=init->numw; known=1; }
           else { SVal sv; if(s_static(init,&sv)&&!sv.sym){ cv=sv.v; known=1; } }
@@ -8859,8 +8820,8 @@ static int eval_r(Node*n){
             emitf("REM %s, %s, %s",regname(d),regname(v),regname(SCRATCH));
             return d;
         }
-        { int bw,bs;
-          if(n->s && bitint_of(n->s,&bw,&bs)){
+        { int bw,bs; Type*cat=expr_type_adt(n);
+          if(cat&&type_kind(cat)==TY_BITINT){ bw=cat->bit_width; bs=cat->bit_signed;   /* C2-f：语义版 */
               /* C23 cast 到 _BitInt(N)：化成规范值（原始位型 → 有符号还原）。
                  `(_BitInt(4))9` 的值是 −7，不是 9。 */
               int v=eval(n->e);
@@ -9385,13 +9346,13 @@ static void collect_decls(Node*n,int scope){
                 if(scope>=256){ fprintf(stderr,
                     "VLA in function with too many scopes (>%d)\n",255); exit(1); }
                 if(scope>=0&&CG.VLA_MARK[scope]<0){
-                    LocVar*m=loc_new(); m->name="__vla_mark"; m->ty="int*";
+                    LocVar*m=loc_new(); m->name="__vla_mark"; m->ty="int*"; m->adt=type_ptr(CX.types,slot_int_t(),0);
                     m->spilled=1; m->scope=scope; CG.VLA_MARK[scope]=CG.NLOC-1;
                 }
                 v=&CG.LOC[vi];                    /* 上面的 loc_new 可能已扩容 LOC */
             }
             if(getenv("TRV_TYPE_ASSERT") && v->adt && !v->is_vla
-               && (int)type_size(v->adt)!=ty_size(v->ty,NULL)){
+               && (int)type_size(v->adt)!=ty_bytes(v->ty)){
                 fprintf(stderr,"TYPE MISMATCH local '%s' ty=%s adt=%u\n",
                         v->name,v->ty,type_size(v->adt));
                 exit(3);
@@ -9408,12 +9369,12 @@ static void collect_decls(Node*n,int scope){
                 }
                 continue;
             }
-            int isarr; ty_size(v->ty,&isarr);
+            int isarr=(v->adt&&type_kind(v->adt)==TY_ARRAY);   /* C2-f：语义版 */
             /* 1-tryte 整数必须落栈：赋值要按 tryte 截断（SB mod 243），读取要按符号性
              * 扩展（LB/LBU）。放在寄存器里就没有这个归一化点，signed char c=200
              * 会原样返回 200 而不是 -43。 */
             v->spilled = v->is_vla || isarr || struct_of(v->adt)!=NULL
-                       || is_bitint_ty(v->ty)          /* _BitInt：存取即回绕，必须经类型化存取 */
+                       || (v->adt&&type_kind(v->adt)==TY_BITINT)          /* _BitInt：存取即回绕，必须经类型化存取 */
                        || !strcmp(v->ty,"va_list") || is_char_t(v->adt) || (v->adt&&type_kind(v->adt)==TY_BOOL)   /* C2-d */
                        || type_is_volatile(v->adt);   /* volatile 对象每次访问都落内存槽 */
         }
@@ -9457,7 +9418,7 @@ static void collect_decls(Node*n,int scope){
                         CMPD_MAX_SITES); exit(1); }
             char*nm=CG.CMPD_ARENA+CG.CMPD_USED;
             CG.CMPD_USED+=1+snprintf(nm,32,"__cmpd_%d",CG.NLOC);
-            LocVar*h=loc_new(); h->name=nm; h->ty="int*"; h->spilled=1; h->scope=scope;
+            LocVar*h=loc_new(); h->name=nm; h->ty="int*"; h->adt=type_ptr(CX.types,slot_int_t(),0); h->spilled=1; h->scope=scope;
             n->strsym=CG.NLOC;
         }
         break;
@@ -9570,8 +9531,8 @@ static void gen_func(Node*f){
     CG.FUNC_SRET = agg_target(f->fx->ret_adt,f->fx->rettype)!=NULL;   /* C2-a：语义优先，哨兵回退串 */
     CG.FUNC_RET_BYTES = CG.FUNC_SRET ? ty_bytes(f->fx->rettype) : 0;
     CG.FUNC_RET_BITW = 0; CG.FUNC_RET_BITS = 0;
-    if(f->fx->rettype) (void)bitint_of(f->fx->rettype,&CG.FUNC_RET_BITW,&CG.FUNC_RET_BITS);
     { Type*rat=f->fx->ret_adt;   /* C2-d：本单元定义恒有语义返回类型（导入函数不进 gen_func） */
+      if(rat&&type_kind(rat)==TY_BITINT){ CG.FUNC_RET_BITW=rat->bit_width; CG.FUNC_RET_BITS=rat->bit_signed; }   /* C2-f：语义版 */
       CG.FUNC_RET_BOOL = rat&&type_kind(rat)==TY_BOOL; }
     int abase = CG.FUNC_SRET?1:0;
     pp_set(!anycall&&!f->fx->variadic, f->fx->nparams);   /* 必须在寄存器分配之前定池 */
@@ -9580,11 +9541,11 @@ static void gen_func(Node*f){
         /* 语义类型取解析期登记的（C1-2：形参的说明符与声明符按构造给出）；取不到的（不透明类型名等）为空 */
         v->adt=(f->fx->ptypes_adt&&i<f->fx->nparams)?f->fx->ptypes_adt[i]:NULL;
         if(vol_param_of(f,i)&&v->adt) v->adt=type_apply_volatile(v->adt);
-        int isarr; ty_size(v->ty,&isarr);
+        int isarr=(v->adt&&type_kind(v->adt)==TY_ARRAY);   /* C2-f：语义版 */
         /* 形参同理：char 类形参必须在入口按 tryte 归一化，故落栈后用 LB/LBU 读回。
          * struct 形参按值传：入口从 aN（= 源地址）逐字拷进本地副本，之后它就是
          * 一个普通结构体局部变量 —— 修改与调用方完全隔离。 */
-        v->spilled = isarr || is_char_t(v->adt) || (v->adt&&type_kind(v->adt)==TY_BOOL) || is_bitint_ty(v->ty) || struct_of(v->adt)!=NULL   /* C2-d */
+        v->spilled = isarr || is_char_t(v->adt) || (v->adt&&type_kind(v->adt)==TY_BOOL) || (v->adt&&type_kind(v->adt)==TY_BITINT) || struct_of(v->adt)!=NULL   /* C2-d */
                      || !strcmp(v->ty,"__tint2") || !strcmp(v->ty,"__tbool")
                      || !strcmp(v->ty,"va_list")    /* va_arg 需取 ap 的地址：必须落槽 */
                      || type_is_volatile(v->adt);
@@ -9602,7 +9563,7 @@ static void gen_func(Node*f){
             VmtVar *vv=&CG.VMTV[CG.NVMTV]; vv->var_idx=idx; vv->ndims=SYM.VMT[vi].ndims;
             for(int d=0;d<=SYM.VMT[vi].ndims;d++){
                 LocVar*h=loc_new(); h->name=strdup("__vmt_stride");
-                h->ty="int"; h->spilled=1; h->scope=pscope;
+                h->ty="int"; h->adt=slot_int_t(); h->spilled=1; h->scope=pscope;
                 vhid[nvent][d]=CG.NLOC-1;
             }
             vent[nvent]=&SYM.VMT[vi]; vmv[nvent]=CG.NVMTV; CG.NVMTV++; nvent++;
@@ -9610,7 +9571,7 @@ static void gen_func(Node*f){
     }
     if(f->fx->variadic){ LocVar*vb=loc_new(); vb->name="__argbase"; vb->ty="int"; vb->adt=type_basic(CX.types,TY_INT); vb->spilled=1; vb->scope=pscope; }
     CG.FUNC_SRET_LOC=-1;
-    if(CG.FUNC_SRET){ LocVar*vb=loc_new(); vb->name="__sretptr"; vb->ty="int*"; vb->spilled=1; vb->scope=pscope;
+    if(CG.FUNC_SRET){ LocVar*vb=loc_new(); vb->name="__sretptr"; vb->ty="int*"; vb->adt=type_ptr(CX.types,slot_int_t(),0); vb->spilled=1; vb->scope=pscope;
                    CG.FUNC_SRET_LOC=CG.NLOC-1; }   /* 必须排在形参之后：下面按 LOC[i] 索引形参 */
     collect_decls(f->fx->fbody,pscope);
     CG.CUR_SCOPE=pscope;
@@ -9619,7 +9580,7 @@ static void gen_func(Node*f){
        寄存器驻留直比 513215599 失败实证）——与 char/struct 同款处理 */
     for(int i=0;i<CG.NLOC;i++)
       if(!CG.LOC[i].is_static && !CG.LOC[i].spilled && (!strcmp(CG.LOC[i].ty,"__tint2") || !strcmp(CG.LOC[i].ty,"__tbool")
-                                                   || is_bitint_ty(CG.LOC[i].ty)))
+                                                   || (CG.LOC[i].adt&&type_kind(CG.LOC[i].adt)==TY_BITINT)))
         CG.LOC[i].spilled=1;   /* 存取即窄化口径：tint2/tbool 必经 LW4|LB / SW4|SB */
     for(int i=0;i<CG.NLOC;i++){
         if(CG.LOC[i].is_static) continue;                                /* 全局存储，不占帧/寄存器 */
@@ -9633,8 +9594,12 @@ static void gen_func(Node*f){
     }
     int spill=0;
     for(int i=0;i<CG.NLOC;i++) if(!CG.LOC[i].is_static&&CG.LOC[i].spilled){
+        if(!CG.LOC[i].adt&&!CG.LOC[i].is_vla){   /* C2-f：stride 语义化后 NULL adt 会静默算 0 造成槽别名 */
+            fprintf(stderr,"internal: spilled local '%s' has no semantic type\n",CG.LOC[i].name);
+            exit(1);
+        }
         CG.LOC[i].off=spill;
-        spill += CG.LOC[i].is_vla ? 18 + 9*(CG.LOC[i].vla_ndims+1) : ty_size(CG.LOC[i].ty,NULL);
+        spill += CG.LOC[i].is_vla ? 18 + 9*(CG.LOC[i].vla_ndims+1) : (int)type_size(CG.LOC[i].adt);
     }
     /* 位运算/移位不再占任何 callee-saved 工作寄存器（2026-11-22 本征直发，
        方案 A 的 s7-s11 + s2-s6/s1 抢占机制退役）——工作寄存器需求归零。 */
@@ -9738,7 +9703,7 @@ static void gen_func(Node*f){
              * 后续 LB/LBU 读回时符号性才与 C 一致；__tint2 形参同理——
              * SW4 把入参截/符号化到 20-trit（实参寄存器传的是全宽词，
              * 不截则 callee 读到未窄化值）。 */
-            if(is_char_t(v->adt) || (v->adt&&type_kind(v->adt)==TY_BOOL) || !strcmp(v->ty,"__tint2") || !strcmp(v->ty,"__tbool") || is_bitint_ty(v->ty)){
+            if(is_char_t(v->adt) || (v->adt&&type_kind(v->adt)==TY_BOOL) || !strcmp(v->ty,"__tint2") || !strcmp(v->ty,"__tbool") || (v->adt&&type_kind(v->adt)==TY_BITINT)){   /* C2-f */
                 int r=tacq(); emitf("ADDI %s, a%d, 0",regname(r),i+abase);
                 store_off(r,8,v->off,v->adt); CG.TDN=0;
             } else { store_off(10+i+abase, 8, v->off, v->adt); }
