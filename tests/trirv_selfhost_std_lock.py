@@ -600,7 +600,8 @@ TY_RATCHET = [
     ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 48),
     ("bridge", "type_from_string( + type_to_string( 调用点（8 处全部登记豁免后应=0）", 0),
     ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 38),
-    ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点", 2),
+    ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点（C5-1 清点：名单 +cts|aty，L2820 纳入；清点修正见条目 census 键）", 3),
+    ("ty_strchr", "strchr / strstr 类型串形状探针（C5-1 新立：全量口径基线 32——25 行锚+行计数贴表+根名 24 双向核对；18 处 EXCL 排除登记）", 32),
 ]
 # TRV-TY-EXEMPT 豁免登记（C4，2026-12-08 用户拍板；统一格式 /* TRV-TY-EXEMPT: <站点> <理由> <审计批> */）。
 # 每处豁免不是「跳过」，是「登记为设计边界」：站点、理由、锚三者齐全，B8 审计清单逐条可查。
@@ -631,6 +632,79 @@ def _mask_exempt(code):
                      for ln in code.split("\n"))
 
 
+
+# ty_strchr 清点（C5-1，2026-12-08 用户裁定：单列棘轮、基线 32 全量口径、三套并用）。
+# 全量普查（strip_c 口径）：50 处 strchr/strstr = 32 处类型串形状探针（登记于 TY_STRCHR，行计数贴表）
+# + 18 处 token/汇编文本（EXCL 排除登记）。根名计数器（首参 ∈ ty|lty|pbase|mty2|ret|ct|sv|n->s，根 24）
+# 双向核对——新增根名站点无登记即越 32 锁红；站点退役未删表行即锚失配锁红；任何未分类新站点由
+# 「全量 50 分类穷尽」锁红。勘误链 8→14→32（tmp/routeb/m23b/c5_strchr_families.md）。
+TY_STRCHR_ROOT = re.compile(r"^\s*(ty|lty|pbase|mty2|ret|ct|sv)\b|^\s*n->s\b")
+TY_STRCHR = [
+    # (行锚——raw 行内唯一子串, 期望命中行数, 每行期望 strchr/strstr 调用数)
+    ("char *b=strchr(ty,", 1, 1),             # 2731 compound_fill_dim 目标类型串
+    ("p=strchr(p,", 1, 1),                    # 2734 回扫（p 派生自 b）
+    ("sv&&strchr(sv,", 1, 1),                 # 2866 复合字面量目标类型串
+    ("char *b=strchr(sv,", 1, 1),             # 2869 同上（回填行数）
+    ("n->s&&strchr(n->s,", 1, 1),             # 2964 N_CAST 类型串字段（间接调用判定）
+    ("br=strchr(lty,", 1, 2),                 # 3490 param_decay_lty 形参布局串（lty+br）
+    ("!strchr(ty,'*')||init", 1, 1),          # 3979 int→ptr 诊断（声明类型串）
+    ("LAST_TYPE_TAGGED&&strchr(ty,", 1, 2),   # 4024 parse_type_adt 产物（块内纯类型声明）
+    ("char *br=strchr(tmp,", 2, 2),           # 4203+6358 dty/gty 拷贝回填（tmp+br，同文行对）
+    ("strchr(ty,'*')) return NULL", 1, 1),    # 4813 incomplete_agg
+    ("去掉数组维度后看元素类型", 1, 1),           # 4814 incomplete_agg
+    ("ty && strchr(ty,", 1, 1),               # 5072 is_array（TY_HELPER_NAMES 成员）
+    ("if(strchr(mty2,", 1, 2),                # 5222 柔性数组成员判定
+    ("int flexm = (strchr(mty2,", 1, 2),      # 5252 同上
+    ("e=strchr(b,", 1, 1),                    # 5300 array_elem 回扫（b 指进 ty）
+    ("const char*b=strchr(ty,", 1, 1),        # 5346 ty_bytes_w 尺寸解码
+    ("int ptr=strchr(ct,", 1, 1),             # 5669 const_eval N_CAST 类型串字段
+    ("br0=strchr(pbase,", 1, 1),              # 6065 param_array_decay strdup(pt)
+    ("first_end=strchr(dims,", 1, 1),         # 6104 维度片段（重组 pt）
+    ("LAST_TYPE_TAGGED&&strchr(ret,", 1, 2),  # 6207 文件作用域说明符类型串
+    ('!strncmp(n->s,"char",4) && !strchr(n->s,', 1, 1),   # 8778 codegen N_CAST 窄化（char）
+    ('!strcmp(n->s,"_Bool") && !strchr(n->s,', 1, 1),     # 8787（_Bool）
+    ('!strcmp(n->s,"__tbool") && !strchr(n->s,', 1, 1),   # 8792（__tbool）
+    ('!strcmp(n->s,"__tint2") && !strchr(n->s,', 1, 1),   # 8809（__tint2）
+]
+TY_STRCHR_EXCL = [
+    # (行锚, 期望命中行数, 每行期望调用数, 理由)
+    ("!strstr(body,", 1, 1, "预处理 __VA_OPT__ 探测（宏体文本）"),
+    ('strstr(body,"##")', 1, 1, "宏体 ## 粘接探测（宏体文本）"),
+    ("strstr(m->body,", 1, 1, "__VA_OPT__ 探测（宏定义体）"),
+    ('strstr(n->s,"target")', 1, 1, "间接调用标记 (*target)——非类型串（用户令二次确认 2026-12-08）"),
+    ("amp=strchr(line,'&');", 2, 1, "汇编行 '&' 操作数扫描（9889/10479）"),
+    ("char*par=strchr(ops[1],", 2, 1, "汇编操作数 '(' 扫描（9955/9979）"),
+    ("rp=strchr(rr,", 2, 1, "汇编操作数 ')' 扫描（9957/9981）"),
+    ("q=strchr(line,", 1, 1, "汇编 FUNC 行指令切分（10182）"),
+    ("strchr(s,':')){ for(int k=0", 1, 1, "汇编符号规范名扫描（10412）"),
+    ("add_label(s,idx)", 1, 2, "汇编标点切分 colon 两查（10550）"),
+    ("if(*s&&strchr(s,':')){ char*colon=strchr(s,':'); *colon=':';", 1, 2, "汇编标点切分 colon 两查（10594）"),
+    ("if(*s&&strchr(s,'&')){", 2, 1, "汇编标点切分（10553/10598）"),
+]
+
+
+def _strchr_census(code, excl=()):
+    """(每行调用数 dict, 根名调用数, 非排除行调用总数)——strip_c 后文本上括号配平。"""
+    per = {}
+    nroot = 0
+    excl = set(excl)
+    for m in re.finditer(r"\b(?:strchr|strstr)\s*\(", code):
+        ln = code.count("\n", 0, m.start())
+        i, d = m.end(), 1
+        while i < len(code) and d > 0:
+            if code[i] == "(":
+                d += 1
+            elif code[i] == ")":
+                d -= 1
+            i += 1
+        args = code[m.end():i - 1]
+        per[ln] = per.get(ln, 0) + 1
+        if ln not in excl and TY_STRCHR_ROOT.match(args):
+            nroot += 1
+    nkept = sum(v for k, v in per.items() if k not in excl)
+    return per, nroot, nkept
+
+
 # 字符串类型助手的全部入口：吃或吐「类型串」的编译器内部函数。新增同类函数必须进这张表（表外的新函数
 # 不被 ③ 计数——评审时核对；M2-3b 收口时这些函数的字符串版全部删除）。
 TY_HELPER_NAMES = (
@@ -643,7 +717,7 @@ TY_HELPER_NAMES = (
     "tystr_is_float", "type_from_ty_string",
 )
 # ④ 的口径：实参文本里出现这些名字之一（源码里承载类型串的变量名；源码参数表为对齐可能有多空格，故用 \s*）
-_TY_NAME = re.compile(r"(?<![A-Za-z0-9_])(ty|ty[0-9]+|dty|pt|rt|ret|mty|mty[0-9]+|sty)(?![A-Za-z0-9_])")
+_TY_NAME = re.compile(r"(?<![A-Za-z0-9_])(ty|ty[0-9]+|dty|pt|rt|ret|mty|mty[0-9]+|sty|cts|aty)(?![A-Za-z0-9_])")
 
 
 def _call_args(code, name):
@@ -661,8 +735,9 @@ def _call_args(code, name):
     return out
 
 
-def ty_ratchet_counts(code):
-    """对 strip_c + blank_directives 之后的 cc/trirv_cc.c 数四项。返回 {键: 计数}。"""
+def ty_ratchet_counts(code, strchr_excl=()):
+    """对 strip_c + blank_directives 之后的 cc/trirv_cc.c 数五项。strchr_excl = EXCL 排除行下标集。"""
+    code = code if not strchr_excl else code
     c = {}
     c["ty_decl"] = len(re.findall(r"const\s+char\s*\*\s*ty(?![A-Za-z0-9_])", code))
     c["bridge"] = (len(re.findall(r"\btype_from_string\s*\(", code))
@@ -679,17 +754,19 @@ def ty_ratchet_counts(code):
             if _TY_NAME.search(args):
                 n += 1
     c["ty_strcmp"] = n
+    c["ty_strchr"] = _strchr_census(code, strchr_excl)[2]
     return c
 
 
-# 能红自证用：四处新增（声明 +1、桥接 +1、助手 +2、类型串比较 +2）。写法在 strip_c 之后仍成立（不带字面量）。
+# 能红自证用：五处新增（声明 +1、桥接 +1、助手 +2、类型串比较 +2、类型串查找 +1）。写法在 strip_c 之后仍成立（不带字面量）。
 TY_MUT = ("\nstatic int ratchet_mut(int *x){\n"
           "    const char *ty = 0; const char *pt = 0;\n"
           "    if (!type_from_string(0, ty, 0)) return 1;\n"
           "    if (ty_bytes(ty) + is_ptr(pt) != 0) return 2;\n"
           "    if (!strcmp(ty, pt) || !strncmp(pt, ty, 2)) return 3;\n"
+          "    if (!strchr(ty, 91)) return 4;\n"
           "    return x != 0;\n}\n")
-TY_MUT_WANT = {"ty_decl": 1, "bridge": 1, "ty_helper": 2, "ty_strcmp": 2}
+TY_MUT_WANT = {"ty_decl": 1, "bridge": 1, "ty_helper": 2, "ty_strcmp": 2, "ty_strchr": 1}
 # 干净样本：只用 Type* API，四项都必须零计数。
 TY_CLEAN = ("\nstatic int ratchet_clean(Type *a, Type *b){\n"
             "    if (type_kind(a) != TY_PTR || !type_compatible(a, b)) return 1;\n"
@@ -870,14 +947,17 @@ def ledger_violations(led, src_sha16, counts, capacity, redline):
     for i, e in enumerate(ent):
         if e["batch"] in seen_b:
             bad.append("批次名重复：%s" % e["batch"])
-        if e["src_sha256_16"] in seen_s:
+        if e["src_sha256_16"] in seen_s and not (
+                e.get("census") and ent[i - 1]["src_sha256_16"] == e["src_sha256_16"]):
             bad.append("源码指纹重复：%s" % e["src_sha256_16"])
         seen_b.add(e["batch"])
         seen_s.add(e["src_sha256_16"])
         if i:
-            up = [k for k in counts if e["ratchet"].get(k, 0) > ent[i - 1]["ratchet"].get(k, 0)]
+            up = [k for k in counts
+                  if e["ratchet"].get(k, 0) > ent[i - 1]["ratchet"].get(k, 0)
+                  and k not in e.get("census", [])]
             if up:
-                bad.append("%s 的棘轮比上一批回升：%s" % (e["batch"], "、".join(up)))
+                bad.append("%s 的棘轮比上一批回升：%s（确属清点修正须在条目 census 键登记该键名，说明清点方法与收敛边界）" % (e["batch"], "、".join(up)))
     return bad
 
 
@@ -1388,7 +1468,14 @@ int main(int argc, char **argv){
         cc_text = fp.read()
     cc_code = blank_directives(strip_c(cc_text))
     raw_lines = cc_text.split("\n")
-    cnt = ty_ratchet_counts(_mask_exempt(cc_code))
+    _line_eq = len(raw_lines) == len(cc_code.split("\n"))
+    _excl = set()
+    if _line_eq:
+        for _a, _h, _c, _r in TY_STRCHR_EXCL:
+            for _i, _ln in enumerate(raw_lines):
+                if _a in _ln:
+                    _excl.add(_i)
+    cnt = ty_ratchet_counts(_mask_exempt(cc_code), _excl)
     for key, desc, cap in TY_RATCHET:
         if cnt[key] > cap:
             why = "回升：新增的类型串通道改用 Type* API"
@@ -1397,11 +1484,11 @@ int main(int argc, char **argv){
         else:
             why = ""
         check("L 棘轮 %s：%d = 上限 %d（%s）" % (key, cnt[key], cap, desc), cnt[key] == cap, why)
-    mcnt = ty_ratchet_counts(_mask_exempt(cc_code) + TY_MUT)
+    mcnt = ty_ratchet_counts(_mask_exempt(cc_code) + TY_MUT, _excl)
     deltas = {k: mcnt[k] - cnt[k] for k in TY_MUT_WANT}
     check("L 能红自证：变异样本的新增全部被计数（声明 +1 / 桥接 +1 / 助手 +2 / 类型串比较 +2）",
           deltas == TY_MUT_WANT, "实测增量 %s" % deltas)
-    ccnt = ty_ratchet_counts(_mask_exempt(cc_code) + TY_CLEAN)
+    ccnt = ty_ratchet_counts(_mask_exempt(cc_code) + TY_CLEAN, _excl)
     zero = {k: ccnt[k] - cnt[k] for k in TY_MUT_WANT}
     check("L 干净样本：只用 Type* API 的代码零计数", all(v == 0 for v in zero.values()), "实测增量 %s" % zero)
     reg_idx, ok, why = set(), True, []
@@ -1427,6 +1514,43 @@ int main(int argc, char **argv){
     nb = sum(1 for i in reg_idx if re.search(r"\btype_(from|to)_string\s*\(", raw_lines[i]))
     check("L 豁免登记：%d 处（bridge %d + 通道 %d）锚唯一、逐处标注、行计数贴表、无未登记（只减不增；B8 审计清单）"
           % (len(TY_EXEMPT), nb, len(TY_EXEMPT) - nb), ok, "; ".join(why[:4]))
+    # ---------- L5'. ty_strchr 清点闭环（C5-1，2026-12-08 用户裁定：单列棘轮、基线 32 全量口径）----------
+    okx = _line_eq
+    whyx = [] if _line_eq else ["raw/stripped 行数不等，行号映射失效"]
+    _per, _nroot, _kept = _strchr_census(cc_code, _excl)
+    if _line_eq:
+        for a, h, w in TY_STRCHR:
+            hits = [i for i, ln in enumerate(raw_lines) if a in ln]
+            if len(hits) != h:
+                okx = False
+                whyx.append("锚 %r 命中 %d≠%d" % (a[:28], len(hits), h))
+            else:
+                for i in hits:
+                    if _per.get(i, 0) != w:
+                        okx = False
+                        whyx.append("行 %d 调用 %d≠%d（%r）" % (i + 1, _per.get(i, 0), w, a[:24]))
+        for a, h, w, r in TY_STRCHR_EXCL:
+            hits = [i for i, ln in enumerate(raw_lines) if a in ln]
+            if len(hits) != h:
+                okx = False
+                whyx.append("EXCL 锚 %r 命中 %d≠%d" % (a[:28], len(hits), h))
+            else:
+                for i in hits:
+                    if _per.get(i, 0) != w:
+                        okx = False
+                        whyx.append("EXCL 行 %d 调用 %d≠%d" % (i + 1, _per.get(i, 0), w))
+        _stray = sorted(i + 1 for i in _per if i not in _excl
+                        and not any(a in raw_lines[i] for a, _, _ in TY_STRCHR))
+        if _stray:
+            okx = False
+            whyx.append("未分类 strchr/strstr 行 %s（须入 TY_STRCHR 或 EXCL 登记）" % _stray[:6])
+        if _nroot != 24:
+            okx = False
+            whyx.append("根名计数 %d≠24（新增根名站点须登记）" % _nroot)
+    _nwant = sum(h * w for _, h, w in TY_STRCHR)   # 基线 32 = Σ(命中行数 × 每行调用数)
+    check("L ty_strchr 清点闭环：32/50 分类穷尽（25 行锚+行计数贴表+18 处 EXCL+根名 24 双向核对；勘误链 8→14→32）",
+          okx and _nwant == 32 and sum(_per.values()) == 50 and _kept == 32,
+          "; ".join(whyx[:4]))
 
     # ---------- L2. 函数行数棘轮（2026-12-07 用户批准）----------
     flen = func_lengths(cc_code)
@@ -1463,7 +1587,7 @@ int main(int argc, char **argv){
         lv = ledger_violations(led, src_sha16, cnt, cap, red)
         last = (led.get("entries") or [{}])[-1]
         peak = last.get("heap_peak_tryte") or 0
-        check("L 进度账本：最后一条贴着当前源码与四项棘轮，堆峰值 ≤ %.1f%%，各批棘轮只降不升（%d 批；最新 %s：堆 %s tryte = %.2f%%）" % (
+        check("L 进度账本：最后一条贴着当前源码与五项棘轮，堆峰值 ≤ %.1f%%，各批棘轮只降不升（%d 批；最新 %s：堆 %s tryte = %.2f%%）" % (
             red, len(led.get("entries") or []), last.get("batch"), "{:,}".format(peak), peak * 100.0 / cap if cap else 0.0),
             not lv, "; ".join(lv))
         ok0 = ledger_violations(copy.deepcopy(_LED_OK), _LED_SHA, dict(_LED_CNT), _LED_CAP, _LED_RED)
@@ -1471,10 +1595,18 @@ int main(int argc, char **argv){
         m2 = copy.deepcopy(_LED_OK); m2["entries"][1]["ratchet"]["bridge"] = 29
         m3 = copy.deepcopy(_LED_OK); m3["entries"][1]["heap_peak_tryte"] = int(_LED_CAP * _LED_RED / 100) + 1
         m4 = copy.deepcopy(_LED_OK); m4["entries"][0]["ratchet"]["bridge"] = 29   # 上一批更低 = 回升
-        got = [ledger_violations(m, _LED_SHA, dict(_LED_CNT), _LED_CAP, _LED_RED) for m in (m1, m2, m3, m4)]
-        check("L 能红自证：指纹过期 / 棘轮不符 / 堆越线 / 棘轮回升 各被报出，合格账本零报出",
-              ok0 == [] and [len(g) for g in got] == [1, 1, 1, 1]
-              and all(k in g[0] for k, g in zip(("指纹", "棘轮", "红线", "回升"), got)),
+        _CNT5 = dict(_LED_CNT); _CNT5["ty_strcmp"] = 38   # 清点修正后的实测口径（账本须贴它）
+        m5 = copy.deepcopy(_LED_OK); m5["entries"][1]["ratchet"]["ty_strcmp"] = 38  # 回升但无 census 登记
+        m6 = copy.deepcopy(_LED_OK)
+        m6["entries"][1]["ratchet"]["ty_strcmp"] = 38
+        m6["entries"][1]["census"] = ["ty_strcmp"]   # 登记过的清点修正 = 放行
+        got = [ledger_violations(m, _LED_SHA, _CNT5 if m in (m5, m6) else dict(_LED_CNT), _LED_CAP, _LED_RED)
+               for m in (m1, m2, m3, m4, m5, m6)]
+        check("L 能红自证：指纹过期 / 棘轮不符 / 堆越线 / 棘轮回升（无 census 登记被报、有登记放行）"
+              "各被报出，合格账本零报出",
+              ok0 == [] and [len(g) for g in got[:4]] == [1, 1, 1, 1]
+              and all(k in g[0] for k, g in zip(("指纹", "棘轮", "红线", "回升"), got[:4]))
+              and got[4] and any("回升" in v for v in got[4]) and got[5] == [],
               "实测 %r" % got)
 
     # ---------- L4. 自举源码 VLA 计数锁（2026-12-07 用户批准：永久零 VLA，只增不减棘轮 = 0）----------

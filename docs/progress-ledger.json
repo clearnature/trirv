@@ -457,7 +457,34 @@
       "heap_note": "实测（本批重跑探针：VM 自编译 259s；峰值 29,335,680 = 58.4%，余量 41.6%；纯注释级改动，较 C3b 沿用值 −33,795）",
       "l3": "PASS",
       "diffid": "44/44",
-      "full_gate": "电池 12 套（type_unit/type_coverage/vmt_param/complex/declarator/multi_error/static/static_addr_table/static_init/constexpr_layer/c_constructs/shape_oracle）+ 锁 184/0（含 C4 新增豁免登记检查与棘轮 48/0/38/2 上限=实测）+ 差分恒等 44/44 （链接 1/1、ASan/UBSan 0、自编译基线=新 True）；推送门槛：C4 提交后冷缓存全量 186 套单独跑"
+      "full_gate": "电池 12 套（type_unit/type_coverage/vmt_param/complex/declarator/multi_error/static/static_addr_table/static_init/constexpr_layer/c_constructs/shape_oracle）+ 锁 184/0（含 C4 新增豁免登记检查与棘轮 48/0/38/2 上限=实测）+ 差分恒等 44/44 （链接 1/1、ASan/UBSan 0、自编译基线=新 True）；推送门槛：C4 提交后冷缓存全量 186 套单独跑",
+      "push": {
+        "remote_sha": "9f6cf47",
+        "time": "2026-12-08 12:38:21 +0800",
+        "scope": "27 笔（29b2d9e→9f6cf47；pre-push 冷全量 186/0 672.2s；origin/cpp-frontend）"
+      }
+    },
+    {
+      "batch": "C5-1——ty_strcmp 清点修正（L2820 strcmp(cts,aty) 纳入 _TY_NAME：+cts|aty，基线 2→3；不是债务增长，是清点发现既有盲区）+ ty_strchr 新棘轮立表（基线 32 全量口径：25 行锚+行计数贴表+18 处 EXCL 排除登记+根名 24 双向核对；全量普查 50 处 strchr/strstr 分类穷尽；勘误链 8→14→32，报告 tmp/routeb/m23b/c5_strchr_families.md；8586 strstr(n->s,\"target\") 经用户令二次确认=间接调用标记非类型串，基线维持 32）+ 账本校验 census 清点修正豁免口（能红：无登记回升被报、有登记放行）；锁 184→185；不改产物（cc 指纹同 C4）",
+      "commit": "本笔",
+      "src_sha256_16": "5830836d49ac85bc",
+      "lines": 11384,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 0,
+        "ty_helper": 38,
+        "ty_strcmp": 3,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 29335680,
+      "heap_note": "不改产物，沿用 C4 实测 29,335,680 = 58.4%（推送门槛 wt_c4push 复测 29,335,716 同水平）",
+      "census": [
+        "ty_strcmp",
+        "ty_strchr"
+      ],
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "快车道 + L3（C5-1 不跑冷全量）；锁 185/0；本地提交不推（24h 观察窗纪律）"
     }
   ]
 }
