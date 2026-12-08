@@ -861,7 +861,7 @@ TY_ANCHORS = [
 # ---------------------------------------------------------------- L2. 函数行数棘轮（2026-12-07 用户批准）
 # (函数名, 登记行数)。存量超线函数只降不升，且必须等于当前实测：涨了即 FAIL；降了同批下调；降到上限以内就删。
 FUNC_LEN_CAP = 500
-FUNC_LEN_OVER = [("eval_r", 865)]
+FUNC_LEN_OVER = [("eval_r", 754)]
 _FL_HEAD = re.compile(r"^(?:static\s+|const\s+|unsigned\s+|struct\s+)*(?:[A-Za-z_]\w*[\s\*]+)+([A-Za-z_]\w*)\s*\(")
 
 

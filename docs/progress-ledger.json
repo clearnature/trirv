@@ -592,7 +592,7 @@
     },
     {
       "batch": "T-M3-02 B2a——汇编侧直接消费记录：rec_encode 按字段直编（R/I/S/U、JAL/分支、TC 压缩、弛豫标记），去掉 rec_text→asm_line 的逐行 sscanf/atoi/find_reg 重解析；LABEL 直取 atom；CSRR* 强制 RAW 走专用编码；RAW/SYM 保留文本路径；CURASM 仍 rec_text 保诊断。VM 自编译步数 35.8G→24.7G（−31%）、时间 264s→212s（−20%）；B2 拆 B2a（本批）/B2b（emit 侧 typed API，后置）",
-      "commit": "本笔",
+      "commit": "fd07746",
       "src_sha256_16": "1e02946f824a2e03",
       "lines": 11838,
       "ratchet": {
@@ -607,6 +607,24 @@
       "l3": "PASS（stage2≡stage1，25/0×2）",
       "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
       "full_gate": "fast 168/168 PASS（353.7s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；六锚点堆探针 P1/P2（28,891,683 = 57.48%）；VM 自编译 24.7G 步/211.7s（较 B1-D −31%/−20%）"
+    },
+    {
+      "batch": "T-M3-03a——eval_leaf 抽取（eval_r 865→754）：三段叶子 case（N_NUM..N_UN / N_DEREF..N_ADDR / N_INDEX..N_MEMBER）逐行搬移到 eval_leaf(120)，eval_r 分组 dispatch；只改函数边界不改发射顺序，helper 只调 eval() 保持 GDEPTH；棘轮同批 865→754（锁实测贴死）",
+      "commit": "本笔",
+      "src_sha256_16": "214cf357d2f0a9f3",
+      "lines": 11847,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 0,
+        "ty_helper": 38,
+        "ty_strcmp": 2,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 28903248,
+      "heap_note": "六锚点直跑（M3-03a 最终源）：base 16,777,216 / postlex 34,071,337（ntok=146,112）/ postparse 45,680,464 = pregen_rel = post_release = compiled（P1/P2）；占用 28,903,248 = 57.50%（源码 +9 行；仍低于基线 29,310,039）；nrec=172,383 / natom=14,097 / nraw=197",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
+      "full_gate": "fast 168/168 PASS（365.3s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；六锚点堆探针 P1/P2（28,903,248 = 57.50%）"
     }
   ]
 }

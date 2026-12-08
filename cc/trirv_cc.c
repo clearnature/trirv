@@ -8345,60 +8345,8 @@ static int call_target_reg(Node *e){
 /* 初始化式生成（gen_init_at）放临时寄存器的水位基线：语句级声明是 0；复合字面量在表达式里求值时是
  * 进入时的 TDN——外层表达式可能有活着的临时（`x * 2 + (struct P){7}.a` 应得 67，此前初始化式把水位
  * 归零、覆写外层的临时，实得 14）。eval_r N_COMPOUND 进入时置位、返回前复原。 */
-static int eval_r(Node*n){
-    if(!n||n->k==N_ERR){ int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }   /* 毒化表达式按 0（出错不进代码生成，此路不可达） */
-    int d0=CG.TDN;
+static int eval_leaf(Node*n){
     switch(n->k){
-    case N_COMPOUND: {
-        /* 复合字面量：成员初始化写入帧内匿名缓冲，表达式值=缓冲首地址
-         * （struct 表达式求值=首地址语义，与 sret 返回一致） */
-        StructDef*sd=struct_of(expr_type_adt(n));
-        int base=CG.SRET_BASE+(n->cx?n->cx->sret_off:-1);   /* 未经 sret_slot_walk 时按 -1 */
-        if(!sd&&!(expr_type_adt(n)&&type_kind(expr_type_adt(n))==TY_ARRAY)){   /* C2-b：语义 kind */
-            /* 标量复合字面量 (int){5}：直接走标量求值路径——值 = 初始化式经 (T) 转换，
-               与 (T)v 同一条路，不占帧内缓冲（缓冲只给取地址，见 addr_of）。
-               此前落到下面的数组缓冲路径：gen_init_at ↔ gen_init_list_node 对
-               「标量类型 + 列表」互递归到栈溢出（rc=139）。 */
-            Node*it=n->e?scalar_init_item(n->e):NULL;
-            if(!it||it->k==N_INITLIST){                   /* (int){}：值为 0 */
-                int z=tacq(); emitf("ADDI %s, zero, 0",regname(z)); return z;
-            }
-            Node cv; memset(&cv,0,sizeof cv); cv.k=N_CAST; cv.s=n->s; cv.e=it;
-            return eval(&cv);
-        }
-        if(!sd){
-            /* 数组复合字面量 (int[3]){…}（2026-12-05；此前报"不是 struct"）。
-               缓冲先整体清零——C11 6.5.2.5：未列出的成员/元素为 0，
-               帧内缓冲是复用的，不清会读到上一轮调用的残留。 */
-            int csz=(int)type_size(expr_type_adt(n));   /* C2-c */
-            if(csz<=0||!n->e||(n->e->k!=N_INITLIST&&n->e->k!=N_STR)){
-                fprintf(stderr,"UNSUPPORTED: 复合字面量类型 '%s' 不完整或初始化式非列表\n",n->s); exit(2);
-            }
-            int tb=CG.INIT_TDN_BASE; CG.INIT_TDN_BASE=d0;
-            for(int zb=0; zb<csz; zb++) store_off(0, 8, base+zb, slot_char_t());
-            int sub=0;
-            gen_init_at(expr_type_adt(n), n->s, base, n->e, &sub);   /* C2-e1 */
-            CG.TDN=d0;
-            int ra=tacq();
-            addr_add_off(ra, 8, base);
-            CG.INIT_TDN_BASE=tb;
-            return ra;
-        }
-        /* 初始化列表走与声明同一条路（部分花括号 / 扁平续填 / 字符串 / 嵌套聚合体值）。
-           缓冲先整体清零：未列出的成员为 0（C11 6.5.2.5），帧内缓冲是复用的。 */
-        if(!n->e||n->e->k!=N_INITLIST){
-            fprintf(stderr,"UNSUPPORTED: 复合字面量类型 '%s' 的初始化式非列表\n",n->s); exit(2);
-        }
-        int tb=CG.INIT_TDN_BASE; CG.INIT_TDN_BASE=d0;
-        {   int csz=(int)type_size(expr_type_adt(n)), zb;   /* C2-c */
-            for(zb=0; zb<csz; zb++) store_off(0, 8, base+zb, slot_char_t()); }
-        {   int sub=0; gen_init_at(expr_type_adt(n), n->s, base, n->e, &sub); }   /* C2-e1 */
-        CG.TDN=d0;
-        int r=tacq();
-        addr_add_off(r, 8, base);
-        CG.INIT_TDN_BASE=tb;
-        return r;
-    }
     case N_NUM: {
         for(int i=0;i<CG.CC_N;i++) if(CG.CC_V[i]==n->numw) return CG.CC_R[i];  /* 已预装：只读共享 */
         int r=tacq(); load_imm128(r,n->numw); return r;
@@ -8485,6 +8433,95 @@ static int eval_r(Node*n){
         }
         return d;
     }
+    case N_DEREF: {
+        Type *bt=expr_type_adt(n->e);
+        Type *ty=bt?type_base(bt):NULL;
+        /* 0.1.34 根修：struct/数组的“值”=首地址（与 N_VAR/N_MEMBER 同规则），
+           *p 不得按标量 load_mem 读首字段——否则 `struct S b=*p;` 整块拷贝
+           从首字段值当地址源，丢高偏移字段（RAII 同名用例挖出）。 */
+        if(ty && (type_kind(ty)==TY_STRUCT || type_kind(ty)==TY_UNION
+                  || type_kind(ty)==TY_ARRAY))
+            return addr_of(n);
+        int a=eval(n->e);
+        int d=dstof(a);
+        if(ty) load_mem(d,a,0,ty);
+        else emitf("LW %s, 0(%s)",regname(d),regname(a));
+        return d;
+    }
+    case N_ADDR: return addr_of(n->e);
+    case N_INDEX:
+    case N_MEMBER: {
+        Type *ty=expr_type_adt(n);
+        int pa=addr_of(n);
+        if(ty && (type_kind(ty)==TY_STRUCT || type_kind(ty)==TY_UNION))
+            return pa;                            /* 成员本身是结构体：值是首地址 */
+        if(ty && type_kind(ty)==TY_ARRAY) return pa; /* 数组成员退化为指针 */
+        int d=dstof(pa);
+        if(ty) load_mem(d,pa,0,ty);
+        else emitf("LW %s, 0(%s)",regname(d),regname(pa));
+        return d;
+    }
+    default: break;
+    }
+    return -1;
+}
+static int eval_r(Node*n){
+    if(!n||n->k==N_ERR){ int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }   /* 毒化表达式按 0（出错不进代码生成，此路不可达） */
+    int d0=CG.TDN;
+    switch(n->k){
+    case N_COMPOUND: {
+        /* 复合字面量：成员初始化写入帧内匿名缓冲，表达式值=缓冲首地址
+         * （struct 表达式求值=首地址语义，与 sret 返回一致） */
+        StructDef*sd=struct_of(expr_type_adt(n));
+        int base=CG.SRET_BASE+(n->cx?n->cx->sret_off:-1);   /* 未经 sret_slot_walk 时按 -1 */
+        if(!sd&&!(expr_type_adt(n)&&type_kind(expr_type_adt(n))==TY_ARRAY)){   /* C2-b：语义 kind */
+            /* 标量复合字面量 (int){5}：直接走标量求值路径——值 = 初始化式经 (T) 转换，
+               与 (T)v 同一条路，不占帧内缓冲（缓冲只给取地址，见 addr_of）。
+               此前落到下面的数组缓冲路径：gen_init_at ↔ gen_init_list_node 对
+               「标量类型 + 列表」互递归到栈溢出（rc=139）。 */
+            Node*it=n->e?scalar_init_item(n->e):NULL;
+            if(!it||it->k==N_INITLIST){                   /* (int){}：值为 0 */
+                int z=tacq(); emitf("ADDI %s, zero, 0",regname(z)); return z;
+            }
+            Node cv; memset(&cv,0,sizeof cv); cv.k=N_CAST; cv.s=n->s; cv.e=it;
+            return eval(&cv);
+        }
+        if(!sd){
+            /* 数组复合字面量 (int[3]){…}（2026-12-05；此前报"不是 struct"）。
+               缓冲先整体清零——C11 6.5.2.5：未列出的成员/元素为 0，
+               帧内缓冲是复用的，不清会读到上一轮调用的残留。 */
+            int csz=(int)type_size(expr_type_adt(n));   /* C2-c */
+            if(csz<=0||!n->e||(n->e->k!=N_INITLIST&&n->e->k!=N_STR)){
+                fprintf(stderr,"UNSUPPORTED: 复合字面量类型 '%s' 不完整或初始化式非列表\n",n->s); exit(2);
+            }
+            int tb=CG.INIT_TDN_BASE; CG.INIT_TDN_BASE=d0;
+            for(int zb=0; zb<csz; zb++) store_off(0, 8, base+zb, slot_char_t());
+            int sub=0;
+            gen_init_at(expr_type_adt(n), n->s, base, n->e, &sub);   /* C2-e1 */
+            CG.TDN=d0;
+            int ra=tacq();
+            addr_add_off(ra, 8, base);
+            CG.INIT_TDN_BASE=tb;
+            return ra;
+        }
+        /* 初始化列表走与声明同一条路（部分花括号 / 扁平续填 / 字符串 / 嵌套聚合体值）。
+           缓冲先整体清零：未列出的成员为 0（C11 6.5.2.5），帧内缓冲是复用的。 */
+        if(!n->e||n->e->k!=N_INITLIST){
+            fprintf(stderr,"UNSUPPORTED: 复合字面量类型 '%s' 的初始化式非列表\n",n->s); exit(2);
+        }
+        int tb=CG.INIT_TDN_BASE; CG.INIT_TDN_BASE=d0;
+        {   int csz=(int)type_size(expr_type_adt(n)), zb;   /* C2-c */
+            for(zb=0; zb<csz; zb++) store_off(0, 8, base+zb, slot_char_t()); }
+        {   int sub=0; gen_init_at(expr_type_adt(n), n->s, base, n->e, &sub); }   /* C2-e1 */
+        CG.TDN=d0;
+        int r=tacq();
+        addr_add_off(r, 8, base);
+        CG.INIT_TDN_BASE=tb;
+        return r;
+    }
+    case N_NUM: case N_STR: case N_SIZEOF: case N_VAR: case N_UN:
+    case N_DEREF: case N_ADDR: case N_INDEX: case N_MEMBER:
+        return eval_leaf(n);
     case N_BIN: {
         const char*op=n->s;
         if(!strcmp(op,",")){                            /* 逗号表达式：左操作数求值后丢弃，值与类型取右操作数 */
@@ -8896,22 +8933,6 @@ static int eval_r(Node*n){
         if(ty) bitint_canon_t(ty,r);
         return bool_canon_value(ty,r);
     }
-    case N_DEREF: {
-        Type *bt=expr_type_adt(n->e);
-        Type *ty=bt?type_base(bt):NULL;
-        /* 0.1.34 根修：struct/数组的“值”=首地址（与 N_VAR/N_MEMBER 同规则），
-           *p 不得按标量 load_mem 读首字段——否则 `struct S b=*p;` 整块拷贝
-           从首字段值当地址源，丢高偏移字段（RAII 同名用例挖出）。 */
-        if(ty && (type_kind(ty)==TY_STRUCT || type_kind(ty)==TY_UNION
-                  || type_kind(ty)==TY_ARRAY))
-            return addr_of(n);
-        int a=eval(n->e);
-        int d=dstof(a);
-        if(ty) load_mem(d,a,0,ty);
-        else emitf("LW %s, 0(%s)",regname(d),regname(a));
-        return d;
-    }
-    case N_ADDR: return addr_of(n->e);
     case N_CALL: {
         int nargs=n->cx->nargs;
         int sn=syscall_no(n->s);
@@ -9112,18 +9133,6 @@ static int eval_r(Node*n){
         return CG.TPOOL[d0];
     }
     case N_VAEND: { int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }
-    case N_INDEX:
-    case N_MEMBER: {
-        Type *ty=expr_type_adt(n);
-        int pa=addr_of(n);
-        if(ty && (type_kind(ty)==TY_STRUCT || type_kind(ty)==TY_UNION))
-            return pa;                            /* 成员本身是结构体：值是首地址 */
-        if(ty && type_kind(ty)==TY_ARRAY) return pa; /* 数组成员退化为指针 */
-        int d=dstof(pa);
-        if(ty) load_mem(d,pa,0,ty);
-        else emitf("LW %s, 0(%s)",regname(d),regname(pa));
-        return d;
-    }
     case N_CAST:
         /* (type)cast：TriRV 标量全部 45-trit 等宽，cast 是类型标注。
          * 例外是窄化目标 —— musl 常用形态是
