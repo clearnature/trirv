@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """受限语法隔离探针：VMT 定长 64 上限的边界复现（**手动运行，不进任何门禁**）。
 
-TRV-RESTRICTED-SYNTAX: VMT>64 boundary / 2D-VLA-param
+TRV-RESTRICTED-SYNTAX: VMT>64 boundary | scope: tests/probes/ 手动，仅 VMT 表结构/容量改动时运行，不进任何门禁 | intent: 定长 64→动态扩容的静默错码回归（70 函数×2D-VLA 形参）
   受限原因：多层嵌套 VLA 形参（如 `int a[n][m]`）是受限/不推荐形态，不得扩散到
   常规源码、业务/自举代码或标准测试；此文件只用于「定长表上限 → 动态扩容」这一
   条缺陷边界的隔离复现与回归。
@@ -25,6 +25,10 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import _bootstrap  # noqa: E402
 from _build_cache import build_host_cc  # noqa: E402
+
+# 手动探针 import 守卫：被任何测试/门禁 import 即失败（防「不注册」检查被动态 import 绕过）。
+if __name__ != "__main__":
+    sys.exit(2)
 
 
 def gen(n=70):

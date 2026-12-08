@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """trirv_cc VMT 形参 / VLA 的运行期步长契约。
 
-TRV-RESTRICTED-SYNTAX: 2D-VLA-param——受限/不推荐形态，仅本套件隔离验证；禁止复制进 tests/corpus、自举源码或其它套件。
+TRV-RESTRICTED-SYNTAX: 2D-VLA-param | scope: 仅本套件隔离用例，禁止复制进 tests/corpus、自举源码或其它套件 | intent: VMT 能力支持（动态扩容已修静默错码），但写法不推荐；边界风险再现时升级为门禁必跑
 
 支持：1D VLA 形参 / 首维运行时+内维静态 / 省略首维+内维静态 /
 指向静态数组的指针形参；N 维 runtime VMT（内层维度 ≤8，int a[][m][k]、

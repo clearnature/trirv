@@ -1746,6 +1746,7 @@ int main(int argc, char **argv){
     _marker = (_reg or {}).get("marker", "TRV-RESTRICTED-SYNTAX")
     _seen = set()
     _entries = (_reg or {}).get("entries", [])
+    _revbad = []
     if not _entries:
         _rbad.append("登记表为空（至少登记受限语法/边界探针各一类）")
     for e in _entries:
@@ -1768,11 +1769,23 @@ int main(int argc, char **argv){
             continue
         if _marker not in _txt:
             _rbad.append("缺标记行 %s" % _f)
+            continue
+        # 反向核对：文件标记行必须声明同一个 kind，并带 scope/intent 标签。
+        _ml = next((ln for ln in _txt.splitlines() if _marker in ln), "")
+        _body = _ml.split(_marker, 1)[1].lstrip(": ").strip()
+        _kind_file = _body.split("|", 1)[0].strip()
+        if _kind_file != e.get("kind"):
+            _revbad.append("%s kind 不一致：文件 %r / 登记 %r" % (_f, _kind_file, e.get("kind")))
+        if "scope:" not in _body:
+            _revbad.append("%s 标记行缺 scope:" % _f)
+        if "intent:" not in _body:
+            _revbad.append("%s 标记行缺 intent:" % _f)
     _stray = []
+    _self_rel = os.path.relpath(os.path.join(ROOT, "tests", "trirv_selfhost_std_lock.py"), ROOT)
     for _pat in ("tests/*.py", "tests/corpus/*.json", "tests/probes/*.py"):
         for _fp in glob.glob(os.path.join(ROOT, _pat)):
             _rel = os.path.relpath(_fp, ROOT)
-            if _rel in _seen or _rel == os.path.relpath(_regp, ROOT):
+            if _rel in _seen or _rel == os.path.relpath(_regp, ROOT) or _rel == _self_rel:
                 continue
             try:
                 _t = open(_fp, encoding="utf-8", errors="replace").read()
@@ -1780,12 +1793,21 @@ int main(int argc, char **argv){
                 continue
             if _marker in _t:
                 _stray.append(_rel)
-    check("L8 受限语法探针登记：%d 条，字段齐全、文件存在、带标记行，无未登记标记（%s）"
-          % (len(_entries), "标记 %s" % _marker), not _rbad,
+    check("L8 受限语法探针登记（正向）：%d 条，字段齐全、文件存在、带标记行，无未登记标记（%s）"
+          % (len(_entries), "标记 %s" % _marker), not _rbad and not _stray,
           "; ".join(_rbad[:6] + ["未登记: " + s for s in _stray[:6]]))
+    check("L8 受限语法探针登记（反向）：登记 kind 与文件标记一致、scope/intent 标签齐全",
+          not _revbad, "; ".join(_revbad[:6]))
+    _guardbad = []
+    for _fp in glob.glob(os.path.join(ROOT, "tests", "probes", "*.py")):
+        _t = open(_fp, encoding="utf-8", errors="replace").read()
+        if "__name__ != \"__main__\"" not in _t or "sys.exit(2)" not in _t:
+            _guardbad.append("缺 import 守卫 %s" % os.path.relpath(_fp, ROOT))
     _runner = open(os.path.join(ROOT, "tests", "run_all_tests.py"), encoding="utf-8", errors="replace").read()
-    check("L8 手动隔离探针不入门禁：tests/probes/vmt_boundary.py 未注册 run_all_tests",
-          "vmt_boundary" not in _runner, "手动探针被注册进了门禁清单")
+    if "vmt_boundary" in _runner or "tests/probes" in _runner:
+        _guardbad.append("手动探针被注册进 run_all_tests 清单")
+    check("L8 手动隔离探针：tests/probes/*.py 均有 import 守卫，且未被 run_all_tests 注册",
+          not _guardbad, "; ".join(_guardbad[:6]))
 
     print("实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1
