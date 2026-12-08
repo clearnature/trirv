@@ -133,7 +133,7 @@ def _tool_digest():
     return _TOOL_DIGEST
 
 
-def _memo(kind, key, fn):
+def _memo(kind, key, fn, ok=None):
     if not _CACHE_ON:
         return fn()
     os.makedirs(CACHE_DIR, exist_ok=True)
@@ -144,6 +144,12 @@ def _memo(kind, key, fn):
     except (OSError, ValueError):
         pass
     val = fn()
+    # 只缓存真实观测。子进程在机器高负载下可能瞬时失败（fork/exec EAGAIN 等），
+    # 若把 (None, ...) 也写进内容寻址缓存，一次抖动会永久污染后续所有门禁
+    # （2026-12-09 实测：full gate 并发运行时 test61/test80 各存过一条 None，
+    # 清缓存后逐条手工复现均成功、oracle 全绿）。
+    if ok is not None and not ok(val):
+        return val
     tmp = path + ".tmp.%d.%d" % (os.getpid(), threading.get_ident())
     with open(tmp, "w") as fp:
         json.dump(val, fp)
@@ -291,7 +297,8 @@ def guest_run(c_path, trv_path):
         _sha_file(h, lib if os.path.isabs(lib) else os.path.join(ROOT, lib))
     key = h.hexdigest()[:32]
     return tuple(_memo("guest", key,
-                       lambda: list(_guest_run_uncached(c_path, trv_path))))
+                       lambda: list(_guest_run_uncached(c_path, trv_path)),
+                       ok=lambda v: v[0] is not None))
 
 
 def _clang_run_uncached(src_path, exe_path, extra, timeout):
@@ -314,7 +321,8 @@ def clang_run(src_path, exe_path, extra=None, timeout=180):
     _sha_file(h, src_path)
     key = h.hexdigest()[:32]
     return tuple(_memo("clang", key, lambda: list(
-        _clang_run_uncached(src_path, exe_path, extra, timeout))))
+        _clang_run_uncached(src_path, exe_path, extra, timeout)),
+        ok=lambda v: v[0] is not None))
 
 
 def clang_c_run(csrc, exe_path):
@@ -336,7 +344,10 @@ def clang_c_run(csrc, exe_path):
     h.update("\0".join(GEN_FLAGS).encode())
     _sha_file(h, csrc)
     key = h.hexdigest()[:32]
-    return _memo("genc", key, uncached)
+    # 生成 C 编译失败是确定性观测（GEN_* 分类要用），可缓存；编译成功但
+    # 本机执行失败（run_rc=None，VM/exec 抖动）不可缓存。
+    return _memo("genc", key, uncached,
+                 ok=lambda v: v["compile_rc"] != 0 or v["run_rc"] is not None)
 
 
 def summary_line(tag, counts):
