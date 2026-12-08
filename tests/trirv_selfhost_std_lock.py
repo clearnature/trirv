@@ -1698,7 +1698,7 @@ int main(int argc, char **argv){
     # ---------- L7. 核心结构体僵尸字段与孤儿宏（2026-12-08 用户批准：孤儿治理层 2/3）----------
     # 量具 tools/field_audit.py（strip_c 同源状态机 + 成员访问计数；共享名只多算不漏——死判保守）。
     # 7 个孤儿宏已退役（C5-2 恰 0 处、零回潮）；INIT_TDN_BASE 已归 CG（C5-2）。
-    # Token.straddr = 登记态白名单（死字段实锤，随 token 数组分段池批删除；C5-2 缩围裁决保留在位）。
+    # Token.straddr 已于 3a-1a 删除（死字段实锤；原登记态白名单随之清空）。
     ORPHAN_MACROS = ["XLEN", "TRV_W", "NREG", "A0", "O_TPACK", "O_AUIPC", "O_PRIV"]
     mh = []
     for _m in ORPHAN_MACROS:
@@ -1717,14 +1717,14 @@ int main(int argc, char **argv){
     _zombies = []
     if _fok:
         _jd = json.loads(_fa.stdout)
-        _white = {("Token", "straddr")}          # 登记态白名单（token 分段池批删除本行）
+        _white = set()                            # 白名单已清空（Token.straddr 于 3a-1a 删除）
         for _st, _fs in _jd.items():
             for _f, _n in _fs.items():
                 if _n == 0 and (_st, _f) not in _white:
                     _zombies.append("%s.%s" % (_st, _f))
     else:
         _zombies.append("field_audit 量具失败 rc=%d" % _fa.returncode)
-    check("L7 僵尸字段守卫：审计量具 0 新死字段（白名单外；登记态 Token.straddr 待分段池批）",
+    check("L7 僵尸字段守卫：审计量具 0 死字段（白名单已清空；Token.straddr 已删）",
           not _zombies, "; ".join(_zombies))
     _fam = open(os.path.join(ROOT, "tools", "field_audit.py")).read()
     check("L7 能红自证：量具对注入的死字段样本报警",

@@ -373,7 +373,6 @@ typedef struct {
     tri_wide numw;      /* TK_NUM 全 45-trit 精度 */
     char *s;            /* TK_ID/TK_KW/TK_OP 文本, TK_STR 解码字节 */
     int slen;           /* TK_STR 长度 */
-    int straddr;        /* TK_STR 数据段起始地址(延迟分配) */
     int line;           /* 源行号（0=未记，tok_push 用 LEXLINE 补） */
 } Token;
 /* ---- 模块状态 LEX（M2-2/S3）----
@@ -1644,7 +1643,8 @@ static void lex(const char*src){
     }
     Token e={0}; e.kind=TK_EOF; e.s=""; tok_push(e);
     /* token 数组按 2 倍扩容，收尾时把尾部空闲槽还给堆（realloc 原地收缩，ADR-47）。
-     * Token 54 tryte：自编译约 13 万记号、容量 131072 槽 = 7.08M tryte，解析后整块
+     * Token 45 tryte（3a-1a 删死字段 straddr 后；原 54）：自编译约 15.2 万记号
+     * = 6.85M tryte，解析后整块
      * 释放（见 main）。guest 堆容量 50,266,112 tryte；自举堆峰值的构成见 ADR-47。 */
     LEX.TOKS=realloc(LEX.TOKS,(size_t)LEX.NTOK*sizeof(Token)); LEX.CAPTOK=LEX.NTOK;
 }
@@ -12025,7 +12025,7 @@ int main(int argc,char**argv){
         if (!ast_deep_check()) exit(1);   /* 0.1.21：递归遍历前的总闸 */
         /* 此后不再读 token（lex 只在此处调用一次；AST 只借用 token 的字符串
            指针，字符串各自独立分配，不随数组释放）。预处理文本同理。
-           token 结构数组在自编译里 8.26M tryte（131072×63）——释放后的整块
+           token 结构数组在自编译里 6.85M tryte（152,183×45）——释放后的整块
            空洞随后在代码生成期被输出行池、OUT、标签表占用；汇编映像生成后
            行池与 OUT 再整体归还（cg_out_release）。堆峰值的构成见 ADR-47。 */
         free(LEX.TOKS); LEX.TOKS=NULL; LEX.CAPTOK=0; LEX.NTOK=0;
