@@ -1963,6 +1963,10 @@ typedef struct SymState {
     Global *HGLOB;
     int NHGLOB;
     int CAPHGLOB;
+    /* M3-04-γ：deferred 函数（FNS 下标）——parse 期预扫不可解析名；δ 后降 */
+    int *DEFER_FNS;
+    int NDEFER;
+    int CAPDEFER;
     char **WEAKG_NAMES;
     int NWEAKG;
     int CAPWEAKG;   /* 弱全局名集合（无目标形态）*/
@@ -6111,6 +6115,7 @@ static char *param_array_decay(Node *f, char *pt, Type *padt, Type *pldt, Type *
 }
 static void hoist_static_walk(Node*n,const char*fn);   /* M3-04-β：函数体解析完立即 hoist */
 static void strings_collect(Node*n);                  /* M3-04-β：函数体字符串 occurrence */
+static int defer_scan(Node*fbody,NodeFuncExt*fx);     /* M3-04-γ：deferred 预扫 */
 static void parse_program(void){
     int TOP_VOLATILE = 0;   /* 原文件级 static，仅本函数先写后读：下放为局部（M2-2/S3）*/
     int PARAM_VOL = 0;   /* 原文件级 static，仅本函数先写后读：下放为局部（M2-2/S3）*/
@@ -6578,6 +6583,11 @@ static void parse_program(void){
               sym_close(); }
         hoist_static_walk(f->fx->fbody,name);   /* 1.4：局部 static 立即提升（staged） */
         strings_collect(f->fx->fbody);          /* 1.5：字符串 occurrence（同 walk 序） */
+        if(defer_scan(f->fx->fbody,f->fx)){     /* 1.6：deferred 预扫（γ 只登记不改变下降） */
+            GROW(SYM.DEFER_FNS,SYM.CAPDEFER,SYM.NDEFER,int);
+            SYM.DEFER_FNS[SYM.NDEFER++]=SYM.NFN;
+            if(getenv("TRV_DEFER_DEBUG")) fprintf(stderr,"[defer] %s\n",name);
+        }
         SYM.FNS=grow(SYM.FNS,&SYM.CAPFN,SYM.NFN,sizeof(Node*)); SYM.FNS[SYM.NFN++]=f;
     }
 }
@@ -10859,6 +10869,62 @@ static void tvo_import(const char*path){
     fclose(fp);
 }
 
+/* M3-04-γ：deferred 预扫。下降时不可解析的名字（非局部/形参/FNS/PROTOS/GLOB/
+ * typedef/enum/syscall/builtin）→ 整函数 deferred。保守：宁可多延迟，不静默错编。 */
+static int defer_name_known(const char*n,char**locals,int nloc,NodeFuncExt*fx){
+    if(!n||!*n) return 1;
+    if(!strcmp(n,"(*target)")||!strcmp(n,"__builtin_tri_lit")) return 1;
+    for(int i=0;i<nloc;i++) if(locals[i]&&!strcmp(locals[i],n)) return 1;
+    if(fx) for(int p=0;p<fx->nparams;p++) if(fx->params[p]&&!strcmp(fx->params[p],n)) return 1;
+    for(int i=0;i<SYM.NFN;i++) if(SYM.FNS[i]&&!strcmp(SYM.FNS[i]->s,n)) return 1;
+    for(int i=0;i<SYM.NPROT;i++) if(SYM.PROTOS[i]&&!strcmp(SYM.PROTOS[i],n)) return 1;
+    if(global_find(n)) return 1;
+    if(typedef_find(n)) return 1;
+    { tri_wide v; if(named_const(n,&v)) return 1; }
+    if(is_syscall_name(n)) return 1;
+    return 0;
+}
+static void defer_collect_locals(Node*n,char***arr,int*cap,int*cnt){
+    if(!n) return;
+    if(n->k==N_DECL&&n->dx&&n->dx->dnames){
+        for(int i=0;i<n->dx->ndecls;i++){
+            const char*dn=n->dx->dnames[i];
+            if(!dn) continue;
+            if(*cnt>=*cap){
+                int nc=*cap?*cap*2:32;
+                char**na=realloc(*arr,(size_t)nc*sizeof(char*));
+                if(!na){ fprintf(stderr,"trirv_cc: out of memory（defer locals）\n"); exit(125); }
+                *arr=na; *cap=nc;
+            }
+            (*arr)[(*cnt)++]= (char*)dn;
+        }
+    }
+    Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
+    for(int i=0;i<10;i++) defer_collect_locals(all[i],arr,cap,cnt);
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++) defer_collect_locals(n->lx->items[i],arr,cap,cnt);
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++) defer_collect_locals(n->cx->args[i],arr,cap,cnt);
+    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) defer_collect_locals(n->dx->dinit[i],arr,cap,cnt);
+}
+static int defer_walk_unknown(Node*n,char**locals,int nloc,NodeFuncExt*fx){
+    if(!n) return 0;
+    if((n->k==N_VAR||n->k==N_CALL)&&n->s&&!defer_name_known(n->s,locals,nloc,fx)){
+        if(getenv("TRV_DEFER_DEBUG")) fprintf(stderr,"[defer-name] %s\n",n->s);
+        return 1;
+    }
+    Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
+    for(int i=0;i<10;i++) if(defer_walk_unknown(all[i],locals,nloc,fx)) return 1;
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++) if(defer_walk_unknown(n->lx->items[i],locals,nloc,fx)) return 1;
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++) if(defer_walk_unknown(n->cx->args[i],locals,nloc,fx)) return 1;
+    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) if(defer_walk_unknown(n->dx->dinit[i],locals,nloc,fx)) return 1;
+    return 0;
+}
+static int defer_scan(Node*fbody,NodeFuncExt*fx){
+    char**loc=NULL; int cap=0,n=0;
+    defer_collect_locals(fbody,&loc,&cap,&n);
+    int r=defer_walk_unknown(fbody,loc,n,fx);
+    free(loc);
+    return r;
+}
 static void scan_undef_node(Node*n,int *nundef,char (*names)[64]){
     if(!n) return;
     switch(n->k){
