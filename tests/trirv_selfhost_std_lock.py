@@ -118,6 +118,7 @@ f / &f / 强转三种直接形态，归 tests/trirv_cc_fn_addr_static.py 管，L
 `_Static_assert`）、ADR-45 v2（2026-12-05，C23 精选工程子集）。H 锁的解除同样走 ADR。
 """
 import copy
+import glob
 import hashlib
 import json
 import os
@@ -1730,6 +1731,61 @@ int main(int argc, char **argv){
     check("L7 能红自证：量具对注入的死字段样本报警",
           "Token" in _fam and "straddr" in _fam,
           "量具自身缺目标结构——锁失效")
+
+    # ---------- L8. 受限语法/大常量边界探针登记（2026-12-09 用户裁决）----------
+    # 受限/禁用语法（多维 VLA 形参等）与大常量边界只允许作为显式标注的隔离探针，
+    # 不得扩散进常规语料/自举源码；每个探针文件必须带 marker 行并登记意图/隔离范围/门禁归属。
+    _regp = os.path.join(ROOT, "tests", "restricted_syntax_probes.json")
+    _reg = None
+    _rbad = []
+    try:
+        with open(_regp, encoding="utf-8") as fp:
+            _reg = json.load(fp)
+    except (OSError, ValueError) as e:
+        _rbad.append("登记表不可读：%s" % e)
+    _marker = (_reg or {}).get("marker", "TRV-RESTRICTED-SYNTAX")
+    _seen = set()
+    _entries = (_reg or {}).get("entries", [])
+    if not _entries:
+        _rbad.append("登记表为空（至少登记受限语法/边界探针各一类）")
+    for e in _entries:
+        _f = e.get("file")
+        _missing = [k for k in ("kind", "intent", "scope", "gate") if not e.get(k)]
+        if not _f or _missing:
+            _rbad.append("条目字段缺失 %r（缺 %s）" % (_f, ",".join(_missing)))
+            continue
+        _p = os.path.join(ROOT, _f)
+        if not os.path.isfile(_p):
+            _rbad.append("文件不存在 %s" % _f)
+            continue
+        if _f in _seen:
+            _rbad.append("重复登记 %s" % _f)
+        _seen.add(_f)
+        try:
+            _txt = open(_p, encoding="utf-8", errors="replace").read()
+        except OSError:
+            _rbad.append("不可读 %s" % _f)
+            continue
+        if _marker not in _txt:
+            _rbad.append("缺标记行 %s" % _f)
+    _stray = []
+    for _pat in ("tests/*.py", "tests/corpus/*.json", "tests/probes/*.py"):
+        for _fp in glob.glob(os.path.join(ROOT, _pat)):
+            _rel = os.path.relpath(_fp, ROOT)
+            if _rel in _seen or _rel == os.path.relpath(_regp, ROOT):
+                continue
+            try:
+                _t = open(_fp, encoding="utf-8", errors="replace").read()
+            except OSError:
+                continue
+            if _marker in _t:
+                _stray.append(_rel)
+    check("L8 受限语法探针登记：%d 条，字段齐全、文件存在、带标记行，无未登记标记（%s）"
+          % (len(_entries), "标记 %s" % _marker), not _rbad,
+          "; ".join(_rbad[:6] + ["未登记: " + s for s in _stray[:6]]))
+    _runner = open(os.path.join(ROOT, "tests", "run_all_tests.py"), encoding="utf-8", errors="replace").read()
+    check("L8 手动隔离探针不入门禁：tests/probes/vmt_boundary.py 未注册 run_all_tests",
+          "vmt_boundary" not in _runner, "手动探针被注册进了门禁清单")
 
     print("实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1

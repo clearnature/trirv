@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """trirv_cc VMT 形参 / VLA 的运行期步长契约。
 
+TRV-RESTRICTED-SYNTAX: 2D-VLA-param——受限/不推荐形态，仅本套件隔离验证；禁止复制进 tests/corpus、自举源码或其它套件。
+
 支持：1D VLA 形参 / 首维运行时+内维静态 / 省略首维+内维静态 /
 指向静态数组的指针形参；N 维 runtime VMT（内层维度 ≤8，int a[][m][k]、
 int (*p)[m][k]、静态内维混合）在 prolog 逐层求值 stride，

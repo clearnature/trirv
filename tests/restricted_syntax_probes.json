@@ -1,0 +1,27 @@
+{
+ "policy": "TRV-RESTRICTED-SYNTAX: 受限/禁用语法与大常量边界探针登记。常规源码、业务/自举代码与标准测试不得扩散这些写法；每个用例必须带标记行、写明意图与隔离范围，否则锁 L8 失败。",
+ "marker": "TRV-RESTRICTED-SYNTAX",
+ "entries": [
+  {
+   "file": "tests/trirv_cc_vmt_param.py",
+   "kind": "2D-VLA-param",
+   "intent": "VMT/VLA 运行期步长与参数块实现的存量门禁（P3 能力仍在交付面）；不是推荐写法",
+   "scope": "仅该套件的隔离用例；不得复制进 tests/corpus 或自举源码",
+   "gate": "fast/full 包含（存量门禁，不删）"
+  },
+  {
+   "file": "tests/probes/vmt_boundary.py",
+   "kind": "VMT>64 boundary",
+   "intent": "定长 64→动态扩容的静默错码回归（70 函数×2D-VLA 形参，>64 条 VMT 条目）",
+   "scope": "tests/probes/ 手动探针；不注册 run_all_tests.py；仅 VMT 表结构/容量改动时运行",
+   "gate": "手动，不进任何门禁"
+  },
+  {
+   "file": "tests/trirv_cc_big_const_mul.py",
+   "kind": "large-const-boundary",
+   "intent": "大常量乘法展开失控（DEF-MUL-01/02/OUT-01）的回归；3^20/3^30 级常量不是典型业务写法",
+   "scope": "仅该专用套件；期望值走宿主对拍，不扩散到常规语料",
+   "gate": "fast/full 包含（现有回归，保留）"
+  }
+ ]
+}

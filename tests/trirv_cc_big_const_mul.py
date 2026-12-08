@@ -10,6 +10,8 @@ SIGSEGV/20GB。根因修复：成本函数余数用 long long 判预算、超阈
 覆盖：
   1. 3^20 / 3^30 / 负常量 / 混合乘法：编译须在 20s 内完成，VM 退出码 = 宿主；
   2. TRV_REC_MAX=8 的程序必须可控报错 exit(125)（不得崩溃/挂死）。
+
+TRV-RESTRICTED-SYNTAX: large-const-boundary——3^20/3^30 级大常量是缺陷边界探针，不是典型业务写法；仅专用套件。
 """
 import os
 import subprocess
