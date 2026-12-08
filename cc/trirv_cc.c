@@ -8583,14 +8583,8 @@ static int eval_compound(Node*n,int d0){
     }
     return -1;
 }
-static int eval_r(Node*n){
-    if(!n||n->k==N_ERR){ int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }   /* 毒化表达式按 0（出错不进代码生成，此路不可达） */
-    int d0=CG.TDN;
+static int eval_bin(Node*n,int d0){
     switch(n->k){
-    case N_COMPOUND: return eval_compound(n,d0);
-    case N_NUM: case N_STR: case N_SIZEOF: case N_VAR: case N_UN:
-    case N_DEREF: case N_ADDR: case N_INDEX: case N_MEMBER:
-        return eval_leaf(n);
     case N_BIN: {
         const char*op=n->s;
         if(!strcmp(op,",")){                            /* 逗号表达式：左操作数求值后丢弃，值与类型取右操作数 */
@@ -8766,6 +8760,19 @@ static int eval_r(Node*n){
         CG.TDN=d0+1;                                        /* 释放右操作数 */
         return d;
     }
+    default: break;
+    }
+    return -1;
+}
+static int eval_r(Node*n){
+    if(!n||n->k==N_ERR){ int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }   /* 毒化表达式按 0（出错不进代码生成，此路不可达） */
+    int d0=CG.TDN;
+    switch(n->k){
+    case N_COMPOUND: return eval_compound(n,d0);
+    case N_NUM: case N_STR: case N_SIZEOF: case N_VAR: case N_UN:
+    case N_DEREF: case N_ADDR: case N_INDEX: case N_MEMBER:
+        return eval_leaf(n);
+    case N_BIN: return eval_bin(n,d0);
     case N_ASSIGN: {
         Node*lv=n->l;
         require_lvalue(lv,(int)n->numw);
