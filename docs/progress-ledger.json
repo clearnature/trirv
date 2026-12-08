@@ -768,7 +768,7 @@
       "heap_note": "六锚点直跑（δ 终值 + 四处根修）：base 16,777,216 / postlex 34,117,930（ntok=152,183）/ postparse 37,170,505 = pregen_rel = post_release = compiled（P1/P2）；占用 **20,393,289 = 40.57%**（批 1 起点 28,942,020 → 总账 **−8,548,731**）；nrec=171,589 / natom=14,602 / nraw=0；VM 156.4s（较 β 207.7s −25%）",
       "l3": "PASS（stage2≡stage1，25/0×2）",
       "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0；自编译产物与基线及 guest 现存一致）",
-      "full_gate": "fast 168/168 PASS（345.4s）；锁 39/0；diffid 44/44；L3 25/0×2；堆 20,393,289 = 40.57%（<60% 红线）"
+      "full_gate": "fast 168/168 PASS（345.4s）；全量 187/187 PASS（363.7s；strict oracle 缓存瞬时失败根修 a242bd6 后）；锁 39/0；diffid 44/44；L3 25/0×2；堆 20,393,289 = 40.57%（<60% 红线）"
     }
   ]
 }
