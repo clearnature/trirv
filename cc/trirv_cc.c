@@ -8764,15 +8764,8 @@ static int eval_bin(Node*n,int d0){
     }
     return -1;
 }
-static int eval_r(Node*n){
-    if(!n||n->k==N_ERR){ int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }   /* 毒化表达式按 0（出错不进代码生成，此路不可达） */
-    int d0=CG.TDN;
+static int eval_store(Node*n){
     switch(n->k){
-    case N_COMPOUND: return eval_compound(n,d0);
-    case N_NUM: case N_STR: case N_SIZEOF: case N_VAR: case N_UN:
-    case N_DEREF: case N_ADDR: case N_INDEX: case N_MEMBER:
-        return eval_leaf(n);
-    case N_BIN: return eval_bin(n,d0);
     case N_ASSIGN: {
         Node*lv=n->l;
         require_lvalue(lv,(int)n->numw);
@@ -9009,6 +9002,20 @@ static int eval_r(Node*n){
         if(ty) bitint_canon_t(ty,r);
         return bool_canon_value(ty,r);
     }
+    default: break;
+    }
+    return -1;
+}
+static int eval_r(Node*n){
+    if(!n||n->k==N_ERR){ int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }   /* 毒化表达式按 0（出错不进代码生成，此路不可达） */
+    int d0=CG.TDN;
+    switch(n->k){
+    case N_COMPOUND: return eval_compound(n,d0);
+    case N_NUM: case N_STR: case N_SIZEOF: case N_VAR: case N_UN:
+    case N_DEREF: case N_ADDR: case N_INDEX: case N_MEMBER:
+        return eval_leaf(n);
+    case N_BIN: return eval_bin(n,d0);
+    case N_ASSIGN: case N_POSTINC: case N_PREINC: return eval_store(n);
     case N_CALL: {
         int nargs=n->cx->nargs;
         int sn=syscall_no(n->s);

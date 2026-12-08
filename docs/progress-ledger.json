@@ -646,7 +646,7 @@
     },
     {
       "batch": "T-M3-03d——eval_bin 抽取（eval_r 650→476）：N_BIN→eval_bin(n,d0)(181 含 default)；逐行搬移+dispatch，短路/强度削减/三值门控发射顺序不变；eval_r 476≤500 → FUNC_LEN_OVER 表项删除（存量超线清单清空）",
-      "commit": "本笔",
+      "commit": "b2c99a0",
       "src_sha256_16": "08cd3590ef3ebfbf",
       "lines": 11868,
       "ratchet": {
@@ -661,6 +661,24 @@
       "l3": "PASS（stage2≡stage1，25/0×2）",
       "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
       "full_gate": "fast 168/168 PASS（378.8s，TRV_CC_STRICT=1）；锁 188/0（FUNC_LEN_OVER 空）；diffid 44/44；L3 25/0×2；堆 P1/P2（28,925,100 = 57.54%）"
+    },
+    {
+      "batch": "T-M3-03e——eval_store 抽取（eval_r 476→241）：N_ASSIGN/N_POSTINC/N_PREINC→eval_store(n)(242 含 default)；复合赋值左值地址只求一次/AST 改写/四路存储/bitint·_Bool 归一逐行搬移；helper 不带 d0；棘轮表保持空（eval_r 241≤500）",
+      "commit": "本笔",
+      "src_sha256_16": "478d2f982d9703d3",
+      "lines": 11875,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 0,
+        "ty_helper": 38,
+        "ty_strcmp": 2,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 28932984,
+      "heap_note": "六锚点直跑（M3-03e 后）：base 16,777,216 / postlex 34,072,525（ntok=146,273）/ postparse 45,710,200 = pregen_rel = post_release = compiled（P1/P2）；占用 28,932,984 = 57.56%（源码 +7 行；仍低于基线 29,310,039）；nrec=165,759 / natom=14,119 / nraw=197",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
+      "full_gate": "fast 168/168 PASS（364.6s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；堆 P1/P2（28,932,984 = 57.56%）"
     }
   ]
 }
