@@ -1959,6 +1959,10 @@ typedef struct SymState {
     Global *GLOBS;
     int NGLOB;
     int CAPGLOB;
+    /* M3-04-β：hoisted 局部 static 暂存（tvo_import 之后按 FNS 顺序合并进 GLOBS） */
+    Global *HGLOB;
+    int NHGLOB;
+    int CAPHGLOB;
     char **WEAKG_NAMES;
     int NWEAKG;
     int CAPWEAKG;   /* 弱全局名集合（无目标形态）*/
@@ -5417,6 +5421,7 @@ static int typeof_align_ok(const char*name){
 }
 static Global* global_find(const char*name){
     for(int i=0;i<SYM.NGLOB;i++) if(!strcmp(SYM.GLOBS[i].name,name)) return &SYM.GLOBS[i];
+    for(int i=0;i<SYM.NHGLOB;i++) if(!strcmp(SYM.HGLOB[i].name,name)) return &SYM.HGLOB[i];
     return NULL;
 }
 
@@ -6104,6 +6109,8 @@ static char *param_array_decay(Node *f, char *pt, Type *padt, Type *pldt, Type *
     free(pbase);
     return pt;
 }
+static void hoist_static_walk(Node*n,const char*fn);   /* M3-04-β：函数体解析完立即 hoist */
+static void strings_collect(Node*n);                  /* M3-04-β：函数体字符串 occurrence */
 static void parse_program(void){
     int TOP_VOLATILE = 0;   /* 原文件级 static，仅本函数先写后读：下放为局部（M2-2/S3）*/
     int PARAM_VOL = 0;   /* 原文件级 static，仅本函数先写后读：下放为局部（M2-2/S3）*/
@@ -6569,10 +6576,34 @@ static void parse_program(void){
               SYM.CUR_FN_RET=ret; SYM.CUR_FN_RET_ADT=ret_adt; SYM.CUR_FN_NAME=name; f->fx->fbody=parse_block();   /* TRV-TEMP-FLOAT-GUARD：return 的转换检查 */
               SYM.CUR_FN_RET=NULL; SYM.CUR_FN_RET_ADT=NULL; SYM.CUR_FN_NAME=NULL;
               sym_close(); }
+        hoist_static_walk(f->fx->fbody,name);   /* 1.4：局部 static 立即提升（staged） */
+        strings_collect(f->fx->fbody);          /* 1.5：字符串 occurrence（同 walk 序） */
         SYM.FNS=grow(SYM.FNS,&SYM.CAPFN,SYM.NFN,sizeof(Node*)); SYM.FNS[SYM.NFN++]=f;
     }
 }
 
+/* M3-04-β：hoisted static 追加到 HGLOB（不直接进 GLOBS——文件全局必须排在
+ * hoisted 之前；tvo_import 之后再按 FNS 顺序合并）。同名合并语义同 global_add。 */
+static Global* global_add_staged(const char*name,char*ty,int size,Node*init,Type *adt){
+    Global*ex=global_find(name);
+    if(ex){
+        int ex_init=(ex->init!=NULL);
+        int nw_init=(init!=NULL);
+        if(ex_init&&nw_init&&!ex->weak){
+            fprintf(stderr,"link error: duplicate global '%s'（双方均有初始化）\n",name);
+            exit(1);
+        }
+        if(size>ex->size) ex->size=size;
+        if(nw_init&&(!ex_init||ex->weak)){ ex->init=init; ex->weak=0; }
+        if(adt) ex->adt=adt;
+        return ex;
+    }
+    GROW(SYM.HGLOB,SYM.CAPHGLOB,SYM.NHGLOB,Global);
+    Global*g=&SYM.HGLOB[SYM.NHGLOB++];
+    memset(g,0,sizeof(*g));
+    g->name=strdup(name); g->ty=strdup(ty); g->size=size; g->init=init; g->adt=adt;
+    return g;
+}
 static void hoist_static_walk(Node*n,const char*fn){
     if(!n) return;
     if(n->k==N_DECL && n->dx->is_static){
@@ -6582,7 +6613,7 @@ static void hoist_static_walk(Node*n,const char*fn){
             snprintf(gname,sizeof(gname),"__static_%s_%d",fn?fn:"g",SYM.STATIC_SEQ++);
             /* 初值所有权转移给 Global；strings_walk(GLOBS[i].init) 负责字符串
              * 地址分配。非常量初值由 global_init_data 诚实拒绝。 */
-            {   Global*hg=global_add(gname,n->dx->dtypes[i],0,n->dx->dinit[i],
+            {   Global*hg=global_add_staged(gname,n->dx->dtypes[i],0,n->dx->dinit[i],
                                     n->dx->dtypes_adt?n->dx->dtypes_adt[i]:NULL);
                 hg->align=alnd_of(n,i); }          /* C11 _Alignas 局部 static；语义类型随局部声明带过去 */
             n->dx->dgnames[i]=strdup(gname);
@@ -6594,9 +6625,6 @@ static void hoist_static_walk(Node*n,const char*fn){
     if(n->lx) for(int i=0;i<n->lx->nitems;i++) hoist_static_walk(n->lx->items[i],fn);
     if(n->cx) for(int i=0;i<n->cx->nargs;i++) hoist_static_walk(n->cx->args[i],fn);
     if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) hoist_static_walk(n->dx->dinit[i],fn);
-}
-static void hoist_static_decls(void){
-    for(int i=0;i<SYM.NFN;i++) if(SYM.FNS[i]->fx->fbody) hoist_static_walk(SYM.FNS[i]->fx->fbody,SYM.FNS[i]->s);
 }
 
 /* ===================== 寄存器式代码生成 =====================
@@ -6676,6 +6704,12 @@ typedef struct CgState {
     int CAPSTR;
     int CAPSTRLEN;
     int STRBASE;
+    /* M3-04-β：函数体字符串 occurrence（按 FNS 顺序；OCC_K 在 strings_layout 时定） */
+    char **OCC_TXT;
+    int *OCC_LEN;
+    int *OCC_K;
+    int NOCC;
+    int CAPOCC;
     /* 0.1.16：导入单元字符串已在 STRSEG 前缀占位；主单元字符串地址必须从
      * 「全局区末尾 + 导入串字节数」起算，否则全局指针初值整体偏低（KEYWORDS
      * 表指针偏 30 字节 → 词法表全错）。STRSEG_START 仍是全局区末尾。 */
@@ -8430,7 +8464,7 @@ static int eval_leaf(Node*n){
         for(int i=0;i<CG.CC_N;i++) if(CG.CC_V[i]==n->numw) return CG.CC_R[i];  /* 已预装：只读共享 */
         int r=tacq(); load_imm128(r,n->numw); return r;
     }
-    case N_STR: { int r=tacq(); emitf("ADDI %s, zero, &__str_%d",regname(r),n->strsym); return r; }
+    case N_STR: { int r=tacq(); emitf("ADDI %s, zero, &__strocc_%d",regname(r),n->strsym); return r; }
     case N_SIZEOF: {                                /* gen 期折叠：局部类型此刻已在 LOC 表
      * （TDN 不归零——组合表达式里归零会让后续求值复用本寄存器覆写 18，实证 88≠80） */
         int r=tacq();
@@ -9365,7 +9399,7 @@ static void gen_init_at(Type*adt,const char*ty,int off,Node*init,int*slot){
             if(ncopy>cap) ncopy=cap;                 /* 无 NUL 形态（C 标准 §6.7.9） */
             CG.TDN=CG.INIT_TDN_BASE;
             {   int sa=tacq();                      /* 全程驻留：TDN 停在 sa 之上，ch 每轮取同一临时 */
-                emitf("ADDI %s, zero, &__str_%d",regname(sa),init->strsym);
+                emitf("ADDI %s, zero, &__strocc_%d",regname(sa),init->strsym);
                 for(int b=0;b<ncopy;b++){
                     int ch=tacq();
                     emitf("LB %s, %d(%s)",regname(ch),b,regname(sa));
@@ -9635,7 +9669,7 @@ static void gen_stmt_r(Node*n){
                 Node*st=n->dx->dinit[i];
                 int sa=tacq();                      /* 全程驻留：sa 与 ch 必须不同
                  * 寄存器（TDN 过早归零会让 LB 自毁源地址——首字节 65 后续 0 实证） */
-                emitf("ADDI %s, zero, &__str_%d",regname(sa),st->strsym);
+                emitf("ADDI %s, zero, &__strocc_%d",regname(sa),st->strsym);
                 int ncopy=st->slen;
                 {
                   int cap=array_count(v->ty);
@@ -10561,6 +10595,16 @@ static void tvo_export_line(const char*L,char*buf,size_t cap){
         if(L[0]=='&'&&!strncmp(L,"&__strimp_",10)&&w+8<cap){
             memcpy(buf+w,"&__str_",7); w+=7; L+=10; continue;
         }
+        if(L[0]=='&'&&!strncmp(L,"&__strocc_",10)){
+            int o=atoi(L+10);
+            int k=(o>=0&&o<CG.NOCC&&CG.OCC_K[o]>=0)?CG.OCC_K[o]:0;
+            int n=snprintf(buf+w,cap-w,"&__str_%d",k);
+            if(n<0||(size_t)n>=cap-w) return;
+            w+=(size_t)n;
+            const char*d=L+10; while(*d>='0'&&*d<='9')d++;
+            L=d;
+            continue;
+        }
         buf[w++]=*L++;
     }
     buf[w]=0;
@@ -10971,12 +11015,18 @@ static int sym_parse_lbl(const char*line,char*sym,int symcap,long long*val,int*r
     int la=find_label(sym);
     if(la<0 && !ASM.RELAX_MODE) la=prev_label(sym);   /* 计数期前向引用：上一轮布局 */
     if(la>=0){ *val=(long long)la*4; *is_lbl=1; }
-    else if(!strncmp(sym,"__strimp_",9)||!strncmp(sym,"__str_",6)){
+    else if(!strncmp(sym,"__strocc_",9)||!strncmp(sym,"__strimp_",9)||!strncmp(sym,"__str_",6)){
         /* 字符串符号（2026-11-22 §5.7 字符串符号化）：__str_<k>（主单元）/
-           __strimp_<j>（导入单元，经改名映射）——k/j = STRSEG 下标，
+           __strimp_<j>（导入单元，经改名映射）/ __strocc_<o>（M3-04-β 函数体
+           occurrence，经 OCC_K 映射到最终 k）——k/j = STRSEG 下标，
            地址 = STRSEG_START + 前缀和 STRLEN[0..k-1] */
         int k=-1;
-        if(!strncmp(sym,"__strimp_",9)) k=atoi(sym+9);
+        if(!strncmp(sym,"__strocc_",9)){
+            int o=atoi(sym+9);
+            if(o<0||o>=CG.NOCC||CG.OCC_K[o]<0) return -1;
+            k=CG.OCC_K[o];
+        }
+        else if(!strncmp(sym,"__strimp_",9)) k=atoi(sym+9);
         else k=atoi(sym+6);
         if(k<0||k>CG.NSTR) return -1;
         long long a=CG.STRSEG_START;
@@ -11382,6 +11432,49 @@ static void strings_walk(Node*n){
     if(n->cx) for(int i=0;i<n->cx->nargs;i++) strings_walk(n->cx->args[i]);
     if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) strings_walk(n->dx->dinit[i]);
 }
+/* M3-04-β：函数体字符串收集（遍历顺序与 strings_walk 完全一致；只登记不分配）。
+ * occurrence 内容指针属于 lex 解码缓冲（ast_release 不释放 Node.s），AST 释放后仍有效。 */
+static void strings_collect(Node*n){
+    if(!n) return;
+    if(n->k==N_STR){
+        if(CG.NOCC>=CG.CAPOCC){
+            int nc=CG.CAPOCC?CG.CAPOCC*2:64;
+            CG.OCC_TXT=realloc(CG.OCC_TXT,(size_t)nc*sizeof(char*));
+            CG.OCC_LEN=realloc(CG.OCC_LEN,(size_t)nc*sizeof(int));
+            CG.OCC_K=realloc(CG.OCC_K,(size_t)nc*sizeof(int));
+            if(!CG.OCC_TXT||!CG.OCC_LEN||!CG.OCC_K){
+                fprintf(stderr,"trirv_cc: out of memory（字符串 occurrence 表）\n"); exit(125);
+            }
+            CG.CAPOCC=nc;
+        }
+        CG.OCC_TXT[CG.NOCC]=n->s;
+        CG.OCC_LEN[CG.NOCC]=n->slen;
+        CG.OCC_K[CG.NOCC]=-1;
+        n->strsym=CG.NOCC;
+        CG.NOCC++;
+        return;
+    }
+    Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
+    for(int i=0;i<10;i++) strings_collect(all[i]);
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++) strings_collect(n->lx->items[i]);
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++) strings_collect(n->cx->args[i]);
+    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) strings_collect(n->dx->dinit[i]);
+}
+/* M3-04-β：布局——先全局 init（原 strings_walk 序），再函数 occurrence（FNS 序）。
+ * 结果 STRSEG 顺序与全量 strings_walk 逐字节一致。 */
+static void strings_layout(void){
+    for(int i=0;i<SYM.NGLOB;i++) if(SYM.GLOBS[i].init) strings_walk(SYM.GLOBS[i].init);
+    for(int o=0;o<CG.NOCC;o++){
+        int k=CG.NSTR;
+        CG.OCC_K[o]=k;
+        GROW(CG.STRSEG,CG.CAPSTR,CG.NSTR,char*);
+        GROW(CG.STRLEN,CG.CAPSTRLEN,CG.NSTR,int);
+        {   char*buf=malloc((size_t)CG.OCC_LEN[o]+1);
+            memcpy(buf,CG.OCC_TXT[o],(size_t)CG.OCC_LEN[o]); buf[CG.OCC_LEN[o]]=0;
+            CG.STRSEG[k]=buf; CG.STRLEN[k]=CG.OCC_LEN[o]+1; CG.NSTR++; }
+        CG.STRBASE+=CG.OCC_LEN[o]+1;
+    }
+}
 /* ===================== 能力闸门 =====================
  * 编译器只承诺它真正实现的语义。对未实现特性（数组寻址、结构体成员、
  * 变参、栈传参...）必须显式拒绝——返回非零退出码，由统一后端回退到
@@ -11670,17 +11763,20 @@ int main(int argc,char**argv){
     for(int ti=0;ti<NTVOP;ti++) tvo_import(TRVO_PATHS[ti]);
 
     /* 0.1.20：局部 static 必须在全局地址分配之前提升为 BSS 全局 */
-    hoist_static_decls();
+    /* M3-04-β：hoisted static 在 tvo_import 之后按 FNS 顺序合并——保持
+       「文件全局 → 导入全局 → hoisted」的地址序（与全量 hoist 时代一致）。 */
+    for(int i=0;i<SYM.NHGLOB;i++){
+        GROW(SYM.GLOBS,SYM.CAPGLOB,SYM.NGLOB,Global);
+        SYM.GLOBS[SYM.NGLOB++]=SYM.HGLOB[i];
+    }
+    free(SYM.HGLOB); SYM.HGLOB=NULL; SYM.NHGLOB=0; SYM.CAPHGLOB=0;
 
     /* 全局变量：地址分配 -> 字符串段接在其后 -> 数据生成（依赖字符串地址） */
     assign_glob_addrs();
     CG.STRSEG_START = CG.GLOB_END;              /* 字符串段写出起点=全局区末尾（导入串在最前） */
     /* 字符串地址分配：先扫全局初始化表达式（指针 -> 字符串字面量），
        再扫所有函数体 */
-    for(int i=0;i<SYM.NGLOB;i++) if(SYM.GLOBS[i].init){
-        strings_walk(SYM.GLOBS[i].init);
-    }
-    for(int i=0;i<SYM.NFN;i++){ strings_walk(SYM.FNS[i]->fx->fbody); }
+    strings_layout();                       /* M3-04-β：GLOB init 先、函数 occurrence 后（原 strings_walk 序） */
     /* C2 内存映射纪律（2026-11-22）：数据区顶（全局+字符串末尾）不得越过栈基址。
        旧行为：静默编译 → 栈帧与静态数据重叠 → 运行期互相踩踏（静默错码）。
        布局：数据 200..STACK_BASE-1（GBASE=200 起全局、字符串接后），栈向上。 */

@@ -700,7 +700,7 @@
     },
     {
       "batch": "T-M3-04-1——函数级记录块 + RAW 清账：RecBlock（pass1 _start 一块/每函数一块/TVO 一块，按序 concat 成扁平 RECF，消费端字节恒等；drop 按块、fn_label_addr 全局计数、release 释放块表）；rec_text 补 ECALL/FENCE.I 无操作数特判 → 自举 RAW 201→0（全部 ECALL 往返失败根因）；RecBlock 表改手写 realloc（GROW 四参 sizeof 再套 sizeof 的半量分配陷阱，16B 元素被按 8B 分配→堆踩踏）；RAW 对账：197（M3-03 收官态）→201（批 1 源码 +74 行，+4 ECALL）→0（修复后）；RAW 解耦结论入账：raw_add strdup 副本不引用 Node/行池，实际顺序 Node 先死、记录/RAW 后死（汇编需记录），证据见 m304_raw_analysis.md §八",
-      "commit": "本笔",
+      "commit": "b8c01df",
       "src_sha256_16": "3335965b80c938a8",
       "lines": 11967,
       "ratchet": {
@@ -715,6 +715,24 @@
       "l3": "PASS（stage2≡stage1，25/0×2）",
       "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
       "full_gate": "fast 168/168 PASS（375.9s）；锁 188/0；diffid 44/44；L3 25/0×2；堆 29,130,966 = 57.95%（max −179,073；3.34M 净省为空洞释放）；nraw=0（197→201→0 对账在 heap_note）"
+    },
+    {
+      "batch": "T-M3-04-β——hoist staged + strings occurrence：parse 期 hoist_static_walk→HGLOB（同名合并同 global_add）+ global_find 回退 + tvo_import 后按 FNS 序合并；parse 期 strings_collect（同 walk 序）登记 occurrence，N_STR 发射改 __strocc_，strings_layout 后置（GLOB init 先/occurrence 后）赋 k，sym_parse_lbl/TRVO 归一；两步验证 hoist-only→+strings 各自 diffid 44/44。陷阱：三表共用 CAPOCC 的 GROW 跳过分配（三联 realloc 修）；main 旧 GLOB strings_walk 未删致重复（删后恢复）",
+      "commit": "本笔",
+      "src_sha256_16": "cb000cd6c45f4766",
+      "lines": 12063,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 0,
+        "ty_helper": 38,
+        "ty_strcmp": 2,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 29526966,
+      "heap_note": "六锚点直跑（β 后）：base 16,777,216 / postlex 34,091,821（ntok=148,845）/ postparse 46,304,182 = pregen_rel = post_release = compiled（P1/P2）；占用 29,526,966 = 58.74%（源码 +96 行；**超基线 29,310,039 217K、超批 1 起点 585K**——基础设施成本，δ 流式释放为回落点，ζ 总账计入）；nrec=168,247 / natom=14,319 / nraw=0",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
+      "full_gate": "fast 168/168 PASS（357.3s）；锁 188/0；diffid 44/44；L3 25/0×2；堆 29,526,966 = 58.74%（基础设施成本，δ 回落，ζ 总账）"
     }
   ]
 }
