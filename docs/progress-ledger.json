@@ -736,7 +736,7 @@
     },
     {
       "batch": "T-M3-04-γ——deferred 预扫接口（δ 硬前置，不启用）：defer_scan 收集局部/形参名，遍历 N_VAR/N_CALL，未在 局部/形参/FNS/PROTOS/GLOB/HGLOB/typedef/enum/syscall/builtin → 整函数登记 SYM.DEFER_FNS；TRV_DEFER_DEBUG 可观测（自举 63/429 函数保守 deferred：strdup 34 处 + 后置定义函数）；γ 只登记不改变下降",
-      "commit": "本笔",
+      "commit": "bd07e1f",
       "src_sha256_16": "f714caf4c2324ea0",
       "lines": 12126,
       "ratchet": {
@@ -751,6 +751,24 @@
       "l3": "PASS（stage2≡stage1，25/0×2）",
       "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
       "full_gate": "fast 168/168 PASS（373.0s）；锁 188/0；diffid 44/44；L3 25/0×2；堆 29,766,978 = 59.22%（<60% 红线；δ 回落）"
+    },
+    {
+      "batch": "T-M3-04-δ——Parse-Lower-Emit-Free 流式释放落地：parse 期非 deferred 函数 Parse→Lower→Emit→ast_release（Node 先死、记录后死）；deferred 预扫命中者在完整表（tvo_import/HGLOB/布局）后按 FNS 序后降；FBLOCKS 按 FNS 下标、_L 按 FNS 序重编号保 TRVO 字节；FNRETS 增量+pending undef；删除两遍 gen 循环单遍收口。落地中根修四处流式回归：① gen 后清空 CG.LOC（解析期 expr_type_calc(N_VAR) 不再命中上一函数残留局部，_Generic 控制类型不再被遮蔽）；② pending undef 核验移到 deferred 后降之后（否则 deferred 函数的未定义引用漏到汇编期）；③ `()` 原型不再算签名已知（变参标志要等 TRVO 导入；否则 sprintf 一类调用不建变参块）；④ 有前端诊断时不做流式下降（多错误恢复要一次报全，err_gate 只在 parse 后统一执行）",
+      "commit": "本笔",
+      "src_sha256_16": "8a32920ff89ff884",
+      "lines": 12309,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 0,
+        "ty_helper": 38,
+        "ty_strcmp": 2,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 20393289,
+      "heap_note": "六锚点直跑（δ 终值 + 四处根修）：base 16,777,216 / postlex 34,117,930（ntok=152,183）/ postparse 37,170,505 = pregen_rel = post_release = compiled（P1/P2）；占用 **20,393,289 = 40.57%**（批 1 起点 28,942,020 → 总账 **−8,548,731**）；nrec=171,589 / natom=14,602 / nraw=0；VM 156.4s（较 β 207.7s −25%）",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0；自编译产物与基线及 guest 现存一致）",
+      "full_gate": "fast 168/168 PASS（345.4s）；锁 39/0；diffid 44/44；L3 25/0×2；堆 20,393,289 = 40.57%（<60% 红线）"
     }
   ]
 }

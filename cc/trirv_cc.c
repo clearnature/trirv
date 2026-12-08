@@ -6116,6 +6116,11 @@ static char *param_array_decay(Node *f, char *pt, Type *padt, Type *pldt, Type *
 static void hoist_static_walk(Node*n,const char*fn);   /* M3-04-β：函数体解析完立即 hoist */
 static void strings_collect(Node*n);                  /* M3-04-β：函数体字符串 occurrence */
 static int defer_scan(Node*fbody,NodeFuncExt*fx);     /* M3-04-γ：deferred 预扫 */
+static void fnret_add(Node*f);                        /* M3-04-δ：FNRETS 增量 */
+static void lower_function_now(Node*f,int fnsidx);    /* M3-04-δ：parse 期函数级下降 */
+static int ast_depth_ok(Node *root);                 /* AST 深度单函数检查（定义在后） */
+static void ast_release(Node *n,int keep);            /* AST 释放（定义在后） */
+static void ast_release_flush(void);
 static void parse_program(void){
     int TOP_VOLATILE = 0;   /* 原文件级 static，仅本函数先写后读：下放为局部（M2-2/S3）*/
     int PARAM_VOL = 0;   /* 原文件级 static，仅本函数先写后读：下放为局部（M2-2/S3）*/
@@ -6583,12 +6588,21 @@ static void parse_program(void){
               sym_close(); }
         hoist_static_walk(f->fx->fbody,name);   /* 1.4：局部 static 立即提升（staged） */
         strings_collect(f->fx->fbody);          /* 1.5：字符串 occurrence（同 walk 序） */
-        if(defer_scan(f->fx->fbody,f->fx)){     /* 1.6：deferred 预扫（γ 只登记不改变下降） */
+        int need_defer=defer_scan(f->fx->fbody,f->fx);   /* 1.6：deferred 预扫 */
+        if(need_defer){
             GROW(SYM.DEFER_FNS,SYM.CAPDEFER,SYM.NDEFER,int);
             SYM.DEFER_FNS[SYM.NDEFER++]=SYM.NFN;
             if(getenv("TRV_DEFER_DEBUG")) fprintf(stderr,"[defer] %s\n",name);
         }
+        int fnsidx=SYM.NFN;
         SYM.FNS=grow(SYM.FNS,&SYM.CAPFN,SYM.NFN,sizeof(Node*)); SYM.FNS[SYM.NFN++]=f;
+        fnret_add(f);                                   /* FNRETS 增量（流式下降期可查前序函数） */
+        /* M3-04-δ 根修：已有前端诊断时不做流式下降。多错误恢复契约要求把整个
+         * 文件的解析期诊断一次报全（旧流程 parse 全量 → err_gate），流式下降若
+         * 在第一个出错的函数后继续 gen，会让 err_gate 提前退出而截断后续诊断。
+         * 有错时留 AST 不下降：调用方（main）在 parse_program 后统一 err_gate
+         * 退出，不产生任何产物；无错时照常 Parse-Lower-Free。 */
+        if(!need_defer&&!CX.err_cnt) lower_function_now(f,fnsidx);   /* 1.3：可解析函数立即 Parse-Lower-Free */
     }
 }
 
@@ -6666,6 +6680,21 @@ typedef struct CgState {
     RecBlock *BLOCKS;
     int NBLOCKS;
     int CAPBLOCKS;
+    /* M3-04-δ：函数块按 FNS 下标存放（deferred 后填；拼接时按 FNS 序） */
+    RecBlock *FBLOCKS;
+    int NFBLOCKS;
+    /* M3-04-δ：流式下降状态 */
+    int IS_TRVO;            /* argv[2] 后缀在 parse 前判定（undef 检查开关） */
+    int CUR_LOWER_FN;       /* 当前下降函数 FNS 下标（-1=不在函数下降） */
+    int *LBL_SEQ_FN;        /* newlbl 创建序：函数下标 */
+    int *LBL_SEQ_ATOM;      /* newlbl 创建序：atom id */
+    int NLBL_SEQ;
+    int CAPLBL_SEQ;
+    /* M3-04-δ：流式下降期未定义引用（tvo_import 后统一核验） */
+    char **PEND_UNDEF_NAME;
+    char **PEND_UNDEF_FN;
+    int NPEND_UNDEF;
+    int CAPPEND_UNDEF;
     char **RAW_TXT;       /* RAW/RAW_SYM 行原文（按 raw id） */
     int NRAW;
     int CAPRAW;
@@ -7027,6 +7056,41 @@ static void rec_block_end(void){
     CG.NBLOCKS++;
     rec_stream_clear();
 }
+/* M3-04-δ：把当前流收成 FBLOCKS[fnsidx]（按 FNS 下标存放，deferred 可后填）。 */
+static void rec_block_end_keep(int fnsidx){
+    if(!CG.NREC) return;
+    if(fnsidx<0){ rec_block_end(); return; }
+    if(fnsidx>=CG.NFBLOCKS){
+        int nc=CG.NFBLOCKS?CG.NFBLOCKS*2:256;
+        while(nc<=fnsidx) nc*=2;
+        RecBlock *nb=realloc(CG.FBLOCKS,(size_t)nc*sizeof(RecBlock));
+        if(!nb){ fprintf(stderr,"trirv_cc: out of memory（函数块表）\n"); exit(125); }
+        for(int i=CG.NFBLOCKS;i<nc;i++){ nb[i].recs=NULL; nb[i].nrec=0; }
+        CG.FBLOCKS=nb; CG.NFBLOCKS=nc;
+    }
+    long long *b=malloc(sizeof(long long)*(size_t)CG.NREC);
+    if(!b){ fprintf(stderr,"trirv_cc: out of memory（函数块）\n"); exit(125); }
+    for(int i=0;i<CG.NREC;i++) b[i]=rec_getv(i);
+    CG.FBLOCKS[fnsidx].recs=b;
+    CG.FBLOCKS[fnsidx].nrec=CG.NREC;
+    rec_stream_clear();
+}
+/* 按 FNS 序把 FBLOCKS 平移进 BLOCKS（_start 块已在 BLOCKS[0]）。 */
+static void rec_block_append_fblocks(int nfn){
+    for(int i=0;i<nfn;i++){
+        if(i>=CG.NFBLOCKS||!CG.FBLOCKS[i].nrec) continue;
+        if(CG.NBLOCKS>=CG.CAPBLOCKS){
+            int nc=CG.CAPBLOCKS?CG.CAPBLOCKS*2:16;
+            RecBlock *nb=realloc(CG.BLOCKS,(size_t)nc*sizeof(RecBlock));
+            if(!nb){ fprintf(stderr,"trirv_cc: out of memory（块表）\n"); exit(125); }
+            CG.BLOCKS=nb; CG.CAPBLOCKS=nc;
+        }
+        CG.BLOCKS[CG.NBLOCKS]=CG.FBLOCKS[i];
+        CG.NBLOCKS++;
+        CG.FBLOCKS[i].recs=NULL;
+        CG.FBLOCKS[i].nrec=0;
+    }
+}
 /* 按序拼接：所有块（发射顺序）→ 当前流 → 单一 RECF；消费端保持扁平视图。 */
 static void rec_concat_blocks(void){
     if(CG.RECF) return;
@@ -7292,6 +7356,8 @@ static void out_emit_line(const char*line){ rec_from_line(line); }
 /* 记录整体归还：汇编映像（assemble_all）生成之后记录/atom/RAW 再无读者。
    一次性释放，给 write_trv2 的 off/stream 留连续空洞（M3-02 §6.4）。 */
 static void cg_out_release(void){
+    for(int b=0;b<CG.NFBLOCKS;b++) free(CG.FBLOCKS[b].recs);
+    free(CG.FBLOCKS); CG.FBLOCKS=NULL; CG.NFBLOCKS=0;
     for(int b=0;b<CG.NBLOCKS;b++) free(CG.BLOCKS[b].recs);
     free(CG.BLOCKS);
     CG.BLOCKS=NULL; CG.NBLOCKS=0; CG.CAPBLOCKS=0;
@@ -7308,7 +7374,23 @@ static void cg_out_release(void){
     CG.ATOM_NAME=NULL; CG.NATOM=0; CG.CAPATOM=0;
     CG.ATOM_H=NULL; CG.ATOM_CAP=0;
 }
-static char* newlbl(const char*tag){ char b[32]; snprintf(b,sizeof(b),"_L%d",++CG.LBL); (void)tag; return strdup(b); }
+static char* newlbl(const char*tag){
+    char b[32]; snprintf(b,sizeof(b),"_L%d",++CG.LBL);
+    if(CG.CUR_LOWER_FN>=0){
+        int id=atom_intern(b);
+        if(CG.NLBL_SEQ>=CG.CAPLBL_SEQ){
+            int nc=CG.CAPLBL_SEQ?CG.CAPLBL_SEQ*2:256;
+            CG.LBL_SEQ_FN=realloc(CG.LBL_SEQ_FN,(size_t)nc*sizeof(int));
+            CG.LBL_SEQ_ATOM=realloc(CG.LBL_SEQ_ATOM,(size_t)nc*sizeof(int));
+            if(!CG.LBL_SEQ_FN||!CG.LBL_SEQ_ATOM){ fprintf(stderr,"trirv_cc: out of memory（标签序）\n"); exit(125); }
+            CG.CAPLBL_SEQ=nc;
+        }
+        CG.LBL_SEQ_FN[CG.NLBL_SEQ]=CG.CUR_LOWER_FN;
+        CG.LBL_SEQ_ATOM[CG.NLBL_SEQ]=id;
+        CG.NLBL_SEQ++;
+    }
+    (void)tag; return strdup(b);
+}
 static void lbl(const char*s){ emitf("%s:",s); }
 
 /* 相邻跳转消除（记录级）：`JAL zero, L` 紧邻 `L:` 时等于空转，直接删掉。
@@ -7780,6 +7862,17 @@ static int fn_label_addr(const char*name){
     int id=atom_lookup(name);
     if(id<0) return -1;
     int idx=0;                              /* codegen 期口径：标签前的非标签记录数 */
+    for(int b=0;b<CG.NFBLOCKS;b++){
+        for(int k=0;k<CG.FBLOCKS[b].nrec;k++){
+            long long r=CG.FBLOCKS[b].recs[k];
+            if(rec_kind(r)==REC_KIND_LABEL){
+                if(rec_a(r)==id) return idx*4;
+                continue;
+            }
+            if(rec_kind(r)==REC_KIND_EMPTY) continue;
+            idx++;
+        }
+    }
     for(int b=0;b<CG.NBLOCKS;b++){
         for(int k=0;k<CG.BLOCKS[b].nrec;k++){
             long long r=CG.BLOCKS[b].recs[k];
@@ -7913,6 +8006,19 @@ static void call_arity_check(const char*name,int nargs,int line){
                        line,name,nargs,np);
     else return;
     exit(2);
+}
+static void fnret_add(Node*f){
+    GROW(CG.FNRETS,CG.CAPFNRET,CG.NFNRET,char*);
+    GROW(CG.FNVARGS,CG.CAPFNVARGS,CG.NFNRET,int);
+    GROW(CG.FNEYS,CG.CAPFNEYS,CG.NFNRET,char*);
+    { Type **na=(Type**)realloc(CG.FNRET_ADT,sizeof(Type*)*(size_t)CG.CAPFNRET);
+      if(!na){ fprintf(stderr,"trirv_cc: out of memory（函数返回类型表）\n"); exit(125); }
+      CG.FNRET_ADT=na; }
+    CG.FNRETS[CG.NFNRET]=f->fx->rettype;
+    CG.FNVARGS[CG.NFNRET]=f->fx->variadic;
+    CG.FNEYS[CG.NFNRET]=f->s;
+    CG.FNRET_ADT[CG.NFNRET]=f->fx->ret_adt;
+    CG.NFNRET++;
 }
 static const char* fn_ret_type(const char*name){
     for(int i=0;i<CG.NFNRET;i++) if(!strcmp(CG.FNEYS[i],name)) return CG.FNRETS[i];
@@ -10877,7 +10983,12 @@ static int defer_name_known(const char*n,char**locals,int nloc,NodeFuncExt*fx){
     for(int i=0;i<nloc;i++) if(locals[i]&&!strcmp(locals[i],n)) return 1;
     if(fx) for(int p=0;p<fx->nparams;p++) if(fx->params[p]&&!strcmp(fx->params[p],n)) return 1;
     for(int i=0;i<SYM.NFN;i++) if(SYM.FNS[i]&&!strcmp(SYM.FNS[i]->s,n)) return 1;
-    for(int i=0;i<SYM.NPROT;i++) if(SYM.PROTOS[i]&&!strcmp(SYM.PROTOS[i],n)) return 1;
+    /* M3-04-δ 根修：`()` 声明的原型不算「签名已知」——PROTNP<0 表示形参个数未知，
+     * 变参标志/返回签名要等 TRVO 导入后才由 FNS 给出（fn_is_variadic 优先查 FNS）。
+     * 流式下降发生在导入之前，若按原型表把 `int sprintf();` 当定参，调用点不建
+     * t6 变参块 → 被调方 va_list 读垃圾（varargs a2 实测 "(null)0"）。整函数延后。 */
+    for(int i=0;i<SYM.NPROT;i++)
+        if(SYM.PROTOS[i]&&!strcmp(SYM.PROTOS[i],n)&&SYM.PROTNP[i]>=0) return 1;
     if(global_find(n)) return 1;
     if(typedef_find(n)) return 1;
     { tri_wide v; if(named_const(n,&v)) return 1; }
@@ -10967,6 +11078,94 @@ static void scan_undef_node(Node*n,int *nundef,char (*names)[64]){
     if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) scan_undef_node(n->dx->dinit[i],nundef,names);
 }
 
+/* M3-04-δ：函数级 Parse→Lower→Emit→Free（parse 期与非 deferred 路径共用）。 */
+static void lower_function_now(Node*f,int fnsidx){
+    int prev=CG.CUR_LOWER_FN;
+    CG.CUR_LOWER_FN=fnsidx;
+    rec_block_begin();
+    emitf("%s:",f->s);                     /* 函数入口标签（旧主循环在 gen 前发射） */
+    if(!ast_depth_ok(f->fx->fbody)){
+        fprintf(stderr,"AST too deep (>%d) in function '%s'\n",AST_DEPTH_MAX,f->s?f->s:"?");
+        exit(1);
+    }
+    gen_func(f);
+    /* 不在此 err_gate：流式下降把 gen 插进 parse 流，若在第一个 gen 期诊断后
+       立刻退出，会截断后续函数的解析期诊断（多错误恢复契约要求一次报全）。
+       产物安全由 parse_program 之后的统一 err_gate 保证——它在任何写出之前。 */
+    goto_check();
+    if(!CG.IS_TRVO){
+        static char undef_names[64][64];
+        int nundef=0;
+        const char **pset=malloc(sizeof(char*)*(size_t)(f->fx->nparams?f->fx->nparams:1));
+        for(int p=0;p<f->fx->nparams;p++) pset[p]=f->fx->params[p];
+        LINK.UNDEF_PARAMS=pset; LINK.NUNDEF_PARAMS=f->fx->nparams;
+        scan_undef_node(f->fx->fbody,&nundef,undef_names);
+        if(nundef){
+            for(int u=0;u<nundef;u++){
+                if(CG.NPEND_UNDEF>=CG.CAPPEND_UNDEF){
+                    int nc=CG.CAPPEND_UNDEF?CG.CAPPEND_UNDEF*2:16;
+                    CG.PEND_UNDEF_NAME=realloc(CG.PEND_UNDEF_NAME,(size_t)nc*sizeof(char*));
+                    CG.PEND_UNDEF_FN=realloc(CG.PEND_UNDEF_FN,(size_t)nc*sizeof(char*));
+                    if(!CG.PEND_UNDEF_NAME||!CG.PEND_UNDEF_FN){
+                        fprintf(stderr,"trirv_cc: out of memory（pending undef）\n"); exit(125);
+                    }
+                    CG.CAPPEND_UNDEF=nc;
+                }
+                CG.PEND_UNDEF_NAME[CG.NPEND_UNDEF]=strdup(undef_names[u]);
+                CG.PEND_UNDEF_FN[CG.NPEND_UNDEF]=strdup(f->s);
+                CG.NPEND_UNDEF++;
+            }
+        }
+        free(pset);
+    }
+    ast_release(f->fx->fbody,1);          /* Node 先死（记录已生成） */
+    ast_release_flush();
+    rec_block_end_keep(fnsidx);
+    /* M3-04-δ 根修：LOC 只在 gen 期内有效。流式下降把 gen 插进 parse 流，
+       不清空则后续函数解析期的 expr_type_calc(N_VAR) 会先命中上一函数残留的
+       LocVar（实测：stdckdint.h 的 tri_ckd_put_ull 形参 r 遮蔽 main 的 int r，
+       _Generic 控制类型被算成 unsigned long long*）。清空即恢复「解析期查名
+       走 PTYPES、gen 期走 LOC」的旧不变式。 */
+    CG.NLOC=0;
+    CG.CUR_LOWER_FN=prev;
+}
+/* M3-04-δ：按 FNS 序重编号本地 _L 标签（恢复旧编号，保 TRVO 字节恒等）。
+ * 依据 newlbl 的创建序（LBL_SEQ）：旧实现 pass1 按 FNS 序创建标签。 */
+static void relabel_fns_order(int nfn){
+    if(!CG.NLBL_SEQ) return;
+    int natom=CG.NATOM;
+    int *map=malloc(sizeof(int)*(size_t)(natom?natom:1));
+    if(!map){ fprintf(stderr,"trirv_cc: out of memory（标签重编号）\n"); exit(125); }
+    for(int i=0;i<natom;i++) map[i]=-1;
+    int seq=0;
+    for(int fn=0;fn<nfn;fn++)
+        for(int k=0;k<CG.NLBL_SEQ;k++){
+            if(CG.LBL_SEQ_FN[k]!=fn) continue;
+            int old=CG.LBL_SEQ_ATOM[k];
+            if(old<0||old>=natom||map[old]>=0) continue;
+            char b[32]; snprintf(b,sizeof(b),"_L%d",++seq);
+            map[old]=atom_intern(b);
+        }
+    for(int b=0;b<2;b++){
+        RecBlock *arr=b?CG.FBLOCKS:CG.BLOCKS;
+        int n=b?CG.NFBLOCKS:CG.NBLOCKS;
+        for(int i=0;i<n;i++)
+            for(int k=0;k<arr[i].nrec;k++){
+                long long r=arr[i].recs[k];
+                int kind=rec_kind(r), a=rec_a(r);
+                if(a<0||a>=natom||map[a]<0) continue;
+                if(kind==REC_KIND_LABEL||kind==REC_KIND_SYM)
+                    arr[i].recs[k]=rec_pack(kind,map[a],rec_b(r),rec_c(r));
+                else if(kind>=REC_KIND_INS){
+                    int ix=kind-REC_KIND_INS;
+                    if(ITAB[ix].n&&((ITAB[ix].fmt==3&&!strcmp(ITAB[ix].n,"JAL"))
+                                    ||(ITAB[ix].fmt==2&&!rec_is_store(ITAB[ix].n))))
+                        arr[i].recs[k]=rec_pack(kind,map[a],rec_b(r),rec_c(r));
+                }
+            }
+    }
+    free(map);
+}
 /* 窥孔优化：基本块内 ADDI 复制链传播 ============
  * ADDI rd, rs, 0 是寄存器复制。在基本块内维护 canonical[rd]=rs，
  * 把后续对 rd 的源引用替换为 rs，消除冗余 MOVE。
@@ -11784,6 +11983,7 @@ int main(int argc,char**argv){
         /* 预处理文本在 lex 返回后即无读者（AST 只借用 token 字符串指针，字符串各自分配）：
          * 此前留到解析结束才释放——解析期白占 ~1M tryte。 */
         { for(int i=0;i<nf;i++) free(bufs[i]); free(src); }
+        CG.IS_TRVO = strlen(argv[2])>5 && !strcmp(argv[2]+strlen(argv[2])-5,".trvo");
         parse_program();
         err_gate();                /* S4：前端出过错——不进代码生成、不留产物 */
         if (!ast_deep_check()) exit(1);   /* 0.1.21：递归遍历前的总闸 */
@@ -11814,7 +12014,8 @@ int main(int argc,char**argv){
         }
     }
 
-    /* 函数名表 */
+    /* 函数名表（δ-1：清空后按完整 FNS 重建，含 TRVO 导入） */
+    CG.NFNRET=0;
     for(int i=0;i<SYM.NFN;i++){
         GROW(CG.FNRETS,CG.CAPFNRET,CG.NFNRET,char*); GROW(CG.FNVARGS,CG.CAPFNVARGS,CG.NFNRET,int);
         GROW(CG.FNEYS,CG.CAPFNEYS,CG.NFNRET,char*);
@@ -11854,7 +12055,6 @@ int main(int argc,char**argv){
         exit(2);
     }
     gen_glob_data();
-    rec_reset(); CG.LBL=0;
     /* 是否有用户定义的 __libc_start_main（决定 crt0 走 musl 链还是直连 main） */
     int have_lsm=0;
     for(int i=0;i<SYM.NFN;i++) if(!strcmp(SYM.FNS[i]->s,"__libc_start_main")) have_lsm=1;
@@ -11897,68 +12097,48 @@ int main(int argc,char**argv){
                 exit(1); }
         }
     }
-    for(int pass=0;pass<2;pass++){
-        if(pass==1){ rec_reset(); CG.LBL=0;
-            emitf("_start:");                  /* _start 也得重来（占用指令下标） */
-            if(have_lsm){
-                emitf("LW a0, 0(zero)");
-                emitf("LW a1, 9(zero)");
-                emitf("JAL ra, __libc_start_main");
-                emitf("ADDI a7, zero, 93");
-                emitf("ECALL");
-            } else {
-                emitf("LW a0, 0(zero)");
-                emitf("LW a1, 9(zero)");
-                emitf("JAL ra, main");
-                emitf("ADDI a7, zero, 93");
-                emitf("ECALL");
-            }
-        }
-        if(pass==1) rec_block_end();                 /* _start 合成块 */
-        for(int i=0;i<SYM.NFN;i++){
-            if(pass==1 && !SYM.FNS[i]->fx->fbody) continue;  /* TRVO 导入：标签+体在 TVO_OUT */
-            if(pass==1) rec_block_begin();            /* 每函数一块（deferred 可后填） */
-            emitf("%s:",SYM.FNS[i]->s);
-            if(pass==0) emitf("JALR zero, 0(ra)");   /* 占位：至少 1 条指令 */
-            else if(!SYM.FNS[i]->fx->fbody){
-                emitf("JALR zero, 0(ra)");           /* TRVO 单元独编（无导入）时占位 */
-            } else {
-                gen_func(SYM.FNS[i]);
-                err_gate();                         /* 代码生成期诊断（聚合体语境 × 无签名函数指针）：不留产物 */
-                goto_check();                        /* C2：未定义标签校验 */
-                /* 函数体 AST 在本分支末尾 ast_release（gen+scan 之后） */
-                /* 链接期未定义引用检测：此刻 findloc 恰好覆盖本函数的
-                   形参+局部（gen_func 刚填完）。N_CALL 的 callee 四查：
-                   FNS / syscall / 本函数形参（间接调用豁免）/ 全局。
-                   导出 TRVO（目标文件）时跳过——目标文件允许 UNDEF，
-                   检测留给最终产出可执行 .trv 的链接期。 */
-                {
-                    int is_trvo = strlen(argv[2])>5 && !strcmp(argv[2]+strlen(argv[2])-5,".trvo");
-                    if(!is_trvo){
-                        static char undef_names[64][64];
-                        int nundef=0;
-                        const char **pset=malloc(sizeof(char*)*(size_t)(SYM.FNS[i]->fx->nparams?SYM.FNS[i]->fx->nparams:1));
-                        for(int p=0;p<SYM.FNS[i]->fx->nparams;p++) pset[p]=SYM.FNS[i]->fx->params[p];
-                        LINK.UNDEF_PARAMS=pset; LINK.NUNDEF_PARAMS=SYM.FNS[i]->fx->nparams;
-                        scan_undef_node(SYM.FNS[i]->fx->fbody,&nundef,undef_names);
-                        if(nundef){
-                            for(int u=0;u<nundef;u++)
-                                fprintf(stderr,"link error: undefined reference to '%s' (in %s)\n",
-                                        undef_names[u],SYM.FNS[i]->s);
-                            exit(1);
-                        }
-                        free(pset);
-                    }
-                }
-                ast_release(SYM.FNS[i]->fx->fbody,1);          /* AST 已死：回收给末段大分配 */
-                ast_release_flush();
-            }
-            if(pass==1) rec_block_end();
+    /* M3-04-δ-2：单遍收口。streamed 函数已在 parse 期 Parse-Lower-Free；
+       deferred 函数此刻在完整表（导入/合并/布局）上按 FNS 序后降。 */
+    for(int d=0; d<SYM.NDEFER; d++){
+        int fi=SYM.DEFER_FNS[d];
+        if(fi>=0&&fi<SYM.NFN&&SYM.FNS[fi]->fx->fbody)
+            lower_function_now(SYM.FNS[fi],fi);
+    }
+    /* M3-04-δ：流式下降期登记的未定义引用，在 deferred 全部后降之后、
+       以完整 FNS（含 TRVO 导入）核验——位置必须在此（旧链接期检查也是在
+       全部函数 gen 完之后）。早期版本放在 tvo_import 后：deferred 函数的
+       未定义引用登记不进这次检查，漏到汇编期才以「undefined label」报出。 */
+    for(int u=0;u<CG.NPEND_UNDEF;u++){
+        int known=0;
+        for(int q=0;q<SYM.NFN;q++) if(!strcmp(SYM.FNS[q]->s,CG.PEND_UNDEF_NAME[u])){known=1;break;}
+        if(!known && !is_syscall_name(CG.PEND_UNDEF_NAME[u])){
+            fprintf(stderr,"link error: undefined reference to '%s' (in %s)\n",
+                    CG.PEND_UNDEF_NAME[u],CG.PEND_UNDEF_FN[u]);
+            exit(1);
         }
     }
     for(int i=0;i<SYM.NGLOB;i++) ast_release(SYM.GLOBS[i].init,0);
     ast_release_flush();
     for(int i=0;i<SYM.NGLOB;i++) SYM.GLOBS[i].init=NULL;
+    /* _start 合成块（顺序第一，固定标签不占 _L） */
+    rec_block_begin();
+    emitf("_start:");
+    if(have_lsm){
+        emitf("LW a0, 0(zero)");
+        emitf("LW a1, 9(zero)");
+        emitf("JAL ra, __libc_start_main");
+        emitf("ADDI a7, zero, 93");
+        emitf("ECALL");
+    } else {
+        emitf("LW a0, 0(zero)");
+        emitf("LW a1, 9(zero)");
+        emitf("JAL ra, main");
+        emitf("ADDI a7, zero, 93");
+        emitf("ECALL");
+    }
+    rec_block_end();
+    relabel_fns_order(SYM.NFN);          /* _L 按 FNS 序重编号（TRVO 字节恒等） */
+    rec_block_append_fblocks(SYM.NFN);   /* _start 块之后按 FNS 序平移函数块 */
     drop_jump_to_next();
     /* T10d TC 压缩发射：编码期选取在 asm_line（fmt==1/2 的 tc_compact()
      * 检查点），此处不再做文本层改写——OUT 文本保持规范全宽助记符，
