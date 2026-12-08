@@ -3163,7 +3163,6 @@ static void parse_static_assert(int ln){
 static Type *struct_type_cb(const char *ty);
 static Type *struct_type_of(StructDef *sd);
 static int ty_align_of(Type *adt);   /* C11 _Alignof（adt = 语义类型；ty 仍用于 StructDef 的 _Alignas 覆盖）*/
-static int is_char_ty(const char *ty);
 static int parse_decl_simple_adt(Type *base, char **out_ty, char **out_name,
                                  int *out_empty, Type **out_adt);
 
@@ -4900,13 +4899,11 @@ static Type *struct_type_of(StructDef *sd){
 
 /* 类型自然对齐（tryte；C11 6.7.5 "不得削弱对齐" 的判定基准，与 tri-tcc 同口径）：
  * char 系/__tbool=1，__tint2=4，数组取元素，struct/union 取 aln，其余标量与指针 9。 */
-static int is_char_ty(const char *ty);
 static int is_ptr(const char *ty);
 static int is_array(const char *ty);
 static char *array_elem(const char *ty);
 static int natural_gcd(int a,int b){ int g=a>0?a:1, h=b; while(h){ int r=g%h; g=h; h=r; } return g; }
 static int natural_lcm(int a,int b){ return a/natural_gcd(a,b)*b; }
-static int is_bool_ty(const char*ty){ return ty&&!strcmp(ty,"_Bool"); }   /* C99 _Bool / C23 bool：1-tryte，存取即归一 */
 /* _Alignas 的生效对齐：align < 自然对齐 → 诚实拒绝（C11/C23 6.7.5 约束）；
  * 否则 lcm(自然, align)——TriRV 的 9-tryte 槽不是 2 的幂，只能取最小公倍数
  * 同时满足两者（与 tri-tcc 的 tri_lcm(base,a) 同规则，两列布局一致）。 */
@@ -5070,11 +5067,6 @@ static tri_wide bitint_raw_const(tri_wide v,int n){
     return r<0?r+m:r;
 }
 static int is_ptr(const char*ty){ return ty&&ty[0]&&ty[strlen(ty)-1]=='*'; }
-/* 三种 1-tryte 整数类型：char（无符号，RISC-V psABI 默认）、unsigned char、signed char。
- * 尺寸都是 1 tryte；区别只在载入用 LBU（零扩展）还是 LB（符号扩展）。 */
-static int is_char_ty(const char*ty){
-    return ty && (!strcmp(ty,"char")||!strcmp(ty,"uchar")||!strcmp(ty,"schar"));
-}
 /* 真数组：带维度且不是"指向数组的指针"（int[3]* 是指针，大小仍是 9） */
 static int is_array(const char*ty){
     return ty && strchr(ty,'[') && ty[strlen(ty)-1]!='*';
@@ -5344,19 +5336,11 @@ static int dec_tri(const char*p,tri_wide*out){
 }
 static tri_wide ty_bytes_w(const char*ty,int*ok){
     if(!ty) return 9;
-    /* 标量 ABI 走原生快路径；Type ADT 只接管 struct/array 等复合类型，
-       避免长字符串/堆压力下把 char 误解析成 int。 */
-    if(is_ptr(ty)) return 9;
-    if(is_char_ty(ty)) return 1;
-    if(is_bool_ty(ty)) return 1;
-    if(!strcmp(ty,"__tint2")) return 4;
-    if(!strcmp(ty,"__tbool")) return 1;
-    if(!strcmp(ty,"__tint")) return 9;
-    if(CX.types){
-        Type *adt=type_from_string(CX.types,ty,struct_type_cb);
-        if(adt && type_kind(adt)!=TY_VOID && type_size(adt)>0)
-            return (tri_wide)type_size(adt);
-    }
+    /* C3b：桥优先——Type ADT 接管全部尺寸（标量/复合/静态数组递归）；布局表
+       与串层递归只兜空结构(size=0)与桥未解码的残量。CX.types 自 main 起恒非空。 */
+    Type *adt=type_from_string(CX.types,ty,struct_type_cb);
+    if(adt && type_kind(adt)!=TY_VOID && type_size(adt)>0)
+        return (tri_wide)type_size(adt);
     if(is_array(ty)){
         char*el=array_elem(ty);
         const char*b=strchr(ty,'[');
@@ -5369,12 +5353,7 @@ static tri_wide ty_bytes_w(const char*ty,int*ok){
         if(!*ok || es<=0 || n > TRI_MAX_OBJ_BYTES/es){ *ok=0; return 0; }
         return n*es;
     }
-    if(is_char_ty(ty)) return 1;
-    if(is_bool_ty(ty)) return 1;
-    if(!strcmp(ty,"__tint2")) return 4;    /* __tint2 = 4 tryte（C2 方案 A） */
-    if(!strcmp(ty,"__tbool")) return 1;    /* __tbool = 1 tryte（批B） */
-    /* __tint = 9 tryte（默认分支同 int） */
-    StructDef*sd=struct_find(ty);
+    StructDef*sd=struct_find(ty);   /* 空结构 size=0：桥的 >0 门放不到，布局表兜 */
     if(sd){
         if(sd->size<0 || sd->size>TRI_MAX_OBJ_BYTES){ *ok=0; return 0; }
         return sd->size;
@@ -6417,7 +6396,7 @@ static void parse_program(void){
         f->fx->params =malloc(sizeof(char*)*32);
         Type *padts[32];                   /* 各形参的语义类型，形参表读完后按个数分配登记 */
         if(!at(")")){
-            int void_only = strcmp(ret,"void")==0 && at("void")
+            int void_only = (ret_adt&&type_kind(ret_adt)==TY_VOID) && at("void")   /* C3b：语义判定 */
                             && LEX.TOKS[LEX.IPOS+1].s && !strcmp(LEX.TOKS[LEX.IPOS+1].s,")");
             if(void_only) take();              /* 吃掉 void，留给 expect(")") */
             if(!void_only){

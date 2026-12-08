@@ -424,6 +424,23 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "C3a 为直修批；电池十套件+diffid+L3 过后提交；冷缓存全量留给 C3b/C5 收官"
+    },
+    {
+      "batch": "C3b——ty_bytes_w 桥优先重写（Type ADT 接管全部尺寸：标量/复合/静态数组递归；删两处分发块与串层残量；CX.types 自 main 恒非空实证）+ 6420 void_only→ret_adt kind 化 + is_bool_ty/is_char_ty 整函数退役（零调用者，L6 登记）；ty_strcmp 12→2（余=struct_find 体 2 处 tag 前缀，随 C4/B8 agg_target 串层退役）、ty_helper 49→44、ty_decl 52→48",
+      "commit": "本笔",
+      "src_sha256_16": "bdf7084f9afa9a7a",
+      "lines": 11384,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 8,
+        "ty_helper": 44,
+        "ty_strcmp": 2
+      },
+      "heap_peak_tryte": 29369475,
+      "heap_note": "未重测（净 −21 行、桥优先无新分配路径；沿用 C2-f 58.4%；冷缓存全量随 C3 收官批补）",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "C3b 为桥优先批；K 产物逐字节一致先行实证；电池+L3 过后提交；C3 收官冷全量随 C3b/C5 合流批"
     }
   ]
 }
