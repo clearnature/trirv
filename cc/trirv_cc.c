@@ -8465,9 +8465,69 @@ static int eval_leaf(Node*n){
     }
     return -1;
 }
-static int eval_r(Node*n){
-    if(!n||n->k==N_ERR){ int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }   /* 毒化表达式按 0（出错不进代码生成，此路不可达） */
-    int d0=CG.TDN;
+static int eval_cast(Node*n,int d0){
+    switch(n->k){
+    case N_CAST:
+        /* (type)cast：TriRV 标量全部 45-trit 等宽，cast 是类型标注。
+         * 例外是窄化目标 —— musl 常用形态是
+         * 指针 cast 与 (unsigned) 取模，指针 cast 无操作；
+         * 1-tryte（char/__tbool）mod 243 归一（signed REM ≡ mod+sx5）；
+         * __tint2（C2 方案 A）mod 3^20 + sx20（与 tri-gen/py 同口径）。 */
+        if(n->s && !strncmp(n->s,"char",4) && !strchr(n->s,'*')){
+            int v=eval(n->e);
+            int d=dstof(v);
+            load_imm(SCRATCH,243);          /* R 型：立即数先进寄存器 */
+            /* 源必须是 v（操作数所在寄存器）——dstof 可能新配 d，d,d 读空槽
+               （return 语境常量直落 a0=x10、d=tacq=x5，REM x5,x5 读垃圾实证） */
+            emitf("REM %s, %s, %s",regname(d),regname(v),regname(SCRATCH));
+            return d;
+        }
+        if(n->s && !strcmp(n->s,"_Bool") && !strchr(n->s,'*')){
+            /* (_Bool)v = v != 0（C 6.3.1.2）：一条 SLTU */
+            int v=eval(n->e);
+            return bool_canon_value(type_basic(CX.types,TY_BOOL),v);
+        }
+        if(n->s && !strcmp(n->s,"__tbool") && !strchr(n->s,'*')){
+            int v=eval(n->e);
+            int d=dstof(v);
+            load_imm(SCRATCH,243);          /* signed REM ≡ mod 243 + sx5 */
+            emitf("REM %s, %s, %s",regname(d),regname(v),regname(SCRATCH));
+            return d;
+        }
+        { int bw,bs; Type*cat=expr_type_adt(n);
+          if(cat&&type_kind(cat)==TY_BITINT){ bw=cat->bit_width; bs=cat->bit_signed;   /* C2-f：语义版 */
+              /* C23 cast 到 _BitInt(N)：化成规范值（原始位型 → 有符号还原）。
+                 `(_BitInt(4))9` 的值是 −7，不是 9。 */
+              int v=eval(n->e);
+              int d=dstof(v);
+              if(d!=v) emitf("ADDI %s, %s, 0",regname(d),regname(v));
+              bitint_canon(d,bw,bs);
+              return d;
+          } }
+        if(n->s && !strcmp(n->s,"__tint2") && !strchr(n->s,'*')){
+            /* 常数装载不得用 SCRATCH（多段自覆写，见 load_imm128 守卫）——
+               双临时 f/g 承载 3^20 与半阈值。 */
+            int v=eval(n->e);
+            int f=tacq();
+            int g=tacq();
+            int d=dstof(v);
+            load_imm(f,3486784401LL);       /* 3^20 */
+            emitf("REMU %s, %s, %s",regname(d),regname(v),regname(f));
+            load_imm(g,1743392201LL);       /* 半阈值+1 */
+            emitf("SLTU %s, %s, %s",regname(f),regname(d),regname(g));
+            emitf("SLTIU %s, %s, 1",regname(f),regname(f));   /* d>=half → 负标志 */
+            load_imm(g,3486784401LL);       /* g 复用：重装 3^20 */
+            emitf("MUL  %s, %s, %s",regname(f),regname(f),regname(g));
+            emitf("SUB  %s, %s, %s",regname(d),regname(d),regname(f));
+            CG.TDN=d0+1;                       /* 回收 f/g 槽，d 保留为结果 */
+            return d;
+        }
+        return eval(n->e);
+    default: break;
+    }
+    return -1;
+}
+static int eval_compound(Node*n,int d0){
     switch(n->k){
     case N_COMPOUND: {
         /* 复合字面量：成员初始化写入帧内匿名缓冲，表达式值=缓冲首地址
@@ -8519,6 +8579,15 @@ static int eval_r(Node*n){
         CG.INIT_TDN_BASE=tb;
         return r;
     }
+    default: break;
+    }
+    return -1;
+}
+static int eval_r(Node*n){
+    if(!n||n->k==N_ERR){ int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }   /* 毒化表达式按 0（出错不进代码生成，此路不可达） */
+    int d0=CG.TDN;
+    switch(n->k){
+    case N_COMPOUND: return eval_compound(n,d0);
     case N_NUM: case N_STR: case N_SIZEOF: case N_VAR: case N_UN:
     case N_DEREF: case N_ADDR: case N_INDEX: case N_MEMBER:
         return eval_leaf(n);
@@ -9133,62 +9202,7 @@ static int eval_r(Node*n){
         return CG.TPOOL[d0];
     }
     case N_VAEND: { int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }
-    case N_CAST:
-        /* (type)cast：TriRV 标量全部 45-trit 等宽，cast 是类型标注。
-         * 例外是窄化目标 —— musl 常用形态是
-         * 指针 cast 与 (unsigned) 取模，指针 cast 无操作；
-         * 1-tryte（char/__tbool）mod 243 归一（signed REM ≡ mod+sx5）；
-         * __tint2（C2 方案 A）mod 3^20 + sx20（与 tri-gen/py 同口径）。 */
-        if(n->s && !strncmp(n->s,"char",4) && !strchr(n->s,'*')){
-            int v=eval(n->e);
-            int d=dstof(v);
-            load_imm(SCRATCH,243);          /* R 型：立即数先进寄存器 */
-            /* 源必须是 v（操作数所在寄存器）——dstof 可能新配 d，d,d 读空槽
-               （return 语境常量直落 a0=x10、d=tacq=x5，REM x5,x5 读垃圾实证） */
-            emitf("REM %s, %s, %s",regname(d),regname(v),regname(SCRATCH));
-            return d;
-        }
-        if(n->s && !strcmp(n->s,"_Bool") && !strchr(n->s,'*')){
-            /* (_Bool)v = v != 0（C 6.3.1.2）：一条 SLTU */
-            int v=eval(n->e);
-            return bool_canon_value(type_basic(CX.types,TY_BOOL),v);
-        }
-        if(n->s && !strcmp(n->s,"__tbool") && !strchr(n->s,'*')){
-            int v=eval(n->e);
-            int d=dstof(v);
-            load_imm(SCRATCH,243);          /* signed REM ≡ mod 243 + sx5 */
-            emitf("REM %s, %s, %s",regname(d),regname(v),regname(SCRATCH));
-            return d;
-        }
-        { int bw,bs; Type*cat=expr_type_adt(n);
-          if(cat&&type_kind(cat)==TY_BITINT){ bw=cat->bit_width; bs=cat->bit_signed;   /* C2-f：语义版 */
-              /* C23 cast 到 _BitInt(N)：化成规范值（原始位型 → 有符号还原）。
-                 `(_BitInt(4))9` 的值是 −7，不是 9。 */
-              int v=eval(n->e);
-              int d=dstof(v);
-              if(d!=v) emitf("ADDI %s, %s, 0",regname(d),regname(v));
-              bitint_canon(d,bw,bs);
-              return d;
-          } }
-        if(n->s && !strcmp(n->s,"__tint2") && !strchr(n->s,'*')){
-            /* 常数装载不得用 SCRATCH（多段自覆写，见 load_imm128 守卫）——
-               双临时 f/g 承载 3^20 与半阈值。 */
-            int v=eval(n->e);
-            int f=tacq();
-            int g=tacq();
-            int d=dstof(v);
-            load_imm(f,3486784401LL);       /* 3^20 */
-            emitf("REMU %s, %s, %s",regname(d),regname(v),regname(f));
-            load_imm(g,1743392201LL);       /* 半阈值+1 */
-            emitf("SLTU %s, %s, %s",regname(f),regname(d),regname(g));
-            emitf("SLTIU %s, %s, 1",regname(f),regname(f));   /* d>=half → 负标志 */
-            load_imm(g,3486784401LL);       /* g 复用：重装 3^20 */
-            emitf("MUL  %s, %s, %s",regname(f),regname(f),regname(g));
-            emitf("SUB  %s, %s, %s",regname(d),regname(d),regname(f));
-            CG.TDN=d0+1;                       /* 回收 f/g 槽，d 保留为结果 */
-            return d;
-        }
-        return eval(n->e);
+    case N_CAST: return eval_cast(n,d0);
     case N_DOWHILE:
     case N_IF: {
         /* 表达式层的三目 cond ? a : b（parse_expr 产 N_IF）。
