@@ -6625,6 +6625,7 @@ typedef struct CgState {
     char **RAW_TXT;       /* RAW/RAW_SYM 行原文（按 raw id） */
     int NRAW;
     int CAPRAW;
+    int REC_LIMIT;        /* 记录数硬上限（0=首次使用时取 env TRV_REC_MAX 或默认 4,000,000） */
     char **ATOM_NAME;     /* 名字 -> atom id（进程内临时编号，不落盘） */
     int NATOM;
     int CAPATOM;
@@ -6854,14 +6855,10 @@ static void reloc_resolve(int after_asm){
 #define REC_T30 205891132094649LL   /* 3^30 */
 
 static long long rec_pack(int kind,int a,int b,int c){
-    /* 乘链用运行时变量：源码里不出现「变量 × 3^30 级常量」——旧编译器常量乘法
-     * 强度削减在 3^30 量级失控（B1 自举输入实测：89s 后 OUT 越界崩溃；3^20 及
-     * 以下正常）。t5/t10/t20/t30 都是变量×变量，走通用乘法。 */
-    long long t5=243;
-    long long t10=t5*t5;      /* 3^10 */
-    long long t20=t10*t10;    /* 3^20 */
-    long long t30=t20*t10;    /* 3^30 */
-    return (long long)kind + t5*(long long)a + t20*(long long)b + t30*(long long)c;
+    /* D3 已回退（D1 根因修复后）：直接常量形式。mul_chain_cost 的规模守卫
+     * 保证 3^20/3^30 量级常量乘法一律走通用乘法，不再进入展开循环。 */
+    return (long long)kind + 243LL*(long long)a
+         + REC_T20*(long long)b + REC_T30*(long long)c;
 }
 static int rec_kind(long long r){ return (int)(r%243LL); }
 static int rec_a(long long r){ return (int)((r/243LL)%REC_T15); }
@@ -6937,6 +6934,15 @@ static long long* rec_slot(int i){ return &CG.REC_SLABS[i/REC_SLAB][i%REC_SLAB];
 static long long rec_getv(int i){ return CG.RECF?CG.RECF[i]:*rec_slot(i); }
 static void rec_setv(int i,long long v){ if(CG.RECF) CG.RECF[i]=v; else *rec_slot(i)=v; }
 static void rec_push(long long r){
+    if(!CG.REC_LIMIT){
+        const char*e=getenv("TRV_REC_MAX");
+        CG.REC_LIMIT=e?atoi(e):4000000;
+        if(CG.REC_LIMIT<1) CG.REC_LIMIT=4000000;
+    }
+    if(CG.NREC>=CG.REC_LIMIT){
+        fprintf(stderr,"trirv_cc: 记录数超上限（%d，疑似展开失控）\n",CG.REC_LIMIT);
+        exit(125);
+    }
     int s=CG.NREC/REC_SLAB;
     if(s>=CG.NREC_SLABS){
         GROW(CG.REC_SLABS,CG.CAPREC_SLABS,CG.NREC_SLABS,sizeof(long long*));
@@ -7707,6 +7713,10 @@ static void gen_brtrue(Node*c,const char*lbl);    /* forward */
  *   c=9 -> dst=src; 2x; 4x; 8x; +=src         (4 条 ADD)
  * 调用者必须保证 dst != src（src 是只读的常驻寄存器时尤其重要）。 */
 static void mul_const_into(int dst,int src,long long c){
+    if(c<0||c>4096){
+        fprintf(stderr,"trirv_cc: 内部错误：mul_const_into 常量越界（%lld，成本判定失效）\n",c);
+        exit(125);
+    }
     emitf("ADDI %s, %s, 0",regname(dst),regname(src));      /* dst = src */
     long long k=1;
     while(k*2<=c){ emitf("ADD %s, %s, %s",regname(dst),regname(dst),regname(dst)); k*=2; }
@@ -7727,9 +7737,16 @@ static int node_const_int(Node*n,long long*out){
 }
 /* 展开后是否仍划算（MUL≈70ns vs ADD≈5ns，最多容 12 条） */
 static int mul_chain_cost(long long c){
-    long long ac=c<0?-c:c; int n=1;      /* 1 条 ADDI 拷贝 */
+    long long ac=c<0?-c:c;
+    /* D1 根因修复（2026-12-08）：旧实现 `n += (int)(ac-k)` 在 3^30 量级把
+     * 6.5e13 的余数截断回绕成小值/负值 → 误判 <=12 预算 → mul_const_into 的
+     * 余数逐单位循环发射 6.5e13 条 ADD（OUT 无上限 → SIGSEGV/20GB）。
+     * 规模守卫 + 余数用 long long 判预算：超阈值直接回通用乘法。 */
+    if(ac>4096) return 13;               /* 远超 12 条预算：不展开 */
+    int n=1;                             /* 1 条 ADDI 拷贝 */
     long long k=1;
     while(k*2<=ac){ n++; k*=2; }
+    if(ac-k>12) return 13;
     n += (int)(ac-k);
     return n;
 }

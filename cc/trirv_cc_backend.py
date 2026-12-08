@@ -44,10 +44,19 @@ def _ensure_binary():
         return BIN
     last = None
     for cc in _cc_compilers():
-        cmd = [cc, "-std=gnu11", "-O2", "-o", BIN, SRC, "-lm"]
+        # 并发安全（2026-12-08 fast 竞态实录）：直接 -o BIN 会让 gcc 先 unlink
+        # 再写；4 路并行门禁里另一个套件恰在窗口内 exec BIN → FileNotFoundError。
+        # 先写进程私有临时文件，再 os.replace 原子替换。
+        tmp = "%s.tmp%d" % (BIN, os.getpid())
+        cmd = [cc, "-std=gnu11", "-O2", "-o", tmp, SRC, "-lm"]
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode == 0:
+            os.replace(tmp, BIN)
             return BIN
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
         last = r.stderr
     raise RuntimeError(f"无法构建 C 编译器 {BIN}：{last}")
 

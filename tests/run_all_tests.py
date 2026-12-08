@@ -289,6 +289,7 @@ SUITES = [
     ("trirv_cpp_semantics_fuzz.py", "L6 C++ 语义变异模糊 64 例", False, None),
     ("trirv_cpp_cross_backend.py", "L7 跨后端运行时 77 例", False, None),
     ("trirv_cc_case_const.py", "trirv_cc case 大整数常量 12 项", False, None),
+    ("trirv_cc_big_const_mul.py", "trirv_cc 大常量乘法契约（D1/D2 回归）：3^20/3^30/负常量/混合 × 宿主对拍 + 记录上限可控报错（TRV_REC_MAX）", False, None),
     ("trirv_cc_array_size.py", "trirv_cc 数组尺寸上限 17 项", False, None),
     ("trirv_tcc_case_biglit.py", "case/enum 大字面量双列差异 5 项", False, None),
     ("trirv_tcc_deadcode.py", "tri-tcc 死代码/补丁契约 5 项", False, None),
