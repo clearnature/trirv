@@ -10661,16 +10661,17 @@ static int tc_getf(uint32_t v,int lo,int hi){
  *    缩短以 NOP=ADDI zero,zero,0 填充，槽位稳定——词 0 非法不可用作填充）
  * 4) pack 流 + 写 TRV2 容器（段表与 TRV1 同构——数据地址不受流打包影响） */
 static int write_trv2(const char*path,uint32_t*prog,int n){
-    int *w=malloc(sizeof(int)*(size_t)(n?n:1));
+    /* M3-02 B1-0（allocator 前置）：off 先分配（1.44M 连续块优先吃 release 大洞）；
+     * w 宽度表退役——它只用于累计 off（此后从未再读），循环内局部 ww 即可，省 1.44M。 */
     long long *off=malloc(sizeof(long long)*(size_t)(n+1));
-    if(!w||!off){                    /* 未检查时 NULL 写会砸穿零页/全局/栈底（实测） */
+    if(!off){                        /* 未检查时 NULL 写会砸穿零页/全局/栈底（实测） */
         fprintf(stderr,"trirv_cc: out of memory（write_trv2: n=%d）\n",n);
         return 1;
     }
     off[0]=0;
     for(int i=0;i<n;i++){
-        w[i]=((prog[i]%243)%27>=23)?3:4;
-        off[i+1]=off[i]+w[i];
+        int ww=((prog[i]%243)%27>=23)?3:4;
+        off[i+1]=off[i]+ww;
     }
     const uint32_t P8=6561u,P17=129140163u,P7=2187u,P3=27u;   /* 3^8 3^17 3^7 3^3 */
     for(int i=0;i<n;i++){
