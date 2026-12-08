@@ -466,7 +466,7 @@
     },
     {
       "batch": "C5-1——ty_strcmp 清点修正（L2820 strcmp(cts,aty) 纳入 _TY_NAME：+cts|aty，基线 2→3；不是债务增长，是清点发现既有盲区）+ ty_strchr 新棘轮立表（基线 32 全量口径：25 行锚+行计数贴表+18 处 EXCL 排除登记+根名 24 双向核对；全量普查 50 处 strchr/strstr 分类穷尽；勘误链 8→14→32，报告 tmp/routeb/m23b/c5_strchr_families.md；8586 strstr(n->s,\"target\") 经用户令二次确认=间接调用标记非类型串，基线维持 32）+ 账本校验 census 清点修正豁免口（能红：无登记回升被报、有登记放行）；锁 184→185；不改产物（cc 指纹同 C4）",
-      "commit": "本笔",
+      "commit": "01a8639",
       "src_sha256_16": "5830836d49ac85bc",
       "lines": 11384,
       "ratchet": {
@@ -485,6 +485,24 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "快车道 + L3（C5-1 不跑冷全量）；锁 185/0；本地提交不推（24h 观察窗纪律）"
+    },
+    {
+      "batch": "C5-2 存量总清（缩围裁决：熔断实测全量改动堆 60.5% 越线，机制=Token 删除经 guest realloc 倍增死块带×gen 期大池复用失配 +2,359,116≈2^18×9，五连变体实验定位）——落地 ①7 孤儿宏删（XLEN/TRV_W/NREG/A0/O_TPACK/O_AUIPC/O_PRIV，L7 在册零引用，锁改退役终态恰 0 处）②INIT_TDN_BASE 归 CG（static→CgState 字段，9 处字符串实例 CG. 前缀；专项验收三项：保存/恢复对完整 8 站点语义成对、CG.TDN 单路权威、L7 锁登记旧符号不得再现）③Token.straddr 删除撤出本批（与 token 数组分段池合并为后续堆优化批），L7 白名单维持登记态、field_audit Token 保持 6 字段；锁 187/0；不改类型通道（五棘轮 48/0/38/3/32 不变）",
+      "commit": "本笔",
+      "src_sha256_16": "06f17b0fcad3ae55",
+      "lines": 11377,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 0,
+        "ty_helper": 38,
+        "ty_strcmp": 3,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 29309787,
+      "heap_note": "实测（缩围变体六跑：29,309,787 = 58.3%，比 C4 基线 58.4% 净 −25,929；熔断链 60.5%→分离实验→缩围全部入 tmp/log_heap_*）",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "电池 12/12 + diffid 44/44（ASan 0）+ L3 25/0×2 固定点 + 锁 187/0（主树字节态终验）+ 堆 58.3%；本地提交后与 C5-1 一起推（本地门禁绿即推，无窗口暂停点）"
     }
   ]
 }

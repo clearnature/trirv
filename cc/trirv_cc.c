@@ -67,9 +67,6 @@ static void cx_errorf(const char *fmt, ...){
 static void err_gate(void){ if(CX.err_cnt) exit(1); }
 
 /* ===================== ISA 常量（对齐 trirv_isa.py）===================== */
-#define XLEN 45
-#define NREG 32
-#define TRV_W 20
 
 /* 物理寄存器编号（3-trit 字段 0..26）*/
 #define ZERO 0
@@ -82,7 +79,6 @@ static void err_gate(void){ if(CX.err_cnt) exit(1); }
 #define T2   7
 #define FP   8    /* s0 */
 #define S1   9
-#define A0   10
 #define A7   17
 #define T3   28
 #define T4   29
@@ -100,15 +96,12 @@ static void err_gate(void){ if(CX.err_cnt) exit(1); }
 #define O_JAL 5
 #define O_JALR 6
 #define O_LUI 7
-#define O_AUIPC 8
 #define O_SYSTEM 9
 #define O_FENCE 10
 #define O_TLOGIC 11
-#define O_TPACK 12
 #define O_TLIT 22
 #define O_TC 23
 #define O_ZICSR 16
-#define O_PRIV 17
 #define O_MEXT 13
 #define O_DIVEXT 14
 #define O_REMEXT 15
@@ -6729,6 +6722,7 @@ typedef struct CgState {
     int NGOTOL;
     char GOTOG[64][64];
     int NGOTOG;
+    int INIT_TDN_BASE;        /* 初始化式临时寄存器水位基线（原文件级 static，S3 漏网归 CG；C5-2） */
 } CgState;
 static CgState CG;          /* 零初始化；非零默认值见 cx_init() */
 
@@ -7989,7 +7983,6 @@ static int call_target_reg(Node *e){
 /* 初始化式生成（gen_init_at）放临时寄存器的水位基线：语句级声明是 0；复合字面量在表达式里求值时是
  * 进入时的 TDN——外层表达式可能有活着的临时（`x * 2 + (struct P){7}.a` 应得 67，此前初始化式把水位
  * 归零、覆写外层的临时，实得 14）。eval_r N_COMPOUND 进入时置位、返回前复原。 */
-static int INIT_TDN_BASE;
 static int eval_r(Node*n){
     if(!n||n->k==N_ERR){ int r=tacq(); emitf("ADDI %s, zero, 0",regname(r)); return r; }   /* 毒化表达式按 0（出错不进代码生成，此路不可达） */
     int d0=CG.TDN;
@@ -8019,14 +8012,14 @@ static int eval_r(Node*n){
             if(csz<=0||!n->e||(n->e->k!=N_INITLIST&&n->e->k!=N_STR)){
                 fprintf(stderr,"UNSUPPORTED: 复合字面量类型 '%s' 不完整或初始化式非列表\n",n->s); exit(2);
             }
-            int tb=INIT_TDN_BASE; INIT_TDN_BASE=d0;
+            int tb=CG.INIT_TDN_BASE; CG.INIT_TDN_BASE=d0;
             for(int zb=0; zb<csz; zb++) store_off(0, 8, base+zb, slot_char_t());
             int sub=0;
             gen_init_at(expr_type_adt(n), n->s, base, n->e, &sub);   /* C2-e1 */
             CG.TDN=d0;
             int ra=tacq();
             addr_add_off(ra, 8, base);
-            INIT_TDN_BASE=tb;
+            CG.INIT_TDN_BASE=tb;
             return ra;
         }
         /* 初始化列表走与声明同一条路（部分花括号 / 扁平续填 / 字符串 / 嵌套聚合体值）。
@@ -8034,14 +8027,14 @@ static int eval_r(Node*n){
         if(!n->e||n->e->k!=N_INITLIST){
             fprintf(stderr,"UNSUPPORTED: 复合字面量类型 '%s' 的初始化式非列表\n",n->s); exit(2);
         }
-        int tb=INIT_TDN_BASE; INIT_TDN_BASE=d0;
+        int tb=CG.INIT_TDN_BASE; CG.INIT_TDN_BASE=d0;
         {   int csz=(int)type_size(expr_type_adt(n)), zb;   /* C2-c */
             for(zb=0; zb<csz; zb++) store_off(0, 8, base+zb, slot_char_t()); }
         {   int sub=0; gen_init_at(expr_type_adt(n), n->s, base, n->e, &sub); }   /* C2-e1 */
         CG.TDN=d0;
         int r=tacq();
         addr_add_off(r, 8, base);
-        INIT_TDN_BASE=tb;
+        CG.INIT_TDN_BASE=tb;
         return r;
     }
     case N_NUM: {
@@ -8885,7 +8878,7 @@ static void gen_init_at(Type*adt,const char*ty,int off,Node*init,int*slot){
             int dst=off+(*slot)*es;
             int ncopy=init->slen, cap=(es>0?(int)(type_size(adt)/es):0);   /* C2-e1：元素数 = 尺寸比 */
             if(ncopy>cap) ncopy=cap;                 /* 无 NUL 形态（C 标准 §6.7.9） */
-            CG.TDN=INIT_TDN_BASE;
+            CG.TDN=CG.INIT_TDN_BASE;
             {   int sa=tacq();                      /* 全程驻留：TDN 停在 sa 之上，ch 每轮取同一临时 */
                 emitf("ADDI %s, zero, &__str_%d",regname(sa),init->strsym);
                 for(int b=0;b<ncopy;b++){
@@ -8902,7 +8895,7 @@ static void gen_init_at(Type*adt,const char*ty,int off,Node*init,int*slot){
         (*slot)++;
         return;
     }
-    CG.TDN=INIT_TDN_BASE; int r=eval(init);
+    CG.TDN=CG.INIT_TDN_BASE; int r=eval(init);
     /* 结构体目标 + 值类型为聚合体的表达式（`struct Q q = { p, 3 }`、`{ mk(1,2), 3 }`、
        `(struct Q){ (struct P){7,8}, 9 }`）：表达式的值是首地址，要从源地址整块拷入——与顶层
        声明 `struct P b = a;` 同一做法。此前走下面的 store_off，把源地址存进了第一个成员
@@ -8912,7 +8905,7 @@ static void gen_init_at(Type*adt,const char*ty,int off,Node*init,int*slot){
         addr_add_off(dst, 8, off);
         copy_words(dst,r,(long long)type_size(adt));
     } else store_off(r,8,off,adt);
-    CG.TDN=INIT_TDN_BASE;
+    CG.TDN=CG.INIT_TDN_BASE;
 }
 
 /* 生成"cond 为假就跳到 lbl"的最短序列。

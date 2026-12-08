@@ -12,10 +12,11 @@
 字段名误报；白盒语料（tests/corpus）不在扫描范围——结构体是编译器内部件。
 """
 import json
+import os
 import re
 import sys
 
-ROOT = "/Users/zesheng/ai-lab/trirv"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 随工具所在树走（worktree 先探后落）
 SRC = [ROOT + "/cc/trirv_cc.c", ROOT + "/cc/trirv_arena.c",
        ROOT + "/cc/trirv_arena.h", ROOT + "/cc/trirv_type.c", ROOT + "/cc/trirv_type.h"]
 
