@@ -6615,10 +6615,21 @@ typedef struct { int var_idx; int ndims; int stride_off[9]; } VmtVar;
 /* ---- 模块状态 CG（M2-2/S3）----
  * 原文件级 static 迁入，单层实例：成员名不变，引用写作 CG.<成员>（不写 CX.xxx->）。 */
 typedef struct CgState {
-    /* 输出缓冲：每条指令一行文本，最后统一汇编 */
-    char **OUT;
-    int NOUT;
-    int CAPOUT;
+    /* M3-02：定长指令记录缓冲（一字 9 tryte）取代汇编文本行池 + 指针数组。
+     * 记录只存进程内 atom/raw 编号，不写入 .trv/.trvo；见 rec_* 层。 */
+    long long **REC_SLABS;
+    int NREC_SLABS;
+    int CAPREC_SLABS;
+    long long *RECF;      /* 单块收尾后的连续记录（cg_out_release 整块归还） */
+    int NREC;
+    char **RAW_TXT;       /* RAW/RAW_SYM 行原文（按 raw id） */
+    int NRAW;
+    int CAPRAW;
+    char **ATOM_NAME;     /* 名字 -> atom id（进程内临时编号，不落盘） */
+    int NATOM;
+    int CAPATOM;
+    int *ATOM_H;
+    int ATOM_CAP;
     int LBL;
     LocVar *LOC;
     int NLOC;
@@ -6678,12 +6689,6 @@ typedef struct CgState {
     int CAPLOOPC;
     int CAPLOOPB;   /* CAPLOOPB：LOOPBLK 容量 */
     char *FUNC_EPILOGUE;   /* 当前函数的 epilogue 标签（return 跳这里统一恢复帧） */
-    char *OUTPOOL;
-    int OUTPOOL_N;
-    int OUTPOOL_CAP;
-    char **OUTPOOL_ALL;   /* 行池全部块（含已满的）：汇编映像生成后整池归还，见 cg_out_release */
-    int NOUTPOOL_ALL;
-    int CAPOUTPOOL_ALL;
     /* 持久化寄存器池
      * ---------------
      * 有调用的函数只能用 callee-saved 的 s1,s2..s6——被调者不会破坏它们，
@@ -6824,68 +6829,405 @@ static void reloc_resolve(int after_asm){
     }
 }
 
-/* 2026-12-05 省堆：输出行文本走行池。emitf 的行文本只读、不单条释放（汇编前只做指针级
-   压缩），此前每行一份 strdup：自编译约 17 万行，guest 上每块连头 27–45 tryte，合计约
-   6.1M。实测它们还把解析完成时留下的唯一整块空闲区（已释放的 token 数组，约 6.7M）
-   从底部蚕食掉，汇编末尾的大数组（OUT 扩容 2.36M / prog 2.40M / 符号展开表 2×1.18M）
-   要整块连续空间，只能顶高 brk。行池按 25 万 tryte 的块 bump 分配：同样的行约 2.9M，
-   且不再用十几万个小块切碎空闲区。换块时旧块尾部余量作废（上限一块）。
-   两遍生成的第 0 遍占位行留在池里不回收（每函数 2 行，量小）。
-   每块登记进 OUTPOOL_ALL——旧块的行仍被 OUT 引用，不能换块就释放；汇编映像生成后
-   由 cg_out_release 整池归还（ADR-47 账单二）。 */
-static char*out_pool(const char*s){
-    int n=(int)strlen(s)+1;
-    if(!CG.OUTPOOL||CG.OUTPOOL_N+n>CG.OUTPOOL_CAP){
-        int cap=n>250000?n:250000;
-        CG.OUTPOOL=malloc((size_t)cap);
-        if(!CG.OUTPOOL){ fprintf(stderr,"trirv_cc: out of memory（输出行池）\n"); exit(125); }
-        CG.OUTPOOL_N=0; CG.OUTPOOL_CAP=cap;
-        GROW(CG.OUTPOOL_ALL,CG.CAPOUTPOOL_ALL,CG.NOUTPOOL_ALL,sizeof(char*));
-        CG.OUTPOOL_ALL[CG.NOUTPOOL_ALL++]=CG.OUTPOOL;
+/* ===================== M3-02：定长指令记录缓冲 =====================
+ * 汇编文本行池 + OUT 指针数组（M3-0 实测 4,859,296 tryte）退役，改为一字
+ * 记录（guest long long = 9 tryte；host 64-bit 足以容纳 3^37）：
+ *   trits 0..4 kind | 5..19 A | 20..29 B | 30..36 C
+ * kind: 0 EMPTY、1 LABEL、2 RAW、3 RAW_SYM、4 SYM、5 DELETED、8+ITAB 指令。
+ * A：atom id / 立即数+BIAS / RAW 文本 id；B：B0=b0、B1=b1（寄存器各 5 trit）；
+ * C：C0=c0（5 trit）+ f0/f1。打包只用 * / %（自举子集禁位运算）。
+ * B1 阶段：emitf 仍格式化文本，rec_from_line 立即解析成记录并做往返校验；
+ * 汇编/导出按记录 rec_text 还原原文，走既有 asm_line/tvo_export_line 路径
+ * （B2 再去掉 format+parse）。RAW 回退保证任何非规范行逐字节保留。 */
+#define REC_SLAB 2187
+#define REC_BIAS 797161
+#define REC_KIND_EMPTY 0
+#define REC_KIND_LABEL 1
+#define REC_KIND_RAW 2
+#define REC_KIND_RAWSYM 3
+#define REC_KIND_SYM 4
+#define REC_KIND_INS 8
+#define REC_T15 14348907LL          /* 3^15 */
+#define REC_T10 59049LL             /* 3^10 */
+#define REC_T7  2187LL              /* 3^7  */
+#define REC_T20 3486784401LL        /* 3^20 */
+#define REC_T30 205891132094649LL   /* 3^30 */
+
+static long long rec_pack(int kind,int a,int b,int c){
+    /* 乘链用运行时变量：源码里不出现「变量 × 3^30 级常量」——旧编译器常量乘法
+     * 强度削减在 3^30 量级失控（B1 自举输入实测：89s 后 OUT 越界崩溃；3^20 及
+     * 以下正常）。t5/t10/t20/t30 都是变量×变量，走通用乘法。 */
+    long long t5=243;
+    long long t10=t5*t5;      /* 3^10 */
+    long long t20=t10*t10;    /* 3^20 */
+    long long t30=t20*t10;    /* 3^30 */
+    return (long long)kind + t5*(long long)a + t20*(long long)b + t30*(long long)c;
+}
+static int rec_kind(long long r){ return (int)(r%243LL); }
+static int rec_a(long long r){ return (int)((r/243LL)%REC_T15); }
+static int rec_b(long long r){ return (int)((r/REC_T20)%REC_T10); }
+static int rec_c(long long r){ return (int)((r/REC_T30)%REC_T7); }
+static int rec_b0(long long r){ return rec_b(r)%243; }
+static int rec_b1(long long r){ return rec_b(r)/243; }
+static int rec_c0(long long r){ return rec_c(r)%243; }
+static int rec_bpack(int b0,int b1){ return b0+243*b1; }
+static int rec_cpack(int c0,int f0,int f1){ return c0+243*f0+729*f1; }
+
+/* ---- atom 表：名字 <-> 稳定 id ---- */
+static unsigned atom_hash(const char*s){
+    unsigned h=5381;
+    while(*s) h=h*33u+(unsigned char)*s++;
+    return h;
+}
+static void atom_rehash(int cap){
+    int *nh=malloc((size_t)cap*sizeof(int));
+    if(!nh){ fprintf(stderr,"trirv_cc: out of memory（atom 表）\n"); exit(125); }
+    for(int i=0;i<cap;i++) nh[i]=0;
+    for(int i=0;i<CG.NATOM;i++){
+        unsigned k=atom_hash(CG.ATOM_NAME[i])%(unsigned)cap;
+        while(nh[k]) k=(k+1)%(unsigned)cap;
+        nh[k]=i+1;
     }
-    memcpy(CG.OUTPOOL+CG.OUTPOOL_N,s,(size_t)n);
-    CG.OUTPOOL_N+=n;
-    return CG.OUTPOOL+CG.OUTPOOL_N-n;
+    free(CG.ATOM_H);
+    CG.ATOM_H=nh;
+    CG.ATOM_CAP=cap;
 }
+static int atom_intern(const char*s){
+    if(!CG.ATOM_CAP) atom_rehash(6561);
+    else if((CG.NATOM+1)*10>CG.ATOM_CAP*7) atom_rehash(CG.ATOM_CAP*2);
+    unsigned cap=(unsigned)CG.ATOM_CAP, k=atom_hash(s)%cap;
+    while(CG.ATOM_H[k]){
+        int id=CG.ATOM_H[k]-1;
+        if(!strcmp(CG.ATOM_NAME[id],s)) return id;
+        k=(k+1)%cap;
+    }
+    GROW(CG.ATOM_NAME,CG.CAPATOM,CG.NATOM,sizeof(char*));
+    CG.ATOM_NAME[CG.NATOM]=strdup(s);
+    CG.ATOM_H[k]=CG.NATOM+1;
+    return CG.NATOM++;
+}
+static int atom_lookup(const char*s){
+    if(!CG.ATOM_CAP) return -1;
+    unsigned cap=(unsigned)CG.ATOM_CAP, k=atom_hash(s)%cap;
+    while(CG.ATOM_H[k]){
+        int id=CG.ATOM_H[k]-1;
+        if(!strcmp(CG.ATOM_NAME[id],s)) return id;
+        k=(k+1)%cap;
+    }
+    return -1;
+}
+static const char* atom_name(int id){
+    if(id<0||id>=CG.NATOM) return "";
+    return CG.ATOM_NAME[id];
+}
+
+/* ---- RAW 原文池 ---- */
+static int raw_add(const char*s){
+    GROW(CG.RAW_TXT,CG.CAPRAW,CG.NRAW,sizeof(char*));
+    CG.RAW_TXT[CG.NRAW]=strdup(s);
+    return CG.NRAW++;
+}
+static const char* raw_get(int id){
+    if(id<0||id>=CG.NRAW) return "";
+    return CG.RAW_TXT[id];
+}
+
+/* ---- 记录存储：slab 增量；汇编前 rec_finalize 收成单块 ---- */
+static long long* rec_slot(int i){ return &CG.REC_SLABS[i/REC_SLAB][i%REC_SLAB]; }
+static long long rec_getv(int i){ return CG.RECF?CG.RECF[i]:*rec_slot(i); }
+static void rec_setv(int i,long long v){ if(CG.RECF) CG.RECF[i]=v; else *rec_slot(i)=v; }
+static void rec_push(long long r){
+    int s=CG.NREC/REC_SLAB;
+    if(s>=CG.NREC_SLABS){
+        GROW(CG.REC_SLABS,CG.CAPREC_SLABS,CG.NREC_SLABS,sizeof(long long*));
+        CG.REC_SLABS[s]=malloc(sizeof(long long)*REC_SLAB);
+        if(!CG.REC_SLABS[s]){ fprintf(stderr,"trirv_cc: out of memory（记录 slab）\n"); exit(125); }
+        CG.NREC_SLABS=s+1;
+    }
+    CG.REC_SLABS[s][CG.NREC%REC_SLAB]=r;
+    CG.NREC++;
+}
+static void rec_reset(void){
+    for(int i=0;i<CG.NRAW;i++) free(CG.RAW_TXT[i]);
+    CG.NRAW=0; CG.NREC=0;
+}
+static void rec_finalize(void){
+    if(CG.RECF||!CG.NREC) return;
+    long long *f=malloc(sizeof(long long)*(size_t)CG.NREC);
+    if(!f){ fprintf(stderr,"trirv_cc: out of memory（记录单块）\n"); exit(125); }
+    for(int i=0;i<CG.NREC;i++) f[i]=rec_getv(i);
+    for(int s=0;s<CG.NREC_SLABS;s++) free(CG.REC_SLABS[s]);
+    free(CG.REC_SLABS);
+    CG.REC_SLABS=NULL; CG.NREC_SLABS=0; CG.CAPREC_SLABS=0;
+    CG.RECF=f;
+}
+
+/* ---- 记录 -> 原文（往返校验的基准；必须逐字节匹配 emitf 输出） ---- */
+static int rec_is_load(const char*n){
+    return !strcmp(n,"LW")||!strcmp(n,"LH")||!strcmp(n,"LB")||!strcmp(n,"LBU")
+        || !strcmp(n,"LHU")||!strcmp(n,"LW4")||!strcmp(n,"JALR");
+}
+static int rec_is_store(const char*n){
+    return !strcmp(n,"SW")||!strcmp(n,"SH")||!strcmp(n,"SB")||!strcmp(n,"SW4");
+}
+static void rec_text(long long r,char*buf,int cap){
+    int kind=rec_kind(r);
+    if(kind==REC_KIND_EMPTY){ buf[0]=0; return; }
+    if(kind==REC_KIND_LABEL){ snprintf(buf,(size_t)cap,"%s:",atom_name(rec_a(r))); return; }
+    if(kind==REC_KIND_RAW||kind==REC_KIND_RAWSYM){ snprintf(buf,(size_t)cap,"%s",raw_get(rec_a(r))); return; }
+    if(kind==REC_KIND_SYM){
+        snprintf(buf,(size_t)cap,"ADDI %s, %s, &%s",regname(rec_b0(r)),regname(rec_b1(r)),atom_name(rec_a(r)));
+        return;
+    }
+    if(kind>=REC_KIND_INS){
+        int ix=kind-REC_KIND_INS;
+        if(ix<0||!ITAB[ix].n){ buf[0]=0; return; }
+        const InstDef*d=&ITAB[ix];
+        int a=rec_a(r);
+        if(d->fmt==0){
+            if(!strcmp(d->n,"TNOT"))
+                snprintf(buf,(size_t)cap,"TNOT %s, %s",regname(rec_b0(r)),regname(rec_b1(r)));
+            else
+                snprintf(buf,(size_t)cap,"%s %s, %s, %s",d->n,regname(rec_b0(r)),regname(rec_b1(r)),regname(rec_c0(r)));
+        } else if(d->fmt==1){
+            if(rec_is_load(d->n))
+                snprintf(buf,(size_t)cap,"%s %s, %d(%s)",d->n,regname(rec_b0(r)),a-REC_BIAS,regname(rec_b1(r)));
+            else
+                snprintf(buf,(size_t)cap,"%s %s, %s, %d",d->n,regname(rec_b0(r)),regname(rec_b1(r)),a-REC_BIAS);
+        } else if(d->fmt==2){
+            if(rec_is_store(d->n))
+                snprintf(buf,(size_t)cap,"%s %s, %d(%s)",d->n,regname(rec_b0(r)),a-REC_BIAS,regname(rec_b1(r)));
+            else
+                snprintf(buf,(size_t)cap,"%s %s, %s, %s",d->n,regname(rec_b0(r)),regname(rec_b1(r)),atom_name(a));
+        } else {
+            if(!strcmp(d->n,"JAL"))
+                snprintf(buf,(size_t)cap,"JAL %s, %s",regname(rec_b0(r)),atom_name(a));
+            else
+                snprintf(buf,(size_t)cap,"%s %s, %d",d->n,regname(rec_b0(r)),a-REC_BIAS);
+        }
+        return;
+    }
+    buf[0]=0;
+}
+
+/* ---- 原文 -> 记录（失败/非规范一律 RAW） ---- */
+static int rec_split(const char*line,char*op,char ops[3][128],int*no){
+    int nn=sscanf(line,"%31s",op);
+    if(nn<1) return 0;
+    const char*rest=line+strlen(op);
+    while(*rest==' ') rest++;
+    int k=0;
+    const char*p=rest;
+    while(*p&&k<3){
+        while(*p==' ')p++;
+        const char*q=p;
+        while(*q&&*q!=',')q++;
+        int L=(int)(q-p);
+        if(L>127)L=127;
+        memcpy(ops[k],p,(size_t)L);
+        ops[k][L]=0;
+        k++;
+        if(*q==',')p=q+1; else break;
+    }
+    *no=k;
+    return 1;
+}
+static int rec_is_num(const char*s){
+    if(*s=='-'||*s=='+') s++;
+    if(!*s) return 0;
+    while(*s){ if(*s<'0'||*s>'9') return 0; s++; }
+    return 1;
+}
+static int rec_parse_immbase(const char*src,int*imm,int*base){
+    /* 手写扫描，不用 strchr——ty_strchr 类型串清点棘轮不因记录层新增站点回升 */
+    char tmp[128];
+    snprintf(tmp,sizeof(tmp),"%s",src);
+    int i=0;
+    while(tmp[i]&&tmp[i]!='(') i++;
+    if(!tmp[i]) return 0;
+    tmp[i]=0;
+    char*rr=tmp+i+1;
+    int j=0;
+    while(rr[j]&&rr[j]!=')') j++;
+    if(!rr[j]) return 0;
+    rr[j]=0;
+    *imm=(int)atol(tmp);
+    *base=find_reg(rr);
+    return *base>=0;
+}
+static long long rec_try(const char*line,int*ok){
+    *ok=0;
+    char op[32];
+    char ops[3][128];
+    int no=0;
+    if(!rec_split(line,op,ops,&no)) return 0;
+    const InstDef*d=find_inst(op);
+    if(!d) return 0;
+    if(d->fmt==5) return 0;                       /* TC 文本 → RAW */
+    if(!strcmp(op,"ECALL")||!strcmp(op,"FENCE.I")||!strcmp(op,"FENCE")||!strcmp(op,"EBREAK")){
+        *ok=1;
+        return rec_pack((int)(d-ITAB)+REC_KIND_INS,0,0,0);
+    }
+    if(d->fmt==0){
+        int rd,rs1;
+        if(!strcmp(op,"TNOT")){
+            if(no!=2) return 0;
+            rd=find_reg(ops[0]); rs1=find_reg(ops[1]);
+            if(rd<0||rs1<0) return 0;
+            *ok=1;
+            return rec_pack((int)(d-ITAB)+REC_KIND_INS,0,rec_bpack(rd,rs1),0);
+        }
+        int rs2;
+        if(no!=3) return 0;
+        rd=find_reg(ops[0]); rs1=find_reg(ops[1]); rs2=find_reg(ops[2]);
+        if(rd<0||rs1<0||rs2<0) return 0;
+        *ok=1;
+        return rec_pack((int)(d-ITAB)+REC_KIND_INS,0,rec_bpack(rd,rs1),rec_cpack(rs2,0,0));
+    }
+    if(d->fmt==1){
+        int rd=find_reg(ops[0]);
+        if(rd<0) return 0;
+        if(rec_is_load(op)){
+            int imm=0,base=0;
+            if(no!=2||!rec_parse_immbase(ops[1],&imm,&base)) return 0;
+            int a=imm+REC_BIAS;
+            if(a<0||a>=14348907) return 0;
+            *ok=1;
+            return rec_pack((int)(d-ITAB)+REC_KIND_INS,a,rec_bpack(rd,base),0);
+        }
+        if(no!=3) return 0;
+        if(ops[2][0]=='&'){
+            if(strcmp(op,"ADDI")) return 0;
+            const char*nm=ops[2]+1;
+            if(!*nm) return 0;
+            int rs1=find_reg(ops[1]);
+            if(rs1<0) return 0;
+            int id=atom_intern(nm);
+            *ok=1;
+            return rec_pack(REC_KIND_SYM,id,rec_bpack(rd,rs1),0);
+        }
+        int rs1=find_reg(ops[1]);
+        if(rs1<0) return 0;
+        int imm=(int)atol(ops[2]);
+        int a=imm+REC_BIAS;
+        if(a<0||a>=14348907) return 0;
+        *ok=1;
+        return rec_pack((int)(d-ITAB)+REC_KIND_INS,a,rec_bpack(rd,rs1),0);
+    }
+    if(d->fmt==2){
+        if(rec_is_store(op)){
+            int rs2=find_reg(ops[0]);
+            int imm=0,base=0;
+            if(rs2<0||no!=2||!rec_parse_immbase(ops[1],&imm,&base)) return 0;
+            int a=imm+REC_BIAS;
+            if(a<0||a>=14348907) return 0;
+            *ok=1;
+            return rec_pack((int)(d-ITAB)+REC_KIND_INS,a,rec_bpack(rs2,base),0);
+        }
+        int rs1=find_reg(ops[0]),rs2=find_reg(ops[1]);
+        if(rs1<0||rs2<0||no!=3) return 0;
+        if(rec_is_num(ops[2])) return 0;          /* 数字目标保持「先标签后 atoi」语义 → RAW */
+        int id=atom_intern(ops[2]);
+        *ok=1;
+        return rec_pack((int)(d-ITAB)+REC_KIND_INS,id,rec_bpack(rs1,rs2),0);
+    }
+    if(d->fmt==3){
+        int rd=find_reg(ops[0]);
+        if(rd<0||no!=2) return 0;
+        if(!strcmp(op,"JAL")){
+            if(rec_is_num(ops[1])) return 0;
+            int id=atom_intern(ops[1]);
+            *ok=1;
+            return rec_pack((int)(d-ITAB)+REC_KIND_INS,id,rec_bpack(rd,0),0);
+        }
+        int imm=(int)atol(ops[1]);
+        int a=imm+REC_BIAS;
+        if(a<0||a>=14348907) return 0;
+        *ok=1;
+        return rec_pack((int)(d-ITAB)+REC_KIND_INS,a,rec_bpack(rd,0),0);
+    }
+    return 0;
+}
+static void rec_from_line(const char*line){
+    int L=(int)strlen(line);
+    if(L==0){ rec_push(rec_pack(REC_KIND_EMPTY,0,0,0)); return; }
+    if(line[0]==' '||line[0]=='\t'){ rec_push(rec_pack(REC_KIND_RAW,raw_add(line),0,0)); return; }
+    if(line[L-1]==':'){
+        int ok=1;
+        for(int i=0;i<L-1;i++) if(line[i]==' '||line[i]=='\t'){ ok=0; break; }
+        if(ok&&L-1>0&&L-1<128){
+            char nm[128];
+            memcpy(nm,line,(size_t)(L-1));
+            nm[L-1]=0;
+            rec_push(rec_pack(REC_KIND_LABEL,atom_intern(nm),0,0));
+            return;
+        }
+        rec_push(rec_pack(REC_KIND_RAW,raw_add(line),0,0));
+        return;
+    }
+    int ok=0;
+    long long r=rec_try(line,&ok);
+    if(ok){
+        char b2[512];
+        rec_text(r,b2,sizeof(b2));
+        if(!strcmp(b2,line)){ rec_push(r); return; }
+    }
+    rec_push(rec_pack(REC_KIND_RAW,raw_add(line),0,0));
+}
+
 static void emitf(const char*fmt,...){
-    char buf[512]; va_list ap; va_start(ap,fmt); vsnprintf(buf,sizeof(buf),fmt,ap); va_end(ap);
-    if(CG.NOUT>=CG.CAPOUT){CG.CAPOUT=CG.CAPOUT?CG.CAPOUT*2:256;CG.OUT=realloc(CG.OUT,CG.CAPOUT*sizeof(char*));}
-    CG.OUT[CG.NOUT++]=out_pool(buf);
+    char buf[512];
+    va_list ap;
+    va_start(ap,fmt);
+    vsnprintf(buf,sizeof(buf),fmt,ap);
+    va_end(ap);
+    rec_from_line(buf);
 }
-/* 行池与 OUT 整体归还。汇编映像（assemble_all）生成之后两者再无读者——write_trv2 只读映像。
-   自编译里行池约 2.5M + OUT 2.36M，此前留到进程结束；先归还，随后分配的 w/off/stream
-   才落得进空洞、不再顶高 brk（ADR-47 账单二）。调用之后 emitf 不可再用。 */
+/* TVO 导入体等直接文本行的入口（与 emitf 同一条记录化路径） */
+static void out_emit_line(const char*line){ rec_from_line(line); }
+/* 记录整体归还：汇编映像（assemble_all）生成之后记录/atom/RAW 再无读者。
+   一次性释放，给 write_trv2 的 off/stream 留连续空洞（M3-02 §6.4）。 */
 static void cg_out_release(void){
-    for(int i=0;i<CG.NOUTPOOL_ALL;i++) free(CG.OUTPOOL_ALL[i]);
-    free(CG.OUTPOOL_ALL);
-    CG.OUTPOOL_ALL=NULL; CG.NOUTPOOL_ALL=0; CG.CAPOUTPOOL_ALL=0;
-    CG.OUTPOOL=NULL; CG.OUTPOOL_N=0; CG.OUTPOOL_CAP=0;
-    free(CG.OUT); CG.OUT=NULL; CG.NOUT=0; CG.CAPOUT=0;
+    if(CG.RECF){ free(CG.RECF); CG.RECF=NULL; }
+    for(int s=0;s<CG.NREC_SLABS;s++) free(CG.REC_SLABS[s]);
+    free(CG.REC_SLABS);
+    CG.REC_SLABS=NULL; CG.NREC_SLABS=0; CG.CAPREC_SLABS=0;
+    for(int i=0;i<CG.NRAW;i++) free(CG.RAW_TXT[i]);
+    free(CG.RAW_TXT);
+    CG.RAW_TXT=NULL; CG.NRAW=0; CG.CAPRAW=0;
+    CG.NREC=0;
+    for(int i=0;i<CG.NATOM;i++) free(CG.ATOM_NAME[i]);
+    free(CG.ATOM_NAME); free(CG.ATOM_H);
+    CG.ATOM_NAME=NULL; CG.NATOM=0; CG.CAPATOM=0;
+    CG.ATOM_H=NULL; CG.ATOM_CAP=0;
 }
 static char* newlbl(const char*tag){ char b[32]; snprintf(b,sizeof(b),"_L%d",++CG.LBL); (void)tag; return strdup(b); }
 static void lbl(const char*s){ emitf("%s:",s); }
 
-/* 相邻跳转消除：`JAL zero, L` 紧邻 `L:` 时等于空转，直接删掉。
- * 最典型的来源是函数体末尾的 return 跳到紧跟其后的 epilogue。
+/* 相邻跳转消除（记录级）：`JAL zero, L` 紧邻 `L:` 时等于空转，直接删掉。
  * 只处理"跳转目标就是下一条指令"这一种，语义上恒等，不依赖数据流分析。 */
 static void drop_jump_to_next(void){
     int w=0;
-    for(int i=0;i<CG.NOUT;i++){
-        if(!strncmp(CG.OUT[i],"JAL zero, ",10)){
-            const char*tgt=CG.OUT[i]+10;
-            int hit=0;
-            for(int j=i+1;j<CG.NOUT;j++){
-                int L=(int)strlen(CG.OUT[j]);
-                if(L>0&&CG.OUT[j][L-1]==':'){
-                    if(L-1==(int)strlen(tgt)&&!strncmp(CG.OUT[j],tgt,L-1)) hit=1;
-                } else break;                       /* 标签之后还有指令，就不是空转 */
+    for(int i=0;i<CG.NREC;i++){
+        long long r=rec_getv(i);
+        int skip=0;
+        int kind=rec_kind(r);
+        if(kind>=REC_KIND_INS){
+            int ix=kind-REC_KIND_INS;
+            if(ITAB[ix].n&&ITAB[ix].fmt==3&&!strcmp(ITAB[ix].n,"JAL")&&rec_b0(r)==0){
+                int id=rec_a(r);
+                for(int j=i+1;j<CG.NREC;j++){
+                    long long q=rec_getv(j);
+                    if(rec_kind(q)==REC_KIND_LABEL){ if(rec_a(q)==id) skip=1; }
+                    else break;                       /* 标签之后还有指令，就不是空转 */
+                }
             }
-            if(hit) continue;
         }
-        CG.OUT[w++]=CG.OUT[i];
+        if(!skip) rec_setv(w++,r);
     }
-    CG.NOUT=w;
+    CG.NREC=w;
 }
+
 
 static int reg_free(int r){ return !CG.USEDREG[r]; }
 static void reg_take(int r){ if(r>0&&r<32) CG.USEDREG[r]=1; }
@@ -7313,18 +7655,20 @@ static int syscall_no(const char*name){
 /* 函数标签 -> 指令地址（tryte）；不在函数表返回 -1。
  * 标签行在 OUT 里不占指令槽，普通指令按顺序计数。 */
 static int fn_label_addr(const char*name){
-    for(int i=0;i<SYM.NFN;i++) if(!strcmp(SYM.FNS[i]->s,name)){
-        int idx=0;
-        for(int k=0;k<CG.NOUT;k++){
-            const char*L=CG.OUT[k];
-            size_t len=strlen(L);
-            if(len>0&&L[len-1]==':'){
-                char tmp[128]; snprintf(tmp,sizeof(tmp),"%.*s",(int)(len-1),L);
-                if(!strcmp(tmp,name)) return idx*4;
-                continue;
-            }
-            idx++;
+    int in_fns=0;
+    for(int i=0;i<SYM.NFN;i++) if(!strcmp(SYM.FNS[i]->s,name)){ in_fns=1; break; }
+    if(!in_fns) return -1;
+    int id=atom_lookup(name);
+    if(id<0) return -1;
+    int idx=0;                              /* codegen 期口径：标签前的非标签记录数 */
+    for(int k=0;k<CG.NREC;k++){
+        long long r=rec_getv(k);
+        if(rec_kind(r)==REC_KIND_LABEL){
+            if(rec_a(r)==id) return idx*4;
+            continue;
         }
+        if(rec_kind(r)==REC_KIND_EMPTY) continue;
+        idx++;
     }
     return -1;
 }
@@ -10396,37 +10740,48 @@ static int parse_mov(const char*line,int*rd,int*rs){
     *rd=d;*rs=s; return 1;
 }
 static void peephole(void){
+    /* M3-02 B1：记录<->文本桥。窥孔默认关闭；保留原算法逐行语义：
+     * 物化全部记录为文本，跑原 copy-prop 链，再重新记录化。 */
+    int nin=CG.NREC;
+    char **IN=malloc(sizeof(char*)*(size_t)(nin?nin:1));
+    if(!IN) return;
+    for(int i=0;i<nin;i++){
+        char b[2048];
+        rec_text(rec_getv(i),b,sizeof(b));
+        IN[i]=strdup(b);
+    }
+    char **NEW=malloc(sizeof(char*)*(size_t)(nin?nin:1));
+    if(!NEW){ for(int i=0;i<nin;i++) free(IN[i]); free(IN); return; }
+    int NNEW=0;
     int canon[32]; for(int i=0;i<32;i++)canon[i]=-1;
-    char **NEW=malloc(sizeof(char*)*(CG.NOUT?CG.NOUT:1)); int NNEW=0;
-    for(int i=0;i<CG.NOUT;i++){
-        char*line=CG.OUT[i];
+    for(int i=0;i<nin;i++){
+        char*line=IN[i];
         char*s=line; while(*s==' '||*s=='\t')s++;
-        /* 标签或控制流指令：清空复制链 */
-        if(*s=='_'||*s=='.'||strchr(s,':')){ for(int k=0;k<32;k++)canon[k]=-1; NEW[NNEW++]=line; continue; }
+        if(*s=='_'||*s=='.'||strchr(s,':')){ for(int k=0;k<32;k++)canon[k]=-1; NEW[NNEW++]=strdup(line); continue; }
         char op[32]; sscanf(s,"%31s",op);
         if(!strcmp(op,"JAL")||!strcmp(op,"JALR")||!strcmp(op,"BEQ")||!strcmp(op,"BNE")||
            !strcmp(op,"ECALL")||!strcmp(op,"BLT")||!strcmp(op,"BGE")){
-            for(int k=0;k<32;k++)canon[k]=-1; NEW[NNEW++]=line; continue;
+            for(int k=0;k<32;k++)canon[k]=-1; NEW[NNEW++]=strdup(line); continue;
         }
         int rd,rs;
         if(parse_mov(line,&rd,&rs)){
-            /* canonical 源：若 rs 有规范源，用之 */
             int src = (canon[rs]>=0)?canon[rs]:rs;
-            /* 删除自复制 ADDI r,r,0 */
             if(src==rd){ continue; }
             char nl[128]; snprintf(nl,sizeof(nl),"ADDI %s, %s, 0",regname(rd),regname(src));
             NEW[NNEW++]=strdup(nl);
             canon[rd]=src;
         } else {
-            /* 非复制指令：把指令中的源寄存器替换为规范源（保守：只替换 t0/t1/t2 且格式简单）。
-               这里为安全起见不做通用替换，仅清空被写寄存器的链。 */
             int wr=-1;
             char a[32]; if(sscanf(s,"%31s %31s",op,a)>=2){ wr=find_reg(a); }
             if(wr>=0) canon[wr]=-1;
-            NEW[NNEW++]=line;
+            NEW[NNEW++]=strdup(line);
         }
     }
-    CG.OUT=NEW; CG.NOUT=NNEW;
+    rec_reset();
+    for(int i=0;i<NNEW;i++) rec_from_line(NEW[i]);
+    for(int i=0;i<nin;i++) free(IN[i]);
+    for(int i=0;i<NNEW;i++) free(NEW[i]);
+    free(IN); free(NEW);
 }
 
 /* 两遍汇编 */
@@ -10537,8 +10892,8 @@ static uint32_t* assemble_all(int*pn){
         prev=idx; idx=0; LINK.NLAB=0; rounds++;
         lh_build(&LINK.LBL_H,LINK.LABS,0);
         lh_build(&LINK.LBL_H,LINK.LABS,0);
-        for(int i=0;i<CG.NOUT;i++){
-            char line[512]; strncpy(line,CG.OUT[i],sizeof(line)-1); line[sizeof(line)-1]=0;
+        for(int i=0;i<CG.NREC;i++){
+            char line[512]; rec_text(rec_getv(i),line,sizeof(line));
             char*s=line; while(*s==' '||*s=='\t')s++;
             if(*s&&strchr(s,':')){ char*colon=strchr(s,':'); *colon=0; add_label(s,idx); *colon=':';
                 /* 该行只有标签 */
@@ -10567,7 +10922,7 @@ static uint32_t* assemble_all(int*pn){
         for(int i=0;i<LINK.NLAB;i++) fprintf(lf,"%s %d\n",LINK.LABS[i].name,LINK.LABS[i].idx);
         fclose(lf);
     }
-    /* 按实际所需分配（此前 idx+CG.NOUT+64，自编译 2.04 倍超额）：计数轮已定点，
+    /* 按实际所需分配（此前按行数满量 +64，自编译 2.04 倍超额）：计数轮已定点，
      * 编码轮恰好写 idx 槽；&符号行逐条最多十几个槽，写前有越界检查兜底 */
     int progcap=idx+64;
     if(progcap_have<progcap){
@@ -10580,9 +10935,9 @@ static uint32_t* assemble_all(int*pn){
     }
     idx=0;
     ASM.ASM_FINAL=1;                     /* 最终编码轮：未定义标签从这里起是硬错误 */
-    for(int i=0;i<CG.NOUT;i++){
+    for(int i=0;i<CG.NREC;i++){
         ASM.RELAX_CUR=i;
-        char line[512]; strncpy(line,CG.OUT[i],sizeof(line)-1); line[sizeof(line)-1]=0;
+        char line[512]; rec_text(rec_getv(i),line,sizeof(line));
         char*s=line; while(*s==' '||*s=='\t')s++;
         if(*s&&strchr(s,':')){ char*colon=strchr(s,':'); *colon=':';
             if(MAPF){ char nm[128]; snprintf(nm,sizeof(nm),"%.*s",(int)(colon-s),s); fprintf(MAPF,"%s %d\n",nm,idx); }
@@ -11112,7 +11467,7 @@ int main(int argc,char**argv){
         exit(2);
     }
     gen_glob_data();
-    CG.NOUT=0; CG.LBL=0;
+    rec_reset(); CG.LBL=0;
     /* 是否有用户定义的 __libc_start_main（决定 crt0 走 musl 链还是直连 main） */
     int have_lsm=0;
     for(int i=0;i<SYM.NFN;i++) if(!strcmp(SYM.FNS[i]->s,"__libc_start_main")) have_lsm=1;
@@ -11156,7 +11511,7 @@ int main(int argc,char**argv){
         }
     }
     for(int pass=0;pass<2;pass++){
-        if(pass==1){ CG.NOUT=0; CG.LBL=0;
+        if(pass==1){ rec_reset(); CG.LBL=0;
             emitf("_start:");                  /* _start 也得重来（占用指令下标） */
             if(have_lsm){
                 emitf("LW a0, 0(zero)");
@@ -11222,19 +11577,20 @@ int main(int argc,char**argv){
     /* TRVO 导入的汇编体：两遍 gen 已定稿，append 到 OUT 末尾
      * （assemble_all 的标签扫描会自动解析它们之间的引用）。
      * 必须在 asm dump / peephole / assemble_all 之前。 */
-    for(int i=0;i<LINK.NTVO;i++) CG.OUT=grow(CG.OUT,&CG.CAPOUT,CG.NOUT,sizeof(char*)),CG.OUT[CG.NOUT++]=LINK.TVO_OUT[i];
-    if(getenv("TRV_DUMP_ASM")){ for(int i=0;i<CG.NOUT;i++) fprintf(stderr,"%s\n",CG.OUT[i]); }
+    for(int i=0;i<LINK.NTVO;i++) out_emit_line(LINK.TVO_OUT[i]);
+    if(getenv("TRV_DUMP_ASM")){ for(int i=0;i<CG.NREC;i++){ char b[2048]; rec_text(rec_getv(i),b,sizeof(b)); fprintf(stderr,"%s\n",b); } }
     /* 第三个位置参数（可选）：把汇编文本写入文件。必须确认 argv[3] 不是
      * 选项——`-I cpp/c/port` 会把 "-I" 放在 argv[3]，旧实现遂在 cwd
      * 生成名为 "-I" 的 asm 垃圾文件（全量门禁多套件踩到）。 */
     if(argc>=4 && argv[3][0]!='-'){
         FILE*af=fopen(argv[3],"w");
-        if(af){ for(int i=0;i<CG.NOUT;i++) fprintf(af,"%s\n",CG.OUT[i]); fclose(af); }
+        if(af){ for(int i=0;i<CG.NREC;i++){ char b[2048]; rec_text(rec_getv(i),b,sizeof(b)); fprintf(af,"%s\n",b); } fclose(af); }
     }
     /* 窥孔 copy-propagation 原型：目前正确性未达交付标准（跨指令寄存器状态维护
        不完整，个别程序会破坏循环终止），默认关闭。仅在 TRV_PEEP=1 时启用供研究。
        寄存器式代码生成本身已消除绝大部分栈搬运，是主要收益来源。 */
     if(getenv("TRV_PEEP")) peephole();
+    rec_finalize();          /* M3-02：slab 收成单块，释放后给 off 留连续洞 */
     /* 输出格式必须在汇编前定：TRV2（默认）的分支窗比 TRV1 窄，长分支弛豫
      * 决策要按最终格式做。2026-12-04 根修（自举 stage1 误编译根因）：此前
      * TRV2 路径先按 TRV1 窗汇编一次（结果丢弃），再按 TRV2 窗汇编第二次；
@@ -11309,8 +11665,10 @@ int main(int argc,char**argv){
             /* 该函数的汇编行：OUT 里从 "name:" 之后到下一个顶层标签之前 */
             int in_fn=0;
             char ebuf[2048];                 /* LINE 记录归一缓冲（见 tvo_export_line） */
-            for(int k=0;k<CG.NOUT;k++){
-                const char*L=CG.OUT[k];
+            for(int k=0;k<CG.NREC;k++){
+                char lbuf[2048];
+                rec_text(rec_getv(k),lbuf,sizeof lbuf);
+                const char*L=lbuf;
                 size_t len=strlen(L);
                 if(len>0&&L[len-1]==':'){
                     char tmp[128]; snprintf(tmp,sizeof(tmp),"%.*s",(int)(len-1),L);

@@ -538,7 +538,7 @@
     },
     {
       "batch": "T-M3-02 B1-0——write_trv2 allocator 前置：off 先分配 + w 宽度表退役（w 只用于累计 off，此后从未再读；省 1.44M 峰值；记录化前的地形准备）",
-      "commit": "本笔",
+      "commit": "ed9d00a",
       "src_sha256_16": "3333fe34bdf3991a",
       "lines": 11378,
       "ratchet": {
@@ -553,6 +553,24 @@
       "l3": "PASS（stage2≡stage1，25/0×2；探针 oracle 23 例宿主一致）",
       "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
       "full_gate": "fast 167/167 PASS（318.6s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；堆 P1/P3 成立（29,304,162 = 58.30%）"
+    },
+    {
+      "batch": "T-M3-02 B1——定长指令记录缓冲（一字 9 tryte：kind5+A15+B10+C7）落地：emitf 记录化 + atom 标签表 + RAW 回退 + RECF 单块收尾 + 消费端切换（drop_jump/fn_label_addr/assemble_all/TRVO 导出/peephole 文本桥/TVO append/dump/cg_out_release）；汇编文本行池 2.5M + OUT 指针数组 2.36M 退役；B1 保留文本再解析（B2 去 format+parse）。自举源触发的旧编译器大常量乘法失控（3^30 量级）以 rec_pack 运行时乘链规避",
+      "commit": "本笔",
+      "src_sha256_16": "b09f582cfa3e5cc0",
+      "lines": 11736,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 0,
+        "ty_helper": 38,
+        "ty_strcmp": 2,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 28668699,
+      "heap_note": "六锚点直跑（B1 后）：base 16,777,216 / postlex 34,062,337（ntok=144,887）/ postparse 45,445,915 = pregen_rel = post_release = compiled（P1/P2 成立，峰值前移到 postparse）；占用 28,668,699 = 57.03%（基线 29,310,039 = 58.31%，源码 +347 行下净 −641,340）。记录层直读：nrec=172,124 / natom=13,956 / nraw=194（RAW 回退 0.11%）/ slabs 已收成单块 RECF（172,124×9=1,549,116）；gen 段不再顶高 brk（旧 prog 1.44M 增量消失）",
+      "l3": "PASS（stage2≡stage1，25/0×2；探针 oracle 23 例宿主一致）",
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0；自编译产物与基线及 guest 现存 selfheap.trv 一致）",
+      "full_gate": "fast 167/167 PASS（299.2s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；六锚点堆探针 P1/P2 成立（28,668,699 = 57.03%）；已知绕过 D3（rec_pack 乘链）随 B1-D 缺陷子批修根因后回退"
     }
   ]
 }
