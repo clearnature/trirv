@@ -511,7 +511,7 @@
     },
     {
       "batch": "B8-d——_Generic 分派语义化：关联解析切 parse_type_name（语义出参恒带 Type*，与 cast/复合字面量同一条路），strcmp(cts,aty)→type_same(ct,aty_adt)（2820 strcmp 亡；解码尾巴消除——无 type_from_string 环节，struct 经 struct_type_cb 同源 sdef 恒等）；cts 渲染降级 no-match 诊断（豁免行理由更新）；ty_strcmp 3→2（ty_strcmp 亡 1）；qualifier 诚实拒绝保持（type_same 比较前两侧 quals 恒 0）；B8-a 熔断教训执行：先跑含语义锚的完整锁（J 三列自证+全锚 VM 对拍）再动账本",
-      "commit": "本笔",
+      "commit": "f94f5bc",
       "src_sha256_16": "fe4220b08f007b48",
       "lines": 11377,
       "ratchet": {
@@ -525,7 +525,16 @@
       "heap_note": "实测（B8-d 后重跑探针；分派语义化预期无驻留增量，B8-d 堆硬闸门执行）",
       "l3": "PASS",
       "diffid": "44/44",
-      "full_gate": "电池 12 套 + trirv_c23_features_diff（_Generic 分派验证器）+ diffid 44/44 + L3 25/0×2 + 锁 187/0（ty_strcmp 2）+ 堆 ≤60% 硬闸门"
+      "full_gate": "电池 12 套 + trirv_c23_features_diff（_Generic 分派验证器）+ diffid 44/44 + L3 25/0×2 + 锁 187/0（ty_strcmp 2）+ 堆 ≤60% 硬闸门",
+      "b8_final_verify": {
+        "口径": "2026-12-08 用户裁决：ty_strcmp=2（struct_find 体布局表字符串键解析器）与 ty_strchr=32 定格 B8 设计边界地板；只降不升；字面归零随分段池专批与 M3 中端重构兑现（b8e_survey.md 实证退役=M3 规模）",
+        "lock": "187 PASS / 0 FAIL（五棘轮 48/0/38/2/32 = 上限实测无缓冲；豁免 TY_EXEMPT 10 行 + TY_STRCHR_EXCL 12 行登记扣除）",
+        "cold_full": "186 PASS / 0 FAIL（pre-push 钩子干净树 637.7s；本源 f94f5bc）",
+        "c23_diff": "176 PASS / 0 FAIL（63 例；_Generic 分派语义化等价实证）",
+        "l3": "25/0×2 固定点一致",
+        "heap": "29,310,039 tryte = 58.3%（红线余量 849,628）",
+        "data_layout": "type_size ≡ 布局表：C2-c diffid 44/44 + C3b 桥优先实证；whitebox 412 项三列同源全绿；正式化随 M3 T-M3-01"
+      }
     }
   ]
 }
