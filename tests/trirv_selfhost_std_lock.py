@@ -21,7 +21,7 @@ clang -std=c23 / trirv_cc / tri-tcc 三列验证（tests/trirv_c23_features_diff
   - 放行 `_Static_assert`、`typeof` / `typeof_unqual`、`_Generic`、原生 `bool` / `true` / `false` /
     `nullptr`，以及 `<stdckdint.h>`（2026-12-06 验证后放行，见 K）；
   - 禁区（红线 ③）：`auto` 类型推导；扩增 `__int128`（在册两行只减不增）；浮点——**仅编译器自身
-    源码的过渡期自举约束，不是语言能力限制**（见下 H）；
+    源码的**永久零浮点自举约束（ADR-50 常设）**，与目标语言能力无关（见下 H）；
   - `constexpr` / `_BitInt` / `#embed` / `[[属性]]` / GNU 扩展等其余 C23 特性仍由词法/语法锁封锁。
 标准档位早于 C23 的编译列里 bool / nullptr 不是关键字——宿主产物构建就是 `-std=gnu11`
 （tests/_build_cache.py）：共享头里的垫片（`__STDC_VERSION__ < 202311L` 时补 `bool _Bool` /
@@ -57,7 +57,7 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
   G. `_Static_assert` 三列自证：真断言在宿主 `-std=c23`、trirv_cc、tri-tcc 三列都编得过，
      假断言（含用 `false` 关键字写的）在三列都编不过（红）——放行它的前提是三列行为一致，
      每次运行都重新证明。
-  H. 过渡期浮点锁（编译器源码 `cc/`，TF45 接通前）：**编译器自身源码的过渡期自举约束，与目标语言
+  H. 自举源码零浮点锁（ADR-50 常设；编译器源码 `cc/`）：**编译器自身源码的永久零浮点约束，与目标语言
      能力（STD-TRV-LANG-02）无关**——目标语言的浮点是既定核心能力（VM 已有硬件 F 扩展指令，排期
      M3 之后、M5 之前由 trirv_cc 接入 TF45）。接入之前，编译器源码里不出现浮点字面量与浮点类型关键字。
      依据（2026-12-06 实测）：立锁时浮点字面量在 trirv_cc 解析期已响亮报错，但不带字面量的 `float` /
@@ -68,8 +68,8 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
      整浮转换在 trirv_cc 列编译期响亮报错，所以自举列对「会算错」的写法仍会响亮失败——但纯声明与
      同类型载体搬运（`double x;`、`double f(double);`）不再报错。本锁仍保留——它连纯声明也拦、跑在
      快集里、报真实文件与行号，不必等到 L3；解除走 ADR 修订。
-     解除条件：M3 之后 TF45 硬件 F 扩展指令接入 trirv_cc、并通过 tri-tcc / VM 浮点对拍后，走 ADR
-     修订删除本锁。
+     ADR-50 起为常设：目标语言的浮点由 M3.5 经 TF45 解封（多列对拍），但**自举源码轨道永久零浮点**，
+     本锁不随 M3.5 解除；删除或放宽仅经 ADR 修订。
   I. `_Generic` 限定符锁：`_Generic(...)` 的关联类型不得带 const / volatile / restrict。trirv_cc 不
      追踪限定符（const 在 parse_type 里丢弃），带限定符的关联类型会被它诚实拒绝——这里提前到锁里，
      报真实文件与行号。
@@ -146,6 +146,11 @@ NON_COMPILER_SOURCES = {
     "trirv_firmware.c", "trirv_guest_math.c", "trirv_guest_mem.c", "trirv_libc.c",
     "trirv_mem_bytes.c", "trirv_musl.c", "trirv_stdio.c",
 }
+
+
+# ADR-50：自举源码零浮点的额外词法扫描面（不入 A 检——guest 本征方言
+# （malloc 重声明/int 指针算术）过不了宿主严格档，2026-12-08 实测；零浮点痕迹 grep 计 0）。
+H_EXTRA_LINT = ["cc/trirv_libc.c"]
 
 
 def compiler_sources(cc_dir):
@@ -542,17 +547,17 @@ _GENERIC_QUALS = re.compile(r"\b(?:const|volatile|restrict)\b")
 
 
 def lint_float(code):
-    """H：过渡期浮点锁（编译器源码 cc/，TF45 接通前）。入参须已 strip_c + blank_directives。
+    """H：自举源码零浮点锁（ADR-50 常设）。入参须已 strip_c + blank_directives。
     返回 [(行, 规则, 说明)]。
 
-    编译器自身源码的过渡期自举约束，与目标语言能力无关（见模块说明 H）。浮点字面量
+    编译器自身源码的永久零浮点约束（ADR-50），与目标语言能力无关（见模块说明 H）。浮点字面量
     （1.5 / 1. / .5 / 1e5 / 1f / 0x1.8p3 / 0x1p3）与浮点类型关键字（float / double /
     _Complex / _Imaginary）一律报出。类型名字符串（"double"）在 strip_c 里已抹空，不受影响；
     整数后缀 L / LL / UL 不算（100L、1ULL）；成员访问 a[1].y 不算。"""
     why = "编译器源码在 TF45 接通前不用浮点（guest 上静默按 9-tryte 整数算）"
-    hits = [(_line_of(code, m.start()), "H.过渡期浮点", "浮点字面量 '%s'：%s" % (m.group(0), why))
+    hits = [(_line_of(code, m.start()), "H.零浮点", "浮点字面量 '%s'：%s" % (m.group(0), why))
             for m in _FLOAT_LIT.finditer(code)]
-    hits += [(_line_of(code, m.start()), "H.过渡期浮点", "'%s'：浮点类型关键字——%s" % (m.group(0), why))
+    hits += [(_line_of(code, m.start()), "H.零浮点", "'%s'：浮点类型关键字——%s" % (m.group(0), why))
              for m in _FLOAT_TYPES.finditer(code)]
     hits.sort(key=lambda h: h[0])
     return hits
@@ -1016,7 +1021,7 @@ def main():
 
     # ---------- B/C. 词法锁 + 禁用语法 ----------
     used_all = set()
-    for src in LINT_SOURCES + CLOSURE_SOURCES:
+    for src in LINT_SOURCES + CLOSURE_SOURCES + H_EXTRA_LINT:
         with open(os.path.join(ROOT, src), encoding="utf-8", errors="replace") as fp:
             text = fp.read()
         hits, stripped = lint_source(text, src)
@@ -1070,6 +1075,7 @@ def main():
         check("D 锁不误报放行项（%s）" % tag, not hits, "; ".join("L%d %s %s" % h for h in hits[:3]))
     hits, _ = lint_source('#include <assert.h>\nint main(void){ static_assert(1, "x"); return 0; }\n')
     check("D 词法锁能红：'static_assert' 宏形态仍冻结", any("static_assert" in h[2] for h in hits), "未报出")
+    hits, _ = lint_source("static double g;\nint main(void){ return 0; }\n")
 
     # 规则 F 能红 / 不误报（ADR-45 的源码书写约束：断言只写宿主与 guest 恒成立的关系）
     for src in ('_Static_assert(sizeof(int) == 9, "guest 绝对数");\n',
@@ -1089,13 +1095,13 @@ def main():
                 '_Static_assert(K_COUNT <= 64, "不含 sizeof 的断言不受限");\n'):
         hits, _ = lint_source(src)
         check("D 断言锁不误报：%s" % src.strip()[:58], not hits, "; ".join("L%d %s %s" % h for h in hits[:3]))
-    # H 过渡期浮点锁能红 / 不误报（ADR-45 v2 红线 ③）
+    # H 自举源码零浮点锁能红 / 不误报（ADR-50 常设）
     for stmt in ("double x = 1.5;", "double x = 1.;", "double x = .5;", "double x = 1e5;", "float x = 1f;",
                  "float x = 2.F;", "double x = 0x1.8p3;", "double x = 0x1p3;", "long double x = 1.5e-3L;",
                  "struct S { double re; };", "int n = sizeof(double);", "double _Complex z;",
                  "static double ratio = 3. / 4;"):
         hits, _ = lint_source(stmt + "\n")
-        check("D 浮点锁能红：%s" % stmt, any(h[1] == "H.过渡期浮点" for h in hits),
+        check("D 浮点锁能红：%s" % stmt, any(h[1] == "H.零浮点" for h in hits),
               "未报出（%s）" % "; ".join("%s %s" % (h[1], h[2]) for h in hits[:3]))
     for stmt in ("int x = a[1].y;", "int x = a[12].ab;", "long x = 100L;", "unsigned long long x = 1ULL;",
                  "int x = 0x1E5;", "int x = a.m1.m2;", "struct A1 { int B2; } a1;", "int x = 1 ? 2 : 3;",
