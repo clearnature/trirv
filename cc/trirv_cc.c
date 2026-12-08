@@ -1864,8 +1864,11 @@ typedef struct { const char*ty; Type*adt; int off; Node*item; } InitStep;   /* a
 typedef struct { Type *fn; char *ret_lty; } FnRetEnt;
 typedef struct SymState {
     Arena EXT_POOL;
-    VmtEntry VMT[64];
+    /* M3-04-2d：VMT 原为定长 64，超限静默丢弃（多 VLA 形参 TU 会漏建步长表）。
+       改为按需扩容；条目在函数下降后由 vmt_drop_fn 清尾。 */
+    VmtEntry *VMT;
     int NVMT;
+    int CAPVMT;
     /* parse_type 最近一次是否吃到 static。parse_decl 读它决定局部 static
      * 是否走“提升为唯一 BSS 全局”（文件级 static 由全局路径处理，忽略此标志）。 */
     int LAST_TYPE_STATIC;
@@ -2014,10 +2017,24 @@ static Node* nnew(NodeKind k){
 }
 static void vmt_add_multi(Node*fn,int idx,int ndims,int elem,
                           Node **dims,long long *stats){
-    if(SYM.NVMT>=64 || ndims<=0 || ndims>VMT_MAXD) return;
+    if(ndims<=0 || ndims>VMT_MAXD) return;
+    if(SYM.NVMT>=SYM.CAPVMT){
+        int nc=SYM.CAPVMT?SYM.CAPVMT*2:16;
+        VmtEntry *na=(VmtEntry*)realloc(SYM.VMT,(size_t)nc*sizeof(VmtEntry));
+        if(!na){ fprintf(stderr,"trirv_cc: out of memory（VMT）\n"); exit(125); }
+        SYM.VMT=na; SYM.CAPVMT=nc;
+    }
     VmtEntry *e=&SYM.VMT[SYM.NVMT++];
     e->fn=fn; e->idx=idx; e->ndims=ndims; e->elem=elem;
     for(int i=0;i<ndims;i++){ e->dim[i]=dims[i]; e->stat[i]=stats[i]; }
+}
+/* M3-04-2a：函数下降完即删本函数的 VMT/VOLP 条目。
+ * 键是 N_FUNC（常驻），条目本身只有 gen_func 消费；流式下降后不再需要。
+ * 不删的后果：条目跨函数累积，且 VMT 定长 64 会在多 VLA 形参 TU 里静默丢弃。 */
+static void vmt_drop_fn(Node*fn){
+    int w=0;
+    for(int i=0;i<SYM.NVMT;i++) if(SYM.VMT[i].fn!=fn) SYM.VMT[w++]=SYM.VMT[i];
+    SYM.NVMT=w;
 }
 static void *grow(void*p,int*cap,int need,int sz){
     if(need>=*cap){ *cap=(*cap?*cap*2:8); while(need>=*cap)*cap*=2; p=realloc(p,*cap*sz); }
@@ -3888,6 +3905,9 @@ static Node* parse_init_item(Type*adt,const char*ty,int*curpos,InitFr*fr,int*nfr
 
 /* initlist or expr（嵌套初始化器也受 AST_DEPTH_MAX 约束） */
 static Node* parse_initval(void){
+    /* M3-04-2c：DESG 条目键是初始化项 Node*，只在本次顶层初始化内有效。
+       最外层进入时清空上一组（嵌套列表走 EDEPTH>0，不会误清外层尚未消费的条目）。 */
+    if(SYM.EDEPTH==0) SYM.NDESG=0;
     if(++SYM.EDEPTH>AST_DEPTH_MAX){
         fprintf(stderr,"initializer nesting too deep (>%d)\n",AST_DEPTH_MAX); exit(1); }
     Node*n=parse_initval_r(); SYM.EDEPTH--; return n;
@@ -3943,6 +3963,12 @@ static Type *type_apply_volatile(Type *t){
 }
 static void vol_param_add(Node*fn,int idx){
     if(SYM.NVOLP<128){ SYM.VOLP[SYM.NVOLP].fn=fn; SYM.VOLP[SYM.NVOLP].idx=idx; SYM.NVOLP++; }
+}
+/* M3-04-2a：函数下降完即删本函数的 VOLP 条目（键=常驻 N_FUNC；只有 gen_func 消费）。 */
+static void volp_drop_fn(Node*fn){
+    int w=0;
+    for(int i=0;i<SYM.NVOLP;i++) if(SYM.VOLP[i].fn!=fn) SYM.VOLP[w++]=SYM.VOLP[i];
+    SYM.NVOLP=w;
 }
 static int vol_param_of(Node*fn,int idx){
     for(int i=0;i<SYM.NVOLP;i++) if(SYM.VOLP[i].fn==fn&&SYM.VOLP[i].idx==idx) return 1;
@@ -6587,6 +6613,8 @@ static void parse_program(void){
               SYM.CUR_FN_RET=NULL; SYM.CUR_FN_RET_ADT=NULL; SYM.CUR_FN_NAME=NULL;
               sym_close(); }
         hoist_static_walk(f->fx->fbody,name);   /* 1.4：局部 static 立即提升（staged） */
+        SYM.NALND=0;                            /* M3-04-2b：ALND 只被本次 hoist 消费；键是局部声明
+                                                   Node*（随后可能随 AST 释放被复用），必须清尾 */
         strings_collect(f->fx->fbody);          /* 1.5：字符串 occurrence（同 walk 序） */
         int need_defer=defer_scan(f->fx->fbody,f->fx);   /* 1.6：deferred 预扫 */
         if(need_defer){
@@ -11121,6 +11149,10 @@ static void lower_function_now(Node*f,int fnsidx){
     ast_release(f->fx->fbody,1);          /* Node 先死（记录已生成） */
     ast_release_flush();
     rec_block_end_keep(fnsidx);
+    /* M3-04-2a：本函数的 VMT/VOLP 侧表条目随下降结束失效（键是常驻 N_FUNC，
+       但条目只有 gen_func 消费）。 */
+    vmt_drop_fn(f);
+    volp_drop_fn(f);
     /* M3-04-δ 根修：LOC 只在 gen 期内有效。流式下降把 gen 插进 parse 流，
        不清空则后续函数解析期的 expr_type_calc(N_VAR) 会先命中上一函数残留的
        LocVar（实测：stdckdint.h 的 tri_ckd_put_ull 形参 r 遮蔽 main 的 int r，
@@ -11985,6 +12017,10 @@ int main(int argc,char**argv){
         { for(int i=0;i<nf;i++) free(bufs[i]); free(src); }
         CG.IS_TRVO = strlen(argv[2])>5 && !strcmp(argv[2]+strlen(argv[2])-5,".trvo");
         parse_program();
+        if(getenv("TRV_TABLE_DEBUG"))
+            fprintf(stderr,"[tables] parse-end VMT=%d/%d VOLP=%d/%d ALND=%d/%d DESG=%d/%d NDEFER=%d EXT live=%d peak=%d\n",
+                    SYM.NVMT,SYM.CAPVMT,SYM.NVOLP,128,SYM.NALND,256,SYM.NDESG,SYM.CAPDESG,SYM.NDEFER,
+                    (int)SYM.EXT_POOL.live,(int)SYM.EXT_POOL.peak);
         err_gate();                /* S4：前端出过错——不进代码生成、不留产物 */
         if (!ast_deep_check()) exit(1);   /* 0.1.21：递归遍历前的总闸 */
         /* 此后不再读 token（lex 只在此处调用一次；AST 只借用 token 的字符串
