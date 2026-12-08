@@ -1497,29 +1497,31 @@ int main(int argc, char **argv){
     ccnt = ty_ratchet_counts(_mask_exempt(cc_code) + TY_CLEAN, _excl)
     zero = {k: ccnt[k] - cnt[k] for k in TY_MUT_WANT}
     check("L 干净样本：只用 Type* API 的代码零计数", all(v == 0 for v in zero.values()), "实测增量 %s" % zero)
-    reg_idx, ok, why = set(), True, []
+    # 审计局部变量不得叫 ok：会遮蔽 main() 的 PASS 计数器（2026-12-09 澄清：
+    # 摘要曾因此从真实 188 项退化为 39，被误读成「锁项从 188 降到 39」）。
+    reg_idx, ok_audit, why = set(), True, []
     for site, reason, batch, anchor, want in TY_EXEMPT:
         hits = [i for i, ln in enumerate(raw_lines) if anchor in ln]
         mh = [i for i in hits if "TRV-TY-EXEMPT" in raw_lines[i]]
         reg_idx.update(mh)
         if len(hits) != 1 or len(mh) != 1:
-            ok = False
+            ok_audit = False
             why.append("%s 锚%d处/已标注%d处" % (site, len(hits), len(mh)))
         else:
             ln = raw_lines[hits[0]]
             gb = len(re.findall(r"\btype_(?:from|to)_string\s*\(", ln))
             gh = sum(len(re.findall(r"\b%s\s*\(" % re.escape(h), ln)) for h in TY_HELPER_NAMES)
             if (gb, gh) != tuple(want):
-                ok = False
+                ok_audit = False
                 why.append("%s 行实计 b%d/h%d ≠ 登记 b%d/h%d（整行豁免禁再添计数体）" % (site, gb, gh, want[0], want[1]))
     stray = sorted(i + 1 for i, ln in enumerate(raw_lines)
                    if "TRV-TY-EXEMPT" in ln and i not in reg_idx)
     if stray:
-        ok = False
+        ok_audit = False
         why.append("未登记标注第%s行" % stray)
-    nb = sum(1 for i in reg_idx if re.search(r"\btype_(from|to)_string\s*\(", raw_lines[i]))
+    nb = sum(1 for i in reg_idx if re.search(r"\btype_(?:from|to)_string\s*\(", raw_lines[i]))
     check("L 豁免登记：%d 处（bridge %d + 通道 %d）锚唯一、逐处标注、行计数贴表、无未登记（只减不增；B8 审计清单）"
-          % (len(TY_EXEMPT), nb, len(TY_EXEMPT) - nb), ok, "; ".join(why[:4]))
+          % (len(TY_EXEMPT), nb, len(TY_EXEMPT) - nb), ok_audit, "; ".join(why[:4]))
     # ---------- L5'. ty_strchr 清点闭环（C5-1，2026-12-08 用户裁定：单列棘轮、基线 32 全量口径）----------
     okx = _line_eq
     whyx = [] if _line_eq else ["raw/stripped 行数不等，行号映射失效"]
