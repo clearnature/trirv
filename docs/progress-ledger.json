@@ -407,6 +407,23 @@
       "l3": "PASS",
       "diffid": "44/44",
       "full_gate": "C 系列收官批；C2 里程碑冷缓存全量落地后单独跑（186 套）"
+    },
+    {
+      "batch": "C3a——ty_strcmp 直修 18 处（spill 判定 7 处 kind 化：__tint2/__tbool→TY_TINT2/TY_BOOL、va_list→is_va_list_t 语义助手；运算符 pt→op 改名 4 处；auto 三站语义化 is_auto_t+type_same 推导一致性；5257 成员对齐档 kind 化；ty_natural 五对齐调用点→ty_align_of(adt) 后整函数退役；7286 sret 尺寸回驻双路——type_size(NULL) 战实录：直接调用 fty=NULL（C2-a 既定）stride 0→栈破坏，锁 K 锚+语义锚拦下）；ty_strcmp 30→12、ty_helper 66→49、ty_decl 54→52；7286 sret 尺寸回驻双路（直接调用 fty=NULL 战实录）+ vla_elem 解包全部数组层（type_base 单层战实录）",
+      "commit": "本笔",
+      "src_sha256_16": "37b17fd8ffdb1459",
+      "lines": 11405,
+      "ratchet": {
+        "ty_decl": 52,
+        "bridge": 8,
+        "ty_helper": 49,
+        "ty_strcmp": 12
+      },
+      "heap_peak_tryte": 29369475,
+      "heap_note": "未重测（本批净 −4 行、无新分配路径；沿用 C2-f 的 29,369,475 = 58.4%；落地后堆探针随下批补）",
+      "l3": "PASS",
+      "diffid": "44/44",
+      "full_gate": "C3a 为直修批；电池十套件+diffid+L3 过后提交；冷缓存全量留给 C3b/C5 收官"
     }
   ]
 }
