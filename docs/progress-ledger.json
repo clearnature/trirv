@@ -862,6 +862,25 @@
       "full_gate": "极简模式：全量 187 与 fast 168 不在本批跑（用户 2026-12-09 裁决），留给推送前 pre-push 钩子",
       "probe": "EXT live before=576832 after=73680；sizeof(Node)=192、total_nodes≈80,925、ext_sum≈520,808；hoisted init 348 nodes/66,816 tryte/224 ext",
       "review_followups": "独立评审 6 条非阻断（均 unconfirmed/low）：①ASan 探针无 captured 日志（工作流门禁已跑；主代理补落盘 wt_m304_3a2/tmp/workflow/asan_3a2.log：exit=0、EXT live=73,680、seg_freed=37、无 sanitizer）；②hoist_rehome 未递归 NodeDeclExt.dvla_dims（C 常量初值不可达）；③N_FUNC 重挂分支复制 ext_arena/fbody 指针（当前不可达，后续在副本上清这两个字段）；④设计稿已回填 FN_EXT_CHUNK=135 字与 10 类重挂；⑤GINIT_POOL.chunk==0 哨兵当前唯一初始化点非零，后续可改 cur==NULL；⑥ASan 自编译只覆盖 N_INITLIST 重挂分支，其余由静态初值套件与代码审阅覆盖"
+    },
+    {
+      "batch": "T-M3-04-3a-3-B2b-1——emit 侧 typed API（R/I 指令）：emit_rr/emit_rr1/emit_ri/emit_ri_sym 直接按字段打包记录，去掉 vsnprintf→rec_from_line→rec_try 的 format+parse；异常/非规范输入回退同形文本；load/store/branch/jal/label 留 B2b-2",
+      "commit": "本笔",
+      "src_sha256_16": "59305520c5094ae6",
+      "lines": 12661,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 0,
+        "ty_helper": 38,
+        "ty_strcmp": 2,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 18739719,
+      "heap_note": "官方自举堆门禁：峰值 18,739,719 = 37.3%（3a-2 18,761,265，−21,546）；解析完成 12,176,946；emitf 调用点 255 → 88。typed 改写净缩短调用行，堆不升反降。",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "目标文件 44/44 相同（基线接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0（基线=3a-2 da9b799）",
+      "full_gate": "极简模式：全量 187 与 fast 168 不在本批跑（用户 2026-12-09 裁决），留给推送前 pre-push 钩子",
+      "perf": "同输入（3a-2 源码快照）VM 自编译：steps 19,721,885,121 → 19,216,042,577（−505,842,544，−2.56%）；时间 180.5s → 162.8s。新源码自编译 20,118,323,623（+2.01%）是输入源码 +49 行（12,612→12,661）的体量效应，不是 emit 路径回退；同输入对比才是 emit 成本口径。"
     }
   ]
 }
