@@ -1809,6 +1809,40 @@ int main(int argc, char **argv){
     check("L8 手动隔离探针：tests/probes/*.py 均有 import 守卫，且未被 run_all_tests 注册",
           not _guardbad, "; ".join(_guardbad[:6]))
 
+    # ---------- L9. 系统临时目录引用（2026-12-09 用户裁决）----------
+    # 项目规则：草稿/产物不放系统 /tmp。工作流实现者提示已禁 /tmp；锁只允许存量白名单，
+    # 新增任何 /tmp、/var/tmp 或 tempfile.gettempdir() 引用即 FAIL（项目内 tmp/ 走 ROOT 拼接，不受影响）。
+    _tmp_re = re.compile(r"""["']/tmp|["']/var/tmp|tempfile\.gettempdir\s*\(""")
+    _tmp_allow = {
+        ("cc/trirv_cc.c", "/tmp/map.dump"),
+        ("cc/trirv_cc.c", "/tmp/labs.dump"),
+        ("tests/trirv_cpp_cport_reject.py", "tempfile.gettempdir()"),
+        ("tests/trirv_cpp_cport_lexer.py", "tempfile.gettempdir()"),
+        ("tests/trirv_cpp_cport_parse.py", "tempfile.gettempdir()"),
+        ("tools/probe_selfhost.py", "\"/tmp\""),
+        ("tools/audit_cc.py", "ROOT + \"/tmp\""),
+    }
+    _tmp_bad, _tmp_ok = [], 0
+    _tmp_self = "tests/trirv_selfhost_std_lock.py"
+    for _pat in ("cc/*.c", "cc/*.h", "tests/*.py", "tests/probes/*.py", "tools/*.py"):
+        for _fp in glob.glob(os.path.join(ROOT, _pat)):
+            _rel = os.path.relpath(_fp, ROOT)
+            if _rel == _tmp_self:
+                continue
+            try:
+                _lines = open(_fp, encoding="utf-8", errors="replace").read().splitlines()
+            except OSError:
+                continue
+            for _i, _ln in enumerate(_lines, 1):
+                if not _tmp_re.search(_ln):
+                    continue
+                if any(_rel == f and needle in _ln for f, needle in _tmp_allow):
+                    _tmp_ok += 1
+                else:
+                    _tmp_bad.append("%s:%d: %s" % (_rel, _i, _ln.strip()[:100]))
+    check("L9 系统临时目录引用：0 新增（存量白名单 %d 处；/tmp、/var/tmp、tempfile.gettempdir）" % _tmp_ok,
+          not _tmp_bad, "; ".join(_tmp_bad[:8]))
+
     print("实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1
 
