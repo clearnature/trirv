@@ -3038,8 +3038,10 @@ static Node* parse_primary(void){
             if(at("{")){
                 TOK_DROP();   /* 复合字面量：不回退，保存槽作废 */
                 const char*svty=SYM.INIT_TY; SYM.INIT_TY=sv;         /* 复合字面量：列表按 sv 脱糖 */
+                Type*svadt=SYM.INIT_TY_ADT; SYM.INIT_TY_ADT=ctgt;   /* DEF-CL-CTX-01：语义上下文同步成目标类型——
+                                                                       设计器脱糖与数组判定只认 Type*（此前是外层遗留值） */
                 Node*init=parse_initval();
-                SYM.INIT_TY=svty;
+                SYM.INIT_TY=svty; SYM.INIT_TY_ADT=svadt;
                 Node*n=nnew(N_COMPOUND); n->s=sv;
                 if(ctgt){ n->cx=ext_alloc(sizeof(NodeCallExt)); n->cx->fty=ctgt; n->cx->sret_off=-1; }   /* 借调用负载的 fty 槽存目标语义类型 */
                 n->e=unwrap_char_str(init,type_is_char_array(expr_type_adt(n)));   /* (char[]){"abc"} */
