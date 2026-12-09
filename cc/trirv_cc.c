@@ -1866,7 +1866,7 @@ typedef struct { Node *fn; int idx; int ndims; int elem;
 #define SK_ENUMC   5   /* 枚举常量（原 LEX.ENUMC；迁入起获得块作用域） */
 typedef struct SymEnt {
     const char *name; int kind; int depth;
-    const char *ty; Type *adt; Type *ladt;      /* VAR / TYPEDEF 负载 */
+    Type *adt; Type *ladt;                      /* VAR / TYPEDEF 负载（M3-3b B3-c：类型串负载退役，别名与形参只存语义类型） */
     const char *uname; int ukind; int udef;     /* TAG 负载：类型串名 / 种类 / 已见定义体 */
     tri_wide val;                               /* CEXPR / ENUMC 负载 */
 } SymEnt;
@@ -2291,8 +2291,9 @@ static SymEnt *typedef_ent(const char*name){
     for(i=0;i<SYM.NSE;i++) if(SYM.SE[i].kind==SK_TYPEDEF&&SYM.SE[i].depth<0&&!strcmp(SYM.SE[i].name,name)) return &SYM.SE[i];
     return NULL;
 }
-static const char* typedef_find(const char*name){
-    SymEnt*e=typedef_ent(name); return e?e->ty:NULL;
+/* 是不是别名名（M3-3b B3-c：全部调用点都只做存在性判断，别名条目不再存类型串）。 */
+static int typedef_find(const char*name){
+    return typedef_ent(name)!=NULL;
 }
 /* 别名登记的函数类型（M2-3a B1）；查找顺序同 typedef_find（块作用域先于文件作用域）。 */
 static Type *typedef_find_adt(const char*name){
@@ -2385,7 +2386,7 @@ static SymEnt *sym_put(const char *name,int kind){
     }
     {   SymEnt*e=&SYM.SE[SYM.NSE++];
         e->name=name; e->kind=kind; e->depth=SYM.NSCOPE-1;
-        e->ty=NULL; e->adt=NULL; e->ladt=NULL; e->uname=NULL; e->ukind=0; e->udef=0; e->val=0;
+        e->adt=NULL; e->ladt=NULL; e->uname=NULL; e->ukind=0; e->udef=0; e->val=0;
         return e; }
 }
 /* 时间序反向扫描：最内层/最新登记先命中（与各原平表的反向扫描同序）。 */
@@ -2394,15 +2395,16 @@ static SymEnt *sym_find_top(const char *name,int kind){
     for(i=SYM.NSE-1;i>=0;i--) if(SYM.SE[i].kind==kind&&!strcmp(SYM.SE[i].name,name)) return &SYM.SE[i];
     return NULL;
 }
-static void ptype_push(const char *name, const char *ty, Type *adt){
+static void ptype_push(const char *name, Type *adt){
     SymEnt*e=sym_put(name,SK_VAR);
-    e->ty=ty; e->adt=adt;
+    e->adt=adt;
 }
 static Type *ptype_find_adt(const char *name){
     SymEnt*e=sym_find_top(name,SK_VAR); return e?e->adt:NULL;
 }
-static const char *ptype_find(const char *name){
-    SymEnt*e=sym_find_top(name,SK_VAR); return e?e->ty:NULL;
+/* 是不是解析期可见的形参名（两个调用点都只做存在性判断）。 */
+static int ptype_is_param(const char *name){
+    return sym_find_top(name,SK_VAR)!=NULL;
 }
 /* C23 constexpr 对象的值表（2026-12-05）：const_eval 的 N_VAR 分支查这里——
    `constexpr int K = 3; constexpr int L = K + 1; static_assert(L == 4);`
@@ -2471,11 +2473,11 @@ static int tag_ref(const char*name,int kind,int line){
     tag_check_kind(t,kind,line);
     return t;
 }
-static void ltypedef_add(const char*name,const char*real,Type *adt,Type *ladt){
-    /* B7-c：条目按构造借用声明处字符串（Token/AST 存活整编译）——旧版对 name/real 的
-     * strdup 是历史防御，借语义与 TYPEDEFS 侧（real 直接借用）一致，本批起两处都不再拷贝。 */
+static void ltypedef_add(const char*name,Type *adt,Type *ladt){
+    /* B7-c：条目按构造借用声明处名字（Token/AST 存活整编译）。M3-3b B3-c：别名条目不再存
+     * 类型串（real 形参退役），只存语义类型。 */
     SymEnt*e=sym_put(name,SK_TYPEDEF);
-    e->ty=real; e->adt=adt; e->ladt=ladt;
+    e->adt=adt; e->ladt=ladt;
 }
 /* enum 定义体 { A [= 整型常量表达式], B, … }：成员注册到 ENUMC 表。
  * 2026-12-05 起枚举值可写常量表达式（`A = 1 << 4`、`B = A + 1`、`S = sizeof(int)`）——
@@ -4125,15 +4127,30 @@ static void decl_fit(Node *n){
  * 函数指针。**整数常量照收**：`int *p = 500;` 是裸地址扩展（clang 报错），既有契约与用例依赖它，
  * 要收紧须同步改那些用例。数组的花括号初始化不在此查（逐元素路径在代码生成期）。 */
 static Global* global_find(const char*name);   /* 定义在后；这里查全局变量的类型 */
-static void ptr_init_check(const char*ty,Node*init,int line){
+/* 类型图里任一层是指针（= 原先「类型串里出现 '*'」）：本层、数组的元素、函数的返回类型与形参。 */
+static int ty_has_ptr(Type *t){
+    int i;
+    if(!t) return 0;
+    if(type_kind(t)==TY_PTR) return 1;
+    if(type_kind(t)==TY_ARRAY) return ty_has_ptr(type_base(t));
+    if(type_kind(t)==TY_FUNC){
+        if(ty_has_ptr(type_ret(t))) return 1;
+        for(i=0;i<type_nparams(t);i++) if(ty_has_ptr(type_param(t,i))) return 1;
+    }
+    return 0;
+}
+static void ptr_init_check(Type *dt,Node*init,int line){
     Type*t; tri_wide v=0; int k, certain;
-    if(!init||!strchr(ty,'*')||init->k==N_INITLIST||init->k==N_STR) return;
-    certain=init->k==N_COMPOUND||init->k==N_CAST||(init->k==N_VAR&&(ptype_find(init->s)||global_find(init->s)));
+    if(!init||!ty_has_ptr(dt)||init->k==N_INITLIST||init->k==N_STR) return;
+    certain=init->k==N_COMPOUND||init->k==N_CAST||(init->k==N_VAR&&(ptype_is_param(init->s)||global_find(init->s)));
     t=expr_type_adt(init); k=t?type_kind(t):TY_ERROR;
     if(!certain||!((k>=TY_BOOL&&k<=TY_ULLONG)||k==TY_ENUM||k==TY_BITINT)) return;
     if(const_eval(init,&v)) return;          /* 整数常量（含空指针常量 0）：照收 */
-    cx_errorf("L%d: error: incompatible integer to pointer conversion initializing '%s' with an expression of type '%s'\n",
-        line,ty,type_to_string(t)); /* TRV-TY-EXEMPT: intptr-diag int→ptr 转换诊断打印 C4 */
+    {   char *dtn=ty_print(dt);              /* 诊断文本走打印唯一出口（与原先直接打印类型串逐次相同，探针 6） */
+        const char *dname=dtn?dtn:"?";
+        cx_errorf("L%d: error: incompatible integer to pointer conversion initializing '%s' with an expression of type '%s'\n",
+            line,dname,type_to_string(t)); /* TRV-TY-EXEMPT: intptr-diag int→ptr 转换诊断打印 C4 */
+        free(dtn); }
 }
 static Node* parse_decl(void){
     /* 声明: type name[=init], name[=init], ... ; */
@@ -4158,7 +4175,7 @@ static Node* parse_decl(void){
             if(!strcmp(ltb_first?real:ltbase,"auto")){
                 cx_errorf("L%d: error: 'auto' cannot be used in a typedef\n",cur()->line);
             }
-            ltypedef_add(ltdi.name,ltdi.lty,ltdi.fty?ltdi.fty:ltdi.type,ltdi.ltype);
+            ltypedef_add(ltdi.name,ltdi.fty?ltdi.fty:ltdi.type,ltdi.ltype);
             if(!accept(",")){
                 if(!SYM.DECL_KEEP_SEMI) expect(";");
                 return nnew(N_BLOCK);
@@ -4292,7 +4309,7 @@ static Node* parse_decl(void){
         if(init) init=unwrap_char_str(init,dadt?type_is_char_array(dadt)      /* char s[] = {"abc"} */
                      :spec_is_char_array(n->dx->ndecls==0?ty_adt:base_adt0,
                                          n->dx->ndecls==0?ty_nstars:nst,ndim));
-        ptr_init_check(dty,init,cur()->line);
+        ptr_init_check(dadt,init,cur()->line);
         if(dis_auto){
             /* C23 10.37：auto 的类型 = 初始化式的类型（去掉顶层限定；数组/函数类型不可）。
              * 每个声明符各自推导：`auto a = 1, b = &a;`。 */
@@ -4371,7 +4388,7 @@ static Node* parse_decl(void){
             if(is_volatile&&cadt) cadt=type_apply_volatile(cadt);
             n->dx->dtypes_adt[n->dx->ndecls]=cadt;
         }
-        ptype_push(n->dx->dnames[n->dx->ndecls], n->dx->dtypes[n->dx->ndecls],
+        ptype_push(n->dx->dnames[n->dx->ndecls],
                    n->dx->dtypes_adt?n->dx->dtypes_adt[n->dx->ndecls]:NULL);   /* 解析期可见（语义类型随名） */
         if(dalign){
             /* C11 _Alignas 局部对象：降对齐即报；局部 static 提升为全局后按对齐落址；
@@ -5615,7 +5632,7 @@ static Global* global_find(const char*name){
  * 局部/形参的同名对象优先（遮蔽函数）；其次是本文件的定义/原型，那是函数；再是全局对象
  * （函数指针全局）；都不是 = 没声明过的外部函数，按未知签名放行。 */
 static int fsem_via_fnptr(const char *name){
-    if(ptype_find(name)) return 1;
+    if(ptype_is_param(name)) return 1;
     if(fn_ret_type_now(name)) return 0;
     return global_find(name)!=NULL;
 }
@@ -6372,11 +6389,11 @@ static void parse_program(void){
                 if(!accept(",")){
                     expect(";");
                     { SymEnt*e=sym_put(tddi.name,SK_TYPEDEF);   /* B7-d：文件级别名（stamp −1，永不截断） */
-                      e->ty=tddi.lty; e->adt=tddi.fty?tddi.fty:tddi.type; e->ladt=tddi.ltype; }
+                      e->adt=tddi.fty?tddi.fty:tddi.type; e->ladt=tddi.ltype; }
                     break;
                 }
                 { SymEnt*e=sym_put(tddi.name,SK_TYPEDEF);
-                  e->ty=tddi.lty; e->adt=tddi.fty?tddi.fty:tddi.type; e->ladt=tddi.ltype; }
+                  e->adt=tddi.fty?tddi.fty:tddi.type; e->ladt=tddi.ltype; }
                 tdfirst=0;
             }
             if(getenv("TRV_TOP")) fprintf(stderr,"[alias] real='%s' nm='%s'\n",tdreal,cur()->s);
@@ -6505,7 +6522,7 @@ static void parse_program(void){
                 if(accept("=")){ SYM.INIT_TY_ADT=gadt_cur; init=parse_initval(); SYM.INIT_TY_ADT=NULL; }   /* C2-e2：gadt_cur = 维度折叠后的语义类型 */
                 if(init) init=unwrap_char_str(init,gadt_cur?type_is_char_array(gadt_cur)   /* static char g[] = {"abc"} */
                      :spec_is_char_array(decl->dx->ndecls==0?ret_spec_adt:gbase_adt,gstars,gnd));
-                ptr_init_check(gty,init,decl_ln);
+                ptr_init_check(gadt_cur,init,decl_ln);
                 decl->dx->dnames[decl->dx->ndecls]=gn;
                 decl->dx->dtypes[decl->dx->ndecls]=gty;
                 decl->dx->dinit [decl->dx->ndecls]=init;
@@ -6775,7 +6792,7 @@ static void parse_program(void){
                 cx_errorf("link error: duplicate function '%s'\n",name);
             }
             { sym_open();                       /* B7：函数形参作用域——形参进统一表，体解析完截断 */
-              for(int pi=0;pi<f->fx->nparams;pi++) if(f->fx->params[pi]) ptype_push(f->fx->params[pi],f->fx->ptypes[pi],f->fx->ptypes_adt?f->fx->ptypes_adt[pi]:NULL);
+              for(int pi=0;pi<f->fx->nparams;pi++) if(f->fx->params[pi]) ptype_push(f->fx->params[pi],f->fx->ptypes_adt?f->fx->ptypes_adt[pi]:NULL);
               SYM.CUR_FN_RET=ret; SYM.CUR_FN_RET_ADT=ret_adt; SYM.CUR_FN_NAME=name;
               /* M3-04-3a-2：函数体（语句/声明/表达式）的 Node 负载建在本函数专属 Arena。
                  f 与 f->fx 已在上面的 nnew(N_FUNC) 创建——那时 CUR_EXT 为空，故 fx 本体

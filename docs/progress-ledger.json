@@ -1154,6 +1154,36 @@
       "remaining": "ty_helper 余 8 处全在尺寸解码链内：is_ptr（pointee 内）、is_array ×2（ty_bytes_w 内；全局初值语义类型缺席的回退）、array_elem、ty_bytes_w ×2、struct_find ×2（桥回调 struct_type_cb；ty_bytes_w 空结构兜底）。ty_decl 余 18 = 解码链 13 处定义与前置 + SymEnt.ty 字段 + ptype_push / ptr_init_check 签名",
       "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）",
       "heap_bisect": "堆 36.2%→36.8%（+279,567）不是数据结构增长：变体二分（每个变体单独跑官方堆探针）——只改数组首维 18,203,328=36.2%；只改成员尺寸 18,239,058=36.3%；两处都改（本批）18,479,187=36.8%（复测相同，数字确定）；本批 + 保留 array_count 定义但无人调用 18,241,704=36.3%。被编译的程序（编译器自身源码）少一个 13 行函数就触发约 24 万 tryte 的分配序列台阶。解析点只涨 38,583（与 +17 行源码相符），增量全在解析完成→编译完成一段。不做人工填充去凑数字；台阶来源（疑似某张表扩容 / 分配器块尺寸）留作降堆线索"
+    },
+    {
+      "batch": "T-M3-04b（M3-3b）B3-c——符号表类型串负载退役 + 指针初始化检查改按语义类型：SymEnt.ty 退役（别名条目与形参条目只存语义类型；typedef_find / ptype_find 的全部调用点都只做存在性判断 → 返回 int、ptype_find → ptype_is_param；ltypedef_add / ptype_push 去掉类型串形参）；ptr_init_check(const char*ty, …) → (Type *dt, …)，指针谓词 = 类型图里任一层是指针（ty_has_ptr），诊断文本经 ty_print。ty_decl 18→15、ty_strchr 30→29",
+      "commit": "本笔",
+      "src_sha256_16": "89a32112d7f01993",
+      "lines": 12708,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 29
+      },
+      "heap_peak_tryte": 18487017,
+      "heap_note": "官方自举堆门禁：峰值 18487017 = 36.8%（c578b6a 18,479,187 = 36.8%，同一台阶 +7,596）；源码 12,691→12708 行",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "目标文件 44/44 相同（基线=c578b6a 6395591e；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 实跑 0",
+      "lock": "PASS 197/0（五棘轮 15/0/8/0/29；ty_strchr 21 行锚；TY_STRCHR_TOTAL=47 / TY_STRCHR_ROOT_N=21；intptr-diag 豁免行的锚换成现行文本 line,dname,type_to_string(t));——站点未变，只是那一行的写法变了；锁的掩码在去掉字符串字面量之后的代码上按锚匹配，锚里不能带字面量（初版把 dtn?dtn:\"?\" 写进锚，bridge 误计 1））",
+      "probe": "探针 6（apply_p6.py）：ptr_init_check 的指针谓词 strchr(ty,'*') vs ty_has_ptr(Type*) 584 次评估 0 次不一致；诊断文本 6 次评估 0 次不一致。覆盖指针数组、指向数组的指针、函数指针数组、函数指针 / 函数类型 / 指针 / 数组别名。SymEnt.ty 的 7 处访问逐个清点：B3-a 退役 agg_of 之后 typedef_find 的 9 个调用点全是存在性判断",
+      "wide_identity": "宽口径恒等（cmp_all.py）：330 个输入（接受 306 / 拒绝 24；含 14 个指针初始化边界用例，3 个是新拒绝项）退出码 + 诊断 + 产物 330/330 相同",
+      "regression": "15 套全绿；类型变体矩阵 57/57；初始化/sret 白盒、键空间白盒全绿",
+      "floor_proposal": {
+        "说明": "B3-a/b/c 之后 ty_decl 15 / ty_helper 8 全部落在「尺寸解码链」里。按 ADR-51 C1 列四要素，待用户批准后登记",
+        "站点": "struct_find、struct_type_cb、is_ptr、is_array、array_elem、pointee、ty_bytes、ty_bytes_w 八个函数的定义与前置声明（ty_decl 15）；链内调用 8 处：is_ptr（pointee 内）、is_array ×2（ty_bytes_w 内；全局初值语义类型缺席的回退）、array_elem、ty_bytes_w ×2、struct_find ×2（桥回调 struct_type_cb；ty_bytes_w 空结构兜底）",
+        "理由": "这条链是五个已批豁免站点的实现体，它们的输入本身就是类型串：尺寸解码入口 ty_bytes_w（type_from_string）、TRVO 导入（线格式冻结）、VMT 参数块尺寸、指针步长哨兵（导入的 extern 无语义类型）、调试期跨源对账（NDEBUG 编译掉）。解析期已经没有非豁免调用点",
+        "期望新地板": "ty_decl 15、ty_helper 8（登记后非豁免残量为 0）；ty_strchr 29 待 B4 逐点裁决",
+        "ADR 条款": "ADR-51 C1（不可消解项四要素批准后登记）+ C4（文档与锁口径对齐）",
+        "如实登记": "解析期仍有 3 处经 struct_type_cb 按类型串查布局表（agg_spec_type ×2、complex_type ×1）——走的是 B1 的整数键查找，不计入棘轮。可选后续 B3-d：给 StructDef 记标签下标，解析期改按标签查，不再绕串"
+      },
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）"
     }
   ]
 }
