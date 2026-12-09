@@ -1019,6 +1019,27 @@
       "defects": "白盒发现 5 个既有缺陷（基线同样，本批不改行为）：DEF-TOPDECL-01（文件作用域 struct/union 定义 + 声明符被拒）、DEF-INIT-ANON-01（匿名联合里的匿名结构少填一项）、DEF-INIT-ANON-02（注入成员上的设计器错位）、DEF-INIT-STR-01（结构体数组里的成员字符串存成地址）、DEF-INIT-STR-02（unsigned char 数组字符串初始化）；见 tmp/routeb/m23b/defects.md 十一～十五；各修一批带回归",
       "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）",
       "targeted": "8 套定向套件全绿：trirv_cc_static_init 53/0、trirv_struct_e2e 全通过、trirv_cc_fnptr_agg_ret 94/0、trirv_cc_c_constructs 3/0、trirv_cc_declarator 208/0、trirv_cc_type_unit 16/0（479 项）、trirv_cc_type_ast PASS、trirv_cpp_vcall_agg_ret 14/0；B1 键空间白盒 7 正例 + 1 负例亦全绿"
+    },
+    {
+      "batch": "DEF-TOPDECL-01 修复——文件作用域「类型定义 + 声明符」被拒：parse_program 顶层 enum 与 struct/union 两个特判分支把关键字开头的定义当纯类型声明吃掉后 continue，定义后带声明符（struct S { int a; } s; / enum E { A } e; / enum E e;）报 expect ';'。删两个特判统一走通用声明路径；struct_def 包装与 struct_def_semi 的 semi 形参随之退役。新增回归套件 tests/trirv_cc_topdecl.py（16 项，已注册）",
+      "commit": "本笔",
+      "src_sha256_16": "38d98c8ac73ad7f4",
+      "lines": 12701,
+      "ratchet": {
+        "ty_decl": 32,
+        "bridge": 0,
+        "ty_helper": 22,
+        "ty_strcmp": 0,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 18233991,
+      "heap_note": "官方自举堆门禁：峰值 18233991 = 36.3%（B2-a 18,274,149 = 36.4%）；源码 12,725→12701 行",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "目标文件 44/44 相同（基线=B2-a 9d9cb46 bf1a275a；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0",
+      "lock": "PASS 197/0（五棘轮 32/0/22/0/32 不变）",
+      "regression": "新套件修复前 6 PASS / 10 FAIL（红自证：红的正是带声明符的 10 种写法），修复后 16 PASS / 0 FAIL；另 9 套定向全绿：declarator 208/0、scope 14/0、c_constructs 3/0、static_init 53/0、struct_e2e、multi_error 38/0、fnptr_agg_ret 94/0、ctype 12/0、undeclared 12/0",
+      "origin": "M3-3b B2-a 白盒发现；回溯构建 6115c66 起各版均如此，全量门禁与语料从未覆盖",
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送"
     }
   ]
 }

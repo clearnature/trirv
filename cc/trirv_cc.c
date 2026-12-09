@@ -2303,7 +2303,7 @@ static Type *typedef_find_adt(const char*name){
 static Type *typedef_find_ladt(const char*name){
     SymEnt*e=typedef_ent(name); return e?e->ladt:NULL;
 }
-static void struct_def_semi(const char*name,int semi);   /* 匿名 struct（typedef 用，semi=0） */
+static void struct_def_semi(const char*name);
 static void skip_attr(void){
     /* C23 标准属性 [[…]]（2026-12-05）：语法上接受并跳过——这些属性只影响诊断/优化提示
        （maybe_unused / nodiscard / deprecated / fallthrough / noreturn / likely / unlikely /
@@ -2823,7 +2823,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
             /* 匿名 struct 定义（typedef struct {...} NAME; 用）：
             生成内部名并解析成员体 */
             char anm[32]; snprintf(anm,sizeof(anm),"__anon%d",LEX.ANON_SEQ++);
-            { int sv=SYM.LAST_TYPE_VOLATILE; SYM.DEF_IS_UNION=isu; struct_def_semi(anm,0); SYM.DEF_IS_UNION=0; SYM.LAST_TYPE_VOLATILE=sv; }
+            { int sv=SYM.LAST_TYPE_VOLATILE; SYM.DEF_IS_UNION=isu; struct_def_semi(anm); SYM.DEF_IS_UNION=0; SYM.LAST_TYPE_VOLATILE=sv; }
             snprintf(aname,sizeof(aname),"%s %s",isu?"union":"struct",anm);
             SYM.LAST_TYPE_TAGGED=1;           /* 成员解析会复位标志：定义体之后再置位 */
         } else {
@@ -2834,7 +2834,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
             int ti=-1;
             skip_attr();                 /* struct T __attribute__((…)) {…} */
             if(nm&&*nm&&!at("{")) ti=at(";")?tag_declare(nm,isu?1:0,sln,0):tag_ref(nm,isu?1:0,sln);
-            if(at("{")){ int sv=SYM.LAST_TYPE_VOLATILE; SYM.DEF_IS_UNION=isu; struct_def_semi(nm,0); SYM.DEF_IS_UNION=0; SYM.LAST_TYPE_VOLATILE=sv; }   /* typedef struct T {…} T; */
+            if(at("{")){ int sv=SYM.LAST_TYPE_VOLATILE; SYM.DEF_IS_UNION=isu; struct_def_semi(nm); SYM.DEF_IS_UNION=0; SYM.LAST_TYPE_VOLATILE=sv; }   /* typedef struct T {…} T; */
             if(ti<0&&nm&&*nm) ti=tag_same_scope(nm);      /* 刚定义的标签：类型名用它在当前作用域的 uname */
             if(ti>=0) snprintf(aname,sizeof(aname),"%s %s",isu?"union":"struct",tag_uname(ti));
             else snprintf(aname,sizeof(aname),"%s %s",isu?"union":"struct",nm?nm:"?");
@@ -5267,9 +5267,7 @@ static int is_array(const char*ty){
 }
 static void pointee(const char*ty,char*buf,size_t cap);   /* forward：所指类型写进调用方的缓冲 */
 
-static void struct_def_semi(const char*name,int semi);
-static void struct_def(const char*name){ struct_def_semi(name,1); }
-static void struct_def_semi(const char*name,int semi){
+static void struct_def_semi(const char*name){
     int isu=SYM.DEF_IS_UNION;                 /* union 布局：成员一律偏移 0，尺寸=最大成员 */
     int tg=-1;
     StructDef sd={0};
@@ -5460,7 +5458,7 @@ member_reg:
         expect(";");
         if(m0==LEX.IPOS) break;
     }
-    expect("}"); skip_attr(); if(semi) expect(";");    /* } __attribute__((…)) ; */
+    expect("}"); skip_attr();                          /* } __attribute__((…)) */
 
     sd.size=((pos+maxaln-1)/maxaln)*maxaln;   /* 尺寸按 maxalign 圆整（含 __tint2
                                                  成员的结构体 4-圆整，其余 9-圆整） */
@@ -6394,33 +6392,11 @@ static void parse_program(void){
             if(getenv("TRV_TOP")) fprintf(stderr,"[alias] real='%s' nm='%s'\n",tdreal,cur()->s);
             continue;
         }
-        if(at("enum")){
-            /* 顶层 enum：enum [Name] { A = 常量表达式, B, … };  /  enum Name;（前向声明，
-             * 定义体见 enum_body）。 */
-            take();                              /* enum */
-            if(atk(TK_ID)){
-                int eln=cur()->line; const char*en=cur()->s; take();
-                tag_declare(en,2,eln,at("{")?1:0);
-            }
-            if(at("{")) enum_body();
-            expect(";");
-            continue;
-        }
-        if(at("struct")||at("union")){
-            /* 顶层 `struct` 有两种含义，看第三个 token 区分：
-             *   struct P { … }   定义（t1=P, t2="{"）
-             *   struct P f(…) …  返回 struct 的函数（t1=P, t2=f）—— 不能当定义吃掉
-             * `union` 同形（2026-12-05）。 */
-            int tlu=!strcmp(cur()->s,"union");
-            Token*t1=tok_at(LEX.IPOS+1), *t2=tok_at(LEX.IPOS+2);
-            if(t1->s&&t2->s&&!strcmp(t2->s,"{")){
-                take();                      /* struct | union */
-                Token*sn=take();             /* 名字（勿与 typedef 分支 char*nm 同名——
-                                                 扁平局部模型同槽复用会让 sn 仍是 char*） */
-                SYM.DEF_IS_UNION=tlu; struct_def(sn->s); SYM.DEF_IS_UNION=0;
-                continue;
-            }
-        }
+        /* DEF-TOPDECL-01（2026-12-09）：这里原有 enum 与 struct/union 两个特判分支，把关键字开头的
+         * 定义当纯类型声明吃掉后 continue，定义后带声明符的写法（`struct S { int a; } s;`、
+         * `enum E { A } e;`、`enum E e;`）于是报 "expect ';'"。带 static 等前缀的同一写法走下面的
+         * 通用声明路径一直正常，说明 parse_type 本就支持这些形态——特判删除，统一走通用路径；
+         * 纯类型声明由下面「at(";") && LAST_TYPE_TAGGED」一支收尾。 */
         Type *ret_adt=NULL;                    /* 说明符的语义类型（M2-3a B1） */
         Type *ret_ldt=NULL;                    /* 说明符的布局类型（M2-3b C1） */
         int ret_nstars=0;                      /* 类型名之后吸收的星号个数（首声明符的 '*' 已并入 ret） */

@@ -271,6 +271,7 @@ SUITES = [
     ("trirv_selfhost_heap.py",    "自举堆峰值测量（插桩自编译 ~150s）", True, None),
     ("trirv_cc_pp.py", "trirv_cc 预处理契约 89 项（宏 # 字符串化 / ## 粘接 16 项、注释先于宏处理删除 10 项、空实参与连带再扫描 3 项、宏调用跨行 15 项；M2-3a B5 预定义名 __LINE__ / __FILE__ / __func__ 与 sizeof 字符串字面量 17 项）",  False, None),
     ("trirv_cc_scope.py", "trirv_cc 块作用域契约 14 项", False, None),
+    ("trirv_cc_topdecl.py", "trirv_cc 文件作用域定义带声明符契约 16 项（DEF-TOPDECL-01 回归）", False, None),
     ("trirv_cc_type_unit.py", "Type ADT 单元三列同源——宿主严格 + ASan / trirv_cc / tri-tcc（479 项）", False, None),
     ("trirv_type_coverage.py", "trirv_type 覆盖率门禁——行 ≥90% / 分支 ≥80% 实测（M1 退出闸门）", False, None),
     ("trirv_cc_type_fuzz.py", "trirv_cc Type ADT 布局模糊 80 结构", False, None),
