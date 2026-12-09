@@ -1061,6 +1061,28 @@
       "regression": "新套件在三个版本上的结果：修复前基线 8bb701f 12 PASS / 1 FAIL（既有缺口：数组下标设计器）；B2-a 回归态 9d9cb46 9 PASS / 4 FAIL（多红 3 例：语句赋值、实参、连续两个字面量）；修复后 13 PASS / 0 FAIL。另 11 套定向全绿（static_init 53/0、declarator 208/0、c_constructs 3/0、fnptr_agg_ret 94/0、constexpr_layer 145/0、topdecl 16/0、scope 14/0、multi_error 38/0、struct_e2e、type_unit 16/0、vcall_agg_ret 14/0）",
       "lesson": "B2-a 的门禁（diffid 48 输入 + L3 + 8 套定向）全绿却带着这个回归——语料里没有「语句 / 实参位置 + 设计器」的复合字面量。撤一条串路之前，要先探针查清这条串路在替谁兜底（探针 2 只查了 agg_target 的调用点，没查 INIT_TY 的设点）。此后每批定向清单固定带上 trirv_cc_compound_lit / trirv_cc_topdecl 与初始化白盒",
       "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送"
+    },
+    {
+      "batch": "T-M3-04b（M3-3b）B2-b——初始化解析侧去串：init_sub_ty 返回子项语义类型（原返回类型串经 str_intern 驻留；intern_elem 退役）；init_desugar / agg_exhausted / parse_init_item / InitFr 去掉类型串形参；SYM.INIT_TY（正在解析的初始化列表的目标类型串）退役，只留 INIT_TY_ADT；诊断里的类型名改走 ty_print；数组设计器越界检查改读语义维度 type_array_len。ty_decl 32→26、ty_helper 22→20",
+      "commit": "本笔",
+      "src_sha256_16": "341949741500d12e",
+      "lines": 12688,
+      "ratchet": {
+        "ty_decl": 26,
+        "bridge": 0,
+        "ty_helper": 20,
+        "ty_strcmp": 0,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 18217143,
+      "heap_note": "官方自举堆门禁：峰值 18217143 = 36.2%（c344157 18,236,961 = 36.28%）；源码 12,703→12688 行",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "目标文件 44/44 相同（基线=c344157 35f8debd；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0；补丁先在 wt_m33b2 打到同一份源码上验证，主树产物 sha256 与之相同（341949741500d12e）",
+      "lock": "PASS 197/0（五棘轮 26/0/20/0/32；ty_strchr 25 条行锚零失配）",
+      "probe": "探针 4（撤串前的兜底现场清点）：在 parse_initval_r 入口记录「类型串上下文与语义上下文不同设」的现场，87 个被接受的输入（自编译输入 + 语料 + 复合字面量 13 例 + 多声明符 8 例 + 白盒）0 次——两者总是同设同清，等价性前提成立；另多声明符初值 8 个形态（局部/全局多声明符、指针/数组第二声明符、下标设计器、嵌套设计器）在 8bb701f / 9d9cb46 / c344157 / 本版四版上结果相同",
+      "regression": "复合字面量 13/0、文件作用域定义带声明符 16/0、static_init 53/0、declarator 208/0、constexpr_layer 145/0、c_constructs 3/0、multi_error 38/0、struct_e2e、fnptr_agg_ret 94/0、scope 14/0；初始化/sret 白盒 9 例全绿（产物与基线逐字节相同）；键空间白盒全绿",
+      "followup": "CG.FNRETS 自 B2-a 起只写不读（待 B3 清点后退役）；ty_strchr 32 处仍在（B4 逐点裁决）",
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）"
     }
   ]
 }
