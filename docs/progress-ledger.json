@@ -974,6 +974,28 @@
       "census": [
         "m3-closeout"
       ]
+    },
+    {
+      "batch": "T-M3-04b（M3-3b）B1——struct_find 布局表键 → 整数键：StructDef.ikey = 规范类型串（\"struct <uname>\"/\"union <uname>\"）在驻留池里的指针，定义时登记一次；查找 = str_pool_find 只查不插 → 逐条比指针。ty_strcmp 2→0",
+      "commit": "本笔",
+      "src_sha256_16": "f0fdfe82c31322f5",
+      "lines": 12758,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 0,
+        "ty_helper": 38,
+        "ty_strcmp": 0,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 18369684,
+      "heap_note": "官方自举堆门禁：峰值 18369684 = 36.5%（B1 前 18,353,331 = 36.5%）；每条聚合体多一个键指针 + 一条驻留键串（自编译 62 条聚合体）",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "目标文件 44/44 相同（基线=4e79abc b124190；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0",
+      "lock": "PASS 197/0（五棘轮 48/0/38/0/32；ty_strcmp 表值同批下调 2→0）",
+      "probe": "wt_m33b1@4e79abc 探针（apply_sfprobe.py / sf_probe.py）：44 个接受输入 32,522 次 struct_find 调用，旧串键≠新整数键 0 次；自编译输入 19,092 次、0 失配；查找若插池会多驻留 76 条临时串 → 取只查不插。agg_target 50 次串命中而 struct_of 落空（全在自编译）→ 语义回退必须保留到 B2/B3",
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）",
+      "targeted": "7 套定向套件全绿：trirv_cc_scope 14/0、trirv_struct_e2e 全通过、trirv_cc_multi_error 38/0、trirv_cc_static_init 53/0、trirv_cc_fnptr_agg_ret 94/0、trirv_cc_c_constructs 3/0、trirv_cc_declarator 208/0",
+      "whitebox": "键空间白盒（tmp/routeb/m23b/b1_keys.py，期望值=宿主 gcc 退出码）：typedef 别名、匿名 struct/union 成员（站点 6 命中 2 次）、空结构 size=0、块作用域同名标签遮蔽、两函数各自的同名局部标签、别名返回类型经调用、空结构全局对象与数组，7 例 VM 结果 = 宿主，基线与 B1 的 .trvo/.trv 逐字节相同；负例 struct/union 同名标签：两者都拒绝且诊断文本相同。探针compiler 同输入失配 0。站点 2（typedef 回退）与站点 7（ty_bytes_w 兜底）在全部输入里调用数为 0：等价性由判据保证（ty == 前缀(种类)+uname ⇔ ty == 该条聚合体规范类型串）"
     }
   ]
 }

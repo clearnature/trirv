@@ -1488,6 +1488,18 @@ static char*str_intern(const char*s,int len){
       if(!d){ fprintf(stderr,"trirv_cc: out of memory（str_intern）\n"); exit(125); }
       LEX.STAB[i]=d; LEX.STABN++; return d; }
 }
+/* 驻留池只查不插：s 已在池里就返回池里那份，否则 NULL（不往池里添临时串）。
+ * 布局表整数键的查找用：调用方传来的类型串多半是标量/指针/数组，查不到即罢。 */
+static char*str_pool_find(const char*s,int len){
+    unsigned h, i;
+    if(!LEX.STAB||!s||len<0) return NULL;
+    h=str_hash(s,len); i=h%LEX.STABC;
+    while(LEX.STAB[i]){
+        if(!strncmp(LEX.STAB[i],s,(size_t)len)&&!LEX.STAB[i][len]) return LEX.STAB[i];
+        if(++i==LEX.STABC) i=0;
+    }
+    return NULL;
+}
 
 /* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
 /* 目标语言侧的临时浮点拦截——全部拦截点的唯一出口（grep 本标记即得全部调用点）：
@@ -1873,9 +1885,12 @@ typedef struct { char*name; char*ty; int off; Type *adt; int anon; } Member;
 /* aln：聚合体的对齐要求（= 成员最大槽对齐；_Alignas 可抬高，2026-12-05）；
  * is_union：union 布局（全体成员偏移 0，尺寸=最大成员按 aln 圆整）。 */
 typedef struct { char*name; int size; Member*m; int nm, cap; int aln; int is_union; int layout_fix;
-                  char **anon_ty; int *anon_off; int nanon; Type *adt; } StructDef;   /* adt（C2-a）：登记进
+                  char **anon_ty; int *anon_off; int nanon; Type *adt;
+                  const char*ikey; } StructDef;   /* adt（C2-a）：登记进
     Type ADT 的那份语义类型（struct_type_of 置位）——struct_of 按指针恒等反查布局；手工登记的
-    哨兵（__trv_complex）与导入不透明聚合体恒 NULL。 */
+    哨兵（__trv_complex）与导入不透明聚合体恒 NULL。
+    ikey（M3-3b B1）：布局表的整数键——规范类型串（"struct <uname>" / "union <uname>"）在
+    驻留池里的那份指针，登记时置位；struct_find 只比指针，不解析、不比较类型串。 */
 /* ---- 指定初始化器（C99 6.7.9；2026-12-05）----
  * `.成员 = v` / `[下标] = v` 及链式 `.a.b[2] = v`。解析期**脱糖成位置列表**
  * （空洞补 0），四个消费方（局部声明 / 全局初值编码 / 复合字面量 / 数组尺寸推断）
@@ -4956,16 +4971,33 @@ static Node* parse_block(void){
     }while(0)
 
 
+/* 布局表整数键（M3-3b B1）：聚合体的规范类型串 "struct <uname>" / "union <uname>" 进驻留池，
+ * 返回池里那份的指针。标签名长度不设上限（按实际长度分配）；每条聚合体登记一次。 */
+static const char* struct_key(int is_union,const char*name){
+    size_t cap;
+    char*kb;
+    const char*k;
+    cap=strlen(name?name:"")+8;        /* 最长前缀 "union " 6 字 + 结尾 NUL */
+    kb=malloc(cap);
+    if(!kb){ fprintf(stderr,"trirv_cc: out of memory（布局表键）\n"); exit(125); }
+    snprintf(kb,cap,"%s%s",is_union?"union ":"struct ",name?name:"");
+    k=str_intern(kb,(int)strlen(kb));
+    free(kb);
+    return k;
+}
+/* 布局表查找——整数键（M3-3b B1）。键 = 规范类型串在驻留池里的指针（StructDef.ikey）：
+ * 类型串 → 池内指针 → 逐条比指针；不解析类型串前缀，也不拿类型串做比较。struct X 与
+ * union X 是不同的类型（共用标签命名空间：见 tag_declare）——前缀是键的一部分，两份键不同。
+ * 查不到 = 这个串不是任何已定义聚合体的规范类型串（标量/指针/数组/别名名/未定义标签）。
+ * 手里只有类型串的调用点走这里；拿到 Type* 的走 struct_of（按指针恒等反查）。 */
 static StructDef* struct_find(const char*ty){
+    const char*k;
+    int i;
     if(!ty) return NULL;
-    {   /* struct X 与 union X 是不同的类型（但共用一个标签命名空间：见 tag_declare）：
-         * 按（标签, 种类）双键查表 */
-        int isu=!strncmp(ty,"union ",6);
-        if(!isu&&strncmp(ty,"struct ",7)) return NULL;
-        const char*nm=ty+(isu?6:7);
-        for(int i=0;i<SYM.NSTRUCT;i++)
-            if(!strcmp(SYM.STRUCTS[i].name,nm)&&!!SYM.STRUCTS[i].is_union==isu) return &SYM.STRUCTS[i];
-    }
+    k=str_pool_find(ty,(int)strlen(ty));
+    if(!k) return NULL;
+    for(i=0;i<SYM.NSTRUCT;i++)
+        if(SYM.STRUCTS[i].ikey==k) return &SYM.STRUCTS[i];
     return NULL;
 }
 /* Type* → 布局表（C2-a）：按 StructDef.adt 指针恒等反查（线性扫表，自编译 31 条，非热点）。
@@ -5018,6 +5050,7 @@ static void complex_struct_init(void){
         if(!strcmp(SYM.STRUCTS[ci].name,"__trv_complex")) return; }
     StructDef sd={0};
     sd.name=strdup("__trv_complex");
+    sd.ikey=struct_key(0,"__trv_complex");   /* M3-3b B1：哨兵同样挂整数键（struct_type_cb("struct __trv_complex") 按键查） */
     sd.m=malloc(sizeof(Member)*2);
     sd.m[0].name=strdup("re"); sd.m[0].ty=strdup("double"); sd.m[0].off=0;
     sd.m[1].name=strdup("im"); sd.m[1].ty=strdup("double"); sd.m[1].off=9;
@@ -5467,6 +5500,7 @@ member_reg:
     sd.size=((pos+maxaln-1)/maxaln)*maxaln;   /* 尺寸按 maxalign 圆整（含 __tint2
                                                  成员的结构体 4-圆整，其余 9-圆整） */
     sd.aln=maxaln;                             /* 聚合体对齐要求（_Alignas 成员可抬高） */
+    sd.ikey=struct_key(sd.is_union,sd.name);   /* M3-3b B1：布局表整数键（匿名 __anonN 同样登记，与旧串键同判） */
     if(getenv("TRV_MEMB")) fprintf(stderr,"[sdef] %s size=%d nm=%d pos=%d\n",sd.name,sd.size,sd.nm,pos);
     GROW(SYM.STRUCTS,SYM.CAPSTRUCT,SYM.NSTRUCT,StructDef);
     SYM.STRUCTS[SYM.NSTRUCT++]=sd;
