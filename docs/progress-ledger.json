@@ -822,7 +822,7 @@
       "heap_note": "官方自举堆门禁：峰值 21,318,012 = 42.4%；3a-1a 19,051,623，Δ +2,266,389。精确分段分配去掉旧扁平数组翻倍收缩留下的 ~5M headroom，AST 增长推进 brk；release 段回收后重建 headroom，验收要求 ≤19,051,623。含段表元数据 nseg=38 seg_size=4096（显式 4096 + / %，DEF-SEG-01 修复）",
       "l3": "PASS（stage2≡stage1，25/0×2）",
       "diffid": "44/44（基线=3a-1a 800fe5c；.trvo + .trv 两层；ASan/UBSan 0）",
-      "full_gate": "全量待跑"
+      "full_gate": "全量 187/187 PASS（721.3s）；锁 197/0；diffid 44/44；L3 25/0×2；堆 21,318,012 = 42.4%（release 目标 ≤19,051,623）"
     }
   ]
 }
