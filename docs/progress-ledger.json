@@ -805,6 +805,24 @@
       "l3": "PASS（stage2≡stage1，25/0×2）",
       "diffid": "44/44（基线=上一批 a27d1ae / cc_m304_b2_a27d1ae；.trvo + .trv 两层，ASan/UBSan 0，自编译与 guest 现存一致）",
       "full_gate": "fast 168/168 PASS（369.0s）；全量 187/187 PASS（656.5s，推送钩子冷缓存；strict oracle 477.2s）；锁 188/0（本批时点；随后探针治理批 L8 双向+守卫 → 191，编译器源码未变）；diffid 44/44；L3 25/0×2；堆 19,051,623 = 37.9%（<60% 红线）"
+    },
+    {
+      "batch": "T-M3-04-3a-1b-1-refactor——token 分段访问器 + 回溯保存栈（不实现释放）：LEX.TOKS 统一 tok_at 访问器、4096 token/段、4 个真回溯点 TOK_SAVE/RESTORE、2 个前向跳保留、TRV_TOK_SELFTEST 段边界自检；段大小显式 4096 + / %（DEF-SEG-01：1<<12 在三值目标是 3^12）",
+      "commit": "本笔",
+      "src_sha256_16": "f7c7a5af551efe1c",
+      "lines": 12512,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 0,
+        "ty_helper": 38,
+        "ty_strcmp": 2,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 21318012,
+      "heap_note": "官方自举堆门禁：峰值 21,318,012 = 42.4%；3a-1a 19,051,623，Δ +2,266,389。精确分段分配去掉旧扁平数组翻倍收缩留下的 ~5M headroom，AST 增长推进 brk；release 段回收后重建 headroom，验收要求 ≤19,051,623。含段表元数据 nseg=38 seg_size=4096（显式 4096 + / %，DEF-SEG-01 修复）",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "44/44（基线=3a-1a 800fe5c；.trvo + .trv 两层；ASan/UBSan 0）",
+      "full_gate": "全量待跑"
     }
   ]
 }
