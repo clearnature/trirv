@@ -996,6 +996,29 @@
       "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）",
       "targeted": "7 套定向套件全绿：trirv_cc_scope 14/0、trirv_struct_e2e 全通过、trirv_cc_multi_error 38/0、trirv_cc_static_init 53/0、trirv_cc_fnptr_agg_ret 94/0、trirv_cc_c_constructs 3/0、trirv_cc_declarator 208/0",
       "whitebox": "键空间白盒（tmp/routeb/m23b/b1_keys.py，期望值=宿主 gcc 退出码）：typedef 别名、匿名 struct/union 成员（站点 6 命中 2 次）、空结构 size=0、块作用域同名标签遮蔽、两函数各自的同名局部标签、别名返回类型经调用、空结构全局对象与数组，7 例 VM 结果 = 宿主，基线与 B1 的 .trvo/.trv 逐字节相同；负例 struct/union 同名标签：两者都拒绝且诊断文本相同。探针compiler 同输入失配 0。站点 2（typedef 回退）与站点 7（ty_bytes_w 兜底）在全部输入里调用数为 0：等价性由判据保证（ty == 前缀(种类)+uname ⇔ ty == 该条聚合体规范类型串）"
+    },
+    {
+      "batch": "T-M3-04b（M3-3b）B2-a——语义补缺 + 聚合体目标判定全走语义键 + init 展开/静态编码/生成去串：StructDef.anon_adt（匿名成员组的 Type*）、call_ret_adt（直接调用的语义返回类型）；agg_target 12 处 → struct_of，agg_target 退役；InitStep.ty 与 istep_add / agg_cap / agg_leaf / init_list_expand / init_encode / global_init_data / gen_init_at / gen_init_list_node / init_member_index 的类型串形参退役；call_ret_lty、fn_ret_type、SymState.FNRET_ADT 登记表、slot_ty / anon_ty 退役；删 4 个重复前置。ty_decl 48→32、ty_helper 38→22；豁免 st-init 退役（TY_EXEMPT 12→11 行）",
+      "commit": "本笔",
+      "src_sha256_16": "bf1a275afb156643",
+      "lines": 12725,
+      "ratchet": {
+        "ty_decl": 32,
+        "bridge": 0,
+        "ty_helper": 22,
+        "ty_strcmp": 0,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 18274149,
+      "heap_note": "官方自举堆门禁：峰值 18274149 = 36.4%（B2-a 前 18,369,684 = 36.5%）；源码 12,758→12725 行",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "目标文件 44/44 相同（基线=8bb701f f0fdfe82；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0；在探测树 wt_m33b2 用同一份源码（指纹 bf1a275afb156643，与主树逐字节相同）跑",
+      "lock": "PASS 197/0（五棘轮 32/0/22/0/32；TY_HELPER_NAMES 去掉 agg_target；TY_EXEMPT 退役 st-init，12→11 行）",
+      "probe": "探针 2（wt_m33b2，agg_target 串/语义双路现场）：51 输入只有两类差异、无「两条不同」——G1 匿名成员组 10 次（rtadt 是被注入的首成员 int，串指匿名聚合体）、G2 直接调用返回聚合体 52 次（rtadt=NULL：struct ArenaMark 14、匿名聚合体 11）。B2-a 各补一个语义源后两路归一",
+      "whitebox": "初始化/sret 白盒 9 例（tmp/routeb/m23b/b2_whitebox.py）：基线与新产物逐字节相同、VM 结果相同；6 例 = 宿主；3 例与宿主不一致但基线同样不一致（既有缺陷）",
+      "defects": "白盒发现 5 个既有缺陷（基线同样，本批不改行为）：DEF-TOPDECL-01（文件作用域 struct/union 定义 + 声明符被拒）、DEF-INIT-ANON-01（匿名联合里的匿名结构少填一项）、DEF-INIT-ANON-02（注入成员上的设计器错位）、DEF-INIT-STR-01（结构体数组里的成员字符串存成地址）、DEF-INIT-STR-02（unsigned char 数组字符串初始化）；见 tmp/routeb/m23b/defects.md 十一～十五；各修一批带回归",
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）",
+      "targeted": "8 套定向套件全绿：trirv_cc_static_init 53/0、trirv_struct_e2e 全通过、trirv_cc_fnptr_agg_ret 94/0、trirv_cc_c_constructs 3/0、trirv_cc_declarator 208/0、trirv_cc_type_unit 16/0（479 项）、trirv_cc_type_ast PASS、trirv_cpp_vcall_agg_ret 14/0；B1 键空间白盒 7 正例 + 1 负例亦全绿"
     }
   ]
 }

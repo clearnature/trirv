@@ -1885,12 +1885,14 @@ typedef struct { char*name; char*ty; int off; Type *adt; int anon; } Member;
 /* aln：聚合体的对齐要求（= 成员最大槽对齐；_Alignas 可抬高，2026-12-05）；
  * is_union：union 布局（全体成员偏移 0，尺寸=最大成员按 aln 圆整）。 */
 typedef struct { char*name; int size; Member*m; int nm, cap; int aln; int is_union; int layout_fix;
-                  char **anon_ty; int *anon_off; int nanon; Type *adt;
-                  const char*ikey; } StructDef;   /* adt（C2-a）：登记进
+                  int *anon_off; int nanon; Type *adt;
+                  Type **anon_adt; const char*ikey; } StructDef;   /* adt（C2-a）：登记进
     Type ADT 的那份语义类型（struct_type_of 置位）——struct_of 按指针恒等反查布局；手工登记的
     哨兵（__trv_complex）与导入不透明聚合体恒 NULL。
     ikey（M3-3b B1）：布局表的整数键——规范类型串（"struct <uname>" / "union <uname>"）在
-    驻留池里的那份指针，登记时置位；struct_find 只比指针，不解析、不比较类型串。 */
+    驻留池里的那份指针，登记时置位；struct_find 只比指针，不解析、不比较类型串。
+    anon_adt（M3-3b B2）：各匿名成员组的语义类型，与 anon_off 平行——初始化按槽展开时，匿名槽的
+    类型是匿名聚合体本身，不是被注入外层表的首成员（此前只有类型串知道这件事）。 */
 /* ---- 指定初始化器（C99 6.7.9；2026-12-05）----
  * `.成员 = v` / `[下标] = v` 及链式 `.a.b[2] = v`。解析期**脱糖成位置列表**
  * （空洞补 0），四个消费方（局部声明 / 全局初值编码 / 复合字面量 / 数组尺寸推断）
@@ -1945,11 +1947,10 @@ typedef struct { const char *gname; int off; int stridx; const char *gsym; long 
  * 规则：带花括号的子列表 / 字符串 / 聚合体值整体作用于「下一个」子对象（当前子对象若已被
  * 扁平续填了一部分，先就地收尾、余下叶子保持为 0）；标量项在聚合体子对象上续填下一个
  * 标量叶子，填满才前进到下一个子对象。 */
-typedef struct { const char*ty; Type*adt; int off; Node*item; } InitStep;   /* adt（C2-e1）：叶子语义类型——init_encode/gen_init_at 的 kind/尺寸判定走它 */
+typedef struct { Type*adt; int off; Node*item; } InitStep;   /* adt（C2-e1）：叶子语义类型——init_encode/gen_init_at 的 kind/尺寸判定走它。
+ * M3-3b B2：类型串列退役——展开、静态编码、生成都只按 Type* 走 */
 /* ---- 模块状态 SYM（M2-2/S3）----
  * 原文件级 static 迁入，单层实例：成员名不变，引用写作 SYM.<成员>（不写 CX.xxx->）。 */
-/* 函数类型 → 返回类型布局串（见 SymState.FNRET_ADT） */
-typedef struct { Type *fn; char *ret_lty; } FnRetEnt;
 typedef struct SymState {
     Arena EXT_POOL;
     /* M3-04-3a-2：Node 负载的按函数归属（见 NodeFuncExt.ext_arena）。
@@ -1973,9 +1974,6 @@ typedef struct SymState {
     int DEF_IS_UNION;   /* struct_def_semi 的种类：1=union（由调用方置位后复位） */
     int LAST_TYPE_TAGGED;   /* parse_type 的说明符是带标签的 struct/union/enum（纯类型声明合法） */
     int PT_NO_ARRAY;   /* 调用 parse_type 前置 1：不吸收紧跟说明符的抽象数组维度 [N]（由调用方自己解析）*/
-    /* M2-3a B2：函数类型 → 返回类型的布局串。声明符文法每造出一个函数类型就登记一条（Type 经驻留是稳定
-       指针，按指针查）。调用点据此拿到被调的返回类型串，sret 判定与缓冲尺寸同直接调用走同一套。 */
-    FnRetEnt *FNRET_ADT; int NFNRET_ADT; int CAPFNRET_ADT;
     /* typeof(_Alignas 对象) 拒绝用：名字是否指向带 _Alignas 的全局/局部 static。
      * ALND 登记的是声明节点+下标（见 parse_decl），这里按声明符名字另存一份。 */
     char *ALGN;
@@ -2873,7 +2871,7 @@ static int is_cast_ambiguous(void){
 }
 
 static Node* parse_initval(void);       /* 复合字面量 (T){...} 引用 */
-static void gen_init_at(Type*adt,const char*ty,int off,Node*init,int*slot);
+static void gen_init_at(Type*adt,int off,Node*init,int*slot);
              /* 当前初始化列表的目标类型（指定初始化器脱糖用，定义见后） */
 /* 「char 的数组」只按语义类型判：对象类型本身，或「说明符 + 吸收的星号数 + 维度数」（旧声明符循环还没有
  * 语义类型时用）。识别的是 char s[] = {"abc"} 这种花括号可省的写法（M2-3a B3）。 */
@@ -3523,25 +3521,6 @@ static int decl_suffixes(DOpList *L){
     return 1;
 }
 
-/* 函数类型 → 返回类型的布局串（SymState.FNRET_ADT）。函数类型经驻留是稳定指针，同一签名只登记一次。 */
-static void fnret_lty_add(Type *fn, const char *lty){
-    int i;
-    for(i=0;i<SYM.NFNRET_ADT;i++) if(SYM.FNRET_ADT[i].fn==fn) return;
-    if(SYM.NFNRET_ADT>=SYM.CAPFNRET_ADT){       /* GROW 宏定义在后（parse_block 之后），这里手写扩容 */
-        int nc=SYM.CAPFNRET_ADT?SYM.CAPFNRET_ADT*2:16;
-        FnRetEnt *na=(FnRetEnt*)realloc(SYM.FNRET_ADT,(size_t)nc*sizeof(FnRetEnt));
-        if(!na){ fprintf(stderr,"trirv_cc: out of memory（函数类型表）\n"); exit(125); }
-        SYM.FNRET_ADT=na; SYM.CAPFNRET_ADT=nc;
-    }
-    SYM.FNRET_ADT[SYM.NFNRET_ADT].fn=fn;
-    SYM.FNRET_ADT[SYM.NFNRET_ADT].ret_lty=strdup(lty?lty:"int");
-    SYM.NFNRET_ADT++;
-}
-static const char *fnret_lty_of(Type *fn){
-    int i;
-    for(i=0;i<SYM.NFNRET_ADT;i++) if(SYM.FNRET_ADT[i].fn==fn) return SYM.FNRET_ADT[i].ret_lty;
-    return NULL;
-}
 static int decl_fold(DOpList *L, Type *base, Type *base_ladt, int ret_spelling, DclInfo *out){
     /* 从最后一个算子往前把类型叠到说明符上，语义类型与布局类型各叠一份，布局类型打印成布局类型串。
      * 折叠途中「当前类型是函数」的那一层没有对象布局：再被指针包住就是函数指针，到头都没被包住则声明
@@ -3577,7 +3556,6 @@ static int decl_fold(DOpList *L, Type *base, Type *base_ladt, int ret_spelling, 
             rlt=lt; isfunc=1;
             if(t) t=type_func(CX.types,t,op->params,op->nparams,op->variadic);
             free(op->params); op->params=NULL;
-            if(t){ char *rs=ty_print(rlt); fnret_lty_add(t,rs); free(rs); }   /* 函数类型 → 返回类型串：调用点取被调返回类型用 */
             /* 折叠从最外层往里走：后写的是最里层的函数后缀——声明的是函数时，那就是它自己的形参表 */
             out->fn_lp=op->lp; out->fn_lp_end=op->lp_end;
         }
@@ -3872,9 +3850,9 @@ static StructDef* agg_of(const char*ty){
 }
 static int is_auto_t(Type *t);    /* C3：TY_OPAQUE(auto) 语义判定（定义在合成槽区） */
 static int is_va_list_t(Type *t); /* 同上（va_list） */
-static StructDef* agg_target(Type *rtadt,const char *rtlty);
-static int init_member_index(Type*adt,const char*ty,const char*name){
-    StructDef*sd=agg_target(adt,ty);   /* C2-e2：语义优先/串回退 */
+static StructDef* struct_of(Type *t);            /* 前置：布局表按 Type* 恒等反查（定义在后段） */
+static int init_member_index(Type*adt,const char*name){
+    StructDef*sd=struct_of(adt);           /* M3-3b B2：语义键 */
     if(!sd) return -1;
     for(int i=0;i<sd->nm;i++) if(!strcmp(sd->m[i].name,name)) return i;
     return -1;
@@ -3884,7 +3862,6 @@ static const char*intern_elem(const char*ty){
     char*et=array_elem(ty); const char*r=str_intern(et,(int)strlen(et)); free(et); return r;
 }
 /* 初始化位置 pos（或成员 name）处的子项类型 */
-static StructDef* agg_target(Type *rtadt,const char *rtlty);
 static const char* init_sub_ty(Type*adt,const char*ty,int pos,const char*name,Type**subout){
     if(!ty) { if(subout) *subout=NULL; return NULL; }
     if(adt&&type_kind(adt)==TY_ARRAY){
@@ -3892,7 +3869,7 @@ static const char* init_sub_ty(Type*adt,const char*ty,int pos,const char*name,Ty
         return intern_elem(ty);              /* 借用语义：驻留，不交所有权（调用方不释放） */
     }
     if(name){
-        StructDef*sd=agg_target(adt,ty);     /* C2-f：语义优先/串回退（member_find 退役） */
+        StructDef*sd=struct_of(adt);         /* M3-3b B2：语义键 */
         if(sd) for(int i=0;i<sd->nm;i++) if(!strcmp(sd->m[i].name,name)){
             if(subout) *subout=sd->m[i].adt;
             return sd->m[i].ty;
@@ -3900,7 +3877,7 @@ static const char* init_sub_ty(Type*adt,const char*ty,int pos,const char*name,Ty
         if(subout) *subout=NULL;
         return NULL;
     }
-    { StructDef*sd=agg_target(adt,ty);       /* C2-e2：语义优先/串回退（同 agg_target 口径） */
+    { StructDef*sd=struct_of(adt);           /* M3-3b B2：语义键 */
       if(sd&&pos>=0&&pos<sd->nm){
           if(subout) *subout=sd->m[pos].adt;
           return sd->m[pos].ty; } }
@@ -3920,7 +3897,7 @@ static void init_desugar(Type*adt,const char*ty,Node*n){   /* C2-e2：adt 与 ty
         int pos=cursor;
         if(d){
             if(d->is_member){
-                pos=init_member_index(adt,ty,d->name);
+                pos=init_member_index(adt,d->name);
                 if(pos<0){
                     cx_errorf("L%d: error: unknown field '%s' in initializer of '%s'\n",
                             d->line,d->name?d->name:"?",ty?ty:"?"); return;
@@ -3932,7 +3909,7 @@ static void init_desugar(Type*adt,const char*ty,Node*n){   /* C2-e2：adt 与 ty
                 }
                 pos=d->index;
             }
-        } else if(!(adt&&type_kind(adt)==TY_ARRAY)&&!agg_target(adt,ty)){
+        } else if(!(adt&&type_kind(adt)==TY_ARRAY)&&!struct_of(adt)){
             cx_errorf("L%d: error: braces around scalar initializer of '%s' contain a designator\n",
                     cur()->line,ty?ty:"?"); return;
         }
@@ -3949,7 +3926,7 @@ static void init_desugar(Type*adt,const char*ty,Node*n){   /* C2-e2：adt 与 ty
         Desg*d=di<0?NULL:&SYM.DESG[di];
         if(!d&&selfi>=0&&i==0) d=&SYM.DESG[selfi];
         int pos=cursor;
-        if(d){ pos = d->is_member ? init_member_index(adt,ty,d->name) : d->index; }
+        if(d){ pos = d->is_member ? init_member_index(adt,d->name) : d->index; }
         Node*val = d ? d->item->lx->items[0] : n->lx->items[i];   /* 拆掉一层包装 */
         Type*subadt=NULL;
         const char*subty=init_sub_ty(adt,ty,pos,d?d->name:NULL,&subadt);
@@ -3994,7 +3971,7 @@ static int agg_exhausted(Type*adt,const char*ty,int pos){
         Type*et_t=type_base(adt); int es=(int)type_size(et_t);
         int c=es>0?(int)(type_size(adt)/es):0;
         return c>0&&pos>=c; }
-    { StructDef*sd=agg_target(adt,ty);
+    { StructDef*sd=struct_of(adt);
       if(sd) return pos>=sd->nm;
       if(adt&&type_kind(adt)==TY_PTR) return 1; }
     return 1;                               /* 标量容器：一个位置即耗尽 */
@@ -4024,12 +4001,12 @@ static Node* parse_init_item(Type*adt,const char*ty,int*curpos,InitFr*fr,int*nfr
             if(!atk(TK_ID)){
                 cx_errorf("L%d: error: expected member name after '.' in initializer\n",ln); return nnew(N_ERR); }
             const char*mn=cur()->s; take();
-            { int mchk=init_member_index(cadt,cty,mn);   /* C2-e2：成员存在性走语义优先谓词 */
+            { int mchk=init_member_index(cadt,mn);   /* C2-e2：成员存在性走语义优先谓词 */
               if(!cty||mchk<0){
                   cx_errorf("L%d: error: unknown field '%s' in initializer%s\n",ln,mn,
                           cty?"":" (braced scalar has no members)"); return nnew(N_ERR);
               } }
-            sm_is[nst]=1; sm_name[nst]=mn; sm_idx[nst]=0; sm_pos[nst]=init_member_index(cadt,cty,mn); nst++;
+            sm_is[nst]=1; sm_name[nst]=mn; sm_idx[nst]=0; sm_pos[nst]=init_member_index(cadt,mn); nst++;
             { Type*subadt=NULL; cty=init_sub_ty(cadt,cty,0,mn,&subadt); cadt=subadt; }
         } else {
             take();
@@ -5018,15 +4995,6 @@ static int is_char_t(Type *t){
     int k=type_kind(t);
     return k==TY_CHAR||k==TY_UCHAR||k==TY_SCHAR;
 }
-/* sret 目标判定（C2-a）——三处调用点（sret_slot_walk / eval_r N_CALL / gen_func FUNC_SRET）共用，
- * 失步 = 调用方/被调方帧布局错位（实测栈破坏 exit 135）。语义返回类型优先走 struct_of；
- * 直接调用无 fty 缓存（call_fn_type 对直接调用返回 NULL）、P5 complex 哨兵 StructDef 无 ADT
- * 身份（__trv_complex 从不登记 Type ADT）→ 回退布局串查表。吃类型串，属闭集助手（TY_HELPER_NAMES）。 */
-static StructDef* agg_target(Type *rtadt,const char *rtlty){
-    StructDef*sd=struct_find(rtlty);       /* 串优先：布局表命中 = 与旧行为逐字节同 */
-    if(sd) return sd;
-    return struct_of(rtadt);               /* 串未命中才走语义（44 例差分对它裁决） */
-}
 /* 不完整聚合体诊断（C11 6.7p7 / 6.5.3.4p1 / 6.7.2.1p3；2026-12-05）：`struct S;` 前向声明
  * 此前被拒，所以"从未定义的 struct 当完整类型用"进不来；现在前向声明可用，这一路必须
  * 有诊断——否则 ty_bytes 取不到布局按 0 处理（sizeof 得 9、对象不占空间）静默错编。
@@ -5126,9 +5094,6 @@ static Type *struct_type_of(StructDef *sd){
 
 /* 类型自然对齐（tryte；C11 6.7.5 "不得削弱对齐" 的判定基准，与 tri-tcc 同口径）：
  * char 系/__tbool=1，__tint2=4，数组取元素，struct/union 取 aln，其余标量与指针 9。 */
-static int is_ptr(const char *ty);
-static int is_array(const char *ty);
-static char *array_elem(const char *ty);
 static int natural_gcd(int a,int b){ int g=a>0?a:1, h=b; while(h){ int r=g%h; g=h; h=r; } return g; }
 static int natural_lcm(int a,int b){ return a/natural_gcd(a,b)*b; }
 /* _Alignas 的生效对齐：align < 自然对齐 → 诚实拒绝（C11/C23 6.7.5 约束）；
@@ -5301,7 +5266,6 @@ static int is_array(const char*ty){
     return ty && strchr(ty,'[') && ty[strlen(ty)-1]!='*';
 }
 static void pointee(const char*ty,char*buf,size_t cap);   /* forward：所指类型写进调用方的缓冲 */
-static int ty_bytes(const char*ty);
 
 static void struct_def_semi(const char*name,int semi);
 static void struct_def(const char*name){ struct_def_semi(name,1); }
@@ -5352,14 +5316,15 @@ static void struct_def_semi(const char*name,int semi){
               /* 记组：初始化时匿名 struct/union 整体算一个槽（C11 6.7.9——匿名 union 只吃
                  一个初始化式，落首成员；此前注入后无从分辨，`{1,2,3,{4,5}}` 把 {4,5} 喂给了
                  同组的第二个成员） */
-              {   int g=sd.nanon+1; char **nt; int *no;
-                  nt=realloc(sd.anon_ty,(size_t)g*sizeof(char*));
-                  if(!nt){ fprintf(stderr,"trirv_cc: out of memory（匿名成员组）\n"); exit(125); }
-                  sd.anon_ty=nt;
+              {   int g=sd.nanon+1; int *no; Type **na;
                   no=realloc(sd.anon_off,(size_t)g*sizeof(int));
                   if(!no){ fprintf(stderr,"trirv_cc: out of memory（匿名成员组）\n"); exit(125); }
                   sd.anon_off=no;
-                  sd.anon_ty[g-1]=strdup(mty); sd.anon_off[g-1]=abase; sd.nanon=g; }
+                  na=realloc(sd.anon_adt,(size_t)g*sizeof(Type*));
+                  if(!na){ fprintf(stderr,"trirv_cc: out of memory（匿名成员组）\n"); exit(125); }
+                  sd.anon_adt=na;
+                  sd.anon_off[g-1]=abase; sd.anon_adt[g-1]=an->adt; sd.nanon=g; }   /* B2：组的类型 = 匿名聚合体自身 */
+
               for(int k=0;k<an->nm;k++){
                   GROW(sd.m,sd.cap,sd.nm,Member);
                   sd.m[sd.nm].name=an->m[k].name;
@@ -6015,19 +5980,20 @@ static void reloc_add(const char *gsym,int stridx,long long addend,unsigned char
  *   其余常量表达式（算术/位运算/cast/地址常量）：交 s_static 折叠（见上）
  */
 static Node*scalar_init_item(Node*init);       /* 定义在 addr_of 之前（标量复合字面量） */
-static void istep_add(Type*adt,const char*ty,int off,Node*item){
+static void istep_add(Type*adt,int off,Node*item){
     if(SYM.NISTEP>=SYM.CAPISTEP){
         SYM.CAPISTEP=SYM.CAPISTEP?SYM.CAPISTEP*2:64;
         SYM.ISTEPS=realloc(SYM.ISTEPS,(size_t)SYM.CAPISTEP*sizeof(InitStep));
         if(!SYM.ISTEPS){ fprintf(stderr,"trirv_cc: out of memory（初始化列表展开）\n"); exit(125); }
     }
-    SYM.ISTEPS[SYM.NISTEP].ty=ty; SYM.ISTEPS[SYM.NISTEP].adt=adt; SYM.ISTEPS[SYM.NISTEP].off=off; SYM.ISTEPS[SYM.NISTEP].item=item; SYM.NISTEP++;
+    SYM.ISTEPS[SYM.NISTEP].adt=adt; SYM.ISTEPS[SYM.NISTEP].off=off; SYM.ISTEPS[SYM.NISTEP].item=item; SYM.NISTEP++;
 }
 /* 结构体的「初始化槽」（C11 6.7.9）：普通成员各占一槽；匿名 struct/union 成员的内部成员
    已注入本表（同一个 anon 组号），初始化时整体算一槽——匿名 union 只吃一个初始化式（落
    首成员），匿名 struct 按嵌套结构体的规则续填。 */
-static const char*slot_ty(StructDef*sd,int mi){
-    int g=sd->m[mi].anon; return g?sd->anon_ty[g-1]:sd->m[mi].ty;
+/* 槽的语义类型（M3-3b B2）：匿名组成员 → 匿名聚合体自身；其余 → 成员自己的类型。 */
+static Type*slot_adt(StructDef*sd,int mi){
+    int g=sd->m[mi].anon; return (g&&sd->anon_adt)?sd->anon_adt[g-1]:sd->m[mi].adt;
 }
 static int slot_off(StructDef*sd,int mi){
     int g=sd->m[mi].anon; return g?sd->anon_off[g-1]:sd->m[mi].off;
@@ -6038,45 +6004,45 @@ static int slot_next(StructDef*sd,int mi){
     return mi+1;
 }
 /* 聚合体的标量叶子容量：数组 = 元素个数 × 元素容量；结构体 = 各槽容量之和（union 取
-   首成员——无设计器时只初始化首成员）；标量 = 1；尺寸不可知（不完整数组）= -1。 */
-static int agg_cap(Type*adt,const char*ty){
+   首成员——无设计器时只初始化首成员）；标量 = 1；尺寸不可知（不完整数组）= -1。
+ * M3-3b B2：只按 Type*（原类型串形参退役）；聚合体经 struct_of 反查布局表。 */
+static int agg_cap(Type*adt){
     if(adt&&type_kind(adt)==TY_ARRAY){                 /* C2-e1：元素个数 = 尺寸比（不完整=0 → -1 同旧） */
         Type*et_t=type_base(adt);
         int es=(int)type_size(et_t); int c=es>0?(int)(type_size(adt)/es):0;
         if(c<=0) return -1;
-        {   int ec=agg_cap(et_t,array_elem(ty)); return ec<0?-1:c*ec; }
+        {   int ec=agg_cap(et_t); return ec<0?-1:c*ec; }
     }
-    {   StructDef*sd=agg_target(adt,ty);               /* C2-e1：语义优先/串回退（同 sret 口径） */
+    {   StructDef*sd=struct_of(adt);
         if(sd){
             if(sd->nm<=0) return 1;
-            if(sd->is_union) return agg_cap(sd->m[0].adt,sd->m[0].ty);
+            if(sd->is_union) return agg_cap(sd->m[0].adt);
             {   int n=0;
                 for(int mi=0;mi<sd->nm;mi=slot_next(sd,mi)){
-                    int c=agg_cap(sd->m[mi].adt,slot_ty(sd,mi)); if(c<0) return -1; n+=c; }
+                    int c=agg_cap(slot_adt(sd,mi)); if(c<0) return -1; n+=c; }
                 return n; } }
     }
     return 1;
 }
-/* 聚合体 ty（基址 off）内第 pos 个标量叶子的类型与偏移，pos ∈ [0, agg_cap(ty))。
- * 类型串经 str_intern 驻留（array_elem 的结果要释放，调用方拿到的指针长期有效）。 */
-static const char*agg_leaf(Type*adt,const char*ty,int off,int pos,int*loff,Type**lout){
+/* 聚合体 adt（基址 off）内第 pos 个标量叶子的偏移与语义类型，pos ∈ [0, agg_cap(adt))。
+ * M3-3b B2：只按 Type*（原返回类型串、经 str_intern 驻留的做法退役）。 */
+static void agg_leaf(Type*adt,int off,int pos,int*loff,Type**lout){
     if(adt&&type_kind(adt)==TY_ARRAY){
         Type*et_t=type_base(adt);
-        char*et=array_elem(ty); int ec=agg_cap(et_t,et); int es=(int)type_size(et_t);
-        const char*iet=str_intern(et,(int)strlen(et)); free(et);
-        return agg_leaf(et_t, iet, off+(ec>0?pos/ec:0)*es, ec>0?pos%ec:0, loff, lout);
+        int ec=agg_cap(et_t); int es=(int)type_size(et_t);
+        agg_leaf(et_t, off+(ec>0?pos/ec:0)*es, ec>0?pos%ec:0, loff, lout);
+        return;
     }
-    {   StructDef*sd=agg_target(adt,ty);
+    {   StructDef*sd=struct_of(adt);
         if(sd){
-            if(sd->is_union) return agg_leaf(sd->m[0].adt,sd->m[0].ty, off+sd->m[0].off, pos, loff, lout);
+            if(sd->is_union){ agg_leaf(sd->m[0].adt, off+sd->m[0].off, pos, loff, lout); return; }
             for(int mi=0;mi<sd->nm;mi=slot_next(sd,mi)){
-                const char*st=slot_ty(sd,mi); Type*sat=sd->m[mi].adt;
-                int c=agg_cap(sat,st); if(c<1) c=1;
-                if(pos<c) return agg_leaf(sat, st, off+slot_off(sd,mi), pos, loff, lout);
+                Type*sat=slot_adt(sd,mi);
+                int c=agg_cap(sat); if(c<1) c=1;
+                if(pos<c){ agg_leaf(sat, off+slot_off(sd,mi), pos, loff, lout); return; }
                 pos-=c;
             } } }
     *loff=off; if(lout) *lout=adt;
-    return ty;
 }
 /* 初始化项是否「整体作用于聚合体子对象 subty」：char 数组的字符串，或值类型为结构体/
    联合体/数组的表达式。花括号子列表不在此问（调用方按 N_INITLIST 直接判、递归展开）。 */
@@ -6090,59 +6056,62 @@ static int init_item_whole(Node*it,Type*subadt){
         return k==TY_STRUCT||k==TY_UNION||k==TY_ARRAY; }
 }
 
-/* 展开 {…} → 追加到 ISTEPS；返回本次追加的起始下标 */
-static int init_list_expand(Type*adt,const char*ty,int off,Node*list){
+/* 展开 {…} → 追加到 ISTEPS；返回本次追加的起始下标。
+ * M3-3b B2：只按 Type*（原类型串形参退役）；聚合体经 struct_of 反查布局表，槽的类型取 slot_adt。 */
+static int init_list_expand(Type*adt,int off,Node*list){
     int n0;
     StructDef*sd;
     if(!list||list->k!=N_INITLIST||!list->lx) return SYM.NISTEP;
     if(SYM.IEXPAND_DEPTH==0&&SYM.ICONSUME_DEPTH==0) SYM.NISTEP=0;   /* 缓冲只按最大的一棵初始化树计；消费中的
                                                      循环还握着下标区间，此时嵌套展开只能追加 */
     SYM.IEXPAND_DEPTH++; n0=SYM.NISTEP;
-    if((sd=agg_target(adt,ty))!=NULL){          /* 结构体：按槽顺序（匿名聚合体整体一槽）；C2-e1 语义优先/串回退 */
+    if((sd=struct_of(adt))!=NULL){             /* 结构体：按槽顺序（匿名聚合体整体一槽） */
         int mi=0, pos=0;                        /* mi=当前槽的首成员；pos=当前（聚合体）槽内已填的叶子数 */
         for(int i=0;i<list->lx->nitems&&mi<sd->nm;i++){
             Node*it=list->lx->items[i];
-            const char*st=slot_ty(sd,mi); Type*sat=sd->m[mi].adt; int soff=off+slot_off(sd,mi);
-            int cap=agg_cap(sat,st);
+            Type*sat=slot_adt(sd,mi); int soff=off+slot_off(sd,mi);
+            int cap=agg_cap(sat);
             if(it->k!=N_INITLIST&&cap>1&&!init_item_whole(it,sat)){
-                int lo=0; Type*ladt=NULL; const char*lt=agg_leaf(sat, st, soff, pos, &lo, &ladt);
-                istep_add(ladt, lt, lo, it);
+                int lo=0; Type*ladt=NULL;
+                agg_leaf(sat, soff, pos, &lo, &ladt);
+                istep_add(ladt, lo, it);
                 if(++pos>=cap){ mi=slot_next(sd,mi); pos=0; }
             } else {
                 if(pos>0){ mi=slot_next(sd,mi); pos=0; if(mi>=sd->nm) break;
-                           st=slot_ty(sd,mi); sat=sd->m[mi].adt; soff=off+slot_off(sd,mi); }
-                if(it->k==N_INITLIST) init_list_expand(sat, st, soff, it);
-                else istep_add(sat, st, soff, it);
+                           sat=slot_adt(sd,mi); soff=off+slot_off(sd,mi); }
+                if(it->k==N_INITLIST) init_list_expand(sat, soff, it);
+                else istep_add(sat, soff, it);
                 mi=slot_next(sd,mi);
             }
         }
     } else if(adt&&type_kind(adt)==TY_ARRAY){   /* 数组：子列表/字符串/聚合体值归位，标量扁平续填 */
         Type*et_t=type_base(adt);
-        const char*et=intern_elem(ty); int es=(int)type_size(et_t);
-        int count=es>0?(int)(type_size(adt)/es):0; int ec=agg_cap(et_t,et);
+        int es=(int)type_size(et_t);
+        int count=es>0?(int)(type_size(adt)/es):0; int ec=agg_cap(et_t);
         if(count<=0||es<=0){                    /* 尺寸不可知：按最内层元素顺序铺 */
-            Type*el_t=et_t; const char*el=et;
-            while(el_t&&type_kind(el_t)==TY_ARRAY){ el_t=type_base(el_t); el=intern_elem(el); }
-            for(int i=0;i<list->lx->nitems;i++) istep_add(el_t, el, off+i*(int)type_size(el_t), list->lx->items[i]);
+            Type*el_t=et_t;
+            while(el_t&&type_kind(el_t)==TY_ARRAY) el_t=type_base(el_t);
+            for(int i=0;i<list->lx->nitems;i++) istep_add(el_t, off+i*(int)type_size(el_t), list->lx->items[i]);
         } else {
             int idx=0, pos=0;
             for(int i=0;i<list->lx->nitems&&idx<count;i++){
                 Node*it=list->lx->items[i];
                 if(it->k!=N_INITLIST&&ec>1&&!init_item_whole(it,et_t)){
-                    int lo=0; Type*ladt=NULL; const char*lt=agg_leaf(et_t, et, off+idx*es, pos, &lo, &ladt);
-                    istep_add(ladt, lt, lo, it);
+                    int lo=0; Type*ladt=NULL;
+                    agg_leaf(et_t, off+idx*es, pos, &lo, &ladt);
+                    istep_add(ladt, lo, it);
                     if(++pos>=ec){ idx++; pos=0; }
                 } else {
                     if(pos>0){ idx++; pos=0; if(idx>=count) break; }
-                    if(it->k==N_INITLIST) init_list_expand(et_t, et, off+idx*es, it);
-                    else istep_add(et_t, et, off+idx*es, it);
+                    if(it->k==N_INITLIST) init_list_expand(et_t, off+idx*es, it);
+                    else istep_add(et_t, off+idx*es, it);
                     idx++;
                 }
             }
         }
     } else {                                    /* 标量：花括号包着单个标量（`{7}`、`{{7}}`） */
         Node*it=scalar_init_item(list);
-        if(it&&it->k!=N_INITLIST) istep_add(adt, ty, off, it);
+        if(it&&it->k!=N_INITLIST) istep_add(adt, off, it);
     }
     SYM.IEXPAND_DEPTH--;
     return n0;
@@ -6154,26 +6123,32 @@ static int init_list_expand(Type*adt,const char*ty,int off,Node*list){
 static void enc_scalar(Type*adt,tri_wide v,unsigned char*d,int size){   /* ty 形参随 bool 判定语义化而移除（C2-e1） */
     enc_word((adt&&type_kind(adt)==TY_BOOL)?(v!=0):v,d,size<9?size:9);   /* C2-e1 */
 }
-static void init_encode(Type*adt,const char*ty,Node*init,unsigned char*d,int size,
-                        int *strinit){   /* C2-e1：adt 与 ty 同源（声明处按构造） */
+static int is_char_array_t(Type*t){
+    Type*b=t;
+    if(!t||type_kind(t)!=TY_ARRAY) return 0;
+    while(b&&type_kind(b)==TY_ARRAY) b=type_base(b);
+    return b&&type_kind(b)==TY_CHAR;
+}
+static void init_encode(Type*adt,Node*init,unsigned char*d,int size,
+                        int *strinit){   /* C2-e1/B2：只按 Type*（声明处按构造） */
     if(!init) return;
     if(init->k==N_INITLIST){
         /* 与运行期同一份展开（部分花括号 / 扁平续填 / 字符串 / 聚合体值）；未列出的叶子
            由 calloc 保证为 0 */
-        int n0=init_list_expand(adt,ty,0,init), n=SYM.NISTEP;
+        int n0=init_list_expand(adt,0,init), n=SYM.NISTEP;
         SYM.ICONSUME_DEPTH++;
         for(int i=n0;i<n;i++){
             InitStep st=SYM.ISTEPS[i];
-            int sz=st.adt?(int)type_size(st.adt):ty_bytes(st.ty);   /* C2-e1 */ /* TRV-TY-EXEMPT: st-init init 编码尺寸双路（adt 空时布局表兜底；C5 复核统一表） C4 */
+            int sz=st.adt?(int)type_size(st.adt):9;   /* C2-e1；M3-3b B2：串兜底退役，无语义类型按未知尺寸 9 */
             if(st.off>=size) break;
             if(sz<1||st.off+sz>size) sz=size-st.off;
-            init_encode(st.adt,st.ty,st.item,d+st.off,sz,strinit);
+            init_encode(st.adt,st.item,d+st.off,sz,strinit);
         }
         SYM.ICONSUME_DEPTH--;
         return;
     }
     if(init->k==N_STR){
-        if(ty[0]=='c'&&ty[1]=='h'&&ty[2]=='a'&&ty[3]=='r'&&ty[4]=='['){
+        if(is_char_array_t(adt)){   /* M3-3b B2：语义判定；与旧判据（打印串以 "char[" 开头）同判——打印不带限定词，schar/uchar 打印作 "schar["/"uchar[" */
             for(int i=0;i<init->slen&&i<size;i++) d[i]=(unsigned char)init->s[i];
         } else {
             enc_word(init->straddr,d,size<9?size:9);
@@ -6247,14 +6222,14 @@ static void init_encode(Type*adt,const char*ty,Node*init,unsigned char*d,int siz
             init->k,init->s?init->s:"?");
     exit(2);
 }
-static void global_init_data(Type*adt,const char*ty,Node*init,unsigned char**out_data,
+static void global_init_data(Type*adt,Node*init,unsigned char**out_data,
                              int size,int *strinit){
     unsigned char*d=calloc(1,(size_t)size);
     if(!d && size>0){ fprintf(stderr,"out of memory for global data (%s)\n",
                                 SYM.current_glob_name?SYM.current_glob_name:"?"); exit(2); }
     SYM.RELOC_CUR=SYM.current_glob_name; SYM.RELOC_BASE=d;   /* init_encode 的重定位按它算偏移 */
     *strinit=0;
-    init_encode(adt,ty,init,d,size,strinit);   /* C2-e1 */
+    init_encode(adt,init,d,size,strinit);   /* C2-e1 */
     *out_data=d;
 }
 /* 地址分配与数据生成挪到 STRBASE 定义之后（见 "全局变量（续）"）。 */
@@ -7161,7 +7136,7 @@ static void gen_glob_data(void){
     for(int i=0;i<SYM.NGLOB;i++){
         Global*g=&SYM.GLOBS[i];
         SYM.current_glob_name=g->name;
-        global_init_data(g->adt,g->ty,g->init,&g->data,g->size,&g->strinit);   /* C2-e1 */
+        global_init_data(g->adt,g->init,&g->data,g->size,&g->strinit);   /* C2-e1 */
         if(g->strinit){                   /* 指针初始化为字符串字面量 */
             Node*strnode=g->init;
             enc_word(strnode->straddr,g->data,9);
@@ -8052,9 +8027,8 @@ static int rwcopy(int src){
 
 /* 整块拷贝：dst/src 都是地址寄存器，struct 尺寸已按 9 tryte 对齐（见 struct_def）。
  * 用一个固定 scratch 走字，不占临时池 —— 与 N_ASSIGN 的结构体赋值同一套做法。 */
-static const char* fn_ret_type(const char*name);   /* 定义在后面 */
 static Type *call_fn_type(Node *n);               /* 调用点的被调函数类型（定义在 expr_type_adt 之前） */
-static const char *call_ret_lty(Node *n);
+static Type *call_ret_adt(Node *n);
 static void copy_words(int dstReg,int srcReg,int bytes){
     for(int o=0;o<bytes;o+=9){
         emit_ldst("LW", SCRATCH, o, srcReg);
@@ -8205,10 +8179,9 @@ static void sret_slot_walk(Node*n,int*cur){
         /* M2-3a B2：经函数指针的调用按被调的函数类型建立返回缓冲区（此前只有按名字的直接调用认得出）。
            这一趟在 collect_decls 之后，局部变量 / 形参 / 全局的语义类型都已就位；定下即缓存在节点上。 */
         n->cx->fty=call_fn_type(n);
-        const char*rt=call_ret_lty(n);
-        { Type*rtt=n->cx->fty?type_ret(n->cx->fty):NULL;   /* C2-a：语义优先；直接调用回退串（见 sret_target） */
-          if(agg_target(rtt,rt)){ n->cx->sret_off=*cur;   /* C2-a 既定双路：直接调用 fty=NULL，串层兜底 */
-            *cur += rtt ? (int)type_size(rtt) : ty_bytes(rt); } }
+        { Type*rtt=call_ret_adt(n);                      /* M3-3b B2：直接调用也取语义返回类型，串层兜底退役 */
+          if(struct_of(rtt)){ n->cx->sret_off=*cur;
+            *cur += (int)type_size(rtt); } }
     }
     if(n->k==N_COMPOUND){
         /* 复合字面量的匿名临时缓冲（帧内，与 sret 缓冲同区）；偏移借调用负载存放 */
@@ -8435,11 +8408,6 @@ static void fnret_add(Node*f){
     CG.FNRET_ADT[CG.NFNRET]=f->fx->ret_adt;
     CG.NFNRET++;
 }
-static const char* fn_ret_type(const char*name){
-    for(int i=0;i<CG.NFNRET;i++) if(!strcmp(CG.FNEYS[i],name)) return CG.FNRETS[i];
-    for(int i=0;i<SYM.NPROT;i++) if(!strcmp(SYM.PROTOS[i],name)) return SYM.PROTRETS[i];
-    return "int";
-}
 /* type_from_ty_string 已删（桥接清零批）：N_VAR 的语义类型自 C1-2 起按构造恒有；
  * 当年的 wrapper 是为绕 stage1 的实参求值异常与 parse_decl ADT 丢失——两条根因都已根治。 */
 static int type_is_tint_t(Type*t){
@@ -8517,11 +8485,11 @@ static Type *call_fn_type(Node *n){
     if(type_kind(t)==TY_PTR) t=type_base(t);
     return type_kind(t)==TY_FUNC ? t : NULL;
 }
-/* 被调的返回类型串：签名已知取函数类型登记的，否则按名字查（直接调用 / 原型），都没有就是 "int"。 */
-static const char *call_ret_lty(Node *n){
+/* 被调的返回语义类型（M3-3b B2）：签名已知取函数类型登记的，否则按名字查（直接调用 / 原型），
+ * 都没有 = NULL。sret 判定与返回缓冲尺寸都走它。 */
+static Type *call_ret_adt(Node *n){
     Type *ft=call_fn_type(n);
-    const char *s=ft?fnret_lty_of(ft):NULL;
-    return s?s:fn_ret_type(n->s);
+    return ft?type_ret(ft):fn_ret_adt(n->s);
 }
 /* B6：表达式的类型计算（纯函数，不读缓存）。expr_type_adt 在它外面套缓存检查。 */
 static Type *expr_type_calc(Node*n){
@@ -9201,7 +9169,7 @@ static int eval_compound(Node*n,int d0){
             int tb=CG.INIT_TDN_BASE; CG.INIT_TDN_BASE=d0;
             for(int zb=0; zb<csz; zb++) store_off(0, 8, base+zb, slot_char_t());
             int sub=0;
-            gen_init_at(expr_type_adt(n), n->s, base, n->e, &sub);   /* C2-e1 */
+            gen_init_at(expr_type_adt(n), base, n->e, &sub);   /* C2-e1 */
             CG.TDN=d0;
             int ra=tacq();
             addr_add_off(ra, 8, base);
@@ -9216,7 +9184,7 @@ static int eval_compound(Node*n,int d0){
         int tb=CG.INIT_TDN_BASE; CG.INIT_TDN_BASE=d0;
         {   int csz=(int)type_size(expr_type_adt(n)), zb;   /* C2-c */
             for(zb=0; zb<csz; zb++) store_off(0, 8, base+zb, slot_char_t()); }
-        {   int sub=0; gen_init_at(expr_type_adt(n), n->s, base, n->e, &sub); }   /* C2-e1 */
+        {   int sub=0; gen_init_at(expr_type_adt(n), base, n->e, &sub); }   /* C2-e1 */
         CG.TDN=d0;
         int r=tacq();
         addr_add_off(r, 8, base);
@@ -9687,8 +9655,8 @@ static int eval_call(Node*n,int d0){
         if(sn<0&&!indirect&&!via_var) call_arity_check(n->s,nargs,(int)n->numw);
         /* 返回 struct 的调用走 sret：a0 = 本帧里那块返回缓冲的地址，
          * 实参寄存器窗口整体后移一位；调用完成后 a0 会把缓冲地址带回来。C2-a：判定改 sret_target（语义优先，回退串）。 */
-        int sret, abase; { Type*cft=n->cx?n->cx->fty:NULL;
-          sret = (sn<0) && agg_target(cft?type_ret(cft):NULL,call_ret_lty(n))!=NULL; abase = sret?1:0; }
+        int sret, abase; { Type*rtt=call_ret_adt(n);
+          sret = (sn<0) && struct_of(rtt)!=NULL; abase = sret?1:0; }
         int nreg  = 8-abase;
         /* "return f(...) 结果直留 a0"这个标记只对本层调用有效。实参里还有嵌套调用时
          * 内层调用会跟着跳过 `ADDI r, a0, 0`，把寄存器池里一个失效的旧值当返回值存下去。
@@ -9898,23 +9866,24 @@ static int eval_r(Node*n){
 }
 
 /* 初始化列表：把 {…} 铺到 s0+off 开始的连续槽位。
-   slot 是本层"已填充的标量槽"游标，用于 C 的扁平初始化语义。 */
-static void gen_init_at(Type*adt,const char*ty,int off,Node*init,int*slot);
+   slot 是本层"已填充的标量槽"游标，用于 C 的扁平初始化语义。
+   M3-3b B2：只按 Type*（展开步 InitStep 不再带类型串）。 */
+static void gen_init_at(Type*adt,int off,Node*init,int*slot);
 
-static void gen_init_list_node(Type*adt,const char*ty,int off,Node*init){
+static void gen_init_list_node(Type*adt,int off,Node*init){
     /* 展开（与静态期 init_encode 同一份）后逐步生成；ISTEPS 在生成期间可能被嵌套的
        复合字面量再追加（realloc 会搬家），所以按值取步、只走到本次的终点。 */
-    int n0=init_list_expand(adt,ty,off,init), n=SYM.NISTEP;
+    int n0=init_list_expand(adt,off,init), n=SYM.NISTEP;
     SYM.ICONSUME_DEPTH++;                            /* 生成中若再展开（嵌套复合字面量）只能追加 */
     for(int i=n0;i<n;i++){
         InitStep st=SYM.ISTEPS[i]; int sub=0;
-        gen_init_at(st.adt, st.ty, st.off, st.item, &sub);
+        gen_init_at(st.adt, st.off, st.item, &sub);
     }
     SYM.ICONSUME_DEPTH--;
 }
 
-static void gen_init_at(Type*adt,const char*ty,int off,Node*init,int*slot){
-    if(init&&init->k==N_INITLIST){ gen_init_list_node(adt,ty,off,init); return; }
+static void gen_init_at(Type*adt,int off,Node*init,int*slot){
+    if(init&&init->k==N_INITLIST){ gen_init_list_node(adt,off,init); return; }
     if(adt&&type_kind(adt)==TY_ARRAY){
         Type*el_t=adt; while(el_t&&type_kind(el_t)==TY_ARRAY) el_t=type_base(el_t);   /* C2-e1：最内层元素语义类型 */
         int es=(int)type_size(el_t);
@@ -9937,9 +9906,7 @@ static void gen_init_at(Type*adt,const char*ty,int off,Node*init,int*slot){
             for(int b=ncopy;b<cap;b++) store_off(0,8,dst+b,slot_char_t());
             return;
         } }
-        {   char*els=ty_print(el_t);   /* C2-e1：元素布局串由语义类型打印（el 串随 innermost_elem 退役） */
-            store_off(eval(init), 8, off + (*slot)*es, el_t);
-            free(els); }
+        store_off(eval(init), 8, off + (*slot)*es, el_t);   /* M3-3b B2：原此处的 ty_print(el_t) 结果从未被使用，删 */
         (*slot)++;
         return;
     }
@@ -9948,7 +9915,7 @@ static void gen_init_at(Type*adt,const char*ty,int off,Node*init,int*slot){
        `(struct Q){ (struct P){7,8}, 9 }`）：表达式的值是首地址，要从源地址整块拷入——与顶层
        声明 `struct P b = a;` 同一做法。此前走下面的 store_off，把源地址存进了第一个成员
        （静默错编：262162 0 3）。标量项不在此列（列表层的扁平续填已把标量送到叶子）。 */
-    if(agg_target(adt,ty)&&init_item_whole(init,adt)){   /* C2-e1：语义优先/串回退 */
+    if(struct_of(adt)&&init_item_whole(init,adt)){   /* C2-e1；M3-3b B2：语义键 */
         int dst=tacq();
         addr_add_off(dst, 8, off);
         copy_words(dst,r,(long long)type_size(adt));
@@ -10174,7 +10141,7 @@ static void gen_stmt_r(Node*n){
                     int sz=(int)type_size(v->adt);   /* C2-c：语义尺寸（v->adt 按构造恒有） */
                     for(int zb=0; zb<sz; zb++)
                         store_off(0, 8, v->off+zb, slot_char_t());
-                    int slot=0; gen_init_at(v->adt, v->ty, v->off, n->dx->dinit[i], &slot);   /* C2-e1 */
+                    int slot=0; gen_init_at(v->adt, v->off, n->dx->dinit[i], &slot);   /* C2-e1 */
                 }
                 else {                                   /* 标量 {x}：取第一个元素 */
                     Node*first=n->dx->dinit[i];
@@ -10547,7 +10514,7 @@ static void gen_func(Node*f){
     }
     /* sret：返回 struct 的函数多一个隐藏参数 a0 = 调用方给的返回缓冲地址。
      * 参数寄存器的编号整体后移一位（a1..a7），与 Python 后端一致。 */
-    CG.FUNC_SRET = agg_target(f->fx->ret_adt,f->fx->rettype)!=NULL;   /* C2-a：语义优先，哨兵回退串 */
+    CG.FUNC_SRET = struct_of(f->fx->ret_adt)!=NULL;   /* C2-a；M3-3b B2：语义键 */
     CG.FUNC_RET_BYTES = CG.FUNC_SRET ? (int)type_size(f->fx->ret_adt) : 0;   /* C3 */
     CG.FUNC_RET_BITW = 0; CG.FUNC_RET_BITS = 0;
     { Type*rat=f->fx->ret_adt;   /* C2-d：本单元定义恒有语义返回类型（导入函数不进 gen_func） */

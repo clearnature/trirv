@@ -628,9 +628,9 @@ def non_posix_implicit(diag):
 # （_mask_exempt 按锚定位，不依赖 raw/stripped 行号对齐）。豁免 = TY_EXEMPT 表登记过的
 # 设计边界，只减不增；未登记的新标注一律锁红。
 TY_RATCHET = [
-    ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 48),
+    ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 32),
     ("bridge", "type_from_string( + type_to_string( 调用点（8 处全部登记豁免后应=0）", 0),
-    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 38),
+    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 22),
     ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点（C5-1 清点 +cts|aty；B8-d：2820 分派 type_same 语义化后除名；"
                   "M3-3b B1：struct_find 改整数键后归零，ADR-51 C2）", 0),
     ("ty_strchr", "strchr / strstr 类型串形状探针（C5-1 新立：全量口径基线 32——25 行锚+行计数贴表+根名 24 双向核对；18 处 EXCL 排除登记）", 32),
@@ -651,7 +651,6 @@ TY_EXEMPT = [
     ("member-diag",      "未知成员诊断打印",                                       "C4", "bt?type_to_string(bt):NULL", (1, 0)),
     ("decode",           "尺寸解码唯一入口（ty_bytes_w）",                         "C4", "Type *adt=type_from_string(CX.types,ty,struct_type_cb);", (1, 0)),
     ("trvo",             "TRVO 导入解码（既定编解码边界）",                        "C4", "exg?NULL:type_from_string(CX.types,ty,struct_type_cb));", (1, 0)),
-    ("st-init",          "init 编码尺寸双路（adt 空时布局表兜底；C5 复核统一表）", "C4", "ty_bytes(st.ty)", (0, 1)),
     ("vmt",              "VMT 参数块尺寸（ABI 边界；已批豁免维持）",               "C4", "ty_bytes(pbase)", (0, 1)),
     ("pointee-sentinel", "pointee 哨兵三连（B8 复核 Type* 空判定）",               "C4", "es=ty_bytes(pb)", (0, 3)),
     ("type-assert",      "调试期跨源对账（B8 复核 NDEBUG 编译掉）",                "C4", "ty_bytes(v->ty)", (0, 1)),
@@ -743,9 +742,6 @@ TY_HELPER_NAMES = (
     "ty_bytes", "ty_bytes_w", "ty_size", "ty_natural", "is_ptr", "is_array",
     "is_char_ty", "is_bool_ty", "pointee", "array_elem", "array_count", "struct_find",
     "member_find", "canon_type", "innermost_elem", "char_signed", "bitint_of", "is_bitint_ty",
-        # C2-a：sret 三处判定共用的双路助手（语义优先；哨兵与直接调用回退串）
-    # C2-a 立（sret 三处）；C2-e1 起 init 展开主干共用
-    "agg_target",
     "tystr_is_float", "type_from_ty_string",
 )
 # ④ 的口径：实参文本里出现这些名字之一（源码里承载类型串的变量名；源码参数表为对齐可能有多空格，故用 \s*）
