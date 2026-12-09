@@ -11,6 +11,7 @@ import glob
 import hashlib
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -140,6 +141,16 @@ def build_cport(extra=None, timeout=300):
     return target
 
 
+def host_extra(extra=None):
+    """宿主 trirv_cc 的全部额外构建选项：调用方给的 + 环境变量 TRV_CC_HOST_FLAGS 注入的。
+
+    插桩口径（tools/coverage_gate.py 的覆盖率）靠这个变量给全量门禁里每个宿主 trirv_cc 加选项。
+    键（cc_build_key）与命令（build_host_cc）都经它——设了变量两边一起变，.trvo 缓存不跨口径复用；
+    不设时逐字节等于原命令。注入的选项排在 -O2 之后，-O0 才盖得过它。
+    """
+    return list(extra or []) + shlex.split(os.environ.get("TRV_CC_HOST_FLAGS", ""))
+
+
 def cc_build_key(extra=None):
     """宿主 trirv_cc 的内容寻址键：unity 全部编译依赖的内容 + 宿主编译器 + 额外 flags。"""
     h = hashlib.sha256()
@@ -149,7 +160,7 @@ def cc_build_key(extra=None):
             h.update(fp.read())
     h.update(HOSTCC.encode())
     h.update(_toolline([HOSTCC, "--version"]).encode())
-    h.update("\0".join(extra or []).encode())
+    h.update("\0".join(host_extra(extra)).encode())
     return h.hexdigest()[:20]
 
 
@@ -159,8 +170,7 @@ def build_host_cc(extra=None, timeout=300):
     trirv_cc 是单文件 20 万行量级，gcc -O2 约 1.4s；十几个 cc 契约套件
     每次各自重建，缓存后全门禁只编一次。
     """
-    extra = list(extra or [])
-    key = cc_build_key(extra)
+    key = cc_build_key(extra)            # 键里已含注入选项（见 host_extra）
     os.makedirs(CACHE, exist_ok=True)
     target = os.path.join(CACHE, "trirv_cc-" + key) + EXE
     if os.path.exists(target):
@@ -172,7 +182,7 @@ def build_host_cc(extra=None, timeout=300):
             return target
         base = target[:-len(EXE)] if EXE else target
         tmp = base + f".tmp.{os.getpid()}" + EXE
-        cmd = ([HOSTCC, "-std=gnu11", "-O2"] + extra + HOST_STDCKDINT_INC
+        cmd = ([HOSTCC, "-std=gnu11", "-O2"] + host_extra(extra) + HOST_STDCKDINT_INC
                + ["-o", tmp, CCSRC])
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         if r.returncode != 0:

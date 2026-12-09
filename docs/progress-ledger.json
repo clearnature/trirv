@@ -1593,6 +1593,48 @@
         "tests"
       ],
       "next": "M3.5 五闸门预检 + 覆盖率重测 → 缺陷分批修（原六项 + DEF-CAST-NARROW-CONST-01 / STATIC-01 + DEF-PARAM-01 + DEF-ALND-01；顺序待用户裁决，初始化类优先是 2026-12-10 裁决文里的口径）"
+    },
+    {
+      "batch": "M3.5 预检 + 覆盖率重测（M3-3b 收官后，按用户 2026-12-10 裁决顺序；不改编译器源码）：蓝图 §4.2 四项闸门逐项实测 + 覆盖率入口 tools/coverage_gate.py（clang 插桩经 TRV_CC_HOST_FLAGS 注入 build_host_cc）+ 蓝图 §4.2 括注数字与 §5.1 基线刷新",
+      "commit": "本笔",
+      "src_sha256_16": "0dbbe5802976d1d1",
+      "lines": 12718,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18459423,
+      "heap_note": "36.7%（未变）",
+      "l3": "PASS（推送钩子全量里 L3 套件自报：stage2 与 stage1 逐字节一致；插桩版全量两次也都通过）",
+      "diffid": "不适用（编译器源码不变）。构建缓存的注入只在设了 TRV_CC_HOST_FLAGS 时生效：不设时常规键 f00c78f81c85cd93870e 逐字符不变、构建命令逐项不变（截获命令核对）；三套快速回归 compound_lit 23/0、bin_binding 16/0、trvo_link 57/0",
+      "lock": "PASS 201/0（本笔提交前主树单跑）",
+      "push_state": "origin/cpp-frontend = 7b9e42e（M3-3b 收官已推）；本笔只本地提交，不推送",
+      "precheck": {
+        "1_类型系统": "通过：五棘轮 15/0/8/0/15 = 地板（ADR-51 8.2，用户批准）；锁 201/0",
+        "2_中后端解耦": "通过：eval_r 42 行（现最长 parse_program 477）；行池与 CG.OUT 已退役。探针（tmp/routeb/m35/text_roundtrip_probe.py，带计数器与不带的产物逐字节相同）：自举输入编一遍记录 174,885 条，typed 发射 168,609 = 96.4%，emitf 638 = 0.4%，rec_from_line 6,072、RAW 回退 0，asm_line 0，peephole 进入 0 次；尾巴 = rec_encode 为诊断保原文的 rec_text 1,944,220 次（每条记录 11.1 次，只生成不解析）",
+        "3_堆峰值": "通过：18,459,423 / 50,266,112 = 36.7%（闸门 ≤ 55.0%）",
+        "4_覆盖率与外部基准": "通过：覆盖率见 coverage 字段；c-testsuite 196 PASS / 24 expected_fail / 0 unexpected；全量 191 套 191/0 三次（冷缓存 627.1s、推送钩子 598.9s、插桩版 640.0s）",
+        "第五项（口径待确认）": "用户裁决文说「五闸门」，蓝图 §4.2 原文是四项；我按 ADR-46 ②「HIR 校验器 → M3 硬性退出闸门」预检：源码里没有对应物，也没有 HIR Pass 管线可校验（M3 实际落地的是记录缓冲 + eval_r 拆解）。待裁决：按无对象销项还是另立"
+      },
+      "coverage": {
+        "method": "python3 tools/coverage_gate.py：TRV_CC_HOST_FLAGS='-O0 -g -fprofile-instr-generate -fcoverage-mapping' 经 tests/_build_cache.host_extra 注入（构建键与命令同源）→ 插桩版全量 → llvm-profdata merge → llvm-cov export",
+        "gate_scope": "冷缓存一次，5418 个 profile：trirv_cc.c 行 89.0%（9688 行，1067 未执行）/ 分支 71.3% / 函数 483/506；trirv_type.c 54.5%（1155，525）/ 43.3% / 47/85；trirv_arena.c 53.7%（201，93）/ 48.7% / 11/20；三份合计 84.7% / 68.5% / 541/611。首测（2026-12-05）：trirv_cc.c 86.0/69.4（231/255），trirv_type.c 59.3/45.2（38/59）",
+        "with_self": "并入「插桩版编 cc/trirv_cc.c」一份 profile 后各项计数逐项不变——自举输入覆盖的行是门禁覆盖的真子集（只自举：trirv_cc.c 5480 行 / trirv_type.c 470 行 / trirv_arena.c 108 行）",
+        "repro": "端到端跑了两次，都是 191 套 191/0（640.0s / 357.7s）；第二次是热缓存，profile 2820 个，与冷缓存差 1 行（fn_param_adt_now 的查不到返回）与 3 个分支，百分比不变。基线取冷缓存那次",
+        "never_executed": "trirv_cc.c 23 / 506、trirv_type.c 38 / 85、trirv_arena.c 9 / 20。type / arena 的基本是为 M4 预备、C 路径尚未调用的接口；trirv_cc.c 的 23 个里 is_array / array_elem / pointee 是尺寸解码链成员——仅剩的调用点都在语义类型缺席的兜底分支上，全量与自举输入都没走到（ADR-51 8.2 的 ty_helper 8 处里有 4 处是它们的调用）",
+        "caveat": "行覆盖不等于形状覆盖：当天量出的匿名成员初始化、花括号省略等错值都在被执行过的函数里"
+      },
+      "defect_prep": "为下一批（缺陷分批修）做的只读定性，均未修：DEF-INIT-ANON-01/02 根因 = 设计器脱糖按成员下标排位而展开器按槽消费 + union 容量/叶子只认 m[0].adt（defects.md 第二十三节）；DEF-INIT-STR-01 真身是结构体数组的花括号省略（init_list_expand 数组分支在 pos>0 时丢弃子列表 / 字符串，第二十四节）；DEF-INIT-STR-02 = signed/unsigned char 数组的字符串初始化在静态初值路径被当成地址（第二十四节）；DEF-DECL-MIX-01 形态矩阵（第二十五节）；顺带量出具名 union 的三条问题（第二十七节）。形态矩阵 tmp/routeb/m35/fix_anon/matrix.py 在现版编译器上 430 例 322 对 / 108 错（92 错值 + 16 被拒）——回归套件的红基线",
+      "not_run": "非插桩版全量本笔没有重跑（只动了测试基础设施，三套快速回归 + 两次插桩版全量）；--san 全量未跑",
+      "census": [
+        "docs",
+        "tests",
+        "tools"
+      ],
+      "next": "既有缺陷分批修（用户 2026-12-10 裁决：初始化类优先，每批定向 + diffid + L3，不跑全量）：DEF-INIT-ANON-01/02 → DEF-INIT-STR-01/02 → DEF-DECL-MIX-01 / DEF-GLOB-CL-01（后者是否做待裁决）；新量出的 DEF-PARAM-01 / DEF-ALND-01 / DEF-CAST-NARROW-CONST-01 / STATIC-01 / union 零填充的排序待裁决"
     }
   ]
 }
