@@ -823,6 +823,25 @@
       "l3": "PASS（stage2≡stage1，25/0×2）",
       "diffid": "44/44（基线=3a-1a 800fe5c；.trvo + .trv 两层；ASan/UBSan 0）",
       "full_gate": "全量 187/187 PASS（721.3s）；锁 197/0；diffid 44/44；L3 25/0×2；堆 21,318,012 = 42.4%（release 目标 ≤19,051,623）"
+    },
+    {
+      "batch": "T-M3-04-3a-1b-1-release——token 段边界回收（整段 free / 12-token 余量）：语句与顶层声明边界调用 tok_release、保存栈非空或有诊断时不回收；段回收供 AST/记录分配复用",
+      "commit": "本笔",
+      "src_sha256_16": "6e0ab89bbd844fe9",
+      "lines": 12533,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 0,
+        "ty_helper": 38,
+        "ty_strcmp": 2,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 18964458,
+      "heap_note": "官方自举堆门禁：峰值 18964458 = 37.73%；硬上限 3a-1a 19,051,623，refactor 21,318,012；seg_freed=37（host 自编译 TRV_TABLE_DEBUG 计数）。段回收只在语句/顶层声明边界、保存栈空且无诊断时执行，只 free 整段，下界 IPOS-12。",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "目标文件 44/44 相同（基线接受 44/拒绝 4 为输入集属性；最终链接 1/1）；ASan/UBSan 0（基线=refactor 1688ec2）",
+      "full_gate": "极简模式：全量 187 与 fast 168 不在本批跑（用户 2026-12-09 裁决），留给推送前 pre-push 钩子",
+      "review_followups": "独立评审 3 条非阻断（均未改源码）：①cc/trirv_cc.c:12210-12217 整表释放处注释仍称「本批没有语句/声明边界的段释放」，与本批新增 tok_release 矛盾，属过时注释，留 3a-2 清理；②设计稿 §三 写「断言栈空/未来取 min」，实现为 TOK_SP!=0 时静默跳过（更保守，当前两个边界天然栈空），设计稿按实现口径注记；③ASan UAF 探针由工作流门禁执行（exit=0、seg_freed=37、无 AddressSanitizer），只读评审自身未重跑，不是缺陷。"
     }
   ]
 }

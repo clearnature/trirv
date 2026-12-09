@@ -427,6 +427,24 @@ static Token *tok_at(int i){
     if(s>=LEX.NSEG||!LEX.SEG[s].tok||off>=LEX.SEG[s].cap) return &TOK_NIL;
     return &LEX.SEG[s].tok[off];
 }
+/* 1b-1-release：语句/顶层声明边界回收已消费的整段。只在保存栈为空且无前端诊断时执行
+ * （错误恢复可能回看更早的 token）；下界 = IPOS-12（tok_context 的诊断回看窗口）。
+ * 只 free 整段，当前段与之后段保留；释放出的空洞供 AST/记录分配复用。 */
+static int TOK_SEG_FREED;
+static void tok_release(void){
+    int limit, s, i;
+    if(TOK_SP!=0||CX.err_cnt!=0) return;
+    limit=LEX.IPOS-12;
+    if(limit<=0) return;
+    s=limit/TOK_SEG_SIZE;
+    if(s>LEX.NSEG) s=LEX.NSEG;
+    for(i=0;i<s;i++){
+        if(LEX.SEG[i].tok&&LEX.SEG[i].base+LEX.SEG[i].cap<=limit){
+            free(LEX.SEG[i].tok); LEX.SEG[i].tok=NULL; LEX.SEG[i].cap=0; LEX.SEG[i].base=0;
+            TOK_SEG_FREED++;
+        }
+    }
+}
 static int isid0(int c){ return isalpha(c)||c=='_'; }
 static int isidc(int c){ return isalnum(c)||c=='_'; }
 
@@ -4907,6 +4925,7 @@ static Node* parse_block(void){
         n->lx->items=grow(n->lx->items,&cap,n->lx->nitems,sizeof(Node*));
         n->lx->items[n->lx->nitems++]=parse_stmt_rc();
         if(LEX.FLOAT_SEEN&&CX.err_cnt==e0) fsem_stmt(n->lx->items[n->lx->nitems-1],ln);   /* TRV-TEMP-FLOAT-GUARD：语句解析完即查；出过错的语句已丢弃，不走查 */
+        tok_release();                             /* 1b-1-release：本语句已消费的段可回收 */
     }
     sym_close();
     expect("}"); return n;
@@ -6304,6 +6323,7 @@ static void parse_program(void){
             if(atk(TK_EOF)) break;         /* 同步恰落在文件尾：不再多走一轮 */
         }
         top_start=LEX.IPOS;
+        tok_release();                           /* 1b-1-release：上一顶层声明已消费的段可回收 */
         if(getenv("TRV_TOP")) fprintf(stderr,"[top] '%s' kind=%d\n",cur()->s,cur()->kind);
         skip_attr();                         /* [[noreturn]] void f(…) / [[deprecated]] int x; */
         if(at("_Static_assert")||at("static_assert")){ int ln=cur()->line; take(); parse_static_assert(ln); continue; }
@@ -12185,6 +12205,7 @@ int main(int argc,char**argv){
             fprintf(stderr,"[tables] parse-end VMT=%d/%d VOLP=%d/%d ALND=%d/%d DESG=%d/%d NDEFER=%d EXT live=%d peak=%d\n",
                     SYM.NVMT,SYM.CAPVMT,SYM.NVOLP,128,SYM.NALND,256,SYM.NDESG,SYM.CAPDESG,SYM.NDEFER,
                     (int)SYM.EXT_POOL.live,(int)SYM.EXT_POOL.peak);
+        if(getenv("TRV_TABLE_DEBUG")) fprintf(stderr,"[tables] seg_freed=%d nseg=%d ntok=%d\n",TOK_SEG_FREED,LEX.NSEG,LEX.NTOK);
         err_gate();                /* S4：前端出过错——不进代码生成、不留产物 */
         if (!ast_deep_check()) exit(1);   /* 0.1.21：递归遍历前的总闸 */
         /* 此后不再读 token（lex 只在此处调用一次；AST 只借用 token 的字符串
