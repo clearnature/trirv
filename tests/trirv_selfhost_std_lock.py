@@ -628,12 +628,13 @@ def non_posix_implicit(diag):
 # （_mask_exempt 按锚定位，不依赖 raw/stripped 行号对齐）。豁免 = TY_EXEMPT 表登记过的
 # 设计边界，只减不增；未登记的新标注一律锁红。
 TY_RATCHET = [
-    ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 26),
+    ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 20),
     ("bridge", "type_from_string( + type_to_string( 调用点（8 处全部登记豁免后应=0）", 0),
-    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 20),
+    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 12),
     ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点（C5-1 清点 +cts|aty；B8-d：2820 分派 type_same 语义化后除名；"
                   "M3-3b B1：struct_find 改整数键后归零，ADR-51 C2）", 0),
-    ("ty_strchr", "strchr / strstr 类型串形状探针（C5-1 新立：全量口径基线 32——25 行锚+行计数贴表+根名 24 双向核对；18 处 EXCL 排除登记）", 32),
+    ("ty_strchr", "strchr / strstr 类型串形状探针（C5-1 新立：全量口径基线 32；M3-3b B3-a：incomplete_agg 退役 → 30——"
+                  "22 行锚+行计数贴表+根名 22 双向核对；18 处 EXCL 排除登记）", 30),
 ]
 # TRV-TY-EXEMPT 豁免登记（C4，2026-12-08 用户拍板；统一格式 /* TRV-TY-EXEMPT: <站点> <理由> <审计批> */）。
 # 每处豁免不是「跳过」，是「登记为设计边界」：站点、理由、锚三者齐全，B8 审计清单逐条可查。
@@ -669,6 +670,10 @@ def _mask_exempt(code):
 # + 18 处 token/汇编文本（EXCL 排除登记）。根名计数器（首参 ∈ ty|lty|pbase|mty2|ret|ct|sv|n->s，根 24）
 # 双向核对——新增根名站点无登记即越 32 锁红；站点退役未删表行即锚失配锁红；任何未分类新站点由
 # 「全量 50 分类穷尽」锁红。勘误链 8→14→32（tmp/routeb/m23b/c5_strchr_families.md）。
+# M3-3b B3-a（2026-12-09）：incomplete_agg 改按语义类型判，它的两处 strchr 退役 → 类型串 30 / 全量 48 /
+# 根名 22 / 22 行锚（删表行与源码改动同批）。现行三个期望值见 TY_STRCHR_TOTAL / TY_STRCHR_ROOT_N。
+TY_STRCHR_TOTAL = 48     # strip_c 口径下全文件 strchr/strstr 调用总数（类型串 30 + token/汇编文本 18）
+TY_STRCHR_ROOT_N = 22    # 首参是类型串根名（TY_STRCHR_ROOT）的调用数
 TY_STRCHR_ROOT = re.compile(r"^\s*(ty|lty|pbase|mty2|ret|ct|sv)\b|^\s*n->s\b")
 TY_STRCHR = [
     # (行锚——raw 行内唯一子串, 期望命中行数, 每行期望 strchr/strstr 调用数)
@@ -681,8 +686,6 @@ TY_STRCHR = [
     ("!strchr(ty,'*')||init", 1, 1),          # 3979 int→ptr 诊断（声明类型串）
     ("LAST_TYPE_TAGGED&&strchr(ty,", 1, 2),   # 4024 parse_type_adt 产物（块内纯类型声明）
     ("char *br=strchr(tmp,", 2, 2),           # 4203+6358 dty/gty 拷贝回填（tmp+br，同文行对）
-    ("strchr(ty,'*')) return NULL", 1, 1),    # 4813 incomplete_agg
-    ("去掉数组维度后看元素类型", 1, 1),           # 4814 incomplete_agg
     ("ty && strchr(ty,", 1, 1),               # 5072 is_array（TY_HELPER_NAMES 成员）
     ("if(strchr(mty2,", 1, 2),                # 5222 柔性数组成员判定
     ("int flexm = (strchr(mty2,", 1, 2),      # 5252 同上
@@ -1579,12 +1582,14 @@ int main(int argc, char **argv){
         if _stray:
             okx = False
             whyx.append("未分类 strchr/strstr 行 %s（须入 TY_STRCHR 或 EXCL 登记）" % _stray[:6])
-        if _nroot != 24:
+        if _nroot != TY_STRCHR_ROOT_N:
             okx = False
-            whyx.append("根名计数 %d≠24（新增根名站点须登记）" % _nroot)
-    _nwant = sum(h * w for _, h, w in TY_STRCHR)   # 基线 32 = Σ(命中行数 × 每行调用数)
-    check("L ty_strchr 清点闭环：32/50 分类穷尽（25 行锚+行计数贴表+18 处 EXCL+根名 24 双向核对；勘误链 8→14→32）",
-          okx and _nwant == 32 and sum(_per.values()) == 50 and _kept == 32,
+            whyx.append("根名计数 %d≠%d（新增根名站点须登记）" % (_nroot, TY_STRCHR_ROOT_N))
+    _nwant = sum(h * w for _, h, w in TY_STRCHR)   # 类型串口径 = Σ(命中行数 × 每行调用数)
+    check("L ty_strchr 清点闭环：%d/%d 分类穷尽（%d 行锚+行计数贴表+%d 处 EXCL+根名 %d 双向核对；勘误链 8→14→32→30）"
+          % (_nwant, TY_STRCHR_TOTAL, len(TY_STRCHR), len(TY_STRCHR_EXCL), TY_STRCHR_ROOT_N),
+          okx and _nwant == TY_STRCHR_TOTAL - sum(h * w for _, h, w, _r in TY_STRCHR_EXCL)
+          and sum(_per.values()) == TY_STRCHR_TOTAL and _kept == _nwant,
           "; ".join(whyx[:4]))
 
     # ---------- L2. 函数行数棘轮（2026-12-07 用户批准）----------

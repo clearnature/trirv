@@ -1107,6 +1107,29 @@
       "lesson": "串判定换语义判定，等价性探针除语料外必须带类型变体矩阵（限定 / 别名 / 数组 / 指针 / 匿名 / 嵌套 / 块作用域同名 / 不完整 / _Complex / 导入）——语料代表写过的类型，不代表类型空间。此后每批语义判定改写的定向清单固定带上 trirv_cc_volatile_agg",
       "review": "同批复核：DEF-INIT-CL-01 五版均不可复现（撤销，属 DEF-CL-CTX-01 同族）；DEF-DECL-MIX-01（struct S *p, f(void); 混写被拒）与 DEF-GLOB-CL-01（文件作用域复合字面量被拒）五版皆然，均为明拒的既有缺口，见 tmp/routeb/m23b/defects.md 十七",
       "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送"
+    },
+    {
+      "batch": "T-M3-04b（M3-3b）B3-a——初始化 / 聚合体语境的串助手退役：fsem_tyname / float_conv / fsem_init、untyped_agg_init / untyped_agg_walk 的类型串形参 → Type*（匿名槽取 slot_adt；诊断文本经 ty_print）；incomplete_agg 改按语义类型判（数组看元素类型；元素是没进布局表的聚合体 = 不完整）；匿名成员判定 struct_find(mty) → struct_of(mty_adt)；agg_of、fn_param_type_now 退役。ty_helper 20→12、ty_decl 26→20、ty_strchr 32→30（incomplete_agg 的两处 strchr）",
+      "commit": "本笔",
+      "src_sha256_16": "9060549a2f91d13b",
+      "lines": 12674,
+      "ratchet": {
+        "ty_decl": 20,
+        "bridge": 0,
+        "ty_helper": 12,
+        "ty_strcmp": 0,
+        "ty_strchr": 30
+      },
+      "heap_peak_tryte": 18199620,
+      "heap_note": "官方自举堆门禁：峰值 18199620 = 36.2%（cedc2d3 18,218,952 = 36.2%）；源码 12,696→12674 行",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "目标文件 44/44 相同（基线=cedc2d3 a6881f4c；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 实跑 0（本批起 diffid 第 3 参数传 ASan 二进制）",
+      "correction": "更正：B2-b（3805d19）与 DEF-QUAL-AGG-01（cedc2d3）两条里的「ASan/UBSan 0」不是实跑结果——当时 diffid 没传第 3 参数，计数器恒 0。那两批的代码已包含在本批的 ASan 实跑里（44 输入 + 最终链接，0 报错）；更早各批的 ASan 结论未复核",
+      "lock": "PASS 197/0（五棘轮 20/0/12/0/30；ty_strchr 22 行锚零失配；闭环期望值改为常量 TY_STRCHR_TOTAL=48 / TY_STRCHR_ROOT_N=22）",
+      "probe": "探针 5（apply_p5.py + p5_run.py，只在探针树里）：各站点「旧串判定 vs 候选语义判定」的评估次数 / 不一致——S1 fsem_init 数组与聚合体判定 + 诊断文本 863/0；S10 浮点诊断文本（实参 58 / 强转 84 / 返回 237）379/0；S2 untyped_agg_init 7,987/0；S3 返回类型 3,713/0、形参类型 1/0；S4 incomplete_agg 五个调用点 18,353/2；S5 匿名成员 18/0；S6 成员尺寸 7,310/2（S4 / S6 的不一致全是出错恢复态的空类型：语义缺席须按「不查 / 取 9」，属 B3-b）；S9 全局初值里语义类型缺席的回退 0 次评估（无覆盖，留在边界）。这些站点拿到的类型串已是规范打印（别名已展开），所以纯语义判定可保真",
+      "wide_identity": "宽口径恒等（tmp/routeb/m23b/cmp_all.py）：探针 5 用过的全部 305 个输入（语料 + 13 套现有套件夹具 + 类型变体矩阵 + 边界用例；接受 288 / 拒绝 17）上，基线与本批的退出码 + 诊断文本 + 产物字节 305/305 相同——含不完整类型诊断的文本。比 diffid（44 输入、只比产物）宽",
+      "regression": "15 套全绿（volatile_agg 28/0、compound_lit 13/0、topdecl 16/0、static_init 53/0、declarator 208/0、constexpr_layer 145/0、c_constructs 3/0、multi_error 38/0、struct_e2e、fnptr_agg_ret 94/0、scope 14/0、complex 10/0、type_unit 16/0、vcall_agg_ret 14/0、float_guard 135/0）；类型变体矩阵 57/57；初始化/sret 白盒、键空间白盒全绿",
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）"
     }
   ]
 }
