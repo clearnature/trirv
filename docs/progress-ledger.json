@@ -1130,6 +1130,30 @@
       "wide_identity": "宽口径恒等（tmp/routeb/m23b/cmp_all.py）：探针 5 用过的全部 305 个输入（语料 + 13 套现有套件夹具 + 类型变体矩阵 + 边界用例；接受 288 / 拒绝 17）上，基线与本批的退出码 + 诊断文本 + 产物字节 305/305 相同——含不完整类型诊断的文本。比 diffid（44 输入、只比产物）宽",
       "regression": "15 套全绿（volatile_agg 28/0、compound_lit 13/0、topdecl 16/0、static_init 53/0、declarator 208/0、constexpr_layer 145/0、c_constructs 3/0、multi_error 38/0、struct_e2e、fnptr_agg_ret 94/0、scope 14/0、complex 10/0、type_unit 16/0、vcall_agg_ret 14/0、float_guard 135/0）；类型变体矩阵 57/57；初始化/sret 白盒、键空间白盒全绿",
       "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）"
+    },
+    {
+      "batch": "T-M3-04b（M3-3b）B3-b——尺寸与数组维度的串助手退役：成员布局 ty_bytes(mty2) → obj_size(gadt)（ty_bytes_w 的语义版，同一套回退：ADT 正尺寸 → 数组按元素递归 → 布局表尺寸 → 9；越限检查共用 size_checked）；全局数组空首维回填、局部字符数组串初始化 array_count → type_array_len；array_count 退役。ty_helper 12→8、ty_decl 20→18",
+      "commit": "本笔",
+      "src_sha256_16": "6395591e6d03a0d9",
+      "lines": 12691,
+      "ratchet": {
+        "ty_decl": 18,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 30
+      },
+      "heap_peak_tryte": 18479187,
+      "heap_note": "官方自举堆门禁：峰值 18479187 = 36.8%（5813d16 18,199,620 = 36.2%）；源码 12,674→12691 行；+0.6 个点是分配序列台阶，见 heap_bisect",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "目标文件 44/44 相同（基线=5813d16 9060549a；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 实跑 0",
+      "lock": "PASS 197/0（五棘轮 18/0/8/0/30）",
+      "probe": "探针 5：S6 成员尺寸 7,310 次评估 / 2 次不一致（出错恢复态的空类型：语义缺席取 9）；S7/S8 数组首维 212 / 0。补 11 个尺寸边界用例进宽口径恒等：超限成员（object size exceeds limit）、空结构数组成员（同样报超限）、不完整类型的数组成员、柔性成员、500 万字符数组成员（维度解析期即拒）——基线与本批诊断逐字相同",
+      "wide_identity": "宽口径恒等（cmp_all.py）：316 个输入（接受 295 / 拒绝 21）退出码 + 诊断 + 产物 316/316 相同",
+      "regression": "15 套全绿；类型变体矩阵 57/57；初始化/sret 白盒、键空间白盒全绿",
+      "remaining": "ty_helper 余 8 处全在尺寸解码链内：is_ptr（pointee 内）、is_array ×2（ty_bytes_w 内；全局初值语义类型缺席的回退）、array_elem、ty_bytes_w ×2、struct_find ×2（桥回调 struct_type_cb；ty_bytes_w 空结构兜底）。ty_decl 余 18 = 解码链 13 处定义与前置 + SymEnt.ty 字段 + ptype_push / ptr_init_check 签名",
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）",
+      "heap_bisect": "堆 36.2%→36.8%（+279,567）不是数据结构增长：变体二分（每个变体单独跑官方堆探针）——只改数组首维 18,203,328=36.2%；只改成员尺寸 18,239,058=36.3%；两处都改（本批）18,479,187=36.8%（复测相同，数字确定）；本批 + 保留 array_count 定义但无人调用 18,241,704=36.3%。被编译的程序（编译器自身源码）少一个 13 行函数就触发约 24 万 tryte 的分配序列台阶。解析点只涨 38,583（与 +17 行源码相符），增量全在解析完成→编译完成一段。不做人工填充去凑数字；台阶来源（疑似某张表扩容 / 分配器块尺寸）留作降堆线索"
     }
   ]
 }

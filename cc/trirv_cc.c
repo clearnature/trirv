@@ -3822,7 +3822,7 @@ static StructDef* struct_find(const char*ty);
 static int is_array(const char*ty);
 static int is_ptr(const char*ty);
 static char* array_elem(const char*ty);
-static int array_count(const char*ty);
+static int obj_size(Type *t);   /* 前置：对象尺寸（语义版，定义在尺寸解码入口之后） */
 static void desg_add(Node*item,int is_member,const char*name,int index,int line){
     if(SYM.NDESG>=SYM.CAPDESG){
         SYM.CAPDESG=SYM.CAPDESG?SYM.CAPDESG*2:256;
@@ -5425,7 +5425,7 @@ member_reg:
             int off=isu?0:((pos+aln-1)/aln)*aln;
             if(aln>maxaln) maxaln=aln;
             int flexm = (strchr(mty2,'[') && strchr(mty2,'[')[1]==']' && mty2[strlen(mty2)-1]!='*');
-            int msz=flexm?0:ty_bytes(mty2);                 /* 柔性数组成员：不占尺寸 */
+            int msz=flexm?0:obj_size(gadt);                /* 柔性数组成员：不占尺寸；M3-3b B3-b：按语义类型取尺寸 */
             if(flexm) sd.layout_fix=1;                      /* ADT 把 0 尺寸当 9：布局以本表为准 */
             if(isu){ if(msz>pos) pos=msz; } else pos=off+msz;
             GROW(sd.m,sd.cap,sd.nm,Member);
@@ -5460,7 +5460,7 @@ member_reg:
  * 元素类型串 + 维度组序列、外维在前，元素类型自身是数组时维度组直接续在后面（int[2][3] 是「2 个 int[3]」），
  * 是指向数组的指针时中间隔一个 '*'（int[6]*[2] 是「2 个 int[6]*」）。取第一个 '[' 会把 int[6]*[2] 的
  * 元素类型取成 int*[2]，「指向数组的指针」数组的初始化式从第 2 项起就存错位置。
- * array_count 里是同一段回扫（没有另立字符串类型助手：棘轮四项不变）。 */
+ * M3-3b B3-b：array_count（同一回扫取首维）已退役，数组首维一律读语义维度 type_array_len。 */
 static char* array_elem(const char*ty){
     const char*b=NULL, *e;
     size_t n=ty?strlen(ty):0;
@@ -5478,18 +5478,6 @@ static char* array_elem(const char*ty){
     memcpy(out,ty,(size_t)(b-ty)); out[b-ty]=0;
     if(e&&e[1]) strcat(out,e+1);
     return out;
-}
-static int array_count(const char*ty){
-    const char*b=NULL;
-    size_t n=ty?strlen(ty):0;
-    if(n&&ty[n-1]==']'){
-        while(n>0&&ty[n-1]==']'){
-            while(n>0&&ty[n-1]!='[') n--;
-            if(n==0){ n=0; break; }
-            b=ty+n-1; n--;
-        }
-    }
-    return b?atoi(b+1):0;
 }
 static void pointee(const char*ty,char*buf,size_t cap){
     if(!is_ptr(ty)){ snprintf(buf,cap,"%s",ty?ty:""); return; }
@@ -5536,14 +5524,43 @@ static tri_wide ty_bytes_w(const char*ty,int*ok){
     }
     return 9;
 }
-static int ty_bytes(const char*ty){
-    int ok=1; tri_wide n=ty_bytes_w(ty,&ok);
+/* 尺寸合法化：越限 / 非法维度即报错退出（ty_bytes 与语义版 obj_size 同一条检查）。 */
+static int size_checked(tri_wide n,int ok){
     if(!ok || n<0 || n>TRI_MAX_OBJ_BYTES){
         fprintf(stderr,"object size exceeds limit %d (or invalid array dimension)\n",
                 TRI_MAX_OBJ_BYTES);
         exit(1);
     }
     return (int)n;
+}
+static int ty_bytes(const char*ty){
+    int ok=1; return size_checked(ty_bytes_w(ty,&ok),ok);
+}
+/* 对象尺寸（语义版，M3-3b B3-b）：ty_bytes_w 的同口径回退——ADT 正尺寸 → 数组按元素递归 → 布局表
+ * 尺寸（空结构 size=0）→ 9；语义缺席按 9。给没有类型串的调用点用（成员布局）。尺寸解码入口
+ * ty_bytes 的输入本身就是类型串（TRVO 导入 / 指针步长哨兵 / VMT 参数块），仍在。 */
+static tri_wide obj_size_w(Type *t,int *ok){
+    StructDef *sd;
+    long long n;
+    tri_wide es;
+    if(!t) return 9;
+    if(type_kind(t)!=TY_VOID&&type_size(t)>0) return (tri_wide)type_size(t);
+    if(type_kind(t)==TY_ARRAY){
+        n=type_array_len(t);
+        if(n<=0||n>TRI_MAX_OBJ_BYTES){ *ok=0; return 0; }
+        es=obj_size_w(type_base(t),ok);
+        if(!*ok || es<=0 || n > TRI_MAX_OBJ_BYTES/es){ *ok=0; return 0; }
+        return (tri_wide)n*es;
+    }
+    sd=struct_of(t);
+    if(sd){
+        if(sd->size<0 || sd->size>TRI_MAX_OBJ_BYTES){ *ok=0; return 0; }
+        return sd->size;
+    }
+    return 9;
+}
+static int obj_size(Type *t){
+    int ok=1; return size_checked(obj_size_w(t,&ok),ok);
 }
 
     /* 0.1.16：原型返回类型/变参——
@@ -6526,7 +6543,7 @@ static void parse_program(void){
                 if(gadt&&type_kind(gadt)==TY_ARRAY){   /* C2-b：语义 kind（gadt 与 gty 同源声明派生） */
                     /* 未显式给维度且初始化为字符串/列表的：C 语义由初始化推断。
                        我们的 dim_text 对空维度记 "0" —— 这里按初始化补齐。 */
-                    int cnt=array_count(gty);
+                    int cnt=(int)type_array_len(gadt); if(cnt<0) cnt=0;   /* M3-3b B3-b：语义首维（空维度记 -1 → 0） */
                     Node*init=decl->dx->dinit[i];
                     if(cnt==0&&init){
                         if(init->k==N_STR) cnt=init->slen;   /* slen 含结尾 NUL；此前多算一个元素（M2-3a B3） */
@@ -10117,7 +10134,7 @@ static void gen_stmt_r(Node*n){
                 { char sb[64]; snprintf(sb,sizeof(sb),"__strocc_%d",st->strsym); emit_ri_sym("ADDI", sa, ZERO, sb); }
                 int ncopy=st->slen;
                 {
-                  int cap=array_count(v->ty);
+                  int cap=(int)type_array_len(v->adt); if(cap<0) cap=0;   /* M3-3b B3-b：语义首维 */
                   if(ncopy>cap) ncopy=cap;          /* 无 NUL 形态（C 标准 §6.7.9） */
                 }
                 for(int b2=0;b2<ncopy;b2++){
@@ -10127,7 +10144,7 @@ static void gen_stmt_r(Node*n){
                 }
                 CG.TDN=0;
                 /* 其余元素补 NUL（仅当数组比串长——C 要求尾部零填充） */
-                { int cap=array_count(v->ty);
+                { int cap=(int)type_array_len(v->adt); if(cap<0) cap=0;
                   for(int b2=ncopy;b2<cap;b2++)
                       store_off(0, 8, v->off+b2, slot_char_t());
                 }

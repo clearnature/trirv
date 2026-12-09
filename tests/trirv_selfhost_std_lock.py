@@ -628,9 +628,9 @@ def non_posix_implicit(diag):
 # （_mask_exempt 按锚定位，不依赖 raw/stripped 行号对齐）。豁免 = TY_EXEMPT 表登记过的
 # 设计边界，只减不增；未登记的新标注一律锁红。
 TY_RATCHET = [
-    ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 20),
+    ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 18),
     ("bridge", "type_from_string( + type_to_string( 调用点（8 处全部登记豁免后应=0）", 0),
-    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 12),
+    ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 8),
     ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点（C5-1 清点 +cts|aty；B8-d：2820 分派 type_same 语义化后除名；"
                   "M3-3b B1：struct_find 改整数键后归零，ADR-51 C2）", 0),
     ("ty_strchr", "strchr / strstr 类型串形状探针（C5-1 新立：全量口径基线 32；M3-3b B3-a：incomplete_agg 退役 → 30——"
