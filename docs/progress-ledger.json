@@ -1083,6 +1083,30 @@
       "regression": "复合字面量 13/0、文件作用域定义带声明符 16/0、static_init 53/0、declarator 208/0、constexpr_layer 145/0、c_constructs 3/0、multi_error 38/0、struct_e2e、fnptr_agg_ret 94/0、scope 14/0；初始化/sret 白盒 9 例全绿（产物与基线逐字节相同）；键空间白盒全绿",
       "followup": "CG.FNRETS 自 B2-a 起只写不读（待 B3 清点后退役）；ty_strchr 32 处仍在（B4 逐点裁决）",
       "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）"
+    },
+    {
+      "batch": "DEF-QUAL-AGG-01 修复——带限定符聚合体的布局表反查落空（B2-a 引入的错编回归 + C2-a 起的既有错编，同一根因）：struct_of(Type*) 按 Type 指针恒等反查，而限定形态 type_qualified 是共享 sdef 的浅拷贝，volatile struct P 成员 / 变量的语义类型与布局表里那份不是同一个指针。修法：按聚合体定义（TypeStruct）恒等反查。新增回归套件 tests/trirv_cc_volatile_agg.py（28 项，期望值 = 宿主实测，已注册）",
+      "commit": "本笔",
+      "src_sha256_16": "a6881f4cb562e819",
+      "lines": 12696,
+      "ratchet": {
+        "ty_decl": 26,
+        "bridge": 0,
+        "ty_helper": 20,
+        "ty_strcmp": 0,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 18218952,
+      "heap_note": "官方自举堆门禁：峰值 18218952 = 36.2%（3805d19 18,217,143 = 36.2%）；源码 12,688→12696 行",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "目标文件 44/44 相同（基线=3805d19 a7579b2c；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0——语料无 volatile 聚合体，本缺陷在差分口径下不可见",
+      "lock": "PASS 197/0（五棘轮 26/0/20/0/32 不变）",
+      "symptom": "volatile 聚合体的括号初始化被当标量只填第一个成员：struct V v = { { 1, 2 }, 3 } 求和 宿主 6 / VM 4；{ .p.y = 5 } 直接报 unknown field。成员 / 局部 / 全局 / 设计器 / 链式设计器 / 复合字面量 / 外层数组 / 嵌套 / 指针写入 / typedef 共 14 例回归（基线 8bb701f 全对）；volatile 结构体按值传参 / 作返回类型 / 用返回值初始化 4 例为既有错编（基线同样错：0 / 18 / 243 / 243）",
+      "regression": "新套件：修复后 28 PASS / 0 FAIL；修复前 3805d19 10/18、B2-a 9d9cb46 10/18、基线 8bb701f 24/4。另 14 套定向全绿（compound_lit 13/0、topdecl 16/0、static_init 53/0、declarator 208/0、constexpr_layer 145/0、c_constructs 3/0、multi_error 38/0、struct_e2e、fnptr_agg_ret 94/0、scope 14/0、complex 10/0、type_unit 16/0、vcall_agg_ret 14/0）；初始化/sret 白盒全绿；_Complex 15 例三版结果相同",
+      "origin": "M3-3b B3 读接口时发现（type_qualified 的浅拷贝语义 vs struct_of 的指针恒等）；B2-a 的门禁（diffid + L3 + 锁 + 10 套定向）全绿却带着它",
+      "lesson": "串判定换语义判定，等价性探针除语料外必须带类型变体矩阵（限定 / 别名 / 数组 / 指针 / 匿名 / 嵌套 / 块作用域同名 / 不完整 / _Complex / 导入）——语料代表写过的类型，不代表类型空间。此后每批语义判定改写的定向清单固定带上 trirv_cc_volatile_agg",
+      "review": "同批复核：DEF-INIT-CL-01 五版均不可复现（撤销，属 DEF-CL-CTX-01 同族）；DEF-DECL-MIX-01（struct S *p, f(void); 混写被拒）与 DEF-GLOB-CL-01（文件作用域复合字面量被拒）五版皆然，均为明拒的既有缺口，见 tmp/routeb/m23b/defects.md 十七",
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送"
     }
   ]
 }

@@ -4964,15 +4964,23 @@ static StructDef* struct_find(const char*ty){
         if(SYM.STRUCTS[i].ikey==k) return &SYM.STRUCTS[i];
     return NULL;
 }
-/* Type* → 布局表（C2-a）：按 StructDef.adt 指针恒等反查（线性扫表，自编译 31 条，非热点）。
+/* Type* → 布局表（C2-a）：按聚合体定义（TypeStruct）恒等反查（线性扫表，自编译 31 条，非热点）。
  * 哨兵（__trv_complex 手工登记）与导入不透明聚合体 adt=NULL，查不到 = 与旧串路径同判。
- * 不在 TY_HELPER_NAMES 闭集：吃 Type* 不吃类型串，不是字符串类型助手。 */
+ * 不在 TY_HELPER_NAMES 闭集：吃 Type* 不吃类型串，不是字符串类型助手。
+ * DEF-QUAL-AGG-01（2026-12-09，B2-a 引入）：此前按 Type 指针恒等。限定形态（type_qualified）是
+ * **共享 sdef 的浅拷贝**——`volatile struct P` 成员 / 变量的语义类型与布局表里那份不是同一个
+ * 指针，按指针查落空，括号初始化被当成标量只填第一个成员（成员 / 局部 / 全局三种位置都错）。 */
 static StructDef* struct_of(Type *t){
     int i, k;
+    TypeStruct *ts;
     if(!t) return NULL;
     k=type_kind(t);
     if(k!=TY_STRUCT&&k!=TY_UNION) return NULL;
-    for(i=0;i<SYM.NSTRUCT;i++) if(SYM.STRUCTS[i].adt==t) return &SYM.STRUCTS[i];
+    ts=type_struct_info(t);
+    for(i=0;i<SYM.NSTRUCT;i++){
+        Type *a=SYM.STRUCTS[i].adt;
+        if(a&&(a==t||(ts&&type_struct_info(a)==ts))) return &SYM.STRUCTS[i];
+    }
     return NULL;
 }
 
