@@ -274,6 +274,7 @@ SUITES = [
     ("trirv_cc_topdecl.py", "trirv_cc 文件作用域定义带声明符契约 16 项（DEF-TOPDECL-01 回归）", False, None),
     ("trirv_cc_compound_lit.py", "trirv_cc 复合字面量初始化列表契约 13 项（DEF-CL-CTX-01 回归）", False, None),
     ("trirv_cc_volatile_agg.py", "trirv_cc 带限定符聚合体契约 28 项（DEF-QUAL-AGG-01 回归）", False, None),
+    ("trirv_cc_type_matrix.py", "trirv_cc 类型变体矩阵——括号初始化 × 类型变体 57 项（语义判定改写的等价性护栏）", False, None),
     ("trirv_cc_type_unit.py", "Type ADT 单元三列同源——宿主严格 + ASan / trirv_cc / tri-tcc（479 项）", False, None),
     ("trirv_type_coverage.py", "trirv_type 覆盖率门禁——行 ≥90% / 分支 ≥80% 实测（M1 退出闸门）", False, None),
     ("trirv_cc_type_fuzz.py", "trirv_cc Type ADT 布局模糊 80 结构", False, None),

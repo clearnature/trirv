@@ -158,8 +158,9 @@ B3-c 之后 `ty_decl` 15 / `ty_helper` 8 **全部落在「尺寸解码链」里*
 
 **教训**：差分 44/44 逐字节相同 + L3 + 锁全绿，仍然带着 DEF-CL-CTX-01 与 DEF-QUAL-AGG-01——语料代表
 「写过的类型」，不代表类型空间。此后每批语义判定改写固定带类型变体矩阵（限定 / 别名 / 数组 / 指针 /
-匿名 / 嵌套 / 块作用域同名 / 不完整 / `_Complex`；57 例）与三套回归（`trirv_cc_volatile_agg`、
-`trirv_cc_compound_lit`、`trirv_cc_topdecl`）。
+匿名 / 嵌套 / 不完整 / `_Complex`；57 例，已固化为 `tests/trirv_cc_type_matrix.py`——在基线 `8bb701f` 上红 1 例
+（DEF-TOPDECL-01 的形态），现行 57 / 57）与三套回归（`trirv_cc_volatile_agg`、`trirv_cc_compound_lit`、
+`trirv_cc_topdecl`）。M3-3b 共新增 4 套 114 项进全量。
 
 既有、未修（各修一批带回归）：DEF-INIT-ANON-01/02、DEF-INIT-STR-01/02、DEF-DECL-MIX-01
 （`struct S *p, f(void);` 混写被拒）、DEF-GLOB-CL-01（文件作用域复合字面量被拒）。复现与现场见进度账本

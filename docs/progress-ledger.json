@@ -1231,6 +1231,36 @@
         "docs"
       ],
       "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送"
+    },
+    {
+      "batch": "T-M3-04b（M3-3b）收官准备——类型变体矩阵固化为 tests/trirv_cc_type_matrix.py（57 项，已注册进全量；源码不变）。M3-3b 累计新增 4 套 114 项：topdecl 16、compound_lit 13、volatile_agg 28、type_matrix 57",
+      "commit": "本笔",
+      "src_sha256_16": "b697109869e01710",
+      "lines": 12716,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18459054,
+      "heap_note": "源码未变，沿用 B4-a 实测：峰值 18459054 = 36.7%",
+      "l3": "参考 B4-a（未重跑，源码未变）",
+      "diffid": "参考 B4-a 44/44 + ASan/UBSan 0（未重跑，源码未变）",
+      "lock": "PASS 197/0（五棘轮 15/0/8/0/15 不变）",
+      "red_self_proof": "新套件在三个版本上：基线 8bb701f 56 PASS / 1 FAIL（红的正是 DEF-TOPDECL-01 的形态：文件作用域结构体定义 + 声明符）；B2-b 3805d19 57/0；当前 57/0",
+      "m33b_summary": "入口 4e79abc 五棘轮 48/0/38/2/32、堆 36.5%、源码 12,724 行 → 现行 15/0/8/0/15、堆 36.7%、12,716 行；本地提交 13 笔（含本笔：B1–B4 八个批次、三笔缺陷修复、账本 + ADR-51 立项）；全量清单 188 → 192 套。各批明细见 ADR-51 第八节",
+      "pending_user": [
+        "尺寸解码链地板登记方式（ty_decl 15 / ty_helper 8；四要素见 ADR-51 8.2）",
+        "M3-3b 收官前是否跑全量 192 / fast（极简模式下至今未跑）",
+        "13 笔本地提交的里程碑推送授权",
+        "可选 B3-d：解析期按标签查，去掉 3 处 struct_type_cb 绕串"
+      ],
+      "census": [
+        "tests"
+      ],
+      "full_gate": "极简模式：全量 192 / fast 至今未跑；本地提交，不推送"
     }
   ]
 }
