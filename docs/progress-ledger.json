@@ -1635,6 +1635,35 @@
         "tools"
       ],
       "next": "既有缺陷分批修（用户 2026-12-10 裁决：初始化类优先，每批定向 + diffid + L3，不跑全量）：DEF-INIT-ANON-01/02 → DEF-INIT-STR-01/02 → DEF-DECL-MIX-01 / DEF-GLOB-CL-01（后者是否做待裁决）；新量出的 DEF-PARAM-01 / DEF-ALND-01 / DEF-CAST-NARROW-CONST-01 / STATIC-01 / union 零填充的排序待裁决"
+    },
+    {
+      "batch": "DEF-PARAM-01 + VOLP 同批修（用户 2026-12-10 裁决约束 1：安全缺陷优先于语义缺陷，不排到六项之后、不与 DEF-INIT-ANON 同批）：函数形参三张表（ptypes / params 堆表、padts 栈数组，原各按 32 分配、写入无边界检查）改为公共容量同步翻倍 + 内存不足报错退出 125；padts 移到堆、形参表读完后释放；形参语义类型表按实际个数 memcpy（原静默截到 32）；volatile 形参表 VOLP 由定长 128（超限静默丢条）改为堆上按需翻容，TRV_TABLE_DEBUG 增 VOLP peak 高水位；回归套件 tests/trirv_cc_param_count.py（21 项）并登记进全量清单",
+      "commit": "本笔",
+      "src_sha256_16": "f81cc8dd5861301e",
+      "lines": 12741,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18645345,
+      "heap_note": "37.1%（上一条 36.7%；+185,922 tryte。源码 +23 行净增；VOLP 由 SYM 内嵌数组改为堆分配）",
+      "l3": "PASS：stage1 电池 25/0、stage2 电池 25/0、固定点 stage2 与 stage1 逐字节一致",
+      "diffid": "44/44 字节恒等（目标文件相同 44 / 不同 0；最终链接 1/1；基线 = 上一提交 f4bcfe7 源码的 O2 二进制 19fb1275639036ec）；ASan 二进制作第 3 参数实传（ad4f3a14893d2ccd）：44 例目标文件 + 链接，ASan/UBSan 报错 0。宿主编译器编自身的产物与堆探针的 guest 自编译产物同为 d5880b0b3ea3fa9b（725,102 B）",
+      "gates": "极简门禁（全量 / fast 未跑）：定向 18 套（17 套清单 + 本批新套件）逐套经 runner 默认 strict 全 PASS；套件内含 ASan 版编译器编 33 / 100 / 129 / 200 个形参，零报错",
+      "suites": "全量清单 191 → 192（runner --list 实测 192；新增 trirv_cc_param_count）",
+      "red_self_proof": "① 旧编译器（修复前源码的 O2 / ASan 二进制，套件支持 TRV_CC_BIN / TRV_CC_ASAN_BIN 指定）：4 PASS / 17 FAIL——33 个起 internal、100 个起 SIGABRT、ASan 四档全红、无 VOLP peak 字段；② 变异体（vol_param_add 开头加 if(NVOLP>=128) return 还原静默丢条）：20 PASS / 1 FAIL，只有 volatile_130_volp_peak 一项红（峰值 128）",
+      "lock": "PASS 201/0（写入本条后主树单跑）",
+      "scope_note": "同批只动这两处。函数式宏形参名表 PMACROS.params[16] 顺带实测：16 个可用、第 17 个起硬报错（too many macro parameters >16，2026-12-05 起），符合定长表纪律，不是越界；上限 16 低于 C99 的 127，属能力上限，未动",
+      "push_state": "origin/cpp-frontend = 7b9e42e（M3-3b 收官已推）；f4bcfe7 与本笔都只本地提交，不推送",
+      "not_run": "全量 / fast 未跑（极简模式）；run_all_tests.py --san 未跑",
+      "census": [
+        "cc",
+        "tests"
+      ],
+      "next": "清零契约确认报告已取证（三类对象都是整体清零后按列表写入）；union 同根三条规则按宿主实测定稿（clang 与 gcc 85 例逐例一致）；六项缺陷批 1 = DEF-INIT-ANON-01/02 + 具名 union 三条规则，基于统一的槽 / 叶子字段视图"
     }
   ]
 }

@@ -1995,8 +1995,10 @@ typedef struct SymState {
     int CAPDESG;
     Type *INIT_TY_ADT;     /* 正在解析的初始化列表的目标语义类型（M3-3b B2-b：类型串上下文退役） */
     int DECL_KEEP_SEMI;
-    VolParam VOLP[128];
+    VolParam *VOLP;        /* volatile 形参表：堆上按需翻容（DEF-PARAM-01 同批；原 VOLP[128] 超限静默丢条） */
     int NVOLP;
+    int CAPVOLP;
+    int VOLP_PEAK;         /* 占用高水位——只给 TRV_TABLE_DEBUG 看（parse-end 时已按函数清尾，NVOLP 恒为 0） */
     int TOP_VOLATILE;
     int MEMB_VOLATILE;
     int PARAM_VOL;
@@ -4089,7 +4091,14 @@ static Type *type_apply_volatile(Type *t){
     return type_qualified(CX.types,t,TQ_VOLATILE);
 }
 static void vol_param_add(Node*fn,int idx){
-    if(SYM.NVOLP<128){ SYM.VOLP[SYM.NVOLP].fn=fn; SYM.VOLP[SYM.NVOLP].idx=idx; SYM.NVOLP++; }
+    if(SYM.NVOLP>=SYM.CAPVOLP){            /* 定长表超限纪律：超限检测 + 动态扩容，不静默丢条 */
+        int nc=SYM.CAPVOLP?SYM.CAPVOLP*2:128;
+        VolParam*nv=realloc(SYM.VOLP,(size_t)nc*sizeof(VolParam));   /* 元素非指针宽：手写 realloc，不走 GROW */
+        if(!nv){ fprintf(stderr,"trirv_cc: out of memory（volatile 形参表）\n"); exit(125); }
+        SYM.VOLP=nv; SYM.CAPVOLP=nc;
+    }
+    SYM.VOLP[SYM.NVOLP].fn=fn; SYM.VOLP[SYM.NVOLP].idx=idx; SYM.NVOLP++;
+    if(SYM.NVOLP>SYM.VOLP_PEAK) SYM.VOLP_PEAK=SYM.NVOLP;
 }
 /* M3-04-2a：函数下降完即删本函数的 VOLP 条目（键=常驻 N_FUNC；只有 gen_func 消费）。 */
 static void volp_drop_fn(Node*fn){
@@ -6614,9 +6623,13 @@ static void parse_program(void){
         expect("(");
         int noar = at(")");                  /* `f()`：形参个数未知（C 无原型声明） */
         Node*f=nnew(N_FUNC); f->fx->rettype=ret; f->fx->ret_adt=ret_adt; f->s=name; f->fx->is_static=fn_link_static(name,fn_static);
-        f->fx->ptypes=malloc(sizeof(char*)*32);
-        f->fx->params =malloc(sizeof(char*)*32);
-        Type *padts[32];                   /* 各形参的语义类型，形参表读完后按个数分配登记 */
+        /* DEF-PARAM-01（2026-12-10）：三张形参表原各按 32 分配、写入无边界检查——第 33 个形参起堆越界 + 栈越界
+         * （padts 原是栈数组 Type *[32]），33–64 个报 internal、≥100 个编译器段错误。改成同步按需翻倍。 */
+        int pcap=32;                      /* 三张表的公共容量 */
+        f->fx->ptypes=malloc(sizeof(char*)*(size_t)pcap);
+        f->fx->params =malloc(sizeof(char*)*(size_t)pcap);
+        Type **padts=malloc(sizeof(Type*)*(size_t)pcap);   /* 各形参的语义类型，形参表读完后按个数分配登记 */
+        if(!f->fx->ptypes||!f->fx->params||!padts){ fprintf(stderr,"trirv_cc: out of memory（形参表）\n"); exit(125); }
         if(!at(")")){
             int void_only = (ret_adt&&type_kind(ret_adt)==TY_VOID) && at("void")   /* C3b：语义判定 */
                             && tok_at(LEX.IPOS+1)->s && !strcmp(tok_at(LEX.IPOS+1)->s,")");
@@ -6626,6 +6639,15 @@ static void parse_program(void){
                     if(accept("...")){ f->fx->variadic=1; break; }
                     if(at("void") && tok_at(LEX.IPOS+1)->s && !strcmp(tok_at(LEX.IPOS+1)->s,")")) {
                         take(); break;                     /* (void) 形参表：lookahead 再吃 */ 
+                    }
+                    if(f->fx->nparams>=pcap){      /* DEF-PARAM-01：三张表同步翻倍（写在任何一个形参之前） */
+                        char **nt,**nn; Type **na;
+                        pcap*=2;
+                        nt=realloc(f->fx->ptypes,sizeof(char*)*(size_t)pcap);
+                        nn=realloc(f->fx->params, sizeof(char*)*(size_t)pcap);
+                        na=realloc(padts,          sizeof(Type*)*(size_t)pcap);
+                        if(!nt||!nn||!na){ fprintf(stderr,"trirv_cc: out of memory（形参表扩容）\n"); exit(125); }
+                        f->fx->ptypes=nt; f->fx->params=nn; padts=na;
                     }
                     Type *padt=NULL, *pldt=NULL;    /* 形参说明符的语义类型 / 布局类型 */
                     char*pt=parse_type_adt(&padt,&pldt,NULL,NULL);
@@ -6745,11 +6767,12 @@ static void parse_program(void){
                     f->fx->nparams++;
                 } while(accept(","));
             }
-            if(f->fx->nparams>0){              /* 形参的语义类型表：按形参个数分配 */
+            if(f->fx->nparams>0){              /* 形参的语义类型表：按形参个数分配（原 memcpy 把份数静默截到 32） */
                 f->fx->ptypes_adt=calloc(f->fx->nparams,sizeof(Type*));
-                memcpy(f->fx->ptypes_adt,padts,sizeof(Type*)*(f->fx->nparams<32?f->fx->nparams:32));
+                memcpy(f->fx->ptypes_adt,padts,sizeof(Type*)*(size_t)f->fx->nparams);
             }
         }
+        free(padts);
         expect(")");
         /* 括号写法的函数：跳过声明符余下的部分 */
         if(fn_lp_end>=0){
@@ -12387,9 +12410,9 @@ int main(int argc,char**argv){
         CG.IS_TRVO = strlen(argv[2])>5 && !strcmp(argv[2]+strlen(argv[2])-5,".trvo");
         parse_program();
         if(getenv("TRV_TABLE_DEBUG"))
-            fprintf(stderr,"[tables] parse-end VMT=%d/%d VOLP=%d/%d ALND=%d/%d DESG=%d/%d NDEFER=%d EXT live=%d peak=%d\n",
-                    SYM.NVMT,SYM.CAPVMT,SYM.NVOLP,128,SYM.NALND,256,SYM.NDESG,SYM.CAPDESG,SYM.NDEFER,
-                    (int)SYM.EXT_POOL.live,(int)SYM.EXT_POOL.peak);
+            fprintf(stderr,"[tables] parse-end VMT=%d/%d VOLP=%d/%d ALND=%d/%d DESG=%d/%d NDEFER=%d EXT live=%d peak=%d VOLP peak=%d\n",
+                    SYM.NVMT,SYM.CAPVMT,SYM.NVOLP,SYM.CAPVOLP,SYM.NALND,256,SYM.NDESG,SYM.CAPDESG,SYM.NDEFER,
+                    (int)SYM.EXT_POOL.live,(int)SYM.EXT_POOL.peak,SYM.VOLP_PEAK);
         if(getenv("TRV_TABLE_DEBUG")) fprintf(stderr,"[tables] seg_freed=%d nseg=%d ntok=%d\n",TOK_SEG_FREED,LEX.NSEG,LEX.NTOK);
         err_gate();                /* S4：前端出过错——不进代码生成、不留产物 */
         if (!ast_deep_check()) exit(1);   /* 0.1.21：递归遍历前的总闸 */

@@ -309,6 +309,12 @@
   - 没有台阶的：文件作用域全局、自动局部、字符串出现处、函数个数、`static int` 局部各放到 1000 个，求和全对。
   - 尚未量行为的：`INIT_FR_MAX=40`、TRVO 导入的 `char line[512]`、`GOTOL/GOTOG[64][64]`、`PCond st[64]`、
     `sm_cadt[32]`、`CC_MAX=2`、`TPOOL_CAP=15`、`UNDEF_LBLS[32][32]`、路径缓冲。
+  - **后续（2026-12-10，DEF-PARAM 批；用户裁决「安全缺陷优先于语义缺陷，排在六项之前」）**：DEF-PARAM-01 与 `VOLP[128]`
+    已同批修——三张形参表公共容量同步翻倍、`padts` 移到堆并用后释放、语义类型表按实际个数拷贝；VOLP 改堆上按需翻容，
+    `TRV_TABLE_DEBUG` 增 `VOLP peak`。回归套件 `tests/trirv_cc_param_count.py`（21 项：形参 8 → 200、第 33 个之后的各形参种类、
+    原型 40 个、变参尾、130 个 volatile 形参的峰值、ASan 版编译器编 33 / 100 / 129 / 200 个）。红自证：旧编译器 4 / 17，
+    VOLP 扩容回退的变异体只红峰值一项。**DEF-ALND-01 仍未修**（排在六项缺陷批之后）。函数式宏的形参名表
+    `PMACROS.params[16]` 顺带实测：第 17 个起硬报错，符合定长表纪律，不是越界（上限 16 低于 C99 的 127，属能力上限）。
 - **同根因的既有缺口**（未修）：常量折叠与静态初值路径的强转收窄不齐——`enum { E = (char)300 }` 得 300、
   `_Static_assert((char)300 == 57)` 被拒、`static int s = (_Bool)5;` 得 5（DEF-CAST-NARROW-CONST-01 / STATIC-01）。
 - **未跑的**：`run_all_tests.py --san` 全量（ASan 只覆盖差分 44 例与 31 个历史提交的重建补跑）。自举输入与语料都不触及
