@@ -917,7 +917,7 @@
       "heap_note": "≤55% 终验：峰值 18,353,331 = 36.5%（阈值 27,646,362 = 55.0%，余量 9,293,031）；解析完成 12,240,072。B3 路径：rec_block_end_keep 把每函数记录收成独立块并复用 slab；rec_concat_blocks 在汇编前拼接 RECF 并释放块/slab；cg_out_release 在汇编/重定位后释放 RECF/atom/RAW。",
       "l3": "PASS（stage2≡stage1，25/0×2）",
       "diffid": "本批源 vs B2b-1：目标文件 44/44 相同；三节点跨批回归（输入=旧源 src6115c66）：M2-3b 6115c66→当前 44/44、批 2 a27d1ae→当前 44/44、M2-3b→批 2 44/44（存档）；ASan/UBSan 0",
-      "full_gate": "极简模式：仅六项；全量 187 / fast 168 未跑；本地提交，不推送（用户 2026-12-09 指令）",
+      "full_gate": "冷全量 187/187 PASS（744.3s，wt_m304_final@1056fa5 无缓存 worktree）；L3 25/0×2；锁 197/0",
       "cross_batch": "M2-3b 6115c66 → 批 2 a27d1ae → 当前 4c3781b 三节点，输入 src6115c66/trirv_cc.c：目标文件 44/44 相同、最终链接 1/1、0 漂移；五棘轮 48/0/38/2/32 不变",
       "census": [
         "verify"
@@ -939,7 +939,7 @@
       "heap_note": "评估批不改分配器；max 18,353,331 = 36.5%（<50% 触发线）。事实：trirv_libc.c free(166-194) 无 brk/sbrk；brk 仅在 malloc/realloc 增长路径；arena_destroy 逐块 free 无 trim。峰值顶：prog+写缓冲（临时），下方 GLOBS/FNS/Type/字符串/hoisted init（持久）。",
       "l3": "参考 3b（未重跑，源码未变）",
       "diffid": "参考 3b（未重跑，源码未变）",
-      "full_gate": "不跑（只读评估批；P7 冷全量在 wt_m304_final@1056fa5 单独进行）",
+      "full_gate": "参考 P7：冷全量 187/187 PASS（744.3s，wt_m304_final@1056fa5）；本评估批不改源，分配器一行未动",
       "trim_assessment": "触发条件：max > 50%（25,133,056）或 trirv_cc 服务化（daemon/LSP/多任务）。当前 36.5% 不触发；分配器一行不改。报告 tmp/routeb/m23b/m304_brk_trim_assessment.md。融合词法 P5：postlex 10,347,543 < max 18,353,331，不能刷新 brk 高点，建议取消。",
       "census": [
         "verify",
