@@ -372,7 +372,13 @@
       "heap_note": "worktree wt_c2e3 探针实测（落地源码 sha 相同）；比 C2-e2 +91,071 tryte（_t 包装与分派行）",
       "l3": "PASS",
       "diffid": "44/44",
-      "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 十一套件 + diffid×2（含 ASan）+ 堆 + L3"
+      "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 十一套件 + diffid×2（含 ASan【当时未复核；补跑实跑 0，见 asan_audit】）+ 堆 + L3",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M2-3b 时期：该批留有 ASan 二进制（构建时间早于 diffid 输出 1–4 分钟），tools/gate_fast.sh 也是把 ASan 二进制当第 3 参数传；但 diffid 的命令行没有留档，无法逐条证明",
+        "retro": "2026-12-10 补跑实跑：按提交 1fd6994 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/1fd6994/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "C2-e3b——mem 家族全语义化收口（删 load_mem/store_mem 串版体，closed-set 4 站点亡；_t 名归一进原函数、4 前置声明删；load_off/store_off 收编大偏移包装；load_glob/store_glob 单路+诚实报错；66 站点去串参：16 实传语义类型 + 50 合成槽换 slot_int_t()/slot_char_t() 规范单例；char_signed 整函数退役）；ty_helper 94→87、ty_decl 69→61、ty_strcmp 37→32",
@@ -389,7 +395,13 @@
       "heap_note": "worktree wt_c2e3 探针实测（落地源码 sha 相同）；比 C2-e3a −156,168 tryte（串版体与 _t 定义删除释放）",
       "l3": "PASS",
       "diffid": "44/44",
-      "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 十套件 + diffid（含 ASan）+ 堆 + L3"
+      "full_gate": "C 系列为六批迁移批次，冷缓存全量留给 C2-f；本步 worktree 十套件 + diffid（含 ASan【当时未复核；补跑实跑 0，见 asan_audit】）+ 堆 + L3",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M2-3b 时期：该批留有 ASan 二进制（构建时间早于 diffid 输出 1–4 分钟），tools/gate_fast.sh 也是把 ASan 二进制当第 3 参数传；但 diffid 的命令行没有留档，无法逐条证明",
+        "retro": "2026-12-10 补跑实跑：按提交 f91fa72 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/f91fa72/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "C2-f——尾部 6 助手退役（member_find→agg_target 查表、bitint_of/is_bitint_ty→kind+bit_width、ty_size→type_size+kind、ty_align_of→type_align 塌缩+语义递归、canon_type→ty_print(adt)；pointee 双路哨兵归 C3 豁免、ty_bytes_w 归 C5）；ty_helper 87→66（ty_align_of 纯语义化出闭集）、ty_decl 61→54、bridge 10→8、ty_strcmp 32→30；战实录：stride 语义化暴露 4 个合成局部（__sretptr/__cmpd_N/__vla_mark/__vmt_stride）adt=NULL→type_size(NULL)=0→槽静默别名——锁 K 锚先红、指令级对拍+TRV_DUMP_LOC 定位根因，四处创建点按构造补 adt + spilled 局部诚实守卫",
@@ -457,11 +469,17 @@
       "heap_note": "实测（本批重跑探针：VM 自编译 259s；峰值 29,335,680 = 58.4%，余量 41.6%；纯注释级改动，较 C3b 沿用值 −33,795）",
       "l3": "PASS",
       "diffid": "44/44",
-      "full_gate": "电池 12 套（type_unit/type_coverage/vmt_param/complex/declarator/multi_error/static/static_addr_table/static_init/constexpr_layer/c_constructs/shape_oracle）+ 锁 184/0（含 C4 新增豁免登记检查与棘轮 48/0/38/2 上限=实测）+ 差分恒等 44/44 （链接 1/1、ASan/UBSan 0、自编译基线=新 True）；推送门槛：C4 提交后冷缓存全量 186 套单独跑",
+      "full_gate": "电池 12 套（type_unit/type_coverage/vmt_param/complex/declarator/multi_error/static/static_addr_table/static_init/constexpr_layer/c_constructs/shape_oracle）+ 锁 184/0（含 C4 新增豁免登记检查与棘轮 48/0/38/2 上限=实测）+ 差分恒等 44/44 （链接 1/1、ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】、自编译基线=新 True）；推送门槛：C4 提交后冷缓存全量 186 套单独跑",
       "push": {
         "remote_sha": "9f6cf47",
         "time": "2026-12-08 12:38:21 +0800",
         "scope": "27 笔（29b2d9e→9f6cf47；pre-push 冷全量 186/0 672.2s；origin/cpp-frontend）"
+      },
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M2-3b 时期：该批留有 ASan 二进制（构建时间早于 diffid 输出 1–4 分钟），tools/gate_fast.sh 也是把 ASan 二进制当第 3 参数传；但 diffid 的命令行没有留档，无法逐条证明",
+        "retro": "2026-12-10 补跑实跑：按提交 9f6cf47 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/9f6cf47/diffid.txt 首行是命令行（未入库）"
       }
     },
     {
@@ -502,11 +520,17 @@
       "heap_note": "实测（缩围变体六跑：29,309,787 = 58.3%，比 C4 基线 58.4% 净 −25,929；熔断链 60.5%→分离实验→缩围全部入 tmp/log_heap_*）",
       "l3": "PASS",
       "diffid": "44/44",
-      "full_gate": "电池 12/12 + diffid 44/44（ASan 0）+ L3 25/0×2 固定点 + 锁 187/0（主树字节态终验）+ 堆 58.3%；本地提交后与 C5-1 一起推（本地门禁绿即推，无窗口暂停点）",
+      "full_gate": "电池 12/12 + diffid 44/44（ASan 0【当时未复核；补跑实跑 0，见 asan_audit】）+ L3 25/0×2 固定点 + 锁 187/0（主树字节态终验）+ 堆 58.3%；本地提交后与 C5-1 一起推（本地门禁绿即推，无窗口暂停点）",
       "push": {
         "remote_sha": "253bc2b",
         "time": "2026-12-08 15:13:22 +0800",
         "scope": "C5-1(01a8639)+C5-2(253bc2b) 两笔合推（撤回观察窗后首推；单次 pre-push 全量 186/0 640.6s）"
+      },
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M2-3b 时期：该批留有 ASan 二进制（构建时间早于 diffid 输出 1–4 分钟），tools/gate_fast.sh 也是把 ASan 二进制当第 3 参数传；但 diffid 的命令行没有留档，无法逐条证明",
+        "retro": "2026-12-10 补跑实跑：按提交 253bc2b 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/253bc2b/diffid.txt 首行是命令行（未入库）"
       }
     },
     {
@@ -551,8 +575,14 @@
       "heap_peak_tryte": 29304162,
       "heap_note": "五相位直跑实测（B1-0 后）：base 16,777,216 / postlex 34,036,723（ntok=140,878）/ postparse 44,637,454 / pregen_rel 46,081,378（nout=167,642, outcap=262,144, poolchunks=10, poolbytes=2,500,000）/ compiled 46,081,378 = pregen（P1 成立）；峰值占用 29,304,162 = 58.30%，较基线 29,310,039 −5,877（源码微变：ntok −31、nout −32；w 退役不降 brk，本批为地形回归护栏）",
       "l3": "PASS（stage2≡stage1，25/0×2；探针 oracle 23 例宿主一致）",
-      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
-      "full_gate": "fast 167/167 PASS（318.6s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；堆 P1/P3 成立（29,304,162 = 58.30%）"
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】）",
+      "full_gate": "fast 167/167 PASS（318.6s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；堆 P1/P3 成立（29,304,162 = 58.30%）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 ed9d00a 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/ed9d00a/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-02 B1——定长指令记录缓冲（一字 9 tryte：kind5+A15+B10+C7）落地：emitf 记录化 + atom 标签表 + RAW 回退 + RECF 单块收尾 + 消费端切换（drop_jump/fn_label_addr/assemble_all/TRVO 导出/peephole 文本桥/TVO append/dump/cg_out_release）；汇编文本行池 2.5M + OUT 指针数组 2.36M 退役；B1 保留文本再解析（B2 去 format+parse）。自举源触发的旧编译器大常量乘法失控（3^30 量级）以 rec_pack 运行时乘链规避",
@@ -569,8 +599,14 @@
       "heap_peak_tryte": 28668699,
       "heap_note": "六锚点直跑（B1 后）：base 16,777,216 / postlex 34,062,337（ntok=144,887）/ postparse 45,445,915 = pregen_rel = post_release = compiled（P1/P2 成立，峰值前移到 postparse）；占用 28,668,699 = 57.03%（基线 29,310,039 = 58.31%，源码 +347 行下净 −641,340）。记录层直读：nrec=172,124 / natom=13,956 / nraw=194（RAW 回退 0.11%）/ slabs 已收成单块 RECF（172,124×9=1,549,116）；gen 段不再顶高 brk（旧 prog 1.44M 增量消失）",
       "l3": "PASS（stage2≡stage1，25/0×2；探针 oracle 23 例宿主一致）",
-      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0；自编译产物与基线及 guest 现存 selfheap.trv 一致）",
-      "full_gate": "fast 167/167 PASS（299.2s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；六锚点堆探针 P1/P2 成立（28,668,699 = 57.03%）；已知绕过 D3（rec_pack 乘链）随 B1-D 缺陷子批修根因后回退"
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】；自编译产物与基线及 guest 现存 selfheap.trv 一致）",
+      "full_gate": "fast 167/167 PASS（299.2s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；六锚点堆探针 P1/P2 成立（28,668,699 = 57.03%）；已知绕过 D3（rec_pack 乘链）随 B1-D 缺陷子批修根因后回退",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 e8386df 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/e8386df/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-02 B1-D——缺陷子批（用户裁决）：D1 根因修复 mul_chain_cost（(int)(ac-k) 截断回绕 → 3^30 量级误判 ≤12 预算 → mul_const_into 逐单位发射 6.5e13 条 ADD；改规模守卫 ac>4096 直接回通用乘法 + 余数 long long 判预算）；D2 mul_const_into 越界守卫 + rec_push 记录硬上限 4,000,000（TRV_REC_MAX 供回归）；D3 回退 B1 的 rec_pack 运行时乘链绕过（恢复直接常量）；新增 tests/trirv_cc_big_const_mul.py 并注册 fast",
@@ -587,8 +623,14 @@
       "heap_peak_tryte": 28688706,
       "heap_note": "六锚点直跑（B1-D 后）：base 16,777,216 / postlex 34,064,110（ntok=144,992）/ postparse 45,465,922 = pregen_rel = post_release = compiled（P1/P2）；占用 28,688,706 = 57.08%（较 B1 +20,007 = 源码 +17 行的解析增量）；nrec=172,257 / natom=13,969 / nraw=196（0.11%）",
       "l3": "PASS（stage2≡stage1，25/0×2；oracle 23 例宿主一致）",
-      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
-      "full_gate": "fast 168/168 PASS（362.5s，TRV_CC_STRICT=1；含新套件 big_const_mul 82/82）；锁 188/0；diffid 44/44；L3 25/0×2；六锚点堆探针 P1/P2（28,688,706 = 57.08%）；同批修测试基建竞态（backend 原子重建）"
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】）",
+      "full_gate": "fast 168/168 PASS（362.5s，TRV_CC_STRICT=1；含新套件 big_const_mul 82/82）；锁 188/0；diffid 44/44；L3 25/0×2；六锚点堆探针 P1/P2（28,688,706 = 57.08%）；同批修测试基建竞态（backend 原子重建）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 da24d54 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/da24d54/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-02 B2a——汇编侧直接消费记录：rec_encode 按字段直编（R/I/S/U、JAL/分支、TC 压缩、弛豫标记），去掉 rec_text→asm_line 的逐行 sscanf/atoi/find_reg 重解析；LABEL 直取 atom；CSRR* 强制 RAW 走专用编码；RAW/SYM 保留文本路径；CURASM 仍 rec_text 保诊断。VM 自编译步数 35.8G→24.7G（−31%）、时间 264s→212s（−20%）；B2 拆 B2a（本批）/B2b（emit 侧 typed API，后置）",
@@ -605,8 +647,14 @@
       "heap_peak_tryte": 28891683,
       "heap_note": "六锚点直跑（B2a 后）：base 16,777,216 / postlex 34,070,851（ntok=146,053）/ postparse 45,668,899 = pregen_rel = post_release = compiled（P1/P2）；占用 28,891,683 = 57.48%（源码 +85 行；仍低于基线 29,310,039）；nrec=173,488 / natom=14,084 / nraw=197；VM 自编译 24.7G 步 / 211.7s（B1-D 为 35.8G 步 / 264.0s：−31% 步数、−20% 时间）",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
-      "full_gate": "fast 168/168 PASS（353.7s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；六锚点堆探针 P1/P2（28,891,683 = 57.48%）；VM 自编译 24.7G 步/211.7s（较 B1-D −31%/−20%）"
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】）",
+      "full_gate": "fast 168/168 PASS（353.7s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；六锚点堆探针 P1/P2（28,891,683 = 57.48%）；VM 自编译 24.7G 步/211.7s（较 B1-D −31%/−20%）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 fd07746 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/fd07746/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-03a——eval_leaf 抽取（eval_r 865→754）：三段叶子 case（N_NUM..N_UN / N_DEREF..N_ADDR / N_INDEX..N_MEMBER）逐行搬移到 eval_leaf(120)，eval_r 分组 dispatch；只改函数边界不改发射顺序，helper 只调 eval() 保持 GDEPTH；棘轮同批 865→754（锁实测贴死）",
@@ -623,8 +671,14 @@
       "heap_peak_tryte": 28903248,
       "heap_note": "六锚点直跑（M3-03a 最终源）：base 16,777,216 / postlex 34,071,337（ntok=146,112）/ postparse 45,680,464 = pregen_rel = post_release = compiled（P1/P2）；占用 28,903,248 = 57.50%（源码 +9 行；仍低于基线 29,310,039）；nrec=172,383 / natom=14,097 / nraw=197",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
-      "full_gate": "fast 168/168 PASS（365.3s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；六锚点堆探针 P1/P2（28,903,248 = 57.50%）"
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】）",
+      "full_gate": "fast 168/168 PASS（365.3s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；六锚点堆探针 P1/P2（28,903,248 = 57.50%）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 3941e52 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/3941e52/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-03b+c——eval_cast / eval_compound 抽取（eval_r 754→650）：N_CAST→eval_cast(n,d0)(62)、N_COMPOUND→eval_compound(n,d0)(56)；逐行搬移+分组 dispatch，只改函数边界；两 helper 均含 default: break 满足 A 列 -Wswitch；棘轮同批 754→650（锁实测贴死）；勘察许可 b+c 合批",
@@ -641,8 +695,14 @@
       "heap_peak_tryte": 28917684,
       "heap_note": "六锚点直跑（M3-03b+c 后）：base 16,777,216 / postlex 34,071,913（ntok=146,192）/ postparse 45,694,900 = pregen_rel = post_release = compiled（P1/P2）；占用 28,917,684 = 57.53%（源码 +14 行；仍低于基线 29,310,039）；nrec=170,761 / natom=14,107 / nraw=197",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
-      "full_gate": "fast 168/168 PASS（352.2s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；六锚点堆探针 P1/P2（28,917,684 = 57.53%）"
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】）",
+      "full_gate": "fast 168/168 PASS（352.2s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；六锚点堆探针 P1/P2（28,917,684 = 57.53%）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 cfc51e8 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/cfc51e8/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-03d——eval_bin 抽取（eval_r 650→476）：N_BIN→eval_bin(n,d0)(181 含 default)；逐行搬移+dispatch，短路/强度削减/三值门控发射顺序不变；eval_r 476≤500 → FUNC_LEN_OVER 表项删除（存量超线清单清空）",
@@ -659,8 +719,14 @@
       "heap_peak_tryte": 28925100,
       "heap_note": "六锚点直跑（M3-03d 后）：base 16,777,216 / postlex 34,072,192（ntok=146,232）/ postparse 45,702,316 = pregen_rel = post_release = compiled（P1/P2）；占用 28,925,100 = 57.54%（源码 +7 行；仍低于基线 29,310,039）；nrec=168,224 / natom=14,112 / nraw=197",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
-      "full_gate": "fast 168/168 PASS（378.8s，TRV_CC_STRICT=1）；锁 188/0（FUNC_LEN_OVER 空）；diffid 44/44；L3 25/0×2；堆 P1/P2（28,925,100 = 57.54%）"
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】）",
+      "full_gate": "fast 168/168 PASS（378.8s，TRV_CC_STRICT=1）；锁 188/0（FUNC_LEN_OVER 空）；diffid 44/44；L3 25/0×2；堆 P1/P2（28,925,100 = 57.54%）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 b2c99a0 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/b2c99a0/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-03e——eval_store 抽取（eval_r 476→241）：N_ASSIGN/N_POSTINC/N_PREINC→eval_store(n)(242 含 default)；复合赋值左值地址只求一次/AST 改写/四路存储/bitint·_Bool 归一逐行搬移；helper 不带 d0；棘轮表保持空（eval_r 241≤500）",
@@ -677,8 +743,14 @@
       "heap_peak_tryte": 28932984,
       "heap_note": "六锚点直跑（M3-03e 后）：base 16,777,216 / postlex 34,072,525（ntok=146,273）/ postparse 45,710,200 = pregen_rel = post_release = compiled（P1/P2）；占用 28,932,984 = 57.56%（源码 +7 行；仍低于基线 29,310,039）；nrec=165,759 / natom=14,119 / nraw=197",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
-      "full_gate": "fast 168/168 PASS（364.6s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；堆 P1/P2（28,932,984 = 57.56%）"
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】）",
+      "full_gate": "fast 168/168 PASS（364.6s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；堆 P1/P2（28,932,984 = 57.56%）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 949c5dd 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/949c5dd/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-03f——eval_call 抽取（eval_r 241→42；T-M3-03 收官）：N_CALL/N_VASTART/N_VAARG/N_VAEND→eval_call(n,d0)(206 含 default)；活跃临时落栈/a0 特判/快慢路径/变参块/sret/A0_DIRECT 逐行搬移；拆账 865→42：leaf 120/cast 62/compound 56/bin 181/store 242/call 206 全部 ≤500，FUNC_LEN_OVER 保持空；END 锚修正（避免卷走 N_CAST dispatch，J/K 语义锚曾红）",
@@ -695,8 +767,14 @@
       "heap_peak_tryte": 28942020,
       "heap_note": "六锚点直跑（M3-03f 后）：base 16,777,216 / postlex 34,072,885（ntok=146,322）/ postparse 45,719,236 = pregen_rel = post_release = compiled（P1/P2）；占用 28,942,020 = 57.58%（源码 +7 行；仍低于基线 29,310,039）；nrec=165,806 / natom=14,127 / nraw=197",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
-      "full_gate": "fast 168/168 PASS（340.4s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；堆 P1/P2（28,942,020 = 57.58%）"
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】）",
+      "full_gate": "fast 168/168 PASS（340.4s，TRV_CC_STRICT=1）；锁 188/0；diffid 44/44；L3 25/0×2；堆 P1/P2（28,942,020 = 57.58%）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 bd82aa4 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/bd82aa4/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04-1——函数级记录块 + RAW 清账：RecBlock（pass1 _start 一块/每函数一块/TVO 一块，按序 concat 成扁平 RECF，消费端字节恒等；drop 按块、fn_label_addr 全局计数、release 释放块表）；rec_text 补 ECALL/FENCE.I 无操作数特判 → 自举 RAW 201→0（全部 ECALL 往返失败根因）；RecBlock 表改手写 realloc（GROW 四参 sizeof 再套 sizeof 的半量分配陷阱，16B 元素被按 8B 分配→堆踩踏）；RAW 对账：197（M3-03 收官态）→201（批 1 源码 +74 行，+4 ECALL）→0（修复后）；RAW 解耦结论入账：raw_add strdup 副本不引用 Node/行池，实际顺序 Node 先死、记录/RAW 后死（汇编需记录），证据见 m304_raw_analysis.md §八",
@@ -713,8 +791,14 @@
       "heap_peak_tryte": 29130966,
       "heap_note": "六锚点直跑（M3-04-1 后）：base 16,777,216 / postlex 34,080,283（ntok=147,309）/ postparse 45,908,182 = pregen_rel = post_release = compiled（P1/P2）；占用 29,130,966 = 57.95%（源码 +238 行；仍低于基线 29,310,039，max 仅 −179,073——3.34M 是空洞释放不是峰值，free 不回退 brk）；nrec=166,597 / natom=14,201 / **nraw=0**；nraw 轨迹 194(B1)→196(B1-D)→197(M3-03f)→201(+74 行)→0(ECALL 修复)",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
-      "full_gate": "fast 168/168 PASS（375.9s）；锁 188/0；diffid 44/44；L3 25/0×2；堆 29,130,966 = 57.95%（max −179,073；3.34M 净省为空洞释放）；nraw=0（197→201→0 对账在 heap_note）"
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】）",
+      "full_gate": "fast 168/168 PASS（375.9s）；锁 188/0；diffid 44/44；L3 25/0×2；堆 29,130,966 = 57.95%（max −179,073；3.34M 净省为空洞释放）；nraw=0（197→201→0 对账在 heap_note）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 b8c01df 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/b8c01df/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04-β——hoist staged + strings occurrence：parse 期 hoist_static_walk→HGLOB（同名合并同 global_add）+ global_find 回退 + tvo_import 后按 FNS 序合并；parse 期 strings_collect（同 walk 序）登记 occurrence，N_STR 发射改 __strocc_，strings_layout 后置（GLOB init 先/occurrence 后）赋 k，sym_parse_lbl/TRVO 归一；两步验证 hoist-only→+strings 各自 diffid 44/44。陷阱：三表共用 CAPOCC 的 GROW 跳过分配（三联 realloc 修）；main 旧 GLOB strings_walk 未删致重复（删后恢复）",
@@ -731,8 +815,14 @@
       "heap_peak_tryte": 29526966,
       "heap_note": "六锚点直跑（β 后）：base 16,777,216 / postlex 34,091,821（ntok=148,845）/ postparse 46,304,182 = pregen_rel = post_release = compiled（P1/P2）；占用 29,526,966 = 58.74%（源码 +96 行；**超基线 29,310,039 217K、超批 1 起点 585K**——基础设施成本，δ 流式释放为回落点，ζ 总账计入）；nrec=168,247 / natom=14,319 / nraw=0",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
-      "full_gate": "fast 168/168 PASS（357.3s）；锁 188/0；diffid 44/44；L3 25/0×2；堆 29,526,966 = 58.74%（基础设施成本，δ 回落，ζ 总账）"
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】）",
+      "full_gate": "fast 168/168 PASS（357.3s）；锁 188/0；diffid 44/44；L3 25/0×2；堆 29,526,966 = 58.74%（基础设施成本，δ 回落，ζ 总账）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 fbd54b4 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/fbd54b4/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04-γ——deferred 预扫接口（δ 硬前置，不启用）：defer_scan 收集局部/形参名，遍历 N_VAR/N_CALL，未在 局部/形参/FNS/PROTOS/GLOB/HGLOB/typedef/enum/syscall/builtin → 整函数登记 SYM.DEFER_FNS；TRV_DEFER_DEBUG 可观测（自举 63/429 函数保守 deferred：strdup 34 处 + 后置定义函数）；γ 只登记不改变下降",
@@ -749,8 +839,14 @@
       "heap_peak_tryte": 29766978,
       "heap_note": "六锚点直跑（γ 后）：base 16,777,216 / postlex 34,099,399（ntok=150,104）/ postparse 46,544,194 = pregen_rel = post_release = compiled（P1/P2）；占用 29,766,978 = 59.22%（源码 +63 行；仍 <60% 红线；批 1 基础设施累计 +824,958，δ 流式释放为回落点，ζ 总账）；nrec=169,736 / natom=14,442 / nraw=0；VM 步数 25.5G（预扫 +3%）",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0）",
-      "full_gate": "fast 168/168 PASS（373.0s）；锁 188/0；diffid 44/44；L3 25/0×2；堆 29,766,978 = 59.22%（<60% 红线；δ 回落）"
+      "diffid": "44/44（.trvo + 最终 .trv 两层；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】）",
+      "full_gate": "fast 168/168 PASS（373.0s）；锁 188/0；diffid 44/44；L3 25/0×2；堆 29,766,978 = 59.22%（<60% 红线；δ 回落）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 bd07e1f 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/bd07e1f/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04-δ——Parse-Lower-Emit-Free 流式释放落地：parse 期非 deferred 函数 Parse→Lower→Emit→ast_release（Node 先死、记录后死）；deferred 预扫命中者在完整表（tvo_import/HGLOB/布局）后按 FNS 序后降；FBLOCKS 按 FNS 下标、_L 按 FNS 序重编号保 TRVO 字节；FNRETS 增量+pending undef；删除两遍 gen 循环单遍收口。落地中根修四处流式回归：① gen 后清空 CG.LOC（解析期 expr_type_calc(N_VAR) 不再命中上一函数残留局部，_Generic 控制类型不再被遮蔽）；② pending undef 核验移到 deferred 后降之后（否则 deferred 函数的未定义引用漏到汇编期）；③ `()` 原型不再算签名已知（变参标志要等 TRVO 导入；否则 sprintf 一类调用不建变参块）；④ 有前端诊断时不做流式下降（多错误恢复要一次报全，err_gate 只在 parse 后统一执行）",
@@ -767,8 +863,14 @@
       "heap_peak_tryte": 20393289,
       "heap_note": "六锚点直跑（δ 终值 + 四处根修）：base 16,777,216 / postlex 34,117,930（ntok=152,183）/ postparse 37,170,505 = pregen_rel = post_release = compiled（P1/P2）；占用 **20,393,289 = 40.57%**（批 1 起点 28,942,020 → 总账 **−8,548,731**）；nrec=171,589 / natom=14,602 / nraw=0；VM 156.4s（较 β 207.7s −25%）",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "44/44（基线=上一批 M2-3b 编译器 cc_base；主树当时仍在 6115c66；.trvo + .trv 两层；ASan/UBSan 0；自编译产物与基线及 guest 现存一致）",
-      "full_gate": "fast 168/168 PASS（345.4s）；全量 187/187 PASS（363.7s；strict oracle 缓存瞬时失败根修 a242bd6 后）；锁 188/0（真实项数；摘要计数遮蔽缺陷于 2026-12-09 修正——此前报 39/0）；diffid 44/44；L3 25/0×2；堆 20,393,289 = 40.57%（<60% 红线）"
+      "diffid": "44/44（基线=上一批 M2-3b 编译器 cc_base；主树当时仍在 6115c66；.trvo + .trv 两层；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】；自编译产物与基线及 guest 现存一致）",
+      "full_gate": "fast 168/168 PASS（345.4s）；全量 187/187 PASS（363.7s；strict oracle 缓存瞬时失败根修 a242bd6 后）；锁 188/0（真实项数；摘要计数遮蔽缺陷于 2026-12-09 修正——此前报 39/0）；diffid 44/44；L3 25/0×2；堆 20,393,289 = 40.57%（<60% 红线）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 aef44a9 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/aef44a9/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04-2（批 2a–2d）——流式侧表生命周期收口 + VMT 上限解除：VMT/VOLP 在 lower_function_now 末尾按 fn 清尾；ALND 在 hoist_static_walk 后清空（键是局部声明 Node*，AST 释放后可复用）；DESG 在最外层 parse_initval 进入时清空上一组（嵌套 EDEPTH>0 不误清）；VMT 定长 64 → 动态扩容，>64 条多 VLA 形参条目不再静默丢弃（旧编译器对 70 函数 2D-VLA 实测 exit=1，新编译器 exit=0）。批 2 前置探针见 tmp/routeb/m23b/m304_batch2_probe.md：自编译输入四表全 0、EXT 566,992，故清尾对堆≈0；2e（EXT per-fn arena ≤0.57M）与 2f（原型 f/fx 泄漏 ≈22K）延后，2e 阻塞点是 hoisted static 的 init AST 归属，与批 3a 全局初值模板同做",
@@ -785,8 +887,14 @@
       "heap_peak_tryte": 20424798,
       "heap_note": "官方自举堆门禁（tests/trirv_selfhost_heap.py）：base 16,777,216 / parsed 37,202,014 / compiled 37,202,014；占用 **20,424,798 = 40.62%**（δ 20,393,289；+31,509 为源码 +38 行增长，侧表清尾对自编译为零收益——自编译输入无 VLA/volatile 形参、无 _Alignas 局部 static、无指定初始化器）",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "44/44（基线=上一批 δ 编译器 6086587 / cc_m304_delta_6086587；.trvo + .trv 两层，ASan/UBSan 0，自编译与 guest 现存一致）。跨批回归（M2-3b 6115c66 vs 本批，输入=6115c66 源码）：44/44 字节恒等 + 链接 1/1 + ASan 0，无累积漂移（tmp/routeb/m3/baselines/）",
-      "full_gate": "fast 168/168 PASS（351.3s）；全量 187/187 PASS（686.0s，推送钩子冷缓存+并发自编译负载）；锁 188/0（真实项数；摘要计数遮蔽缺陷已修，见 tmp/routeb/m23b/m304_clarifications.md）；diffid 44/44；L3 25/0×2；堆 20,424,798 = 40.62%（<60% 红线）"
+      "diffid": "44/44（基线=上一批 δ 编译器 6086587 / cc_m304_delta_6086587；.trvo + .trv 两层，ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】，自编译与 guest 现存一致）。跨批回归（M2-3b 6115c66 vs 本批，输入=6115c66 源码）：44/44 字节恒等 + 链接 1/1 + ASan 0【当时未复核；补跑实跑 0，见 asan_audit】，无累积漂移（tmp/routeb/m3/baselines/）",
+      "full_gate": "fast 168/168 PASS（351.3s）；全量 187/187 PASS（686.0s，推送钩子冷缓存+并发自编译负载）；锁 188/0（真实项数；摘要计数遮蔽缺陷已修，见 tmp/routeb/m23b/m304_clarifications.md）；diffid 44/44；L3 25/0×2；堆 20,424,798 = 40.62%（<60% 红线）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 a27d1ae 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/a27d1ae/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04-3a-1a——删 Token 死字段 straddr：Token 54→45 tryte（kind/numw/s/slen/line 五字段），token 数组 8.22M→6.85M。3a-1 前置 token 生命周期报告见 tmp/routeb/m23b/m304_3a1_token_lifecycle.md；锁 L7 僵尸字段白名单清空（straddr 已删，审计 0 死字段）",
@@ -803,8 +911,14 @@
       "heap_peak_tryte": 19051623,
       "heap_note": "官方自举堆门禁：峰值 **19,051,623 = 37.9%**（批 2 20,424,798；−1,373,175，与 152,183×9=1,369,647 的字段删除吻合，余量为源码注释改动）。postlex 同步下降；diffid 字节恒等证明 Token 布局不进产物。",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "44/44（基线=上一批 a27d1ae / cc_m304_b2_a27d1ae；.trvo + .trv 两层，ASan/UBSan 0，自编译与 guest 现存一致）",
-      "full_gate": "fast 168/168 PASS（369.0s）；全量 187/187 PASS（656.5s，推送钩子冷缓存；strict oracle 477.2s）；锁 188/0（本批时点；随后探针治理批 L8 双向+守卫 → 191，编译器源码未变）；diffid 44/44；L3 25/0×2；堆 19,051,623 = 37.9%（<60% 红线）"
+      "diffid": "44/44（基线=上一批 a27d1ae / cc_m304_b2_a27d1ae；.trvo + .trv 两层，ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】，自编译与 guest 现存一致）",
+      "full_gate": "fast 168/168 PASS（369.0s）；全量 187/187 PASS（656.5s，推送钩子冷缓存；strict oracle 477.2s）；锁 188/0（本批时点；随后探针治理批 L8 双向+守卫 → 191，编译器源码未变）；diffid 44/44；L3 25/0×2；堆 19,051,623 = 37.9%（<60% 红线）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 800fe5c 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/800fe5c/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04-3a-1b-1-refactor——token 分段访问器 + 回溯保存栈（不实现释放）：LEX.TOKS 统一 tok_at 访问器、4096 token/段、4 个真回溯点 TOK_SAVE/RESTORE、2 个前向跳保留、TRV_TOK_SELFTEST 段边界自检；段大小显式 4096 + / %（DEF-SEG-01：1<<12 在三值目标是 3^12）",
@@ -821,8 +935,14 @@
       "heap_peak_tryte": 21318012,
       "heap_note": "官方自举堆门禁：峰值 21,318,012 = 42.4%；3a-1a 19,051,623，Δ +2,266,389。精确分段分配去掉旧扁平数组翻倍收缩留下的 ~5M headroom，AST 增长推进 brk；release 段回收后重建 headroom，验收要求 ≤19,051,623。含段表元数据 nseg=38 seg_size=4096（显式 4096 + / %，DEF-SEG-01 修复）",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "44/44（基线=3a-1a 800fe5c；.trvo + .trv 两层；ASan/UBSan 0）",
-      "full_gate": "全量 187/187 PASS（721.3s）；锁 197/0；diffid 44/44；L3 25/0×2；堆 21,318,012 = 42.4%（release 目标 ≤19,051,623）"
+      "diffid": "44/44（基线=3a-1a 800fe5c；.trvo + .trv 两层；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】）",
+      "full_gate": "全量 187/187 PASS（721.3s）；锁 197/0；diffid 44/44；L3 25/0×2；堆 21,318,012 = 42.4%（release 目标 ≤19,051,623）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 1688ec2 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/1688ec2/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04-3a-1b-1-release——token 段边界回收（整段 free / 12-token 余量）：语句与顶层声明边界调用 tok_release、保存栈非空或有诊断时不回收；段回收供 AST/记录分配复用",
@@ -839,9 +959,15 @@
       "heap_peak_tryte": 18964458,
       "heap_note": "官方自举堆门禁：峰值 18964458 = 37.73%；硬上限 3a-1a 19,051,623，refactor 21,318,012；seg_freed=37（host 自编译 TRV_TABLE_DEBUG 计数）。段回收只在语句/顶层声明边界、保存栈空且无诊断时执行，只 free 整段，下界 IPOS-12。",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "目标文件 44/44 相同（基线接受 44/拒绝 4 为输入集属性；最终链接 1/1）；ASan/UBSan 0（基线=refactor 1688ec2）",
+      "diffid": "目标文件 44/44 相同（基线接受 44/拒绝 4 为输入集属性；最终链接 1/1）；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】（基线=refactor 1688ec2）",
       "full_gate": "极简模式：全量 187 与 fast 168 不在本批跑（用户 2026-12-09 裁决），留给推送前 pre-push 钩子",
-      "review_followups": "独立评审 3 条非阻断（均未改源码）：①cc/trirv_cc.c:12210-12217 整表释放处注释仍称「本批没有语句/声明边界的段释放」，与本批新增 tok_release 矛盾，属过时注释，留 3a-2 清理；②设计稿 §三 写「断言栈空/未来取 min」，实现为 TOK_SP!=0 时静默跳过（更保守，当前两个边界天然栈空），设计稿按实现口径注记；③ASan UAF 探针由工作流门禁执行（exit=0、seg_freed=37、无 AddressSanitizer），只读评审自身未重跑，不是缺陷。"
+      "review_followups": "独立评审 3 条非阻断（均未改源码）：①cc/trirv_cc.c:12210-12217 整表释放处注释仍称「本批没有语句/声明边界的段释放」，与本批新增 tok_release 矛盾，属过时注释，留 3a-2 清理；②设计稿 §三 写「断言栈空/未来取 min」，实现为 TOK_SP!=0 时静默跳过（更保守，当前两个边界天然栈空），设计稿按实现口径注记；③ASan UAF 探针由工作流门禁执行（exit=0、seg_freed=37、无 AddressSanitizer），只读评审自身未重跑，不是缺陷。",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 58dc0c7 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/58dc0c7/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04-3a-2——EXT 负载按函数 arena + hoisted init 归持久池（解 2e）：函数体 ext 负载落专属 Arena，lower+AST release 后 destroy；deferred 随 NodeFuncExt 存活到最终 lower；hoisted static init 的 ext 负载在 hoist 时重挂 GINIT_POOL；顶层/全局仍用 EXT_POOL",
@@ -858,10 +984,16 @@
       "heap_peak_tryte": 18761265,
       "heap_note": "官方自举堆门禁：峰值 18761265 = 37.32%（3a-2 前 18,964,458 = 37.73%）；EXT live 576,832 → 73680（parse-end）；堆探针 parsed=12164931 compiled=18761265。hoisted init ext 仅 224 B（探针实测），主体收益是函数体 EXT 回收。",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "目标文件 44/44 相同（基线接受 44/拒绝 4 为输入集属性；最终链接 1/1）；ASan/UBSan 0（基线=1b-1-release 58dc0c7）",
+      "diffid": "目标文件 44/44 相同（基线接受 44/拒绝 4 为输入集属性；最终链接 1/1）；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】（基线=1b-1-release 58dc0c7）",
       "full_gate": "极简模式：全量 187 与 fast 168 不在本批跑（用户 2026-12-09 裁决），留给推送前 pre-push 钩子",
       "probe": "EXT live before=576832 after=73680；sizeof(Node)=192、total_nodes≈80,925、ext_sum≈520,808；hoisted init 348 nodes/66,816 tryte/224 ext",
-      "review_followups": "独立评审 6 条非阻断（均 unconfirmed/low）：①ASan 探针无 captured 日志（工作流门禁已跑；主代理补落盘 wt_m304_3a2/tmp/workflow/asan_3a2.log：exit=0、EXT live=73,680、seg_freed=37、无 sanitizer）；②hoist_rehome 未递归 NodeDeclExt.dvla_dims（C 常量初值不可达）；③N_FUNC 重挂分支复制 ext_arena/fbody 指针（当前不可达，后续在副本上清这两个字段）；④设计稿已回填 FN_EXT_CHUNK=135 字与 10 类重挂；⑤GINIT_POOL.chunk==0 哨兵当前唯一初始化点非零，后续可改 cur==NULL；⑥ASan 自编译只覆盖 N_INITLIST 重挂分支，其余由静态初值套件与代码审阅覆盖"
+      "review_followups": "独立评审 6 条非阻断（均 unconfirmed/low）：①ASan 探针无 captured 日志（工作流门禁已跑；主代理补落盘 wt_m304_3a2/tmp/workflow/asan_3a2.log：exit=0、EXT live=73,680、seg_freed=37、无 sanitizer）；②hoist_rehome 未递归 NodeDeclExt.dvla_dims（C 常量初值不可达）；③N_FUNC 重挂分支复制 ext_arena/fbody 指针（当前不可达，后续在副本上清这两个字段）；④设计稿已回填 FN_EXT_CHUNK=135 字与 10 类重挂；⑤GINIT_POOL.chunk==0 哨兵当前唯一初始化点非零，后续可改 cur==NULL；⑥ASan 自编译只覆盖 N_INITLIST 重挂分支，其余由静态初值套件与代码审阅覆盖",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 da9b799 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/da9b799/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04-3a-3-B2b-1——emit 侧 typed API（R/I 指令）：emit_rr/emit_rr1/emit_ri/emit_ri_sym 直接按字段打包记录，去掉 vsnprintf→rec_from_line→rec_try 的 format+parse；异常/非规范输入回退同形文本；load/store/branch/jal/label 留 B2b-2",
@@ -878,9 +1010,15 @@
       "heap_peak_tryte": 18739719,
       "heap_note": "官方自举堆门禁：峰值 18,739,719 = 37.3%（3a-2 18,761,265，−21,546）；解析完成 12,176,946；emitf 调用点 255 → 88。typed 改写净缩短调用行，堆不升反降。",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "目标文件 44/44 相同（基线接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0（基线=3a-2 da9b799）",
+      "diffid": "目标文件 44/44 相同（基线接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】（基线=3a-2 da9b799）",
       "full_gate": "极简模式：全量 187 与 fast 168 不在本批跑（用户 2026-12-09 裁决），留给推送前 pre-push 钩子",
-      "perf": "同输入（3a-2 源码快照）VM 自编译：steps 19,721,885,121 → 19,216,042,577（−505,842,544，−2.56%）；时间 180.5s → 162.8s。新源码自编译 20,118,323,623（+2.01%）是输入源码 +49 行（12,612→12,661）的体量效应，不是 emit 路径回退；同输入对比才是 emit 成本口径。"
+      "perf": "同输入（3a-2 源码快照）VM 自编译：steps 19,721,885,121 → 19,216,042,577（−505,842,544，−2.56%）；时间 180.5s → 162.8s。新源码自编译 20,118,323,623（+2.01%）是输入源码 +49 行（12,612→12,661）的体量效应，不是 emit 路径回退；同输入对比才是 emit 成本口径。",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 1af180d 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/1af180d/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04-3a-3-B2b-2——emit typed API 收尾（load/store/branch/JAL/label/LUI/ECALL）：emit_ldst/emit_branch/emit_jal/emit_label/emit_lui/emit0 直接打包；emitf 调用点 88→7（仅 JALR 6 与 LIT%d 动态助记符保留文本）",
@@ -897,9 +1035,15 @@
       "heap_peak_tryte": 18353331,
       "heap_note": "官方自举堆门禁：峰值 18,353,331 = 36.5%（B2b-1 18,739,719，−386,388）；解析完成 12,240,072；emitf 88→7。typed 改写净缩短调用行，堆继续下降。",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "目标文件 44/44 相同（基线接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0（基线=B2b-1 1af180d）",
+      "diffid": "目标文件 44/44 相同（基线接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】（基线=B2b-1 1af180d）",
       "full_gate": "极简模式：仅六项；全量 187 / fast 168 未跑；本地提交，不推送（用户 2026-12-09 指令）",
-      "perf": "未测（用户指令：B2b-2 只跑极简六项；同输入 VM 步数留后续批次）"
+      "perf": "未测（用户指令：B2b-2 只跑极简六项；同输入 VM 步数留后续批次）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 4c3781b 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/4c3781b/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04-3b——B3 slab 流式释放桥验证（δ/批 1 已落地的 rec_block_end_keep→rec_concat_blocks→cg_out_release）+ ≤55% 终验 + 三节点跨批回归 + 五棘轮",
@@ -916,12 +1060,18 @@
       "heap_peak_tryte": 18353331,
       "heap_note": "≤55% 终验：峰值 18,353,331 = 36.5%（阈值 27,646,362 = 55.0%，余量 9,293,031）；解析完成 12,240,072。B3 路径：rec_block_end_keep 把每函数记录收成独立块并复用 slab；rec_concat_blocks 在汇编前拼接 RECF 并释放块/slab；cg_out_release 在汇编/重定位后释放 RECF/atom/RAW。",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "本批源 vs B2b-1：目标文件 44/44 相同；三节点跨批回归（输入=旧源 src6115c66）：M2-3b 6115c66→当前 44/44、批 2 a27d1ae→当前 44/44、M2-3b→批 2 44/44（存档）；ASan/UBSan 0",
+      "diffid": "本批源 vs B2b-1：目标文件 44/44 相同；三节点跨批回归（输入=旧源 src6115c66）：M2-3b 6115c66→当前 44/44、批 2 a27d1ae→当前 44/44、M2-3b→批 2 44/44（存档）；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】",
       "full_gate": "冷全量 187/187 PASS（744.3s，wt_m304_final@1056fa5 无缓存 worktree）；L3 25/0×2；锁 197/0",
       "cross_batch": "M2-3b 6115c66 → 批 2 a27d1ae → 当前 4c3781b 三节点，输入 src6115c66/trirv_cc.c：目标文件 44/44 相同、最终链接 1/1、0 漂移；五棘轮 48/0/38/2/32 不变",
       "census": [
         "verify"
-      ]
+      ],
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-01～M3-04 时期：该批 worktree 已清，ASan 二进制与 diffid 命令行都没留档",
+        "retro": "2026-12-10 补跑实跑：按提交 4c3781b 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/4c3781b/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "M3-04 分配器 brk-trim 评估（只读，不改代码）——当前 free 无 brk 回退分支；峰值顶为 prog/写缓冲、下方为持久表；CLI 收益≈0；触发条件 max>50%（25,133,056）或服务化需求",
@@ -990,12 +1140,18 @@
       "heap_peak_tryte": 18369684,
       "heap_note": "官方自举堆门禁：峰值 18369684 = 36.5%（B1 前 18,353,331 = 36.5%）；每条聚合体多一个键指针 + 一条驻留键串（自编译 62 条聚合体）",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "目标文件 44/44 相同（基线=4e79abc b124190；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0",
+      "diffid": "目标文件 44/44 相同（基线=4e79abc b124190；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】",
       "lock": "PASS 197/0（五棘轮 48/0/38/0/32；ty_strcmp 表值同批下调 2→0）",
       "probe": "wt_m33b1@4e79abc 探针（apply_sfprobe.py / sf_probe.py）：44 个接受输入 32,522 次 struct_find 调用，旧串键≠新整数键 0 次；自编译输入 19,092 次、0 失配；查找若插池会多驻留 76 条临时串 → 取只查不插。agg_target 50 次串命中而 struct_of 落空（全在自编译）→ 语义回退必须保留到 B2/B3",
       "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）",
       "targeted": "7 套定向套件全绿：trirv_cc_scope 14/0、trirv_struct_e2e 全通过、trirv_cc_multi_error 38/0、trirv_cc_static_init 53/0、trirv_cc_fnptr_agg_ret 94/0、trirv_cc_c_constructs 3/0、trirv_cc_declarator 208/0",
-      "whitebox": "键空间白盒（tmp/routeb/m23b/b1_keys.py，期望值=宿主 gcc 退出码）：typedef 别名、匿名 struct/union 成员（站点 6 命中 2 次）、空结构 size=0、块作用域同名标签遮蔽、两函数各自的同名局部标签、别名返回类型经调用、空结构全局对象与数组，7 例 VM 结果 = 宿主，基线与 B1 的 .trvo/.trv 逐字节相同；负例 struct/union 同名标签：两者都拒绝且诊断文本相同。探针compiler 同输入失配 0。站点 2（typedef 回退）与站点 7（ty_bytes_w 兜底）在全部输入里调用数为 0：等价性由判据保证（ty == 前缀(种类)+uname ⇔ ty == 该条聚合体规范类型串）"
+      "whitebox": "键空间白盒（tmp/routeb/m23b/b1_keys.py，期望值=宿主 gcc 退出码）：typedef 别名、匿名 struct/union 成员（站点 6 命中 2 次）、空结构 size=0、块作用域同名标签遮蔽、两函数各自的同名局部标签、别名返回类型经调用、空结构全局对象与数组，7 例 VM 结果 = 宿主，基线与 B1 的 .trvo/.trv 逐字节相同；负例 struct/union 同名标签：两者都拒绝且诊断文本相同。探针compiler 同输入失配 0。站点 2（typedef 回退）与站点 7（ty_bytes_w 兜底）在全部输入里调用数为 0：等价性由判据保证（ty == 前缀(种类)+uname ⇔ ty == 该条聚合体规范类型串）",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-3b B3-a 之前：该批的 ASan 二进制另建在 tmp/workflow/，diffid 是否传了第 3 参数没有留档",
+        "retro": "2026-12-10 补跑实跑：按提交 8bb701f 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/b1/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04b（M3-3b）B2-a——语义补缺 + 聚合体目标判定全走语义键 + init 展开/静态编码/生成去串：StructDef.anon_adt（匿名成员组的 Type*）、call_ret_adt（直接调用的语义返回类型）；agg_target 12 处 → struct_of，agg_target 退役；InitStep.ty 与 istep_add / agg_cap / agg_leaf / init_list_expand / init_encode / global_init_data / gen_init_at / gen_init_list_node / init_member_index 的类型串形参退役；call_ret_lty、fn_ret_type、SymState.FNRET_ADT 登记表、slot_ty / anon_ty 退役；删 4 个重复前置。ty_decl 48→32、ty_helper 38→22；豁免 st-init 退役（TY_EXEMPT 12→11 行）",
@@ -1012,13 +1168,19 @@
       "heap_peak_tryte": 18274149,
       "heap_note": "官方自举堆门禁：峰值 18274149 = 36.4%（B2-a 前 18,369,684 = 36.5%）；源码 12,758→12725 行",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "目标文件 44/44 相同（基线=8bb701f f0fdfe82；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0；在探测树 wt_m33b2 用同一份源码（指纹 bf1a275afb156643，与主树逐字节相同）跑",
+      "diffid": "目标文件 44/44 相同（基线=8bb701f f0fdfe82；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】；在探测树 wt_m33b2 用同一份源码（指纹 bf1a275afb156643，与主树逐字节相同）跑",
       "lock": "PASS 197/0（五棘轮 32/0/22/0/32；TY_HELPER_NAMES 去掉 agg_target；TY_EXEMPT 退役 st-init，12→11 行）",
       "probe": "探针 2（wt_m33b2，agg_target 串/语义双路现场）：51 输入只有两类差异、无「两条不同」——G1 匿名成员组 10 次（rtadt 是被注入的首成员 int，串指匿名聚合体）、G2 直接调用返回聚合体 52 次（rtadt=NULL：struct ArenaMark 14、匿名聚合体 11）。B2-a 各补一个语义源后两路归一",
       "whitebox": "初始化/sret 白盒 9 例（tmp/routeb/m23b/b2_whitebox.py）：基线与新产物逐字节相同、VM 结果相同；6 例 = 宿主；3 例与宿主不一致但基线同样不一致（既有缺陷）",
       "defects": "白盒发现 5 个既有缺陷（基线同样，本批不改行为）：DEF-TOPDECL-01（文件作用域 struct/union 定义 + 声明符被拒）、DEF-INIT-ANON-01（匿名联合里的匿名结构少填一项）、DEF-INIT-ANON-02（注入成员上的设计器错位）、DEF-INIT-STR-01（结构体数组里的成员字符串存成地址）、DEF-INIT-STR-02（unsigned char 数组字符串初始化）；见 tmp/routeb/m23b/defects.md 十一～十五；各修一批带回归",
       "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）",
-      "targeted": "8 套定向套件全绿：trirv_cc_static_init 53/0、trirv_struct_e2e 全通过、trirv_cc_fnptr_agg_ret 94/0、trirv_cc_c_constructs 3/0、trirv_cc_declarator 208/0、trirv_cc_type_unit 16/0（479 项）、trirv_cc_type_ast PASS、trirv_cpp_vcall_agg_ret 14/0；B1 键空间白盒 7 正例 + 1 负例亦全绿"
+      "targeted": "8 套定向套件全绿：trirv_cc_static_init 53/0、trirv_struct_e2e 全通过、trirv_cc_fnptr_agg_ret 94/0、trirv_cc_c_constructs 3/0、trirv_cc_declarator 208/0、trirv_cc_type_unit 16/0（479 项）、trirv_cc_type_ast PASS、trirv_cpp_vcall_agg_ret 14/0；B1 键空间白盒 7 正例 + 1 负例亦全绿",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-3b B3-a 之前：该批的 ASan 二进制另建在 tmp/workflow/，diffid 是否传了第 3 参数没有留档",
+        "retro": "2026-12-10 补跑实跑：按提交 9d9cb46 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/b2a/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "DEF-TOPDECL-01 修复——文件作用域「类型定义 + 声明符」被拒：parse_program 顶层 enum 与 struct/union 两个特判分支把关键字开头的定义当纯类型声明吃掉后 continue，定义后带声明符（struct S { int a; } s; / enum E { A } e; / enum E e;）报 expect ';'。删两个特判统一走通用声明路径；struct_def 包装与 struct_def_semi 的 semi 形参随之退役。新增回归套件 tests/trirv_cc_topdecl.py（16 项，已注册）",
@@ -1035,11 +1197,17 @@
       "heap_peak_tryte": 18233991,
       "heap_note": "官方自举堆门禁：峰值 18233991 = 36.3%（B2-a 18,274,149 = 36.4%）；源码 12,725→12701 行",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "目标文件 44/44 相同（基线=B2-a 9d9cb46 bf1a275a；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0",
+      "diffid": "目标文件 44/44 相同（基线=B2-a 9d9cb46 bf1a275a；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】",
       "lock": "PASS 197/0（五棘轮 32/0/22/0/32 不变）",
       "regression": "新套件修复前 6 PASS / 10 FAIL（红自证：红的正是带声明符的 10 种写法），修复后 16 PASS / 0 FAIL；另 9 套定向全绿：declarator 208/0、scope 14/0、c_constructs 3/0、static_init 53/0、struct_e2e、multi_error 38/0、fnptr_agg_ret 94/0、ctype 12/0、undeclared 12/0",
       "origin": "M3-3b B2-a 白盒发现；回溯构建 6115c66 起各版均如此，全量门禁与语料从未覆盖",
-      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送"
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-3b B3-a 之前：该批的 ASan 二进制另建在 tmp/workflow/，diffid 是否传了第 3 参数没有留档",
+        "retro": "2026-12-10 补跑实跑：按提交 334a5e6 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/top/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "DEF-CL-CTX-01 修复——复合字面量未设语义上下文（B2-a 回归 + 既有缺口，同一根因）：(T){…} 解析只设 SYM.INIT_TY（类型串），不设 SYM.INIT_TY_ADT；列表里的设计器脱糖与数组设计器判定拿到的是外层遗留的语义类型。B2-a 撤掉串路后，语句 / 实参位置的带设计器复合字面量报 unknown field；同一根因让 (int[3]){ [2] = 7 } 在基线就被拒。修法：解析期间语义上下文同步成目标类型 ctgt。新增回归套件 tests/trirv_cc_compound_lit.py（13 项，已注册）",
@@ -1056,11 +1224,17 @@
       "heap_peak_tryte": 18236961,
       "heap_note": "官方自举堆门禁：峰值 18236961 = 36.3%（334a5e6 18,233,991 = 36.3%）；源码 12,701→12703 行",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "目标文件 44/44 相同（基线=334a5e6 38d98c8a；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0",
+      "diffid": "目标文件 44/44 相同（基线=334a5e6 38d98c8a；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】",
       "lock": "PASS 197/0（五棘轮 32/0/22/0/32 不变）",
       "regression": "新套件在三个版本上的结果：修复前基线 8bb701f 12 PASS / 1 FAIL（既有缺口：数组下标设计器）；B2-a 回归态 9d9cb46 9 PASS / 4 FAIL（多红 3 例：语句赋值、实参、连续两个字面量）；修复后 13 PASS / 0 FAIL。另 11 套定向全绿（static_init 53/0、declarator 208/0、c_constructs 3/0、fnptr_agg_ret 94/0、constexpr_layer 145/0、topdecl 16/0、scope 14/0、multi_error 38/0、struct_e2e、type_unit 16/0、vcall_agg_ret 14/0）",
       "lesson": "B2-a 的门禁（diffid 48 输入 + L3 + 8 套定向）全绿却带着这个回归——语料里没有「语句 / 实参位置 + 设计器」的复合字面量。撤一条串路之前，要先探针查清这条串路在替谁兜底（探针 2 只查了 agg_target 的调用点，没查 INIT_TY 的设点）。此后每批定向清单固定带上 trirv_cc_compound_lit / trirv_cc_topdecl 与初始化白盒",
-      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送"
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送",
+      "asan_audit": {
+        "at_time": "未复核",
+        "at_time_note": "M3-3b B3-a 之前：该批的 ASan 二进制另建在 tmp/workflow/，diffid 是否传了第 3 参数没有留档",
+        "retro": "2026-12-10 补跑实跑：按提交 c344157 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/cl/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04b（M3-3b）B2-b——初始化解析侧去串：init_sub_ty 返回子项语义类型（原返回类型串经 str_intern 驻留；intern_elem 退役）；init_desugar / agg_exhausted / parse_init_item / InitFr 去掉类型串形参；SYM.INIT_TY（正在解析的初始化列表的目标类型串）退役，只留 INIT_TY_ADT；诊断里的类型名改走 ty_print；数组设计器越界检查改读语义维度 type_array_len。ty_decl 32→26、ty_helper 22→20",
@@ -1077,12 +1251,18 @@
       "heap_peak_tryte": 18217143,
       "heap_note": "官方自举堆门禁：峰值 18217143 = 36.2%（c344157 18,236,961 = 36.28%）；源码 12,703→12688 行",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "目标文件 44/44 相同（基线=c344157 35f8debd；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0；补丁先在 wt_m33b2 打到同一份源码上验证，主树产物 sha256 与之相同（341949741500d12e）",
+      "diffid": "目标文件 44/44 相同（基线=c344157 35f8debd；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0【当时未实跑；补跑实跑 0，见 asan_audit】；补丁先在 wt_m33b2 打到同一份源码上验证，主树产物 sha256 与之相同（341949741500d12e）",
       "lock": "PASS 197/0（五棘轮 26/0/20/0/32；ty_strchr 25 条行锚零失配）",
       "probe": "探针 4（撤串前的兜底现场清点）：在 parse_initval_r 入口记录「类型串上下文与语义上下文不同设」的现场，87 个被接受的输入（自编译输入 + 语料 + 复合字面量 13 例 + 多声明符 8 例 + 白盒）0 次——两者总是同设同清，等价性前提成立；另多声明符初值 8 个形态（局部/全局多声明符、指针/数组第二声明符、下标设计器、嵌套设计器）在 8bb701f / 9d9cb46 / c344157 / 本版四版上结果相同",
       "regression": "复合字面量 13/0、文件作用域定义带声明符 16/0、static_init 53/0、declarator 208/0、constexpr_layer 145/0、c_constructs 3/0、multi_error 38/0、struct_e2e、fnptr_agg_ret 94/0、scope 14/0；初始化/sret 白盒 9 例全绿（产物与基线逐字节相同）；键空间白盒全绿",
       "followup": "CG.FNRETS 自 B2-a 起只写不读（待 B3 清点后退役）；ty_strchr 32 处仍在（B4 逐点裁决）",
-      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）"
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）",
+      "asan_audit": {
+        "at_time": "未实跑",
+        "at_time_note": "B3-a 批次查明：当时 diffid 没传第 3 参数，输出里的「ASan/UBSan 报错 0」是计数器没被喂过",
+        "retro": "2026-12-10 补跑实跑：按提交 3805d19 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/b2b/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "DEF-QUAL-AGG-01 修复——带限定符聚合体的布局表反查落空（B2-a 引入的错编回归 + C2-a 起的既有错编，同一根因）：struct_of(Type*) 按 Type 指针恒等反查，而限定形态 type_qualified 是共享 sdef 的浅拷贝，volatile struct P 成员 / 变量的语义类型与布局表里那份不是同一个指针。修法：按聚合体定义（TypeStruct）恒等反查。新增回归套件 tests/trirv_cc_volatile_agg.py（28 项，期望值 = 宿主实测，已注册）",
@@ -1099,14 +1279,20 @@
       "heap_peak_tryte": 18218952,
       "heap_note": "官方自举堆门禁：峰值 18218952 = 36.2%（3805d19 18,217,143 = 36.2%）；源码 12,688→12696 行",
       "l3": "PASS（stage2≡stage1，25/0×2）",
-      "diffid": "目标文件 44/44 相同（基线=3805d19 a7579b2c；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0——语料无 volatile 聚合体，本缺陷在差分口径下不可见",
+      "diffid": "目标文件 44/44 相同（基线=3805d19 a7579b2c；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0【当时未实跑；补跑实跑 0，见 asan_audit】——语料无 volatile 聚合体，本缺陷在差分口径下不可见",
       "lock": "PASS 197/0（五棘轮 26/0/20/0/32 不变）",
       "symptom": "volatile 聚合体的括号初始化被当标量只填第一个成员：struct V v = { { 1, 2 }, 3 } 求和 宿主 6 / VM 4；{ .p.y = 5 } 直接报 unknown field。成员 / 局部 / 全局 / 设计器 / 链式设计器 / 复合字面量 / 外层数组 / 嵌套 / 指针写入 / typedef 共 14 例回归（基线 8bb701f 全对）；volatile 结构体按值传参 / 作返回类型 / 用返回值初始化 4 例为既有错编（基线同样错：0 / 18 / 243 / 243）",
       "regression": "新套件：修复后 28 PASS / 0 FAIL；修复前 3805d19 10/18、B2-a 9d9cb46 10/18、基线 8bb701f 24/4。另 14 套定向全绿（compound_lit 13/0、topdecl 16/0、static_init 53/0、declarator 208/0、constexpr_layer 145/0、c_constructs 3/0、multi_error 38/0、struct_e2e、fnptr_agg_ret 94/0、scope 14/0、complex 10/0、type_unit 16/0、vcall_agg_ret 14/0）；初始化/sret 白盒全绿；_Complex 15 例三版结果相同",
       "origin": "M3-3b B3 读接口时发现（type_qualified 的浅拷贝语义 vs struct_of 的指针恒等）；B2-a 的门禁（diffid + L3 + 锁 + 10 套定向）全绿却带着它",
       "lesson": "串判定换语义判定，等价性探针除语料外必须带类型变体矩阵（限定 / 别名 / 数组 / 指针 / 匿名 / 嵌套 / 块作用域同名 / 不完整 / _Complex / 导入）——语料代表写过的类型，不代表类型空间。此后每批语义判定改写的定向清单固定带上 trirv_cc_volatile_agg",
       "review": "同批复核：DEF-INIT-CL-01 五版均不可复现（撤销，属 DEF-CL-CTX-01 同族）；DEF-DECL-MIX-01（struct S *p, f(void); 混写被拒）与 DEF-GLOB-CL-01（文件作用域复合字面量被拒）五版皆然，均为明拒的既有缺口，见 tmp/routeb/m23b/defects.md 十七",
-      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送"
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送",
+      "asan_audit": {
+        "at_time": "未实跑",
+        "at_time_note": "B3-a 批次查明：当时 diffid 没传第 3 参数，输出里的「ASan/UBSan 报错 0」是计数器没被喂过",
+        "retro": "2026-12-10 补跑实跑：按提交 cedc2d3 重建 ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/qual/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04b（M3-3b）B3-a——初始化 / 聚合体语境的串助手退役：fsem_tyname / float_conv / fsem_init、untyped_agg_init / untyped_agg_walk 的类型串形参 → Type*（匿名槽取 slot_adt；诊断文本经 ty_print）；incomplete_agg 改按语义类型判（数组看元素类型；元素是没进布局表的聚合体 = 不完整）；匿名成员判定 struct_find(mty) → struct_of(mty_adt)；agg_of、fn_param_type_now 退役。ty_helper 20→12、ty_decl 26→20、ty_strchr 32→30（incomplete_agg 的两处 strchr）",
@@ -1129,7 +1315,13 @@
       "probe": "探针 5（apply_p5.py + p5_run.py，只在探针树里）：各站点「旧串判定 vs 候选语义判定」的评估次数 / 不一致——S1 fsem_init 数组与聚合体判定 + 诊断文本 863/0；S10 浮点诊断文本（实参 58 / 强转 84 / 返回 237）379/0；S2 untyped_agg_init 7,987/0；S3 返回类型 3,713/0、形参类型 1/0；S4 incomplete_agg 五个调用点 18,353/2；S5 匿名成员 18/0；S6 成员尺寸 7,310/2（S4 / S6 的不一致全是出错恢复态的空类型：语义缺席须按「不查 / 取 9」，属 B3-b）；S9 全局初值里语义类型缺席的回退 0 次评估（无覆盖，留在边界）。这些站点拿到的类型串已是规范打印（别名已展开），所以纯语义判定可保真",
       "wide_identity": "宽口径恒等（tmp/routeb/m23b/cmp_all.py）：探针 5 用过的全部 305 个输入（语料 + 13 套现有套件夹具 + 类型变体矩阵 + 边界用例；接受 288 / 拒绝 17）上，基线与本批的退出码 + 诊断文本 + 产物字节 305/305 相同——含不完整类型诊断的文本。比 diffid（44 输入、只比产物）宽",
       "regression": "15 套全绿（volatile_agg 28/0、compound_lit 13/0、topdecl 16/0、static_init 53/0、declarator 208/0、constexpr_layer 145/0、c_constructs 3/0、multi_error 38/0、struct_e2e、fnptr_agg_ret 94/0、scope 14/0、complex 10/0、type_unit 16/0、vcall_agg_ret 14/0、float_guard 135/0）；类型变体矩阵 57/57；初始化/sret 白盒、键空间白盒全绿",
-      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）"
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）",
+      "asan_audit": {
+        "at_time": "实跑",
+        "at_time_note": "B3-a 起 diffid 第 3 参数传 ASan 二进制（tmp/workflow/cc_asan_b3a / b3b / b3c / b4a），当时 0 报错",
+        "retro": "",
+        "evidence": "当时实跑用的 ASan 二进制在 tmp/workflow/，diffid 输出没有单独留档"
+      }
     },
     {
       "batch": "T-M3-04b（M3-3b）B3-b——尺寸与数组维度的串助手退役：成员布局 ty_bytes(mty2) → obj_size(gadt)（ty_bytes_w 的语义版，同一套回退：ADT 正尺寸 → 数组按元素递归 → 布局表尺寸 → 9；越限检查共用 size_checked）；全局数组空首维回填、局部字符数组串初始化 array_count → type_array_len；array_count 退役。ty_helper 12→8、ty_decl 20→18",
@@ -1153,7 +1345,13 @@
       "regression": "15 套全绿；类型变体矩阵 57/57；初始化/sret 白盒、键空间白盒全绿",
       "remaining": "ty_helper 余 8 处全在尺寸解码链内：is_ptr（pointee 内）、is_array ×2（ty_bytes_w 内；全局初值语义类型缺席的回退）、array_elem、ty_bytes_w ×2、struct_find ×2（桥回调 struct_type_cb；ty_bytes_w 空结构兜底）。ty_decl 余 18 = 解码链 13 处定义与前置 + SymEnt.ty 字段 + ptype_push / ptr_init_check 签名",
       "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）",
-      "heap_bisect": "堆 36.2%→36.8%（+279,567）不是数据结构增长：变体二分（每个变体单独跑官方堆探针）——只改数组首维 18,203,328=36.2%；只改成员尺寸 18,239,058=36.3%；两处都改（本批）18,479,187=36.8%（复测相同，数字确定）；本批 + 保留 array_count 定义但无人调用 18,241,704=36.3%。被编译的程序（编译器自身源码）少一个 13 行函数就触发约 24 万 tryte 的分配序列台阶。解析点只涨 38,583（与 +17 行源码相符），增量全在解析完成→编译完成一段。不做人工填充去凑数字；台阶来源（疑似某张表扩容 / 分配器块尺寸）留作降堆线索"
+      "heap_bisect": "堆 36.2%→36.8%（+279,567）不是数据结构增长：变体二分（每个变体单独跑官方堆探针）——只改数组首维 18,203,328=36.2%；只改成员尺寸 18,239,058=36.3%；两处都改（本批）18,479,187=36.8%（复测相同，数字确定）；本批 + 保留 array_count 定义但无人调用 18,241,704=36.3%。被编译的程序（编译器自身源码）少一个 13 行函数就触发约 24 万 tryte 的分配序列台阶。解析点只涨 38,583（与 +17 行源码相符），增量全在解析完成→编译完成一段。不做人工填充去凑数字；台阶来源（疑似某张表扩容 / 分配器块尺寸）留作降堆线索",
+      "asan_audit": {
+        "at_time": "实跑",
+        "at_time_note": "B3-a 起 diffid 第 3 参数传 ASan 二进制（tmp/workflow/cc_asan_b3a / b3b / b3c / b4a），当时 0 报错",
+        "retro": "",
+        "evidence": "当时实跑用的 ASan 二进制在 tmp/workflow/，diffid 输出没有单独留档"
+      }
     },
     {
       "batch": "T-M3-04b（M3-3b）B3-c——符号表类型串负载退役 + 指针初始化检查改按语义类型：SymEnt.ty 退役（别名条目与形参条目只存语义类型；typedef_find / ptype_find 的全部调用点都只做存在性判断 → 返回 int、ptype_find → ptype_is_param；ltypedef_add / ptype_push 去掉类型串形参）；ptr_init_check(const char*ty, …) → (Type *dt, …)，指针谓词 = 类型图里任一层是指针（ty_has_ptr），诊断文本经 ty_print。ty_decl 18→15、ty_strchr 30→29",
@@ -1183,7 +1381,13 @@
         "ADR 条款": "ADR-51 C1（不可消解项四要素批准后登记）+ C4（文档与锁口径对齐）",
         "如实登记": "解析期仍有 3 处经 struct_type_cb 按类型串查布局表（agg_spec_type ×2、complex_type ×1）——走的是 B1 的整数键查找，不计入棘轮。可选后续 B3-d：给 StructDef 记标签下标，解析期改按标签查，不再绕串"
       },
-      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）"
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）",
+      "asan_audit": {
+        "at_time": "实跑",
+        "at_time_note": "B3-a 起 diffid 第 3 参数传 ASan 二进制（tmp/workflow/cc_asan_b3a / b3b / b3c / b4a），当时 0 报错",
+        "retro": "",
+        "evidence": "当时实跑用的 ASan 二进制在 tmp/workflow/，diffid 输出没有单独留档"
+      }
     },
     {
       "batch": "T-M3-04b（M3-3b）B4-a——ty_strchr 里 7 组纯谓词改按 Type* 结构判定（14 处）：强转后调用（ty_has_ptr）、块内 / 文件作用域纯类型声明（!ty_has_ptr 且非数组）、柔性数组成员 ×2（is_flex_array）、常量折叠 N_CAST（指针 / char / __tbool / __tint2 按语义种类）、代码生成 N_CAST 收窄 ×4（TY_CHAR / TY_BOOL / TY_TBOOL / TY_TINT2）。ty_strchr 29→15（全量 47→33、根名 21→7、行锚 21→11）",
@@ -1206,7 +1410,13 @@
       "wide_identity": "宽口径恒等（cmp_all.py）：336 个输入（接受 311 / 拒绝 25；含柔性成员、强转后调用、收窄强转、纯类型声明、静态强转初值五组边界用例）退出码 + 诊断 + 产物 336/336 相同",
       "regression": "15 套全绿；类型变体矩阵 57/57；初始化/sret 白盒、键空间白盒全绿",
       "remaining_ty_strchr": "余 15 处：尺寸解码链 3（is_array、array_elem、ty_bytes_w 各 1）+ 声明类型串构造 12（复合字面量空首维回填 4、形参退化 2、空首维回填重写 dty/gty 4、VMT 参数串 2）。逐点裁决表与文档校正见 B4-b",
-      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）"
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）",
+      "asan_audit": {
+        "at_time": "实跑",
+        "at_time_note": "B3-a 起 diffid 第 3 参数传 ASan 二进制（tmp/workflow/cc_asan_b3a / b3b / b3c / b4a），当时 0 报错",
+        "retro": "2026-12-10 补跑实跑：按提交 70f9f12 重建（cc/ 与 0fcfaf0 逐字节相同，源码指纹同为 b697109869e01710） ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/head/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04b（M3-3b）B4-b——逐点裁决表 + 文档 / 锁口径校正（源码不变）：ADR-51 补第八节「结果」（各子批提交与数字、C1 地板提案四要素、C3 ty_strchr 余 15 处逐点裁决表、过程中发现并修复的缺陷、验证口径与更正、余下事项）；锁 L1 陈旧句「四项归零」改为设计边界地板 + 字面归零由 M3-3b 兑现；蓝图 :852/:853 同上校正；ADR-50 的 TY_EXEMPT 行数加带日期的勘误注记（裁决本身不改）；锁 TY_STRCHR 表头加分族注释",
@@ -1230,7 +1440,13 @@
       "census": [
         "docs"
       ],
-      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送"
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送",
+      "asan_audit": {
+        "at_time": "实跑",
+        "at_time_note": "B3-a 起 diffid 第 3 参数传 ASan 二进制（tmp/workflow/cc_asan_b3a / b3b / b3c / b4a），当时 0 报错",
+        "retro": "2026-12-10 补跑实跑：按提交 70f9f12 重建（cc/ 与 0fcfaf0 逐字节相同，源码指纹同为 b697109869e01710） ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/head/diffid.txt 首行是命令行（未入库）"
+      }
     },
     {
       "batch": "T-M3-04b（M3-3b）收官准备——类型变体矩阵固化为 tests/trirv_cc_type_matrix.py（57 项，已注册进全量；源码不变）。M3-3b 累计新增 4 套 114 项：topdecl 16、compound_lit 13、volatile_agg 28、type_matrix 57",
@@ -1260,7 +1476,54 @@
       "census": [
         "tests"
       ],
-      "full_gate": "极简模式：全量 192 / fast 至今未跑；本地提交，不推送"
+      "full_gate": "极简模式：全量 192 / fast 至今未跑；本地提交，不推送",
+      "asan_audit": {
+        "at_time": "实跑",
+        "at_time_note": "B3-a 起 diffid 第 3 参数传 ASan 二进制（tmp/workflow/cc_asan_b3a / b3b / b3c / b4a），当时 0 报错",
+        "retro": "2026-12-10 补跑实跑：按提交 70f9f12 重建（cc/ 与 0fcfaf0 逐字节相同，源码指纹同为 b697109869e01710） ASan/UBSan 二进制（与 tools/gate_fast.sh 同配方），diffid 第 3 参数传入，44 个接受输入 + 最终链接（自编译输入取该提交自己的源码），ASan/UBSan 报错 0",
+        "evidence": "tmp/routeb/m23b/asan_retro/head/diffid.txt 首行是命令行（未入库）"
+      }
+    },
+    {
+      "batch": "T-M3-04b（M3-3b）地板登记——ty_decl 15 / ty_helper 8 经用户 2026-12-10 批准（ADR-51 8.2 四要素逐条；锁 L1' 地板机检 4 项：实测==地板==棘轮上限 / 站点逐行锚定 / ADR 8.2 已批准且站点名齐 / 能红自证）+ ASan 口径更正逐条入账本 + B3-d 登记（源码不变）",
+      "commit": "本笔",
+      "src_sha256_16": "b697109869e01710",
+      "lines": 12716,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18459054,
+      "heap_note": "源码未变，沿用 B4-a 实测：峰值 18459054 = 36.7%。B3-b 的 36.2% → 36.8%：删掉一个 13 行的无人调用函数后分配序列变化导致 +0.6 点，非回归，按实测入账（二分证据见 B3-b 条）",
+      "l3": "参考 B4-a（未重跑，源码未变）",
+      "diffid": "ASan 补跑（2026-12-10）：终态 70f9f12 按提交重建 ASan/UBSan 二进制，diffid 第 3 参数传入，44 个接受输入 + 最终链接，报错 0；自编译产物与 guest 现存 selfheap.trv 相同",
+      "lock": "PASS 201/0（197 + 地板机检 4 项；五棘轮 15/0/8/0/15 不变）",
+      "wide_identity": "主树重比（B3-c 编译器 vs B4-a 编译器，2026-12-10）：336 个输入退出码 + 诊断 + 产物全部相同。按来源：topdecl 16 / compound_lit 13 / volatile_agg 28 / 类型矩阵 57 / complex 10 / static_init 46 / 白盒 66 / 语料 47 / 边界用例 52 / 自编译输入 1。登记套件 tests/trirv_cc_type_matrix.py 的 57 例与宽口径用的 tvm.T 逐例同名同源码（只差三引号后的首换行）",
+      "floor": {
+        "site": "ty_decl 15 = struct_find / struct_type_cb / is_ptr / is_array / array_elem / pointee / ty_bytes / ty_bytes_w 八个函数的 8 处定义 + 7 处带 const char *ty 形参的前置声明；ty_helper 8 = 链内 7 处调用 + 链外 1 处（init_encode 里的 is_array(vg->ty)：全局对象没有语义类型时按布局串判首地址常量）",
+        "reason": "五个已批豁免站点（decode / trvo / vmt / pointee-sentinel / type-assert）的输入本身就是类型串，实现体也以类型串为输入；逐函数理由见 ADR-51 8.2",
+        "new_floor": "ty_decl = 15、ty_helper = 8；锁表 TY_RATCHET 上限贴死，FLOOR_ADR51_8_2 另立一份，三者必须相等",
+        "adr_clause": "ADR-51 8.2（已批准）+ 锁 L1'：地板不是债务，是设计边界；新调用不得增加；退役须同提交改 / 删地板值与站点锚、改 / 删 ADR 条款",
+        "correction": "更正 ADR-51 8.2 的 2026-12-09 版：ty_helper 的 8 处不是「链内 8 处」，是链内 7 + init_encode 1"
+      },
+      "asan_audit_summary": "账本里带 ASan 字样的条目：B3-a 起实跑 6 条；之前的 2 条当时「未实跑」、29 条「未复核」，已逐条加 asan_audit 并把正文改写。2026-12-10 按提交重建补跑：34 条结果为 0 报错；没有有报错的",
+      "checks": "ptype_find 锚点：B3-c 补丁锚 'static const char *ptype_find(const char *name){' 与父提交 c578b6a 第 2404 行逐字节相同；现源码 ptype_find( 0 处（只剩另一个函数 ptype_find_adt）；锁里没有依赖它的锚",
+      "b3d": "用户 2026-12-10 裁决：不进 M3-3b，登记为「结构解耦候选」，不排期、不设验收、不进 M3 链；若做须在 M3.5 之后作为独立小项",
+      "user_ruling_2026_12_10": [
+        "地板 15 / 8 批准，四要素逐条写清 + 锁机检",
+        "冷缓存全量 192 必须跑，4 个新套件全 PASS",
+        "顺序：地板小提交 → 全量 → 确认 → 推送 4e79abc.. 终态",
+        "B3-d 不进 M3-3b",
+        "ASan 口径：B3-a 之前各批逐条标注",
+        "六项既有缺陷：全量后逐项确认覆盖状态，有 FAIL 先修"
+      ],
+      "census": [
+        "docs"
+      ],
+      "full_gate": "冷缓存全量 192 在本笔提交后的终态树上单独跑（干净 worktree、无缓存），结果入下一条"
     }
   ]
 }

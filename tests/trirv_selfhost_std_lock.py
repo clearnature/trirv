@@ -98,7 +98,13 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
      语义锚（防绕过——靠让编译器拒绝更多程序来降计数不算进步）：TY_ANCHORS 里的程序必须被 trirv_cc 接受，
      且在 VM 上的退出码等于宿主运行结果（期望值每次现跑宿主取，不写死）。M2-3b 收口为设计边界地板（ADR-50 终态
      五棘轮 48 / 0 / 38 / 2 / 32；TRVO 线格式的类型串编解码点与诊断打印除外）；字面归零由 M3-3b（ADR-51，T-M3-04b）
-     兑现——不可消解项按 ADR-51 C1 的四要素登记，现行值见 TY_RATCHET（2026-12-09：15 / 0 / 8 / 0 / 15）。
+     兑现——现行值见 TY_RATCHET（2026-12-09：15 / 0 / 8 / 0 / 15）。
+  L1'. 设计边界地板机检（ADR-51 §8.2，2026-12-10 用户批准）：ty_decl 15 / ty_helper 8 是设计边界，不是债务。
+     地板不是一句注释，本锁逐项核对：① 实测 == FLOOR_ADR51_8_2 == 棘轮上限；② 站点逐行锚定（FLOOR_SITES：15 处声明
+     = 8 个函数的定义 + 7 处前置声明；8 处助手调用 = 链内 7 + init_encode 1），实测的每一处都必须落在锚上；
+     ③ ADR-51 的 8.2 节在、标题带「已批准」、不再留「待批准」、8 个函数与链外站点逐个列出。任一不符即 FAIL。
+     新调用不得增加；退役（全部或部分）= 同一提交里改地板值、删 / 改站点锚、改 ADR 8.2。能红自证：地板值下调 /
+     ADR 状态退回 / 锚外新增站点 / 锚上删一处，各被报出。
   L2. 函数行数棘轮（2026-12-07 用户批准）：cc/trirv_cc.c 的常规函数硬上限 500 行（FUNC_LEN_CAP）；存量超线函数
      登记在 FUNC_LEN_OVER 里，只降不升，且表值必须等于当前实测——涨了即 FAIL，降了就同批下调，降到上限以内
      就从表里删掉。行数 = 签名首行到行首 '}'，注释行计入。不搞双阈值；M3 拆中端后 eval_r 回到上限以内。
@@ -664,6 +670,114 @@ def _mask_exempt(code):
     """C4 豁免标注：带 TY_EXEMPT 锚的行整行抹掉后再数棘轮（按锚定位，不按行号）。"""
     return "\n".join("" if any(a in ln for _, _, _, a, _want in TY_EXEMPT) else ln
                      for ln in code.split("\n"))
+
+
+# ---------------------------------------------------------------- L1'. 设计边界地板机检（ADR-51 §8.2，2026-12-10 用户批准）
+# 地板不是债务，是设计边界。新调用不得增加；退役（全部或部分）= 同一提交里改 FLOOR_ADR51_8_2、删 / 改 FLOOR_SITES
+# 的锚、改 ADR-51 8.2（删站点 / 改状态）。登记方式沿用 ADR-50 对 M2-3b 地板的做法：留在棘轮表里、上限贴死，不拆
+# TY_EXEMPT 行。四要素（站点、理由、新地板、ADR 条款）逐条写在 ADR-51 8.2，这里逐项机检，任一不符即 FAIL。
+FLOOR_ADR51_8_2 = {"ty_decl": 15, "ty_helper": 8}
+FLOOR_ADR = "docs/ADR-51-TYPE-TERMINAL.md"
+FLOOR_FUNCS = ("struct_find", "struct_type_cb", "is_ptr", "is_array", "array_elem", "pointee", "ty_bytes", "ty_bytes_w")
+FLOOR_CALLER_OUT = "init_encode"     # 链外唯一一处助手调用所在的函数（全局对象没有语义类型时按布局串判）
+# (行锚——strip_c 之后仍存活的代码子串, 期望命中行数, 每行期望 (ty_decl 声明数, 助手调用数))。行内容变了就同批改锚。
+FLOOR_SITES = [
+    # ty_decl：8 个函数的 8 处定义 + 7 处带 const char *ty 形参的前置声明（ty_bytes_w 没有前置声明）
+    ("static int ty_bytes(const char*ty);", 1, (1, 0)),
+    ("static Type *struct_type_cb(const char *ty);", 1, (1, 0)),
+    ("static StructDef* struct_find(const char*ty);", 1, (1, 0)),
+    ("static int is_array(const char*ty);", 1, (1, 0)),
+    ("static int is_ptr(const char*ty);", 1, (1, 0)),
+    ("static char* array_elem(const char*ty);", 1, (1, 0)),
+    ("static StructDef* struct_find(const char*ty){", 1, (1, 0)),
+    ("static Type *struct_type_cb(const char *ty){", 1, (1, 0)),
+    ("static int is_ptr(const char*ty){", 1, (1, 0)),
+    ("static int is_array(const char*ty){", 1, (1, 0)),
+    ("static void pointee(const char*ty,char*buf,size_t cap);", 1, (1, 0)),
+    ("static char* array_elem(const char*ty){", 1, (1, 0)),
+    ("static void pointee(const char*ty,char*buf,size_t cap){", 1, (1, 0)),
+    ("static tri_wide ty_bytes_w(const char*ty,int*ok){", 1, (1, 0)),
+    ("static int ty_bytes(const char*ty){", 1, (1, 0)),
+    # ty_helper：链内 7 处 + 链外 1 处
+    ("if(!is_ptr(ty)){", 1, (0, 1)),                         # pointee 体内
+    ("if(is_array(ty)){", 1, (0, 1)),                        # ty_bytes_w 体内（桥未解出正尺寸时的数组回退）
+    ("char*el=array_elem(ty);", 1, (0, 1)),                  # ty_bytes_w 体内
+    ("tri_wide es=ty_bytes_w(el,ok);", 1, (0, 1)),           # ty_bytes_w 体内（按元素递归）
+    ("size_checked(ty_bytes_w(ty,&ok),ok);", 1, (0, 1)),     # ty_bytes 体内
+    ("struct_find(ty);", 2, (0, 1)),                         # struct_type_cb 体内 + ty_bytes_w 体内（空结构兜底）
+    ("else isaddr=(is_array(vg->ty)||", 1, (0, 1)),          # init_encode 体内（链外）
+]
+_TY_DECL_RE = r"const\s+char\s*\*\s*ty(?![A-Za-z0-9_])"
+
+
+def _line_floor(ln):
+    """一行上的 (ty_decl 声明数, 助手调用数)；口径同 ty_ratchet_counts——定义与前置声明不算调用。ln 取抹掉豁免行之后的。"""
+    nh = 0
+    for h in TY_HELPER_NAMES:
+        uses = len(re.findall(r"\b%s\s*\(" % re.escape(h), ln))
+        decl = 1 if re.search(r"^static\s[^;\n]*?\b%s\s*\(" % re.escape(h), ln) else 0
+        nh += uses - decl
+    return len(re.findall(_TY_DECL_RE, ln)), nh
+
+
+def floor_count_bad(counts, caps, floor=None):
+    """① 实测 == 地板 == 棘轮上限。"""
+    floor = FLOOR_ADR51_8_2 if floor is None else floor
+    return ["%s 实测 %s / 地板 %s / 棘轮上限 %s，三者须相等" % (k, counts.get(k), floor.get(k), caps.get(k))
+            for k in floor if not (counts.get(k) == floor[k] == caps.get(k))]
+
+
+def floor_site_bad(counts, code):
+    """② 站点逐行锚定：每锚命中行数与行计数贴表，锚定行合计 = 实测，锚外没有站点。code = strip_c + blank_directives 之后。"""
+    lines = code.split("\n")
+    masked = _mask_exempt(code).split("\n")
+    bad, hit = [], set()
+    for a, h, want in FLOOR_SITES:
+        hs = [i for i, ln in enumerate(lines) if a in ln]
+        if len(hs) != h:
+            bad.append("站点锚 %r 命中 %d≠%d" % (a[:30], len(hs), h))
+            continue
+        for i in hs:
+            hit.add(i)
+            got = _line_floor(masked[i])
+            if got != want:
+                bad.append("第 %d 行声明 %d / 调用 %d ≠ 登记 %d / %d（%r）" % (i + 1, got[0], got[1], want[0], want[1], a[:24]))
+    sd = sh = 0
+    stray = []
+    for i, ln in enumerate(masked):
+        nd, nh = _line_floor(ln)
+        if i in hit:
+            sd += nd
+            sh += nh
+        elif nd or nh:
+            stray.append(i + 1)
+    if (sd, sh) != (counts.get("ty_decl"), counts.get("ty_helper")):
+        bad.append("锚定行合计 声明 %d / 调用 %d ≠ 实测 %s / %s" % (sd, sh, counts.get("ty_decl"), counts.get("ty_helper")))
+    if stray:
+        bad.append("锚外站点第 %s 行（未登记的新站点）" % stray[:6])
+    return bad
+
+
+def floor_adr_bad(adr_text):
+    """③ ADR-51 8.2 节在、标题带「已批准」、不留「待批准」、8 个函数与链外站点逐个列出。"""
+    m = re.search(r"^### 8\.2[^\n]*\n(.*?)(?=^#{1,3} |\Z)", adr_text or "", re.M | re.S)
+    if not m:
+        return ["ADR-51 里找不到 8.2 节"]
+    sec = m.group(0)
+    bad = []
+    if "已批准" not in sec.split("\n")[0]:
+        bad.append("ADR-51 8.2 的标题没有「已批准」")
+    if re.search(r"待(?:用户)?批准", sec):       # 「待批准」「待用户批准」两种写法都算没批准
+        bad.append("ADR-51 8.2 里还留着「待批准」")
+    for name in FLOOR_FUNCS + (FLOOR_CALLER_OUT,):
+        if not re.search(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % re.escape(name), sec):
+            bad.append("ADR-51 8.2 没有列 %s" % name)
+    return bad
+
+
+def floor_violations(counts, caps, code, adr_text, floor=None):
+    """三项合计，返回原因列表（空 = 通过）。"""
+    return floor_count_bad(counts, caps, floor) + floor_site_bad(counts, code) + floor_adr_bad(adr_text)
 
 
 
@@ -1517,6 +1631,32 @@ int main(int argc, char **argv){
         else:
             why = ""
         check("L 棘轮 %s：%d = 上限 %d（%s）" % (key, cnt[key], cap, desc), cnt[key] == cap, why)
+    # ---------- L1'. 设计边界地板机检（ADR-51 §8.2，2026-12-10 用户批准）----------
+    _caps = dict((k, c) for k, _d, c in TY_RATCHET)
+    try:
+        with open(os.path.join(ROOT, FLOOR_ADR), encoding="utf-8") as fp:
+            _adr = fp.read()
+    except OSError:
+        _adr = ""
+    _fc, _fs, _fa = floor_count_bad(cnt, _caps), floor_site_bad(cnt, cc_code), floor_adr_bad(_adr)
+    check("L 地板机检（ADR-51 §8.2）计数：ty_decl %d / ty_helper %d == FLOOR_ADR51_8_2 %d / %d == 棘轮上限"
+          % (cnt["ty_decl"], cnt["ty_helper"], FLOOR_ADR51_8_2["ty_decl"], FLOOR_ADR51_8_2["ty_helper"]),
+          not _fc, "; ".join(_fc))
+    _nd = sum(h * w[0] for _a, h, w in FLOOR_SITES)
+    _nh = sum(h * w[1] for _a, h, w in FLOOR_SITES)
+    check("L 地板机检（ADR-51 §8.2）站点逐行锚定：%d 处声明（8 个函数的定义 + 前置声明）+ %d 处助手调用（链内 7 + %s 1），"
+          "实测每一处都在锚上" % (_nd, _nh, FLOOR_CALLER_OUT), not _fs, "; ".join(_fs[:5]))
+    check("L 地板机检（ADR-51 §8.2）ADR：8.2 节在、标题带「已批准」、不留「待批准」、8 个函数与链外站点 %s 逐个列出"
+          % FLOOR_CALLER_OUT, not _fa, "; ".join(_fa[:5]))
+    _fv0 = floor_violations(cnt, _caps, cc_code, _adr)
+    _fv1 = floor_violations(cnt, _caps, cc_code, _adr, dict(FLOOR_ADR51_8_2, ty_decl=FLOOR_ADR51_8_2["ty_decl"] - 1))
+    _fv2 = floor_violations(cnt, _caps, cc_code, _adr.replace("### 8.2", "### 8.2 待用户批准", 1))
+    _fv3 = floor_violations(cnt, _caps, cc_code + "\n    if(is_ptr(ty)) return ty_bytes(ty);\n", _adr)
+    _fv4 = floor_violations(cnt, _caps, cc_code.replace("    sd=struct_find(ty);\n", "", 1), _adr)
+    check("L 地板能红自证：地板值下调 / ADR 状态退回 / 锚外新增站点 / 锚上删一处各被报出，合格现场零报出",
+          _fv0 == [] and any("实测" in v for v in _fv1) and any("待批准" in v for v in _fv2)
+          and any("锚外站点" in v for v in _fv3) and any("站点锚" in v for v in _fv4),
+          "实测 %r" % [_fv0, _fv1[:2], _fv2[:2], _fv3[:2], _fv4[:2]])
     mcnt = ty_ratchet_counts(_mask_exempt(cc_code) + TY_MUT, _excl)
     deltas = {k: mcnt[k] - cnt[k] for k in TY_MUT_WANT}
     check("L 能红自证：变异样本的新增全部被计数（声明 +1 / 桥接 +1 / 助手 +2 / 类型串比较 +2）",
