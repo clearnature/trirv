@@ -3141,12 +3141,13 @@ static Node* parse_primary(void){
         if(k>=0&&k<LEX.NTOK&&tok_at(k)->s) fprintf(stderr,"   tok[%d]='%s'\n",k,tok_at(k)->s); }
     return nnew(N_ERR);
 }
+static int ty_has_ptr(Type *t);   /* 前置：类型图里任一层是指针（定义在指针初始化检查之前） */
 static Node* parse_postfix(void){
     Node*n=parse_primary();
     for(;;){
         if(accept("[")){ Node*i=parse_comma_expr(); expect("]"); Node*x=nnew(N_INDEX); x->l=n; x->r=i; n=x; }
         else if(at("(")&&(n->k==N_DEREF||n->k==N_VAR||n->k==N_MEMBER||n->k==N_INDEX||n->k==N_CALL
-                          ||(n->k==N_CAST&&n->s&&strchr(n->s,'*')))){
+                          ||(n->k==N_CAST&&ty_has_ptr(n->cx?n->cx->fty:NULL)))){   /* M3-3b B4-a：语义判定 */
             /* 间接调用（批次 2.6 加裸变量形态；M2-3a B1 加下标与调用结果形态）：
              *   (*fp)(...)          —— 解引用调用
              *   (fp)(...)           —— 裸括号（括号表达式产出 N_VAR）
@@ -4127,7 +4128,8 @@ static void decl_fit(Node *n){
  * 函数指针。**整数常量照收**：`int *p = 500;` 是裸地址扩展（clang 报错），既有契约与用例依赖它，
  * 要收紧须同步改那些用例。数组的花括号初始化不在此查（逐元素路径在代码生成期）。 */
 static Global* global_find(const char*name);   /* 定义在后；这里查全局变量的类型 */
-/* 类型图里任一层是指针（= 原先「类型串里出现 '*'」）：本层、数组的元素、函数的返回类型与形参。 */
+/* 类型图里任一层是指针（= 原先「类型串里出现 '*'」）：本层、数组的元素、函数的返回类型与形参。
+ * M3-3b B4-a：强转后调用的判定、块内 / 文件作用域纯类型声明的判定、常量折叠 N_CAST 也走它。 */
 static int ty_has_ptr(Type *t){
     int i;
     if(!t) return 0;
@@ -4194,7 +4196,7 @@ static Node* parse_decl(void){
         }
         return nnew(N_BLOCK);
     }
-    if(at(";")&&SYM.LAST_TYPE_TAGGED&&strchr(ty,'*')==NULL&&strchr(ty,'[')==NULL){
+    if(at(";")&&SYM.LAST_TYPE_TAGGED&&!ty_has_ptr(ty_adt)&&!(ty_adt&&type_kind(ty_adt)==TY_ARRAY)){   /* M3-3b B4-a：语义判定（原：类型串不含 '*' 与 '['） */
         /* 块内纯类型声明（无声明符）：struct S; / struct S { … }; / union U { … }; /
          * enum E { … };——只声明标签（与枚举常量），不产生语句。此前被当成缺声明符报错
          * （改动前基准即如此；三列差分同源探针挖出）。 */
@@ -5267,6 +5269,10 @@ static int is_array(const char*ty){
 }
 static void pointee(const char*ty,char*buf,size_t cap);   /* forward：所指类型写进调用方的缓冲 */
 
+/* 柔性数组成员（int a[]、int a[][3]）：最外层维度为空（语义维度 < 0）。 */
+static int is_flex_array(Type *t){
+    return t&&type_kind(t)==TY_ARRAY&&type_array_len(t)<0;
+}
 static void struct_def_semi(const char*name){
     int isu=SYM.DEF_IS_UNION;                 /* union 布局：成员一律偏移 0，尺寸=最大成员 */
     int tg=-1;
@@ -5411,7 +5417,7 @@ member_reg:
                只能是 struct 的最后一个成员（union 里非法）。存储由调用方按需多给
                （malloc(sizeof(struct F)+n*elem)）。此前 ty_bytes("int[]") 直接炸在
                "object size exceeds limit"。 */
-            if(strchr(mty2,'[') && strchr(mty2,'[')[1]==']' && mty2[strlen(mty2)-1]!='*'){
+            if(is_flex_array(gadt)){                 /* M3-3b B4-a：语义判定（原：首维 [] 且尾非 '*'） */
                 int fln=cur()->line;
                 if(isu){
                     cx_errorf("L%d: error: flexible array member '%s' in a union\n",fln,mn?mn:"?");
@@ -5441,7 +5447,7 @@ member_reg:
             }
             int off=isu?0:((pos+aln-1)/aln)*aln;
             if(aln>maxaln) maxaln=aln;
-            int flexm = (strchr(mty2,'[') && strchr(mty2,'[')[1]==']' && mty2[strlen(mty2)-1]!='*');
+            int flexm = is_flex_array(gadt);
             int msz=flexm?0:obj_size(gadt);                /* 柔性数组成员：不占尺寸；M3-3b B3-b：按语义类型取尺寸 */
             if(flexm) sd.layout_fix=1;                      /* ADT 把 0 尺寸当 9：布局以本表为准 */
             if(isu){ if(msz>pos) pos=msz; } else pos=off+msz;
@@ -5866,11 +5872,11 @@ static int s_static(Node*n,SVal*out){
     case N_CAST: {
         SVal in; if(!s_static(n->e,&in)) return 0;
         if(in.sym){ *out=in; return 1; }
-        {   const char*ct=n->s?n->s:"";
-            int ptr=strchr(ct,'*')!=NULL;
+        {   Type*ctt=expr_type_adt(n); int ck=ctt?type_kind(ctt):TY_ERROR;   /* M3-3b B4-a：语义判定 */
+            int ptr=ty_has_ptr(ctt);
             tri_wide v=in.v;
-            if(!ptr&&(!strncmp(ct,"char",4)||!strcmp(ct,"__tbool"))) v=v%243;   /* 同 N_CAST：REM 243 */
-            else if(!ptr&&!strcmp(ct,"__tint2")){                              /* mod 3^20 + 折回有符号 */
+            if(!ptr&&(ck==TY_CHAR||ck==TY_TBOOL)) v=v%243;                     /* 同 N_CAST：REM 243 */
+            else if(!ptr&&ck==TY_TINT2){                                       /* mod 3^20 + 折回有符号 */
                 tri_wide P=(tri_wide)3486784401LL; tri_wide m=v%P;
                 if(m<0) m+=P;
                 if(m>=(tri_wide)1743392201LL) m-=P;
@@ -6420,7 +6426,7 @@ static void parse_program(void){
         if(is_auto_t(ret_adt)){
             cx_errorf("L%d: error: 'auto' is not allowed at file scope (C23 6.9.2p1)\n",cur()->line);
         }
-        if(at(";")&&SYM.LAST_TYPE_TAGGED&&strchr(ret,'*')==NULL&&strchr(ret,'[')==NULL){
+        if(at(";")&&SYM.LAST_TYPE_TAGGED&&!ty_has_ptr(ret_adt)&&!(ret_adt&&type_kind(ret_adt)==TY_ARRAY)){   /* M3-3b B4-a：语义判定 */
             /* 纯类型声明（无声明符）：struct S; / union U;——此前落进对象声明路径，
              * 把下一行当声明符报 "expect ';' got …"（改动前基准即如此）。 */
             take(); continue;
@@ -9061,14 +9067,16 @@ static int eval_leaf(Node*n){
     return -1;
 }
 static int eval_cast(Node*n,int d0){
+    int ck_kind=-1;                           /* N_CAST 的目标语义种类（M3-3b B4-a：收窄判定按它） */
     switch(n->k){
     case N_CAST:
+        { Type*ckt=expr_type_adt(n); ck_kind=ckt?type_kind(ckt):-1; }
         /* (type)cast：TriRV 标量全部 45-trit 等宽，cast 是类型标注。
          * 例外是窄化目标 —— musl 常用形态是
          * 指针 cast 与 (unsigned) 取模，指针 cast 无操作；
          * 1-tryte（char/__tbool）mod 243 归一（signed REM ≡ mod+sx5）；
          * __tint2（C2 方案 A）mod 3^20 + sx20（与 tri-gen/py 同口径）。 */
-        if(n->s && !strncmp(n->s,"char",4) && !strchr(n->s,'*')){
+        if(ck_kind==TY_CHAR){
             int v=eval(n->e);
             int d=dstof(v);
             load_imm(SCRATCH,243);          /* R 型：立即数先进寄存器 */
@@ -9077,12 +9085,12 @@ static int eval_cast(Node*n,int d0){
             emit_rr("REM", d, v, SCRATCH);
             return d;
         }
-        if(n->s && !strcmp(n->s,"_Bool") && !strchr(n->s,'*')){
+        if(ck_kind==TY_BOOL){
             /* (_Bool)v = v != 0（C 6.3.1.2）：一条 SLTU */
             int v=eval(n->e);
             return bool_canon_value(type_basic(CX.types,TY_BOOL),v);
         }
-        if(n->s && !strcmp(n->s,"__tbool") && !strchr(n->s,'*')){
+        if(ck_kind==TY_TBOOL){
             int v=eval(n->e);
             int d=dstof(v);
             load_imm(SCRATCH,243);          /* signed REM ≡ mod 243 + sx5 */
@@ -9099,7 +9107,7 @@ static int eval_cast(Node*n,int d0){
               bitint_canon(d,bw,bs);
               return d;
           } }
-        if(n->s && !strcmp(n->s,"__tint2") && !strchr(n->s,'*')){
+        if(ck_kind==TY_TINT2){
             /* 常数装载不得用 SCRATCH（多段自覆写，见 load_imm128 守卫）——
                双临时 f/g 承载 3^20 与半阈值。 */
             int v=eval(n->e);

@@ -634,7 +634,8 @@ TY_RATCHET = [
     ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点（C5-1 清点 +cts|aty；B8-d：2820 分派 type_same 语义化后除名；"
                   "M3-3b B1：struct_find 改整数键后归零，ADR-51 C2）", 0),
     ("ty_strchr", "strchr / strstr 类型串形状探针（C5-1 新立：全量口径基线 32；M3-3b B3-a：incomplete_agg 退役 → 30；"
-                  "B3-c：ptr_init_check 改按语义类型 → 29——21 行锚+行计数贴表+根名 21 双向核对；18 处 EXCL 排除登记）", 29),
+                  "B3-c：ptr_init_check 改按语义类型 → 29；B4-a：7 组纯谓词改 Type* 结构判定 → 15——"
+                  "11 行锚+行计数贴表+根名 7 双向核对；18 处 EXCL 排除登记）", 15),
 ]
 # TRV-TY-EXEMPT 豁免登记（C4，2026-12-08 用户拍板；统一格式 /* TRV-TY-EXEMPT: <站点> <理由> <审计批> */）。
 # 每处豁免不是「跳过」，是「登记为设计边界」：站点、理由、锚三者齐全，B8 审计清单逐条可查。
@@ -671,10 +672,12 @@ def _mask_exempt(code):
 # 双向核对——新增根名站点无登记即越 32 锁红；站点退役未删表行即锚失配锁红；任何未分类新站点由
 # 「全量 50 分类穷尽」锁红。勘误链 8→14→32（tmp/routeb/m23b/c5_strchr_families.md）。
 # M3-3b B3-a（2026-12-09）：incomplete_agg 改按语义类型判，它的两处 strchr 退役 → 类型串 30 / 全量 48 /
-# 根名 22。B3-c（2026-12-09）：ptr_init_check 的指针谓词改按类型图 → 类型串 29 / 全量 47 / 根名 21 /
-# 21 行锚（删表行与源码改动同批）。现行三个期望值见 TY_STRCHR_TOTAL / TY_STRCHR_ROOT_N。
-TY_STRCHR_TOTAL = 47     # strip_c 口径下全文件 strchr/strstr 调用总数（类型串 29 + token/汇编文本 18）
-TY_STRCHR_ROOT_N = 21    # 首参是类型串根名（TY_STRCHR_ROOT）的调用数
+# 根名 22。B3-c（2026-12-09）：ptr_init_check 的指针谓词改按类型图 → 类型串 29 / 全量 47 / 根名 21。
+# B4-a（2026-12-09）：强转后调用、块内 / 文件作用域纯类型声明、柔性数组成员、常量折叠与代码生成的
+# N_CAST 收窄共 7 组纯谓词改按 Type* 结构判定 → 类型串 15 / 全量 33 / 根名 7 / 11 行锚（删表行与源码
+# 改动同批）。余下 15 处的逐点裁决见 docs/ADR-51-TYPE-TERMINAL.md C3。现行期望值见下面两个常量。
+TY_STRCHR_TOTAL = 33     # strip_c 口径下全文件 strchr/strstr 调用总数（类型串 15 + token/汇编文本 18）
+TY_STRCHR_ROOT_N = 7     # 首参是类型串根名（TY_STRCHR_ROOT）的调用数
 TY_STRCHR_ROOT = re.compile(r"^\s*(ty|lty|pbase|mty2|ret|ct|sv)\b|^\s*n->s\b")
 TY_STRCHR = [
     # (行锚——raw 行内唯一子串, 期望命中行数, 每行期望 strchr/strstr 调用数)
@@ -682,23 +685,13 @@ TY_STRCHR = [
     ("p=strchr(p,", 1, 1),                    # 2734 回扫（p 派生自 b）
     ("sv&&strchr(sv,", 1, 1),                 # 2866 复合字面量目标类型串
     ("char *b=strchr(sv,", 1, 1),             # 2869 同上（回填行数）
-    ("n->s&&strchr(n->s,", 1, 1),             # 2964 N_CAST 类型串字段（间接调用判定）
     ("br=strchr(lty,", 1, 2),                 # 3490 param_decay_lty 形参布局串（lty+br）
-    ("LAST_TYPE_TAGGED&&strchr(ty,", 1, 2),   # 4024 parse_type_adt 产物（块内纯类型声明）
     ("char *br=strchr(tmp,", 2, 2),           # 4203+6358 dty/gty 拷贝回填（tmp+br，同文行对）
     ("ty && strchr(ty,", 1, 1),               # 5072 is_array（TY_HELPER_NAMES 成员）
-    ("if(strchr(mty2,", 1, 2),                # 5222 柔性数组成员判定
-    ("int flexm = (strchr(mty2,", 1, 2),      # 5252 同上
     ("e=strchr(b,", 1, 1),                    # 5300 array_elem 回扫（b 指进 ty）
     ("const char*b=strchr(ty,", 1, 1),        # 5346 ty_bytes_w 尺寸解码
-    ("int ptr=strchr(ct,", 1, 1),             # 5669 const_eval N_CAST 类型串字段
     ("br0=strchr(pbase,", 1, 1),              # 6065 param_array_decay strdup(pt)
     ("first_end=strchr(dims,", 1, 1),         # 6104 维度片段（重组 pt）
-    ("LAST_TYPE_TAGGED&&strchr(ret,", 1, 2),  # 6207 文件作用域说明符类型串
-    ('!strncmp(n->s,"char",4) && !strchr(n->s,', 1, 1),   # 8778 codegen N_CAST 窄化（char）
-    ('!strcmp(n->s,"_Bool") && !strchr(n->s,', 1, 1),     # 8787（_Bool）
-    ('!strcmp(n->s,"__tbool") && !strchr(n->s,', 1, 1),   # 8792（__tbool）
-    ('!strcmp(n->s,"__tint2") && !strchr(n->s,', 1, 1),   # 8809（__tint2）
 ]
 TY_STRCHR_EXCL = [
     # (行锚, 期望命中行数, 每行期望调用数, 理由)
@@ -1586,7 +1579,7 @@ int main(int argc, char **argv){
             okx = False
             whyx.append("根名计数 %d≠%d（新增根名站点须登记）" % (_nroot, TY_STRCHR_ROOT_N))
     _nwant = sum(h * w for _, h, w in TY_STRCHR)   # 类型串口径 = Σ(命中行数 × 每行调用数)
-    check("L ty_strchr 清点闭环：%d/%d 分类穷尽（%d 行锚+行计数贴表+%d 处 EXCL+根名 %d 双向核对；勘误链 8→14→32→30→29）"
+    check("L ty_strchr 清点闭环：%d/%d 分类穷尽（%d 行锚+行计数贴表+%d 处 EXCL+根名 %d 双向核对；勘误链 8→14→32→30→29→15）"
           % (_nwant, TY_STRCHR_TOTAL, len(TY_STRCHR), len(TY_STRCHR_EXCL), TY_STRCHR_ROOT_N),
           okx and _nwant == TY_STRCHR_TOTAL - sum(h * w for _, h, w, _r in TY_STRCHR_EXCL)
           and sum(_per.values()) == TY_STRCHR_TOTAL and _kept == _nwant,

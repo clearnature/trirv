@@ -1184,6 +1184,29 @@
         "如实登记": "解析期仍有 3 处经 struct_type_cb 按类型串查布局表（agg_spec_type ×2、complex_type ×1）——走的是 B1 的整数键查找，不计入棘轮。可选后续 B3-d：给 StructDef 记标签下标，解析期改按标签查，不再绕串"
       },
       "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）"
+    },
+    {
+      "batch": "T-M3-04b（M3-3b）B4-a——ty_strchr 里 7 组纯谓词改按 Type* 结构判定（14 处）：强转后调用（ty_has_ptr）、块内 / 文件作用域纯类型声明（!ty_has_ptr 且非数组）、柔性数组成员 ×2（is_flex_array）、常量折叠 N_CAST（指针 / char / __tbool / __tint2 按语义种类）、代码生成 N_CAST 收窄 ×4（TY_CHAR / TY_BOOL / TY_TBOOL / TY_TINT2）。ty_strchr 29→15（全量 47→33、根名 21→7、行锚 21→11）",
+      "commit": "本笔",
+      "src_sha256_16": "b697109869e01710",
+      "lines": 12716,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18459054,
+      "heap_note": "官方自举堆门禁：峰值 18459054 = 36.7%（6bad67d 18,487,017 = 36.8%）；源码 12,708→12716 行",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "目标文件 44/44 相同（基线=6bad67d 89a32112；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 实跑 0",
+      "lock": "PASS 197/0（五棘轮 15/0/8/0/15；ty_strchr 11 行锚；TY_STRCHR_TOTAL=33 / TY_STRCHR_ROOT_N=7）",
+      "probe": "探针 7（apply_p7.py；语料 + 15 套现有套件夹具 + 类型变体矩阵 + 边界用例）：各谓词「旧串判定 vs 语义判定」评估次数 / 不一致——强转后调用 5/0；块内纯类型声明 16/0；柔性数组成员两处 14,298/0（含联合里的柔性成员、非末位柔性成员的诊断路径）；常量折叠 N_CAST 15/0；文件作用域纯类型声明 724/0；代码生成 N_CAST 收窄 2,114/0",
+      "wide_identity": "宽口径恒等（cmp_all.py）：336 个输入（接受 311 / 拒绝 25；含柔性成员、强转后调用、收窄强转、纯类型声明、静态强转初值五组边界用例）退出码 + 诊断 + 产物 336/336 相同",
+      "regression": "15 套全绿；类型变体矩阵 57/57；初始化/sret 白盒、键空间白盒全绿",
+      "remaining_ty_strchr": "余 15 处：尺寸解码链 3（is_array、array_elem、ty_bytes_w 各 1）+ 声明类型串构造 12（复合字面量空首维回填 4、形参退化 2、空首维回填重写 dty/gty 4、VMT 参数串 2）。逐点裁决表与文档校正见 B4-b",
+      "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）"
     }
   ]
 }
