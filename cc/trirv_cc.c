@@ -7670,6 +7670,69 @@ static void emit_ri_sym(const char*op,int rd,int rs1,const char*nm){
     snprintf(buf,sizeof(buf),"%s %s, %s, &%s",op,regname(rd),regname(rs1),nm?nm:"");
     rec_from_line(buf);
 }
+static void emit_ldst(const char*op,int r,int imm,int base){
+    const InstDef*d=find_inst(op);
+    long long a=imm+REC_BIAS;
+    if(d&&r>=0&&r<32&&base>=0&&base<32&&a>=0&&a<REC_T15
+       &&((d->fmt==1&&rec_is_load(d->n))||(d->fmt==2&&rec_is_store(d->n)))){
+        rec_push(rec_pack((int)(d-ITAB)+REC_KIND_INS,(int)a,rec_bpack(r,base),0));
+        return;
+    }
+    char buf[512];
+    snprintf(buf,sizeof(buf),"%s %s, %d(%s)",op,regname(r),imm,regname(base));
+    rec_from_line(buf);
+}
+static void emit_branch(const char*op,int rs1,int rs2,const char*label){
+    const InstDef*d=find_inst(op);
+    if(d&&d->fmt==2&&!rec_is_store(d->n)&&label&&*label&&!rec_is_num(label)
+       &&rs1>=0&&rs1<32&&rs2>=0&&rs2<32){
+        rec_push(rec_pack((int)(d-ITAB)+REC_KIND_INS,atom_intern(label),rec_bpack(rs1,rs2),0));
+        return;
+    }
+    char buf[512];
+    snprintf(buf,sizeof(buf),"%s %s, %s, %s",op,regname(rs1),regname(rs2),label?label:"");
+    rec_from_line(buf);
+}
+static void emit_jal(int rd,const char*label){
+    const InstDef*d=find_inst("JAL");
+    if(d&&d->fmt==3&&label&&*label&&!rec_is_num(label)&&rd>=0&&rd<32){
+        rec_push(rec_pack((int)(d-ITAB)+REC_KIND_INS,atom_intern(label),rec_bpack(rd,0),0));
+        return;
+    }
+    char buf[512];
+    snprintf(buf,sizeof(buf),"JAL %s, %s",regname(rd),label?label:"");
+    rec_from_line(buf);
+}
+static void emit_label(const char*name){
+    int ok=name&&*name?1:0;
+    if(ok){
+        int L=(int)strlen(name);
+        if(L>=128) ok=0;
+        for(int i=0;i<L;i++) if(name[i]==' '||name[i]=='\t'){ ok=0; break; }
+    }
+    if(ok){ rec_push(rec_pack(REC_KIND_LABEL,atom_intern(name),0,0)); return; }
+    char buf[512];
+    snprintf(buf,sizeof(buf),"%s:",name?name:"");
+    rec_from_line(buf);
+}
+static void emit_lui(int rd,long long imm){
+    const InstDef*d=find_inst("LUI");
+    long long a=imm+REC_BIAS;
+    if(d&&d->fmt==3&&rd>=0&&rd<32&&a>=0&&a<REC_T15){
+        rec_push(rec_pack((int)(d-ITAB)+REC_KIND_INS,(int)a,rec_bpack(rd,0),0));
+        return;
+    }
+    char buf[512];
+    snprintf(buf,sizeof(buf),"LUI %s, %lld",regname(rd),imm);
+    rec_from_line(buf);
+}
+static void emit0(const char*op){
+    const InstDef*d=find_inst(op);
+    if(d&&(!strcmp(d->n,"ECALL")||!strcmp(d->n,"FENCE.I")||!strcmp(d->n,"FENCE")||!strcmp(d->n,"EBREAK"))){
+        rec_push(rec_pack((int)(d-ITAB)+REC_KIND_INS,0,0,0)); return;
+    }
+    rec_from_line(op);
+}
 /* TVO 导入体等直接文本行的入口（与 emitf 同一条记录化路径） */
 static void out_emit_line(const char*line){ rec_from_line(line); }
 /* 记录整体归还：汇编映像（assemble_all）生成之后记录/atom/RAW 再无读者。
@@ -7710,7 +7773,7 @@ static char* newlbl(const char*tag){
     }
     (void)tag; return strdup(b);
 }
-static void lbl(const char*s){ emitf("%s:",s); }
+static void lbl(const char*s){ emit_label(s); }
 
 /* 相邻跳转消除（记录级）：`JAL zero, L` 紧邻 `L:` 时等于空转，直接删掉。
  * 只处理"跳转目标就是下一条指令"这一种，语义上恒等，不依赖数据流分析。 */
@@ -7837,7 +7900,7 @@ static void load_seg(int reg, long long n){
     const long long HALF7=(2187-1)/2;
     if(lo>HALF7){ lo-=2187; h++; }
     if(h==0) emit_ri("ADDI", reg, ZERO, lo);
-    else { emitf("LUI %s, %lld",regname(reg),h); if(lo) emit_ri("ADDI", reg, reg, lo); }
+    else { emit_lui(reg, h); if(lo) emit_ri("ADDI", reg, reg, lo); }
 }
 /* load_imm：把 45-trit 立即数装入 reg，按 3^20 平衡分段（对齐 trirv_cc.py） */
 static void load_imm128(int reg, tri_wide n);
@@ -7960,8 +8023,8 @@ static Type *call_fn_type(Node *n);               /* 调用点的被调函数类
 static const char *call_ret_lty(Node *n);
 static void copy_words(int dstReg,int srcReg,int bytes){
     for(int o=0;o<bytes;o+=9){
-        emitf("LW %s, %d(%s)",regname(SCRATCH),o,regname(srcReg));
-        emitf("SW %s, %d(%s)",regname(SCRATCH),o,regname(dstReg));
+        emit_ldst("LW", SCRATCH, o, srcReg);
+        emit_ldst("SW", SCRATCH, o, dstReg);
     }
 }
 
@@ -8608,20 +8671,20 @@ static void load_mem(int dst,int base,int off,Type *ty){
     TypeKind k=type_kind(ty);
     chk_off(off);
     if(k==TY_BITINT){                                         /* C23 _BitInt(N)：读原始位型 → 有符号还原 */
-        emitf("LW %s, %d(%s)",regname(dst),off,regname(base));
+        emit_ldst("LW", dst, off, base);
         if(ty->bit_signed) bitint_sign_extend(dst,ty->bit_width);
         return;
     }
     if(k==TY_BOOL)                                            /* _Bool：对象里只会是 0/1 */
-        emitf("LBU %s, %d(%s)",regname(dst),off,regname(base));
+        emit_ldst("LBU", dst, off, base);
     else if(k==TY_SCHAR || k==TY_TBOOL)                       /* LB：符号扩展（TY_TBOOL=有符号字节容器） */
-        emitf("LB %s, %d(%s)",regname(dst),off,regname(base));
+        emit_ldst("LB", dst, off, base);
     else if(k==TY_CHAR || k==TY_UCHAR)                        /* 其余 char 零扩展（串层 char_signed 同口径） */
-        emitf("LBU %s, %d(%s)",regname(dst),off,regname(base));
+        emit_ldst("LBU", dst, off, base);
     else if(k==TY_TINT2)
-        emitf("LW4 %s, %d(%s)",regname(dst),off,regname(base));
+        emit_ldst("LW4", dst, off, base);
     else
-        emitf("LW %s, %d(%s)",regname(dst),off,regname(base));
+        emit_ldst("LW", dst, off, base);
 }
 static void store_mem(int src,int base,int off,Type *ty){
     TypeKind k=type_kind(ty);
@@ -8632,21 +8695,21 @@ static void store_mem(int src,int base,int off,Type *ty){
         int save=CG.TDN; int r=tacq();
         emit_ri("ADDI", r, src, 0);
         bitint_to_raw(r,ty->bit_width);
-        emitf("SW %s, %d(%s)",regname(r),off,regname(base));
+        emit_ldst("SW", r, off, base);
         CG.TDN=save; return;
     }
     if(k==TY_BOOL){                                           /* _Bool：归一到 0/1 再存 */
         int save=CG.TDN; int r=tacq();
         emit_rr("SLTU", r, ZERO, src);
-        emitf("SB %s, %d(%s)",regname(r),off,regname(base));
+        emit_ldst("SB", r, off, base);
         CG.TDN=save; return;
     }
     if(k==TY_CHAR || k==TY_SCHAR || k==TY_UCHAR || k==TY_TBOOL)
-        emitf("SB %s, %d(%s)",regname(src),off,regname(base));
+        emit_ldst("SB", src, off, base);
     else if(k==TY_TINT2)
-        emitf("SW4 %s, %d(%s)",regname(src),off,regname(base));
+        emit_ldst("SW4", src, off, base);
     else
-        emitf("SW %s, %d(%s)",regname(src),off,regname(base));
+        emit_ldst("SW", src, off, base);
 }
 /* 0.1.16：任意栈帧偏移（自举 TU 帧 >1093 tryte）。小偏移一条 ADDI/LW；
  * 大偏移先用 SCRATCH 物化偏移再相加。地址寄存器不得与 SCRATCH 冲突。 */
@@ -8898,7 +8961,7 @@ static int eval_leaf(Node*n){
         for(int i=0;i<CG.CC_N;i++) if(CG.CC_V[i]==n->numw) return CG.CC_R[i];  /* 已预装：只读共享 */
         int r=tacq(); load_imm128(r,n->numw); return r;
     }
-    case N_STR: { int r=tacq(); emitf("ADDI %s, zero, &__strocc_%d",regname(r),n->strsym); return r; }
+    case N_STR: { int r=tacq(); char sb[64]; snprintf(sb,sizeof(sb),"__strocc_%d",n->strsym); emit_ri_sym("ADDI", r, ZERO, sb); return r; }
     case N_SIZEOF: {                                /* gen 期折叠：局部类型此刻已在 LOC 表
      * （TDN 不归零——组合表达式里归零会让后续求值复用本寄存器覆写 18，实证 88≠80） */
         int r=tacq();
@@ -8992,7 +9055,7 @@ static int eval_leaf(Node*n){
         int a=eval(n->e);
         int d=dstof(a);
         if(ty) load_mem(d,a,0,ty);
-        else emitf("LW %s, 0(%s)",regname(d),regname(a));
+        else emit_ldst("LW", d, 0, a);
         return d;
     }
     case N_ADDR: return addr_of(n->e);
@@ -9005,7 +9068,7 @@ static int eval_leaf(Node*n){
         if(ty && type_kind(ty)==TY_ARRAY) return pa; /* 数组成员退化为指针 */
         int d=dstof(pa);
         if(ty) load_mem(d,pa,0,ty);
-        else emitf("LW %s, 0(%s)",regname(d),regname(pa));
+        else emit_ldst("LW", d, 0, pa);
         return d;
     }
     default: break;
@@ -9145,12 +9208,12 @@ static int eval_bin(Node*n,int d0){
             int d=dstof(a);
             emit_rr("SLTU", d, ZERO, a);   /* bool(x) = (x != 0)，一条搞定 */
             char*shortl=newlbl("short"),*endl=newlbl("logic");
-            emitf("%s %s, zero, %s", !strcmp(op,"&&")?"BEQ":"BNE", regname(d), shortl);
+            emit_branch(!strcmp(op,"&&")?"BEQ":"BNE", d, ZERO, shortl);
             int b=eval(n->r);
             int bd=dstof(b);
             emit_rr("SLTU", bd, ZERO, b);
             if(bd!=d) emit_ri("ADDI", d, bd, 0);
-            emitf("JAL zero, %s",endl);
+            emit_jal(ZERO, endl);
             lbl(shortl);
             emit_ri("ADDI", d, ZERO, !strcmp(op,"&&")?0:1);
             lbl(endl);
@@ -9355,8 +9418,8 @@ static int eval_store(Node*n){
             int src=addr_of(n->r);
             int sz=(int)type_size(lvty); if(sz<0) sz=0;
             for(int o=0;o<sz;o+=9){
-                emitf("LW %s, %d(%s)",regname(SCRATCH),o,regname(src));
-                emitf("SW %s, %d(%s)",regname(SCRATCH),o,regname(dst));
+                emit_ldst("LW", SCRATCH, o, src);
+                emit_ldst("SW", SCRATCH, o, dst);
             }
             int r=tacq();
             if(dst!=r) emit_ri("ADDI", r, dst, 0);
@@ -9436,7 +9499,7 @@ static int eval_store(Node*n){
             else store_mem(v,pa,0,slot_int_t());
         } else {
             int pa=eval(lv);
-            emitf("SW %s, 0(%s)",regname(v),regname(pa));
+            emit_ldst("SW", v, 0, pa);
         }
         CG.TDN=d1;                                          /* 丢弃地址临时，保留值 */
         if(lvty&&type_kind(lvty)==TY_BITINT){
@@ -9655,7 +9718,7 @@ static int eval_call(Node*n,int d0){
                     Node*fnv=nnew(N_VAR); fnv->s=n->s;
                     int tr=eval(fnv);
                     emitf("JALR ra, 0(%s)",regname(tr));
-                } else emitf("JAL ra, %s",n->s);
+                } else emit_jal(RA, n->s);
             }
         } else {
             int arg_stage = CG.ARG_OFF + n->cx->argblk * CG.ARG_SZ;   /* 本调用深度的独立暂存块 */
@@ -9684,7 +9747,7 @@ static int eval_call(Node*n,int d0){
             int need_block = (sn<0) && (fn_is_variadic(n->s)||indirect||via_var||nargs>nreg);
             if(need_block) addr_add_off(31, 8, arg_stage);
             for(int i=0;i<nargs&&i<nreg;i++) load_off(10+abase+i, 8, arg_stage+i*9, slot_int_t());
-            if(sn>=0){ load_imm(A7,sn); emitf("ECALL"); }
+            if(sn>=0){ load_imm(A7,sn); emit0("ECALL"); }
             else {
                 if(sret){ addr_add_off(10, 8, CG.SRET_BASE+n->cx->sret_off); }
                 if(indirect){
@@ -9712,7 +9775,7 @@ static int eval_call(Node*n,int d0){
                         Node*fnv=nnew(N_VAR); fnv->s=n->s;
                         int tr=eval(fnv);
                         emitf("JALR ra, 0(%s)",regname(tr));
-                    } else emitf("JAL ra, %s",n->s);
+                    } else emit_jal(RA, n->s);
                 }
             }
         }
@@ -9737,17 +9800,17 @@ static int eval_call(Node*n,int d0){
         int r=tacq();
         load_off(r, 8, ab->off, slot_int_t());
         if(CG.NFIXED) emit_ri("ADDI", r, r, CG.NFIXED*9);
-        emitf("SW %s, 0(%s)",regname(r),regname(pa));
+        emit_ldst("SW", r, 0, pa);
         emit_ri("ADDI", r, ZERO, 0);
         return r;
     }
     case N_VAARG: {
         int pa=addr_of(n->e);
         int c=tacq(), v=tacq();
-        emitf("LW %s, 0(%s)",regname(c),regname(pa));
+        emit_ldst("LW", c, 0, pa);
         load_mem(v,c,0,n->cx?n->cx->fty:NULL);
         emit_ri("ADDI", c, c, 9);
-        emitf("SW %s, 0(%s)",regname(c),regname(pa));
+        emit_ldst("SW", c, 0, pa);
         emit_ri("ADDI", CG.TPOOL[d0], v, 0);
         CG.TDN=d0+1;
         return CG.TPOOL[d0];
@@ -9785,7 +9848,7 @@ static int eval_r(Node*n){
         int a=eval(n->then);
         if(a!=d) emit_ri("ADDI", d, a, 0);
         if(tcrt) bitint_canon_t(tcrt,d);
-        emitf("JAL zero, %s",end);
+        emit_jal(ZERO, end);
         lbl(els);
         int b=eval(n->els);
         if(b!=d) emit_ri("ADDI", d, b, 0);
@@ -9831,10 +9894,10 @@ static void gen_init_at(Type*adt,const char*ty,int off,Node*init,int*slot){
             if(ncopy>cap) ncopy=cap;                 /* 无 NUL 形态（C 标准 §6.7.9） */
             CG.TDN=CG.INIT_TDN_BASE;
             {   int sa=tacq();                      /* 全程驻留：TDN 停在 sa 之上，ch 每轮取同一临时 */
-                emitf("ADDI %s, zero, &__strocc_%d",regname(sa),init->strsym);
+                { char sb[64]; snprintf(sb,sizeof(sb),"__strocc_%d",init->strsym); emit_ri_sym("ADDI", sa, ZERO, sb); }
                 for(int b=0;b<ncopy;b++){
                     int ch=tacq();
-                    emitf("LB %s, %d(%s)",regname(ch),b,regname(sa));
+                    emit_ldst("LB", ch, b, sa);
                     store_off(ch,8,dst+b,slot_char_t());
                 } }
             for(int b=ncopy;b<cap;b++) store_off(0,8,dst+b,slot_char_t());
@@ -9878,18 +9941,18 @@ static void gen_brfalse(Node*c,const char*lbl){
             int b=eval(c->r);
             int d=in_tpool(a)? a : (in_tpool(b)? b : tacq());
             if(d!=CG.TPOOL[base]){ emit_ri("ADDI", CG.TPOOL[base], d, 0); d=CG.TPOOL[base]; }
-            if(!strcmp(op,"<")){        emit_rr(SL, d, a, b); emitf("BEQ %s, zero, %s",regname(d),lbl); }
-            else if(!strcmp(op,">=")){  emit_rr(SL, d, a, b); emitf("BNE %s, zero, %s",regname(d),lbl); }
-            else if(!strcmp(op,">")){   emit_rr(SL, d, b, a); emitf("BEQ %s, zero, %s",regname(d),lbl); }
-            else if(!strcmp(op,"<=")){  emit_rr(SL, d, b, a); emitf("BNE %s, zero, %s",regname(d),lbl); }
-            else if(!strcmp(op,"==")){  emit_rr("SUB", d, a, b);       emitf("BNE %s, zero, %s",regname(d),lbl); }
-            else {                      emit_rr("SUB", d, a, b);       emitf("BEQ %s, zero, %s",regname(d),lbl); }
+            if(!strcmp(op,"<")){        emit_rr(SL, d, a, b); emit_branch("BEQ", d, ZERO, lbl); }
+            else if(!strcmp(op,">=")){  emit_rr(SL, d, a, b); emit_branch("BNE", d, ZERO, lbl); }
+            else if(!strcmp(op,">")){   emit_rr(SL, d, b, a); emit_branch("BEQ", d, ZERO, lbl); }
+            else if(!strcmp(op,"<=")){  emit_rr(SL, d, b, a); emit_branch("BNE", d, ZERO, lbl); }
+            else if(!strcmp(op,"==")){  emit_rr("SUB", d, a, b);       emit_branch("BNE", d, ZERO, lbl); }
+            else {                      emit_rr("SUB", d, a, b);       emit_branch("BEQ", d, ZERO, lbl); }
             CG.TDN=base;
             return;
         }
     }
     int v=eval(c);
-    emitf("BEQ %s, zero, %s",regname(v),lbl);
+    emit_branch("BEQ", v, ZERO, lbl);
     CG.TDN=base;
 }
 /* gen_brtrue：条件为真跳 lbl（do-while 尾部判断用）。
@@ -9909,18 +9972,18 @@ static void gen_brtrue(Node*c,const char*lbl){
             int b=eval(c->r);
             int d=in_tpool(a)? a : (in_tpool(b)? b : tacq());
             if(d!=CG.TPOOL[base]){ emit_ri("ADDI", CG.TPOOL[base], d, 0); d=CG.TPOOL[base]; }
-            if(!strcmp(op,"<")){        emit_rr(SL, d, a, b); emitf("BNE %s, zero, %s",regname(d),lbl); }
-            else if(!strcmp(op,">=")){  emit_rr(SL, d, a, b); emitf("BEQ %s, zero, %s",regname(d),lbl); }
-            else if(!strcmp(op,">")){   emit_rr(SL, d, b, a); emitf("BNE %s, zero, %s",regname(d),lbl); }
-            else if(!strcmp(op,"<=")){  emit_rr(SL, d, b, a); emitf("BEQ %s, zero, %s",regname(d),lbl); }
-            else if(!strcmp(op,"==")){  emit_rr("SUB", d, a, b);       emitf("BEQ %s, zero, %s",regname(d),lbl); }
-            else {                      emit_rr("SUB", d, a, b);       emitf("BNE %s, zero, %s",regname(d),lbl); }
+            if(!strcmp(op,"<")){        emit_rr(SL, d, a, b); emit_branch("BNE", d, ZERO, lbl); }
+            else if(!strcmp(op,">=")){  emit_rr(SL, d, a, b); emit_branch("BEQ", d, ZERO, lbl); }
+            else if(!strcmp(op,">")){   emit_rr(SL, d, b, a); emit_branch("BNE", d, ZERO, lbl); }
+            else if(!strcmp(op,"<=")){  emit_rr(SL, d, b, a); emit_branch("BEQ", d, ZERO, lbl); }
+            else if(!strcmp(op,"==")){  emit_rr("SUB", d, a, b);       emit_branch("BEQ", d, ZERO, lbl); }
+            else {                      emit_rr("SUB", d, a, b);       emit_branch("BNE", d, ZERO, lbl); }
             CG.TDN=base;
             return;
         }
     }
     int v=eval(c);
-    emitf("BNE %s, zero, %s",regname(v),lbl);
+    emit_branch("BNE", v, ZERO, lbl);
     CG.TDN=base;
 }
 
@@ -10005,7 +10068,7 @@ static void gen_stmt_r(Node*n){
         break;
     }
     case N_LABEL: lbl(n->s); ngtlbl(CG.GOTOL,n->s); break;
-    case N_GOTO:  emitf("JAL zero, %s",n->s); ngtlbl(CG.GOTOG,n->s); break;
+    case N_GOTO:  emit_jal(ZERO, n->s); ngtlbl(CG.GOTOG,n->s); break;
     case N_SWITCH: {
         /* switch 生成：cond 求值 → 逐 case BEQ 跳转；无匹配跳 default/end；
          * case 体顺序生成（fall-through）；break 落 end。 */
@@ -10044,12 +10107,12 @@ static void gen_stmt_r(Node*n){
                  * 与 N_NUM 同走 load_imm128，禁止 (int) 窄化。 */
                 load_imm128(t2, n->lx->items[i]->numw);
                 emit_rr("SUB", t2, cv, t2);
-                emitf("BEQ %s, zero, %s",regname(t2),clbl[k]);
+                emit_branch("BEQ", t2, ZERO, clbl[k]);
                 CG.TDN=cbase;          /* 比较用临时回收；cv 不被后续 case 覆写 */
                 k++;
             }
         }
-        emitf("JAL zero, %s",deflbl?deflbl:end);
+        emit_jal(ZERO, deflbl?deflbl:end);
         CG.TDN=0;                      /* 分发结束，case 体各自从零水位生成 */
         /* 体：N_CASE 输出对应标签，N_DEFAULT 输出 default 标签 */
         k=0;
@@ -10101,7 +10164,7 @@ static void gen_stmt_r(Node*n){
                 Node*st=n->dx->dinit[i];
                 int sa=tacq();                      /* 全程驻留：sa 与 ch 必须不同
                  * 寄存器（TDN 过早归零会让 LB 自毁源地址——首字节 65 后续 0 实证） */
-                emitf("ADDI %s, zero, &__strocc_%d",regname(sa),st->strsym);
+                { char sb[64]; snprintf(sb,sizeof(sb),"__strocc_%d",st->strsym); emit_ri_sym("ADDI", sa, ZERO, sb); }
                 int ncopy=st->slen;
                 {
                   int cap=array_count(v->ty);
@@ -10109,7 +10172,7 @@ static void gen_stmt_r(Node*n){
                 }
                 for(int b2=0;b2<ncopy;b2++){
                     int ch=tacq();
-                    emitf("LB %s, %d(%s)",regname(ch),b2,regname(sa));
+                    emit_ldst("LB", ch, b2, sa);
                     store_off(ch, 8, v->off+b2, slot_char_t());
                 }
                 CG.TDN=0;
@@ -10140,7 +10203,7 @@ static void gen_stmt_r(Node*n){
             gen_brfalse(n->cond,end); gen_stmt(n->then); lbl(end);
         } else { char*els=newlbl("else"),*end=newlbl("endif");
             gen_brfalse(n->cond,els);
-            gen_stmt(n->then); emitf("JAL zero, %s",end);
+            gen_stmt(n->then); emit_jal(ZERO, end);
             lbl(els); gen_stmt(n->els); lbl(end);
         }
         break;
@@ -10152,7 +10215,7 @@ static void gen_stmt_r(Node*n){
         GROW(CG.LOOPBLK,CG.CAPLOOPB,CG.NLOOP,int);
         CG.LOOPEND[CG.NLOOP]=end; CG.LOOPCONT[CG.NLOOP]=start; CG.LOOPBLK[CG.NLOOP]=CG.NBLK; CG.NLOOP++;
         gen_stmt(n->stmt); CG.NLOOP--;
-        emitf("JAL zero, %s",start); lbl(end); break;
+        emit_jal(ZERO, start); lbl(end); break;
     }
     case N_DOWHILE: {
         /* do body while(cond); —— 体先执行，条件放尾部判断。
@@ -10188,7 +10251,7 @@ static void gen_stmt_r(Node*n){
             for(Node*s=n->step; s; s=s->els){ CG.TDN=0; eval(s); CG.TDN=0; }
         }
         CG.NLOOP--;
-        emitf("JAL zero, %s",start); lbl(end);
+        emit_jal(ZERO, start); lbl(end);
         CG.CUR_SCOPE=save;
         break;
     }
@@ -10223,7 +10286,7 @@ static void gen_stmt_r(Node*n){
             if(r!=10) emit_ri("ADDI", 10, r, 0); }
         else emit_ri("ADDI", 10, ZERO, 0);
         CG.TDN=0;
-        if(CG.FUNC_EPILOGUE) emitf("JAL zero, %s",CG.FUNC_EPILOGUE);
+        if(CG.FUNC_EPILOGUE) emit_jal(ZERO, CG.FUNC_EPILOGUE);
         else emitf("JALR zero, 0(ra)");
         break;
     case N_BREAK: case N_CONT: {
@@ -10234,7 +10297,7 @@ static void gen_stmt_r(Node*n){
         for(int i=CG.NBLK-1;i>=CG.LOOPBLK[CG.NLOOP-1];i--)
             if(CG.BLKMARK[i]){ LocVar*m=CG.BLKMARK[i]; int r=tacq();
                 load_off(r,8,m->off,slot_int_t()); emit_ri("ADDI", SP, r, 0); CG.TDN=0; break; }
-        emitf("JAL zero, %s",isbr?CG.LOOPEND[CG.NLOOP-1]:CG.LOOPCONT[CG.NLOOP-1]);
+        emit_jal(ZERO, isbr?CG.LOOPEND[CG.NLOOP-1]:CG.LOOPCONT[CG.NLOOP-1]);
         break;
     }
     default: break;
@@ -10565,10 +10628,10 @@ static void gen_func(Node*f){
     int call_bytes = (hascall ? (TPOOL_CAP*9 + (arg_maxd+1)*argsz) : 0) + sret_bytes;
     int framesize=18+ns*9+spill+call_bytes;   /* sp 抬到帧顶 */
     if(need_frame){
-        emitf("SW s0, 0(sp)");
-        if(hascall) emitf("SW ra, 9(sp)");    /* 叶子函数不调别人，ra 不会被覆盖 */
+        emit_ldst("SW", 8, 0, 2);
+        if(hascall) emit_ldst("SW", 1, 9, 2);    /* 叶子函数不调别人，ra 不会被覆盖 */
         emit_ri("ADDI", FP, SP, 18);
-        for(int k=0;k<ns;k++) emitf("SW %s, %d(s0)",regname(sregs[k]),savbase+k*9);
+        for(int k=0;k<ns;k++) emit_ldst("SW", sregs[k], savbase+k*9, 8);
         if(framesize>0){
             if(framesize<=1093) emit_ri("ADDI", SP, SP, framesize);   /* 小帧一步到位 */
             else { load_imm(SCRATCH,framesize); emit_rr("ADD", SP, SP, SCRATCH); }
@@ -10661,10 +10724,10 @@ static void gen_func(Node*f){
     if(!ends_with_return(f->fx->fbody)) emit_ri("ADDI", 10, ZERO, 0);   /* 仅兜底路径需要 */
     lbl(CG.FUNC_EPILOGUE);
     if(need_frame){
-        for(int k=0;k<ns;k++) emitf("LW %s, %d(s0)",regname(sregs[k]),savbase+k*9);
-        if(hascall) emitf("LW ra, -9(s0)");
+        for(int k=0;k<ns;k++) emit_ldst("LW", sregs[k], savbase+k*9, 8);
+        if(hascall) emit_ldst("LW", 1, -9, 8);
         emit_ri("ADDI", SP, FP, -18);
-        emitf("LW s0, 0(sp)");
+        emit_ldst("LW", 8, 0, 2);
     }
     emitf("JALR zero, 0(ra)");
 }
@@ -11402,7 +11465,7 @@ static void lower_function_now(Node*f,int fnsidx){
     int prev=CG.CUR_LOWER_FN;
     CG.CUR_LOWER_FN=fnsidx;
     rec_block_begin();
-    emitf("%s:",f->s);                     /* 函数入口标签（旧主循环在 gen 前发射） */
+    emit_label(f->s);                     /* 函数入口标签（旧主循环在 gen 前发射） */
     if(!ast_depth_ok(f->fx->fbody)){
         fprintf(stderr,"AST too deep (>%d) in function '%s'\n",AST_DEPTH_MAX,f->s?f->s:"?");
         exit(1);
@@ -12414,24 +12477,24 @@ int main(int argc,char**argv){
      * 进程信息在零页固定地址（本 VM 栈向上生长，sp 惯例会立刻被第一帧覆盖，
      * 这是栈方向决定的必要偏差）：argc@0 argv@9（argv 数组首地址，元素是
      * 指针，数组本身在 VM 构造的镜像里） */
-    emitf("_start:");
+    emit_label("_start");
     if(have_lsm){
         /* TriRV 形态（与 musl 签名的差异见 trirv_crt.c 头注释）：
          * __libc_start_main(argc, argv) —— main 在同一编译单元，
          * lsm 直接 JAL main，不需要 main 指针参数（避免了
          * "main 地址"这个编译期前向引用问题）。 */
-        emitf("LW a0, 0(zero)");            /* argc */
-        emitf("LW a1, 9(zero)");            /* argv 数组地址 */
-        emitf("JAL ra, __libc_start_main");
+        emit_ldst("LW", 10, 0, 0);            /* argc */
+        emit_ldst("LW", 11, 9, 0);            /* argv 数组地址 */
+        emit_jal(RA, "__libc_start_main");
         emit_ri("ADDI", A7, ZERO, 93);
-        emitf("ECALL");
+        emit0("ECALL");
     } else {
         /* 直连链：也按 RISC-V main 约定传 argc/argv（envp 不传，兼容旧程序） */
-        emitf("LW a0, 0(zero)");            /* argc */
-        emitf("LW a1, 9(zero)");            /* argv */
-        emitf("JAL ra, main");
+        emit_ldst("LW", 10, 0, 0);            /* argc */
+        emit_ldst("LW", 11, 9, 0);            /* argv */
+        emit_jal(RA, "main");
         emit_ri("ADDI", A7, ZERO, 93);
-        emitf("ECALL");
+        emit0("ECALL");
     }
     /* 两遍生成：函数地址（fn_label_addr）依赖 OUT 里的标签行号，
      * 而 __libc_start_main 这类前向引用在第一遍时 main 还没生成。
@@ -12474,19 +12537,19 @@ int main(int argc,char**argv){
     for(int i=0;i<SYM.NGLOB;i++) SYM.GLOBS[i].init=NULL;
     /* _start 合成块（顺序第一，固定标签不占 _L） */
     rec_block_begin();
-    emitf("_start:");
+    emit_label("_start");
     if(have_lsm){
-        emitf("LW a0, 0(zero)");
-        emitf("LW a1, 9(zero)");
-        emitf("JAL ra, __libc_start_main");
+        emit_ldst("LW", 10, 0, 0);
+        emit_ldst("LW", 11, 9, 0);
+        emit_jal(RA, "__libc_start_main");
         emit_ri("ADDI", A7, ZERO, 93);
-        emitf("ECALL");
+        emit0("ECALL");
     } else {
-        emitf("LW a0, 0(zero)");
-        emitf("LW a1, 9(zero)");
-        emitf("JAL ra, main");
+        emit_ldst("LW", 10, 0, 0);
+        emit_ldst("LW", 11, 9, 0);
+        emit_jal(RA, "main");
         emit_ri("ADDI", A7, ZERO, 93);
-        emitf("ECALL");
+        emit0("ECALL");
     }
     rec_block_end();
     relabel_fns_order(SYM.NFN);          /* _L 按 FNS 序重编号（TRVO 字节恒等） */
