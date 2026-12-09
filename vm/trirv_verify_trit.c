@@ -1,3 +1,4 @@
+/* host-only, binary shift: 本文件在宿主上构建/运行，<< >> 与 & | ^ 是宿主二进制语义，不进入 guest 自举路径。 */
 /* 验证 LUT/OPT 版 tritwise 与原版逐位等价 */
 #define _GNU_SOURCE
 #include <stdio.h>

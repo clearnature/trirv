@@ -1,3 +1,4 @@
+/* host-only, binary shift: 本文件在宿主上构建/运行，<< >> 与 & | ^ 是宿主二进制语义，不进入 guest 自举路径。 */
 /*
  * TriRV VM —— C 高性能实现（语义对齐 trirv_vm.py / trirv_isa.py）
  *

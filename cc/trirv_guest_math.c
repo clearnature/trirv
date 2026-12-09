@@ -94,26 +94,28 @@ long double logl(long double x)
          + (long double)e * 1.0986122886681096913952452369225257046475L;
 }
 
-/* unsigned long long → 浮点：拆 32-bit 半，避免编译器再次调用
- * __floatundixf（libtcc1 实现同样会递归触发）。 */
+/* unsigned long long → 浮点：拆 2^32 高低半，避免编译器再次调用
+ * __floatundixf（libtcc1 实现同样会递归触发）。
+ * DEF-SHL-01（2026-12-09）：不能写 a>>32 / a&0xffffffff——TriRV 的 >> 是 ÷3^k、
+ * & 是逐 trit；guest 上用 / 4294967296ULL 与 % 4294967296ULL（进制无关）。 */
 long double __floatundixf(unsigned long long a)
 {
-    long long hi = (long long)(a >> 32);
-    long long lo = (long long)(a & 0xffffffffULL);
+    long long hi = (long long)(a / 4294967296ULL);
+    long long lo = (long long)(a % 4294967296ULL);
     return (long double)hi * 4294967296.0L + (long double)lo;
 }
 
 double __floatundidf(unsigned long long a)
 {
-    long long hi = (long long)(a >> 32);
-    long long lo = (long long)(a & 0xffffffffULL);
+    long long hi = (long long)(a / 4294967296ULL);
+    long long lo = (long long)(a % 4294967296ULL);
     return (double)hi * 4294967296.0 + (double)lo;
 }
 
 float __floatundisf(unsigned long long a)
 {
-    long long hi = (long long)(a >> 32);
-    long long lo = (long long)(a & 0xffffffffULL);
+    long long hi = (long long)(a / 4294967296ULL);
+    long long lo = (long long)(a % 4294967296ULL);
     return (float)hi * 4294967296.0f + (float)lo;
 }
 

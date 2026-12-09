@@ -1,3 +1,4 @@
+/* host-only, binary shift: 本文件在宿主上构建/运行，<< >> 与 & | ^ 是宿主二进制语义，不进入 guest 自举路径。 */
 /* trirv_trit_bench.c — 拆分三值运算各阶段耗时，定位真实瓶颈
  * 编译: gcc -O3 -march=native -o trirv_trit_bench trirv_trit_bench.c
  * 运行: ./trirv_trit_bench [迭代次数]

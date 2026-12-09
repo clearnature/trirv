@@ -458,6 +458,16 @@ def lint_bitwise(code):
     i, n = 0, len(code)
     while i < n:
         c = code[i]
+        if c in "<>":
+            if code.startswith("<<", i) or code.startswith(">>", i):
+                op = code[i:i + 3] if code[i + 2:i + 3] == "=" else code[i:i + 2]
+                hits.append((_line_of(code, i), "E.位运算",
+                             "'%s'：三值目标上 << >> 是 ×3^k/÷3^k，主机二进制移位语义不同（1<<12=3^12）；"
+                             "用显式乘法/除法" % op))
+                i += len(op)
+                continue
+            i += 1
+            continue
         if c not in "&|^":
             i += 1
             continue
@@ -480,6 +490,21 @@ def lint_bitwise(code):
                 continue
         hits.append((_line_of(code, i), "E.位运算", "'%s'：%s" % (op, why)))
         i += len(op)
+    return hits
+
+
+def lint_shifts(code):
+    """E 的位移子集（guest 运行时单元用）：<< >> <<= >>= 一律报出；入参已 strip_c + blank_directives。"""
+    hits = []
+    i, n = 0, len(code)
+    while i < n:
+        if code.startswith("<<", i) or code.startswith(">>", i):
+            op = code[i:i + 3] if code[i + 2:i + 3] == "=" else code[i:i + 2]
+            hits.append((_line_of(code, i), "E.位移",
+                         "'%s'：三值目标上移位是 ×3^k/÷3^k，guest 运行时禁用；用显式乘法/除法" % op))
+            i += len(op)
+        else:
+            i += 1
     return hits
 
 
@@ -1148,6 +1173,10 @@ def main():
         ("|", "int k(int a){ return a | 1; }"),
         ("&=", "int m(int a){ a &= 3; return a; }"),
         ("^=", "int n_(int a){ a ^= 1; return a; }"),
+        ("<<", "int sh1(int a){ return a << 2; }"),
+        (">>", "int sh2(int a){ return a >> 2; }"),
+        ("<<=", "int sh3(int a){ a <<= 1; return a; }"),
+        (">>=", "int sh4(int a){ a >>= 1; return a; }"),
     ]
     for op, src in MUST_FLAG_BITWISE:
         hits, _ = lint_source(src)
@@ -1842,6 +1871,26 @@ int main(int argc, char **argv){
                     _tmp_bad.append("%s:%d: %s" % (_rel, _i, _ln.strip()[:100]))
     check("L9 系统临时目录引用：0 新增（存量白名单 %d 处；/tmp、/var/tmp、tempfile.gettempdir）" % _tmp_ok,
           not _tmp_bad, "; ".join(_tmp_bad[:8]))
+
+    # ---------- L10. guest 运行时单元禁移位（2026-12-09 DEF-SHL-01 同批）----------
+    # cc/ 运行时单元与 cpp/c/port 运行时编进 guest；<< >> 在 TriRV 上是 ×3^k/÷3^k，
+    # 主机二进制语义的位拆分/掩码一律禁用。host-only 文件（trirv_firmware.c、vm/）不在本表。
+    GUEST_RUNTIME_SOURCES = [
+        "cc/trirv_bchar_libc.c", "cc/trirv_bin.c", "cc/trirv_binmem.c", "cc/trirv_busybox.c",
+        "cc/trirv_crt.c", "cc/trirv_guest_math.c", "cc/trirv_guest_mem.c", "cc/trirv_libc.c",
+        "cc/trirv_mem_bytes.c", "cc/trirv_musl.c", "cc/trirv_stdio.c", "cpp/c/port/tri_port_rt.c",
+    ]
+    _sh_bad = []
+    for _src in GUEST_RUNTIME_SOURCES:
+        _fp = os.path.join(ROOT, _src)
+        if not os.path.isfile(_fp):
+            _sh_bad.append("缺文件 " + _src)
+            continue
+        _code = blank_directives(strip_c(open(_fp, encoding="utf-8", errors="replace").read()))
+        for _ln, _rule, _why in lint_shifts(_code):
+            _sh_bad.append("%s:%d %s" % (_src, _ln, _why))
+    check("L10 guest 运行时禁移位：%d 个运行时单元无 << >> <<= >>=（host-only 文件已排除）"
+          % len(GUEST_RUNTIME_SOURCES), not _sh_bad, "; ".join(_sh_bad[:8]))
 
     print("实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1

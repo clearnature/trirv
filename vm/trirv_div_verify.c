@@ -1,3 +1,4 @@
+/* host-only, binary shift: 本文件在宿主上构建/运行，<< >> 与 & | ^ 是宿主二进制语义，不进入 guest 自举路径。 */
 /*
  * 无除法器原语等价性验证：把 trirv_vm.c 里的 divmod_word/umod_M/shr3/umod2187
  * 与 C 原生 128 位运算（作为参考）逐项对比。

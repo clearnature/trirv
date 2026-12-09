@@ -1,3 +1,4 @@
+/* host-only, binary shift: 本文件在宿主上构建/运行，<< >> 与 & | ^ 是宿主二进制语义，不进入 guest 自举路径。 */
 #include <stdio.h>
 #include <stdint.h>
 static uint8_t pack5(const int t[5]) {
