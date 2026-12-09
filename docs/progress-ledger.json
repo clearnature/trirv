@@ -922,6 +922,29 @@
       "census": [
         "verify"
       ]
+    },
+    {
+      "batch": "M3-04 分配器 brk-trim 评估（只读，不改代码）——当前 free 无 brk 回退分支；峰值顶为 prog/写缓冲、下方为持久表；CLI 收益≈0；触发条件 max>50%（25,133,056）或服务化需求",
+      "commit": "本笔",
+      "src_sha256_16": "b124190469170912",
+      "lines": 12724,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 0,
+        "ty_helper": 38,
+        "ty_strcmp": 2,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 18353331,
+      "heap_note": "评估批不改分配器；max 18,353,331 = 36.5%（<50% 触发线）。事实：trirv_libc.c free(166-194) 无 brk/sbrk；brk 仅在 malloc/realloc 增长路径；arena_destroy 逐块 free 无 trim。峰值顶：prog+写缓冲（临时），下方 GLOBS/FNS/Type/字符串/hoisted init（持久）。",
+      "l3": "参考 3b（未重跑，源码未变）",
+      "diffid": "参考 3b（未重跑，源码未变）",
+      "full_gate": "不跑（只读评估批；P7 冷全量在 wt_m304_final@1056fa5 单独进行）",
+      "trim_assessment": "触发条件：max > 50%（25,133,056）或 trirv_cc 服务化（daemon/LSP/多任务）。当前 36.5% 不触发；分配器一行不改。报告 tmp/routeb/m23b/m304_brk_trim_assessment.md。融合词法 P5：postlex 10,347,543 < max 18,353,331，不能刷新 brk 高点，建议取消。",
+      "census": [
+        "verify",
+        "trim-assessment"
+      ]
     }
   ]
 }
