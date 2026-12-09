@@ -282,4 +282,34 @@
   `0fcfaf0`（B4-a）起变红——是 M3-3b 引入的回归，不是既有问题。推送条件不满足，没有推。
 - **修复**：DEF-CL-NARROW-01（8.4）。修复后的门禁：L3 固定点（25/0×2）、堆 18,459,423 tryte = 36.7%、差分 44/44 +
   ASan/UBSan 0、C11/C23 39 / 0 / 1 XFAIL、扩口径宽口径 396 个输入里只有 11 个按预期不同、定向 16 套与白盒全绿、锁 201 / 0。
-- **第二次冷全量**：在修复后的终态树上重跑，结果入下一条进度账本。
+- **第二次冷全量**：干净 worktree `wt_m33b_final2`（修复提交 `0bf4853`，无任何缓存）单独跑 `run_all_tests.py --jobs 4`，
+  **191 套 627.1 s，PASS 191 / FAIL 0**（XFAIL / XPASS / TIMEOUT / MISS 全 0）。自举堆峰值 18,459,423 tryte = 36.7%（套件自报），
+  L3 固定点通过。四个新套件逐项：`topdecl` 16 / 0、`compound_lit` 23 / 0（修复前 13 项）、`volatile_agg` 28 / 0、
+  `type_matrix` 57 / 0；第一次的红项 `trirv_c11_c23_cc` 转绿。推送条件成立。
+- **六项既有缺陷的覆盖状态**（裁决的前置条件，逐项在终态编译器上复核；三个版本都还在，全量里无一 FAIL）：
+
+  | 缺陷 | 终态上的表现 | 测试覆盖 | 登记 |
+  |---|---|---|---|
+  | DEF-INIT-ANON-01 | 宿主 45 / VM 36（错值） | 形态只在 c-testsuite 00046 / 00216 出现，而该门禁跑 tri-tcc 列 | 测试缺口 |
+  | DEF-INIT-ANON-02 | 宿主 28 / VM 12（错值） | 同上 | 测试缺口 |
+  | DEF-INIT-STR-01 | 宿主 41 / VM 225（错值） | 结构体数组的字符串初始化，trirv_cc 侧无用例 | 该形态无覆盖 |
+  | DEF-INIT-STR-02 | 链接报 `重定位越界（a4+0）`（明拒） | `unsigned char` 数组 = 字符串，零命中 | 无覆盖 |
+  | DEF-DECL-MIX-01 | `expect ';' got '('`（明拒） | 同一声明里指针声明符后跟函数声明符，零命中 | 无覆盖 |
+  | DEF-GLOB-CL-01 | `UNSUPPORTED: 全局初始化必须是编译期常量`（明拒） | 文件作用域只在 c-testsuite 00149 / 00150 出现（tri-tcc 列） | 无覆盖 |
+
+  没有一项落在「有用例且 FAIL」里，不阻塞推送；修时各补回归。
+- **定长表复核**（用户 2026-12-09 裁决挂着的「VOLP 128 / ALND 256 待复核」，收官等待期间做掉；均未修，另行排期）：
+  - **DEF-PARAM-01**：函数形参超过 32 个，编译器自己越界写。`ptypes` / `params`（堆，各按 32 分配）与 `Type *padts[32]`
+    （栈）都没有边界检查（`cc/trirv_cc.c:6617–6619`，写入点 `:6633` 等）。33–64 个形参 → `internal: spilled local 'p32'
+    has no semantic type`；40 个 → 诊断里出现乱码 token；100 个以上 → 编译器 SIGSEGV / SIGABRT，无诊断。ASan 实证
+    `stack-buffer-overflow`（WRITE size 8，`:6633`）。堆表容量是原始 C 移植就有的，`padts` 是 M2-3b C1-2（`bc2e416`）加的。
+  - **DEF-ALND-01**：一个函数里第 257 个起的 `_Alignas` 局部 static 静默退回默认对齐（`alnd_add` 是
+    `if(SYM.NALND<256){…}`）。`_Alignas(18)` 的超限对象只有一半碰巧对齐、`_Alignas(27)` 只有三分之一。静默错编。
+  - `VOLP[128]` 现在够不着（形参到 33 个就先崩）；DEF-PARAM-01 修掉之后须同批处理。
+  - 没有台阶的：文件作用域全局、自动局部、字符串出现处、函数个数、`static int` 局部各放到 1000 个，求和全对。
+  - 尚未量行为的：`INIT_FR_MAX=40`、TRVO 导入的 `char line[512]`、`GOTOL/GOTOG[64][64]`、`PCond st[64]`、
+    `sm_cadt[32]`、`CC_MAX=2`、`TPOOL_CAP=15`、`UNDEF_LBLS[32][32]`、路径缓冲。
+- **同根因的既有缺口**（未修）：常量折叠与静态初值路径的强转收窄不齐——`enum { E = (char)300 }` 得 300、
+  `_Static_assert((char)300 == 57)` 被拒、`static int s = (_Bool)5;` 得 5（DEF-CAST-NARROW-CONST-01 / STATIC-01）。
+- **未跑的**：`run_all_tests.py --san` 全量（ASan 只覆盖差分 44 例与 31 个历史提交的重建补跑）。自举输入与语料都不触及
+  形参 >32、`_Alignas` 局部 static >256 这两种形状，全量对它们不可见——它们是行为探针量出来的，不是门禁照出来的。

@@ -1558,6 +1558,41 @@
       "gate_fix": "宽口径输入集补上 tests/corpus/*/*.c（tmp/routeb/m23b/p5_run.py）；每批定向清单固定加 trirv_c11_c23_cc",
       "suite_count": "全量套数以 runner 的 --list 为准：入口 4e79abc 是 187，加 4 个新套件 = 191。此前记的 188 → 192 有误，已更正",
       "full_gate": "本笔提交后在新的终态树上重跑冷缓存全量 191（结果入下一条）；本地提交，未推送"
+    },
+    {
+      "batch": "T-M3-04b（M3-3b）收官验证——第二次冷缓存全量 191 / 0（修复 DEF-CL-NARROW-01 后的终态树 0bf4853）；六项既有缺陷的测试覆盖状态复核；定长表复核量出 DEF-PARAM-01 / DEF-ALND-01（源码不变）",
+      "commit": "本笔",
+      "src_sha256_16": "0dbbe5802976d1d1",
+      "lines": 12718,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18459423,
+      "heap_note": "36.7%（全量里自举堆峰值套件自报：峰值 18459423，16 PASS / 0 FAIL）",
+      "l3": "PASS（全量里 L3 套件自报：stage2 与 stage1 逐字节一致 + 样例/电池一致，258.84s）",
+      "lock": "PASS（全量里实现标准锁套件 PASS；主树单跑 201/0，见本笔提交前的锁日志）",
+      "full_gate": "冷缓存全量（第二次）：干净 worktree wt_m33b_final2 @ 0bf4853、无任何缓存、单独跑 python3 tests/run_all_tests.py --jobs 4 → 合计 191 套，用时 627.1s：PASS 191，FAIL 0，XFAIL 0，XPASS 0，TIMEOUT 0，MISS 0。对照第一次（@3b9ad82）：191 套 618.9s，PASS 190 / FAIL 1。套数以 runner --list 为准（191）",
+      "new_suites": {
+        "trirv_cc_topdecl": "16 PASS / 0 FAIL",
+        "trirv_cc_compound_lit": "23 PASS / 0 FAIL（修复前 13；注册表标题原写 13 项，本笔更正为 23）",
+        "trirv_cc_volatile_agg": "28 PASS / 0 FAIL",
+        "trirv_cc_type_matrix": "57 PASS / 0 FAIL",
+        "trirv_c11_c23_cc": "门禁通过（39 例，0 FAIL；第一次是唯一红项）"
+      },
+      "defect_coverage": "六项既有缺陷在终态编译器上逐项复核（tmp/routeb/m23b/defect_coverage.py，日志 logs/defcov_final.log，未入库）：六项都还在，全量里没有一项 FAIL，按裁决不阻塞推送。DEF-INIT-ANON-01（宿主 45 / VM 36）、DEF-INIT-ANON-02（28 / 12）——形态只在 c-testsuite 00046 / 00216 出现，而 c-testsuite 门禁跑的是 tri-tcc 列，trirv_cc 侧没有该形态的用例：登记「测试缺口」；DEF-INIT-STR-01（41 / 225）——结构体数组的字符串初始化这一形态无用例：登记「该形态无覆盖」；DEF-INIT-STR-02（重定位越界）、DEF-DECL-MIX-01（expect ';' got '('）、DEF-GLOB-CL-01（UNSUPPORTED 全局初始化）——三者在 tests/ 的 trirv_cc 输入里零命中：登记「无覆盖」（都是明拒，不是静默错编）。修时各补回归",
+      "fixed_table_recheck": "用户 2026-12-09 裁决挂着的「VOLP 128 / ALND 256 待复核」已做（探针 tmp/routeb/m23b/volp_alnd_probe.py、manyobjs_probe.py，未入库；登记 tmp/routeb/m23b/defects.md 第十八–二十节，均未修、另行排期）：① DEF-PARAM-01：函数形参超过 32 个，编译器自己越界写——ptypes / params（堆，各 32）与 Type *padts[32]（栈）无边界检查（cc/trirv_cc.c:6617–6619、写入点 :6633 等）；33–64 个 → internal: spilled local 'p32' has no semantic type；40 个 → 乱码诊断；≥100 个 → SIGSEGV / SIGABRT 无诊断。ASan 实证 stack-buffer-overflow（WRITE size 8，:6633）。堆表容量是原始 C 移植就有的（d95ede3 里已存在），padts 是 M2-3b C1-2（bc2e416）加的；② DEF-ALND-01：一个函数里第 257 个起的 _Alignas 局部 static 静默退回默认对齐（alnd_add 是 if(NALND<256){…}）；_Alignas(18) 超限对象只有一半碰巧对齐、_Alignas(27) 只有三分之一。静默错编；③ VOLP[128] 现在够不着（形参到 33 个就先崩），DEF-PARAM-01 修掉后须同批处理；④ 文件作用域全局、自动局部、字符串出现处、函数个数、static int 局部各放到 1000 个，求和全对，无台阶",
+      "preexisting_not_fixed": "折叠与静态初值路径的强转收窄不齐（DEF-CAST-NARROW-CONST-01：enum { E = (char)300 } 得 300、_Static_assert((char)300 == 57) 被拒；DEF-CAST-NARROW-STATIC-01：static int s = (_Bool)5; 得 5）——入口版就错，见上一条 preexisting_not_fixed；defects.md 第二十二节",
+      "not_run": "fast 未单独跑（全量含全部 191 套）；run_all_tests.py --san 全量未跑——ASan 只覆盖差分 44 例与 31 个历史提交的重建补跑；自举输入与语料都不触及形参 >32、_Alignas 局部 static >256 这两种形状，全量对它们不可见",
+      "push": "按用户 2026-12-10 裁决的顺序：地板小提交 3b9ad82 → 冷全量 → 确认 0 FAIL + 四个新套件全 PASS → 推送 4e79abc..（至本笔）。条件在本笔成立；推送时 pre-push 钩子照常跑全量，不绕",
+      "census": [
+        "docs",
+        "tests"
+      ],
+      "next": "M3.5 五闸门预检 + 覆盖率重测 → 缺陷分批修（原六项 + DEF-CAST-NARROW-CONST-01 / STATIC-01 + DEF-PARAM-01 + DEF-ALND-01；顺序待用户裁决，初始化类优先是 2026-12-10 裁决文里的口径）"
     }
   ]
 }
