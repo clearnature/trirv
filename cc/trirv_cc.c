@@ -9146,7 +9146,9 @@ static int eval_compound(Node*n,int d0){
             if(!it||it->k==N_INITLIST){                   /* (int){}：值为 0 */
                 int z=tacq(); emit_ri("ADDI", z, ZERO, 0); return z;
             }
-            Node cv; memset(&cv,0,sizeof cv); cv.k=N_CAST; cv.s=n->s; cv.e=it;
+            /* 目标语义类型随复合字面量带上（DEF-CL-NARROW-01，2026-12-10）：这个临时强转节点此前只有类型串，
+               下游按语义种类做的收窄（char / _Bool / __tbool / __tint2 / _BitInt）在它身上取不到类型而落空 */
+            Node cv; memset(&cv,0,sizeof cv); cv.k=N_CAST; cv.s=n->s; cv.e=it; cv.ty=expr_type_adt(n);
             return eval(&cv);
         }
         if(!sd){

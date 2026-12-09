@@ -1466,17 +1466,17 @@
       "diffid": "参考 B4-a 44/44 + ASan/UBSan 0（未重跑，源码未变）",
       "lock": "PASS 197/0（五棘轮 15/0/8/0/15 不变）",
       "red_self_proof": "新套件在三个版本上：基线 8bb701f 56 PASS / 1 FAIL（红的正是 DEF-TOPDECL-01 的形态：文件作用域结构体定义 + 声明符）；B2-b 3805d19 57/0；当前 57/0",
-      "m33b_summary": "入口 4e79abc 五棘轮 48/0/38/2/32、堆 36.5%、源码 12,724 行 → 现行 15/0/8/0/15、堆 36.7%、12,716 行；本地提交 13 笔（含本笔：B1–B4 八个批次、三笔缺陷修复、账本 + ADR-51 立项）；全量清单 188 → 192 套。各批明细见 ADR-51 第八节",
+      "m33b_summary": "入口 4e79abc 五棘轮 48/0/38/2/32、堆 36.5%、源码 12,724 行 → 现行 15/0/8/0/15、堆 36.7%、12,716 行；本地提交 13 笔（含本笔：B1–B4 八个批次、三笔缺陷修复、账本 + ADR-51 立项）；全量清单 187 → 191 套（原记 188 → 192 有误，2026-12-10 按 runner --list 更正）。各批明细见 ADR-51 第八节",
       "pending_user": [
         "尺寸解码链地板登记方式（ty_decl 15 / ty_helper 8；四要素见 ADR-51 8.2）",
-        "M3-3b 收官前是否跑全量 192 / fast（极简模式下至今未跑）",
+        "M3-3b 收官前是否跑全量 191（原记 192 有误） / fast（极简模式下至今未跑）",
         "13 笔本地提交的里程碑推送授权",
         "可选 B3-d：解析期按标签查，去掉 3 处 struct_type_cb 绕串"
       ],
       "census": [
         "tests"
       ],
-      "full_gate": "极简模式：全量 192 / fast 至今未跑；本地提交，不推送",
+      "full_gate": "极简模式：全量 191（原记 192 有误） / fast 至今未跑；本地提交，不推送",
       "asan_audit": {
         "at_time": "实跑",
         "at_time_note": "B3-a 起 diffid 第 3 参数传 ASan 二进制（tmp/workflow/cc_asan_b3a / b3b / b3c / b4a），当时 0 报错",
@@ -1514,7 +1514,7 @@
       "b3d": "用户 2026-12-10 裁决：不进 M3-3b，登记为「结构解耦候选」，不排期、不设验收、不进 M3 链；若做须在 M3.5 之后作为独立小项",
       "user_ruling_2026_12_10": [
         "地板 15 / 8 批准，四要素逐条写清 + 锁机检",
-        "冷缓存全量 192 必须跑，4 个新套件全 PASS",
+        "冷缓存全量必须跑（裁决文里写 192，实为 191 套），4 个新套件全 PASS",
         "顺序：地板小提交 → 全量 → 确认 → 推送 4e79abc.. 终态",
         "B3-d 不进 M3-3b",
         "ASan 口径：B3-a 之前各批逐条标注",
@@ -1523,7 +1523,41 @@
       "census": [
         "docs"
       ],
-      "full_gate": "冷缓存全量 192 在本笔提交后的终态树上单独跑（干净 worktree、无缓存），结果入下一条"
+      "full_gate": "冷缓存全量 191（原记 192 有误） 在本笔提交后的终态树上单独跑（干净 worktree、无缓存），结果入下一条"
+    },
+    {
+      "batch": "DEF-CL-NARROW-01 修复——标量复合字面量的收窄在求值期落空（B4-a 引入的回归 + C2-f 起的既有 _BitInt 缺口，同一根因）：eval_compound 把 (T){v} 降成临时强转节点走 (T)v 那条路，节点只带类型串、没带语义类型；按语义种类做的收窄在它上面取不到类型。修法：临时节点带上复合字面量的目标语义类型。冷全量照出",
+      "commit": "本笔",
+      "src_sha256_16": "0dbbe5802976d1d1",
+      "lines": 12718,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18459423,
+      "heap_note": "36.7%（修复前 18,459,054；+369 tryte，源码 +2 行注释、1 处赋值）",
+      "l3": "PASS（stage2≡stage1，25/0×2；oracle 23 例宿主一致）",
+      "diffid": "目标文件 44/44 相同、最终链接 1/1（基线=B4-a 源码的编译器）；ASan/UBSan 实跑 0（diffid 第 3 参数传 ASan 二进制）",
+      "lock": "PASS 201/0（五棘轮 15/0/8/0/15 不变；地板机检 4 项）",
+      "c11_c23": "C11/C23 目标集（trirv_cc 主线）：39 PASS / 0 FAIL / 1 XFAIL（修复前 38 / 1 / 1）",
+      "found_by": "冷缓存全量第一次（wt_m33b_final@3b9ad82，无缓存 worktree 单独跑）：191 套 618.9s，PASS 190 / FAIL 1。红项 = trirv_c11_c23_cc 的 tests/corpus/c11_c23/27_compound_scalar.c（VM exit=14≠0，第 28 行 (char){300} != (char)300）",
+      "bisect": "对 4e79abc..0fcfaf0 每个动过 cc/ 的提交各重建编译器跑 C11/C23 39 例：4e79abc、8bb701f、9d9cb46、334a5e6、c344157、3805d19、cedc2d3、5813d16、c578b6a、6bad67d 都是 39/0/1；0fcfaf0（B4-a）起 38/1/1。引入点 = B4-a",
+      "root_cause": [
+        "直接原因：eval_compound 的标量分支临时拼一个 N_CAST 节点（memset 清零后只设 k / s / e），再 eval 它；eval_cast 按 expr_type_adt 取目标语义种类，节点上没有，ck_kind = -1，char / _Bool / __tbool / __tint2 四路收窄全部跳过",
+        "机制：B4-a 把这四路判定从读类型串 n->s 改成读语义类型；类型串在给一个没有语义上下文的节点兜底。_BitInt 分支自 C2-f 起就是语义判定，所以 (_BitInt(4)){9} 在入口版已经不折回（得 9 不是 −7）",
+        "流程：探针 7 在全部探针输入上比对旧串判定与新语义判定（约 1.7 万次评估、0 次不一致），但输入里没有收窄型复合字面量；diffid 与宽口径的输入 glob 只取 tests/corpus/*.c（顶层 4 个），两个子目录 c11_c23（40 个）、three_way_c（10 个）从未进过差分口径；每批定向清单里也没有 trirv_c11_c23_cc（0.8 秒）。极简门禁的定向清单本身有洞"
+      ],
+      "regression": "tests/trirv_cc_compound_lit.py 13 → 23 项（新增收窄 10 例：char / _Bool / __tbool / __tint2 / _BitInt 的值，赋值右侧、非常量操作数、局部声明初值、取地址、作实参）。红自证：B4-a 源码（修复前）15 PASS / 8 FAIL；B4-a 之前 6bad67d 22 / 1（只红 _BitInt）；入口 4e79abc 21 / 2（_BitInt + 数组设计器，后者已由 DEF-CL-CTX-01 修掉）；修复后 23 / 0",
+      "wide_identity": "输入集扩到 tests/corpus/** 后 396 个（原 336 + c11_c23 40 + three_way_c 10 + 新回归 10）。修复前（B4-a）vs 修复后：相同 385、不同 11 = 27_compound_scalar.c + 10 个新回归用例，其余（含自编译输入）逐字节相同。口径自证：B3-c（回归前）vs B4-a（带回归）在扩口径的输入集上不同 10 个，含 27_compound_scalar.c——B4-a 当批如果用这个口径就会红",
+      "targeted": "定向 16 套全绿（volatile_agg 28、compound_lit 23、topdecl 16、type_matrix 57、static_init 53、declarator 208、constexpr_layer 145、c_constructs、multi_error 38、struct_e2e、fnptr_agg_ret 94、scope 14、complex 10、type_unit 16、cpp_vcall_agg_ret 14、float_guard 135）；白盒 b2_whitebox 全绿",
+      "preexisting_not_fixed": "同一张形态矩阵顺带量出的既有缺口（三个版本含入口版都不过，未修，另行分批）：常量折叠路径的强转收窄不齐——enum { E = (char)300 } 得 300（运行期 (char)300 是 57）、enum { E = (_BitInt(4))9 }、enum { E = (char)(300 + 0) }、_Static_assert((char)300 == 57) 与 _Static_assert((_BitInt(4))9 == -7) 被拒（const_eval 的 N_CAST 只处理 _Bool）；静态初值路径 static int s = (_Bool)5; 得 5、static int s = (_BitInt(4))9; 得 9（s_static 只处理 char / __tbool / __tint2）",
+      "by_design": "int l = (__tbool){300}; 被拒（implicit mixing of int and __tint/__tbool is not allowed）是设计行为，不是缺陷；文件作用域标量复合字面量初值（char g = (char){300};）三个版本都明拒，归 DEF-GLOB-CL-01",
+      "gate_fix": "宽口径输入集补上 tests/corpus/*/*.c（tmp/routeb/m23b/p5_run.py）；每批定向清单固定加 trirv_c11_c23_cc",
+      "suite_count": "全量套数以 runner 的 --list 为准：入口 4e79abc 是 187，加 4 个新套件 = 191。此前记的 188 → 192 有误，已更正",
+      "full_gate": "本笔提交后在新的终态树上重跑冷缓存全量 191（结果入下一条）；本地提交，未推送"
     }
   ]
 }
