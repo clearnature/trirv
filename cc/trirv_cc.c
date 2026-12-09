@@ -1783,6 +1783,9 @@ typedef struct NodeFuncExt {
     int is_static;
     Type **ptypes_adt;  /* 各形参的语义类型（C1-2：按构造给出，按形参个数分配）；取不到的槽位为空 */
     Type *ret_adt;      /* M2-3a B2：返回类型的语义类型；返回函数指针且签名已知时是「指向函数的指针」 */
+    Arena *ext_arena;   /* M3-04-3a-2：本函数体的 Node 负载专属 Arena（deferred 函数随之活到最终
+                           lower）；lower_function_now 末尾 destroy 并置空。fx 本体在持久 EXT_POOL，
+                           故这个指针本身跨函数存活。 */
 } NodeFuncExt;
 typedef struct NodeListExt {
     Node **items; int nitems;   /* 块语句数组 / initlist / switch 的 case 表 */
@@ -1934,6 +1937,13 @@ typedef struct { const char*ty; Type*adt; int off; Node*item; } InitStep;   /* a
 typedef struct { Type *fn; char *ret_lty; } FnRetEnt;
 typedef struct SymState {
     Arena EXT_POOL;
+    /* M3-04-3a-2：Node 负载的按函数归属（见 NodeFuncExt.ext_arena）。
+     * CUR_EXT 只在 parse_block（函数体）期间非空，指向该函数专属 Arena；文件作用域、
+     * 导入与生成期恒为空 → 负载落 EXT_POOL。GINIT_POOL 持久保存 hoisted static 初值
+     * AST 的副本负载：hoist 时从函数 arena 重挂过来，函数 arena 销毁后 Global.init
+     * 仍可安全引用。两者都是全零合法状态，无需 cx_init 赋值（零初始化即可）。 */
+    Arena *CUR_EXT;
+    Arena GINIT_POOL;
     /* M3-04-2d：VMT 原为定长 64，超限静默丢弃（多 VLA 形参 TU 会漏建步长表）。
        改为按需扩容；条目在函数下降后由 vmt_drop_fn 清尾。 */
     VmtEntry *VMT;
@@ -2068,7 +2078,11 @@ typedef struct SymState {
 static SymState SYM;          /* 零初始化；非零默认值见 cx_init() */
 
 static void *ext_alloc(size_t n){
-    void *p=arena_alloc_zero(&SYM.EXT_POOL,n);
+    /* M3-04-3a-2：函数体解析期间负载归本函数 Arena（随后可整体回收），
+       其余（文件作用域 / 导入 / 生成期）归全文件持久池。CUR_EXT 只在
+       parse_block 的调用栈上非空，所以 nnew 的调用点无需知道归属。 */
+    Arena *pool=SYM.CUR_EXT?SYM.CUR_EXT:&SYM.EXT_POOL;
+    void *p=arena_alloc_zero(pool,n);
     if(!p){ fprintf(stderr,"trirv_cc: out of memory（Node 负载）\n"); exit(125); }
     return p;
 }
@@ -6311,6 +6325,15 @@ static void lower_function_now(Node*f,int fnsidx);    /* M3-04-δ：parse 期函
 static int ast_depth_ok(Node *root);                 /* AST 深度单函数检查（定义在后） */
 static void ast_release(Node *n,int keep);            /* AST 释放（定义在后） */
 static void ast_release_flush(void);
+/* M3-04-3a-2（堆门禁根修，证据：峰值 20,550,870 > 本批前 18,964,458，Δ+1,586,412）：
+ * 函数体 Arena 的块容量不能取 ARENA_DEFAULT_CHUNK（4320 字 = guest 38,880 / host
+ * 34,560 字节）。deferred 函数的 Arena 按归属模型活到最终 lower，64 个默认块在解析
+ * 完成点（= 堆峰值点）常驻约 2.49M tryte，盖过按函数回收 EXT 的收益。函数体负载
+ * 本身很小（设计探针：80,925 个节点共 520,808 字节，885 个函数均值约 0.6KB），
+ * 块取默认块的 1/32（135 字：guest 1,215 tryte / host 1,088 字节对齐后）：常规函数
+ * 一块够用，大函数由 Arena 追加下一块（guest 每块块头/对齐开销约 54 tryte）。deferred
+ * 的 64 个 Arena 在峰值点因此只占约 80K tryte，而不是 2.49M。 */
+#define FN_EXT_CHUNK ((size_t)135 * sizeof(void *))
 static void parse_program(void){
     int TOP_VOLATILE = 0;   /* 原文件级 static，仅本函数先写后读：下放为局部（M2-2/S3）*/
     int PARAM_VOL = 0;   /* 原文件级 static，仅本函数先写后读：下放为局部（M2-2/S3）*/
@@ -6778,7 +6801,15 @@ static void parse_program(void){
             }
             { sym_open();                       /* B7：函数形参作用域——形参进统一表，体解析完截断 */
               for(int pi=0;pi<f->fx->nparams;pi++) if(f->fx->params[pi]) ptype_push(f->fx->params[pi],f->fx->ptypes[pi],f->fx->ptypes_adt?f->fx->ptypes_adt[pi]:NULL);
-              SYM.CUR_FN_RET=ret; SYM.CUR_FN_RET_ADT=ret_adt; SYM.CUR_FN_NAME=name; f->fx->fbody=parse_block();   /* TRV-TEMP-FLOAT-GUARD：return 的转换检查 */
+              SYM.CUR_FN_RET=ret; SYM.CUR_FN_RET_ADT=ret_adt; SYM.CUR_FN_NAME=name;
+              /* M3-04-3a-2：函数体（语句/声明/表达式）的 Node 负载建在本函数专属 Arena。
+                 f 与 f->fx 已在上面的 nnew(N_FUNC) 创建——那时 CUR_EXT 为空，故 fx 本体
+                 在持久 EXT_POOL，能活到 deferred 的最终 lower 与整个 gen 期。 */
+              { Arena *a=calloc(1,sizeof(Arena));
+                if(!a){ fprintf(stderr,"trirv_cc: out of memory（函数 ext arena）\n"); exit(125); }
+                arena_init(a,FN_EXT_CHUNK);   /* 按函数负载体量取块，不用全文件默认块：见 FN_EXT_CHUNK */
+                SYM.CUR_EXT=a; f->fx->fbody=parse_block(); SYM.CUR_EXT=NULL;   /* TRV-TEMP-FLOAT-GUARD：return 的转换检查 */
+                f->fx->ext_arena=a; }
               SYM.CUR_FN_RET=NULL; SYM.CUR_FN_RET_ADT=NULL; SYM.CUR_FN_NAME=NULL;
               sym_close(); }
         hoist_static_walk(f->fx->fbody,name);   /* 1.4：局部 static 立即提升（staged） */
@@ -6825,6 +6856,45 @@ static Global* global_add_staged(const char*name,char*ty,int size,Node*init,Type
     g->name=strdup(name); g->ty=strdup(ty); g->size=size; g->init=init; g->adt=adt;
     return g;
 }
+/* M3-04-3a-2：hoisted static 初值 AST 的 ext 负载重挂。
+ * 函数体的 Node 负载归本函数 Arena（lower 末尾 destroy），而 static 局部声明的初值子树
+ * 在 hoist 时已转移给 Global.init（无论函数是否 deferred，初值都活到全局数据生成之后）。
+ * 这里把子树里每个节点的负载结构（dx/fx/lx/cx）按同尺寸复制进持久 GINIT_POOL 再改指针；
+ * 负载里的数组（items/args/dinit/dnames…）是独立的 heap 分配，随 init AST 自己存活，不复制。
+ * 重挂的 kind 必须覆盖解析期所有能拿到 ext 负载的节点：nnew 挂载的 5 类
+ * （N_DECL / N_FUNC / N_BLOCK,N_INITLIST,N_SWITCH / N_CALL / N_SIZEOF）之外，
+ * N_CAST、N_COMPOUND、N_VAARG 的 cx 也是 parse 期 ext_alloc 出来的（强转/复合字面量/
+ * va_arg 的目标语义类型，见 parse_unary 与 va_arg 分支）；漏掉这三类，arena 销毁后
+ * ast_deep_check / ast_release_flush / expr_type_adt 就会读到已释放的负载。 */
+static void *ginit_rehome(void *p,size_t n){
+    void *q;
+    if(!p) return NULL;
+    /* M3-04-3a-2：本池只装 hoisted init 的 ~224 B 负载，首次分配同样按函数负载粒度
+       定块（全零 Arena 用默认块也能工作，但会在堆峰值点白占一个 38,880 tryte 的默认
+       块；理由见 FN_EXT_CHUNK）。chunk==0 即从未初始化（本池没有别的 arena_init 调用）。 */
+    if(SYM.GINIT_POOL.chunk==0) arena_init(&SYM.GINIT_POOL,FN_EXT_CHUNK);
+    q=arena_alloc(&SYM.GINIT_POOL,n);
+    if(!q){ fprintf(stderr,"trirv_cc: out of memory（hoisted init 负载）\n"); exit(125); }
+    memcpy(q,p,n);
+    return q;
+}
+static void hoist_rehome(Node*n){
+    if(!n) return;
+    switch(n->k){
+    case N_DECL:   n->dx=(NodeDeclExt*)ginit_rehome(n->dx,sizeof(NodeDeclExt)); break;
+    case N_FUNC:   n->fx=(NodeFuncExt*)ginit_rehome(n->fx,sizeof(NodeFuncExt)); break;
+    case N_BLOCK: case N_INITLIST: case N_SWITCH:
+                   n->lx=(NodeListExt*)ginit_rehome(n->lx,sizeof(NodeListExt)); break;
+    case N_CALL: case N_SIZEOF: case N_CAST: case N_COMPOUND: case N_VAARG:
+                   n->cx=(NodeCallExt*)ginit_rehome(n->cx,sizeof(NodeCallExt)); break;
+    default: break;
+    }
+    { Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
+      for(int i=0;i<10;i++) hoist_rehome(all[i]); }
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++) hoist_rehome(n->lx->items[i]);
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++) hoist_rehome(n->cx->args[i]);
+    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) hoist_rehome(n->dx->dinit[i]);
+}
 static void hoist_static_walk(Node*n,const char*fn){
     if(!n) return;
     if(n->k==N_DECL && n->dx->is_static){
@@ -6833,7 +6903,10 @@ static void hoist_static_walk(Node*n,const char*fn){
             char gname[256];
             snprintf(gname,sizeof(gname),"__static_%s_%d",fn?fn:"g",SYM.STATIC_SEQ++);
             /* 初值所有权转移给 Global；strings_walk(GLOBS[i].init) 负责字符串
-             * 地址分配。非常量初值由 global_init_data 诚实拒绝。 */
+             * 地址分配。非常量初值由 global_init_data 诚实拒绝。
+             * M3-04-3a-2：转移前先把初值子树的负载重挂到持久 GINIT_POOL——
+             * 函数 Arena 销毁后 Global.init 仍被 gen_glob_data 使用。 */
+            hoist_rehome(n->dx->dinit[i]);
             {   Global*hg=global_add_staged(gname,n->dx->dtypes[i],0,n->dx->dinit[i],
                                     n->dx->dtypes_adt?n->dx->dtypes_adt[i]:NULL);
                 hg->align=alnd_of(n,i); }          /* C11 _Alignas 局部 static；语义类型随局部声明带过去 */
@@ -11317,6 +11390,12 @@ static void lower_function_now(Node*f,int fnsidx){
     }
     ast_release(f->fx->fbody,1);          /* Node 先死（记录已生成） */
     ast_release_flush();
+    /* M3-04-3a-2：函数体负载的 Arena 在这里整体回收。保留的根节点（keep=1）的
+       lx/cx/dx 指针仍指向 Arena 内的负载——Arena 销毁前必须先清（子节点已由
+       ast_release 释放；根节点的 lx 数组也已由 flush 归还）。fbody 本体保留在 heap，
+       "本单元有体"的判据不变。deferred 函数在最终 lower 时走同一路径。 */
+    if(f->fx->fbody){ f->fx->fbody->lx=NULL; f->fx->fbody->cx=NULL; f->fx->fbody->dx=NULL; }
+    if(f->fx->ext_arena){ arena_destroy(f->fx->ext_arena); free(f->fx->ext_arena); f->fx->ext_arena=NULL; }
     rec_block_end_keep(fnsidx);
     /* M3-04-2a：本函数的 VMT/VOLP 侧表条目随下降结束失效（键是常驻 N_FUNC，
        但条目只有 gen_func 消费）。 */

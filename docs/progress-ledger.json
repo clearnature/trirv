@@ -842,6 +842,26 @@
       "diffid": "目标文件 44/44 相同（基线接受 44/拒绝 4 为输入集属性；最终链接 1/1）；ASan/UBSan 0（基线=refactor 1688ec2）",
       "full_gate": "极简模式：全量 187 与 fast 168 不在本批跑（用户 2026-12-09 裁决），留给推送前 pre-push 钩子",
       "review_followups": "独立评审 3 条非阻断（均未改源码）：①cc/trirv_cc.c:12210-12217 整表释放处注释仍称「本批没有语句/声明边界的段释放」，与本批新增 tok_release 矛盾，属过时注释，留 3a-2 清理；②设计稿 §三 写「断言栈空/未来取 min」，实现为 TOK_SP!=0 时静默跳过（更保守，当前两个边界天然栈空），设计稿按实现口径注记；③ASan UAF 探针由工作流门禁执行（exit=0、seg_freed=37、无 AddressSanitizer），只读评审自身未重跑，不是缺陷。"
+    },
+    {
+      "batch": "T-M3-04-3a-2——EXT 负载按函数 arena + hoisted init 归持久池（解 2e）：函数体 ext 负载落专属 Arena，lower+AST release 后 destroy；deferred 随 NodeFuncExt 存活到最终 lower；hoisted static init 的 ext 负载在 hoist 时重挂 GINIT_POOL；顶层/全局仍用 EXT_POOL",
+      "commit": "本笔",
+      "src_sha256_16": "57db0eaf3e322801",
+      "lines": 12612,
+      "ratchet": {
+        "ty_decl": 48,
+        "bridge": 0,
+        "ty_helper": 38,
+        "ty_strcmp": 2,
+        "ty_strchr": 32
+      },
+      "heap_peak_tryte": 18761265,
+      "heap_note": "官方自举堆门禁：峰值 18761265 = 37.32%（3a-2 前 18,964,458 = 37.73%）；EXT live 576,832 → 73680（parse-end）；堆探针 parsed=12164931 compiled=18761265。hoisted init ext 仅 224 B（探针实测），主体收益是函数体 EXT 回收。",
+      "l3": "PASS（stage2≡stage1，25/0×2）",
+      "diffid": "目标文件 44/44 相同（基线接受 44/拒绝 4 为输入集属性；最终链接 1/1）；ASan/UBSan 0（基线=1b-1-release 58dc0c7）",
+      "full_gate": "极简模式：全量 187 与 fast 168 不在本批跑（用户 2026-12-09 裁决），留给推送前 pre-push 钩子",
+      "probe": "EXT live before=576832 after=73680；sizeof(Node)=192、total_nodes≈80,925、ext_sum≈520,808；hoisted init 348 nodes/66,816 tryte/224 ext",
+      "review_followups": "独立评审 6 条非阻断（均 unconfirmed/low）：①ASan 探针无 captured 日志（工作流门禁已跑；主代理补落盘 wt_m304_3a2/tmp/workflow/asan_3a2.log：exit=0、EXT live=73,680、seg_freed=37、无 sanitizer）；②hoist_rehome 未递归 NodeDeclExt.dvla_dims（C 常量初值不可达）；③N_FUNC 重挂分支复制 ext_arena/fbody 指针（当前不可达，后续在副本上清这两个字段）；④设计稿已回填 FN_EXT_CHUNK=135 字与 10 类重挂；⑤GINIT_POOL.chunk==0 哨兵当前唯一初始化点非零，后续可改 cur==NULL；⑥ASan 自编译只覆盖 N_INITLIST 重挂分支，其余由静态初值套件与代码审阅覆盖"
     }
   ]
 }
