@@ -55,11 +55,11 @@
 | I-11 | char 系数组的字符串初始化两条路径同一判法 | 花括号省略 S02 组 36 项（旧编译器 20 红）；`tests/matrix/string_init.c` 9 个 | 已有 |
 | I-12 | 字符串叶子初始化的诊断严格性（@reject / @limit） | `trirv_cc_trvo_param.py` B 组 8 例（旧编译器 5 红）；`init_str_check` 判据唯一 | 已有 |
 | I-13 | 助记符表完整：VM 能解码的编码，ITAB 必须能编出；未命中不得静默 NOP | `trirv_cc_tpack.py` 16 项（旧编译器 6 红）；对账表 `tmp/routeb/m35/isa_port_audit.md` | 部分已有：T-PACK 族 4 条 + 未知助记符硬失败已落；AUIPC/PRIV/A/F 共 35 三元组、寄存器名 `x1..x4`、对账锁待补 |
-| H-1 | typed 记录字段自洽 | —— | **待补检测**（M3-3c 层 1） |
+| H-1 | typed 记录字段自洽 | —— | **已落地（A12 层 1）**：`TRV_HIR_SELFTEST=1` 9 项样本 + 实编译零误报 |
 | H-2 | 定长表引用 ≤ 容量 | 同 G-1 | 部分 |
 | H-3 | 标签：定义在引用前，或前向引用有显式占位 | `trirv_cc_trvo_link.py` I 组（间接） | 间接；**直接检测待补**（M3-3c 层 2） |
 | H-4 | `rec_text` 只生成不解析 | —— | **待补检测**（校验器源码里出现 `rec_text` 即违规，可进锁） |
-| H-5 | HIR 不变量：每条记录有 kind、kind 合法、字段自洽 | —— | **待补检测**（M3-3c 层 1） |
+| H-5 | HIR 不变量：每条记录有 kind、kind 合法、字段自洽 | —— | **已落地（A12 层 1）**：五类判据 + 报错上限 8 |
 | H-6 | Pass 前后记录流合法 + 产物逐字节不变 | 差分恒等 + L3 固定点（只覆盖「插入点自身不改产物」） | 部分；Pass 校验待建 |
 | H-7 | 叶子字段视图 | 同 I-1…I-11；`tests/matrix/aggregate_init.c` 31 个（含 elide 9 个）+ `string_init.c` 9 个代表形态 | 已有 |
 | H-8 | 冲突访问（窄口径）：同帧同偏移、一写一读（或两写）、中间无调用 / 屏障 / 标签边界 | **待补检测**（排在 M3-3c 层 2 之后的独立小批，记 M3-3d 候选；形态矩阵 ≥ 3 正例 + 3 边界例） | 规划（[`arch/memory-safety-model.md`](arch/memory-safety-model.md) §三） |

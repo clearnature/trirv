@@ -7851,8 +7851,82 @@ static int hir_stage_of(void){          /* 唯一判据来源：只读对象状�
     if(CG.NBLOCKS>0) return HIR_S1_BLOCKS;
     return HIR_S0_OPEN;
 }
-/* 层 1：逐记录字段自洽（kind↔type_src、取值域、打包可逆）。A12 实现；当前 HIR_UNIMPL */
-static int hir_verify_record(void){ return HIR_UNIMPL; }
+/* 层 1：逐记录字段自洽（A12）。判据四条，全部是「单记录 + 表」可判的，不做数据流：
+ *   ① type_src 域：占 trit 37..38（基址 3^37），四值 0..3；4..8 非法（层 1 拒，A08 定案）。
+ *   ② 打包可逆：rec_pack_ts(kind,a,b,c,ts) 必须还原出原字——抓「字段溢出到 39 trit 之外」和脏字。
+ *   ③ kind 域：0..4（EMPTY/LABEL/RAW/RAWSYM/SYM）与 8..8+nITAB-1（指令）；**5..7 是保留空洞**，
+ *      出现即说明有人新增了记录种类却没登记语义。
+ *   ④ 逐 kind 字段语义：EMPTY 全 0；LABEL/SYM 的 A 是 atom；RAW 的 A 是 raw 下标；INS 的索引在 ITAB 内且名字非空。
+ * 报错上限 8 条（`HIR_L1_MAX_REPORT`）：首错之后的刷屏会把真正的根因埋掉。 */
+#define HIR_L1_MAX_REPORT 8
+static int hir_l1_reports, hir_l1_fails, hir_l1_quiet;
+
+static int hir_l1_check(long long r,int idx,HirDiag *dg){
+    int nitab=(int)(sizeof(ITAB)/sizeof(ITAB[0]));
+    int kind=rec_kind(r),a=rec_a(r),b=rec_b(r),c=rec_c(r),ts=rec_tsrc(r);
+    const char *why=NULL;
+    if(ts==TY_SRC_NONE) why="type_src 未设置（NONE）：发射点漏标，A09 硬指标 none=0";
+    else if(ts>TY_SRC_NA) why="type_src 越界（合法 1..3，4..8 非法）";
+    else if(rec_pack_ts(kind,a,b,c,ts)!=r) why="打包不可逆（字段溢出 39 trit 或脏字）";
+    else if(kind>REC_KIND_SYM&&kind<REC_KIND_INS) why="kind 落在保留空洞 5..7";
+    else if(kind==REC_KIND_EMPTY){ if(a||b||c) why="EMPTY 的 A/B/C 必须全 0"; }
+    else if(kind==REC_KIND_LABEL){ if(a<0||a>=CG.NATOM||b||c) why="LABEL 的 A 必须是 atom 且 B/C 为 0"; }
+    else if(kind==REC_KIND_RAW||kind==REC_KIND_RAWSYM){ if(a<0||a>=CG.NRAW) why="RAW 的 A 必须是 raw 下标"; }
+    else if(kind==REC_KIND_SYM){ if(a<0||a>=CG.NATOM) why="SYM 的 A 必须是 atom 下标"; }
+    else {
+        int ix=kind-REC_KIND_INS;
+        if(ix<0||ix>=nitab) why="指令 kind 索引超出 ITAB";
+        else if(!ITAB[ix].n||!ITAB[ix].n[0]) why="指令 kind 指向空 ITAB 条目";
+    }
+    if(!why) return 0;
+    hir_l1_fails++;
+    if(!hir_l1_quiet&&hir_l1_reports<HIR_L1_MAX_REPORT){
+        hir_l1_reports++;
+        fprintf(stderr,"[hir_verify:L1] %s：记录#%d kind=%d a=%d b=%d c=%d ts=%d —— %s\n",
+                (dg&&dg->who)?dg->who:"?",idx,kind,a,b,c,ts,why);
+    }
+    if(dg) dg->last=why;
+    return 1;
+}
+/* A12 白盒自检（TRV_HIR_SELFTEST=1，只报不写产物）：构造合法 / 非法记录，层 1 的判定必须对上。
+ * 这是层 1 的「能红自证」——没有它，层 1 全绿只说明「没跑过违规样本」。 */
+static int hir_l1_selftest(void){
+    int nitab=(int)(sizeof(ITAB)/sizeof(ITAB[0]));
+    struct { long long r; int want; const char *tag; } t[]={
+        { rec_pack_ts(REC_KIND_INS+0,0,0,0,TY_SRC_NONE), 1, "INS(ADD) ts=NONE 非法（漏标）" },
+        { rec_pack_ts(REC_KIND_INS+0,0,0,0,TY_SRC_NA),   0, "INS(ADD) ts=NA 合法" },
+        { rec_pack_ts(REC_KIND_INS+0,0,0,0,TY_SRC_ADT),  0, "INS(ADD) ts=ADT 合法" },
+        { rec_pack_ts(REC_KIND_EMPTY,0,0,0,TY_SRC_NA),  0, "EMPTY 全 0 合法（NA 标记）" },
+        { rec_pack_ts(REC_KIND_INS+0,0,0,0,0)+REC_T37*4, 1, "type_src=4 非法" },
+        { rec_pack_ts(5,0,0,0,0),                       1, "kind=5 保留空洞 非法" },
+        { rec_pack_ts(REC_KIND_INS+nitab,0,0,0,0),      1, "指令索引越界 非法" },
+        { rec_pack_ts(REC_KIND_EMPTY,1,0,0,TY_SRC_NA),  1, "EMPTY 带非零 A 非法" },
+        { rec_pack_ts(243,0,0,0,0),                     1, "kind 溢出 243（打包不可逆）非法" },
+    };
+    int n=(int)(sizeof(t)/sizeof(t[0])),bad=0;
+    hir_l1_quiet=1;
+    for(int i=0;i<n;i++){
+        int got=hir_l1_check(t[i].r,i,NULL);
+        if(got!=t[i].want){ bad++; fprintf(stderr,"L1_SELFTEST 不符：%s（期望 %d 实得 %d）\n",t[i].tag,t[i].want,got); }
+    }
+    hir_l1_quiet=0;
+    fprintf(stderr,"HIR_L1_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
+    return bad;
+}
+
+static int hir_verify_record(int stage,HirDiag *dg){
+    int bad=0;
+    if(CG.RECF||stage==HIR_S2_CONCAT){                 /* 已拼接：整程序记录流 */
+        for(int i=0;i<CG.NREC;i++) bad+=hir_l1_check(CG.RECF[i],i,dg);
+    } else if(stage==HIR_S1_BLOCKS){                   /* 已封块：逐块 + 未封的尾巴 */
+        for(int b=0;b<CG.NBLOCKS;b++)
+            for(int i=0;i<CG.BLOCKS[b].nrec;i++) bad+=hir_l1_check(CG.BLOCKS[b].recs[i],i,dg);
+        for(int i=0;i<CG.NREC;i++) bad+=hir_l1_check(rec_getv(i),i,dg);
+    } else {                                           /* S0：只有当前流 */
+        for(int i=0;i<CG.NREC;i++) bad+=hir_l1_check(rec_getv(i),i,dg);
+    }
+    return bad? HIR_REJECT : HIR_CLOSED;
+}
 /* 层 2：函数级 / 整程序级（标签可解析、帧内偏移、调用签名）。A13 实现；当前 HIR_UNIMPL */
 static int hir_verify_function(void){ return HIR_UNIMPL; }
 
@@ -7883,7 +7957,7 @@ static int hir_verify_stage(const RecBlock *obj,int want,HirDiag *dg){
         return HIR_REJECT;
     }
     /* 层 1（逐记录）在 S0/S1/S2 都适用；层 2 只在已封块 / 已拼接时适用（S0 没有块可校） */
-    int v1=hir_verify_record();
+    int v1=hir_verify_record(got,dg);
     int v2=(got==HIR_S0_OPEN)? HIR_CLOSED : hir_verify_function();
     int worst=(v1>v2)? v1 : v2;
     if(worst==HIR_UNIMPL)      HIRV.unimpl++;
@@ -12921,6 +12995,8 @@ int main(int argc,char**argv){
     cx_init();
     { const char*st=getenv("TRV_REC_SELFTEST");          /* M3-3c A08 白盒探针 */
       if(st&&*st) return rec_tsrc_selftest()?90:0; }
+    { const char*st=getenv("TRV_HIR_SELFTEST");          /* M3-3c A12 层 1 白盒探针 */
+      if(st&&*st) return hir_l1_selftest()?91:0; }
     CX.types=type_ctx_new(NULL);
     complex_struct_init();
     if(argc<3){ fprintf(stderr,"usage: %s <src.c> <out.trv> [out.asm] [-l lib.c ...]\n",argv[0]); return 1; }

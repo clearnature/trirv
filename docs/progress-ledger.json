@@ -1879,6 +1879,25 @@
       "new_suite": "tests/trirv_cc_hir_verify_lock.py 12 PASS / 0 FAIL（--red 五种注入 17 PASS：删 hook 调用 / 名单外调 hir_verify_* / 新增未登记改写函数 / 登记表 expect 与调用点漂移 / 加关校验开关，各被报出）",
       "audit": "两处阶段口径按实测更正：peephole 收尾时 rec_reset 已释放 RECF、rec_from_line 重建到 slab 流 → 对象是 S0 不是文档原写的 S2；drop_jump_to_next 在 append_fblocks 之后 → S1。锁的 5c 反向扫描还逮到一个此前未登记的追加点 out_emit_line（非 emit 前缀、走 rec_from_line 只追加），已列白名单并写明依据",
       "decision": "入口先按 G-M3-5 的三参签名定死，A12/A13 只填层实现、不动调用点；UNIMPL 作为显式中间态，锁断言 unimpl>0 且 stage_bad=0，A12/A13 落地后自然降 0，锁不用改"
+    },
+    {
+      "batch": "A12（2026-12-11）：HIR 校验器层 1 —— hir_verify_record(stage,DiagSink*) 五类判据：① type_src=NONE 拒（A09 硬指标 none=0 的机检）② type_src 4..8 越界 ③ kind 落保留空洞 5..7 ④ 逐 kind 字段语义（EMPTY 全0 / LABEL·SYM 的 A 是 atom / RAW 的 A 是 raw 下标 / INS 索引在 ITAB 内且名字非空）⑤ 打包可逆（rec_pack_ts 还原原字，抓溢出 39 trit 脏字）；按阶段取视图（S0 流 / S1 逐块+尾巴 / S2 RECF）；报错上限 8 条防刷屏埋根因；TRV_HIR_SELFTEST=1 白盒自检 9 样本（3 合法 6 违规）",
+      "commit": "本笔",
+      "src_sha256_16": "aa8e18681dad43ae",
+      "lines": 13422,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18865872,
+      "heap_note": "37.5%（18,865,872 / 50,266,112）——极简门禁堆探针实测；较 A14 的 37.3% 升 0.2pt（层 1 五类判据 + 自检表 + 诊断缓冲）",
+      "gate": "tools/gate_fast.sh a12-none-reject 286s 全绿：类型探针 495 项 16/0、覆盖率 8/0、VMT 36/0、diffid 44 例逐字节相同（基线接受 43/拒绝 5）、ASan/UBSan 0 报错；自举见 37.5%",
+      "new_suite": "tests/trirv_cc_hir_verify_lock.py 15 PASS / 0 FAIL（--red 20 PASS）：新增 E 组层 1 自检 9/9 + 五类判据覆盖；红自证加一条「关掉 NONE 检查 → 自检必须红（rc=91）」（现编变异体，不改工作树）",
+      "audit": "层 1 按文档口径拒 TY_SRC_NONE（INVARIANTS「NONE=未设置，层 1 拒」），而 A09 实测 none=0 —— 拒 NONE 在自举 + 44 例语料上零误报，等于把「发射点漏标」变成机检；同时确认 rec_from_line 重建路径一律标 NA（不是 NONE），故 peephole 不会因标记退化被误判",
+      "decision": "层 1 只做单记录 + 表可判的约束；数据流类（标签可解析、帧内偏移、调用签名）留给 A13 层 2；A16 再把结构性约束抽成 REC_SPEC 表由表驱动"
     }
   ]
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A14（2026-12-11）：HIR 变更后验证的契约锁——G-M3-5a / 5b / 5c。
+"""A14 + A12（2026-12-11）：HIR 变更后验证的契约锁（G-M3-5a/5b/5c）+ 层 1 自检。
 
 ## 为什么是「锁契约」而不是「锁功能」
 
@@ -130,8 +130,9 @@ def scan(text):
     for fn in ("hir_verify_record", "hir_verify_function"):
         # 去掉定义行、去掉 hir_verify_stage 的函数体，再数调用
         for line in text.split("\n"):
-            if re.match(r"^static int %s\(void\)" % fn, line):
-                rest = rest.replace(line, "")
+            # 定义行（签名参数随便，A12 起层 1 带 (stage,dg)）与前置声明都不算调用
+            if re.match(r"^(?:static\s+)?int %s\s*\(" % fn, line):
+                rest = rest.replace(line, "", 1)
         if stage_body:
             rest = rest.replace(stage_body, "")
         hits = re.findall(r"\b%s\s*\(" % fn, rest)
@@ -250,6 +251,19 @@ def main():
               bool(m3) and int(m3.group(1)) == int(m.group(1)) + 1 and int(m3.group(2)) == 0,
               (r3.stdout + r3.stderr)[-200:])
 
+    # ---------- E. 层 1（A12）：白盒自检 8/8 + 违规样本必拒 ----------
+    env4 = dict(os.environ)
+    env4["TRV_HIR_SELFTEST"] = "1"
+    r4 = run([cc], env=env4)
+    m4 = r4.stdout + r4.stderr
+    m4n = re.search(r"HIR_L1_SELFTEST (\d+)/\1", m4)      # 条数随自检表增长，不写死
+    check("E 层 1 自检全通过（%s）" % (m4n.group(0) if m4n else m4[-60:]),
+          r4.returncode == 0 and bool(m4n), m4[-260:])
+    check("E 层 1 自检覆盖五类判据（NONE 漏标 / type_src 域 / kind 空洞 / 指令索引越界 / 打包不可逆）",
+          all(k in open(CC_SRC).read() for k in
+              ("type_src 未设置（NONE）", "type_src 越界", "kind 落在保留空洞",
+               "指令 kind 索引超出 ITAB", "打包不可逆")))
+
     # ---------- D. 能红自证：三种注入各必须被报出 ----------
     if "--red" in sys.argv:
         base = text
@@ -277,6 +291,29 @@ def main():
             base.replace('const char *vm=getenv("TRV_VERIFY");',
                          'const char *vm=getenv("TRV_VERIFY_OFF");'),
             "关校验")
+
+        # 层 1 能红自证：把「type_src 域」这一条关掉，自检必须红（否则「全绿」只说明没跑过违规样本）
+        import shutil
+        d2 = os.path.join(_bootstrap.run_dir(), "l1red")
+        if os.path.isdir(d2):
+            shutil.rmtree(d2, ignore_errors=True)
+        shutil.copytree(os.path.join(ROOT, "cc"), d2)
+        src2 = os.path.join(d2, "trirv_cc.c")
+        with open(src2, "w") as fp:
+            fp.write(base.replace("if(ts==TY_SRC_NONE) why=", "if(0) why="))
+        bin2 = os.path.join(d2, "cc_l1red")
+        rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
+                             os.path.join(ROOT, "cpp", "c", "port_host"), "-o", bin2, src2],
+                            capture_output=True, text=True)
+        if rb.returncode == 0:
+            e2 = dict(os.environ)
+            e2["TRV_HIR_SELFTEST"] = "1"
+            rr = subprocess.run([bin2], env=e2, capture_output=True, text=True)
+            msg2 = rr.stdout + rr.stderr
+            check("D 红自证：关掉 NONE 漏标检查后层 1 自检必须红（rc=%d）" % rr.returncode,
+                  rr.returncode != 0 or "FAIL" in msg2, msg2[-260:])
+        else:
+            check("D 红自证：层 1 变异体构建成功（rc=%d）" % rb.returncode, False, rb.stderr[-200:])
 
     print("HIR_VERIFY_LOCK %s  %d PASS / %d FAIL" % ("OK" if not bad else "FAIL", ok, bad))
     raise SystemExit(1 if bad else 0)
