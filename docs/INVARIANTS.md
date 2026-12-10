@@ -460,11 +460,13 @@ TriPhase hir_verify_record(const Rec *r, const TypeCtx *tc, DiagSink *d);
    `type_src`，**四值**：`TY_SRC_NONE=0`（未设置，层 1 拒）/ `TY_SRC_ADT=1`（有 `Type*`）/
    `TY_SRC_TEMP=2`（编译器合成的临时节点）/ `TY_SRC_NA=3`（帧管理与控制流，不适用值类型）。
    校验器按标记分流：ADT 正常校验、TEMP 宽松校验并登记、NA 跳过值类型检查、NONE 报错。
-   标记在打包时由发射方显式设置，不设默认值；编码放第 38 个 trit（乘 `3^37`），第 39 个留空，记录仍是一个 9-tryte
-   打包字，`rec_kind` / `rec_a` / `rec_b` / `rec_c` 不变。TEMP 按节点来源判（新增节点来源位），不按 `n->ty` 有无判。
+   标记在打包时由发射方显式设置，不设默认值；编码占 **2 个** trit（trit 37..38，基址乘 `3^37`，取值域 `%9`，四值取
+   0..3），trit 39 留空，记录仍是一个 9-tryte 打包字，`rec_kind` / `rec_a` / `rec_b` / `rec_c` 不变
+   （实现更正：原「一个 trit」只能装 3 个值，A08 白盒自检抓出后改 2 trit）。TEMP 按节点来源判（`Node.synth`），不按 `n->ty` 有无判。
    把「临时节点没有类型」从隐式缺陷变成显式状态。落地要点见 `m3-pipeline.md`「四值标记与 TEMP 判定依据」。
 2. 帧大小从哪来——签名里没有帧大小参数，它是 `gen_func` 的局部变量。**已定案**：给 `RecBlock` 加一个
-   `frame` 字段，封块时填，签名不变；每块多 9 tryte，实现时量堆。
+   `frame` 字段，封块时填，签名不变。**三态**：`0` 未封块（层 2 报 PARTIAL）/ `-1` 已封块无栈帧（跳过 s0 校验）/
+   `>0` 帧大小（校验 `s0+off+宽度 ≤ frame`）。
 3. 关口的覆盖范围——函数级关口不覆盖 `_start`、TRVO 导入体与全局数据。**已定案**：尾段在 `rec_concat_blocks`
    之后再加一道整程序校验，位置即优化 Pass 插入点的「校验·前」那一格。
 

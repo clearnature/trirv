@@ -1819,6 +1819,7 @@ struct Node {
     Node *cond,*then,*els,*init,*step,*expr;
     Node *stmt;         /* while/for 单语句体 */
     int arrow;          /* member -> */
+    int synth;          /* M3-3c：节点由编译器合成、不在源码语法树里（TEMP 的依据） */
     int scope;          /* 0.1.20：块作用域 id（collect_decls 分配；0=未分配/根） */
     /* 按需挂载的负载（M2-1）：N_DECL→dx、N_FUNC→fx、N_BLOCK/N_INITLIST/N_SWITCH→lx、
        N_CALL→cx（另有复合字面量借 cx 存匿名缓冲偏移）；其余种类恒为 NULL */
@@ -7262,7 +7263,9 @@ typedef struct { int var_idx; int ndims; int stride_off[9]; } VmtVar;
 #define CC_MAX 2
 /* ---- 模块状态 CG（M2-2/S3）----
  * 原文件级 static 迁入，单层实例：成员名不变，引用写作 CG.<成员>（不写 CX.xxx->）。 */
-typedef struct { long long *recs; int nrec; } RecBlock;   /* M3-04：函数级记录块 */
+typedef struct { long long *recs; int nrec; int frame; } RecBlock;   /* M3-04：函数级记录块；
+    frame（M3-3c）= 本函数帧大小（tryte），封块时从 gen_func 带出；0 = 未知/不适用（_start 等合成块）。
+    层 2 校验「s0 相对访问落在帧内」需要它，接口签名因此不变（定案 (a)）。 */
 
 typedef struct CgState {
     /* M3-02：定长指令记录缓冲（一字 9 tryte）取代汇编文本行池 + 指针数组。
@@ -7281,6 +7284,8 @@ typedef struct CgState {
     int NFBLOCKS;
     /* M3-04-δ：流式下降状态 */
     int IS_TRVO;            /* argv[2] 后缀在 parse 前判定（undef 检查开关） */
+    int TSRC_CUR;           /* M3-3c：当前发射点的类型来源标记（eval 进出时压栈式保存） */
+    int CUR_FRAME;          /* M3-3c：gen_func 算出的本函数帧大小（封块时写进 RecBlock.frame） */
     int CUR_LOWER_FN;       /* 当前下降函数 FNS 下标（-1=不在函数下降） */
     int *LBL_SEQ_FN;        /* newlbl 创建序：函数下标 */
     int *LBL_SEQ_ATOM;      /* newlbl 创建序：atom id */
@@ -7528,6 +7533,15 @@ static void reloc_resolve(int after_asm){
 #define REC_T7  2187LL              /* 3^7  */
 #define REC_T20 3486784401LL        /* 3^20 */
 #define REC_T30 205891132094649LL   /* 3^30 */
+#define REC_T37 450283905890997363LL /* 3^37：type_src 字段基址（占 trit 37..38 两个 trit） */
+/* M3-3c：每条记录携带「类型来源」标记，四值。语义来源 = m3-pipeline.md「四值标记」表：
+ * NONE 未设置（层 1 拒）/ ADT 有语义类型且入侧表 / TEMP 编译器合成节点 / NA 不适用
+ * （帧管理、控制流、_start、TRVO 导入体、emitf 回退）。打包时由发射方设置，
+ * rec_encode 是消费方，不在那里补。 */
+#define TY_SRC_NONE 0
+#define TY_SRC_ADT  1
+#define TY_SRC_TEMP 2
+#define TY_SRC_NA   3
 
 static long long rec_pack(int kind,int a,int b,int c){
     /* D3 已回退（D1 根因修复后）：直接常量形式。mul_chain_cost 的规模守卫
@@ -7535,6 +7549,15 @@ static long long rec_pack(int kind,int a,int b,int c){
     return (long long)kind + 243LL*(long long)a
          + REC_T20*(long long)b + REC_T30*(long long)c;
 }
+/* 补标记：只做一次加法，不重打包。ts==0 时原值不变（默认 NONE 即「未设置」）。
+ * 3^37 是 3^5 / 3^15 / 3^20 / 3^30 的公倍数，故 kind/A/B/C 四个访问器读数不受影响。 */
+static long long rec_at(long long r,int ts){
+    return ts?(r+REC_T37*(long long)ts):r;
+}
+static long long rec_pack_ts(int kind,int a,int b,int c,int ts){
+    return rec_at(rec_pack(kind,a,b,c),ts);
+}
+static int rec_tsrc(long long r){ return (int)((r/REC_T37)%9); }   /* 2 trit 字段：四值取 0..3 */
 static int rec_kind(long long r){ return (int)(r%243LL); }
 static int rec_a(long long r){ return (int)((r/243LL)%REC_T15); }
 static int rec_b(long long r){ return (int)((r/REC_T20)%REC_T10); }
@@ -7544,6 +7567,30 @@ static int rec_b1(long long r){ return rec_b(r)/243; }
 static int rec_c0(long long r){ return rec_c(r)%243; }
 static int rec_bpack(int b0,int b1){ return b0+243*b1; }
 static int rec_cpack(int c0,int f0,int f1){ return c0+243*f0+729*f1; }
+/* M3-3c A08 白盒自检：第 38 trit 的标记不得扰动 kind/A/B/C 四个既有字段。
+ * 只在 TRV_REC_SELFTEST=1 时由 main 调用（产物行为零影响）。返回失败条数。 */
+static int rec_tsrc_selftest(void){
+    /* 样本一律取各字段的定义域内值（A/B/C 是打包的无符号字段，负数不在域内） */
+    static const int KV[5]={0,1,7,242,13};
+    static const int AV[5]={0,1,242,797161,14348906};
+    static const int BV[5]={0,1,242,59048,59047};
+    static const int CV[5]={0,1,242,2186,2185};
+    int checks=0,bad=0;
+    for(int ts=TY_SRC_NONE;ts<=TY_SRC_NA;ts++){
+        for(int i=0;i<5;i++)for(int j=0;j<5;j++)for(int k=0;k<5;k++)for(int m=0;m<5;m++){
+            long long r=rec_pack_ts(KV[i],AV[j],BV[k],CV[m],ts);
+            checks++;
+            if(rec_tsrc(r)!=ts||rec_kind(r)!=KV[i]||rec_a(r)!=AV[j]
+               ||rec_b(r)!=BV[k]||rec_c(r)!=CV[m]){
+                bad++;
+                fprintf(stderr,"SELFTEST drift ts=%d/%d k=%d/%d a=%d/%d b=%d/%d c=%d/%d\n",
+                    rec_tsrc(r),ts,rec_kind(r),KV[i],rec_a(r),AV[j],rec_b(r),BV[k],rec_c(r),CV[m]);
+            }
+        }
+    }
+    printf("TSRC_SELFTEST %s checks=%d bad=%d\n",bad?"FAIL":"OK",checks,bad);
+    return bad;
+}
 
 /* ---- atom 表：名字 <-> 稳定 id ---- */
 static unsigned atom_hash(const char*s){
@@ -7649,6 +7696,7 @@ static void rec_block_end(void){
     for(int i=0;i<CG.NREC;i++) b[i]=rec_getv(i);
     CG.BLOCKS[CG.NBLOCKS].recs=b;
     CG.BLOCKS[CG.NBLOCKS].nrec=CG.NREC;
+    CG.BLOCKS[CG.NBLOCKS].frame=0;
     CG.NBLOCKS++;
     rec_stream_clear();
 }
@@ -7661,7 +7709,7 @@ static void rec_block_end_keep(int fnsidx){
         while(nc<=fnsidx) nc*=2;
         RecBlock *nb=realloc(CG.FBLOCKS,(size_t)nc*sizeof(RecBlock));
         if(!nb){ fprintf(stderr,"trirv_cc: out of memory（函数块表）\n"); exit(125); }
-        for(int i=CG.NFBLOCKS;i<nc;i++){ nb[i].recs=NULL; nb[i].nrec=0; }
+        for(int i=CG.NFBLOCKS;i<nc;i++){ nb[i].recs=NULL; nb[i].nrec=0; nb[i].frame=0; }
         CG.FBLOCKS=nb; CG.NFBLOCKS=nc;
     }
     long long *b=malloc(sizeof(long long)*(size_t)CG.NREC);
@@ -7669,6 +7717,7 @@ static void rec_block_end_keep(int fnsidx){
     for(int i=0;i<CG.NREC;i++) b[i]=rec_getv(i);
     CG.FBLOCKS[fnsidx].recs=b;
     CG.FBLOCKS[fnsidx].nrec=CG.NREC;
+    CG.FBLOCKS[fnsidx].frame=CG.CUR_FRAME;
     rec_stream_clear();
 }
 /* 按 FNS 序把 FBLOCKS 平移进 BLOCKS（_start 块已在 BLOCKS[0]）。 */
@@ -7913,9 +7962,11 @@ static long long rec_try(const char*line,int*ok){
     return 0;
 }
 static void rec_from_line(const char*line){
+    /* M3-3c：本入口的产物一律 NA——文本路没有值类型（emitf 回退、TRVO 导入体、
+     * 标签/空行），语义见 m3-pipeline.md 的 NA 发射清单。 */
     int L=(int)strlen(line);
-    if(L==0){ rec_push(rec_pack(REC_KIND_EMPTY,0,0,0)); return; }
-    if(line[0]==' '||line[0]=='\t'){ rec_push(rec_pack(REC_KIND_RAW,raw_add(line),0,0)); return; }
+    if(L==0){ rec_push(rec_at(rec_pack(REC_KIND_EMPTY,0,0,0),TY_SRC_NA)); return; }
+    if(line[0]==' '||line[0]=='\t'){ rec_push(rec_at(rec_pack(REC_KIND_RAW,raw_add(line),0,0),TY_SRC_NA)); return; }
     if(line[L-1]==':'){
         int ok=1;
         for(int i=0;i<L-1;i++) if(line[i]==' '||line[i]=='\t'){ ok=0; break; }
@@ -7923,10 +7974,10 @@ static void rec_from_line(const char*line){
             char nm[128];
             memcpy(nm,line,(size_t)(L-1));
             nm[L-1]=0;
-            rec_push(rec_pack(REC_KIND_LABEL,atom_intern(nm),0,0));
+            rec_push(rec_at(rec_pack(REC_KIND_LABEL,atom_intern(nm),0,0),TY_SRC_NA));
             return;
         }
-        rec_push(rec_pack(REC_KIND_RAW,raw_add(line),0,0));
+        rec_push(rec_at(rec_pack(REC_KIND_RAW,raw_add(line),0,0),TY_SRC_NA));
         return;
     }
     int ok=0;
@@ -7934,9 +7985,9 @@ static void rec_from_line(const char*line){
     if(ok){
         char b2[512];
         rec_text(r,b2,sizeof(b2));
-        if(!strcmp(b2,line)){ rec_push(r); return; }
+        if(!strcmp(b2,line)){ rec_push(rec_at(r,TY_SRC_NA)); return; }
     }
-    rec_push(rec_pack(REC_KIND_RAW,raw_add(line),0,0));
+    rec_push(rec_at(rec_pack(REC_KIND_RAW,raw_add(line),0,0),TY_SRC_NA));
 }
 
 static void emitf(const char*fmt,...){
@@ -7955,7 +8006,7 @@ static void emit_rr(const char*op,int rd,int rs1,int rs2){
     const InstDef*d=find_inst(op);
     if(d&&d->fmt==0&&strcmp(d->n,"TNOT")!=0
        &&rd>=0&&rd<32&&rs1>=0&&rs1<32&&rs2>=0&&rs2<32){
-        rec_push(rec_pack((int)(d-ITAB)+REC_KIND_INS,0,rec_bpack(rd,rs1),rec_cpack(rs2,0,0)));
+        rec_push(rec_pack_ts((int)(d-ITAB)+REC_KIND_INS,0,rec_bpack(rd,rs1),rec_cpack(rs2,0,0),CG.TSRC_CUR));
         return;
     }
     char buf[512];
@@ -7965,7 +8016,7 @@ static void emit_rr(const char*op,int rd,int rs1,int rs2){
 static void emit_rr1(const char*op,int rd,int rs1){
     const InstDef*d=find_inst(op);
     if(d&&d->fmt==0&&!strcmp(d->n,"TNOT")&&rd>=0&&rd<32&&rs1>=0&&rs1<32){
-        rec_push(rec_pack((int)(d-ITAB)+REC_KIND_INS,0,rec_bpack(rd,rs1),0));
+        rec_push(rec_pack_ts((int)(d-ITAB)+REC_KIND_INS,0,rec_bpack(rd,rs1),0,CG.TSRC_CUR));
         return;
     }
     char buf[512];
@@ -7978,7 +8029,7 @@ static void emit_ri(const char*op,int rd,int rs1,long long imm){
     if(d&&d->fmt==1&&!rec_is_load(d->n)&&strncmp(op,"CSRR",4)!=0
        &&strcmp(d->n,"ECALL")!=0&&strcmp(d->n,"FENCE.I")!=0
        &&rd>=0&&rd<32&&rs1>=0&&rs1<32&&a>=0&&a<REC_T15){
-        rec_push(rec_pack((int)(d-ITAB)+REC_KIND_INS,(int)a,rec_bpack(rd,rs1),0));
+        rec_push(rec_pack_ts((int)(d-ITAB)+REC_KIND_INS,(int)a,rec_bpack(rd,rs1),0,CG.TSRC_CUR));
         return;
     }
     char buf[512];
@@ -7989,7 +8040,7 @@ static void emit_ri_sym(const char*op,int rd,int rs1,const char*nm){
     const InstDef*d=find_inst(op);
     if(d&&d->fmt==1&&!strcmp(d->n,"ADDI")
        &&rd>=0&&rd<32&&rs1>=0&&rs1<32&&nm&&*nm){
-        rec_push(rec_pack(REC_KIND_SYM,atom_intern(nm),rec_bpack(rd,rs1),0));
+        rec_push(rec_pack_ts(REC_KIND_SYM,atom_intern(nm),rec_bpack(rd,rs1),0,CG.TSRC_CUR));
         return;
     }
     char buf[512];
@@ -8001,7 +8052,7 @@ static void emit_ldst(const char*op,int r,int imm,int base){
     long long a=imm+REC_BIAS;
     if(d&&r>=0&&r<32&&base>=0&&base<32&&a>=0&&a<REC_T15
        &&((d->fmt==1&&rec_is_load(d->n))||(d->fmt==2&&rec_is_store(d->n)))){
-        rec_push(rec_pack((int)(d-ITAB)+REC_KIND_INS,(int)a,rec_bpack(r,base),0));
+        rec_push(rec_pack_ts((int)(d-ITAB)+REC_KIND_INS,(int)a,rec_bpack(r,base),0,CG.TSRC_CUR));
         return;
     }
     char buf[512];
@@ -8012,7 +8063,7 @@ static void emit_branch(const char*op,int rs1,int rs2,const char*label){
     const InstDef*d=find_inst(op);
     if(d&&d->fmt==2&&!rec_is_store(d->n)&&label&&*label&&!rec_is_num(label)
        &&rs1>=0&&rs1<32&&rs2>=0&&rs2<32){
-        rec_push(rec_pack((int)(d-ITAB)+REC_KIND_INS,atom_intern(label),rec_bpack(rs1,rs2),0));
+        rec_push(rec_pack_ts((int)(d-ITAB)+REC_KIND_INS,atom_intern(label),rec_bpack(rs1,rs2),0,TY_SRC_NA));
         return;
     }
     char buf[512];
@@ -8022,7 +8073,7 @@ static void emit_branch(const char*op,int rs1,int rs2,const char*label){
 static void emit_jal(int rd,const char*label){
     const InstDef*d=find_inst("JAL");
     if(d&&d->fmt==3&&label&&*label&&!rec_is_num(label)&&rd>=0&&rd<32){
-        rec_push(rec_pack((int)(d-ITAB)+REC_KIND_INS,atom_intern(label),rec_bpack(rd,0),0));
+        rec_push(rec_pack_ts((int)(d-ITAB)+REC_KIND_INS,atom_intern(label),rec_bpack(rd,0),0,TY_SRC_NA));
         return;
     }
     char buf[512];
@@ -8036,7 +8087,7 @@ static void emit_label(const char*name){
         if(L>=128) ok=0;
         for(int i=0;i<L;i++) if(name[i]==' '||name[i]=='\t'){ ok=0; break; }
     }
-    if(ok){ rec_push(rec_pack(REC_KIND_LABEL,atom_intern(name),0,0)); return; }
+    if(ok){ rec_push(rec_pack_ts(REC_KIND_LABEL,atom_intern(name),0,0,TY_SRC_NA)); return; }
     char buf[512];
     snprintf(buf,sizeof(buf),"%s:",name?name:"");
     rec_from_line(buf);
@@ -8045,7 +8096,7 @@ static void emit_lui(int rd,long long imm){
     const InstDef*d=find_inst("LUI");
     long long a=imm+REC_BIAS;
     if(d&&d->fmt==3&&rd>=0&&rd<32&&a>=0&&a<REC_T15){
-        rec_push(rec_pack((int)(d-ITAB)+REC_KIND_INS,(int)a,rec_bpack(rd,0),0));
+        rec_push(rec_pack_ts((int)(d-ITAB)+REC_KIND_INS,(int)a,rec_bpack(rd,0),0,CG.TSRC_CUR));
         return;
     }
     char buf[512];
@@ -8055,7 +8106,7 @@ static void emit_lui(int rd,long long imm){
 static void emit0(const char*op){
     const InstDef*d=find_inst(op);
     if(d&&(!strcmp(d->n,"ECALL")||!strcmp(d->n,"FENCE.I")||!strcmp(d->n,"FENCE")||!strcmp(d->n,"EBREAK"))){
-        rec_push(rec_pack((int)(d-ITAB)+REC_KIND_INS,0,0,0)); return;
+        rec_push(rec_pack_ts((int)(d-ITAB)+REC_KIND_INS,0,0,0,TY_SRC_NA)); return;
     }
     rec_from_line(op);
 }
@@ -9216,7 +9267,12 @@ static int addr_of(Node*n){
 static int eval(Node*n){
     if(++SYM.GDEPTH>AST_DEPTH_MAX){
         fprintf(stderr,"expression AST too deep on eval (>%d)\n",AST_DEPTH_MAX); exit(1); }
+    /* M3-3c：表达式求值期间发射的记录带类型来源。按节点来源判（不按 n->ty 有无判）：
+     * 合成节点= TEMP，源码节点= ADT。出 eval 即恢复——序言/尾声/_start/导入体仍是 NA。 */
+    int ts0=CG.TSRC_CUR;
+    CG.TSRC_CUR = (n&&n->synth)?TY_SRC_TEMP:TY_SRC_ADT;
     int r=eval_r(n);
+    CG.TSRC_CUR=ts0;
     SYM.GDEPTH--;
     return r;
 }
@@ -9722,9 +9778,9 @@ static int eval_store(Node*n){
             LocVar*h=&CG.LOC[n->strsym-1];               /* addr_of 后按 下标重取（LOC 可能已扩容） */
             store_off(pa,8,h->off,h->adt);
             CG.TDN=d0;                                   /* 释放地址临时 */
-            Node*un=nnew(N_VAR); un->s=h->name;
-            Node*dr=nnew(N_DEREF); dr->e=un;
-            Node*b2=nnew(N_BIN); b2->s=n->r->s; b2->l=dr; b2->r=n->r->r;
+            Node*un=nnew(N_VAR); un->s=h->name; un->synth=1;
+            Node*dr=nnew(N_DEREF); dr->e=un; dr->synth=1;
+            Node*b2=nnew(N_BIN); b2->s=n->r->s; b2->l=dr; b2->r=n->r->r; b2->synth=1;
             n->r=b2; n->l=dr; lv=dr;
         }
         if(type_is_complex_t(lvty) && n->r && n->r->k==N_BIN
@@ -10038,7 +10094,7 @@ static int eval_call(Node*n,int d0){
                 if(!known && (findloc(n->s)||global_find(n->s))) known=3;
                 if(!known) known=2;
                 if(known==3){
-                    Node*fnv=nnew(N_VAR); fnv->s=n->s;
+                    Node*fnv=nnew(N_VAR); fnv->s=n->s; fnv->synth=1;
                     int tr=eval(fnv);
                     emitf("JALR ra, 0(%s)",regname(tr));
                 } else emit_jal(RA, n->s);
@@ -10095,7 +10151,7 @@ static int eval_call(Node*n,int d0){
                     if(!known && (findloc(n->s)||global_find(n->s))) known=3;
                     if(!known) known=2;            /* 原型登记名 / 隐式声明 */
                     if(known==3){
-                        Node*fnv=nnew(N_VAR); fnv->s=n->s;
+                        Node*fnv=nnew(N_VAR); fnv->s=n->s; fnv->synth=1;
                         int tr=eval(fnv);
                         emitf("JALR ra, 0(%s)",regname(tr));
                     } else emit_jal(RA, n->s);
@@ -10955,6 +11011,9 @@ static void gen_func(Node*f){
     CG.SRET_BASE = hascall ? (CG.ARG_OFF + (arg_maxd+1)*argsz) : CG.CSAVE_OFF;
     int call_bytes = (hascall ? (TPOOL_CAP*9 + (arg_maxd+1)*argsz) : 0) + sret_bytes;
     int framesize=18+ns*9+spill+call_bytes;   /* sp 抬到帧顶 */
+    /* M3-3c 三态：-1 = 本函数无栈帧（need_frame 假，s0 相对访问不存在）；>0 = 帧大小。
+       未封块时 RecBlock.frame 保持 0（层 2 报 PARTIAL）。 */
+    CG.CUR_FRAME = need_frame ? framesize : -1;
     if(need_frame){
         emit_ldst("SW", 8, 0, 2);
         if(hascall) emit_ldst("SW", 1, 9, 2);    /* 叶子函数不调别人，ra 不会被覆盖 */
@@ -11823,6 +11882,7 @@ static void scan_undef_node(Node*n,int *nundef,char (*names)[64]){
 static void lower_function_now(Node*f,int fnsidx){
     int prev=CG.CUR_LOWER_FN;
     CG.CUR_LOWER_FN=fnsidx;
+    CG.CUR_FRAME=0;                       /* M3-3c：本函数未算出帧大小前为未知 */
     rec_block_begin();
     emit_label(f->s);                     /* 函数入口标签（旧主循环在 gen 前发射） */
     if(!ast_depth_ok(f->fx->fbody)){
@@ -11905,13 +11965,14 @@ static void relabel_fns_order(int nfn){
                 long long r=arr[i].recs[k];
                 int kind=rec_kind(r), a=rec_a(r);
                 if(a<0||a>=natom||map[a]<0) continue;
+                /* M3-3c：重打包必须带走原记录的 type_src，否则标记退化成 NONE（层 1 会拒） */
                 if(kind==REC_KIND_LABEL||kind==REC_KIND_SYM)
-                    arr[i].recs[k]=rec_pack(kind,map[a],rec_b(r),rec_c(r));
+                    arr[i].recs[k]=rec_pack_ts(kind,map[a],rec_b(r),rec_c(r),rec_tsrc(r));
                 else if(kind>=REC_KIND_INS){
                     int ix=kind-REC_KIND_INS;
                     if(ITAB[ix].n&&((ITAB[ix].fmt==3&&!strcmp(ITAB[ix].n,"JAL"))
                                     ||(ITAB[ix].fmt==2&&!rec_is_store(ITAB[ix].n))))
-                        arr[i].recs[k]=rec_pack(kind,map[a],rec_b(r),rec_c(r));
+                        arr[i].recs[k]=rec_pack_ts(kind,map[a],rec_b(r),rec_c(r),rec_tsrc(r));
                 }
             }
     }
@@ -12665,10 +12726,13 @@ static void cx_init(void){
     CG.TPOOL[5] = 30;
     CG.TPOOL[6] = 27;
     CG.TN = 7;
+    CG.TSRC_CUR = TY_SRC_NA;   /* M3-3c：函数下降之外的发射（序言/尾声/_start/导入体）默认不适用 */
 }
 
 int main(int argc,char**argv){
     cx_init();
+    { const char*st=getenv("TRV_REC_SELFTEST");          /* M3-3c A08 白盒探针 */
+      if(st&&*st) return rec_tsrc_selftest()?90:0; }
     CX.types=type_ctx_new(NULL);
     complex_struct_init();
     if(argc<3){ fprintf(stderr,"usage: %s <src.c> <out.trv> [out.asm] [-l lib.c ...]\n",argv[0]); return 1; }
@@ -12927,6 +12991,14 @@ int main(int argc,char**argv){
     for(int i=0;i<LINK.NTVO;i++) out_emit_line(LINK.TVO_OUT[i]);
     rec_block_end();
     rec_concat_blocks();                 /* M3-04：块按序拼成扁平 RECF（消费端不变） */
+    /* M3-3c 标记分布探针（TRV_TSRC_STAT=1，只报不写产物）：A09 覆盖率的机检口径 */
+    if(getenv("TRV_TSRC_STAT")){
+        int c[9];
+        for(int i=0;i<9;i++) c[i]=0;
+        for(int i=0;i<CG.NREC;i++){ int t=rec_tsrc(rec_getv(i)); if(t>=0&&t<9) c[t]++; }
+        fprintf(stderr,"TSRC_STAT records=%d none=%d adt=%d temp=%d na=%d other=%d\n",
+                CG.NREC,c[0],c[1],c[2],c[3],c[4]+c[5]+c[6]+c[7]+c[8]);
+    }
     if(getenv("TRV_DUMP_ASM")){ for(int i=0;i<CG.NREC;i++){ char b[2048]; rec_text(rec_getv(i),b,sizeof(b)); fprintf(stderr,"%s\n",b); } }
     /* 第三个位置参数（可选）：把汇编文本写入文件。必须确认 argv[3] 不是
      * 选项——`-I cpp/c/port` 会把 "-I" 放在 argv[3]，旧实现遂在 cwd
