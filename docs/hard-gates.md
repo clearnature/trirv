@@ -23,6 +23,7 @@
 | G-M5-3 | 异常安全校验 | M5 | 未开始 | —— |
 | G-M5-4 | ODR / 命名修饰唯一 | M5 | 未开始 | —— |
 | G-ISA-PORT | ISA 规范 × trirv_cc 移植覆盖对账 | 持续 | 部分完成（FIX-ITAB-01：T-PACK 族 4 条 + 未知助记符硬失败；缺口 35 三元组 / 25 助记符：AUIPC、MRET/WFI、A 扩展 9、F 扩展 19；寄存器名缺 `x1..x4`；对账锁未加） | `tests/trirv_cc_tpack.py`；对账报告 `tmp/routeb/m35/isa_port_audit.md` |
+| G-MEM-1 | 所有权登记与冲突访问检测 | 持续（M3 起） | 未开始（登记表已建 `docs/OWNERSHIP.md`；三条锁与 HIR 层 3 冲突检测待建） | —— |
 
 ## M3
 
@@ -159,6 +160,28 @@ M5 的图与不变量是骨架（[`arch/m5-skeleton.md`](arch/m5-skeleton.md)、
 - **负责批次**：M5。
 - **状态**：未开始。不变量 N-M5-5、N-M5-6。
 
+## 持续：内存安全（G-MEM-1）
+
+设计依据 [`arch/memory-safety-model.md`](arch/memory-safety-model.md)，决策 [`ADR-53`](ADR-53-MEMORY-SAFETY-STANCE.md)。
+**这一条守的是两个不同层，验收也分开**：登记表守编译器自身（第 1 层），冲突检测守产物（第 2 层）。
+
+### G-MEM-1 所有权登记与冲突访问检测
+
+- **触发条件**：新增跨函数存活的堆对象或定长表；新增借用持有（缓存指针、跨函数传裸指针）；
+  扩展 HIR 校验器层 2；把 `-fsanitize=` 能力对外表述。
+- **验收标准**：
+  1. 每个跨函数存活的堆对象 / 定长表在 [`OWNERSHIP.md`](OWNERSHIP.md) 有一行，四栏（所有者 / 借用者 /
+     生命周期 / 违反检测）齐全；新增对象那一笔同时加行，没有登记的不进主干。
+  2. 三条锁落地且能红自证：释放点存在（O-1a）、只读约定 + `rec_text` 黑名单（O-1b）、裸指针出界（O-1c）。
+  3. HIR 层 3 冲突访问检测（H-8）按窄口径落地：同帧同偏移 + 中间无调用 / 屏障 / 标签边界才报；
+     默认 `TRI_PARTIAL` 计数，只有证实时才 `TRI_REJECT`；跨函数 / 指针别名一律 PARTIAL。
+     形态矩阵 ≥ 3 正例 + 3 边界例（含 `*p = *p + 1` 的合法例）。
+  4. 口径不许混：文档与提交说明里「ASan/UBSan 0」必须写明测的是 `trirv_cc` 自身；
+     「guest sanitizer」只能出现在缺口 / 规划语境。反例见 ADR-53「口径更正」表。
+- **负责批次**：登记表与 `OWNERSHIP.md` 已建（本笔，纯文档）；三条锁 + 层 3 冲突检测排在 M3-3c 层 2
+  之后，独立小批（记 M3-3d 候选）；guest sanitizer 评估进 M5-pending。
+- **状态**：未开始。不变量 H-8、O-1、S-1；架构页 `arch/memory-safety-model.md`。
+
 ## 三条纵向约束（三个里程碑都适用）
 
 - **HIR 校验器逐层扩展**：层 1（记录级）→ 层 2（函数级）→ 后续层随特性加；每加一层都要能红自证，并回写
@@ -167,3 +190,6 @@ M5 的图与不变量是骨架（[`arch/m5-skeleton.md`](arch/m5-skeleton.md)、
 - **形态矩阵常态化**：每个新特性落地，所属模块的矩阵（[`tests/matrix/`](../tests/matrix/README.md)）扩展至少 3 个正例 + 3 个边界例。
 - **M5 预留不进生产路径**：`trirv_type.c` 的 24 个 C++ 预留函数不得被 `cc/trirv_cc.c` 调用（锁 L11）；覆盖率按生产 / 预留两列报
   （[`INVARIANTS.md`](INVARIANTS.md) §六）。
+- **新增内存对象先登记**：跨函数存活的堆对象 / 定长表在 [`OWNERSHIP.md`](OWNERSHIP.md) 加行是提交的一部分（G-MEM-1 第 1 条）。
+- **能力表述分层**：「宿主 sanitizer 检测 `trirv_cc` 自身」与「`trirv_cc` 给 guest 提供 sanitizer」不许混写；
+  后者在 M3 / M4 是缺口，只有 M5 前评估通过后才谈落地（G-MEM-1 第 4 条）。

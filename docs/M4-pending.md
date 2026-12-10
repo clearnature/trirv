@@ -50,6 +50,17 @@
 | [ ] | C23 关键字 / 属性 | `tests/corpus/c11_c23/` 的语料接入模块矩阵索引 |
 | [ ] | ABI / 调用约定 | `tests/matrix/` 下的调用约定模块矩阵 |
 
+## 内存安全（M4 口径，不在本清单销项）
+
+M4 **不内化 guest sanitizer**（决策见 [`ADR-53`](ADR-53-MEMORY-SAFETY-STANCE.md)；M3 已定同样口径）。
+C23 特性变多会带来新的语义陷阱，替代覆盖按这个顺序加，不加运行时：
+
+1. 形态矩阵扩面（`tests/matrix/` 每个新特性 ≥ 3 正例 + 3 边界例）；
+2. 定向探针（宿主 selftest 全绿不算数，必须 guest 自编译验证——DEF-SEG-01 的教训）；
+3. 继续用宿主 ASan/UBSan 检测 `trirv_cc` 自身（`--san` 全量），口径写明「不是 guest sanitizer」。
+
+「guest sanitizer 可行性评估」不在 M4，挂在 [`M5-pending.md`](M5-pending.md)。
+
 ## 批次排期
 
 未排。M4 依赖 M3 完成（含 M3.5 TF45 双轨解封）。排期时在本节列出批次、每批销哪几项。
