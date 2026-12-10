@@ -63,6 +63,8 @@
 | H-6 | Pass 前后记录流合法 + 产物逐字节不变 | 差分恒等 + L3 固定点（只覆盖「插入点自身不改产物」） | 部分；Pass 校验待建 |
 | H-7 | 叶子字段视图 | 同 I-1…I-11；`tests/matrix/aggregate_init.c` 31 个（含 elide 9 个）+ `string_init.c` 9 个代表形态 | 已有 |
 | H-8 | 冲突访问（窄口径）：同帧同偏移、一写一读（或两写）、中间无调用 / 屏障 / 标签边界 | **待补检测**（排在 M3-3c 层 2 之后的独立小批，记 M3-3d 候选；形态矩阵 ≥ 3 正例 + 3 边界例） | 规划（[`arch/memory-safety-model.md`](arch/memory-safety-model.md) §三） |
+| H-9 | `RecBlock` 阶段专属不变量（S0 / S1 函数块 / S1 普通块 / S2 / S3；`frame=0` 不是违规判据） | **待补检测**（`A15`：阶段常量 + 层 2 分流 + 三类负例） | 规划（[`arch/hir-verify-infrastructure.md`](arch/hir-verify-infrastructure.md) §二） |
+| H-10 | 变更后验证不可绕过（mutator 返回前必调唯一入口；开关只能加严） | **待补检测**（`A14`：三条锁 + 能红自证） | 规划（同页 §三） |
 | O-1 | 所有权登记完备：每个跨函数存活的堆对象 / 定长表在 `OWNERSHIP.md` 有登记行 | **待补检测**：三条锁 O-1a（释放点存在）/ O-1b（只读约定 + `rec_text` 黑名单）/ O-1c（裸指针出界），与 H-8 同批 | 规划（登记表已建，锁未建） |
 | S-1 | guest 侧 sanitizer 缺口：M3 / M4 不给 guest 提供通用检测能力 | 无检测（能力缺口本身）；替代 = 形态矩阵 + 定向探针 + diffid + L3 + 堆探针 | 规划（M5 前评估，见 `M5-pending.md`） |
 | N-M4-1…7 | M4 规划 | —— | **待补检测**（随特性落地） |
@@ -435,6 +437,41 @@ Pass 若要改变产物，另过 `G-M3-1` 自噬校验。
 同批补形态矩阵 ≥ 3 正例 + 3 边界例（含合法反例），并回写 [`hard-gates.md`](hard-gates.md) G-MEM-1 第 3 条。
 
 **变更条件**：加新的记录种类、改帧布局或偏移语义、改屏障 / 调用的发射形态。
+
+### H-9 `RecBlock` 阶段专属不变量
+
+**陈述**：`RecBlock` 有五个阶段，每个阶段只允许该阶段的校验，判定按阶段来：S0 OPEN（记录在 `REC_SLABS` 流里，
+无块，不许跑块级校验）；S1 SEALED·函数块（在 `CG.FBLOCKS`，`frame ∈ {-1, >0}`，跑层 1 + 层 2）；
+S1 SEALED·普通块（在 `CG.BLOCKS`，`frame` 恒 0，跑层 1，层 2 不适用）；S2 CONCATENATED（`CG.RECF` 持整程序、
+块表已释放，跑层 1 + 整程序层 2）；S3 ENCODED / FREED（已消费或已释放，不校验）。
+
+**关键**：**`frame == 0` 不是违规判据**。函数块的 0 是「帧大小未算出」（层 2 PARTIAL）；普通块的 0 是
+「本来无栈帧」（`rec_block_end` 7696–7714 恒写 0，正常态）。阶段只能由**所在表 + 是否封块**判定。
+
+**证据**：`rec_block_end_keep`（7715–7734，`frame=CG.CUR_FRAME`）；`CUR_FRAME` 定于 11027、复位 0 于 11913；
+`rec_block_end`（7696–7714）；`rec_concat_blocks`（7751–7774，拷完 free 块表与 slab）；`rec_finalize`（7775）。
+阶段表见 [`arch/hir-verify-infrastructure.md`](arch/hir-verify-infrastructure.md) §二。
+
+**违反检测**：**待补检测**——`A15` 落地：阶段判定写成常量 + 层 2 分流，补「对普通块跑层 2」「对 S0 跑块级校验」
+「对 S2 跑块级层 2」三类负例各一。在那之前靠评审。
+
+**变更条件**：加新的块表、改封块路径、改拼接顺序、给块加新的阶段标记。
+
+### H-10 变更后验证不可绕过
+
+**陈述**：任何修改记录流的函数（mutator：`drop_jump_to_next`、`peephole`、`assemble_all` 的标签重映射段、
+未来的优化 / 变换 Pass）**返回前必须**调用唯一入口 `hir_verify_stage`；`hir_verify_record` / `hir_verify_function`
+只许被该入口调用。运行时开关只能加严（`TRV_VERIFY=strict` 把 PARTIAL 升 REJECT），**没有关掉校验的开关**。
+
+**证据**：**待建**（`A14`）。现有 mutator 一个都没被校：`drop_jump_to_next`（8189）、`peephole`（13053，自身标注
+「正确性未达交付标准」）、`relabel_fns_order`（11973，在 S1 块内重写记录字，11998 / 12003；必须手工带走 `rec_tsrc`，
+否则标记退化 NONE，正好说明「改完必须证明改对了」为什么不能靠人）。今天只靠 diffid + L3 间接兜底。
+
+**违反检测**：**待补检测**——`A14` 落地三条锁：① mutator 名单内函数体出现 hook 调用；② hook 之外不出现
+`hir_verify_*`（形态同 H-4 的 `rec_text` 黑名单）；③ 运行时开关只能加严。能红自证：删掉一处 hook 调用、
+在名单外新增一处 `hir_verify_*`、加一个「关校验」的开关，各被报出。
+
+**变更条件**：加新的 mutator、加新的校验层、改开关语义。
 
 ## HIR 校验器接口（M3-3c 开工前定稿）
 

@@ -2,9 +2,10 @@
 状态：✅ ADR-01..33 已全部确认（2026-11-23 整批拍板）+ ADR-34..39 增量确认
 （评审处置/架构定位/审计处置/内存模型/musl 全量/CI 交叉目标——2026-11-24）；新决策追加记录。
 
-> 分卷说明：ADR-50..53 独立成文——[`ADR-50-M23B-CLOSURE.md`](ADR-50-M23B-CLOSURE.md)、
+> 分卷说明：ADR-50..54 独立成文——[`ADR-50-M23B-CLOSURE.md`](ADR-50-M23B-CLOSURE.md)、
 > [`ADR-51-TYPE-TERMINAL.md`](ADR-51-TYPE-TERMINAL.md)、[`ADR-52-INIT-LEAF-VIEW.md`](ADR-52-INIT-LEAF-VIEW.md)、
-> [`ADR-53-MEMORY-SAFETY-STANCE.md`](ADR-53-MEMORY-SAFETY-STANCE.md)（内存安全立场：不重写 Rust / 不内化 guest sanitizer）。
+> [`ADR-53-MEMORY-SAFETY-STANCE.md`](ADR-53-MEMORY-SAFETY-STANCE.md)（内存安全立场：不重写 Rust / 不内化 guest sanitizer）、
+> [`ADR-54-VERIFY-INFRASTRUCTURE.md`](ADR-54-VERIFY-INFRASTRUCTURE.md)（校验基础设施：变更后验证钩子 / 阶段方言 / 规格表）。
 > 本文件收录到 ADR-49。
 
 > 格式沿用开源通行的 Architecture Decision Record：一条记录 = 一个不轻易回退的决定

@@ -23,6 +23,7 @@
 | G-M5-3 | 异常安全校验 | M5 | 未开始 | —— |
 | G-M5-4 | ODR / 命名修饰唯一 | M5 | 未开始 | —— |
 | G-ISA-PORT | ISA 规范 × trirv_cc 移植覆盖对账 | 持续 | 部分完成（FIX-ITAB-01：T-PACK 族 4 条 + 未知助记符硬失败；缺口 35 三元组 / 25 助记符：AUIPC、MRET/WFI、A 扩展 9、F 扩展 19；寄存器名缺 `x1..x4`；对账锁未加） | `tests/trirv_cc_tpack.py`；对账报告 `tmp/routeb/m35/isa_port_audit.md` |
+| G-M3-5 | 校验不可绕过（变更后验证钩子 + 锁） | M3 | 未开始（接口未落；mutator 名单与三条锁见架构页 §三） | —— |
 | G-MEM-1 | 所有权登记与冲突访问检测 | 持续（M3 起） | 未开始（登记表已建 `docs/OWNERSHIP.md`；三条锁与 HIR 层 3 冲突检测待建） | —— |
 
 ## M3
@@ -51,14 +52,32 @@ M3 完成前必须补齐的四样（用户 2026-12-10 裁决）：HIR 校验器�
      「四值标记与 TEMP 判定依据」。调用签名校验用的 `type_compatible` /
      `type_struct_same` 已有白盒单测（各 3 正 3 反）。
   1c. 若 DEF-TRVO-PARAM-01 届时未修：账本记「层 1 的调用签名校验暂不覆盖 TRVO 边界」，不阻塞本门禁。
+  1d. 层 2 按 `RecBlock` 阶段分流（S0 / S1 函数块 / S1 普通块 / S2 拼接 / S3 编码，见
+      [`arch/hir-verify-infrastructure.md`](arch/hir-verify-infrastructure.md) §二）：**`frame=0` 不得单独作为违规判据**
+      （普通块恒 0 是正常态）；对普通块跑层 2、对未封块跑块级校验、对已拼接对象跑块级层 2，三类都必须被拒。
   2. 层 1（记录级）：每条记录有 kind、kind 合法、字段自洽——对自举输入与全量语料 0 条 `TRI_REJECT`。
   3. 层 2（函数级）：标签定义唯一、引用可解析；帧槽下标在帧内——同上。
   4. 校验器不消费 `rec_text`（不变量 H-4）。
   5. 对产物零影响：差分恒等 + L3 固定点。
   6. 能红自证：逐类注入坏记录（坏 kind、越界寄存器号、重复标签、悬空引用、越界帧槽），每类都被报出。
 - **负责批次**：M3-3c。用户裁决五定的顺序：六项缺陷批 2 → DEF-TRVO-PARAM-01 → M3-3c → 批 3–4（此前的约束是排在批 2 之前，以裁决五为准）。
-- **状态**：设计已定稿，实现未开始。不变量 H-1、H-3、H-4、H-5。开工前三项已定案（四值 `type_src` / `RecBlock.frame` /
+  M3-3c 内部顺序按 ADR-54：`A14`（钩子 + 锁，先定接口）→ `A12`（层 1）→ `A13`（层 2）→ `A15`（阶段分流）→ `A16`（规格表）。
+- **状态**：设计已定稿，实现未开始。不变量 H-1、H-3、H-4、H-5、H-9。开工前三项已定案（四值 `type_src` / `RecBlock.frame` /
   尾段整程序校验；见 [`arch/m3-pipeline.md`](arch/m3-pipeline.md)「四值标记与 TEMP 判定依据」与待定 2、3）。
+
+### G-M3-5 校验不可绕过（变更后验证钩子）
+
+- **触发条件**：新增 mutator（任何改记录流的函数：变换 / 优化 / 重映射 / 窥孔）；新增校验层；改校验开关语义。
+- **验收标准**：
+  1. 唯一入口 `hir_verify_stage(对象, 期望阶段, DiagSink*)` 存在；`hir_verify_record` / `hir_verify_function`
+     只由它调用（源码里其他位置 0 处）。
+  2. 锁内 mutator 名单（初始：`drop_jump_to_next` 8189、`peephole` 13053、`relabel_fns_order` 11973（S1 块内重写
+     11998/12003）、未来 Pass 链）每个函数在返回前调用钩子；新增 mutator 未进名单或未调用即 FAIL。
+  3. 运行时开关只能加严（`TRV_VERIFY=strict`：PARTIAL → REJECT）；不存在「关掉校验」的开关。
+  4. 能红自证：删一处钩子调用、在名单外新增一处 `hir_verify_*`、加一个关校验开关，三种各被报出。
+  5. 产物零影响：加钩子前后逐字节相同（差分恒等 + L3 固定点）。
+- **负责批次**：`A14`（排在 M3-3c 最前，先定接口再写 A12/A13，避免写完返工调用模式）。
+- **状态**：未开始。不变量 H-10；架构页 [`arch/hir-verify-infrastructure.md`](arch/hir-verify-infrastructure.md) §三；ADR-54 决策一。
 
 ### G-M3-3 定长表
 
