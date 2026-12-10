@@ -1822,6 +1822,25 @@
         "docs"
       ],
       "next": "补本条后复跑锁确认 205/0 → 本地提交（修复 / 测试文档分开或同笔按裁决）→ 全量冷缓存 → 推送 → M3-3c（type_src 无值类型 NA 态待提请）→ 批 3–4 → A 类小批 → DEF-ALND-01 → M3.5 终验"
+    },
+    {
+      "batch": "FIX-ITAB-01（2026-12-10）：trirv_cc 的 ITAB 补收 T-PACK 族 TPACK/TUNPACK/TSEXT/TNEG（ISA/VM/Python 汇编器/tri-tcc 四层早已有，只有 ITAB 漏名）+ 单操作数 R 型编码分支 + find_inst 未命中从静默 NOP 改为编码轮末尾硬失败（rc=3、不留产物、TRV_ASM_UNKNOWN=ignore 显式放行）；新套件 tests/trirv_cc_tpack.py 16 项入 SUITES（并把上一批漏登记的 trirv_cc_trvo_param.py 一并登记）",
+      "commit": "本笔",
+      "src_sha256_16": "376cb5979e667959",
+      "lines": 13197,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18654147,
+      "heap_note": "37.1%（18,654,147 / 50,266,112）——极简门禁堆探针实测；较上批 36.1% 升 1.0pt（ITAB 四条 + ASM.NBADOP 计数区）",
+      "gate": "tools/gate_fast.sh itab-tpack 285s 全绿：类型探针 495 项 16/0、覆盖率 8/0、VMT 36/0、diffid 43/43 逐字节相同、ASan/UBSan 0 报错；全量按分层纪律留到推送前",
+      "new_suite": "tests/trirv_cc_tpack.py 16 PASS / 0 FAIL；红自证：HEAD 源码现编旧编译器 10 PASS / 6 FAIL（三条语义退化为原值直通、解码集空、未知助记符 rc=0 且留产物）",
+      "audit": "tmp/routeb/m35/isa_port_audit.md：六项对账——VM 解码表 109 三元组、ITAB 覆盖 74、缺口 35 三元组 / 25 助记符（AUIPC、MRET/WFI、A 扩展 9、F 扩展 19）；另发现 REGTAB 缺 x1..x4（写 x1 触发 putf overflow 但不失败）、ITAB 死条目 SEQ/SNE（VM 解不出）；内建/伪指令/编码位宽无缺口",
+      "decision": "补表与硬失败本批一次做成；剩余 25 助记符、寄存器名硬失败、对账锁三项待裁决另立（建议 LOCK-ITAB-01 > FIX-REGNAME-01 > FIX-ISA-PORT-02）"
     }
   ]
 }

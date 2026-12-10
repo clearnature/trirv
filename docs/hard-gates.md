@@ -22,6 +22,7 @@
 | G-M5-2 | 模板实例化内存上限 | M5 | 未开始 | —— |
 | G-M5-3 | 异常安全校验 | M5 | 未开始 | —— |
 | G-M5-4 | ODR / 命名修饰唯一 | M5 | 未开始 | —— |
+| G-ISA-PORT | ISA 规范 × trirv_cc 移植覆盖对账 | 持续 | 部分完成（FIX-ITAB-01：T-PACK 族 4 条 + 未知助记符硬失败；缺口 35 三元组 / 25 助记符：AUIPC、MRET/WFI、A 扩展 9、F 扩展 19；寄存器名缺 `x1..x4`；对账锁未加） | `tests/trirv_cc_tpack.py`；对账报告 `tmp/routeb/m35/isa_port_audit.md` |
 
 ## M3
 

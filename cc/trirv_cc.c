@@ -141,6 +141,11 @@ typedef struct AsmState {
      * TRV1 槽制保持 ±1093 槽（ADR-16/17 双格式口径）。 */
     int OUT_FMT_TRV2;
     int COMPACT_MODE;   /* -1=未读 env，缓存避免逐指令 getenv */
+    /* 未知助记符（2026-12-10 补）：此前只打印一行后留零字，等于静默 NOP——
+     * TNOT 当年就这么丢过一整批 `~`（见 ITAB 处坑实录）。现在计数并在编码轮末尾
+     * 硬失败；TRV_ASM_UNKNOWN=ignore 可显式放行（给明知含外来助记符的语料用）。 */
+    int NBADOP;
+    char BADOP[4][40];
 } AsmState;
 static AsmState ASM;          /* 零初始化；非零默认值见 cx_init() */
 
@@ -298,6 +303,12 @@ static const InstDef ITAB[] = {
        不在 ITAB——find_inst 返回 NULL → 行报 unknown mnemonic 后槽位留零字
        （NOP），~ 静默变成原值穿透；fmt==0 块内的特判因 d==NULL 是死代码。 */
     {"TNOT",O_TLOGIC,0,2,0},
+    /* T-LOGIC 其余单操作数指令（2026-12-10 补收）：VM 早已实现、Python 汇编器也收，
+       唯独 C 编译器 ITAB 漏名 → 行报 unknown mnemonic 后留零字当 NOP（静默穿透）。
+       编码对齐 vm/trirv_vm.c:247-249 的 {op,funct,funct2}。 */
+    {"TNEG",O_TLOGIC,1,2,0},
+    {"TSEXT",O_TLOGIC,2,0,0},
+    {"TPACK",12,0,0,0},{"TUNPACK",12,0,1,0},   /* opcode 12 用字面量：O_TPACK 属 L7 已退役宏，不得回潮 */
     /* T-LIT 文字运算（opcode 22，§6.1）：R 型单操作数，funct=a */
     {"LIT0",O_TLIT,0,0,0},{"LIT1",O_TLIT,1,0,0},{"LIT2",O_TLIT,2,0,0},
     {"ECALL",O_SYSTEM,0,0,1},{"FENCE.I",O_FENCE,1,0,1},
@@ -11311,7 +11322,16 @@ static uint32_t asm_line(const char*line,int idx){
     for(int i=0;i<no;i++){ char*t=ops[i]; while(*t==' ')t++; memmove(ops[i],t,strlen(t)+1); }
 
     const InstDef*d=find_inst(op);
-    if(!d){ fprintf(stderr,"[asm] unknown mnemonic: %s (line: %s)\n",op,line); return 0; }
+    if(!d){
+        /* 只在最终编码轮记账/报错：asm_line 每行会被走过三轮（行宽计数、弛豫预演、编码），
+           三轮都记会把一行算成三条。返回 0 = NOP 维持前两轮的行宽推算。 */
+        if(ASM.ASM_FINAL){
+            fprintf(stderr,"[asm] unknown mnemonic: %s (line: %s)\n",op,line);
+            if(ASM.NBADOP<4) snprintf(ASM.BADOP[ASM.NBADOP],sizeof(ASM.BADOP[0]),"%s",op);
+            ASM.NBADOP++;
+        }
+        return 0;
+    }
     /* 无操作数系统指令 */
     if(!strcmp(op,"ECALL")) return encI(O_SYSTEM,0,0,0,0);
     if(!strcmp(op,"FENCE.I")) return encI(O_FENCE,1,0,0,0);   /* ADR-05 */
@@ -11337,6 +11357,14 @@ static uint32_t asm_line(const char*line,int idx){
            逐参对齐——funct 走 2-trit 槽（trits7-8）、funct2 走 3-trit 槽
            （trits17-19），勿按直觉换位（换位即编成 {11,2,0}=TSEXT，~ 全废）。 */
         if(!strcmp(op,"TNOT")) return encR(O_TLOGIC,2,0,find_reg(ops[1]),0,find_reg(ops[0]));
+        /* 单操作数 R 型（rd, rs1）：rs2 恒 0。与 TNOT 同理，不可落入通用三操作数路径
+           ——那里的 ops[2] 越界会取到空串，find_reg 返回 -1 后 putf(-1) 编出脏字。 */
+        if(!strcmp(op,"TNEG")||!strcmp(op,"TSEXT")||!strcmp(op,"TPACK")||!strcmp(op,"TUNPACK")){
+            int rd=find_reg(ops[0]),rs1=(no>1)?find_reg(ops[1]):-1;
+            if(no!=2||rd<0||rs1<0){
+                fprintf(stderr,"[asm] %s 需要两个寄存器操作数 rd, rs1（line: %s）\n",op,line); return 0; }
+            return encR(d->op,d->f2,0,rs1,d->fu,rd);
+        }
         int rd=find_reg(ops[0]),rs1=find_reg(ops[1]),rs2=find_reg(ops[2]);
         return encR(d->op,d->f2,rs2,rs1,d->fu,rd);
     }
@@ -12328,6 +12356,18 @@ static uint32_t* assemble_all(int*pn){
         }
     }
     ASM.ASM_FINAL=0;
+    if(ASM.NBADOP){
+        const char*ig=getenv("TRV_ASM_UNKNOWN");
+        for(int k=0;k<ASM.NBADOP&&k<4;k++)
+            fprintf(stderr,"[asm] 无法识别的助记符: %s\n",ASM.BADOP[k]);
+        if(ig&&!strcmp(ig,"ignore")){
+            fprintf(stderr,"[asm] 警告：%d 行未知助记符已按 NOP 放过（TRV_ASM_UNKNOWN=ignore）\n",ASM.NBADOP);
+        } else {
+            fprintf(stderr,"[asm] %d 行助记符无法识别（不再静默生成 NOP；"
+                           "确认无害可设 TRV_ASM_UNKNOWN=ignore）\n",ASM.NBADOP);
+            exit(3);
+        }
+    }
     if(ASM.NUNDEF_LBLS){
         const char *un=getenv("TRV_UNRESOLVED");
         int ignore = un&&!strcmp(un,"ignore-all");
