@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>ISA 面对账收口 · 一页汇报</title>
+<style>
+  :root{
+    --ink:#16202b; --ink2:#3d4c5e; --ink3:#6b7c90;
+    --line:#dbe2ea; --line2:#eef2f6;
+    --paper:#ffffff; --bg:#f4f6f9;
+    --blue:#1f5fa8; --blue-soft:#eaf2fb;
+    --red:#b1321f; --red-soft:#fdeeeb;
+    --green:#1d6b4a; --green-soft:#e9f5ef;
+    --amber:#8a5a00; --amber-soft:#fdf3e0;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    font-size:12.2px; line-height:1.55;
+    -webkit-font-smoothing:antialiased;
+  }
+  .page{
+    width:210mm; min-height:297mm; margin:0 auto; background:var(--paper);
+    padding:11mm 12mm 8mm; display:flex; flex-direction:column; gap:8px;
+  }
+  code,.mono{font-family:"SF Mono",ui-monospace,Menlo,Consolas,monospace; font-size:10.5px}
+
+  /* header */
+  header{border-bottom:2.5px solid var(--ink); padding-bottom:9px}
+  .kicker{font-size:10px; letter-spacing:.14em; color:var(--ink3); text-transform:uppercase}
+  h1{font-size:24px; line-height:1.22; font-weight:700; letter-spacing:-.01em; margin:5px 0 6px}
+  h1 em{font-style:normal; color:var(--red)}
+  .sub{font-size:11.5px; color:var(--ink2)}
+  .meta{display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:6px; font-size:10px; color:var(--ink3)}
+  .meta b{font-weight:600; color:var(--ink2)}
+
+  /* hero stats */
+  .hero{display:grid; grid-template-columns:repeat(4,1fr); gap:7px}
+  .stat{background:var(--bg); border-left:2.5px solid var(--blue); padding:6px 9px}
+  .stat .n{font-size:20px; font-weight:700; letter-spacing:-.02em; line-height:1.15}
+  .stat .n small{font-size:11.5px; font-weight:500; color:var(--ink3)}
+  .stat .l{font-size:10px; color:var(--ink3); margin-top:3px}
+  .stat.ok{border-left-color:var(--green)} .stat.ok .n{color:var(--green)}
+  .stat.bad{border-left-color:var(--red)} .stat.bad .n{color:var(--red)}
+
+  /* columns */
+  .cols{display:grid; grid-template-columns:1.02fr 1fr; gap:12px; flex:1; align-items:start}
+
+  h2{font-size:12px; font-weight:700; letter-spacing:.02em; display:flex; align-items:center; gap:5px}
+  h2 .tag{font-size:9.5px; font-weight:600; padding:1px 5px; border-radius:2px; letter-spacing:.04em}
+  .t-red{background:var(--red-soft); color:var(--red)}
+  .t-red,.t-blue,.t-amber,.t-green{padding:2px 7px}
+  .t-blue{background:var(--blue-soft); color:var(--blue)}
+  .t-amber{background:var(--amber-soft); color:var(--amber)}
+  .t-green{background:var(--green-soft); color:var(--green)}
+
+  section{margin-bottom:9px}
+  .lead{font-size:10px; color:var(--ink3); margin:3px 0 5px}
+
+  /* overturn cards */
+  .card{border:1px solid var(--line); border-radius:4px; padding:6px 9px; margin-bottom:5px}
+  .card.hot{border-left:2.5px solid var(--red); background:linear-gradient(90deg,var(--red-soft),transparent 55%)}
+  .card .was{font-size:11px; color:var(--ink3)}
+  .card .was s{color:var(--red); text-decoration-thickness:1px}
+  .card .now{font-size:12.2px; font-weight:600; margin-top:2px}
+  .card .why{font-size:10.4px; color:var(--ink2); margin-top:3px; line-height:1.5}
+  .card .why code{background:var(--line2); padding:0 2px; border-radius:2px}
+
+  /* tables */
+  table{width:100%; border-collapse:collapse; font-size:10.5px}
+  th{text-align:left; font-weight:600; color:var(--ink3); font-size:9.8px; letter-spacing:.05em;
+     border-bottom:1px solid var(--line); padding:4px 4px}
+  td{padding:3.5px 4px; line-height:1.45; border-bottom:1px solid var(--line2); vertical-align:top; color:var(--ink2)}
+  tr:last-child td{border-bottom:none}
+  td.k{color:var(--ink); font-weight:600; white-space:nowrap}
+  .num{font-family:"SF Mono",ui-monospace,monospace; font-size:10.5px}
+
+  /* gate strip */
+  .gates{display:grid; grid-template-columns:repeat(4,1fr); gap:7px; border-top:1px solid var(--line); padding-top:8px}
+  .g{border:1px solid var(--line); border-radius:3px; padding:4px 6px}
+  .g .gn{font-size:12.5px; font-weight:700; color:var(--green); line-height:1.2}
+  .g .gn span{font-size:9px; color:var(--ink3); font-weight:500}
+  .g .gl{font-size:8.8px; color:var(--ink3); margin-top:1px}
+
+  /* next */
+  .next{border:1px dashed var(--line); border-radius:4px; padding:7px 11px; background:#fbfcfd}
+  .next ol{margin:2px 0 0 0; padding-left:0; list-style:none; counter-reset:n}
+  .next li{counter-increment:n; font-size:10.6px; color:var(--ink2); padding-left:17px; position:relative; margin-top:3px}
+  .next li::before{content:counter(n); position:absolute; left:0; top:0;
+    font-size:8px; font-weight:700; color:var(--blue); background:var(--blue-soft);
+    width:12px; height:12px; line-height:12px; text-align:center; border-radius:2px; margin-top:1.5px}
+  .warn{color:var(--red); font-weight:600}
+
+  footer{font-size:9.4px; color:var(--ink3); border-top:1px solid var(--line2); padding-top:4px;
+         display:flex; justify-content:space-between; gap:8px}
+
+  @page{size:A4; margin:0}
+  @media print{
+    body{background:#fff; font-size:11px}
+    .page{margin:0; box-shadow:none; width:auto; min-height:auto; padding:10mm 11mm}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <div class="kicker">TriRV · cpp-frontend · M3-3c 前置</div>
+    <h1>ISA 面对账收口：五处修正、六处补齐、<em>三处推翻</em></h1>
+    <div class="sub">LOCK-ITAB-01 与 FIX-REGNAME-01 合并批落地，对账依据从被忽略的 <code>tmp/</code> 上收 <code>docs/arch/</code></div>
+    <div class="meta">
+      <span><b>提交</b> <span class="mono">f4ecae5</span>（文档） + <span class="mono">acb9e21</span>（代码+锁）</span>
+      <span><b>分支</b> cpp-frontend，已推送，<span class="mono">origin..HEAD</span> 为空</span>
+      <span><b>日期</b> 2026-12-11</span>
+    </div>
+  </header>
+
+  <div class="hero">
+    <div class="stat"><div class="n">109<small> 三元组</small></div><div class="l">VM 解码表（权威面）</div></div>
+    <div class="stat"><div class="n">79<small> / 74</small></div><div class="l">ITAB 条目 / 覆盖三元组</div></div>
+    <div class="stat bad"><div class="n">35<small> 条</small></div><div class="l">缺口豁免，逐条带依据编号</div></div>
+    <div class="stat ok"><div class="n">0<small> 缺 · 0 死条目</small></div><div class="l">正向 ⊆ 与反向 ⊄ 双向对账</div></div>
+  </div>
+
+  <div class="cols">
+
+    <div>
+      <section>
+        <h2>三处核查推翻 <span class="tag t-red">口径更正</span></h2>
+        <div class="lead">旧报告有三条站不住，其中两条出自我上一轮的归纳。</div>
+
+        <div class="card hot">
+          <div class="was">原说法：F 扩展缺口 <s>19 条</s></div>
+          <div class="now">实为 13 个助记符 / 23 个三元组</div>
+          <div class="why">原报告 §6 与自己的 §2 表（10+4+3+6）矛盾，19 是算术错。差在把「档位」当条目、把 <code>FCVT</code> 三名当单档。</div>
+        </div>
+
+        <div class="card hot">
+          <div class="was">原说法：<s>TF20 或 TF45 某一档尚未解封</s>，故 F 可不补</div>
+          <div class="now">两档都在 <code>IDEFS[]</code> 里成对存在</div>
+          <div class="why">VM 侧 <code>funct2</code> 已定；真正的分界是 <code>trirv_cc</code> <strong>没有浮点 codegen</strong>。所以这 23 条属「汇编器该补未补」，不是「等 M3.5」。</div>
+        </div>
+
+        <div class="card hot">
+          <div class="was">原说法：<s><code>putf</code> 越界后继续编出脏字</s></div>
+          <div class="now">该分支就是 <code>exit(1)</code>，不产脏字、不留产物</div>
+          <div class="why">真实缺陷是三条：合法名 <code>x1..x4</code> 被拒；报文是内部细节（<code>putf overflow x=-1 w=4 lo=3</code>）；只报第一条不聚合。</div>
+        </div>
+      </section>
+
+      <section>
+        <h2>五处修正 <span class="tag t-blue">按裁决改</span></h2>
+        <table>
+          <tr><th style="width:26%">原判断</th><th>改后</th></tr>
+          <tr><td class="k">门禁锁错了对象</td><td>锁的<strong>维度不全</strong>：L7 锁反向（退役宏 / 棘轮不许回潮），缺正向（VM 解码集 ⊆ ITAB）。<code>O_TPACK</code> 即证据</td></tr>
+          <tr><td class="k">豁免「只减不增」</td><td>每条另附<strong>依据编号</strong>（U-1 / P-1 / A-1 / F-1..4），清单进锁，「补上忘删」也红</td></tr>
+          <tr><td class="k">REGNAME 排第三</td><td>与 ITAB 锁<strong>合并同批</strong>：同为「非法输入不得产出脏字」，一修指令面一修寄存器面</td></tr>
+          <tr><td class="k">SEQ/SNE 补 VM</td><td><strong>删 ITAB 不补 VM</strong>：VM 解码表是权威，opcode 11 无 funct=3，「编得出跑不出」比「编不出」更坏</td></tr>
+          <tr><td class="k">fast 全绿即可推</td><td>推送前必跑<strong>全量</strong>：硬失败是行为变更，只有全量能证明语料不受影响</td></tr>
+        </table>
+      </section>
+    </div>
+
+    <div>
+      <section>
+        <h2>六处补齐 <span class="tag t-amber">防各自理解</span></h2>
+        <table>
+          <tr><th style="width:27%">项</th><th>落点</th></tr>
+          <tr><td class="k">peephole 默认态</td><td>已核实为<strong>默认关闭</strong>（<code>getenv("TRV_PEEP")</code>）；写死「转正前必须先接校验器，否则锁红」</td></tr>
+          <tr><td class="k">S1 两个子类</td><td>H-9 拆 <strong>S1a 函数块</strong>（<code>frame∈{-1,&gt;0}</code>，校帧内偏移）／<strong>S1b 普通块</strong>（<code>frame=0</code>，不校）</td></tr>
+          <tr><td class="k">规格表两张皮</td><td><code>REC_SPEC[]</code> 进锁：把某条允许集合<strong>缩空必须全拒</strong>，证明层 1 真在查表</td></tr>
+          <tr><td class="k">「三条锁」含糊</td><td>G-M3-5 拆 <strong>a</strong> 名单内必调 ／ <strong>b</strong> 唯一入口 ／ <strong>c</strong> <code>MUTATOR_REGISTRY</code> 反向扫描</td></tr>
+          <tr><td class="k">等价缓存要不要建</td><td>结论写进 M4：指针快路径覆盖多数场景，<strong>先量再定</strong>；跨上下文回退是语义必需</td></tr>
+          <tr><td class="k">推送范围</td><td><code>git log origin/cpp-frontend..HEAD</code> 已确认<strong>为空</strong>，三笔提交全在远端</td></tr>
+        </table>
+      </section>
+
+      <section>
+        <h2>本批实测 <span class="tag t-green">可复现</span></h2>
+        <table>
+          <tr><th style="width:38%">检查</th><th>结果</th></tr>
+          <tr><td class="k">新套件 <code>itab_lock</code></td><td><span class="num">21 PASS / 0 FAIL</span>；<code>--red</code> 三种注入 <span class="num">24 PASS</span></td></tr>
+          <tr><td class="k">红自证（旧编译器）</td><td><span class="num">15 PASS / 5 FAIL</span>——x1 不可编、非法名 rc=1、只报一条、SEQ 编得过</td></tr>
+          <tr><td class="k">行为</td><td><code>ADDI x1,x0,5</code> → <code>rd=1 imm=5</code>；两个坏名 → <code>rc=3</code> 且都点名、无产物</td></tr>
+          <tr><td class="k">fast 门禁</td><td><span class="num">180 套 / 372.7s / 180 PASS</span>；堆峰值 37.2%</td></tr>
+          <tr><td class="k">标准锁</td><td><span class="num">205 PASS / 0 FAIL</span></td></tr>
+          <tr><td class="k">pre-push 全量</td><td><span class="num">199 套 / 687.1s / 199 PASS / 0 FAIL / 0 TIMEOUT</span></td></tr>
+        </table>
+      </section>
+    </div>
+  </div>
+
+  <section class="next" style="margin-bottom:0">
+    <h2>下一批 FIX-ISA-PORT-02：口径已查清 <span class="tag t-blue">可直接开工</span></h2>
+    <ol>
+      <li><strong>拼写与三元组 1:1，档位靠后缀</strong>——无后缀 = TF45（<code>funct2=1</code>），<code>.S</code> = TF20（<code>funct2=0</code>）。所以要落 <strong>23 条 ITAB 行</strong>（13 基名 + 10 个 <code>.S</code>），不是 13 条。</li>
+      <li><code>AUIPC</code> 走 fmt=3 通用路径；A 扩展 9 条走 fmt=0 三寄存器路径，均无需新分支。</li>
+      <li><span class="warn">必踩坑</span>：<code>FLW</code> / <code>FSW</code> / <code>FLW.S</code> / <code>FSW.S</code> 必须加进 <code>asm_line</code> 的装载/存储<strong>硬编码名单</strong>，否则落进三操作数路径编错。</li>
+      <li>补完必须从豁免表删 U-1 / A-1 / F-1..F-4，否则「豁免不得陈旧」那条会红——这是设计如此，不是回归。</li>
+    </ol>
+  </section>
+
+  <footer>
+    <span>依据 <code>docs/arch/isa-port-audit.md</code>（豁免与归因） · <code>tests/trirv_cc_itab_lock.py</code>（双向锁）</span>
+    <span>TriRV M3-3c 前置 · 第 1 批</span>
+  </footer>
+</div>
+</body>
+</html>

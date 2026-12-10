@@ -9,10 +9,10 @@
 | 角色 | 文件 | 规模 |
 |---|---|---|
 | ISA 规范（语义与编码） | [`../ternary-isa-design.md`](../ternary-isa-design.md) | opcode 分配表 + TT 扩展 + F 扩展 |
-| **目标机解码表（权威）** | `vm/trirv_vm.c:226-249` `IDEFS[]` | **109 个 `(op,funct,funct2,fmt)` 三元组** |
+| **目标机解码表（权威）** | `vm/trirv_vm.c:225` `IDEFS[]` | **109 个 `(op,funct,funct2,fmt)` 三元组** |
 | Python 汇编器 | `isa/trirv_isa.py:146` | 109 条名 |
 | tri-tcc 后端 | `tinycc/tri-isa.h` | 111 条 `TRI_*_OP` |
-| **被测对象** | `cc/trirv_cc.c:279` `ITAB[]` | **81 个条目**，覆盖 74 个三元组 |
+| **被测对象** | `cc/trirv_cc.c:289` `ITAB[]` | **79 个条目**（删 `SEQ`/`SNE` 前 81），覆盖 74 个三元组 |
 
 判据：**以 VM 解码表为准**——VM 能执行的编码才算真 ISA 面；文档写了但 VM 没实现的不算，
 ITAB 里 VM 解不出的算「死条目」。按四元组比对，不看名字拼写；`asm_line` 里绕过 ITAB 的特判
