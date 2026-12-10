@@ -25,7 +25,7 @@ import _bootstrap
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 MATRIX_DIR = os.path.join(ROOT, "tests", "matrix")
-MODULES = ("aggregate_init", "declarator", "type_qualifier", "boundary")
+MODULES = ("aggregate_init", "string_init", "declarator", "type_qualifier", "boundary")
 
 SHAPE_RE = re.compile(r"\bX\((\w+),\s*(\w+)\)")
 MARK_RE = re.compile(r"/\* @(reject|limit) ([^|\n]*)\|([^\n]*)\n(.*?)\*/", re.S)

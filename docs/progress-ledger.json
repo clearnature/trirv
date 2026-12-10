@@ -1731,6 +1731,39 @@
         "docs"
       ],
       "next": "六项缺陷批 2（DEF-INIT-STR-01/02）→ DEF-TRVO-PARAM-01 → M3-3c 设计稿（四值标记、TEMP 判定依据）与实现"
+    },
+    {
+      "batch": "六项缺陷批 2（DEF-INIT-STR-01 / DEF-INIT-STR-02）：初始化落位的位置决策合成一处 init_slot_place，按 C11 6.7.9p17–20「下一个子对象」重写；静态期的字符串初始化认 char 系三种。架构治理硬规则 1 的第二次执行",
+      "commit": "本笔",
+      "src_sha256_16": "be0865d0c672bc02",
+      "lines": 13012,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18127773,
+      "heap_note": "36.1%（上一条 18261360 tryte，-133587）；源码 12922 → 13012 行。只记数，不作解释",
+      "l3": "PASS：冒烟：stage1 自编译 + 样例逐字节恒等 + 运行 exit16 + 反例拒绝 PASS；探针期望值 oracle：23 例与宿主 gcc 运行一致 PASS；stage1 电池：25 PASS / 0 FAIL；stage2 电池：25 PASS / 0 FAIL；固定点：stage2 与 stage1 逐字节一致 + 样例/电池一致 PASS",
+      "diffid": "差分恒等：基线接受 44（拒绝 4）；目标文件相同 44 / 不同 0；最终链接接受 1，相同 1 / 不同 0；ASan/UBSan 报错 0。基线 = 6a23ac7 源码（指纹 72f10cf0443becd4）的 O2 二进制；ASan 二进制作第 3 参数实传。自编译输入：731924 B sha256 490e0c587d8969b3…（基线=新：True；与 guest 自编译现存产物 selfheap.trv 相同：False）。44 个输入与自编译输入的产物逐字节相同 = 现有语料与自举源码里没有这两种形态",
+      "lock": "实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：205 PASS / 0 FAIL（含账本核对；本批新增 L12 两条：位置决策只有一份代码 + 能红自证）",
+      "gates": "极简门禁（全量 / fast 未跑）：严格编译（clang -std=c23 -pedantic-errors -Werror）、O2、ASan+UBSan 三配置编过；定向 11 套经 runner 全 PASS（PASS / FAIL）——init_designator 529 / 0；init_matrix 632 / 0；zero_contract 19 / 0；matrix 89 / 0；volatile_agg 28 / 0；compound_lit 23 / 0；compound_e2e 6 / 0；topdecl 16 / 0；type_matrix 57 / 0；static_init 53 / 0；c_constructs 127 项",
+      "str01_root_cause": "批 1 建图时登记的「同一条规则、两处代码」——解析 / 脱糖的 cursor_step 与展开器循环——写的是同一条错规则：整体项（子列表 / 字符串 / 聚合体值）在槽内已填 pos>0 个叶子时一律关掉当前槽、去填下一个；pos==0 时又只认本槽、不往里找子对象。缺陷面比登记时的「结构体数组」宽：struct { char n[3]; } s[2] = { \"ab\", \"cd\" } 把串地址存进 n[0]；{ int x; struct { P p; int y; } w; } s = { 1, p0 } 把 p0 落到 w；成员 / 元素位置的 { \"ab\" } 被当成「首元素 = 串地址」；char n[2][3] 收两个串时第二个被丢；设计器与位置项混用（{ 1, \"ab\", 2, [1].n[2] = 9 }）两边光标打架。修法：init_slot_place 只决策不发射（标量 → 第 pos 个叶子；子列表 → 从 pos 开始的最大子对象，子对象填到一半时是叶子的花括号标量初始化式；字符串 → 从 pos 起第一个一维 char 数组；聚合体值 → 从 pos 起第一个同定义的聚合体），cursor_step / init_desugar_union 的计数 / 展开器的 init_slot_item 都是它的调用方；展开器数组分支：列表首项是字符串且元素是 char 系 → 整个数组由它填（6.7.9p14）",
+      "str02_root_cause": "静态期 init_encode 的串分支用 is_char_array_t，判据只有 TY_CHAR；运行期路径（gen_init_at）与声明处的 unwrap_char_str 一直是按 is_char_t（TY_CHAR / TY_SCHAR / TY_UCHAR）判的。M3-3b B2 把「打印串以 char[ 开头」换成语义判定时保留了同一口径（注释写明「同判」），缺陷原样带过来。站点一处，改 is_char_array_t 的判据",
+      "red_self": "旧编译器 = 6a23ac7 源码的 O2 二进制（tmp/routeb/m35/rulings/cc_new），同一份新测试：形态矩阵套件 549 PASS / 83 FAIL（83 项全在新增的花括号省略节，原有各节 0 败）→ 新编译器 632 / 0；模块形态矩阵 71 PASS / 18 FAIL → 89 / 0（aggregate_init 的 9 个新形状是逐形状的错值；新建的 string_init 模块 9 个形状全是编译被拒——整份模块文件一起编，一个 static 数据链接失败就整片失败，是模块级的红）；规则探针 168 个形态（56 × 全局 / 局部 / static）：一致 85 / 错值 69 / 编译被拒 14 → 168 / 0 / 0；最初 22 例基线：一致 7 / 错值 9 / 编译被拒 6 → 22 / 0 / 0。日志 tmp/routeb/m35/logs/s2_matrix_redself.log、s2_modmatrix_redself.log、str2_probe3_old.log、str2_probe3_new.log、str2_probe.log、str2_probe2_new.log",
+      "asan_rerun": "四个初始化套件改用 ASan + UBSan 版编译器（tmp/routeb/m35/str2/cc_asan；ASAN_OPTIONS / UBSAN_OPTIONS 的 log_path 落到 tmp/routeb/m35/str2/asan/）复跑：落位契约 529 / 0、形态矩阵 632 / 0、清零契约 19 / 0、模块形态矩阵 89 / 0（PASS / FAIL）；ASan / UBSan 日志文件 0 个。日志 s2_asan_*.log",
+      "rework": "实现期被套件拦下的一处：init_slot_place 的出参清零挂在另一个指针非空上，union 脱糖那条调用只传了 whole → 读到栈上的旧值，落位契约套件报 3 项（union W {.s = 1, 2} 读 s.y，宿主 2 / VM 0）。三个出参改成各自独立判空；没有这 529 项，这一处会带着错合进来",
+      "observed_not_fixed": "顺带量到、不属本批（记在 tmp/routeb/m23b/defects.md 第三十一节）：① 字符串字面量落到 char 标量叶子（char s[2][4] = { 'a', 'b', 'c', \"xy\" }）宿主报错、本实现接受且不诊断；② 静态期不接受聚合体复合字面量作初值（a[2] = { 1, \"ab\", (struct P){ 2, \"c\" } } 在全局 / static 位置），报 UNSUPPORTED、退出码非 0，是能力边界不是静默错编；③ (unsigned char)300 的常量折叠疑似不取模，未证实",
+      "push_state": "origin/cpp-frontend = 7b9e42e；f4bcfe7 之后各笔都只本地提交，不推送",
+      "not_run": "全量 / fast 未跑（极简模式）；run_all_tests.py --san 未跑",
+      "census": [
+        "cc",
+        "tests",
+        "docs"
+      ],
+      "next": "DEF-TRVO-PARAM-01 → M3-3c 设计稿（四值标记、TEMP 判定依据）与实现 → 批 3–4"
     }
   ]
 }

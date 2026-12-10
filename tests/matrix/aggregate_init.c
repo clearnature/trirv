@@ -8,7 +8,7 @@
 运行器：tests/trirv_cc_matrix.py（每个形状在 trirv_cc 上单独编一个程序，VM 退出码与宿主读数逐形状比对）。
 
 这个文件是给人读、给人扩的「代表形态」；逐形态穷举的机器检查在三个套件里：
-  tests/trirv_cc_init_designator.py 529 项、trirv_cc_init_matrix.py 464 项、trirv_cc_zero_contract.py 19 项。
+  tests/trirv_cc_init_designator.py 529 项、trirv_cc_init_matrix.py 632 项（含花括号省略 168）、trirv_cc_zero_contract.py 19 项。
 动初始化落位引擎（解析 / 脱糖 / 展开任一段）时：在这里加形状（至少 3 正例 + 3 边界），在套件里加穷举，
 不变量见 docs/INVARIANTS.md §二，图见 docs/arch/aggregate-init-engine.md。
 */
@@ -20,6 +20,15 @@ struct D { int t; union { int u; int v; }; int z; };         /* 匿名 union */
 struct F { int a[2]; struct { int m; int n; } s; int z; };   /* 匿名 struct 作多叶子槽 */
 union U { int u; char c[4]; };
 union V { char c[4]; int v; };
+/* 花括号省略 / 下一个子对象（C11 6.7.9p17–20）用的类型 */
+struct E1 { int x; char n[4]; };                      /* 字符数组成员：字符串可以省花括号落到它 */
+struct E2 { char n[3]; };                             /* 首成员是 char 数组 */
+struct E3 { int x; int m[2]; };                       /* 多叶子成员：子列表可以省花括号落到它 */
+struct E5 { int p; int y; };
+struct E6w { struct E5 v; int z; };
+struct E6 { int x; struct E6w w; };                   /* 嵌套的聚合体值：src 落到 s.w.v，不落到 s.w */
+struct E7 { char n[2][3]; };                          /* 二维 char 数组：字符串按一维落 */
+union E8 { struct { char n[4]; int y; } w; int x; };  /* 首成员是聚合体的 union */
 
 #define MATRIX_SHAPES(X) \
     /* ---- 正例 ---- */ \
@@ -39,13 +48,22 @@ union V { char c[4]; int v; };
     X(pos_compound_literal,  sh_compound_literal) \
     X(pos_static_designated, sh_static_designated) \
     X(pos_2d_array,          sh_2d_array) \
+    X(pos_elide_string,     sh_elide_string) \
+    X(pos_elide_struct_arr, sh_elide_struct_arr) \
+    X(pos_elide_sublist,    sh_elide_sublist) \
+    X(pos_braced_string,    sh_braced_string) \
+    X(pos_elide_struct_val, sh_elide_struct_val) \
     /* ---- 边界（宿主只给 warning 或刚好贴着规则边） ---- */ \
     X(bnd_array_excess,      sh_array_excess) \
     X(bnd_last_designator,   sh_last_designator) \
     X(bnd_back_then_forward, sh_back_then_forward) \
     X(bnd_union_exhausted,   sh_union_exhausted) \
     X(bnd_union_member_tail, sh_union_member_tail) \
-    X(bnd_multi_leaf_slot,   sh_multi_leaf_slot)
+    X(bnd_multi_leaf_slot,   sh_multi_leaf_slot) \
+    X(bnd_elide_midway,      sh_elide_midway) \
+    X(bnd_elide_2d_string,   sh_elide_2d_string) \
+    X(bnd_elide_desig_mix,   sh_elide_desig_mix) \
+    X(bnd_union_elide,       sh_union_elide)
 
 /* ---- 正例 ---- */
 static int sh_positional(void){ struct P p = { 1, 2, 3, 4 }; return p.a + p.b[0] * 2 + p.b[1] * 3 + p.b[2] * 4; }
@@ -71,7 +89,29 @@ static int sh_2d_array(void){
     return r;
 }
 
+/* ---- 正例：花括号省略，项落到「下一个子对象」（DEF-INIT-STR-01；char 系数组的字符串初始化在 string_init.c）----
+   位置决策在 init_slot_place：标量落第 pos 个叶子；子列表落从 pos 开始的最大子对象；字符串落从 pos 起第一个 char 数组；
+   聚合体值落从 pos 起第一个同定义的聚合体；char 数组的列表首项是字符串 → 整个数组由它填。 */
+static int sh_elide_string(void){ struct E1 a[2] = { 1, "ab", { 2, "c" } };
+    volatile struct E1 *q = a; return q[0].x + (q[0].n[0] - 96) * 2 + (q[0].n[1] - 96) * 3 + q[1].x * 4 + (q[1].n[0] - 96) * 5; }
+static int sh_elide_struct_arr(void){ struct E2 s[2] = { "ab", "cd" };
+    volatile struct E2 *q = s; return (q[0].n[0] - 96) + (q[0].n[1] - 96) * 2 + (q[1].n[0] - 96) * 4 + (q[1].n[1] - 96) * 8; }
+static int sh_elide_sublist(void){ struct E3 b[2] = { 1, { 7, 8 }, 2, { 9, 10 } };
+    volatile struct E3 *q = b; return q[0].x + q[0].m[0] * 2 + q[0].m[1] * 3 + q[1].x * 4 + q[1].m[0] * 5 + q[1].m[1] * 6; }
+static int sh_braced_string(void){ struct E1 a[2] = { 1, { "ab" } };        /* 成员位置的 { "ab" }：花括号可省 */
+    volatile struct E1 *q = a; return q[0].x + (q[0].n[0] - 96) * 2 + (q[0].n[1] - 96) * 3 + q[1].x * 4; }
+static int sh_elide_struct_val(void){ struct E5 src = { 3, 4 }; struct E6 s = { 1, src };
+    volatile struct E6 *q = &s; return q->x + q->w.v.p * 2 + q->w.v.y * 3 + q->w.z * 4; }
+
 /* ---- 边界 ---- */
+static int sh_elide_midway(void){ int c[2][3] = { 1, 2, { 3 }, { 5, 6 } };   /* 子对象填到一半又来子列表：叶子的花括号标量初始化式 */
+    volatile int (*q)[3] = c; return q[0][0] + q[0][1] * 2 + q[0][2] * 3 + q[1][0] * 4 + q[1][1] * 5 + q[1][2] * 6; }
+static int sh_elide_2d_string(void){ struct E7 x = { "ab", "cd" };
+    volatile struct E7 *q = &x; return (q->n[0][0] - 96) + (q->n[0][1] - 96) * 2 + (q->n[1][0] - 96) * 3 + (q->n[1][1] - 96) * 4; }
+static int sh_elide_desig_mix(void){ struct E1 a[2] = { 1, "ab", 2, [1].n[2] = 9 };   /* 设计器与位置项混用：光标与展开器同一判法 */
+    volatile struct E1 *q = a; return q[0].x + (q[0].n[0] - 96) * 2 + (q[0].n[1] - 96) * 3 + q[1].x * 4 + q[1].n[2] * 5; }
+static int sh_union_elide(void){ union E8 u = { "ab", 5 };
+    volatile union E8 *q = &u; return (q->w.n[0] - 96) + (q->w.n[1] - 96) * 2 + q->w.y * 3; }
 static int sh_array_excess(void){ int a[2] = { 1, 2, 3 }; return a[0] * 10 + a[1]; }            /* 多余项不写 */
 static int sh_last_designator(void){ int a[3] = { [2] = 9 }; return a[2] * 10 + a[0]; }
 static int sh_back_then_forward(void){ int a[4] = { [2] = 3, [0] = 1, 2 }; return a[0] * 100 + a[1] * 10 + a[2]; }

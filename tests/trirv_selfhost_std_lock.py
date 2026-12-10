@@ -1138,6 +1138,37 @@ def m5_reserve_violations(cc_code, ty_code, doc_text="", groups=None):
     return bad
 
 
+# ---- L12 位置决策只有一份代码（INVARIANTS.md I-10；六项缺陷批 2）----------------------------------
+# 「一个初始化项落到哪、光标前进多少」在初始化落位里只有 init_slot_place 一份定义，调用方名单是封闭的：
+# cursor_step（解析器与脱糖的光标）、init_desugar_union 两处（成员占掉的叶子数）、展开器的 init_slot_item。
+# 解析 / 脱糖与展开器各写一套光标规则，是 DEF-INIT-STR-01 的根因（同一条错规则在两处各错一遍）。
+PLACE_CALLERS = {"cursor_step": 1, "init_desugar_union": 2, "init_slot_item": 1}
+
+
+def place_caller_violations(cc_code):
+    """返回违规说明列表（空 = 通过）：① init_slot_place 的调用点（定义与前置声明之外）按调用方计数，
+    与 PLACE_CALLERS 不同；② 批 2 之前的两处判法 item_is_leaf 又回来了。"""
+    stripped = strip_c(cc_code)
+    spans = _fn_spans(stripped)
+    owners = []
+    for m in re.finditer(r"\binit_slot_place\s*\(", stripped):
+        owner = next((nm for nm, a, b in spans if a <= m.start() <= b), None)
+        if owner == "init_slot_place":
+            continue                                  # 定义本身（它不递归）
+        if owner is None and re.search(r"static\s+int\s*$", stripped[max(0, m.start() - 40):m.start()]):
+            continue                                  # 顶层前置声明
+        owners.append(owner or "<文件作用域>")
+    got = {}
+    for o in owners:
+        got[o] = got.get(o, 0) + 1
+    bad = []
+    if got != PLACE_CALLERS:
+        bad.append("init_slot_place 的调用方实测 %r ≠ 名单 %r" % (got, PLACE_CALLERS))
+    if re.search(r"\bitem_is_leaf\b", stripped):
+        bad.append("item_is_leaf 又出现了（位置决策的旧判法，已并入 init_slot_place）")
+    return bad
+
+
 def ledger_violations(led, src_sha16, counts, capacity, redline):
     """核对账本，返回原因列表（空 = 通过）。capacity 是堆容量（tryte），redline 是红线百分比。"""
     ent = led.get("entries") if isinstance(led, dict) else None
@@ -2127,6 +2158,19 @@ int main(int argc, char **argv){
           and any("没有定义 type_vslot_count" in x for x in r11b)
           and any("l11_ty_probe" in x for x in r11d),
           "样本 a=%d 处 b=%s d=%s" % (sum(1 for x in r11a if "cc/trirv_cc.c" in x), r11b[:2], r11d[:2]))
+
+    # ---- L12 位置决策只有一份代码（INVARIANTS.md I-10；六项缺陷批 2）----
+    l12 = place_caller_violations(cc_code)
+    check("L12 位置决策只有一份：init_slot_place 的调用点恰为 cursor_step 1 + init_desugar_union 2 + init_slot_item 1，"
+          "item_is_leaf 不存在", not l12, "; ".join(l12[:6]))
+    r12a = place_caller_violations(cc_code + "\nstatic int l12_probe(void){ return init_slot_place(0,0,0,0,0,0,0); }\n")
+    r12b = place_caller_violations(cc_code.replace("static void cursor_step(", "static void cursor_step_x("))
+    r12c = place_caller_violations(cc_code + "\nstatic int item_is_leaf(void){ return 0; }\n")
+    check("L12 能红自证：名单外的调用点被数出、调用方改名被报出、旧判法 item_is_leaf 回来被报出",
+          len(r12a) == 1 and "l12_probe" in r12a[0]
+          and len(r12b) == 1 and "cursor_step_x" in r12b[0]
+          and len(r12c) == 1 and "item_is_leaf" in r12c[0],
+          "样本 a=%s b=%s c=%s" % (r12a[:1], r12b[:1], r12c[:1]))
 
     print("实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1

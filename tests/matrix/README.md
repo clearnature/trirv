@@ -21,13 +21,23 @@
 
 | 模块 | 文件 | 正例 / 边界 | 错误形态 | 能力上限 | 穷举版套件 | 不变量 |
 |---|---|---|---|---|---|---|
-| 聚合体初始化（初始化落位引擎） | [`aggregate_init.c`](aggregate_init.c) | 16 / 6 | 5 | ——（见 `boundary.c`） | `trirv_cc_init_designator.py` 529、`trirv_cc_init_matrix.py` 464、`trirv_cc_zero_contract.py` 19 | `INVARIANTS.md` I-1…I-8、H-7 |
+| 聚合体初始化（初始化落位引擎） | [`aggregate_init.c`](aggregate_init.c) | 21 / 10 | 5 | ——（见 `boundary.c`） | `trirv_cc_init_designator.py` 529、`trirv_cc_init_matrix.py` 632、`trirv_cc_zero_contract.py` 19 | `INVARIANTS.md` I-1…I-10、H-7 |
+| 字符串初始化（char 系数组 × 字符串字面量） | [`string_init.c`](string_init.c) | 6 / 3 | —— | —— | `trirv_cc_init_matrix.py` 的 S02 组 36 项 | `INVARIANTS.md` I-11 |
 | 声明符文法 | [`declarator.c`](declarator.c) | 12 / 3 | —— | ——（形参个数见 `boundary.c`） | `trirv_cc_declarator.py`、`trirv_cc_c_constructs.py`、`trirv_cc_param_count.py` | G-1、H-2 |
 | 类型限定词 | [`type_qualifier.c`](type_qualifier.c) | 8 / 3 | —— | —— | `trirv_cc_volatile_agg.py` 28、`trirv_cc_type_matrix.py` 57 | G-1、H-2 |
 | 能力边界（跨模块的上限） | [`boundary.c`](boundary.c) | 0 / 5 | —— | 4（设计器链 33 步、设计器路径深度 42、展开槽数 72000、宏形参 17） | `trirv_cc_init_matrix.py` 的边界 / 能力上限组、`trirv_cc_param_count.py` | G-1、I-7、H-2 |
 
-运行器：[`tests/trirv_cc_matrix.py`](../trirv_cc_matrix.py)（已登记进全量清单，71 项；`TRV_CC_BIN=<二进制>` 可指定别的编译器）。
+运行器：[`tests/trirv_cc_matrix.py`](../trirv_cc_matrix.py)（已登记进全量清单，89 项；`TRV_CC_BIN=<二进制>` 可指定别的编译器）。
 在旧编译器（`6e9a685`）上 62 PASS / 9 FAIL，新编译器（`6df1b58`）71 / 0。
+2026-12-10 六项缺陷批 2：加 18 个形状（`aggregate_init` 9 个、新建的 `string_init` 9 个）→ 89 项；在批 2 之前的编译器（`6a23ac7`）上 71 PASS / 18 FAIL，新编译器 89 / 0。
+
+## 静态数据缺陷的红是模块级的
+
+每个形状程序都是整份模块文件加一行 `#define MATRIX_ONLY` 编出来的，别的形状函数里的 static 数据照样编进去。
+所以一个形状的 static 数据编不过（链接期重定位越界之类），**这个模块的形状程序全部编不过**——
+`string_init` 模块在修 DEF-INIT-STR-02 之前的编译器上 9 个形状全是「编译被拒」，就是这个原因，不是 9 个形状各坏各的。
+按提交二分看到「某个模块整片编译被拒」时，先找模块里哪一个 static 数据坏了。
+运行期路径（局部自动对象）的缺陷不受这个影响，红是逐形状的错值（`aggregate_init` 的 9 个）。
 
 ## 上限的口径
 

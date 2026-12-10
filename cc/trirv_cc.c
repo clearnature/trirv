@@ -3864,6 +3864,7 @@ static Type*slot_adt(StructDef*sd,int mi);   /* 前置：槽三件与叶子容�
 static int slot_next(StructDef*sd,int mi);
 static int agg_cap(Type*adt);
 static int init_item_whole(Node*it,Type*subadt);
+static int init_slot_place(Type*sat,int soff,int pos,Node*it,Type**tgt,int*toff,int*whole);
 static int view_nslot(Type*adt){                 /* 槽数；标量 0；不完整数组 -1 */
     StructDef*sd; Type*et; int es,c;
     if(!adt) return 0;
@@ -3907,13 +3908,13 @@ static int slot_cap(Type*adt,int k){             /* 槽的叶子数；取不到�
     Type*st=view_slot(adt,k); int c=st?agg_cap(st):1;
     return c>0?c:1;
 }
-static int item_is_leaf(Node*it,Type*adt,int k){ /* 叶子项；否则整体作用于槽（与展开器 init_list_expand 同一判法） */
-    return it->k!=N_INITLIST&&slot_cap(adt,k)>1&&!init_item_whole(it,view_slot(adt,k));
-}
-/* 光标推进：叶子项 p+1（槽满进下一槽）；整体项直接进下一槽 */
+/* 光标推进（与展开器 init_slot_item 共用位置决策 init_slot_place）：叶子项 p+1（槽满进下一槽）；整体项
+ * （子列表 / 字符串 / 聚合体值）按它实际占掉的子对象推进——子列表占从 p 起的最大子对象，字符串占从 p 起
+ * 第一个 char 数组——占满即进下一槽。DEF-INIT-STR-01（2026-12-10）：此前整体项在 p>0 时一律「关掉当前槽」，
+ * 与展开器是同一个错（`struct P a[2] = { 1, "ab", 2, [1].n[2] = 9 }` 的 2 被归进 a[0]、展开时丢弃）。 */
 static void cursor_step(Type*adt,int*k,int*p,Node*it){
-    if(item_is_leaf(it,adt,*k)){ if(++*p>=slot_cap(adt,*k)){ (*k)++; *p=0; } }
-    else { (*k)++; *p=0; }
+    int np=init_slot_place(view_slot(adt,*k),0,*p,it,NULL,NULL,NULL);
+    if(np>=slot_cap(adt,*k)){ (*k)++; *p=0; } else *p=np;
 }
 /* 把带设计器的列表展开成位置列表（原地替换 items）。ADR-52 §4.3：位置表按槽索引、光标按叶子推进；
  * skip = union 之下的空位不写。 */
@@ -3998,7 +3999,7 @@ static void init_desugar_h(Type*adt,Node*n,int skip){
                 free(tn); free(vals); free(slot); free(ovr); return;
             }
             val=item; k=ck;
-            if(cp>0&&!item_is_leaf(val,adt,k)){ ck++; cp=0; k=ck; }   /* 整体项落在槽中间：先关掉当前槽（同展开器） */
+            /* 整体项落在槽中间：留在本槽，展开器按 init_slot_place 落到从 cp 开始的子对象（不再先关掉当前槽） */
         }
         vals[i]=val; slot[i]=k;
         if(k>maxk) maxk=k;
@@ -4082,21 +4083,21 @@ static void init_desugar_union(Type*adt,StructDef*sd,Node*n,int selfi){
             }
             J->numw=(tri_wide)mi+1; cur=mi; out[nout++]=J;
             cap=agg_cap(mt); if(cap<1) cap=1;
-            filled=(val->k==N_INITLIST||init_item_whole(val,mt))?cap:1;
+            filled=init_slot_place(mt,0,0,val,NULL,NULL,NULL);   /* 按初始化式实际占掉的叶子算（与展开器同一判法） */
             d->used=1;
         } else {
-            int whole;
+            int whole, np;
             if(!J){                          /* 还没有设计器：位置项进首成员 */
                 cur=0; J=nnew(N_INITLIST); J->numw=1; jcap=0; out[nout++]=J;
             }
             mt=slot_adt(sd,cur); val=item;
-            whole=(val->k==N_INITLIST||init_item_whole(val,mt));
+            np=init_slot_place(mt,0,filled,val,NULL,NULL,&whole);
             if(filled>=cap||(whole&&filled>0)) continue;     /* 多余项 */
             g=grow(J->lx->items,&jcap,J->lx->nitems,sizeof(Node*));
             if(!g) init_oom("union 成员列表");
             J->lx->items=(Node**)g;
             J->lx->items[J->lx->nitems]=val; J->lx->nitems++;
-            if(whole) filled=cap; else filled++;
+            filled=np;
         }
     }
     for(int i=0;i<nout;i++) init_desugar_h(slot_adt(sd,(int)out[i]->numw-1),out[i],1);
@@ -6251,6 +6252,108 @@ static int init_item_whole(Node*it,Type*subadt){
         return k==TY_STRUCT||k==TY_UNION||k==TY_ARRAY; }
 }
 
+static int init_list_expand(Type*adt,int off,Node*list);   /* 前置：下面的游标助手与它互相递归 */
+/* agg_cap 的「至少 1」版：游标推进时把尺寸不可知 / 0 字段的聚合体当一个叶子算。 */
+static int agg_cap1(Type*adt){
+    int c=agg_cap(adt); return c<1?1:c;
+}
+/* 聚合体 adt（基址 off）里含第 pos 个标量叶子的直接子对象（数组的元素 / 结构体的槽）：
+ * *coff = 子对象基址偏移，*cat = 子对象类型，*cstart = 子对象首叶子在 adt 内的序号。
+ * 没有子对象（标量）时 *cat = NULL。 */
+static void agg_child(Type*adt,int off,int pos,int*coff,Type**cat,int*cstart){
+    *cat=NULL;
+    if(adt&&type_kind(adt)==TY_ARRAY){
+        Type*et_t=type_base(adt);
+        int es=(int)type_size(et_t); int ec=agg_cap1(et_t);
+        if(es<=0) return;
+        int i=pos/ec;
+        *coff=off+i*es; *cat=et_t; *cstart=i*ec; return;
+    }
+    {   StructDef*sd=struct_of(adt);
+        if(sd){
+            if(sd->is_union){ *coff=off+slot_off(sd,0); *cat=slot_adt(sd,0); *cstart=0; return; }
+            int b=0;
+            for(int mi=0;mi<sd->nm;mi=slot_next(sd,mi)){
+                Type*sat=slot_adt(sd,mi);
+                int c=agg_cap1(sat);
+                if(pos<b+c){ *coff=off+slot_off(sd,mi); *cat=sat; *cstart=b; return; }
+                b+=c;
+            } } }
+}
+/* 字符串字面量能否整体初始化类型为 adt 的对象：C11 6.7.9p14 的「字符类型数组」——元素本身是 char 系。
+ * init_item_whole 的串分支按最内层元素判（`char n[2][3]` 也算），那是「串占满一个槽」的判法；
+ * 往里找落点时按一维判：`struct { char n[2][3]; } x = { "ab", "cd" };` 两个串分别落 n[0]、n[1]。 */
+static int init_str_fits(Type*adt){
+    return adt&&type_kind(adt)==TY_ARRAY&&is_char_t(type_base(adt));
+}
+/* 聚合体值能否整体落到类型为 cur 的子对象：字符串、数组类型的表达式照 init_item_whole 的判定；
+ * 结构体 / 联合体值要求是同一个聚合体定义，否则继续往里找
+ * （`struct { int x; struct { P p; int y; } w; } s = { 1, p0 };` 落到 w.p，不落到 w）。 */
+static int init_whole_ok(Node*it,Type*cur){
+    Type*et=expr_type_adt(it);
+    TypeStruct*es=type_struct_info(et), *cs=type_struct_info(cur);
+    if(!es) return 1;
+    return cs==es;
+}
+/* 位置决策（不发射；解析期设计器路径的光标推进 cursor_step 与它共用同一份）。
+ * 槽（sat，基址 soff）已填 pos 个叶子时，初始化项 it 落到哪里；返回推进后的 pos（≥ agg_cap1(sat) 即本槽填满）。
+ * C11 6.7.9p17–20 的「下一个子对象」：
+ *   · 标量 → 第 pos 个叶子（叶子项）；
+ *   · 子列表 → 从 pos 开始的最大子对象（pos==0 是本槽；否则是恰好从 pos 开始的直接子对象；没有这样的
+ *     子对象 = 子对象已填到一半，子列表只是这个叶子的花括号标量初始化式，6.7.9p11）；
+ *   · 字符串 → 从 pos 起、顺着「恰好从 pos 开始」的子对象往里找，第一个 char 数组；
+ *   · 聚合体值 → 同上，第一个与它同定义的聚合体；
+ *   · 往里找不到落点的字符串 / 聚合体值 = 叶子项（`char *p` 成员 ← 字符串）。
+ * *tgt / *toff = 目标子对象的类型与偏移，*whole = 1 整体项、0 叶子项（三个指针都可为 NULL）。
+ * DEF-INIT-STR-01（2026-12-10）：此前整体项在 pos>0 时一律跳过本槽去填下一个（`struct P a[2] = { 1, "ab",
+ * { 2, "c" } }` 把 "ab" 当标量存进 n[0]、把 {2,"c"} 丢给不存在的 a[2]），在 pos==0 时又只认「本槽」不往里找
+ * （`struct { char n[3]; } s[2] = { "ab", "cd" }` 把串地址存进 n[0]）。 */
+static int init_slot_place(Type*sat,int soff,int pos,Node*it,Type**tgt,int*toff,int*whole){
+    Type*cur=sat; int coff=soff, cstart=0, rpos=pos;
+    /* 三个出参各自独立判空：调用方有只传 whole 的（union 脱糖），出参的清零不能挂在别的指针上 */
+    if(tgt){ *tgt=sat; *toff=soff; }
+    if(whole) *whole=0;
+    if(it->k==N_INITLIST){
+        if(pos>0){
+            Type*nt=NULL; int noff=0, ns=0;
+            agg_child(sat,soff,pos,&noff,&nt,&ns);
+            if(!nt||ns!=pos) return pos+1;
+            if(tgt){ *tgt=nt; *toff=noff; }
+            if(whole) *whole=1;
+            return ns+agg_cap1(nt);
+        }
+        if(whole) *whole=1;
+        return agg_cap1(sat);
+    }
+    for(;;){
+        if(it->k==N_STR?init_str_fits(cur):(init_item_whole(it,cur)&&init_whole_ok(it,cur))){
+            if(tgt){ *tgt=cur; *toff=coff; }
+            if(whole) *whole=1;
+            return cstart+agg_cap1(cur);
+        }
+        {   Type*nt=NULL; int noff=0, ns=0;
+            agg_child(cur,coff,rpos,&noff,&nt,&ns);
+            if(!nt||ns!=rpos) break;
+            cur=nt; coff=noff; cstart+=ns; rpos=0; }
+    }
+    return pos+1;
+}
+/* 发射：按 init_slot_place 的落点追加 ISTEPS，返回推进后的 pos。 */
+static int init_slot_item(Type*sat,int soff,int pos,Node*it){
+    Type*tgt=sat; int toff=soff, whole=0;
+    int np=init_slot_place(sat,soff,pos,it,&tgt,&toff,&whole);
+    if(whole){
+        if(it->k==N_INITLIST) init_list_expand(tgt,toff,it);
+        else istep_add(tgt,toff,it);
+    } else {
+        int lo=0; Type*ladt=NULL;
+        agg_leaf(sat,soff,pos,&lo,&ladt);
+        if(it->k==N_INITLIST) init_list_expand(ladt,lo,it);   /* 叶子的花括号标量初始化式 */
+        else istep_add(ladt,lo,it);
+    }
+    return np;
+}
+
 /* 展开 {…} → 追加到 ISTEPS；返回本次追加的起始下标。
  * M3-3b B2：只按 Type*（原类型串形参退役）；聚合体经 struct_of 反查布局表，槽的类型取 slot_adt。 */
 static int init_list_expand(Type*adt,int off,Node*list){
@@ -6271,43 +6374,28 @@ static int init_list_expand(Type*adt,int off,Node*list){
             }
             if(mi>=sd->nm) break;
             Type*sat=slot_adt(sd,mi); int soff=off+slot_off(sd,mi);
-            int cap=agg_cap(sat);
-            if(it->k!=N_INITLIST&&cap>1&&!init_item_whole(it,sat)){
-                int lo=0; Type*ladt=NULL;
-                agg_leaf(sat, soff, pos, &lo, &ladt);
-                istep_add(ladt, lo, it);
-                if(++pos>=cap){ mi=slot_next(sd,mi); pos=0; }
-            } else {
-                if(pos>0){ mi=slot_next(sd,mi); pos=0; if(mi>=sd->nm) break;
-                           sat=slot_adt(sd,mi); soff=off+slot_off(sd,mi); }
-                if(it->k==N_INITLIST) init_list_expand(sat, soff, it);
-                else istep_add(sat, soff, it);
-                mi=slot_next(sd,mi);
-            }
+            pos=init_slot_item(sat,soff,pos,it);
+            if(pos>=agg_cap1(sat)){ mi=slot_next(sd,mi); pos=0; }
         }
     } else if(adt&&type_kind(adt)==TY_ARRAY){   /* 数组：子列表/字符串/聚合体值归位，标量扁平续填 */
         Type*et_t=type_base(adt);
         int es=(int)type_size(et_t);
-        int count=es>0?(int)(type_size(adt)/es):0; int ec=agg_cap(et_t);
-        if(count<=0||es<=0){                    /* 尺寸不可知：按最内层元素顺序铺 */
+        int count=es>0?(int)(type_size(adt)/es):0;
+        Node**items=list->lx->items; int ni=list->lx->nitems;
+        if(is_char_t(et_t)&&ni>0&&items[0]->k==N_STR){
+            /* C11 6.7.9p14：char 数组由字符串字面量初始化时花括号可省——`{ "ab" }` 整体落本数组，其后的项
+               是多余项。声明最外层的这种写法由 unwrap_char_str 拆开；成员 / 元素位置的 `{ "ab" }`
+               （`struct P a[2] = { 1, { "ab" } }`）此前走到下面的元素循环，被当成「首元素 = 串地址」。 */
+            istep_add(adt,off,items[0]);
+        } else if(count<=0||es<=0){                    /* 尺寸不可知：按最内层元素顺序铺 */
             Type*el_t=et_t;
             while(el_t&&type_kind(el_t)==TY_ARRAY) el_t=type_base(el_t);
             for(int i=0;i<list->lx->nitems;i++) istep_add(el_t, off+i*(int)type_size(el_t), list->lx->items[i]);
         } else {
             int idx=0, pos=0;
             for(int i=0;i<list->lx->nitems&&idx<count;i++){
-                Node*it=list->lx->items[i];
-                if(it->k!=N_INITLIST&&ec>1&&!init_item_whole(it,et_t)){
-                    int lo=0; Type*ladt=NULL;
-                    agg_leaf(et_t, off+idx*es, pos, &lo, &ladt);
-                    istep_add(ladt, lo, it);
-                    if(++pos>=ec){ idx++; pos=0; }
-                } else {
-                    if(pos>0){ idx++; pos=0; if(idx>=count) break; }
-                    if(it->k==N_INITLIST) init_list_expand(et_t, off+idx*es, it);
-                    else istep_add(et_t, off+idx*es, it);
-                    idx++;
-                }
+                pos=init_slot_item(et_t,off+idx*es,pos,list->lx->items[i]);
+                if(pos>=agg_cap1(et_t)){ idx++; pos=0; }
             }
         }
     } else {                                    /* 标量：花括号包着单个标量（`{7}`、`{{7}}`） */
@@ -6328,7 +6416,9 @@ static int is_char_array_t(Type*t){
     Type*b=t;
     if(!t||type_kind(t)!=TY_ARRAY) return 0;
     while(b&&type_kind(b)==TY_ARRAY) b=type_base(b);
-    return b&&type_kind(b)==TY_CHAR;
+    return b&&is_char_t(b);   /* DEF-INIT-STR-02（2026-12-10）：char 系三种都认。此前只认 plain char，
+                                 signed / unsigned char 数组的 "pq" 落到下面按串地址记重定位（link error: 重定位越界；
+                                 结构体成员位置则截成 3 个 tryte 的错值）；运行期路径（gen_init_at）一直是按 is_char_t 判的 */
 }
 static void init_encode(Type*adt,Node*init,unsigned char*d,int size,
                         int *strinit){   /* C2-e1/B2：只按 Type*（声明处按构造） */
@@ -6349,7 +6439,7 @@ static void init_encode(Type*adt,Node*init,unsigned char*d,int size,
         return;
     }
     if(init->k==N_STR){
-        if(is_char_array_t(adt)){   /* M3-3b B2：语义判定；与旧判据（打印串以 "char[" 开头）同判——打印不带限定词，schar/uchar 打印作 "schar["/"uchar[" */
+        if(is_char_array_t(adt)){   /* M3-3b B2：语义判定。DEF-INIT-STR-02：判据由只认 plain char 扩到 char 系（见 is_char_array_t） */
             for(int i=0;i<init->slen&&i<size;i++) d[i]=(unsigned char)init->s[i];
         } else {
             enc_word(init->straddr,d,size<9?size:9);
