@@ -279,6 +279,7 @@ SUITES = [
     ("trirv_cc_init_designator.py", "trirv_cc 初始化落位契约 529 项（ADR-52：匿名成员、指定初始化器、union 规则 U1–U6 / U5′ / S1；169 个规则形态 × 局部 / 全局 / 复合字面量 + 数组形态 11 个 × 局部 / 全局；DEF-INIT-ANON-01/02、DEF-INIT-DESIG-01 回归）", False, None),
     ("trirv_cc_trvo_param.py", "TRVO 形参导入上限解除 + 字符串叶子诊断 26 项（DEF-TRVO-PARAM-01 / DEF-DIAG-STRLEAF-01 回归；32/33/40/100 形参导出+链接+运行、坏记录硬报错、A/B/C 三类诊断）", False, None),
     ("trirv_cc_tpack.py", "ITAB 补收 T-PACK 族 16 项（TPACK/TUNPACK 往返、TNEG/TSEXT 符号语义、按 ISA 表解码核对、双 VM 一致；未知助记符硬失败 + TRV_ASM_UNKNOWN 放行）", False, None),
+    ("trirv_cc_itab_lock.py", "ISA 面覆盖锁 + 寄存器面失败即报 21 项（LOCK-ITAB-01：VM 109 三元组 ⊆ ITAB ∪ 豁免 ∪ 特判、豁免 35 条逐条依据且不得陈旧、ITAB 死条目 0、SEQ/SNE 已删；FIX-REGNAME-01：REGTAB 覆盖 x0..x31、x1 编成 rd=1、非法名 rc=3 聚合点名；--red 三种注入红自证）", False, None),
     ("trirv_cc_init_matrix.py", "trirv_cc 初始化形态矩阵 632 项（形态矩阵常态化：五个匿名成员 / union 形态 440 = 宿主对拍 370 + 目标编码别名 60 + 双方都拒 10；边界 16；花括号省略 168 = 56 个形态 × 全局 / 局部 / static，C11 6.7.9「下一个子对象」，DEF-INIT-STR-01/02 回归；错误形态 5；能力上限 3）", False, None),
     ("trirv_cc_zero_contract.py", "trirv_cc 清零契约 19 项（ADR-52 第二节；不变量 I-1 的机检：局部脏栈 14 项含对照 1、全局 / 静态 5 项）", False, None),
     ("trirv_cc_matrix.py", "trirv_cc 模块形态矩阵 89 项（按模块：aggregate_init 31 / string_init 9 / declarator 15 / type_qualifier 11 / boundary 5 = 71 个形状 + 错误形态 5、能力上限 4 各核标签与拒绝；期望值 = clang 现跑）", False, None),

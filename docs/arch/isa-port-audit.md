@@ -23,7 +23,12 @@ ITAB 里 VM 解不出的算「死条目」。按四元组比对，不看名字�
 - **缺口 35 三元组 / 25 助记符**，只落四族：`AUIPC`、PRIV（`MRET`/`WFI`）、A 扩展 9、F 扩展 23。
 - 本批已修 4 名：`TNEG`/`TSEXT`/`TPACK`/`TUNPACK`（含单操作数 R 型编码分支）。
 - `find_inst` 静默 NOP 已改硬失败（`rc=3` 不留产物；`TRV_ASM_UNKNOWN=ignore` 显式放行）。
-- 同类缺口一项：`REGTAB` 缺 `x1..x4`，`find_reg<0` 只走 `putf` 越界告警，**继续编出脏字**。
+- 同类缺口一项：`REGTAB` 缺 `x1..x4`，写 `x1` 会走到 `putf` 的越界分支。
+  **口径更正（2026-12-10 实测）**：`putf` 那里是 `exit(1)`（`cc/trirv_cc.c:159`），
+  所以不是上一轮报告写的「打印后继续编出脏字」——**不产出脏字，也不留产物**。
+  真实缺陷是三条：① 合法名 `x1..x4` 被当非法，编译直接失败；② 失败形态不可读
+  （报文是 `putf overflow x=-1 w=4 lo=3`，看不出是哪个寄存器名错了）；③ 只报第一条、
+  `rc=1` 与未知助记符的 `rc=3` 不同族、不聚合。
 - 编码位宽一致；内建与伪指令无缺口。
 
 ### 1.1 逐族三元组数（与助记符数分开记，二者不是一回事）
@@ -99,7 +104,7 @@ libc 侧的 `double` 在本 ABI 是 **TF45 raw 载体**（9 tryte 整数字，`l
 
 | 项 | 事实 | 处置 |
 |---|---|---|
-| `REGTAB` 缺 `x1..x4` | 61 条只有别名 `ra/sp/gp/tp`；写 `x1` → `putf overflow x=-1 w=4 lo=3` 打印后继续编，产物脏字 | `FIX-REGNAME-01` 补 4 名 + `find_reg<0` 改硬失败 |
+| `REGTAB` 缺 `x1..x4` | 61 条只有别名 `ra/sp/gp/tp`；写 `x1` → `find_reg` 返回 -1 → `putf` 越界 `exit(1)`（**不是「继续编」**，见 §1 口径更正） | `FIX-REGNAME-01` 补 4 名 + `reg_ck` 集中校验（`rc=3`、聚合、点名） |
 | `SEQ`/`SNE` 死条目 | `ITAB:299` `{"SEQ",O_TLOGIC,3,0,0}` / `{"SNE",...,3,1,0}`；VM opcode 11 只有 funct 0/1/2，**无 funct=3** | **删 ITAB 条目，不动 VM**（VM 解码表是权威）；需要时用 `SUB+SLTIU` 组合 |
 | 编码位宽 | `op` t0-2、`rd` t3-6、`funct` t7-8、`rs1` t9-12、`rs2` t13-16、`funct2` t17-19；TC 走 fmt=5 独立 15-trit 路径 | 一致，无动作 |
 
@@ -107,7 +112,7 @@ libc 侧的 `double` 在本 ABI 是 **TF45 raw 载体**（9 tryte 整数字，`l
 
 | 批 | 内容 | 顺序 |
 |---|---|---|
-| `LOCK-ITAB-01` + `FIX-REGNAME-01` **合并** | 锁 `VM 三元组 ⊆ ITAB ∪ 特判 ∪ 豁免`（正向）+ 检测 `ITAB ⊄ VM` 死条目（反向）+ 本页豁免表入锁 + 删 `SEQ`/`SNE` + 补 `x1..x4` + `find_reg<0` 硬失败 | 1（合并提交） |
+| `LOCK-ITAB-01` + `FIX-REGNAME-01` **合并** | 锁 `VM 三元组 ⊆ ITAB ∪ 特判 ∪ 豁免`（正向）+ 检测 `ITAB ⊄ VM` 死条目（反向）+ 本页豁免表入锁 + 删 `SEQ`/`SNE` + 补 `x1..x4` + 非法寄存器名 `rc=3` | 1（合并提交）——**已完成**（`tests/trirv_cc_itab_lock.py` 21 项 / `--red` 24 项） |
 | `FIX-ISA-PORT-02` | 25 名里的非豁免项：先 `AUIPC` 1 + A 扩展 9，F 扩展 13 名一次补齐（两档编码同时要） | 2 |
 | 回 M3-3c `A12` 层 1 | HIR 校验器层 1 | 3 |
 

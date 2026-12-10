@@ -146,6 +146,11 @@ typedef struct AsmState {
      * 硬失败；TRV_ASM_UNKNOWN=ignore 可显式放行（给明知含外来助记符的语料用）。 */
     int NBADOP;
     char BADOP[4][40];
+    /* 非法寄存器名（2026-12-10 FIX-REGNAME-01）：与未知助记符同族——非法输入不得产出脏字。
+     * 此前靠 putf 的 overflow 兜底：exit(1)、只报第一条、消息是内部细节（x=-1 w=4 lo=3），
+     * 调用方看不出「哪个寄存器名写错了」。现在提前拦、记账、编码轮末 rc=3 汇总。 */
+    int NBADREG;
+    char BADREG[4][48];
 } AsmState;
 static AsmState ASM;          /* 零初始化；非零默认值见 cx_init() */
 
@@ -296,7 +301,10 @@ static const InstDef ITAB[] = {
     {"BEQ",O_BRANCH,0,0,2},{"BNE",O_BRANCH,1,0,2},{"BLT",O_BRANCH,2,0,2},
     {"BGE",O_BRANCH,3,0,2},{"BLTU",O_BRANCH,4,0,2},{"BGEU",O_BRANCH,5,0,2},
     {"JAL",O_JAL,0,0,3},{"JALR",O_JALR,0,0,1},{"LUI",O_LUI,0,0,3},
-    {"SEQ",O_TLOGIC,3,0,0},{"SNE",O_TLOGIC,3,1,0},  /* 占位, 用 SUB+SLTIU 代替 */
+    /* SEQ/SNE 已删（2026-12-10 LOCK-ITAB-01）：编码 {11,funct=3,f2=0/1} 在 VM 解码表
+       （vm/trirv_vm.c opcode 11 只有 funct 0/1/2）里**不存在**，属「编得出、跑不出」的死条目。
+       VM 解码表是权威，ITAB 对齐它，不是反过来；需要 seq/sne 时用 SUB+SLTIU 组合，
+       不新增 VM 指令。删掉后手写 SEQ 会被 find_inst 硬失败接管（rc=3、不留产物）。 */
     {"TMIN",O_TLOGIC,0,0,0},{"TMAX",O_TLOGIC,0,1,0},   /* R 型：逐 trit min/max，供位运算适配层 */
     {"TAND",O_TLOGIC,1,0,0},{"TOR",O_TLOGIC,1,1,0},
     /* TNOT {11,funct=0,funct2=2}：2026-11-22 本征方言启用。坑实录：TNOT 曾
@@ -329,6 +337,7 @@ static const InstDef* find_inst(const char*n){
 typedef struct { const char*n; int r; } RegDef;
 static const RegDef REGTAB[] = {
     {"zero",ZERO},{"x0",0},{"ra",RA},{"sp",SP},{"gp",GP},{"tp",TP},
+    {"x1",1},{"x2",2},{"x3",3},{"x4",4},   /* FIX-REGNAME-01：别名 ra/sp/gp/tp 的编号形式不能缺 */
     {"t0",T0},{"x5",5},{"t1",T1},{"x6",6},{"t2",T2},{"x7",7},
     {"s0",FP},{"fp",FP},{"x8",8},{"s1",S1},{"x9",9},
     {"a0",10},{"a1",11},{"a2",12},{"a3",13},{"a4",14},{"a5",15},{"a6",16},{"a7",17},
@@ -343,6 +352,18 @@ static const RegDef REGTAB[] = {
 static int find_reg(const char*n){
     for(const RegDef*p=REGTAB;p->n;p++) if(!strcmp(p->n,n)) return p->r;
     return -1;
+}
+/* 寄存器名集中校验（FIX-REGNAME-01）：编码路径一律走这里，不走裸 find_reg。
+ * 非法名在 ASM_FINAL 轮记账（只记前 4 条，防刷屏），返回 -1；调用方**必须在编码前**判 <0 并返回 0，
+ * 不许把 -1 递给 encR/encI —— 那会走到 putf 的 overflow（exit(1)，只报第一条、消息不可读）。
+ * 与 find_inst 未命中的区别：非法寄存器名**没有** ignore 开关（放行只会产出脏字，无兼容价值）。 */
+static int reg_ck(const char*n,const char*op){
+    int r=find_reg(n);
+    if(r<0 && ASM.ASM_FINAL){
+        if(ASM.NBADREG<4) snprintf(ASM.BADREG[ASM.NBADREG],sizeof(ASM.BADREG[0]),"%s（%s）",n,op);
+        ASM.NBADREG++;
+    }
+    return r;
 }
 static const char* regname(int r){
     static char buf[8];
@@ -11343,8 +11364,9 @@ static uint32_t asm_line(const char*line,int idx){
         if(k>=0){
             long csr=atol(ops[2]);
             if(csr>=4374){ fprintf(stderr,"CSR 地址 %ld 超出高区上限 4373（ADR-06）\n",csr); return 0; }
-            int rd=find_reg(ops[0]);
-            int srcv=(k>=3)?(int)atol(ops[1]):find_reg(ops[1]);
+            int rd=reg_ck(ops[0],op);
+            int srcv=(k>=3)?(int)atol(ops[1]):reg_ck(ops[1],op);
+            if(rd<0||srcv<0) return 0;
             if(csr>=2187) return encI(O_SYSTEM,(int)csr-2187,srcv,2+k,rd);   /* 高区 */
             return encI(O_ZICSR,(int)csr,srcv,k,rd);                         /* 低区 */
         }
@@ -11356,27 +11378,33 @@ static uint32_t asm_line(const char*line,int idx){
            与 tri-isa.h TRI_ENC_R(TNOT_OP, TNOT_FUNCT2=2, 0, a, TNOT_FUNCT=0, d)
            逐参对齐——funct 走 2-trit 槽（trits7-8）、funct2 走 3-trit 槽
            （trits17-19），勿按直觉换位（换位即编成 {11,2,0}=TSEXT，~ 全废）。 */
-        if(!strcmp(op,"TNOT")) return encR(O_TLOGIC,2,0,find_reg(ops[1]),0,find_reg(ops[0]));
+        if(!strcmp(op,"TNOT")){
+            int r1=reg_ck(ops[1],op), r0=reg_ck(ops[0],op);
+            if(r1<0||r0<0) return 0;
+            return encR(O_TLOGIC,2,0,r1,0,r0);
+        }
         /* 单操作数 R 型（rd, rs1）：rs2 恒 0。与 TNOT 同理，不可落入通用三操作数路径
            ——那里的 ops[2] 越界会取到空串，find_reg 返回 -1 后 putf(-1) 编出脏字。 */
         if(!strcmp(op,"TNEG")||!strcmp(op,"TSEXT")||!strcmp(op,"TPACK")||!strcmp(op,"TUNPACK")){
-            int rd=find_reg(ops[0]),rs1=(no>1)?find_reg(ops[1]):-1;
+            int rd=reg_ck(ops[0],op),rs1=(no>1)?reg_ck(ops[1],op):-1;
             if(no!=2||rd<0||rs1<0){
                 fprintf(stderr,"[asm] %s 需要两个寄存器操作数 rd, rs1（line: %s）\n",op,line); return 0; }
             return encR(d->op,d->f2,0,rs1,d->fu,rd);
         }
-        int rd=find_reg(ops[0]),rs1=find_reg(ops[1]),rs2=find_reg(ops[2]);
+        int rd=reg_ck(ops[0],op),rs1=reg_ck(ops[1],op),rs2=reg_ck(ops[2],op);
+        if(no!=3||rd<0||rs1<0||rs2<0) return 0;
         return encR(d->op,d->f2,rs2,rs1,d->fu,rd);
     }
     if(d->fmt==1){ /* I: op rd, rs1, imm  or  LW rd, imm(rs1) */
-        int rd=find_reg(ops[0]);
+        int rd=reg_ck(ops[0],op);
         /* 坑实录：装载助记符硬编码清单——LW4 漏名即 putf(-1) 崩（同 TNOT 缺
            ITAB 形；新指令要点两处名：ITAB + 本清单） */
         if(!strcmp(op,"LW")||!strcmp(op,"LH")||!strcmp(op,"LB")||!strcmp(op,"LBU")||!strcmp(op,"LHU")||!strcmp(op,"LW4")||!strcmp(op,"JALR")){
             /* imm(rs1) */
-            char*par=strchr(ops[1],'('); long imm=0; int rs1=0;
+            char*par=strchr(ops[1],'('); long imm=0; int rs1=0; int rpar=0;
             if(par){ *par=0; imm=atol(ops[1]); char rr[32]; snprintf(rr,sizeof(rr),"%s",par+1);
-                     char*rp=strchr(rr,')'); if(rp)*rp=0; rs1=find_reg(rr); *par='('; }
+                     char*rp=strchr(rr,')'); if(rp)*rp=0; rs1=reg_ck(rr,op); *par='('; rpar=1; }
+            if(rd<0 || (rpar && rs1<0)) return 0;
             /* T10d/TC v2：LW r, off(s0)（帧相对）→ C-LWs。偏移门 ±1093 与
                全宽 imm7ok 一致：两宽度 imm 语义同为 7-trit 3 补码（VM
                sign_extend_imm），域内压缩即语义等价。 */
@@ -11385,22 +11413,25 @@ static uint32_t asm_line(const char*line,int idx){
               return enc_tc(1, tc_reg(rd), (int)imm);
             return encI(d->op,(int)imm,rs1,d->fu,rd);
         }
+        if(rd<0) return 0;
         long imm=atol(ops[2]);
         {   /* TC v2：ADDI rd, rs1, imm → C-ADDI（双寄存器窗内 ±40；
                rd==rs1 即自增形态，同格式表达） */
-            int rs1v=find_reg(ops[1]);
+            int rs1v=reg_ck(ops[1],op);
+            if(rs1v<0) return 0;
             if(tc_compact() && !strcmp(op,"ADDI") && tc_reg(rd)>=0 && tc_reg(rs1v)>=0
                && imm>=-40 && imm<=40)
               return enc_tc_addi(tc_reg(rd), tc_reg(rs1v), (int)imm);
+            return encI(d->op,(int)imm,rs1v,d->fu,rd);
         }
-        return encI(d->op,(int)imm,find_reg(ops[1]),d->fu,rd);
     }
     if(d->fmt==2){ /* S/B */
         if(!strcmp(op,"SW")||!strcmp(op,"SH")||!strcmp(op,"SB")||!strcmp(op,"SW4")){
-            int rs2=find_reg(ops[0]);
-            char*par=strchr(ops[1],'('); long imm=0; int rs1=0;
+            int rs2=reg_ck(ops[0],op);
+            char*par=strchr(ops[1],'('); long imm=0; int rs1=0; int rpar=0;
             if(par){ *par=0; imm=atol(ops[1]); char rr[32]; snprintf(rr,sizeof(rr),"%s",par+1);
-                     char*rp=strchr(rr,')'); if(rp)*rp=0; rs1=find_reg(rr); *par='('; }
+                     char*rp=strchr(rr,')'); if(rp)*rp=0; rs1=reg_ck(rr,op); *par='('; rpar=1; }
+            if(rs2<0 || (rpar && rs1<0)) return 0;
             /* TC v2：SW r, off(s0)（帧相对）→ C-SWs */
             if(tc_compact() && !strcmp(op,"SW") && rs1==TC_FP && tc_reg(rs2)>=0
                && imm>=-IMM7_LIM && imm<=IMM7_LIM)
@@ -11408,7 +11439,8 @@ static uint32_t asm_line(const char*line,int idx){
             return encS(d->op,(int)imm,rs2,rs1,d->fu);
         }
         /* branch: op rs1, rs2, label */
-        int rs1=find_reg(ops[0]),rs2=find_reg(ops[1]);
+        int rs1=reg_ck(ops[0],op),rs2=reg_ck(ops[1],op);
+        if(rs1<0||rs2<0) return 0;
         int lt=find_label(ops[2]);
         if(lt<0 && ASM.RELAX_MODE) lt=prev_label(ops[2]);   /* 计数期前向标签用上一轮布局 */
         if(lt<0 && ASM.ASM_FINAL && !asm_is_num(ops[2])) asm_undef(ops[2]);
@@ -11436,7 +11468,8 @@ static uint32_t asm_line(const char*line,int idx){
         return encS(d->op,imm,rs2,rs1,d->fu);
     }
     if(d->fmt==3){ /* U/J */
-        int rd=find_reg(ops[0]);
+        int rd=reg_ck(ops[0],op);
+        if(rd<0) return 0;
         if(!strcmp(op,"JAL")){
             int lt=find_label(ops[1]);
             if(lt<0 && ASM.ASM_FINAL && !asm_is_num(ops[1])) asm_undef(ops[1]);
@@ -12303,6 +12336,7 @@ static uint32_t* assemble_all(int*pn){
     }
     idx=0;
     ASM.ASM_FINAL=1;                     /* 最终编码轮：未定义标签从这里起是硬错误 */
+    ASM.NBADREG=0;                       /* 最终轮重算（弛豫可能重入多轮，防同一行记两次） */
     for(int i=0;i<CG.NREC;i++){
         ASM.RELAX_CUR=i;
         long long rec=rec_getv(i);
@@ -12367,6 +12401,14 @@ static uint32_t* assemble_all(int*pn){
                            "确认无害可设 TRV_ASM_UNKNOWN=ignore）\n",ASM.NBADOP);
             exit(3);
         }
+    }
+    if(ASM.NBADREG){
+        for(int k=0;k<ASM.NBADREG&&k<4;k++)
+            fprintf(stderr,"[asm] 非法寄存器名: %s\n",ASM.BADREG[k]);
+        fprintf(stderr,"[asm] %d 处寄存器名无法识别（不再由 putf 越界兜底；"
+                       "合法名见 REGTAB：zero/x0..x31 与 ABI 别名 ra/sp/gp/tp/s0..s11/t0..t6/a0..a7；"
+                       "本项无 ignore 开关——放行只会产出脏字）\n",ASM.NBADREG);
+        exit(3);
     }
     if(ASM.NUNDEF_LBLS){
         const char *un=getenv("TRV_UNRESOLVED");

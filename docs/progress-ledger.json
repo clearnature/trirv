@@ -1841,6 +1841,25 @@
       "new_suite": "tests/trirv_cc_tpack.py 16 PASS / 0 FAIL；红自证：HEAD 源码现编旧编译器 10 PASS / 6 FAIL（三条语义退化为原值直通、解码集空、未知助记符 rc=0 且留产物）",
       "audit": "tmp/routeb/m35/isa_port_audit.md：六项对账——VM 解码表 109 三元组、ITAB 覆盖 74、缺口 35 三元组 / 25 助记符（AUIPC、MRET/WFI、A 扩展 9、F 扩展 19）；另发现 REGTAB 缺 x1..x4（写 x1 触发 putf overflow 但不失败）、ITAB 死条目 SEQ/SNE（VM 解不出）；内建/伪指令/编码位宽无缺口",
       "decision": "补表与硬失败本批一次做成；剩余 25 助记符、寄存器名硬失败、对账锁三项待裁决另立（建议 LOCK-ITAB-01 > FIX-REGNAME-01 > FIX-ISA-PORT-02）"
+    },
+    {
+      "batch": "LOCK-ITAB-01 + FIX-REGNAME-01（2026-12-10 合并批，用户裁决）：对账锁（VM 109 三元组 ⊆ ITAB ∪ asm_line 特判 ∪ 35 条豁免）+ 反向死条目检测 + 删 ITAB 的 SEQ/SNE（VM opcode 11 无 funct=3，编得出跑不出）+ REGTAB 补 x1..x4 + 非法寄存器名从 putf 越界兜底改为 reg_ck 集中校验（rc=3、聚合前 4 条、点名、无 ignore 开关）",
+      "commit": "本笔",
+      "src_sha256_16": "401f6143042881af",
+      "lines": 13239,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18674964,
+      "heap_note": "37.2%（18,674,964 / 50,266,112）——极简门禁堆探针实测；较上批 37.1% 升 0.1pt（reg_ck + NBADREG/BADREG 计数区，ITAB 少 2 条抵消一部分）",
+      "gate": "tools/gate_fast.sh itab-lock 285s 全绿：类型探针 495 项 16/0、覆盖率 8/0、VMT 36/0、diffid 44 例逐字节相同（基线接受 43/拒绝 5）、ASan/UBSan 0 报错；全量留到推送前",
+      "new_suite": "tests/trirv_cc_itab_lock.py 21 PASS / 0 FAIL（--red 24 PASS：三种注入各被报出）；红自证：HEAD 源码现编旧编译器 TRV_CC_BIN 跑 15 PASS / 5 FAIL（x1 不可编、非法名 rc=1 且报文 putf overflow、不点名、SEQ 编得过）",
+      "audit": "口径更正：旧报告称「putf overflow 后继续编出脏字」不成立——该分支是 exit(1)，不产脏字也不留产物；真实缺陷是 ①合法名 x1..x4 被拒 ②报文不可读 ③rc=1 不聚合。缺口数同时更正：F 扩展 13 名 / 23 三元组（不是 19），TF20/TF45 两档 VM 均已解码，真正的分界是 trirv_cc 无浮点 codegen",
+      "decision": "锁按源码正则读 IDEFS/ITAB（不复制第二份表）；豁免表进锁且「补上后忘了删」也红；SEQ/SNE 删 ITAB 不补 VM；FIX-ISA-PORT-02（AUIPC 1 + A 扩展 9 + F 13 名）下一批，之后回 M3-3c A12"
     }
   ]
 }
