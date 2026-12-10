@@ -65,6 +65,23 @@ EXEMPT += [(21, i, 0, "F-3") for i in range(3)]     # FEQ/FLT/FLE · TF20
 EXEMPT += [(21, i, 1, "F-3") for i in range(3)]     # 同上 · TF45
 
 
+# ---- 反向缺口（ITAB 有、VM 无）的处置档案：先判断，再处置 ----
+# 规则（2026-12-11 定）：任何「ITAB 有、VM 无」的条目，一律先做四层对照，不许直接删。
+#   ① ISA 设计文档 `docs/ternary-isa-design.md`（规范上该不该有）
+#   ② Python 汇编器 `isa/trirv_isa.py` INST 表（参考实现的规范清单）
+#   ③ tri-tcc 后端 `tinycc/tri-isa.h`（另一条前端认不认）
+#   ④ VM 解码表 `vm/trirv_vm.c` IDEFS（能不能执行）
+# 判据：任一层认这个名 → 「规范有、实现缺」→ 补实现（VM 缺就补 VM，前端缺就补前端），**不许删**。
+#       四层全不认 → ITAB 单方面多出 → 删 ITAB，并在本表登记证据（本表就是审计留档）。
+# 结构：(助记符, 原三元组, 结论, 证据)
+DEAD_ENTRY_JUDGED = [
+    ("SEQ", (11, 3, 0), "spec=none",
+     "ISA §5 TT 表 9 条无此名；trirv_isa INST 无；tri-isa.h 无 TRI_SEQ_OP；VM opcode 11 funct 只到 2"),
+    ("SNE", (11, 3, 1), "spec=none",
+     "同 SEQ；且 ITAB 原注释自称『占位, 用 SUB+SLTIU 代替』，从未有规范依据"),
+]
+
+
 def _block(text, head):
     """取 `head ... };` 之间的正文（含嵌套花括号的初始化列表）。"""
     i = text.index(head)
@@ -153,6 +170,39 @@ def main():
     check("C ITAB 助记符名不重复", not dup, sorted(dup))
     check("C SEQ/SNE 已删除（不再有「编得出、跑不出」的占位名）",
           "SEQ" not in names and "SNE" not in names)
+
+    # ---------- F. 反向缺口四层对照：删之前必须先判断「规范上该不该有」----------
+    isa_doc = open(os.path.join(ROOT, "docs", "ternary-isa-design.md")).read()
+    py_src = open(os.path.join(ROOT, "isa", "trirv_isa.py")).read()
+    tcc_src = open(os.path.join(ROOT, "tinycc", "tri-isa.h")).read()
+
+    def layers(name):
+        """除 ITAB 外三层里，哪几层认这个助记符。"""
+        hit = {}
+        if re.search(r"`" + re.escape(name) + r"`", isa_doc):
+            hit["isa"] = 1
+        if re.search(r'"' + re.escape(name) + r'"', py_src):
+            hit["py"] = 1
+        if re.search(r"\bTRI_" + name.replace(".", "_") + r"_OP\b", tcc_src):
+            hit["tcc"] = 1
+        return hit
+
+    print("F 四层对照：" + " · ".join(
+        "%s(isa=%d py=%d tcc=%d vm=%d)" % (n, *(1 if k in layers(n) else 0 for k in ("isa", "py", "tcc")),
+                                          1 if key in vm_set else 0)
+        for n, key, _r, _e in DEAD_ENTRY_JUDGED))
+    judged_names = {n for n, _k, _r, _e in DEAD_ENTRY_JUDGED}
+    bad_spec = [(n, r) for n, _k, r, _e in DEAD_ENTRY_JUDGED if r != "spec=none"]
+    check("F 档案只收录 spec=none（规范层无定义）的条目", not bad_spec, bad_spec)
+    wrong = [(n, sorted(layers(n))) for n in judged_names if layers(n)]
+    check("F 档案项在 ISA/Python/tri-tcc 三层确实都没有（有则该补实现，不该删）", not wrong, wrong)
+    gone = [n for n in judged_names if n in names]
+    check("F 档案项确已从 ITAB 删除（登记了却没删 = 自欺）", not gone, gone)
+    still = [(n, k) for n, k, _r, _e in DEAD_ENTRY_JUDGED if k in vm_set]
+    check("F 档案项的原三元组在 VM 里确实不存在（真死编码）", not still, still)
+    unjudged = [(n, (op, fu, f2)) for n, op, fu, f2, fmt in itab
+                if fmt != 5 and (op, fu, f2) not in vm_set and n not in judged_names]
+    check("F 新死条目必须先做四层对照并登记（不许直接删）", not unjudged, unjudged)
 
     # ---------- D. 寄存器面：REGTAB 覆盖 x0..x31 ----------
     regs, body = parse_regtab()

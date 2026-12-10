@@ -22,7 +22,7 @@
 | G-M5-2 | 模板实例化内存上限 | M5 | 未开始 | —— |
 | G-M5-3 | 异常安全校验 | M5 | 未开始 | —— |
 | G-M5-4 | ODR / 命名修饰唯一 | M5 | 未开始 | —— |
-| G-ISA-PORT | ISA 规范 × trirv_cc 移植覆盖对账 | 持续 | 部分完成（`LOCK-ITAB-01` + `FIX-REGNAME-01` 已落：正向锁 + 死条目反向锁 + 豁免 35 条进锁 + 删 `SEQ`/`SNE` + `x1..x4` + 非法寄存器名 `rc=3`；剩 `FIX-ISA-PORT-02`：AUIPC 1、A 扩展 9、F 扩展 13 名 / 23 三元组） | `tests/trirv_cc_tpack.py`；`tests/trirv_cc_itab_lock.py`；对账与豁免清单 [`arch/isa-port-audit.md`](arch/isa-port-audit.md) |
+| G-ISA-PORT | ISA 规范 × trirv_cc 移植覆盖对账 | 持续 | 部分完成（`LOCK-ITAB-01` + `FIX-REGNAME-01` 已落：正向锁 + 死条目反向锁 + **反向处置四层对照入锁** + 豁免 35 条进锁 + 删 `SEQ`/`SNE` + `x1..x4` + 非法寄存器名 `rc=3`；剩 `FIX-ISA-PORT-02`：AUIPC 1、A 扩展 9、F 扩展 13 名 / 23 三元组） | `tests/trirv_cc_tpack.py`；`tests/trirv_cc_itab_lock.py`；对账与豁免清单 [`arch/isa-port-audit.md`](arch/isa-port-audit.md) |
 | G-M3-5 | 校验不可绕过（变更后验证钩子 + 三条锁） | M3 | 未开始（接口未落；`G-M3-5a/b/c` 见下，mutator 名单见架构页 §三） | —— |
 | G-MEM-1 | 所有权登记与冲突访问检测（伞条目） | 持续（M3 起） | 未开始（登记表已建 `docs/OWNERSHIP.md`；拆为 `G-MEM-2/3/4` 三条，见下） | —— |
 | G-MEM-2 | `O-1a` 所有权登记完整性 | 持续 | 未开始（登记表已建，锁未建） | —— |
@@ -261,16 +261,23 @@ L7 锁的是**反向**——旧东西不许回潮（退役宏定义数 = 0、类
 - **正向**：VM `IDEFS[]` 的 109 个 `(op,funct,funct2,fmt)` 三元组 ⊆ `ITAB ∪ asm_line 特判集 ∪ 豁免清单`；
   差一条即 FAIL。比对按**四元组**，不看名字拼写；`fmt` 参与判定（`FLW`/`FSW` 的档位编进 `funct`，
   不能靠 `funct2` 区分）。
-- **反向**：`ITAB` 里每个条目都必须在 VM 解码表里存在；不存在即「死条目」→ FAIL。当前唯一违规是 `SEQ`/`SNE`
-  （`(11,3,0)` / `(11,3,1)`，VM opcode 11 只有 funct 0/1/2）。**处置：删 ITAB 条目，不改 VM**——
-  VM 解码表是权威，需要 `SEQ`/`SNE` 时用 `SUB + SLTIU` 组合，不新增 VM 指令。
+- **反向**：`ITAB` 里每个条目都必须在 VM 解码表里存在；不存在即「死条目」→ FAIL。当前为 0
+  （`SEQ`/`SNE` 已于 2026-12-10 处置）。
+  **处置不是「发现即删」，而是「发现 → 四层对照 → 判断 → 处置」**：VM 解码表是**执行能力**的真相源，
+  不是**规范**的真相源；规范在 ISA 设计文档 + Python `INST` + tri-tcc。
+  ① 规范层任一层认这个名字 → 「规范有、实现缺」→ **补实现**（VM 缺补 VM，前端缺补前端），删 ITAB 只是掩盖；
+  ② 四层全不认 → 「ITAB 单方面多出」→ 删 ITAB，并在 [`arch/isa-port-audit.md`](arch/isa-port-audit.md) §5.1 登记证据。
+  **「当前 codegen 不用」不能作为删除依据**——它只证明今天用不到，不证明设计上不该有。
+- **四层对照入锁**：`tests/trirv_cc_itab_lock.py` F 组 5 项——档案项只能 `spec=none`、必须三层确实没有
+  （规范层后来补了名字则锁红并提示「应补实现」）、必须已从 ITAB 删净、原三元组必须真不在 VM、
+  **新死条目未登记即红**。
 - **豁免清单**：`arch/isa-port-audit.md` §2 的 7 行是锁的判据表；**清单只减不增**，新增条目要改表并写
   「为什么现在不补」；表里没有的缺口一律 FAIL。
 - **能红自证**：三例——(a) 从 ITAB 删 `LW` → 正向报；(b) 加回 `SEQ` → 反向报；(c) 把一条 VM 三元组加进
   非豁免区 → 正向报。三例都必须在 `tests/` 里有对应用例，不许只手工试一次。
 - **实现口径**：锁是 Python（`tests/` 下），从 `vm/trirv_vm.c` 的 `IDEFS[]` 与 `cc/trirv_cc.c` 的 `ITAB[]`
   正则/解析取值——**不复制第二份表**，避免「锁里那张表」与源码不同步（同 G-M3-5c 的理由）。
-- **状态**：**已落地**（2026-12-10 合并批）。`tests/trirv_cc_itab_lock.py` 21 项 + `--red` 三种注入红自证；
+- **状态**：**已落地**（2026-12-10 合并批；2026-12-11 补 F 组四层对照）。`tests/trirv_cc_itab_lock.py` 26 项 + `--red` 三种注入红自证；
   豁免表在测试里逐条带依据编号，并与 [`arch/isa-port-audit.md`](arch/isa-port-audit.md) §2 对账（编号缺一即红）。
   负责批次：与 `FIX-REGNAME-01` 合并（第 1 位）。
 

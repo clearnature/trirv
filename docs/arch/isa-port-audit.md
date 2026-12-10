@@ -105,14 +105,45 @@ libc 侧的 `double` 在本 ABI 是 **TF45 raw 载体**（9 tryte 整数字，`l
 | 项 | 事实 | 处置 |
 |---|---|---|
 | `REGTAB` 缺 `x1..x4` | 61 条只有别名 `ra/sp/gp/tp`；写 `x1` → `find_reg` 返回 -1 → `putf` 越界 `exit(1)`（**不是「继续编」**，见 §1 口径更正） | `FIX-REGNAME-01` 补 4 名 + `reg_ck` 集中校验（`rc=3`、聚合、点名） |
-| `SEQ`/`SNE` 死条目 | `ITAB:299` `{"SEQ",O_TLOGIC,3,0,0}` / `{"SNE",...,3,1,0}`；VM opcode 11 只有 funct 0/1/2，**无 funct=3** | **删 ITAB 条目，不动 VM**（VM 解码表是权威）；需要时用 `SUB+SLTIU` 组合 |
+| `SEQ`/`SNE` 死条目 | `ITAB:299` `{"SEQ",O_TLOGIC,3,0,0}` / `{"SNE",...,3,1,0}`；VM opcode 11 只有 funct 0/1/2，**无 funct=3** | 四层对照后判为「ITAB 单方面多出」→ **删 ITAB 条目**（§5.1）；需要时用 `SUB+SLTIU` 组合 |
 | 编码位宽 | `op` t0-2、`rd` t3-6、`funct` t7-8、`rs1` t9-12、`rs2` t13-16、`funct2` t17-19；TC 走 fmt=5 独立 15-trit 路径 | 一致，无动作 |
+
+### 5.1 反向缺口（ITAB 有、VM 无）的处置流程：先判断，再处置
+
+**方向不同，性质不同。** 正向缺口（VM 有、ITAB 无）= 编译器功能不完整，补 ITAB。
+反向缺口**不能一律删**——它有两种可能：
+
+| 可能 | 判据 | 处置 |
+|---|---|---|
+| **VM 不完善** | 规范层（ISA 文档 / Python `INST` / tri-tcc）认这个名字 | 补实现：VM 缺补 VM，前端缺补前端。**不许删 ITAB 掩盖** |
+| **ITAB 死条目** | 规范层三层全不认 | 删 ITAB，并在本页登记证据 |
+
+**四层对照**（任何反向缺口都先跑这四层）：
+
+| 层 | 位置 | 回答什么 |
+|---|---|---|
+| ① ISA 设计文档 | `docs/ternary-isa-design.md` | 规范上该不该有 |
+| ② Python 汇编器 | `isa/trirv_isa.py` `INST` 表 | 参考实现认不认 |
+| ③ tri-tcc 后端 | `tinycc/tri-isa.h`（`TRI_<NAME>_OP`） | 另一条前端认不认 |
+| ④ VM 解码表 | `vm/trirv_vm.c` `IDEFS[]` | 能不能执行 |
+
+`SEQ`/`SNE` 实测：**isa=0 · py=0 · tcc=0 · vm=0**，四层全不认；ITAB 原注释自称「占位, 用 SUB+SLTIU 代替」，
+加入历史可追到编译器初版 `cd880c3`（早于任何规范表述）。→ 情形 B，删 ITAB 成立。
+
+**但删除依据不能是「当前 codegen 不用」**——那只证明「今天用不到」，不证明「设计上不该有」。
+`SEQ`/`SNE` 判得下来靠的是**规范层三层都没有**，不是靠 grep 语料。这个区别已写进锁
+（`tests/trirv_cc_itab_lock.py` F 组 5 项）：
+
+- 档案项只能 `spec=none`；档案项必须三层确实没有——哪天有人在 ISA 文档 / Python / tri-tcc 补了 `SEQ`，
+  锁会红并提示「应补实现」；
+- 档案项必须已从 ITAB 删干净；原三元组必须真不在 VM（真死编码）；
+- **新出现的死条目未登记即红**——把「先判断、再处置」变成机检，而不是靠人记得。
 
 ## 6. 批次（用户 2026-12-10 裁决）
 
 | 批 | 内容 | 顺序 |
 |---|---|---|
-| `LOCK-ITAB-01` + `FIX-REGNAME-01` **合并** | 锁 `VM 三元组 ⊆ ITAB ∪ 特判 ∪ 豁免`（正向）+ 检测 `ITAB ⊄ VM` 死条目（反向）+ 本页豁免表入锁 + 删 `SEQ`/`SNE` + 补 `x1..x4` + 非法寄存器名 `rc=3` | 1（合并提交）——**已完成**（`tests/trirv_cc_itab_lock.py` 21 项 / `--red` 24 项） |
+| `LOCK-ITAB-01` + `FIX-REGNAME-01` **合并** | 锁 `VM 三元组 ⊆ ITAB ∪ 特判 ∪ 豁免`（正向）+ 检测 `ITAB ⊄ VM` 死条目（反向）+ 本页豁免表入锁 + 删 `SEQ`/`SNE` + 补 `x1..x4` + 非法寄存器名 `rc=3` | 1（合并提交）——**已完成**（`tests/trirv_cc_itab_lock.py` 26 项 / `--red` 24 项） |
 | `FIX-ISA-PORT-02` | 25 名里的非豁免项：先 `AUIPC` 1 + A 扩展 9，F 扩展 13 名一次补齐（两档编码同时要） | 2 |
 | 回 M3-3c `A12` 层 1 | HIR 校验器层 1 | 3 |
 

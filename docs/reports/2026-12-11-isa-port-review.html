@@ -156,7 +156,7 @@
           <tr><td class="k">门禁锁错了对象</td><td>锁的<strong>维度不全</strong>：L7 锁反向（退役宏 / 棘轮不许回潮），缺正向（VM 解码集 ⊆ ITAB）。<code>O_TPACK</code> 即证据</td></tr>
           <tr><td class="k">豁免「只减不增」</td><td>每条另附<strong>依据编号</strong>（U-1 / P-1 / A-1 / F-1..4），清单进锁，「补上忘删」也红</td></tr>
           <tr><td class="k">REGNAME 排第三</td><td>与 ITAB 锁<strong>合并同批</strong>：同为「非法输入不得产出脏字」，一修指令面一修寄存器面</td></tr>
-          <tr><td class="k">SEQ/SNE 补 VM</td><td><strong>删 ITAB 不补 VM</strong>：VM 解码表是权威，opcode 11 无 funct=3，「编得出跑不出」比「编不出」更坏</td></tr>
+          <tr><td class="k">SEQ/SNE 补 VM</td><td>先四层对照再处置：ISA 文档 / Python / tri-tcc / VM <strong>四层全无</strong> → 判「ITAB 单方面多出」才删；若规范层有定义则应<strong>补实现</strong>。<span class="warn">「当前 codegen 不用」不能当删除依据</span></td></tr>
           <tr><td class="k">fast 全绿即可推</td><td>推送前必跑<strong>全量</strong>：硬失败是行为变更，只有全量能证明语料不受影响</td></tr>
         </table>
       </section>
@@ -180,7 +180,7 @@
         <h2>本批实测 <span class="tag t-green">可复现</span></h2>
         <table>
           <tr><th style="width:38%">检查</th><th>结果</th></tr>
-          <tr><td class="k">新套件 <code>itab_lock</code></td><td><span class="num">21 PASS / 0 FAIL</span>；<code>--red</code> 三种注入 <span class="num">24 PASS</span></td></tr>
+          <tr><td class="k">新套件 <code>itab_lock</code></td><td><span class="num">26 PASS / 0 FAIL</span>；<code>--red</code> 三种注入 <span class="num">24 PASS</span></td></tr>
           <tr><td class="k">红自证（旧编译器）</td><td><span class="num">15 PASS / 5 FAIL</span>——x1 不可编、非法名 rc=1、只报一条、SEQ 编得过</td></tr>
           <tr><td class="k">行为</td><td><code>ADDI x1,x0,5</code> → <code>rd=1 imm=5</code>；两个坏名 → <code>rc=3</code> 且都点名、无产物</td></tr>
           <tr><td class="k">fast 门禁</td><td><span class="num">180 套 / 372.7s / 180 PASS</span>；堆峰值 37.2%</td></tr>
