@@ -13,7 +13,9 @@
   B 第 33 个之后的形参种类：long / char / 指针 / 数组退化 / 函数指针 / 结构体按值 / volatile / 变参尾；
   C 原型 40 个形参、先调用后定义；
   D volatile 形参 130 个：`TRV_TABLE_DEBUG` 的 `VOLP peak` 必须 ≥ 130（旧表会静默截到 128）；
-  E ASan 版编译器编 33 / 100 / 129 / 200 个形参：零报错。
+  E ASan 版编译器编 33 / 100 / 129 / 200 个形参：零报错；
+  F 函数式宏形参名表（定长 16）：16 个可用；第 17 个起必须硬报错——非零退出、不产出文件、带诊断
+    （定长表超限纪律的机检；2026-12-10 补，此前只手测过）。
 """
 import os
 import re
@@ -128,6 +130,16 @@ def cases():
                 % (ps, " + ".join("p%d" % i for i in range(130)), args), (130 * 131 // 2) & 0xFF, None))
     out.append(("volatile_130_volp_peak", "int f(%s){ return 0; }\nint main(void){ return 0; }\n" % ps, 0,
                 {"TRV_TABLE_DEBUG": "1", "want_peak": 130}))
+    # F：函数式宏形参名表（定长 16）——16 个可用，第 17 个起硬报错
+    for n in (16, 17):
+        # 程序里不写 `& 255`：TriRV 的 & 是逐 trit 取 min（10 & 255 = 9），截到 8 位靠进程退出码
+        src = ("#define M(%s) (%s)\nint main(void){ return M(%s); }\n"
+               % (", ".join("a%d" % i for i in range(n)), " + ".join("a%d" % i for i in range(n)),
+                  ", ".join(str(i + 1) for i in range(n))))
+        if n == 16:
+            out.append(("macro_params_%d_ok" % n, src, (n * (n + 1) // 2) & 0xFF, None))
+        else:
+            out.append(("macro_params_%d_hard_error" % n, src, 0, {"want_reject": "too many macro parameters"}))
     return out
 
 
@@ -156,7 +168,19 @@ def main():
     cs = cases()
     for name, src, want, env in cs:
         peak = (env or {}).pop("want_peak", None)
-        if peak is not None:
+        rej = (env or {}).pop("want_reject", None)
+        if rej is not None:                     # 必须硬报错：非零退出 + 不产出文件 + 带诊断
+            d = _bootstrap.run_dir()
+            cf = os.path.join(d, name + ".c")
+            tf = os.path.join(d, name + ".trv")
+            with open(cf, "w") as f:
+                f.write(src)
+            if os.path.exists(tf):
+                os.remove(tf)
+            c = subprocess.run([binp, cf, tf], capture_output=True, text=True, timeout=300)
+            good = c.returncode != 0 and not os.path.exists(tf) and rej in (c.stderr or "")
+            msg = ("rc=%d 产物存在=%s 诊断含「%s」=%s" % (c.returncode, os.path.exists(tf), rej, rej in (c.stderr or "")))
+        elif peak is not None:
             d = _bootstrap.run_dir()
             cf = os.path.join(d, name + ".c")
             tf = os.path.join(d, name + ".trv")

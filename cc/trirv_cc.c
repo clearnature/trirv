@@ -3855,182 +3855,357 @@ static int init_member_index(Type*adt,const char*name){
     for(int i=0;i<sd->nm;i++) if(!strcmp(sd->m[i].name,name)) return i;
     return -1;
 }
-/* 初始化位置 pos（或成员 name）处的子项语义类型（M3-3b B2-b：原返回类型串的通道退役）。
- * 数组 → 元素类型；聚合体 → 成员 / 位置成员的类型；取不到 = NULL。 */
-static Type* init_sub_ty(Type*adt,int pos,const char*name){
-    StructDef*sd;
-    if(!adt) return NULL;
+/* ---- 叶子字段视图（ADR-52 §4.2）：初始化落位的统一坐标 ----
+ * 槽 = 位置项可以从本层列表直接命中的子对象：数组的各元素；结构体的普通成员各一槽、匿名 struct/union 整组一槽；
+ * union 只有首槽（C11 6.7.9：一份列表只初始化 union 的一个成员）。标量叶子 = 按位置走的叶子，agg_cap = 叶子数。
+ * 光标 = (槽 k, 槽内叶子 p)。成员下标只用于按名查找，不参与排位——2026-12-05 加匿名成员之前成员下标恰等于
+ * 槽下标，之后分叉（DEF-INIT-ANON-02）；多叶子槽里「一格」也不等于「一个叶子」（DEF-INIT-DESIG-01）。 */
+static Type*slot_adt(StructDef*sd,int mi);   /* 前置：槽三件与叶子容量定义在初始化展开区 */
+static int slot_next(StructDef*sd,int mi);
+static int agg_cap(Type*adt);
+static int init_item_whole(Node*it,Type*subadt);
+static int view_nslot(Type*adt){                 /* 槽数；标量 0；不完整数组 -1 */
+    StructDef*sd; Type*et; int es,c;
+    if(!adt) return 0;
+    if(type_kind(adt)==TY_ARRAY){
+        et=type_base(adt); es=(int)type_size(et);
+        c=es>0?(int)(type_size(adt)/es):0;
+        return c>0?c:-1;
+    }
+    sd=struct_of(adt);
+    if(!sd) return 0;
+    if(sd->is_union) return 1;
+    c=0;
+    for(int mi=0;mi<sd->nm;mi=slot_next(sd,mi)) c++;
+    return c;
+}
+static int view_slot_mi(StructDef*sd,int k){     /* 槽 k 的首成员下标（越界 = sd->nm） */
+    int mi=0;
+    while(k>0&&mi<sd->nm){ mi=slot_next(sd,mi); k--; }
+    return mi;
+}
+static int view_mslot(StructDef*sd,int mi){      /* 成员 mi 所在的槽：数起点在它之前的槽，停在包含它的那一槽 */
+    int k=0, i=0, nx;
+    while(i<sd->nm&&i<mi){
+        nx=slot_next(sd,i);
+        if(mi<nx) break;
+        i=nx; k++;
+    }
+    return k;
+}
+static Type*view_slot(Type*adt,int k){           /* 槽 k 的语义类型（匿名组 = 匿名聚合体自身）；越界 NULL */
+    StructDef*sd; int mi;
+    if(!adt||k<0) return NULL;
     if(type_kind(adt)==TY_ARRAY) return type_base(adt);
     sd=struct_of(adt);
     if(!sd) return NULL;
-    if(name){
-        for(int i=0;i<sd->nm;i++) if(!strcmp(sd->m[i].name,name)) return sd->m[i].adt;
-        return NULL;
-    }
-    if(pos>=0&&pos<sd->nm) return sd->m[pos].adt;
-    return NULL;
+    mi=view_slot_mi(sd,k);
+    if(mi>=sd->nm) return NULL;
+    return slot_adt(sd,mi);
 }
-/* 把带设计器的列表展开成位置列表（原地替换 items） */
-static void init_desugar(Type*adt,Node*n){   /* M3-3b B2-b：只按 Type*（类型串形参退役） */
-    int any=0, maxpos=-1, cursor=0;
-    int selfi=desg_of(n);                     /* 本列表自身的设计器（链式包装列表） */
-    for(int i=0;i<n->lx->nitems;i++) if(desg_of(n->lx->items[i])>=0) any=1;
-    if(!any&&selfi<0) return;                 /* 纯位置列表：原样 */
-    for(int i=0;i<n->lx->nitems;i++){
-        int di=desg_of(n->lx->items[i]);
-        Desg*d=di<0?NULL:&SYM.DESG[di];
-        if(!d&&selfi>=0&&i==0) d=&SYM.DESG[selfi];   /* {.y: 2}：唯一一项按本列表的设计器定位 */
-        int pos=cursor;
-        if(d){
-            if(d->is_member){
-                pos=init_member_index(adt,d->name);
-                if(pos<0){
-                    char*tn=ty_print(adt);   /* 诊断文本：走打印唯一出口，不入产物 */
-                    cx_errorf("L%d: error: unknown field '%s' in initializer of '%s'\n",
-                            d->line,d->name?d->name:"?",tn?tn:"?"); free(tn); return;
-                }
-            } else {
-                if(!(adt&&type_kind(adt)==TY_ARRAY)){
-                    char*tn=ty_print(adt);
-                    cx_errorf("L%d: error: array designator used on non-array type '%s'\n",
-                            d->line,tn?tn:"?"); free(tn); return;
-                }
-                pos=d->index;
-            }
-        } else if(!(adt&&type_kind(adt)==TY_ARRAY)&&!struct_of(adt)){
-            char*tn=ty_print(adt);
-            cx_errorf("L%d: error: braces around scalar initializer of '%s' contain a designator\n",
-                    cur()->line,tn?tn:"?"); free(tn); return;
+static int slot_cap(Type*adt,int k){             /* 槽的叶子数；取不到按 1 */
+    Type*st=view_slot(adt,k); int c=st?agg_cap(st):1;
+    return c>0?c:1;
+}
+static int item_is_leaf(Node*it,Type*adt,int k){ /* 叶子项；否则整体作用于槽（与展开器 init_list_expand 同一判法） */
+    return it->k!=N_INITLIST&&slot_cap(adt,k)>1&&!init_item_whole(it,view_slot(adt,k));
+}
+/* 光标推进：叶子项 p+1（槽满进下一槽）；整体项直接进下一槽 */
+static void cursor_step(Type*adt,int*k,int*p,Node*it){
+    if(item_is_leaf(it,adt,*k)){ if(++*p>=slot_cap(adt,*k)){ (*k)++; *p=0; } }
+    else { (*k)++; *p=0; }
+}
+/* 把带设计器的列表展开成位置列表（原地替换 items）。ADR-52 §4.3：位置表按槽索引、光标按叶子推进；
+ * skip = union 之下的空位不写。 */
+static Node* parse_initval(void);
+static void init_desugar_h(Type*adt,Node*n,int skip);
+static void init_desugar_union(Type*adt,StructDef*sd,Node*n,int selfi);
+static void init_oom(const char*what){ fprintf(stderr,"trirv_cc: out of memory（%s）\n",what); exit(125); }
+/* 空位（ADR-52 §4.4）：槽里没有被显式初始化的子对象。
+ * skip（union 之下）→ 不写：union 的任何字节都可能已被别的成员的显式项写过，补零会盖掉它；
+ * 叶子数为 1 的槽 → 零节点（现版行为；清零契约下冗余，保留它为的是生成代码逐字节不变）；
+ * 多叶子槽 → {0}：展开后是「首叶子写 0」一步并整槽跳过，等于现版落在槽首的那一步，而后面的表项
+ * 不再被误当成槽内的后续叶子（DEF-INIT-DESIG-01）。 */
+static Node*init_hole(Type*st,int skip){
+    Node*z=init_zero_node(),*h;
+    if(!st) return z;
+    if(skip) return nnew(N_INITLIST);
+    if(agg_cap(st)<=1) return z;
+    h=nnew(N_INITLIST);
+    h->lx->items=malloc(sizeof(Node*));
+    if(!h->lx->items) init_oom("初始化空位");
+    h->lx->nitems=1; h->lx->items[0]=z;
+    return h;
+}
+/* 设计器命中的槽；不合法时报诊断并返回 -1。is_member：1 成员名 / 0 下标 / 2 槽（解析器为匿名层建的内部设计器） */
+static int desg_slot(Type*adt,Desg*d){
+    char*tn;
+    if(d->is_member==1){
+        int mi=init_member_index(adt,d->name);
+        if(mi<0){
+            tn=ty_print(adt);
+            cx_errorf("L%d: error: unknown field '%s' in initializer of '%s'\n",d->line,d->name?d->name:"?",tn?tn:"?");
+            free(tn); return -1;
         }
-        if(pos>maxpos) maxpos=pos;
-        cursor=pos+1;
+        return view_mslot(struct_of(adt),mi);
     }
-    if(maxpos>=65536){
+    if(d->is_member==2) return d->index;
+    if(!(adt&&type_kind(adt)==TY_ARRAY)){
+        tn=ty_print(adt);
+        cx_errorf("L%d: error: array designator used on non-array type '%s'\n",d->line,tn?tn:"?");
+        free(tn); return -1;
+    }
+    return d->index;
+}
+static void init_desugar_h(Type*adt,Node*n,int skip){
+    StructDef*sd=struct_of(adt);
+    int selfi=desg_of(n);                     /* 本列表自身的设计器（链式包装列表） */
+    int any=selfi>=0, ni=n->lx->nitems, ck=0, cp=0, maxk=-1;   /* ck/cp：本层叶子光标 */
+    Node**vals,**out,***ent; int*slot,*ecap,*ene; unsigned char*ovr;
+    for(int i=0;i<ni;i++) if(desg_of(n->lx->items[i])>=0) any=1;
+    if(sd&&sd->is_union){                     /* union 层：只进入一个成员（ADR-52 §4.5） */
+        Node*f=ni>0?n->lx->items[0]:NULL;
+        if(any) init_desugar_union(adt,sd,n,selfi);
+        /* 纯位置列表：超出首成员容量的项是多余项。带花括号的子列表解析完脱糖一次、父表收尾还会再来一次——
+         * 脱糖后的 union 列表每一项都是成员跳转项，不能按位置列表截 */
+        else if(ni>slot_cap(adt,0)&&!(f&&f->k==N_INITLIST&&f->numw>0)) n->lx->nitems=slot_cap(adt,0);
+        return;
+    }
+    if(!any) return;                          /* 纯位置列表：原样 */
+    vals=malloc(sizeof(Node*)*(size_t)(ni?ni:1));
+    slot=malloc(sizeof(int)*(size_t)(ni?ni:1));
+    ovr=calloc((size_t)(ni?ni:1),1);
+    if(!vals||!slot||!ovr) init_oom("设计器脱糖");
+    for(int i=0;i<ni;i++){                    /* 一次遍历：每个初始化项落到哪个槽 */
+        Node*item=n->lx->items[i],*val;
+        int di=desg_of(item); Desg*d=di<0?NULL:&SYM.DESG[di];
+        int k;
+        if(i==0&&selfi>=0){ d=&SYM.DESG[selfi]; val=item; }   /* 本列表自身是包装：第 0 项整体是它的内容
+                                                               （哪怕第 0 项又是更深一层的包装——它的设计器属于下一层） */
+        else if(d) val=d->item->lx->items[0];                  /* 项级设计器：拆掉一层包装 */
+        else val=item;
+        if(d){
+            k=desg_slot(adt,d);
+            if(k<0){ free(vals); free(slot); free(ovr); return; }
+            ovr[i]=!(val->k==N_INITLIST&&desg_of(val)>=0);   /* 值里没有更深一层的设计器 → 整槽覆盖（C11 6.7.9p19） */
+            d->used=1;                       /* 本层设计器已消费 */
+            ck=k; cp=0;
+        } else {
+            if(selfi>=0&&!(adt&&type_kind(adt)==TY_ARRAY)&&!sd){
+                char*tn=ty_print(adt);
+                cx_errorf("L%d: error: braces around scalar initializer of '%s' contain a designator\n",
+                        cur()->line,tn?tn:"?");
+                free(tn); free(vals); free(slot); free(ovr); return;
+            }
+            val=item; k=ck;
+            if(cp>0&&!item_is_leaf(val,adt,k)){ ck++; cp=0; k=ck; }   /* 整体项落在槽中间：先关掉当前槽（同展开器） */
+        }
+        vals[i]=val; slot[i]=k;
+        if(k>maxk) maxk=k;
+        ck=k; cursor_step(adt,&ck,&cp,val);
+    }
+    if(maxk>=65536){
         fprintf(stderr,"error: designated initializer expands to too many elements (>65536)\n"); exit(1);
     }
-    Node**out=calloc((size_t)maxpos+1,sizeof(Node*));
-    cursor=0;
-    for(int i=0;i<n->lx->nitems;i++){
-        int di=desg_of(n->lx->items[i]);
-        Desg*d=di<0?NULL:&SYM.DESG[di];
-        if(!d&&selfi>=0&&i==0) d=&SYM.DESG[selfi];
-        int pos=cursor;
-        if(d){ pos = d->is_member ? init_member_index(adt,d->name) : d->index; }
-        Node*val = d ? d->item->lx->items[0] : n->lx->items[i];   /* 拆掉一层包装 */
-        Type*subadt=init_sub_ty(adt,pos,d?d->name:NULL);
-        Node*prev=out[pos];
-        int dvali=(val&&val->k==N_INITLIST)?desg_of(val):-1;           /* 设计器链更深一层 */
-        Desg*dval=dvali<0?NULL:&SYM.DESG[dvali];
-        if(d) d->used=1;                         /* 本层设计器已消费 */
-        if(prev && dval){
-            /* 同一子对象被**更细粒度**再次初始化（C11 6.7.9p19：后者只覆盖它指明的
-               那个更小子对象）：`{ [0]={1,2}, 3, [1][1]=4 }` 的 4 只覆盖 [1][1]，
-               3 仍留在 [1][0]。合并成一个列表交给该层脱糖按"后者覆盖"处理——
-               内层包装节点自身就是"带设计器的项"，直接作为合并列表的项。 */
-            Node*M=nnew(N_INITLIST);
-            int nb = (prev->k==N_INITLIST && desg_of(prev)<0) ? prev->lx->nitems : 1;
-            M->lx->items=malloc(sizeof(Node*)*(size_t)(nb+1));
-            if(nb==1) M->lx->items[0]=prev;
-            else memcpy(M->lx->items,prev->lx->items,sizeof(Node*)*(size_t)nb);
-            M->lx->items[nb]=val; M->lx->nitems=nb+1;
-            init_desugar(subadt,M);
-            out[pos]=M;
-        } else {
-            if(val&&val->k==N_INITLIST) init_desugar(subadt,val);
-            out[pos]=val;                        /* 同一子对象、同等粒度：后者覆盖（C：无需诊断） */
-        }
-        cursor=pos+1;
+    { int nk=maxk+1;
+      ent=calloc((size_t)nk,sizeof(Node**)); ecap=calloc((size_t)nk,sizeof(int));
+      ene=calloc((size_t)nk,sizeof(int)); out=calloc((size_t)nk,sizeof(Node*));
+      if(!ent||!ecap||!ene||!out) init_oom("设计器槽表");
+      for(int i=0;i<ni;i++){                  /* 槽表：每槽的条目按列表顺序 */
+          int k=slot[i]; void*g;
+          if(ovr[i]){ free(ent[k]); ent[k]=NULL; ecap[k]=0; ene[k]=0; }   /* 整槽覆盖：丢弃本槽之前的条目 */
+          if(ene[k]>=ecap[k]){
+              g=grow(ent[k],&ecap[k],ene[k],sizeof(Node*));
+              if(!g) init_oom("槽条目");
+              ent[k]=(Node**)g;
+          }
+          ent[k][ene[k]]=vals[i]; ene[k]++;
+      }
+      for(int k=0;k<nk;k++){
+          Type*st=view_slot(adt,k);
+          if(!ene[k]){ out[k]=init_hole(st,skip); continue; }
+          if(ene[k]==1){
+              out[k]=ent[k][0];
+              if(out[k]->k==N_INITLIST) init_desugar_h(st,out[k],skip);   /* 子列表 / 包装：按槽类型继续脱糖 */
+              free(ent[k]);
+          } else {
+              Node*M=nnew(N_INITLIST);       /* 同一子对象的多项（更细粒度的再初始化、省花括号的续接）并成它的列表 */
+              M->lx->items=ent[k]; M->lx->nitems=ene[k];
+              init_desugar_h(st,M,skip);
+              out[k]=M;
+          }
+      }
     }
-    for(int i=0;i<=maxpos;i++) if(!out[i]) out[i]=init_zero_node();
-    n->lx->items=out; n->lx->nitems=maxpos+1;
+    free(ecap); free(ene); free(vals); free(slot); free(ovr);
+    free(n->lx->items);
+    n->lx->items=out; n->lx->nitems=maxk+1;
     if(selfi>=0) SYM.DESG[selfi].used=1;             /* 本列表已是纯位置列表 */
 }
-static Node* parse_initval(void);
-/* 位置项的顺延目标（C11 6.7.9p17：位置项初始化"前一项之后"的下一个子对象）是一层
- * **帧栈**：链式设计器 `.p.y = 1` 之后的位置项先续接到最内层（.y 所在的 p 之内），
- * 内层耗尽（y 是 p 的末成员）就向外弹一层继续（`{ .p.y = 1, 4 }` 的 4 落到 p 之后的
- * 成员；`{ [1][1]=5, [0][0]=1, 2 }` 的 2 落到 [0][1]）。帧 = 包装列表 + 其类型 + 游标；
- * 最外层帧就是本列表自身（由调用方的 curpos 表示，不占栈位）。 */
-#define INIT_FR_MAX 40
-typedef struct { Node *list; Type *adt; int pos; } InitFr;   /* M3-3b B2-b：帧只带语义类型 */
-static int agg_exhausted(Type*adt,int pos){
-    if(!adt) return 1;
-    if(type_kind(adt)==TY_ARRAY){
-        Type*et_t=type_base(adt); int es=(int)type_size(et_t);
-        int c=es>0?(int)(type_size(adt)/es):0;
-        return c>0&&pos>=c; }
-    { StructDef*sd=struct_of(adt);
-      if(sd) return pos>=sd->nm;
-      if(type_kind(adt)==TY_PTR) return 1; }
-    return 1;                               /* 标量容器：一个位置即耗尽 */
+/* union 层（ADR-52 §4.5）：只进入一个成员。同一成员的项按列表顺序各发一个成员跳转项（numw = 成员下标 + 1，
+ * 展开器直接落到该成员）；位置项续进当前跳转项。设计器换成员时前一个成员的初始化整个作废（U5）。
+ * 不给别的成员补零；成员耗尽后的位置项是多余项，丢弃。成员之下空位不写。
+ * 纯位置列表且项数不超过首成员容量时原样返回（与现版一致）。 */
+static void init_desugar_union(Type*adt,StructDef*sd,Node*n,int selfi){
+    int ni=n->lx->nitems, nout=0, cur=0, filled=0, cap=slot_cap(adt,0), jcap=0;
+    Node*J=NULL;
+    Node**out=malloc(sizeof(Node*)*(size_t)(ni?ni:1));
+    if(!out) init_oom("union 初始化列表");
+    for(int i=0;i<ni;i++){
+        Node*item=n->lx->items[i],*val; Type*mt; void*g;
+        int di=desg_of(item); Desg*d=di<0?NULL:&SYM.DESG[di];
+        if(i==0&&selfi>=0) d=&SYM.DESG[selfi];       /* 本列表自身是包装：第 0 项整体是它的内容 */
+        if(d){
+            int mi; char*tn;
+            if(d->is_member==1){
+                mi=init_member_index(adt,d->name);
+                if(mi<0){
+                    tn=ty_print(adt);
+                    cx_errorf("L%d: error: unknown field '%s' in initializer of '%s'\n",d->line,d->name?d->name:"?",tn?tn:"?");
+                    free(tn); free(out); return;
+                }
+            } else if(d->is_member==2) mi=view_slot_mi(sd,d->index);
+            else {
+                tn=ty_print(adt);
+                cx_errorf("L%d: error: array designator used on non-array type '%s'\n",d->line,tn?tn:"?");
+                free(tn); free(out); return;
+            }
+            val=(d==&SYM.DESG[selfi]&&i==0)?item:d->item->lx->items[0];   /* 项级设计器才拆一层包装 */
+            if(cur!=mi&&nout>0) nout=0;      /* U5：设计器换成员 → 前一个成员的初始化整个作废
+                                                （C11 6.7.9p19 同一子对象的覆盖；同宽成员上与「后写覆盖」同值） */
+            mt=slot_adt(sd,mi);
+            if(val->k==N_INITLIST){ J=val; jcap=val->lx->nitems; }   /* 列表值：它自己就是该成员的列表 */
+            else {
+                J=nnew(N_INITLIST); jcap=1;
+                J->lx->items=malloc(sizeof(Node*));
+                if(!J->lx->items) init_oom("union 成员列表");
+                J->lx->items[0]=val; J->lx->nitems=1;
+            }
+            J->numw=(tri_wide)mi+1; cur=mi; out[nout++]=J;
+            cap=agg_cap(mt); if(cap<1) cap=1;
+            filled=(val->k==N_INITLIST||init_item_whole(val,mt))?cap:1;
+            d->used=1;
+        } else {
+            int whole;
+            if(!J){                          /* 还没有设计器：位置项进首成员 */
+                cur=0; J=nnew(N_INITLIST); J->numw=1; jcap=0; out[nout++]=J;
+            }
+            mt=slot_adt(sd,cur); val=item;
+            whole=(val->k==N_INITLIST||init_item_whole(val,mt));
+            if(filled>=cap||(whole&&filled>0)) continue;     /* 多余项 */
+            g=grow(J->lx->items,&jcap,J->lx->nitems,sizeof(Node*));
+            if(!g) init_oom("union 成员列表");
+            J->lx->items=(Node**)g;
+            J->lx->items[J->lx->nitems]=val; J->lx->nitems++;
+            if(whole) filled=cap; else filled++;
+        }
+    }
+    for(int i=0;i<nout;i++) init_desugar_h(slot_adt(sd,(int)out[i]->numw-1),out[i],1);
+    free(n->lx->items);
+    n->lx->items=out; n->lx->nitems=nout;
+    if(selfi>=0) SYM.DESG[selfi].used=1;
 }
-/* 初始化列表的单个项：位置项或"设计器链 = 初始化式" */
-static Node* parse_init_item(Type*adt,int*curpos,InitFr*fr,int*nfr){
+static void init_desugar(Type*adt,Node*n){ init_desugar_h(adt,n,0); }
+/* 位置项的顺延目标（C11 6.7.9p17：位置项初始化"前一项之后"的下一个子对象）是一层**帧栈**：设计器链之后
+ * 的位置项先续接到最内层，内层耗尽（光标越过本层最后一个槽）就向外弹一层继续（`{ .p.y = 1, 4 }` 的 4 落到
+ * p 之后的成员；`{ [1][1]=5, [0][0]=1, 2 }` 的 2 落到 [0][1]；union 层选中成员之后即耗尽）。帧 = 该层的
+ * 包装列表 + 所在类型 + 叶子光标。链经过的每一层一帧（成员在匿名组里时路径穿过匿名层）；最外层不占栈位。 */
+#define INIT_FR_MAX 40
+#define INIT_LV_MAX 96                        /* 链经过的层数上限（设计器步数 + 穿过的匿名层） */
+typedef struct { Node *list; Type *adt; int k; int p; } InitFr;
+typedef struct { int kind; const char*name; int idx; Type *lt; int slot; Node *wrap; } InitLv;
+static Node* parse_init_item(Type*adt,int*ck,int*cp,InitFr*fr,int*nfr){
     int ln=cur()->line;
+    Node*val,*raw;
+    InitLv*lv; int nl=0,nst=0; Type*cadt;
     if(!at(".")&&!at("[")){
         Type*svadt=SYM.INIT_TY_ADT;
-        SYM.INIT_TY_ADT=init_sub_ty(adt,*curpos,NULL);
-        Node*it=parse_initval(); SYM.INIT_TY_ADT=svadt;
-        (*curpos)++;
+        Node*it;
+        SYM.INIT_TY_ADT=view_slot(adt,*ck);   /* 位置项的期望类型 = 光标所在槽 */
+        it=parse_initval(); SYM.INIT_TY_ADT=svadt;
+        cursor_step(adt,ck,cp,it);
         return it;
     }
-    int sm_is[32]; const char*sm_name[32]; int sm_idx[32]; int nst=0;
-    Type*sm_cadt[32];                         /* 第 i 步所在聚合体的语义类型 */
-    int sm_pos[32];                           /* 第 i 步的设计位置 */
-    Node*sm_wrap[32];                         /* 第 i 步的包装列表（含该项的下一层） */
-    Type*cadt=adt;
+    lv=malloc(sizeof(InitLv)*INIT_LV_MAX);    /* 堆上分配：不给每个初始化项增加栈帧（guest 栈小） */
+    if(!lv) init_oom("设计器链");
+    cadt=adt;
     while(at(".")||at("[")){
-        if(nst<32){ sm_cadt[nst]=cadt; }
-        if(nst>=32){
-            fprintf(stderr,"L%d: error: designator chain too deep (>32)\n",ln); exit(1); }
+        if(nst>=32){ free(lv); fprintf(stderr,"L%d: error: designator chain too deep (>32)\n",ln); exit(1); }
+        if(nl>=INIT_LV_MAX){ free(lv); fprintf(stderr,"L%d: error: initializer designator path too deep (>%d)\n",ln,INIT_LV_MAX); exit(1); }
         if(accept(".")){
-            if(!atk(TK_ID)){
-                cx_errorf("L%d: error: expected member name after '.' in initializer\n",ln); return nnew(N_ERR); }
-            const char*mn=cur()->s; take();
-            { int mchk=init_member_index(cadt,mn);   /* 成员存在性走语义谓词 */
-              if(!cadt||mchk<0){
-                  cx_errorf("L%d: error: unknown field '%s' in initializer%s\n",ln,mn,
-                          cadt?"":" (braced scalar has no members)"); return nnew(N_ERR);
-              } }
-            sm_is[nst]=1; sm_name[nst]=mn; sm_idx[nst]=0; sm_pos[nst]=init_member_index(cadt,mn); nst++;
-            cadt=init_sub_ty(cadt,0,mn);
+            StructDef*csd; int mi;
+            if(!atk(TK_ID)){ cx_errorf("L%d: error: expected member name after '.' in initializer\n",ln); free(lv); return nnew(N_ERR); }
+            {   const char*mn=cur()->s; take();
+                csd=struct_of(cadt); mi=csd?init_member_index(cadt,mn):-1;   /* 成员存在性走语义谓词 */
+                if(!cadt||mi<0){
+                    cx_errorf("L%d: error: unknown field '%s' in initializer%s\n",ln,mn,cadt?"":" (braced scalar has no members)");
+                    free(lv); return nnew(N_ERR);
+                }
+                /* 匿名层：成员在匿名组里 → 本层记「槽设计器」（匿名聚合体没有名字），进组再找，
+                 * 直到它是该层的普通成员 */
+                while(csd&&csd->m[mi].anon){
+                    if(nl>=INIT_LV_MAX){ free(lv); fprintf(stderr,"L%d: error: initializer designator path too deep (>%d)\n",ln,INIT_LV_MAX); exit(1); }
+                    lv[nl].kind=2; lv[nl].name=NULL; lv[nl].idx=view_mslot(csd,mi); lv[nl].lt=cadt; lv[nl].slot=lv[nl].idx; nl++;
+                    cadt=csd->anon_adt[csd->m[mi].anon-1]; csd=struct_of(cadt); mi=init_member_index(cadt,mn);
+                }
+                lv[nl].kind=1; lv[nl].name=mn; lv[nl].idx=0; lv[nl].lt=cadt; lv[nl].slot=view_mslot(csd,mi); nl++;
+                cadt=csd->m[mi].adt;
+            }
+            nst++;
         } else {
+            Node*e; tri_wide v=0;
             take();
-            Node*e=parse_expr(); tri_wide v=0;
+            e=parse_expr();
             if(!const_eval(e,&v)||v<0){
-                cx_errorf("L%d: error: array designator index must be a non-negative integer constant\n",ln); return nnew(N_ERR);
+                cx_errorf("L%d: error: array designator index must be a non-negative integer constant\n",ln);
+                free(lv); return nnew(N_ERR);
             }
             expect("]");
             if(!(cadt&&type_kind(cadt)==TY_ARRAY)){
-                char*tn=ty_print(cadt);   /* 诊断文本：走打印唯一出口，不入产物 */
-                cx_errorf("L%d: error: array designator used on non-array type '%s'\n",ln,tn?tn:"?"); free(tn); return nnew(N_ERR);
+                char*tn=ty_print(adt);   /* 诊断文本：走打印唯一出口，不入产物 */
+                cx_errorf("L%d: error: array designator used on non-array type '%s'\n",ln,tn?tn:"?");
+                free(tn); free(lv); return nnew(N_ERR);
             }
-            { int cnt=(int)type_array_len(cadt);   /* 语义维度（与类型串首维同值；空维度 = -1 不查） */
-              if(cnt>0&&v>=cnt){
-                  cx_errorf("L%d: error: array designator index %lld exceeds array bounds (%d)\n",
-                          ln,(long long)v,cnt); return nnew(N_ERR);
-              } }
-            sm_is[nst]=0; sm_name[nst]=NULL; sm_idx[nst]=(int)v; sm_pos[nst]=(int)v; nst++;
-            cadt=init_sub_ty(cadt,0,NULL);
+            {   int cnt=(int)type_array_len(cadt);   /* 语义维度（与类型串首维同值；空维度 = -1 不查） */
+                if(cnt>0&&v>=cnt){
+                    cx_errorf("L%d: error: array designator index %lld exceeds array bounds (%d)\n",ln,(long long)v,cnt);
+                    free(lv); return nnew(N_ERR);
+                }
+            }
+            lv[nl].kind=0; lv[nl].name=NULL; lv[nl].idx=(int)v; lv[nl].lt=cadt; lv[nl].slot=(int)v; nl++;
+            cadt=type_base(cadt);
+            nst++;
         }
     }
     expect("=");
-    Node*val;
     { Type*svadt=SYM.INIT_TY_ADT;
       SYM.INIT_TY_ADT=cadt; val=parse_initval(); SYM.INIT_TY_ADT=svadt; }
-    for(int i=nst-1;i>=0;i--){
+    raw=val;                                  /* 链最内层的初始化式 */
+    for(int i=nl-1;i>=0;i--){                 /* 一层一个包装，由内到外；包装自身的设计器 = 该层选中的子对象 */
         Node*w=nnew(N_INITLIST);
-        w->lx->items=malloc(sizeof(Node*)); w->lx->items[0]=val; w->lx->nitems=1;
-        desg_add(w,sm_is[i],sm_name[i],sm_idx[i],ln);
-        val=w; sm_wrap[i]=w;
+        w->lx->items=malloc(sizeof(Node*));
+        if(!w->lx->items) init_oom("设计器包装");
+        w->lx->nitems=1; w->lx->items[0]=val;
+        desg_add(w,lv[i].kind,lv[i].name,lv[i].idx,ln);
+        val=w; lv[i].wrap=w;
     }
-    *curpos = sm_pos[0]>0 ? sm_pos[0] : 0;
-    /* 顺延帧栈：外→内（W_1 … W_{n-1}）；链深 1 时只有最外层（curpos） */
+    /* 调用方的光标：最外层包装是整体项，落在链首所选槽之后；链只有一层时按初始化式本身推进 */
+    *ck=lv[0].slot; *cp=0; cursor_step(adt,ck,cp,nl==1?raw:lv[0].wrap);
+    /* 帧：第 1..nl-1 层各一帧（内层在后），光标落在该层被选中的槽之后；最内层按初始化式本身推进
+     * （叶子项落进聚合体成员 → 还能在它内部续接） */
     *nfr=0;
-    for(int i=1;i<nst&&*nfr<INIT_FR_MAX;i++){
-        fr[*nfr].list=sm_wrap[i]; fr[*nfr].adt=sm_cadt[i];
-        fr[*nfr].pos=sm_pos[i]+1; (*nfr)++;
+    /* 定长表纪律：帧栈满 = 硬报错，不静默丢帧（丢了最内层的帧，续接项会写给外层，静默算错——
+     * 实测：匿名 struct 嵌套 41 层、`{ .v = 1, 2 }` 曾编出 w = 0）。帧数 = 链经过的层数 − 1。 */
+    if(nl-1>INIT_FR_MAX){
+        cx_errorf("L%d: error: designator path crosses too many levels (>%d)\n",ln,INIT_FR_MAX+1);
+        free(lv); return nnew(N_ERR);
     }
+    for(int i=1;i<nl;i++){
+        InitFr*cf=&fr[i-1];
+        cf->list=lv[i].wrap; cf->adt=lv[i].lt; cf->k=lv[i].slot; cf->p=0;
+        cursor_step(cf->adt,&cf->k,&cf->p,i==nl-1?raw:lv[i].wrap);
+        (*nfr)++;
+    }
+    free(lv);
     return val;
 }
 
@@ -4046,26 +4221,26 @@ static Node* parse_initval(void){
 static Node* parse_initval_r(void){
     if(accept("{")){
         Node*n=nnew(N_INITLIST); int cap=0;
-        Type*ladt=SYM.INIT_TY_ADT; int curpos=0;
-        InitFr fr[INIT_FR_MAX]; int nfr=0;   /* 位置项的顺延帧栈（最内层 = fr[nfr-1]） */
+        Type*ladt=SYM.INIT_TY_ADT; int curk=0, curp=0;   /* 本层的叶子光标 */
+        InitFr fr[INIT_FR_MAX]; int nfr=0;   /* 位置项的续接帧栈（最内层 = fr[nfr-1]） */
         if(!at("}")){
             for(;;){
-                /* 先弹掉已耗尽的内层帧（`.p.y = 1, 4`：y 是 p 的末成员 → 4 属于外层） */
-                while(nfr>0&&agg_exhausted(fr[nfr-1].adt,fr[nfr-1].pos)) nfr--;
+                /* 先弹掉已耗尽的内层帧（`.p.y = 1, 4`：y 是 p 的末成员 → 4 属于外层；union 层选中成员后即耗尽） */
+                while(nfr>0&&fr[nfr-1].k>=view_nslot(fr[nfr-1].adt)) nfr--;
                 if(nfr>0&&!at(".")&&!at("[")){
                     /* 链式设计器之后的位置项：续接到最内层未耗尽的帧 */
                     InitFr*cf=&fr[nfr-1];
                     int icap=cf->list->lx->nitems;
+                    Node*it; Type*svadt;
                     cf->list->lx->items=grow(cf->list->lx->items,&icap,cf->list->lx->nitems,sizeof(Node*));
-                    { Type*svadt=SYM.INIT_TY_ADT;
-                      SYM.INIT_TY_ADT=init_sub_ty(cf->adt,cf->pos,NULL);
-                      Node*it=parse_initval(); SYM.INIT_TY_ADT=svadt;
-                      cf->list->lx->items[cf->list->lx->nitems++]=it; }
-                    cf->pos++;
+                    svadt=SYM.INIT_TY_ADT;
+                    SYM.INIT_TY_ADT=view_slot(cf->adt,cf->k);
+                    it=parse_initval(); SYM.INIT_TY_ADT=svadt;
+                    cf->list->lx->items[cf->list->lx->nitems]=it; cf->list->lx->nitems++;
+                    cursor_step(cf->adt,&cf->k,&cf->p,it);
                 } else {
                     n->lx->items=grow(n->lx->items,&cap,n->lx->nitems,sizeof(Node*));
-                    n->lx->items[n->lx->nitems++]=parse_init_item(ladt,&curpos,fr,&nfr);
-                }
+                    n->lx->items[n->lx->nitems]=parse_init_item(ladt,&curk,&curp,fr,&nfr); n->lx->nitems++;                }
                 if(!accept(",")) break;
                 if(at("}")) break;            /* 尾逗号 */
             }
@@ -6036,7 +6211,7 @@ static int agg_cap(Type*adt){
     {   StructDef*sd=struct_of(adt);
         if(sd){
             if(sd->nm<=0) return 1;
-            if(sd->is_union) return agg_cap(sd->m[0].adt);
+            if(sd->is_union) return agg_cap(slot_adt(sd,0));   /* DEF-INIT-ANON-01：按首槽取（首成员可能是匿名组） */
             {   int n=0;
                 for(int mi=0;mi<sd->nm;mi=slot_next(sd,mi)){
                     int c=agg_cap(slot_adt(sd,mi)); if(c<0) return -1; n+=c; }
@@ -6055,7 +6230,7 @@ static void agg_leaf(Type*adt,int off,int pos,int*loff,Type**lout){
     }
     {   StructDef*sd=struct_of(adt);
         if(sd){
-            if(sd->is_union){ agg_leaf(sd->m[0].adt, off+sd->m[0].off, pos, loff, lout); return; }
+            if(sd->is_union){ agg_leaf(slot_adt(sd,0), off+slot_off(sd,0), pos, loff, lout); return; }   /* DEF-INIT-ANON-01 */
             for(int mi=0;mi<sd->nm;mi=slot_next(sd,mi)){
                 Type*sat=slot_adt(sd,mi);
                 int c=agg_cap(sat); if(c<1) c=1;
@@ -6087,8 +6262,14 @@ static int init_list_expand(Type*adt,int off,Node*list){
     SYM.IEXPAND_DEPTH++; n0=SYM.NISTEP;
     if((sd=struct_of(adt))!=NULL){             /* 结构体：按槽顺序（匿名聚合体整体一槽） */
         int mi=0, pos=0;                        /* mi=当前槽的首成员；pos=当前（聚合体）槽内已填的叶子数 */
-        for(int i=0;i<list->lx->nitems&&mi<sd->nm;i++){
+        for(int i=0;i<list->lx->nitems;i++){
             Node*it=list->lx->items[i];
+            if(it->k==N_INITLIST&&it->numw>0){   /* 成员跳转项（ADR-52 §4.5）：union 列表按列表顺序落到指定成员 */
+                int jm=(int)it->numw-1; if(jm>=sd->nm) break;
+                init_list_expand(slot_adt(sd,jm), off+slot_off(sd,jm), it);
+                continue;
+            }
+            if(mi>=sd->nm) break;
             Type*sat=slot_adt(sd,mi); int soff=off+slot_off(sd,mi);
             int cap=agg_cap(sat);
             if(it->k!=N_INITLIST&&cap>1&&!init_item_whole(it,sat)){

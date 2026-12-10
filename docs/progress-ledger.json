@@ -1664,6 +1664,40 @@
         "tests"
       ],
       "next": "清零契约确认报告已取证（三类对象都是整体清零后按列表写入）；union 同根三条规则按宿主实测定稿（clang 与 gcc 85 例逐例一致）；六项缺陷批 1 = DEF-INIT-ANON-01/02 + 具名 union 三条规则，基于统一的槽 / 叶子字段视图"
+    },
+    {
+      "batch": "六项缺陷批 1（ADR-52；用户 2026-12-10 裁决 = 架构治理硬规则 1 的第一次执行）：初始化落位改用统一的槽 / 叶子视图。修 DEF-INIT-ANON-01（union 容量与叶子只认 m[0].adt）、DEF-INIT-ANON-02（匿名成员上的设计器错位）、DEF-INIT-DESIG-01（新量出：`struct { char name[8]; int len; } = { .len = 3 }` 编出 len = 0、name[1] = 3，无匿名成员无 union），以及具名 / 匿名 union 的宿主规则 U1–U6（含实现期补测的 U5′ 换成员即作废）与多叶子槽规则 S1。改动面：视图块（view_nslot / view_slot_mi / view_mslot / view_slot / slot_cap / item_is_leaf / cursor_step）、脱糖改槽表 + 叶子光标（init_desugar_h）、union 层发成员跳转项（init_desugar_union，借 Node.numw）、解析器设计器链按槽路径建包装与续接帧（InitLv 堆上；槽设计器 is_member == 2）、agg_cap / agg_leaf 的 union 分支取首槽、展开器认识成员跳转项",
+      "commit": "本笔",
+      "src_sha256_16": "ac935f5d8b0c44bd",
+      "lines": 12922,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18261198,
+      "heap_note": "36.3%（上一条 37.1%，−384147 tryte；源码 12741 → 12922 行）。峰值对被编译程序的形状敏感（分配序列台阶），不当作优化收益，只按实测入账",
+      "l3": "PASS：冒烟：stage1 自编译 + 样例逐字节恒等 + 运行 exit16 + 反例拒绝 PASS；探针期望值 oracle：23 例与宿主 gcc 运行一致 PASS；stage1 电池：25 PASS / 0 FAIL；stage2 电池：25 PASS / 0 FAIL；固定点：stage2 与 stage1 逐字节一致 + 样例/电池一致 PASS",
+      "diffid": "差分恒等：基线接受 44（拒绝 4）；目标文件相同 44 / 不同 0；最终链接接受 1，相同 1 / 不同 0；ASan/UBSan 报错 0。基线 = 上一提交 6e9a685 源码的 O2 二进制；ASan 二进制作第 3 参数实传。自编译输入：730534 B sha256 4cb6206b4d51ff87…（基线=新：True；与 guest 自编译现存产物 selfheap.trv 相同：True）",
+      "lock": "实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：201 PASS / 0 FAIL（含 L 进度账本核对：最后一条贴着当前源码与五项棘轮，堆峰值 ≤ 60.0%，各批棘轮只降不升；71 批）",
+      "gates": "极简门禁（全量 / fast 未跑；主树二进制）：定向 21 套（17 套清单 + DEF-PARAM 套件 + 本批三个新套件）逐套经 runner 默认 strict 全 PASS；深度 / 栈安全契约 12 项 PASS（批 1 把每层初始化列表的栈帧从 1080 加到 1440 tryte；另测 guest 自编译的编译器编 4200 层嵌套初始化列表正常、4319 层起诚实报 too deep）；规则探针四轮 0 红；三个新套件与形参套件用 ASan + UBSan 版编译器复跑全绿、0 报告",
+      "suites": "全量清单 192 → 195（新增 trirv_cc_init_designator 529、trirv_cc_init_matrix 464、trirv_cc_zero_contract 19）；trirv_cc_param_count 21 → 23（补宏形参名表 16 → 17 硬报错的机检）",
+      "red_self_proof": "三个新套件在旧编译器（6e9a685 的 O2 二进制）上：落位契约 305 PASS / 224 FAIL；形态矩阵 355 PASS / 109 FAIL（宿主对拍 90 + 目标编码别名 16 + 边界 2 + 能力上限 1）；清零契约 17 PASS / 2 FAIL。规则探针诚实基线 55 / 163 红（四轮；更早报的 49 是驱动把编译器拒绝排除在比对之外的低估），修后 0",
+      "rule1_deliverables": "架构图 = 蓝图 §2.3（初始化落位引擎与匿名组叶子视图）；不变量清单 = docs/INVARIANTS.md（通用 G-1 + 初始化引擎 I-1…I-8）；形态矩阵 = 上面三个套件（宿主 oracle 合并编译 tests/_host_oracle.py：一例一程序时 529 例 346 s，合并后 14 s，VM 侧程序文本不变）",
+      "rule2_finding": "写不变量清单时照出批 1 自己的一处静默丢条：续接帧栈 fr[40] 满了不再压帧，匿名 struct 嵌套 41 层的 `{ .v = 1, 2 }` 编出 w = 0（旧引擎在这一形态上是对的）→ 改为硬报错 designator path crosses too many levels (>41)，不产出文件；矩阵补 40 层边界与 41 层能力上限",
+      "constraint3": "trirv_type.c 覆盖率逐函数判定入账蓝图 §5.1.1：没有任何函数因类型串退役失去执行，下降来自首测后新增的 24 个未执行函数（6b9edd0）；38 个未执行函数全无生产调用点，B 类为 0；按规则 4 重标 A 10 个 / B 0 / C 0 / 白盒夹具 1 / 待裁决 3 / C++ 预留 24（三类装不下）",
+      "scratch_verification": "先在 tmp 副本上做完整取证再打主树（源码逐字节相同，指纹见上）：自编译 730534 B；规则探针四轮 0 红；430 例分类矩阵 宿主对拍 370 / 0 错 + 跨宽度别名 60 按目标编码一致；三个新套件 O2 与 ASan 版全绿；宽口径字节恒等 903 个输入，新拒绝 0，非规则形态的差异只有 6 个（tvm:union_designated / union_nested_struct / cl_union、wb:t8 / w1 / w2，前三个是少发冗余零步骤，后三个由错变对）；矩阵 440 个程序按形态归并：86 个形态 = 双方都拒 2 + 修错 48 + 全对同产物 33 + 全对产物异 3（都是局部对象，union 之下不再发冗余零步骤，短 8–16 B），红 0",
+      "scope_note": "同批只动初始化落位引擎与其测试。多余初始化式不诊断（宿主是 warning，编译器只有 error 通道）。设计器路径超过 41 层是新的能力上限（硬报错）。结构体冗余零步骤保留（为非规则输入的产物字节稳定）",
+      "push_state": "origin/cpp-frontend = 7b9e42e；f4bcfe7 之后各笔都只本地提交，不推送",
+      "not_run": "全量 / fast 未跑（极简模式）；run_all_tests.py --san 未跑；trirv_type.c A 类未删（待裁决）",
+      "census": [
+        "cc",
+        "tests",
+        "docs"
+      ],
+      "next": "M3-3c HIR 校验器层 1 + 层 2 最小集（候选输入：展开器与解析器两处光标代码的一致性核对）；六项批 2（DEF-INIT-STR-01/02）"
     }
   ]
 }
