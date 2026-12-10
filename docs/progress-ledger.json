@@ -1898,6 +1898,25 @@
       "new_suite": "tests/trirv_cc_hir_verify_lock.py 15 PASS / 0 FAIL（--red 20 PASS）：新增 E 组层 1 自检 9/9 + 五类判据覆盖；红自证加一条「关掉 NONE 检查 → 自检必须红（rc=91）」（现编变异体，不改工作树）",
       "audit": "层 1 按文档口径拒 TY_SRC_NONE（INVARIANTS「NONE=未设置，层 1 拒」），而 A09 实测 none=0 —— 拒 NONE 在自举 + 44 例语料上零误报，等于把「发射点漏标」变成机检；同时确认 rec_from_line 重建路径一律标 NA（不是 NONE），故 peephole 不会因标记退化被误判",
       "decision": "层 1 只做单记录 + 表可判的约束；数据流类（标签可解析、帧内偏移、调用签名）留给 A13 层 2；A16 再把结构性约束抽成 REC_SPEC 表由表驱动"
+    },
+    {
+      "batch": "A13（2026-12-11）：HIR 校验器层 2 —— hir_verify_function(stage,DiagSink*) 三类判据：① 帧内偏移下界（frame>0 且 base==s0 的 load/store，imm < -frame 即越界；只查下界，正偏移是 caller 实参区不查）② 标签定义唯一（整程序级，同一 atom 不得两条 LABEL）③ 本地 _L 标签引用必须已定义（外部符号 main/__str_*/导入函数跳过）；frame<=0 的块跳过 ① 并记 PARTIAL 不判 REJECT；新增尾段校验点（rec_concat_blocks 后 hir_verify_stage(NULL,HIR_S2_CONCAT,&HIRV_DG_TAIL)，只校不改故不进 MUTATOR_REGISTRY）；顺带修 ITAB 计数差一（末尾 {NULL} 哨兵被 sizeof 算成一条，nitab 统一走 hir_itab_n()）",
+      "commit": "本笔",
+      "src_sha256_16": "4e895dc4ae01c408",
+      "lines": 13564,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18941094,
+      "heap_note": "37.7%（18,941,094 / 50,266,112）——极简门禁堆探针实测；较 A12 的 37.5% 升 0.2pt（层 2 三判据 + 尾段校验 + 自检）",
+      "gate": "tools/gate_fast.sh a13-hir-l2 298s 全绿：类型探针 495 项 16/0、覆盖率 8/0、VMT 36/0、diffid 44 例逐字节相同（基线接受 43/拒绝 5）、ASan/UBSan 0 报错；自举 96k 指令跑过两层校验零 reject、零 stage_bad",
+      "new_suite": "tests/trirv_cc_hir_verify_lock.py 18 PASS / 0 FAIL（--red 24 PASS）：新增层 2 自检 6/6、层 2 三类判据覆盖、尾段调用点存在性；红自证加一条「关掉帧下界检查 → 层 2 自检必红（rc=91）」；C 组断言从 unimpl>0 改为 unimpl==0（两层实现后退回桩实现会立刻红）",
+      "audit": "两处实现事实：① ITAB 末尾 {NULL,0,0,0,0} 是哨兵，sizeof 会多算一条——层 1 原本靠「名字非空」兜住，边界算错但没漏判，现统一 hir_itab_n()；② 尾段校验必须单独设调用点，三个 mutator 都在 S1/S0，S2 的整程序视角此前没有入口；③ 自检入口原用位运算 | 聚合，被词法锁（guest 上 & | ^ 逐 trit 取 min/max/XOR，语义与位标志不同）当场拦下 → 改顺序调用后相加，锁恢复 33/33",
+      "decision": "层 2 只做帧上下文与整程序可判的三件事；调用签名 arity 需要符号表口径（TRVO 导入签名与 C 原型可能不一致），留给 G-M4-2，不在 A13 里硬塞"
     }
   ]
 }

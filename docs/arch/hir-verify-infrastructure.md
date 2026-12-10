@@ -183,7 +183,13 @@ Torque 的做法是「类型定义 → 自动生成校验器」。本项目不�
 | 批次 | [`m3-pipeline.md`](m3-pipeline.md)「校验的调度与阶段」 | `A14` 钩子 + 锁、`A15` 阶段方言、`A16` 规格表生成测试 |
 | 决策 | [`ADR-54`](../ADR-54-VERIFY-INFRASTRUCTURE.md) | P0/P1 采纳、P2 改造采纳、GCC/Go 延后、TCC 不做、驻留不返工 |
 
-**进度**：`hir_verify_stage` 钩子与三条锁**已落地（A14）**；**层 1 已落地（A12）**；阶段常量与层 2 分流（A15）、`REC_SPEC` 表与生成器（A16）、层 2（A13）待建。
+**进度**：`hir_verify_stage` 钩子与三条锁**已落地（A14）**；**层 1（A12）与层 2（A13）已落地**；阶段常量与层 2 分流（A15）、`REC_SPEC` 表与生成器（A16）待建。
+
+**A13 层 2 的三类判据**（要帧上下文或整程序视角）：① 帧内偏移下界——函数块 `frame>0` 时以 `s0` 为基的 load/store
+偏移不得低于 `-frame`（**只查下界**：正偏移是 caller 实参区，查上界会全线误报）；② 标签定义唯一（整程序）；
+③ 本地 `_L` 标签被引用必须已定义（外部符号跳过）。帧大小未知（`frame<=0`）→ 跳过 ① 并记 **PARTIAL**。
+**尾段校验点**：`rec_concat_blocks()` 之后加一次 `hir_verify_stage(NULL,HIR_S2_CONCAT,&HIRV_DG_TAIL)`——
+跨块引用只有拼接后才看得见；它不是 mutator（只校不改），故不进 `MUTATOR_REGISTRY`。
 
 **A12 层 1 的五类判据**（单记录 + 表可判，不做数据流）：① `type_src` 未设置（`NONE`）→ 拒，这是 A09「`none=0`」硬指标的机检；
 ② `type_src` 越界（4..8）；③ `kind` 落在保留空洞 5..7；④ 逐 `kind` 字段语义（`EMPTY` 全 0、`LABEL`/`SYM` 的 A 是 atom、

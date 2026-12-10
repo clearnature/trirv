@@ -7837,6 +7837,7 @@ typedef struct { const char *who; int stage_bad; const char *last; } HirDiag;
 static HirDiag HIRV_DG_DROP  = {"drop_jump_to_next",0,NULL};
 static HirDiag HIRV_DG_RELBL = {"relabel_fns_order",0,NULL};
 static HirDiag HIRV_DG_PEEP  = {"peephole",0,NULL};
+static HirDiag HIRV_DG_TAIL  = {"tail(concat)",0,NULL};   /* A13 尾段整程序校验（不是 mutator，只校不改） */
 
 static const char* hir_stage_name(int s){
     switch(s){
@@ -7858,11 +7859,14 @@ static int hir_stage_of(void){          /* 唯一判据来源：只读对象状�
  *      出现即说明有人新增了记录种类却没登记语义。
  *   ④ 逐 kind 字段语义：EMPTY 全 0；LABEL/SYM 的 A 是 atom；RAW 的 A 是 raw 下标；INS 的索引在 ITAB 内且名字非空。
  * 报错上限 8 条（`HIR_L1_MAX_REPORT`）：首错之后的刷屏会把真正的根因埋掉。 */
+/* ITAB 末尾有 `{NULL,0,0,0,0}` 哨兵——`sizeof` 会把哨兵算成一条，这里按名字数到哨兵为止。
+ * 差一的机会成本：kind 索引落到哨兵上，层 1 的「名字非空」检查会拦，但边界应当先算对。 */
+static int hir_itab_n(void){ int n=0; while(ITAB[n].n) n++; return n; }
 #define HIR_L1_MAX_REPORT 8
 static int hir_l1_reports, hir_l1_fails, hir_l1_quiet;
 
 static int hir_l1_check(long long r,int idx,HirDiag *dg){
-    int nitab=(int)(sizeof(ITAB)/sizeof(ITAB[0]));
+    int nitab=hir_itab_n();
     int kind=rec_kind(r),a=rec_a(r),b=rec_b(r),c=rec_c(r),ts=rec_tsrc(r);
     const char *why=NULL;
     if(ts==TY_SRC_NONE) why="type_src 未设置（NONE）：发射点漏标，A09 硬指标 none=0";
@@ -7891,7 +7895,7 @@ static int hir_l1_check(long long r,int idx,HirDiag *dg){
 /* A12 白盒自检（TRV_HIR_SELFTEST=1，只报不写产物）：构造合法 / 非法记录，层 1 的判定必须对上。
  * 这是层 1 的「能红自证」——没有它，层 1 全绿只说明「没跑过违规样本」。 */
 static int hir_l1_selftest(void){
-    int nitab=(int)(sizeof(ITAB)/sizeof(ITAB[0]));
+    int nitab=hir_itab_n();
     struct { long long r; int want; const char *tag; } t[]={
         { rec_pack_ts(REC_KIND_INS+0,0,0,0,TY_SRC_NONE), 1, "INS(ADD) ts=NONE 非法（漏标）" },
         { rec_pack_ts(REC_KIND_INS+0,0,0,0,TY_SRC_NA),   0, "INS(ADD) ts=NA 合法" },
@@ -7928,7 +7932,142 @@ static int hir_verify_record(int stage,HirDiag *dg){
     return bad? HIR_REJECT : HIR_CLOSED;
 }
 /* 层 2：函数级 / 整程序级（标签可解析、帧内偏移、调用签名）。A13 实现；当前 HIR_UNIMPL */
-static int hir_verify_function(void){ return HIR_UNIMPL; }
+/* 层 2（A13）：函数级 / 整程序级。三件事，都要数据流或帧上下文，层 1 做不了：
+ *  ① 帧内偏移下界：函数块 frame>0 时，以 s0 为基的 load/store 偏移不得低于 -frame（局部槽越界）。
+ *     **只查下界**——正偏移可能是 caller 帧里的实参区，不是本帧的槽，查上界会全线误报。
+ *  ② 标签定义唯一：同一 atom 不得有两条 LABEL 记录（整程序级）。
+ *  ③ 本地标签可解析：分支 / `JAL` 引用的 atom 若名字以 `_L` 开头（relabel 生成的本地标签），
+ *     必须有对应 LABEL 记录；外部符号（`main` / `__str_*` / 导入函数）不在本地标签域，跳过。
+ * 帧大小未知（`frame<=0`：中途失败、`_start` 合成块）→ 该块跳过 ① 并记 **PARTIAL**，不是 REJECT。 */
+#define HIR_L2_MAX_REPORT 8
+static int hir_l2_reports, hir_l2_fails, hir_l2_skipped, hir_l2_quiet;
+
+static int rec_is_load(const char*n);      /* 定义在记录还原段（后面）；层 2 先用 */
+static int rec_is_store(const char*n);
+
+static const char* hir_l2_name(long long r){
+    int kind=rec_kind(r);
+    if(kind<REC_KIND_INS) return NULL;
+    int ix=kind-REC_KIND_INS, nitab=hir_itab_n();
+    if(ix<0||ix>=nitab||!ITAB[ix].n) return NULL;
+    return ITAB[ix].n;
+}
+static void hir_l2_report(HirDiag *dg,int idx,const char *why,long long r){
+    hir_l2_fails++;
+    if(!hir_l2_quiet&&hir_l2_reports<HIR_L2_MAX_REPORT){
+        hir_l2_reports++;
+        fprintf(stderr,"[hir_verify:L2] %s：记录#%d kind=%d a=%d b=%d c=%d —— %s\n",
+                (dg&&dg->who)?dg->who:"?",idx,rec_kind(r),rec_a(r),rec_b(r),rec_c(r),why);
+    }
+    if(dg) dg->last=why;
+}
+static int hir_l2_frame(long long r,int idx,const RecBlock *blk,HirDiag *dg){
+    const char *n=hir_l2_name(r);
+    if(!n) return 0;
+    int ix=rec_kind(r)-REC_KIND_INS;
+    int is_ls=(ITAB[ix].fmt==1&&rec_is_load(n))||(ITAB[ix].fmt==2&&rec_is_store(n));
+    if(!is_ls) return 0;
+    if(rec_b(r)/243!=FP) return 0;                   /* 只查 s0 相对 */
+    if(blk->frame<=0){ hir_l2_skipped++; return 0; }  /* 帧大小未知：跳过，记 PARTIAL */
+    int imm=rec_a(r)-REC_BIAS;
+    if(imm < -blk->frame){ hir_l2_report(dg,idx,"s0 相对偏移低于帧底（局部槽越界）",r); return 1; }
+    return 0;
+}
+static int hir_l2_labels(HirDiag *dg){
+    int natom=CG.NATOM, bad=0;
+    if(!CG.RECF||natom<=0) return 0;
+    unsigned char *def=calloc((size_t)natom,1);
+    if(!def) return 0;
+    for(int i=0;i<CG.NREC;i++){
+        long long r=CG.RECF[i];
+        if(rec_kind(r)!=REC_KIND_LABEL) continue;
+        int a=rec_a(r);
+        if(a<0||a>=natom) continue;                   /* 域外已被层 1 拦下 */
+        if(def[a]){ hir_l2_report(dg,i,"同一标签被定义两次",r); bad++; }
+        def[a]=1;
+    }
+    for(int i=0;i<CG.NREC;i++){
+        long long r=CG.RECF[i];
+        const char *n=hir_l2_name(r);
+        if(!n) continue;
+        int ix=rec_kind(r)-REC_KIND_INS;
+        int is_ref=(ITAB[ix].fmt==2&&!rec_is_store(n))||!strcmp(n,"JAL");
+        if(!is_ref) continue;
+        int a=rec_a(r);
+        if(a<0||a>=natom) continue;
+        const char *nm=atom_name(a);
+        if(!nm||strncmp(nm,"_L",2)) continue;          /* 非本地标签域 */
+        if(!def[a]){ hir_l2_report(dg,i,"本地标签被引用但未定义",r); bad++; }
+    }
+    free(def);
+    return bad;
+}
+static int hir_verify_function(int stage,HirDiag *dg){
+    int bad=0, sk0=hir_l2_skipped;
+    if(stage==HIR_S1_BLOCKS){
+        for(int b=0;b<CG.NBLOCKS;b++)
+            for(int i=0;i<CG.BLOCKS[b].nrec;i++)
+                bad+=hir_l2_frame(CG.BLOCKS[b].recs[i],i,&CG.BLOCKS[b],dg);
+    } else if(stage==HIR_S2_CONCAT){
+        bad+=hir_l2_labels(dg);
+    }
+    if(bad) return HIR_REJECT;
+    return (hir_l2_skipped>sk0)? HIR_PARTIAL : HIR_CLOSED;
+}
+
+/* A13 白盒自检：层 2 的两类判据各给合法 / 违规样本。没有它，「层 2 全绿」只说明没跑过坏样本。 */
+static int hir_l2_selftest(void){
+    int n=0,bad=0;
+    hir_l2_quiet=1;
+    int nitab=hir_itab_n();
+    int lw=-1,beq=-1;
+    for(int i=0;i<nitab;i++){
+        if(!strcmp(ITAB[i].n,"LW")) lw=i;
+        if(!strcmp(ITAB[i].n,"BEQ")) beq=i;
+    }
+    /* ① 帧下界（frame=64） */
+    {
+        RecBlock blk; blk.recs=NULL; blk.nrec=0; blk.frame=64;
+        struct { int imm; int want; const char *tag; } t[]={
+            { -64, 0, "LW -64(s0) 恰在帧底 合法" },
+            { -65, 1, "LW -65(s0) 越过帧底 非法" },
+            {  8, 0, "LW +8(s0) 正向偏移（caller 实参区）不查" },
+        };
+        for(int i=0;i<3;i++){
+            long long r=rec_pack_ts(REC_KIND_INS+lw,t[i].imm+REC_BIAS,rec_bpack(1,FP),0,TY_SRC_NA);
+            int got=hir_l2_frame(r,i,&blk,NULL);
+            n++; if(got!=t[i].want){ bad++; fprintf(stderr,"L2_SELFTEST 不符：%s（期望 %d 实得 %d）\n",t[i].tag,t[i].want,got); }
+        }
+    }
+    /* ② 标签唯一 / 本地标签可解析（临时占用 RECF 视图，事后还原） */
+    if(!CG.RECF&&CG.NREC==0){
+        int a1=atom_intern("_Lsel_a"), a2=atom_intern("_Lsel_b"), a3=atom_intern("_Lsel_missing");
+        long long *save_recf=CG.RECF; int save_n=CG.NREC;
+        long long R[8]; int k;
+        /* 合法：a1 定义，分支到已定义的 a2 */
+        k=0;
+        R[k++]=rec_pack_ts(REC_KIND_LABEL,a1,0,0,TY_SRC_NA);
+        R[k++]=rec_pack_ts(REC_KIND_LABEL,a2,0,0,TY_SRC_NA);
+        R[k++]=rec_pack_ts(REC_KIND_INS+beq,a2,rec_bpack(1,2),0,TY_SRC_NA);
+        CG.RECF=R; CG.NREC=k;
+        n++; if(hir_l2_labels(NULL)){ bad++; fprintf(stderr,"L2_SELFTEST 不符：合法标签集被判违规\n"); }
+        /* 违规 1：同一标签定义两次 */
+        k=0;
+        R[k++]=rec_pack_ts(REC_KIND_LABEL,a1,0,0,TY_SRC_NA);
+        R[k++]=rec_pack_ts(REC_KIND_LABEL,a1,0,0,TY_SRC_NA);
+        CG.RECF=R; CG.NREC=k;
+        n++; if(!hir_l2_labels(NULL)){ bad++; fprintf(stderr,"L2_SELFTEST 不符：重复标签未被拒\n"); }
+        /* 违规 2：_L 开头的本地标签被引用但未定义 */
+        k=0;
+        R[k++]=rec_pack_ts(REC_KIND_INS+beq,a3,rec_bpack(1,2),0,TY_SRC_NA);
+        CG.RECF=R; CG.NREC=k;
+        n++; if(!hir_l2_labels(NULL)){ bad++; fprintf(stderr,"L2_SELFTEST 不符：悬空本地标签未被拒\n"); }
+        CG.RECF=save_recf; CG.NREC=save_n;
+    }
+    hir_l2_quiet=0;
+    fprintf(stderr,"HIR_L2_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
+    return bad;
+}
 
 /* 对象归属检查：S1 传进来的块必须真在当前块表里——已释放的块指针、野指针、别人的块，一律拒。
  * 这是「对象参数」的全部用途：不靠调用方口头保证，靠指针对得上。 */
@@ -7958,7 +8097,7 @@ static int hir_verify_stage(const RecBlock *obj,int want,HirDiag *dg){
     }
     /* 层 1（逐记录）在 S0/S1/S2 都适用；层 2 只在已封块 / 已拼接时适用（S0 没有块可校） */
     int v1=hir_verify_record(got,dg);
-    int v2=(got==HIR_S0_OPEN)? HIR_CLOSED : hir_verify_function();
+    int v2=(got==HIR_S0_OPEN)? HIR_CLOSED : hir_verify_function(got,dg);
     int worst=(v1>v2)? v1 : v2;
     if(worst==HIR_UNIMPL)      HIRV.unimpl++;
     else if(worst==HIR_PARTIAL) HIRV.partial++;
@@ -12995,8 +13134,8 @@ int main(int argc,char**argv){
     cx_init();
     { const char*st=getenv("TRV_REC_SELFTEST");          /* M3-3c A08 白盒探针 */
       if(st&&*st) return rec_tsrc_selftest()?90:0; }
-    { const char*st=getenv("TRV_HIR_SELFTEST");          /* M3-3c A12 层 1 白盒探针 */
-      if(st&&*st) return hir_l1_selftest()?91:0; }
+    { const char*st=getenv("TRV_HIR_SELFTEST");          /* M3-3c A12/A13 白盒探针：层 1 + 层 2 */
+      if(st&&*st){ int b1=hir_l1_selftest(); int b2=hir_l2_selftest(); return (b1+b2)?91:0; } }
     CX.types=type_ctx_new(NULL);
     complex_struct_init();
     if(argc<3){ fprintf(stderr,"usage: %s <src.c> <out.trv> [out.asm] [-l lib.c ...]\n",argv[0]); return 1; }
@@ -13255,6 +13394,9 @@ int main(int argc,char**argv){
     for(int i=0;i<LINK.NTVO;i++) out_emit_line(LINK.TVO_OUT[i]);
     rec_block_end();
     rec_concat_blocks();                 /* M3-04：块按序拼成扁平 RECF（消费端不变） */
+    /* A13 尾段整程序校验：拼接后 RECF 持整程序，标签唯一性与本地标签可解析只能在这一刻判
+     * （块内视角看不到跨块引用）。不是 mutator——只校不改，故不进 MUTATOR_REGISTRY。 */
+    hir_verify_stage(NULL,HIR_S2_CONCAT,&HIRV_DG_TAIL);
     /* M3-3c 标记分布探针（TRV_TSRC_STAT=1，只报不写产物）：A09 覆盖率的机检口径 */
     if(getenv("TRV_TSRC_STAT")){
         int c[9];

@@ -11,7 +11,7 @@
 | 编号 | 名称 | 里程碑 | 状态 | 验收记录 |
 |---|---|---|---|---|
 | G-M3-1 | 优化 Pass 自噬校验 | M3 | 未开始（插入点图已画定，Pass 链为空） | —— |
-| G-M3-2 | HIR 校验器层 1 + 层 2 | M3 | **层 1 已落地（A12，2026-12-11）**：五类判据（NONE 漏标 / type_src 域 / kind 空洞 5..7 / 逐 kind 字段语义 / 打包可逆）+ `TRV_HIR_SELFTEST=1` 白盒自检 9 项；**层 2 待做（A13）** | `tests/trirv_cc_hir_verify_lock.py` E 组；架构页 §四 |
+| G-M3-2 | HIR 校验器层 1 + 层 2 | M3 | **两层已落地（A12 + A13，2026-12-11）**：层 1 五类判据、层 2 三类判据（帧下界 / 标签定义唯一 / 本地标签可解析）+ 尾段整程序校验调用点；`TRV_HIR_SELFTEST=1` 自检 9+6 项；形态矩阵（3 正 3 边）待 A16 由表生成 | `tests/trirv_cc_hir_verify_lock.py` E 组；架构页 §四 |
 | G-M3-3 | 定长表 | M3 | 进行中（形参三张表 + VOLP + TRVO 导入形参表已改；ALND 排最后） | [`INVARIANTS.md`](INVARIANTS.md) G-1 表；账本条目 70、75 |
 | G-M3-4 | 叶子字段视图 | M3 | 已落地（`6df1b58`；批 2 `6d34fee` 重过一遍）；位置决策已合成一处（锁 L12） | ADR-52 §七（含验收后的更正）、§八 |
 | G-M4-1 | 浮点折叠一致 | M4 | 未开始 | —— |
@@ -23,7 +23,7 @@
 | G-M5-3 | 异常安全校验 | M5 | 未开始 | —— |
 | G-M5-4 | ODR / 命名修饰唯一 | M5 | 未开始 | —— |
 | G-ISA-PORT | ISA 规范 × trirv_cc 移植覆盖对账 | 持续 | 部分完成（`LOCK-ITAB-01` + `FIX-REGNAME-01` 已落：正向锁 + 死条目反向锁 + **反向处置四层对照入锁** + 豁免 35 条进锁 + 删 `SEQ`/`SNE` + `x1..x4` + 非法寄存器名 `rc=3`；剩 `FIX-ISA-PORT-02`：AUIPC 1、A 扩展 9、F 扩展 13 名 / 23 三元组） | `tests/trirv_cc_tpack.py`；`tests/trirv_cc_itab_lock.py`；对账与豁免清单 [`arch/isa-port-audit.md`](arch/isa-port-audit.md) |
-| G-M3-5 | 校验不可绕过（变更后验证钩子 + 三条锁） | M3 | **已落地 A14**（入口三参 `hir_verify_stage(对象,期望阶段,DiagSink*)` + `MUTATOR_REGISTRY[]` + 三处接线；5a/b/c 机检 = `tests/trirv_cc_hir_verify_lock.py` 12 项 / `--red` 17 项；层 1/层 2 仍是显式 `HIR_UNIMPL`，属 A12/A13） | `tests/trirv_cc_hir_verify_lock.py`；架构页 §三 |
+| G-M3-5 | 校验不可绕过（变更后验证钩子 + 三条锁） | M3 | **已落地 A14**（入口三参 `hir_verify_stage(对象,期望阶段,DiagSink*)` + `MUTATOR_REGISTRY[]` + 三处接线；5a/b/c 机检 = `tests/trirv_cc_hir_verify_lock.py`；A12/A13 已把两层接成真检查，`HIR_UNIMPL` 归零） | `tests/trirv_cc_hir_verify_lock.py`；架构页 §三 |
 | G-MEM-1 | 所有权登记与冲突访问检测（伞条目） | 持续（M3 起） | 未开始（登记表已建 `docs/OWNERSHIP.md`；拆为 `G-MEM-2/3/4` 三条，见下） | —— |
 | G-MEM-2 | `O-1a` 所有权登记完整性 | 持续 | 未开始（登记表已建，锁未建） | —— |
 | G-MEM-3 | `O-1b` 借用不越界 | 持续 | 未开始（静态扫描 + ASan UAF 未加） | —— |
@@ -94,7 +94,7 @@ M3 完成前必须补齐的四样（用户 2026-12-10 裁决）：HIR 校验器�
   必须先接入 `hir_verify_stage`，否则锁红**。今天它的风险是「研究开关」，不是「生产路径」。
 - **负责批次**：`A14`（排在 M3-3c 最前，先定接口再写 A12/A13，避免写完返工调用模式）。
 - **状态**：**A14 已落地**（2026-12-11）。契约与三条锁机检在 `tests/trirv_cc_hir_verify_lock.py`（12 项 + `--red` 17 项）；
-  **A12 已把层 1 接成真检查**（五类判据 + 自检 9 项）；**层 2 仍是 `HIR_UNIMPL`**（A13）——不许把 UNIMPL 读成 CLOSED（锁 C 组断言 `unimpl>0`）；
+  **A12 已把层 1 接成真检查**（五类判据 + 自检 9 项），**A13 已把层 2 接成真检查**（三类判据 + 自检 6 项）——锁 C 组断言 `unimpl==0`（不留 UNIMPL 中间态）；
   阶段判据只读对象状态（`RECF` / `NBLOCKS`），**不接受调用方自报**。不变量 H-10；架构页 §三；ADR-54 决策一。
 
 ### G-M3-3 定长表

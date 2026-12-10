@@ -28,8 +28,8 @@ LLVM Verifier 之所以有效，不是因为「会检查」，而是因为**Pass
 
 ## 状态语义
 
-层 1 / 层 2 在 A14 时返回 `HIR_UNIMPL`——这是**显式**的「契约已接、检查未实现」，不是 CLOSED。
-本锁断言「运行时 unimpl>0 且 stage_bad=0」，A12/A13 落地后 unimpl 自然降到 0，锁不用改。
+A14 时层 1 / 层 2 返回 `HIR_UNIMPL`（**显式**的「契约已接、检查未实现」，不是 CLOSED）；A12 / A13 落地后归零，
+本锁据此断言「`unimpl==0` 且 `stage_bad=0`」——若哪天有人把某层退回桩实现，这条会立刻红。
 """
 import os
 import re
@@ -223,7 +223,7 @@ def main():
         check("C 钩子真被调用（calls=%d ≥ 登记表条数-1；peephole 默认关闭，由下一项单独验）" % calls,
               calls >= len(registry) - 1, calls)
         check("C 阶段判据零误报（stage_bad=%d）" % stage_bad, stage_bad == 0, stage_bad)
-        check("C 层未实现是显式 UNIMPL 而非假 CLOSED（unimpl=%d）" % unimpl, unimpl > 0, unimpl)
+        check("C 两层都已实现（unimpl=0，A12/A13 后不留 UNIMPL 中间态）", unimpl == 0, unimpl)
         check("C 未出现 reject（契约未破）", reject == 0, reject)
     if os.path.exists(plain) and os.path.exists(noise):
         check("C 钩子零影响产物（逐字节相同）",
@@ -256,13 +256,21 @@ def main():
     env4["TRV_HIR_SELFTEST"] = "1"
     r4 = run([cc], env=env4)
     m4 = r4.stdout + r4.stderr
-    m4n = re.search(r"HIR_L1_SELFTEST (\d+)/\1", m4)      # 条数随自检表增长，不写死
-    check("E 层 1 自检全通过（%s）" % (m4n.group(0) if m4n else m4[-60:]),
-          r4.returncode == 0 and bool(m4n), m4[-260:])
-    check("E 层 1 自检覆盖五类判据（NONE 漏标 / type_src 域 / kind 空洞 / 指令索引越界 / 打包不可逆）",
+    m1n = re.search(r"HIR_L1_SELFTEST (\d+)/\1", m4)      # 条数随自检表增长，不写死
+    m2n = re.search(r"HIR_L2_SELFTEST (\d+)/\1", m4)
+    check("E 层 1 自检全通过（%s）" % (m1n.group(0) if m1n else m4[-60:]),
+          r4.returncode == 0 and bool(m1n), m4[-260:])
+    check("E 层 2 自检全通过（%s）" % (m2n.group(0) if m2n else m4[-60:]),
+          r4.returncode == 0 and bool(m2n), m4[-260:])
+    check("E 层 1 覆盖五类判据（NONE 漏标 / type_src 域 / kind 空洞 / 指令索引越界 / 打包不可逆）",
           all(k in open(CC_SRC).read() for k in
               ("type_src 未设置（NONE）", "type_src 越界", "kind 落在保留空洞",
                "指令 kind 索引超出 ITAB", "打包不可逆")))
+    check("E 层 2 覆盖三类判据（帧下界 / 标签定义唯一 / 本地标签可解析）",
+          all(k in open(CC_SRC).read() for k in
+              ("s0 相对偏移低于帧底", "同一标签被定义两次", "本地标签被引用但未定义")))
+    check("E 尾段整程序校验有独立调用点（拼接后 S2，非 mutator）",
+          "hir_verify_stage(NULL,HIR_S2_CONCAT,&HIRV_DG_TAIL)" in open(CC_SRC).read())
 
     # ---------- D. 能红自证：三种注入各必须被报出 ----------
     if "--red" in sys.argv:
@@ -312,6 +320,19 @@ def main():
             msg2 = rr.stdout + rr.stderr
             check("D 红自证：关掉 NONE 漏标检查后层 1 自检必须红（rc=%d）" % rr.returncode,
                   rr.returncode != 0 or "FAIL" in msg2, msg2[-260:])
+            # 层 2 红自证：把帧下界改成永真，层 2 自检必须红
+            with open(src2, "w") as fp:
+                fp.write(base.replace("if(imm < -blk->frame)", "if(0 && imm < -blk->frame)"))
+            rb2 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
+                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-o", bin2, src2],
+                                 capture_output=True, text=True)
+            if rb2.returncode == 0:
+                rr2 = subprocess.run([bin2], env=e2, capture_output=True, text=True)
+                msg3 = rr2.stdout + rr2.stderr
+                check("D 红自证：关掉帧下界检查后层 2 自检必须红（rc=%d）" % rr2.returncode,
+                      rr2.returncode != 0 or "FAIL" in msg3, msg3[-260:])
+            else:
+                check("D 红自证：层 2 变异体构建成功（rc=%d）" % rb2.returncode, False, rb2.stderr[-200:])
         else:
             check("D 红自证：层 1 变异体构建成功（rc=%d）" % rb.returncode, False, rb.stderr[-200:])
 
