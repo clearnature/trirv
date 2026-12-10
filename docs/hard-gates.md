@@ -13,7 +13,7 @@
 | G-M3-1 | 优化 Pass 自噬校验 | M3 | 未开始（插入点图已画定，Pass 链为空） | —— |
 | G-M3-2 | HIR 校验器层 1 + 层 2 | M3 | 未开始（接口签名已定稿；类型输入已裁决为丙；排在批 2 与 DEF-TRVO-PARAM-01 之后） | —— |
 | G-M3-3 | 定长表 | M3 | 进行中（形参三张表 + VOLP 已改；TRVO 导入形参表排批 2 之后、M3-3c 之前；ALND 排最后） | [`INVARIANTS.md`](INVARIANTS.md) G-1 表；账本条目 70 |
-| G-M3-4 | 叶子字段视图 | M3 | 已落地（`6df1b58`）；设计器路径硬上限 41 已定案，余一处（两处光标代码未合成） | ADR-52 §七（含验收后的更正：批 1 提交时矩阵套件有两项空过，已修） |
+| G-M3-4 | 叶子字段视图 | M3 | 已落地（`6df1b58`；批 2 `6d34fee` 重过一遍）；位置决策已合成一处（锁 L12） | ADR-52 §七（含验收后的更正）、§八 |
 | G-M4-1 | 浮点折叠一致 | M4 | 未开始 | —— |
 | G-M4-2 | 调用签名匹配 | M4 | 未开始 | —— |
 | G-M4-3 | `.trvo` 解码一致 | M4 | 未开始 | —— |
@@ -74,14 +74,15 @@ M3 完成前必须补齐的四样（用户 2026-12-10 裁决）：HIR 校验器�
 
 - **触发条件**：动初始化落位引擎（解析 / 脱糖 / 展开三段的任何一段）。
 - **验收标准**：
-  1. 三个套件全绿，矩阵红项为 0：`trirv_cc_init_designator.py`（529）、`trirv_cc_init_matrix.py`（464）、
+  1. 三个套件全绿，矩阵红项为 0：`trirv_cc_init_designator.py`（529）、`trirv_cc_init_matrix.py`（632）、
      `trirv_cc_zero_contract.py`（19）。
   2. 新增规则在旧编译器上红自证（日志落盘），修后转绿。
   3. 不涉及规则形态的输入产物不变：差分恒等 + 宽口径字节恒等的新拒绝为 0。
-  4. [`INVARIANTS.md`](INVARIANTS.md) I-1…I-8 每条有「违反检测方式」；[`arch/aggregate-init-engine.md`](arch/aggregate-init-engine.md) 的三对应表同步。
-  5. 模块矩阵 `tests/trirv_cc_matrix.py`（`tests/matrix/aggregate_init.c` 等）全绿。
-- **负责批次**：六项缺陷批 1——`6df1b58`（已完成）；后续每批动到引擎时重新过一遍。
-- **状态**：已落地。余项一处：「同一条规则两处代码」（展开器循环 vs `cursor_step`）未合成。
+  4. [`INVARIANTS.md`](INVARIANTS.md) I-1…I-11 每条有「违反检测方式」；[`arch/aggregate-init-engine.md`](arch/aggregate-init-engine.md) 的三对应表同步。
+  5. 模块矩阵 `tests/trirv_cc_matrix.py`（`tests/matrix/aggregate_init.c`、`string_init.c` 等）全绿。
+- **负责批次**：六项缺陷批 1——`6df1b58`（已完成）；六项缺陷批 2——`6d34fee`（重过一遍，实测见 ADR-52 §八）；
+  后续每批动到引擎时重新过一遍。
+- **状态**：已落地。批 1 的余项「同一条规则两处代码」在批 2 合成一处（`init_slot_place`；`INVARIANTS.md` I-9…I-11，锁 L12）。
   设计器路径深度：硬上限 41、超限硬报错、不扩容量（用户裁决四定案）；诊断 `designator nesting depth exceeds 41`。
 
 ## M4
