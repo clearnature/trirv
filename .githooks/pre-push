@@ -1,6 +1,57 @@
 #!/bin/sh
-# TriRV push 门禁：完整套件（含 strict oracle 与 slow 套件）。
-# 热缓存 ~65s，冷缓存 ~284s；TRV_GATE_JOBS=1 回退串行。
+# TriRV push 门禁：按变更面分流（2026-12-11 用户裁决：不许滥用门禁）。
+#
+# 三档：
+#   - 代码面（cc/ vm/ isa/ tinycc/ cpp/ libc/ tests/ kernel/ firmware/ 的 .c/.h/.py/.S）
+#     → **全量**（199 套，含 strict oracle 与 slow 套件）。这是唯一该跑全量的场合。
+#   - 工具面（tools/、.githooks/、.github/、*.sh/*.yml/*.json/Makefile）
+#     → fast：工具不参与构建，跑全量只验证「钩子能不能跑」，fast 已足够。
+#   - 文档面（docs/**、*.md、.workbuddy/**、其余非源码）
+#     → 直接放行：pre-commit 已按同一规则分流过，再跑全量属滥用。
+#   - 要强制全量：TRV_GATE_FORCE=1 git push ...
+#
+# 环境：热缓存 ~65s，冷缓存 ~284s；TRV_GATE_JOBS=1 回退串行。
 set -e
 cd "$(dirname "$0")/.."
-TRV_GATE_FULL=1 exec sh tools/ci_local.sh
+
+zero=0000000000000000000000000000000000000000
+range=""
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue          # 删分支：无内容可验
+  if [ "$remote_sha" = "$zero" ]; then            # 新分支：与 origin/HEAD 的合并基点比
+    base=$(git merge-base "$local_sha" origin/HEAD 2>/dev/null || true)
+    if [ -n "$base" ]; then range="${base}..${local_sha}"; fi
+  else
+    range="${remote_sha}..${local_sha}"
+  fi
+done
+
+if [ -z "$range" ]; then
+  echo "[pre-push] 无法确定推送范围，保守起见跑全量"
+  TRV_GATE_FULL=1 exec sh tools/ci_local.sh
+fi
+
+changed=$(git diff --name-only "$range" 2>/dev/null || true)
+[ -z "$changed" ] && { echo "[pre-push] 范围内无文件变更（${range}），放行"; exit 0; }
+
+is_code() {
+  printf '%s\n' "$1" | grep -qE '^(cc|vm|isa|tinycc|cpp|libc|tests|kernel|firmware)/.*\.(c|h|py|S|inc)$|^[^/]*\.(c|h)$'
+}
+is_tool() {
+  printf '%s\n' "$1" | grep -v '^docs/' | grep -v '^\.workbuddy/' \
+    | grep -qE '^(tools|\.githooks|\.github)/|\.(sh|yml|yaml|json|mk)$|(^|/)(Makefile|CMakeLists\.txt)$'
+}
+
+if is_code "$changed" || [ "${TRV_GATE_FORCE:-0}" = "1" ]; then
+  echo "[pre-push] 代码面变更（${range}），跑全量"
+  TRV_GATE_FULL=1 exec sh tools/ci_local.sh
+fi
+
+if is_tool "$changed"; then
+  echo "[pre-push] 仅工具面变更（${range}），跑 fast（不跑全量）"
+  exec sh tools/ci_local.sh --fast
+fi
+
+n=$(printf '%s\n' "$changed" | grep -c . || true)
+echo "[pre-push] 纯文档变更（${n} 个文件，范围 ${range}），跳过门禁；要强制：TRV_GATE_FORCE=1 git push ..."
+exit 0

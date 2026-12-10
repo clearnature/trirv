@@ -1,7 +1,34 @@
 #!/bin/sh
-# TriRV 提交门禁（ADR-29/30）：快速回归阻断。
+# TriRV 提交门禁（ADR-29/30）：按变更面分流。
 # 启用：git config core.hooksPath .githooks   （clone 后一次）
-# 增强项（全量 --san / 随机种子 fuzz）走 CI nightly 与 tools/ci_local.sh。
+#
+# 规则（2026-12-11 用户裁决：不许滥用门禁）：
+#   - 代码面 / 工具面 → 跑 fast（极简）门禁，这是日常唯一该跑的一层。
+#   - 纯文档面（docs/**、*.md、.workbuddy/**）→ 跳过：改文档不影响构建，
+#     跑 330s 的 fast 是浪费（2026-12-10 教训：纯文档提交也跑了 fast）。
+#   - 要强制：TRV_GATE_FORCE=1 git commit ...
+#
+# 全量（199 套）只在「代码面变化 + 推送」时跑，见 pre-push。
 set -e
 cd "$(dirname "$0")/.."
-exec sh tools/ci_local.sh --fast
+
+changed=$(git diff --cached --name-only --diff-filter=ACMR || true)
+if [ -z "$changed" ]; then
+  exit 0
+fi
+
+is_code() {
+  printf '%s\n' "$1" | grep -qE '^(cc|vm|isa|tinycc|cpp|libc|tests|kernel|firmware)/.*\.(c|h|py|S|inc)$|^[^/]*\.(c|h)$'
+}
+is_tool() {
+  printf '%s\n' "$1" | grep -v '^docs/' | grep -v '^\.workbuddy/' \
+    | grep -qE '^(tools|\.githooks|\.github)/|\.(sh|yml|yaml|json|mk)$|(^|/)(Makefile|CMakeLists\.txt)$'
+}
+
+if is_code "$changed" || is_tool "$changed" || [ "${TRV_GATE_FORCE:-0}" = "1" ]; then
+  exec sh tools/ci_local.sh --fast
+fi
+
+n=$(printf '%s\n' "$changed" | grep -c . || true)
+echo "[pre-commit] 纯文档变更（${n} 个文件），跳过 fast；要强制：TRV_GATE_FORCE=1 git commit ..."
+exit 0
