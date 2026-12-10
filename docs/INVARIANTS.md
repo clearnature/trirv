@@ -433,7 +433,7 @@ TriPhase hir_verify_record(const Rec *r, const TypeCtx *tc, DiagSink *d);
 
 | 名字 | 现在有没有 | 说明 |
 |---|---|---|
-| `RecBlock` | 有（7141：`long long *recs; int nrec;`） | 函数级记录块，封块后放在 `CG.FBLOCKS[fnsidx]` |
+| `RecBlock` | 有（7141：`long long *recs; int nrec;`；M3-3c 加 `frame`） | 函数级记录块，封块后放在 `CG.FBLOCKS[fnsidx]` |
 | `TypeCtx` | 有（`CX.types`） | 类型驻留上下文 |
 | `Rec` | **没有** | 记录现在就是打包的 `long long`；`typedef long long Rec;` 即可，不需要结构体 |
 | `DiagSink` | **没有** | 诊断现在走 `cx_errorf`（计数进 `CX.err_cnt`，统一出口退出） |
@@ -457,12 +457,16 @@ TriPhase hir_verify_record(const Rec *r, const TypeCtx *tc, DiagSink *d);
 **开工前待定**三项（探针数据见 [`docs/arch/m3-pipeline.md`](arch/m3-pipeline.md) 末节）：
 
 1. 层 1 的「类型匹配」拿什么当输入——**已裁决（用户 2026-12-10 裁决六）：选丙**。每条记录携带类型来源标记
-   `type_src`，三态：`TY_SRC_ADT`（有 `Type*`）/ `TY_SRC_TEMP`（临时节点）/ `TY_SRC_NONE`（无类型）；
-   校验器按标记分流：ADT 正常校验、TEMP 宽松校验并登记、NONE 报错。标记在打包时由发射方显式设置，不设默认值。
-   把「临时节点没有类型」从隐式缺陷变成显式状态。落到实现前还有三处要对齐，写在 `m3-pipeline.md` 的「丙的落地要点」里。
-2. 帧大小从哪来——签名里没有帧大小参数，它是 `gen_func` 的局部变量。**未裁决，暂按推荐执行**：给 `RecBlock` 加一个
-   `frame` 字段，签名不变。
-3. 关口的覆盖范围——函数级关口不覆盖 `_start`、TRVO 导入体与全局数据。**未裁决，暂按推荐执行**：尾段再加一道整程序校验。
+   `type_src`，**四值**：`TY_SRC_NONE=0`（未设置，层 1 拒）/ `TY_SRC_ADT=1`（有 `Type*`）/
+   `TY_SRC_TEMP=2`（编译器合成的临时节点）/ `TY_SRC_NA=3`（帧管理与控制流，不适用值类型）。
+   校验器按标记分流：ADT 正常校验、TEMP 宽松校验并登记、NA 跳过值类型检查、NONE 报错。
+   标记在打包时由发射方显式设置，不设默认值；编码放第 38 个 trit（乘 `3^37`），第 39 个留空，记录仍是一个 9-tryte
+   打包字，`rec_kind` / `rec_a` / `rec_b` / `rec_c` 不变。TEMP 按节点来源判（新增节点来源位），不按 `n->ty` 有无判。
+   把「临时节点没有类型」从隐式缺陷变成显式状态。落地要点见 `m3-pipeline.md`「四值标记与 TEMP 判定依据」。
+2. 帧大小从哪来——签名里没有帧大小参数，它是 `gen_func` 的局部变量。**已定案**：给 `RecBlock` 加一个
+   `frame` 字段，封块时填，签名不变；每块多 9 tryte，实现时量堆。
+3. 关口的覆盖范围——函数级关口不覆盖 `_start`、TRVO 导入体与全局数据。**已定案**：尾段在 `rec_concat_blocks`
+   之后再加一道整程序校验，位置即优化 Pass 插入点的「校验·前」那一格。
 
 **`type_compatible` / `type_struct_same`（用户 2026-12-10 裁决二）**：接进层 1，不删。接入前各补了 3 个正例 + 3 个反例
 （`tests/corpus/trirv_type_whitebox.c` 的 `l1_callsig` 节，白盒 479 → 495 项，三列同源全过）。单测钉住的口径：
