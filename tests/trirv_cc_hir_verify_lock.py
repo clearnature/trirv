@@ -272,6 +272,46 @@ def main():
     check("E 尾段整程序校验有独立调用点（拼接后 S2，非 mutator）",
           "hir_verify_stage(NULL,HIR_S2_CONCAT,&HIRV_DG_TAIL)" in open(CC_SRC).read())
 
+    # ---------- F. 阶段方言（A15）：五个常量 + S1a/S1b 不合并 + frame=0 不是违规判据 ----------
+    src_now = open(CC_SRC).read()
+    stage_vals = dict(re.findall(r"(HIR_S[0-3]_[A-Z]+)\s*=\s*(\d+)", src_now))
+    check("F 阶段常量五档齐全（%s）" % ",".join(sorted(stage_vals)),
+          set(stage_vals) == {"HIR_S0_OPEN", "HIR_S1_FN", "HIR_S1_ORD",
+                              "HIR_S2_CONCAT", "HIR_S3_DONE"}, sorted(stage_vals))
+    check("F 五档取值互不相同", len(set(stage_vals.values())) == 5, stage_vals)
+    check("F S1 拆成 S1a/S1b 两个常量，旧的单个 HIR_S1_BLOCKS 已退役",
+          "HIR_S1_BLOCKS" not in src_now)
+    check("F 阶段判据含块归属位 isfn（不再拿 frame 当阶段依据）",
+          re.search(r"typedef struct \{[^}]*int isfn; \} RecBlock", src_now) is not None
+          and "CG.FBLOCKS[fnsidx].isfn=1" in src_now
+          and "CG.BLOCKS[CG.NBLOCKS].isfn=0" in src_now)
+    check("F frame==0 只记 PARTIAL、不判 REJECT（H-9：0 不是违规判据）",
+          "if(blk->frame==0){ hir_l2_skipped++; return 0; }" in src_now)
+    check("F 普通块（isfn=0）不跑层 2 帧检查、也不记 PARTIAL",
+          "if(!blk->isfn) return 0;" in src_now)
+    check("F S3 请求校验被显式拒绝（对象已释放，不许说 CLOSED）",
+          "bad_stage = -3" in src_now and "S3 已编码/已释放，不允许校验" in src_now)
+    check("F 层 1 阶段视图并上 FBLOCKS 残留（活块视图，S1a 的函数体不再漏校）",
+          "static const RecBlock* hir_live_at(int k)" in src_now
+          and "hir_live_at(b)" in src_now)
+    envS = dict(os.environ)
+    envS["TRV_HIR_SELFTEST"] = "1"
+    rS = run([cc], env=envS)
+    mS = rS.stdout + rS.stderr
+    m3n = re.search(r"HIR_STAGE_SELFTEST (\d+)/\1", mS)
+    check("F 阶段自检全通过（%s）" % (m3n.group(0) if m3n else mS[-60:]),
+          rS.returncode == 0 and bool(m3n), mS[-260:])
+    check("F 阶段自检覆盖五类负例（S0 跑块级 / 普通块跑层 2 / 普通块带帧 / S2 给块 / S3 校验）",
+          all(k in src_now for k in ("S1a 对象上声明 S0 阶段必须 REJECT",
+                                     "普通块（frame=0）必须不跑帧内偏移校验",
+                                     "普通块带 frame!=0 必须 REJECT",
+                                     "S2 阶段给块对象必须 REJECT",
+                                     "对 S3 跑校验必须 REJECT")))
+    check("F 块级判据顺序是「先 isfn 后 frame」（反序会把平移进 BLOCKS 的函数块全部打红）",
+          "if(!blk->isfn && blk->frame!=0)" in src_now)
+    check("F 钩子报告带覆盖面口径（l1recs）——「全绿」要说清看了多少条",
+          "l1recs=%d" in src_now)
+
     # ---------- D. 能红自证：三种注入各必须被报出 ----------
     if "--red" in sys.argv:
         base = text
@@ -281,7 +321,7 @@ def main():
             check("D 红自证：%s 被报出（%s）" % (tag, hits[:1]), bool(hits), scan(mutated))
 
         red("删掉 drop_jump_to_next 的钩子调用",
-            base.replace('    hir_verify_stage(NULL,HIR_S1_BLOCKS,&HIRV_DG_DROP);   /* A14：变更后验证（阶段只读对象状态） */\n', ""),
+            re.sub(r"[ \t]*hir_verify_stage\(NULL,HIR_S1_ORD,&HIRV_DG_DROP\);.*\n", "", base, count=1),
             "5a")
         red("在名单外新增一处 hir_verify_record 调用",
             base.replace('    hir_verify_report();     /* A14',
@@ -299,6 +339,45 @@ def main():
             base.replace('const char *vm=getenv("TRV_VERIFY");',
                          'const char *vm=getenv("TRV_VERIFY_OFF");'),
             "关校验")
+
+        # ---- A15 阶段方言的三条红自证：阶段分流若被改坏，阶段自检必须红 ----
+        import shutil
+
+        def stage_red(tag, mutated, must_contain=None):
+            """编一个变异体，跑 TRV_HIR_SELFTEST，阶段自检必须报 FAIL（或非零退出）。"""
+            d3 = os.path.join(_bootstrap.run_dir(), "stage_red")
+            shutil.rmtree(d3, ignore_errors=True)
+            shutil.copytree(os.path.join(ROOT, "cc"), d3)
+            sp = os.path.join(d3, "trirv_cc.c")
+            with open(sp, "w") as fp:
+                fp.write(mutated)
+            bin3 = os.path.join(d3, "cc_stage_red")
+            rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
+                                 os.path.join(ROOT, "cpp", "c", "port_host"), "-o", bin3, sp],
+                                capture_output=True, text=True)
+            if rb.returncode != 0:
+                check("D 红自证：%s 变异体构建成功" % tag, False, rb.stderr[-200:])
+                return
+            rr = subprocess.run([bin3], env=envS, capture_output=True, text=True)
+            msg = rr.stdout + rr.stderr
+            hit = ("HIR_STAGE_SELFTEST" in msg and "FAIL" in msg) or rr.returncode != 0
+            detail = msg[-260:]
+            if must_contain:
+                hit = hit and must_contain in msg
+            check("D 红自证：%s → 阶段自检必红" % tag, hit, detail)
+
+        stage_red("去掉普通块的 isfn 闸门（让层 2 对普通块跑帧检查）",
+                  base.replace("if(!blk->isfn) return 0;", "if(0) return 0;"),
+                  "普通块")
+        stage_red("把 S3 校验从「拒绝」改成「放行」",
+                  base.replace("bad_stage = -3;", "bad_stage = 0;"))
+        stage_red("把 S1a 与 S1b 的判定合并（S1b 也报成 S1a）",
+                  base.replace("if(CG.NBLOCKS>0)   return HIR_S1_ORD;",
+                               "if(CG.NBLOCKS>0)   return HIR_S1_FN;"),
+                  "S1b-ORD")
+        stage_red("去掉「普通块不得带帧」的块级判据",
+                  base.replace("if(!blk->isfn && blk->frame!=0){", "if(0){"),
+                  "普通块带")
 
         # 层 1 能红自证：把「type_src 域」这一条关掉，自检必须红（否则「全绿」只说明没跑过违规样本）
         import shutil

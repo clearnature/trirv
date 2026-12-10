@@ -7295,9 +7295,13 @@ typedef struct { int var_idx; int ndims; int stride_off[9]; } VmtVar;
 #define CC_MAX 2
 /* ---- 模块状态 CG（M2-2/S3）----
  * 原文件级 static 迁入，单层实例：成员名不变，引用写作 CG.<成员>（不写 CX.xxx->）。 */
-typedef struct { long long *recs; int nrec; int frame; } RecBlock;   /* M3-04：函数级记录块；
+typedef struct { long long *recs; int nrec; int frame; int isfn; } RecBlock;   /* M3-04：函数级记录块；
     frame（M3-3c）= 本函数帧大小（tryte），封块时从 gen_func 带出；0 = 未知/不适用（_start 等合成块）。
-    层 2 校验「s0 相对访问落在帧内」需要它，接口签名因此不变（定案 (a)）。 */
+    层 2 校验「s0 相对访问落在帧内」需要它，接口签名因此不变（定案 (a)）。
+    isfn（A15）= 「这个块是不是函数块」——**阶段判据的唯一可靠来源**。理由：`rec_block_end_keep` 封的
+    函数块会被 `rec_block_append_fblocks` 整结构拷进 BLOCKS，平移之后「所在表」这条判据就废了；而
+    `frame` 不能当判据（函数块「帧大小未算出」与普通块「本来无栈帧」都是 0，H-9 明令不许拿 0 当违规）。
+    所以额外记一个 bit：0 = 普通块（`rec_block_end`：_start / TRVO 导入体 / 全局数据块），1 = 函数块。 */
 
 typedef struct CgState {
     /* M3-02：定长指令记录缓冲（一字 9 tryte）取代汇编文本行池 + 指针数组。
@@ -7318,6 +7322,9 @@ typedef struct CgState {
     int IS_TRVO;            /* argv[2] 后缀在 parse 前判定（undef 检查开关） */
     int TSRC_CUR;           /* M3-3c：当前发射点的类型来源标记（eval 进出时压栈式保存） */
     int CUR_FRAME;          /* M3-3c：gen_func 算出的本函数帧大小（封块时写进 RecBlock.frame） */
+    int HIR_FREED;          /* A15：记录已整体归还（cg_out_release）= 阶段 S3。单调置位、不复位：
+                               释放之后 NREC/BLOCKS/RECF 全为 0，与「还没开始编」的 S0 同形，
+                               只能靠这个标记区分——否则 S3 会被误读成 S0（对已释放对象跑校验）。 */
     int CUR_LOWER_FN;       /* 当前下降函数 FNS 下标（-1=不在函数下降） */
     int *LBL_SEQ_FN;        /* newlbl 创建序：函数下标 */
     int *LBL_SEQ_ATOM;      /* newlbl 创建序：atom id */
@@ -7729,6 +7736,7 @@ static void rec_block_end(void){
     CG.BLOCKS[CG.NBLOCKS].recs=b;
     CG.BLOCKS[CG.NBLOCKS].nrec=CG.NREC;
     CG.BLOCKS[CG.NBLOCKS].frame=0;
+    CG.BLOCKS[CG.NBLOCKS].isfn=0;      /* A15：普通块（无栈帧语义，层 2 帧内偏移校验不适用） */
     CG.NBLOCKS++;
     rec_stream_clear();
 }
@@ -7741,7 +7749,7 @@ static void rec_block_end_keep(int fnsidx){
         while(nc<=fnsidx) nc*=2;
         RecBlock *nb=realloc(CG.FBLOCKS,(size_t)nc*sizeof(RecBlock));
         if(!nb){ fprintf(stderr,"trirv_cc: out of memory（函数块表）\n"); exit(125); }
-        for(int i=CG.NFBLOCKS;i<nc;i++){ nb[i].recs=NULL; nb[i].nrec=0; nb[i].frame=0; }
+        for(int i=CG.NFBLOCKS;i<nc;i++){ nb[i].recs=NULL; nb[i].nrec=0; nb[i].frame=0; nb[i].isfn=0; }
         CG.FBLOCKS=nb; CG.NFBLOCKS=nc;
     }
     long long *b=malloc(sizeof(long long)*(size_t)CG.NREC);
@@ -7750,6 +7758,7 @@ static void rec_block_end_keep(int fnsidx){
     CG.FBLOCKS[fnsidx].recs=b;
     CG.FBLOCKS[fnsidx].nrec=CG.NREC;
     CG.FBLOCKS[fnsidx].frame=CG.CUR_FRAME;
+    CG.FBLOCKS[fnsidx].isfn=1;         /* A15：函数块（帧大小未知时 frame=0，仍算函数块） */
     rec_stream_clear();
 }
 /* 按 FNS 序把 FBLOCKS 平移进 BLOCKS（_start 块已在 BLOCKS[0]）。 */
@@ -7815,19 +7824,31 @@ static void rec_finalize(void){
  * S2 = 已拼接（RECF 持有整程序、块表已释放）；S3 = 已编码 / 已释放，不校验。
  */
 typedef enum { HIR_CLOSED=0, HIR_PARTIAL=1, HIR_REJECT=2, HIR_UNIMPL=3 } HirVerdict;
-typedef enum { HIR_S0_OPEN=0, HIR_S1_BLOCKS=1, HIR_S2_CONCAT=2 } HirStage;
+/* A15：五个阶段常量（S1 拆成 S1a / S1b —— **同一封块动作的两种归属，不是流水线两步**）。
+ * 判据来自对象状态，两条独立依据：① 块在不在、在哪张表；② 块的 isfn 位。
+ *   S1_FN  = FBLOCKS 有货且 BLOCKS 还空（只封了函数块、_start 还没发）
+ *   S1_ORD = BLOCKS 有货（_start / TRVO 导入块 / 已平移进来的函数块）
+ * 两个常量分开是硬要求（H-9）：合并成一个 S1 再在函数里 if，迟早有人拿 `frame==0` 当阶段判据。 */
+typedef enum {
+    HIR_S0_OPEN   = 0,   /* 记录在 slab 流、无块 */
+    HIR_S1_FN     = 1,   /* 已封函数块（FBLOCKS），未平移 */
+    HIR_S1_ORD    = 2,   /* 块表已开（BLOCKS 有货；FBLOCKS 可能仍有未平移残留） */
+    HIR_S2_CONCAT = 3,   /* 已拼接：RECF 持整程序 */
+    HIR_S3_DONE   = 4    /* 已编码 / 已释放：**不校验**（对象已没了，任何校验都是 UAF） */
+} HirStage;
 
 typedef struct { int pass, unimpl, partial, reject, stage_bad; } HirVStat;
 static HirVStat HIRV;
+static int hir_stage_quiet;   /* A15：阶段自检期间压掉预期内的诊断打印 */
 
 /* A14：mutator 登记表。新增任何「改记录流」的函数必须在此登记，否则锁 G-M3-5c（反向扫描
  * 写记录字的函数）会红。expect = 该函数返回前那次校验的期望阶段；锁会核对它与调用点字面量一致
  * ——两处漂移比漏登记更难发现，所以表必须被锁读，不能只当注释。 */
 typedef struct { const char *fn; int expect; } MutatorDef;
 static const MutatorDef MUTATOR_REGISTRY[] = {
-    {"drop_jump_to_next", HIR_S1_BLOCKS},
-    {"relabel_fns_order", HIR_S1_BLOCKS},
-    {"peephole",          HIR_S0_OPEN},
+    {"drop_jump_to_next", HIR_S1_ORD},   /* append_fblocks 之后：BLOCKS 有货 */
+    {"relabel_fns_order", HIR_S1_ORD},   /* _start 块已封：BLOCKS[0] 在，FBLOCKS 仍有货 */
+    {"peephole",          HIR_S0_OPEN},  /* rec_reset 释放 RECF 后重建到 slab 流 */
     {NULL, 0}
 };
 
@@ -7842,14 +7863,37 @@ static HirDiag HIRV_DG_TAIL  = {"tail(concat)",0,NULL};   /* A13 尾段整程序
 static const char* hir_stage_name(int s){
     switch(s){
     case HIR_S0_OPEN:   return "S0-OPEN";
-    case HIR_S1_BLOCKS: return "S1-BLOCKS";
+    case HIR_S1_FN:     return "S1a-FN";
+    case HIR_S1_ORD:    return "S1b-ORD";
     case HIR_S2_CONCAT: return "S2-CONCAT";
+    case HIR_S3_DONE:   return "S3-DONE";
     default:            return "S?";
     }
 }
-static int hir_stage_of(void){          /* 唯一判据来源：只读对象状态 */
-    if(CG.RECF)     return HIR_S2_CONCAT;
-    if(CG.NBLOCKS>0) return HIR_S1_BLOCKS;
+/* ---- A15：活块视图（层 1 / 层 2 共用的唯一枚举口径）----
+ * 此前层 1/层 2 在 S1 只看 `CG.BLOCKS`，而 `relabel_fns_order` 那个时点函数体全在 `FBLOCKS` 里、
+ * BLOCKS 只有 `_start` 一块 —— 也就是说几十条记录的重写**没有一条被校过**（后续 S2 尾段才补上，
+ * 但那时已经拼平、块级帧检查做不了了）。活块视图把两处并起来：先 FBLOCKS 里 `nrec>0` 的残留，
+ * 再 BLOCKS 现有块，`isfn` 位随块走，所以平移之后仍分得出函数块与普通块。 */
+static int hir_fb_live_n(void){
+    int n=0;
+    for(int i=0;i<CG.NFBLOCKS;i++) if(CG.FBLOCKS[i].nrec>0) n++;
+    return n;
+}
+static int hir_live_n(void){ return hir_fb_live_n()+CG.NBLOCKS; }
+static const RecBlock* hir_live_at(int k){
+    for(int i=0;i<CG.NFBLOCKS;i++){
+        if(CG.FBLOCKS[i].nrec<=0) continue;
+        if(k--==0) return &CG.FBLOCKS[i];
+    }
+    for(int b=0;b<CG.NBLOCKS;b++){ if(k--==0) return &CG.BLOCKS[b]; }
+    return NULL;
+}
+static int hir_stage_of(void){          /* 唯一判据来源：只读对象状态（表归属 + isfn + 释放标记） */
+    if(CG.HIR_FREED)   return HIR_S3_DONE;
+    if(CG.RECF)        return HIR_S2_CONCAT;
+    if(CG.NBLOCKS>0)   return HIR_S1_ORD;
+    if(hir_fb_live_n())return HIR_S1_FN;
     return HIR_S0_OPEN;
 }
 /* 层 1：逐记录字段自洽（A12）。判据四条，全部是「单记录 + 表」可判的，不做数据流：
@@ -7864,6 +7908,7 @@ static int hir_stage_of(void){          /* 唯一判据来源：只读对象状�
 static int hir_itab_n(void){ int n=0; while(ITAB[n].n) n++; return n; }
 #define HIR_L1_MAX_REPORT 8
 static int hir_l1_reports, hir_l1_fails, hir_l1_quiet;
+static int hir_l1_checked;   /* A15：真被逐条看过的记录数（阶段视图覆盖面的度量，不是通过数）*/
 
 static int hir_l1_check(long long r,int idx,HirDiag *dg){
     int nitab=hir_itab_n();
@@ -7882,6 +7927,7 @@ static int hir_l1_check(long long r,int idx,HirDiag *dg){
         if(ix<0||ix>=nitab) why="指令 kind 索引超出 ITAB";
         else if(!ITAB[ix].n||!ITAB[ix].n[0]) why="指令 kind 指向空 ITAB 条目";
     }
+    hir_l1_checked++;
     if(!why) return 0;
     hir_l1_fails++;
     if(!hir_l1_quiet&&hir_l1_reports<HIR_L1_MAX_REPORT){
@@ -7920,11 +7966,16 @@ static int hir_l1_selftest(void){
 
 static int hir_verify_record(int stage,HirDiag *dg){
     int bad=0;
-    if(CG.RECF||stage==HIR_S2_CONCAT){                 /* 已拼接：整程序记录流 */
+    if(stage==HIR_S3_DONE) return HIR_UNIMPL;          /* 已释放：不校（调用点已由 hir_verify_stage 拦下） */
+    if(stage==HIR_S2_CONCAT){                          /* 已拼接：整程序记录流 */
         for(int i=0;i<CG.NREC;i++) bad+=hir_l1_check(CG.RECF[i],i,dg);
-    } else if(stage==HIR_S1_BLOCKS){                   /* 已封块：逐块 + 未封的尾巴 */
-        for(int b=0;b<CG.NBLOCKS;b++)
-            for(int i=0;i<CG.BLOCKS[b].nrec;i++) bad+=hir_l1_check(CG.BLOCKS[b].recs[i],i,dg);
+    } else if(stage==HIR_S1_FN||stage==HIR_S1_ORD){     /* 已封块：活块（FBLOCKS 残留 + BLOCKS）+ 未封尾巴 */
+        int nl=hir_live_n();
+        for(int b=0;b<nl;b++){
+            const RecBlock *blk=hir_live_at(b);
+            if(!blk) continue;
+            for(int i=0;i<blk->nrec;i++) bad+=hir_l1_check(blk->recs[i],i,dg);
+        }
         for(int i=0;i<CG.NREC;i++) bad+=hir_l1_check(rec_getv(i),i,dg);
     } else {                                           /* S0：只有当前流 */
         for(int i=0;i<CG.NREC;i++) bad+=hir_l1_check(rec_getv(i),i,dg);
@@ -7940,7 +7991,7 @@ static int hir_verify_record(int stage,HirDiag *dg){
  *     必须有对应 LABEL 记录；外部符号（`main` / `__str_*` / 导入函数）不在本地标签域，跳过。
  * 帧大小未知（`frame<=0`：中途失败、`_start` 合成块）→ 该块跳过 ① 并记 **PARTIAL**，不是 REJECT。 */
 #define HIR_L2_MAX_REPORT 8
-static int hir_l2_reports, hir_l2_fails, hir_l2_skipped, hir_l2_quiet;
+static int hir_l2_reports, hir_l2_fails, hir_l2_skipped, hir_l2_noframe, hir_l2_quiet;
 
 static int rec_is_load(const char*n);      /* 定义在记录还原段（后面）；层 2 先用 */
 static int rec_is_store(const char*n);
@@ -7961,14 +8012,22 @@ static void hir_l2_report(HirDiag *dg,int idx,const char *why,long long r){
     }
     if(dg) dg->last=why;
 }
+/* 帧内偏移（A15 按 isfn 与 frame 分流；**frame==0 不再是「一律 PARTIAL」**）：
+ *   isfn=0（普通块：_start / TRVO 导入体 / 全局数据块）→ 不适用，**连 PARTIAL 都不记**
+ *          （旧实现按 `frame<=0` 一律记 PARTIAL，于是每个程序都被 _start 块白记一次 PARTIAL）；
+ *   isfn=1 且 frame>0 → 查下界；
+ *   isfn=1 且 frame==0 → 「帧大小未算出」（gen_func 中途失败或复位后未算），记 PARTIAL 不判 REJECT；
+ *   isfn=1 且 frame=-1 → 该函数 need_frame 为假、本无栈帧，跳过偏移校验（合法态，不是 PARTIAL）。 */
 static int hir_l2_frame(long long r,int idx,const RecBlock *blk,HirDiag *dg){
     const char *n=hir_l2_name(r);
     if(!n) return 0;
+    if(!blk->isfn) return 0;                         /* 普通块：无帧语义 */
     int ix=rec_kind(r)-REC_KIND_INS;
     int is_ls=(ITAB[ix].fmt==1&&rec_is_load(n))||(ITAB[ix].fmt==2&&rec_is_store(n));
     if(!is_ls) return 0;
     if(rec_b(r)/243!=FP) return 0;                   /* 只查 s0 相对 */
-    if(blk->frame<=0){ hir_l2_skipped++; return 0; }  /* 帧大小未知：跳过，记 PARTIAL */
+    if(blk->frame<0){ hir_l2_noframe++; return 0; }   /* 本函数无栈帧（need_frame=0）：合法态 */
+    if(blk->frame==0){ hir_l2_skipped++; return 0; }  /* 帧大小未算出：跳过，记 PARTIAL */
     int imm=rec_a(r)-REC_BIAS;
     if(imm < -blk->frame){ hir_l2_report(dg,idx,"s0 相对偏移低于帧底（局部槽越界）",r); return 1; }
     return 0;
@@ -8002,12 +8061,32 @@ static int hir_l2_labels(HirDiag *dg){
     free(def);
     return bad;
 }
+/* 层 2 按阶段分流（A15）。判据来源是**阶段常量**，不是块里的 frame 字段——S1 的两个子类走不同分支：
+ *   S0        → 无块对象，层 2 显式不适用（返回 CLOSED，且不做任何块级动作）；
+ *   S1_FN     → 函数块视图：帧内偏移（isfn 块按 frame 分流）；
+ *   S1_ORD    → 普通块 + 已平移函数块混编视图：同一套帧内偏移判据，isfn 位逐个块决定跑不跑；
+ *   S2        → 整程序：标签定义唯一 + 本地标签可解析（块已释放，块级层 2 已不可能）；
+ *   S3        → 已释放：不校验（返回 UNIMPL，绝不返回 CLOSED —— 对已释放对象说「通过」就是假绿）。 */
 static int hir_verify_function(int stage,HirDiag *dg){
     int bad=0, sk0=hir_l2_skipped;
-    if(stage==HIR_S1_BLOCKS){
-        for(int b=0;b<CG.NBLOCKS;b++)
-            for(int i=0;i<CG.BLOCKS[b].nrec;i++)
-                bad+=hir_l2_frame(CG.BLOCKS[b].recs[i],i,&CG.BLOCKS[b],dg);
+    if(stage==HIR_S3_DONE) return HIR_UNIMPL;
+    if(stage==HIR_S1_FN||stage==HIR_S1_ORD){
+        int nl=hir_live_n();
+        for(int b=0;b<nl;b++){
+            const RecBlock *blk=hir_live_at(b);
+            if(!blk) continue;
+            /* 块级结构判据（每块一次，不逐记录刷屏）：**普通块不得带帧**。
+             * 判据顺序必须是先 isfn 后 frame ——反过来的「frame>0 就不是普通块」会把
+             * rec_block_append_fblocks 平移进 BLOCKS 的函数块全部打红（那些块 frame 正是 >0）。
+             * 合法性依据：`rec_block_end` 恒写 frame=0 且 isfn=0，两者是同一个动作写下的，
+             * 所以「isfn=0 却 frame!=0」只可能来自有人手工构造块或改了封块路径。 */
+            if(!blk->isfn && blk->frame!=0){
+                hir_l2_report(dg,0,"普通块带了栈帧（rec_block_end 恒写 frame=0/isfn=0）",blk->recs?blk->recs[0]:0);
+                bad++;
+                continue;
+            }
+            for(int i=0;i<blk->nrec;i++) bad+=hir_l2_frame(blk->recs[i],i,blk,dg);
+        }
     } else if(stage==HIR_S2_CONCAT){
         bad+=hir_l2_labels(dg);
     }
@@ -8025,9 +8104,9 @@ static int hir_l2_selftest(void){
         if(!strcmp(ITAB[i].n,"LW")) lw=i;
         if(!strcmp(ITAB[i].n,"BEQ")) beq=i;
     }
-    /* ① 帧下界（frame=64） */
+    /* ① 帧下界（函数块 frame=64；A15 起判据带 isfn，且 frame 语义按 isfn 分档） */
     {
-        RecBlock blk; blk.recs=NULL; blk.nrec=0; blk.frame=64;
+        RecBlock blk; blk.recs=NULL; blk.nrec=0; blk.frame=64; blk.isfn=1;
         struct { int imm; int want; const char *tag; } t[]={
             { -64, 0, "LW -64(s0) 恰在帧底 合法" },
             { -65, 1, "LW -65(s0) 越过帧底 非法" },
@@ -8038,6 +8117,27 @@ static int hir_l2_selftest(void){
             int got=hir_l2_frame(r,i,&blk,NULL);
             n++; if(got!=t[i].want){ bad++; fprintf(stderr,"L2_SELFTEST 不符：%s（期望 %d 实得 %d）\n",t[i].tag,t[i].want,got); }
         }
+    }
+    /* ①b A15：isfn × frame 的四种组合必须走四路（这里只验「不对普通块跑层 2」与「frame=0 不判违规」） */
+    {
+        long long bad_ls=rec_pack_ts(REC_KIND_INS+lw,-999+REC_BIAS,rec_bpack(1,FP),0,TY_SRC_NA);
+        RecBlock ord; ord.recs=NULL; ord.nrec=0; ord.frame=0; ord.isfn=0;
+        int s0=hir_l2_skipped;
+        n++; if(hir_l2_frame(bad_ls,0,&ord,NULL))
+                { bad++; fprintf(stderr,"L2_SELFTEST 不符：普通块（isfn=0, frame=0）被跑了帧内偏移校验\n"); }
+        n++; if(hir_l2_skipped!=s0)
+                { bad++; fprintf(stderr,"L2_SELFTEST 不符：普通块被记成 PARTIAL（frame=0 不是违规判据，也不是「未知」）\n"); }
+        RecBlock unk; unk.recs=NULL; unk.nrec=0; unk.frame=0; unk.isfn=1;   /* 函数块但帧大小未算出 */
+        n++; if(hir_l2_frame(bad_ls,0,&unk,NULL))
+                { bad++; fprintf(stderr,"L2_SELFTEST 不符：frame=0 的函数块被判 REJECT（应 PARTIAL）\n"); }
+        n++; if(hir_l2_skipped==s0)
+                { bad++; fprintf(stderr,"L2_SELFTEST 不符：frame=0 的函数块没记 PARTIAL\n"); }
+        RecBlock nf; nf.recs=NULL; nf.nrec=0; nf.frame=-1; nf.isfn=1;      /* 函数本身无栈帧（need_frame=0） */
+        int nof=hir_l2_noframe;
+        n++; if(hir_l2_frame(bad_ls,0,&nf,NULL))
+                { bad++; fprintf(stderr,"L2_SELFTEST 不符：无栈帧函数（frame=-1）被判 REJECT\n"); }
+        n++; if(hir_l2_noframe==nof)
+                { bad++; fprintf(stderr,"L2_SELFTEST 不符：无栈帧函数没被记入 noframe 统计\n"); }
     }
     /* ② 标签唯一 / 本地标签可解析（临时占用 RECF 视图，事后还原） */
     if(!CG.RECF&&CG.NREC==0){
@@ -8069,10 +8169,12 @@ static int hir_l2_selftest(void){
     return bad;
 }
 
-/* 对象归属检查：S1 传进来的块必须真在当前块表里——已释放的块指针、野指针、别人的块，一律拒。
- * 这是「对象参数」的全部用途：不靠调用方口头保证，靠指针对得上。 */
+/* 对象归属检查：S1 传进来的块必须真在当前活块表里——已释放的块指针、野指针、别人的块，一律拒。
+ * 这是「对象参数」的全部用途：不靠调用方口头保证，靠指针对得上。A15 起口径是**活块视图**
+ * （FBLOCKS 残留 + BLOCKS），否则 S1_FN 阶段合法的对象会被判成野指针。 */
 static int hir_ptr_in_blocks(const RecBlock *o){
-    for(int b=0;b<CG.NBLOCKS;b++) if(&CG.BLOCKS[b]==o) return 1;
+    int nl=hir_live_n();
+    for(int b=0;b<nl;b++) if(hir_live_at(b)==o) return 1;
     return 0;
 }
 static int hir_verify_stage(const RecBlock *obj,int want,HirDiag *dg){
@@ -8081,15 +8183,22 @@ static int hir_verify_stage(const RecBlock *obj,int want,HirDiag *dg){
     const char *who = (dg&&dg->who)? dg->who : "?";
     int got=hir_stage_of();
     int bad_stage = (got!=want);
-    /* 对象校验：S1 必须给块且块在表内；S0/S2 是整表/整流，不该给块 */
-    if(!bad_stage && want==HIR_S1_BLOCKS && obj && !hir_ptr_in_blocks(obj)) bad_stage = -1;
-    if(!bad_stage && want!=HIR_S1_BLOCKS && obj) bad_stage = -2;
+    /* 对象校验：S1a/S1b 必须给块且块在活块表内；S0/S2 是整流/整表，不该给块；S3 一个对象都没有。 */
+    if(want==HIR_S3_DONE){
+        bad_stage = -3;        /* 请求对已释放对象校验：契约本身违规（会 UAF），不是「阶段不符」 */
+    } else if(!bad_stage){
+        int want_blk = (want==HIR_S1_FN||want==HIR_S1_ORD);
+        if(want_blk && obj && !hir_ptr_in_blocks(obj)) bad_stage = -1;
+        if(!want_blk && obj) bad_stage = -2;
+    }
     if(bad_stage){
         HIRV.stage_bad++;
         if(dg) dg->stage_bad++;
+        if(!hir_stage_quiet)
         fprintf(stderr,"[hir_verify] %s：%s（期望 %s，实际 %s）——调用点契约与对象状态不一致\n",
-                who, bad_stage==-1? "对象不在当前块表（已释放或野指针）":
-                     bad_stage==-2? "该阶段不该给块对象" : "阶段不符",
+                who, bad_stage==-1? "对象不在活块表（已释放或野指针）":
+                     bad_stage==-2? "该阶段不该给块对象":
+                     bad_stage==-3? "S3 已编码/已释放，不允许校验" : "阶段不符",
                 hir_stage_name(want),hir_stage_name(got));
         if(dg) dg->last="stage";
         if(strict) exit(4);
@@ -8109,9 +8218,106 @@ static int hir_verify_stage(const RecBlock *obj,int want,HirDiag *dg){
 static void hir_verify_report(void){
     if(!getenv("TRV_VERIFY_REPORT")) return;
     int nm=0; while(MUTATOR_REGISTRY[nm].fn) nm++;   /* 登记表与钩子调用同源统计 */
-    fprintf(stderr,"HIRV calls=%d pass=%d unimpl=%d partial=%d reject=%d stage_bad=%d mutators=%d\n",
+    fprintf(stderr,"HIRV calls=%d pass=%d unimpl=%d partial=%d reject=%d stage_bad=%d mutators=%d"
+            " l1recs=%d l2noframe=%d\n",
             HIRV.pass+HIRV.unimpl+HIRV.partial+HIRV.reject+HIRV.stage_bad,
-            HIRV.pass,HIRV.unimpl,HIRV.partial,HIRV.reject,HIRV.stage_bad,nm);
+            HIRV.pass,HIRV.unimpl,HIRV.partial,HIRV.reject,HIRV.stage_bad,nm,
+            hir_l1_checked,hir_l2_noframe);
+}
+
+/* A15 白盒自检：阶段判定的**四类负例**（H-9「违反检测」列要求的三种 + S3 一种）。
+ * 做法是伪造 CG 状态（自检在 cx_init 之后、编译开始之前跑，CG 尚空），验完复原。
+ *   N1 对 S0 跑块级校验 → 必须 REJECT（块还不存在，跑块级校验就是自欺）
+ *   N2 对普通块跑层 2 帧检查 → 必须不跑、且不记 PARTIAL（frame=0 不是违规判据）
+ *   N3 对 S2 跑块级层 2（给块对象）→ 必须 REJECT（块表已释放，拿块指针就是 UAF 入口）
+ *   N4 对 S3 跑任何校验 → 必须 REJECT（对象已释放，说「通过」就是假绿）
+ * 另有五档阶段判定的正向核对（S0/S1a/S1b/S2/S3 各一次）。 */
+static int hir_stage_selftest(void){
+    int n=0, bad=0;
+    HirDiag dg;
+    long long *s_recf=CG.RECF; int s_n=CG.NREC;
+    RecBlock *s_bl=CG.BLOCKS; int s_nb=CG.NBLOCKS, s_cb=CG.CAPBLOCKS;
+    RecBlock *s_fb=CG.FBLOCKS; int s_nfb=CG.NFBLOCKS;
+    int s_freed=CG.HIR_FREED;
+    int l1q=hir_l1_quiet, l2q=hir_l2_quiet, stq=HIRV.stage_bad;
+    hir_l1_quiet=1; hir_l2_quiet=1; hir_stage_quiet=1;
+
+    int nitab=hir_itab_n(), lw=-1, beq=-1;
+    for(int i=0;i<nitab;i++){
+        if(!strcmp(ITAB[i].n,"LW")) lw=i;
+        if(!strcmp(ITAB[i].n,"BEQ")) beq=i;
+    }
+    long long r_beq=rec_pack_ts(REC_KIND_INS+beq,0,rec_bpack(1,2),0,TY_SRC_NA);
+    long long r_lw =rec_pack_ts(REC_KIND_INS+lw,-999+REC_BIAS,rec_bpack(1,FP),0,TY_SRC_NA);
+
+#define STAGE_CASE(cond,tag) do{ n++; if(!(cond)){ bad++; fprintf(stderr,"STAGE_SELFTEST 不符：%s\n",tag);} }while(0)
+    /* ---- 五档阶段判定 ---- */
+    CG.RECF=NULL; CG.NREC=0; CG.BLOCKS=NULL; CG.NBLOCKS=0; CG.CAPBLOCKS=0;
+    CG.FBLOCKS=NULL; CG.NFBLOCKS=0; CG.HIR_FREED=0;
+    STAGE_CASE(hir_stage_of()==HIR_S0_OPEN, "空 CG 应判 S0-OPEN");
+    { RecBlock fb1; fb1.recs=&r_beq; fb1.nrec=1; fb1.frame=16; fb1.isfn=1;
+      CG.FBLOCKS=&fb1; CG.NFBLOCKS=1;
+      STAGE_CASE(hir_stage_of()==HIR_S1_FN, "只有函数块（BLOCKS 空）应判 S1a-FN");
+      /* ---- N1：对 S0 跑块级校验的等价形态——阶段不符必须拒 ---- */
+      dg.who="stage_selftest"; dg.stage_bad=0; dg.last=NULL;
+      STAGE_CASE(hir_verify_stage(&fb1,HIR_S0_OPEN,&dg)==HIR_REJECT,
+                 "S1a 对象上声明 S0 阶段必须 REJECT（阶段不符不许放行）");
+      /* S1a 自身必须过：层 1 + 层 2（BEQ 不是访存，帧检查不适用，不记 PARTIAL） */
+      dg.stage_bad=0;
+      STAGE_CASE(hir_verify_stage(&fb1,HIR_S1_FN,&dg)==HIR_CLOSED,
+                 "S1a 函数块（合法记录）应 CLOSED");
+      STAGE_CASE(dg.stage_bad==0, "S1a 校验不应产生 stage_bad");
+      /* N2：同一帧检查口径下，普通块（isfn=0, frame=0）不得被判违规 */
+      { RecBlock ob; ob.recs=&r_lw; ob.nrec=1; ob.frame=0; ob.isfn=0;
+        CG.FBLOCKS=NULL; CG.NFBLOCKS=0; CG.BLOCKS=&ob; CG.NBLOCKS=1;
+        STAGE_CASE(hir_stage_of()==HIR_S1_ORD, "BLOCKS 有货应判 S1b-ORD");
+        int sk=hir_l2_skipped;
+        dg.stage_bad=0;
+        STAGE_CASE(hir_verify_stage(&ob,HIR_S1_ORD,&dg)==HIR_CLOSED,
+                   "S1b 普通块（frame=0）必须不跑帧内偏移校验、不记 PARTIAL");
+        STAGE_CASE(hir_l2_skipped==sk, "普通块不得被记成 PARTIAL");
+        /* N2b：普通块**带帧**是非法组合（判据先 isfn 后 frame；反过来会把平移进 BLOCKS 的函数块打红） */
+        RecBlock obad; obad.recs=&r_lw; obad.nrec=1; obad.frame=64; obad.isfn=0;
+        CG.BLOCKS=&obad; CG.NBLOCKS=1;
+        dg.stage_bad=0;
+        STAGE_CASE(hir_verify_stage(&obad,HIR_S1_ORD,&dg)==HIR_REJECT,
+                   "普通块带 frame!=0 必须 REJECT（isfn 与 frame 由同一动作写下，矛盾即结构损坏）");
+        CG.BLOCKS=&ob; CG.NBLOCKS=1;
+      }
+      /* ---- N3：S2 阶段给块对象 → 必须拒 ---- */
+      { long long rf[1]; rf[0]=rec_pack_ts(REC_KIND_LABEL,0,0,0,TY_SRC_NA);
+        CG.BLOCKS=NULL; CG.NBLOCKS=0; CG.RECF=rf; CG.NREC=1;
+        STAGE_CASE(hir_stage_of()==HIR_S2_CONCAT, "RECF 有货应判 S2-CONCAT");
+        dg.stage_bad=0;
+        STAGE_CASE(hir_verify_stage(&fb1,HIR_S2_CONCAT,&dg)==HIR_REJECT,
+                   "S2 阶段给块对象必须 REJECT（块表已释放）");
+        STAGE_CASE(dg.stage_bad==1, "S2 给块对象应记 stage_bad");
+        dg.stage_bad=0;
+        STAGE_CASE(hir_verify_stage(NULL,HIR_S2_CONCAT,&dg)!=HIR_UNIMPL,
+                   "S2 整程序校验不许返回 UNIMPL（两层都已实现）");
+      }
+      CG.RECF=NULL; CG.NREC=0;
+    }
+    /* ---- N4：S3 —— 已释放后任何校验都必须拒，且不许读已释放内存 ---- */
+    CG.HIR_FREED=1;
+    STAGE_CASE(hir_stage_of()==HIR_S3_DONE, "HIR_FREED 置位后应判 S3-DONE（不能退回 S0）");
+    dg.stage_bad=0;
+    STAGE_CASE(hir_verify_stage(NULL,HIR_S3_DONE,&dg)==HIR_REJECT,
+               "对 S3 跑校验必须 REJECT（对象已释放，说通过就是假绿）");
+    STAGE_CASE(dg.stage_bad==1, "S3 校验应记 stage_bad");
+    dg.stage_bad=0;
+    STAGE_CASE(hir_verify_stage(NULL,HIR_S0_OPEN,&dg)==HIR_REJECT,
+               "S3 状态下声明 S0 必须 REJECT（否则会把已释放态误读成未开始）");
+#undef STAGE_CASE
+
+    /* 复原（自检只在前置空态运行，仍显式还原，防将来挪位置后污染真编译） */
+    CG.RECF=s_recf; CG.NREC=s_n;
+    CG.BLOCKS=s_bl; CG.NBLOCKS=s_nb; CG.CAPBLOCKS=s_cb;
+    CG.FBLOCKS=s_fb; CG.NFBLOCKS=s_nfb; CG.HIR_FREED=s_freed;
+    hir_l1_quiet=l1q; hir_l2_quiet=l2q; hir_stage_quiet=0;
+    HIRV.stage_bad=stq;
+    fprintf(stderr,"HIR_STAGE_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
+    return bad;
 }
 
 /* ---- 记录 -> 原文（往返校验的基准；必须逐字节匹配 emitf 输出） ---- */
@@ -8461,6 +8667,7 @@ static void out_emit_line(const char*line){ rec_from_line(line); }
 /* 记录整体归还：汇编映像（assemble_all）生成之后记录/atom/RAW 再无读者。
    一次性释放，给 write_trv2 的 off/stream 留连续空洞（M3-02 §6.4）。 */
 static void cg_out_release(void){
+    CG.HIR_FREED=1;   /* A15：阶段 S3。释放后 NREC/BLOCKS/RECF 全 0，与 S0 同形，只能靠这个标记区分 */
     for(int b=0;b<CG.NFBLOCKS;b++) free(CG.FBLOCKS[b].recs);
     free(CG.FBLOCKS); CG.FBLOCKS=NULL; CG.NFBLOCKS=0;
     for(int b=0;b<CG.NBLOCKS;b++) free(CG.BLOCKS[b].recs);
@@ -8532,7 +8739,7 @@ static void drop_jump_to_next(void){
         CG.NREC=w;
         free(t);
     }
-    hir_verify_stage(NULL,HIR_S1_BLOCKS,&HIRV_DG_DROP);   /* A14：变更后验证（阶段只读对象状态） */
+    hir_verify_stage(NULL,HIR_S1_ORD,&HIRV_DG_DROP);    /* A14 接线 / A15 阶段：append_fblocks 后属 S1b */
 }
 
 
@@ -12319,7 +12526,7 @@ static void lower_function_now(Node*f,int fnsidx){
 /* M3-04-δ：按 FNS 序重编号本地 _L 标签（恢复旧编号，保 TRVO 字节恒等）。
  * 依据 newlbl 的创建序（LBL_SEQ）：旧实现 pass1 按 FNS 序创建标签。 */
 static void relabel_fns_order(int nfn){
-    if(!CG.NLBL_SEQ){ hir_verify_stage(NULL,HIR_S1_BLOCKS,&HIRV_DG_RELBL); return; }   /* 早退分支也要过钩子：名单内必调 */
+    if(!CG.NLBL_SEQ){ hir_verify_stage(NULL,HIR_S1_ORD,&HIRV_DG_RELBL); return; }   /* 早退分支也要过钩子：名单内必调 */
     int natom=CG.NATOM;
     int *map=malloc(sizeof(int)*(size_t)(natom?natom:1));
     if(!map){ fprintf(stderr,"trirv_cc: out of memory（标签重编号）\n"); exit(125); }
@@ -12353,7 +12560,7 @@ static void relabel_fns_order(int nfn){
             }
     }
     free(map);
-    hir_verify_stage(NULL,HIR_S1_BLOCKS,&HIRV_DG_RELBL);   /* A14：变更后验证 */
+    hir_verify_stage(NULL,HIR_S1_ORD,&HIRV_DG_RELBL);   /* A14 接线 / A15 阶段 S1b：_start 块已封、FBLOCKS 仍有货 */
 }
 /* 窥孔优化：基本块内 ADDI 复制链传播 ============
  * ADDI rd, rs, 0 是寄存器复制。在基本块内维护 canonical[rd]=rs，
@@ -13134,8 +13341,9 @@ int main(int argc,char**argv){
     cx_init();
     { const char*st=getenv("TRV_REC_SELFTEST");          /* M3-3c A08 白盒探针 */
       if(st&&*st) return rec_tsrc_selftest()?90:0; }
-    { const char*st=getenv("TRV_HIR_SELFTEST");          /* M3-3c A12/A13 白盒探针：层 1 + 层 2 */
-      if(st&&*st){ int b1=hir_l1_selftest(); int b2=hir_l2_selftest(); return (b1+b2)?91:0; } }
+    { const char*st=getenv("TRV_HIR_SELFTEST");          /* M3-3c A12/A13/A15 白盒探针：层 1 + 层 2 + 阶段判定 */
+      if(st&&*st){ int b1=hir_l1_selftest(); int b2=hir_l2_selftest(); int b3=hir_stage_selftest();
+                   return (b1+b2+b3)?91:0; } }
     CX.types=type_ctx_new(NULL);
     complex_struct_init();
     if(argc<3){ fprintf(stderr,"usage: %s <src.c> <out.trv> [out.asm] [-l lib.c ...]\n",argv[0]); return 1; }
