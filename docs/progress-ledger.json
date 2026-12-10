@@ -1794,6 +1794,34 @@
         "tmp/routeb/m35/logs"
       ],
       "next": "DEF-TRVO-PARAM-01（主树已有未提交改码 cc/trirv_cc.c，未编译未过门禁、不在 b4b5ac6）+ DEF-DIAG-STRLEAF-01 + PARAM 分支硬报错，三项同批提交、独立过极简门禁 → M3-3c"
+    },
+    {
+      "batch": "TRVO-PARAM 批（2026-12-10）：DEF-TRVO-PARAM-01（.trvo 导入形参去 32 上限 + 先收后验）+ DEF-DIAG-STRLEAF-01（字符串叶子初始化诊断 + 第二道闸门）+ PARAM 分支纪律对齐；三项同批提交，独立过极简门禁",
+      "commit": "本笔",
+      "src_sha256_16": "1c968bd825d2dcde",
+      "lines": 13085,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18165996,
+      "heap_note": "36.1%（18,165,996 / 50,266,112）——本批 trirv_selfhost_heap.py 实测 174s；比批 2（18,127,773）增 38,223 tryte（+0.21%，加了一处判据调用）；距 60.0% 红线 12,936,072 tryte",
+      "l3": "PASS：trirv_selfhost_l3.py 实测——stage1 电池 25/0、stage2 电池 25/0、stage2≡stage1 逐字节一致 + 样例/电池一致固定点 PASS；L3 冒烟 + oracle 23 例与宿主一致",
+      "lock": "PASS 204 PASS / 1 FAIL（写本条前单跑；唯一 FAIL 是 L3 账本指纹过期——源码已改、待补本条，补后转绿；棘轮 bridge0/ty_helper8/ty_strcmp0/ty_strchr15 全达标、能红自证通过）；写本条后复跑预期 205/0",
+      "fast_gate": "极简门禁 gate_fast.sh trvo_param（295s）：类型探针 trirv_cc_type_unit 16/0 + trirv_type_coverage 8/0；VMT trirv_cc_vmt_param 36/0；diffid 带 ASan/UBSan——基线接受 43、目标文件相同 43/不同 0、final-link 接受 0、ASan/UBSan 报错 0；堆探针 16/0",
+      "direct_suites": "定向套件：新 tests/trirv_cc_trvo_param.py 26 PASS / 0 FAIL（A 组 32/33/40/100 形参导出+链接+运行 + 越界/重号坏记录硬报错；B 组 8 例三类诊断）；trirv_cc_init_matrix.py 632/0；trirv_cc_param_count.py 23/0；trirv_cc_trvo_link.py 57/0。红自证：旧编译器（b4b5ac6，从干净 worktree 现编）跑新测试 13 PASS / 10 FAIL，全部命中两缺陷核心",
+      "fix_detail": "DEF-TRVO-PARAM-01：tvo_import 的 PARAM 分支去掉 pi>=32 遗留上限（37a16c5 定长表时代），新增 tvo_param_parse + TvoPRec，记录按到达顺序先收进动态数组，ENDFUNC 核对下标恰为 0..n-1（缺号/重号/越界/坏记录 = link error 硬退出、不留产物），按实际个数建表；PARAM 分支坏记录从 continue 静默丢改为硬报错，与 GLOB 分支纪律对齐（单独记账、同批提交）。DEF-DIAG-STRLEAF-01：parse_primary 借 numw 存字符串源行；新增判据 init_str_check（落点 char 系数组→未超长合法、超长报错；指针→合法；其余→硬报错），两条静态落位路径（init_encode/gen_init_at）各调一次；gen_glob_data 后加第二道 err_gate；【本批新发现并修复】局部声明三条落位路径中，标量走 eval、char 数组走逐字符拷贝两条绕过了 gen_init_at 的判据 → 在 N_DECL 分派前统一调一次判据覆盖全部路径（不新增 gen_init_at 调用方，锁 L12 不动）。三处文档登记：INVARIANTS I-12（诊断严格性 + @limit/@reject）、G-1 表（TRVO 形参改为已修）、DEF-INIT-2DSTR-01（二维数组吃串，待确认）",
+      "host_semantics": "宿主口径（clang 23.1.5 -std=c11 -O0）：串→标量默认即错（@reject）；超长默认只警告、-pedantic-errors 才错，本实现无 warning 通道按严格口径硬报错（@limit，比宿主严是设计选择，INVARIANTS I-12 已登记）；串→指针无诊断；边界 char g[2][3]={\"ab\",\"abc\"} 恰好装下无诊断",
+      "not_run": "全量冷缓存 196 套与推送留待本批提交后单独触发（pre-push hook 跑 TRV_GATE_FULL=1）；--san 不进任何 hook",
+      "census": [
+        "cc",
+        "tests",
+        "docs"
+      ],
+      "next": "补本条后复跑锁确认 205/0 → 本地提交（修复 / 测试文档分开或同笔按裁决）→ 全量冷缓存 → 推送 → M3-3c（type_src 无值类型 NA 态待提请）→ 批 3–4 → A 类小批 → DEF-ALND-01 → M3.5 终验"
     }
   ]
 }

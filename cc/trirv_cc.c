@@ -2925,6 +2925,7 @@ static Node* parse_primary(void){
     if(atk(TK_NUM)){ Token*tk=take(); Node*n=nnew(N_NUM); n->numw=tk->numw; n->s=tk->s; return n; }
     if(atk(TK_STR)){
         Token*t=take(); Node*n=nnew(N_STR); n->s=t->s; n->slen=t->slen;
+        n->numw=t->line;                        /* 借 numw 放源行（同赋值 / 调用）：落位期的诊断要指向这一行（DEF-DIAG-STRLEAF-01） */
         while(atk(TK_STR)){                        /* 相邻字符串字面量拼接 */
             Token*s2=take();
             int l1=n->slen>0?n->slen-1:0;          /* 前段去掉结尾 NUL */
@@ -6412,6 +6413,38 @@ static int init_list_expand(Type*adt,int off,Node*list){
 static void enc_scalar(Type*adt,tri_wide v,unsigned char*d,int size){   /* ty 形参随 bool 判定语义化而移除（C2-e1） */
     enc_word((adt&&type_kind(adt)==TY_BOOL)?(v!=0):v,d,size<9?size:9);   /* C2-e1 */
 }
+/* 字符串字面量作初始化式的约束检查（DEF-DIAG-STRLEAF-01；C11 6.7.9p2、p14）。落位的两条路径——运行期
+ * gen_init_at、静态期 init_encode——动手之前都先过这一道，判据只有这一份：
+ *   落点是 char 系数组 → 字符数（slen 含结尾 NUL，减 1）不得超过元素数，恰好装下字符时不要 NUL；
+ *                        多维数组按第一行算（整个数组 ← 一个串只发生在声明最外层）；
+ *   落点是指针         → 合法，存串地址（含指针数组的元素）；
+ *   其余               → 不合。此前把串地址静默存进标量（char c = "abc" 得到的是地址的截断值）。
+ * 两条路径对超长串本来就是截到容量、不越界，缺的只是诊断。本实现只有报错通道：clang 默认对超长只警告
+ * （-pedantic-errors 才是错），这里按后者。没有语义类型的目标不判。返回 1 = 已报诊断，调用方不落位。 */
+static int init_str_check(Type*tgt,Node*str){
+    char pre[24]; int ln=str->numw>0?(int)str->numw:0;
+    pre[0]=0; if(ln) snprintf(pre,sizeof pre,"L%d: ",ln);
+    if(tgt&&type_kind(tgt)==TY_ARRAY){
+        Type*in=tgt; while(in&&type_kind(in)==TY_ARRAY) in=type_base(in);   /* 最内层元素 */
+        if(is_char_t(in)){
+            Type*row=type_base(tgt); if(!(row&&type_kind(row)==TY_ARRAY)) row=tgt;
+            int es=(int)type_size(in), cap=es>0?(int)(type_size(row)/es):0;
+            if(str->slen-1>cap){
+                cx_errorf("%serror: initializer-string for char array is too long (%d characters, array of %d)\n",
+                          pre,str->slen-1,cap);
+                return 1;
+            }
+            return 0;
+        }
+        tgt=type_base(tgt);                 /* 非 char 系元素的数组：串作为地址存进一个元素，看元素类型 */
+    }
+    if(!tgt) return 0;
+    if(type_kind(tgt)==TY_PTR) return 0;
+    {   char*tn=ty_print(tgt);
+        cx_errorf("%serror: initializing '%s' with a string literal\n",pre,tn?tn:"?");
+        free(tn); }
+    return 1;
+}
 static int is_char_array_t(Type*t){
     Type*b=t;
     if(!t||type_kind(t)!=TY_ARRAY) return 0;
@@ -6439,6 +6472,7 @@ static void init_encode(Type*adt,Node*init,unsigned char*d,int size,
         return;
     }
     if(init->k==N_STR){
+        if(init_str_check(adt,init)) return;   /* DEF-DIAG-STRLEAF-01：与运行期同一道检查 */
         if(is_char_array_t(adt)){   /* M3-3b B2：语义判定。DEF-INIT-STR-02：判据由只认 plain char 扩到 char 系（见 is_char_array_t） */
             for(int i=0;i<init->slen&&i<size;i++) d[i]=(unsigned char)init->s[i];
         } else {
@@ -10171,6 +10205,7 @@ static void gen_init_list_node(Type*adt,int off,Node*init){
 
 static void gen_init_at(Type*adt,int off,Node*init,int*slot){
     if(init&&init->k==N_INITLIST){ gen_init_list_node(adt,off,init); return; }
+    if(init&&init->k==N_STR&&init_str_check(adt,init)) return;   /* DEF-DIAG-STRLEAF-01：与静态期同一道检查；出过错的编译不落位 */
     if(adt&&type_kind(adt)==TY_ARRAY){
         Type*el_t=adt; while(el_t&&type_kind(el_t)==TY_ARRAY) el_t=type_base(el_t);   /* C2-e1：最内层元素语义类型 */
         int es=(int)type_size(el_t);
@@ -10420,6 +10455,11 @@ static void gen_stmt_r(Node*n){
             LocVar*v=findloc(n->dx->dnames[i]); if(!v) continue;
             if(v->is_vla){ gen_vla_decl(n,i,v); continue; }
             if(!n->dx->dinit[i]) continue;
+            /* DEF-DIAG-STRLEAF-01：局部声明的串初始化有三条落位路径——标量走 eval(:10509)、
+             * char 数组走逐字符拷贝(:10486)、列表走 gen_init_at(:10466)。后两条里 gen_init_at 已
+             * 带判据，前两条绕过了它。这里在分派前统一过一次同一份判据，覆盖全部路径（不新增
+             * gen_init_at 调用方，锁 L12 不动）；合法形态（串→指针、char 数组未超长）不报。 */
+            if(n->dx->dinit[i]->k==N_STR&&init_str_check(v->adt,n->dx->dinit[i])) continue;
             if(n->dx->dinit[i]->k==N_INITLIST){
                 if(v->spilled){
                     /* C §6.7.9：初始化式未列出的元素=0（审计实证：不清零会
@@ -11503,6 +11543,23 @@ static int tvo_func_flags(const char*line,char*rname,size_t rcap,int*variadic){
     if(!strncmp(q,"static",6)&&(q[6]==0||q[6]==' '||q[6]=='\t'||q[6]=='\n'||q[6]=='\r')) return 1;
     return 0;
 }
+/* .trvo 的 PARAM 记录按到达顺序先收进这样的表（DEF-TRVO-PARAM-01）：收的时候不按下标定位，
+ * ENDFUNC 时核对下标集合恰为 0..n-1，再按实际个数建形参表。 */
+typedef struct { int idx; char *name; char *ty; } TvoPRec;
+/* PARAM <i> <name> <tylen> <ty>（类型带长度前缀，同 GLOB）拆解，在 line 上原地切断。
+ * 返回 0 = 记录坏（下标 / 长度不是十进制整数、缺名字、类型长度不符）。 */
+static int tvo_param_parse(char *line,TvoPRec *pr){
+    char *q=line+6;
+    if(!(*q>='0'&&*q<='9')) return 0;
+    pr->idx=atoi(q); while(*q>='0'&&*q<='9') q++; while(*q==' ') q++;
+    pr->name=q; while(*q&&*q!=' ') q++; if(!*q) return 0; *q++=0;
+    while(*q==' ') q++;
+    if(!(*q>='0'&&*q<='9')) return 0;
+    int tl=atoi(q); while(*q>='0'&&*q<='9') q++; while(*q==' ') q++;
+    if(tl<=0||strlen(q)<(size_t)tl) return 0;
+    pr->ty=q; q[tl]=0;
+    return 1;
+}
 static void tvo_import(const char*path){
     FILE*fp=fopen(path,"r"); if(!fp){perror(path);exit(1);}
     if(!tvo_getline(fp)||strncmp(LINK.TVO_LINE,"TRVO",4)!=0){
@@ -11610,34 +11667,48 @@ static void tvo_import(const char*path){
             Node*f=nnew(N_FUNC); f->fx->rettype=strdup("int"); f->s=strdup(rname);
             f->fx->variadic=tvo_variadic;         /* 调用点据此建 t6 变参数块 */
             f->fx->is_static=tvo_static;          /* 再导出时保留标记（转发闭包） */
-            /* 形参表按实际个数增量分配（同 parse_decl 的 2026-12-09 省堆；fx 负载零初始化） */
+            /* 形参表按实际个数建（同 parse_decl 的 2026-12-09 省堆；fx 负载零初始化）。
+             * DEF-TRVO-PARAM-01：原先「下标 ≥ 32 硬报错」是定长表时代的遗留（37a16c5）——表自 1af180d 起按需
+             * 增量分配，导出侧也不拦：编译器能编 200 个形参的函数，同一个单元 -l 导入时却被拒。
+             * 现在记录先按到达顺序收进 prc，ENDFUNC 时核对下标恰为 0..n-1（坏记录 / 缺号 / 重号 / 越界都硬报错，
+             * 不像以前把坏记录 continue 掉）；文件里的下标不拿来当分配尺寸。 */
             f->fx->fbody=NULL;                   /* 体在 TVO_OUT */
-            while(tvo_getline(fp)){
-                line=LINK.TVO_LINE;
-                if(!strncmp(line,"PARAM ",6)){
-                    /* PARAM <i> <name> <tylen> <ty>：类型带长度前缀（同 GLOB） */
-                    int pi=atoi(line+6); char *q=line+6;
-                    while(*q>='0'&&*q<='9') q++; while(*q==' ') q++;
-                    char *pn=q; while(*q&&*q!=' ') q++; if(!*q) continue; *q++=0;
-                    while(*q==' ') q++;
-                    int tl=atoi(q); while(*q>='0'&&*q<='9') q++; while(*q==' ') q++;
-                    if(tl<=0||strlen(q)<(size_t)tl) continue;
-                    if(pi<0||pi>=32){
-                        fprintf(stderr,"link error: %s：%s 的形参数超过 32\n",path,rname); exit(1);
+            {   TvoPRec *prc=NULL; int nprc=0, cprc=0;
+                while(tvo_getline(fp)){
+                    line=LINK.TVO_LINE;
+                    if(!strncmp(line,"PARAM ",6)){
+                        GROW(prc,cprc,nprc,TvoPRec);
+                        if(!tvo_param_parse(line,&prc[nprc])){
+                            fprintf(stderr,"link error: 坏的 PARAM 记录（%s：%s）\n",path,rname); exit(1);
+                        }
+                        prc[nprc].name=strdup(prc[nprc].name); prc[nprc].ty=strdup(prc[nprc].ty); nprc++;
+                    } else if(!strncmp(line,"LINE ",5)){
+                        char *src_line=strdup(line+5);
+                        size_t L=strlen(src_line);
+                        while(L&&(src_line[L-1]=='\n'||src_line[L-1]=='\r')) src_line[--L]=0;
+                        GROW(LINK.TVO_OUT,LINK.CAPTVO,LINK.NTVO,char*);
+                        LINK.TVO_OUT[LINK.NTVO++]=tvo_str_rename(tvo_static_rename(tvo_relabel(src_line)),str_base);
+                    } else if(!strncmp(line,"ENDFUNC",7)) break;
+                }
+                if(nprc>0){
+                    f->fx->params =calloc((size_t)nprc+1,sizeof(char*));
+                    f->fx->ptypes=calloc((size_t)nprc+1,sizeof(char*));
+                    if(!f->fx->params||!f->fx->ptypes){
+                        fprintf(stderr,"trirv_cc: out of memory（形参表 %s）\n",rname); exit(125); }
+                    int bad=0;
+                    for(int a=0;a<nprc;a++){
+                        int pi=prc[a].idx;
+                        if(pi<0||pi>=nprc||f->fx->params[pi]) bad=1;
+                        else { f->fx->params[pi]=prc[a].name; f->fx->ptypes[pi]=prc[a].ty; }
                     }
-                    char *pt=q; q[tl]=0;
-                    { int np2=pi+1>f->fx->nparams?pi+1:f->fx->nparams;   /* 只增不缩：乱序 PARAM 不截断 */
-                      f->fx->ptypes=realloc(f->fx->ptypes,sizeof(char*)*(size_t)(np2+1));
-                      f->fx->params =realloc(f->fx->params ,sizeof(char*)*(size_t)(np2+1)); }
-                    f->fx->params[pi]=strdup(pn); f->fx->ptypes[pi]=strdup(pt);
-                    if(pi+1>f->fx->nparams) f->fx->nparams=pi+1;
-                } else if(!strncmp(line,"LINE ",5)){
-                    char *src_line=strdup(line+5);
-                    size_t L=strlen(src_line);
-                    while(L&&(src_line[L-1]=='\n'||src_line[L-1]=='\r')) src_line[--L]=0;
-                    GROW(LINK.TVO_OUT,LINK.CAPTVO,LINK.NTVO,char*);
-                    LINK.TVO_OUT[LINK.NTVO++]=tvo_str_rename(tvo_static_rename(tvo_relabel(src_line)),str_base);
-                } else if(!strncmp(line,"ENDFUNC",7)) break;
+                    if(bad){
+                        fprintf(stderr,"link error: %s：%s 的 PARAM 记录下标不合法（%d 条记录须恰为 0..%d）\n",
+                                path,rname,nprc,nprc-1);
+                        exit(1);
+                    }
+                    f->fx->nparams=nprc;
+                }
+                free(prc);
             }
             SYM.FNS=grow(SYM.FNS,&SYM.CAPFN,SYM.NFN,sizeof(Node*)); SYM.FNS[SYM.NFN++]=f;
         } else if(!strncmp(line,"END",3)) break;
@@ -12758,6 +12829,8 @@ int main(int argc,char**argv){
         exit(2);
     }
     gen_glob_data();
+    err_gate();                /* DEF-DIAG-STRLEAF-01：全局 / static 的初值到这里才编码（第一道闸门之后），落位期的诊断
+                                  在这里再拦一次——同样是出错即止、不留产物，也不导出 .trvo */
     /* 是否有用户定义的 __libc_start_main（决定 crt0 走 musl 链还是直连 main） */
     int have_lsm=0;
     for(int i=0;i<SYM.NFN;i++) if(!strcmp(SYM.FNS[i]->s,"__libc_start_main")) have_lsm=1;
