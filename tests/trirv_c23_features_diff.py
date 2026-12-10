@@ -7,7 +7,8 @@ ADR-45 v2（STD-TRV-SELFHOST-03 v2「C23 精选工程子集」）的「先验证
   · 默认：三列都必须等于 want；
   · tcc_reject：tri-tcc 自己编不了（它的缺口），trirv_cc 与 clang 必须等于 want；
   · cc_reject：trirv_cc 必须诚实拒绝（诊断含给定子串），clang 与 tri-tcc 等于给定退出码；
-  · cc_diverge：trirv_cc 与 clang 的已知分歧，逐列写明期望（标准歧义）；
+  · cc_diverge：trirv_cc 与 clang 的已知分歧，逐列写明期望（标准歧义）——运行器保留这一类，当前没有用例；
+                 原先唯一的一条 init_ambig_brace 自六项缺陷批 2 起与 clang 一致，改登为 tcc_reject；
   · all_reject：负例——三列都必须编不过。
 任一列不符即 FAIL。被测 trirv_cc = tests/_build_cache.build_host_cc()（TRV_CC_BIN 可覆盖）。
 
@@ -134,11 +135,16 @@ CASES = [
     ("init_excess", 'int main(void){ int a[2] = { 1,2,3,4 }; return a[0]*10+a[1]; }', 12, "tcc_reject"),
     ("init_desig_mixed", 'struct P{int x,y;};\nint main(void){ struct P p = { .y = 5, 7 }; return p.x*10+p.y; }',
      5, "tcc_reject"),
-    # 标准歧义：`{ 1, {3,4} }` 里花括号子列表作用于哪个子对象，clang 与 GCC 结论不同
-    # （clang：{1,3,0,0}；GCC：{1,0},{3,4}）；tri-tcc 直接拒绝。trirv_cc 取 GCC 口径。
+    # 花括号子列表落在「槽内填到一半」的位置：`{ 1, {3,4} }` 作用于哪个子对象，clang 与 GCC 结论不同
+    # （clang：{1,3,0,0}；GCC：{1,0},{3,4}）；tri-tcc 直接拒绝。
+    # trirv_cc 取 clang 的读法——C11 6.7.9p17–20「下一个子对象」：{3,4} 是 a[0][1] 的花括号标量初始化式，
+    # 多出的 4 不取。六项缺陷批 2（ADR-52，不变量 I-9）按这条规则重写了位置决策 init_slot_place。
+    # 此前这里登记为 cc_diverge（trirv_cc = 10）：那是旧引擎「整体项落在槽中间就关掉当前槽」的行为，
+    # 正是 DEF-INIT-STR-01 修掉的规则。批 2 改规则时本套不在定向清单里，是冷缓存全量（195 / 1）拦下的；
+    # 二分：批 1（6df1b58）176 / 0，批 2（6d34fee）175 / 1。
     ("init_ambig_brace", 'int main(void){ int a[2][2] = { 1, {3,4} };'
                          ' return a[0][0]*1000+a[0][1]*100+a[1][0]*10+a[1][1]; }',
-     {"clang": 20, "trirv_cc": 10}, "cc_diverge"),
+     20, "tcc_reject"),
     # char 数组的字符串在成员 / 元素位置
     ("init_str_member", 'struct S { char m[4]; int n; };\nint main(void){ struct S s = { "AB", 7 };'
                         ' return s.m[0]+s.m[1]+s.m[2]+s.m[3]+s.n; }', 138, ""),
