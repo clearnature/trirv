@@ -1061,6 +1061,83 @@ LEDGER_PATH = os.path.join(ROOT, "docs", "progress-ledger.json")
 LEDGER_KEYS = ("batch", "commit", "src_sha256_16", "ratchet", "heap_peak_tryte")
 
 
+# ---- L11 M5 预留函数（用户 2026-12-10 裁决一）----------------------------------------------
+# trirv_type.c 里给 C++ 前端（M5）预留的类型 API：保留、白盒可以测，但生产路径（cc/trirv_cc.c 的 C 路径）里
+# 不得出现任何调用点——不论是否在 #ifdef 里、运行时是否可达。名单与 docs/INVARIANTS.md「M5 预留」同源。
+M5_RESERVE = {
+    "class": ("type_class_set", "type_is_class", "type_class_info", "type_class_same", "is_record", "class_of",
+              "type_set_ntrivial_dtor", "type_has_ntrivial_dtor"),
+    "vslot": ("type_vslot_find", "type_vslot_add", "type_vslot_count", "type_vslot_name"),
+    "super": ("type_super_add", "type_super_count", "type_super_type", "type_super_offset", "super_same"),
+    "ref": ("type_ref", "type_is_ref", "type_is_rvalue_ref"),
+    "memptr": ("type_memptr", "type_is_memptr", "type_member_class"),
+    "type_error": ("type_error",),
+}
+M5_RESERVE_ALL = tuple(n for g in M5_RESERVE.values() for n in g)
+
+
+def _paren_close(stripped, open_idx):
+    """open_idx 处是 '('，返回配对 ')' 的下标；不配对返回 -1。"""
+    depth = 0
+    for i in range(open_idx, len(stripped)):
+        c = stripped[i]
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+    return -1
+
+
+def _fn_spans(stripped):
+    """顶层函数定义：[(函数名, 定义起始下标, 体末下标)]。只认行首的「类型 名( … ) {」。"""
+    spans = []
+    kw = {"if", "while", "for", "switch", "return", "sizeof", "else", "do"}
+    for m in re.finditer(r"^[A-Za-z_][\w \t\*]*?\b([A-Za-z_]\w*)[ \t]*\(", stripped, re.M):
+        name = m.group(1)
+        if name in kw:
+            continue
+        op = stripped.rfind("(", 0, m.end())
+        close = _paren_close(stripped, op)
+        if close < 0:
+            continue
+        brace = close + 1
+        while brace < len(stripped) and stripped[brace] in " \t\n":
+            brace += 1
+        if brace >= len(stripped) or stripped[brace] != "{":
+            continue
+        end = _match_fwd(stripped, brace)
+        if end < 0:
+            continue
+        spans.append((name, m.start(), end))
+    return spans
+
+
+def m5_reserve_violations(cc_code, ty_code, doc_text="", groups=None):
+    """返回违规说明列表（空 = 通过）：
+    ① 名单里的名字在 trirv_type.c 里没有定义；② cc/trirv_cc.c 里出现调用点；
+    ③ trirv_type.c 里预留组之外的函数调用它；④ 给了 doc_text 时，名单里的名字没登记在文档里。"""
+    groups = M5_RESERVE if groups is None else groups
+    names = set(n for g in groups.values() for n in g)
+    bad = []
+    for n in sorted(names):
+        if not re.search(r"\b%s\s*\(" % re.escape(n), ty_code):
+            bad.append("trirv_type.c 里没有定义 %s" % n)
+        if doc_text and not re.search(r"\b%s\b" % re.escape(n), doc_text):
+            bad.append("docs/INVARIANTS.md 未登记 %s" % n)
+        for m in re.finditer(r"\b%s\s*\(" % re.escape(n), cc_code):
+            bad.append("cc/trirv_cc.c L%d 调用了 %s" % (cc_code.count("\n", 0, m.start()) + 1, n))
+    spans = _fn_spans(ty_code)
+    for n in sorted(names):
+        for m in re.finditer(r"\b%s\s*\(" % re.escape(n), ty_code):
+            owner = next((nm for nm, a, b in spans if a <= m.start() <= b), None)
+            if owner is None or owner == n or owner in names:
+                continue               # 定义本身，或预留组内部互调
+            bad.append("trirv_type.c 的 %s（L%d）调用了 %s" % (owner, ty_code.count("\n", 0, m.start()) + 1, n))
+    return bad
+
+
 def ledger_violations(led, src_sha16, counts, capacity, redline):
     """核对账本，返回原因列表（空 = 通过）。capacity 是堆容量（tryte），redline 是红线百分比。"""
     ent = led.get("entries") if isinstance(led, dict) else None
@@ -2030,6 +2107,26 @@ int main(int argc, char **argv){
             _sh_bad.append("%s:%d %s" % (_src, _ln, _why))
     check("L10 guest 运行时禁移位：%d 个运行时单元无 << >> <<= >>=（host-only 文件已排除）"
           % len(GUEST_RUNTIME_SOURCES), not _sh_bad, "; ".join(_sh_bad[:8]))
+
+    # ---- L11 M5 预留函数不得被生产路径调用（用户 2026-12-10 裁决一）----
+    ty_code = strip_c(open(os.path.join(CC_DIR, "trirv_type.c"), encoding="utf-8", errors="replace").read()) \
+        if os.path.isfile(os.path.join(CC_DIR, "trirv_type.c")) else ""
+    inv_text = ""
+    _inv = os.path.join(ROOT, "docs", "INVARIANTS.md")
+    if os.path.isfile(_inv):
+        inv_text = open(_inv, encoding="utf-8", errors="replace").read()
+    l11 = m5_reserve_violations(cc_code, ty_code, inv_text)
+    check("L11 M5 预留函数：%d 个名字在 trirv_type.c 都有定义、cc/trirv_cc.c 里 0 个调用点、trirv_type.c 里"
+          "预留组之外 0 个调用点、名单与 INVARIANTS.md 同源" % len(M5_RESERVE_ALL), not l11, "; ".join(l11[:8]))
+    mut11 = cc_code + "\nstatic int l11_probe(void){ return type_is_class(0) + (class_of(0) != 0); }\n"
+    r11a = m5_reserve_violations(mut11, ty_code)
+    r11b = m5_reserve_violations(cc_code, ty_code.replace("type_vslot_count", "zzz_vslot_count"))
+    r11d = m5_reserve_violations(cc_code, ty_code + "\nstatic int l11_ty_probe(Type *t){ return is_record(t); }\n")
+    check("L11 能红自证：生产路径样本调用 2 个预留函数被数出、改掉一个定义被报出、组外函数调用被报出",
+          sum(1 for x in r11a if "cc/trirv_cc.c" in x) == 2
+          and any("没有定义 type_vslot_count" in x for x in r11b)
+          and any("l11_ty_probe" in x for x in r11d),
+          "样本 a=%d 处 b=%s d=%s" % (sum(1 for x in r11a if "cc/trirv_cc.c" in x), r11b[:2], r11d[:2]))
 
     print("实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1

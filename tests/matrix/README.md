@@ -24,10 +24,16 @@
 | 聚合体初始化（初始化落位引擎） | [`aggregate_init.c`](aggregate_init.c) | 16 / 6 | 5 | ——（见 `boundary.c`） | `trirv_cc_init_designator.py` 529、`trirv_cc_init_matrix.py` 464、`trirv_cc_zero_contract.py` 19 | `INVARIANTS.md` I-1…I-8、H-7 |
 | 声明符文法 | [`declarator.c`](declarator.c) | 12 / 3 | —— | ——（形参个数见 `boundary.c`） | `trirv_cc_declarator.py`、`trirv_cc_c_constructs.py`、`trirv_cc_param_count.py` | G-1、H-2 |
 | 类型限定词 | [`type_qualifier.c`](type_qualifier.c) | 8 / 3 | —— | —— | `trirv_cc_volatile_agg.py` 28、`trirv_cc_type_matrix.py` 57 | G-1、H-2 |
-| 能力边界（跨模块的上限） | [`boundary.c`](boundary.c) | 0 / 5 | —— | 4 | `trirv_cc_init_matrix.py` 的边界 / 能力上限组、`trirv_cc_param_count.py` | G-1、I-7、H-2 |
+| 能力边界（跨模块的上限） | [`boundary.c`](boundary.c) | 0 / 5 | —— | 4（设计器链 33 步、设计器路径深度 42、展开槽数 72000、宏形参 17） | `trirv_cc_init_matrix.py` 的边界 / 能力上限组、`trirv_cc_param_count.py` | G-1、I-7、H-2 |
 
 运行器：[`tests/trirv_cc_matrix.py`](../trirv_cc_matrix.py)（已登记进全量清单，71 项；`TRV_CC_BIN=<二进制>` 可指定别的编译器）。
 在旧编译器（`6e9a685`）上 62 PASS / 9 FAIL，新编译器（`6df1b58`）71 / 0。
+
+## 上限的口径
+
+设计器有两条不同的上限，别混：**设计器链步数 ≤ 32**（一条链里设计器的个数）和**设计器路径深度 ≤ 41**（一条路径经过的层数；
+匿名 struct 嵌套 k 层时，`.v` 这一步的深度是 k + 1）。后者是硬上限，不扩容量（用户 2026-12-10 裁决四）：正例「深度 41 = 嵌套 40 层」、
+反例「深度 42 = 嵌套 41 层」，诊断 `designator nesting depth exceeds 41`。
 
 ## 加形状的时候
 

@@ -1698,6 +1698,39 @@
         "docs"
       ],
       "next": "M3-3c HIR 校验器层 1 + 层 2 最小集（候选输入：展开器与解析器两处光标代码的一致性核对）；六项批 2（DEF-INIT-STR-01/02）"
+    },
+    {
+      "batch": "六项裁决落地批（用户 2026-12-10 晚逐条裁决；ADR-52 第七节与 M3-3c 探针之后报上的待定项）：①C++ 预留 24 个函数保留、登记 M5 预留、覆盖率两列、锁 L11 保护；②type_compatible / type_struct_same 接 M3-3c 层 1，先补白盒单测；③A 类 10 个函数的删除排独立小批（M3-3c 后、M3.5 预检前），field_cmp 查明不删；④设计器路径深度硬上限 41 定案，诊断文本更名；⑤DEF-TRVO-PARAM-01 排六项缺陷批 2 之后、M3-3c 之前；⑥HIR 层 1 的类型输入选丙。源码改动只有一处：诊断 designator path crosses too many levels (>41) → designator nesting depth exceeds 41（裁决四定的文本）",
+      "commit": "本笔",
+      "src_sha256_16": "72f10cf0443becd4",
+      "lines": 12922,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18261360,
+      "heap_note": "36.3%%（上一条 36.33%%，+162 tryte；源码 12922 行不变）。本批只改一条诊断文本，不改任何生成逻辑；峰值对被编译程序的形状敏感（分配序列台阶），这 +162 tryte 不作解释，不当作收益也不当作回归",
+      "l3": "PASS：冒烟：stage1 自编译 + 样例逐字节恒等 + 运行 exit16 + 反例拒绝 PASS；探针期望值 oracle：23 例与宿主 gcc 运行一致 PASS；stage1 电池：25 PASS / 0 FAIL；stage2 电池：25 PASS / 0 FAIL；固定点：stage2 与 stage1 逐字节一致 + 样例/电池一致 PASS",
+      "diffid": "差分恒等：基线接受 44（拒绝 4）；目标文件相同 44 / 不同 0；最终链接接受 1，相同 1 / 不同 0；ASan/UBSan 报错 0。基线 = 6df1b58 源码（指纹 ac935f5d8b0c44bd）的 O2 二进制；ASan 二进制作第 3 参数实传。自编译输入：730524 B sha256 f60ae2554899990c…（基线=新：True；与 guest 自编译现存产物 selfheap.trv 相同：True）",
+      "lock": "实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：203 PASS / 0 FAIL（上一批 201；本批新增 L11 两条：M5 预留函数不得被生产路径调用 + 能红自证）",
+      "gates": "极简门禁（全量 / fast 未跑；主树）：严格编译（clang -std=c23 -pedantic-errors -Werror，0 行诊断）、O2、ASan+UBSan 三配置编过；定向 8 套经 runner 默认 strict 全 PASS：cc_matrix 71 项全过、cc_init_matrix 464 项全过、cc_init_designator 529 项全过、cc_zero_contract 19 项全过、cc_param_count 23 项全过、cc_type_unit 16 项全过、type_coverage PASS、cc_type_matrix 57 项全过；guest 自编译产物与宿主编译器编同一输入的产物相同（f60ae2554899990c）",
+      "ruling1_m5_reserve": "trirv_type.c 生产覆盖率 65.1%（630 / 968 行，函数 47 / 61），预留覆盖率 0.0%（0 / 187 行，函数 0 / 24），合计 54.5%（630 / 1155）；59.3 → 54.5 的下降来自 M5 预留（首测后新增的 187 行，6b9edd0），非类型串退役。24 个函数按特性登记在 docs/INVARIANTS.md §六；锁新增 L11：名单在 trirv_type.c 都有定义、cc/trirv_cc.c 里 0 个调用点（不论 #ifdef 与运行时可达性）、trirv_type.c 里预留组之外 0 个调用点、名单与 INVARIANTS.md 同源，含能红自证。逐函数行数取自 tmp/routeb/m35/ab/lineattr.json（插桩构建 + gate.profdata 的逐行归因）；删除条件 = M5 明确放弃 C++ 前端",
+      "ruling2_type_compatible": "白盒新增 l1_callsig 节：type_compatible 与 type_struct_same 各 3 正 3 反，另钉两条口径；trirv_cc_type_unit 479 → 495 项，三列同源全过。口径一：type_compatible 是严格同型判定——int 对 unsigned、char 对 int、long long 对 int、数组对指针都是 0，变参与否算在签名里，结构体按 sdef 身份比；层 1 的调用签名校验要先按 C 的实参转换规则归一再用它，否则合法的隐式转换全报错。口径二：type_struct_same 比字段，跨上下文、不同标签的同构结构体为 1",
+      "ruling3_a_class": "A 类 10 个（位域 3、type_complex 1、函数类型 API 3、type_field_offset / type_is_vla / qual_from_text 3；共 64 行）不立即删，独立小批排 M3-3c 完成后、M3.5 预检前；验收 = 删函数 + 对应白盒用例、diffid 44/44 不变、L3 固定点不变、白盒按当时项数减删除数、锁登记 10 个删除标识符、账本记最后调用点证据。删后生产口径预计 630 / 904 = 69.7%。field_cmp 待查项查明：不是逻辑缺陷，也不是可删的死代码——插桩探针（tmp/routeb/m35/fcmp）在生产路径上量到 struct_fields_same 被调 17 次，全部是同名、都不完整、0 个字段的自引用结构体（Node / Type / CgState / LexState 等），循环零次遍历、返回 1，把两次分别造出的不完整类型并成一个；同名结构体在两个作用域各定义一次的两个探针程序不触发它、结果与宿主一致。field_cmp 是 type_struct_same 的循环体，后者按裁决二接进层 1，所以留着",
+      "ruling4_designator_depth": "行为不变（已是硬报错）；诊断文本改为 designator nesting depth exceeds 41；口径写进 INVARIANTS I-7 与 tests/matrix/README.md：路径深度 = 匿名嵌套层数 + 1，正例深度 41（嵌套 40 层）、反例深度 42（嵌套 41 层）；tests/matrix/boundary.c 的形状按路径深度命名（bnd_path_depth_41）",
+      "ruling5_schedule": "执行顺序改为：六项缺陷批 2 → DEF-TRVO-PARAM-01 → M3-3c → 批 3–4 → DEF-ALND-01（此前的约束是 M3-3c 排在批 2 之前，以裁决五为准）。DEF-TRVO-PARAM-01 修复若涉及 TRVO 格式或跨模块而变复杂则后移，账本记「层 1 的调用签名校验暂不覆盖 TRVO 边界」",
+      "ruling6_type_src": "层 1 类型输入 = 丙：每条记录携带类型来源标记（ADT / TEMP / NONE），ADT 正常校验、TEMP 宽松校验并登记、NONE 报错。探针量出落地的三处要对齐（docs/arch/m3-pipeline.md「丙的落地要点」）：记录是打包的 9-tryte 字不是结构体，字段占 37 个 trit、剩 2 个，标记可放第 38 个 trit、堆代价为零；自编译输入 176,580 条记录里 134,465 条（76.2%）在表达式求值中发射、节点都取得到语义类型，42,115 条（23.8%）在表达式求值之外发射（序言尾声、栈指针调整、_start、TRVO 导入体）、天然没有值类型——按三态字面「NONE 即报错」会把每个函数都拒掉，需要一个「不适用」态（提案：四值标记）；eval_r 入口处「节点没有语义类型」是 0 条，TEMP 要按节点来源判而不是按有没有类型判。帧大小来源与关口覆盖范围用户未表态，暂按推荐执行",
+      "push_state": "origin/cpp-frontend = 7b9e42e；f4bcfe7 之后各笔都只本地提交，不推送",
+      "not_run": "全量 / fast 未跑（极简模式）；run_all_tests.py --san 未跑；M3-3c 的实现未开始（排在批 2 与 DEF-TRVO-PARAM-01 之后）",
+      "census": [
+        "cc",
+        "tests",
+        "docs"
+      ],
+      "next": "六项缺陷批 2（DEF-INIT-STR-01/02）→ DEF-TRVO-PARAM-01 → M3-3c 设计稿（四值标记、TEMP 判定依据）与实现"
     }
   ]
 }

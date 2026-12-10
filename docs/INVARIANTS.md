@@ -73,8 +73,8 @@
 |---|---|---|
 | 形参三张表（`ptypes` / `params` / `padts`，原各按 32 分配） | 动态扩容（`6e9a685`） | `tests/trirv_cc_param_count.py` |
 | volatile 形参表 `VOLP`（原定长 128） | 动态扩容（`6e9a685`） | 同上（`volatile_130_volp_peak`） |
-| `_Alignas` 局部 static 表 `ALND[256]` | **未修（DEF-ALND-01）**：`alnd_add` 仍是满了就不写 | 无机检；定长表改造批（六项批之后） |
-| `.trvo` 导入的形参表 | **未修（DEF-TRVO-PARAM-01，2026-12-10 量出）**：导入时形参 ≥ 32 硬报错退出，导出侧不拦——编译器自己导出的单元自己导不回来 | 无机检；探针 `tmp/routeb/m35/fixedtables/trvo_param_probe.py`；与 ALND 同批 |
+| `_Alignas` 局部 static 表 `ALND[256]` | **未修（DEF-ALND-01）**：`alnd_add` 仍是满了就不写 | 无机检；排最后（裁决五：批 3–4 之后） |
+| `.trvo` 导入的形参表 | **未修（DEF-TRVO-PARAM-01，2026-12-10 量出）**：导入时形参 ≥ 32 硬报错退出，导出侧不拦——编译器自己导出的单元自己导不回来 | 无机检；探针 `tmp/routeb/m35/fixedtables/trvo_param_probe.py`；排六项缺陷批 2 之后、M3-3c 之前（裁决五） |
 | 函数式宏形参名表 16 | 硬报错（能力上限，合规） | `tests/trirv_cc_param_count.py`（`macro_params_16_ok` / `macro_params_17_hard_error`，2026-12-10 补） |
 | 初始化引擎的五处上限 | 见 I-7 | `tests/trirv_cc_init_matrix.py` |
 
@@ -189,15 +189,18 @@ union 只有一槽（首成员）。标量在槽内的位置叫**叶子**。三�
 | 情形 | 行为 |
 |---|---|
 | 设计器链超过 32 步 | 硬报错 `designator chain too deep (>32)` |
-| 一条设计器路径经过超过 41 层（匿名 struct 嵌套超过 40 层） | 硬报错 `designator path crosses too many levels (>41)` |
+| **设计器路径深度超过 41**（匿名 struct 嵌套超过 40 层） | 硬报错 `designator nesting depth exceeds 41`。硬上限 41，不扩容量（用户 2026-12-10 裁决四） |
 | 设计器展开超过 65536 个槽 | 硬报错 `designated initializer expands to too many elements (>65536)` |
 | 数组设计器下标越界 / 不是常量 / 用在非数组上 | 硬报错（三条诊断各自独立） |
 | 成员设计器指向不存在的成员 | 硬报错 |
 | 超出对象容量的位置项、union 耗尽后的多余项 | 接受，不写入，不诊断（宿主是 warning） |
 | 初始化列表嵌套超过 `AST_DEPTH_MAX` | 硬报错（原有） |
 
-前三条是能力上限：宿主接受、本实现报错。「路径层数」这一条是批 1 立的——续接帧栈 `fr[INIT_FR_MAX]` 40 格，
+前三条是能力上限：宿主接受、本实现报错。「路径深度」这一条是批 1 立的——续接帧栈 `fr[INIT_FR_MAX]` 40 格，
 原先满了就不再压帧，实测匿名 struct 嵌套 41 层的 `{ .v = 1, 2 }` 会静默编出 `w = 0`（旧引擎在这一形态上是对的）。
+**口径**：路径深度 = 一条设计器路径经过的层数；匿名 struct 嵌套 k 层时，`.v` 这一步的路径深度是 k + 1。
+所以正例是「深度 41 = 嵌套 40 层」，反例是「深度 42 = 嵌套 41 层」。用户裁决：设硬上限 41、超限硬报错、不扩容量
+（C 标准没有规定设计器嵌套上限，41 层足够覆盖真实代码）；诊断文本定为 `designator nesting depth exceeds 41`。
 
 **证据**：`parse_init_item` 的三处检查、`init_desugar_h` 的槽数检查、展开器循环的 `mi >= sd->nm` 退出。
 
@@ -353,11 +356,59 @@ TriPhase hir_verify_record(const Rec *r, const TypeCtx *tc, DiagSink *d);
 5. **自举约束**：校验器本身要用自举子集写（不用二元 `&` `|` `^`，不引入自举链接单元之外的符号）；guest 栈帧要小；
    自举输入 174,885 条记录多走一遍的耗时要量，入账本。
 
-**开工前待裁决**三项（探针数据、候选路线与推荐见 [`docs/arch/m3-pipeline.md`](arch/m3-pipeline.md) 末节）：
+**开工前待定**三项（探针数据见 [`docs/arch/m3-pipeline.md`](arch/m3-pipeline.md) 末节）：
 
-1. 层 1 的「类型匹配」拿什么当输入——记录里没有类型字段，AST 在关口之前已经释放。推荐先只做不依赖 AST 的结构校验。
-2. 帧大小从哪来——签名里没有帧大小参数，它是 `gen_func` 的局部变量。推荐给 `RecBlock` 加一个 `frame` 字段，签名不变。
-3. 关口的覆盖范围——函数级关口不覆盖 `_start`、TRVO 导入体与全局数据；推荐尾段再加一道整程序校验。
+1. 层 1 的「类型匹配」拿什么当输入——**已裁决（用户 2026-12-10 裁决六）：选丙**。每条记录携带类型来源标记
+   `type_src`，三态：`TY_SRC_ADT`（有 `Type*`）/ `TY_SRC_TEMP`（临时节点）/ `TY_SRC_NONE`（无类型）；
+   校验器按标记分流：ADT 正常校验、TEMP 宽松校验并登记、NONE 报错。标记在打包时由发射方显式设置，不设默认值。
+   把「临时节点没有类型」从隐式缺陷变成显式状态。落到实现前还有三处要对齐，写在 `m3-pipeline.md` 的「丙的落地要点」里。
+2. 帧大小从哪来——签名里没有帧大小参数，它是 `gen_func` 的局部变量。**未裁决，暂按推荐执行**：给 `RecBlock` 加一个
+   `frame` 字段，签名不变。
+3. 关口的覆盖范围——函数级关口不覆盖 `_start`、TRVO 导入体与全局数据。**未裁决，暂按推荐执行**：尾段再加一道整程序校验。
+
+**`type_compatible` / `type_struct_same`（用户 2026-12-10 裁决二）**：接进层 1，不删。接入前各补了 3 个正例 + 3 个反例
+（`tests/corpus/trirv_type_whitebox.c` 的 `l1_callsig` 节，白盒 479 → 495 项，三列同源全过）。单测钉住的口径：
+`type_compatible` 是**严格同型**判定——`int` 对 `unsigned`、`char` 对 `int`、`long long` 对 `int`、数组对指针都是 0，
+变参与否算在签名里，结构体按 `sdef` 身份比。所以它不能直接拿来比调用点的实参与形参（合法的隐式转换会被报成错），
+层 1 的调用签名校验要先按 C 的实参转换规则归一，再用它；`type_struct_same` 比的是字段（跨上下文、不同标签的同构结构体为 1）。
+
+## 六、M5 预留：`trirv_type.c` 的 C++ 预留 API（用户 2026-12-10 裁决一）
+
+**裁决**：保留，不删。规则 4 的 A / B / C 三类装不下这 24 个函数——不是死代码，不是测试缺口（白盒有），也不是自举专用。
+登记为「M5 预留」：对应 M5 要落的 C++ 特性，删了要重写、白盒用例也会跟着变。
+
+| 对应 C++ 特性 | 函数（括号内 = 代码行数） |
+|---|---|
+| class | `type_class_set`(10) `type_is_class`(3) `type_class_info`(3) `type_class_same`(16) `is_record`(3) `class_of`(3) |
+| class · 非平凡析构 | `type_set_ntrivial_dtor`(7) `type_has_ntrivial_dtor`(4) |
+| vslot | `type_vslot_find`(10) `type_vslot_add`(19) `type_vslot_count`(4) `type_vslot_name`(6) |
+| super | `type_super_add`(18) `type_super_count`(4) `type_super_type`(6) `type_super_offset`(6) `super_same`(8) |
+| ref | `type_ref`(23) `type_is_ref`(3) `type_is_rvalue_ref`(3) |
+| memptr | `type_memptr`(21) `type_is_memptr`(3) `type_member_class`(3) |
+| type_error | `type_error`(1) |
+
+共 24 个函数、187 行，引自 `6b9edd0`（M1 ②）。
+
+**覆盖率两列口径**（2026-12-10 实测，行覆盖）：
+
+| 列 | 行覆盖 | 函数执行 |
+|---|---|---|
+| 生产（接入生产路径的函数） | **65.1%**（630 / 968） | 47 / 61 |
+| 预留（上表 24 个） | **0.0%**（0 / 187） | 0 / 24 |
+| 两列合并 | 54.5%（630 / 1155） | 47 / 85 |
+
+生产列 = 工具合计减去预留函数的行。以后报 `trirv_type.c` 的覆盖率一律报三格：生产、预留、合并。
+账本口径：59.3% → 54.5% 的下降来自 M5 预留（首测之后新增的这 187 行），不是类型串退役——没有任何函数因退役失去执行（蓝图 §5.1.1）。
+
+**陈述**：这 24 个函数可以存在、可以被白盒测，但不得被生产路径调用。
+
+**证据**：`cc/trirv_cc.c` 里 24 个名字的调用点 0 处；`cc/trirv_type.c` 里只有预留组内部互调（`class_of` → `is_record` 等）。
+
+**违反检测**：锁 L11——名单里的名字在 `trirv_type.c` 都有定义、`cc/trirv_cc.c` 里 0 个调用点（不论是否在 `#ifdef` 里、
+运行时是否可达）、`trirv_type.c` 里预留组之外 0 个调用点、名单与本节同源；含能红自证。
+
+**变更条件**：只有 M5 路线明确放弃 C++ 前端时才整批删除；删时连带白盒用例（`trirv_cc_type_unit`）一并处理。
+新增预留函数：同一笔写进上表与锁的 `M5_RESERVE`。
 
 ## 四、M4（规划，未落地）
 

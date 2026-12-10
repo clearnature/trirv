@@ -4196,7 +4196,7 @@ static Node* parse_init_item(Type*adt,int*ck,int*cp,InitFr*fr,int*nfr){
     /* 定长表纪律：帧栈满 = 硬报错，不静默丢帧（丢了最内层的帧，续接项会写给外层，静默算错——
      * 实测：匿名 struct 嵌套 41 层、`{ .v = 1, 2 }` 曾编出 w = 0）。帧数 = 链经过的层数 − 1。 */
     if(nl-1>INIT_FR_MAX){
-        cx_errorf("L%d: error: designator path crosses too many levels (>%d)\n",ln,INIT_FR_MAX+1);
+        cx_errorf("L%d: error: designator nesting depth exceeds %d\n",ln,INIT_FR_MAX+1);
         free(lv); return nnew(N_ERR);
     }
     for(int i=1;i<nl;i++){

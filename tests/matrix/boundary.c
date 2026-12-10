@@ -48,12 +48,12 @@ struct L30 { struct L29 a; };
 struct L31 { struct L30 a; };
 struct L32 { struct L31 a; };
 struct L33 { struct L32 a; };
-/* 匿名 struct 嵌套 40 层：`.v` 一步穿过 40 层，路径层数上限 41 */
+/* 设计器路径深度 41（正例，硬上限 41）：匿名 struct 嵌套 40 层，`.v` 一步穿过 40 层 + 自己这一步 */
 struct T { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { int v; int w; };};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};}; };
 
 #define MATRIX_SHAPES(X) \
     X(bnd_chain_32, sh_chain_max) \
-    X(bnd_anon_40, sh_anon_max) \
+    X(bnd_path_depth_41, sh_anon_max) \
     X(bnd_params_32, sh_params_32) \
     X(bnd_params_33, sh_params_33) \
     X(bnd_macro_16, sh_macro_16)
@@ -107,7 +107,7 @@ struct L31 { struct L30 a; };
 struct L32 { struct L31 a; };
 int main(void){ struct L32 g = { .a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.v = 7 }; volatile struct L32 *q = &g; return q->a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.a.v; }
 */
-/* @limit 匿名 struct 嵌套 41 层（路径层数上限 41） | designator path crosses too many levels
+/* @limit 设计器路径深度 42 = 匿名 struct 嵌套 41 层（硬上限 41，用户 2026-12-10 裁决四） | designator nesting depth exceeds 41
 struct T41 { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { struct { int v; int w; };};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};};}; };
 int main(void){ struct T41 g = { .v = 1, 2 }; volatile struct T41 *q = &g; return q->v * 10 + q->w; }
 */

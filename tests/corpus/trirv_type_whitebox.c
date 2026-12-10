@@ -970,6 +970,68 @@ static void t_arena_ctx(void)
 }
 
 
+/* ================= M3-3c 层 1 接入前的保护（用户 2026-12-10 裁决二）=================
+ * type_compatible / type_struct_same 在生产路径上没有调用点（覆盖率里是从未执行的函数），接进
+ * HIR 校验器层 1 之前各补 3 个正例 + 3 个反例，对准层 1 的用法：
+ *   type_compatible  —— 调用点实参类型与签名形参类型比；
+ *   type_struct_same —— 两份结构体类型的结构等价比。
+ * 同时钉住两条口径（层 1 的设计必须照顾到）：
+ *   ① type_compatible 是严格同型判定，不做隐式转换：int 对 unsigned、char 对 int、int 对 long long
+ *      都是 0，数组对指针也是 0（不退化）。层 1 比实参之前要先按 C 的实参转换规则归一，否则合法调用全报错。
+ *   ② 结构体在 type_compatible 下按 sdef 身份比：字段逐一相同、标签也相同的两个对象（跨上下文）
+ *      是 0；type_struct_same 下是 1。 */
+static void t_l1_callsig(void)
+{
+    TypeCtx *c = type_ctx_new(NULL), *c2 = type_ctx_new(NULL);
+    Type *i = type_basic(c, TY_INT), *u = type_basic(c, TY_UINT);
+    Type *ch = type_basic(c, TY_CHAR), *l = type_basic(c, TY_LLONG);
+    Type *pi = type_ptr(c, i, 0);
+    TypeField f[2], g[2];
+    Type *s, *t, *s2, *u2, *fa, *fb, *fc;
+    Type *pa[2];
+    sec("l1_callsig");
+    memset(f, 0, sizeof f);
+    memset(g, 0, sizeof g);
+    f[0].name = "a"; f[0].type = i;
+    f[1].name = "b"; f[1].type = ch;
+    g[0].name = "a"; g[0].type = l;             /* 同名同数量，类型不同 */
+    g[1].name = "b"; g[1].type = ch;
+    s = type_struct(c, "S", 0, f, 2, 1);
+    t = type_struct(c, "T", 0, f, 2, 1);        /* 字段相同、标签不同 */
+    pa[0] = i; pa[1] = ch;
+    fa = type_func(c, i, pa, 2, 1);
+    fb = type_func(c, i, pa, 2, 1);             /* 同签名，分开构造 */
+    fc = type_func(c, i, pa, 2, 0);             /* 只差变参 */
+
+    /* type_compatible：正例 3 */
+    CK(type_compatible(i, i) == 1);                                     /* 形参 int，实参 int */
+    CK(type_compatible(type_ptr(c, s, 0), type_ptr(c, s, 0)) == 1);     /* 形参 struct S *，实参同一个 S 的指针 */
+    CK(type_compatible(type_ptr(c, fa, 0), type_ptr(c, fb, 0)) == 1);   /* 形参函数指针，实参同签名的函数指针 */
+    /* type_compatible：反例 3 */
+    CK(type_compatible(i, s) == 0 && type_compatible(s, i) == 0);       /* int 对 struct S */
+    CK(type_compatible(type_ptr(c, s, 0), type_ptr(c, t, 0)) == 0);     /* struct S * 对 struct T *：字段相同也不行 */
+    CK(type_compatible(pi, type_ptr(c, ch, 0)) == 0);                   /* int * 对 char * */
+    /* 口径 ①：严格同型，不做隐式转换，不退化 */
+    CK(type_compatible(i, u) == 0 && type_compatible(ch, i) == 0 && type_compatible(i, l) == 0);
+    CK(type_compatible(type_array(c, i, 3, 0), pi) == 0);
+    CK(type_compatible(fa, fc) == 0);                                   /* 变参与否是签名的一部分 */
+    /* 口径 ②：跨上下文——结构相同、指针不同 */
+    s2 = type_struct(c2, "S", 0, f, 2, 1);
+    CK(type_compatible(s, s2) == 0 && type_struct_same(s, s2) == 1);
+
+    /* type_struct_same：正例 3 */
+    CK(type_struct_same(s, type_struct(c, "S2", 0, f, 2, 1)) == 1);     /* 同字段、不同标签 */
+    CK(type_struct_same(s, s2) == 1);                                   /* 跨上下文的同名结构体 */
+    u2 = type_struct(c2, "U2", 0, f, 2, 1);
+    CK(type_struct_same(s, u2) == 1 && type_struct_same(u2, s) == 1);   /* 对称 */
+    /* type_struct_same：反例 3 */
+    CK(type_struct_same(s, type_struct(c, "S3", 0, g, 2, 1)) == 0);     /* 同名同数量，字段类型不同 */
+    CK(type_struct_same(s, type_struct(c, "S4", 0, f, 1, 1)) == 0);     /* 字段数不同 */
+    CK(type_struct_same(s, type_struct_incomplete(c, "S5", 0)) == 0);   /* 完整性不同 */
+    type_ctx_free(c2);
+    type_ctx_free(c);
+}
+
 int main(void)
 {
     TypeCtx *ctx = type_ctx_new(NULL);
@@ -1193,6 +1255,7 @@ int main(void)
     t_m1_error();
     t_arena_ctx();                 /* M1 ③ */
     t_c1_opaque();                 /* M2-3b C1 */
+    t_l1_callsig();               /* M3-3c 层 1 接入前的保护（裁决二） */
     printf("checks: %d\n", ck_no);
     type_ctx_free(ctx);
     if (fails) {
