@@ -23,7 +23,7 @@
 | G-M5-3 | 异常安全校验 | M5 | 未开始 | —— |
 | G-M5-4 | ODR / 命名修饰唯一 | M5 | 未开始 | —— |
 | G-ISA-PORT | ISA 规范 × trirv_cc 移植覆盖对账 | 持续 | 部分完成（`LOCK-ITAB-01` + `FIX-REGNAME-01` 已落：正向锁 + 死条目反向锁 + **反向处置四层对照入锁** + 豁免 35 条进锁 + 删 `SEQ`/`SNE` + `x1..x4` + 非法寄存器名 `rc=3`；剩 `FIX-ISA-PORT-02`：AUIPC 1、A 扩展 9、F 扩展 13 名 / 23 三元组） | `tests/trirv_cc_tpack.py`；`tests/trirv_cc_itab_lock.py`；对账与豁免清单 [`arch/isa-port-audit.md`](arch/isa-port-audit.md) |
-| G-M3-5 | 校验不可绕过（变更后验证钩子 + 三条锁） | M3 | 未开始（接口未落；`G-M3-5a/b/c` 见下，mutator 名单见架构页 §三） | —— |
+| G-M3-5 | 校验不可绕过（变更后验证钩子 + 三条锁） | M3 | **已落地 A14**（入口三参 `hir_verify_stage(对象,期望阶段,DiagSink*)` + `MUTATOR_REGISTRY[]` + 三处接线；5a/b/c 机检 = `tests/trirv_cc_hir_verify_lock.py` 12 项 / `--red` 17 项；层 1/层 2 仍是显式 `HIR_UNIMPL`，属 A12/A13） | `tests/trirv_cc_hir_verify_lock.py`；架构页 §三 |
 | G-MEM-1 | 所有权登记与冲突访问检测（伞条目） | 持续（M3 起） | 未开始（登记表已建 `docs/OWNERSHIP.md`；拆为 `G-MEM-2/3/4` 三条，见下） | —— |
 | G-MEM-2 | `O-1a` 所有权登记完整性 | 持续 | 未开始（登记表已建，锁未建） | —— |
 | G-MEM-3 | `O-1b` 借用不越界 | 持续 | 未开始（静态扫描 + ASan UAF 未加） | —— |
@@ -88,12 +88,14 @@ M3 完成前必须补齐的四样（用户 2026-12-10 裁决）：HIR 校验器�
   4. `G-M3-5d`（能红自证）：删一处 hook 调用、在名单外新增一处 `hir_verify_*`、加一个「关校验」开关，三种各被报出。
   5. `G-M3-5e`（零影响）：产物逐字节相同（差分恒等 + L3 固定点）。
   6. 运行时开关只能加严（`TRV_VERIFY=strict`：PARTIAL → REJECT）；不存在「关掉校验」的开关。
-- **`peephole` 特别条款（用户 2026-12-10 补 1 要求确认默认态）**：`peephole` **默认关闭**
+- **`peephole` 特别条款（用户 2026-12-10 补 1 要求确认默认态；A14 已按条款接线）**：`peephole` **默认关闭**
   （`cc/trirv_cc.c:13053` `if(getenv("TRV_PEEP")) peephole();`，13051 注释「默认关闭。仅在 `TRV_PEEP=1` 时启用供研究」）。
   因此 `A14` **可以先不覆盖它的运行路径**，但锁必须写死一条：**`peephole` 一旦转正（默认开启或进入发布构建），
   必须先接入 `hir_verify_stage`，否则锁红**。今天它的风险是「研究开关」，不是「生产路径」。
 - **负责批次**：`A14`（排在 M3-3c 最前，先定接口再写 A12/A13，避免写完返工调用模式）。
-- **状态**：未开始。不变量 H-10；架构页 [`arch/hir-verify-infrastructure.md`](arch/hir-verify-infrastructure.md) §三；ADR-54 决策一。
+- **状态**：**A14 已落地**（2026-12-11）。契约与三条锁机检在 `tests/trirv_cc_hir_verify_lock.py`（12 项 + `--red` 17 项）；
+  **层 1 / 层 2 仍返回 `HIR_UNIMPL`**——这是显式的「契约已接、检查未实现」，不许读成 CLOSED（锁 C 组断言 `unimpl>0`）；
+  阶段判据只读对象状态（`RECF` / `NBLOCKS`），**不接受调用方自报**。不变量 H-10；架构页 §三；ADR-54 决策一。
 
 ### G-M3-3 定长表
 

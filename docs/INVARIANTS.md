@@ -64,7 +64,7 @@
 | H-7 | 叶子字段视图 | 同 I-1…I-11；`tests/matrix/aggregate_init.c` 31 个（含 elide 9 个）+ `string_init.c` 9 个代表形态 | 已有 |
 | H-8 | 冲突访问（窄口径）：同帧同偏移、一写一读（或两写）、中间无调用 / 屏障 / 标签边界 | **待补检测**（排在 M3-3c 层 2 之后的独立小批，记 M3-3d 候选；形态矩阵 ≥ 3 正例 + 3 边界例） | 规划（[`arch/memory-safety-model.md`](arch/memory-safety-model.md) §三） |
 | H-9 | `RecBlock` 阶段专属不变量（S0 / **S1a 函数块** / **S1b 普通块** / S2 / S3；`frame=0` 不是违规判据） | **待补检测**（`A15`：阶段常量 + 层 2 分流 + 三类负例） | 规划（[`arch/hir-verify-infrastructure.md`](arch/hir-verify-infrastructure.md) §二） |
-| H-10 | 变更后验证不可绕过（mutator 返回前必调唯一入口；开关只能加严） | **待补检测**（`A14`：`G-M3-5a/b/c` 三条锁 + 能红自证） | 规划（同页 §三） |
+| H-10 | 变更后验证不可绕过（mutator 返回前必调唯一入口；开关只能加严） | **已落地**（`A14`，2026-12-11）：`G-M3-5a/b/c` 三条锁 = `tests/trirv_cc_hir_verify_lock.py` 12 项 + `--red` 五种注入；层 1/层 2 仍 `HIR_UNIMPL` | 实现（架构页 §三） |
 | O-1 | 所有权登记完备：每个跨函数存活的堆对象 / 定长表在 `OWNERSHIP.md` 有登记行 | **待补检测**：`G-MEM-2`（`O-1a` 登记完整 + 释放点）/ `G-MEM-3`（`O-1b` 借用不越界）/ `G-MEM-4`（`O-1c` 冲突访问），与 H-8 同批 | 规划（登记表已建，锁未建） |
 | S-1 | guest 侧 sanitizer 缺口：M3 / M4 不给 guest 提供通用检测能力 | 无检测（能力缺口本身）；替代 = 形态矩阵 + 定向探针 + diffid + L3 + 堆探针 | 规划（M5 前评估，见 `M5-pending.md`） |
 | N-M4-1…7 | M4 规划 | —— | **待补检测**（随特性落地） |
@@ -484,11 +484,14 @@ Pass 若要改变产物，另过 `G-M3-1` 自噬校验。
 **陈述**：任何修改记录流的函数（mutator：`drop_jump_to_next`、`peephole`、`relabel_fns_order`、未来的优化 / 变换 Pass）**返回前必须**调用唯一入口 `hir_verify_stage`；`hir_verify_record` / `hir_verify_function`
 只许被该入口调用。运行时开关只能加严（`TRV_VERIFY=strict` 把 PARTIAL 升 REJECT），**没有关掉校验的开关**。
 
-**证据**：**待建**（`A14`）。现有 mutator 一个都没被校：`drop_jump_to_next`（8189）、`peephole`（13053，自身标注
-「正确性未达交付标准」）、`relabel_fns_order`（11973，在 S1 块内重写记录字，11998 / 12003；必须手工带走 `rec_tsrc`，
-否则标记退化 NONE，正好说明「改完必须证明改对了」为什么不能靠人）。今天只靠 diffid + L3 间接兜底。
+**证据**：**已落地（`A14`，2026-12-11）**——`tests/trirv_cc_hir_verify_lock.py` 12 项 + `--red` 五种注入 17 项。
+三个 mutator 此前**一个都没被校**：`drop_jump_to_next`（8289）、`peephole`（12146，默认关闭）、`relabel_fns_order`（12086，
+在 S1 块内重写记录字；必须手工带走 `rec_tsrc` 否则标记退化 NONE——正好说明「改完必须证明改对了」为什么不能靠人）。
+**阶段判据的实测更正**：`peephole` 收尾时 `rec_reset` 已释放 `RECF`、`rec_from_line` 重建到 slab 流，对象是 **S0** 不是 S2；
+`drop_jump_to_next` 在 `append_fblocks` 之后，是 **S1**。阶段只能按对象状态判，不能按调用点位置猜。
 
-**违反检测**：**待补检测**——`A14` 落地**三条锁逐条编号**（与 [`hard-gates.md`](hard-gates.md) `G-M3-5a/b/c` 同名同义）：
+**违反检测**：**已落地**——三条锁逐条编号（与 [`hard-gates.md`](hard-gates.md) `G-M3-5a/b/c` 同名同义），机检在
+`tests/trirv_cc_hir_verify_lock.py`：
 
 | 锁 | 判据 | 防的是什么 |
 |---|---|---|

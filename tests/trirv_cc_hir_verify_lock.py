@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""A14（2026-12-11）：HIR 变更后验证的契约锁——G-M3-5a / 5b / 5c。
+
+## 为什么是「锁契约」而不是「锁功能」
+
+LLVM Verifier 之所以有效，不是因为「会检查」，而是因为**Pass Manager 继续往下走之前强制跑**。
+这个项目此前三个改记录字的函数（`drop_jump_to_next` / `relabel_fns_order` / `peephole`）**一个都没被校验**，
+只靠 diffid + L3 间接兜底。A14 落的是「改完必须证明改对了」这条契约；层 1（A12）/ 层 2（A13）
+的检查强度是后面两笔的验收，**不属于本锁**——本锁只保证**入口接得住、且绕不过去**。
+
+## 三条锁（与 docs/hard-gates.md G-M3-5a/b/c 逐条对应）
+
+- **5a 名单内必调**：`MUTATOR_REGISTRY[]` 登记的每个函数，函数体内必须出现 `hir_verify_stage(...)`。
+- **5b 入口唯一**：`hir_verify_record` / `hir_verify_function` 只许被 `hir_verify_stage` 调用；
+  源码里其他位置出现即红（形态同 H-4 的 `rec_text` 黑名单）。
+- **5c 反向扫描**：所有「写记录字」的函数必须 ⊆ `MUTATOR_REGISTRY ∪ 结构辅助 ∪ emit 前缀`。
+  判据分两档，防「改个名字绕过」：
+    · 命中 `recs[..]=` / `rec_setv(` ——**真的改写既有记录**，必须在登记表里，**前缀不能豁免**；
+    · 只命中 `rec_reset(` / `rec_from_line(` ——整体重建 / 追加，允许 `rec_reset`、`rec_from_line`
+      与 `emit*` 发射点（它们只追加，不改既有），其余一律要登记。
+
+## 另外两条（契约的配套，不写在 5a/b/c 里但同源）
+
+- **登记表与调用点不许漂移**：登记表里的 `expect` 阶段必须与函数体内 `hir_verify_stage(HIR_xxx,"函数名")`
+  的字面量一致；`who` 字符串必须就是函数名（防复制粘贴错位）。两处漂移比漏登记更难发现。
+- **开关只能加严**：源码里不许出现「关校验」类开关（`TRV_VERIFY_OFF` / `NO_VERIFY` / `SKIP_VERIFY`）；
+  `TRV_VERIFY=strict` 必须存在。
+
+## 状态语义
+
+层 1 / 层 2 在 A14 时返回 `HIR_UNIMPL`——这是**显式**的「契约已接、检查未实现」，不是 CLOSED。
+本锁断言「运行时 unimpl>0 且 stage_bad=0」，A12/A13 落地后 unimpl 自然降到 0，锁不用改。
+"""
+import os
+import re
+import subprocess
+import sys
+
+import _bootstrap
+from _build_cache import build_host_cc
+
+ROOT = _bootstrap._R
+CC_SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+
+# 结构辅助 + 发射点：只动容器/追加，不改既有记录内容。前缀豁免只对「只追加」有效（见 5c 两档）。
+# out_emit_line 是 TRVO 导入体的批量追加口（走 rec_from_line 追加，不改既有记录），
+# 名字不带 emit 前缀所以单独列出——不列就得改名字，改名字会动 TRVO 导入路径，不值得。
+STRUCT_HELPERS = {"rec_reset", "rec_from_line", "out_emit_line"}
+EMIT_PREFIX = "emit"
+
+# 命中这两个模式 = 真的改写既有记录字（前缀不豁免）
+WRITE_PAT = [r"recs\s*\[[^\]]*\]\s*=", r"rec_setv\("]
+REBUILD_PAT = [r"rec_reset\(", r"rec_from_line\("]
+
+FORBID_OFF_SWITCH = ["TRV_VERIFY_OFF", "NO_VERIFY", "SKIP_VERIFY", "TRV_NO_VERIFY"]
+
+
+def parse_registry(text):
+    """读 MUTATOR_REGISTRY[]：[(函数名, 期望阶段字面量)]。读源码本体，不复制第二份表。"""
+    i = text.index("static const MutatorDef MUTATOR_REGISTRY[] = {")
+    j = text.index("};", i)
+    rows = re.findall(r'\{\s*"([A-Za-z_]\w*)"\s*,\s*(HIR_[A-Z0-9_]+)\s*\}', text[i:j])
+    return rows
+
+
+def fn_bodies(text):
+    """函数名 -> 函数体文本（花括号配平）。只认定义行（行尾 `{` 且签名里没有 `=`）。"""
+    lines = text.split("\n")
+    out = {}
+    keywords = {"if", "for", "while", "switch", "return", "else", "do", "sizeof"}
+    for i, l in enumerate(lines):
+        m = re.match(r"^(?:static\s+)?(?:const\s+)?[A-Za-z_][\w \*]*?\b([A-Za-z_]\w*)\s*"
+                     r"\([^;{}]*\)\s*\{", l)
+        if not m or l.lstrip().startswith(("//", "*")):
+            continue
+        name = m.group(1)
+        if name in keywords:
+            continue
+        # `=` 只允许出现在函数体里；签名（`(` 之前）带 `=` 说明是变量初始化，不是函数定义
+        if "=" in l.split("(", 1)[0]:
+            continue
+        d = 0
+        started = False
+        buf = []
+        for line in lines[i:i + 900]:
+            buf.append(line)
+            d += line.count("{") - line.count("}")
+            if "{" in line:
+                started = True
+            if started and d <= 0:
+                break
+        if started:
+            out.setdefault(name, "\n".join(buf))
+    return out
+
+
+def scan(text):
+    """返回一次违规清单（空 = 全绿）。--red 就是拿变异文本喂这个函数。"""
+    bad = []
+    registry = parse_registry(text)
+    reg_names = {n for n, _e in registry}
+    bodies = fn_bodies(text)
+
+    # ---- 5a 名单内必调 ----
+    for name, _expect in registry:
+        body = bodies.get(name)
+        if body is None:
+            bad.append("5a 登记表里的 %s 在源码中找不到定义" % name)
+        elif "hir_verify_stage(" not in body:
+            bad.append("5a %s 已登记但函数体内没有 hir_verify_stage 调用" % name)
+
+    # ---- 5a' 登记表与调用点不许漂移（签名：hir_verify_stage(对象, 期望阶段, DiagSink*)）----
+    sinks = dict(re.findall(r'static HirDiag\s+(\w+)\s*=\s*\{"([^"]+)",0,NULL\};', text))
+    for name, expect in registry:
+        body = bodies.get(name, "")
+        calls = re.findall(r'hir_verify_stage\(\s*[^,]+,\s*(HIR_[A-Z0-9_]+)\s*,\s*&(\w+)\s*\)', body)
+        if not calls:
+            continue                      # 5a 已报
+        for stage, var in calls:
+            if stage != expect:
+                bad.append("5a' %s 登记表 expect=%s，调用点写的是 %s" % (name, expect, stage))
+            if sinks.get(var) != name:
+                bad.append("5a' %s 用的 DiagSink %s 登记的是 %r（应是函数名）"
+                           % (name, var, sinks.get(var)))
+
+    # ---- 5b 入口唯一 ----
+    # 定义行与 hir_verify_stage 函数体是合法位置，其余一律不许出现
+    stage_body = bodies.get("hir_verify_stage", "")
+    rest = text
+    for fn in ("hir_verify_record", "hir_verify_function"):
+        # 去掉定义行、去掉 hir_verify_stage 的函数体，再数调用
+        for line in text.split("\n"):
+            if re.match(r"^static int %s\(void\)" % fn, line):
+                rest = rest.replace(line, "")
+        if stage_body:
+            rest = rest.replace(stage_body, "")
+        hits = re.findall(r"\b%s\s*\(" % fn, rest)
+        if hits:
+            bad.append("5b %s 在 hir_verify_stage 之外被调用 %d 处（入口必须唯一）" % (fn, len(hits)))
+
+    # ---- 5c 反向扫描 ----
+    for name, body in bodies.items():
+        # 去掉签名行里的名字，再匹配——否则 `static void rec_setv(...)` 会被自己的定义命中
+        inner = body.split("{", 1)[1] if "{" in body else body
+        writes = any(re.search(p, inner) for p in WRITE_PAT)
+        rebuilds = any(re.search(p, inner) for p in REBUILD_PAT)
+        if not (writes or rebuilds):
+            continue
+        if name in reg_names:
+            continue
+        if writes:
+            bad.append("5c %s 改写既有记录字但未登记 MUTATOR_REGISTRY（前缀不豁免）" % name)
+        elif name in STRUCT_HELPERS or name.startswith(EMIT_PREFIX):
+            continue
+        else:
+            bad.append("5c %s 重建/追加记录但未登记，也不在结构辅助或 emit 前缀内" % name)
+
+    # ---- 开关只能加严 ----
+    for sw in FORBID_OFF_SWITCH:
+        if sw in text:
+            bad.append("开关 %s 是「关校验」口子，只允许加严（TRV_VERIFY=strict）" % sw)
+    # 通用口径：任何 TRV_VERIFY* / *VERIFY* 环境变量名以 OFF/NO/SKIP/DISABLE/NONE 结尾都算关校验口子
+    for mm in re.finditer(r'"([A-Z][A-Z0-9_]*VERIFY[A-Z0-9_]*)"', text):
+        nm = mm.group(1)
+        if re.search(r"(OFF|NO|SKIP|DISABLE|NONE)$", nm):
+            bad.append("开关 %s 是「关校验」口子，只允许加严（TRV_VERIFY=strict）" % nm)
+    if '"strict"' not in text:
+        bad.append("缺少加严开关 TRV_VERIFY=strict")
+    return bad
+
+
+def run(cmd, timeout=240, env=None):
+    return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=timeout, env=env)
+
+
+def main():
+    ok = bad = 0
+
+    def check(tag, cond, detail=""):
+        nonlocal ok, bad
+        ok += bool(cond)
+        bad += not bool(cond)
+        print(("PASS " if cond else "FAIL ") + tag + (("  " + str(detail)[:260]) if not cond else ""))
+
+    text = open(CC_SRC).read()
+    registry = parse_registry(text)
+    check("A 登记表非空（mutator=%d）" % len(registry), bool(registry), registry)
+    check("A 登记表覆盖当前三个 mutator",
+          {n for n, _e in registry} == {"drop_jump_to_next", "relabel_fns_order", "peephole"},
+          sorted({n for n, _e in registry}))
+
+    for msg in scan(text):
+        check(msg, False)
+    check("B 契约扫描全绿（5a/5a'/5b/5c + 开关方向）", not scan(text), scan(text))
+
+    # ---------- C. 行为：钩子真被调用、阶段判据正确、产物零影响 ----------
+    cc = os.environ.get("TRV_CC_BIN") or build_host_cc()
+    d = _bootstrap.run_dir()
+    src = os.path.join(d, "hirv_sample.c")
+    with open(src, "w") as fp:
+        fp.write("int f(int a){ return a+1; }\n"
+                 "int g(int a){ int s=0; for(int i=0;i<8;i++) s+=f(i+a); return s; }\n"
+                 "int main(void){ return g(1)==44?0:1; }\n")
+
+    plain = os.path.join(d, "hirv_plain.trv")
+    noise = os.path.join(d, "hirv_report.trv")
+    for p in (plain, noise):
+        if os.path.exists(p):
+            os.remove(p)
+    r0 = run([cc, src, plain])
+    check("C 正常编译 rc=0", r0.returncode == 0, (r0.stdout + r0.stderr)[-200:])
+
+    env = dict(os.environ)
+    env["TRV_VERIFY_REPORT"] = "1"
+    r1 = run([cc, src, noise], env=env)
+    msg = r1.stdout + r1.stderr
+    m = re.search(r"HIRV calls=(\d+) pass=(\d+) unimpl=(\d+) partial=(\d+) reject=(\d+) stage_bad=(\d+)", msg)
+    check("C TRV_VERIFY_REPORT 打印 HIRV 统计", bool(m), msg[-260:])
+    if m:
+        calls, unimpl, stage_bad, reject = (int(m.group(1)), int(m.group(3)),
+                                            int(m.group(6)), int(m.group(5)))
+        check("C 钩子真被调用（calls=%d ≥ 登记表条数-1；peephole 默认关闭，由下一项单独验）" % calls,
+              calls >= len(registry) - 1, calls)
+        check("C 阶段判据零误报（stage_bad=%d）" % stage_bad, stage_bad == 0, stage_bad)
+        check("C 层未实现是显式 UNIMPL 而非假 CLOSED（unimpl=%d）" % unimpl, unimpl > 0, unimpl)
+        check("C 未出现 reject（契约未破）", reject == 0, reject)
+    if os.path.exists(plain) and os.path.exists(noise):
+        check("C 钩子零影响产物（逐字节相同）",
+              open(plain, "rb").read() == open(noise, "rb").read())
+
+    # strict 只能加严、不许误伤合法编译
+    env2 = dict(os.environ)
+    env2["TRV_VERIFY"] = "strict"
+    strict_out = os.path.join(d, "hirv_strict.trv")
+    if os.path.exists(strict_out):
+        os.remove(strict_out)
+    r2 = run([cc, src, strict_out], env=env2)
+    check("C strict 模式不误伤合法编译（rc=%d）" % r2.returncode, r2.returncode == 0,
+          (r2.stdout + r2.stderr)[-200:])
+
+    # peephole 路径（默认关闭）也必须过钩子：开了 peephole 后 calls 应 +1 且 stage_bad 仍 0
+    env3 = dict(os.environ)
+    env3["TRV_PEEP"] = "1"
+    env3["TRV_VERIFY_REPORT"] = "1"
+    r3 = run([cc, src, os.path.join(d, "hirv_peep.trv")], env=env3)
+    m3 = re.search(r"HIRV calls=(\d+) .*stage_bad=(\d+)", r3.stdout + r3.stderr)
+    if m:
+        check("C peephole 开启后多一次校验且阶段正确（calls %d→%d, stage_bad=%s）"
+              % (int(m.group(1)), int(m3.group(1)) if m3 else -1, m3.group(2) if m3 else "?"),
+              bool(m3) and int(m3.group(1)) == int(m.group(1)) + 1 and int(m3.group(2)) == 0,
+              (r3.stdout + r3.stderr)[-200:])
+
+    # ---------- D. 能红自证：三种注入各必须被报出 ----------
+    if "--red" in sys.argv:
+        base = text
+
+        def red(tag, mutated, must_contain):
+            hits = [b for b in scan(mutated) if must_contain in b]
+            check("D 红自证：%s 被报出（%s）" % (tag, hits[:1]), bool(hits), scan(mutated))
+
+        red("删掉 drop_jump_to_next 的钩子调用",
+            base.replace('    hir_verify_stage(NULL,HIR_S1_BLOCKS,&HIRV_DG_DROP);   /* A14：变更后验证（阶段只读对象状态） */\n', ""),
+            "5a")
+        red("在名单外新增一处 hir_verify_record 调用",
+            base.replace('    hir_verify_report();     /* A14',
+                        '    hir_verify_record();\n    hir_verify_report();     /* A14'),
+            "5b")
+        red("新增未登记的记录改写函数",
+            base.replace("static void rec_finalize(void){",
+                        "static void sneaky_rewrite(void){ CG.RECF[0]=0; rec_setv(0,0); }\n"
+                        "static void rec_finalize(void){"),
+            "sneaky_rewrite")
+        red("登记表的 expect 与调用点漂移",
+            base.replace('{"peephole",          HIR_S0_OPEN}', '{"peephole",          HIR_S2_CONCAT}'),
+            "5a'")
+        red("加一个「关校验」开关",
+            base.replace('const char *vm=getenv("TRV_VERIFY");',
+                         'const char *vm=getenv("TRV_VERIFY_OFF");'),
+            "关校验")
+
+    print("HIR_VERIFY_LOCK %s  %d PASS / %d FAIL" % ("OK" if not bad else "FAIL", ok, bad))
+    raise SystemExit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -1860,6 +1860,25 @@
       "new_suite": "tests/trirv_cc_itab_lock.py 21 PASS / 0 FAIL（--red 24 PASS：三种注入各被报出）；红自证：HEAD 源码现编旧编译器 TRV_CC_BIN 跑 15 PASS / 5 FAIL（x1 不可编、非法名 rc=1 且报文 putf overflow、不点名、SEQ 编得过）",
       "audit": "口径更正：旧报告称「putf overflow 后继续编出脏字」不成立——该分支是 exit(1)，不产脏字也不留产物；真实缺陷是 ①合法名 x1..x4 被拒 ②报文不可读 ③rc=1 不聚合。缺口数同时更正：F 扩展 13 名 / 23 三元组（不是 19），TF20/TF45 两档 VM 均已解码，真正的分界是 trirv_cc 无浮点 codegen",
       "decision": "锁按源码正则读 IDEFS/ITAB（不复制第二份表）；豁免表进锁且「补上后忘了删」也红；SEQ/SNE 删 ITAB 不补 VM；FIX-ISA-PORT-02（AUIPC 1 + A 扩展 9 + F 13 名）下一批，之后回 M3-3c A12"
+    },
+    {
+      "batch": "A14（2026-12-11，M3-3c 第一笔）：HIR 变更后验证的唯一入口与三条锁——hir_verify_stage(对象,期望阶段,DiagSink*) 三参落地（G-M3-5 原签名，不拖到 A12 再改）；阶段判据只读对象状态（RECF→S2 / NBLOCKS>0→S1 / 否则 S0），不接受调用方自报；对象参数要考（S1 传入块必须真在当前块表，已释放/野指针/别人的块一律 REJECT；S0/S2 不该给块）；MUTATOR_REGISTRY[] 三条 + 三个 DiagSink 静态；三处接线（drop_jump_to_next 尾、relabel_fns_order 两个出口、peephole 尾）；层 1/层 2 返回显式 HIR_UNIMPL（不是 CLOSED，A12/A13 才实现）；TRV_VERIFY=strict 只能加严、无关校验开关；TRV_VERIFY_REPORT=1 出统计",
+      "commit": "本笔",
+      "src_sha256_16": "80fb7773aae69e9c",
+      "lines": 13346,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18750870,
+      "heap_note": "37.3%（18,750,870 / 50,266,112）——极简门禁堆探针实测；较上批 37.2% 升 0.1pt（HIRV 统计 + 登记表 + 三个 DiagSink 常驻）",
+      "gate": "tools/gate_fast.sh a14-hir-verify 290s 全绿：类型探针 495 项 16/0、覆盖率 8/0、VMT 36/0、diffid 44 例逐字节相同（基线接受 43/拒绝 5）、ASan/UBSan 0 报错；全量留到推送前",
+      "new_suite": "tests/trirv_cc_hir_verify_lock.py 12 PASS / 0 FAIL（--red 五种注入 17 PASS：删 hook 调用 / 名单外调 hir_verify_* / 新增未登记改写函数 / 登记表 expect 与调用点漂移 / 加关校验开关，各被报出）",
+      "audit": "两处阶段口径按实测更正：peephole 收尾时 rec_reset 已释放 RECF、rec_from_line 重建到 slab 流 → 对象是 S0 不是文档原写的 S2；drop_jump_to_next 在 append_fblocks 之后 → S1。锁的 5c 反向扫描还逮到一个此前未登记的追加点 out_emit_line（非 emit 前缀、走 rec_from_line 只追加），已列白名单并写明依据",
+      "decision": "入口先按 G-M3-5 的三参签名定死，A12/A13 只填层实现、不动调用点；UNIMPL 作为显式中间态，锁断言 unimpl>0 且 stage_bad=0，A12/A13 落地后自然降 0，锁不用改"
     }
   ]
 }

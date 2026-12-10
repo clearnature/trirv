@@ -7800,6 +7800,107 @@ static void rec_finalize(void){
     CG.RECF=f;
 }
 
+/* ---- M3-3c / A14：HIR 变更后验证的唯一入口（ADR-54；契约见 docs/arch/hir-verify-infrastructure.md §三）----
+ * 四条契约：
+ *  1. 任何改记录流的函数（mutator）返回前必须调 hir_verify_stage——锁 G-M3-5a 检查名单内必调；
+ *  2. hir_verify_record / hir_verify_function 只许被 hir_verify_stage 调用——锁 G-M3-5b 检查入口唯一；
+ *  3. 新增 mutator 必须登记 MUTATOR_REGISTRY——锁 G-M3-5c 反向扫描「写记录字」的函数；
+ *  4. 开关只能加严：TRV_VERIFY=strict 把阶段不符升为 exit(4)；不存在「关掉校验」的开关。
+ *
+ * 本笔（A14）只落契约与阶段判据。层 1（A12）/ 层 2（A13）的实现位是下面两个函数，当前返回
+ * HIR_UNIMPL——这是「契约已接、检查未实现」的**显式**状态，不许读成 HIR_CLOSED（读成 CLOSED 就是假绿）。
+ *
+ * 阶段判据只读对象状态（RECF / NBLOCKS），**不接受调用方自报**：否则会出现「调用点声明 S1、对象其实
+ * 已拼好」这种自欺。S0 = 记录在 slab 流里、无块；S1 = 已封块（BLOCKS 有货、尚未拼接）；
+ * S2 = 已拼接（RECF 持有整程序、块表已释放）；S3 = 已编码 / 已释放，不校验。
+ */
+typedef enum { HIR_CLOSED=0, HIR_PARTIAL=1, HIR_REJECT=2, HIR_UNIMPL=3 } HirVerdict;
+typedef enum { HIR_S0_OPEN=0, HIR_S1_BLOCKS=1, HIR_S2_CONCAT=2 } HirStage;
+
+typedef struct { int pass, unimpl, partial, reject, stage_bad; } HirVStat;
+static HirVStat HIRV;
+
+/* A14：mutator 登记表。新增任何「改记录流」的函数必须在此登记，否则锁 G-M3-5c（反向扫描
+ * 写记录字的函数）会红。expect = 该函数返回前那次校验的期望阶段；锁会核对它与调用点字面量一致
+ * ——两处漂移比漏登记更难发现，所以表必须被锁读，不能只当注释。 */
+typedef struct { const char *fn; int expect; } MutatorDef;
+static const MutatorDef MUTATOR_REGISTRY[] = {
+    {"drop_jump_to_next", HIR_S1_BLOCKS},
+    {"relabel_fns_order", HIR_S1_BLOCKS},
+    {"peephole",          HIR_S0_OPEN},
+    {NULL, 0}
+};
+
+/* DiagSink（G-M3-5 签名第三参）：每次校验的诊断落在这里，层 1/层 2 的实现（A12/A13）会在
+ * 这里填具体原因；`who` 用于核对调用者与登记表一致（锁 5a'）。 */
+typedef struct { const char *who; int stage_bad; const char *last; } HirDiag;
+static HirDiag HIRV_DG_DROP  = {"drop_jump_to_next",0,NULL};
+static HirDiag HIRV_DG_RELBL = {"relabel_fns_order",0,NULL};
+static HirDiag HIRV_DG_PEEP  = {"peephole",0,NULL};
+
+static const char* hir_stage_name(int s){
+    switch(s){
+    case HIR_S0_OPEN:   return "S0-OPEN";
+    case HIR_S1_BLOCKS: return "S1-BLOCKS";
+    case HIR_S2_CONCAT: return "S2-CONCAT";
+    default:            return "S?";
+    }
+}
+static int hir_stage_of(void){          /* 唯一判据来源：只读对象状态 */
+    if(CG.RECF)     return HIR_S2_CONCAT;
+    if(CG.NBLOCKS>0) return HIR_S1_BLOCKS;
+    return HIR_S0_OPEN;
+}
+/* 层 1：逐记录字段自洽（kind↔type_src、取值域、打包可逆）。A12 实现；当前 HIR_UNIMPL */
+static int hir_verify_record(void){ return HIR_UNIMPL; }
+/* 层 2：函数级 / 整程序级（标签可解析、帧内偏移、调用签名）。A13 实现；当前 HIR_UNIMPL */
+static int hir_verify_function(void){ return HIR_UNIMPL; }
+
+/* 对象归属检查：S1 传进来的块必须真在当前块表里——已释放的块指针、野指针、别人的块，一律拒。
+ * 这是「对象参数」的全部用途：不靠调用方口头保证，靠指针对得上。 */
+static int hir_ptr_in_blocks(const RecBlock *o){
+    for(int b=0;b<CG.NBLOCKS;b++) if(&CG.BLOCKS[b]==o) return 1;
+    return 0;
+}
+static int hir_verify_stage(const RecBlock *obj,int want,HirDiag *dg){
+    const char *vm=getenv("TRV_VERIFY");
+    int strict = (vm && !strcmp(vm,"strict"));
+    const char *who = (dg&&dg->who)? dg->who : "?";
+    int got=hir_stage_of();
+    int bad_stage = (got!=want);
+    /* 对象校验：S1 必须给块且块在表内；S0/S2 是整表/整流，不该给块 */
+    if(!bad_stage && want==HIR_S1_BLOCKS && obj && !hir_ptr_in_blocks(obj)) bad_stage = -1;
+    if(!bad_stage && want!=HIR_S1_BLOCKS && obj) bad_stage = -2;
+    if(bad_stage){
+        HIRV.stage_bad++;
+        if(dg) dg->stage_bad++;
+        fprintf(stderr,"[hir_verify] %s：%s（期望 %s，实际 %s）——调用点契约与对象状态不一致\n",
+                who, bad_stage==-1? "对象不在当前块表（已释放或野指针）":
+                     bad_stage==-2? "该阶段不该给块对象" : "阶段不符",
+                hir_stage_name(want),hir_stage_name(got));
+        if(dg) dg->last="stage";
+        if(strict) exit(4);
+        return HIR_REJECT;
+    }
+    /* 层 1（逐记录）在 S0/S1/S2 都适用；层 2 只在已封块 / 已拼接时适用（S0 没有块可校） */
+    int v1=hir_verify_record();
+    int v2=(got==HIR_S0_OPEN)? HIR_CLOSED : hir_verify_function();
+    int worst=(v1>v2)? v1 : v2;
+    if(worst==HIR_UNIMPL)      HIRV.unimpl++;
+    else if(worst==HIR_PARTIAL) HIRV.partial++;
+    else if(worst==HIR_REJECT){ HIRV.reject++; if(dg) dg->last="record"; }
+    else                        HIRV.pass++;
+    if(worst==HIR_REJECT && strict) exit(4);
+    return worst;
+}
+static void hir_verify_report(void){
+    if(!getenv("TRV_VERIFY_REPORT")) return;
+    int nm=0; while(MUTATOR_REGISTRY[nm].fn) nm++;   /* 登记表与钩子调用同源统计 */
+    fprintf(stderr,"HIRV calls=%d pass=%d unimpl=%d partial=%d reject=%d stage_bad=%d mutators=%d\n",
+            HIRV.pass+HIRV.unimpl+HIRV.partial+HIRV.reject+HIRV.stage_bad,
+            HIRV.pass,HIRV.unimpl,HIRV.partial,HIRV.reject,HIRV.stage_bad,nm);
+}
+
 /* ---- 记录 -> 原文（往返校验的基准；必须逐字节匹配 emitf 输出） ---- */
 static int rec_is_load(const char*n){
     return !strcmp(n,"LW")||!strcmp(n,"LH")||!strcmp(n,"LB")||!strcmp(n,"LBU")
@@ -8218,6 +8319,7 @@ static void drop_jump_to_next(void){
         CG.NREC=w;
         free(t);
     }
+    hir_verify_stage(NULL,HIR_S1_BLOCKS,&HIRV_DG_DROP);   /* A14：变更后验证（阶段只读对象状态） */
 }
 
 
@@ -12004,7 +12106,7 @@ static void lower_function_now(Node*f,int fnsidx){
 /* M3-04-δ：按 FNS 序重编号本地 _L 标签（恢复旧编号，保 TRVO 字节恒等）。
  * 依据 newlbl 的创建序（LBL_SEQ）：旧实现 pass1 按 FNS 序创建标签。 */
 static void relabel_fns_order(int nfn){
-    if(!CG.NLBL_SEQ) return;
+    if(!CG.NLBL_SEQ){ hir_verify_stage(NULL,HIR_S1_BLOCKS,&HIRV_DG_RELBL); return; }   /* 早退分支也要过钩子：名单内必调 */
     int natom=CG.NATOM;
     int *map=malloc(sizeof(int)*(size_t)(natom?natom:1));
     if(!map){ fprintf(stderr,"trirv_cc: out of memory（标签重编号）\n"); exit(125); }
@@ -12038,6 +12140,7 @@ static void relabel_fns_order(int nfn){
             }
     }
     free(map);
+    hir_verify_stage(NULL,HIR_S1_BLOCKS,&HIRV_DG_RELBL);   /* A14：变更后验证 */
 }
 /* 窥孔优化：基本块内 ADDI 复制链传播 ============
  * ADDI rd, rs, 0 是寄存器复制。在基本块内维护 canonical[rd]=rs，
@@ -12105,6 +12208,9 @@ static void peephole(void){
     for(int i=0;i<nin;i++) free(IN[i]);
     for(int i=0;i<NNEW;i++) free(NEW[i]);
     free(IN); free(NEW);
+    /* A14：peephole 走「记录→文本→记录」重建，收尾时 RECF 已被 rec_reset 释放、块表也已拼接掉，
+     * 对象回到 S0-OPEN（记录在 slab 流里、无块）。此处校验的是重建后的记录流，不是原 RECF。 */
+    hir_verify_stage(NULL,HIR_S0_OPEN,&HIRV_DG_PEEP);
 }
 
 /* 两遍汇编 */
@@ -13094,6 +13200,7 @@ int main(int argc,char**argv){
        寄存器式代码生成本身已消除绝大部分栈搬运，是主要收益来源。 */
     if(getenv("TRV_PEEP")) peephole();
     rec_finalize();          /* M3-02：slab 收成单块，释放后给 off 留连续洞 */
+    hir_verify_report();     /* A14：TRV_VERIFY_REPORT=1 时打印校验调用统计（只报，不影响产物） */
     /* 输出格式必须在汇编前定：TRV2（默认）的分支窗比 TRV1 窄，长分支弛豫
      * 决策要按最终格式做。2026-12-04 根修（自举 stage1 误编译根因）：此前
      * TRV2 路径先按 TRV1 窗汇编一次（结果丢弃），再按 TRV2 窗汇编第二次；

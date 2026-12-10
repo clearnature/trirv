@@ -56,7 +56,7 @@
 | S1a 函数块 | 7715–7734；11027；11913 | H-9（`frame ∈ {-1,>0}`；`frame>0` 才校帧内偏移） | 层 1 + 层 2（A12 / A13） | `tests/matrix/` 全模块 |
 | S1b 普通块 | 7696–7714 | H-9（`frame=0` 合法；层 2 不适用） | 层 1 的 kind / 字段检查 | 同上 |
 | S2 拼接 | 7751–7774 | H-9、H-3 | 尾段整程序校验（A13 的尾段） | 多单元链接套件 |
-| 变更钩子 | **待建**（A14） | H-10 | 锁 `G-M3-5a/b/c`：名单必调 / 唯一入口 / 登记完整（**待建**） | 能红自证：三种各一例 |
+| 变更钩子 | **已接（A14，2026-12-11）** | H-10 | 锁 `G-M3-5a/b/c`：名单必调 / 唯一入口 / 登记完整（`tests/trirv_cc_hir_verify_lock.py` 12 项，`--red` 五种注入 17 项） | 能红自证：五种各一例 |
 
 ## 三、图 2：变更后验证钩子（P0）
 
@@ -75,9 +75,9 @@
 
 | mutator | 位置 | 改哪个阶段 | 今天有校验吗 |
 |---|---|---|---|
-| `drop_jump_to_next` | 8189（拼接之前，改 `BLOCKS[].nrec` 与整表） | S0/S1 之间 | **没有**；靠 diffid + L3 间接 |
-| `peephole` | 13053（`if(getenv("TRV_PEEP")) peephole();`，**默认关闭**；在 RECF 上原地改） | S2 | **没有**；它自己就标着「未达交付标准、默认关闭」 |
-| `relabel_fns_order` | 11973（按 FNS 序重编号本地 `_L` 标签；在 `BLOCKS` 与 `FBLOCKS` 的**记录字**上重写，11998 / 12003） | S1（函数块 + 普通块） | **没有**；且它必须手工带走 `rec_tsrc` 否则标记退化 NONE |
+| `drop_jump_to_next` | 8289（拼接之前，改 `BLOCKS[].nrec` 与整表） | **S1**（实测：`append_fblocks` 之后 `NBLOCKS>0`、`RECF` 空） | 已接 `hir_verify_stage(NULL,HIR_S1_BLOCKS,&HIRV_DG_DROP)` |
+| `peephole` | 12146（`if(getenv("TRV_PEEP")) peephole();`，**默认关闭**；在 RECF 上原地改） | **S0**（**更正**：收尾时 `rec_reset` 已释放 RECF、`rec_from_line` 重建到 slab 流，不是 S2） | 已接 `hir_verify_stage(NULL,HIR_S0_OPEN,&HIRV_DG_PEEP)` |
+| `relabel_fns_order` | 12086（按 FNS 序重编号本地 `_L` 标签；在 `BLOCKS` 与 `FBLOCKS` 的**记录字**上重写） | S1（函数块 + 普通块） | 已接（**两个出口都接**：早退分支与正常尾） |
 | 未来 Pass 链 | `rec_concat_blocks`（13033）与 `rec_finalize`（13055）之间 | S2 | 待建（G-M3-1） |
 
 **契约**（照 LLVM Verifier 的意思，落到本项目）：
@@ -183,5 +183,13 @@ Torque 的做法是「类型定义 → 自动生成校验器」。本项目不�
 | 批次 | [`m3-pipeline.md`](m3-pipeline.md)「校验的调度与阶段」 | `A14` 钩子 + 锁、`A15` 阶段方言、`A16` 规格表生成测试 |
 | 决策 | [`ADR-54`](../ADR-54-VERIFY-INFRASTRUCTURE.md) | P0/P1 采纳、P2 改造采纳、GCC/Go 延后、TCC 不做、驻留不返工 |
 
-**待建三样**：`hir_verify_stage` 钩子与锁（A14）、阶段判定常量与层 2 分流（A15）、`REC_SPEC` 表与生成器（A16）。
+**进度**：`hir_verify_stage` 钩子与三条锁**已落地（A14）**；阶段常量与层 2 分流（A15）、`REC_SPEC` 表与生成器（A16）待建。
+
+**A14 落地的三条口径（写进代码，不是注释）**：
+
+1. **阶段判据只读对象状态**（`RECF` 非空 → S2；`NBLOCKS>0` → S1；否则 S0），**不接受调用方自报**——否则会出现
+   「调用点声明 S1、对象其实已拼好」这种自欺。
+2. **对象参数要考**：S1 传入的 `RecBlock*` 必须在当前块表里（已释放 / 野指针 / 别人的块一律 REJECT）；S0/S2 不该给块。
+3. **层未实现是显式 `HIR_UNIMPL`**：A14 时层 1 / 层 2 返回 UNIMPL，锁断言 `unimpl>0` 且 `stage_bad=0`——
+   把它读成 CLOSED 就是假绿。A12/A13 落地后 `unimpl` 自然降 0，锁不用改。
 三样都在 M3-3c 的接口窗口内做——A12/A13 还没开工，现在改调用模式成本最低。
