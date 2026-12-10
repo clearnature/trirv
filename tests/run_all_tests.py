@@ -279,6 +279,7 @@ SUITES = [
     ("trirv_cc_init_designator.py", "trirv_cc 初始化落位契约 529 项（ADR-52：匿名成员、指定初始化器、union 规则 U1–U6 / U5′ / S1；169 个规则形态 × 局部 / 全局 / 复合字面量 + 数组形态 11 个 × 局部 / 全局；DEF-INIT-ANON-01/02、DEF-INIT-DESIG-01 回归）", False, None),
     ("trirv_cc_init_matrix.py", "trirv_cc 初始化形态矩阵 464 项（形态矩阵常态化：五个匿名成员 / union 形态 440 = 宿主对拍 370 + 目标编码别名 60 + 双方都拒 10；边界 16；错误形态 5；能力上限 3）", False, None),
     ("trirv_cc_zero_contract.py", "trirv_cc 清零契约 19 项（ADR-52 第二节；不变量 I-1 的机检：局部脏栈 14 项含对照 1、全局 / 静态 5 项）", False, None),
+    ("trirv_cc_matrix.py", "trirv_cc 模块形态矩阵 71 项（按模块：aggregate_init 22 / declarator 15 / type_qualifier 11 / boundary 5 个形状 + 错误形态 5、能力上限 4 各核标签与拒绝；期望值 = clang 现跑）", False, None),
     ("trirv_cc_type_unit.py", "Type ADT 单元三列同源——宿主严格 + ASan / trirv_cc / tri-tcc（479 项）", False, None),
     ("trirv_type_coverage.py", "trirv_type 覆盖率门禁——行 ≥90% / 分支 ≥80% 实测（M1 退出闸门）", False, None),
     ("trirv_cc_type_fuzz.py", "trirv_cc Type ADT 布局模糊 80 结构", False, None),

@@ -131,7 +131,9 @@ ERR = [
 def chain(n):
     """n 层嵌套结构体（L0 存值，L1..L(n-1) 各含一个成员 a）+ 一条 n 步的设计器链 `.a…a.v`。"""
     prelude = "struct L0 { int v; };\n" + "".join("struct L%d { struct L%d a; };\n" % (i, i - 1) for i in range(1, n))
-    return prelude, "struct L%d" % (n - 1), "{ " + ".a" * (n - 1) + ".v = 7 }", "q->a" + ".a" * (n - 2) + "->v"
+    # 读数表达式的末尾是 `.v` 不是 `->v`：q->a 之后 (n - 2) 个 .a 已经落到 L0（不是指针）。
+    # 2026-12-10 更正：此前写成 ->v，clang 与 trirv_cc 都拒绝这个程序，「链到上限」两项被 None == None 记成 PASS（空过）。
+    return prelude, "struct L%d" % (n - 1), "{ " + ".a" * (n - 1) + ".v = 7 }", "q->a" + ".a" * (n - 2) + ".v"
 
 
 CHAIN_MAX = 32                               # 设计器链步数上限（trirv_cc: designator chain too deep (>32)）
@@ -320,6 +322,13 @@ def main():
     ok = {k: 0 for k in ("宿主对拍", "目标编码别名", "边界形态", "双方都拒", "能力上限", "错误形态")}
     bad = 0
     for it, (g, why) in zip(items, got):
+        if it.kind == "边界形态" and it.want is None:
+            # 边界形态必须被双方接受。宿主拒了 = 夹具本身不合法；两边都拒时 g 与 want 都是 None，
+            # 落到下面会是 None == None 的空过——在这里拦下（2026-12-10：32 步设计器链两项曾这样空过）。
+            bad += 1
+            print("  FAIL [边界形态｜%s] 夹具错误：宿主拒绝了这个边界形态，两边都拒不算过（VM 侧 %s）"
+                  % (it.name, why if why else g))
+            continue
         if it.kind in ("双方都拒", "能力上限"):
             if g is None:
                 ok[it.kind] += 1

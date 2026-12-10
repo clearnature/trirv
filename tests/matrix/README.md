@@ -1,0 +1,39 @@
+# 模块形态矩阵（`tests/matrix/`）
+
+**规则**（用户 2026-12-10 裁决，架构治理硬规则 3 的落地约束）：形态矩阵**按模块维护，不按缺陷**。
+一个模块一个 `.c` 文件，里面是三态齐全的形状：正例 × 边界 × 错误形态（外加能力上限）。
+修一个缺陷不是新开一个以缺陷命名的套件，而是到所属模块的矩阵里加形状；每批缺陷修复后，矩阵红项归零是验收条件。
+
+## 文件格式
+
+每个模块文件是一个合法的 C11 程序，自带头部说明（它代表哪个模块、穷举版在哪个套件）：
+
+| 段 | 写法 | 运行器怎么核 |
+|---|---|---|
+| 正例 / 边界 | `#define MATRIX_SHAPES(X)` 里一行一个 `X(名字, 函数名)`；函数返回 0..255 的读数 | 期望值 = clang 编译整个文件跑出的读数（宿主 oracle，不手写）；trirv_cc 上每个形状单独编一个程序（文件最前面加一行 `#define MATRIX_ONLY 函数名`），VM 退出码与宿主读数逐形状比对 |
+| 错误形态 | `/* @reject 标题 \| 诊断子串` 换行写完整程序，以 `*/` 结束 | 宿主与 trirv_cc 都必须拒绝；trirv_cc 的诊断含子串，且不产出文件 |
+| 能力上限 | `/* @limit 标题 \| 诊断子串`，同上 | 宿主接受、trirv_cc 硬报错（诊断 + 非零退出 + 不产出文件） |
+
+两类标签都**反向核对**：`@reject` 被宿主接受、`@limit` 被宿主拒绝，都算用例标错。
+边界形态也必须被双方接受——两边都拒不算过（2026-12-10：`trirv_cc_init_matrix.py` 的「设计器链到上限」两项曾因两边都拒而空过）。
+
+## 索引
+
+| 模块 | 文件 | 正例 / 边界 | 错误形态 | 能力上限 | 穷举版套件 | 不变量 |
+|---|---|---|---|---|---|---|
+| 聚合体初始化（初始化落位引擎） | [`aggregate_init.c`](aggregate_init.c) | 16 / 6 | 5 | ——（见 `boundary.c`） | `trirv_cc_init_designator.py` 529、`trirv_cc_init_matrix.py` 464、`trirv_cc_zero_contract.py` 19 | `INVARIANTS.md` I-1…I-8、H-7 |
+| 声明符文法 | [`declarator.c`](declarator.c) | 12 / 3 | —— | ——（形参个数见 `boundary.c`） | `trirv_cc_declarator.py`、`trirv_cc_c_constructs.py`、`trirv_cc_param_count.py` | G-1、H-2 |
+| 类型限定词 | [`type_qualifier.c`](type_qualifier.c) | 8 / 3 | —— | —— | `trirv_cc_volatile_agg.py` 28、`trirv_cc_type_matrix.py` 57 | G-1、H-2 |
+| 能力边界（跨模块的上限） | [`boundary.c`](boundary.c) | 0 / 5 | —— | 4 | `trirv_cc_init_matrix.py` 的边界 / 能力上限组、`trirv_cc_param_count.py` | G-1、I-7、H-2 |
+
+运行器：[`tests/trirv_cc_matrix.py`](../trirv_cc_matrix.py)（已登记进全量清单，71 项；`TRV_CC_BIN=<二进制>` 可指定别的编译器）。
+在旧编译器（`6e9a685`）上 62 PASS / 9 FAIL，新编译器（`6df1b58`）71 / 0。
+
+## 加形状的时候
+
+1. 找到所属模块的文件；没有对应模块就新建一个，并在上面的索引表和运行器的 `MODULES` 里登记。
+2. 新特性至少 3 个正例 + 3 个边界例；读数取 0..255、与字长无关（不要让 `sizeof` 参与算术：宿主 `int` 4 字节、TriRV 9 tryte；
+   也不要写 `& 255`——TriRV 的 `&` 是逐 trit 取 min）。
+3. 跨宽度别名读数（`int` 与 `char[4]` 共用一块）宿主不是 oracle，这类形状放套件里按目标编码算期望，不放这里。
+4. 错误形态的诊断子串要稳定：写诊断里不会随输入变的那半句。
+5. 三对应：形状 ↔ 不变量条目 ↔ 代码位置。图在 `docs/arch/`，不变量在 `docs/INVARIANTS.md`，硬门禁在 `docs/hard-gates.md`。
