@@ -63,8 +63,8 @@
 | H-6 | Pass 前后记录流合法 + 产物逐字节不变 | 差分恒等 + L3 固定点（只覆盖「插入点自身不改产物」） | 部分；Pass 校验待建 |
 | H-7 | 叶子字段视图 | 同 I-1…I-11；`tests/matrix/aggregate_init.c` 31 个（含 elide 9 个）+ `string_init.c` 9 个代表形态 | 已有 |
 | H-8 | 冲突访问（窄口径）：同帧同偏移、一写一读（或两写）、中间无调用 / 屏障 / 标签边界 | **待补检测**（排在 M3-3c 层 2 之后的独立小批，记 M3-3d 候选；形态矩阵 ≥ 3 正例 + 3 边界例） | 规划（[`arch/memory-safety-model.md`](arch/memory-safety-model.md) §三） |
-| H-9 | `RecBlock` 阶段专属不变量（S0 / **S1a 函数块** / **S1b 普通块** / S2 / S3；`frame=0` 不是违规判据） | **待补检测**（`A15`：阶段常量 + 层 2 分流 + 三类负例） | 规划（[`arch/hir-verify-infrastructure.md`](arch/hir-verify-infrastructure.md) §二） |
-| H-10 | 变更后验证不可绕过（mutator 返回前必调唯一入口；开关只能加严） | **已落地**（`A14`，2026-12-11）：`G-M3-5a/b/c` 三条锁 = `tests/trirv_cc_hir_verify_lock.py` 12 项 + `--red` 五种注入；层 1/层 2 仍 `HIR_UNIMPL` | 实现（架构页 §三） |
+| H-9 | `RecBlock` 阶段专属不变量（S0 / **S1a 函数块** / **S1b 普通块** / S2 / S3；`frame=0` 不是违规判据） | **已落地**（`A15`，2026-12-11）：五档常量 + 层 2 按阶段分流 + 块归属位 `isfn` + `HIR_STAGE_SELFTEST` 16 项（四类负例）+ 锁 F 组 11 项 + `--red` 三条阶段变异 | 实现（[`arch/hir-verify-infrastructure.md`](arch/hir-verify-infrastructure.md) §二） |
+| H-10 | 变更后验证不可绕过（mutator 返回前必调唯一入口；开关只能加严） | **已落地**（`A14`，2026-12-11）：`G-M3-5a/b/c` 三条锁 = `tests/trirv_cc_hir_verify_lock.py`（A15 后 30 项 + `--red` 38 项）；层 1（A12）/层 2（A13）已实现，`unimpl=0` 由锁断言 | 实现（架构页 §三） |
 | O-1 | 所有权登记完备：每个跨函数存活的堆对象 / 定长表在 `OWNERSHIP.md` 有登记行 | **待补检测**：`G-MEM-2`（`O-1a` 登记完整 + 释放点）/ `G-MEM-3`（`O-1b` 借用不越界）/ `G-MEM-4`（`O-1c` 冲突访问），与 H-8 同批 | 规划（登记表已建，锁未建） |
 | S-1 | guest 侧 sanitizer 缺口：M3 / M4 不给 guest 提供通用检测能力 | 无检测（能力缺口本身）；替代 = 形态矩阵 + 定向探针 + diffid + L3 + 堆探针 | 规划（M5 前评估，见 `M5-pending.md`） |
 | N-M4-1…7 | M4 规划 | —— | **待补检测**（随特性落地） |
@@ -459,24 +459,48 @@ Pass 若要改变产物，另过 `G-M3-1` 自噬校验。
 | 阶段 | 判据（怎么认） | `frame` | 允许的校验 | 该阶段的不变量 |
 |---|---|---|---|---|
 | **S0 OPEN** | 记录还在 `REC_SLABS` 流里，没有块 | 不适用 | **不许跑任何块级校验** | 单记录自洽（`kind`/`type_src`/字段取值域）；尾记录未封块 |
-| **S1a SEALED·函数块** | 在 `CG.FBLOCKS`，块已封 | `∈ {-1, >0}` | 层 1 + 层 2 | 层 2 全部：标签可解析、引用闭包、**`s0+off` 必须在帧内**（`frame>0` 时）；`frame=-1`（已封块无栈帧，`need_frame` 为假）时**不做帧内偏移校验**，只做其余层 2 项 |
-| **S1b SEALED·普通块** | 在 `CG.BLOCKS`，块已封 | **恒 0** | 层 1（层 2 **不适用**） | 无帧语义：不校验 `s0+off` 帧内，因为普通块可以不属于任何函数（`_start`、TRVO 导入体、全局数据块） |
-| **S2 CONCATENATED** | 在 `CG.RECF`，块表已释放 | 已拷进 RECF | 层 1 + **整程序层 2** | 跨块：标签全局可解析、函数边界、`RECF` 首尾记录；**不再有块级层 2**（块已不存在） |
-| **S3 ENCODED / FREED** | 已消费或已释放 | 不适用 | **不校验** | —— |
+| **S1a SEALED·函数块** | `CG.FBLOCKS` 有货且 `CG.BLOCKS` 还空；块的 `isfn=1` | `∈ {-1, >0}`，`0` 仅表示「未算出」 | 层 1 + 层 2 | 层 2 全部：**`s0+off` 必须在帧内**（`frame>0` 时）；`frame=-1`（`need_frame` 为假、本无栈帧）时**不做帧内偏移校验**、也不记 PARTIAL；`frame=0`（帧大小未算出）记 **PARTIAL**。标签类判据此时**不可判**（跨块引用看不见），留给 S2 |
+| **S1b SEALED·普通块** | `CG.BLOCKS` 有货；块 `isfn=0`（`_start` / TRVO 导入体），或含**已平移**进来的函数块（`isfn=1` 随块走） | 普通块**恒 0**；平移进来的函数块保留原值 | 层 1 + 层 2（**逐块按 `isfn` 分流**） | 普通块无帧语义：不跑 `s0+off` 帧内校验，**也不记 PARTIAL**（旧实现按 `frame<=0` 一律记 PARTIAL，白记）；平移进来的函数块照 S1a 规则跑 |
+| **S2 CONCATENATED** | `CG.RECF` 持整程序（`hir_stage_of` 第二判据） | 已拷进 RECF | 层 1 + **整程序层 2** | 跨块：标签定义唯一、本地 `_L` 标签可解析；**不再有块级层 2**（块已释放，给块指针即 UAF） |
+| **S3 ENCODED / FREED** | `CG.HIR_FREED` 置位（`cg_out_release` 单调置位；释放后 `NREC/BLOCKS/RECF` 全 0，与 S0 同形，**只能靠这个标记区分**） | 不适用 | **不校验**；请求校验即 **REJECT**（不说 CLOSED） | —— |
 
-**S1a 与 S1b 的差别只有两条，写实现时不许合并**：① `frame` 的合法域（`{-1,>0}` vs `{0}`）；
-② 层 2 是否跑帧内偏移校验（S1a 在 `frame>0` 时跑，S1b 恒不跑）。
+**S1a 与 S1b 的差别只有两条，写实现时不许合并**：① 层 2 是否跑帧内偏移校验（S1a 在 `frame>0` 时跑，
+S1b 的普通块恒不跑）；② PARTIAL 的归属（只有 S1a 的 `frame=0` 记 PARTIAL，S1b 的普通块不记）。
 **两条共同点**：都要跑层 1；都不许在 S0 阶段被跑（块不存在）。
 
+**`isfn` 的语义（A15 定案，防误读）**：`RecBlock.isfn` 记的是**块出身**——`rec_block_end_keep` 产的函数块为 1，
+`rec_block_end` 产的普通块为 0。**它不表示「是否已封块」**（块对象存在即已封，未封时记录还在 `REC_SLABS` 流里、
+没有 `RecBlock`）；**也不表示「属于当前函数」**（`rec_block_append_fblocks` 平移进 `BLOCKS` 后出身不变）。
+组合判定表（**判据顺序：先 `isfn`，后 `frame`**）：
+
+| `isfn` | `frame` | 语义 | 层 2 帧内偏移 | 判定 |
+|---|---|---|---|---|
+| 1 | `>0` | 函数块，帧已算出 | 查下界 | 违规 REJECT，否则 CLOSED |
+| 1 | `0` | 函数块，帧**未算出**（中途失败/复位后未算） | 跳过 | **PARTIAL**（不是 REJECT） |
+| 1 | `-1` | 函数块，`need_frame=0`、本无栈帧 | 跳过 | CLOSED，计 `l2noframe` |
+| 0 | `0` | 普通块（`_start` / TRVO 导入体 / 全局数据块） | 不适用 | CLOSED，**不记 PARTIAL** |
+| 0 | `≠0` | **非法组合**：普通块不得带帧 | —— | **REJECT**（块级结构判据） |
+
+**判据顺序不许反**：平移进 `BLOCKS` 的函数块 `frame>0`，若以「`frame>0` ⇒ 非普通块」反推、或在 S1b 里以
+「普通块 frame>0 即违规」为大前提，会把**每个函数**打红。
+
 **关键**：**`frame == 0` 不是违规判据**。函数块的 0 是「帧大小未算出」（层 2 PARTIAL）；普通块的 0 是
-「本来无栈帧」（`rec_block_end` 7696–7714 恒写 0，正常态）。阶段只能由**所在表 + 是否封块**判定。
+「本来无栈帧」（`rec_block_end` 恒写 0，正常态）。
+**A15 定案：阶段判据用块上的 `isfn` 位，不用 `frame`**。理由：函数块被 `rec_block_append_fblocks` 整结构
+拷进 `BLOCKS` 之后「在哪张表」这条判据就废了，而 `frame` 又不能当判据（两种 0 语义不同）；只留 `frame`
+的话 S1a/S1b 必然要靠 `frame==0` 反推，正是本条禁止的写法。`isfn` 由封块路径写死
+（`rec_block_end`→0 / `rec_block_end_keep`→1），平移时随结构拷走。
 
 **证据**：`rec_block_end_keep`（7715–7734，`frame=CG.CUR_FRAME`）；`CUR_FRAME` 定于 11027、复位 0 于 11913；
 `rec_block_end`（7696–7714）；`rec_concat_blocks`（7751–7774，拷完 free 块表与 slab）；`rec_finalize`（7775）。
 阶段表见 [`arch/hir-verify-infrastructure.md`](arch/hir-verify-infrastructure.md) §二。
 
-**违反检测**：**待补检测**——`A15` 落地：阶段判定写成常量 + 层 2 分流，补「对普通块跑层 2」「对 S0 跑块级校验」
-「对 S2 跑块级层 2」三类负例各一。在那之前靠评审。
+**违反检测**：**已落地（`A15`，2026-12-11）**。五档常量 `HIR_S0_OPEN / HIR_S1_FN / HIR_S1_ORD /
+HIR_S2_CONCAT / HIR_S3_DONE`；`hir_stage_of()` 只读对象状态（`HIR_FREED` / `RECF` / `NBLOCKS` / FBLOCKS 残留）；
+层 2 按常量分流，不在函数里再 `if` 阶段。白盒自检 `HIR_STAGE_SELFTEST` 16 项，四类负例各一：
+① S1a 对象上声明 S0 阶段 → REJECT；② 普通块（`isfn=0, frame=0`）跑层 2 → 不跑且不记 PARTIAL；
+③ S2 阶段给块对象 → REJECT；④ 对 S3 跑任何校验 → REJECT。锁 [`tests/trirv_cc_hir_verify_lock.py`](../tests/trirv_cc_hir_verify_lock.py)
+F 组 11 项（含 `HIR_S1_BLOCKS` 已退役、五档取值互异、`isfn` 位两处封块路径）+ `--red` 三条阶段变异红自证。
 
 **变更条件**：加新的块表、改封块路径、改拼接顺序、给块加新的阶段标记。
 
