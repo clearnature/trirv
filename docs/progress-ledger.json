@@ -1764,6 +1764,36 @@
         "docs"
       ],
       "next": "DEF-TRVO-PARAM-01 → M3-3c 设计稿（四值标记、TEMP 判定依据）与实现 → 批 3–4"
+    },
+    {
+      "batch": "账本普查条目（2026-12-10；不改编译器源码；六项缺陷批 2 收官后的验证普查）：第二次冷缓存全量 196/196 + --san 全量 194 PASS/0 FAIL/2 TIMEOUT + 堆峰值实测 + init_ambig_brace 二分锚点，落定「全量测的是 HEAD = b4b5ac6（含批 1 + 批 2 + 文档提交 + 测试登记修正）」",
+      "commit": "本笔",
+      "src_sha256_16": "be0865d0c672bc02",
+      "lines": 13012,
+      "ratchet": {
+        "ty_decl": 15,
+        "bridge": 0,
+        "ty_helper": 8,
+        "ty_strcmp": 0,
+        "ty_strchr": 15
+      },
+      "heap_peak_tryte": 18127773,
+      "heap_note": "36.1%（18,127,773 / 50,266,112）——全量里自举堆峰值套件实测 185.67s；本笔未单独重测，源码未变、贴批 2 实测值。距 60.0% 红线 12,031,894 tryte",
+      "l3": "PASS：正常冷缓存全量里 L3 自编译 + stage2 固定点套件 271.20s 全绿（stage2≡stage1、样例/电池一致）；--san 版同一项 TIMEOUT（见 san_gate）",
+      "lock": "PASS 205 PASS / 0 FAIL / 0 SKIP（本笔提交前在本 worktree 单跑 tests/trirv_selfhost_std_lock.py；首次 196 PASS 因 tinycc/trirv-tcc 与 vm/bin/trirv_vm 两个测试依赖二进制未构建而 SKIP 9 条，从主树复制现成二进制补齐后 0 SKIP；9 条 = G 族 3 + J 族 4 + K 族 2，全为 tri-tcc 列。实现标准锁定 STD-TRV-SELFHOST-03 v2）",
+      "full_gate": "冷缓存全量（第二次）：干净 worktree wt_full2 @ b4b5ac6（detached，无缓存）、python3 tests/run_all_tests.py --jobs 4 → 196 套，用时 732.0s：PASS 196 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0；FULL_EXIT=0。对照第一次（wt_batch2 @ d655979）：196 套 729.0s、PASS 195 / FAIL 1（C23 三列差分的 init_ambig_brace 登记值未跟上批 2 规则，b4b5ac6 改登记后转绿）。日志 tmp/routeb/m35/logs/{full_wt_full2.log,full2_stage.log,full_wt_d655979.log}",
+      "san_gate": "--san 全量（第二次）：同一 wt_full2、串行、4110.5s → PASS 194 / FAIL 0 / TIMEOUT 2；SAN_EXIT=1。2 个 TIMEOUT = L3 固定点 + 自举堆峰值，串行各满 600s、重试一次仍超时；同一 worktree 正常全量下二者均 PASS（271.20s / 185.67s），系 ASan/UBSan 插桩把耗时放大一个量级撞到 runner 阈值，非功能回归、非 sanitizer 报错（0 error）。其余 194 项（L1/L2 自译、三列差分、fuzz、c-testsuite 等）在 --san 下全过。日志 tmp/routeb/m35/logs/san_wt_full2.log",
+      "bisect_anchor": "init_ambig_brace 失败二分：批 1（6df1b58，源码指纹 ac935f5d8b0c44bd）单跑 trirv_c23_features_diff 176 PASS / 0 FAIL；批 2（d655979，指纹 be0865d0c672bc02）175 PASS / 1 FAIL（clang=20 trirv_cc=20，套件仍钉旧值 10）；确认批 2 引入。根因：批 2 按 C11「下一个子对象」重写落位规则后 {3,4} 落到 a[0][1]，与 clang 一致，旧登记值 10 是 DEF-INIT-STR-01 修掉的旧引擎行为——套件登记没跟上规则变更，不是新缺陷。修法：改登记期望 10→20（tri-tcc 仍拒绝），提交 b4b5ac6；主树单跑该套 178 PASS / 0 FAIL",
+      "verified_head": "全量测的是 HEAD = b4b5ac6（test(c23): init_ambig_brace 改登记），含：批 1（6df1b58）+ 批 2（6d34fee + d655979 文档）+ 六项裁决文档提交 + 测试登记修正（b4b5ac6）。origin/cpp-frontend 此前 = 7b9e42e",
+      "push_state": "origin/cpp-frontend = 7b9e42e；本笔为第 12 笔（到 b4b5ac6 已 11 笔 + 本账本普查条目），推送 origin/cpp-frontend，pre-push 钩子（TRV_GATE_FULL=1 全量）照跑",
+      "not_run": "--san 的 2 个 TIMEOUT 未补跑（性能超时非功能回归；--san 不在任何 hook 里、仅 nightly/CI 增强项）；本笔不改源码，diffid / 脱糖 / 五棘轮沿用批 2 实测",
+      "census": [
+        "cc",
+        "tests",
+        "docs",
+        "tmp/routeb/m35/logs"
+      ],
+      "next": "DEF-TRVO-PARAM-01（主树已有未提交改码 cc/trirv_cc.c，未编译未过门禁、不在 b4b5ac6）+ DEF-DIAG-STRLEAF-01 + PARAM 分支硬报错，三项同批提交、独立过极简门禁 → M3-3c"
     }
   ]
 }
