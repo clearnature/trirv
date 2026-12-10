@@ -1936,6 +1936,25 @@
    "new_suite": "tests/trirv_cc_hir_verify_lock.py 29 PASS / 0 FAIL（--red 40 PASS）：新增 F 组 12 项——五档常量齐全且取值互异、HIR_S1_BLOCKS 已退役、isfn 位两处封块路径、frame==0 只记 PARTIAL、普通块不跑层 2 且不记 PARTIAL、S3 校验被拒、活块视图并上 FBLOCKS、l1recs 口径；红自证加四条阶段变异：去掉 isfn 闸门 / 去掉「普通块不得带帧」/ S3 改放行 / S1b 报成 S1a，每条都把阶段自检打红",
    "audit": "三处实现事实：① 覆盖面漏洞——relabel_fns_order 那个时点函数体全在 FBLOCKS、BLOCKS 只有 _start 一块，旧实现只看 BLOCKS 等于几十条记录的重写一条没校（要等 S2 尾段才补，那时块级帧检查已做不了）；同输入同三钩子位置实测旧口径 l1recs=148、新口径 216，产物逐字节相同 ② 「对普通块跑层 2」这类负例的正确写法是判据先 isfn 后 frame：若以 frame>0 反推普通块，会把 append_fblocks 平移进 BLOCKS 的函数块全部打红（它们的 frame 正是 >0）；反例方向对、判据必须换 ③ S3 与 S0 在对象上同形（NREC/NBLOCKS/RECF 全 0），只能靠单调标记区分——否则「已释放」被读成「还没开始编」，对空对象报全绿",
    "decision": "三处不采纳并给理由：S0 不跳 type_src（A09 none=0 必须就地抓，挪到封块后只能报「某块第 N 条」且漏标记录已用 0 打包、与合法 NONE 不可区分）；S1 不查标签唯一（ATOM 表在 deferred 函数未下降时没长全，「已定义集合」不完整必误报悬空，S2 全局判据是它的超集）；S3 不查「编码后字段不可改」（记录已释放无从查，替代=rec_encode/assemble_all 只读 + H-4 + 产物差分与 L3 固定点）。另：阶段不是一个入口里连跑的多轮检查，而是同一入口按对象状态选一套判据——S1 与 S2 发生在不同调用点"
+  },
+  {
+   "batch": "A16（2026-12-11）：REC_SPEC[] 结构性规格表 + 层 1 表驱动 + 用例由表生成 + 一致性锁——① 表 6 行（EMPTY/LABEL/RAW/RAWSYM/SYM + 一行 kind=-1 代表整个指令区间，不复制 109 条 ITAB），列 = {行名, kind, ts 区间, a/b/c 域码, 阶段区间}（第一版用位掩码，被词法锁当场拦下：本征方言 & | ^ 逐 trit、<< 是 ×3^k，编译器源码禁用 → 改闭区间） ② 字段域用码不用数（DOM_ZERO/DOM_ATOM/DOM_RAW/DOM_ANY，判定集中 hir_l1_dom，表里不写 CG.NATOM/CG.NRAW 具体值——写死必然与运行期漂移）③ 层 1 从 if 链改成 hir_spec_of→行→ts_mask/三域/指令索引，实体内不再有 kind==REC_KIND_* 分支（锁 C 组静态断言）④ hir_l1_selftest 改成逐行遍历表生成用例（每行 1 合法 + 1 个 ts=NONE + 每个非 DOM_ANY 字段 1 越界，指令行加 1 索引越界，另加 3 条表外边界样本），表加行用例自动跟 ⑤ 新增 tests/trirv_cc_hir_spec_lock.py 13 项（--red 17）：表结构 7 项 + 条数由表独立重算与 C 侧枚举对齐（py=25/c=25）+ 层 1 无逐 kind 分支 + 四例变异",
+   "commit": "本笔",
+   "src_sha256_16": "6467401dc056a16b",
+   "lines": 13877,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 19270647,
+   "heap_note": "38.3%（19,270,647 / 50,266,112）——极简门禁堆探针实测；较 A15b 的 38.2% 升 0.1pt（表 6 行静态常量 + 自检样本）",
+   "gate": "tools/gate_fast.sh a16-rec-spec 317s 全绿：类型探针 495 项 16/0、覆盖率 8/0、VMT 36/0、diffid 44 例逐字节相同（基线接受 43/拒绝 5）、ASan/UBSan 0 报错、堆探针 16/0；三层自检 L1 25/25（rows=6）+ L2 12/12 + STAGE 17/17；小样本编译 reject=0、l1recs=216、产物与 A15b 逐字节相同",
+   "new_suite": "tests/trirv_cc_hir_spec_lock.py 13 PASS / 0 FAIL（--red 17 PASS）；SUITES 179→180 条 → fast 181→182 套、全量 200→201 套",
+   "audit": "两处方法论事实：① 「自检 FAIL」只抓得到语义型错误——删一行表或把枚举退回固定条数，自检自己仍然全绿（它只测表里还有的行），这类覆盖面缩水只能靠「用例条数由锁按同一张表独立重算」抓（实测删 EMPTY 行 25→20、退回固定条数 25→3、EMPTY 的 A 域放宽 25→24，三例都靠条数偏离命中）；只验「是否 FAIL」等于漏掉「悄悄少测一半」② 表里不写 CG.NATOM/CG.NRAW 的数字，域用码表示，判定集中一处——否则表与运行期必然漂移，且 DOM_ATOM 在 NATOM=0 时无法构造合法样本（自检天然暴露） ③ A16 第一版表用位掩码（1<<x 与 |）写「允许的 type_src」，pre-commit 的 std lock 报 15/33 —— 词法锁禁 << 与二元 |（guest 上语义不同）。改成闭区间（ts_lo/ts_hi、st_lo/st_hi）后 204 PASS / 1 FAIL，仅剩账本指纹需随源码更新。教训：位标志在这门语言里不是实现细节，是语义陷阱。",
+   "decision": "ts_mask 暂不按 kind 收紧（例如只让 LABEL 收 NA）：发射点目前用 NA 标结构记录、ADT 标带类型的指令，但「结构记录是否可能带 ADT」无实测证据；没有证据的收紧就是新增误报面。重开条件：补一次全语料 tsrc 分布实测并写进账本，再按实测改列。"
   }
  ]
 }

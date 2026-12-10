@@ -7896,33 +7896,103 @@ static int hir_stage_of(void){          /* 唯一判据来源：只读对象状�
     if(hir_fb_live_n())return HIR_S1_FN;
     return HIR_S0_OPEN;
 }
-/* 层 1：逐记录字段自洽（A12）。判据四条，全部是「单记录 + 表」可判的，不做数据流：
- *   ① type_src 域：占 trit 37..38（基址 3^37），四值 0..3；4..8 非法（层 1 拒，A08 定案）。
+/* 层 1：逐记录字段自洽（A12；A16 改成表驱动）。四条判据全部是「单记录 + 表」可判的，不做数据流：
+ *   ① type_src 域：占 trit 37..38（基址 3^37），四值 0..3；4..8 非法（A08 定案）。
  *   ② 打包可逆：rec_pack_ts(kind,a,b,c,ts) 必须还原出原字——抓「字段溢出到 39 trit 之外」和脏字。
- *   ③ kind 域：0..4（EMPTY/LABEL/RAW/RAWSYM/SYM）与 8..8+nITAB-1（指令）；**5..7 是保留空洞**，
- *      出现即说明有人新增了记录种类却没登记语义。
- *   ④ 逐 kind 字段语义：EMPTY 全 0；LABEL/SYM 的 A 是 atom；RAW 的 A 是 raw 下标；INS 的索引在 ITAB 内且名字非空。
- * 报错上限 8 条（`HIR_L1_MAX_REPORT`）：首错之后的刷屏会把真正的根因埋掉。 */
-/* ITAB 末尾有 `{NULL,0,0,0,0}` 哨兵——`sizeof` 会把哨兵算成一条，这里按名字数到哨兵为止。
- * 差一的机会成本：kind 索引落到哨兵上，层 1 的「名字非空」检查会拦，但边界应当先算对。 */
+ *   ③ kind 域：必须命中 `REC_SPEC[]` 的某一行（0..4 结构记录 + 指令区间），**5..7 是保留空洞**。
+ *   ④ 逐 kind 字段取值域：由表里的 `a_dom / b_dom / c_dom` 决定（见 DOM_* 码）。
+ * 报错上限 8 条（`HIR_L1_MAX_REPORT`）：首错之后的刷屏会把真正的根因埋掉。
+ *
+ * **A16 为什么改成查表**：原来是散在 `if` 链里的逐 kind 判定，新增一种记录要同时改四处（打包、
+ * rec_text、层 1、锁），漏一处就是「表与校验器两张皮」。表只装**结构性**约束（kind 集合、允许的
+ * type_src、字段取值域、允许阶段），**语义性**约束（标签可解析、帧内偏移、调用签名）不进表——
+ * 它们要数据流，装不进表，硬塞等于把表变成第二套代码。
+ * 表的用例由表自己生成（`hir_l1_selftest` 逐行遍历），条数由锁按同一张表独立重算——两边算出的
+ * 数不一致即红，这是「表改了校验器没改 / 校验器改了表没改」的机检口径。 */
+/* ITAB 末尾有 `{NULL,0,0,0,0}` 哨兵——`sizeof` 会把哨兵算成一条，这里按名字数到哨兵为止。 */
 static int hir_itab_n(void){ int n=0; while(ITAB[n].n) n++; return n; }
 #define HIR_L1_MAX_REPORT 8
 static int hir_l1_reports, hir_l1_fails, hir_l1_quiet;
 static int hir_l1_checked;   /* A15：真被逐条看过的记录数（阶段视图覆盖面的度量，不是通过数）*/
 
+/* ---- A16：结构性规格表（REC_SPEC）----
+ * 字段取值域用码表示，判定在 `hir_l1_dom` 一处：表只声明「该字段属于哪个域」，
+ * 不把 `CG.NATOM` / `CG.NRAW` / ITAB 的具体数字写进表（写死数字必然与运行期漂移）。 */
+#define DOM_ANY  0   /* 不约束：B/C 是指令操作数编码；A 是指令的操作数/立即数 */
+#define DOM_ZERO 1   /* 必须为 0 */
+#define DOM_ATOM 2   /* 0 <= v < CG.NATOM */
+#define DOM_RAW  3   /* 0 <= v < CG.NRAW */
+/* 允许的 type_src 用**闭区间**表示（不用位掩码——本征方言里 `& | ^` 是逐 trit 取 min/max/XOR、
+ * `<<` 是 ×3^k，词法锁禁止在编译器源码里用位标志，A16 第一版就是被这条当场拦下的）。
+ * 下界从 `TY_SRC_ADT` 起：`NONE` 被任何 kind 排除（A09 硬指标 none=0 是全局口径，不许某行开例外）。
+ * 为什么不按 kind 再收紧（例如「只让 LABEL 收 NA」）：发射点目前用 NA 标结构记录、ADT 标带类型的指令，
+ * 但「结构记录是否可能带 ADT」没有实测证据；没有证据的收紧就是**新增误报面**。要收紧先补全语料实测。 */
+#define TS_OK_LO TY_SRC_ADT
+#define TS_OK_HI TY_SRC_NA
+/* 允许出现的阶段也写成闭区间（S3 不校验，故上界是 S2）。当前所有 kind 在封块前后都合法，
+ * 所以全行同一个区间；锁核对「全行一致」——收窄某行等于让该 kind 在某阶段免检，必须显式讨论。 */
+#define ST_OK_LO HIR_S0_OPEN
+#define ST_OK_HI HIR_S2_CONCAT
+
+typedef struct {
+    const char *nm;              /* 行名（诊断用；指令行用 "INS" 代表整个指令区间） */
+    int kind;                    /* 精确 kind；-1 = 指令区间（kind >= REC_KIND_INS） */
+    int ts_lo, ts_hi;            /* 允许的 type_src 闭区间 */
+    int a_dom, b_dom, c_dom;     /* 三个字段的取值域码 */
+    int st_lo, st_hi;            /* 允许出现的阶段闭区间 */
+} RecSpec;
+
+static const RecSpec REC_SPEC[] = {
+    /*   行名       kind             tsrc 区间           A         B         C         阶段区间 */
+    { "EMPTY",  REC_KIND_EMPTY,  TS_OK_LO, TS_OK_HI, DOM_ZERO, DOM_ZERO, DOM_ZERO, ST_OK_LO, ST_OK_HI },
+    { "LABEL",  REC_KIND_LABEL,  TS_OK_LO, TS_OK_HI, DOM_ATOM, DOM_ZERO, DOM_ZERO, ST_OK_LO, ST_OK_HI },
+    { "RAW",    REC_KIND_RAW,    TS_OK_LO, TS_OK_HI, DOM_RAW,  DOM_ANY,  DOM_ANY,  ST_OK_LO, ST_OK_HI },
+    { "RAWSYM", REC_KIND_RAWSYM, TS_OK_LO, TS_OK_HI, DOM_RAW,  DOM_ANY,  DOM_ANY,  ST_OK_LO, ST_OK_HI },
+    { "SYM",    REC_KIND_SYM,    TS_OK_LO, TS_OK_HI, DOM_ATOM, DOM_ANY,  DOM_ANY,  ST_OK_LO, ST_OK_HI },
+    { "INS",    -1,              TS_OK_LO, TS_OK_HI, DOM_ANY,  DOM_ANY,  DOM_ANY,  ST_OK_LO, ST_OK_HI },
+    { NULL, 0, 0, 0, 0, 0, 0, 0, 0 }
+};
+static const RecSpec* hir_spec_ins(void){          /* 指令区间那一行（kind 不是精确值） */
+    for(int i=0;REC_SPEC[i].nm;i++) if(REC_SPEC[i].kind<0) return &REC_SPEC[i];
+    return NULL;
+}
+static int hir_spec_n(void){ int n=0; while(REC_SPEC[n].nm) n++; return n; }
+static const RecSpec* hir_spec_of(int kind){
+    if(kind>=REC_KIND_INS) return hir_spec_ins();   /* 索引是否越界另判（越界要给专门报文） */
+    for(int i=0;REC_SPEC[i].nm;i++)
+        if(REC_SPEC[i].kind==kind) return &REC_SPEC[i];
+    return NULL;                                    /* 5..7 空洞，或负 kind */
+}
+static int hir_l1_dom(int dom,int v){
+    switch(dom){
+    case DOM_ZERO: return v==0;
+    case DOM_ATOM: return v>=0&&v<CG.NATOM;
+    case DOM_RAW:  return v>=0&&v<CG.NRAW;
+    default:       return 1;                        /* DOM_ANY */
+    }
+}
+static const char* hir_dom_desc(int dom){
+    switch(dom){
+    case DOM_ZERO: return "必须为 0";
+    case DOM_ATOM: return "必须是 atom 下标";
+    case DOM_RAW:  return "必须是 raw 下标";
+    default:       return "不约束";
+    }
+}
 static int hir_l1_check(long long r,int idx,HirDiag *dg){
     int nitab=hir_itab_n();
     int kind=rec_kind(r),a=rec_a(r),b=rec_b(r),c=rec_c(r),ts=rec_tsrc(r);
     const char *why=NULL;
+    const RecSpec *sp=hir_spec_of(kind);
     if(ts==TY_SRC_NONE) why="type_src 未设置（NONE）：发射点漏标，A09 硬指标 none=0";
     else if(ts>TY_SRC_NA) why="type_src 越界（合法 1..3，4..8 非法）";
     else if(rec_pack_ts(kind,a,b,c,ts)!=r) why="打包不可逆（字段溢出 39 trit 或脏字）";
-    else if(kind>REC_KIND_SYM&&kind<REC_KIND_INS) why="kind 落在保留空洞 5..7";
-    else if(kind==REC_KIND_EMPTY){ if(a||b||c) why="EMPTY 的 A/B/C 必须全 0"; }
-    else if(kind==REC_KIND_LABEL){ if(a<0||a>=CG.NATOM||b||c) why="LABEL 的 A 必须是 atom 且 B/C 为 0"; }
-    else if(kind==REC_KIND_RAW||kind==REC_KIND_RAWSYM){ if(a<0||a>=CG.NRAW) why="RAW 的 A 必须是 raw 下标"; }
-    else if(kind==REC_KIND_SYM){ if(a<0||a>=CG.NATOM) why="SYM 的 A 必须是 atom 下标"; }
-    else {
+    else if(!sp) why="kind 落在保留空洞 5..7（REC_SPEC 里没有这一行）";
+    else if(ts<sp->ts_lo||ts>sp->ts_hi) why="该 kind 不允许这个 type_src（REC_SPEC 的 ts 区间）";
+    else if(!hir_l1_dom(sp->a_dom,a)) why="A 字段越界（REC_SPEC：见该行 a_dom）";
+    else if(!hir_l1_dom(sp->b_dom,b)) why="B 字段越界（REC_SPEC：见该行 b_dom）";
+    else if(!hir_l1_dom(sp->c_dom,c)) why="C 字段越界（REC_SPEC：见该行 c_dom）";
+    else if(sp->kind<0){                            /* 指令区间：索引必须在 ITAB 内且名字非空 */
         int ix=kind-REC_KIND_INS;
         if(ix<0||ix>=nitab) why="指令 kind 索引超出 ITAB";
         else if(!ITAB[ix].n||!ITAB[ix].n[0]) why="指令 kind 指向空 ITAB 条目";
@@ -7932,35 +8002,69 @@ static int hir_l1_check(long long r,int idx,HirDiag *dg){
     hir_l1_fails++;
     if(!hir_l1_quiet&&hir_l1_reports<HIR_L1_MAX_REPORT){
         hir_l1_reports++;
-        fprintf(stderr,"[hir_verify:L1] %s：记录#%d kind=%d a=%d b=%d c=%d ts=%d —— %s\n",
-                (dg&&dg->who)?dg->who:"?",idx,kind,a,b,c,ts,why);
+        fprintf(stderr,"[hir_verify:L1] %s：记录#%d kind=%d a=%d b=%d c=%d ts=%d%s%s —— %s\n",
+                (dg&&dg->who)?dg->who:"?",idx,kind,a,b,c,ts,
+                sp? " spec=":"", sp? sp->nm:"", why);
     }
     if(dg) dg->last=why;
     return 1;
 }
-/* A12 白盒自检（TRV_HIR_SELFTEST=1，只报不写产物）：构造合法 / 非法记录，层 1 的判定必须对上。
- * 这是层 1 的「能红自证」——没有它，层 1 全绿只说明「没跑过违规样本」。 */
+/* A12/A16 白盒自检（TRV_HIR_SELFTEST=1，只报不写产物）：**用例由 REC_SPEC 表生成**。
+ * 逐行遍历表：每行造 1 条合法样本 + 1 条「ts=NONE」违规 + 每个非 DOM_ANY 字段各 1 条越界样本
+ * （指令行额外加 1 条「索引越界」）。这样表加一行，用例自动多几条，不需要人记得补。
+ * 条数由 `tests/trirv_cc_hir_spec_lock.py` 按同一张表独立重算并与这里的 n 对齐——两边不一致即红，
+ * 这是「表改了校验器没改 / 校验器改了表没改」的机检口径（同源不等于同码）。
+ * 另外三条不依赖表的边界样本（tsrc=4 越界 / kind=5 空洞 / kind 溢出 243 打包不可逆）保留。 */
 static int hir_l1_selftest(void){
     int nitab=hir_itab_n();
-    struct { long long r; int want; const char *tag; } t[]={
-        { rec_pack_ts(REC_KIND_INS+0,0,0,0,TY_SRC_NONE), 1, "INS(ADD) ts=NONE 非法（漏标）" },
-        { rec_pack_ts(REC_KIND_INS+0,0,0,0,TY_SRC_NA),   0, "INS(ADD) ts=NA 合法" },
-        { rec_pack_ts(REC_KIND_INS+0,0,0,0,TY_SRC_ADT),  0, "INS(ADD) ts=ADT 合法" },
-        { rec_pack_ts(REC_KIND_EMPTY,0,0,0,TY_SRC_NA),  0, "EMPTY 全 0 合法（NA 标记）" },
-        { rec_pack_ts(REC_KIND_INS+0,0,0,0,0)+REC_T37*4, 1, "type_src=4 非法" },
-        { rec_pack_ts(5,0,0,0,0),                       1, "kind=5 保留空洞 非法" },
-        { rec_pack_ts(REC_KIND_INS+nitab,0,0,0,0),      1, "指令索引越界 非法" },
-        { rec_pack_ts(REC_KIND_EMPTY,1,0,0,TY_SRC_NA),  1, "EMPTY 带非零 A 非法" },
-        { rec_pack_ts(243,0,0,0,0),                     1, "kind 溢出 243（打包不可逆）非法" },
-    };
-    int n=(int)(sizeof(t)/sizeof(t[0])),bad=0;
+    int n=0,bad=0;
     hir_l1_quiet=1;
-    for(int i=0;i<n;i++){
-        int got=hir_l1_check(t[i].r,i,NULL);
-        if(got!=t[i].want){ bad++; fprintf(stderr,"L1_SELFTEST 不符：%s（期望 %d 实得 %d）\n",t[i].tag,t[i].want,got); }
+    /* 域判据要真表项：atom 与 raw 各备一条，DOM_ATOM / DOM_RAW 的合法样本才造得出来 */
+    int atom0=atom_intern("_Spec_a");
+    int raw0=raw_add("  spec_raw");
+    (void)atom0; (void)raw0;
+#define L1_CASE(rec,want,tag) do{ int g=hir_l1_check((rec),n,NULL); n++; \
+        if(g!=(want)){ bad++; fprintf(stderr,"L1_SELFTEST 不符：%s（期望 %d 实得 %d）\n",(tag),(want),g); } }while(0)
+    for(int i=0;i<hir_spec_n();i++){
+        const RecSpec *sp=&REC_SPEC[i];
+        int kind = (sp->kind<0)? (REC_KIND_INS+0) : sp->kind;   /* 指令行取 ITAB 第 0 条 */
+        int av = (sp->a_dom==DOM_RAW)? 0 : 0;                    /* 合法域内值都取 0（atom/raw 各有一条） */
+        int bv = 0, cv = 0;
+        char tag[96];
+        /* ① 合法样本 */
+        L1_CASE(rec_pack_ts(kind,av,bv,cv,TY_SRC_NA), 0, sp->nm[0]? sp->nm : "?");
+        /* ② ts=NONE（A09 硬指标：任何 kind 都不许漏标） */
+        snprintf(tag,sizeof tag,"%s ts=NONE 必须拒",sp->nm);
+        L1_CASE(rec_pack_ts(kind,av,bv,cv,TY_SRC_NONE), 1, tag);
+        /* ③ A 域越界（DOM_ANY 行没有这一项：指令的操作数不约束） */
+        if(sp->a_dom!=DOM_ANY){
+            int bad_a = (sp->a_dom==DOM_ZERO)? 1 : CG.NATOM;    /* ZERO→1；ATOM/RAW→等于上界即越界 */
+            snprintf(tag,sizeof tag,"%s A 越界（%s）必须拒",sp->nm,hir_dom_desc(sp->a_dom));
+            L1_CASE(rec_pack_ts(kind,bad_a,bv,cv,TY_SRC_NA), 1, tag);
+        }
+        if(sp->b_dom!=DOM_ANY){
+            int bad_b = (sp->b_dom==DOM_ZERO)? 1 : CG.NATOM;
+            snprintf(tag,sizeof tag,"%s B 越界（%s）必须拒",sp->nm,hir_dom_desc(sp->b_dom));
+            L1_CASE(rec_pack_ts(kind,av,bad_b,cv,TY_SRC_NA), 1, tag);
+        }
+        if(sp->c_dom!=DOM_ANY){
+            int bad_c = (sp->c_dom==DOM_ZERO)? 1 : CG.NATOM;
+            snprintf(tag,sizeof tag,"%s C 越界（%s）必须拒",sp->nm,hir_dom_desc(sp->c_dom));
+            L1_CASE(rec_pack_ts(kind,av,bv,bad_c,TY_SRC_NA), 1, tag);
+        }
+        /* ④ 指令行：索引越界 */
+        if(sp->kind<0){
+            snprintf(tag,sizeof tag,"%s 索引越界（nitab）必须拒",sp->nm);
+            L1_CASE(rec_pack_ts(REC_KIND_INS+nitab,0,0,0,TY_SRC_NA), 1, tag);
+        }
     }
+    /* ⑤ 三条与表无关的边界（打包/域外的结构问题） */
+    L1_CASE(rec_pack_ts(REC_KIND_INS+0,0,0,0,0)+REC_T37*4, 1, "type_src=4 越界必须拒");
+    L1_CASE(rec_pack_ts(5,0,0,0,TY_SRC_NA),              1, "kind=5 保留空洞必须拒");
+    L1_CASE(rec_pack_ts(243,0,0,0,0),                    1, "kind 溢出 243（打包不可逆）必须拒");
+#undef L1_CASE
     hir_l1_quiet=0;
-    fprintf(stderr,"HIR_L1_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
+    fprintf(stderr,"HIR_L1_SELFTEST %d/%d rows=%d%s\n",n-bad,n,hir_spec_n(),bad?" FAIL":"");
     return bad;
 }
 
