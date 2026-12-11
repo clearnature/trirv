@@ -12,7 +12,7 @@
 |---|---|---|---|---|
 | G-M3-1 | 优化 Pass 自噬校验 | M3 | 未开始（插入点图已画定，Pass 链为空） | —— |
 | G-M3-2 | HIR 校验器层 1 + 层 2 | M3 | **两层 + 阶段分流已落地（A12 + A13 + A15，2026-12-11）**：层 1 五类判据、层 2 三类判据（帧下界 / 标签定义唯一 / 本地标签可解析）+ 尾段整程序校验调用点；**`RecBlock` 五档阶段 + 层 2 按常量分流（1d 达标：`frame=0` 不作违规判据、普通块不跑层 2、S0 块级、S2 给块、S3 校验四类负例各一）**；`TRV_HIR_SELFTEST=1` 自检 9+12+16 项；**A16 已把层 1 改表驱动（`REC_SPEC[]` 6 行 + 用例由表生成 + 条数独立重算）** | `tests/trirv_cc_hir_verify_lock.py` E/F 组；`tests/trirv_cc_hir_spec_lock.py`；架构页 §二 §四 |
-| G-M3-3 | 定长表 | M3 | 进行中（形参三张表 + VOLP + TRVO 导入形参表已改；ALND 排最后） | [`INVARIANTS.md`](INVARIANTS.md) G-1 表；账本条目 70、75 |
+| G-M3-3 | 定长表 | M3 | **已收口**（形参三张表 + VOLP + TRVO 导入形参表 + ALND 四张逐表机检齐；ALND 2026-12-11 由 `if(NALND<256)` 静默丢条改堆上翻容 + 峰值探针） | [`INVARIANTS.md`](INVARIANTS.md) G-1 表；`tests/trirv_cc_alnd.py`；ADR-55 |
 | G-M3-4 | 叶子字段视图 | M3 | 已落地（`6df1b58`；批 2 `6d34fee` 重过一遍）；位置决策已合成一处（锁 L12） | ADR-52 §七（含验收后的更正）、§八 |
 | G-M4-1 | 浮点折叠一致 | M4 | 未开始 | —— |
 | G-M4-2 | 调用签名匹配 | M4 | 未开始 | —— |
@@ -114,10 +114,11 @@ M3 完成前必须补齐的四样（用户 2026-12-10 裁决）：HIR 校验器�
   2. 每张表在 [`arch/m3-fixed-table-lifecycle.md`](arch/m3-fixed-table-lifecycle.md) 有生命周期一行，在
      [`INVARIANTS.md`](INVARIANTS.md) G-1 表有超限行为与机检。
   3. 每张表有一个超限例的机检（贴界与越界的代表形态在 `tests/matrix/boundary.c`）。
-  4. `ALND[256]` 改造落地（DEF-ALND-01）；`.trvo` 导入形参表与导出对称（DEF-TRVO-PARAM-01）。
-- **负责批次**：形参三张表 + VOLP——`6e9a685`（已完成）；TRVO 导入形参表（DEF-TRVO-PARAM-01）——排在六项缺陷批 2 之后、
-  M3-3c 之前（修复复杂则后移，账本记缺口）；ALND（DEF-ALND-01）——排在最后。
-- **状态**：进行中。不变量 G-1、H-2。
+  4. `ALND[256]` 改造落地（DEF-ALND-01，2026-12-11：堆上翻容 + `ALND_PEAK`，`tests/trirv_cc_alnd.py`）；
+     `.trvo` 导入形参表与导出对称（DEF-TRVO-PARAM-01，已修）。
+- **负责批次**：形参三张表 + VOLP——`6e9a685`（已完成）；TRVO 导入形参表（DEF-TRVO-PARAM-01）——已修；
+  ALND（DEF-ALND-01）——2026-12-11 完成（ADR-55）。
+- **状态**：**已收口**（四张表逐表机检齐）。不变量 G-1、H-2。
 
 ### G-M3-4 叶子字段视图
 

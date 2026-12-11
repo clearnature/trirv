@@ -41,7 +41,7 @@
 
 | 编号 | 一句话 | 违反检测方式 | 状态 |
 |---|---|---|---|
-| G-1 | 定长表不得静默丢条 | 逐表机检见 G-1 的表 | 部分：ALND、`.trvo` 导入形参表无机检 |
+| G-1 | 定长表不得静默丢条 | 逐表机检见 G-1 的表 | 已收口（形参三张 / VOLP / ALND / `.trvo` 导入形参表逐表机检齐；ALND 为 `tests/trirv_cc_alnd.py`） |
 | I-1 | 清零契约 | `trirv_cc_zero_contract.py` 19 项 | 已有 |
 | I-2 | 统一坐标：槽与叶子 | `trirv_cc_init_designator.py` 529 + `trirv_cc_init_matrix.py` 632 | 已有；位置决策只有一份代码（I-10） |
 | I-3 | 表示契约（五种表项） | 同上；矩阵形态 C / D / E | 已有 |
@@ -85,7 +85,7 @@
 |---|---|---|
 | 形参三张表（`ptypes` / `params` / `padts`，原各按 32 分配） | 动态扩容（`6e9a685`） | `tests/trirv_cc_param_count.py` |
 | volatile 形参表 `VOLP`（原定长 128） | 动态扩容（`6e9a685`） | 同上（`volatile_130_volp_peak`） |
-| `_Alignas` 局部 static 表 `ALND[256]` | **未修（DEF-ALND-01）**：`alnd_add` 仍是满了就不写 | 无机检；排最后（裁决五：批 3–4 之后） |
+| `_Alignas` 局部 static 表 `ALND`（原 256 定长） | **已修（DEF-ALND-01，2026-12-11）**：与 VOLP 同法——堆上按需翻容 + `CAPALND` + `ALND_PEAK`；超限翻倍、不静默丢条；`TRV_TABLE_DEBUG` 增 `ALND peak` | `tests/trirv_cc_alnd.py`（8/256/257/300/513 个 `_Alignas(18)` static 的 VM 实跑地址对齐 + 峰值探针；变异红自证 3 例） |
 | `.trvo` 导入的形参表 | **已修（DEF-TRVO-PARAM-01，2026-12-10）**：去掉 `pi>=32` 遗留上限；记录按到达顺序先收、ENDFUNC 核对下标恰为 0..n−1（缺号/重号/越界硬报错、不留产物），按实际个数建表；PARAM 分支坏记录从 `continue` 静默丢改为硬报错，与 GLOB 分支纪律对齐 | `tests/trirv_cc_trvo_param.py` A 组（32/33/40/100 形参 + 两类坏记录；旧编译器 5 红） |
 | 函数式宏形参名表 16 | 硬报错（能力上限，合规） | `tests/trirv_cc_param_count.py`（`macro_params_16_ok` / `macro_params_17_hard_error`，2026-12-10 补） |
 | 初始化引擎的五处上限 | 见 I-7 | `tests/trirv_cc_init_matrix.py` |
@@ -409,7 +409,7 @@ RAW 原文 id < NRAW。typed 发射点核不过的一律回退文本路，不允
 
 **证据**：形参三张表（6824–6831 翻倍在写之前）；VOLP（4269）；VMT（动态扩容）。
 
-**违反检测**：同 G-1 的逐表机检。ALND 与 `.trvo` 导入形参表无机检；其余各表在 `tests/matrix/boundary.c` 另有贴界形状
+**违反检测**：同 G-1 的逐表机检（ALND 2026-12-11 补齐：`tests/trirv_cc_alnd.py`）；其余各表在 `tests/matrix/boundary.c` 另有贴界形状
 （形参 32 / 33、宏形参 16）与越界例（宏形参 17）。
 
 **变更条件**：同 G-1。

@@ -303,8 +303,10 @@
     （栈）都没有边界检查（`cc/trirv_cc.c:6617–6619`，写入点 `:6633` 等）。33–64 个形参 → `internal: spilled local 'p32'
     has no semantic type`；40 个 → 诊断里出现乱码 token；100 个以上 → 编译器 SIGSEGV / SIGABRT，无诊断。ASan 实证
     `stack-buffer-overflow`（WRITE size 8，`:6633`）。堆表容量是原始 C 移植就有的，`padts` 是 M2-3b C1-2（`bc2e416`）加的。
-  - **DEF-ALND-01**：一个函数里第 257 个起的 `_Alignas` 局部 static 静默退回默认对齐（`alnd_add` 是
-    `if(SYM.NALND<256){…}`）。`_Alignas(18)` 的超限对象只有一半碰巧对齐、`_Alignas(27)` 只有三分之一。静默错编。
+  - **DEF-ALND-01（2026-12-11 已修，ADR-55）**：旧实现一个函数里第 257 个起的 `_Alignas` 局部 static
+    静默退回默认对齐（`alnd_add` 是 `if(SYM.NALND<256){…}`）；实测 300 个时第 296 个地址已非 18 的倍数。
+    已改堆上按需翻容（CAPALND + ALND_PEAK + `TRV_TABLE_DEBUG` 的 `ALND peak`），机检
+    `tests/trirv_cc_alnd.py`（257/300/513 个 VM 实跑对齐 + 峰值 + 3 例变异红自证）。
   - `VOLP[128]` 现在够不着（形参到 33 个就先崩）；DEF-PARAM-01 修掉之后须同批处理。
   - 没有台阶的：文件作用域全局、自动局部、字符串出现处、函数个数、`static int` 局部各放到 1000 个，求和全对。
   - 尚未量行为的：`INIT_FR_MAX=40`、TRVO 导入的 `char line[512]`、`GOTOL/GOTOG[64][64]`、`PCond st[64]`、

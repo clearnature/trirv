@@ -17,8 +17,8 @@ H-2（定长表引用 ≤ 容量）。硬门禁：[`G-M3-3`](../hard-gates.md)�
  │    形参表读完：padts → memcpy 进 ptypes_adt → free                       L6953–6956
  │
  ├─ 函数体 parse_block                   L7013
- │    每个带 _Alignas 的局部 static：ALND += (声明, 下标, 对齐)             L4585 → alnd_add 4288
- │                                                                        （ALND 是 256 格的静态数组）
+│    每个带 _Alignas 的局部 static：ALND += (声明, 下标, 对齐)             alnd_add（原 4288）
+│                                                                        （ALND 已改堆上按需翻容：CAPALND + ALND_PEAK）
  │
  ├─ hoist_static_walk：局部 static 提升为全局，读 ALND 写进 Global.align   L7016 → alnd_of 4291 @ L7114
  │    紧接着 NALND = 0（键是局部声明 Node*，随后可能被复用，必须清尾）       L7018
@@ -36,7 +36,7 @@ H-2（定长表引用 ≤ 容量）。硬门禁：[`G-M3-3`](../hard-gates.md)�
 | 形参类型串表 `ptypes` | 同上（6810） | 同上 | 同上 | 同上 | 同上 | 动态扩容 | 同上 |
 | 形参语义类型表 `padts` | 同上，函数内局部（6812） | 6836 / 6875 / 6918 / 6947 | 同上 | 6953 `memcpy` 进 `ptypes_adt` | 6956 `free` | 动态扩容 | 同上 |
 | volatile 形参表 `VOLP` | 堆，`vol_param_add` 首次按需 | 6869 / 6920 / 6944 | 翻容（4269） | 生成期 10726 | 函数下降完 `volp_drop_fn`（4279 @ 11713） | 动态扩容 | `trirv_cc_param_count.py`（130 个 volatile 形参的峰值） |
-| `_Alignas` 局部 static 表 `ALND[256]` | 静态数组（2005） | `alnd_add`（4288）@ 4585 | **满了就不写**（`if(SYM.NALND<256)`） | `alnd_of`（4291）@ 7114 | `NALND=0`（7018） | **未修（DEF-ALND-01）** | 无 |
+| `_Alignas` 局部 static 表 `ALND`（原静态数组 256） | 堆上按需翻容（首次 256，翻倍） | `alnd_add` | 超限翻倍 + `ALND_PEAK` 高水位；内存不足诚实报错（不静默丢） | `alnd_of` | `NALND=0`（每个函数 hoist 后；键是局部声明 `Node*`） | **已修（DEF-ALND-01，2026-12-11；ADR-55）** | `tests/trirv_cc_alnd.py`（8/256/257/300/513 个的 VM 实跑对齐 + 峰值；3 例变异红自证） |
 | `.trvo` 导入的形参表 | 导入时按需 `realloc(np2+1)`（11539–11541） | 11542 | **`pi >= 32` 硬报错 `exit(1)`**（11536–11537） | —— | —— | **硬报错，但与导出不对称（DEF-TRVO-PARAM-01）** | 无（探针见下） |
 | 函数式宏形参名表 16 | 定长 | 预处理 | 硬报错 `too many macro parameters` | —— | —— | 合规（能力上限） | `trirv_cc_param_count.py`（`macro_params_16_ok` / `17_hard_error`） |
 | 初始化引擎的五处上限 | —— | —— | 全部硬报错 | —— | —— | 合规 | `trirv_cc_init_matrix.py`（边界 16 + 能力上限 3） |
@@ -44,12 +44,15 @@ H-2（定长表引用 ≤ 容量）。硬门禁：[`G-M3-3`](../hard-gates.md)�
 
 这张表只列查过的；没做全量普查。新表入表时按 G-1 检查并登记一行。
 
-## 两条未结项
+## 一条未结项
 
-### DEF-ALND-01（已登记，未修）
+### DEF-ALND-01（2026-12-11 已修，ADR-55）
 
-`_Alignas` 局部 static 超过 256 个时，第 257 个起静默丢对齐——编译器不报错，产物里对齐是默认值。修法二选一：
-改堆上按需翻容（同 VOLP），或硬报错。排期在六项批之后。
+`_Alignas` 局部 static 超过 256 个时，第 257 个起静默丢对齐（实测 300 个时第 296 个的地址已不是 18 的倍数）。
+用户裁决二选一取**扩容**——与 VOLP 同法：堆上按需翻容（首次 256、翻倍），加 `CAPALND` 与 `ALND_PEAK`；
+内存不足诚实报错。不改 `alnd_of` 的读法，不改每个函数 hoist 后 `SYM.NALND=0` 的清尾纪律。
+机检：`tests/trirv_cc_alnd.py`（257/300/513 个 `_Alignas(18)` static 逐地址 VM 实跑 + 峰值探针 +
+三例变异红自证）。架构决策见 [`ADR-55-ALND-DYNAMIC.md`](../ADR-55-ALND-DYNAMIC.md)。
 
 ### DEF-TRVO-PARAM-01（2026-12-10 画这张图时量出，未修）
 

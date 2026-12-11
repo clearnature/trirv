@@ -110,10 +110,10 @@
 
 | 栏 | 内容 |
 |---|---|
-| 所有者 | `CG` / `SYM` 持有；容量与扩容器在 G-1 表逐表登记（形参三张翻倍在写之前，7086–7100；VOLP 与 VMT 动态扩容）。`ALND[256]`（2161 定义 / 4447 写入） |
-| 借用者 | 发射点读形参表；`ALND[256]`（**未修**，DEF-ALND-01）；`.trvo` 导入形参表（DEF-TRVO-PARAM-01 已修） |
+| 所有者 | `CG` / `SYM` 持有；容量与扩容器在 G-1 表逐表登记（形参三张翻倍在写之前；VOLP / VMT / ALND 动态扩容）。`ALND`（原 256 定长，2026-12-11 改堆上翻容：CAPALND + ALND_PEAK；ADR-55） |
+| 借用者 | 发射点读形参表；`alnd_of` 在 hoist 时读 ALND（DEF-ALND-01 已修，满不再丢条）；`.trvo` 导入形参表（DEF-TRVO-PARAM-01 已修） |
 | 生命周期 | **文件级**：编译一个 TU 的全程 |
-| 违反检测 | G-1 逐表机检 + `tests/matrix/boundary.c` 贴界 / 越界形态；ALND 与 TRVO 导入表**无机检**（G-1 已标） |
+| 违反检测 | G-1 逐表机检 + `tests/matrix/boundary.c` 贴界 / 越界形态；ALND 由 `tests/trirv_cc_alnd.py` 机检（8/256/257/300/513 个的 VM 实跑对齐 + `ALND peak`）；TRVO 导入表由 `trirv_cc_trvo_param.py` A 组 |
 | 备注 | 「满了就不写」是硬规则 2 的禁止形态；新增定长表同时改 G-1 与本行 |
 
 ### 10. 叶子视图（`agg_leaf` 的 `(offset, Type*)`）
