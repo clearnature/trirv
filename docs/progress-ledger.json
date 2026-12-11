@@ -2186,6 +2186,41 @@
     "tests",
     "docs"
    ]
+  },
+  {
+   "batch": "M3.5 终验（2026-12-11，五闸门全部实测通过，不改编译器源码）——承接 21 项任务收官；HEAD = 5ba1a2a，源码指纹 33fbd6a16ead6325、14,457 行。按蓝图 §4.2 计划单独跑全量与覆盖率（里程碑终验，不违反「本地改码一律 fast、只有代码面 push 才跑全量」的常规纪律）。第五项 HIR 校验器从预检时「待裁决」按「另立」销项：A14/A12/A13/A15/A16/层3 已三层落地且有 --red 红自证",
+   "commit": "本笔",
+   "src_sha256_16": "33fbd6a16ead6325",
+   "lines": 14457,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 19957689,
+   "heap_note": "39.7%（全量内自举堆峰值套件实测 19957689 / 50266112；闸门 ≤55.0%、红线 60.0%；比预检 36.7% 略升，来自 HIR 三层校验/ISA 移植/批 3–5 新增表）。本笔不改源码，沿用实测值",
+   "lock": "PASS 205 PASS / 0 FAIL（trirv_selfhost_std_lock.py 复跑，含 L1' 地板机检、L7 退役宏 0 回潮、L11 M5 预留零调用、L12 位置决策唯一）；棘轮 15/0/8/0/15 = ADR-51 设计边界地板",
+   "full_gate": "冷缓存全量（干净 env：env -u PYTHONPATH + CLEAN_PATH 去 sandbox shim，TRV_GATE_FULL=1 TRV_GATE_JOBS=4 sh tools/ci_local.sh）：207 套 207/0，425.7 s，0 FAIL/XFAIL/XPASS/TIMEOUT/MISS；日志 tmp/routeb/m35/logs/full_final.log。SAFE_DELETE_BULK_CONFIRM_REQUIRE 与 _BrokerProtocolError 均 0 次",
+   "l3": "PASS：L3 自编译 + stage2 固定点 283.88 s，stage2 与 stage1 逐字节一致 + 样例/电池一致（全量内）；插桩全量内同一项 315.06 s 亦 PASS",
+   "coverage_gate": "2026-12-11 重测（tools/coverage_gate.py --jobs 4 --out tmp/coverage_m35，干净 env）：插桩全量 207/0 721.2 s、6839 profile；门禁口径合计 87.0% / 70.0%、611/676 函数（trirv_cc.c 91.0%/72.5% 550/571、trirv_type.c 55.2%/44.1%、trirv_arena.c 53.7%/49.4%）；较 12-10 的 84.7%/68.5% 上升，未执行函数 21/35/9（名单 tmp/coverage_m35/never_executed_gate.json）。门禁+自举输入口径计数逐项相同",
+   "c_testsuite": "常驻门禁 trirv_c99_corpus.py：196 PASS / 24 expected_fail / 0 unexpected（207 套全量内通过）",
+   "gates": {
+    "1_类型系统": "通过（棘轮地板 + 锁 205/0）",
+    "2_中后端解耦": "通过（eval_r 42 行、记录缓冲、asm_line 0 次）",
+    "3_堆峰值": "通过（39.7% ≤55%）",
+    "4_覆盖率与外部基准": "通过（87.0%/70.0%、c-testsuite 196、全量 207/0、L3 固定点）",
+    "5_HIR校验器": "通过（ADR-46 ② 按「另立」销项；三层落地 + 红自证）"
+   },
+   "census": [
+    "docs",
+    "tools",
+    "tests",
+    "tmp/routeb/m35/logs",
+    "tmp/coverage_m35"
+   ],
+   "next": "五闸门终验通过，解除 TF45 双轨解封前置；解封本身为独立节点（解除 TRV-TEMP-FLOAT-GUARD、打通 TF45 类型/隐式转换/硬件 F 指令发射、多列对拍），需另行开工与裁决"
   }
  ]
 }
