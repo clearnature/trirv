@@ -2265,6 +2265,29 @@
     "docs"
    ],
    "next": "解封批次 1 收口：P1 成文（#30 ✓）、P2 验真销项（#31 ✓）、P3 网格落地（本条 ✓）、P4 浮点三列后移批次 2（#33 blockedBy #38）。下一步进批次 2：按 D2 移植 tri-tcc F 编码路径建 trirv_cc 后端（#34–38），仍是实质改码大批、每笔自带账本指纹；批次 2 完成后回头解 P4，再批次 3 解 17 处拦截（按 D4 五组）、批次 4 终验。"
+  },
+  {
+   "batch": "解封批次2-B1 裁决A落地：类型归语义层机检锁（2026-12-11，用户裁决选A不选B/C）——原措辞「记录字里给 TF45 类型表示」经源码验真为字段语义错位（type_src 是来源归属非类型种类）而收敛：不改 cc/trirv_cc.c，只把既有能力钉成机检断言。新增 tests/trirv_cc_float_type_sep.py 并登记 run_all_tests",
+   "commit": "本笔",
+   "src_sha256_16": "33fbd6a16ead6325",
+   "lines": 14457,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 19957689,
+   "heap_note": "39.7%（自举堆峰值套件实测 19957689 / 50266112；闸门 ≤55.0%、红线 60.0%）。本笔新增 tests + docs 不改 cc 源码，沿用第94条实测值；fast 堆探针复测一致（324s）",
+   "decision": "用户裁决选A：①不选B（改记录字/碰 type_src/动 ADR-51）——type_src(0..3=NONE/ADT/TEMP/NA)是来源归属不是类型种类，扩位会撞 std_lock A09/REC_SPEC 与「不碰五棘轮」约束，无中生有；②不选C（整项取消）——不把「类型归 Type ADT/F 靠 opcode/tri-tcc 冻结」写成守卫，后续批次易再有人往记录字加位；③选A——语义层已有 TY_FLOAT/TY_DOUBLE/TY_LDOUBLE 与整数互斥（trirv_type.h:31、trirv_type.c:83/72），F 指令靠 opcode 19/20/21+funct（ITAB:319-335），用机检锁钉死、真实缺口干净交 B2。ADR-56 新增「B1 裁决A」段固化口径。",
+   "new_suite": "tests/trirv_cc_float_type_sep.py：16 项纯源码文本锁（不编译产物、不需 C23 工具链）。契约1 语义层区分 4 项：TypeKind 三种浮点种类在、is_float_kind 精确认三种、与 is_int_kind 互斥；契约2 记录字无浮点位 6 项：type_src 四值 0..3、无 TY_SRC_FLOAT、TS_OK_LO/HI=ADT/NA、rec_pack_ts 五参、REC_SPEC 六行区间、4..8 非法报文；契约3 F 靠 opcode 2 项：13 条 F 指令 opcode 精确(19/20/21)、打包不引用浮点名；契约4 冻结 4 项：ADR-17/ADR-50 冻结句、ADR-56 D2 移植+冻结白名单、宿主列 -std=c23 禁回退 c11。",
+   "gate": "绿态 16/0；红自证 --red 六变异全部真生效且命中预期断言（22/0）：删 is_float_kind 的 TY_DOUBLE、加第5值 TY_SRC_FLOAT、FADD opcode 19→18、TS_OK_HI 改 NONE、删 ADR-56 冻结白名单句、宿主列回退 c11。fast 四探针全绿（324s）：类型 16+8、VMT 36、差分恒等 43 相同 0 不同、堆 39.7%；源码指纹 33fbd6a16ead6325 未变。新套件在 fast 固定四类之外，由 push 全量覆盖。",
+   "census": [
+    "tests",
+    "docs"
+   ],
+   "next": "批次2-B1 收口（#34 ✓，裁决A机检锁，不改源码）。下一步 B2（#35）：trirv_cc 隐式算术转换（int↔float 提升规则），替换 5079/5083 的语义拦截——这是第一笔真正改 cc/trirv_cc.c 的实质工作，自带账本条目且 src_sha256_16 == 提交后指纹、走红自证、过门禁。B2 完成后 B3/B4/B5（算术/比较/访存发射），再回头解 P4 浮点三列（#33），然后批次3解17处拦截、批次4终验。"
   }
  ]
 }
