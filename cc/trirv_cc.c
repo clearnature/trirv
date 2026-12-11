@@ -2401,6 +2401,9 @@ static void tri_wide_dec(tri_wide v,char*out,size_t cap){
 /* DEF-DECL-MIX-01（2026-12-11）的降级计数：同一声明里混写函数声明符时，块作用域的原型
  * 不登记（与既有单条块内原型同口径）——记数而不是报错。TRV_VERIFY_REPORT 里可见。 */
 static int declmix_partial;
+/* DEF-GLOB-CL-01（2026-12-11）：文件作用域复合字面量落地计数。按值形态剥进静态展开路，
+ * 取址形态建匿名静态对象；两者都在这里计数，TRV_VERIFY_REPORT 的 gcl 字段可见。 */
+static int gcl_lowered, gcl_anon_seq;
 static Node *parse_expr(void);
 static Node* parse_comma_expr(void);
 static Node* parse_assign(void);
@@ -6638,6 +6641,17 @@ static void init_encode(Type*adt,Node*init,unsigned char*d,int size,
         SYM.ICONSUME_DEPTH--;
         return;
     }
+    if(init->k==N_COMPOUND){
+        /* DEF-GLOB-CL-01：复合字面量按值作文件作用域初值（`struct S g=(struct S){1,2};`、
+         * `char g=(char){300};`）。C11 6.5.2.5 的匿名对象与目标对象同型，初值就是它自己的
+         * 初始化列表——剥掉节点后交给下面同一条静态展开路，不再另造存储。
+         * 取址形态 `&(T){...}` 已在 gcl_lower_globals 里换成匿名全局名，不会走到这里。
+         * 标准口径：项目目标语言是 STD-TRV-LANG-02 的 C23 目标集，此处按 C23 6.5.2.5
+         * （该条自 C99 6.5.2.5 起未变）判；宿主参考列也必须用 -std=c23，不用 c11。 */
+        Type *ct=expr_type_adt(init);
+        init_encode(ct?ct:adt,init->e,d,size,strinit);
+        return;
+    }
     if(init->k==N_STR){
         if(init_str_check(adt,init)) return;   /* DEF-DIAG-STRLEAF-01：与运行期同一道检查 */
         if(is_char_array_t(adt)){   /* M3-3b B2：语义判定。DEF-INIT-STR-02：判据由只认 plain char 扩到 char 系（见 is_char_array_t） */
@@ -7702,6 +7716,49 @@ static void assign_glob_addrs(void);     /* 全局地址分配（会改写 STRBA
 static void gen_glob_data(void);         /* 全局数据生成（依赖字符串地址），实现见下方 */
 static void reloc_resolve(int after_asm); /* 地址初值回填（重定位）；汇编之后再跑一遍回填函数地址 */
 
+/* ===================== 全局变量（续）：文件作用域复合字面量下降 ===================== */
+/* DEF-GLOB-CL-01（2026-12-11，用户裁决「真落地」）：
+ * C23 6.5.2.5p5（自 C99 6.5.2.5p5 起未变）——文件作用域的复合字面量具有**静态存储期**。因此
+ *   `struct S *p = &(struct S){1,2};` 不能像块作用域那样用帧内 sret 缓冲（那里没有帧），
+ *   必须在全局区建一个匿名对象，再让 p 的地址初值记一条指向它的重定位。
+ * 下降发生在地址分配之前、TRVO 导入与 static 提升之后：匿名对象因此和真全局一起布局，
+ * `reloc_resolve(0)` 会照常回填它的实际地址，跨单元导出也走既有 GLOB/RELOC 通路。
+ * 按值形态 `struct S g=(struct S){1,2};` 不需要匿名对象，由 init_encode 直接剥开。 */
+static Node *gcl_lower_walk(Node *n){
+    if(!n) return n;
+    /* 取址形态优先：&(T){...} 整棵换成一个指向匿名全局的 N_VAR；
+       不再下钻此处的 CL——它的初始化列表已经归匿名对象，随后按全局逐条走。 */
+    if((n->k==N_ADDR || (n->k==N_UN && n->s && !strcmp(n->s,"&")))
+       && n->e && n->e->k==N_COMPOUND){
+        Type *ct=expr_type_adt(n->e);
+        int sz=ct?(int)type_size(ct):0;
+        if(ct && sz>0){
+            char nm[64];
+            for(;;){ snprintf(nm,sizeof(nm),"__gcl_%d",gcl_anon_seq++);
+                     if(!global_find(nm)) break; }
+            char *ts=ty_print(ct);                    /* 走打印驻点：bridge 棘轮保持 0 */
+            (void)global_add(nm,ts?ts:"int",sz,n->e->e,ct);  /* global_add 自己 strdup 名字与类型串 */
+            free(ts);
+            Node *v=nnew(N_VAR); v->s=strdup(nm);
+            gcl_lowered++;
+            return v;
+        }
+    }
+    if(n->k==N_COMPOUND) gcl_lowered++;              /* 按值形态：只计数，展开在 init_encode */
+    n->l=gcl_lower_walk(n->l); n->r=gcl_lower_walk(n->r); n->e=gcl_lower_walk(n->e);
+    n->cond=gcl_lower_walk(n->cond); n->then=gcl_lower_walk(n->then); n->els=gcl_lower_walk(n->els);
+    n->init=gcl_lower_walk(n->init); n->step=gcl_lower_walk(n->step); n->expr=gcl_lower_walk(n->expr);
+    n->stmt=gcl_lower_walk(n->stmt);
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++) n->lx->items[i]=gcl_lower_walk(n->lx->items[i]);
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++) n->cx->args[i]=gcl_lower_walk(n->cx->args[i]);
+    if(n->dx && n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) n->dx->dinit[i]=gcl_lower_walk(n->dx->dinit[i]);
+    return n;
+}
+static void gcl_lower_globals(void){
+    /* 循环上界用动态 NGLOB：匿名对象自己的初值里还可能嵌 &(T){...}，下一轮会继续下降。 */
+    for(int i=0;i<SYM.NGLOB;i++) SYM.GLOBS[i].init=gcl_lower_walk(SYM.GLOBS[i].init);
+}
+
 /* ===================== 全局变量（续）：地址分配与数据生成 ===================== */
 static void assign_glob_addrs(void){
     int pos=GBASE;
@@ -8744,12 +8801,12 @@ static void hir_verify_report(void){
     if(!getenv("TRV_VERIFY_REPORT")) return;
     int nm=0; while(MUTATOR_REGISTRY[nm].fn) nm++;   /* 登记表与钩子调用同源统计 */
     fprintf(stderr,"HIRV calls=%d pass=%d unimpl=%d partial=%d reject=%d stage_bad=%d mutators=%d"
-            " l1recs=%d l2noframe=%d l3on=%d l3ss=%d l3sl=%d l3wide=%d l3skip=%d/%d/%d declmix=%d\n",
+            " l1recs=%d l2noframe=%d l3on=%d l3ss=%d l3sl=%d l3wide=%d l3skip=%d/%d/%d declmix=%d gcl=%d\n",
             HIRV.pass+HIRV.unimpl+HIRV.partial+HIRV.reject+HIRV.stage_bad,
             HIRV.pass,HIRV.unimpl,HIRV.partial,HIRV.reject,HIRV.stage_bad,nm,
             hir_l1_checked,hir_l2_noframe,hir_l3_on<0?0:hir_l3_on,
             hir_l3_ss,hir_l3_sl,hir_l3_wide,hir_l3_skip_tmp,hir_l3_skip_dyn,hir_l3_skip_w,
-            declmix_partial);
+            declmix_partial,gcl_lowered);
 }
 
 /* A15 白盒自检：阶段判定的**四类负例**（H-9「违反检测」列要求的三种 + S3 一种）。
@@ -14101,6 +14158,9 @@ int main(int argc,char**argv){
     }
     free(SYM.HGLOB); SYM.HGLOB=NULL; SYM.NHGLOB=0; SYM.CAPHGLOB=0;
 
+    /* DEF-GLOB-CL-01：文件作用域复合字面量下降为匿名全局 + 按值剥开。必须在地址分配前，
+       且必须在 TRVO 导入 / static 提升之后，匿名对象才和它们一起进统一布局。 */
+    gcl_lower_globals();
     /* 全局变量：地址分配 -> 字符串段接在其后 -> 数据生成（依赖字符串地址） */
     assign_glob_addrs();
     CG.STRSEG_START = CG.GLOB_END;              /* 字符串段写出起点=全局区末尾（导入串在最前） */

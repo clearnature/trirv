@@ -2118,6 +2118,29 @@
     "tests",
     "docs"
    ]
+  },
+  {
+   "batch": "批 4（2026-12-11）：DEF-GLOB-CL-01 文件作用域复合字面量**真落地**（用户裁决，不按 PARTIAL——明拒发生在全局初值编码，去掉报错却写零就是静默错值，比明拒更糟；`tests/trirv_cc_gcl.py` 48 项 / `--red` 56）——① C23 6.5.2.5p5（自 C99 起未变）：文件作用域 CL 有静态存储期，块作用域 `eval_compound` 的帧内 sret 缓冲没有帧可用、不可复用 ② 按值形态 `T g=(T){...}` 在 `init_encode` 剥 `N_COMPOUND`，取 `expr_type_adt(init)` 作展开类型，交同一条静态展开路，不另造存储 ③ 取址形态 `&(T){...}` 在 `gcl_lower_walk` 把整棵 N_ADDR 换成 N_VAR(\"__gcl_N\")，`global_add` 建匿名静态对象，走既有 GLOB/RELOC 通路回填实际地址；下降上界用动态 NGLOB，嵌套形态下一轮继续下降 ④ 主流程插点 `gcl_lower_globals()` 在 TRVO 导入 / static 提升之后、`assign_glob_addrs()` 之前——顺序反了匿名对象就进不了统一布局、跨 .trvo 导出走不通 ⑤ 非常量成员（`f()`/变量）继续交 `s_static` 诚实明拒，绝不折叠成零 ⑥ 类型串走 `ty_print` 驻点，bridge 棘轮恒 0 ⑦ 文档先行一笔（架构页下降路径图、INVARIANTS I-15、hard-gates G-PARSE-2、ADR-51/52 状态与批 4 记录）",
+   "commit": "本笔",
+   "src_sha256_16": "a90fa9b49a154098",
+   "lines": 14446,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 19981818,
+   "heap_note": "39.8%（本笔实测，trirv_selfhost_heap.py 16/0；比上批 19,891,656 增 90,162，来自匿名全局表和下降遍历）",
+   "new_suite": "tests/trirv_cc_gcl.py 48 项（--red 56）：七个形态矩阵（标量/结构体/取址/嵌套/设计器）+ c-testsuite 00149/00150 真用例 Python VM 实跑 main 返回值 + 反面形态（非常量成员必须继续明拒）+ 跨单元 .trvo 导出导入重定位 + HIRV 报告 gcl 字段 + 静态判据（下降插点顺序、ty_print 驻点、动态 NGLOB、N_COMPOUND 剥开）+ 变异红自证每例先验「变异真生效」",
+   "audit": "用户当场纠偏标准口径：我曾用 `gcc -std=c11 -pedantic-errors` 当「合法 C 的裁判」——这是错的，项目目标语言是 STD-TRV-LANG-02 的 C23 目标集（含 _Static_assert/_Generic/nullptr/0b/constexpr/属性），c11 会把 C23 新增写法全拒掉；编译器自身实现语言是 C23 精选工程子集（STD-TRV-SELFHOST-03 v2），标准锁第 1 列就是 -std=c23 -pedantic-errors -Werror。实测 c99/c11/c23 三列对本次七个形态判定一致（数组 CL 作数组初值三档均拒），故结论未受影响，但口径已写进架构页 / 不变量 / 门禁 / ADR-52，宿主参考列以后一律 c23。另：代码注释里两处 C11 6.5.2.5 引用同步改 C23（附「自 C99 起未变」）",
+   "decision": "真落地而非 PARTIAL：这条明拒在全局初值编码，不是校验器报告——只计数不实现等于静默写零，用户裁决明确否定。合法性裁判用 c23 不用 c11。任务要求「先图后码、文档与修复分开提交」，文档一笔已落，本笔只含 cc + tests + 账本。",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ]
   }
  ]
 }
