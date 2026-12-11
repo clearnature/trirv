@@ -58,7 +58,7 @@
 
 | 任务 | 当前代码态（实测） | 判定 |
 |---|---|---|
-| P3 全域网格矩阵（T5） | 全库无任何「网格矩阵」测试实现，只有 ROADMAP/ADR 文档提法；现有 `trirv_float_arith_fuzz.py` 是 3000 对随机正规数（`rand_raw`: `e∈[1,max_exp)`、`m∈[P_NORM,P_MANT)`），非网格矩阵 | **真缺口**：缺极小/极大指数差、边界舍入、连续累乘、符号翻转的矩阵覆盖。范围按「正规数域 + 边界」重定，不含 F2 次正规防御支 |
+| P3 全域网格矩阵（T5） | 初验时全库无「网格矩阵」测试实现，只有 ROADMAP/ADR 文档提法；现有 `trirv_float_arith_fuzz.py` 是 3000 对随机正规数（`rand_raw`: `e∈[1,max_exp)`、`m∈[P_NORM,P_MANT)`），非网格矩阵 | **真缺口，已落地**：新增 `tests/trirv_float_grid.py`（39 例五类网格：极小/极大指数差 9+9、边界舍入 6、连续累乘 6、符号翻转 9；add/sub/mul/div/sqrt/cmp 逐 trit 对拍；`--red` 变异真生效自检，精确命中 1 例）。范围按「正规数域 + 边界」定，不含 F2 次正规防御支 |
 | P4 浮点三列差分（T6） | 浮点套件只有双 VM 差分（`trirv_float_isa_e2e` 39 项）、精确 fuzz 3000 对、host 精确编码；C23 三列差分（`trirv_c23_features_diff` 63 例、`trirv_stdckdint_diff` 三列各 18020 例、`trirv_three_way`）均不涉及浮点 | **真缺口但当前不可做**：`clang vs trirv_cc vs tri-tcc` 浮点三列需 cc 侧先有 F 后端（批次 2 D2），依赖解封；排序挪到批次 2 之后 |
 
 **「预言机禁用 double」歧义澄清**：ROADMAP T5「预言机输出为精确有理数/整数，禁止用 double 作期望值来源」与 `trirv_float.py:decompose` 的 `mant = M / P_NORM`（host double）不矛盾——前者说的是**期望值输出**（`f_add/f_mul/f_div/f_sqrt/f_cmp` 均返回 raw 整数），后者是**内部计算载体**（分离表示设计，文件注释明写「唯一进 FPU 的量」）。不得据后者把 P3 做成「清 oracle 的 double」。

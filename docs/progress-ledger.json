@@ -2234,12 +2234,37 @@
     "ty_strcmp": 0,
     "ty_strchr": 15
    },
+   "heap_peak_tryte": 19957689,
+   "heap_note": "39.7%（全量内自举堆峰值套件实测 19957689 / 50266112；闸门 ≤55.0%、红线 60.0%）。本笔纯文档不改源码，沿用第94条实测值",
    "decision": "全库检索确认 F1–F7 无权威逐项文案，存在三种冲突口径（ROADMAP=清 float.h double 回退 + F5=oracle 同步；cpp/README=C++ 回审七 bug；历史记忆=八项根因）。用户裁决取历史八项归并成七项：tf_divf+tf_sqrt 合并为 F2（同属 FPU 回退）；「三向差分统一 runner」与 ROADMAP 明文 F5=Python oracle 同步合并为 F5，编号正好对上。八→七后真正留在解封工作面的只有 F2（tf_sqrt :439-440 的 sqrt((double))*pow FPU 防御路径）与 F5 全域网格铺开；F1（tf_add >44 整数对阶）、F3（_Alignas 原始值 + ALND 堆翻容）、F4（_BitInt 按 ADR-43 收敛）均已销项只需机检锁钉住不回潮；F6/F7 在 tinycc/ 冻结面且非解封前置。写作纪律：不得把已销项重写成待办",
    "census": [
     "docs"
    ],
    "new_suite": "ADR-56-F1-F7-SCOPE.md：七项逐项定义表（历史根因/当前态实测/验收判据）+ 四项裁决记录 + F6/F7 冻结面界定 + 任务 #26–44 批次映射",
    "next": "按 D4 五组顺序推进解封批次 1（P1 已由本 ADR 兑现；P2 对应 F2 去 FPU + 全域网格、P3 对应 F5 T5 框架、P4 对应 D3 T6 三列/双列门禁）；批次 2 依 D2 移植 tri-tcc 路径建 cc 侧 F 后端，再批次 3 解拦截、批次 4 终验"
+  },
+  {
+   "batch": "解封批次1-P3 落地：TF45 全域网格矩阵套件（2026-12-11，T5/F5）——承接用户「先验真再销项、只留真缺口」方法论：第95条 next 里「P2 去 FPU」已验真撤销（F2 tf_sqrt 次正规防御支非缺口，见 ADR-56 验真订正），本条以实测覆盖其过期部分。新增 tests/trirv_float_grid.py 并登记 run_all_tests",
+   "commit": "本笔",
+   "src_sha256_16": "33fbd6a16ead6325",
+   "lines": 14457,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 19957689,
+   "heap_note": "39.7%（自举堆峰值套件实测 19957689 / 50266112；闸门 ≤55.0%、红线 60.0%）。本笔新增 tests 不改 cc 源码，沿用第94条实测值；fast 门禁堆探针复测一致",
+   "decision": "P3 初验为真缺口（全库无网格矩阵测试实现，现有 trirv_float_arith_fuzz 是 3000 对随机正规数而非网格）。范围按 ADR-56 定：正规数域 + 边界，不含 F2 次正规防御支（已销项）；预言机期望值输出是 raw 整数（禁 double 作期望值来源成立），内部 mant 的 host double 是分离表示设计不动（澄清 ROADMAP T5 歧义）。P4 浮点三列差分亦属真缺口但当前不可做——cc 侧无 F 后端，排序到批次 2（#38）之后，已加 blockedBy。",
+   "new_suite": "tests/trirv_float_grid.py：39 例五类结构化网格——极小指数差 9（同阶尾数跨正规化边界）/极大指数差 9（极小阶×极大阶、小项远小于 0.5ulp）/边界舍入 6（尾数 P_NORM、P_MANT-1 附近与中点）/连续累乘 6（a 自乘链，f_mul 结果为下一轮输入）/符号翻转 9（同幅值正负交叉）；每例 add/sub/mul/div/sqrt/cmp 逐 trit 对拍 Python oracle 的 raw 整数输出。C harness 直接 include trirv_float.h，不经 TRV 指令层。",
+   "gate": "绿态 39/0 bad；红自证 --red 注入单条期望值 +1，先验变异真生效后精确命中 1 例 FAIL（rounding_edge case 19），RED_EXIT=0。fast 门禁四探针全绿（325s，源码指纹 33fbd6a16ead6325 未变）：类型探针 16+8 PASS、VMT 36 PASS、差分恒等 43 相同 0 不同、堆峰值 19957689/50266112=39.7%。新增套件在 fast 固定四类之外，由 push 全量覆盖。",
+   "census": [
+    "tests",
+    "docs"
+   ],
+   "next": "解封批次 1 收口：P1 成文（#30 ✓）、P2 验真销项（#31 ✓）、P3 网格落地（本条 ✓）、P4 浮点三列后移批次 2（#33 blockedBy #38）。下一步进批次 2：按 D2 移植 tri-tcc F 编码路径建 trirv_cc 后端（#34–38），仍是实质改码大批、每笔自带账本指纹；批次 2 完成后回头解 P4，再批次 3 解 17 处拦截（按 D4 五组）、批次 4 终验。"
   }
  ]
 }
