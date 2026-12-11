@@ -13502,6 +13502,179 @@ static uint32_t rec_encode(long long r,int idx){
     return encU(d->op,imm,b0);                /* LUI */
 }
 
+/* ===================== B3-3a 浮点字面量 TF45 编码地基 =====================
+ * binary64 位模式 → TF45 45-trit raw 的精确编码（round-to-nearest）。
+ * 与 tinycc/tri-gen.c 的 tri_tf45_bin64_exact 同构、与 float/trirv_float.py 的
+ * FloatFormat.encode 逐位对拍。全程整数运算（32-bit limb bignum），无 double/frexp/
+ * log/pow——这是**自举硬约束**：trirv_cc.c 会被 trirv_cc 自身编译（std_lock），
+ * 源码里一旦出现浮点字面量或浮点算术就触发 float_guard，自举即红。
+ *
+ * 为何输入是 binary64 位模式而非十进制文本：tri-gen 权威路径是 strtod → binary64 →
+ * 编码。十进制精确值 1/10 与 binary64 近似 0.1（0x3FB999999999999A）编码差 1 ulp
+ * （原型实测 0x…2A1 vs 权威 0x…2A2）。字面量文本先经宿主 strtod 得 binary64 位模式，
+ * 再喂本函数——这一步在调用方（B3-3b 接词法层时）完成，本批只锁编码算法本身。
+ *
+ * 当前调用面只有 tf45_selftest 白盒探针（TRV_TF45ENC_SELFTEST）；不碰词法层
+ * float_guard（解拦截属 D4/U1），不进 eval_bin（算术发射属 B3-3b）。调用面封闭。 */
+#define TRV_BN_LIMBS 80
+/* 二进制幂用乘法构造——位运算锁（E）禁止 << >> | & ^：三值 guest 上语义不同。
+ * 本段只在 host 自检调用，但锁按词法全扫源码，故一律乘除模拟。 */
+static uint64_t trv_pow2u(int n){ uint64_t r=1; while(n-->0) r*=2; return r; }
+static tri_uw trv_pow2w(int n){ tri_uw r=1; while(n-->0) r*=2; return r; } /* 宽域 2^n（n=64 不回绕） */
+typedef struct { uint32_t w[TRV_BN_LIMBS]; int n; } TriBn;
+static void trv_bn_zero(TriBn *a){ memset(a,0,sizeof *a); }
+static void trv_bn_trim(TriBn *a){ while(a->n>0&&a->w[a->n-1]==0) a->n--; }
+static void trv_bn_from_u64(TriBn *a,uint64_t v){
+    trv_bn_zero(a); a->w[0]=(uint32_t)(v%4294967296ULL); a->w[1]=(uint32_t)(v/4294967296ULL); a->n=2; trv_bn_trim(a);
+}
+static void trv_bn_copy(TriBn *d,const TriBn *s){ memcpy(d,s,sizeof *d); }
+static int trv_bn_cmp(const TriBn *a,const TriBn *b){
+    int i; if(a->n!=b->n) return a->n<b->n?-1:1;
+    for(i=a->n-1;i>=0;i--) if(a->w[i]!=b->w[i]) return a->w[i]<b->w[i]?-1:1;
+    return 0;
+}
+static void trv_bn_shl(TriBn *a,int bits){
+    int words,i; if(bits<=0||a->n==0) return;
+    words=bits/32; bits%=32;
+    if(words){
+        for(i=TRV_BN_LIMBS-1;i>=0;i--) a->w[i]=(i>=words)?a->w[i-words]:0;
+        a->n+=words; if(a->n>TRV_BN_LIMBS) a->n=TRV_BN_LIMBS;
+    }
+    if(bits){
+        uint32_t carry=0;
+        for(i=0;i<a->n;i++){
+            uint64_t wide=(uint64_t)a->w[i]*trv_pow2u(bits)+carry; /* 模拟 (w<<bits)|carry */
+            carry=(uint32_t)(a->w[i]/trv_pow2u(32-bits));         /* 模拟 w>>(32-bits) */
+            a->w[i]=(uint32_t)(wide%4294967296ULL);
+        }
+        if(carry&&a->n<TRV_BN_LIMBS) a->w[a->n++]=carry;
+    }
+    trv_bn_trim(a);
+}
+static void trv_bn_mul3(TriBn *a){
+    uint64_t carry=0; int i;
+    for(i=0;i<a->n;i++){ uint64_t x=(uint64_t)a->w[i]*3+carry; a->w[i]=(uint32_t)(x%4294967296ULL); carry=x/4294967296ULL; }
+    if(carry&&a->n<TRV_BN_LIMBS) a->w[a->n++]=(uint32_t)carry;
+}
+static void trv_bn_mul3n(TriBn *a,int n){ while(n-->0) trv_bn_mul3(a); }
+static void trv_bn_sub(TriBn *a,const TriBn *b){
+    int64_t borrow=0; int i;
+    for(i=0;i<a->n;i++){
+        int64_t x=(int64_t)a->w[i]-(i<b->n?b->w[i]:0)-borrow;
+        borrow=x<0; a->w[i]=(uint32_t)(x+borrow*4294967296LL);
+    }
+    trv_bn_trim(a);
+}
+static int trv_bn_bitlen(const TriBn *a){
+    uint32_t top; int b=0; if(a->n==0) return 0;
+    top=a->w[a->n-1]; while(top){b++;top/=2;} return (a->n-1)*32+b;
+}
+static int trv_bn_bit(const TriBn *a,int i){
+    if(i<0||i/32>=a->n) return 0; return (int)((a->w[i/32]/trv_pow2u(i%32))%2);
+}
+/* 正 N/D 四舍五入（半上），商预期 ≤ 3^34，返回 uint64。 */
+static uint64_t trv_bn_div_round(const TriBn *N,const TriBn *D){
+    TriBn rem,tmp; uint64_t q=0; int i,bl=trv_bn_bitlen(N);
+    trv_bn_zero(&rem);
+    for(i=bl-1;i>=0;i--){
+        trv_bn_shl(&rem,1);
+        if(trv_bn_bit(N,i)){ rem.w[0]+=1; if(rem.n==0) rem.n=1; }
+        trv_bn_trim(&rem);
+        if(trv_bn_cmp(&rem,D)>=0){ trv_bn_sub(&rem,D); if(i<64) q+=trv_pow2u(i); }
+    }
+    trv_bn_copy(&tmp,&rem); trv_bn_shl(&tmp,1);
+    if(trv_bn_cmp(&tmp,D)>=0) q++;
+    return q;
+}
+/* v=m×2^e2（m>0）与 3^k 比较：返回 trv_bn_cmp 口径。 */
+static int trv_bin64_cmp_pow3(uint64_t m,int e2,long k){
+    TriBn N,D,L,R;
+    trv_bn_from_u64(&N,m); trv_bn_from_u64(&D,1);
+    if(e2>=0) trv_bn_shl(&N,e2); else trv_bn_shl(&D,-e2);
+    trv_bn_copy(&L,&N); trv_bn_copy(&R,&D);
+    if(k>=0) trv_bn_mul3n(&R,(int)k); else trv_bn_mul3n(&L,(int)-k);
+    return trv_bn_cmp(&L,&R);
+}
+/* TF45 档位常量：bias / max_exp（float/trirv_float.py TF45）；3^34/3^44 由 trv_tf_p3 乘出 */
+#define TRV_TF_BIAS_W   29524L
+#define TRV_TF_MAXEXP_W 59049L                  /* 3^10-1 */
+static tri_uw trv_tf_p3(int n){ tri_uw r=1; while(n-->0) r*=3; return r; } /* n≥0 */
+/* binary64 位模式 → TF45 raw（tri_uw 45-trit 字，实测 <3^45）。与权威逐位一致。
+ * 入参是位模式，函数体内无浮点、无位运算——自举双锁（H+E）安全。
+ * 位的拆解全部用除/取模：sign=u/2^63，exp=(u/2^52)%2^11，frac=u%2^52，隐式位=+2^52。 */
+static tri_uw trv_tf45_enc_bits(uint64_t u){
+    uint64_t frac,m; int sign,exp,e2; long e3,k,E; tri_uw M,PM,PS,INF;
+    sign=(int)(u/9223372036854775808ULL);                  /* 2^63 */
+    exp=(int)((u/4503599627370496ULL)%2048);               /* (u/2^52) mod 2^11 */
+    frac=u%4503599627370496ULL;                            /* u mod 2^52 */
+    PM=trv_tf_p3(34); PS=trv_tf_p3(44); INF=(tri_uw)TRV_TF_MAXEXP_W*PM;
+    if(exp==2047) return frac?(PS+INF+1):(sign?PS+INF:INF);       /* NaN / ±Inf */
+    if(exp==0){m=frac;e2=-1074;} else {m=frac+4503599627370496ULL;e2=exp-1075;} /* 隐式位 2^52 */
+    if(!m) return sign?PS:0;                                       /* ±0 */
+    {   int bl=0; uint64_t t=m; while(t){bl++;t/=2;}
+        e3=(long)((bl-1+e2)*6309/10000);                            /* log3 粗估 */
+        while(trv_bin64_cmp_pow3(m,e2,e3)<0) e3--;                   /* 精确修正下界 */
+        while(trv_bin64_cmp_pow3(m,e2,e3+1)>=0) e3++;
+    }
+    k=33-e3;
+    {   TriBn N,D; uint64_t mm;
+        trv_bn_from_u64(&N,m); trv_bn_from_u64(&D,1);
+        if(e2>=0) trv_bn_shl(&N,e2); else trv_bn_shl(&D,-e2);
+        if(k>=0) trv_bn_mul3n(&N,(int)k); else trv_bn_mul3n(&D,(int)-k);
+        mm=trv_bn_div_round(&N,&D);
+        M=(tri_uw)mm;
+        if(M>=PM){ M/=3; e3++; }
+    }
+    E=e3+TRV_TF_BIAS_W;
+    if(E>=TRV_TF_MAXEXP_W) return sign?PS+INF:INF;                   /* 上溢 */
+    if(E<=0) return sign?PS:0;                                        /* 下溢 */
+    return (sign?PS:0)+(tri_uw)E*PM+M;
+}
+
+/* B3-3a 编码自检（TRV_TF45ENC_SELFTEST=1，只报不写产物、main 早期返回）：
+ * 期望 raw 由 float/trirv_float.py 的 TF45.encode 离线逐位生成并固化（高低 64 位），
+ * 覆盖 ±0/±1/常见十进制小数/大整数/π/e 等。证明 trv_tf45_enc_bits 与权威 oracle
+ * 逐位一致；不依赖本函数自证（期望值来自独立 Python 模块）。 */
+static int tf45_selftest(void){
+    static const struct { uint64_t bits; uint64_t hi,lo; const char*nm; } C[]={
+        {0x0000000000000000ULL,0x00ULL,0x0000000000000000ULL,"0.0"},
+        {0x8000000000000000ULL,0x35ULL,0x62710dff03187271ULL,"-0.0"},
+        {0x3ff0000000000000ULL,0x1aULL,0xb12ea707ae5edb77ULL,"1.0"},
+        {0xbff0000000000000ULL,0x50ULL,0x139fb506b1774de8ULL,"-1.0"},
+        {0x3ff8000000000000ULL,0x1aULL,0xb13886ff818c3939ULL,"1.5"},
+        {0xbff8000000000000ULL,0x50ULL,0x13a994fe84a4abaaULL,"-1.5"},
+        {0x4004000000000000ULL,0x1aULL,0xb14c46ef27e6f4bcULL,"2.5"},
+        {0x3fe0000000000000ULL,0x1aULL,0xb0fd47308e7c06b0ULL,"0.5"},
+        {0x3fb999999999999aULL,0x1aULL,0xb09e7ab23cc882a2ULL,"0.1"},
+        {0x400921fb54442d18ULL,0x1aULL,0xb16ad5775939ca10ULL,"pi"},
+        {0x4005bf0a8b145769ULL,0x1aULL,0xb150968d9d9aade6ULL,"e"},
+        {0x4024000000000000ULL,0x1aULL,0xb1a7586adfdeaab4ULL,"10"},
+        {0x4059000000000000ULL,0x1aULL,0xb220483952a1f784ULL,"100"},
+        {0x40f86a0000000000ULL,0x1aULL,0xb38cd77337d98a2eULL,"1e5"},
+        {0x3ee4f8b588e368f1ULL,0x1aULL,0xaeb225a4046b0762ULL,"1e-5"},
+        {0x405edd2f1a9fbe77ULL,0x1aULL,0xb2260052ba0020ecULL,"123.456"},
+        {0x401c000000000000ULL,0x1aULL,0xb1843c1629e80804ULL,"7"},
+        {0x4022000000000000ULL,0x1aULL,0xb1a526a5947f4089ULL,"9"},
+        {0x403b000000000000ULL,0x1aULL,0xb1e06674878f7312ULL,"27"},
+        {0x3fe8000000000000ULL,0x1aULL,0xb10c17244b401352ULL,"0.75"},
+        {0x4202a05f20000000ULL,0x1aULL,0xb5f4878b8600fea8ULL,"1e10"},
+        {0x3ddb7cdfd9d7bdbbULL,0x1aULL,0xac5353ce2978e73dULL,"1e-10"}
+    };
+    int bad=0,k,n=(int)(sizeof C/sizeof C[0]);
+    for(k=0;k<n;k++){
+        tri_uw got=trv_tf45_enc_bits(C[k].bits);
+        tri_uw want=(tri_uw)C[k].hi*trv_pow2w(64)+(tri_uw)C[k].lo;   /* hi×2^64 + lo */
+        if(got!=want){
+            fprintf(stderr,"TF45ENC %s: got 0x%llx%016llx want 0x%llx%016llx\n",C[k].nm,
+                    (unsigned long long)(got/trv_pow2w(64)),(unsigned long long)got,
+                    C[k].hi,(unsigned long long)C[k].lo);
+            bad++;
+        }
+    }
+    fprintf(stderr,"TF45ENC_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
+    return bad;
+}
+
 /* B3-1 机器码自检（TRV_FCODE_SELFTEST=1，只报不写产物、main 早期返回）：
  * 证明 emit_frr → rec → rec_encode 这条链产出的 F 算术机器码与权威 ISA
  * （isa/trirv_isa.py 的 enc_R/INST；期望值由该模块离线逐位生成后固化于此）一致。
@@ -14188,6 +14361,8 @@ int main(int argc,char**argv){
       if(st&&*st) return fcode_selftest()?94:0; }
     { const char*st=getenv("TRV_FMEM_SELFTEST");     /* B3-2：F 访存机器码与混合编号空间自检 */
       if(st&&*st) return fmem_selftest()?95:0; }
+    { const char*st=getenv("TRV_TF45ENC_SELFTEST");  /* B3-3a：binary64→TF45 编码与权威 oracle 逐位一致 */
+      if(st&&*st) return tf45_selftest()?96:0; }
     { const char*st=getenv("TRV_HIR_L3_SELFTEST");   /* M3-3d-2（O-1c）：层 3 冲突访问矩阵 12 例 */
       if(st&&*st) return hir_l3_selftest()?93:0; }
     CX.types=type_ctx_new(NULL);

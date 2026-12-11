@@ -140,6 +140,24 @@ B1 原任务措辞「在 `trirv_cc` 记录字里给 TF45 类型表示」经源�
 
 下一步 B3-3（浮点字面量 TF45 编码 + `eval_bin` 算术发射）才把值域切换接进生产调用面，并与 tri-tcc/VM 列对拍。
 
+### 批次 2-B3-3 第一原子笔（2026-12-11）：浮点字面量 TF45 编码地基
+
+按「先验真再销项」核对 B3-3 字面描述（浮点字面量 TF45 编码 + `eval_bin` 算术发射），实测拆为两块——算术发射需解 `fsem` 拦截（`:5170`）+ 建 freg 分配器 + 值域切换 + FLW/FSW 搬运闭环才能端到端对拍，否则操作数还是整数 raw 载体 → 静默错编（沿用 :113/:135 的判定）。本笔只落地可原子验收的第一块：编码地基；第二块（eval 值域 + 算术发射）为 B3-3b。
+
+| 真缺口 | 实测 | 本笔落点 |
+|---|---|---|
+| 输入是 binary64 位模式而非十进制文本 | 原型实测：十进制精确值 1/10 编码 `0x…2A1`，权威（strtod→binary64 `0x3FB999999999999A`）编码 `0x…2A2`，差 1 ulp。tri-gen 权威路径先 `strtod` 再编码 | `trv_tf45_enc_bits(uint64_t u)` 输入 binary64 **位模式**；文本→位模式的 strtod 在调用方（B3-3b 接词法层时）完成 |
+| 自举硬约束：源码不得含浮点运算 | trirv_cc.c 会被 trirv_cc 自身编译（std_lock 205/0）；源码一旦出现浮点字面量/算术即触发 `float_guard`，自举即红 | 全程整数：移植 tri-gen 的 32-bit limb bignum（`TriBn`，~100 行），无 `double/frexp/log/pow`；与 `tri_tf45_bin64_exact` 同构 |
+| 精确舍入需要大整数 | `__uint128` 装不下 `2^86×3^54`（1e-10 原型触发哨兵）；半上舍入必须用余数长除 | `trv_bn_div_round` 长除 + 半上（`rem×2>=D → q++`）；log3 粗估 + `trv_bin64_cmp_pow3` 精确修正；NaN/±Inf/±0/上下溢全分类 |
+
+- **边界纪律**：调用面封闭——`trv_tf45_enc_bits` 只被 `tf45_selftest` 调用；**不动**词法层 `float_guard`（解拦截属 D4/U1），**不进** `eval_bin`（算术发射属 B3-3b）。零端到端影响。
+- **`tf45_selftest`（`TRV_TF45ENC_SELFTEST=1`，main 早期返回）**：22 例 binary64 位模式（±0/±1/1.5/2.5/0.5/0.1/π/e/10/100/1e5/1e−5/123.456/7/9/27/0.75/1e10/1e−10）经编码与 `float/trirv_float.py:TF45.encode` 离线逐位对拍，期望值固化高低 64 位。实测 `TF45ENC_SELFTEST 22/22`；FREG 40/40 / FCODE 18/18 / FMEM 26/26 不回归；ASan/UBSan 零报错。
+- **`tests/trirv_cc_tf45_enc.py`**：源码文本锁（位模式输入/无浮点算术/bignum 原语/调用面封闭）+ Python oracle 独立复算固化期望值（防期望表自身写错）+ 四探针不回归 + `--red` 四变异——半上舍入破坏（退化成截断）、阶码偏置改 bias−1、bignum mul3n 少乘一次、固化期望值改错 1——全部真生效且探针必红（48/0 → --red 56/0）。注：归一化进位 `M>=PM` 分支对 binary64 输入不可达（binary64 53 bit 精度略低于 TF45 34 trit≈54 bit，舍入恒落 `[3^33,3^34)`），保留与 tri-gen 同构、防御未来输入，但不作红自证变异（变异生效≠命中判据）。注册进 `run_all_tests.py`。
+- **自举双锁纪律（实测踩坑）**：首版 TriBn 直接移植 tri-gen 的 `<< >> | &`，std_lock 的 E 位运算锁当场 204/1 FAIL——三值 guest 上 `<< >>` 是 ×3^k/÷3^k、`& | ^` 逐 trit，宿主全绿、自举静默全错。改为乘除/加法模拟（`trv_pow2u`/`trv_pow2w` 乘法构造 2^n，`w<<bits` → `w×2^bits mod 2^32`，`w>>(32-bits)` → `w/2^(32-bits)`，`q|=1<<i` → `q+=2^i`，位拆解 `u>>63` → `u/2^63`）后位运算锁零命中。本段虽只在 host 自检调用，但锁按词法全扫源码闭包，无豁免。
+- **源码指纹变更**：`85da46faeb29ac6e` → `1b116de50525c14a`（14,621 → 14,796 行）。
+
+下一步 B3-3b：把值域切换接进 `eval`/`load_mem` + `eval_bin` 按操作数类型分派 F 算术发射 + 必要 FCVT，与 tri-tcc/VM 列对拍；届时 `trv_tf45_enc_bits` 才进入生产调用面（文本先经 strtod）。
+
 ## 后果与验收
 
 - 本 ADR 为 F1–F7 的**权威逐项口径**，覆盖 ROADMAP 的笼统提法与 cpp/README 的七 bug 说法；历史文本不改写，以本 ADR 的指针为准。

@@ -2338,6 +2338,30 @@
     "docs"
    ],
    "next": "B3-2 完成（#46 ✓，地基不接 eval）。下一步 B3-3（#47）：浮点字面量 TF45 编码 + eval_bin 算术发射——让 emit_frr/emit_flw/emit_fsw 进入生产调用面，按 tri-gen 常量池 LUI+FLW 形态编码字面量，逐项红自证并与 tri-tcc/VM 列对拍；仍不解 float_guard 算术拦截（B3-4/D4）"
+  },
+  {
+   "batch": "解封批次2-B3-3 第一原子笔（2026-12-11）：浮点字面量 TF45 编码地基——binary64 位模式→45-trit raw 纯整数精确编码（TriBn bignum）+ 与权威 oracle 逐位自检。不动词法层 float_guard、不进 eval_bin，调用面封闭零端到端影响",
+   "commit": "本笔",
+   "src_sha256_16": "1b116de50525c14a",
+   "lines": 14796,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20264733,
+   "heap_note": "40.3%（fast ④堆探针实测 20264733 / 50266112 tryte；闸门 ≤55.0%、红线 60.0%；比第99条 39.9%/20069046 微升来自新增 175 行 C 代码（TriBn 大整数 9 原语 + 位运算乘除模拟 + trv_tf45_enc_bits + tf45_selftest 22 例表），新增路径只在 TRV_TF45ENC_SELFTEST 探针里走、生产面零调用；自举堆峰值套件 16/0，211s）",
+   "decision": "开工前只读验真，按先验真再销项拆 B3-3 为两块。字面描述（字面量 TF45 编码 + eval_bin 算术发射）中，算术发射需解 fsem 拦截（cc/trirv_cc.c:5170）+ 建 freg 分配器 + 值域切换 + FLW/FSW 搬运闭环才能端到端对拍，否则操作数还是整数 raw 载体→静默错编（沿用 ADR-56 :113/:135 判定）；本笔只做可原子验收的第一块（编码地基），第二块为 B3-3b。销三处真缺口：①输入必须是 binary64 位模式而非十进制文本——原型实测十进制精确 1/10 编码 0x…2A1、权威 strtod→binary64 0x3FB999999999999A 编码 0x…2A2，差 1 ulp；tri-gen 权威路径先 strtod 再编码。②自举硬约束——trirv_cc.c 会被自身编译（std_lock），源码含浮点字面量/算术即触发 float_guard、自举红；故全程整数无 double/frexp/log/pow；首版 TriBn 用 << >> | & 触发 std_lock E 位运算锁 204/1 FAIL（guest 语义不同），改为乘除/加法模拟后零命中。③精确舍入——__uint128 装不下 2^86×3^54（1e-10 触发哨兵），移植 tri-gen 32-bit limb bignum（TriBn）做 3^k 缩放与半上长除。边界纪律：调用面封闭（trv_tf45_enc_bits 只被 tf45_selftest 调用），不动词法 float_guard（解拦截属 D4/U1）、不进 eval_bin（属 B3-3b）",
+   "new_suite": "tests/trirv_cc_tf45_enc.py：源码文本锁（输入是 uint64 位模式、无浮点算术、TriBn 9 原语存在、调用面恰好 1 定义+1 自检、lex/eval/eval_bin 未接）+ Python oracle（float/trirv_float.py:TF45.encode）独立复算固化 22 例期望值（±0/±1/1.5/2.5/0.5/0.1/π/e/10/100/1e5/1e-5/123.456/7/9/27/0.75/1e10/1e-10）+ 四探针不回归（TF45ENC 22/22、FMEM 26/26、FCODE 18/18、FREG 40/40）+ --red 四变异（半上舍入退化成截断、阶码偏置 bias-1、bignum mul3n 少乘一次、固化期望值改错1）全部真生效且必红（49/0→57/0）。注：归一化进位 M>=PM 对 binary64 输入不可达（53 bit 精度略低于 TF45 34 trit≈54 bit，舍入恒落 [3^33,3^34)），保留与 tri-gen 同构但不作红自证变异（变异生效≠命中判据）。注册进 run_all_tests.py",
+   "gate": "fast 四探针全绿：①类型 16+8、②VMT 36、③差分恒等、④堆 40.3%；严格编译 gcc -std=c23 -pedantic-errors -Wall -Wextra -Werror 通过；ASan+UBSan 编译下 TF45ENC 22/22 零报错；std_lock 205/0；源码指纹 85da46faeb29ac6e→1b116de50525c14a / 14621→14796 行。机检锁绿 49/0、--red 57/0",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "next": "B3-3a 完成（#47 第一原子笔 ✓，编码地基调用面封闭）。下一步 B3-3b：把值域切换接进 eval/load_mem + eval_bin 按操作数类型分派 F 算术发射 + 必要 FCVT，与 tri-tcc/VM 列对拍；届时 trv_tf45_enc_bits 才进入生产调用面（文本先经 strtod 得 binary64 位模式）。仍不解 float_guard 算术拦截（B3-4/D4）"
   }
  ]
 }
