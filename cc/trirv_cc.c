@@ -9177,6 +9177,32 @@ static int emit_frr(const char*op,int fd,int fs1,int fs2){
                          rec_bpack(fd,fs1),rec_cpack(fs2,0,0),TY_SRC_NA));
     return 0;
 }
+/* B3-2（M3.5 解封 F 后端第二原子批）：freg 访存搬运专用原语。
+ * FLW/FSW 的编号空间是**混合**的——rd/rs2 是 freg（0..31，VM 独立堆 freg[32]），
+ * rs1 是整数地址寄存器（0..31，TPOOL/常驻整数堆）。两个空间同号不同物，
+ * 与 emit_frr 一样绝不能借 emit_ldst 的文本回退：rec_is_load/store 名单里没有
+ * F 访存，emit_ldst("FLW",fd,...) 会走 find_reg 解析 "f0" 失败 → 静默错编。
+ * 字段打包与整数 LW/SW 同形（A=imm+Bias，B=rec_bpack(rd_or_fs2,rs1)），
+ * 但 fd/fs 收的是 freg 编号、base 收整数编号，语义由 opcode=20 的 funct 决定。
+ * 非法编号一律 return -1 且不产出记录。调用面当前只有 fmem_selftest——
+ * load_mem/store_mem 的类型分派不动（float_guard 的同类型 9-tryte 载体豁免面），
+ * 接进 eval 的值域切换留给 B3-3。 */
+static int emit_flw(const char*op,int fd,int base,int imm){
+    const InstDef*d=find_inst(op);
+    long long a=(long long)imm+REC_BIAS;
+    if(!d||d->fmt!=1||d->op!=20) return -1;
+    if(fd<0||fd>31||base<0||base>31||a<0||a>=REC_T15) return -1;
+    rec_push(rec_pack_ts((int)(d-ITAB)+REC_KIND_INS,(int)a,rec_bpack(fd,base),0,TY_SRC_NA));
+    return 0;
+}
+static int emit_fsw(const char*op,int fs,int base,int imm){
+    const InstDef*d=find_inst(op);
+    long long a=(long long)imm+REC_BIAS;
+    if(!d||d->fmt!=2||d->op!=20) return -1;
+    if(fs<0||fs>31||base<0||base>31||a<0||a>=REC_T15) return -1;
+    rec_push(rec_pack_ts((int)(d-ITAB)+REC_KIND_INS,(int)a,rec_bpack(fs,base),0,TY_SRC_NA));
+    return 0;
+}
 static void emit_rr1(const char*op,int rd,int rs1){
     const InstDef*d=find_inst(op);
     if(d&&d->fmt==0&&!strcmp(d->n,"TNOT")&&rd>=0&&rd<32&&rs1>=0&&rs1<32){
@@ -13448,6 +13474,12 @@ static uint32_t rec_encode(long long r,int idx){
                 return enc_tc(2,tc_reg(b0),imm);
             return encS(d->op,imm,b0,b1,d->fu);
         }
+        /* B3-2：FSW 是访存（rs2=freg 源、rs1=整数地址），但不在 rec_is_store 名单，
+         * 若落到下方 branch 路径会把 rs2/rs1 串反、立即数当分支偏移丢掉——静默错编。
+         * opcode=20 的 S 型访存档（funct 2/3）按 S 编码，字段同 SW：rec_bpack(fs,base)。 */
+        if(d->op==20){
+            return encS(d->op,imm,b0,b1,d->fu);
+        }
         int lt=rec_label_slot(a,1);
         int bimm=(lt>=0)?(lt-idx):0;
         int lim=br_window_slots();
@@ -13520,6 +13552,64 @@ static int fcode_selftest(void){
         }
     }
     fprintf(stderr,"FCODE_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
+    return bad;
+}
+
+/* B3-2 机器码 + 编号空间自检（TRV_FMEM_SELFTEST=1，只报不写产物、main 早期返回）：
+ * 证明 emit_flw/emit_fsw → rec → rec_encode 产出的 F 访存机器码与权威 ISA
+ * （isa/trirv_isa.py:encode 离线逐位生成的固化期望值）一致。重点钉住两点：
+ *   ① FLW 的 rd=freg / rs1=整数地址寄存器混合编号（rec_bpack(fd,base)）；
+ *   ② FSW 的 S 型访存编码——它不在 rec_is_store 名单，rec_encode 为其单独走
+ *      opcode=20 的 S 型分支；若退化到 branch 路径会串 rs2/rs1 且丢立即数。
+ * 另测 fd/fs/base 越界必须 return -1 且不产出记录（「越界静默编出」比报错危险）。 */
+static int fmem_selftest(void){
+    static const struct { const char*op; int fd,base,imm; uint32_t want; } C[]={
+        {"FLW",0,8,0,159671u},
+        {"FLW",31,2,100,159474710u},
+        {"FLW",15,5,-40,3423112508u},
+        {"FLW.S",0,8,0,157484u},
+        {"FSW",0,8,0,164045u},
+        {"FSW",31,2,100,178610636u},
+        {"FSW",15,5,-40,3381665186u},
+        {"FSW.S",0,8,0,161858u}
+    };
+    int n=0,bad=0;
+    for(unsigned k=0;k<sizeof(C)/sizeof(C[0]);k++){
+        int isld=!strncmp(C[k].op,"FLW",3);
+        int before=CG.NREC;
+        int rc=isld?emit_flw(C[k].op,C[k].fd,C[k].base,C[k].imm)
+                   :emit_fsw(C[k].op,C[k].fd,C[k].base,C[k].imm);
+        n++;
+        if(rc!=0||CG.NREC!=before+1){
+            bad++; fprintf(stderr,"FMEM_SELFTEST %s f%d,(%d) imm%d 发射失败(rc=%d,nrec+%d)\n",
+                           C[k].op,C[k].fd,C[k].base,C[k].imm,rc,CG.NREC-before);
+            continue;
+        }
+        uint32_t w=rec_encode(rec_getv(before),before);
+        n++;
+        if(w!=C[k].want){
+            bad++; fprintf(stderr,"FMEM_SELFTEST %s f%d,(%d) imm%d 编码 %u 应为 %u\n",
+                           C[k].op,C[k].fd,C[k].base,C[k].imm,w,C[k].want);
+        }
+    }
+    { /* 越界：freg 编号 0..31、整数地址寄存器 0..31；越界必须返回 -1 且不产出记录 */
+        const int badv[][2]={{32,0},{-1,0},{0,32},{0,-1},{32,32}};
+        for(unsigned k=0;k<sizeof(badv)/sizeof(badv[0]);k++){
+            int before=CG.NREC;
+            int rc=emit_flw("FLW",badv[k][0],badv[k][1],0);
+            n++;
+            if(rc!=-1||CG.NREC!=before){
+                bad++; fprintf(stderr,"FMEM_SELFTEST FLW 越界 (%d,%d) 未被拒(rc=%d,nrec+%d)\n",
+                               badv[k][0],badv[k][1],rc,CG.NREC-before); }
+            before=CG.NREC;
+            rc=emit_fsw("FSW",badv[k][0],badv[k][1],0);
+            n++;
+            if(rc!=-1||CG.NREC!=before){
+                bad++; fprintf(stderr,"FMEM_SELFTEST FSW 越界 (%d,%d) 未被拒(rc=%d,nrec+%d)\n",
+                               badv[k][0],badv[k][1],rc,CG.NREC-before); }
+        }
+    }
+    fprintf(stderr,"FMEM_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
     return bad;
 }
 
@@ -14096,6 +14186,8 @@ int main(int argc,char**argv){
       if(st&&*st) return freg_selftest()?92:0; }
     { const char*st=getenv("TRV_FCODE_SELFTEST");    /* B3-1：F 算术机器码与权威 ISA 逐位一致 */
       if(st&&*st) return fcode_selftest()?94:0; }
+    { const char*st=getenv("TRV_FMEM_SELFTEST");     /* B3-2：F 访存机器码与混合编号空间自检 */
+      if(st&&*st) return fmem_selftest()?95:0; }
     { const char*st=getenv("TRV_HIR_L3_SELFTEST");   /* M3-3d-2（O-1c）：层 3 冲突访问矩阵 12 例 */
       if(st&&*st) return hir_l3_selftest()?93:0; }
     CX.types=type_ctx_new(NULL);

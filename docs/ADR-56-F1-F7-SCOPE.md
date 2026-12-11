@@ -123,6 +123,23 @@ B1 原任务措辞「在 `trirv_cc` 记录字里给 TF45 类型表示」经源�
 
 下一步 B3-2（eval 值域 + LW↔FLW 搬运）才让 `emit_frr` 进入生产调用面；在此之前本原语零端到端影响。
 
+### 批次 2-B3-2 落地（2026-12-11）：F 访存搬运原语 + 混合编号空间自检
+
+开工前只读验真，确认 B3-2 的字面描述（「eval 里做 LW↔FLW 值域切换」）不能整段照做，拆出两处真缺口并只销这两处：
+
+| 缺口 | 实测 | B3-2 落点 |
+|---|---|---|
+| F 访存没有专用发射原语 | `emit_ldst` 的快路径条件是 `rec_is_load/rec_is_store`，两名单**都没有** FLW/FSW；`emit_ldst("FLW",fd,…)` 走 `rec_from_line` → `find_reg("f0")` 失败 → 静默错编（对照 B3-1 的同类陷阱） | 新增 `emit_flw`/`emit_fsw`：混合编号空间——`rd`/`rs2` 收 freg 编号、`rs1` 收整数地址寄存器编号，分别 0..31；立即数越界 / 非法编号 `return -1` 且不产记录；无 `regname()` 文本回退；接受 op 名（FLW/FLW.S/FSW/FSW.S 四档），`fmt` + `op=20` 即精确白名单 |
+| FSW 在 rec_encode 落错分支 | `rec_encode` 的 `fmt==2` 分支只对 `rec_is_store` 名单用 S 型访存编码；FSW 不在名单 → 落到 branch 路径，`rs2/rs1` 串反且立即数当分支偏移丢成 0 | 在 `fmt==2` 分支加 `op=20` 特判，按 `encS(op,imm,b0,b1,fu)` 编码（`rec_bpack(fs,base)` → b0=fs(rs2)、b1=base(rs1)）。FLW 走 `fmt==1` 通用 I 型路径本就正确，不动 |
+
+**边界纪律（不越界到 B3-3/B3-4）**：`load_mem/store_mem` 的类型分派**不改**——`float_guard` 放行「同类型 9-tryte 载体搬运」，guest libc 的 ecvt/fcvt/gcvt 以 `double` 形参 = TF45 raw 整数载体原生编译，一刀切切到 freg 会打破该豁免面，属静默回归。`emit_flw/emit_fsw` 当前调用面封闭，只在白盒自检；把值域切换接进 `eval`/`load_mem` 并让 `emit_frr` 进入生产调用面，是 B3-3（字面量 TF45 编码 + eval 算术发射）的事。本批是第二块地基，零端到端影响。
+
+- **`fmem_selftest`（`TRV_FMEM_SELFTEST=1`，main 早期返回、只报不写产物）**：8 组 FLW/FLW.S/FSW/FSW.S 边界寄存器号（f0/f31/中间值 × 立即数 0/100/−40）经 `emit_flw/emit_fsw → rec_encode` 与 `isa/trirv_isa.py:encode` 离线逐位对拍；另 5 组越界（freg 与 base 各越上下界）必须被拒且不产记录。实测 `FMEM_SELFTEST 26/26`。
+- **`tests/trirv_cc_fmem_move.py`**：源码文本锁 + `isa.encode` 独立复算固化期望值（防期望表自身写错）+ 三探针不回归（FMEM 26/26 / FCODE 18/18 / FREG 40/40）+ 调用面封闭断言（不进 eval/load_mem/store_mem）；`--red` 五种变异——字段打包换位、越界上界放宽、**FSW 编码分支删除（核心缺陷回退）**、档位硬编码退化（FLW.S→FLW）、期望值改错 1——全部真生效且探针必红（34/0 → --red 44/0）。ASan/UBSan 编译下三探针零报错。
+- **源码指纹变更**：`46fe0ed47720c2ac` → `85da46faeb29ac6e`（14,529 → 14,621 行）。
+
+下一步 B3-3（浮点字面量 TF45 编码 + `eval_bin` 算术发射）才把值域切换接进生产调用面，并与 tri-tcc/VM 列对拍。
+
 ## 后果与验收
 
 - 本 ADR 为 F1–F7 的**权威逐项口径**，覆盖 ROADMAP 的笼统提法与 cpp/README 的七 bug 说法；历史文本不改写，以本 ADR 的指针为准。

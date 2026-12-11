@@ -144,6 +144,7 @@ SUITES = [
     ("trirv_float_grid.py",       "TF45 全域网格矩阵 39 例（T5/F5；五类：极小/极大指数差 9+9、边界舍入 6、连续累乘 6、符号翻转 9；add/sub/mul/div/sqrt/cmp 逐 trit 对拍；--red 变异真生效自检）", False, None),
     ("trirv_cc_float_type_sep.py", "B1 类型分离锁 16 项（解封批2-A：类型归语义层 TY_FLOAT/DOUBLE/LDOUBLE 与整数互斥、记录字不设浮点位 type_src 0..3、F 指令靠 opcode 19/20/21 + funct、tri-tcc 冻结 ADR-17、宿主列 c23；--red 六变异真生效自检）", False, None),
     ("trirv_cc_freg_emit.py",     "B3-1 freg 发射原语锁 21 项（地基：emit_frr 只接 F 算术 op=19/freg 0..31/非法不产记录、6 组边界寄存器号机器码与 isa.encode 逐位一致、18/18 自检、调用面封闭不进 eval_bin；--red 四变异真生效）", False, None),
+    ("trirv_cc_fmem_move.py",     "B3-2 F 访存搬运锁（emit_flw/emit_fsw 混合编号 freg↔整数地址/非法不产记录、FLW/FSW 四档 8 组机器码与 isa.encode 逐位一致、rec_encode FSW S 型分支、26/26 自检、调用面封闭保 float_guard 载体豁免；--red 五变异真生效）", False, None),
     ("trirv_float_vm_cvt.py",     "VM 浮点转换/加法/比较回归 3 项",  False, None),
     ("trirv_host_tf45_exact.py",  "host binary64→TF45 精确编码 40 例", False, None),
     ("trirv_algebraic_anchors.py", "代数边界 anchors 9+3 项", False, None),

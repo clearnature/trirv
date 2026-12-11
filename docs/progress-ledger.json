@@ -2314,6 +2314,30 @@
     "tmp/routeb/m35/b31"
    ],
    "next": "B3-1 完成（#45 ✓）。下一步 B3-2（#46）：eval() 浮点值域与 LW↔FLW 搬运接入——让 emit_frr 进入生产调用面，梳理浮点表达式在 eval()/load_mem/栈槽往返的值域状态与生命周期，撤掉搬运或混用编号须红、ASan/UBSan 零报错。之后 B3-3（#47 字面量 TF45 + eval_bin 算术/FCVT 发射）、B3-4（#48 按 D4 解算术拦截 + 多列对拍）。地基之后才接 eval，禁止反过来。"
+  },
+  {
+   "batch": "解封批次2-B3-2 第二原子批（2026-12-11）：F 访存搬运原语 emit_flw/emit_fsw + 混合编号空间逐位自检 + rec_encode FSW 编码缺陷修复。不接 eval、不改 load_mem/store_mem 类型分派（保 float_guard 载体豁免面），零端到端影响",
+   "commit": "本笔",
+   "src_sha256_16": "85da46faeb29ac6e",
+   "lines": 14621,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20069046,
+   "heap_note": "39.9%（fast ④堆探针实测 20069046 / 50266112 tryte；闸门 ≤55.0%、红线 60.0%；比第98条 39.8%/20006667 微升来自新增 92 行 C 代码（emit_flw/emit_fsw/fmem_selftest/FSW 编码特判），新增路径只在 TRV_FMEM_SELFTEST 探针里走、生产面零调用；自举堆峰值套件 16/0，206s）",
+   "decision": "开工前只读验真，确认 B3-2 字面描述（eval 里做 LW↔FLW 值域切换）不能整段照做，拆出两处真缺口并只销这两处：①F 访存无专用发射原语——emit_ldst 的 rec_is_load/rec_is_store 名单都没有 FLW/FSW，emit_ldst(\"FLW\",fd,…) 走 rec_from_line → find_reg(\"f0\") 失败 → 静默错编（B3-1 同类陷阱）；②rec_encode 的 fmt==2 只对 rec_is_store 名单用 S 型访存编码，FSW 落到 branch 路径会把 rs2/rs1 串反且立即数丢成 0。边界纪律：load_mem/store_mem 类型分派不动——float_guard 放行同类型 9-tryte 载体搬运、ecvt/fcvt/gcvt 的 double 形参靠整数 raw 载体原生编译，一刀切切到 freg 会打破豁免面；把值域切换接进 eval/load_mem 让 emit_frr 进生产调用面是 B3-3 的事。本批是第二块地基，调用面封闭只自检",
+   "new_suite": "tests/trirv_cc_fmem_move.py：源码文本断言（emit_flw/emit_fsw 定义、fmt+op=20 白名单、freg 与整数 base 都 0..31、立即数越界、非法 return -1、字段打包 rec_bpack(fd或fs,base)、无文本回退、TY_SRC_NA；调用面恰好 1 定义+1 正例+1 越界、eval/eval_bin/load_mem/store_mem 未接入保载体豁免；rec_encode 有 op=20 S 型特判与 encS(d->op,imm,b0,b1,d->fu)；TRV_FMEM_SELFTEST 入口在 main）+ isa.encode 独立复算固化 8 组期望值（FLW/FLW.S/FSW/FSW.S × 边界寄存器号与立即数 0/100/-40）+ 三探针不回归；--red 五变异（字段换位/越界上界放宽/FSW 编码分支删除/档位硬编码退化/期望值改错1）全部真生效且必红。注册进 run_all_tests.py",
+   "gate": "fast 四探针全绿：①类型 16+8、②VMT 36、③差分恒等 44 例、④堆 39.9%；严格编译 clang -std=c23 -pedantic-errors -Werror 通过；ASan+UBSan 编译下 FMEM 26/26、FCODE 18/18、FREG 40/40 零报错；std_lock 205/0；源码指纹 85da46faeb29ac6e / 14621 行。机检锁绿 34/0、--red 44/0",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "next": "B3-2 完成（#46 ✓，地基不接 eval）。下一步 B3-3（#47）：浮点字面量 TF45 编码 + eval_bin 算术发射——让 emit_frr/emit_flw/emit_fsw 进入生产调用面，按 tri-gen 常量池 LUI+FLW 形态编码字面量，逐项红自证并与 tri-tcc/VM 列对拍；仍不解 float_guard 算术拦截（B3-4/D4）"
   }
  ]
 }
