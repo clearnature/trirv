@@ -205,6 +205,20 @@ def main():
                 if fmt != 5 and (op, fu, f2) not in vm_set and n not in judged_names]
     check("F 新死条目必须先做四层对照并登记（不许直接删）", not unjudged, unjudged)
 
+    # ---------- L. 能力闭合（02d）：锁绿 = 能力补齐 ----------
+    # A 组只说「VM 的每一条都在 ITAB ∪ 豁免 ∪ 特判里」；豁免非空时这仍可能藏着能力缺口。
+    # 这一组把两个口径缝上：差额必须**恰好等于**豁免集，且豁免集只剩永久项。
+    gap_cap = vm_set - itab_set - SPECIAL
+    check("L 能力闭合：VM 解码集 − ITAB − 特判 恰等于豁免集（差额 %d）" % len(gap_cap),
+          gap_cap == ex_keys, sorted(gap_cap))
+    check("L 豁免只剩永久项：2 条且都是 PRIV（opcode 17）",
+          len(EXEMPT) == 2 and all(o == 17 for o, _f, _f2, _r in EXEMPT), EXEMPT)
+    check("L 豁免依据编号只剩 P-1（永久豁免，用户态永不发射）",
+          ids == {"P-1"}, sorted(ids))
+    hg = open(os.path.join(ROOT, "docs", "hard-gates.md")).read()
+    check("L 文档写明「豁免只剩永久项 ⇒ 锁绿 = 能力补齐」",
+          "锁绿 = 能力补齐" in hg or "锁绿=能力补齐" in hg)
+
     # ---------- D. 寄存器面：REGTAB 覆盖 x0..x31 ----------
     regs, body = parse_regtab()
     miss_x = ["x%d" % i for i in range(32) if "x%d" % i not in regs]

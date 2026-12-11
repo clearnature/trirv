@@ -22,7 +22,7 @@
 | G-M5-2 | 模板实例化内存上限 | M5 | 未开始 | —— |
 | G-M5-3 | 异常安全校验 | M5 | 未开始 | —— |
 | G-M5-4 | ODR / 命名修饰唯一 | M5 | 未开始 | —— |
-| G-ISA-PORT | ISA 规范 × trirv_cc 移植覆盖对账 | 持续 | 部分完成（`LOCK-ITAB-01` + `FIX-REGNAME-01` 已落：正向锁 + 死条目反向锁 + **反向处置四层对照入锁** + 豁免表进锁 + 删 `SEQ`/`SNE` + `x1..x4` + 非法寄存器名 `rc=3`；**02a 补 `AUIPC` 1 + A 扩展 9（35→25）**，**02b 补 F 算术 10 + 比较 6（25→9）**，**02c 补 F 访存 4 + 转换 3（9→2，且加运行时端到端）**；豁免只剩 PRIV 2 条永久项——**ISA 面锁绿 = 能力补齐**） | `tests/trirv_cc_tpack.py`；`tests/trirv_cc_itab_lock.py`（含 02a 的 G 组字段核对）；对账与豁免清单 [`arch/isa-port-audit.md`](arch/isa-port-audit.md) |
+| G-ISA-PORT | ISA 规范 × trirv_cc 移植覆盖对账 | **已收口（2026-12-11）** | **完成**（`LOCK-ITAB-01` + `FIX-REGNAME-01`；`FIX-ISA-PORT-02a` 补 `AUIPC` 1 + A 扩展 9（35→25）、`02b` 补 F 算术 10 + 比较 6（25→9）、`02c` 补 F 访存 4 + 转换 3（9→2）并加**运行时端到端**（23 条 F 在 Python VM 上真跑）、`02d` 加能力闭合锁（VM−ITAB−特判 **恰等于**豁免集）；豁免只剩 PRIV `MRET`/`WFI` 2 条永久项——**锁绿 = 能力补齐**，两个口径合一） | `tests/trirv_cc_tpack.py`；`tests/trirv_cc_itab_lock.py`（G 02a 字段 / H F 寄存器面 / I 02b / J 02c / K 运行时 / L 闭合）；对账与豁免清单 [`arch/isa-port-audit.md`](arch/isa-port-audit.md) |
 | G-M3-5 | 校验不可绕过（变更后验证钩子 + 三条锁） | M3 | **已落地 A14**（入口三参 `hir_verify_stage(对象,期望阶段,DiagSink*)` + `MUTATOR_REGISTRY[]` + 三处接线；5a/b/c 机检 = `tests/trirv_cc_hir_verify_lock.py`；A12/A13 已把两层接成真检查，`HIR_UNIMPL` 归零；A15 起登记表/调用点阶段字面量统一为 `HIR_S1_ORD`） | `tests/trirv_cc_hir_verify_lock.py`；架构页 §三 |
 | G-MEM-1 | 所有权登记与冲突访问检测（伞条目） | 持续（M3 起） | 未开始（登记表已建 `docs/OWNERSHIP.md`；拆为 `G-MEM-2/3/4` 三条，见下） | —— |
 | G-MEM-2 | `O-1a` 所有权登记完整性 | 持续 | 未开始（登记表已建，锁未建） | —— |
@@ -276,9 +276,13 @@ L7 锁的是**反向**——旧东西不许回潮（退役宏定义数 = 0、类
 
 ```text
 锁绿 = 已知缺口已登记 + 无新增缺口 + 无死条目
-锁绿 ≠ 能力补齐 = 豁免表非空时，能力面仍有缺口
-豁免表清零（FIX-ISA-PORT-02a…02d 完成）后，锁绿才等于能力补齐
+锁绿 ≠ 能力补齐 = 豁免表里有「待补」项时，能力面仍有缺口
+豁免表只剩「永久豁免」（结构上不补）时，锁绿 = 能力补齐
 ```
+
+**当前状态（02d 收口）**：豁免 2 条 = PRIV `MRET`/`WFI`（用户态编译器永不发射，属永久项），
+所以 **ISA 面已「锁绿 = 能力补齐」**。机检口径见 `tests/trirv_cc_itab_lock.py` L 组：
+`VM 解码集 − ITAB − 特判` 必须**恰好等于**豁免集——差额多一条或少一条都红。
 
 **汇报纪律**：写进度时两个数一起写。豁免只剩永久项时写「ISA 对账 缺口 0 / 死条目 0，豁免 2 条（PRIV 永久）」——
 此时两个口径合一，可以直说「能力补齐」。
