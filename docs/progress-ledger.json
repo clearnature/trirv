@@ -2221,6 +2221,25 @@
     "tmp/coverage_m35"
    ],
    "next": "五闸门终验通过，解除 TF45 双轨解封前置；解封本身为独立节点（解除 TRV-TEMP-FLOAT-GUARD、打通 TF45 类型/隐式转换/硬件 F 指令发射、多列对拍），需另行开工与裁决"
+  },
+  {
+   "batch": "M3.5 解封口径裁决与 F1–F7 逐项定义成文（2026-12-11，用户四项拍板；纯文档面，不改编译器源码）——用户裁决 D1=历史八项归并（不取 float.h 七点方案）、D2=移植 tri-tcc 成熟 F 编码路径（不从零新建）、D3=精确有理数预言机为唯一裁判、D4=按语义五组逐批解除 17 处拦截。承接「拆成原子任务清单」，落任务 #26–44（4 裁决门 + 15 执行任务，全部 pending）。新增 ADR-56-F1-F7-SCOPE.md 为权威逐项口径，覆盖 ROADMAP 笼统提法与 cpp/README 七 bug 说法",
+   "commit": "本笔",
+   "src_sha256_16": "33fbd6a16ead6325",
+   "lines": 14457,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "decision": "全库检索确认 F1–F7 无权威逐项文案，存在三种冲突口径（ROADMAP=清 float.h double 回退 + F5=oracle 同步；cpp/README=C++ 回审七 bug；历史记忆=八项根因）。用户裁决取历史八项归并成七项：tf_divf+tf_sqrt 合并为 F2（同属 FPU 回退）；「三向差分统一 runner」与 ROADMAP 明文 F5=Python oracle 同步合并为 F5，编号正好对上。八→七后真正留在解封工作面的只有 F2（tf_sqrt :439-440 的 sqrt((double))*pow FPU 防御路径）与 F5 全域网格铺开；F1（tf_add >44 整数对阶）、F3（_Alignas 原始值 + ALND 堆翻容）、F4（_BitInt 按 ADR-43 收敛）均已销项只需机检锁钉住不回潮；F6/F7 在 tinycc/ 冻结面且非解封前置。写作纪律：不得把已销项重写成待办",
+   "census": [
+    "docs"
+   ],
+   "new_suite": "ADR-56-F1-F7-SCOPE.md：七项逐项定义表（历史根因/当前态实测/验收判据）+ 四项裁决记录 + F6/F7 冻结面界定 + 任务 #26–44 批次映射",
+   "next": "按 D4 五组顺序推进解封批次 1（P1 已由本 ADR 兑现；P2 对应 F2 去 FPU + 全域网格、P3 对应 F5 T5 框架、P4 对应 D3 T6 三列/双列门禁）；批次 2 依 D2 移植 tri-tcc 路径建 cc 侧 F 后端，再批次 3 解拦截、批次 4 终验"
   }
  ]
 }
