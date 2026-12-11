@@ -25,6 +25,7 @@
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -46,14 +47,12 @@ SPECIAL_EVIDENCE = {"EBREAK": "strcmp(op,\"EBREAK\")", "FENCE": "strcmp(op,\"FEN
 
 # ---- 豁免清单（逐条依据；编号与 docs/arch/isa-port-audit.md §2 表格一致）----
 # 结构：(op, funct, funct2, 依据编号)
+# **只减不增**：FIX-ISA-PORT-02a（2026-12-11）补完 AUIPC(1) + A 扩展(9) 后，
+# U-1 与 A-1 两条依据整条划掉，35 → 25。清掉的条目不许回来（B 组「豁免项都不在 ITAB」反向兜住）。
 EXEMPT = []
-# U-1：AUIPC——待裁决，不是永久豁免。当前 codegen 走 LUI+ADDI 分段装载，0 处发射。
-EXEMPT.append((8, 0, 0, "U-1"))
 # P-1：MRET/WFI——特权指令，用户态编译器永不发射；VM 有实现是给裸机/固件路径。
+# 这两条是**永久豁免**，不是待补缺口（用户态永远不会有 MRET 的 codegen 需求）。
 EXEMPT += [(17, 0, 0, "P-1"), (17, 1, 0, "P-1")]
-# A-1：A 扩展 9 条——C11 atomic 未实现；`_Atomic` 落地前编译器不发射、语料不含。
-EXEMPT += [(18, 0, 0, "A-1"), (18, 0, 1, "A-1")]
-EXEMPT += [(18, 1, i, "A-1") for i in range(7)]
 # F-1..F-4：F 扩展 13 名 / 23 三元组——**不是「某档未解封」**：TF20 与 TF45 两档都在 IDEFS 里，
 # 真正的分界是 trirv_cc 无浮点 codegen（libc 的 double 走 TF45 raw 载体的整数搬运）。
 EXEMPT += [(19, i, 0, "F-1") for i in range(5)]     # FADD/FSUB/FMUL/FDIV/FSQRT · TF20
@@ -160,7 +159,7 @@ def main():
     miss_doc = [r for r in ids if r not in audit]
     check("B 每条豁免都有审计文档里的依据编号（%s）" % sorted(ids), not miss_doc, miss_doc)
     total = len(EXEMPT)
-    check("B 豁免总数为 35 三元组（审计表口径，实测 %d）" % total, total == 35, total)
+    check("B 豁免总数为 25 三元组（02a 清掉 U-1 + A-1 共 10 条后口径，实测 %d）" % total, total == 25, total)
 
     # ---------- C. 反向：ITAB 不留死条目 ----------
     dead = {(op, fu, f2) for _n, op, fu, f2, fmt in itab if fmt != 5} - vm_set
@@ -269,6 +268,64 @@ def main():
     check("E 已删的 SEQ 被 find_inst 硬失败接管（rc=%d）" % r.returncode, r.returncode == 3)
     check("E SEQ 硬失败不留产物", not os.path.exists(seqout))
 
+    # ---------- G. FIX-ISA-PORT-02a：AUIPC + A 扩展 9 条——编得出、编码对、字段不换位 ----------
+    # 只验「表里有这一行」不够。A 扩展的字段语义是 rs1=地址、rs2=源值、rd=旧值，
+    # 与普通 R 型 `op rd, rs1, rs2` **相反**；一旦套用通用路径，编出来的字 VM 认得、
+    # 也能解码，但读写的是错地址（比编不出来危险得多）。所以这里不看集合，看**解码回来的字段**。
+    ATOMIC_CASES = [  # (助记符, 期望 (op,funct,funct2), rd, rs1=地址, rs2=源值)
+        ("LRW",     (18, 0, 0), 1, 2, 0),
+        ("SCW",     (18, 0, 1), 3, 5, 4),
+        ("AMOADD",  (18, 1, 0), 6, 8, 7),
+        ("AMOSWAP", (18, 1, 1), 9, 11, 10),
+        ("AMOAND",  (18, 1, 2), 12, 14, 13),
+        ("AMOOR",   (18, 1, 3), 15, 17, 16),
+        ("AMOXOR",  (18, 1, 4), 18, 20, 19),
+        ("AMOMIN",  (18, 1, 5), 21, 23, 22),
+        ("AMOMAX",  (18, 1, 6), 24, 26, 25),
+    ]
+
+    def probe_isa(cc_bin, tag):
+        """编一个含 AUIPC + A 扩展的 TRVO，把产物解码回字段。返回 (dict, msg)。"""
+        dg = os.path.join(_bootstrap.run_dir(), "isa_probe_" + tag)
+        shutil.rmtree(dg, ignore_errors=True)
+        os.makedirs(dg)
+        lib = os.path.join(dg, "probe.trvo")
+        with open(lib, "w") as fp:
+            fp.write("TRVO 1\nFUNC tf_isa 0\nLINE AUIPC x5, 12345\n")
+            for nm, _t, rd, rs1, rs2 in ATOMIC_CASES:
+                fp.write("LINE %s x%d, (x%d)\n" % (nm, rd, rs1) if nm == "LRW"
+                         else "LINE %s x%d, x%d, (x%d)\n" % (nm, rd, rs2, rs1))
+            fp.write("LINE JALR zero, 0(ra)\nENDFUNC\nEND\n")
+        mc = os.path.join(dg, "probe.c")
+        with open(mc, "w") as fp:
+            fp.write("int tf_isa(void);\nint main(void){ return tf_isa()==0?0:1; }\n")
+        out = os.path.join(dg, "probe.trv")
+        r = run([cc_bin, mc, out, "-l", lib])
+        msg = (r.stdout + r.stderr)
+        got = {}
+        if r.returncode == 0 and os.path.exists(out):
+            for w in _trvio.load_bytes(open(out, "rb").read())[0]:
+                x = isa.decode(w)
+                nm = x.get("inst")
+                if nm in got:
+                    continue
+                if nm == "AUIPC":
+                    got[nm] = (x["opcode"], x["rd"], x["imm"])
+                elif nm in {c[0] for c in ATOMIC_CASES}:
+                    got[nm] = (x["opcode"], x["funct"], x["funct2"],
+                               x["rd"], x["rs1"], x["rs2"])
+        return got, msg, r.returncode
+
+    got, msg, rc = probe_isa(cc, "real")
+    check("G 含 AUIPC + A 扩展的输入编译成功（rc=%d）" % rc, rc == 0, msg[-220:])
+    check("G 不报 unknown mnemonic（表项真被 find_inst 命中）", "unknown mnemonic" not in msg, msg[-220:])
+    check("G AUIPC 编成 (op=8, rd=5, imm=12345)",
+          got.get("AUIPC") == (8, 5, 12345), got.get("AUIPC"))
+    for nm, trip, rd, rs1, rs2 in ATOMIC_CASES:
+        want = (trip[0], trip[1], trip[2], rd, rs1, rs2)
+        check("G %s 字段映射 rs1=地址 rs2=源值 rd=旧值（期望 %s）" % (nm, want),
+              got.get(nm) == want, got.get(nm))
+
     # ---------- F. 能红自证（`--red`）：把三种违规注入源码文本副本，锁必须各自报出 ----------
     if "--red" in sys.argv:
         base = open(CC_SRC).read()
@@ -291,6 +348,45 @@ def main():
             base.replace('{"x1",1},{"x2",2},{"x3",3},{"x4",4},', '{"x2",2},{"x3",3},{"x4",4},'),
             lambda iset, vmset, t: [r for r in ("x1", "x2", "x3", "x4")
                                     if r not in parse_regtab(t)[0]])
+
+        # 02a 的两条：补上的东西又被删掉，A 组的正向差额必须报出（不能靠「豁免表里还有」兜）
+        red("从 ITAB 删 AUIPC（02a 补的又漏回去）",
+            base.replace('    {"AUIPC",O_AUIPC,0,0,3},\n', ''),
+            lambda iset, vmset, t: vmset - iset - {(o, f, f2) for o, f, f2, _r in EXEMPT} - SPECIAL)
+        red("从 ITAB 删 AMOMAX（A 扩展 9 条缺 1）",
+            base.replace(',{"AMOMAX",O_ATOMIC,1,6,0}', ''),
+            lambda iset, vmset, t: vmset - iset - {(o, f, f2) for o, f, f2, _r in EXEMPT} - SPECIAL)
+
+        # 编码级红自证：**集合对不等于字段对**。这两条变异都仍在 VM 解码集内
+        # （A 组不会红），只有 G 组按字段核对才抓得住——这正是「编得出」与「编得对」的差。
+        def enc_red(tag, mutated):
+            d4 = os.path.join(_bootstrap.run_dir(), "isa_red_" + re.sub(r"\W+", "_", tag))
+            shutil.rmtree(d4, ignore_errors=True)
+            shutil.copytree(os.path.join(ROOT, "cc"), d4)
+            sp4 = os.path.join(d4, "trirv_cc.c")
+            with open(sp4, "w") as fp:
+                fp.write(mutated)
+            b4 = os.path.join(d4, "cc_isa_red")
+            rb4 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
+                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-o", b4, sp4],
+                                 capture_output=True, text=True)
+            if rb4.returncode != 0:
+                check("G 红自证：%s 变异体构建成功" % tag, False, rb4.stderr[-200:])
+                return
+            g4, m4, rc4 = probe_isa(b4, "red_" + re.sub(r"\W+", "_", tag))
+            wrong = [nm for nm, trip, rd, rs1, rs2 in ATOMIC_CASES
+                     if g4.get(nm) != (trip[0], trip[1], trip[2], rd, rs1, rs2)]
+            au_bad = g4.get("AUIPC") != (8, 5, 12345)
+            check("G 红自证：%s 被字段核对抓出（字段错 %s，AUIPC 错 %s，rc=%d）"
+                  % (tag, wrong, au_bad, rc4), bool(wrong) or au_bad, (m4 or "")[-220:])
+
+        ENC_TAIL = ("        if(rd<0||rs1<0||(wants==3&&rs2<0)) return 0;\n"
+                    "        return encR(d->op,d->f2,rs2,rs1,d->fu,rd);")
+        assert ENC_TAIL in base
+        enc_red("A 扩展把 rs1/rs2 换位（套通用 R 型路径的典型事故）",
+                base.replace(ENC_TAIL, ENC_TAIL.replace("d->f2,rs2,rs1", "d->f2,rs1,rs2")))
+        enc_red("AUIPC 表项写成 LUI 的 opcode（把 AUIPC 当 LUI 别名）",
+                base.replace('{"AUIPC",O_AUIPC,0,0,3},', '{"AUIPC",O_LUI,0,0,3},'))
 
     print("ITAB_LOCK_REGNAME %s  %d PASS / %d FAIL" % ("OK" if not bad else "FAIL", ok, bad))
     raise SystemExit(1 if bad else 0)

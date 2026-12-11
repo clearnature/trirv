@@ -102,6 +102,8 @@ static void err_gate(void){ if(CX.err_cnt) exit(1); }
 #define O_TLIT 22
 #define O_TC 23
 #define O_ZICSR 16
+/* A 扩展（LRW/SCW/AMO*）：VM 与 Python 汇编器同编号 */
+#define O_ATOMIC 18
 #define O_MEXT 13
 #define O_DIVEXT 14
 #define O_REMEXT 15
@@ -301,6 +303,19 @@ static const InstDef ITAB[] = {
     {"BEQ",O_BRANCH,0,0,2},{"BNE",O_BRANCH,1,0,2},{"BLT",O_BRANCH,2,0,2},
     {"BGE",O_BRANCH,3,0,2},{"BLTU",O_BRANCH,4,0,2},{"BGEU",O_BRANCH,5,0,2},
     {"JAL",O_JAL,0,0,3},{"JALR",O_JALR,0,0,1},{"LUI",O_LUI,0,0,3},
+    /* AUIPC（FIX-ISA-PORT-02a）：U 型 {8,0,0}，语义 rd = old_pc + imm*3^7
+       （vm/trirv_vm.c:1939）。此前只有豁免没有表项——手写 AUIPC 被 find_inst 硬失败。
+       注意它**不是** LUI 的别名：LUI 取 imm 做常数，AUIPC 加的是当前 PC。
+       opcode 8 写字面量：`O_AUIPC` 属 L7 已退役宏（孤儿宏名单），不得为整齐新增宏——
+       同 `TPACK/TUNPACK` 的 opcode 12 处理。 */
+    {"AUIPC",8,0,0,3},
+    /* A 扩展（02a）：{18,0,0}=LRW、{18,0,1}=SCW、{18,1,0..6}=AMO*（对齐
+       isa/trirv_isa.py:158 与 vm/trirv_vm.c:257）。fmt=0 但**不走通用 R 型语法**：
+       地址寄存器在括号里（详见 asm_line 的 O_ATOMIC 分支）。 */
+    {"LRW",O_ATOMIC,0,0,0},{"SCW",O_ATOMIC,0,1,0},
+    {"AMOADD",O_ATOMIC,1,0,0},{"AMOSWAP",O_ATOMIC,1,1,0},{"AMOAND",O_ATOMIC,1,2,0},
+    {"AMOOR",O_ATOMIC,1,3,0},{"AMOXOR",O_ATOMIC,1,4,0},
+    {"AMOMIN",O_ATOMIC,1,5,0},{"AMOMAX",O_ATOMIC,1,6,0},
     /* SEQ/SNE 已删（2026-12-10 LOCK-ITAB-01）：编码 {11,funct=3,f2=0/1} 在 VM 解码表
        （vm/trirv_vm.c opcode 11 只有 funct 0/1/2）里**不存在**，属「编得出、跑不出」的死条目。
        VM 解码表是权威，ITAB 对齐它，不是反过来；需要 seq/sne 时用 SUB+SLTIU 组合，
@@ -364,6 +379,20 @@ static int reg_ck(const char*n,const char*op){
         ASM.NBADREG++;
     }
     return r;
+}
+/* `(rs1)` 形式的地址操作数（A 扩展用；与 LW/SW 的 imm(rs1) 同形但无偏移）。
+ * 只接受「左括号 + 寄存器名 + 右括号 + 可有尾空格」——`(a0`、`(a0)x`、`8(a0)` 一律拒，
+ * 返回 -1（不用 -1 冒充寄存器：调用方判 <0 即 return 0，不会走到 putf 的 overflow）。 */
+static int asm_paren_reg(char *s,const char *op){
+    while(*s==' '||*s=='\t') s++;
+    if(*s!='(') return -1;
+    char rr[32]; int k=0; char *q=s+1;
+    while(*q&&*q!=')'&&k<31) rr[k++]=*q++;
+    rr[k]=0;
+    if(*q!=')') return -1;
+    q++; while(*q==' '||*q=='\t') q++;
+    if(*q) return -1;
+    return reg_ck(rr,op);
 }
 static const char* regname(int r){
     static char buf[8];
@@ -11998,6 +12027,36 @@ static uint32_t asm_line(const char*line,int idx){
         }
     }
     if(!strcmp(op,"EBREAK")) return encI(O_SYSTEM,0,0,1,0);
+
+    /* A 扩展（FIX-ISA-PORT-02a）：LRW / SCW / AMO*。
+     * 语法把**地址寄存器放在括号里**，与 LW/SW 的 `imm(rs1)` 同形：
+     *     LRW    rd, (rs1)              读并建保留，rd = 旧值
+     *     SCW    rd, rs2, (rs1)         条件写，rd = 成功标志（0/1）
+     *     AMO*   rd, rs2, (rs1)         读改写，rd = 旧值
+     * 为什么不走下面的通用 R 型路径：那里语法是 `op rd, rs1, rs2`、字段映射 rs1←ops[1]、
+     * rs2←ops[2]；直接套会把**地址与源值换位**——编出来的字 VM 认得、也能解码，
+     * 但读写的是错地址（比编不出来危险得多；与 TNOT 换位事故同族）。
+     * 字段对齐 isa/trirv_isa.py:156-160 与 vm/trirv_vm.c:257：rs1=地址、rs2=源值、rd=旧值；
+     * LRW 的 rs2 被 VM 忽略，写 0。 */
+    if(d->op==O_ATOMIC){
+        int wants = (!strcmp(op,"LRW"))? 2 : 3;      /* LRW 只有 rd,(rs1) */
+        if(no!=wants){
+            if(ASM.ASM_FINAL)
+                fprintf(stderr,"[asm] %s 需要 %d 个操作数（%s），实得 %d（line: %s）\n",
+                        op,wants, wants==2? "rd, (rs1)" : "rd, rs2, (rs1)", no, line);
+            return 0;
+        }
+        int rd=reg_ck(ops[0],op);
+        int rs2=0, rs1;
+        if(wants==2){
+            rs1=asm_paren_reg(ops[1],op);
+        }else{
+            rs2=reg_ck(ops[1],op);
+            rs1=asm_paren_reg(ops[2],op);
+        }
+        if(rd<0||rs1<0||(wants==3&&rs2<0)) return 0;
+        return encR(d->op,d->f2,rs2,rs1,d->fu,rd);
+    }
 
     if(d->fmt==0){ /* R: op rd, rs1, rs2 */
         /* TNOT 特判：{11,funct=0,funct2=2} → encR(op, f2=2, rs2=0, rs1, funct=0, rd)。
