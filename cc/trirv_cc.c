@@ -9160,6 +9160,23 @@ static void emit_rr(const char*op,int rd,int rs1,int rs2){
     snprintf(buf,sizeof(buf),"%s %s, %s, %s",op,regname(rd),regname(rs1),regname(rs2));
     rec_from_line(buf);
 }
+/* B3-1（M3.5 解封 F 后端地基）：freg 专用 R 型发射原语。
+ * 与 emit_rr 的差别不是「多一个名字」，而是**编号空间与失败纪律**：
+ *   - emit_rr 收整数 TPOOL 编号，异常回退用 regname(x0..x31)；
+ *   - emit_frr 收 freg 编号（VM 独立寄存器文件 vm/trirv_vm.c:365 的 freg[32]），
+ *     opcode/字段/编号任一不合法就返回 -1 且**不产出任何记录**——绝不静默编出
+ *     「按整数编号解释的 F 指令」。
+ * 本原语只接 F 算术族（ITAB op=19：FADD/FSUB/FMUL/FDIV/FSQRT 及 .S 档）；
+ * 比较族（op=21）、访存/转换（op=20）等能力就绪后再扩，不留半成品边界。
+ * 当前调用方只有白盒自检 fcode_selftest，不碰 eval()/TPOOL/fsem。 */
+static int emit_frr(const char*op,int fd,int fs1,int fs2){
+    const InstDef*d=find_inst(op);
+    if(!d||d->fmt!=0||d->op!=19) return -1;
+    if(fd<0||fd>31||fs1<0||fs1>31||fs2<0||fs2>31) return -1;
+    rec_push(rec_pack_ts((int)(d-ITAB)+REC_KIND_INS,0,
+                         rec_bpack(fd,fs1),rec_cpack(fs2,0,0),TY_SRC_NA));
+    return 0;
+}
 static void emit_rr1(const char*op,int rd,int rs1){
     const InstDef*d=find_inst(op);
     if(d&&d->fmt==0&&!strcmp(d->n,"TNOT")&&rd>=0&&rd<32&&rs1>=0&&rs1<32){
@@ -13453,6 +13470,59 @@ static uint32_t rec_encode(long long r,int idx){
     return encU(d->op,imm,b0);                /* LUI */
 }
 
+/* B3-1 机器码自检（TRV_FCODE_SELFTEST=1，只报不写产物、main 早期返回）：
+ * 证明 emit_frr → rec → rec_encode 这条链产出的 F 算术机器码与权威 ISA
+ * （isa/trirv_isa.py 的 enc_R/INST；期望值由该模块离线逐位生成后固化于此）一致。
+ * 期望表覆盖四条算术 opcode 与边界寄存器号（0/31/中间值）；
+ * 另测越界编号与非 F opcode 必须被拒且不产出记录——「越界静默编出」比报错危险。 */
+static int fcode_selftest(void){
+    static const struct { const char*op; int fd,fs1,fs2; uint32_t want; } C[]={
+        {"FADD",0,0,0,129140182u},
+        {"FADD",31,31,31,179175205u},
+        {"FADD",5,28,30,177521131u},
+        {"FSUB",0,31,17,156856033u},
+        {"FMUL",15,7,23,165952171u},
+        {"FDIV",31,0,15,153062425u}
+    };
+    int n=0,bad=0;
+    for(unsigned k=0;k<sizeof(C)/sizeof(C[0]);k++){
+        int before=CG.NREC, rc=emit_frr(C[k].op,C[k].fd,C[k].fs1,C[k].fs2);
+        n++;
+        if(rc!=0||CG.NREC!=before+1){
+            bad++; fprintf(stderr,"FCODE_SELFTEST %s f%d,f%d,f%d 发射失败(rc=%d,nrec+%d)\n",
+                           C[k].op,C[k].fd,C[k].fs1,C[k].fs2,rc,CG.NREC-before);
+            continue;
+        }
+        uint32_t w=rec_encode(rec_getv(before),before);
+        n++;
+        if(w!=C[k].want){
+            bad++; fprintf(stderr,"FCODE_SELFTEST %s f%d,f%d,f%d 编码 %u 应为 %u\n",
+                           C[k].op,C[k].fd,C[k].fs1,C[k].fs2,w,C[k].want);
+        }
+    }
+    { /* 越界：freg 只有 f0..f31；越界/非 F opcode 必须返回 -1 且不产出记录 */
+        const int badv[][3]={{32,0,0},{-1,0,0},{0,32,0},{0,0,-1},{0,0,32}};
+        for(unsigned k=0;k<sizeof(badv)/sizeof(badv[0]);k++){
+            int before=CG.NREC;
+            int rc=emit_frr("FADD",badv[k][0],badv[k][1],badv[k][2]);
+            n++;
+            if(rc!=-1||CG.NREC!=before){
+                bad++; fprintf(stderr,"FCODE_SELFTEST 越界 (%d,%d,%d) 未被拒(rc=%d,nrec+%d)\n",
+                               badv[k][0],badv[k][1],badv[k][2],rc,CG.NREC-before);
+            }
+        }
+        int before=CG.NREC;
+        int rc=emit_frr("ADD",1,2,3);
+        n++;
+        if(rc!=-1||CG.NREC!=before){
+            bad++; fprintf(stderr,"FCODE_SELFTEST 非 F opcode ADD 未被拒(rc=%d,nrec+%d)\n",
+                           rc,CG.NREC-before);
+        }
+    }
+    fprintf(stderr,"FCODE_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
+    return bad;
+}
+
 static uint32_t* assemble_all(int*pn){
     /* 符号地址展开记录描述“本次汇编”的布局：跨调用累加会让 write_trv2 按
      * 旧布局的槽位回写（2026-12-04 实测：旧驱动 TRV2 路径汇编两次，长分支
@@ -14024,6 +14094,8 @@ int main(int argc,char**argv){
                    return (b1+b2+b3)?91:0; } }
     { const char*st=getenv("TRV_FREG_SELFTEST");     /* 02b-0：F 寄存器面（FRTAB + freg_ck） */
       if(st&&*st) return freg_selftest()?92:0; }
+    { const char*st=getenv("TRV_FCODE_SELFTEST");    /* B3-1：F 算术机器码与权威 ISA 逐位一致 */
+      if(st&&*st) return fcode_selftest()?94:0; }
     { const char*st=getenv("TRV_HIR_L3_SELFTEST");   /* M3-3d-2（O-1c）：层 3 冲突访问矩阵 12 例 */
       if(st&&*st) return hir_l3_selftest()?93:0; }
     CX.types=type_ctx_new(NULL);

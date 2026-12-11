@@ -2288,6 +2288,32 @@
     "docs"
    ],
    "next": "批次2-B1 收口（#34 ✓，裁决A机检锁，不改源码）。下一步 B2（#35）：trirv_cc 隐式算术转换（int↔float 提升规则），替换 5079/5083 的语义拦截——这是第一笔真正改 cc/trirv_cc.c 的实质工作，自带账本条目且 src_sha256_16 == 提交后指纹、走红自证、过门禁。B2 完成后 B3/B4/B5（算术/比较/访存发射），再回头解 P4 浮点三列（#33），然后批次3解17处拦截、批次4终验。"
+  },
+  {
+   "batch": "解封批次2-B3-1 地基笔（2026-12-11，用户拍板四步推进 B3）：freg 发射原语 + F 算术机器码与权威 ISA 逐位一致自检。解封线第一笔真正改 cc/trirv_cc.c 的源码笔，但地基不接 eval/TPOOL/fsem，零静默错编风险。新增 emit_frr + fcode_selftest + TRV_FCODE_SELFTEST 入口；新增 tests/trirv_cc_freg_emit.py 并登记 run_all_tests；ADR-56 增 B3-1 落地段",
+   "commit": "本笔",
+   "src_sha256_16": "46fe0ed47720c2ac",
+   "lines": 14529,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20006667,
+   "heap_note": "39.8%（fast ④堆探针实测 20006667 / 50266112 tryte；闸门 ≤55.0%、红线 60.0%；比第94条 39.7%/19957689 微升来自新增 72 行 C 代码与自检表，新增路径只在 TRV_FCODE_SELFTEST 环境开关下运行、不进生产发射面）",
+   "decision": "用户拍板：按四步推进 B3，地基笔按「freg 发射原语 + 机器码与 ISA 逐位一致自检 + 红自证 + 账本/门禁」独立验收，不把 eval 接入硬塞进地基笔，每步原子可回滚。B3 验真已证编码层齐备（ITAB fmt=0/freg_ck/VM/rec 只存 0..31 编号），真缺口是代码生成期的 freg 语义原语（emit_rr 收整数 TPOOL，格式相同 ≠ 字段语义相同）。地基笔只新增 emit_frr（只接 ITAB op=19 F 算术族、fd/fs1/fs2 ∈ 0..31、非法 return -1 且不产记录、无 regname 文本回退、字段 rd=fd/rs1=fs1/rs2=fs2、标 TY_SRC_NA）+ fcode_selftest 白盒自检；eval_bin 调用面由机检锁钉死为封闭。",
+   "new_suite": "tests/trirv_cc_freg_emit.py 21 项：源码文本断言（emit_frr 定义/白名单/越界/字段打包/无文本回退、调用面恰好 1 定义+3 自检调用、eval_bin 未接入、TRV_FCODE_SELFTEST 入口）；isa.encode 独立复算 6 组期望值与 C 固化表逐位对拍（防期望表自身写错）；白盒探针 FCODE_SELFTEST 18/18 rc=0、既有 FREG_SELFTEST 40/40 不回归。--red 四变异（字段换位 / 越界上界 31→32 / opcode 白名单 19→11 放进 ADD / 期望值改错 1）全部真生效且重编译后自检必红。",
+   "gate": "fast 四探针全绿（329s）：①类型 16+8、②VMT 36、③差分恒等 44 例（基线接受 43、目标相同 43/不同 0、ASan/UBSan 0）、④堆 39.8%；源码指纹 46fe0ed47720c2ac / 14529 行。白盒 FCODE_SELFTEST 18/18（6 组编码逐位对拍 + 5 组越界 + 1 组非 F opcode 全拒），FREG_SELFTEST 40/40。机检锁绿 21/0、红自证 29/0（四变异真生效）。",
+   "census": [
+    "cc",
+    "tests",
+    "docs",
+    "tmp/routeb/m35/logs",
+    "tmp/routeb/m35/b31"
+   ],
+   "next": "B3-1 完成（#45 ✓）。下一步 B3-2（#46）：eval() 浮点值域与 LW↔FLW 搬运接入——让 emit_frr 进入生产调用面，梳理浮点表达式在 eval()/load_mem/栈槽往返的值域状态与生命周期，撤掉搬运或混用编号须红、ASan/UBSan 零报错。之后 B3-3（#47 字面量 TF45 + eval_bin 算术/FCVT 发射）、B3-4（#48 按 D4 解算术拦截 + 多列对拍）。地基之后才接 eval，禁止反过来。"
   }
  ]
 }
