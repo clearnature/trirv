@@ -2362,6 +2362,30 @@
     "docs"
    ],
    "next": "B3-3a 完成（#47 第一原子笔 ✓，编码地基调用面封闭）。下一步 B3-3b：把值域切换接进 eval/load_mem + eval_bin 按操作数类型分派 F 算术发射 + 必要 FCVT，与 tri-tcc/VM 列对拍；届时 trv_tf45_enc_bits 才进入生产调用面（文本先经 strtod 得 binary64 位模式）。仍不解 float_guard 算术拦截（B3-4/D4）"
+  },
+  {
+   "batch": "解封批次2-B3-3b 第二原子笔（2026-12-12）：freg 值域设施地基——整数0..31/freg虚拟号64..95混合编号判据 + 8槽分配器 + 算术/搬运/FCVT 三类值域严格发射包装（只接 fval 虚拟号、混用即拒），调用面封闭零端到端影响",
+   "commit": "本笔",
+   "src_sha256_16": "425de17b4a5cdd29",
+   "lines": 14932,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20429064,
+   "heap_note": "40.6%（fast ④堆探针实测 20429064 / 50266112 tryte；闸门 ≤55.0%、红线 60.0%；比第100条 40.3%/20264733 微升来自新增 136 行 C 代码（值域判定 + 8槽池 + 四类发射包装 + fval_selftest 43 例表），新增路径只在 TRV_FVAL_SELFTEST 探针里走、生产面零调用；自举堆峰值套件 16/0，215s）",
+   "decision": "开工前只读验真，按先验真再销项把 B3-3b 字面描述（值域切换接 eval + eval_bin 算术发射 + FCVT 对拍）收敛为可原子验收的值域设施地基：①词法层 trv_tf45_enc_bits 接入需解两处 float_guard(:1780/:1861)=D4 第一组「词法4」，②eval/load_mem 一刀切切 freg 会打破 float_guard 同类型 9-tryte 载体豁免面(ecvt/fcvt/gcvt 的 double 形参，ADR-56 :135)，两者无端到端判据均划归 B3-4/D4-U1/U2；本笔只销 ADR-56 :113 判定的真缺口（freg 分配 + 值搬运 + FCVT 设施）。核心设计：整数物理号 0..31 零改动，freg 用高位 tag 虚拟号 64..95=64+物理号，整数5与f5分别是5与69，trv_fidx 区间判据当场拒混用——把「格式相同≠字段语义相同」从纪律落成机器判据；FCVT 本身混合编号(W: rd整数/rs1 freg; F: 反之)按 ITAB funct 5/8/7 判向，逆向即拒；底层复用 B3-1/B3-2 的 emit_frr/emit_flw/emit_fsw，包装只接 fval 号。调用面封闭：facq/emit_*_v 只被自检调用，不动 load_mem/store_mem，不解 fsem、不进 eval_bin",
+   "new_suite": "tests/trirv_cc_fval_domain.py：源码文本锁（混合编号区间判据/8槽池满池拒否/四类包装经 fidx 校验/FCVT funct 判向/rs2=0 字段打包/无移位运算/调用面封闭不进 eval/eval_bin/lex/fsem/load_mem）+ isa/trirv_isa.py:encode 独立复算固化 11 组机器码（FADD/FSUB/FMUL/FDIV + FLW/FSW + FCVT.W/.W.T/.F）+ 五探针不回归（FVAL 43/43、TF45ENC 22/22、FMEM 26/26、FCODE 18/18、FREG 40/40）+ --red 五变异（虚拟号基数64→65/满池拒否删除/算术整数号混入fidx换算退化为裸透传/FCVT方向反转/固化期望值改错1）全部真生效且必红（50/0→60/0）。注：算术混用变异只删 if 会被底层 emit_frr 的 fd<0 二次拦截（变异生效≠命中判据），故退化为 fidx 裸透传才命中。注册进 run_all_tests.py",
+   "gate": "fast 四探针全绿：①类型 16+8、②VMT 36、③差分恒等、④堆 40.6%；严格编译 gcc -std=c23 -pedantic-errors -Wall -Wextra -Werror 通过；ASan+UBSan 编译下 FVAL 43/43 零报错；std_lock 205/0（位运算/账本/棘轮/堆全绿）；源码指纹 1b116de50525c14a→425de17b4a5cdd29 / 14796→14932 行。机检锁绿 50/0、--red 60/0；B3-1/B3-2 旧锁按契约演进同步更新调用面计数（值域包装是封闭链路的合法一层，仍禁进 eval/load_mem）：FREG 22/0 --red 30/0、FMEM 35/0 --red 45/0",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "next": "B3-3b 完成（#50 ✓，值域设施地基调用面封闭）。下一步 B3-4/D4（#48/#39-#42）：按语义五组逐批解 17 处拦截（词法4→类型声明原型5→语义转换传参3→语句/全局/return3→注释2），届时本笔值域设施与 B3-3a TF45 编码才进生产调用面，与 tri-tcc/VM 列对拍；多组解拦截各自独立红自证，浮点 XFAIL 归零后做 M3.5 解封终验（#44）"
   }
  ]
 }

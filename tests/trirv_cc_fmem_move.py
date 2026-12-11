@@ -85,15 +85,22 @@ def audit(cc):
         check("1 freg 源 rs2=fs / rs1=base", "rec_bpack(fs,base)" in fsw)
         check("1 FSW 无文本回退", "regname(" not in fsw)
     # 调用面封闭：2 定义 + 正例 8 调用（表达式二选一）+ 越界 5×2 = 10 + 定义内无自调用
-    # 实际文本出现次数：定义 2 + selftest 里 isld?分支 2 + 越界 2 = 6
+    # 实际文本出现次数：定义 1 + selftest 里正例 1 + 越界 1 + B3-3b 值域包装 1 = 4
     nflw = cc.count("emit_flw(")
     nfsw = cc.count("emit_fsw(")
-    check("2 emit_flw 调用面封闭（1 定义 + 1 正例 + 1 越界）", nflw == 3, "实测 %d" % nflw)
-    check("2 emit_fsw 调用面封闭（1 定义 + 1 正例 + 1 越界）", nfsw == 3, "实测 %d" % nfsw)
+    # B3-3b 新增 emit_flw_v/emit_fsw_v 值域包装（只接 fval 虚拟号、整数 base），
+    # 是封闭链路的合法一层；包装本身仍只在 fval 自检里，不进 load_mem/store_mem。
+    check("2 emit_flw 调用面封闭（1 定义 + 1 正例 + 1 越界 + 1 值域包装）",
+          nflw == 4, "实测 %d" % nflw)
+    check("2 emit_fsw 调用面封闭（1 定义 + 1 正例 + 1 越界 + 1 值域包装）",
+          nfsw == 4, "实测 %d" % nfsw)
+    check("2 搬运包装经 fidx 校验（混合编号不裸用整数号）",
+          "int d=trv_fidx(fd);" in cc and "int s=trv_fidx(fs);" in cc)
     for fn in ("eval(", "eval_bin(", "load_mem(", "store_mem("):
         body = func_body(cc, "static int %s" % fn) or func_body(cc, "static void %s" % fn)
-        check("2 %s 未接 F 访存原语（载体豁免面）" % fn,
-              "emit_flw(" not in body and "emit_fsw(" not in body)
+        check("2 %s 未接 F 访存原语或值域包装（载体豁免面）" % fn,
+              "emit_flw(" not in body and "emit_fsw(" not in body
+              and "emit_flw_v(" not in body and "emit_fsw_v(" not in body)
     # rec_encode 的 FSW 特判
     enc = func_body(cc, "static uint32_t rec_encode(long long r,int idx){")
     check("3 rec_encode 有 opcode=20 的 S 型访存特判", "if(d->op==20)" in enc)

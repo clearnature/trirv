@@ -156,7 +156,28 @@ B1 原任务措辞「在 `trirv_cc` 记录字里给 TF45 类型表示」经源�
 - **自举双锁纪律（实测踩坑）**：首版 TriBn 直接移植 tri-gen 的 `<< >> | &`，std_lock 的 E 位运算锁当场 204/1 FAIL——三值 guest 上 `<< >>` 是 ×3^k/÷3^k、`& | ^` 逐 trit，宿主全绿、自举静默全错。改为乘除/加法模拟（`trv_pow2u`/`trv_pow2w` 乘法构造 2^n，`w<<bits` → `w×2^bits mod 2^32`，`w>>(32-bits)` → `w/2^(32-bits)`，`q|=1<<i` → `q+=2^i`，位拆解 `u>>63` → `u/2^63`）后位运算锁零命中。本段虽只在 host 自检调用，但锁按词法全扫源码闭包，无豁免。
 - **源码指纹变更**：`85da46faeb29ac6e` → `1b116de50525c14a`（14,621 → 14,796 行）。
 
-下一步 B3-3b：把值域切换接进 `eval`/`load_mem` + `eval_bin` 按操作数类型分派 F 算术发射 + 必要 FCVT，与 tri-tcc/VM 列对拍；届时 `trv_tf45_enc_bits` 才进入生产调用面（文本先经 strtod）。
+### 批次 2-B3-3b 落地（2026-12-12）：freg 值域设施地基（调用面封闭）
+
+按「先验真再销项」核对 B3-3b 字面描述（值域切换接 `eval` + `eval_bin` 算术发射 + FCVT 对拍），实测三部分中只有第三部分的基础设施可原子验收，故收敛边界：
+
+| 字面描述的部分 | 验真结论 | 归属 |
+|---|---|---|
+| 词法层字面量接入（文本经 strtod → `trv_tf45_enc_bits`） | 词法层两处 `float_guard` 拦截（`:1780/:1861`）是 D4 五组的第一组「词法 4」，解开才有生产判据 | B3-4/D4-U1，不越界到本笔 |
+| `eval`/`load_mem` 值域切换（LW↔FLW） | 一刀切切 freg 会打破 `float_guard` 放行的同类型 9-tryte 载体豁免面（ecvt/fcvt/gcvt 的 double 形参，`:135` 已判） | 与解拦截同批（U1/U2）才有一致判据 |
+| freg 分配 + 值搬运 + FCVT 发射设施 | 真缺口（`:113`）且可建在封闭调用面里、可逐位自检 | **本笔 B3-3b** |
+
+本笔落地的设施：
+- **混合编号空间**：整数寄存器物理号 `0..31`（REGTAB/TPOOL 零改动）；freg 虚拟号 `64..95 = 64 + 物理 freg 0..31`。两类同是 `int` 但不同号——整数 5 与 f5 分别是 5 与 69，混入即被 `trv_fidx` 区间判据拒绝。物理号只在发射包装内部换算，绝不出值域层。这条把「格式相同 ≠ 字段语义相同」从纪律落成机器判据。
+- **8 槽 freg 分配器**：`facq/frel/fin_fp`（`TRV_FVAL_CAP=8`，与 tri-gen 浮点槽位同口径），满池 `return -1` 不产记录、释放后可复用。
+- **三类值域严格发射包装**：`emit_farith_v`（算术）/`emit_flw_v`/`emit_fsw_v`（搬运）/`emit_fcvt_v`（转换）。FCVT 本身混合编号：`FCVT.W/.W.T` 的 rd 是整数、rs1 是 freg；`FCVT.F` 反之；方向由 ITAB funct（5/8=f2i、7=i2f）判定，逆方向即拒。底层复用 B3-1/B3-2 的 `emit_frr/emit_flw/emit_fsw`，但包装只接 fval 虚拟号。
+- **`fval_selftest`（`TRV_FVAL_SELFTEST=1`，main 早期返回）**：43 项——编号判定边界 6、算术 4×2、搬运 4×2、FCVT 3×2、整数号混入/越界/非 F opcode 11 项全拒且不产记录、分配器 8 槽边界与释放复用 5 项。11 组机器码期望值由 `isa/trirv_isa.py:encode` 离线独立复算，不照抄 C 表。实测 43/43；TF45ENC 22/22 / FMEM 26/26 / FCODE 18/18 / FREG 40/40 不回归；ASan/UBSan 零报错。
+- **`tests/trirv_cc_fval_domain.py`**：源码文本锁（混合编号判据/8 槽池/三类包装/调用面封闭不进 eval/eval_bin/lex/fsem/load_mem）+ ISA oracle 独立复算 11 组期望值 + 五探针不回归 + `--red` 五变异——虚拟号基数 64→65、满池拒否删除、算术整数号混入（fidx 换算退化为裸透传，避免被底层 `emit_frr` 的 `fd<0` 二次拦截而「变异生效≠命中判据」）、FCVT 方向判定反转、固化期望值改错 1——全部真生效且探针必红（50/0 → --red 60/0）。注册进 `run_all_tests.py`。
+
+**边界纪律**：调用面封闭——`facq/emit_*_v` 只被 `fval_selftest` 调用；不动 `load_mem/store_mem` 类型分派（保 float_guard 载体豁免面）；不解 `fsem` 算术拦截、不接 `eval_bin`（属 B3-4/D4，须与端到端对拍同批）。零端到端影响。
+
+**源码指纹变更**：`1b116de50525c14a` → `425de17b4a5cdd29`（14,796 → 14,932 行）。
+
+下一步 B3-4/D4：按语义五组逐批解 17 处拦截（词法 4 → 类型声明原型 5 → 语义转换传参 3 → 语句/全局/return 3 → 注释 2），届时本笔的值域设施与 B3-3a 的 TF45 编码才进入生产调用面，与 tri-tcc/VM 列对拍。
 
 ## 后果与验收
 

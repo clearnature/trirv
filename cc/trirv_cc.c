@@ -7683,6 +7683,7 @@ typedef struct CgState {
     int TPOOL[TPOOL_CAP];   /* t0 t1 t2 t3 t4 t5 s11 + 空闲 a0-a7 */
     int TN;   /* 当前函数可用临时槽数 */
     int TDN;   /* 已占用的临时深度 */
+    int FDN;   /* B3-3b：freg 值域已分配深度（虚拟号 64..95，池 0..7） */
     int CSAVE_OFF;
     int ARG_OFF;   /* 跨调用保存区 / 实参暂存区基址 */
     int ARG_SZ;   /* 每个嵌套深度实参块字节数（gen_func 设） */
@@ -13786,6 +13787,139 @@ static int fmem_selftest(void){
     return bad;
 }
 
+/* B3-3b（解封批次2·F 后端第三原子笔续）：freg 值域设施地基。
+ * 字面描述（值域切换接 eval + eval_bin 算术发射 + FCVT 对拍）经开工前验真不可整段照做：
+ * 词法层字面量接入与 eval_bin 生产调用都要解 float_guard 才有端到端判据（属 D4/U1），
+ * 越出本笔。本笔只落可原子验收的值域设施：混合编号判定 + 8 槽 freg 分配器 +
+ * 算术/搬运/转换三类发射包装，调用面封闭只在白盒自检。
+ *
+ * 混合编号空间：整数寄存器物理号 0..31（REGTAB/TPOOL 零改动）；freg 虚拟号
+ * 64..95 = 64 + 物理 freg 0..31。这样"整数 5 号寄存器"与"f5"不再同号同形——
+ * 同为 int 5 与 69，混用即刻被 fidx 判据拒绝，不靠注释纪律。物理号只在发射
+ * 包装内部由 trv_fidx() 换算，绝不出值域层。8 槽口径同 tri-gen 的浮点槽位。 */
+#define TRV_FVAL_BASE 64
+#define TRV_FVAL_CAP  8
+static int trv_is_fval(int v){ return v>=TRV_FVAL_BASE && v<TRV_FVAL_BASE+32; }
+static int trv_fidx(int v){ return trv_is_fval(v)? v-TRV_FVAL_BASE : -1; }
+static int trv_fval(int i){ return (i>=0&&i<32)? TRV_FVAL_BASE+i : -1; }
+static int facq(void){ if(CG.FDN>=TRV_FVAL_CAP) return -1; return trv_fval(CG.FDN++); }
+static void frel(void){ if(CG.FDN>0) CG.FDN--; }
+static int fin_fp(int v){ int i=trv_fidx(v); return i>=0 && i<CG.FDN; }
+
+/* 值域严格发射包装：freg 参数必须是 fval 虚拟号，整数号混入一律 return -1 且不产记录。
+ * FCVT 本身也是混合编号：FCVT.W/.W.T 的 rd 是整数、rs1 是 freg；FCVT.F 反之；
+ * 方向由 ITAB funct（5/8=f2i，7=i2f）判定，逆方向即拒。 */
+static int emit_farith_v(const char*op,int fd,int fs1,int fs2){
+    int d=trv_fidx(fd),a=trv_fidx(fs1),b=trv_fidx(fs2);
+    if(d<0||a<0||b<0) return -1;
+    return emit_frr(op,d,a,b);
+}
+static int emit_flw_v(const char*op,int fd,int base,int imm){
+    int d=trv_fidx(fd);
+    if(d<0||base<0||base>31) return -1;
+    return emit_flw(op,d,base,imm);
+}
+static int emit_fsw_v(const char*op,int fs,int base,int imm){
+    int s=trv_fidx(fs);
+    if(s<0||base<0||base>31) return -1;
+    return emit_fsw(op,s,base,imm);
+}
+static int emit_fcvt_v(const char*op,int rd,int rs1){
+    const InstDef*d=find_inst(op);
+    if(!d||d->fmt!=0||d->op!=20) return -1;
+    int f2i=(d->fu==5||d->fu==8);
+    if(!f2i&&d->fu!=7) return -1;
+    int fd,fs;
+    if(f2i){ fs=trv_fidx(rs1); if(fs<0||rd<0||rd>31) return -1; fd=rd; }
+    else   { fd=trv_fidx(rd);  if(fd<0||rs1<0||rs1>31) return -1; fs=rs1; }
+    rec_push(rec_pack_ts((int)(d-ITAB)+REC_KIND_INS,0,
+                         rec_bpack(fd,fs),rec_cpack(0,0,0),TY_SRC_NA));
+    return 0;
+}
+
+/* B3-3b 白盒自检（TRV_FVAL_SELFTEST=1，只报不写产物、main 早期返回）：
+ * 逐位对拍 isa.encode 固化期望值（算术/搬运/转换三类各取边界寄存器号），
+ * 钉住 fval 虚拟号→物理号的换算；越界与整数号混入必须 return -1 且不产记录；
+ * 分配器 8 槽边界与"释放后可复用"亦测。调用面封闭，不碰 eval/eval_bin/lex/fsem。 */
+static int fval_selftest(void){
+    static const struct { const char*op; int fd,fs1,fs2; uint32_t want; } A[]={
+        {"FADD",64,65,66,132348511u},{"FSUB",71,95,79,153667576u},
+        {"FMUL",95,64,71,140305654u},{"FDIV",79,72,88,167568364u}
+    };
+    static const struct { const char*op; int fd,base,imm; uint32_t want; } M[]={
+        {"FLW",64,5,0,100622u},{"FLW",95,27,100,159966785u},
+        {"FSW",79,10,-40,3381763601u},{"FSW",64,31,0,616754u}
+    };
+    static const struct { const char*op; int rd,rs1; uint32_t want; } V[]={
+        {"FCVT.W",5,67,70139u},{"FCVT.W.T",10,84,411446u},{"FCVT.F",71,13,271397u}
+    };
+    int n=0,bad=0;
+    { /* 编号判定边界 */
+        struct { int v,w; } B[]={{63,-1},{64,0},{95,31},{96,-1},{-1,-1}};
+        for(unsigned k=0;k<sizeof(B)/sizeof(B[0]);k++){
+            n++; if(trv_fidx(B[k].v)!=B[k].w){ bad++;
+                fprintf(stderr,"FVAL_SELFTEST fidx(%d)=%d want %d\n",B[k].v,trv_fidx(B[k].v),B[k].w); }
+        }
+        n++; if(trv_fval(0)!=64||trv_fval(31)!=95||trv_fval(32)!=-1||trv_fval(-1)!=-1){ bad++;
+            fprintf(stderr,"FVAL_SELFTEST trv_fval 边界错\n"); }
+    }
+    for(unsigned k=0;k<sizeof(A)/sizeof(A[0]);k++){
+        int before=CG.NREC;
+        int rc=emit_farith_v(A[k].op,A[k].fd,A[k].fs1,A[k].fs2);
+        n++; if(rc!=0||CG.NREC!=before+1){ bad++;
+            fprintf(stderr,"FVAL_SELFTEST %s 发射失败(rc=%d,nrec+%d)\n",A[k].op,rc,CG.NREC-before); continue; }
+        uint32_t w=rec_encode(rec_getv(before),before); n++;
+        if(w!=A[k].want){ bad++; fprintf(stderr,"FVAL_SELFTEST %s 编码 %u want %u\n",A[k].op,w,A[k].want); }
+    }
+    for(unsigned k=0;k<sizeof(M)/sizeof(M[0]);k++){
+        int ld=!strncmp(M[k].op,"FLW",3), before=CG.NREC;
+        int rc=ld?emit_flw_v(M[k].op,M[k].fd,M[k].base,M[k].imm)
+                 :emit_fsw_v(M[k].op,M[k].fd,M[k].base,M[k].imm);
+        n++; if(rc!=0||CG.NREC!=before+1){ bad++;
+            fprintf(stderr,"FVAL_SELFTEST %s 发射失败(rc=%d,nrec+%d)\n",M[k].op,rc,CG.NREC-before); continue; }
+        uint32_t w=rec_encode(rec_getv(before),before); n++;
+        if(w!=M[k].want){ bad++; fprintf(stderr,"FVAL_SELFTEST %s 编码 %u want %u\n",M[k].op,w,M[k].want); }
+    }
+    for(unsigned k=0;k<sizeof(V)/sizeof(V[0]);k++){
+        int before=CG.NREC;
+        int rc=emit_fcvt_v(V[k].op,V[k].rd,V[k].rs1);
+        n++; if(rc!=0||CG.NREC!=before+1){ bad++;
+            fprintf(stderr,"FVAL_SELFTEST %s 发射失败(rc=%d,nrec+%d)\n",V[k].op,rc,CG.NREC-before); continue; }
+        uint32_t w=rec_encode(rec_getv(before),before); n++;
+        if(w!=V[k].want){ bad++; fprintf(stderr,"FVAL_SELFTEST %s 编码 %u want %u\n",V[k].op,w,V[k].want); }
+    }
+    { /* 整数号混入 freg 槽、fval 混入整数槽、越界、非 F opcode：全拒且不产记录 */
+        struct { const char*op; int a,b,c; } X[]={
+            {"FADD",5,65,66},{"FADD",64,5,66},{"FADD",64,65,5},
+            {"FLW",5,5,0},{"FLW",64,63,0},{"FSW",5,5,0},{"FSW",64,-1,0},
+            {"FCVT.W",67,3,0},{"FCVT.F",7,67,0},{"ADD",64,65,66},{"FCVT.W",64,3,0}
+        };
+        for(unsigned k=0;k<sizeof(X)/sizeof(X[0]);k++){
+            int before=CG.NREC,rc;
+            if(!strcmp(X[k].op,"FADD")||!strcmp(X[k].op,"ADD"))
+                rc=emit_farith_v(X[k].op,X[k].a,X[k].b,X[k].c);
+            else if(!strcmp(X[k].op,"FLW")) rc=emit_flw_v(X[k].op,X[k].a,X[k].b,X[k].c);
+            else if(!strcmp(X[k].op,"FSW")) rc=emit_fsw_v(X[k].op,X[k].a,X[k].b,X[k].c);
+            else rc=emit_fcvt_v(X[k].op,X[k].a,X[k].b);
+            n++; if(rc!=-1||CG.NREC!=before){ bad++;
+                fprintf(stderr,"FVAL_SELFTEST %s 混用未被拒(rc=%d,nrec+%d)\n",X[k].op,rc,CG.NREC-before); }
+        }
+    }
+    { /* 分配器：8 槽全满后第 9 次拒；释放后复用；fin_fp 只看已分配槽 */
+        int save=CG.FDN; CG.FDN=0;
+        int ok=1; for(int i=0;i<TRV_FVAL_CAP;i++){ int v=facq(); if(v!=64+i) ok=0; }
+        n++; if(!ok){ bad++; fprintf(stderr,"FVAL_SELFTEST facq 序列错\n"); }
+        n++; if(facq()!=-1){ bad++; fprintf(stderr,"FVAL_SELFTEST facq 满池未拒\n"); }
+        n++; if(!fin_fp(64)||!fin_fp(71)||fin_fp(72)||fin_fp(5)){ bad++;
+            fprintf(stderr,"FVAL_SELFTEST fin_fp 判据错\n"); }
+        frel(); n++;
+        if(facq()!=71){ bad++; fprintf(stderr,"FVAL_SELFTEST frel 后未复用\n"); }
+        CG.FDN=save;
+    }
+    fprintf(stderr,"FVAL_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
+    return bad;
+}
+
 static uint32_t* assemble_all(int*pn){
     /* 符号地址展开记录描述“本次汇编”的布局：跨调用累加会让 write_trv2 按
      * 旧布局的槽位回写（2026-12-04 实测：旧驱动 TRV2 路径汇编两次，长分支
@@ -14363,6 +14497,8 @@ int main(int argc,char**argv){
       if(st&&*st) return fmem_selftest()?95:0; }
     { const char*st=getenv("TRV_TF45ENC_SELFTEST");  /* B3-3a：binary64→TF45 编码与权威 oracle 逐位一致 */
       if(st&&*st) return tf45_selftest()?96:0; }
+    { const char*st=getenv("TRV_FVAL_SELFTEST");     /* B3-3b：freg 值域设施（混合编号/8槽池/算术搬运FCVT逐位对拍） */
+      if(st&&*st) return fval_selftest()?97:0; }
     { const char*st=getenv("TRV_HIR_L3_SELFTEST");   /* M3-3d-2（O-1c）：层 3 冲突访问矩阵 12 例 */
       if(st&&*st) return hir_l3_selftest()?93:0; }
     CX.types=type_ctx_new(NULL);

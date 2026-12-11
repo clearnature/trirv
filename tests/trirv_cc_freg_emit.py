@@ -73,9 +73,15 @@ def audit(cc):
         check("1 合成 F 指令标 TY_SRC_NA", "TY_SRC_NA" in body)
         check("1 无文本回退（不会用整数名编 F 指令）", "regname(" not in body)
     ncall = cc.count("emit_frr(")
-    check("2 emit_frr 调用面封闭（1 定义 + 3 自检调用）", ncall == 4, "实测 %d" % ncall)
+    # B3-3b 新增 emit_farith_v 值域包装（只接 fval 虚拟号），它是封闭链路的合法一层：
+    # 1 定义 + 3 自检调用 + 1 值域包装调用。包装本身仍只在 fval 自检里，不进生产面。
+    check("2 emit_frr 调用面封闭（1 定义 + 3 自检 + 1 值域包装）", ncall == 5, "实测 %d" % ncall)
+    check("2 emit_farith_v 只经值域包装转调（不裸用整数号）",
+          "int d=trv_fidx(fd),a=trv_fidx(fs1),b=trv_fidx(fs2);" in cc
+          and "return emit_frr(op,d,a,b);" in cc)
     ev = func_body(cc, "static int eval_bin(")
-    check("2 eval_bin 未提前接 emit_frr（防静默错编）", "emit_frr(" not in ev)
+    check("2 eval_bin 未提前接 emit_frr（防静默错编）",
+          "emit_frr(" not in ev and "emit_farith_v(" not in ev)
     check("3 TRV_FCODE_SELFTEST 入口在 main", "TRV_FCODE_SELFTEST" in cc)
     sb = func_body(cc, "static int fcode_selftest(void){")
     check("3 自检存在", bool(sb))
