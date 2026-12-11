@@ -24,10 +24,10 @@
 | G-M5-4 | ODR / 命名修饰唯一 | M5 | 未开始 | —— |
 | G-ISA-PORT | ISA 规范 × trirv_cc 移植覆盖对账 | **已收口（2026-12-11）** | **完成**（`LOCK-ITAB-01` + `FIX-REGNAME-01`；`FIX-ISA-PORT-02a` 补 `AUIPC` 1 + A 扩展 9（35→25）、`02b` 补 F 算术 10 + 比较 6（25→9）、`02c` 补 F 访存 4 + 转换 3（9→2）并加**运行时端到端**（23 条 F 在 Python VM 上真跑）、`02d` 加能力闭合锁（VM−ITAB−特判 **恰等于**豁免集）；豁免只剩 PRIV `MRET`/`WFI` 2 条永久项——**锁绿 = 能力补齐**，两个口径合一） | `tests/trirv_cc_tpack.py`；`tests/trirv_cc_itab_lock.py`（G 02a 字段 / H F 寄存器面 / I 02b / J 02c / K 运行时 / L 闭合）；对账与豁免清单 [`arch/isa-port-audit.md`](arch/isa-port-audit.md) |
 | G-M3-5 | 校验不可绕过（变更后验证钩子 + 三条锁） | M3 | **已落地 A14**（入口三参 `hir_verify_stage(对象,期望阶段,DiagSink*)` + `MUTATOR_REGISTRY[]` + 三处接线；5a/b/c 机检 = `tests/trirv_cc_hir_verify_lock.py`；A12/A13 已把两层接成真检查，`HIR_UNIMPL` 归零；A15 起登记表/调用点阶段字面量统一为 `HIR_S1_ORD`） | `tests/trirv_cc_hir_verify_lock.py`；架构页 §三 |
-| G-MEM-1 | 所有权登记与冲突访问检测（伞条目） | 持续（M3 起） | **部分落地**（登记表 `docs/OWNERSHIP.md` + `O-1a`/`O-1b` 已建；`O-1c` 待建） | —— |
+| G-MEM-1 | 所有权登记与冲突访问检测（伞条目） | 持续（M3 起） | **已落地**（登记表 + `O-1a`/`O-1b` + `O-1c` 三条子门禁全绿；`O-1c` 是报告器，不进 strict） | —— |
 | G-MEM-2 | `O-1a` 所有权登记完整性 | 持续 | **已落地**（`tests/trirv_cc_ownership_lock.py` A 组，11 组双向对账） | —— |
 | G-MEM-3 | `O-1b` 借用不越界 | 持续 | **已落地**（同锁 B 组，静态形态 + ASan 兜底设施核验） | —— |
-| G-MEM-4 | `O-1c` 冲突访问检测（HIR 层 3） | M3-3d-2 | 未开始（窄口径见 H-8） | —— |
+| G-MEM-4 | `O-1c` 冲突访问检测（HIR 层 3） | M3-3d-2 | **已落地**（`tests/trirv_cc_hir_l3.py` 21 项 + 矩阵 12 例；窄口径，开关默认关，**永不 REJECT**） | —— |
 
 ## M3
 
@@ -259,14 +259,30 @@ M5 的图与不变量是骨架（[`arch/m5-skeleton.md`](arch/m5-skeleton.md)、
 
 ### G-MEM-4 `O-1c` 冲突访问检测（HIR 层 3）
 
-- **判据**：按 H-8 的**窄口径**（见 [`INVARIANTS.md`](INVARIANTS.md) H-8「**不检测**」四条）落地：
-  同帧同偏移 + 宽度重叠 + 中间无调用 / 屏障 / 标签边界才报；默认 `TRI_PARTIAL` 计数，
-  只有别名可能性被完全排除时才 `TRI_REJECT`。
-- **验收**：形态矩阵 ≥ 3 正例 + 3 边界例（含合法反例 `*p = *p + 1`）；能红自证（构造同偏移一写一读且无屏障 → 报）。
+- **判据**：按 H-8 的**窄口径**落地：同帧、同 base（`s0`/`sp`）、**同静态偏移**、**同宽度**的
+  `store→store` / `store→load`，且中间无调用 / 屏障 / 原子 / 陷阱 / 标签边界。
+  跨宽度**只计数**（三进制截断使静态判定易误伤）；宽档未定（`LW4`/`SW4`）跳过。
+- **铁律一：永不 `REJECT`**（2026-12-11 用户裁决）。C 允许两个指针指向同一对象，同偏移一写一读只是冗余；
+  没有全程序指向分析就永远证明不了「无别名」，REJECT 必定打红合法程序。所以层 3 是
+  **优化线索报告器**：返回值在封块点被显式 `(void)` 丢弃，**不参与 `hir_verify_stage` 的 worst**。
+  锁的 A 组断言「每个调用点都以 `(void)` 开头」——只查 `bad+=hir_l3` 会被 `bad_hir+=` 这类别名绕过。
+- **铁律二：动态地址与 `TEMP` 必须闭嘴**。base 不是 `s0`/`sp` 一律跳过（数组的「基址+下标×9」、
+  全局的 `tp`——同一函数内 `tp` 会被重载成不同符号，`0(tp)` 的偏移相同**不代表同一对象**）。
+  `TEMP` 是编译器合成节点，偏移语义不可信，跳过。**不看 `type_src` 做判定**，只用它做跳过。
+- **扫描点**：封块那一刻（`rec_block_end` / `rec_block_end_keep`）——块内恰是单函数记录流，
+  且天然只发生一次；拼接（`append_fblocks`）只平移指针，不重扫。若挂在「每次 mutator 校验」上，
+  同一块会被重复计数（实测过 3 倍）。
+- **开关**：`TRV_VERIFY_L3`，**默认关闭**，不进 strict。它只管**开不开扫描**；
+  **线索明细绑 `TRV_VERIFY_REPORT`** —— 若明细也跟着 `TRV_VERIFY_L3` 打印，线索行会混进编译器诊断流，
+  而套件对诊断做逐字节比对（实测把 `trirv_cc_multi_error` 的「首条诊断逐字节不变」打红 2 项）。
+  统计走 `TRV_VERIFY_REPORT` 的 `l3on/l3ss/l3sl/l3wide/l3skip(tmp/dyn/w)` 七字段。
+- **实测（自编译 561,631 条记录）**：`l3ss=62`、`l3sl=3987`、`l3wide=0`、跳过 `TEMP 210 / 动态 20515 / 宽档 0`。
+  3987 是「写完立刻读回同槽」的普遍形态（栈槽复用线索），62 条连续两次写同槽是真冗余写候选。
+- **验收**：白盒矩阵 12 例（`TRV_HIR_L3_SELFTEST=1`），含合法反例 `*p = *p + 1`（**必须不报**）
+  与 `int x; x=1;`（单条写无前驱）；端到端验证开/关产物逐字节一致。
 - **触发条件**：扩展 HIR 校验器层 2 之后；改帧布局 / 偏移语义；改屏障与调用发射形态。
-- **负责批次**：M3-3d 候选。状态：未开始。
-
-- **负责批次**：M3-3d-2（任务 #17）。状态：未开始。不变量 H-8、O-1c、S-1；架构页 `arch/memory-safety-model.md`。
+- **负责批次**：M3-3d-2（任务 #17）。**状态：已落地**（`hir_l3_scan_block` + `tests/trirv_cc_hir_l3.py`）。
+  不变量 H-8、O-1c、S-1；架构页 `arch/memory-safety-model.md`。
 
 ## 持续：ISA 面移植覆盖（G-ISA-PORT）
 

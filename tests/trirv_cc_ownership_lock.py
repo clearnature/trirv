@@ -114,6 +114,11 @@ READONLY_PARAMS = {
     "hir_l2_frame:blk",
     "hir_ptr_in_blocks:o",
     "hir_verify_stage:obj",
+    # 层 3（M3-3d-2）新增的三个只读入参。这一笔**当场被自己的锁抓了一次**——
+    # 「新增只读入参要登记」这条判据不是装饰：集合不等就红，逼着人表态「它到底只读还是可写」。
+    "hir_l3_width:d",
+    "hir_l3_report:what",
+    "hir_l3_scan_block:blk",
 }
 
 # 允许带 `Token *` 成员的结构体白名单：段表是**所有者**（段级 malloc/free），不是借用者。

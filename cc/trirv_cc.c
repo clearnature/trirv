@@ -7843,6 +7843,10 @@ static void rec_reset(void){
     if(CG.RECF){ free(CG.RECF); CG.RECF=NULL; }   /* 窥孔重建/pass 切换前 */
 }
 /* M3-04：函数级记录块。begin 清空当前流；end 把当前流拷成独立块。 */
+/* 层 3（O-1c）的扫描点就是**封块这一刻**：块内恰好是单个函数的记录流（同帧同块才有配对意义），
+ * 而且封块对每个块只发生一次——天然不会像「每次 mutator 校验都扫活块」那样重复计数。
+ * 拼接（append_fblocks）只是平移同一批 recs 指针，不再重扫。 */
+static int hir_l3_scan_block(const RecBlock *blk);
 static void rec_stream_clear(void){ CG.NREC=0; }
 static void rec_block_begin(void){ rec_stream_clear(); }
 static void rec_block_end(void){
@@ -7861,6 +7865,7 @@ static void rec_block_end(void){
     CG.BLOCKS[CG.NBLOCKS].frame=0;
     CG.BLOCKS[CG.NBLOCKS].isfn=0;      /* A15：普通块（无栈帧语义，层 2 帧内偏移校验不适用） */
     CG.NBLOCKS++;
+    (void)hir_l3_scan_block(&CG.BLOCKS[CG.NBLOCKS-1]);   /* 层 3：只报线索，返回值丢弃 */
     rec_stream_clear();
 }
 /* M3-04-δ：把当前流收成 FBLOCKS[fnsidx]（按 FNS 下标存放，deferred 可后填）。 */
@@ -7882,6 +7887,7 @@ static void rec_block_end_keep(int fnsidx){
     CG.FBLOCKS[fnsidx].nrec=CG.NREC;
     CG.FBLOCKS[fnsidx].frame=CG.CUR_FRAME;
     CG.FBLOCKS[fnsidx].isfn=1;         /* A15：函数块（帧大小未知时 frame=0，仍算函数块） */
+    (void)hir_l3_scan_block(&CG.FBLOCKS[fnsidx]);       /* 层 3：封块即扫，一次且仅一次 */
     rec_stream_clear();
 }
 /* 按 FNS 序把 FBLOCKS 平移进 BLOCKS（_start 块已在 BLOCKS[0]）。 */
@@ -8259,6 +8265,186 @@ static int hir_l2_frame(long long r,int idx,const RecBlock *blk,HirDiag *dg){
     if(imm < -blk->frame){ hir_l2_report(dg,idx,"s0 相对偏移低于帧底（局部槽越界）",r); return 1; }
     return 0;
 }
+/* ---- 层 3（O-1c / G-MEM-4 / H-8）：冲突访问检测的窄口径**报告器** ----
+ * 定位（2026-12-11 用户裁决，写死在这里防跑偏）：**优化线索报告器，不是门禁杀手**。
+ *
+ *  ① **永不 REJECT**。C 允许两个指针指向同一对象；同偏移 store→load 只是冗余（`x=1; y=x;`），
+ *     两写也只是重赋值。没有全程序指向分析就**永远证明不了「无别名」**——「证明无别名才 REJECT」
+ *     本身是悖论，一旦 REJECT 必定打红合法程序。所以层 3 只累加计数 + 打印线索，
+ *     **不参与 hir_verify_stage 的 worst，不改变任何返回状态**。
+ *  ② 只查 store→store / store→load，同 base、同静态偏移、**同宽度**。跨宽度只计数
+ *     （三进制下截断与高位处理使静态判定极易误伤）；宽档未定（LW4 / SW4）跳过。
+ *  ③ **动态地址必须闭嘴**：base 不是 s0/sp 一律跳过（`sp + r1` 这类运行时算出的地址，
+ *     静态分析没有发言权）。偏移绝对值超限也跳过——防止 atom id 被当成偏移。
+ *  ④ **不用 type_src 做冲突判定**，只用它做跳过：TEMP 是编译器合成节点，偏移语义不可信。
+ *  ⑤ 中间有 CALL / FENCE / 原子 / SYSTEM（陷阱）/ 任何结构记录（标签、RAW 回退行、符号）
+ *     → 配对作废（控制流可跳入，或那条 RAW 里可能藏着任意指令）。
+ *
+ * 开关：`TRV_VERIFY_L3`，**默认关闭**。误报率在见到全量数据前是未知数（可能 0 也可能 80%），
+ * 绝不能在这个节点上进 strict 门禁，否则所有端到端套件瞬间被打红。 */
+#define HIR_L3_MAX_REPORT 8
+#define HIR_L3_OFF_LIMIT 1000000
+static int hir_l3_ss, hir_l3_sl, hir_l3_wide;
+static int hir_l3_skip_dyn, hir_l3_skip_tmp, hir_l3_skip_w, hir_l3_reports;
+static int hir_l3_quiet = 0, hir_l3_on = -1, hir_l3_verbose = 0;
+
+/* 宽度档。**必须按 op 分家**：`fu==3` 在 load 里是 LBU（无符号 1 字节，宽度确定），
+ * 在 store 里是 SW4（宽档未定）——同 funct 不同语义，合并查表就会把 1 字节读与 4 字节写
+ * 当成同宽（「格式相同 ≠ 语义相同」第四例）。 */
+static int hir_l3_width(const InstDef *d){
+    if(d->op==O_LOAD){
+        if(d->fu==0||d->fu==3) return 1;     /* LB / LBU */
+        if(d->fu==1||d->fu==4) return 2;     /* LH / LHU */
+        if(d->fu==2)           return 4;     /* LW */
+        return 0;                             /* LW4：宽档未定 */
+    }
+    if(d->op==O_STORE){
+        if(d->fu==0) return 1;                /* SB */
+        if(d->fu==1) return 2;                /* SH */
+        if(d->fu==2) return 4;                /* SW */
+        return 0;                             /* SW4：宽档未定 */
+    }
+    return 0;
+}
+static void hir_l3_report(int idx,const char *what,int base,int off,int w){
+    if(hir_l3_quiet||!hir_l3_verbose||hir_l3_reports>=HIR_L3_MAX_REPORT) return;
+    hir_l3_reports++;
+    fprintf(stderr,"[hir_verify:L3] 记录#%d %s：%s%+d 宽 %d —— 冗余访存线索（**不是错误**，仅供优化参考）\n",
+            idx,what,(base==FP)?"s0":"sp",off,w);
+}
+/* 返回值只是「本块命中条数」，**不进 bad、不进 worst**：层 3 对产物绝对宽容。 */
+static int hir_l3_scan_block(const RecBlock *blk){
+    if(hir_l3_on<0){
+        hir_l3_on      = getenv("TRV_VERIFY_L3")? 1 : 0;
+        /* 明细绑 `TRV_VERIFY_REPORT` 而不是 `TRV_VERIFY_L3`：后者是「开扫描」，
+         * 若它也打印，线索行会混进编译器诊断流，而套件对诊断做逐字节比对
+         * （实测把 multi_error 契约的「首条诊断逐字节不变」打红 2 项）。 */
+        hir_l3_verbose = getenv("TRV_VERIFY_REPORT")? 1 : 0;
+    }
+    if(!hir_l3_on||!blk||!blk->recs) return 0;
+    int have=0, off=0, w=0, base=0, found=0;
+    for(int i=0;i<blk->nrec;i++){
+        long long r=blk->recs[i];
+        int kind=rec_kind(r);
+        if(kind<REC_KIND_INS){
+            if(kind!=REC_KIND_EMPTY) have=0;      /* 标签 / RAW / RAWSYM / SYM：控制流可跳入 */
+            continue;
+        }
+        int ix=kind-REC_KIND_INS, nitab=hir_itab_n();
+        if(ix<0||ix>=nitab){ have=0; continue; }
+        const InstDef *d=&ITAB[ix];
+        if(d->op==O_JAL||d->op==O_JALR||d->op==O_FENCE||d->op==O_ATOMIC||d->op==O_SYSTEM){
+            have=0; continue;                      /* 调用 / 屏障 / 原子 / 陷阱：内存序被判据打断 */
+        }
+        int isld=(d->fmt==1 && rec_is_load(d->n));
+        int isst=(d->fmt==2 && rec_is_store(d->n));
+        if(!isld&&!isst) continue;                 /* 普通算术不改变内存配对 */
+        int wd=hir_l3_width(d);
+        if(!wd){ hir_l3_skip_w++; continue; }
+        if(rec_tsrc(r)==TY_SRC_TEMP){ hir_l3_skip_tmp++; continue; }
+        int b=rec_b(r)/243;                        /* b1 = base 寄存器 */
+        if(b!=FP&&b!=SP){ hir_l3_skip_dyn++; continue; }
+        int o=rec_a(r)-REC_BIAS;
+        if(o<-HIR_L3_OFF_LIMIT||o>HIR_L3_OFF_LIMIT){ hir_l3_skip_dyn++; continue; }
+        if(have&&base==b&&off==o){
+            if(w==wd){
+                if(isst){ hir_l3_ss++; found++; hir_l3_report(i,"store→store 同偏移同宽",b,o,wd); }
+                else    { hir_l3_sl++; found++; hir_l3_report(i,"store→load 同偏移同宽",b,o,wd); }
+            } else hir_l3_wide++;                  /* 跨宽度：只计数，不判定 */
+        }
+        if(isst){ have=1; off=o; w=wd; base=b; }   /* load 不更新「上一处写」 */
+    }
+    return found;
+}
+
+/* 层 3 白盒自检（TRV_HIR_L3_SELFTEST=1）：矩阵 12 例，覆盖「该报 / 不该报 / 该跳过」三面。
+ * 注意 `*p = *p + 1` 必须**不报**——它是 load→store（读后写），层 3 只配 store→(store|load)；
+ * 而 `x=1; y=x;` 会报，因为那确实是冗余写，报出来是**线索**不是错误（所以永不 REJECT）。 */
+static void hir_l3_case(long long *R,int k,int *d_ss,int *d_sl,int *d_wide,int *d_dyn,int *d_tmp){
+    RecBlock blk;
+    blk.recs=R; blk.nrec=k; blk.frame=0; blk.isfn=1;
+    int s1=hir_l3_ss,s2=hir_l3_sl,s3=hir_l3_wide;
+    int s4=hir_l3_skip_dyn,s5=hir_l3_skip_tmp;
+    (void)hir_l3_scan_block(&blk);
+    *d_ss=hir_l3_ss-s1; *d_sl=hir_l3_sl-s2; *d_wide=hir_l3_wide-s3;
+    *d_dyn=hir_l3_skip_dyn-s4; *d_tmp=hir_l3_skip_tmp-s5;
+}
+static int hir_l3_selftest(void){
+    int n=0,bad=0,ss=0,sl=0,wd=0,dy=0,tp=0;
+    int nitab=hir_itab_n();
+    int lw=-1,sw=-1,lb=-1,jal=-1,addi=-1;
+    for(int i=0;i<nitab;i++){             /* 按 op/funct 定位，不按名字——不占 strcmp 通道 */
+        if(lw<0  &&ITAB[i].op==O_LOAD  &&ITAB[i].fu==2) lw=i;
+        if(sw<0  &&ITAB[i].op==O_STORE &&ITAB[i].fu==2) sw=i;
+        if(lb<0  &&ITAB[i].op==O_LOAD  &&ITAB[i].fu==0) lb=i;
+        if(jal<0 &&ITAB[i].op==O_JAL)                    jal=i;
+        if(addi<0&&ITAB[i].op==O_OPIMM &&ITAB[i].fu==0) addi=i;
+    }
+    if(lw<0||sw<0||lb<0||jal<0||addi<0){
+        fprintf(stderr,"L3_SELFTEST FAIL：ITAB 里找不到 LW/SW/LB/JAL/ADDI（索引 %d/%d/%d/%d/%d）\n",
+                lw,sw,lb,jal,addi);
+        return 1;
+    }
+    int s_on=hir_l3_on, s_q=hir_l3_quiet;
+    hir_l3_on=1; hir_l3_quiet=1;          /* 自检必须绕过开关，但保持静默 */
+    {
+    long long R[4];
+#define L3R(ix,off,base,ts) rec_pack_ts(REC_KIND_INS+(ix),(off)+REC_BIAS,rec_bpack(1,base),0,ts)
+#define L3_ONE(tag,want_ss,want_sl,want_wd,want_dy,want_tp)                     \
+    hir_l3_case(R,k,&ss,&sl,&wd,&dy,&tp); n++;                                 \
+    if(ss!=want_ss||sl!=want_sl||wd!=want_wd||dy!=want_dy||tp!=want_tp){        \
+        bad++;                                                                 \
+        fprintf(stderr,"L3_SELFTEST 不符：%s（ss=%d sl=%d wide=%d dyn=%d tmp=%d，期望 %d/%d/%d/%d/%d）\n", \
+                tag,ss,sl,wd,dy,tp,want_ss,want_sl,want_wd,want_dy,want_tp);   \
+    }
+    int k;
+
+    /* ① 同偏移同宽的两次写：冗余写，报（ss=1） */
+    k=0; R[k++]=L3R(sw,8,FP,TY_SRC_ADT); R[k++]=L3R(sw,8,FP,TY_SRC_ADT);
+    L3_ONE("store→store 同偏移同宽", 1,0,0,0,0)
+    /* ② 写后立刻读同位置：冗余写，报（sl=1）——`x=1; y=x;` 的真实形态 */
+    k=0; R[k++]=L3R(sw,8,FP,TY_SRC_ADT); R[k++]=L3R(lw,8,FP,TY_SRC_ADT);
+    L3_ONE("store→load 同偏移同宽", 0,1,0,0,0)
+    /* ③ **`*p = *p + 1` 必须不报**：读后写，前驱是 load 不是 store */
+    k=0; R[k++]=L3R(lw,8,FP,TY_SRC_ADT); R[k++]=L3R(sw,8,FP,TY_SRC_ADT);
+    L3_ONE("读后写（*p = *p + 1）", 0,0,0,0,0)
+    /* ④ 偏移不同：不报 */
+    k=0; R[k++]=L3R(sw,8,FP,TY_SRC_ADT); R[k++]=L3R(lw,12,FP,TY_SRC_ADT);
+    L3_ONE("偏移不同", 0,0,0,0,0)
+    /* ⑤ 同偏移跨宽度：**只计数不判定**（4 字节写 / 1 字节读） */
+    k=0; R[k++]=L3R(sw,8,FP,TY_SRC_ADT); R[k++]=L3R(lb,8,FP,TY_SRC_ADT);
+    L3_ONE("同偏移跨宽度只计数", 0,0,1,0,0)
+    /* ⑥ 中间有调用：配对作废 */
+    k=0; R[k++]=L3R(sw,8,FP,TY_SRC_ADT); R[k++]=L3R(jal,0,FP,TY_SRC_NA); R[k++]=L3R(sw,8,FP,TY_SRC_ADT);
+    L3_ONE("中间有 JAL 调用", 0,0,0,0,0)
+    /* ⑦ 中间有标签边界：配对作废（控制流可跳入） */
+    k=0; R[k++]=L3R(sw,8,FP,TY_SRC_ADT); R[k++]=rec_pack_ts(REC_KIND_LABEL,7,0,0,TY_SRC_NA);
+    R[k++]=L3R(sw,8,FP,TY_SRC_ADT);
+    L3_ONE("中间有标签边界", 0,0,0,0,0)
+    /* ⑧ 动态地址（base=a0，非 s0/sp）：**必须闭嘴**，记 skip_dyn */
+    k=0; R[k++]=L3R(sw,8,10,TY_SRC_ADT); R[k++]=L3R(sw,8,10,TY_SRC_ADT);
+    L3_ONE("动态地址 base=a0 跳过", 0,0,0,2,0)
+    /* ⑨ TEMP 记录：跳过（编译器合成节点，偏移不可信） */
+    k=0; R[k++]=L3R(sw,8,FP,TY_SRC_TEMP); R[k++]=L3R(sw,8,FP,TY_SRC_TEMP);
+    L3_ONE("TEMP 记录跳过", 0,0,0,0,2)
+    /* ⑩ sp 相对也是静态帧偏移：报 */
+    k=0; R[k++]=L3R(sw,8,SP,TY_SRC_ADT); R[k++]=L3R(sw,8,SP,TY_SRC_ADT);
+    L3_ONE("sp 相对同偏移同宽", 1,0,0,0,0)
+    /* ⑪ 只有一条写：无前驱，不报 */
+    k=0; R[k++]=L3R(sw,8,FP,TY_SRC_ADT);
+    L3_ONE("单条 store 无前驱", 0,0,0,0,0)
+    /* ⑫ 中间是普通算术：**不打断**配对（只有调用/屏障/结构记录才打断） */
+    k=0; R[k++]=L3R(sw,8,FP,TY_SRC_ADT); R[k++]=L3R(addi,1,FP,TY_SRC_NA);
+    R[k++]=L3R(sw,8,FP,TY_SRC_ADT);
+    L3_ONE("中间有 ADDI 不打断", 1,0,0,0,0)
+#undef L3_ONE
+#undef L3R
+    }
+    hir_l3_on=s_on; hir_l3_quiet=s_q;
+    printf("HIR_L3_SELFTEST %s %d/%d\n",bad?"FAIL":"OK",n-bad,n);
+    return bad;
+}
+
 static int hir_l2_labels(HirDiag *dg){
     int natom=CG.NATOM, bad=0;
     if(!CG.RECF||natom<=0) return 0;
@@ -8446,10 +8632,11 @@ static void hir_verify_report(void){
     if(!getenv("TRV_VERIFY_REPORT")) return;
     int nm=0; while(MUTATOR_REGISTRY[nm].fn) nm++;   /* 登记表与钩子调用同源统计 */
     fprintf(stderr,"HIRV calls=%d pass=%d unimpl=%d partial=%d reject=%d stage_bad=%d mutators=%d"
-            " l1recs=%d l2noframe=%d\n",
+            " l1recs=%d l2noframe=%d l3on=%d l3ss=%d l3sl=%d l3wide=%d l3skip=%d/%d/%d\n",
             HIRV.pass+HIRV.unimpl+HIRV.partial+HIRV.reject+HIRV.stage_bad,
             HIRV.pass,HIRV.unimpl,HIRV.partial,HIRV.reject,HIRV.stage_bad,nm,
-            hir_l1_checked,hir_l2_noframe);
+            hir_l1_checked,hir_l2_noframe,hir_l3_on<0?0:hir_l3_on,
+            hir_l3_ss,hir_l3_sl,hir_l3_wide,hir_l3_skip_tmp,hir_l3_skip_dyn,hir_l3_skip_w);
 }
 
 /* A15 白盒自检：阶段判定的**四类负例**（H-9「违反检测」列要求的三种 + S3 一种）。
@@ -13656,6 +13843,8 @@ int main(int argc,char**argv){
                    return (b1+b2+b3)?91:0; } }
     { const char*st=getenv("TRV_FREG_SELFTEST");     /* 02b-0：F 寄存器面（FRTAB + freg_ck） */
       if(st&&*st) return freg_selftest()?92:0; }
+    { const char*st=getenv("TRV_HIR_L3_SELFTEST");   /* M3-3d-2（O-1c）：层 3 冲突访问矩阵 12 例 */
+      if(st&&*st) return hir_l3_selftest()?93:0; }
     CX.types=type_ctx_new(NULL);
     complex_struct_init();
     if(argc<3){ fprintf(stderr,"usage: %s <src.c> <out.trv> [out.asm] [-l lib.c ...]\n",argv[0]); return 1; }
