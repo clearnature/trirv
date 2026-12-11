@@ -2158,8 +2158,10 @@ typedef struct SymState {
     int TOP_VOLATILE;
     int MEMB_VOLATILE;
     int PARAM_VOL;
-    AlignDecl ALND[256];
+    AlignDecl *ALND;       /* 局部声明的 _Alignas 侧表：堆上按需翻容（DEF-ALND-01；原 ALND[256] 第 257 个起静默丢对齐） */
     int NALND;
+    int CAPALND;
+    int ALND_PEAK;         /* 占用高水位——只给 TRV_TABLE_DEBUG 看（ALND 每个函数 hoist 后清尾，NALND 恒为 0） */
     /* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
     /* ===================== 临时浮点拦截·语义层（2026-12-06 用户拍板）=====================
      * 触发条件是「出现浮点值计算或跨类型数值转换」，不是「出现浮点类型名」。放行的是同类型载体搬运：
@@ -4450,7 +4452,16 @@ static int vol_param_of(Node*fn,int idx){
     return 0;
 }
 static void alnd_add(Node*fn,int idx,int align){
-    if(SYM.NALND<256){ SYM.ALND[SYM.NALND].decl=fn; SYM.ALND[SYM.NALND].idx=idx; SYM.ALND[SYM.NALND].align=align; SYM.NALND++; }
+    /* 定长表超限纪律（DEF-ALND-01，2026-12-11）：与 VOLP 同法——超限检测 + 动态扩容，
+     * 不静默丢条。旧 `if(NALND<256)` 让第 257 个起的局部 static 静默退回默认对齐。 */
+    if(SYM.NALND>=SYM.CAPALND){
+        int nc=SYM.CAPALND?SYM.CAPALND*2:256;
+        AlignDecl*nv=realloc(SYM.ALND,(size_t)nc*sizeof(AlignDecl));   /* 元素非指针宽：手写 realloc，不走 GROW */
+        if(!nv){ cx_errorf("internal: _Alignas side table out of memory\n"); return; }
+        SYM.ALND=nv; SYM.CAPALND=nc;
+    }
+    SYM.ALND[SYM.NALND].decl=fn; SYM.ALND[SYM.NALND].idx=idx; SYM.ALND[SYM.NALND].align=align; SYM.NALND++;
+    if(SYM.NALND>SYM.ALND_PEAK) SYM.ALND_PEAK=SYM.NALND;
 }
 static int alnd_of(Node*fn,int idx){
     for(int i=0;i<SYM.NALND;i++) if(SYM.ALND[i].decl==fn&&SYM.ALND[i].idx==idx) return SYM.ALND[i].align;
@@ -14098,9 +14109,9 @@ int main(int argc,char**argv){
         CG.IS_TRVO = strlen(argv[2])>5 && !strcmp(argv[2]+strlen(argv[2])-5,".trvo");
         parse_program();
         if(getenv("TRV_TABLE_DEBUG"))
-            fprintf(stderr,"[tables] parse-end VMT=%d/%d VOLP=%d/%d ALND=%d/%d DESG=%d/%d NDEFER=%d EXT live=%d peak=%d VOLP peak=%d\n",
-                    SYM.NVMT,SYM.CAPVMT,SYM.NVOLP,SYM.CAPVOLP,SYM.NALND,256,SYM.NDESG,SYM.CAPDESG,SYM.NDEFER,
-                    (int)SYM.EXT_POOL.live,(int)SYM.EXT_POOL.peak,SYM.VOLP_PEAK);
+            fprintf(stderr,"[tables] parse-end VMT=%d/%d VOLP=%d/%d ALND=%d/%d DESG=%d/%d NDEFER=%d EXT live=%d peak=%d VOLP peak=%d ALND peak=%d\n",
+                    SYM.NVMT,SYM.CAPVMT,SYM.NVOLP,SYM.CAPVOLP,SYM.NALND,SYM.CAPALND,SYM.NDESG,SYM.CAPDESG,SYM.NDEFER,
+                    (int)SYM.EXT_POOL.live,(int)SYM.EXT_POOL.peak,SYM.VOLP_PEAK,SYM.ALND_PEAK);
         if(getenv("TRV_TABLE_DEBUG")) fprintf(stderr,"[tables] seg_freed=%d nseg=%d ntok=%d\n",TOK_SEG_FREED,LEX.NSEG,LEX.NTOK);
         err_gate();                /* S4：前端出过错——不进代码生成、不留产物 */
         if (!ast_deep_check()) exit(1);   /* 0.1.21：递归遍历前的总闸 */

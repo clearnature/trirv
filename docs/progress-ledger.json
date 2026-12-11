@@ -2141,6 +2141,29 @@
     "tests",
     "docs"
    ]
+  },
+  {
+   "batch": "批 5（2026-12-11）：DEF-ALND-01 对齐侧表溢出静默丢对齐修复（`tests/trirv_cc_alnd.py` 26 项 / `--red` 32；ADR-55）——① 用户裁决二选一取**扩容**（不取硬报错）：合法 C 没有 256 个局部 static 的上限，报错会把合法 C 打红，与 DEF-DECL-MIX-01 走 PARTIAL / H-8 永不 REJECT 同向 ② 与 DEF-PARAM-01 的 VOLP 同法：`AlignDecl ALND[256]` → 堆指针，`alnd_add` 在 NALND>=CAPALND 时 realloc 翻倍（首次 256），加 CAPALND + ALND_PEAK；内存不足走 cx_errorf，绝不静默吞 ③ `ALND_PEAK` 只给 TRV_TABLE_DEBUG 观测——ALND 每个函数 hoist 后 `NALND=0`（键是局部声明 Node*，AST 释放会复用地址），parse-end 时 NALND 恒 0，不另存高水位就看不见超限 ④ alnd_of 读法 / Global.align 落址 / 清尾纪律全不动 ⑤ 缺陷实测：300 个 `_Alignas(18) static int`，旧实现 VM 在第 296 个取址失败（exit=40），修后 256/257/300/513 全对齐、peak 分别是 256/512/512/1024",
+   "commit": "本笔",
+   "src_sha256_16": "33fbd6a16ead6325",
+   "lines": 14457,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 19957689,
+   "heap_note": "39.7%（本笔实测，trirv_selfhost_heap.py 16/0；比上批 19,981,818 略低 24,129，侧表容量策略改动无常驻增量，波动来自自编译布局）",
+   "new_suite": "tests/trirv_cc_alnd.py 26 项（--red 32）：A 组静态判据 10（堆指针/无定长数组/CAPALND/ALND_PEAK/超限翻倍/无 NALND<256/峰值更新/调试字段/清尾保留/API 签名）+ B 组端到端 16（8/256/257/300/513 个各验 VM 地址对齐 + ALND peak + 容量翻倍序列，另降对齐仍拒绝）+ C 组红自证 3 例（扩容退回定长 256 / 摘掉换指针+涨容量赋值 / 去掉 ALND_PEAK 更新），每例先验变异生效",
+   "audit": "两处事实：① 复现用 `(p/18)*18 != p` 逐地址判（不用 `%`，与本征方言三进制取模无关），旧编译器 300 个的 VM exit=40 指明第 296 个未对齐——缺陷不是「只有第 257 个」，是第 257 个起按默认 9 对齐落址，碰巧落到 18 倍数的才算过 ② 红自证第 2 例首版正则没命中（replace 后源码没变），当场被「变异生效」前置检查抓红；改成精确摘掉 `SYM.ALND=nv; SYM.CAPALND=nc;` 两句后 32/0。`ALND peak` 是观测面本身——没有它，超限发生而 NALND 已清尾，机检看不见",
+   "decision": "用户裁决「改扩容或硬失败二选一并写 ADR」→ 取扩容，写 ADR-55。文档先行（G-1 / G-M3-3 / 定长表生命周期图 / OWNERSHIP / ADR-51 / ADR-55），本笔含 cc + tests + 账本。任务 #20 排期在批 3–4 之后，本批按要求执行。",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ]
   }
  ]
 }
