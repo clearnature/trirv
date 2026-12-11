@@ -2386,6 +2386,30 @@
     "docs"
    ],
    "next": "B3-3b 完成（#50 ✓，值域设施地基调用面封闭）。下一步 B3-4/D4（#48/#39-#42）：按语义五组逐批解 17 处拦截（词法4→类型声明原型5→语义转换传参3→语句/全局/return3→注释2），届时本笔值域设施与 B3-3a TF45 编码才进生产调用面，与 tri-tcc/VM 列对拍；多组解拦截各自独立红自证，浮点 XFAIL 归零后做 M3.5 解封终验（#44）"
+  },
+  {
+   "batch": "解封批次3-B3-4/U1-0 第一原子笔（2026-12-12）：浮点常量折叠切断防御笔——eval_bin 强度削减前按 expr_type_adt 判 nm/vr 浮点即切断，整数路径逐字节不变",
+   "commit": "本笔",
+   "src_sha256_16": "e8233532fb11dfe3",
+   "lines": 14935,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20429955,
+   "heap_note": "40.6%（fast ④堆探针实测 20429955 / 50266112 tryte；闸门 ≤55.0%、红线 60.0%；比第101条 40.6%/20429064 微升 891 tryte 来自新增 3 行 C 代码（浮点判据 + 注释），新增路径只加一次 expr_type_adt 类型查询、不新增缓冲，整数路径零结构变化；自举堆峰值套件 16/0）",
+   "decision": "用户批准六笔串行规划（U1-0→U1-1→U1-2→U2→U3→U4）后直接开工第一笔防御笔。按先验真再销项：开工前实测基线 e0a9fdf 干净、拒绝类 86（NEG_LIT 11 + NEG_SEM 75）、放行类 29；常量折叠强度削减在 cc/trirv_cc.c:10794、位于 expr_type_adt(:10810) 之前。真缺口：强度削减把 nm->numw（45-trit 位模式）当整数常量展开成加法链，浮点常量若进来即静默错编（同『格式相同≠字段语义相同』）。本笔只切断不发射：内层条件前加 !type_is_float_t(expr_type_adt(nm)) && !type_is_float_t(expr_type_adt(vr))，浮点落下方通用数值路径（U2 才接 emit_farith_v）；判据走唯一类型视图 expr_type_adt、位于 mul_chain_cost 之前；整数路径 num_fits_ll/mul_const_into 逐字节不变。U1-0 阶段浮点字面量仍被词法 float_guard 拦着、无浮点 N_NUM 可达 eval_bin，故锁定位为源码文本锁 + 变异命中判据，不冒充端到端行为锁",
+   "new_suite": "tests/trirv_cc_float_literal.py：源码文本锁（eval_bin 体/双判据存在/判据先于 mul_chain_cost/走 expr_type_adt/整数路径保留/U1-0 边界未接 emit_farith_v）+ 整数行为探针（3*7=21 走加法链仍正确）+ 五白盒自检不回归（FVAL 43/43、TF45 22/22、FMEM 26/26、FCODE 18/18、FREG 40/40）+ --red 四变异（删整个双判据/删 vr 单判据/判据恒真 !1/删整数加法链路径）全部真生效且命中对应断言（刻意不用『变异体编译失败亦为红』偷懒路径：变异生效≠命中判据）。绿 13/0、--red 21/0。注册进 run_all_tests.py",
+   "gate": "fast 全量 195 套：首跑 194 PASS / 1 FAIL，唯一失败是 std_lock 的『改了源码没补账本』（本条补齐后消除），非代码缺陷；新机检锁绿 13/0、--red 21/0；严格编译 gcc -std=c23 -pedantic-errors -Wall -Wextra -Werror 通过；std_lock 205/0（账本补条后）；L3 自编译固定点 stage1/stage2 逐字节恒等、各 25/0 零漂移；源码指纹 425de17b4a5cdd29→e8233532fb11dfe3 / 14932→14935 行。三对应文档：docs/ADR-56-F1-F7-SCOPE.md 新增 B3-4/U1-0 段、docs/INVARIANTS.md 新增 I-17 总表行+详条（浮点不得走整数折叠）",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "next": "U1-0 完成（#51 ✓，防御笔：常量折叠切断 + 文本锁红自证，整数侧零漂移）。下一步 U1-1（#52 绿色闭环笔）：解封词法两处 float_guard(:1780/:1861) 发浮点标记+TF45 raw 入 AST，补 expr_type_calc N_NUM(:10060)/fsem N_NUM(:5146) 的浮点分支，host strtod(binary64)/guest strtod(TF45 raw, trirv_guest_math.c:219) 双轨隔离；探针 double x=1.5 编过 + raw 与 isa.encode oracle 逐位一致"
   }
  ]
 }

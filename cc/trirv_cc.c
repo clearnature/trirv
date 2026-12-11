@@ -10792,12 +10792,15 @@ static int eval_bin(Node*n,int d0){
             CG.TDN=d0+1;
             return d;
         }
-        /* 常量乘法强度削减：小常量展开成加法链，避开 70ns 的硬件乘法 */
+        /* 常量乘法强度削减：小常量展开成加法链，避开 70ns 的硬件乘法。
+         * U1-0：浮点操作数不得走整数加法链——nm->numw 是 45-trit 位模式，
+         * 把 TF45 raw 当整数常量展开即静默错编；先按 expr_type_adt 判类型，
+         * 浮点一律落到下方通用数值路径（U2 才在该路径接 F 算术发射）。 */
         if(!strcmp(op,"*")&&(n->l->k==N_NUM||n->r->k==N_NUM)){
             Node*nm=n->r->k==N_NUM?n->r:n->l;
             Node*vr=n->r->k==N_NUM?n->l:n->r;
             long long c=(long long)nm->numw;
-            if(num_fits_ll(nm)&&c!=0&&c!=1&&c!=-1&&vr->k!=N_NUM&&mul_chain_cost(c)<=12){
+            if(num_fits_ll(nm)&&!type_is_float_t(expr_type_adt(nm))&&!type_is_float_t(expr_type_adt(vr))&&c!=0&&c!=1&&c!=-1&&vr->k!=N_NUM&&mul_chain_cost(c)<=12){
                 int a=eval(vr);
                 int d=tacq();                          /* 必须与 a 分开：a 的原值还要用 */
                 mul_const_into(d,a,c<0?-c:c);

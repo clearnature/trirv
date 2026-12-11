@@ -147,6 +147,7 @@ SUITES = [
     ("trirv_cc_fmem_move.py",     "B3-2 F 访存搬运锁（emit_flw/emit_fsw 混合编号 freg↔整数地址/非法不产记录、FLW/FSW 四档 8 组机器码与 isa.encode 逐位一致、rec_encode FSW S 型分支、26/26 自检、调用面封闭保 float_guard 载体豁免、B3-3b 搬运包装经 fidx 转调仍封闭；--red 五变异真生效）", False, None),
     ("trirv_cc_tf45_enc.py",      "B3-3a 浮点字面量 TF45 编码锁（binary64 位模式→45-trit raw 纯整数 TriBn 精确舍入、与 FloatFormat.encode 22 例逐位一致、自举无浮点运算、调用面封闭不动词法拦截；--red 四变异真生效）", False, None),
     ("trirv_cc_fval_domain.py",   "B3-3b freg 值域设施锁（整数0..31/freg虚拟号64..95混合编号判据、8槽分配器满池拒否与复用、算术搬运FCVT三类包装只接fval混用即拒、11组机器码与isa.encode逐位一致、43/43自检、调用面封闭不进eval/lex；--red 五变异真生效）", False, None),
+    ("trirv_cc_float_literal.py", "B3-4/U1-0 浮点常量折叠切断防御锁（eval_bin 强度削减前按 expr_type_adt 判 nm/vr 浮点即切断、判据在 mul_chain_cost 前、整数折叠路径保留、5 白盒自检+整数行为不回归；--red 四变异命中判据）", False, None),
     ("trirv_float_vm_cvt.py",     "VM 浮点转换/加法/比较回归 3 项",  False, None),
     ("trirv_host_tf45_exact.py",  "host binary64→TF45 精确编码 40 例", False, None),
     ("trirv_algebraic_anchors.py", "代数边界 anchors 9+3 项", False, None),
