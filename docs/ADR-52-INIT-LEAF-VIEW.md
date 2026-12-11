@@ -414,3 +414,27 @@ DEF-INIT-STR-02 是另一处：静态期 `init_encode` 的串分支只认 `TY_CH
 **验收**：`tests/trirv_cc_gcl.py`（c-testsuite 00149 / 00150 真用例由 Python VM 实跑 `main`
 返回值）+ 反面形态 + 跨单元 `.trvo` 导出导入 + 变异红自证（每例先验变异生效）。
 不变量 I-15；门禁 G-PARSE-2；架构页 `arch/m3-pipeline.md`「文件作用域复合字面量下降路径」。
+
+### DEF-INIT-2DSTR-01 定性销项（2026-12-11，任务 #21）
+
+**裁决**：不是静默错编，**销项不立项**。实测（clang / gcc `-std=c11 -pedantic-errors` 对照）：
+
+| 形态 | 宿主严格档 | trirv_cc | 逐字节（Python VM） |
+|---|---|---|---|
+| `char s[2][4] = "abcd"` | 拒（要求初始化列表） | 接受 | `abcd\0\0\0\0` |
+| `char s[2][4] = {"abcd"}` | 接受 | 接受 | `abcd\0\0\0\0`（与上完全相同） |
+| `char s[2][4] = {"ab","cd"}` | 接受 | 接受 | `ab\0\0cd\0\0` |
+| `char s[2][4] = "abcdefgh"` | 拒 | **拒** `too long (8 characters, array of 4)` | —— |
+
+语义是「裸串只初始化第一行 `char[4]`，余行全 0」，与宿主认可的 `{"abcd"}` 写法逐字节一致；
+`init_str_check` 按**行容量**（`type_size(row)`）判超长，第 9 字符起就报，不会静默写满整块 8 字节。
+「宿主严格档拒绝」≠「本实现语义错误」——按 I-12 的 `@limit` 精神，这是宽于严格档但结果确定的扩展。
+
+**守住的判据**（`tests/trirv_cc_init_2dstr.py` 12 项 / `--red` 16）：行容量取 `type_base(tgt)`、
+超长诊断按行报 `array of 4`、裸串与花括号逐字节相同、`char` 系走 `is_char_t`。
+红自证两例：行容量改整块数组 → 超长静默通过；整块诊断拿掉 → 越界写法静默通过。
+每例先验变异生效——`cx_errorf` 自带错误态，只把 `return 1` 改 `return 0` 不够，必须整块删掉才是真「静默」。
+
+**变异选点的教训**：`unwrap_char_str` 只服务**一维** char 数组，二维的裸串与 `{"abcd"}`
+走初始化表路径——关掉它不改这两个形态，变异虽生效但没命中判据。这是「变异生效 ≠ 变异命中判据」的第三例
+（前两例：`goto top_fn_begin` 改 `break` 未退回旧行为、`FLW` 注释里的 `*/` 提前结束注释）。

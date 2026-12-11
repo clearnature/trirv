@@ -2164,6 +2164,28 @@
     "tests",
     "docs"
    ]
+  },
+  {
+   "batch": "任务 #21（2026-12-11）：DEF-INIT-2DSTR-01 **定性销项，不立项修复**（`tests/trirv_cc_init_2dstr.py` 12 项 / `--red` 16）——① 实测 clang/gcc `-std=c11 -pedantic-errors`：`char s[2][4]=\"abcd\"` 拒（要求初始化列表）、`{\"abcd\"}` 与 `{\"ab\",\"cd\"}` 接受；trirv_cc 三者都接受 ② Python VM 逐字节：`\"abcd\"` 与 `{\"abcd\"}` **完全相同** `abcd\\0\\0\\0\\0`（只初始化第一行 char[4]、余行全 0），`{\"ab\",\"cd\"}` 为 `ab\\0\\0cd\\0\\0`，短串 `\"abc\"` 为 `abc\\0` + 整行零 ③ `init_str_check` 按**行容量**（`Type *row=type_base(tgt)` → char[4]，cap=4）判超长，`\"abcdefgh\"` 8 字符即报 `too long (8 characters, array of 4)`，不静默写满整块 8 字节 ④ 裁决：不是静默错编——语义确定、与宿主合法写法逐字节一致、超长诚实诊断；按 I-12 的 `@limit` 精神属「宽于严格档但结果确定的扩展」，销项 ⑤ 文档同步：INVARIANTS I-12 边界表、ADR-52 §十之后的定性段",
+   "commit": "本笔",
+   "src_sha256_16": "33fbd6a16ead6325",
+   "lines": 14457,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 19957689,
+   "heap_note": "39.7%（沿用批 5 实测；本笔纯 tests + docs，堆面无增量）",
+   "new_suite": "tests/trirv_cc_init_2dstr.py 12 项（--red 16）：A 组静态判据 5（init_str_check 按行取容量 type_base、type_size(row)、超长诊断字符串、is_char_t、unwrap 相邻不变量）+ B 组端到端 7（裸串/花括号/双行/短串/空串逐字节 + 两种超长形态诚实拒绝）+ C 组红自证 2（行容量改整块数组 / 整块诊断拿掉）每例先验变异生效",
+   "audit": "三处事实：① 登记时怀疑的「unwrap_char_str 只拆最外层、裸串落到整块数组导致静默错编」**不成立**——实测语义是只初始化第一行、余行全 0，与宿主接受写法一致；疑点来自只看代码形态没跑 VM ② 红自证变异选点两次走偏：先拿裸串试 unwrap（裸串本来就是 N_STR 不经过它），再拿二维数组花括号试（走初始化表路径也不经过 unwrap）——unwrap 只服务一维 char 数组；改判据为行容量与诊断块才命中 ③ `cx_errorf` 自带全局错误态，`return 1` 改 `return 0` 不足以造成「静默」，必须整块删掉诊断才算真静默——变异强度要对齐判据语义",
+   "decision": "用户裁决要求 30 分钟定性、不漂着。结论：销项不立项，因为产物语义确定、与宿主合法写法逐字节相同、超长有诚实诊断，不满足「静默错编」定义。宿主严格档拒绝不等于本实现语义错误。仅补机检锁把现有行为钉住，禁止后续改动把它变成真错编。",
+   "census": [
+    "tests",
+    "docs"
+   ]
   }
  ]
 }
