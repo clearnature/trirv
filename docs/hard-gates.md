@@ -28,6 +28,7 @@
 | G-MEM-2 | `O-1a` 所有权登记完整性 | 持续 | **已落地**（`tests/trirv_cc_ownership_lock.py` A 组，11 组双向对账） | —— |
 | G-MEM-3 | `O-1b` 借用不越界 | 持续 | **已落地**（同锁 B 组，静态形态 + ASan 兜底设施核验） | —— |
 | G-MEM-4 | `O-1c` 冲突访问检测（HIR 层 3） | M3-3d-2 | **已落地**（`tests/trirv_cc_hir_l3.py` 21 项 + 矩阵 12 例；窄口径，开关默认关，**永不 REJECT**） | —— |
+| G-PARSE-1 | 同一声明里混写对象/函数声明符按 PARTIAL 处理（DEF-DECL-MIX-01） | 批 3（2026-12-11） | **已落地**（`tests/trirv_cc_decl_mix.py`：矩阵 + VM 实跑 + 4 例变异红自证；合法 C 不再被明拒） | 架构页 `arch/m3-pipeline.md`「声明符解析路径」；不变量 I-14 |
 
 ## M3
 
@@ -283,6 +284,23 @@ M5 的图与不变量是骨架（[`arch/m5-skeleton.md`](arch/m5-skeleton.md)、
 - **触发条件**：扩展 HIR 校验器层 2 之后；改帧布局 / 偏移语义；改屏障与调用发射形态。
 - **负责批次**：M3-3d-2（任务 #17）。**状态：已落地**（`hir_l3_scan_block` + `tests/trirv_cc_hir_l3.py`）。
   不变量 H-8、O-1c、S-1；架构页 `arch/memory-safety-model.md`。
+
+## 持续：声明符解析（G-PARSE-1）
+
+- **判据**：同一条声明里对象声明符与函数声明符混写（`T *p, f(void), g(int);`、`T *p, f(void){...}`）
+  必须能编。文件作用域的函数声明符登记进原型表；块作用域混写只把 `declmix` 计数 +
+  不打印诊断（`TRV_VERIFY_REPORT` 可见）。**任何形态不得因「混写」本身报错**——用户裁决按 PARTIAL
+  处理，合法 C 不许再被门禁打红。
+- **三条硬约束**：① 对象声明符先 `top_obj_commit` 落地，后登记原型；② 返回类型取声明符自己的
+  `type_ret(gdi2.fty)`，不取说明符基类型（否则 `*f(void)` 的指针返回被抹掉）；③ 提交后
+  `decl_container_init` 重建五个并行数组。
+- **反例形态**（红自证，四例全是旧编译器的真实行为）：关掉 `top_fn_decl_ahead` 识别 →
+  `expect ';' got '('`；块作用域退回无条 `return` → 已解析的 `a` 被静默丢掉 → `undeclared identifier 'a'`；
+  不重建容器 → 写进已释放数组；不接回函数定义路径 → `expect ';' got '{'`。每例先验「变异真生效」。
+- **不覆盖**：不做完整 C 声明符文法（函数指针 / 数组函数混排仍走原路径），不做跨声明原型一致性
+  （归 `G-M4-2`），不做块作用域原型入表。
+- **触发条件**：改 `decl_parse_dcl` / 顶层声明循环 / `proto_register` / 原型表结构。
+- **负责批次**：批 3（任务 #18）。**状态：已落地**。不变量 I-14；架构页 `arch/m3-pipeline.md`。
 
 ## 持续：ISA 面移植覆盖（G-ISA-PORT）
 

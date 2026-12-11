@@ -79,6 +79,53 @@
 | ④ Emit | `assemble_all`、`rec_encode`、`reloc_resolve`、`write_trv2` | 写侧规范断言（蓝图 §2.1 L4 → 产物） | TRV2 规范审计、`trirv_cc_bin_binding` | —— |
 | ⑤ Free | `ast_release*`、`arena_destroy`、`volp_drop_fn` | H-2（侧表清尾）；`INVARIANTS.md` I-8 所有权 | 堆探针、L3 固定点、ASan 版编译器 | —— |
 
+## 声明符解析路径（DEF-DECL-MIX-01；2026-12-11 批 3）
+
+C 的一条声明可以有多个声明符，**每个声明符各自决定对象是变量还是函数**：
+`struct S *p, f(void);` 里 `p` 是对象、`f` 是返回 `struct S` 的函数，`p` 的 `*` **不传给** `f`。
+旧路径遇到逗号后的 `f(` 直接 `expect(';')` → 明拒。修复不是放宽报错，而是把「声明符逐个提交」补成一条通路。
+
+```
+                        parse_program（顶层声明循环）
+                                  │
+                说明符：基类型 gbase_adt / gbase_ldt、对齐、存储类
+                                  │
+              ┌───────────────────┴────────────────────┐
+              │ 第一个声明符（对象路径，原样保留）        │
+              │   decl_parse_dcl → gty / gadt_cur / init │
+              │   → 收集进 decl->dx 的五个并行数组       │
+              └───────────────────┬────────────────────┘
+                                  │ accept(",")
+                  ┌───────────────┴────────────────┐
+                  │ top_fn_decl_ahead() ?            │
+                  └───────┬────────────────┬────────┘
+                         否                是
+                          │                │ while（连续多个函数声明符）
+                    原对象路径        decl_parse_dcl(gbase_adt, …)
+                                          │
+                          ┌───────────────┴────────────────┐
+                          │ fn_lp_end 是 '{' ？              │
+                          └───────┬────────────────┬────────┘
+                                 是                否（原型）
+                                  │                │
+                    已有对象先 top_obj_commit   proto_register_ftype
+                    ret = type_ret(fty)         （只登记、绝不报错）
+                    LEX.IPOS = fn_lp                 │
+                    goto top_fn_begin              decl_container_init（提交后重建）
+                          │                        │ accept(",") 继续
+                          ▼
+              top_fn_begin：常规函数路径（形参表 → 函数体 → hoist → 下降）
+```
+
+三个关键不变量：① **提交前先折叠**——对象声明符必须在原型登记之前落地，否则同声明里后写的函数原型
+看不到先写的对象；② **返回类型取声明符自己的 `fty`**（`*f(void)` 是「返回指针的函数」），不能用说明符
+基类型，否则又是一次「格式相同 ≠ 字段语义相同」；③ **提交后重建容器**——`top_obj_commit` 会释放五个
+并行数组，后续声明符还要往里写。块作用域混写只登记、不报错，计数进 `declmix`（`TRV_VERIFY_REPORT`），
+按用户裁决走 PARTIAL 口径；原型表按文件作用域口径登记，块作用域原型不进表（与既有单条块内原型同口径）。
+
+机检：[`tests/trirv_cc_decl_mix.py`](../../tests/trirv_cc_decl_mix.py)（形态矩阵 + VM 实跑 + 4 例变异红自证）。
+不变量：[`INVARIANTS.md`](../INVARIANTS.md) I-14；门禁：[`hard-gates.md`](../hard-gates.md) G-PARSE-1。
+
 ## M3-3c 探针结论与开工前要先定的事
 
 探针（2026-12-10 晚）：`tmp/routeb/m35/hir/feasibility.py`，只读自编译输入的汇编转储（167,993 条指令，产物指纹
