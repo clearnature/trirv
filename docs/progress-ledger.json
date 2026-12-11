@@ -2050,6 +2050,28 @@
     "tests",
     "docs"
    ]
+  },
+  {
+   "batch": "M3-3d-1（2026-12-11）：所有权登记对账锁 O-1a / O-1b 落地（`tests/trirv_cc_ownership_lock.py` 22 项，`--red` 44）——① `docs/OWNERSHIP.md` 早就写着「11 组、四栏、释放点」，但它**本身不会变红**：把这行 `arena_destroy(f->fx->ext_arena)` 从源码删掉，文档还是那句话，测试也可能全绿。所以补的不是文档，是**对账锁** ② A 组（O-1a / G-MEM-2）11 组双向核对：文档分组列表 == 锁表 id 列表（少一个是漏检，多一个是「核一组没人读的约束」）；每组核分配点形态、释放点形态、释放策略（must / never / debt）、使用路径计数 ≥2——`≥1` 会被「函数写完没人调」蒙混 ③ B 组（O-1b / G-MEM-3）五条：`hir_*` 的 `const T *` 入参集合必须与锁里名单**完全相等**且体内无写（六形态：`->f=`/`++`/`free`/`memset`/`memcpy`/去 const 强转）；`hir_verify_*` 体内不许出现 `rec_text`（H-4 同族）；`static Token*` **变量** 0 处、带 `Token*` 成员的结构体白名单只有段表 `TokSeg`、`TOK_SAVE` 宏体不含 `Token`；头文件 `extern` 带 `*` 的必须带 `const`；ASan 兜底设施存在性（`gate_fast.sh` 的 `-fsanitize=address` + `run_all_tests.py` 的 `--san`） ④ 按**形态**锚定不核行号（行号是快照，源码一动就漂；核行号会让每次改码先改文档，红成噪音） ⑤ OWNERSHIP.md 行号从 `5ea8f62` 刷到 `fc0adf7`（已漂 1400+ 行），§三 从「三条待建」改为「两条已落地 + O-1c 待建」 ⑥ 无 cc 改动",
+   "commit": "本笔",
+   "src_sha256_16": "fb02ca915ffb4bbd",
+   "lines": 14084,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 19316223,
+   "heap_note": "38.4%（沿用 02a 实测；本笔纯 tests + docs，堆面无增量）",
+   "new_suite": "tests/trirv_cc_ownership_lock.py 22 项（--red 44）：A 组 13（11 组逐组 + 分组双向 + 汇总）+ B 组 9（B1 两条 / B2 / B3 三条 / B4 / B5 两条）；--red 11 例，每例**先验「变异真生效」再验「被报出」**——`str.replace` 没匹配时「无变异也绿」是假自证",
+   "audit": "三处事实：① 锁的第一版把 `static Token *` 当缓存判据，当场红 4 处——那 4 处是 `static Token* cur(void)` / `take(void)` / `expect(...)` / `tok_at(int)` 的**返回类型**，是借出通道不是缓存。改判据为 `static Token\\s*\\*\\s*\\w+\\s*[;=\\[,]`（变量声明形态）后 0 处。这是「格式相同 ≠ 字段语义相同」在**同一个词法前缀**上的第二例（第一例是 A 扩展 rs1/rs2 换位、第三例是 FRTAB 复用 REGTAB） ② 红自证第一版 33 项全绿，但其中可能有「replace 没命中」的假绿；加「变异生效」前置检查后变 44 项，确认 11 例全部真的改动了输入 ③ 组 8（`TypeCtx`）是 `debt` 形态：`type_ctx_free` 在 `cc/trirv_cc.c` 里 **0 调用点**（定义在 `trirv_type.c:117`、全仓 0 调用）。判据不是「必须有释放」而是「0 释放 + 文档写明『从未被调用』」——把文档改成「已接进 main」也红，因为源码仍然 0 调用点",
+   "decision": "O-1a 必须**双向**核，不能只核「文档有的源码要有」：单方向时「锁表加一组、文档没加」是绿的——锁在核一条没人读的约束，是假绿；反过来「文档加一组、锁没加」也是绿的——新对象漏检。两个方向都不许睡。另：本笔**不**把行号纳入判据（用户 2026-12-10 定案「行号是快照口径」），只按形态；行号刷新是文档维护，不是机检对象",
+   "census": [
+    "tests",
+    "docs"
+   ]
   }
  ]
 }

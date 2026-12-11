@@ -65,7 +65,7 @@
 | H-8 | 冲突访问（窄口径）：同帧同偏移、一写一读（或两写）、中间无调用 / 屏障 / 标签边界 | **待补检测**（排在 M3-3c 层 2 之后的独立小批，记 M3-3d 候选；形态矩阵 ≥ 3 正例 + 3 边界例） | 规划（[`arch/memory-safety-model.md`](arch/memory-safety-model.md) §三） |
 | H-9 | `RecBlock` 阶段专属不变量（S0 / **S1a 函数块** / **S1b 普通块** / S2 / S3；`frame=0` 不是违规判据） | **已落地**（`A15`，2026-12-11）：五档常量 + 层 2 按阶段分流 + 块归属位 `isfn` + `HIR_STAGE_SELFTEST` 16 项（四类负例）+ 锁 F 组 11 项 + `--red` 三条阶段变异 | 实现（[`arch/hir-verify-infrastructure.md`](arch/hir-verify-infrastructure.md) §二） |
 | H-10 | 变更后验证不可绕过（mutator 返回前必调唯一入口；开关只能加严） | **已落地**（`A14`，2026-12-11）：`G-M3-5a/b/c` 三条锁 = `tests/trirv_cc_hir_verify_lock.py`（A15 后 30 项 + `--red` 38 项）；层 1（A12）/层 2（A13）已实现，`unimpl=0` 由锁断言 | 实现（架构页 §三） |
-| O-1 | 所有权登记完备：每个跨函数存活的堆对象 / 定长表在 `OWNERSHIP.md` 有登记行 | **待补检测**：`G-MEM-2`（`O-1a` 登记完整 + 释放点）/ `G-MEM-3`（`O-1b` 借用不越界）/ `G-MEM-4`（`O-1c` 冲突访问），与 H-8 同批 | 规划（登记表已建，锁未建） |
+| O-1 | 所有权登记完备：每个跨函数存活的堆对象 / 定长表在 `OWNERSHIP.md` 有登记行 | **已机检**（O-1a/O-1b，`trirv_cc_ownership_lock.py`）；O-1c 与 H-8 同批待建 | 已落地（11 组对账） |
 | S-1 | guest 侧 sanitizer 缺口：M3 / M4 不给 guest 提供通用检测能力 | 无检测（能力缺口本身）；替代 = 形态矩阵 + 定向探针 + diffid + L3 + 堆探针 | 规划（M5 前评估，见 `M5-pending.md`） |
 | N-M4-1…7 | M4 规划 | —— | **待补检测**（随特性落地） |
 | N-M5-1…8 | M5 规划 | —— | **待补检测**（随特性落地） |
@@ -667,7 +667,7 @@ TriPhase hir_verify_record(const Rec *r, const TypeCtx *tc, DiagSink *d);
 
 | 编号 | 陈述 | 违反检测 | 状态 |
 |---|---|---|---|
-| O-1 | 所有权登记完备：每个跨函数存活的堆对象 / 定长表在 [`OWNERSHIP.md`](OWNERSHIP.md) 有登记行，四栏（所有者 / 借用者 / 生命周期 / 违反检测）齐全 | **待补检测**：`G-MEM-2`（`O-1a` 登记完整 + 释放点）/ `G-MEM-3`（`O-1b` 借用不越界）/ `G-MEM-4`（`O-1c` 冲突访问），与 H-8 同批；在此之前按 I-8 的间接口径（L3 + 堆探针 + ASan）算 | 登记表已建（`5ea8f62` 行号），锁未建 |
+| O-1 | 所有权登记完备：每个跨函数存活的堆对象 / 定长表在 [`OWNERSHIP.md`](OWNERSHIP.md) 有登记行，四栏（所有者 / 借用者 / 生命周期 / 违反检测）齐全 | **已机检**：`G-MEM-2`（`O-1a` 登记完整 + 释放点）与 `G-MEM-3`（`O-1b` 借用不越界）由 [`tests/trirv_cc_ownership_lock.py`](../tests/trirv_cc_ownership_lock.py) 22 项核（`--red` 44）；`G-MEM-4`（`O-1c` 冲突访问）待建 | **已落地**（登记表 11 组双向对账；行号刷到 `fc0adf7`，锁按形态不按行号） |
 | S-1 | guest 侧 sanitizer 缺口：M3 / M4 不向 guest 程序提供通用内存检测能力；`trirv_cc` 是 sanitizer 的**被检测对象**，不是**提供者** | 无检测（这是能力缺口，不是违规形态）；替代覆盖 = 形态矩阵 + 定向探针 + diffid + L3 + 堆探针 | 缺口登记在案；M5 前做可行性评估（[`M5-pending.md`](M5-pending.md)） |
 
 **O-1 的边界**：登记表只覆盖「跨函数存活」的对象；函数内局部量、单语句临时对象不登记（[`OWNERSHIP.md`](OWNERSHIP.md) §四
