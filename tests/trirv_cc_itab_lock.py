@@ -111,6 +111,15 @@ def parse_itab(text=None):
     return out
 
 
+def parse_frtab(text=None):
+    """F 寄存器表（02b-0）：与 REGTAB 同形的独立表，锁按表核对覆盖而不是按「f+数字」猜。"""
+    if text is None:
+        text = open(CC_SRC).read()
+    body = _block(text, "static const FRegDef FRTAB[] = {")
+    return [(m.group(1), int(m.group(2)))
+            for m in re.finditer(r'\{"([^"]+)",\s*(\d+)\}', body)]
+
+
 def parse_regtab(text=None):
     if text is None:
         text = open(CC_SRC).read()
@@ -326,6 +335,28 @@ def main():
         check("G %s 字段映射 rs1=地址 rs2=源值 rd=旧值（期望 %s）" % (nm, want),
               got.get(nm) == want, got.get(nm))
 
+    # ---------- H. F 寄存器面（02b-0）：独立于整数表的 f0..f31 ----------
+    # 为什么单独立一组：freg 在 VM 里是**独立的寄存器文件**（`freg[32]`），前端若把它当整数表
+    # 的子集或复用 reg_ck 放行，`FADD x1, x2, x3` 会把 1/2/3 当 f 号编出去——VM 读写另一组寄存器，
+    # 结果错且毫无提示。这一组锁住「两套表不相交 + freg_ck 只认 FRTAB」。
+    frtab = parse_frtab()
+    check("H FRTAB 恰 32 行（实测 %d）" % len(frtab), len(frtab) == 32, len(frtab))
+    check("H FRTAB 名字 f0..f31 与值一一对应", frtab == [("f%d" % i, i) for i in range(32)], frtab[:4])
+    regs_int = parse_regtab()[0]
+    overlap = sorted({n for n, _v in frtab} & regs_int)
+    check("H FRTAB 与 REGTAB 名字不相交（两套寄存器文件不许合并）", not overlap, overlap)
+    body_after = cc_text.split("static int freg_ck")[1][:400] if "static int freg_ck" in cc_text else ""
+    check("H freg_ck 只查 FRTAB（find_freg），不回退整数表",
+          "static int freg_ck" in cc_text and "find_freg(n)" in body_after
+          and "find_reg(n)" not in body_after, body_after[:120])
+    check("H freg_ck 的错误报文点明 f0..f31（与整数名区分得开）", "F 指令要 f0..f31" in cc_text)
+    check("H F 寄存器面有白盒自检入口（TRV_FREG_SELFTEST）", "TRV_FREG_SELFTEST" in cc_text)
+    ef = dict(os.environ); ef["TRV_FREG_SELFTEST"] = "1"
+    rf = subprocess.run([cc], env=ef, capture_output=True, text=True)
+    fm = rf.stdout + rf.stderr
+    check("H TRV_FREG_SELFTEST 40/40 且 rc=0（实测 rc=%d）" % rf.returncode,
+          rf.returncode == 0 and "FREG_SELFTEST 40/40" in fm, fm[-200:])
+
     # ---------- F. 能红自证（`--red`）：把三种违规注入源码文本副本，锁必须各自报出 ----------
     if "--red" in sys.argv:
         base = open(CC_SRC).read()
@@ -351,7 +382,7 @@ def main():
 
         # 02a 的两条：补上的东西又被删掉，A 组的正向差额必须报出（不能靠「豁免表里还有」兜）
         red("从 ITAB 删 AUIPC（02a 补的又漏回去）",
-            base.replace('    {"AUIPC",O_AUIPC,0,0,3},\n', ''),
+            base.replace('    {"AUIPC",8,0,0,3},\n', ''),
             lambda iset, vmset, t: vmset - iset - {(o, f, f2) for o, f, f2, _r in EXEMPT} - SPECIAL)
         red("从 ITAB 删 AMOMAX（A 扩展 9 条缺 1）",
             base.replace(',{"AMOMAX",O_ATOMIC,1,6,0}', ''),
@@ -380,13 +411,38 @@ def main():
             check("G 红自证：%s 被字段核对抓出（字段错 %s，AUIPC 错 %s，rc=%d）"
                   % (tag, wrong, au_bad, rc4), bool(wrong) or au_bad, (m4 or "")[-220:])
 
+        def freg_red(tag, mutated):
+            d5 = os.path.join(_bootstrap.run_dir(), "freg_red_" + re.sub(r"\W+", "_", tag))
+            shutil.rmtree(d5, ignore_errors=True)
+            shutil.copytree(os.path.join(ROOT, "cc"), d5)
+            sp5 = os.path.join(d5, "trirv_cc.c")
+            with open(sp5, "w") as fp:
+                fp.write(mutated)
+            b5 = os.path.join(d5, "cc_freg_red")
+            rb5 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
+                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-o", b5, sp5],
+                                 capture_output=True, text=True)
+            if rb5.returncode != 0:
+                check("H 红自证：%s 变异体构建成功" % tag, False, rb5.stderr[-200:])
+                return
+            e5 = dict(os.environ); e5["TRV_FREG_SELFTEST"] = "1"
+            r5 = subprocess.run([b5], env=e5, capture_output=True, text=True)
+            m5 = r5.stdout + r5.stderr
+            check("H 红自证：%s → 自检必红（rc=%d）" % (tag, r5.returncode),
+                  r5.returncode != 0 or "FAIL" in m5, m5[-220:])
+
+        freg_red("删掉 FRTAB 的 f31", base.replace('{"f31",31},', ''))
+        freg_red("把 FRTAB 的 f5 值改成 6（表值错位）", base.replace('{"f5",5},', '{"f5",6},'))
+        freg_red("让 freg_ck 回退到整数表（x1 会被放行）",
+                 base.replace("    int r=find_freg(n);", "    int r=find_reg(n);"))
+
         ENC_TAIL = ("        if(rd<0||rs1<0||(wants==3&&rs2<0)) return 0;\n"
                     "        return encR(d->op,d->f2,rs2,rs1,d->fu,rd);")
         assert ENC_TAIL in base
         enc_red("A 扩展把 rs1/rs2 换位（套通用 R 型路径的典型事故）",
                 base.replace(ENC_TAIL, ENC_TAIL.replace("d->f2,rs2,rs1", "d->f2,rs1,rs2")))
         enc_red("AUIPC 表项写成 LUI 的 opcode（把 AUIPC 当 LUI 别名）",
-                base.replace('{"AUIPC",O_AUIPC,0,0,3},', '{"AUIPC",O_LUI,0,0,3},'))
+                base.replace('{"AUIPC",8,0,0,3},', '{"AUIPC",O_LUI,0,0,3},'))
 
     print("ITAB_LOCK_REGNAME %s  %d PASS / %d FAIL" % ("OK" if not bad else "FAIL", ok, bad))
     raise SystemExit(1 if bad else 0)

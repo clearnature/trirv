@@ -1974,6 +1974,24 @@
    "new_suite": "tests/trirv_cc_itab_lock.py 26→38 项（--red 24→45）：新增 G 组 13 项——含 AUIPC/A 扩展的 TRVO 编译成功、无 unknown mnemonic、AUIPC 编成 (op=8,rd=5,imm=12345)、9 条 A 扩展按**解码字段**核对 rs1=地址/rs2=源值/rd=旧值；--red 加「删 AUIPC」「删 AMOMAX」两条集合级 + 两条**编码级**：「A 扩展 rs1/rs2 换位」「AUIPC 写成 LUI 的 opcode」",
    "audit": "两处实现事实：① **集合对 ≠ 字段对**——A 扩展的字段语义与普通 R 型 `op rd,rs1,rs2` 相反，套通用路径编出的字仍在 VM 解码集内（正向锁不会红）、VM 也照样解码执行，但读写的是错地址；只有按解码字段核对才抓得住（--red 的换位变异 9 条全错、AUIPC 别名变异 AUIPC 项错，两条都 rc=0 正常产出，证明这类错误不会被编译失败挡下） ② 括号形式的地址操作数是刻意的：它让「哪个是地址」在语法层无歧义，且与 LW/SW 的 imm(rs1) 同形；不用 `AMOADD rd, a0, a1` 这种位置约定——位置约定一旦与通用 R 型混用就会换位，正是上一条的事故面",
    "decision": "AUIPC 只补汇编面、不改 load_imm：02a 的验收是「手写 .s/.trvo 能编出正确编码」，codegen 仍走 LUI+ADDI 分段（PC 相对取址需求出现时再议）。PRIV 2 条保持永久豁免（用户态编译器不发射 MRET/WFI），02d 清表后豁免只剩这 2 条"
+  },
+  {
+   "batch": "FIX-ISA-PORT-02b-0（2026-12-11）：F 寄存器面独立前置——① 新增 FRTAB（f0..f31 共 32 行，与 REGTAB 同形同纪律）与 find_freg / freg_ck ② freg_ck 只查 FRTAB，**不回退整数表**：`FADD x1,x2,x3` 若按整数表放行，会把 1/2/3 当 f 号编出、VM 读写另一组寄存器（结果错且无提示，比报错危险）③ 非法名走同一套 BADREG 记账（编码轮末 rc=3、点名、报文写明「F 指令要 f0..f31」）④ 新增 TRV_FREG_SELFTEST 白盒自检 40 项（32 行覆盖 + f0/f31 走通 freg_ck + 6 个非法名 f32/f-1/f01/空/x1 必须拒），自检期间临时关 ASM_FINAL 以免预期失败污染 rc=3 口径",
+   "commit": "本笔",
+   "src_sha256_16": "ea57174c9d385d1a",
+   "lines": 13993,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 19316223,
+   "heap_note": "38.4%（沿用 02a 门禁实测；本笔只加 32 行静态表 + 一个自检函数，堆面无增量）",
+   "new_suite": "tests/trirv_cc_itab_lock.py 38→45 项（--red 45→55）：新增 H 组 7 项（FRTAB 32 行、f<i>↔值一一对应、与 REGTAB 名字不相交、freg_ck 只查 FRTAB、报文点明 f0..f31、自检入口存在、TRV_FREG_SELFTEST 40/40 rc=0）+ --red 三例（删 f31 / f5 值改 6 / freg_ck 回退 find_reg）",
+   "audit": "两处事实：① 02b-0 与 02b 必须分开提交——寄存器面错了所有 F 指令一起错，指令错了只错一条，归因顺序不能反（用户裁决「先立面」）② 02b-0 的自检是「表 + 判据」一起验：只验表覆盖验不出「freg_ck 回退整数表」，只验判据验不出「表值错位」；三例变异各自把自检打红才算锁住",
+   "decision": "不用「f+数字」宽松解析：`f032`/`f1x`/`f-1` 一律拒（与 REGTAB 只认别名表同理）——宽松解析迟早放进来一个表外名字，而那种错在 VM 侧表现为静默读写错寄存器"
   }
  ]
 }

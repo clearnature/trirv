@@ -316,6 +316,7 @@ static const InstDef ITAB[] = {
     {"AMOADD",O_ATOMIC,1,0,0},{"AMOSWAP",O_ATOMIC,1,1,0},{"AMOAND",O_ATOMIC,1,2,0},
     {"AMOOR",O_ATOMIC,1,3,0},{"AMOXOR",O_ATOMIC,1,4,0},
     {"AMOMIN",O_ATOMIC,1,5,0},{"AMOMAX",O_ATOMIC,1,6,0},
+
     /* SEQ/SNE 已删（2026-12-10 LOCK-ITAB-01）：编码 {11,funct=3,f2=0/1} 在 VM 解码表
        （vm/trirv_vm.c opcode 11 只有 funct 0/1/2）里**不存在**，属「编得出、跑不出」的死条目。
        VM 解码表是权威，ITAB 对齐它，不是反过来；需要 seq/sne 时用 SUB+SLTIU 组合，
@@ -393,6 +394,61 @@ static int asm_paren_reg(char *s,const char *op){
     q++; while(*q==' '||*q=='\t') q++;
     if(*q) return -1;
     return reg_ck(rr,op);
+}
+/* F 寄存器表（FIX-ISA-PORT-02b-0）：**f0..f31**，与 REGTAB 同形同纪律，但**独立一张表**。
+ * 理由不是洁癖：VM 里 freg 是独立的寄存器文件（vm/trirv_vm.c:365 的 freg[32]），
+ * 与整数寄存器不通用。若让 `FADD x1, x2, x3` 按整数表放行，会把 1/2/3 当 f 号编出去，
+ * VM 读写的是另一组寄存器——**结果错且毫无提示**，比报错危险得多。
+ * 这张表先于任何 F 指令落地（02b-0），先把「寄存器面」验证干净，再接 16+7 条指令：
+ * 面错了所有 F 指令一起错，指令错了只错那一条，归因顺序不能反。 */
+typedef struct { const char *n; int r; } FRegDef;
+static const FRegDef FRTAB[] = {
+    {"f0",0},{"f1",1},{"f2",2},{"f3",3},{"f4",4},{"f5",5},{"f6",6},{"f7",7},
+    {"f8",8},{"f9",9},{"f10",10},{"f11",11},{"f12",12},{"f13",13},{"f14",14},{"f15",15},
+    {"f16",16},{"f17",17},{"f18",18},{"f19",19},{"f20",20},{"f21",21},{"f22",22},{"f23",23},
+    {"f24",24},{"f25",25},{"f26",26},{"f27",27},{"f28",28},{"f29",29},{"f30",30},{"f31",31},
+    {NULL,0}
+};
+static int find_freg(const char*n){
+    for(const FRegDef*p=FRTAB;p->n;p++) if(!strcmp(p->n,n)) return p->r;
+    return -1;
+}
+/* F 寄存器名集中校验：与 reg_ck 同一套失败纪律——记账 → 编码轮末 rc=3、点名、不留产物。
+ * 只查表，不做「f+数字」宽松解析：`f032`、`f1x`、`f-1` 都应被拒，宽松解析迟早放进来一个
+ * 表里没有的名字（与 REGTAB 只认别名表同理）。 */
+static int freg_ck(const char*n,const char*op){
+    int r=find_freg(n);
+    if(r<0 && ASM.ASM_FINAL){
+        if(ASM.NBADREG<4)
+            snprintf(ASM.BADREG[ASM.NBADREG],sizeof(ASM.BADREG[0]),"%s（%s，F 指令要 f0..f31）",n,op);
+        ASM.NBADREG++;
+    }
+    return r;
+}
+/* F 寄存器面白盒自检（TRV_FREG_SELFTEST=1，只报不写产物）：表与判据一起验。
+ * 表自身的一致性（32 行、名字 f<下标>、值连续）用 find_freg 查；非法名的拒绝用 freg_ck 查，
+ * 但临时关掉 ASM_FINAL——自检期间的预期失败不该记进 BADREG（否则 rc=3 的口径被自检污染）。 */
+static int freg_selftest(void){
+    int n=0,bad=0,rows=0;
+    for(const FRegDef*p=FRTAB;p->n;p++) rows++;
+    n++; if(rows!=32){ bad++; fprintf(stderr,"FREG_SELFTEST 表行数 %d（应为 32）\n",rows); }
+    for(int r=0;r<32;r++){
+        char nm[8]; snprintf(nm,sizeof(nm),"f%d",r);
+        n++; if(find_freg(nm)!=r){ bad++; fprintf(stderr,"FREG_SELFTEST %s 应查得 %d\n",nm,r); }
+    }
+    n++; if(freg_ck("f0","SELFTEST")!=0){ bad++; fprintf(stderr,"FREG_SELFTEST f0 未走通 freg_ck\n"); }
+    n++; if(freg_ck("f31","SELFTEST")!=31){ bad++; fprintf(stderr,"FREG_SELFTEST f31 未走通 freg_ck\n"); }
+    { /* 非法名：整数名、越界、负号、空、补零写法——宽松解析会放进表外的名字 */
+        int was=ASM.ASM_FINAL; ASM.ASM_FINAL=0;
+        const char *badn[]={"x1","f32","f-1","","f01",NULL};
+        for(int k=0;badn[k];k++){
+            n++; if(freg_ck(badn[k],"SELFTEST")!=-1){
+                bad++; fprintf(stderr,"FREG_SELFTEST 非法名 \"%s\" 被放行\n",badn[k]); }
+        }
+        ASM.ASM_FINAL=was;
+    }
+    fprintf(stderr,"FREG_SELFTEST %d/%d rows=%d%s\n",n-bad,n,rows,bad?" FAIL":"");
+    return bad;
 }
 static const char* regname(int r){
     static char buf[8];
@@ -13507,6 +13563,8 @@ int main(int argc,char**argv){
     { const char*st=getenv("TRV_HIR_SELFTEST");          /* M3-3c A12/A13/A15 白盒探针：层 1 + 层 2 + 阶段判定 */
       if(st&&*st){ int b1=hir_l1_selftest(); int b2=hir_l2_selftest(); int b3=hir_stage_selftest();
                    return (b1+b2+b3)?91:0; } }
+    { const char*st=getenv("TRV_FREG_SELFTEST");     /* 02b-0：F 寄存器面（FRTAB + freg_ck） */
+      if(st&&*st) return freg_selftest()?92:0; }
     CX.types=type_ctx_new(NULL);
     complex_struct_init();
     if(argc<3){ fprintf(stderr,"usage: %s <src.c> <out.trv> [out.asm] [-l lib.c ...]\n",argv[0]); return 1; }
