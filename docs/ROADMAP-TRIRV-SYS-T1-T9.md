@@ -229,4 +229,6 @@ PIT 定时器 → COM1/VGA/PS2 控制台），提前锁定 `trirv-sys` 第一阶
 > M3.5 前置（F1–F7）的工作面，排期与 [[trirv-determinism-roadmap]] 的 F1–F7 条目对齐。
 > **口径指针（2026-12-11）**：F1–F7 的权威逐项定义见 `ADR-56-F1-F7-SCOPE.md`（用户裁决
 > 历史八项归并成七项 + D1–D4 四项裁决）；本文件 T5 的「清 double 回退」为笼统提法，
-> 逐项当前态与验收判据以 ADR-56 为准。
+> 逐项当前态与验收判据以 ADR-56 为准。**歧义澄清**：T5「禁止用 double 作期望值来源」
+> 指期望值输出（预言机函数返回 raw 整数），不指内部计算载体（`decompose` 的
+> `mant = M/P_NORM` 是 host double，属分离表示设计）；不得据此清 oracle 的 double。
