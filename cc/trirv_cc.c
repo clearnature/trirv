@@ -316,6 +316,15 @@ static const InstDef ITAB[] = {
     {"AMOADD",O_ATOMIC,1,0,0},{"AMOSWAP",O_ATOMIC,1,1,0},{"AMOAND",O_ATOMIC,1,2,0},
     {"AMOOR",O_ATOMIC,1,3,0},{"AMOXOR",O_ATOMIC,1,4,0},
     {"AMOMIN",O_ATOMIC,1,5,0},{"AMOMAX",O_ATOMIC,1,6,0},
+    /* F 算术 + 比较（FIX-ISA-PORT-02b）：**16 个汇编名**。基名 = TF45（funct2=1），`.S` = TF20（funct2=0）。
+       口径 = isa/trirv_isa.py:163-172 与 vm/trirv_vm.c:263-272，逐条对齐；
+       访存/转换（FLW/FSW/FCVT）属 02c，不在本批。
+       freg 是独立寄存器文件（vm/trirv_vm.c:365），操作数名由 freg_ck 校验。 */
+    {"FADD",19,0,1,0},{"FSUB",19,1,1,0},{"FMUL",19,2,1,0},{"FDIV",19,3,1,0},{"FSQRT",19,4,1,0},
+    {"FADD.S",19,0,0,0},{"FSUB.S",19,1,0,0},{"FMUL.S",19,2,0,0},{"FDIV.S",19,3,0,0},
+    {"FSQRT.S",19,4,0,0},
+    {"FEQ",21,0,1,0},{"FLT",21,1,1,0},{"FLE",21,2,1,0},
+    {"FEQ.S",21,0,0,0},{"FLT.S",21,1,0,0},{"FLE.S",21,2,0,0},
 
     /* SEQ/SNE 已删（2026-12-10 LOCK-ITAB-01）：编码 {11,funct=3,f2=0/1} 在 VM 解码表
        （vm/trirv_vm.c opcode 11 只有 funct 0/1/2）里**不存在**，属「编得出、跑不出」的死条目。
@@ -449,6 +458,12 @@ static int freg_selftest(void){
     }
     fprintf(stderr,"FREG_SELFTEST %d/%d rows=%d%s\n",n-bad,n,rows,bad?" FAIL":"");
     return bad;
+}
+/* 操作数个数不符：只在编码轮报（asm_line 每行被走三轮，早报会重复三遍）。 */
+static void asm_nops(const char *op,int want,const char *form,int got,const char *line){
+    if(ASM.ASM_FINAL)
+        fprintf(stderr,"[asm] %s 需要 %d 个操作数（%s），实得 %d（line: %s）\n",
+                op,want,form,got,line);
 }
 static const char* regname(int r){
     static char buf[8];
@@ -12111,6 +12126,27 @@ static uint32_t asm_line(const char*line,int idx){
             rs1=asm_paren_reg(ops[2],op);
         }
         if(rd<0||rs1<0||(wants==3&&rs2<0)) return 0;
+        return encR(d->op,d->f2,rs2,rs1,d->fu,rd);
+    }
+
+    /* F 算术与比较（FIX-ISA-PORT-02b）：**操作数类别由指令决定，不由位置猜**——
+     *   算术 FADD/FSUB/FMUL/FDIV：fd, fs1, fs2 全 freg；FSQRT 只有 fd, fs1（rs2 写 0）
+     *   比较 FEQ/FLT/FLE：rd 是**整数**（结果是 0/1），fs1/fs2 是 freg
+     * 档位（TF20/TF45）编在 funct2 里、由表给；同一条指令换个档位就是另一个格式常量，
+     * VM 不报错、按错格式解释同一串 trit——所以 G 组按解码字段核对 funct2，不看名字。 */
+    if(d->op==19){
+        int two = (!strcmp(op,"FSQRT")||!strcmp(op,"FSQRT.S"));
+        int want= two? 2 : 3;
+        if(no!=want){ asm_nops(op,want,two?"fd, fs1":"fd, fs1, fs2",no,line); return 0; }
+        int rd=freg_ck(ops[0],op), rs1=freg_ck(ops[1],op);
+        int rs2= two? 0 : freg_ck(ops[2],op);
+        if(rd<0||rs1<0||(!two&&rs2<0)) return 0;
+        return encR(d->op,d->f2,rs2,rs1,d->fu,rd);
+    }
+    if(d->op==21){
+        if(no!=3){ asm_nops(op,3,"rd, fs1, fs2（rd 为整数寄存器）",no,line); return 0; }
+        int rd=reg_ck(ops[0],op), rs1=freg_ck(ops[1],op), rs2=freg_ck(ops[2],op);
+        if(rd<0||rs1<0||rs2<0) return 0;
         return encR(d->op,d->f2,rs2,rs1,d->fu,rd);
     }
 

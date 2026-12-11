@@ -1992,6 +1992,24 @@
    "new_suite": "tests/trirv_cc_itab_lock.py 38→45 项（--red 45→55）：新增 H 组 7 项（FRTAB 32 行、f<i>↔值一一对应、与 REGTAB 名字不相交、freg_ck 只查 FRTAB、报文点明 f0..f31、自检入口存在、TRV_FREG_SELFTEST 40/40 rc=0）+ --red 三例（删 f31 / f5 值改 6 / freg_ck 回退 find_reg）",
    "audit": "两处事实：① 02b-0 与 02b 必须分开提交——寄存器面错了所有 F 指令一起错，指令错了只错一条，归因顺序不能反（用户裁决「先立面」）② 02b-0 的自检是「表 + 判据」一起验：只验表覆盖验不出「freg_ck 回退整数表」，只验判据验不出「表值错位」；三例变异各自把自检打红才算锁住",
    "decision": "不用「f+数字」宽松解析：`f032`/`f1x`/`f-1` 一律拒（与 REGTAB 只认别名表同理）——宽松解析迟早放进来一个表外名字，而那种错在 VM 侧表现为静默读写错寄存器"
+  },
+  {
+   "batch": "FIX-ISA-PORT-02b（2026-12-11）：F 算术 10 + 比较 6 共 16 个汇编名接进 ITAB（FADD/FSUB/FMUL/FDIV/FSQRT 及 .S 档；FEQ/FLT/FLE 及 .S 档），豁免 25→9——① 基名=TF45（funct2=1）、.S=TF20（funct2=0），档位编在 funct2 ② asm_line 加 op 19/21 分支：算术三操作数全 freg（FSQRT 只有 fd,fs1，rs2 写 0）、比较的 rd 是**整数**（0/1 结果）、fs1/fs2 是 freg ③ 新增 asm_nops（操作数个数只在编码轮报，避免三轮重复）④ 操作数类别写错一律硬失败：FADD x1,f2,f3 → rc=3、点名、报文写「F 指令要 f0..f31」",
+   "commit": "本笔",
+   "src_sha256_16": "229b6e9db55565a5",
+   "lines": 14029,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 19316223,
+   "heap_note": "38.4%（沿用 02a 门禁实测；本笔只加 16 行静态表 + 一个分支，堆面无增量）",
+   "new_suite": "tests/trirv_cc_itab_lock.py 45→66 项（--red 55→80）：新增 I 组 21 项（16 条编码与类别逐个核对、样本编译 rc=0、无 unknown mnemonic、整数名写 F 指令 rc=3、不留产物、报文点明 f0..f31）+ --red 四例（删 FADD / 删 FLE.S 两条集合级；FMUL funct 写成 4 撞码、op19 换回 reg_ck 两条编码级）",
+   "audit": "两处口径事实：① F 的「13 名」是基名口径，汇编名是 **23 个**——`.S` 是独立助记符（独立编码），只按 13 名登记会让 `.S` 写法全部 unknown mnemonic ② 档位错（funct2 1↔0）不会让编译失败、也不会让 VM 报错：VM 按错格式解释同一串 trit，结果错而无声——所以 I 组核对 funct2，不看名字",
+   "decision": "FSQRT 明确要求两操作数（不允许写第三个被静默吞）：多写的操作数是哑的，人看不出；比较的 rd 明确要求整数寄存器，写成 freg 直接拒——「位置相同就按同一类」正是 A 扩展换位事故的同族错误"
   }
  ]
 }

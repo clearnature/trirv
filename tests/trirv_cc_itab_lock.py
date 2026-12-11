@@ -53,15 +53,12 @@ EXEMPT = []
 # P-1：MRET/WFI——特权指令，用户态编译器永不发射；VM 有实现是给裸机/固件路径。
 # 这两条是**永久豁免**，不是待补缺口（用户态永远不会有 MRET 的 codegen 需求）。
 EXEMPT += [(17, 0, 0, "P-1"), (17, 1, 0, "P-1")]
-# F-1..F-4：F 扩展 13 名 / 23 三元组——**不是「某档未解封」**：TF20 与 TF45 两档都在 IDEFS 里，
+# F-2/F-4：F 访存与转换 7 三元组——**不是「某档未解封」**：TF20 与 TF45 两档都在 IDEFS 里，
 # 真正的分界是 trirv_cc 无浮点 codegen（libc 的 double 走 TF45 raw 载体的整数搬运）。
-EXEMPT += [(19, i, 0, "F-1") for i in range(5)]     # FADD/FSUB/FMUL/FDIV/FSQRT · TF20
-EXEMPT += [(19, i, 1, "F-1") for i in range(5)]     # 同上 · TF45
+# F-1（算术 10）与 F-3（比较 6）已由 02b 补进 ITAB，清单同步删除。
 EXEMPT += [(20, 0, 0, "F-2"), (20, 2, 0, "F-2")]    # FLW/FSW · TF20
 EXEMPT += [(20, 1, 0, "F-2"), (20, 3, 0, "F-2")]    # FLW/FSW · TF45
 EXEMPT += [(20, 5, 0, "F-4"), (20, 7, 0, "F-4"), (20, 8, 0, "F-4")]   # FCVT 三条（单档）
-EXEMPT += [(21, i, 0, "F-3") for i in range(3)]     # FEQ/FLT/FLE · TF20
-EXEMPT += [(21, i, 1, "F-3") for i in range(3)]     # 同上 · TF45
 
 
 # ---- 反向缺口（ITAB 有、VM 无）的处置档案：先判断，再处置 ----
@@ -168,7 +165,7 @@ def main():
     miss_doc = [r for r in ids if r not in audit]
     check("B 每条豁免都有审计文档里的依据编号（%s）" % sorted(ids), not miss_doc, miss_doc)
     total = len(EXEMPT)
-    check("B 豁免总数为 25 三元组（02a 清掉 U-1 + A-1 共 10 条后口径，实测 %d）" % total, total == 25, total)
+    check("B 豁免总数为 9 三元组（02a 清 10、02b 清 16 后口径，实测 %d）" % total, total == 9, total)
 
     # ---------- C. 反向：ITAB 不留死条目 ----------
     dead = {(op, fu, f2) for _n, op, fu, f2, fmt in itab if fmt != 5} - vm_set
@@ -335,6 +332,83 @@ def main():
         check("G %s 字段映射 rs1=地址 rs2=源值 rd=旧值（期望 %s）" % (nm, want),
               got.get(nm) == want, got.get(nm))
 
+    # ---------- I. 02b：F 算术与比较 16 条——编码对、操作数类别对 ----------
+    # 与 A 扩展同理：只验「表里有」不够。F 的四个坑都在**字段类别**上：
+    #   ① 算术三个操作数全是 freg，写成整数名必须拒（否则编出别的寄存器组）
+    #   ② FSQRT 只有两个操作数，rs2 必须写 0（多写一个不许静默吞）
+    #   ③ 比较的 rd 是**整数**（0/1 结果），fs1/fs2 才是 freg；反过来必须拒
+    #   ④ 档位编在 funct2（基名=1/TF45，.S=0/TF20），错了 VM 按错格式解释同一串 trit
+    F_CASES = [  # (助记符, (op, funct, funct2), rd, rs1, rs2)
+        ("FADD",    (19, 0, 1), 1, 2, 3), ("FSUB",    (19, 1, 1), 4, 5, 6),
+        ("FMUL",    (19, 2, 1), 7, 8, 9), ("FDIV",    (19, 3, 1), 10, 11, 12),
+        ("FSQRT",   (19, 4, 1), 13, 14, 0),
+        ("FADD.S",  (19, 0, 0), 15, 16, 17), ("FSUB.S", (19, 1, 0), 18, 19, 20),
+        ("FMUL.S",  (19, 2, 0), 21, 22, 23), ("FDIV.S", (19, 3, 0), 24, 25, 26),
+        ("FSQRT.S", (19, 4, 0), 27, 28, 0),
+        ("FEQ",     (21, 0, 1), 10, 1, 2), ("FLT",     (21, 1, 1), 11, 3, 4),
+        ("FLE",     (21, 2, 1), 12, 5, 6),
+        ("FEQ.S",   (21, 0, 0), 13, 7, 8), ("FLT.S",   (21, 1, 0), 14, 9, 10),
+        ("FLE.S",   (21, 2, 0), 15, 11, 12),
+    ]
+
+    def probe_f(cc_bin, tag):
+        dg = os.path.join(_bootstrap.run_dir(), "f_probe_" + tag)
+        shutil.rmtree(dg, ignore_errors=True)
+        os.makedirs(dg)
+        lib = os.path.join(dg, "probe.trvo")
+        with open(lib, "w") as fp:
+            fp.write("TRVO 1\nFUNC tf_f 0\n")
+            for nm, _t, rd, rs1, rs2 in F_CASES:
+                if nm.startswith("FSQRT"):
+                    fp.write("LINE %s f%d, f%d\n" % (nm, rd, rs1))
+                elif nm.startswith("F") and _t[0] == 21:
+                    fp.write("LINE %s a%d, f%d, f%d\n" % (nm, rd - 10, rs1, rs2))
+                else:
+                    fp.write("LINE %s f%d, f%d, f%d\n" % (nm, rd, rs1, rs2))
+            fp.write("LINE JALR zero, 0(ra)\nENDFUNC\nEND\n")
+        mc = os.path.join(dg, "probe.c")
+        with open(mc, "w") as fp:
+            fp.write("int tf_f(void);\nint main(void){ return tf_f()==0?0:1; }\n")
+        out = os.path.join(dg, "probe.trv")
+        r = run([cc_bin, mc, out, "-l", lib])
+        msg = r.stdout + r.stderr
+        got = {}
+        if r.returncode == 0 and os.path.exists(out):
+            names = {c[0] for c in F_CASES}
+            for w in _trvio.load_bytes(open(out, "rb").read())[0]:
+                x = isa.decode(w)
+                nm = x.get("inst")
+                if nm in names and nm not in got:
+                    got[nm] = (x["opcode"], x["funct"], x["funct2"],
+                               x["rd"], x["rs1"], x["rs2"])
+        return got, msg, r.returncode
+
+    gotf, msgf, rcf = probe_f(cc, "real")
+    check("I F 算术/比较样本编译成功（rc=%d）" % rcf, rcf == 0, msgf[-220:])
+    check("I 不报 unknown mnemonic（16 个名字都被 find_inst 命中）",
+          "unknown mnemonic" not in msgf, msgf[-220:])
+    for nm, trip, rd, rs1, rs2 in F_CASES:
+        want = (trip[0], trip[1], trip[2], rd, rs1, rs2)
+        check("I %s 编码与类别（期望 %s）" % (nm, want), gotf.get(nm) == want, gotf.get(nm))
+
+    # 反例：类别写错必须硬失败（freg 与整数寄存器不许互串）
+    badf = os.path.join(_bootstrap.run_dir(), "f_bad.trvo")
+    with open(badf, "w") as fp:
+        fp.write("TRVO 1\nFUNC tf_fb 0\nLINE FADD x1, f2, f3\n"
+                 "LINE FEQ a0, f1, x2\nLINE JALR zero, 0(ra)\nENDFUNC\nEND\n")
+    mfb = os.path.join(_bootstrap.run_dir(), "f_bad.c")
+    with open(mfb, "w") as fp:
+        fp.write("int tf_fb(void);\nint main(void){ return 0; }\n")
+    outf = os.path.join(_bootstrap.run_dir(), "f_bad.trv")
+    if os.path.exists(outf):
+        os.remove(outf)
+    rb = run([cc, mfb, outf, "-l", badf])
+    mb = rb.stdout + rb.stderr
+    check("I F 指令写整数寄存器名 rc=3（实测 %d）" % rb.returncode, rb.returncode == 3, mb[-220:])
+    check("I F 指令写整数寄存器名不留产物", not os.path.exists(outf))
+    check("I 报文点出 x1 并说明要 f0..f31（走的是 freg_ck 不是 reg_ck）",
+          "x1" in mb and "f0..f31" in mb, mb[-220:])
+
     # ---------- H. F 寄存器面（02b-0）：独立于整数表的 f0..f31 ----------
     # 为什么单独立一组：freg 在 VM 里是**独立的寄存器文件**（`freg[32]`），前端若把它当整数表
     # 的子集或复用 reg_ck 放行，`FADD x1, x2, x3` 会把 1/2/3 当 f 号编出去——VM 读写另一组寄存器，
@@ -410,6 +484,42 @@ def main():
             au_bad = g4.get("AUIPC") != (8, 5, 12345)
             check("G 红自证：%s 被字段核对抓出（字段错 %s，AUIPC 错 %s，rc=%d）"
                   % (tag, wrong, au_bad, rc4), bool(wrong) or au_bad, (m4 or "")[-220:])
+
+        def f_red(tag, mutated):
+            """编译级红自证：改完还能编过，但字段/类别不对——只有按字段核对才抓得住。"""
+            d6 = os.path.join(_bootstrap.run_dir(), "f_red_" + re.sub(r"\W+", "_", tag))
+            shutil.rmtree(d6, ignore_errors=True)
+            shutil.copytree(os.path.join(ROOT, "cc"), d6)
+            sp6 = os.path.join(d6, "trirv_cc.c")
+            with open(sp6, "w") as fp:
+                fp.write(mutated)
+            b6 = os.path.join(d6, "cc_f_red")
+            rb6 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
+                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-o", b6, sp6],
+                                 capture_output=True, text=True)
+            if rb6.returncode != 0:
+                check("I 红自证：%s 变异体构建成功" % tag, False, rb6.stderr[-200:])
+                return
+            g6, m6, rc6 = probe_f(b6, "red_" + re.sub(r"\W+", "_", tag))
+            wrong = [nm for nm, trip, rd, rs1, rs2 in F_CASES
+                     if g6.get(nm) != (trip[0], trip[1], trip[2], rd, rs1, rs2)]
+            check("I 红自证：%s 被抓出（rc=%d，错项 %s）" % (tag, rc6, wrong),
+                  rc6 != 0 or bool(wrong), (m6 or "")[-220:])
+
+        red("从 ITAB 删 FADD（02b 补的又漏回去）",
+            base.replace('{"FADD",19,0,1,0},', ''),
+            lambda iset, vmset, t: vmset - iset - {(o, f, f2) for o, f, f2, _r in EXEMPT} - SPECIAL)
+        red("从 ITAB 删 FLE.S（比较 6 条缺 1）",
+            base.replace(',{"FLE.S",21,2,0,0}', ''),
+            lambda iset, vmset, t: vmset - iset - {(o, f, f2) for o, f, f2, _r in EXEMPT} - SPECIAL)
+        f_red("把 FMUL 的 funct 写成 4（与 FSQRT 撞码）",
+              base.replace('{"FMUL",19,2,1,0}', '{"FMUL",19,4,1,0}'))
+        f_red("把 op 19 的 freg_ck 全换成 reg_ck（整数名被放行）",
+              base.replace(
+                  "        int rd=freg_ck(ops[0],op), rs1=freg_ck(ops[1],op);\n"
+                  "        int rs2= two? 0 : freg_ck(ops[2],op);",
+                  "        int rd=reg_ck(ops[0],op), rs1=reg_ck(ops[1],op);\n"
+                  "        int rs2= two? 0 : reg_ck(ops[2],op);"))
 
         def freg_red(tag, mutated):
             d5 = os.path.join(_bootstrap.run_dir(), "freg_red_" + re.sub(r"\W+", "_", tag))
