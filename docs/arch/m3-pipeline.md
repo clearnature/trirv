@@ -126,6 +126,53 @@ C 的一条声明可以有多个声明符，**每个声明符各自决定对象�
 机检：[`tests/trirv_cc_decl_mix.py`](../../tests/trirv_cc_decl_mix.py)（形态矩阵 + VM 实跑 + 4 例变异红自证）。
 不变量：[`INVARIANTS.md`](../INVARIANTS.md) I-14；门禁：[`hard-gates.md`](../hard-gates.md) G-PARSE-1。
 
+## 文件作用域复合字面量下降路径（DEF-GLOB-CL-01；2026-12-11 批 4）
+
+C23 6.5.2.5p5（自 C99 起未变）：**文件作用域的复合字面量具有静态存储期**。因此块作用域那套
+`eval_compound` 的帧内 `sret` 缓冲在文件作用域没有帧可用——必须建匿名静态对象。旧路径在
+`init_encode`/`s_static` 上直接 `UNSUPPORTED: 全局初始化必须是编译期常量`，是明拒不是错编，
+但合法 C 编不过。用户裁决：**真落地**（不是 PARTIAL 降级）。
+
+```
+        parse_program → 全局变量表 SYM.GLOBS[i].init
+                              │
+        ┌─────────────────────┴──────────────────────┐
+        │ gcl_lower_globals()  ← 主流程插点：         │
+        │   在 TRVO 导入 / static 提升之后、          │
+        │   assign_glob_addrs() 之前                  │
+        └─────────────────────┬──────────────────────┘
+                              │ gcl_lower_walk（递归全 AST）
+              ┌───────────────┴────────────────┐
+              │ 初值是 &(T){...} ?               │
+              └───────┬────────────────┬────────┘
+                     是                否（按值 (T){...}）
+                      │                       │
+        ty_print(ct) 取类型串          gcl_lowered++（只计数）
+        global_add("__gcl_N", …)        │
+        N_VAR(s=strdup(nm))             │
+        替换整棵 N_ADDR                  │
+              │                         │
+              └───────────────┬─────────┘
+                              ▼
+        assign_glob_addrs → gen_glob_data → reloc_resolve
+        ① 匿名对象与真全局一起布局    ② 按值形态在 init_encode 里
+           （循环上界动态 NGLOB，嵌套   剥 N_COMPOUND → 同一条静态展开路
+           &(T){...} 下一轮继续下降）
+```
+
+三个关键不变量：① **下降必须在地址分配之前**——匿名对象要进统一布局，`reloc_resolve(0)` 才会回填
+它的实际地址；② **下降必须在 TRVO 导入 / static 提升之后**——匿名对象与它们走同一张全局表与
+GLOB/RELOC 通路，跨 `.trvo` 单元导出才正确；③ **类型串走 `ty_print` 驻点**，不直接调
+`type_to_string`（bridge 棘轮恒 0）。非常量成员（函数调用 / 变量）仍由 `s_static` 诚实明拒，
+绝不能变成写零的静默错值。
+
+**标准口径**：目标语言是 `STD-TRV-LANG-02` 的 C23 目标集；宿主参考列必须用 `-std=c23 -pedantic-errors`。
+曾用 `gcc -std=c11` 当「合法 C 的裁判」是口径错误——C11 会把 C23 新增写法全拒掉。本次三列对照
+（c99/c11/c23）对七个形态的判定一致，故结论未受影响；后续不再用 c11 作参考列。
+
+机检：[`tests/trirv_cc_gcl.py`](../../tests/trirv_cc_gcl.py)（形态矩阵 + c-testsuite 00149/00150 VM 实跑 +
+反面形态 + 变异红自证）。不变量：`INVARIANTS.md` I-15；门禁：`hard-gates.md` G-PARSE-2。
+
 ## M3-3c 探针结论与开工前要先定的事
 
 探针（2026-12-10 晚）：`tmp/routeb/m35/hir/feasibility.py`，只读自编译输入的汇编转储（167,993 条指令，产物指纹
