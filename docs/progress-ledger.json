@@ -2010,6 +2010,24 @@
    "new_suite": "tests/trirv_cc_itab_lock.py 45→66 项（--red 55→80）：新增 I 组 21 项（16 条编码与类别逐个核对、样本编译 rc=0、无 unknown mnemonic、整数名写 F 指令 rc=3、不留产物、报文点明 f0..f31）+ --red 四例（删 FADD / 删 FLE.S 两条集合级；FMUL funct 写成 4 撞码、op19 换回 reg_ck 两条编码级）",
    "audit": "两处口径事实：① F 的「13 名」是基名口径，汇编名是 **23 个**——`.S` 是独立助记符（独立编码），只按 13 名登记会让 `.S` 写法全部 unknown mnemonic ② 档位错（funct2 1↔0）不会让编译失败、也不会让 VM 报错：VM 按错格式解释同一串 trit，结果错而无声——所以 I 组核对 funct2，不看名字",
    "decision": "FSQRT 明确要求两操作数（不允许写第三个被静默吞）：多写的操作数是哑的，人看不出；比较的 rd 明确要求整数寄存器，写成 freg 直接拒——「位置相同就按同一类」正是 A 扩展换位事故的同族错误"
+  },
+  {
+   "batch": "FIX-ISA-PORT-02c（2026-12-11）：F 访存 4（FLW/FLW.S/FSW/FSW.S）+ 转换 3（FCVT.W/FCVT.F/FCVT.W.T）接进 ITAB，豁免 9→2——① 同一个 opcode 20 靠 fmt 分家：fmt1=FLW 系（fd=freg, rs1=整数地址）、fmt2=FSW 系（源=freg, rs1=整数地址）、fmt0=FCVT 系（FCVT.W/W.T 是 freg→整数，FCVT.F 反过来，方向由名字定） ② 档位编进 funct（FLW 1/0、FSW 3/2、FCVT.W 5 / FCVT.F 7 / FCVT.W.T 8），I/S 型的 funct2 是立即数一部分塞不进档位 ③ 新增 asm_imm_reg 解析 imm(rs1)（缺括号直接拒，不猜） ④ 新助手 asm_imm_reg 手工找 '(' / ')' 不用 strchr（strchr 属 ty_strchr 棘轮通道，占一条就把 15 顶到 16，被 std lock 当场拦下） ⑤ **不把 FLW/FSW 塞进 fmt==1/2 的整数装载/存储硬编码名单**：那张名单按整数 rd 编码，塞进去会编出读写 freg 的字；锁 J 组静态断言名单里不出现 F 名",
+   "commit": "本笔",
+   "src_sha256_16": "fb02ca915ffb4bbd",
+   "lines": 14084,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 19316223,
+   "heap_note": "38.4%（沿用 02a 门禁实测；本笔加 7 行静态表 + 一个分支 + 一个解析助手，堆面无增量）",
+   "new_suite": "tests/trirv_cc_itab_lock.py 66→98 项（--red 98）：新增 J 组 12 项（7 条字段与档位逐条核对——I/S 型的 rd/rs2 是立即数一部分，只比 rs1+imm；四类类别写反 rc=3、不留产物、点名；整数名单里不出现 F 名）+ K 组 2 项（23 条 F 端到端编译 + **Python VM 真跑、main 返回 0**）+ --red 四例（删 FLW / 删 FCVT.W.T / FCVT.F 方向写反 / FLW 用 reg_ck）",
+   "audit": "两处事实：① 02c 的运行时端到端是**第一次用 VM 真跑**验证 ISA 补全面——之前 02a/02b 只有「解码字段对」；23 条按 FCVT.F(3,4)→FADD→FCVT.W→比较→FSW/FLW 往返→FCVT.W/.T 求和，任一条编错或档位错都会让 main 非 0 ② `.S`（TF20）档**不做运行时**：TF45 raw 喂给 TF20 算术是格式误读，会得到无意义结果（可能触发 NaN/慢路径），TF20 语义由 VM 自身 fuzz 覆盖，本批只保证编出的 TF20 编码与 Python 汇编器逐字段一致（I 组）",
+   "decision": "FLW/FSW 明确不进整数硬编码名单：用户原方案是「进白名单」，但那张名单的编码约定是整数 rd/rs2，FLW 进去会走 encI(..., rd=整数名)，编出的字 VM 照跑、读写的是 freg——与 A 扩展换位同族。改为「F 走独立分支 + 锁断言名单里不出现 F 名」，并单独测四类写反都 rc=3"
   }
  ]
 }

@@ -325,6 +325,11 @@ static const InstDef ITAB[] = {
     {"FSQRT.S",19,4,0,0},
     {"FEQ",21,0,1,0},{"FLT",21,1,1,0},{"FLE",21,2,1,0},
     {"FEQ.S",21,0,0,0},{"FLT.S",21,1,0,0},{"FLE.S",21,2,0,0},
+    /* F 访存与转换（FIX-ISA-PORT-02c）：4 + 3。**档位编进 funct**（I/S 型的 funct2 是立即数
+       的一部分，塞不进档位）：FLW 1/0（TF45/TF20）、FSW 3/2，FCVT.W 5、FCVT.F 7、FCVT.W.T 8。
+       口径 = isa/trirv_isa.py:169-178 与 vm/trirv_vm.c:267-272。 */
+    {"FLW",20,1,0,1},{"FLW.S",20,0,0,1},{"FSW",20,3,0,2},{"FSW.S",20,2,0,2},
+    {"FCVT.W",20,5,0,0},{"FCVT.F",20,7,0,0},{"FCVT.W.T",20,8,0,0},
 
     /* SEQ/SNE 已删（2026-12-10 LOCK-ITAB-01）：编码 {11,funct=3,f2=0/1} 在 VM 解码表
        （vm/trirv_vm.c opcode 11 只有 funct 0/1/2）里**不存在**，属「编得出、跑不出」的死条目。
@@ -464,6 +469,24 @@ static void asm_nops(const char *op,int want,const char *form,int got,const char
     if(ASM.ASM_FINAL)
         fprintf(stderr,"[asm] %s 需要 %d 个操作数（%s），实得 %d（line: %s）\n",
                 op,want,form,got,line);
+}
+/* `imm(rs1)` → (imm, 整数寄存器号)。与 fmt==1/2 里那段手写解析同义，抽出来给 F 访存用；
+ * 缺括号即 -1（`FLW f0, a0` 这种把地址寄存器裸写的形态直接拒，不猜——位置约定在 F 指令上
+ * 已经有一处反例：比较的 rd 是整数、算术的 rd 是 freg，猜不得）。 */
+static int asm_imm_reg(char *s,long *imm,const char *op){
+    char *par=NULL;                    /* 手工找 '('：strchr 属 ty_strchr 棘轮通道，不占 */
+    { char *t=s; while(*t){ if(*t=='('){ par=t; break; } t++; } }
+    if(!par) return -1;
+    *par=0;
+    long v=atol(s);
+    char rr[32]; snprintf(rr,sizeof(rr),"%s",par+1);
+    /* 不用 strchr 截 ')'：编译器源码里 strchr 是受棘轮管的「类型串通道」（ty_strchr 15），
+       这里是寄存器名解析、不该占那条通道。手工截断即可（与 fmt==1/2 老代码同义）。 */
+    { int k=0; while(rr[k] && rr[k]!=')') k++; rr[k]=0; }
+    int r=reg_ck(rr,op);
+    *par='(';
+    *imm=v;
+    return r;
 }
 static const char* regname(int r){
     static char buf[8];
@@ -12148,6 +12171,38 @@ static uint32_t asm_line(const char*line,int idx){
         int rd=reg_ck(ops[0],op), rs1=freg_ck(ops[1],op), rs2=freg_ck(ops[2],op);
         if(rd<0||rs1<0||rs2<0) return 0;
         return encR(d->op,d->f2,rs2,rs1,d->fu,rd);
+    }
+    /* F 访存与转换（FIX-ISA-PORT-02c）：同一个 opcode 20，靠 fmt 分家——
+     *   fmt 1 = FLW 系（fd, imm(rs1)）：rd 是 freg，rs1 是整数地址寄存器
+     *   fmt 2 = FSW 系（fs2, imm(rs1)）：源值是 freg，rs1 是整数地址寄存器
+     *   fmt 0 = FCVT 系（两操作数）：FCVT.W / FCVT.W.T 是 freg→整数，
+     *           FCVT.F 反过来（整数→freg）——**方向由名字定，不由位置猜**
+     * 这三类**不进** fmt==1/2 的整数装载/存储硬编码名单：那张名单按整数 rd/rs2 编码，
+     * 把 FLW 塞进去会走 encI(..., rd=整数名) —— 编出的字 VM 照样执行，读写的是 freg。
+     * 名单保持「只装整数」，F 走自己的分支，锁 J 组静态断言名单里不出现 F 名。 */
+    if(d->op==20){
+        if(d->fmt==1){
+            if(no!=2){ asm_nops(op,2,"fd, imm(rs1)",no,line); return 0; }
+            int rd=freg_ck(ops[0],op);
+            long imm=0; int rs1=asm_imm_reg(ops[1],&imm,op);
+            if(rd<0||rs1<0) return 0;
+            return encI(d->op,(int)imm,rs1,d->fu,rd);
+        }
+        if(d->fmt==2){
+            if(no!=2){ asm_nops(op,2,"fs2, imm(rs1)",no,line); return 0; }
+            int rs2=freg_ck(ops[0],op);
+            long imm=0; int rs1=asm_imm_reg(ops[1],&imm,op);
+            if(rs2<0||rs1<0) return 0;
+            return encS(d->op,(int)imm,rs2,rs1,d->fu);
+        }
+        {
+            if(no!=2){ asm_nops(op,2,"rd, rs1",no,line); return 0; }
+            int f2i = (!strcmp(op,"FCVT.W")||!strcmp(op,"FCVT.W.T"));
+            int rd  = f2i? reg_ck(ops[0],op)  : freg_ck(ops[0],op);
+            int rs1 = f2i? freg_ck(ops[1],op) : reg_ck(ops[1],op);
+            if(rd<0||rs1<0) return 0;
+            return encR(d->op,d->f2,0,rs1,d->fu,rd);
+        }
     }
 
     if(d->fmt==0){ /* R: op rd, rs1, rs2 */

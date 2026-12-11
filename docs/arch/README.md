@@ -31,7 +31,7 @@
 | [`aggregate-init-engine.md`](aggregate-init-engine.md) | 初始化落位引擎、匿名组叶子视图、位置决策、字符串初始化两条路径 | M3.5 六项缺陷批 1、2 | 已建；批 2（`6d34fee`）重过：位置决策合成一处 `init_slot_place`，行号按批 2 更新 |
 | [`memory-safety-model.md`](memory-safety-model.md) | 三层对象（编译器自身 / 产物 / guest 运行期）+ Rust 机制的 C 对应 + sanitizer 两条线 | 持续（M3 起；M5 前评估） | 已建（`5ea8f62`）；借用冲突检测（层 3）、`OWNERSHIP.md` 三条锁、guest sanitizer 三样**待建** |
 | [`hir-verify-infrastructure.md`](hir-verify-infrastructure.md) | 六家机制对照 + `RecBlock` 阶段方言 + 变更后验证钩子（mutator → 唯一入口）+ 规格表 | M3-3c | 已建（`5ea8f62`）；**钩子与三条锁已落地（A14）**；**层 1（A12）/层 2（A13）/阶段方言（A15）已落地**；`REC_SPEC` 表（A16）待建 |
-| [`isa-port-audit.md`](isa-port-audit.md) | ISA 面 × `trirv_cc` 对账（109 VM 三元组 vs ITAB 89 条目 / 88 三元组）+ 剩余 9 条缺口逐条豁免依据 + 归因（锁只锁了反方向） | 持续 | 已建（2026-12-10）；`LOCK-ITAB-01` + `FIX-REGNAME-01` 已落；**02a 清 AUIPC + A 扩展、02b 清 F 算术 + 比较（豁免 35→9）**；`02c/02d` 待做 |
+| [`isa-port-audit.md`](isa-port-audit.md) | ISA 面 × `trirv_cc` 对账（109 VM 三元组 vs ITAB 89 条目 / 88 三元组）+ 剩余 2 条缺口（PRIV 永久豁免）逐条依据 + 归因（锁只锁了反方向） | 持续 | 已建（2026-12-10）；`LOCK-ITAB-01` + `FIX-REGNAME-01` 已落；**02a/02b/02c 已清 33 条（豁免 35→2，只剩 PRIV 永久项）**；`02d` 收口 |
 | [`m4-skeleton.md`](m4-skeleton.md) | M4 骨架：C23 阶段分布 / 浮点数据流 / musl 边界 / ABI 边界 | M4 | 骨架；按特性增量补，未完成清单见 [`M4-pending.md`](../M4-pending.md) |
 | [`m5-skeleton.md`](m5-skeleton.md) | M5 骨架：模板实例化 / 重载决议 / RAII 与异常 / 命名修饰 / 概念约束 | M5 | 骨架；未完成清单见 [`M5-pending.md`](../M5-pending.md) |
 
