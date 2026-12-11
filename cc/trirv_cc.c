@@ -2398,6 +2398,9 @@ static void tri_wide_dec(tri_wide v,char*out,size_t cap){
     for(int i=0;i<n;i++) out[i]=tmp[n-1-i];
     out[n]=0;
 }
+/* DEF-DECL-MIX-01（2026-12-11）的降级计数：同一声明里混写函数声明符时，块作用域的原型
+ * 不登记（与既有单条块内原型同口径）——记数而不是报错。TRV_VERIFY_REPORT 里可见。 */
+static int declmix_partial;
 static Node *parse_expr(void);
 static Node* parse_comma_expr(void);
 static Node* parse_assign(void);
@@ -4565,6 +4568,7 @@ static Node* parse_decl(void){
     n->dx->dtypes_adt=malloc(sizeof(Type*)*64);
     n->dx->dinit =malloc(sizeof(Node*)*64);
     do{
+next_declarator:                    /* DEF-DECL-MIX-01：混写的函数声明符之后，继续解析下一个声明符 */
         char*dty=NULL, *name=NULL;
         int had_empty=0, adt_ok=0, nst=0, ndim=0;
         Type *dadt=NULL;                     /* 声明符的语义类型（函数指针带签名）；没有就是 NULL */
@@ -4617,8 +4621,15 @@ static Node* parse_decl(void){
             int dp=0;
             do{ if(at("("))dp++; else if(at(")"))dp--;
                 else if(atk(TK_EOF)) break; take(); }while(dp>0);
+            /* DEF-DECL-MIX-01：同一声明里混写的函数声明符（int *p, f(void);）。
+               块内原型不登记（与既有单条块内原型同口径——调用按名字直发），**不降级成错误**；
+               已解析的对象声明符必须保留：此前这里无条 return，把它们静默丢掉了
+               （`int a, f(void);` 之后用 a 报 undeclared——明拒还能看见，静默丢声明更坏）。 */
+            if(n->dx->ndecls>0) declmix_partial++;      /* 混写的降级计数（不是错误） */
+            if(at(",")){ take(); goto next_declarator; }
             if(!SYM.DECL_KEEP_SEMI) expect(";");
-            return nnew(N_BLOCK);
+            if(n->dx->ndecls==0) return nnew(N_BLOCK);  /* 纯原型：不产生语句 */
+            return n;
         }
         /* 数组维度并入类型: int a[100] -> "int[100]"；语义类型同序外套（dims_fold） */
         had_empty=0;
@@ -6824,6 +6835,158 @@ static void ast_release_flush(void);
  * 一块够用，大函数由 Arena 追加下一块（guest 每块块头/对齐开销约 54 tryte）。deferred
  * 的 64 个 Arena 在峰值点因此只占约 80K tryte，而不是 2.49M。 */
 #define FN_EXT_CHUNK ((size_t)135 * sizeof(void *))
+/* —— DEF-DECL-MIX-01（2026-12-11）：同一声明里混写函数声明符 ——
+ * C11 6.7 允许一条声明里既有对象声明符又有函数声明符：`struct S *p, f(void);` 声明对象 p
+ * 与函数 f（f 的返回类型是**说明符类型** struct S，不是 struct S*——星号只属于 p）。
+ * 此前顶层在 ',' 之后只认对象声明符（把 f 收成全局变量，紧接着在 '(' 上报
+ * `expect ';' got '('`）；块作用域则整条声明无条 return，把已解析的对象静默丢掉
+ * （`int a, f(void);` 之后用 a 报 undeclared）——明拒还能看见，静默丢声明更坏。
+ * 定位（用户 2026-12-11 裁决）：**按 PARTIAL 处理**——合法形态一律正确编译、绝不新增 REJECT；
+ * 块作用域的原型不登记（与既有单条块内原型同口径），计入 declmix 而不是报错。 */
+/* ',' 之后的声明符是不是函数声明符：[星号与限定词序列] 标识符 '('。
+ * `(*f)(void)` 不在此列——那是函数指针**对象**，at_complex_declarator() 已经接住。 */
+static int top_fn_decl_ahead(void){
+    int i=LEX.IPOS;
+    for(;;){
+        const char *s=tok_s(i);
+        if(s&&!strcmp(s,"*")){ i++; continue; }
+        if(s&&(!strcmp(s,"const")||!strcmp(s,"volatile")||!strcmp(s,"restrict"))){ i++; continue; }
+        break;
+    }
+    return tok_kind(i)==TK_ID && tok_s(i+1) && !strcmp(tok_s(i+1),"(");
+}
+/* 顶层声明的容器：四条平行数组（64 槽预分配；收尾 decl_fit 收缩）。
+ * 混写函数声明符时要把已收集的对象**提前提交**，提交后容器必须重建——否则后续声明符
+ * 会写进已经 free 的数组（这正是「先提交再继续」最容易踩的坑）。 */
+static void decl_container_init(Node *decl){
+    decl->dx->dnames    =malloc(sizeof(char*)*64);
+    decl->dx->dtypes    =malloc(sizeof(char*)*64);
+    decl->dx->dinit     =malloc(sizeof(Node*)*64);
+    decl->dx->dtypes_adt=malloc(sizeof(Type*)*64);
+    decl->dx->ndecls=0;
+}
+static void decl_container_free(Node *decl){
+    free(decl->dx->dnames); free(decl->dx->dtypes);
+    free(decl->dx->dinit);  free(decl->dx->dtypes_adt);
+    decl->dx->dnames=NULL; decl->dx->dtypes=NULL;
+    decl->dx->dinit=NULL;  decl->dx->dtypes_adt=NULL;
+    decl->dx->ndecls=0;
+}
+/* 原型登记（两条路共用）：① 常规原型路径——形参表已逐个解析出 ptypes / ptypes_adt；
+ * ② 同一声明里混写的函数声明符——形参类型直接取自声明符文法给出的函数类型。
+ * 去重按名字（重复原型只登记一次）；`static` 跟在非 static 原型 / 定义之后仍报错。
+ * 形参类型数组归本表持有，活到进程结束（与常规路径同口径）。 */
+static void proto_register(const char *name,const char *ret,Type *ret_adt,
+                           int variadic,int nparams,char **ptypes,Type **ptypes_adt,int is_static)
+{
+    int k2, seen=0;
+    for(k2=0;k2<SYM.NPROT;k2++) if(!strcmp(SYM.PROTOS[k2],name)){seen=1;break;}
+    if(!seen){
+        SYM.PROTOS=grow(SYM.PROTOS,&SYM.CAPPROT,SYM.NPROT,sizeof(char*));
+        if(SYM.NPROT>=SYM.CAPPRET){SYM.CAPPRET=SYM.CAPPRET?SYM.CAPPRET*2:16;
+            SYM.PROTRETS=realloc(SYM.PROTRETS,sizeof(char*)*SYM.CAPPRET);
+            SYM.PROTVAR=realloc(SYM.PROTVAR,sizeof(int)*SYM.CAPPRET);
+            SYM.PROTNP=realloc(SYM.PROTNP,sizeof(int)*SYM.CAPPRET);
+            SYM.PROTSTATIC=realloc(SYM.PROTSTATIC,sizeof(int)*SYM.CAPPRET);
+            SYM.PROTPT=realloc(SYM.PROTPT,sizeof(char**)*SYM.CAPPRET);
+            SYM.PROTPT_ADT=realloc(SYM.PROTPT_ADT,sizeof(Type**)*SYM.CAPPRET);
+            SYM.PROTRET_ADT=realloc(SYM.PROTRET_ADT,sizeof(Type*)*SYM.CAPPRET);}
+        SYM.PROTOS[SYM.NPROT]=strdup(name);
+        SYM.PROTRETS[SYM.NPROT]=strdup(ret?ret:"int");
+        SYM.PROTRET_ADT[SYM.NPROT]=ret_adt;
+        SYM.PROTVAR[SYM.NPROT]=variadic;
+        SYM.PROTNP[SYM.NPROT]=nparams;
+        SYM.PROTSTATIC[SYM.NPROT]=0;
+        SYM.PROTPT[SYM.NPROT]=ptypes;
+        SYM.PROTPT_ADT[SYM.NPROT]=ptypes_adt;
+        k2=SYM.NPROT; SYM.NPROT++;
+    }
+    if(is_static){                     /* 此前有过非 static 的原型或定义 = 混用链接，报错 */
+        if((seen&&!SYM.PROTSTATIC[k2])||fn_defined_external(name)){
+            cx_errorf("error: static declaration of '%s' follows non-static declaration\n",name);
+        }
+        SYM.PROTSTATIC[k2]=1;               /* 只增不减：`extern` 原型不改已确定的链接 */
+    }
+}
+/* 从函数类型登记原型：形参类型串由 ADT 打印（形参名对代码生成无意义，PROTPT 只存类型）。
+ * noar=1（`f()` 无原型信息）时形参个数记 -1、两张形参类型表为 NULL——与常规路径同口径。 */
+static void proto_register_ftype(const char *name,Type *fty,const char *ret_sp,int is_static,int noar)
+{
+    int np=noar?0:type_nparams(fty), i;
+    char **pt=NULL; Type **padt=NULL;
+    if(np>0){
+        pt=malloc(sizeof(char*)*(size_t)np);
+        padt=malloc(sizeof(Type*)*(size_t)np);
+        if(!pt||!padt){ fprintf(stderr,"trirv_cc: out of memory（混写声明的原型形参表）\n"); exit(125); }
+        for(i=0;i<np;i++){
+            Type *q=type_param(fty,i);
+            char *s=ty_print(q);               /* 经 ty_print 驻点：bridge 棘轮必须保持 0 */
+            pt[i]=s?s:strdup("int");
+            padt[i]=q;
+        }
+    }
+    proto_register(name,ret_sp,type_ret(fty),type_variadic(fty),noar?-1:np,pt,padt,is_static);
+}
+/* 提交一条对象声明（声明符全部解析完、记号已在 ';'）：完整性检查、空首维回填、登记全局表、
+ * 对齐与 constexpr、浮点语义。抽成函数是为了让「同一声明里混写函数声明符」能在中途提交
+ * （`struct S *p, f(void);` 的 p 必须在 f 的原型登记之前落地）。 */
+static void top_obj_commit(Node *decl,int decl_ln,int galign,int gconstexpr,int top_vol){
+    for(int i=0;i<decl->dx->ndecls;i++){
+        char*gty=decl->dx->dtypes[i];
+        Type*gadt=decl->dx->dtypes_adt?decl->dx->dtypes_adt[i]:NULL;   /* C2-b：语义 kind 与 gty 同源 */
+        { Type *ibad=incomplete_agg(gadt);          /* 对象类型必须完整（C11 6.7p7）；按语义类型判 */
+          if(ibad){
+            char *ib=ty_print(ibad);
+            cx_errorf("L%d: error: variable '%s' has incomplete type '%s'\n",
+                    cur()->line,decl->dx->dnames[i],ib?ib:"?"); free(ib);
+          } }
+        int gfill=0;                              /* 回填后的首维元素数（0 = 没有回填） */
+        if(gadt&&type_kind(gadt)==TY_ARRAY){
+            /* 未显式给维度且初始化为字符串/列表的：C 语义由初始化推断。
+               我们的 dim_text 对空维度记 "0" —— 这里按初始化补齐。 */
+            int cnt=(int)type_array_len(gadt); if(cnt<0) cnt=0;   /* M3-3b B3-b：语义首维（空维度记 -1 → 0） */
+            Node*init=decl->dx->dinit[i];
+            if(cnt==0&&init){
+                if(init->k==N_STR) cnt=init->slen;   /* slen 含结尾 NUL；此前多算一个元素（M2-3a B3） */
+                else if(init->k==N_INITLIST) cnt=init->lx->nitems;
+            }
+            if(cnt<=0){ fprintf(stderr,"UNSUPPORTED: 全局数组需要显式维度\n"); exit(2); }
+            /* 0.1.16 勘误：空维度是**第一维**——必须就地替换 [0]，
+               不能把 [n] 追加到末维（BINLV[][5] → 曾变 char*[5][10]，元素跨距/下标全错）。 */
+            { char tmp[256]; snprintf(tmp,sizeof(tmp),"%s",gty);
+              char *br=strchr(tmp,'['), *cl=br?strchr(br,']'):NULL;
+              char buf[320];
+              if(br&&cl){ *br=0; snprintf(buf,sizeof(buf),"%s[%d]%s",tmp,cnt,cl+1); }
+              else snprintf(buf,sizeof(buf),"%s[%d]",gty,cnt);
+              gty=strdup(buf); }
+            gfill=cnt;
+        }
+        {   Type *gcdt=decl->dx->dtypes_adt[i];
+            if(gcdt&&type_kind(gcdt)==TY_ARRAY&&type_array_len(gcdt)<0&&gfill>0)
+                gcdt=type_array(CX.types,type_base(gcdt),gfill,0);   /* 空首维：按初始化式回填 */
+            Global*gg=global_add(decl->dx->dnames[i],gty,0,decl->dx->dinit[i],gcdt);
+            if(top_vol&&gg->adt) gg->adt=type_apply_volatile(gg->adt);
+            if(galign){ (void)align_effective(decl->dx->dnames[i],galign,ty_align_of(gg->adt),0); gg->align=galign; }
+            if(gconstexpr){
+                tri_wide cv=0;
+                if(!decl->dx->dinit[i]){
+                    cx_errorf("error: constexpr variable '%s' requires an initializer\n",decl->dx->dnames[i]); decl->dx->dinit[i]=nnew(N_ERR);
+                }
+                if(decl->dx->dinit[i]->k!=N_STR&&decl->dx->dinit[i]->k!=N_INITLIST){
+                    if(!const_eval(decl->dx->dinit[i],&cv)){
+                        cx_errorf("error: constexpr variable '%s' must be initialized by a"
+                                " constant expression\n",decl->dx->dnames[i]);
+                    }
+                    cexpr_add(decl->dx->dnames[i],cv);   /* 文件作用域条目：之后任何 sym_open/close 的基线都含它，不回收 */
+                }
+            }
+            gg->weak = is_weakg(decl->dx->dnames[i]);
+            if(getenv("TRV_ASM_DEBUG")&&gg->weak) fprintf(stderr,"[weakg] parse 标记 %s\n",decl->dx->dnames[i]); }
+        if(LEX.FLOAT_SEEN&&!CX.err_bad) fsem_init(decl->dx->dinit[i],
+            decl->dx->dtypes_adt?decl->dx->dtypes_adt[i]:NULL,decl_ln);   /* TRV-TEMP-FLOAT-GUARD：全局初值；出过错的声明不走查 */
+    }
+    decl_container_free(decl);
+}
 static void parse_program(void){
     int TOP_VOLATILE = 0;   /* 原文件级 static，仅本函数先写后读：下放为局部（M2-2/S3）*/
     int PARAM_VOL = 0;   /* 原文件级 static，仅本函数先写后读：下放为局部（M2-2/S3）*/
@@ -6952,11 +7115,7 @@ static void parse_program(void){
             int decl_ln=cur()->line;         /* 声明首行（全局初值的语义诊断用） */
             /* 栈上的临时声明容器（k 为 0 即 N_NUM，只借 dx 的平行数组用）：负载也在栈上 */
             NodeDeclExt dext={0}; Node dmy={0}; Node*decl=&dmy; decl->dx=&dext;
-            decl->dx->dnames=malloc(sizeof(char*)*64);
-            decl->dx->dtypes=malloc(sizeof(char*)*64);
-            decl->dx->dinit =malloc(sizeof(Node*)*64);
-            decl->dx->dtypes_adt=malloc(sizeof(Type*)*64);       /* 文法给出的语义类型（M2-3a B1）；0 = 按布局串取 */
-            decl->dx->ndecls=0;
+            decl_container_init(decl);
             char*gn=name;                       /* 首个名字（已在 746 行取过） */
             /* 括号声明符（M2-3a B1）：首声明符若已由文法解析完，语义类型在 gobj_adt；',' 之后再遇括号声明符
              * （int a, (*fp)(void);）同样走文法。gadt_cur / gty_gram 在循环里从 ',' 分支传到下一轮。 */
@@ -7005,6 +7164,39 @@ static void parse_program(void){
                 decl->dx->dtypes_adt[decl->dx->ndecls]=gadt_cur;
                 decl->dx->ndecls++;
                 if(!accept(",")) break;
+                /* DEF-DECL-MIX-01：逗号之后可能是**函数声明符**（T *p, f(void), g(int);）。
+                   它们不是对象，登记进原型表即可；已收集的对象声明符要先提交（C 里同一声明的
+                   每个声明符各自独立：p 是对象、f 是函数，f 的返回类型取说明符基类型，不含 p 的 '*'）。
+                   只登记、绝不因「混写」报错——这是「按 PARTIAL 处理」的落点。 */
+                {
+                    int gfn_end=0;
+                    while(top_fn_decl_ahead()){
+                        DclInfo gdi2;
+                        int gnoar;
+                        if(!decl_parse_dcl(gbase_adt,gbase_ldt,0,0,&gdi2)){ gfn_end=1; break; }
+                        if(!gdi2.fty) break;                 /* ahead 已判「名字 (」；空签名交回下面的常规路径 */
+                        if(decl->dx->ndecls>0) top_obj_commit(decl,decl_ln,galign,gconstexpr,TOP_VOLATILE);
+                        if(tok_s(gdi2.fn_lp_end)&&!strcmp(tok_s(gdi2.fn_lp_end),"{")){
+                            /* 带函数体的形态（`int *p, f(void){ … }`）：这不是原型，是**函数定义**——
+                               交回顶层常规路径（形参表 / 函数体 / hoist / 下降都在那里）。
+                               返回类型取声明符折叠出的 fty：`*f(void)` 是「返回 int* 的函数」，
+                               不能用说明符基类型。记号回退到它自己的形参表。 */
+                            char *grt=ty_print(type_ret(gdi2.fty));
+                            ret=grt?grt:strdup("int");
+                            ret_adt=type_ret(gdi2.fty);
+                            name=(char*)gdi2.name;
+                            LEX.IPOS=gdi2.fn_lp;
+                            goto top_fn_begin;
+                        }
+                        { const char *gfr=ty_print(type_ret(gdi2.fty));
+                          gnoar=(gdi2.fn_lp>0&&tok_s(gdi2.fn_lp+1)&&!strcmp(tok_s(gdi2.fn_lp+1),")"));
+                          proto_register_ftype(gdi2.name,gdi2.fty,gfr,fn_static,gnoar);
+                          free((char*)gfr); }
+                        decl_container_init(decl);           /* 提交后容器已释放：重建，后续声明符还要往里写 */
+                        if(!accept(",")){ gfn_end=1; break; }
+                    }
+                    if(gfn_end) break;
+                }
                 if(at_complex_declarator()||(gbase_adt&&type_kind(gbase_adt)==TY_FUNC&&!fn_alias_direct())){
                     DclInfo gdi2;
                     if(!decl_parse_dcl(gbase_adt,gbase_ldt,0,0,&gdi2)) break;  /* 已报错：停在原地，由 expect(";") 收尾 */
@@ -7023,64 +7215,10 @@ static void parse_program(void){
                 }
             }
             expect(";");
-            for(int i=0;i<decl->dx->ndecls;i++){
-                char*gty=decl->dx->dtypes[i];
-                Type*gadt=decl->dx->dtypes_adt?decl->dx->dtypes_adt[i]:NULL;   /* C2-b：语义 kind 与 gty 同源 */
-                { Type *ibad=incomplete_agg(gadt);          /* 对象类型必须完整（C11 6.7p7）；按语义类型判 */
-                  if(ibad){
-                    char *ib=ty_print(ibad);
-                    cx_errorf("L%d: error: variable '%s' has incomplete type '%s'\n",
-                            cur()->line,decl->dx->dnames[i],ib?ib:"?"); free(ib);
-                  } }
-                int gfill=0;                              /* 回填后的首维元素数（0 = 没有回填） */
-                if(gadt&&type_kind(gadt)==TY_ARRAY){   /* C2-b：语义 kind（gadt 与 gty 同源声明派生） */
-                    /* 未显式给维度且初始化为字符串/列表的：C 语义由初始化推断。
-                       我们的 dim_text 对空维度记 "0" —— 这里按初始化补齐。 */
-                    int cnt=(int)type_array_len(gadt); if(cnt<0) cnt=0;   /* M3-3b B3-b：语义首维（空维度记 -1 → 0） */
-                    Node*init=decl->dx->dinit[i];
-                    if(cnt==0&&init){
-                        if(init->k==N_STR) cnt=init->slen;   /* slen 含结尾 NUL；此前多算一个元素（M2-3a B3） */
-                        else if(init->k==N_INITLIST) cnt=init->lx->nitems;
-                    }
-                    if(cnt<=0){ fprintf(stderr,"UNSUPPORTED: 全局数组需要显式维度\n"); exit(2); }
-                    /* 0.1.16 勘误：空维度是**第一维**——必须就地替换 [0]，
-                     * 不能把 [n] 追加到末维（BINLV[][5] → 曾变 char*[5][10]，
-                     * 元素跨距/下标全错 → 运算符表读空，表达式解析全崩）。 */
-                    { char tmp[256]; snprintf(tmp,sizeof(tmp),"%s",gty);
-                      char *br=strchr(tmp,'['), *cl=br?strchr(br,']'):NULL;
-                      char buf[320];
-                      if(br&&cl){ *br=0; snprintf(buf,sizeof(buf),"%s[%d]%s",tmp,cnt,cl+1); }
-                      else snprintf(buf,sizeof(buf),"%s[%d]",tmp,cnt);
-                      gty=strdup(buf); }
-                    gfill=cnt;
-                }
-                {   Type *gadt=decl->dx->dtypes_adt[i];
-                    if(gadt&&type_kind(gadt)==TY_ARRAY&&type_array_len(gadt)<0&&gfill>0)
-                        gadt=type_array(CX.types,type_base(gadt),gfill,0);   /* 空首维：按初始化式回填 */
-                    Global*gg=global_add(decl->dx->dnames[i],gty,0,decl->dx->dinit[i],gadt);
-                    if(TOP_VOLATILE&&gg->adt) gg->adt=type_apply_volatile(gg->adt);
-                    if(galign){ (void)align_effective(decl->dx->dnames[i],galign,ty_align_of(gg->adt),0); gg->align=galign; }
-                    if(gconstexpr){
-                        tri_wide cv=0;
-                        if(!decl->dx->dinit[i]){
-                            cx_errorf("error: constexpr variable '%s' requires an initializer\n",decl->dx->dnames[i]); decl->dx->dinit[i]=nnew(N_ERR);
-                        }
-                        if(decl->dx->dinit[i]->k!=N_STR&&decl->dx->dinit[i]->k!=N_INITLIST){
-                            if(!const_eval(decl->dx->dinit[i],&cv)){
-                                cx_errorf("error: constexpr variable '%s' must be initialized by a"
-                                        " constant expression\n",decl->dx->dnames[i]);
-                            }
-                            cexpr_add(decl->dx->dnames[i],cv);   /* 文件作用域条目：之后任何 sym_open/close 的基线都含它，不回收 */
-                        }
-                    }
-                    gg->weak = is_weakg(decl->dx->dnames[i]);
-                    if(getenv("TRV_ASM_DEBUG")&&gg->weak) fprintf(stderr,"[weakg] parse 标记 %s\n",decl->dx->dnames[i]); }
-                if(LEX.FLOAT_SEEN&&!CX.err_bad) fsem_init(decl->dx->dinit[i],
-                    decl->dx->dtypes_adt?decl->dx->dtypes_adt[i]:NULL,decl_ln);   /* TRV-TEMP-FLOAT-GUARD：全局初值；出过错的声明不走查 */
-            }
-            free(decl->dx->dnames); free(decl->dx->dtypes); free(decl->dx->dinit); free(decl->dx->dtypes_adt);
+            top_obj_commit(decl,decl_ln,galign,gconstexpr,TOP_VOLATILE);
             continue;
         }
+top_fn_begin:                           /* DEF-DECL-MIX-01：混写的函数定义从这里接回常规路径 */
         expect("(");
         int noar = at(")");                  /* `f()`：形参个数未知（C 无原型声明） */
         Node*f=nnew(N_FUNC); f->fx->rettype=ret; f->fx->ret_adt=ret_adt; f->s=name; f->fx->is_static=fn_link_static(name,fn_static);
@@ -7248,34 +7386,8 @@ static void parse_program(void){
                原型-only 调用（如 qsort_tri 的 memcpy）落进 fn-ptr 形参合成的
                N_VAR 静默兜底——调用消失或跳错目标（潜伏错码，测试未踩到
                msort_wide 分支故长期未暴露）。 */
-            int k2; int seen=0;
-            for(k2=0;k2<SYM.NPROT;k2++) if(!strcmp(SYM.PROTOS[k2],name)){seen=1;break;}
-            if(!seen){
-                SYM.PROTOS=grow(SYM.PROTOS,&SYM.CAPPROT,SYM.NPROT,sizeof(char*));
-                if(SYM.NPROT>=SYM.CAPPRET){SYM.CAPPRET=SYM.CAPPRET?SYM.CAPPRET*2:16;
-                    SYM.PROTRETS=realloc(SYM.PROTRETS,sizeof(char*)*SYM.CAPPRET);
-                    SYM.PROTVAR=realloc(SYM.PROTVAR,sizeof(int)*SYM.CAPPRET);
-                    SYM.PROTNP=realloc(SYM.PROTNP,sizeof(int)*SYM.CAPPRET);
-                    SYM.PROTSTATIC=realloc(SYM.PROTSTATIC,sizeof(int)*SYM.CAPPRET);
-                    SYM.PROTPT=realloc(SYM.PROTPT,sizeof(char**)*SYM.CAPPRET);
-                    SYM.PROTPT_ADT=realloc(SYM.PROTPT_ADT,sizeof(Type**)*SYM.CAPPRET);
-                    SYM.PROTRET_ADT=realloc(SYM.PROTRET_ADT,sizeof(Type*)*SYM.CAPPRET);}
-                SYM.PROTOS[SYM.NPROT]=strdup(name);
-                SYM.PROTRETS[SYM.NPROT]=strdup(ret);
-                SYM.PROTRET_ADT[SYM.NPROT]=ret_adt;   /* 恒登记语义返回类型（桥接清零批） */
-                SYM.PROTVAR[SYM.NPROT]=f->fx->variadic;
-                SYM.PROTNP[SYM.NPROT]=noar?-1:f->fx->nparams;
-                SYM.PROTSTATIC[SYM.NPROT]=0;
-                SYM.PROTPT[SYM.NPROT]=noar?NULL:f->fx->ptypes;
-                SYM.PROTPT_ADT[SYM.NPROT]=noar?NULL:f->fx->ptypes_adt;
-                k2=SYM.NPROT; SYM.NPROT++;
-            }
-            if(fn_static){                     /* 此前有过非 static 的原型或定义 = 混用链接，报错 */
-                if((seen&&!SYM.PROTSTATIC[k2])||fn_defined_external(name)){
-                    cx_errorf("error: static declaration of '%s' follows non-static declaration\n",name);
-                }
-                SYM.PROTSTATIC[k2]=1;               /* 只增不减：`extern` 原型不改已确定的链接 */
-            }
+            proto_register(name,ret,ret_adt,f->fx->variadic,noar?-1:f->fx->nparams,
+                           noar?NULL:f->fx->ptypes,noar?NULL:f->fx->ptypes_adt,fn_static);
             continue;                          /* 签名不参与代码生成；供调用的 FNRETS 在统一阶段建表 */
         }
         for(int k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,name)){
@@ -8632,11 +8744,12 @@ static void hir_verify_report(void){
     if(!getenv("TRV_VERIFY_REPORT")) return;
     int nm=0; while(MUTATOR_REGISTRY[nm].fn) nm++;   /* 登记表与钩子调用同源统计 */
     fprintf(stderr,"HIRV calls=%d pass=%d unimpl=%d partial=%d reject=%d stage_bad=%d mutators=%d"
-            " l1recs=%d l2noframe=%d l3on=%d l3ss=%d l3sl=%d l3wide=%d l3skip=%d/%d/%d\n",
+            " l1recs=%d l2noframe=%d l3on=%d l3ss=%d l3sl=%d l3wide=%d l3skip=%d/%d/%d declmix=%d\n",
             HIRV.pass+HIRV.unimpl+HIRV.partial+HIRV.reject+HIRV.stage_bad,
             HIRV.pass,HIRV.unimpl,HIRV.partial,HIRV.reject,HIRV.stage_bad,nm,
             hir_l1_checked,hir_l2_noframe,hir_l3_on<0?0:hir_l3_on,
-            hir_l3_ss,hir_l3_sl,hir_l3_wide,hir_l3_skip_tmp,hir_l3_skip_dyn,hir_l3_skip_w);
+            hir_l3_ss,hir_l3_sl,hir_l3_wide,hir_l3_skip_tmp,hir_l3_skip_dyn,hir_l3_skip_w,
+            declmix_partial);
 }
 
 /* A15 白盒自检：阶段判定的**四类负例**（H-9「违反检测」列要求的三种 + S3 一种）。

@@ -2095,6 +2095,29 @@
     "tests",
     "docs"
    ]
+  },
+  {
+   "batch": "批 3（2026-12-11）：DEF-DECL-MIX-01 声明符混用按 **PARTIAL** 处理（`tests/trirv_cc_decl_mix.py` 39 项 / `--red` 47）——① 合法 C 的同一条声明里每个声明符独立决定「对象还是函数」：`T *p, f(void), g(int);` 中 p 是 `T*` 对象、f/g 返回 T，说明符的 `*` 只作用于直接带它的声明符，**不得跨逗号传染**；函数定义 `T *p, f(void){...}` 是同一声明的另一合法形态。旧路径直接 `expect(';')` 明拒 ② 文件作用域：连续函数声明符用 `top_fn_decl_ahead()` 识别，登记进原型表；已有对象声明符先 `top_obj_commit` 落地再登记；函数定义把 `ret` 设成声明符自己折叠出的 `type_ret(gdi2.fty)`、`LEX.IPOS` 回退到它自己的形参表、`goto top_fn_begin` 接回常规函数路径 ③ 块作用域混写不报错，只计数 `declmix`（`TRV_VERIFY_REPORT` 可见），原型不进表（与既有单条块内原型同口径） ④ 提交后 `decl_container_init` 重建五个并行数组——`top_obj_commit` 会释放它们，后续声明符还要往里写 ⑤ 架构/不变量/门禁先行一笔 `0cbd11a`（`arch/m3-pipeline.md` 声明符解析路径图、`INVARIANTS` I-14、`hard-gates` G-PARSE-1、ADR-51 两条状态刷新）",
+   "commit": "本笔",
+   "src_sha256_16": "f78580257316f301",
+   "lines": 14386,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 19891656,
+   "heap_note": "39.6%（本笔实测，见 trirv_selfhost_heap.py；比上批 19,316,223 增 575,433，来自原型形参数组分配）",
+   "new_suite": "tests/trirv_cc_decl_mix.py 39 项（--red 47）：形态矩阵 10 例全部编译成功且 Python VM 实跑返回值正确（含结构体返回、函数在中/在后、函数定义、带形参名、块作用域、三函数）；静态判据（混写识别、先提交后登记、返回类型取 gdi2.fty、提交后重建容器、块作用域不打印诊断只计数、直接调用 type_to_string 为 0）；4 例变异红自证每例先验「变异真生效」",
+   "audit": "三处事实：① 标准锁当场抓到我用 `type_to_string(q)` 直接取形参类型串 → bridge 棘轮从 0 回升到 1；改走已豁免的 `ty_print(q)` 驻点后归零——棘轮不是形式主义，它确实拦住了新的类型串通道 ② 红自证第 4 例首版把 `goto top_fn_begin;` 换成 `break;`，变异虽生效但旧行为没复现：`break` 之后仍从复杂声明符路径走到了函数体。改判据为「让 fn_lp_end 的 '{' 识别失效」才真正退回 `expect ';' got '{'`。这又是「变异生效 ≠ 变异命中判据」的一例，和之前 `str.replace` 没匹配一样 ③ 形态矩阵不只看编译成功，还用 Python VM 实跑 main 返回值——混写最危险的失败是「能编但语义错」（返回类型被说明符基类型抹掉、对象被静默丢弃）",
+   "decision": "用户裁决：DEF-DECL-MIX-01 按 PARTIAL 处理，和 H-8 层 3 同一原则——**合法 C 不许再被 REJECT**。因此文件作用域仍做真登记（原型表是能力，不是门禁），块作用域只计数不报错；任何「因为混写而报错」的新增判据都算回归。任务要求「文档与修复分开提交」，故先落 `0cbd11a` 文档笔，本笔只含 cc + tests + 账本。",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ]
   }
  ]
 }
