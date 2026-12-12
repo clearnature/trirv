@@ -224,13 +224,11 @@ U4A_CASES = [
     ("u4a nest (char)(int)", "int main(void){ double a=7.9; return (char)(int)a; }", 7),
 ]
 
-# 仍须拒绝的场景：真值（B4-b）、一元负（B4-c）等。
-# B4-a 契约演进：比较形态 `< > <= >= == !=` 已由 emit_fcmp_v 真实发射，
-# 端到端逐值对拍（负值/异指数/不对称方向/mixed 共 26 例）移交给
-# tests/trirv_cc_fcmp_emit.py，本锁不再要求其被拒（非改数字过锁）。
-REJECT = [
-    ("truth: 1.0 && 2.0", "int main(void){ return 1.0 && 2.0; }", "truth"),
-]
+# 仍须拒绝的场景：一元负（B4-c）、复合赋值/++（B4-d）等。
+# B4-a 契约演进：比较形态移交 tests/trirv_cc_fcmp_emit.py 对拍；
+# B4-b 契约演进：真值 &&/|| 形态由 emit_ftruth 真实发射，端到端逐值对拍
+# （0.0/非0/负值/短路）移交 tests/trirv_cc_ftruth.py，本锁不再要求其被拒。
+REJECT = []
 
 
 def compile_run(cc, src, d, tag):

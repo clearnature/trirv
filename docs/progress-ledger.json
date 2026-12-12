@@ -2601,6 +2601,30 @@
     "docs"
    ],
    "next": "B4-a 完成（F 比较地基 + eval_bin 值上下文比较接生产，订正 <=/>= 交换方向）。串行链下一笔 B4-b（真值上下文 if/while/!/&&/||/?:/条件 + gen_brfalse/gen_brtrue 条件比较 + 真值转换 !=0.0），依赖 B4-a；再做 B4-c（一元负含 -0.0 符号，字面量 -3.9 在此覆盖）、B4-d（复合赋值与 ++/--）、B4-e（float_guard 契约清零 + 永久豁免 TRVO边界/%/~/浮点↔指针/hex/函数指针 + 冷缓存全量 + 推）。XPASS 死罪：每笔 RED 先红、变异真生效、对拍必含负值/异指数/-0.0/不对称，禁小正数假绿；契约演进必须有实证非改数字过锁。B4 全完成前不推远端；U4-a' 窄化推迟到 B4 后独立批。"
+  },
+  {
+   "batch": "解封批次4-B4 子笔 B4-b（2026-12-12）：浮点真值上下文放行 + gen_brfalse/gen_brtrue 条件比较假绿修复",
+   "commit": "本笔",
+   "src_sha256_16": "7f6b29cd884b9644",
+   "lines": 15667,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20982870,
+   "heap_note": "41.7%（fast 门禁自举实测 20982870 / 50266112 tryte；比 B4-a 的 20941722 +41148 = fsem/fsem_stmt 真值放行 + gen_brfalse/gen_brtrue 条件比较/裸真值分支 + float_truth_ok + emit_ftruth 收缩版；FEQ+双 FLW 版实测会让 arena_strdup→strlen 的 JAL 超 imm13，故本笔用整数 SLTU(raw!=0)，远低于 60% 红线）",
+   "decision": "开工验真（docs/B4-FCMP-PREFLIGHT.md §2.2/§2.4）：`if(a<b)` 此前编译通过但走 gen_brfalse 的整数 SLT/SUB——`if(1.0-4.0 < 1.0-3.0)`（-3<-2 应为真）实测 vm=0，比拦截更危险（假绿）。B4-a 只修 eval_bin 值上下文，条件上下文必须复用 eval(c) 的 emit_fcmp_v 结果（0/1）再按极性分支。裸真值 TF45 raw=0 唯一对应 +0.0，当前 -0.0 不可构造，bool(a)=(raw!=0) 与 (a!=0.0) 同值；FEQ 版令自举 JAL 距离 798912（插桩）/798384（生产）> 797161 imm13 上限，HEAD 编译器+HEAD 源码 200875 指令可编、HEAD 编译器+B4-b 源码即超窗，排除编译器版本因素，故 FEQ+搬运槽留 B4-c 与 -0.0 同笔升级。",
+   "new_suite": "tests/trirv_cc_ftruth.py：B4-b 契约笔——8 结构判据（S1/S2 gen_brfalse/gen_brtrue 浮点 rel 复用 eval 比较结果；S3 fsem N_UN ! 放行；S4/S5 裸真值 BEQ/BNE；S6 fsem &&/|| 放行；S7 emit_ftruth 整数 SLTU 不占 freg；S8 switch/下标永久拒绝）+ 26 端到端 printf stdout 对抗值逐值对拍（负值/异指数/<=/>=/==/!= 条件假绿、0.0/非0/负值裸真值、!/&&/||/三目/while/for/do-while；oracle=trirv_float.f_cmp 精确 TF45，负字面量属 B4-c 故用减法构造）。绿 34/0；--red 六变异（删 gen_brfalse/gen_brtrue 浮点 rel / 删 fsem truth 放行 / 删 gen_brfalse/gen_brtrue 裸真值 / 删 fsem &&/|| 放行）命中 6/6，裸真值两组 e2e_red=0 是语义等价实证按结构判据判红。注册 run_all_tests.py（SUITES 206）。",
+   "gate": "本笔改编译器源码+测试+文档：ftruth 34/0 --red 6/6；契约演进三锁——float_guard 裸真值负例 6 条据实证转出 78/78、float_convert truth reject 据实证转出 58/0、fval_domain 52/0（固化表 B4-a 已 11→14、selftest 55/55，本笔不改）；f2i_contract 16/0、fcmp_emit 39/0、float_narrow_threeway 23/0、float_literal 13/0 不回归。fast 门禁 EXIT=0（345s；类型 16/0、覆盖 8/0、VMT 36/0、差分恒等 43/43 无差异、ASan/UBSan 0、堆 41.7%）；首次 fast 的 FEQ 版 heap rc=1（JAL 超 imm13）已按实证收缩修复后复跑全绿。三对应文档：ADR-56 B4-b 段、INVARIANTS I-25、B4-FCMP-PREFLIGHT §2.2 imm13 收口+§2.4 订正+§3 状态、本账本 111 条。仅本地提交不推远端（B4 全部子笔完成前不推）。",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "next": "B4-b 完成（条件比较假绿修复 + 裸真值放行；裸真值当前 SLTU(raw!=0) 等价口径，-0.0 与 FEQ 升级留 B4-c）。下一笔 B4-c：一元负 `-a`，必须先验真 TF45 符号编码，不许 raw 符号翻转猜测；`-0.0`/字面量 `-3.9` 必覆盖，同时把 emit_ftruth 升级为 FEQ(a,+0.0) 并恢复 farith_slot_walk 搬运槽判据（imm13 余量须复测）。再做 B4-d（复合赋值与 ++/-- 展开 a=a op b）、B4-e（float_guard 契约清零 + 永久豁免 TRVO边界/%/~/浮点↔指针/hex/函数指针 + 冷缓存全量 + 推 13-14 笔）。XPASS 死罪：每笔 RED 先红、变异真生效、对拍必含负值/异指数/-0.0，禁小正数假绿；契约演进必须有实证非改数字过锁。"
   }
  ]
 }

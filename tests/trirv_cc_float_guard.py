@@ -337,13 +337,10 @@ NEG_SEM = [
 # B4-a 契约演进：比较形态 `< > <= >= == !=`（含与 int 混合）已由 emit_fcmp_v
 # 真实发射，负例转出；端到端逐值对拍（负值/异指数/不对称/mixed 26 例）由
 # tests/trirv_cc_fcmp_emit.py 承担，非改数字过锁。真值/一元负仍属 B4-b/c。
+# B4-b 契约演进：裸真值 if/while/for/do-while/三目/!/&&/|| 已由 emit_ftruth
+# (a!=0.0) 真实实现，负例转出；端到端逐值对拍（0.0/非0/负值/短路 26 例）由
+# tests/trirv_cc_ftruth.py 承担，非改数字过锁。switch/数组下标仍拒（C 约束违规）。
 ] + [
-    ("真值：if", pre("if (a) i = 2;"), TRUTH),
-    ("真值：while", pre("while (a) break;"), TRUTH),
-    ("真值：for", pre("for (; a; ) break;"), TRUTH),
-    ("真值：do-while", pre("do { break; } while (a);"), TRUTH),
-    ("真值：三目条件", pre("i = a ? 1 : 2;"), TRUTH),
-    ("真值：!", pre("i = !a;"), TRUTH),
     ("真值：&&", pre("i = (a && i);"), TRUTH),
     ("真值：||", pre("i = (i || a);"), TRUTH),
     ("真值：switch", pre("switch (a) { case 1: break; }"), TRUTH),

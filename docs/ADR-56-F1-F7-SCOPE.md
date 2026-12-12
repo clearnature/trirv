@@ -257,6 +257,14 @@ B3-4 按「从死到活」拆六笔串行（U1-0 → U1-1 → U1-2 → U2 → U3
 - **契约演进（非过锁改数字）**：`float_convert` 比较负例 1 条、`float_guard` 比较负例 7 条（`_neg_cmp` 六算子 + 与 int 混合）据实证转出；`fval_domain` 固化表 11→14 条（加 C 组独立 `isa.encode` 复算）、selftest 43→55（+12 = C 组 3×2 + 逆例 6）。端到端对拍移交 `trirv_cc_fcmp_emit.py`。
 - **锁**：`tests/trirv_cc_fcmp_emit.py` 39/0（`--red` 6/6）：13 结构判据 + 26 对抗值 **printf stdout 逐值对拍**（负负序、异指数 1e-10 双向、a/b 不对称钉死交换方向、mixed；oracle 用 `trirv_float.f_cmp` 非 double；负字面量属 B4-c 故用减法构造）。防御性判据靠 selftest 逆例转红而非端到端。fast 门禁 EXIT=0（352s）、堆峰值 41.7%；B4 全完成前不推远端。
 
+### B4 / B4-b：浮点真值上下文 + 条件比较假绿修复（2026-12-12，账本 111）
+
+- **验真（前置 §2.2）**：`if(a<b)` 此前编译通过但静默走 `gen_brfalse` 的整数 `SLT/SUB`，`if(1.0-4.0 < 1.0-3.0)`（-3<-2 应为真）实测 vm=0——比拦截更危险的假绿。B4-a 只修 `eval_bin` 值上下文；本笔让 `gen_brfalse`/`gen_brtrue` 的 rel 分支复用 `eval(c)` 的 `emit_fcmp_v` 结果（0/1），按极性 `BEQ/BNE`，整数路径原样保留。
+- **裸真值与 imm13 收口**：TF45 raw=0 唯一对应 +0.0，`-0.0` 当前不可构造，故 `bool(a)=(raw!=0)` 与 `(a!=0.0)` 同值；原拟 FEQ+双 FLW 版使 `arena_strdup→strlen` 的 JAL 达 798912（插桩）/798384（生产）tryte，超 imm13 上限 797161（HEAD 编译器+HEAD 源码 200875 指令可编，HEAD 编译器+B4-b 源码即超窗，排除编译器版本因素）。本笔 `emit_ftruth` 收缩为一条整数 `SLTU`，不借 freg/不占搬运槽；FEQ 版与 `farith_slot_walk` 槽留 B4-c 与 `-0.0` 同笔升级，不能靠改数字过锁。
+- **放行面**：`fsem` 的 `N_UN !`、`N_BIN &&/||`、`N_IF` 条件与 `fsem_stmt` 的 if/while/for/do 按已接通能力逐形态放行；`switch(浮点)` / 浮点数组下标是 C 约束违规，保持永久拒绝。
+- **契约演进（非过锁改数字）**：`float_guard` 6 条裸真值负例（if/while/for/do-while/三目/`!`）据实证转出，`float_convert` truth reject 据实证转出；26 条端到端对拍移交 `trirv_cc_ftruth.py`。
+- **锁**：`tests/trirv_cc_ftruth.py` 34/0（`--red` 6/6）：8 结构判据 + 26 对抗值 **printf stdout 逐值对拍**（负值/异指数/`<=`/`>=`/`==`/`!=` 条件假绿，0.0/非0/负值裸真值，`!`/`&&`/`||`/三目/循环；oracle=`trirv_float.f_cmp`，负字面量属 B4-c 故用减法构造）。裸真值两组变异 e2e_red=0 是语义等价实证，按结构判据判红。fast 门禁 EXIT=0（345s）、堆峰值 41.7%；B4 全完成前不推远端。
+
 ## 后果与验收
 
 - 本 ADR 为 F1–F7 的**权威逐项口径**，覆盖 ROADMAP 的笼统提法与 cpp/README 的七 bug 说法；历史文本不改写，以本 ADR 的指针为准。

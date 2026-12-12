@@ -66,6 +66,7 @@
 | I-22 | 嵌套 struct / 匿名 struct 内复数载体经 type_has_complex 递归识别（visited 指针集判环 + depth=16 实证兜底 + 栈上 seen[32]），整体跳过 FCVT 回退 U2 整数载荷；mx455（40 层匿名 struct）编译 < 5s 真计时 | `tests/trirv_cc_complex_nested.py` 31（`--red` 4）：21 形态 trirv_cc+VM 两列对拍、tri-tcc `_Complex is not yet supported` 按 ADR-17 豁免不藏 XFAIL、7 结构判据、mx455 真计时锁（非只看 returncode）；删 depth → TIMEOUT 真红 | **已落地（B3-4/U4-b，2026-12-12）**：一层查漏报嵌套复数 rc=2 → 递归闭合；depth 原拟 32 实测 167s 指数爆炸、订正 16（0.5s）；M4-pending DEEP-CX-ABI 销项；开工前置 `docs/U4-PREFLIGHT.md` §2+§2.5 |
 | I-23 | 赋值语句整浮转换经 eval_store 接 emit_fcvt_raw（i=a f2i / a=i / a='c' i2f），fsem N_ASSIGN 判据目标节点按 g 反选（f?n->r:n->l）；只处理右值类型 adt 可靠的裸标量/算术形态，复数分量与三目/复合字面量各自语义闭环不误转；printf stdout 逐值对拍不用 return code | `tests/trirv_cc_f2i_contract.py` 16（`--red` 3）：6 结构判据（判据/三处发射/a='c'/FCVT.W.T/walker 槽）+ 10 端到端 printf 对拍（减法负值 -3/-2/0、i2f a=i/a='c'/a=65）；float_guard 9 条隐式赋值负例据实证转出 91/91 | **已落地（B4-0，2026-12-12）**：验真修正 f2i 本身正确（208 是一元负污染属 B4-c）；bug A 判据反转误报 double->double + bug B eval_store 无发射静默存 raw（vm=65/95）同笔修，缺一即拒绝或 XPASS；adt 不可靠节点（三目/复合字面量）误转回归已对比 HEAD 基线修复；账本 109、堆 41.4% |
 | I-24 | 浮点关系比较（`< > <= >= == !=`）由 emit_fcmp_v 发 FEQ/FLT/FLE 到 VM tf_cmp 真语义，rd 整数 0..31 / fs fval 64..95 值域严格，`<=`→FLE(a,b) 不交换、`>=`→FLE(b,a) 交换（订正前置方案写反的方向）；比较结果落整数 return 0、walker 预留搬运槽 | `tests/trirv_cc_fcmp_emit.py` 39（`--red` 6）：13 结构判据 + 26 对抗值 printf 逐位对拍（负负序/异指数/a-b 不对称/mixed，oracle=trirv_float.f_cmp 非 double）；float_convert/float_guard 比较负例据实证转出、fval_domain 固化表 11→14 selftest 43→55 | **已落地（B4-a，2026-12-12）**：VM tf_cmp 本就正确纯发射缺口；emit_frr 硬编码 op19 不可复用；防御性判据靠 selftest 逆例转红非端到端；账本 110、堆 41.7% |
+| I-25 | 浮点真值上下文（if/while/for/do/`!`/`&&`/`||`/三目）放行；条件 rel 必须复用 B4-a 的 F 比较结果（不得走整数 SLT/SUB 假绿）；裸真值当前用 `SLTU(raw!=0)`（TF45 raw=0 唯一对应 +0.0，`-0.0` 不可构造时与 `a!=0.0` 同值），FEQ 升级与搬运槽留 B4-c；switch/浮点下标永久拒绝 | `tests/trirv_cc_ftruth.py` 34（`--red` 6）：8 结构判据 + 26 对抗值 printf 对拍（负值/异指数/六比较算子条件假绿、0.0/非0/负值裸真值、`!`/`&&`/`||`/循环；oracle=trirv_float.f_cmp）；裸真值变异 e2e 不红按结构判据判红 | **已落地（B4-b，2026-12-12）**：FEQ+双 FLW 版 JAL 超 imm13（798912/798384 > 797161），实证收缩为整数 SLTU；float_guard 6 条裸真值负例据实证转出；账本 111、堆 41.7% |
 | H-1 | typed 记录字段自洽 | —— | **已落地（A12 层 1）**：`TRV_HIR_SELFTEST=1` 9 项样本 + 实编译零误报 |
 | H-2 | 定长表引用 ≤ 容量 | 同 G-1 | 部分 |
 | H-3 | 标签：定义在引用前，或前向引用有显式占位 | `trirv_cc_trvo_link.py` I 组（间接） | **已落地（A13 层 2）**：标签定义唯一 + 本地 `_L` 标签引用必须已定义（外部符号跳过） |
@@ -338,6 +339,14 @@ float_guard 9 条隐式赋值负例据实证转出（91/91），端到端对拍�
 
 **机检**：`tests/trirv_cc_fcmp_emit.py` 39/0（`--red` 6/6）：13 结构判据（op 白名单 FEQ/FLT/FLE 且 op=21 f2=1 排 `.S` 档、rd 整数/fs fval 值域、isa 固化 3 例、生产面封闭）+ 26 对抗值 **printf stdout 逐位对拍**（负负序、异指数 1e-10 双向、a/b 不对称钉死交换方向、mixed int<float；oracle 用 `trirv_float.f_cmp` 非 double；负字面量属 B4-c 故用减法构造）。变异自证中防御性判据（rd 域、op 白名单、固化值）靠 selftest 逆例转红而非端到端——生产面传入的 rd/fs 本就合法，端到端不会红，这是正确的判据口径。
 契约演进有实证：`float_convert` 比较负例 1 条、`float_guard` 比较负例 7 条据实测转出；`fval_domain` 固化表 11→14 条（加 C 组独立 `isa.encode` 复算）、selftest 43→55（+12 = C 组 3×2 + 逆例 6）。账本 110、堆 41.7%。
+
+### I-25 浮点真值上下文：条件假绿修复 + imm13 约束下的等价口径（B4-b；2026-12-12）
+
+**陈述**：浮点真值上下文（`if(a)`/`while(a)`/`for`/`do`/`!a`/`a&&b`/`a||b`/`a?x:y`）必须真实放行；条件比较若仍走整数 `SLT/SUB`，负值 raw 序颠倒会把假写成真、把真写成假——这是比拦截更危险的编译期假绿。本笔条件 rel 复用 `eval(c)` 的 `emit_fcmp_v` 结果（0/1）后按极性分支，裸真值用 `SLTU(raw!=0)`。
+
+**实证订正**（`docs/B4-FCMP-PREFLIGHT.md` §2.2/§2.4）：开工测得 `if(1.0-4.0 < 1.0-3.0)`（-3<-2 应为真）vm=0，根因是 `gen_brfalse`/`gen_brtrue` 的 rel 分支未接 B4-a 比较。原拟 FEQ+双 FLW 的 `emit_ftruth` 令 `arena_strdup→strlen` 的 JAL 距离达 798912（插桩）/798384（生产）tryte，超 imm13 上限 797161；HEAD 编译器+HEAD 源码 200875 指令可编、HEAD 编译器+B4-b 源码即超窗，排除编译器版本因素。TF45 raw=0 唯一对应 +0.0 且 `-0.0` 当前不可构造，故 `SLTU(raw!=0)` 与 `(a!=0.0)` 同值；FEQ 与搬运槽留 B4-c 与 `-0.0` 同笔升级，不能靠改数字过锁。
+
+**机检**：`tests/trirv_cc_ftruth.py` 34/0（`--red` 6/6）：8 结构判据（两组条件 rel 复用 eval 比较、fsem 三处放行、裸真值 BEQ/BNE、`emit_ftruth` 整数 SLTU 不占 freg、switch/下标永久拒）+ 26 对抗值 **printf stdout 逐值对拍**（负值/异指数/六比较算子条件假绿、0.0/非0/负值裸真值、`!`/`&&`/`||`/三目/while/for/do；oracle=`trirv_float.f_cmp`，负字面量属 B4-c 故用减法构造）。变异 6/6 命中：rel 两组与 fsem 放行 e2e 真红，裸真值两组 e2e_red=0 是语义等价实证，按结构判据判红。契约演进有实证：`float_guard` 6 条裸真值负例、`float_convert` truth reject 据实测转出。账本 111、堆 41.7%。
 
 ## 二、初始化落位引擎（ADR-52；六项缺陷批 1 `ac935f5d8b0c44bd`、批 2 `be0865d0c672bc02` 已落地）
 

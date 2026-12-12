@@ -87,6 +87,7 @@ C23 特性变多会带来新的语义陷阱，替代覆盖按这个顺序加，�
 | [x] | DEEP-CX-ABI：嵌套 struct 内复数成员的载体内存布局 ABI 对齐 ✅ U4-b 销项（`424c3059` / 账本 108 / `trirv_cc_complex_nested.py` 31/0 `--red` 4/4；递归+visited+depth=16、21 形态两列对拍、mx455 真计时 <5s） | 已解决：环检测 A+B（§2）+ depth 32→16 实证订正（§2.5） | U4-b 已销（2026-12-12）；>16 层须换结构指纹判环 |
 | [x] | B4-0：赋值语句整浮转换两个真 bug ✅（账本 109 / `d79b9931` / `trirv_cc_f2i_contract.py` 16/0 `--red` 3/3；bug A fsem 判据反转 + bug B eval_store 三处发射 + walker 槽判据；float_guard 9 条据实证转出 91/91） | 已解决：验真修正 f2i 本身正确（208 是一元负污染属 B4-c） | B4-0 已销（2026-12-12）；字面量 `-3.9` 留 B4-c，U4-a' 窄化推迟到 B4 后 |
 | [x] | B4-a：F 比较发射地基 + eval_bin 值上下文比较接生产 ✅（账本 110 / `fd19f077` / `trirv_cc_fcmp_emit.py` 39/0 `--red` 6/6；emit_fcmp_v 值域包装 + 订正 `<=`/`>=` 交换方向 + 26 对抗值 printf 对拍；float_convert/float_guard 比较负例据实证转出、fval_domain 11→14 固化表 selftest 43→55） | 已解决：VM tf_cmp 本就正确纯发射缺口；前置方案方向写反已订正落档 §2.1 | B4-a 已销（2026-12-12）；真值上下文字 B4-b、一元负/`-0.0` 字 B4-c、复合赋值字 B4-d |
+| [x] | B4-b：浮点真值上下文放行 + 条件比较假绿修复 ✅（账本 111 / `7f6b29cd` / `trirv_cc_ftruth.py` 34/0 `--red` 6/6；gen_brfalse/gen_brtrue 复用 B4-a 比较结果；裸真值 SLTU(raw!=0) 因 FEQ 版 JAL 超 imm13；float_guard 6 条真值负例据实证转出） | 已解决：`if(-3<-2)` 假绿；FEQ 版超 imm13 实证订正为等价口径，FEQ 与 -0.0 留 B4-c | B4-b 已销（2026-12-12）；一元负/`-0.0` 字 B4-c 须同笔恢复 FEQ+搬运槽、复合赋值字 B4-d |
 
 ```text
 DEEP-CX-ABI：嵌套 struct 内复数成员的载体内存布局 ABI 对齐 ✅ 已销项（U4-b，2026-12-12）
