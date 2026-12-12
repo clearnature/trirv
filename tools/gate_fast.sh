@@ -4,6 +4,8 @@
 # 用法：tools/gate_fast.sh [标签]     （在仓库根跑；候选编译器每次从 cc/trirv_cc.c 现建）
 # 全量与 L3 不在此层：定稿提交前另跑 L3；全量只在里程碑（B6/B7 落地、C2 收官、红线修复、
 # 锁结构性变更）触发——见提交矩阵。
+# 退出码（2026-12-13 加）：四类里任一红即非 0。此前只有构建失败才非 0，探针红与差分不同
+# 都只是打印——diffid.py 有差异时退出码仍是 0，B4-d 实测 5 个目标文件不同而快车道 rc=0。
 R=/Users/zesheng/ai-lab/trirv
 T=${1:-fast}
 D=$R/tmp/routeb/fastlane
@@ -11,6 +13,7 @@ mkdir -p $D
 cd $R || exit 9
 echo "== 源码 sha256 $(shasum -a 256 cc/trirv_cc.c | cut -c1-16)，$(wc -l < cc/trirv_cc.c | tr -d ' ') 行"
 t0=$(date +%s)
+bad=0
 gcc -std=gnu11 -O2 -I cpp/c/port_host -o $D/cc_$T cc/trirv_cc.c || { echo "构建失败"; exit 6; }
 clang -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wno-deprecated-declarations \
       -I cpp/c/port_host -o $D/cc_${T}_asan cc/trirv_cc.c 2> $D/build_${T}_asan.txt || { tail -n 12 $D/build_${T}_asan.txt; exit 5; }
@@ -18,18 +21,24 @@ echo "== ① 类型探针"
 for s in trirv_cc_type_unit trirv_type_coverage; do
   python3 tests/$s.py > $D/${T}_$s.txt 2>&1; rc=$?
   printf '%-24s rc=%d  ' $s $rc; tail -n 1 $D/${T}_$s.txt | cut -c1-130
-  [ $rc -ne 0 ] && grep -E '^FAIL' $D/${T}_$s.txt | head -n 3 | cut -c1-180
+  if [ $rc -ne 0 ]; then grep -E '^FAIL' $D/${T}_$s.txt | head -n 3 | cut -c1-180; bad=1; fi
 done
 echo "== ② VMT 探针"
 python3 tests/trirv_cc_vmt_param.py > $D/${T}_vmt.txt 2>&1; rc=$?
 printf 'trirv_cc_vmt_param        rc=%d  ' $rc; tail -n 1 $D/${T}_vmt.txt | cut -c1-130
-[ $rc -ne 0 ] && grep -E '^FAIL' $D/${T}_vmt.txt | head -n 3 | cut -c1-180
+if [ $rc -ne 0 ]; then grep -E '^FAIL' $D/${T}_vmt.txt | head -n 3 | cut -c1-180; bad=1; fi
 echo "== ③ 差分恒等 44 例（基线 = M2-3b 起点）"
 python3 $R/tmp/routeb/step9/diffid.py $R/tmp/routeb/m23/new_cc $D/cc_$T $D/cc_${T}_asan > $D/${T}_diffid.txt 2>&1
 rc=$?; echo "diffid rc=$rc"; tail -n 2 $D/${T}_diffid.txt | cut -c1-230
-[ $rc -ne 0 ] && grep '^\*\*' $D/${T}_diffid.txt | head -n 6 | cut -c1-200
+if [ $rc -ne 0 ]; then grep '^\*\*' $D/${T}_diffid.txt | head -n 6 | cut -c1-200; bad=1; fi
+# diffid.py 只打印不设退出码：按汇总行硬判（目标文件与最终链接都必须「不同 0」，ASan/UBSan 报错 0）
+grep -q "目标文件相同 [0-9]* / 不同 0；最终链接接受 [0-9]*，相同 [0-9]* / 不同 0；ASan/UBSan 报错 0" $D/${T}_diffid.txt \
+  || { echo "差分恒等不成立：见 $D/${T}_diffid.txt"; bad=1; }
 echo "== ④ 堆探针"
 python3 tests/trirv_selfhost_heap.py > $D/${T}_heap.txt 2>&1; rc=$?
-grep "峰值" $D/${T}_heap.txt | tail -n 1 | cut -c1-170; [ $rc -ne 0 ] && echo "heap rc=$rc"
+grep "峰值" $D/${T}_heap.txt | tail -n 1 | cut -c1-170
+if [ $rc -ne 0 ]; then echo "heap rc=$rc"; bad=1; fi
 t1=$(date +%s)
 echo "== 快车道合计 $((t1-t0)) 秒（固定四类；红即停，不带病进下一步）"
+if [ $bad -ne 0 ]; then echo "快车道红（见 $D/${T}_*.txt）"; exit 7; fi
+exit 0

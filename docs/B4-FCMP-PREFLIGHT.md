@@ -202,7 +202,7 @@ TF45 raw=0 唯一对应 +0.0 且 `-0.0` 当前不可构造，故语义等价；B
 | B4-b | 真值上下文（if/while/!/&&/||/?:/条件）+ `gen_brfalse`/`gen_brtrue` 条件比较 + 真值转换（imm13 收口：裸真值 SLTU(raw!=0)，FEQ 留 B4-c） | B4-a / §2.2+§2.4 | ✅ 完成（账本 111 / `7f6b29cd` / 34 锁 `--red` 6/6 / fast EXIT=0 堆 41.7%） |
 | ARCH-TRAMPO | TRV2 JAL 长跳转跳板（veneer-in-place）——imm13 架构瓶颈独立批（用户 2026-12-12 裁决） | B4-b / docs/ARCH-TRAMPO-PREFLIGHT.md | ✅ 完成（账本 112 / `f8d63af7` / `trirv_cc_trampo.py` 10/0 `--red` 2/2 / fast EXIT=0） |
 | B4-c | 一元负 `-a`（`-0.0` 符号位必测，字面量 `-3.9` 在此覆盖）+ emit_ftruth 恢复 FEQ(a,+0.0)+搬运槽 | ARCH-TRAMPO / §2.3 | ✅ 完成（账本 113 / `f2343538` / `trirv_cc_fneg.py` 24/0 `--red` 3/3 / ftruth 升级 34/0 `--red` 6/6） |
-| B4-d | 复合赋值 + ++/--（展开 a=a op b） | B4-a/c / §3 | 待开 |
+| B4-d | 复合赋值 + ++/--（展开 a=a op b）；放行要求两操作数都是算术标量（C 6.5.16.2） | B4-a/c / §3 | ✅ 完成（账本 114 / `8a80404d` / `trirv_cc_fcompound.py` 116/0 `--red` 9/9 / 快车道 rc=0 差分 43/0 堆 42.1%） |
 | B4-e | fsem 逐形态放行 + float_guard 契约清零（保留永久豁免）+ INVARIANTS/ADR-56/账本/M4-pending + 冷缓存全量 + 推 13-14 笔 | B4-a~d 全绿 | 待开 |
 | U4-a' | 窄化组合（用户裁决推迟到 B4 之后独立批） | B4-e | 待开 |
 

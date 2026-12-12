@@ -5075,6 +5075,7 @@ static Type *fn_param_adt_now(const char *name,int i);
 static const char *fn_ret_type_now(const char *name);
 static int fsem_via_fnptr(const char *name);
 static int type_is_complex_t(Type *t);
+static int type_is_arith_scalar(Type *t);   /* B4-d：复合赋值两操作数的类型判据 */
 static int type_is_float_t(Type *t){
     TypeKind k=t?type_kind(t):TY_INT;
     return k==TY_FLOAT||k==TY_DOUBLE||k==TY_LDOUBLE;
@@ -5298,8 +5299,21 @@ static int fsem(Node *n, int line){
             if(f>0||g>0){
                 lt=expr_type_adt(n->l); k=type_kind(lt);
                 if(!((k==TY_PTR||k==TY_ARRAY)&&g<=0)){
-                    char opb[8]; snprintf(opb,sizeof(opb),"%s=",n->r->s);
-                    float_on(line,"arithmetic",opb,expr_type_adt(f>0?n->l:n->r->r));
+                    /* B4-d: += -= *= /= 浮点已由解析层展开 a=a op b + eval_bin 的
+                     * F 算术（B4-a）+ eval_store 通用路径真实实现，放行；
+                     * %= 对浮点是 C 约束违规，永久拒。
+                     * 放行还要求两操作数都是算术标量（C 6.5.16.2）：指针 / 数组 / 聚合体
+                     * 作某一侧配浮点（p += 1.0、a += p、s /= 2.0）是约束违规，只按运算符
+                     * 放行会让它们编译通过并静默算错（XPASS 扫掠实测 10 个形态）。 */
+                    int b4d_ok = (!strcmp(n->r->s,"+")||!strcmp(n->r->s,"-")
+                                  ||!strcmp(n->r->s,"*")||!strcmp(n->r->s,"/"))
+                        && !expr_has_cx_part(n)
+                        && type_is_arith_scalar(lt)
+                        && type_is_arith_scalar(expr_type_adt(n->r->r));
+                    if(!b4d_ok){
+                        char opb[8]; snprintf(opb,sizeof(opb),"%s=",n->r->s);
+                        float_on(line,"arithmetic",opb,expr_type_adt(f>0?n->l:n->r->r));
+                    }
                 }
             }
             return f<0?g:f;
@@ -5315,8 +5329,14 @@ static int fsem(Node *n, int line){
         return f<0?g:f;
     case N_PREINC: case N_POSTINC:
         if(n->slen>0) line=n->slen;
-        if(fsem(n->e,line)>0) float_on(line,"arithmetic",n->numw>0?"++":"--",expr_type_adt(n->e));
-        return 0;
+        /* B4-d: 浮点标量 ++/-- 由 emit_fincdec（FADD/FSUB ±1.0，B4-d 新发射器）
+         * 真实实现，放行；复数分量（视图 double、载荷整数）仍拒。 */
+        if(fsem(n->e,line)>0
+           && !(type_is_float_t(expr_type_adt(n->e)) && !expr_has_cx_part(n->e)))
+            float_on(line,"arithmetic",n->numw>0?"++":"--",expr_type_adt(n->e));
+        /* 结果仍是浮点值：外层表达式（b=a++、a++ 参与算术、return x++）据此判类型。
+         * 此前一律返回 0，a++ 作操作数时外层按「一侧整数」错拒（floating-point arithmetic '+'）。 */
+        return (n->e&&type_is_float_t(expr_type_adt(n->e))&&!expr_has_cx_part(n->e))?1:0;
     case N_IF:                                             /* 表达式位置的三目 */
         /* B4-c: 真值放行——三目 cond 是浮点标量时由 gen_brfalse 的
          * emit_ftruth（FEQ(a,+0.0)）实现，不再拦截。 */
@@ -10038,6 +10058,7 @@ static int emit_fcmp_v(const char*op,int rd,int fs1,int fs2);  /* B4-a：F 比�
 static int emit_fcvt_raw(int v,int to_float,int d0);   /* U3：整数寄存器↔TF45 raw 转换，结果落 TPOOL[d0] */
 static int emit_fneg_raw(int v,int d0);              /* B4-c：TF45 符号 trit 翻转取负，结果落 TPOOL[d0] */
 static int emit_ftruth(int v,int d0);   /* B4-c：浮点真值 a!=+0.0（FEQ），结果落 TPOOL[d0] 整数域 */
+static int emit_fincdec(int oldv,int d0,int dec);  /* B4-d：浮点 ++/-- ±1.0，返回新值 */
 
 /* 求值 n，结果放在返回的寄存器里；进入时 TDN=d0，返回后 TDN=d0+1 且结果 = TPOOL[d0] */
 /* ===================== 类型推导与左值寻址 ===================== */
@@ -10160,6 +10181,17 @@ static int type_is_ptr_t(Type*t){
 static int type_is_rec_t(Type*t){
     if(!t) return 0;
     { TypeKind k=type_kind(t); return k==TY_STRUCT||k==TY_UNION; }
+}
+/* B4-d：算术标量类型——C 6.5.16.2 要求复合赋值的两个操作数都是算术类型
+ * （或左值是指针、右值是整数）。整数种类、三种浮点、枚举、_BitInt 与三值整数在内；
+ * 指针 / 数组 / 聚合体 / 函数 / 复数载体 / 不透明类型都不算。放行复合赋值时两操作数
+ * 都要过这一条：`p += 1.0`、`a += p`、`s /= 2.0` 在 HEAD 上被整体拦截拒绝，
+ * 只按运算符放行会让它们编译通过并静默算成垃圾值。 */
+static int type_is_arith_scalar(Type *t){
+    if(!t) return 0;
+    TypeKind k=type_kind(t);
+    return (k>=TY_BOOL&&k<=TY_LDOUBLE)||k==TY_ENUM||k==TY_BITINT
+        ||k==TY_TINT||k==TY_TINT2||k==TY_TBOOL;
 }
 /* P1.5：表达式类型的唯一视图。addr_of/表达式 load/全局 load-store/
  * 一元与二元运算的类型判定均走本函数；字符串 expr_type 已删除。 */
@@ -10418,6 +10450,12 @@ static int farith_slot_walk(Node*n){
         int lf=type_is_float_t(expr_type_adt(n->l)), rf=type_is_float_t(expr_type_adt(n->r));
         if(lf||rf) float_conv_slot_seen=1;
     }
+    /* B4-d: 浮点 ++/--（emit_fincdec 借 freg 搬 raw）漏判则 FSPILL_OFF=-1 帧外写。
+     * 与 B4-a 比较判据同口径，带浮点类型判据。复合赋值不另设捷径：同类型浮点由下方递归进
+     * N_BIN 的算术判据覆盖、整浮混合由 B4-0 的赋值判据覆盖；曾按运算符置位的捷径让每个
+     * 含整数 += 的函数都多占一个 F 槽、帧布局变化，差分恒等实测 5 个目标文件变不同。 */
+    if((n->k==N_PREINC||n->k==N_POSTINC) && !expr_has_cx_part(n->e)
+       && n->e && type_is_float_t(expr_type_adt(n->e))) float_conv_slot_seen=1;
     /* B4-c：裸真值/`!`/一元负走 emit_ftruth（FEQ 借 freg 搬 raw）/emit_fneg_raw
      *（BGEU 分支读 raw），漏判则 FSPILL_OFF=-1 帧外写。与 B4-a 比较判据同口径。 */
     if(n->k==N_UN && (!strcmp(n->s,"!")||!strcmp(n->s,"-")) && !expr_has_cx_part(n)
@@ -11368,6 +11406,45 @@ static int eval_bin(Node*n,int d0){
     }
     return -1;
 }
+/* B4-d：浮点标量 ++/-- 的公共体。整数路径 inc_step_add 的步长是 ADDI 1，对 TF45 raw 是错编
+ * （raw(1.0)=492382671561522338679，不是 1）——改走 emit_fincdec（FADD/FSUB ±1.0，借 freg 搬 raw）。
+ * 按存储方式各读一次、写一次：局部变量（常驻寄存器 / 帧槽）、全局与函数内 static、经地址访问的
+ * 左值（*p / v[i] / s.m——地址只求一次，与复合赋值同一个 C 法：E1 只求值一次）。
+ * postfix=1 时结果取旧值，否则取新值；结果落 TPOOL[进入时的基址]，TDN 回到基址 +1——返回值仍占着
+ * 池位，不能清零（清零后同一表达式里的后续临时会复用这个寄存器，把结果冲掉）。
+ * 左值不是浮点标量（或是复数分量：视图 double、载荷整数）时返回 0，调用方走整数路径。 */
+static int float_incdec(Node*lv,int dec,int postfix,int*res){
+    Type*ft=expr_type_adt(lv);
+    if(!(ft&&type_is_float_t(ft)&&!expr_has_cx_part(lv))) return 0;
+    int base=CG.TDN, pa=0; Global*gg=NULL; LocVar*l=NULL;
+    if(lv->k==N_VAR){
+        l=findloc(lv->s);
+        if(l&&l->is_static) gg=l->g;               /* 函数内 static：存储在全局区 */
+        else if(!l){
+            gg=global_find(lv->s);
+            if(!gg){
+                fprintf(stderr,"UNSUPPORTED: undeclared identifier '%s'\n",lv->s);
+                exit(2);
+            }
+        }
+    } else pa=(lv->k==N_MEMBER||lv->k==N_INDEX||lv->k==N_DEREF)?addr_of(lv):eval(lv);
+    int oldv=tacq(), d0=CG.TDN;
+    if(pa) load_mem(oldv,pa,0,ft);
+    else if(gg) load_glob(oldv,gg);
+    else if(l->spilled) load_off(oldv,8,l->off,l->adt);
+    else emit_ri("ADDI", oldv, l->reg, 0);
+    int nv=emit_fincdec(oldv,d0,dec);
+    if(pa) store_mem(nv,pa,0,ft);
+    else if(gg) store_glob(nv,gg);
+    else if(l->spilled) store_off(nv,8,l->off,l->adt);
+    else if(l->reg!=nv) emit_ri("ADDI",l->reg,nv,0);
+    int rv=postfix?oldv:nv;                        /* 后缀：旧值；前缀：新值 */
+    int r0=CG.TPOOL[base];
+    if(rv!=r0) emit_ri("ADDI", r0, rv, 0);         /* 经地址访问时基址被地址临时占着，写回后它就没用了 */
+    CG.TDN=base+1;
+    *res=r0;
+    return 1;
+}
 static int eval_store(Node*n){
     switch(n->k){
     case N_ASSIGN: {
@@ -11427,6 +11504,14 @@ static int eval_store(Node*n){
             LocVar*tg=findloc(lv->s);
             Node*rhs=n->r;
             if(tg&&!tg->spilled&&tg->reg>0&&!type_is_ptr_t(lvty)){
+                /* B4-d：下面三条整数捷径（x ± 小常量 → ADDI / x * 小常量 → 加法链 / x = x ± y）只对
+                 * 「左值与右操作数都不是浮点标量」成立——浮点必须走通用路径的 eval_bin F 算术。
+                 * 左值是浮点：a+=b 展开成 a=a+b，命中 ADDI 会拿整数加 raw（实测 a=-3+=2 得 0）；
+                 * 右操作数是浮点：i=i+a 命中 x=x±y，做成整数加 raw（HEAD 5da4258 实测 i=5 得 4+raw(1.0)；
+                 * 小指数字面量的 raw 是个小整数，i=i+1e-10 同样中招）。复合赋值放行后 i+=1.5 也走这里。 */
+                int fast_int_ok = !(lvty&&type_is_float_t(lvty)&&!expr_has_cx_part(lv))
+                    && !(rhs->k==N_BIN&&rhs->r&&!expr_has_cx_part(rhs->r)
+                        &&type_is_float_t(expr_type_adt(rhs->r)));
                 if(rhs->k==N_NUM){
                     /* U3：浮点字面量（FLT_MARK）赋给整数变量须经 FCVT.W.T，不能
                      * 把 TF45 raw 当普通整数装进变量（否则 int a=1.0 得到 raw 低位）。
@@ -11446,14 +11531,16 @@ static int eval_store(Node*n){
                     }
                     load_imm128(tg->reg,rhs->numw); return tg->reg;
                 }
-                /* x = x ± 小常量 -> 一条 ADDI */
-                if(rhs->k==N_BIN&&rhs->l&&rhs->l->k==N_VAR&&!strcmp(rhs->l->s,lv->s)&&
+                /* x = x ± 小常量 -> 一条 ADDI（浮点让路，见 fast_int_ok） */
+                if(fast_int_ok
+                   && rhs->k==N_BIN&&rhs->l&&rhs->l->k==N_VAR&&!strcmp(rhs->l->s,lv->s)&&
                    rhs->r&&rhs->r->k==N_NUM&&num_fits_ll(rhs->r)&&(!strcmp(rhs->s,"+")||!strcmp(rhs->s,"-"))){
                     long long c=(long long)rhs->r->numw; if(!strcmp(rhs->s,"-")) c=-c;
                     if(c>=-1093&&c<=1093){ emit_ri("ADDI", tg->reg, tg->reg, c); return tg->reg; }
                 }
-                /* x = x * 小常量：加法链比 MUL 快一个数量级 */
-                if(rhs->k==N_BIN&&!strcmp(rhs->s,"*")&&rhs->l&&rhs->l->k==N_VAR&&
+                /* x = x * 小常量：加法链比 MUL 快一个数量级（浮点让路，见 fast_int_ok） */
+                if(fast_int_ok
+                   && rhs->k==N_BIN&&!strcmp(rhs->s,"*")&&rhs->l&&rhs->l->k==N_VAR&&
                    !strcmp(rhs->l->s,lv->s)&&rhs->r&&rhs->r->k==N_NUM){
                     long long c=(long long)rhs->r->numw;
                     if(num_fits_ll(rhs->r)&&c!=0&&c!=1&&c!=-1&&mul_chain_cost(c)<=12){
@@ -11465,8 +11552,10 @@ static int eval_store(Node*n){
                         return tg->reg;
                     }
                 }
-                /* x = x op y（只取无符号/移位歧义的 + -；& | ^ 走通用路径的适配层） */
-                if(rhs->k==N_BIN&&rhs->l&&rhs->l->k==N_VAR&&!strcmp(rhs->l->s,lv->s)&&rhs->r){
+                /* x = x op y（只取无符号/移位歧义的 + -；& | ^ 走通用路径的适配层）。
+                 * 浮点让路（见 fast_int_ok——复合赋值浮点必须走 eval_bin F 算术）。 */
+                if(fast_int_ok
+                   && rhs->k==N_BIN&&rhs->l&&rhs->l->k==N_VAR&&!strcmp(rhs->l->s,lv->s)&&rhs->r){
                     const char*op=rhs->s;
                     if(!strcmp(op,"+")||!strcmp(op,"-")){
                         int b=eval(rhs->r);
@@ -11512,7 +11601,10 @@ static int eval_store(Node*n){
             if(rf!=lf && lvty && rsafe && !type_is_complex_t(lvty) && !type_is_complex_t(rt)
                && type_kind(lvty)!=TY_PTR && type_kind(lvty)!=TY_ARRAY
                && !expr_has_cx_part(n->r) && !expr_has_cx_part(lv)){
-                v=emit_fcvt_raw(v,lf?1:0,d1);
+                /* B4-d：目标是 _Bool 时用真值（非零即真，C 6.3.1.2），不向零截断——0.5 截成 0 会把真值丢掉
+                 * （基线实测 b=0.5 得 0）。_Bool 局部变量恒走帧槽（collect_decls 的 spilled 判据），
+                 * 上面的变量快路径见不到 _Bool 左值，所以浮点 → _Bool 只有这一处；复数分量已在上面的条件里排除 */
+                v=(type_kind(lvty)==TY_BOOL)?emit_ftruth(v,d1):emit_fcvt_raw(v,lf?1:0,d1);
             }
         }
         if(lv->k==N_VAR){
@@ -11557,6 +11649,8 @@ static int eval_store(Node*n){
          * 指针到 typedef struct 的表遍历每次只走 1 tryte → find_inst 全 miss）。 */
         Node*lv=n->e; int d=(int)n->numw;
         require_lvalue(lv,n->slen);
+        /* B4-d: 浮点标量 ++/-- 走 float_incdec（结果 = 旧值） */
+        {   int rv; if(float_incdec(lv,d<0,1,&rv)) return rv; }
         int oldv;
         if(lv->k==N_VAR){
             LocVar*l=findloc(lv->s);
@@ -11609,6 +11703,8 @@ static int eval_store(Node*n){
     case N_PREINC: {
         Node*lv=n->e; int d=(int)n->numw;
         require_lvalue(lv,n->slen);
+        /* B4-d: 浮点标量 ++/-- 走 float_incdec（结果 = 新值） */
+        {   int rv; if(float_incdec(lv,d<0,0,&rv)) return rv; }
         if(lv->k==N_VAR){
             LocVar*l=findloc(lv->s);
             int r=tacq();
@@ -14626,6 +14722,32 @@ static int emit_fneg_raw(int v,int d0){
     emit_jal(ZERO,end);
     lbl(neg); emit_rr("SUB", d, v, t);
     lbl(end); CG.TDN=d0+2; return d;
+}
+
+/* B4-d：浮点 ++/-- 的 ±1.0 步长。整数路径 inc_step_add 的 ADDI 1 对 TF45 raw
+ * 是错编（raw(1.0)=492382671561522338679 ≠ 1）——旧值经 FLW 进 freg，FADD/FSUB
+ * 步长后 FSW 写回，旧值/新值都落整数寄存器。dec=1 时步长取负（FSUB 用正步长
+ * 等价）。返回新值所在寄存器（CG.TPOOL[d0]）。 */
+static int emit_fincdec(int oldv,int d0,int dec){
+    if(CG.FSPILL_OFF<0){ fprintf(stderr,"internal: F incdec without raw-move slot\n"); exit(2); }
+    int fa=facq(), fb=facq();
+    if(fa<0||fb<0){ fprintf(stderr,"UNSUPPORTED: freg pool exhausted\n"); exit(2); }
+    int so=CG.FSPILL_OFF + (fa-TRV_FVAL_BASE)*9;
+    store_off(oldv, 8, so, slot_int_t());
+    if(emit_flw_v("FLW", fa, 8, so)!=0) exit(2);
+    int one=tacq(); load_imm128(one, (tri_wide)1);
+    if(emit_fcvt_v("FCVT.F", fb, one)!=0) exit(2);       /* fb = raw(1.0) */
+    if(dec){                                             /* B4-d: -- 走 FSUB 正步长 */
+        if(emit_farith_v("FSUB", fa, fa, fb)!=0) exit(2);
+    } else {
+        if(emit_farith_v("FADD", fa, fa, fb)!=0) exit(2);
+    }
+    if(emit_fsw_v("FSW", fa, 8, so)!=0) exit(2);
+    int d=CG.TPOOL[d0];
+    load_off(d, 8, so, slot_int_t());
+    frel(); frel();
+    CG.TDN=d0+1;
+    return d;
 }
 
 /* B4-c：裸浮点真值 bool(a) = (a != +0.0)。+0.0 由 FCVT.F(ZERO) 直接产出

@@ -2673,6 +2673,40 @@
     "docs"
    ],
    "next": "B4-c 完成（一元负 + FEQ 真值 + -0.0）。下一笔 B4-d：复合赋值 +=/-=/*=//= 与 ++/-- 展开 a=a op b（F 算术发射 B4-a 已有，fsem N_ASSIGN/INC 分支放行 + walker 槽），对抗值含负值/异指数/-0.0。之后 U4-a' 窄化、B4-e float_guard 清零+永久豁免+冷缓存全量+推送全部本地提交（B4-0 起累积 15+ 笔）。XPASS 死罪、每笔独立提交、不推远端纪律不变。"
+  },
+  {
+   "batch": "解封批次4-B4 子笔 B4-d（2026-12-13）：浮点复合赋值 += -= *= /= 与 ++/--（展开 a = a op b）+ 放行判据收紧",
+   "commit": "本笔",
+   "src_sha256_16": "8a80404d527899fc",
+   "lines": 15940,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21151026,
+   "heap_note": "42.1%（fast 门禁 b4d 自举实测 21151026 / 50266112）",
+   "decision": "三道关按用户 2026-12-12 裁决（红锁判据对齐先于编译 / 编译跑锁、锁红逐项诊断不改判据 / 回归 + fast + 提交不推）。开工验真：解析层把 a += b 展开成 N_ASSIGN{l=a, r=Bin(op,a,b)}（同一节点），复合赋值的 F 路径 = B4-a 的 eval_bin F 算术 + B4-0 的赋值通用路径；非平凡左值走地址只求一次的帧槽路径；++/-- 的整数路径步长是 ADDI 1，对 TF45 raw 是错编（raw(1.0)=492382671561522338679）。实现坑六项（均由锁逐条证伪后修）：① 后缀分支把 CG.TDN 清零，同一表达式里的后续临时冲掉结果；② 全局 ++ 解引用空 LocVar（编译器崩溃）；③ 函数内 static 当寄存器变量读垃圾值；④ *p++ / v[i++] 地址求两次；⑤ 三条整数快路径只对浮点左值让路，i += 1.5 做成 4+raw(1.5)；⑥ 浮点 → _Bool 向零截断，b += 0.5 得 0。变异自证两次订正：⑴ 锚 \"v=(type_kind(lvty)==TY_BOOL)?\" 是另一行 \"int cv=(…\" 的尾部子串，replace(count=1) 打到了那一行，两条变异成了同一条（通用路径等于没测）→ 锁加「锚恰一处 / 变异体两两不同」自检；⑵ 字面量快路径上的浮点 → _Bool 分支变异未命中，查出 _Bool 局部变量恒走帧槽、那一处不可达（变异体与工作树产物逐字节相同）→ 删该分支，只有赋值通用路径一处。XPASS（用户停机条件之一，已诊断非假绿并在本笔内修）：首版 GREEN 只按 += -= *= /= 放行，锁外 45 个形态的扫掠（tmp/routeb/b4d/xpass_sweep.py，对拍宿主 gcc）量到指针 / 数组 / 字符串 / 聚合体 / 函数指针作某一侧操作数配浮点的 10 个形态（p += 1.0、a += p、s /= 2.0、*pp += 1.0 等）在基线上被整体拦截拒绝，在工作树上编译通过并静默算成垃圾值；类型边界探针 17 个形态（tmp/routeb/b4d/xp2.py，日志 b4d_xpass_types_before.log / _after.log）再量到 9 个——合计 14 个，锁里登记 10 个代表形态 R04–R13。收紧后类型边界探针 9 条全拒，枚举 / unsigned char / long 左值仍算对。C 6.5.16.2 要求两操作数都是算术类型，fsem 复合赋值分支加 type_is_arith_scalar ×2；更新后的锁跑收紧前的二进制恰 R04–R13 十条红（106/10）；修后扫掠 55 条 0 不符。处置是执行者的判断：缺陷在 B4-d 自己的放行面上、修法唯一且尚未推送，故未停机、直接修并入锁，并在汇报里上报。差分恒等回归一次（快车道抓到）：farith_slot_walk 给复合赋值加的搬运槽捷径只按运算符置位、没带浮点类型条件，每个含整数 += 的函数都多占一个 F 槽、帧布局变化——cpp/c 下 5 个 C++ 前端降级文件（cpp_lexer / cpp_lower_emit / cpp_parser_expr / cpp_parser_type / cpp_sema_find）的目标文件与基线逐字节不同（38 同 / 5 异；HEAD 5da4258 二进制对同一基线仍 43 / 0）。删掉捷径：同类型浮点由递归进 N_BIN 的算术判据覆盖、整浮混合由 B4-0 的赋值判据覆盖；锁的 S4 改为「++/-- 判据带浮点类型、不得有只按运算符置位的复合赋值捷径」。顺带发现快车道脚本只在构建失败时才返回非 0——探针红与差分不同都只是打印（diffid.py 有差异时退出码仍是 0），这次若不是读汇总行就会被静默放过；tools/gate_fast.sh 补「四类任一红即退出 7 + 差分汇总行硬判（两处「不同 0」与 ASan/UBSan 报错 0）」，输出格式不变。",
+   "new_suite": "tests/trirv_cc_fcompound.py：B4-d 契约笔——11 结构判据（S1/S1b/S1c float_incdec 公共体、S2 emit_fincdec、S3 复合赋值放行恰四则且排除复数分量、S3b ++/-- 结果按浮点计、S3c 两操作数都是算术标量、S4 walker 搬运槽、S5 fast_int_ok、S6 浮点 → _Bool 只在通用路径一处、S7 永久豁免仍在 float_guard 负例表）+ 91 端到端 printf stdout 对拍（四则 18 / 展开一致 2 / 非平凡左值 4 / 副作用只一次 3 / ++/-- 前后置 24 / -0.0 符号 9 / 整型左值 × 浮点右值 21 / 浮点 → _Bool 10；期望值宿主 gcc 现跑）+ 永久拒绝 14（% 与 %=、~、指针·数组·字符串·聚合体·函数指针配浮点的复合赋值 R04–R13）。绿 116/0；--red 九变异 9/9（inc/dec 恒等、fsem 重拦 ++/--、fsem 重拦复合赋值、整数快路径不让路、后缀返回新值、-- 不取负、++/-- 结果按整数计、通用路径浮点 → _Bool 退回截断、放行不查操作数类型）；旧编译器（HEAD 5da4258 基线二进制）21 绿 / 95 红。读数只用三进制表示下稳定的值：1.5 / 2.5 / 0.5 是循环小数，a=1.5; a+=-2.0 宿主 −5、TF45 −4 是表示差异不是编译器缺陷。注册 run_all_tests.py（SUITES 225）。",
+   "gate": "本笔改编译器+测试+文档+工具：严格编译（std_lock 第 1 列口径）通过；fcompound RESULT 116/0；float_guard 临时浮点拦截契约（TRV-TEMP-FLOAT-GUARD，语义层）：71/71 通过；float_convert RESULT 58/0；fval_domain FVAL_DOMAIN_LOCK OK  52 PASS / 0 FAIL；float_literal FLOAT_LITERAL_LOCK OK  13 PASS / 0 FAIL；complex_nested trirv_cc_complex_nested: 31 PASS / 0 FAIL；fneg RESULT 24/0；ftruth RESULT 34/0；fcmp_emit RESULT 39/0；f2i RESULT 16/0；float_arith 13 PASS / 0 FAIL；float_parse 14 PASS / 0 FAIL；narrow_threeway RESULT 23/0；float_threeway 17 PASS / 0 FAIL；trampo RESULT 10/0；契约演进 float_guard：复合赋值 += -= *= /= 与 ++/-- 8 条负例据实证转出（76 → 68），再补 3 条指针 / 聚合体 / 指针右值的复合赋值永久拒（71/71）。快车道（tools/gate_fast.sh，本笔补退出码硬判后）rc=0（352 秒）：差分恒等 差分恒等：基线接受 43（拒绝 5）；目标文件相同 43 / 不同 0；最终链接接受 0，相同 0 / 不同 0；ASan/UBSan 报错 0；堆 42.1%。run_all_tests.py --fast：209 套 949.3s：PASS 208 / FAIL 1（仅实现标准锁——账本 114 写入前末条指纹不贴当前源码，写后单独复跑）/ XFAIL 0 / XPASS 0。实现标准锁写账本后单独复跑 205/0（tests/trirv_selfhost_std_lock.py，日志 tmp/routeb/m35/logs/b4d_std_lock.log）。L3 固定点 PASS（stage2 与 stage1 逐字节一致，电池 25/0 ×2，日志 b4d_l3.log）。文档与账本写入后定向复跑读 docs/ 的锁：hir_verify_lock 29/0、hir_spec_lock 14/0、ownership_lock 22/0、itab_lock 84/0、gate_impact 15/15、std_lock 205/0（b4d_post_*.log）。锁外 XPASS 扫掠 tmp/routeb/m35/logs/b4d_xpass_sweep_before.log（修前）与 b4d_xpass_sweep.log（修后）；差分恒等回归的现场 tmp/routeb/m35/logs/b4d_gate_fast.out 首跑（38 同 / 5 异）已被复跑覆盖，HEAD 二进制对基线 43 / 0 的对照在 b4d_diffid_headbin.log。三对应文档：ADR-56 B4-d 段、INVARIANTS I-28、B4-FCMP §3 状态行、M4-pending 销项与缺陷登记、账本 114。推送按用户 2026-12-12 裁决分三段（B4-e / U4-a' / 批次 4 终验），本笔只本地提交不推。",
+   "census": [
+    "cc",
+    "tests",
+    "docs",
+    "tools"
+   ],
+   "observed_not_fixed": [
+    "DEF-FLOAT-STATIC-INIT-01：静态存储期浮点初值除「正的浮点字面量」外全错——负值 double g=-3.0 得 0、整数常量 double g=3 与 g=3+4 得 0、折叠表达式 g=1.0-4.0 得 -13856944730、函数内 static double s=-3.0 得 0、double a[2]={-3.0,-4.0} 得 0 0、结构体成员同错、double z=-0.0 丢符号；正值浮点字面量正确。证据 tmp/routeb/m35/logs/def1_probe.log（28 个形态两列对拍，基线与 B4-d 工作树相同）。根因：init_encode 把 N_UN '-' + N_NUM 做整数取负 raw；整数常量直接当 raw 写入（缺 i2f）；s_static 对浮点 raw 做整数四则。拟修口径：整数常量表达式 → 按十进制文本走 trv_dec_to_tf45（纯整数、精确）；一元负 → TF45 符号 trit 翻转（与 emit_fneg_raw 同构）；含浮点二元运算的常量表达式（1.0-4.0 等）在静态期先硬报错（不再静默算错），TF45 常量折叠（纯整数三进制，禁宿主 double——ADR-56 D3 / ADR-50）归 M4 N-M4-1。",
+    "DEF-FCMP-TYPE-01：比较与 && 结果节点的 expr_type_adt 是操作数类型，存进整型变量 / 强转 / 参与算术时被当 TF45 raw 再转一次——int r=(a==b) 得 0、(a==b)+7 得 492406760823、int r=(a&&b) 得 0；if / while 条件、直接打印、作下标正确。",
+    "DEF-FNEG-CONTEXT-01：一元负作赋值语句右值（x=-a;）、二元操作数（b+(-a)、b*(-a)、(-a)+1.0）、return -a; 被错拒，诊断误写成 double -> double 或 arithmetic；double x=-a;、(-a)<b、return (int)-a、x += -a 正确。只是错拒，无静默错编。",
+    "DEF-F2BOOL-CAST-01：(_Bool)0.5 与 _Bool b=0.5; 得 0（强转与初始化路径向零截断；赋值语句 b=0.5 本笔已修）。",
+    "DEF-COMPOUND-AGG-01：struct S s; s *= 1; 被接受且不改值（聚合体左值配整数右值，C 约束违规；基线既有；浮点右值一半已在本笔拒掉）。",
+    "DEF-FASTPATH-FLT-01：int i=5; i=i+1.0 做成整数加 raw（基线得 492382671561522338684）——本笔 fast_int_ok 同路修掉，登记备查。"
+   ],
+   "evidence": "两列对拍 tmp/routeb/m35/logs/b4d_observed.log（tmp/routeb/b4d/observed.py，基线 5da4258 与 B4-d 工作树）；探针初版两处读数污染已订正：全局 double a=1.0-6.0 本身踩 DEF-FLOAT-STATIC-INIT-01、把比较结果存整型变量踩 DEF-FCMP-TYPE-01——曾据此把 (-a)<b 误记成静默得 0，复核实为正确。；静态浮点初值 28 形态 tmp/routeb/m35/logs/def1_probe.log（tmp/routeb/def1/probe.py）",
+   "next": "B4-d 完成。之后：独立缺陷子批（DEF-FLOAT-STATIC-INIT-01 最先——double g=-3.0 这类最常见写法在 HEAD 上静默错编；再 DEF-FCMP-TYPE-01、DEF-F2BOOL-CAST-01、DEF-COMPOUND-AGG-01；DEF-FNEG-CONTEXT-01 并入 B4-e 的 fsem 逐形态放行）→ B4-e（fsem 逐形态放行 + float_guard 契约清零保留永久豁免 7 类 + P4 补记销项 + A-CLASS-DELETE 写入 M4-pending （8 删 2 留，清单先对数据核实）+ 冷缓存全量 + 三列对拍 + --san 超时 1200s 结果写 san_result，TIMEOUT 的 L3 自编译与 堆峰值两套单独加长重跑；FAIL 即 B4-e 不完成）→ 第一段推送 → U4-a' 窄化 → 第二段推送 → 批次 4 M3.5 解封终验 → 第三段推送。每笔本地提交不推，用户随时可说「推现在」。XPASS 死罪、每笔独立提交、改规则前先全库检索钉住旧行为的测试期望，纪律不变。"
   }
  ]
 }
