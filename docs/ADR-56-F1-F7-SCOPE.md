@@ -250,6 +250,13 @@ B3-4 按「从死到活」拆六笔串行（U1-0 → U1-1 → U1-2 → U2 → U3
 - **契约演进（非过锁改数字）**：`float_guard` 9 条隐式赋值负例（i=a/char=a/u=a/bo=a/a='c'/arr[0]=1/x[0]=a/s.v=1/s.t=a）据逐条 printf/return-code 实测值正确转出（91/91），端到端对拍进 `trirv_cc_f2i_contract.py`。
 - **锁**：`tests/trirv_cc_f2i_contract.py` 16/0（`--red` 3/3）：6 结构判据 + 10 端到端 **printf stdout 逐值对拍**（不用 return code 避 `exit=a0&0xFF` 截断假象），负值用减法 `1.0-4.9` 构造避开 B4-c 一元负；字面量 `-3.9` 留 B4-c。fast 门禁 EXIT=0、堆峰值 41.4%；B4 全部子笔完成前不推远端。
 
+### B4 / B4-a：F 比较发射地基 + 值上下文比较接生产（2026-12-12，账本 110）
+
+- **验真订正**（`docs/B4-FCMP-PREFLIGHT.md` §2.1）：前置方案原稿把 `<=` 写成「FLE 交换」、`>=` 写成「FLE 不交换」，方向反了——不对称值 `-3<=-2` / `-2<=-3` 可证伪。以 VM `tf_cmp(a,b,op)` 的「第一操作数 op 第二操作数」为准：`<`→FLT(a,b)、`>`→FLT(b,a) 交换、`<=`→FLE(a,b) 不交换、`>=`→FLE(b,a) 交换、`==`→FEQ(a,b)、`!=`→FEQ+SLTIU 取反。另验真 `emit_frr` 硬编码 `d->op==19` 不可复用，新包装器按 ITAB 直接 `rec_pack`。
+- **实现**：① `is_float_cmp_op` helper（fsem 前向声明）；② `emit_fcmp_v` 值域包装（op 白名单 FEQ/FLT/FLE 且 op=21 f2=1 排 `.S` 档、rd 整数 0..31 不 trv_fidx、fs 经 trv_fidx，混号 return -1 不产记录——「格式相同≠字段语义相同」同型陷阱）；③ `fval_selftest` 加 C 组 3 例（edge 机器码 `isa.encode` 逐位固化）+ 6 逆例；④ `eval_bin` 比较块（FLW 借两个 freg、混合先 FCVT.F、`emit_fcmp_v` 落整数 TPOOL[d0]）；⑤ `fsem` 比较放行 return 0（结果落整数）+ `farith_slot_walk` 预留搬运槽。VM 侧 `tf_cmp` 已是真浮点全序比较，无需改 VM。
+- **契约演进（非过锁改数字）**：`float_convert` 比较负例 1 条、`float_guard` 比较负例 7 条（`_neg_cmp` 六算子 + 与 int 混合）据实证转出；`fval_domain` 固化表 11→14 条（加 C 组独立 `isa.encode` 复算）、selftest 43→55（+12 = C 组 3×2 + 逆例 6）。端到端对拍移交 `trirv_cc_fcmp_emit.py`。
+- **锁**：`tests/trirv_cc_fcmp_emit.py` 39/0（`--red` 6/6）：13 结构判据 + 26 对抗值 **printf stdout 逐值对拍**（负负序、异指数 1e-10 双向、a/b 不对称钉死交换方向、mixed；oracle 用 `trirv_float.f_cmp` 非 double；负字面量属 B4-c 故用减法构造）。防御性判据靠 selftest 逆例转红而非端到端。fast 门禁 EXIT=0（352s）、堆峰值 41.7%；B4 全完成前不推远端。
+
 ## 后果与验收
 
 - 本 ADR 为 F1–F7 的**权威逐项口径**，覆盖 ROADMAP 的笼统提法与 cpp/README 的七 bug 说法；历史文本不改写，以本 ADR 的指针为准。

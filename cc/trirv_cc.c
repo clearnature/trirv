@@ -5142,6 +5142,7 @@ static void float_on(int line, const char *kind, const char *what, Type *t){
     float_guard(line,kind,what,-1,ex);                            /* TRV-TEMP-FLOAT-GUARD */
 }
 static int is_float_arith_op(const char*op);   /* U2：定义在下游类型层，fsem 先行引用 */
+static int is_float_cmp_op(const char*op);     /* B4-a：关系比较算子，fsem 先行引用 */
 static int fsem(Node *n, int line);
 /* 初始化式对目标语义类型 tadt 的整浮转换检查。标量：初始化表达式（或单元素花括号）；数组：逐元素
  * 按元素类型；结构体/联合体：花括号项数不超过成员数、成员全是标量时逐成员对照，其余（嵌套聚合、
@@ -5244,6 +5245,16 @@ static int fsem(Node *n, int line){
                                || (type_is_float_t(rt)&&!type_is_float_t(lt)
                                    && type_kind(lt)!=TY_PTR&&type_kind(lt)!=TY_ARRAY)));
         if(float_arith_ok || mixed_arith_ok) return 1;   /* 结果仍是浮点值 */
+        /* B4-a: 比较放行判据：关系比较由 eval_bin 的 emit_fcmp_v 真实发射，
+         * 结果落整数域（0/1）——返回 0 而非 1。复数分量、指针 mix、非比较
+         * 形态仍走下方 float_on 拒绝。 */
+        int float_cmp_ok = is_float_cmp_op(op) && !expr_has_cx_part(n)
+            && (f>0||g>0) && lt && rt
+            && !type_is_complex_t(lt) && !type_is_complex_t(rt)
+            && type_kind(lt)!=TY_PTR && type_kind(lt)!=TY_ARRAY
+            && type_kind(rt)!=TY_PTR && type_kind(rt)!=TY_ARRAY
+            && (type_is_float_t(lt)||type_is_float_t(rt));
+        if(float_cmp_ok) return 0;                       /* 比较结果是整数 */
         float_on(line, (!strcmp(op,"&&")||!strcmp(op,"||"))?"truth"
                      : (op[0]=='<'||op[0]=='>'||!strcmp(op,"==")||!strcmp(op,"!="))?"comparison":"arithmetic",
                      op, expr_type_adt(f>0?n->l:n->r));
@@ -9976,6 +9987,7 @@ static int emit_farith_v(const char*op,int fd,int fs1,int fs2);
 static int emit_flw_v(const char*op,int fd,int base,int imm);
 static int emit_fsw_v(const char*op,int fs,int base,int imm);
 static int emit_fcvt_v(const char*op,int rd,int rs1);   /* U3：定义在下值域层，funct 方向硬校验 */
+static int emit_fcmp_v(const char*op,int rd,int fs1,int fs2);  /* B4-a：F 比较，rd 整数/fs fval */
 static int emit_fcvt_raw(int v,int to_float,int d0);   /* U3：整数寄存器↔TF45 raw 转换，结果落 TPOOL[d0] */
 
 /* 求值 n，结果放在返回的寄存器里；进入时 TDN=d0，返回后 TDN=d0+1 且结果 = TPOOL[d0] */
@@ -10303,6 +10315,12 @@ static int is_float_arith_op(const char*op){
     for(int i=0;i<4;i++) if(!strcmp(op,A[i])) return 1;
     return 0;
 }
+/* B4-a：关系比较算子（值上下文与条件上下文共用），与 is_float_arith_op 对称。 */
+static int is_float_cmp_op(const char*op){
+    static const char* const C[]={"<",">","<=",">=","==","!="};
+    for(int i=0;i<6;i++) if(!strcmp(op,C[i])) return 1;
+    return 0;
+}
 static int farith_slot_walk(Node*n){
     int saved, hit=0;
     if(!n) return 0;
@@ -10318,6 +10336,12 @@ static int farith_slot_walk(Node*n){
     if(n->k==N_BIN && is_float_arith_op(n->s) && !expr_has_cx_part(n)){
         int lf=type_is_float_t(expr_type_adt(n->l)), rf=type_is_float_t(expr_type_adt(n->r));
         if(lf!=rf) float_conv_slot_seen=1;
+    }
+    /* B4-a：浮点关系比较需 FLW 把两个 TF45 raw 搬进 freg（同算术），漏判则
+     * FSPILL_OFF=-1 帧外写。混合类型（一侧整数）还要 FCVT.F 的搬运槽。 */
+    if(n->k==N_BIN && is_float_cmp_op(n->s) && !expr_has_cx_part(n)){
+        int lf=type_is_float_t(expr_type_adt(n->l)), rf=type_is_float_t(expr_type_adt(n->r));
+        if(lf||rf) float_conv_slot_seen=1;
     }
     /* U3：显式整浮强转 / 标量转换目标也需搬运槽（如只有 (int)1.5、无算术的函数）。 */
     if(n->k==N_CAST && !expr_has_cx_part(n)){
@@ -11095,6 +11119,43 @@ static int eval_bin(Node*n,int d0){
                 CG.TDN=d0+1;
                 return d;
             }
+        }
+        /* B4-a: 浮点关系比较接 F 发射（值上下文）。两侧 raw 经 FLW 借入 freg，
+         * emit_fcmp_v 把 0/1 落整数寄存器 CG.TPOOL[d0]（不求 FSW/LW，结果本就是
+         * 整数）。映射注意：FEQ/FLT/FLE 都是「fs1 op fs2」——
+         *   < → FLT(a,b)；> → FLT(b,a) 交换；<= → FLE(a,b) 不交换；
+         *   >= → FLE(b,a) 交换；== → FEQ(a,b)；!= → FEQ(a,b)+SLTIU 取反。
+         * 前置方案 §2.1 曾把 <=/>= 的交换写反，此处以语义为准（锁用不对称值钉死）。
+         * 混合类型（一侧整数）先把整数侧 FCVT.F 成 raw，与 U3 算术同构。 */
+        if(is_float_cmp_op(op) && !expr_has_cx_part(n)
+           && (type_is_float_t(lt)||type_is_float_t(rt))){
+            if(CG.FSPILL_OFF<0){ fprintf(stderr,"internal: F comparison without raw-move slot\n"); exit(2); }
+            int ra=a, rb=b;
+            if(!type_is_float_t(lt)&&type_is_float_t(rt)) ra=emit_fcvt_raw(a,1,d0+2);
+            else if(type_is_float_t(lt)&&!type_is_float_t(rt)) rb=emit_fcvt_raw(b,1,d0+2);
+            int fa=facq(), fb=facq();
+            if(fa<0||fb<0){
+                fprintf(stderr,"UNSUPPORTED: freg pool exhausted (nested F comparison > %d)\n",TRV_FVAL_CAP);
+                exit(2);
+            }
+            int so=CG.FSPILL_OFF + (fa-TRV_FVAL_BASE)*9;
+            store_off(ra, 8, so, slot_int_t());
+            if(emit_flw_v("FLW", fa, 8, so)!=0){ fprintf(stderr,"internal: FLW cmp lhs failed\n"); exit(2); }
+            store_off(rb, 8, so, slot_int_t());
+            if(emit_flw_v("FLW", fb, 8, so)!=0){ fprintf(stderr,"internal: FLW cmp rhs failed\n"); exit(2); }
+            const char*fop; int swap=0, negate=0;
+            if(!strcmp(op,"<"))       { fop="FLT"; }
+            else if(!strcmp(op,">"))  { fop="FLT"; swap=1; }
+            else if(!strcmp(op,"<=")) { fop="FLE"; }
+            else if(!strcmp(op,">=")) { fop="FLE"; swap=1; }
+            else if(!strcmp(op,"==")) { fop="FEQ"; }
+            else                      { fop="FEQ"; negate=1; }   /* != */
+            int d=CG.TPOOL[d0];
+            if(emit_fcmp_v(fop, d, swap?fb:fa, swap?fa:fb)!=0){ fprintf(stderr,"internal: F compare emit failed\n"); exit(2); }
+            if(negate) emit_ri("SLTIU", d, d, 1);
+            frel(); frel();
+            CG.TDN=d0+1;
+            return d;
         }
         /* 目标寄存器优先复用本次表达式的私有临时；两侧都是常驻寄存器
            （`a * b` 这种纯变量运算）时才新取一个。 */
@@ -14329,6 +14390,23 @@ static int emit_fsw_v(const char*op,int fs,int base,int imm){
     if(s<0||base<0||base>31) return -1;
     return emit_fsw(op,s,base,imm);
 }
+/* B4-a：F 比较专用值域包装。与 emit_farith_v 的关键差异（B3-3b「格式相同≠字段
+ * 语义相同」同型陷阱）：算术 fd/fs1/fs2 全是 freg；比较的 **rd 是整数寄存器**
+ * （结果 0/1 落整数域），fs1/fs2 才是 freg。emit_frr 硬编码 op==19 不能复用，
+ * 此处按 ITAB 条目直接 rec_pack（与 emit_fcvt_v 同构）。op 白名单 FEQ/FLT/FLE
+ * （op=21 且 f2=1 的 TF45 档，排除 .S 档 f2=0）；rd 整数 0..31、fs 必须 fval
+ * 虚拟号（trv_fidx 换算），混入整数号一律 return -1 且不产记录。 */
+static int emit_fcmp_v(const char*op,int rd,int fs1,int fs2){
+    const InstDef*d=find_inst(op);
+    if(!d||d->fmt!=0||d->op!=21||d->f2!=1) return -1;
+    if(strcmp(op,"FEQ")&&strcmp(op,"FLT")&&strcmp(op,"FLE")) return -1;
+    if(rd<0||rd>31) return -1;
+    int a=trv_fidx(fs1),b=trv_fidx(fs2);
+    if(a<0||b<0) return -1;
+    rec_push(rec_pack_ts((int)(d-ITAB)+REC_KIND_INS,0,
+                         rec_bpack(rd,a),rec_cpack(b,0,0),TY_SRC_NA));
+    return 0;
+}
 static int emit_fcvt_v(const char*op,int rd,int rs1){
     const InstDef*d=find_inst(op);
     if(!d||d->fmt!=0||d->op!=20) return -1;
@@ -14387,6 +14465,11 @@ static int fval_selftest(void){
     static const struct { const char*op; int rd,rs1; uint32_t want; } V[]={
         {"FCVT.W",5,67,70139u},{"FCVT.W.T",10,84,411446u},{"FCVT.F",71,13,271397u}
     };
+    /* B4-a：F 比较固化组（edge 寄存器号：rd=0/5/31 整数，fs1/fs2=fval 64..95）。
+     * want 与 isa.encode(FEQ/FLT/FLE, rd, 物理freg, 物理freg) 逐位对拍。 */
+    static const struct { const char*op; int rd,fs1,fs2; uint32_t want; } C[]={
+        {"FEQ",0,64,65,130734507u},{"FLT",5,95,64,129752679u},{"FLE",31,72,88,167566611u}
+    };
     int n=0,bad=0;
     { /* 编号判定边界 */
         struct { int v,w; } B[]={{63,-1},{64,0},{95,31},{96,-1},{-1,-1}};
@@ -14422,6 +14505,14 @@ static int fval_selftest(void){
         uint32_t w=rec_encode(rec_getv(before),before); n++;
         if(w!=V[k].want){ bad++; fprintf(stderr,"FVAL_SELFTEST %s 编码 %u want %u\n",V[k].op,w,V[k].want); }
     }
+    for(unsigned k=0;k<sizeof(C)/sizeof(C[0]);k++){
+        int before=CG.NREC;
+        int rc=emit_fcmp_v(C[k].op,C[k].rd,C[k].fs1,C[k].fs2);
+        n++; if(rc!=0||CG.NREC!=before+1){ bad++;
+            fprintf(stderr,"FVAL_SELFTEST %s 发射失败(rc=%d,nrec+%d)\n",C[k].op,rc,CG.NREC-before); continue; }
+        uint32_t w=rec_encode(rec_getv(before),before); n++;
+        if(w!=C[k].want){ bad++; fprintf(stderr,"FVAL_SELFTEST %s 编码 %u want %u\n",C[k].op,w,C[k].want); }
+    }
     { /* 整数号混入 freg 槽、fval 混入整数槽、越界、非 F opcode：全拒且不产记录 */
         struct { const char*op; int a,b,c; } X[]={
             {"FADD",5,65,66},{"FADD",64,5,66},{"FADD",64,65,5},
@@ -14437,6 +14528,18 @@ static int fval_selftest(void){
             else rc=emit_fcvt_v(X[k].op,X[k].a,X[k].b);
             n++; if(rc!=-1||CG.NREC!=before){ bad++;
                 fprintf(stderr,"FVAL_SELFTEST %s 混用未被拒(rc=%d,nrec+%d)\n",X[k].op,rc,CG.NREC-before); }
+        }
+        /* B4-a：F 比较逆例——rd 混入 fval、fs 混入整数、越界、.S 档、非比较 opcode */
+        { struct { const char*op; int rd,fs1,fs2; } Y[]={
+            {"FEQ",64,65,66},{"FEQ",5,5,66},{"FLT",5,65,5},
+            {"FLE",32,64,65},{"FEQ.S",5,64,65},{"FADD",5,64,65}
+          };
+          for(unsigned k=0;k<sizeof(Y)/sizeof(Y[0]);k++){
+            int before=CG.NREC;
+            int rc=emit_fcmp_v(Y[k].op,Y[k].rd,Y[k].fs1,Y[k].fs2);
+            n++; if(rc!=-1||CG.NREC!=before){ bad++;
+                fprintf(stderr,"FVAL_SELFTEST FCMP %s 混用未被拒(rc=%d,nrec+%d)\n",Y[k].op,rc,CG.NREC-before); }
+          }
         }
     }
     { /* 分配器：8 槽全满后第 9 次拒；释放后复用；fin_fp 只看已分配槽 */

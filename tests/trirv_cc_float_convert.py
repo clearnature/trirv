@@ -224,9 +224,11 @@ U4A_CASES = [
     ("u4a nest (char)(int)", "int main(void){ double a=7.9; return (char)(int)a; }", 7),
 ]
 
-# 仍须拒绝的场景（U4-b/c 范围）：比较与真值、指针↔浮点、复数分量
+# 仍须拒绝的场景：真值（B4-b）、一元负（B4-c）等。
+# B4-a 契约演进：比较形态 `< > <= >= == !=` 已由 emit_fcmp_v 真实发射，
+# 端到端逐值对拍（负值/异指数/不对称方向/mixed 共 26 例）移交给
+# tests/trirv_cc_fcmp_emit.py，本锁不再要求其被拒（非改数字过锁）。
 REJECT = [
-    ("cmp: 1.0 < 2.0", "int main(void){ return 1.0 < 2.0; }", "comparison"),
     ("truth: 1.0 && 2.0", "int main(void){ return 1.0 && 2.0; }", "truth"),
 ]
 

@@ -65,6 +65,7 @@
 | I-21 | 窄化整浮转换先 f2i 向零截断再按目标窄化（char/tbool mod 243、bool 归一、bitint 位宽符号还原、tint2 mod 3^20+sx20），复数整数载荷分量排除 | `tests/trirv_cc_float_narrow_threeway.py` 23（`--red` 2）：trirv_cc/tri-tcc/VM 三列 20 例退出码逐值一致、_BitInt 两条按 ADR-17 登记 tcc __bin_from_native 缺失豁免不藏 XFAIL、结构判据 eval_narrow_src 接 f2i；`trirv_cc_float_convert.py` U4A 组 18 例 | **已落地（B3-4/U4-a，2026-12-12）**：eval_cast 五支经 eval_narrow_src 插 f2i、float_conv_ok 删窄化无条件拒、farith_slot_walk 补 N_DECL 初值差异判据；float_guard `(char)a`/`(_Bool)a` XPASS 转 PASS；开工前置 `docs/U4-PREFLIGHT.md` §1 |
 | I-22 | 嵌套 struct / 匿名 struct 内复数载体经 type_has_complex 递归识别（visited 指针集判环 + depth=16 实证兜底 + 栈上 seen[32]），整体跳过 FCVT 回退 U2 整数载荷；mx455（40 层匿名 struct）编译 < 5s 真计时 | `tests/trirv_cc_complex_nested.py` 31（`--red` 4）：21 形态 trirv_cc+VM 两列对拍、tri-tcc `_Complex is not yet supported` 按 ADR-17 豁免不藏 XFAIL、7 结构判据、mx455 真计时锁（非只看 returncode）；删 depth → TIMEOUT 真红 | **已落地（B3-4/U4-b，2026-12-12）**：一层查漏报嵌套复数 rc=2 → 递归闭合；depth 原拟 32 实测 167s 指数爆炸、订正 16（0.5s）；M4-pending DEEP-CX-ABI 销项；开工前置 `docs/U4-PREFLIGHT.md` §2+§2.5 |
 | I-23 | 赋值语句整浮转换经 eval_store 接 emit_fcvt_raw（i=a f2i / a=i / a='c' i2f），fsem N_ASSIGN 判据目标节点按 g 反选（f?n->r:n->l）；只处理右值类型 adt 可靠的裸标量/算术形态，复数分量与三目/复合字面量各自语义闭环不误转；printf stdout 逐值对拍不用 return code | `tests/trirv_cc_f2i_contract.py` 16（`--red` 3）：6 结构判据（判据/三处发射/a='c'/FCVT.W.T/walker 槽）+ 10 端到端 printf 对拍（减法负值 -3/-2/0、i2f a=i/a='c'/a=65）；float_guard 9 条隐式赋值负例据实证转出 91/91 | **已落地（B4-0，2026-12-12）**：验真修正 f2i 本身正确（208 是一元负污染属 B4-c）；bug A 判据反转误报 double->double + bug B eval_store 无发射静默存 raw（vm=65/95）同笔修，缺一即拒绝或 XPASS；adt 不可靠节点（三目/复合字面量）误转回归已对比 HEAD 基线修复；账本 109、堆 41.4% |
+| I-24 | 浮点关系比较（`< > <= >= == !=`）由 emit_fcmp_v 发 FEQ/FLT/FLE 到 VM tf_cmp 真语义，rd 整数 0..31 / fs fval 64..95 值域严格，`<=`→FLE(a,b) 不交换、`>=`→FLE(b,a) 交换（订正前置方案写反的方向）；比较结果落整数 return 0、walker 预留搬运槽 | `tests/trirv_cc_fcmp_emit.py` 39（`--red` 6）：13 结构判据 + 26 对抗值 printf 逐位对拍（负负序/异指数/a-b 不对称/mixed，oracle=trirv_float.f_cmp 非 double）；float_convert/float_guard 比较负例据实证转出、fval_domain 固化表 11→14 selftest 43→55 | **已落地（B4-a，2026-12-12）**：VM tf_cmp 本就正确纯发射缺口；emit_frr 硬编码 op19 不可复用；防御性判据靠 selftest 逆例转红非端到端；账本 110、堆 41.7% |
 | H-1 | typed 记录字段自洽 | —— | **已落地（A12 层 1）**：`TRV_HIR_SELFTEST=1` 9 项样本 + 实编译零误报 |
 | H-2 | 定长表引用 ≤ 容量 | 同 G-1 | 部分 |
 | H-3 | 标签：定义在引用前，或前向引用有显式占位 | `trirv_cc_trvo_link.py` I 组（间接） | **已落地（A13 层 2）**：标签定义唯一 + 本地 `_L` 标签引用必须已定义（外部符号跳过） |
@@ -328,6 +329,15 @@ M4-pending DEEP-CX-ABI 销项；复数 10/0、type_matrix 57/0 不回归。
 右值 adt 不可靠形态（三目 `cond?a:b`、复合字面量 `(double){a}`、`__real__ z` 复数分量）经
 rsafe 白名单排除——曾误转回归 va_arg/compound/cx_writeback 三正例，已对比 HEAD 基线修复。
 float_guard 9 条隐式赋值负例据实证转出（91/91），端到端对拍由本锁承担。账本 109、堆 41.4%。
+
+### I-24 浮点关系比较发射：值域严格 + 方向订正（B4-a；2026-12-12）
+
+**陈述**：浮点关系比较 `< > <= >= == !=` 必须由 `emit_fcmp_v` 发射 FEQ/FLT/FLE 到 VM `tf_cmp` 真语义比较，不得对 TF45 raw 做整数 `SLT/SUB`——后者在负值/跨指数下序颠倒，小正数「通过」是假绿。比较结果 0/1 落整数寄存器（`fsem` 返回 0 而非 1），`<=`/`>=` 方向以 VM「第一操作数 op 第二操作数」为准。
+
+**验真订正**（`docs/B4-FCMP-PREFLIGHT.md` §2.1）：前置方案原稿把 `<=` 写成「FLE 交换」、`>=` 写成「FLE 不交换」，方向反了；不对称值 `-3<=-2`（真）/`-2<=-3`（假）可证伪。正确映射：`<`→FLT(a,b)、`>`→FLT(b,a) 交换、`<=`→FLE(a,b) 不交换、`>=`→FLE(b,a) 交换、`==`→FEQ、`!=`→FEQ+SLTIU 取反。另验真 `emit_frr` 硬编码 `d->op==19` 不可复用，新包装器按 ITAB 直接 `rec_pack`（与 `emit_fcvt_v` 同构）。
+
+**机检**：`tests/trirv_cc_fcmp_emit.py` 39/0（`--red` 6/6）：13 结构判据（op 白名单 FEQ/FLT/FLE 且 op=21 f2=1 排 `.S` 档、rd 整数/fs fval 值域、isa 固化 3 例、生产面封闭）+ 26 对抗值 **printf stdout 逐位对拍**（负负序、异指数 1e-10 双向、a/b 不对称钉死交换方向、mixed int<float；oracle 用 `trirv_float.f_cmp` 非 double；负字面量属 B4-c 故用减法构造）。变异自证中防御性判据（rd 域、op 白名单、固化值）靠 selftest 逆例转红而非端到端——生产面传入的 rd/fs 本就合法，端到端不会红，这是正确的判据口径。
+契约演进有实证：`float_convert` 比较负例 1 条、`float_guard` 比较负例 7 条据实测转出；`fval_domain` 固化表 11→14 条（加 C 组独立 `isa.encode` 复算）、selftest 43→55（+12 = C 组 3×2 + 逆例 6）。账本 110、堆 41.7%。
 
 ## 二、初始化落位引擎（ADR-52；六项缺陷批 1 `ac935f5d8b0c44bd`、批 2 `be0865d0c672bc02` 已落地）
 

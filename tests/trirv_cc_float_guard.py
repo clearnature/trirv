@@ -334,8 +334,10 @@ NEG_SEM = [
     ("一元负号", pre("-a;"), "floating-point negation"),
     ("一元负号赋给 int", pre("i = -a;"), "floating-point negation"),
     ("一元 ~", pre("~a;"), "floating-point operation"),
-] + _neg_cmp() + [
-    ("比较：与 int（浮点在右）", pre("i = (0 == a);"), CMP + " '=='"),
+# B4-a 契约演进：比较形态 `< > <= >= == !=`（含与 int 混合）已由 emit_fcmp_v
+# 真实发射，负例转出；端到端逐值对拍（负值/异指数/不对称/mixed 26 例）由
+# tests/trirv_cc_fcmp_emit.py 承担，非改数字过锁。真值/一元负仍属 B4-b/c。
+] + [
     ("真值：if", pre("if (a) i = 2;"), TRUTH),
     ("真值：while", pre("while (a) break;"), TRUTH),
     ("真值：for", pre("for (; a; ) break;"), TRUTH),

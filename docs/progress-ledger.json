@@ -2577,6 +2577,30 @@
     "docs"
    ],
    "next": "B4-0 完成（两个真 bug：判据反转 + eval_store 发射缺失，含 a='c' 静默错编修复与 walker 槽判据）。按用户裁决 B4 升格独立批次优先于 U4-a' 窄化，串行链 B4-0→B4-a（F 比较发射 eval_bin FEQ/FLT/FLE 接生产，地基锁 emit_fcmp_v 值域/isa oracle/selftest/调用面封闭，对抗值 -3<-2 等 printf 对拍）→B4-b（真值上下文 if/while/!/&&/||/?:/条件）→B4-c（一元负含 -0.0 符号）→B4-d（复合赋值与 ++/--）→B4-e（float_guard 契约清零、保留永久豁免 TRVO边界/%/~/浮点↔指针/hex/函数指针、冷缓存全量、推 13-14 笔）。XPASS 死罪：每笔 RED 先红、变异真生效、对拍必含负值/异指数/-0.0，禁小正数假绿。B4 全完成前不推远端。U4-a' 窄化推迟到 B4 之后独立批。"
+  },
+  {
+   "batch": "解封批次4-B4 子笔 B4-a（2026-12-12）：F 比较发射地基 + eval_bin 值上下文浮点比较接生产",
+   "commit": "本笔",
+   "src_sha256_16": "fd19f07722550df9",
+   "lines": 15571,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20941722,
+   "heap_note": "41.7%（fast 门禁自举实测 20941722 / 50266112 tryte；比 B4-0 的 20813553 +128169 = emit_fcmp_v 包装器 + eval_bin 比较发射块 + selftest C 组/逆例 + fsem/walker 判据的代码与调用帧；远低于 60% 红线）",
+   "decision": "开工验真订正（docs/B4-FCMP-PREFLIGHT.md §2.1）：前置方案原稿把 `<=` 写成「FLE 交换」、`>=` 写成「FLE 不交换」，方向反了——用不对称值 -3<=-2 / -2<=-3 即可证伪。以 VM tf_cmp(a,b,op) 的「第一操作数 op 第二操作数」为准：`<`→FLT(a,b)、`>`→FLT(b,a) 交换、`<=`→FLE(a,b) 不交换、`>=`→FLE(b,a) 交换、`==`→FEQ(a,b)、`!=`→FEQ+SLTIU 取反。另验真 emit_frr 硬编码 d->op==19，不能复用，emit_fcmp_v 按 ITAB 直接 rec_pack（与 emit_fcvt_v 同构）。VM tf_cmp 是真 TF45 语义比较（sign/exp/mantissa 全序），无需改 VM；B4 纯编译器发射面缺口。实现五处：① is_float_cmp_op helper（fsem 前向声明 + 定义）；② emit_fcmp_v 值域包装（op 白名单 FEQ/FLT/FLE 且 op=21 f2=1 排 .S 档、rd 整数 0..31 不 trv_fidx、fs1/fs2 经 trv_fidx，混号 return -1 不产记录）；③ fval_selftest 加 C 组 3 例（edge 寄存器机器码 130734507/129752679/167566611，isa.encode 独立复算一致）+ 6 逆例（rd 混 fval、fs 混整数、越界、.S 档、非比较）；④ eval_bin 比较块（FLW 借两个 freg、混合类型先 FCVT.F、emit_fcmp_v 落整数 TPOOL[d0]、!= 取反）；⑤ fsem 比较放行 return 0（结果整数）+ farith_slot_walk 预留搬运槽。",
+   "new_suite": "tests/trirv_cc_fcmp_emit.py：B4-a 契约笔——13 结构判据（S1-S5 包装器定义/op白名单/rd整数/fs fval/rec_pack；S6+S6.x selftest C 组 3 例 isa 逐位固化；S7 eval_bin 接生产；S8 fsem 放行；S9 walker 槽；S10 生产面封闭）+ 26 端到端 printf stdout 对抗值逐值对拍（负负序 -3<-2/-2<-3、正负序、异指数 1e-10 双向、对称/不对称 <=/>=、==/!=、mixed int<float，oracle 用 trirv_float.f_cmp 非 double、负字面量属 B4-c 故用减法构造）；--red 六变异（删 rd 域/删 fs fval/op 白名单放宽+档位/固化值改错/删 eval_bin 接入/删 fsem 放行）真生效，其中防御性判据靠 selftest 逆例转红而非端到端。绿 39/0、--red 6/6。注册 run_all_tests.py（SUITES 205）。",
+   "gate": "本笔改编译器源码+测试+文档：fcmp_emit 39/0 --red 6/6；契约演进三锁——float_convert 比较负例 1 条据实证转出 59/0、float_guard 比较负例 7 条（_neg_cmp 六算子+与int混合）据实证转出 84/84、fval_domain 固化表 11→14 条（加 C 组独立 isa 复算）selftest 43→55（+12 = C 组 3×2 + 逆例 6）52/0；f2i_contract 16/0、float_narrow_threeway 23/0、float_arith 13/0 不回归。TRV_FVAL_SELFTEST 55/55。堆峰值 41.7% < 60% 红线；fast 门禁 EXIT=0（352s，差分恒等 43/43、类型16/0/VMT 36/0、堆 41.7%）。三对应文档：ADR-56 B4-a 段、INVARIANTS I-24、B4-FCMP-PREFLIGHT §2.1 订正+§3 状态、本账本 110 条。仅本地提交不推远端（B4 全部子笔完成前不推）。",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "next": "B4-a 完成（F 比较地基 + eval_bin 值上下文比较接生产，订正 <=/>= 交换方向）。串行链下一笔 B4-b（真值上下文 if/while/!/&&/||/?:/条件 + gen_brfalse/gen_brtrue 条件比较 + 真值转换 !=0.0），依赖 B4-a；再做 B4-c（一元负含 -0.0 符号，字面量 -3.9 在此覆盖）、B4-d（复合赋值与 ++/--）、B4-e（float_guard 契约清零 + 永久豁免 TRVO边界/%/~/浮点↔指针/hex/函数指针 + 冷缓存全量 + 推）。XPASS 死罪：每笔 RED 先红、变异真生效、对拍必含负值/异指数/-0.0/不对称，禁小正数假绿；契约演进必须有实证非改数字过锁。B4 全完成前不推远端；U4-a' 窄化推迟到 B4 后独立批。"
   }
  ]
 }

@@ -150,7 +150,9 @@ def main():
     ccbin = build_host_cc()
     why = probe_int(ccbin)
     check("整数侧常量折叠行为不回归（3*7=21）", why is None, why or "")
-    probe(ccbin, "TRV_FVAL_SELFTEST", "FVAL_SELFTEST 43/43", "白盒 FVAL 43/43 不回归")
+    # B4-a 契约演进：fval_selftest 43→55（+12 = F 比较 C 组 3 例×2 断言 + 6 逆例），
+    # 固化值由 trirv_cc_fval_domain.py 的 C 组 isa.encode 独立复算，非改数字过锁。
+    probe(ccbin, "TRV_FVAL_SELFTEST", "FVAL_SELFTEST 55/55", "白盒 FVAL 55/55 不回归")
     probe(ccbin, "TRV_TF45ENC_SELFTEST", "TF45ENC_SELFTEST 22/22", "白盒 TF45 22/22 不回归")
     probe(ccbin, "TRV_FMEM_SELFTEST", "FMEM_SELFTEST 26/26", "白盒 FMEM 26/26 不回归")
     probe(ccbin, "TRV_FCODE_SELFTEST", "FCODE_SELFTEST 18/18", "白盒 FCODE 18/18 不回归")

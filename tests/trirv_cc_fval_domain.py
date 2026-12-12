@@ -51,6 +51,8 @@ CASES = [
     ("FSW", 0, 10, 15, -40), ("FSW", 0, 31, 0, 0),
     ("FCVT.W", 5, 3, 0, 0), ("FCVT.W.T", 10, 20, 0, 0),
     ("FCVT.F", 7, 13, 0, 0),
+    # B4-a：F 比较固化组（rd 整数 / rs1,rs2 为物理 freg），与 C 侧 C[] 表对应
+    ("FEQ", 0, 0, 1, 0), ("FLT", 5, 31, 0, 0), ("FLE", 31, 8, 24, 0),
 ]
 
 BAD = 0
@@ -156,15 +158,18 @@ def audit(cc):
 
 def check_expected(sb):
     """把 C 固化期望值与 isa.encode 独立复算逐位对拍。"""
-    # 三类表：A {op,fd,fs1,fs2,want} / M {op,fd,base,imm,want} / V {op,rd,rs1,want}
+    # 四类表：A {op,fd,fs1,fs2,want} / M {op,fd,base,imm,want} /
+    #          V {op,rd,rs1,want} / C {op,rd,fs1,fs2,want}（B4-a 比较）
     a = re.findall(r'\{"(FADD|FSUB|FMUL|FDIV)",(-?\d+),(-?\d+),(-?\d+),(\d+)u\}', sb)
     m = re.findall(r'\{"(FLW|FSW)",(-?\d+),(-?\d+),(-?\d+),(\d+)u\}', sb)
     v = re.findall(r'\{"(FCVT\.[A-Z.]+)",(-?\d+),(-?\d+),(\d+)u\}', sb)
-    check("6 固化期望表恰好 11 条（算术4+搬运4+转换3）",
-          len(a) == 4 and len(m) == 4 and len(v) == 3,
-          "实测 %d/%d/%d" % (len(a), len(m), len(v)))
+    c = re.findall(r'\{"(FEQ|FLT|FLE)",(-?\d+),(-?\d+),(-?\d+),(\d+)u\}', sb)
+    check("6 固化期望表恰好 14 条（算术4+搬运4+转换3+比较3）",
+          len(a) == 4 and len(m) == 4 and len(v) == 3 and len(c) == 3,
+          "实测 %d/%d/%d/%d" % (len(a), len(m), len(v), len(c)))
     got = [(n, int(x), int(y), int(z), int(w)) for n, x, y, z, w in a + m]
-    got += [(n, int(x), int(y), 0, int(w)) for n, x, y, w in v]
+    got += [(n, int(x), int(y), 0, int(w)) for n, x, y, w in v]   # 转换在比较之前（CASES 顺序）
+    got += [(n, int(x), int(y), int(z), int(w)) for n, x, y, z, w in c]
     for k, (name, rd, rs1, rs2, imm) in enumerate(CASES):
         if name.startswith("FLW"):
             want = isa.encode(name, rd=rd, rs1=rs1, imm=imm)
@@ -172,6 +177,8 @@ def check_expected(sb):
             want = isa.encode(name, rs2=rs2, rs1=rs1, imm=imm)
         elif name.startswith("FCVT"):
             want = isa.encode(name, rd=rd, rs1=rs1)
+        elif name in ("FEQ", "FLT", "FLE"):
+            want = isa.encode(name, rd=rd, rs1=rs1, rs2=rs2)
         else:
             want = isa.encode(name, rd=rd, rs1=rs1, rs2=rs2)
         check("6 %s 与 isa.encode 逐位一致" % name,
@@ -235,7 +242,9 @@ def main():
     sb = audit(cc)
     check_expected(sb)
     ccbin = build_host_cc()
-    probe(ccbin, "TRV_FVAL_SELFTEST", "FVAL_SELFTEST 43/43", "5 白盒自检 43/43 rc=0")
+    # B4-a 契约演进：fval_selftest 43→55（+12 = C 组 3 例×2 断言发射/编码 + 6 逆例），
+    # 每例固化值由 check_expected 的 C 组独立 isa.encode 复算，非改数字过锁。
+    probe(ccbin, "TRV_FVAL_SELFTEST", "FVAL_SELFTEST 55/55", "5 白盒自检 55/55 rc=0")
     probe(ccbin, "TRV_TF45ENC_SELFTEST", "TF45ENC_SELFTEST 22/22",
           "5 B3-3a TF45 编码自检 22/22 不回归")
     probe(ccbin, "TRV_FMEM_SELFTEST", "FMEM_SELFTEST 26/26",
