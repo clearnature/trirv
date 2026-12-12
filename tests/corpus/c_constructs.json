@@ -124,7 +124,7 @@
   "cat": "策略",
   "code": "int main(void){ double d = 1.5; return (int)d; }",
   "cls": "by_design",
-  "cc": false,
+  "cc": true,
   "tcc": true
  },
  {
@@ -132,7 +132,7 @@
   "cat": "策略",
   "code": "static double passthrough(double v){ return v; } int main(void){ double v; *(long long *)&v = 0; return (int)passthrough(v); }",
   "cls": "by_design",
-  "cc": false,
+  "cc": true,
   "tcc": true
  },
  {

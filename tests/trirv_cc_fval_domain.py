@@ -124,15 +124,30 @@ def audit(cc):
     check("4 eval_bin 只接值域包装、裸 F 原语仍禁",
           all(k in eb for k in ("facq(", "emit_farith_v(", "emit_flw_v(", "emit_fsw_v("))
           and not any(k in eb for k in ("emit_frr(", "emit_flw(", "emit_fsw(")))
-    for fn, cap in (("fin_fp(", 5), ("emit_fcvt_v(", 3)):   # 仍属 U3，保持原封闭口径
-        n = cc.count(fn)
-        check("4 %s 调用面封闭（定义+自检）" % fn, n <= cap, "实测 %d" % n)
+    # U3 契约演进：FCVT 经 emit_fcvt_raw 包装层接进生产面（eval_cast/eval_bin/
+    # gen_init_at/初始化路径），包装内部才调裸原语 emit_fcvt_v。不是放宽计数，而是
+    # 升级为结构性判据：裸原语只许在 emit_fcvt_raw 包装体与 fval_selftest 自检体内，
+    # 全部生产面一律只接 emit_fcvt_raw、不得直接调裸 emit_fcvt_v（封闭链外扩一层，
+    # 与 U2 算术包装同一口径）。
+    raw_body = func_body(cc, "static int emit_fcvt_raw(")
+    slf_body = func_body(cc, "static int fval_selftest(void){")
+    nr, ns = raw_body.count("emit_fcvt_v("), slf_body.count("emit_fcvt_v(")
+    check("4 emit_fcvt_v 裸调用只在包装体+自检体", nr == 2 and ns == 2,
+          "raw=%d selftest=%d" % (nr, ns))
+    check("4 fin_fp 调用面封闭（定义+自检）", cc.count("fin_fp(") <= 5,
+          "实测 %d" % cc.count("fin_fp("))
     for fn in ("static int eval(", "static void lex(", "static int fsem(",
                "static void load_mem("):
         body = func_body(cc, fn)
         check("4 %s 未接值域包装" % fn,
               not any(k in body for k in ("facq(", "emit_farith_v(", "emit_fcvt_v(",
                                           "emit_flw_v(", "emit_fsw_v(")))
+    # U3 新接生产面只许经包装层 emit_fcvt_raw，不得直接调任何裸 F 原语。
+    for fn in ("static int eval_bin(", "static int eval_cast(",
+               "static void gen_init_at(", "static void gen_init_list_node("):
+        body = func_body(cc, fn)
+        check("4 %s 未接裸 F 原语" % fn,
+              not any(k in body for k in ("emit_fcvt_v(", "emit_frr(", "emit_flw(", "emit_fsw(")))
     check("5 TRV_FVAL_SELFTEST 入口在 main", "TRV_FVAL_SELFTEST" in cc)
     sb = func_body(cc, "static int fval_selftest(void){")
     check("5 自检存在", bool(sb))

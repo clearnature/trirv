@@ -274,11 +274,18 @@ LITS = ["1.5", ".5", "1e5", "1.0", "0x1p3", "1f", "1.5e-3L", "1.", "1.f", "2F", 
 # 的拦截点从「词法字面量拒绝」移到「语义整浮转换拒绝」（转换属 U3，本笔不解）——诊断文本改为
 # `floating-point conversion 'double -> int'`。hex 浮点（0x1p3）仍由词法拒绝，保留原 needle。
 # 位型逐位对拍由 trirv_cc_float_parse.py 的端到端 VM 探针覆盖，此处只钉死"仍被响亮拒绝"。
+# U3 契约演进：十进制浮点字面量已由 U1-1 解封、U3 补齐 f2i 发射（`int x=1.5` → 向零
+# 截断 1），不再是负例。逐项 VM 实测值见 POS_LIT_EXPECT（正例对拍在 C 段）。
+# 只有 hex 浮点 `0x1p3` 仍在词法层拒绝（float_guard 原样保留）。
+POS_LIT_EXPECT = {
+    "1.5": 1, ".5": 0, "1e5": 160, "1.0": 1, "1f": 1,
+    "1.5e-3L": 0, "1.": 1, "1.f": 1, "2F": 2, ".5e3": 244,
+}
 NEG_LIT = [
     ("字面量 %s" % l,
      "int main(void){ int x = %s; return x; }" % l,
-     ("0x1p3" if l == "0x1p3" else "floating-point conversion"))
-    for l in LITS
+     "0x1p3")
+    for l in LITS if l.startswith("0x")
 ]
 
 # 负例公共前缀：g 是已定义的 double 全局；a/b/arr 由 g 同类型初始化（合法），i 是 int。
@@ -310,17 +317,11 @@ def _neg_cmp():
 
 
 NEG_SEM = [
-    # ---- 用户点名的三例 ----
-    ("用户例：double a = 1, b = 2; a / b（初始化处先报整→浮隐式转换）",
-     "int main(void){ double a = 1, b = 2; a / b; return 0; }", CONV),
-    # U2 契约演进：`double a, b; a / b` 等同类型四则已由 F 后端真实发射，从负例转出；
-    # 对应端到端逐位对拍由 trirv_cc_float_arith.py 承担。这里只保留仍属 U3/U4 的用法。
-    ("用户例：(double)1 / 2（显式强转）", "int main(void){ return (int)((double)1 / 2 * 10); }", CONV),
-    ("(double)1 单独强转", "int main(void){ double a; a = (double)1; return 0; }", CONV),
-    ("(int)d 浮→整强转", "double g;\nint main(void){ return (int)g; }", CONV),
+    # U3 契约演进：用户例（double a=1,b=2; a/b、显式强转、(int)d）、混合 int 算术、
+    # 纯标量整浮强转/初始化/赋值/聚合初始化/复合字面量已由 FCVT 真实发射，从负例转出；
+    # 对应端到端逐位对拍由 trirv_cc_float_convert.py 承担。这里只保留仍属 U4 的用法
+    #（比较/真值/一元负/%/复合赋值/++/--/指针↔浮点/实参/返回/三目/函数指针实参）。
 ] + _neg_bin(ARITH, ["%"]) + [   # U2：+ - * / 同类型四则已解封，仅 % 仍拦
-    ("混合 int：a + i", pre("a + i;"), ARITH + " '+'"),
-    ("混合 int（浮点在右）：i * a", pre("i * a;"), ARITH + " '*'"),
     ("复合赋值 +=", pre("a += b;"), ARITH + " '+='"),
     ("复合赋值 -=", pre("a -= i;"), ARITH + " '-='"),
     ("复合赋值 *=", pre("a *= 2;"), ARITH + " '*='"),
@@ -345,21 +346,12 @@ NEG_SEM = [
     ("真值：||", pre("i = (i || a);"), TRUTH),
     ("真值：switch", pre("switch (a) { case 1: break; }"), TRUTH),
     ("真值：数组下标", pre("i = x[a];"), TRUTH),
-    # ---- 转换：显式 ----
-    ("强转 (double)i", pre("a = (double)i;"), CONV),
-    ("强转 (long)a", pre("i = (long)a;"), CONV),
-    ("强转 (char)a", pre("c = (char)a;"), CONV),
-    ("强转 (unsigned)a", pre("u = (unsigned)a;"), CONV),
-    ("强转 (_Bool)a", pre("bo = (_Bool)a;"), CONV),
-    ("强转 (float)i", pre("a = (float)i;"), CONV),
-    ("强转 (long double)i", pre("a = (long double)i;"), CONV),
+    # ---- 转换：显式（U3 放行全宽整数↔浮点；指针↔浮点、窄化整数目标仍拒，属 U4）----
+    ("强转 (char)a（窄化目标，转换+窄化组合留 U4）", pre("c = (char)a;"), CONV),
+    ("强转 (_Bool)a（窄化目标）", pre("bo = (_Bool)a;"), CONV),
     ("强转 浮点→指针", pre("i = (int)(void *)a;"), CONV),
     ("强转 指针→浮点", pre("a = (double)&g;"), CONV),
-    # ---- 转换：隐式（初始化 / 赋值 / 成员 / 聚合初始化 / 三目 / 复合字面量）----
-    ("隐式 double d = 1", pre("double d = 1;"), CONV),
-    ("隐式 double d = i", pre("double d = i;"), CONV),
-    ("隐式 float f = 1", pre("float f = 1;"), CONV),
-    ("隐式 long double ld = i", pre("long double ld = i;"), CONV),
+    # ---- 转换：隐式（U3 放行标量初始化/聚合初始化/复合字面量；赋值/成员/三目仍拒属 U4）----
     ("隐式 i = a", pre("i = a;"), CONV),
     ("隐式 char = a", pre("c = a;"), CONV),
     ("隐式 unsigned = a", pre("u = a;"), CONV),
@@ -369,11 +361,6 @@ NEG_SEM = [
     ("隐式 数组元素 x[0] = a", pre("x[0] = a;"), CONV),
     ("隐式 成员 s.v = 1", pre("s.v = 1;"), CONV),
     ("隐式 成员 s.t = a", pre("s.t = a;"), CONV),
-    ("隐式 结构体初始化 {1, 2}（double 成员收 int）",
-     "struct S { double v; int t; };\nint main(void){ struct S s = {1, 2}; return s.t; }", CONV),
-    ("隐式 数组初始化 {1, 2}", "int main(void){ double a[2] = {1, 2}; return 0; }", CONV),
-    ("隐式 复合字面量 (double){i}", pre("a = (double){i};"), CONV),
-    ("隐式 复合字面量 (double){1}", pre("a = (double){1};"), CONV),
     ("隐式 三目两臂不合 a : 1", pre("a = i ? a : 1;"), CONV),
     ("隐式 三目两臂不合 1 : a", pre("a = i ? 1 : a;"), CONV),
     # ---- 转换：调用实参与返回 ----
@@ -538,14 +525,14 @@ def main():
         for j, (tag, src, wvm) in enumerate([
                 ("double a = 1, b = 2; a / b",
                  "int main(void){ double a = 1, b = 2; a / b; return 0; }", 0),
-                ("(double)1 / 2 * 10",
-                 "int main(void){ return (int)((double)1 / 2 * 10); }", 0),
+                ("余数 a % 3（U4 仍拦；关掉后静默算成整数 0）",
+                 "int main(void){ double a = 5; return (int)(a % 3); }", 0),
                 ("比较 a < b（U4 仍拦）",
                  "double g;\nint main(void){ double a = g, b = g; if (a < b) return 1; return 0; }", 0)]):
             rc, _, prod, trv = compile_c(m1, d, "fg_m1_user%d" % j, src)
             v = run_vm(trv) if prod else None
             check("D1 能红：关掉后 `%s` 重新编得过，VM exit %d%s" % (tag, wvm,
-                  "（静默算错，宿主 5）" if j < 2 else "（比较退化为整数语义）"),
+                  "（静默算错，与宿主答案不符）" if j < 2 else "（比较退化为整数语义）"),
                   rc == 0 and v == wvm, "rc=%r vm=%r" % (rc, v))
         # 关掉后载体正例仍通过（语义检查不是载体搬运的必要条件）
         okc = sum(1 for i, (tag, src, want) in enumerate(POS_CARRIER)

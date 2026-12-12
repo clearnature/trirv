@@ -2481,6 +2481,30 @@
     "docs"
    ],
    "next": "U2 完成（#54 ✓，同类型浮点四则 + F 后端生产面闭环 + 复数 ABI 真回归修复 + 裁判纠错 + ADR-57 安全门禁）。下一步 U3（#55）：混合类型与 FCVT 转换，int a=1.0、float b=a+0.5，按 ITAB funct(5/8=f2i,7=i2f) 严格判向；整浮转换/比较/真值放行须逐笔建红锁，XPASS 当场转 PASS。"
+  },
+  {
+   "batch": "解封批次4-B3-4/U3 第五原子笔（2026-12-12）：混合类型算术与 FCVT 整浮转换（f2i=FCVT.W.T funct8 向零截断、i2f=FCVT.F funct7、混合一侧 i2f 后 FADD 闭环）+ 战术收缩令（拒窄化/复数延后/补 i2f/暂停改 guard）",
+   "commit": "本笔",
+   "src_sha256_16": "a82ad6785dd78a97",
+   "lines": 15392,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20748654,
+   "heap_note": "41.3%（自举实测 20748654 / 50266112 tryte；比上笔 +115731 = U3 FCVT 转换路径多占的 raw↔freg 搬运帧 + 发射记录；终稿把复数判据从递归改一层后堆布局不变，沿用实测峰值）",
+   "decision": "U3 放行面：eval_cast 与三条初始化路径（N_INITLIST/N_NUM/通用）经 emit_fcvt_raw 包装层接 FCVT，按 ITAB funct 严格判向（5/8=f2i、7=i2f，逆方向即拒）；eval_bin 混合类型一侧经 i2f 进 freg、浮点侧 FLW，FADD 后 FSW/LW 回 TPOOL；farith_slot_walk 加 float_conv_slot_seen 专判据覆盖仅转换型函数。fsem 经 float_conv_ok 只放行全宽整数↔浮点标量：f2i 用 truncating FCVT.W.T（C cast 向零截断），f2i 不是 funct5 llround。战术收缩令（用户裁决，先验真再收敛）：①窄化整数目标（char/_Bool/__tbool/__tint2/_BitInt）在 is_narrow_int_type 明确排除——eval_cast 窄化分支先 mod 取模再 return、无法承载 FCVT，属转换+窄化组合留 U4；②复数场景强制延后——double _Complex z={2,3} 与 struct S{double _Complex z;} 的 {4,5} 载荷在展开入口经 type_has_complex() 一次性识别，整体跳过 U3 i2f/f2i 回退 U2 整数载荷 ABI，不在叶子按 st.adt 逐个判（展开后叶子已是标量 double，旧补丁 type_is_complex_t(st.adt) 恒 false 致 internal F conversion without raw-move slot）；复数载体内存 ABI 对齐留后续独立笔；③i2f 两条漏网快路径（double d=1 / double d=i）已补齐经 FCVT.F；④暂停大规模挪 float_guard 负例，只删确实算对了的。契约演进（有实证非过锁改数字）：fval_domain 的 emit_fcvt_v 计数锁升级为结构判据（裸原语只在 emit_fcvt_raw 包装体+自检体各 2 处，生产面 eval/lex/fsem/load_mem 未接任何包装、eval_bin/eval_cast/gen_init_at 只接包装不接裸原语）；c_constructs 的 float_literal/double_carrier_only 经 --update 转正 cc=true（缺口只降不升）。 【性能回归修复（全套件门禁抓出）】初版 type_has_complex 递归遍历 struct 成员，匿名 struct 40 层嵌套的 anon_adt 形成类型环→无限递归→init_matrix mx455 编译卡死 300s+（基线 bff3a6c9 同用例 0.47s）；改为只查目标本身+直接成员一层（深层复数载体留后续笔），mx455 恢复 0.47s、member_complex exit=15、type_matrix 57/0。这是诚实回归修复非过锁。",
+   "new_suite": "tests/trirv_cc_float_convert.py：U3 混合类型与 FCVT 转换锁（fsem 转换/混合放行但比较/真值仍拒、eval_cast+三条初始化路径接包装层、funct 方向硬校验、帧槽专判据 float_conv_slot_seen、freg 隔离、34 组端到端 VM 对拍复用 U2 TF45 raw helper、--red 四变异全命中）。绿 34/0、--red 4/4。注册进 run_all_tests.py。",
+   "gate": "本笔改编译器源码+测试+文档：U3 锁 34/0、--red 4/4；type_matrix 57/0（member_complex 正例经展开入口复数判据保住）；float_guard 102/102（暂停改动）；fval_domain 49/0（结构判据升级）、--red 59/0；c_constructs 3 PASS/0 FAIL（缺口 0/12）；复数 complex 10/0、U2 13/0 不回归；堆峰值 41.3% < 60% 红线；std_lock 204/1→本条补齐后 205/0；fast 全量随提交前跑。push 前全量门禁随提交 pre-push 跑。三对应文档：ADR-56 U3 段订正、INVARIANTS I-20、账本 106 条。",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "next": "U3 战术收缩令完成（#55 ✓：纯标量全宽转换 + 拒窄化 + 复数延后 + i2f 三路径闭合）。下一轮独立笔处理复数载体内存 ABI 对齐（double _Complex re/im 载荷的 FCVT 组合）；U4 处理窄化组合（char/_Bool 转换+窄化）与比较/真值/一元负/实参/返回放行。本笔仅本地提交，不推远端。"
   }
  ]
 }

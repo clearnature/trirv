@@ -153,6 +153,7 @@ SUITES = [
     ("trirv_cc_float_arith.py", "B3-4/U2 同类型浮点算术发射笔（eval_bin按expr_type分派FADD/FSUB/FMUL/FDIV、facq取freg虚拟号64..95、FSW/FLW搬运raw↔freg、freg号>=64不进整数TPOOL、比较/真值/整浮转换仍拒属U3/U4、TF45精确raw逐位对拍；--red 变异真生效）", False, None),
     ("trirv_safety_rails.py", "ADR-57 防御性编码物理约束门禁（把MISRA C:2025/CERT C/NASA JPL规则焊成机检：R-1禁setjmp/longjmp零容忍、R-2 goto目标标签棘轮≤5、R-3 CERT MEM01-C free后同一语句不得再用指针零容忍、R-4构建告警棘轮≤2；R-6/R-7因纯文本正则假红列为待工具标定不造假门禁；--red 变异真生效）", False, None),
     ("trirv_gate_impact.py", "ADR-58 门禁改动面精准映射判据（只认『变更=tests/下单个非共享脚本』→--only 单套件；源码/trirv_type.c 因 unity 单 TU 一律回退不细分、共享 _*.py/run_all_tests.py/多脚本/子目录均回退；--red 变异真生效）", False, None),
+    ("trirv_cc_float_convert.py", "B3-4/U3 混合类型与 FCVT 转换笔（f2i走FCVT.W.T funct8向零截断、i2f走FCVT.F funct7整数位精确、混合 a+0.5 整数侧FCVT.F后FADD、fsem放行转换但比较/真值仍拦属U4、帧槽walker专判据float_conv_slot_seen、freg不进TPOOL；Fraction TF45精确oracle；--red 变异真生效）", False, None),
     ("trirv_float_vm_cvt.py",     "VM 浮点转换/加法/比较回归 3 项",  False, None),
     ("trirv_host_tf45_exact.py",  "host binary64→TF45 精确编码 40 例", False, None),
     ("trirv_algebraic_anchors.py", "代数边界 anchors 9+3 项", False, None),

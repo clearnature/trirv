@@ -218,6 +218,14 @@ B3-4 按「从死到活」拆六笔串行（U1-0 → U1-1 → U1-2 → U2 → U3
 - **契约演进（非过锁改数字）**：F 地基四锁「调用面封闭」升为「只解封到值域包装、裸原语仍禁」；`float_guard` 同类型四则负例转出、D1 载体换为仍拦的比较式；`fval_domain.func_body` 跳过前向声明（同 `fn_block` 坑）。
 - **锁**：`tests/trirv_cc_float_arith.py` 绿 13/0、`--red` 13/0。另 `docs/ADR-57-DEFENSIVE-CODING-RAILS.md` + `tests/trirv_safety_rails.py`（MISRA/CERT/JPL 规则物理化）绿 4/0、`--red` 7/0。
 
+### B3-4 / D4-U3：混合类型与 FCVT 整浮转换（2026-12-12，账本 106）
+
+- **权威口径**：整浮转换经 `emit_fcvt_raw` 包装层按 ITAB funct 严格判向——f2i = `FCVT.W.T`（funct 8，向零截断 = C cast，**不是** funct 5 `llround`），i2f = `FCVT.F`（funct 7，整数位精确）；结果落整数寄存器（浮点值 = TF45 raw），维持 TPOOL 不变量。放行面：`N_CAST` 全宽整数↔浮点强转、标量初始化、聚合/数组初始化、复合字面量、一侧 float 一侧 int 的四则混合。窄化整数目标（char/_Bool/__tbool/__tint2/_BitInt）、指针↔浮点、比较、真值、一元负、复合赋值、实参、返回、函数指针实参仍拒属 U4。
+- **三条初始化路径**：声明初始化走 N_INITLIST/N_NUM/通用三条快路径，逐一接入 FCVT 才闭合——只改一条会让 `int a=1.0`（N_NUM，VM exit 119）或 `double d=i`（通用，exit 0）静默错编。
+- **真回归修复（收缩令终稿）**：`__real__ z` 分量经 `is_cx_member_node` 纯结构判据排除；复数载体（`double _Complex z={2,3}`、`struct S{double _Complex z;}` 的 `{4,5}` 载荷）在展开入口经 `type_has_complex()` 一次性识别，整体跳过 U3 的 i2f/f2i、回退到 U2 的整数载荷搬运——不在叶子上按 `st.adt` 逐个判（展开后叶子已是标量 double、看不到复数来源）。判据只查目标本身+直接成员一层，不递归嵌套：匿名 struct 40 层嵌套的 `anon_adt` 形成类型环，递归版曾让 init_matrix mx455 编译卡死（基线 0.47s → 递归版 300s+），一层版恢复 0.47s；深层复数载体留后续笔。复数 10/0、type_matrix 57/0 不回归。
+- **契约演进（非过锁改数字）**：`float_guard` 十进制字面量 + 纯转换/混合负例转 PASS（102/102），十进制字面量正例 VM 实测值（1.5→1、.5→0、1e5→160…）入 U3 锁；D1 失效载体 `(double)1/2*10`（U3 后变异体也算对）换成仍静默错编的 `a % 3`。
+- **锁**：`tests/trirv_cc_float_convert.py` 绿 34/0、`--red` 4/0；复用 U2 的 TF45 raw helper（D3 精确有理数口径）。
+
 ## 后果与验收
 
 - 本 ADR 为 F1–F7 的**权威逐项口径**，覆盖 ROADMAP 的笼统提法与 cpp/README 的七 bug 说法；历史文本不改写，以本 ADR 的指针为准。
