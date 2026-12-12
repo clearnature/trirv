@@ -2496,7 +2496,7 @@
    },
    "heap_peak_tryte": 20748654,
    "heap_note": "41.3%（自举实测 20748654 / 50266112 tryte；比上笔 +115731 = U3 FCVT 转换路径多占的 raw↔freg 搬运帧 + 发射记录；终稿把复数判据从递归改一层后堆布局不变，沿用实测峰值）",
-   "decision": "U3 放行面：eval_cast 与三条初始化路径（N_INITLIST/N_NUM/通用）经 emit_fcvt_raw 包装层接 FCVT，按 ITAB funct 严格判向（5/8=f2i、7=i2f，逆方向即拒）；eval_bin 混合类型一侧经 i2f 进 freg、浮点侧 FLW，FADD 后 FSW/LW 回 TPOOL；farith_slot_walk 加 float_conv_slot_seen 专判据覆盖仅转换型函数。fsem 经 float_conv_ok 只放行全宽整数↔浮点标量：f2i 用 truncating FCVT.W.T（C cast 向零截断），f2i 不是 funct5 llround。战术收缩令（用户裁决，先验真再收敛）：①窄化整数目标（char/_Bool/__tbool/__tint2/_BitInt）在 is_narrow_int_type 明确排除——eval_cast 窄化分支先 mod 取模再 return、无法承载 FCVT，属转换+窄化组合留 U4；②复数场景强制延后——double _Complex z={2,3} 与 struct S{double _Complex z;} 的 {4,5} 载荷在展开入口经 type_has_complex() 一次性识别，整体跳过 U3 i2f/f2i 回退 U2 整数载荷 ABI，不在叶子按 st.adt 逐个判（展开后叶子已是标量 double，旧补丁 type_is_complex_t(st.adt) 恒 false 致 internal F conversion without raw-move slot）；复数载体内存 ABI 对齐留后续独立笔；③i2f 两条漏网快路径（double d=1 / double d=i）已补齐经 FCVT.F；④暂停大规模挪 float_guard 负例，只删确实算对了的。契约演进（有实证非过锁改数字）：fval_domain 的 emit_fcvt_v 计数锁升级为结构判据（裸原语只在 emit_fcvt_raw 包装体+自检体各 2 处，生产面 eval/lex/fsem/load_mem 未接任何包装、eval_bin/eval_cast/gen_init_at 只接包装不接裸原语）；c_constructs 的 float_literal/double_carrier_only 经 --update 转正 cc=true（缺口只降不升）。 【性能回归修复（全套件门禁抓出）】初版 type_has_complex 递归遍历 struct 成员，匿名 struct 40 层嵌套的 anon_adt 形成类型环→无限递归→init_matrix mx455 编译卡死 300s+（基线 bff3a6c9 同用例 0.47s）；改为只查目标本身+直接成员一层（深层复数载体留后续笔），mx455 恢复 0.47s、member_complex exit=15、type_matrix 57/0。这是诚实回归修复非过锁。",
+   "decision": "U3 放行面：eval_cast 与三条初始化路径（N_INITLIST/N_NUM/通用）经 emit_fcvt_raw 包装层接 FCVT，按 ITAB funct 严格判向（5/8=f2i、7=i2f，逆方向即拒）；eval_bin 混合类型一侧经 i2f 进 freg、浮点侧 FLW，FADD 后 FSW/LW 回 TPOOL；farith_slot_walk 加 float_conv_slot_seen 专判据覆盖仅转换型函数。fsem 经 float_conv_ok 只放行全宽整数↔浮点标量：f2i 用 truncating FCVT.W.T（C cast 向零截断），f2i 不是 funct5 llround。战术收缩令（用户裁决，先验真再收敛）：①窄化整数目标（char/_Bool/__tbool/__tint2/_BitInt）在 is_narrow_int_type 明确排除——eval_cast 窄化分支先 mod 取模再 return、无法承载 FCVT，属转换+窄化组合留 U4；②复数场景强制延后——double _Complex z={2,3} 与 struct S{double _Complex z;} 的 {4,5} 载荷在展开入口经 type_has_complex() 一次性识别，整体跳过 U3 i2f/f2i 回退 U2 整数载荷 ABI，不在叶子按 st.adt 逐个判（展开后叶子已是标量 double，旧补丁 type_is_complex_t(st.adt) 恒 false 致 internal F conversion without raw-move slot）；复数载体内存 ABI 对齐留后续独立笔；③i2f 两条漏网快路径（double d=1 / double d=i）已补齐经 FCVT.F；④暂停大规模挪 float_guard 负例，只删确实算对了的。契约演进（有实证非过锁改数字）：fval_domain 的 emit_fcvt_v 计数锁升级为结构判据（裸原语只在 emit_fcvt_raw 包装体+自检体各 2 处，生产面 eval/lex/fsem/load_mem 未接任何包装、eval_bin/eval_cast/gen_init_at 只接包装不接裸原语）；c_constructs 的 float_literal/double_carrier_only 经 --update 转正 cc=true（缺口只降不升）。 【性能回归修复（全套件门禁抓出）】初版 type_has_complex 递归遍历 struct 成员，匿名 struct 40 层嵌套的 anon_adt 形成类型环→无限递归→init_matrix mx455 编译卡死 300s+（基线 bff3a6c9 同用例 0.47s）；改为只查目标本身+直接成员一层（深层复数载体留后续笔），mx455 恢复 0.47s、member_complex exit=15、type_matrix 57/0。这是诚实回归修复非过锁。 堆峰值标注：heap_peak_tryte=20748654 取自递归版（指纹 80ddbe52）实测；一层查版（指纹 a82ad678）仅改 type_has_complex 判据（递归→一层），不新增分配，峰值应 ≤ 该值；下次跑 trirv_selfhost_heap.py 时复测确认，小幅下降不判回归。",
    "new_suite": "tests/trirv_cc_float_convert.py：U3 混合类型与 FCVT 转换锁（fsem 转换/混合放行但比较/真值仍拒、eval_cast+三条初始化路径接包装层、funct 方向硬校验、帧槽专判据 float_conv_slot_seen、freg 隔离、34 组端到端 VM 对拍复用 U2 TF45 raw helper、--red 四变异全命中）。绿 34/0、--red 4/4。注册进 run_all_tests.py。",
    "gate": "本笔改编译器源码+测试+文档：U3 锁 34/0、--red 4/4；type_matrix 57/0（member_complex 正例经展开入口复数判据保住）；float_guard 102/102（暂停改动）；fval_domain 49/0（结构判据升级）、--red 59/0；c_constructs 3 PASS/0 FAIL（缺口 0/12）；复数 complex 10/0、U2 13/0 不回归；堆峰值 41.3% < 60% 红线；std_lock 204/1→本条补齐后 205/0；fast 全量随提交前跑。push 前全量门禁随提交 pre-push 跑。三对应文档：ADR-56 U3 段订正、INVARIANTS I-20、账本 106 条。",
    "census": [
@@ -2505,6 +2505,30 @@
     "docs"
    ],
    "next": "U3 战术收缩令完成（#55 ✓：纯标量全宽转换 + 拒窄化 + 复数延后 + i2f 三路径闭合）。下一轮独立笔处理复数载体内存 ABI 对齐（double _Complex re/im 载荷的 FCVT 组合）；U4 处理窄化组合（char/_Bool 转换+窄化）与比较/真值/一元负/实参/返回放行。本笔仅本地提交，不推远端。"
+  },
+  {
+   "batch": "解封批次4-B3-4/U4-a 第六原子笔（2026-12-12）：窄化整浮转换（转换+窄化组合）——eval_cast 五支经 eval_narrow_src 插 f2i 向零截断后再窄化 + 三列对拍",
+   "commit": "本笔",
+   "src_sha256_16": "cd2f4f115abb9fd1",
+   "lines": 15415,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20759841,
+   "heap_note": "41.3%（自举实测 20759841 / 50266112 tryte；比 U3 的 20748654 +11187 = U4-a eval_narrow_src 的 f2i 前置路径多占的 raw↔freg 搬运帧 + 发射记录，整数函数帧逐字节不变）",
+   "decision": "U4-a 放行面：窄化整数目标（char/_Bool/__tbool/__tint2/_BitInt）的『转换+窄化』组合——源浮点先在 eval_narrow_src helper 经 emit_fcvt_raw(v,0,d0)（FCVT.W.T funct8 向零截断 = C cast）转成全宽整数，再交回 eval_cast 五支原有窄化运算（char/tbool REM 243 signed mod+sx5、bool SLTU 归一 0/1、bitint bitint_canon 位宽符号还原、tint2 REMU 3^20+sx20）；窄化整数源→浮点走 i2f（FCVT.F funct7）。复数整数载荷分量（__real__/__imag__）在 helper 内经 expr_has_cx_part + is_narrow_int_type 排除，不误当 TF45 raw。float_conv_ok 删窄化无条件 return 0（U3 收缩令保底），改由 helper 内形态判据承载。farith_slot_walk 补 N_DECL 声明初值浮点差异判据（__tbool b=a 裸 N_VAR 初值曾漏分搬运槽写出帧外，internal: F conversion without raw-move slot；补后闭合，宁可多占帧不漏判）。开工前置：docs/U4-PREFLIGHT.md §1 eval_cast 五支返回时机图（五支全部在 U3 FCVT 判据 10884 前 return——U3 主动保底非遗漏）、§2 type_has_complex 环检测方案（U4-b 用：visited 指针集+深度上限 32，栈上 seen[32] 不进堆峰值）。契约演进（有实证非过锁改数字）：float_guard 的 (char)a/(_Bool)a 两条 XPASS 转出负例表（102/102→100/100），端到端对拍进 U3 锁 U4A_CASES；新增 trirv_cc_float_narrow_threeway.py 三列对拍 20 例（_BitInt 两条按 ADR-17 登记 tri-tcc __bin_from_native 缺失豁免、不藏 XFAIL）。U4 全部子笔完成前不推远端（6 笔本地提交攒到 U4 一起推 7 笔）。",
+   "new_suite": "tests/trirv_cc_float_narrow_threeway.py：U4-a 窄化整浮转换三列对拍笔（trirv_cc/tri-tcc/VM 三列 20 例退出码逐值一致、_BitInt 按 ADR-17 登记 tcc __bin_from_native 缺失豁免不藏 XFAIL、eval_narrow_src 接 f2i 结构判据、三列豁免实证断言；--red 两变异全命中）。绿 23/0、--red 2/2。注册进 run_all_tests.py。tests/trirv_cc_float_convert.py 扩 U4A_CASES 18 例 + audit_u4a 五支 f2i 判据（总 60/0、--red 6/6）。",
+   "gate": "本笔改编译器源码+测试+文档：U4-a 对拍 60/0 --red 6/6、三列 23/0 --red 2/2；float_guard 100/100（两条 XPASS 转正）；type_matrix 57/0、fval_domain 49/0、c_constructs 缺口 0/12、U1-2 三列 17/0 不回归；堆峰值 41.3% < 60% 红线；std_lock 202/3→本条补齐后 205/0（A/K 两项 -Werror 已消除：is_narrow_int_type 恢复被 eval_narrow_src 使用）；fast 全套件随提交前跑，push 前全量随 U4-d 收官跑。三对应文档：ADR-56 U4-a 段、INVARIANTS I-21 + I-20 订正、账本 107 条。仅本地提交，不推远端。",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "next": "U4-a 完成（纯标量窄化组合放行 + 三列对拍 + XPASS 归零）。U4-b：复数载体 ABI 对齐（含嵌套场景），开工前须按 docs/U4-PREFLIGHT.md §2 出环检测方案（visited 位图 or 深度上限），先验真再动手，mx455 教训不能再犯；销 M4-pending 的 DEEP-CX-ABI 项。U4-c：剩余 float_guard 负例转正 + XFAIL/XPASS 全清零（验收升级：不再有仍被拒绝的浮点转换形态，豁免 TRVO 边界/诊断渲染）。U4-d：冷缓存全量 + pre-push 全量 + 三列对拍收官 + 推 7 笔。每子笔 RED→GREEN→对拍→XPASS 归零。"
   }
  ]
 }

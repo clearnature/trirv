@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
-"""B3-4/U3 对拍笔：混合类型算术与 FCVT 整浮转换。
+"""B3-4/U3+U4-a 对拍笔：混合类型算术、FCVT 整浮转换与窄化组合。
 
-U2 已放行同类型浮点四则；本笔放行：
+U4-a 追加放行（转换+窄化组合）：
+  (E) 源浮点 → 窄化整数目标（char/_Bool/__tbool/__tint2/_BitInt）：f2i 向零截断
+      后再按目标窄化（char/tbool mod 243、bool 归一 0/1、bitint 按位宽符号还原、
+      tint2 mod 3^20+sx20）；eval_cast 窄化分支的 REM/SLTU/bitint_canon/REMU 前插 f2i。
+  (F) 窄化整数源 → 浮点（char c; double d=c）：i2f 走 FCVT.F。
+  期望值由 U2._tf45_decode 精确有理数 + 向零截断 + 目标窄化口径复算，禁用 struct.pack。
+
+U2 已放行同类型浮点四则；U3 放行：
   (A) f2i 显式/隐式转换：(int)1.5、int a = 1.0 —— 必须走 FCVT.W.T（funct 8，
       向零截断 = C cast 语义），不是 FCVT.W（funct 5 四舍五入）。
   (B) i2f 转换：(double)2、double b = a —— 走 FCVT.F（funct 7，整数位精确）。
@@ -117,6 +124,52 @@ def audit_text(text):
         emit(name, ok, detail)
 
 
+def audit_u4a(text):
+    """U4-a 结构判据：五支窄化 cast 在窄化运算前插 f2i（经 helper 或就地），
+    且 fsem 放行窄化转换、帧槽 walker 覆盖窄化 cast。"""
+    checks = []
+
+    def emit2(name, ok, detail=""):
+        checks.append((name, bool(ok), detail))
+
+    ecast = fn_block(text, "static int eval_cast(")
+    helper = fn_block(text, "static int eval_narrow_src(")
+    fsem = fn_block(text, "static int fsem(")
+    isnear = fn_block(text, "static int is_narrow_int_type(")
+    convok = fn_block(text, "static int float_conv_ok(")
+    walk = fn_block(text, "static int farith_slot_walk(")
+
+    # A1 五支窄化分支仍在（TY_CHAR/BOOL/TBOOL/BITINT/TINT2）
+    for k in ("TY_CHAR", "TY_BOOL", "TY_TBOOL", "TY_BITINT", "TY_TINT2"):
+        emit2("A1 eval_cast 保留窄化分支 %s" % k, k in ecast)
+    # A2 窄化分支 f2i 前置：eval_narrow_src helper 存在且内部接 emit_fcvt_raw(...,0,...)，
+    #    且 eval_cast 五支都调用它（≥5 处）+ 通用 f2i 1 处 = ≥6 处。
+    n_call = ecast.count("eval_narrow_src(")
+    emit2("A2 eval_cast 五支经 eval_narrow_src 插 f2i（≥5 处）",
+          bool(helper) and "emit_fcvt_raw(v,0," in helper and n_call >= 5,
+          "helper=%d call=%d" % (bool(helper), n_call))
+    # A3 fsem 窄化转换放行：U4-a 后窄化目标/源不再无条件 return 0，
+    #    改为形态判据（expr_has_cx_part 等仍拒复数分量）。
+    emit2("A3 float_conv_ok 窄化拒绝改成形态化（非无条件 return 0）",
+          bool(convok) and "is_narrow_int_type(tt)) return 0" not in convok
+          and "is_narrow_int_type(fs)) return 0" not in convok
+          and "expr_has_cx_part" in convok)
+    # A4 帧槽 walker 覆盖窄化 cast：除 U3 的 float_conv_slot_seen 外，
+    #    还需能识别 N_CAST 的窄化目标（否则窄化 f2i 写出帧外）
+    emit2("A4 farith_slot_walk 覆盖窄化 cast（N_CAST 判据）",
+          bool(walk) and "N_CAST" in walk and "float_conv_slot_seen" in walk)
+    # A5 fsem 仍拦比较/真值（U4-b/c 范围，不因 U4-a 误放行）
+    emit2("A5 fsem 比较/真值仍拦（U4-b/c 范围）",
+          bool(fsem) and "comparison" in fsem and "truth" in fsem)
+    # A6 is_narrow_int_type 五类型齐全
+    emit2("A6 is_narrow_int_type 覆盖五类型",
+          bool(isnear) and all(k in isnear for k in
+                               ("TY_CHAR", "TY_BOOL", "TY_TBOOL", "TY_TINT2", "TY_BITINT")))
+
+    for name, ok, detail in checks:
+        emit(name, ok, detail)
+
+
 # 端到端场景：(标签, 源码, 期望 VM exit)
 # 期望由 U2._tf45_decode(raw) 精确有理数 + C cast 向零截断复算（见文件头诊断）。
 CASES = [
@@ -146,13 +199,35 @@ CASES = [
     ("lit .5e3→int", "int main(void){ int x=.5e3; return x; }", 244),
 ]
 
-# 仍须拒绝的场景（U4 范围）：比较与真值
+# U4-a 窄化组合端到端（源浮点→窄化整数：f2i 向零截断后再窄化；窄化源→浮点：i2f）。
+# 期望值由 U2._tf45_decode(raw) 精确有理数向零截断后按目标窄化口径复算（见下方注释）：
+#   char / __tbool → trunc % 243（signed REM ≡ mod+sx5）；_Bool → trunc!=0；
+#   _BitInt(n) → 2^n 取模后按符号位还原；__tint2 → mod 3^20 + sx20。
+U4A_CASES = [
+    ("u4a (char)3.9", "int main(void){ double a=3.9; return (char)a; }", 3),
+    ("u4a (char)0.0", "int main(void){ double a=0.0; return (char)a; }", 0),
+    ("u4a (char)7.9", "int main(void){ double a=7.9; return (char)a; }", 7),
+    ("u4a (_Bool)0.0", "int main(void){ double a=0.0; return (_Bool)a; }", 0),
+    ("u4a (_Bool)2.5", "int main(void){ double a=2.5; return (_Bool)a; }", 1),
+    ("u4a (_Bool)9.9", "int main(void){ double a=9.9; return (_Bool)a; }", 1),
+    ("u4a __tbool=a 6", "int main(void){ double a=6; __tbool b=a; return b; }", 6),
+    ("u4a __tbool=a 0", "int main(void){ double a=0; __tbool b=a; return b; }", 0),
+    ("u4a (_BitInt(8))3.9", "int main(void){ double a=3.9; return (_BitInt(8))a; }", 3),
+    ("u4a (_BitInt(4))9→-7", "int main(void){ double a=9; return (_BitInt(4))a; }", 249),  # -7 & 0xff
+    ("u4a (__tint2)6", "int main(void){ double a=6; return (__tint2)a; }", 6),
+    ("u4a (__tint2)0", "int main(void){ double a=0; return (__tint2)a; }", 0),
+    ("u4a char src→double", "int main(void){ char c=3; double d=c; return (int)d; }", 3),
+    ("u4a _Bool src→double", "int main(void){ _Bool b=1; double d=b; return (int)d; }", 1),
+    ("u4a char cast→float", "int main(void){ char c=5; return (int)(double)c; }", 5),
+    ("u4a double→char var", "int main(void){ double a=4.9; char c=a; return c; }", 4),
+    ("u4a double→bool var", "int main(void){ double a=1.5; _Bool b=a; return b; }", 1),
+    ("u4a nest (char)(int)", "int main(void){ double a=7.9; return (char)(int)a; }", 7),
+]
+
+# 仍须拒绝的场景（U4-b/c 范围）：比较与真值、指针↔浮点、复数分量
 REJECT = [
     ("cmp: 1.0 < 2.0", "int main(void){ return 1.0 < 2.0; }", "comparison"),
     ("truth: 1.0 && 2.0", "int main(void){ return 1.0 && 2.0; }", "truth"),
-    # 窄化整数目标："转换+窄化"组合留 U4（eval_cast 窄化分支先 return，不能直接承载 FCVT）
-    ("narrow: (char)double", "int main(void){ double a=6; return (char)a; }", "conversion"),
-    ("narrow: _Bool=double", "int main(void){ double a=6; _Bool b=a; return b; }", "conversion"),
 ]
 
 
@@ -172,11 +247,18 @@ def run_checks():
     cc = build_host_cc()
     d = tempfile.mkdtemp(prefix="u3_", dir=os.path.join(R, "tmp"))
 
-    audit_text(open(CCSRC, encoding="utf-8", errors="replace").read())
+    src_text = open(CCSRC, encoding="utf-8", errors="replace").read()
+    audit_text(src_text)
+    audit_u4a(src_text)
 
     for tag, src, want in CASES:
         status, val = compile_run(cc, src, d, re.sub(r"\W", "_", tag)[:24])
         emit("E %s → %d" % (tag, want), status == "ok" and val == want,
+             "status=%s val=%r" % (status, val))
+
+    for tag, src, want in U4A_CASES:
+        status, val = compile_run(cc, src, d, re.sub(r"\W", "_", tag)[:24])
+        emit("U4A %s → %d" % (tag, want), status == "ok" and val == want,
              "status=%s val=%r" % (status, val))
 
     for tag, src, kw in REJECT:
@@ -204,12 +286,23 @@ def mutation_selfcheck():
         ("帧槽 walker 删转换判据锚点",
          src.replace("float_conv_slot_seen", "float_conv_slot_gone"),
          "7 farith_slot_walk"),
+        ("U4-a 窄化 helper 丢 f2i 前置（退回裸窄化）",
+         src.replace("return emit_fcvt_raw(v,0,d0);            /* f2i：向零截断 */",
+                     "return v; /* f2i gone */"),
+         "A2 eval_cast 五支"),
+        ("U4-a fsem 窄化无条件拒绝（退回收缩令）",
+         src.replace("    if((fn&&expr_has_cx_part(fn))||(tn&&expr_has_cx_part(tn))) return 0;",
+                     "    if(!t && is_narrow_int_type(tt)) return 0;\n"
+                     "    if(!f && is_narrow_int_type(fs)) return 0;\n"
+                     "    if((fn&&expr_has_cx_part(fn))||(tn&&expr_has_cx_part(tn))) return 0;"),
+         "A3 float_conv_ok 窄化"),
     ]
     results = []
     for tag, mutated, want in mutants:
         global _EMIT_SINK
         _EMIT_SINK = []
         audit_text(mutated)
+        audit_u4a(mutated)
         caught = any((not ok) and (re.search(want.replace("|", "|"), name) is not None)
                      for name, ok in _EMIT_SINK)
         _EMIT_SINK = None

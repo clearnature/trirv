@@ -346,9 +346,9 @@ NEG_SEM = [
     ("真值：||", pre("i = (i || a);"), TRUTH),
     ("真值：switch", pre("switch (a) { case 1: break; }"), TRUTH),
     ("真值：数组下标", pre("i = x[a];"), TRUTH),
-    # ---- 转换：显式（U3 放行全宽整数↔浮点；指针↔浮点、窄化整数目标仍拒，属 U4）----
-    ("强转 (char)a（窄化目标，转换+窄化组合留 U4）", pre("c = (char)a;"), CONV),
-    ("强转 (_Bool)a（窄化目标）", pre("bo = (_Bool)a;"), CONV),
+    # ---- 转换：显式（U3 放行全宽整数↔浮点；U4-a 放行窄化显式强转；
+    #      指针↔浮点仍拒）。U4-a 契约演进：(char)a / (_Bool)a 已转出负例表，
+    #      端到端对拍在 tests/trirv_cc_float_convert.py U4A_CASES。----
     ("强转 浮点→指针", pre("i = (int)(void *)a;"), CONV),
     ("强转 指针→浮点", pre("a = (double)&g;"), CONV),
     # ---- 转换：隐式（U3 放行标量初始化/聚合初始化/复合字面量；赋值/成员/三目仍拒属 U4）----

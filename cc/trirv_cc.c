@@ -5130,11 +5130,10 @@ static int float_conv_ok(Node *fn, Type *fty, Node *tn, Type *tty){
         if(type_is_complex_t(sides[i])) return 0;
         if(sides[i]->kind==TY_STRUCT||sides[i]->kind==TY_UNION) return 0;
     }
-    /* 整数侧若是窄化类型（char/_Bool/__tbool/__tint2/_BitInt），eval_cast 的窄化
-     * 分支会在 FCVT 之前 return（先把 raw 当整数取模），无法直接承载整浮转换，
-     * 属"转换 + 窄化"组合，留 U4。U3 只放行全宽整数 ↔ 浮点。 */
-    if(!t && is_narrow_int_type(tt)) return 0;   /* 目标是窄化整数：留 U4 */
-    if(!f && is_narrow_int_type(fs)) return 0;   /* 源是窄化整数：留 U4 */
+    /* U4-a：窄化整数 ↔ 浮点放行——eval_cast 五支窄化分支已在窄化运算前经
+     * eval_narrow_src 插 f2i（向零截断），gen_init_at 的标量初始化也接 FCVT，
+     * 故 char/_Bool/__tbool/__tint2/_BitInt 与浮点的转换可承载。复数分量仍由
+     * 下方 expr_has_cx_part 拒绝（整数载荷，U4-b 范围）。 */
     if((fn&&expr_has_cx_part(fn))||(tn&&expr_has_cx_part(tn))) return 0;
     return 1;
 }
@@ -10326,6 +10325,17 @@ static int farith_slot_walk(Node*n){
     /* U3：浮点字面量参与（如 int a=1.0 的声明初始化、a=1.0 赋值）——
      * 这些节点在代码生成期可能触发 FCVT；误判只多占帧，漏判会写出帧外。 */
     if(n->k==N_NUM && n->s && !strcmp(n->s,TRV_FLT_MARK)) float_conv_slot_seen=1;
+    /* U4-a：声明初始化的整浮转换（double a=...; __tbool b=a; char c=a）——
+     * 初值是变量（N_VAR）而非字面量时上面的 N_NUM 判据抓不到，gen_init_at
+     * 会按 expr_type_adt 判差异后调 emit_fcvt_raw。此处按声明目标类型与初值
+     * 浮点性差异置位，宁可多占帧不漏判（漏判写出帧外是 U2 实测过的硬错）。 */
+    if(n->k==N_DECL && n->dx && n->dx->dinit && n->dx->dtypes_adt)
+        for(int i=0;i<n->dx->ndecls;i++){
+            Node*ini=n->dx->dinit[i]; Type*tt=n->dx->dtypes_adt[i];
+            if(!ini||!tt) continue;
+            int ef=type_is_float_t(expr_type_adt(ini)), tf=type_is_float_t(tt);
+            if(ef!=tf){ float_conv_slot_seen=1; break; }
+        }
     if(float_conv_slot_seen) hit=1;
     if(!hit){
         Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
@@ -10819,6 +10829,19 @@ static int eval_leaf(Node*n){
     }
     return -1;
 }
+/* U4-a：窄化 cast 的源求值——源是浮点标量时先经 FCVT.W.T 向零截断成全宽整数，
+ * 再交回 eval_cast 的窄化分支做 REM/SLTU/bitint_canon/REMU；源是整数时原样返回。
+ * 复数分量（__real__/__imag__ "类型视图 double、载荷整数"）排除，避免把整数载荷当 raw。 */
+static int eval_narrow_src(Node*src,int d0){
+    int v=eval(src);
+    Type*ett=expr_type_adt(src);
+    /* 窄化整数源（char/bool/tbool/tint2/bitint）本就是整数载荷，不做 f2i；
+     * 复数分量是"类型视图 double、载荷整数"，同样排除（既有 ABI）。 */
+    if(is_narrow_int_type(ett)||expr_has_cx_part(src)) return v;
+    if(ett&&type_is_float_t(ett))
+        return emit_fcvt_raw(v,0,d0);            /* f2i：向零截断 */
+    return v;
+}
 static int eval_cast(Node*n,int d0){
     int ck_kind=-1;                           /* N_CAST 的目标语义种类（M3-3b B4-a：收窄判定按它） */
     switch(n->k){
@@ -10830,7 +10853,7 @@ static int eval_cast(Node*n,int d0){
          * 1-tryte（char/__tbool）mod 243 归一（signed REM ≡ mod+sx5）；
          * __tint2（C2 方案 A）mod 3^20 + sx20（与 tri-gen/py 同口径）。 */
         if(ck_kind==TY_CHAR){
-            int v=eval(n->e);
+            int v=eval_narrow_src(n->e,d0);      /* U4-a：源浮点先 f2i 再窄化 */
             int d=dstof(v);
             load_imm(SCRATCH,243);          /* R 型：立即数先进寄存器 */
             /* 源必须是 v（操作数所在寄存器）——dstof 可能新配 d，d,d 读空槽
@@ -10840,11 +10863,11 @@ static int eval_cast(Node*n,int d0){
         }
         if(ck_kind==TY_BOOL){
             /* (_Bool)v = v != 0（C 6.3.1.2）：一条 SLTU */
-            int v=eval(n->e);
+            int v=eval_narrow_src(n->e,d0);      /* U4-a：源浮点先 f2i 再归一 */
             return bool_canon_value(type_basic(CX.types,TY_BOOL),v);
         }
         if(ck_kind==TY_TBOOL){
-            int v=eval(n->e);
+            int v=eval_narrow_src(n->e,d0);      /* U4-a：源浮点先 f2i 再窄化 */
             int d=dstof(v);
             load_imm(SCRATCH,243);          /* signed REM ≡ mod 243 + sx5 */
             emit_rr("REM", d, v, SCRATCH);
@@ -10854,7 +10877,7 @@ static int eval_cast(Node*n,int d0){
           if(cat&&type_kind(cat)==TY_BITINT){ bw=cat->bit_width; bs=cat->bit_signed;   /* C2-f：语义版 */
               /* C23 cast 到 _BitInt(N)：化成规范值（原始位型 → 有符号还原）。
                  `(_BitInt(4))9` 的值是 −7，不是 9。 */
-              int v=eval(n->e);
+              int v=eval_narrow_src(n->e,d0);    /* U4-a：源浮点先 f2i 再位宽归一 */
               int d=dstof(v);
               if(d!=v) emit_ri("ADDI", d, v, 0);
               bitint_canon(d,bw,bs);
@@ -10863,7 +10886,7 @@ static int eval_cast(Node*n,int d0){
         if(ck_kind==TY_TINT2){
             /* 常数装载不得用 SCRATCH（多段自覆写，见 load_imm128 守卫）——
                双临时 f/g 承载 3^20 与半阈值。 */
-            int v=eval(n->e);
+            int v=eval_narrow_src(n->e,d0);      /* U4-a：源浮点先 f2i 再窄化 */
             int f=tacq();
             int g=tacq();
             int d=dstof(v);

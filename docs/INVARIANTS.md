@@ -61,7 +61,8 @@
 | I-17 | 浮点操作数不得走整数常量折叠：强度削减前按 `expr_type_adt` 判 `nm`/`vr` 浮点即切断，落通用数值路径 | `tests/trirv_cc_float_literal.py` 13（`--red` 21）：双判据存在且先于 `mul_chain_cost`、整数路径保留、5 自检+整数行为不回归 | **已落地（B3-4/U1-0，2026-12-12）**：`nm->numw` 是 45-trit 位模式，浮点当整数展开加法链即静默错编；判据走唯一类型视图 `expr_type_adt` |
 | I-18 | 浮点字面量走三进制原生走位直接产 TF45 raw（无 binary64/IEEE 中间层），且字面量必须置 `LEX.FLOAT_SEEN` 让 `fsem` 语义走查覆盖「只有字面量、无类型名」的程序 | `tests/trirv_cc_float_parse.py` 14（`--red` 12）：无 binary64/浮点关键字、×3 归一化+base-10^N+3^34、16 组 Fraction oracle + 15 组端到端 VM 逐位对拍、两处 `FLOAT_SEEN=1` | **已落地（B3-4/U1-1，2026-12-12）**：binary64 路径经用户判定为架构错误已撤销；`FLOAT_SEEN` 漏置会让 `int x=1.5` 静默错编（修复前 VM exit=57/59） |
 | I-19 | 同类型浮点四则经 F 后端生产面（facq→FLW→emit_farith_v→FSW→LW），freg 虚拟号 64..95 不进整数 TPOOL；复数分量子树排除 | `tests/trirv_cc_float_arith.py` 13（`--red` 13）：双操作数分派、四类发射原语、in_tpool 词边界隔离、fsem 算术放行但比较/真值仍拦、TF45 raw 独立复算+4 组逐 tryte 对拍、整数不回归 | **已落地（B3-4/U2，2026-12-12）**：裁判为 TF45 raw 精确算术（非十进制再编码）；复数分量整数载荷按类型误收曾致 exit 0，已修 |
-| I-20 | 整浮转换走 FCVT 且按 ITAB funct 严格判向（f2i=FCVT.W.T funct8 向零截断=C cast；i2f=FCVT.F funct7 整数位精确）；只放行全宽整数↔浮点标量，窄化目标/指针↔浮点/比较/真值仍拒 | `tests/trirv_cc_float_convert.py` 34（`--red` 4）：fsem 转换/混合放行判据、eval_cast 与三条初始化路径接入包装层、funct 方向硬校验、帧槽专判据 float_conv_slot_seen、freg 隔离；34 组端到端 VM 对拍（复用 U2 TF45 raw helper） | **已落地（B3-4/U3，2026-12-12）**：float_guard 负例表 XPASS 转 PASS（102/102），复数分量经 is_cx_member_node 排除、复数载体经展开入口 type_has_complex 整体跳过 FCVT（回退 U2 整数载荷，ABI 对齐留后续笔）；窄化组合（char/_Bool）留 U4 |
+| I-20 | 整浮转换走 FCVT 且按 ITAB funct 严格判向（f2i=FCVT.W.T funct8 向零截断=C cast；i2f=FCVT.F funct7 整数位精确）；放行全宽整数↔浮点标量（U4-a 起含窄化组合，见 I-21），指针↔浮点/比较/真值仍拒 | `tests/trirv_cc_float_convert.py` 60（`--red` 6）：fsem 转换/混合放行判据、eval_cast 与三条初始化路径接入包装层、funct 方向硬校验、帧槽专判据 float_conv_slot_seen、freg 隔离；端到端 VM 对拍（复用 U2 TF45 raw helper） | **已落地（B3-4/U3，2026-12-12）**：float_guard 负例表 XPASS 转 PASS（100/100），复数分量经 is_cx_member_node 排除、复数载体经展开入口 type_has_complex 整体跳过 FCVT（回退 U2 整数载荷，ABI 对齐留后续笔）；窄化组合见 I-21 |
+| I-21 | 窄化整浮转换先 f2i 向零截断再按目标窄化（char/tbool mod 243、bool 归一、bitint 位宽符号还原、tint2 mod 3^20+sx20），复数整数载荷分量排除 | `tests/trirv_cc_float_narrow_threeway.py` 23（`--red` 2）：trirv_cc/tri-tcc/VM 三列 20 例退出码逐值一致、_BitInt 两条按 ADR-17 登记 tcc __bin_from_native 缺失豁免不藏 XFAIL、结构判据 eval_narrow_src 接 f2i；`trirv_cc_float_convert.py` U4A 组 18 例 | **已落地（B3-4/U4-a，2026-12-12）**：eval_cast 五支经 eval_narrow_src 插 f2i、float_conv_ok 删窄化无条件拒、farith_slot_walk 补 N_DECL 初值差异判据；float_guard `(char)a`/`(_Bool)a` XPASS 转 PASS；开工前置 `docs/U4-PREFLIGHT.md` §1 |
 | H-1 | typed 记录字段自洽 | —— | **已落地（A12 层 1）**：`TRV_HIR_SELFTEST=1` 9 项样本 + 实编译零误报 |
 | H-2 | 定长表引用 ≤ 容量 | 同 G-1 | 部分 |
 | H-3 | 标签：定义在引用前，或前向引用有显式占位 | `trirv_cc_trvo_link.py` I 组（间接） | **已落地（A13 层 2）**：标签定义唯一 + 本地 `_L` 标签引用必须已定义（外部符号跳过） |
@@ -238,9 +239,9 @@ freg 虚拟号在 `in_tpool` 入口显式排除，绝不当整数临时；比较
 i2f 走 `FCVT.F`（funct 7，整数位精确）；两个方向的结果都落整数寄存器（浮点值 = TF45 raw），
 维持 U2 的 TPOOL 不变量。放行面只到**全宽整数 ↔ 浮点标量**：`N_CAST` 显式强转、标量初始化
 （`int a=1.0` / `double d=i`）、聚合/数组初始化、复合字面量、一侧 float 一侧 int 的四则混合。
-窄化整数目标（char/_Bool/__tbool/__tint2/_BitInt）是「转换+窄化」组合，eval_cast 窄化分支先
-return 无法承载 FCVT，仍拒留 U4；指针↔浮点、比较、真值、一元负、复合赋值、实参、返回、
-函数指针实参同样留 U4。
+窄化整数目标（char/_Bool/__tbool/__tint2/_BitInt）是「转换+窄化」组合——U4-a 起经
+`eval_narrow_src` helper 在五支窄化运算前插 f2i（向零截断）后放行（见 I-21）；指针↔浮点、
+比较、真值、一元负、复合赋值、实参、返回、函数指针实参仍留 U4-b/c。
 
 **理由**：U3 之前 `float_conv` 一律拒，放行后在三处曾踩真回归：① 声明初始化 `int a=1.0`
 走 N_NUM 快路径把 TF45 raw 当整数装变量（VM exit 119）；② 变量初始化 `double d=i` 走通用
@@ -251,10 +252,30 @@ FCVT（`internal: F conversion without raw-move slot`）——分量经 `is_cx_m
 判据只查一层不递归——匿名 struct 40 层嵌套的 anon_adt 成环会让递归版卡死，一层版恢复）。
 三条初始化快路径（N_INITLIST / N_NUM / 通用）逐一接入后才全形态正确。
 
-**违反检测**：`tests/trirv_cc_float_convert.py`（34 项 / `--red` 4）：fsem 放行判据、
+**违反检测**：`tests/trirv_cc_float_convert.py`（60 项 / `--red` 6）：fsem 放行判据、
 eval_cast 与三条初始化路径接入包装层、funct 方向硬校验、帧槽专判据 `float_conv_slot_seen`、
-freg 隔离，加 34 组端到端 VM 对拍（复用 U2 的 TF45 raw helper，D3 精确有理数口径）。
-`float_guard` 负例表 XPASS 转 PASS 后 102/102；复数 10/0、U2 13/0 不回归。
+freg 隔离，加端到端 VM 对拍（复用 U2 的 TF45 raw helper，D3 精确有理数口径）。
+`float_guard` 负例表 XPASS 转 PASS 后 100/100；复数 10/0、U2 13/0 不回归。
+
+### I-21 窄化整浮转换先 f2i 再按目标窄化（B3-4/U4-a；2026-12-12）
+
+**陈述**：浮点标量 → 窄化整数目标（char/_Bool/__tbool/__tint2/_BitInt）的转换，
+必须先把 TF45 raw 经 `FCVT.W.T` 向零截断成全宽整数（I-20 同方向判据），再按目标类型窄化：
+char/__tbool `mod 243`（signed REM ≡ mod+sx5）、_Bool 归一 0/1、`_BitInt(n)` 按位宽符号还原、
+`__tint2` `mod 3^20 + sx20`。窄化整数源 → 浮点走 i2f。eval_cast 五支窄化分支原先在 U3
+FCVT 判据之前就 return（把 raw 当整数直接取模），U4-a 起统一经 `eval_narrow_src` helper
+插 f2i 前置——复数整数载荷分量（`__real__/__imag__`）在 helper 内排除。
+
+**理由**：U3 收缩令把窄化留 U4 是主动保底（eval_cast 窄化分支先 return 无法承载 FCVT），
+不是遗漏。开工前置 `docs/U4-PREFLIGHT.md` §1 画出五支返回时机图后才动手，避免 U3 式
+"三条初始化路径逐一补、按下葫芦浮起瓢"。`__tbool b=a` 变量初值曾因 farith_slot_walk 只认
+N_CAST/N_NUM、不认裸 N_VAR 初值而写出帧外（`internal: F conversion without raw-move slot`），
+补 N_DECL 初值浮点差异判据后闭合（宁可多占帧不漏判）。
+
+**违反检测**：`tests/trirv_cc_float_narrow_threeway.py`（23 项 / `--red` 2）：trirv_cc／
+tri-tcc／VM 三列 20 例退出码逐值一致，`_BitInt` 两条按 ADR-17 登记 tri-tcc
+`__bin_from_native` 缺失豁免（不藏 XFAIL）；`trirv_cc_float_convert.py` U4A 组 18 例 +
+f2i 前置结构判据；`float_guard` `(char)a`/`(_Bool)a` XPASS 转 PASS（100/100）。
 
 ## 二、初始化落位引擎（ADR-52；六项缺陷批 1 `ac935f5d8b0c44bd`、批 2 `be0865d0c672bc02` 已落地）
 

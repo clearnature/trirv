@@ -226,6 +226,13 @@ B3-4 按「从死到活」拆六笔串行（U1-0 → U1-1 → U1-2 → U2 → U3
 - **契约演进（非过锁改数字）**：`float_guard` 十进制字面量 + 纯转换/混合负例转 PASS（102/102），十进制字面量正例 VM 实测值（1.5→1、.5→0、1e5→160…）入 U3 锁；D1 失效载体 `(double)1/2*10`（U3 后变异体也算对）换成仍静默错编的 `a % 3`。
 - **锁**：`tests/trirv_cc_float_convert.py` 绿 34/0、`--red` 4/0；复用 U2 的 TF45 raw helper（D3 精确有理数口径）。
 
+### B3-4 / D4-U4-a：窄化整浮转换（2026-12-12，账本 107）
+
+- **权威口径**：窄化整数目标（char/_Bool/__tbool/__tint2/_BitInt）的「转换+窄化」组合放行——源浮点先在 `eval_narrow_src` helper 经 `emit_fcvt_raw(v,0,d0)`（FCVT.W.T 向零截断）转成全宽整数，再交回 eval_cast 五支原有窄化运算（char/tbool `REM 243`、bool `SLTU` 归一、bitint `bitint_canon` 位宽还原、tint2 `REMU 3^20 + sx20`）；窄化整数源→浮点走 i2f。复数分量（`__real__/__imag__` 整数载荷）在 helper 内经 `expr_has_cx_part` + `is_narrow_int_type` 排除，不误当 TF45 raw。
+- **开工前置**：`docs/U4-PREFLIGHT.md` §1 画出五支返回时机图（全部在 U3 FCVT 判据 10884 前 return，是 U3 收缩令主动保底不是遗漏）；§2 给出 type_has_complex 环检测方案（U4-b 用）。
+- **契约演进（非过锁改数字）**：`float_guard` 的 `(char)a`/`(_Bool)a` 两条 XPASS 转出负例表（100/100），端到端对拍进 U3 锁 U4A_CASES；`float_conv_ok` 删窄化无条件拒绝，改由 helper 内形态判据承载。`farith_slot_walk` 补 N_DECL 声明初值浮点差异判据（`__tbool b=a` 变量初值不再漏分搬运槽）。
+- **锁**：`tests/trirv_cc_float_convert.py` U4A 组 18 例绿（总 60/0、`--red` 6/6）；`tests/trirv_cc_float_narrow_threeway.py` 三列对拍 20 例 + 3 结构/豁免断言绿（23/0、`--red` 2/2），_BitInt 两条按 ADR-17 登记 tri-tcc `__bin_from_native` 缺失豁免，不藏 XFAIL。
+
 ## 后果与验收
 
 - 本 ADR 为 F1–F7 的**权威逐项口径**，覆盖 ROADMAP 的笼统提法与 cpp/README 的七 bug 说法；历史文本不改写，以本 ADR 的指针为准。
