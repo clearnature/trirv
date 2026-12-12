@@ -186,7 +186,18 @@ B3-4 按「从死到活」拆六笔串行（U1-0 → U1-1 → U1-2 → U2 → U3
 - **`tests/trirv_cc_float_literal.py`**：源码文本锁（eval_bin 体、双判据存在、判据先于强度削减、走 expr_type_adt、整数路径保留、U1-0 边界未接 emit_farith_v）+ 整数行为探针（`3*7=21` 走加法链仍正确）+ 五白盒自检不回归 + `--red` 四变异（删整个双判据、删 vr 单判据、判据恒真 `!1`、删整数加法链路径）全部真生效且**命中对应断言**（刻意不用「变异体编译失败亦为红」的偷懒路径）。绿 13/0、`--red` 21/0。注册进 `run_all_tests.py`。
 - **源码指纹**：`425de17b4a5cdd29` → `e8233532fb11dfe3`（14,932 → 14,935 行）。
 
-下一步 U1-1（绿色闭环笔）：解封词法两处 `float_guard`，字面量带浮点标记 + TF45 raw 入 AST，补 `expr_type_calc`/`fsem` 的 N_NUM 浮点分支，host/guest `strtod` 双轨隔离。
+下一步 U1-1（绿色闭环笔）：解封词法两处 `float_guard`，字面量带浮点标记 + TF45 raw 入 AST，补 `expr_type_calc`/`fsem` 的 N_NUM 浮点分支（**权威路径为三进制原生走位，见下段**；早期"host/guest strtod 双轨 + binary64 位模式"口径已被用户判定为架构错误并撤销）。
+
+### B3-4 / D4-U1-1：三进制原生浮点字面量解析与词法解封（2026-12-12，账本 103）
+
+- **架构纠错**：初版把字面量做成「十进制文本 → binary64 位模式 → `trv_tf45_enc_bits` → TF45 raw」并用 `struct.pack('<d')` 当裁判。用户判定：binary64 是二进制执行层的 IEEE 表示，**三进制原生架构不存在该层**，违反 ADR-56 D3「精确有理数预言机为唯一裁判」。半成品全数回滚，改走方案 2。
+- **权威路径**：字面量文本 → `libc-musl/musl_tri/strtod_tri.c` 同构的纯整数三进制走位（字符累加 → base-10^N → ×3 归一化 → 3^34 尾数 → ties-to-even/sticky）→ **直接产出 TF45 raw**。全程整数，无 binary64、无浮点类型关键字（ADR-50 零浮点锁），两列同构、双轨分歧从根消解。**十进制只是 C 源码输入文本的记数法（输入兼容层），不落任何数值中间表示进编译器内部**。
+- **裁判**：`Fraction` 精确有理数 oracle（与 `tests/trirv_float_libc_e2e.py:oracle_strtod` 同构），**严禁** `struct.pack('<d')` / IEEE 754 概念进前端。
+- **真缺口修复**：解封词法两处后，`int x = 1.5`（整浮转换属 U3）一度静默错编（VM exit=57/59）。根因：`LEX.FLOAT_SEEN` 原只在 `parse_type` 见浮点**类型名**时置位，字面量未置位导致 `fsem` 整条语义检查（`:5314`/`:7026` 守卫）被跳过。两处解封点补 `LEX.FLOAT_SEEN=1` 后恢复：`int x = 1.5` 报 conversion、`1.5 + 2` 报 arithmetic，`double x = 1.5`/同类型搬运仍编过（U1-1 边界内）。
+- **三缺口落点**：词法两处 `float_guard` 解封（十进制 → `TK_NUM` + 浮点标记 `"F"` + TF45 raw 入 `numw`；hex `0x1p3` 暂拒留 U3）；`expr_type_calc` N_NUM 识别浮点标记返回 `TY_DOUBLE`；`fsem` N_NUM 返回浮点性。**不接** `eval_bin` 算术、不解 `fsem` 算术拦截（U2）、不解转换拦截（U3）。
+- **契约演进（非改数字过锁）**：`float_guard` NEG_LIT 10 项 needle 从 literal 迁到 conversion（hex 仍词法拒）、D1 断言改 hex 仍拒 + 十进制泄漏印证迁移、D4 sites 6→5；`c11_c23` `14_c23_keywords.c` 因 `auto x = 1.5` 解封由 xfail 转 positive（XFAIL 归零）；`multi_error` 三处浮点字面量错误载体改宽串前缀 L/u/U 与 parse_primary（保留词法多错误/首条/err_cap 意图）。
+- **锁**：`tests/trirv_cc_float_parse.py` 绿 14/0、`--red` 六变异全命中判据；C 侧 `tfparse_selftest` 16 组 Fraction oracle 逐位一致；端到端 15 组字面量 VM 对拍（TF45 raw 9 tryte 逐位）。修复后原三套契约红全转绿：float_guard 136/136、c11_c23 40/0、multi_error 38/0；std_lock 205/0。
+- **源码指纹**：`e8233532fb11dfe3` → `26c3b8c33968451c`（14,935 → 15,081 行）。
 
 ## 后果与验收
 

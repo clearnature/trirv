@@ -1668,6 +1668,13 @@ static char*str_pool_find(const char*s,int len){
  * 的临时缺口**，不是能力口径：TF45（VM 硬件 F 扩展，独立浮点寄存器堆）排在里程碑 M3 之后接入
  * trirv_cc；接通并通过 tri-tcc / VM 浮点对拍后，走 ADR-45 修订一次性拆除本函数与全部调用点。
  * 豁免：P5 `_Complex float` / `_Complex double`（含 long double 拼写）落 pair 结构体，不经过这里。 */
+/* U1-1：十进制文本→TF45 raw 三进制原生解析（定义在 TriBn 设施后；词法层在此前向声明）。 */
+static tri_uw trv_dec_to_tf45(const char *s,int len);
+/* U1-1：浮点字面量标记——写入 Token/Node.s（原存整型后缀），供 expr_type_calc/fsem 识别。
+ * 用 "F" 单字符；整型后缀 L/LL/U 不与此冲突（大小写敏感，只有字面量为浮点时写此标记）。 */
+#define TRV_FLT_MARK "F"
+
+/* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3（函数定义；U1-1 后仅 hex 字面量与语义层调用） */
 static void float_guard(int line, const char *kind, const char *name, int namelen, const char *extra){
     if(namelen<0) namelen=(int)strlen(name);
     if(!extra) extra="";
@@ -1777,8 +1784,19 @@ static void lex(const char*src){
                     if(*g=='e'||*g=='E'||*g=='p'||*g=='P'){ g++; if(*g=='+'||*g=='-')g++;
                         while((*g>='0'&&*g<='9')||(*g=='\''&&g[1]>='0'&&g[1]<='9'))g++; }
                     if(*g=='f'||*g=='F'||*g=='l'||*g=='L') g++;
-                    float_guard(LEX.LEXLINE,"literal",num_start,(int)(g-num_start),NULL);   /* TRV-TEMP-FLOAT-GUARD */
-                    t.kind=TK_ERR; t.s="<error>"; tok_push(t); p=g; continue;   /* S4：整个字面量吞成一个出错记号 */
+                    /* U1-1 解封十进制形态：三进制原生解析，文本→TF45 raw 入 numw，s 挂浮点标记。
+                     * 十六进制浮点（0x1p3）语义不同（p 是 2 的幂，非 10 的幂），本解析器按十进制字符
+                     * 走位会静默错编（格式相同≠字段语义相同）——保持 float_guard 拒绝，留给 U3 按
+                     * C23 hex-float 语义单独实现。 */
+                    /* TRV-TEMP-FLOAT-GUARD: hex 浮点字面量（0x1p3）暂拒，留给 U3 */
+                    if(base==16){ float_guard(LEX.LEXLINE,"literal",num_start,(int)(g-num_start),NULL);
+                        t.kind=TK_ERR; t.s="<error>"; tok_push(t); p=g; continue; }
+                    /* U1-1：字面量本身携带浮点类型，必须置 FLOAT_SEEN 让 fsem 语义走查覆盖
+                     * 「只有浮点字面量、无浮点类型名」的程序（如 int x = 1.5 的整浮转换拦截）。 */
+                    LEX.FLOAT_SEEN=1;
+                    { char*ff=malloc((size_t)(g-num_start)+1); memcpy(ff,num_start,(size_t)(g-num_start)); ff[g-num_start]=0;
+                      t.numw=trv_dec_to_tf45(ff,(int)(g-num_start)); free(ff); }
+                    t.s=TRV_FLT_MARK; t.kind=TK_NUM; tok_push(t); p=g; continue;
                 }
             }
             /* C 整型后缀 U/L/LL（宿主源码与自举互编都要）。2026-12-05：后缀串记入
@@ -1854,12 +1872,14 @@ static void lex(const char*src){
             exit(1);
         }
         if(*p=='.'&&p[1]>='0'&&p[1]<='9'){
-            /* 无整数部分的浮点字面量（.5 / .5e3）：经 float_guard 统一拒绝（TRV-TEMP-FLOAT-GUARD） */
+            /* 无整数部分的浮点字面量（.5 / .5e3）：U1-1 解封，三进制原生解析 */
             const char*g=p+1; while(*g>='0'&&*g<='9')g++;
             if(*g=='e'||*g=='E'){ g++; if(*g=='+'||*g=='-')g++; while(*g>='0'&&*g<='9')g++; }
             if(*g=='f'||*g=='F'||*g=='l'||*g=='L') g++;
-            float_guard(LEX.LEXLINE,"literal",p,(int)(g-p),NULL);   /* TRV-TEMP-FLOAT-GUARD */
-            t.kind=TK_ERR; t.s="<error>"; tok_push(t); p=g; continue;   /* S4：同上 */
+            LEX.FLOAT_SEEN=1;   /* U1-1：同上，字面量浮点类型触发 fsem 语义走查 */
+            { char*ff=malloc((size_t)(g-p)+1); memcpy(ff,p,(size_t)(g-p)); ff[g-p]=0;
+              t.numw=trv_dec_to_tf45(ff,(int)(g-p)); free(ff); }
+            t.s=TRV_FLT_MARK; t.kind=TK_NUM; tok_push(t); p=g; continue;
         }
         /* 多字符运算符 */
         static const char*ops[]={"...","<<=",">>=","==","!=","<=",">=","&&","||","<<",">>","++","--","->",
@@ -5143,7 +5163,8 @@ static int fsem(Node *n, int line){
     Type *lt,*rt; int f,g,k; const char *op;
     if(!n) return 0;
     switch(n->k){
-    case N_NUM: case N_STR: case N_SIZEOF: case N_ERR: return 0;    /* sizeof 的操作数不求值；字面量词法层已拒；毒化表达式不报 */
+    case N_NUM: return (n->s&&!strcmp(n->s,TRV_FLT_MARK))?1:0;    /* U1-1：浮点字面量返回浮点性；整型返回 0 */
+    case N_STR: case N_SIZEOF: case N_ERR: return 0;    /* sizeof 的操作数不求值；毒化表达式不报 */
     case N_VAR: return type_is_float_t(expr_type_adt(n));
     case N_INDEX:
         if(fsem(n->r,line)>0) float_on(line,"truth","array subscript",expr_type_adt(n->r));
@@ -10057,6 +10078,8 @@ static Type *expr_type_calc(Node*n){
     Type *t;
     switch(n->k){
     case N_NUM: {
+        /* U1-1：浮点字面量（s 挂 TRV_FLT_MARK="F"）→ 浮点类型。默认 double（C 约定无后缀为 double）。 */
+        if(n->s&&!strcmp(n->s,TRV_FLT_MARK)) return type_basic(CX.types,TY_DOUBLE);
         /* 整型字面量后缀（2026-12-05）：L→long、LL→long long；U 组合为对应无符号。
          * 本 ABI 各整型同宽（9 tryte）——区分只为 _Generic/typeof 的类型标识。 */
         const char*suf=n->s;
@@ -13590,6 +13613,31 @@ static uint64_t trv_bn_div_round(const TriBn *N,const TriBn *D){
     if(trv_bn_cmp(&tmp,D)>=0) q++;
     return q;
 }
+/* U1-1 三进制原生解析辅助：a *= 10^n（a 为十进制累加器；n≥0）。纯整数。 */
+static void trv_bn_mul10pow(TriBn *a,int n){
+    while(n-->0){
+        uint64_t carry=0; int i;
+        for(i=0;i<a->n;i++){ uint64_t x=(uint64_t)a->w[i]*10+carry;
+            a->w[i]=(uint32_t)(x%4294967296ULL); carry=x/4294967296ULL; }
+        while(carry&&a->n<TRV_BN_LIMBS){ a->w[a->n++]=(uint32_t)(carry%4294967296ULL); carry/=4294967296ULL; }
+        trv_bn_trim(a);
+    }
+}
+/* U1-1 三进制原生解析辅助：A/B 长除得 ≤3^34 的商与"2×余数 vs B"比较（半升舍入判据）。
+ * 返回商（uint64，累加位 i<64）；*tie: >0 进位、=0 平局、<0 不进。 */
+static uint64_t trv_bn_divmod_round(const TriBn *A,const TriBn *B,int *tie){
+    TriBn rem,tmp; uint64_t q=0; int i,bl=trv_bn_bitlen(A);
+    trv_bn_zero(&rem);
+    for(i=bl-1;i>=0;i--){
+        trv_bn_shl(&rem,1);
+        if(trv_bn_bit(A,i)){ rem.w[0]+=1; if(rem.n==0) rem.n=1; }
+        trv_bn_trim(&rem);
+        if(trv_bn_cmp(&rem,B)>=0){ trv_bn_sub(&rem,B); if(i<64) q+=trv_pow2u(i); }
+    }
+    trv_bn_copy(&tmp,&rem); trv_bn_shl(&tmp,1);
+    *tie=trv_bn_cmp(&tmp,B);
+    return q;
+}
 /* v=m×2^e2（m>0）与 3^k 比较：返回 trv_bn_cmp 口径。 */
 static int trv_bin64_cmp_pow3(uint64_t m,int e2,long k){
     TriBn N,D,L,R;
@@ -13676,6 +13724,102 @@ static int tf45_selftest(void){
         }
     }
     fprintf(stderr,"TF45ENC_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
+    return bad;
+}
+
+/* ===== U1-1：浮点字面量三进制原生解析（十进制输入文本 → TF45 raw） =====
+ * 路线：照搬 strtod_tri.c + D3 Fraction oracle（exact_round），全程 TriBn 大整数：
+ *   累加有效数字到 A（base 2^32），记录十进制指数 P（小数点 + e/E）；
+ *   构造 num=A×10^P (P≥0) 或 A、den=10^(-P) (P<0)；
+ *   归一化到 num/den ∈ [3^33,3^34)：按 bitlen 差快速 ×3^k，再逐 ×3/÷3 校正；
+ *   长除得 34-trit 尾数 q、半升舍入（2×余 ≥ den 进位）；
+ *   raw = q + (bias+33-x)×3^34，负号 +3^44。
+ * 无 binary64 / IEEE754 / 浮点关键字 / struct.pack——两列纯整数同构，消除双轨。
+ * PLACEHOLDER-EXACT-ROUND */
+static tri_uw trv_dec_to_tf45(const char *s,int len){
+    TriBn num,den,tmp,t2; int i=0,neg=0,P=0,dot=0,seen=0,nz=0,x=0,k;
+    uint64_t acc=0; int sig=0; uint64_t q; int tie;
+    tri_uw raw,PM,PS,INF;
+    while(i<len&&(s[i]==' '||s[i]=='\t'||s[i]=='\n'||s[i]=='\v'||s[i]=='\f'||s[i]=='\r')) i++;
+    if(i<len&&s[i]=='+') i++; else if(i<len&&s[i]=='-'){ neg=1; i++; }
+    for(;i<len;i++){
+        unsigned char c=(unsigned char)s[i];
+        if(c=='.'&&!dot){ dot=1; continue; }
+        if(c>='0'&&c<='9'){
+            int d=c-'0'; seen=1; if(dot) P--;
+            if(sig<20){ if(!(nz==0&&d==0)){ acc=acc*10+(uint64_t)d; nz=1; sig++; } }
+            continue;
+        }
+        if(c=='e'||c=='E'){
+            int j=i+1,en=0,ev=0,any=0;
+            if(j<len&&(s[j]=='+'||s[j]=='-')){ en=(s[j]=='-'); j++; }
+            while(j<len&&s[j]>='0'&&s[j]<='9'){ ev=ev*10+(s[j]-'0'); if(ev>20000) ev=20000; any=1; j++; }
+            if(any){ P+= en? -ev: ev; i=j-1; }
+            continue;
+        }
+        break;
+    }
+    if(!seen||acc==0) return neg?trv_tf_p3(44):0;   /* 全零 = ±0，负零映射 +3^44 */
+    trv_bn_from_u64(&num,acc); trv_bn_from_u64(&den,1);
+    if(P>=0) trv_bn_mul10pow(&num,P); else trv_bn_mul10pow(&den,-P);
+    /* 快速归一化：k = max(0,(bitlen(num)-bitlen(den))*6309/10000 - 33) */
+    k=(trv_bn_bitlen(&num)-trv_bn_bitlen(&den))*6309/10000-33;
+    if(k>0){ trv_bn_mul3n(&den,k); x-=k; }
+    /* 逐 ×3/÷3 校正到 [3^33,3^34)：num ≥ den×3^34 → den×3；num < den×3^33 → num×3 */
+    trv_bn_from_u64(&tmp,1); trv_bn_mul3n(&tmp,34);      /* tmp=3^34 */
+    trv_bn_copy(&t2,&den); trv_bn_mul3n(&t2,34);         /* t2=den×3^34 */
+    for(;;){
+        trv_bn_copy(&t2,&den); trv_bn_mul3n(&t2,34);
+        if(trv_bn_cmp(&num,&t2)<0) break;
+        trv_bn_mul3(&den); x--;
+    }
+    trv_bn_copy(&t2,&den); trv_bn_mul3n(&t2,33);         /* 固定阈值 den×3^33（不随 num 涨） */
+    for(;;){
+        if(trv_bn_cmp(&num,&t2)>=0) break;
+        trv_bn_mul3(&num); x++;                          /* 只 num×3，阈值恒定 */
+    }
+    q=trv_bn_divmod_round(&num,&den,&tie);
+    if(tie>=0){ q++; }                                   /* 半升：2×余 ≥ den 进位 */
+    PM=trv_tf_p3(34);
+    if((tri_uw)q>=PM){ q=(uint64_t)trv_tf_p3(33); x++; }
+    PS=trv_tf_p3(33); (void)PS; (void)tmp;
+    raw=(tri_uw)q+(tri_uw)(TRV_TF_BIAS_W+33-x)*PM;
+    INF=trv_tf_p3(44);
+    if(neg) raw+=INF;
+    return raw;
+}
+
+/* TRV_FPARSE_SELFTEST=1：15 组十进制文本经 trv_dec_to_tf45 与 D3 Fraction oracle 固化期望逐位对拍。
+ * 期望值由 tests/trirv_float_libc_e2e.py:oracle_strtod（Fraction 精确）离线生成，拆 hi×2^64+lo。 */
+static int tfparse_selftest(void){
+    static const struct { const char*s; uint64_t hi,lo; } C[]={
+        {"1.5",26ULL,12770105175357274425ULL},
+        {"0.5",26ULL,12753427993657607856ULL},
+        {"1.0",26ULL,12767325645073996663ULL},
+        {"1.",26ULL,12767325645073996663ULL},
+        {"2.5",26ULL,12775664235923829948ULL},
+        {"0.1",26ULL,12726744502938141345ULL},
+        {"1e5",26ULL,12937952719386806830ULL},
+        {"1.5e-3",26ULL,12667782327038970190ULL},
+        {"3.141592653589793",26ULL,12784265200819358224ULL},
+        {"100.0",26ULL,12835338349042595716ULL},
+        {"0.75",26ULL,12757597289082524498ULL},
+        {"1e-5",26ULL,12588165294832944993ULL},
+        {"1e10",26ULL,13111253448500772520ULL},
+        {"123.456",26ULL,12836948143174066412ULL},
+        {"0.0",0ULL,0ULL}
+    };
+    int bad=0,k,n=(int)(sizeof C/sizeof C[0]);
+    for(k=0;k<n;k++){
+        tri_uw want=(tri_uw)C[k].hi*trv_pow2w(64)+(tri_uw)C[k].lo;
+        tri_uw got=trv_dec_to_tf45(C[k].s,(int)strlen(C[k].s));
+        if(got!=want){
+            bad++; fprintf(stderr,"FPARSE %s: got %llu:%llu want %llu:%llu\n",C[k].s,
+                (unsigned long long)(got/trv_pow2w(64)),(unsigned long long)got,
+                (unsigned long long)(want/trv_pow2w(64)),(unsigned long long)want);
+        }
+    }
+    fprintf(stderr,"FPARSE_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
     return bad;
 }
 
@@ -14500,6 +14644,8 @@ int main(int argc,char**argv){
       if(st&&*st) return fmem_selftest()?95:0; }
     { const char*st=getenv("TRV_TF45ENC_SELFTEST");  /* B3-3a：binary64→TF45 编码与权威 oracle 逐位一致 */
       if(st&&*st) return tf45_selftest()?96:0; }
+    { const char*st=getenv("TRV_FPARSE_SELFTEST");   /* B3-4/U1-1：十进制文本→TF45 raw 三进制原生解析 */
+      if(st&&*st) return tfparse_selftest()?98:0; }
     { const char*st=getenv("TRV_FVAL_SELFTEST");     /* B3-3b：freg 值域设施（混合编号/8槽池/算术搬运FCVT逐位对拍） */
       if(st&&*st) return fval_selftest()?97:0; }
     { const char*st=getenv("TRV_HIR_L3_SELFTEST");   /* M3-3d-2（O-1c）：层 3 冲突访问矩阵 12 例 */

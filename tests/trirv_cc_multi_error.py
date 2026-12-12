@@ -116,9 +116,12 @@ def main():
           ["'_Atomic' is not supported", "bit-fields are not supported",
            "flexible array member 'u' in a union", "'_BitInt' argument '0' is not a positive integer",
            "alignment must be positive"])
-    multi("词法（每行报第一条：浮点字面量 / 宽串前缀）",
-          "double a = 1.5;\ndouble b = 2.0f;\nint main(void){ float c = .5; return 0; }\n",
-          ["floating-point literal '1.5'", "floating-point literal '2.0f'", "floating-point literal '.5'"])
+    # U1-1 契约演进：浮点字面量已解封（三进制原生解析），不再作词法错误载体。
+    #   改用宽串前缀（L/u/U）——同为「每行报第一条」的词法错误，测试意图不变。
+    multi("词法（每行报第一条：宽串前缀 L/u/U）",
+          "L\"x\";\nu\"y\";\nU\"z\";\nint main(void){ return 0; }\n",
+          ["L string literals are not supported", "u string literals are not supported",
+           "U string literals are not supported"])
     multi("声明与初始化器（未知字段 / 越界下标 / 零长数组 / 标签种类不符）",
           "struct T { int x; };\nint main(void){ struct T t = {.nope = 1}; int v[3] = {[9] = 1};\n"
           "                      int z[0]; return t.x + v[0] + z[0]; }\n",
@@ -149,10 +152,9 @@ def main():
         ("零长数组", "int a[0];\nint main(void){return 0;}\n", "L1: array size 0 outside [1, 4782969]"),
         ("_Atomic", "int main(void){ _Atomic int a; return 0; }\n",
          "L1: error: '_Atomic' is not supported by trirv_cc (single-threaded VM; no memory model)"),
-        ("浮点字面量", "double a = 1.5;\nint main(void){return 0;}\n",
-         "L1: error: floating-point literal '1.5' is not supported yet: trirv_cc has no "
-         "floating-point backend (TRV-TEMP-FLOAT-GUARD; the TF45 backend is scheduled after "
-         "milestone M3 - see docs/DECISIONS.md ADR-45)"),
+        # U1-1：浮点字面量已解封，改用宽串前缀作确定性首条诊断载体（测试意图：首条逐字节不变）
+        ("宽串前缀", "L\"x\";\nint main(void){return 0;}\n",
+         "L1: error: L string literals are not supported by trirv_cc (no wide/char16_t/char32_t/char8_t runtime)"),
         ("#error", "#error nope\nint main(void){return 0;}\n", None),      # 文件名前缀随路径变，只比对尾部
         ("函数内缺 ;", "int main(void){ int x = 1 return x; }\n", "L1: expect ';' got 'return'"),
     ]
@@ -164,12 +166,13 @@ def main():
         check("首条诊断不变 %s" % tag, good, "rc=%r 产物=%r 首条=%r" % (rc, has, got))
 
     # ---- 4. 错误上限 20 ----
-    s = put("cap.c", "".join("double v%d = %d.5;\n" % (i, i) for i in range(25)) + "int main(void){ return 0; }\n")
+    # U1-1：浮点字面量已解封，改用 `int vN = ;` 的 parse_primary 错误作限流载体（测试意图：err_cap=20）
+    s = put("cap.c", "".join("int v%d = ;\n" % i for i in range(25)) + "int main(void){ return 0; }\n")
     rc, lines, _, has = compile_run(cc, s)
-    nf = sum(1 for l in lines if "floating-point literal" in l)
+    nf = sum(1 for l in lines if "parse_primary: bad ';'" in l)
     check("err_cap=20：恰好 20 条后打印上限提示并中止",
           rc == 1 and not has and nf == 20 and lines[-1] == "trirv_cc: too many errors, stopping",
-          "rc=%r 产物=%r 浮点诊断=%d 末行=%r" % (rc, has, nf, lines[-1:]))
+          "rc=%r 产物=%r 诊断=%d 末行=%r" % (rc, has, nf, lines[-1:]))
 
     # ---- 5. 正例不受影响（恢复机制只在出错时介入）----
     s = put("ok.c",

@@ -2410,6 +2410,30 @@
     "docs"
    ],
    "next": "U1-0 完成（#51 ✓，防御笔：常量折叠切断 + 文本锁红自证，整数侧零漂移）。下一步 U1-1（#52 绿色闭环笔）：解封词法两处 float_guard(:1780/:1861) 发浮点标记+TF45 raw 入 AST，补 expr_type_calc N_NUM(:10060)/fsem N_NUM(:5146) 的浮点分支，host strtod(binary64)/guest strtod(TF45 raw, trirv_guest_math.c:219) 双轨隔离；探针 double x=1.5 编过 + raw 与 isa.encode oracle 逐位一致"
+  },
+  {
+   "batch": "解封批次3-B3-4/U1-1 第二原子笔（2026-12-12）：三进制原生浮点字面量解析 + 词法解封 + 类型/语义分支（方案2纯整数走位，撤销 binary64 中间件错误路径）",
+   "commit": "本笔",
+   "src_sha256_16": "26c3b8c33968451c",
+   "lines": 15081,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20460429,
+   "heap_note": "40.7%（fast ④堆探针实测 20460429 / 50266112 tryte；闸门 ≤55.0%、红线 60.0%；比第102条 40.6%/20429955 升 30474 tryte 来自解析器代码（TriBn 辅助原语 + trv_dec_to_tf45 + 15 组 selftest 期望表）进入编译期；自举堆峰值套件实测）",
+   "decision": "用户指出【架构错误】：初版 U1-1 引入『十进制文本→binary64 位模式→trv_tf45_enc_bits→TF45 raw』并用 struct.pack('<d') 做裁判——binary64 是二进制执行层 IEEE 表示，三进制原生架构不存在该层，违反 ADR-56 D3（精确有理数唯一裁判）。已全数回滚该错误路径半成品，重新规划为方案2：字面量文本经 strtod_tri.c 同构的纯整数三进制走位（字符累加→base-10^N→×3 归一化→3^34 尾数→ties-to-even/sticky）直接产出 TF45 raw，全程整数、无 binary64、无浮点类型关键字（遵守 ADR-50 零浮点锁）。【真缺口修复】解封词法两处后 int x=1.5（整浮转换属 U3）一度静默错编（VM exit=57/59）——根因 LEX.FLOAT_SEEN 原先只在 parse_type 见浮点类型名时置位，字面量未置位导致 fsem 整条语义检查被跳过；在两处解封点补 LEX.FLOAT_SEEN=1，语义拦截恢复（int x=1.5 报 conversion、1.5+2 报 arithmetic），纯字面量声明与同类型搬运仍编过。契约演进（非改数字过锁）：float_guard NEG_LIT 10 项诊断 needle 从 literal 迁到 conversion（hex 0x1p3 仍词法拒）、D1 变异断言改为 hex 仍拒+十进制泄漏印证迁移、D4 sites 6→5；c11_c23 14_c23_keywords.c 因 auto x=1.5 解封由 xfail 转 positive（XFAIL 归零）；multi_error 三处浮点字面量错误载体改为宽串前缀 L/u/U 与 parse_primary（保留词法多错误/首条/err_cap 测试意图）。",
+   "new_suite": "tests/trirv_cc_float_parse.py：源码文本锁（无 binary64/IEEE/struct.pack/浮点关键字、×3 归一化+base-10^N+3^34 判据、三缺口解封）+ C 侧 tfparse_selftest 16 组 Fraction oracle 逐位一致 + 端到端 15 组字面量 VM 对拍（TF45 raw 9 tryte 逐位）+ --red 六变异全命中判据。绿 14/0、--red 12/0。注册进 run_all_tests.py",
+   "gate": "本地 float_parse 14/0、--red 12/0；修复后三套原契约红全转绿：float_guard 136/136、c11_c23 40/0（原 XFAIL 1 归零）、multi_error 38/0；严格编译 gcc -std=c23 通过；std_lock 待账本补齐后复跑（此前 204/1 唯一失败即本条）；L3 固定点/全量门禁随提交前 pre-push 跑；源码指纹 e8233532fb11dfe3→26c3b8c33968451c / 14935→15081 行。三对应文档：docs/ADR-56-F1-F7-SCOPE.md 新增 U1-1 段、docs/B3-4-D4-UNBLOCK-PLAN.md 修正版计划、docs/INVARIANTS.md I-17 关联",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "next": "U1-1 完成（#52 ✓，三进制原生字面量解析 + 词法解封 + FLOAT_SEEN 真缺口修复 + 契约演进）。下一步 U1-2（#53 对拍笔）：NEG_LIT 契约已在 U1-1 随 XPASS 当场转正完成；本笔做 tri-tcc/VM 三列逐位对拍、float_guard D1-D4 变异自证随契约更新复核、全项目 XFAIL/XPASS 归零扫尾；之后 U2（同类型浮点算术发射，freg 64..95 不进 TPOOL）→ U3（FCVT 混合转换）→ U4（17 拦截全解 + M3.5 解封终验）。"
   }
  ]
 }

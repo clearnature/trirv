@@ -84,11 +84,7 @@
       "std": "c23",
       "kind": "positive",
       "exit": 0,
-      "trirv_cc": {
-        "kind": "xfail",
-        "error": "floating-point literal",
-        "note": "卡在 auto x = 1.5：trirv_cc 无浮点后端（TF45 浮点在 tri-tcc）。auto/constexpr/bool/static_assert 本身已支持——见 94_c23_keywords_int.c"
-      }
+      "_u1_1_note": "U1-1：auto x = 1.5 已由三进制原生字面量解析编过（TF45 raw 9 tryte），原 trirv_cc xfail 覆盖移除，回归顶层 positive"
     },
     {
       "file": "93_bitint.c",

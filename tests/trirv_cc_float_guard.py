@@ -270,7 +270,16 @@ int main(void){ long double _Complex c = addc(a, b); if (__real__ c != 11 || __i
 LIBC_UNITS = ["ecvt_tri.c", "fcvt_tri.c", "gcvt_tri.c", "ecvt_mono_tri.c"]
 
 LITS = ["1.5", ".5", "1e5", "1.0", "0x1p3", "1f", "1.5e-3L", "1.", "1.f", "2F", ".5e3"]
-NEG_LIT = [("字面量 %s" % l, "int main(void){ int x = %s; return x; }" % l, l) for l in LITS]
+# U1-1 契约演进：十进制浮点字面量已解封（三进制原生解析→TF45 raw），本用例 `int x = <lit>`
+# 的拦截点从「词法字面量拒绝」移到「语义整浮转换拒绝」（转换属 U3，本笔不解）——诊断文本改为
+# `floating-point conversion 'double -> int'`。hex 浮点（0x1p3）仍由词法拒绝，保留原 needle。
+# 位型逐位对拍由 trirv_cc_float_parse.py 的端到端 VM 探针覆盖，此处只钉死"仍被响亮拒绝"。
+NEG_LIT = [
+    ("字面量 %s" % l,
+     "int main(void){ int x = %s; return x; }" % l,
+     ("0x1p3" if l == "0x1p3" else "floating-point conversion"))
+    for l in LITS
+]
 
 # 负例公共前缀：g 是已定义的 double 全局；a/b/arr 由 g 同类型初始化（合法），i 是 int。
 PRE = ("double g;\n"
@@ -508,9 +517,22 @@ def main():
                   if compile_c(m1, d, "fg_m1_%d" % i, src)[0] == 0]
         check("D1 能红：关掉语义检查后语义负例全部被放行（共 %d 个，实际 %d）" % (len(NEG_SEM), len(leaked)),
               len(leaked) == len(NEG_SEM), [t for t, _, _ in NEG_SEM if t not in leaked][:6])
-        still = [tag for i, (tag, src, needle) in enumerate(NEG_LIT)
-                 if run_neg(m1, d, src, needle, 200 + i) is not None]
-        check("D1 字面量拦截仍在（变异体上 %d/%d 仍被拒）" % (len(NEG_LIT) - len(still), len(NEG_LIT)), not still, still)
+        # U1-1 契约演进：十进制字面量已解封，其拦截点迁移到语义层（kind=conversion），
+        #   变异关掉语义检查后十进制 10 项应当泄漏（编过），印证它们确实走语义层；
+        #   hex 浮点（0x1p3）仍在词法层（kind=literal），变异不碰，须仍被拒。
+        hex_neg = [l for l in LITS if l.startswith("0x")]
+        dec_neg = [l for l in LITS if not l.startswith("0x")]
+        hex_still = [l for l in hex_neg
+                     if run_neg(m1, d, "int main(void){ int x = %s; return x; }" % l,
+                                "0x1p3", 200 + LITS.index(l)) is None]
+        dec_leaked = [l for l in dec_neg
+                      if compile_c(m1, d, "fg_m1_lit%d" % LITS.index(l),
+                                   "int main(void){ int x = %s; return x; }" % l)[0] == 0]
+        check("D1 能红：hex 词法拦截仍在（变异体上 %d/%d 仍被拒）"
+              % (len(hex_still), len(hex_neg)), len(hex_still) == len(hex_neg), hex_neg)
+        check("D1 能红：十进制字面量拦截已迁语义层，关掉后 %d/%d 泄漏（印证契约迁移）"
+              % (len(dec_leaked), len(dec_neg)), len(dec_leaked) == len(dec_neg),
+              [l for l in dec_neg if l not in dec_leaked][:6])
         # 关掉后三例都重新编得过。前两例静默算错（exit 0，宿主 5）；第三例是两个未初始化（为 0）的
         # double 相除，按整数语义落到除零陷阱 exit 136——比静默更响，但同样是错编的运行期后果。
         for j, (tag, src, wvm) in enumerate([
@@ -556,8 +578,10 @@ def main():
              or 'else t=type_basic(CX.types,TY_LDOUBLE);' in l]
     allow_unmarked = [i + 1 for i in allow if not any(MARK in lines[j] for j in range(max(0, i - 4), i + 2))]
     # 语义层三个调用点：float_conv（转换）/ float_on（算术、比较、真值…）/ fsem_call（经函数指针的浮点实参）
-    check("D4 拦截点标记齐全：float_guard 出现 %d 处（定义 1 + 字面量 2 + 语义调用 3），逐处带 %s" % (len(sites), MARK),
-          len(sites) == 6 and not unmarked, "未标记行 %r" % unmarked)
+    # U1-1 契约演进：十进制字面量两处解封，词法层只剩 hex 一处 guard；原题「定义1+字面量2+语义3=6」
+    #   变为「定义1+hex字面量1+语义3=5」。语义调用点 3 处（conv/on/arg）仍全在。
+    check("D4 拦截点标记齐全：float_guard 出现 %d 处（定义 1 + hex 字面量 1 + 语义调用 3），逐处带 %s" % (len(sites), MARK),
+          len(sites) == 5 and not unmarked, "当前 %d 处；未标记行 %r" % (len(sites), unmarked))
     check("D4 放行分支带标记：parse_type 的 double/float 与 long double 两处（共 %d 处）" % len(allow),
           len(allow) == 2 and not allow_unmarked, "未标记行 %r" % allow_unmarked)
     float_units = []
