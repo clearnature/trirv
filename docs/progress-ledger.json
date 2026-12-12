@@ -2434,6 +2434,29 @@
     "docs"
    ],
    "next": "U1-1 完成（#52 ✓，三进制原生字面量解析 + 词法解封 + FLOAT_SEEN 真缺口修复 + 契约演进）。下一步 U1-2（#53 对拍笔）：NEG_LIT 契约已在 U1-1 随 XPASS 当场转正完成；本笔做 tri-tcc/VM 三列逐位对拍、float_guard D1-D4 变异自证随契约更新复核、全项目 XFAIL/XPASS 归零扫尾；之后 U2（同类型浮点算术发射，freg 64..95 不进 TPOOL）→ U3（FCVT 混合转换）→ U4（17 拦截全解 + M3.5 解封终验）。"
+  },
+  {
+   "batch": "解封批次3-B3-4/U1-2 第三原子笔（2026-12-12）：浮点字面量三列逐位对拍 + XFAIL/XPASS 归零复核 + ADR-56:149 权威口径回归 D3（纯测试+文档笔，源码指纹沿用上笔）",
+   "commit": "本笔",
+   "src_sha256_16": "26c3b8c33968451c",
+   "lines": 15081,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20460429,
+   "heap_note": "40.7%（本笔纯测试+文档改动，未改 cc/trirv_cc.c，源码指纹与堆峰值沿用第103条实测值 20460429 / 50266112 tryte；std_lock 205/0 确认账本贴着当前源码）",
+   "decision": "U1-2 对拍笔：三列分工实测——trirv_cc 走三进制原生走位（字面量 raw 落整数栈槽）、tri-tcc 走 ADR-17 冻结口径（host strtod→binary64→tri_tf45_raw，真实 F 后端）、VM 列实跑逐 tryte 比对。Fraction 精确有理数独立裁判（禁 struct.pack('<d')）。实测边界：一致组（二进制精确值 1.5/.5/2.5/.75/1.0 + π）三列 raw 逐位严格一致 6/6——π 的 binary64 舍入与精确有理数舍入在 TF45 34-trit 尾数下同值、1 ulp 差被精度吸收；差异组（十进制非精确 0.1/1e-5）trirv_cc=Fraction oracle（0.1 最低 tryte 170）、tri-tcc=Fraction+1（171，即 0x…2A1→0x…2A2）差恰 +1 2/2，按 ADR-17 双列豁免显式登记为表示层差异、不藏 XFAIL，锁硬断言差异恒 +1 任一列漂移即红。归零复核：expectations.json 无 trirv_cc xfail 残留、float_guard 无 expectedFailure、fast 全量 XFAIL/XPASS 均 0。口径修正（回归既有裁决非改数字过锁）：ADR-56:149 原『权威=strtod→binary64 位模式』按 D3『精确有理数唯一裁判』改为『权威=精确有理数 0x…2A1，binary64 路径是 tri-tcc 表示层差异』；trv_tf45_enc_bits 地基保留但不进字面量生产路径。",
+   "new_suite": "tests/trirv_cc_float_threeway.py：三列逐位对拍锁（一致组 6/6 严格一致 + 差异组 2/2 ADR-17 +1 登记 + Fraction oracle 独立复算禁 struct.pack + 源码文本判据钉死无 binary64/×3 归一化/FLOAT_SEEN 两处置位/hex 仍拒）+ XFAIL/XPASS 归零复核；--red 五变异（删×3/删 base-10^N/删 FLOAT_SEEN/引 binary64 标识符/恢复 hex 放行）全命中判据 + 基线非恒红断言。绿 17/0、--red 11/0。注册进 run_all_tests.py",
+   "gate": "本笔纯测试+文档改动，未改编译器源码：std_lock 205/0（账本贴当前源码指纹 26c3b8c3）；新锁绿 17/0、--red 11/0；push 前全量门禁随提交 pre-push 跑（预期 197 套）。源码指纹/行数/堆峰值沿用第103条未变。三对应文档：ADR-56 新增 U1-2 段 + 修正 :149 权威口径、账本 104 条",
+   "census": [
+    "tests",
+    "docs"
+   ],
+   "next": "U1-2 完成（#53 ✓，三列对拍 + ADR-17 表示层差异登记 + XFAIL/XPASS 归零 + ADR 口径回归 D3）。下一步 U2（#54 绿色放量）：放行 1.0+2.0 同类型浮点算术，eval_bin 按浮点类型分派 emit_farith_v，值域从整数栈槽 raw 切 freg 虚拟号(64..95)，FLW/FSW 搬运闭环；硬约束 eval 返回寄存器号 >=64 绝不进整数 TPOOL；三列对拍 XPASS 当场转 PASS。"
   }
  ]
 }

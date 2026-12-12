@@ -146,7 +146,7 @@ B1 原任务措辞「在 `trirv_cc` 记录字里给 TF45 类型表示」经源�
 
 | 真缺口 | 实测 | 本笔落点 |
 |---|---|---|
-| 输入是 binary64 位模式而非十进制文本 | 原型实测：十进制精确值 1/10 编码 `0x…2A1`，权威（strtod→binary64 `0x3FB999999999999A`）编码 `0x…2A2`，差 1 ulp。tri-gen 权威路径先 `strtod` 再编码 | `trv_tf45_enc_bits(uint64_t u)` 输入 binary64 **位模式**；文本→位模式的 strtod 在调用方（B3-3b 接词法层时）完成 |
+| 输入是 binary64 位模式而非十进制文本 | 原型实测：十进制精确值 1/10 编码 `0x…2A1`，binary64 桥（strtod→`0x3FB999999999999A`→编码）得 `0x…2A2`，差 1 ulp。**U1-2 口径修正（回归 ADR-56 D3）**：权威 = **精确有理数**（Fraction 正确舍入）= `0x…2A1`；binary64 路径是 tri-tcc 冻结口径下的**表示层差异**（ADR-17 双列豁免），不是权威 | `trv_tf45_enc_bits(uint64_t u)` 是 binary64→TF45 编码地基（保留供既有自检）；**U1-1 字面量生产路径不走它**，改走 `strtod_tri.c` 同构纯整数三进制走位直接产 raw（详见 U1-1 段） |
 | 自举硬约束：源码不得含浮点运算 | trirv_cc.c 会被 trirv_cc 自身编译（std_lock 205/0）；源码一旦出现浮点字面量/算术即触发 `float_guard`，自举即红 | 全程整数：移植 tri-gen 的 32-bit limb bignum（`TriBn`，~100 行），无 `double/frexp/log/pow`；与 `tri_tf45_bin64_exact` 同构 |
 | 精确舍入需要大整数 | `__uint128` 装不下 `2^86×3^54`（1e-10 原型触发哨兵）；半上舍入必须用余数长除 | `trv_bn_div_round` 长除 + 半上（`rem×2>=D → q++`）；log3 粗估 + `trv_bin64_cmp_pow3` 精确修正；NaN/±Inf/±0/上下溢全分类 |
 
@@ -198,6 +198,16 @@ B3-4 按「从死到活」拆六笔串行（U1-0 → U1-1 → U1-2 → U2 → U3
 - **契约演进（非改数字过锁）**：`float_guard` NEG_LIT 10 项 needle 从 literal 迁到 conversion（hex 仍词法拒）、D1 断言改 hex 仍拒 + 十进制泄漏印证迁移、D4 sites 6→5；`c11_c23` `14_c23_keywords.c` 因 `auto x = 1.5` 解封由 xfail 转 positive（XFAIL 归零）；`multi_error` 三处浮点字面量错误载体改宽串前缀 L/u/U 与 parse_primary（保留词法多错误/首条/err_cap 意图）。
 - **锁**：`tests/trirv_cc_float_parse.py` 绿 14/0、`--red` 六变异全命中判据；C 侧 `tfparse_selftest` 16 组 Fraction oracle 逐位一致；端到端 15 组字面量 VM 对拍（TF45 raw 9 tryte 逐位）。修复后原三套契约红全转绿：float_guard 136/136、c11_c23 40/0、multi_error 38/0；std_lock 205/0。
 - **源码指纹**：`e8233532fb11dfe3` → `26c3b8c33968451c`（14,935 → 15,081 行）。
+
+### B3-4 / D4-U1-2：三列逐位对拍与 XFAIL/XPASS 归零（2026-12-12，账本 104）
+
+- **三列分工**：trirv_cc 走三进制原生走位（U1-1，字面量 raw 落整数栈槽）；tri-tcc 走 ADR-17 冻结口径（host `strtod`→binary64→`tri_tf45_raw`，真实 F 后端）；VM 列实跑两列产物逐 tryte 比对。
+- **实测边界**（`tests/trirv_cc_float_threeway.py`，Fraction 精确有理数独立裁判，禁 `struct.pack('<d')`）：
+  - **一致组**（二进制精确值 `1.5/.5/2.5/.75/1.0` + π）：三列 raw 逐位严格一致（6/6）。实测 π 的 binary64 舍入与精确有理数舍入在 TF45 34-trit 尾数下同值，1 ulp 差被精度吸收。
+  - **差异组**（十进制非精确值 `0.1/1e-5`）：trirv_cc = Fraction oracle（`0.1` 最低 tryte 170），tri-tcc = Fraction**+1**（最低 tryte 171，即 `0x…2A1`→`0x…2A2`），差恰 +1（2/2）。按 **ADR-17 双列豁免**显式登记为「表示层差异」，**不藏成 XFAIL**；锁硬断言差异恒为 +1，任一列漂移即红。
+- **归零复核**：`c11_c23/expectations.json` 无 `trirv_cc` xfail 残留（U1-1 已将 `14_c23_keywords.c` 转正）；`float_guard` 无 expectedFailure 装饰。全量 fast XFAIL/XPASS 均 0。
+- **口径修正（回归既有裁决，非改数字过锁）**：上表（:149）原写「权威=strtod→binary64 位模式」，按 D3「精确有理数唯一裁判」改为「权威=精确有理数 `0x…2A1`，binary64 路径是 tri-tcc 表示层差异」。`trv_tf45_enc_bits` 地基保留但明确不进字面量生产路径。
+- **锁**：`tests/trirv_cc_float_threeway.py` 绿 17/0、`--red` 11/0（五变异真生效且命中判据 + 基线非恒红断言）。注册进 `run_all_tests.py`。
 
 ## 后果与验收
 

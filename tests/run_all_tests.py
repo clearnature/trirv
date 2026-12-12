@@ -149,6 +149,7 @@ SUITES = [
     ("trirv_cc_fval_domain.py",   "B3-3b freg 值域设施锁（整数0..31/freg虚拟号64..95混合编号判据、8槽分配器满池拒否与复用、算术搬运FCVT三类包装只接fval混用即拒、11组机器码与isa.encode逐位一致、43/43自检、调用面封闭不进eval/lex；--red 五变异真生效）", False, None),
     ("trirv_cc_float_literal.py", "B3-4/U1-0 浮点常量折叠切断防御锁（eval_bin 强度削减前按 expr_type_adt 判 nm/vr 浮点即切断、判据在 mul_chain_cost 前、整数折叠路径保留、5 白盒自检+整数行为不回归；--red 四变异命中判据）", False, None),
     ("trirv_cc_float_parse.py",   "B3-4/U1-1 浮点字面量三进制原生解析锁（十进制文本→TF45 raw 纯整数走位、无 binary64/IEEE754、15组与Fraction oracle逐位一致、三缺口解封；--red 变异真生效）", False, None),
+    ("trirv_cc_float_threeway.py", "B3-4/U1-2 浮点字面量三列对拍笔（trirv_cc三进制走位/tri-tcc ADR-17冻结口径/VM三列逐位对拍、二进制精确值+π三列一致、十进制非精确值按ADR-17登记TCC=Fraction+1表示层差异不藏XFAIL、XFAIL/XPASS归零复核；--red 变异真生效）", False, None),
     ("trirv_float_vm_cvt.py",     "VM 浮点转换/加法/比较回归 3 项",  False, None),
     ("trirv_host_tf45_exact.py",  "host binary64→TF45 精确编码 40 例", False, None),
     ("trirv_algebraic_anchors.py", "代数边界 anchors 9+3 项", False, None),
