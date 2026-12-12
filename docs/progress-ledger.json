@@ -2457,6 +2457,30 @@
     "docs"
    ],
    "next": "U1-2 完成（#53 ✓，三列对拍 + ADR-17 表示层差异登记 + XFAIL/XPASS 归零 + ADR 口径回归 D3）。下一步 U2（#54 绿色放量）：放行 1.0+2.0 同类型浮点算术，eval_bin 按浮点类型分派 emit_farith_v，值域从整数栈槽 raw 切 freg 虚拟号(64..95)，FLW/FSW 搬运闭环；硬约束 eval 返回寄存器号 >=64 绝不进整数 TPOOL；三列对拍 XPASS 当场转 PASS。"
+  },
+  {
+   "batch": "解封批次4-B3-4/U2 第四原子笔（2026-12-12）：同类型浮点四则接 B3 F 后端生产面（eval_bin分派FADD/FSUB/FMUL/FDIV + facq取freg虚拟号64..95 + FLW/FSW搬运raw↔freg + in_tpool值域隔离）+ ADR-57 防御性编码物理约束门禁",
+   "commit": "本笔",
+   "src_sha256_16": "bff3a6c9adeb6cab",
+   "lines": 15192,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20632923,
+   "heap_note": "41.0%（自举实测 20632923 / 50266112 tryte；比上笔 +72494 = 8 槽×9 tryte 的 F 搬运帧 + 少量发射记录，来自 farith_slot_walk 只对含同类型浮点四则的函数预留；整数函数帧逐字节不变）",
+   "decision": "U2 真缺口分派面：eval_bin 在双操作数 type_is_float_t 且 op∈{+,-,*,/} 且非复数分量子树时，走 facq→FLW→emit_farith_v→FSW→LW 闭环，结果落 TPOOL[d0] 维持求值不变量；freg 虚拟号 64..95 在 in_tpool 入口显式排除，绝不进整数 TPOOL。帧布局：gen_func 先 farith_slot_walk 遍历 AST（与 sret_slot_walk 同构切换 CUR_SCOPE——不切会把块内 double 误判成 int 而漏分搬运槽），只有含同类型浮点四则的函数才预留 TRV_FVAL_CAP(8)×9 tryte，fspill>0 亦计入 need_frame 保证叶子函数有 s0 帧。裁判纠错（有实证非改数字过锁）：U2 锁初版 ORACLE 误用『精确十进制结果再编码』，实测 VM 与独立 Fraction→TF45 raw 算术 4/4 一致、与错裁判恰差 ±1 ulp（1.5=3/2 三进制无限小数，字面量已舍入成 raw，F 运算是 raw 上精确运算），按 U1-2 ADR-17 同类表示层差异改用 TF45 raw 精确算术裁判并加独立复算自证。真回归修复：复数 __real__/__imag__ 分量是『类型视图 double、存储整数载荷』的既有 ABI，F 分派按类型误收致 (int)(__real__ c*10+__imag__ c) 从 46 塌成 0；expr_has_cx_part 整棵子树排除后 complex 10/0、type_matrix 57/0 恢复。契约演进（有实证非过锁改数字）：freg_emit/fmem_move/fval_domain/float_literal 四锁的『调用面封闭』改为『只解封到值域包装、裸原语仍禁』，fval_domain 的 func_body 跳过前置声明（同 fn_block 坑）；float_guard 同类型四则负例转出、D1 变异载体换为仍拦的比较式。",
+   "new_suite": "tests/trirv_cc_float_arith.py：U2 同类型浮点算术锁（双操作数浮点分派、emit_farith_v/facq/FLW/FSW/in_tpool 隔离、fsem 算术放行但比较/真值仍拒、Fraction→TF45 raw 独立复算、4 组端到端逐 tryte 对拍、整数侧不回归；--red 六变异含词边界收紧后全命中）。绿 13/0、--red 13/0。另新增 docs/ADR-57-DEFENSIVE-CODING-RAILS.md + tests/trirv_safety_rails.py（把 MISRA/CERT/JPL 规则焊成机检物理约束：R-1 禁 setjmp/longjmp、R-2 goto 目标棘轮≤5、R-3 MEM01-C free 后同一语句不得再用指针、R-4 告警棘轮≤2；R-6/R-7 因纯文本正则假红不造假门禁）。安全门禁绿 4/0、--red 7/0。均注册进 run_all_tests.py。",
+   "gate": "本笔改编译器源码：U2 锁绿 13/0、--red 13/0；复数回归修复后 complex 10/0、type_matrix 57/0；四地基锁契约演进后 freg_emit 22/0、fmem_move 35/0、fval_domain 45/0、float_literal 13/0；float_guard 131/0；安全门禁 4/0、--red 7/0；堆峰值 41.0% < 60% 红线；std_lock 204/1（仅账本指纹过期，本条补齐后转 205/0）；fast 全量 190/198 → 契约演进与真回归修复后预期全绿。push 前全量门禁随提交 pre-push 跑。三对应文档：ADR-56 新增 U2 段、INVARIANTS I-19、ADR-57 防御性编码、账本 105 条。",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "next": "U2 完成（#54 ✓，同类型浮点四则 + F 后端生产面闭环 + 复数 ABI 真回归修复 + 裁判纠错 + ADR-57 安全门禁）。下一步 U3（#55）：混合类型与 FCVT 转换，int a=1.0、float b=a+0.5，按 ITAB funct(5/8=f2i,7=i2f) 严格判向；整浮转换/比较/真值放行须逐笔建红锁，XPASS 当场转 PASS。"
   }
  ]
 }

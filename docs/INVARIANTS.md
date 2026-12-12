@@ -60,6 +60,7 @@
 | I-16 | F 发射原语封闭边界 = **原语 + v 包装层两层**（整数物理号 0..31 / freg 虚拟号 64..95 隔离，包装层可进原语但两层都禁进 `eval`/`load_mem` 生产面） | `tests/trirv_cc_freg_emit.py` 22、 `trirv_cc_fmem_move.py` 35、`trirv_cc_fval_domain.py` 50（含 `--red` 各 30/45/60）；机器码由 `isa.encode` 独立复算 | **已落地（B3-1/2/3b，2026-12-12）**：**架构契约演进**（封闭链路 1 层→2 层，非「为过锁改锁」）；包装层是封闭链路合法一层，但新增断言要求包装本身不进生产面 |
 | I-17 | 浮点操作数不得走整数常量折叠：强度削减前按 `expr_type_adt` 判 `nm`/`vr` 浮点即切断，落通用数值路径 | `tests/trirv_cc_float_literal.py` 13（`--red` 21）：双判据存在且先于 `mul_chain_cost`、整数路径保留、5 自检+整数行为不回归 | **已落地（B3-4/U1-0，2026-12-12）**：`nm->numw` 是 45-trit 位模式，浮点当整数展开加法链即静默错编；判据走唯一类型视图 `expr_type_adt` |
 | I-18 | 浮点字面量走三进制原生走位直接产 TF45 raw（无 binary64/IEEE 中间层），且字面量必须置 `LEX.FLOAT_SEEN` 让 `fsem` 语义走查覆盖「只有字面量、无类型名」的程序 | `tests/trirv_cc_float_parse.py` 14（`--red` 12）：无 binary64/浮点关键字、×3 归一化+base-10^N+3^34、16 组 Fraction oracle + 15 组端到端 VM 逐位对拍、两处 `FLOAT_SEEN=1` | **已落地（B3-4/U1-1，2026-12-12）**：binary64 路径经用户判定为架构错误已撤销；`FLOAT_SEEN` 漏置会让 `int x=1.5` 静默错编（修复前 VM exit=57/59） |
+| I-19 | 同类型浮点四则经 F 后端生产面（facq→FLW→emit_farith_v→FSW→LW），freg 虚拟号 64..95 不进整数 TPOOL；复数分量子树排除 | `tests/trirv_cc_float_arith.py` 13（`--red` 13）：双操作数分派、四类发射原语、in_tpool 词边界隔离、fsem 算术放行但比较/真值仍拦、TF45 raw 独立复算+4 组逐 tryte 对拍、整数不回归 | **已落地（B3-4/U2，2026-12-12）**：裁判为 TF45 raw 精确算术（非十进制再编码）；复数分量整数载荷按类型误收曾致 exit 0，已修 |
 | H-1 | typed 记录字段自洽 | —— | **已落地（A12 层 1）**：`TRV_HIR_SELFTEST=1` 9 项样本 + 实编译零误报 |
 | H-2 | 定长表引用 ≤ 容量 | 同 G-1 | 部分 |
 | H-3 | 标签：定义在引用前，或前向引用有显式占位 | `trirv_cc_trvo_link.py` I 组（间接） | **已落地（A13 层 2）**：标签定义唯一 + 本地 `_L` 标签引用必须已定义（外部符号跳过） |
@@ -210,6 +211,24 @@ binary64 标识符/加回 guard/删类型判据/恢复恒 return 0）全命中�
 **变更条件**：U3 实现 hex-float（C23 `0x1p3`）语义时，hex 字面量的解封点同步纳入本条（走位改为
 2 的幂路径），`float_guard` 的 hex 拒绝断言按契约演进同步；字面量若接入 `emit_farith_v` 算术路径
 （U2），端到端对拍覆盖随之扩展，三对应文档同步。
+
+### I-19 同类型浮点四则走 F 后端生产面 + freg 虚拟号不进整数 TPOOL（B3-4/U2；2026-12-12）
+
+**陈述**：`eval_bin` 在左右操作数都是浮点（`type_is_float_t(lt/rt)`）、op ∈ `+ - * /` 且表达式不含
+复数分量子树时，必须经 `facq()` 取 freg 虚拟号（64..95）、`FLW` 把 TF45 raw 载入 freg、
+`emit_farith_v(FADD/FSUB/FMUL/FDIV)` 精确算术、`FSW` 搬回栈槽、`LW` 回 `TPOOL[d0]`。
+freg 虚拟号在 `in_tpool` 入口显式排除，绝不当整数临时；比较 / 真值 / 整浮转换 / 复数分量仍拦（U3/U4）。
+
+**理由**：U1-1 后浮点字面量以 raw 落整数栈槽，同类型四则若落整数 `emit_rr` 就是把 45-trit 位模式
+当整数算。`__real__`/`__imag__` 分量是「类型视图 double、存储为整数载荷」的既有 ABI，按类型误收
+致复数正例 `(int)(__real__ c*10+__imag__ c)` 从 46 塌成 0（实测真回归）；`expr_has_cx_part`
+整棵子树排除后恢复。裁判必须是 **TF45 raw 精确算术**，不是「精确十进制结果再编码」——
+1.5=3/2 在三进制无限，字面量已舍入，二者差 1 ulp（与 U1-2 ADR-17 同类表示层差异）。
+
+**违反检测**：`tests/trirv_cc_float_arith.py`（13 项 / `--red` 13）：eval_bin 双操作数分派、
+`emit_farith_v`/`facq`/FLW/FSW、`in_tpool` 词边界隔离、fsem 算术放行但比较/真值仍拦、
+独立 Fraction→TF45 raw 复算、4 组端到端逐 tryte 对拍、整数侧不回归；F 地基四锁契约演进后
+仍钉死「裸原语不进 eval_bin」。
 
 ## 二、初始化落位引擎（ADR-52；六项缺陷批 1 `ac935f5d8b0c44bd`、批 2 `be0865d0c672bc02` 已落地）
 

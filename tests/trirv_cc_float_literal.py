@@ -83,8 +83,11 @@ def audit(cc, acc=None):
        "expr_type_adt(nm)" in body and "expr_type_adt(vr)" in body)
     ck("6 整数常量折叠路径保留（不误伤整数）",
        "mul_const_into(d,a" in body and "num_fits_ll(nm)" in body)
-    ck("7 U1-0 边界：eval_bin 尚未接 emit_farith_v（U2 才接）",
-       "emit_farith_v" not in body)
+    # U2 契约演进：同类型浮点四则已解封进 eval_bin；U1-0 的边界只要求浮点不走
+    # **整数常量折叠**（上面 1~6 判据），不再禁止接 F 发射。这里反转断言，防止
+    # 把合法解封误判成回退；整数折叠路径仍由第 6 项钉死。
+    ck("7 U1-0 边界演进：eval_bin 已接 emit_farith_v（U2 解封，整数折叠仍在第 6 项）",
+       "emit_farith_v" in body)
     return body
 
 

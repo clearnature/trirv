@@ -96,7 +96,13 @@ def audit(cc):
           nfsw == 4, "实测 %d" % nfsw)
     check("2 搬运包装经 fidx 校验（混合编号不裸用整数号）",
           "int d=trv_fidx(fd);" in cc and "int s=trv_fidx(fs);" in cc)
-    for fn in ("eval(", "eval_bin(", "load_mem(", "store_mem("):
+    # U2 契约演进：eval_bin 经值域包装 emit_flw_v/emit_fsw_v 做 raw↔freg 搬运；
+    # 裸原语仍禁。eval/load_mem/store_mem 的载体豁免面保持封闭（U3 才扩）。
+    eb = func_body(cc, "static int eval_bin(")
+    check("2 eval_bin 接值域包装做 F 搬运、裸 F 访存原语仍禁",
+          "emit_flw(" not in eb and "emit_fsw(" not in eb
+          and "emit_flw_v(" in eb and "emit_fsw_v(" in eb)
+    for fn in ("eval(", "load_mem(", "store_mem("):
         body = func_body(cc, "static int %s" % fn) or func_body(cc, "static void %s" % fn)
         check("2 %s 未接 F 访存原语或值域包装（载体豁免面）" % fn,
               "emit_flw(" not in body and "emit_fsw(" not in body

@@ -67,11 +67,33 @@ def check(tag, cond, detail=""):
 
 
 def func_body(text, signature):
+    """取函数**定义**（跳过前向声明）到配平右花括号。
+    U2 前置声明把 emit_*_v 的声明放在定义之前，旧做法用「下一个 \\nstatic」截断
+    会把声明段当函数体，fidx 校验判据假红——与 eval_bin 锁的 fn_block 同类坑。"""
     i = text.find(signature)
     if i < 0:
         return ""
-    j = text.find("\nstatic ", i + len(signature))
-    return text[i:j if j > 0 else len(text)]
+    while i >= 0:
+        semi = text.find(";", i)
+        brace = text.find("{", i)
+        if brace >= 0 and (semi < 0 or brace < semi):
+            break
+        i = text.find(signature, i + len(signature))
+    if i < 0:
+        return ""
+    j = text.find("{", i)
+    if j < 0:
+        return ""
+    depth, k = 0, j
+    while k < len(text):
+        if text[k] == "{":
+            depth += 1
+        elif text[k] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[i:k + 1]
+        k += 1
+    return text[i:]
 
 
 def audit(cc):
@@ -95,14 +117,18 @@ def audit(cc):
     check("3 FCVT rs2=0 字段打包", "rec_cpack(0,0,0)" in cc)
     check("3 无移位运算（自举 E 锁）",
           "<<" not in re.sub(r'/\*.*?\*/', '', func_body(cc, "static int emit_fcvt_v("), flags=re.S))
-    # 调用面封闭：包装只在自检出现；生产面零调用。
-    for fn, cap in (("facq(", 4), ("frel(", 3), ("fin_fp(", 5),
-                    ("emit_farith_v(", 3), ("emit_flw_v(", 3),
-                    ("emit_fsw_v(", 3), ("emit_fcvt_v(", 3)):
+    # U2 契约演进：包装调用面从「仅自检」解封到 eval_bin（同类型四则的 raw↔freg
+    # 闭环）。不是放宽计数，而是升级为结构性判据：裸原语仍封在定义/自检/包装内；
+    # eval_bin 只接包装不接裸原语；其余生产面（eval/lex/fsem/load_mem）仍零调用。
+    eb = func_body(cc, "static int eval_bin(")
+    check("4 eval_bin 只接值域包装、裸 F 原语仍禁",
+          all(k in eb for k in ("facq(", "emit_farith_v(", "emit_flw_v(", "emit_fsw_v("))
+          and not any(k in eb for k in ("emit_frr(", "emit_flw(", "emit_fsw(")))
+    for fn, cap in (("fin_fp(", 5), ("emit_fcvt_v(", 3)):   # 仍属 U3，保持原封闭口径
         n = cc.count(fn)
         check("4 %s 调用面封闭（定义+自检）" % fn, n <= cap, "实测 %d" % n)
-    for fn in ("static int eval_bin(", "static int eval(", "static void lex(",
-               "static int fsem(", "static void load_mem("):
+    for fn in ("static int eval(", "static void lex(", "static int fsem(",
+               "static void load_mem("):
         body = func_body(cc, fn)
         check("4 %s 未接值域包装" % fn,
               not any(k in body for k in ("facq(", "emit_farith_v(", "emit_fcvt_v(",

@@ -80,8 +80,11 @@ def audit(cc):
           "int d=trv_fidx(fd),a=trv_fidx(fs1),b=trv_fidx(fs2);" in cc
           and "return emit_frr(op,d,a,b);" in cc)
     ev = func_body(cc, "static int eval_bin(")
-    check("2 eval_bin 未提前接 emit_frr（防静默错编）",
-          "emit_frr(" not in ev and "emit_farith_v(" not in ev)
+    # U2 契约演进：同类型浮点四则解封，eval_bin 接 **值域包装** emit_farith_v；
+    # 裸原语 emit_frr 仍禁（防整数号直接进 freg 字段的静默错编）。地基口径不降：
+    # 只放行 fidx 校验后的包装层，不放行裸原语。
+    check("2 eval_bin 只接 emit_farith_v 值域包装、裸 emit_frr 仍禁",
+          "emit_frr(" not in ev and "emit_farith_v(" in ev)
     check("3 TRV_FCODE_SELFTEST 入口在 main", "TRV_FCODE_SELFTEST" in cc)
     sb = func_body(cc, "static int fcode_selftest(void){")
     check("3 自检存在", bool(sb))

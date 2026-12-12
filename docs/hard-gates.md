@@ -432,3 +432,8 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 - **新增内存对象先登记**：跨函数存活的堆对象 / 定长表在 [`OWNERSHIP.md`](OWNERSHIP.md) 加行是提交的一部分（G-MEM-1 第 1 条）。
 - **能力表述分层**：「宿主 sanitizer 检测 `trirv_cc` 自身」与「`trirv_cc` 给 guest 提供 sanitizer」不许混写；
   后者在 M3 / M4 是缺口，只有 M5 前评估通过后才谈落地（G-MEM-1 第 3 条）。
+- **防御性编码物理约束（ADR-57）**：MISRA C:2025 / CERT C / NASA JPL 的规则只在能被机械检查时才焊成门禁——
+  R-1 禁 `setjmp`/`longjmp`、R-2 `goto` 目标标签棘轮 ≤5、R-3 CERT MEM01-C `free` 后同一语句不得再用指针、
+  R-4 构建告警棘轮 ≤2，由 [`tests/trirv_safety_rails.py`](../tests/trirv_safety_rails.py) 机检（`--red` 变异自证）。
+  R-6/R-7 因纯文本正则会假红，**不造假门禁**，待 clang-tidy 类型信息标定后另批接入。新增规则先问「能不能机检且不假红」，
+  不能就写进 ADR 的不收录段，不堆规则清单。

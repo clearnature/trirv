@@ -31,6 +31,7 @@
 | [`aggregate-init-engine.md`](aggregate-init-engine.md) | 初始化落位引擎、匿名组叶子视图、位置决策、字符串初始化两条路径 | M3.5 六项缺陷批 1、2 | 已建；批 2（`6d34fee`）重过：位置决策合成一处 `init_slot_place`，行号按批 2 更新 |
 | [`memory-safety-model.md`](memory-safety-model.md) | 三层对象（编译器自身 / 产物 / guest 运行期）+ Rust 机制的 C 对应 + sanitizer 两条线 | 持续（M3 起；M5 前评估） | 已建；`OWNERSHIP.md` 两条锁（`O-1a`/`O-1b`）与层 3 报告器（`O-1c`，永不 REJECT）**已落地**；guest sanitizer 仍**待建** |
 | [`hir-verify-infrastructure.md`](hir-verify-infrastructure.md) | 六家机制对照 + `RecBlock` 阶段方言 + 变更后验证钩子（mutator → 唯一入口）+ 规格表 | M3-3c | 已建（`5ea8f62`）；**钩子与三条锁已落地（A14）**；**层 1（A12）/层 2（A13）/阶段方言（A15）已落地**；`REC_SPEC` 表（A16）待建 |
+| [`../ADR-57-DEFENSIVE-CODING-RAILS.md`](../ADR-57-DEFENSIVE-CODING-RAILS.md) | 防御性编码技术清单：MISRA C:2025 / CERT C / NASA JPL 规则中**可机械检查**的子集，焊成门禁物理约束（少而硬，不造假门禁） | 持续（B3-4/U2 起） | 已建；R-1/R-2/R-3/R-4 已机检（`trirv_safety_rails.py` 绿 4/0、`--red` 7/0）；R-6/R-7 待 clang-tidy 标定，列入不收录段 |
 | [`isa-port-audit.md`](isa-port-audit.md) | ISA 面 × `trirv_cc` 对账（109 VM 三元组 vs ITAB 89 条目 / 88 三元组）+ 剩余 2 条缺口（PRIV 永久豁免）逐条依据 + 归因（锁只锁了反方向） | 持续 | 已建（2026-12-10）；`LOCK-ITAB-01` + `FIX-REGNAME-01` 已落；**02a/02b/02c 已清 33 条（豁免 35→2，只剩 PRIV 永久项）**；`02d` 收口 |
 | [`m4-skeleton.md`](m4-skeleton.md) | M4 骨架：C23 阶段分布 / 浮点数据流 / musl 边界 / ABI 边界 | M4 | 骨架；按特性增量补，未完成清单见 [`M4-pending.md`](../M4-pending.md) |
 | [`m5-skeleton.md`](m5-skeleton.md) | M5 骨架：模板实例化 / 重载决议 / RAII 与异常 / 命名修饰 / 概念约束 | M5 | 骨架；未完成清单见 [`M5-pending.md`](../M5-pending.md) |

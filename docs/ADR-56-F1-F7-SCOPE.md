@@ -209,6 +209,15 @@ B3-4 按「从死到活」拆六笔串行（U1-0 → U1-1 → U1-2 → U2 → U3
 - **口径修正（回归既有裁决，非改数字过锁）**：上表（:149）原写「权威=strtod→binary64 位模式」，按 D3「精确有理数唯一裁判」改为「权威=精确有理数 `0x…2A1`，binary64 路径是 tri-tcc 表示层差异」。`trv_tf45_enc_bits` 地基保留但明确不进字面量生产路径。
 - **锁**：`tests/trirv_cc_float_threeway.py` 绿 17/0、`--red` 11/0（五变异真生效且命中判据 + 基线非恒红断言）。注册进 `run_all_tests.py`。
 
+### B3-4 / D4-U2：同类型浮点四则接 F 后端生产面（2026-12-12，账本 105）
+
+- **权威口径**：`eval_bin` 左右操作数都 `type_is_float_t`、op ∈ `+ - * /`、且表达式不含复数分量子树时，必须走 `facq()` → `FLW` → `emit_farith_v(FADD/FSUB/FMUL/FDIV)` → `FSW` → `LW` 闭环，结果落 `TPOOL[d0]`；freg 虚拟号 64..95 在 `in_tpool` 入口显式排除，绝不进整数 TPOOL。比较 / 真值 / 整浮转换仍属 U3/U4，复数分量属既有整数载荷 ABI，均不接 F 算术。
+- **帧布局**：`gen_func` 先 `farith_slot_walk` 遍历 AST（与 `sret_slot_walk` 同构切换 `CUR_SCOPE`），只有含同类型浮点四则的函数预留 `TRV_FVAL_CAP`×9 tryte 搬运槽；整数函数帧逐字节不变。
+- **裁判纠错（有实证非改数字过锁）**：期望必须是 **TF45 raw 精确算术**（解码 raw → 精确有理数运算 → 重编码），不是「精确十进制结果再编码」。1.5=3/2 在三进制无限，字面量已舍入，二者差 ±1 ulp；独立纯整数复算与 VM 实测 4/4 一致，原错裁判 3/4 差 1。这与 U1-2 的 ADR-17 表示层差异同类。
+- **真回归修复**：复数 `__real__`/`__imag__` 分量以整数载荷存储（既有 ABI），按类型误收 F 算术致复数正例 exit 0；`expr_has_cx_part` 整棵子树排除后恢复（complex 10/0、type_matrix 57/0）。
+- **契约演进（非过锁改数字）**：F 地基四锁「调用面封闭」升为「只解封到值域包装、裸原语仍禁」；`float_guard` 同类型四则负例转出、D1 载体换为仍拦的比较式；`fval_domain.func_body` 跳过前向声明（同 `fn_block` 坑）。
+- **锁**：`tests/trirv_cc_float_arith.py` 绿 13/0、`--red` 13/0。另 `docs/ADR-57-DEFENSIVE-CODING-RAILS.md` + `tests/trirv_safety_rails.py`（MISRA/CERT/JPL 规则物理化）绿 4/0、`--red` 7/0。
+
 ## 后果与验收
 
 - 本 ADR 为 F1–F7 的**权威逐项口径**，覆盖 ROADMAP 的笼统提法与 cpp/README 的七 bug 说法；历史文本不改写，以本 ADR 的指针为准。

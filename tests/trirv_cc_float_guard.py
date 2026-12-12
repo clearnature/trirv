@@ -313,12 +313,12 @@ NEG_SEM = [
     # ---- 用户点名的三例 ----
     ("用户例：double a = 1, b = 2; a / b（初始化处先报整→浮隐式转换）",
      "int main(void){ double a = 1, b = 2; a / b; return 0; }", CONV),
-    ("用户例变体：double a, b; a / b（同类型变量运算）",
-     "double g;\nint main(void){ double a = g, b = g; a / b; return 0; }", ARITH + " '/'"),
+    # U2 契约演进：`double a, b; a / b` 等同类型四则已由 F 后端真实发射，从负例转出；
+    # 对应端到端逐位对拍由 trirv_cc_float_arith.py 承担。这里只保留仍属 U3/U4 的用法。
     ("用户例：(double)1 / 2（显式强转）", "int main(void){ return (int)((double)1 / 2 * 10); }", CONV),
     ("(double)1 单独强转", "int main(void){ double a; a = (double)1; return 0; }", CONV),
     ("(int)d 浮→整强转", "double g;\nint main(void){ return (int)g; }", CONV),
-] + _neg_bin(ARITH, ["+", "-", "*", "/", "%"]) + [
+] + _neg_bin(ARITH, ["%"]) + [   # U2：+ - * / 同类型四则已解封，仅 % 仍拦
     ("混合 int：a + i", pre("a + i;"), ARITH + " '+'"),
     ("混合 int（浮点在右）：i * a", pre("i * a;"), ARITH + " '*'"),
     ("复合赋值 +=", pre("a += b;"), ARITH + " '+='"),
@@ -533,15 +533,19 @@ def main():
         check("D1 能红：十进制字面量拦截已迁语义层，关掉后 %d/%d 泄漏（印证契约迁移）"
               % (len(dec_leaked), len(dec_neg)), len(dec_leaked) == len(dec_neg),
               [l for l in dec_neg if l not in dec_leaked][:6])
-        # 关掉后三例都重新编得过。前两例静默算错（exit 0，宿主 5）；第三例是两个未初始化（为 0）的
-        # double 相除，按整数语义落到除零陷阱 exit 136——比静默更响，但同样是错编的运行期后果。
+        # U2 契约演进：同类型 a / b 已合法，第三载体换成仍属 U4 的比较运算。
+        # 源码显式写出而非按 NEG_SEM 下标取——负例表移动后下标会漂移（本次已踩）。
         for j, (tag, src, wvm) in enumerate([
-                ("double a = 1, b = 2; a / b", NEG_SEM[0][1], 0),
-                ("(double)1 / 2 * 10", NEG_SEM[2][1], 0),
-                ("double a, b; a / b", NEG_SEM[1][1], 136)]):
+                ("double a = 1, b = 2; a / b",
+                 "int main(void){ double a = 1, b = 2; a / b; return 0; }", 0),
+                ("(double)1 / 2 * 10",
+                 "int main(void){ return (int)((double)1 / 2 * 10); }", 0),
+                ("比较 a < b（U4 仍拦）",
+                 "double g;\nint main(void){ double a = g, b = g; if (a < b) return 1; return 0; }", 0)]):
             rc, _, prod, trv = compile_c(m1, d, "fg_m1_user%d" % j, src)
             v = run_vm(trv) if prod else None
-            check("D1 能红：关掉后 `%s` 重新编得过，VM exit %d%s" % (tag, wvm, "（静默算错，宿主 5）" if j < 2 else "（除零陷阱）"),
+            check("D1 能红：关掉后 `%s` 重新编得过，VM exit %d%s" % (tag, wvm,
+                  "（静默算错，宿主 5）" if j < 2 else "（比较退化为整数语义）"),
                   rc == 0 and v == wvm, "rc=%r vm=%r" % (rc, v))
         # 关掉后载体正例仍通过（语义检查不是载体搬运的必要条件）
         okc = sum(1 for i, (tag, src, want) in enumerate(POS_CARRIER)

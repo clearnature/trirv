@@ -5102,6 +5102,7 @@ static void float_on(int line, const char *kind, const char *what, Type *t){
     char ex[48]; snprintf(ex,sizeof(ex)," on '%s'",float_name_of(t));
     float_guard(line,kind,what,-1,ex);                            /* TRV-TEMP-FLOAT-GUARD */
 }
+static int is_float_arith_op(const char*op);   /* U2：定义在下游类型层，fsem 先行引用 */
 static int fsem(Node *n, int line);
 /* 初始化式对目标语义类型 tadt 的整浮转换检查。标量：初始化表达式（或单元素花括号）；数组：逐元素
  * 按元素类型；结构体/联合体：花括号项数不超过成员数、成员全是标量时逐成员对照，其余（嵌套聚合、
@@ -5188,6 +5189,13 @@ static int fsem(Node *n, int line){
         k=type_kind(lt); if((k==TY_PTR||k==TY_ARRAY)&&g<=0) return 0;      /* 指针 ± 整数 */
         k=type_kind(rt); if((k==TY_PTR||k==TY_ARRAY)&&f<=0) return 0;
         op=n->s;
+        /* U2 放行判据：同类型浮点四则已由 B3 F 后端真实发射，不再一律 float_on。
+         * 比较 / 真值 / 混合类型 / 一元负 / 整浮转换仍拦（U3/U4）。这个布尔量是
+         * N_BIN 块内唯一放行开关，红锁靠它定位契约是否被无声回退。 */
+        int float_arith_ok = (f>0 && g>0 && lt && rt
+                              && type_is_float_t(lt) && type_is_float_t(rt)
+                              && is_float_arith_op(op));
+        if(float_arith_ok) return 1;              /* 结果仍是浮点值 */
         float_on(line, (!strcmp(op,"&&")||!strcmp(op,"||"))?"truth"
                      : (op[0]=='<'||op[0]=='>'||!strcmp(op,"==")||!strcmp(op,"!="))?"comparison":"arithmetic",
                      op, expr_type_adt(f>0?n->l:n->r));
@@ -7574,6 +7582,11 @@ typedef struct { int var_idx; int ndims; int stride_off[9]; } VmtVar;
 #define CMPD_ARENA_BYTES 16384
 #define TPOOL_CAP 15
 #define CC_MAX 2
+/* U2：freg 虚拟号空间。整数 TPOOL 物理号 0..31 与 freg 虚拟号 64..95 严格隔离；
+ * 定义提前到此处，使 in_tpool（表达式可写性判据）与 gen_func（F 搬运槽帧布局）
+ * 与下游 emit_*_v 包装共用同一常量——不为绕过顺序而复制第二套数字。 */
+#define TRV_FVAL_BASE 64
+#define TRV_FVAL_CAP  8
 /* ---- 模块状态 CG（M2-2/S3）----
  * 原文件级 static 迁入，单层实例：成员名不变，引用写作 CG.<成员>（不写 CX.xxx->）。 */
 typedef struct { long long *recs; int nrec; int frame; int isfn; } RecBlock;   /* M3-04：函数级记录块；
@@ -7603,6 +7616,7 @@ typedef struct CgState {
     int IS_TRVO;            /* argv[2] 后缀在 parse 前判定（undef 检查开关） */
     int TSRC_CUR;           /* M3-3c：当前发射点的类型来源标记（eval 进出时压栈式保存） */
     int CUR_FRAME;          /* M3-3c：gen_func 算出的本函数帧大小（封块时写进 RecBlock.frame） */
+    int FSPILL_OFF;         /* U2：F 算术 raw↔freg 搬运槽基址（相对 s0）；-1 = 本函数无 F 算术、不占帧 */
     int HIR_FREED;          /* A15：记录已整体归还（cg_out_release）= 阶段 S3。单调置位、不复位：
                                释放之后 NREC/BLOCKS/RECF 全为 0，与「还没开始编」的 S0 同形，
                                只能靠这个标记区分——否则 S3 会被误读成 S0（对已释放对象跑校验）。 */
@@ -9595,7 +9609,15 @@ static int tacq(void){ if(CG.TDN>=CG.TN) too_deep(0); return CG.TPOOL[CG.TDN++];
  *   - 不在 TPOOL 里 -> 变量/参数的常驻寄存器，只能读
  * 任何"要往结果里写"的地方都必须先过 dstof()，否则会写坏变量。
  * 两个集合不相交（TPOOL={5,6,7,28,29,30}，s 系={9,18..27}），判定是精确的。 */
-static int in_tpool(int r){ for(int i=0;i<CG.TN;i++) if(CG.TPOOL[i]==r) return 1; return 0; }
+/* U2 硬约束：freg 虚拟号 64..95（TRV_FVAL_BASE 起）不是整数 TPOOL 号，
+ * 即使数值偶然与某个物理号同形也必须判否——否则 dstof/rwcopy 会把 freg 号
+ * 当可写整数临时，emit_rr 再按整数寄存器解释，静默错编。整数路径逐字节不变：
+ * 只在循环前加一道值域排除，TPOOL 内容/顺序/分配器一律不动。 */
+static int in_tpool(int r){
+    if(r>=TRV_FVAL_BASE && r<TRV_FVAL_BASE+32) return 0;
+    for(int i=0;i<CG.TN;i++) if(CG.TPOOL[i]==r) return 1;
+    return 0;
+}
 /* 为 src 的结果挑一个可写目标：src 本身可写就复用，否则另取临时。
    注意它只分配目标、不搬值——适合 "dst = op(src)" 这种 dst 由指令写入的场合。 */
 static int dstof(int src){ return in_tpool(src)? src : tacq(); }
@@ -9887,6 +9909,14 @@ static void load_mem(int dst,int base,int off,Type *ty);   /* forward：实现�
 static void load_off(int dst,int base,int off,Type *ty);   /* 任意偏移（0.1.16） */
 static void load_glob(int dst,Global*g);
 static void store_off(int src,int base,int off,Type *ty);
+/* U2：freg 值域设施的前置声明。定义在文件下游（TRV_FVAL 值域层），但 eval_bin
+ * 在此之上就要调用——前置声明让生产面接进 B3-1/2/3b 已验证的发射原语，
+ * 不另写一套弱化校验的简化版。签名与下游定义逐字一致。 */
+static int facq(void);
+static void frel(void);
+static int emit_farith_v(const char*op,int fd,int fs1,int fs2);
+static int emit_flw_v(const char*op,int fd,int base,int imm);
+static int emit_fsw_v(const char*op,int fs,int base,int imm);
 
 /* 求值 n，结果放在返回的寄存器里；进入时 TDN=d0，返回后 TDN=d0+1 且结果 = TPOOL[d0] */
 /* ===================== 类型推导与左值寻址 ===================== */
@@ -10187,6 +10217,55 @@ static Type *expr_type_adt(Node*n){
     Type *t=expr_type_calc(n);
     if(CG.TY_ANNOT) n->ty=t;
     return t;
+}
+/* U2：复数 re/im 分量是「类型视图 double、存储实为 9-tryte 整数载荷」的既有 ABI
+ * （_Complex 逐分量加减走 complex_bin_into 的整数 ADD/SUB，已由 P5 契约钉死）。
+ * 若把含分量的表达式当 TF45 raw 接进 F 算术，便会静默错编——复数正例实测
+ * `(int)(__real__ c*10 + __imag__ c)` 从 46 塌成 0。这里在 F 分派入口整棵子树排除。 */
+static int expr_has_cx_part(Node*n){
+    if(!n) return 0;
+    if(n->k==N_MEMBER && is_cx_part(n)) return 1;
+    Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
+    for(int i=0;i<10;i++) if(expr_has_cx_part(all[i])) return 1;
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++) if(expr_has_cx_part(n->lx->items[i])) return 1;
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++) if(expr_has_cx_part(n->cx->args[i])) return 1;
+    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) if(expr_has_cx_part(n->dx->dinit[i])) return 1;
+    if(n->dx&&n->dx->dvla_dims) for(int i=0;i<n->dx->ndecls;i++)
+        for(int d=0;d<n->dx->dvla_ndims[i];d++) if(expr_has_cx_part(n->dx->dvla_dims[i][d])) return 1;
+    return 0;
+}
+/* U2：本函数是否含「同类型浮点四则」——决定 gen_func 是否为 raw↔freg 搬运预留
+ * TRV_FVAL_CAP 个 9-tryte 栈槽。判据与 eval_bin 的 F 分派同源（左右操作数都是
+ * float、op ∈ + - * /）：漏判会让搬运写出帧外，误判只多占帧、不改语义。
+ * 帧大小先于代码生成确定，故在布局前先走一遍 AST；递归形状沿用 call_argblk_walk。 */
+static int is_float_arith_op(const char*op){
+    static const char* const A[]={"+","-","*","/"};
+    for(int i=0;i<4;i++) if(!strcmp(op,A[i])) return 1;
+    return 0;
+}
+static int farith_slot_walk(Node*n){
+    int saved, hit=0;
+    if(!n) return 0;
+    /* 与 gen_stmt / sret_slot_walk 同步切换词法作用域：帧布局阶段 CUR_SCOPE
+     * 停在函数层，块内局部变量的 expr_type_adt 会误判成 int，漏分搬运槽写出帧外。 */
+    saved=CG.CUR_SCOPE;
+    if((n->k==N_BLOCK||n->k==N_SWITCH||n->k==N_FOR)&&n->scope) CG.CUR_SCOPE=n->scope;
+    if(n->k==N_BIN && is_float_arith_op(n->s) && !expr_has_cx_part(n)
+       && type_is_float_t(expr_type_adt(n->l))
+       && type_is_float_t(expr_type_adt(n->r))) hit=1;
+    if(!hit){
+        Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
+        for(int i=0;i<10;i++) if(farith_slot_walk(all[i])){ hit=1; break; }
+    }
+    if(!hit&&n->lx) for(int i=0;i<n->lx->nitems;i++) if(farith_slot_walk(n->lx->items[i])){ hit=1; break; }
+    if(!hit&&n->cx) for(int i=0;i<n->cx->nargs;i++) if(farith_slot_walk(n->cx->args[i])){ hit=1; break; }
+    if(!hit&&n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++)
+        if(farith_slot_walk(n->dx->dinit[i])){ hit=1; break; }
+    if(!hit&&n->dx&&n->dx->dvla_dims) for(int i=0;i<n->dx->ndecls;i++)
+        for(int d=0;d<n->dx->dvla_ndims[i];d++)
+            if(farith_slot_walk(n->dx->dvla_dims[i][d])){ hit=1; break; }
+    CG.CUR_SCOPE=saved;
+    return hit;
 }
 /* ---- _BitInt(N) 运行期回绕（2026-12-05）----
  * d 里是任意 45-trit 整数。常数不得走 SCRATCH（load_imm128 多段自覆写），用双临时。 */
@@ -10864,6 +10943,33 @@ static int eval_bin(Node*n,int d0){
         }
         int a=eval(n->l);
         int b=eval(n->r);
+        /* U2：同类型浮点四则接 B3 F 后端。a/b 是 TF45 raw 所在的整数寄存器；
+         * 经 gen_func 预留的专用槽 FLW 进 freg（虚拟号 64..95），由
+         * FADD/FSUB/FMUL/FDIV 精确算术，再 FSW 回槽、LW 回 TPOOL[d0]——
+         * 维持"结果落在窗口基址"的求值不变量。freg 虚拟号绝不进 TPOOL
+         * （in_tpool 值域隔离）；比较 / 真值 / 整浮转换仍由 fsem 拦住（U3/U4）。 */
+        if(type_is_float_t(lt) && type_is_float_t(rt) && is_float_arith_op(op)
+           && !expr_has_cx_part(n)){
+            if(CG.FSPILL_OFF<0){ fprintf(stderr,"internal: F arithmetic without raw-move slot\n"); exit(2); }
+            int fa=facq(), fb=facq();
+            if(fa<0||fb<0){
+                fprintf(stderr,"UNSUPPORTED: freg pool exhausted (nested F arithmetic > %d)\n",TRV_FVAL_CAP);
+                exit(2);
+            }
+            int so=CG.FSPILL_OFF + (fa-TRV_FVAL_BASE)*9;
+            store_off(a, 8, so, slot_int_t());
+            if(emit_flw_v("FLW", fa, 8, so)!=0){ fprintf(stderr,"internal: FLW lhs failed\n"); exit(2); }
+            store_off(b, 8, so, slot_int_t());
+            if(emit_flw_v("FLW", fb, 8, so)!=0){ fprintf(stderr,"internal: FLW rhs failed\n"); exit(2); }
+            const char*fop=!strcmp(op,"+")?"FADD":!strcmp(op,"-")?"FSUB":!strcmp(op,"*")?"FMUL":"FDIV";
+            if(emit_farith_v(fop, fa, fa, fb)!=0){ fprintf(stderr,"internal: F arithmetic emit failed\n"); exit(2); }
+            if(emit_fsw_v("FSW", fa, 8, so)!=0){ fprintf(stderr,"internal: FSW result failed\n"); exit(2); }
+            int d=CG.TPOOL[d0];
+            load_off(d, 8, so, slot_int_t());
+            frel(); frel();
+            CG.TDN=d0+1;
+            return d;
+        }
         /* 目标寄存器优先复用本次表达式的私有临时；两侧都是常驻寄存器
            （`a * b` 这种纯变量运算）时才新取一个。 */
         int d = in_tpool(a)? a : (in_tpool(b)? b : tacq());
@@ -12208,14 +12314,21 @@ static void gen_func(Node*f){
     } else {
         for(int k=0;k<CG.CC_N;k++) sregs[ns++]=CG.CC_R[k];   /* 常量缓存用的 s 寄存器同样要存 */
     }
-    int need_frame = hascall || spill>0 || ns>0;
+    /* U2：只有本函数确有同类型浮点四则时才预留 F raw 搬运槽——整数函数帧布局
+     * 逐字节不变（沿用 U1-0 的零漂移纪律）。每槽 9 tryte，TRV_FVAL_CAP 槽对应
+     * facq 的 8 个 freg 虚拟号；槽号按分配深度递增，嵌套算术互不覆盖。
+     * fspill>0 也算 need_frame：叶子函数原本无帧，但 F 搬运必须有 s0 相对槽。 */
+    int fspill = farith_slot_walk(f->fx->fbody) ? TRV_FVAL_CAP*9 : 0;
+    int need_frame = hascall || spill>0 || ns>0 || fspill>0;
     if(getenv("TRV_DUMP_CC")) fprintf(stderr,"[cc] %s: CC_N=%d ns=%d spill=%d hascall=%d need_frame=%d\n",f->s,CG.CC_N,ns,spill,hascall,need_frame);
     /* 帧布局: s0 = 原sp+18; 原sp[0]=old fp, [9]=ra; saved s 寄存器从 s0+0 起;
-     * spill 在 saved 之后。sp 抬升量须覆盖到 spill 顶部。 */
+     * spill 在 saved 之后，F 搬运槽在 spill 之后，跨调用区再在其后。
+     * sp 抬升量须覆盖到 CSAVE/SRET/ARG 全顶部。 */
     int savbase=0;
     int spillbase=ns*9;
-    /* 跨调用区：7 个临时保存槽（按深度索引）+ 8 个实参暂存槽 */
-    CG.CSAVE_OFF = spillbase + spill;
+    CG.FSPILL_OFF = fspill ? spillbase + spill : -1;   /* spill 之后、跨调用区之前 */
+    /* 跨调用区：TPOOL_CAP 个临时保存槽（按深度索引）+ 8 个实参暂存槽 */
+    CG.CSAVE_OFF = spillbase + spill + fspill;
     CG.ARG_OFF   = CG.CSAVE_OFF + TPOOL_CAP*9;
     int narg_slots = 8; { int ma=max_args(f->fx->fbody); if(ma>narg_slots) narg_slots=ma+2; }
     int arg_maxd=0; call_argblk_walk(f->fx->fbody,0,&arg_maxd);
@@ -12229,7 +12342,7 @@ static void gen_func(Node*f){
      * 缓冲直接从 CSAVE_OFF 起（不必留 ARG 区） */
     CG.SRET_BASE = hascall ? (CG.ARG_OFF + (arg_maxd+1)*argsz) : CG.CSAVE_OFF;
     int call_bytes = (hascall ? (TPOOL_CAP*9 + (arg_maxd+1)*argsz) : 0) + sret_bytes;
-    int framesize=18+ns*9+spill+call_bytes;   /* sp 抬到帧顶 */
+    int framesize=18+ns*9+spill+fspill+call_bytes;   /* sp 抬到帧顶（含 F 搬运槽） */
     /* M3-3c 三态：-1 = 本函数无栈帧（need_frame 假，s0 相对访问不存在）；>0 = 帧大小。
        未封块时 RecBlock.frame 保持 0（层 2 报 PARTIAL）。 */
     CG.CUR_FRAME = need_frame ? framesize : -1;
@@ -13944,8 +14057,6 @@ static int fmem_selftest(void){
  * 64..95 = 64 + 物理 freg 0..31。这样"整数 5 号寄存器"与"f5"不再同号同形——
  * 同为 int 5 与 69，混用即刻被 fidx 判据拒绝，不靠注释纪律。物理号只在发射
  * 包装内部由 trv_fidx() 换算，绝不出值域层。8 槽口径同 tri-gen 的浮点槽位。 */
-#define TRV_FVAL_BASE 64
-#define TRV_FVAL_CAP  8
 static int trv_is_fval(int v){ return v>=TRV_FVAL_BASE && v<TRV_FVAL_BASE+32; }
 static int trv_fidx(int v){ return trv_is_fval(v)? v-TRV_FVAL_BASE : -1; }
 static int trv_fval(int i){ return (i>=0&&i<32)? TRV_FVAL_BASE+i : -1; }
