@@ -437,3 +437,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
   R-4 构建告警棘轮 ≤2，由 [`tests/trirv_safety_rails.py`](../tests/trirv_safety_rails.py) 机检（`--red` 变异自证）。
   R-6/R-7 因纯文本正则会假红，**不造假门禁**，待 clang-tidy 类型信息标定后另批接入。新增规则先问「能不能机检且不假红」，
   不能就写进 ADR 的不收录段，不堆规则清单。
+- **改动面精准映射（ADR-58）**：pre-commit 只在「变更 = `tests/` 下单个非共享脚本」时收窄到 `--only` 单套件
+  （`trirv_gate_impact.py` 判据，绿 15/0、`--red` 4/0）。**严禁按 `cc/` 源码模块细分**——`trirv_cc.c` unity include
+  `trirv_type.c`，按模块切会漏检；共享 `_*.py`、`run_all_tests.py`、多脚本变更一律回退三档。
+  JIT/AOT 与容器化不接入：当前瓶颈是编译与 Mach-O 首执行校验，不在 VM 解释速度，项目亦无 Docker 层。

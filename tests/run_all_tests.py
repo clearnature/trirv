@@ -152,6 +152,7 @@ SUITES = [
     ("trirv_cc_float_threeway.py", "B3-4/U1-2 浮点字面量三列对拍笔（trirv_cc三进制走位/tri-tcc ADR-17冻结口径/VM三列逐位对拍、二进制精确值+π三列一致、十进制非精确值按ADR-17登记TCC=Fraction+1表示层差异不藏XFAIL、XFAIL/XPASS归零复核；--red 变异真生效）", False, None),
     ("trirv_cc_float_arith.py", "B3-4/U2 同类型浮点算术发射笔（eval_bin按expr_type分派FADD/FSUB/FMUL/FDIV、facq取freg虚拟号64..95、FSW/FLW搬运raw↔freg、freg号>=64不进整数TPOOL、比较/真值/整浮转换仍拒属U3/U4、TF45精确raw逐位对拍；--red 变异真生效）", False, None),
     ("trirv_safety_rails.py", "ADR-57 防御性编码物理约束门禁（把MISRA C:2025/CERT C/NASA JPL规则焊成机检：R-1禁setjmp/longjmp零容忍、R-2 goto目标标签棘轮≤5、R-3 CERT MEM01-C free后同一语句不得再用指针零容忍、R-4构建告警棘轮≤2；R-6/R-7因纯文本正则假红列为待工具标定不造假门禁；--red 变异真生效）", False, None),
+    ("trirv_gate_impact.py", "ADR-58 门禁改动面精准映射判据（只认『变更=tests/下单个非共享脚本』→--only 单套件；源码/trirv_type.c 因 unity 单 TU 一律回退不细分、共享 _*.py/run_all_tests.py/多脚本/子目录均回退；--red 变异真生效）", False, None),
     ("trirv_float_vm_cvt.py",     "VM 浮点转换/加法/比较回归 3 项",  False, None),
     ("trirv_host_tf45_exact.py",  "host binary64→TF45 精确编码 40 例", False, None),
     ("trirv_algebraic_anchors.py", "代数边界 anchors 9+3 项", False, None),
