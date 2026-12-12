@@ -331,15 +331,18 @@ NEG_SEM = [
     ("后缀 --", pre("b--;"), ARITH + " '--'"),
     ("前缀 ++", pre("++a;"), ARITH + " '++'"),
     ("前缀 --", pre("--b;"), ARITH + " '--'"),
-    ("一元负号", pre("-a;"), "floating-point negation"),
-    ("一元负号赋给 int", pre("i = -a;"), "floating-point negation"),
+# B4-c 契约演进：一元负 `-a` / `i=-a` 已由 emit_fneg_raw（TF45 符号 trit 翻转
+# raw±P_SIGN，禁整数 -raw）真实实现，负例转出；端到端逐值对拍（-3.9/取负链/
+# -0.0 真值/双重负 16 例）由 tests/trirv_cc_fneg.py 承担，非改数字过锁。
+# 一元 ~ 对浮点是 C 约束违规，仍拒。
     ("一元 ~", pre("~a;"), "floating-point operation"),
 # B4-a 契约演进：比较形态 `< > <= >= == !=`（含与 int 混合）已由 emit_fcmp_v
 # 真实发射，负例转出；端到端逐值对拍（负值/异指数/不对称/mixed 26 例）由
 # tests/trirv_cc_fcmp_emit.py 承担，非改数字过锁。真值/一元负仍属 B4-b/c。
 # B4-b 契约演进：裸真值 if/while/for/do-while/三目/!/&&/|| 已由 emit_ftruth
-# (a!=0.0) 真实实现，负例转出；端到端逐值对拍（0.0/非0/负值/短路 26 例）由
-# tests/trirv_cc_ftruth.py 承担，非改数字过锁。switch/数组下标仍拒（C 约束违规）。
+# 真实实现（B4-c 升级 FEQ(a,+0.0)，-0.0 正确为假），负例转出；端到端逐值对拍
+# （0.0/非0/负值/-0.0/短路）由 tests/trirv_cc_ftruth.py 承担，非改数字过锁。
+# switch/数组下标仍拒（C 约束违规）。
 ] + [
     ("真值：&&", pre("i = (a && i);"), TRUTH),
     ("真值：||", pre("i = (i || a);"), TRUTH),

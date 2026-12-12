@@ -68,6 +68,7 @@
 | I-24 | 浮点关系比较（`< > <= >= == !=`）由 emit_fcmp_v 发 FEQ/FLT/FLE 到 VM tf_cmp 真语义，rd 整数 0..31 / fs fval 64..95 值域严格，`<=`→FLE(a,b) 不交换、`>=`→FLE(b,a) 交换（订正前置方案写反的方向）；比较结果落整数 return 0、walker 预留搬运槽 | `tests/trirv_cc_fcmp_emit.py` 39（`--red` 6）：13 结构判据 + 26 对抗值 printf 逐位对拍（负负序/异指数/a-b 不对称/mixed，oracle=trirv_float.f_cmp 非 double）；float_convert/float_guard 比较负例据实证转出、fval_domain 固化表 11→14 selftest 43→55 | **已落地（B4-a，2026-12-12）**：VM tf_cmp 本就正确纯发射缺口；emit_frr 硬编码 op19 不可复用；防御性判据靠 selftest 逆例转红非端到端；账本 110、堆 41.7% |
 | I-25 | 浮点真值上下文（if/while/for/do/`!`/`&&`/`||`/三目）放行；条件 rel 必须复用 B4-a 的 F 比较结果（不得走整数 SLT/SUB 假绿）；裸真值当前用 `SLTU(raw!=0)`（TF45 raw=0 唯一对应 +0.0，`-0.0` 不可构造时与 `a!=0.0` 同值），FEQ 升级与搬运槽留 B4-c；switch/浮点下标永久拒绝 | `tests/trirv_cc_ftruth.py` 34（`--red` 6）：8 结构判据 + 26 对抗值 printf 对拍（负值/异指数/六比较算子条件假绿、0.0/非0/负值裸真值、`!`/`&&`/`||`/循环；oracle=trirv_float.f_cmp）；裸真值变异 e2e 不红按结构判据判红 | **已落地（B4-b，2026-12-12）**：FEQ+双 FLW 版 JAL 超 imm13（798912/798384 > 797161），实证收缩为整数 SLTU；float_guard 6 条裸真值负例据实证转出；账本 111、堆 41.7% |
 | I-26 | TRV2 JAL 越窗必须有跳板（veneer-in-place）：槽距 >`TRV_TRAMPO_SLOTWIN 199290`（=imm13 797161÷4，密度保守）原位展开 `LUI t3,hi/ADDI t3,lo/JALR rd` 5 槽；LUI 槽 SYMRAW 随流重写；JALR rd 沿用原 rd（链接=下一条）；无越界零额外代码；write_trv2 零决策（只重写不生成）；TC ±2460 近调用先行不受影响 | `tests/trirv_cc_trampo.py` 10（`--red` 2）：V1–V5 结构判据 + T1–T5 端到端（far 800096 tryte 越窗 VM=宿主 oracle、near 44851 槽零膨胀 VM=宿主）；变异（窗常量改大/TRV2 条件摘除）far 真红 `TRV2: JAL 超 imm13` near 仍编译 | **已落地（ARCH-TRAMPO，2026-12-12）**：AUIPC exec=PC+immraw*3^7 无符号不可负向故弃用；实现坑四项实录见 ARCH-TRAMPO-PREFLIGHT §2；账本 112、堆 41.7% |
+| I-27 | 浮点一元负 `-a` 必须 emit_fneg_raw 翻转 TF45 符号 trit（raw±P_SIGN），禁整数 `-raw`/FSUB(0,a)；裸真值 emit_ftruth 必须 FEQ(a,+0.0)（-0.0 正确为假），搬运槽必须预留；N_UN 一元负的表达式类型必须传播操作数类型（恒 int 曾令 (int)(-a) raw 未 f2i）；fsem_init 类型判据用 expr_type_adt 非 fsem 协议值 | `tests/trirv_cc_fneg.py` 24（`--red` 3）：P1/P2 前置对拍 + S1–S6 结构 + E00–E15 端到端 16 例（-0.0 真值/比较/短路全覆盖）；变异取负恒等/fsem 摘负/真值退 SLTU 全红 | **已落地（B4-c，2026-12-12）**：imm13 由 ARCH-TRAMPO 兜底后恢复完整 FEQ；实现坑四项（双临时槽/N_UN 类型传播/fsem_init 类型判据/复数排除）账本 113 |
 | H-1 | typed 记录字段自洽 | —— | **已落地（A12 层 1）**：`TRV_HIR_SELFTEST=1` 9 项样本 + 实编译零误报 |
 | H-2 | 定长表引用 ≤ 容量 | 同 G-1 | 部分 |
 | H-3 | 标签：定义在引用前，或前向引用有显式占位 | `trirv_cc_trvo_link.py` I 组（间接） | **已落地（A13 层 2）**：标签定义唯一 + 本地 `_L` 标签引用必须已定义（外部符号跳过） |
@@ -358,6 +359,17 @@ float_guard 9 条隐式赋值负例据实证转出（91/91），端到端对拍�
 **实现坑实录**（全部实证修复，防复发）：① 编码轮前向引用 lt=-1 需 prev_label fallback（rec_label_slot 原只在 RELAX_MODE 下回退）；② SYMRAW 表复位必须在每轮外层开头——放外层循环外会跨轮累积陈旧记录把正确 LUI 覆盖回旧值；③ write_trv2 的 off[] 已是 tryte 偏移，`*4` 多乘使跳板落点偏 4 tryte、跳过 FP 建立指令（栈溢出 exit=135 实证）；④ 计数轮前向标签 lt=-1 使 _start 的 JAL main 永不标记（漏标→main 头部指令被踩烂），JAL 块计数轮补 prev fallback。
 
 **机检**：`tests/trirv_cc_trampo.py` 10/0（`--red` 2/2）：V1–V5 结构判据（`TRV_TRAMPO_SLOTWIN` 判据引用、SYMRAW+`encI(O_JALR)` 展开、RELAX_HIT 复用、TC ±2460 先行、write_trv2 只重写不生成）+ T1–T5 端到端（far 20 万语句 JAL≈800096 tryte 强制越界编译成功且 VM stdout=宿主 gcc 现跑 oracle；near 4 万语句窗内指令数 44851 不变零膨胀且 VM=宿主）。变异自证：窗常量改大 / TRV2 条件摘除 → far 真红 `TRV2: JAL 超 imm13` 而 near 仍编译——红的是「跳板被删后越界恢复报错」，不是编译失败吞红。账本 112、堆 41.7%。
+
+### I-27 浮点一元负与 FEQ 真值：符号 trit 翻转口径（B4-c；2026-12-12）
+
+**陈述**：TF45 的取负是翻转符号 trit（raw±P_SIGN），不是整数取负；裸真值是 FEQ(a,+0.0) 取反而不是整数 SLTU（-0.0 必须为假）；一元负的表达式类型必须传播操作数类型，否则下游 (int) cast 的 f2i 判据失效。
+
+**实证**（`docs/B4-FCMP-PREFLIGHT.md` §2.3/§2.4）：FSUB(0,a) 把 +0 变 +0 得不到 -0——TF45 raw=s·3^44+rest，精确取负只有符号 trit 翻转一条路。-0.0 唯一 raw=P_SIGN=984770902183611232881（trirv_float.py 实证）。
+
+**实现坑四项**（全部实证修复）：① emit_fneg_raw 单临时槽被 load_imm128 多段装载自覆写（BGEU 读空槽）→ P_SIGN 与结果分槽；② expr_type_calc 的 N_UN 恒返 int → (int)(-a) 的 eval_cast 判 ef=0 走整→整直通、raw 未 f2i（t04 输出 raw 实证）→ 一元负传播操作数浮点类型；③ fsem_init 的 ef 用 fsem 放行协议值（浮点放行恒 0）→ double b=-a 被误判 i2f（L2 double->double 实证）→ 类型判据改 expr_type_adt；④ gen_brfalse/brtrue 裸真值未排复数分量 → 复数正例 F truth without raw-move slot 帧外写 → expr_has_cx_part 排除与 fsem 同口径。
+
+**机检**：`tests/trirv_cc_fneg.py` 24/0（`--red` 3/3）：P1 符号翻转对拍（±0/±Inf 与 FloatFormat.decompose 逐位）+ P2 ZERO_NEG 唯一性 + S1–S6 结构判据 + E00–E15 端到端 16 例 printf stdout 对拍（oracle=宿主 gcc/trirv_float）；变异取负恒等（e2e 5 红）/fsem 双通道摘负（16 红）/真值退回 SLTU（8 红）全命中。ftruth 主锁同笔升级 FEQ 口径 34/0 `--red` 6/6。float_guard 一元负 2 条负例据实证转出 76/76。账本 113、堆 41.8%。
+
 
 ## 二、初始化落位引擎（ADR-52；六项缺陷批 1 `ac935f5d8b0c44bd`、批 2 `be0865d0c672bc02` 已落地）
 

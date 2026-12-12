@@ -265,6 +265,14 @@ B3-4 按「从死到活」拆六笔串行（U1-0 → U1-1 → U1-2 → U2 → U3
 - **契约演进（非过锁改数字）**：`float_guard` 6 条裸真值负例（if/while/for/do-while/三目/`!`）据实证转出，`float_convert` truth reject 据实证转出；26 条端到端对拍移交 `trirv_cc_ftruth.py`。
 - **锁**：`tests/trirv_cc_ftruth.py` 34/0（`--red` 6/6）：8 结构判据 + 26 对抗值 **printf stdout 逐值对拍**（负值/异指数/`<=`/`>=`/`==`/`!=` 条件假绿，0.0/非0/负值裸真值，`!`/`&&`/`||`/三目/循环；oracle=`trirv_float.f_cmp`，负字面量属 B4-c 故用减法构造）。裸真值两组变异 e2e_red=0 是语义等价实证，按结构判据判红。fast 门禁 EXIT=0（345s）、堆峰值 41.7%；B4 全完成前不推远端。
 
+### B4 / B4-c：一元负 + FEQ 真值升级 + -0.0 精确语义（2026-12-12，账本 113）
+
+- **验真口径**（`docs/B4-FCMP-PREFLIGHT.md` §2.3/§2.4）：TF45 raw = s·3^44 + rest（rest<3^44），精确取负 = 翻转符号 trit：raw<P_SIGN 加 P_SIGN、否则减 P_SIGN；整数 `-raw` 与 `FSUB(0,a)` 都错（后者把 +0 变 +0，得不到 -0）。`-0.0` 唯一 raw = P_SIGN = 984770902183611232881。
+- **imm13 前史**：GREEN 首测 FEQ+搬运槽+一元负使插桩自举 JAL 799136 > 797161（差 1975，B4-b 余量仅 317）→ 上报后用户裁决拆 ARCH-TRAMPO 独立批补后端跳板；本笔恢复原计划不再收缩。
+- **实现**：① `emit_fneg_raw`——load_imm128 装 P_SIGN、`BGEU v,t,neg / ADD d,v,t / JAL / SUB d,v,t` 双临时槽（单槽被 load_imm128 多段装载自覆写实证）；② `emit_ftruth` 升级 FEQ(a,+0.0)——+0.0 由 FCVT.F(ZERO) 直接产出（比 B4-b 原拟双 FLW 少一次搬运），FEQ 取反得真值，-0.0 正确为假，恢复 `farith_slot_walk` 真值/`!`/一元负搬运槽；③ fsem 双通道放行 N_UN `-`（外层条件 + float_neg_ok，复数分量排除）；④ expr_type_calc 的 N_UN `-` 传播操作数浮点类型（恒 int 曾令 `(int)(-a)` 走整→整直通 raw 未 f2i）；⑤ fsem_init 类型判据改 expr_type_adt（fsem 返回值是放行协议恒 0，`double b=-a` 曾被误判 i2f）；⑥ eval_leaf/eval_bin/gen_brfalse/brtrue 全部接通。
+- **契约演进（非过锁改数字）**：float_guard 一元负 2 条负例据实证转出（76/76，`~` 对浮点 C 违规仍拒）；ftruth 锁 S3/S4/S7 判据升级 FEQ 口径；-0.0 端到端 16 例由 fneg 锁承担。
+- **锁**：`tests/trirv_cc_fneg.py` 24/0（`--red` 3/3）：P1/P2 前置对拍 + S1–S6 结构判据 + E00–E15 端到端 16 例（-3.9/取负链/双重负/负值比较/异指数/-0.0 真值 ?:/!!/==/if/&&/||）；变异（取负恒等 5 红/fsem 双通道摘负 16 红/真值退回 SLTU 8 红）。ftruth 主锁 34/0 `--red` 6/6 同笔升级。B4 全完成前不推远端。
+
 ### ARCH-TRAMPO：JAL 长跳转跳板基础设施（2026-12-12，账本 112）
 
 - **裁决背景**：B4-c GREEN 验真时按用户要求恢复 `FEQ(a,+0.0)`+搬运槽并接入 `emit_fneg_raw`，插桩自举 `arena_strdup→strlen` 的 JAL 达 799136 tryte，超 imm13 上限 797161（差 1975）。用户裁决：imm13 越界是 TRV2 后端架构瓶颈（B4-b 时余量仅 317），拒绝整数口径（浮点语义泄露整数路径是技术债且两条比较比一条 FEQ 更占空间），拆 ARCH-TRAMPO 独立批前置——TRV2 有 JAL+imm13 而无 trampoline 是后端缺失基础设施，未来 B4-d/U4-a'/M4 C23/M5 C++23 都会撞墙。

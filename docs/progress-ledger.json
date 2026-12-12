@@ -2649,6 +2649,30 @@
     "docs"
    ],
    "next": "ARCH-TRAMPO 完成。B4-c 恢复原计划：emit_ftruth 恢复 FEQ(a,+0.0)+farith_slot_walk 搬运槽（imm13 余量由跳板兜底，重测插桩自举）、emit_fneg_raw 符号 trit 翻转（raw±P_SIGN，禁整数 -raw）、-0.0 精确语义与字面量 -3.9；RED 锁 /tmp/b4c_fneg_red.py 3/21 真热已备。之后 B4-d 复合赋值（F 算术发射 B4-a 已有）、U4-a' 窄化、B4-e float_guard 清零+永久豁免+冷缓存全量+推送全部本地提交（B4-0 起 14+ 笔）。XPASS 死罪、每笔独立提交、不推远端纪律不变。"
+  },
+  {
+   "batch": "解封批次4-B4 子笔 B4-c（2026-12-12）：一元负 `-a`（TF45 符号 trit 翻转）+ emit_ftruth 升级 FEQ(a,+0.0) + -0.0 精确语义",
+   "commit": "本笔",
+   "src_sha256_16": "f23435380ffe2808",
+   "lines": 15818,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21015594,
+   "heap_note": "41.8%（ARCH-TRAMPO fast 自举实测 21015594 / 50266112；本笔 FEQ+搬运槽恢复后 JAL 距离由 trampoline 兜底，堆驻留结构不变）",
+   "decision": "开工前置（docs/B4-FCMP-PREFLIGHT.md §2.3/§2.4 + ARCH-TRAMPO-PREFLIGHT）：TF45 raw=s*3^44+rest，精确取负=翻转符号 trit（raw<P_SIGN 加 P_SIGN 否则减），禁整数 -raw/FSUB(0,a)（后者 +0 变 +0 得不到 -0）；-0.0 唯一 raw=P_SIGN=984770902183611232881。B4-c GREEN 曾因 imm13 越界（FEQ+搬运槽+一元负 JAL 799136>797161）上报，用户裁决拆 ARCH-TRAMPO 独立批补后端跳板后恢复本笔原计划。实现坑四项实录：① emit_fneg_raw 内 tacq 单槽承载 P_SIGN 与结果被 load_imm128 多段装载自覆写（BGEU/ADD/SUB 读空槽）→ 双临时槽；② expr_type_calc 的 N_UN 恒返 int 使 (int)(-a) 的 eval_cast 判 ef=0 走整→整直通（raw 未 f2i，t04 实证）→ 一元负传播操作数浮点类型（C 6.5.3.3）；③ fsem_init 的 ef 用 fsem 放行协议值（浮点放行恒 0）而非类型——double b=-a 被误判 i2f（L2 double->double 实证）→ 类型判据改 expr_type_adt；④ 裸真值 gen_brfalse/brtrue 未排复数分量 → 复数正例 F truth without raw-move slot 帧外 → 补 expr_has_cx_part 与 fsem/fsem_stmt 同口径。",
+   "new_suite": "tests/trirv_cc_fneg.py：B4-c 契约笔——P1/P2 前置对拍（符号 trit 翻转含 ±0/±Inf 与 FloatFormat.decompose 逐位、ZERO_NEG 唯一性）+ S1–S6 结构判据（emit_fneg_raw 的 P_SIGN/BGEU/ADD/SUB、fsem 双通道负号放行含复数排除、eval_leaf 接 emit_fneg_raw、emit_ftruth FEQ+FCVT.F(ZERO)、walker 裸真值/`!`/一元负槽、switch/下标永久拒）+ E00–E15 端到端 16 例 printf stdout 对拍（-3.9 字面量/取负链/双重负/负值比较/异指数/-0.0 真值 ?: !! ==/if/&&/||，oracle=宿主 gcc 或 trirv_float 符号翻转）。绿 24/0；--red 三变异（取负恒等 e2e 5 红/fsem 双通道摘负 16 红/真值退回 SLTU 8 红）3/3。注册 run_all_tests.py（SUITES 208）。",
+   "gate": "本笔改编译器+测试+文档：fneg 24/0 --red 3/3；ftruth 主锁 34/0 --red 6/6（S3/S4/S7 判据升级 FEQ 口径、S3 归结构判据集合——一元负端到端红由 fneg --red 16/16 承担）；契约演进 float_guard 一元负 2 条负例据实证转出 76/76（~ 对浮点 C 违规仍拒）；回归 fcmp_emit 39/0、float_convert 58/0、f2i 16/0、fval_domain 52/0、float_literal 13/0、narrow 23/0、trampo 10/0；std_lock 205/0（账本 113 补后自洽）。fast 门禁待复跑（EXIT 供提交前确认）。三对应文档：ADR-56 B4-c 段、INVARIANTS I-27、M4-pending 销项、B4-FCMP §2.3/§3、账本 113。仅本地提交不推远端。",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "next": "B4-c 完成（一元负 + FEQ 真值 + -0.0）。下一笔 B4-d：复合赋值 +=/-=/*=//= 与 ++/-- 展开 a=a op b（F 算术发射 B4-a 已有，fsem N_ASSIGN/INC 分支放行 + walker 槽），对抗值含负值/异指数/-0.0。之后 U4-a' 窄化、B4-e float_guard 清零+永久豁免+冷缓存全量+推送全部本地提交（B4-0 起累积 15+ 笔）。XPASS 死罪、每笔独立提交、不推远端纪律不变。"
   }
  ]
 }

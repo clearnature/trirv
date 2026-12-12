@@ -93,11 +93,11 @@ def fn_block(text, signature):
 
 MARK_BRFALSE = "/* B4-b: gen_brfalse 浮点 rel"
 MARK_BRTRUE = "/* B4-b: gen_brtrue 浮点 rel"
-MARK_FSEM = "/* B4-b: 真值放行"
-MARK_LOGIC = "/* B4-b: 真值放行——&&/||"
-MARK_NAKED = "/* B4-b：裸浮点真值"
-MARK_TRUTH = "/* B4-b: 浮点真值转换（raw!=0"
-MARK_STMT = "/* B4-b: 语句级真值放行"
+MARK_FSEM = "/* B4-c: `!`（emit_ftruth FEQ）与一元负"
+MARK_LOGIC = "/* B4-c: 真值放行——&&/||"
+MARK_NAKED = "/* B4-c：裸浮点真值（if(a) 等非 rel 形态）"
+MARK_TRUTH = "/* B4-c：裸浮点真值 bool(a)"
+MARK_STMT = "/* B4-c: 语句级真值放行"
 
 
 def strip_mark(text, mark, endmark):
@@ -150,25 +150,26 @@ def audit_text(text):
          "gen_brtrue=%d" % len(brt))
     fs = fn_block(text, "static int fsem(")
     fss = fn_block(text, "static void fsem_stmt(")
-    emit("S3 fsem/fsem_stmt truth 放行判据（非 switch/下标）",
-         bool(fs) and 'if(f>0 && !(!strcmp(n->s,"!") && float_truth_ok(NULL,expr_type_adt(n->e),NULL)))' in fs
+    emit("S3 fsem/fsem_stmt truth 放行判据（非 switch/下标；B4-c 扩 `-` 放行）",
+         bool(fs) and 'if(f>0 && !((!strcmp(n->s,"!")||!strcmp(n->s,"-")) && !expr_has_cx_part(n)' in fs
          and bool(fss) and MARK_STMT in fss,
          "fsem=%d fsem_stmt=%d" % (len(fs), len(fss)))
-    emit("S4 gen_brfalse 裸浮点真值转换（raw!=0 → BEQ 假跳）",
+    emit("S4 gen_brfalse 裸浮点真值转换（FEQ 口径 + 复数排除 → BEQ 假跳）",
          bool(brf) and MARK_NAKED in brf
-         and 'if(float_truth_ok(NULL, expr_type_adt(c), NULL)){\n        int d=emit_ftruth(v, base);\n        emit_branch("BEQ", d, ZERO, lbl);' in brf,
+         and 'if(float_truth_ok(NULL, expr_type_adt(c), NULL) && !expr_has_cx_part(c)){\n        int d=emit_ftruth(v, base);\n        emit_branch("BEQ", d, ZERO, lbl);' in brf,
          "gen_brfalse=%d" % len(brf))
-    emit("S5 gen_brtrue 裸浮点真值转换（raw!=0 → BNE 真跳）",
-         bool(brt) and 'if(float_truth_ok(NULL, expr_type_adt(c), NULL)){\n        int d=emit_ftruth(v, base);\n        emit_branch("BNE", d, ZERO, lbl);' in brt,
+    emit("S5 gen_brtrue 裸浮点真值转换（FEQ 口径 + 复数排除 → BNE 真跳）",
+         bool(brt) and 'if(float_truth_ok(NULL, expr_type_adt(c), NULL) && !expr_has_cx_part(c)){\n        int d=emit_ftruth(v, base);\n        emit_branch("BNE", d, ZERO, lbl);' in brt,
          "gen_brtrue=%d" % len(brt))
     emit("S6 fsem &&/|| 真值放行（结果落整数域）",
          bool(fs) and MARK_LOGIC in fs and "if(float_logic_ok) return 0;" in fs,
          "fsem=%d" % len(fs))
     ft = fn_block(text, "static int emit_ftruth(")
-    emit("S7 emit_ftruth 定义（整数 SLTU raw!=0，不占 freg/搬运槽；FEQ 留 B4-c）",
+    emit("S7 emit_ftruth 定义（B4-c FEQ(a,+0.0)：FCVT.F(ZERO) 造 +0.0 + FEQ + SLTIU 取反）",
          bool(ft) and MARK_TRUTH in text
-         and 'emit_rr("SLTU", d, ZERO, v);' in ft
-         and "facq(" not in ft and "emit_fcmp_v(" not in ft and "FLW" not in ft,
+         and 'emit_fcmp_v("FEQ", d, fa, fz)' in ft
+         and 'emit_fcvt_v("FCVT.F", fz, ZERO)' in ft
+         and 'emit_rr("SLTU", d, ZERO, v);' not in ft,
          "emit_ftruth=%d" % len(ft))
     # 永久豁免：switch/下标仍拦（C 约束违规），不能误放行
     emit("S8 switch/下标真值仍拒绝（C 约束违规）",
@@ -242,10 +243,14 @@ def mutation_selfcheck():
     brf_new = "if(0){\n                int d=eval(c);\n                emit_branch(\"BEQ\", d, ZERO, lbl);"
     brt_old = "if(float_truth_ok(op, expr_type_adt(c->l), expr_type_adt(c->r))){\n                int d=eval(c);                              /* 0/1 */\n                emit_branch(\"BNE\", d, ZERO, lbl);"
     brt_new = "if(0){\n                int d=eval(c);\n                emit_branch(\"BNE\", d, ZERO, lbl);"
-    fsem_old = "if(f>0 && !(!strcmp(n->s,\"!\") && float_truth_ok(NULL,expr_type_adt(n->e),NULL)))"
-    fsem_new = "if(f>0)"
-    naked_false = 'if(float_truth_ok(NULL, expr_type_adt(c), NULL)){\n        int d=emit_ftruth(v, base);\n        emit_branch("BEQ", d, ZERO, lbl);'
-    naked_true = 'if(float_truth_ok(NULL, expr_type_adt(c), NULL)){\n        int d=emit_ftruth(v, base);\n        emit_branch("BNE", d, ZERO, lbl);'
+    fsem_old = ('if(f>0 && !((!strcmp(n->s,"!")||!strcmp(n->s,"-")) && !expr_has_cx_part(n)\n'
+                '                    && float_truth_ok(NULL,expr_type_adt(n->e),NULL))\n'
+                '                && !float_neg_ok)')
+    fsem_new = ('if(f>0 && !(!strcmp(n->s,"!") && !expr_has_cx_part(n)\n'
+                '                    && float_truth_ok(NULL,expr_type_adt(n->e),NULL)))'
+                '  /* mutation: negative release removed */')
+    naked_false = 'if(float_truth_ok(NULL, expr_type_adt(c), NULL) && !expr_has_cx_part(c)){\n        int d=emit_ftruth(v, base);\n        emit_branch("BEQ", d, ZERO, lbl);'
+    naked_true = 'if(float_truth_ok(NULL, expr_type_adt(c), NULL) && !expr_has_cx_part(c)){\n        int d=emit_ftruth(v, base);\n        emit_branch("BNE", d, ZERO, lbl);'
     logic_old = "if(float_logic_ok) return 0;"
     mutants = [
         ("删 gen_brfalse 浮点 rel", src.replace(brf_old, brf_new, 1), "S1"),
@@ -287,7 +292,11 @@ def mutation_selfcheck():
         # 对应 +0.0，整数 SLTU 对非零 raw 与 (a!=0.0) 同值；只有 -0.0
         # （属 B4-c 范围）才区分。这两笔靠结构判据转红即算命中，与 B4-a
         # 防御性判据同口径——判据检查具体实现串，变异改掉它必红。
-        semantic_equiv = want_re in ("S4", "S5")
+        # S4/S5（裸真值）与 S3（fsem 放行判据）的变异靠结构判据转红：
+        # S4/S5 是语义等价（SLTU 与 FEQ 在无 -0.0 输入时同值）；S3 的 fsem 放行
+        # 在本锁 CASES（减法构造负值，无一元负直接形态）下端到端不敏感——
+        # 一元负拒绝的端到端红由 tests/trirv_cc_fneg.py --red 承担（16/16 红）。
+        semantic_equiv = want_re in ("S3", "S4", "S5")
         caught = struct_hit and (semantic_equiv or e2e_red > 0)
         results.append((tag, caught,
                         "struct=%s e2e_red=%d%s" % (struct_hit, e2e_red,

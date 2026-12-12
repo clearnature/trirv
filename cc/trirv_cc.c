@@ -5165,8 +5165,13 @@ static void fsem_init(Node *init, Type *tadt, int line){
     if(!init||init->k==N_STR) return;
     if(init->k!=N_INITLIST){
         int ef=fsem(init,line);
-        /* U3：纯标量初始化整浮转换放行（如 int a=1.0）；数组/聚合/指针仍拒绝 */
-        if(ef>=0&&ef!=tf && !float_conv_ok(init,NULL,NULL,tadt))
+        /* U3/B4-c：纯标量初始化整浮转换放行（如 int a=1.0）。ef 是 fsem 的
+         * 放行协议值（浮点放行分支恒 0），不是类型——类型判据必须用
+         * expr_type_adt：B4-c 放开 N_UN 一元负后 `double b=-a` 的 ef=0 而
+         * init.adt=double，按 ef!=tf 会误判成 i2f（L2 double->double 实证）。 */
+        Type*iat=expr_type_adt(init);
+        int eft=iat?type_is_float_t(iat):(ef>0?1:0);
+        if(ef>=0&&eft!=tf && !float_conv_ok(init,NULL,NULL,tadt))
             float_conv(line, init,NULL,NULL,tadt);
         return;
     }
@@ -5232,9 +5237,14 @@ static int fsem(Node *n, int line){
     case N_ADDR: (void)fsem(n->e,line); return 0;
     case N_UN:
         f=fsem(n->e,line);
-        /* B4-b: 真值放行——raw=0 唯一对应 +0.0，`!` 的整数 SLTIU 与 !0 同值；
-         * `-`（B4-c 一元负）、`~`（C 对浮点非法）仍拦。-0.0 留 B4-c 升级 FEQ。 */
-        if(f>0 && !(!strcmp(n->s,"!") && float_truth_ok(NULL,expr_type_adt(n->e),NULL)))
+        /* B4-c: `!`（emit_ftruth FEQ）与一元负 `-`（emit_fneg_raw 符号 trit
+         * 翻转）按已接通能力放行；复数分量（视图 double、载荷整数）仍拒；
+         * `~` 对浮点是 C 约束违规，永久拒。 */
+        int float_neg_ok = !strcmp(n->s,"-") && !expr_has_cx_part(n)
+            && float_truth_ok(NULL,expr_type_adt(n->e),NULL);
+        if(f>0 && !((!strcmp(n->s,"!")||!strcmp(n->s,"-")) && !expr_has_cx_part(n)
+                    && float_truth_ok(NULL,expr_type_adt(n->e),NULL))
+                && !float_neg_ok)
             float_on(line, !strcmp(n->s,"-")?"negation":!strcmp(n->s,"!")?"truth":"operation", n->s,
                      expr_type_adt(n->e));
         return 0;
@@ -5270,8 +5280,8 @@ static int fsem(Node *n, int line){
             && type_kind(rt)!=TY_PTR && type_kind(rt)!=TY_ARRAY
             && (type_is_float_t(lt)||type_is_float_t(rt));
         if(float_cmp_ok) return 0;                       /* 比较结果是整数 */
-        /* B4-b: 真值放行——&&/|| 两侧浮点由整数 SLTU(raw!=0) 短路实现，
-         * 结果落整数域（0/1）——返回 0。-0.0 留 B4-c 升级 FEQ。 */
+        /* B4-c: 真值放行——&&/|| 两侧浮点由 emit_ftruth 的 FEQ(a,+0.0) 短路实现，
+         * 结果落整数域（0/1）——返回 0。-0.0 已可构造且语义正确。 */
         int float_logic_ok = (!strcmp(op,"&&")||!strcmp(op,"||"))
             && !expr_has_cx_part(n) && (f>0||g>0)
             && float_truth_ok(NULL,expr_type_adt(n->l),NULL)
@@ -5308,8 +5318,8 @@ static int fsem(Node *n, int line){
         if(fsem(n->e,line)>0) float_on(line,"arithmetic",n->numw>0?"++":"--",expr_type_adt(n->e));
         return 0;
     case N_IF:                                             /* 表达式位置的三目 */
-        /* B4-b: 真值放行——三目 cond 是浮点标量时由 gen_brfalse/表达式真值
-         * emit_ftruth 实现，不再拦截。 */
+        /* B4-c: 真值放行——三目 cond 是浮点标量时由 gen_brfalse 的
+         * emit_ftruth（FEQ(a,+0.0)）实现，不再拦截。 */
         if(fsem(n->cond,line)>0
            && !float_truth_ok(NULL,expr_type_adt(n->cond),NULL))
             float_on(line,"truth","?:",expr_type_adt(n->cond));
@@ -5358,10 +5368,9 @@ static void fsem_stmt(Node *n, int line){
         }
         break;
     case N_IF:
-        /* B4-b: 语句级真值放行——if/while/for/do 的浮点标量 cond 由
-         * gen_brfalse/gen_brtrue 的 raw!=0 / 复用 F 比较实现；-0.0 留 B4-c。
+        /* B4-c: 语句级真值放行——if/while/for/do 的浮点标量 cond 由
+         * gen_brfalse/gen_brtrue 的 FEQ(a,+0.0) / 复用 F 比较实现；
          * switch（浮点控制表达式）C 约束违规仍拒（永久豁免）。 */
-        /* B4-b: 语句级真值放行 */
         if(fsem(n->cond,line)>0
            && !float_truth_ok(NULL,expr_type_adt(n->cond),NULL))
             float_on(line,"truth","if",expr_type_adt(n->cond));
@@ -10027,7 +10036,8 @@ static int emit_fsw_v(const char*op,int fs,int base,int imm);
 static int emit_fcvt_v(const char*op,int rd,int rs1);   /* U3：定义在下值域层，funct 方向硬校验 */
 static int emit_fcmp_v(const char*op,int rd,int fs1,int fs2);  /* B4-a：F 比较，rd 整数/fs fval */
 static int emit_fcvt_raw(int v,int to_float,int d0);   /* U3：整数寄存器↔TF45 raw 转换，结果落 TPOOL[d0] */
-static int emit_ftruth(int v,int d0);   /* B4-b：浮点真值 a!=0.0，结果落 TPOOL[d0] 整数域 */
+static int emit_fneg_raw(int v,int d0);              /* B4-c：TF45 符号 trit 翻转取负，结果落 TPOOL[d0] */
+static int emit_ftruth(int v,int d0);   /* B4-c：浮点真值 a!=+0.0（FEQ），结果落 TPOOL[d0] 整数域 */
 
 /* 求值 n，结果放在返回的寄存器里；进入时 TDN=d0，返回后 TDN=d0+1 且结果 = TPOOL[d0] */
 /* ===================== 类型推导与左值寻址 ===================== */
@@ -10293,6 +10303,13 @@ static Type *expr_type_calc(Node*n){
             Type *bt=expr_type_adt(n->e);
             if(bt&&(type_kind(bt)==TY_TINT||type_kind(bt)==TY_TBOOL)) return bt;
         }
+        /* B4-c：一元负 `-` 的结果类型 = 操作数类型（C 6.5.3.3 提升；TriRV
+         * 标量等宽，double -a 的结果仍是 double）。恒 int 曾令 (int)(-a)
+         * 的 eval_cast 判 ef=0 走整→整直通，raw 未 f2i（t04 实证）。 */
+        if(n->e && !strcmp(n->s,"-")){
+            Type *bt=expr_type_adt(n->e);
+            if(bt&&type_is_float_t(bt)&&!type_is_complex_t(bt)) return bt;
+        }
         return type_basic(CX.types,TY_INT);
     case N_BIN: {
         if(!strcmp(n->s,",")) return expr_type_adt(n->r);     /* 逗号表达式：类型取右操作数 */
@@ -10378,6 +10395,7 @@ static int float_truth_ok(const char*opt,Type*lt,Type*rt){
     if(k==TY_PTR||k==TY_ARRAY) return 0;
     return type_is_float_t(lt);
 }
+static int node_truth_ok(Node*n){ return float_truth_ok(NULL, expr_type_adt(n), NULL); }
 static int farith_slot_walk(Node*n){
     int saved, hit=0;
     if(!n) return 0;
@@ -10399,6 +10417,16 @@ static int farith_slot_walk(Node*n){
     if(n->k==N_BIN && is_float_cmp_op(n->s) && !expr_has_cx_part(n)){
         int lf=type_is_float_t(expr_type_adt(n->l)), rf=type_is_float_t(expr_type_adt(n->r));
         if(lf||rf) float_conv_slot_seen=1;
+    }
+    /* B4-c：裸真值/`!`/一元负走 emit_ftruth（FEQ 借 freg 搬 raw）/emit_fneg_raw
+     *（BGEU 分支读 raw），漏判则 FSPILL_OFF=-1 帧外写。与 B4-a 比较判据同口径。 */
+    if(n->k==N_UN && (!strcmp(n->s,"!")||!strcmp(n->s,"-")) && !expr_has_cx_part(n)
+       && node_truth_ok(n->e)) float_conv_slot_seen=1;
+    /* B4-c：裸真值节点本身（if/while/for/do/三目的浮点 cond 经 gen_brfalse 的
+     * emit_ftruth FEQ 借 freg 搬 raw）——节点本身浮点即占槽。 */
+    if(node_truth_ok(n) && !expr_has_cx_part(n)) float_conv_slot_seen=1;
+    if(n->k==N_BIN && (!strcmp(n->s,"&&")||!strcmp(n->s,"||")) && !expr_has_cx_part(n)){
+        if(node_truth_ok(n->l) && node_truth_ok(n->r)) float_conv_slot_seen=1;
     }
     /* U3：显式整浮强转 / 标量转换目标也需搬运槽（如只有 (int)1.5、无算术的函数）。 */
     if(n->k==N_CAST && !expr_has_cx_part(n)){
@@ -10877,10 +10905,19 @@ static int eval_leaf(Node*n){
                 fprintf(stderr,"UNSUPPORTED: __tint has no unary '-' (Kleene system)\n");
                 exit(2);
             }
-            emit_rr("SUB", d, ZERO, a);
-            bitint_canon_t(expr_type_adt(n->e),d);       /* C23：-x 的结果类型仍是 x 的位精度类型 */
+            if(float_truth_ok(NULL,expr_type_adt(n->e),NULL) && !expr_has_cx_part(n)){
+                d=emit_fneg_raw(a,CG.TDN);              /* B4-c: TF45 符号 trit 翻转 */
+            } else {
+                emit_rr("SUB", d, ZERO, a);
+                bitint_canon_t(expr_type_adt(n->e),d);  /* C23：-x 的结果类型仍是 x 的位精度类型 */
+            }
         }
-        else if(!strcmp(n->s,"!")) emit_ri("SLTIU", d, a, 1);   /* B4-b: raw=0 唯一对应 +0.0，!a 与 !0 同值；-0.0 留 B4-c */
+        else if(!strcmp(n->s,"!")){
+            if(float_truth_ok(NULL,expr_type_adt(n->e),NULL) && !expr_has_cx_part(n)){
+                int tv=emit_ftruth(a,CG.TDN);
+                d=tv; emit_ri("SLTIU", d, d, 1);        /* !a = !(a!=+0.0)，-0.0 也假 */
+            } else emit_ri("SLTIU", d, a, 1);
+        }
         else if(!strcmp(n->s,"~")){
             emit_rr1("TNOT", d, a);    /* 本征：2-t，~0=-1 */
             bitint_canon_t(expr_type_adt(n->e),d);
@@ -11077,16 +11114,24 @@ static int eval_bin(Node*n,int d0){
             CG.TDN=d0+1; return r;
         }
         if(!strcmp(op,"&&")||!strcmp(op,"||")){          /* C 短路语义 */
-            /* B4-b: 浮点 &&/|| 放行——raw=0 唯一对应 +0.0，整数 SLTU(raw!=0)
-             * 与 (a!=0.0) 同值；-0.0 留 B4-c 时改 FEQ。 */
+            /* B4-c: -0.0 已可构造，&&/|| 两侧走 emit_ftruth 的 FEQ(a,+0.0)。 */
+            int ltf=float_truth_ok(NULL,expr_type_adt(n->l),NULL)
+                  && float_truth_ok(NULL,expr_type_adt(n->r),NULL)
+                  && !expr_has_cx_part(n);
             int a=eval(n->l);
             int d=dstof(a);
-            emit_rr("SLTU", d, ZERO, a);   /* bool(x) = (x != 0)，一条搞定 */
+            if(ltf){
+                int lv=emit_ftruth(a,CG.TDN);
+                if(lv!=d) emit_ri("ADDI", d, lv, 0);
+            } else emit_rr("SLTU", d, ZERO, a);   /* 整数：bool(x) = (x != 0) */
             char*shortl=newlbl("short"),*endl=newlbl("logic");
             emit_branch(!strcmp(op,"&&")?"BEQ":"BNE", d, ZERO, shortl);
             int b=eval(n->r);
             int bd=dstof(b);
-            emit_rr("SLTU", bd, ZERO, b);
+            if(ltf){
+                int rv=emit_ftruth(b,CG.TDN);
+                if(rv!=bd) emit_ri("ADDI", bd, rv, 0);
+            } else emit_rr("SLTU", bd, ZERO, b);
             if(bd!=d) emit_ri("ADDI", d, bd, 0);
             emit_jal(ZERO, endl);
             lbl(shortl);
@@ -12004,9 +12049,10 @@ static void gen_brfalse(Node*c,const char*lbl){
         }
     }
     int v=eval(c);
-    /* B4-b：裸浮点真值（if(a) 等非 rel 形态）——eval 得 TF45 raw，需转 0/1。
-     * 整数/其它形态仍按 raw 是否为 0 分支（原语义不变）。 */
-    if(float_truth_ok(NULL, expr_type_adt(c), NULL)){
+    /* B4-c：裸浮点真值（if(a) 等非 rel 形态）——emit_ftruth 走 FEQ(a,+0.0)，
+     * -0.0 正确为假。复数分量（视图 double、载荷整数）排除——fsem 真值放行
+     * 同口径，漏排会在无搬运槽时帧外写（复数正例实证）。 */
+    if(float_truth_ok(NULL, expr_type_adt(c), NULL) && !expr_has_cx_part(c)){
         int d=emit_ftruth(v, base);
         emit_branch("BEQ", d, ZERO, lbl);
         CG.TDN=base;
@@ -12051,7 +12097,7 @@ static void gen_brtrue(Node*c,const char*lbl){
         }
     }
     int v=eval(c);
-    if(float_truth_ok(NULL, expr_type_adt(c), NULL)){
+    if(float_truth_ok(NULL, expr_type_adt(c), NULL) && !expr_has_cx_part(c)){
         int d=emit_ftruth(v, base);
         emit_branch("BNE", d, ZERO, lbl);
         CG.TDN=base;
@@ -14564,16 +14610,45 @@ static int emit_fcvt_raw(int v,int to_float,int d0){
     return d;
 }
 
-/* B4-b：裸浮点真值 bool(a) = (raw != 0)。TF45 raw=0 唯一对应 +0.0
- *（trirv_float.py 实证 F.encode(0.0)=0），当前一元负被 float_guard 拦，
- * -0.0 尚不可构造，故整数 SLTU 与 (a!=0.0) 同值。不借 freg、不占搬运槽——
- * 这是 imm13 硬约束下的收缩（FEQ 版本使 arena_strdup→strlen 的 JAL 超窗）。
- * B4-c 放开 -0.0 时必须同笔升级为 FEQ(a,+0.0) 并恢复 farith_slot_walk 槽。
+/* B4-c：TF45 精确取负 = 翻转符号 trit。raw = s*3^44 + rest（rest < 3^44），
+ * 故 raw<P_SIGN → +P_SIGN，否则 -P_SIGN。整数 SUB(0,raw) / -raw 都不对：
+ * FSUB(0,a) 把 +0 变 +0，得不到 -0。P_SIGN 常量用编译期乘法链避免 ULL 溢出。 */
+#define TF45_PSIGN ((tri_wide)1*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3)
+static int emit_fneg_raw(int v,int d0){
+    if(CG.FSPILL_OFF<0){ fprintf(stderr,"internal: F neg without raw-move slot\n"); exit(2); }
+    int t=tacq();                         /* TPOOL[d0]：P_SIGN 常量槽 */
+    load_imm128(t, TF45_PSIGN);
+    int d=tacq();                         /* TPOOL[d0+1]：结果槽（不得与 t 同槽——
+                                           * load_imm128 多段装载会覆写 t 自身，实测） */
+    char*neg=newlbl("fnegn"),*end=newlbl("fnege");
+    emit_branch("BGEU", v, t, neg);      /* s=1：raw>=P_SIGN，减符号权重 */
+    emit_rr("ADD", d, v, t);             /* s=0：加符号权重 */
+    emit_jal(ZERO,end);
+    lbl(neg); emit_rr("SUB", d, v, t);
+    lbl(end); CG.TDN=d0+2; return d;
+}
+
+/* B4-c：裸浮点真值 bool(a) = (a != +0.0)。+0.0 由 FCVT.F(ZERO) 直接产出
+ *（比 B4-b 原拟双 FLW 少一次搬运），FEQ 结果取反得真值——-0.0 正确为假
+ *（TF45 raw=0 唯一对应 +0.0、raw=P_SIGN 唯一对应 -0.0，FEQ 走 VM tf_cmp
+ * 真 TF45 语义）。ARCH-TRAMPO 跳板已兜底 imm13，不再做整数 SLTU 收缩。
  * 关系比较不走这里，仍走 B4-a 的 emit_fcmp_v。 */
 static int emit_ftruth(int v,int d0){
-    /* B4-b: 浮点真值转换（raw!=0，等价口径见上） */
+    /* B4-c: 浮点真值转换（FEQ(a,+0.0) 取反） */
+    if(CG.FSPILL_OFF<0){ fprintf(stderr,"internal: F truth without raw-move slot\n"); exit(2); }
+    int fa=facq(), fz=facq();
+    if(fa<0||fz<0){
+        fprintf(stderr,"UNSUPPORTED: freg pool exhausted (nested F truth > %d)\n",TRV_FVAL_CAP);
+        exit(2);
+    }
+    int so=CG.FSPILL_OFF + (fa-TRV_FVAL_BASE)*9;          /* fa/fz 先后共用同一搬运槽 */
+    store_off(v, 8, so, slot_int_t());
+    if(emit_flw_v("FLW", fa, 8, so)!=0){ fprintf(stderr,"internal: FLW truth a failed\n"); exit(2); }
+    if(emit_fcvt_v("FCVT.F", fz, ZERO)!=0){ fprintf(stderr,"internal: FCVT.F truth zero failed\n"); exit(2); }
     int d=CG.TPOOL[d0];
-    emit_rr("SLTU", d, ZERO, v);
+    if(emit_fcmp_v("FEQ", d, fa, fz)!=0){ fprintf(stderr,"internal: F truth FEQ emit failed\n"); exit(2); }
+    emit_ri("SLTIU", d, d, 1);                             /* a==+0.0 → 1 取反成 a!=+0.0 */
+    frel(); frel();
     CG.TDN=d0+1;
     return d;
 }
