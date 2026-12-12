@@ -233,6 +233,14 @@ B3-4 按「从死到活」拆六笔串行（U1-0 → U1-1 → U1-2 → U2 → U3
 - **契约演进（非过锁改数字）**：`float_guard` 的 `(char)a`/`(_Bool)a` 两条 XPASS 转出负例表（100/100），端到端对拍进 U3 锁 U4A_CASES；`float_conv_ok` 删窄化无条件拒绝，改由 helper 内形态判据承载。`farith_slot_walk` 补 N_DECL 声明初值浮点差异判据（`__tbool b=a` 变量初值不再漏分搬运槽）。
 - **锁**：`tests/trirv_cc_float_convert.py` U4A 组 18 例绿（总 60/0、`--red` 6/6）；`tests/trirv_cc_float_narrow_threeway.py` 三列对拍 20 例 + 3 结构/豁免断言绿（23/0、`--red` 2/2），_BitInt 两条按 ADR-17 登记 tri-tcc `__bin_from_native` 缺失豁免，不藏 XFAIL。
 
+### B3-4 / D4-U4-b：复数载体 ABI 对齐 + type_has_complex 环检测（2026-12-12，账本 108）
+
+- **权威口径**：复数载体（re/im 整数载荷）在嵌套 struct / 匿名 struct 内也被 `type_has_complex` 识别，整体跳过 U3 FCVT、回退 U2 整数载荷搬运——`__real__/__imag__` 分量退出码 = re+im+整数。一层查（U3）漏报嵌套复数导致叶子 double 走 FCVT 又无 raw-move 槽 → `internal: F conversion without raw-move slot`（rc=2）；递归查扩到嵌套后闭合。
+- **A+B 环检测（docs/U4-PREFLIGHT.md §2）**：visited 指针集判环（intern 驻留、指针即身份，命中只停该分支兄弟继续）+ 深度上限兜底 + 栈上 `seen[32]` 不进堆峰值；复数命中优先于环判（先验真）。
+- **开工实证订正（§2.5）**：depth 原拟 32 实测让 mx455（40 层同构匿名 struct）编译 **167s**——每层 `anon_adt[g-1]=an->adt` 是新分配 Type 指针，指针判环判不住同构环、分支指数展开（16→0.5s / 20→1.0s / 24→1.6s / 32→167s）。改为 **depth=16**（覆盖 ≤4 层嵌套复数留 4× 余量，mx455 回 0.5s）。将来 >16 层须换结构指纹判环，不再简单调数字。
+- **性能锁去假绿**：mx455 锁从"只看 returncode（180s 内编过即绿）"改为真计时 `<5s`（12s subprocess timeout 兜底）；删 depth 上限 → TIMEOUT>12s 真红、恢复 → 0.008s 真绿。
+- **锁**：`tests/trirv_cc_complex_nested.py` 21 形态 trirv_cc+VM 两列对拍 + 7 结构判据 + 豁免实证 + mx455 性能锁 = 31/0（`--red` 4/4）；tri-tcc `_Complex is not yet supported` 按 ADR-17 登记豁免不藏 XFAIL。M4-pending DEEP-CX-ABI 销项。
+
 ## 后果与验收
 
 - 本 ADR 为 F1–F7 的**权威逐项口径**，覆盖 ROADMAP 的笼统提法与 cpp/README 的七 bug 说法；历史文本不改写，以本 ADR 的指针为准。

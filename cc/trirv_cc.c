@@ -11703,18 +11703,30 @@ static int eval_r(Node*n){
    M3-3b B2：只按 Type*（展开步 InitStep 不再带类型串）。 */
 static void gen_init_at(Type*adt,int off,Node*init,int*slot);
 
-/* U3 收缩令：目标类型是否含复数载体。复数在内存层是 re/im 整数载荷，U3 不碰复数——
- * 含复数的初始化整体跳过 FCVT，回到 U2 行为。判据放在展开入口（叶子 adt 已是标量
- * double、看不到复数来源）。只查目标本身 + 直接成员一层，不递归嵌套：匿名 struct 的
- * anon_adt 会形成类型环（40 层匿名嵌套实测递归即卡死），深层复数载体留后续独立笔。 */
-static int type_has_complex(Type*t){
-    if(!t) return 0;
-    if(type_is_complex_t(t)) return 1;
+/* U4-b：目标类型是否含复数载体（递归 + 环检测，见 docs/U4-PREFLIGHT.md §2）。
+ * 复数在内存层是 re/im 整数载荷，含复数的初始化整体跳过 FCVT、回退 U2 行为。
+ * 判据放在展开入口（叶子 adt 已是标量 double、看不到复数来源）。
+ * A+B 方案：visited 指针集判环（Type 经 intern 驻留、指针即身份；环命中只停该分支，
+ * 兄弟继续）+ 深度上限 16 兜底。depth=16 是实证值：mx455 的 40 层匿名 struct 每层是
+ * 不同 Type 指针、visited 判不住同构环，depth=32 实测指数爆炸 167s（16→0.5s、20→1.0s、
+ * 24→1.6s、32→167s）；16 覆盖全部嵌套复数形态（≤4 层）留 4× 余量，mx455 回 0.5s。
+ * seen 放栈上不进堆峰值；复数命中优先于环判（先验真再判环）。 */
+static int type_has_complex_r(Type*t,Type**seen,int nseen,int depth){
+    if(!t||depth>16) return 0;                          /* B 兜底：深链截断（实证 16） */
+    if(type_is_complex_t(t)) return 1;                  /* 命中即真，先于环判 */
+    for(int i=0;i<nseen;i++) if(seen[i]==t) return 0;   /* A 判环：停该分支，兄弟继续 */
+    if(nseen>=32) return 0;                             /* 容量保护 */
+    seen[nseen]=t;
     int k=type_kind(t);
-    if(k==TY_ARRAY) return type_is_complex_t(type_base(t));
+    if(k==TY_ARRAY) return type_has_complex_r(type_base(t),seen,nseen+1,depth+1);
     StructDef*sd=struct_of(t);
-    if(sd) for(int i=0;i<sd->nm;i++) if(type_is_complex_t(slot_adt(sd,i))) return 1;
+    if(sd) for(int i=0;i<sd->nm;i++)
+        if(type_has_complex_r(slot_adt(sd,i),seen,nseen+1,depth+1)) return 1;
     return 0;
+}
+static int type_has_complex(Type*t){
+    Type*seen[32];                                      /* 栈上，不改堆峰值 */
+    return type_has_complex_r(t,seen,0,0);
 }
 
 static void gen_init_list_node(Type*adt,int off,Node*init){

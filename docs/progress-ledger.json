@@ -2529,6 +2529,30 @@
     "docs"
    ],
    "next": "U4-a 完成（纯标量窄化组合放行 + 三列对拍 + XPASS 归零）。U4-b：复数载体 ABI 对齐（含嵌套场景），开工前须按 docs/U4-PREFLIGHT.md §2 出环检测方案（visited 位图 or 深度上限），先验真再动手，mx455 教训不能再犯；销 M4-pending 的 DEEP-CX-ABI 项。U4-c：剩余 float_guard 负例转正 + XFAIL/XPASS 全清零（验收升级：不再有仍被拒绝的浮点转换形态，豁免 TRVO 边界/诊断渲染）。U4-d：冷缓存全量 + pre-push 全量 + 三列对拍收官 + 推 7 笔。每子笔 RED→GREEN→对拍→XPASS 归零。"
+  },
+  {
+   "batch": "解封批次4-B3-4/U4-b 第七原子笔（2026-12-12）：复数载体 ABI 对齐（含嵌套/匿名 struct）+ type_has_complex 环检测（visited 指针集 + depth=16 实证兜底）",
+   "commit": "本笔",
+   "src_sha256_16": "424c305927a5eded",
+   "lines": 15427,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20785905,
+   "heap_note": "41.4%（自举实测 20785905 / 50266112 tryte；比 U4-a 的 20759841 +26064 = type_has_complex_r 递归辅助的代码与调用帧，seen[32] 在栈上不进堆；远低于 60% 红线）",
+   "decision": "U4-b 放行面：复数载体（re/im 整数载荷）在嵌套 struct / 匿名 struct / 复数数组 / union 内复数 / 传参 / 拷贝 / 写回 / 负值全形态，经 type_has_complex 递归识别后整体跳过 U3 FCVT、回退 U2 整数载荷搬运（__real__/__imag__ 退出码 = re+im+整数）。一层查（U3/U4-a）在叶子 adt 上是标量 double、看不到复数来源，嵌套载体漏报 → 叶子走 FCVT 又无 raw-move 槽 → internal: F conversion without raw-move slot（rc=2，实测直接成员基线 exit=15、嵌套1/2层与匿名struct内复数全 rc=2）。递归方案按 docs/U4-PREFLIGHT.md §2 A+B：visited 指针集判环（intern 驻留指针即身份，环命中只停该分支、兄弟继续）+ 深度上限兜底 + 栈上 seen[32]（不进堆），复数命中优先于环判（先验真）。开工实证订正（§2.5，诚实回归修复非过锁）：depth 原拟 32，GREEN 后 mx455（40 层同构匿名 struct）编译从基线 0.5s 爆炸到 167s——每层 anon_adt[g-1]=an->adt 是新分配 Type 指针、visited 判不住同构环、只能靠 depth 截断，depth=32 分支指数展开（分层实测 8=0.51s/12=0.49s/16=0.51s/20=1.01s/24=1.60s/32=167s）；订正 depth=16（覆盖实测最深 4 层嵌套留 4× 余量，mx455 回 0.008s）。性能锁去假绿：mx455 从只看 returncode（180s 内编过即绿，depth=32 的 167s 曾假绿）改为真计时 <5s（12s timeout 兜底），删 depth 上限 → TIMEOUT>12s 真红、恢复 0.008s 真绿。契约演进（有实证非过锁改数字）：tri-tcc `_Complex is not yet supported`（实测编译失败）按 ADR-17 登记 tri-tcc 列豁免、不藏 XFAIL，用 trirv_cc+VM 两列对拍 21 形态。销 M4-pending DEEP-CX-ABI（原 U3 遗留待办）。U4 全部子笔完成前不推远端（本地 7 笔攒着）。",
+   "new_suite": "tests/trirv_cc_complex_nested.py：U4-b 复数载体 ABI 对齐 + 环检测锁（21 形态 trirv_cc+VM 两列端到端对拍、7 结构判据 A1-A7 含递归辅助/visited/深度上限16/栈上seen/递归成员/包装层/跳过FCVT入口、tri-tcc _Complex 豁免实证、mx455 40 层匿名 struct 编译 <5s 真计时；--red 四变异：删visited/删depth/删递归成员/包装层不起步递归全命中）。绿 31/0、--red 4/4。注册进 run_all_tests.py。",
+   "gate": "本笔改编译器源码+测试+文档：U4-b 锁 31/0 --red 4/4；mx455 真计时 0.008s <5s（删 depth → TIMEOUT 真红）；complex 10/0、type_matrix 57/0（member_complex exit=15）、float_convert 60/0、float_guard 100/100、fval_domain 49/0、c_constructs 缺口 0/12 不回归、XPASS 归零；堆峰值 41.4% < 60% 红线；std_lock 204/1→本条补齐后 205/0；fast 全套件随提交前跑，push 前全量随 U4-d 收官跑。三对应文档：ADR-56 U4-b 段、INVARIANTS I-22、M4-pending DEEP-CX-ABI 销项、U4-PREFLIGHT §2+§2.5 实证订正、账本 108 条。仅本地提交，不推远端。",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "next": "U4-b 完成（嵌套复数载体 ABI 对齐 + 环检测 A+B 方案 + depth 实证订正 16 + 性能锁去假绿 + DEEP-CX-ABI 销项）。U4-c：剩余 float_guard 负例转正 + XFAIL/XPASS 清零（验收升级：不再有仍被拒绝的浮点转换形态，永久豁免 TRVO 边界/诊断渲染）——含隐式赋值 char=a、比较、真值、一元负、复合赋值、实参、返回等。U4-d：冷缓存全量 + pre-push 全量 + 三列对拍收官 + 推 7 笔（攒够 8 笔含 U4-b）。每子笔 RED→GREEN→对拍→XPASS 归零。"
   }
  ]
 }

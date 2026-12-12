@@ -84,16 +84,19 @@ C23 特性变多会带来新的语义陷阱，替代覆盖按这个顺序加，�
 
 | 状态 | 项 | 前提 | 排期 |
 |---|---|---|---|
-| [ ] | DEEP-CX-ABI：嵌套 struct 内复数成员的载体内存布局 ABI 对齐 | 先解决匿名 struct 类型环（mx455 教训，见 `docs/U4-PREFLIGHT.md` §2） | U4 完成后、C23 特性层前独立批 |
+| [x] | DEEP-CX-ABI：嵌套 struct 内复数成员的载体内存布局 ABI 对齐 ✅ U4-b 销项（`424c3059` / 账本 108 / `trirv_cc_complex_nested.py` 31/0 `--red` 4/4；递归+visited+depth=16、21 形态两列对拍、mx455 真计时 <5s） | 已解决：环检测 A+B（§2）+ depth 32→16 实证订正（§2.5） | U4-b 已销（2026-12-12）；>16 层须换结构指纹判环 |
 
 ```text
-DEEP-CX-ABI：嵌套 struct 内复数成员的载体内存布局 ABI 对齐
-  现状：type_has_complex 只查目标 + 直接成员一层，嵌套 struct 内的复数成员走 U2 整数载荷路径
-        例：struct { int tag; double _Complex z; } s = {1, {2,3}};
-  风险：可能不符预期（re/im 未按 FCVT 组合搬运），但不会崩溃——U3 收缩令主动保底
-  前提：需先解决匿名 struct 的类型环（初版递归在 40 层匿名嵌套 anon_adt 成环，mx455 编译卡死 300s+）
-  排期：U4 完成后、C23 特性层前独立批；销项标准 = 三层以上嵌套复数载体端到端对拍 + 环检测锁绿
-  关联：账本第 106 条 decision、ADR-56 U3 段、INVARIANTS I-20、docs/U4-PREFLIGHT.md §2
+DEEP-CX-ABI：嵌套 struct 内复数成员的载体内存布局 ABI 对齐 ✅ 已销项（U4-b，2026-12-12）
+  销项实证：src_sha256_16=424c305927a5eded / 账本 108 / tests/trirv_cc_complex_nested.py 31/0（--red 4/4）
+    type_has_complex 递归化：visited 指针集判环 + depth=16 实证兜底 + 栈上 seen[32]（不进堆峰值）；
+    21 形态 trirv_cc+VM 两列对拍（嵌套/匿名/复数数组/union/传参/拷贝/写回/负值）全绿；
+    mx455（40 层匿名 struct）真计时 0.008s < 5s（删 depth → TIMEOUT>12s 真红）；
+    tri-tcc `_Complex is not yet supported` 按 ADR-17 登记豁免不藏 XFAIL。
+  历史现状（已修复）：一层查漏报嵌套复数 → 叶子 double 走 FCVT 无 raw-move 槽 → rc=2
+  排期警示：depth 原拟 32 实测 mx455 指数爆炸 167s（同构匿名 struct 每层新 Type 指针使
+    visited 判不住环），订正 16（覆盖 ≤4 层留 4× 余量）；将来 >16 层须换结构指纹判环
+  关联：账本第 108 条、ADR-56 U4-b 段、INVARIANTS I-22、docs/U4-PREFLIGHT.md §2+§2.5
 ```
 
 ## 批次排期

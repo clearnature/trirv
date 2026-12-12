@@ -115,7 +115,7 @@ U3 收缩令在 `is_narrow_int_type`（5111–5115）和 `float_conv_ok`（5136�
 
 ```c
 static int type_has_complex_r(Type *t, Type **seen, int nseen, int depth){
-    if(!t || depth > 32) return 0;                     /* B 兜底：深链截断 */
+    if(!t || depth > 16) return 0;                     /* B 兜底：深链截断（实证 16，原拟 32 见 §2.5） */
     if(type_is_complex_t(t)) return 1;                 /* 命中即真，先于环判 */
     for(int i=0;i<nseen;i++) if(seen[i]==t) return 0;  /* A 判环：停该分支，兄弟继续 */
     if(nseen >= 32) return 0;                          /* 容量保护 */
@@ -139,10 +139,30 @@ static int type_has_complex(Type *t){
   其他分支里的复数仍能查到。
 - 用指针相等判身份依据项目 `intern` 驻留保证（见 `M4-pending.md` 的 `type_compatible`
   条目：同构类型只分配一次）。
-- 深度上限 32：mx455 是 40 层无环嵌套，会在第 32 层截断 → 深层复数漏报。
-  U4-b 验收要求 ≥3 层嵌套复数对拍，32 足够；将来要覆盖 40 层时把上限与 `seen` 容量
-  一起提到 64 并重跑 mx455 性能锁。
-- 栈数组不分配堆，账本堆峰值（`20748654`）无需重测。
+- ~~深度上限 32~~ → **实证改为 16**（见 §2.5）：原拟 32 在 mx455 上指数爆炸（167s），
+  16 实测 0.5s。U4-b 验收要求 ≥3 层嵌套复数，16 覆盖 ≤4 层形态留 4× 余量。
+- 栈数组不分配堆，账本堆峰值（`20759841`）无需重测。
+
+### 2.5 开工实证订正：depth 32→16（U4-b 实现期发现）
+
+开工前置 §2.3 原拟 `depth>32`。GREEN 实现后 mx455（40 层匿名 struct）编译从基线 0.5s
+**退化到 167s**——这不是卡死，是指数展开：每层匿名 struct 的 `anon_adt[g-1]=an->adt`
+是**新分配的 Type 指针**（不是同一指针），visited 指针集 `seen[i]==t` 判不住"结构同构但
+指针不同"的环，只能靠 depth 截断；depth=32 时分支展开到 2^depth 级。
+
+分层计时实证（同一 mx455 源码，只改 `depth>N` 常量）：
+
+| depth | 8 | 12 | 16 | 20 | 24 | 32 |
+|---|---|---|---|---|---|---|
+| 编译耗时 | 0.51s | 0.49s | 0.51s | 1.01s | 1.60s | 167s |
+
+临界点在 16–20 之间。选 **16**：覆盖 U4-b 全部嵌套复数形态（实测最深 4 层，留 4× 余量），
+mx455 回 0.5s。将来若需 >16 层嵌套复数，须换**结构指纹判环**（按 `type_to_string` 规范化
+串而非指针）替代 visited 指针集，并同步提 seen 容量——不再是简单调 depth 数字。
+
+性能锁订正：`tests/trirv_cc_complex_nested.py` 的 mx455 锁从"只看 returncode"（假绿：
+180s 超时内编过即通过）改为**真计时 <5s**（12s subprocess timeout 兜底）。
+RED 自证：临时删 depth 上限 → mx455 超时真红；恢复后 0.5s 真绿。
 
 ### 2.4 U4-b 验收门槛（开工前先写锁）
 

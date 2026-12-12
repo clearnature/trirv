@@ -63,6 +63,7 @@
 | I-19 | 同类型浮点四则经 F 后端生产面（facq→FLW→emit_farith_v→FSW→LW），freg 虚拟号 64..95 不进整数 TPOOL；复数分量子树排除 | `tests/trirv_cc_float_arith.py` 13（`--red` 13）：双操作数分派、四类发射原语、in_tpool 词边界隔离、fsem 算术放行但比较/真值仍拦、TF45 raw 独立复算+4 组逐 tryte 对拍、整数不回归 | **已落地（B3-4/U2，2026-12-12）**：裁判为 TF45 raw 精确算术（非十进制再编码）；复数分量整数载荷按类型误收曾致 exit 0，已修 |
 | I-20 | 整浮转换走 FCVT 且按 ITAB funct 严格判向（f2i=FCVT.W.T funct8 向零截断=C cast；i2f=FCVT.F funct7 整数位精确）；放行全宽整数↔浮点标量（U4-a 起含窄化组合，见 I-21），指针↔浮点/比较/真值仍拒 | `tests/trirv_cc_float_convert.py` 60（`--red` 6）：fsem 转换/混合放行判据、eval_cast 与三条初始化路径接入包装层、funct 方向硬校验、帧槽专判据 float_conv_slot_seen、freg 隔离；端到端 VM 对拍（复用 U2 TF45 raw helper） | **已落地（B3-4/U3，2026-12-12）**：float_guard 负例表 XPASS 转 PASS（100/100），复数分量经 is_cx_member_node 排除、复数载体经展开入口 type_has_complex 整体跳过 FCVT（回退 U2 整数载荷，ABI 对齐留后续笔）；窄化组合见 I-21 |
 | I-21 | 窄化整浮转换先 f2i 向零截断再按目标窄化（char/tbool mod 243、bool 归一、bitint 位宽符号还原、tint2 mod 3^20+sx20），复数整数载荷分量排除 | `tests/trirv_cc_float_narrow_threeway.py` 23（`--red` 2）：trirv_cc/tri-tcc/VM 三列 20 例退出码逐值一致、_BitInt 两条按 ADR-17 登记 tcc __bin_from_native 缺失豁免不藏 XFAIL、结构判据 eval_narrow_src 接 f2i；`trirv_cc_float_convert.py` U4A 组 18 例 | **已落地（B3-4/U4-a，2026-12-12）**：eval_cast 五支经 eval_narrow_src 插 f2i、float_conv_ok 删窄化无条件拒、farith_slot_walk 补 N_DECL 初值差异判据；float_guard `(char)a`/`(_Bool)a` XPASS 转 PASS；开工前置 `docs/U4-PREFLIGHT.md` §1 |
+| I-22 | 嵌套 struct / 匿名 struct 内复数载体经 type_has_complex 递归识别（visited 指针集判环 + depth=16 实证兜底 + 栈上 seen[32]），整体跳过 FCVT 回退 U2 整数载荷；mx455（40 层匿名 struct）编译 < 5s 真计时 | `tests/trirv_cc_complex_nested.py` 31（`--red` 4）：21 形态 trirv_cc+VM 两列对拍、tri-tcc `_Complex is not yet supported` 按 ADR-17 豁免不藏 XFAIL、7 结构判据、mx455 真计时锁（非只看 returncode）；删 depth → TIMEOUT 真红 | **已落地（B3-4/U4-b，2026-12-12）**：一层查漏报嵌套复数 rc=2 → 递归闭合；depth 原拟 32 实测 167s 指数爆炸、订正 16（0.5s）；M4-pending DEEP-CX-ABI 销项；开工前置 `docs/U4-PREFLIGHT.md` §2+§2.5 |
 | H-1 | typed 记录字段自洽 | —— | **已落地（A12 层 1）**：`TRV_HIR_SELFTEST=1` 9 项样本 + 实编译零误报 |
 | H-2 | 定长表引用 ≤ 容量 | 同 G-1 | 部分 |
 | H-3 | 标签：定义在引用前，或前向引用有显式占位 | `trirv_cc_trvo_link.py` I 组（间接） | **已落地（A13 层 2）**：标签定义唯一 + 本地 `_L` 标签引用必须已定义（外部符号跳过） |
@@ -276,6 +277,29 @@ N_CAST/N_NUM、不认裸 N_VAR 初值而写出帧外（`internal: F conversion w
 tri-tcc／VM 三列 20 例退出码逐值一致，`_BitInt` 两条按 ADR-17 登记 tri-tcc
 `__bin_from_native` 缺失豁免（不藏 XFAIL）；`trirv_cc_float_convert.py` U4A 组 18 例 +
 f2i 前置结构判据；`float_guard` `(char)a`/`(_Bool)a` XPASS 转 PASS（100/100）。
+
+### I-22 嵌套复数载体 ABI 对齐 + 环检测（B3-4/U4-b；2026-12-12）
+
+**陈述**：嵌套 struct / 匿名 struct 内的复数载体（`struct O{struct I{double _Complex z;} i;}`、
+`struct { struct { double _Complex z; } a; }`，含复数数组、union 内复数、传参/拷贝/写回）
+必须和直接成员一样，经 `type_has_complex` 递归识别后整体跳过 U3 FCVT、回退 U2 整数载荷
+搬运——`__real__/__imag__` 分量退出码 = re+im+整数。判据用 visited 指针集判环（intern
+驻留、指针即身份，环命中只停该分支）+ 深度上限 16 兜底 + 栈上 `seen[32]`（不进堆峰值）；
+复数命中优先于环判（先验真）。
+
+**理由**：U3 一层查在叶子 adt 上是标量 double、看不到复数来源，嵌套载体漏报 → 叶子走
+FCVT 又无 raw-move 槽 → `internal: F conversion without raw-move slot`（rc=2）。开工前置
+`docs/U4-PREFLIGHT.md` §2 先验环成因（anon_adt 自引用）；实现期 §2.5 又实测订正 depth
+32→16——32 让 mx455（40 层同构匿名 struct）指数爆炸 167s（每层新分配 Type 指针使
+指针判环失效），16 覆盖 ≤4 层嵌套复数留 4× 余量、mx455 回 0.5s。性能锁从只看
+returncode 的假绿改为真计时 `<5s`（删 depth → TIMEOUT>12s 真红）。将来 >16 层须换
+结构指纹判环，不再简单调 depth。tri-tcc `_Complex is not yet supported` 按 ADR-17
+登记豁免（有实证不藏 XFAIL）。
+
+**违反检测**：`tests/trirv_cc_complex_nested.py`（31 项 / `--red` 4）：21 形态 trirv_cc+VM
+两列对拍、7 结构判据（递归辅助/visited/深度上限/栈上seen/递归成员/包装层/跳过FCVT入口）、
+tri-tcc 豁免实证、mx455 真计时 `<5s`；删 depth 上限或递归成员判据 → `--red` 真红。
+M4-pending DEEP-CX-ABI 销项；复数 10/0、type_matrix 57/0 不回归。
 
 ## 二、初始化落位引擎（ADR-52；六项缺陷批 1 `ac935f5d8b0c44bd`、批 2 `be0865d0c672bc02` 已落地）
 

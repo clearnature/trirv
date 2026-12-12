@@ -207,6 +207,7 @@ SUITES = [
     ("trirv_tcc_vla.py",          "tri-tcc VLA 9 项", False, None),
     ("trirv_vla_dual.py",         "VLA/VMT 双前端差分 18 项", False, None),
     ("trirv_cc_complex.py",       "trirv_cc _Complex 10 项", False, None),
+    ("trirv_cc_complex_nested.py", "B3-4/U4-b 复数载体 ABI 对齐 + type_has_complex 环检测锁（递归+visited指针集判环+depth上限16实证值、嵌套struct/匿名struct内复数整体跳过FCVT回退U2整数载荷、21形态trirv_cc+VM两列对拍、tri-tcc _Complex缺失按ADR-17登记豁免不藏XFAIL、mx455 40层匿名struct编译<5s真计时非假绿；--red 四变异真生效）", False, None),
     ("trirv_cc_float_guard.py",   "trirv_cc 临时浮点拦截 TRV-TEMP-FLOAT-GUARD 语义层 135 项（放行：纯整数程序不受影响 5 + 同类型 9-tryte 载体搬运 13 + guest libc 浮点接口单元原生编出 .trvo 4 + P5 _Complex 11；拒绝：浮点字面量 11 + 算术/比较/真值/整浮转换 75，不留产物；宿主对照 4；变异能红 8；标记齐全 4）", False, None),
     ("trirv_cc_vmt_param.py",     "trirv_cc VMT / VLA 运行期步长 36 项（含诚实拒绝负例与作用域栈水位用例）（N 维形参、解引用、指针运算、步长表按函数登记）", False, None),
     ("trirv_cc_include.py",       "trirv_cc include 搜索/缺失硬报错 14 项", False, None),
