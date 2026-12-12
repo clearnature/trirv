@@ -127,6 +127,7 @@ typedef struct AsmState {
      * 行号 i，RELAX_LBLV[i] ⇔ 其标签槽。二分定位，不依赖标记出现的顺序。 */
     int *RLX_IDX;
     int *RLX_LV;
+    unsigned char *RLX_TRAMPO;   /* ARCH-TRAMPO：1=该行是 JAL veneer（编码轮走 asm_veneer） */
     int NRLX;
     int CAPRLX;
     /* 最终编码轮标志（assemble_all 的编码循环置 1）。此前的坑（2026-12-05）：JAL/分支的
@@ -183,23 +184,31 @@ static int rlx_pos(int i){                     /* 第一个行号 >= i 的表项
     return lo;
 }
 static int rlx_find(int i){ int p=rlx_pos(i); return (p<ASM.NRLX&&ASM.RLX_IDX[p]==i)?p:-1; }
-static int rlx_mark(int i,int lt){             /* 返回 1 = 新增标记；已有则只刷新标签槽 */
+static int rlx_mark2(int i,int lt,int trampo){ /* 返回 1 = 新增标记；已有则只刷新标签槽 */
     int p=rlx_pos(i);
-    if(p<ASM.NRLX&&ASM.RLX_IDX[p]==i){ ASM.RLX_LV[p]=lt; return 0; }
+    if(p<ASM.NRLX&&ASM.RLX_IDX[p]==i){ ASM.RLX_LV[p]=lt; ASM.RLX_TRAMPO[p]=(unsigned char)trampo; return 0; }
     if(ASM.NRLX>=ASM.CAPRLX){
         int nc=ASM.CAPRLX?ASM.CAPRLX*2:256; int *ni=realloc(ASM.RLX_IDX,(size_t)nc*sizeof(int));
-        int *nl;
+        int *nl; unsigned char *nt;
         if(!ni){ fprintf(stderr,"trirv_cc: out of memory（弛豫表）\n"); exit(125); }
         ASM.RLX_IDX=ni;
         nl=realloc(ASM.RLX_LV,(size_t)nc*sizeof(int));
         if(!nl){ fprintf(stderr,"trirv_cc: out of memory（弛豫表）\n"); exit(125); }
-        ASM.RLX_LV=nl; ASM.CAPRLX=nc;
+        ASM.RLX_LV=nl;
+        nt=realloc(ASM.RLX_TRAMPO,(size_t)nc);
+        if(!nt){ fprintf(stderr,"trirv_cc: out of memory（弛豫表）\n"); exit(125); }
+        ASM.RLX_TRAMPO=nt; ASM.CAPRLX=nc;
     }
     memmove(&ASM.RLX_IDX[p+1],&ASM.RLX_IDX[p],(size_t)(ASM.NRLX-p)*sizeof(int));
     memmove(&ASM.RLX_LV[p+1],&ASM.RLX_LV[p],(size_t)(ASM.NRLX-p)*sizeof(int));
-    ASM.RLX_IDX[p]=i; ASM.RLX_LV[p]=lt; ASM.NRLX++;
+    memmove(&ASM.RLX_TRAMPO[p+1],&ASM.RLX_TRAMPO[p],(size_t)(ASM.NRLX-p));
+    ASM.RLX_IDX[p]=i; ASM.RLX_LV[p]=lt; ASM.RLX_TRAMPO[p]=(unsigned char)trampo; ASM.NRLX++;
     return 1;
 }
+static int rlx_mark(int i,int lt){ return rlx_mark2(i,lt,0); }
+/* ARCH-TRAMPO：JAL veneer 槽距窗。TRV2 tryte 窗 ±797161，密度 3~4 tryte/槽 →
+ * 保守槽窗 = 797161/4 = 199290（4×199290 确定装得下，更大可能越窗必跳板）。 */
+#define TRV_TRAMPO_SLOTWIN 199290
 static int br_window_slots(void){ return ASM.OUT_FMT_TRV2 ? 273 : IMM7_LIM; }
 #define IMM13_LIM  797161
 static int imm7ok(int v){
@@ -12903,6 +12912,11 @@ typedef struct LinkState {
     int *SYM_LBL;
     int NSYM;
     int CAPSYM;
+    /* ARCH-TRAMPO：veneer LUI 槽位随流重写表（槽号 + 目标标签槽）。 */
+    int *SYMRAW_S;
+    int *SYMRAW_L;
+    int NSYMRAW;
+    int CAPSYMRAW;
     Node **REL_Q;
     int REL_N;
     int REL_CAP;   /* 待释放节点队列（见下） */
@@ -13967,8 +13981,9 @@ static int sym_parse_lbl(const char*line,char*sym,int symcap,long long*val,int*r
 static int rec_label_slot(int atomid,int allow_prev){
     const char*n=atom_name(atomid);
     int lt=find_label(n);
-    if(lt<0&&allow_prev&&ASM.RELAX_MODE) lt=prev_label(n);
-    if(lt<0&&ASM.ASM_FINAL) asm_undef(n);
+        if(lt<0&&allow_prev&&ASM.RELAX_MODE) lt=prev_label(n);
+        if(lt<0&&!ASM.RELAX_MODE) lt=prev_label(n);   /* ARCH-TRAMPO：veneer 判距需要上一轮布局（前向引用） */
+        if(lt<0&&ASM.ASM_FINAL) asm_undef(n);
     return lt;
 }
 static uint32_t rec_encode(long long r,int idx){
@@ -14024,14 +14039,32 @@ static uint32_t rec_encode(long long r,int idx){
     }
     if(!strcmp(d->n,"JAL")){
         int lt=rec_label_slot(a,0);
+        if(lt<0&&ASM.RELAX_MODE) lt=prev_label(atom_name(a));   /* ARCH-TRAMPO：计数轮前向引用用上一轮布局（否则首轮永远看不到越窗） */
         int jimm=(lt>=0)?(lt-idx):0;
         if(tc_compact()&&lt>=0&&(b0==ZERO||b0==RA)&&jimm>=-2460&&jimm<=2460)
             return enc_tc_jump(b0==RA?1:0,jimm);
+        /* ARCH-TRAMPO：JAL 越窗 → veneer-in-place。判据用槽距保守窗
+         * IMM13_LIM/4：TRV2 密度 3~4 tryte/槽，4×199290=796160 ≤ 797161
+         * 确定装得下；199291 起可能越窗 → 必跳板（可能越就跳，绝不漏）。
+         * TRV1 槽制 imm13 就是槽距，同一窗同样保守。TC 近调用（±2460）
+         * 已在上面先行，远距必不满足 TC 窗，互不干扰。 */
+        if(lt>=0&&ASM.OUT_FMT_TRV2&&(jimm>TRV_TRAMPO_SLOTWIN||jimm<-TRV_TRAMPO_SLOTWIN)){
+            if(rlx_mark2(ASM.RELAX_CUR,lt,1)) ASM.RELAX_HIT=1; /* veneer 标记；布局将变 → 外层再迭代 */
+            if(!ASM.RELAX_MODE) return encU(O_JAL,jimm,b0);   /* 编码轮：占位词被 veneer 覆盖 */
+            return encU(O_JAL,199290,b0);                     /* 计数轮占位（值无意义） */
+        }
         return encU(O_JAL,jimm,b0);
     }
     return encU(d->op,imm,b0);                /* LUI */
 }
 
+/* ARCH-TRAMPO：veneer 展开槽固定 5（sym_emit 绝对地址最坏 4 槽 + JALR 1 槽）。
+ * 编码轮遇 TRV_TRAMPO 标记行：sym_emit 装目标绝对地址到 t3（SYM 段登记，
+ * write_trv2 既有循环随流重写），随后 JALR rd, 0(t3)。rd 沿用原 JAL rd：
+ * JALR ra 链接=下一条，与原 JAL ra 返回地址逐位一致；JALR zero 纯跳。
+ * t3(=28) 是 caller-clobbered 临时，调用点活跃临时在 JAL 前已压 CSAVE，
+ * veneer 执行窗口内无人持有跨 JAL 存活的 t3 值。 */
+#define TRV_TRAMPO_SLOTS 5
 /* ===================== B3-3a 浮点字面量 TF45 编码地基 =====================
  * binary64 位模式 → TF45 45-trit raw 的精确编码（round-to-nearest）。
  * 与 tinycc/tri-gen.c 的 tri_tf45_bin64_exact 同构、与 float/trirv_float.py 的
@@ -14674,6 +14707,7 @@ static uint32_t* assemble_all(int*pn){
     int progcap_have=0;   /* prog 现有容量（槽数）：外层再迭代时够用就复用，不重新分配 */
     FILE *MAPF = getenv("TRV_MAP") ? fopen("/tmp/map.dump","w") : NULL;
     for(int outer=0; outer<6; outer++){
+    LINK.NSYMRAW=0;                  /* ARCH-TRAMPO：veneer 重写表每轮外层迭代重建（只有终轮 ASM_FINAL 登记） */
     int idx=0, prev=-1, rounds=0;
     while(idx!=prev && rounds<10){
         /* 上一轮开始前的那份快照已无人引用：LABS 马上重建，PL_H 只存下标且马上重建。
@@ -14695,14 +14729,17 @@ static uint32_t* assemble_all(int*pn){
             int kd=rec_kind(rec);
             if(kd==REC_KIND_EMPTY) continue;
             if(kd==REC_KIND_LABEL){ add_label(atom_name(rec_a(rec)),idx); continue; }
-            if(kd>=REC_KIND_INS){
-                /* B2a：指令记录直接判距/计数（不再还原文本重解析） */
-                ASM.RELAX_CUR=i; ASM.RELAX_MODE=1;
-                rec_encode(rec,idx);
-                ASM.RELAX_MODE=0;
-                idx += 1 + (rlx_find(i)>=0);     /* 弛豫行占 2 槽（ADR-16） */
-                continue;
-            }
+        if(kd>=REC_KIND_INS){
+            /* B2a：指令记录直接判距/计数（不再还原文本重解析） */
+            ASM.RELAX_CUR=i; ASM.RELAX_MODE=1;
+            rec_encode(rec,idx);
+            ASM.RELAX_MODE=0;
+            /* ARCH-TRAMPO：veneer 行占 TRV_TRAMPO_SLOTS 槽；分支弛豫行仍占 2 槽
+             * （ADR-16）。收敛由 RELAX_HIT 外层迭代驱动，与 ADR-16 同构。 */
+            int rp=rlx_find(i);
+            idx += (rp>=0&&ASM.RLX_TRAMPO[rp]) ? TRV_TRAMPO_SLOTS : 1 + (rp>=0);
+            continue;
+        }
             char line[512]; rec_text(rec,line,sizeof(line));
             char*s=line; while(*s==' '||*s=='\t')s++;
             if(*s&&strchr(s,':')){ char*colon=strchr(s,':'); *colon=0; add_label(s,idx); *colon=':';
@@ -14752,7 +14789,31 @@ static uint32_t* assemble_all(int*pn){
         }
         if(kd>=REC_KIND_INS){
             int rlx=rlx_find(i);
-            if(rlx>=0){
+            if(rlx>=0&&ASM.RLX_TRAMPO[rlx]){
+                /* ARCH-TRAMPO：JAL veneer——
+                 * 1) sym_emit 装目标绝对地址（RAW_SYM 登记 → write_trv2 随流重写）；
+                 * 2) JALR rd, 0(t3) 直接编码。
+                 * rec_text(JAL 行) 会在诊断里出现一次，无碍。 */
+                if(idx+TRV_TRAMPO_SLOTS>progcap){ fprintf(stderr,"[asm] prog overflow veneer idx=%d cap=%d\n",idx,progcap); exit(3); }
+                int e0=idx;
+                long long taddr=(long long)ASM.RLX_LV[rlx]*4;
+                long long h=taddr/2187, lo=taddr%2187; const long long HALF7=(2187-1)/2;
+                if(lo>HALF7){ lo-=2187; h++; }
+                prog[idx]=encU(O_LUI,(int)h,28); idx++;               /* LUI t3, hi */
+                if(lo){ prog[idx]=encI(O_OPIMM,(int)lo,28,0,28); idx++; }  /* ADDI t3,t3,lo */
+                /* RAW_SYM 登记 hi 槽：write_trv2 既有循环按流偏移重编（v=off[] 新值） */
+                if(LINK.NSYMRAW>=LINK.CAPSYMRAW){
+                    LINK.CAPSYMRAW=LINK.CAPSYMRAW?LINK.CAPSYMRAW*2:16;
+                    LINK.SYMRAW_S=realloc(LINK.SYMRAW_S,(size_t)LINK.CAPSYMRAW*sizeof(int));
+                    LINK.SYMRAW_L=realloc(LINK.SYMRAW_L,(size_t)LINK.CAPSYMRAW*sizeof(int));
+                    if(!LINK.SYMRAW_S||!LINK.SYMRAW_L){ fprintf(stderr,"trirv_cc: out of memory（veneer sym）\n"); exit(125); }
+                }
+                if(ASM.ASM_FINAL){                    /* 仅最终编码轮登记重写表（计数轮 prog=NULL 时不登记） */
+                    LINK.SYMRAW_S[LINK.NSYMRAW]=e0; LINK.SYMRAW_L[LINK.NSYMRAW]=ASM.RLX_LV[rlx]; LINK.NSYMRAW++;
+                }
+                prog[idx]=encI(O_JALR,0,28,0,rec_b0(rec)); idx++;     /* JALR rd, 0(t3) */
+                idx=e0+TRV_TRAMPO_SLOTS;                              /* 占满 5 槽（与计数轮一致） */
+            } else if(rlx>=0){
                 if(idx+2>progcap){ fprintf(stderr,"[asm] prog overflow relax idx=%d cap=%d\n",idx,progcap); exit(3); }
                 ASM.RELAX_MODE=1;
                 prog[idx]=rec_encode(rec,idx); ASM.RELAX_MODE=0; idx++;
@@ -14927,6 +14988,21 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
         if(used>e1-e0){fprintf(stderr,"TRV2: sym 段溢出 slot%d\n",e0);return 1;}
         for(int i=e0;i<e1;i++)
             prog[i]=(i-e0<used)?buf[i-e0]:NOP;
+    }
+    /* ARCH-TRAMPO：veneer LUI 槽随流重编。SYMRAW 记录为（槽号, 标签槽）：
+     * 新地址 = off[标签槽]（write_trv2 的 off[] 已是 tryte 偏移，勿再 ×4——
+     * 与上方 LINK.SYM 段重编 nv=off[SYM_LBL[s]] 同口径）。
+     * veneer 前缀语义与 sym_emit_seg 一致：lo=%2187 越半则进位。
+     * LUI 恒 4 tryte，槽宽不变；JALR 词不动。 */
+    for(int s=0;s<LINK.NSYMRAW;s++){
+        int e0=LINK.SYMRAW_S[s];
+        long long taddr=off[LINK.SYMRAW_L[s]];
+        long long h=taddr/2187, lo=taddr%2187; const long long HALF7=(2187-1)/2;
+        if(lo>HALF7){ lo-=2187; h++; }
+        prog[e0]=encU(O_LUI,(int)h,28);
+        /* lo 槽（e0+1，若 lo!=0）：与编码轮同判据刷新 */
+        if(prog[e0+1]%27==O_OPIMM && tc_getf(prog[e0+1],9,12)==28 && tc_getf(prog[e0+1],3,6)==28)
+            prog[e0+1]=encI(O_OPIMM,(int)lo,28,0,28);
     }
     FILE*f=fopen(path,"wb"); if(!f){perror("trv2");return 1;}
     fwrite("TRV2",1,4,f);

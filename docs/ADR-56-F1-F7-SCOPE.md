@@ -265,6 +265,14 @@ B3-4 按「从死到活」拆六笔串行（U1-0 → U1-1 → U1-2 → U2 → U3
 - **契约演进（非过锁改数字）**：`float_guard` 6 条裸真值负例（if/while/for/do-while/三目/`!`）据实证转出，`float_convert` truth reject 据实证转出；26 条端到端对拍移交 `trirv_cc_ftruth.py`。
 - **锁**：`tests/trirv_cc_ftruth.py` 34/0（`--red` 6/6）：8 结构判据 + 26 对抗值 **printf stdout 逐值对拍**（负值/异指数/`<=`/`>=`/`==`/`!=` 条件假绿，0.0/非0/负值裸真值，`!`/`&&`/`||`/三目/循环；oracle=`trirv_float.f_cmp`，负字面量属 B4-c 故用减法构造）。裸真值两组变异 e2e_red=0 是语义等价实证，按结构判据判红。fast 门禁 EXIT=0（345s）、堆峰值 41.7%；B4 全完成前不推远端。
 
+### ARCH-TRAMPO：JAL 长跳转跳板基础设施（2026-12-12，账本 112）
+
+- **裁决背景**：B4-c GREEN 验真时按用户要求恢复 `FEQ(a,+0.0)`+搬运槽并接入 `emit_fneg_raw`，插桩自举 `arena_strdup→strlen` 的 JAL 达 799136 tryte，超 imm13 上限 797161（差 1975）。用户裁决：imm13 越界是 TRV2 后端架构瓶颈（B4-b 时余量仅 317），拒绝整数口径（浮点语义泄露整数路径是技术债且两条比较比一条 FEQ 更占空间），拆 ARCH-TRAMPO 独立批前置——TRV2 有 JAL+imm13 而无 trampoline 是后端缺失基础设施，未来 B4-d/U4-a'/M4 C23/M5 C++23 都会撞墙。
+- **前置验真四项**（`docs/ARCH-TRAMPO-PREFLIGHT.md` §1）：① JALR 存在（op=6 I 型，VM packed 流制严格命中指令起点）；② AUIPC 存在但不可用——exec 语义 `rd = PC + immraw*3^7` 无符号、2187-tryte 粒度、不可负向，裁决书原案 "AUIPC+JALR" 不可行，改 LUI/ADDI 绝对装载；③ 汇编器多遍（多轮定点计数 + ASM_FINAL 编码 + RELAX_HIT 外层迭代 + write_trv2 delta 重写），ADR-16 分支弛豫是成熟先例；④ TRVO 文本导出导入端重汇编，TRV2 内部 LINK.SYM 段随流重写机制直接复用，无新增重定位。
+- **实现（veneer-in-place）**：越窗 JAL（槽距 >`TRV_TRAMPO_SLOTWIN 199290`=797161/4，密度保守）原位展开 `LUI t3,hi / ADDI t3,t3,lo / JALR rd,0(t3) / NOP` 固定 5 槽；LUI 槽经 SYMRAW 表（槽号+标签槽）随流重写；JALR rd 沿用原 rd（JALR ra 链接=下一条，与原 JAL ra 逐位一致——Python VM 语义实验+端到端实证）；t3 caller-clobbered 且调用点活跃临时已压 CSAVE。计数/编码/发射三层口径：计数 `idx+=5`、编码按 RLX_TRAMPO 分派、write_trv2 只做 SYMRAW 重写零决策。无越界零额外代码（near 44851 槽不变）。
+- **实现坑实录（全部实证修复）**：① 编码轮前向引用 lt=-1 需 prev_label fallback；② SYMRAW 表复位须在每轮外层开头（跨轮累积曾把正确 LUI 覆盖回旧值）；③ write_trv2 的 off[] 已是 tryte 偏移，`*4` 多乘使跳板落点偏 4 tryte（跳过 FP 建立→栈溢出实证）；④ 计数轮前向标签 lt=-1 使 _start 的 JAL main 永不标记（漏标→main 头被踩烂），JAL 块计数轮补 prev fallback。
+- **锁**：`tests/trirv_cc_trampo.py` 10/0（`--red` 2/2）：V1–V5 结构判据（判据窗常量+判据引用、SYMRAW+JALR 展开、RELAX_HIT 复用、TC ±2460 先行、write_trv2 零决策）+ T1–T5 端到端（far 20 万语句 JAL≈800096 tryte 强制越界编译成功且 VM=宿主 gcc 现跑 oracle；near 4 万语句窗内指令数不变零膨胀且 VM=宿主）；变异（窗常量改大 / TRV2 条件摘除）far 真红 `TRV2: JAL 超 imm13` 而 near 仍编译。堆峰值 41.7% 以内；B4 全部完成前不推远端。
+
 ## 后果与验收
 
 - 本 ADR 为 F1–F7 的**权威逐项口径**，覆盖 ROADMAP 的笼统提法与 cpp/README 的七 bug 说法；历史文本不改写，以本 ADR 的指针为准。

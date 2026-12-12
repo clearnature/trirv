@@ -2625,6 +2625,30 @@
     "docs"
    ],
    "next": "B4-b 完成（条件比较假绿修复 + 裸真值放行；裸真值当前 SLTU(raw!=0) 等价口径，-0.0 与 FEQ 升级留 B4-c）。下一笔 B4-c：一元负 `-a`，必须先验真 TF45 符号编码，不许 raw 符号翻转猜测；`-0.0`/字面量 `-3.9` 必覆盖，同时把 emit_ftruth 升级为 FEQ(a,+0.0) 并恢复 farith_slot_walk 搬运槽判据（imm13 余量须复测）。再做 B4-d（复合赋值与 ++/-- 展开 a=a op b）、B4-e（float_guard 契约清零 + 永久豁免 TRVO边界/%/~/浮点↔指针/hex/函数指针 + 冷缓存全量 + 推 13-14 笔）。XPASS 死罪：每笔 RED 先红、变异真生效、对拍必含负值/异指数/-0.0，禁小正数假绿；契约演进必须有实证非改数字过锁。"
+  },
+  {
+   "batch": "ARCH-TRAMPO（2026-12-12）：TRV2 JAL 长跳转跳板基础设施（veneer-in-place）",
+   "commit": "本笔",
+   "src_sha256_16": "f8d63af7836417b7",
+   "lines": 15743,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20982870,
+   "heap_note": "41.7%（与 B4-b 持平口径；本笔改汇编器/发射层不增 guest 堆驻留结构，自举堆峰值同 B4-b 实测值，fast 门禁复测确认）",
+   "decision": "开工前置（docs/ARCH-TRAMPO-PREFLIGHT.md）：B4-c GREEN 时按用户要求恢复 FEQ(a,+0.0)+搬运槽并接入 emit_fneg_raw 后，插桩自举 arena_strdup→strlen 的 JAL 达 799136 tryte 超 imm13 上限 797161（差 1975；B4-b 时余量仅 317）。上报后用户长文裁决：imm13 越界是 TRV2 后端架构瓶颈非 B4-c 一家困境，拒绝整数口径（浮点语义泄露整数路径是技术债且两条比较比一条 FEQ 更占空间），拆 ARCH-TRAMPO 独立批前置。前置验真四项：JALR 存在（op=6，VM packed 严格命中指令起点）；AUIPC 存在但 exec=PC+immraw*3^7 无符号 2187 粒度不可负向故弃用（裁决书原案 AUIPC+JALR 不可行，改 LUI/ADDI 绝对装载）；汇编多遍（定点计数+ASM_FINAL+RELAX_HIT 外层迭代+write_trv2 delta 重写）ADR-16 弛豫成熟框架直接挂载；TRVO 文本导出导入端重汇编无需新重定位，TRV2 内部 LINK.SYM 段随流重写机制复用。",
+   "new_suite": "tests/trirv_cc_trampo.py：ARCH-TRAMPO 契约笔——V1–V5 结构判据（TRV_TRAMPO_SLOTWIN 199290=797161/4 密度保守判据 + 判据引用、SYMRAW 登记+encI(O_JALR) 展开、RELAX_HIT 外层迭代复用、TC ±2460 近调用先行、write_trv2 只重写不生成）+ T1–T5 端到端（far 20 万语句 JAL≈800096 tryte 强制越界编译成功且 VM stdout=宿主 gcc 现跑 oracle；near 4 万语句窗内指令数 44851 不变零膨胀且 VM=宿主）。绿 10/0；--red 两变异（窗常量改大 / TRV2 条件摘除）far 真红 TRV2: JAL 超 imm13 而 near 仍编译——红的是『跳板被删后越界恢复报错』非编译失败吞红。注册 run_all_tests.py（SUITES 207）。",
+   "gate": "本笔改编译器汇编层+测试+文档：trampo 10/0 --red 2/2；回归浮点八锁 ftruth 34/0、fcmp_emit 39/0、float_guard 78/78、float_convert 58/0、f2i 16/0、fval_domain 52/0、float_literal 13/0、narrow_threeway 23/0；trv2_sym 12/0（SYM 段随流重写不回归）；std_lock 205/0（账本 112 补后自洽）。fast 门禁 EXIT=0；堆 41.7%。三对应文档：ADR-56 ARCH-TRAMPO 段、INVARIANTS I-26、M4-pending 销项、B4-FCMP §3 状态、ARCH-TRAMPO-PREFLIGHT 全档。实现坑四项实录（前向引用 fallback/SYMRAW 跨轮污染/off[] 口径 ×4/计数轮漏标）全部实证修复落档。仅本地提交不推远端。",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "next": "ARCH-TRAMPO 完成。B4-c 恢复原计划：emit_ftruth 恢复 FEQ(a,+0.0)+farith_slot_walk 搬运槽（imm13 余量由跳板兜底，重测插桩自举）、emit_fneg_raw 符号 trit 翻转（raw±P_SIGN，禁整数 -raw）、-0.0 精确语义与字面量 -3.9；RED 锁 /tmp/b4c_fneg_red.py 3/21 真热已备。之后 B4-d 复合赋值（F 算术发射 B4-a 已有）、U4-a' 窄化、B4-e float_guard 清零+永久豁免+冷缓存全量+推送全部本地提交（B4-0 起 14+ 笔）。XPASS 死罪、每笔独立提交、不推远端纪律不变。"
   }
  ]
 }
