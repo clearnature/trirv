@@ -5263,9 +5263,12 @@ static int fsem(Node *n, int line){
         }
         f=fsem(n->l,line); g=fsem(n->r,line);
         /* U3：纯标量赋值整浮转换放行（走 FCVT）；复合/聚合/指针仍拒绝 */
+        /* B4-0 bug A：目标节点由 f（左=目标）选反了——f=0 时 from/to 都选中 n->r（浮点），
+         * 误报 "double -> double"。目标节点应按 g（右=源）反选：f?n->r:n->l，与 N_IF
+         * 5277 行 f?n->then:n->els / f?n->els:n->then 的互补写法一致。 */
         if(f>=0&&g>=0&&f!=g
-           && !float_conv_ok(g?n->r:n->l, NULL, f?n->l:n->r, NULL))
-            float_conv(line, g?n->r:n->l, NULL, f?n->l:n->r, NULL);
+           && !float_conv_ok(g?n->r:n->l, NULL, f?n->r:n->l, NULL))
+            float_conv(line, g?n->r:n->l, NULL, f?n->r:n->l, NULL);
         return f<0?g:f;
     case N_PREINC: case N_POSTINC:
         if(n->slen>0) line=n->slen;
@@ -10322,6 +10325,12 @@ static int farith_slot_walk(Node*n){
         int ef=ce?type_is_float_t(ce):0, tf=ct?type_is_float_t(ct):0;
         if(ef!=tf) float_conv_slot_seen=1;
     }
+    /* B4-0 bug B：赋值语句整浮转换（i=a / a=i）需 F 搬运槽——变量快路径也在
+     * eval_store 存前调 emit_fcvt_raw。漏判则 FSPILL_OFF=-1、写出帧外（U2 同类硬错）。 */
+    if(n->k==N_ASSIGN && n->l && n->r && !expr_has_cx_part(n)){
+        int lf=type_is_float_t(expr_type_adt(n->l)), rf=type_is_float_t(expr_type_adt(n->r));
+        if(lf!=rf) float_conv_slot_seen=1;
+    }
     /* U3：浮点字面量参与（如 int a=1.0 的声明初始化、a=1.0 赋值）——
      * 这些节点在代码生成期可能触发 FCVT；误判只多占帧，漏判会写出帧外。 */
     if(n->k==N_NUM && n->s && !strcmp(n->s,TRV_FLT_MARK)) float_conv_slot_seen=1;
@@ -11255,13 +11264,17 @@ static int eval_store(Node*n){
             if(tg&&!tg->spilled&&tg->reg>0&&!type_is_ptr_t(lvty)){
                 if(rhs->k==N_NUM){
                     /* U3：浮点字面量（FLT_MARK）赋给整数变量须经 FCVT.W.T，不能
-                     * 把 TF45 raw 当普通整数装进变量（否则 int a=1.0 得到 raw 低位）。 */
+                     * 把 TF45 raw 当普通整数装进变量（否则 int a=1.0 得到 raw 低位）。
+                     * B4-0：反向——整数字面量/字符常量（a='c'）赋给浮点变量须经 FCVT.F
+                     * 转 TF45 raw，否则把整数当 raw 存，VM 解读出错（实测 a='c' 得 0）。 */
                     Type*rt=expr_type_adt(rhs);
-                    if(rt&&type_is_float_t(rt)&&!type_is_float_t(lvty)){
+                    int rf=rt?type_is_float_t(rt):0;
+                    int lf=type_is_float_t(lvty);
+                    if(rt&&rf!=lf && !type_is_complex_t(lvty) && !expr_has_cx_part(lv)){
                         int d0=CG.TDN;
                         int tmp=tacq();
                         load_imm128(tmp,rhs->numw);
-                        int cv=emit_fcvt_raw(tmp,0,d0);
+                        int cv=emit_fcvt_raw(tmp,lf?1:0,d0);   /* f2i 或 i2f */
                         if(cv!=tg->reg) emit_ri("ADDI", tg->reg, cv, 0);
                         CG.TDN=0;
                         return tg->reg;
@@ -11300,7 +11313,16 @@ static int eval_store(Node*n){
                 /* x = 另一个常驻变量 */
                 if(rhs->k==N_VAR){
                     LocVar*sv=findloc(rhs->s);
-                    if(sv&&!sv->spilled&&sv->reg>0&&!(sv->adt&&type_kind(sv->adt)==TY_ARRAY)){   /* C2-b */
+                    /* B4-0 bug B：整浮类型不匹配时不能裸 ADDI 拷 raw，须走下方通用路径
+                     * 的 emit_fcvt_raw；同类型才可直拷。复数分量整数载荷同样排除。 */
+                    Type*svt=expr_type_adt(rhs);
+                    int rf=svt?type_is_float_t(svt):0;
+                    int lf=lvty?type_is_float_t(lvty):0;
+                    int tmismatch=rf!=lf && !type_is_complex_t(lvty)
+                                  && !type_is_complex_t(svt)
+                                  && type_kind(lvty)!=TY_PTR && type_kind(lvty)!=TY_ARRAY
+                                  && !expr_has_cx_part(rhs);
+                    if(!tmismatch && sv&&!sv->spilled&&sv->reg>0&&!(sv->adt&&type_kind(sv->adt)==TY_ARRAY)){   /* C2-b */
                         if(sv->reg!=tg->reg) emit_ri("ADDI", tg->reg, sv->reg, 0);
                         return tg->reg;
                     }
@@ -11309,6 +11331,25 @@ static int eval_store(Node*n){
         }
         int v=eval(n->r);                                /* 值（也可能是左值地址的来源） */
         int d1=CG.TDN;
+        /* B4-0 bug B：赋值通用路径整浮转换（i=a 的 f2i / a=i 的 i2f）。
+         * 声明初始化在 gen_init_at 已接；赋值语句此前缺此步，静默把 TF45 raw 当整数存。
+         * 变量快路径已在上方对类型不匹配跳过，落到这里统一转换。
+         * 只处理右值类型 adt 可靠的裸标量/算术形态——N_IF 三目、N_INITLIST 复合字面量的
+         * expr_type_adt 不可靠（实测 cond?a:b / (double){a} 误报 int，误转 i2f 错编），
+         * 复数分量左值是「视图 double、载荷整数」，也不能转。这些形态各自语义已闭环。 */
+        {
+            Type*rt=expr_type_adt(n->r);
+            int rf=rt?type_is_float_t(rt):0;
+            int lf=lvty?type_is_float_t(lvty):0;
+            int rk=n->r?n->r->k:-1;
+            int rsafe=(rk==N_VAR||rk==N_BIN||rk==N_NUM||rk==N_CALL
+                       ||rk==N_DEREF||rk==N_INDEX||rk==N_MEMBER||rk==N_UN||rk==N_CAST);
+            if(rf!=lf && lvty && rsafe && !type_is_complex_t(lvty) && !type_is_complex_t(rt)
+               && type_kind(lvty)!=TY_PTR && type_kind(lvty)!=TY_ARRAY
+               && !expr_has_cx_part(n->r) && !expr_has_cx_part(lv)){
+                v=emit_fcvt_raw(v,lf?1:0,d1);
+            }
+        }
         if(lv->k==N_VAR){
             LocVar*l=findloc(lv->s);
             Global*gg=!l?global_find(lv->s):NULL;

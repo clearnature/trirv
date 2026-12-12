@@ -2553,6 +2553,30 @@
     "docs"
    ],
    "next": "U4-b 完成（嵌套复数载体 ABI 对齐 + 环检测 A+B 方案 + depth 实证订正 16 + 性能锁去假绿 + DEEP-CX-ABI 销项）。U4-c：剩余 float_guard 负例转正 + XFAIL/XPASS 清零（验收升级：不再有仍被拒绝的浮点转换形态，永久豁免 TRVO 边界/诊断渲染）——含隐式赋值 char=a、比较、真值、一元负、复合赋值、实参、返回等。U4-d：冷缓存全量 + pre-push 全量 + 三列对拍收官 + 推 7 笔（攒够 8 笔含 U4-b）。每子笔 RED→GREEN→对拍→XPASS 归零。"
+  },
+  {
+   "batch": "解封批次4-B4 前置笔 B4-0（2026-12-12）：赋值语句整浮转换两个真 bug（bug A fsem N_ASSIGN 判据反转 + bug B eval_store 发射缺失）",
+   "commit": "本笔",
+   "src_sha256_16": "d79b9931e9be06ab",
+   "lines": 15468,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20813553,
+   "heap_note": "41.4%（fast 门禁自举实测 20813553 / 50266112 tryte；比 U4-b 的 20785905 +27648 = bug A 判据注释 + bug B eval_store 变量快路径/通用路径/N_NUM 快路径三处 emit_fcvt_raw + walker N_ASSIGN 判据的代码与调用帧；远低于 60% 红线）",
+   "decision": "开工验真修正（docs/B4-FCMP-PREFLIGHT.md §0.2b）：裁决书『double a=-3.9; int i=a → 208 = 标量 f2i 负数缺陷』归因错误——VM tf_to_i128_trunc 符号位显式取反正确、声明初始化路径 gen_init_at 已接 emit_fcvt_raw（实测 1.0-4.9→-3 正确）；208 是关全部 guard 后一元负裸发射整数 SUB 的静默错编污染（属 B4-c 范围，非 f2i）。真 bug A（诊断层）：fsem 5266-5268 N_ASSIGN 转换判据目标节点 f?n->l:n->r 用左（目标）选反，f=0 时 from/to 都选中 n->r（浮点），i=a 误报 double->double；改 f?n->r:n->l（与 N_IF 5277 互补写法一致）。真 bug B（代码生成层）：eval_store 变量快路径裸 ADDI 直拷 TF45 raw + 通用路径存前无转换 → 只修 A 放行后 i=a 得 vm=65/95/32/176 静默错编（XPASS 死罪）；三处接 emit_fcvt_raw——变量快路径对类型不匹配跳过、通用路径对 rsafe 右值（N_VAR/N_BIN/N_NUM/N_CALL/N_DEREF/N_INDEX/N_MEMBER/N_UN/N_CAST）且非复数分量左值接 FCVT、N_NUM 快路径整数字面量/字符常量赋浮点接 i2f（a='c' 曾 vm=0 静默错编，已修得 99）；farith_slot_walk 补 N_ASSIGN 整浮差异预留搬运槽（漏判则 FSPILL_OFF=-1 帧外写）。tsafe 白名单排除 N_IF 三目/(double){a} 复合字面量的 adt 误报 int（曾回归 va_arg/compound/cx_writeback 三正例，已对比 HEAD 基线验证并修复）。两个 bug 必须同笔修：缺 A 则编译拒绝、缺 B 则 XPASS。验收负值用减法构造（1.0-4.9）隔离 f2i 避开 B4-c 一元负；字面量 -3.9 形态留 B4-c。",
+   "new_suite": "tests/trirv_cc_f2i_contract.py：B4-0 契约笔——6 结构判据（S1 fsem 目标节点 f?n->r:n->l、S2 eval_store 通用路径 emit_fcvt_raw(v,lf?1:0,d1)、S3 变量快路径类型判据、S4 FCVT.W.T + VM rtz、S5 N_NUM 快路径 a='c' i2f、S6 walker N_ASSIGN 槽判据）+ 10 端到端 printf stdout 逐值对拍（f2i 3.9→3、减法负值 1.0-4.9→-3、0.5-1.0→0、0.5→0、2.0-4.9→-2、变量快路径、声明初始化对照、i2f a=i/a='c'/a=65；用 printf 不用 return code 避 exit=a0&0xFF 截断假象）；--red 三变异（bug A 判据回退/bug B 通用路径删除/A+B 组合）真命中。绿 16/0、--red 3/3。注册进 run_all_tests.py（SUITES 204）。",
+   "gate": "本笔改编译器源码+测试+文档：f2i_contract 16/0 --red 3/3；float_guard 契约演进 91/91（9 条隐式赋值负例据实证转出到 f2i_contract 对拍，非改数字过锁）；float_convert 60/0、float_narrow_threeway 23/0、fval_domain 49/0 不回归；对比 HEAD 基线确认 va_arg/compound/cx_writeback 三正例无回归；堆峰值 41.4% < 60% 红线；fast 门禁 EXIT=0（345s，差分恒等 43/43、堆 41.4%、类型/VMT 探针全绿）。三对应文档：ADR-56 B4-0 段、INVARIANTS I-23、B4-FCMP-PREFLIGHT §0.2b 验真修正、本账本 109 条。仅本地提交不推远端（B4 全部子笔完成前不推）。",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "next": "B4-0 完成（两个真 bug：判据反转 + eval_store 发射缺失，含 a='c' 静默错编修复与 walker 槽判据）。按用户裁决 B4 升格独立批次优先于 U4-a' 窄化，串行链 B4-0→B4-a（F 比较发射 eval_bin FEQ/FLT/FLE 接生产，地基锁 emit_fcmp_v 值域/isa oracle/selftest/调用面封闭，对抗值 -3<-2 等 printf 对拍）→B4-b（真值上下文 if/while/!/&&/||/?:/条件）→B4-c（一元负含 -0.0 符号）→B4-d（复合赋值与 ++/--）→B4-e（float_guard 契约清零、保留永久豁免 TRVO边界/%/~/浮点↔指针/hex/函数指针、冷缓存全量、推 13-14 笔）。XPASS 死罪：每笔 RED 先红、变异真生效、对拍必含负值/异指数/-0.0，禁小正数假绿。B4 全完成前不推远端。U4-a' 窄化推迟到 B4 之后独立批。"
   }
  ]
 }

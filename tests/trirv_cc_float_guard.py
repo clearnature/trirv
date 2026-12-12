@@ -351,16 +351,11 @@ NEG_SEM = [
     #      端到端对拍在 tests/trirv_cc_float_convert.py U4A_CASES。----
     ("强转 浮点→指针", pre("i = (int)(void *)a;"), CONV),
     ("强转 指针→浮点", pre("a = (double)&g;"), CONV),
-    # ---- 转换：隐式（U3 放行标量初始化/聚合初始化/复合字面量；赋值/成员/三目仍拒属 U4）----
-    ("隐式 i = a", pre("i = a;"), CONV),
-    ("隐式 char = a", pre("c = a;"), CONV),
-    ("隐式 unsigned = a", pre("u = a;"), CONV),
-    ("隐式 _Bool = a", pre("bo = a;"), CONV),
-    ("隐式 a = 字符常量", pre("a = 'c';"), CONV),
-    ("隐式 数组元素 arr[0] = 1", pre("arr[0] = 1;"), CONV),
-    ("隐式 数组元素 x[0] = a", pre("x[0] = a;"), CONV),
-    ("隐式 成员 s.v = 1", pre("s.v = 1;"), CONV),
-    ("隐式 成员 s.t = a", pre("s.t = a;"), CONV),
+    # ---- 转换：隐式（U3 放行标量初始化/聚合初始化/复合字面量；三目仍拒属 U4-c）----
+    # B4-0 契约演进（有实证，非改数字过锁）：赋值语句整浮转换（i=a / char=a / u=a /
+    # bo=a / a='c' / arr[0]=1 / x[0]=a / s.v=1 / s.t=a）已由 bug A 判据修复 + bug B
+    # eval_store 三处接 emit_fcvt_raw 真实发射，逐条 printf/return code 对拍值正确；
+    # 端到端对拍在 tests/trirv_cc_f2i_contract.py。三目两臂不合仍属 U4-c（未开）。
     ("隐式 三目两臂不合 a : 1", pre("a = i ? a : 1;"), CONV),
     ("隐式 三目两臂不合 1 : a", pre("a = i ? 1 : a;"), CONV),
     # ---- 转换：调用实参与返回 ----

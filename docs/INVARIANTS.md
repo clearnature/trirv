@@ -64,6 +64,7 @@
 | I-20 | 整浮转换走 FCVT 且按 ITAB funct 严格判向（f2i=FCVT.W.T funct8 向零截断=C cast；i2f=FCVT.F funct7 整数位精确）；放行全宽整数↔浮点标量（U4-a 起含窄化组合，见 I-21），指针↔浮点/比较/真值仍拒 | `tests/trirv_cc_float_convert.py` 60（`--red` 6）：fsem 转换/混合放行判据、eval_cast 与三条初始化路径接入包装层、funct 方向硬校验、帧槽专判据 float_conv_slot_seen、freg 隔离；端到端 VM 对拍（复用 U2 TF45 raw helper） | **已落地（B3-4/U3，2026-12-12）**：float_guard 负例表 XPASS 转 PASS（100/100），复数分量经 is_cx_member_node 排除、复数载体经展开入口 type_has_complex 整体跳过 FCVT（回退 U2 整数载荷，ABI 对齐留后续笔）；窄化组合见 I-21 |
 | I-21 | 窄化整浮转换先 f2i 向零截断再按目标窄化（char/tbool mod 243、bool 归一、bitint 位宽符号还原、tint2 mod 3^20+sx20），复数整数载荷分量排除 | `tests/trirv_cc_float_narrow_threeway.py` 23（`--red` 2）：trirv_cc/tri-tcc/VM 三列 20 例退出码逐值一致、_BitInt 两条按 ADR-17 登记 tcc __bin_from_native 缺失豁免不藏 XFAIL、结构判据 eval_narrow_src 接 f2i；`trirv_cc_float_convert.py` U4A 组 18 例 | **已落地（B3-4/U4-a，2026-12-12）**：eval_cast 五支经 eval_narrow_src 插 f2i、float_conv_ok 删窄化无条件拒、farith_slot_walk 补 N_DECL 初值差异判据；float_guard `(char)a`/`(_Bool)a` XPASS 转 PASS；开工前置 `docs/U4-PREFLIGHT.md` §1 |
 | I-22 | 嵌套 struct / 匿名 struct 内复数载体经 type_has_complex 递归识别（visited 指针集判环 + depth=16 实证兜底 + 栈上 seen[32]），整体跳过 FCVT 回退 U2 整数载荷；mx455（40 层匿名 struct）编译 < 5s 真计时 | `tests/trirv_cc_complex_nested.py` 31（`--red` 4）：21 形态 trirv_cc+VM 两列对拍、tri-tcc `_Complex is not yet supported` 按 ADR-17 豁免不藏 XFAIL、7 结构判据、mx455 真计时锁（非只看 returncode）；删 depth → TIMEOUT 真红 | **已落地（B3-4/U4-b，2026-12-12）**：一层查漏报嵌套复数 rc=2 → 递归闭合；depth 原拟 32 实测 167s 指数爆炸、订正 16（0.5s）；M4-pending DEEP-CX-ABI 销项；开工前置 `docs/U4-PREFLIGHT.md` §2+§2.5 |
+| I-23 | 赋值语句整浮转换经 eval_store 接 emit_fcvt_raw（i=a f2i / a=i / a='c' i2f），fsem N_ASSIGN 判据目标节点按 g 反选（f?n->r:n->l）；只处理右值类型 adt 可靠的裸标量/算术形态，复数分量与三目/复合字面量各自语义闭环不误转；printf stdout 逐值对拍不用 return code | `tests/trirv_cc_f2i_contract.py` 16（`--red` 3）：6 结构判据（判据/三处发射/a='c'/FCVT.W.T/walker 槽）+ 10 端到端 printf 对拍（减法负值 -3/-2/0、i2f a=i/a='c'/a=65）；float_guard 9 条隐式赋值负例据实证转出 91/91 | **已落地（B4-0，2026-12-12）**：验真修正 f2i 本身正确（208 是一元负污染属 B4-c）；bug A 判据反转误报 double->double + bug B eval_store 无发射静默存 raw（vm=65/95）同笔修，缺一即拒绝或 XPASS；adt 不可靠节点（三目/复合字面量）误转回归已对比 HEAD 基线修复；账本 109、堆 41.4% |
 | H-1 | typed 记录字段自洽 | —— | **已落地（A12 层 1）**：`TRV_HIR_SELFTEST=1` 9 项样本 + 实编译零误报 |
 | H-2 | 定长表引用 ≤ 容量 | 同 G-1 | 部分 |
 | H-3 | 标签：定义在引用前，或前向引用有显式占位 | `trirv_cc_trvo_link.py` I 组（间接） | **已落地（A13 层 2）**：标签定义唯一 + 本地 `_L` 标签引用必须已定义（外部符号跳过） |
@@ -300,6 +301,33 @@ returncode 的假绿改为真计时 `<5s`（删 depth → TIMEOUT>12s 真红）�
 两列对拍、7 结构判据（递归辅助/visited/深度上限/栈上seen/递归成员/包装层/跳过FCVT入口）、
 tri-tcc 豁免实证、mx455 真计时 `<5s`；删 depth 上限或递归成员判据 → `--red` 真红。
 M4-pending DEEP-CX-ABI 销项；复数 10/0、type_matrix 57/0 不回归。
+
+### I-23 赋值语句整浮转换：判据 + 发射同笔修（B4-0；2026-12-12）
+
+**陈述**：赋值语句 `i = a`（浮点源 → 整数目标）、`a = i` / `a = 'c'`（整数源 → 浮点目标）必须经
+`emit_fcvt_raw` 真实转换后存值，不得静默把 TF45 raw 当整数存，也不得被误判为 `double -> double`
+拒绝。两个 bug 必须同笔修：只修判据则放行后静默错编（XPASS 死罪），只修发射则仍编译拒绝。
+
+**验真修正**（`docs/B4-FCMP-PREFLIGHT.md` §0.2b，推翻裁决书末行归因）：VM 的
+`tf_to_i128_trunc` 符号位显式取反（`p.s ? -x : x`），f2i 截断本身正确；声明初始化路径
+`gen_init_at` 早已接 `emit_fcvt_raw`（实测 `1.0-4.9` → -3 正确）。所谓「f2i 负数 → 208」是关掉
+全部 guard 后一元负裸发射成整数 SUB 的静默错编污染（属 B4-c 范围），不是 f2i 缺陷。
+
+**证据**（两个真 bug）：
+- bug A（诊断层）：`fsem` N_ASSIGN 判据 `float_conv_ok(..., f?n->l:n->r, ...)` 用左操作数（目标）
+  选目标节点，f=0 时 from/to 都选中 `n->r`（浮点），`i=a` 误报 `double -> double`。修为
+  `f?n->r:n->l`，与 N_IF 三目的互补写法一致。
+- bug B（代码生成层）：`eval_store` 变量快路径裸 `ADDI` 直拷 raw、通用路径存前无转换。三处接
+  `emit_fcvt_raw`：变量快路径对类型不匹配跳过、通用路径对 rsafe 右值接 FCVT、N_NUM 快路径对
+  字符常量/整数字面量赋浮点接 i2f（`a='c'` 曾 vm=0，已修得 99）；`farith_slot_walk` 补
+  N_ASSIGN 整浮差异预留搬运槽（漏判则帧外写）。
+
+**机检**：`tests/trirv_cc_f2i_contract.py` 16/0（`--red` 3/3）：6 结构判据 + 10 端到端
+**printf stdout 逐值对拍**（不用 return code 避 `exit=a0&0xFF` 截断假象）。负值用减法
+`1.0-4.9` 构造以隔离 f2i，避开 B4-c 一元负；字面量 `-3.9` 形态留 B4-c。
+右值 adt 不可靠形态（三目 `cond?a:b`、复合字面量 `(double){a}`、`__real__ z` 复数分量）经
+rsafe 白名单排除——曾误转回归 va_arg/compound/cx_writeback 三正例，已对比 HEAD 基线修复。
+float_guard 9 条隐式赋值负例据实证转出（91/91），端到端对拍由本锁承担。账本 109、堆 41.4%。
 
 ## 二、初始化落位引擎（ADR-52；六项缺陷批 1 `ac935f5d8b0c44bd`、批 2 `be0865d0c672bc02` 已落地）
 

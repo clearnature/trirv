@@ -241,6 +241,15 @@ B3-4 按「从死到活」拆六笔串行（U1-0 → U1-1 → U1-2 → U2 → U3
 - **性能锁去假绿**：mx455 锁从"只看 returncode（180s 内编过即绿）"改为真计时 `<5s`（12s subprocess timeout 兜底）；删 depth 上限 → TIMEOUT>12s 真红、恢复 → 0.008s 真绿。
 - **锁**：`tests/trirv_cc_complex_nested.py` 21 形态 trirv_cc+VM 两列对拍 + 7 结构判据 + 豁免实证 + mx455 性能锁 = 31/0（`--red` 4/4）；tri-tcc `_Complex is not yet supported` 按 ADR-17 登记豁免不藏 XFAIL。M4-pending DEEP-CX-ABI 销项。
 
+### B4 / B4-0：赋值语句整浮转换两个真 bug（2026-12-12，账本 109）
+
+- **裁决前提订正**（`docs/B4-FCMP-PREFLIGHT.md` §0.2b）：用户裁决书列「标量 f2i 负数 → 208」为真 bug，开工验真推翻——VM `tf_to_i128_trunc` 符号位显式取反正确，声明初始化 `gen_init_at` 早已接 FCVT（`1.0-4.9` → -3 实测正确）；208 是关全部 guard 后一元负裸发射整数 SUB 的静默错编污染（B4-c 范围）。B4 升格独立批次，B4-0 优先于 U4-a' 窄化。
+- **bug A（诊断层）**：`fsem` N_ASSIGN 转换判据目标节点 `f?n->l:n->r` 用左（目标）选反，f=0 时 from/to 都选中浮点 n->r → `i=a` 误报 `double -> double`。修为 `f?n->r:n->l`（与 N_IF 互补写法一致）。
+- **bug B（代码生成层）**：`eval_store` 变量快路径裸 ADDI 直拷 TF45 raw、通用路径存前无转换——只修 A 则 `i=a` 得 vm=65/95/32/176 静默错编（XPASS 死罪）。三处接 `emit_fcvt_raw`：变量快路径类型不匹配跳过、通用路径 rsafe 右值接 FCVT、N_NUM 快路径字符常量/整数字面量赋浮点接 i2f（`a='c'` 曾 vm=0，修后 99）；`farith_slot_walk` 补 N_ASSIGN 整浮差异预留搬运槽。
+- **adt 可靠性白名单**：三目 `cond?a:b`（N_IF）、复合字面量 `(double){a}` 的 `expr_type_adt` 误报 int，复数分量 `__real__ z` 是「视图 double、载荷整数」——曾误转回归 va_arg/compound/cx_writeback 三正例（对比 HEAD 基线证实），rsafe 白名单（N_VAR/N_BIN/N_NUM/N_CALL/N_DEREF/N_INDEX/N_MEMBER/N_UN/N_CAST）+ 排除复数分量左值后闭合。
+- **契约演进（非过锁改数字）**：`float_guard` 9 条隐式赋值负例（i=a/char=a/u=a/bo=a/a='c'/arr[0]=1/x[0]=a/s.v=1/s.t=a）据逐条 printf/return-code 实测值正确转出（91/91），端到端对拍进 `trirv_cc_f2i_contract.py`。
+- **锁**：`tests/trirv_cc_f2i_contract.py` 16/0（`--red` 3/3）：6 结构判据 + 10 端到端 **printf stdout 逐值对拍**（不用 return code 避 `exit=a0&0xFF` 截断假象），负值用减法 `1.0-4.9` 构造避开 B4-c 一元负；字面量 `-3.9` 留 B4-c。fast 门禁 EXIT=0、堆峰值 41.4%；B4 全部子笔完成前不推远端。
+
 ## 后果与验收
 
 - 本 ADR 为 F1–F7 的**权威逐项口径**，覆盖 ROADMAP 的笼统提法与 cpp/README 的七 bug 说法；历史文本不改写，以本 ADR 的指针为准。
