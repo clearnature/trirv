@@ -5471,7 +5471,8 @@ static void fsem_stmt(Node *n, int line){
             i=fsem(n->expr,line);
             /* DEF-F2BOOL-CAST-01：浮点表达式 return 给 _Bool 函数是真值转换，放行 */
             if(SYM.CUR_FN_RET_ADT&&i>=0&&i!=type_is_float_t(SYM.CUR_FN_RET_ADT)
-               && !(type_kind(SYM.CUR_FN_RET_ADT)==TY_BOOL&&!expr_has_cx_part(n->expr)))
+               && !(type_kind(SYM.CUR_FN_RET_ADT)==TY_BOOL&&!expr_has_cx_part(n->expr))
+               && !float_conv_ok(n->expr,NULL,NULL,SYM.CUR_FN_RET_ADT))   /* B4-e：标量整浮转换放行（N_RETURN 接 FCVT） */
                 float_conv(line, n->expr,NULL,NULL,SYM.CUR_FN_RET_ADT);
         }
         break;
@@ -7977,6 +7978,7 @@ typedef struct CgState {
     int FUNC_SRET_LOC;
     int TY_ANNOT;       /* B6：代码生成期记忆化窗口（gen_stmt 期间置位） */
     int FUNC_RET_BYTES;
+    Type *FUNC_RET_ADT;  /* B4-e：当前函数返回语义类型（return 整浮转换判据） */
     int SRET_BASE;
     int FUNC_RET_BITW;
     int FUNC_RET_BITS;   /* 当前函数返回类型是 _BitInt(N) 时的宽度/符号性 */
@@ -10625,6 +10627,12 @@ static int farith_slot_walk(Node*n){
         int lf=type_is_float_t(expr_type_adt(n->l)), rf=type_is_float_t(expr_type_adt(n->r));
         if(lf!=rf) float_conv_slot_seen=1;
     }
+    /* B4-e：return 的整浮转换（N_RETURN 发射 emit_fcvt_raw）需 F 搬运槽。
+     * 返回类型在 gen_func 里于本 walk 之前设定（CG.FUNC_RET_ADT）。 */
+    if(n->k==N_RETURN && n->expr && CG.FUNC_RET_ADT && !CG.FUNC_RET_BOOL
+       && !expr_has_cx_part(n->expr)
+       && type_is_float_t(expr_type_adt(n->expr))!=type_is_float_t(CG.FUNC_RET_ADT))
+        float_conv_slot_seen=1;
     /* U3：浮点字面量参与（如 int a=1.0 的声明初始化、a=1.0 赋值）——
      * 这些节点在代码生成期可能触发 FCVT；误判只多占帧，漏判会写出帧外。 */
     if(n->k==N_NUM && n->s && !strcmp(n->s,TRV_FLT_MARK)) float_conv_slot_seen=1;
@@ -12434,6 +12442,18 @@ static void goto_check(void){
     }
 }
 
+/* B4-e：return 表达式与当前函数返回类型之间是否需要整浮转换（_Bool 目标按真值，
+ * 不算）。A0_DIRECT 只在不需要转换时启用——否则被调结果直接留在 a0，浮点函数会
+ * 把整数 raw 当 TF45 返回（T20 的红锁形态）。 */
+static int ret_conv_needed(Node *expr){
+    Type *re;
+    if(!expr||!CG.FUNC_RET_ADT||CG.FUNC_RET_BOOL) return 0;
+    if(expr_has_cx_part(expr)) return 0;
+    re=expr_type_adt(expr);
+    if(!re) return 0;
+    return type_is_float_t(re)!=type_is_float_t(CG.FUNC_RET_ADT);
+}
+
 static void gen_stmt(Node*n){
     if(++SYM.PDEPTH>AST_DEPTH_MAX){
         fprintf(stderr,"statement AST too deep on gen (>%d)\n",AST_DEPTH_MAX); exit(1); }
@@ -12709,12 +12729,20 @@ static void gen_stmt_r(Node*n){
             emit_ri("ADDI", 10, dst, 0);
             CG.TDN=0;
         } else if(n->expr&&n->expr->k==N_CALL
-                  && strcmp(n->expr->s,"__builtin_tri_lit")!=0){    /* return f(...)：结果直接留在 a0。
+                  && strcmp(n->expr->s,"__builtin_tri_lit")!=0
+                  && !ret_conv_needed(n->expr)){    /* return f(...)：结果直接留在 a0。
                        __builtin_tri_lit 结果在临时寄存器（gen 期直发，非 a0 ABI），
-                       走下方通用拷贝路径——结构性误判实证：return 直返 0。 */
+                       走下方通用拷贝路径——结构性误判实证：return 直返 0。
+                       B4-e：返回类型与调用返回类型浮点性不同（int f() 由 double 函数
+                       return）时必须走通用路径接 FCVT，不能直留 a0。 */
             /* 返回类型是 _Bool：结果不能直接留在 a0——取通用拷贝路径做归一 */
             CG.A0_DIRECT=!CG.FUNC_RET_BOOL; eval(n->expr); CG.A0_DIRECT=0;
         } else if(n->expr){ int r=eval(n->expr);
+            /* B4-e：返回值整浮转换（C 6.8.6.4 的赋值转换）——返回类型与表达式
+             * 浮点性不同且都是标量时发射 FCVT；_Bool 目标走下方真值路径，
+             * _BitInt 目标在整数化之后按位宽回绕。 */
+            if(ret_conv_needed(n->expr))
+                r=emit_fcvt_raw(r,type_is_float_t(CG.FUNC_RET_ADT),CG.TDN);
             /* 返回类型是 _BitInt(N)：`return 9;`（_BitInt(4)）交给调用方的必须是 −7 */
             if(CG.FUNC_RET_BITW) bitint_canon(r,CG.FUNC_RET_BITW,CG.FUNC_RET_BITS);
             /* DEF-F2BOOL-CAST-01：返回 _Bool 且表达式是浮点标量 → 真值（FEQ），不先截断 */
@@ -12957,6 +12985,7 @@ static void gen_func(Node*f){
      * 参数寄存器的编号整体后移一位（a1..a7），与 Python 后端一致。 */
     CG.FUNC_SRET = struct_of(f->fx->ret_adt)!=NULL;   /* C2-a；M3-3b B2：语义键 */
     CG.FUNC_RET_BYTES = CG.FUNC_SRET ? (int)type_size(f->fx->ret_adt) : 0;   /* C3 */
+    CG.FUNC_RET_ADT = f->fx->ret_adt;   /* B4-e：return 整浮转换判据（fsem 侧同源） */
     CG.FUNC_RET_BITW = 0; CG.FUNC_RET_BITS = 0;
     { Type*rat=f->fx->ret_adt;   /* C2-d：本单元定义恒有语义返回类型（导入函数不进 gen_func） */
       if(rat&&type_kind(rat)==TY_BITINT){ CG.FUNC_RET_BITW=rat->bit_width; CG.FUNC_RET_BITS=rat->bit_signed; }   /* C2-f：语义版 */
