@@ -2953,6 +2953,37 @@
    ],
    "evidence": "tmp/routeb/f2bool_l3.log；tmp/routeb/f2bool_gate_fast.log（含 diffid 与堆）；专锁与变异的复跑命令为 python3 tests/trirv_cc_f2bool.py [--red]。",
    "next": "本地提交本笔修复，不推。随后 DEF-COMPOUND-AGG-01：聚合体左值配整数/浮点右值的复合赋值必须拒绝且无产物，同时回归合法标量与指针算术；然后 B4-e 契约清零（含 DEF-FNEG-CONTEXT-01）、降级方言设计、HIR L2、U4-a′ 与 M4。"
+  },
+  {
+   "batch": "独立缺陷子批 DEF-COMPOUND-AGG-01（2026-12-13）：聚合体左值的复合赋值必须拒绝",
+   "commit": "本笔",
+   "src_sha256_16": "8a2cf16867ad81ce",
+   "lines": 16323,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21308112,
+   "heap_note": "42.4%（tests/trirv_selfhost_heap.py 实测 21308112 / 50266112 tryte）",
+   "decision": "根因：复合赋值的聚合体左值检查原先在 fsem 的 N_ASSIGN 里，且受 FLOAT_SEEN 门控——`struct S s; s *= 1;` 两侧都非浮点，语义走查整体跳过，解析后按 s = s * 1 放行，代码生成整块拷贝，值静默不变（浮点右值一半已在 B4-d 拒掉）。修法：判据前移到解析层复合赋值展开处、紧跟左值解析之后（C23 6.5.16.2 要求可修改算术类型左值，指针仅 += / -=）：expr_type_adt(l) 为 TY_STRUCT/TY_UNION 即 cx_errorf 拒绝，诊断含 compound assignment 与注释引用；解析错误天然保证零产物，且不受 FLOAT_SEEN 门控。删除 fsem 处同款检查（受门控、覆盖不到）。合法标量、成员、数组成员、指针 += / -=、结构体普通赋值与浮点复合赋值不受影响。",
+   "new_suite": "新增 tests/trirv_cc_compound_agg.py：10 个聚合体负例（struct 八个运算符、union +=、解引用指针 /=）+ 8 个正例（标量各运算符、成员/指针算术、结构体普通赋值、浮点复合赋值），18/0；--red 21/0（判据替换为 if(0)：负例重新被接受并产物）。tests/matrix/boundary.c 增 3 个 @reject（struct *=、union +=、*p /=），模块矩阵 135/0；runner 套件 238。",
+   "gate": "聚合体复合赋值锁：18/0；--red：21/0；基线红锁 8/18（10 个聚合体负例全部 rc=0 且产物）。模块矩阵：135 PASS / 0 FAIL。L3：冒烟 PASS、探针 oracle 23 例一致（跳过 3 个目标专属形态）、stage1/stage2 电池 29/0、固定点 stage2≡stage1 PASS（hermetic 默认关）。gate_fast rc=0（303 秒）：类型 16/0（495 项）、覆盖率 8/0、VMT 36/0、差分恒等成立（输入 49、基线接受 48、目标相同 48/48、最终链接 4/4、ASan/UBSan 0）、堆 16/0 峰值 21308112 = 42.4%。实现标准锁：写账本前 206 PASS / 1 FAIL（唯一失败为账本指纹过期，即本条缺失）；落账后复跑见 next。",
+   "asan_audit": "实跑：官方 diffid ASan/UBSan 候选列；目标 48/48、链接 4/4；ASan/UBSan 报错 0",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "observed_not_fixed": [
+    "DEF-FNEG-CONTEXT-01：一元负作赋值右值/二元操作数/return 被错拒（只错拒，无静默错编）；并入 B4-e（M3.5 执行表 ⑤ E1）。",
+    "OBS-RELAX-TEXT-01：RAW 文本长分支两槽计数可能只发一槽；读码观察，未复现，专项复核。",
+    "OBS-TCC-STRTOD-PROTO-01：tri-tcc 列 strtod 原型与定义不一致；冻结列（ADR-17）只记不修。"
+   ],
+   "evidence": "tmp/routeb/cagg_l3.log；tmp/routeb/cagg_gate_fast.log；tmp/routeb/cagg_stdlock.log；专锁与变异复跑命令为 python3 tests/trirv_cc_compound_agg.py [--red]。",
+   "next": "落账后复跑 tests/trirv_selfhost_std_lock.py 应 207/0，然后本地提交本笔（不推）。B4.5-b/c/d 三项（DEF-FCMP-TYPE-01 / DEF-F2BOOL-CAST-01 / DEF-COMPOUND-AGG-01）至此全部销项；剩 M3.5 执行表 ⑤ B4-e 契约清零（含 DEF-FNEG-CONTEXT-01）、⑥ 降级方言设计、⑦ HIR L2 越界检查、⑧ U4-a′ 窄化与终验，之后才签 M4 启动；第一段推送边界仍待 B4-e 验收。"
   }
  ]
 }

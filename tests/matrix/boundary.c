@@ -124,6 +124,18 @@ int main(void){ return M17(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16
 /* @reject 46 trit 的字面量（3^45，字域上界是 45 trit 全 2） | literal overflow
 int main(void){ return 2954312706550833698643ULL; }
 */
+/* @reject 聚合体左值复合赋值 struct *= | compound assignment
+struct S{ int a; };
+int main(void){ struct S s = { 1 }; s *= 1; return s.a; }
+*/
+/* @reject 聚合体左值复合赋值 union += | compound assignment
+union U{ int a; };
+int main(void){ union U u; u.a = 1; u += 1; return u.a; }
+*/
+/* @reject 解引用聚合体复合赋值指针 /= | compound assignment
+struct S{ int a; };
+int main(void){ struct S s = { 1 }; struct S *p = &s; *p /= 1; return p->a; }
+*/
 
 #ifdef MATRIX_ONLY
 int main(void){ return MATRIX_ONLY(); }

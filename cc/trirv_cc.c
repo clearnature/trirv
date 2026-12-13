@@ -4029,7 +4029,17 @@ static Node* parse_assign(void){
         take(); Node*r=parse_expr_r();
         char op[4]; strncpy(op,cs[i],strlen(cs[i])-1); op[strlen(cs[i])-1]=0;
         Node*bin=nnew(N_BIN); bin->s=strdup(op); bin->l=l; bin->r=r;
-        Node*x=nnew(N_ASSIGN); x->l=l; x->r=bin; x->numw=cur()->line; return x;
+        Node*x=nnew(N_ASSIGN); x->l=l; x->r=bin; x->numw=cur()->line;
+        /* DEF-COMPOUND-AGG-01：C23 6.5.16.2 要求左操作数是可修改的算术类型左值
+         * （指针仅 += / -=）。聚合体左值此前只在任一侧浮点时才被检查，且那套检查
+         * 受 FLOAT_SEEN 门控——`struct S s; s *= 1;` 两侧都非浮点，语义走查整体跳过，
+         * 于是被放行、再被代码生成整块拷贝，值静默不变。判据放在解析层展开处：
+         * 总是执行，解析错误保证零产物，且类型在此已登记。 */
+        { Type*clt=expr_type_adt(l);
+          if(clt&&(type_kind(clt)==TY_STRUCT||type_kind(clt)==TY_UNION))
+              cx_errorf("L%d: error: compound assignment '%s=' to aggregate type is not allowed"
+                        " (C23 6.5.16.2 requires an arithmetic type)\n",(int)x->numw,op); }
+        return x;
     }
     return l;
 }
