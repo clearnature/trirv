@@ -2910,8 +2910,8 @@
    "heap_note": "42.7%（tests/trirv_selfhost_heap.py 实测 21442788 / 50266112 tryte）",
    "decision": "根因：expr_type_calc 的 N_BIN 对比较/逻辑运算没有独立分支，落到 type_usual_arith：double 上的 a==b 被标成 double，`int r=(a==b)` 把整数 0/1 再经 FCVT.W.T 当 TF45 raw 截断成 0；`(a==b)+7` 把 7 转 TF45 再加 raw，得巨大错值；long long 比较被标成 long long。修法：N_BIN 对 < > <= >= == != && || 一律返回 int（C23 6.5.8/6.5.9/6.5.13/6.5.14），位置在逗号分支之后、指针/常用算术转换之前；if/while 条件上下文不依赖该结果类型，保持不变。差分归因：仅 tests/corpus/guest_float_consts.c 变化——`if (!(d > 0.0))` 的 `!` 操作数原被视图成 double，发 SW/FLW/FCVT.F/FEQ 真值序列；现在比较为 int，直接 SLTIU。运行值不变（该语料 main 返回 0），属预期内产物变化，基线随后移本笔。",
    "new_suite": "新增 tests/trirv_cc_cmp_type.py：C1–C3 的 _Generic 关联 int、C4–C8 整型存储与算术/逻辑上下文、C9 转 double 经 i2f、C10/C11 long long 比较，R1–R3 if/整数/char 回归，14/0；--red 18/0（撤掉比较/逻辑 int 分支：C1 读 2、C6 错值）。新增 tests/matrix/cmp_expr.c 模块（3 正例 + 3 边界）并登记矩阵运行器；runner 套件 236。",
-   "gate": "比较类型锁：14/0；--red：18/0；基线红锁 4/14（C1–C9、C11 真红）。模块矩阵：123 PASS / 0 FAIL（形状 103 + 错误形态 6 + 能力上限 4）。L3：冒烟 PASS、探针 oracle 23 例一致（跳过 3 个目标专属形态）、stage1/stage2 电池 29/0、固定点 stage2≡stage1 PASS。gate_fast：类型 16/0（495 项）、覆盖率 8/0、VMT 36/0、堆 16/0 峰值 21442788 = 42.7%；对当前基线 a96d2db 差分目标 47 相同 / 1 不同（guest_float_consts.c）、链接 3/4 相同、ASan/UBSan 0，差异归因为 !(比较) 的整数真值化；基线前移随下一笔单独提交并复跑 48/48。",
-   "asan_audit": "实跑：官方 diffid ASan/UBSan 候选列；ASan/UBSan 报错 0",
+   "gate": "比较类型锁：14/0；--red：18/0；基线红锁 4/14（C1–C9、C11 真红）。模块矩阵：123 PASS / 0 FAIL（形状 103 + 错误形态 6 + 能力上限 4）。L3：冒烟 PASS、探针 oracle 23 例一致（跳过 3 个目标专属形态）、stage1/stage2 电池 29/0、固定点 stage2≡stage1 PASS。gate_fast：类型 16/0（495 项）、覆盖率 8/0、VMT 36/0、堆 16/0 峰值 21442788 = 42.7%。差分两段：① 对旧基线 a96d2db 目标 47 相同 / 1 不同（guest_float_consts.c）、链接 3/4、ASan/UBSan 0，差异归因为 !(比较) 的整数真值化；② G-DIFFID 前移 a96d2db → bc25c21 后以新基线复跑：目标 48/48、链接 4/4、ASan/UBSan 0，成立。",
+   "asan_audit": "实跑：官方 diffid ASan/UBSan 候选列；ASan/UBSan 报错 0（旧基线差异已归因）",
    "census": [
     "cc",
     "tests",
@@ -2921,8 +2921,8 @@
     "DEF-F2BOOL-CAST-01：(_Bool)0.5 与 _Bool b=0.5; 仍走截断后非零；独立笔。",
     "DEF-COMPOUND-AGG-01、DEF-FNEG-CONTEXT-01：按 M4-pending 与 B4-e 排期。"
    ],
-   "evidence": "tmp/routeb/cmp_type_l3.log；tmp/routeb/cmp_type_gate_fast.log（含差异与堆）；归因副本 tmp/routeb/condtype_diag/g_B.trvo / g_C.trvo（guest_float_consts：SW/FLW/FCVT.F/FEQ → SLTIU）。",
-   "next": "本地提交本笔修复；随后单独提交 G-DIFFID 基线前移（a96d2db → 本笔），记录 guest_float_consts 的 !(比较) 真值化归因，再以新基线复跑 gate_fast 确认 48/48 + 4/4。之后 DEF-F2BOOL-CAST-01 红锁/根修，再做 COMPOUND-AGG-01 与 B4-e，继续 M3.5 后续与 M4。"
+   "evidence": "tmp/routeb/cmp_type_l3.log；tmp/routeb/cmp_type_gate_fast.log（旧基线差异与堆）；tmp/routeb/cmp_type_gate_fast_base.log（新基线 48/48+4/4）；归因副本 tmp/routeb/condtype_diag/g_B.trvo / g_C.trvo。",
+   "next": "本地提交 G-DIFFID 基线前移（a96d2db → bc25c21），随后 DEF-F2BOOL-CAST-01 红锁/根修独立提交；再做 COMPOUND-AGG-01 与 B4-e，继续 M3.5 后续与 M4。"
   }
  ]
 }

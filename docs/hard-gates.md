@@ -37,7 +37,7 @@
 | G-CMP-TYPE | 比较 / 逻辑运算结果类型恒为 int（DEF-FCMP-TYPE-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_cmp_type.py` 14/0、`--red` 18/0；基线 4/14；cmp_expr 模块 3 正例 + 3 边界，矩阵 123/0） | 不变量 I-34；`tests/matrix/cmp_expr.c`；持续：比较与逻辑结果类型 |
 | G-ASM-FIXPOINT | 汇编布局定点与同坐标判距 | M3.5 | 已落地（DEF-RELAX-01） | [架构页](arch/asm-fixpoint.md)、I-29、账本 116 |
 | G-TRAMPO-LO | 压缩 TRV2 跳板低段可重写 | M3.5 | 已落地（DEF-TRAMPO-LO-01；T6–T8 + M3） | `trirv_cc_trampo.py`、I-30、`ARCH-TRAMPO-PREFLIGHT.md`、账本 117 |
-| G-DIFFID | 差分恒等（两层 + ASan/UBSan 列，接受数有下限） | M2-3b 起每批 | **已落地**（`tools/diffid.py`：rc 0/1/2；故障注入 9/9；基线 2026-12-13 由 `2e3241b` → `789253c` → `4347419` → `a96d2db`；第三次因 DEF-COND-TYPE-01 修正无符号三目出码，迁移证据见本节末） | 本页「持续：差分恒等」 |
+| G-DIFFID | 差分恒等（两层 + ASan/UBSan 列，接受数有下限） | M2-3b 起每批 | **已落地**（`tools/diffid.py`：rc 0/1/2；故障注入 9/9；基线 2026-12-13 由 `2e3241b` → `789253c` → `4347419` → `a96d2db` → `bc25c21`；第三、四次分别因 DEF-COND-TYPE-01 与 DEF-FCMP-TYPE-01 的语义修正，迁移证据见本节末） | 本页「持续：差分恒等」 |
 
 ## M3
 
@@ -534,6 +534,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
   `789253c` 并给两层设接受数下限，覆盖面恢复为对象层 48、链接层 4。
 - **二次前移（2026-12-13，`789253c` → `4347419`）**：DEF-RELAX-01 / DEF-TRAMPO-LO-01 修复后，重现 `789253c` 编译 B4.5-a 源码可生成 221,917 指令 Stage1 镜像，但 Guest 启动 exit=135。前移对照以 `4347419` 编译器为候选：目标文件层 48/48 相同、ASan/UBSan 0；最终链接接受 4，其中 3 相同、仅 self 不同。故保留旧 self 差异并前移；不是把它当作候选已通过。之后候选 B4.5-a 对基线 `4347419` 实测 diffid 成立：目标 48/48、链接 4/4、ASan/UBSan 0（self 936,270 B）。日志：`tmp/routeb/b45a/logs/diffid_advance_789_to_434.log`、`base789_repro` 探针、`merged_diffid_base434.log`。
 - **三次前移（2026-12-13，`4347419` → `a96d2db`，DEF-COND-TYPE-01）**：条件表达式结果类型从恒 int 改为两臂整数提升后的常用算术转换，无符号三目不再被当 int。迁移对照（旧基线 `4347419` 为基线、`a96d2db` 为候选）：目标文件 45 相同 / 3 不同（`self`、`tests/corpus/trirv_arena_unit.c`、`tests/corpus/trirv_type_whitebox.c`），最终链接 1 相同 / 3 不同，ASan/UBSan 0。差异逐条归因：这三个输入里的 `size_t` 三目现在按无符号出码——`SLT`→`SLTU`、`DIV`→`DIVU`、`tri_ckd_norm_s`→`tri_ckd_norm_u`；归因副本 `tmp/routeb/condtype_diag/a_B.trvo` / `a_C.trvo`。运行语义交叉证据：Arena 三列 16/0（宿主 clang 输出与 trirv_cc→VM 一致）、Type 白盒 16/0、L3 stage1/stage2 电池 29/0 与固定点 PASS。不是「旧基线也全链相同」的假全绿；前移后覆盖面仍为对象层 48、链接层 4。
+- **四次前移（2026-12-13，`a96d2db` → `bc25c21`，DEF-FCMP-TYPE-01）**：比较/逻辑结果类型恒为 int。迁移对照（旧基线 `a96d2db`）：目标文件 47 相同 / 1 不同（`tests/corpus/guest_float_consts.c`），最终链接 3 相同 / 1 不同，ASan/UBSan 0。差异归因：`if (!(d > 0.0))` 的 `!` 操作数原被视图成 double，发 `SW/FLW/FCVT.F/FEQ` 真值序列；现在比较为 int，直接 `SLTIU`。运行值不变（该语料 main 返回 0）；归因副本 `tmp/routeb/condtype_diag/g_B.trvo` / `g_C.trvo`。新基线上 diffid 复跑为目标 48/48、链接 4/4、ASan/UBSan 0。
 - **验收记录（历史，2026-12-13，基线 `789253c`，候选 = B4.5-0′ 工作树）**：
 
   | 项 | 实测 |

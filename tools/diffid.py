@@ -22,6 +22,7 @@
             三份编译器产物 sha256 相同。前移后覆盖面：对象层 48、链接层 4（含 self）。
   4347419   2026-12-13 因 DEF-RELAX-01 / DEF-TRAMPO-LO-01 修复再前移。迁移对照：以 4347419 编译器为候选、旧基线 789253c（`--expect-link 0`），对象层 48/48 逐字节相同、ASan/UBSan 0；最终链接接受 4，3 相同、仅 self 不同。已重现旧 789253c 编译 B4.5-a 源码后，Stage1 镜像在 VM 启动即 exit=135；4347419 的 L3 stage1/stage2 固定点与 hermetic 均通过。B4.5-a 候选以 4347419 为基线复测，目标文件 48/48、最终链接 4/4 相同，ASan/UBSan 0。该 self 差异是旧基线已有汇编缺陷被源码触发，不把它记成旧基线与新基线全链 byte-identical。迁移后覆盖面仍为对象层 48、链接层 4。
   a96d2db   2026-12-13 因 DEF-COND-TYPE-01 修复前移。条件表达式结果类型从恒 int 改为两臂整数提升后的常用算术转换，无符号三目先前被当 int：self / trirv_arena_unit.c / trirv_type_whitebox.c 的目标层出现 SLT→SLTU、DIV→DIVU、tri_ckd_norm_s→tri_ckd_norm_u。迁移对照（旧基线 4347419 为基线、本笔为候选）：对象 45 相同 / 3 不同（即上述三输入）、最终链接 1 相同 / 3 不同、ASan/UBSan 0；差异逐条归因为正确的无符号语义。运行语义由 Arena 三列 16/0（宿主 clang 输出一致）、Type 白盒 16/0、L3 stage1/stage2 电池 29/0 与固定点交叉验证。不做成「旧基线也全链相同」的假全绿；覆盖面仍为对象层 48、链接层 4。
+  bc25c21   2026-12-13 因 DEF-FCMP-TYPE-01 修复前移。比较/逻辑运算结果类型恒为 int：tests/corpus/guest_float_consts.c 的 `if (!(d > 0.0))` 不再把整数比较结果当 double，目标层由 SW/FLW/FCVT.F/FEQ 真值序列改为 SLTIU。迁移对照（旧基线 a96d2db 为基线、本笔为候选）：对象 47 相同 / 1 不同（guest_float_consts.c）、最终链接 3 相同 / 1 不同、ASan/UBSan 0；该语料运行值不变（main 返回 0），差异属正确的整型真值化。覆盖面仍为对象层 48、链接层 4。
 再前移的步骤：① 用旧基线跑一遍，候选 = 新基线提交的编译器，登记接受数下限（旧基线可链接但语义错也可前移）；
 ② 目标文件层「成立」才改 BASE_COMMIT，并把旧版已知链接差异及数字记进 docs/hard-gates.md G-DIFFID。
 
@@ -47,7 +48,7 @@ from _build_cache import HOSTCC  # noqa: E402
 OUT = _bootstrap.scratch("diffid")               # 进程专属目录：并发的两次 diffid 不互覆 b/n/a.trvo
 os.makedirs(OUT, exist_ok=True)                  # scratch() 只建父目录；产物写不出 = 基线「全拒」的假红（2026-12-13 实测）
 CACHE = os.path.join(ROOT, "tmp", "build_cache")
-BASE_COMMIT = "a96d2db"                 # 现行基线（基线史见模块说明）；2026-12-13 因条件表达式结果类型修正再前移
+BASE_COMMIT = "bc25c21"                 # 现行基线（基线史见模块说明）；2026-12-13 因比较/逻辑结果类型修正再前移
 BASE_FILES = ("cc/trirv_cc.c", "cc/trirv_arena.c", "cc/trirv_arena.h", "cc/trirv_type.c", "cc/trirv_type.h",
               "cpp/c/port_host/stdckdint.h", "cpp/c/port/stdckdint.h")
 BASE_OPTIONAL_FILES = ("cc/trirv_declit.c",)  # 4347419 起 cc/trirv_cc.c 把精确字面量内核作为同一翻译单元包含
