@@ -32,6 +32,7 @@
 | G-PARSE-2 | 文件作用域复合字面量真落地（DEF-GLOB-CL-01） | 批 4（2026-12-11） | **已落地**（`tests/trirv_cc_gcl.py`：七个形态 + c-testsuite 00149/00150 VM 实跑 + 反面形态 + 跨单元 + 变异红自证） | 架构页 `arch/m3-pipeline.md`「文件作用域复合字面量下降路径」；不变量 I-15 |
 | G-FLOAT-PARSE | 浮点字面量：host/guest 同一份精确换算内核（DEF-FPARSE-01） | B4.5-0′（2026-12-13） | **已落地**（`tests/trirv_cc_fparse_edge.py` 69/0 + `trirv_declit_unit.py` 12/0 + `trirv_cc_include_dotdot.py` 13/0；`--red` 19 个变异全命中；基线真红） | 本页「持续：浮点字面量同构锁」；不变量 I-18 |
 | G-ASM-FIXPOINT | 汇编布局定点与同坐标判距 | M3.5 | 已落地（DEF-RELAX-01） | [架构页](arch/asm-fixpoint.md)、I-29、账本 116 |
+| G-TRAMPO-LO | 压缩 TRV2 跳板低段可重写 | M3.5 | 已落地（DEF-TRAMPO-LO-01；T6–T8 + M3） | `trirv_cc_trampo.py`、I-30、`ARCH-TRAMPO-PREFLIGHT.md`、账本 117 |
 | G-DIFFID | 差分恒等（两层 + ASan/UBSan 列，接受数有下限） | M2-3b 起每批 | **已落地**（`tools/diffid.py`：rc 0/1/2；故障注入 9/9；基线 2026-12-13 由 `2e3241b` 前移到 `789253c`——旧基线自 `da24d54` 起编不了 self） | 本页「持续：差分恒等」 |
 
 ## M3
@@ -465,6 +466,13 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 - **触发**：改 `assemble_all`、`rlx_*`、标签与符号展开、判距、跳板或发射占槽。负责批次：M3.5 独立缺陷子批 DEF-RELAX-01。
 - **验收**：`tests/trirv_cc_relax_fixpoint.py` 80 项全绿，`--red` 原样重编与两项有效变异均通过；模块矩阵 `asm_layout.c` 7 形态与宿主一致，`trirv_cc_trampo.py` 近远调用通过；同源差分及 L3 按[宪章 §4.2](TRIRV-PLATFORM-AND-BOOTSTRAP.md)分别留证。
 - **反例与边界**：`4795732` 为 22 绿 / 58 红。M1 使长分支 E 组 6 项红，M3 使 G 组指定 4 项红；不判 JAL 的变异在所测样例产物相同，不能算命中。仅结构检查的路径及待补范围见[架构页](arch/asm-fixpoint.md)。
+
+## 持续：压缩 TRV2 跳板低段（G-TRAMPO-LO）
+
+- **触发**：改 TRV2 veneer 编码、SYMRAW 地址重写或压缩流指令宽度累计。
+- **不变量**：当 `TRV_COMPACT` 开启时，即使 slot*4 的编码低段为零，也必须给 `write_trv2` 保留低段指令槽；发射后按真实 `off[slot]` 更新 LUI/ADDI，不改变 5 槽窗口和 JALR 目标。
+- **验收**：`tests/trirv_cc_trampo.py` 15/0，T6 以 `TRV_MAP` 验证 slot=2187×N 且 packed 低段非零，T7 压缩结果与独立宿主 oracle 一致，T8 非压缩控制组一致；`--red` M3 变异要求变异编译器和 `.trv` 均不同、压缩行为红、非压缩控制绿。目标与 packed 地址见 I-30 和 `ARCH-TRAMPO-PREFLIGHT.md`。本笔公共回归：diffid 48/48 + 4/4、ASan/UBSan 0、L3/hermetic PASS、堆 42.3%、全量 fast 212/212 PASS（1022.6 秒）。
+- **不通过**：编译器/VM 错误退出之外，成功 halt 但 stdout 缺失或结果不一致也为红；不能只以成功编译验收。
 
 ## 持续：差分恒等（G-DIFFID）
 

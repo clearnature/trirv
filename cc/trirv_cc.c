@@ -15003,7 +15003,9 @@ static uint32_t* assemble_all(int*pn){
      * 再迭代（弛豫标记幂等，新增才算——实测 2 轮收敛）。 */
     uint32_t*prog=NULL;
     int progcap_have=0;   /* prog 现有容量（槽数）：外层再迭代时够用就复用，不重新分配 */
-    FILE *MAPF = getenv("TRV_MAP") ? fopen("/tmp/map.dump","w") : NULL;
+    /* TRV_MAP=1 keeps the legacy debug path; tests pass a per-run project-tmp filename. */
+    const char*map_path=getenv("TRV_MAP");
+    FILE *MAPF=map_path?fopen(!strcmp(map_path,"1")?"/tmp/map.dump":map_path,"w"):NULL;
     int encoded=0;                      /* DEF-RELAX-01：编码轮不再发现新标记才算编完 */
     for(int outer=0; outer<6; outer++){
     LINK.NSYMRAW=0;                  /* ARCH-TRAMPO：veneer 重写表每轮外层迭代重建（只有终轮 ASM_FINAL 登记） */
@@ -15103,7 +15105,10 @@ static uint32_t* assemble_all(int*pn){
                 long long h=taddr/2187, lo=taddr%2187; const long long HALF7=(2187-1)/2;
                 if(lo>HALF7){ lo-=2187; h++; }
                 prog[idx]=encU(O_LUI,(int)h,28); idx++;               /* LUI t3, hi */
-                if(lo){ prog[idx]=encI(O_OPIMM,(int)lo,28,0,28); idx++; }  /* ADDI t3,t3,lo */
+                /* 压缩 TRV2 的实际 tryte 偏移可能改变 lo；即使 slot*4 的 lo=0，也要预留可重写槽。 */
+                if(lo || (ASM.OUT_FMT_TRV2&&tc_compact())){
+                    prog[idx]=encI(O_OPIMM,(int)lo,28,0,28); idx++;  /* ADDI t3,t3,lo */
+                }
                 /* RAW_SYM 登记 hi 槽：write_trv2 既有循环按流偏移重编（v=off[] 新值） */
                 if(LINK.NSYMRAW>=LINK.CAPSYMRAW){
                     LINK.CAPSYMRAW=LINK.CAPSYMRAW?LINK.CAPSYMRAW*2:16;

@@ -2773,6 +2773,35 @@
    ],
    "evidence": "tmp/routeb/b45a/logs/relax_{a,b}_summary.txt、relax_a_*.log、relax_b_*.log、relax_lock_base.log；按源码指纹核对，原始 fast 失败不覆盖。 落账后定向复验见同目录 relax_close_*.log。",
    "next": "按 docs/M3.5-EXECUTION.md ②–⑨：DEF-TRAMPO-LO-01 → B4.5-a/b/c/d → B4-e 第一段边界 → 降级方言设计 → HIR L2 → U4-a′ 与终验 → M4。当前仅本地提交。"
+  },
+  {
+   "batch": "独立缺陷子批 DEF-TRAMPO-LO-01（2026-12-13）：压缩 TRV2 veneer 低段槽必须预留",
+   "commit": "本笔",
+   "src_sha256_16": "0266e845968dcec2",
+   "lines": 16079,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21267783,
+   "heap_note": "42.3%（worktree tests/trirv_selfhost_heap.py 实测 21267783 / 50266112 tryte）",
+   "decision": "复核 I-26 的 SYMRAW 写回：编码阶段以 slot*4 计算目标地址；压缩流的真实 tryte 偏移为 off[slot]，二者低段可以不同。slot=2187×N 时 slot*4 的低段为零，旧实现省略 ADDI；若 packed off[slot]%2187 非零，write_trv2 没有低段槽可更新，程序可能静默跳错。RED 样例：2187 个远调用目标，每个固定 5 槽、返回值互异；填充函数使目标越窗。TRV_MAP 对目标列表逐个核实步长 5 且唯一的 slot%2187==0 为 lo_t1548/225261；packed tryte 698857，余 1204。宿主 oracle=2751246；旧代码压缩镜像 VM exit=0 但 stdout 为空，非压缩控制输出正确。修复：TRV2 压缩模式即使编码期 lo==0 也发 ADDI 0，为发射期保留可写槽；非压缩模式原有 lo==0 省槽行为不变。TRV_MAP 支持显式输出路径供门禁写入项目 scratch，同时保留 TRV_MAP=1 旧调试路径。见 I-30、G-TRAMPO-LO、ARCH-TRAMPO-PREFLIGHT §2。",
+   "new_suite": "既有 tests/trirv_cc_trampo.py 扩为 15/0：V1–V7 结构 + T1–T8 端到端；--red 3/3。M3 四前置：锚唯一，变异编译成功，变异编译器及 packed .trv 与原样逐字节不同，指定行为红；还核实非压缩控制仍正确。T6 用 TRV_MAP 对齐标签，T7 压缩与宿主逐值对拍，T8 非压缩控制。未增加 runner 套数。",
+   "gate": "RESULT 15/0；RESULT PASS 3/3；差分恒等：成立。输入 49 例；基线接受 48（拒绝 1）；目标文件相同 48 / 不同 0；最终链接接受 4，相同 4 / 不同 0；ASan/UBSan 报错 0；L3 冒烟：stage1 自编译 + 样例逐字节恒等 + 运行 exit16 + 反例拒绝 PASS；L3 探针期望值 oracle：23 例与宿主 gcc 运行一致 PASS；L3 固定点：stage2 与 stage1 逐字节一致 + 样例/电池一致 PASS；L3 hermetic：运行库 stage0≡stage1≡stage2h；self2h≡self3h 逐字节一致（924009 B）+ 样例/拒绝 PASS；自举堆峰值测量：16 PASS / 0 FAIL（峰值 21267783 / 容量 50266112 tryte = 42.3%）。落账后标准锁 207/0；fast 全量 212 套，1022.6 秒，PASS 212 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0。",
+   "asan_audit": "实跑：tools/diffid.py 候选 ASan/UBSan 列；差分恒等：成立。输入 49 例；基线接受 48（拒绝 1）；目标文件相同 48 / 不同 0；最终链接接受 4，相同 4 / 不同 0；ASan/UBSan 报错 0",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "observed_not_fixed": [
+    "DEF-RELAX-01 已销项（账本116）。OBS-RELAX-TEXT-01（RAW 文本长分支）仍无复现，只记录。DEF-COND-TYPE-01 与 DEF-INT-LIT-01 仍按独立缺陷批处理。"
+   ],
+   "evidence": "tmp/routeb/b45a/logs/trampo_lo_lock_before.log（旧版 T7 错）、trampo_lo_lock_after.log、trampo_lo_lock_red_after.log、trampo_lo_diffid.log、trampo_lo_l3.log、trampo_lo_l3_hermetic.log、trampo_lo_heap.log；完整样例与目标标签图写入 _bootstrap.project_tmp / scratch。",
+   "next": "DEF-TRAMPO-LO-01 的 15/0 与 M3 3/3、diffid 48/48 + 4/4、ASan/UBSan 0、L3/hermetic、堆 42.3%、标准锁 207/0 及 fast 全量 212/212 均完成；独立本地提交，不推送。之后按 docs/M3.5-EXECUTION.md ③：主树保留并合入 B4.5-a（I-29 顺延为 I-31），重跑其门禁链。"
   }
  ]
 }

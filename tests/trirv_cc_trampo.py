@@ -7,8 +7,8 @@
 
   做：JAL 目标越出 imm13（±797161 tryte）时，汇编阶段检测并原位展开跳板；
       不改 eval/emit_* 任何调用面；无越界零额外代码。
-  不做：BEQ/BNE 的 imm12 越界（已有 ADR-16 反条件弛豫，不动）；分支优化；
-      压缩/重排。
+  不做：BEQ/BNE 的 imm12 越界（已有 ADR-16 反条件弛豫，不动）；重写 TC 压缩算法。
+      本锁覆盖既有 TRV_COMPACT=1 与 veneer 的交互，但不把 slot/tryte 编址混成同一语义。
 
 开工验真四项（docs/ARCH-TRAMPO-PREFLIGHT.md 落档）：
   1. JALR 存在：op=6 I 型，VM exec `pc = align(rs1+imm)`，packed 流制严格
@@ -24,11 +24,11 @@
      NOP 填充）已是现成的「地址随流重写」机制，跳板前两词直接复用，
      write_trv2 零改动。
 
-跳板形态（veneer-in-place，3 槽固定）：
-    LUI  t3, hi          # sym_emit_seg 首段，SYM 段登记随流重写
-    ADDI t3, t3, lo      # sym_emit_seg 第二段（lo==0 时省略→仍 LUI/JALR 两槽，
-                         #   但本实现固定走 sym_emit 全展开，槽位确定）
-    JALR rd, 0(t3)       # rd 沿用原 JAL rd（RA 返回地址 / ZERO 纯跳）
+跳板占位（5 个发射槽）：LUI t3,hi / 可重写的地址低段 / JALR rd,0(t3) / 剩余 NOP。
+在非压缩 TRV2 下，初始低段为零时可省写 ADDI（实际流地址也按 slot×4）；
+压缩 TRV2 下低段槽必须预留，即使编码阶段算出零，write_trv2 仍会按真实 tryte 偏移重写。
+若省掉该槽，目标 slot 恰为 2187 的倍数时，slot×4 的低段为零但压缩后 off[slot]%2187 可非零，
+跳板无法补回地址低段（DEF-TRAMPO-LO-01）。
 安全性（验真实证）：
   - 调用点活跃临时在 JAL 前已压 CSAVE 栈槽（cc/trirv_cc.c eval N_CALL：
     「2) 保存活跃临时」先于「emit_jal」），t3=28 是 caller-clobbered 临时，
@@ -43,10 +43,13 @@
 imm13 恰是槽距，判据 |slotdelta| > 797161 同理保守。
 TC 近调用（C-J/C-JAL ±2460 槽）先行判定不受影响：远距必不满足 TC 窗。
 
---red 变异：删除跳板生成判据 → far 强制越界测试红（编译报 TRV2: JAL 超
-imm13 / 无产物），近距语义对拍与 206 套回归不受影响。
+--red 变异：M1/M2 摘除跳板判据 → far 强制越界红、near 保持可编；M3 恢复 lo==0 省槽
+→ packed 对齐探针错值、非压缩控制仍正确。M3 四前置：锚唯一、编译成功、变异编译器及 `.trv` 不同、指定语义断言红。
 """
+import hashlib
 import os
+import shutil
+import struct
 import subprocess
 import sys
 
@@ -54,7 +57,10 @@ import _bootstrap  # noqa: F401
 
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
-from _build_cache import build_host_cc, ensure_trvo  # noqa: E402
+sys.path.insert(0, os.path.join(R, "isa"))
+from _build_cache import (HOSTCC, HOST_STDCKDINT_INC, build_host_cc, ensure_trvo,
+                          unity_deps)  # noqa: E402
+import trirv_isa as isa  # noqa: E402
 
 CCSRC = os.path.join(R, "cc/trirv_cc.c")
 VM = os.path.join(R, "vm/bin/trirv_vm")
@@ -108,9 +114,88 @@ def gen_case(path, n):
         fp.write("\n".join(lines) + "\n")
 
 
-def compile_src(cc, src, out):
+def gen_low_segment_case(path, nfunc=2187, fill=200000):
+    """2187 个远调用目标。返回值各不相同，每个目标固定 5 槽：步长与 2187 互质。
+    编译时用 TRV_MAP 断言确有目标槽号是 2187 的倍数，再用 tryte 流确认实际低段非零。"""
+    lines = ['int printf(const char *fmt, ...);']
+    lines += ["int lo_t%d(int x);" % j for j in range(nfunc)]
+    lines += ["int lo_sum(int x){", "    int s=0;"]
+    lines += ["    s=s+lo_t%d(x);" % j for j in range(nfunc)]
+    lines += ["    return s;", "}", "int lo_fill(int x){"]
+    lines += ["    x=x+1;"] * fill
+    lines += ["    return x;", "}"]
+    for j in range(nfunc):
+        rem = 164 + j               # 每个目标有唯一返回偏移；四个 ADDI 均在压缩窗外
+        imm = []
+        for k in range(4):
+            rest_min = 41 * (3 - k)
+            v = min(1093, rem - rest_min)
+            if v < 41:
+                raise AssertionError((j, rem, imm, v))
+            imm.append(v)
+            rem -= v
+        if rem:
+            raise AssertionError((j, imm, rem))
+        lines.append("int lo_t%d(int x){ x=x+%d; x=x+%d; x=x+%d; x=x+%d; return x; }"
+                     % ((j,) + tuple(imm)))
+    lines.append('int main(void){ printf("%d\\n",lo_sum(1)); return 0; }')
+    with open(path, "w", encoding="utf-8") as fp:
+        fp.write("\n".join(lines) + "\n")
+
+
+def compile_src(cc, src, out, extra_env=None):
+    env = dict(os.environ)
+    if extra_env:
+        for key, value in extra_env.items():
+            if value is None:
+                env.pop(key, None)
+            else:
+                env[key] = value
     return subprocess.run([cc, src, out, "-I", "cpp/c/port"] + runtime_libs(),
-                          cwd=R, capture_output=True, text=True, timeout=300)
+                          cwd=R, capture_output=True, text=True, timeout=900, env=env)
+
+
+def compile_with_map(cc, src, out, map_out, extra_env=None):
+    """把 TRV_MAP 直接写入本次运行专属的项目 tmp 文件。"""
+    env = dict(extra_env or {})
+    env["TRV_MAP"] = map_out
+    os.makedirs(os.path.dirname(map_out), exist_ok=True)
+    if os.path.exists(map_out):
+        os.remove(map_out)
+    return compile_src(cc, src, out, env)
+
+
+def audit_low_segment_map(map_path, trv_path, nfunc=2187):
+    """目标步长固定 5 槽；证明命中槽 0 mod 2187，实际 packed 地址低段非零。"""
+    slots = {}
+    with open(map_path, encoding="utf-8") as fp:
+        for line in fp:
+            p = line.split()
+            if len(p) == 2 and p[0].startswith("lo_t"):
+                slots[p[0]] = int(p[1])
+    missing = ["lo_t%d" % j for j in range(nfunc) if "lo_t%d" % j not in slots]
+    if missing:
+        return False, "TRV_MAP 缺目标标签 %s" % missing[:3]
+    seq = [slots["lo_t%d" % j] for j in range(nfunc)]
+    steps = sorted({b - a for a, b in zip(seq, seq[1:])})
+    if steps != [5]:
+        return False, "目标槽步长 %s（预期固定 5）" % steps
+    aligned = [(j, seq[j]) for j in range(nfunc) if seq[j] % 2187 == 0]
+    if len(aligned) != 1:
+        return False, "目标 slot%%2187==0 数量 %d（预期 1）" % len(aligned)
+    j, slot = aligned[0]
+    raw = open(trv_path, "rb").read()
+    if raw[:4] != b"TRV2":
+        return False, "目标镜像不是 TRV2"
+    ntryte = struct.unpack_from("<I", raw, 8)[0]
+    stream = list(raw[16:16 + ntryte])
+    offsets = isa.stream_offsets(stream)
+    if slot < 0 or slot >= len(offsets):
+        return False, "目标槽 %d 超过 packed 流长度 %d" % (slot, len(offsets))
+    actual = offsets[slot]
+    if (slot * 4) % 2187 != 0 or actual % 2187 == 0:
+        return False, "目标 t%d：slot=%d 实际 tryte=%d（需 slot 低段为零、packed 低段非零）" % (j, slot, actual)
+    return True, "t%d slot=%d（slot*4%%2187=0），packed tryte=%d（低段 %d）" % (j, slot, actual, actual % 2187)
 
 
 def run_vm(out):
@@ -151,6 +236,14 @@ def audit_structure(text):
     emit("V5 write_trv2 只做 SYMRAW 重写（无 veneer 生成/JALR 编码）",
          "SYMRAW" in w2 and "encI(O_JALR" not in w2 and "rlx_mark" not in w2,
          "发射层零决策：重写随流，生成单点在汇编层")
+    # V6: packed TRV2 下，slot*4 的低段为零时仍预留 ADDI 槽，供真实 off[] 重写。
+    emit("V6 压缩 veneer lo==0 仍预留可重写 ADDI 槽",
+         "if(lo || (ASM.OUT_FMT_TRV2&&tc_compact())){" in text,
+         "缺少压缩 TRV2 的低段占位")
+    # V7: 发射器只刷新预留词，不用改变槽数来修复低段。
+    emit("V7 SYMRAW 重写更新 veneer 低段词",
+         "prog[e0+1]=encI(O_OPIMM,(int)lo,28,0,28);" in w2,
+         "write_trv2 低段重写锚")
 
 
 def host_oracle(path):
@@ -194,6 +287,39 @@ def audit_e2e(cc, d):
         want2 = host_oracle(near_c)   # 期望值宿主现跑
         emit("T5 near VM 结果 = 宿主（未触 veneer 路径语义不变）",
              rc2 == 0 and lines2 and lines2[-1] == want2, (rc2, want2, lines2[-3:]))
+
+    # DEF-TRAMPO-LO-01：压缩流里 target slot 是 2187 的倍数时，编码阶段 slot*4 的 lo=0，
+    # 但 packed tryte 偏移可有非零低段。所有目标各返回不同值，保证错跳不会偶然得到相同结果。
+    lo_c = os.path.join(d, "low_segment.c")
+    gen_low_segment_case(lo_c)
+    lo_want = host_oracle(lo_c)
+    lo_trv = os.path.join(d, "low_segment_compact.trv")
+    lo_map = _bootstrap.scratch("trampo_map", "low_segment_compact.map")
+    if os.path.exists(lo_trv):
+        os.remove(lo_trv)
+    if os.path.exists(lo_map):
+        os.remove(lo_map)
+    rc = compile_with_map(cc, lo_c, lo_trv, lo_map, {"TRV_COMPACT": "1"})
+    aligned, detail = (False, "未编译")
+    if rc.returncode == 0 and os.path.exists(lo_trv) and os.path.exists(lo_map):
+        aligned, detail = audit_low_segment_map(lo_map, lo_trv)
+    emit("T6 packed 目标槽命中低段边界（slot%2187=0，off%2187!=0）",
+         rc.returncode == 0 and aligned, detail or (rc.stderr or "")[-180:])
+    if rc.returncode == 0 and os.path.exists(lo_trv):
+        rc3, lines3 = run_vm(lo_trv)
+        emit("T7 TRV_COMPACT=1 2187 个远调用目标与宿主一致",
+             rc3 == 0 and lines3 == [lo_want], (rc3, lo_want, lines3[-3:]))
+
+    plain_trv = os.path.join(d, "low_segment_plain.trv")
+    if os.path.exists(plain_trv):
+        os.remove(plain_trv)
+    rp = compile_src(cc, lo_c, plain_trv, {"TRV_COMPACT": None, "TRV_MAP": None})
+    if rp.returncode == 0 and os.path.exists(plain_trv):
+        rc4, lines4 = run_vm(plain_trv)
+        emit("T8 非压缩 veneer 控制组与宿主一致",
+             rc4 == 0 and lines4 == [lo_want], (rc4, lo_want, lines4[-3:]))
+    else:
+        emit("T8 非压缩 veneer 控制组编译成功", False, (rp.stderr or "")[-180:])
 
 
 def mutations(cc, d):
@@ -241,6 +367,74 @@ def mutations(cc, d):
         near_ok = rn.returncode == 0
         results.append((tag, red and near_ok,
                         "far_red=%s near_ok=%s %s" % (red, near_ok, (rm.stderr or "")[-90:])))
+    # M3：低段槽不得按编码阶段的 lo==0 省略。严格四前置：锚唯一、变异编译成功、变异编译器不同，
+    # 同一锁样例的 packed 产物不同且目标地址前置成立，最后断言 VM 结果变异前正确、变异后错误。
+    old = "if(lo || (ASM.OUT_FMT_TRV2&&tc_compact())){"
+    tag = "M3 压缩 veneer 低段槽恒占（目标 lo 编码为零但 packed lo 非零）"
+    if text.count(old) != 1:
+        results.append((tag, False, "锚出现 %d 次（应为 1）" % text.count(old)))
+        return results
+    from _build_cache import HOSTCC, HOST_STDCKDINT_INC, unity_deps
+    rel = os.path.relpath(CCSRC, R)
+    md = os.path.join(d, "mut_low_slot")
+    if rel.startswith(".."):
+        results.append((tag, False, "源码不在仓库内，无法建独立变异闭包"))
+        return results
+    for dep in unity_deps(CCSRC):
+        dep_rel = os.path.relpath(dep, R)
+        dst = os.path.join(md, dep_rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(dep, dst)
+    mut_src = os.path.join(md, rel)
+    mt = open(mut_src, encoding="utf-8").read()
+    mt = mt.replace(old, "if(lo){", 1)
+    with open(mut_src, "w", encoding="utf-8") as fp:
+        fp.write(mt)
+    mut_cc = os.path.join(md, "cc_mut")
+    rb = subprocess.run([HOSTCC, "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC
+                        + ["-I", "cc", "-o", mut_cc, mut_src],
+                        cwd=R, capture_output=True, text=True, timeout=600)
+    if rb.returncode or not os.path.exists(mut_cc):
+        results.append((tag, False, "变异体编译失败（不算红）: " + (rb.stderr or "")[-180:]))
+        return results
+    def sha(path):
+        h = hashlib.sha256()
+        with open(path, "rb") as fp:
+            for block in iter(lambda: fp.read(65536), b""):
+                h.update(block)
+        return h.hexdigest()
+    if sha(mut_cc) == sha(cc):
+        results.append((tag, False, "变异编译器与原样逐字节相同（变异未生效）"))
+        return results
+
+    low_src = os.path.join(d, "low_segment.c")
+    gen_low_segment_case(low_src)
+    want = host_oracle(low_src)
+    ref_trv = os.path.join(d, "low_mut_ref.trv")
+    mut_trv = os.path.join(d, "low_mut_variant.trv")
+    ref_map = _bootstrap.scratch("trampo_map", "low_mut_ref.map")
+    mut_map = _bootstrap.scratch("trampo_map", "low_mut_variant.map")
+    cr = compile_with_map(cc, low_src, ref_trv, ref_map, {"TRV_COMPACT": "1"})
+    cm = compile_with_map(mut_cc, low_src, mut_trv, mut_map, {"TRV_COMPACT": "1"})
+    ar = audit_low_segment_map(ref_map, ref_trv) if cr.returncode == 0 and os.path.exists(ref_map) else (False, "原样 packed 目标布局编不出")
+    am = audit_low_segment_map(mut_map, mut_trv) if cm.returncode == 0 and os.path.exists(mut_map) else (False, "变异 packed 目标布局编不出")
+    if cr.returncode or cm.returncode or not ar[0] or not am[0]:
+        results.append((tag, False, "目标槽前置未成立：原样 %s；变异 %s" % (ar[1], am[1])))
+        return results
+    if sha(ref_trv) == sha(mut_trv):
+        results.append((tag, False, "变异与原样产物逐字节相同（变异未命中）"))
+        return results
+    rr, rout = run_vm(ref_trv)
+    mr, mout = run_vm(mut_trv)
+    # 控制组：关闭压缩后，实际低段应仍为 0，旧省槽逻辑不影响结果。
+    mut_plain = os.path.join(d, "low_mut_plain.trv")
+    rp = compile_src(mut_cc, low_src, mut_plain, {"TRV_COMPACT": None, "TRV_MAP": None})
+    prc, pout = run_vm(mut_plain) if rp.returncode == 0 and os.path.exists(mut_plain) else (rp.returncode, [])
+    hit = (rr == 0 and rout == [want] and mr == 0 and mout != [want]
+           and rp.returncode == 0 and prc == 0 and pout == [want])
+    results.append((tag, hit,
+                    "目标前置 %s；原样 %s；变异压缩 %s；变异非压缩 %s；目标 oracle=%s"
+                    % (am[1], rout[-1:] or rout, mout[-1:] or mout, pout[-1:] or pout, want)))
     return results
 
 

@@ -21,15 +21,16 @@
 | 3 | 汇编器单遍/多遍 | 多遍：多轮定点计数（while idx!=prev，2~3 轮收敛）+ ASM_FINAL 编码轮 + 外层 RELAX_HIT 弛豫迭代（≤6 轮）+ write_trv2 delta 重写。ADR-16 分支弛豫（rlx_mark→计数占 2 槽→编码展开→收敛）是成熟先例，veneer 挂同一框架 | cc/trirv_cc.c assemble_all；ADR-16 |
 | 4 | TRVO 跳板重定位 | **无需新机制**。TRVO 是文本汇编导出（LINE 记录）、导入端重汇编；TRV2 内部函数地址常量段（LINK.SYM_S/E/LBL + write_trv2 按 off[] 重编、NOP 填充）已是现成「地址随流重写」，veneer LUI 槽的 SYMRAW 表直接复用同一循环口径 | write_trv2 函数地址常量段重编循环 |
 
-## 2. 实现形态：veneer-in-place（3 槽原位展开）
+## 2. 实现形态：veneer-in-place（5 槽原位占位）
 
 越窗 `JAL rd, target` 在汇编层原位展开为：
 
 ```text
 LUI  t3, hi          # SYMRAW 登记槽号+标签槽，write_trv2 按 off[] 随流重编
-ADDI t3, t3, lo      # lo==0 时省略（此时 veneer 占 4 槽；编码/计数同口径）
+ADDI t3, t3, lo      # TRV_COMPACT=1 时总占此槽，即使编码阶段 lo==0
 JALR rd, 0(t3)       # rd 沿用原 JAL rd：RA=链接返回 / ZERO=纯跳
-NOP                  # 补齐 5 槽（TRV_TRAMPO_SLOTS），计数/编码槽位恒定
+0                    # 剩余固定槽（ADD zero,zero,zero）
+0                    # 共占 TRV_TRAMPO_SLOTS=5 槽
 ```
 
 - **判据**（`TRV_TRAMPO_SLOTWIN 199290`）：TRV2 imm13 窗 ±797161 tryte，
@@ -40,13 +41,14 @@ NOP                  # 补齐 5 槽（TRV_TRAMPO_SLOTS），计数/编码槽位�
   RLX 表 `RLX_TRAMPO[rlx]` 分派 `asm veneer 展开`；外层 RELAX_HIT 迭代收敛。
 - **write_trv2 零决策**：只新增 SYMRAW 重写循环（与既有 LINK.SYM 段重编同
   口径：`taddr = off[标签槽]`，off[] 已是 tryte 偏移**勿再 ×4**——踩过一
-  次实证）；LUI/ADDI 词刷新，JALR 词不动。
+  次实证）；LUI/ADDI 词刷新，JALR 词不动。压缩 TRV2 即使初算低段为零也预留 ADDI 槽，
+  否则实际 `off[slot] % 2187` 非零时没有槽可刷新（DEF-TRAMPO-LO-01）。
 - **安全性验真**：调用点活跃临时在 JAL 前已压 CSAVE（eval N_CALL「2) 保存
   活跃临时」先于 emit_jal）；t3=28 是 caller-clobbered；`JALR ra` 链接=
   JALR 下一条 = 原单槽 JAL ra 返回地址（Python VM 实验与本锁 T2 端到端实证）；
   `JALR zero, 0(t3)` 纯跳已在生产尾声使用。
 
-### 实现期挖出的三个坑（全部实证修复）
+### 实现期挖出的五个坑（全部实证修复）
 
 1. **编码轮前向引用**：rec_label_slot 只在 RELAX_MODE 下用 prev_label；编码轮
    对前向函数标签 lt=-1。veneer 判距需要上一轮布局 → rec_label_slot 增加
@@ -60,15 +62,19 @@ NOP                  # 补齐 5 槽（TRV_TRAMPO_SLOTS），计数/编码槽位�
 4. **计数轮前向引用**：veneer 判据首轮对前向标签 lt=-1 永不触发（_start 的
    JAL main 漏标记 → main 头部被执行期踩烂）。JAL 块计数轮补 prev_label
    fallback 后 outer0 即标记。
+5. **压缩低段槽**（DEF-TRAMPO-LO-01）：若 slot*4 的 lo==0 就省 ADDI，压缩后
+   `off[slot]%2187` 可能非零，但固定的 SYMRAW 记录没有低段槽可写。`TRV_COMPACT=1`
+   时即使初始 lo 为零也发 ADDI 0；write_trv2 用实际 `off[]` 刷新该槽，槽数不变。
 
 ## 3. 验收实证
 
 | 项 | 结果 |
 |---|---|
 | 强制越界 | far（20 万语句，JAL≈800096 tryte > 797161）编译成功、VM 输出与宿主 gcc 一致（400002） |
-| 现有测试 | 206 套 fast 全绿（含本锁注册）；关键浮点/trv2_sym/std_lock 契约锁逐一回归通过 |
+| 低段边界 | T6 从实际标签槽表断言命中 slot 225261 = 2187×103，packed tryte 698857（余 1204）；T7 压缩 VM 与宿主均输出 2751246；T8 非压缩控制组同值；旧省槽变异输出为空（VM rc=0） |
 | 空间影响 | near（4 万语句，JAL≈16 万 tryte < 窗）指令数 44851 不变、零 veneer 膨胀 |
-| 独立锁 | tests/trirv_cc_trampo.py：10 结构/端到端判据全绿；--red 两变异（窗常量改大 / TRV2 条件摘除）far 真红（TRV2: JAL 超 imm13）且 near 仍编译 |
+| 独立锁 | `tests/trirv_cc_trampo.py` 15/0（V1–V7 + T1–T8）；`--red` 3/3（两项越窗变异 + M3 低段省槽变异，且非压缩控制仍绿） |
+| 公共回归 | diffid 48/48 + 4/4、ASan/UBSan 0；L3 与 hermetic 固定点 PASS；堆 42.3%；fast 212/212 PASS、0 FAIL/XFAIL/XPASS/TIMEOUT（1022.6 秒） |
 
 ## 4. 对后续批次的影响
 
