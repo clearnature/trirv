@@ -5138,6 +5138,8 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
 
 static Type *fn_ret_adt(const char *name);
 static Type *fn_param_adt_now(const char *name,int i);
+static Type *call_fn_type(Node *n);       /* B4-e：调用点签名（定义在语义类型助手区） */
+static Type *call_param_adt(Node *n,int i);   /* B4-e：第 i 个形参语义类型（含间接调用签名） */
 static const char *fn_ret_type_now(const char *name);
 static int fsem_via_fnptr(const char *name);
 static int type_is_complex_t(Type *t);
@@ -5279,21 +5281,39 @@ static void fsem_init(Node *init, Type *tadt, int line){
 static int fsem_call(Node *n, int line){
     int i;
     if(n->numw>0) line=(int)n->numw;
-    if(n->e||fsem_via_fnptr(n->s)){      /* 经函数指针：签名不在类型系统里 */
+    if(n->e||fsem_via_fnptr(n->s)){      /* 经函数指针：签名能从调用点类型取到就按直接调用的同一判据检查 */
+        Type *ft=call_fn_type(n);
         (void)fsem(n->e,line);
-        for(i=0;i<n->cx->nargs;i++)
-            if(fsem(n->cx->args[i],line)>0)
+        for(i=0;i<n->cx->nargs;i++){
+            Node *arg=n->cx->args[i];
+            int af=fsem(arg,line);
+            Type *pa=ft?call_param_adt(n,i):NULL;
+            if(ft&&pa){
+                /* B4-e：签名已知——标量整浮转换与直接调用同一条判据（代码生成
+                 * eval_call 慢路径按同一入口转换）。 */
+                if(af>=0&&af!=type_is_float_t(pa)
+                   && !(type_kind(pa)==TY_BOOL&&!expr_has_cx_part(arg))
+                   && !float_conv_ok(arg,NULL,NULL,pa))
+                    float_conv(line,arg,NULL,NULL,pa);
+            } else if(!ft&&af>0){
+                /* 签名缺失：保留 ABI 守卫（C 要求原型一致，无法判定形参载体）。 */
                 float_guard(line,"argument","indirect call",-1," (function-pointer signatures are not modelled)");   /* TRV-TEMP-FLOAT-GUARD */
-        return 0;
+            }
+            /* ft 已知但 pa=NULL：变参多出的实参，按 9-tryte 载体传递（与直接调用同口径） */
+        }
+        return ft?type_is_float_t(type_ret(ft)):0;
     }
     for(i=0;i<n->cx->nargs;i++){
-        int af=fsem(n->cx->args[i],line);
-        Type *pa=fn_param_adt_now(n->s,i);
+        Node *arg=n->cx->args[i];
+        int af=fsem(arg,line);
+        Type *pa=call_param_adt(n,i);
         /* DEF-F2BOOL-CAST-01：浮点实参 → _Bool 形参是可行真值转换（emit_ftruth），
-         * 不属被拦截的数值整浮转换；复数分量仍拒。 */
+         * 不属被拦截的数值整浮转换；复数分量仍拒。
+         * B4-e：标量整浮实参转换放行（eval_call 慢路径发射 FCVT）。 */
         if(pa&&af>=0&&af!=type_is_float_t(pa)
-           && !(type_kind(pa)==TY_BOOL&&!expr_has_cx_part(n->cx->args[i])))
-            float_conv(line, n->cx->args[i],NULL,NULL,pa);
+           && !(type_kind(pa)==TY_BOOL&&!expr_has_cx_part(arg))
+           && !float_conv_ok(arg,NULL,NULL,pa))
+            float_conv(line,arg,NULL,NULL,pa);
     }
     { Type *ra=fn_ret_adt(n->s); return ra?type_is_float_t(ra):0; }
 }
@@ -10358,6 +10378,10 @@ static Type *call_fn_type(Node *n){
         LocVar *v=findloc(n->s);
         if(v) t=v->adt;
         else { Global *g=global_find(n->s); if(g) t=g->adt; }
+        /* B4-e：解析期语义走查时 LOC 还没建（findloc 为空）——局部变量 / 形参的
+         * 函数指针签名在 ptype 可见性表里；不查这里，签名已知的间接调用在 fsem
+         * 阶段仍被当成「签名缺失」而拒绝。 */
+        if(!t) t=ptype_find_adt(n->s);
     }
     if(!t) return NULL;
     if(type_kind(t)==TY_PTR) t=type_base(t);
@@ -10368,6 +10392,14 @@ static Type *call_fn_type(Node *n){
 static Type *call_ret_adt(Node *n){
     Type *ft=call_fn_type(n);
     return ft?type_ret(ft):fn_ret_adt(n->s);
+}
+/* B4-e：调用点第 i 个形参的语义类型。签名已知（函数指针 / 原型 / 定义）优先取签名，
+ * 其次按名字查定义与原型；NULL = 个数未知或签名缺失（变参多出的实参、无原型调用）。
+ * 实参整浮转换的判据与代码生成共用这一个入口。 */
+static Type *call_param_adt(Node *n,int i){
+    Type *ft=call_fn_type(n);
+    if(ft){ int np=type_nparams(ft); if(np>=0&&i<np) return type_param(ft,i); }
+    return fn_param_adt_now(n->s,i);
 }
 /* DEF-COND-TYPE-01：条件表达式两臂的整数提升（C23 6.3.1.1）——bool/char 系/short/enum
  * 先提升为 int，再做常用算术转换；不提升时 type_usual_arith(char,char) 会退回 char，
@@ -10633,6 +10665,15 @@ static int farith_slot_walk(Node*n){
        && !expr_has_cx_part(n->expr)
        && type_is_float_t(expr_type_adt(n->expr))!=type_is_float_t(CG.FUNC_RET_ADT))
         float_conv_slot_seen=1;
+    /* B4-e：调用实参的整浮转换（eval_call 慢路径 emit_fcvt_raw）需 F 搬运槽。
+     * 判据与 fsem / eval_call 共用 float_conv_ok（含 _Bool 真值以外的标量转换）。 */
+    if(n->k==N_CALL && n->cx)
+        for(int i=0;i<n->cx->nargs;i++){
+            Node*arg=n->cx->args[i]; Type*pa=call_param_adt(n,i);
+            if(pa&&arg&&!expr_has_cx_part(arg)&&float_conv_ok(arg,NULL,NULL,pa)){
+                float_conv_slot_seen=1; break;
+            }
+        }
     /* U3：浮点字面量参与（如 int a=1.0 的声明初始化、a=1.0 赋值）——
      * 这些节点在代码生成期可能触发 FCVT；误判只多占帧，漏判会写出帧外。 */
     if(n->k==N_NUM && n->s && !strcmp(n->s,TRV_FLT_MARK)) float_conv_slot_seen=1;
@@ -11980,13 +12021,18 @@ static int eval_call(Node*n,int d0){
             if(arg->k==N_VAR){ LocVar*v=findloc(arg->s); if(v&&!(v->adt&&type_kind(v->adt)==TY_ARRAY)&&!struct_of(v->adt)) continue; }   /* C2-b */
             fast=0;
         }
-        /* DEF-F2BOOL-CAST-01：_Bool 形参的浮点实参需要真值转换，不走直接装载快路径 */
+        /* DEF-F2BOOL-CAST-01：_Bool 形参的浮点实参需要真值转换，不走直接装载快路径。
+         * B4-e：形参类型与实参浮点性不同（标量整浮转换）的实参也走慢路径——
+         * 快路径直接 ADDI/装载原始值，不会发射 FCVT。 */
         for(int i=0;i<nargs&&fast;i++){
-            Type*pa=fn_param_adt_now(n->s,i);
-            if(pa&&type_kind(pa)==TY_BOOL){
-                Type*at=expr_type_adt(n->cx->args[i]);
-                if(at&&type_is_float_t(at)&&!expr_has_cx_part(n->cx->args[i])) fast=0;
-            }
+            Type*pa=call_param_adt(n,i);
+            if(!pa) continue;
+            Node*arg=n->cx->args[i];
+            if(type_kind(pa)==TY_BOOL){
+                Type*at=expr_type_adt(arg);
+                if(at&&type_is_float_t(at)&&!expr_has_cx_part(arg)) fast=0;
+            } else if(float_conv_ok(arg,NULL,NULL,pa))
+                fast=0;
         }
         if(fast){
             for(int i=0;i<nargs;i++){
@@ -12049,14 +12095,21 @@ static int eval_call(Node*n,int d0){
             /* 2) 实参逐个求值后暂存（嵌套调用会破坏 a0-a7，故不能直接放进 a 寄存器）。
                 struct 实参求值结果就是首地址（C 的按值传参由被调方入口拷贝实现）。 */
             for(int i=0;i<nargs;i++){
-                int r=eval(n->cx->args[i]);
+                Node*arg=n->cx->args[i];
+                int r=eval(arg);
                 /* DEF-F2BOOL-CAST-01：_Bool 形参收浮点实参时按真值（FEQ），
-                 * 不把 raw 直接写进参数槽再靠 raw != 0 判真（-0.0 会错）。 */
-                { Type*pa=fn_param_adt_now(n->s,i);
-                  if(pa&&type_kind(pa)==TY_BOOL){
-                      Type*at=expr_type_adt(n->cx->args[i]);
-                      if(at&&type_is_float_t(at)&&!expr_has_cx_part(n->cx->args[i]))
-                          r=emit_ftruth(r,CG.TDN);
+                 * 不把 raw 直接写进参数槽再靠 raw != 0 判真（-0.0 会错）。
+                 * B4-e：其余标量整浮转换按形参类型发射 FCVT；判据与 fsem 共用
+                 * float_conv_ok（指针/复数/聚合体已被语义层拒，不会到这里）。
+                 * 形参类型经 call_param_adt 取——间接调用在签名已知时同样适用。 */
+                { Type*pa=call_param_adt(n,i);
+                  if(pa){
+                      Type*at=expr_type_adt(arg);
+                      if(type_kind(pa)==TY_BOOL){
+                          if(at&&type_is_float_t(at)&&!expr_has_cx_part(arg))
+                              r=emit_ftruth(r,CG.TDN);
+                      } else if(float_conv_ok(arg,NULL,NULL,pa))
+                          r=emit_fcvt_raw(r,type_is_float_t(pa),CG.TDN);
                   } }
                 store_off(r, 8, arg_stage+i*9, slot_int_t());
                 CG.TDN=d0+tkeep;
