@@ -31,6 +31,7 @@
 | G-PARSE-1 | 同一声明里混写对象/函数声明符按 PARTIAL 处理（DEF-DECL-MIX-01） | 批 3（2026-12-11） | **已落地**（`tests/trirv_cc_decl_mix.py`：矩阵 + VM 实跑 + 4 例变异红自证；合法 C 不再被明拒） | 架构页 `arch/m3-pipeline.md`「声明符解析路径」；不变量 I-14 |
 | G-PARSE-2 | 文件作用域复合字面量真落地（DEF-GLOB-CL-01） | 批 4（2026-12-11） | **已落地**（`tests/trirv_cc_gcl.py`：七个形态 + c-testsuite 00149/00150 VM 实跑 + 反面形态 + 跨单元 + 变异红自证） | 架构页 `arch/m3-pipeline.md`「文件作用域复合字面量下降路径」；不变量 I-15 |
 | G-FLOAT-PARSE | 浮点字面量：host/guest 同一份精确换算内核（DEF-FPARSE-01） | B4.5-0′（2026-12-13） | **已落地**（`tests/trirv_cc_fparse_edge.py` 69/0 + `trirv_declit_unit.py` 12/0 + `trirv_cc_include_dotdot.py` 13/0；`--red` 19 个变异全命中；基线真红） | 本页「持续：浮点字面量同构锁」；不变量 I-18 |
+| G-ASM-FIXPOINT | 汇编布局定点与同坐标判距 | M3.5 | 已落地（DEF-RELAX-01） | [架构页](arch/asm-fixpoint.md)、I-29、账本 116 |
 | G-DIFFID | 差分恒等（两层 + ASan/UBSan 列，接受数有下限） | M2-3b 起每批 | **已落地**（`tools/diffid.py`：rc 0/1/2；故障注入 9/9；基线 2026-12-13 由 `2e3241b` 前移到 `789253c`——旧基线自 `da24d54` 起编不了 self） | 本页「持续：差分恒等」 |
 
 ## M3
@@ -458,6 +459,12 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
   | 整体 | 工作树：同构锁 69/0、单元 12/0、include 锁 13/0；基线（`789253c`）同构锁 12 PASS / 45 FAIL（rc=1）、include 锁 4 PASS / 9 FAIL |
 
 - **双向链接**：不变量 [I-18](INVARIANTS.md)；设计 [`B3-4-D4-UNBLOCK-PLAN.md` §9](B3-4-D4-UNBLOCK-PLAN.md)。
+
+## 持续：汇编布局定点（G-ASM-FIXPOINT）
+
+- **触发**：改 `assemble_all`、`rlx_*`、标签与符号展开、判距、跳板或发射占槽。负责批次：M3.5 独立缺陷子批 DEF-RELAX-01。
+- **验收**：`tests/trirv_cc_relax_fixpoint.py` 80 项全绿，`--red` 原样重编与两项有效变异均通过；模块矩阵 `asm_layout.c` 7 形态与宿主一致，`trirv_cc_trampo.py` 近远调用通过；同源差分及 L3 按[宪章 §4.2](TRIRV-PLATFORM-AND-BOOTSTRAP.md)分别留证。
+- **反例与边界**：`4795732` 为 22 绿 / 58 红。M1 使长分支 E 组 6 项红，M3 使 G 组指定 4 项红；不判 JAL 的变异在所测样例产物相同，不能算命中。仅结构检查的路径及待补范围见[架构页](arch/asm-fixpoint.md)。
 
 ## 持续：差分恒等（G-DIFFID）
 

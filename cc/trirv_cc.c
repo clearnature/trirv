@@ -13169,6 +13169,14 @@ static void add_label(const char*n,int idx){
     lh_put(&LINK.LBL_H,LINK.LABS,LINK.NLAB);
     LINK.NLAB++;
 }
+/* DEF-RELAX-01：本轮标签位置与上一轮逐项相同——布局定点的判据。标签位置相同，下一轮的布局
+ * （由上一轮标签与弛豫标记决定）就与本轮相同。只比总槽数不够：总量相等的两套布局来回振荡时
+ * 总槽数不变，标签位置却每轮不同。 */
+static int labels_settled(void){
+    if(LINK.NLAB!=LINK.NPLAB) return 0;
+    for(int q=0;q<LINK.NLAB;q++) if(LINK.LABS[q].idx!=LINK.PLABS[q].idx) return 0;
+    return 1;
+}
 static void alias_add(const char*a,const char*b){
     GROW(LINK.ALIAS_NAMES,LINK.CAPALIAS_N,LINK.NALIAS,sizeof(char*));
     GROW(LINK.ALIAS_REAL,LINK.CAPALIAS_R,LINK.NALIAS,sizeof(char*));
@@ -14169,6 +14177,23 @@ static int sym_parse_lbl(const char*line,char*sym,int symcap,long long*val,int*r
     return *rd>=0?0:-1;
 }
 
+/* DEF-RELAX-01：文本行的槽位记法。计数轮与判定轮共用这一份（各写一遍，汇编文本上的 strchr 清点
+ * 就翻倍）。返回这一行占的槽数：
+ *   带标签的行  → 先记标签（add=1 时；判定轮的标签已由计数轮登记，不重复），冒号后的指令占 1 槽
+ *   &符号 行    → 解析得展开条数；未命中（首轮前向引用）按保守上界 7 槽
+ *   普通指令行  → -1，由调用方编码并按弛豫标记占槽 */
+static int asm_txt_count(const char*s,int idx,int add){
+    if(*s&&strchr(s,':')){ char*colon=strchr(s,':'); *colon=0; if(add) add_label(s,idx); *colon=':';
+        char*t=colon+1; while(*t==' ')t++; return *t?1:0; }
+    else if(*s&&strchr(s,'&')){
+        char sym[128]; long long v; int rd;
+        if(sym_parse(s,sym,sizeof(sym),&v,&rd))
+            return 7;                     /* 未命中（首轮前向引用）：保守上界 */
+        return sym_emit(NULL,idx,rd,v)-idx; /* 仅计数 */
+    }
+    return -1;
+}
+
 
 /* M3-02 B2a：记录级编码——汇编侧不再把指令行还原成文本再逐行解析。
  * RAW/RAW_SYM/SYM 行仍走文本路径（rec_text + asm_line/sym_parse_lbl）；
@@ -14220,9 +14245,19 @@ static uint32_t rec_encode(long long r,int idx){
         if(d->op==20){
             return encS(d->op,imm,b0,b1,d->fu);
         }
+        int rp=rlx_find(ASM.RELAX_CUR);
         int lt=rec_label_slot(a,1);
         int bimm=(lt>=0)?(lt-idx):0;
         int lim=br_window_slots();
+        /* DEF-RELAX-01：已标记的分支不再判距。形态固定为反条件短跳（imm=2）+ 编码轮的 JAL，
+         * 目标槽每次取当前标签表——窗内的已标记分支照样正确（与距离无关）。此前窗内的已标记
+         * 分支要么走 TC 压缩再跟一条陈旧目标的 JAL（短跳成立、不成立也跳），要么 JAL 指向
+         * 标记那一刻的旧位置。 */
+        if(rp>=0){
+            if(lt>=0) ASM.RLX_LV[rp]=lt;
+            int rev=(d->fu%2)?d->fu-1:d->fu+1;
+            return encS(d->op,2,b1,b0,rev);
+        }
         if(tc_compact()&&b1==0&&lt>=0&&tc_reg(b0)>=0&&bimm>=-lim&&bimm<=lim)
             return enc_tc(!strcmp(d->n,"BEQ")?3:4,tc_reg(b0),bimm);
         if(lt>=0&&(bimm>lim||bimm<-lim)){
@@ -14236,6 +14271,12 @@ static uint32_t rec_encode(long long r,int idx){
         int lt=rec_label_slot(a,0);
         if(lt<0&&ASM.RELAX_MODE) lt=prev_label(atom_name(a));   /* ARCH-TRAMPO：计数轮前向引用用上一轮布局（否则首轮永远看不到越窗） */
         int jimm=(lt>=0)?(lt-idx):0;
+        int rp=rlx_find(ASM.RELAX_CUR);
+        if(rp>=0){                                               /* DEF-RELAX-01：已标记的 veneer，目标槽同样每次刷新 */
+            if(lt>=0) ASM.RLX_LV[rp]=lt;
+            if(!ASM.RELAX_MODE) return encU(O_JAL,jimm,b0);
+            return encU(O_JAL,199290,b0);
+        }
         if(tc_compact()&&lt>=0&&(b0==ZERO||b0==RA)&&jimm>=-2460&&jimm<=2460)
             return enc_tc_jump(b0==RA?1:0,jimm);
         /* ARCH-TRAMPO：JAL 越窗 → veneer-in-place。判据用槽距保守窗
@@ -14260,6 +14301,51 @@ static uint32_t rec_encode(long long r,int idx){
  * t3(=28) 是 caller-clobbered 临时，调用点活跃临时在 JAL 前已压 CSAVE，
  * veneer 执行窗口内无人持有跨 JAL 存活的 t3 值。 */
 #define TRV_TRAMPO_SLOTS 5
+
+/* DEF-RELAX-01：判距对象 = 条件分支 + JAL（其余指令的编码与标签无关）。 */
+static int rec_is_jump(const InstDef*d){
+    return !strcmp(d->n,"JAL")||(d->fmt==2&&d->op!=20&&!rec_is_store(d->n));
+}
+/* DEF-RELAX-01：判定轮。汇编的定点分两层——计数轮只数布局（标签位置、&符号 展开、已标记行的
+ * 槽数），数到布局不再变（labels_settled）才走这一遍：只对跳转行判越窗、打标记，目标取本轮
+ * LABS、位置取本轮计数，同一份坐标。有新标记 → 布局要变 → 外层回计数轮重新定点。
+ *
+ * 此前的做法是计数轮里边数边判，拿「上一轮标签坐标 − 本轮指令坐标」判距：前向 &符号 首轮
+ * 按 7 槽预占、次轮展开回缩，跟在后面的前向分支被整批误标为越窗；而按当前标签表已解析的
+ * 向后分支又不标。已标记的行还只在再次越窗时刷新目标槽——窗内的永不刷新，最终编码出
+ * 「反条件短跳 + JAL 陈旧槽」：目标落在程序外是 TRV2: JAL 越界（错拒），落在程序内是
+ * 静默错跳。
+ * idx 的记法与计数轮逐行相同，坐标 = 进入本轮时定点的那份布局：本轮新打的标记不占槽（布局
+ * 还没按它重数）。若让新标记当场占槽，遍历到后半程序时 idx 已比标签表多出几百槽——向后分支
+ * 被判长、向前分支被判短（自编译实测：第 1 波 508 个标记里有 342 条向后分支属误标）。 */
+static void rlx_decide_pass(void){
+    int idx=0;
+    for(int i=0;i<CG.NREC;i++){
+        long long rec=rec_getv(i);
+        int kd=rec_kind(rec);
+        if(kd==REC_KIND_EMPTY) continue;
+        if(kd==REC_KIND_LABEL) continue;
+        if(kd>=REC_KIND_INS){
+            int was=rlx_find(i);               /* 进入本轮前就有的标记 */
+            if(rec_is_jump(&ITAB[kd-REC_KIND_INS])){
+                ASM.RELAX_CUR=i; ASM.RELAX_MODE=1;
+                rec_encode(rec,idx);
+                ASM.RELAX_MODE=0;
+            }
+            idx += (was>=0&&ASM.RLX_TRAMPO[was]) ? TRV_TRAMPO_SLOTS : 1 + (was>=0);
+            continue;
+        }
+        char line[512]; rec_text(rec,line,sizeof(line));
+        char*s=line; while(*s==' '||*s=='\t')s++;
+        int n=asm_txt_count(s,idx,0);
+        if(n>=0){ idx+=n; continue; }      /* 带标签 / &符号 行：记法同计数轮 */
+        int was=rlx_find(i);
+        ASM.RELAX_CUR=i; ASM.RELAX_MODE=1;
+        asm_line(s,idx);
+        ASM.RELAX_MODE=0;
+        idx += 1 + (was>=0);
+    }
+}
 /* ===================== B3-3a 浮点字面量 TF45 编码地基 =====================
  * binary64 位模式 → TF45 45-trit raw 的精确编码（round-to-nearest）。
  * 与 tinycc/tri-gen.c 的 tri_tf45_bin64_exact 同构、与 float/trirv_float.py 的
@@ -14909,17 +14995,25 @@ static uint32_t* assemble_all(int*pn){
     /* 三阶段（2026-11-22 §5.7）：
      * 0) 定点迭代：标签收集 + &符号行展开计数。&引用可前向（如主程序引用
      *    导入单元的函数标签），首轮未命中按保守上界 7 条预占；LABS 每轮
-     *    完整重建，前向引用次轮即可解析，迭代至 idx 稳定（实测 2~3 轮）。
+     *    完整重建，前向引用次轮即可解析，迭代至标签位置不再变（实测 2~3 轮）。
+     *    布局定点之后走判定轮给越窗的跳转打标记（DEF-RELAX-01，见 rlx_decide_pass），
+     *    有新标记就回来重新数。
      * 1) 编码：LABS 已完整，&行精确展开（条数=计数轮的最终值）。
-     * 外层（ADR-16，批次 3.4）：弛豫标记改变布局 → RELAX_HIT 驱动
+     * 外层（ADR-16，批次 3.4）：编码轮发现新的越窗 → RELAX_HIT 驱动
      * 再迭代（弛豫标记幂等，新增才算——实测 2 轮收敛）。 */
     uint32_t*prog=NULL;
     int progcap_have=0;   /* prog 现有容量（槽数）：外层再迭代时够用就复用，不重新分配 */
     FILE *MAPF = getenv("TRV_MAP") ? fopen("/tmp/map.dump","w") : NULL;
+    int encoded=0;                      /* DEF-RELAX-01：编码轮不再发现新标记才算编完 */
     for(int outer=0; outer<6; outer++){
     LINK.NSYMRAW=0;                  /* ARCH-TRAMPO：veneer 重写表每轮外层迭代重建（只有终轮 ASM_FINAL 登记） */
-    int idx=0, prev=-1, rounds=0;
-    while(idx!=prev && rounds<10){
+    int idx=0, rounds=0, settled=0;
+    /* DEF-RELAX-01：两层定点。内层 = 计数轮，数到布局不再变（标签位置逐项等于上一轮——只比
+     * 总槽数会漏掉总量相等的两套布局来回振荡，那种情况会拿着陈旧的标签表去编码）；布局定点
+     * 之后走一遍判定轮（rlx_decide_pass），有新标记就回去重新数。到上限还没定点是硬错误：
+     * 以前是带着没稳定的布局继续编码。 */
+    while(!settled&&rounds<24){
+        do{
         /* 上一轮开始前的那份快照已无人引用：LABS 马上重建，PL_H 只存下标且马上重建。
          * 不归还的话，每轮重新 strdup 的标签串全部留到进程结束（自编译 16,149 个
          * 标签 × 6 轮 = 96,894 个串，见 ADR-47 账单二） */
@@ -14931,42 +15025,35 @@ static uint32_t* assemble_all(int*pn){
             LINK.PLABS[LINK.NPLAB].name=LINK.LABS[q].name; LINK.PLABS[LINK.NPLAB].idx=LINK.LABS[q].idx; LINK.NPLAB++;
         }
         lh_build(&LINK.PL_H,LINK.PLABS,LINK.NPLAB);
-        prev=idx; idx=0; LINK.NLAB=0; rounds++;
-        lh_build(&LINK.LBL_H,LINK.LABS,0);
+        idx=0; LINK.NLAB=0; rounds++;
         lh_build(&LINK.LBL_H,LINK.LABS,0);
         for(int i=0;i<CG.NREC;i++){
             long long rec=rec_getv(i);
             int kd=rec_kind(rec);
             if(kd==REC_KIND_EMPTY) continue;
             if(kd==REC_KIND_LABEL){ add_label(atom_name(rec_a(rec)),idx); continue; }
-        if(kd>=REC_KIND_INS){
-            /* B2a：指令记录直接判距/计数（不再还原文本重解析） */
-            ASM.RELAX_CUR=i; ASM.RELAX_MODE=1;
-            rec_encode(rec,idx);
-            ASM.RELAX_MODE=0;
-            /* ARCH-TRAMPO：veneer 行占 TRV_TRAMPO_SLOTS 槽；分支弛豫行仍占 2 槽
-             * （ADR-16）。收敛由 RELAX_HIT 外层迭代驱动，与 ADR-16 同构。 */
-            int rp=rlx_find(i);
-            idx += (rp>=0&&ASM.RLX_TRAMPO[rp]) ? TRV_TRAMPO_SLOTS : 1 + (rp>=0);
-            continue;
-        }
+            if(kd>=REC_KIND_INS){
+                /* 计数轮只数槽数（DEF-RELAX-01：判越窗挪到布局定点之后的判定轮）：
+                 * veneer 行占 TRV_TRAMPO_SLOTS 槽；分支弛豫行占 2 槽（ADR-16）。 */
+                int rp=rlx_find(i);
+                idx += (rp>=0&&ASM.RLX_TRAMPO[rp]) ? TRV_TRAMPO_SLOTS : 1 + (rp>=0);
+                continue;
+            }
             char line[512]; rec_text(rec,line,sizeof(line));
             char*s=line; while(*s==' '||*s=='\t')s++;
-            if(*s&&strchr(s,':')){ char*colon=strchr(s,':'); *colon=0; add_label(s,idx); *colon=':';
-                char*t=colon+1; while(*t==' ')t++; if(*t) idx++;
-            } else if(*s&&strchr(s,'&')){
-                char sym[128]; long long v; int rd;
-                if(sym_parse(s,sym,sizeof(sym),&v,&rd))
-                    idx += 7;                     /* 未命中（首轮前向引用）：保守上界 */
-                else
-                    idx = sym_emit(NULL,idx,rd,v); /* 仅计数 */
-            } else if(*s){
-                ASM.RELAX_CUR=i; ASM.RELAX_MODE=1;
-                asm_line(s,idx);
-                ASM.RELAX_MODE=0;
-                idx += 1 + (rlx_find(i)>=0);
-            }
+            int n=asm_txt_count(s,idx,1);
+            if(n>=0) idx+=n;
+            else idx += 1 + (rlx_find(i)>=0);
         }
+        }while(!labels_settled()&&rounds<24);
+        if(!labels_settled()) break;
+        ASM.RELAX_HIT=0;
+        rlx_decide_pass();                     /* 布局定点后判越窗；有新标记 → 布局要变 → 回去重数 */
+        if(!ASM.RELAX_HIT) settled=1;
+    }
+    if(!settled){
+        fprintf(stderr,"[asm] internal: 汇编定点不收敛——%d 轮计数后布局仍在变化（标签 / &符号 展开 / 弛豫标记）\n",rounds);
+        exit(3);
     }
     *pn=idx;
     if(getenv("TRV_LABEL_DEBUG")){
@@ -14988,6 +15075,8 @@ static uint32_t* assemble_all(int*pn){
     idx=0;
     ASM.ASM_FINAL=1;                     /* 最终编码轮：未定义标签从这里起是硬错误 */
     ASM.NBADREG=0;                       /* 最终轮重算（弛豫可能重入多轮，防同一行记两次） */
+    ASM.RELAX_HIT=0;                     /* DEF-RELAX-01：外层是否再迭代只看编码轮有没有新增标记
+                                            （内层定点轮打过的标记已经算进这份布局，不必因此再编一遍） */
     for(int i=0;i<CG.NREC;i++){
         ASM.RELAX_CUR=i;
         long long rec=rec_getv(i);
@@ -15006,6 +15095,10 @@ static uint32_t* assemble_all(int*pn){
                  * rec_text(JAL 行) 会在诊断里出现一次，无碍。 */
                 if(idx+TRV_TRAMPO_SLOTS>progcap){ fprintf(stderr,"[asm] prog overflow veneer idx=%d cap=%d\n",idx,progcap); exit(3); }
                 int e0=idx;
+                {   /* DEF-RELAX-01：veneer 的目标槽与分支同样每次取当前标签表 */
+                    int lt=rec_label_slot(rec_a(rec),0);
+                    if(lt>=0) ASM.RLX_LV[rlx]=lt;
+                }
                 long long taddr=(long long)ASM.RLX_LV[rlx]*4;
                 long long h=taddr/2187, lo=taddr%2187; const long long HALF7=(2187-1)/2;
                 if(lo>HALF7){ lo-=2187; h++; }
@@ -15065,6 +15158,10 @@ static uint32_t* assemble_all(int*pn){
         }
     }
     ASM.ASM_FINAL=0;
+    if(idx!=*pn){                        /* DEF-RELAX-01：编码布局必须与计数布局逐槽一致，否则标签表全是陈旧坐标 */
+        fprintf(stderr,"[asm] internal: 编码布局与计数布局不一致（编码 %d 槽，计数 %d 槽）\n",idx,*pn);
+        exit(3);
+    }
     if(ASM.NBADOP){
         const char*ig=getenv("TRV_ASM_UNKNOWN");
         for(int k=0;k<ASM.NBADOP&&k<4;k++)
@@ -15098,9 +15195,13 @@ static uint32_t* assemble_all(int*pn){
         fprintf(stderr,"[asm] 警告：%d 个未定义引用按 TRV_UNRESOLVED=ignore-all 放行，"
                         "对应调用点被编成跳转到自身\n",ASM.NUNDEF_LBLS);
     }
-    if(!ASM.RELAX_HIT) break;
+    if(!ASM.RELAX_HIT){ encoded=1; break; }
     ASM.RELAX_HIT=0;                /* 外层重迭代：prog 缓冲留给下一轮按需复用，不再释放 */
     } /* outer：弛豫布局再迭代 */
+    if(!encoded){                   /* DEF-RELAX-01：编码轮到上限仍在发现越窗 = 定点没收敛，不得带着半成品返回 */
+        fprintf(stderr,"[asm] internal: 弛豫布局外层迭代到上限（6 轮）编码轮仍有新标记\n");
+        exit(3);
+    }
     if(MAPF) fclose(MAPF);
     return prog;
 }

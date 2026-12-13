@@ -98,6 +98,10 @@ C23 特性变多会带来新的语义陷阱，替代覆盖按这个顺序加，�
 | [ ] | DEF-COMPOUND-AGG-01：`struct S s; s *= 1;` 被接受且不改值（聚合体左值配整数右值，C 约束违规；浮点右值一半已在 B4-d 拒掉） | 同上 | 独立缺陷子批（低优先） |
 | [x] | B4.5-0′：浮点字面量内核的架构级重写（DEF-FPARSE-01）✅（账本 115 / `4a6a341a` / `trirv_cc_fparse_edge.py` 69/0 `--red` 12/12 + `trirv_declit_unit.py` 12/0 `--red` 6/6；一份源码 `cc/trirv_declit.c` 两处包含、精确有理数、半升、窗口快速路径只出不等于精确路径就落回；自举两环实测产物与宿主逐字节相同） | 已解决：此前编译器侧与 libc 侧是两份各自转写的实现、测试 oracle 又是它们的转写——三处同错而门禁全绿（恰 20 位有效数字小 10 倍、进位写反、大指数 VM 触顶） | B4.5-0′ 已销（2026-12-13）；设计见 `B3-4-D4-UNBLOCK-PLAN.md` §9，门禁 G-FLOAT-PARSE，不变量 I-18 |
 | [x] | DEF-INCDOT-01：带 `..` 的 include 在自举下解析不了 ✅（同批修：`trirv_cc_include_dotdot.py` 13/0 `--red` 命中；预处理器在原始路径打不开时按词法规范化重试，开头的 `..` 保留、访问面不变） | 已解决：libc 侧 `#include "../../cc/trirv_declit.c"` 靠 `..` 找文件，宿主由操作系统解析能成，VM 沙箱按设计拒绝——同一个编译器源码宿主能编、guest 不能编，自举编译器重建不了自己的 libc。B4.5-0′ 自己引入、同批的自举探针查出 | 已销（2026-12-13） |
+| [x] | DEF-RELAX-01：弛豫判距混用两轮坐标，短分支错拒或静默错跳 | 基线 `4795732` 专锁 22/58 → 80/0；I-29、G-ASM-FIXPOINT、账本 116 | 已按布局定点分离计数与判定；[架构页](arch/asm-fixpoint.md) |
+| [ ] | DEF-TRAMPO-LO-01：压缩模式下，目标槽为 2187 的倍数时可能省掉地址低段指令，真实流地址低段却非零 | 目标槽 2187 的探针得 6，应为 400002；未设置 `TRV_COMPACT` 时正确 | [原子任务表](M3.5-EXECUTION.md)②，单独修复 |
+| [ ] | OBS-RELAX-TEXT-01：RAW 文本长分支可能按两槽计数但仅发射一槽 | 读码观察，未构造复现，不与 C 路径混记 | 手写 TRVO / 文本路专项复核 |
+| [ ] | DEF-COND-TYPE-01：三目结果类型可能错误地退回 int，浮点声明初始化与比较受影响 | B4.5-a 探针：`_Generic(c ? x : y, double:1, int:2)` 的双浮点臂读到 2 | 独立缺陷子批；M4 前复核静默错编清零 |
 | [ ] | DEF-INT-LIT-01：超长整数字面量静默编过（39 个 9、10^39、41 个 9、≥128 位一切；22 位的 10^21 合法）——词法层的 128 位累加器溢出判定不可靠 | B4.5-0′ 自举探针期间量到，基线与工作树相同 | 独立缺陷子批：先红锁后修，不混进 B4.5-0′ |
 | [ ] | OBS-TCC-STRTOD-PROTO-01：tri-tcc 列里按 `cpp/c/port_tcc/stdlib.h` 的原型 `double strtod(...)` 调用，而定义是 `int strtod(...)`（TF45 raw 载体）——tri-tcc 做 int→double **数值转换**，26 例 × 10 格读数有 164 格与判据不同；调用方声明成 `int strtod(...)` 则与 trirv_cc 列全等。trirv_cc 是同宽载体透传，不受影响 | B4.5-0′ 探针实测（`tmp/routeb/b45/selfhost/tcc/matrix.py` 与 `matrix3.py`）；HEAD 的定义同为 `int strtod`，但旧 strtod 在 VM 上步数耗尽跑不完，未在 HEAD 上单独实测 | tri-tcc 是冻结列（ADR-17），只记不修；将来若给 tri-tcc 列加 strtod 端到端，调用方原型必须与定义一致 |
 

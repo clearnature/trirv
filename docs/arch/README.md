@@ -27,6 +27,7 @@
 | [`m3-pipeline.md`](m3-pipeline.md) | 流水线总图（Parse → Lower → HIR → Emit → Free） | M3 | 已建；HIR 校验关口标 **待建**（M3-3c）。图上注明 Free 是函数级的，不在 Emit 之后 |
 | [`m3-record-buffer.md`](m3-record-buffer.md) | 记录缓冲与 typed API 数据流（96.4% typed / 0.4% `emitf`，RAW 回退） | M3 | 已建；比例数字取自 M3.5 预检探针（`f4bcfe7` 源码） |
 | [`m3-fixed-table-lifecycle.md`](m3-fixed-table-lifecycle.md) | 定长表生命周期（形参三张表 / VOLP / ALND / `.trvo` 导入形参表） | M3 | 已建；`ALND[256]` 未修（DEF-ALND-01），`.trvo` 导入形参表不对称（DEF-TRVO-PARAM-01） |
+| [`asm-fixpoint.md`](asm-fixpoint.md) | 汇编标签定点、同坐标判距与最终编码 | M3.5 | DEF-RELAX-01，I-29，G-ASM-FIXPOINT |
 | [`m3-optimization-pass.md`](m3-optimization-pass.md) | 优化 Pass 插入点（拼平之后、汇编之前，前后各一道校验） | M3 | 位置已画定；插入点本身与两道校验**待建**，Pass 链现为空 |
 | [`aggregate-init-engine.md`](aggregate-init-engine.md) | 初始化落位引擎、匿名组叶子视图、位置决策、字符串初始化两条路径 | M3.5 六项缺陷批 1、2 | 已建；批 2（`6d34fee`）重过：位置决策合成一处 `init_slot_place`，行号按批 2 更新 |
 | [`memory-safety-model.md`](memory-safety-model.md) | 三层对象（编译器自身 / 产物 / guest 运行期）+ Rust 机制的 C 对应 + sanitizer 两条线 | 持续（M3 起；M5 前评估） | 已建；`OWNERSHIP.md` 两条锁（`O-1a`/`O-1b`）与层 3 报告器（`O-1c`，永不 REJECT）**已落地**；guest sanitizer 仍**待建** |

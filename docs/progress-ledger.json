@@ -2743,6 +2743,36 @@
    ],
    "evidence": "最终树整链 tmp/routeb/b45/final_chain.log 与 final/*.log（std_lock / unit / lock / incdot 及其 --red / gate_fast / l3 / l3_hermetic / selfhost_probe / musl_cc / musl_tcc / 补回 MAIN_SRC 后的 musl_tcc2 / 两遍冷缓存全量 full_cold.log 与 full_cold2.log）；同构锁 lock_final.log / lock_final_red.log；内核单元 unit_after2.log / unit_after2_red.log；include 锁 incdot_final.log、修复前 incdot_before.log（3 PASS / 9 FAIL）、基线 incdot_baseline.log（4 PASS / 9 FAIL）；自举探针 selfhost/probe.log；tri-tcc 列 tccbatch/new.log（59/67）与 old.log（HEAD 59/67）、selfhost/tcc/two.py 内核直调 8×23 两列全等；L3 l3_final.log / l3_hermetic_final.log，注入对照 l3_inj_new.log（现行 rc=1）与 l3_inj_old.log（HEAD 旧脚本 rc=0）；diffid 故障注入 diffid/inject_summary.txt（9/9）。",
    "next": "B4.5-0′ 完成。之后：DEF-INT-LIT-01 独立缺陷子批（可与 B4.5-a 并行评估，先红锁后修）→ B4.5-a（DEF-FLOAT-STATIC-INIT-01：double g=-3.0 这类最常见写法静默错编，最先修）→ B4.5-b/c/d（DEF-FCMP-TYPE-01、DEF-F2BOOL-CAST-01、DEF-COMPOUND-AGG-01 各独立 TDD + 独立提交）→ B4-e（fsem 逐形态放行含 DEF-FNEG-CONTEXT-01）→ 第一段推送 → U4-a′ 窄化 → 第二段推送 → 批次 4 M3.5 解封终验 → 第三段推送。每笔本地提交不推。差分恒等自本批起两层都有接受数下限（G-DIFFID），基线前移须先验恒等链不断。"
+  },
+  {
+   "batch": "独立缺陷子批 DEF-RELAX-01（2026-12-13）：布局定点后用同一份坐标判距，编码时刷新目标槽",
+   "commit": "本笔",
+   "src_sha256_16": "03e80f0f3fbd7022",
+   "lines": 16074,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21264930,
+   "heap_note": "自举堆峰值测量：16 PASS / 0 FAIL（峰值 21264930 / 容量 50266112 tryte = 42.3%）",
+   "decision": "基线 4795732 编 B4.5-a 源码后自举启动栈溢出。前向 &函数 预占回缩，旧计数轮混用上一轮目标和本轮位置，短分支误标且沿用陈旧目标，导致 JAL 越界或静默错跳。计数与判距分离；逐标签确认定点，判定轮只按已有标记占槽；已标记分支固定反条件短跳 + JAL。未收敛或编码与计数总槽数不符即拒绝。见 I-29、G-ASM-FIXPOINT 及平台宪章 §3.1、§4.2。",
+   "new_suite": "trirv_cc_relax_fixpoint.py，基线 RESULT PASS 22 / FAIL 58；--red 为原样重编 + M1、M3 两项有效变异，不计等价的 JAL 变异。asm_layout.c 增加 3 正例、4 边界。",
+   "gate": "RESULT PASS 80 / FAIL 0；RESULT PASS 3/3；trirv_cc 模块形态矩阵：96 PASS / 0 FAIL（96 项 = 形状 78：aggregate_init 31；string_init 9；declarator 15；type_qualifier 11；boundary 5；asm_layout 7；错误形态 5 与能力上限 4 各核「标签 + trirv_cc 拒绝」）；RESULT 10/0；Type ADT 单元（三列同源）：16 PASS / 0 FAIL（495 项检查）；trirv_type 覆盖率门禁：8 PASS / 0 FAIL；trirv_cc VMT 形参边界：36 PASS / 0 FAIL。差分恒等：成立。输入 49 例；基线接受 48（拒绝 1）；目标文件相同 48 / 不同 0；最终链接接受 4，相同 4 / 不同 0；ASan/UBSan 报错 0。L3 冒烟：stage1 自编译 + 样例逐字节恒等 + 运行 exit16 + 反例拒绝 PASS；L3 探针期望值 oracle：23 例与宿主 gcc 运行一致 PASS；L3 stage1 电池：25 PASS / 0 FAIL；L3 stage2 电池：25 PASS / 0 FAIL；L3 固定点：stage2 与 stage1 逐字节一致 + 样例/电池一致 PASS；L3 hermetic：运行库 stage0≡stage1≡stage2h；self2h≡self3h 逐字节一致（923714 B）+ 样例/拒绝 PASS。自举堆峰值测量：16 PASS / 0 FAIL（峰值 21264930 / 容量 50266112 tryte = 42.3%）。落账前 实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：206 PASS / 1 FAIL；fast 合计 212 套，用时 961.5s：PASS 211，FAIL 1，XFAIL 0，XPASS 0，TIMEOUT 0，MISS 0，唯一失败为标准锁（账本指纹），整轮结果保留。 落账后定向复验：实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：207 PASS / 0 FAIL；定点锁 RESULT PASS 80 / FAIL 0，--red RESULT PASS 3/3，未命中选择 --only=Z99 返回 2；模块矩阵 trirv_cc 模块形态矩阵：96 PASS / 0 FAIL；runner 单套 合计 1 套，用时 5.0s：PASS 1，FAIL 0，XFAIL 0，XPASS 0，TIMEOUT 0，MISS 0。未重跑整轮 fast。",
+   "asan_audit": "实跑：diffid 候选 ASan/UBSan 列；ASan/UBSan 报错 0",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "observed_not_fixed": [
+    "DEF-TRAMPO-LO-01：压缩发射时低段槽可能缺失，下一独立批。",
+    "OBS-RELAX-TEXT-01：RAW 文本长分支计数与发射不对称，未构造复现。"
+   ],
+   "evidence": "tmp/routeb/b45a/logs/relax_{a,b}_summary.txt、relax_a_*.log、relax_b_*.log、relax_lock_base.log；按源码指纹核对，原始 fast 失败不覆盖。 落账后定向复验见同目录 relax_close_*.log。",
+   "next": "按 docs/M3.5-EXECUTION.md ②–⑨：DEF-TRAMPO-LO-01 → B4.5-a/b/c/d → B4-e 第一段边界 → 降级方言设计 → HIR L2 → U4-a′ 与终验 → M4。当前仅本地提交。"
   }
  ]
 }

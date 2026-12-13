@@ -70,6 +70,7 @@
 | I-26 | TRV2 JAL 越窗必须有跳板（veneer-in-place）：槽距 >`TRV_TRAMPO_SLOTWIN 199290`（=imm13 797161÷4，密度保守）原位展开 `LUI t3,hi/ADDI t3,lo/JALR rd` 5 槽；LUI 槽 SYMRAW 随流重写；JALR rd 沿用原 rd（链接=下一条）；无越界零额外代码；write_trv2 零决策（只重写不生成）；TC ±2460 近调用先行不受影响 | `tests/trirv_cc_trampo.py` 10（`--red` 2）：V1–V5 结构判据 + T1–T5 端到端（far 800096 tryte 越窗 VM=宿主 oracle、near 44851 槽零膨胀 VM=宿主）；变异（窗常量改大/TRV2 条件摘除）far 真红 `TRV2: JAL 超 imm13` near 仍编译 | **已落地（ARCH-TRAMPO，2026-12-12）**：AUIPC exec=PC+immraw*3^7 无符号不可负向故弃用；实现坑四项实录见 ARCH-TRAMPO-PREFLIGHT §2；账本 112、堆 41.7% |
 | I-27 | 浮点一元负 `-a` 必须 emit_fneg_raw 翻转 TF45 符号 trit（raw±P_SIGN），禁整数 `-raw`/FSUB(0,a)；裸真值 emit_ftruth 必须 FEQ(a,+0.0)（-0.0 正确为假），搬运槽必须预留；N_UN 一元负的表达式类型必须传播操作数类型（恒 int 曾令 (int)(-a) raw 未 f2i）；fsem_init 类型判据用 expr_type_adt 非 fsem 协议值 | `tests/trirv_cc_fneg.py` 24（`--red` 3）：P1/P2 前置对拍 + S1–S6 结构 + E00–E15 端到端 16 例（-0.0 真值/比较/短路全覆盖）；变异取负恒等/fsem 摘负/真值退 SLTU 全红 | **已落地（B4-c，2026-12-12）**：imm13 由 ARCH-TRAMPO 兜底后恢复完整 FEQ；实现坑四项（双临时槽/N_UN 类型传播/fsem_init 类型判据/复数排除）账本 113 |
 | I-28 | 浮点复合赋值与 `++/--`：`+= -= *= /=` 展开成 `a = a op b` 后必须走 `eval_bin` 的 F 算术与赋值通用路径；放行要求两操作数都是算术标量（C 6.5.16.2）——指针 / 数组 / 聚合体 / 函数指针作某一侧配浮点必须拒绝；`eval_store` 变量快路径的三条整数捷径在左值或右操作数是浮点标量时必须让路；浮点 `++/--` 的步长是 TF45 raw(1.0)，必须走 FADD/FSUB（禁 ADDI 1），后缀返回旧值、前缀返回新值，经地址访问的左值地址只求一次；`++/--` 的表达式类型仍是浮点；搬运槽判据必须带浮点类型条件（整数 `+=` 不得占 F 槽——会改帧布局、破坏差分恒等）；赋值通用路径整浮转换的目标是 `_Bool` 时必须取真值（禁向零截断）；`%`、`%=`、`~` 对浮点永久拒绝 | `tests/trirv_cc_fcompound.py` 116/0（`--red` 9/9）：11 结构判据 + 91 端到端 printf 对拍（四则 / 展开一致 / 非平凡左值 / 副作用只一次 / 前后置 / `-0.0` 符号 / 整型左值 × 浮点右值 / 浮点 → `_Bool`）+ 永久拒绝 14；旧编译器基线 21 绿 / 95 红 | **已落地（B4-d，2026-12-13）**：XPASS——只按运算符放行时 10 个指针 / 聚合体形态静默算错，收紧判据后入永久拒绝；不可达的字面量快路径 `_Bool` 分支删除；实现坑六项与变异自证两次订正见账本 114、堆 42.1% |
+| I-29 | 先固定标签布局，再按同一坐标判距；新标记次轮占槽，编码刷新目标 | `trirv_cc_relax_fixpoint.py`、`tests/matrix/asm_layout.c`、G-ASM-FIXPOINT | DEF-RELAX-01，账本 116 |
 | H-1 | typed 记录字段自洽 | —— | **已落地（A12 层 1）**：`TRV_HIR_SELFTEST=1` 9 项样本 + 实编译零误报 |
 | H-2 | 定长表引用 ≤ 容量 | 同 G-1 | 部分 |
 | H-3 | 标签：定义在引用前，或前向引用有显式占位 | `trirv_cc_trvo_link.py` I 组（间接） | **已落地（A13 层 2）**：标签定义唯一 + 本地 `_L` 标签引用必须已定义（外部符号跳过） |
@@ -389,6 +390,12 @@ float_guard 9 条隐式赋值负例据实证转出（91/91），端到端对拍�
 
 **机检**：`tests/trirv_cc_fneg.py` 24/0（`--red` 3/3）：P1 符号翻转对拍（±0/±Inf 与 FloatFormat.decompose 逐位）+ P2 ZERO_NEG 唯一性 + S1–S6 结构判据 + E00–E15 端到端 16 例 printf stdout 对拍（oracle=宿主 gcc/trirv_float）；变异取负恒等（e2e 5 红）/fsem 双通道摘负（16 红）/真值退回 SLTU（8 红）全命中。ftruth 主锁同笔升级 FEQ 口径 34/0 `--red` 6/6。float_guard 一元负 2 条负例据实证转出 76/76。账本 113、堆 41.8%。
 
+
+### I-29 汇编定点与同坐标判距（DEF-RELAX-01）
+
+**陈述**：① 计数轮只数布局，文本行记法共用 `asm_txt_count`。② `labels_settled` 比较标签数与各标签位置，不能只比总槽数。③ `rlx_decide_pass` 在布局定点后运行，当前行按打标前的占槽量推进。④ 已标记分支固定反条件短跳跨两槽，随后 JAL；分支和跳板均按当前标签表刷新目标。⑤ 内外层到上限仍不收敛或编码与计数总槽数不一致，必须拒绝，不交付未定点产物。
+
+**理由及违反检测**：前向函数取址从 7 槽预占回缩后，混用两轮坐标可使短跳误标、目标陈旧。独立程序区分 `TRV2: JAL 越界` 错拒与程序内静默错跳；按引用数、方向、跨引用分支、长循环和槽数增量检验。见[代码位置与形态矩阵](arch/asm-fixpoint.md)、[G-ASM-FIXPOINT](hard-gates.md)和[平台宪章 §4.2](TRIRV-PLATFORM-AND-BOOTSTRAP.md)。总槽数相等不是每个目标正确的充分条件。
 
 ## 二、初始化落位引擎（ADR-52；六项缺陷批 1 `ac935f5d8b0c44bd`、批 2 `be0865d0c672bc02` 已落地）
 
