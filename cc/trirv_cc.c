@@ -10335,6 +10335,17 @@ static Type *call_ret_adt(Node *n){
     Type *ft=call_fn_type(n);
     return ft?type_ret(ft):fn_ret_adt(n->s);
 }
+/* DEF-COND-TYPE-01：条件表达式两臂的整数提升（C23 6.3.1.1）——bool/char 系/short/enum
+ * 先提升为 int，再做常用算术转换；不提升时 type_usual_arith(char,char) 会退回 char，
+ * 与 C 的「char 两臂结果是 int」不符。位精度与 tint 系不在此列（各有既定语义）。 */
+static Type *cond_arm_type(Type *t){
+    if(!t) return t;
+    int k=type_kind(t);
+    if(k==TY_BOOL||k==TY_CHAR||k==TY_SCHAR||k==TY_UCHAR||
+       k==TY_SHORT||k==TY_USHORT||k==TY_ENUM)
+        return type_basic(CX.types,TY_INT);
+    return t;
+}
 /* B6：表达式的类型计算（纯函数，不读缓存）。expr_type_adt 在它外面套缓存检查。 */
 static Type *expr_type_calc(Node*n){
     Type *t;
@@ -10440,6 +10451,24 @@ static Type *expr_type_calc(Node*n){
         }
         t=type_usual_arith(CX.types,lt,rt);
         return t?t:type_basic(CX.types,TY_INT);
+    }
+    case N_IF: {  /* DEF-COND-TYPE-01：结果类型 = 两臂的常用算术转换 */
+        /* 恒 int 曾让 _Generic(c?x:y, double:…) 读错支，并让 (c?a:b)+1.0 把
+         * TF45 raw 当整数做 i2f 换算（B4.5-a 探针）。指针两臂取该指针；数组先行退化；
+         * 复数两臂保留复数载体；其余按整数提升后的常用算术转换。 */
+        Type *lt=cond_arm_type(expr_type_adt(n->then));
+        Type *rt=cond_arm_type(expr_type_adt(n->els));
+        if(lt&&type_is_complex_t(lt)) return lt;
+        if(rt&&type_is_complex_t(rt)) return rt;
+        if(lt&&type_kind(lt)==TY_ARRAY) lt=type_ptr(CX.types,type_base(lt),0);
+        if(rt&&type_kind(rt)==TY_ARRAY) rt=type_ptr(CX.types,type_base(rt),0);
+        if(lt&&rt){
+            if(type_kind(lt)==TY_PTR) return lt;
+            if(type_kind(rt)==TY_PTR) return rt;
+            Type *u=type_usual_arith(CX.types,lt,rt);
+            if(u) return u;
+        }
+        return lt?lt:(rt?rt:type_basic(CX.types,TY_INT));
     }
     default: return type_basic(CX.types,TY_INT);
     }

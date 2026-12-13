@@ -336,6 +336,7 @@ SUITES = [
     ("trirv_cpp_cross_backend.py", "L7 跨后端运行时 77 例", False, None),
     ("trirv_cc_case_const.py", "trirv_cc case 大整数常量 12 项", False, None),
     ("trirv_cc_int_lit.py", "trirv_cc 整数字面量范围锁（DEF-INT-LIT-01）：45 trit 字域上界（3^45-1）、3^44 与 12^19 在内、3^45 与 12^20 越界；宿主容器只到 3^80；Python 任意精度判据", False, None),
+    ("trirv_cc_cond_type.py", "trirv_cc 条件表达式结果类型锁（DEF-COND-TYPE-01）：双浮点/混合/long long/unsigned/指针/char 提升的 _Generic 关联、算术上下文逐 tryte、int 与结构体回归", False, None),
     ("trirv_cc_big_const_mul.py", "trirv_cc 大常量乘法契约（D1/D2 回归）：3^20/3^30/负常量/混合 × 宿主对拍 + 记录上限可控报错（TRV_REC_MAX）", False, None),
     ("trirv_cc_array_size.py", "trirv_cc 数组尺寸上限 17 项", False, None),
     ("trirv_tcc_case_biglit.py", "case/enum 大字面量双列差异 5 项", False, None),

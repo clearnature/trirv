@@ -33,6 +33,7 @@
 | G-FLOAT-PARSE | 浮点字面量：host/guest 同一份精确换算内核（DEF-FPARSE-01） | B4.5-0′（2026-12-13） | **已落地**（`tests/trirv_cc_fparse_edge.py` 69/0 + `trirv_declit_unit.py` 12/0 + `trirv_cc_include_dotdot.py` 13/0；`--red` 19 个变异全命中；基线真红） | 本页「持续：浮点字面量同构锁」；不变量 I-18 |
 | G-FLOAT-STATIC-INIT | 静态浮点初值按叶子目标类型求值（DEF-FLOAT-STATIC-INIT-01） | B4.5-a（2026-12-13） | **已落地**（`trirv_cc_fstatic_init.py` 142/0、`--red` 8/8；基线 15/123；锁外扫掠 396 无不符；矩阵 109/0；主树 fast 213/213；冷缓存全量 233/233 PASS，strict oracle 自动串行重试后通过） | 本页「持续：静态浮点初值」；不变量 I-31；架构页 `arch/aggregate-init-engine.md` |
 | G-INT-LIT-RANGE | 整数字面量在乘加前按 45-trit 字域拒绝（DEF-INT-LIT-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_int_lit.py` 28/0、`--red` 32/0；boundary.c 新增 46-trit @reject；模块矩阵 111/0；3^44 与 12^19 可接受，3^45 与 12^20 拒绝） | 不变量 I-32；`tests/matrix/boundary.c`；持续：整数字面量范围 |
+| G-COND-TYPE | 条件表达式结果类型为两臂整数提升后的常用算术转换（DEF-COND-TYPE-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_cond_type.py` 12/0、`--red` 16/0；基线 6/12；cond_expr 模块 3 正例 + 3 边界，矩阵 117/0） | 不变量 I-33；`tests/matrix/cond_expr.c`；持续：条件表达式结果类型 |
 | G-ASM-FIXPOINT | 汇编布局定点与同坐标判距 | M3.5 | 已落地（DEF-RELAX-01） | [架构页](arch/asm-fixpoint.md)、I-29、账本 116 |
 | G-TRAMPO-LO | 压缩 TRV2 跳板低段可重写 | M3.5 | 已落地（DEF-TRAMPO-LO-01；T6–T8 + M3） | `trirv_cc_trampo.py`、I-30、`ARCH-TRAMPO-PREFLIGHT.md`、账本 117 |
 | G-DIFFID | 差分恒等（两层 + ASan/UBSan 列，接受数有下限） | M2-3b 起每批 | **已落地**（`tools/diffid.py`：rc 0/1/2；故障注入 9/9；基线 2026-12-13 由 `2e3241b` → `789253c` → `4347419`；第二次因 DEF-RELAX-01 / DEF-TRAMPO-LO-01 修复 self 基线语义错编，迁移证据见本节末） | 本页「持续：差分恒等」 |
@@ -491,6 +492,14 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 - **验收**：`tests/trirv_cc_int_lit.py` 28/0、`--red` 32/0；期望值用 Python 任意精度整数（`3^44 % 251`、`12^19 % 251`、45 trit 全 2 的 unsigned 读数）。`tests/matrix/boundary.c` 的 46-trit `@reject` 经模块矩阵 111/0 核验；自举编译器另有 L3 guest 探针（3^44、12^19 合法并按判据运行，3^45、12^20 拒绝且不产物）。
 - **数据边界**：45 trit 全 2 有符号读数是 -1、无符号读数是 3^45-1，测试按类型分读；宿主容器容量 3^80 由锁内判据自检。不得以宿主整数宽度或十进制 / 二进制位数代替 trit 判据。
 - **定位**：I-32；`tests/matrix/boundary.c`；账本 119。
+
+## 持续：条件表达式结果类型（G-COND-TYPE）
+
+- **触发**：改 `expr_type_calc` 的 `N_IF` 分支、整数提升、指针/数组退化或常用算术转换。
+- **不变量**：两臂先整数提升（bool / char 系 / short / enum → int），数组退化为指针，任一侧指针取指针，P5 复数保留载体，其余按 `type_usual_arith`；不得恒为 int。该类型被 `_Generic`、混合算术的整浮换算与转换判据读取。
+- **验收**：`tests/trirv_cc_cond_type.py` 12/0、`--red` 16/0；基线 6/12（五类 `_Generic` 关联 + 算术上下文 V3 真红；声明初始化 / 赋值 / return 由 rsafe 既有闭环，作回归）。`tests/matrix/cond_expr.c` 3 正例 + 3 边界，模块矩阵 117/0；自举 L3 见账本 120。
+- **数据边界**：`_Generic` 期望按 C 语义（通常算术转换）给定；值恒等用逐 tryte 比对，不拿宿主 double 当 TF45 判据；结构体两臂按值拷贝单独回归。
+- **定位**：I-33；`tests/matrix/cond_expr.c`；账本 120。
 
 ## 持续：差分恒等（G-DIFFID）
 

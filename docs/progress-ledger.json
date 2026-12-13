@@ -2863,6 +2863,36 @@
    ],
    "evidence": "tmp/routeb/int_lit_baseline.log（修前 10/24 红锁）；修后专锁与变异输出在提交前终端记录，可复跑 tests/trirv_cc_int_lit.py / --red；L3：tmp/routeb/int_lit_l3_hermetic.log；gate_fast：tmp/routeb/int_lit_gate_fast.log（含 diffid 与堆）。",
    "next": "DEF-INT-LIT-01 独立本地提交，不推。之后 DEF-COND-TYPE-01 三目结果类型：先红锁（_Generic(c?x:y) 双浮点臂与运行期声明初始化），再修 expr_type_calc 的 N_IF 分支并按整数真值传播，回归后独立提交；接着 DEF-FCMP-TYPE-01 / F2BOOL-CAST-01 / COMPOUND-AGG-01 与 B4-e，再走降级方言设计、HIR L2、U4-a′ 与 M4。"
+  },
+  {
+   "batch": "独立缺陷子批 DEF-COND-TYPE-01（2026-12-13）：条件表达式结果类型按两臂整数提升后的常用算术转换",
+   "commit": "本笔",
+   "src_sha256_16": "2a133b61ace5f847",
+   "lines": 16258,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21436083,
+   "heap_note": "42.6%（tests/trirv_selfhost_heap.py 实测 21436083 / 50266112 tryte）",
+   "decision": "根因：expr_type_calc 没有 N_IF 分支，条件表达式恒报 int。后果两类：_Generic(c?x:y, double:…) 读 int 支；混合算术 (c?a:b)+1.0 把 TF45 raw 当整数做 i2f。修法：新增 cond_arm_type 做 C23 6.3.1.1 整数提升（bool/char 系/short/enum→int）；N_IF 分支先提升两臂、数组退化为指针、任一侧指针取指针、任一侧 P5 复数保留载体，其余走 type_usual_arith；两臂同为结构体时取结构体。声明初始化/赋值/return 三处对 N_IF 本就在 rsafe 白名单外、不做整浮换算（既有闭环），保留为回归；本条修的是类型视图与算术上下文。差分归因：三目结果类型从 int 改为无符号（size_t）后，self / trirv_arena_unit.c / trirv_type_whitebox.c 的目标层出现 SLT→SLTU、DIV→DIVU、tri_ckd_norm_s→tri_ckd_norm_u 的正确化；运行语义由 Arena 三列 16/0（宿主输出一致）、Type 白盒 16/0 与 L3 固定点交叉验证，属预期内产物变化，基线随即前移到本笔并留迁移记录。",
+   "new_suite": "新增 tests/trirv_cc_cond_type.py：G1–G6 的 _Generic 关联（双浮点/混合/long long/unsigned/指针/char 提升）+ V1–V4 运行期逐 tryte 恒等与 V5/V6 整数、结构体回归，12/0；--red 16/0（变异把 N_IF 退回恒 int：G1 读 2、V3 值被改坏；V1/V2/V4 由 rsafe 闭环保持绿，作回归）。新增 tests/matrix/cond_expr.c 模块（3 正例 + 3 边界）并登记矩阵运行器；runner 套件 235。",
+   "gate": "条件类型锁：12/0；--red：16/0；基线红锁 6/12（G1–G5 与 V3 真红）。模块矩阵：117 PASS / 0 FAIL（形状 97 + 错误形态 6 + 能力上限 4）。L3：冒烟 PASS、探针 oracle 23 例一致（跳过 3 个目标专属形态）、stage1 电池 29/0、stage2 电池 29/0、固定点 stage2≡stage1 PASS（hermetic 默认关）。gate_fast：类型 16/0（495 项）、覆盖率 8/0、VMT 36/0、堆 16/0 峰值 21436083 = 42.6%；差分按预期变化——目标 48 例中 45 相同、3 不同（self、trirv_arena_unit.c、trirv_type_whitebox.c），最终链接 4 例中 1 相同、3 不同，ASan/UBSan 0；差异逐条归因为无符号三目的正确化，基线前移随下一笔单独提交。",
+   "asan_audit": "实跑：官方 diffid ASan/UBSan 候选列；ASan/UBSan 报错 0（产物差异已归因，不计为 sanitizer 报错）",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "observed_not_fixed": [
+    "DEF-FCMP-TYPE-01：比较 / && 结果节点 expr_type_adt 仍为操作数类型，存入整型变量会再转换；独立笔。",
+    "DEF-F2BOOL-CAST-01、DEF-COMPOUND-AGG-01、DEF-FNEG-CONTEXT-01：按 M4-pending 与 B4-e 排期。"
+   ],
+   "evidence": "tmp/routeb/cond_type_l3.log；tmp/routeb/cond_type_gate_fast.log（含差异清单与堆）；归因副本 tmp/routeb/condtype_diag/a_B.trvo / a_C.trvo（含 SLT→SLTU、DIV→DIVU、ckd_norm_s→_u）；Arena 三列 16/0 与 Type 白盒 16/0 为运行语义交叉证据。",
+   "next": "先本地提交本笔修复；随后单独提交 G-DIFFID 基线前移（4347419 → 本笔），记录三输入差异归因与迁移证据，再以新基线复跑 gate_fast 确认 48/48 + 4/4。之后 DEF-FCMP-TYPE-01 红锁/根修独立提交，再做 F2BOOL-CAST-01、COMPOUND-AGG-01 与 B4-e，继续 M3.5 后续与 M4。"
   }
  ]
 }
