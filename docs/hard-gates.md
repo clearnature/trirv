@@ -31,7 +31,7 @@
 | G-PARSE-1 | 同一声明里混写对象/函数声明符按 PARTIAL 处理（DEF-DECL-MIX-01） | 批 3（2026-12-11） | **已落地**（`tests/trirv_cc_decl_mix.py`：矩阵 + VM 实跑 + 4 例变异红自证；合法 C 不再被明拒） | 架构页 `arch/m3-pipeline.md`「声明符解析路径」；不变量 I-14 |
 | G-PARSE-2 | 文件作用域复合字面量真落地（DEF-GLOB-CL-01） | 批 4（2026-12-11） | **已落地**（`tests/trirv_cc_gcl.py` 48/0、`--red` 56/0：七个形态 + c-testsuite 00149/00150 VM 实跑 + 反面形态 + 跨单元 + 变异红自证；结构锁按 `ct=expr_type_adt(init)` 选复合字面量自身 Type*，并保留 B4.5-a 的 `cxinit` 传播） | 架构页 `arch/m3-pipeline.md`「文件作用域复合字面量下降路径」；不变量 I-15 |
 | G-FLOAT-PARSE | 浮点字面量：host/guest 同一份精确换算内核（DEF-FPARSE-01） | B4.5-0′（2026-12-13） | **已落地**（`tests/trirv_cc_fparse_edge.py` 69/0 + `trirv_declit_unit.py` 12/0 + `trirv_cc_include_dotdot.py` 13/0；`--red` 19 个变异全命中；基线真红） | 本页「持续：浮点字面量同构锁」；不变量 I-18 |
-| G-FLOAT-STATIC-INIT | 静态浮点初值按叶子目标类型求值（DEF-FLOAT-STATIC-INIT-01） | B4.5-a（2026-12-13） | **已落地**（`trirv_cc_fstatic_init.py` 142/0、`--red` 8/8；基线 15/123；锁外扫掠 396 无不符；聚合初始化模块矩阵 109/0，静态浮点 +7 形状、P5 `_Complex` +6 形状） | 本页「持续：静态浮点初值」；不变量 I-31；架构页 `arch/aggregate-init-engine.md` |
+| G-FLOAT-STATIC-INIT | 静态浮点初值按叶子目标类型求值（DEF-FLOAT-STATIC-INIT-01） | B4.5-a（2026-12-13） | **已落地**（`trirv_cc_fstatic_init.py` 142/0、`--red` 8/8；基线 15/123；锁外扫掠 396 无不符；矩阵 109/0；主树 fast 213/213；冷缓存全量 233/233 PASS，strict oracle 自动串行重试后通过） | 本页「持续：静态浮点初值」；不变量 I-31；架构页 `arch/aggregate-init-engine.md` |
 | G-ASM-FIXPOINT | 汇编布局定点与同坐标判距 | M3.5 | 已落地（DEF-RELAX-01） | [架构页](arch/asm-fixpoint.md)、I-29、账本 116 |
 | G-TRAMPO-LO | 压缩 TRV2 跳板低段可重写 | M3.5 | 已落地（DEF-TRAMPO-LO-01；T6–T8 + M3） | `trirv_cc_trampo.py`、I-30、`ARCH-TRAMPO-PREFLIGHT.md`、账本 117 |
 | G-DIFFID | 差分恒等（两层 + ASan/UBSan 列，接受数有下限） | M2-3b 起每批 | **已落地**（`tools/diffid.py`：rc 0/1/2；故障注入 9/9；基线 2026-12-13 由 `2e3241b` → `789253c` → `4347419`；第二次因 DEF-RELAX-01 / DEF-TRAMPO-LO-01 修复 self 基线语义错编，迁移证据见本节末） | 本页「持续：差分恒等」 |
@@ -479,7 +479,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 
 - **触发**：改 `init_encode`、静态叶子目标类型分派、整数↔TF45 常量换算、char/tbool/tint2 窄化，或文件作用域 / 提升 static 初值编码。
 - **不变量**：每个叶子以目标 `Type*` 解释；纯整数仍走原 `s_static` 路径；float 目标编码 TF45 raw，含浮点字面量的整数目标经 `s_ival` 换算。若根对象 `type_has_complex` 命中 P5 `_Complex`，整个静态初始化树（含同级叶子）保留整数载荷，与运行期 `gen_init_at` / `IN_CX_INIT` 一致；`__real__` / `__imag__` 虽有 double 类型视图但不是 TF45 raw。编译期整数↔TF45 与 `tf_from_i128` / `tf_to_i128_trunc` 同算法。不可折叠浮点运算、比较、调用、浮点 constexpr 初值及越界转换必须响亮拒绝，不能静默落回整数折叠。浮点算术折叠归 N-M4-1。
-- **验收**：`tests/trirv_cc_fstatic_init.py` 142/0、`--red` 8/8；期望由 `tests/_tf45_dec.py` 精确判据生成。基线 `4795732` 为 15 通过 / 123 失败；锁外 396 形态无判据不符。`trirv_cc_float_guard.py` 71/71、`trirv_cc_compound_lvalue.py` 27/0；`tests/matrix/aggregate_init.c` 静态浮点 4 正例 + 3 边界，另有 P5 `_Complex` 3 正例 + 3 边界；全模块矩阵 109/0，静态数据按模块级编译成败核验。
+- **验收**：`tests/trirv_cc_fstatic_init.py` 142/0、`--red` 8/8；期望由 `tests/_tf45_dec.py` 精确判据生成。基线 `4795732` 为 15 通过 / 123 失败；锁外 396 形态无判据不符。`trirv_cc_float_guard.py` 71/71、`trirv_cc_compound_lvalue.py` 27/0、GCL 48/0（`--red` 56/0）；`tests/matrix/aggregate_init.c` 静态浮点 4 正例 + 3 边界，另有 P5 `_Complex` 3 正例 + 3 边界；全模块矩阵 109/0。主树与提交钩子 fast 均 213/213；冷缓存全量 233/233 PASS，strict oracle 首次超时后串行重试通过；静态数据按模块级编译成败核验。
 - **数据边界**：声明初始化、局部 / 文件 static 与聚合体叶子均测；普通浮点形态静态=运行期=判据三方对拍。不把宿主 binary64 作为目标 TF45 预言机。P5 含复数聚合体另锁静态 / 自动逐 tryte 相同；其中同级 double 的既有 raw 载荷语义不以 Clang 数值结果作 oracle。
 - **定位**：I-31 与 [`arch/aggregate-init-engine.md`](arch/aggregate-init-engine.md)「静态浮点初值」；M4 缺陷 `DEF-FLOAT-STATIC-INIT-01` 已销。
 
