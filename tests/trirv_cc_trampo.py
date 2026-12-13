@@ -54,14 +54,35 @@ import _bootstrap  # noqa: F401
 
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
-from _build_cache import build_host_cc  # noqa: E402
+from _build_cache import build_host_cc, ensure_trvo  # noqa: E402
 
 CCSRC = os.path.join(R, "cc/trirv_cc.c")
 VM = os.path.join(R, "vm/bin/trirv_vm")
 IMM13_LIM = 797161
+RUNTIME_UNITS = (("libc", "cc/trirv_libc.c", None), ("musl", "cc/trirv_musl.c", None),
+                 ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
+_LIBS = None
 
 PASS = FAIL = 0
 _SINK = None
+
+
+def runtime_libs():
+    """运行库单元的 -l 参数：按内容键现编（_build_cache.ensure_trvo）。不拿 tmp/selfhost_heap/ 的产物——
+    那是堆探针留下的，冷缓存全量里本套件先于堆探针跑时它不存在（2026-12-13 冷缓存全量首跑 T1 即红）。"""
+    global _LIBS
+    if _LIBS is None:
+        d = _bootstrap.scratch("units")
+        os.makedirs(d, exist_ok=True)            # scratch() 只建父目录
+        args = []
+        for name, src, extra in RUNTIME_UNITS:
+            out = os.path.join(d, "unit_%s.trvo" % name)
+            _, r = ensure_trvo(out, os.path.join(R, src), extra)
+            if not os.path.exists(out):
+                raise SystemExit("运行库单元 %s 编不出：%s" % (name, ((getattr(r, "stderr", "") or "")[-200:])))
+            args += ["-l", out]
+        _LIBS = args
+    return _LIBS
 
 
 def emit(name, ok, detail=""):
@@ -88,9 +109,7 @@ def gen_case(path, n):
 
 
 def compile_src(cc, src, out):
-    libs = [os.path.join(R, "tmp/selfhost_heap/%s.trvo" % k) for k in ("libc", "musl", "rt")]
-    return subprocess.run([cc, src, out, "-I", "cpp/c/port"]
-                          + sum([["-l", p] for p in libs], []),
+    return subprocess.run([cc, src, out, "-I", "cpp/c/port"] + runtime_libs(),
                           cwd=R, capture_output=True, text=True, timeout=300)
 
 
@@ -210,20 +229,14 @@ def mutations(cc, d):
         far_trv = os.path.join(d, "far_mut.trv")
         if os.path.exists(far_trv):
             os.remove(far_trv)
-        rm = subprocess.run([exe, far_c, far_trv, "-I", "cpp/c/port",
-                             "-l", os.path.join(R, "tmp/selfhost_heap/libc.trvo"),
-                             "-l", os.path.join(R, "tmp/selfhost_heap/musl.trvo"),
-                             "-l", os.path.join(R, "tmp/selfhost_heap/rt.trvo")],
+        rm = subprocess.run([exe, far_c, far_trv, "-I", "cpp/c/port"] + runtime_libs(),
                             cwd=R, capture_output=True, text=True, timeout=300)
         red = rm.returncode != 0 or not os.path.exists(far_trv)
         # 近距不受影响（变异只关 veneer，窗内路径必须仍编译）
         near_c = os.path.join(d, "near.c")
         gen_case(near_c, 40000)
         near_trv = os.path.join(d, "near_mut.trv")
-        rn = subprocess.run([exe, near_c, near_trv, "-I", "cpp/c/port",
-                             "-l", os.path.join(R, "tmp/selfhost_heap/libc.trvo"),
-                             "-l", os.path.join(R, "tmp/selfhost_heap/musl.trvo"),
-                             "-l", os.path.join(R, "tmp/selfhost_heap/rt.trvo")],
+        rn = subprocess.run([exe, near_c, near_trv, "-I", "cpp/c/port"] + runtime_libs(),
                             cwd=R, capture_output=True, text=True, timeout=300)
         near_ok = rn.returncode == 0
         results.append((tag, red and near_ok,
