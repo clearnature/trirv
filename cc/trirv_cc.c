@@ -1742,7 +1742,15 @@ static void float_guard(int line, const char *kind, const char *name, int namele
 }
 
 static void lex(const char*src){
-    const char*p=src; LEX.LEXLINE=1; CX.err_bad=0;   /* 词法层按行记账：预处理层的错误不带到词法 */
+    const char*p=src;
+    tri_uw litlim=1;                         /* 目标整字最大无符号值：3^45-1 */
+    LEX.LEXLINE=1; CX.err_bad=0;             /* 词法层按行记账：预处理层的错误不带到词法 */
+#ifdef __TRIRV__
+    litlim=TRI_UMAX;                         /* guest 的 3^45 会回绕，直接取全 trit 2 */
+#else
+    for(int i=0;i<45;i++) litlim*=3;         /* 宿主 tri_uw 精确容纳 3^45 */
+    litlim--;
+#endif
     while(*p){
         if(*p=='\n'){ LEX.LEXLINE++; CX.err_bad=0; p++; continue; }   /* 每行报第一条，其余视为级联 */
         if(isspace((unsigned char)*p)){p++;continue;}
@@ -1787,9 +1795,9 @@ static void lex(const char*src){
         }
         Token t={0};
         if(isdigit((unsigned char)*p)){
-            /* 45-trit 字面量超出 long long：用 tri_wide 累加。
-             * guest 的 3^45 在 long 里回绕成 0，不能先算 lim 再比较——
-             * 必须在每次乘加前用 3^45-1 做溢出预判。 */
+            /* 45-trit 字面量用 tri_wide 暂存，但每次乘加先按目标字值域做预检。
+             * host 的 __int128 在 39 位十进制数处也会回绕；guest 的 3^45 在 long 里回绕成 0，
+             * 两边都不能先累加再比较。litlim 在 lex 入口精确算为 3^45-1。 */
             tri_wide v=0; int ovf=0; int base=10;
             const char*num_start=p;                  /* 字面量首字符（诊断文本锚） */
             if(p[0]=='0'&&(p[1]=='x'||p[1]=='X')){ base=16; p+=2; }
@@ -1813,13 +1821,9 @@ static void lex(const char*src){
                 else if(ch>='a'&&ch<='f') d=ch-'a'+10;
                 else if(ch>='A'&&ch<='F') d=ch-'A'+10;
                 if(d<0||d>=base) break;
-#ifdef __TRIRV__
                 {   tri_uw uv=(tri_uw)v, ud=(tri_uw)d, ub=(tri_uw)base;
-                    if(uv > (TRI_UMAX - ud)/ub) ovf=1;
-                    else v=(tri_wide)(uv*ub+ud); }
-#else
-                v=v*base+d; (void)ovf;
-#endif
+                    if(uv > (litlim-ud)/ub){ ovf=1; }
+                    else if(!ovf) v=(tri_wide)(uv*ub+ud); }
                 end++;
             }
             /* 浮点字面量：词法层识别，经 float_guard 统一拒绝（TRV-TEMP-FLOAT-GUARD）。
@@ -1863,16 +1867,15 @@ static void lex(const char*src){
              * t.s（TK_NUM 的 s 此前恒 NULL）——供 _Generic/typeof 区分 int/long/long long。 */
             { const char*suf=end; while(*end=='u'||*end=='U'||*end=='l'||*end=='L') end++;
               if(end>suf){ char*ss=malloc((size_t)(end-suf)+1); memcpy(ss,suf,(size_t)(end-suf)); ss[end-suf]=0; t.s=ss; } }
-            {   /* 0.1.1a C1：45-trit 字值域检查（回审——超域字面量曾静默
-                 * 损坏且与 tri-tcc 不一致 132 vs 255；cpp 前端 G3 已挡
-                 * 直发 C 通道） */
+            {   /* 0.1.1a C1：字面量全程由每次乘加前的 litlim 守卫检查。
+                 * host 分支保留这条最终比较作防御；溢出标记必须一起检查，不能让累加回绕逃过它。 */
 #ifdef __TRIRV__
                 if(ovf){ cx_errorf(
                     "literal overflow: %.*s exceeds 45-trit word (3^45)\n",
                     (int)(end-lit_start), lit_start); }
 #else
                 tri_wide lim=1; for(int i=0;i<45;i++) lim*=3;
-                if(v>=lim){ cx_errorf(
+                if(ovf||v>=lim){ cx_errorf(
                     "literal overflow: %.*s exceeds 45-trit word (3^45)\n",
                     (int)(end-lit_start), lit_start); }
 #endif

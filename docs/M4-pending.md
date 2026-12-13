@@ -102,7 +102,7 @@ C23 特性变多会带来新的语义陷阱，替代覆盖按这个顺序加，�
 | [x] | DEF-TRAMPO-LO-01：`TRV_COMPACT=1` 下目标 slot 为 2187 的倍数时，编码阶段按 slot*4 得到 lo=0、旧版省掉 ADDI；实际 packed `off[slot]%2187` 非零却无槽可写回，错跳 | `tests/trirv_cc_trampo.py` T6–T8：对齐目标 slot=225261（2187×103）、实际 tryte=698857（余 1204）；宿主 oracle 2751246，修前压缩 VM 无 stdout（rc=0），非压缩控制正确。修后锁 15/0、`--red` 3/3 | 已修：压缩 veneer 恒占低段 ADDI 槽，I-30、G-TRAMPO-LO；账本 117 |
 | [ ] | OBS-RELAX-TEXT-01：RAW 文本长分支可能按两槽计数但仅发射一槽 | 读码观察，未构造复现，不与 C 路径混记 | 手写 TRVO / 文本路专项复核 |
 | [ ] | DEF-COND-TYPE-01：三目结果类型可能错误地退回 int，浮点声明初始化与比较受影响 | B4.5-a 探针：`_Generic(c ? x : y, double:1, int:2)` 的双浮点臂读到 2 | 独立缺陷子批；M4 前复核静默错编清零 |
-| [ ] | DEF-INT-LIT-01：超长整数字面量静默编过（39 个 9、10^39、41 个 9、≥128 位一切；22 位的 10^21 合法）——词法层的 128 位累加器溢出判定不可靠 | B4.5-0′ 自举探针期间量到，基线与工作树相同 | 独立缺陷子批：先红锁后修，不混进 B4.5-0′ |
+| [x] | DEF-INT-LIT-01：超长整数字面量静默编过（三进制口径：≥81 trit 的文本在宿主容器回绕；≥46 trit 在 guest 容器回绕）——词法累加器缺乘加前字域预检 | 基线红锁 10/24（82 trit 十进制拼写、超宽十六/八进制静默产出镜像）；修后 `trirv_cc_int_lit.py` 28/0、`--red` 32/0；boundary.c 46-trit @reject，模块矩阵 111/0；L3 guest 探针（3^44、12^19 合法，3^45、12^20 拒绝）见账本 119 | 已修（I-32 / G-INT-LIT-RANGE）；字域上界 45 trit 全 2 = 3^45-1，首个越界 3^45；12^19 在内、12^20 越界；宿主 unsigned __int128 只到 3^80 |
 | [ ] | OBS-TCC-STRTOD-PROTO-01：tri-tcc 列里按 `cpp/c/port_tcc/stdlib.h` 的原型 `double strtod(...)` 调用，而定义是 `int strtod(...)`（TF45 raw 载体）——tri-tcc 做 int→double **数值转换**，26 例 × 10 格读数有 164 格与判据不同；调用方声明成 `int strtod(...)` 则与 trirv_cc 列全等。trirv_cc 是同宽载体透传，不受影响 | B4.5-0′ 探针实测（`tmp/routeb/b45/selfhost/tcc/matrix.py` 与 `matrix3.py`）；HEAD 的定义同为 `int strtod`，但旧 strtod 在 VM 上步数耗尽跑不完，未在 HEAD 上单独实测 | tri-tcc 是冻结列（ADR-17），只记不修；将来若给 tri-tcc 列加 strtod 端到端，调用方原型必须与定义一致 |
 
 ```text

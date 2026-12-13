@@ -32,6 +32,7 @@
 | G-PARSE-2 | 文件作用域复合字面量真落地（DEF-GLOB-CL-01） | 批 4（2026-12-11） | **已落地**（`tests/trirv_cc_gcl.py` 48/0、`--red` 56/0：七个形态 + c-testsuite 00149/00150 VM 实跑 + 反面形态 + 跨单元 + 变异红自证；结构锁按 `ct=expr_type_adt(init)` 选复合字面量自身 Type*，并保留 B4.5-a 的 `cxinit` 传播） | 架构页 `arch/m3-pipeline.md`「文件作用域复合字面量下降路径」；不变量 I-15 |
 | G-FLOAT-PARSE | 浮点字面量：host/guest 同一份精确换算内核（DEF-FPARSE-01） | B4.5-0′（2026-12-13） | **已落地**（`tests/trirv_cc_fparse_edge.py` 69/0 + `trirv_declit_unit.py` 12/0 + `trirv_cc_include_dotdot.py` 13/0；`--red` 19 个变异全命中；基线真红） | 本页「持续：浮点字面量同构锁」；不变量 I-18 |
 | G-FLOAT-STATIC-INIT | 静态浮点初值按叶子目标类型求值（DEF-FLOAT-STATIC-INIT-01） | B4.5-a（2026-12-13） | **已落地**（`trirv_cc_fstatic_init.py` 142/0、`--red` 8/8；基线 15/123；锁外扫掠 396 无不符；矩阵 109/0；主树 fast 213/213；冷缓存全量 233/233 PASS，strict oracle 自动串行重试后通过） | 本页「持续：静态浮点初值」；不变量 I-31；架构页 `arch/aggregate-init-engine.md` |
+| G-INT-LIT-RANGE | 整数字面量在乘加前按 45-trit 字域拒绝（DEF-INT-LIT-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_int_lit.py` 28/0、`--red` 32/0；boundary.c 新增 46-trit @reject；模块矩阵 111/0；3^44 与 12^19 可接受，3^45 与 12^20 拒绝） | 不变量 I-32；`tests/matrix/boundary.c`；持续：整数字面量范围 |
 | G-ASM-FIXPOINT | 汇编布局定点与同坐标判距 | M3.5 | 已落地（DEF-RELAX-01） | [架构页](arch/asm-fixpoint.md)、I-29、账本 116 |
 | G-TRAMPO-LO | 压缩 TRV2 跳板低段可重写 | M3.5 | 已落地（DEF-TRAMPO-LO-01；T6–T8 + M3） | `trirv_cc_trampo.py`、I-30、`ARCH-TRAMPO-PREFLIGHT.md`、账本 117 |
 | G-DIFFID | 差分恒等（两层 + ASan/UBSan 列，接受数有下限） | M2-3b 起每批 | **已落地**（`tools/diffid.py`：rc 0/1/2；故障注入 9/9；基线 2026-12-13 由 `2e3241b` → `789253c` → `4347419`；第二次因 DEF-RELAX-01 / DEF-TRAMPO-LO-01 修复 self 基线语义错编，迁移证据见本节末） | 本页「持续：差分恒等」 |
@@ -482,6 +483,14 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 - **验收**：`tests/trirv_cc_fstatic_init.py` 142/0、`--red` 8/8；期望由 `tests/_tf45_dec.py` 精确判据生成。基线 `4795732` 为 15 通过 / 123 失败；锁外 396 形态无判据不符。`trirv_cc_float_guard.py` 71/71、`trirv_cc_compound_lvalue.py` 27/0、GCL 48/0（`--red` 56/0）；`tests/matrix/aggregate_init.c` 静态浮点 4 正例 + 3 边界，另有 P5 `_Complex` 3 正例 + 3 边界；全模块矩阵 109/0。主树与提交钩子 fast 均 213/213；冷缓存全量 233/233 PASS，strict oracle 首次超时后串行重试通过；静态数据按模块级编译成败核验。
 - **数据边界**：声明初始化、局部 / 文件 static 与聚合体叶子均测；普通浮点形态静态=运行期=判据三方对拍。不把宿主 binary64 作为目标 TF45 预言机。P5 含复数聚合体另锁静态 / 自动逐 tryte 相同；其中同级 double 的既有 raw 载荷语义不以 Clang 数值结果作 oracle。
 - **定位**：I-31 与 [`arch/aggregate-init-engine.md`](arch/aggregate-init-engine.md)「静态浮点初值」；M4 缺陷 `DEF-FLOAT-STATIC-INIT-01` 已销。
+
+## 持续：整数字面量范围（G-INT-LIT-RANGE）
+
+- **触发**：改词法数值累加、基数切换、数字分隔符扫描，或改字域定义（45 trit / 9 tryte / 3^45-1）。
+- **不变量**：每次 `value * base + digit` 前按 3^45-1 预检；C 源的十进制 / 八进制 / 十六进制 / 二进制前缀只是拼写，判据是 trit 数。首个越界值 3^45（46 trit）；十二进制 12^19 在内、12^20 越界；宿主 unsigned __int128 只到 3^80，故预检在 host 与 guest 都不可省。越界后标记保持到 token 结束。
+- **验收**：`tests/trirv_cc_int_lit.py` 28/0、`--red` 32/0；期望值用 Python 任意精度整数（`3^44 % 251`、`12^19 % 251`、45 trit 全 2 的 unsigned 读数）。`tests/matrix/boundary.c` 的 46-trit `@reject` 经模块矩阵 111/0 核验；自举编译器另有 L3 guest 探针（3^44、12^19 合法并按判据运行，3^45、12^20 拒绝且不产物）。
+- **数据边界**：45 trit 全 2 有符号读数是 -1、无符号读数是 3^45-1，测试按类型分读；宿主容器容量 3^80 由锁内判据自检。不得以宿主整数宽度或十进制 / 二进制位数代替 trit 判据。
+- **定位**：I-32；`tests/matrix/boundary.c`；账本 119。
 
 ## 持续：差分恒等（G-DIFFID）
 

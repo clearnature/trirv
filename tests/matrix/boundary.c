@@ -1,9 +1,11 @@
 /* tests/matrix/boundary.c —— 模块形态矩阵：能力边界（贴着上限的被接受，越过上限的硬报错）。
 
-格式与规则见 tests/matrix/README.md。这一页收的是跨模块的「上限」：
+格式与规则见 tests/matrix/README.md。这一页收的是跨模块的「上限」与硬错误：
 设计器链步数、设计器路径层数、设计器展开的槽数（初始化落位引擎）、形参个数（声明符 / 定长表）、
-函数式宏形参个数（预处理）。
+函数式宏形参个数（预处理），以及超出 45 trit 字域的整数字面量（字域上界 = 45 trit 全 2 = 3^45-1；
+首个越界值 = 3^45，需要 46 trit；第二原生进制下 12^19 在内、12^20 越界）。
   · MATRIX_SHAPES 里：贴着上限、宿主与 trirv_cc 都必须接受的形状。
+  · @reject 块：语义/词法非法形状，宿主与 trirv_cc 都必须拒绝，诊断含标记且不产出文件。
   · @limit 块：宿主接受、trirv_cc 硬报错的形状——必须是诊断 + 非零退出 + 不产出文件，不许静默丢条
     （架构治理硬规则 2）。上限值改了，同一笔改这里。
 深层嵌套的两个形状（设计器链 32 步、匿名 struct 嵌套 40 层）由脚本一次性生成后固化在这里；
@@ -119,7 +121,9 @@ int main(void){ volatile int *q = a; return q[71999] * 10 + q[0]; }
 #define M17(p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14, p15, p16) ((p0) + (p16))
 int main(void){ return M17(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17); }
 */
-
+/* @reject 46 trit 的字面量（3^45，字域上界是 45 trit 全 2） | literal overflow
+int main(void){ return 2954312706550833698643ULL; }
+*/
 
 #ifdef MATRIX_ONLY
 int main(void){ return MATRIX_ONLY(); }

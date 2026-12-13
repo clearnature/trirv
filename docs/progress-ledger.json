@@ -2833,6 +2833,36 @@
    ],
    "evidence": "历史首轮/二轮 full fast：tmp/routeb/b45a/logs/merged_fast_full.log / tmp/routeb/b45a/logs/merged_fast_p5fix_full.log（分别 211/213、212/213，失败均已定位）；最终 full fast：tmp/routeb/b45a/logs/merged_fast_p5final_full.log（213/213）。冷缓存 full：tmp/routeb/b45a/logs/cold_full_p5.log（233/233；strict oracle 首次超时后串行重试4.03秒通过）。P5 专锁：tmp/routeb/b45a/logs/fstatic_p5final.log / fstatic_p5final_red.log；GCL 结构锁：tmp/routeb/b45a/logs/gcl_p5final.log / gcl_p5final_red.log；锁外扫掠：tmp/routeb/b45a/logs/merged_sweep.log；diffid / ASan / heap：tmp/routeb/fastlane/fast_diffid.txt / tmp/routeb/fastlane/fast_heap.txt；L3/hermetic：tmp/routeb/b45a/logs/merged_l3_p5fix.log；静态判据：tests/_tf45_dec.py。旧 B4.5-a 日志 merged_fstatic_lock.log 等保留为补丁前历史。",
    "next": "B4.5-a 已本地提交 b5877bc，不推；干净 detached worktree 冷缓存全量 233/233 PASS，strict oracle 首次 598.05 秒超时后串行重试 4.03 秒通过。现在本地独立提交本次冷缓存验证账目，随后清理本任务生成的临时 worktree。之后 DEF-COND-TYPE-01 与 DEF-INT-LIT-01 独立红锁/根修/回归清零；接着 DEF-FCMP-TYPE-01 / F2BOOL-CAST-01 / COMPOUND-AGG-01 与 B4-e；再按 M3.5-EXECUTION 完成剩余 M4 前置。"
+  },
+  {
+   "batch": "独立缺陷子批 DEF-INT-LIT-01（2026-12-13）：整数字面量乘加前按 45-trit 字域预检（三进制／十二进制口径）",
+   "commit": "本笔",
+   "src_sha256_16": "805ed4a5ae63ceee",
+   "lines": 16229,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21405807,
+   "heap_note": "42.6%（tests/trirv_selfhost_heap.py 实测 21405807 / 50266112 tryte）",
+   "decision": "三进制口径：字 = 45 trit / 9 tryte，上界为 45 trit 全 2 = 3^45-1，首个越界值 3^45（46 trit）；第二原生进制十二进制下 12^19 在域内、12^20 越界。C 源的十进制/八进制/十六进制/二进制前缀只是拼写，判据是 trit 数。根因：旧词法的 host 分支直接 v=v*base+d，只靠末尾 v>=lim 比较；unsigned __int128 只容纳到 3^80，≥81 trit 的文本先回绕成小于 3^45 的值而静默通过（guest 分支已有 TRI_UMAX 预检但 host 没有；guest 3^45 在 long 里回绕成 0，预检同样不可省）。修法：lex 入口精确算 litlim=3^45-1（host 循环乘 3 再减一，guest 取 TRI_UMAX），每次乘加前判 uv > (litlim-ud)/ub；越界标记 sticky，后续数字不再更新累计值；host 最终比较同时检查 ovf。判据读数：45 trit 全 2 有符号语义是 -1、无符号读数是 3^45-1，测试按类型分读。",
+   "new_suite": "新增 tests/trirv_cc_int_lit.py：判据自检 2（3^44<3^45≤12^20、host 容器 3^80/3^81）+ 合法 4 形态逐值（3^44、3^44 分隔符拼写、12^19、45 trit 全 2 按 unsigned 读）+ 合法编译 2 + 越界 8 形态（3^45、12^20、3^81、3^128、82 trit 十进制拼写、3^45 的十六/二/八进制拼写）各验拒绝与零产物，共 28/0；--red 32/0（唯一变异摘除预乘守卫：合法 3^44 产物与运行值不变，82 trit 文本恢复泄漏并可运行）。tests/matrix/boundary.c 增 1 个 46-trit @reject；tests/trirv_selfhost_l3.py 增 guest 探针（3^44、12^19 合法，3^45、12^20 拒绝且不产物），runner 注册后套件 234。",
+   "gate": "整数字面量锁：28/0；--red：32/0；基线红锁（修前源码）10/24，泄漏形态为 82 trit 十进制与超宽十六/八进制。模块矩阵：111 PASS / 0 FAIL（错误形态 6 + 能力上限 4）。自举 L3（TRV_L3_HERMETIC=1）：冒烟 PASS；探针 oracle 23 例一致、跳过 3 个目标专属形态；stage1 电池 29/0、stage2 电池 29/0；固定点 stage2≡stage1；hermetic 运行库 stage0≡stage1≡stage2h、self2h≡self3h 逐字节一致（936526 B）+ 样例/拒绝 PASS。gate_fast rc=0（302 秒）：Type ADT 16/0（495 项）、覆盖率 8/0、VMT 36/0、差分恒等成立（目标 48/48、链接 4/4、ASan/UBSan 0）、堆 16/0 峰值 21405807 = 42.6%。",
+   "asan_audit": "实跑：官方 diffid ASan/UBSan 候选列；目标文件相同 48 / 不同 0；最终链接相同 4 / 不同 0；ASan/UBSan 报错 0",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "observed_not_fixed": [
+    "DEF-COND-TYPE-01：expr_type_calc 未覆盖 N_IF，运行期三目浮点结果可能静默退回 int；下一笔独立红锁。",
+    "DEF-FCMP-TYPE-01、DEF-F2BOOL-CAST-01、DEF-COMPOUND-AGG-01、DEF-FNEG-CONTEXT-01：按 M4-pending 与 B4-e 排期。"
+   ],
+   "evidence": "tmp/routeb/int_lit_baseline.log（修前 10/24 红锁）；修后专锁与变异输出在提交前终端记录，可复跑 tests/trirv_cc_int_lit.py / --red；L3：tmp/routeb/int_lit_l3_hermetic.log；gate_fast：tmp/routeb/int_lit_gate_fast.log（含 diffid 与堆）。",
+   "next": "DEF-INT-LIT-01 独立本地提交，不推。之后 DEF-COND-TYPE-01 三目结果类型：先红锁（_Generic(c?x:y) 双浮点臂与运行期声明初始化），再修 expr_type_calc 的 N_IF 分支并按整数真值传播，回归后独立提交；接着 DEF-FCMP-TYPE-01 / F2BOOL-CAST-01 / COMPOUND-AGG-01 与 B4-e，再走降级方言设计、HIR L2、U4-a′ 与 M4。"
   }
  ]
 }

@@ -117,12 +117,27 @@ PROBES = [
      "bool f(int v){ return v; }\n"
      "int main(void){ bool b = 5; bool c = 0; c = 7; _Bool a[3] = {0,5,1};\n"
      "  return b*100 + c*10 + f(5) + (a[1] != 1); }", 111),
+    ("int_lit_3_44",
+     # 44 trit 的 3 的幂（字域内）；C 源是十进制拼写，判据是三进制值
+     "int main(void){ long long n=984770902183611232881; return (int)(n%251); }",
+     (3 ** 44) % 251),
+    ("int_lit_12_19",
+     # 十二进制幂 12^19（字域内，12^20 已越过 3^45）
+     "int main(void){ long long n=319479999370622926848; return (int)(n%251); }",
+     (12 ** 19) % 251),
 ]
 
 PINC = ["-I", "cpp/c/port"]        # 电池用例的 #include <stdarg.h>
 # 期望值含三值方言值的探针（1<<3=27 等），宿主二进制上不同值——不进期望值 oracle
 HOST_DIVERGENT = {"static_fold"}
-HOST_C23 = {"bool_norm"}           # 宿主 oracle 用 -std=gnu23 编的探针
+HOST_C23 = {"bool_norm"}           # 宿主 oracle 用 -std=gnu23
+# 标准宿主 long long 装不下字域上段的 3^44 / 12^19；它们的独立判据由
+# trirv_cc_int_lit.py 的 Python 任意精度整数提供，宿主 gcc 不作数值 oracle。
+HOST_ORACLE_SKIP = HOST_DIVERGENT | {"int_lit_3_44", "int_lit_12_19"}
+LEX_REJECTS = [
+    ("int_lit_3_45_overflow", "int main(void){ return 2954312706550833698643ULL; }"),
+    ("int_lit_12_20_overflow", "int main(void){ return 3833759992447475122176ULL; }"),
+]
 
 # stage2 = 在 VM 里用 stage1 编译 cc/trirv_cc.c（不是宿主 stage0）。
 # 工作量 ~2e10 步（本机 ~3-10 分钟）；-m 默认 5e7 远远不够。
@@ -284,7 +299,7 @@ def main():
     # 期望值 oracle：探针的 want 曾因算术笔误写错（struct_subobj 写成 26、实为 24），到 guest 电池
     # 才报出来、看着像自举错编。宿主 gcc 编译运行一遍，非三值专属的探针必须同值。
     for name, src, want in PROBES:
-        if name in HOST_DIVERGENT:
+        if name in HOST_ORACLE_SKIP:
             continue
         psrc = _bootstrap.project_tmp("l3", "oracle_%s.c" % name)
         os.makedirs(os.path.dirname(psrc), exist_ok=True)
@@ -296,9 +311,9 @@ def main():
         got = run([exe], timeout=60).returncode & 0xFF if r.returncode == 0 else None
         if got != want:
             print(f"  FAIL [probe-oracle {name}] 宿主运行 exit={got} want={want}（期望值写错，"
-                  f"或该探针含三值专属值——后者登记进 HOST_DIVERGENT）")
+                  f"或该探针含三值方言值 / 超出宿主整数宽的字域值——登记进 HOST_ORACLE_SKIP）")
             return 1
-    print(f"L3 探针期望值 oracle：{len(PROBES) - len(HOST_DIVERGENT)} 例与宿主 gcc 运行一致 PASS")
+    print(f"L3 探针期望值 oracle：{len(PROBES) - len(HOST_ORACLE_SKIP)} 例与宿主 gcc 运行一致 PASS；跳过 {len(HOST_ORACLE_SKIP)} 个目标专属形态")
 
     def battery(stage_trv, tag):
         pok = pbad = 0
@@ -330,6 +345,23 @@ def main():
             else:
                 pbad += 1
                 print(f"  FAIL [probe-{tag} {name}] 恒等={same} exit={ex} want={want}")
+        # DEF-INT-LIT-01：自举编译器也必须在累加器回绕前拒绝超宽字面量，且不留产物。
+        for name, src in LEX_REJECTS:
+            psrc = _bootstrap.project_tmp("l3", "%s_%s.c" % (tag, name))
+            pout = _bootstrap.project_tmp("l3", "%s_%s.trv" % (tag, name))
+            os.makedirs(os.path.dirname(psrc), exist_ok=True)
+            with open(psrc, "w") as f:
+                f.write(src + "\n")
+            if os.path.exists(pout):
+                os.remove(pout)
+            r = compile_with(stage_trv, psrc, pout)
+            msg = (r.stderr or "") + (r.stdout or "")
+            ok = (r.returncode != 0 and "literal overflow" in msg and not os.path.exists(pout))
+            if ok:
+                pok += 1
+            else:
+                pbad += 1
+                print(f"  FAIL [probe-{tag} {name}] rc={r.returncode} artifact={os.path.exists(pout)} {msg[-160:]!r}")
         # 导入变参（未给原型）：guest 编译器必须从 TRVO 的 `FUNC name nparams v`
         # 得知变参并布置参数块。这条路径依赖 guest 运行库的真实能力（如极简
         # sscanf），宿主编译器查不出来——曾令 stage1 产物在 stage2 上 exit 2。
