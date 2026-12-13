@@ -2880,7 +2880,7 @@
    "heap_note": "42.6%（tests/trirv_selfhost_heap.py 实测 21436083 / 50266112 tryte）",
    "decision": "根因：expr_type_calc 没有 N_IF 分支，条件表达式恒报 int。后果两类：_Generic(c?x:y, double:…) 读 int 支；混合算术 (c?a:b)+1.0 把 TF45 raw 当整数做 i2f。修法：新增 cond_arm_type 做 C23 6.3.1.1 整数提升（bool/char 系/short/enum→int）；N_IF 分支先提升两臂、数组退化为指针、任一侧指针取指针、任一侧 P5 复数保留载体，其余走 type_usual_arith；两臂同为结构体时取结构体。声明初始化/赋值/return 三处对 N_IF 本就在 rsafe 白名单外、不做整浮换算（既有闭环），保留为回归；本条修的是类型视图与算术上下文。差分归因：三目结果类型从 int 改为无符号（size_t）后，self / trirv_arena_unit.c / trirv_type_whitebox.c 的目标层出现 SLT→SLTU、DIV→DIVU、tri_ckd_norm_s→tri_ckd_norm_u 的正确化；运行语义由 Arena 三列 16/0（宿主输出一致）、Type 白盒 16/0 与 L3 固定点交叉验证，属预期内产物变化，基线随即前移到本笔并留迁移记录。",
    "new_suite": "新增 tests/trirv_cc_cond_type.py：G1–G6 的 _Generic 关联（双浮点/混合/long long/unsigned/指针/char 提升）+ V1–V4 运行期逐 tryte 恒等与 V5/V6 整数、结构体回归，12/0；--red 16/0（变异把 N_IF 退回恒 int：G1 读 2、V3 值被改坏；V1/V2/V4 由 rsafe 闭环保持绿，作回归）。新增 tests/matrix/cond_expr.c 模块（3 正例 + 3 边界）并登记矩阵运行器；runner 套件 235。",
-   "gate": "条件类型锁：12/0；--red：16/0；基线红锁 6/12（G1–G5 与 V3 真红）。模块矩阵：117 PASS / 0 FAIL（形状 97 + 错误形态 6 + 能力上限 4）。L3：冒烟 PASS、探针 oracle 23 例一致（跳过 3 个目标专属形态）、stage1 电池 29/0、stage2 电池 29/0、固定点 stage2≡stage1 PASS（hermetic 默认关）。gate_fast：类型 16/0（495 项）、覆盖率 8/0、VMT 36/0、堆 16/0 峰值 21436083 = 42.6%；差分按预期变化——目标 48 例中 45 相同、3 不同（self、trirv_arena_unit.c、trirv_type_whitebox.c），最终链接 4 例中 1 相同、3 不同，ASan/UBSan 0；差异逐条归因为无符号三目的正确化，基线前移随下一笔单独提交。",
+   "gate": "条件类型锁：12/0；--red：16/0；基线红锁 6/12（G1–G5 与 V3 真红）。模块矩阵：117 PASS / 0 FAIL（形状 97 + 错误形态 6 + 能力上限 4）。L3：冒烟 PASS、探针 oracle 23 例一致（跳过 3 个目标专属形态）、stage1 电池 29/0、stage2 电池 29/0、固定点 stage2≡stage1 PASS（hermetic 默认关）。gate_fast：类型 16/0（495 项）、覆盖率 8/0、VMT 36/0、堆 16/0 峰值 21436083 = 42.6%；差分两段记录——① 对旧基线 4347419：目标 48 例中 45 相同、3 不同（self、trirv_arena_unit.c、trirv_type_whitebox.c），最终链接 1/4 相同，ASan/UBSan 0，差异逐条归因为无符号三目的 SLT→SLTU、DIV→DIVU、ckd_norm_s→ckd_norm_u；② G-DIFFID 前移 4347419 → a96d2db 后以新基线复跑：目标 48/48、最终链接 4/4 相同、ASan/UBSan 0，成立。",
    "asan_audit": "实跑：官方 diffid ASan/UBSan 候选列；ASan/UBSan 报错 0（产物差异已归因，不计为 sanitizer 报错）",
    "census": [
     "cc",
@@ -2892,7 +2892,7 @@
     "DEF-F2BOOL-CAST-01、DEF-COMPOUND-AGG-01、DEF-FNEG-CONTEXT-01：按 M4-pending 与 B4-e 排期。"
    ],
    "evidence": "tmp/routeb/cond_type_l3.log；tmp/routeb/cond_type_gate_fast.log（含差异清单与堆）；归因副本 tmp/routeb/condtype_diag/a_B.trvo / a_C.trvo（含 SLT→SLTU、DIV→DIVU、ckd_norm_s→_u）；Arena 三列 16/0 与 Type 白盒 16/0 为运行语义交叉证据。",
-   "next": "先本地提交本笔修复；随后单独提交 G-DIFFID 基线前移（4347419 → 本笔），记录三输入差异归因与迁移证据，再以新基线复跑 gate_fast 确认 48/48 + 4/4。之后 DEF-FCMP-TYPE-01 红锁/根修独立提交，再做 F2BOOL-CAST-01、COMPOUND-AGG-01 与 B4-e，继续 M3.5 后续与 M4。"
+   "next": "G-DIFFID 基线前移单独提交（4347419 → a96d2db），迁移证据写进 tools/diffid.py 基线史与 docs/hard-gates.md；随后 DEF-FCMP-TYPE-01 先红锁再根修，独立提交；再做 F2BOOL-CAST-01、COMPOUND-AGG-01 与 B4-e，继续 M3.5 后续与 M4。"
   }
  ]
 }
