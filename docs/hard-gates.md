@@ -496,6 +496,10 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 
 
 
+- **测试不得依赖别的套件留下的产物**（2026-12-13）：运行库单元用 `_build_cache.ensure_trvo` 按内容键现编，不直接拿
+  `tmp/selfhost_heap/*.trvo` 这类 leftover。反例：`trirv_cc_trampo.py` 与 `trirv_cc_fcompound.py` 在主树里一直绿
+  （堆探针留下的产物在），B4.5-0′ 的第一次冷缓存全量才红（231 套 229 / 2）——主树门禁查不出这类依赖，
+  **新套件落地后的第一次冷缓存全量是必跑项**，不以主树的 fast 全量代替。`tools/diffid.py` 同理不默认读 `tmp/selfhost_heap/`。
 - **HIR 校验器逐层扩展**：层 1（记录级）→ 层 2（函数级）→ 后续层随特性加；每加一层都要能红自证，并回写
   [`INVARIANTS.md`](INVARIANTS.md) 的「HIR 校验器接口」一节。
 - **定长表纪律**：任何里程碑新增的定长表都过 G-M3-3 的四条验收标准。

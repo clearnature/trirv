@@ -307,6 +307,7 @@ B3-4 按「从死到活」拆六笔串行（U1-0 → U1-1 → U1-2 → U2 → U3
 - **锁**：`tests/trirv_cc_fparse_edge.py` 69/0（`--red` 12 个变异全命中；基线 `789253c` 12 PASS / 45 FAIL，rc=1）；`tests/trirv_declit_unit.py` 12/0（`--red` 6/6）；`tests/trirv_cc_include_dotdot.py` 13/0（`--red` 命中；基线 4 PASS / 9 FAIL）。既有三套换共享判据：`float_parse` 29/0、`float_threeway` 17/0、`float_libc_e2e` 4966/0。
 - **门禁实测**（最终树整链 `tmp/routeb/b45/final_chain.log`）：实现标准锁 207/0；快车道 rc=0（395 秒）——类型单元 16/0（495 项）、覆盖率 8/0、VMT 36/0、差分恒等成立（目标文件 48 / 0、最终链接 4 / 4、self 920,825 B、ASan/UBSan 0）、堆 16/0 峰值 21,236,760 = 42.2%；L3 默认固定点成立（stage1 25/0、stage2 25/0、逐字节一致）、hermetic 成立（self2h≡self3h，920,825 B）；musl 批 trirv_cc 列 65 / 66；tri-tcc 列 59 / 67。
 - **同批落地的门禁加固**（用户第 4 条「静默绿堵死」，独立提交）：`tools/diffid.py` 入库、基线前移、两层接受数设下限、九项故障注入；`tests/trirv_selfhost_l3.py` 非固定点改真红。发现与数字见 `docs/hard-gates.md` G-DIFFID。
+- **冷缓存全量（无缓存 worktree）**：第一遍 @ `87905c6` 合计 231 套 960.8s，PASS 229 / FAIL 2——红的是 `trirv_cc_trampo.py` 与 `trirv_cc_fcompound.py`：两套直接拿堆探针留下的 `tmp/selfhost_heap/*.trvo`，主树里有 leftover 所以一直绿，冷缓存里先于堆探针跑就红。新套件落地后的第一次冷缓存全量是必跑项，主树的 fast 全量代替不了（已写入 `docs/hard-gates.md` 落地约束）。改用 `_build_cache.ensure_trvo` 按内容键现编（`c974333`）；第二遍 @ `c974333` 合计 231 套 874.7s，PASS 231 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0，全部通过。
 - **量证到、本笔不修**：DEF-INT-LIT-01（超长整数字面量静默编过：39 个 9、10^39、41 个 9、≥128 位一切）——独立缺陷子批，先红锁后修。
 
 ## 后果与验收
