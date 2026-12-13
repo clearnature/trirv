@@ -3394,6 +3394,7 @@ static Node* parse_primary(void){
     return nnew(N_ERR);
 }
 static int ty_has_ptr(Type *t);   /* 前置：类型图里任一层是指针（定义在指针初始化检查之前） */
+static int type_is_complex_t(Type *t);   /* 前置：_Complex 载体（struct __trv_complex）判定 */
 static Node* parse_postfix(void){
     Node*n=parse_primary();
     for(;;){
@@ -4036,7 +4037,10 @@ static Node* parse_assign(void){
          * 于是被放行、再被代码生成整块拷贝，值静默不变。判据放在解析层展开处：
          * 总是执行，解析错误保证零产物，且类型在此已登记。 */
         { Type*clt=expr_type_adt(l);
-          if(clt&&(type_kind(clt)==TY_STRUCT||type_kind(clt)==TY_UNION))
+          /* P5 `_Complex` 在载体层是 struct __trv_complex，但语义上是算术类型
+           * （C23 6.2.5p11），复合赋值合法；不排除会把 `z1 += z2` 误拒。 */
+          if(clt&&!type_is_complex_t(clt)
+             &&(type_kind(clt)==TY_STRUCT||type_kind(clt)==TY_UNION))
               cx_errorf("L%d: error: compound assignment '%s=' to aggregate type is not allowed"
                         " (C23 6.5.16.2 requires an arithmetic type)\n",(int)x->numw,op); }
         return x;
