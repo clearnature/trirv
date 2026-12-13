@@ -5449,7 +5449,11 @@ static int fsem(Node *n, int line){
            && !float_truth_ok(NULL,expr_type_adt(n->cond),NULL))
             float_on(line,"truth","?:",expr_type_adt(n->cond));
         f=fsem(n->then,line); g=fsem(n->els,line);
-        if(f>=0&&g>=0&&f!=g) float_conv(line, f?n->then:n->els, NULL, f?n->els:n->then, NULL);
+        /* B4-e：两臂整浮性不同时按标量转换放行（C 6.5.15 常用算术转换），
+         * eval 的 N_IF 在选中臂落槽后发射 FCVT；指针 / 复数 / 聚合体仍拒。 */
+        if(f>=0&&g>=0&&f!=g
+           && !float_conv_ok(f?n->then:n->els,NULL,f?n->els:n->then,NULL))
+            float_conv(line, f?n->then:n->els, NULL, f?n->els:n->then, NULL);
         return f<0?g:f;
     case N_CAST:
         f=fsem(n->e,line); g=(n->cx&&n->cx->fty)?type_is_float_t(n->cx->fty):0;   /* 目标语义类型在 cx->fty（桥接清零批） */
@@ -10674,6 +10678,13 @@ static int farith_slot_walk(Node*n){
                 float_conv_slot_seen=1; break;
             }
         }
+    /* B4-e：三目两臂的整浮转换（eval 的 N_IF 发射 emit_fcvt_raw）需 F 搬运槽。
+     * 语句 if 的 expr_type_adt 不是浮点、两臂是语句，float_conv_ok 恒 0，不误置位。 */
+    if(n->k==N_IF && n->then && n->els){
+        Type*rt=expr_type_adt(n);
+        if(rt&&(float_conv_ok(n->then,NULL,NULL,rt)||float_conv_ok(n->els,NULL,NULL,rt)))
+            float_conv_slot_seen=1;
+    }
     /* U3：浮点字面量参与（如 int a=1.0 的声明初始化、a=1.0 赋值）——
      * 这些节点在代码生成期可能触发 FCVT；误判只多占帧，漏判会写出帧外。 */
     if(n->k==N_NUM && n->s && !strcmp(n->s,TRV_FLT_MARK)) float_conv_slot_seen=1;
@@ -12217,13 +12228,18 @@ static int eval_r(Node*n){
         int d=CG.TPOOL[d0];
         CG.TDN=d0+1;                          /* 预留结果槽 */
         Type*tcrt=bitint_result_t(expr_type_adt(n->then),expr_type_adt(n->els)); /* 两臂都是位精度：按常用算术转换回绕；与 int 混合则按 int（clang 实测 c?x:9 得 9） */
+        Type*trt=expr_type_adt(n);            /* B4-e：结果类型（两臂常用算术转换）——选中臂按它转换 */
         int a=eval(n->then);
         if(a!=d) emit_ri("ADDI", d, a, 0);
+        if(trt&&float_conv_ok(n->then,NULL,NULL,trt))
+            d=emit_fcvt_raw(d,type_is_float_t(trt),d0);   /* B4-e：int 臂 → 浮点结果 */
         if(tcrt) bitint_canon_t(tcrt,d);
         emit_jal(ZERO, end);
         lbl(els);
         int b=eval(n->els);
         if(b!=d) emit_ri("ADDI", d, b, 0);
+        if(trt&&float_conv_ok(n->els,NULL,NULL,trt))
+            d=emit_fcvt_raw(d,type_is_float_t(trt),d0);
         if(tcrt) bitint_canon_t(tcrt,d);
         lbl(end);
         CG.TDN=d0+1;
