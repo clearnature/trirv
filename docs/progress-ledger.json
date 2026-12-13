@@ -2923,6 +2923,36 @@
    ],
    "evidence": "tmp/routeb/cmp_type_l3.log；tmp/routeb/cmp_type_gate_fast.log（旧基线差异与堆）；tmp/routeb/cmp_type_gate_fast_base.log（新基线 48/48+4/4）；归因副本 tmp/routeb/condtype_diag/g_B.trvo / g_C.trvo。",
    "next": "本地提交 G-DIFFID 基线前移（a96d2db → bc25c21），随后 DEF-F2BOOL-CAST-01 红锁/根修独立提交；再做 COMPOUND-AGG-01 与 B4-e，继续 M3.5 后续与 M4。"
+  },
+  {
+   "batch": "独立缺陷子批 DEF-F2BOOL-CAST-01（2026-12-13）：浮点值转 _Bool 在所有路径按非零即真",
+   "commit": "本笔",
+   "src_sha256_16": "8d928309bc63da14",
+   "lines": 16313,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21464991,
+   "heap_note": "42.7%（tests/trirv_selfhost_heap.py 实测 21464991 / 50266112 tryte）",
+   "decision": "根因：浮点→_Bool 的强转与声明初始化走 eval_narrow_src 的 f2i（FCVT.W.T 向零截断），0.5 / 1e-10 变 0；实参与返回的该转换又被 float_guard 当数值整浮转换整体拒绝。另 -0.0 的 TF45 raw 非零，按 raw != 0 判真会错。修法：所有浮点→_Bool 路径统一 emit_ftruth（FEQ 与 +0.0）——eval_cast 的 TY_BOOL 分支、N_DECL 的 N_NUM 快路径与通用转换块、gen_init_at 标量转换、N_RETURN、eval_call 实参（快路径对 bool 形参的浮点实参让路，慢路径求值后真值化）；语义层 fsem_call 与 N_RETURN 仅放行「浮点→_Bool 且非复数分量」这一真值转换，其余整浮转换拦截不变。整数→_Bool 仍按非零归一；赋值语句 B4-d 已修，保留回归。",
+   "new_suite": "新增 tests/trirv_cc_f2bool.py：B1–B17 覆盖声明 / 强转 / 存 int / ±0.0 / 1e-10 / -0.5 / 实参 / 返回 / 数组元素 / 全局静态 / 赋值与复合赋值回归 / 聚合体成员 / 常量折叠，17/0；--red 21/0（强转分支退回 f2i：B2 变 0，声明路径 B1 对照仍为 1）。新增 tests/matrix/bool_conv.c 模块（3 正例 + 3 边界）并登记矩阵运行器；runner 套件 237。",
+   "gate": "浮点转 Bool 锁：17/0；--red：21/0；基线红锁 6/17（B1–B3、B6–B12、B16 红）。模块矩阵：129 PASS / 0 FAIL（形状 109 + 错误形态 6 + 能力上限 4）。L3：冒烟 PASS、探针 oracle 23 例一致（跳过 3 个目标专属形态）、stage1/stage2 电池 29/0、固定点 stage2≡stage1 PASS。gate_fast rc=0（305 秒）：类型 16/0（495 项）、覆盖率 8/0、VMT 36/0、差分恒等成立（目标 48/48、链接 4/4、ASan/UBSan 0）、堆 16/0 峰值 21464991 = 42.7%。",
+   "asan_audit": "实跑：官方 diffid ASan/UBSan 候选列；目标 48/48、链接 4/4；ASan/UBSan 报错 0",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "observed_not_fixed": [
+    "DEF-COMPOUND-AGG-01：struct S s; s *= 1; 仍被接受且不改值；下一笔独立处理（低优先）。",
+    "DEF-FNEG-CONTEXT-01：并入 B4-e 的 fsem 逐形态放行。"
+   ],
+   "evidence": "tmp/routeb/f2bool_l3.log；tmp/routeb/f2bool_gate_fast.log（含 diffid 与堆）；专锁与变异的复跑命令为 python3 tests/trirv_cc_f2bool.py [--red]。",
+   "next": "本地提交本笔修复，不推。随后 DEF-COMPOUND-AGG-01：聚合体左值配整数/浮点右值的复合赋值必须拒绝且无产物，同时回归合法标量与指针算术；然后 B4-e 契约清零（含 DEF-FNEG-CONTEXT-01）、降级方言设计、HIR L2、U4-a′ 与 M4。"
   }
  ]
 }

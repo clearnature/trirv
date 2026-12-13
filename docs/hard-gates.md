@@ -34,7 +34,8 @@
 | G-FLOAT-STATIC-INIT | 静态浮点初值按叶子目标类型求值（DEF-FLOAT-STATIC-INIT-01） | B4.5-a（2026-12-13） | **已落地**（`trirv_cc_fstatic_init.py` 142/0、`--red` 8/8；基线 15/123；锁外扫掠 396 无不符；矩阵 109/0；主树 fast 213/213；冷缓存全量 233/233 PASS，strict oracle 自动串行重试后通过） | 本页「持续：静态浮点初值」；不变量 I-31；架构页 `arch/aggregate-init-engine.md` |
 | G-INT-LIT-RANGE | 整数字面量在乘加前按 45-trit 字域拒绝（DEF-INT-LIT-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_int_lit.py` 28/0、`--red` 32/0；boundary.c 新增 46-trit @reject；模块矩阵 111/0；3^44 与 12^19 可接受，3^45 与 12^20 拒绝） | 不变量 I-32；`tests/matrix/boundary.c`；持续：整数字面量范围 |
 | G-COND-TYPE | 条件表达式结果类型为两臂整数提升后的常用算术转换（DEF-COND-TYPE-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_cond_type.py` 12/0、`--red` 16/0；基线 6/12；cond_expr 模块 3 正例 + 3 边界，矩阵 123/0） | 不变量 I-33；`tests/matrix/cond_expr.c`；持续：条件表达式结果类型 |
-| G-CMP-TYPE | 比较 / 逻辑运算结果类型恒为 int（DEF-FCMP-TYPE-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_cmp_type.py` 14/0、`--red` 18/0；基线 4/14；cmp_expr 模块 3 正例 + 3 边界，矩阵 123/0） | 不变量 I-34；`tests/matrix/cmp_expr.c`；持续：比较与逻辑结果类型 |
+| G-CMP-TYPE | 比较 / 逻辑运算结果类型恒为 int（DEF-FCMP-TYPE-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_cmp_type.py` 14/0、`--red` 18/0；基线 4/14；cmp_expr 模块 3 正例 + 3 边界，矩阵 129/0） | 不变量 I-34；`tests/matrix/cmp_expr.c`；持续：比较与逻辑结果类型 |
+| G-F2BOOL | 浮点值转 `_Bool` 按非零即真（DEF-F2BOOL-CAST-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_f2bool.py` 17/0、`--red` 21/0；基线 6/17；bool_conv 模块 3 正例 + 3 边界，矩阵 129/0） | 不变量 I-35；`tests/matrix/bool_conv.c`；持续：浮点转 Bool |
 | G-ASM-FIXPOINT | 汇编布局定点与同坐标判距 | M3.5 | 已落地（DEF-RELAX-01） | [架构页](arch/asm-fixpoint.md)、I-29、账本 116 |
 | G-TRAMPO-LO | 压缩 TRV2 跳板低段可重写 | M3.5 | 已落地（DEF-TRAMPO-LO-01；T6–T8 + M3） | `trirv_cc_trampo.py`、I-30、`ARCH-TRAMPO-PREFLIGHT.md`、账本 117 |
 | G-DIFFID | 差分恒等（两层 + ASan/UBSan 列，接受数有下限） | M2-3b 起每批 | **已落地**（`tools/diffid.py`：rc 0/1/2；故障注入 9/9；基线 2026-12-13 由 `2e3241b` → `789253c` → `4347419` → `a96d2db` → `bc25c21`；第三、四次分别因 DEF-COND-TYPE-01 与 DEF-FCMP-TYPE-01 的语义修正，迁移证据见本节末） | 本页「持续：差分恒等」 |
@@ -509,6 +510,14 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 - **验收**：`tests/trirv_cc_cmp_type.py` 14/0、`--red` 18/0；基线 4/14（C1–C9、C11 真红；C10 与 if/整数/char 回归）。`tests/matrix/cmp_expr.c` 3 正例 + 3 边界，模块矩阵 123/0；L3 见账本 121。
 - **数据边界**：浮点比较仍由 `emit_fcmp_v` 的 VM `tf_cmp` 决定真假，本条只定结果类型；long long 比较的结果类型由 long long 改为 int 属标准语义。
 - **定位**：I-34；`tests/matrix/cmp_expr.c`；账本 121。
+
+## 持续：浮点转 Bool（G-F2BOOL）
+
+- **触发**：改 `eval_cast` 的 `_Bool` 分支、声明 / 实参 / 返回的浮点转换判据、`emit_ftruth` 或静态初值的 bool 分支。
+- **不变量**：浮点 → `_Bool` 在所有路径按「非零即真」：±0.0 假，0.5 / 1e-10 / -0.5 真；用 `emit_ftruth`（FEQ +0.0），不用 f2i 截断，也不用 `raw != 0`（-0.0 raw 非零）。实参 / 返回的该转换在语义层放行（真值不是数值整浮转换）。
+- **验收**：`tests/trirv_cc_f2bool.py` 17/0、`--red` 21/0；基线 6/17（B1–B3、B6–B12、B16 红）。`tests/matrix/bool_conv.c` 3 正例 + 3 边界，模块矩阵 129/0；L3 见账本 122。
+- **数据边界**：整数 → `_Bool` 仍按非零归一（B4-d 起）；浮点赋值语句已由 B4-d 走 `emit_ftruth`，作为回归保留。
+- **定位**：I-35；`tests/matrix/bool_conv.c`；账本 122。
 
 ## 持续：差分恒等（G-DIFFID）
 

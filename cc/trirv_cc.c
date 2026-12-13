@@ -5270,7 +5270,11 @@ static int fsem_call(Node *n, int line){
     for(i=0;i<n->cx->nargs;i++){
         int af=fsem(n->cx->args[i],line);
         Type *pa=fn_param_adt_now(n->s,i);
-        if(pa&&af>=0&&af!=type_is_float_t(pa)) float_conv(line, n->cx->args[i],NULL,NULL,pa);
+        /* DEF-F2BOOL-CAST-01：浮点实参 → _Bool 形参是可行真值转换（emit_ftruth），
+         * 不属被拦截的数值整浮转换；复数分量仍拒。 */
+        if(pa&&af>=0&&af!=type_is_float_t(pa)
+           && !(type_kind(pa)==TY_BOOL&&!expr_has_cx_part(n->cx->args[i])))
+            float_conv(line, n->cx->args[i],NULL,NULL,pa);
     }
     { Type *ra=fn_ret_adt(n->s); return ra?type_is_float_t(ra):0; }
 }
@@ -5440,7 +5444,10 @@ static void fsem_stmt(Node *n, int line){
     case N_RETURN:
         if(n->expr){
             i=fsem(n->expr,line);
-            if(SYM.CUR_FN_RET_ADT&&i>=0&&i!=type_is_float_t(SYM.CUR_FN_RET_ADT)) float_conv(line, n->expr,NULL,NULL,SYM.CUR_FN_RET_ADT);
+            /* DEF-F2BOOL-CAST-01：浮点表达式 return 给 _Bool 函数是真值转换，放行 */
+            if(SYM.CUR_FN_RET_ADT&&i>=0&&i!=type_is_float_t(SYM.CUR_FN_RET_ADT)
+               && !(type_kind(SYM.CUR_FN_RET_ADT)==TY_BOOL&&!expr_has_cx_part(n->expr)))
+                float_conv(line, n->expr,NULL,NULL,SYM.CUR_FN_RET_ADT);
         }
         break;
     case N_IF:
@@ -11142,8 +11149,15 @@ static int eval_cast(Node*n,int d0){
             return d;
         }
         if(ck_kind==TY_BOOL){
-            /* (_Bool)v = v != 0（C 6.3.1.2）：一条 SLTU */
-            int v=eval_narrow_src(n->e,d0);      /* U4-a：源浮点先 f2i 再归一 */
+            /* (_Bool)v = v != 0（C 6.3.1.2）。DEF-F2BOOL-CAST-01：源是浮点时必须走
+             * 真值转换（FEQ(a,+0.0)）——先 f2i 向零截断会把 0.5 / 1e-10 变成 0，
+             * 而 -0.0 的 raw 非零，raw != 0 又会把它判真。 */
+            Type*et=expr_type_adt(n->e);
+            if(et&&type_is_float_t(et)&&!expr_has_cx_part(n->e)){
+                int v=eval(n->e);
+                return emit_ftruth(v,d0);
+            }
+            int v=eval_narrow_src(n->e,d0);      /* U4-a：窄化整数源原样归一 */
             return bool_canon_value(type_basic(CX.types,TY_BOOL),v);
         }
         if(ck_kind==TY_TBOOL){
@@ -11929,6 +11943,14 @@ static int eval_call(Node*n,int d0){
             if(arg->k==N_VAR){ LocVar*v=findloc(arg->s); if(v&&!(v->adt&&type_kind(v->adt)==TY_ARRAY)&&!struct_of(v->adt)) continue; }   /* C2-b */
             fast=0;
         }
+        /* DEF-F2BOOL-CAST-01：_Bool 形参的浮点实参需要真值转换，不走直接装载快路径 */
+        for(int i=0;i<nargs&&fast;i++){
+            Type*pa=fn_param_adt_now(n->s,i);
+            if(pa&&type_kind(pa)==TY_BOOL){
+                Type*at=expr_type_adt(n->cx->args[i]);
+                if(at&&type_is_float_t(at)&&!expr_has_cx_part(n->cx->args[i])) fast=0;
+            }
+        }
         if(fast){
             for(int i=0;i<nargs;i++){
                 Node*arg=n->cx->args[i];
@@ -11991,6 +12013,14 @@ static int eval_call(Node*n,int d0){
                 struct 实参求值结果就是首地址（C 的按值传参由被调方入口拷贝实现）。 */
             for(int i=0;i<nargs;i++){
                 int r=eval(n->cx->args[i]);
+                /* DEF-F2BOOL-CAST-01：_Bool 形参收浮点实参时按真值（FEQ），
+                 * 不把 raw 直接写进参数槽再靠 raw != 0 判真（-0.0 会错）。 */
+                { Type*pa=fn_param_adt_now(n->s,i);
+                  if(pa&&type_kind(pa)==TY_BOOL){
+                      Type*at=expr_type_adt(n->cx->args[i]);
+                      if(at&&type_is_float_t(at)&&!expr_has_cx_part(n->cx->args[i]))
+                          r=emit_ftruth(r,CG.TDN);
+                  } }
                 store_off(r, 8, arg_stage+i*9, slot_int_t());
                 CG.TDN=d0+tkeep;
             }
@@ -12205,7 +12235,11 @@ static void gen_init_at(Type*adt,int off,Node*init,int*slot){
            && !(adt&&(type_kind(adt)==TY_PTR||type_kind(adt)==TY_ARRAY))
            && !expr_has_cx_part(init)){
             int d0=CG.TDN;
-            r=emit_fcvt_raw(r, taf?1:0, d0);   /* 目标浮点←i2f，目标整数←f2i */
+            /* DEF-F2BOOL-CAST-01：_Bool 目标 ← 浮点标量按真值（FEQ），不先截断 */
+            if(ivf&&adt&&type_kind(adt)==TY_BOOL)
+                r=emit_ftruth(r,d0);
+            else
+                r=emit_fcvt_raw(r, taf?1:0, d0);   /* 目标浮点←i2f，目标整数←f2i */
         }
     }
     /* 结构体目标 + 值类型为聚合体的表达式（`struct Q q = { p, 3 }`、`{ mk(1,2), 3 }`、
@@ -12499,7 +12533,11 @@ static void gen_stmt_r(Node*n){
                 if(ivf!=vtf){   /* U3：整浮字面量初始化须经 FCVT，不能直接装入 */
                     int d0=CG.TDN; int tmp=tacq();
                     load_imm128(tmp,ini->numw);
-                    int cv=emit_fcvt_raw(tmp,vtf?1:0,d0);   /* i2f / f2i */
+                    int cv;
+                    /* DEF-F2BOOL-CAST-01：_Bool ← 浮点字面量按真值，不先截断 */
+                    if(ivf&&v->adt&&type_kind(v->adt)==TY_BOOL&&!expr_has_cx_part(ini))
+                        cv=emit_ftruth(tmp,d0);
+                    else cv=emit_fcvt_raw(tmp,vtf?1:0,d0);   /* i2f / f2i */
                     if(cv!=v->reg) emit_ri("ADDI",v->reg,cv,0);
                 } else {
                     load_imm128(v->reg,ini->numw);
@@ -12546,7 +12584,11 @@ static void gen_stmt_r(Node*n){
                    && !(v->adt&&(type_kind(v->adt)==TY_PTR||type_kind(v->adt)==TY_ARRAY))
                    && !expr_has_cx_part(n->dx->dinit[i])){
                     int d0=CG.TDN;
-                    r=emit_fcvt_raw(r,vtf?1:0,d0);
+                    /* DEF-F2BOOL-CAST-01：_Bool 目标 ← 浮点表达式按真值（FEQ） */
+                    if(ivf&&v->adt&&type_kind(v->adt)==TY_BOOL)
+                        r=emit_ftruth(r,d0);
+                    else
+                        r=emit_fcvt_raw(r,vtf?1:0,d0);
                 }
             }
             if(v->spilled){
@@ -12646,6 +12688,12 @@ static void gen_stmt_r(Node*n){
         } else if(n->expr){ int r=eval(n->expr);
             /* 返回类型是 _BitInt(N)：`return 9;`（_BitInt(4)）交给调用方的必须是 −7 */
             if(CG.FUNC_RET_BITW) bitint_canon(r,CG.FUNC_RET_BITW,CG.FUNC_RET_BITS);
+            /* DEF-F2BOOL-CAST-01：返回 _Bool 且表达式是浮点标量 → 真值（FEQ），不先截断 */
+            if(CG.FUNC_RET_BOOL&&n->expr){
+                Type*rte=expr_type_adt(n->expr);
+                if(rte&&type_is_float_t(rte)&&!expr_has_cx_part(n->expr))
+                    r=emit_ftruth(r,CG.TDN);
+            }
             /* 返回类型是 _Bool：`return 5;` 交给调用方的必须是 1（转换在被调方做） */
             if(CG.FUNC_RET_BOOL) r=bool_canon_value(type_basic(CX.types,TY_BOOL),r);
             if(r!=10) emit_ri("ADDI", 10, r, 0); }
