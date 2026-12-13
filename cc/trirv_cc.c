@@ -5222,6 +5222,15 @@ static int is_float_cmp_op(const char*op);     /* B4-a：关系比较算子，fs
 /* B4-b：浮点真值/比较是否真实支持——opt=NULL 裸真值（单操作数浮点），
  * opt 非 NULL 关系比较（两侧至少一个浮点）。复数/指针/数组一律不支持。 */
 static int float_truth_ok(const char*opt,Type*lt,Type*rt);
+/* B4-e：&&/|| 的操作数只需是标量真值（C 6.5.14「each of the operands shall have
+ * scalar type」）：浮点标量走 emit_ftruth（FEQ(a,+0.0)，-0.0 为假），整数 / 指针 /
+ * 数组（求值为首地址）走 SLTU(x != 0)。复数载体（P5，结构体表示）与聚合体不在内。 */
+static int truth_scalar_ok(Type *t){
+    if(!t) return 1;                        /* 类型未知：按整数口径，行为与放行前一致 */
+    if(type_is_complex_t(t)) return 0;
+    int k=type_kind(t);
+    return k!=TY_STRUCT&&k!=TY_UNION;
+}
 static int fsem(Node *n, int line);
 /* 初始化式对目标语义类型 tadt 的整浮转换检查。标量：初始化表达式（或单元素花括号）；数组：逐元素
  * 按元素类型；结构体/联合体：花括号项数不超过成员数、成员全是标量时逐成员对照，其余（嵌套聚合、
@@ -5356,11 +5365,13 @@ static int fsem(Node *n, int line){
             && (type_is_float_t(lt)||type_is_float_t(rt));
         if(float_cmp_ok) return 0;                       /* 比较结果是整数 */
         /* B4-c: 真值放行——&&/|| 两侧浮点由 emit_ftruth 的 FEQ(a,+0.0) 短路实现，
-         * 结果落整数域（0/1）——返回 0。-0.0 已可构造且语义正确。 */
+         * 结果落整数域（0/1）——返回 0。-0.0 已可构造且语义正确。
+         * B4-e：不再要求两侧都是浮点——每侧只需是标量真值（浮点侧 FEQ、整数/指针侧
+         * SLTU，eval_bin 按每侧类型分派）；复数载体与聚合体仍拒。 */
         int float_logic_ok = (!strcmp(op,"&&")||!strcmp(op,"||"))
             && !expr_has_cx_part(n) && (f>0||g>0)
-            && float_truth_ok(NULL,expr_type_adt(n->l),NULL)
-            && float_truth_ok(NULL,expr_type_adt(n->r),NULL);
+            && truth_scalar_ok(expr_type_adt(n->l))
+            && truth_scalar_ok(expr_type_adt(n->r));
         if(float_logic_ok) return 0;
         float_on(line, (!strcmp(op,"&&")||!strcmp(op,"||"))?"truth"
                      : (op[0]=='<'||op[0]=='>'||!strcmp(op,"==")||!strcmp(op,"!="))?"comparison":"arithmetic",
@@ -11295,21 +11306,25 @@ static int eval_bin(Node*n,int d0){
             CG.TDN=d0+1; return r;
         }
         if(!strcmp(op,"&&")||!strcmp(op,"||")){          /* C 短路语义 */
-            /* B4-c: -0.0 已可构造，&&/|| 两侧走 emit_ftruth 的 FEQ(a,+0.0)。 */
+            /* B4-c: -0.0 已可构造，浮点侧走 emit_ftruth 的 FEQ(a,+0.0)。
+             * B4-e：按每侧自己的类型取真值——此前只有「两侧都是浮点」才走 FEQ，
+             * 混合形态被 fsem 整体拒；放行后若仍按整侧口径会把 -0.0 判真。
+             * 整数 / 指针 / 数组侧仍 SLTU(x != 0)。 */
             int ltf=float_truth_ok(NULL,expr_type_adt(n->l),NULL)
-                  && float_truth_ok(NULL,expr_type_adt(n->r),NULL)
-                  && !expr_has_cx_part(n);
+                  && !expr_has_cx_part(n->l);
+            int rtf=float_truth_ok(NULL,expr_type_adt(n->r),NULL)
+                  && !expr_has_cx_part(n->r);
             int a=eval(n->l);
             int d=dstof(a);
             if(ltf){
                 int lv=emit_ftruth(a,CG.TDN);
                 if(lv!=d) emit_ri("ADDI", d, lv, 0);
-            } else emit_rr("SLTU", d, ZERO, a);   /* 整数：bool(x) = (x != 0) */
+            } else emit_rr("SLTU", d, ZERO, a);   /* 整数/指针：bool(x) = (x != 0) */
             char*shortl=newlbl("short"),*endl=newlbl("logic");
             emit_branch(!strcmp(op,"&&")?"BEQ":"BNE", d, ZERO, shortl);
             int b=eval(n->r);
             int bd=dstof(b);
-            if(ltf){
+            if(rtf){
                 int rv=emit_ftruth(b,CG.TDN);
                 if(rv!=bd) emit_ri("ADDI", bd, rv, 0);
             } else emit_rr("SLTU", bd, ZERO, b);
