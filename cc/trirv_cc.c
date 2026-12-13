@@ -5318,7 +5318,11 @@ static int fsem(Node *n, int line){
                 && !float_neg_ok)
             float_on(line, !strcmp(n->s,"-")?"negation":!strcmp(n->s,"!")?"truth":"operation", n->s,
                      expr_type_adt(n->e));
-        return 0;
+        /* B4-e（DEF-FNEG-CONTEXT-01）：一元负的结果仍是浮点值（C 6.5.3.3；expr_type_calc
+         * 自 B4-c 起已按此标注）。此前恒返回 0，外层赋值/二元操作数/return 把 -a 当整数，
+         * `x=-a` 误报 double -> double、`b+(-a)` 误报 arithmetic。float_neg_ok 已含
+         * 「操作数是浮点标量且非复数分量」三条判据；`!` 与 `~` 仍返回 0。 */
+        return float_neg_ok;
     case N_BIN:
         if(!strcmp(n->s,",")) return fsem(n->r,line);   /* 逗号表达式：浮点性只看右操作数（左操作数的值丢弃） */
         f=fsem(n->l,line); g=fsem(n->r,line);
