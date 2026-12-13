@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""差分恒等（diffid）：同一份输入分别交给基线编译器与候选编译器，产物必须逐字节相同。
+
+产物字节恒等是 M2-3b 起点以来每一批的回归护栏（docs/hard-gates.md G-DIFFID）。
+两层：① 目标文件（.trvo）；② 最终链接（.trv，链 guest 运行库单元）。第三列 = 候选的 ASan/UBSan 构建。
+
+用法：tools/diffid.py <候选宿主二进制> <候选 ASan/UBSan 二进制> [--base <基线二进制>] [--expect N] [--expect-link N]
+输入 = 主树 cc/trirv_cc.c（自编译）+ tests/corpus/*.c + cpp/c/*.c，基线接受多少就比多少。
+
+基线不依赖 tmp/ 里的任何二进制：默认从提交 BASE_COMMIT 的源码重建，内容寻址缓存在 tmp/build_cache/。
+--base 可换别的基线。设了 TRV_DIFFID_LIBS 就用那个目录下的 libc/musl/rt 单元，否则运行库单元由候选现编
+（不默认拿 tmp/selfhost_heap 里的旧产物——门禁结果不该取决于 tmp 里有没有 leftover）。
+
+基线史（每次前移先验恒等链不断，再改 BASE_COMMIT）：
+  2e3241b   M2-3b N0-b 之后的源码 = 差分恒等的起点（2026-12-07 起）。
+  789253c   2026-12-13 前移。原因：2e3241b 的编译器编 da24d54（2026-12-08 20:11）起的源码会段错误——
+            冻结的旧基线跟不上后来的源码规模。self 输入从那一笔起在两层里都掉了出去（链接层 1 → 0；
+            对象层的总数同期也少 1，但语料那时还在增减，不能只看总数），而汇总行对这些数字不设下限，
+            此后每一批「差分恒等通过」都不含「编译器编自己」。
+            前移前的核对：2e3241b → 789253c 作为候选，目标文件层成立（43 例逐字节相同、ASan/UBSan 0）；
+            链接层在 e8386df（旧基线编得动的最后一笔）的源码上，2e3241b 原二进制 / 2e3241b 重建 / 789253c
+            三份编译器产物 sha256 相同。前移后覆盖面：对象层 48、链接层 4（含 self）。
+再前移的步骤：① 用旧基线跑一遍，候选 = 新基线提交的编译器，--expect-link 0（旧基线多半就是链接不了才前移）；
+② 目标文件层「成立」才改 BASE_COMMIT，并把数字记进 docs/hard-gates.md G-DIFFID。
+
+退出码（用户 2026-12-13 指令：出错必须 RC ≠ 0，不许只在日志里打印一行而返回 0）：
+  0  全部成立：基线接受数 ≥ 登记（--expect，默认 48）、最终链接接受数 ≥ 登记（--expect-link，默认 4）、
+     目标文件不同 0、最终链接不同 0、ASan/UBSan 报错 0；
+  1  产物不同，或 ASan/UBSan 报错；
+  2  没跑成 / 口径不全：参数缺失、ASan 二进制没传（这一段没实跑，不得记 0）、任一层接受数不足登记
+     （基线坏了或语料缺了——「接受 0、不同 0」不是绿；链接层空转也不是绿）、运行库单元缺失、编译超时、内部异常。
+"""
+import glob
+import hashlib
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tests"))
+import _bootstrap  # noqa: E402
+from _build_cache import HOSTCC  # noqa: E402
+
+OUT = _bootstrap.scratch("diffid")               # 进程专属目录：并发的两次 diffid 不互覆 b/n/a.trvo
+os.makedirs(OUT, exist_ok=True)                  # scratch() 只建父目录；产物写不出 = 基线「全拒」的假红（2026-12-13 实测）
+CACHE = os.path.join(ROOT, "tmp", "build_cache")
+BASE_COMMIT = "789253c"                 # 现行基线（基线史见模块说明）；2026-12-13 由 2e3241b 前移
+BASE_FILES = ("cc/trirv_cc.c", "cc/trirv_arena.c", "cc/trirv_arena.h", "cc/trirv_type.c", "cc/trirv_type.h",
+              "cpp/c/port_host/stdckdint.h", "cpp/c/port/stdckdint.h")
+RUNTIME_UNITS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),
+                 ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
+SAN_MARK = re.compile(r"AddressSanitizer|UndefinedBehaviorSanitizer|LeakSanitizer|runtime error:")
+
+
+def sha(p):
+    return hashlib.sha256(open(p, "rb").read()).hexdigest()[:16]
+
+
+def git(*args):
+    return subprocess.run(["git"] + list(args), cwd=ROOT, capture_output=True, check=True).stdout
+
+
+def build_base():
+    """从 BASE_COMMIT 的源码重建基线宿主编译器；内容寻址（完整提交号 + gcc 版本），已存在直接返回。"""
+    commit = git("rev-parse", BASE_COMMIT + "^{commit}").decode().strip()
+    ccver = subprocess.run([HOSTCC, "--version"], capture_output=True, text=True).stdout.split("\n")[0]
+    key = hashlib.sha256((commit + "\0" + HOSTCC + "\0" + ccver).encode()).hexdigest()[:16]
+    exe = os.path.join(CACHE, "diffid-base-%s-%s" % (commit[:7], key))
+    if os.path.exists(exe):
+        return exe
+    src = os.path.join(CACHE, "diffid-base-src-" + commit[:7])
+    for f in BASE_FILES:
+        data = git("show", "%s:%s" % (commit, f))
+        os.makedirs(os.path.dirname(os.path.join(src, f)), exist_ok=True)
+        with open(os.path.join(src, f), "wb") as fp:
+            fp.write(data)
+    os.makedirs(CACHE, exist_ok=True)
+    tmp = exe + ".tmp.%d" % os.getpid()
+    r = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", os.path.join(src, "cpp/c/port_host"),
+                        "-o", tmp, os.path.join(src, "cc/trirv_cc.c")], capture_output=True, text=True, timeout=600)
+    if r.returncode:
+        sys.exit("diffid: 基线源码 %s 编译失败：%s" % (commit[:7], r.stderr.strip()[-300:]))
+    os.replace(tmp, exe)
+    print("基线：从 %s 重建（%s）" % (commit[:7], sha(exe)))
+    return exe
+
+
+def runtime_units(cc):
+    """链接层的运行库单元参数表：TRV_DIFFID_LIBS 指定目录就用现成的，否则候选编译器现编。"""
+    libd = os.environ.get("TRV_DIFFID_LIBS")
+    if libd:
+        pre = [os.path.join(libd, name + ".trvo") for name, _, _ in RUNTIME_UNITS]
+        if not all(os.path.exists(p) for p in pre):
+            raise RuntimeError("TRV_DIFFID_LIBS=%s 下缺运行库单元（要 libc/musl/rt 三个 .trvo）" % libd)
+        return sum([["-l", p] for p in pre], [])
+    out = []
+    for name, path, extra in RUNTIME_UNITS:
+        dst = os.path.join(OUT, "unit_" + name + ".trvo")
+        if os.path.exists(dst):
+            os.remove(dst)
+        r = run(cc, os.path.join(ROOT, path), dst, extra)
+        if r.returncode or not os.path.exists(dst):
+            raise RuntimeError("运行库单元 %s 候选编译器编不了：%s" % (name, (r.stderr or "").strip()[-200:]))
+        out += ["-l", dst]
+    return out
+
+
+def run(cc, src, out, extra):
+    if os.path.exists(out):
+        os.remove(out)
+    return subprocess.run([cc, src, out] + extra, cwd=ROOT, capture_output=True, text=True, timeout=600)
+
+
+def same(a, b):
+    return os.path.exists(a) and os.path.exists(b) and open(a, "rb").read() == open(b, "rb").read()
+
+
+def main():
+    base_opt = None
+    expect, expect_link = 48, 4                 # 登记数（2026-12-13 基线 789253c 实测）：目标文件层 self + 4 个语料 + 43 个 cpp/c；
+    #                                           # 链接层 self + 3 个能链运行库单元的语料。数字与 docs/hard-gates.md G-DIFFID 同步
+    rest = []
+    i = 0
+    while i < len(sys.argv):
+        a = sys.argv[i]
+        if a == "--base":
+            base_opt, i = sys.argv[i + 1], i + 2
+            continue
+        if a == "--expect":
+            expect, i = int(sys.argv[i + 1]), i + 2
+            continue
+        if a == "--expect-link":
+            expect_link, i = int(sys.argv[i + 1]), i + 2
+            continue
+        if i:
+            rest.append(a)
+        i += 1
+    if len(rest) < 2:
+        print("差分恒等：没跑成——用法 diffid.py <候选宿主二进制> <候选 ASan/UBSan 二进制> [--base B] [--expect N] "
+              "[--expect-link N]；ASan/UBSan 二进制必传，不传这一段就没实跑，不得记 0", file=sys.stderr)
+        return 2
+    new, asan, base = rest[0], rest[1], (base_opt or build_base())
+    for p in (base, new, asan):
+        if not os.path.exists(p):
+            print("差分恒等：没跑成——二进制不存在：%s" % p, file=sys.stderr)
+            return 2
+    self_src = os.environ.get("TRV_DIFFID_SELF") or os.path.join(ROOT, "cc", "trirv_cc.c")
+    inputs = [("self", self_src, ["-I", "cpp/c/port"])]
+    for pat in ("tests/corpus/*.c", "cpp/c/*.c"):
+        for f in sorted(glob.glob(os.path.join(ROOT, pat))):
+            # tests/corpus 的白盒语料 `#include "trirv_arena.c"` 这类要仓库根与 cc/ 在搜索路径上
+            extra = ["-I", "cpp/c/port"] + (["-I", ".", "-I", "cc"] if "/tests/corpus/" in f else
+                                            (["-I", "cpp/c"] if "/cpp/c/" in f else []))
+            inputs.append((os.path.relpath(f, ROOT), f, extra))
+    st = dict(acc=0, obj_same=0, obj_diff=0, link_acc=0, link_same=0, link_diff=0, asan_bad=0)
+    rej_obj, rej_link = [], []
+    try:
+        libs = runtime_units(new)
+        for name, src, extra in inputs:
+            ob, on, oa = (os.path.join(OUT, x + ".trvo") for x in "bna")
+            eb, en, ea = (os.path.join(OUT, x + ".trv") for x in "bna")
+            rb = run(base, src, ob, extra)
+            if rb.returncode != 0:
+                rej_obj.append(name)
+                continue
+            st["acc"] += 1
+            rn = run(new, src, on, extra)
+            if rn.returncode != 0 or not same(ob, on):
+                st["obj_diff"] += 1
+                print("**DIFF 目标文件不同 %s %s" % (name, sha(on) if os.path.exists(on) else rn.stderr.strip()[-120:]))
+            else:
+                st["obj_same"] += 1
+            ra = run(asan, src, oa, extra)
+            if ra.returncode != 0 or SAN_MARK.search(ra.stderr):
+                st["asan_bad"] += 1
+                print("**ASAN %s rc=%d %s" % (name, ra.returncode, ra.stderr.strip().split("\n")[-1][:160]))
+            rb = run(base, src, eb, extra + libs)
+            if rb.returncode != 0:
+                rej_link.append(name)
+                continue
+            st["link_acc"] += 1
+            rn = run(new, src, en, extra + libs)
+            if rn.returncode != 0 or not same(eb, en):
+                st["link_diff"] += 1
+                print("**DIFF 可执行产物不同 %s %s" % (name, sha(en) if os.path.exists(en) else rn.stderr.strip()[-120:]))
+            else:
+                st["link_same"] += 1
+                if name == "self":
+                    print("自编译输入（最终链接）：%d B sha256 %s…（基线 = 候选）"
+                          % (os.path.getsize(eb), hashlib.sha256(open(eb, "rb").read()).hexdigest()[:16]))
+            ra = run(asan, src, ea, extra + libs)
+            if ra.returncode != 0 or SAN_MARK.search(ra.stderr):
+                st["asan_bad"] += 1
+                print("**ASAN(link) %s rc=%d %s" % (name, ra.returncode, ra.stderr.strip().split("\n")[-1][:160]))
+    except Exception as e:                       # 超时、运行库单元缺失、任何内部异常：没跑成
+        print("差分恒等：没跑成——%s: %s" % (type(e).__name__, str(e)[:300]), file=sys.stderr)
+        return 2
+    summary = ("输入 %d 例；基线接受 %d（拒绝 %d）；目标文件相同 %d / 不同 %d；最终链接接受 %d，相同 %d / 不同 %d；"
+               "ASan/UBSan 报错 %d" % (len(inputs), st["acc"], len(rej_obj), st["obj_same"], st["obj_diff"],
+                                    st["link_acc"], st["link_same"], st["link_diff"], st["asan_bad"]))
+    print("基线拒绝（目标文件层）：%s" % (" ".join(rej_obj) or "无"))
+    print("基线拒绝（最终链接层）：%d 例%s" % (len(rej_link), "（含 self）" if "self" in rej_link else ""))
+    if st["acc"] < expect or st["link_acc"] < expect_link:
+        why = []
+        if st["acc"] < expect:
+            why.append("目标文件层基线只接受 %d 例，少于登记的 %d（基线二进制坏了，或语料缺了；「接受 0、不同 0」不是绿）"
+                       % (st["acc"], expect))
+        if st["link_acc"] < expect_link:
+            why.append("最终链接层基线只接受 %d 例，少于登记的 %d（链接层空转不是绿：基线编不了现行源码时先按模块说明前移基线）"
+                       % (st["link_acc"], expect_link))
+        print("差分恒等：没跑成——" + "；".join(why) + "。" + summary)
+        return 2
+    if st["obj_diff"] or st["link_diff"] or st["asan_bad"]:
+        print("差分恒等：不成立。" + summary)
+        return 1
+    print("差分恒等：成立。" + summary)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

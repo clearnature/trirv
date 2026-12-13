@@ -1,11 +1,13 @@
 #!/bin/zsh
 # 固定快车道（用户 2026-12-07 晚批准的验证矩阵：worktree/主树调试层）。
-# 四类缺一不可：类型探针（Type ADT 三列 + 覆盖率）、VMT 探针、差分恒等 44 例、堆探针。
+# 四类缺一不可：类型探针（Type ADT 三列 + 覆盖率）、VMT 探针、差分恒等（两层 + ASan/UBSan 列）、堆探针。
 # 用法：tools/gate_fast.sh [标签]     （在仓库根跑；候选编译器每次从 cc/trirv_cc.c 现建）
 # 全量与 L3 不在此层：定稿提交前另跑 L3；全量只在里程碑（B6/B7 落地、C2 收官、红线修复、
 # 锁结构性变更）触发——见提交矩阵。
 # 退出码（2026-12-13 加）：四类里任一红即非 0。此前只有构建失败才非 0，探针红与差分不同
 # 都只是打印——diffid.py 有差异时退出码仍是 0，B4-d 实测 5 个目标文件不同而快车道 rc=0。
+# 同日再加固 ③：改用入库的 tools/diffid.py，基线从提交源码重建，不再依赖 tmp/ 里的旧脚本与旧二进制；
+# 不再按汇总行 grep（那条兜底只看「不同 0」，看不到接受数缩水）。
 R=/Users/zesheng/ai-lab/trirv
 T=${1:-fast}
 D=$R/tmp/routeb/fastlane
@@ -27,13 +29,12 @@ echo "== ② VMT 探针"
 python3 tests/trirv_cc_vmt_param.py > $D/${T}_vmt.txt 2>&1; rc=$?
 printf 'trirv_cc_vmt_param        rc=%d  ' $rc; tail -n 1 $D/${T}_vmt.txt | cut -c1-130
 if [ $rc -ne 0 ]; then grep -E '^FAIL' $D/${T}_vmt.txt | head -n 3 | cut -c1-180; bad=1; fi
-echo "== ③ 差分恒等 44 例（基线 = M2-3b 起点）"
-python3 $R/tmp/routeb/step9/diffid.py $R/tmp/routeb/m23/new_cc $D/cc_$T $D/cc_${T}_asan > $D/${T}_diffid.txt 2>&1
+echo "== ③ 差分恒等（tools/diffid.py：目标文件层 + 最终链接层 + ASan/UBSan 列；基线从提交源码重建）"
+python3 tools/diffid.py $D/cc_$T $D/cc_${T}_asan > $D/${T}_diffid.txt 2>&1
 rc=$?; echo "diffid rc=$rc"; tail -n 2 $D/${T}_diffid.txt | cut -c1-230
 if [ $rc -ne 0 ]; then grep '^\*\*' $D/${T}_diffid.txt | head -n 6 | cut -c1-200; bad=1; fi
-# diffid.py 只打印不设退出码：按汇总行硬判（目标文件与最终链接都必须「不同 0」，ASan/UBSan 报错 0）
-grep -q "目标文件相同 [0-9]* / 不同 0；最终链接接受 [0-9]*，相同 [0-9]* / 不同 0；ASan/UBSan 报错 0" $D/${T}_diffid.txt \
-  || { echo "差分恒等不成立：见 $D/${T}_diffid.txt"; bad=1; }
+# 退出码由 tools/diffid.py 自己设：0 成立 / 1 产物不同或 ASan 报错 / 2 没跑成（含任一层接受数低于登记——
+# 「接受 0、不同 0」与链接层空转都不是绿）。此处不再按汇总行兜底。
 echo "== ④ 堆探针"
 python3 tests/trirv_selfhost_heap.py > $D/${T}_heap.txt 2>&1; rc=$?
 grep "峰值" $D/${T}_heap.txt | tail -n 1 | cut -c1-170

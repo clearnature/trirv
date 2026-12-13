@@ -63,6 +63,20 @@ TRI_REWRITE = {
     "toupper.c": "musl_tri/ctype_tri.c",
 }
 
+# 冒烟程序的源（好集 + main → 同进程多 TU 编译 → CVM 可执行）。2026-11-24 d95ede3 加了 f.write(MAIN_SRC)
+# 却没定义它——此后每次都在打印完结果后 NameError 崩掉、rc=1，「冒烟执行」一步从没真跑过，读数的人只看
+# 打印出来的「N / 67」（2026-12-13 实测后补回）。只调好集里稳定的几个，返回 0 = 全对。
+MAIN_SRC = """int strlen(const char *); int strcmp(const char *, const char *);
+int abs(int); int atoi(const char *);
+int main(void){
+    if (strlen("hello") != 5) return 1;
+    if (strcmp("abc", "abd") >= 0) return 2;
+    if (abs(-7) != 7) return 3;
+    if (atoi("42") != 42) return 4;
+    return 0;
+}
+"""
+
 # musl 内部 typedef shim——tcc 的 typedef 不跨 TU，必须前置进每个 pp 文件
 # （sint：swab.c 等；locale_t：ctype 的 _l 变体——musl 中即指针类型）
 # 原型前置表：pp 剥掉 <string.h>/<ctype.h> 后，先定义的调用方（index.c 调

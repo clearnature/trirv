@@ -21,6 +21,9 @@ Hermetic 自举（可选，TRV_L3_HERMETIC=1）：
  10. stage2h≡stage3h（自建运行库下的固定点）+ 样例/拒绝仍正确。
    ——证明「运行库也由自举编译器重建」；约 2×stage2 时间（本机 ~7 分钟）。
    注：stage0（宿主 gcc）仍是种子编译器；hermetic 指从 stage1 起不再用宿主编译器。
+
+退出码（2026-12-13）：任何一步红都返回 1，包括 stage2 与 stage1 不逐字节一致——此前这一条只打印
+一行「容器非逐字节固定点」然后照常返回 0。默认关的两段（stage2 / hermetic）没跑时，输出里明写「未跑」。
 """
 import os
 import subprocess
@@ -386,8 +389,12 @@ def main():
         if fixed:
             print("L3 固定点：stage2 与 stage1 逐字节一致 + 样例/电池一致 PASS")
         else:
-            print("L3 stage2：容器非逐字节固定点（0.1.21 收口），"
-                  "但编译样例/电池与宿主逐字节一致 PASS")
+            # 2026-12-13：此前这里只打印「容器非逐字节固定点」然后照常返回 0——固定点破了门禁仍绿。
+            # 第 7 条是默认口径的一部分，M2-3b 起每批实测逐字节一致，没有豁免的口径。
+            print("  FAIL [fixed-point] stage2 与 stage1 不逐字节一致（自编译器编出的自己 ≠ 自己）")
+            return 1
+    else:
+        print("L3 stage2：未跑（TRV_L3_STAGE2=0）——本次结果不含固定点结论")
 
     if os.environ.get("TRV_L3_HERMETIC") == "1":
         # 8) stage1 自建运行库，与 stage0 产物逐字节比较
@@ -450,6 +457,8 @@ def main():
 
         print(f"L3 hermetic：运行库 stage0≡stage1≡stage2h；"
               f"self2h≡self3h 逐字节一致（{len(b2)} B）+ 样例/拒绝 PASS")
+    else:
+        print("L3 hermetic：未跑（默认关，TRV_L3_HERMETIC=1 才跑）")
     return 0
 
 

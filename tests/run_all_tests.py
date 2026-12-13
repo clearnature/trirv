@@ -291,7 +291,7 @@ SUITES = [
     ("trirv_selfhost_build.py",   "L1 自举构建 tricpp.trv",      True, None),
     ("trirv_selfhost_l2.py",      "L2 自译 77 正例+53 反例",      True, None),
     ("trirv_selfhost_l2_tcc.py",  "L1′ tri-tcc 第二列 77+53+ABI", True, None),
-    ("trirv_selfhost_l3.py",      "L3 自编译 + stage2 固定点",   True, None),
+    ("trirv_selfhost_l3.py",      "L3 自编译 + stage2 固定点（stage2 与 stage1 不逐字节一致即 rc=1；hermetic 默认关，TRV_L3_HERMETIC=1 才跑）",   True, None),
     ("trirv_selfhost_heap.py",    "自举堆峰值测量（插桩自编译 ~150s）", True, None),
     ("trirv_cc_pp.py", "trirv_cc 预处理契约 89 项（宏 # 字符串化 / ## 粘接 16 项、注释先于宏处理删除 10 项、空实参与连带再扫描 3 项、宏调用跨行 15 项；M2-3a B5 预定义名 __LINE__ / __FILE__ / __func__ 与 sizeof 字符串字面量 17 项）",  False, None),
     ("trirv_cc_scope.py", "trirv_cc 块作用域契约 14 项", False, None),
