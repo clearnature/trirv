@@ -20,8 +20,9 @@
             前移前的核对：2e3241b → 789253c 作为候选，目标文件层成立（43 例逐字节相同、ASan/UBSan 0）；
             链接层在 e8386df（旧基线编得动的最后一笔）的源码上，2e3241b 原二进制 / 2e3241b 重建 / 789253c
             三份编译器产物 sha256 相同。前移后覆盖面：对象层 48、链接层 4（含 self）。
-再前移的步骤：① 用旧基线跑一遍，候选 = 新基线提交的编译器，--expect-link 0（旧基线多半就是链接不了才前移）；
-② 目标文件层「成立」才改 BASE_COMMIT，并把数字记进 docs/hard-gates.md G-DIFFID。
+  4347419   2026-12-13 因 DEF-RELAX-01 / DEF-TRAMPO-LO-01 修复再前移。迁移对照：以 4347419 编译器为候选、旧基线 789253c（`--expect-link 0`），对象层 48/48 逐字节相同、ASan/UBSan 0；最终链接接受 4，3 相同、仅 self 不同。已重现旧 789253c 编译 B4.5-a 源码后，Stage1 镜像在 VM 启动即 exit=135；4347419 的 L3 stage1/stage2 固定点与 hermetic 均通过。B4.5-a 候选以 4347419 为基线复测，目标文件 48/48、最终链接 4/4 相同，ASan/UBSan 0。该 self 差异是旧基线已有汇编缺陷被源码触发，不把它记成旧基线与新基线全链 byte-identical。迁移后覆盖面仍为对象层 48、链接层 4。
+再前移的步骤：① 用旧基线跑一遍，候选 = 新基线提交的编译器，登记接受数下限（旧基线可链接但语义错也可前移）；
+② 目标文件层「成立」才改 BASE_COMMIT，并把旧版已知链接差异及数字记进 docs/hard-gates.md G-DIFFID。
 
 退出码（用户 2026-12-13 指令：出错必须 RC ≠ 0，不许只在日志里打印一行而返回 0）：
   0  全部成立：基线接受数 ≥ 登记（--expect，默认 48）、最终链接接受数 ≥ 登记（--expect-link，默认 4）、
@@ -45,9 +46,10 @@ from _build_cache import HOSTCC  # noqa: E402
 OUT = _bootstrap.scratch("diffid")               # 进程专属目录：并发的两次 diffid 不互覆 b/n/a.trvo
 os.makedirs(OUT, exist_ok=True)                  # scratch() 只建父目录；产物写不出 = 基线「全拒」的假红（2026-12-13 实测）
 CACHE = os.path.join(ROOT, "tmp", "build_cache")
-BASE_COMMIT = "789253c"                 # 现行基线（基线史见模块说明）；2026-12-13 由 2e3241b 前移
+BASE_COMMIT = "4347419"                 # 现行基线（基线史见模块说明）；2026-12-13 因汇编错编再前移
 BASE_FILES = ("cc/trirv_cc.c", "cc/trirv_arena.c", "cc/trirv_arena.h", "cc/trirv_type.c", "cc/trirv_type.h",
               "cpp/c/port_host/stdckdint.h", "cpp/c/port/stdckdint.h")
+BASE_OPTIONAL_FILES = ("cc/trirv_declit.c",)  # 4347419 起 cc/trirv_cc.c 把精确字面量内核作为同一翻译单元包含
 RUNTIME_UNITS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),
                  ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
 SAN_MARK = re.compile(r"AddressSanitizer|UndefinedBehaviorSanitizer|LeakSanitizer|runtime error:")
@@ -70,7 +72,13 @@ def build_base():
     if os.path.exists(exe):
         return exe
     src = os.path.join(CACHE, "diffid-base-src-" + commit[:7])
-    for f in BASE_FILES:
+    files = list(BASE_FILES)
+    for f in BASE_OPTIONAL_FILES:
+        present = subprocess.run(["git", "cat-file", "-e", "%s:%s" % (commit, f)],
+                                 cwd=ROOT, capture_output=True)
+        if present.returncode == 0:
+            files.append(f)
+    for f in files:
         data = git("show", "%s:%s" % (commit, f))
         os.makedirs(os.path.dirname(os.path.join(src, f)), exist_ok=True)
         with open(os.path.join(src, f), "wb") as fp:
@@ -118,7 +126,7 @@ def same(a, b):
 
 def main():
     base_opt = None
-    expect, expect_link = 48, 4                 # 登记数（2026-12-13 基线 789253c 实测）：目标文件层 self + 4 个语料 + 43 个 cpp/c；
+    expect, expect_link = 48, 4                 # 登记数（2026-12-13 基线 4347419 实测）：目标文件层 self + 4 个语料 + 43 个 cpp/c；
     #                                           # 链接层 self + 3 个能链运行库单元的语料。数字与 docs/hard-gates.md G-DIFFID 同步
     rest = []
     i = 0
