@@ -282,7 +282,7 @@ REJECT = [
      "struct S s; s.p=&g; s.p += 1.0;", "", "arithmetic '+='"),
     ("R08 二级指针 *pp += 1.0", "double g=1.0;\n", "double *q=&g, **pp=&q; *pp += 1.0;", "", "arithmetic '+='"),
     ("R09 指针 p *= 1.0", "double v[3];\n", "double *p=v; p *= 1.0;", "", "arithmetic '*='"),
-    ("R10 聚合体 s /= 2.0", "struct S{ double x; };\n", "struct S s; s.x=4.0; s /= 2.0;", "", "arithmetic '/='"),
+    ("R10 聚合体 s /= 2.0", "struct S{ double x; };\n", "struct S s; s.x=4.0; s /= 2.0;", "", "compound assignment '/='"),
     ("R11 浮点左值配指针右值 a += p", "double g=1.0;\n", "double a=1.0, *p=&g; a += p;", "", "arithmetic '+='"),
     ("R12 数组右值 a += arr", "", "double a=1.0, arr[2]; a += arr;", "", "arithmetic '+='"),
     ("R13 字符串右值 a += \"x\"", "", "double a=1.0; a += \"x\";", "", "arithmetic '+='"),
