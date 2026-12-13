@@ -2802,6 +2802,37 @@
    ],
    "evidence": "tmp/routeb/b45a/logs/trampo_lo_lock_before.log（旧版 T7 错）、trampo_lo_lock_after.log、trampo_lo_lock_red_after.log、trampo_lo_diffid.log、trampo_lo_l3.log、trampo_lo_l3_hermetic.log、trampo_lo_heap.log；完整样例与目标标签图写入 _bootstrap.project_tmp / scratch。",
    "next": "DEF-TRAMPO-LO-01 的 15/0 与 M3 3/3、diffid 48/48 + 4/4、ASan/UBSan 0、L3/hermetic、堆 42.3%、标准锁 207/0 及 fast 全量 212/212 均完成；独立本地提交，不推送。之后按 docs/M3.5-EXECUTION.md ③：主树保留并合入 B4.5-a（I-29 顺延为 I-31），重跑其门禁链。"
+  },
+  {
+   "batch": "解封批次4-B4.5 子笔 B4.5-a（2026-12-13）：DEF-FLOAT-STATIC-INIT-01 静态浮点初值按叶子目标类型求值",
+   "commit": "本笔",
+   "src_sha256_16": "dffed99ab1f5b667",
+   "lines": 16226,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21406005,
+   "heap_note": "42.6%（P5 载荷修复后 tests/trirv_selfhost_heap.py 合并树实测 21406005 / 50266112 tryte；B4-d 42.1%）",
+   "decision": "B4.5-a 起初被 B4.5 源码自举编译后启动 exit=135 阻塞。按独立缺陷规则先完成 DEF-RELAX-01（账本116）与 DEF-TRAMPO-LO-01（账本117），将官方 diffid 基线经连续性核查前移至4347419，随后恢复 B4.5-a。根因：init_encode 静态路径把 TF45 raw 当整数，负值、整数→TF45、浮点→整数和聚合体叶子均可能错；运行期 gen_init_at 的 FCVT 路径自 B4-0 起是对的。修复：按目标叶子 Type* 分派；float target / 含浮点字面量子树用 s_fval/s_ival；TF45↔整数与运行期 FCVT 同算法；窄化按类型处理；未实现的浮点算术/比较折叠与越界转换经 cx_errorf 拒绝，不回退整数折叠（N-M4-1）。初次主树 fast 211/213 的两项失败均为 P5 _Complex 静态整数载荷回归：静态递归把 double 叶子转为 TF45，而运行期 gen_init_at 依 type_has_complex/IN_CX_INIT 保留整数载荷；修复为根对象计算并递归传递 cxinit，含复数对象与运行期路径一致。I-31、架构页 arch/aggregate-init-engine、G-FLOAT-STATIC-INIT、模块矩阵 +13 形态。纯三进制目标/宿主实现边界见 TRIRV-PLATFORM-AND-BOOTSTRAP.md §1.1、§3.1、§4.2。",
+   "new_suite": "新增 tests/trirv_cc_fstatic_init.py：A 普通浮点目标53逐tryte + P5 _Complex 载荷兼容4、B 整数目标←浮点常量27、C 静态/运行期/判据三方32、D 响亮拒绝16、E结构10，共142/0；--red 参考重编 + 7 变异8/8。锁外扫掠6×66=396；aggregate_init 矩阵静态浮点加4正例+3边界，P5复数加3正例+3边界，模块矩阵109/0。runner --list共233套（fast筛选数以实际运行表为准）。",
+   "gate": "静态锁：RESULT PASS 142 / FAIL 0；--red：RESULT PASS 8/8。锁外扫掠：形态数：396（目标 6 × 初值 66）；同收同值 141；同拒 18；跳过 0；同收异值 169（新值=判据 的 169）；新拒 68（属于必须拒绝类的 68）；新收 0（=判据 的 0）；同值但≠判据 0。diffid 官方基线4347419：差分恒等：成立。输入 49 例；基线接受 48（拒绝 1）；目标文件相同 48 / 不同 0；最终链接接受 4，相同 4 / 不同 0；ASan/UBSan 报错 0。L3 冒烟：stage1 自编译 + 样例逐字节恒等 + 运行 exit16 + 反例拒绝 PASS；L3 探针期望值 oracle：23 例与宿主 gcc 运行一致 PASS；L3 固定点：stage2 与 stage1 逐字节一致 + 样例/电池一致 PASS。L3 hermetic：运行库 stage0≡stage1≡stage2h；self2h≡self3h 逐字节一致（936494 B）+ 样例/拒绝 PASS。自举堆峰值测量：16 PASS / 0 FAIL（峰值 21406005 / 容量 50266112 tryte = 42.6%）。定向复验：`trirv_cc_float_guard.py` 71/71，`trirv_cc_compound_lvalue.py` 27/0；模块矩阵：trirv_cc 模块形态矩阵：109 PASS / 0 FAIL（109 项 = 形状 91：aggregate_init 44；string_init 9；declarator 15；type_qualifier 11；boundary 5；asm_layout 7；错误形态 5 与能力上限 4 各核「标签 + trirv_cc 拒绝」）。musl trirv_cc 列（P5 载荷补丁前的 B4.5-a 探针）：OK 65 / SKIP 1 / FAIL 0；补丁后全量 fast 中登记的 musl 子套件均 PASS。gate_fast rc=0（319秒）：trirv_cc_type_unit       rc=0  Type ADT 单元（三列同源）：16 PASS / 0 FAIL（495 项检查）；trirv_type_coverage      rc=0  trirv_type 覆盖率门禁：8 PASS / 0 FAIL；trirv_cc_vmt_param        rc=0  trirv_cc VMT 形参边界：36 PASS / 0 FAIL；diffid rc=0；差分恒等：成立。输入 49 例；基线接受 48（拒绝 1）；目标文件相同 48 / 不同 0；最终链接接受 4，相同 4 / 不同 0；ASan/UBSan 报错 0；自举堆峰值测量：16 PASS / 0 FAIL（峰值 21406005 / 容量 50266112 tryte = 42.6%）；== 快车道合计 319 秒（固定四类；红即停，不带病进下一步）。此前主树 fast 初跑 211/213，2 FAIL 均为 P5 _Complex 静态整数载荷回归；修复后静态锁 142/0、--red 8/8、float_guard 71/71、compound_lvalue 27/0、模块矩阵 109/0，L3/hermetic 与 gate_fast 均通过。实现标准锁 207 PASS / 0 FAIL；P5 修复后第三轮主树 fast 213 套、986.2 秒：PASS 213 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0。历史仍保留：首轮 211/213 的 2 个 P5 静态载荷失败；第二轮 212/213 的 GCL 旧文本锚失败；GCL 锁更新后单套 48/0、--red 56/0，第三轮全绿。",
+   "asan_audit": "实跑：官方 diffid ASan/UBSan 候选列；差分恒等：成立。输入 49 例；基线接受 48（拒绝 1）；目标文件相同 48 / 不同 0；最终链接接受 4，相同 4 / 不同 0；ASan/UBSan 报错 0",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "observed_not_fixed": [
+    "DEF-COND-TYPE-01：expr_type_calc 未覆盖 N_IF，运行期三目浮点结果可能静默退回 int；独立红锁。",
+    "DEF-INT-LIT-01：整数字面量累加器超宽时可能溢出并静默接受；独立红锁。",
+    "DEF-FCMP-TYPE-01、DEF-F2BOOL-CAST-01、DEF-COMPOUND-AGG-01、DEF-FNEG-CONTEXT-01：按 M4-pending 的独立笔/B4-e 排期。"
+   ],
+   "evidence": "历史首轮/二轮 full fast：tmp/routeb/b45a/logs/merged_fast_full.log / tmp/routeb/b45a/logs/merged_fast_p5fix_full.log（分别 211/213、212/213，失败均已定位）；最终 full fast：tmp/routeb/b45a/logs/merged_fast_p5final_full.log（213/213）。P5 专锁：tmp/routeb/b45a/logs/fstatic_p5final.log / fstatic_p5final_red.log；GCL 结构锁：tmp/routeb/b45a/logs/gcl_p5final.log / gcl_p5final_red.log；锁外扫掠：tmp/routeb/b45a/logs/merged_sweep.log；diffid / ASan / heap：tmp/routeb/fastlane/fast_diffid.txt / tmp/routeb/fastlane/fast_heap.txt；L3/hermetic：tmp/routeb/b45a/logs/merged_l3_p5fix.log；静态判据：tests/_tf45_dec.py。旧 B4.5-a 日志 merged_fstatic_lock.log 等保留为补丁前历史。",
+   "next": "主树 fast 最终复验已 213/213 PASS（0 FAIL/XFAIL/XPASS/TIMEOUT/MISS）。现在本地独立提交 B4.5-a，不推；提交后在干净 detached worktree 单跑冷缓存全量 233 套并回填，再本地独立提交验证账目。之后 DEF-COND-TYPE-01 与 DEF-INT-LIT-01 独立红锁/根修/回归清零；接着 DEF-FCMP-TYPE-01 / F2BOOL-CAST-01 / COMPOUND-AGG-01 与 B4-e；再按 M3.5-EXECUTION 完成剩余 M4 前置。"
   }
  ]
 }

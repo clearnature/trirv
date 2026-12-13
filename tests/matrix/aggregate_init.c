@@ -18,6 +18,11 @@ struct O { IN in; int z; };
 struct C { int t; struct { int p; int q; }; int z; };       /* 匿名 struct */
 struct D { int t; union { int u; int v; }; int z; };         /* 匿名 union */
 struct F { int a[2]; struct { int m; int n; } s; int z; };   /* 匿名 struct 作多叶子槽 */
+struct SF { double x; int mark; };                         /* 静态 TF45 叶子与聚合体成员 */
+struct CXH { _Complex double z; };
+struct CXD { _Complex double z; int tail; };
+struct CXA { _Complex double z[2]; };
+union CXU { _Complex double z; int tag; };
 union U { int u; char c[4]; };
 union V { char c[4]; int v; };
 /* 花括号省略 / 下一个子对象（C11 6.7.9p17–20）用的类型 */
@@ -29,6 +34,21 @@ struct E6w { struct E5 v; int z; };
 struct E6 { int x; struct E6w w; };                   /* 嵌套的聚合体值：src 落到 s.w.v，不落到 s.w */
 struct E7 { char n[2][3]; };                          /* 二维 char 数组：字符串按一维落 */
 union E8 { struct { char n[4]; int y; } w; int x; };  /* 首成员是聚合体的 union */
+
+/* DEF-FLOAT-STATIC-INIT-01：文件作用域静态叶子与聚合体成员；每个入口函数都读真实对象。 */
+static double mat_static_fneg = -3.0;
+static double mat_static_i2f = 3;
+static struct SF mat_static_member = { -4.0, 2 };
+static double mat_static_cond = 1 ? 2.5 : 9.0;
+static int mat_static_f2i = (int)-3.9;
+static char mat_static_fchar = (char)65.9;
+static double mat_static_negzero = -0.0;
+/* P5 复数分量是整数载荷；矩阵只读整值组件，Clang 与目标结果相等。含复数聚合体的同级 double raw 边界由 fstatic 专锁验证。 */
+static _Complex double mat_static_cx = { 1, 2 };
+static struct CXH mat_static_cx_nested = (struct CXH){ { 3, 4 } };
+static _Complex double mat_static_cx_array[2] = { { 1, 2 }, { 3, 4 } };
+static struct CXD mat_static_cx_sibling = { { 1, 2 }, 3 };
+static union CXU mat_static_cx_union = { .z = { 2, 5 } };
 
 #define MATRIX_SHAPES(X) \
     /* ---- 正例 ---- */ \
@@ -52,7 +72,14 @@ union E8 { struct { char n[4]; int y; } w; int x; };  /* 首成员是聚合体�
     X(pos_elide_struct_arr, sh_elide_struct_arr) \
     X(pos_elide_sublist,    sh_elide_sublist) \
     X(pos_braced_string,    sh_braced_string) \
-    X(pos_elide_struct_val, sh_elide_struct_val) \
+    X(pos_elide_struct_val,       sh_elide_struct_val) \
+    X(pos_static_float_negative,  sh_static_float_negative) \
+    X(pos_static_int_to_float,   sh_static_int_to_float) \
+    X(pos_static_float_member,   sh_static_float_member) \
+    X(pos_static_float_cond,     sh_static_float_cond) \
+    X(pos_static_complex_scalar, sh_static_complex_scalar) \
+    X(pos_static_complex_nested, sh_static_complex_nested) \
+    X(pos_static_complex_array,  sh_static_complex_array) \
     /* ---- 边界（宿主只给 warning 或刚好贴着规则边） ---- */ \
     X(bnd_array_excess,      sh_array_excess) \
     X(bnd_last_designator,   sh_last_designator) \
@@ -62,8 +89,14 @@ union E8 { struct { char n[4]; int y; } w; int x; };  /* 首成员是聚合体�
     X(bnd_multi_leaf_slot,   sh_multi_leaf_slot) \
     X(bnd_elide_midway,      sh_elide_midway) \
     X(bnd_elide_2d_string,   sh_elide_2d_string) \
-    X(bnd_elide_desig_mix,   sh_elide_desig_mix) \
-    X(bnd_union_elide,       sh_union_elide)
+    X(bnd_elide_desig_mix,        sh_elide_desig_mix) \
+    X(bnd_union_elide,            sh_union_elide) \
+    X(bnd_static_float_to_int,    sh_bnd_static_float_to_int) \
+    X(bnd_static_float_char_cast, sh_bnd_static_float_char_cast) \
+    X(bnd_static_negative_zero,   sh_bnd_static_negative_zero) \
+    X(bnd_static_complex_sibling, sh_bnd_static_complex_sibling) \
+    X(bnd_static_complex_union,   sh_bnd_static_complex_union) \
+    X(bnd_static_local_complex,   sh_bnd_local_static_complex)
 
 /* ---- 正例 ---- */
 static int sh_positional(void){ struct P p = { 1, 2, 3, 4 }; return p.a + p.b[0] * 2 + p.b[1] * 3 + p.b[2] * 4; }
@@ -82,6 +115,16 @@ static int sh_array_designator(void){ int a[6] = { [4] = 9, 1 }; return a[4] * 4
 static int sh_string_init(void){ char b[6] = "ab"; return (b[1] - b[0]) * 10 + b[2] + b[3] + b[4] + b[5]; }
 static int sh_compound_literal(void){ struct P *q = &(struct P){ .b = { 1, 2, 3 } }; return q->b[0] + q->b[1] * 2 + q->b[2] * 3; }
 static int sh_static_designated(void){ static struct P g = { .b[0] = 3 }; return g.b[0] * 10 + g.a + g.b[1] + g.b[2]; }
+static int sh_static_float_negative(void){ volatile double *q=&mat_static_fneg; return (int)*q + 5; }
+static int sh_static_int_to_float(void){ volatile double *q=&mat_static_i2f; return (int)*q + 4; }
+static int sh_static_float_member(void){ volatile struct SF *q=&mat_static_member; return (int)q->x + q->mark * 2 + 5; }
+static int sh_static_float_cond(void){ static double v=1 ? 2.5 : 9.0; volatile double *q=&v; return (int)*q + 6; }
+static int sh_static_complex_scalar(void){ return (int)__real__ mat_static_cx * 10 + (int)__imag__ mat_static_cx; }
+static int sh_static_complex_nested(void){ return (int)__real__ mat_static_cx_nested.z * 10 + (int)__imag__ mat_static_cx_nested.z; }
+static int sh_static_complex_array(void){
+    return (int)__real__ mat_static_cx_array[0] * 10 + (int)__imag__ mat_static_cx_array[0]
+         + (int)__real__ mat_static_cx_array[1] * 10 + (int)__imag__ mat_static_cx_array[1];
+}
 static int sh_2d_array(void){
     int m[2][3] = { { 1 }, { 0, 0, 4 } };
     int r = 0;
@@ -118,6 +161,20 @@ static int sh_back_then_forward(void){ int a[4] = { [2] = 3, [0] = 1, 2 }; retur
 static int sh_union_exhausted(void){ union U u = { 1, 2 }; return u.u; }                        /* union 耗尽后的多余项 */
 static int sh_union_member_tail(void){ union V v = { .c[1] = 3, 4 }; return v.c[1] * 10 + v.c[2]; } /* 续接到成员末 */
 static int sh_multi_leaf_slot(void){ struct F f = { 1, 2, 3, 4, 5 }; return f.a[1] + f.s.m * 2 + f.s.n * 3 + f.z * 4; }
+static int sh_bnd_static_float_to_int(void){ volatile int *q=&mat_static_f2i; return *q + 5; }
+static int sh_bnd_static_float_char_cast(void){ volatile char *q=&mat_static_fchar; return (unsigned char)*q; }
+static int sh_bnd_static_negative_zero(void){ volatile double *q=&mat_static_negzero; return *q ? 1 : 0; }
+static int sh_bnd_static_complex_sibling(void){
+    return (int)__real__ mat_static_cx_sibling.z * 100 + (int)__imag__ mat_static_cx_sibling.z * 10
+         + (int)mat_static_cx_sibling.tail;
+}
+static int sh_bnd_static_complex_union(void){
+    return (int)__real__ mat_static_cx_union.z * 10 + (int)__imag__ mat_static_cx_union.z;
+}
+static int sh_bnd_local_static_complex(void){
+    static _Complex double z = { 5, 6 };
+    return (int)__real__ z * 10 + (int)__imag__ z;
+}
 
 /* ---- 错误形态：宿主与 trirv_cc 都必须拒绝 ---- */
 /* @reject 数组设计器越界 | array designator index

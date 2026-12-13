@@ -6369,6 +6369,20 @@ static void s_range(Node*n,tri_wide v){
     tri_wide h=s_half();
     if(v>h||v<-h) s_fail(n,"中间值超出 45-trit");
 }
+/* 整数常量经 cast 到 ctt 之后的收窄：静态折叠的 N_CAST（s_static）与含浮点字面量的整数常量
+ * 求值（s_ival，B4.5-a）共用这一份口径——此前这段内联在 s_static 的 N_CAST 分支里。 */
+static tri_wide s_cast_narrow(Type*ctt,tri_wide v){
+    int ck=ctt?type_kind(ctt):TY_ERROR;       /* M3-3b B4-a：语义判定 */
+    int ptr=ty_has_ptr(ctt);
+    if(!ptr&&(ck==TY_CHAR||ck==TY_TBOOL)) v=v%243;                     /* 同 N_CAST：REM 243 */
+    else if(!ptr&&ck==TY_TINT2){                                       /* mod 3^20 + 折回有符号 */
+        tri_wide P=(tri_wide)3486784401LL; tri_wide m=v%P;
+        if(m<0) m+=P;
+        if(m>=(tri_wide)1743392201LL) m-=P;
+        v=m;
+    }
+    return v;
+}
 /* 指针/数组操作数所指对象的尺寸（同 addr_of / N_BIN 运行期口径） */
 static int s_elemsize(Node*pn){
     Type *t=expr_type_adt(pn);
@@ -6456,18 +6470,7 @@ static int s_static(Node*n,SVal*out){
     case N_CAST: {
         SVal in; if(!s_static(n->e,&in)) return 0;
         if(in.sym){ *out=in; return 1; }
-        {   Type*ctt=expr_type_adt(n); int ck=ctt?type_kind(ctt):TY_ERROR;   /* M3-3b B4-a：语义判定 */
-            int ptr=ty_has_ptr(ctt);
-            tri_wide v=in.v;
-            if(!ptr&&(ck==TY_CHAR||ck==TY_TBOOL)) v=v%243;                     /* 同 N_CAST：REM 243 */
-            else if(!ptr&&ck==TY_TINT2){                                       /* mod 3^20 + 折回有符号 */
-                tri_wide P=(tri_wide)3486784401LL; tri_wide m=v%P;
-                if(m<0) m+=P;
-                if(m>=(tri_wide)1743392201LL) m-=P;
-                v=m;
-            }
-            out->v=v;
-        }
+        out->v=s_cast_narrow(expr_type_adt(n),in.v);
         return 1;
     }
     case N_UN: {
@@ -6851,8 +6854,17 @@ static int is_char_array_t(Type*t){
                                  signed / unsigned char 数组的 "pq" 落到下面按串地址记重定位（link error: 重定位越界；
                                  结构体成员位置则截成 3 个 tryte 的错值）；运行期路径（gen_init_at）一直是按 is_char_t 判的 */
 }
+/* B4.5-a（DEF-FLOAT-STATIC-INIT-01）：静态初值的浮点常量求值。定义在 TF45 档位常量之后
+ * （emit_fneg_raw 之后，与编译期 TF45 助手同处）。init_encode 按叶子目标类型分派到这里：
+ *   目标是浮点类型          → s_fval：值 = TF45 raw
+ *   初值子树里有浮点字面量  → s_ival：值 = 换算 / 截断后的整数
+ * 两者都返回 1 表示 *out 有效；0 表示折叠不了，*why 给原因，调用方负责诊断。 */
+static int fnum_in(Node*n);
+static int s_fval(Node*n,tri_wide*out,const char**why);
+static int s_ival(Node*n,Type*tgt,tri_wide*out,const char**why);
+static int type_has_complex(Type*t);
 static void init_encode(Type*adt,Node*init,unsigned char*d,int size,
-                        int *strinit){   /* C2-e1/B2：只按 Type*（声明处按构造） */
+                        int *strinit,int cxinit){   /* C2-e1/B2：只按 Type*（声明处按构造）；cxinit 镜像运行期 P5 豁免 */
     if(!init) return;
     if(init->k==N_INITLIST){
         /* 与运行期同一份展开（部分花括号 / 扁平续填 / 字符串 / 聚合体值）；未列出的叶子
@@ -6864,7 +6876,7 @@ static void init_encode(Type*adt,Node*init,unsigned char*d,int size,
             int sz=st.adt?(int)type_size(st.adt):9;   /* C2-e1；M3-3b B2：串兜底退役，无语义类型按未知尺寸 9 */
             if(st.off>=size) break;
             if(sz<1||st.off+sz>size) sz=size-st.off;
-            init_encode(st.adt,st.item,d+st.off,sz,strinit);
+            init_encode(st.adt,st.item,d+st.off,sz,strinit,cxinit);
         }
         SYM.ICONSUME_DEPTH--;
         return;
@@ -6877,7 +6889,8 @@ static void init_encode(Type*adt,Node*init,unsigned char*d,int size,
          * 标准口径：项目目标语言是 STD-TRV-LANG-02 的 C23 目标集，此处按 C23 6.5.2.5
          * （该条自 C99 6.5.2.5 起未变）判；宿主参考列也必须用 -std=c23，不用 c11。 */
         Type *ct=expr_type_adt(init);
-        init_encode(ct?ct:adt,init->e,d,size,strinit);
+        Type *ca=ct?ct:adt;
+        init_encode(ca,init->e,d,size,strinit,cxinit||type_has_complex(ca));
         return;
     }
     if(init->k==N_STR){
@@ -6902,6 +6915,16 @@ static void init_encode(Type*adt,Node*init,unsigned char*d,int size,
           }
           enc_word(bitint_raw_const(cv,bw),d,size<9?size:9); return;
       } }
+    if(!cxinit&&((adt&&type_is_float_t(adt))||fnum_in(init))){   /* B4.5-a：P5 复数载体延用整数载荷，其余目标走 TF45 求值 */
+        tri_wide fv; const char*why=NULL; int ff=(adt&&type_is_float_t(adt))?1:0;
+        if((ff?s_fval(init,&fv,&why):s_ival(init,adt,&fv,&why))){
+            if(ff) enc_word(fv,d,size<9?size:9); else enc_scalar(adt,fv,d,size);
+            return;
+        }
+        cx_errorf("error: 初始化 '%s'（数据偏移 %d tryte）：%s\n",
+                  SYM.current_glob_name?SYM.current_glob_name:"?",(int)(d-SYM.RELOC_BASE),why?why:"不是常量表达式");
+        return;
+    }
     if(init->k==N_NUM){ enc_scalar(adt,init->numw,d,size); return; }
     if(init->k==N_UN&&!strcmp(init->s,"-")&&init->e->k==N_NUM){
         enc_scalar(adt,-init->e->numw,d,size); return;
@@ -6963,7 +6986,7 @@ static void global_init_data(Type*adt,Node*init,unsigned char**out_data,
                                 SYM.current_glob_name?SYM.current_glob_name:"?"); exit(2); }
     SYM.RELOC_CUR=SYM.current_glob_name; SYM.RELOC_BASE=d;   /* init_encode 的重定位按它算偏移 */
     *strinit=0;
-    init_encode(adt,init,d,size,strinit);   /* C2-e1 */
+    init_encode(adt,init,d,size,strinit,type_has_complex(adt));   /* C2-e1；静态 P5 豁免与运行期同源 */
     *out_data=d;
 }
 /* 地址分配与数据生成挪到 STRBASE 定义之后（见 "全局变量（续）"）。 */
@@ -14821,6 +14844,130 @@ static int emit_fneg_raw(int v,int d0){
     emit_jal(ZERO,end);
     lbl(neg); emit_rr("SUB", d, v, t);
     lbl(end); CG.TDN=d0+2; return d;
+}
+
+/* ---- B4.5-a（DEF-FLOAT-STATIC-INIT-01）：静态初值的浮点常量求值 ----
+ * 此前 init_encode 没有浮点概念：纯 N_NUM 把 TF45 raw 当整数原样写（正字面量碰巧对）；
+ * 一元负按整数取负再编码（`double g=-3.0;` 得 0、`double g=-1e-14131;` 丢负号）；
+ * 整数字面量给浮点目标不换算（`double g=3;` 得 0）；其余经 s_static 的整数算术把 raw 当整数
+ * 运算（`double g=1.0-4.0;` 得垃圾、`int g=(int)3.9;` 得 raw 当整数）。运行期路径
+ * （gen_init_at → emit_fcvt_raw → VM 的 FCVT）一直是对的，只有静态存储期这一条路错。
+ *
+ * 两条换算与 float/trirv_float.h 的运行期实现逐位同算法——tf_from_i128 / tf_to_i128_trunc：
+ * 全程只用乘 / 除 / 取模 / 加减 / 比较，中间值不越 3^34 与 45-trit 有符号范围，宿主 __int128
+ * 与 guest 45-trit long 同结果。三列互证见 tests/trirv_cc_fstatic_init.py 的 C 段
+ * （静态初值 = 运行期同值 = 十进制判据）。
+ *   范围外：浮点 → 整数的有限值越出 45-trit 有符号范围时，C 是未定义行为，运行期给的是回绕值
+ *   （实测 `int x=(int)1e22;` 得 1137061880347498661358）；编译期不复现垃圾，响亮拒绝。
+ *   Inf / NaN → 0，与运行期一致。
+ *   _Bool ← 浮点按 C 语义：值 ≠ 0 即 1（±Inf 也是 1）。运行期今天是「截断后非零」
+ *   （`(_Bool)0.5` 得 0，DEF-F2BOOL-CAST-01），那一半归 B4.5-c。
+ * 折叠不了的——浮点算术 / 比较 / 调用，以及含浮点字面量的整数算术组合（`3*(int)2.0`）——
+ * 同样响亮拒绝，不再静默出值；完整的编译期浮点折叠归 N-M4-1。
+ * 一元负 = 翻转符号 trit（同 emit_fneg_raw）：整数取负不适用于 ±0，得不到 −0。 */
+#define FSI_WHY_NC    "不是常量表达式"
+#define FSI_WHY_FOLD  "浮点常量表达式无法在编译期折叠——编译期浮点算术 / 比较折叠归 N-M4-1"
+#define FSI_WHY_RANGE "浮点常量转整数超出 45-trit 有符号范围（C 未定义行为；运行期得到的是回绕值）"
+
+/* 浮点字面量节点：词法层在 s 上挂 TRV_FLT_MARK，numw 是 TF45 raw */
+static int is_flit(Node*n){ return n&&n->k==N_NUM&&n->s&&!strcmp(n->s,TRV_FLT_MARK); }
+/* 子树里有没有浮点字面量：整数目标的初值据此决定走不走换算 */
+static int fnum_in(Node*n){
+    if(!n) return 0;
+    if(is_flit(n)) return 1;
+    return fnum_in(n->e)||fnum_in(n->l)||fnum_in(n->r)||fnum_in(n->cond)||fnum_in(n->then)||fnum_in(n->els);
+}
+/* 整数 → TF45 raw（同 tf_from_i128）。e = 使 x ≥ 3^e 的最大值；e ≤ 33 时尾数 M = x·3^(33−e)
+ * 精确，否则 M = x / 3^(e−33)，2r ≥ 除数进位（最近舍入、半升）；M 到 3^34 则 M/3、e 加一
+ * （x = 3^(e+1)−1 会进上来）。零带符号。 */
+static tri_wide tf_raw_from_int(tri_wide a){
+    tri_wide x=a<0?-a:a, p=1, m3=1, d3=1, M, r, P34=s_pow3(34);
+    int e=0, i;
+    if(!x) return a<0?TF45_PSIGN:0;
+    while(x>=p*3){ p*=3; e++; }
+    if(e<=33){ for(i=e;i<33;i++) m3*=3; M=x*m3; }
+    else { for(i=33;i<e;i++) d3*=3; M=x/d3; r=x%d3; if(2*r>=d3) M+=1; }
+    if(M>=P34){ M/=3; e+=1; }
+    return (a<0?TF45_PSIGN:0)+(tri_wide)(e+TRV_TF_BIAS_W)*P34+M;
+}
+/* TF45 raw → 向零截断的整数（同 tf_to_i128_trunc）。阶码 59048 是 ±Inf / NaN，得 0。
+ * 小数点左侧有 e3 位就把尾数乘 3 e3 次；每次乘之前先判会不会越出 45-trit 有符号范围——
+ * 越了是 C 的未定义行为，*ok=0 交给调用方响亮拒绝。e3 < 0 且 −e3 ≥ 34 时商必为 0。 */
+static tri_wide tf_int_from_raw(tri_wide raw,int*ok){
+    tri_wide neg=raw>=TF45_PSIGN, r=neg?raw-TF45_PSIGN:raw, P34=s_pow3(34);
+    tri_wide E=r/P34, M=r-E*P34, x, d3, lim=s_half()/3;
+    long e3; int i;
+    *ok=1;
+    if(E>=TRV_TF_MAXEXP_W-1) return 0;
+    if(E==0&&M==0) return 0;
+    e3=(long)E-TRV_TF_BIAS_W-33;
+    if(e3>=0){ x=M; for(i=0;i<e3;i++){ if(x>lim){ *ok=0; return 0; } x*=3; } }
+    else { if(-e3>=34) return 0; d3=1; for(i=0;i<-e3;i++) d3*=3; x=M/d3; }
+    return neg?-x:x;
+}
+/* 值 = TF45 raw。接受：浮点字面量、一元 ±、浮点类型之间的 cast、三目（条件是整数常量）、
+ * 任意整数常量表达式（先折成整数再换算）。
+ * 三目按结构取选中的一臂再换算，不看这个节点自己的类型：expr_type_calc 没有 N_IF 分支，
+ * 条件表达式现在一律落默认的 int（两臂都是浮点也是；DEF-COND-TYPE-01，另批修）。 */
+static int s_fval(Node*n,tri_wide*out,const char**why){
+    Type*et=expr_type_adt(n);
+    if(n->k==N_IF){ tri_wide c; if(!s_ival(n->cond,NULL,&c,why)) return 0; return s_fval(c?n->then:n->els,out,why); }
+    if(!(et&&type_is_float_t(et))){              /* 整数类型的表达式 → 整数 → TF45 */
+        if(!s_ival(n,NULL,out,why)) return 0;
+        *out=tf_raw_from_int(*out); return 1;
+    }
+    if(is_flit(n)){ *out=n->numw; return 1; }
+    if(n->k==N_UN&&n->s&&n->e){
+        if(!strcmp(n->s,"+")) return s_fval(n->e,out,why);
+        if(!strcmp(n->s,"-")){
+            if(!s_fval(n->e,out,why)) return 0;
+            *out=(*out<TF45_PSIGN)?*out+TF45_PSIGN:*out-TF45_PSIGN; return 1;
+        }
+    }
+    if(n->k==N_CAST&&n->e) return s_fval(n->e,out,why);
+    *why=FSI_WHY_FOLD; return 0;
+}
+/* 值 = 整数。子树里没有浮点字面量的直接交给 s_static；有的只接受「求值会经过浮点」的那几种：
+ * 浮点 → 整数（就在这里换算；目标 tgt 是 _Bool 时按 C 语义判非零）、一元 + - !、三目、cast。
+ * 其余（含浮点字面量的整数算术组合等）折叠不了。sizeof 的操作数不求值，照旧走 s_static。 */
+static int s_ival(Node*n,Type*tgt,tri_wide*out,const char**why){
+    Type*et=expr_type_adt(n);
+    SVal sv;
+    if(!fnum_in(n)){
+        if(!s_static(n,&sv)||sv.sym){ *why=FSI_WHY_NC; return 0; }
+        *out=sv.v; return 1;
+    }
+    if(et&&type_is_float_t(et)){
+        tri_wide rv; int inr=1;
+        if(!s_fval(n,&rv,why)) return 0;
+        if(tgt&&(type_kind(tgt)==TY_BOOL||type_kind(tgt)==TY_TBOOL)){
+            *out=!(rv==0||rv==TF45_PSIGN); return 1;
+        }
+        *out=tf_int_from_raw(rv,&inr);
+        if(!inr){ *why=FSI_WHY_RANGE; return 0; }
+        return 1;
+    }
+    switch(n->k){
+    case N_SIZEOF:                                   /* 操作数不求值：里面的浮点字面量不算数 */
+        if(!s_static(n,&sv)||sv.sym){ *why=FSI_WHY_NC; return 0; }
+        *out=sv.v; return 1;
+    case N_UN:
+        if(!n->s||!n->e) break;
+        if(!strcmp(n->s,"+")) return s_ival(n->e,tgt,out,why);
+        if(!strcmp(n->s,"-")){ if(!s_ival(n->e,tgt,out,why)) return 0; *out=-*out; return 1; }
+        if(!strcmp(n->s,"!")){ if(!s_ival(n->e,NULL,out,why)) return 0; *out=(*out==0); return 1; }
+        break;
+    case N_IF:
+        if(!s_ival(n->cond,NULL,out,why)) return 0;
+        { int c=(*out!=0); return s_ival(c?n->then:n->els,tgt,out,why); }
+    case N_CAST:
+        {   Type*ct=expr_type_adt(n);
+            if(!ct||ty_has_ptr(ct)) break;
+            if(!s_ival(n->e,ct,out,why)) return 0;
+            *out=s_cast_narrow(ct,*out); return 1; }
+    default: break;
+    }
+    *why=FSI_WHY_FOLD; return 0;
 }
 
 /* B4-d：浮点 ++/-- 的 ±1.0 步长。整数路径 inc_step_add 的 ADDI 1 对 TF45 raw

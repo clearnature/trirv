@@ -153,8 +153,10 @@ def main():
           is not None)
     check("A 按值形态在 init_encode 里剥开（N_COMPOUND 分支）",
           re.search(r"if\(init->k==N_COMPOUND\)\{", src_text) is not None)
-    check("A 剥开时用复合字面量自己的语义类型，不用外层",
-          "Type *ct=expr_type_adt(init);" in src_text and "init_encode(ct?ct:adt" in src_text)
+    check("A 剥开时用复合字面量自己的语义类型，并继承 P5 复数上下文",
+          "Type *ct=expr_type_adt(init);" in src_text
+          and "Type *ca=ct?ct:adt;" in src_text
+          and "init_encode(ca,init->e,d,size,strinit,cxinit||type_has_complex(ca));" in src_text)
     check("A 报告字段 gcl 存在（计数而非诊断）", " declmix=%d gcl=%d" in src_text)
     check("A 类型串走 ty_print 驻点（bridge 棘轮保持 0）",
           "char *ts=ty_print(ct)" in body and "type_to_string" not in body)

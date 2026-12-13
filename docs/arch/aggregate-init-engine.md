@@ -1,6 +1,6 @@
 # 初始化落位引擎与匿名组叶子视图
 
-状态：2026-12-10 建，对应六项缺陷批 1（`6df1b58`，源码指纹 `ac935f5d8b0c44bd`）。这是架构治理硬规则 1 的第一次执行；
+状态：2026-12-10 建，对应六项缺陷批 1（`6df1b58`，源码指纹 `ac935f5d0c44bd`）；2026-12-13 补静态 TF45 叶子求值及 P5 `_Complex` 整数载荷一致性（B4.5-a，账本 118；源码指纹 `dffed99ab1f5b667`，16,226 行）。这是架构治理硬规则 1 的第一次执行；
 逐条不变量在 [`INVARIANTS.md`](../INVARIANTS.md) §二（I-1…I-11），设计与验收在
 [`ADR-52`](../ADR-52-INIT-LEAF-VIEW.md)。硬门禁：[`G-M3-4`](../hard-gates.md)。
 
@@ -52,6 +52,8 @@
                                      ▼  一步 = (偏移, 类型, 值)
  ┌ ④ 落位（唯一入口）──────────────────────────────────────────────────────────────────┐
  │ gen_init_at   全局 / 静态 → init_encode 编进数据镜像；局部 / 复合字面量 → 逐条求值     │
+ │   B4.5-a：按目标 Type* 分派；P5 type_has_complex 上下文跳过浮点求值       │
+ │           其余叶子走 s_fval / s_ival；不支持的折叠响亮拒绝                │
  │   前提：对象已整体清零一次（清零契约，I-1）                                         │
  │   字符串落 char 数组：两条路径按同一个谓词判（I-11）                                │
  └────────────────────────────────────────────────────────────────────────────────────┘
@@ -120,7 +122,7 @@
 
 ## 三对应：段 ↔ 代码 ↔ 不变量 ↔ 形态矩阵
 
-行号是 `6d34fee` 的 `cc/trirv_cc.c`。
+①–③ 的历史行号取自 `6d34fee`；④ 落位的 B4.5-a 行号取 `cc/trirv_cc.c` 当前源码指纹 `dffed99ab1f5b667`（16,226 行）。
 
 | 段 | 代码位置 | 不变量（`INVARIANTS.md`） | 违反检测 | 形态矩阵 |
 |---|---|---|---|---|
@@ -131,7 +133,7 @@
 | ③ 位置决策 | `init_slot_place` 6311；`agg_child` 6263；`init_str_fits` 6286；`init_whole_ok` 6292；`agg_cap1` 6257 | I-9 下一个子对象、I-10 | `trirv_cc_init_matrix.py` 花括号省略 168 项（56 个形态 × 全局 / 局部 / static；R0 对照 12、R1 字符串 30、R2 子列表 30、R3 填到一半 9、R4 聚合体值 6、R5 指针叶子 9、R6 union 对照 12） | `aggregate_init.c` 的 elide 9 个 |
 | ③′ 展开 | `init_list_expand` 6359；`init_slot_item` 6342；`init_item_whole` 6245 | I-2、I-3、I-9 | 同上 | 同上 |
 | ③′ → ④ | 一步 = (偏移, 类型, 值)，全部落在对象内 | I-1 清零契约 | `trirv_cc_zero_contract.py` 19 项 | `aggregate_init.c`、`string_init.c` |
-| ④ 落位 | `gen_init_at` 10172；字符串：`gen_init_at` 串分支 10181、`is_char_array_t` 6415、`init_encode` 6423；声明处 `unwrap_char_str` 2898 | I-1、I-11 | 同上；花括号省略 S02 组 36 项 | `tests/matrix/string_init.c` 9 个 |
+| ④ 落位 | `global_init_data` 6982/6989 以 `type_has_complex` 12105 初始化 `cxinit`；`init_encode` 6866/6918 → 子递归 6879/6893；`s_fval` 14912 / `s_ival` 14933；`is_flit` 14873、`fnum_in` 14875、`tf_raw_from_int` 14883、`tf_int_from_raw` 14896、`s_cast_narrow` 6374；运行期 `gen_init_at` 12122 / `IN_CX_INIT`；FCVT `float/trirv_float.h` 131/201 | I-1、I-11、I-31 | `trirv_cc_fstatic_init.py` 142 + `--red` 8；P5 载荷回归由 A52–A55、`trirv_cc_float_guard.py` 71、`trirv_cc_compound_lvalue.py` 27 锁定；模块矩阵 109/0 | `aggregate_init.c` 静态浮点 4 正例 + 3 边界、P5 复数 3 正例 + 3 边界；同级 double raw 边界只由专锁核验；字符串形态仍见 `string_init.c` |
 | 所有权 | `parse_initval` 入口清 `DESG`；`parse_init_item` 各返回点 `free(lv)`；`init_desugar_h` 末尾释放临时表 | I-8 | L3 固定点、堆探针、ASan 版编译器跑三套 | —— |
 
 批 1 的表写的是 `item_is_leaf`（3910）——那个函数在批 2 并入了 `init_slot_place`。
@@ -145,6 +147,44 @@ DEF-INIT-STR-01 在两边各错一遍；只修一边，设计器与位置项混�
 `init_slot_item` 都是它的调用方。
 
 合并之后 M3-3c 不再需要「核对两处一致」这一项（原先记在 [`G-M3-2`](../hard-gates.md) 的候选输入里）。
+
+## 静态浮点初值（B4.5-a；I-31）
+
+文件作用域对象与提升后的函数内 `static` 最终都经 `gen_glob_data → init_encode` 写入静态镜像；局部自动对象走运行期
+`gen_init_at`。B4.5-a 只改静态路径，按**叶子目标类型**分派，不把宿主布局或宿主浮点当目标判据：
+
+```text
+init_encode(叶子 Type* adt, 初值 Node*, cxinit)
+   │
+   ├─ 根对象 type_has_complex 为真 → cxinit 沿初始化树传递
+   │       └─ 整个对象（含 P5 re/im 与同级叶子）保留整数载荷
+   │          与运行期 gen_init_at 的 IN_CX_INIT 一致，不走 s_fval / s_ival
+   │
+   ├─ !cxinit 且目标为 float，或 fnum_in(init) 命中浮点字面量
+   │       ├─ float 目标 → s_fval：产生 TF45 raw → enc_word
+   │       └─ 整数目标 → s_ival：TF45 raw → 按目标类型转换/窄化 → enc_scalar
+   │
+   └─ 其余纯整数初值 → 原有 s_static 路径（产物保持不变）
+
+运行期对应：gen_init_at → type_has_complex / IN_CX_INIT；普通浮点 → FCVT.F / FCVT.W.T
+（float/trirv_float.h 同一套精确算法）
+```
+
+`s_fval` 接受字面量、整数表达式转换、一元符号、浮点 cast 和结构性三目；三目只求被选一臂。
+`s_ival` 对含浮点字面量的整数目标逐步处理 cast、真值与窄化。`s_cast_narrow` 按目标 `Type*` 处理 char/tbool/tint2。
+浮点算术、比较、调用、浮点 constexpr 对象及越出有限整数目标范围的值经 `cx_errorf` 拒绝，不回退到 `s_static`；
+TF45 常量算术折叠仍归 N-M4-1。函数内 static 提升之后共享同一静态编码入口。
+
+P5 `_Complex` 是明确例外：`__real__` / `__imag__` 的类型视图是 double，但既有载荷是整数，`complex_bin_into` 以整数 ADD/SUB 运算。
+静态入口从根对象算 `type_has_complex`，并把 `cxinit` 传到每个子对象（含复合字面量），与运行期 `gen_init_at` 的 `IN_CX_INIT` 一致；
+整个含复数的聚合体因此不对分量或同级叶子插 TF45 换算。直接、嵌套、数组、union、提升 static 与同级 double 的静态/自动逐 tryte 对照由专锁覆盖；
+可与 Clang 数值语义对齐的整值组件同时进入 `aggregate_init.c` 模块矩阵，非同语义边界留在专锁，不拿宿主值作目标判据。
+
+验收锁 `tests/trirv_cc_fstatic_init.py` 142/0（`--red` 8/8）；A52–A55 锁住 P5 复数静态载荷与运行期一致。对照 `4795732` 为 15/138，锁外 396 形态无判据不符；
+复数相关的 `trirv_cc_float_guard.py` 71/71、`trirv_cc_compound_lvalue.py` 27/0。
+聚合体形态矩阵在 `tests/matrix/aggregate_init.c` 原有静态浮点 4 正例 + 3 边界外，再增 P5 复数 3 正例 + 3 边界（直接、嵌套、数组、同级整数字段、union、函数内 static），总形状 28/16；矩阵共 109/0。
+含复数聚合体同级 double 的 raw 载荷按既有 P5 约定与运行期对拍，Clang 不作该边界的 oracle。静态数据在全模块形态里会共同编入，所以缺陷红按模块级对待；专锁仍逐路径测文件作用域与局部 static。
+源码指纹与行数随本次验收记入账本 118。
 
 ## 变更触发器
 
