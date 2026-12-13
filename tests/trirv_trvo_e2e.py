@@ -366,10 +366,10 @@ else:
 # 载体（2026-12-06，ADR-45 配套：TRV-TEMP-FLOAT-GUARD 语义层）：ecvt_tri.c 的 `double value` 形参在本目标是
 # TF45 raw 载体。同日初版曾在解析期拒绝独立的浮点类型，本段靠 long long 载体副本过桥；用户随后拍板改为
 # 「只拒浮点算术 / 比较 / 真值 / 整浮转换，同类型载体搬运放行」——库单元原生编成 TRVO。main 用与库内
-# `raw = *(int *)&value;` 相同的惯用法：raw 位型经指针别名写进 double 对象再传参；直接写
-# `ecvt(492400275253316431169, …)` 是 int→double 隐式转换，语义层必拒（下面入检）。本段被测的仍是
-# TRVO 跨单元链接、不是浮点语义。每次编译的 rc 都入检——编译失败不再静默跳过整段
-# （此前 rc_u1 / rc_u2 / rc_d / rc_c 任一非零都只是少跑几条检查，汇总行里看不出来）。
+# `raw = *(int *)&value;` 相同的惯用法：raw 位型经指针别名写进 double 对象再传参。B4-e 起
+# `ecvt(492400275253316431169, …)` 的 int→double 隐式转换由语义层放行并发射 FCVT（不再拦截），
+# 本段同时入检该形态可编译且留产物。本段被测的仍是 TRVO 跨单元链接、不是浮点语义。每次编译的 rc 都入检
+# ——编译失败不再静默跳过整段（此前 rc_u1 / rc_u2 / rc_d / rc_c 任一非零都只是少跑几条检查，汇总行里看不出来）。
 EC_CORE = os.path.join(ROOT, "libc-musl", "musl_tri", "ec_core_tri.c")
 ECVT = os.path.join(ROOT, "libc-musl", "musl_tri", "ecvt_tri.c")
 if os.path.exists(EC_CORE) and os.path.exists(ECVT):
@@ -394,13 +394,12 @@ if os.path.exists(EC_CORE) and os.path.exists(ECVT):
         check("T9b/ecvt.trvo 形参记录 = double（TRVO 记录：序号 名 字长 类型）",
               [ln for ln in _u2_text.splitlines() if ln.startswith("PARAM ") and ln.endswith(" double")],
               ["PARAM 0 value 6 double"])
-        # 把整数直接传给 double 形参 = 隐式整浮转换：语义层必拒、不留产物
-        _bad = tempfile.mktemp(suffix=".trv")
-        rc_bad, err_bad = compile_any(_bad, expect_rc=1, main_src=main_src.replace(
+        # 把整数直接传给 double 形参 = 隐式整浮转换：B4-e 起语义层放行并发射 FCVT
+        _i2f = tempfile.mktemp(suffix=".trv")
+        rc_i2f, err_i2f = compile_any(_i2f, main_src=main_src.replace(
             "s = ecvt(v, 4,", "s = ecvt(raw, 4,"), libs=[u1, u2])
-        check("T9b/整数直传 double 形参被语义层拒绝（rc≠0、诊断含 conversion、不留产物）",
-              [rc_bad != 0, "floating-point conversion" in err_bad, not os.path.exists(_bad)],
-              [True, True, True])
+        check("T9b/整数直传 double 形参经 FCVT 接受（B4-e：不再拦截）",
+              [rc_i2f, os.path.exists(_i2f)], [0, True])
         trv_direct = tempfile.mktemp(suffix=".trv")
         rc_d, _ = compile_any(trv_direct, main_src=main_src, libs=[u1, u2])
         check("T9b/直链编译", rc_d, 0)
