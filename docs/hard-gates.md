@@ -36,7 +36,7 @@
 | G-COND-TYPE | 条件表达式结果类型为两臂整数提升后的常用算术转换（DEF-COND-TYPE-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_cond_type.py` 12/0、`--red` 16/0；基线 6/12；cond_expr 模块 3 正例 + 3 边界，矩阵 123/0） | 不变量 I-33；`tests/matrix/cond_expr.c`；持续：条件表达式结果类型 |
 | G-CMP-TYPE | 比较 / 逻辑运算结果类型恒为 int（DEF-FCMP-TYPE-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_cmp_type.py` 14/0、`--red` 18/0；基线 4/14；cmp_expr 模块 3 正例 + 3 边界，矩阵 129/0） | 不变量 I-34；`tests/matrix/cmp_expr.c`；持续：比较与逻辑结果类型 |
 | G-F2BOOL | 浮点值转 `_Bool` 按非零即真（DEF-F2BOOL-CAST-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_f2bool.py` 17/0、`--red` 21/0；基线 6/17；bool_conv 模块 3 正例 + 3 边界，矩阵 135/0） | 不变量 I-35；`tests/matrix/bool_conv.c`；持续：浮点转 Bool |
-| G-COMPOUND-AGG | 聚合体左值的复合赋值必须拒绝（DEF-COMPOUND-AGG-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_compound_agg.py` 18/0、`--red` 21/0；基线 8/18；boundary.c 增 3 个 @reject，矩阵 135/0） | 不变量 I-36；`tests/matrix/boundary.c`；持续：复合赋值左值 |
+| G-COMPOUND-AGG | 聚合体左值的复合赋值必须拒绝（DEF-COMPOUND-AGG-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_compound_agg.py` 19/0、`--red` 22/0；基线 8/18；boundary.c 增 3 个 @reject，矩阵 135/0；同批收尾修 `_Complex` 载体误拒——`type_is_complex_t` 排除） | 不变量 I-36；`tests/matrix/boundary.c`；持续：复合赋值左值 |
 | G-B4E-CONTRACT | 浮点契约：标量整浮转换全路径 + 保留项逐条（B4-e / DEF-FNEG-CONTEXT-01） | B4-e（2026-12-14） | **已落地**（`tests/trirv_cc_b4e_contract.py` 43/0、`--red` 6/6；基线红锁 22/43，含已知签名函数指针整数实参的静默错传；`float_guard` 收缩后 60/60；实参/返回/三目转换与 `&&`/`||` 每侧真值；保留项按 C 约束 / 实现边界分列） | [`B4E-CONTRACT.md`](B4E-CONTRACT.md)、不变量 I-37；持续：浮点契约 |
 | G-ASM-FIXPOINT | 汇编布局定点与同坐标判距 | M3.5 | 已落地（DEF-RELAX-01） | [架构页](arch/asm-fixpoint.md)、I-29、账本 116 |
 | G-TRAMPO-LO | 压缩 TRV2 跳板低段可重写 | M3.5 | 已落地（DEF-TRAMPO-LO-01；T6–T8 + M3） | `trirv_cc_trampo.py`、I-30、`ARCH-TRAMPO-PREFLIGHT.md`、账本 117 |
