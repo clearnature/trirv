@@ -27,9 +27,10 @@
 | 类型限定词 | [`type_qualifier.c`](type_qualifier.c) | 8 / 3 | —— | —— | `trirv_cc_volatile_agg.py` 28、`trirv_cc_type_matrix.py` 57 | G-1、H-2 |
 | 汇编布局（标签定点 / 长分支弛豫 / 函数地址展开） | [`asm_layout.c`](asm_layout.c) | 3 / 4 | —— | —— | `trirv_cc_relax_fixpoint.py` 80 | `INVARIANTS.md` I-29；[`arch/asm-fixpoint.md`](../../docs/arch/asm-fixpoint.md) |
 | 能力边界（跨模块的上限） | [`boundary.c`](boundary.c) | 0 / 5 | 1 | 4（设计器链 33 步、设计器路径深度 42、展开槽数 72000、宏形参 17） | `trirv_cc_init_matrix.py` 的边界 / 能力上限组、`trirv_cc_param_count.py`、`trirv_cc_int_lit.py` | G-1、I-7、H-2、I-32 |
-| 条件表达式结果类型 | [`cond_expr.c`](cond_expr.c) | 3 / 3 | —— | —— | `trirv_cc_cond_type.py` 16（`--red` 变异 3 项） | `INVARIANTS.md` I-33、G-COND-TYPE |
+| 条件表达式结果类型 | [`cond_expr.c`](cond_expr.c) | 3 / 3 | —— | —— | `trirv_cc_cond_type.py` 12（`--red` 16） | `INVARIANTS.md` I-33、G-COND-TYPE |
+| 比较 / 逻辑结果类型 | [`cmp_expr.c`](cmp_expr.c) | 3 / 3 | —— | —— | `trirv_cc_cmp_type.py` 14（`--red` 18） | `INVARIANTS.md` I-34、G-CMP-TYPE |
 
-运行器：[`tests/trirv_cc_matrix.py`](../trirv_cc_matrix.py)（已登记进全量清单，117 项；`TRV_CC_BIN=<二进制>` 可指定别的编译器）。
+运行器：[`tests/trirv_cc_matrix.py`](../trirv_cc_matrix.py)（已登记进全量清单，123 项；`TRV_CC_BIN=<二进制>` 可指定别的编译器）。
 在旧编译器（`6e9a685`）上 62 PASS / 9 FAIL，新编译器（`6df1b58`）71 / 0。
 2026-12-10 六项缺陷批 2：加 18 个形状（`aggregate_init` 9 个、新建的 `string_init` 9 个）→ 89 项；在批 2 之前的编译器（`6a23ac7`）上 71 PASS / 18 FAIL，新编译器 89 / 0。
 
@@ -37,7 +38,7 @@
 
 2026-12-13 B4.5-a 静态浮点代表形态增加 4 正例 + 3 边界，矩阵从 96 增至 103；P5 `_Complex` 静态载荷修复再加 3 正例 + 3 边界，矩阵 109/0，`aggregate_init` 为 28/16。复数聚合体同级 double 的既有 raw 载荷语义与 Clang 数值语义不同，留在 `trirv_cc_fstatic_init.py` 与自动初始化逐 tryte 对拍，不拿宿主作 oracle。DEF-INT-LIT-01 再在 `boundary.c` 加 1 个 @reject，模块矩阵增加两项拒绝检查，总计 111 项。
 
-2026-12-13 DEF-COND-TYPE-01 新建 `cond_expr` 模块（3 正例 + 3 边界），登记条件表达式结果类型的 _Generic / 值拷贝回归；矩阵增至 117 项。
+2026-12-13 DEF-COND-TYPE-01 新建 `cond_expr` 模块（3 正例 + 3 边界），登记条件表达式结果类型的 _Generic / 值拷贝回归；DEF-FCMP-TYPE-01 再建 `cmp_expr` 模块（3 正例 + 3 边界），登记比较/逻辑结果类型；矩阵增至 123 项。
 
 ## 静态数据缺陷的红是模块级的
 

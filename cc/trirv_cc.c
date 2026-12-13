@@ -10435,6 +10435,13 @@ static Type *expr_type_calc(Node*n){
         return type_basic(CX.types,TY_INT);
     case N_BIN: {
         if(!strcmp(n->s,",")) return expr_type_adt(n->r);     /* 逗号表达式：类型取右操作数 */
+        /* DEF-FCMP-TYPE-01：关系/相等/逻辑与/逻辑或的结果类型恒为 int（C23 6.5.8 / 6.5.9 /
+         * 6.5.13 / 6.5.14），与操作数是否浮点无关。此前落到下面的 type_usual_arith：
+         * double 上的 a==b 被标成 double，`int r=(a==b)` 再把 0/1 当 TF45 raw 截断成 0。 */
+        if(!strcmp(n->s,"<")||!strcmp(n->s,">")||!strcmp(n->s,"<=")||
+           !strcmp(n->s,">=")||!strcmp(n->s,"==")||!strcmp(n->s,"!=")||
+           !strcmp(n->s,"&&")||!strcmp(n->s,"||"))
+            return type_basic(CX.types,TY_INT);
         Type *lt=expr_type_adt(n->l), *rt=expr_type_adt(n->r);
         if(!strcmp(n->s,"&")||!strcmp(n->s,"|")){
             if(type_is_tint_t(lt)&&type_is_tint_t(rt)){
