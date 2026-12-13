@@ -11,23 +11,25 @@ trirv_float.encode 逐位一致（见 §0）。
 
 语义要点（契约锁定，详见 TERNARY_FLOAT_PROPOSAL.md §5.6）：
   - double 形参/返回值 = TF45 raw（45-trit 字，guest 视角就是 int）
-  - strtod：≤20 位有效数字正确舍入（Fraction oracle 全量锁定）；
+  - strtod：任意长度十进制输入正确舍入——全部有效数字参与，没有位数上限（B4.5-0′ 起与编译器
+    字面量共用内核 cc/trirv_declit.c；此前自述「≤20 位正确」，实测恰 20 位小 10 倍）；
     inf/infinity/nan 接受（不区分大小写）；十六进制浮点不接受
   - ecvt：n∈{1..16} 保留否则 15（musl 无符号钳制怪癖）；±Inf/NaN →
     全 '0' 串 decpt=0 sign=符号位（TriRV 定义，musl 此处未定义）
   - fcvt：n≤lz 返回静态零串切片；有效位 >40 clamp（TriRV 定义）
   - gcvt：%g 规则（X<-4 或 X≥n → e 形态；去尾零）；±0 → "0"/"-0"
 """
+import itertools
 import os
 import random
 import subprocess
 import sys
-import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
+import _tf45_dec as D               # 共享判据（十进制文本 → TF45 raw 的精确有理数舍入）
 import _trvio
 import trirv_float as tf
 import trirv_vm as vm
@@ -44,6 +46,7 @@ CVM = os.path.join(HERE, "..", "vm", "bin", "trirv_vm")
 passed = 0
 failed = 0
 _check_lock = threading.Lock()
+_SEQ = itertools.count()
 
 
 def check(name, got, want):
@@ -69,110 +72,17 @@ _P33 = 3 ** 33
 
 
 def exact_round(num, den):
-    """正确舍入 num/den → TF45 raw（half-up，对齐 trirv_float）。num/den > 0"""
-    x = 0
-    # 归一化：bit_length 精确估计 3^k 大步长 + 单位步校正
-    # （纯逐 ×3 在 den ≈ 10^643 的 denormal 案例上是 ~1400 次大整数乘，分钟级）
-    k = max(0, (num.bit_length() - den.bit_length()) * 6309 // 10000 - 33)
-    if k:
-        den *= 3 ** k
-        x -= k
-    while num >= den * _P34:
-        den *= 3
-        x -= 1
-    while num < den * _P33:
-        num *= 3
-        x += 1
-    q, r = divmod(num, den)
-    if 2 * r >= den:
-        q += 1
-    if q >= _P34:
-        q = _P33
-        x += 1
-    return q + (29524 + 33 - x) * _P34
+    """正确舍入 num/den → TF45 raw（半升，对齐 trirv_float）。转调共享判据 tests/_tf45_dec.py。
+    B4.5-0′ 前这里是一份转写：进位行写成 x += 1（与 libc 实现同错）。num/den > 0"""
+    return D.exact_round(num, den)
 
 
 def oracle_strtod(s):
-    """复刻 strtod_tri 的解析 + Fraction 精确舍入。返回 (raw, consumed, kind)。
-    kind: 'num'/'inf'/'nan'/'zero'（zero = 无有效数字）。"""
-    i = 0
-    while i < len(s) and s[i] in " \t\n\v\f\r":
-        i += 1
-    neg = False
-    if i < len(s) and s[i] == '+':
-        i += 1
-    elif i < len(s) and s[i] == '-':
-        neg = True
-        i += 1
-    low = s[i:].lower()
-    if low.startswith('infinity'):
-        return (tf.TF45.INF_NEG if neg else tf.TF45.INF_POS), i + 8, 'inf'
-    if low.startswith('inf'):
-        return (tf.TF45.INF_NEG if neg else tf.TF45.INF_POS), i + 3, 'inf'
-    if low.startswith('nan'):
-        j = i + 3
-        if j < len(s) and s[j] == '(':
-            k = s.find(')', j)
-            j = (k + 1) if k != -1 else j
-        return tf.TF45.NAN, j, 'nan'
-    digs = []
-    dot = False
-    exp10 = 0
-    start = i
-    seen = False
-    consumed = False
-    while i < len(s):
-        c = s[i]
-        if c == '.' and not dot:
-            dot = True
-            i += 1
-            continue
-        if not c.isdigit():
-            break
-        consumed = True
-        i += 1
-        if dot:
-            exp10 -= 1
-        if seen or c != '0':
-            seen = True
-            digs.append(int(c))
-    # 指数
-    if i < len(s) and s[i] in 'eE':
-        j = i + 1
-        eneg = False
-        if j < len(s) and s[j] in '+-':
-            eneg = s[j] == '-'
-            j += 1
-        ev = 0
-        anyd = False
-        while j < len(s) and s[j].isdigit():
-            ev = min(ev * 10 + int(s[j]), 20000)
-            anyd = True
-            j += 1
-        if anyd:
-            exp10 += (-ev if eneg else ev)
-            i = j
-    if not seen:
-        # 无数字被消费：无转换，end = nptr（POSIX，offset 0）；
-        # 消费过 0 串（'-0'/'0.000'）则是合法 ±0 转换，end = 消费结束处
-        return 0, (i if consumed else 0), 'zero'
-    acc = 0
-    for d in digs[:20]:
-        acc = acc * 10 + d
-    P = exp10
-    sig = len(digs[:20])
-    mag = P + sig
-    if mag >= 14100:
-        raw = tf.TF45.INF_NEG if neg else tf.TF45.INF_POS
-        return raw, i, 'inf'
-    if mag <= -14130:
-        raw = 3 ** 44 if neg else 0
-        return raw, i, 'num'
-    v = Fraction(acc) * Fraction(10) ** P
-    raw = exact_round(v.numerator, v.denominator)
-    if neg:
-        raw += 3 ** 44
-    return raw, i, 'num'
+    """strtod 主体序列 → (raw, consumed, kind)。转调共享判据 tests/_tf45_dec.py（只做数学，不看实现）。
+    kind: 'num'/'inf'/'nan'/'zero'（zero = 无转换，或合法的零串——保号）。
+    B4.5-0′ 前这里是 libc 实现的转写：只取前 20 位有效数字、小数指数却照数全部小数位、
+    '-0' 的期望写成 +0——实现错了它跟着错。"""
+    return D.oracle_strtod(s)
 
 
 # oracle ecvt 数字生成（精确）
@@ -443,7 +353,13 @@ def suite_strtod():
               "1.25e1", "0.1", "0.2", "0.3", "1e-1", "2e-1", "3e-1",
               "12345678901234567890", "0.12345678901234567890123456789",
               "99999999999999999999", "1e308", "1e-308", "4.9e-324",
-              "8.9e307", "2.2250738585072014e-308", "0", "-0", "0.0", "-0.0"]:
+              "8.9e307", "2.2250738585072014e-308", "0", "-0", "0.0", "-0.0",
+              # B4.5-0′：恰 20 位有效数字（旧实现小 10 倍）、进位与精确平局、百位数字、值域两端与大指数
+              "98765432109876543210.0", "18446744073709551616.0", "16677181699666568.6",
+              "16677181699666568.5", "16677181699666568.4", "5559060566555522.6",
+              "3.1415926535897932384626433832795028841971693993751058209749445923078164062862089986280348253421170679",
+              "1e14086", "3e14086", "1e14087", "-1e14087", "1e-14086", "1e-14087", "-1e-14087",
+              "1e20000", "1e-20000", "1e800", "1e-800", "1.0000000000000000000000000000000001e0"]:
         m, _, ex = s.partition('e')
         E = int(ex) if ex else 0
         if '.' in m:
@@ -477,7 +393,7 @@ def suite_strtod():
                 "int main(void) {\n" % (3 * nc)
                 + "\n".join(lines) +
                 "\n    write(1, out, %d);\n    return 0;\n}\n" % (27 * nc))
-        sp = os.path.join(tempfile.mkdtemp(prefix="sd_e2e_"), "sd_main.c")
+        sp = _bootstrap.scratch("sd_e2e", "sd_main.c")       # 仓库草稿目录（项目文件不放系统 /tmp）
         with open(sp, 'w') as f:
             f.write(srcg)
         py_out, c_out, exitc, err = run_guest(sp, [os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "libc-musl", "musl_tri", "strtod_tri.c")])
@@ -548,7 +464,7 @@ def suite_ecvt_fcvt_gcvt():
             k, (call_src, oracle_args) = item
             srcg = (decl_head +
                     "int main(void) {\n" + call_src + "\n    return 0;\n}\n")
-            sp = os.path.join(tempfile.mkdtemp(prefix="ec_e2e_"), fn_name + "_main.c")
+            sp = _bootstrap.scratch("ec_e2e", "%s_%d_main.c" % (fn_name, next(_SEQ)))   # 同名套件并发跑，文件名须唯一
             with open(sp, 'w') as f:
                 f.write(srcg)
             py_out, c_out, exitc, err = run_guest(sp, LIBS)

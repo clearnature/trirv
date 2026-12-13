@@ -1155,14 +1155,58 @@ static long long pp_expr(const char **pp){
 }
 /* 当前预处理文件所在目录（__has_include("…") 的检索起点；嵌套 #include 时由
    include 分支保存/恢复）。 */
+/* include 路径的词法规范化（DEF-INCDOT-01，2026-12-13）：逐组件重排——丢掉空组件与 "."，用 "X/.." 抵消
+ * 前一个普通组件；开头的 ".." 保留（lead 之后才允许抵消："./../x" 是 "../x"，不能吃成 "x"——那会把
+ * 一个逃出沙箱的路径静默换成树内的另一个文件）。结果写进 dst（不长于 src），返回是否与 src 不同；
+ * 容量不足返回 0 = 不规范化。 */
+static int pp_lexnorm(char *dst,int cap,const char *src){
+    const char *p; int abs=(src[0]=='/'), base=abs?1:0, pos=base, lead=base;
+    if(cap<2||strlen(src)>=(size_t)cap) return 0;
+    dst[0]='/';
+    for(p=src+base;;){
+        const char *q=p; int len;
+        while(*q&&*q!='/') q++;
+        len=(int)(q-p);
+        if(len==1&&p[0]=='.') ;                                   /* "." 丢弃 */
+        else if(len==2&&p[0]=='.'&&p[1]=='.'){
+            if(pos>lead){ int k=pos;                             /* 前面有普通组件：连同它前面的斜线一起抵消 */
+                while(k>base&&dst[k-1]!='/') k--;
+                pos=(k>base)?k-1:base; }
+            else{                                                 /* 开头的 ".."：保留，之后不能再被抵消 */
+                if(pos>base) dst[pos++]='/';
+                dst[pos++]='.'; dst[pos++]='.'; lead=pos;
+            }
+        }else if(len>0){
+            if(pos>base) dst[pos++]='/';
+            memcpy(dst+pos,p,(size_t)len); pos+=len;
+        }
+        if(!*q) break;
+        p=q+1;
+    }
+    if(pos==base&&!abs){ dst[0]='.'; pos=1; }
+    dst[pos]=0;
+    return strcmp(dst,src)!=0;
+}
+/* 打开 include：原始路径优先（宿主上原本打得开的路径一字不动）；打不开且能词法规范化时，用规范化后的
+ * 路径重试，成功就把 full 换成实际打开的路径。VM 沙箱拒绝带 ".." 的路径（vm/trirv_vm.c 6.3b）：自举之后
+ * "../../x" 这类 include 只有这样才解析得了——同一个编译器源码，宿主靠操作系统解析 `..`，guest 被沙箱
+ * 拒（DEF-INCDOT-01，锁 tests/trirv_cc_include_dotdot.py）。开头的 ".." 规范化消不掉，仍被沙箱拒。 */
+static FILE *pp_open_inc(char *full,int cap){
+    FILE *fp=fopen(full,"r");
+    if(!fp){                                       /* 原始路径打不开：词法规范化后重试 */
+        char nm[2048];
+        if(pp_lexnorm(nm,(int)sizeof nm,full)&&strcmp(nm,".")){ fp=fopen(nm,"r"); if(fp) snprintf(full,(size_t)cap,"%s",nm); }
+    }
+    return fp;
+}
 /* 头文件存在性：与 #include 同一检索顺序（绝对路径 / 双引号=当前目录→-I / 尖括号=-I） */
 static int pp_include_exists(const char *path,int quoted){
     char full[2048];
-    if(path[0]=='/'){ FILE*fp=fopen(path,"r"); if(fp){ fclose(fp); return 1; } return 0; }
+    if(path[0]=='/'){ snprintf(full,sizeof(full),"%s",path); FILE*fp=pp_open_inc(full,(int)sizeof full); if(fp){ fclose(fp); return 1; } return 0; }
     if(quoted&&PP.PP_DIR){ snprintf(full,sizeof(full),"%s/%s",PP.PP_DIR,path);
-        FILE*fp=fopen(full,"r"); if(fp){ fclose(fp); return 1; } }
+        FILE*fp=pp_open_inc(full,(int)sizeof full); if(fp){ fclose(fp); return 1; } }
     for(int di=0;di<PP.NPPINC;di++){ snprintf(full,sizeof(full),"%s/%s",PP.PP_INC[di],path);
-        FILE*fp=fopen(full,"r"); if(fp){ fclose(fp); return 1; } }
+        FILE*fp=pp_open_inc(full,(int)sizeof full); if(fp){ fclose(fp); return 1; } }
     return 0;
 }
 /* C23 6.10.1 函数式操作符（2026-12-05）：在宏展开**之前**求值（实参不展开）。
@@ -1261,14 +1305,14 @@ static void pp_do_include(const char*q,const char*dir,int depth){
          * 后靠隐式声明继续编译——大体积构建里等于静默错编。 */
         if(path[0]=='/'){
             snprintf(full,sizeof(full),"%s",path);
-            fp=fopen(full,"r");
+            fp=pp_open_inc(full,(int)sizeof(full));
         } else if(quoted){
             snprintf(full,sizeof(full),"%s/%s",dir,path);
-            fp=fopen(full,"r");
+            fp=pp_open_inc(full,(int)sizeof(full));
         }
         for(int di=0;!fp&&di<PP.NPPINC;di++){
             snprintf(full,sizeof(full),"%s/%s",PP.PP_INC[di],path);
-            fp=fopen(full,"r");
+            fp=pp_open_inc(full,(int)sizeof(full));
         }
         if(!fp){
             fprintf(stderr,"%s:%d: fatal error: '%s' file not found\n",
@@ -1679,6 +1723,11 @@ static char*str_pool_find(const char*s,int len){
  * 豁免：P5 `_Complex float` / `_Complex double`（含 long double 拼写）落 pair 结构体，不经过这里。 */
 /* U1-1：十进制文本→TF45 raw 三进制原生解析（定义在 TriBn 设施后；词法层在此前向声明）。 */
 static tri_uw trv_dec_to_tf45(const char *s,int len);
+/* B4.5-0′（DEF-FPARSE-01）：解析失败必须响亮。trv_dec_to_tf45 置 trv_fparse_err 后返回 0，
+ * 词法层两处调用点据此报错并压 TK_ERR。内核 trv_declit.c 只有内部错（容量 / 循环上限 /
+ * 除法不变量——按定容推导正常输入到不了），没有位数上限，不再有任何静默形态。 */
+static int trv_fparse_err;
+static void fparse_diag(int line,const char *lit,int len);
 /* U1-1：浮点字面量标记——写入 Token/Node.s（原存整型后缀），供 expr_type_calc/fsem 识别。
  * 用 "F" 单字符；整型后缀 L/LL/U 不与此冲突（大小写敏感，只有字面量为浮点时写此标记）。 */
 #define TRV_FLT_MARK "F"
@@ -1805,6 +1854,8 @@ static void lex(const char*src){
                     LEX.FLOAT_SEEN=1;
                     { char*ff=malloc((size_t)(g-num_start)+1); memcpy(ff,num_start,(size_t)(g-num_start)); ff[g-num_start]=0;
                       t.numw=trv_dec_to_tf45(ff,(int)(g-num_start)); free(ff); }
+                    if(trv_fparse_err){ fparse_diag(LEX.LEXLINE,num_start,(int)(g-num_start));
+                        t.kind=TK_ERR; t.s="<error>"; tok_push(t); p=g; continue; }
                     t.s=TRV_FLT_MARK; t.kind=TK_NUM; tok_push(t); p=g; continue;
                 }
             }
@@ -1888,6 +1939,8 @@ static void lex(const char*src){
             LEX.FLOAT_SEEN=1;   /* U1-1：同上，字面量浮点类型触发 fsem 语义走查 */
             { char*ff=malloc((size_t)(g-p)+1); memcpy(ff,p,(size_t)(g-p)); ff[g-p]=0;
               t.numw=trv_dec_to_tf45(ff,(int)(g-p)); free(ff); }
+            if(trv_fparse_err){ fparse_diag(LEX.LEXLINE,p,(int)(g-p));
+                t.kind=TK_ERR; t.s="<error>"; tok_push(t); p=g; continue; }
             t.s=TRV_FLT_MARK; t.kind=TK_NUM; tok_push(t); p=g; continue;
         }
         /* 多字符运算符 */
@@ -14291,31 +14344,6 @@ static uint64_t trv_bn_div_round(const TriBn *N,const TriBn *D){
     if(trv_bn_cmp(&tmp,D)>=0) q++;
     return q;
 }
-/* U1-1 三进制原生解析辅助：a *= 10^n（a 为十进制累加器；n≥0）。纯整数。 */
-static void trv_bn_mul10pow(TriBn *a,int n){
-    while(n-->0){
-        uint64_t carry=0; int i;
-        for(i=0;i<a->n;i++){ uint64_t x=(uint64_t)a->w[i]*10+carry;
-            a->w[i]=(uint32_t)(x%4294967296ULL); carry=x/4294967296ULL; }
-        while(carry&&a->n<TRV_BN_LIMBS){ a->w[a->n++]=(uint32_t)(carry%4294967296ULL); carry/=4294967296ULL; }
-        trv_bn_trim(a);
-    }
-}
-/* U1-1 三进制原生解析辅助：A/B 长除得 ≤3^34 的商与"2×余数 vs B"比较（半升舍入判据）。
- * 返回商（uint64，累加位 i<64）；*tie: >0 进位、=0 平局、<0 不进。 */
-static uint64_t trv_bn_divmod_round(const TriBn *A,const TriBn *B,int *tie){
-    TriBn rem,tmp; uint64_t q=0; int i,bl=trv_bn_bitlen(A);
-    trv_bn_zero(&rem);
-    for(i=bl-1;i>=0;i--){
-        trv_bn_shl(&rem,1);
-        if(trv_bn_bit(A,i)){ rem.w[0]+=1; if(rem.n==0) rem.n=1; }
-        trv_bn_trim(&rem);
-        if(trv_bn_cmp(&rem,B)>=0){ trv_bn_sub(&rem,B); if(i<64) q+=trv_pow2u(i); }
-    }
-    trv_bn_copy(&tmp,&rem); trv_bn_shl(&tmp,1);
-    *tie=trv_bn_cmp(&tmp,B);
-    return q;
-}
 /* v=m×2^e2（m>0）与 3^k 比较：返回 trv_bn_cmp 口径。 */
 static int trv_bin64_cmp_pow3(uint64_t m,int e2,long k){
     TriBn N,D,L,R;
@@ -14405,70 +14433,29 @@ static int tf45_selftest(void){
     return bad;
 }
 
-/* ===== U1-1：浮点字面量三进制原生解析（十进制输入文本 → TF45 raw） =====
- * 路线：照搬 strtod_tri.c + D3 Fraction oracle（exact_round），全程 TriBn 大整数：
- *   累加有效数字到 A（base 2^32），记录十进制指数 P（小数点 + e/E）；
- *   构造 num=A×10^P (P≥0) 或 A、den=10^(-P) (P<0)；
- *   归一化到 num/den ∈ [3^33,3^34)：按 bitlen 差快速 ×3^k，再逐 ×3/÷3 校正；
- *   长除得 34-trit 尾数 q、半升舍入（2×余 ≥ den 进位）；
- *   raw = q + (bias+33-x)×3^34，负号 +3^44。
- * 无 binary64 / IEEE754 / 浮点关键字 / struct.pack——两列纯整数同构，消除双轨。
- * PLACEHOLDER-EXACT-ROUND */
+/* ===== B4.5-0′（DEF-FPARSE-01）：浮点字面量 = 精确十进制→TF45 内核（与 guest strtod 同一份源码）=====
+ * U1-1 的解析器是一份手写走位：uint64 累加器 + 80 limb 的 TriBn——第 20 位有效数字回绕、10^772 起装不下
+ * （1e800 静默错编、1e20000 让编译器挂死）、尾数进位方向写反（值成 1/9）、没有值域检查、遇 C23 数字
+ * 分隔符即停（1'000.5 编成 1.0）。2026-12-13 用户裁决升级为架构级重写：
+ *   cc/trirv_declit.c 是唯一实现（七层；线性小商除法；尾部精确细化，没有位数上限；显式值域与指数检查），
+ *   本文件与 libc-musl/musl_tri/strtod_tri.c 各自 #include 它——host/guest 同构。
+ *   纪律见 docs/hard-gates.md G-FLOAT-PARSE，锁见 tests/trirv_cc_fparse_edge.py。
+ * 这里只剩薄封装：内核给 (hi, lo) 两个 64 位半部，拼成 45-trit 字。 */
+#include "trirv_declit.c"
 static tri_uw trv_dec_to_tf45(const char *s,int len){
-    TriBn num,den,tmp,t2; int i=0,neg=0,P=0,dot=0,seen=0,nz=0,x=0,k;
-    uint64_t acc=0; int sig=0; uint64_t q; int tie;
-    tri_uw raw,PM,PS,INF;
-    while(i<len&&(s[i]==' '||s[i]=='\t'||s[i]=='\n'||s[i]=='\v'||s[i]=='\f'||s[i]=='\r')) i++;
-    if(i<len&&s[i]=='+') i++; else if(i<len&&s[i]=='-'){ neg=1; i++; }
-    for(;i<len;i++){
-        unsigned char c=(unsigned char)s[i];
-        if(c=='.'&&!dot){ dot=1; continue; }
-        if(c>='0'&&c<='9'){
-            int d=c-'0'; seen=1; if(dot) P--;
-            if(sig<20){ if(!(nz==0&&d==0)){ acc=acc*10+(uint64_t)d; nz=1; sig++; } }
-            continue;
-        }
-        if(c=='e'||c=='E'){
-            int j=i+1,en=0,ev=0,any=0;
-            if(j<len&&(s[j]=='+'||s[j]=='-')){ en=(s[j]=='-'); j++; }
-            while(j<len&&s[j]>='0'&&s[j]<='9'){ ev=ev*10+(s[j]-'0'); if(ev>20000) ev=20000; any=1; j++; }
-            if(any){ P+= en? -ev: ev; i=j-1; }
-            continue;
-        }
-        break;
-    }
-    if(!seen||acc==0) return neg?trv_tf_p3(44):0;   /* 全零 = ±0，负零映射 +3^44 */
-    trv_bn_from_u64(&num,acc); trv_bn_from_u64(&den,1);
-    if(P>=0) trv_bn_mul10pow(&num,P); else trv_bn_mul10pow(&den,-P);
-    /* 快速归一化：k = max(0,(bitlen(num)-bitlen(den))*6309/10000 - 33) */
-    k=(trv_bn_bitlen(&num)-trv_bn_bitlen(&den))*6309/10000-33;
-    if(k>0){ trv_bn_mul3n(&den,k); x-=k; }
-    /* 逐 ×3/÷3 校正到 [3^33,3^34)：num ≥ den×3^34 → den×3；num < den×3^33 → num×3 */
-    trv_bn_from_u64(&tmp,1); trv_bn_mul3n(&tmp,34);      /* tmp=3^34 */
-    trv_bn_copy(&t2,&den); trv_bn_mul3n(&t2,34);         /* t2=den×3^34 */
-    for(;;){
-        trv_bn_copy(&t2,&den); trv_bn_mul3n(&t2,34);
-        if(trv_bn_cmp(&num,&t2)<0) break;
-        trv_bn_mul3(&den); x--;
-    }
-    trv_bn_copy(&t2,&den); trv_bn_mul3n(&t2,33);         /* 固定阈值 den×3^33（不随 num 涨） */
-    for(;;){
-        if(trv_bn_cmp(&num,&t2)>=0) break;
-        trv_bn_mul3(&num); x++;                          /* 只 num×3，阈值恒定 */
-    }
-    q=trv_bn_divmod_round(&num,&den,&tie);
-    if(tie>=0){ q++; }                                   /* 半升：2×余 ≥ den 进位 */
-    PM=trv_tf_p3(34);
-    if((tri_uw)q>=PM){ q=(uint64_t)trv_tf_p3(33); x++; }
-    PS=trv_tf_p3(33); (void)PS; (void)tmp;
-    raw=(tri_uw)q+(tri_uw)(TRV_TF_BIAS_W+33-x)*PM;
-    INF=trv_tf_p3(44);
-    if(neg) raw+=INF;
-    return raw;
+    TrvDlOut out;
+    trv_fparse_err=trv_declit(s,len,1,&out);       /* 字面量文本允许数字分隔符 ' */
+    return (tri_uw)out.hi*trv_pow2w(64)+(tri_uw)out.lo;
+}
+/* B4.5-0′：字面量转换出内部错——响亮失败。正常输入到不了；到了就是内核缺陷，不得静默。 */
+static void fparse_diag(int line,const char *lit,int len){
+    cx_errorf("L%d: error: floating constant '%.*s' cannot be converted to TF45"
+              " (trirv_declit internal error %d)\n",line,len,lit,trv_fparse_err);
 }
 
-/* TRV_FPARSE_SELFTEST=1：15 组十进制文本经 trv_dec_to_tf45 与 D3 Fraction oracle 固化期望逐位对拍。
- * 期望值由 tests/trirv_float_libc_e2e.py:oracle_strtod（Fraction 精确）离线生成，拆 hi×2^64+lo。 */
+/* TRV_FPARSE_SELFTEST=1：十进制文本经 trv_dec_to_tf45 与精确判据 tests/_tf45_dec.py 的固化期望
+ * 逐位对拍，拆 hi×2^64+lo。前 15 组是 U1-1 的常规形态；B4.5-0′ 追加进位 / 20 位 / 分隔符 / 大指数 /
+ * 值域两端 / 百位数字，以及尾部精确细化（超过 1000 位有效数字）与符号的现场构造用例。 */
 static int tfparse_selftest(void){
     static const struct { const char*s; uint64_t hi,lo; } C[]={
         {"1.5",26ULL,12770105175357274425ULL},
@@ -14485,7 +14472,16 @@ static int tfparse_selftest(void){
         {"1e-5",26ULL,12588165294832944993ULL},
         {"1e10",26ULL,13111253448500772520ULL},
         {"123.456",26ULL,12836948143174066412ULL},
-        {"0.0",0ULL,0ULL}
+        {"0.0",0ULL,0ULL},
+        {"16677181699666568.6",26ULL,13334349822862660009ULL},     /* 3^34-0.4：进位到 3^34 */
+        {"98765432109876543210.0",26ULL,13460584445580735344ULL},  /* 20 位有效数字 */
+        {"1'000.5",26ULL,12869459084989170048ULL},                 /* 数字分隔符 */
+        {"1e800",28ULL,3831531380263985179ULL},                    /* 旧容量装不下 */
+        {"1e14087",53ULL,7076789095305330664ULL},                  /* 上溢 → +Inf */
+        {"1e-14087",0ULL,0ULL},                                    /* 下溢 → +0 */
+        {"-0.0",53ULL,7093466277004997233ULL},                     /* 负零：符号 trit */
+        {"3.1415926535897932384626433832795028841971693993751058209749445923078164062862089986280348253421170679",
+         26ULL,12784265200819358224ULL}                            /* π 的 100 位 = π 的 16 位 */
     };
     int bad=0,k,n=(int)(sizeof C/sizeof C[0]);
     for(k=0;k<n;k++){
@@ -14496,6 +14492,23 @@ static int tfparse_selftest(void){
                 (unsigned long long)(got/trv_pow2w(64)),(unsigned long long)got,
                 (unsigned long long)(want/trv_pow2w(64)),(unsigned long long)want);
         }
+    }
+    {   /* B4.5-0′：尾部精确细化——前 1000 位进大数，其余逐位比对（期望 = 同值的短写法） */
+        static char big[1600];
+        tri_uw one,want_up,want_dn; int i;
+        one=trv_dec_to_tf45("1.0",3); want_up=trv_dec_to_tf45("16677181699666568.6",19); want_dn=trv_dec_to_tf45("16677181699666568.4",19);
+        for(i=0;i<1520;i++) big[i]='0';
+        big[0]='1'; big[1]='.'; big[1502]='1'; big[1503]=0;      /* 1.000…0001（1502 位有效数字）→ 舍到 1.0 */
+        if(trv_dec_to_tf45(big,1503)!=one||trv_fparse_err){ bad++; fprintf(stderr,"FPARSE 尾部 1.000…0001\n"); }
+        for(i=0;i<1520;i++) big[i]='0';
+        memcpy(big,"16677181699666568.5",19); big[1519]=0;          /* 平局 + 1500 个 0：平局即升 */
+        if(trv_dec_to_tf45(big,1519)!=want_up||trv_fparse_err){ bad++; fprintf(stderr,"FPARSE 尾部 平局+零\n"); }
+        big[1518]='1';                                             /* 平局 + ε：升 */
+        if(trv_dec_to_tf45(big,1519)!=want_up||trv_fparse_err){ bad++; fprintf(stderr,"FPARSE 尾部 平局+ε\n"); }
+        memcpy(big,"16677181699666568.4",19);                       /* 中点 − ε：不升 */
+        for(i=19;i<1519;i++) big[i]='9';
+        if(trv_dec_to_tf45(big,1519)!=want_dn||trv_fparse_err){ bad++; fprintf(stderr,"FPARSE 尾部 中点−ε\n"); }
+        n+=4;
     }
     fprintf(stderr,"FPARSE_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
     return bad;
@@ -15505,6 +15518,26 @@ int main(int argc,char**argv){
       if(st&&*st) return tf45_selftest()?96:0; }
     { const char*st=getenv("TRV_FPARSE_SELFTEST");   /* B3-4/U1-1：十进制文本→TF45 raw 三进制原生解析 */
       if(st&&*st) return tfparse_selftest()?98:0; }
+    { const char*in=getenv("TRV_FPARSE_IN");         /* B4.5-0′：逐字面量白盒（tests/trirv_cc_fparse_edge.py）。
+                                                     * 以 '|' 分隔；每个字面量一行 "FP <hi> <lo> <rc> <kind> <consumed> <path> <werr>"。
+                                                     * TRV_FPARSE_KMAX 把进大数的有效数字上限调小（不低于 TRV_DL_KMIN），
+                                                     * 逼短字面量走尾部精确细化；TRV_FPARSE_NOWIN=1 关闭窗口路径——
+                                                     * 同一批字面量开关两版的输出必须逐字节相同（层 5′ 的同构对拍）。 */
+      if(in&&*in){
+          const char*p=in; const char*km=getenv("TRV_FPARSE_KMAX"); const char*nw=getenv("TRV_FPARSE_NOWIN");
+          if(km&&*km){ int v=atoi(km); if(v>0) trv_dl_kmax=v; }
+          if(nw&&*nw) trv_dl_window=0;
+          for(;;){
+              const char*q=p; while(*q&&*q!='|') q++;      /* 手写扫描不用 strchr：ty_strchr 棘轮只降不升（实现标准锁 L 节）*/
+              int len=*q?(int)(q-p):(int)strlen(p);
+              TrvDlOut o;
+              int rc=trv_declit(p,len,1,&o);
+              fprintf(stderr,"FP %llu %llu %d %d %d %d %d\n",(unsigned long long)o.hi,(unsigned long long)o.lo,rc,o.kind,o.consumed,o.path,o.werr);
+              if(!*q) break;
+              p=q+1;
+          }
+          return 0;
+      } }
     { const char*st=getenv("TRV_FVAL_SELFTEST");     /* B3-3b：freg 值域设施（混合编号/8槽池/算术搬运FCVT逐位对拍） */
       if(st&&*st) return fval_selftest()?97:0; }
     { const char*st=getenv("TRV_HIR_L3_SELFTEST");   /* M3-3d-2（O-1c）：层 3 冲突访问矩阵 12 例 */

@@ -12,7 +12,8 @@
   - 差异组（十进制非精确值 0.1/1e-5）：tri-tcc = Fraction+1（最低 tryte +1，即 0x…2A1→0x…2A2），
     按 ADR-17 双列豁免登记为「表示层差异」，**不藏 XFAIL**；硬断言差异恰为 +1，任一列漂移即红。
 
-裁判：Fraction 精确有理数（与 tests/trirv_float_libc_e2e.py:oracle_strtod 同构），
+裁判：tests/_tf45_dec.py——精确有理数正确舍入的共享判据（B4.5-0′ 起四套浮点文本锁共用这一份；
+此前这里是一份转写：只取前 20 位有效数字、进位行 x += 1，与实现同错）。
 严禁 struct.pack('<d') / binary64 位模式进 trirv_cc 前端判定。
 
 --red：源码文本变异自证——破坏 ADR-17 差异登记/破坏 oracle 分组/恢复 xfail 均须命中判据。
@@ -25,6 +26,8 @@ import sys
 import tempfile
 
 import _bootstrap  # noqa: F401（模块路径引导）
+import _tf45_dec as D               # 共享判据（十进制文本 → TF45 raw 的精确有理数舍入）
+import trirv_cc_fparse_edge as L    # G-FLOAT-PARSE 同构锁：内核路径与剥注释工具复用
 
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
@@ -42,6 +45,7 @@ PASS = FAIL = 0
 _RED = False
 _RPASS = _RFAIL = 0
 _EMIT_SINK = None  # 非 None 时 emit 只收集 (name, ok)，不计数（供 --red 变异自证）
+_RED_KERNEL = None  # --red 注入的内核文本（None = 读工作树 cc/trirv_declit.c）
 
 
 def emit(name, ok, detail=""):
@@ -72,52 +76,9 @@ def check(name, ok, detail=""):
 POW3 = [3 ** i for i in range(300)]
 
 
-def _exact_round(num, den):
-    """正确舍入 num/den → TF45 raw（half-up，与 trirv_float.TF45 / oracle_strtod 同构）。"""
-    x = 0
-    k = max(0, (num.bit_length() - den.bit_length()) * 6309 // 10000 - 33)
-    if k:
-        den *= POW3[k]
-        x -= k
-    P34, P33 = POW3[34], POW3[33]
-    while num >= den * P34:
-        den *= 3
-        x -= 1
-    while num < den * P33:
-        num *= 3
-        x += 1
-    q, r = divmod(num, den)
-    if 2 * r >= den:
-        q += 1
-    if q >= P34:
-        q = P33
-        x += 1
-    return q + (29524 + 33 - x) * P34
-
-
 def frac_oracle(s):
-    """十进制文本 → TF45 raw（Fraction 精确有理数；负数加符号位 3^44）。"""
-    neg = s.startswith("-")
-    s = s.lstrip("+-")
-    if "e" in s.lower():
-        mant, ex = s.lower().split("e")
-        P = int(ex)
-    else:
-        mant, P = s, 0
-    if "." in mant:
-        a, b = mant.split(".")
-        digs = (a + b).lstrip("0") or "0"
-        P -= len(b)
-    else:
-        digs = mant.lstrip("0") or "0"
-    acc = int("".join(c for c in digs[:20] if c.isdigit()) or "0")
-    if acc == 0:
-        raw = 0
-    elif P >= 0:
-        raw = _exact_round(acc * 10 ** P, 1)
-    else:
-        raw = _exact_round(acc, 10 ** (-P))
-    return raw + POW3[44] if neg else raw
+    """十进制文本 → TF45 raw。转调共享判据 tests/_tf45_dec.py（半升，全部有效数字参与）。"""
+    return D.judge(s)
 
 
 def trytes_of(raw):
@@ -167,7 +128,7 @@ def read_raw(cc, tcc, d, lit, is_tcc):
 def audit_text(src):
     """源码文本判据（可被 --red 变异注入；emit 走 _EMIT_SINK 收集）。"""
     nc = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
-    # 1. trirv_cc 字面量走位链无 binary64/IEEE/struct.pack（U1-1 I-18）
+    # 1. trirv_cc 字面量走位链无 binary64/IEEE/struct.pack（U1-1 I-18）；实现在内核 cc/trirv_declit.c
     m = re.search(r"static\s+tri_uw\s+trv_dec_to_tf45\s*\([^)]*\)\s*\{", nc)
     body = ""
     if m:
@@ -180,11 +141,12 @@ def audit_text(src):
                 depth -= 1
             i += 1
         body = nc[m.start():i]
+    nk = L.strip_c(_RED_KERNEL if _RED_KERNEL is not None else L.rd(L.KERNEL))   # 内核全文（注释 / 字符串 / 字符字面量剥掉）
     emit("1 trirv_cc 字面量解析函数存在", bool(body))
-    emit("1 无 binary64/IEEE/struct.pack 中间件", bool(body) and not re.search(
-        r"binary64|IEEE|struct\.pack|0x3[fF][fF]8", body, re.I))
-    emit("1 走位链含 ×3 归一化 + base-10^N（三进制原生）",
-         "trv_bn_mul3" in body and "trv_bn_mul10pow" in body)
+    emit("1 无 binary64/IEEE/struct.pack 中间件（薄封装 + 内核）", bool(body) and bool(nk) and not re.search(
+        r"binary64|IEEE|struct\.pack|0x3[fF][fF]8", body + nk, re.I))
+    emit("1 走位链含 ×3 归一化 + 10^k 分块（三进制原生；内核 trv_dl_mul_pow3 / trv_dl_mul_pow10）",
+         "trv_dl_mul_pow3(" in nk and "trv_dl_mul_pow10(" in nk)
     # 2. FLOAT_SEEN 两处置位（U1-1 真缺口修复）
     emit("1 两处解封点均置 LEX.FLOAT_SEEN=1", nc.count("LEX.FLOAT_SEEN=1") >= 2)
     # 3. D4 拦截点：hex 仍拒（词法 float_guard literal 一处）
@@ -198,28 +160,37 @@ def red_selfcheck(base):
     audit_text 内的 emit 在 _RED 模式下只累加独立计数 _RPASS/_RFAIL，
     不污染主流程；判定「命中」= 本次 audit_text 新增了 FAIL。
     """
-    global _RPASS, _RFAIL, _EMIT_SINK
+    global _RPASS, _RFAIL, _EMIT_SINK, _RED_KERNEL
+    ksrc = L.rd(L.KERNEL)
     specs = [
-        ("删 ×3 归一化", "trv_bn_mul3", "TRV_MUL3_GONE", "走位链含 ×3 归一化"),
-        ("删 base-10^N", "trv_bn_mul10pow", "TRV_MUL10_GONE", "base-10^N"),
-        ("删一处 FLOAT_SEEN", "LEX.FLOAT_SEEN=1;", "LEX.FLOAT_SEEN=0;", "两处解封点均置 LEX.FLOAT_SEEN"),
+        ("删 ×3 归一化", "trv_dl_mul_pow3(", "TRV_MUL3_GONE(", "走位链含 ×3 归一化", "kernel"),
+        ("删 10^k 分块", "trv_dl_mul_pow10(", "TRV_MUL10_GONE(", "走位链含 ×3 归一化 + 10^k 分块", "kernel"),
+        ("删一处 FLOAT_SEEN", "LEX.FLOAT_SEEN=1;", "LEX.FLOAT_SEEN=0;", "两处解封点均置 LEX.FLOAT_SEEN", "cc"),
         ("引入 binary64 标识符", "static tri_uw trv_dec_to_tf45(const char *s,int len){",
-         "static tri_uw trv_dec_to_tf45(const char *s,int len){ int binary64_bridge=0;", "无 binary64"),
+         "static tri_uw trv_dec_to_tf45(const char *s,int len){ int binary64_bridge=0;", "无 binary64", "cc"),
         ("恢复 hex 字面量放行", 'if(base==16){ float_guard(LEX.LEXLINE,"literal",num_start,(int)(g-num_start),NULL);',
-         'if(0){', "hex 字面量仍走词法拒绝"),
+         'if(0){', "hex 字面量仍走词法拒绝", "cc"),
     ]
-    for tag, old, new, want in specs:
-        mutated = base.replace(old, new)
-        check("红 %s：变异真生效" % tag, mutated != base)
-        if mutated == base:
+    for spec in specs:
+        tag, old, new, want, target = spec
+        _RED_KERNEL = ksrc
+        src = base
+        if target == "kernel":                # 全量替换：内核里多处调用，只换一处命中不了判据
+            _RED_KERNEL = ksrc.replace(old, new)
+        else:
+            src = base.replace(old, new)
+        mutated = (src != base) or (_RED_KERNEL != ksrc)
+        check("红 %s：变异真生效" % tag, mutated)
+        if not mutated:
             continue
         acc = []
         _EMIT_SINK = acc
-        audit_text(mutated)
+        audit_text(src)
         _EMIT_SINK = None
         hit = any(want in name and not ok for name, ok in acc)
         check("红 %s：命中判据（%s）" % (tag, want), hit)
 
+    _RED_KERNEL = None
     # 基线（未变异）应全绿——证明判据不是恒红
     acc = []
     _EMIT_SINK = acc
@@ -240,14 +211,14 @@ def main():
     # 1. 源码文本判据
     audit_text(src)
 
-    # 2. Fraction oracle 自检（15 组，独立复算，禁 struct.pack）
+    # 2. 共享判据自检（独立复算，禁 struct.pack）：非零、在值域内、符号 trit 正确
     all_lits = SAME + DIFF
     oracle = {lit: frac_oracle(lit) for lit in all_lits}
-    emit("2 Fraction oracle 非零且符号位正确（15 组）",
+    emit("2 共享判据 tests/_tf45_dec.py：8 组非零、在 45-trit 值域内、负数符号 trit 正确",
          all(0 < v < POW3[45] for v in oracle.values()) and frac_oracle("-1.5") == oracle["1.5"] + POW3[44])
 
     # 3. 三列逐位对拍
-    cc = build_host_cc()
+    cc = os.environ.get("TRV_FPARSE_CC") or build_host_cc()      # 基线真红：指向旧二进制
     d = tempfile.mkdtemp(prefix="u12_", dir=os.path.join(R, "tmp"))
     same_ok = diff_ok = 0
     for lit in SAME:

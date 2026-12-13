@@ -3,13 +3,19 @@
 
 路线修正（2026-12-12，用户裁决）：本项目三进制/十二进制原生，无二进制/十进制执行层。
 字面量解析**不得**引入 binary64 位模式作中间件（旧错误路线：文本→binary64→trv_tf45_enc_bits），
-改用照搬 libc-musl/musl_tri/strtod_tri.c 的纯整数走位：字符累加 → base-10^N → ×3 归一化
-→ 终除到 3^34 尾数 → 直接 TF45 raw。全程整数，无浮点关键字、无 binary64、无 struct.pack。
+改用纯整数走位：字符累加 → ×10^k / ÷10^k → ×3 归一化 → 取 3^34 尾数舍入 → 直接 TF45 raw。
+全程整数，无浮点关键字、无 binary64、无 struct.pack。
+
+B4.5-0′（2026-12-13，用户裁决升级为架构级重写，DEF-FPARSE-01）：实现只剩 cc/trirv_declit.c 一份
+（本文件与 libc 各 #include 一次）；判据只剩 tests/_tf45_dec.py 一份。此前的两样都是转写：
+U1-1 的解析器是 uint64 累加器 + 80 limb 的 TriBn，本套件的 Fraction oracle 只取 20 位、进位行 x += 1
+——实现错了它跟着错，于是这套锁全绿而实现带病。
 
 四段：
-  1. 源码文本锁（走位链无 binary64/IEEE754 + 纯整数走位特征 + 三缺口解封）
-  2. C 侧 tfparse_selftest：15 组文本经 trv_dec_to_tf45 与 D3 Fraction oracle 固化期望逐位一致
-  3. Python Fraction oracle 独立复算（禁 struct.pack）固化期望（防期望表自身写错）
+  1. 源码文本锁：转换链无 binary64/IEEE754 + 纯整数走位特征 + 词法/语义层解封；S1–S8 结构判据
+     复用 G-FLOAT-PARSE 同构锁（tests/trirv_cc_fparse_edge.audit），不另抄一份
+  2. 共享判据复算 15 组固化期望（防期望表自身写错）+ 进位 / 20 位两条事实
+  3. C 侧 tfparse_selftest（编译器自检表）全绿
   4. 端到端：double x = lit 编过 + VM 读回 9 tryte 逐位对拍
   --red：源码文本变异真生效 → 命中对应断言（不靠编译失败偷懒）。
 """
@@ -20,13 +26,16 @@ import sys
 from fractions import Fraction
 
 import _bootstrap
+import _tf45_dec as D                    # 共享判据：十进制文本 → TF45 raw 的精确有理数舍入，只做数学
+import trirv_cc_fparse_edge as L         # G-FLOAT-PARSE 同构锁：S1–S8 的源码结构判据在这里复用
 from _build_cache import HOSTCC, CCSRC, build_host_cc
 
 ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm/bin/trirv_vm")
 C_SRC = os.path.join(ROOT, CCSRC)
+K_SRC = L.KERNEL                         # cc/trirv_declit.c——唯一实现
 
-# D3 Fraction oracle 固化期望（generated from oracle_strtod, 2026-12-12）
+# 固化期望（2026-12-12 生成；B4.5-0′ 起由共享判据 tests/_tf45_dec.py 独立复算，见 §2）
 # raw = sign*3^44 + E*3^34 + M（TF45 布局），由精确有理数正确舍入得到，非 struct.pack
 ORACLE = [
     ("1.5", 492385451091805616441),
@@ -45,58 +54,6 @@ ORACLE = [
     ("123.456", 492452294059622408428),
     ("0.0", 0),
 ]
-
-_P34 = 3 ** 34
-_P33 = 3 ** 33
-
-
-def _exact_round(num, den):
-    if num == 0:
-        return 0
-    x = 0
-    k = max(0, (num.bit_length() - den.bit_length()) * 6309 // 10000 - 33)
-    if k:
-        den *= 3 ** k
-        x -= k
-    while num >= den * _P34:
-        den *= 3
-        x -= 1
-    while num < den * _P33:
-        num *= 3
-        x += 1
-    q, r = divmod(num, den)
-    if 2 * r >= den:
-        q += 1
-    if q >= _P34:
-        q = _P33
-        x += 1
-    return q + (29524 + 33 - x) * _P34
-
-
-def _oracle(s):
-    neg = False
-    s = s.lstrip()
-    if s[:1] == '-':
-        neg = True
-        s = s[1:]
-    elif s[:1] == '+':
-        s = s[1:]
-    if 'e' in s.lower():
-        mant, ex = s.lower().split('e')
-        P = int(ex)
-    else:
-        mant, P = s, 0
-    if '.' in mant:
-        a, b = mant.split('.')
-        digs = (a + b).lstrip('0') or '0'
-        P -= len(b)
-    else:
-        digs = mant.lstrip('0') or '0'
-    acc = int(digs[:20]) if digs else 0
-    num, den = (acc * 10 ** P, 1) if P >= 0 else (acc, 10 ** (-P))
-    raw = _exact_round(num, den)
-    return raw + 3 ** 44 if neg else raw
-
 
 PASS = 0
 FAIL = 0
@@ -149,22 +106,28 @@ def case_block(text, marker):
     return text[i:j if j > 0 else i + 600]
 
 
-def audit_text(src, sink=None):
-    """§1 源码文本判据，纯内存字符串，可被 --red 变异注入。
+def audit_text(src, kernel=None, sink=None):
+    """§1 源码文本判据，纯内存字符串，可被 --red 变异注入（src = 编译器，kernel = cc/trirv_declit.c）。
     sink 给定时用它收集 (name, ok)，静默不打印（供变异自证）。"""
     emit = sink if sink is not None else (lambda n, o: check(n, o))
+    kernel = L.rd(K_SRC) if kernel is None else kernel              # 基线上内核文件不存在 → 空串，判据照常判红
     nc = strip_c(src)
+    nk = L.strip_c(kernel)                                   # 注释 / 字符串 / 字符字面量一并剥掉
     emit("1 存在 trv_dec_to_tf45 解析函数（十进制文本→TF45 raw）",
          re.search(r'static\s+tri_uw\s+trv_dec_to_tf45\s*\(', nc) is not None)
     body = fn_block(nc, "static tri_uw trv_dec_to_tf45(")
-    emit("1 解析函数体无 binary64/IEEE754/struct 痕迹",
-         bool(body) and not re.search(r'binary64|IEEE|struct\.pack|0x3[fF][fF]8|0x1p', body, re.I))
-    emit("1 解析函数体无浮点类型关键字与浮点字面量（ADR-50 零浮点锁）",
-         bool(body) and not re.search(r'\b(double|float|long\s+double)\b|\d+\.\d+[fFlL]?', body))
-    emit("1 走位算法含 ×3 归一化（trv_bn_mul3）", "trv_bn_mul3" in body)
-    emit("1 走位算法含 base-10^N（trv_bn_mul10pow）", "trv_bn_mul10pow" in body)
-    emit("1 走位算法含 3^34 尾数归一化与半升舍入",
-         "trv_tf_p3(34)" in body or "3^34" in body or "P34" in body)
+    whole = body + nk
+    emit("1 解析函数体与内核无 binary64/IEEE754/struct 痕迹",
+         bool(body) and not re.search(r'binary64|IEEE|struct\.pack|0x3[fF][fF]8|0x1p', whole, re.I))
+    emit("1 解析函数体与内核无浮点类型关键字与浮点字面量（ADR-50 零浮点锁）",
+         bool(body) and not re.search(r'\b(double|float|long\s+double)\b|\d+\.\d+[fFlL]?', whole))
+    emit("1 走位算法含 ×3 归一化（trv_dl_mul_pow3）", "trv_dl_mul_pow3(" in nk)
+    emit("1 走位算法含 10^k 分块（trv_dl_mul_pow10）", "trv_dl_mul_pow10(" in nk)
+    emit("1 走位算法含 3^34 尾数归一化与半升舍入（TRV_DL_P34 / TRV_DL_TIE_UP）",
+         "TRV_DL_P34" in nk and "TRV_DL_TIE_UP" in nk)
+    for sid, name, ok, detail in L.audit(dict(cc=src, kernel=kernel, libc=L.rd(L.LIBC_SRC),
+                                              cc_path=C_SRC, kernel_path=K_SRC, libc_path=L.LIBC_SRC)):
+        emit(name, ok)
     # 十进制主路径解封；hex-float（base==16）保留拒绝（语义不同，防静默错编，U3 再实现）
     emit("1 十进制浮点字面量主路径解封（hex-float 保留拒绝）",
          't.s=TRV_FLT_MARK; t.kind=TK_NUM' in nc
@@ -196,37 +159,43 @@ def red_selfcheck(base):
             vfail[0] += 1
             print("FAIL", name)
 
+    ksrc = L.rd(K_SRC)
     specs = [
-        ("删 ×3 归一化（全量替换，真命中判据）", "trv_bn_mul3", "TRV_MUL3_GONE",
-         ["走位算法含 ×3 归一化"]),
-        ("删 base-10^N（全量替换，真命中判据）", "trv_bn_mul10pow", "TRV_MUL10_GONE",
-         ["走位算法含 base-10^N"]),
+        ("删 ×3 归一化", "trv_dl_mul_pow3(", "TRV_MUL3_GONE(", "kernel", ["走位算法含 ×3 归一化"]),
+        ("删 10^k 分块", "trv_dl_mul_pow10(", "TRV_MUL10_GONE(", "kernel", ["走位算法含 10^k 分块"]),
+        ("有效数字进大数改回定宽累加器（同构锁 R1）", None, None, "kernel", ["S1 有效数字逐位进大数"]),
         ("重引 binary64 标识符（违规中间件，代码级非注释）",
          "static tri_uw trv_dec_to_tf45(const char *s,int len){",
-         "static tri_uw trv_dec_to_tf45(const char *s,int len){ int binary64_bridge=0;",
-         ["解析函数体无 binary64"]),
+         "static tri_uw trv_dec_to_tf45(const char *s,int len){ int binary64_bridge=0;", "cc",
+         ["无 binary64/IEEE754"]),
         ("词法十进制主路径重新拒绝字面量",
          "t.s=TRV_FLT_MARK; t.kind=TK_NUM; tok_push(t); p=g; continue;",
-         "t.kind=TK_ERR; t.s=\"<error>\"; tok_push(t); p=g; continue;",
+         "t.kind=TK_ERR; t.s=\"<error>\"; tok_push(t); p=g; continue;", "cc",
          ["十进制浮点字面量主路径解封"]),
         ("expr_type_calc 去掉浮点标记识别",
-         "if(n->s&&!strcmp(n->s,TRV_FLT_MARK)) return type_basic(CX.types,TY_DOUBLE);", "",
+         "if(n->s&&!strcmp(n->s,TRV_FLT_MARK)) return type_basic(CX.types,TY_DOUBLE);", "", "cc",
          ["expr_type_calc 的 N_NUM 块识别浮点标记"]),
         ("fsem N_NUM 恢复恒 return 0",
          "case N_NUM: return (n->s&&!strcmp(n->s,TRV_FLT_MARK))?1:0;",
-         "case N_NUM: case N_STR: return 0;",
+         "case N_NUM: case N_STR: return 0;", "cc",
          ["fsem 的 N_NUM 不再与 N_STR 并列"]),
     ]
-    for tag, old, new, want_fail in specs:
-        # 全量替换（trv_bn_mul3/mul10pow 在函数体有多处，只换一处命中不了判据）
-        mutated = base.replace(old, new)
-        vcheck("红 %s：变异真生效" % tag, mutated != base)
-        if mutated == base:
+    for tag, old, new, target, want_fail in specs:
+        src, kernel = base, ksrc
+        if target == "kernel" and old is None:                 # 复用同构锁 R1 的三处替换
+            for o, n in L.MUTATIONS[0]["subs"]:
+                kernel = kernel.replace(o, n)
+        elif target == "kernel":
+            kernel = kernel.replace(old, new)                  # 全量替换：函数体多处，只换一处命中不了判据
+        else:
+            src = src.replace(old, new)
+        vcheck("红 %s：变异真生效" % tag, (src, kernel) != (base, ksrc))
+        if (src, kernel) == (base, ksrc):
             continue
         acc = []
-        audit_text(mutated, sink=lambda n, o: acc.append((n, o)))
+        audit_text(src, kernel, sink=lambda n, o: acc.append((n, o)))
         failed = [n for n, ok in acc if not ok]
-        hit = any(any(w in n for n in failed) for w in want_fail)
+        hit = any(w in n for n in failed for w in want_fail)
         vcheck("红 %s：命中判据" % tag, hit)
 
     print("\n--red 变异自证：%d PASS / %d FAIL" % (vpass[0], vfail[0]))
@@ -243,10 +212,15 @@ def main():
 
     audit_text(src)
 
-    # §2 Fraction oracle 独立复算固化期望（防期望表自身写错）
-    bad = [s for s, want in ORACLE if _oracle(s) != want]
-    check("2 Fraction oracle 独立复算 15 组期望值全一致（禁 struct.pack）", not bad)
-    check("2 零字面量 0.0 的 oracle 为 +0", _oracle("0.0") == 0)
+    # §2 共享判据独立复算固化期望（防期望表自身写错）+ 两条 U1-1 时期算不对的事实
+    bad = [s for s, want in ORACLE if D.judge(s) != want]
+    check("2 共享判据 tests/_tf45_dec.py 复算 15 组期望值全一致（禁 struct.pack）", not bad)
+    check("2 零字面量 0.0 的判据为 +0、-0.0 为 PSN", D.judge("0.0") == 0 and D.judge("-0.0") == 3 ** 44)
+    p33, p34 = 3 ** 33, 3 ** 34
+    check("2 判据事实：3^34 − 0.4 舍入到 3^34 本身（U1-1 时期进位方向写反，oracle 同错）",
+          D.judge("16677181699666568.6") == p33 + (29524 + 34) * p34)
+    check("2 判据事实：20 位有效数字不回绕（2^64 本身有限）",
+          D.judge("18446744073709551616.0") not in (0, 3 ** 44))
 
     # §3 C 侧 tfparse_selftest
     exe = build_host_cc()
@@ -256,11 +230,11 @@ def main():
     mm = re.search(r'FPARSE_SELFTEST\s+(\d+)/(\d+)', out)
     check("3 C 侧 tfparse_selftest 存在且全绿", mm is not None and mm.group(1) == mm.group(2))
     if mm:
-        check("3 C 侧 tfparse_selftest 覆盖 15 组", int(mm.group(2)) >= 15)
+        check("3 C 侧 tfparse_selftest 覆盖 ≥ 15 组（B4.5-0′ 起含进位 / 20 位 / 分隔符 / 值域 / 百位 / 尾部）",
+              int(mm.group(2)) >= 27)
 
     # §4 端到端：编过 + VM 读回 9 tryte 逐位对拍
-    import tempfile
-    d = tempfile.mkdtemp(prefix="u1parse_")
+    d = _bootstrap.run_dir()
     e2e_bad = []
     for lit, want in ORACLE:
         trytes = []
@@ -273,8 +247,8 @@ def main():
         for i, tv in enumerate(trytes):
             lines.append("  if(p[%d]!=%d) bad++;" % (i, tv))
         lines += ["  return bad;", "}"]
-        csrc = os.path.join(d, "e.c")
-        trv = os.path.join(d, "e.trv")
+        csrc = _bootstrap.scratch("u1parse", "e.c")
+        trv = _bootstrap.scratch("u1parse", "e.trv")
         open(csrc, "w").write("\n".join(lines))
         c = subprocess.run([exe, csrc, trv], capture_output=True, text=True, timeout=60)
         if c.returncode != 0:
