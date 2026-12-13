@@ -3,23 +3,26 @@
 
 对账页见 docs/B4E-CONTRACT.md。两组：
 
-  T 暂时清单（本次修复目标）：当前编译器红（拒绝或静默错值），修后必须编译、
+  T 暂时清单（本次修复目标）：修复前红（拒绝或静默错值），修后必须编译、
     在 VM 上运行，stdout 与宿主同源程序逐字节相同。期望值由宿主现跑给出，
     不手写数字（浮点宿主 binary64 与 guest TF45 在截断到 int 的用例上口径一致；
-    用例只取小整数/整数化读数）。
+    用例只取小整数/整数化读数）。基线（`0349cb7` 后的编译器）：21 PASS / 22 FAIL，
+    其中 T19 是活的静默错传（已知签名函数指针收整数实参）。
   R 保留项：必须拒绝、诊断带标记（聚合体复合赋值用其专用诊断）且不产出。
     host_ok=True 的类别是实现边界（宿主合法），False 是 C 约束（宿主也拒绝）——
     这条区分保证「永久拒绝」不被误当成语言能力口径。
 
 用法：python3 tests/trirv_cc_b4e_contract.py [--red]
---red 在修复落地后加：逐项撤掉放行/转换判据，T 组必须真红。
+--red：结构锚点检查 + 6 个变异（逐项撤掉放行/转换判据），被点名的 T 用例
+必须从「与宿主一致」变成拒绝或错值；变异体自身必须构建成功。
 """
 import os
+import re
 import subprocess
 import sys
 
 import _bootstrap
-from _build_cache import HOSTCC, build_host_cc
+from _build_cache import HOSTCC, HOST_STDCKDINT_INC, build_host_cc
 
 ROOT = _bootstrap._R
 CCSRC = os.path.join(ROOT, "cc/trirv_cc.c")
@@ -62,9 +65,9 @@ CASES_T = [
     ("T08 f(65) 实参 i2f",
      "double f(double x){ return x; }"
      " int main(void){ printf(\"%d\\n\", (int)f(65)); return 0; }"),
-    ("T09 f(g) 实参 f2i",
-     "int f(int x){ return x; } double g = 3.9;"
-     " int main(void){ printf(\"%d\\n\", f(g)); return 0; }"),
+    ("T09 f(g) 实参 f2i（局部变量走快路径）",
+     "int f(int x){ return x; }"
+     " int main(void){ double g = 3.9; printf(\"%d\\n\", f(g)); return 0; }"),
     # ---- 混合 && / ||（含 -0.0 每侧真值）----
     ("T10 a&&i",
      "int main(void){ double a=1.5; int i=1;"
@@ -205,12 +208,103 @@ def run_r(cc, d):
              (hs == "ok") == host_ok, "host=%s %r" % (hs, str(hmsg).splitlines()[0][:160] if hmsg else ""))
 
 
+# --red 变异：每项 (标签, [(旧串, 新串)...], 必须变红的 T 标签前缀)。
+# 变异体必须构建成功；被点名的 T 用例必须从「与宿主一致」变成拒绝或错值。
+MUTS = [
+    ("M1 N_UN 浮点性回退（fsem 恒 0）",
+     [("return float_neg_ok;", "return 0;")],
+     ["T01", "T02", "T03", "T04"]),
+    ("M2 混合逻辑回退（fsem 要求两侧浮点）",
+     [("truth_scalar_ok(expr_type_adt(n->l))", "float_truth_ok(NULL,expr_type_adt(n->l),NULL)"),
+      ("truth_scalar_ok(expr_type_adt(n->r))", "float_truth_ok(NULL,expr_type_adt(n->r),NULL)")],
+     ["T10", "T11", "T12", "T13"]),
+    ("M3 返回值转换删除",
+     [("r=emit_fcvt_raw(r,type_is_float_t(CG.FUNC_RET_ADT),CG.TDN);", "r=r;")],
+     ["T06", "T07", "T20"]),
+    ("M4 实参转换删除",
+     [("r=emit_fcvt_raw(r,type_is_float_t(pa),CG.TDN);", "r=r;")],
+     ["T08", "T09", "T19", "T21"]),
+    ("M5 三目两臂转换删除",
+     [("d=emit_fcvt_raw(d,type_is_float_t(trt),d0);", "d=d;")],
+     ["T15", "T16"]),
+    ("M6 快路径让路删除",
+     [("} else if(float_conv_ok(arg,NULL,NULL,pa))\n                fast=0;", "}")],
+     ["T08", "T09"]),
+]
+
+# 结构锚点：放行/转换判据必须在（删除靠变异证明，存在靠这里钉住）。
+ANCHORS = [
+    ("N_UN 返回 float_neg_ok", "return float_neg_ok;"),
+    ("truth_scalar_ok 判据", "static int truth_scalar_ok(Type *t)"),
+    ("返回值 FCVT", "r=emit_fcvt_raw(r,type_is_float_t(CG.FUNC_RET_ADT),CG.TDN);"),
+    ("实参 FCVT", "r=emit_fcvt_raw(r,type_is_float_t(pa),CG.TDN);"),
+    ("三目 FCVT", "d=emit_fcvt_raw(d,type_is_float_t(trt),d0);"),
+    ("walker N_RETURN 槽", "n->k==N_RETURN && n->expr && CG.FUNC_RET_ADT"),
+    ("walker N_CALL 槽", "n->k==N_CALL && n->cx"),
+    ("walker N_IF 槽", "n->k==N_IF && n->then && n->els"),
+]
+
+
+def mutant_builds(tag, repls, d):
+    src = open(CCSRC, encoding="utf-8", errors="replace").read()
+    for old, new in repls:
+        n = src.count(old)
+        if n < 1:
+            return None, "变异锚点未命中：%r" % old[:60]
+        src = src.replace(old, new)
+    mf = os.path.join(d, "b4e_mut_%s.c" % re.sub(r"\W", "_", tag)[:20])
+    exe = os.path.join(d, "b4e_mut_%s" % re.sub(r"\W", "_", tag)[:20])
+    with open(mf, "w") as f:
+        f.write(src)
+    r = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", "cpp/c/port_host", "-I", "cc"]
+                       + HOST_STDCKDINT_INC + ["-o", exe, mf],
+                       cwd=ROOT, capture_output=True, text=True, timeout=300)
+    if r.returncode:
+        return None, "变异体编译失败（不算红）：" + r.stderr.strip().splitlines()[-1][:160]
+    return exe, ""
+
+
+def mutation_selfcheck(d):
+    bad = 0
+    for tag, repls, want_red in MUTS:
+        exe, why = mutant_builds(tag, repls, d)
+        if not exe:
+            emit("变异 " + tag, False, why)
+            bad += 1
+            continue
+        red = []
+        green = []
+        for i, (ctag, src) in enumerate(CASES_T):
+            pref = ctag.split()[0]
+            if pref not in want_red:
+                continue
+            hs, hout = host_run(src, "b4e_mh%d" % i, d)
+            gs, gout = guest_run(exe, src, "b4e_mt%d" % i, d)
+            if hs == "ok" and not (gs == "ok" and gout == hout):
+                red.append(pref)
+            else:
+                green.append(pref)
+        emit("变异 %s：%d/%d 真红" % (tag, len(red), len(want_red)),
+             len(red) == len(want_red), "未红=%s" % green)
+        if len(red) != len(want_red):
+            bad += 1
+    return bad
+
+
+def audit_anchors():
+    src = open(CCSRC, encoding="utf-8", errors="replace").read()
+    for tag, anchor in ANCHORS:
+        emit("锚点 " + tag, anchor in src, "缺少 %r" % anchor[:60])
+
+
 def main():
     cc = build_host_cc()
     d = _bootstrap.run_dir()
     if "--red" in sys.argv:
-        print("--red 需要修复落地后再启用变异组（锚点随源码确定）")
-        return 2
+        audit_anchors()
+        bad = mutation_selfcheck(d)
+        print("RESULT %s %d/%d" % ("PASS" if bad == 0 else "FAIL", len(MUTS) - bad, len(MUTS)))
+        return 0 if bad == 0 else 1
     run_t(cc, d)
     run_r(cc, d)
     print("RESULT %d PASS / %d FAIL" % (PASS, FAIL))

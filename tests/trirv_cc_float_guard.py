@@ -319,8 +319,12 @@ def _neg_cmp():
 NEG_SEM = [
     # U3 契约演进：用户例（double a=1,b=2; a/b、显式强转、(int)d）、混合 int 算术、
     # 纯标量整浮强转/初始化/赋值/聚合初始化/复合字面量已由 FCVT 真实发射，从负例转出；
-    # 对应端到端逐位对拍由 trirv_cc_float_convert.py 承担。这里只保留仍属 U4 的用法
-    #（比较/真值/一元负/%/复合赋值/++/--/指针↔浮点/实参/返回/三目/函数指针实参）。
+    # 对应端到端逐位对拍由 trirv_cc_float_convert.py 承担。
+    # B4-e 契约演进（docs/B4E-CONTRACT.md）：一元负的浮点性（赋值/二元/return）、
+    # 混合 &&/||、返回值与实参的标量整浮转换、三目混合臂、已知签名函数指针实参
+    # 全部转出负例表；端到端逐值对拍由 tests/trirv_cc_b4e_contract.py 承担。
+    # 这里只留 C 约束违规与实现边界：% / %= / ~ / switch / 下标 / 指针↔浮点强转。
+    # 聚合体复合赋值（诊断不带浮点标记）由 trirv_cc_compound_agg.py 与 boundary 矩阵承担。
 ] + _neg_bin(ARITH, ["%"]) + [   # U2：+ - * / 同类型四则已解封，仅 % 仍拦
     ("复合赋值 %=", pre("a %= 3;"), ARITH + " '%='"),
 # B4-d XPASS 扫掠（2026-12-13）：只按运算符放行时，指针 / 数组 / 字符串 / 聚合体 / 函数指针
@@ -328,7 +332,6 @@ NEG_SEM = [
 # 类型，永久拒（fsem 复合赋值分支调 type_is_arith_scalar ×2）；逐形态锁在
 # tests/trirv_cc_fcompound.py 的 R04–R13。
     ("复合赋值 指针 p += 1.0", pre("double *p = arr; p += 1.0;"), ARITH + " '+='"),
-    ("复合赋值 聚合体 s /= 2.0", pre("s /= 2.0;"), ARITH + " '/='"),
     ("复合赋值 指针右值 a += p", pre("double *p = arr; a += p;"), ARITH + " '+='"),
 # B4-d 契约演进：复合赋值 += -= *= /=（解析层展开 a=a op b）与浮点 ++/--（emit_fincdec：
 # FADD/FSUB ±1.0 借 freg，四类存储统一走 float_incdec）已真实实现，8 条负例据实证转出；
@@ -341,14 +344,12 @@ NEG_SEM = [
     ("一元 ~", pre("~a;"), "floating-point operation"),
 # B4-a 契约演进：比较形态 `< > <= >= == !=`（含与 int 混合）已由 emit_fcmp_v
 # 真实发射，负例转出；端到端逐值对拍（负值/异指数/不对称/mixed 26 例）由
-# tests/trirv_cc_fcmp_emit.py 承担，非改数字过锁。真值/一元负仍属 B4-b/c。
-# B4-b 契约演进：裸真值 if/while/for/do-while/三目/!/&&/|| 已由 emit_ftruth
+# tests/trirv_cc_fcmp_emit.py 承担，非改数字过锁。
+# B4-b/c 契约演进：裸真值 if/while/for/do-while/三目/!/&&/|| 已由 emit_ftruth
 # 真实实现（B4-c 升级 FEQ(a,+0.0)，-0.0 正确为假），负例转出；端到端逐值对拍
 # （0.0/非0/负值/-0.0/短路）由 tests/trirv_cc_ftruth.py 承担，非改数字过锁。
 # switch/数组下标仍拒（C 约束违规）。
 ] + [
-    ("真值：&&", pre("i = (a && i);"), TRUTH),
-    ("真值：||", pre("i = (i || a);"), TRUTH),
     ("真值：switch", pre("switch (a) { case 1: break; }"), TRUTH),
     ("真值：数组下标", pre("i = x[a];"), TRUTH),
     # ---- 转换：显式（U3 放行全宽整数↔浮点；U4-a 放行窄化显式强转；
@@ -356,23 +357,17 @@ NEG_SEM = [
     #      端到端对拍在 tests/trirv_cc_float_convert.py U4A_CASES。----
     ("强转 浮点→指针", pre("i = (int)(void *)a;"), CONV),
     ("强转 指针→浮点", pre("a = (double)&g;"), CONV),
-    # ---- 转换：隐式（U3 放行标量初始化/聚合初始化/复合字面量；三目仍拒属 U4-c）----
+    # ---- 转换：隐式（U3 放行标量初始化/聚合初始化/复合字面量；B4-0 放行赋值语句；
+    #      B4-e 放行返回值 / 实参 / 三目混合臂）----
     # B4-0 契约演进（有实证，非改数字过锁）：赋值语句整浮转换（i=a / char=a / u=a /
     # bo=a / a='c' / arr[0]=1 / x[0]=a / s.v=1 / s.t=a）已由 bug A 判据修复 + bug B
     # eval_store 三处接 emit_fcvt_raw 真实发射，逐条 printf/return code 对拍值正确；
-    # 端到端对拍在 tests/trirv_cc_f2i_contract.py。三目两臂不合仍属 U4-c（未开）。
-    ("隐式 三目两臂不合 a : 1", pre("a = i ? a : 1;"), CONV),
-    ("隐式 三目两臂不合 1 : a", pre("a = i ? 1 : a;"), CONV),
-    # ---- 转换：调用实参与返回 ----
-    ("实参：原型 double f(double) 收 int", "double f(double);\nint main(void){ f(1); return 0; }\ndouble f(double x){ return x; }", CONV),
-    ("实参：原型 int f(int) 收 double", "int f(int);\ndouble g;\nint main(void){ f(g); return 0; }\nint f(int x){ return x; }", CONV),
-    ("实参：定义在前、无原型，double 形参收 int", "double f(double x){ return x; }\nint main(void){ int i = 1; f(i); return 0; }", CONV),
-    ("返回：double 函数 return 1", "double r(void){ return 1; }\nint main(void){ return 0; }", CONV),
-    ("返回：int 函数 return double", "double g;\nint r(void){ return g; }\nint main(void){ return 0; }", CONV),
-    # ---- 经函数指针：签名不进类型系统，浮点实参一律拒绝 ----
-    ("函数指针调用传 double",
-     "double id(double);\ndouble (*fp)(double);\nint main(void){ double a; fp = id; fp(a); return 0; }\n"
-     "double id(double x){ return x; }", "floating-point argument"),
+    # 端到端对拍在 tests/trirv_cc_f2i_contract.py；B4-e 的实参/返回/三目在
+    # tests/trirv_cc_b4e_contract.py。
+    #
+    # ---- 经函数指针：签名已知时按直接调用同一判据（B4-e）；签名未知的 ABI 守卫
+    #      留在 fsem_call 的 !ft 分支，行为锁无法构造（类型系统里有签名的调用点都走
+    #      已知分支），登记在 docs/B4E-CONTRACT.md §三-8。----
 ]
 
 

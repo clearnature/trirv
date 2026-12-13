@@ -340,6 +340,7 @@ SUITES = [
     ("trirv_cc_cmp_type.py", "trirv_cc 比较/逻辑结果类型锁（DEF-FCMP-TYPE-01）：_Generic 关联 int、整型存储、算术上下文、逻辑链、转 double 与 long long 比较；if/整数/char 回归", False, None),
     ("trirv_cc_f2bool.py", "trirv_cc 浮点转 _Bool 锁（DEF-F2BOOL-CAST-01）：强转/声明/数组/成员/实参/返回按非零即真，±0.0 与 1e-10 边界；赋值与复合赋值回归", False, None),
     ("trirv_cc_compound_agg.py", "trirv_cc 聚合体复合赋值拒绝锁（DEF-COMPOUND-AGG-01）：struct/union/解引用 × 算术与位运算复合赋值必须拒绝且零产物；标量/成员/指针/结构体普通赋值/浮点复合回归", False, None),
+    ("trirv_cc_b4e_contract.py", "trirv_cc 浮点契约锁（B4-e）：一元负浮点性、混合 &&/||、返回值/实参/三目混合臂的标量整浮转换与宿主逐值对拍；保留项拒绝与 C 约束/实现边界分类；--red 6 变异", False, None),
     ("trirv_cc_big_const_mul.py", "trirv_cc 大常量乘法契约（D1/D2 回归）：3^20/3^30/负常量/混合 × 宿主对拍 + 记录上限可控报错（TRV_REC_MAX）", False, None),
     ("trirv_cc_array_size.py", "trirv_cc 数组尺寸上限 17 项", False, None),
     ("trirv_tcc_case_biglit.py", "case/enum 大字面量双列差异 5 项", False, None),

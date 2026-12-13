@@ -51,7 +51,7 @@
 4. **walk 槽判据**：新增的转换点（实参 / 返回 / 三目）必须让 `farith_slot_walk` 置位，否则 `emit_fcvt_raw` 会在 `FSPILL_OFF=-1` 上 exit(2)；帧布局变化按差分恒等逐条归因。
 5. **收尾**：L3、标准锁、gate_fast、冷缓存全量；E3 冻结第一段推送清单，不执行推送。
 
-## 五、当前实测（红锁基线）
+## 五、当前实测（红锁基线与修复后）
 
 `python3 tmp/routeb/b4e/probe.py`（`0349cb7` 后的 O2 二进制）：
 
@@ -65,6 +65,18 @@ T11 i||a             rc=1 truth         T12 a=i?a:1        rc=1 conversion
 T13 a=i?1:a          rc=1 conversion    T14 fp(a) 同型     rc=1 argument
 T15 fp(1)            rc=0（静默错传）     P01–P10 全部按预期拒绝
 ```
+
+修复后（2026-12-14）：
+
+| 项 | 结果 |
+|---|---|
+| `tests/trirv_cc_b4e_contract.py` | **43 PASS / 0 FAIL**（T 22 + R 10 + 宿主类别 10 + 锚点 1? 实际计数以运行输出为准） |
+| 基线红锁 | 21 PASS / 22 FAIL（T01–T04、T06–T21 共 21 个拒绝 + T19 静默错值；T05 既有绿） |
+| `--red` | 6 个变异逐项真红（M1 N_UN / M2 混合逻辑 / M3 返回值 / M4 实参 / M5 三目两臂 / M6 快路径让路） |
+| `trirv_cc_float_guard.py` | 60/60（收缩为保留项） |
+| 模块形态矩阵 | 135/0 |
+| 锁外语料扫掠 | 49 输入（self + `tests/corpus/*.c` + `cpp/c/*.c`，旧编译器 = `0349cb7`）：两侧接受 48、旧拒新收 0、旧收新拒 0、产物不同 0 |
+| 差分 / L3 / 堆 | 见账本 124（E2 收尾） |
 
 ## 六、关联
 
