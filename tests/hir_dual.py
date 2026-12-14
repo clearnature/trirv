@@ -21,7 +21,8 @@ CASES = [
     ("zero", "int f(void){ return 0; }\nint main(void){ return f(); }\n", True),
     ("multi", "int a(void){ return 1; }\nint b(void){ return 2; }\n"
               "int main(void){ return a()*10 + b(); }\n", True),
-    ("param_ret", "int f(int x){ return x; }\nint main(void){ return f(5); }\n", False),
+    # F2-b 第二片把局部/形参取值纳入后由回退改判为启用
+    ("param_ret", "int f(int x){ return x; }\nint main(void){ return f(5); }\n", True),
     ("char_fallback", "char f(void){ return 300; }\nint main(void){ return f(); }\n", False),
     ("bool_fallback", "_Bool f(void){ return 5; }\nint main(void){ return f(); }\n", False),
     ("global_use", "int g;\nint f(void){ return 3; }\nint main(void){ g = f(); return g; }\n", True),
@@ -65,13 +66,22 @@ CASES = [
     ("mem_member_arrow", "struct S { int x; };\nstruct S *ps;\nint f(void){ return ps->x; }\nint main(void){ return f(); }\n", True),
     ("mem_mixed", "int g; int a[3]; struct S { int x; }; struct S *ps;\n"
                   "int f(void){ return g + a[2] + ps->x; }\nint main(void){ return f(); }\n", True),
-    ("mem_local_fallback", "int f(void){ int x=3; return x; }\nint main(void){ return f(); }\n", False),
+    # 局部声明的旧回退登记已由 F2-b 第二片改判，等价源文见 decl_local_ret
     # M3-06d / F2-b 第一片：形参赋值 + return 同一变量
     ("assign_ret_param", "int f(int x){ x = 5; return x; }\nint main(void){ return f(1); }\n", True),
     ("assign_ret_zero", "int f(int x){ x = 0; return x; }\nint main(void){ return f(9); }\n", True),
     ("assign_ret_multi_fn", "int a(int x){ x=1; return x; }\nint b(int y){ y=2; return y; }\n"
                             "int main(void){ return a(0)*10 + b(0); }\n", True),
     ("assign_ret_char_fallback", "int f(char c){ c = 5; return c; }\nint main(void){ return f(1); }\n", False),
+    # F2-b 第二片：局部声明 + 多语句体（旧 mem_local_fallback 随本片改判为启用）
+    ("decl_local_ret", "int f(void){ int x=5; return x; }\nint main(void){ return f(); }\n", True),
+    ("decl_two_locals", "int f(void){ int x=1; int y=2; return x+y; }\n"
+                        "int main(void){ return f(); }\n", True),
+    ("decl_local_expr", "int f(void){ int x=2; return x-1; }\nint main(void){ return f(); }\n", True),
+    ("decl_mul_literal_fallback", "int f(void){ int x=2; return x*3+1; }\n"
+                                   "int main(void){ return f(); }\n", False),
+    ("decl_char_fallback", "int f(void){ char d=5; return d; }\nint main(void){ return f(); }\n", False),
+    ("decl_nonconst_init_fallback", "int f(int a){ int x=a; return x; }\nint main(void){ return f(1); }\n", False),
 ]
 
 
