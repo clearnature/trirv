@@ -1,13 +1,23 @@
 #!/usr/bin/env python3
-"""只读堆账探针：分阶段打印 brk 与主要表计数。
+"""只读堆账探针：分阶段 brk / 表计数 / 最大空闲块，以及每一次大分配请求的悬崖读数。
 
-编译一份 cc.c（默认当前 cc/cc.c），插桩后在 VM 里编译 --input（默认同一份源码），
-打印 main 各阶段（parse / lower / concat / preasm / postasm / end）的 brk 与计数器。
+编译一份 cc.c（默认当前 cc/cc.c），插桩后在 VM 里编译 --input（默认同一份源码）。两类输出：
+  [PH] <phase> line=… brk=… fn=… maxhole=… freesum=…
+      各阶段（parse / lower / concat / preasm / postasm / release / prewrite / end）的堆顶、
+      表计数、空闲链表最大块与总和（tryte）。
+  [PH] BIG kind=m|r|c file=… line=… req=… need=… maxhole=… grew=…
+      单次 malloc / realloc / calloc 请求 ≥ 阈值（默认 64KB）：请求大小 vs 当时最大空闲块，
+      以及这次请求是否把 brk 顶高（首次适配失败事件）。
+
+G-ALLOC-CLIFF 的读法：grew>0 且 req 大 = 悬崖事件；maxhole − need 越小，下一次越界的余量越小。
+guest 分配器是地址升序首次适配，maxhole ≥ need 时必有块可用，所以 grew=1 等价于 maxhole < need。
+
 不写任何仓库源码；临时文件在 tmp/ 下。
-用法：python3 tools/heap_phase_probe.py [--input FILE] [--steps N]
+用法：python3 tools/heap_phase_probe.py [--input FILE] [--big N] [--raw] [--steps N]
 """
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -20,7 +30,55 @@ ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 LIBS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
         ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"]))
-DECL = "int brk(int addr);\n"
+TOP = "#include <stdarg.h>\n"
+# 插在 <stdarg.h> 之后、各 unity 单元之前：malloc/calloc/realloc 在此之后的所有调用点都走包装。
+# 包装只在请求 ≥ 阈值时才取 brk(0) 与空闲链表，小请求零额外成本；guest stdio 不分配，
+# 这几行 fprintf 不扰动空闲链表。
+WRAP = r'''
+/* [PH] 只读探针（scratch 副本专用）：大请求记录 + 空闲链表概况 */
+int brk(int addr);
+extern int *TRI_FREE_HEAD;
+static long long ph_maxhole(void){int *c=TRI_FREE_HEAD;long long mx=0;
+    while(c){if(*c>mx)mx=*c;c=*((int**)c+1);}return mx*9;}
+static long long ph_freesum(void){int *c=TRI_FREE_HEAD;long long s=0;
+    while(c){s+=*c;c=*((int**)c+1);}return s*9;}
+static int PH_BIG=__BIG__;
+static long long ph_need(long long n){return ((n+8)/9+2)*9;}   /* 2 字头 + ceil(n/9)，同 tri_need */
+static void *ph_malloc_w(int n,int ln,const char*fl){
+    long long mh,fs;int b0,b1;void*p;
+    if(n<PH_BIG) return malloc(n);
+    mh=ph_maxhole();fs=ph_freesum();b0=brk(0);
+    p=malloc(n);
+    b1=brk(0);
+    fprintf(stderr,"[PH] BIG kind=m file=%s line=%d req=%d need=%lld maxhole=%lld freesum=%lld grew=%d\n",
+            fl,ln,n,ph_need(n),mh,fs,b1-b0);
+    return p;
+}
+static void *ph_calloc_w(int a,int b,int ln,const char*fl){
+    long long mh,fs,n;int b0,b1;void*p;
+    n=(long long)a*(long long)b;
+    if(n<PH_BIG) return calloc(a,b);
+    mh=ph_maxhole();fs=ph_freesum();b0=brk(0);
+    p=calloc(a,b);
+    b1=brk(0);
+    fprintf(stderr,"[PH] BIG kind=c file=%s line=%d req=%lld need=%lld maxhole=%lld freesum=%lld grew=%d\n",
+            fl,ln,n,ph_need(n),mh,fs,b1-b0);
+    return p;
+}
+static void *ph_realloc_w(void*q,int n,int ln,const char*fl){
+    long long mh,fs;int b0,b1;void*p;
+    if(n<PH_BIG) return realloc(q,n);
+    mh=ph_maxhole();fs=ph_freesum();b0=brk(0);
+    p=realloc(q,n);
+    b1=brk(0);
+    fprintf(stderr,"[PH] BIG kind=r file=%s line=%d req=%d need=%lld maxhole=%lld freesum=%lld grew=%d\n",
+            fl,ln,n,ph_need(n),mh,fs,b1-b0);
+    return p;
+}
+#define malloc(n) ph_malloc_w((int)(n),__LINE__,__FILE__)
+#define calloc(a,b) ph_calloc_w((int)(a),(int)(b),__LINE__,__FILE__)
+#define realloc(q,n) ph_realloc_w((void*)(q),(int)(n),__LINE__,__FILE__)
+'''
 ANCHORS = [
     ("base", "int main(int argc,char**argv){\n", "after"),
     ("parse", "        parse_program();\n", "after"),
@@ -32,9 +90,14 @@ ANCHORS = [
     ("prewrite", "        int rc=write_trv2(argv[2],prog,n);\n", "before"),
     ("end", "        int rc=write_trv2(argv[2],prog,n);\n", "after"),
 ]
-CNT = ('fprintf(stderr,"[PH] __NAME__ brk=%d fn=%d glob=%d str=%d rec=%d blk=%d ext=%d/%d\\n",'
-       'brk(0),SYM.NFN,SYM.NGLOB,CG.NSTR,CG.NREC,CG.NBLOCKS,'
-       '(int)SYM.EXT_POOL.live,(int)SYM.EXT_POOL.peak);\n')
+CNT = ('fprintf(stderr,"[PH] __NAME__ line=%d brk=%d fn=%d glob=%d str=%d rec=%d blk=%d ext=%d/%d'
+       ' maxhole=%lld freesum=%lld\\n",'
+       '__LINE__,brk(0),SYM.NFN,SYM.NGLOB,CG.NSTR,CG.NREC,CG.NBLOCKS,'
+       '(int)SYM.EXT_POOL.live,(int)SYM.EXT_POOL.peak,ph_maxhole(),ph_freesum());\n')
+BIG_RE = re.compile(r"\[PH\] BIG kind=(\w) file=(\S+) line=(\d+) req=(-?\d+) need=(-?\d+) "
+                    r"maxhole=(-?\d+) freesum=(-?\d+) grew=(-?\d+)")
+FN_RE = re.compile(r"^([A-Za-z_][\w\s\*]*?)([A-Za-z_]\w*)\s*\([^;]*$")
+KEYWORDS = {"if", "for", "while", "switch", "return", "sizeof", "else", "do"}
 
 
 def run(cmd, timeout=1200):
@@ -42,9 +105,29 @@ def run(cmd, timeout=1200):
                           errors="replace", timeout=timeout)
 
 
+def enclosing(path, line):
+    """源文件里第 line 行所在函数的行首名（K&R：函数头在行首、名字在第一个 '(' 之前）。"""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            src = fh.read().splitlines()
+    except OSError:
+        return "?"
+    for i in range(min(line, len(src)) - 1, -1, -1):
+        s = src[i].rstrip()
+        if not s or s[0].isspace() or s.startswith(("#", "/*", "*", "//")) or "(" not in s:
+            continue
+        m = FN_RE.match(s)
+        if m and m.group(2) not in KEYWORDS:
+            return m.group(2)
+        return "?"
+    return "?"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", default=None)
+    ap.add_argument("--big", type=int, default=65536, help="大请求阈值（tryte），默认 64KB")
+    ap.add_argument("--raw", action="store_true", help="逐条打印 BIG 行")
     ap.add_argument("--steps", default=os.environ.get("TRV_L3_STAGE2_STEPS", "60000000000"))
     a = ap.parse_args()
     d = _bootstrap.project_tmp("heap_phase")
@@ -61,25 +144,24 @@ def main():
             shutil.copyfile(p, os.path.join(comp_dir, os.path.basename(p)))
             shutil.copyfile(p, os.path.join(in_dir, os.path.basename(p)))
     text = open(entry, encoding="utf-8").read()
+    if text.count(TOP) != 1:
+        raise SystemExit("top anchor count=%d" % text.count(TOP))
+    wrap = WRAP.replace("__BIG__", str(a.big))
+    shift = wrap.count("\n")
+    text = text.replace(TOP, TOP + wrap, 1)
     for name, mark, where in ANCHORS:
         if text.count(mark) != 1:
             raise SystemExit("anchor %s count=%d" % (name, text.count(mark)))
         ins = CNT.replace("__NAME__", name)
         rep = (ins + mark) if where == "before" else (mark + ins)
         text = text.replace(mark, rep)
-    text = text.replace("int main(int argc,char**argv){\n",
-                        DECL + "int main(int argc,char**argv){\n", 1)
-    extra = [
-        ("    long long *off=malloc(sizeof(long long)*(size_t)(n+1));\n",
-         'fprintf(stderr,"[PH] off brk=%d n=%d\n",brk(0),n);\n'),
-        ("        unsigned char *stream=malloc((size_t)(off[n]?off[n]:1));\n",
-         'fprintf(stderr,"[PH] stream brk=%d offn=%lld\n",brk(0),off[n]);\n'),
-    ]
-    for mark, ins in extra:
-        if text.count(mark) != 1:
-            raise SystemExit("extra anchor count=%d: %r" % (text.count(mark), mark[:50]))
-        text = text.replace(mark, mark + ins)
     open(os.path.join(comp_dir, "cc.c"), "w", encoding="utf-8").write(text)
+    # 各阶段探针行在 scratch 里的物理行号：与 guest 编译器报的 __LINE__ 对账（不符则站点行号不可信）
+    phys = {}
+    for i, line in enumerate(text.splitlines(), 1):
+        for name, _, _ in ANCHORS:
+            if "[PH] %s line=" % name in line:
+                phys[name] = i
     src = a.input or entry
     shutil.copyfile(src, os.path.join(in_dir, "cc.c"))
     cc = os.path.relpath(build_host_cc(), ROOT)
@@ -106,9 +188,69 @@ def main():
         print(r.stderr[-600:])
         raise SystemExit("vm run failed rc=%d" % r.returncode)
     text = (r.stdout or "") + "\n" + (r.stderr or "")
+    with open(os.path.join(d, "probe.log"), "w", encoding="utf-8") as fh:
+        fh.write(text)
+    phases, bigs = [], []
     for line in text.splitlines():
-        if line.startswith("[PH]"):
-            print(line)
+        if line.startswith("[PH] BIG"):
+            m = BIG_RE.match(line)
+            if m:
+                bigs.append(dict(kind=m.group(1), file=m.group(2), line=int(m.group(3)),
+                                 req=int(m.group(4)), need=int(m.group(5)), maxhole=int(m.group(6)),
+                                 freesum=int(m.group(7)), grew=int(m.group(8))))
+            else:
+                print("UNPARSED", line)
+        elif line.startswith("[PH]"):
+            phases.append(line)
+    cal_bad = []
+    for line in phases:
+        m = re.match(r"\[PH\] (\S+) line=(\d+) ", line)
+        if m and phys.get(m.group(1)) != int(m.group(2)):
+            cal_bad.append(line)
+        print(line)
+    print("[PH] 行号对账：%s" % ("阶段行的 __LINE__ 与 scratch 物理行全部相符" if not cal_bad
+                              else "%d 处不符，站点行号不可信" % len(cal_bad)))
+    # 同一站点归并：kind + 源文件 + 原始行号（scratch 主文件的行号要减去插入块）
+    sites = {}
+    for b in bigs:
+        base = os.path.basename(b["file"])
+        if base == "cc.c" and os.path.dirname(b["file"]) != "cc":
+            ln = b["line"] - shift
+            path = entry
+        else:
+            ln = b["line"]
+            path = os.path.join(ROOT, "cc", base)
+        key = (b["kind"], base, ln)
+        s = sites.setdefault(key, dict(n=0, req_min=b["req"], req_max=0, grew_n=0, grew_sum=0,
+                                       margin_min=None, path=path, first=len(sites)))
+        s["n"] += 1
+        s["req_min"] = min(s["req_min"], b["req"])
+        s["req_max"] = max(s["req_max"], b["req"])
+        margin = b["maxhole"] - b["need"]
+        s["margin_min"] = margin if s["margin_min"] is None else min(s["margin_min"], margin)
+        if b["grew"] > 0:
+            s["grew_n"] += 1
+            s["grew_sum"] += b["grew"]
+    if a.raw:
+        for b in bigs:
+            print("[raw] %s %s:%d req=%d need=%d maxhole=%d grew=%d" %
+                  (b["kind"], b["file"], b["line"], b["req"], b["need"], b["maxhole"], b["grew"]))
+    print("\n[PH] 大请求站点（阈值 %d；按 brk 增量降序）" % a.big)
+    print("%-4s %-10s %-28s %5s %10s %10s %10s %6s %11s" %
+          ("kind", "file:line", "function", "count", "req_min", "req_max", "margin_min",
+           "grew_n", "grew_sum"))
+    rows = sorted(sites.values(), key=lambda s: (-s["grew_sum"], -s["req_max"], s["first"]))
+    tot_grew = 0
+    for s in rows:
+        key = [k for k, v in sites.items() if v is s][0]
+        tot_grew += s["grew_sum"]
+        print("%-4s %-10s %-28s %5d %10d %10d %10s %6d %11d" %
+              (key[0], "%s:%d" % (key[1], key[2]), enclosing(s["path"], key[2]), s["n"],
+               s["req_min"], s["req_max"],
+               "n/a" if s["margin_min"] is None else s["margin_min"], s["grew_n"], s["grew_sum"]))
+    print("[PH] 大请求站点 %d 个，事件 %d 次，其中 brk 增长 %d 次、合计 %d tryte" %
+          (len(rows), len(bigs), sum(s["grew_n"] for s in rows), tot_grew))
+    print("[PH] 日志：%s" % os.path.join(d, "probe.log"))
 
 
 if __name__ == "__main__":

@@ -3180,7 +3180,7 @@
   },
   {
    "batch": "M3-06c 修正（2026-12-14）：双轨此前因函数体是 N_BLOCK 而从未真正启用——修 hir_body_stmt 解包单语句块，并给 hir_dual 加「IR 路径已启用/应回退」断言；现 ir=7/8 且逐字节相同",
-   "commit": "本笔（M3-06c-fix）",
+   "commit": "d3ce8a7（原记「本笔（M3-06c-fix）」，2026-12-15 补填）",
    "src_sha256_16": "268a7de36bf0676a",
    "lines": 16841,
    "ratchet": {
@@ -3196,7 +3196,7 @@
   },
   {
    "batch": "M3-06 堆优化（2026-12-14）：hir_selftest 与自检钩子收进 #ifdef TRV_HIR_SELFTEST（默认不编），新增 tests/hir_selftest.py 验证带宏能力",
-   "commit": "本笔（M3-06-opt）",
+   "commit": "b9aed10（原记「本笔（M3-06-opt）」，2026-12-15 补填）",
    "src_sha256_16": "074232e72428efb8",
    "lines": 16843,
    "ratchet": {
@@ -3212,7 +3212,7 @@
   },
   {
    "batch": "F2-b 第一片（2026-12-14）：形参赋值 + return 同一变量进双轨（H_LOCAL/H_S_STORE/H_S_SEQ），hir_dual 95/0",
-   "commit": "本笔（F2-b-1）",
+   "commit": "4462984（原记「本笔（F2-b-1）」，2026-12-15 补填）",
    "src_sha256_16": "cb288a90e72e6e5d",
    "lines": 16916,
    "ratchet": {
@@ -3228,7 +3228,7 @@
   },
   {
    "batch": "F2-b 第二片（2026-12-14）：局部声明 + 多语句体进双轨（CUR_SCOPE 修正），hir_dual 105/0",
-   "commit": "本笔（F2-b-2）",
+   "commit": "1dbf224（原记「本笔（F2-b-2）」，2026-12-15 补填）",
    "src_sha256_16": "51e0d37c590e8f91",
    "lines": 16978,
    "ratchet": {
@@ -3244,7 +3244,7 @@
   },
   {
    "batch": "F2-b 第三片（2026-12-14）：标量调用进双轨（快速实参通道），hir_dual 125/0（按函数启用断言）",
-   "commit": "本笔（F2-b-3）",
+   "commit": "e8ea0ad（原记「本笔（F2-b-3）」，2026-12-15 补填）",
    "src_sha256_16": "a1ab4eb50c7a37d1",
    "lines": 17089,
    "ratchet": {
@@ -3260,7 +3260,7 @@
   },
   {
    "batch": "F3-a 第一片（2026-12-14）：if 语句树 + 条件分支降级进双轨，hir_dual 139/0",
-   "commit": "本笔（F3-a-1）",
+   "commit": "a6557b4（原记「本笔（F3-a-1）」，2026-12-15 补填）",
    "src_sha256_16": "84eda4d11c5f6aab",
    "lines": 17204,
    "ratchet": {
@@ -3276,7 +3276,7 @@
   },
   {
    "batch": "F3-a 第二片（2026-12-14）：while / do-while 与 break / continue 进双轨，hir_dual 159/0",
-   "commit": "本笔（F3-a-2）",
+   "commit": "24b528f（原记「本笔（F3-a-2）」，2026-12-15 补填）",
    "src_sha256_16": "0f35ce6a1a1b2e84",
    "lines": 17322,
    "ratchet": {
@@ -3292,7 +3292,7 @@
   },
   {
    "batch": "F3-a 第三片（2026-12-14）：通用标量语句树 + 删除四个专用谓词脚手架，hir_dual 183/0",
-   "commit": "本笔（F3-a-3）",
+   "commit": "349a5f1（原记「本笔（F3-a-3）」，2026-12-15 补填）",
    "src_sha256_16": "4c0aa33615ac5542",
    "lines": 17320,
    "ratchet": {
@@ -3308,7 +3308,7 @@
   },
   {
    "batch": "F3-a 第四片（2026-12-15）：switch/for 进通用树 + write_trv2 分块流写（49.93% 台阶修复），hir_dual 203/0",
-   "commit": "本笔（F3-a-4）",
+   "commit": "fc1cfb3（原记「本笔（F3-a-4）」，2026-12-15 补填）",
    "src_sha256_16": "fe3cf5c8c3d81935",
    "lines": 17451,
    "ratchet": {

@@ -93,7 +93,7 @@ M4 线遇到 IR 或类型 ADT 撑不住的形态，**不改 `cc/`**，写 RFC；
 
 | 时机 | 跑什么 |
 |---|---|
-| 每笔提交 | 执行表的「公共回归」：定向锁、矩阵、实现标准锁、差分恒等（含 ASan/UBSan）、L3、堆探针、对应的 fast。M4 批另加 Golden 130 与普查读数 |
+| 每笔提交 | 执行表的「公共回归」：定向锁、矩阵、实现标准锁、差分恒等（含 ASan/UBSan）、L3、堆探针、对应的 fast。M4 批另加 Golden 130 与普查读数。**2026-12-15 起每片加跑分阶段堆探针 `tools/heap_phase_probe.py`**（阶段表 + 大请求站点表，读数入账；G-ALLOC-CLIFF） |
 | 每个同步点 | 冷缓存全量（detached worktree）、Golden 130、差分恒等、L3、堆、实现标准锁、普查读数。同步点 = 契约文件变更之后，以及每个里程碑末 |
 
 两点与来稿不同，按仓库现行纪律改：
@@ -393,3 +393,17 @@ for-init / switch body 切 `CUR_SCOPE`（G-SCOPE-TIMING 第三例）。实现后
 时请求 917,048 跨过 `cg_out_release` 空闲块边界（基线 908,736 恰好放得下）→ brk +917,073。
 修复：整条流缓冲改 64KB 分块写（输出字节不变）。峰值 **24,182,982 = 48.11%**（对 F3-a-3 +254,043）。
 报告见 [`arch/f3a-heap-account.md`](arch/f3a-heap-account.md)。`hir_dual` **203/0**。
+
+**G-ALLOC-CLIFF 入册 + 探针固化（2026-12-15 用户裁决）**：分配悬崖规则进 `docs/hard-gates.md`
+「持续：分配悬崖」与不变量 I-40——>64KB 的单次请求先评估（请求 vs 最大空闲块、可否分块），
+必须整块的由探针记录首次适配失败事件，禁止依赖「刚好的空洞」。`tools/heap_phase_probe.py`
+固化为**每片必跑**（与 `selfhost_heap.py` 同批），并补齐它在上片修复后失效的锚点、新增最大空闲块
+读数与大请求站点表。HEAD（`fc1cfb3`）只读排查：20 个站点 / 115 次事件 / 66 次 brk 增长；峰值在
+`assemble_all` 返回时到顶（assemble 段 4,423,005 = `prog` 2,063,619 + 标签哈希 2,359,386）；
+`off[]`（2,063,034，每条指令 9 tryte）余量 913k，是现存最大的悬崖，排独立小批。
+**事实修正**：F3-a 第四片的 917k 台阶不是 AST/HIR 双存、`TypeCtx` intern 重复或 IR 节点未池化
+（三项均被分阶段实测否定），是 `write_trv2` 整块流缓冲请求跨过空闲块边界。
+全表见 [`arch/f3a-heap-account.md`](arch/f3a-heap-account.md) §七。
+
+**第四段推送（2026-12-15）**：范围 `60d83fc` 之后至本段冻结笔（F2-b 三片 + F3-a 四片 + 堆修复 +
+RFC 闭环 + 本规则），pre-push 全量结果与远端头见 [`PUSH-SEGMENT-4.md`](PUSH-SEGMENT-4.md)。

@@ -73,6 +73,15 @@
 | I-29 | 先固定标签布局，再按同一坐标判距；新标记次轮占槽，编码刷新目标 | `cc_relax_fixpoint.py`、`tests/matrix/asm_layout.c`、G-ASM-FIXPOINT | DEF-RELAX-01，账本 116 |
 | I-30 | 压缩 TRV2 的 veneer 即使 slot*4 低段为零，也必须保留可由实际 packed tryte 偏移重写的 ADDI 槽 | `cc_trampo.py` T6/T7/T8、M3、G-TRAMPO-LO | DEF-TRAMPO-LO-01，账本 117 |
 | I-31 | 静态存储期初值按叶子目标类型求值：目标是浮点类型、或初值子树含浮点字面量时，值必须由浮点感知的常量求值得出（`s_fval` → TF45 raw；`s_ival` → 整数）；两条换算与运行期 FCVT 同算法（`tf_from_i128` 最近舍入半升 / `tf_to_i128_trunc` 向零截断、Inf→0），静态初值 = 运行期同值 = 十进制判据；一元负翻符号 trit；折叠不了与越界的必须 `cx_errorf`，不得落回整数折叠 | `tests/cc_fstatic_init.py` 138（`--red` 参考重编 + 7 变异，各过四前置）：A 浮点目标 53（逐 tryte）/ B 整数目标←浮点常量 27 / C 静态=运行期=判据 32 / D 响亮拒绝 16 / E 结构 10；基线 `4795732` 15 绿 / 123 红 | **已落地（B4.5-a，2026-12-13）**：此前 `double g=-3.0;` 得 0、`double g=3;` 得 0、`int g=(int)3.9;` 得 raw 当整数——运行期路径自 B4-0 起是对的，只有静态路径错 |
+| I-32 | 整数字面量在乘加前按 45-trit 字域拒绝 | `tests/cc_int_lit.py` 28（`--red` 32）；`tests/matrix/boundary.c` | 已落地（DEF-INT-LIT-01，账本 119） |
+| I-33 | 条件表达式结果类型 = 两臂整数提升后的常用算术转换 | `tests/cc_cond_type.py` 12（`--red` 16）；`tests/matrix/cond_expr.c` | 已落地（DEF-COND-TYPE-01，账本 120） |
+| I-34 | 比较与逻辑运算结果类型恒为 int | `tests/cc_cmp_type.py` 14（`--red` 18）；`tests/matrix/cmp_expr.c` | 已落地（DEF-FCMP-TYPE-01，账本 121） |
+| I-35 | 浮点值转 `_Bool` 非零即真 | `tests/cc_f2bool.py` 17（`--red` 21）；`tests/matrix/bool_conv.c` | 已落地（DEF-F2BOOL-CAST-01，账本 122） |
+| I-36 | 聚合体左值的复合赋值必须拒绝 | `tests/cc_compound_agg.py` 19（`--red` 22）；`tests/matrix/boundary.c` | 已落地（DEF-COMPOUND-AGG-01，账本 123） |
+| I-37 | 浮点契约：标量整浮转换全路径同值，保留项逐条列明 | `tests/cc_b4e_contract.py` 43（`--red` 6/6） | 已落地（B4-e，账本 124） |
+| I-38 | 转换判据只有一份语义，运行期 / 常量折叠 / 静态初值三条路径同值 | `tests/cc_conv_matrix.py` 56（`--baseline` 0 XPASS）；标准锁 L13 | 已落地（M3 F1 `02c01cd` / `b5df625`） |
+| I-39 | 并行期堆预算：50% 硬红线、49% 暂停带，三类数字同写 | `tests/selfhost_heap.py`（每批实测）；账本 `heap_peak_tryte` | 进行中（Wave 4） |
+| I-40 | 分配悬崖：>64KB 单次请求先评估；必须整块的记录「请求 vs 最大空闲块」与首次适配失败；不依赖「刚好的空洞」 | `tools/heap_phase_probe.py`（阶段表 `maxhole` / 大请求站点表 `margin_min` / `grew_n`）；`tests/selfhost_heap.py` | 已落地（2026-12-15；无机检拦截，靠评审清单与每片必跑） |
 | H-1 | typed 记录字段自洽 | —— | **已落地（A12 层 1）**：`TRV_HIR_SELFTEST=1` 9 项样本 + 实编译零误报 |
 | H-2 | 定长表引用 ≤ 容量 | 同 G-1 | 部分 |
 | H-3 | 标签：定义在引用前，或前向引用有显式占位 | `cc_trvo_link.py` I 组（间接） | **已落地（A13 层 2）**：标签定义唯一 + 本地 `_L` 标签引用必须已定义（外部符号跳过） |
@@ -567,6 +576,34 @@ C 段把静态初值、运行期同值、判据三者两两对拍；A52–A55 �
 
 **变更条件**：红线或暂停带只在用户裁决后可改；任何方案增加常驻内存结构（新池、新全局表）
 必须在本条登记预算后再落地。
+
+### I-40 分配悬崖：大请求先评估，峰值余量不按对象数估（G-ALLOC-CLIFF；2026-12-15 用户裁决）
+
+**陈述**：自举堆峰值是 brk 高水位；guest `malloc` 是地址升序首次适配，`free` 不回退 brk。
+
+1. **单次请求 > 64KB（65,536 tryte）的分配点**，新增或改动前必须给出两项评估——请求大小与当时
+   最大空闲块的关系；能否改为分块写入 / 复用现有缓冲 / 流式输出。评估不写入账本条目的批次不得合入。
+2. **必须整块分配的**，`tools/heap_phase_probe.py` 的大请求站点表必须有该站点的读数：
+   `margin_min`（最大空闲块 − 请求）与 `grew_n`（首次适配失败、brk 被顶高的次数）。
+3. **禁止**依赖「刚好的空洞」：请求恰好放得进当前空闲块不是稳定状态，源码净增百余行就可能越界。
+4. **峰值余量的估法**：按阶段表与 `tests/selfhost_heap.py` 实测入账；不按「IR 节点数 × 节点大小」
+   估——堆探针不设 `TRV_HIR_EXPR`，运行期 HIR 零分配。
+
+**理由**：F3-a 第四片实测——源码净多 131 行，`write_trv2` 流缓冲请求 908,736 → 917,048（+0.9%），
+`off[]` 之后剩下的最大空闲块约 913k，首次适配失败 → brk +917,073，峰值 47.60% → 49.93%；
+改成 64KB 分块写后 48.11%。增量与源码行数、IR 节点数都不同比例，只与「请求是否跨过空洞边界」有关。
+
+**证据**：[`arch/f3a-heap-account.md`](arch/f3a-heap-account.md)（分阶段只读堆账 + HEAD 大请求站点全表）；
+`docs/hard-gates.md`「持续：分配悬崖」。
+
+**机检**：`tools/heap_phase_probe.py`（阶段表 `maxhole` / `freesum`；大请求站点表
+`req / need / maxhole / grew`）。没有拦住「新增大请求」的自动检查——靠评审清单与每片必跑。
+
+**违反检测**：站点表出现新的 `grew_n>0` 且 `req` ≥ 64KB 的站点，或既有站点 `margin_min` 跌破 0，
+即停下评估，不得带着越线状态合入。
+
+**变更条件**：64KB 阈值、首次适配分配器、`cg_out_release` 的释放时机任一变化时重估本条；
+guest 分配器加 trim 不改变本条（trim 只降峰值过后的驻留，不降峰值）。
 
 ## 二、初始化落位引擎（ADR-52；六项缺陷批 1 `ac935f5d8b0c44bd`、批 2 `be0865d0c672bc02` 已落地）
 
