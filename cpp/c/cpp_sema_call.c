@@ -76,8 +76,8 @@ CType *sema_check_freecall(Sema *S, Node *e, Scope *sc, int is_const) {
                 Node *pp = tmpl->items;
                 for (; pp && arg; pp = pp->next, arg = arg->next) {
                     CType *at = sema_check_expr(S, arg, sc, is_const);
-                    if (at->kind == TY_REF) at = at->pointee;
-                    if (!pp->ty || pp->ty->kind != TY_CLASS) continue;
+                    if (at->kind == CTY_REF) at = at->pointee;
+                    if (!pp->ty || pp->ty->kind != CTY_CLASS) continue;
                     int j = -1;
                     for (int k = 0; k < ntv; k++)
                         if (!strcmp(tvn[k], pp->ty->name)) { j = k; break; }
@@ -103,10 +103,10 @@ CType *sema_check_freecall(Sema *S, Node *e, Scope *sc, int is_const) {
             if (ast_count(e->items) != 1) sema_error("E0", "typeid 恰一操作数");
             Node *arg = e->items;
             CType *at = sema_check_expr(S, arg, sc, is_const);
-            CType *ab = at->kind == TY_REF ? at->pointee : at;
+            CType *ab = at->kind == CTY_REF ? at->pointee : at;
             if (arg->ref_kind == RK_CLASS) {
                 e->ti_kind = 0; e->ti_class = arg->cname;
-            } else if (ab->kind == TY_CLASS && arg->lval) {
+            } else if (ab->kind == CTY_CLASS && arg->lval) {
                 ClassInfo *ci = sema_find_class(S, ab->name);
                 e->ti_kind = (ci && ci->nvslots) ? 1 : 0;
                 e->ti_class = strdup(ab->name);
@@ -147,11 +147,11 @@ CType *sema_check_namedcast(Sema *S, Node *e, Scope *sc, int is_const) {
 
         CType *ut = sema_check_expr(S, e->a, sc, is_const);
         CType *tt = e->ty;                     /* parse 层目标类型 */
-        CType *ub = ut->kind == TY_REF ? ut->pointee : ut;
+        CType *ub = ut->kind == CTY_REF ? ut->pointee : ut;
         if (!strcmp(e->s, "dynamic_cast")) {
-            if (tt->kind != TY_PTR || tt->pointee->kind != TY_CLASS)
+            if (tt->kind != CTY_PTR || tt->pointee->kind != CTY_CLASS)
                 sema_error("E0", "dynamic_cast 目标须为类指针");
-            if (ub->kind != TY_PTR || ub->pointee->kind != TY_CLASS)
+            if (ub->kind != CTY_PTR || ub->pointee->kind != CTY_CLASS)
                 sema_error("E0", "dynamic_cast 源须为类指针");
             const char *tgt_cls = tt->pointee->name;
             const char *src_cls = ub->pointee->name;
@@ -164,16 +164,16 @@ CType *sema_check_namedcast(Sema *S, Node *e, Scope *sc, int is_const) {
                 sema_error("E0", "dynamic_cast 无关类型");
             return sema_set_ty(e, tt);
         }
-        int num = (ub->kind == TY_INT || ub->kind == TY_CHAR ||
-                   ub->kind == TY_BOOL);
-        int tnum = (tt->kind == TY_INT || tt->kind == TY_CHAR ||
-                    tt->kind == TY_BOOL);
+        int num = (ub->kind == CTY_INT || ub->kind == CTY_CHAR ||
+                   ub->kind == CTY_BOOL);
+        int tnum = (tt->kind == CTY_INT || tt->kind == CTY_CHAR ||
+                    tt->kind == CTY_BOOL);
         if (!strcmp(e->s, "static_cast")) {
-            if (!((num && tnum) || (ub->kind == TY_PTR && tt->kind == TY_PTR)))
+            if (!((num && tnum) || (ub->kind == CTY_PTR && tt->kind == CTY_PTR)))
                 sema_error("E0", "static_cast 子集外（ptr↔num 用 reinterpret_cast）");
-            if (ub->kind == TY_PTR && tt->kind == TY_PTR &&
+            if (ub->kind == CTY_PTR && tt->kind == CTY_PTR &&
                 ub->pointee && tt->pointee &&
-                ub->pointee->kind == TY_CLASS && tt->pointee->kind == TY_CLASS) {
+                ub->pointee->kind == CTY_CLASS && tt->pointee->kind == CTY_CLASS) {
                 const char *sc = ub->pointee->name, *tc = tt->pointee->name;
                 if (strcmp(sc, tc) &&
                     !sema_is_derived_from(S, tc, sc) &&
@@ -185,7 +185,7 @@ CType *sema_check_namedcast(Sema *S, Node *e, Scope *sc, int is_const) {
                 sema_error("E0", "数值↔数值用 static_cast（reinterpret 限 ptr 面）");
         } else if (!strcmp(e->s, "const_cast")) {
             if (tt->kind != ub->kind ||
-                (tt->kind == TY_PTR && tt->pointee->kind != ub->pointee->kind))
+                (tt->kind == CTY_PTR && tt->pointee->kind != ub->pointee->kind))
                 sema_error("E0", "const_cast 仅限 const 性变更");
         }
         return sema_set_ty(e, tt);

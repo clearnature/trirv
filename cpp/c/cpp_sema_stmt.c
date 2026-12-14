@@ -76,8 +76,8 @@ void sema_sc_declare(Scope *sc, const char *name, CType *ty) {
 /* ---- check_return：R1/K1（引用返回面）---- */
 static void check_return(Sema *S, Node *meth, Node *expr) {
     if (!meth || !expr) return;
-    if (meth->ty->kind == TY_REF) {
-        if (expr->sty->kind == TY_REF) return;         /* 引用转发 */
+    if (meth->ty->kind == CTY_REF) {
+        if (expr->sty->kind == CTY_REF) return;         /* 引用转发 */
         if (!expr->lval)
             sema_error("R1", "引用返回绑非左值——临时量物化=0.0.9 生命周期扩展");
         if (FBIT(meth->f1, F_CONST))
@@ -90,11 +90,11 @@ static void check_return(Sema *S, Node *meth, Node *expr) {
 void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
     switch (s->k) {
     case NK_VARDECL: {
-        if (s->ty->kind == TY_REF) {
+        if (s->ty->kind == CTY_REF) {
             if (!s->a) sema_error("E0", "引用声明需初始化器");
             sema_check_expr(S, s->a, sc, is_const);
             if (!s->ty->pointee->is_const && !s->a->lval &&
-                s->a->sty->kind != TY_REF)
+                s->a->sty->kind != CTY_REF)
                 sema_error("N8", "非 const 引用绑临时量——C++ 法：保持拒绝");
         } else if (s->a) {
             CType *it = sema_check_expr(S, s->a, sc, is_const);
@@ -149,10 +149,10 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
         sema_check_expr(S, s->a, sc, is_const);
         /* 2026-12-05 类右值抛出（throw E(3) / throw mk()）：物化为临时后抛出
          * （C++ 法：异常对象由操作数拷贝初始化；prvalue 直接物化） */
-        if (s->a->sty->kind == TY_CLASS && !s->a->lval &&
+        if (s->a->sty->kind == CTY_CLASS && !s->a->lval &&
             (s->a->k == NK_FREECALL || s->a->k == NK_METHODCALL))
             s->mat_throw = 1;
-        if (s->a->sty->kind == TY_CLASS && (s->a->lval || s->mat_throw)) {
+        if (s->a->sty->kind == CTY_CLASS && (s->a->lval || s->mat_throw)) {
             s->throw_cls = strdup(s->a->sty->name);  /* 0.0.38 类对象抛出 */
             const char *tck = sema_resolve_class(S, s->a->sty->name,
                                                  S->cur_ns);
@@ -160,7 +160,7 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
             int sz = sema_class_size(S, tck);
             if (sz > 72)                             /* 0.1.1 G2：__ex_buf 容量 */
                 sema_error("E0", "throw 对象尺寸超 __ex_buf 容量 72（≤8 int 槽）");
-        } else if (s->a->sty->kind != TY_INT && s->a->sty->kind != TY_CHAR)
+        } else if (s->a->sty->kind != CTY_INT && s->a->sty->kind != CTY_CHAR)
             sema_error("E0", "throw 操作数限 int/char/类左值/类右值调用");
         break;
     case NK_TRY: {
@@ -173,11 +173,11 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
                 sema_check_stmts(S, arm->b, csc, is_const);
                 continue;
             }
-            if (arm->ty->kind == TY_REF) {
-                if (arm->ty->pointee->kind != TY_CLASS)
+            if (arm->ty->kind == CTY_REF) {
+                if (arm->ty->pointee->kind != CTY_CLASS)
                     sema_error("E0", "catch 类型限 int/char/类引用");
                 sema_sc_declare(csc, arm->s, arm->ty);
-            } else if (arm->ty->kind == TY_INT || arm->ty->kind == TY_CHAR) {
+            } else if (arm->ty->kind == CTY_INT || arm->ty->kind == CTY_CHAR) {
                 sema_sc_declare(csc, arm->s, arm->ty);
             } else {
                 sema_error("E0", "catch 类型限 int/char/类引用");
@@ -193,9 +193,9 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
         if (sema_is_abstract(S, ckey)) sema_error("E0", "抽象类不可实例化");
         s->s = strdup(ckey);
         CType *rt = sema_check_expr(S, s->a, sc, is_const);
-        CType *bt = rt->kind == TY_REF ? rt->pointee : rt;
-        if (bt->kind != TY_CLASS || strcmp(bt->name, ckey)) {
-            if (bt->kind == TY_INT || bt->kind == TY_CHAR) {
+        CType *bt = rt->kind == CTY_REF ? rt->pointee : rt;
+        if (bt->kind != CTY_CLASS || strcmp(bt->name, ckey)) {
+            if (bt->kind == CTY_INT || bt->kind == CTY_CHAR) {
                 /* 2026-12-05 根修：曾取首个单参 ctor 并截断 ctor 链（c->next=NULL）
                  * ——拷贝 ctor 误参与转换、后续 ctor 全丢。对齐 Python：非拷贝
                  * 单参 ctor 恰一个。 */
@@ -231,7 +231,7 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
     }
     case NK_DELETESTMT: {
         CType *et = sema_check_expr(S, s->a, sc, is_const);
-        if (et->kind != TY_PTR || et->pointee->kind != TY_CLASS)
+        if (et->kind != CTY_PTR || et->pointee->kind != CTY_CLASS)
             sema_error("E0", "delete 操作数须为对象指针");
         s->ty = et;
         ClassInfo *di = sema_find_class(S, et->pointee->name);

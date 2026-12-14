@@ -77,7 +77,7 @@ void sema_subst_stmt(Sema *S, Node *s, const char *tvar, CType *conc,
     if (!s) return;
     switch (s->k) {
     case NK_VARDECL:
-        if (s->ty && s->ty->kind == TY_CLASS && !strcmp(s->ty->name, tvar))
+        if (s->ty && s->ty->kind == CTY_CLASS && !strcmp(s->ty->name, tvar))
             s->ty = ctype_copy(conc);
         if (s->a) subst_expr_r(S, s->a, tvar, conc, prefix, inst_flat);
         break;
@@ -130,10 +130,10 @@ void sema_subst_stmt(Sema *S, Node *s, const char *tvar, CType *conc,
 /* 方法/函数体级 subst：ret/params/defaults + 体 */
 void sema_subst_decl(Sema *S, Node *m, const char *tvar, CType *conc,
                     const char *prefix, const char *inst_flat) {
-    if (m->ty && m->ty->kind == TY_CLASS && !strcmp(m->ty->name, tvar))
+    if (m->ty && m->ty->kind == CTY_CLASS && !strcmp(m->ty->name, tvar))
         m->ty = ctype_copy(conc);
     for (Node *p = m->items; p; p = p->next)
-        if (p->ty && p->ty->kind == TY_CLASS && !strcmp(p->ty->name, tvar))
+        if (p->ty && p->ty->kind == CTY_CLASS && !strcmp(p->ty->name, tvar))
             p->ty = ctype_copy(conc);
     for (Node *ss = m->b; ss; ss = ss->next)
         sema_subst_stmt(S, ss, tvar, conc, prefix, inst_flat);

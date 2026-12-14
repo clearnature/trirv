@@ -68,7 +68,7 @@ char *l_live_dtors(LowerCtx *c);
 char *l_exit_dtors(LowerCtx *c, LDtor *boundary, const char *what);  /* break/continue */
 char *l_switch_stmt(Node *s, LowerCtx *c, int is_const, const char *cvar);  /* switch；cvar=控制表达式临时量名|NULL */
 char *l_ctor_prelude(Node *body);
-void l_bug(const char *what) __attribute__((noreturn));
+_Noreturn void l_bug(const char *what);
 
 /* ---- meta ---- */
 Node **l_class_order(Sema *S, Node *classes, int *n_out);

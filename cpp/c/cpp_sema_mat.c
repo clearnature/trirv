@@ -98,7 +98,7 @@ static void mat_expr(Sema *S, Node *e, HList *h) {
     }
     case NK_METHODCALL: {
         CType *ot = e->a ? e->a->sty : NULL;
-        if (ot && ot->kind == TY_CLASS && !e->a->lval) {
+        if (ot && ot->kind == CTY_CLASS && !e->a->lval) {
             /* 接收者右值物化（(a+b)+c） */
             h_add(S, h, e->a);
             e->a = mk_id(h->tail->s, ot, 1);
@@ -124,7 +124,7 @@ static void mat_expr(Sema *S, Node *e, HList *h) {
                 Node *pp = e->sig ? e->sig->items : NULL;
                 for (int j = 0; j < i && pp; j++) pp = pp->next;
                 if (pp) pt = pp->ty;
-                rid->bind = (pt && pt->kind == TY_CLASS)
+                rid->bind = (pt && pt->kind == CTY_CLASS)
                             ? BIND_VALUE : BIND_ADDR;
             }
             a = rid;
@@ -152,7 +152,7 @@ static void mat_expr(Sema *S, Node *e, HList *h) {
                     Node *pp = e->sig ? e->sig->items : NULL;
                     for (int j = 0; j < i && pp; j++) pp = pp->next;
                     if (pp) pt = pp->ty;
-                    rid->bind = (pt && pt->kind == TY_CLASS)
+                    rid->bind = (pt && pt->kind == CTY_CLASS)
                                 ? BIND_VALUE : BIND_ADDR;
                 }
                 a = rid;
@@ -251,8 +251,8 @@ static void mat_stmt(Sema *S, Node *s) {
         HList h = {0};
         if (s->a) mat_expr(S, s->a, &h);
         /* 引用局部 + 右值初始化 → 物化，init 换 Id(temp) */
-        if (s->ty && s->ty->kind == TY_REF && s->a &&
-            s->a->sty && s->a->sty->kind != TY_REF && !s->a->lval) {
+        if (s->ty && s->ty->kind == CTY_REF && s->a &&
+            s->a->sty && s->a->sty->kind != CTY_REF && !s->a->lval) {
             h_add(S, &h, s->a);
             s->a = mk_id(h.tail->s, ctype_int(0), 1);
             s->a->next = NULL;

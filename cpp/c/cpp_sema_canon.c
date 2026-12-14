@@ -9,8 +9,8 @@ void sema_canon_expr(Sema *S, Node *e, const char *ns);
 
 void sema_canon_ty(Sema *S, CType *ty, const char *ns) {
     if (!ty) return;
-    if (ty->kind == TY_REF) { sema_canon_ty(S, ty->pointee, ns); return; }
-    if (ty->kind == TY_CLASS && !strstr(ty->name, "::")) {
+    if (ty->kind == CTY_REF) { sema_canon_ty(S, ty->pointee, ns); return; }
+    if (ty->kind == CTY_CLASS && !strstr(ty->name, "::")) {
         const char *r = sema_resolve_class(S, ty->name, ns);
         if (r) ty->name = strdup(r);
     }

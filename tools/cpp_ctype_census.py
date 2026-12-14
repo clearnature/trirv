@@ -6,7 +6,8 @@
 
   A 构造      ctype_int / ctype_char / ctype_bool / ctype_void / ctype_class / ctype_ref / ctype_ptr
   B 投影与比较 type_name / ctype_copy / ctype_equal / ctype_kind_name / ctype_is_ref
-  C 种类常量   TY_VOID / TY_INT / TY_CHAR / TY_BOOL / TY_CLASS / TY_REF / TY_PTR（CTypeKind 的记号）
+  C 种类常量   CTY_VOID / CTY_INT / CTY_CHAR / CTY_BOOL / CTY_CLASS / CTY_REF / CTY_PTR（CTypeKind 的记号；
+               W1a 起由 TY_* 改名而来，旧名不再出现）
   D 字段直取   对 CType 指针的 ->kind / ->is_const / ->pointee / ->name
   E 类型标记   源码里出现类型名 CType 的次数（声明、形参、返回值、sizeof）
 
@@ -32,7 +33,7 @@ CPP_DIR = os.path.join(ROOT, "cpp", "c")
 
 CTOR = ["ctype_int", "ctype_char", "ctype_bool", "ctype_void", "ctype_class", "ctype_ref", "ctype_ptr"]
 PROJ = ["type_name", "ctype_copy", "ctype_equal", "ctype_kind_name", "ctype_is_ref"]
-KIND = ["TY_VOID", "TY_INT", "TY_CHAR", "TY_BOOL", "TY_CLASS", "TY_REF", "TY_PTR"]
+KIND = ["CTY_VOID", "CTY_INT", "CTY_CHAR", "CTY_BOOL", "CTY_CLASS", "CTY_REF", "CTY_PTR"]
 FIELD = ["kind", "is_const", "pointee", "name"]
 ACCESS = re.compile(r"->\s*(kind|is_const|pointee|name)\b")
 BASE = re.compile(r"([A-Za-z_]\w*)\s*$")

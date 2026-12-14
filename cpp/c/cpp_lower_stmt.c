@@ -172,7 +172,7 @@ static char *hoist_pre(Node *s, LowerCtx *c) {
         const char *tn = h->s;
         Node *e = h->a;
         char *part = NULL;
-        if (e->sty && e->sty->kind == TY_CLASS) {
+        if (e->sty && e->sty->kind == CTY_CLASS) {
             if (e->k == NK_FREECALL && e->sig && e->sig->k == NK_CTOR) {
                 char *cf = l_flat(e->s);
                 char *args = l_value_args(e->items, c);
@@ -192,7 +192,7 @@ static char *hoist_pre(Node *s, LowerCtx *c) {
                            : lo_printf(" %s(%s);", l_ctor_fname(e->s, e->sig), tn))
                 : lo_strdup("");
             part = lo_printf("struct %s *%s = %s;%s", cf, tn, alloc, ctor);
-        } else if (e->sty && e->sty->kind == TY_PTR) {
+        } else if (e->sty && e->sty->kind == CTY_PTR) {
             char *rf = l_flat(type_name(e->sty->pointee));
             char *ce = l_expr(e, c, 0);
             part = lo_printf("struct %s_v *%s = %s;", rf, tn, ce);
@@ -212,13 +212,13 @@ char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
     switch (s->k) {
     case NK_VARDECL: {
         sema_sc_declare(c->sc, s->s, s->ty);   /* Python 先登记再发射 */
-        if (s->ty && s->ty->kind == TY_REF) {
+        if (s->ty && s->ty->kind == CTY_REF) {
             /* 类类型引用=struct 前缀（type_c）：type_name 丢前缀时 trirv_cc
              * 不识该类型，后续成员访问失败（2026-12-05 s22 探针实证） */
             CType *pt = s->ty->pointee;
             char *ptc = l_type_c(pt);
             char *rhs;
-            if (s->a && s->a->sty && s->a->sty->kind == TY_REF)
+            if (s->a && s->a->sty && s->a->sty->kind == CTY_REF)
                 rhs = l_expr(s->a, c, 1);
             else
                 rhs = lo_printf("&(%s)", l_expr(s->a, c, 0));
@@ -226,14 +226,14 @@ char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
         }
         char *base;
         const char *cpre = "";
-        if (s->ty && s->ty->kind == TY_PTR) {
+        if (s->ty && s->ty->kind == CTY_PTR) {
             base = l_type_c(s->ty);
         } else {
             base = lo_strdup(type_name(s->ty));
             cpre = (s->ty && s->ty->is_const) ? "const " : "";
         }
         if (!s->a) return lo_printf("%s%s %s;", cpre, base, s->s);
-        if (s->ty && s->ty->kind == TY_PTR && s->a->k == NK_NEW) {
+        if (s->ty && s->ty->kind == CTY_PTR && s->a->k == NK_NEW) {
             char *cf = l_flat(s->a->s);
             char *args = l_value_args(s->a->items, c);
             char *alloc = l_alloc_expr(cf);
@@ -362,8 +362,8 @@ char *l_ret_stmt(Node *s, LowerCtx *c) {
     if (!s->a) return lo_printf("%sreturn;", dt);
     char *rexpr;
     const char *rty;
-    if (c->method && c->method->ty && c->method->ty->kind == TY_REF) {
-        rexpr = (s->a->sty && s->a->sty->kind == TY_REF)
+    if (c->method && c->method->ty && c->method->ty->kind == CTY_REF) {
+        rexpr = (s->a->sty && s->a->sty->kind == CTY_REF)
             ? l_expr(s->a, c, 1) : lo_printf("&(%s)", l_expr(s->a, c, 0));
         rty = l_render_ret(c->method->ty);
     } else {

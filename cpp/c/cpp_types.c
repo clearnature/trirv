@@ -31,31 +31,31 @@ static CType *ctype_new(CTypeKind k) {
 }
 
 CType *ctype_int(int is_const) {
-    CType *t = ctype_new(TY_INT);
+    CType *t = ctype_new(CTY_INT);
     t->is_const = !!is_const;
     return t;
 }
 
 CType *ctype_char(int is_const) {
-    CType *t = ctype_new(TY_CHAR);
+    CType *t = ctype_new(CTY_CHAR);
     t->is_const = !!is_const;
     return t;
 }
 
 CType *ctype_bool(int is_const) {
-    CType *t = ctype_new(TY_BOOL);
+    CType *t = ctype_new(CTY_BOOL);
     t->is_const = !!is_const;
     return t;
 }
 
 CType *ctype_void(void) {
-    return ctype_new(TY_VOID);            /* I2：无 const 形参 */
+    return ctype_new(CTY_VOID);            /* I2：无 const 形参 */
 }
 
 CType *ctype_class(const char *name, int is_const) {
     if (!name || !name[0])                /* I3：匿名类不可表达 */
         ctype_fail("anonymous class");
-    CType *t = ctype_new(TY_CLASS);
+    CType *t = ctype_new(CTY_CLASS);
     t->is_const = !!is_const;
     t->name = strdup(name);
     return t;
@@ -63,9 +63,9 @@ CType *ctype_class(const char *name, int is_const) {
 
 CType *ctype_ref(CType *pointee) {
     if (!pointee) ctype_fail("ref of NULL");
-    if (pointee->kind == TY_REF)          /* I1：ref-of-ref 不可表达 */
+    if (pointee->kind == CTY_REF)          /* I1：ref-of-ref 不可表达 */
         ctype_fail("ref-of-ref");
-    CType *t = ctype_new(TY_REF);
+    CType *t = ctype_new(CTY_REF);
     t->pointee = ctype_copy(pointee);
     t->is_const = pointee->is_const;      /* I4：派生 property */
     return t;
@@ -73,28 +73,28 @@ CType *ctype_ref(CType *pointee) {
 
 CType *ctype_ptr(CType *pointee) {
     if (!pointee) ctype_fail("ptr of NULL");
-    CType *t = ctype_new(TY_PTR);
+    CType *t = ctype_new(CTY_PTR);
     t->pointee = ctype_copy(pointee);
     return t;
 }
 
 const char *ctype_kind_name(CType *ty) {
     switch (ty->kind) {
-    case TY_VOID:  return "void";
-    case TY_INT:   return "int";
-    case TY_CHAR:  return "char";
-    case TY_BOOL:  return "bool";
-    case TY_CLASS: return "class";
-    case TY_REF:   return "ref";
-    case TY_PTR:   return "ptr";
+    case CTY_VOID:  return "void";
+    case CTY_INT:   return "int";
+    case CTY_CHAR:  return "char";
+    case CTY_BOOL:  return "bool";
+    case CTY_CLASS: return "class";
+    case CTY_REF:   return "ref";
+    case CTY_PTR:   return "ptr";
     }
     ctype_fail("unknown kind");
 }
 
 const char *type_name(CType *ty) {
-    if (ty->kind == TY_REF || ty->kind == TY_PTR)
+    if (ty->kind == CTY_REF || ty->kind == CTY_PTR)
         return type_name(ty->pointee);    /* 边界投影：解包 */
-    if (ty->kind == TY_CLASS)
+    if (ty->kind == CTY_CLASS)
         return ty->name;
     return ctype_kind_name(ty);
 }
@@ -119,7 +119,7 @@ int ctype_equal(CType *a, CType *b) {
     return (a->pointee == NULL) == (b->pointee == NULL);
 }
 
-int ctype_is_ref(CType *ty) { return ty->kind == TY_REF; }
+int ctype_is_ref(CType *ty) { return ty->kind == CTY_REF; }
 
 /* ---- 自检：ADT 不变式（Python 版 7 项的 C 镜像）---- */
 static int st_pass = 0, st_fail = 0;
@@ -155,7 +155,7 @@ int ctype_selftest(void) {
     ST_CHECK(ctype_equal(a, b) && !ctype_equal(a, c), "int-eq");
     /* 2 void 无 const 形参 */
     CType *v = ctype_void();
-    ST_CHECK(v->kind == TY_VOID && !v->is_const, "void-noconst");
+    ST_CHECK(v->kind == CTY_VOID && !v->is_const, "void-noconst");
     /* 3 匿名类拒绝 */
     expect_abort(f_anon_class, "anon-class-abort");
     /* 4 ref-of-ref 拒绝 */

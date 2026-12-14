@@ -14,16 +14,16 @@ static const char *ty_s(CType *t) {
     if (!t) { snprintf(b, 256, "-"); return b; }
     const char *pre = t->is_const ? "k" : "";
     switch (t->kind) {
-    case TY_INT: snprintf(b, 256, "%si", pre); break;
-    case TY_CHAR: snprintf(b, 256, "%sc", pre); break;
-    case TY_BOOL: snprintf(b, 256, "%sb", pre); break;
-    case TY_VOID: snprintf(b, 256, "%sv", pre); break;
-    case TY_CLASS: snprintf(b, 256, "%sC(%s)", pre, t->name ? t->name : "?"); break;
-    case TY_REF: {
+    case CTY_INT: snprintf(b, 256, "%si", pre); break;
+    case CTY_CHAR: snprintf(b, 256, "%sc", pre); break;
+    case CTY_BOOL: snprintf(b, 256, "%sb", pre); break;
+    case CTY_VOID: snprintf(b, 256, "%sv", pre); break;
+    case CTY_CLASS: snprintf(b, 256, "%sC(%s)", pre, t->name ? t->name : "?"); break;
+    case CTY_REF: {
         char in[220]; snprintf(in, sizeof(in), "%s", ty_s(t->pointee));
         snprintf(b, 256, "%sR(%s)", pre, in); break;
     }
-    case TY_PTR: {
+    case CTY_PTR: {
         char in[220]; snprintf(in, sizeof(in), "%s", ty_s(t->pointee));
         snprintf(b, 256, "%sP(%s)", pre, in); break;
     }

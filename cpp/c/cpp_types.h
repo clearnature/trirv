@@ -8,7 +8,7 @@
 #include <stddef.h>
 
 typedef enum {
-    TY_VOID, TY_INT, TY_CHAR, TY_BOOL, TY_CLASS, TY_REF, TY_PTR
+    CTY_VOID, CTY_INT, CTY_CHAR, CTY_BOOL, CTY_CLASS, CTY_REF, CTY_PTR
 } CTypeKind;
 
 typedef struct CType {
@@ -35,7 +35,7 @@ int ctype_equal(CType *a, CType *b);     /* 结构相等 */
 int ctype_is_ref(CType *ty);
 
 /* 不变式违反出口（编译器 bug=abort，非用户错误） */
-void ctype_fail(const char *msg) __attribute__((noreturn));
+_Noreturn void ctype_fail(const char *msg);
 
 /* 自检（0.1.2 TDD：ADT 不变式 7 项 Python 版的 C 镜像） */
 int ctype_selftest(void);

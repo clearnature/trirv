@@ -77,7 +77,7 @@ void sema_build_classes(Sema *S, Node *classes);
 void sema_build_funcs(Sema *S, Node *funcs);
 const char *sema_resolve_class(Sema *S, const char *name, const char *ns);
 ClassInfo *sema_find_class(Sema *S, const char *key);
-void sema_error(const char *code, const char *msg) __attribute__((noreturn));
+_Noreturn void sema_error(const char *code, const char *msg);
 extern Sema *GS;
 void sema_check_all(Sema *S, Node *tu);
 void sema_check_stmts(Sema *S, Node *ss, Scope *sc, int is_const);    /* check 主循环（0.1.5 S2） */

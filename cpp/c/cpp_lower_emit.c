@@ -81,32 +81,32 @@ char *l_flat(const char *n) {
 
 char *l_type_c(CType *ty) {
     if (!ty) return lo_strdup("void");
-    if (ty->kind == TY_PTR)
+    if (ty->kind == CTY_PTR)
         return lo_printf("%s *", l_type_c(ty->pointee));
     char *s;
-    if (ty->kind == TY_CLASS)
+    if (ty->kind == CTY_CLASS)
         s = lo_printf("struct %s", l_flat(ty->name));
     else
-        s = lo_strdup(ty->kind == TY_INT ? "int"
-                      : ty->kind == TY_CHAR ? "char"
-                      : ty->kind == TY_BOOL ? "bool" : "void");
+        s = lo_strdup(ty->kind == CTY_INT ? "int"
+                      : ty->kind == CTY_CHAR ? "char"
+                      : ty->kind == CTY_BOOL ? "bool" : "void");
     return ty->is_const ? lo_printf("const %s", s) : s;
 }
 
 char *l_render_ret(CType *ty) {
-    if (ty && ty->kind == TY_REF)
+    if (ty && ty->kind == CTY_REF)
         return lo_printf("%s *", l_type_c(ty->pointee));
     return l_type_c(ty);
 }
 
 char *l_decl_param(CType *pty, const char *pn) {
-    if (pty && pty->kind == TY_REF)
+    if (pty && pty->kind == CTY_REF)
         return lo_printf("%s *%s", l_type_c(pty->pointee), pn);
     return lo_printf("%s %s", l_type_c(pty), pn);
 }
 
 CType *l_obj_as_ref(CType *ty) {
-    /* 按值类形参保持值语义；引用形参本身是 TY_REF（对齐 Python 0.1.35）。 */
+    /* 按值类形参保持值语义；引用形参本身是 CTY_REF（对齐 Python 0.1.35）。 */
     return ty;
 }
 

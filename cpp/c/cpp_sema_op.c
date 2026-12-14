@@ -90,13 +90,13 @@ int sema_base_index(Sema *S, const char *k, const char *base_cls) {
 
 /* ---- guards ---- */
 void sema_ptr_int_guard(Sema *S, CType *lt, CType *rt, Node *rhs) {
-    CType *lb = lt->kind == TY_REF ? lt->pointee : lt;
-    CType *rb = rt->kind == TY_REF ? rt->pointee : rt;
-    if (lb->kind == TY_PTR && rb->kind == TY_INT) {
+    CType *lb = lt->kind == CTY_REF ? lt->pointee : lt;
+    CType *rb = rt->kind == CTY_REF ? rt->pointee : rt;
+    if (lb->kind == CTY_PTR && rb->kind == CTY_INT) {
         if (!(rhs->k == NK_NUM && rhs->num == 0))
             sema_error("E0", "整数→指针隐式转换（reinterpret_cast=0.0.31 子集拒绝；零指针字面量 0 除外）");
     }
-    if (lb->kind == TY_INT && rb->kind == TY_PTR)
+    if (lb->kind == CTY_INT && rb->kind == CTY_PTR)
         sema_error("E0", "指针→整数隐式转换（reinterpret_cast=0.0.31 子集拒绝）");
 }
 
@@ -107,7 +107,7 @@ void sema_const_obj_guard(Sema *S, Node *lhs) {
     } else if (lhs->k == NK_MEMBER) {
         if (lhs->a && lhs->a->sty) {
             CType *ot = lhs->a->sty;
-            if (ot->kind == TY_CLASS && ot->is_const)
+            if (ot->kind == CTY_CLASS && ot->is_const)
                 sema_error("K3", "const 对象成员不可写");
         }
         if (lhs->ty && lhs->ty->is_const)
@@ -117,9 +117,9 @@ void sema_const_obj_guard(Sema *S, Node *lhs) {
 
 void sema_note_upcast(Sema *S, Node *rhs, CType *lt) {
     if (rhs->k != NK_UN || strcmp(rhs->s, "&")) return;
-    if (lt->kind != TY_PTR || lt->pointee->kind != TY_CLASS) return;
+    if (lt->kind != CTY_PTR || lt->pointee->kind != CTY_CLASS) return;
     CType *ot = rhs->a ? rhs->a->sty : NULL;
-    if (!ot || ot->kind != TY_CLASS) return;
+    if (!ot || ot->kind != CTY_CLASS) return;
     const char *ck = ot->name;
     if (!sema_is_derived_from(S, ck, lt->pointee->name)) return;
     int idx = sema_base_index(S, ck, lt->pointee->name);
@@ -177,7 +177,7 @@ int sema_trailing_defaults_ok(Node *decl, int nargs) {
 /* 类值形参：用户拷贝构造/析构类暂不支持，拒绝静默 C 结构复制。
  * exact support 需 callee pointer-arg + 局部 copy ctor + 参数 dtor。 */
 void sema_guard_value_class_param(Sema *S, CType *pty, const char *pn) {
-    if (!pty || pty->kind != TY_CLASS) return;
+    if (!pty || pty->kind != CTY_CLASS) return;
     ClassInfo *ci = sema_find_class(S, pty->name);
     if (!ci) return;
     int user_copy = 0;
@@ -193,17 +193,17 @@ void sema_check_args(Sema *S, Node *args, Node *meth, Scope *sc,
     for (Node *a = args; a && pp; a = a->next, pp = pp->next) {
         CType *at = sema_check_expr(S, a, sc, is_const);
         CType *pty = pp->ty;
-        if (pty->kind == TY_REF) {
-            if (at->kind == TY_REF) a->bind = BIND_REF;
+        if (pty->kind == CTY_REF) {
+            if (at->kind == CTY_REF) a->bind = BIND_REF;
             else if (a->lval) a->bind = BIND_ADDR;
             else if (pty->pointee->is_const) a->bind = BIND_MAT;
             else sema_error("N8", "非 const 引用形参绑定临时量——C++ 法：非常量左值引用不延寿，保持拒绝");
-        } else if (pty->kind == TY_CLASS) {
+        } else if (pty->kind == CTY_CLASS) {
             sema_guard_value_class_param(S, pty, pp->s);
             /* C 签名 struct T p 按值：实参传值，不再取址（test59） */
-            a->bind = (at->kind == TY_REF || a->lval) ? BIND_VALUE : BIND_MAT;
+            a->bind = (at->kind == CTY_REF || a->lval) ? BIND_VALUE : BIND_MAT;
         } else {
-            a->bind = (at->kind == TY_REF) ? BIND_DEREF : BIND_VALUE;
+            a->bind = (at->kind == CTY_REF) ? BIND_DEREF : BIND_VALUE;
         }
     }
 }
