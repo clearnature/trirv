@@ -150,8 +150,8 @@ char *l_eh_cat(const char *pre, const char *x) {
 
 static const char *eh_ty(CType *ty) {
     if (!ty) return "int";
-    if (ty->kind == CTY_PTR) return l_type_c(ty);
-    if (ty->kind == CTY_CLASS) return lo_printf("struct %s", l_flat(ty->name));
+    if (ctype_kind(ty) == CTY_PTR) return l_type_c(ty);
+    if (ctype_kind(ty) == CTY_CLASS) return lo_printf("struct %s", l_flat(ctype_name(ty)));
     return type_name(ty);
 }
 
@@ -225,12 +225,12 @@ char *l_eh_eval(Node *e, LowerCtx *c, char **val_out) {
         EH_SEQ++;
         char *n = lo_printf("__eh_t%d", EH_SEQ);
         char *ctext;
-        if (e->sty && e->sty->kind == CTY_REF) {
+        if (e->sty && ctype_kind(e->sty) == CTY_REF) {
             /* 引用返回：指针临时（转发本体；值语境=(*t)，引用实参=t） */
-            CType *pt = e->sty->pointee;
-            char *decl = (pt->kind == CTY_CLASS)
+            CType *pt = ctype_pointee(e->sty);
+            char *decl = (ctype_kind(pt) == CTY_CLASS)
                 ? lo_printf("%s *%s;", eh_ty(pt), n)
-                : lo_printf("%s%s *%s;", pt->is_const ? "const " : "",
+                : lo_printf("%s%s *%s;", ctype_is_const(pt) ? "const " : "",
                             type_name(pt), n);
             ctext = l_expr(e, c, 1);            /* 先渲染（子节点替换已生效） */
             sub_add(e, n, 1);                   /* 再登记自身替换 */
@@ -327,8 +327,8 @@ char *l_eh_delete_text(Node *s, const char *ce) {
     char *out = lo_strdup("");
     if (s->s2)
         out = lo_printf("%s_dtor(%s);", l_flat(s->s2), ce);
-    char *last = (s->f2 && s->ty && s->ty->pointee)
-        ? lo_printf("%s_delete(%s);", l_flat(s->ty->pointee->name), ce)
+    char *last = (s->f2 && s->ty && ctype_pointee(s->ty))
+        ? lo_printf("%s_delete(%s);", l_flat(ctype_name(ctype_pointee(s->ty))), ce)
         : lo_printf("__tri_delete(%s);", ce);
     return out[0] ? lo_printf("%s %s", out, last) : last;
 }

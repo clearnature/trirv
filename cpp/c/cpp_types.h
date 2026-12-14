@@ -11,12 +11,13 @@ typedef enum {
     CTY_VOID, CTY_INT, CTY_CHAR, CTY_BOOL, CTY_CLASS, CTY_REF, CTY_PTR
 } CTypeKind;
 
-typedef struct CType {
-    CTypeKind kind;
-    int is_const;            /* REF: 派生自 pointee（不可独立设） */
-    struct CType *pointee;   /* REF/PTR（owned） */
-    char *name;              /* CLASS（owned，可含 :: 限定键） */
-} CType;
+typedef struct CType CType;   /* W1a-2：结构体本体只在 cpp_types.c；外部走下面四个访问器 */
+
+/* 只读访问器（W1a-2）。字段直取 388 处已全部收口到本文件。 */
+CTypeKind ctype_kind(CType *ty);
+int ctype_is_const(CType *ty);
+CType *ctype_pointee(CType *ty);
+const char *ctype_name(CType *ty);
 
 /* 构造函数（不变式在此强制） */
 CType *ctype_int(int is_const);

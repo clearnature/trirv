@@ -92,14 +92,14 @@ Node *p_templatedef(void) {
         /* 0.0.41 ctor 外联：Box<T>::Box(...)（ty=parse_type 吃的 Box<T>） */
         P_next();
         char cls_short[256];
-        snprintf(cls_short, sizeof(cls_short), "%s", ty->name);
+        snprintf(cls_short, sizeof(cls_short), "%s", ctype_name(ty));
         char *dd = strstr(cls_short, "__");
         if (dd) *dd = 0;
         PTok *t3 = P_peek(0);
         if (strcmp(t3->kind, "ID") || strcmp(t3->val, cls_short))
             parse_err(t->line, "外联 ctor 形态限 类名::类名(...)");
         Node *ct = p_ctordef(t3->val, 0);         /* ctordef 自行消费 ID+体 */
-        return p_ext_class_member(tvars, ntvars, ty->name, 0, ct);
+        return p_ext_class_member(tvars, ntvars, ctype_name(ty), 0, ct);
     }
     if (!strcmp(t2->kind, "ID") &&
         !strcmp(P_peek(1)->kind, "PUNCT") &&
@@ -115,7 +115,7 @@ Node *p_templatedef(void) {
         Node *md = ast_new(NK_METHOD, t->line);
         md->s = strdup(nm); md->ty = ty; md->items = params;
         md->f1 = is_const; md->b = p_parse_block();
-        return p_ext_class_member(tvars, ntvars, cls_ty->name, 1, md);
+        return p_ext_class_member(tvars, ntvars, ctype_name(cls_ty), 1, md);
     }
     const char *nm = P_expect("ID", NULL)->val;
     P_expect("PUNCT", "(");

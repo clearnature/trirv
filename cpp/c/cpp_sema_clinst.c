@@ -83,13 +83,13 @@ static void subst_class(Sema *S, Node *clone, Node *tmpl, CType **concs,
         snprintf(inst_flat, sizeof(inst_flat), "%s__%s", tmpl->s, seg);
         for (Node *m = clone->items; m; m = m->next) {
             if (m->k == NK_MEMBERDECL || m->k == NK_STATDECL) {
-                if (m->ty && m->ty->kind == CTY_CLASS &&
-                    !strcmp(m->ty->name, tvar))
+                if (m->ty && ctype_kind(m->ty) == CTY_CLASS &&
+                    !strcmp(ctype_name(m->ty), tvar))
                     m->ty = ctype_copy(conc);
             } else if (m->k == NK_CTOR) {
                 for (Node *p = m->items; p; p = p->next)
-                    if (p->ty && p->ty->kind == CTY_CLASS &&
-                        !strcmp(p->ty->name, tvar))
+                    if (p->ty && ctype_kind(p->ty) == CTY_CLASS &&
+                        !strcmp(ctype_name(p->ty), tvar))
                         p->ty = ctype_copy(conc);
             }
         }
@@ -142,8 +142,8 @@ static const char *inst_class(Sema *S, Node *tmpl, CType **concs, int n,
         Node *tv = tmpl->items;
         for (int i = 0; i < n && tv; i++, tv = tv->next)
             for (Node *p = c2->items; p; p = p->next)
-                if (p->ty && p->ty->kind == CTY_CLASS &&
-                    !strcmp(p->ty->name, tv->s))
+                if (p->ty && ctype_kind(p->ty) == CTY_CLASS &&
+                    !strcmp(ctype_name(p->ty), tv->s))
                     p->ty = ctype_copy(concs[i]);
         Node *hit = NULL;
         for (Node *m = clone->items; m; m = m->next)

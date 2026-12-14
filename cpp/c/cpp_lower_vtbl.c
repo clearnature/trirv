@@ -128,7 +128,7 @@ void l_emit_thunks(Sema *S, Node *cd, Scope *root) {
             for (Node *p = m->items; p; p = p->next)
                 args = lo_printf("%s, %s", args, p->s);
             char *ret = l_render_ret(m->ty);
-            const char *kw = (m->ty && m->ty->kind == CTY_VOID)
+            const char *kw = (m->ty && ctype_kind(m->ty) == CTY_VOID)
                 ? "" : "return ";
             /* tri-tcc 第二列上限：单调用 ≤8 实参（拆头/尾再拼接，输出同字节） */
             char *head = lo_printf("%s %s_th%d_%s(%s", ret, cname, i, slot,

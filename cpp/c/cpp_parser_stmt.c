@@ -168,7 +168,7 @@ Node *p_parse_stmt(void) {
         CType *ty = p_try_tspec(ctype_class(cls, 0), &ok);
         if (!ok)
             parse_err(t->line, "语句级 < 后非类型形态（Box<int> var; 系=子集）");
-        cls = ty->name;
+        cls = ctype_name(ty);
         if (!strcmp(P_peek(0)->kind, "ID") &&
             !strcmp(P_peek(1)->kind, "PUNCT") &&
             !strcmp(P_peek(1)->val, "=")) {

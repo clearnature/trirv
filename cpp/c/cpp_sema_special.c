@@ -205,9 +205,9 @@ void sema_build_init_plan(Sema *S, Node *cd, ClassInfo *ci, Node *ctor,
         const char *mn = ci->mems[i].name;
         CType *mt = ci->mems[i].ty;
         Node *in = init_for_member(S, cd, ci, inits, mn);
-        if (mt->kind == CTY_CLASS) {
+        if (ctype_kind(mt) == CTY_CLASS) {
             chain_add(&phead, &ptail,
-                      plan_bind(S, cd, ci, SP_MEMBER, mn, mt->name,
+                      plan_bind(S, cd, ci, SP_MEMBER, mn, ctype_name(mt),
                                 in ? in->items : NULL, 0, in != NULL, implicit,
                                 &deleted));
         } else if (in) {
@@ -257,8 +257,8 @@ void sema_synthesize_special(Sema *S) {
                 if (bi && bi->dtor) need = 1;
             }
             for (int m = 0; m < ci->nmems && !need; m++) {
-                if (ci->mems[m].ty->kind != CTY_CLASS) continue;
-                ClassInfo *mi = sema_find_class(S, ci->mems[m].ty->name);
+                if (ctype_kind(ci->mems[m].ty) != CTY_CLASS) continue;
+                ClassInfo *mi = sema_find_class(S, ctype_name(ci->mems[m].ty));
                 if (mi && mi->dtor) need = 1;
             }
             if (need) {

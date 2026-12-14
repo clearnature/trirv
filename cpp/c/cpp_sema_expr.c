@@ -139,65 +139,65 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
     }
     case NK_MEMBER: {
         CType *ot = sema_check_expr(S, e->a, sc, is_const);
-        if (ot->kind == CTY_REF) ot = ot->pointee;
-        if (ot->kind == CTY_PTR) {
+        if (ctype_kind(ot) == CTY_REF) ot = ctype_pointee(ot);
+        if (ctype_kind(ot) == CTY_PTR) {
             if (!e->f1) sema_error("E0", "指针成员访问用 ->（C++ 法）");
-            ot = ot->pointee;
+            ot = ctype_pointee(ot);
         }
-        if (ot->kind != CTY_CLASS)
+        if (ctype_kind(ot) != CTY_CLASS)
             sema_error("E0", "非对象上取成员");
-        { ClassInfo *oci = sema_find_class(S, ot->name);
+        { ClassInfo *oci = sema_find_class(S, ctype_name(ot));
           if (oci && oci->def_line && e->line && e->line < oci->def_line)
               sema_error("E0", "不完整类型成员访问"); }
         char *owner = NULL;
-        CType *hit = sema_find_member_owner(S, ot->name, e->s, &owner);
+        CType *hit = sema_find_member_owner(S, ctype_name(ot), e->s, &owner);
         char *sowner = NULL;
-        CType *shit = sema_find_static_owner(S, ot->name, e->s, &sowner);
+        CType *shit = sema_find_static_owner(S, ctype_name(ot), e->s, &sowner);
         if (!hit && shit) {
-            sema_guard_access(S, sowner ? sowner : ot->name, e->s,
-                              sema_static_acc(S, sowner ? sowner : ot->name, e->s),
+            sema_guard_access(S, sowner ? sowner : ctype_name(ot), e->s,
+                              sema_static_acc(S, sowner ? sowner : ctype_name(ot), e->s),
                               "static");
             e->ref_kind = RK_STATIC;
-            e->owner = strdup(sowner ? sowner : ot->name);
+            e->owner = strdup(sowner ? sowner : ctype_name(ot));
             e->sty = shit; e->lval = 1;
             return shit;
         }
         if (!hit) sema_error("E0", "无成员");
-        sema_guard_access(S, owner ? owner : ot->name, e->s,
-                          sema_member_acc(S, owner ? owner : ot->name, e->s),
+        sema_guard_access(S, owner ? owner : ctype_name(ot), e->s,
+                          sema_member_acc(S, owner ? owner : ctype_name(ot), e->s),
                           "member");
-        e->owner = strdup(owner ? owner : ot->name);   /* lower 跨类 cast 用 */
+        e->owner = strdup(owner ? owner : ctype_name(ot));   /* lower 跨类 cast 用 */
         /* Python Member 不置 ref_kind（仅 Id 置）——dump 恒等口径 */
         e->sty = hit; e->lval = 1;
         return hit;
     }
     case NK_METHODCALL: {
         CType *ot = sema_check_expr(S, e->a, sc, is_const);
-        if (ot->kind == CTY_REF) ot = ot->pointee;
-        if (ot->kind == CTY_PTR) ot = ot->pointee;
-        if (ot->kind != CTY_CLASS)
+        if (ctype_kind(ot) == CTY_REF) ot = ctype_pointee(ot);
+        if (ctype_kind(ot) == CTY_PTR) ot = ctype_pointee(ot);
+        if (ctype_kind(ot) != CTY_CLASS)
             sema_error("E0", "非对象上调用");
-        { ClassInfo *oci = sema_find_class(S, ot->name);
+        { ClassInfo *oci = sema_find_class(S, ctype_name(ot));
           if (oci && oci->def_line && e->line && e->line < oci->def_line)
               sema_error("E0", "不完整类型方法调用"); }
         char *mowner = NULL;
-        Node *meth = sema_find_method_owner(S, ot->name, e->s,
+        Node *meth = sema_find_method_owner(S, ctype_name(ot), e->s,
                                             ast_count(e->items), &mowner);
         if (!meth) sema_error("E0", "无重载");
-        sema_guard_access(S, mowner ? mowner : ot->name, e->s,
+        sema_guard_access(S, mowner ? mowner : ctype_name(ot), e->s,
                           meth->f1 % 4, "method");
-        e->sig = meth; e->sig_owner = strdup(mowner ? mowner : ot->name);
+        e->sig = meth; e->sig_owner = strdup(mowner ? mowner : ctype_name(ot));
         /* 0.1.1a 接收者子对象调整（位>0 非虚） */
-        if (strcmp(ot->name, e->sig_owner) &&
+        if (strcmp(ctype_name(ot), e->sig_owner) &&
             !(FBIT(meth->f1, F_STATIC)) && !(FBIT(meth->f1, F_VIRTUAL))) {
-            int idx = sema_base_index(S, ot->name, e->sig_owner);
+            int idx = sema_base_index(S, ctype_name(ot), e->sig_owner);
             if (idx > 0) e->recv_base = idx;
         }
         if (FBIT(meth->f1, F_STATIC)) e->f2 = 1;
         if (is_const && !(FBIT(meth->f1, F_CONST)) &&
             e->a->k == NK_THIS)
             sema_error("K2", "const 方法经 this 调非 const 方法");
-        if (ot->is_const && !(FBIT(meth->f1, F_CONST)) &&
+        if (ctype_is_const(ot) && !(FBIT(meth->f1, F_CONST)) &&
             !(FBIT(meth->f1, F_STATIC)))
             sema_error("K2", "const 对象调用非 const 方法");
         sema_fill_defaults(e, meth);                /* 0.1.6 P0：默认实参补全 */
@@ -253,14 +253,14 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
         if (is_const && (e->a->k == NK_MEMBER ||
                          (e->a->k == NK_ID && e->a->ref_kind == RK_MEMBER)))
             sema_error("K1", "const 方法内写成员");
-        if (!e->a->lval && lt->kind != CTY_REF)
+        if (!e->a->lval && ctype_kind(lt) != CTY_REF)
             sema_error("E0", "赋值目标非左值且非引用");
-        if (lt->kind == CTY_CLASS) {
-            CType *rb = rt->kind == CTY_REF ? rt->pointee : rt;
-            if (rb->kind != CTY_CLASS || strcmp(rb->name, lt->name))
+        if (ctype_kind(lt) == CTY_CLASS) {
+            CType *rb = ctype_kind(rt) == CTY_REF ? ctype_pointee(rt) : rt;
+            if (ctype_kind(rb) != CTY_CLASS || strcmp(ctype_name(rb), ctype_name(lt)))
                 sema_error("E0", "拷贝赋值类型不匹配");
             char *o = NULL;
-            Node *meth = sema_find_method_owner(S, lt->name, "operator=",
+            Node *meth = sema_find_method_owner(S, ctype_name(lt), "operator=",
                                                 1, &o);
             if (meth) {
                 /* 0.0.29 用户 operator=：就地构造调用节点（lower 直发） */
@@ -289,8 +289,8 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
     case NK_BIN: {
         CType *lt = sema_check_expr(S, e->a, sc, is_const);
         CType *rt = sema_check_expr(S, e->b, sc, is_const);
-        int lcls = lt->kind == CTY_CLASS;
-        int rcls = rt->kind == CTY_CLASS;
+        int lcls = ctype_kind(lt) == CTY_CLASS;
+        int rcls = ctype_kind(rt) == CTY_CLASS;
         if (lcls || rcls) {
             if (strcmp(e->s, "+") && strcmp(e->s, "==") &&
                 strcmp(e->s, "-") && strcmp(e->s, "<") &&
@@ -310,7 +310,7 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
         CType *ut = sema_check_expr(S, e->a, sc, is_const);
         if (!strcmp(e->s, "&")) {
             if (!e->a->lval) sema_error("E0", "& 操作数须为左值");
-            if (ut->kind == CTY_REF) ut = ut->pointee;   /* &引用=被引对象地址（2026-12-05） */
+            if (ctype_kind(ut) == CTY_REF) ut = ctype_pointee(ut);   /* &引用=被引对象地址（2026-12-05） */
             e->sty = ctype_ptr(ut); e->lval = 0;
             return e->sty;
         }
@@ -319,8 +319,8 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
                 e->sty = ut; e->lval = 1;          /* *this=本对象左值（2026-12-05） */
                 return e->sty;
             }
-            if (ut->kind != CTY_PTR) sema_error("E0", "* 操作数须为指针");
-            e->sty = ut->pointee; e->lval = 1;
+            if (ctype_kind(ut) != CTY_PTR) sema_error("E0", "* 操作数须为指针");
+            e->sty = ctype_pointee(ut); e->lval = 1;
             return e->sty;
         }
         e->sty = ctype_int(0);

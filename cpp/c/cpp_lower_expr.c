@@ -24,12 +24,12 @@ char *l_expr(Node *e, LowerCtx *c, int want_ref) {
         const char *st = l_store_find(c, e->s);
         if (st) {
             CType *ty = c && c->sc ? sema_sc_find(c->sc, e->s) : NULL;
-            if (ty && ty->kind == CTY_REF)
+            if (ty && ctype_kind(ty) == CTY_REF)
                 return want_ref ? lo_strdup(st) : lo_printf("(*%s)", st);
             return lo_strdup(st);
         }
         CType *ty = c && c->sc ? sema_sc_find(c->sc, e->s) : NULL;
-        if (ty && ty->kind == CTY_REF)
+        if (ty && ctype_kind(ty) == CTY_REF)
             return want_ref ? lo_strdup(e->s) : lo_printf("(*%s)", e->s);
         return lo_strdup(e->s);
     }
@@ -68,19 +68,19 @@ char *l_expr(Node *e, LowerCtx *c, int want_ref) {
     case NK_NAMEDCAST:
         if (e->dc_kind) {
             /* 0.0.33 dynamic_cast（Python 852-873） */
-            if (!e->ty || !e->ty->pointee) l_bug("dynamic_cast 目标类型");
+            if (!e->ty || !ctype_pointee(e->ty)) l_bug("dynamic_cast 目标类型");
             char *src = l_expr(e->a, c, 0);
-            char *cf = l_flat(e->ty->pointee->name);
+            char *cf = l_flat(ctype_name(ctype_pointee(e->ty)));
             if (e->dc_kind == 1)
                 return lo_printf("(%s)(%s)", l_type_c(e->ty), src);
-            const char *src_cls = (e->a->sty && e->a->sty->pointee)
-                ? e->a->sty->pointee->name : NULL;
+            const char *src_cls = (e->a->sty && ctype_pointee(e->a->sty))
+                ? ctype_name(ctype_pointee(e->a->sty)) : NULL;
             const char *root = src_cls ? l_root_of(GS, src_cls) : NULL;
             char *ti = lo_strdup("");
             for (int i = 0; i < GS->nclasses; i++) {
                 const char *k = GS->classes[i]->key;
-                if (!strcmp(k, e->ty->pointee->name) ||
-                    l_is_ancestor(GS, e->ty->pointee->name, k))
+                if (!strcmp(k, ctype_name(ctype_pointee(e->ty))) ||
+                    l_is_ancestor(GS, ctype_name(ctype_pointee(e->ty)), k))
                     ti = ti[0] ? lo_printf("%s;%s_ti", ti, l_flat(k))
                                : lo_printf("%s_ti", l_flat(k));
             }

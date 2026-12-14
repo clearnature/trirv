@@ -46,10 +46,10 @@ Node **l_class_order(Sema *S, Node *classes, int *n_out) {
 int l_ctor_is_copy(Node *ctor, const char *ckey) {
     if (!ctor || ast_count(ctor->items) != 1) return 0;
     CType *pty = ctor->items->ty;
-    return pty && pty->kind == CTY_REF && pty->pointee &&
-           pty->pointee->kind == CTY_CLASS &&
-           !strcmp(pty->pointee->name, ckey) &&
-           pty->pointee->is_const;
+    return pty && ctype_kind(pty) == CTY_REF && ctype_pointee(pty) &&
+           ctype_kind(ctype_pointee(pty)) == CTY_CLASS &&
+           !strcmp(ctype_name(ctype_pointee(pty)), ckey) &&
+           ctype_is_const(ctype_pointee(pty));
 }
 
 /* new 分配形态（Python _alloc_expr 223-228）：类专属 op new 接管 */

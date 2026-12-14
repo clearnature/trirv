@@ -18,6 +18,19 @@
 #include <sys/wait.h>
 #endif
 
+/* W1a-2：结构体本体私有。REF 的 is_const 派生自 pointee（I4），不可独立设置。 */
+struct CType {
+    CTypeKind kind;
+    int is_const;
+    CType *pointee;          /* REF/PTR（owned） */
+    char *name;              /* CLASS（owned，可含 :: 限定键） */
+};
+
+CTypeKind ctype_kind(CType *ty) { return ty ? ty->kind : CTY_VOID; }
+int ctype_is_const(CType *ty) { return ty ? ty->is_const : 0; }
+CType *ctype_pointee(CType *ty) { return ty ? ty->pointee : NULL; }
+const char *ctype_name(CType *ty) { return (ty && ty->name) ? ty->name : ""; }
+
 void ctype_fail(const char *msg) {
     fprintf(stderr, "type invariant violated: %s\n", msg);
     abort();

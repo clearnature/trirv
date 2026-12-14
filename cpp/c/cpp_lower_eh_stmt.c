@@ -31,7 +31,7 @@ char *l_eh_hoist_pre(Node *s, LowerCtx *c) {
         Node *e = h->a;
         CType *ety = e->sty;
         char *part = NULL;
-        if (ety && ety->kind == CTY_CLASS) {
+        if (ety && ctype_kind(ety) == CTY_CLASS) {
             int ctor = e->k == NK_FREECALL && e->sig && e->sig->k == NK_CTOR;
             char *cf = l_flat(ctor ? e->s : type_name(ety));
             char *pre = lo_strdup("");
@@ -70,8 +70,8 @@ char *l_eh_hoist_pre(Node *s, LowerCtx *c) {
             }
             part = lo_printf("struct %s *%s; %s", cf, tn,
                              l_eh_group(c, l_eh_cat(pre, parts), 1));
-        } else if (ety && ety->kind == CTY_PTR) {
-            char *rf = l_flat(type_name(ety->pointee));   /* vtbl 指针提升 */
+        } else if (ety && ctype_kind(ety) == CTY_PTR) {
+            char *rf = l_flat(type_name(ctype_pointee(ety)));   /* vtbl 指针提升 */
             char *te;
             char *pre = l_eh_eval(e, c, &te);
             part = lo_printf("struct %s_v *%s; %s", rf, tn,
@@ -132,9 +132,9 @@ static char *eh_try(Node *s, LowerCtx *c, int is_const) {
             char *body_c = l_stmts(l_body_first(arm->b), &csc, is_const);
             char *dt = l_scope_dtors(&csc);
             arm_s = lo_printf("if (1) { %s %s %s }", snap, body_c, dt);
-        } else if (arm->ty->kind == CTY_REF) {
+        } else if (ctype_kind(arm->ty) == CTY_REF) {
             /* 类引用捕获：__cm_N 匹配（target∪descendants）；形参=快照对象 */
-            char *cf = l_flat(arm->ty->pointee->name);
+            char *cf = l_flat(ctype_name(ctype_pointee(arm->ty)));
             char *hname = lo_printf("__cm_%d", l_dc_next_seq());
             int hidx = ncm;
             if (ncm < 32) {
@@ -157,7 +157,7 @@ static char *eh_try(Node *s, LowerCtx *c, int is_const) {
             arm_s = lo_printf("if (%s(__ex_ti)) { %s struct %s *%s = (struct %s *)%s_obj; "
                               "%s %s }", hname, snap, cf, arm->s, cf, h, body_c, dt);
         } else {
-            int ti = arm->ty->kind == CTY_CHAR ? 2 : 1;
+            int ti = ctype_kind(arm->ty) == CTY_CHAR ? 2 : 1;
             csc.sc = sema_scope_new(c->sc);
             sema_sc_declare(csc.sc, arm->s, arm->ty);
             char *body_c = l_stmts(l_body_first(arm->b), &csc, is_const);
@@ -195,9 +195,9 @@ char *l_eh_stmt(Node *s, LowerCtx *c, int is_const) {
     }
     case NK_VARDECL: {
         Node *init = s->a;
-        if (s->ty && s->ty->kind == CTY_REF) {
-            CType *pt = s->ty->pointee;
-            const char *cc = pt->is_const ? "const " : "";
+        if (s->ty && ctype_kind(s->ty) == CTY_REF) {
+            CType *pt = ctype_pointee(s->ty);
+            const char *cc = ctype_is_const(pt) ? "const " : "";
             char *base = lo_strdup(type_name(pt));
             char *pre = lo_strdup("");
             if (init && l_eh_has_call(init)) {
@@ -206,7 +206,7 @@ char *l_eh_stmt(Node *s, LowerCtx *c, int is_const) {
             } else if (!(g && init && l_eh_has_effect(init))) {
                 return NULL;
             }
-            char *rhs = (init->sty && init->sty->kind == CTY_REF)
+            char *rhs = (init->sty && ctype_kind(init->sty) == CTY_REF)
                 ? l_expr(init, c, 1)
                 : lo_printf("&(%s)", l_expr(init, c, 0));
             sema_sc_declare(c->sc, s->s, s->ty);
@@ -214,7 +214,7 @@ char *l_eh_stmt(Node *s, LowerCtx *c, int is_const) {
             return lo_printf("%s%s *%s; %s", cc, base, s->s,
                              l_eh_group(c, inner, 1));
         }
-        if (s->ty && s->ty->kind == CTY_PTR && init && init->k == NK_NEW) {
+        if (s->ty && ctype_kind(s->ty) == CTY_PTR && init && init->k == NK_NEW) {
             char *cf = l_flat(init->s);
             char *pre = lo_strdup("");
             for (Node *a = init->items; a; a = a->next)
@@ -342,13 +342,13 @@ char *l_eh_stmt(Node *s, LowerCtx *c, int is_const) {
         char *te;
         char *pre = l_eh_eval(s->a, c, &te);
         char *commit;
-        if (s->a->sty->kind == CTY_CLASS) {
+        if (ctype_kind(s->a->sty) == CTY_CLASS) {
             char *cf = l_flat(s->throw_cls);
             commit = lo_printf("__throw_obj(&(%s), sizeof(struct %s), %s_tiid);",
                                te, cf, cf);
         } else {
             commit = lo_printf("__throw(%s, %d);", te,
-                               s->a->sty->kind == CTY_CHAR ? 2 : 1);
+                               ctype_kind(s->a->sty) == CTY_CHAR ? 2 : 1);
         }
         return l_eh_group(c, l_eh_cat(pre, l_eh_guard(commit)), 1);
     }
@@ -372,8 +372,8 @@ char *l_eh_stmt(Node *s, LowerCtx *c, int is_const) {
         char *pre = l_eh_eval(e, c, &te);
         char *rexpr;
         const char *rty;
-        if (meth && meth->ty && meth->ty->kind == CTY_REF) {
-            rexpr = (e->sty && e->sty->kind == CTY_REF)
+        if (meth && meth->ty && ctype_kind(meth->ty) == CTY_REF) {
+            rexpr = (e->sty && ctype_kind(e->sty) == CTY_REF)
                 ? l_expr(e, c, 1) : lo_printf("&(%s)", te);
             rty = l_render_ret(meth->ty);
         } else {

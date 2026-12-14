@@ -12,19 +12,19 @@ static int TY_S_K = 0;
 static const char *ty_s(CType *t) {
     char *b = TY_S_BUFS[TY_S_K = (TY_S_K + 1) % 8];
     if (!t) { snprintf(b, 256, "-"); return b; }
-    const char *pre = t->is_const ? "k" : "";
-    switch (t->kind) {
+    const char *pre = ctype_is_const(t) ? "k" : "";
+    switch (ctype_kind(t)) {
     case CTY_INT: snprintf(b, 256, "%si", pre); break;
     case CTY_CHAR: snprintf(b, 256, "%sc", pre); break;
     case CTY_BOOL: snprintf(b, 256, "%sb", pre); break;
     case CTY_VOID: snprintf(b, 256, "%sv", pre); break;
-    case CTY_CLASS: snprintf(b, 256, "%sC(%s)", pre, t->name ? t->name : "?"); break;
+    case CTY_CLASS: snprintf(b, 256, "%sC(%s)", pre, ctype_name(t) ? ctype_name(t) : "?"); break;
     case CTY_REF: {
-        char in[220]; snprintf(in, sizeof(in), "%s", ty_s(t->pointee));
+        char in[220]; snprintf(in, sizeof(in), "%s", ty_s(ctype_pointee(t)));
         snprintf(b, 256, "%sR(%s)", pre, in); break;
     }
     case CTY_PTR: {
-        char in[220]; snprintf(in, sizeof(in), "%s", ty_s(t->pointee));
+        char in[220]; snprintf(in, sizeof(in), "%s", ty_s(ctype_pointee(t)));
         snprintf(b, 256, "%sP(%s)", pre, in); break;
     }
     }

@@ -93,21 +93,21 @@ static void phase_b(Sema *S, Node *classes) {
          * 短名 → ns::K）。此前成员类型保持短名：o.in.w 类表查找失败。 */
         if (!cd->forward) {
             for (Node *m = cd->items; m; m = m->next) {
-                if (m->k != NK_MEMBERDECL || !m->ty || m->ty->kind != CTY_CLASS ||
-                    strstr(m->ty->name, "::")) continue;
+                if (m->k != NK_MEMBERDECL || !m->ty || ctype_kind(m->ty) != CTY_CLASS ||
+                    strstr(ctype_name(m->ty), "::")) continue;
                 const char *cands[2];
                 int nc = 0;
                 char buf[2][256];
                 snprintf(buf[nc], sizeof(buf[nc]), "%s::%s",
-                         cd->s2 ? cd->s2 : cd->s, m->ty->name);
+                         cd->s2 ? cd->s2 : cd->s, ctype_name(m->ty));
                 cands[nc] = buf[nc]; nc++;
                 if (ns) {
-                    snprintf(buf[nc], sizeof(buf[nc]), "%s::%s", ns, m->ty->name);
+                    snprintf(buf[nc], sizeof(buf[nc]), "%s::%s", ns, ctype_name(m->ty));
                     cands[nc] = buf[nc]; nc++;
                 }
                 for (int i = 0; i < nc; i++)
                     if (sema_find_class(S, cands[i])) {
-                        m->ty = ctype_class(cands[i], m->ty->is_const);
+                        m->ty = ctype_class(cands[i], ctype_is_const(m->ty));
                         break;
                     }
             }
@@ -216,12 +216,12 @@ void sema_build_funcs(Sema *S, Node *funcs) {
     for (Node *f = funcs; f; f = f->next) {
         /* 审计 F7：签名类型未定义 → E0（诚实于声明处） */
         for (Node *p = f->items; p; p = p->next) {
-            if (p->ty && p->ty->kind == CTY_CLASS &&
-                !sema_resolve_class(S, p->ty->name, f->ns))
+            if (p->ty && ctype_kind(p->ty) == CTY_CLASS &&
+                !sema_resolve_class(S, ctype_name(p->ty), f->ns))
                 sema_error("E0", "形参类型未定义");
         }
-        if (f->ty && f->ty->kind == CTY_CLASS &&
-            !sema_resolve_class(S, f->ty->name, f->ns))
+        if (f->ty && ctype_kind(f->ty) == CTY_CLASS &&
+            !sema_resolve_class(S, ctype_name(f->ty), f->ns))
             sema_error("E0", "返回类型未定义");
         sema_ptrs_push((void ***)&S->funcs, &S->nfuncs,
                        &S->funcs_cap, f);

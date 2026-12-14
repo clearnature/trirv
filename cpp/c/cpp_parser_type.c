@@ -85,9 +85,9 @@ CType *p_try_tspec(CType *base, int *ok) {
         strncat(flat, tmp, sizeof(flat) - strlen(flat) - 1);
     }
     char nm[512];
-    snprintf(nm, sizeof(nm), "%s__%s", base->name ? base->name : "", flat);
+    snprintf(nm, sizeof(nm), "%s__%s", ctype_name(base) ? ctype_name(base) : "", flat);
     *ok = 1;
-    return ctype_class(nm, base->is_const);
+    return ctype_class(nm, ctype_is_const(base));
 }
 
 /* ---- 0.1.17 模板实参 token 预扫描（无副作用）----

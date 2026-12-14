@@ -7,20 +7,27 @@
 
 void sema_canon_expr(Sema *S, Node *e, const char *ns);
 
-void sema_canon_ty(Sema *S, CType *ty, const char *ns) {
-    if (!ty) return;
-    if (ty->kind == CTY_REF) { sema_canon_ty(S, ty->pointee, ns); return; }
-    if (ty->kind == CTY_CLASS && !strstr(ty->name, "::")) {
-        const char *r = sema_resolve_class(S, ty->name, ns);
-        if (r) ty->name = strdup(r);
+/* R1（M4-02）：规范化返回新类型，不原地改字段——换底到驻留 Type* 后原地改名会破坏
+ * 驻留唯一性。唯一的递归点是被引方；调用方只有 sema_canon_stmt 一处。 */
+CType *sema_canon_ty(Sema *S, CType *ty, const char *ns) {
+    if (!ty) return NULL;
+    if (ctype_kind(ty) == CTY_REF) {
+        CType *p = ctype_pointee(ty);
+        CType *cp = sema_canon_ty(S, p, ns);
+        return (cp == p) ? ty : ctype_ref(cp);
     }
+    if (ctype_kind(ty) == CTY_CLASS && !strstr(ctype_name(ty), "::")) {
+        const char *r = sema_resolve_class(S, ctype_name(ty), ns);
+        if (r) return ctype_class(r, ctype_is_const(ty));
+    }
+    return ty;
 }
 
 void sema_canon_stmt(Sema *S, Node *s, const char *ns) {
     if (!s) return;
     switch (s->k) {
     case NK_VARDECL:
-        sema_canon_ty(S, s->ty, ns);
+        s->ty = sema_canon_ty(S, s->ty, ns);
         if (s->a) sema_canon_expr(S, s->a, ns);
         break;
     case NK_CTORSTMT: {
