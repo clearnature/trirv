@@ -55,7 +55,7 @@ def build_tricpp(out=None):
             fp.write(open(os.path.join(ROOT, "cpp", "c", f), errors="replace").read())
             fp.write("\n")
         # W1b：共享类型层与 arena 与前端同一 TU（S2 构建窗口）
-        for m in ("cc/trirv_type.c", "cc/trirv_arena.c"):
+        for m in ("cc/type.c", "cc/arena.c"):
             fp.write(open(os.path.join(ROOT, m), errors="replace").read())
             fp.write("\n")
 

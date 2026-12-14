@@ -97,7 +97,7 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
 执行记录：
 - 2026-12-04：P1.1–P1.3 + P1.4a（独立 declarator parser）已实现，
   `tests/trirv_cc_type_unit.py` 通过；commit `7c9a8d5`。
-- 2026-12-04：P1.4b 生产布局接入完成——`trirv_type.c` unity include；
+- 2026-12-04：P1.4b 生产布局接入完成——`type.c` unity include；
   `ty_bytes_w` 的 struct/array 走 Type ADT（标量保留原生快路径）；
   `struct_type_cb` 占位+complete 支持自引用；`trirv_cc` L3 自编译、
   深度/回审恢复。新增 `trirv_cc_type_fuzz.py`（随机 struct/数组/
@@ -239,7 +239,7 @@ P8 执行记录（2026-12-04，`docs/P8-AUDIT.md`）：
 - TRV2 符号地址展开记录：旧驱动 TRV2 路径汇编两次，长分支弛豫令布局
   错位后函数地址展开静默错编（HEAD 实测 func/长函数×1、×2 两例 exit
   20/154，期望 77；`trirv_cc_trv2_sym.py` 12 项）。
-- `cc/trirv_type.c` 限定符集合改进制中立（除法取位，不用 `& |`）。
+- `cc/type.c` 限定符集合改进制中立（除法取位，不用 `& |`）。
 - 自举容量根修：AST 在 gen+未定义引用扫描后释放、token 数组与预处理
   文本在语法分析后释放。stage1 自编译堆峰值 50,198,301/50,266,112
   （99.86%，末段大分配失败后 NULL 写砸穿低地址区：栈帧被毁、VM 以

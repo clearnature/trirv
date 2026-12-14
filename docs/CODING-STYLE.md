@@ -20,7 +20,7 @@
 | `__attribute__((...))` | 标准拼写：`_Noreturn`、`_Alignas`、`_Static_assert`；无标准对应物的不写 |
 | `#pragma` 扩展 | 不写 |
 
-在册例外（只减不增，标准锁红线③机检）：`cc/trirv_cc.c:527–528` 的 `tri_wide` / `tri_uw`
+在册例外（只减不增，标准锁红线③机检）：`cc/cc.c:527–528` 的 `tri_wide` / `tri_uw`
 两行。清除需要把宽整数算术改成可移植实现，属逻辑改动，单独成批，不混进格式化。
 
 ### R2 格式
@@ -65,7 +65,7 @@
 | 5 | 库文件在库目录下直接叫功能名（`libc-musl/musl_tri/strtod.c`） |
 | 6 | 头文件名与 `.c` 同名（`type.c` ↔ `type.h`） |
 
-反例：`cc/trirv_cc.c`（前缀冗余）、`cc/triv_declit.c`（前缀不一致）、`cc/trirv_cc_v2.c`（版本号入文件名）。
+反例：`cc/cc.c`（前缀冗余）、`cc/triv_declit.c`（前缀不一致）、`cc/trirv_cc_v2.c`（版本号入文件名）。
 正例：`cc/cc.c`、`cc/lex.c`、`cc/type.c`。
 
 现存的 `trirv_` 前缀是历史遗留（命名规范晚于文件创建）。**新文件从本规范生效起按上表命名**；
@@ -100,12 +100,12 @@ clang -std=c23 -pedantic -Wall -Wextra -Werror -I cpp/c/port_host -c cc/<file>.c
   不改注释换行、不对齐连续赋值与尾注释。
 - 新源文件写完后先 `clang-format -i` 一次，再提交。pre-commit 对**新增**（`A`）的 `cc/`、`cpp/`
   下 `.c/.h` 自动跑 `--dry-run --Werror`；另有一张显式清单 `tools/clang_format_files.txt`
-  管已经纳入格式门的文件（现含 `cc/trirv_hir.h`）。
+  管已经纳入格式门的文件（现含 `cc/hir.h`）。
 - 仓里没有 `clang-format` 时该步打印 SKIP（本机 23.1.5 已装；CI 机器必须装，否则格式层失守）。
 
 ### 3.2 存量文件（渐进）
 
-`cc/trirv_cc.c`（16,444 行）**不能**用 clang-format：按最小配置实跑后 25,336 行（+54%），
+`cc/cc.c`（16,444 行）**不能**用 clang-format：按最小配置实跑后 25,336 行（+54%），
 用标准锁自己的量法 `main` 718、`parse_program` 628、`lex` 504 行，三个函数新超 500 行硬上限。
 过锁要拆函数=改逻辑。
 
@@ -128,9 +128,9 @@ clang -std=c23 -pedantic -Wall -Wextra -Werror -I cpp/c/port_host -c cc/<file>.c
 
 | 位置 | 状况 | 处置 |
 |---|---|---|
-| `cc/trirv_cc.c` | 仅 `:527–528` 两行 `tri_wide`（在册，词法锁红线③） | 逻辑批单独清除，不在格式化批 |
+| `cc/cc.c` | 仅 `:527–528` 两行 `tri_wide`（在册，词法锁红线③） | 逻辑批单独清除，不在格式化批 |
 | `cpp/c/cpp_sema.h:80`、`cpp_lower.h:71`、`cpp_types.h:38` | 3 处 `__attribute__((noreturn))` | 改为 `_Noreturn`（trirv_cc 与 tri-tcc 均已识别），随 M4 W1a 落地 |
-| `cc/trirv_hir.h` | v1 起草时曾用 `typedef __int128 HirWord;`，被标准锁打红（207/1） | 已改高低两半结构体，锁复跑 208/0 |
+| `cc/hir.h` | v1 起草时曾用 `typedef __int128 HirWord;`，被标准锁打红（207/1） | 已改高低两半结构体，锁复跑 208/0 |
 | `vm/trirv_vm.c` | 宿主模拟器全文件使用 128 位整数 | **待用户裁决**：不在自举集，改会拖慢模拟器；并行期不动 |
 | `tinycc/` | 冻结列（ADR-17） | 不碰 |
 
@@ -149,4 +149,4 @@ clang -std=c23 -pedantic -Wall -Wextra -Werror -I cpp/c/port_host -c cc/<file>.c
 
 | 日期 | 变更 | 证据 |
 |---|---|---|
-| 2026-12-14 | 立规；`.clang-format`、`tools/c_style_format.py` 落地；`cc/trirv_hir.h` 过首轮格式门 | `clang-format --dry-run --Werror cc/trirv_hir.h` rc=0；标准锁 208/0 |
+| 2026-12-14 | 立规；`.clang-format`、`tools/c_style_format.py` 落地；`cc/hir.h` 过首轮格式门 | `clang-format --dry-run --Werror cc/hir.h` rc=0；标准锁 208/0 |

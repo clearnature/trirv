@@ -3,14 +3,14 @@
  * TypeError_ 对应 C 侧 ctype_fail()（编译器不变式违反=abort）。
  * L7：常量集中 cpp_c_constants.h。
  *
- * W1b（M4-04）：表示层从私有结构体换成 trirv_type.h 的 Type；本文件只保留
+ * W1b（M4-04）：表示层从私有结构体换成 type.h 的 Type；本文件只保留
  * C++ 前端的七种视图（CTypeKind）与四个访问器。字段直取在 W1a-2 已清零。 */
 #ifndef CPP_TYPES_H
 #define CPP_TYPES_H
 
 #include <stddef.h>
 
-#include "trirv_type.h"   /* Type / TypeCtx / TQ_* / type_* API */
+#include "type.h"   /* Type / TypeCtx / TQ_* / type_* API */
 
 typedef Type CType;       /* 前端仍说 CType；表示就是共享 ADT */
 

@@ -86,7 +86,7 @@ trirv_cc 逐值一致）。无符号与正值正确。属 tinycc 列，另行处
 
 2026-12-04 实测主线 1/15 正例、0/3 反例（`_Static_assert` 按普通调用链接失败、
 `_Generic`/`_Alignas`/`typeof`/`constexpr`/`[[…]]` 解析失败、`_Complex` 被静默
-接受等）。2026-12-05 按用户指令「trirv_cc 支持 C23，立刻实现」在 `cc/trirv_cc.c`
+接受等）。2026-12-05 按用户指令「trirv_cc 支持 C23，立刻实现」在 `cc/cc.c`
 落地，与 tri-tcc 共用 `tests/corpus/c11_c23/` 语料：
 
 ```bash

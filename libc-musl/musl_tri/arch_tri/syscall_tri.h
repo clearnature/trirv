@@ -5,7 +5,7 @@
  *     octet <-> 双 tryte [lo=o%243, hi=o/243]）；
  *   - exit 直接调内建 exit（号 93）；
  *   - 其余 Linux 号位（brk/getcwd/openat/close/lseek/...）经 syscall_no 映射，
- *     trirv_cc 内建表见 cc/trirv_cc.c syscall_no()。
+ *     trirv_cc 内建表见 cc/cc.c syscall_no()。
  * 本头文件是 musl 源层（musl_src/*.c）的唯一 syscall 对接面：
  * 上游 `__asm__ ecall` 一律替换为本层包装。
  *

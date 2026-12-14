@@ -49,7 +49,7 @@ from _build_cache import HOSTCC, HOST_STDCKDINT_INC, build_host_cc, ensure_trvo,
 import _tf45_dec as D  # noqa: E402
 
 VM = os.path.join(R, "vm/bin/trirv_vm")
-CC_SRC = os.environ.get("TRV_FSTATIC_CC_SRC") or os.path.join(R, "cc/trirv_cc.c")
+CC_SRC = os.environ.get("TRV_FSTATIC_CC_SRC") or os.path.join(R, "cc/cc.c")
 UNITS = (("libc", "cc/trirv_libc.c", None), ("musl", "cc/trirv_musl.c", None),
          ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
 P33, P34, P35 = 3 ** 33, 3 ** 34, 3 ** 35

@@ -33,7 +33,7 @@ C 能做到的是「运行时检测 + 静态扫描 + 锁」。这是语言层差
 
 **理由**：
 
-1. **现状不是内化**：现在跑的是宿主 GCC/Clang 的 `-fsanitize=address,undefined` 编 `cc/trirv_cc.c`
+1. **现状不是内化**：现在跑的是宿主 GCC/Clang 的 `-fsanitize=address,undefined` 编 `cc/cc.c`
    得到的 ASan 版二进制（`tools/gate_fast.sh:15`；`tests/run_all_tests.py:104`、`--san` 在 408），
    检测对象是 `trirv_cc` 自身。`trirv_cc` 不支持 `-fsanitize=` 开关，不给 guest 插桩。
 2. **三进制 guest 环境不是加开关**：影子内存映射（2^26 tryte 非字节）、红区对齐（9 tryte 非字节）、

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """G-FLOAT-PARSE 同构锁（B4.5-0′，DEF-FPARSE-01；2026-12-13 用户裁决：由「修补」升级为架构级重写）。
 
-被测：cc/trirv_declit.c——「十进制文本 → TF45 raw」的唯一实现，两处 #include（host/guest 同一份源码）：
-    cc/trirv_cc.c                    编译器的浮点字面量（trv_dec_to_tf45 薄封装）
+被测：cc/declit.c——「十进制文本 → TF45 raw」的唯一实现，两处 #include（host/guest 同一份源码）：
+    cc/cc.c                    编译器的浮点字面量（trv_dec_to_tf45 薄封装）
     libc-musl/musl_tri/strtod_tri.c  guest 的 strtod / atof
 判据：tests/_tf45_dec.py——精确有理数正确舍入（半升），只做数学、不看任何被测实现。
     此前三份 Fraction「oracle」是被测实现的转写，与实现同错（进位方向 x += 1、只取前 20 位有效数字）。
@@ -35,11 +35,11 @@ from _build_cache import HOSTCC, build_host_cc, unity_deps
 
 R = _bootstrap._R
 VM = os.path.join(R, "vm/bin/trirv_vm")
-CC_SRC = os.environ.get("TRV_FPARSE_CC_SRC") or os.path.join(R, "cc/trirv_cc.c")
-KERNEL = os.environ.get("TRV_FPARSE_KERNEL") or os.path.join(R, "cc/trirv_declit.c")
+CC_SRC = os.environ.get("TRV_FPARSE_CC_SRC") or os.path.join(R, "cc/cc.c")
+KERNEL = os.environ.get("TRV_FPARSE_KERNEL") or os.path.join(R, "cc/declit.c")
 LIBC_SRC = os.environ.get("TRV_FPARSE_LIBC") or os.path.join(R, "libc-musl/musl_tri/strtod_tri.c")
-INC_CC = "trirv_declit.c"                              # cc/trirv_cc.c 里那行 #include 的文件名
-INC_LIBC = "../../cc/trirv_declit.c"                   # strtod_tri.c 里那行 #include 的文件名
+INC_CC = "declit.c"                              # cc/cc.c 里那行 #include 的文件名
+INC_LIBC = "../../cc/declit.c"                   # strtod_tri.c 里那行 #include 的文件名
 BASE_LIBS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),
              ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))     # 基础运行库单元（printf 等）
 ORACLES = ("tests/trirv_cc_float_parse.py", "tests/trirv_cc_float_threeway.py",
@@ -795,10 +795,10 @@ MUTATIONS = [
     dict(tag="R8 精确平局不升（舍入退回向零）", file="kernel", s="S8", e=("E17",),
          subs=[("        up=(up!=0)||(cf>0)||(cf==0&&TRV_DL_TIE_UP);", "        up=(up!=0)||(cf>0);")]),
     dict(tag="R9 libc 侧改写内核舍入策略（host/guest 不再同构）", file="libc", s="S5", e=("E24",),
-         subs=[("/* 十进制 → TF45 的精确内核：与 cc/trirv_cc.c 包含的是同一个文件。 */\n"
-                '#include "../../cc/trirv_declit.c"',
-                "/* 十进制 → TF45 的精确内核：与 cc/trirv_cc.c 包含的是同一个文件。 */\n"
-                '#define TRV_DL_TIE_UP 0\n#include "../../cc/trirv_declit.c"')]),
+         subs=[("/* 十进制 → TF45 的精确内核：与 cc/cc.c 包含的是同一个文件。 */\n"
+                '#include "../../cc/declit.c"',
+                "/* 十进制 → TF45 的精确内核：与 cc/cc.c 包含的是同一个文件。 */\n"
+                '#define TRV_DL_TIE_UP 0\n#include "../../cc/declit.c"')]),
     dict(tag="R10 窗口丢 limb 不计误差（误差界低估）", file="kernel", s=None, w=True,
          subs=[("            a->n--; a->sh++; a->err++;", "            a->n--; a->sh++;")]),
     dict(tag="R11 窗口 limb 数改掉（TRV_DL_WIN 4 → 3，相对界的 2^−96 单位不再对应）", file="kernel", s="S8", w=True,

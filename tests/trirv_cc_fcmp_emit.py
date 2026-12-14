@@ -40,7 +40,7 @@ import trirv_float as tf  # noqa: E402
 sys.path.insert(0, os.path.join(R, "isa"))
 import trirv_isa as isa  # noqa: E402
 
-CCSRC = os.path.join(R, "cc/trirv_cc.c")
+CCSRC = os.path.join(R, "cc/cc.c")
 VM = os.path.join(R, "vm/bin/trirv_vm")
 STDIO_C = os.path.join(R, "libc-musl/musl_tri/stdio_tri/tri_stdio.c")
 STDIO_SRC = open(STDIO_C).read()

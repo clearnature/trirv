@@ -40,7 +40,7 @@ import _bootstrap
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
-CC_SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+CC_SRC = os.path.join(ROOT, "cc", "cc.c")
 
 # 结构辅助 + 发射点：只动容器/追加，不改既有记录内容。前缀豁免只对「只追加」有效（见 5c 两档）。
 # out_emit_line 是 TRVO 导入体的批量追加口（走 rec_from_line 追加，不改既有记录），
@@ -348,7 +348,7 @@ def main():
             d3 = os.path.join(_bootstrap.run_dir(), "stage_red")
             shutil.rmtree(d3, ignore_errors=True)
             shutil.copytree(os.path.join(ROOT, "cc"), d3)
-            sp = os.path.join(d3, "trirv_cc.c")
+            sp = os.path.join(d3, "cc.c")
             with open(sp, "w") as fp:
                 fp.write(mutated)
             bin3 = os.path.join(d3, "cc_stage_red")
@@ -385,7 +385,7 @@ def main():
         if os.path.isdir(d2):
             shutil.rmtree(d2, ignore_errors=True)
         shutil.copytree(os.path.join(ROOT, "cc"), d2)
-        src2 = os.path.join(d2, "trirv_cc.c")
+        src2 = os.path.join(d2, "cc.c")
         with open(src2, "w") as fp:
             fp.write(base.replace("if(ts==TY_SRC_NONE) why=", "if(0) why="))
         bin2 = os.path.join(d2, "cc_l1red")

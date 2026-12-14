@@ -97,14 +97,14 @@
 
 | 栏 | 内容 |
 |---|---|
-| 所有者 | 分配：`type_ctx_new(NULL)`（13659）→ `ctx->own` 自有池（`trirv_type.c:101–115`；`talloc` 走 `ctx->pool`）。绑定模式（`type_ctx_new(persistent)`）在 `trirv_cc` 里未使用 |
-| 释放者 | `type_ctx_free`（`trirv_type.c:117`：`arena_destroy(&ctx->own)` + `&ctx->scratch` + `free(ctx)`）——**从未被调用**（`cc/trirv_cc.c` 0 处、全仓 0 处调用点，只有定义） |
+| 所有者 | 分配：`type_ctx_new(NULL)`（13659）→ `ctx->own` 自有池（`type.c:101–115`；`talloc` 走 `ctx->pool`）。绑定模式（`type_ctx_new(persistent)`）在 `trirv_cc` 里未使用 |
+| 释放者 | `type_ctx_free`（`type.c:117`：`arena_destroy(&ctx->own)` + `&ctx->scratch` + `free(ctx)`）——**从未被调用**（`cc/cc.c` 0 处、全仓 0 处调用点，只有定义） |
 | 状态 | **进程级，且是「不释放」而非「不该释放」**：单次 CLI 编译可接受（进程退出即回收）；**daemon / LSP / 多轮自举会累积**——每轮新建 `TypeCtx`，旧的不释放，堆单调增长。属**已知欠账**，不是设计意图 |
 | 触发条件 | 服务化需求出现时（daemon / LSP / 长期驻留）**必须先修**：在 `main` 收尾与「每轮编译结束」两处接 `type_ctx_free`，并加「多轮编译堆不增长」的机检。单次 CLI 不阻塞 |
 | 借用者 | Parse / Lower / Emit 全链路持有 `Type*`；`type_compatible` / `type_struct_same` 只读比较（白盒各 3 正 3 反） |
 | 生命周期 | **进程级**（现状）：类型对象一经驻留不再释放（驻留 = 结构共享，指针相等即同型） |
 | 违反检测 | 白盒类型套件 + 三列同源（`trirv_cc_type_unit`）；ASan UAF。**`type_ctx_free` 未被调用是已知欠账**（见「状态」栏）：单次 CLI 不违约，服务化前必须修，登记在 [`M5-pending.md`](M5-pending.md) |
-| 备注 | 驻留用「候选 + 回退」：`intern` 在 `ArenaMark m` 之后分配候选，不同构则回退到 `m` 整段作废（`trirv_type.c:129` 起）——这是「借用 + 可回退」的样板。类型指针的相等性是语义的一部分，**不许**复制类型对象或临时造同构对象来比较 |
+| 备注 | 驻留用「候选 + 回退」：`intern` 在 `ArenaMark m` 之后分配候选，不同构则回退到 `m` 整段作废（`type.c:129` 起）——这是「借用 + 可回退」的样板。类型指针的相等性是语义的一部分，**不许**复制类型对象或临时造同构对象来比较 |
 
 ### 9. 定长表（形参三张 / VOLP / ALND / `.trvo` 导入形参表）
 

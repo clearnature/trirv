@@ -4,11 +4,11 @@
 目的：固定点（stage1≡stage2）只证明自举编译器**自洽**；本工具证明它在
 宿主 gcc 语义与三值方言语义下**等价**：
   stage0 = gcc 编译的 trirv_cc（编译器实现按 gcc 语义执行）
-  stage1 = stage0 编译 trirv_cc.c 得到的 TRV 编译器（按方言语义执行）
+  stage1 = stage0 编译 cc.c 得到的 TRV 编译器（按方言语义执行）
 对同一 C 语料分别产出 .trvo，逐字节比较。任何差异都是编译器源码里
 残留的「二进制语义假设」（如 d->fu^1 的 XOR：gcc 二进制、方言逐 trit）。
 
-语料：cpp/c/*.c + cc/trirv_cc.c + cc/trirv_libc.c + cc/trirv_musl.c
+语料：cpp/c/*.c + cc/cc.c + cc/trirv_libc.c + cc/trirv_musl.c
 + cpp/c/port/tri_port_rt.c。用 .trvo 目标（免 main/免链接）。
 """
 import glob
@@ -18,7 +18,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
-SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+SRC = os.path.join(ROOT, "cc", "cc.c")
 OUT = os.path.join(ROOT, "tmp", "dialect_diff")
 INC = ["-I", "cpp/c/port", "-I", "cpp/c", "-I", "cc"]
 
@@ -30,7 +30,7 @@ def run(cmd, timeout=600):
 def corpus():
     fs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "*.c")))
     fs += [os.path.join(ROOT, p) for p in
-           ("cc/trirv_cc.c", "cc/trirv_libc.c", "cc/trirv_musl.c",
+           ("cc/cc.c", "cc/trirv_libc.c", "cc/trirv_musl.c",
             "cpp/c/port/tri_port_rt.c")]
     return fs
 

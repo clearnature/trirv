@@ -39,7 +39,7 @@ def per_file_matrix():
     import glob
     rows = []
     srcs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "*.c")))
-    srcs.append(os.path.join(ROOT, "cc", "trirv_cc.c"))
+    srcs.append(os.path.join(ROOT, "cc", "cc.c"))
     for f in srcs:
         dst = os.path.join("/tmp", "pf.trv")
         r = subprocess.run([TRIRV_CC, f, dst], capture_output=True,
@@ -75,7 +75,7 @@ def main():
                         pass
     for s in need:
         print(f"  {s:10s} {'YES' if s in corpus else 'NO '}")
-    print("== trirv_cc 逐文件矩阵（cpp/c + trirv_cc.c）==")
+    print("== trirv_cc 逐文件矩阵（cpp/c + cc.c）==")
     for name, rc, msg in per_file_matrix():
         print(f"  {name:28s} rc={rc} {msg}")
     print("== VM 文件 syscall 面 ==")

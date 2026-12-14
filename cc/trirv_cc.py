@@ -249,7 +249,7 @@ class Parser:
     def parse_type(self):
         """解析类型 + 0+ 个 *，返回类型字符串（int / char* / struct S / struct S*）。
         const 限定符消费后丢弃（T1：存储等价口径，无 rodata 区分——与
-        trirv_cc.c 的 while(accept("const")) 同范围：前缀 + unsigned 组合内）。"""
+        cc.c 的 while(accept("const")) 同范围：前缀 + unsigned 组合内）。"""
         while self.accept("const"):
             pass
         if self.at("unsigned"):
@@ -662,7 +662,7 @@ class CodeGen:
         self.emit(f"ADD  t3, t3, {base}")
         return "t3", 0
 
-    # ---- 批G：全局初始化数据（编译期常量；enc 口径同 trirv_cc.c enc_word：
+    # ---- 批G：全局初始化数据（编译期常量；enc 口径同 cc.c enc_word：
     #      mod 3^(5w) 后小端 w tryte；非常量诚实报错）----
     def glob_init_bytes(self, ty, init, addr, strings):
         size = self.ty_size(ty)
@@ -935,7 +935,7 @@ class CodeGen:
             # T5：(type)x——同宽 int 类（int/unsigned/__tint/ptr，9 tryte）
             # 无操作；__tint2 → mod 3^20 + sx20；字节档（char/schar/uchar/
             # __tbool）→ mod 243 + sx5（uchar 零扩展）。ptr↔int 同宽口径
-            # 与 trirv_cc.c gen_cast ss==9 守卫一致。
+            # 与 cc.c gen_cast ss==9 守卫一致。
             ty = self.gen_expr(n.e); self.pop("t0")
             sz = self.ty_size(n.ty)
             if sz == 4:
@@ -1018,7 +1018,7 @@ class CodeGen:
                 self.out.append(end + ":")
                 self.push("t0"); return "int"
             lty = self.gen_expr(n.l); rty = self.gen_expr(n.r)
-            # __tint/__tbool Kleene 门控（批B'，与 tri-tcc C1 / trirv_cc.c 批B
+            # __tint/__tbool Kleene 门控（批B'，与 tri-tcc C1 / cc.c 批B
             # 同口径）：允许 & | == !=；拒绝 ^ < > <= >= + - * / % << >>；
             # 混 int 报错（==0/!=0 常量豁免——0 中性零）。
             ltint = lty in ("__tint", "__tbool"); rtint = rty in ("__tint", "__tbool")
@@ -1055,7 +1055,7 @@ class CodeGen:
             # C 通常算术转换：任一操作数为 unsigned -> 整式按无符号运算
             uns = is_unsigned(lty) or is_unsigned(rty)
             if op in ("<<", ">>"):
-                # 编译期移位量闸门（与 trirv_cc.c node_const_int 同口径）：
+                # 编译期移位量闸门（与 cc.c node_const_int 同口径）：
                 # 常量移位量 <0 / >4096 硬拒绝——本征 SLL 取移位量 mod 3^7，
                 # 负数会静默变成巨移，比编译失败危险得多。
                 rr = n.r
@@ -1209,7 +1209,7 @@ class CodeGen:
         else:
             raise SyntaxError(f"不可作为左值: {k}")
 
-    # ---- 方案 A 位运算/移位（与 trirv_cc.c 同一套 72-bit 视图 ABI）----
+    # ---- 方案 A 位运算/移位（与 cc.c 同一套 72-bit 视图 ABI）----
     # 规范 §5.1.1/§11.2：bits(x)=x>=0?x:x+3^45（45-trit raw 即位模式）、
     # 视图宽 W=72、回绕在 3^45。逐位走查：ta/vb 落 {0,1}，三值 min/max
     # 恰好是二进制 AND/OR。py 后端栈式生成：工作区放 sp 下推的 5 字临时，
@@ -1397,7 +1397,7 @@ class CodeGen:
                 self.gen_expr(n.expr); self.pop("a0")
             self.func_epilogue()
         elif k == "switch":
-            # T6：扁平收集一层语句序列中的 case/default（与 trirv_cc.c 扁平
+            # T6：扁平收集一层语句序列中的 case/default（与 cc.c 扁平
             # 口径一致）；比较链先跑（判别值 t0 只在链上用，体不依赖），
             # 匹配跳体中 case 标签，贯穿（fallthrough）线性发射天然成立；
             # default 无则直落 end。break 走 loops 栈 (end, None)。
@@ -1441,7 +1441,7 @@ class CodeGen:
 
     def compile(self, fns, gvars=None, str_top=None, strings=None):
         # ---- 批G：全局变量——地址分配（字符串区之上，顺序无对齐，与
-        # trirv_cc.c GBASE 口径一致）+ 编译期常量数据生成 ----
+        # cc.c GBASE 口径一致）+ 编译期常量数据生成 ----
         self.gvars = {}
         gdata = {}
         gcur = str_top if str_top is not None else 200

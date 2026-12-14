@@ -38,7 +38,7 @@ import _bootstrap
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
-CC_SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+CC_SRC = os.path.join(ROOT, "cc", "cc.c")
 sys.path.insert(0, os.path.join(ROOT, "isa"))
 import trirv_isa as isa  # noqa: E402
 
@@ -217,12 +217,12 @@ def red_selfcheck(base):
             continue
         shutil.rmtree(work, ignore_errors=True)
         shutil.copytree(os.path.join(ROOT, "cc"), work)
-        with open(os.path.join(work, "trirv_cc.c"), "w", encoding="utf-8") as f:
+        with open(os.path.join(work, "cc.c"), "w", encoding="utf-8") as f:
             f.write(mutated)
         outbin = os.path.join(work, "cc_red")
         rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
                              os.path.join(ROOT, "cpp", "c", "port_host"),
-                             "-o", outbin, os.path.join(work, "trirv_cc.c")],
+                             "-o", outbin, os.path.join(work, "cc.c")],
                             capture_output=True, text=True)
         if rb.returncode != 0:
             check("红 %s：变异体编译失败亦为红" % tag, True, rb.stderr[-200:])

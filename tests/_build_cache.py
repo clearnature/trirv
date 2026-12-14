@@ -23,9 +23,9 @@ except ImportError:            # Windows：无 flock；并发构建靠原子 os.
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CSRC = os.path.join(ROOT, "cpp", "c")
-CCSRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+CCSRC = os.path.join(ROOT, "cc", "cc.c")
 
-# 仓库自带的标准头：编译器源码 #include <stdckdint.h>（cc/trirv_arena.c，ADR-45 v2 放行）。三列各有一个
+# 仓库自带的标准头：编译器源码 #include <stdckdint.h>（cc/arena.c，ADR-45 v2 放行）。三列各有一个
 # 入口指向同一份实现 cpp/c/port/stdckdint.h（三列同源）：
 #   trirv_cc 自举  -I cpp/c/port        tri-tcc  -I cpp/c/port_tcc        宿主构建  -I cpp/c/port_host
 # 宿主构建点（build_host_cc、L3 stage0、锁的第 1 列、Arena 单元第 1 列 …）统一引用 HOST_STDCKDINT_INC。
@@ -39,7 +39,7 @@ HOST_STDCKDINT_INC = ["-I", PORT_HOST_DIR]
 def unity_deps(entry):
     """entry 经引号 #include 递归纳入的本地源文件 = unity 单 TU 的全部编译依赖。
 
-    cc/trirv_cc.c 以 #include "trirv_type.c" 单 TU 编译：被包含的模块/头文件改动同样
+    cc/cc.c 以 #include "type.c" 单 TU 编译：被包含的模块/头文件改动同样
     改变产物，只看入口文件（的 mtime 或内容）都会漏。条件编译分支里的 include 一并纳入。
     仓库自带的标准头（<stdckdint.h>：cpp/c/port_host 下有同名文件的尖括号 include）同样跟进——
     转发头再经引号 include 到实现，两头都在闭包里。"""
@@ -96,8 +96,8 @@ def _toolline(cmd):
         return "?"
 
 
-SHARED_SRCS = ["cc/trirv_type.c", "cc/trirv_type.h", "cc/trirv_arena.c",
-               "cc/trirv_arena.h", "cc/trirv_hir.h"]   # W1b：tricpp 链接共享类型层，进缓存键
+SHARED_SRCS = ["cc/type.c", "cc/type.h", "cc/arena.c",
+               "cc/arena.h", "cc/hir.h"]   # W1b：tricpp 链接共享类型层，进缓存键
 
 
 def _key(extra):
@@ -248,7 +248,7 @@ def sync_cc_bin(mode=None):
 
     cc/bin/trirv_cc 被 38 个门禁套件与 tools/audit_cc.py、tools/gate_diff.sh 直接调用。
     此前的保证只有 runner 的一条 mtime 规则，漏掉三类情况：unity 里 #include 的
-    trirv_type.c/.h 改动不触发重建；拷来的旧产物 mtime 可以更新；runner 用 clang、
+    type.c/.h 改动不触发重建；拷来的旧产物 mtime 可以更新；runner 用 clang、
     缓存套件用 build_host_cc()，同一轮门禁里不同套件测的不是同一份编译器。
     现按「内容 = 当前依赖的规范构建」判定，不一致就替换。模式不指定时按现有产物识别
     （ASan 构建换成 ASan 规范构建，nightly 的 ASan 覆盖不被冲掉）。"""

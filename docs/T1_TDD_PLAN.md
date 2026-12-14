@@ -40,7 +40,7 @@
 
 ## B4 方案 A 适配层（C 位运算/移位二进制语义）
 
-依据 trirv_cc.c:1354-1500 参考实现 + ternary-isa-design.md §5.1：
+依据 cc.c:1354-1500 参考实现 + ternary-isa-design.md §5.1：
 - **位游标**：raw 值即位模式；p 从 2^71 走 72 位（DIVU/2 递推）；ta/tb 经
   SLTU+SLTIU 逐位剥离；& = TMIN、| = TMAX、^ = |ta−tb|（SUB+TMAX+TMIN）。
   工作寄存器：x3,x4,x6,x7,x9（BIT[5]）+ x5（scratch）——位游标块是直线代码，

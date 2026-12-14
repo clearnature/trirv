@@ -60,7 +60,7 @@ def build_tricpp(out):
         os.remove(trv)
     srcs = sorted(os.path.join("cpp", "c", f)
                   for f in os.listdir(os.path.join(ROOT, "cpp", "c"))
-                  if f.endswith(".c")) + ["cc/trirv_type.c", "cc/trirv_arena.c"]
+                  if f.endswith(".c")) + ["cc/type.c", "cc/arena.c"]
     r = run([TCC] + CFLAGS + srcs + LIBS
             + ["-o", os.path.relpath(trv, ROOT)], timeout=300)
     if r.returncode != 0:

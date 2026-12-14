@@ -918,7 +918,7 @@
  },
  "frozen_at": "449962d8f428bdbc641527bb4df9a91d78071d94",
  "frozen_on": "2026-12-05",
- "pipeline": "tricpp(cpp/c) → 降级 C → trirv_cc(cc/trirv_cc.c, -I cpp/c/port, 缺符号时链 libc.trvo) → C VM + PyVM 退出码；反例记 tricpp 的拒绝退出码与诊断类别",
+ "pipeline": "tricpp(cpp/c) → 降级 C → trirv_cc(cc/cc.c, -I cpp/c/port, 缺符号时链 libc.trvo) → C VM + PyVM 退出码；反例记 tricpp 的拒绝退出码与诊断类别",
  "producer": "tools/routeb_golden.py freeze",
  "schema": 1
 }

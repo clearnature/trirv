@@ -36,7 +36,7 @@
 
 ## 后果与验收
 
-- 源码：`cc/trirv_cc.c` 的 `sym_t`、`alnd_add`、`TRV_TABLE_DEBUG` 输出。
+- 源码：`cc/cc.c` 的 `sym_t`、`alnd_add`、`TRV_TABLE_DEBUG` 输出。
 - 观测面：新字段 `ALND peak=N`；表行 `ALND=<NALND>/<CAPALND>`。
 - 机检：`tests/trirv_cc_alnd.py` —— 8 / 256 / 257 / 300 / 513 个 `_Alignas(18)` static
   逐个用 `(&a / 18) * 18 == &a` 验地址（Python VM 实跑 `main` 返回值），峰值探针断言

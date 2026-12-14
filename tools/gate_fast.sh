@@ -1,7 +1,7 @@
 #!/bin/zsh
 # 固定快车道（用户 2026-12-07 晚批准的验证矩阵：worktree/主树调试层）。
 # 四类缺一不可：类型探针（Type ADT 三列 + 覆盖率）、VMT 探针、差分恒等（两层 + ASan/UBSan 列）、堆探针。
-# 用法：tools/gate_fast.sh [标签]     （在仓库根跑；候选编译器每次从 cc/trirv_cc.c 现建）
+# 用法：tools/gate_fast.sh [标签]     （在仓库根跑；候选编译器每次从 cc/cc.c 现建）
 # 全量与 L3 不在此层：定稿提交前另跑 L3；全量只在里程碑（B6/B7 落地、C2 收官、红线修复、
 # 锁结构性变更）触发——见提交矩阵。
 # 退出码（2026-12-13 加）：四类里任一红即非 0。此前只有构建失败才非 0，探针红与差分不同
@@ -13,12 +13,12 @@ T=${1:-fast}
 D=$R/tmp/routeb/fastlane
 mkdir -p $D
 cd $R || exit 9
-echo "== 源码 sha256 $(shasum -a 256 cc/trirv_cc.c | cut -c1-16)，$(wc -l < cc/trirv_cc.c | tr -d ' ') 行"
+echo "== 源码 sha256 $(shasum -a 256 cc/cc.c | cut -c1-16)，$(wc -l < cc/cc.c | tr -d ' ') 行"
 t0=$(date +%s)
 bad=0
-gcc -std=gnu11 -O2 -I cpp/c/port_host -o $D/cc_$T cc/trirv_cc.c || { echo "构建失败"; exit 6; }
+gcc -std=gnu11 -O2 -I cpp/c/port_host -o $D/cc_$T cc/cc.c || { echo "构建失败"; exit 6; }
 clang -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wno-deprecated-declarations \
-      -I cpp/c/port_host -o $D/cc_${T}_asan cc/trirv_cc.c 2> $D/build_${T}_asan.txt || { tail -n 12 $D/build_${T}_asan.txt; exit 5; }
+      -I cpp/c/port_host -o $D/cc_${T}_asan cc/cc.c 2> $D/build_${T}_asan.txt || { tail -n 12 $D/build_${T}_asan.txt; exit 5; }
 echo "== ① 类型探针"
 for s in trirv_cc_type_unit trirv_type_coverage; do
   python3 tests/$s.py > $D/${T}_$s.txt 2>&1; rc=$?

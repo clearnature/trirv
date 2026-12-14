@@ -32,7 +32,7 @@ API 缺失。当时 35 个 `cpp/c/*.c` 全部无法被 trirv_cc 编译（逐文�
 实测）。这些是自研编译器的自举能力清单，按 0.1.15–0.1.18 逐项补齐。
 
 > **0.1.16 起已转绿**：语法/代码面 **37/38**（37 个 cpp/c 文件编译到
-> LINK 阶段；trirv_cc.c 自编译在 0.1.20 闭合）。上表为立项基线，保留
+> LINK 阶段；cc.c 自编译在 0.1.20 闭合）。上表为立项基线，保留
 > 作对照；当前状态以 §1 表与 §4 各版本实测为准。
 
 **tri-tcc（对照路线）：** `-nostdlib` 下 `#define/static/unsigned long/
@@ -77,7 +77,7 @@ setjmp/longjmp、strtok_r、abort。
 - 当前预期 trirv_cc 全红；作为报告模式入册，不阻断门禁。
 验收：矩阵数字可复现；0.1.15–0.1.18 的任务清单由红项生成。
 
-**实测基线**：35 个 `cpp/c/*.c` + `cc/trirv_cc.c` 共 38 文件，
+**实测基线**：35 个 `cpp/c/*.c` + `cc/cc.c` 共 38 文件，
 trirv_cc 编译 **0 OK / 38 RED**；基线表落
 `cpp/c/SELFHOST-GAP-MATRIX.md`（每文件首个错误 + 分类）；
 报告模式套件入册（不阻断门禁）。
@@ -92,7 +92,7 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 - 红测试：构造矩阵转绿；既有 C 端 e2e/差分零回归。
 - **实测**：`tests/trirv_selfhost_compile.py` 语法/代码面 **37/38**
   （37 个 cpp/c 文件全部编译到 LINK 阶段＝语言面 OK，仅因逐文件
-  无 libc 而缺符号；trirv_cc.c 自编译仍红＝L3 面）。`trirv_cc_lang`
+  无 libc 而缺符号；cc.c 自编译仍红＝L3 面）。`trirv_cc_lang`
   8/8、`trirv_cc_pp` 14/14；46/46 字节恒等 + reject 74/74 + capacity
   12/12 + cli 12/12 + gate 46/0/28 全绿。
 - 本版顺带挖出并修复（均为实测根因，非推测）：
@@ -406,7 +406,7 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 
 ### 0.1.14 缺口矩阵
 - **14a 探针扩展**：`tools/probe_selfhost.py` 增「35 个 cpp/c/*.c 逐文件
-  编译」与「trirv_cc 自编译 cc/trirv_cc.c」两列；错误按
+  编译」与「trirv_cc 自编译 cc/cc.c」两列；错误按
   预处理/静态/类型/属性/链接分类。验收：输出稳定可复现。
 - **14b 矩阵套件**：`tests/trirv_selfhost_compile.py`（报告模式，
   rc=0 不阻断门禁），输出每构造/每文件 红|绿 + 错误类；基线存
@@ -472,7 +472,7 @@ ifdef/ifndef/#if/undef、相对/include/-I/头保护/缺失头/字符串内不�
 - 验收：trirv_cc 路 46/46 + 74/74；tri-tcc 对照同口径。
 
 ### 0.1.20 L3 C 编译器自举（依赖 19）——✅ 已交付（2026-11-29）
-- **20a 自编译**：trirv_cc（宿主）编译 cc/trirv_cc.c → stage1 TRV
+- **20a 自编译**：trirv_cc（宿主）编译 cc/cc.c → stage1 TRV
   （76K 指令级）；宿主/guest 编译器语言面已齐（块作用域/局部 static/
   octet 容器）。
 - **20b 自举编译器冒烟**：VM 上 stage1 编译样例，产物与宿主 trirv_cc

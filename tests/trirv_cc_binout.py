@@ -16,7 +16,7 @@ import _bootstrap
 import _trvio
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+SRC = os.path.join(ROOT, "cc", "cc.c")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 
 

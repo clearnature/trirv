@@ -9,7 +9,7 @@
 
 ## 二、现有契约为什么表达不了
 
-对照 [`arch/typed-hir.md`](../arch/typed-hir.md) 的节点清单与 [`cc/trirv_hir.h`](../../cc/trirv_hir.h)：
+对照 [`arch/typed-hir.md`](../arch/typed-hir.md) 的节点清单与 [`cc/hir.h`](../../cc/hir.h)：
 是缺节点种类、缺类型属性，还是表达得了但后端撑不住（堆、体量）。逐条写，附行号锚点。
 
 ## 三、建议的变更

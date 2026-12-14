@@ -16,7 +16,7 @@ import _bootstrap
 from _build_cache import HOST_STDCKDINT_INC    # 编译器源码里的 <stdckdint.h>：仓库自带，经 port_host 转发头与 guest 两列同源
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+SRC = os.path.join(ROOT, "cc", "cc.c")
 TCC = os.path.join(ROOT, "tinycc", "trirv-tcc")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",

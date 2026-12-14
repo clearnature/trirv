@@ -41,7 +41,7 @@ def _build_binaries():
     vm_bin = os.path.join(root, "vm", "bin", "trirv_vm")
     notes = []
     # trirv_cc：内容绑定（蓝图 §4.3-1）——规范路径产物必须与当前源码的规范构建逐字节一致。
-    # 不再看 mtime：unity 里 #include 的 trirv_type.c/.h 改动不触发、拷来的旧产物 mtime
+    # 不再看 mtime：unity 里 #include 的 type.c/.h 改动不触发、拷来的旧产物 mtime
     # 可以更新，都是假绿通道；规范构建失败时 build_host_cc 直接硬失败，同样拒绝用旧产物继续回归。
     act, mode = sync_cc_bin()
     if act == "synced":
@@ -149,14 +149,14 @@ SUITES = [
     ("trirv_cc_fval_domain.py",   "B3-3b freg 值域设施锁（整数0..31/freg虚拟号64..95混合编号判据、8槽分配器满池拒否与复用、算术搬运FCVT/F比较四类包装只接fval混用即拒、14组机器码与isa.encode逐位一致（B4-a 加 FEQ/FLT/FLE 3 组）、55/55自检（+12=C组3×2+6逆例）、调用面封闭不进eval/lex；--red 五变异真生效）", False, None),
     ("trirv_cc_float_literal.py", "B3-4/U1-0 浮点常量折叠切断防御锁（eval_bin 强度削减前按 expr_type_adt 判 nm/vr 浮点即切断、判据在 mul_chain_cost 前、整数折叠路径保留、5 白盒自检+整数行为不回归；--red 四变异命中判据）", False, None),
     ("trirv_cc_float_parse.py",   "B3-4/U1-1 浮点字面量三进制原生解析锁（十进制文本→TF45 raw 纯整数走位、无 binary64/IEEE754、15组固化期望由共享判据 tests/_tf45_dec.py 复算、S1–S8 复用同构锁、三缺口解封；--red 七变异真生效）", False, None),
-    ("trirv_declit_unit.py",      "B4.5-0′ 浮点字面量内核白盒单元测试（cc/trirv_declit.c：大数原语 / 窗口乘法链不变量 / 带误差比较 / 入口开关两版逐字节相同 / strtod 口径；gcc 严格档 + clang ASan/UBSan 两列）", False, None),
+    ("trirv_declit_unit.py",      "B4.5-0′ 浮点字面量内核白盒单元测试（cc/declit.c：大数原语 / 窗口乘法链不变量 / 带误差比较 / 入口开关两版逐字节相同 / strtod 口径；gcc 严格档 + clang ASan/UBSan 两列）", False, None),
     ("trirv_cc_fparse_edge.py",   "B4.5-0′ G-FLOAT-PARSE 同构锁（S1–S8 结构判据 + W 窗口开关对拍 + E1–E26 端到端含三列 + L libc 列抽 1/4 批；--red 十二变异带产物逐字节不同前置；--full 全量 libc 列；--x 三套回归护栏；基线 12/57 真红）", False, None),
     ("trirv_cc_include_dotdot.py", "DEF-INCDOT-01 带 .. 的 include 在自举（VM 沙箱）下解析得了 13 项（合成树 + __has_include 两边产物逐字节相同 / 自举编译器在 VM 上重建 libc 的 strtod 单元 / 逃出沙箱根仍是硬错误 / pp_lexnorm 直调 21 例；--red 关掉重试必红；基线 4/13）", True, None),
     ("trirv_cc_fstatic_init.py", "B4.5-a DEF-FLOAT-STATIC-INIT-01 静态浮点初值契约锁（A 浮点目标 53 例逐 tryte / B 整数目标←浮点常量 27 例 / C 静态初值=运行期 FCVT=十进制判据 32 例 / D 折叠不了与越界 16 例响亮拒绝 / E 结构判据 10 条；期望值全部由 tests/_tf45_dec.py 现算；--red 七变异各过四前置；基线 4795732 真红 15/138）", False, None),
     ("trirv_cc_float_threeway.py", "B3-4/U1-2 浮点字面量三列对拍笔（trirv_cc三进制走位/tri-tcc ADR-17冻结口径/VM三列逐位对拍、二进制精确值+π三列一致、十进制非精确值按ADR-17登记TCC=共享判据+1表示层差异不藏XFAIL、XFAIL/XPASS归零复核；--red 变异真生效）", False, None),
     ("trirv_cc_float_arith.py", "B3-4/U2 同类型浮点算术发射笔（eval_bin按expr_type分派FADD/FSUB/FMUL/FDIV、facq取freg虚拟号64..95、FSW/FLW搬运raw↔freg、freg号>=64不进整数TPOOL、比较/真值/整浮转换仍拒属U3/U4、TF45精确raw逐位对拍；--red 变异真生效）", False, None),
     ("trirv_safety_rails.py", "ADR-57 防御性编码物理约束门禁（把MISRA C:2025/CERT C/NASA JPL规则焊成机检：R-1禁setjmp/longjmp零容忍、R-2 goto目标标签棘轮≤5、R-3 CERT MEM01-C free后同一语句不得再用指针零容忍、R-4构建告警棘轮≤2；R-6/R-7因纯文本正则假红列为待工具标定不造假门禁；--red 变异真生效）", False, None),
-    ("trirv_gate_impact.py", "ADR-58 门禁改动面精准映射判据（只认『变更=tests/下单个非共享脚本』→--only 单套件；源码/trirv_type.c 因 unity 单 TU 一律回退不细分、共享 _*.py/run_all_tests.py/多脚本/子目录均回退；--red 变异真生效）", False, None),
+    ("trirv_gate_impact.py", "ADR-58 门禁改动面精准映射判据（只认『变更=tests/下单个非共享脚本』→--only 单套件；源码/type.c 因 unity 单 TU 一律回退不细分、共享 _*.py/run_all_tests.py/多脚本/子目录均回退；--red 变异真生效）", False, None),
     ("trirv_cc_float_convert.py", "B3-4/U3 混合类型与 FCVT 转换笔（f2i走FCVT.W.T funct8向零截断、i2f走FCVT.F funct7整数位精确、混合 a+0.5 整数侧FCVT.F后FADD、fsem放行转换但比较/真值仍拦属U4、帧槽walker专判据float_conv_slot_seen、freg不进TPOOL；Fraction TF45精确oracle；--red 变异真生效）", False, None),
     ("trirv_cc_f2i_contract.py", "B4-0 赋值语句整浮转换契约笔（bug A fsem N_ASSIGN 目标节点 f?n->r:n->l 修正——原 f?n->l:n->r 在 f=0 误报 double->double；bug B eval_store 变量快路径类型不匹配跳过+通用路径与 N_NUM 快路径接 emit_fcvt_raw(i=a f2i / a=i / a='c' i2f)+farith_slot_walk N_ASSIGN 预留搬运槽；验真修正 f2i 本身正确、208 是一元负污染属B4-c；printf stdout 逐值对拍10例含减法构造负值；float_guard 负例9条据实证转出；--red 三变异真生效）", False, None),
     ("trirv_cc_fcmp_emit.py", "B4-a F 比较发射笔（emit_fcmp_v 值域包装：op白名单 FEQ/FLT/FLE op21 f2=1、rd整数0..31、fs经trv_fidx；eval_bin 值上下文比较接生产——订正前置方案 <=/>= 交换方向、<和<=不交换 >和>=交换、!= FEQ+SLTIU；fsem 比较放行落整数 return0、walker 预留搬运槽；验真订正 emit_frr 硬编码op19不可复用；printf stdout 26例对抗值对拍含负值减法/异指数1e-10/不对称方向/mixed，oracle 用 trirv_float.f_cmp 非double；float_convert/float_guard 比较负例据实证转出、fval_domain 固化表11→14条 selftest43→55；--red 六变异真生效）", False, None),

@@ -16,7 +16,7 @@ import sys
 import _bootstrap  # noqa: F401
 
 R = _bootstrap._R
-CCSRC = os.path.join(R, "cc/trirv_cc.c")
+CCSRC = os.path.join(R, "cc/cc.c")
 PASS = FAIL = 0
 _SINK = None
 

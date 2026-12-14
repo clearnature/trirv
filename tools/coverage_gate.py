@@ -10,7 +10,7 @@
     只有经 build_host_cc() 取编译器的套件产生 profile；自建宿主编译器的套件（L3、堆探针、锁的宿主列）
     和直接用规范产物 cc/bin/trirv_cc 的套件不插桩（规范产物有内容绑定契约，不能换成插桩版）。
     所以自举那份输入不在这个口径里。
-  · 门禁 + 自举输入：再加一份「插桩版编译 cc/trirv_cc.c」的 profile（宿主直接编，不进 VM）。
+  · 门禁 + 自举输入：再加一份「插桩版编译 cc/cc.c」的 profile（宿主直接编，不进 VM）。
 
 注意：全量套数、耗时、FAIL 以 runner 的输出为准（见 <out>/run.log），本脚本不替它下结论。
 蓝图 §5.1 记过「插桩版下深度 / 栈安全契约套件会 FAIL」——2026-12-10 实测 191 / 0，没有 FAIL；以当次 run.log 为准。
@@ -30,7 +30,7 @@ ROOT = os.path.abspath(subprocess.check_output(
     ['git', '-C', os.path.dirname(os.path.abspath(__file__)), 'rev-parse', '--show-toplevel'], text=True).strip())
 FLAGS = ['-O0', '-g', '-fprofile-instr-generate', '-fcoverage-mapping']
 ENV_FLAGS = 'TRV_CC_HOST_FLAGS'
-SOURCES = ['cc/trirv_cc.c', 'cc/trirv_type.c', 'cc/trirv_arena.c']
+SOURCES = ['cc/cc.c', 'cc/type.c', 'cc/arena.c']
 SELF_PREFIX = 'self_'
 
 
@@ -87,7 +87,7 @@ def run_self(binp, out):
     o = os.path.join(out, 'self.trvo')
     if os.path.exists(o):
         os.remove(o)
-    r = subprocess.run([binp, 'cc/trirv_cc.c', o, '-I', 'cpp/c/port'], cwd=ROOT, env=env,
+    r = subprocess.run([binp, 'cc/cc.c', o, '-I', 'cpp/c/port'], cwd=ROOT, env=env,
                        capture_output=True, timeout=900)
     if r.returncode:
         sys.exit('插桩版编自举输入失败 rc=%d：%s' % (r.returncode, r.stderr.decode('utf-8', 'replace')[-400:]))
@@ -148,7 +148,7 @@ def collect(binp, raws, merged, tag, out):
         names = [rel(p) for p in fn.get('filenames', [])]
         name = next((x for x in names if x in SOURCES), None)
         if name:
-            never.setdefault(name, []).append({'line': fn['regions'][0][0], 'name': fn['name'].split('trirv_cc.c:')[-1]})
+            never.setdefault(name, []).append({'line': fn['regions'][0][0], 'name': fn['name'].split('cc.c:')[-1]})
     for v in never.values():
         v.sort(key=lambda x: x['line'])
     with open(os.path.join(out, 'never_executed_%s.json' % tag), 'w', encoding='utf-8') as fp:

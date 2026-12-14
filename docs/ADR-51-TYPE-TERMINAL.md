@@ -300,7 +300,7 @@
   没有一项落在「有用例且 FAIL」里，不阻塞推送；修时各补回归。
 - **定长表复核**（用户 2026-12-09 裁决挂着的「VOLP 128 / ALND 256 待复核」，收官等待期间做掉；均未修，另行排期）：
   - **DEF-PARAM-01**：函数形参超过 32 个，编译器自己越界写。`ptypes` / `params`（堆，各按 32 分配）与 `Type *padts[32]`
-    （栈）都没有边界检查（`cc/trirv_cc.c:6617–6619`，写入点 `:6633` 等）。33–64 个形参 → `internal: spilled local 'p32'
+    （栈）都没有边界检查（`cc/cc.c:6617–6619`，写入点 `:6633` 等）。33–64 个形参 → `internal: spilled local 'p32'
     has no semantic type`；40 个 → 诊断里出现乱码 token；100 个以上 → 编译器 SIGSEGV / SIGABRT，无诊断。ASan 实证
     `stack-buffer-overflow`（WRITE size 8，`:6633`）。堆表容量是原始 C 移植就有的，`padts` 是 M2-3b C1-2（`bc2e416`）加的。
   - **DEF-ALND-01（2026-12-11 已修，ADR-55）**：旧实现一个函数里第 257 个起的 `_Alignas` 局部 static

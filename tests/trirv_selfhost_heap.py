@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """自举堆峰值测量（M0：蓝图 §九-5「堆峰值的测量方法目前不存在，M0 须先建测量」）。
 
-测什么：guest 里的编译器自编译一份 cc/trirv_cc.c，堆用到多高。三个探针：
+测什么：guest 里的编译器自编译一份 cc/cc.c，堆用到多高。三个探针：
   base      main 开头的 brk(0)   = guest 堆起点（应等于 VM 的 heap_base）
   parsed    解析完成、进入代码生成之前
   compiled  TRV2 写出之后的 brk(0) = 峰值，成功编译的真实终点（main 末尾那条带「%d strings」的
@@ -13,7 +13,7 @@
 
 怎么测：把编译器源码复制到 scratch，在三个位置各插一句打印（插桩不进仓库源码；guest 产物
 与真实 stage1 只差三条语句）；用宿主编译器把它编成 guest 产物，再让它在 VM 里编译真实的
-cc/trirv_cc.c；从 VM 输出读三行 TRVHEAP。
+cc/cc.c；从 VM 输出读三行 TRVHEAP。
 
 余量闸门：蓝图 §九-5 的口径是堆峰值 < 80%。2026-12-05 省堆三刀（声明符数组/字面量缓冲按实际
 用量、稀疏弛豫表、输出行池 + 词法驻留）后实测 74.6%，闸门启用为回归护栏（此前为 False：测量先行，
@@ -29,7 +29,7 @@ import time
 import _bootstrap  # noqa: F401
 
 ROOT = _bootstrap._R
-SRC = os.path.join("cc", "trirv_cc.c")
+SRC = os.path.join("cc", "cc.c")
 VM = os.path.join("vm", "bin", "trirv_vm")
 LIBS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),
         ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
@@ -104,14 +104,14 @@ def main():
     d = _bootstrap.project_tmp("selfhost_heap")
     os.makedirs(d, exist_ok=True)
 
-    # 插桩副本（不碰仓库源码）：trirv_cc.c + 它经引号 include 纳入的全部模块（unity 依赖闭包）。
+    # 插桩副本（不碰仓库源码）：cc.c + 它经引号 include 纳入的全部模块（unity 依赖闭包）。
     # M1 ③ 起是 trirv_arena.[ch] + trirv_type.[ch]；闭包按源码现算，新增被 include 的模块自动跟入。
     from _build_cache import unity_deps
     entry = os.path.join(ROOT, SRC)
     deps = [p for p in unity_deps(entry) if os.path.normpath(p) != os.path.normpath(entry)]
     dep_rel = [os.path.relpath(p, os.path.dirname(entry)).replace(os.sep, "/") for p in deps]
     check("A unity 依赖闭包含 Arena 与类型内核：%s" % " ".join(sorted(dep_rel)),
-          {"trirv_arena.c", "trirv_arena.h", "trirv_type.c", "trirv_type.h"} <= set(dep_rel), dep_rel)
+          {"arena.c", "arena.h", "type.c", "type.h"} <= set(dep_rel), dep_rel)
     srcdir = os.path.join(d, "src")
     shutil.rmtree(srcdir, ignore_errors=True)
     os.makedirs(srcdir)
@@ -120,7 +120,7 @@ def main():
     check("D 插桩恰好三处（base / parsed / end），brk 声明一处",
           text.count("TRVHEAP") == 3 and text.count(DECL) == 1 and text.count(MAIN_OPEN) == 1,
           (text.count("TRVHEAP"), text.count(DECL)))
-    with open(os.path.join(srcdir, "trirv_cc.c"), "w", encoding="utf-8") as fp:
+    with open(os.path.join(srcdir, "cc.c"), "w", encoding="utf-8") as fp:
         fp.write(text)
     for src, rel in zip(deps, dep_rel):
         dst = os.path.join(srcdir, rel)
@@ -137,7 +137,7 @@ def main():
         libs += ["-l", trvo]
 
     stage = os.path.join(os.path.relpath(d, ROOT), "stage1_heap.trv")
-    r = run([cc, os.path.relpath(os.path.join(srcdir, "trirv_cc.c"), ROOT), stage, "-I", "cpp/c/port"] + libs)
+    r = run([cc, os.path.relpath(os.path.join(srcdir, "cc.c"), ROOT), stage, "-I", "cpp/c/port"] + libs)
     check("A 插桩后的编译器被当前编译器编成 guest 产物", r.returncode == 0, r.stderr[-300:])
 
     out = os.path.join(os.path.relpath(d, ROOT), "selfheap.trv")

@@ -1,4 +1,4 @@
-# trirv_cc.c —— 寄存器式 C 编译器（C 语言实现，默认编译器）
+# cc.c —— 寄存器式 C 编译器（C 语言实现，默认编译器）
 
 ## 目标与动机
 
@@ -6,7 +6,7 @@
 实测 `while(i<N){s=s+i;i=i+1;}` 循环体曾达 **70 条指令，其中 83% 是纯栈搬运**。
 除此之外，它每编译一个程序都要付出 Python 解释器启动 + 逐条字符串拼装的代价。
 
-`trirv_cc.c` 用 C 重写整个编译器（词法 / 解析 / 类型 / 代码生成 / 汇编 / TRV1 打包全在一个二进制里），
+`cc.c` 用 C 重写整个编译器（词法 / 解析 / 类型 / 代码生成 / 汇编 / TRV1 打包全在一个二进制里），
 并且承担两件事：
 
 1. **零 Python 参与编译**：`trirv_cc` 是单独可执行文件，编译期开销与程序规模基本脱钩。
@@ -29,7 +29,7 @@ C 源码 ──> trirv_cc_backend.compile_c()
 
 ## 核心设计
 
-| 机制 | trirv_cc.py（栈式） | trirv_cc.c（寄存器式） |
+| 机制 | trirv_cc.py（栈式） | cc.c（寄存器式） |
 |------|--------------------|-----------------------|
 | 局部标量 | 栈帧槽 `LW/SW off(s0)` | 叶子函数用 caller-saved 的 a 系（连保存/恢复和栈帧都省）；有调用时用 callee-saved 的 s 系 |
 | 表达式求值 | 压栈/弹栈 | 带深度的临时寄存器池：深度 d 用 TPOOL[d] |
@@ -165,7 +165,7 @@ C 源码 ──> trirv_cc_backend.compile_c()
 ## 用法
 
 ```bash
-clang -O2 -o trirv_cc trirv_cc.c                    # 构建
+clang -O2 -o trirv_cc cc.c                    # 构建
 ./trirv_cc <src.c> <out.trv> [out.asm]              # 编译（第三参数导出汇编）
 ./trirv_vm <out.trv>                                # 运行
 TRV_DUMP_ASM=1 ./trirv_cc ...                       # 汇编打到 stderr

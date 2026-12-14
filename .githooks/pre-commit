@@ -18,7 +18,7 @@ if [ -z "$changed" ]; then
 fi
 
 # 格式层（docs/CODING-STYLE.md §三）：新增的 cc/、cpp/c 顶层 C 文件，以及
-# tools/clang_format_files.txt 纳管的文件，必须过 clang-format。存量 trirv_cc.c
+# tools/clang_format_files.txt 纳管的文件，必须过 clang-format。存量 cc.c
 # 在 FMT-01 静态窗口收口，不在此列。
 if command -v clang-format >/dev/null 2>&1; then
   added=$(git diff --cached --name-only --diff-filter=A || true)
@@ -57,7 +57,7 @@ is_tool() {
 
 # ADR-58：改动面精准映射。只认「全部变更 = tests/ 下单个非共享脚本」这一种可安全收窄情形，
 # 输出到 run_all_tests.py --only 跑单套件；其余一律回退下面原三档。
-# 绝不建议按 cc/ 源码细分：trirv_cc.c unity include trirv_type.c，按模块切会漏检。
+# 绝不建议按 cc/ 源码细分：cc.c unity include type.c，按模块切会漏检。
 impact_action=$(printf '%s\n' "$changed" | python3 tests/trirv_gate_impact.py --classify 2>/dev/null | sed -n 1p || true)
 impact_detail=$(printf '%s\n' "$changed" | python3 tests/trirv_gate_impact.py --classify 2>/dev/null | sed -n 2p || true)
 if [ "${TRV_GATE_FORCE:-0}" != "1" ] && [ "$impact_action" = "only_one_test" ]; then

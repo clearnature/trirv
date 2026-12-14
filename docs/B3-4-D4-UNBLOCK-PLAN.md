@@ -25,7 +25,7 @@
 
 ### 0.2 处理
 
-- 全部半成品已回滚（含 `cc/trirv_cc.c` 两处辅助原语、`run_all_tests.py` 注册、新锁文件），工作树回到 `70458d1`，零残留。
+- 全部半成品已回滚（含 `cc/cc.c` 两处辅助原语、`run_all_tests.py` 注册、新锁文件），工作树回到 `70458d1`，零残留。
 - 任务 #52 描述已按本计划纠正。
 - 六笔框架恢复为批准版，不再拆笔。
 
@@ -112,7 +112,7 @@
 2. 走位算法与 `strtod_tri.c` 同构（base-10^16 + ÷3 走位 + 3^34 尾数 + 半升：2r ≥ den）
    【2026-12-13 订正：原文写「ties-to-even/sticky」有误，规则是 `float/trirv_float.py` 的半升。而「同构」
    这条判据本身后来被证明不够——两份各自转写的实现同错、测试 oracle 又是它们的转写，门禁全绿；
-   B4.5-0′ 起改为编译器与 libc 共用同一份内核 `cc/trirv_declit.c`，见 §9】；
+   B4.5-0′ 起改为编译器与 libc 共用同一份内核 `cc/declit.c`，见 §9】；
 3. TF45 raw 与 Fraction oracle 逐位一致（含 `1.5` / `0.1` / π / `1e-5` 等）；
 4. 三处真缺口解封（词法两处 guard + 两处 N_NUM 分支）。
 跑出红（函数/判据不存在），变异须真命中判据。
@@ -220,7 +220,7 @@ B4.5-a 不开工。
 
 ### 9.2 设计
 
-- **一份源码，两处包含**：`cc/trirv_declit.c`。编译器 `cc/trirv_cc.c` 与 libc `libc-musl/musl_tri/strtod_tri.c`
+- **一份源码，两处包含**：`cc/declit.c`。编译器 `cc/cc.c` 与 libc `libc-musl/musl_tri/strtod_tri.c`
   各自 `#include` 它，中间没有第二份实现（不变量 I-18）。
 - **精确有理数**：有效数字逐位进大数；十进制幂只以精确整数（num/den）参与；归一化到 [3^33, 3^34)；
   舍入 = 半升（`float/trirv_float.py:239` 的 2r ≥ den），字面量与算术同一条规则。
@@ -266,7 +266,7 @@ B4.5-a 不开工。
 
 ### 9.5 这一轮暴露的两个自身缺陷
 
-- **DEF-INCDOT-01**：libc 侧的 `#include "../../cc/trirv_declit.c"` 靠 `..` 找文件。宿主上由操作系统解析
+- **DEF-INCDOT-01**：libc 侧的 `#include "../../cc/declit.c"` 靠 `..` 找文件。宿主上由操作系统解析
   `..`，能成；VM 沙箱按设计拒绝带 `..` 的路径，自举编译器因此在 VM 上重建不了自己的 libc。
   同一个编译器源码，宿主能编、guest 不能编——只有自举才查得出。修复：预处理器在原始路径打不开时按词法
   规范化重试（消 `X/..` 与 `./`，开头的 `..` 保留，访问面不变）。锁 `tests/trirv_cc_include_dotdot.py`

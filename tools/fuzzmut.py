@@ -17,7 +17,7 @@
 用法：python3 tools/fuzzmut.py --out <仓库 tmp/ 下的目录> [--new <被测编译器>] [--base <基线编译器>]
          [--n 40] [--seed 1] [--maxseeds 400] [--maxbytes 6000] [--kinds del,ins,…] [--limit 400]
          [--timeout 8] [--jobs 1] [--base-pre-s4]
-  --new   省略时用 cc/trirv_cc.c 的宿主构建（tests/_build_cache.build_host_cc）
+  --new   省略时用 cc/cc.c 的宿主构建（tests/_build_cache.build_host_cc）
   --base  省略时用被测编译器自己当基线（只剩 signal / timeout / output_on_error / odd_rc 这些绝对检查）
   --base-pre-s4  基线是 M2-2/S4 之前的编译器时打开：把「基线在文件尾越界读 / 数字当名字误诊」造成的
           首条诊断差异单列为 base_artifact，不算硬性问题
@@ -114,7 +114,7 @@ def mutate(s, kind):
 
 def main():
     ap = argparse.ArgumentParser(description="trirv_cc 变异模糊（见文件头）")
-    ap.add_argument("--new", help="被测编译器（宿主构建的 trirv_cc）；省略 = cc/trirv_cc.c 的宿主构建")
+    ap.add_argument("--new", help="被测编译器（宿主构建的 trirv_cc）；省略 = cc/cc.c 的宿主构建")
     ap.add_argument("--base", help="基线编译器；省略 = 被测编译器自己")
     ap.add_argument("--out", required=True, help="输出目录，必须在仓库 tmp/ 下")
     ap.add_argument("--n", type=int, default=40, help="每个种子的变异数")

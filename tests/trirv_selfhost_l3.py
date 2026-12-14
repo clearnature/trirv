@@ -3,14 +3,14 @@
 
 默认口径（门禁可跑）：
   1. 宿主 gcc 构建 stage0 编译器；
-  2. stage0 编 cc/trirv_cc.c → self.trv（stage1）；
+  2. stage0 编 cc/cc.c → self.trv（stage1）；
   3. VM 跑 self.trv 编译样例 + 电池（18 例聚合初值/变参/函数指针 + 1 例导入变参），
      产物与宿主 trirv_cc 产物**逐字节一致**；
   4. 产物在 VM 上运行，退出码符合预期；
   5. 自举编译器对缺文件/语法错误诚实拒绝。
 
 固定点（默认开启，TRV_L3_STAGE2=0 关闭）：
-  6. self.trv 再编译 cc/trirv_cc.c → self2.trv；
+  6. self.trv 再编译 cc/cc.c → self2.trv；
   7. self2.trv 与 self.trv 逐字节一致；self2 编译样例与电池仍与宿主一致。
    ——2026-12-04 起 VM 提速后本机 ~10s，纳入门禁默认口径：只有自举编译器
    自己编译自己，才查得出「依赖 guest 运行库能力」的宿主/guest 分叉。
@@ -33,7 +33,7 @@ import _bootstrap
 from _build_cache import HOST_STDCKDINT_INC    # 编译器源码里的 <stdckdint.h>：仓库自带，经 port_host 转发头与 guest 两列同源
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+SRC = os.path.join(ROOT, "cc", "cc.c")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 
 SAMPLE = r'''
@@ -139,7 +139,7 @@ LEX_REJECTS = [
     ("int_lit_12_20_overflow", "int main(void){ return 3833759992447475122176ULL; }"),
 ]
 
-# stage2 = 在 VM 里用 stage1 编译 cc/trirv_cc.c（不是宿主 stage0）。
+# stage2 = 在 VM 里用 stage1 编译 cc/cc.c（不是宿主 stage0）。
 # 工作量 ~2e10 步（本机 ~3-10 分钟）；-m 默认 5e7 远远不够。
 STAGE2_STEPS = int(os.environ.get("TRV_L3_STAGE2_STEPS", "60000000000"))
 STAGE2_TIMEOUT = int(os.environ.get("TRV_L3_STAGE2_TIMEOUT", "900"))
@@ -189,7 +189,7 @@ def build_self_guest(stage1_trv, libs, out, tag="self2"):
     if os.path.exists(trv):
         os.remove(trv)
     r = run([VM, "-m", str(STAGE2_STEPS), stage1_trv, "--",
-             "cc/trirv_cc.c", os.path.relpath(trv, ROOT)] + guest_args(libs),
+             "cc/cc.c", os.path.relpath(trv, ROOT)] + guest_args(libs),
             timeout=STAGE2_TIMEOUT)
     if r.returncode != 0:
         return None, f"{tag} 构建失败 rc={r.returncode}: {(r.stderr or '')[-200:]}"

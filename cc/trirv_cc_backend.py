@@ -1,14 +1,14 @@
 """统一编译后端 —— 默认走 C 编译器，Python 编译器仅作参考实现保留。
 
 背景：trirv_cc.py 是栈式代码生成的教学实现，方便但慢（解释执行 Python +
-逐条字符串拼接汇编）。trirv_cc.c 是寄存器式代码生成的原生实现，编译期开销
+逐条字符串拼接汇编）。cc.c 是寄存器式代码生成的原生实现，编译期开销
 是进程启动级别的，与源程序规模基本脱钩。
 
 后端选择：
   默认（不设变量）  -> C 编译器 trirv_cc（源码在同目录，缺失时自动构建）
   TRV_CC=py         -> 回退到 trirv_cc.py（差分测试 / 对照基准用）
 
-对外契约与 trirv_cc.compile_c 完全一致：
+对外契约与 cc.compile_c 完全一致：
     compile_c(src) -> (prog, labels, asm_text, strings)
       prog    : list[int]  20-trit 指令编码
       labels  : dict[str,int]  标签 -> 指令下标
@@ -24,9 +24,9 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORD_TRYTES = 9          # 与 ISA 一致：一个字 = 9 tryte（int/指针同宽）
-SRC = os.path.join(HERE, "trirv_cc.c")
-DEPS = [SRC, os.path.join(HERE, "trirv_type.c"),
-        os.path.join(HERE, "trirv_type.h")]
+SRC = os.path.join(HERE, "cc.c")
+DEPS = [SRC, os.path.join(HERE, "type.c"),
+        os.path.join(HERE, "type.h")]
 BIN = os.path.join(HERE, "trirv_cc")
 
 

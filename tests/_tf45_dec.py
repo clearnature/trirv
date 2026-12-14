@@ -27,7 +27,7 @@ NAN = INF_POS + 1
 BIAS = 29524
 MAXE = 59048
 MAG_INF, MAG_ZERO = 14100, -14130      # |值| 的十进制数量级 mag：≥ → ±Inf；≤ → ±0（值 = q×3^(E−BIAS−33)，q ∈ [3^33, 3^34)）
-WIN = 4                                # 内核 cc/trirv_declit.c 的窗口 limb 数（TRV_DL_WIN）
+WIN = 4                                # 内核 cc/declit.c 的窗口 limb 数（TRV_DL_WIN）
 KMAX = 1000                            # 进大数的有效数字上限（TRV_DL_KMAX）；其余走尾部精确细化
 PATH_EXACT, PATH_WIN, PATH_FALLBACK = 0, 1, 2   # 内核的路径码：精确 / 窗口 / 窗口判定不了后精确
 KIND_FIN, KIND_INF, KIND_ZERO = 0, 1, 2         # 内核的类别码：有限 / 上溢 ±Inf / 零（合法零串或下溢，保号）

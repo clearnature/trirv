@@ -6,7 +6,7 @@ trirv_cc.py（TRV_CC=py）补齐函数指针三件套：
   2. 函数名作值 `fp = inc;`（fn-ptr decay，&sym 装载地址）
   3. 间接调用 `(*fp)(x)` / `(fp)(x)`（JALR）
 
-契约：同一份源码 py 后端与 C 后端（trirv_cc.c）退出码逐项一致——
+契约：同一份源码 py 后端与 C 后端（cc.c）退出码逐项一致——
 双后端同构口径（py 是参考实现，不是平行语义）。
 """
 import os

@@ -1,4 +1,4 @@
-/* trirv_arena.h — Arena 基础库接口（路线 B：蓝图 §二 ctx/ 子系统的地基，M0 交付物）。
+/* arena.h — Arena 基础库接口（路线 B：蓝图 §二 ctx/ 子系统的地基，M0 交付物）。
  *
  * 两种生命周期、两个池（ArenaSet）：
  *   - 全局持久池 persistent：符号表、全局 Type*、字符串驻留表——整次编译存活；

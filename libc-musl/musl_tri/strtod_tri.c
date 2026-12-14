@@ -7,7 +7,7 @@
  * 与上游差异：
  *   1. 上游经 stdio 内部 __floatscan（shgetc + 精确大数）——TriRV 无 FILE 子系统，
  *      直接字符解析。十进制 → TF45 的换算不在本文件里：
- *      #include "../../cc/trirv_declit.c"——与编译器的浮点字面量解析是**同一份源码**
+ *      #include "../../cc/declit.c"——与编译器的浮点字面量解析是**同一份源码**
  *      （B4.5-0′，DEF-FPARSE-01；docs/hard-gates.md G-FLOAT-PARSE）。
  *      此前这里是一套 base-10^16 的 96 位十进制大数 + 有损 sticky 走位，自述「≤20 位
  *      有效数字正确舍入」，2026-12-13 VM 实测：恰 20 位有效数字的输入小 10 倍
@@ -50,8 +50,8 @@ void sd_big_init(void)
     SD_BIG_INIT = 1;
 }
 
-/* 十进制 → TF45 的精确内核：与 cc/trirv_cc.c 包含的是同一个文件。 */
-#include "../../cc/trirv_declit.c"
+/* 十进制 → TF45 的精确内核：与 cc/cc.c 包含的是同一个文件。 */
+#include "../../cc/declit.c"
 
 /* ---- 解析辅助（字符码点风格，同 strtol_tri）---- */
 

@@ -30,7 +30,7 @@
 若省掉该槽，目标 slot 恰为 2187 的倍数时，slot×4 的低段为零但压缩后 off[slot]%2187 可非零，
 跳板无法补回地址低段（DEF-TRAMPO-LO-01）。
 安全性（验真实证）：
-  - 调用点活跃临时在 JAL 前已压 CSAVE 栈槽（cc/trirv_cc.c eval N_CALL：
+  - 调用点活跃临时在 JAL 前已压 CSAVE 栈槽（cc/cc.c eval N_CALL：
     「2) 保存活跃临时」先于「emit_jal」），t3=28 是 caller-clobbered 临时，
     veneer 三个槽的执行窗口内 t3 无人持有跨 JAL 存活的值。
   - JALR ra 链接 = JALR 下一条 = 原单槽 JAL ra 的返回地址（tryte 单位，
@@ -62,7 +62,7 @@ from _build_cache import (HOSTCC, HOST_STDCKDINT_INC, build_host_cc, ensure_trvo
                           unity_deps)  # noqa: E402
 import trirv_isa as isa  # noqa: E402
 
-CCSRC = os.path.join(R, "cc/trirv_cc.c")
+CCSRC = os.path.join(R, "cc/cc.c")
 VM = os.path.join(R, "vm/bin/trirv_vm")
 IMM13_LIM = 797161
 RUNTIME_UNITS = (("libc", "cc/trirv_libc.c", None), ("musl", "cc/trirv_musl.c", None),

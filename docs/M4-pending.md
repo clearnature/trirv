@@ -65,7 +65,7 @@ C23 特性变多会带来新的语义陷阱，替代覆盖按这个顺序加，�
 
 ## 性能待办（记档，不预建缓存）
 
-**`type_compatible` 的结构化回退**（[`../cc/trirv_type.c`](../cc/trirv_type.c) `:805`）：
+**`type_compatible` 的结构化回退**（[`../cc/type.c`](../cc/type.c) `:805`）：
 
 ```text
 现状：先 a == b 指针快路径（驻留保证同构只分配一次），不同才递归结构比较。
@@ -104,8 +104,8 @@ C23 特性变多会带来新的语义陷阱，替代覆盖按这个顺序加，�
 | [ ] | OBS-COMPLEX-TRUTH-01：`_Complex` 参与 `&&` / `\|\|` / 真值上下文未按 C 语义（两个分量都为 0 才为假），当前按结构体地址判真——`_Complex double c = {0,0}; c && 1` 编过且判真（B4-e 对账 X5 实测）。属 P5 载体模型范围，B4-e 不修 | 实跑：`tmp/routeb/b4e/probe/X5.c`，trirv_cc rc=0、产物存在 | P5 复数批（M5 预留）；修前须先定复数真值与数值转换语义 |
 | [x] | DEF-F2BOOL-CAST-01：`(_Bool)0.5` 与 `_Bool b=0.5;` 得 0（强转与初始化路径向零截断；赋值语句 `b=0.5` 已在 B4-d 修） | 基线红锁 6/17（B1–B3、B6–B12、B16 红，含实参/返回的两条拒收）；修后 `trirv_cc_f2bool.py` 17/0、`--red` 21/0；bool_conv 模块矩阵 129/0；L3 见账本 122 | 已修（I-35 / G-F2BOOL）：强转/声明/数组/成员/实参/返回统一 `emit_ftruth`，并放行实参与返回的浮点→Bool 真值转换 |
 | [x] | DEF-COMPOUND-AGG-01：`struct S s; s *= 1;` 被接受且不改值（聚合体左值配整数右值，C 约束违规；浮点右值一半已在 B4-d 拒掉） | 基线红锁 8/18（10 个聚合体负例全部 rc=0 且产物）；修后 `trirv_cc_compound_agg.py` 19/0、`--red` 22/0（含 `_Complex` 复合赋值正例）；boundary.c 增 3 个 @reject，矩阵 135/0；L3 见账本 123 | 已修（I-36 / G-COMPOUND-AGG）：解析层复合展开处按左值类型拒绝聚合体，不受 FLOAT_SEEN 门控；合法标量/成员/指针/结构体普通赋值回归 |
-| [x] | B4.5-0′：浮点字面量内核的架构级重写（DEF-FPARSE-01）✅（账本 115 / `4a6a341a` / `trirv_cc_fparse_edge.py` 69/0 `--red` 12/12 + `trirv_declit_unit.py` 12/0 `--red` 6/6；一份源码 `cc/trirv_declit.c` 两处包含、精确有理数、半升、窗口快速路径只出不等于精确路径就落回；自举两环实测产物与宿主逐字节相同） | 已解决：此前编译器侧与 libc 侧是两份各自转写的实现、测试 oracle 又是它们的转写——三处同错而门禁全绿（恰 20 位有效数字小 10 倍、进位写反、大指数 VM 触顶） | B4.5-0′ 已销（2026-12-13）；设计见 `B3-4-D4-UNBLOCK-PLAN.md` §9，门禁 G-FLOAT-PARSE，不变量 I-18 |
-| [x] | DEF-INCDOT-01：带 `..` 的 include 在自举下解析不了 ✅（同批修：`trirv_cc_include_dotdot.py` 13/0 `--red` 命中；预处理器在原始路径打不开时按词法规范化重试，开头的 `..` 保留、访问面不变） | 已解决：libc 侧 `#include "../../cc/trirv_declit.c"` 靠 `..` 找文件，宿主由操作系统解析能成，VM 沙箱按设计拒绝——同一个编译器源码宿主能编、guest 不能编，自举编译器重建不了自己的 libc。B4.5-0′ 自己引入、同批的自举探针查出 | 已销（2026-12-13） |
+| [x] | B4.5-0′：浮点字面量内核的架构级重写（DEF-FPARSE-01）✅（账本 115 / `4a6a341a` / `trirv_cc_fparse_edge.py` 69/0 `--red` 12/12 + `trirv_declit_unit.py` 12/0 `--red` 6/6；一份源码 `cc/declit.c` 两处包含、精确有理数、半升、窗口快速路径只出不等于精确路径就落回；自举两环实测产物与宿主逐字节相同） | 已解决：此前编译器侧与 libc 侧是两份各自转写的实现、测试 oracle 又是它们的转写——三处同错而门禁全绿（恰 20 位有效数字小 10 倍、进位写反、大指数 VM 触顶） | B4.5-0′ 已销（2026-12-13）；设计见 `B3-4-D4-UNBLOCK-PLAN.md` §9，门禁 G-FLOAT-PARSE，不变量 I-18 |
+| [x] | DEF-INCDOT-01：带 `..` 的 include 在自举下解析不了 ✅（同批修：`trirv_cc_include_dotdot.py` 13/0 `--red` 命中；预处理器在原始路径打不开时按词法规范化重试，开头的 `..` 保留、访问面不变） | 已解决：libc 侧 `#include "../../cc/declit.c"` 靠 `..` 找文件，宿主由操作系统解析能成，VM 沙箱按设计拒绝——同一个编译器源码宿主能编、guest 不能编，自举编译器重建不了自己的 libc。B4.5-0′ 自己引入、同批的自举探针查出 | 已销（2026-12-13） |
 | [x] | DEF-RELAX-01：弛豫判距混用两轮坐标，短分支错拒或静默错跳 | 基线 `4795732` 专锁 22/58 → 80/0；I-29、G-ASM-FIXPOINT、账本 116 | 已按布局定点分离计数与判定；[架构页](arch/asm-fixpoint.md) |
 | [x] | DEF-TRAMPO-LO-01：`TRV_COMPACT=1` 下目标 slot 为 2187 的倍数时，编码阶段按 slot*4 得到 lo=0、旧版省掉 ADDI；实际 packed `off[slot]%2187` 非零却无槽可写回，错跳 | `tests/trirv_cc_trampo.py` T6–T8：对齐目标 slot=225261（2187×103）、实际 tryte=698857（余 1204）；宿主 oracle 2751246，修前压缩 VM 无 stdout（rc=0），非压缩控制正确。修后锁 15/0、`--red` 3/3 | 已修：压缩 veneer 恒占低段 ADDI 槽，I-30、G-TRAMPO-LO；账本 117 |
 | [ ] | OBS-RELAX-TEXT-01：RAW 文本长分支可能按两槽计数但仅发射一槽 | 读码观察，未构造复现，不与 C 路径混记 | 手写 TRVO / 文本路专项复核 |

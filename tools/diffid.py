@@ -5,7 +5,7 @@
 两层：① 目标文件（.trvo）；② 最终链接（.trv，链 guest 运行库单元）。第三列 = 候选的 ASan/UBSan 构建。
 
 用法：tools/diffid.py <候选宿主二进制> <候选 ASan/UBSan 二进制> [--base <基线二进制>] [--expect N] [--expect-link N]
-输入 = 主树 cc/trirv_cc.c（自编译）+ tests/corpus/*.c + cpp/c/*.c，基线接受多少就比多少。
+输入 = 主树 cc/cc.c（自编译）+ tests/corpus/*.c + cpp/c/*.c，基线接受多少就比多少。
 
 基线不依赖 tmp/ 里的任何二进制：默认从提交 BASE_COMMIT 的源码重建，内容寻址缓存在 tmp/build_cache/。
 --base 可换别的基线。设了 TRV_DIFFID_LIBS 就用那个目录下的 libc/musl/rt 单元，否则运行库单元由候选现编
@@ -58,9 +58,9 @@ OUT = _bootstrap.scratch("diffid")               # 进程专属目录：并发�
 os.makedirs(OUT, exist_ok=True)                  # scratch() 只建父目录；产物写不出 = 基线「全拒」的假红（2026-12-13 实测）
 CACHE = os.path.join(ROOT, "tmp", "build_cache")
 BASE_COMMIT = "304ee8e"                 # 现行基线（基线史见模块说明）；2026-12-14 因窄化收敛（M3-04）再前移
-BASE_FILES = ("cc/trirv_cc.c", "cc/trirv_arena.c", "cc/trirv_arena.h", "cc/trirv_type.c", "cc/trirv_type.h",
+BASE_FILES = ("cc/cc.c", "cc/arena.c", "cc/arena.h", "cc/type.c", "cc/type.h",
               "cpp/c/port_host/stdckdint.h", "cpp/c/port/stdckdint.h")
-BASE_OPTIONAL_FILES = ("cc/trirv_declit.c",)  # 4347419 起 cc/trirv_cc.c 把精确字面量内核作为同一翻译单元包含
+BASE_OPTIONAL_FILES = ("cc/declit.c",)  # 4347419 起 cc/cc.c 把精确字面量内核作为同一翻译单元包含
 RUNTIME_UNITS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),
                  ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
 SAN_MARK = re.compile(r"AddressSanitizer|UndefinedBehaviorSanitizer|LeakSanitizer|runtime error:")
@@ -97,7 +97,7 @@ def build_base():
     os.makedirs(CACHE, exist_ok=True)
     tmp = exe + ".tmp.%d" % os.getpid()
     r = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", os.path.join(src, "cpp/c/port_host"),
-                        "-o", tmp, os.path.join(src, "cc/trirv_cc.c")], capture_output=True, text=True, timeout=600)
+                        "-o", tmp, os.path.join(src, "cc/cc.c")], capture_output=True, text=True, timeout=600)
     if r.returncode:
         sys.exit("diffid: 基线源码 %s 编译失败：%s" % (commit[:7], r.stderr.strip()[-300:]))
     os.replace(tmp, exe)
@@ -164,11 +164,11 @@ def main():
         if not os.path.exists(p):
             print("差分恒等：没跑成——二进制不存在：%s" % p, file=sys.stderr)
             return 2
-    self_src = os.environ.get("TRV_DIFFID_SELF") or os.path.join(ROOT, "cc", "trirv_cc.c")
+    self_src = os.environ.get("TRV_DIFFID_SELF") or os.path.join(ROOT, "cc", "cc.c")
     inputs = [("self", self_src, ["-I", "cpp/c/port"])]
     for pat in ("tests/corpus/*.c", "cpp/c/*.c"):
         for f in sorted(glob.glob(os.path.join(ROOT, pat))):
-            # tests/corpus 的白盒语料 `#include "trirv_arena.c"` 这类要仓库根与 cc/ 在搜索路径上
+            # tests/corpus 的白盒语料 `#include "arena.c"` 这类要仓库根与 cc/ 在搜索路径上
             extra = ["-I", "cpp/c/port"] + (["-I", ".", "-I", "cc"] if "/tests/corpus/" in f else
                                             (["-I", "cpp/c", "-I", "cc"] if "/cpp/c/" in f else []))
             inputs.append((os.path.relpath(f, ROOT), f, extra))

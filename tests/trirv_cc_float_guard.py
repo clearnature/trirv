@@ -421,7 +421,7 @@ def run_neg(cc, d, src, needle, i):
 
 
 def build_mutant(d, tag, repls):
-    """从 cc/trirv_cc.c 的临时副本构建变异编译器。每个 (正则, 替换) 必须恰好命中 1 处——锚点失效时
+    """从 cc/cc.c 的临时副本构建变异编译器。每个 (正则, 替换) 必须恰好命中 1 处——锚点失效时
     报失败而不是静默跳过（逼着本套件随源码演进）。"""
     with open(CCSRC) as f:
         src = f.read()

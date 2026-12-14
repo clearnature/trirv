@@ -111,7 +111,7 @@ M3 完成前必须补齐的四样（用户 2026-12-10 裁决）：HIR 校验器�
   5. `G-M3-5e`（零影响）：产物逐字节相同（差分恒等 + L3 固定点）。
   6. 运行时开关只能加严（`TRV_VERIFY=strict`：PARTIAL → REJECT）；不存在「关掉校验」的开关。
 - **`peephole` 特别条款（用户 2026-12-10 补 1 要求确认默认态；A14 已按条款接线）**：`peephole` **默认关闭**
-  （`cc/trirv_cc.c:13053` `if(getenv("TRV_PEEP")) peephole();`，13051 注释「默认关闭。仅在 `TRV_PEEP=1` 时启用供研究」）。
+  （`cc/cc.c:13053` `if(getenv("TRV_PEEP")) peephole();`，13051 注释「默认关闭。仅在 `TRV_PEEP=1` 时启用供研究」）。
   因此 `A14` **可以先不覆盖它的运行路径**，但锁必须写死一条：**`peephole` 一旦转正（默认开启或进入发布构建），
   必须先接入 `hir_verify_stage`，否则锁红**。今天它的风险是「研究开关」，不是「生产路径」。
 - **负责批次**：`A14`（排在 M3-3c 最前，先定接口再写 A12/A13，避免写完返工调用模式）。
@@ -408,7 +408,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
   「为什么现在不补」；表里没有的缺口一律 FAIL。
 - **能红自证**：三例——(a) 从 ITAB 删 `LW` → 正向报；(b) 加回 `SEQ` → 反向报；(c) 把一条 VM 三元组加进
   非豁免区 → 正向报。三例都必须在 `tests/` 里有对应用例，不许只手工试一次。
-- **实现口径**：锁是 Python（`tests/` 下），从 `vm/trirv_vm.c` 的 `IDEFS[]` 与 `cc/trirv_cc.c` 的 `ITAB[]`
+- **实现口径**：锁是 Python（`tests/` 下），从 `vm/trirv_vm.c` 的 `IDEFS[]` 与 `cc/cc.c` 的 `ITAB[]`
   正则/解析取值——**不复制第二份表**，避免「锁里那张表」与源码不同步（同 G-M3-5c 的理由）。
 - **状态**：**已落地**（2026-12-10 合并批；2026-12-11 补 F 组四层对照）。`tests/trirv_cc_itab_lock.py` 26 项 + `--red` 三种注入红自证；
   豁免表在测试里逐条带依据编号，并与 [`arch/isa-port-audit.md`](arch/isa-port-audit.md) §2 对账（编号缺一即红）。
@@ -439,10 +439,10 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 **编号** G-FLOAT-PARSE · **名称** 浮点字面量：host/guest 同一份精确换算内核 · **里程碑** TF45 解封批次 4 / B4.5-0′
 （DEF-FPARSE-01）· **状态** **已落地**（2026-12-13；验收记录见下）。
 
-- **触发条件**：任何改动 `cc/trirv_declit.c`、两处接入点（`cc/trirv_cc.c` 的字面量解封与
+- **触发条件**：任何改动 `cc/declit.c`、两处接入点（`cc/cc.c` 的字面量解封与
   `libc-musl/musl_tri/strtod_tri.c`）、舍入或归一化规则、窗口路径的批次；以及任何新增「十进制文本 → TF45」的路径。
 - **验收标准**（每条都要有实测记录）：
-  1. **一份源码两处包含**：编译器与 libc `#include` 的是同一个 `cc/trirv_declit.c`，中间没有第二份实现，
+  1. **一份源码两处包含**：编译器与 libc `#include` 的是同一个 `cc/declit.c`，中间没有第二份实现，
      没有任何分支绕开它。
   2. **十进制幂只以精确整数参与**：全程无 binary64 / IEEE 754 / 宿主 `strtod` / `struct.pack` 中间商
      （ADR-56 D3、ADR-50 零浮点锁）。
@@ -536,7 +536,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 **编号** G-DIFFID · **名称** 候选编译器与基线编译器的产物逐字节相同 · **里程碑** M2-3b 起每批 ·
 **状态** **已落地**（退出码与接受数下限 2026-12-13 加；此前只打印）。
 
-- **触发条件**：任何改动 `cc/trirv_cc.c` 及其 `#include` 的模块（`trirv_arena.c`、`trirv_type.c`、`trirv_declit.c`）、
+- **触发条件**：任何改动 `cc/cc.c` 及其 `#include` 的模块（`arena.c`、`type.c`、`declit.c`）、
   对象格式、链接规则的批次；基线前移。
 - **验收标准**：`python3 tools/diffid.py <候选宿主二进制> <候选 ASan/UBSan 二进制>` 退出码 0，且
   - 目标文件层：基线接受数 ≥ 登记（48）、与基线不同 0；
@@ -579,7 +579,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
   [`INVARIANTS.md`](INVARIANTS.md) 的「HIR 校验器接口」一节。
 - **定长表纪律**：任何里程碑新增的定长表都过 G-M3-3 的四条验收标准。
 - **形态矩阵常态化**：每个新特性落地，所属模块的矩阵（[`tests/matrix/`](../tests/matrix/README.md)）扩展至少 3 个正例 + 3 个边界例。
-- **M5 预留不进生产路径**：`trirv_type.c` 的 24 个 C++ 预留函数不得被 `cc/trirv_cc.c` 调用（锁 L11）；覆盖率按生产 / 预留两列报
+- **M5 预留不进生产路径**：`type.c` 的 24 个 C++ 预留函数不得被 `cc/cc.c` 调用（锁 L11）；覆盖率按生产 / 预留两列报
   （[`INVARIANTS.md`](INVARIANTS.md) §六）。
 - **新增内存对象先登记**：跨函数存活的堆对象 / 定长表在 [`OWNERSHIP.md`](OWNERSHIP.md) 加行是提交的一部分（G-MEM-1 第 1 条）。
 - **能力表述分层**：「宿主 sanitizer 检测 `trirv_cc` 自身」与「`trirv_cc` 给 guest 提供 sanitizer」不许混写；
@@ -590,6 +590,6 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
   R-6/R-7 因纯文本正则会假红，**不造假门禁**，待 clang-tidy 类型信息标定后另批接入。新增规则先问「能不能机检且不假红」，
   不能就写进 ADR 的不收录段，不堆规则清单。
 - **改动面精准映射（ADR-58）**：pre-commit 只在「变更 = `tests/` 下单个非共享脚本」时收窄到 `--only` 单套件
-  （`trirv_gate_impact.py` 判据，绿 15/0、`--red` 4/0）。**严禁按 `cc/` 源码模块细分**——`trirv_cc.c` unity include
-  `trirv_type.c`，按模块切会漏检；共享 `_*.py`、`run_all_tests.py`、多脚本变更一律回退三档。
+  （`trirv_gate_impact.py` 判据，绿 15/0、`--red` 4/0）。**严禁按 `cc/` 源码模块细分**——`cc.c` unity include
+  `type.c`，按模块切会漏检；共享 `_*.py`、`run_all_tests.py`、多脚本变更一律回退三档。
   JIT/AOT 与容器化不接入：当前瓶颈是编译与 Mach-O 首执行校验，不在 VM 解释速度，项目亦无 Docker 层。

@@ -61,7 +61,7 @@ TRIRV 的 int 与 long long 同宽 9 tryte，窄化=无操作（符合"char mod-
 是 uint64，装不下 9.85e20 → 截断仅 warning；`==比较`两处同截断巧合自洽、
 `rest >= SD_P44` 这类数学界则错位。
 
-### 4. cc/trirv_cc.c（trirv 仓，未提交）
+### 4. cc/cc.c（trirv 仓，未提交）
 
 collect_decls 补 `case N_CAST: collect_decls(n->e); break;`——
 `*(int*)&x` 的取址藏在 cast 里漏预标 spilled → trirv_cc 报

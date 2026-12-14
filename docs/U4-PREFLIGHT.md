@@ -14,7 +14,7 @@
 ### 1.1 完整控制流
 
 ```
-eval_cast(Node *n, int d0)                              cc/trirv_cc.c:10822
+eval_cast(Node *n, int d0)                              cc/cc.c:10822
   │
   ├─ n->k == N_CAST ? ─────────否────────> return -1                      (10896)
   │       │ 是

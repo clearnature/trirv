@@ -2,7 +2,7 @@
 """实现标准锁定（STD-TRV-SELFHOST-03 v2，docs/ARCH-ROUTE-B-BLUEPRINT.md）。
 
 编译器**用什么语言写**（实现语言标准）与编译器**能编译什么语言**（目标语言标准
-STD-TRV-LANG-02）是两件事。目标语言扩到 C23/C++23 的同时，`cc/trirv_cc.c` 自身留在
+STD-TRV-LANG-02）是两件事。目标语言扩到 C23/C++23 的同时，`cc/cc.c` 自身留在
 「C23 精选工程子集」里——理由：自举链的最弱一环是 trirv_cc 自己；新特性的边界缺陷不与
 编译器自举耦合；自举固定点通过不再能拦住有人在编译器源码里写某个新特性，所以实现标准
 独立于 trirv_cc 的能力、由本套件锁成门禁。
@@ -34,7 +34,7 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
 
   A. 第 1 列·宿主标准：`$HOSTCC -std=c23 -pedantic -pedantic-errors -Wall -Wextra -Werror`
      （ADR-45 v2：C23 档；放行哪些特性由 B 的禁用表决定，不再靠标准档位）
-     编译 unity 入口 cc/trirv_cc.c，并把每个模块 .c（trirv_type.c 及后续新增的统一编译器
+     编译 unity 入口 cc/cc.c，并把每个模块 .c（type.c 及后续新增的统一编译器
      模块）再独立编译一次，全部零诊断。非 ISO 的宿主库依赖只允许白名单（现仅 `strdup`，
      POSIX/C23）——在严格模式隐藏它的宿主（glibc）上以隐式声明诊断形式出现，其余一律失败。
   B. 词法锁（与编译器无关）：去注释/字面量后，禁用表里的 C11/C23 关键字、头文件宏形态、
@@ -88,7 +88,7 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
         在 VM 外 / 内运行 exit=0；plain char 作结果类型三列都编不过（放行不等于放水）；
      ② 该头在编译器源码的依赖闭包里（_build_cache.unity_deps 跟进尖括号 include → 内容寻址缓存随它失效），
         并同样受 B/C/E/F/H/I 词法锁约束——位运算锁覆盖整个闭包，不只 cc/；
-     ③ 编译器源码确实自用了它（cc/trirv_arena.c 两处尺寸计算）；
+     ③ 编译器源码确实自用了它（cc/arena.c 两处尺寸计算）；
         ④ 宿主构建入口生效：带上 -I cpp/c/port_host 后，-H 显示宿主编译器包含的是仓库的头，不是工具链自带的。
   L. 类型字符串单调棘轮（ADR-48，M2-3）：编译器里「类型当字符串用」的通道分批换成 `Type*`。四个计数只降不升，
      且上限表必须等于当前实测（TY_RATCHET）：回升即 FAIL；下降了就同批下调表值，免得旧上限留出回涨的空间。
@@ -105,18 +105,18 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
      ③ ADR-51 的 8.2 节在、标题带「已批准」、不再留「待批准」、8 个函数与链外站点逐个列出。任一不符即 FAIL。
      新调用不得增加；退役（全部或部分）= 同一提交里改地板值、删 / 改站点锚、改 ADR 8.2。能红自证：地板值下调 /
      ADR 状态退回 / 锚外新增站点 / 锚上删一处，各被报出。
-  L2. 函数行数棘轮（2026-12-07 用户批准）：cc/trirv_cc.c 的常规函数硬上限 500 行（FUNC_LEN_CAP）；存量超线函数
+  L2. 函数行数棘轮（2026-12-07 用户批准）：cc/cc.c 的常规函数硬上限 500 行（FUNC_LEN_CAP）；存量超线函数
      登记在 FUNC_LEN_OVER 里，只降不升，且表值必须等于当前实测——涨了即 FAIL，降了就同批下调，降到上限以内
      就从表里删掉。行数 = 签名首行到行首 '}'，注释行计入。不搞双阈值；M3 拆中端后 eval_r 回到上限以内。
      能红自证：501 行的新函数、涨 1 行的存量函数、降 1 行的存量函数都必须被报出来；恰 500 行的放行。
-  L3. 进度账本（2026-12-07 用户批准）：docs/progress-ledger.json 每个改动 cc/trirv_cc.c 的批次一条
+  L3. 进度账本（2026-12-07 用户批准）：docs/progress-ledger.json 每个改动 cc/cc.c 的批次一条
      （批次、源码指纹、四项棘轮、自举堆峰值、L3 与差分结果）。本锁核对最后一条贴着当前源码指纹与当前四项实测、
      堆峰值不越 60.0% 红线、各批棘轮只降不升、批次与指纹不重复。堆峰值锁不复测（归 tests/trirv_selfhost_heap.py）。
      看板：python3 tools/ledger_show.py。能红自证：指纹过期 / 棘轮不符 / 堆越线 / 棘轮回升各被报出。
 
 范围 = Stage0 种子要编译的全部源码，自动发现（见 compiler_sources）：`cc/` 顶层的
-trirv_*.c/.h + 子系统目录 ctx/ lex/ type/ sema/ hir/ cg/，现为 `cc/trirv_cc.c`（unity 包含
-`trirv_arena.c/.h`、`trirv_type.c/.h`）。运行库（`cc/trirv_libc.c` 等）是 guest 侧目标代码，归 LANG-02 与 L3 管，不在此列。
+trirv_*.c/.h + 子系统目录 ctx/ lex/ type/ sema/ hir/ cg/，现为 `cc/cc.c`（unity 包含
+`arena.c/.h`、`type.c/.h`）。运行库（`cc/trirv_libc.c` 等）是 guest 侧目标代码，归 LANG-02 与 L3 管，不在此列。
 ASan/UBSan 下的全量执行由 `run_all_tests.py --san` 承担。
 函数地址作静态初值（蓝图禁用项）本套件不查（自举源码不用它）；M2-3a B4（2026-12-07）起 trirv_cc 收
 f / &f / 强转三种直接形态，归 tests/trirv_cc_fn_addr_static.py 管，L 节另有一个语义锚。
@@ -140,15 +140,19 @@ ROOT = _bootstrap._R
 CC_DIR = os.path.join(ROOT, "cc")
 
 # Stage0 种子编译的实现源码 = 自动发现，新增模块无需改本文件：
-#   cc/ 顶层的 trirv_*.c/.h（unity 入口 cc/trirv_cc.c 也在其中）+ 子系统目录下的全部 .c/.h。
+#   cc/ 顶层的 trirv_*.c/.h（unity 入口 cc/cc.c 也在其中）+ 子系统目录下的全部 .c/.h。
 # A 编译 unity 入口，并把每个模块 .c 再独立编译一次（unity 包含会掩盖缺失的 #include）；
 # B/C 逐文件检查——命中时报出真实文件名与行号（unity 展开后的行号对不上源文件）。
-UNITY_SRC = os.path.join("cc", "trirv_cc.c")
-KNOWN_SEED_SOURCES = {UNITY_SRC, os.path.join("cc", "trirv_arena.c"), os.path.join("cc", "trirv_arena.h"),
-                      os.path.join("cc", "trirv_type.c"), os.path.join("cc", "trirv_type.h")}
+UNITY_SRC = os.path.join("cc", "cc.c")
+KNOWN_SEED_SOURCES = {UNITY_SRC, os.path.join("cc", "arena.c"), os.path.join("cc", "arena.h"),
+                      os.path.join("cc", "type.c"), os.path.join("cc", "type.h")}
 # 蓝图 §二 的六个子系统落地目录（ctx/ lex/ type/ sema/ hir/ cg/），出现即纳入
 SUBSYSTEM_DIRS = ("ctx", "lex", "type", "sema", "hir", "cg")
 # cc/ 下的目标侧代码（guest 运行库/固件/工具）：归 LANG-02 与 L3 管，不是编译器实现
+# 去前缀后的编译器核心源码（2026-12-14 命名规范化；不再靠 trirv_ 前缀识别）。
+CORE_SOURCES = {"cc.c", "cc.h", "type.c", "type.h", "arena.c", "arena.h",
+                "hir.c", "hir.h", "declit.c", "declit.h"}
+
 NON_COMPILER_SOURCES = {
     "trirv_bchar_libc.c", "trirv_bin.c", "trirv_binmem.c", "trirv_busybox.c", "trirv_crt.c",
     "trirv_firmware.c", "trirv_guest_math.c", "trirv_guest_mem.c", "trirv_libc.c",
@@ -172,6 +176,8 @@ def compiler_sources(cc_dir):
                     dns.sort()
                     out += [os.path.relpath(os.path.join(dp, fn), cc_dir).replace(os.sep, "/")
                             for fn in sorted(fns) if fn.endswith((".c", ".h"))]
+        elif name in CORE_SOURCES:
+            out.append(name)
         elif name.startswith("trirv_") and name.endswith((".c", ".h")) and name not in NON_COMPILER_SOURCES:
             out.append(name)
     return out
@@ -187,7 +193,7 @@ INCLUDE_DIRS = ["cc"] + [os.path.join("cc", d) for d in SUBSYSTEM_DIRS
 
 # 第 1 列：蓝图原命令（拍板口径另加 -pedantic-errors）+ 允许「隐式声明」降为警告以便套用 POSIX 白名单。
 # -std=c23（ADR-45 v2，2026-12-05）：C23 档——放行哪些特性由 B 的禁用表决定，不再靠标准档位。
-# <stdckdint.h>（ADR-45 v2 放行，cc/trirv_arena.c 自用）是仓库自带的标准头，经 cpp/c/port_host 的转发头提供
+# <stdckdint.h>（ADR-45 v2 放行，cc/arena.c 自用）是仓库自带的标准头，经 cpp/c/port_host 的转发头提供
 # （_build_cache.HOST_STDCKDINT_INC；guest 两列走 -I cpp/c/port 与 -I cpp/c/port_tcc）——三列同源，不用宿主
 # 工具链恰好自带的那个头。
 STRICT_FLAGS = ["-std=c23", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
@@ -233,8 +239,8 @@ TOKEN_EXCEPTIONS = {
     # 这是实现源码对非 ISO C99 的**唯一现存依赖**：没有 __int128 的严格 C99 宿主
     # （如 MSVC、32 位目标）编不出宿主版 trirv_cc——Stage0 种子可移植性的待办项。
     "__int128": (
-        ("cc/trirv_cc.c", "typedef __int128 tri_wide;"),
-        ("cc/trirv_cc.c", "typedef unsigned __int128 tri_uw;"),
+        ("cc/cc.c", "typedef __int128 tri_wide;"),
+        ("cc/cc.c", "typedef unsigned __int128 tri_uw;"),
     ),
 }
 
@@ -635,7 +641,7 @@ def non_posix_implicit(diag):
 # （_mask_exempt 按锚定位，不依赖 raw/stripped 行号对齐）。豁免 = TY_EXEMPT 表登记过的
 # 设计边界，只减不增；未登记的新标注一律锁红。
 TY_RATCHET = [
-    ("ty_decl", "cc/trirv_cc.c 里 const char *ty 声明（完整标识符，任意空白）", 15),
+    ("ty_decl", "cc/cc.c 里 const char *ty 声明（完整标识符，任意空白）", 15),
     ("bridge", "type_from_string( + type_to_string( 调用点（8 处全部登记豁免后应=0）", 0),
     ("ty_helper", "字符串类型助手调用点（闭集函数名，不含定义与前置声明）", 8),
     ("ty_strcmp", "strcmp / strncmp 实参里直接出现类型串变量名的调用点（C5-1 清点 +cts|aty；B8-d：2820 分派 type_same 语义化后除名；"
@@ -878,7 +884,7 @@ def _call_args(code, name):
 
 
 def ty_ratchet_counts(code, strchr_excl=()):
-    """对 strip_c + blank_directives 之后的 cc/trirv_cc.c 数五项。strchr_excl = EXCL 排除行下标集。"""
+    """对 strip_c + blank_directives 之后的 cc/cc.c 数五项。strchr_excl = EXCL 排除行下标集。"""
     code = code if not strchr_excl else code
     c = {}
     c["ty_decl"] = len(re.findall(r"const\s+char\s*\*\s*ty(?![A-Za-z0-9_])", code))
@@ -1003,7 +1009,7 @@ _FL_HEAD = re.compile(r"^(?:static\s+|const\s+|unsigned\s+|struct\s+)*(?:[A-Za-z
 
 
 def func_lengths(code):
-    """对 strip_c + blank_directives 之后的 cc/trirv_cc.c 量每个顶层函数定义的行数：签名首行到行首 '}'。
+    """对 strip_c + blank_directives 之后的 cc/cc.c 量每个顶层函数定义的行数：签名首行到行首 '}'。
     签名行在行首、含 '('、不以 ';' 结尾（typedef 不算），其后最多隔 12 行出现行首 '{'（或同一行起花括号）。"""
     lines = code.split("\n")
     out, i, n = {}, 0, len(lines)
@@ -1062,7 +1068,7 @@ LEDGER_KEYS = ("batch", "commit", "src_sha256_16", "ratchet", "heap_peak_tryte")
 
 
 # ---- L11 M5 预留函数（用户 2026-12-10 裁决一）----------------------------------------------
-# trirv_type.c 里给 C++ 前端（M5）预留的类型 API：保留、白盒可以测，但生产路径（cc/trirv_cc.c 的 C 路径）里
+# type.c 里给 C++ 前端（M5）预留的类型 API：保留、白盒可以测，但生产路径（cc/cc.c 的 C 路径）里
 # 不得出现任何调用点——不论是否在 #ifdef 里、运行时是否可达。名单与 docs/INVARIANTS.md「M5 预留」同源。
 M5_RESERVE = {
     "class": ("type_class_set", "type_is_class", "type_class_info", "type_class_same", "is_record", "class_of",
@@ -1116,25 +1122,25 @@ def _fn_spans(stripped):
 
 def m5_reserve_violations(cc_code, ty_code, doc_text="", groups=None):
     """返回违规说明列表（空 = 通过）：
-    ① 名单里的名字在 trirv_type.c 里没有定义；② cc/trirv_cc.c 里出现调用点；
-    ③ trirv_type.c 里预留组之外的函数调用它；④ 给了 doc_text 时，名单里的名字没登记在文档里。"""
+    ① 名单里的名字在 type.c 里没有定义；② cc/cc.c 里出现调用点；
+    ③ type.c 里预留组之外的函数调用它；④ 给了 doc_text 时，名单里的名字没登记在文档里。"""
     groups = M5_RESERVE if groups is None else groups
     names = set(n for g in groups.values() for n in g)
     bad = []
     for n in sorted(names):
         if not re.search(r"\b%s\s*\(" % re.escape(n), ty_code):
-            bad.append("trirv_type.c 里没有定义 %s" % n)
+            bad.append("type.c 里没有定义 %s" % n)
         if doc_text and not re.search(r"\b%s\b" % re.escape(n), doc_text):
             bad.append("docs/INVARIANTS.md 未登记 %s" % n)
         for m in re.finditer(r"\b%s\s*\(" % re.escape(n), cc_code):
-            bad.append("cc/trirv_cc.c L%d 调用了 %s" % (cc_code.count("\n", 0, m.start()) + 1, n))
+            bad.append("cc/cc.c L%d 调用了 %s" % (cc_code.count("\n", 0, m.start()) + 1, n))
     spans = _fn_spans(ty_code)
     for n in sorted(names):
         for m in re.finditer(r"\b%s\s*\(" % re.escape(n), ty_code):
             owner = next((nm for nm, a, b in spans if a <= m.start() <= b), None)
             if owner is None or owner == n or owner in names:
                 continue               # 定义本身，或预留组内部互调
-            bad.append("trirv_type.c 的 %s（L%d）调用了 %s" % (owner, ty_code.count("\n", 0, m.start()) + 1, n))
+            bad.append("type.c 的 %s（L%d）调用了 %s" % (owner, ty_code.count("\n", 0, m.start()) + 1, n))
     return bad
 
 
@@ -1183,7 +1189,7 @@ def ledger_violations(led, src_sha16, counts, capacity, redline):
         return bad
     last = ent[-1]
     if last["src_sha256_16"] != src_sha16:
-        bad.append("最后一条（%s）的源码指纹 %s 不是当前的 %s：改了 cc/trirv_cc.c 就要补一条" % (
+        bad.append("最后一条（%s）的源码指纹 %s 不是当前的 %s：改了 cc/cc.c 就要补一条" % (
             last["batch"], last["src_sha256_16"], src_sha16))
     if last["ratchet"] != counts:
         bad.append("最后一条（%s）的棘轮 %r 与当前实测 %r 不一致" % (last["batch"], last["ratchet"], counts))
@@ -1251,7 +1257,7 @@ def main():
             print("FAIL %s%s" % (tag, (": " + detail) if detail else ""))
 
     # ---------- A. 第 1 列·宿主标准 ----------
-    check("范围发现含已知种子源（trirv_cc.c / trirv_arena.[ch] / trirv_type.[ch]）：%d 个文件" % len(LINT_SOURCES),
+    check("范围发现含已知种子源（cc.c / trirv_arena.[ch] / trirv_type.[ch]）：%d 个文件" % len(LINT_SOURCES),
           KNOWN_SEED_SOURCES <= set(LINT_SOURCES), "漏：%s" % sorted(KNOWN_SEED_SOURCES - set(LINT_SOURCES)))
     good, diag, allowed = strict_compile(UNITY_SRC, INCLUDE_DIRS)
     check("A 第 1 列 %s -std=c23 -pedantic -pedantic-errors -Wall -Wextra -Werror：%s" % (HOSTCC, UNITY_SRC),
@@ -1462,8 +1468,8 @@ int main(int argc, char **argv){
     ex_ok = "typedef __int128 tri_wide;\n"
     ex_bad = ("typedef __int128 tri_wide;\n"
               "static tri_wide sh(tri_wide a){ return (__int128)(a >> 1); }\n")
-    h1, _ = lint_source(ex_ok, "cc/trirv_cc.c")
-    h2, _ = lint_source(ex_bad, "cc/trirv_cc.c")
+    h1, _ = lint_source(ex_ok, "cc/cc.c")
+    h2, _ = lint_source(ex_bad, "cc/cc.c")
     check("D 例外表精确到行：登记行放行、同 token 出现在别处即报",
           not h1 and any("__int128" in h[2] for h in h2))
     check("D POSIX 白名单解析：strdup 放行、其它拒绝",
@@ -1473,13 +1479,13 @@ int main(int argc, char **argv){
     # 范围发现必须能红：新增模块/子系统目录自动纳入；目标侧代码、脚本、非子系统目录不误收
     tmp = _bootstrap.run_dir()
     tmp_cc = os.path.join(tmp, "cc")
-    for rel in ("trirv_cc.c", "trirv_type.c", "trirv_type.h", "trirv_arena.c", "trirv_arena.h",
+    for rel in ("cc.c", "type.c", "type.h", "arena.c", "arena.h",
                 "trirv_hir.c", "trirv_libc.c", "trirv_guest_math.c", "trirv_cc.py", "notes.md",
                 "ctx/trirv_ctx.c", "hir/pass_layout.c", "tools/trirv_tool.c", "cc/__pycache__/x.c"):
         p = os.path.join(tmp_cc, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         open(p, "w").close()
-    must = {"trirv_arena.c", "trirv_arena.h", "trirv_hir.c", "ctx/trirv_ctx.c", "hir/pass_layout.c"}
+    must = {"arena.c", "arena.h", "trirv_hir.c", "ctx/trirv_ctx.c", "hir/pass_layout.c"}
     must_not = {"trirv_libc.c", "trirv_guest_math.c", "trirv_cc.py", "notes.md",
                 "tools/trirv_tool.c", "cc/__pycache__/x.c"}
     found = set(compiler_sources(tmp_cc))
@@ -1509,8 +1515,8 @@ int main(int argc, char **argv){
           good, diag.strip()[-400:])
 
     # ---------- G. `_Static_assert` 三列自证（ADR-45）：真断言三列都过，假断言三列都红 ----------
-    # 样本带上共享头 trirv_arena.h、编译带自举口径的 -I：顺带验证垫片块本身在三列都编得过。
-    SA_TRUE = ('#include "trirv_arena.h"\n'
+    # 样本带上共享头 arena.h、编译带自举口径的 -I：顺带验证垫片块本身在三列都编得过。
+    SA_TRUE = ('#include "arena.h"\n'
                'enum { K_COUNT = 3 };\nstatic int tbl[K_COUNT];\n'
                '_Static_assert(sizeof tbl / sizeof tbl[0] == K_COUNT, "tbl 对齐枚举");\n'
                '_Static_assert(sizeof(void *) >= sizeof(int), "指针不窄于 int");\n'
@@ -1607,20 +1613,20 @@ int main(int argc, char **argv){
     # 垫片自证。承重的列是宿主产物构建（-std=gnu11，tests/_build_cache.py）：那里 bool / nullptr 不是关键字。
     # tri-tcc 默认模式报 __STDC_VERSION__ = 199901L，但原生就认这四个词（2026-12-06 实测：-nostdinc、不加 -D
     # 也编得过）——垫片对它不是必需，靠 #ifndef 守卫与它的内建不冲突；下面把这条事实也钉成检查。
-    SHIM_SRC = ('#include "trirv_arena.h"\n'
+    SHIM_SRC = ('#include "arena.h"\n'
                 'static bool ready(void){ return true; }\n'
                 'int main(void){ bool b = false; void *p = nullptr; return (ready() == b || p != nullptr) ? 1 : 0; }\n')
     shim_c, noshim_c = os.path.join(tmp, "shim.c"), os.path.join(tmp, "shim_nohdr.c")
     with open(shim_c, "w") as fp:
         fp.write(SHIM_SRC)
     with open(noshim_c, "w") as fp:
-        fp.write(SHIM_SRC.replace('#include "trirv_arena.h"\n', ""))
+        fp.write(SHIM_SRC.replace('#include "arena.h"\n', ""))
     good, diag, _ = strict_compile(noshim_c, std="-std=gnu11")
     check("J 宿主 -std=gnu11（产物构建档位）：没有垫片，bool 编不过（垫片承重的前提）",
           not good and "bool" in diag, diag.strip()[-300:])
     good, diag, _ = strict_compile(shim_c, ("cc",), std="-std=gnu11")
     check("J 宿主 -std=gnu11：共享头垫片补上 bool / true / false / nullptr，编得过", good, diag.strip()[-300:])
-    for rel in ("cc/trirv_arena.h", "cc/trirv_type.h", "tests/corpus/trirv_type_whitebox.c"):
+    for rel in ("cc/arena.h", "cc/type.h", "tests/corpus/trirv_type_whitebox.c"):
         with open(os.path.join(ROOT, rel), encoding="utf-8") as fp:
             text = fp.read()
         check("J 垫片在位：%s" % rel,
@@ -1696,9 +1702,9 @@ int main(int argc, char **argv){
         check("K tri-tcc：plain char 作结果类型编不过（红）", not okc and "does not match any association" in both, both[-300:])
     check("K 依赖闭包含 <stdckdint.h> 实现与宿主转发头（内容寻址缓存随它们失效）：%s" % " ".join(CLOSURE_SOURCES),
           {"cpp/c/port/stdckdint.h", "cpp/c/port_host/stdckdint.h"} <= set(CLOSURE_SOURCES), CLOSURE_SOURCES)
-    with open(os.path.join(ROOT, "cc", "trirv_arena.c"), encoding="utf-8") as fp:
+    with open(os.path.join(ROOT, "cc", "arena.c"), encoding="utf-8") as fp:
         arena_text = fp.read()
-    check("K 编译器源码自用 <stdckdint.h>：cc/trirv_arena.c 引入并有两处 ckd_add 尺寸计算",
+    check("K 编译器源码自用 <stdckdint.h>：cc/arena.c 引入并有两处 ckd_add 尺寸计算",
           "#include <stdckdint.h>" in arena_text and arena_text.count("ckd_add(") == 2,
           "include=%s ckd_add=%d" % ("#include <stdckdint.h>" in arena_text, arena_text.count("ckd_add(")))
     with open(os.path.join(ROOT, "cpp", "c", "port", "stdckdint.h"), encoding="utf-8") as fp:
@@ -1719,7 +1725,7 @@ int main(int argc, char **argv){
           "rc=%d -H: %s" % (r.returncode, used))
 
     # ---------- L. 类型字符串单调棘轮（ADR-48，M2-3）----------
-    with open(os.path.join(ROOT, "cc", "trirv_cc.c"), encoding="utf-8") as fp:
+    with open(os.path.join(ROOT, "cc", "cc.c"), encoding="utf-8") as fp:
         cc_text = fp.read()
     cc_code = blank_directives(strip_c(cc_text))
     raw_lines = cc_text.split("\n")
@@ -1899,7 +1905,7 @@ int main(int argc, char **argv){
     # 「实现语言」与「目标语言」分开（本文件头注）：目标语言保 VLA（语义锚的正例），编译器自身源码
     # 零 VLA——栈帧全静态，宿主与目标机的栈调整差异面归零。检测用宿主 -Werror=vla（clang / gcc 都认，
     # 宏与枚举常数维度也认得出）；四份文件各自单独过一遍。
-    VLA_FILES = ["cc/trirv_cc.c", "cc/trirv_type.c", "cc/trirv_arena.c", "cc/trirv_libc.c"]
+    VLA_FILES = ["cc/cc.c", "cc/type.c", "cc/arena.c", "cc/trirv_libc.c"]
     vhits = []
     for rel in VLA_FILES:
         r = subprocess.run([HOSTCC, "-Werror=vla", "-fsyntax-only",
@@ -2091,8 +2097,8 @@ int main(int argc, char **argv){
     # 新增任何 /tmp、/var/tmp 或 tempfile.gettempdir() 引用即 FAIL（项目内 tmp/ 走 ROOT 拼接，不受影响）。
     _tmp_re = re.compile(r"""["']/tmp|["']/var/tmp|tempfile\.gettempdir\s*\(""")
     _tmp_allow = {
-        ("cc/trirv_cc.c", "/tmp/map.dump"),
-        ("cc/trirv_cc.c", "/tmp/labs.dump"),
+        ("cc/cc.c", "/tmp/map.dump"),
+        ("cc/cc.c", "/tmp/labs.dump"),
         ("tests/trirv_cpp_cport_reject.py", "tempfile.gettempdir()"),
         ("tests/trirv_cpp_cport_lexer.py", "tempfile.gettempdir()"),
         ("tests/trirv_cpp_cport_parse.py", "tempfile.gettempdir()"),
@@ -2141,24 +2147,24 @@ int main(int argc, char **argv){
           % len(GUEST_RUNTIME_SOURCES), not _sh_bad, "; ".join(_sh_bad[:8]))
 
     # ---- L11 M5 预留函数不得被生产路径调用（用户 2026-12-10 裁决一）----
-    ty_code = strip_c(open(os.path.join(CC_DIR, "trirv_type.c"), encoding="utf-8", errors="replace").read()) \
-        if os.path.isfile(os.path.join(CC_DIR, "trirv_type.c")) else ""
+    ty_code = strip_c(open(os.path.join(CC_DIR, "type.c"), encoding="utf-8", errors="replace").read()) \
+        if os.path.isfile(os.path.join(CC_DIR, "type.c")) else ""
     inv_text = ""
     _inv = os.path.join(ROOT, "docs", "INVARIANTS.md")
     if os.path.isfile(_inv):
         inv_text = open(_inv, encoding="utf-8", errors="replace").read()
     l11 = m5_reserve_violations(cc_code, ty_code, inv_text)
-    check("L11 M5 预留函数：%d 个名字在 trirv_type.c 都有定义、cc/trirv_cc.c 里 0 个调用点、trirv_type.c 里"
+    check("L11 M5 预留函数：%d 个名字在 type.c 都有定义、cc/cc.c 里 0 个调用点、type.c 里"
           "预留组之外 0 个调用点、名单与 INVARIANTS.md 同源" % len(M5_RESERVE_ALL), not l11, "; ".join(l11[:8]))
     mut11 = cc_code + "\nstatic int l11_probe(void){ return type_is_class(0) + (class_of(0) != 0); }\n"
     r11a = m5_reserve_violations(mut11, ty_code)
     r11b = m5_reserve_violations(cc_code, ty_code.replace("type_vslot_count", "zzz_vslot_count"))
     r11d = m5_reserve_violations(cc_code, ty_code + "\nstatic int l11_ty_probe(Type *t){ return is_record(t); }\n")
     check("L11 能红自证：生产路径样本调用 2 个预留函数被数出、改掉一个定义被报出、组外函数调用被报出",
-          sum(1 for x in r11a if "cc/trirv_cc.c" in x) == 2
+          sum(1 for x in r11a if "cc/cc.c" in x) == 2
           and any("没有定义 type_vslot_count" in x for x in r11b)
           and any("l11_ty_probe" in x for x in r11d),
-          "样本 a=%d 处 b=%s d=%s" % (sum(1 for x in r11a if "cc/trirv_cc.c" in x), r11b[:2], r11d[:2]))
+          "样本 a=%d 处 b=%s d=%s" % (sum(1 for x in r11a if "cc/cc.c" in x), r11b[:2], r11d[:2]))
 
     # ---- L12 位置决策只有一份代码（INVARIANTS.md I-10；六项缺陷批 2）----
     l12 = place_caller_violations(cc_code)

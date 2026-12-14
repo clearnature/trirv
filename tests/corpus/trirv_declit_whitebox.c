@@ -1,4 +1,4 @@
-/* trirv_declit 白盒探针（B4.5-0′，2026-12-13）——单 TU，自己 #include 被测内核 cc/trirv_declit.c。
+/* trirv_declit 白盒探针（B4.5-0′，2026-12-13）——单 TU，自己 #include 被测内核 cc/declit.c。
  * 只在宿主编译运行（tests/trirv_declit_unit.py：gcc 严格档 + clang ASan/UBSan 两列）；guest 一侧
  * 由 tests/trirv_float_libc_e2e.py 的 strtod 列覆盖。stdin 每行一条命令，stdout 每行一个结果，
  * 输入输出都是十进制 / 文本，便于 Python 侧用大整数独立核对。
@@ -19,7 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../../cc/trirv_declit.c"
+#include "../../cc/declit.c"
 
 #define POOL 4096
 static trv_dl_limb *pool;

@@ -58,7 +58,7 @@ R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
 from _build_cache import build_host_cc, ensure_trvo  # noqa: E402
 
-CCSRC = os.environ.get("TRV_CC_SRC") or os.path.join(R, "cc/trirv_cc.c")   # TRV_CC_SRC：红自证时指向旧源码
+CCSRC = os.environ.get("TRV_CC_SRC") or os.path.join(R, "cc/cc.c")   # TRV_CC_SRC：红自证时指向旧源码
 GUARD = os.path.join(R, "tests/trirv_cc_float_guard.py")
 VM = os.path.join(R, "vm/bin/trirv_vm")
 
@@ -417,7 +417,7 @@ def mutation_selfcheck(cc, d, want):
         exe = os.path.join(dd, safe)
         with open(mf, "w") as f:
             f.write(mutated)
-        # unity 里 include 的 trirv_arena.c / trirv_type.c 经 -I cc 解析；变异体编译失败记未命中，不算红
+        # unity 里 include 的 arena.c / type.c 经 -I cc 解析；变异体编译失败记未命中，不算红
         rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", "cc",
                              "-I", os.path.join(R, "cpp/c/port_host"),
                              "-o", exe, mf], cwd=R, capture_output=True, text=True, timeout=300)

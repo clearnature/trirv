@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""cc/trirv_type.c 覆盖率实测（M1 退出闸门：行 ≥90%、分支 ≥80%）。
+"""cc/type.c 覆盖率实测（M1 退出闸门：行 ≥90%、分支 ≥80%）。
 
 用 clang 的源码级插桩（-fprofile-instr-generate -fcoverage-mapping）编单测源（单 TU，语料
-自己 #include 被测模块，与三列口径一致）并运行，llvm-profdata 合并、llvm-cov export 取数；数字只认 cc/trirv_type.c 这一个文件。
+自己 #include 被测模块，与三列口径一致）并运行，llvm-profdata 合并、llvm-cov export 取数；数字只认 cc/type.c 这一个文件。
 
   python3 tools/type_coverage.py              # 汇总 + 未执行函数 + 未覆盖行
   python3 tools/type_coverage.py --quiet      # 只打一行汇总（门禁用）
@@ -24,7 +24,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import _bootstrap  # noqa: E402
 
-MOD = os.path.join("cc", "trirv_type.c")
+MOD = os.path.join("cc", "type.c")
 SRC = os.path.join("tests", "corpus", "trirv_type_whitebox.c")   # 单 TU：语料自己 #include 被测模块
 
 

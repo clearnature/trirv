@@ -37,9 +37,9 @@ import sys
 import _bootstrap
 
 ROOT = _bootstrap._R
-F_TY_H = os.path.join(ROOT, "cc", "trirv_type.h")
-F_TY_C = os.path.join(ROOT, "cc", "trirv_type.c")
-F_CC = os.path.join(ROOT, "cc", "trirv_cc.c")
+F_TY_H = os.path.join(ROOT, "cc", "type.h")
+F_TY_C = os.path.join(ROOT, "cc", "type.c")
+F_CC = os.path.join(ROOT, "cc", "cc.c")
 F_DECISIONS = os.path.join(ROOT, "docs", "DECISIONS.md")
 F_ADR50 = os.path.join(ROOT, "docs", "ADR-50-M23B-CLOSURE.md")
 F_ADR56 = os.path.join(ROOT, "docs", "ADR-56-F1-F7-SCOPE.md")

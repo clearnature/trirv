@@ -31,7 +31,7 @@
 
 当前前端由两部分组成：
 
-* `cc/trirv_cc.c`：7,133 行纯 C 单文件编译器。AST `Node` **未挂载 `Type*`**（仅
+* `cc/cc.c`：7,133 行纯 C 单文件编译器。AST `Node` **未挂载 `Type*`**（仅
   `dtypes_adt` 一处平行数组）；代码生成有 37 处 `const char *ty` 形参与 15 处
   `strcmp(ty…)` 字符串分派；20 处「类型名字符串 ↔ Type ADT」桥接（`type_from_string`
   / `canon_type` / `decl_parse`）；53 处 `exit(1)`（遇错即退）；83 个文件作用域可变
@@ -41,7 +41,7 @@
   `long`/`short`/`unsigned`、无浮点**，类以 `char *name` 字符串标识；约 150 次 API
   调用 + 178 处直接字段访问。另有 `cpp/src/` Python 原型 6,289 行。
 
-两套类型系统互不认识：`Type*`（`trirv_type.c`）装不下 C++（无引用、无类元数据挂点）；
+两套类型系统互不认识：`Type*`（`type.c`）装不下 C++（无引用、无类元数据挂点）；
 `CType*` 连数组都表达不了。因此「直接一次性拆除 cfront 边界」在 Type 尚未表达
 类/引用/虚表/异常时必然产生语义断层——只会把文本边界换成同形状的内存边界。
 
@@ -52,8 +52,8 @@
 
 | 文件 | 行覆盖 | 分支覆盖 | 函数执行 |
 |---|---|---|---|
-| `trirv_cc.c` | 86.0%（5581 行，781 未执行） | 69.4% | 231 / 255 |
-| `trirv_type.c` | **59.3%**（835 行，340 未执行） | **45.2%** | 38 / 59 |
+| `cc.c` | 86.0%（5581 行，781 未执行） | 69.4% | 231 / 255 |
+| `type.c` | **59.3%**（835 行，340 未执行） | **45.2%** | 38 / 59 |
 | 合计 | 82.5% | 66.7% | 269 / 314 |
 
 Type ADT——本应作为地基——恰是覆盖最低的部分。这是 Step 1/2 必须以 TDD 先行的
@@ -63,7 +63,7 @@ Type ADT——本应作为地基——恰是覆盖最低的部分。这是 Step 
 
 | 决策项 | 拍板结论 | 架构与工程约束 |
 |---|---|---|
-| **1. 阶段 1 验收边界** | **`Type` ADT 统一 + Typed-HIR 仅在 C 侧落地，`tricpp` 暂留 cfront 边界** | 先扩充 `trirv_type.c` 并消除 `trirv_cc.c` 的字符串分派，建立 C 侧发射恒等闸门；待 `Type` 覆盖引用、类/虚表元数据后再迁移 `cpp/c/`，避免不可逆的大爆炸重写。 |
+| **1. 阶段 1 验收边界** | **`Type` ADT 统一 + Typed-HIR 仅在 C 侧落地，`tricpp` 暂留 cfront 边界** | 先扩充 `type.c` 并消除 `cc.c` 的字符串分派，建立 C 侧发射恒等闸门；待 `Type` 覆盖引用、类/虚表元数据后再迁移 `cpp/c/`，避免不可逆的大爆炸重写。 |
 | **2. 差分基线第三列** | **冻结 `449962d` 的 77 正例 + 53 反例语料产物为 Golden 基线** | 固化 130 条 `.cpp` 语料的降级 C 文本 SHA256、VM 退出码及反例诊断类别码（`E0/N8/K1–K3/R1`）为只读 Golden；`cpp/src/` Python 原型退役为只读历史参考，停止双写维护。 |
 | **3. `_BitInt` 与 `_BinBig`** | **移出路线 B 主线，严格遵守 ADR-43** | 统一编译器主线仅保留 `_BitInt(1..64)` 标量快路径，`N > 64` 维持编译期诚实拒绝；多肢二进制大数（`_BinBig`）不进入编译器中端 Pass。 |
 | **4. 虚表初始化方式** | **采用 `create()` 内运行期惰性装配，不修改 `trirv_cc`** | 避开 `trirv_cc` 对「函数地址作全局初值」的 `UNSUPPORTED` 限制；零初始化静态虚表结构体并由 `create()` 首次调用填充函数指针，保持自举固定点零扰动。 |
@@ -97,11 +97,11 @@ Type ADT——本应作为地基——恰是覆盖最低的部分。这是 Step 
 | 步骤 | 变更范围 | 具体交付物 | 退出闸门 |
 |---|---|---|---|
 | **Step 0** | 基线冻结与基础工具模块 | 1. 落库本 ADR；2. 生成并锁定 **130 条** Golden 清单（降级 C SHA256 + VM 运行退出码 + 反例诊断类别码）；3. 编写纯 C `Arena` 与基础设施头（按附录 A 改写柔性数组与虚表）；4. **补齐 e2e 表缺登记的 13 条语料**（见 §七-6） | 1. Golden 校验脚本 `130/130 PASS`；2. `Arena` 单测过三列编译 + 列 1 ASan；3. e2e 表 77 正 / 53 反与 strict oracle 口径一致 |
-| **Step 1** | `cc/trirv_type.c` 语义容量扩充 | 在现有单链表结构驻留（`type_same`）基础上扩展：`TY_LVAL_REF`、`TY_RVAL_REF`、`TY_MEMPTR`、类/虚表元数据挂点（与字段位域偏移隔离，不污染纯类型等价性）。**TDD 先行**：每新增 kind 先写失败测试。 | 1. 现有 `trirv_type` 单元测试全绿；2. 新增引用/成员指针驻留与兼容性测试过三列编译；3. `trirv_type.c` 行覆盖 ≥ 90%、分支 ≥ 80%（基线 59.3% / 45.2%） |
+| **Step 1** | `cc/type.c` 语义容量扩充 | 在现有单链表结构驻留（`type_same`）基础上扩展：`TY_LVAL_REF`、`TY_RVAL_REF`、`TY_MEMPTR`、类/虚表元数据挂点（与字段位域偏移隔离，不污染纯类型等价性）。**TDD 先行**：每新增 kind 先写失败测试。 | 1. 现有 `trirv_type` 单元测试全绿；2. 新增引用/成员指针驻留与兼容性测试过三列编译；3. `type.c` 行覆盖 ≥ 90%、分支 ≥ 80%（基线 59.3% / 45.2%） |
 | **Step 2** | AST `Node` 挂载 `Type*` 与类型规则收口 | 为 `trirv_cc` AST `Node` 补齐 `Type *type` 字段，收口 `usual_arith_conv` / `assign_conv` / `compatible`，逐步替换 `dtypes_adt` 平行数组，保留 `type_to_legacy_str()` 过渡垫片。 | 1. C 侧 `trirv_cc` 编译现有全部 C 测试套件与 `tri-tcc` 差分 0 分歧；2. L3 自举 `stage2 ≡ stage1` 逐字节恒等，堆峰值保持安全余量 |
-| **Step 3** | 消除 `trirv_cc.c` 字符串分派 | 将代码生成阶段全部 37 处 `const char *ty` 形参与 15 处 `strcmp(ty…)` 替换为基于 `TypeKind` 枚举的 `switch` 分派；删除 `type_to_legacy_str()` 垫片。 | 1. 重构前后对全量 C 语料与 Golden 77 正例降级 C 产出的 `.trvo`/`.trv` 字节级校验一致；2. `164/164` 全量门禁 PASS |
+| **Step 3** | 消除 `cc.c` 字符串分派 | 将代码生成阶段全部 37 处 `const char *ty` 形参与 15 处 `strcmp(ty…)` 替换为基于 `TypeKind` 枚举的 `switch` 分派；删除 `type_to_legacy_str()` 垫片。 | 1. 重构前后对全量 C 语料与 Golden 77 正例降级 C 产出的 `.trvo`/`.trv` 字节级校验一致；2. `164/164` 全量门禁 PASS |
 | **Step 4** | 引入 C 侧 Typed-HIR 中端 | 在 `trirv_cc` 的 Typed AST 与 45-trit 寄存器后端之间插入 Typed-HIR 与 Pass 管线（运行期装配虚表），完成 C 路径闭环。 | 1. 启用 Typed-HIR 后，全量 C 测试集 + `trirv_cc` 自举 `stage2 ≡ stage1` 逐字节一致；2. `c-testsuite` 与 L7 跨后端差分 0 回归（**c-testsuite 须可复现，见 §七-7**） |
-| **Step 5** | `cpp/c/` 接入共享 `Type*` 替换 7-kind `CType` | 将 `cpp/c/` 中 150 处 `CType` API 调用与 178 处字段访问逐步切换至 `trirv_type.c` 的统一 `Type*` 与 `StructDef` 元数据（`tricpp` 仍输出降级 C 文本过 Golden 闸门）。 | 1. 130 条 `.cpp` 语料降级 C 输出与 Step 0 Golden 清单 **100% 字节恒等**；2. L1 unity amalgam 构建与 L2 VM 自译全绿 |
+| **Step 5** | `cpp/c/` 接入共享 `Type*` 替换 7-kind `CType` | 将 `cpp/c/` 中 150 处 `CType` API 调用与 178 处字段访问逐步切换至 `type.c` 的统一 `Type*` 与 `StructDef` 元数据（`tricpp` 仍输出降级 C 文本过 Golden 闸门）。 | 1. 130 条 `.cpp` 语料降级 C 输出与 Step 0 Golden 清单 **100% 字节恒等**；2. L1 unity amalgam 构建与 L2 VM 自译全绿 |
 | **Step 6** | 拆除 cfront 边界，`tricpp` 直出 Typed-HIR | `tricpp` 直接构建共享 Typed-HIR 节点送入 Step 4 中端与后端，废除 C 源码文本生成路径（Golden 改为比对运行结果与诊断码）。 | 1. Golden 77 正例运行结果、53 反例诊断类别码与 Step 0 基线一致；2. `TRV_AUDIT_CANONICAL` 审计运行零触发（**该模式须先设计实现，见 §七-8**） |
 
 **依赖关系**：0 → 1 → 2 → 3 → 4 → 5 → 6 严格串行；Step 5 依赖 Step 1 的类型容量与
@@ -139,7 +139,7 @@ guest 内存两种路径下均为 tryte（规范 0..242；读路径另有 `%243`
 |---|---|---|---|
 | 1 | 基线锚点 `tri-tcc` 固定点 `dedc20b6…` | `dedc20b6…` 是 `nc_v25` 时代的并行链；当前最新为 seed `nc_v30` → `2867bd60…`（`docs/SELFHOST-ARCH-TDD-FUZZ.md:417–420`） | 锚点已改为 `nc_v30` / `2867bd60…` |
 | 2 | 附录 A：柔性数组 `tri-tcc` ✗ | tri-tcc **编译通过**（rc=0）；仅 `trirv_cc` 拒（`object size exceeds limit`） | 结论不变（禁用），事实列已改对 |
-| 3 | 「严禁使用 `<ctype.h>`（如 `isxdigit`）」 | `cpp/c/port/ctype.h` 存在；`trirv_cc.c` 自身即 `#include <ctype.h>`；`isxdigit` 在 guest 头中**无声明** | 改为「仅限 guest 头已声明的函数」 |
+| 3 | 「严禁使用 `<ctype.h>`（如 `isxdigit`）」 | `cpp/c/port/ctype.h` 存在；`cc.c` 自身即 `#include <ctype.h>`；`isxdigit` 在 guest 头中**无声明** | 改为「仅限 guest 头已声明的函数」 |
 | 4 | 「`strtol`、`sscanf` 等 **guest libc 缺失符号**」 | `strtol`/`strtoll` **有定义**（`cc/trirv_guest_math.c:298/352`），`sscanf` 有定义（`cpp/c/port/tri_port_rt.c:372`），guest 头有声明。真正的问题是它们**不在自举链接单元内**（自举只链 `trirv_libc`），链接时 unresolved | 改为「不在自举链接单元内的符号」 |
 | 5 | 「`Arena` 单测过三列编译与 ASan」 | ASan 只能在宿主运行 | 明确为列 1 附加项 |
 | 6 | Golden「77 正 + 53 反」 | 口径正确，但 e2e 表当前只登记 **70 正 + 47 反 = 117**；`test50/51/52/53/55/56/59`（7 正例）与 `test21/35b/62/63/64/65`（6 反例）共 13 条未登记期望值 | 列入 Step 0 交付物第 4 项 |

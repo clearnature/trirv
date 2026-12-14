@@ -35,7 +35,7 @@ from _build_cache import build_host_cc  # noqa: E402
 
 TCC = os.path.join(R, "tinycc/trirv-tcc")
 VM = os.path.join(R, "vm/bin/trirv_vm")
-CCSRC = os.path.join(R, "cc/trirv_cc.c")
+CCSRC = os.path.join(R, "cc/cc.c")
 EXPECT = os.path.join(R, "tests/corpus/c11_c23/expectations.json")
 DEFS = ["-D__TRIRV__", "-I", os.path.join(R, "cpp/c/port_tcc"),
         "-I", os.path.join(R, "cpp/c"), "-I", os.path.join(R, "tinycc")]
@@ -45,7 +45,7 @@ PASS = FAIL = 0
 _RED = False
 _RPASS = _RFAIL = 0
 _EMIT_SINK = None  # 非 None 时 emit 只收集 (name, ok)，不计数（供 --red 变异自证）
-_RED_KERNEL = None  # --red 注入的内核文本（None = 读工作树 cc/trirv_declit.c）
+_RED_KERNEL = None  # --red 注入的内核文本（None = 读工作树 cc/declit.c）
 
 
 def emit(name, ok, detail=""):
@@ -128,7 +128,7 @@ def read_raw(cc, tcc, d, lit, is_tcc):
 def audit_text(src):
     """源码文本判据（可被 --red 变异注入；emit 走 _EMIT_SINK 收集）。"""
     nc = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
-    # 1. trirv_cc 字面量走位链无 binary64/IEEE/struct.pack（U1-1 I-18）；实现在内核 cc/trirv_declit.c
+    # 1. trirv_cc 字面量走位链无 binary64/IEEE/struct.pack（U1-1 I-18）；实现在内核 cc/declit.c
     m = re.search(r"static\s+tri_uw\s+trv_dec_to_tf45\s*\([^)]*\)\s*\{", nc)
     body = ""
     if m:

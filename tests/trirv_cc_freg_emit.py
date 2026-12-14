@@ -33,7 +33,7 @@ import trirv_isa as isa
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
-CC_SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+CC_SRC = os.path.join(ROOT, "cc", "cc.c")
 
 # 与 C 侧 fcode_selftest 期望表逐条对应；期望值由 isa.encode 独立复算，不照抄 C 表。
 CASES = [("FADD", 0, 0, 0), ("FADD", 31, 31, 31), ("FADD", 5, 28, 30),
@@ -132,12 +132,12 @@ def red_selfcheck(base):
             continue
         shutil.rmtree(work, ignore_errors=True)
         shutil.copytree(os.path.join(ROOT, "cc"), work)
-        with open(os.path.join(work, "trirv_cc.c"), "w", encoding="utf-8") as f:
+        with open(os.path.join(work, "cc.c"), "w", encoding="utf-8") as f:
             f.write(mutated)
         outbin = os.path.join(work, "cc_red")
         rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
                              os.path.join(ROOT, "cpp", "c", "port_host"),
-                             "-o", outbin, os.path.join(work, "trirv_cc.c")],
+                             "-o", outbin, os.path.join(work, "cc.c")],
                             capture_output=True, text=True)
         if rb.returncode != 0:
             check("红 %s：变异体编译成功" % tag, False, rb.stderr[-200:])

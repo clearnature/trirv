@@ -1,16 +1,16 @@
-/* Type ADT 单元测试（P1 的 TDD RED 先于 cc/trirv_type.c 实现；M1 2026-12-05 扩成三列同源白盒）。
+/* Type ADT 单元测试（P1 的 TDD RED 先于 cc/type.c 实现；M1 2026-12-05 扩成三列同源白盒）。
  * 单 TU：把被测模块并进来，宿主（gcc/clang 严格 + ASan/UBSan）、trirv_cc guest、tri-tcc guest
  * 编的是同一份源、比对同一份输出。由 tests/trirv_cc_type_unit.py 驱动；
- * tools/type_coverage.py 用同一份语料测 cc/trirv_type.c 的覆盖率（M1 退出闸门）。 */
-#include "trirv_arena.h"
-#include "trirv_arena.c"
-#include "trirv_type.h"
-#include "trirv_type.c"
+ * tools/type_coverage.py 用同一份语料测 cc/type.c 的覆盖率（M1 退出闸门）。 */
+#include "arena.h"
+#include "arena.c"
+#include "type.h"
+#include "type.c"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* ADR-45 v2 垫片（与 trirv_arena.h 同文；两个头在前面已经带上，这里只是让本文件自洽）：
+/* ADR-45 v2 垫片（与 arena.h 同文；两个头在前面已经带上，这里只是让本文件自洽）：
  * C23 之前的模式补 bool / true / false / nullptr。全套 #ifndef，命令行 -D 优先。 */
 #if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L
 #ifndef bool

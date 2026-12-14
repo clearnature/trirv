@@ -3,8 +3,8 @@
 
 cc/bin/trirv_cc 是规范路径上的宿主编译器产物，38 个门禁套件与 tools/audit_cc.py、
 tools/gate_diff.sh 直接调用它。此前的保证只有 runner 的一条 mtime 规则
-（cc/trirv_cc.c 比产物新才重建），漏洞是实测过的：
-  - unity 里 #include 的 trirv_type.c/.h 改动不触发重建；
+（cc/cc.c 比产物新才重建），漏洞是实测过的：
+  - unity 里 #include 的 type.c/.h 改动不触发重建；
   - 从别处拷来的旧产物 mtime 可以更新；
   - runner 用 clang、缓存套件用 build_host_cc()（gcc），同一轮门禁里不同套件
     测的不是同一份编译器（实测两份产物 295,960 B vs 308,040 B）。
@@ -79,8 +79,8 @@ def main():
     # 依赖闭包：unity 的全部编译依赖都进构建键（新增被 include 的模块自动纳入）
     rel = [os.path.relpath(p, ROOT).replace(os.sep, "/") for p in bc.unity_deps(bc.CCSRC)]
     check("A 构建依赖闭包含 unity 入口与被 include 的模块/头文件：%s" % " ".join(rel),
-          {"cc/trirv_cc.c", "cc/trirv_type.c", "cc/trirv_type.h",
-           "cc/trirv_arena.c", "cc/trirv_arena.h"} <= set(rel)      # M1 ③ 起 Arena 也在 unity 里
+          {"cc/cc.c", "cc/type.c", "cc/type.h",
+           "cc/arena.c", "cc/arena.h"} <= set(rel)      # M1 ③ 起 Arena 也在 unity 里
           and rel == [os.path.relpath(p, ROOT).replace(os.sep, "/") for p in bc.CCDEPS])
 
     # ---------- D. 自证 ----------

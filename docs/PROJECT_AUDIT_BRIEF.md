@@ -10,7 +10,7 @@
 cd /Users/zesheng/ai-lab/trirv
 python3 tests/run_all_tests.py          # 全量回归（~115s，期望 PASS 58 / FAIL 0）
 git log --oneline | wc -l               # 161 次提交
-wc -l cc/trirv_cc.c vm/trirv_vm.c isa/trirv_isa.py   # 核心代码
+wc -l cc/cc.c vm/trirv_vm.c isa/trirv_isa.py   # 核心代码
 TRV_COMPACT=1 cc/bin/trirv_cc demo.c demo.trv2       # TRV2 压缩发射
 vm/bin/trirv_vm -a 2 amp_demo.trv -                  # AMP 双核
 ```
@@ -37,7 +37,7 @@ ISA → 双 VM → 三编译器 → 链接器 → musl 移植 libc → 调试器
 
 ```
 ┌─ C 方言（限制子集，见 §4.1）── 三编译器同构 ──────────────┐
-│ tri-tcc(TinyCC fork)   trirv_cc.c(自研)   trirv_cc.py(参考) │
+│ tri-tcc(TinyCC fork)   cc.c(自研)   trirv_cc.py(参考) │
 └──────────────┬──────────────────────────────────────────┘
                ▼
      TRVO 文本目标格式 ── 增量链接（61+ 单元实测）──►
@@ -55,7 +55,7 @@ ISA → 双 VM → 三编译器 → 链接器 → musl 移植 libc → 调试器
 
 关键文件锚点：
 - ISA 真相源：`isa/trirv_isa.py`（编码/解码/TC/ISA_DECISIONS D1-D5）
-- C 编译器（自研）：`cc/trirv_cc.c`（~4200 行，单文件）
+- C 编译器（自研）：`cc/cc.c`（~4200 行，单文件）
 - 参考后端：`cc/trirv_cc.py`（~1500 行）
 - VM×2：`vm/trirv_vm.py`（~1000 行）/ `vm/trirv_vm.c`（~1450 行）
 - 独立汇编器：`isa/trirv_asm.py`
@@ -100,7 +100,7 @@ TRV1 二进制**不做自动迁移**（无符号表，烘焙槽制地址常量�
 
 ### 4.1 三编译器同构
 同一 C 方言三个实现，契约=「同源码→同退出码/同行为」：
-- **trirv_cc.c**（主力）：寄存器式代码生成（局部驻留寄存器分配、
+- **cc.c**（主力）：寄存器式代码生成（局部驻留寄存器分配、
   叶子函数 a 系免保存）、TC 编码期压缩选取（TRV_COMPACT=1）、
   .trv/.trv2/TRVO 三输出、弱符号/闭包导出/多单元链接。
 - **trirv_cc.py**（参考实现）：教学子集+回退路径；T7b 起支持 fn-ptr
@@ -237,7 +237,7 @@ mailbox syscall（coreid/msend/mrecv）+ 共享页窗口（地址空间顶部
    NEG 闸门已建；但 58 套里差分类依赖 PyVM/CVM 互为参照——
    **两 VM 同源于同一理解时，共享错误不可检**。是否存在 ISA 级
    第三参照（黄金模型/形式化）？46164 项 tryte 参考实现算到什么层？
-5. **单文件编译器（trirv_cc.c 4200 行）的可维护性**：无模块边界、
+5. **单文件编译器（cc.c 4200 行）的可维护性**：无模块边界、
    全局状态多（NOUT/LABS/LOC…）、两次悬垂案都源于字符串生命周期
    管理——是否值得结构化重构，还是「能跑+ASAN+全绿」就好？
 6. **性能主张**：CVM 宣称 MIPS 吞吐但无基准套件；寄存器式代码生成

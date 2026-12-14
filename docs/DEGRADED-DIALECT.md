@@ -41,7 +41,7 @@ C++23 源文本 ──> [cpp_lexer/parser/sema · CType ADT]                    
 | 边界 | 生产者 → 消费者 | 今天承载的信息 | 丢失/不可表达 |
 |---|---|---|---|
 | **B1** C++→C 文本 | `cpp_lower.py` / `cpp_emit.py` → `trirv_cc` 词法 | 类型拼写（`type_c`）、mangle 名、struct 定义、显式 cast、`__init_stage` 展开、异常/RAII 展开后的 C 语句 | C++ 类型身份（引用→指针、类→tag）、重载身份（只剩 mangle 名）、`const` 一致性（只靠 cast 约定）、拷贝构造/析构（`trirv_cpp_byvalue_guard.py` 对用户拷贝/析构类按值传参**明确拒绝**，不静默 C 复制） |
-| **B2** C 解析→Type | `trirv_cc` Parser → `cc/trirv_type.c` | 全部 `Expr`/`Decl` 的语义 `Type*`（驻留表指针）；标量/指针/数组/函数/结构/联合/枚举/`_BitInt`/复数载体/浮点 | 类型串只是诊断与 `.trvo` 文本编码；语义判定一律走 `type_kind` / `type_*` |
+| **B2** C 解析→Type | `trirv_cc` Parser → `cc/type.c` | 全部 `Expr`/`Decl` 的语义 `Type*`（驻留表指针）；标量/指针/数组/函数/结构/联合/枚举/`_BitInt`/复数载体/浮点 | 类型串只是诊断与 `.trvo` 文本编码；语义判定一律走 `type_kind` / `type_*` |
 | **B3** Type→记录 | `eval_*` / `gen_stmt` → `RecBlock` | 指令记录（R/I/S/U/J、F 算术/比较/搬运/转换）、标签、RAW、槽位（帧偏移、sret 缓冲、FSPILL 搬运槽、实参块、VMT） | 源码级控制结构（循环/三目已降成标签与分支）；记录阶段不可逆 |
 | **B4** 记录→产物 | `rec_encode` → TRV2 / `.trvo` | 9-tryte 指令字、重定位、符号；每字节 0..242 | 调试信息与优化的交互（M4 N-M4-7） |
 
@@ -76,7 +76,7 @@ B1 不允许静默跳过（发射失败必须报错）。
 
 ## 三、B2：C 解析 → Type ADT
 
-**共享类型语义**（`cc/trirv_type.c`）
+**共享类型语义**（`cc/type.c`）
 
 - `intern()` 是唯一入口：同构类型在 `TypeCtx` 内驻留成同一 `Type*`；指针即身份。
 - 构造子：标量、指针、数组、函数（带签名、形参 `Type*`）、结构/联合（字段 `Type*`）、
@@ -99,7 +99,7 @@ B1 不允许静默跳过（发射失败必须报错）。
 
 ## 四、B3：Type → 记录缓冲
 
-- **五档阶段**（`cc/trirv_cc.c:8455`）：`HIR_S0_OPEN`、`HIR_S1_FN`、`HIR_S1_ORD`、
+- **五档阶段**（`cc/cc.c:8455`）：`HIR_S0_OPEN`、`HIR_S1_FN`、`HIR_S1_ORD`、
   `HIR_S2_CONCAT`、`HIR_S3_DONE`；`S3_DONE` **不校验**（对象已释放，校验即 UAF）。
 - **`REC_SPEC[]`**：结构记录/指令区间的字段规格，层 1 校验按表驱动；保留 kind 5..7 是空洞。
 - **槽位**：帧偏移（`LocVar.off`）、sret 隐藏缓冲（`SRET_BASE`）、FSPILL 搬运槽
@@ -166,7 +166,7 @@ B1 不允许静默跳过（发射失败必须报错）。
 ## 七、待建与迁移边界（不属于 ⑥）
 
 1. **共享 Type core / Typed AST（蓝图 L2）**：今天的 B1 文本往返会丢失 C++ 类型身份；
-   若将来合流，`cpp_types` 的构造子必须与 `cc/trirv_type.c` 的 ADT 一一映射，B1 文本边界
+   若将来合流，`cpp_types` 的构造子必须与 `cc/type.c` 的 ADT 一一映射，B1 文本边界
    才能退役。在此之前，**B1 的 C 接受性就是契约**，不得假设共享类型存在。
 2. **Typed HIR（蓝图 L3）**：今天的记录是 Lower 后的指令流，不是显式类型三地址码；
    ⑦ HIR L2 只加**帧槽越界与访问宽度**检查，不引入新 IR。

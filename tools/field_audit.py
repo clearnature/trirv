@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """核心结构体字段读写审计（孤儿治理 L7 的量具，2026-12-08）。
 
-对 cc/trirv_cc.c（unity 含 trirv_arena.c/trirv_type.c）里指定结构体的每个字段，
+对 cc/cc.c（unity 含 arena.c/type.c）里指定结构体的每个字段，
 统计「声明行之外」的全库引用次数（.field 与 ->field 两种形态，含取址 &x.field）：
 
   - 引用 0 处 = 死字段（僵尸）：只有声明、从未读写——直接进孤儿清单；
@@ -17,8 +17,8 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 随工具所在树走（worktree 先探后落）
-SRC = [ROOT + "/cc/trirv_cc.c", ROOT + "/cc/trirv_arena.c",
-       ROOT + "/cc/trirv_arena.h", ROOT + "/cc/trirv_type.c", ROOT + "/cc/trirv_type.h"]
+SRC = [ROOT + "/cc/cc.c", ROOT + "/cc/arena.c",
+       ROOT + "/cc/arena.h", ROOT + "/cc/type.c", ROOT + "/cc/type.h"]
 
 TARGETS = {          # 结构体名 -> 字段清单（手工从定义抄录；结构体演进时同步）
     "Token": ["kind", "numw", "s", "slen", "straddr", "line"],

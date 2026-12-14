@@ -55,7 +55,7 @@ def main():
         a = subprocess.run([cc, src, trv, "-I", "cpp/c/port"], cwd=ROOT, capture_output=True, text=True, timeout=120)
         c["now_cc"] = a.returncode == 0
         c["now_err"] = next((ln.strip()[:110] for ln in (a.stderr or "").split("\n")
-                             if ln.strip() and "warning" not in ln.lower() and "[trirv_cc.c] compiled" not in ln), "") \
+                             if ln.strip() and "warning" not in ln.lower() and "[cc.c] compiled" not in ln), "") \
             if not c["now_cc"] else ""
         if have_tcc:
             b = subprocess.run([TCC, "-c", src, "-o", src[:-2] + ".o"] + TCC_FLAGS, cwd=ROOT,

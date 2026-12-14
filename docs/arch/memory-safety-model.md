@@ -11,7 +11,7 @@ ASan/UBSan 到底在测谁。决策原文见 [`ADR-53`](../ADR-53-MEMORY-SAFETY-
 ```text
  ┌──────────────────────────────────────────────────────────────┐
  │ 第 1 层  编译器自身（C 代码，宿主上跑）                       │
- │   cc/trirv_cc.c 的节点、记录块、定长表、字符串池              │
+ │   cc/cc.c 的节点、记录块、定长表、字符串池              │
  │   守它：Arena + 逃逸纪律 + 标准锁 + OWNERSHIP.md + 宿主 ASan  │
  └──────────────────────────────────────────────────────────────┘
  ┌──────────────────────────────────────────────────────────────┐
@@ -50,7 +50,7 @@ ASan/UBSan 到底在测谁。决策原文见 [`ADR-53`](../ADR-53-MEMORY-SAFETY-
                                · 函数体专属 ext_arena，lower 末销毁 (7146→11957)
                                · static 局部初值子树 hoist 到 GINIT_POOL (7198–7214)
                                · 类型对象在 TypeCtx 自有池 (type_ctx_new(NULL)
-                                 12776；trirv_type.c:101–115 的 ctx->own)
+                                 12776；type.c:101–115 的 ctx->own)
                                · 记录块 RecBlock.recs 由 CG 持有，用完整块释放
                                  (7761 / 8129 / 8131)
  ② 借用不越界                  视图与下标，不裸存指针                     ✅ 已有（一处待建）
@@ -81,7 +81,7 @@ ASan/UBSan 到底在测谁。决策原文见 [`ADR-53`](../ADR-53-MEMORY-SAFETY-
 | 持久池 | `CX.perm = &SYM.EXT_POOL`（12740）；`CompileCtx`（44–46） | O-1 | 间接：L3 固定点 + 堆探针；无泄漏检查 | —（编译器自身，无 guest 形态） |
 | 函数体池 | 建 7146–7150；销毁 11957 | O-1 | ASan UAF；逃逸漏 hoist 时 lower 后崩 | — |
 | 静态局部初值池 | 7198–7214 | O-1 | 同上 | — |
-| 类型池 | `type_ctx_new(NULL)`（12776）；`trirv_type.c:101–115`；`type_ctx_free`（`:117`，**未被调用**） | O-1 | 白盒类型套件 + 三列同源；`intern` 的 `ArenaMark` 回退 | `tests/corpus/trirv_type_whitebox.c` |
+| 类型池 | `type_ctx_new(NULL)`（12776）；`type.c:101–115`；`type_ctx_free`（`:117`，**未被调用**） | O-1 | 白盒类型套件 + 三列同源；`intern` 的 `ArenaMark` 回退 | `tests/corpus/trirv_type_whitebox.c` |
 | 记录块 | `RecBlock`（7277）；释放 7761 / 8129 / 8131 | H-5、O-1 | ASan UAF + 全量套件 | `tests/matrix/` 全模块 |
 | 字符串池 | `strdup` 7656–7658；释放 7690 / 8138 | O-1 | ASan（泄漏不在 ASan 默认报项，见 §六） | — |
 | 词法保存栈 | 430–433 宏；`tok_at` 434；段回收 441–457 | O-1 | `TRV_TOK_SELFTEST` 段边界 + 保存栈往返 | `tests/matrix/boundary.c` |
@@ -185,7 +185,7 @@ C 没有生命周期参数，等价约束只能靠「写下来 + 机检」。落
 
 ```text
  线 A  宿主 GCC/Clang 的 ASan/UBSan ──检测──▶ trirv_cc 自身（第 1 层）
-        clang -fsanitize=address,undefined 编 cc/trirv_cc.c
+        clang -fsanitize=address,undefined 编 cc/cc.c
         → cc_asan 二进制（tools/gate_fast.sh:15；run_all_tests.py:104 / --san:408）
         → 作为 diffid 第 3 列跑、或 --san 全量跑
 

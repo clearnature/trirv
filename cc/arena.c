@@ -1,5 +1,5 @@
-/* trirv_arena.c — Arena 基础库实现（接口与所有权规则见 trirv_arena.h）。 */
-#include "trirv_arena.h"
+/* arena.c — Arena 基础库实现（接口与所有权规则见 arena.h）。 */
+#include "arena.h"
 
 #include <stdlib.h>
 #include <string.h>

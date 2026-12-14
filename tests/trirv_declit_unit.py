@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""浮点字面量内核 cc/trirv_declit.c 的白盒单元测试（B4.5-0′，DEF-FPARSE-01）。
+"""浮点字面量内核 cc/declit.c 的白盒单元测试（B4.5-0′，DEF-FPARSE-01）。
 
-被测：cc/trirv_declit.c——编译器字面量与 guest strtod 共用的那一份「十进制文本 → TF45 raw」精确内核
+被测：cc/declit.c——编译器字面量与 guest strtod 共用的那一份「十进制文本 → TF45 raw」精确内核
 （host/guest 同构，docs/hard-gates.md G-FLOAT-PARSE 第 7 条）。探针：
 tests/corpus/trirv_declit_whitebox.c（单 TU，自己 #include 被测内核；stdin 命令、stdout 十进制）。
 
@@ -33,13 +33,13 @@ import _tf45_dec as D
 
 ROOT = _bootstrap._R
 UNIT = "tests/corpus/trirv_declit_whitebox.c"
-KERNEL = "cc/trirv_declit.c"
+KERNEL = "cc/declit.c"
 # -Wno-deprecated-declarations：macOS SDK 把 sprintf 标成 deprecated（告警出自系统头的声明，不是自有文件）。
 STRICT = ["-std=c23", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
           "-Wno-deprecated-declarations"]
 ASAN = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
 B = 2 ** 32
-W = 4                      # 窗口 limb 数（cc/trirv_declit.c 的 TRV_DL_WIN）
+W = 4                      # 窗口 limb 数（cc/declit.c 的 TRV_DL_WIN）
 RELBITS = 96               # 相对误差界的单位 2^−96（TRV_DL_RELBITS）
 KIND = {0: "num", 1: "inf", 2: "zero"}
 PATH_EXACT, PATH_WIN, PATH_FALLBACK = 0, 1, 2

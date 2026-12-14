@@ -25,7 +25,7 @@ import _bootstrap
 from _build_cache import HOSTCC, HOST_STDCKDINT_INC, build_host_cc
 
 ROOT = _bootstrap._R
-CCSRC = os.path.join(ROOT, "cc/trirv_cc.c")
+CCSRC = os.path.join(ROOT, "cc/cc.c")
 VM = os.path.join(ROOT, "vm/bin/trirv_vm")
 STDIO_C = os.path.join(ROOT, "libc-musl/musl_tri/stdio_tri/tri_stdio.c")
 STDIO_SRC = open(STDIO_C).read()

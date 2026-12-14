@@ -25,7 +25,7 @@ import _trvio
 from _build_cache import build_host_cc, HOST_STDCKDINT_INC
 
 ROOT = _bootstrap._R
-CC_SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+CC_SRC = os.path.join(ROOT, "cc", "cc.c")
 
 ok = 0
 bad = 0
@@ -246,7 +246,7 @@ def main():
         d2 = os.path.join(rd, "red_" + re.sub(r"\W+", "_", tag))
         shutil.rmtree(d2, ignore_errors=True)
         shutil.copytree(os.path.join(ROOT, "cc"), d2)     # unity 构建：整个 cc/ 一起复制
-        sp2 = os.path.join(d2, "trirv_cc.c")
+        sp2 = os.path.join(d2, "cc.c")
         with open(sp2, "w") as fp:
             fp.write(mutated)
         b2 = os.path.join(d2, "cc")

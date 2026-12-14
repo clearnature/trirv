@@ -6,7 +6,7 @@
 
 为什么只做这一种：
   - 测试脚本互不依赖，改一个不影响其他脚本被测行为；
-  - cc/trirv_cc.c 与 trirv_type.c 是 unity 单 TU（cc/trirv_cc.c:23-24），
+  - cc/cc.c 与 type.c 是 unity 单 TU（cc/cc.c:23-24），
     按源码文件名细分会漏检 → 禁止；
   - 共享基础设施 tests/_*.py、run_all_tests.py 影响所有套件 → 禁止收窄。
 
@@ -93,9 +93,9 @@ def run_checks():
 
     # --- 必须回退的反例（假绿防线）---
     emit("F1 源码改动 → fallback（unity 单 TU 不可按模块细分）",
-         classify(["cc/trirv_type.c"])[0] == "fallback")
-    emit("F2 trirv_cc.c 改动 → fallback",
-         classify(["cc/trirv_cc.c"])[0] == "fallback")
+         classify(["cc/type.c"])[0] == "fallback")
+    emit("F2 cc.c 改动 → fallback",
+         classify(["cc/cc.c"])[0] == "fallback")
     emit("F3 混合（脚本+源码）→ fallback",
          classify(["tests/trirv_cc_float_arith.py", "vm/trirv_vm.c"])[0] == "fallback")
     emit("F4 共享基础设施 _bootstrap.py → fallback",

@@ -147,7 +147,7 @@
   提交版 `HEAD:tri-isa.h` 里 `TRI_FENCE_I_*` 宏 0 个、CSR 高区 `_H_OP` 宏 0 个，工作树分别
   4 个和 6 个【亲核】。批次 1 的 1.7、1.9 写的是「tri-isa.h 重生成（102→103→109，守卫逐字一致）」，
   再生结果没有进 tinycc 的提交。
-- 采集期间 trirv 工作树多次出现未提交改动（先后见到 `cc/trirv_cc.c`、`tests/trirv_tdd_contract.py`、
+- 采集期间 trirv 工作树多次出现未提交改动（先后见到 `cc/cc.c`、`tests/trirv_tdd_contract.py`、
   `debugger/trirv_dbg.py`）【亲核】。
 
 **后果** 按快照检出两仓，得到的不是被测的那棵树；`gen_tri_isa_h.py --check` 的「绿」依赖一个
@@ -320,7 +320,7 @@ C 方言限制的诚实清单。
   （`docs/DECISIONS.md:268-269`）：规范就是一份实现，形式化模型排在批次 10。
 - 同一套语义现在有这些份：PyVM `step`/`_exec_c`、CVM switch 引擎、CVM computed-goto 引擎
   （后两者各自手写语义，`vm/trirv_vm.c` 内 `IDEFS[]` 手维护，注释说它镜像 `INST`）；
-  `cc/trirv_cc.c` 另有手维护的 `ITAB[]`（77 项，含 2 个非 ISA 占位），没有任何测试或生成器
+  `cc/cc.c` 另有手维护的 `ITAB[]`（77 项，含 2 个非 ISA 占位），没有任何测试或生成器
   引用它【取证】。
 - 项目自己记录过的同类盲区：CVM 解码器字段宽度停在 3 trit，「只有 x27..x31 才会解错」
   （`docs/ternary-isa-design.md:873-879`）；`u()` 负数语义在 11 项差分全用正数时未暴露
@@ -421,7 +421,7 @@ qemu-riscv32 跑同一批程序对拍；位运算、移位、回绕域明确排�
   `VM(program, mem_init=…)`，`self.mem = bytearray(1 << 20)`（`vm/trirv_vm.py:79, 94`）【亲核】。
 - 文档标题是「统一内存」，正文列的都是数据：`docs/trirv-unified-memory-abi.md:4, :41`；
   `:7` 称「语义等价于真实硬件」。检索 docs 与 README，没有一处说明代码空间与数据空间的关系【亲核】。
-- 链接布局：代码从 0 起，全局从 200 起（`cc/trirv_cc.c:1037`），栈基址 4096（`:1419`）；
+- 链接布局：代码从 0 起，全局从 200 起（`cc/cc.c:1037`），栈基址 4096（`:1419`）；
   链接期检查只管数据（`:4059`）。它能工作的前提就是两个空间分离——代码超过 50 条指令后，
   「地址 200」在代码空间和数据空间指向不同的东西。
 - FENCE.I 是空操作（`vm/trirv_vm.c:214`）；ADR-05 的理由是「WASM/JIT 路线和自修改代码需要它」
@@ -443,7 +443,7 @@ qemu-riscv32 跑同一批程序对拍；位运算、移位、回绕域明确排�
 
 **事实**
 - B0 把 syscall 表定为「虚拟设备接口」（`docs/TASKS.md` B0 节），但它手维护在 4 处：
-  `vm/trirv_vm.c:690-700`、`vm/trirv_vm.py:22-73`、`cc/trirv_cc.c:1769-1771`、
+  `vm/trirv_vm.c:690-700`、`vm/trirv_vm.py:22-73`、`cc/cc.c:1769-1771`、
   `libc-musl/musl_tri/arch_tri/syscall_tri.h`，另有 3 份文档。记忆里两次踩到「白名单双点」
   就是这种结构的症状。
 - 容器的版本字段读入后从不比较（`vm/trirv_vm.c:1243-1244, 1275`）【亲核】。
@@ -489,7 +489,7 @@ musl 对这些号的 ENOSYS 降级路径需要逐个核对【未验证】。PyVM
 
 ### C4 [P2] 静态数据窗与对齐规则
 
-数据区上限 4095 tryte（`cc/trirv_cc.c:1415-1419, 4059-4063`），可用约 3.9K；struct 成员起始
+数据区上限 4095 tryte（`cc/cc.c:1415-1419, 4059-4063`），可用约 3.9K；struct 成员起始
 一律 9-tryte 对齐（`docs/ternary-abi-minimal.md:130`）。musl 的 stdout 自带 `BUFSIZ+UNGET`
 的静态缓冲，`BUFSIZ` 为 1024（`third_party/musl/src/stdio/stdout.c:5`、`include/stdio.h:50`）
 【亲核】。两个标准流的缓冲加 FILE 本身会占去窗口相当一部分【推断，未量】。
@@ -639,7 +639,7 @@ STRICT，运行器默认设置（`tests/run_all_tests.py:220`）；`tools/export
 
 ### E2 [P2] 三个编译器二进制；新克隆不可复现
 
-- 同一份 `cc/trirv_cc.c` 有三个二进制：根目录 `./trirv_cc`（`tools/build.sh:22`）、
+- 同一份 `cc/cc.c` 有三个二进制：根目录 `./trirv_cc`（`tools/build.sh:22`）、
   `cc/trirv_cc`（`trirv_cc_backend.py`）、`cc/bin/trirv_cc`（`run_all_tests.py`）。
   采集时根目录那份的日期是 11-23 17:21，源文件是 11-24 05:06【亲核】——`README.md:144` 的
   快速开始让用户运行的正是这份过期二进制。
@@ -653,7 +653,7 @@ STRICT，运行器默认设置（`tests/run_all_tests.py:220`）；`tools/export
 `libc-musl/batch_musl_compile.py:10-11, 49, 70`、`batch_musl_tri_tcc.py:25-27` 写死
 `/Users/zesheng/ai-lab/trirv/…`。`.gitignore:12-13` 用 `**/-l` 压掉批量脚本误生成的文件，
 注释写「反复出现，根治」；根因是测试把 `"-l"` 传到了 `trirv_cc` 的第 3 个参数（汇编清单输出）
-位置（`tests/trirv_link_e2e.py:170`；`cc/trirv_cc.c:4146-4148`）【取证】。仓库根目录现存一个
+位置（`tests/trirv_link_e2e.py:170`；`cc/cc.c:4146-4148`）【取证】。仓库根目录现存一个
 85 KB 的 `-l`【亲核】。
 
 **建议** 路径相对脚本位置解析；修参数解析或改测试的调用方式，然后删掉那条 ignore。
@@ -692,7 +692,7 @@ STRICT，运行器默认设置（`tests/run_all_tests.py:220`）；`tools/export
 - **D3 的测量脚本**并入 `tools/musl_baseline.py`（`-v` 看明细，`--self-check` 是负向控制）。
 - **验证**：全量回归 63 套 PASS 63；隔离副本实验两项（见 A3）；同一套件三进程并发 11/11 ×3；
   六次 musl 相关运行期间 `/tmp/musl_batch` 未被触碰。
-- **未动**：`cc/trirv_cc.c:3770` 的调试试转储（仅 `TRV_LABEL_DEBUG` 下写出；一行可改，该文件
+- **未动**：`cc/cc.c:3770` 的调试试转储（仅 `TRV_LABEL_DEBUG` 下写出；一行可改，该文件
   正被并行会话改写）；`bench/trirv_perf_*_bench.sh` 等历史实验脚本与文档里的示例命令——
   它们引用的 `/tmp` 输入文件早已不存在，属于当时的实验记录。
 

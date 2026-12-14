@@ -9,7 +9,7 @@
 | --- | --- | --- |
 | 规范 | TriRV ISA：45-trit 字、32 寄存器（x0–x31，与 RV32I 同名同号）、20-trit 定长指令、六种格式、27 syscall | `ternary-isa-design.md`、`ternary-abi-minimal.md` |
 | 实现 | 虚拟机（"硅片"就是解释器）：取指/译码/执行 | `trirv_vm.py`、`trirv_vm.c`、`trirv_isa.py` |
-| 工具链 | C 编译器、汇编器、编码器、libc | `trirv_cc.c`、`trirv_asm.py`、`trirv_encoder.py`、`trirv_libc.c` |
+| 工具链 | C 编译器、汇编器、编码器、libc | `cc.c`、`trirv_asm.py`、`trirv_encoder.py`、`trirv_libc.c` |
 
 编译器的"栈式 vs 寄存器式"是**工具链内部**的代码生成策略，不是 TriRV 的属性。
 TriRV 从第一天就是 Load-Store 架构，没有"栈机器"模式。
@@ -46,7 +46,7 @@ TriRV 从第一天就是 Load-Store 架构，没有"栈机器"模式。
 | --- | --- | --- |
 | 1 | 虚拟机软核 `trirv_vm`：取指 / 译码 / 执行 + 27 syscall | ✅ 已跑通 |
 | 2 | **栈式 masm 先行**：手写汇编 / 宏汇编把程序跑起来 | ✅ 可用 |
-| 3 | 自研 C 后端 `trirv_cc.c`：过渡实现与验证 | ✅ 覆盖 88% |
+| 3 | 自研 C 后端 `cc.c`：过渡实现与验证 | ✅ 覆盖 88% |
 | 4 | **LLVM 寄存器式后端**：正式优化路径 | ⬜ 未开始 |
 
 阶段 3 是自研的过渡手段（已验证寄存器式能带来 6× 级提升），最终寄存器式优化交给 LLVM，
@@ -179,7 +179,7 @@ python3 run_all_tests.py --fast                # 只跑快套件（59 套）
 ```
 $ printf 'int main(){int s=0;int i=1;while(i<=100){s=s+i;i=i+1;}return s;}\n' > /tmp/t.c
 $ ./trirv_cc /tmp/t.c /tmp/t.trv /tmp/t.asm
-  [trirv_cc.c] compiled /tmp/t.c: 12 instructions, 0 strings -> /tmp/t.trv
+  [cc.c] compiled /tmp/t.c: 12 instructions, 0 strings -> /tmp/t.trv
 $ ./trirv_vm /tmp/t.trv
   [TriRV C VM] 指令=12 步数=609 exit=186 halted=1
 ```
@@ -277,7 +277,7 @@ $ ./trirv_vm /tmp/t.trv
    > Python 参考实现。strict 覆盖率快照见 `docs/P2-STRICT-COVERAGE.md`。
 2. ~~**二进制位运算 / 移位只在 C 后端**~~ —— **2026-11-22 本征化**：C 方言拍板
    三值本征（不模拟 ISO C 二进制语义，方案 A 适配层退役）——`& | ^ ~ << >>` 在
-   **C 后端（`trirv_cc.c`）与 Python 参考后端（`trirv_cc.py`）都直发**本征指令
+   **C 后端（`cc.c`）与 Python 参考后端（`trirv_cc.py`）都直发**本征指令
    （TAND/TOR/XOR/TNOT + SLL 系，各 1 条、零工作寄存器），15 项契约锁定
    （`trirv_cc_py_bitop_e2e.py`），含 `~0 = -1`、XOR 不自反、×3^k 移位。
    两套后端语义一致，不再需要为位运算专门切 C。
@@ -332,7 +332,7 @@ $ ./trirv_vm /tmp/t.trv
   软核（虚拟机）先行，栈式 masm 先跑通，LLVM 寄存器式后端后期接入。
 - **D3 撤销，寄存器 27 → 32**：4-trit 字段吃掉原空闲的 t6/t12/t16，20 trit 恰好用满，
   立即数布局零改动；别名表恢复 RISC-V 标准编号（t3-t6=28..31、s2-s11=18..27）。
-  改动落在 `trirv_isa.py`（字段/NREG/决策）、`trirv_asm.py`（别名表）、两套 VM、`trirv_cc.c`
+  改动落在 `trirv_isa.py`（字段/NREG/决策）、`trirv_asm.py`（别名表）、两套 VM、`cc.c`
   （regname、REGTAB、TPOOL、PP_POOL、内部编码器 encR/I/S/U）。
 - **LB/LH 改回符号扩展，与 RISC-V 语义对齐**：原先 `LB`≡`LBU`、`LH`≡`LHU` 全零扩展，
   是为了配合"char = 0..242 无符号"的 ABI；但 RISC-V psABI 本身就规定 plain `char` 无符号，

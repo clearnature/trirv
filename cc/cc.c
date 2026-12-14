@@ -1,4 +1,4 @@
-/* trirv_cc.c — TriRV 优化 C 编译器（寄存器式代码生成，纯 C 实现）
+/* cc.c — TriRV 优化 C 编译器（寄存器式代码生成，纯 C 实现）
  *
  * 与 trirv_cc.py（栈式、教学型）的区别：
  *   - 局部变量优先映射到物理寄存器（s1/s2-s6），不再每次 SW/LW 到栈帧槽
@@ -20,8 +20,8 @@
 /* P1.4b：Type ADT 以 unity include 进入 trirv_cc，保持自举单 TU。
  * 生产布局逐步改走 Type ADT；字符串路径仅作迁移 shim。
  * M1 ③（2026-12-05）：TypeCtx 接 Arena——Arena 先于类型内核并入自举单元。 */
-#include "trirv_arena.c"
-#include "trirv_type.c"
+#include "arena.c"
+#include "type.c"
 
 /* ===================== CompileCtx（M2-2/S3）=====================
  * 显式上下文：聚合各模块状态的指针，并持有持久 Arena、函数级临时 Arena、类型上下文、
@@ -3642,7 +3642,7 @@ static Type *type_peel_ptr(Type *t, int n){
  * 说明符本身是函数类型（typedef int F(int); 之后的 F *p）。简单声明符仍走旧循环，产物逐字节不变。
  * 每个声明符给两份类型：布局类型串 lty——代码生成与 TRVO 照旧吃串，指向函数的指针打印成 "int*"
  * （与旧口径相同）；语义类型——CX.types 驻留的 Type*，经 type_ptr / type_array / type_func 构造，
- * 函数指针带完整签名。算子按出现顺序入表、从后往前折叠，与 cc/trirv_type.c 的 decl_parse 同一算法：
+ * 函数指针带完整签名。算子按出现顺序入表、从后往前折叠，与 cc/type.c 的 decl_parse 同一算法：
  *   int (*d)[2]        → [名字 d, 指针, 数组 2]  → int[2] → 指向它的指针
  *   int (*tab[2])(int) → [名字, 数组 2, 函数(int), 指针] → 函数 → 指针 → 数组
  * 旧路径在四处把函数指针抹成 "int*"、签名解析后丢弃——根因是声明符靠字面匹配 ( * 名 )。 */
@@ -5219,7 +5219,7 @@ static int is_narrow_int_type(Type*t){
  * 指针/数组/结构/复数时才是 FCVT 能真实发射的形态（U3 放行面）；其余（指针↔浮点、
  * 聚合体、复数分量）仍走 float_conv 拒绝，留 U4。fn/fty 描述源，tn/tty 描述目标。 */
 /* ---- F1-b：转换分类的唯一判据 ----
- * 返回 HirConv 的语义子集（与 cc/trirv_hir.h 的 H_CONV_* 对齐）：
+ * 返回 HirConv 的语义子集（与 cc/hir.h 的 H_CONV_* 对齐）：
  *   CONV_ILLEGAL 不能转换（指针 / 数组 / 聚合 / 复数 / 类型未知）
  *   CONV_NONE    表示相同（同浮点性、整数之间、指针之间）
  *   CONV_I2F     整数 → 浮点
@@ -14636,7 +14636,7 @@ static void rlx_decide_pass(void){
  * binary64 位模式 → TF45 45-trit raw 的精确编码（round-to-nearest）。
  * 与 tinycc/tri-gen.c 的 tri_tf45_bin64_exact 同构、与 float/trirv_float.py 的
  * FloatFormat.encode 逐位对拍。全程整数运算（32-bit limb bignum），无 double/frexp/
- * log/pow——这是**自举硬约束**：trirv_cc.c 会被 trirv_cc 自身编译（std_lock），
+ * log/pow——这是**自举硬约束**：cc.c 会被 trirv_cc 自身编译（std_lock），
  * 源码里一旦出现浮点字面量或浮点算术就触发 float_guard，自举即红。
  *
  * 为何输入是 binary64 位模式而非十进制文本：tri-gen 权威路径是 strtod → binary64 →
@@ -14809,11 +14809,11 @@ static int tf45_selftest(void){
  * U1-1 的解析器是一份手写走位：uint64 累加器 + 80 limb 的 TriBn——第 20 位有效数字回绕、10^772 起装不下
  * （1e800 静默错编、1e20000 让编译器挂死）、尾数进位方向写反（值成 1/9）、没有值域检查、遇 C23 数字
  * 分隔符即停（1'000.5 编成 1.0）。2026-12-13 用户裁决升级为架构级重写：
- *   cc/trirv_declit.c 是唯一实现（七层；线性小商除法；尾部精确细化，没有位数上限；显式值域与指数检查），
+ *   cc/declit.c 是唯一实现（七层；线性小商除法；尾部精确细化，没有位数上限；显式值域与指数检查），
  *   本文件与 libc-musl/musl_tri/strtod_tri.c 各自 #include 它——host/guest 同构。
  *   纪律见 docs/hard-gates.md G-FLOAT-PARSE，锁见 tests/trirv_cc_fparse_edge.py。
  * 这里只剩薄封装：内核给 (hi, lo) 两个 64 位半部，拼成 45-trit 字。 */
-#include "trirv_declit.c"
+#include "declit.c"
 static tri_uw trv_dec_to_tf45(const char *s,int len){
     TrvDlOut out;
     trv_fparse_err=trv_declit(s,len,1,&out);       /* 字面量文本允许数字分隔符 ' */
@@ -16439,7 +16439,7 @@ int main(int argc,char**argv){
         }
         fprintf(out,"END\n");
         fclose(out);
-        fprintf(stderr,"[trirv_cc.c] exported TRVO %s (fns=%d globs=%d strs=%d)\n",argv[2],SYM.NFN,SYM.NGLOB,CG.NSTR);
+        fprintf(stderr,"[cc.c] exported TRVO %s (fns=%d globs=%d strs=%d)\n",argv[2],SYM.NFN,SYM.NGLOB,CG.NSTR);
         return 0;
     }
     /* TRV2 默认输出（ADR-17 切默认，3b.2，2026-11-24）；TRV_FORMAT=1 显式回退
@@ -16448,7 +16448,7 @@ int main(int argc,char**argv){
         if(!prog){return 1;}
         int rc=write_trv2(argv[2],prog,n);
         if(rc==0)
-            fprintf(stderr,"[trirv_cc.c] compiled %s: %d instructions -> %s (TRV2)\n",
+            fprintf(stderr,"[cc.c] compiled %s: %d instructions -> %s (TRV2)\n",
                     argv[1],n,argv[2]);
         return rc;
     }
@@ -16482,7 +16482,7 @@ int main(int argc,char**argv){
         fwrite(g->data,1,(size_t)g->size,out);
     }
     fclose(out);
-    fprintf(stderr,"[trirv_cc.c] compiled %s: %d instructions, %d strings, %d globals -> %s\n",argv[1],n,CG.NSTR,SYM.NGLOB,argv[2]);
+    fprintf(stderr,"[cc.c] compiled %s: %d instructions, %d strings, %d globals -> %s\n",argv[1],n,CG.NSTR,SYM.NGLOB,argv[2]);
     return 0;
 }
 

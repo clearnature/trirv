@@ -11,13 +11,13 @@
 1. **类型层是一个窄门面。** 7 种类型、12 个函数、5 条不变式（`cpp_types.c`，176 行）。
    42 个文件都只通过它和类型打交道，没有第二套类型逻辑。
 2. **共享 ADT 已备齐对应物。** 整数、字符、布尔、空类型、指针、限定符都有公开构造子；
-   引用与类元数据有 M1 预留的 API。两个库的外部符号零冲突（`trirv_type.c` + `trirv_arena.c` 59 个，
+   引用与类元数据有 M1 预留的 API。两个库的外部符号零冲突（`type.c` + `arena.c` 59 个，
    `cpp/c` 193 个）。
 3. **所有权不用改。** `cpp/c` 全目录只有 4 处 `free`，没有一处释放类型；`ctype_copy` 的 14 处调用
    可以直接退化成恒等。
 
 要先拆的一颗雷：**枚举名撞车**。`CTypeKind` 的 `TY_VOID / TY_INT / TY_CHAR / TY_BOOL / TY_PTR`
-与 `trirv_type.h` 的 `TypeKind` 同名不同值，两个头文件进同一个编译单元就编不过。所以不能直接接 ADT，
+与 `type.h` 的 `TypeKind` 同名不同值，两个头文件进同一个编译单元就编不过。所以不能直接接 ADT，
 第一步是改名并把表示私有化。
 
 起点闸门是绿的：Golden 回归在当前树 **130 条，20 PASS / 0 FAIL**（`tests/trirv_routeb_golden.py`，
@@ -60,14 +60,14 @@ D 类是启发式（基表达式是本函数里声明的 `CType` 变量，或 `C
 | I4 | 引用的 const 派生自被引用方，不能单独设置 |
 | I5 | kind 投影只发生在边界层（`type_name`） |
 
-**C++ 子集没有浮点类型。** 稿子里「把 bool / int / float 映射到 `trirv_type.h`」里的 float 今天
+**C++ 子集没有浮点类型。** 稿子里「把 bool / int / float 映射到 `type.h`」里的 float 今天
 不存在映射对象；要等 C++ 侧引入浮点，届时走 RFC。
 
 ### 2.3 构建与三列
 
 `tricpp` 由 `cpp/c/*.c` 多文件构建（`tests/_build_cache.py`，`-std=gnu11`）。三列：宿主、tri-tcc
 （`-D__TRIRV__=1` 等由构建脚本显式传入，`tests/trirv_selfhost_l2_tcc.py`）、trirv_cc（L1 编译、L2 自译）。
-`trirv_type.c` 与 `trirv_arena.c` 在 M1 收官时已三列编译全绿。
+`type.c` 与 `arena.c` 在 M1 收官时已三列编译全绿。
 
 ## 三、映射表
 
@@ -103,7 +103,7 @@ ADT 里没有同名种类的两个 C++ 概念：类（55 处 `TY_CLASS`）与引
 | 步 | 做什么 | 为什么单独成步 | 普查读数 |
 |---|---|---|---|
 | **W1a 改名与私有化** | `CTypeKind` 的 7 个记号换成私有前缀；`CType` 定义收进 `cpp_types.c`，对外是不透明句柄；字段读取改走 4 个访问函数（实现仍是读字段） | 拆掉枚举撞车，并把 388 处字段直取从 42 个文件收口到一个文件。此后换底只动 `cpp_types.c` | D 类 388 → 0；C 类换成新前缀，计数不变 |
-| **W1b 换底** | `cpp_types.c` 的实现换成 `Type*`：`typedef Type CType;`；构造走 ADT；`ctype_copy` 变恒等、`ctype_equal` 变 `==`；三个构建列加进 `trirv_type.c`、`trirv_arena.c` | 一步换掉类型系统本体，但只碰一个文件 | A、B 不变（仍是门面调用）；表示已是共享 ADT |
+| **W1b 换底** | `cpp_types.c` 的实现换成 `Type*`：`typedef Type CType;`；构造走 ADT；`ctype_copy` 变恒等、`ctype_equal` 变 `==`；三个构建列加进 `type.c`、`arena.c` | 一步换掉类型系统本体，但只碰一个文件 | A、B 不变（仍是门面调用）；表示已是共享 ADT |
 | **W2 判定下沉** | 209 处种类常量与访问函数的调用点改用 ADT 判定（`type_kind`、`type_is_ref`、`type_quals`、`type_base`、结构标签） | 让 C++ 前端直接说 ADT 的语言 | C 类 209 → 0；A、B 按实际保留量下降 |
 | **W3 门面瘦身** | 删 `ctype_copy`、`ctype_equal`、`ctype_kind_name`；保留构造函数与 `type_name`（C 文本拼写） | 门面只剩「C++ 不变式 + 拼写」两件事 | B 类降到只剩 `type_name` |
 | **W4 收尾** | `cpp/src` 退役；蓝图、`M4-pending`、账本落账；冷缓存全量 | —— | —— |
@@ -119,7 +119,7 @@ W4 的依赖面很小：引用 Python 前端模块的只有两个文件（`tests
 ### 5.1 第一步重构指令：W1a（拆枚举撞车 + 私有化 `CType`）
 
 本节是 2026-12-14 批准下发给 M4 探路线的第一步可执行指令。**领地硬约束**：本步只改 `cpp/c/` 与
-`tests/`（如需要），**不碰 `cc/` 任何文件**，不引入 `trirv_type.h`。
+`tests/`（如需要），**不碰 `cc/` 任何文件**，不引入 `type.h`。
 
 1. **改名拆枚举撞车（`cpp/c/cpp_types.h`）**：将 `CTypeKind` 的 7 个枚举常量统一改为私有前缀
    `CTY_*`：
@@ -176,24 +176,24 @@ W4 的依赖面很小：引用 Python 前端模块的只有两个文件（`tests
 
 ## 七、风险与未决
 
-1. **锁 L11 的口径**。24 个 C++ 预留 API 现在的约束是「`cc/trirv_cc.c` 里 0 个调用点」。W1b 用到
+1. **锁 L11 的口径**。24 个 C++ 预留 API 现在的约束是「`cc/cc.c` 里 0 个调用点」。W1b 用到
    `type_ref`（以及类标定）时，调用点在 `cpp/c`，锁扫不到，但「不得被生产路径调用」的本意会被绕过。
    W1b 同批要把锁的口径写清：C 编译器的生产路径仍 0 调用，C++ 前端的使用单独登记。
-2. **缺公开的 `type_is_const`**。`trirv_type.c` 里的 `quals_has` 是内部函数。两条路：门面里用
+2. **缺公开的 `type_is_const`**。`type.c` 里的 `quals_has` 是内部函数。两条路：门面里用
    `type_quals` 现算，或走 RFC 给 ADT 加公开访问器。倾向前者（不改契约文件）。
 3. **驻留需要上下文**。`Type*` 归一个 `TypeCtx`。`tricpp` 是一次成批的命令行程序，一个进程一个
    上下文即可；服务化驻留是 M5 的事（`M5-pending.md` 已登记 `type_ctx_free` 接入）。
 4. **类的成员与布局不在类型里**。今天在 sema 的 `ClassInfo` 里，按名字字符串索引。要不要搬进
    `TypeStruct` 的字段表是 M5 的决定，M4 不动。
-5. **三列链接**。给 `tricpp` 加进 `trirv_type.c`、`trirv_arena.c` 要在三个构建列都成立，尤其 trirv_cc
+5. **三列链接**。给 `tricpp` 加进 `type.c`、`arena.c` 要在三个构建列都成立，尤其 trirv_cc
    列（先出 `.trvo` 再链接）。W1b 开工前先做一次三列最小探针。
 6. **普查是启发式**。W1a 把字段直取清零之后，D 类的误差不再影响读数；在此之前以 `->pointee` 的
    精确值做校准。
 
 ## 八、验证状态
 
-**已验证（M4-03，2026-12-14，`tools/three_col_module_probe.py`）**：把 `cc/trirv_type.c` +
-`cc/trirv_arena.c` 链进 `tricpp`，三列全部 build + 自检通过：
+**已验证（M4-03，2026-12-14，`tools/three_col_module_probe.py`）**：把 `cc/type.c` +
+`cc/arena.c` 链进 `tricpp`，三列全部 build + 自检通过：
 
 | 列 | 构建 | `--version` | `selftest-types` |
 |---|---|---|---|

@@ -6,7 +6,7 @@
 改用纯整数走位：字符累加 → ×10^k / ÷10^k → ×3 归一化 → 取 3^34 尾数舍入 → 直接 TF45 raw。
 全程整数，无浮点关键字、无 binary64、无 struct.pack。
 
-B4.5-0′（2026-12-13，用户裁决升级为架构级重写，DEF-FPARSE-01）：实现只剩 cc/trirv_declit.c 一份
+B4.5-0′（2026-12-13，用户裁决升级为架构级重写，DEF-FPARSE-01）：实现只剩 cc/declit.c 一份
 （本文件与 libc 各 #include 一次）；判据只剩 tests/_tf45_dec.py 一份。此前的两样都是转写：
 U1-1 的解析器是 uint64 累加器 + 80 limb 的 TriBn，本套件的 Fraction oracle 只取 20 位、进位行 x += 1
 ——实现错了它跟着错，于是这套锁全绿而实现带病。
@@ -33,7 +33,7 @@ from _build_cache import HOSTCC, CCSRC, build_host_cc
 ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm/bin/trirv_vm")
 C_SRC = os.path.join(ROOT, CCSRC)
-K_SRC = L.KERNEL                         # cc/trirv_declit.c——唯一实现
+K_SRC = L.KERNEL                         # cc/declit.c——唯一实现
 
 # 固化期望（2026-12-12 生成；B4.5-0′ 起由共享判据 tests/_tf45_dec.py 独立复算，见 §2）
 # raw = sign*3^44 + E*3^34 + M（TF45 布局），由精确有理数正确舍入得到，非 struct.pack
@@ -107,7 +107,7 @@ def case_block(text, marker):
 
 
 def audit_text(src, kernel=None, sink=None):
-    """§1 源码文本判据，纯内存字符串，可被 --red 变异注入（src = 编译器，kernel = cc/trirv_declit.c）。
+    """§1 源码文本判据，纯内存字符串，可被 --red 变异注入（src = 编译器，kernel = cc/declit.c）。
     sink 给定时用它收集 (name, ok)，静默不打印（供变异自证）。"""
     emit = sink if sink is not None else (lambda n, o: check(n, o))
     kernel = L.rd(K_SRC) if kernel is None else kernel              # 基线上内核文件不存在 → 空串，判据照常判红

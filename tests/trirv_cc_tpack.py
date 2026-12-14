@@ -3,7 +3,7 @@
 
 背景：ISA 与两条 VM 早已实现这四条（`vm/trirv_vm.c:246-249` 的 {op,funct,funct2} 表、
 `isa/trirv_isa.py:146` 的助记符表、Python 汇编器 `isa/trirv_asm.py:167` 都收），
-唯独 C 编译器的 ITAB（`cc/trirv_cc.c:279`）漏名：行报 `unknown mnemonic` 后
+唯独 C 编译器的 ITAB（`cc/cc.c:279`）漏名：行报 `unknown mnemonic` 后
 `asm_line` 返回 0，槽位留零字当 NOP —— 静默穿透，与当年 TNOT 缺表把 `~` 编成原值
 是同一类故障（见 ITAB 处的坑实录）。本批补表 + 单操作数 R 型编码分支，并把未知助记符
 从"打印一行继续"改为编码轮末尾硬失败（`TRV_ASM_UNKNOWN=ignore` 可显式放行）。

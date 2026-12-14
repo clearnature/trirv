@@ -35,7 +35,7 @@ import trirv_isa as isa
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
-CC_SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+CC_SRC = os.path.join(ROOT, "cc", "cc.c")
 VM_SRC = os.path.join(ROOT, "vm", "trirv_vm.c")
 
 # ---- asm_line 特判集（不在 ITAB，由编码入口的 if 分支直接出编码；审计 §0 已计入覆盖）----
@@ -601,7 +601,7 @@ def main():
             d4 = os.path.join(_bootstrap.run_dir(), "isa_red_" + re.sub(r"\W+", "_", tag))
             shutil.rmtree(d4, ignore_errors=True)
             shutil.copytree(os.path.join(ROOT, "cc"), d4)
-            sp4 = os.path.join(d4, "trirv_cc.c")
+            sp4 = os.path.join(d4, "cc.c")
             with open(sp4, "w") as fp:
                 fp.write(mutated)
             b4 = os.path.join(d4, "cc_isa_red")
@@ -623,7 +623,7 @@ def main():
             d6 = os.path.join(_bootstrap.run_dir(), "f_red_" + re.sub(r"\W+", "_", tag))
             shutil.rmtree(d6, ignore_errors=True)
             shutil.copytree(os.path.join(ROOT, "cc"), d6)
-            sp6 = os.path.join(d6, "trirv_cc.c")
+            sp6 = os.path.join(d6, "cc.c")
             with open(sp6, "w") as fp:
                 fp.write(mutated)
             b6 = os.path.join(d6, "cc_f_red")
@@ -650,7 +650,7 @@ def main():
             d7 = os.path.join(_bootstrap.run_dir(), "m_red_" + re.sub(r"\W+", "_", tag))
             shutil.rmtree(d7, ignore_errors=True)
             shutil.copytree(os.path.join(ROOT, "cc"), d7)
-            sp7 = os.path.join(d7, "trirv_cc.c")
+            sp7 = os.path.join(d7, "cc.c")
             with open(sp7, "w") as fp:
                 fp.write(mutated)
             b7 = os.path.join(d7, "cc_m_red")
@@ -699,7 +699,7 @@ def main():
             d5 = os.path.join(_bootstrap.run_dir(), "freg_red_" + re.sub(r"\W+", "_", tag))
             shutil.rmtree(d5, ignore_errors=True)
             shutil.copytree(os.path.join(ROOT, "cc"), d5)
-            sp5 = os.path.join(d5, "trirv_cc.c")
+            sp5 = os.path.join(d5, "cc.c")
             with open(sp5, "w") as fp:
                 fp.write(mutated)
             b5 = os.path.join(d5, "cc_freg_red")

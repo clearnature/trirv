@@ -22,7 +22,7 @@ from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
-SRC = os.path.join("cc", "trirv_cc.c")
+SRC = os.path.join("cc", "cc.c")
 LIBS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),
         ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
 PINC = ["-I", "cpp/c/port"]

@@ -19,7 +19,7 @@
 - 有实测回归证据：`trirv_float.h:465-471` 注释记载曾把 TF_NUM 误映射成 0 导致
   `1e300 == 0`，由 TF45 扩域探针抓出并修复（PyVM 参考一直正确）。
 - ISA/ITAB/汇编器三处齐全：`isa/trirv_isa.py:176` FEQ/FLT/FLE=(21,fu 0/1/2,funct2=1)，
-  `cc/trirv_cc.c:326` ITAB 同，`cc/trirv_cc.c:12926` 汇编器 `d->op==21` 分支按
+  `cc/cc.c:326` ITAB 同，`cc/cc.c:12926` 汇编器 `d->op==21` 分支按
   `rd=整数, fs1/fs2=freg` 校验。
 
 **结论**：B4 纯粹是**编译器发射面缺口**——`eval_bin`/`gen_brfalse` 从没调 FEQ/FLT/FLE，

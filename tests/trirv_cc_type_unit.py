@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Type ADT 单元测试——三列编译 + 运行（M1：白盒单测在宿主与 guest VM 双端全绿）。
 
-被测：cc/trirv_type.c（经 unity 并入 cc/trirv_cc.c 的类型内核）。测试源：
+被测：cc/type.c（经 unity 并入 cc/cc.c 的类型内核）。测试源：
 tests/corpus/trirv_type_whitebox.c（单 TU：语料自己 #include 被测模块；P1 的原 84 项 + M1
 对准未覆盖行补的白盒：NULL/越界守卫、跨上下文的 type_compatible 全矩阵、限定符运算、
 type_to_string 各类型分支、type_from_string 的数组/_BitInt/错误分支、decl 解析器的限定符/
@@ -18,7 +18,7 @@ type_to_string 各类型分支、type_from_string 的数组/_BitInt/错误分支
 
 三列同源的写法约束（踩过的坑）：不用 __LINE__（写作时 trirv_cc 不支持；M2-3a B5 起支持，这里保持不动）、不用宏的 #参数字符串化
 （trirv_cc 把它丢掉）、输出只用 %d/%s、不对限定符集合做 & | （三值目标上是逐 trit min/max
-——trirv_type.c 的声明符解析器自己就因此丢过 const，2026-12-05 修）。覆盖率数字另见
+——type.c 的声明符解析器自己就因此丢过 const，2026-12-05 修）。覆盖率数字另见
 tests/trirv_type_coverage.py。
 """
 import os
@@ -36,7 +36,7 @@ TCC_CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
               "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include", "-I", "cc"]
 TCC_LIBS = ["cpp/c/port/tri_port_rt.c", "cc/trirv_libc.c", "cc/trirv_musl.c",
             "cpp/c/port_tcc/syscall_shim.c"]
-OWNED = ("cc/trirv_type.c", "cc/trirv_type.h", UNIT)
+OWNED = ("cc/type.c", "cc/type.h", UNIT)
 TCC_KNOWN = ("cast between pointer and integer of different size",)
 # 链接面与 L3 自举相同：libc + musl + rt（printf、strdup 都在 rt；不再链 stdio——与 rt 的 puts 重名）。
 GUEST_LIBS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),

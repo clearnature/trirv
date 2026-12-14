@@ -162,7 +162,7 @@ c99/c11/c23 三档均被宿主拒绝，可不实现）；不做运行时动态�
 
 ### I-16 F 发射原语封闭边界：原语 + v 包装层两层（B3-1/2/3b；2026-12-12 架构契约演进）
 
-**陈述**：F 后端（`cc/trirv_cc.c`）的发射原语分两层，两层都不得进入 `eval` / `eval_bin` / `load_mem` /
+**陈述**：F 后端（`cc/cc.c`）的发射原语分两层，两层都不得进入 `eval` / `eval_bin` / `load_mem` /
 `store_mem` 生产面，封闭链路的终点始终是「报告器 / 自检探针」：
 
 | 层 | 设施 | 编号空间 | 谁能调 |
@@ -204,8 +204,8 @@ FCVT 本身是混合编号（`FCVT.W`: rd 整数 / rs1 freg；`FCVT.F`: rd freg 
 
 ### I-18 浮点字面量：host/guest 同一份精确换算内核 + 舍入半升 + FLOAT_SEEN 语义走查总开关（B3-4/U1-1 起；B4.5-0′ 重写，2026-12-13）
 
-**陈述**：C 源码的浮点字面量文本与 `strtod` 的十进制主体序列，只能经 `cc/trirv_declit.c` 这**同一份源码**
-换成 TF45 raw——编译器（`cc/trirv_cc.c`）与 libc（`libc-musl/musl_tri/strtod_tri.c`）各自 `#include` 它，
+**陈述**：C 源码的浮点字面量文本与 `strtod` 的十进制主体序列，只能经 `cc/declit.c` 这**同一份源码**
+换成 TF45 raw——编译器（`cc/cc.c`）与 libc（`libc-musl/musl_tri/strtod_tri.c`）各自 `#include` 它，
 中间不许有第二份实现，也不许任何分支绕开它（DEF-FPARSE-01，G-FLOAT-PARSE）。换算是**精确有理数**的：
 
 - 十进制幂只以精确整数参与：limb 底 2^32 只是运算用的进制，不是二进制宿主的依赖——中间值恒 < 2^64 < 3^45，
@@ -564,7 +564,7 @@ C 段把静态初值、运行期同值、判据三者两两对拍；A52–A55 �
 
 ## 二、初始化落位引擎（ADR-52；六项缺陷批 1 `ac935f5d8b0c44bd`、批 2 `be0865d0c672bc02` 已落地）
 
-引擎在 `cc/trirv_cc.c`，三段：解析期（`parse_initval_r` / `parse_init_item`）→ 脱糖期（`init_desugar`）→
+引擎在 `cc/cc.c`，三段：解析期（`parse_initval_r` / `parse_init_item`）→ 脱糖期（`init_desugar`）→
 展开期（`init_list_expand`），落位由 `gen_init_at` 一个入口负责。架构图见
 [`docs/arch/aggregate-init-engine.md`](arch/aggregate-init-engine.md)。
 验收记录见 ADR-52 第七节（批 1：三个套件在旧编译器上红自证，修后全绿；锁 201 / 0）与第八节（批 2：位置决策合成一处，
@@ -921,7 +921,7 @@ Pass 若要改变产物，另过 `G-M3-1` 自噬校验。
 （数组的「基址+下标×9」、全局的 `tp`——同一函数内 `tp` 会被重载成不同符号）**一律跳过**；
 ② 只在**同帧**内比；③ **不看 `type_src` 做判定**，只用它做跳过（`TEMP` 是编译器合成节点，偏移不可信）。
 
-**证据**（已落地，`34caa29` 之后）：`cc/trirv_cc.c` 的 `hir_l3_scan_block`（封块点扫一次：
+**证据**（已落地，`34caa29` 之后）：`cc/cc.c` 的 `hir_l3_scan_block`（封块点扫一次：
 `rec_block_end` / `rec_block_end_keep`——块内恰是单函数记录流，拼接只是平移指针不再重扫）；
 白盒矩阵 12 例（`TRV_HIR_L3_SELFTEST=1`）；锁 [`tests/trirv_cc_hir_l3.py`](../tests/trirv_cc_hir_l3.py) 21 项。
 合法反例已留档并进矩阵：`*p = *p + 1` 是 load→store，层 3 只配 store→(store|load)，**不报**。
@@ -1076,7 +1076,7 @@ TriPhase hir_verify_record(const Rec *r, const TypeCtx *tc, DiagSink *d);
 变参与否算在签名里，结构体按 `sdef` 身份比。所以它不能直接拿来比调用点的实参与形参（合法的隐式转换会被报成错），
 层 1 的调用签名校验要先按 C 的实参转换规则归一，再用它；`type_struct_same` 比的是字段（跨上下文、不同标签的同构结构体为 1）。
 
-## 六、M5 预留：`trirv_type.c` 的 C++ 预留 API（用户 2026-12-10 裁决一）
+## 六、M5 预留：`type.c` 的 C++ 预留 API（用户 2026-12-10 裁决一）
 
 **裁决**：保留，不删。规则 4 的 A / B / C 三类装不下这 24 个函数——不是死代码，不是测试缺口（白盒有），也不是自举专用。
 登记为「M5 预留」：对应 M5 要落的 C++ 特性，删了要重写、白盒用例也会跟着变。
@@ -1101,17 +1101,17 @@ TriPhase hir_verify_record(const Rec *r, const TypeCtx *tc, DiagSink *d);
 | 预留（上表 24 个） | **0.0%**（0 / 187） | 0 / 24 |
 | 两列合并 | 54.5%（630 / 1155） | 47 / 85 |
 
-生产列 = 工具合计减去预留函数的行。以后报 `trirv_type.c` 的覆盖率一律报三格：生产、预留、合并。
+生产列 = 工具合计减去预留函数的行。以后报 `type.c` 的覆盖率一律报三格：生产、预留、合并。
 账本口径：59.3% → 54.5% 的下降来自 M5 预留（首测之后新增的这 187 行），不是类型串退役——没有任何函数因退役失去执行（蓝图 §5.1.1）。
 
 **陈述**：这 24 个函数可以存在、可以被白盒测，但不得被生产路径调用。
 
-**证据**：`cc/trirv_cc.c` 里 24 个名字的调用点 0 处；`cc/trirv_type.c` 里只有预留组内部互调（`class_of` → `is_record` 等）。
+**证据**：`cc/cc.c` 里 24 个名字的调用点 0 处；`cc/type.c` 里只有预留组内部互调（`class_of` → `is_record` 等）。
 
-**违反检测**：锁 L11——名单里的名字在 `trirv_type.c` 都有定义、`cc/trirv_cc.c` 里 0 个调用点（不论是否在 `#ifdef` 里、
-运行时是否可达）、`trirv_type.c` 里预留组之外 0 个调用点、名单与本节同源；含能红自证。
+**违反检测**：锁 L11——名单里的名字在 `type.c` 都有定义、`cc/cc.c` 里 0 个调用点（不论是否在 `#ifdef` 里、
+运行时是否可达）、`type.c` 里预留组之外 0 个调用点、名单与本节同源；含能红自证。
 
-**口径加注（2026-12-14，W1b / S2）**：L11 只扫 `cc/trirv_cc.c` 的 C 编译器生产路径。C++ 前端（`cpp/c`）
+**口径加注（2026-12-14，W1b / S2）**：L11 只扫 `cc/cc.c` 的 C 编译器生产路径。C++ 前端（`cpp/c`）
 在 W1b 换底后合法使用 `type_ref` / `type_is_ref` / `type_quals` / `type_struct_incomplete` 等预留组 API
 （`cpp_types.c` 的构造与访问器），属设计范围，不算生产路径调用；`cpp/c` 不参与 L11 的扫描面。
 

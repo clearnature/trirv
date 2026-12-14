@@ -12,7 +12,7 @@
 | **GCC** | 调度权与变换逻辑分离（Call Graph Manager 决定「处理谁」，Pass Manager 决定「按什么顺序跑 + 前后清理」） | 现在没有 Pass 链；校验挂在硬编码调用点 | **延后**（M3.5 / M4 Pass 链非空时再引入调度表）；现在引入是给空链造框架 |
 | **LLVM** | 独立 `Verifier` Pass，**每次 Pass 改完、继续往下走之前强制跑**；失败则不进入下一步 | `hir_verify_*` 已有接口与层划分，但**靠开发者记得在调用点调用** | **P0 采纳**：收成「变更后验证钩子」+ 锁（`A14`） |
 | **rustc** | MIR 按阶段定义方言（HIR / THIR / MIR），`validate` 在特定阶段检查**该阶段**的不变量；换阶段即换不变量集 | `frame` 三态、`type_src` 四值已隐含阶段，但阶段没写下来 | **P1 采纳**：`RecBlock` 阶段方言 + 阶段专属不变量（`A15`） |
-| **rustc** | Arena + interning：只分配一次，指针比较判等 | `TypeCtx` 的 `intern`（`trirv_type.c:135`）+ `Type*` 指针快路径 | **已在做，不返工**；核查结论见 §五 |
+| **rustc** | Arena + interning：只分配一次，指针比较判等 | `TypeCtx` 的 `intern`（`type.c:135`）+ `Type*` 指针快路径 | **已在做，不返工**；核查结论见 §五 |
 | **Go SSA** | 内存是 SSA 值（`mem` 链），读写都消费并产出 `mem`，**顺序由数据依赖强制** | 流式释放靠逃逸纪律 + ASan 事后抓 | **借鉴思路、不引入类型**：层 3 的「位置 + 时间」判据（H-8）；`mem` 类型是大改，不做 |
 | **V8 Torque** | 强类型 DSL，**由类型定义自动生成校验器**，开发者不手写 `Verify` | 不变量清单手写、校验器手写、`TSRC_SELFTEST` 手写 2500 项 | **改造后采纳（P2）**：表驱动 + 由表生成测试，**不生成 C**（自举单元要能编自己） |
 | **TCC** | 单遍、不建 AST、边解析边生成，代价是几乎没有优化 | 本项目是多阶段流水线；流式释放是「函数边界释放生命周期」，不是单遍 | **不做，但留作边界论据**（§六） |
@@ -218,7 +218,7 @@
    需要关的场景（性能探针、损坏注入实验）用**独立构建**，并在 stderr 打构建标记，账本可查。
 4. 钩子只读、不改产物：加钩子前后产物逐字节相同（差分恒等 + L3），同 G-M3-2 第 5 条。
 
-**`peephole` 特别条款（默认态已核实，2026-12-10）**：`cc/trirv_cc.c:13053` 是 `if(getenv("TRV_PEEP")) peephole();`，
+**`peephole` 特别条款（默认态已核实，2026-12-10）**：`cc/cc.c:13053` 是 `if(getenv("TRV_PEEP")) peephole();`，
 13051 注释写「不完整，个别程序会破坏循环终止，**默认关闭**。仅在 `TRV_PEEP=1` 时启用供研究」。
 所以 `A14` **可以先不覆盖它的运行路径**，但锁必须写死一条：**它一旦转正（默认开启、进入发布构建、或成为
 G-M3-1 的正式 Pass），必须先接入 `hir_verify_stage`，否则锁红**。今天它的定位是「研究开关」，不是生产路径——
@@ -269,7 +269,7 @@ Torque 的做法是「类型定义 → 自动生成校验器」。本项目不�
 
 **核查结果（`5ea8f62`）**：
 
-1. **构造器全部驻留**：`trirv_type.c` 的 12 处 `intern(...)` 覆盖 `type_basic / type_ptr / type_array / type_func /
+1. **构造器全部驻留**：`type.c` 的 12 处 `intern(...)` 覆盖 `type_basic / type_ptr / type_array / type_func /
    type_struct / type_bitint / …`，同一 `TypeCtx` 内同构类型只分配一次。
 2. **判等是两段式**：`type_compatible`（805）**先 `a == b` 指针快路径**，不同才递归结构比较；
    结构体 / 联合体按 `sdef` 身份比（`a->sdef == b->sdef`），不逐字段递归。
@@ -325,7 +325,7 @@ Torque 的做法是「类型定义 → 自动生成校验器」。本项目不�
 
 **A16 规格表落地（2026-12-11）**：
 
-1. **表的形状**（`cc/trirv_cc.c` 的 `REC_SPEC[]`，6 行静态初始化）：`{行名, kind, ts_lo, ts_hi, a_dom, b_dom, c_dom, st_lo, st_hi}`。
+1. **表的形状**（`cc/cc.c` 的 `REC_SPEC[]`，6 行静态初始化）：`{行名, kind, ts_lo, ts_hi, a_dom, b_dom, c_dom, st_lo, st_hi}`。
    五个结构 kind 各一行 + 一行 `kind=-1` 代表**整个指令区间**（不把 109 条 ITAB 复制第二份）。
 2. **域用码、不用数**：`DOM_ZERO / DOM_ATOM / DOM_RAW / DOM_ANY`，判定集中在 `hir_l1_dom` 一处；
    表里不写 `CG.NATOM` / `CG.NRAW` 的具体数字——写死数字必然与运行期漂移。

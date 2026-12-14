@@ -3,9 +3,9 @@
 
 #include <stddef.h>
 
-#include "trirv_arena.h"
+#include "arena.h"
 
-/* ADR-45 v2 垫片（与 trirv_arena.h 同文；本头被单独包含时也成立）：C23 之前的模式补
+/* ADR-45 v2 垫片（与 arena.h 同文；本头被单独包含时也成立）：C23 之前的模式补
  * bool / true / false / nullptr，三列编同一份源码。全套 #ifndef，命令行 -D 优先。 */
 #if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L
 #ifndef bool

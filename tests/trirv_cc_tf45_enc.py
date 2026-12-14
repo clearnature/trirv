@@ -5,7 +5,7 @@
 
 B3-1/B3-2 建了 F 算术/访存发射原语（调用面封闭）。B3-3 要让浮点字面量能
 进入生产调用面，第一步是**把 binary64 位模式精确编码成 TF45 45-trit raw**：
-`trv_tf45_enc_bits`（cc/trirv_cc.c），与 tinycc/tri-gen.c 的
+`trv_tf45_enc_bits`（cc/cc.c），与 tinycc/tri-gen.c 的
 `tri_tf45_bin64_exact` 同构、与 float/trirv_float.py 的 `FloatFormat.encode`
 逐位对拍。
 
@@ -13,7 +13,7 @@ B3-1/B3-2 建了 F 算术/访存发射原语（调用面封闭）。B3-3 要让�
 1. **十进制精确值 ≠ binary64 近似**：原型实测十进制 1/10 编码 0x…2A1、
    权威（先 strtod→binary64 0x3FB999999999999A）编码 0x…2A2，差 1 ulp。
    故编码函数输入必须是 binary64 **位模式**，不是十进制文本。
-2. **自举硬约束**：trirv_cc.c 会被 trirv_cc 自身编译（std_lock），源码里
+2. **自举硬约束**：cc.c 会被 trirv_cc 自身编译（std_lock），源码里
    一旦出现浮点字面量或浮点算术就触发 float_guard、自举即红。故编码全程
    整数（32-bit limb bignum），无 double/frexp/log/pow。
 3. **精确舍入**：binary64 = m×2^e2，需大整数做 3^k 缩放 + 半上长除；
@@ -41,7 +41,7 @@ import trirv_float as tf
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
-CC_SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+CC_SRC = os.path.join(ROOT, "cc", "cc.c")
 F = tf.TF45
 
 # 与 C 侧 tf45_selftest 期望表逐条对应；期望 raw 由 Python oracle 独立复算。
@@ -157,12 +157,12 @@ def red_selfcheck(base):
             continue
         shutil.rmtree(work, ignore_errors=True)
         shutil.copytree(os.path.join(ROOT, "cc"), work)
-        with open(os.path.join(work, "trirv_cc.c"), "w", encoding="utf-8") as f:
+        with open(os.path.join(work, "cc.c"), "w", encoding="utf-8") as f:
             f.write(mutated)
         outbin = os.path.join(work, "cc_red")
         rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
                              os.path.join(ROOT, "cpp", "c", "port_host"),
-                             "-o", outbin, os.path.join(work, "trirv_cc.c")],
+                             "-o", outbin, os.path.join(work, "cc.c")],
                             capture_output=True, text=True)
         if rb.returncode != 0:
             check("红 %s：变异体编译失败亦为红" % tag, True, rb.stderr[-200:])

@@ -2,4 +2,4 @@
 # 每行一个文件（相对仓库根）。列在这里 = pre-commit 与快车道 ⑤ 对它跑
 #   clang-format --style=file --dry-run --Werror
 # 新增 C 文件出生即纳入；存量文件在 FMT-01 收口时逐个加入。空行与 # 注释忽略。
-cc/trirv_hir.h
+cc/hir.h

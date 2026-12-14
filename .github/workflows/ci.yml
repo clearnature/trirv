@@ -27,7 +27,7 @@ jobs:
             tmp/build_cache
             tmp/oracle_cache
             tmp/float_cache
-          key: trirv-gate-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cc/trirv_cc.c', 'cc/*.h', 'cpp/c/**/*.c', 'cpp/c/**/*.h', 'cpp/tests/**', 'vm/trirv_vm.c', 'tools/cpp_oracle_strict.py', 'tests/trirv_float_libc_e2e.py', 'tests/_build_cache.py') }}
+          key: trirv-gate-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cc/cc.c', 'cc/*.h', 'cpp/c/**/*.c', 'cpp/c/**/*.h', 'cpp/tests/**', 'vm/trirv_vm.c', 'tools/cpp_oracle_strict.py', 'tests/trirv_float_libc_e2e.py', 'tests/_build_cache.py') }}
           restore-keys: |
             trirv-gate-${{ runner.os }}-${{ runner.arch }}-
 
@@ -57,7 +57,7 @@ jobs:
           # vm/bin/、cc/bin/ 不入库（.gitignore），新克隆里要先建目录，否则链接器打不开输出文件
           mkdir -p vm/bin cc/bin
           clang -std=gnu11 -O2 -I. -o vm/bin/trirv_vm vm/trirv_vm.c -lm
-          cd cc && clang -std=gnu11 -O2 -o bin/trirv_cc trirv_cc.c -lm
+          cd cc && clang -std=gnu11 -O2 -o bin/trirv_cc cc.c -lm
 
       - name: Build tri-tcc (tinycc trirv branch)
         run: |
@@ -91,14 +91,14 @@ jobs:
             tmp/build_cache
             tmp/oracle_cache
             tmp/float_cache
-          key: trirv-gate-nightly-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cc/trirv_cc.c', 'cc/*.h', 'cpp/c/**/*.c', 'cpp/c/**/*.h', 'cpp/tests/**', 'vm/trirv_vm.c', 'tools/cpp_oracle_strict.py', 'tests/trirv_float_libc_e2e.py', 'tests/_build_cache.py') }}
+          key: trirv-gate-nightly-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cc/cc.c', 'cc/*.h', 'cpp/c/**/*.c', 'cpp/c/**/*.h', 'cpp/tests/**', 'vm/trirv_vm.c', 'tools/cpp_oracle_strict.py', 'tests/trirv_float_libc_e2e.py', 'tests/_build_cache.py') }}
           restore-keys: |
             trirv-gate-nightly-${{ runner.os }}-${{ runner.arch }}-
       - name: Build with LLVM
         run: |
           mkdir -p vm/bin cc/bin
           clang -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -I. -o vm/bin/trirv_vm vm/trirv_vm.c -lm
-          cd cc && clang -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -o bin/trirv_cc trirv_cc.c -lm
+          cd cc && clang -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -o bin/trirv_cc cc.c -lm
       - name: Full regression under ASan/UBSan (ADR-29)
         run: python3 tests/run_all_tests.py --jobs 4 --timeout 1200
       - name: Random-seed fuzz

@@ -26,7 +26,7 @@ R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
 from _build_cache import build_host_cc  # noqa: E402
 
-CCSRC = os.path.join(R, "cc/trirv_cc.c")
+CCSRC = os.path.join(R, "cc/cc.c")
 VM = os.path.join(R, "vm/bin/trirv_vm")
 TCC = os.path.join(R, "tinycc/trirv-tcc")
 DEFS = ["-D__TRIRV__", "-I", os.path.join(R, "cpp/c/port_tcc"),

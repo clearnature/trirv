@@ -7,7 +7,7 @@
  * 各列经自己的入口找到同一份头（三列同源）：trirv_cc 自举 -I cpp/c/port；tri-tcc 经
  * cpp/c/port_tcc/stdckdint.h 转发（它自带的 tinycc/include/stdckdint.h 走 __tcc_*_overflow，是 64 位
  * 二进制模型，在 45-trit 目标上不对）；宿主构建经 cpp/c/port_host/stdckdint.h 转发（不用工具链恰好
- * 自带的那个——Apple clang 21 自带一个走 __builtin_*_overflow 的）。编译器源码 cc/trirv_arena.c 自用
+ * 自带的那个——Apple clang 21 自带一个走 __builtin_*_overflow 的）。编译器源码 cc/arena.c 自用
  * ckd_add 做两处尺寸计算（ADR-45 v2 步骤 2）。
  *
  * 语义（C23 7.20.1）：把 a、b 当作无限精度的整数算出精确结果 E。E 落在 *result 类型的值域内 →

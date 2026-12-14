@@ -7,7 +7,7 @@
   `tests/trirv_cc_zero_contract.py`）。图与矩阵随后按「后续文档指引」归档到 `docs/arch/` 与 `tests/matrix/`，是另一笔文档提交。
 - 关联：ADR-51 §8.8（缺陷登记）、ADR-50、蓝图 §2.3 / §4.2 / §4.3、`docs/progress-ledger.json`（条目 71）、
   `docs/INVARIANTS.md`、`tests/trirv_cc_type_matrix.py`（语义判定改写的等价性护栏）
-- 第二至四节的代码行号基于 `6e9a685`（`cc/trirv_cc.c` 指纹 `f81cc8dd5861301e`，12,741 行），即批 1 之前的源码；
+- 第二至四节的代码行号基于 `6e9a685`（`cc/cc.c` 指纹 `f81cc8dd5861301e`，12,741 行），即批 1 之前的源码；
   落地后的行号见第七节
 - 宿主口径：clang 与 gcc 各编一次现跑，**163 个形态逐例一致**（`tmp/routeb/m35/leaf/rules_probe{,2,3,4}.py` 与一轮内联探针，
   日志 `tmp/routeb/m35/logs/rules_probe*.log`）；期望值取 clang
@@ -315,7 +315,7 @@ clang 与 gcc 逐例一致。实现：`init_desugar_union` 在成员下标变化
 | 4 堆、锁、定向 | 堆峰值 18,261,198 / 50,266,112 tryte = 36.3%（上一条 37.1%）；锁 201 PASS / 0 FAIL（含账本核对）；定向 21 套全 PASS；规则探针四轮 0 红；深度 / 栈安全契约 12 项 PASS |
 | ASan 复跑 | 三个新套件与形参套件改用 ASan + UBSan 版编译器：529 / 0、464 / 0、19 / 0、23 / 0，报告 0 行 |
 
-落地后的代码位置（`cc/trirv_cc.c`）：视图块 3863–3920（`view_nslot` 3867、`view_slot_mi` 3882、`view_mslot` 3887、`view_slot` 3896、
+落地后的代码位置（`cc/cc.c`）：视图块 3863–3920（`view_nslot` 3867、`view_slot_mi` 3882、`view_mslot` 3887、`view_slot` 3896、
 `slot_cap` 3906、`item_is_leaf` 3910、`cursor_step` 3914）；`init_desugar_h` 3960；`init_desugar_union` 4048；
 `parse_init_item` 4116；`parse_initval_r` 4215；`init_item_whole` 6238；`init_list_expand` 6256；`gen_init_at` 10076。
 

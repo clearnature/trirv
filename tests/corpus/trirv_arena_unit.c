@@ -6,7 +6,7 @@
  * 的需求），不写死宿主数字。只用 printf 的 %s 与 string.h 的 memset/strcmp（guest 具备）。 */
 #include <stdio.h>
 #include <string.h>
-#include "trirv_arena.c"
+#include "arena.c"
 
 static int n_pass, n_fail;
 

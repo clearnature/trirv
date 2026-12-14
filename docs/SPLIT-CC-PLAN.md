@@ -1,4 +1,4 @@
-# SPLIT-CC + RENAME：`trirv_cc.c` 拆分与去冗余前缀（Wave 6 独立批）
+# SPLIT-CC + RENAME：`cc.c` 拆分与去冗余前缀（Wave 6 独立批）
 
 2026-12-14 用户裁决。**Wave 4 不拆**；本页只把时机、路径、代价与硬约束定下来，
 等 M4 W1b 换底与 M3-07 语句 IR 稳定后再开工。
@@ -7,13 +7,13 @@
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `cc/trirv_cc.c` | 16,490（M3-05 后） | lexer + parser + sema + 类型检查 + eval + codegen + record + 汇编发射 + CLI/main |
-| `cc/trirv_type.c` | 独立 | 共享 Type ADT |
-| `cc/trirv_arena.c` | 独立 | Arena |
-| `cc/trirv_declit.c` | 独立 | 浮点字面量内核（B4.5-0′，一份源码两处包含） |
+| `cc/cc.c` | 16,490（M3-05 后） | lexer + parser + sema + 类型检查 + eval + codegen + record + 汇编发射 + CLI/main |
+| `cc/type.c` | 独立 | 共享 Type ADT |
+| `cc/arena.c` | 独立 | Arena |
+| `cc/declit.c` | 独立 | 浮点字面量内核（B4.5-0′，一份源码两处包含） |
 | `cc/trirv_hir.c` | 新建（M3-06） | Lowered-IR |
 
-不是完全的单文件，但 `trirv_cc.c` 吞掉了从词法到主函数的全链路。
+不是完全的单文件，但 `cc.c` 吞掉了从词法到主函数的全链路。
 
 ## 二、为什么是单文件（三个必然因素）
 
@@ -46,27 +46,27 @@
 
 ```text
 cc/
-  cc.c      ← 原 trirv_cc.c（unity include 入口，< 100 行）
+  cc.c      ← 原 cc.c（unity include 入口，< 100 行）
   cc.h      ← 主头文件
   lex.c     parse.c   sem.c    eval.c
   emit.c    rec.c     asm.c    main.c
-  type.c    ← 原 trirv_type.c
+  type.c    ← 原 type.c
   type.h
-  arena.c   ← 原 trirv_arena.c
+  arena.c   ← 原 arena.c
   hir.c     ← 原 trirv_hir.c（M3-06 落地后）
   declit.c  ← 原 triv_declit.c
 libc-musl/musl_tri/
   strtod.c  ← 原 strtod_tri.c（目录已表达 musl_tri）
 ```
 
-**过渡期不单独改 `triv_declit.c` → `trirv_declit.c`**：那会多一次全仓锚点改动，且 Wave 6 最终
+**过渡期不单独改 `triv_declit.c` → `declit.c`**：那会多一次全仓锚点改动，且 Wave 6 最终
 名字是 `declit.c`；一步到位比改两次省。新增文件从现在起遵守命名规范，不再产生 `trirv_` 前缀。
 
 ## 四、拆分路径：unity include 分区（不做真正多文件编译）
 
 ```text
 cc/
-  trirv_cc.c      ← 只做 #include，< 100 行
+  cc.c      ← 只做 #include，< 100 行
   trirv_lex.c     ← 词法
   trirv_parse.c   ← 语法
   trirv_sem.c     ← 语义 / 类型检查
@@ -77,7 +77,7 @@ cc/
   trirv_main.c    ← 主函数 / CLI
 ```
 
-`trirv_cc.c` 变成 `#include "trirv_lex.c"` … 的聚合入口。编译命令、自举链、stage1/stage2
+`cc.c` 变成 `#include "trirv_lex.c"` … 的聚合入口。编译命令、自举链、stage1/stage2
 流程**一律不变**。
 
 收益：diff 冲突大降、导航按文件、模块边界物理化、回滚粒度细化、reviewer 只看一个文件。
@@ -90,12 +90,12 @@ cc/
 Wave 4：M4-04（W1b 换底）+ M3-06（F2-a 表达式 IR）
 Wave 5：M4-05（W2 类型映射）+ M3-07（F2-b 语句 IR）
 Wave 6（独立批）：SPLIT-CC + RENAME（每步独立提交，红即回滚该步）
-  Step 1  trirv_cc.c → cc.c（只改名 + 更新全部引用）
+  Step 1  cc.c → cc.c（只改名 + 更新全部引用）
   Step 2  lex 部分 → lex.c        Step 3  parse → parse.c
   Step 4  sem → sem.c            Step 5  eval → eval.c
   Step 6  emit → emit.c          Step 7  rec → rec.c
   Step 8  asm → asm.c            Step 9  main → main.c
-  Step 10 trirv_type.c → type.c  Step 11 trirv_arena.c → arena.c
+  Step 10 type.c → type.c  Step 11 arena.c → arena.c
   Step 12 trirv_hir.c → hir.c    Step 13 triv_declit.c → declit.c
   Step 14 strtod_tri.c → strtod.c
   Step 15 cc.c 只剩 #include，< 100 行

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """F0-b：IR 堆代价探针（M3-02）。不碰仓库源码：在 tmp/ 的插桩副本上量。
 
-量什么（自举输入 = cc/trirv_cc.c 整体，编译器自己解析自己）：
+量什么（自举输入 = cc/cc.c 整体，编译器自己解析自己）：
   T1 AST 节点总数、N_CAST 节点数；
   T2 每个函数体的节点增量，取最大函数（IR 是函数级流式，峰值 = AST + 最大函数的 IR）。
 
@@ -29,7 +29,7 @@ import _bootstrap
 from _build_cache import HOSTCC, HOST_STDCKDINT_INC, unity_deps
 
 ROOT = _bootstrap._R
-SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+SRC = os.path.join(ROOT, "cc", "cc.c")
 LEDGER = os.path.join(ROOT, "docs", "progress-ledger.json")
 
 NODE_WORDS = 25          # Node：23 个字段 + tri_wide 记 2 字（目标上每个字段 1 字）

@@ -53,7 +53,7 @@ sys.path.insert(0, os.path.join(R, "tests"))
 from _build_cache import HOSTCC, HOST_STDCKDINT_INC, build_host_cc, unity_deps  # noqa: E402
 
 VM = os.path.join(R, "vm/bin/trirv_vm")
-CC_SRC = os.environ.get("TRV_RELAX_CC_SRC") or os.path.join(R, "cc/trirv_cc.c")
+CC_SRC = os.environ.get("TRV_RELAX_CC_SRC") or os.path.join(R, "cc/cc.c")
 WANT = 28
 
 # ---------------------------------------------------------------- 程序生成

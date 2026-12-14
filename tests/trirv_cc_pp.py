@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+SRC = os.path.join(ROOT, "cc", "cc.c")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 STREQ = ("static int streq(const char *a, const char *b){ int i = 0; while (a[i] && a[i] == b[i]) i++;"
          " return a[i] == b[i]; }\n")

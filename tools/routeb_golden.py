@@ -72,7 +72,7 @@ def build_toolchain(tree, out_dir, hostcc, vmcc="clang"):
     srcs = sorted(os.path.join(cdir, f) for f in os.listdir(cdir) if f.endswith(".c"))
     for name, cmd in (
             ("tricpp", [hostcc, "-std=gnu11", "-O2", "-I", cdir, "-o", tc["tricpp"]] + srcs),
-            ("trirv_cc", [hostcc, "-std=gnu11", "-O2", "-o", tc["cc"], os.path.join(tree, "cc", "trirv_cc.c")]),
+            ("trirv_cc", [hostcc, "-std=gnu11", "-O2", "-o", tc["cc"], os.path.join(tree, "cc", "cc.c")]),
             ("trirv_vm", [vmcc, "-O2", "-I", tree, "-o", tc["vm"],
                           os.path.join(tree, "vm", "trirv_vm.c"), "-lm"])):
         r = _run(cmd, tree)
@@ -190,7 +190,7 @@ def freeze(at, out_path):
         "frozen_on": datetime.date.today().isoformat(),
         "producer": "tools/routeb_golden.py freeze",
         "corpus": "cpp/tests/*.cpp（相对树根路径；降级 C 不嵌路径）",
-        "pipeline": "tricpp(cpp/c) → 降级 C → trirv_cc(cc/trirv_cc.c, -I cpp/c/port, 缺符号时链 libc.trvo)"
+        "pipeline": "tricpp(cpp/c) → 降级 C → trirv_cc(cc/cc.c, -I cpp/c/port, 缺符号时链 libc.trvo)"
                     " → C VM + PyVM 退出码；反例记 tricpp 的拒绝退出码与诊断类别",
         "counts": {"positive": sum(1 for e in entries.values() if e["kind"] == "positive"),
                    "negative": sum(1 for e in entries.values() if e["kind"] == "negative")},

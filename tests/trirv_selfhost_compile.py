@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """trirv_cc 自举缺口矩阵（0.1.14，报告模式）。
-逐 cpp/c/*.c + cc/trirv_cc.c 用 trirv_cc 编译（缺 main 的文件追加
+逐 cpp/c/*.c + cc/cc.c 用 trirv_cc 编译（缺 main 的文件追加
 dummy main 以区分语法面与链接面）；输出 红|绿 + 错误分类基线。
 本套件不因红项失败（红是基线）；分类：PP/STATIC/TYPE/ATTR/LINK/OTHER。
 """
@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _build_cache import HOST_STDCKDINT_INC    # 编译器源码里的 <stdckdint.h>：仓库自带，经 port_host 转发头与 guest 两列同源
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CC_SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+CC_SRC = os.path.join(ROOT, "cc", "cc.c")
 
 
 def classify(msg):
@@ -48,14 +48,14 @@ def build_cc(tmp):
 def compile_one(cc, src, tmp):
     text = open(src, errors="replace").read()
     base = os.path.basename(src)
-    if base not in ("tricpp.c", "trirv_cc.c"):
+    if base not in ("tricpp.c", "cc.c"):
         text += "\nint main(void){return 0;}\n"
     cf = os.path.join(tmp, "m.c")
     open(cf, "w").write(text)
     r = subprocess.run([cc, cf, os.path.join(tmp, "m.trv"),
                         "-I", os.path.join(ROOT, "cpp", "c", "port"),
                         "-I", os.path.join(ROOT, "cpp", "c"),
-                        # trirv_cc.c 以 #include "trirv_type.c" 内联 Type ADT；
+                        # cc.c 以 #include "type.c" 内联 Type ADT；
                         # 源码被拷到临时目录后须显式给出其所在目录。
                         "-I", os.path.join(ROOT, "cc")],
                        capture_output=True, text=True, timeout=300)
@@ -68,7 +68,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix="selfhost_compile_")
     cc = build_cc(tmp)
     srcs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "*.c")))
-    srcs.append(os.path.join(ROOT, "cc", "trirv_cc.c"))
+    srcs.append(os.path.join(ROOT, "cc", "cc.c"))
     rows = []
     for f in srcs:
         rc, cat, msg = compile_one(cc, f, tmp)

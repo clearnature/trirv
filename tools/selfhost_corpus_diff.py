@@ -2,7 +2,7 @@
 """selfhost corpus diff —— 用门禁生成的 C 语料对 stage0/stage1 做逐字节差分。
 
 stage0 = gcc 编译的 trirv_cc（实现按 gcc 语义执行）
-stage1 = stage0 编译 trirv_cc.c 的 TRV 编译器（按三值方言语义执行）
+stage1 = stage0 编译 cc.c 的 TRV 编译器（按三值方言语义执行）
 同一 C 文件分别产出 .trvo；字节差异 = 自举编译器残留的语义/实现分歧。
 
 语料来源：tmp/ 下全量门禁留下的 *.c（去重、限尺寸、哈希排序抽样）。
@@ -16,7 +16,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
-SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+SRC = os.path.join(ROOT, "cc", "cc.c")
 OUT = os.path.join(ROOT, "tmp", "corpus_diff")
 INC = ["-I", "cpp/c/port", "-I", "cpp/c", "-I", "cc"]
 MAXSZ = 300_000

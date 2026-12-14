@@ -24,7 +24,7 @@ import _bootstrap
 from _build_cache import HOSTCC, HOST_STDCKDINT_INC, build_host_cc, unity_deps
 
 ROOT = _bootstrap._R
-CC_SRC = os.environ.get("TRV_CAGG_CC_SRC") or os.path.join(ROOT, "cc", "trirv_cc.c")
+CC_SRC = os.environ.get("TRV_CAGG_CC_SRC") or os.path.join(ROOT, "cc", "cc.c")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 MARK = "aggregate"
 ANCHOR = '&&(type_kind(clt)==TY_STRUCT||type_kind(clt)==TY_UNION)'

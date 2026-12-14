@@ -1,7 +1,7 @@
 /* P1: 规范化类型 ADT 的最小实现。
  * 目标是先固定 rep/layout/兼容规则，再由 trirv_cc 的解析器/代码生成
  * 逐步迁移；本文件不依赖 lexer，可独立单元测试。 */
-#include "trirv_type.h"
+#include "type.h"
 
 #include <stdio.h>
 #include <stdlib.h>

@@ -23,7 +23,7 @@ import _bootstrap
 from _build_cache import HOSTCC, HOST_STDCKDINT_INC, build_host_cc, unity_deps
 
 ROOT = _bootstrap._R
-CC_SRC = os.environ.get("TRV_INTLIT_CC_SRC") or os.path.join(ROOT, "cc", "trirv_cc.c")
+CC_SRC = os.environ.get("TRV_INTLIT_CC_SRC") or os.path.join(ROOT, "cc", "cc.c")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 MARK = "literal overflow"
 WORD = 3 ** 45            # 第一个越界值（46 trit）

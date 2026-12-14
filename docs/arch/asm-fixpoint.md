@@ -1,6 +1,6 @@
 # 汇编布局定点与跳转判距（DEF-RELAX-01）
 
-2026-12-13，账本 116，`cc/trirv_cc.c` 指纹 `03e80f0f3fbd7022`（16,074 行）。对应[平台宪章 §3.1、§4.2](../TRIRV-PLATFORM-AND-BOOTSTRAP.md)、[不变量 I-29](../INVARIANTS.md)、[门禁 G-ASM-FIXPOINT](../hard-gates.md)。行号按此指纹，改动后重取。
+2026-12-13，账本 116，`cc/cc.c` 指纹 `03e80f0f3fbd7022`（16,074 行）。对应[平台宪章 §3.1、§4.2](../TRIRV-PLATFORM-AND-BOOTSTRAP.md)、[不变量 I-29](../INVARIANTS.md)、[门禁 G-ASM-FIXPOINT](../hard-gates.md)。行号按此指纹，改动后重取。
 
 ## 数据流
 

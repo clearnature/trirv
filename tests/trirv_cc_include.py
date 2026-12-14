@@ -126,12 +126,12 @@ def main():
             '#if 0\n#include "never_exists.h"\n#endif\nint main(void){return 4;}\n')
     rc, msg, ex = compile_run(cc, s)
     check("非活动 #if 分支不要求 include", rc == 0 and ex == 4, "rc=%r exit=%r %s" % (rc, ex, msg[:160]))
-    # 12. 自举矩阵场景：trirv_cc.c 以 unity include 内联各模块（现为 trirv_arena.c + trirv_type.c），
+    # 12. 自举矩阵场景：cc.c 以 unity include 内联各模块（现为 arena.c + type.c），
     #     源码离开 cc/ 目录且未给 -I cc 时必须报 include 缺失（而非静默出产物）。
     #     最先缺的是入口文件里第一个引号 include 的本地模块——从源码现取，不写死模块名。
     os.makedirs(os.path.join(d, "moved"), exist_ok=True)
-    m = os.path.join(d, "moved", "trirv_cc.c")
-    shutil.copyfile(os.path.join(ROOT, "cc", "trirv_cc.c"), m)
+    m = os.path.join(d, "moved", "cc.c")
+    shutil.copyfile(os.path.join(ROOT, "cc", "cc.c"), m)
     first_inc = None
     for ln in open(m, encoding="utf-8", errors="replace"):
         mm = re.match(r'\s*#\s*include\s*"([^"]+)"', ln)

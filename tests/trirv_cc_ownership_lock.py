@@ -28,7 +28,7 @@
 
 ## 测试手法
 
-纯静态：读 `cc/trirv_cc.c` / `cc/*.h` / `docs/OWNERSHIP.md` 源码本体，不复制第二份表。
+纯静态：读 `cc/cc.c` / `cc/*.h` / `docs/OWNERSHIP.md` 源码本体，不复制第二份表。
 `--red` 用内存变异（改字符串副本）证明每条判据真能报出——**不落盘、不构建**，几秒跑完。
 """
 import os
@@ -38,9 +38,9 @@ import sys
 import _bootstrap
 
 ROOT = _bootstrap._R
-CC_SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+CC_SRC = os.path.join(ROOT, "cc", "cc.c")
 DOC_SRC = os.path.join(ROOT, "docs", "OWNERSHIP.md")
-HDRS = [os.path.join(ROOT, "cc", "trirv_type.h"), os.path.join(ROOT, "cc", "trirv_arena.h")]
+HDRS = [os.path.join(ROOT, "cc", "type.h"), os.path.join(ROOT, "cc", "arena.h")]
 
 ok = 0
 bad = 0

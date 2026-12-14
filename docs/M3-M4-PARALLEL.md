@@ -6,7 +6,7 @@
 依据：[蓝图](ARCH-ROUTE-B-BLUEPRINT.md) §4.2「M3 与 M4 可并行（两者只共同依赖 M2），这是整个计划里
 唯一的并行点」；[平台宪章](TRIRV-PLATFORM-AND-BOOTSTRAP.md) §3「M3 建 C 侧中端基础设施……现有记录缓冲
 不等同于已完成独立的、语言无关的 Typed-HIR」；[执行表](M3.5-EXECUTION.md)（⑦⑧ 已暂停）。
-配套文档：[Typed-HIR 节点定义](arch/typed-hir.md)（契约头文件 [`cc/trirv_hir.h`](../cc/trirv_hir.h)）、[CType → Type* 可行性](M4-TYPE-MAP-FEASIBILITY.md)、[RFC 机制](rfc/README.md)、[C 代码风格与硬门禁](CODING-STYLE.md)。
+配套文档：[Typed-HIR 节点定义](arch/typed-hir.md)（契约头文件 [`cc/hir.h`](../cc/hir.h)）、[CType → Type* 可行性](M4-TYPE-MAP-FEASIBILITY.md)、[RFC 机制](rfc/README.md)、[C 代码风格与硬门禁](CODING-STYLE.md)。
 
 ## 一、定位
 
@@ -46,7 +46,7 @@ M3 终验（五件之后）：冷缓存全量、L3 固定点、差分恒等、�
 | 步 | 做什么 | 退出 |
 |---|---|---|
 | W1a | `CTypeKind` 改私有前缀；`CType` 表示私有化；388 处字段直取改走访问函数 | Golden 130 恒等；普查 D 类归零 |
-| W1b | 表示换成 `Type*`；三个构建列链进 `trirv_type.c`、`trirv_arena.c` | Golden 恒等；L1 / L1′ / L2 全绿。**到此蓝图 M4 退出闸门的实质已满足** |
+| W1b | 表示换成 `Type*`；三个构建列链进 `type.c`、`arena.c` | Golden 恒等；L1 / L1′ / L2 全绿。**到此蓝图 M4 退出闸门的实质已满足** |
 | W2 | 209 处种类常量与访问函数改用 ADT 判定 | Golden 恒等；普查 C 类归零 |
 | W3 | 门面瘦身，只剩构造与 C 文本拼写 | Golden 恒等 |
 | W4 | `cpp/src` 退役；文档与账本；冷缓存全量 | 蓝图 M4 闸门逐条有实测 |
@@ -76,7 +76,7 @@ M3 终验（五件之后）：冷缓存全量、L3 固定点、差分恒等、�
 越界（M4 批改了 `cc/`，或 M3 批改了 `cpp/`）不允许直接提交：要么拆回自己的领地，要么走 RFC。
 这一条现在是纪律，不是门禁；F0 起加「提交触及路径 × 归属」的机检，登记进实现标准锁。
 
-契约文件的修改顺序固定：RFC 受理 → M3 侧改 `trirv_hir.h` 与 [typed-hir.md](arch/typed-hir.md)
+契约文件的修改顺序固定：RFC 受理 → M3 侧改 `hir.h` 与 [typed-hir.md](arch/typed-hir.md)
 （节点清单、类型规则、校验规则同批）→ 同步点跑全量 → M4 侧才可用新节点。
 
 ## 五、RFC 机制
@@ -107,7 +107,7 @@ M4 线遇到 IR 或类型 ADT 撑不住的形态，**不改 `cc/`**，写 RFC；
 
 | 里程碑 | M3 线 | M4 线 | 退出 |
 |---|---|---|---|
-| **P1 契约与类型** | F0（锁与探针、架构页）；F5 的 ABI 表抽取（纯抽取，产物恒等） | W1a、W1b；X0 覆盖率实测 | Golden 130 恒等；L1 / L1′ / L2 全绿；`trirv_hir.h` 草案获批；IR 堆代价有实测数 |
+| **P1 契约与类型** | F0（锁与探针、架构页）；F5 的 ABI 表抽取（纯抽取，产物恒等） | W1a、W1b；X0 覆盖率实测 | Golden 130 恒等；L1 / L1′ / L2 全绿；`hir.h` 草案获批；IR 堆代价有实测数 |
 | **P2 转换与试降级** | F1、F2 | W2；X1 | 转换矩阵零静默错值；差分恒等；T0 语料产物逐字节相同 |
 | **P3 反馈与合流试跑** | F3（⑦ 并入）、F4；按受理的 RFC 补节点 | W3；X2、X3 的 terminate 路径；首批 RFC | 第二生产者证明成立；T0–T2 产物逐字节相同；N-M4-1…4 销项 |
 | **收口** | F5 验收；M3 终验与签字 | W4；冷缓存全量 | §一的完成标志全部成立，之后进 M5 |
@@ -142,11 +142,11 @@ M4 线遇到 IR 或类型 ADT 撑不住的形态，**不改 `cc/`**，写 RFC；
 ## 十、2026-12-14 用户裁决记录
 
 1. **推送范围**：授权推 46 笔（`e0a9fdf..5fe25c1`），已执行完成（pre-push 全量 239/239，793.9s；见 [`PUSH-SEGMENT-1.md`](PUSH-SEGMENT-1.md) §五）。
-2. **语句层 IR 形态**：采用**结构化语句树（保留 if / 循环 / switch 等结构节点）+ 显式标签与跳转（控制流降级结果）**，**拒绝 CFG 基本块**。蓝图原「CFG」表述已更正；`cc/trirv_hir.h` v1 与 `docs/arch/typed-hir.md` v1 已按此定稿。
+2. **语句层 IR 形态**：采用**结构化语句树（保留 if / 循环 / switch 等结构节点）+ 显式标签与跳转（控制流降级结果）**，**拒绝 CFG 基本块**。蓝图原「CFG」表述已更正；`cc/hir.h` v1 与 `docs/arch/typed-hir.md` v1 已按此定稿。
 3. **排期与 F0–F5**：全面批准。先做 F0（建转换矩阵红锁基线红数、量 IR 堆代价、文档与风格落地）；F5（ABI 机器可读表）提前抽完；F1–F4 严格串行。堆暂停带沿用 55%（红线 60.0%）。
 4. **文档同步（§九）**：蓝图、执行表、`M4-pending`、架构图索引全部同步归档；RFC 机制生效，M4 遇 IR 缺口必须停下起草 RFC，不许先改 `cc/`。
 5. **协作方式**：默认单智能体交替成批推进，领地隔离照执行。
-6. **C 代码风格**：立硬规范 [`docs/CODING-STYLE.md`](CODING-STYLE.md)（零非标准扩展、4 空格 K&R 必带大括号运算符空格、命名规则、禁隐式转换与魔法数字、严格编译 0 警告）；新文件由 `clang-format` 作格式层门禁，存量 `cc/trirv_cc.c` 用行数不变的原地格式化器分批收口。
+6. **C 代码风格**：立硬规范 [`docs/CODING-STYLE.md`](CODING-STYLE.md)（零非标准扩展、4 空格 K&R 必带大括号运算符空格、命名规则、禁隐式转换与魔法数字、严格编译 0 警告）；新文件由 `clang-format` 作格式层门禁，存量 `cc/cc.c` 用行数不变的原地格式化器分批收口。
 
 ## 十一、执行裁决（2026-12-14 第二轮）
 
@@ -155,16 +155,16 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 | 编号 | 裁决 |
 |---|---|
 | R1 `sema_canon_ty` 原地写 | **在 M4-02 内彻底解决**：改为返回值语义（`CType *sema_canon_ty(...)`），全仓唯一外部调用 `cpp_sema_canon.c:23` 同批改；验收含「`cpp/c` 里 `->name =` 只剩 `cpp_types.c` 的构造」。其余原地写点一并收进 M4-02 |
-| R2 缓存键缺 `cc/trirv_type/arena` | **M4-04 在 S2 窗口一次扩展**：`tests/_build_cache.py` 缓存键纳入 `cc/trirv_type.[ch]`、`cc/trirv_arena.[ch]`、`cc/trirv_hir.h`；同窗口跑一次「清缓存 → 重建 → Golden 130」证明无误伤。S2 之外不许改构建脚本 |
+| R2 缓存键缺 `cc/trirv_type/arena` | **M4-04 在 S2 窗口一次扩展**：`tests/_build_cache.py` 缓存键纳入 `cc/trirv_type.[ch]`、`cc/trirv_arena.[ch]`、`cc/hir.h`；同窗口跑一次「清缓存 → 重建 → Golden 130」证明无误伤。S2 之外不许改构建脚本 |
 | R3 格式化冲突 | FMT-01 独立静态窗口，排在 **M3-10 收官后、M4-08 前**；窗口内不动其他 `cc/`、`tests/`；逐笔提交（一文件或一组强耦合文件），每笔过 std_lock |
 | R4 IR 堆代价 | **M3-02 是 M3-06 的硬前置**；M3-02 交三种布局（保守 / 中等 / 精简）的堆代价对比表，由用户选；任一方案 > 52% 则 F2 拆成 F2-a1（标量）+ F2-a2（聚合体） |
 | R5 单 TU 函数上限 | `cc/trirv_hir.c` 独立模块、可独立编译、经 `#include` 进 unity；每个函数 ≤ 500 行；M3-06…M3-09 每笔过 std_lock |
-| R6 L11 口径 | W1b 用 `type_quals(t) & TQ_CONST`，**不改 `trirv_type.h`**；S2 合流笔在 `INVARIANTS.md` L11 条目加注「C++ 前端合法使用 `type_ref` / `type_is_ref` / `type_quals`」；缺 API 走 RFC |
-| R7 `__int128` | 并行期完全不碰 `vm/` 与 `cc/trirv_cc.c:527–528`；独立逻辑批排在 S4 后 |
+| R6 L11 口径 | W1b 用 `type_quals(t) & TQ_CONST`，**不改 `type.h`**；S2 合流笔在 `INVARIANTS.md` L11 条目加注「C++ 前端合法使用 `type_ref` / `type_is_ref` / `type_quals`」；缺 API 走 RFC |
+| R7 `__int128` | 并行期完全不碰 `vm/` 与 `cc/cc.c:527–528`；独立逻辑批排在 S4 后 |
 
 **台账铁律**：M4 分支永不写 `docs/progress-ledger.json`；四份共享台账（`INVARIANTS.md`、`hard-gates.md`、`M4-pending.md`、本页看板）只在主干合流笔更新；开发分支的临时状态写工作树本地 `tmp/` 笔记。
 
-**S2 窗口唯一动作清单**（构建脚本唯一交汇点）：扩展 `_build_cache.py` 缓存键 → `trirv_selfhost_build.py` / `trirv_selfhost_l2_tcc.py` 接 `trirv_type.c` + `trirv_arena.c` → `-I` 三列顺序核对（`port_host` / `port` / `port_tcc`）→ 清缓存重建跑 Golden 130 → `wt-m3` 一分钟内 rebase。
+**S2 窗口唯一动作清单**（构建脚本唯一交汇点）：扩展 `_build_cache.py` 缓存键 → `trirv_selfhost_build.py` / `trirv_selfhost_l2_tcc.py` 接 `type.c` + `arena.c` → `-I` 三列顺序核对（`port_host` / `port` / `port_tcc`）→ 清缓存重建跑 Golden 130 → `wt-m3` 一分钟内 rebase。
 
 ## 十二、任务看板（每次合流必更新；固定格式）
 
@@ -201,7 +201,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 std_lock 208/0；Golden 130 `20 PASS / 0 FAIL`；tri-tcc 列 77 正例字节恒等 + 53 反例类码一致；
 census `979`（A82/B37/C209/D388/E263）；转换矩阵 `--baseline` 红集恰为 4 个缺陷族；ABI 锁 40/0；
 `gate_fast` 312 秒（类型 16/0、覆盖率 8/0、VMT 36/0、diffid 48/48 + 4/4 + ASan 0、堆 46.6%、格式门 1 文件）。
-`cc/trirv_cc.c` 自 `b00bf84` 未变，账本末条仍贴当前源码（无需新账本条目）。
+`cc/cc.c` 自 `b00bf84` 未变，账本末条仍贴当前源码（无需新账本条目）。
 下一波：M3-04→M3-05（F1 修复，先清矩阵红集）∥ M4-02（W1a-2 私有化 + R1）。
 
 **W2 记录（2026-12-14）**：合流顺序 M4（`9205158`）→ M3（`02c01cd` / `378d14e`），随后 `89637cf` 恢复账本缩进。
@@ -226,10 +226,10 @@ PASS 239 / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS**；tag `wave3-comple
 不与代码改动混；ABI 表冻结（改必走 RFC）；新代码过格式门与 `-std=c23 -pedantic -pedantic-errors
 -Wall -Wextra -Werror` 零警告；堆预算见 I-39（单线 1.5M / 0.8M，50% 红线，S3 前 48.5% 暂停带）。
 
-**SPLIT-CC + RENAME（2026-12-14 用户裁决两次）**：`trirv_cc.c` 16,490 行是已知技术债（自举链 + unity
+**SPLIT-CC + RENAME（2026-12-14 用户裁决两次）**：`cc.c` 16,490 行是已知技术债（自举链 + unity
 的必然产物），不在 Wave 4 拆。计划与硬约束见 [`SPLIT-CC-PLAN.md`](SPLIT-CC-PLAN.md)：Wave 6 独立批，
-**改名与拆分同步**——`trirv_cc.c` → `cc.c`，然后按 lex → parse → sem → eval → emit → rec → asm → main
-逐文件拆，再 `trirv_type.c` → `type.c`、`trirv_arena.c` → `arena.c`、`trirv_hir.c` → `hir.c`、
+**改名与拆分同步**——`cc.c` → `cc.c`，然后按 lex → parse → sem → eval → emit → rec → asm → main
+逐文件拆，再 `type.c` → `type.c`、`arena.c` → `arena.c`、`trirv_hir.c` → `hir.c`、
 `triv_declit.c` → `declit.c`、`strtod_tri.c` → `strtod.c`。每步独立提交，验收 = diffid 逐字节恒等 +
 L3 + 标准锁（行锚同步改）+ 风格门。文件命名规范已写入 [`CODING-STYLE.md`](CODING-STYLE.md)，
 新文件即刻生效；存量不单独改名（一步到位，避免改两次）。
@@ -237,7 +237,7 @@ L3 + 标准锁（行锚同步改）+ 风格门。文件命名规范已写入 [`C
 **M4-04 / S2 记录（2026-12-14）**：`9eadbd4`（换底：`CType` = `Type`，构造走
 `type_basic/ptr/ref/struct_incomplete/qualified`，const 走 `TQ_CONST`，`ctype_copy` 恒等、`ctype_equal`
 指针相等）+ `487ce0b`（`CTY_*` 记号整体退役，前端直接读 `TypeKind`）。S2 构建窗口同批：
-`_build_cache.py` 缓存键纳入 `cc/trirv_type.[ch]`、`cc/trirv_arena.[ch]`、`cc/trirv_hir.h` 并加 `-I cc`、
+`_build_cache.py` 缓存键纳入 `cc/trirv_type.[ch]`、`cc/trirv_arena.[ch]`、`cc/hir.h` 并加 `-I cc`、
 把两个模块接进 tricpp 链接；`trirv_selfhost_build.py` / `trirv_selfhost_l2_tcc.py` / `gate_diff.sh` /
 `tools/diffid.py` 的 `-I` 与源码列表同步；`14b774d` 修 diffid 输入编译参数（不修则基线只接受 6 例、
 diffid 返回 2——下限判据正确抓到了工具陈旧）。
@@ -245,6 +245,6 @@ diffid 返回 2——下限判据正确抓到了工具陈旧）。
 验收：census **C 0 / D 0**（`CTY_*` 210→0、字段直取 51→0）；Golden 130 `20 PASS / 0 FAIL`；
 tri-tcc 列 77+53；L1 契约 PASS；三列探针 PASS；`clang -std=c23 -pedantic -Wall -Wextra -Werror`
 编 `cpp_types.c` 0 警告；堆**自举峰值不变**（23,454,531 = 46.7%，M4-04 只动 `cpp/c`，不触
-`cc/trirv_cc.c`；guest 产物 `tricpp.trv` 323,108 → 364,902 B，+41.8KB）；缓存键变异实测
-（改 `cc/trirv_type.c` 一字节 → key 变，复原 → key 回）与清缓存重建 Golden 均通过。
+`cc/cc.c`；guest 产物 `tricpp.trv` 323,108 → 364,902 B，+41.8KB）；缓存键变异实测
+（改 `cc/type.c` 一字节 → key 变，复原 → key 回）与清缓存重建 Golden 均通过。
 S3 仍待 M3-06（F2-a 表达式 IR）完成。

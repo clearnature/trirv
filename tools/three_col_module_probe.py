@@ -3,7 +3,7 @@
 
 用法：python3 tools/three_col_module_probe.py   （在仓库根或任意目录；退出码 0 = 三列全过）
 
-问一个问题：把共享类型层 cc/trirv_type.c + cc/trirv_arena.c 链进 tricpp，
+问一个问题：把共享类型层 cc/type.c + cc/arena.c 链进 tricpp，
 宿主 / trirv_cc / tri-tcc 三列能不能都编出来、跑过自检？符号冲突、头文件
 路径（<stdckdint.h> 三处转发）、guest 方言（无系统头）都在这里暴露。
 
@@ -19,7 +19,7 @@ OUT = os.path.join(ROOT, "tmp", "three_col_module_probe")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 CC = os.path.join(ROOT, "cc", "bin", "trirv_cc")
 TCC = os.path.join(ROOT, "tinycc", "trirv-tcc")
-MODS = ["cc/trirv_type.c", "cc/trirv_arena.c"]
+MODS = ["cc/type.c", "cc/arena.c"]
 
 
 def run(cmd, timeout=600):

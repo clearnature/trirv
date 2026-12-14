@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.join(R, "tests"))
 from _build_cache import build_host_cc  # noqa: E402
 import trirv_cc_float_arith as U2  # noqa: E402  复用 TF45 raw helper，裁判同源
 
-CCSRC = os.path.join(R, "cc/trirv_cc.c")
+CCSRC = os.path.join(R, "cc/cc.c")
 VM = os.path.join(R, "vm/bin/trirv_vm")
 
 PASS = FAIL = 0

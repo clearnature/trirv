@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""trirv_type 覆盖率门禁——M1 退出闸门：cc/trirv_type.c 行覆盖 ≥90%、分支覆盖 ≥80%（实测）。
+"""trirv_type 覆盖率门禁——M1 退出闸门：cc/type.c 行覆盖 ≥90%、分支覆盖 ≥80%（实测）。
 
 数字来自 tools/type_coverage.py（clang 插桩 + llvm-cov，语料 = tests/corpus/trirv_type_whitebox.c，
 与三列单测同一份源）。找不到成套的 clang/llvm-cov 时显式 SKIP（不计入 PASS）。
@@ -50,8 +50,8 @@ def main():
     check("A 分支覆盖 ≥ %.0f%%（实测 %.1f%%，%d/%d）" % (MIN_BRANCH, B["percent"], B["covered"], B["count"]),
           B["percent"] >= MIN_BRANCH)
     check("A 函数全部执行过（%d/%d）" % (F["covered"], F["count"]), F["covered"] == F["count"])
-    check("A 数字自洽：0 < 已覆盖 ≤ 总数，且被测文件就是 cc/trirv_type.c",
-          0 < L["covered"] <= L["count"] and 0 < B["covered"] <= B["count"] and tc.MOD == os.path.join("cc", "trirv_type.c"))
+    check("A 数字自洽：0 < 已覆盖 ≤ 总数，且被测文件就是 cc/type.c",
+          0 < L["covered"] <= L["count"] and 0 < B["covered"] <= B["count"] and tc.MOD == os.path.join("cc", "type.c"))
 
     # ---------- D. 自证：阈值判定与「空壳语料必须被拦」 ----------
     check("D 阈值判定：90/80 达标", passes(90.0, 80.0))
@@ -59,9 +59,9 @@ def main():
     check("D 阈值判定：分支 79.9 不达标", not passes(90.0, 79.9))
     shell = _bootstrap.scratch("type_cov_shell", "shell.c")
     with open(shell, "w", encoding="utf-8") as fp:
-        # M1 ③ 起 trirv_type.c 依赖 Arena：空壳同样并入 trirv_arena.c（unity 依赖闭包）
-        fp.write('#include "trirv_arena.h"\n#include "trirv_arena.c"\n'
-                 '#include "trirv_type.h"\n#include "trirv_type.c"\n'
+        # M1 ③ 起 type.c 依赖 Arena：空壳同样并入 arena.c（unity 依赖闭包）
+        fp.write('#include "arena.h"\n#include "arena.c"\n'
+                 '#include "type.h"\n#include "type.c"\n'
                  'int main(void) { printf("type unit: PASS\\n"); return 0; }\n')
     try:
         low = tc.measure(shell)

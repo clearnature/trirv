@@ -38,7 +38,7 @@ import _bootstrap
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
-CC_SRC = os.path.join(ROOT, "cc", "trirv_cc.c")
+CC_SRC = os.path.join(ROOT, "cc", "cc.c")
 DOMS = {"DOM_ANY", "DOM_ZERO", "DOM_ATOM", "DOM_RAW"}
 EXTRA_CASES = 3          # 与表无关的三条边界样本
 
@@ -144,7 +144,7 @@ def main():
             d = os.path.join(_bootstrap.run_dir(), "spec_red")
             shutil.rmtree(d, ignore_errors=True)
             shutil.copytree(os.path.join(ROOT, "cc"), d)
-            sp = os.path.join(d, "trirv_cc.c")
+            sp = os.path.join(d, "cc.c")
             with open(sp, "w") as fp:
                 fp.write(mutated)
             binp = os.path.join(d, "cc_spec_red")

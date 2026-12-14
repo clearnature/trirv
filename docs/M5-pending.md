@@ -19,7 +19,7 @@
 
 ## M5 预留的类型 API
 
-`trirv_type.c` 里有 24 个给 C++ 前端预留的函数（class / vslot / super / ref / memptr / type_error；名单见
+`type.c` 里有 24 个给 C++ 前端预留的函数（class / vslot / super / ref / memptr / type_error；名单见
 [`INVARIANTS.md`](INVARIANTS.md) §六），现在不得被生产路径调用（锁 L11）。M5 落对应特性时逐组评估。
 
 | 状态 | 组 | 完成条件 |
@@ -50,7 +50,7 @@
 
 | 状态 | 项 | 完成条件 |
 |---|---|---|
-| [ ] | `type_ctx_free` 接入 | `main` 收尾 + 「每轮编译结束」两处调用；登记见 [`OWNERSHIP.md`](OWNERSHIP.md) §8。当前全仓 **0 处调用点**（只有定义 `trirv_type.c:117`） |
+| [ ] | `type_ctx_free` 接入 | `main` 收尾 + 「每轮编译结束」两处调用；登记见 [`OWNERSHIP.md`](OWNERSHIP.md) §8。当前全仓 **0 处调用点**（只有定义 `type.c:117`） |
 | [ ] | 多轮不增长机检 | 连续 N 轮（N ≥ 20）编译同一输入，堆峰值不随轮数单调上升；阈值随 `--san` 一并测 |
 
 ## guest sanitizer 可行性评估（销项标准）

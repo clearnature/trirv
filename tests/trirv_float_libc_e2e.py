@@ -12,7 +12,7 @@ trirv_float.encode 逐位一致（见 §0）。
 语义要点（契约锁定，详见 TERNARY_FLOAT_PROPOSAL.md §5.6）：
   - double 形参/返回值 = TF45 raw（45-trit 字，guest 视角就是 int）
   - strtod：任意长度十进制输入正确舍入——全部有效数字参与，没有位数上限（B4.5-0′ 起与编译器
-    字面量共用内核 cc/trirv_declit.c；此前自述「≤20 位正确」，实测恰 20 位小 10 倍）；
+    字面量共用内核 cc/declit.c；此前自述「≤20 位正确」，实测恰 20 位小 10 倍）；
     inf/infinity/nan 接受（不区分大小写）；十六进制浮点不接受
   - ecvt：n∈{1..16} 保留否则 15（musl 无符号钳制怪癖）；±Inf/NaN →
     全 '0' 串 decpt=0 sign=符号位（TriRV 定义，musl 此处未定义）

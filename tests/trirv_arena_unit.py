@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Arena 基础库单元测试——三列编译 + 运行（M0 交付物：Arena/CompileCtx 基础库）。
 
-被测：cc/trirv_arena.c + cc/trirv_arena.h（蓝图 §二 ctx/ 子系统的地基：全局持久池 +
+被测：cc/arena.c + cc/arena.h（蓝图 §二 ctx/ 子系统的地基：全局持久池 +
 函数级临时池，函数结束即重置）。测试源：tests/corpus/trirv_arena_unit.c（白盒，
 输出不含任何与目标相关的数值，期望值按 ARENA_ALIGN 现算）。
 
@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-from _build_cache import HOST_STDCKDINT_INC    # <stdckdint.h>（cc/trirv_arena.c 自用）：仓库自带，经 port_host 转发头与 guest 两列同源
+from _build_cache import HOST_STDCKDINT_INC    # <stdckdint.h>（cc/arena.c 自用）：仓库自带，经 port_host 转发头与 guest 两列同源
 
 ROOT = _bootstrap._R
 UNIT = "tests/corpus/trirv_arena_unit.c"
@@ -31,7 +31,7 @@ TCC_CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
               "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include", "-I", "cc"]
 TCC_LIBS = ["cpp/c/port/tri_port_rt.c", "cc/trirv_libc.c", "cc/trirv_musl.c",
             "cpp/c/port_tcc/syscall_shim.c"]        # 同 trirv_cc_binread（printf 由 port_rt 提供）
-OWNED = ("cc/trirv_arena.c", "cc/trirv_arena.h", "tests/corpus/trirv_arena_unit.c")
+OWNED = ("cc/arena.c", "cc/arena.h", "tests/corpus/trirv_arena_unit.c")
 # tri-tcc 对任何指针↔整数转换都报类型级告警（现有 cpp/c/port/tri_port_rt.c 自己就有）；
 # 实测两列 guest 上 size_t 与指针同宽，单测 t00 每次运行核对，列 3 的这一条按已知口径放行。
 TCC_KNOWN = ("cast between pointer and integer of different size",)

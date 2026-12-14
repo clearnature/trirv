@@ -26,7 +26,7 @@ from _build_cache import build_host_cc  # noqa: E402
 
 TCC = os.path.join(R, "tinycc/trirv-tcc")
 VM = os.path.join(R, "vm/bin/trirv_vm")
-CCSRC = os.path.join(R, "cc/trirv_cc.c")
+CCSRC = os.path.join(R, "cc/cc.c")
 DEFS = ["-D__TRIRV__", "-I", os.path.join(R, "cpp/c/port_tcc"),
         "-I", os.path.join(R, "cpp/c"), "-I", os.path.join(R, "tinycc")]
 LIBS = [os.path.join(R, "cpp/c/port_tcc/syscall_shim.c")]

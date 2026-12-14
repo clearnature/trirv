@@ -1,6 +1,6 @@
 # M3 流水线总图（Parse → Lower → HIR → Emit → Free）
 
-状态：2026-12-10 建，行号取自 `6df1b58` 的 `cc/trirv_cc.c`（源码指纹 `ac935f5d8b0c44bd`，12,922 行）。
+状态：2026-12-10 建，行号取自 `6df1b58` 的 `cc/cc.c`（源码指纹 `ac935f5d8b0c44bd`，12,922 行）。
 **HIR 一段现在是「记录缓冲 + 待建的校验关口」**，不是独立多轮 IR Pass 的重型架构；校验器（M3-3c）落地前，
 这一段只做规范化与校验，不做变换。硬门禁：[`G-M3-1`](../hard-gates.md)、[`G-M3-2`](../hard-gates.md)。
 
@@ -19,7 +19,7 @@
                                        ▼
  ┌ ① Parse（函数级）─────────────── L6809–7013 ────────────────────────────────────┐
  │ 形参表（ptypes / params / padts，同步翻倍）→ parse_block → hoist_static_walk     │
- │ → strings_collect → defer_scan；节点带语义类型 Type*（trirv_type.c 驻留）          │
+ │ → strings_collect → defer_scan；节点带语义类型 Type*（type.c 驻留）          │
  └──────────────────────────────────────┬──────────────────────────────────────────┘
                                         ▼  能立即下降的函数：lower_function_now（L7035）
  ┌ ② Lower（函数级）lower_function_now ─ L11662 ───────────────────────────────────┐
