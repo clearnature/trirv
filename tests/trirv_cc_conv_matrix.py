@@ -10,8 +10,10 @@
 （`(char)242` 得 242、`(char)243` 得 0、`char c = -130` 得 113）。int / long long 对
 小整数恒等；_Bool 按非零（浮点按不等于 ±0.0）。宿主 C 的 char 是 8 位，不能当 oracle。
 
-基线实测红集（2026-12-14，`--baseline` 记录）——同一个 `(char)` 收窄在五条路径上给出
-三种答案，正是 F1 要收敛的五份拷贝：
+**修复记录（2026-12-14，M3-04）**：`conv_narrow_const` 成为常量三路径的唯一规则，
+运行期 char/__tbool 改用 `mod_floor_imm`（floor mod 243），return 路径补窄化与 a0 快路径让路。
+当前默认模式与 `--baseline` 都是 **56/0**，登记已按纪律清空。下面是修复前的基线红集（历史）——
+同一个 `(char)` 收窄在四条路径上给出三种答案，正是 F1 要收敛的五份拷贝：
   DEF-CAST-NARROW-CAST-NEG-01   运行期强转：正值模 243（300→57），负值却模 256（-130→126）
   DEF-CAST-NARROW-RET-01        return 路径整体模 256（300→44、-130→126）
   DEF-CAST-NARROW-CONST-01      常量折叠路径模 256（enum 300→44、-130→126；_Static_assert 失败）
@@ -48,8 +50,7 @@ def add(tag, src, want, defect=""):
 add("R-cast-char-300", "int main(void){ return (char)300; }", 57)
 add("R-cast-char-242", "int main(void){ return (char)242; }", 242)
 add("R-cast-char-243", "int main(void){ return (char)243; }", 0)
-add("R-cast-char-neg130", "int main(void){ return (char)-130; }", 113,
-    "DEF-CAST-NARROW-CAST-NEG-01")
+add("R-cast-char-neg130", "int main(void){ return (char)-130; }", 113)
 add("R-cast-int-from-char", "int main(void){ char c=57; return (int)c; }", 57)
 add("R-cast-int-from-double", "int main(void){ return (int)7.0; }", 7)
 add("R-cast-int-negdouble", "int main(void){ return (int)(-7.5); }", 249)
@@ -90,11 +91,9 @@ add("A-arg-bool-double",
 add("A-ret-int-from-double",
     "static int f(void){ return 7.5; } int main(void){ return f(); }", 7)
 add("A-ret-char-narrow",
-    "static char f(void){ return 300; } int main(void){ return f(); }", 57,
-    "DEF-CAST-NARROW-RET-01")
+    "static char f(void){ return 300; } int main(void){ return f(); }", 57)
 add("A-ret-char-neg130",
-    "static char f(void){ return -130; } int main(void){ return f(); }", 113,
-    "DEF-CAST-NARROW-RET-01")
+    "static char f(void){ return -130; } int main(void){ return f(); }", 113)
 add("A-ret-bool-double",
     "static _Bool f(void){ return 0.5; } int main(void){ return f(); }", 1)
 
@@ -117,8 +116,7 @@ add("Q-cond-bool-negzero",
 # ---- 静态初值 ----
 add("S-static-char-300", "static int s = (char)300; int main(void){ return s; }", 57)
 add("S-static-char-neg130", "static char s = -130; int main(void){ return s; }", 113)
-add("S-static-bool-5", "static int s = (_Bool)5; int main(void){ return s; }", 1,
-    "DEF-CAST-NARROW-STATIC-01")
+add("S-static-bool-5", "static int s = (_Bool)5; int main(void){ return s; }", 1)
 add("S-static-int-double", "static int s = 7.5; int main(void){ return s; }", 7)
 add("S-static-bool-double", "static int s = (_Bool)0.5; int main(void){ return s; }", 1)
 add("S-static-double-from-int",
@@ -128,17 +126,14 @@ add("S-static-double-from-char",
 
 # ---- 常量折叠 ----
 add("K-const-char-242", "enum { E = (char)242 }; int main(void){ return E; }", 242)
-add("K-const-char-300", "enum { E = (char)300 }; int main(void){ return E; }", 57,
-    "DEF-CAST-NARROW-CONST-01")
-add("K-const-char-neg130", "enum { E = (char)-130 }; int main(void){ return E; }", 113,
-    "DEF-CAST-NARROW-CONST-01")
+add("K-const-char-300", "enum { E = (char)300 }; int main(void){ return E; }", 57)
+add("K-const-char-neg130", "enum { E = (char)-130 }; int main(void){ return E; }", 113)
 add("K-const-bool-5", "enum { E = (_Bool)5 }; int main(void){ return E; }", 1)
 add("K-const-bool-0", "enum { E = (_Bool)0 }; int main(void){ return E; }", 0)
 add("K-const-char-array",
     "enum { E = (char)300 }; int main(void){ char a[1]; a[0]=(char)E; return a[0]; }", 57)
 add("K-assert-char-300",
-    "_Static_assert((char)300 == 57, \"narrow\"); int main(void){ return 0; }", 0,
-    "DEF-CAST-NARROW-CONST-01")
+    "_Static_assert((char)300 == 57, \"narrow\"); int main(void){ return 0; }", 0)
 add("K-assert-bool-5",
     "_Static_assert((_Bool)5 == 1, \"truth\"); int main(void){ return 0; }", 0)
 

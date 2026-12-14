@@ -3395,6 +3395,7 @@ static Node* parse_primary(void){
 }
 static int ty_has_ptr(Type *t);   /* 前置：类型图里任一层是指针（定义在指针初始化检查之前） */
 static int type_is_complex_t(Type *t);   /* 前置：_Complex 载体（struct __trv_complex）判定 */
+static int type_is_float_t(Type *t);     /* 前置：常量窄化的源浮点判定（conv_narrow_const） */
 static Node* parse_postfix(void){
     Node*n=parse_primary();
     for(;;){
@@ -3514,6 +3515,24 @@ static tri_wide tri_bitop(const char*op, tri_wide a, tri_wide b){
     }
     return tri_from_uword(r);
 }
+/* ---- F1：窄化的唯一常量规则（const_eval / s_static / s_ival 三处只许调这里）----
+ * 目标语义取自 STD-TRV-ABI-01 的 VM 实测：char / __tbool 是 1 tryte（5 trit），
+ * 收窄 = floor mod 243（值域 0..242；`(char)300`→57、`(char)-130`→113）；
+ * _Bool 取真值；__tint2 = mod 3^20 后折回有符号。
+ * 浮点源不在这里处理：静态浮点初值有自己的编码路径（I-31），由 from_float 让路。 */
+static tri_wide conv_narrow_const(Type *to,int from_float,tri_wide v){
+    int k=to?type_kind(to):TY_ERROR;
+    if(from_float) return v;
+    if(k==TY_CHAR||k==TY_TBOOL){ tri_wide m=v%243; if(m<0) m+=243; return m; }
+    if(k==TY_BOOL) return v!=0;
+    if(k==TY_TINT2){
+        tri_wide P=(tri_wide)3486784401LL; tri_wide m=v%P;
+        if(m<0) m+=P;
+        if(m>=(tri_wide)1743392201LL) m-=P;
+        return m;
+    }
+    return v;
+}
 static int const_eval(Node*n, tri_wide*out){
     if(!n) return 0;
     switch(n->k){
@@ -3535,8 +3554,9 @@ static int const_eval(Node*n, tri_wide*out){
         else return 0;
         return 1;
     }
-    case N_CAST: { int ok=const_eval(n->e,out);        /* 整型 cast：值透传（子集）*/
-                   if(ok&&n->s&&!strcmp(n->s,"_Bool")) *out=(*out!=0);   /* (_Bool)v = v != 0 */
+    case N_CAST: { int ok=const_eval(n->e,out);
+                   if(ok){ Type*ct=expr_type_adt(n); Type*st=expr_type_adt(n->e);
+                           *out=conv_narrow_const(ct, st&&type_is_float_t(st), *out); }
                    return ok; }
     case N_VAR: {
         /* 命名常量（2026-12-05）：C23 constexpr 对象、枚举常量。此前两者在
@@ -6435,17 +6455,9 @@ static void s_range(Node*n,tri_wide v){
 }
 /* 整数常量经 cast 到 ctt 之后的收窄：静态折叠的 N_CAST（s_static）与含浮点字面量的整数常量
  * 求值（s_ival，B4.5-a）共用这一份口径——此前这段内联在 s_static 的 N_CAST 分支里。 */
-static tri_wide s_cast_narrow(Type*ctt,tri_wide v){
-    int ck=ctt?type_kind(ctt):TY_ERROR;       /* M3-3b B4-a：语义判定 */
-    int ptr=ty_has_ptr(ctt);
-    if(!ptr&&(ck==TY_CHAR||ck==TY_TBOOL)) v=v%243;                     /* 同 N_CAST：REM 243 */
-    else if(!ptr&&ck==TY_TINT2){                                       /* mod 3^20 + 折回有符号 */
-        tri_wide P=(tri_wide)3486784401LL; tri_wide m=v%P;
-        if(m<0) m+=P;
-        if(m>=(tri_wide)1743392201LL) m-=P;
-        v=m;
-    }
-    return v;
+static tri_wide s_cast_narrow(Type*ctt,int from_float,tri_wide v){
+    if(ty_has_ptr(ctt)) return v;             /* 指针 cast 无操作 */
+    return conv_narrow_const(ctt,from_float,v);
 }
 /* 指针/数组操作数所指对象的尺寸（同 addr_of / N_BIN 运行期口径） */
 static int s_elemsize(Node*pn){
@@ -6534,7 +6546,8 @@ static int s_static(Node*n,SVal*out){
     case N_CAST: {
         SVal in; if(!s_static(n->e,&in)) return 0;
         if(in.sym){ *out=in; return 1; }
-        out->v=s_cast_narrow(expr_type_adt(n),in.v);
+        { Type*st=expr_type_adt(n->e);
+          out->v=s_cast_narrow(expr_type_adt(n), st&&type_is_float_t(st), in.v); }
         return 1;
     }
     case N_UN: {
@@ -10730,6 +10743,14 @@ static void bitint_to_raw(int d,int n){
     emit_rr("ADD", d, d, u);
     CG.TDN=save;
 }
+/* 任意整数 → 0..m−1（floor mod）。REM 是截断余数（负值保持负号），
+ * 所以负时要补一个 m。常数走双临时，SCRATCH 不参与（load_imm 多段自覆写）。 */
+static void mod_floor_imm(int d,long long m){
+    int save=CG.TDN; int t=tacq();
+    load_imm(t,m);
+    emit_rr("REMU", d, d, t);             /* 无符号余数 = floor mod（负值按 3^45−v 解释，结果仍 0..m−1） */
+    CG.TDN=save;
+}
 /* 原始位型（0..2^N−1）→ 有符号数学值：d ≥ 2^(N−1) 则减 2^N */
 static void bitint_sign_extend(int d,int n){
     int save=CG.TDN; int t=tacq(); int u=tacq();
@@ -11231,10 +11252,8 @@ static int eval_cast(Node*n,int d0){
         if(ck_kind==TY_CHAR){
             int v=eval_narrow_src(n->e,d0);      /* U4-a：源浮点先 f2i 再窄化 */
             int d=dstof(v);
-            load_imm(SCRATCH,243);          /* R 型：立即数先进寄存器 */
-            /* 源必须是 v（操作数所在寄存器）——dstof 可能新配 d，d,d 读空槽
-               （return 语境常量直落 a0=x10、d=tacq=x5，REM x5,x5 读垃圾实证） */
-            emit_rr("REM", d, v, SCRATCH);
+            if(d!=v) emit_ri("ADDI", d, v, 0);   /* 源必须是 d 本体（dstof 可能新配） */
+            mod_floor_imm(d,243);                /* DEF-CAST-NARROW-CAST-NEG-01：负值也要落到 0..242 */
             return d;
         }
         if(ck_kind==TY_BOOL){
@@ -11252,8 +11271,8 @@ static int eval_cast(Node*n,int d0){
         if(ck_kind==TY_TBOOL){
             int v=eval_narrow_src(n->e,d0);      /* U4-a：源浮点先 f2i 再窄化 */
             int d=dstof(v);
-            load_imm(SCRATCH,243);          /* signed REM ≡ mod 243 + sx5 */
-            emit_rr("REM", d, v, SCRATCH);
+            if(d!=v) emit_ri("ADDI", d, v, 0);
+            mod_floor_imm(d,243);                /* 与 char 同一规则 */
             return d;
         }
         { int bw,bs; Type*cat=expr_type_adt(n);
@@ -12518,6 +12537,14 @@ static void goto_check(void){
 /* B4-e：return 表达式与当前函数返回类型之间是否需要整浮转换（_Bool 目标按真值，
  * 不算）。A0_DIRECT 只在不需要转换时启用——否则被调结果直接留在 a0，浮点函数会
  * 把整数 raw 当 TF45 返回（T20 的红锁形态）。 */
+/* DEF-CAST-NARROW-RET-01：返回类型是窄类型（char / __tbool / __tint2）时，
+ * 结果必须先归一才能交给调用方；直返调用结果的 a0 快路径要为此让路。 */
+static int ret_narrow_needed(void){
+    int k;
+    if(!CG.FUNC_RET_ADT) return 0;
+    k=type_kind(CG.FUNC_RET_ADT);
+    return k==TY_CHAR||k==TY_TBOOL||k==TY_TINT2;
+}
 static int ret_conv_needed(Node *expr){
     Type *re;
     if(!expr||!CG.FUNC_RET_ADT||CG.FUNC_RET_BOOL) return 0;
@@ -12803,7 +12830,8 @@ static void gen_stmt_r(Node*n){
             CG.TDN=0;
         } else if(n->expr&&n->expr->k==N_CALL
                   && strcmp(n->expr->s,"__builtin_tri_lit")!=0
-                  && !ret_conv_needed(n->expr)){    /* return f(...)：结果直接留在 a0。
+                  && !ret_conv_needed(n->expr)
+                  && !ret_narrow_needed()){    /* return f(...)：结果直接留在 a0。
                        __builtin_tri_lit 结果在临时寄存器（gen 期直发，非 a0 ABI），
                        走下方通用拷贝路径——结构性误判实证：return 直返 0。
                        B4-e：返回类型与调用返回类型浮点性不同（int f() 由 double 函数
@@ -12818,6 +12846,11 @@ static void gen_stmt_r(Node*n){
                 r=emit_fcvt_raw(r,type_is_float_t(CG.FUNC_RET_ADT),CG.TDN);
             /* 返回类型是 _BitInt(N)：`return 9;`（_BitInt(4)）交给调用方的必须是 −7 */
             if(CG.FUNC_RET_BITW) bitint_canon(r,CG.FUNC_RET_BITW,CG.FUNC_RET_BITS);
+            /* DEF-CAST-NARROW-RET-01：窄返回类型按目标语义归一（char / __tbool 落 0..242） */
+            if(ret_narrow_needed()){
+                int rk=type_kind(CG.FUNC_RET_ADT);
+                if(rk==TY_CHAR||rk==TY_TBOOL) mod_floor_imm(r,243);
+            }
             /* DEF-F2BOOL-CAST-01：返回 _Bool 且表达式是浮点标量 → 真值（FEQ），不先截断 */
             if(CG.FUNC_RET_BOOL&&n->expr){
                 Type*rte=expr_type_adt(n->expr);
@@ -15182,7 +15215,7 @@ static int s_ival(Node*n,Type*tgt,tri_wide*out,const char**why){
         {   Type*ct=expr_type_adt(n);
             if(!ct||ty_has_ptr(ct)) break;
             if(!s_ival(n->e,ct,out,why)) return 0;
-            *out=s_cast_narrow(ct,*out); return 1; }
+            *out=s_cast_narrow(ct,0,*out); return 1; }
     default: break;
     }
     *why=FSI_WHY_FOLD; return 0;

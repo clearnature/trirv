@@ -1872,8 +1872,9 @@ int main(int argc, char **argv){
         lv = ledger_violations(led, src_sha16, cnt, cap, red)
         last = (led.get("entries") or [{}])[-1]
         peak = last.get("heap_peak_tryte") or 0
-        check("L 进度账本：最后一条贴着当前源码与五项棘轮，堆峰值 ≤ %.1f%%，各批棘轮只降不升（%d 批；最新 %s：堆 %s tryte = %.2f%%）" % (
-            red, len(led.get("entries") or []), last.get("batch"), "{:,}".format(peak), peak * 100.0 / cap if cap else 0.0),
+        check("L 进度账本：最后一条贴着当前源码与五项棘轮，堆峰值 ≤ %.1f%%，各批棘轮只降不升（%d 批；最新 %s：堆 %s tryte = %.2f%%；当前棘轮 %s）" % (
+            red, len(led.get("entries") or []), last.get("batch"), "{:,}".format(peak), peak * 100.0 / cap if cap else 0.0,
+            " ".join("%s=%d" % (k, cnt[k]) for k, _, _ in TY_RATCHET)),
             not lv, "; ".join(lv))
         ok0 = ledger_violations(copy.deepcopy(_LED_OK), _LED_SHA, dict(_LED_CNT), _LED_CAP, _LED_RED)
         m1 = copy.deepcopy(_LED_OK); m1["entries"][1]["src_sha256_16"] = "0000000000000009"
