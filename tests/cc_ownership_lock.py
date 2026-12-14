@@ -114,6 +114,7 @@ READONLY_PARAMS = {
     "hir_l2_frame:blk",
     "hir_ptr_in_blocks:o",
     "hir_verify_stage:obj",
+    "hir_cmp_op:op",          # M3-06c：双轨比较算子名（只读字符串入参）
     # 层 3（M3-3d-2）新增的三个只读入参。这一笔**当场被自己的锁抓了一次**——
     # 「新增只读入参要登记」这条判据不是装饰：集合不等就红，逼着人表态「它到底只读还是可写」。
     "hir_l3_width:d",

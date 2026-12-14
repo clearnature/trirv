@@ -110,7 +110,7 @@ def scan(text):
             bad.append("5a %s 已登记但函数体内没有 hir_verify_stage 调用" % name)
 
     # ---- 5a' 登记表与调用点不许漂移（签名：hir_verify_stage(对象, 期望阶段, DiagSink*)）----
-    sinks = dict(re.findall(r'static HirDiag\s+(\w+)\s*=\s*\{"([^"]+)",0,NULL\};', text))
+    sinks = dict(re.findall(r'static RecDiag\s+(\w+)\s*=\s*\{"([^"]+)",0,NULL\};', text))
     for name, expect in registry:
         body = bodies.get(name, "")
         calls = re.findall(r'hir_verify_stage\(\s*[^,]+,\s*(HIR_[A-Z0-9_]+)\s*,\s*&(\w+)\s*\)', body)

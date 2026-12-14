@@ -125,7 +125,7 @@ def main():
               % (exp, got), exp == got, (exp, got))
 
     # ---------- C. 层 1 里不许再留逐 kind 的旧 if 链 ----------
-    i = text.index("static int hir_l1_check(long long r,int idx,HirDiag *dg){")
+    i = text.index("static int hir_l1_check(long long r,int idx,RecDiag *dg){")
     j = text.index("\n}\n", i)
     body = text[i:j]
     check("C 层 1 判定走表（出现 hir_spec_of / hir_l1_dom）",
