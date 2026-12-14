@@ -81,7 +81,7 @@ CASES = [
     ("decl_mul_literal_fallback", "int f(void){ int x=2; return x*3+1; }\n"
                                    "int main(void){ return f(); }\n", False),
     ("decl_char_fallback", "int f(void){ char d=5; return d; }\nint main(void){ return f(); }\n", False),
-    ("decl_nonconst_init_fallback", "int f(int a){ int x=a; return x; }\nint main(void){ return f(1); }\n", False),
+    ("decl_nonconst_init_fallback", "int f(int a){ int x=a; return x; }\nint main(void){ return f(1); }\n", True),
     # F2-b 第三片：标量调用（快速实参通道：直接命名函数、非变参、实参≤8、形参全 int、返回 int）
     ("call_ret_only", "int g(void){ return 7; }\nint f(void){ return g(); }\n"
                       "int main(void){ return f(); }\n", True),
@@ -119,7 +119,7 @@ CASES = [
                               "int f(void){ if (g()) return 1; return 2; }\n"
                               "int main(void){ return f(); }\n", False),
     ("if_else_tail_fallback", "int f(int x){ if (x) return 1; else return 2; return 3; }\n"
-                              "int main(void){ return f(1); }\n", False),
+                              "int main(void){ return f(1); }\n", True),
     # F3-a 第二片：while / do-while 与 break / continue
     ("while_ret", "int f(int x){ while (x) return 1; return 2; }\n"
                   "int main(void){ return f(0); }\n", True),
@@ -139,9 +139,34 @@ CASES = [
                                   "int f(void){ while (g()) return 1; return 2; }\n"
                                   "int main(void){ return f(); }\n", False),
     ("while_assign_fallback", "int f(int x){ while (x) x = x - 1; return x; }\n"
-                               "int main(void){ return f(0); }\n", False),
+                               "int main(void){ return f(0); }\n", True),
     ("for_fallback", "int f(int x){ for (; x ; ) return 1; return 2; }\n"
                      "int main(void){ return f(0); }\n", False),
+    # F3-a 第三片：通用标量语句树（多语句 / 声明 / 赋值 / 表达式语句 / 嵌套控制）
+    ("tree_multi_decl", "int f(int a, int b){ int s = a + b; int t = s + 1; return t; }\n"
+                        "int main(void){ return f(1,2); }\n", True),
+    ("tree_assign_expr", "int f(int a){ int x; x = a + 1; return x; }\n"
+                         "int main(void){ return f(3); }\n", True),
+    ("tree_if_assign", "int f(int a){ int x = 0; if (a) x = 1; return x; }\n"
+                       "int main(void){ return f(1); }\n", True),
+    ("tree_if_else_assign", "int f(int a){ int x = 0; if (a) { x = 1; } else { x = 2; } return x; }\n"
+                            "int main(void){ return f(0); }\n", True),
+    ("tree_while_assign", "int f(int a){ while (a > 0) a = a - 1; return a; }\n"
+                          "int main(void){ return f(3); }\n", True),
+    ("tree_self_var", "int f(int a, int b){ int x = a; x = x + b; return x; }\n"
+                      "int main(void){ return f(1,2); }\n", True),
+    ("tree_assign_call", "int g(void){ return 3; }\nint f(void){ int x; x = g(); return x; }\n"
+                         "int main(void){ return f(); }\n", True),
+    ("tree_expr_call", "int g(void){ return 3; }\nint f(void){ g(); return 1; }\n"
+                       "int main(void){ return f(); }\n", True),
+    ("tree_nested", "int f(int a){ int s = 0; while (a > 0) { if (a) s = s + a; a = a - 1; } return s; }\n"
+                    "int main(void){ return f(3); }\n", True),
+    ("tree_mul_self_fallback", "int f(int a){ int x = a; x = x * 2; return x; }\n"
+                               "int main(void){ return f(1); }\n", False),
+    ("tree_char_decl_fallback", "int f(int a){ char c = 1; return c + a; }\n"
+                                "int main(void){ return f(1); }\n", False),
+    ("tree_switch_fallback", "int f(int x){ switch (x) { case 1: return 1; } return 0; }\n"
+                             "int main(void){ return f(1); }\n", False),
 ]
 
 

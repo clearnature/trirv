@@ -13214,141 +13214,210 @@ static int hir_ret_expr_ok(Node *e){
     return hir_expr_tree(e);
 }
 
-/* F3-a 第一片：if 返回体。`{ if (c) return A; return B; }` 或
- * `{ if (c) return A; else return B; }`。条件与返回式只收无调用的表达式树；
- * 比较条件只收有符号（H_ICMP 不带符号性，旧路径按 SLT）。 */
-static Node *hir_ret_stmt(Node *st){
-    if(!st) return NULL;
-    if(st->k==N_RETURN) return st;
-    if(st->k==N_BLOCK&&st->lx&&st->lx->nitems==1){
-        Node *only=st->lx->items[0];
-        if(only&&only->k==N_RETURN) return only;
-    }
-    return NULL;
-}
+/* F3-a 第三片：通用标量语句树。收无调用体里的多语句块、int 局部声明、
+ * 赋值/表达式语句、if 与循环；for / switch / 聚合体 / VLA 仍回退。
+ * 叶子表达式判定沿用 hir_expr_tree（无调用）与 hir_call_fast_ok（顶层调用）。 */
+static HirNode *hr_lower(Node *n, HirCtx *hc);
 
-static int hir_if_ret_body(Node *body){
-    Node *it0, *it1=NULL, *r;
-    if(!body||body->k!=N_BLOCK||!body->lx) return 0;
-    if(body->lx->nitems<1||body->lx->nitems>2) return 0;
-    it0=body->lx->items[0];
-    if(!it0||it0->k!=N_IF||!it0->cond||!it0->then) return 0;
-    if(!hir_expr_tree(it0->cond)) return 0;
-    if(it0->cond->k==N_BIN&&hir_cmp_op(it0->cond->s)>=0
-       &&(type_is_uint_t(expr_type_adt(it0->cond->l))||type_is_uint_t(expr_type_adt(it0->cond->r))))
+static int hir_expr_mentions(Node *e, const char *name){
+    if(!e) return 0;
+    if(e->k==N_NUM||e->k==N_STR||e->k==N_SIZEOF) return 0;
+    if(e->k==N_VAR) return e->s&&!strcmp(e->s,name);
+    if(e->k==N_BIN||e->k==N_ASSIGN)
+        return hir_expr_mentions(e->l,name)||hir_expr_mentions(e->r,name);
+    if(e->k==N_UN||e->k==N_DEREF||e->k==N_ADDR||e->k==N_CAST)
+        return hir_expr_mentions(e->e,name);
+    if(e->k==N_INDEX)
+        return hir_expr_mentions(e->l,name)||hir_expr_mentions(e->r,name);
+    if(e->k==N_MEMBER) return hir_expr_mentions(e->l,name);
+    if(e->k==N_CALL){
+        int i;
+        if(!e->cx) return 1;
+        for(i=0;i<e->cx->nargs;i++) if(hir_expr_mentions(e->cx->args[i],name)) return 1;
         return 0;
-    r=hir_ret_stmt(it0->then);
-    if(!r) return 0;
-    if(r->expr&&!hir_expr_tree(r->expr)) return 0;
-    if(it0->els){
-        r=hir_ret_stmt(it0->els);
-        if(!r) return 0;
-        if(r->expr&&!hir_expr_tree(r->expr)) return 0;
     }
-    if(body->lx->nitems==2){
-        if(it0->els) return 0;               /* `if/else` 后面再接 return：本片回退 */
-        it1=body->lx->items[1];
-        if(!it1||it1->k!=N_RETURN) return 0;
-        if(it1->expr&&!hir_expr_tree(it1->expr)) return 0;
-    } else if(!it0->els) return 0;           /* 单条无 else 的 if：本片回退 */
+    if(e->els) return hir_expr_mentions(e->els,name);
+    return 1;                                  /* 不认识的形态保守算「提到」 */
+}
+
+/* 赋值语句：左值必须是普通 int 局部；右值不得提到左值（避开 eval_store 的
+ * x=x±y / x=x*k 目标驱动捷径），且只能是字面量、无调用表达式树或顶层快调用。 */
+/* x = x / x = x ± 小常量 / x = x ± y：旧 eval_store 的目标驱动捷径形态。 */
+static int hir_self_update_ok(Node *rhs, const char *name){
+    if(!rhs) return 0;
+    if(rhs->k==N_VAR) return rhs->s&&!strcmp(rhs->s,name);
+    if(rhs->k==N_BIN&&rhs->l&&rhs->l->k==N_VAR&&rhs->l->s&&!strcmp(rhs->l->s,name)
+       &&(!strcmp(rhs->s,"+")||!strcmp(rhs->s,"-"))){
+        if(rhs->r&&rhs->r->k==N_NUM){
+            long long c;
+            if(!hir_leaf_ok(rhs->r)) return 0;
+            c=(long long)rhs->r->numw;
+            if(!strcmp(rhs->s,"-")) c=-c;
+            return c>=-1093&&c<=1093;
+        }
+        if(rhs->r&&hir_expr_mentions(rhs->r,name)) return 0;
+        return rhs->r&&hir_expr_tree(rhs->r);
+    }
+    return 0;
+}
+
+static int hir_assign_stmt_ok(Node *as){
+    LocVar *v;
+    if(!as||as->k!=N_ASSIGN||!as->l||!as->r) return 0;
+    if(as->l->k!=N_VAR) return 0;
+    v=findloc(as->l->s);
+    if(!v||v->is_static||v->is_vla||!v->adt) return 0;
+    if(type_kind(v->adt)!=TY_INT||type_is_volatile(v->adt)) return 0;
+    if(hir_expr_mentions(as->r,as->l->s)){
+        if(!hir_self_update_ok(as->r,as->l->s)) return 0;
+    }
+    if(as->r->k==N_NUM) return hir_leaf_ok(as->r);
+    if(as->r->k==N_CALL) return hir_call_fast_ok(as->r);
+    return hir_expr_tree(as->r);
+}
+
+static int hir_decl_stmt_ok(Node *d){
+    int i;
+    if(!d||d->k!=N_DECL||!d->dx) return 0;
+    for(i=0;i<d->dx->ndecls;i++){
+        LocVar *v=findloc(d->dx->dnames[i]);
+        Node *ini=d->dx->dinit?d->dx->dinit[i]:NULL;
+        if(!v||v->is_static||v->is_vla||!v->adt) return 0;
+        if(type_kind(v->adt)!=TY_INT||type_is_volatile(v->adt)) return 0;
+        if(!ini) continue;
+        if(ini->k==N_NUM){ if(!hir_leaf_ok(ini)) return 0; continue; }
+        if(!hir_expr_tree(ini)) return 0;
+    }
     return 1;
 }
 
-/* F3-a 第二片：while / do-while 返回体。`{ <loop> return B; }`，循环体只收
- * return / break / continue（可包在单语句块里）；条件与返回式只收无调用表达式树。 */
-static Node *hir_loop_stmt(Node *st){
-    if(!st) return NULL;
-    if(st->k==N_RETURN||st->k==N_BREAK||st->k==N_CONT) return st;
-    if(st->k==N_BLOCK&&st->lx&&st->lx->nitems==1){
-        Node *only=st->lx->items[0];
-        if(only&&(only->k==N_RETURN||only->k==N_BREAK||only->k==N_CONT)) return only;
+static int hir_expr_stmt_ok(Node *e){
+    for(;e;e=e->els){
+        if(e->k==N_ASSIGN){ if(!hir_assign_stmt_ok(e)) return 0; continue; }
+        if(e->k==N_CALL){ if(!hir_call_fast_ok(e)) return 0; continue; }
+        if(!hir_expr_tree(e)) return 0;
     }
-    return NULL;
+    return 1;
 }
 
-static int hir_loop_ret_body(Node *body){
-    Node *it0, *it1, *ls, *rt;
-    if(!body||body->k!=N_BLOCK||!body->lx||body->lx->nitems!=2) return 0;
-    it0=body->lx->items[0]; it1=body->lx->items[1];
-    if(!it0||(it0->k!=N_WHILE&&it0->k!=N_DOWHILE)||!it0->cond||!it0->stmt) return 0;
-    if(!hir_expr_tree(it0->cond)) return 0;
-    if(it0->cond->k==N_BIN&&hir_cmp_op(it0->cond->s)>=0
-       &&(type_is_uint_t(expr_type_adt(it0->cond->l))||type_is_uint_t(expr_type_adt(it0->cond->r))))
+static int hir_cond_tree_ok(Node *c){
+    if(!c||!hir_expr_tree(c)) return 0;
+    if(c->k==N_BIN&&hir_cmp_op(c->s)>=0
+       &&(type_is_uint_t(expr_type_adt(c->l))||type_is_uint_t(expr_type_adt(c->r))))
         return 0;
-    ls=hir_loop_stmt(it0->stmt);
-    if(!ls) return 0;
-    if(ls->k==N_RETURN&&ls->expr&&!hir_expr_tree(ls->expr)) return 0;
-    if(!it1||it1->k!=N_RETURN||!it1->expr) return 0;
-    rt=it1;
-    if(!hir_expr_tree(rt->expr)) return 0;
     return 1;
 }
 
-/* 函数体：单语句块 `{ return …; }` 或裸 return；块内无声明、无 VLA 标记。 */
-static Node *hir_body_stmt(Node *body){
-    if(!body) return NULL;
-    if(body->k==N_BLOCK){
-        if(!body->lx||body->lx->nitems!=1) return NULL;
-        return body->lx->items[0];
+static int hir_tree_ok(Node *st, int depth){
+    if(!st||depth>64) return 0;
+    if(st->k==N_BLOCK){
+        int i;
+        if(!st->lx) return 0;
+        for(i=0;i<st->lx->nitems;i++)
+            if(!hir_tree_ok(st->lx->items[i],depth+1)) return 0;
+        return 1;
     }
-    return body;
+    if(st->k==N_DECL) return hir_decl_stmt_ok(st);
+    if(st->k==N_EXPR) return hir_expr_stmt_ok(st->expr);
+    if(st->k==N_RETURN) return !st->expr||hir_ret_expr_ok(st->expr);
+    if(st->k==N_IF){
+        if(!hir_cond_tree_ok(st->cond)) return 0;
+        if(!hir_tree_ok(st->then,depth+1)) return 0;
+        if(st->els&&!hir_tree_ok(st->els,depth+1)) return 0;
+        return 1;
+    }
+    if(st->k==N_WHILE||st->k==N_DOWHILE){
+        if(!hir_cond_tree_ok(st->cond)) return 0;
+        return hir_tree_ok(st->stmt,depth+1);
+    }
+    if(st->k==N_BREAK||st->k==N_CONT) return 1;
+    return 0;
 }
 
-/* F2-b 第一片：`{ <形参或局部> = <非负整数字面量>; return <同一变量>; }`。
- * 只收无调用（形参/局部必然常驻寄存器）、int 类型、未落栈的变量。 */
-static int hir_assign_ret_body(Node *body, tri_wide *out){
-    Node *it0, *it1, *as, *lv, *rhs, *rv;
-    LocVar *v, *rvv;
-    if(!body||body->k!=N_BLOCK||!body->lx||body->lx->nitems!=2) return 0;
-    it0=body->lx->items[0]; it1=body->lx->items[1];
-    if(!it0||it0->k!=N_EXPR||!it0->expr||it0->expr->els) return 0;
-    as=it0->expr;
-    if(as->k!=N_ASSIGN) return 0;
-    lv=as->l; rhs=as->r;
-    if(!lv||lv->k!=N_VAR||!rhs||rhs->k!=N_NUM) return 0;
-    if(rhs->numw<0||rhs->numw>(tri_wide)9223372036854775807ULL) return 0;
-    v=findloc(lv->s);
-    if(!v||v->spilled||v->reg<=0||!v->adt||type_kind(v->adt)!=TY_INT) return 0;
-    if(!it1||it1->k!=N_RETURN||!it1->expr||it1->expr->k!=N_VAR) return 0;
-    rv=it1->expr;
-    if(strcmp(rv->s,lv->s)) return 0;
-    rvv=findloc(rv->s);
-    if(!rvv||rvv!=v) return 0;
-    *out=rhs->numw;
-    return 1;
-}
-
-/* F2-b 第二片：`{ int a = C1; int b = C2; … return <表达式>; }`。
- * 每个声明单声明符、int、非落栈、初值是非负字面量；末尾恰一条 return。 */
-static int hir_decl_body(Node *body){
-    int i, n, last;
-    if(!body||body->k!=N_BLOCK||!body->lx||body->lx->nitems<2) return 0;
-    last=body->lx->nitems-1;
-    for(i=0;i<last;i++){
-        Node *it=body->lx->items[i];
-        LocVar *v;
-        if(!it||it->k!=N_DECL||!it->dx||it->dx->ndecls!=1) return 0;
-        if(!it->dx->dinit[0]||it->dx->dinit[0]->k!=N_NUM) return 0;
-        if(it->dx->dinit[0]->numw<0||it->dx->dinit[0]->numw>(tri_wide)9223372036854775807ULL) return 0;
-        v=findloc(it->dx->dnames[0]);
-        if(!v||!v->adt||type_kind(v->adt)!=TY_INT) return 0;
+static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
+    if(!st||depth>64) return NULL;
+    if(st->k==N_BLOCK){
+        int save=CG.CUR_SCOPE, i;
+        HirNode *seq=NULL;
+        if(st->scope) CG.CUR_SCOPE=st->scope;
+        for(i=0;i<st->lx->nitems;i++){
+            HirNode *n=hir_tree_lower(st->lx->items[i],hc,depth+1);
+            if(n) seq=seq?hir_stmt(hc,H_S_SEQ,seq,n,NULL):n;
+        }
+        CG.CUR_SCOPE=save;
+        return seq?seq:hir_stmt(hc,H_S_SEQ,NULL,NULL,NULL);   /* 空块=空语句链 */
     }
-    {
-        Node *rt=body->lx->items[last];
-        if(!rt||rt->k!=N_RETURN||!rt->expr) return 0;
-        if(!hir_ret_expr_ok(rt->expr)) return 0;
+    if(st->k==N_DECL){
+        HirNode *seq=NULL;
+        int i;
+        for(i=0;i<st->dx->ndecls;i++){
+            Node *ini=st->dx->dinit?st->dx->dinit[i]:NULL;
+            LocVar *v;
+            HirNode *loc, *val, *sn;
+            HirWord w;
+            if(!ini) continue;
+            v=findloc(st->dx->dnames[i]);
+            if(!v) return NULL;
+            loc=hir_new(hc,H_LOCAL);
+            if(!loc) return NULL;
+            loc->u.slot=(int)(v-CG.LOC); loc->ty=v->adt;
+            if(ini->k==N_NUM){
+                memset(&w,0,sizeof w); w.lo=(unsigned long long)ini->numw;
+                val=hir_const(hc,expr_type_adt(ini),w);
+            } else val=hr_lower(ini,hc);
+            sn=hir_stmt(hc,H_S_STORE,loc,val,NULL);
+            if(!val||!sn) return NULL;
+            seq=seq?hir_stmt(hc,H_S_SEQ,seq,sn,NULL):sn;
+        }
+        return seq?seq:hir_stmt(hc,H_S_SEQ,NULL,NULL,NULL);
     }
-    n=last;
-    return n>=1;
-}
-
-static int hir_simple_ret_value(Node *body, tri_wide *out){
-    Node *st=hir_body_stmt(body);
-    if(!st||st->k!=N_RETURN||!st->expr) return 0;
-    if(!hir_ret_expr_ok(st->expr)) return 0;
-    if(st->expr->k==N_NUM){ *out=st->expr->numw; return 1; }
-    *out=0;
-    return 1;
+    if(st->k==N_EXPR){
+        Node *e;
+        HirNode *seq=NULL;
+        for(e=st->expr;e;e=e->els){
+            HirNode *sn;
+            if(e->k==N_ASSIGN){
+                LocVar *v=findloc(e->l->s);
+                HirNode *loc, *val;
+                HirWord w;
+                if(!v) return NULL;
+                loc=hir_new(hc,H_LOCAL);
+                if(!loc) return NULL;
+                loc->u.slot=(int)(v-CG.LOC); loc->ty=v->adt;
+                if(e->r->k==N_NUM){
+                    memset(&w,0,sizeof w); w.lo=(unsigned long long)e->r->numw;
+                    val=hir_const(hc,expr_type_adt(e->r),w);
+                } else val=hr_lower(e->r,hc);
+                sn=hir_stmt(hc,H_S_STORE,loc,val,NULL);
+            } else {
+                sn=hir_stmt(hc,H_S_EVAL,e->k==N_CALL?hr_lower(e,hc):hr_lower(e,hc),NULL,NULL);
+            }
+            if(!sn) return NULL;
+            seq=seq?hir_stmt(hc,H_S_SEQ,seq,sn,NULL):sn;
+        }
+        return seq?seq:hir_stmt(hc,H_S_SEQ,NULL,NULL,NULL);
+    }
+    if(st->k==N_RETURN)
+        return hir_stmt(hc,H_S_RETURN,st->expr?hr_lower(st->expr,hc):NULL,NULL,NULL);
+    if(st->k==N_IF){
+        HirNode *c=hr_lower(st->cond,hc);
+        HirNode *t=hir_tree_lower(st->then,hc,depth+1);
+        HirNode *el=st->els?hir_tree_lower(st->els,hc,depth+1):NULL;
+        if(!c||!t) return NULL;
+        return hir_stmt(hc,H_S_IF,c,t,el);
+    }
+    if(st->k==N_WHILE||st->k==N_DOWHILE){
+        HirNode *c=hr_lower(st->cond,hc);
+        HirNode *b=hir_tree_lower(st->stmt,hc,depth+1);
+        HirNode *lp;
+        if(!c||!b) return NULL;
+        lp=hir_stmt(hc,H_S_LOOP,c,b,NULL);
+        if(lp) lp->sub=(st->k==N_WHILE)?H_LOOP_WHILE:H_LOOP_DO_WHILE;
+        return lp;
+    }
+    if(st->k==N_BREAK) return hir_stmt(hc,H_S_BREAK,NULL,NULL,NULL);
+    if(st->k==N_CONT) return hir_stmt(hc,H_S_CONTINUE,NULL,NULL,NULL);
+    return NULL;
 }
 
 /* 字面量：镜像 eval_leaf 的 N_NUM（常量预装表 → tacq + load_imm128）。 */
@@ -13383,6 +13452,7 @@ static const char *hr_cmp_insn(int sub){
 
 static void hr_brfalse(HirNode *c, const char *lbl);
 static void hr_brtrue(HirNode *c, const char *lbl);
+static HirNode *hr_lower(Node *n, HirCtx *hc);
 
 /* 表达式 IR → 机械发射：镜像 eval / eval_leaf / eval_bin 的整数路径。 */
 static int hr_emit_expr(HirNode *n){
@@ -13431,8 +13501,14 @@ static int hr_emit_expr(HirNode *n){
         return r;
     }
     if(n->op==H_S_SEQ){
-        CG.TDN=0; hr_emit_expr(n->a); CG.TDN=0;
-        hr_emit_expr(n->b); CG.TDN=0;
+        if(n->a){ CG.TDN=0; hr_emit_expr(n->a); CG.TDN=0; }
+        if(n->b){ hr_emit_expr(n->b); CG.TDN=0; }
+        return 0;
+    }
+    if(n->op==H_S_EVAL){
+        CG.TDN=0;
+        hr_emit_expr(n->a);
+        CG.TDN=0;
         return 0;
     }
     if(n->op==H_S_IF){
@@ -13505,7 +13581,30 @@ static int hr_emit_expr(HirNode *n){
             CG.TDN=0;
             return 0;
         }
-        fprintf(stderr,"trirv_cc: internal: HIR 双轨未接存储形态\n"); exit(1);
+        if(!v->spilled&&n->b->op==H_BIN
+           && (n->b->sub==H_OP_ADD||n->b->sub==H_OP_SUB)
+           && n->b->a->op==H_LOCAL&&n->b->a->u.slot==n->a->u.slot){
+            HirNode *rhs=n->b->b;               /* 镜像 eval_store 的 x=x±c / x=x±y 捷径 */
+            if(rhs->op==H_CONST){
+                long long c=(long long)rhs->u.w.lo;
+                if(n->b->sub==H_OP_SUB) c=-c;
+                if(c>=-1093&&c<=1093){ emit_ri("ADDI",v->reg,v->reg,(int)c); return 0; }
+            } else {
+                int b=hr_emit_expr(rhs);
+                emit_rr(hr_bin_insn(n->b->sub),v->reg,v->reg,b);
+                CG.TDN=0;
+                return 0;
+            }
+        }
+        {   /* 通用存储：镜像 N_DECL/N_ASSIGN 的通用路径（求值→落寄存器或槽） */
+            int r;
+            CG.TDN=0;
+            r=hr_emit_expr(n->b);
+            if(v->spilled) store_off(r,8,v->off,v->adt);
+            else if(v->reg!=r) emit_ri("ADDI",v->reg,r,0);
+            CG.TDN=0;
+            return 0;
+        }
     }
     if(n->op==H_S_RETURN){
         int r;
@@ -13777,99 +13876,13 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
     }
 }
 
-static void gen_decl_body_via_hir(Node *body){
+static void gen_tree_body_via_hir(Node *body){
     HirCtx *hc=hir_ctx_new(CX.types);
-    HirNode *seq=NULL;
-    int i, last=body->lx->nitems-1;
+    HirNode *tree;
     if(!hc){ fprintf(stderr,"trirv_cc: HIR ctx oom\n"); exit(125); }
-    for(i=0;i<last;i++){
-        Node *it=body->lx->items[i];
-        LocVar *v=findloc(it->dx->dnames[0]);
-        HirWord w; HirNode *loc, *k, *st;
-        memset(&w,0,sizeof w); w.lo=(unsigned long long)it->dx->dinit[0]->numw;
-        loc=hir_new(hc,H_LOCAL); loc->u.slot=(int)(v-CG.LOC); loc->ty=v->adt;
-        k=hir_const(hc,v->adt,w);
-        st=hir_stmt(hc,H_S_STORE,loc,k,NULL);
-        seq = seq ? hir_stmt(hc,H_S_SEQ,seq,st,NULL) : st;
-    }
-    {
-        HirNode *rt=hir_stmt(hc,H_S_RETURN,hr_lower(body->lx->items[last]->expr,hc),NULL,NULL);
-        seq = seq ? hir_stmt(hc,H_S_SEQ,seq,rt,NULL) : rt;
-    }
+    tree=hir_tree_lower(body,hc,0);
     CG.TDN=0;
-    hr_emit_expr(seq);
-    CG.TDN=0;
-    hir_ctx_free(hc);
-}
-
-static void gen_if_ret_via_hir(Node *body){
-    HirCtx *hc=hir_ctx_new(CX.types);
-    Node *it0=body->lx->items[0], *it1=(body->lx->nitems==2)?body->lx->items[1]:NULL;
-    Node *tr=hir_ret_stmt(it0->then), *er=it0->els?hir_ret_stmt(it0->els):NULL;
-    HirNode *cond, *th, *el=NULL, *tail=NULL, *seq;
-    if(!hc){ fprintf(stderr,"trirv_cc: HIR ctx oom\n"); exit(125); }
-    cond=hr_lower(it0->cond,hc);
-    th=hir_stmt(hc,H_S_RETURN,tr->expr?hr_lower(tr->expr,hc):NULL,NULL,NULL);
-    if(er) el=hir_stmt(hc,H_S_RETURN,er->expr?hr_lower(er->expr,hc):NULL,NULL,NULL);
-    seq=hir_stmt(hc,H_S_IF,cond,th,el);
-    if(it1){
-        tail=hir_stmt(hc,H_S_RETURN,it1->expr?hr_lower(it1->expr,hc):NULL,NULL,NULL);
-        seq=hir_stmt(hc,H_S_SEQ,seq,tail,NULL);
-    }
-    CG.TDN=0;
-    hr_emit_expr(seq);
-    CG.TDN=0;
-    hir_ctx_free(hc);
-}
-
-static void gen_loop_ret_via_hir(Node *body){
-    HirCtx *hc=hir_ctx_new(CX.types);
-    Node *it0=body->lx->items[0], *it1=body->lx->items[1];
-    Node *ls=hir_loop_stmt(it0->stmt);
-    HirNode *cond, *bst, *loop, *tail;
-    if(!hc){ fprintf(stderr,"trirv_cc: HIR ctx oom\n"); exit(125); }
-    cond=hr_lower(it0->cond,hc);
-    if(ls->k==N_RETURN) bst=hir_stmt(hc,H_S_RETURN,ls->expr?hr_lower(ls->expr,hc):NULL,NULL,NULL);
-    else bst=hir_stmt(hc,ls->k==N_BREAK?H_S_BREAK:H_S_CONTINUE,NULL,NULL,NULL);
-    loop=hir_stmt(hc,H_S_LOOP,cond,bst,NULL);
-    loop->sub=(it0->k==N_WHILE)?H_LOOP_WHILE:H_LOOP_DO_WHILE;
-    tail=hir_stmt(hc,H_S_RETURN,hr_lower(it1->expr,hc),NULL,NULL);
-    CG.TDN=0;
-    hr_emit_expr(hir_stmt(hc,H_S_SEQ,loop,tail,NULL));
-    CG.TDN=0;
-    hir_ctx_free(hc);
-}
-
-static void gen_assign_ret_via_hir(Node *body, tri_wide val){
-    HirCtx *hc=hir_ctx_new(CX.types);
-    LocVar *v=findloc(body->lx->items[0]->expr->l->s);
-    HirWord w;
-    HirNode *loc, *k, *st, *ret;
-    if(!hc||!v){ fprintf(stderr,"trirv_cc: HIR ctx oom\n"); exit(125); }
-    memset(&w,0,sizeof w); w.lo=(unsigned long long)val;
-    loc=hir_new(hc,H_LOCAL); loc->u.slot=(int)(v-CG.LOC); loc->ty=v->adt;
-    k=hir_const(hc,v->adt,w);
-    st=hir_stmt(hc,H_S_STORE,loc,k,NULL);
-    ret=hir_stmt(hc,H_S_RETURN,loc,NULL,NULL);
-    st=hir_stmt(hc,H_S_SEQ,st,ret,NULL);
-    CG.TDN=0;
-    hr_emit_expr(st);
-    CG.TDN=0;
-    hir_ctx_free(hc);
-}
-
-static void gen_simple_ret_via_hir(Node *body){
-    Node *rs=hir_body_stmt(body);
-    HirCtx *hc=hir_ctx_new(CX.types);
-    HirNode *e, *st;
-    int r;
-    if(!hc||!rs){ fprintf(stderr,"trirv_cc: HIR ctx oom\n"); exit(125); }
-    e=hr_lower(rs->expr,hc);
-    st=hir_stmt(hc,H_S_RETURN,e,NULL,NULL);
-    if(!e||!st){ fprintf(stderr,"trirv_cc: HIR node oom\n"); exit(125); }
-    CG.TDN=0;
-    r=hr_emit_expr(e);
-    if(r!=10) emit_ri("ADDI",10,r,0);
+    if(tree) hr_emit_expr(tree);
     CG.TDN=0;
     hir_ctx_free(hc);
 }
@@ -14111,7 +14124,7 @@ static void gen_func(Node*f){
         }
     }
     CG.TY_ANNOT=1;                          /* B6：本函数体生成期间记忆化表达式类型 */
-    { tri_wide hv; const char *hx=getenv("TRV_HIR_EXPR");
+    { const char *hx=getenv("TRV_HIR_EXPR");
       int hbase = hx&&*hx && !f->fx->variadic
                   && CG.FUNC_RET_ADT && type_kind(CG.FUNC_RET_ADT)==TY_INT
                   && !CG.FUNC_SRET && !CG.FUNC_RET_BITW && !CG.FUNC_RET_BOOL;
@@ -14119,30 +14132,15 @@ static void gen_func(Node*f){
       int hdid=0;                           /* 本函数是否走 IR（按函数计数，防整文件口径掩盖回退） */
       if(hbase&&f->fx->fbody&&f->fx->fbody->k==N_BLOCK&&f->fx->fbody->scope)
           CG.CUR_SCOPE=f->fx->fbody->scope;
-      if(hbase&&hir_decl_body(f->fx->fbody)){
+      if(hbase&&hir_tree_ok(f->fx->fbody,0)){
           hdid=1;
           if(getenv("TRV_HIR_EXPR_STATS")){ TRV_HIR_FN_TOTAL++; TRV_HIR_FN_IR++; }
-          gen_decl_body_via_hir(f->fx->fbody);
+          gen_tree_body_via_hir(f->fx->fbody);
       }
-      else if(hbase&&hir_if_ret_body(f->fx->fbody)){
-          hdid=1;
-          if(getenv("TRV_HIR_EXPR_STATS")){ TRV_HIR_FN_TOTAL++; TRV_HIR_FN_IR++; }
-          gen_if_ret_via_hir(f->fx->fbody);
+      else {
+          if(getenv("TRV_HIR_EXPR_STATS")) TRV_HIR_FN_TOTAL++;
+          gen_stmt(f->fx->fbody);
       }
-      else if(hbase&&hir_loop_ret_body(f->fx->fbody)){
-          hdid=1;
-          if(getenv("TRV_HIR_EXPR_STATS")){ TRV_HIR_FN_TOTAL++; TRV_HIR_FN_IR++; }
-          gen_loop_ret_via_hir(f->fx->fbody);
-      }
-      else if(hbase&&hir_assign_ret_body(f->fx->fbody,&hv)){
-          hdid=1;
-          if(getenv("TRV_HIR_EXPR_STATS")){ TRV_HIR_FN_TOTAL++; TRV_HIR_FN_IR++; }
-          gen_assign_ret_via_hir(f->fx->fbody,hv);
-      }
-      else { int hsimple = hbase&&hir_simple_ret_value(f->fx->fbody,&hv);
-      if(getenv("TRV_HIR_EXPR_STATS")){ TRV_HIR_FN_TOTAL++; if(hsimple) TRV_HIR_FN_IR++; }
-      if(hsimple){ hdid=1; gen_simple_ret_via_hir(f->fx->fbody); }
-      else gen_stmt(f->fx->fbody); }
       if(getenv("TRV_HIR_EXPR_STATS")) fprintf(stderr,"HIRFN %s %d\n",f->s,hdid);
       CG.CUR_SCOPE=hsc; }
     CG.TY_ANNOT=0;
