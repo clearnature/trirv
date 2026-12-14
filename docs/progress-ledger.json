@@ -3177,6 +3177,22 @@
    "heap_peak_tryte": 24147153,
    "heap_note": "48.0%（tests/selfhost_heap.py 实测 24147153 / 50266112 tryte；较比较组 +314,730；M3-06 累计 +692,298，仍在 0.8M 预算内；距 48.5% 暂停带 232k，下一组前先看堆）",
    "decision": "F2-a 第五片：hir_expr_tree 扩到整型强转（目标为整型；double 等浮点目标回退）与访存——全局标量/指针（load_glob 序列）、*p（真值地址）、全局数组常量下标、p->x（箭头成员）。为地址语义新增两个 IR 节点 H_INDEX（基址+下标，ty 指向元素）与 H_MEMBER（基址+字节偏移 u.slot，ty 指向成员）；contract 增量在 hir.h 同步。hr_emit_expr 逐条镜像旧路径：H_SYM=tacq+ADDI_sym；全局标量 H_LOAD(H_SYM) 走 load_glob 的 SCRATCH+load_mem；H_INDEX 复刻 addr_of 的 dbase 水位回退；H_MEMBER 用 rwcopy+addr_add_off；强转按 hir_conv_classify 分派（NONE/EXT 只换类型、TRUNC 到 char/tbool 走 mod_floor_imm）。hir_dual 44 项（新增 9 强转 + 6 访存，含局部变量与 double 强转回退）。证据：hir_dual 44/0；Golden 20/0；矩阵 56/0；std_lock/diffid/L3 见同批；堆 48.0%。"
+  },
+  {
+   "batch": "M3-06c 修正（2026-12-14）：双轨此前因函数体是 N_BLOCK 而从未真正启用——修 hir_body_stmt 解包单语句块，并给 hir_dual 加「IR 路径已启用/应回退」断言；现 ir=7/8 且逐字节相同",
+   "commit": "本笔（M3-06c-fix）",
+   "src_sha256_16": "268a7de36bf0676a",
+   "lines": 16841,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 24164586,
+   "heap_note": "48.1%（tests/selfhost_heap.py 实测 24164586 / 50266112 tryte；较转换/访存组 +17,433；M3-06 累计 +709,731，0.8M 预算剩 90k，距 48.5% 暂停带 214k——下一组动工前先优化或停下报数）",
+   "decision": "缺陷修正：06b–06e 的双轨此前**从未真正启用**。函数体在 AST 上是 N_BLOCK（即使只有一条 return），而谓词直接要求 body->k==N_RETURN，so hsimple 恒为假，所有用例都走旧路径——字节恒等成立但双轨是空转（假绿）。修法：hir_body_stmt 解包「单语句、无声明」的块，谓词与发射都改用它；gen_func 的统计钩子现在能报出真实启用数。同时给 hir_dual 加第二条断言：每条用例编译时带 TRV_HIR_EXPR_STATS，覆盖形态必须 ir>0、回退形态必须 ir==0；并把 param_ret（形参局部变量）明确标为回退。修正后：ar 例 ir=7/8、全部 44 用例逐字节相同、17 条回退形态 ir==0。证据：hir_dual 87/0（44 产物 + 43 启用断言 + corpus）；Golden 20/0；矩阵 56/0；std_lock/diffid/L3 见同批；堆 48.1%。"
   }
  ]
 }

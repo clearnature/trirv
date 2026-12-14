@@ -13073,6 +13073,8 @@ static int has_call(Node*n){
         for(int d=0;d<n->dx->dvla_ndims[i];d++) if(has_call(n->dx->dvla_dims[i][d])) return 1;
     return 0;
 }
+static long TRV_HIR_FN_TOTAL=0, TRV_HIR_FN_IR=0;   /* X1 预检：本 TU 的函数覆盖统计 */
+
 /* ---- M3-06c：双轨的形状组（F2-a）----
  * IR 路径接「函数体是一条 `return <整型表达式>;`」且返回类型为 int 的函数。
  * 表达式收：非负整数字面量；一元 - ! ~；二元 + - * / % 与 < <= > >= == !=。
@@ -13175,10 +13177,21 @@ static int hir_expr_tree(Node *n){
     return hir_expr_tree(n->l)&&hir_expr_tree(n->r);
 }
 
+/* 函数体：单语句块 `{ return …; }` 或裸 return；块内无声明、无 VLA 标记。 */
+static Node *hir_body_stmt(Node *body){
+    if(!body) return NULL;
+    if(body->k==N_BLOCK){
+        if(!body->lx||body->lx->nitems!=1) return NULL;
+        return body->lx->items[0];
+    }
+    return body;
+}
+
 static int hir_simple_ret_value(Node *body, tri_wide *out){
-    if(!body||body->k!=N_RETURN||!body->expr) return 0;
-    if(!hir_expr_tree(body->expr)) return 0;
-    if(body->expr->k==N_NUM){ *out=body->expr->numw; return 1; }
+    Node *st=hir_body_stmt(body);
+    if(!st||st->k!=N_RETURN||!st->expr) return 0;
+    if(!hir_expr_tree(st->expr)) return 0;
+    if(st->expr->k==N_NUM){ *out=st->expr->numw; return 1; }
     *out=0;
     return 1;
 }
@@ -13393,11 +13406,12 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
 }
 
 static void gen_simple_ret_via_hir(Node *body){
+    Node *rs=hir_body_stmt(body);
     HirCtx *hc=hir_ctx_new(CX.types);
     HirNode *e, *st;
     int r;
-    if(!hc){ fprintf(stderr,"trirv_cc: HIR ctx oom\n"); exit(125); }
-    e=hr_lower(body->expr,hc);
+    if(!hc||!rs){ fprintf(stderr,"trirv_cc: HIR ctx oom\n"); exit(125); }
+    e=hr_lower(rs->expr,hc);
     st=hir_stmt(hc,H_S_RETURN,e,NULL,NULL);
     if(!e||!st){ fprintf(stderr,"trirv_cc: HIR node oom\n"); exit(125); }
     CG.TDN=0;
@@ -13648,6 +13662,7 @@ static void gen_func(Node*f){
       int hsimple = hx&&*hx&&hir_simple_ret_value(f->fx->fbody,&hv)
                     && CG.FUNC_RET_ADT && type_kind(CG.FUNC_RET_ADT)==TY_INT
                     && !CG.FUNC_SRET && !CG.FUNC_RET_BITW && !CG.FUNC_RET_BOOL;
+      if(getenv("TRV_HIR_EXPR_STATS")){ TRV_HIR_FN_TOTAL++; if(hsimple) TRV_HIR_FN_IR++; }
       if(hsimple) gen_simple_ret_via_hir(f->fx->fbody);
       else gen_stmt(f->fx->fbody); }
     CG.TY_ANNOT=0;
@@ -16772,6 +16787,7 @@ int main(int argc,char**argv){
         }
         fprintf(out,"END\n");
         fclose(out);
+        if(getenv("TRV_HIR_EXPR_STATS")) fprintf(stderr,"HIRSTATS ir=%ld total=%ld\n",TRV_HIR_FN_IR,TRV_HIR_FN_TOTAL);
         fprintf(stderr,"[cc.c] exported TRVO %s (fns=%d globs=%d strs=%d)\n",argv[2],SYM.NFN,SYM.NGLOB,CG.NSTR);
         return 0;
     }
@@ -16815,6 +16831,8 @@ int main(int argc,char**argv){
         fwrite(g->data,1,(size_t)g->size,out);
     }
     fclose(out);
+    if(getenv("TRV_HIR_EXPR_STATS"))
+        fprintf(stderr,"HIRSTATS ir=%ld total=%ld\n",TRV_HIR_FN_IR,TRV_HIR_FN_TOTAL);
     fprintf(stderr,"[cc.c] compiled %s: %d instructions, %d strings, %d globals -> %s\n",argv[1],n,CG.NSTR,SYM.NGLOB,argv[2]);
     return 0;
 }
