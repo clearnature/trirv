@@ -11,10 +11,10 @@
 
 | 已有设施 | 覆盖 | 本 ADR 不重复 |
 |---|---|---|
-| `docs/OWNERSHIP.md` + `trirv_cc_ownership_lock.py` | MEM00-C（谁分配谁释放）、只读借用 | 不再另写所有权锁 |
-| `trirv_selfhost_std_lock.py` | ADR-50 零浮点、禁移位、类型串棘轮、函数行数 500 硬上限 | 不再另写复杂度锁 |
+| `docs/OWNERSHIP.md` + `cc_ownership_lock.py` | MEM00-C（谁分配谁释放）、只读借用 | 不再另写所有权锁 |
+| `selfhost_std_lock.py` | ADR-50 零浮点、禁移位、类型串棘轮、函数行数 500 硬上限 | 不再另写复杂度锁 |
 | `run_all_tests.py --san` + `_build_cache.py SAN_FLAGS` | ASan/UBSan 运行期兜底 | 不再另写 sanitizer 门禁 |
-| `trirv_arena_unit.py` | Arena 所有权与窄化读写 | 不再另写分配器测试 |
+| `arena_unit.py` | Arena 所有权与窄化读写 | 不再另写分配器测试 |
 
 ## 二、采纳的约束集（机械可检）
 
@@ -26,7 +26,7 @@
 | R-2 | `goto` 目标标签数只降不升 | JPL（限制非结构化跳转） | 只统计 `goto X;` 的目标 X 的独占行定义（case/default 不计，避免口径偏宽假红） | **棘轮**：当前基线 5，新增即红；存量 5 处为预处理错误清理路径，登记豁免 |
 | R-3 | `free(p)` 后 p 必须置新值或立即离开作用域 | CERT MEM01-C | 扫描 `free(p)` 后是否紧跟置 `NULL`/`0`/新赋值或 `return` | **棘轮**：基线按当前实测锁定，只降不升；避免对「局部指针 + 立即返回」假红 |
 | R-4 | 禁止依赖有符号整数溢出 | MISRA Rule 1.2 | `-Wall -Wextra -Wpedantic -fsyntax-only` 告警数只降不升；运行期由 UBSan 兜底 | **棘轮**：基线按当前实测锁定 |
-| R-5 | 分配/释放在同层完成 | CERT MEM00-C | 复用 `trirv_cc_ownership_lock.py` 双向核对 | 已有，不在本锁重复 |
+| R-5 | 分配/释放在同层完成 | CERT MEM00-C | 复用 `cc_ownership_lock.py` 双向核对 | 已有，不在本锁重复 |
 | R-6 | `calloc(n,size)` 乘法回绕防护 | CERT MEM07-C | 分配点必须复用已有封装；纯文本正则会把「已带 `(size_t)` 转换的安全封装」误报（实测 14 处存量），**故不写假门禁**，留待 clang-tidy 类型信息标定后接入 | 待标定，不机检 |
 | R-7 | 禁止函数指针算术 | JPL Rule 1 | 纯文本正则会把普通指针解引用后算术 `(*out)+=` 误判成函数指针算术（实测假红）；**不写假门禁**，待 clang-tidy 类型信息后另批接入 | 待标定，不机检 |
 
@@ -51,6 +51,6 @@
 
 ## 五、机检入口
 
-`tests/trirv_safety_rails.py`（本 ADR 的门禁实现：R-1/R-2/R-3/R-4 已机检；R-6/R-7 因纯文本正则会假红，按「宁可少一条，不造假门禁」列为待工具标定）。绿 4/0、`--red` 7/0（每条机检规则都验「变异真生效 → 命中判据」）。注册在 `tests/run_all_tests.py`。
+`tests/safety_rails.py`（本 ADR 的门禁实现：R-1/R-2/R-3/R-4 已机检；R-6/R-7 因纯文本正则会假红，按「宁可少一条，不造假门禁」列为待工具标定）。绿 4/0、`--red` 7/0（每条机检规则都验「变异真生效 → 命中判据」）。注册在 `tests/run_all_tests.py`。
 
 **实测假红记录（防止后续有人照抄粗糙正则）**：R-2 用「所有独占行标签」得 7（含 case/default），按 goto 目标精确统计得 5；R-3 漏尾部词边界会把 `prog` 匹配成 `progcap` 前缀；R-3 漏跳 `free(p)` 后的分号会让变异判据假绿；R-7 正则把 `(*out)+=` 当函数指针算术。四条教训均已固化在锁的红自证里。

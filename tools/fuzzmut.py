@@ -48,7 +48,7 @@ TOK = [";", "{", "}", "(", ")", ",", "=", "*", ":", "1.5", "#error x\n", ".", "[
        "= 1", "(int){7}", "_Alignas(", "[[packed]]", "#if", "#endif", "#define", "typedef", "sizeof", "->", "++", "?",
        "\\", "\"abc", "'a", "0x", "...", ":", "::", "&&", "|", "&", "auto", "constexpr", "static", "extern", "union",
        "enum", "void", "char", "double", "float", "goto", "break", "continue"]
-PATS = ["tests/corpus/c11_c23/*.c", "tests/corpus/*.c", "tests/corpus/three_way_c/*.c", "libc-musl/musl_tri/*.c",
+PATS = ["tests/corpus/c11_c23/*.c", "tests/corpus/*.c", "tests/corpus/three_way_c/*.c", "libc-musl/musl/*.c",
         "cpp/c/port/*.c", "cpp/c/port_host/*.c", "cpp/tests/*.c", "solver/c/*.c", "*.c"]
 INC = ["-I", os.path.join(ROOT, "cpp/c/port"), "-I", os.path.join(ROOT, "cpp/c/port_host"), "-I", os.path.join(ROOT, "cc")]
 MAIN = "\nint main(void){ return 0; }\n"

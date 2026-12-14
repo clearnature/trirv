@@ -6,7 +6,7 @@
 决策见 [`ADR-53`](ADR-53-MEMORY-SAFETY-STANCE.md)。
 
 **行号取自 `fc0adf7`**；源码动了要重取（与架构图同口径）。行号是**人读参考**，不参与机检——
-锁 [`tests/trirv_cc_ownership_lock.py`](../tests/trirv_cc_ownership_lock.py) 按**形态**锚定
+锁 [`tests/cc_ownership_lock.py`](../tests/cc_ownership_lock.py) 按**形态**锚定
 （如 `arena_destroy(f->fx->ext_arena)` 这类只此一处的表达式），不核行号；否则每次改码都要先改文档，
 红就成了噪音。
 **范围**：只登记「跨函数存活」的对象。函数内局部量、只在一条语句里用的临时对象不登记。
@@ -103,7 +103,7 @@
 | 触发条件 | 服务化需求出现时（daemon / LSP / 长期驻留）**必须先修**：在 `main` 收尾与「每轮编译结束」两处接 `type_ctx_free`，并加「多轮编译堆不增长」的机检。单次 CLI 不阻塞 |
 | 借用者 | Parse / Lower / Emit 全链路持有 `Type*`；`type_compatible` / `type_struct_same` 只读比较（白盒各 3 正 3 反） |
 | 生命周期 | **进程级**（现状）：类型对象一经驻留不再释放（驻留 = 结构共享，指针相等即同型） |
-| 违反检测 | 白盒类型套件 + 三列同源（`trirv_cc_type_unit`）；ASan UAF。**`type_ctx_free` 未被调用是已知欠账**（见「状态」栏）：单次 CLI 不违约，服务化前必须修，登记在 [`M5-pending.md`](M5-pending.md) |
+| 违反检测 | 白盒类型套件 + 三列同源（`cc_type_unit`）；ASan UAF。**`type_ctx_free` 未被调用是已知欠账**（见「状态」栏）：单次 CLI 不违约，服务化前必须修，登记在 [`M5-pending.md`](M5-pending.md) |
 | 备注 | 驻留用「候选 + 回退」：`intern` 在 `ArenaMark m` 之后分配候选，不同构则回退到 `m` 整段作废（`type.c:129` 起）——这是「借用 + 可回退」的样板。类型指针的相等性是语义的一部分，**不许**复制类型对象或临时造同构对象来比较 |
 
 ### 9. 定长表（形参三张 / VOLP / ALND / `.trvo` 导入形参表）
@@ -113,7 +113,7 @@
 | 所有者 | `CG` / `SYM` 持有；容量与扩容器在 G-1 表逐表登记（形参三张翻倍在写之前；VOLP / VMT / ALND 动态扩容）。`ALND`（原 256 定长，2026-12-11 改堆上翻容：CAPALND + ALND_PEAK；ADR-55） |
 | 借用者 | 发射点读形参表；`alnd_of` 在 hoist 时读 ALND（DEF-ALND-01 已修，满不再丢条）；`.trvo` 导入形参表（DEF-TRVO-PARAM-01 已修） |
 | 生命周期 | **文件级**：编译一个 TU 的全程 |
-| 违反检测 | G-1 逐表机检 + `tests/matrix/boundary.c` 贴界 / 越界形态；ALND 由 `tests/trirv_cc_alnd.py` 机检（8/256/257/300/513 个的 VM 实跑对齐 + `ALND peak`）；TRVO 导入表由 `trirv_cc_trvo_param.py` A 组 |
+| 违反检测 | G-1 逐表机检 + `tests/matrix/boundary.c` 贴界 / 越界形态；ALND 由 `tests/cc_alnd.py` 机检（8/256/257/300/513 个的 VM 实跑对齐 + `ALND peak`）；TRVO 导入表由 `cc_trvo_param.py` A 组 |
 | 备注 | 「满了就不写」是硬规则 2 的禁止形态；新增定长表同时改 G-1 与本行 |
 
 ### 10. 叶子视图（`agg_leaf` 的 `(offset, Type*)`）
@@ -142,7 +142,7 @@
 
 | 编号 | 门禁 | 检查 | 形态 | 状态 |
 |---|---|---|---|---|
-| O-1a | `G-MEM-2` | 登记完整 + 释放点存在 | 本表每一组，源码里有**分配点**、**释放点**（或显式登记「进程级不释放」）、且**使用路径计数 ≥2**；缺一即红 | **已落地**（`tests/trirv_cc_ownership_lock.py` A 组，22 项，双向核对 11 组） |
+| O-1a | `G-MEM-2` | 登记完整 + 释放点存在 | 本表每一组，源码里有**分配点**、**释放点**（或显式登记「进程级不释放」）、且**使用路径计数 ≥2**；缺一即红 | **已落地**（`tests/cc_ownership_lock.py` A 组，22 项，双向核对 11 组） |
 | O-1b | `G-MEM-3` | 借用不越界（静态 + 动态两半） | 静态：`hir_*` 只读入参体内无写；`rec_text` 黑名单（H-4）；`Token*` 不进静态变量 / 不进非段表结构体；头文件不暴露全局可写裸指针。动态：ASan UAF 兜底 | **已落地**（同锁 B 组；`A10` 落地时同步「`RecBlock` 释放只置空侧表项，不释放 `Type*`」） |
 | O-1c | `G-MEM-4` | 冲突访问检测（HIR 层 3） | 按 H-8 窄口径；不检测四条见 H-8「窄在哪」表 | **待建**（M3-3d-2，任务 #17） |
 

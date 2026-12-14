@@ -70,8 +70,8 @@
 |---|---|
 | 差分恒等（G-DIFFID） | 基线 `bc25c21` 从源码重建；输入 49、基线接受 48、目标 48/48、最终链接 4/4、ASan/UBSan 0（`tools/gate_fast.sh b4efinal`） |
 | 快车道 | rc=0，317 秒：类型 16/0（495 项）、覆盖率 8/0、VMT 36/0、堆 16/0（23,415,525 = 46.6%） |
-| 契约锁 | `trirv_cc_b4e_contract.py` 43/0、`--red` 6/6（基线 21/43，含已知签名函数指针整数实参的静默错传） |
-| 浮点旧锁收缩 | `trirv_cc_float_guard.py` 60/60 |
+| 契约锁 | `cc_b4e_contract.py` 43/0、`--red` 6/6（基线 21/43，含已知签名函数指针整数实参的静默错传） |
+| 浮点旧锁收缩 | `cc_float_guard.py` 60/60 |
 | 定向回归 | compound_agg 19/0（`--red` 22/0）、compound_lvalue 27/0、trvo_e2e 36/0、float 系列 12 套全绿、模块矩阵 135/0 |
 | 锁外扫掠 | 旧=0349cb7：49 输入中两侧接受 48、旧拒新收 0、旧收新拒 0、产物不同 0 |
 | L3 | 冒烟 PASS、oracle 23 例一致、stage1/stage2 电池 29/0、固定点 stage2≡stage1 PASS |

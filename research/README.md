@@ -102,7 +102,7 @@ n=48，p_out 弃用，边概率 p 为梯度）
 | Sovereign/Base/Trit.agda | GF(3) ⊕/⊗ 全表 9+9 格、T₁⊕T₂≡T₀、T₂⊗T₂≡T₁、⊕-inverse | research/gf3_witness.c §1–2（原生 word 低 trit 语义） |
 | Sovereign/Algebra/GroupTheory/DuodecClock.agda ZeroOblivion | mulAlpha⁴=1（⟨α⟩=C4）、tritCycle ⊕³=0、jointCycle¹²=id（C12）、C12 ≅ C3×C4 CRT 分解 | 同文件 §3–5（结合律 12³=1728 格全枚举、生成元走钟、CRT 12/12 往返） |
 
-契约 tests/trirv_gf3_witness_e2e.py **7 PASS / 0 FAIL**（py VM + CVM
+契约 tests/gf3_witness_e2e.py **7 PASS / 0 FAIL**（py VM + CVM
 双跑，bad=0 零失配）。纪律：参照库只读引用（数据/恒等式），不运行
 其门禁（Agda 门禁在本机不可运行）。后续可挖：T⁶ 环面 144×46=6624
 FULL_TOUR、46 驻波点、纳音孤子 C3 1500 步 ρ=0.38、CRT 谐波谱——

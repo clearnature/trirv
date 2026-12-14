@@ -48,19 +48,19 @@
 ## 2. 原子版本分解
 
 ### 0.1.7 诊断面收口——✅ 已交付（2026-11-29）
-- **a 测试先行**：`tests/trirv_cpp_cport_reject.py` —— 74 语料：
+- **a 测试先行**：`tests/cpp_cport_reject.py` —— 74 语料：
   正例双接受；反例接受/拒绝 + 异常类 + SemaError 码逐条对齐
   （文案不计）。现状预期 `test41b` 仅文案差、类别已对齐。
 - **b C 前缀对齐**：sema/parse/lex 三处 stderr 加 `[类]` 前缀。
 - **c test41b 文案补类名**（`Box2__T`），保持 ParseError 类别。
 - **验收**：reject 套件全绿；门禁 83 套；46/46 无回归。
 
-**实测**：`trirv_cpp_cport_reject.py` **74 PASS / 0 FAIL**（28 反例
+**实测**：`cpp_cport_reject.py` **74 PASS / 0 FAIL**（28 反例
 类+码逐条对齐；test41b 文案已补 `Box2__T`，类别 ParseError 一致）；
 三道错误出口统一类前缀；46/46 字节恒等与 82 套旧门禁零回归。
 
 ### 0.1.8 容量与内存安全——✅ 已交付（2026-11-29）
-- **a 红测试**：`tests/trirv_cpp_cport_capacity.py` —— 64/65 成员、
+- **a 红测试**：`tests/cpp_cport_capacity.py` —— 64/65 成员、
   64/65 局部、64/65 形参、256/257 类、64/65 静态成员、64/65 虚槽、
   300 函数；期望=Python 接受 且 产物逐字节恒等（当前 65 成员 SIGBUS）。
 - **b** PtrVec + Sema 五容器。
@@ -69,7 +69,7 @@
 - **e 验收**：capacity 全绿；46/46 + 82 套零回归；ASAN 容量用例；
   模糊扩到 N=500（加入容量型变异）。
 
-**0.1.8 实测**：新增 `tests/trirv_cpp_cport_capacity.py` **12 项全绿**
+**0.1.8 实测**：新增 `tests/cpp_cport_capacity.py` **12 项全绿**
 （64/65 成员、64/65 局部、65 形参、256/257 类、64/65 静态、64/65
 虚槽、300 函数——全部与原型逐字节恒等）；65 成员/65 静态 SIGBUS
 与 65 局部/形参静默截断全部消除；46/46 字节恒等零回归；
@@ -79,7 +79,7 @@ ASAN 容量用例 0 错误；模糊 N=500 双接受 136（字节恒等）双拒�
 ### 0.1.9 驱动/IO 契约——✅ 已交付（2026-11-29）
 - CLI 矩阵（无参/少参/多参/未知子命令）、缺文件、坏输出路径、
   空文件、NUL/二进制输入、`input==output`；统一 exit 码与 stdout
-  静默；usage/版本文案；全部入册 `trirv_cpp_cport_cli.py`。
+  静默；usage/版本文案；全部入册 `cpp_cport_cli.py`。
 
 **实测**：12 项契约全绿（no_arg/one_arg/three_args/unknown_mode/
 --version/--help/缺文件/坏输出/空文件/NUL/input==output/成功静默）；
@@ -109,7 +109,7 @@ class_size/类型渲染）+ 诊断码矩阵 E0/N8/K1/K2/K3/R1 各一例全绿
 扫描 0.5–25s 属环境噪声，性能只测稳定态）；
 UBSAN 全语料 0 错误；模糊器构建升级 ASAN+UBSAN，**N=1000**
 双接受 266（字节恒等）/双拒绝 734，分歧/崩溃/字节差/挂死全 0；
-新增 trirv_cpp_cport_scale.py 入册。
+新增 cpp_cport_scale.py 入册。
 
 ### 0.1.12 0.1.x 收口（不称 0.2）——✅ 已交付（2026-11-29）
 - 全量回审报告、ARCHITECTURE/计划更新、82+ 套门禁全绿、里程碑记录；
@@ -154,6 +154,6 @@ gate 语义比对用 PyVM（C VM 在独立审计中 46/46 与 PyVM exit 相同�
 1. `cpp_sema_build.c sema_error`、`cpp_parser.c parse_err`、
    `cpp_lexer.c lex_error` 加类前缀。
 2. `parser_tmpl.c p_ext_class_member` 文案补 `cls_flat`。
-3. 新 `tests/trirv_cpp_cport_reject.py`：74 条对齐（类+码）。
+3. 新 `tests/cpp_cport_reject.py`：74 条对齐（类+码）。
 4. 门禁入册（83 套），跑全量。
 5. 提交 `0.1.7` 并推送。

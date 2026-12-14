@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "title": "M2-3b 进度账本（Route B：AST 全类型化）",
- "note": "每个改动 cc/cc.c 的批次一条，跨会话可恢复：批次、源码指纹、四项类型串棘轮、自举堆峰值、固定点与差分结果。实现标准锁（L3）核对最后一条贴着当前源码与当前棘轮、堆峰值不越 60.0% 红线、各批棘轮只降不升。堆峰值由 tests/trirv_selfhost_heap.py 实测，锁不复测；没重测的批次在 heap_note 里写明。commit 写「本笔」= 收录该条目的提交自身（提交号在提交前不可知），下一批补填。看板：python3 tools/ledger_show.py",
+ "note": "每个改动 cc/cc.c 的批次一条，跨会话可恢复：批次、源码指纹、四项类型串棘轮、自举堆峰值、固定点与差分结果。实现标准锁（L3）核对最后一条贴着当前源码与当前棘轮、堆峰值不越 60.0% 红线、各批棘轮只降不升。堆峰值由 tests/selfhost_heap.py 实测，锁不复测；没重测的批次在 heap_note 里写明。commit 写「本笔」= 收录该条目的提交自身（提交号在提交前不可知），下一批补填。看板：python3 tools/ledger_show.py",
  "heap_capacity_tryte": 50266112,
  "heap_redline_pct": 60.0,
  "entries": [
@@ -549,7 +549,7 @@
    "heap_note": "实测（B8-d 后重跑探针；分派语义化预期无驻留增量，B8-d 堆硬闸门执行）",
    "l3": "PASS",
    "diffid": "44/44",
-   "full_gate": "电池 12 套 + trirv_c23_features_diff（_Generic 分派验证器）+ diffid 44/44 + L3 25/0×2 + 锁 187/0（ty_strcmp 2）+ 堆 ≤60% 硬闸门",
+   "full_gate": "电池 12 套 + c23_features_diff（_Generic 分派验证器）+ diffid 44/44 + L3 25/0×2 + 锁 187/0（ty_strcmp 2）+ 堆 ≤60% 硬闸门",
    "b8_final_verify": {
     "口径": "2026-12-08 用户裁决：ty_strcmp=2（struct_find 体布局表字符串键解析器）与 ty_strchr=32 定格 B8 设计边界地板；只降不升；字面归零随分段池专批与 M3 中端重构兑现（b8e_survey.md 实证退役=M3 规模）",
     "lock": "187 PASS / 0 FAIL（五棘轮 48/0/38/2/32 = 上限实测无缓冲；豁免 TY_EXEMPT 10 行 + TY_STRCHR_EXCL 12 行登记扣除）",
@@ -609,7 +609,7 @@
    }
   },
   {
-   "batch": "T-M3-02 B1-D——缺陷子批（用户裁决）：D1 根因修复 mul_chain_cost（(int)(ac-k) 截断回绕 → 3^30 量级误判 ≤12 预算 → mul_const_into 逐单位发射 6.5e13 条 ADD；改规模守卫 ac>4096 直接回通用乘法 + 余数 long long 判预算）；D2 mul_const_into 越界守卫 + rec_push 记录硬上限 4,000,000（TRV_REC_MAX 供回归）；D3 回退 B1 的 rec_pack 运行时乘链绕过（恢复直接常量）；新增 tests/trirv_cc_big_const_mul.py 并注册 fast",
+   "batch": "T-M3-02 B1-D——缺陷子批（用户裁决）：D1 根因修复 mul_chain_cost（(int)(ac-k) 截断回绕 → 3^30 量级误判 ≤12 预算 → mul_const_into 逐单位发射 6.5e13 条 ADD；改规模守卫 ac>4096 直接回通用乘法 + 余数 long long 判预算）；D2 mul_const_into 越界守卫 + rec_push 记录硬上限 4,000,000（TRV_REC_MAX 供回归）；D3 回退 B1 的 rec_pack 运行时乘链绕过（恢复直接常量）；新增 tests/cc_big_const_mul.py 并注册 fast",
    "commit": "da24d54",
    "src_sha256_16": "97a0073c881c4834",
    "lines": 11753,
@@ -885,7 +885,7 @@
     "ty_strchr": 32
    },
    "heap_peak_tryte": 20424798,
-   "heap_note": "官方自举堆门禁（tests/trirv_selfhost_heap.py）：base 16,777,216 / parsed 37,202,014 / compiled 37,202,014；占用 **20,424,798 = 40.62%**（δ 20,393,289；+31,509 为源码 +38 行增长，侧表清尾对自编译为零收益——自编译输入无 VLA/volatile 形参、无 _Alignas 局部 static、无指定初始化器）",
+   "heap_note": "官方自举堆门禁（tests/selfhost_heap.py）：base 16,777,216 / parsed 37,202,014 / compiled 37,202,014；占用 **20,424,798 = 40.62%**（δ 20,393,289；+31,509 为源码 +38 行增长，侧表清尾对自编译为零收益——自编译输入无 VLA/volatile 形参、无 _Alignas 局部 static、无指定初始化器）",
    "l3": "PASS（stage2≡stage1，25/0×2）",
    "diffid": "44/44（基线=上一批 δ 编译器 6086587 / cc_m304_delta_6086587；.trvo + .trv 两层，ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】，自编译与 guest 现存一致）。跨批回归（M2-3b 6115c66 vs 本批，输入=6115c66 源码）：44/44 字节恒等 + 链接 1/1 + ASan 0【当时未复核；补跑实跑 0，见 asan_audit】，无累积漂移（tmp/routeb/m3/baselines/）",
    "full_gate": "fast 168/168 PASS（351.3s）；全量 187/187 PASS（686.0s，推送钩子冷缓存+并发自编译负载）；锁 188/0（真实项数；摘要计数遮蔽缺陷已修，见 tmp/routeb/m23b/m304_clarifications.md）；diffid 44/44；L3 25/0×2；堆 20,424,798 = 40.62%（<60% 红线）",
@@ -1144,7 +1144,7 @@
    "lock": "PASS 197/0（五棘轮 48/0/38/0/32；ty_strcmp 表值同批下调 2→0）",
    "probe": "wt_m33b1@4e79abc 探针（apply_sfprobe.py / sf_probe.py）：44 个接受输入 32,522 次 struct_find 调用，旧串键≠新整数键 0 次；自编译输入 19,092 次、0 失配；查找若插池会多驻留 76 条临时串 → 取只查不插。agg_target 50 次串命中而 struct_of 落空（全在自编译）→ 语义回退必须保留到 B2/B3",
    "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）",
-   "targeted": "7 套定向套件全绿：trirv_cc_scope 14/0、trirv_struct_e2e 全通过、trirv_cc_multi_error 38/0、trirv_cc_static_init 53/0、trirv_cc_fnptr_agg_ret 94/0、trirv_cc_c_constructs 3/0、trirv_cc_declarator 208/0",
+   "targeted": "7 套定向套件全绿：cc_scope 14/0、struct_e2e 全通过、cc_multi_error 38/0、cc_static_init 53/0、cc_fnptr_agg_ret 94/0、cc_c_constructs 3/0、cc_declarator 208/0",
    "whitebox": "键空间白盒（tmp/routeb/m23b/b1_keys.py，期望值=宿主 gcc 退出码）：typedef 别名、匿名 struct/union 成员（站点 6 命中 2 次）、空结构 size=0、块作用域同名标签遮蔽、两函数各自的同名局部标签、别名返回类型经调用、空结构全局对象与数组，7 例 VM 结果 = 宿主，基线与 B1 的 .trvo/.trv 逐字节相同；负例 struct/union 同名标签：两者都拒绝且诊断文本相同。探针compiler 同输入失配 0。站点 2（typedef 回退）与站点 7（ty_bytes_w 兜底）在全部输入里调用数为 0：等价性由判据保证（ty == 前缀(种类)+uname ⇔ ty == 该条聚合体规范类型串）",
    "asan_audit": {
     "at_time": "未复核",
@@ -1174,7 +1174,7 @@
    "whitebox": "初始化/sret 白盒 9 例（tmp/routeb/m23b/b2_whitebox.py）：基线与新产物逐字节相同、VM 结果相同；6 例 = 宿主；3 例与宿主不一致但基线同样不一致（既有缺陷）",
    "defects": "白盒发现 5 个既有缺陷（基线同样，本批不改行为）：DEF-TOPDECL-01（文件作用域 struct/union 定义 + 声明符被拒）、DEF-INIT-ANON-01（匿名联合里的匿名结构少填一项）、DEF-INIT-ANON-02（注入成员上的设计器错位）、DEF-INIT-STR-01（结构体数组里的成员字符串存成地址）、DEF-INIT-STR-02（unsigned char 数组字符串初始化）；见 tmp/routeb/m23b/defects.md 十一～十五；各修一批带回归",
    "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送（用户 2026-12-09 指令）",
-   "targeted": "8 套定向套件全绿：trirv_cc_static_init 53/0、trirv_struct_e2e 全通过、trirv_cc_fnptr_agg_ret 94/0、trirv_cc_c_constructs 3/0、trirv_cc_declarator 208/0、trirv_cc_type_unit 16/0（479 项）、trirv_cc_type_ast PASS、trirv_cpp_vcall_agg_ret 14/0；B1 键空间白盒 7 正例 + 1 负例亦全绿",
+   "targeted": "8 套定向套件全绿：cc_static_init 53/0、struct_e2e 全通过、cc_fnptr_agg_ret 94/0、cc_c_constructs 3/0、cc_declarator 208/0、cc_type_unit 16/0（479 项）、cc_type_ast PASS、cpp_vcall_agg_ret 14/0；B1 键空间白盒 7 正例 + 1 负例亦全绿",
    "asan_audit": {
     "at_time": "未复核",
     "at_time_note": "M3-3b B3-a 之前：该批的 ASan 二进制另建在 tmp/workflow/，diffid 是否传了第 3 参数没有留档",
@@ -1183,7 +1183,7 @@
    }
   },
   {
-   "batch": "DEF-TOPDECL-01 修复——文件作用域「类型定义 + 声明符」被拒：parse_program 顶层 enum 与 struct/union 两个特判分支把关键字开头的定义当纯类型声明吃掉后 continue，定义后带声明符（struct S { int a; } s; / enum E { A } e; / enum E e;）报 expect ';'。删两个特判统一走通用声明路径；struct_def 包装与 struct_def_semi 的 semi 形参随之退役。新增回归套件 tests/trirv_cc_topdecl.py（16 项，已注册）",
+   "batch": "DEF-TOPDECL-01 修复——文件作用域「类型定义 + 声明符」被拒：parse_program 顶层 enum 与 struct/union 两个特判分支把关键字开头的定义当纯类型声明吃掉后 continue，定义后带声明符（struct S { int a; } s; / enum E { A } e; / enum E e;）报 expect ';'。删两个特判统一走通用声明路径；struct_def 包装与 struct_def_semi 的 semi 形参随之退役。新增回归套件 tests/cc_topdecl.py（16 项，已注册）",
    "commit": "本笔",
    "src_sha256_16": "38d98c8ac73ad7f4",
    "lines": 12701,
@@ -1210,7 +1210,7 @@
    }
   },
   {
-   "batch": "DEF-CL-CTX-01 修复——复合字面量未设语义上下文（B2-a 回归 + 既有缺口，同一根因）：(T){…} 解析只设 SYM.INIT_TY（类型串），不设 SYM.INIT_TY_ADT；列表里的设计器脱糖与数组设计器判定拿到的是外层遗留的语义类型。B2-a 撤掉串路后，语句 / 实参位置的带设计器复合字面量报 unknown field；同一根因让 (int[3]){ [2] = 7 } 在基线就被拒。修法：解析期间语义上下文同步成目标类型 ctgt。新增回归套件 tests/trirv_cc_compound_lit.py（13 项，已注册）",
+   "batch": "DEF-CL-CTX-01 修复——复合字面量未设语义上下文（B2-a 回归 + 既有缺口，同一根因）：(T){…} 解析只设 SYM.INIT_TY（类型串），不设 SYM.INIT_TY_ADT；列表里的设计器脱糖与数组设计器判定拿到的是外层遗留的语义类型。B2-a 撤掉串路后，语句 / 实参位置的带设计器复合字面量报 unknown field；同一根因让 (int[3]){ [2] = 7 } 在基线就被拒。修法：解析期间语义上下文同步成目标类型 ctgt。新增回归套件 tests/cc_compound_lit.py（13 项，已注册）",
    "commit": "本笔",
    "src_sha256_16": "35f8debd4514259b",
    "lines": 12703,
@@ -1227,7 +1227,7 @@
    "diffid": "目标文件 44/44 相同（基线=334a5e6 38d98c8a；接受 44/拒绝 4；最终链接 1/1）；ASan/UBSan 0【当时未复核；补跑实跑 0，见 asan_audit】",
    "lock": "PASS 197/0（五棘轮 32/0/22/0/32 不变）",
    "regression": "新套件在三个版本上的结果：修复前基线 8bb701f 12 PASS / 1 FAIL（既有缺口：数组下标设计器）；B2-a 回归态 9d9cb46 9 PASS / 4 FAIL（多红 3 例：语句赋值、实参、连续两个字面量）；修复后 13 PASS / 0 FAIL。另 11 套定向全绿（static_init 53/0、declarator 208/0、c_constructs 3/0、fnptr_agg_ret 94/0、constexpr_layer 145/0、topdecl 16/0、scope 14/0、multi_error 38/0、struct_e2e、type_unit 16/0、vcall_agg_ret 14/0）",
-   "lesson": "B2-a 的门禁（diffid 48 输入 + L3 + 8 套定向）全绿却带着这个回归——语料里没有「语句 / 实参位置 + 设计器」的复合字面量。撤一条串路之前，要先探针查清这条串路在替谁兜底（探针 2 只查了 agg_target 的调用点，没查 INIT_TY 的设点）。此后每批定向清单固定带上 trirv_cc_compound_lit / trirv_cc_topdecl 与初始化白盒",
+   "lesson": "B2-a 的门禁（diffid 48 输入 + L3 + 8 套定向）全绿却带着这个回归——语料里没有「语句 / 实参位置 + 设计器」的复合字面量。撤一条串路之前，要先探针查清这条串路在替谁兜底（探针 2 只查了 agg_target 的调用点，没查 INIT_TY 的设点）。此后每批定向清单固定带上 cc_compound_lit / cc_topdecl 与初始化白盒",
    "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送",
    "asan_audit": {
     "at_time": "未复核",
@@ -1265,7 +1265,7 @@
    }
   },
   {
-   "batch": "DEF-QUAL-AGG-01 修复——带限定符聚合体的布局表反查落空（B2-a 引入的错编回归 + C2-a 起的既有错编，同一根因）：struct_of(Type*) 按 Type 指针恒等反查，而限定形态 type_qualified 是共享 sdef 的浅拷贝，volatile struct P 成员 / 变量的语义类型与布局表里那份不是同一个指针。修法：按聚合体定义（TypeStruct）恒等反查。新增回归套件 tests/trirv_cc_volatile_agg.py（28 项，期望值 = 宿主实测，已注册）",
+   "batch": "DEF-QUAL-AGG-01 修复——带限定符聚合体的布局表反查落空（B2-a 引入的错编回归 + C2-a 起的既有错编，同一根因）：struct_of(Type*) 按 Type 指针恒等反查，而限定形态 type_qualified 是共享 sdef 的浅拷贝，volatile struct P 成员 / 变量的语义类型与布局表里那份不是同一个指针。修法：按聚合体定义（TypeStruct）恒等反查。新增回归套件 tests/cc_volatile_agg.py（28 项，期望值 = 宿主实测，已注册）",
    "commit": "本笔",
    "src_sha256_16": "a6881f4cb562e819",
    "lines": 12696,
@@ -1284,7 +1284,7 @@
    "symptom": "volatile 聚合体的括号初始化被当标量只填第一个成员：struct V v = { { 1, 2 }, 3 } 求和 宿主 6 / VM 4；{ .p.y = 5 } 直接报 unknown field。成员 / 局部 / 全局 / 设计器 / 链式设计器 / 复合字面量 / 外层数组 / 嵌套 / 指针写入 / typedef 共 14 例回归（基线 8bb701f 全对）；volatile 结构体按值传参 / 作返回类型 / 用返回值初始化 4 例为既有错编（基线同样错：0 / 18 / 243 / 243）",
    "regression": "新套件：修复后 28 PASS / 0 FAIL；修复前 3805d19 10/18、B2-a 9d9cb46 10/18、基线 8bb701f 24/4。另 14 套定向全绿（compound_lit 13/0、topdecl 16/0、static_init 53/0、declarator 208/0、constexpr_layer 145/0、c_constructs 3/0、multi_error 38/0、struct_e2e、fnptr_agg_ret 94/0、scope 14/0、complex 10/0、type_unit 16/0、vcall_agg_ret 14/0）；初始化/sret 白盒全绿；_Complex 15 例三版结果相同",
    "origin": "M3-3b B3 读接口时发现（type_qualified 的浅拷贝语义 vs struct_of 的指针恒等）；B2-a 的门禁（diffid + L3 + 锁 + 10 套定向）全绿却带着它",
-   "lesson": "串判定换语义判定，等价性探针除语料外必须带类型变体矩阵（限定 / 别名 / 数组 / 指针 / 匿名 / 嵌套 / 块作用域同名 / 不完整 / _Complex / 导入）——语料代表写过的类型，不代表类型空间。此后每批语义判定改写的定向清单固定带上 trirv_cc_volatile_agg",
+   "lesson": "串判定换语义判定，等价性探针除语料外必须带类型变体矩阵（限定 / 别名 / 数组 / 指针 / 匿名 / 嵌套 / 块作用域同名 / 不完整 / _Complex / 导入）——语料代表写过的类型，不代表类型空间。此后每批语义判定改写的定向清单固定带上 cc_volatile_agg",
    "review": "同批复核：DEF-INIT-CL-01 五版均不可复现（撤销，属 DEF-CL-CTX-01 同族）；DEF-DECL-MIX-01（struct S *p, f(void); 混写被拒）与 DEF-GLOB-CL-01（文件作用域复合字面量被拒）五版皆然，均为明拒的既有缺口，见 tmp/routeb/m23b/defects.md 十七",
    "full_gate": "极简模式：全量 187 / fast 168 不在本批跑；本地提交，不推送",
    "asan_audit": {
@@ -1449,7 +1449,7 @@
    }
   },
   {
-   "batch": "T-M3-04b（M3-3b）收官准备——类型变体矩阵固化为 tests/trirv_cc_type_matrix.py（57 项，已注册进全量；源码不变）。M3-3b 累计新增 4 套 114 项：topdecl 16、compound_lit 13、volatile_agg 28、type_matrix 57",
+   "batch": "T-M3-04b（M3-3b）收官准备——类型变体矩阵固化为 tests/cc_type_matrix.py（57 项，已注册进全量；源码不变）。M3-3b 累计新增 4 套 114 项：topdecl 16、compound_lit 13、volatile_agg 28、type_matrix 57",
    "commit": "本笔",
    "src_sha256_16": "b697109869e01710",
    "lines": 12716,
@@ -1501,7 +1501,7 @@
    "l3": "参考 B4-a（未重跑，源码未变）",
    "diffid": "ASan 补跑（2026-12-10）：终态 70f9f12 按提交重建 ASan/UBSan 二进制，diffid 第 3 参数传入，44 个接受输入 + 最终链接，报错 0；自编译产物与 guest 现存 selfheap.trv 相同",
    "lock": "PASS 201/0（197 + 地板机检 4 项；五棘轮 15/0/8/0/15 不变）",
-   "wide_identity": "主树重比（B3-c 编译器 vs B4-a 编译器，2026-12-10）：336 个输入退出码 + 诊断 + 产物全部相同。按来源：topdecl 16 / compound_lit 13 / volatile_agg 28 / 类型矩阵 57 / complex 10 / static_init 46 / 白盒 66 / 语料 47 / 边界用例 52 / 自编译输入 1。登记套件 tests/trirv_cc_type_matrix.py 的 57 例与宽口径用的 tvm.T 逐例同名同源码（只差三引号后的首换行）",
+   "wide_identity": "主树重比（B3-c 编译器 vs B4-a 编译器，2026-12-10）：336 个输入退出码 + 诊断 + 产物全部相同。按来源：topdecl 16 / compound_lit 13 / volatile_agg 28 / 类型矩阵 57 / complex 10 / static_init 46 / 白盒 66 / 语料 47 / 边界用例 52 / 自编译输入 1。登记套件 tests/cc_type_matrix.py 的 57 例与宽口径用的 tvm.T 逐例同名同源码（只差三引号后的首换行）",
    "floor": {
     "site": "ty_decl 15 = struct_find / struct_type_cb / is_ptr / is_array / array_elem / pointee / ty_bytes / ty_bytes_w 八个函数的 8 处定义 + 7 处带 const char *ty 形参的前置声明；ty_helper 8 = 链内 7 处调用 + 链外 1 处（init_encode 里的 is_array(vg->ty)：全局对象没有语义类型时按布局串判首地址常量）",
     "reason": "五个已批豁免站点（decode / trvo / vmt / pointee-sentinel / type-assert）的输入本身就是类型串，实现体也以类型串为输入；逐函数理由见 ADR-51 8.2",
@@ -1543,19 +1543,19 @@
    "diffid": "目标文件 44/44 相同、最终链接 1/1（基线=B4-a 源码的编译器）；ASan/UBSan 实跑 0（diffid 第 3 参数传 ASan 二进制）",
    "lock": "PASS 201/0（五棘轮 15/0/8/0/15 不变；地板机检 4 项）",
    "c11_c23": "C11/C23 目标集（trirv_cc 主线）：39 PASS / 0 FAIL / 1 XFAIL（修复前 38 / 1 / 1）",
-   "found_by": "冷缓存全量第一次（wt_m33b_final@3b9ad82，无缓存 worktree 单独跑）：191 套 618.9s，PASS 190 / FAIL 1。红项 = trirv_c11_c23_cc 的 tests/corpus/c11_c23/27_compound_scalar.c（VM exit=14≠0，第 28 行 (char){300} != (char)300）",
+   "found_by": "冷缓存全量第一次（wt_m33b_final@3b9ad82，无缓存 worktree 单独跑）：191 套 618.9s，PASS 190 / FAIL 1。红项 = c11_c23_cc 的 tests/corpus/c11_c23/27_compound_scalar.c（VM exit=14≠0，第 28 行 (char){300} != (char)300）",
    "bisect": "对 4e79abc..0fcfaf0 每个动过 cc/ 的提交各重建编译器跑 C11/C23 39 例：4e79abc、8bb701f、9d9cb46、334a5e6、c344157、3805d19、cedc2d3、5813d16、c578b6a、6bad67d 都是 39/0/1；0fcfaf0（B4-a）起 38/1/1。引入点 = B4-a",
    "root_cause": [
     "直接原因：eval_compound 的标量分支临时拼一个 N_CAST 节点（memset 清零后只设 k / s / e），再 eval 它；eval_cast 按 expr_type_adt 取目标语义种类，节点上没有，ck_kind = -1，char / _Bool / __tbool / __tint2 四路收窄全部跳过",
     "机制：B4-a 把这四路判定从读类型串 n->s 改成读语义类型；类型串在给一个没有语义上下文的节点兜底。_BitInt 分支自 C2-f 起就是语义判定，所以 (_BitInt(4)){9} 在入口版已经不折回（得 9 不是 −7）",
-    "流程：探针 7 在全部探针输入上比对旧串判定与新语义判定（约 1.7 万次评估、0 次不一致），但输入里没有收窄型复合字面量；diffid 与宽口径的输入 glob 只取 tests/corpus/*.c（顶层 4 个），两个子目录 c11_c23（40 个）、three_way_c（10 个）从未进过差分口径；每批定向清单里也没有 trirv_c11_c23_cc（0.8 秒）。极简门禁的定向清单本身有洞"
+    "流程：探针 7 在全部探针输入上比对旧串判定与新语义判定（约 1.7 万次评估、0 次不一致），但输入里没有收窄型复合字面量；diffid 与宽口径的输入 glob 只取 tests/corpus/*.c（顶层 4 个），两个子目录 c11_c23（40 个）、three_way_c（10 个）从未进过差分口径；每批定向清单里也没有 c11_c23_cc（0.8 秒）。极简门禁的定向清单本身有洞"
    ],
-   "regression": "tests/trirv_cc_compound_lit.py 13 → 23 项（新增收窄 10 例：char / _Bool / __tbool / __tint2 / _BitInt 的值，赋值右侧、非常量操作数、局部声明初值、取地址、作实参）。红自证：B4-a 源码（修复前）15 PASS / 8 FAIL；B4-a 之前 6bad67d 22 / 1（只红 _BitInt）；入口 4e79abc 21 / 2（_BitInt + 数组设计器，后者已由 DEF-CL-CTX-01 修掉）；修复后 23 / 0",
+   "regression": "tests/cc_compound_lit.py 13 → 23 项（新增收窄 10 例：char / _Bool / __tbool / __tint2 / _BitInt 的值，赋值右侧、非常量操作数、局部声明初值、取地址、作实参）。红自证：B4-a 源码（修复前）15 PASS / 8 FAIL；B4-a 之前 6bad67d 22 / 1（只红 _BitInt）；入口 4e79abc 21 / 2（_BitInt + 数组设计器，后者已由 DEF-CL-CTX-01 修掉）；修复后 23 / 0",
    "wide_identity": "输入集扩到 tests/corpus/** 后 396 个（原 336 + c11_c23 40 + three_way_c 10 + 新回归 10）。修复前（B4-a）vs 修复后：相同 385、不同 11 = 27_compound_scalar.c + 10 个新回归用例，其余（含自编译输入）逐字节相同。口径自证：B3-c（回归前）vs B4-a（带回归）在扩口径的输入集上不同 10 个，含 27_compound_scalar.c——B4-a 当批如果用这个口径就会红",
    "targeted": "定向 16 套全绿（volatile_agg 28、compound_lit 23、topdecl 16、type_matrix 57、static_init 53、declarator 208、constexpr_layer 145、c_constructs、multi_error 38、struct_e2e、fnptr_agg_ret 94、scope 14、complex 10、type_unit 16、cpp_vcall_agg_ret 14、float_guard 135）；白盒 b2_whitebox 全绿",
    "preexisting_not_fixed": "同一张形态矩阵顺带量出的既有缺口（三个版本含入口版都不过，未修，另行分批）：常量折叠路径的强转收窄不齐——enum { E = (char)300 } 得 300（运行期 (char)300 是 57）、enum { E = (_BitInt(4))9 }、enum { E = (char)(300 + 0) }、_Static_assert((char)300 == 57) 与 _Static_assert((_BitInt(4))9 == -7) 被拒（const_eval 的 N_CAST 只处理 _Bool）；静态初值路径 static int s = (_Bool)5; 得 5、static int s = (_BitInt(4))9; 得 9（s_static 只处理 char / __tbool / __tint2）",
    "by_design": "int l = (__tbool){300}; 被拒（implicit mixing of int and __tint/__tbool is not allowed）是设计行为，不是缺陷；文件作用域标量复合字面量初值（char g = (char){300};）三个版本都明拒，归 DEF-GLOB-CL-01",
-   "gate_fix": "宽口径输入集补上 tests/corpus/*/*.c（tmp/routeb/m23b/p5_run.py）；每批定向清单固定加 trirv_c11_c23_cc",
+   "gate_fix": "宽口径输入集补上 tests/corpus/*/*.c（tmp/routeb/m23b/p5_run.py）；每批定向清单固定加 c11_c23_cc",
    "suite_count": "全量套数以 runner 的 --list 为准：入口 4e79abc 是 187，加 4 个新套件 = 191。此前记的 188 → 192 有误，已更正",
    "full_gate": "本笔提交后在新的终态树上重跑冷缓存全量 191（结果入下一条）；本地提交，未推送"
   },
@@ -1577,11 +1577,11 @@
    "lock": "PASS（全量里实现标准锁套件 PASS；主树单跑 201/0，见本笔提交前的锁日志）",
    "full_gate": "冷缓存全量（第二次）：干净 worktree wt_m33b_final2 @ 0bf4853、无任何缓存、单独跑 python3 tests/run_all_tests.py --jobs 4 → 合计 191 套，用时 627.1s：PASS 191，FAIL 0，XFAIL 0，XPASS 0，TIMEOUT 0，MISS 0。对照第一次（@3b9ad82）：191 套 618.9s，PASS 190 / FAIL 1。套数以 runner --list 为准（191）",
    "new_suites": {
-    "trirv_cc_topdecl": "16 PASS / 0 FAIL",
-    "trirv_cc_compound_lit": "23 PASS / 0 FAIL（修复前 13；注册表标题原写 13 项，本笔更正为 23）",
-    "trirv_cc_volatile_agg": "28 PASS / 0 FAIL",
-    "trirv_cc_type_matrix": "57 PASS / 0 FAIL",
-    "trirv_c11_c23_cc": "门禁通过（39 例，0 FAIL；第一次是唯一红项）"
+    "cc_topdecl": "16 PASS / 0 FAIL",
+    "cc_compound_lit": "23 PASS / 0 FAIL（修复前 13；注册表标题原写 13 项，本笔更正为 23）",
+    "cc_volatile_agg": "28 PASS / 0 FAIL",
+    "cc_type_matrix": "57 PASS / 0 FAIL",
+    "c11_c23_cc": "门禁通过（39 例，0 FAIL；第一次是唯一红项）"
    },
    "defect_coverage": "六项既有缺陷在终态编译器上逐项复核（tmp/routeb/m23b/defect_coverage.py，日志 logs/defcov_final.log，未入库）：六项都还在，全量里没有一项 FAIL，按裁决不阻塞推送。DEF-INIT-ANON-01（宿主 45 / VM 36）、DEF-INIT-ANON-02（28 / 12）——形态只在 c-testsuite 00046 / 00216 出现，而 c-testsuite 门禁跑的是 tri-tcc 列，trirv_cc 侧没有该形态的用例：登记「测试缺口」；DEF-INIT-STR-01（41 / 225）——结构体数组的字符串初始化这一形态无用例：登记「该形态无覆盖」；DEF-INIT-STR-02（重定位越界）、DEF-DECL-MIX-01（expect ';' got '('）、DEF-GLOB-CL-01（UNSUPPORTED 全局初始化）——三者在 tests/ 的 trirv_cc 输入里零命中：登记「无覆盖」（都是明拒，不是静默错编）。修时各补回归",
    "fixed_table_recheck": "用户 2026-12-09 裁决挂着的「VOLP 128 / ALND 256 待复核」已做（探针 tmp/routeb/m23b/volp_alnd_probe.py、manyobjs_probe.py，未入库；登记 tmp/routeb/m23b/defects.md 第十八–二十节，均未修、另行排期）：① DEF-PARAM-01：函数形参超过 32 个，编译器自己越界写——ptypes / params（堆，各 32）与 Type *padts[32]（栈）无边界检查（cc/cc.c:6617–6619、写入点 :6633 等）；33–64 个 → internal: spilled local 'p32' has no semantic type；40 个 → 乱码诊断；≥100 个 → SIGSEGV / SIGABRT 无诊断。ASan 实证 stack-buffer-overflow（WRITE size 8，:6633）。堆表容量是原始 C 移植就有的（d95ede3 里已存在），padts 是 M2-3b C1-2（bc2e416）加的；② DEF-ALND-01：一个函数里第 257 个起的 _Alignas 局部 static 静默退回默认对齐（alnd_add 是 if(NALND<256){…}）；_Alignas(18) 超限对象只有一半碰巧对齐、_Alignas(27) 只有三分之一。静默错编；③ VOLP[128] 现在够不着（形参到 33 个就先崩），DEF-PARAM-01 修掉后须同批处理；④ 文件作用域全局、自动局部、字符串出现处、函数个数、static int 局部各放到 1000 个，求和全对，无台阶",
@@ -1637,7 +1637,7 @@
    "next": "既有缺陷分批修（用户 2026-12-10 裁决：初始化类优先，每批定向 + diffid + L3，不跑全量）：DEF-INIT-ANON-01/02 → DEF-INIT-STR-01/02 → DEF-DECL-MIX-01 / DEF-GLOB-CL-01（后者是否做待裁决）；新量出的 DEF-PARAM-01 / DEF-ALND-01 / DEF-CAST-NARROW-CONST-01 / STATIC-01 / union 零填充的排序待裁决"
   },
   {
-   "batch": "DEF-PARAM-01 + VOLP 同批修（用户 2026-12-10 裁决约束 1：安全缺陷优先于语义缺陷，不排到六项之后、不与 DEF-INIT-ANON 同批）：函数形参三张表（ptypes / params 堆表、padts 栈数组，原各按 32 分配、写入无边界检查）改为公共容量同步翻倍 + 内存不足报错退出 125；padts 移到堆、形参表读完后释放；形参语义类型表按实际个数 memcpy（原静默截到 32）；volatile 形参表 VOLP 由定长 128（超限静默丢条）改为堆上按需翻容，TRV_TABLE_DEBUG 增 VOLP peak 高水位；回归套件 tests/trirv_cc_param_count.py（21 项）并登记进全量清单",
+   "batch": "DEF-PARAM-01 + VOLP 同批修（用户 2026-12-10 裁决约束 1：安全缺陷优先于语义缺陷，不排到六项之后、不与 DEF-INIT-ANON 同批）：函数形参三张表（ptypes / params 堆表、padts 栈数组，原各按 32 分配、写入无边界检查）改为公共容量同步翻倍 + 内存不足报错退出 125；padts 移到堆、形参表读完后释放；形参语义类型表按实际个数 memcpy（原静默截到 32）；volatile 形参表 VOLP 由定长 128（超限静默丢条）改为堆上按需翻容，TRV_TABLE_DEBUG 增 VOLP peak 高水位；回归套件 tests/cc_param_count.py（21 项）并登记进全量清单",
    "commit": "本笔",
    "src_sha256_16": "f81cc8dd5861301e",
    "lines": 12741,
@@ -1653,7 +1653,7 @@
    "l3": "PASS：stage1 电池 25/0、stage2 电池 25/0、固定点 stage2 与 stage1 逐字节一致",
    "diffid": "44/44 字节恒等（目标文件相同 44 / 不同 0；最终链接 1/1；基线 = 上一提交 f4bcfe7 源码的 O2 二进制 19fb1275639036ec）；ASan 二进制作第 3 参数实传（ad4f3a14893d2ccd）：44 例目标文件 + 链接，ASan/UBSan 报错 0。宿主编译器编自身的产物与堆探针的 guest 自编译产物同为 d5880b0b3ea3fa9b（725,102 B）",
    "gates": "极简门禁（全量 / fast 未跑）：定向 18 套（17 套清单 + 本批新套件）逐套经 runner 默认 strict 全 PASS；套件内含 ASan 版编译器编 33 / 100 / 129 / 200 个形参，零报错",
-   "suites": "全量清单 191 → 192（runner --list 实测 192；新增 trirv_cc_param_count）",
+   "suites": "全量清单 191 → 192（runner --list 实测 192；新增 cc_param_count）",
    "red_self_proof": "① 旧编译器（修复前源码的 O2 / ASan 二进制，套件支持 TRV_CC_BIN / TRV_CC_ASAN_BIN 指定）：4 PASS / 17 FAIL——33 个起 internal、100 个起 SIGABRT、ASan 四档全红、无 VOLP peak 字段；② 变异体（vol_param_add 开头加 if(NVOLP>=128) return 还原静默丢条）：20 PASS / 1 FAIL，只有 volatile_130_volp_peak 一项红（峰值 128）",
    "lock": "PASS 201/0（写入本条后主树单跑）",
    "scope_note": "同批只动这两处。函数式宏形参名表 PMACROS.params[16] 顺带实测：16 个可用、第 17 个起硬报错（too many macro parameters >16，2026-12-05 起），符合定长表纪律，不是越界；上限 16 低于 C99 的 127，属能力上限，未动",
@@ -1683,7 +1683,7 @@
    "diffid": "差分恒等：基线接受 44（拒绝 4）；目标文件相同 44 / 不同 0；最终链接接受 1，相同 1 / 不同 0；ASan/UBSan 报错 0。基线 = 上一提交 6e9a685 源码的 O2 二进制；ASan 二进制作第 3 参数实传。自编译输入：730534 B sha256 4cb6206b4d51ff87…（基线=新：True；与 guest 自编译现存产物 selfheap.trv 相同：True）",
    "lock": "实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：201 PASS / 0 FAIL（含 L 进度账本核对：最后一条贴着当前源码与五项棘轮，堆峰值 ≤ 60.0%，各批棘轮只降不升；71 批）",
    "gates": "极简门禁（全量 / fast 未跑；主树二进制）：定向 21 套（17 套清单 + DEF-PARAM 套件 + 本批三个新套件）逐套经 runner 默认 strict 全 PASS；深度 / 栈安全契约 12 项 PASS（批 1 把每层初始化列表的栈帧从 1080 加到 1440 tryte；另测 guest 自编译的编译器编 4200 层嵌套初始化列表正常、4319 层起诚实报 too deep）；规则探针四轮 0 红；三个新套件与形参套件用 ASan + UBSan 版编译器复跑全绿、0 报告",
-   "suites": "全量清单 192 → 195（新增 trirv_cc_init_designator 529、trirv_cc_init_matrix 464、trirv_cc_zero_contract 19）；trirv_cc_param_count 21 → 23（补宏形参名表 16 → 17 硬报错的机检）；2026-12-10 晚：全量清单 195 → 196（新增 trirv_cc_matrix 71 项 = 模块形态矩阵 tests/matrix/ 四个模块）",
+   "suites": "全量清单 192 → 195（新增 cc_init_designator 529、cc_init_matrix 464、cc_zero_contract 19）；cc_param_count 21 → 23（补宏形参名表 16 → 17 硬报错的机检）；2026-12-10 晚：全量清单 195 → 196（新增 cc_matrix 71 项 = 模块形态矩阵 tests/matrix/ 四个模块）",
    "red_self_proof": "三个新套件在旧编译器（6e9a685 的 O2 二进制）上：落位契约 305 PASS / 224 FAIL；形态矩阵 353 PASS / 111 FAIL（宿主对拍 90 + 目标编码别名 16 + 边界 4 + 能力上限 1；其中边界 2 项是 2026-12-10 晚更正夹具后量出的——批 1 提交时因 chain() 的读数表达式写成 ->v，「设计器链到上限（32 步）」两项两边都拒被记成 PASS，当时报的是 355 / 109；老引擎处理不了 32 步设计器链，报 unknown field 'v' in initializer of 'struct L15'）；清零契约 17 PASS / 2 FAIL。规则探针诚实基线 55 / 163 红（四轮；更早报的 49 是驱动把编译器拒绝排除在比对之外的低估），修后 0",
    "rule1_deliverables": "架构图 = 蓝图 §2.3（初始化落位引擎与匿名组叶子视图）；不变量清单 = docs/INVARIANTS.md（通用 G-1 + 初始化引擎 I-1…I-8）；形态矩阵 = 上面三个套件（宿主 oracle 合并编译 tests/_host_oracle.py：一例一程序时 529 例 346 s，合并后 14 s，VM 侧程序文本不变）",
    "rule2_finding": "写不变量清单时照出批 1 自己的一处静默丢条：续接帧栈 fr[40] 满了不再压帧，匿名 struct 嵌套 41 层的 `{ .v = 1, 2 }` 编出 w = 0（旧引擎在这一形态上是对的）→ 改为硬报错 designator path crosses too many levels (>41)，不产出文件；矩阵补 40 层边界与 41 层能力上限",
@@ -1718,7 +1718,7 @@
    "lock": "实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：203 PASS / 0 FAIL（上一批 201；本批新增 L11 两条：M5 预留函数不得被生产路径调用 + 能红自证）",
    "gates": "极简门禁（全量 / fast 未跑；主树）：严格编译（clang -std=c23 -pedantic-errors -Werror，0 行诊断）、O2、ASan+UBSan 三配置编过；定向 8 套经 runner 默认 strict 全 PASS：cc_matrix 71 项全过、cc_init_matrix 464 项全过、cc_init_designator 529 项全过、cc_zero_contract 19 项全过、cc_param_count 23 项全过、cc_type_unit 16 项全过、type_coverage PASS、cc_type_matrix 57 项全过；guest 自编译产物与宿主编译器编同一输入的产物相同（f60ae2554899990c）",
    "ruling1_m5_reserve": "type.c 生产覆盖率 65.1%（630 / 968 行，函数 47 / 61），预留覆盖率 0.0%（0 / 187 行，函数 0 / 24），合计 54.5%（630 / 1155）；59.3 → 54.5 的下降来自 M5 预留（首测后新增的 187 行，6b9edd0），非类型串退役。24 个函数按特性登记在 docs/INVARIANTS.md §六；锁新增 L11：名单在 type.c 都有定义、cc/cc.c 里 0 个调用点（不论 #ifdef 与运行时可达性）、type.c 里预留组之外 0 个调用点、名单与 INVARIANTS.md 同源，含能红自证。逐函数行数取自 tmp/routeb/m35/ab/lineattr.json（插桩构建 + gate.profdata 的逐行归因）；删除条件 = M5 明确放弃 C++ 前端",
-   "ruling2_type_compatible": "白盒新增 l1_callsig 节：type_compatible 与 type_struct_same 各 3 正 3 反，另钉两条口径；trirv_cc_type_unit 479 → 495 项，三列同源全过。口径一：type_compatible 是严格同型判定——int 对 unsigned、char 对 int、long long 对 int、数组对指针都是 0，变参与否算在签名里，结构体按 sdef 身份比；层 1 的调用签名校验要先按 C 的实参转换规则归一再用它，否则合法的隐式转换全报错。口径二：type_struct_same 比字段，跨上下文、不同标签的同构结构体为 1",
+   "ruling2_type_compatible": "白盒新增 l1_callsig 节：type_compatible 与 type_struct_same 各 3 正 3 反，另钉两条口径；cc_type_unit 479 → 495 项，三列同源全过。口径一：type_compatible 是严格同型判定——int 对 unsigned、char 对 int、long long 对 int、数组对指针都是 0，变参与否算在签名里，结构体按 sdef 身份比；层 1 的调用签名校验要先按 C 的实参转换规则归一再用它，否则合法的隐式转换全报错。口径二：type_struct_same 比字段，跨上下文、不同标签的同构结构体为 1",
    "ruling3_a_class": "A 类 10 个（位域 3、type_complex 1、函数类型 API 3、type_field_offset / type_is_vla / qual_from_text 3；共 64 行）不立即删，独立小批排 M3-3c 完成后、M3.5 预检前；验收 = 删函数 + 对应白盒用例、diffid 44/44 不变、L3 固定点不变、白盒按当时项数减删除数、锁登记 10 个删除标识符、账本记最后调用点证据。删后生产口径预计 630 / 904 = 69.7%。field_cmp 待查项查明：不是逻辑缺陷，也不是可删的死代码——插桩探针（tmp/routeb/m35/fcmp）在生产路径上量到 struct_fields_same 被调 17 次，全部是同名、都不完整、0 个字段的自引用结构体（Node / Type / CgState / LexState 等），循环零次遍历、返回 1，把两次分别造出的不完整类型并成一个；同名结构体在两个作用域各定义一次的两个探针程序不触发它、结果与宿主一致。field_cmp 是 type_struct_same 的循环体，后者按裁决二接进层 1，所以留着",
    "ruling4_designator_depth": "行为不变（已是硬报错）；诊断文本改为 designator nesting depth exceeds 41；口径写进 INVARIANTS I-7 与 tests/matrix/README.md：路径深度 = 匿名嵌套层数 + 1，正例深度 41（嵌套 40 层）、反例深度 42（嵌套 41 层）；tests/matrix/boundary.c 的形状按路径深度命名（bnd_path_depth_41）",
    "ruling5_schedule": "执行顺序改为：六项缺陷批 2 → DEF-TRVO-PARAM-01 → M3-3c → 批 3–4 → DEF-ALND-01（此前的约束是 M3-3c 排在批 2 之前，以裁决五为准）。DEF-TRVO-PARAM-01 修复若涉及 TRVO 格式或跨模块而变复杂则后移，账本记「层 1 的调用签名校验暂不覆盖 TRVO 边界」",
@@ -1780,10 +1780,10 @@
    "heap_peak_tryte": 18127773,
    "heap_note": "36.1%（18,127,773 / 50,266,112）——全量里自举堆峰值套件实测 185.67s；本笔未单独重测，源码未变、贴批 2 实测值。距 60.0% 红线 12,031,894 tryte",
    "l3": "PASS：正常冷缓存全量里 L3 自编译 + stage2 固定点套件 271.20s 全绿（stage2≡stage1、样例/电池一致）；--san 版同一项 TIMEOUT（见 san_gate）",
-   "lock": "PASS 205 PASS / 0 FAIL / 0 SKIP（本笔提交前在本 worktree 单跑 tests/trirv_selfhost_std_lock.py；首次 196 PASS 因 tinycc/trirv-tcc 与 vm/bin/trirv_vm 两个测试依赖二进制未构建而 SKIP 9 条，从主树复制现成二进制补齐后 0 SKIP；9 条 = G 族 3 + J 族 4 + K 族 2，全为 tri-tcc 列。实现标准锁定 STD-TRV-SELFHOST-03 v2）",
+   "lock": "PASS 205 PASS / 0 FAIL / 0 SKIP（本笔提交前在本 worktree 单跑 tests/selfhost_std_lock.py；首次 196 PASS 因 tinycc/trirv-tcc 与 vm/bin/trirv_vm 两个测试依赖二进制未构建而 SKIP 9 条，从主树复制现成二进制补齐后 0 SKIP；9 条 = G 族 3 + J 族 4 + K 族 2，全为 tri-tcc 列。实现标准锁定 STD-TRV-SELFHOST-03 v2）",
    "full_gate": "冷缓存全量（第二次）：干净 worktree wt_full2 @ b4b5ac6（detached，无缓存）、python3 tests/run_all_tests.py --jobs 4 → 196 套，用时 732.0s：PASS 196 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0；FULL_EXIT=0。对照第一次（wt_batch2 @ d655979）：196 套 729.0s、PASS 195 / FAIL 1（C23 三列差分的 init_ambig_brace 登记值未跟上批 2 规则，b4b5ac6 改登记后转绿）。日志 tmp/routeb/m35/logs/{full_wt_full2.log,full2_stage.log,full_wt_d655979.log}",
    "san_gate": "--san 全量（第二次）：同一 wt_full2、串行、4110.5s → PASS 194 / FAIL 0 / TIMEOUT 2；SAN_EXIT=1。2 个 TIMEOUT = L3 固定点 + 自举堆峰值，串行各满 600s、重试一次仍超时；同一 worktree 正常全量下二者均 PASS（271.20s / 185.67s），系 ASan/UBSan 插桩把耗时放大一个量级撞到 runner 阈值，非功能回归、非 sanitizer 报错（0 error）。其余 194 项（L1/L2 自译、三列差分、fuzz、c-testsuite 等）在 --san 下全过。日志 tmp/routeb/m35/logs/san_wt_full2.log",
-   "bisect_anchor": "init_ambig_brace 失败二分：批 1（6df1b58，源码指纹 ac935f5d8b0c44bd）单跑 trirv_c23_features_diff 176 PASS / 0 FAIL；批 2（d655979，指纹 be0865d0c672bc02）175 PASS / 1 FAIL（clang=20 trirv_cc=20，套件仍钉旧值 10）；确认批 2 引入。根因：批 2 按 C11「下一个子对象」重写落位规则后 {3,4} 落到 a[0][1]，与 clang 一致，旧登记值 10 是 DEF-INIT-STR-01 修掉的旧引擎行为——套件登记没跟上规则变更，不是新缺陷。修法：改登记期望 10→20（tri-tcc 仍拒绝），提交 b4b5ac6；主树单跑该套 178 PASS / 0 FAIL",
+   "bisect_anchor": "init_ambig_brace 失败二分：批 1（6df1b58，源码指纹 ac935f5d8b0c44bd）单跑 c23_features_diff 176 PASS / 0 FAIL；批 2（d655979，指纹 be0865d0c672bc02）175 PASS / 1 FAIL（clang=20 trirv_cc=20，套件仍钉旧值 10）；确认批 2 引入。根因：批 2 按 C11「下一个子对象」重写落位规则后 {3,4} 落到 a[0][1]，与 clang 一致，旧登记值 10 是 DEF-INIT-STR-01 修掉的旧引擎行为——套件登记没跟上规则变更，不是新缺陷。修法：改登记期望 10→20（tri-tcc 仍拒绝），提交 b4b5ac6；主树单跑该套 178 PASS / 0 FAIL",
    "verified_head": "全量测的是 HEAD = b4b5ac6（test(c23): init_ambig_brace 改登记），含：批 1（6df1b58）+ 批 2（6d34fee + d655979 文档）+ 六项裁决文档提交 + 测试登记修正（b4b5ac6）。origin/cpp-frontend 此前 = 7b9e42e",
    "push_state": "origin/cpp-frontend = 7b9e42e；本笔为第 12 笔（到 b4b5ac6 已 11 笔 + 本账本普查条目），推送 origin/cpp-frontend，pre-push 钩子（TRV_GATE_FULL=1 全量）照跑",
    "not_run": "--san 的 2 个 TIMEOUT 未补跑（性能超时非功能回归；--san 不在任何 hook 里、仅 nightly/CI 增强项）；本笔不改源码，diffid / 脱糖 / 五棘轮沿用批 2 实测",
@@ -1808,11 +1808,11 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 18165996,
-   "heap_note": "36.1%（18,165,996 / 50,266,112）——本批 trirv_selfhost_heap.py 实测 174s；比批 2（18,127,773）增 38,223 tryte（+0.21%，加了一处判据调用）；距 60.0% 红线 12,936,072 tryte",
-   "l3": "PASS：trirv_selfhost_l3.py 实测——stage1 电池 25/0、stage2 电池 25/0、stage2≡stage1 逐字节一致 + 样例/电池一致固定点 PASS；L3 冒烟 + oracle 23 例与宿主一致",
+   "heap_note": "36.1%（18,165,996 / 50,266,112）——本批 selfhost_heap.py 实测 174s；比批 2（18,127,773）增 38,223 tryte（+0.21%，加了一处判据调用）；距 60.0% 红线 12,936,072 tryte",
+   "l3": "PASS：selfhost_l3.py 实测——stage1 电池 25/0、stage2 电池 25/0、stage2≡stage1 逐字节一致 + 样例/电池一致固定点 PASS；L3 冒烟 + oracle 23 例与宿主一致",
    "lock": "PASS 204 PASS / 1 FAIL（写本条前单跑；唯一 FAIL 是 L3 账本指纹过期——源码已改、待补本条，补后转绿；棘轮 bridge0/ty_helper8/ty_strcmp0/ty_strchr15 全达标、能红自证通过）；写本条后复跑预期 205/0",
-   "fast_gate": "极简门禁 gate_fast.sh trvo_param（295s）：类型探针 trirv_cc_type_unit 16/0 + trirv_type_coverage 8/0；VMT trirv_cc_vmt_param 36/0；diffid 带 ASan/UBSan——基线接受 43、目标文件相同 43/不同 0、final-link 接受 0、ASan/UBSan 报错 0；堆探针 16/0",
-   "direct_suites": "定向套件：新 tests/trirv_cc_trvo_param.py 26 PASS / 0 FAIL（A 组 32/33/40/100 形参导出+链接+运行 + 越界/重号坏记录硬报错；B 组 8 例三类诊断）；trirv_cc_init_matrix.py 632/0；trirv_cc_param_count.py 23/0；trirv_cc_trvo_link.py 57/0。红自证：旧编译器（b4b5ac6，从干净 worktree 现编）跑新测试 13 PASS / 10 FAIL，全部命中两缺陷核心",
+   "fast_gate": "极简门禁 gate_fast.sh trvo_param（295s）：类型探针 cc_type_unit 16/0 + type_coverage 8/0；VMT cc_vmt_param 36/0；diffid 带 ASan/UBSan——基线接受 43、目标文件相同 43/不同 0、final-link 接受 0、ASan/UBSan 报错 0；堆探针 16/0",
+   "direct_suites": "定向套件：新 tests/cc_trvo_param.py 26 PASS / 0 FAIL（A 组 32/33/40/100 形参导出+链接+运行 + 越界/重号坏记录硬报错；B 组 8 例三类诊断）；cc_init_matrix.py 632/0；cc_param_count.py 23/0；cc_trvo_link.py 57/0。红自证：旧编译器（b4b5ac6，从干净 worktree 现编）跑新测试 13 PASS / 10 FAIL，全部命中两缺陷核心",
    "fix_detail": "DEF-TRVO-PARAM-01：tvo_import 的 PARAM 分支去掉 pi>=32 遗留上限（37a16c5 定长表时代），新增 tvo_param_parse + TvoPRec，记录按到达顺序先收进动态数组，ENDFUNC 核对下标恰为 0..n-1（缺号/重号/越界/坏记录 = link error 硬退出、不留产物），按实际个数建表；PARAM 分支坏记录从 continue 静默丢改为硬报错，与 GLOB 分支纪律对齐（单独记账、同批提交）。DEF-DIAG-STRLEAF-01：parse_primary 借 numw 存字符串源行；新增判据 init_str_check（落点 char 系数组→未超长合法、超长报错；指针→合法；其余→硬报错），两条静态落位路径（init_encode/gen_init_at）各调一次；gen_glob_data 后加第二道 err_gate；【本批新发现并修复】局部声明三条落位路径中，标量走 eval、char 数组走逐字符拷贝两条绕过了 gen_init_at 的判据 → 在 N_DECL 分派前统一调一次判据覆盖全部路径（不新增 gen_init_at 调用方，锁 L12 不动）。三处文档登记：INVARIANTS I-12（诊断严格性 + @limit/@reject）、G-1 表（TRVO 形参改为已修）、DEF-INIT-2DSTR-01（二维数组吃串，待确认）",
    "host_semantics": "宿主口径（clang 23.1.5 -std=c11 -O0）：串→标量默认即错（@reject）；超长默认只警告、-pedantic-errors 才错，本实现无 warning 通道按严格口径硬报错（@limit，比宿主严是设计选择，INVARIANTS I-12 已登记）；串→指针无诊断；边界 char g[2][3]={\"ab\",\"abc\"} 恰好装下无诊断",
    "not_run": "全量冷缓存 196 套与推送留待本批提交后单独触发（pre-push hook 跑 TRV_GATE_FULL=1）；--san 不进任何 hook",
@@ -1824,7 +1824,7 @@
    "next": "补本条后复跑锁确认 205/0 → 本地提交（修复 / 测试文档分开或同笔按裁决）→ 全量冷缓存 → 推送 → M3-3c（type_src 无值类型 NA 态待提请）→ 批 3–4 → A 类小批 → DEF-ALND-01 → M3.5 终验"
   },
   {
-   "batch": "FIX-ITAB-01（2026-12-10）：trirv_cc 的 ITAB 补收 T-PACK 族 TPACK/TUNPACK/TSEXT/TNEG（ISA/VM/Python 汇编器/tri-tcc 四层早已有，只有 ITAB 漏名）+ 单操作数 R 型编码分支 + find_inst 未命中从静默 NOP 改为编码轮末尾硬失败（rc=3、不留产物、TRV_ASM_UNKNOWN=ignore 显式放行）；新套件 tests/trirv_cc_tpack.py 16 项入 SUITES（并把上一批漏登记的 trirv_cc_trvo_param.py 一并登记）",
+   "batch": "FIX-ITAB-01（2026-12-10）：trirv_cc 的 ITAB 补收 T-PACK 族 TPACK/TUNPACK/TSEXT/TNEG（ISA/VM/Python 汇编器/tri-tcc 四层早已有，只有 ITAB 漏名）+ 单操作数 R 型编码分支 + find_inst 未命中从静默 NOP 改为编码轮末尾硬失败（rc=3、不留产物、TRV_ASM_UNKNOWN=ignore 显式放行）；新套件 tests/cc_tpack.py 16 项入 SUITES（并把上一批漏登记的 cc_trvo_param.py 一并登记）",
    "commit": "本笔",
    "src_sha256_16": "376cb5979e667959",
    "lines": 13197,
@@ -1838,7 +1838,7 @@
    "heap_peak_tryte": 18654147,
    "heap_note": "37.1%（18,654,147 / 50,266,112）——极简门禁堆探针实测；较上批 36.1% 升 1.0pt（ITAB 四条 + ASM.NBADOP 计数区）",
    "gate": "tools/gate_fast.sh itab-tpack 285s 全绿：类型探针 495 项 16/0、覆盖率 8/0、VMT 36/0、diffid 43/43 逐字节相同、ASan/UBSan 0 报错；全量按分层纪律留到推送前",
-   "new_suite": "tests/trirv_cc_tpack.py 16 PASS / 0 FAIL；红自证：HEAD 源码现编旧编译器 10 PASS / 6 FAIL（三条语义退化为原值直通、解码集空、未知助记符 rc=0 且留产物）",
+   "new_suite": "tests/cc_tpack.py 16 PASS / 0 FAIL；红自证：HEAD 源码现编旧编译器 10 PASS / 6 FAIL（三条语义退化为原值直通、解码集空、未知助记符 rc=0 且留产物）",
    "audit": "tmp/routeb/m35/isa_port_audit.md：六项对账——VM 解码表 109 三元组、ITAB 覆盖 74、缺口 35 三元组 / 25 助记符（AUIPC、MRET/WFI、A 扩展 9、F 扩展 19）；另发现 REGTAB 缺 x1..x4（写 x1 触发 putf overflow 但不失败）、ITAB 死条目 SEQ/SNE（VM 解不出）；内建/伪指令/编码位宽无缺口",
    "decision": "补表与硬失败本批一次做成；剩余 25 助记符、寄存器名硬失败、对账锁三项待裁决另立（建议 LOCK-ITAB-01 > FIX-REGNAME-01 > FIX-ISA-PORT-02）"
   },
@@ -1857,7 +1857,7 @@
    "heap_peak_tryte": 18674964,
    "heap_note": "37.2%（18,674,964 / 50,266,112）——极简门禁堆探针实测；较上批 37.1% 升 0.1pt（reg_ck + NBADREG/BADREG 计数区，ITAB 少 2 条抵消一部分）",
    "gate": "tools/gate_fast.sh itab-lock 285s 全绿：类型探针 495 项 16/0、覆盖率 8/0、VMT 36/0、diffid 44 例逐字节相同（基线接受 43/拒绝 5）、ASan/UBSan 0 报错；全量留到推送前",
-   "new_suite": "tests/trirv_cc_itab_lock.py 21 PASS / 0 FAIL（--red 24 PASS：三种注入各被报出）；红自证：HEAD 源码现编旧编译器 TRV_CC_BIN 跑 15 PASS / 5 FAIL（x1 不可编、非法名 rc=1 且报文 putf overflow、不点名、SEQ 编得过）",
+   "new_suite": "tests/cc_itab_lock.py 21 PASS / 0 FAIL（--red 24 PASS：三种注入各被报出）；红自证：HEAD 源码现编旧编译器 TRV_CC_BIN 跑 15 PASS / 5 FAIL（x1 不可编、非法名 rc=1 且报文 putf overflow、不点名、SEQ 编得过）",
    "audit": "口径更正：旧报告称「putf overflow 后继续编出脏字」不成立——该分支是 exit(1)，不产脏字也不留产物；真实缺陷是 ①合法名 x1..x4 被拒 ②报文不可读 ③rc=1 不聚合。缺口数同时更正：F 扩展 13 名 / 23 三元组（不是 19），TF20/TF45 两档 VM 均已解码，真正的分界是 trirv_cc 无浮点 codegen",
    "decision": "锁按源码正则读 IDEFS/ITAB（不复制第二份表）；豁免表进锁且「补上后忘了删」也红；SEQ/SNE 删 ITAB 不补 VM；FIX-ISA-PORT-02（AUIPC 1 + A 扩展 9 + F 13 名）下一批，之后回 M3-3c A12"
   },
@@ -1876,7 +1876,7 @@
    "heap_peak_tryte": 18750870,
    "heap_note": "37.3%（18,750,870 / 50,266,112）——极简门禁堆探针实测；较上批 37.2% 升 0.1pt（HIRV 统计 + 登记表 + 三个 DiagSink 常驻）",
    "gate": "tools/gate_fast.sh a14-hir-verify 290s 全绿：类型探针 495 项 16/0、覆盖率 8/0、VMT 36/0、diffid 44 例逐字节相同（基线接受 43/拒绝 5）、ASan/UBSan 0 报错；全量留到推送前",
-   "new_suite": "tests/trirv_cc_hir_verify_lock.py 12 PASS / 0 FAIL（--red 五种注入 17 PASS：删 hook 调用 / 名单外调 hir_verify_* / 新增未登记改写函数 / 登记表 expect 与调用点漂移 / 加关校验开关，各被报出）",
+   "new_suite": "tests/cc_hir_verify_lock.py 12 PASS / 0 FAIL（--red 五种注入 17 PASS：删 hook 调用 / 名单外调 hir_verify_* / 新增未登记改写函数 / 登记表 expect 与调用点漂移 / 加关校验开关，各被报出）",
    "audit": "两处阶段口径按实测更正：peephole 收尾时 rec_reset 已释放 RECF、rec_from_line 重建到 slab 流 → 对象是 S0 不是文档原写的 S2；drop_jump_to_next 在 append_fblocks 之后 → S1。锁的 5c 反向扫描还逮到一个此前未登记的追加点 out_emit_line（非 emit 前缀、走 rec_from_line 只追加），已列白名单并写明依据",
    "decision": "入口先按 G-M3-5 的三参签名定死，A12/A13 只填层实现、不动调用点；UNIMPL 作为显式中间态，锁断言 unimpl>0 且 stage_bad=0，A12/A13 落地后自然降 0，锁不用改"
   },
@@ -1895,7 +1895,7 @@
    "heap_peak_tryte": 18865872,
    "heap_note": "37.5%（18,865,872 / 50,266,112）——极简门禁堆探针实测；较 A14 的 37.3% 升 0.2pt（层 1 五类判据 + 自检表 + 诊断缓冲）",
    "gate": "tools/gate_fast.sh a12-none-reject 286s 全绿：类型探针 495 项 16/0、覆盖率 8/0、VMT 36/0、diffid 44 例逐字节相同（基线接受 43/拒绝 5）、ASan/UBSan 0 报错；自举见 37.5%",
-   "new_suite": "tests/trirv_cc_hir_verify_lock.py 15 PASS / 0 FAIL（--red 20 PASS）：新增 E 组层 1 自检 9/9 + 五类判据覆盖；红自证加一条「关掉 NONE 检查 → 自检必须红（rc=91）」（现编变异体，不改工作树）",
+   "new_suite": "tests/cc_hir_verify_lock.py 15 PASS / 0 FAIL（--red 20 PASS）：新增 E 组层 1 自检 9/9 + 五类判据覆盖；红自证加一条「关掉 NONE 检查 → 自检必须红（rc=91）」（现编变异体，不改工作树）",
    "audit": "层 1 按文档口径拒 TY_SRC_NONE（INVARIANTS「NONE=未设置，层 1 拒」），而 A09 实测 none=0 —— 拒 NONE 在自举 + 44 例语料上零误报，等于把「发射点漏标」变成机检；同时确认 rec_from_line 重建路径一律标 NA（不是 NONE），故 peephole 不会因标记退化被误判",
    "decision": "层 1 只做单记录 + 表可判的约束；数据流类（标签可解析、帧内偏移、调用签名）留给 A13 层 2；A16 再把结构性约束抽成 REC_SPEC 表由表驱动"
   },
@@ -1914,7 +1914,7 @@
    "heap_peak_tryte": 18941094,
    "heap_note": "37.7%（18,941,094 / 50,266,112）——极简门禁堆探针实测；较 A12 的 37.5% 升 0.2pt（层 2 三判据 + 尾段校验 + 自检）",
    "gate": "tools/gate_fast.sh a13-hir-l2 298s 全绿：类型探针 495 项 16/0、覆盖率 8/0、VMT 36/0、diffid 44 例逐字节相同（基线接受 43/拒绝 5）、ASan/UBSan 0 报错；自举 96k 指令跑过两层校验零 reject、零 stage_bad",
-   "new_suite": "tests/trirv_cc_hir_verify_lock.py 18 PASS / 0 FAIL（--red 24 PASS）：新增层 2 自检 6/6、层 2 三类判据覆盖、尾段调用点存在性；红自证加一条「关掉帧下界检查 → 层 2 自检必红（rc=91）」；C 组断言从 unimpl>0 改为 unimpl==0（两层实现后退回桩实现会立刻红）",
+   "new_suite": "tests/cc_hir_verify_lock.py 18 PASS / 0 FAIL（--red 24 PASS）：新增层 2 自检 6/6、层 2 三类判据覆盖、尾段调用点存在性；红自证加一条「关掉帧下界检查 → 层 2 自检必红（rc=91）」；C 组断言从 unimpl>0 改为 unimpl==0（两层实现后退回桩实现会立刻红）",
    "audit": "两处实现事实：① ITAB 末尾 {NULL,0,0,0,0} 是哨兵，sizeof 会多算一条——层 1 原本靠「名字非空」兜住，边界算错但没漏判，现统一 hir_itab_n()；② 尾段校验必须单独设调用点，三个 mutator 都在 S1/S0，S2 的整程序视角此前没有入口；③ 自检入口原用位运算 | 聚合，被词法锁（guest 上 & | ^ 逐 trit 取 min/max/XOR，语义与位标志不同）当场拦下 → 改顺序调用后相加，锁恢复 33/33",
    "decision": "层 2 只做帧上下文与整程序可判的三件事；调用签名 arity 需要符号表口径（TRVO 导入签名与 C 原型可能不一致），留给 G-M4-2，不在 A13 里硬塞"
   },
@@ -1933,12 +1933,12 @@
    "heap_peak_tryte": 19188099,
    "heap_note": "38.2%（19,188,099 / 50,266,112）——极简门禁堆探针实测；较 A13 的 37.7% 升 0.5pt（活块视图 + 阶段自检样本 + isfn 位）",
    "gate": "tools/gate_fast.sh a15-hir-stage 319s 全绿：类型探针 495 项 16/0、覆盖率 8/0、VMT 36/0、diffid 44 例逐字节相同（基线接受 43/拒绝 5）、ASan/UBSan 0 报错、堆探针 16/0；自举 96k 指令过五档分流零 reject、零 stage_bad；三层自检 L1 9/9 + L2 12/12 + STAGE 17/17",
-   "new_suite": "tests/trirv_cc_hir_verify_lock.py 29 PASS / 0 FAIL（--red 40 PASS）：新增 F 组 12 项——五档常量齐全且取值互异、HIR_S1_BLOCKS 已退役、isfn 位两处封块路径、frame==0 只记 PARTIAL、普通块不跑层 2 且不记 PARTIAL、S3 校验被拒、活块视图并上 FBLOCKS、l1recs 口径；红自证加四条阶段变异：去掉 isfn 闸门 / 去掉「普通块不得带帧」/ S3 改放行 / S1b 报成 S1a，每条都把阶段自检打红",
+   "new_suite": "tests/cc_hir_verify_lock.py 29 PASS / 0 FAIL（--red 40 PASS）：新增 F 组 12 项——五档常量齐全且取值互异、HIR_S1_BLOCKS 已退役、isfn 位两处封块路径、frame==0 只记 PARTIAL、普通块不跑层 2 且不记 PARTIAL、S3 校验被拒、活块视图并上 FBLOCKS、l1recs 口径；红自证加四条阶段变异：去掉 isfn 闸门 / 去掉「普通块不得带帧」/ S3 改放行 / S1b 报成 S1a，每条都把阶段自检打红",
    "audit": "三处实现事实：① 覆盖面漏洞——relabel_fns_order 那个时点函数体全在 FBLOCKS、BLOCKS 只有 _start 一块，旧实现只看 BLOCKS 等于几十条记录的重写一条没校（要等 S2 尾段才补，那时块级帧检查已做不了）；同输入同三钩子位置实测旧口径 l1recs=148、新口径 216，产物逐字节相同 ② 「对普通块跑层 2」这类负例的正确写法是判据先 isfn 后 frame：若以 frame>0 反推普通块，会把 append_fblocks 平移进 BLOCKS 的函数块全部打红（它们的 frame 正是 >0）；反例方向对、判据必须换 ③ S3 与 S0 在对象上同形（NREC/NBLOCKS/RECF 全 0），只能靠单调标记区分——否则「已释放」被读成「还没开始编」，对空对象报全绿",
    "decision": "三处不采纳并给理由：S0 不跳 type_src（A09 none=0 必须就地抓，挪到封块后只能报「某块第 N 条」且漏标记录已用 0 打包、与合法 NONE 不可区分）；S1 不查标签唯一（ATOM 表在 deferred 函数未下降时没长全，「已定义集合」不完整必误报悬空，S2 全局判据是它的超集）；S3 不查「编码后字段不可改」（记录已释放无从查，替代=rec_encode/assemble_all 只读 + H-4 + 产物差分与 L3 固定点）。另：阶段不是一个入口里连跑的多轮检查，而是同一入口按对象状态选一套判据——S1 与 S2 发生在不同调用点"
   },
   {
-   "batch": "A16（2026-12-11）：REC_SPEC[] 结构性规格表 + 层 1 表驱动 + 用例由表生成 + 一致性锁——① 表 6 行（EMPTY/LABEL/RAW/RAWSYM/SYM + 一行 kind=-1 代表整个指令区间，不复制 109 条 ITAB），列 = {行名, kind, ts 区间, a/b/c 域码, 阶段区间}（第一版用位掩码，被词法锁当场拦下：本征方言 & | ^ 逐 trit、<< 是 ×3^k，编译器源码禁用 → 改闭区间） ② 字段域用码不用数（DOM_ZERO/DOM_ATOM/DOM_RAW/DOM_ANY，判定集中 hir_l1_dom，表里不写 CG.NATOM/CG.NRAW 具体值——写死必然与运行期漂移）③ 层 1 从 if 链改成 hir_spec_of→行→ts_mask/三域/指令索引，实体内不再有 kind==REC_KIND_* 分支（锁 C 组静态断言）④ hir_l1_selftest 改成逐行遍历表生成用例（每行 1 合法 + 1 个 ts=NONE + 每个非 DOM_ANY 字段 1 越界，指令行加 1 索引越界，另加 3 条表外边界样本），表加行用例自动跟 ⑤ 新增 tests/trirv_cc_hir_spec_lock.py 13 项（--red 17）：表结构 7 项 + 条数由表独立重算与 C 侧枚举对齐（py=25/c=25）+ 层 1 无逐 kind 分支 + 四例变异",
+   "batch": "A16（2026-12-11）：REC_SPEC[] 结构性规格表 + 层 1 表驱动 + 用例由表生成 + 一致性锁——① 表 6 行（EMPTY/LABEL/RAW/RAWSYM/SYM + 一行 kind=-1 代表整个指令区间，不复制 109 条 ITAB），列 = {行名, kind, ts 区间, a/b/c 域码, 阶段区间}（第一版用位掩码，被词法锁当场拦下：本征方言 & | ^ 逐 trit、<< 是 ×3^k，编译器源码禁用 → 改闭区间） ② 字段域用码不用数（DOM_ZERO/DOM_ATOM/DOM_RAW/DOM_ANY，判定集中 hir_l1_dom，表里不写 CG.NATOM/CG.NRAW 具体值——写死必然与运行期漂移）③ 层 1 从 if 链改成 hir_spec_of→行→ts_mask/三域/指令索引，实体内不再有 kind==REC_KIND_* 分支（锁 C 组静态断言）④ hir_l1_selftest 改成逐行遍历表生成用例（每行 1 合法 + 1 个 ts=NONE + 每个非 DOM_ANY 字段 1 越界，指令行加 1 索引越界，另加 3 条表外边界样本），表加行用例自动跟 ⑤ 新增 tests/cc_hir_spec_lock.py 13 项（--red 17）：表结构 7 项 + 条数由表独立重算与 C 侧枚举对齐（py=25/c=25）+ 层 1 无逐 kind 分支 + 四例变异",
    "commit": "本笔",
    "src_sha256_16": "6467401dc056a16b",
    "lines": 13877,
@@ -1952,7 +1952,7 @@
    "heap_peak_tryte": 19270647,
    "heap_note": "38.3%（19,270,647 / 50,266,112）——极简门禁堆探针实测；较 A15b 的 38.2% 升 0.1pt（表 6 行静态常量 + 自检样本）",
    "gate": "tools/gate_fast.sh a16-rec-spec 317s 全绿：类型探针 495 项 16/0、覆盖率 8/0、VMT 36/0、diffid 44 例逐字节相同（基线接受 43/拒绝 5）、ASan/UBSan 0 报错、堆探针 16/0；三层自检 L1 25/25（rows=6）+ L2 12/12 + STAGE 17/17；小样本编译 reject=0、l1recs=216、产物与 A15b 逐字节相同",
-   "new_suite": "tests/trirv_cc_hir_spec_lock.py 13 PASS / 0 FAIL（--red 17 PASS）；SUITES 179→180 条 → fast 181→182 套、全量 200→201 套",
+   "new_suite": "tests/cc_hir_spec_lock.py 13 PASS / 0 FAIL（--red 17 PASS）；SUITES 179→180 条 → fast 181→182 套、全量 200→201 套",
    "audit": "两处方法论事实：① 「自检 FAIL」只抓得到语义型错误——删一行表或把枚举退回固定条数，自检自己仍然全绿（它只测表里还有的行），这类覆盖面缩水只能靠「用例条数由锁按同一张表独立重算」抓（实测删 EMPTY 行 25→20、退回固定条数 25→3、EMPTY 的 A 域放宽 25→24，三例都靠条数偏离命中）；只验「是否 FAIL」等于漏掉「悄悄少测一半」② 表里不写 CG.NATOM/CG.NRAW 的数字，域用码表示，判定集中一处——否则表与运行期必然漂移，且 DOM_ATOM 在 NATOM=0 时无法构造合法样本（自检天然暴露） ③ A16 第一版表用位掩码（1<<x 与 |）写「允许的 type_src」，pre-commit 的 std lock 报 15/33 —— 词法锁禁 << 与二元 |（guest 上语义不同）。改成闭区间（ts_lo/ts_hi、st_lo/st_hi）后 204 PASS / 1 FAIL，仅剩账本指纹需随源码更新。教训：位标志在这门语言里不是实现细节，是语义陷阱。",
    "decision": "ts_mask 暂不按 kind 收紧（例如只让 LABEL 收 NA）：发射点目前用 NA 标结构记录、ADT 标带类型的指令，但「结构记录是否可能带 ADT」无实测证据；没有证据的收紧就是新增误报面。重开条件：补一次全语料 tsrc 分布实测并写进账本，再按实测改列。"
   },
@@ -1971,7 +1971,7 @@
    "heap_peak_tryte": 19316223,
    "heap_note": "38.4%（19,316,223 / 50,266,112）——极简门禁堆探针实测；较 A16 的 38.3% 升 0.1pt（ITAB 10 行 + asm 分支；10 行静态表可忽略，差值在测量抖动内）",
    "gate": "tools/gate_fast.sh 02a-isa-port 306s 全绿：类型探针 495 项 16/0、覆盖率 8/0、VMT 36/0、diffid 44 例逐字节相同（基线接受 43/拒绝 5）、ASan/UBSan 0 报错、堆探针 16/0；自检 L1 25/25 + L2 12/12 + STAGE 17/17；产物对拍：s.c 与 big.c 新旧编译器逐字节相同（02a 不动 codegen）",
-   "new_suite": "tests/trirv_cc_itab_lock.py 26→38 项（--red 24→45）：新增 G 组 13 项——含 AUIPC/A 扩展的 TRVO 编译成功、无 unknown mnemonic、AUIPC 编成 (op=8,rd=5,imm=12345)、9 条 A 扩展按**解码字段**核对 rs1=地址/rs2=源值/rd=旧值；--red 加「删 AUIPC」「删 AMOMAX」两条集合级 + 两条**编码级**：「A 扩展 rs1/rs2 换位」「AUIPC 写成 LUI 的 opcode」",
+   "new_suite": "tests/cc_itab_lock.py 26→38 项（--red 24→45）：新增 G 组 13 项——含 AUIPC/A 扩展的 TRVO 编译成功、无 unknown mnemonic、AUIPC 编成 (op=8,rd=5,imm=12345)、9 条 A 扩展按**解码字段**核对 rs1=地址/rs2=源值/rd=旧值；--red 加「删 AUIPC」「删 AMOMAX」两条集合级 + 两条**编码级**：「A 扩展 rs1/rs2 换位」「AUIPC 写成 LUI 的 opcode」",
    "audit": "两处实现事实：① **集合对 ≠ 字段对**——A 扩展的字段语义与普通 R 型 `op rd,rs1,rs2` 相反，套通用路径编出的字仍在 VM 解码集内（正向锁不会红）、VM 也照样解码执行，但读写的是错地址；只有按解码字段核对才抓得住（--red 的换位变异 9 条全错、AUIPC 别名变异 AUIPC 项错，两条都 rc=0 正常产出，证明这类错误不会被编译失败挡下） ② 括号形式的地址操作数是刻意的：它让「哪个是地址」在语法层无歧义，且与 LW/SW 的 imm(rs1) 同形；不用 `AMOADD rd, a0, a1` 这种位置约定——位置约定一旦与通用 R 型混用就会换位，正是上一条的事故面",
    "decision": "AUIPC 只补汇编面、不改 load_imm：02a 的验收是「手写 .s/.trvo 能编出正确编码」，codegen 仍走 LUI+ADDI 分段（PC 相对取址需求出现时再议）。PRIV 2 条保持永久豁免（用户态编译器不发射 MRET/WFI），02d 清表后豁免只剩这 2 条"
   },
@@ -1989,7 +1989,7 @@
    },
    "heap_peak_tryte": 19316223,
    "heap_note": "38.4%（沿用 02a 门禁实测；本笔只加 32 行静态表 + 一个自检函数，堆面无增量）",
-   "new_suite": "tests/trirv_cc_itab_lock.py 38→45 项（--red 45→55）：新增 H 组 7 项（FRTAB 32 行、f<i>↔值一一对应、与 REGTAB 名字不相交、freg_ck 只查 FRTAB、报文点明 f0..f31、自检入口存在、TRV_FREG_SELFTEST 40/40 rc=0）+ --red 三例（删 f31 / f5 值改 6 / freg_ck 回退 find_reg）",
+   "new_suite": "tests/cc_itab_lock.py 38→45 项（--red 45→55）：新增 H 组 7 项（FRTAB 32 行、f<i>↔值一一对应、与 REGTAB 名字不相交、freg_ck 只查 FRTAB、报文点明 f0..f31、自检入口存在、TRV_FREG_SELFTEST 40/40 rc=0）+ --red 三例（删 f31 / f5 值改 6 / freg_ck 回退 find_reg）",
    "audit": "两处事实：① 02b-0 与 02b 必须分开提交——寄存器面错了所有 F 指令一起错，指令错了只错一条，归因顺序不能反（用户裁决「先立面」）② 02b-0 的自检是「表 + 判据」一起验：只验表覆盖验不出「freg_ck 回退整数表」，只验判据验不出「表值错位」；三例变异各自把自检打红才算锁住",
    "decision": "不用「f+数字」宽松解析：`f032`/`f1x`/`f-1` 一律拒（与 REGTAB 只认别名表同理）——宽松解析迟早放进来一个表外名字，而那种错在 VM 侧表现为静默读写错寄存器"
   },
@@ -2007,7 +2007,7 @@
    },
    "heap_peak_tryte": 19316223,
    "heap_note": "38.4%（沿用 02a 门禁实测；本笔只加 16 行静态表 + 一个分支，堆面无增量）",
-   "new_suite": "tests/trirv_cc_itab_lock.py 45→66 项（--red 55→80）：新增 I 组 21 项（16 条编码与类别逐个核对、样本编译 rc=0、无 unknown mnemonic、整数名写 F 指令 rc=3、不留产物、报文点明 f0..f31）+ --red 四例（删 FADD / 删 FLE.S 两条集合级；FMUL funct 写成 4 撞码、op19 换回 reg_ck 两条编码级）",
+   "new_suite": "tests/cc_itab_lock.py 45→66 项（--red 55→80）：新增 I 组 21 项（16 条编码与类别逐个核对、样本编译 rc=0、无 unknown mnemonic、整数名写 F 指令 rc=3、不留产物、报文点明 f0..f31）+ --red 四例（删 FADD / 删 FLE.S 两条集合级；FMUL funct 写成 4 撞码、op19 换回 reg_ck 两条编码级）",
    "audit": "两处口径事实：① F 的「13 名」是基名口径，汇编名是 **23 个**——`.S` 是独立助记符（独立编码），只按 13 名登记会让 `.S` 写法全部 unknown mnemonic ② 档位错（funct2 1↔0）不会让编译失败、也不会让 VM 报错：VM 按错格式解释同一串 trit，结果错而无声——所以 I 组核对 funct2，不看名字",
    "decision": "FSQRT 明确要求两操作数（不允许写第三个被静默吞）：多写的操作数是哑的，人看不出；比较的 rd 明确要求整数寄存器，写成 freg 直接拒——「位置相同就按同一类」正是 A 扩展换位事故的同族错误"
   },
@@ -2025,7 +2025,7 @@
    },
    "heap_peak_tryte": 19316223,
    "heap_note": "38.4%（沿用 02a 门禁实测；本笔加 7 行静态表 + 一个分支 + 一个解析助手，堆面无增量）",
-   "new_suite": "tests/trirv_cc_itab_lock.py 66→98 项（--red 98）：新增 J 组 12 项（7 条字段与档位逐条核对——I/S 型的 rd/rs2 是立即数一部分，只比 rs1+imm；四类类别写反 rc=3、不留产物、点名；整数名单里不出现 F 名）+ K 组 2 项（23 条 F 端到端编译 + **Python VM 真跑、main 返回 0**）+ --red 四例（删 FLW / 删 FCVT.W.T / FCVT.F 方向写反 / FLW 用 reg_ck）",
+   "new_suite": "tests/cc_itab_lock.py 66→98 项（--red 98）：新增 J 组 12 项（7 条字段与档位逐条核对——I/S 型的 rd/rs2 是立即数一部分，只比 rs1+imm；四类类别写反 rc=3、不留产物、点名；整数名单里不出现 F 名）+ K 组 2 项（23 条 F 端到端编译 + **Python VM 真跑、main 返回 0**）+ --red 四例（删 FLW / 删 FCVT.W.T / FCVT.F 方向写反 / FLW 用 reg_ck）",
    "audit": "两处事实：① 02c 的运行时端到端是**第一次用 VM 真跑**验证 ISA 补全面——之前 02a/02b 只有「解码字段对」；23 条按 FCVT.F(3,4)→FADD→FCVT.W→比较→FSW/FLW 往返→FCVT.W/.T 求和，任一条编错或档位错都会让 main 非 0 ② `.S`（TF20）档**不做运行时**：TF45 raw 喂给 TF20 算术是格式误读，会得到无意义结果（可能触发 NaN/慢路径），TF20 语义由 VM 自身 fuzz 覆盖，本批只保证编出的 TF20 编码与 Python 汇编器逐字段一致（I 组）",
    "decision": "FLW/FSW 明确不进整数硬编码名单：用户原方案是「进白名单」，但那张名单的编码约定是整数 rd/rs2，FLW 进去会走 encI(..., rd=整数名)，编出的字 VM 照跑、读写的是 freg——与 A 扩展换位同族。改为「F 走独立分支 + 锁断言名单里不出现 F 名」，并单独测四类写反都 rc=3"
   },
@@ -2043,7 +2043,7 @@
    },
    "heap_peak_tryte": 19316223,
    "heap_note": "38.4%（沿用 02a 门禁实测；本笔无 cc 改动）",
-   "new_suite": "tests/trirv_cc_itab_lock.py 80→84 项（--red 98）：新增 L 组 4 项能力闭合断言",
+   "new_suite": "tests/cc_itab_lock.py 80→84 项（--red 98）：新增 L 组 4 项能力闭合断言",
    "audit": "这一笔把「锁口径」与「能力口径」缝成一条可判等式：此前「缺口 0 / 死条目 0」只说明账本对得上，豁免表非空时仍可能藏能力缺口；现在 `VM − ITAB − 特判` 必须等于豁免集，而豁免集只剩结构上不发射的 PRIV 两条——差额多一条（漏补）或少一条（豁免陈旧）都红，两个口径从此是同一件事",
    "decision": "PRIV 保持永久豁免、不进 ITAB：用户态编译器结构上不发射 MRET/WFI，补进表反而会让「手写特权指令能编过」变成看似受支持的能力。若将来做内核/裸机目标，改审计表 P-1 条目并说明，锁会按新表放行",
    "census": [
@@ -2052,7 +2052,7 @@
    ]
   },
   {
-   "batch": "M3-3d-1（2026-12-11）：所有权登记对账锁 O-1a / O-1b 落地（`tests/trirv_cc_ownership_lock.py` 22 项，`--red` 44）——① `docs/OWNERSHIP.md` 早就写着「11 组、四栏、释放点」，但它**本身不会变红**：把这行 `arena_destroy(f->fx->ext_arena)` 从源码删掉，文档还是那句话，测试也可能全绿。所以补的不是文档，是**对账锁** ② A 组（O-1a / G-MEM-2）11 组双向核对：文档分组列表 == 锁表 id 列表（少一个是漏检，多一个是「核一组没人读的约束」）；每组核分配点形态、释放点形态、释放策略（must / never / debt）、使用路径计数 ≥2——`≥1` 会被「函数写完没人调」蒙混 ③ B 组（O-1b / G-MEM-3）五条：`hir_*` 的 `const T *` 入参集合必须与锁里名单**完全相等**且体内无写（六形态：`->f=`/`++`/`free`/`memset`/`memcpy`/去 const 强转）；`hir_verify_*` 体内不许出现 `rec_text`（H-4 同族）；`static Token*` **变量** 0 处、带 `Token*` 成员的结构体白名单只有段表 `TokSeg`、`TOK_SAVE` 宏体不含 `Token`；头文件 `extern` 带 `*` 的必须带 `const`；ASan 兜底设施存在性（`gate_fast.sh` 的 `-fsanitize=address` + `run_all_tests.py` 的 `--san`） ④ 按**形态**锚定不核行号（行号是快照，源码一动就漂；核行号会让每次改码先改文档，红成噪音） ⑤ OWNERSHIP.md 行号从 `5ea8f62` 刷到 `fc0adf7`（已漂 1400+ 行），§三 从「三条待建」改为「两条已落地 + O-1c 待建」 ⑥ 无 cc 改动",
+   "batch": "M3-3d-1（2026-12-11）：所有权登记对账锁 O-1a / O-1b 落地（`tests/cc_ownership_lock.py` 22 项，`--red` 44）——① `docs/OWNERSHIP.md` 早就写着「11 组、四栏、释放点」，但它**本身不会变红**：把这行 `arena_destroy(f->fx->ext_arena)` 从源码删掉，文档还是那句话，测试也可能全绿。所以补的不是文档，是**对账锁** ② A 组（O-1a / G-MEM-2）11 组双向核对：文档分组列表 == 锁表 id 列表（少一个是漏检，多一个是「核一组没人读的约束」）；每组核分配点形态、释放点形态、释放策略（must / never / debt）、使用路径计数 ≥2——`≥1` 会被「函数写完没人调」蒙混 ③ B 组（O-1b / G-MEM-3）五条：`hir_*` 的 `const T *` 入参集合必须与锁里名单**完全相等**且体内无写（六形态：`->f=`/`++`/`free`/`memset`/`memcpy`/去 const 强转）；`hir_verify_*` 体内不许出现 `rec_text`（H-4 同族）；`static Token*` **变量** 0 处、带 `Token*` 成员的结构体白名单只有段表 `TokSeg`、`TOK_SAVE` 宏体不含 `Token`；头文件 `extern` 带 `*` 的必须带 `const`；ASan 兜底设施存在性（`gate_fast.sh` 的 `-fsanitize=address` + `run_all_tests.py` 的 `--san`） ④ 按**形态**锚定不核行号（行号是快照，源码一动就漂；核行号会让每次改码先改文档，红成噪音） ⑤ OWNERSHIP.md 行号从 `5ea8f62` 刷到 `fc0adf7`（已漂 1400+ 行），§三 从「三条待建」改为「两条已落地 + O-1c 待建」 ⑥ 无 cc 改动",
    "commit": "本笔",
    "src_sha256_16": "fb02ca915ffb4bbd",
    "lines": 14084,
@@ -2065,7 +2065,7 @@
    },
    "heap_peak_tryte": 19316223,
    "heap_note": "38.4%（沿用 02a 实测；本笔纯 tests + docs，堆面无增量）",
-   "new_suite": "tests/trirv_cc_ownership_lock.py 22 项（--red 44）：A 组 13（11 组逐组 + 分组双向 + 汇总）+ B 组 9（B1 两条 / B2 / B3 三条 / B4 / B5 两条）；--red 11 例，每例**先验「变异真生效」再验「被报出」**——`str.replace` 没匹配时「无变异也绿」是假自证",
+   "new_suite": "tests/cc_ownership_lock.py 22 项（--red 44）：A 组 13（11 组逐组 + 分组双向 + 汇总）+ B 组 9（B1 两条 / B2 / B3 三条 / B4 / B5 两条）；--red 11 例，每例**先验「变异真生效」再验「被报出」**——`str.replace` 没匹配时「无变异也绿」是假自证",
    "audit": "三处事实：① 锁的第一版把 `static Token *` 当缓存判据，当场红 4 处——那 4 处是 `static Token* cur(void)` / `take(void)` / `expect(...)` / `tok_at(int)` 的**返回类型**，是借出通道不是缓存。改判据为 `static Token\\s*\\*\\s*\\w+\\s*[;=\\[,]`（变量声明形态）后 0 处。这是「格式相同 ≠ 字段语义相同」在**同一个词法前缀**上的第二例（第一例是 A 扩展 rs1/rs2 换位、第三例是 FRTAB 复用 REGTAB） ② 红自证第一版 33 项全绿，但其中可能有「replace 没命中」的假绿；加「变异生效」前置检查后变 44 项，确认 11 例全部真的改动了输入 ③ 组 8（`TypeCtx`）是 `debt` 形态：`type_ctx_free` 在 `cc/cc.c` 里 **0 调用点**（定义在 `type.c:117`、全仓 0 调用）。判据不是「必须有释放」而是「0 释放 + 文档写明『从未被调用』」——把文档改成「已接进 main」也红，因为源码仍然 0 调用点",
    "decision": "O-1a 必须**双向**核，不能只核「文档有的源码要有」：单方向时「锁表加一组、文档没加」是绿的——锁在核一条没人读的约束，是假绿；反过来「文档加一组、锁没加」也是绿的——新对象漏检。两个方向都不许睡。另：本笔**不**把行号纳入判据（用户 2026-12-10 定案「行号是快照口径」），只按形态；行号刷新是文档维护，不是机检对象",
    "census": [
@@ -2074,7 +2074,7 @@
    ]
   },
   {
-   "batch": "M3-3d-2（2026-12-11）：HIR 层 3 冲突访问检测落地为**窄口径报告器**（`hir_l3_scan_block` + 矩阵 12 例 + `tests/trirv_cc_hir_l3.py` 21 项 / `--red` 33）——① **永不 REJECT**（用户裁决）：C 允许两指针指同一对象，同偏移 store→load 只是冗余（`x=1; y=x;`）；没有全程序指向分析就永远证明不了「无别名」，「证明无别名才 REJECT」是悖论，一 REJECT 必打红合法程序。返回值在两处封块点被显式 `(void)` 丢弃，不参与 worst ② 只查 store→store / store→load，同 base、同静态偏移、**同宽度**；跨宽度只计数（三进制截断使静态判定易误伤）；宽档未定（LW4/SW4）跳过 ③ **动态地址与 TEMP 闭嘴**：base 只认 s0/sp——实测该编译器把数组编成「基址+下标×9」的动态地址、全局走 `tp` 且同一函数内 `tp` 被重载成不同符号（`0(tp)` 偏移相同≠同一对象）；TEMP 是合成节点。**不看 type_src 做判定**，只用它做跳过 ④ 扫描点选**封块那一刻**（`rec_block_end` / `rec_block_end_keep`）：块内恰是单函数记录流，且只发生一次；挂「每次 mutator 校验」会重复计数（实测 3 倍） ⑤ 开关 `TRV_VERIFY_L3` 默认关、只负责「开扫描」；**线索明细改绑 `TRV_VERIFY_REPORT`**——明细若跟着扫描开关打印，会混进编译器诊断流，实测把 `trirv_cc_multi_error` 的「首条诊断逐字节不变」打红 2 项；报告加 l3on/l3ss/l3sl/l3wide/l3skip 七字段 ⑥ 实测自编译 561,631 条记录：ss=62、sl=3987、wide=0、跳过 TEMP 210 / 动态 20515 / 宽档 0 ⑦ 两处判据 bug 当场修正：宽度表按 funct 合并会把 load 的 LBU(1B) 与 store 的 SW4(未定) 当同宽（第四例「格式相同≠语义相同」）；「层 3 返回值不许并进 bad」的判据只查 `bad+=hir_l3` 会被 `bad_hir+=` 别名绕过，改为「每个调用点都必须以 (void) 开头」",
+   "batch": "M3-3d-2（2026-12-11）：HIR 层 3 冲突访问检测落地为**窄口径报告器**（`hir_l3_scan_block` + 矩阵 12 例 + `tests/cc_hir_l3.py` 21 项 / `--red` 33）——① **永不 REJECT**（用户裁决）：C 允许两指针指同一对象，同偏移 store→load 只是冗余（`x=1; y=x;`）；没有全程序指向分析就永远证明不了「无别名」，「证明无别名才 REJECT」是悖论，一 REJECT 必打红合法程序。返回值在两处封块点被显式 `(void)` 丢弃，不参与 worst ② 只查 store→store / store→load，同 base、同静态偏移、**同宽度**；跨宽度只计数（三进制截断使静态判定易误伤）；宽档未定（LW4/SW4）跳过 ③ **动态地址与 TEMP 闭嘴**：base 只认 s0/sp——实测该编译器把数组编成「基址+下标×9」的动态地址、全局走 `tp` 且同一函数内 `tp` 被重载成不同符号（`0(tp)` 偏移相同≠同一对象）；TEMP 是合成节点。**不看 type_src 做判定**，只用它做跳过 ④ 扫描点选**封块那一刻**（`rec_block_end` / `rec_block_end_keep`）：块内恰是单函数记录流，且只发生一次；挂「每次 mutator 校验」会重复计数（实测 3 倍） ⑤ 开关 `TRV_VERIFY_L3` 默认关、只负责「开扫描」；**线索明细改绑 `TRV_VERIFY_REPORT`**——明细若跟着扫描开关打印，会混进编译器诊断流，实测把 `cc_multi_error` 的「首条诊断逐字节不变」打红 2 项；报告加 l3on/l3ss/l3sl/l3wide/l3skip 七字段 ⑥ 实测自编译 561,631 条记录：ss=62、sl=3987、wide=0、跳过 TEMP 210 / 动态 20515 / 宽档 0 ⑦ 两处判据 bug 当场修正：宽度表按 funct 合并会把 load 的 LBU(1B) 与 store 的 SW4(未定) 当同宽（第四例「格式相同≠语义相同」）；「层 3 返回值不许并进 bad」的判据只查 `bad+=hir_l3` 会被 `bad_hir+=` 别名绕过，改为「每个调用点都必须以 (void) 开头」",
    "commit": "本笔",
    "src_sha256_16": "64db01105f6852be",
    "lines": 14273,
@@ -2087,7 +2087,7 @@
    },
    "heap_peak_tryte": 19316223,
    "heap_note": "38.4%（沿用 02a 实测；本笔只加静态计数与一次封块扫描，无新堆分配）",
-   "new_suite": "tests/trirv_cc_hir_l3.py 21 项（--red 33）：A 组 11 静态判据（开关、七字段、扫描体无 REJECT/PARTIAL、两处封块点 (void)、每调用点 (void)、宽度表按 op 分家、动态/TEMP 跳过、四类打断、结构记录打断、跨宽度只计数）+ B 组自检 12/12 + C 组端到端 8（含「只开扫描不打印线索行」）（默认关全 0、开时 ss≥1/sl≥1/dyn≥1、开/关产物逐字节一致、`*p=*p+1` 不配对、reject=0 stage_bad=0）+ D 组红自证 6 例变异体（宽度表错位 / 删 TEMP 跳过 / 删动态基址检查 / 删结构记录打断 / 删调用屏障打断 / 返回值并入 bad 用 bad_hir 别名），每例先验「变异真生效」",
+   "new_suite": "tests/cc_hir_l3.py 21 项（--red 33）：A 组 11 静态判据（开关、七字段、扫描体无 REJECT/PARTIAL、两处封块点 (void)、每调用点 (void)、宽度表按 op 分家、动态/TEMP 跳过、四类打断、结构记录打断、跨宽度只计数）+ B 组自检 12/12 + C 组端到端 8（含「只开扫描不打印线索行」）（默认关全 0、开时 ss≥1/sl≥1/dyn≥1、开/关产物逐字节一致、`*p=*p+1` 不配对、reject=0 stage_bad=0）+ D 组红自证 6 例变异体（宽度表错位 / 删 TEMP 跳过 / 删动态基址检查 / 删结构记录打断 / 删调用屏障打断 / 返回值并入 bad 用 bad_hir 别名），每例先验「变异真生效」",
    "audit": "三处事实：① **层 3 的可见面比设计预期窄得多**：实测该编译器把数组访问编成「ADDI 基址 + MUL 下标×9 + ADD + SW 0(t0)」，全局访问编成「ADDI tp,&g + SW 0(tp)」——两者 base 都不是 s0/sp，全部落 skip_dyn（自编译 20515 条）。真正能命中的只有「标量、取地址、落栈」的槽位 ② 3987 条 store→load 不是误报：`x = ...; return x;` 这类「写完立刻读回同槽」是普遍形态，本身就是栈槽复用/寄存器分配的线索；62 条连续两写同槽才是真冗余写候选 ③ **线索明细不能跟 `TRV_VERIFY_L3` 走**：它必须绑 `TRV_VERIFY_REPORT`。把两者绑在一起时，`TRV_VERIFY_L3=1` 一跑全量就把多错误恢复契约打红 2 项（诊断流被线索行污染，「首条诊断逐字节不变」失效）。「只开扫描不打印」这条现在由测试锁着。④ 测试的环境隔离：C 组「默认关」用例首版直接继承父进程 env，父进程带 `TRV_VERIFY_L3=1` 时它自己变成「开」——测试必须显式清变量，不能假设父环境干净 ⑤ 层 3 首次挂错位置（`hir_verify_function` 的 S1_FN 分支）导致 `l3on=0`——真实程序阶段几乎总是 S1_ORD（_start 是普通块），S1_FN 极少命中；且挂在 mutator 校验上会重复扫同一块",
    "decision": "层 3 **不进 strict 门禁**：它是优化线索报告器，按定义不产出 REJECT，所以永远不会让套件红；开关默认关闭，等全量误报率确认后再谈。另：**动态地址必须闭嘴**这条铁律的实际影响被低估过——它不是「少数情况」，而是数组与全局访问的全部（20515 vs 命中 4049）；这正好说明「没有指向分析就不要假装能做冲突判定」",
    "census": [
@@ -2097,7 +2097,7 @@
    ]
   },
   {
-   "batch": "批 3（2026-12-11）：DEF-DECL-MIX-01 声明符混用按 **PARTIAL** 处理（`tests/trirv_cc_decl_mix.py` 39 项 / `--red` 47）——① 合法 C 的同一条声明里每个声明符独立决定「对象还是函数」：`T *p, f(void), g(int);` 中 p 是 `T*` 对象、f/g 返回 T，说明符的 `*` 只作用于直接带它的声明符，**不得跨逗号传染**；函数定义 `T *p, f(void){...}` 是同一声明的另一合法形态。旧路径直接 `expect(';')` 明拒 ② 文件作用域：连续函数声明符用 `top_fn_decl_ahead()` 识别，登记进原型表；已有对象声明符先 `top_obj_commit` 落地再登记；函数定义把 `ret` 设成声明符自己折叠出的 `type_ret(gdi2.fty)`、`LEX.IPOS` 回退到它自己的形参表、`goto top_fn_begin` 接回常规函数路径 ③ 块作用域混写不报错，只计数 `declmix`（`TRV_VERIFY_REPORT` 可见），原型不进表（与既有单条块内原型同口径） ④ 提交后 `decl_container_init` 重建五个并行数组——`top_obj_commit` 会释放它们，后续声明符还要往里写 ⑤ 架构/不变量/门禁先行一笔 `0cbd11a`（`arch/m3-pipeline.md` 声明符解析路径图、`INVARIANTS` I-14、`hard-gates` G-PARSE-1、ADR-51 两条状态刷新）",
+   "batch": "批 3（2026-12-11）：DEF-DECL-MIX-01 声明符混用按 **PARTIAL** 处理（`tests/cc_decl_mix.py` 39 项 / `--red` 47）——① 合法 C 的同一条声明里每个声明符独立决定「对象还是函数」：`T *p, f(void), g(int);` 中 p 是 `T*` 对象、f/g 返回 T，说明符的 `*` 只作用于直接带它的声明符，**不得跨逗号传染**；函数定义 `T *p, f(void){...}` 是同一声明的另一合法形态。旧路径直接 `expect(';')` 明拒 ② 文件作用域：连续函数声明符用 `top_fn_decl_ahead()` 识别，登记进原型表；已有对象声明符先 `top_obj_commit` 落地再登记；函数定义把 `ret` 设成声明符自己折叠出的 `type_ret(gdi2.fty)`、`LEX.IPOS` 回退到它自己的形参表、`goto top_fn_begin` 接回常规函数路径 ③ 块作用域混写不报错，只计数 `declmix`（`TRV_VERIFY_REPORT` 可见），原型不进表（与既有单条块内原型同口径） ④ 提交后 `decl_container_init` 重建五个并行数组——`top_obj_commit` 会释放它们，后续声明符还要往里写 ⑤ 架构/不变量/门禁先行一笔 `0cbd11a`（`arch/m3-pipeline.md` 声明符解析路径图、`INVARIANTS` I-14、`hard-gates` G-PARSE-1、ADR-51 两条状态刷新）",
    "commit": "本笔",
    "src_sha256_16": "f78580257316f301",
    "lines": 14386,
@@ -2109,8 +2109,8 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 19891656,
-   "heap_note": "39.6%（本笔实测，见 trirv_selfhost_heap.py；比上批 19,316,223 增 575,433，来自原型形参数组分配）",
-   "new_suite": "tests/trirv_cc_decl_mix.py 39 项（--red 47）：形态矩阵 10 例全部编译成功且 Python VM 实跑返回值正确（含结构体返回、函数在中/在后、函数定义、带形参名、块作用域、三函数）；静态判据（混写识别、先提交后登记、返回类型取 gdi2.fty、提交后重建容器、块作用域不打印诊断只计数、直接调用 type_to_string 为 0）；4 例变异红自证每例先验「变异真生效」",
+   "heap_note": "39.6%（本笔实测，见 selfhost_heap.py；比上批 19,316,223 增 575,433，来自原型形参数组分配）",
+   "new_suite": "tests/cc_decl_mix.py 39 项（--red 47）：形态矩阵 10 例全部编译成功且 Python VM 实跑返回值正确（含结构体返回、函数在中/在后、函数定义、带形参名、块作用域、三函数）；静态判据（混写识别、先提交后登记、返回类型取 gdi2.fty、提交后重建容器、块作用域不打印诊断只计数、直接调用 type_to_string 为 0）；4 例变异红自证每例先验「变异真生效」",
    "audit": "三处事实：① 标准锁当场抓到我用 `type_to_string(q)` 直接取形参类型串 → bridge 棘轮从 0 回升到 1；改走已豁免的 `ty_print(q)` 驻点后归零——棘轮不是形式主义，它确实拦住了新的类型串通道 ② 红自证第 4 例首版把 `goto top_fn_begin;` 换成 `break;`，变异虽生效但旧行为没复现：`break` 之后仍从复杂声明符路径走到了函数体。改判据为「让 fn_lp_end 的 '{' 识别失效」才真正退回 `expect ';' got '{'`。这又是「变异生效 ≠ 变异命中判据」的一例，和之前 `str.replace` 没匹配一样 ③ 形态矩阵不只看编译成功，还用 Python VM 实跑 main 返回值——混写最危险的失败是「能编但语义错」（返回类型被说明符基类型抹掉、对象被静默丢弃）",
    "decision": "用户裁决：DEF-DECL-MIX-01 按 PARTIAL 处理，和 H-8 层 3 同一原则——**合法 C 不许再被 REJECT**。因此文件作用域仍做真登记（原型表是能力，不是门禁），块作用域只计数不报错；任何「因为混写而报错」的新增判据都算回归。任务要求「文档与修复分开提交」，故先落 `0cbd11a` 文档笔，本笔只含 cc + tests + 账本。",
    "census": [
@@ -2120,7 +2120,7 @@
    ]
   },
   {
-   "batch": "批 4（2026-12-11）：DEF-GLOB-CL-01 文件作用域复合字面量**真落地**（用户裁决，不按 PARTIAL——明拒发生在全局初值编码，去掉报错却写零就是静默错值，比明拒更糟；`tests/trirv_cc_gcl.py` 48 项 / `--red` 56）——① C23 6.5.2.5p5（自 C99 起未变）：文件作用域 CL 有静态存储期，块作用域 `eval_compound` 的帧内 sret 缓冲没有帧可用、不可复用 ② 按值形态 `T g=(T){...}` 在 `init_encode` 剥 `N_COMPOUND`，取 `expr_type_adt(init)` 作展开类型，交同一条静态展开路，不另造存储 ③ 取址形态 `&(T){...}` 在 `gcl_lower_walk` 把整棵 N_ADDR 换成 N_VAR(\"__gcl_N\")，`global_add` 建匿名静态对象，走既有 GLOB/RELOC 通路回填实际地址；下降上界用动态 NGLOB，嵌套形态下一轮继续下降 ④ 主流程插点 `gcl_lower_globals()` 在 TRVO 导入 / static 提升之后、`assign_glob_addrs()` 之前——顺序反了匿名对象就进不了统一布局、跨 .trvo 导出走不通 ⑤ 非常量成员（`f()`/变量）继续交 `s_static` 诚实明拒，绝不折叠成零 ⑥ 类型串走 `ty_print` 驻点，bridge 棘轮恒 0 ⑦ 文档先行一笔（架构页下降路径图、INVARIANTS I-15、hard-gates G-PARSE-2、ADR-51/52 状态与批 4 记录）",
+   "batch": "批 4（2026-12-11）：DEF-GLOB-CL-01 文件作用域复合字面量**真落地**（用户裁决，不按 PARTIAL——明拒发生在全局初值编码，去掉报错却写零就是静默错值，比明拒更糟；`tests/cc_gcl.py` 48 项 / `--red` 56）——① C23 6.5.2.5p5（自 C99 起未变）：文件作用域 CL 有静态存储期，块作用域 `eval_compound` 的帧内 sret 缓冲没有帧可用、不可复用 ② 按值形态 `T g=(T){...}` 在 `init_encode` 剥 `N_COMPOUND`，取 `expr_type_adt(init)` 作展开类型，交同一条静态展开路，不另造存储 ③ 取址形态 `&(T){...}` 在 `gcl_lower_walk` 把整棵 N_ADDR 换成 N_VAR(\"__gcl_N\")，`global_add` 建匿名静态对象，走既有 GLOB/RELOC 通路回填实际地址；下降上界用动态 NGLOB，嵌套形态下一轮继续下降 ④ 主流程插点 `gcl_lower_globals()` 在 TRVO 导入 / static 提升之后、`assign_glob_addrs()` 之前——顺序反了匿名对象就进不了统一布局、跨 .trvo 导出走不通 ⑤ 非常量成员（`f()`/变量）继续交 `s_static` 诚实明拒，绝不折叠成零 ⑥ 类型串走 `ty_print` 驻点，bridge 棘轮恒 0 ⑦ 文档先行一笔（架构页下降路径图、INVARIANTS I-15、hard-gates G-PARSE-2、ADR-51/52 状态与批 4 记录）",
    "commit": "本笔",
    "src_sha256_16": "a90fa9b49a154098",
    "lines": 14446,
@@ -2132,8 +2132,8 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 19981818,
-   "heap_note": "39.8%（本笔实测，trirv_selfhost_heap.py 16/0；比上批 19,891,656 增 90,162，来自匿名全局表和下降遍历）",
-   "new_suite": "tests/trirv_cc_gcl.py 48 项（--red 56）：七个形态矩阵（标量/结构体/取址/嵌套/设计器）+ c-testsuite 00149/00150 真用例 Python VM 实跑 main 返回值 + 反面形态（非常量成员必须继续明拒）+ 跨单元 .trvo 导出导入重定位 + HIRV 报告 gcl 字段 + 静态判据（下降插点顺序、ty_print 驻点、动态 NGLOB、N_COMPOUND 剥开）+ 变异红自证每例先验「变异真生效」",
+   "heap_note": "39.8%（本笔实测，selfhost_heap.py 16/0；比上批 19,891,656 增 90,162，来自匿名全局表和下降遍历）",
+   "new_suite": "tests/cc_gcl.py 48 项（--red 56）：七个形态矩阵（标量/结构体/取址/嵌套/设计器）+ c-testsuite 00149/00150 真用例 Python VM 实跑 main 返回值 + 反面形态（非常量成员必须继续明拒）+ 跨单元 .trvo 导出导入重定位 + HIRV 报告 gcl 字段 + 静态判据（下降插点顺序、ty_print 驻点、动态 NGLOB、N_COMPOUND 剥开）+ 变异红自证每例先验「变异真生效」",
    "audit": "用户当场纠偏标准口径：我曾用 `gcc -std=c11 -pedantic-errors` 当「合法 C 的裁判」——这是错的，项目目标语言是 STD-TRV-LANG-02 的 C23 目标集（含 _Static_assert/_Generic/nullptr/0b/constexpr/属性），c11 会把 C23 新增写法全拒掉；编译器自身实现语言是 C23 精选工程子集（STD-TRV-SELFHOST-03 v2），标准锁第 1 列就是 -std=c23 -pedantic-errors -Werror。实测 c99/c11/c23 三列对本次七个形态判定一致（数组 CL 作数组初值三档均拒），故结论未受影响，但口径已写进架构页 / 不变量 / 门禁 / ADR-52，宿主参考列以后一律 c23。另：代码注释里两处 C11 6.5.2.5 引用同步改 C23（附「自 C99 起未变」）",
    "decision": "真落地而非 PARTIAL：这条明拒在全局初值编码，不是校验器报告——只计数不实现等于静默写零，用户裁决明确否定。合法性裁判用 c23 不用 c11。任务要求「先图后码、文档与修复分开提交」，文档一笔已落，本笔只含 cc + tests + 账本。",
    "census": [
@@ -2143,7 +2143,7 @@
    ]
   },
   {
-   "batch": "批 5（2026-12-11）：DEF-ALND-01 对齐侧表溢出静默丢对齐修复（`tests/trirv_cc_alnd.py` 26 项 / `--red` 32；ADR-55）——① 用户裁决二选一取**扩容**（不取硬报错）：合法 C 没有 256 个局部 static 的上限，报错会把合法 C 打红，与 DEF-DECL-MIX-01 走 PARTIAL / H-8 永不 REJECT 同向 ② 与 DEF-PARAM-01 的 VOLP 同法：`AlignDecl ALND[256]` → 堆指针，`alnd_add` 在 NALND>=CAPALND 时 realloc 翻倍（首次 256），加 CAPALND + ALND_PEAK；内存不足走 cx_errorf，绝不静默吞 ③ `ALND_PEAK` 只给 TRV_TABLE_DEBUG 观测——ALND 每个函数 hoist 后 `NALND=0`（键是局部声明 Node*，AST 释放会复用地址），parse-end 时 NALND 恒 0，不另存高水位就看不见超限 ④ alnd_of 读法 / Global.align 落址 / 清尾纪律全不动 ⑤ 缺陷实测：300 个 `_Alignas(18) static int`，旧实现 VM 在第 296 个取址失败（exit=40），修后 256/257/300/513 全对齐、peak 分别是 256/512/512/1024",
+   "batch": "批 5（2026-12-11）：DEF-ALND-01 对齐侧表溢出静默丢对齐修复（`tests/cc_alnd.py` 26 项 / `--red` 32；ADR-55）——① 用户裁决二选一取**扩容**（不取硬报错）：合法 C 没有 256 个局部 static 的上限，报错会把合法 C 打红，与 DEF-DECL-MIX-01 走 PARTIAL / H-8 永不 REJECT 同向 ② 与 DEF-PARAM-01 的 VOLP 同法：`AlignDecl ALND[256]` → 堆指针，`alnd_add` 在 NALND>=CAPALND 时 realloc 翻倍（首次 256），加 CAPALND + ALND_PEAK；内存不足走 cx_errorf，绝不静默吞 ③ `ALND_PEAK` 只给 TRV_TABLE_DEBUG 观测——ALND 每个函数 hoist 后 `NALND=0`（键是局部声明 Node*，AST 释放会复用地址），parse-end 时 NALND 恒 0，不另存高水位就看不见超限 ④ alnd_of 读法 / Global.align 落址 / 清尾纪律全不动 ⑤ 缺陷实测：300 个 `_Alignas(18) static int`，旧实现 VM 在第 296 个取址失败（exit=40），修后 256/257/300/513 全对齐、peak 分别是 256/512/512/1024",
    "commit": "本笔",
    "src_sha256_16": "33fbd6a16ead6325",
    "lines": 14457,
@@ -2155,8 +2155,8 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 19957689,
-   "heap_note": "39.7%（本笔实测，trirv_selfhost_heap.py 16/0；比上批 19,981,818 略低 24,129，侧表容量策略改动无常驻增量，波动来自自编译布局）",
-   "new_suite": "tests/trirv_cc_alnd.py 26 项（--red 32）：A 组静态判据 10（堆指针/无定长数组/CAPALND/ALND_PEAK/超限翻倍/无 NALND<256/峰值更新/调试字段/清尾保留/API 签名）+ B 组端到端 16（8/256/257/300/513 个各验 VM 地址对齐 + ALND peak + 容量翻倍序列，另降对齐仍拒绝）+ C 组红自证 3 例（扩容退回定长 256 / 摘掉换指针+涨容量赋值 / 去掉 ALND_PEAK 更新），每例先验变异生效",
+   "heap_note": "39.7%（本笔实测，selfhost_heap.py 16/0；比上批 19,981,818 略低 24,129，侧表容量策略改动无常驻增量，波动来自自编译布局）",
+   "new_suite": "tests/cc_alnd.py 26 项（--red 32）：A 组静态判据 10（堆指针/无定长数组/CAPALND/ALND_PEAK/超限翻倍/无 NALND<256/峰值更新/调试字段/清尾保留/API 签名）+ B 组端到端 16（8/256/257/300/513 个各验 VM 地址对齐 + ALND peak + 容量翻倍序列，另降对齐仍拒绝）+ C 组红自证 3 例（扩容退回定长 256 / 摘掉换指针+涨容量赋值 / 去掉 ALND_PEAK 更新），每例先验变异生效",
    "audit": "两处事实：① 复现用 `(p/18)*18 != p` 逐地址判（不用 `%`，与本征方言三进制取模无关），旧编译器 300 个的 VM exit=40 指明第 296 个未对齐——缺陷不是「只有第 257 个」，是第 257 个起按默认 9 对齐落址，碰巧落到 18 倍数的才算过 ② 红自证第 2 例首版正则没命中（replace 后源码没变），当场被「变异生效」前置检查抓红；改成精确摘掉 `SYM.ALND=nv; SYM.CAPALND=nc;` 两句后 32/0。`ALND peak` 是观测面本身——没有它，超限发生而 NALND 已清尾，机检看不见",
    "decision": "用户裁决「改扩容或硬失败二选一并写 ADR」→ 取扩容，写 ADR-55。文档先行（G-1 / G-M3-3 / 定长表生命周期图 / OWNERSHIP / ADR-51 / ADR-55），本笔含 cc + tests + 账本。任务 #20 排期在批 3–4 之后，本批按要求执行。",
    "census": [
@@ -2166,7 +2166,7 @@
    ]
   },
   {
-   "batch": "任务 #21（2026-12-11）：DEF-INIT-2DSTR-01 **定性销项，不立项修复**（`tests/trirv_cc_init_2dstr.py` 12 项 / `--red` 16）——① 实测 clang/gcc `-std=c11 -pedantic-errors`：`char s[2][4]=\"abcd\"` 拒（要求初始化列表）、`{\"abcd\"}` 与 `{\"ab\",\"cd\"}` 接受；trirv_cc 三者都接受 ② Python VM 逐字节：`\"abcd\"` 与 `{\"abcd\"}` **完全相同** `abcd\\0\\0\\0\\0`（只初始化第一行 char[4]、余行全 0），`{\"ab\",\"cd\"}` 为 `ab\\0\\0cd\\0\\0`，短串 `\"abc\"` 为 `abc\\0` + 整行零 ③ `init_str_check` 按**行容量**（`Type *row=type_base(tgt)` → char[4]，cap=4）判超长，`\"abcdefgh\"` 8 字符即报 `too long (8 characters, array of 4)`，不静默写满整块 8 字节 ④ 裁决：不是静默错编——语义确定、与宿主合法写法逐字节一致、超长诚实诊断；按 I-12 的 `@limit` 精神属「宽于严格档但结果确定的扩展」，销项 ⑤ 文档同步：INVARIANTS I-12 边界表、ADR-52 §十之后的定性段",
+   "batch": "任务 #21（2026-12-11）：DEF-INIT-2DSTR-01 **定性销项，不立项修复**（`tests/cc_init_2dstr.py` 12 项 / `--red` 16）——① 实测 clang/gcc `-std=c11 -pedantic-errors`：`char s[2][4]=\"abcd\"` 拒（要求初始化列表）、`{\"abcd\"}` 与 `{\"ab\",\"cd\"}` 接受；trirv_cc 三者都接受 ② Python VM 逐字节：`\"abcd\"` 与 `{\"abcd\"}` **完全相同** `abcd\\0\\0\\0\\0`（只初始化第一行 char[4]、余行全 0），`{\"ab\",\"cd\"}` 为 `ab\\0\\0cd\\0\\0`，短串 `\"abc\"` 为 `abc\\0` + 整行零 ③ `init_str_check` 按**行容量**（`Type *row=type_base(tgt)` → char[4]，cap=4）判超长，`\"abcdefgh\"` 8 字符即报 `too long (8 characters, array of 4)`，不静默写满整块 8 字节 ④ 裁决：不是静默错编——语义确定、与宿主合法写法逐字节一致、超长诚实诊断；按 I-12 的 `@limit` 精神属「宽于严格档但结果确定的扩展」，销项 ⑤ 文档同步：INVARIANTS I-12 边界表、ADR-52 §十之后的定性段",
    "commit": "本笔",
    "src_sha256_16": "33fbd6a16ead6325",
    "lines": 14457,
@@ -2179,7 +2179,7 @@
    },
    "heap_peak_tryte": 19957689,
    "heap_note": "39.7%（沿用批 5 实测；本笔纯 tests + docs，堆面无增量）",
-   "new_suite": "tests/trirv_cc_init_2dstr.py 12 项（--red 16）：A 组静态判据 5（init_str_check 按行取容量 type_base、type_size(row)、超长诊断字符串、is_char_t、unwrap 相邻不变量）+ B 组端到端 7（裸串/花括号/双行/短串/空串逐字节 + 两种超长形态诚实拒绝）+ C 组红自证 2（行容量改整块数组 / 整块诊断拿掉）每例先验变异生效",
+   "new_suite": "tests/cc_init_2dstr.py 12 项（--red 16）：A 组静态判据 5（init_str_check 按行取容量 type_base、type_size(row)、超长诊断字符串、is_char_t、unwrap 相邻不变量）+ B 组端到端 7（裸串/花括号/双行/短串/空串逐字节 + 两种超长形态诚实拒绝）+ C 组红自证 2（行容量改整块数组 / 整块诊断拿掉）每例先验变异生效",
    "audit": "三处事实：① 登记时怀疑的「unwrap_char_str 只拆最外层、裸串落到整块数组导致静默错编」**不成立**——实测语义是只初始化第一行、余行全 0，与宿主接受写法一致；疑点来自只看代码形态没跑 VM ② 红自证变异选点两次走偏：先拿裸串试 unwrap（裸串本来就是 N_STR 不经过它），再拿二维数组花括号试（走初始化表路径也不经过 unwrap）——unwrap 只服务一维 char 数组；改判据为行容量与诊断块才命中 ③ `cx_errorf` 自带全局错误态，`return 1` 改 `return 0` 不足以造成「静默」，必须整块删掉诊断才算真静默——变异强度要对齐判据语义",
    "decision": "用户裁决要求 30 分钟定性、不漂着。结论：销项不立项，因为产物语义确定、与宿主合法写法逐字节相同、超长有诚实诊断，不满足「静默错编」定义。宿主严格档拒绝不等于本实现语义错误。仅补机检锁把现有行为钉住，禁止后续改动把它变成真错编。",
    "census": [
@@ -2201,11 +2201,11 @@
    },
    "heap_peak_tryte": 19957689,
    "heap_note": "39.7%（全量内自举堆峰值套件实测 19957689 / 50266112；闸门 ≤55.0%、红线 60.0%；比预检 36.7% 略升，来自 HIR 三层校验/ISA 移植/批 3–5 新增表）。本笔不改源码，沿用实测值",
-   "lock": "PASS 205 PASS / 0 FAIL（trirv_selfhost_std_lock.py 复跑，含 L1' 地板机检、L7 退役宏 0 回潮、L11 M5 预留零调用、L12 位置决策唯一）；棘轮 15/0/8/0/15 = ADR-51 设计边界地板",
+   "lock": "PASS 205 PASS / 0 FAIL（selfhost_std_lock.py 复跑，含 L1' 地板机检、L7 退役宏 0 回潮、L11 M5 预留零调用、L12 位置决策唯一）；棘轮 15/0/8/0/15 = ADR-51 设计边界地板",
    "full_gate": "冷缓存全量（干净 env：env -u PYTHONPATH + CLEAN_PATH 去 sandbox shim，TRV_GATE_FULL=1 TRV_GATE_JOBS=4 sh tools/ci_local.sh）：207 套 207/0，425.7 s，0 FAIL/XFAIL/XPASS/TIMEOUT/MISS；日志 tmp/routeb/m35/logs/full_final.log。SAFE_DELETE_BULK_CONFIRM_REQUIRE 与 _BrokerProtocolError 均 0 次",
    "l3": "PASS：L3 自编译 + stage2 固定点 283.88 s，stage2 与 stage1 逐字节一致 + 样例/电池一致（全量内）；插桩全量内同一项 315.06 s 亦 PASS",
    "coverage_gate": "2026-12-11 重测（tools/coverage_gate.py --jobs 4 --out tmp/coverage_m35，干净 env）：插桩全量 207/0 721.2 s、6839 profile；门禁口径合计 87.0% / 70.0%、611/676 函数（cc.c 91.0%/72.5% 550/571、type.c 55.2%/44.1%、arena.c 53.7%/49.4%）；较 12-10 的 84.7%/68.5% 上升，未执行函数 21/35/9（名单 tmp/coverage_m35/never_executed_gate.json）。门禁+自举输入口径计数逐项相同",
-   "c_testsuite": "常驻门禁 trirv_c99_corpus.py：196 PASS / 24 expected_fail / 0 unexpected（207 套全量内通过）",
+   "c_testsuite": "常驻门禁 c99_corpus.py：196 PASS / 24 expected_fail / 0 unexpected（207 套全量内通过）",
    "gates": {
     "1_类型系统": "通过（棘轮地板 + 锁 205/0）",
     "2_中后端解耦": "通过（eval_r 42 行、记录缓冲、asm_line 0 次）",
@@ -2244,7 +2244,7 @@
    "next": "按 D4 五组顺序推进解封批次 1（P1 已由本 ADR 兑现；P2 对应 F2 去 FPU + 全域网格、P3 对应 F5 T5 框架、P4 对应 D3 T6 三列/双列门禁）；批次 2 依 D2 移植 tri-tcc 路径建 cc 侧 F 后端，再批次 3 解拦截、批次 4 终验"
   },
   {
-   "batch": "解封批次1-P3 落地：TF45 全域网格矩阵套件（2026-12-11，T5/F5）——承接用户「先验真再销项、只留真缺口」方法论：第95条 next 里「P2 去 FPU」已验真撤销（F2 tf_sqrt 次正规防御支非缺口，见 ADR-56 验真订正），本条以实测覆盖其过期部分。新增 tests/trirv_float_grid.py 并登记 run_all_tests",
+   "batch": "解封批次1-P3 落地：TF45 全域网格矩阵套件（2026-12-11，T5/F5）——承接用户「先验真再销项、只留真缺口」方法论：第95条 next 里「P2 去 FPU」已验真撤销（F2 tf_sqrt 次正规防御支非缺口，见 ADR-56 验真订正），本条以实测覆盖其过期部分。新增 tests/float_grid.py 并登记 run_all_tests",
    "commit": "本笔",
    "src_sha256_16": "33fbd6a16ead6325",
    "lines": 14457,
@@ -2257,8 +2257,8 @@
    },
    "heap_peak_tryte": 19957689,
    "heap_note": "39.7%（自举堆峰值套件实测 19957689 / 50266112；闸门 ≤55.0%、红线 60.0%）。本笔新增 tests 不改 cc 源码，沿用第94条实测值；fast 门禁堆探针复测一致",
-   "decision": "P3 初验为真缺口（全库无网格矩阵测试实现，现有 trirv_float_arith_fuzz 是 3000 对随机正规数而非网格）。范围按 ADR-56 定：正规数域 + 边界，不含 F2 次正规防御支（已销项）；预言机期望值输出是 raw 整数（禁 double 作期望值来源成立），内部 mant 的 host double 是分离表示设计不动（澄清 ROADMAP T5 歧义）。P4 浮点三列差分亦属真缺口但当前不可做——cc 侧无 F 后端，排序到批次 2（#38）之后，已加 blockedBy。",
-   "new_suite": "tests/trirv_float_grid.py：39 例五类结构化网格——极小指数差 9（同阶尾数跨正规化边界）/极大指数差 9（极小阶×极大阶、小项远小于 0.5ulp）/边界舍入 6（尾数 P_NORM、P_MANT-1 附近与中点）/连续累乘 6（a 自乘链，f_mul 结果为下一轮输入）/符号翻转 9（同幅值正负交叉）；每例 add/sub/mul/div/sqrt/cmp 逐 trit 对拍 Python oracle 的 raw 整数输出。C harness 直接 include float.h，不经 TRV 指令层。",
+   "decision": "P3 初验为真缺口（全库无网格矩阵测试实现，现有 float_arith_fuzz 是 3000 对随机正规数而非网格）。范围按 ADR-56 定：正规数域 + 边界，不含 F2 次正规防御支（已销项）；预言机期望值输出是 raw 整数（禁 double 作期望值来源成立），内部 mant 的 host double 是分离表示设计不动（澄清 ROADMAP T5 歧义）。P4 浮点三列差分亦属真缺口但当前不可做——cc 侧无 F 后端，排序到批次 2（#38）之后，已加 blockedBy。",
+   "new_suite": "tests/float_grid.py：39 例五类结构化网格——极小指数差 9（同阶尾数跨正规化边界）/极大指数差 9（极小阶×极大阶、小项远小于 0.5ulp）/边界舍入 6（尾数 P_NORM、P_MANT-1 附近与中点）/连续累乘 6（a 自乘链，f_mul 结果为下一轮输入）/符号翻转 9（同幅值正负交叉）；每例 add/sub/mul/div/sqrt/cmp 逐 trit 对拍 Python oracle 的 raw 整数输出。C harness 直接 include float.h，不经 TRV 指令层。",
    "gate": "绿态 39/0 bad；红自证 --red 注入单条期望值 +1，先验变异真生效后精确命中 1 例 FAIL（rounding_edge case 19），RED_EXIT=0。fast 门禁四探针全绿（325s，源码指纹 33fbd6a16ead6325 未变）：类型探针 16+8 PASS、VMT 36 PASS、差分恒等 43 相同 0 不同、堆峰值 19957689/50266112=39.7%。新增套件在 fast 固定四类之外，由 push 全量覆盖。",
    "census": [
     "tests",
@@ -2267,7 +2267,7 @@
    "next": "解封批次 1 收口：P1 成文（#30 ✓）、P2 验真销项（#31 ✓）、P3 网格落地（本条 ✓）、P4 浮点三列后移批次 2（#33 blockedBy #38）。下一步进批次 2：按 D2 移植 tri-tcc F 编码路径建 trirv_cc 后端（#34–38），仍是实质改码大批、每笔自带账本指纹；批次 2 完成后回头解 P4，再批次 3 解 17 处拦截（按 D4 五组）、批次 4 终验。"
   },
   {
-   "batch": "解封批次2-B1 裁决A落地：类型归语义层机检锁（2026-12-11，用户裁决选A不选B/C）——原措辞「记录字里给 TF45 类型表示」经源码验真为字段语义错位（type_src 是来源归属非类型种类）而收敛：不改 cc/cc.c，只把既有能力钉成机检断言。新增 tests/trirv_cc_float_type_sep.py 并登记 run_all_tests",
+   "batch": "解封批次2-B1 裁决A落地：类型归语义层机检锁（2026-12-11，用户裁决选A不选B/C）——原措辞「记录字里给 TF45 类型表示」经源码验真为字段语义错位（type_src 是来源归属非类型种类）而收敛：不改 cc/cc.c，只把既有能力钉成机检断言。新增 tests/cc_float_type_sep.py 并登记 run_all_tests",
    "commit": "本笔",
    "src_sha256_16": "33fbd6a16ead6325",
    "lines": 14457,
@@ -2281,7 +2281,7 @@
    "heap_peak_tryte": 19957689,
    "heap_note": "39.7%（自举堆峰值套件实测 19957689 / 50266112；闸门 ≤55.0%、红线 60.0%）。本笔新增 tests + docs 不改 cc 源码，沿用第94条实测值；fast 堆探针复测一致（324s）",
    "decision": "用户裁决选A：①不选B（改记录字/碰 type_src/动 ADR-51）——type_src(0..3=NONE/ADT/TEMP/NA)是来源归属不是类型种类，扩位会撞 std_lock A09/REC_SPEC 与「不碰五棘轮」约束，无中生有；②不选C（整项取消）——不把「类型归 Type ADT/F 靠 opcode/tri-tcc 冻结」写成守卫，后续批次易再有人往记录字加位；③选A——语义层已有 TY_FLOAT/TY_DOUBLE/TY_LDOUBLE 与整数互斥（type.h:31、type.c:83/72），F 指令靠 opcode 19/20/21+funct（ITAB:319-335），用机检锁钉死、真实缺口干净交 B2。ADR-56 新增「B1 裁决A」段固化口径。",
-   "new_suite": "tests/trirv_cc_float_type_sep.py：16 项纯源码文本锁（不编译产物、不需 C23 工具链）。契约1 语义层区分 4 项：TypeKind 三种浮点种类在、is_float_kind 精确认三种、与 is_int_kind 互斥；契约2 记录字无浮点位 6 项：type_src 四值 0..3、无 TY_SRC_FLOAT、TS_OK_LO/HI=ADT/NA、rec_pack_ts 五参、REC_SPEC 六行区间、4..8 非法报文；契约3 F 靠 opcode 2 项：13 条 F 指令 opcode 精确(19/20/21)、打包不引用浮点名；契约4 冻结 4 项：ADR-17/ADR-50 冻结句、ADR-56 D2 移植+冻结白名单、宿主列 -std=c23 禁回退 c11。",
+   "new_suite": "tests/cc_float_type_sep.py：16 项纯源码文本锁（不编译产物、不需 C23 工具链）。契约1 语义层区分 4 项：TypeKind 三种浮点种类在、is_float_kind 精确认三种、与 is_int_kind 互斥；契约2 记录字无浮点位 6 项：type_src 四值 0..3、无 TY_SRC_FLOAT、TS_OK_LO/HI=ADT/NA、rec_pack_ts 五参、REC_SPEC 六行区间、4..8 非法报文；契约3 F 靠 opcode 2 项：13 条 F 指令 opcode 精确(19/20/21)、打包不引用浮点名；契约4 冻结 4 项：ADR-17/ADR-50 冻结句、ADR-56 D2 移植+冻结白名单、宿主列 -std=c23 禁回退 c11。",
    "gate": "绿态 16/0；红自证 --red 六变异全部真生效且命中预期断言（22/0）：删 is_float_kind 的 TY_DOUBLE、加第5值 TY_SRC_FLOAT、FADD opcode 19→18、TS_OK_HI 改 NONE、删 ADR-56 冻结白名单句、宿主列回退 c11。fast 四探针全绿（324s）：类型 16+8、VMT 36、差分恒等 43 相同 0 不同、堆 39.7%；源码指纹 33fbd6a16ead6325 未变。新套件在 fast 固定四类之外，由 push 全量覆盖。",
    "census": [
     "tests",
@@ -2290,7 +2290,7 @@
    "next": "批次2-B1 收口（#34 ✓，裁决A机检锁，不改源码）。下一步 B2（#35）：trirv_cc 隐式算术转换（int↔float 提升规则），替换 5079/5083 的语义拦截——这是第一笔真正改 cc/cc.c 的实质工作，自带账本条目且 src_sha256_16 == 提交后指纹、走红自证、过门禁。B2 完成后 B3/B4/B5（算术/比较/访存发射），再回头解 P4 浮点三列（#33），然后批次3解17处拦截、批次4终验。"
   },
   {
-   "batch": "解封批次2-B3-1 地基笔（2026-12-11，用户拍板四步推进 B3）：freg 发射原语 + F 算术机器码与权威 ISA 逐位一致自检。解封线第一笔真正改 cc/cc.c 的源码笔，但地基不接 eval/TPOOL/fsem，零静默错编风险。新增 emit_frr + fcode_selftest + TRV_FCODE_SELFTEST 入口；新增 tests/trirv_cc_freg_emit.py 并登记 run_all_tests；ADR-56 增 B3-1 落地段",
+   "batch": "解封批次2-B3-1 地基笔（2026-12-11，用户拍板四步推进 B3）：freg 发射原语 + F 算术机器码与权威 ISA 逐位一致自检。解封线第一笔真正改 cc/cc.c 的源码笔，但地基不接 eval/TPOOL/fsem，零静默错编风险。新增 emit_frr + fcode_selftest + TRV_FCODE_SELFTEST 入口；新增 tests/cc_freg_emit.py 并登记 run_all_tests；ADR-56 增 B3-1 落地段",
    "commit": "本笔",
    "src_sha256_16": "46fe0ed47720c2ac",
    "lines": 14529,
@@ -2304,7 +2304,7 @@
    "heap_peak_tryte": 20006667,
    "heap_note": "39.8%（fast ④堆探针实测 20006667 / 50266112 tryte；闸门 ≤55.0%、红线 60.0%；比第94条 39.7%/19957689 微升来自新增 72 行 C 代码与自检表，新增路径只在 TRV_FCODE_SELFTEST 环境开关下运行、不进生产发射面）",
    "decision": "用户拍板：按四步推进 B3，地基笔按「freg 发射原语 + 机器码与 ISA 逐位一致自检 + 红自证 + 账本/门禁」独立验收，不把 eval 接入硬塞进地基笔，每步原子可回滚。B3 验真已证编码层齐备（ITAB fmt=0/freg_ck/VM/rec 只存 0..31 编号），真缺口是代码生成期的 freg 语义原语（emit_rr 收整数 TPOOL，格式相同 ≠ 字段语义相同）。地基笔只新增 emit_frr（只接 ITAB op=19 F 算术族、fd/fs1/fs2 ∈ 0..31、非法 return -1 且不产记录、无 regname 文本回退、字段 rd=fd/rs1=fs1/rs2=fs2、标 TY_SRC_NA）+ fcode_selftest 白盒自检；eval_bin 调用面由机检锁钉死为封闭。",
-   "new_suite": "tests/trirv_cc_freg_emit.py 21 项：源码文本断言（emit_frr 定义/白名单/越界/字段打包/无文本回退、调用面恰好 1 定义+3 自检调用、eval_bin 未接入、TRV_FCODE_SELFTEST 入口）；isa.encode 独立复算 6 组期望值与 C 固化表逐位对拍（防期望表自身写错）；白盒探针 FCODE_SELFTEST 18/18 rc=0、既有 FREG_SELFTEST 40/40 不回归。--red 四变异（字段换位 / 越界上界 31→32 / opcode 白名单 19→11 放进 ADD / 期望值改错 1）全部真生效且重编译后自检必红。",
+   "new_suite": "tests/cc_freg_emit.py 21 项：源码文本断言（emit_frr 定义/白名单/越界/字段打包/无文本回退、调用面恰好 1 定义+3 自检调用、eval_bin 未接入、TRV_FCODE_SELFTEST 入口）；isa.encode 独立复算 6 组期望值与 C 固化表逐位对拍（防期望表自身写错）；白盒探针 FCODE_SELFTEST 18/18 rc=0、既有 FREG_SELFTEST 40/40 不回归。--red 四变异（字段换位 / 越界上界 31→32 / opcode 白名单 19→11 放进 ADD / 期望值改错 1）全部真生效且重编译后自检必红。",
    "gate": "fast 四探针全绿（329s）：①类型 16+8、②VMT 36、③差分恒等 44 例（基线接受 43、目标相同 43/不同 0、ASan/UBSan 0）、④堆 39.8%；源码指纹 46fe0ed47720c2ac / 14529 行。白盒 FCODE_SELFTEST 18/18（6 组编码逐位对拍 + 5 组越界 + 1 组非 F opcode 全拒），FREG_SELFTEST 40/40。机检锁绿 21/0、红自证 29/0（四变异真生效）。",
    "census": [
     "cc",
@@ -2330,7 +2330,7 @@
    "heap_peak_tryte": 20069046,
    "heap_note": "39.9%（fast ④堆探针实测 20069046 / 50266112 tryte；闸门 ≤55.0%、红线 60.0%；比第98条 39.8%/20006667 微升来自新增 92 行 C 代码（emit_flw/emit_fsw/fmem_selftest/FSW 编码特判），新增路径只在 TRV_FMEM_SELFTEST 探针里走、生产面零调用；自举堆峰值套件 16/0，206s）",
    "decision": "开工前只读验真，确认 B3-2 字面描述（eval 里做 LW↔FLW 值域切换）不能整段照做，拆出两处真缺口并只销这两处：①F 访存无专用发射原语——emit_ldst 的 rec_is_load/rec_is_store 名单都没有 FLW/FSW，emit_ldst(\"FLW\",fd,…) 走 rec_from_line → find_reg(\"f0\") 失败 → 静默错编（B3-1 同类陷阱）；②rec_encode 的 fmt==2 只对 rec_is_store 名单用 S 型访存编码，FSW 落到 branch 路径会把 rs2/rs1 串反且立即数丢成 0。边界纪律：load_mem/store_mem 类型分派不动——float_guard 放行同类型 9-tryte 载体搬运、ecvt/fcvt/gcvt 的 double 形参靠整数 raw 载体原生编译，一刀切切到 freg 会打破豁免面；把值域切换接进 eval/load_mem 让 emit_frr 进生产调用面是 B3-3 的事。本批是第二块地基，调用面封闭只自检",
-   "new_suite": "tests/trirv_cc_fmem_move.py：源码文本断言（emit_flw/emit_fsw 定义、fmt+op=20 白名单、freg 与整数 base 都 0..31、立即数越界、非法 return -1、字段打包 rec_bpack(fd或fs,base)、无文本回退、TY_SRC_NA；调用面恰好 1 定义+1 正例+1 越界、eval/eval_bin/load_mem/store_mem 未接入保载体豁免；rec_encode 有 op=20 S 型特判与 encS(d->op,imm,b0,b1,d->fu)；TRV_FMEM_SELFTEST 入口在 main）+ isa.encode 独立复算固化 8 组期望值（FLW/FLW.S/FSW/FSW.S × 边界寄存器号与立即数 0/100/-40）+ 三探针不回归；--red 五变异（字段换位/越界上界放宽/FSW 编码分支删除/档位硬编码退化/期望值改错1）全部真生效且必红。注册进 run_all_tests.py",
+   "new_suite": "tests/cc_fmem_move.py：源码文本断言（emit_flw/emit_fsw 定义、fmt+op=20 白名单、freg 与整数 base 都 0..31、立即数越界、非法 return -1、字段打包 rec_bpack(fd或fs,base)、无文本回退、TY_SRC_NA；调用面恰好 1 定义+1 正例+1 越界、eval/eval_bin/load_mem/store_mem 未接入保载体豁免；rec_encode 有 op=20 S 型特判与 encS(d->op,imm,b0,b1,d->fu)；TRV_FMEM_SELFTEST 入口在 main）+ isa.encode 独立复算固化 8 组期望值（FLW/FLW.S/FSW/FSW.S × 边界寄存器号与立即数 0/100/-40）+ 三探针不回归；--red 五变异（字段换位/越界上界放宽/FSW 编码分支删除/档位硬编码退化/期望值改错1）全部真生效且必红。注册进 run_all_tests.py",
    "gate": "fast 四探针全绿：①类型 16+8、②VMT 36、③差分恒等 44 例、④堆 39.9%；严格编译 clang -std=c23 -pedantic-errors -Werror 通过；ASan+UBSan 编译下 FMEM 26/26、FCODE 18/18、FREG 40/40 零报错；std_lock 205/0；源码指纹 85da46faeb29ac6e / 14621 行。机检锁绿 34/0、--red 44/0",
    "census": [
     "cc",
@@ -2354,7 +2354,7 @@
    "heap_peak_tryte": 20264733,
    "heap_note": "40.3%（fast ④堆探针实测 20264733 / 50266112 tryte；闸门 ≤55.0%、红线 60.0%；比第99条 39.9%/20069046 微升来自新增 175 行 C 代码（TriBn 大整数 9 原语 + 位运算乘除模拟 + trv_tf45_enc_bits + tf45_selftest 22 例表），新增路径只在 TRV_TF45ENC_SELFTEST 探针里走、生产面零调用；自举堆峰值套件 16/0，211s）",
    "decision": "开工前只读验真，按先验真再销项拆 B3-3 为两块。字面描述（字面量 TF45 编码 + eval_bin 算术发射）中，算术发射需解 fsem 拦截（cc/cc.c:5170）+ 建 freg 分配器 + 值域切换 + FLW/FSW 搬运闭环才能端到端对拍，否则操作数还是整数 raw 载体→静默错编（沿用 ADR-56 :113/:135 判定）；本笔只做可原子验收的第一块（编码地基），第二块为 B3-3b。销三处真缺口：①输入必须是 binary64 位模式而非十进制文本——原型实测十进制精确 1/10 编码 0x…2A1、权威 strtod→binary64 0x3FB999999999999A 编码 0x…2A2，差 1 ulp；tri-gen 权威路径先 strtod 再编码。②自举硬约束——cc.c 会被自身编译（std_lock），源码含浮点字面量/算术即触发 float_guard、自举红；故全程整数无 double/frexp/log/pow；首版 TriBn 用 << >> | & 触发 std_lock E 位运算锁 204/1 FAIL（guest 语义不同），改为乘除/加法模拟后零命中。③精确舍入——__uint128 装不下 2^86×3^54（1e-10 触发哨兵），移植 tri-gen 32-bit limb bignum（TriBn）做 3^k 缩放与半上长除。边界纪律：调用面封闭（trv_tf45_enc_bits 只被 tf45_selftest 调用），不动词法 float_guard（解拦截属 D4/U1）、不进 eval_bin（属 B3-3b）",
-   "new_suite": "tests/trirv_cc_tf45_enc.py：源码文本锁（输入是 uint64 位模式、无浮点算术、TriBn 9 原语存在、调用面恰好 1 定义+1 自检、lex/eval/eval_bin 未接）+ Python oracle（float/float.py:TF45.encode）独立复算固化 22 例期望值（±0/±1/1.5/2.5/0.5/0.1/π/e/10/100/1e5/1e-5/123.456/7/9/27/0.75/1e10/1e-10）+ 四探针不回归（TF45ENC 22/22、FMEM 26/26、FCODE 18/18、FREG 40/40）+ --red 四变异（半上舍入退化成截断、阶码偏置 bias-1、bignum mul3n 少乘一次、固化期望值改错1）全部真生效且必红（49/0→57/0）。注：归一化进位 M>=PM 对 binary64 输入不可达（53 bit 精度略低于 TF45 34 trit≈54 bit，舍入恒落 [3^33,3^34)），保留与 tri-gen 同构但不作红自证变异（变异生效≠命中判据）。注册进 run_all_tests.py",
+   "new_suite": "tests/cc_tf45_enc.py：源码文本锁（输入是 uint64 位模式、无浮点算术、TriBn 9 原语存在、调用面恰好 1 定义+1 自检、lex/eval/eval_bin 未接）+ Python oracle（float/float.py:TF45.encode）独立复算固化 22 例期望值（±0/±1/1.5/2.5/0.5/0.1/π/e/10/100/1e5/1e-5/123.456/7/9/27/0.75/1e10/1e-10）+ 四探针不回归（TF45ENC 22/22、FMEM 26/26、FCODE 18/18、FREG 40/40）+ --red 四变异（半上舍入退化成截断、阶码偏置 bias-1、bignum mul3n 少乘一次、固化期望值改错1）全部真生效且必红（49/0→57/0）。注：归一化进位 M>=PM 对 binary64 输入不可达（53 bit 精度略低于 TF45 34 trit≈54 bit，舍入恒落 [3^33,3^34)），保留与 tri-gen 同构但不作红自证变异（变异生效≠命中判据）。注册进 run_all_tests.py",
    "gate": "fast 四探针全绿：①类型 16+8、②VMT 36、③差分恒等、④堆 40.3%；严格编译 gcc -std=c23 -pedantic-errors -Wall -Wextra -Werror 通过；ASan+UBSan 编译下 TF45ENC 22/22 零报错；std_lock 205/0；源码指纹 85da46faeb29ac6e→1b116de50525c14a / 14621→14796 行。机检锁绿 49/0、--red 57/0",
    "census": [
     "cc",
@@ -2378,7 +2378,7 @@
    "heap_peak_tryte": 20429064,
    "heap_note": "40.6%（fast ④堆探针实测 20429064 / 50266112 tryte；闸门 ≤55.0%、红线 60.0%；比第100条 40.3%/20264733 微升来自新增 136 行 C 代码（值域判定 + 8槽池 + 四类发射包装 + fval_selftest 43 例表），新增路径只在 TRV_FVAL_SELFTEST 探针里走、生产面零调用；自举堆峰值套件 16/0，215s）",
    "decision": "开工前只读验真，按先验真再销项把 B3-3b 字面描述（值域切换接 eval + eval_bin 算术发射 + FCVT 对拍）收敛为可原子验收的值域设施地基：①词法层 trv_tf45_enc_bits 接入需解两处 float_guard(:1780/:1861)=D4 第一组「词法4」，②eval/load_mem 一刀切切 freg 会打破 float_guard 同类型 9-tryte 载体豁免面(ecvt/fcvt/gcvt 的 double 形参，ADR-56 :135)，两者无端到端判据均划归 B3-4/D4-U1/U2；本笔只销 ADR-56 :113 判定的真缺口（freg 分配 + 值搬运 + FCVT 设施）。核心设计：整数物理号 0..31 零改动，freg 用高位 tag 虚拟号 64..95=64+物理号，整数5与f5分别是5与69，trv_fidx 区间判据当场拒混用——把「格式相同≠字段语义相同」从纪律落成机器判据；FCVT 本身混合编号(W: rd整数/rs1 freg; F: 反之)按 ITAB funct 5/8/7 判向，逆向即拒；底层复用 B3-1/B3-2 的 emit_frr/emit_flw/emit_fsw，包装只接 fval 号。调用面封闭：facq/emit_*_v 只被自检调用，不动 load_mem/store_mem，不解 fsem、不进 eval_bin",
-   "new_suite": "tests/trirv_cc_fval_domain.py：源码文本锁（混合编号区间判据/8槽池满池拒否/四类包装经 fidx 校验/FCVT funct 判向/rs2=0 字段打包/无移位运算/调用面封闭不进 eval/eval_bin/lex/fsem/load_mem）+ isa/isa.py:encode 独立复算固化 11 组机器码（FADD/FSUB/FMUL/FDIV + FLW/FSW + FCVT.W/.W.T/.F）+ 五探针不回归（FVAL 43/43、TF45ENC 22/22、FMEM 26/26、FCODE 18/18、FREG 40/40）+ --red 五变异（虚拟号基数64→65/满池拒否删除/算术整数号混入fidx换算退化为裸透传/FCVT方向反转/固化期望值改错1）全部真生效且必红（50/0→60/0）。注：算术混用变异只删 if 会被底层 emit_frr 的 fd<0 二次拦截（变异生效≠命中判据），故退化为 fidx 裸透传才命中。注册进 run_all_tests.py",
+   "new_suite": "tests/cc_fval_domain.py：源码文本锁（混合编号区间判据/8槽池满池拒否/四类包装经 fidx 校验/FCVT funct 判向/rs2=0 字段打包/无移位运算/调用面封闭不进 eval/eval_bin/lex/fsem/load_mem）+ isa/isa.py:encode 独立复算固化 11 组机器码（FADD/FSUB/FMUL/FDIV + FLW/FSW + FCVT.W/.W.T/.F）+ 五探针不回归（FVAL 43/43、TF45ENC 22/22、FMEM 26/26、FCODE 18/18、FREG 40/40）+ --red 五变异（虚拟号基数64→65/满池拒否删除/算术整数号混入fidx换算退化为裸透传/FCVT方向反转/固化期望值改错1）全部真生效且必红（50/0→60/0）。注：算术混用变异只删 if 会被底层 emit_frr 的 fd<0 二次拦截（变异生效≠命中判据），故退化为 fidx 裸透传才命中。注册进 run_all_tests.py",
    "gate": "fast 四探针全绿：①类型 16+8、②VMT 36、③差分恒等、④堆 40.6%；严格编译 gcc -std=c23 -pedantic-errors -Wall -Wextra -Werror 通过；ASan+UBSan 编译下 FVAL 43/43 零报错；std_lock 205/0（位运算/账本/棘轮/堆全绿）；源码指纹 1b116de50525c14a→425de17b4a5cdd29 / 14796→14932 行。机检锁绿 50/0、--red 60/0；B3-1/B3-2 旧锁按【架构契约演进】口径同步更新（非「为过锁改数字」）：封闭链路 1 层→2 层——值域包装 emit_*_v 是封闭链路的合法一层、可调用底层原语，但新增断言要求包装层本身仍禁进 eval/eval_bin/load_mem/store_mem 生产面；安全区与禁区同时外扩一层，日后有人在 eval 直调原语或包装都会红。同步三对应文档：docs/INVARIANTS.md 新增 I-16 条目（原语+包装两层封闭）、docs/arch/hir-verify-infrastructure.md 保持阶段方言口径不变（本演进属发射面非 HIR 阶段）。FREG 22/0 --red 30/0、FMEM 35/0 --red 45/0",
    "census": [
     "cc",
@@ -2402,7 +2402,7 @@
    "heap_peak_tryte": 20429955,
    "heap_note": "40.6%（fast ④堆探针实测 20429955 / 50266112 tryte；闸门 ≤55.0%、红线 60.0%；比第101条 40.6%/20429064 微升 891 tryte 来自新增 3 行 C 代码（浮点判据 + 注释），新增路径只加一次 expr_type_adt 类型查询、不新增缓冲，整数路径零结构变化；自举堆峰值套件 16/0）",
    "decision": "用户批准六笔串行规划（U1-0→U1-1→U1-2→U2→U3→U4）后直接开工第一笔防御笔。按先验真再销项：开工前实测基线 e0a9fdf 干净、拒绝类 86（NEG_LIT 11 + NEG_SEM 75）、放行类 29；常量折叠强度削减在 cc/cc.c:10794、位于 expr_type_adt(:10810) 之前。真缺口：强度削减把 nm->numw（45-trit 位模式）当整数常量展开成加法链，浮点常量若进来即静默错编（同『格式相同≠字段语义相同』）。本笔只切断不发射：内层条件前加 !type_is_float_t(expr_type_adt(nm)) && !type_is_float_t(expr_type_adt(vr))，浮点落下方通用数值路径（U2 才接 emit_farith_v）；判据走唯一类型视图 expr_type_adt、位于 mul_chain_cost 之前；整数路径 num_fits_ll/mul_const_into 逐字节不变。U1-0 阶段浮点字面量仍被词法 float_guard 拦着、无浮点 N_NUM 可达 eval_bin，故锁定位为源码文本锁 + 变异命中判据，不冒充端到端行为锁",
-   "new_suite": "tests/trirv_cc_float_literal.py：源码文本锁（eval_bin 体/双判据存在/判据先于 mul_chain_cost/走 expr_type_adt/整数路径保留/U1-0 边界未接 emit_farith_v）+ 整数行为探针（3*7=21 走加法链仍正确）+ 五白盒自检不回归（FVAL 43/43、TF45 22/22、FMEM 26/26、FCODE 18/18、FREG 40/40）+ --red 四变异（删整个双判据/删 vr 单判据/判据恒真 !1/删整数加法链路径）全部真生效且命中对应断言（刻意不用『变异体编译失败亦为红』偷懒路径：变异生效≠命中判据）。绿 13/0、--red 21/0。注册进 run_all_tests.py",
+   "new_suite": "tests/cc_float_literal.py：源码文本锁（eval_bin 体/双判据存在/判据先于 mul_chain_cost/走 expr_type_adt/整数路径保留/U1-0 边界未接 emit_farith_v）+ 整数行为探针（3*7=21 走加法链仍正确）+ 五白盒自检不回归（FVAL 43/43、TF45 22/22、FMEM 26/26、FCODE 18/18、FREG 40/40）+ --red 四变异（删整个双判据/删 vr 单判据/判据恒真 !1/删整数加法链路径）全部真生效且命中对应断言（刻意不用『变异体编译失败亦为红』偷懒路径：变异生效≠命中判据）。绿 13/0、--red 21/0。注册进 run_all_tests.py",
    "gate": "fast 全量 195 套：首跑 194 PASS / 1 FAIL，唯一失败是 std_lock 的『改了源码没补账本』（本条补齐后消除），非代码缺陷；新机检锁绿 13/0、--red 21/0；严格编译 gcc -std=c23 -pedantic-errors -Wall -Wextra -Werror 通过；std_lock 205/0（账本补条后）；L3 自编译固定点 stage1/stage2 逐字节恒等、各 25/0 零漂移；源码指纹 425de17b4a5cdd29→e8233532fb11dfe3 / 14932→14935 行。三对应文档：docs/ADR-56-F1-F7-SCOPE.md 新增 B3-4/U1-0 段、docs/INVARIANTS.md 新增 I-17 总表行+详条（浮点不得走整数折叠）",
    "census": [
     "cc",
@@ -2426,7 +2426,7 @@
    "heap_peak_tryte": 20460429,
    "heap_note": "40.7%（fast ④堆探针实测 20460429 / 50266112 tryte；闸门 ≤55.0%、红线 60.0%；比第102条 40.6%/20429955 升 30474 tryte 来自解析器代码（TriBn 辅助原语 + trv_dec_to_tf45 + 15 组 selftest 期望表）进入编译期；自举堆峰值套件实测）",
    "decision": "用户指出【架构错误】：初版 U1-1 引入『十进制文本→binary64 位模式→trv_tf45_enc_bits→TF45 raw』并用 struct.pack('<d') 做裁判——binary64 是二进制执行层 IEEE 表示，三进制原生架构不存在该层，违反 ADR-56 D3（精确有理数唯一裁判）。已全数回滚该错误路径半成品，重新规划为方案2：字面量文本经 strtod.c 同构的纯整数三进制走位（字符累加→base-10^N→×3 归一化→3^34 尾数→ties-to-even/sticky）直接产出 TF45 raw，全程整数、无 binary64、无浮点类型关键字（遵守 ADR-50 零浮点锁）。【真缺口修复】解封词法两处后 int x=1.5（整浮转换属 U3）一度静默错编（VM exit=57/59）——根因 LEX.FLOAT_SEEN 原先只在 parse_type 见浮点类型名时置位，字面量未置位导致 fsem 整条语义检查被跳过；在两处解封点补 LEX.FLOAT_SEEN=1，语义拦截恢复（int x=1.5 报 conversion、1.5+2 报 arithmetic），纯字面量声明与同类型搬运仍编过。契约演进（非改数字过锁）：float_guard NEG_LIT 10 项诊断 needle 从 literal 迁到 conversion（hex 0x1p3 仍词法拒）、D1 变异断言改为 hex 仍拒+十进制泄漏印证迁移、D4 sites 6→5；c11_c23 14_c23_keywords.c 因 auto x=1.5 解封由 xfail 转 positive（XFAIL 归零）；multi_error 三处浮点字面量错误载体改为宽串前缀 L/u/U 与 parse_primary（保留词法多错误/首条/err_cap 测试意图）。",
-   "new_suite": "tests/trirv_cc_float_parse.py：源码文本锁（无 binary64/IEEE/struct.pack/浮点关键字、×3 归一化+base-10^N+3^34 判据、三缺口解封）+ C 侧 tfparse_selftest 16 组 Fraction oracle 逐位一致 + 端到端 15 组字面量 VM 对拍（TF45 raw 9 tryte 逐位）+ --red 六变异全命中判据。绿 14/0、--red 12/0。注册进 run_all_tests.py",
+   "new_suite": "tests/cc_float_parse.py：源码文本锁（无 binary64/IEEE/struct.pack/浮点关键字、×3 归一化+base-10^N+3^34 判据、三缺口解封）+ C 侧 tfparse_selftest 16 组 Fraction oracle 逐位一致 + 端到端 15 组字面量 VM 对拍（TF45 raw 9 tryte 逐位）+ --red 六变异全命中判据。绿 14/0、--red 12/0。注册进 run_all_tests.py",
    "gate": "本地 float_parse 14/0、--red 12/0；修复后三套原契约红全转绿：float_guard 136/136、c11_c23 40/0（原 XFAIL 1 归零）、multi_error 38/0；严格编译 gcc -std=c23 通过；std_lock 待账本补齐后复跑（此前 204/1 唯一失败即本条）；L3 固定点/全量门禁随提交前 pre-push 跑；源码指纹 e8233532fb11dfe3→26c3b8c33968451c / 14935→15081 行。三对应文档：docs/ADR-56-F1-F7-SCOPE.md 新增 U1-1 段、docs/B3-4-D4-UNBLOCK-PLAN.md 修正版计划、docs/INVARIANTS.md I-17 关联",
    "census": [
     "cc",
@@ -2450,7 +2450,7 @@
    "heap_peak_tryte": 20460429,
    "heap_note": "40.7%（本笔纯测试+文档改动，未改 cc/cc.c，源码指纹与堆峰值沿用第103条实测值 20460429 / 50266112 tryte；std_lock 205/0 确认账本贴着当前源码）",
    "decision": "U1-2 对拍笔：三列分工实测——trirv_cc 走三进制原生走位（字面量 raw 落整数栈槽）、tri-tcc 走 ADR-17 冻结口径（host strtod→binary64→tri_tf45_raw，真实 F 后端）、VM 列实跑逐 tryte 比对。Fraction 精确有理数独立裁判（禁 struct.pack('<d')）。实测边界：一致组（二进制精确值 1.5/.5/2.5/.75/1.0 + π）三列 raw 逐位严格一致 6/6——π 的 binary64 舍入与精确有理数舍入在 TF45 34-trit 尾数下同值、1 ulp 差被精度吸收；差异组（十进制非精确 0.1/1e-5）trirv_cc=Fraction oracle（0.1 最低 tryte 170）、tri-tcc=Fraction+1（171，即 0x…2A1→0x…2A2）差恰 +1 2/2，按 ADR-17 双列豁免显式登记为表示层差异、不藏 XFAIL，锁硬断言差异恒 +1 任一列漂移即红。归零复核：expectations.json 无 trirv_cc xfail 残留、float_guard 无 expectedFailure、fast 全量 XFAIL/XPASS 均 0。口径修正（回归既有裁决非改数字过锁）：ADR-56:149 原『权威=strtod→binary64 位模式』按 D3『精确有理数唯一裁判』改为『权威=精确有理数 0x…2A1，binary64 路径是 tri-tcc 表示层差异』；trv_tf45_enc_bits 地基保留但不进字面量生产路径。",
-   "new_suite": "tests/trirv_cc_float_threeway.py：三列逐位对拍锁（一致组 6/6 严格一致 + 差异组 2/2 ADR-17 +1 登记 + Fraction oracle 独立复算禁 struct.pack + 源码文本判据钉死无 binary64/×3 归一化/FLOAT_SEEN 两处置位/hex 仍拒）+ XFAIL/XPASS 归零复核；--red 五变异（删×3/删 base-10^N/删 FLOAT_SEEN/引 binary64 标识符/恢复 hex 放行）全命中判据 + 基线非恒红断言。绿 17/0、--red 11/0。注册进 run_all_tests.py",
+   "new_suite": "tests/cc_float_threeway.py：三列逐位对拍锁（一致组 6/6 严格一致 + 差异组 2/2 ADR-17 +1 登记 + Fraction oracle 独立复算禁 struct.pack + 源码文本判据钉死无 binary64/×3 归一化/FLOAT_SEEN 两处置位/hex 仍拒）+ XFAIL/XPASS 归零复核；--red 五变异（删×3/删 base-10^N/删 FLOAT_SEEN/引 binary64 标识符/恢复 hex 放行）全命中判据 + 基线非恒红断言。绿 17/0、--red 11/0。注册进 run_all_tests.py",
    "gate": "本笔纯测试+文档改动，未改编译器源码：std_lock 205/0（账本贴当前源码指纹 26c3b8c3）；新锁绿 17/0、--red 11/0；push 前全量门禁随提交 pre-push 跑（预期 197 套）。源码指纹/行数/堆峰值沿用第103条未变。三对应文档：ADR-56 新增 U1-2 段 + 修正 :149 权威口径、账本 104 条",
    "census": [
     "tests",
@@ -2473,7 +2473,7 @@
    "heap_peak_tryte": 20632923,
    "heap_note": "41.0%（自举实测 20632923 / 50266112 tryte；比上笔 +72494 = 8 槽×9 tryte 的 F 搬运帧 + 少量发射记录，来自 farith_slot_walk 只对含同类型浮点四则的函数预留；整数函数帧逐字节不变）",
    "decision": "U2 真缺口分派面：eval_bin 在双操作数 type_is_float_t 且 op∈{+,-,*,/} 且非复数分量子树时，走 facq→FLW→emit_farith_v→FSW→LW 闭环，结果落 TPOOL[d0] 维持求值不变量；freg 虚拟号 64..95 在 in_tpool 入口显式排除，绝不进整数 TPOOL。帧布局：gen_func 先 farith_slot_walk 遍历 AST（与 sret_slot_walk 同构切换 CUR_SCOPE——不切会把块内 double 误判成 int 而漏分搬运槽），只有含同类型浮点四则的函数才预留 TRV_FVAL_CAP(8)×9 tryte，fspill>0 亦计入 need_frame 保证叶子函数有 s0 帧。裁判纠错（有实证非改数字过锁）：U2 锁初版 ORACLE 误用『精确十进制结果再编码』，实测 VM 与独立 Fraction→TF45 raw 算术 4/4 一致、与错裁判恰差 ±1 ulp（1.5=3/2 三进制无限小数，字面量已舍入成 raw，F 运算是 raw 上精确运算），按 U1-2 ADR-17 同类表示层差异改用 TF45 raw 精确算术裁判并加独立复算自证。真回归修复：复数 __real__/__imag__ 分量是『类型视图 double、存储整数载荷』的既有 ABI，F 分派按类型误收致 (int)(__real__ c*10+__imag__ c) 从 46 塌成 0；expr_has_cx_part 整棵子树排除后 complex 10/0、type_matrix 57/0 恢复。契约演进（有实证非过锁改数字）：freg_emit/fmem_move/fval_domain/float_literal 四锁的『调用面封闭』改为『只解封到值域包装、裸原语仍禁』，fval_domain 的 func_body 跳过前置声明（同 fn_block 坑）；float_guard 同类型四则负例转出、D1 变异载体换为仍拦的比较式。",
-   "new_suite": "tests/trirv_cc_float_arith.py：U2 同类型浮点算术锁（双操作数浮点分派、emit_farith_v/facq/FLW/FSW/in_tpool 隔离、fsem 算术放行但比较/真值仍拒、Fraction→TF45 raw 独立复算、4 组端到端逐 tryte 对拍、整数侧不回归；--red 六变异含词边界收紧后全命中）。绿 13/0、--red 13/0。另新增 docs/ADR-57-DEFENSIVE-CODING-RAILS.md + tests/trirv_safety_rails.py（把 MISRA/CERT/JPL 规则焊成机检物理约束：R-1 禁 setjmp/longjmp、R-2 goto 目标棘轮≤5、R-3 MEM01-C free 后同一语句不得再用指针、R-4 告警棘轮≤2；R-6/R-7 因纯文本正则假红不造假门禁）。安全门禁绿 4/0、--red 7/0。均注册进 run_all_tests.py。",
+   "new_suite": "tests/cc_float_arith.py：U2 同类型浮点算术锁（双操作数浮点分派、emit_farith_v/facq/FLW/FSW/in_tpool 隔离、fsem 算术放行但比较/真值仍拒、Fraction→TF45 raw 独立复算、4 组端到端逐 tryte 对拍、整数侧不回归；--red 六变异含词边界收紧后全命中）。绿 13/0、--red 13/0。另新增 docs/ADR-57-DEFENSIVE-CODING-RAILS.md + tests/safety_rails.py（把 MISRA/CERT/JPL 规则焊成机检物理约束：R-1 禁 setjmp/longjmp、R-2 goto 目标棘轮≤5、R-3 MEM01-C free 后同一语句不得再用指针、R-4 告警棘轮≤2；R-6/R-7 因纯文本正则假红不造假门禁）。安全门禁绿 4/0、--red 7/0。均注册进 run_all_tests.py。",
    "gate": "本笔改编译器源码：U2 锁绿 13/0、--red 13/0；复数回归修复后 complex 10/0、type_matrix 57/0；四地基锁契约演进后 freg_emit 22/0、fmem_move 35/0、fval_domain 45/0、float_literal 13/0；float_guard 131/0；安全门禁 4/0、--red 7/0；堆峰值 41.0% < 60% 红线；std_lock 204/1（仅账本指纹过期，本条补齐后转 205/0）；fast 全量 190/198 → 契约演进与真回归修复后预期全绿。push 前全量门禁随提交 pre-push 跑。三对应文档：ADR-56 新增 U2 段、INVARIANTS I-19、ADR-57 防御性编码、账本 105 条。",
    "census": [
     "cc",
@@ -2496,8 +2496,8 @@
    },
    "heap_peak_tryte": 20748654,
    "heap_note": "41.3%（自举实测 20748654 / 50266112 tryte；比上笔 +115731 = U3 FCVT 转换路径多占的 raw↔freg 搬运帧 + 发射记录；终稿把复数判据从递归改一层后堆布局不变，沿用实测峰值）",
-   "decision": "U3 放行面：eval_cast 与三条初始化路径（N_INITLIST/N_NUM/通用）经 emit_fcvt_raw 包装层接 FCVT，按 ITAB funct 严格判向（5/8=f2i、7=i2f，逆方向即拒）；eval_bin 混合类型一侧经 i2f 进 freg、浮点侧 FLW，FADD 后 FSW/LW 回 TPOOL；farith_slot_walk 加 float_conv_slot_seen 专判据覆盖仅转换型函数。fsem 经 float_conv_ok 只放行全宽整数↔浮点标量：f2i 用 truncating FCVT.W.T（C cast 向零截断），f2i 不是 funct5 llround。战术收缩令（用户裁决，先验真再收敛）：①窄化整数目标（char/_Bool/__tbool/__tint2/_BitInt）在 is_narrow_int_type 明确排除——eval_cast 窄化分支先 mod 取模再 return、无法承载 FCVT，属转换+窄化组合留 U4；②复数场景强制延后——double _Complex z={2,3} 与 struct S{double _Complex z;} 的 {4,5} 载荷在展开入口经 type_has_complex() 一次性识别，整体跳过 U3 i2f/f2i 回退 U2 整数载荷 ABI，不在叶子按 st.adt 逐个判（展开后叶子已是标量 double，旧补丁 type_is_complex_t(st.adt) 恒 false 致 internal F conversion without raw-move slot）；复数载体内存 ABI 对齐留后续独立笔；③i2f 两条漏网快路径（double d=1 / double d=i）已补齐经 FCVT.F；④暂停大规模挪 float_guard 负例，只删确实算对了的。契约演进（有实证非过锁改数字）：fval_domain 的 emit_fcvt_v 计数锁升级为结构判据（裸原语只在 emit_fcvt_raw 包装体+自检体各 2 处，生产面 eval/lex/fsem/load_mem 未接任何包装、eval_bin/eval_cast/gen_init_at 只接包装不接裸原语）；c_constructs 的 float_literal/double_carrier_only 经 --update 转正 cc=true（缺口只降不升）。 【性能回归修复（全套件门禁抓出）】初版 type_has_complex 递归遍历 struct 成员，匿名 struct 40 层嵌套的 anon_adt 形成类型环→无限递归→init_matrix mx455 编译卡死 300s+（基线 bff3a6c9 同用例 0.47s）；改为只查目标本身+直接成员一层（深层复数载体留后续笔），mx455 恢复 0.47s、member_complex exit=15、type_matrix 57/0。这是诚实回归修复非过锁。 堆峰值标注：heap_peak_tryte=20748654 取自递归版（指纹 80ddbe52）实测；一层查版（指纹 a82ad678）仅改 type_has_complex 判据（递归→一层），不新增分配，峰值应 ≤ 该值；下次跑 trirv_selfhost_heap.py 时复测确认，小幅下降不判回归。",
-   "new_suite": "tests/trirv_cc_float_convert.py：U3 混合类型与 FCVT 转换锁（fsem 转换/混合放行但比较/真值仍拒、eval_cast+三条初始化路径接包装层、funct 方向硬校验、帧槽专判据 float_conv_slot_seen、freg 隔离、34 组端到端 VM 对拍复用 U2 TF45 raw helper、--red 四变异全命中）。绿 34/0、--red 4/4。注册进 run_all_tests.py。",
+   "decision": "U3 放行面：eval_cast 与三条初始化路径（N_INITLIST/N_NUM/通用）经 emit_fcvt_raw 包装层接 FCVT，按 ITAB funct 严格判向（5/8=f2i、7=i2f，逆方向即拒）；eval_bin 混合类型一侧经 i2f 进 freg、浮点侧 FLW，FADD 后 FSW/LW 回 TPOOL；farith_slot_walk 加 float_conv_slot_seen 专判据覆盖仅转换型函数。fsem 经 float_conv_ok 只放行全宽整数↔浮点标量：f2i 用 truncating FCVT.W.T（C cast 向零截断），f2i 不是 funct5 llround。战术收缩令（用户裁决，先验真再收敛）：①窄化整数目标（char/_Bool/__tbool/__tint2/_BitInt）在 is_narrow_int_type 明确排除——eval_cast 窄化分支先 mod 取模再 return、无法承载 FCVT，属转换+窄化组合留 U4；②复数场景强制延后——double _Complex z={2,3} 与 struct S{double _Complex z;} 的 {4,5} 载荷在展开入口经 type_has_complex() 一次性识别，整体跳过 U3 i2f/f2i 回退 U2 整数载荷 ABI，不在叶子按 st.adt 逐个判（展开后叶子已是标量 double，旧补丁 type_is_complex_t(st.adt) 恒 false 致 internal F conversion without raw-move slot）；复数载体内存 ABI 对齐留后续独立笔；③i2f 两条漏网快路径（double d=1 / double d=i）已补齐经 FCVT.F；④暂停大规模挪 float_guard 负例，只删确实算对了的。契约演进（有实证非过锁改数字）：fval_domain 的 emit_fcvt_v 计数锁升级为结构判据（裸原语只在 emit_fcvt_raw 包装体+自检体各 2 处，生产面 eval/lex/fsem/load_mem 未接任何包装、eval_bin/eval_cast/gen_init_at 只接包装不接裸原语）；c_constructs 的 float_literal/double_carrier_only 经 --update 转正 cc=true（缺口只降不升）。 【性能回归修复（全套件门禁抓出）】初版 type_has_complex 递归遍历 struct 成员，匿名 struct 40 层嵌套的 anon_adt 形成类型环→无限递归→init_matrix mx455 编译卡死 300s+（基线 bff3a6c9 同用例 0.47s）；改为只查目标本身+直接成员一层（深层复数载体留后续笔），mx455 恢复 0.47s、member_complex exit=15、type_matrix 57/0。这是诚实回归修复非过锁。 堆峰值标注：heap_peak_tryte=20748654 取自递归版（指纹 80ddbe52）实测；一层查版（指纹 a82ad678）仅改 type_has_complex 判据（递归→一层），不新增分配，峰值应 ≤ 该值；下次跑 selfhost_heap.py 时复测确认，小幅下降不判回归。",
+   "new_suite": "tests/cc_float_convert.py：U3 混合类型与 FCVT 转换锁（fsem 转换/混合放行但比较/真值仍拒、eval_cast+三条初始化路径接包装层、funct 方向硬校验、帧槽专判据 float_conv_slot_seen、freg 隔离、34 组端到端 VM 对拍复用 U2 TF45 raw helper、--red 四变异全命中）。绿 34/0、--red 4/4。注册进 run_all_tests.py。",
    "gate": "本笔改编译器源码+测试+文档：U3 锁 34/0、--red 4/4；type_matrix 57/0（member_complex 正例经展开入口复数判据保住）；float_guard 102/102（暂停改动）；fval_domain 49/0（结构判据升级）、--red 59/0；c_constructs 3 PASS/0 FAIL（缺口 0/12）；复数 complex 10/0、U2 13/0 不回归；堆峰值 41.3% < 60% 红线；std_lock 204/1→本条补齐后 205/0；fast 全量随提交前跑。push 前全量门禁随提交 pre-push 跑。三对应文档：ADR-56 U3 段订正、INVARIANTS I-20、账本 106 条。",
    "census": [
     "cc",
@@ -2520,8 +2520,8 @@
    },
    "heap_peak_tryte": 20759841,
    "heap_note": "41.3%（自举实测 20759841 / 50266112 tryte；比 U3 的 20748654 +11187 = U4-a eval_narrow_src 的 f2i 前置路径多占的 raw↔freg 搬运帧 + 发射记录，整数函数帧逐字节不变）",
-   "decision": "U4-a 放行面：窄化整数目标（char/_Bool/__tbool/__tint2/_BitInt）的『转换+窄化』组合——源浮点先在 eval_narrow_src helper 经 emit_fcvt_raw(v,0,d0)（FCVT.W.T funct8 向零截断 = C cast）转成全宽整数，再交回 eval_cast 五支原有窄化运算（char/tbool REM 243 signed mod+sx5、bool SLTU 归一 0/1、bitint bitint_canon 位宽符号还原、tint2 REMU 3^20+sx20）；窄化整数源→浮点走 i2f（FCVT.F funct7）。复数整数载荷分量（__real__/__imag__）在 helper 内经 expr_has_cx_part + is_narrow_int_type 排除，不误当 TF45 raw。float_conv_ok 删窄化无条件 return 0（U3 收缩令保底），改由 helper 内形态判据承载。farith_slot_walk 补 N_DECL 声明初值浮点差异判据（__tbool b=a 裸 N_VAR 初值曾漏分搬运槽写出帧外，internal: F conversion without raw-move slot；补后闭合，宁可多占帧不漏判）。开工前置：docs/U4-PREFLIGHT.md §1 eval_cast 五支返回时机图（五支全部在 U3 FCVT 判据 10884 前 return——U3 主动保底非遗漏）、§2 type_has_complex 环检测方案（U4-b 用：visited 指针集+深度上限 32，栈上 seen[32] 不进堆峰值）。契约演进（有实证非过锁改数字）：float_guard 的 (char)a/(_Bool)a 两条 XPASS 转出负例表（102/102→100/100），端到端对拍进 U3 锁 U4A_CASES；新增 trirv_cc_float_narrow_threeway.py 三列对拍 20 例（_BitInt 两条按 ADR-17 登记 tri-tcc __bin_from_native 缺失豁免、不藏 XFAIL）。U4 全部子笔完成前不推远端（6 笔本地提交攒到 U4 一起推 7 笔）。",
-   "new_suite": "tests/trirv_cc_float_narrow_threeway.py：U4-a 窄化整浮转换三列对拍笔（trirv_cc/tri-tcc/VM 三列 20 例退出码逐值一致、_BitInt 按 ADR-17 登记 tcc __bin_from_native 缺失豁免不藏 XFAIL、eval_narrow_src 接 f2i 结构判据、三列豁免实证断言；--red 两变异全命中）。绿 23/0、--red 2/2。注册进 run_all_tests.py。tests/trirv_cc_float_convert.py 扩 U4A_CASES 18 例 + audit_u4a 五支 f2i 判据（总 60/0、--red 6/6）。",
+   "decision": "U4-a 放行面：窄化整数目标（char/_Bool/__tbool/__tint2/_BitInt）的『转换+窄化』组合——源浮点先在 eval_narrow_src helper 经 emit_fcvt_raw(v,0,d0)（FCVT.W.T funct8 向零截断 = C cast）转成全宽整数，再交回 eval_cast 五支原有窄化运算（char/tbool REM 243 signed mod+sx5、bool SLTU 归一 0/1、bitint bitint_canon 位宽符号还原、tint2 REMU 3^20+sx20）；窄化整数源→浮点走 i2f（FCVT.F funct7）。复数整数载荷分量（__real__/__imag__）在 helper 内经 expr_has_cx_part + is_narrow_int_type 排除，不误当 TF45 raw。float_conv_ok 删窄化无条件 return 0（U3 收缩令保底），改由 helper 内形态判据承载。farith_slot_walk 补 N_DECL 声明初值浮点差异判据（__tbool b=a 裸 N_VAR 初值曾漏分搬运槽写出帧外，internal: F conversion without raw-move slot；补后闭合，宁可多占帧不漏判）。开工前置：docs/U4-PREFLIGHT.md §1 eval_cast 五支返回时机图（五支全部在 U3 FCVT 判据 10884 前 return——U3 主动保底非遗漏）、§2 type_has_complex 环检测方案（U4-b 用：visited 指针集+深度上限 32，栈上 seen[32] 不进堆峰值）。契约演进（有实证非过锁改数字）：float_guard 的 (char)a/(_Bool)a 两条 XPASS 转出负例表（102/102→100/100），端到端对拍进 U3 锁 U4A_CASES；新增 cc_float_narrow_threeway.py 三列对拍 20 例（_BitInt 两条按 ADR-17 登记 tri-tcc __bin_from_native 缺失豁免、不藏 XFAIL）。U4 全部子笔完成前不推远端（6 笔本地提交攒到 U4 一起推 7 笔）。",
+   "new_suite": "tests/cc_float_narrow_threeway.py：U4-a 窄化整浮转换三列对拍笔（trirv_cc/tri-tcc/VM 三列 20 例退出码逐值一致、_BitInt 按 ADR-17 登记 tcc __bin_from_native 缺失豁免不藏 XFAIL、eval_narrow_src 接 f2i 结构判据、三列豁免实证断言；--red 两变异全命中）。绿 23/0、--red 2/2。注册进 run_all_tests.py。tests/cc_float_convert.py 扩 U4A_CASES 18 例 + audit_u4a 五支 f2i 判据（总 60/0、--red 6/6）。",
    "gate": "本笔改编译器源码+测试+文档：U4-a 对拍 60/0 --red 6/6、三列 23/0 --red 2/2；float_guard 100/100（两条 XPASS 转正）；type_matrix 57/0、fval_domain 49/0、c_constructs 缺口 0/12、U1-2 三列 17/0 不回归；堆峰值 41.3% < 60% 红线；std_lock 202/3→本条补齐后 205/0（A/K 两项 -Werror 已消除：is_narrow_int_type 恢复被 eval_narrow_src 使用）；fast 全套件随提交前跑，push 前全量随 U4-d 收官跑。三对应文档：ADR-56 U4-a 段、INVARIANTS I-21 + I-20 订正、账本 107 条。仅本地提交，不推远端。",
    "census": [
     "cc",
@@ -2545,7 +2545,7 @@
    "heap_peak_tryte": 20785905,
    "heap_note": "41.4%（自举实测 20785905 / 50266112 tryte；比 U4-a 的 20759841 +26064 = type_has_complex_r 递归辅助的代码与调用帧，seen[32] 在栈上不进堆；远低于 60% 红线）",
    "decision": "U4-b 放行面：复数载体（re/im 整数载荷）在嵌套 struct / 匿名 struct / 复数数组 / union 内复数 / 传参 / 拷贝 / 写回 / 负值全形态，经 type_has_complex 递归识别后整体跳过 U3 FCVT、回退 U2 整数载荷搬运（__real__/__imag__ 退出码 = re+im+整数）。一层查（U3/U4-a）在叶子 adt 上是标量 double、看不到复数来源，嵌套载体漏报 → 叶子走 FCVT 又无 raw-move 槽 → internal: F conversion without raw-move slot（rc=2，实测直接成员基线 exit=15、嵌套1/2层与匿名struct内复数全 rc=2）。递归方案按 docs/U4-PREFLIGHT.md §2 A+B：visited 指针集判环（intern 驻留指针即身份，环命中只停该分支、兄弟继续）+ 深度上限兜底 + 栈上 seen[32]（不进堆），复数命中优先于环判（先验真）。开工实证订正（§2.5，诚实回归修复非过锁）：depth 原拟 32，GREEN 后 mx455（40 层同构匿名 struct）编译从基线 0.5s 爆炸到 167s——每层 anon_adt[g-1]=an->adt 是新分配 Type 指针、visited 判不住同构环、只能靠 depth 截断，depth=32 分支指数展开（分层实测 8=0.51s/12=0.49s/16=0.51s/20=1.01s/24=1.60s/32=167s）；订正 depth=16（覆盖实测最深 4 层嵌套留 4× 余量，mx455 回 0.008s）。性能锁去假绿：mx455 从只看 returncode（180s 内编过即绿，depth=32 的 167s 曾假绿）改为真计时 <5s（12s timeout 兜底），删 depth 上限 → TIMEOUT>12s 真红、恢复 0.008s 真绿。契约演进（有实证非过锁改数字）：tri-tcc `_Complex is not yet supported`（实测编译失败）按 ADR-17 登记 tri-tcc 列豁免、不藏 XFAIL，用 trirv_cc+VM 两列对拍 21 形态。销 M4-pending DEEP-CX-ABI（原 U3 遗留待办）。U4 全部子笔完成前不推远端（本地 7 笔攒着）。",
-   "new_suite": "tests/trirv_cc_complex_nested.py：U4-b 复数载体 ABI 对齐 + 环检测锁（21 形态 trirv_cc+VM 两列端到端对拍、7 结构判据 A1-A7 含递归辅助/visited/深度上限16/栈上seen/递归成员/包装层/跳过FCVT入口、tri-tcc _Complex 豁免实证、mx455 40 层匿名 struct 编译 <5s 真计时；--red 四变异：删visited/删depth/删递归成员/包装层不起步递归全命中）。绿 31/0、--red 4/4。注册进 run_all_tests.py。",
+   "new_suite": "tests/cc_complex_nested.py：U4-b 复数载体 ABI 对齐 + 环检测锁（21 形态 trirv_cc+VM 两列端到端对拍、7 结构判据 A1-A7 含递归辅助/visited/深度上限16/栈上seen/递归成员/包装层/跳过FCVT入口、tri-tcc _Complex 豁免实证、mx455 40 层匿名 struct 编译 <5s 真计时；--red 四变异：删visited/删depth/删递归成员/包装层不起步递归全命中）。绿 31/0、--red 4/4。注册进 run_all_tests.py。",
    "gate": "本笔改编译器源码+测试+文档：U4-b 锁 31/0 --red 4/4；mx455 真计时 0.008s <5s（删 depth → TIMEOUT 真红）；complex 10/0、type_matrix 57/0（member_complex exit=15）、float_convert 60/0、float_guard 100/100、fval_domain 49/0、c_constructs 缺口 0/12 不回归、XPASS 归零；堆峰值 41.4% < 60% 红线；std_lock 204/1→本条补齐后 205/0；fast 全套件随提交前跑，push 前全量随 U4-d 收官跑。三对应文档：ADR-56 U4-b 段、INVARIANTS I-22、M4-pending DEEP-CX-ABI 销项、U4-PREFLIGHT §2+§2.5 实证订正、账本 108 条。仅本地提交，不推远端。",
    "census": [
     "cc",
@@ -2569,7 +2569,7 @@
    "heap_peak_tryte": 20813553,
    "heap_note": "41.4%（fast 门禁自举实测 20813553 / 50266112 tryte；比 U4-b 的 20785905 +27648 = bug A 判据注释 + bug B eval_store 变量快路径/通用路径/N_NUM 快路径三处 emit_fcvt_raw + walker N_ASSIGN 判据的代码与调用帧；远低于 60% 红线）",
    "decision": "开工验真修正（docs/B4-FCMP-PREFLIGHT.md §0.2b）：裁决书『double a=-3.9; int i=a → 208 = 标量 f2i 负数缺陷』归因错误——VM tf_to_i128_trunc 符号位显式取反正确、声明初始化路径 gen_init_at 已接 emit_fcvt_raw（实测 1.0-4.9→-3 正确）；208 是关全部 guard 后一元负裸发射整数 SUB 的静默错编污染（属 B4-c 范围，非 f2i）。真 bug A（诊断层）：fsem 5266-5268 N_ASSIGN 转换判据目标节点 f?n->l:n->r 用左（目标）选反，f=0 时 from/to 都选中 n->r（浮点），i=a 误报 double->double；改 f?n->r:n->l（与 N_IF 5277 互补写法一致）。真 bug B（代码生成层）：eval_store 变量快路径裸 ADDI 直拷 TF45 raw + 通用路径存前无转换 → 只修 A 放行后 i=a 得 vm=65/95/32/176 静默错编（XPASS 死罪）；三处接 emit_fcvt_raw——变量快路径对类型不匹配跳过、通用路径对 rsafe 右值（N_VAR/N_BIN/N_NUM/N_CALL/N_DEREF/N_INDEX/N_MEMBER/N_UN/N_CAST）且非复数分量左值接 FCVT、N_NUM 快路径整数字面量/字符常量赋浮点接 i2f（a='c' 曾 vm=0 静默错编，已修得 99）；farith_slot_walk 补 N_ASSIGN 整浮差异预留搬运槽（漏判则 FSPILL_OFF=-1 帧外写）。tsafe 白名单排除 N_IF 三目/(double){a} 复合字面量的 adt 误报 int（曾回归 va_arg/compound/cx_writeback 三正例，已对比 HEAD 基线验证并修复）。两个 bug 必须同笔修：缺 A 则编译拒绝、缺 B 则 XPASS。验收负值用减法构造（1.0-4.9）隔离 f2i 避开 B4-c 一元负；字面量 -3.9 形态留 B4-c。",
-   "new_suite": "tests/trirv_cc_f2i_contract.py：B4-0 契约笔——6 结构判据（S1 fsem 目标节点 f?n->r:n->l、S2 eval_store 通用路径 emit_fcvt_raw(v,lf?1:0,d1)、S3 变量快路径类型判据、S4 FCVT.W.T + VM rtz、S5 N_NUM 快路径 a='c' i2f、S6 walker N_ASSIGN 槽判据）+ 10 端到端 printf stdout 逐值对拍（f2i 3.9→3、减法负值 1.0-4.9→-3、0.5-1.0→0、0.5→0、2.0-4.9→-2、变量快路径、声明初始化对照、i2f a=i/a='c'/a=65；用 printf 不用 return code 避 exit=a0&0xFF 截断假象）；--red 三变异（bug A 判据回退/bug B 通用路径删除/A+B 组合）真命中。绿 16/0、--red 3/3。注册进 run_all_tests.py（SUITES 204）。",
+   "new_suite": "tests/cc_f2i_contract.py：B4-0 契约笔——6 结构判据（S1 fsem 目标节点 f?n->r:n->l、S2 eval_store 通用路径 emit_fcvt_raw(v,lf?1:0,d1)、S3 变量快路径类型判据、S4 FCVT.W.T + VM rtz、S5 N_NUM 快路径 a='c' i2f、S6 walker N_ASSIGN 槽判据）+ 10 端到端 printf stdout 逐值对拍（f2i 3.9→3、减法负值 1.0-4.9→-3、0.5-1.0→0、0.5→0、2.0-4.9→-2、变量快路径、声明初始化对照、i2f a=i/a='c'/a=65；用 printf 不用 return code 避 exit=a0&0xFF 截断假象）；--red 三变异（bug A 判据回退/bug B 通用路径删除/A+B 组合）真命中。绿 16/0、--red 3/3。注册进 run_all_tests.py（SUITES 204）。",
    "gate": "本笔改编译器源码+测试+文档：f2i_contract 16/0 --red 3/3；float_guard 契约演进 91/91（9 条隐式赋值负例据实证转出到 f2i_contract 对拍，非改数字过锁）；float_convert 60/0、float_narrow_threeway 23/0、fval_domain 49/0 不回归；对比 HEAD 基线确认 va_arg/compound/cx_writeback 三正例无回归；堆峰值 41.4% < 60% 红线；fast 门禁 EXIT=0（345s，差分恒等 43/43、堆 41.4%、类型/VMT 探针全绿）。三对应文档：ADR-56 B4-0 段、INVARIANTS I-23、B4-FCMP-PREFLIGHT §0.2b 验真修正、本账本 109 条。仅本地提交不推远端（B4 全部子笔完成前不推）。",
    "census": [
     "cc",
@@ -2593,7 +2593,7 @@
    "heap_peak_tryte": 20941722,
    "heap_note": "41.7%（fast 门禁自举实测 20941722 / 50266112 tryte；比 B4-0 的 20813553 +128169 = emit_fcmp_v 包装器 + eval_bin 比较发射块 + selftest C 组/逆例 + fsem/walker 判据的代码与调用帧；远低于 60% 红线）",
    "decision": "开工验真订正（docs/B4-FCMP-PREFLIGHT.md §2.1）：前置方案原稿把 `<=` 写成「FLE 交换」、`>=` 写成「FLE 不交换」，方向反了——用不对称值 -3<=-2 / -2<=-3 即可证伪。以 VM tf_cmp(a,b,op) 的「第一操作数 op 第二操作数」为准：`<`→FLT(a,b)、`>`→FLT(b,a) 交换、`<=`→FLE(a,b) 不交换、`>=`→FLE(b,a) 交换、`==`→FEQ(a,b)、`!=`→FEQ+SLTIU 取反。另验真 emit_frr 硬编码 d->op==19，不能复用，emit_fcmp_v 按 ITAB 直接 rec_pack（与 emit_fcvt_v 同构）。VM tf_cmp 是真 TF45 语义比较（sign/exp/mantissa 全序），无需改 VM；B4 纯编译器发射面缺口。实现五处：① is_float_cmp_op helper（fsem 前向声明 + 定义）；② emit_fcmp_v 值域包装（op 白名单 FEQ/FLT/FLE 且 op=21 f2=1 排 .S 档、rd 整数 0..31 不 trv_fidx、fs1/fs2 经 trv_fidx，混号 return -1 不产记录）；③ fval_selftest 加 C 组 3 例（edge 寄存器机器码 130734507/129752679/167566611，isa.encode 独立复算一致）+ 6 逆例（rd 混 fval、fs 混整数、越界、.S 档、非比较）；④ eval_bin 比较块（FLW 借两个 freg、混合类型先 FCVT.F、emit_fcmp_v 落整数 TPOOL[d0]、!= 取反）；⑤ fsem 比较放行 return 0（结果整数）+ farith_slot_walk 预留搬运槽。",
-   "new_suite": "tests/trirv_cc_fcmp_emit.py：B4-a 契约笔——13 结构判据（S1-S5 包装器定义/op白名单/rd整数/fs fval/rec_pack；S6+S6.x selftest C 组 3 例 isa 逐位固化；S7 eval_bin 接生产；S8 fsem 放行；S9 walker 槽；S10 生产面封闭）+ 26 端到端 printf stdout 对抗值逐值对拍（负负序 -3<-2/-2<-3、正负序、异指数 1e-10 双向、对称/不对称 <=/>=、==/!=、mixed int<float，oracle 用 trirv_float.f_cmp 非 double、负字面量属 B4-c 故用减法构造）；--red 六变异（删 rd 域/删 fs fval/op 白名单放宽+档位/固化值改错/删 eval_bin 接入/删 fsem 放行）真生效，其中防御性判据靠 selftest 逆例转红而非端到端。绿 39/0、--red 6/6。注册 run_all_tests.py（SUITES 205）。",
+   "new_suite": "tests/cc_fcmp_emit.py：B4-a 契约笔——13 结构判据（S1-S5 包装器定义/op白名单/rd整数/fs fval/rec_pack；S6+S6.x selftest C 组 3 例 isa 逐位固化；S7 eval_bin 接生产；S8 fsem 放行；S9 walker 槽；S10 生产面封闭）+ 26 端到端 printf stdout 对抗值逐值对拍（负负序 -3<-2/-2<-3、正负序、异指数 1e-10 双向、对称/不对称 <=/>=、==/!=、mixed int<float，oracle 用 trirv_float.f_cmp 非 double、负字面量属 B4-c 故用减法构造）；--red 六变异（删 rd 域/删 fs fval/op 白名单放宽+档位/固化值改错/删 eval_bin 接入/删 fsem 放行）真生效，其中防御性判据靠 selftest 逆例转红而非端到端。绿 39/0、--red 6/6。注册 run_all_tests.py（SUITES 205）。",
    "gate": "本笔改编译器源码+测试+文档：fcmp_emit 39/0 --red 6/6；契约演进三锁——float_convert 比较负例 1 条据实证转出 59/0、float_guard 比较负例 7 条（_neg_cmp 六算子+与int混合）据实证转出 84/84、fval_domain 固化表 11→14 条（加 C 组独立 isa 复算）selftest 43→55（+12 = C 组 3×2 + 逆例 6）52/0；f2i_contract 16/0、float_narrow_threeway 23/0、float_arith 13/0 不回归。TRV_FVAL_SELFTEST 55/55。堆峰值 41.7% < 60% 红线；fast 门禁 EXIT=0（352s，差分恒等 43/43、类型16/0/VMT 36/0、堆 41.7%）。三对应文档：ADR-56 B4-a 段、INVARIANTS I-24、B4-FCMP-PREFLIGHT §2.1 订正+§3 状态、本账本 110 条。仅本地提交不推远端（B4 全部子笔完成前不推）。",
    "census": [
     "cc",
@@ -2617,7 +2617,7 @@
    "heap_peak_tryte": 20982870,
    "heap_note": "41.7%（fast 门禁自举实测 20982870 / 50266112 tryte；比 B4-a 的 20941722 +41148 = fsem/fsem_stmt 真值放行 + gen_brfalse/gen_brtrue 条件比较/裸真值分支 + float_truth_ok + emit_ftruth 收缩版；FEQ+双 FLW 版实测会让 arena_strdup→strlen 的 JAL 超 imm13，故本笔用整数 SLTU(raw!=0)，远低于 60% 红线）",
    "decision": "开工验真（docs/B4-FCMP-PREFLIGHT.md §2.2/§2.4）：`if(a<b)` 此前编译通过但走 gen_brfalse 的整数 SLT/SUB——`if(1.0-4.0 < 1.0-3.0)`（-3<-2 应为真）实测 vm=0，比拦截更危险（假绿）。B4-a 只修 eval_bin 值上下文，条件上下文必须复用 eval(c) 的 emit_fcmp_v 结果（0/1）再按极性分支。裸真值 TF45 raw=0 唯一对应 +0.0，当前 -0.0 不可构造，bool(a)=(raw!=0) 与 (a!=0.0) 同值；FEQ 版令自举 JAL 距离 798912（插桩）/798384（生产）> 797161 imm13 上限，HEAD 编译器+HEAD 源码 200875 指令可编、HEAD 编译器+B4-b 源码即超窗，排除编译器版本因素，故 FEQ+搬运槽留 B4-c 与 -0.0 同笔升级。",
-   "new_suite": "tests/trirv_cc_ftruth.py：B4-b 契约笔——8 结构判据（S1/S2 gen_brfalse/gen_brtrue 浮点 rel 复用 eval 比较结果；S3 fsem N_UN ! 放行；S4/S5 裸真值 BEQ/BNE；S6 fsem &&/|| 放行；S7 emit_ftruth 整数 SLTU 不占 freg；S8 switch/下标永久拒绝）+ 26 端到端 printf stdout 对抗值逐值对拍（负值/异指数/<=/>=/==/!= 条件假绿、0.0/非0/负值裸真值、!/&&/||/三目/while/for/do-while；oracle=trirv_float.f_cmp 精确 TF45，负字面量属 B4-c 故用减法构造）。绿 34/0；--red 六变异（删 gen_brfalse/gen_brtrue 浮点 rel / 删 fsem truth 放行 / 删 gen_brfalse/gen_brtrue 裸真值 / 删 fsem &&/|| 放行）命中 6/6，裸真值两组 e2e_red=0 是语义等价实证按结构判据判红。注册 run_all_tests.py（SUITES 206）。",
+   "new_suite": "tests/cc_ftruth.py：B4-b 契约笔——8 结构判据（S1/S2 gen_brfalse/gen_brtrue 浮点 rel 复用 eval 比较结果；S3 fsem N_UN ! 放行；S4/S5 裸真值 BEQ/BNE；S6 fsem &&/|| 放行；S7 emit_ftruth 整数 SLTU 不占 freg；S8 switch/下标永久拒绝）+ 26 端到端 printf stdout 对抗值逐值对拍（负值/异指数/<=/>=/==/!= 条件假绿、0.0/非0/负值裸真值、!/&&/||/三目/while/for/do-while；oracle=trirv_float.f_cmp 精确 TF45，负字面量属 B4-c 故用减法构造）。绿 34/0；--red 六变异（删 gen_brfalse/gen_brtrue 浮点 rel / 删 fsem truth 放行 / 删 gen_brfalse/gen_brtrue 裸真值 / 删 fsem &&/|| 放行）命中 6/6，裸真值两组 e2e_red=0 是语义等价实证按结构判据判红。注册 run_all_tests.py（SUITES 206）。",
    "gate": "本笔改编译器源码+测试+文档：ftruth 34/0 --red 6/6；契约演进三锁——float_guard 裸真值负例 6 条据实证转出 78/78、float_convert truth reject 据实证转出 58/0、fval_domain 52/0（固化表 B4-a 已 11→14、selftest 55/55，本笔不改）；f2i_contract 16/0、fcmp_emit 39/0、float_narrow_threeway 23/0、float_literal 13/0 不回归。fast 门禁 EXIT=0（345s；类型 16/0、覆盖 8/0、VMT 36/0、差分恒等 43/43 无差异、ASan/UBSan 0、堆 41.7%）；首次 fast 的 FEQ 版 heap rc=1（JAL 超 imm13）已按实证收缩修复后复跑全绿。三对应文档：ADR-56 B4-b 段、INVARIANTS I-25、B4-FCMP-PREFLIGHT §2.2 imm13 收口+§2.4 订正+§3 状态、本账本 111 条。仅本地提交不推远端（B4 全部子笔完成前不推）。",
    "census": [
     "cc",
@@ -2641,7 +2641,7 @@
    "heap_peak_tryte": 20982870,
    "heap_note": "41.7%（与 B4-b 持平口径；本笔改汇编器/发射层不增 guest 堆驻留结构，自举堆峰值同 B4-b 实测值，fast 门禁复测确认）",
    "decision": "开工前置（docs/ARCH-TRAMPO-PREFLIGHT.md）：B4-c GREEN 时按用户要求恢复 FEQ(a,+0.0)+搬运槽并接入 emit_fneg_raw 后，插桩自举 arena_strdup→strlen 的 JAL 达 799136 tryte 超 imm13 上限 797161（差 1975；B4-b 时余量仅 317）。上报后用户长文裁决：imm13 越界是 TRV2 后端架构瓶颈非 B4-c 一家困境，拒绝整数口径（浮点语义泄露整数路径是技术债且两条比较比一条 FEQ 更占空间），拆 ARCH-TRAMPO 独立批前置。前置验真四项：JALR 存在（op=6，VM packed 严格命中指令起点）；AUIPC 存在但 exec=PC+immraw*3^7 无符号 2187 粒度不可负向故弃用（裁决书原案 AUIPC+JALR 不可行，改 LUI/ADDI 绝对装载）；汇编多遍（定点计数+ASM_FINAL+RELAX_HIT 外层迭代+write_trv2 delta 重写）ADR-16 弛豫成熟框架直接挂载；TRVO 文本导出导入端重汇编无需新重定位，TRV2 内部 LINK.SYM 段随流重写机制复用。",
-   "new_suite": "tests/trirv_cc_trampo.py：ARCH-TRAMPO 契约笔——V1–V5 结构判据（TRV_TRAMPO_SLOTWIN 199290=797161/4 密度保守判据 + 判据引用、SYMRAW 登记+encI(O_JALR) 展开、RELAX_HIT 外层迭代复用、TC ±2460 近调用先行、write_trv2 只重写不生成）+ T1–T5 端到端（far 20 万语句 JAL≈800096 tryte 强制越界编译成功且 VM stdout=宿主 gcc 现跑 oracle；near 4 万语句窗内指令数 44851 不变零膨胀且 VM=宿主）。绿 10/0；--red 两变异（窗常量改大 / TRV2 条件摘除）far 真红 TRV2: JAL 超 imm13 而 near 仍编译——红的是『跳板被删后越界恢复报错』非编译失败吞红。注册 run_all_tests.py（SUITES 207）。",
+   "new_suite": "tests/cc_trampo.py：ARCH-TRAMPO 契约笔——V1–V5 结构判据（TRV_TRAMPO_SLOTWIN 199290=797161/4 密度保守判据 + 判据引用、SYMRAW 登记+encI(O_JALR) 展开、RELAX_HIT 外层迭代复用、TC ±2460 近调用先行、write_trv2 只重写不生成）+ T1–T5 端到端（far 20 万语句 JAL≈800096 tryte 强制越界编译成功且 VM stdout=宿主 gcc 现跑 oracle；near 4 万语句窗内指令数 44851 不变零膨胀且 VM=宿主）。绿 10/0；--red 两变异（窗常量改大 / TRV2 条件摘除）far 真红 TRV2: JAL 超 imm13 而 near 仍编译——红的是『跳板被删后越界恢复报错』非编译失败吞红。注册 run_all_tests.py（SUITES 207）。",
    "gate": "本笔改编译器汇编层+测试+文档：trampo 10/0 --red 2/2；回归浮点八锁 ftruth 34/0、fcmp_emit 39/0、float_guard 78/78、float_convert 58/0、f2i 16/0、fval_domain 52/0、float_literal 13/0、narrow_threeway 23/0；trv2_sym 12/0（SYM 段随流重写不回归）；std_lock 205/0（账本 112 补后自洽）。fast 门禁 EXIT=0；堆 41.7%。三对应文档：ADR-56 ARCH-TRAMPO 段、INVARIANTS I-26、M4-pending 销项、B4-FCMP §3 状态、ARCH-TRAMPO-PREFLIGHT 全档。实现坑四项实录（前向引用 fallback/SYMRAW 跨轮污染/off[] 口径 ×4/计数轮漏标）全部实证修复落档。仅本地提交不推远端。",
    "census": [
     "cc",
@@ -2665,7 +2665,7 @@
    "heap_peak_tryte": 21015594,
    "heap_note": "41.8%（ARCH-TRAMPO fast 自举实测 21015594 / 50266112；本笔 FEQ+搬运槽恢复后 JAL 距离由 trampoline 兜底，堆驻留结构不变）",
    "decision": "开工前置（docs/B4-FCMP-PREFLIGHT.md §2.3/§2.4 + ARCH-TRAMPO-PREFLIGHT）：TF45 raw=s*3^44+rest，精确取负=翻转符号 trit（raw<P_SIGN 加 P_SIGN 否则减），禁整数 -raw/FSUB(0,a)（后者 +0 变 +0 得不到 -0）；-0.0 唯一 raw=P_SIGN=984770902183611232881。B4-c GREEN 曾因 imm13 越界（FEQ+搬运槽+一元负 JAL 799136>797161）上报，用户裁决拆 ARCH-TRAMPO 独立批补后端跳板后恢复本笔原计划。实现坑四项实录：① emit_fneg_raw 内 tacq 单槽承载 P_SIGN 与结果被 load_imm128 多段装载自覆写（BGEU/ADD/SUB 读空槽）→ 双临时槽；② expr_type_calc 的 N_UN 恒返 int 使 (int)(-a) 的 eval_cast 判 ef=0 走整→整直通（raw 未 f2i，t04 实证）→ 一元负传播操作数浮点类型（C 6.5.3.3）；③ fsem_init 的 ef 用 fsem 放行协议值（浮点放行恒 0）而非类型——double b=-a 被误判 i2f（L2 double->double 实证）→ 类型判据改 expr_type_adt；④ 裸真值 gen_brfalse/brtrue 未排复数分量 → 复数正例 F truth without raw-move slot 帧外 → 补 expr_has_cx_part 与 fsem/fsem_stmt 同口径。",
-   "new_suite": "tests/trirv_cc_fneg.py：B4-c 契约笔——P1/P2 前置对拍（符号 trit 翻转含 ±0/±Inf 与 FloatFormat.decompose 逐位、ZERO_NEG 唯一性）+ S1–S6 结构判据（emit_fneg_raw 的 P_SIGN/BGEU/ADD/SUB、fsem 双通道负号放行含复数排除、eval_leaf 接 emit_fneg_raw、emit_ftruth FEQ+FCVT.F(ZERO)、walker 裸真值/`!`/一元负槽、switch/下标永久拒）+ E00–E15 端到端 16 例 printf stdout 对拍（-3.9 字面量/取负链/双重负/负值比较/异指数/-0.0 真值 ?: !! ==/if/&&/||，oracle=宿主 gcc 或 trirv_float 符号翻转）。绿 24/0；--red 三变异（取负恒等 e2e 5 红/fsem 双通道摘负 16 红/真值退回 SLTU 8 红）3/3。注册 run_all_tests.py（SUITES 208）。",
+   "new_suite": "tests/cc_fneg.py：B4-c 契约笔——P1/P2 前置对拍（符号 trit 翻转含 ±0/±Inf 与 FloatFormat.decompose 逐位、ZERO_NEG 唯一性）+ S1–S6 结构判据（emit_fneg_raw 的 P_SIGN/BGEU/ADD/SUB、fsem 双通道负号放行含复数排除、eval_leaf 接 emit_fneg_raw、emit_ftruth FEQ+FCVT.F(ZERO)、walker 裸真值/`!`/一元负槽、switch/下标永久拒）+ E00–E15 端到端 16 例 printf stdout 对拍（-3.9 字面量/取负链/双重负/负值比较/异指数/-0.0 真值 ?: !! ==/if/&&/||，oracle=宿主 gcc 或 trirv_float 符号翻转）。绿 24/0；--red 三变异（取负恒等 e2e 5 红/fsem 双通道摘负 16 红/真值退回 SLTU 8 红）3/3。注册 run_all_tests.py（SUITES 208）。",
    "gate": "本笔改编译器+测试+文档：fneg 24/0 --red 3/3；ftruth 主锁 34/0 --red 6/6（S3/S4/S7 判据升级 FEQ 口径、S3 归结构判据集合——一元负端到端红由 fneg --red 16/16 承担）；契约演进 float_guard 一元负 2 条负例据实证转出 76/76（~ 对浮点 C 违规仍拒）；回归 fcmp_emit 39/0、float_convert 58/0、f2i 16/0、fval_domain 52/0、float_literal 13/0、narrow 23/0、trampo 10/0；std_lock 205/0（账本 113 补后自洽）。fast 门禁待复跑（EXIT 供提交前确认）。三对应文档：ADR-56 B4-c 段、INVARIANTS I-27、M4-pending 销项、B4-FCMP §2.3/§3、账本 113。仅本地提交不推远端。",
    "census": [
     "cc",
@@ -2689,8 +2689,8 @@
    "heap_peak_tryte": 21151026,
    "heap_note": "42.1%（fast 门禁 b4d 自举实测 21151026 / 50266112）",
    "decision": "三道关按用户 2026-12-12 裁决（红锁判据对齐先于编译 / 编译跑锁、锁红逐项诊断不改判据 / 回归 + fast + 提交不推）。开工验真：解析层把 a += b 展开成 N_ASSIGN{l=a, r=Bin(op,a,b)}（同一节点），复合赋值的 F 路径 = B4-a 的 eval_bin F 算术 + B4-0 的赋值通用路径；非平凡左值走地址只求一次的帧槽路径；++/-- 的整数路径步长是 ADDI 1，对 TF45 raw 是错编（raw(1.0)=492382671561522338679）。实现坑六项（均由锁逐条证伪后修）：① 后缀分支把 CG.TDN 清零，同一表达式里的后续临时冲掉结果；② 全局 ++ 解引用空 LocVar（编译器崩溃）；③ 函数内 static 当寄存器变量读垃圾值；④ *p++ / v[i++] 地址求两次；⑤ 三条整数快路径只对浮点左值让路，i += 1.5 做成 4+raw(1.5)；⑥ 浮点 → _Bool 向零截断，b += 0.5 得 0。变异自证两次订正：⑴ 锚 \"v=(type_kind(lvty)==TY_BOOL)?\" 是另一行 \"int cv=(…\" 的尾部子串，replace(count=1) 打到了那一行，两条变异成了同一条（通用路径等于没测）→ 锁加「锚恰一处 / 变异体两两不同」自检；⑵ 字面量快路径上的浮点 → _Bool 分支变异未命中，查出 _Bool 局部变量恒走帧槽、那一处不可达（变异体与工作树产物逐字节相同）→ 删该分支，只有赋值通用路径一处。XPASS（用户停机条件之一，已诊断非假绿并在本笔内修）：首版 GREEN 只按 += -= *= /= 放行，锁外 45 个形态的扫掠（tmp/routeb/b4d/xpass_sweep.py，对拍宿主 gcc）量到指针 / 数组 / 字符串 / 聚合体 / 函数指针作某一侧操作数配浮点的 10 个形态（p += 1.0、a += p、s /= 2.0、*pp += 1.0 等）在基线上被整体拦截拒绝，在工作树上编译通过并静默算成垃圾值；类型边界探针 17 个形态（tmp/routeb/b4d/xp2.py，日志 b4d_xpass_types_before.log / _after.log）再量到 9 个——合计 14 个，锁里登记 10 个代表形态 R04–R13。收紧后类型边界探针 9 条全拒，枚举 / unsigned char / long 左值仍算对。C 6.5.16.2 要求两操作数都是算术类型，fsem 复合赋值分支加 type_is_arith_scalar ×2；更新后的锁跑收紧前的二进制恰 R04–R13 十条红（106/10）；修后扫掠 55 条 0 不符。处置是执行者的判断：缺陷在 B4-d 自己的放行面上、修法唯一且尚未推送，故未停机、直接修并入锁，并在汇报里上报。差分恒等回归一次（快车道抓到）：farith_slot_walk 给复合赋值加的搬运槽捷径只按运算符置位、没带浮点类型条件，每个含整数 += 的函数都多占一个 F 槽、帧布局变化——cpp/c 下 5 个 C++ 前端降级文件（cpp_lexer / cpp_lower_emit / cpp_parser_expr / cpp_parser_type / cpp_sema_find）的目标文件与基线逐字节不同（38 同 / 5 异；HEAD 5da4258 二进制对同一基线仍 43 / 0）。删掉捷径：同类型浮点由递归进 N_BIN 的算术判据覆盖、整浮混合由 B4-0 的赋值判据覆盖；锁的 S4 改为「++/-- 判据带浮点类型、不得有只按运算符置位的复合赋值捷径」。顺带发现快车道脚本只在构建失败时才返回非 0——探针红与差分不同都只是打印（diffid.py 有差异时退出码仍是 0），这次若不是读汇总行就会被静默放过；tools/gate_fast.sh 补「四类任一红即退出 7 + 差分汇总行硬判（两处「不同 0」与 ASan/UBSan 报错 0）」，输出格式不变。",
-   "new_suite": "tests/trirv_cc_fcompound.py：B4-d 契约笔——11 结构判据（S1/S1b/S1c float_incdec 公共体、S2 emit_fincdec、S3 复合赋值放行恰四则且排除复数分量、S3b ++/-- 结果按浮点计、S3c 两操作数都是算术标量、S4 walker 搬运槽、S5 fast_int_ok、S6 浮点 → _Bool 只在通用路径一处、S7 永久豁免仍在 float_guard 负例表）+ 91 端到端 printf stdout 对拍（四则 18 / 展开一致 2 / 非平凡左值 4 / 副作用只一次 3 / ++/-- 前后置 24 / -0.0 符号 9 / 整型左值 × 浮点右值 21 / 浮点 → _Bool 10；期望值宿主 gcc 现跑）+ 永久拒绝 14（% 与 %=、~、指针·数组·字符串·聚合体·函数指针配浮点的复合赋值 R04–R13）。绿 116/0；--red 九变异 9/9（inc/dec 恒等、fsem 重拦 ++/--、fsem 重拦复合赋值、整数快路径不让路、后缀返回新值、-- 不取负、++/-- 结果按整数计、通用路径浮点 → _Bool 退回截断、放行不查操作数类型）；旧编译器（HEAD 5da4258 基线二进制）21 绿 / 95 红。读数只用三进制表示下稳定的值：1.5 / 2.5 / 0.5 是循环小数，a=1.5; a+=-2.0 宿主 −5、TF45 −4 是表示差异不是编译器缺陷。注册 run_all_tests.py（SUITES 225）。",
-   "gate": "本笔改编译器+测试+文档+工具：严格编译（std_lock 第 1 列口径）通过；fcompound RESULT 116/0；float_guard 临时浮点拦截契约（TRV-TEMP-FLOAT-GUARD，语义层）：71/71 通过；float_convert RESULT 58/0；fval_domain FVAL_DOMAIN_LOCK OK  52 PASS / 0 FAIL；float_literal FLOAT_LITERAL_LOCK OK  13 PASS / 0 FAIL；complex_nested trirv_cc_complex_nested: 31 PASS / 0 FAIL；fneg RESULT 24/0；ftruth RESULT 34/0；fcmp_emit RESULT 39/0；f2i RESULT 16/0；float_arith 13 PASS / 0 FAIL；float_parse 14 PASS / 0 FAIL；narrow_threeway RESULT 23/0；float_threeway 17 PASS / 0 FAIL；trampo RESULT 10/0；契约演进 float_guard：复合赋值 += -= *= /= 与 ++/-- 8 条负例据实证转出（76 → 68），再补 3 条指针 / 聚合体 / 指针右值的复合赋值永久拒（71/71）。快车道（tools/gate_fast.sh，本笔补退出码硬判后）rc=0（352 秒）：差分恒等 差分恒等：基线接受 43（拒绝 5）；目标文件相同 43 / 不同 0；最终链接接受 0，相同 0 / 不同 0；ASan/UBSan 报错 0；堆 42.1%。run_all_tests.py --fast：209 套 949.3s：PASS 208 / FAIL 1（仅实现标准锁——账本 114 写入前末条指纹不贴当前源码，写后单独复跑）/ XFAIL 0 / XPASS 0。实现标准锁写账本后单独复跑 205/0（tests/trirv_selfhost_std_lock.py，日志 tmp/routeb/m35/logs/b4d_std_lock.log）。L3 固定点 PASS（stage2 与 stage1 逐字节一致，电池 25/0 ×2，日志 b4d_l3.log）。文档与账本写入后定向复跑读 docs/ 的锁：hir_verify_lock 29/0、hir_spec_lock 14/0、ownership_lock 22/0、itab_lock 84/0、gate_impact 15/15、std_lock 205/0（b4d_post_*.log）。锁外 XPASS 扫掠 tmp/routeb/m35/logs/b4d_xpass_sweep_before.log（修前）与 b4d_xpass_sweep.log（修后）；差分恒等回归的现场 tmp/routeb/m35/logs/b4d_gate_fast.out 首跑（38 同 / 5 异）已被复跑覆盖，HEAD 二进制对基线 43 / 0 的对照在 b4d_diffid_headbin.log。三对应文档：ADR-56 B4-d 段、INVARIANTS I-28、B4-FCMP §3 状态行、M4-pending 销项与缺陷登记、账本 114。推送按用户 2026-12-12 裁决分三段（B4-e / U4-a' / 批次 4 终验），本笔只本地提交不推。",
+   "new_suite": "tests/cc_fcompound.py：B4-d 契约笔——11 结构判据（S1/S1b/S1c float_incdec 公共体、S2 emit_fincdec、S3 复合赋值放行恰四则且排除复数分量、S3b ++/-- 结果按浮点计、S3c 两操作数都是算术标量、S4 walker 搬运槽、S5 fast_int_ok、S6 浮点 → _Bool 只在通用路径一处、S7 永久豁免仍在 float_guard 负例表）+ 91 端到端 printf stdout 对拍（四则 18 / 展开一致 2 / 非平凡左值 4 / 副作用只一次 3 / ++/-- 前后置 24 / -0.0 符号 9 / 整型左值 × 浮点右值 21 / 浮点 → _Bool 10；期望值宿主 gcc 现跑）+ 永久拒绝 14（% 与 %=、~、指针·数组·字符串·聚合体·函数指针配浮点的复合赋值 R04–R13）。绿 116/0；--red 九变异 9/9（inc/dec 恒等、fsem 重拦 ++/--、fsem 重拦复合赋值、整数快路径不让路、后缀返回新值、-- 不取负、++/-- 结果按整数计、通用路径浮点 → _Bool 退回截断、放行不查操作数类型）；旧编译器（HEAD 5da4258 基线二进制）21 绿 / 95 红。读数只用三进制表示下稳定的值：1.5 / 2.5 / 0.5 是循环小数，a=1.5; a+=-2.0 宿主 −5、TF45 −4 是表示差异不是编译器缺陷。注册 run_all_tests.py（SUITES 225）。",
+   "gate": "本笔改编译器+测试+文档+工具：严格编译（std_lock 第 1 列口径）通过；fcompound RESULT 116/0；float_guard 临时浮点拦截契约（TRV-TEMP-FLOAT-GUARD，语义层）：71/71 通过；float_convert RESULT 58/0；fval_domain FVAL_DOMAIN_LOCK OK  52 PASS / 0 FAIL；float_literal FLOAT_LITERAL_LOCK OK  13 PASS / 0 FAIL；complex_nested cc_complex_nested: 31 PASS / 0 FAIL；fneg RESULT 24/0；ftruth RESULT 34/0；fcmp_emit RESULT 39/0；f2i RESULT 16/0；float_arith 13 PASS / 0 FAIL；float_parse 14 PASS / 0 FAIL；narrow_threeway RESULT 23/0；float_threeway 17 PASS / 0 FAIL；trampo RESULT 10/0；契约演进 float_guard：复合赋值 += -= *= /= 与 ++/-- 8 条负例据实证转出（76 → 68），再补 3 条指针 / 聚合体 / 指针右值的复合赋值永久拒（71/71）。快车道（tools/gate_fast.sh，本笔补退出码硬判后）rc=0（352 秒）：差分恒等 差分恒等：基线接受 43（拒绝 5）；目标文件相同 43 / 不同 0；最终链接接受 0，相同 0 / 不同 0；ASan/UBSan 报错 0；堆 42.1%。run_all_tests.py --fast：209 套 949.3s：PASS 208 / FAIL 1（仅实现标准锁——账本 114 写入前末条指纹不贴当前源码，写后单独复跑）/ XFAIL 0 / XPASS 0。实现标准锁写账本后单独复跑 205/0（tests/selfhost_std_lock.py，日志 tmp/routeb/m35/logs/b4d_std_lock.log）。L3 固定点 PASS（stage2 与 stage1 逐字节一致，电池 25/0 ×2，日志 b4d_l3.log）。文档与账本写入后定向复跑读 docs/ 的锁：hir_verify_lock 29/0、hir_spec_lock 14/0、ownership_lock 22/0、itab_lock 84/0、gate_impact 15/15、std_lock 205/0（b4d_post_*.log）。锁外 XPASS 扫掠 tmp/routeb/m35/logs/b4d_xpass_sweep_before.log（修前）与 b4d_xpass_sweep.log（修后）；差分恒等回归的现场 tmp/routeb/m35/logs/b4d_gate_fast.out 首跑（38 同 / 5 异）已被复跑覆盖，HEAD 二进制对基线 43 / 0 的对照在 b4d_diffid_headbin.log。三对应文档：ADR-56 B4-d 段、INVARIANTS I-28、B4-FCMP §3 状态行、M4-pending 销项与缺陷登记、账本 114。推送按用户 2026-12-12 裁决分三段（B4-e / U4-a' / 批次 4 终验），本笔只本地提交不推。",
    "census": [
     "cc",
     "tests",
@@ -2722,9 +2722,9 @@
    },
    "heap_peak_tryte": 21236760,
    "heap_note": "42.2%（fast 门禁 b450z 自举实测 21236760 / 50266112；B4-d 42.1%）",
-   "decision": "用户 2026-12-13 裁决：B4.5-0 升级为架构级重写（DEF-FPARSE-01），七层、host/guest 同一份源码、S1–S8 + E1–E26 + 变异自证；舍入按 float/float.py 半升；「口头承诺一概不认…任何一项不达标，B4.5-0 不算完成，B4.5-a 不开工」。开工验真：U1-1 的「两份同构实现」被 VM 实测证伪——编译器侧（uint64 累加器 + 80 limb TriBn：第 20 位回绕、10^772 起装不下、进位写反）与 libc 侧（base-10^16 + 有损 sticky：恰 20 位有效数字小 10 倍、超限后平局舍错、大指数 VM 触顶）各有各的错，三份 Fraction oracle 是编译器侧的转写跟着同错，门禁全绿。设计：cc/declit.c 一份源码两处包含（cc/cc.c 与 libc-musl/musl_tri/strtod.c 各自 #include）；十进制幂只以精确整数参与、全部有效数字进大数、归一化 [3^33, 3^34)、舍入半升（2r ≥ den，不是 ties-to-even——INVARIANTS I-18 初版写错，本笔订正：实现从第一天起就是半升）；窗口快速路径（层 5′，4 个 limb + 显式误差界）只出不等于精确路径就落回，不产生近似值（值域顶部字面量在 guest 上由 6000 万步降到 79 万步）。limb 底 2^32 只是运算用的进制：中间值恒 < 2^64 < 3^45、只用 × / % + − 与比较，所以同一份源码在宿主与 45-trit 的 guest 上算同一个结果。",
-   "new_suite": "tests/trirv_cc_fparse_edge.py：G-FLOAT-PARSE 同构锁——S1–S8（两处接入的是同一份内核、入口是外部链接、无 binary64 与浮点、十进制幂以精确整数参与）+ W0–W5（开窗/关窗逐字节相同、|E10| ≥ 13000 必走窗口、落回只发生在贴舍入平局邻域）+ E1–E26 边界形态逐 tryte 对判据 + L libc 列 42 批（--red 12 变异带四前置；--full；--x 三套回归护栏；基线 12 PASS / 45 FAIL，rc=1）；tests/trirv_declit_unit.py：内核白盒 12 项（大数原语 4080 / 窗口乘法链 260 / 带误差比较 5400 / 入口 722 条，gcc 严格档 + clang ASan/UBSan 两列；--red 6）；tests/trirv_cc_include_dotdot.py：DEF-INCDOT-01 13 项（--red 1）；判据 tests/_tf45_dec.py（只做数学，四套测试共用）；白盒探针 tests/corpus/trirv_declit_whitebox.c；既有三套换共享判据（float_parse 29/0、float_threeway 17/0、float_libc_e2e 4966/0）。全量套数以 runner --list 为准：231 套（此前 228，本批新增 3 套）。",
-   "gate": "本笔改编译器+libc+测试+文档+工具。最终树（sha 4a6a341a04ac19b3，15973 行；内核入口外部链接后整链重测）：快车道 rc=0（395 秒）——类型单元 16/0（495 项）、覆盖率 8/0、VMT 36/0、差分恒等成立（输入 49；目标文件接受 48 / 相同 48 / 不同 0；最终链接接受 4 / 相同 4 / 不同 0，self 920825 B；ASan/UBSan 0）、堆 16/0 峰值 21236760 = 42.2%；fparse_edge RESULT 69/0、--red 13/13；declit_unit 12/0、--red 7/7；include_dotdot 13/0、--red 2/2；musl 批 trirv_cc 列 OK 65 / SKIP 1 / FAIL 0（共 66）；musl 批 tri-tcc 列 59/67 + 冒烟执行 CVM exit=0（HEAD 旧 strtod 同为 59/67；批脚本自 2026-11-24 d95ede3 起在冒烟步 NameError 崩掉、rc=1，冒烟从未真跑——本批补回 MAIN_SRC）；L3 默认固定点成立（冒烟 / 探针 oracle 23 例 / stage1 电池 25/0 / stage2 电池 25/0 / stage2 与 stage1 逐字节一致，rc=0）；L3 hermetic 成立（运行库 stage0≡stage1≡stage2h、self2h≡self3h 逐字节一致 920825 B、样例/拒绝 PASS，rc=0）；实现标准锁 207/0；自举探针：字面量 28 例 189832190 步、strtod 单元 592894233 步，产物均与宿主逐字节相同，两份单元跑 strtod 26 例各 9658413 步全等于判据。冷缓存全量（无缓存 worktree，python3 tests/run_all_tests.py --jobs 4）：第一遍 @ 87905c6 合计 231 套 960.8s，PASS 229 / FAIL 2 / XFAIL 0 / XPASS 0 / TIMEOUT 0——红的是 tests/trirv_cc_trampo.py 与 tests/trirv_cc_fcompound.py：两套直接拿堆探针留下的 tmp/selfhost_heap/*.trvo，主树有 leftover 所以一直绿，冷缓存里先于堆探针跑就红（测试基础设施缺陷；12-12/13 新加的套件此前只跑过主树的 fast 全量）；改用 _build_cache.ensure_trvo 按内容键现编（c974333），在无缓存 worktree 里 10/0、116/0，--red 2/2、9/9；第二遍 @ c974333 合计 231 套 874.7s，PASS 231 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0，全部通过。",
+   "decision": "用户 2026-12-13 裁决：B4.5-0 升级为架构级重写（DEF-FPARSE-01），七层、host/guest 同一份源码、S1–S8 + E1–E26 + 变异自证；舍入按 float/float.py 半升；「口头承诺一概不认…任何一项不达标，B4.5-0 不算完成，B4.5-a 不开工」。开工验真：U1-1 的「两份同构实现」被 VM 实测证伪——编译器侧（uint64 累加器 + 80 limb TriBn：第 20 位回绕、10^772 起装不下、进位写反）与 libc 侧（base-10^16 + 有损 sticky：恰 20 位有效数字小 10 倍、超限后平局舍错、大指数 VM 触顶）各有各的错，三份 Fraction oracle 是编译器侧的转写跟着同错，门禁全绿。设计：cc/declit.c 一份源码两处包含（cc/cc.c 与 libc-musl/musl/strtod.c 各自 #include）；十进制幂只以精确整数参与、全部有效数字进大数、归一化 [3^33, 3^34)、舍入半升（2r ≥ den，不是 ties-to-even——INVARIANTS I-18 初版写错，本笔订正：实现从第一天起就是半升）；窗口快速路径（层 5′，4 个 limb + 显式误差界）只出不等于精确路径就落回，不产生近似值（值域顶部字面量在 guest 上由 6000 万步降到 79 万步）。limb 底 2^32 只是运算用的进制：中间值恒 < 2^64 < 3^45、只用 × / % + − 与比较，所以同一份源码在宿主与 45-trit 的 guest 上算同一个结果。",
+   "new_suite": "tests/cc_fparse_edge.py：G-FLOAT-PARSE 同构锁——S1–S8（两处接入的是同一份内核、入口是外部链接、无 binary64 与浮点、十进制幂以精确整数参与）+ W0–W5（开窗/关窗逐字节相同、|E10| ≥ 13000 必走窗口、落回只发生在贴舍入平局邻域）+ E1–E26 边界形态逐 tryte 对判据 + L libc 列 42 批（--red 12 变异带四前置；--full；--x 三套回归护栏；基线 12 PASS / 45 FAIL，rc=1）；tests/declit_unit.py：内核白盒 12 项（大数原语 4080 / 窗口乘法链 260 / 带误差比较 5400 / 入口 722 条，gcc 严格档 + clang ASan/UBSan 两列；--red 6）；tests/cc_include_dotdot.py：DEF-INCDOT-01 13 项（--red 1）；判据 tests/_tf45_dec.py（只做数学，四套测试共用）；白盒探针 tests/corpus/declit_whitebox.c；既有三套换共享判据（float_parse 29/0、float_threeway 17/0、float_libc_e2e 4966/0）。全量套数以 runner --list 为准：231 套（此前 228，本批新增 3 套）。",
+   "gate": "本笔改编译器+libc+测试+文档+工具。最终树（sha 4a6a341a04ac19b3，15973 行；内核入口外部链接后整链重测）：快车道 rc=0（395 秒）——类型单元 16/0（495 项）、覆盖率 8/0、VMT 36/0、差分恒等成立（输入 49；目标文件接受 48 / 相同 48 / 不同 0；最终链接接受 4 / 相同 4 / 不同 0，self 920825 B；ASan/UBSan 0）、堆 16/0 峰值 21236760 = 42.2%；fparse_edge RESULT 69/0、--red 13/13；declit_unit 12/0、--red 7/7；include_dotdot 13/0、--red 2/2；musl 批 trirv_cc 列 OK 65 / SKIP 1 / FAIL 0（共 66）；musl 批 tri-tcc 列 59/67 + 冒烟执行 CVM exit=0（HEAD 旧 strtod 同为 59/67；批脚本自 2026-11-24 d95ede3 起在冒烟步 NameError 崩掉、rc=1，冒烟从未真跑——本批补回 MAIN_SRC）；L3 默认固定点成立（冒烟 / 探针 oracle 23 例 / stage1 电池 25/0 / stage2 电池 25/0 / stage2 与 stage1 逐字节一致，rc=0）；L3 hermetic 成立（运行库 stage0≡stage1≡stage2h、self2h≡self3h 逐字节一致 920825 B、样例/拒绝 PASS，rc=0）；实现标准锁 207/0；自举探针：字面量 28 例 189832190 步、strtod 单元 592894233 步，产物均与宿主逐字节相同，两份单元跑 strtod 26 例各 9658413 步全等于判据。冷缓存全量（无缓存 worktree，python3 tests/run_all_tests.py --jobs 4）：第一遍 @ 87905c6 合计 231 套 960.8s，PASS 229 / FAIL 2 / XFAIL 0 / XPASS 0 / TIMEOUT 0——红的是 tests/cc_trampo.py 与 tests/cc_fcompound.py：两套直接拿堆探针留下的 tmp/selfhost_heap/*.trvo，主树有 leftover 所以一直绿，冷缓存里先于堆探针跑就红（测试基础设施缺陷；12-12/13 新加的套件此前只跑过主树的 fast 全量）；改用 _build_cache.ensure_trvo 按内容键现编（c974333），在无缓存 worktree 里 10/0、116/0，--red 2/2、9/9；第二遍 @ c974333 合计 231 套 874.7s，PASS 231 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0，全部通过。",
    "census": [
     "cc",
     "libc-musl",
@@ -2759,7 +2759,7 @@
    "heap_peak_tryte": 21264930,
    "heap_note": "自举堆峰值测量：16 PASS / 0 FAIL（峰值 21264930 / 容量 50266112 tryte = 42.3%）",
    "decision": "基线 4795732 编 B4.5-a 源码后自举启动栈溢出。前向 &函数 预占回缩，旧计数轮混用上一轮目标和本轮位置，短分支误标且沿用陈旧目标，导致 JAL 越界或静默错跳。计数与判距分离；逐标签确认定点，判定轮只按已有标记占槽；已标记分支固定反条件短跳 + JAL。未收敛或编码与计数总槽数不符即拒绝。见 I-29、G-ASM-FIXPOINT 及平台宪章 §3.1、§4.2。",
-   "new_suite": "trirv_cc_relax_fixpoint.py，基线 RESULT PASS 22 / FAIL 58；--red 为原样重编 + M1、M3 两项有效变异，不计等价的 JAL 变异。asm_layout.c 增加 3 正例、4 边界。",
+   "new_suite": "cc_relax_fixpoint.py，基线 RESULT PASS 22 / FAIL 58；--red 为原样重编 + M1、M3 两项有效变异，不计等价的 JAL 变异。asm_layout.c 增加 3 正例、4 边界。",
    "gate": "RESULT PASS 80 / FAIL 0；RESULT PASS 3/3；trirv_cc 模块形态矩阵：96 PASS / 0 FAIL（96 项 = 形状 78：aggregate_init 31；string_init 9；declarator 15；type_qualifier 11；boundary 5；asm_layout 7；错误形态 5 与能力上限 4 各核「标签 + trirv_cc 拒绝」）；RESULT 10/0；Type ADT 单元（三列同源）：16 PASS / 0 FAIL（495 项检查）；trirv_type 覆盖率门禁：8 PASS / 0 FAIL；trirv_cc VMT 形参边界：36 PASS / 0 FAIL。差分恒等：成立。输入 49 例；基线接受 48（拒绝 1）；目标文件相同 48 / 不同 0；最终链接接受 4，相同 4 / 不同 0；ASan/UBSan 报错 0。L3 冒烟：stage1 自编译 + 样例逐字节恒等 + 运行 exit16 + 反例拒绝 PASS；L3 探针期望值 oracle：23 例与宿主 gcc 运行一致 PASS；L3 stage1 电池：25 PASS / 0 FAIL；L3 stage2 电池：25 PASS / 0 FAIL；L3 固定点：stage2 与 stage1 逐字节一致 + 样例/电池一致 PASS；L3 hermetic：运行库 stage0≡stage1≡stage2h；self2h≡self3h 逐字节一致（923714 B）+ 样例/拒绝 PASS。自举堆峰值测量：16 PASS / 0 FAIL（峰值 21264930 / 容量 50266112 tryte = 42.3%）。落账前 实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：206 PASS / 1 FAIL；fast 合计 212 套，用时 961.5s：PASS 211，FAIL 1，XFAIL 0，XPASS 0，TIMEOUT 0，MISS 0，唯一失败为标准锁（账本指纹），整轮结果保留。 落账后定向复验：实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：207 PASS / 0 FAIL；定点锁 RESULT PASS 80 / FAIL 0，--red RESULT PASS 3/3，未命中选择 --only=Z99 返回 2；模块矩阵 trirv_cc 模块形态矩阵：96 PASS / 0 FAIL；runner 单套 合计 1 套，用时 5.0s：PASS 1，FAIL 0，XFAIL 0，XPASS 0，TIMEOUT 0，MISS 0。未重跑整轮 fast。",
    "asan_audit": "实跑：diffid 候选 ASan/UBSan 列；ASan/UBSan 报错 0",
    "census": [
@@ -2787,9 +2787,9 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 21267783,
-   "heap_note": "42.3%（worktree tests/trirv_selfhost_heap.py 实测 21267783 / 50266112 tryte）",
+   "heap_note": "42.3%（worktree tests/selfhost_heap.py 实测 21267783 / 50266112 tryte）",
    "decision": "复核 I-26 的 SYMRAW 写回：编码阶段以 slot*4 计算目标地址；压缩流的真实 tryte 偏移为 off[slot]，二者低段可以不同。slot=2187×N 时 slot*4 的低段为零，旧实现省略 ADDI；若 packed off[slot]%2187 非零，write_trv2 没有低段槽可更新，程序可能静默跳错。RED 样例：2187 个远调用目标，每个固定 5 槽、返回值互异；填充函数使目标越窗。TRV_MAP 对目标列表逐个核实步长 5 且唯一的 slot%2187==0 为 lo_t1548/225261；packed tryte 698857，余 1204。宿主 oracle=2751246；旧代码压缩镜像 VM exit=0 但 stdout 为空，非压缩控制输出正确。修复：TRV2 压缩模式即使编码期 lo==0 也发 ADDI 0，为发射期保留可写槽；非压缩模式原有 lo==0 省槽行为不变。TRV_MAP 支持显式输出路径供门禁写入项目 scratch，同时保留 TRV_MAP=1 旧调试路径。见 I-30、G-TRAMPO-LO、ARCH-TRAMPO-PREFLIGHT §2。",
-   "new_suite": "既有 tests/trirv_cc_trampo.py 扩为 15/0：V1–V7 结构 + T1–T8 端到端；--red 3/3。M3 四前置：锚唯一，变异编译成功，变异编译器及 packed .trv 与原样逐字节不同，指定行为红；还核实非压缩控制仍正确。T6 用 TRV_MAP 对齐标签，T7 压缩与宿主逐值对拍，T8 非压缩控制。未增加 runner 套数。",
+   "new_suite": "既有 tests/cc_trampo.py 扩为 15/0：V1–V7 结构 + T1–T8 端到端；--red 3/3。M3 四前置：锚唯一，变异编译成功，变异编译器及 packed .trv 与原样逐字节不同，指定行为红；还核实非压缩控制仍正确。T6 用 TRV_MAP 对齐标签，T7 压缩与宿主逐值对拍，T8 非压缩控制。未增加 runner 套数。",
    "gate": "RESULT 15/0；RESULT PASS 3/3；差分恒等：成立。输入 49 例；基线接受 48（拒绝 1）；目标文件相同 48 / 不同 0；最终链接接受 4，相同 4 / 不同 0；ASan/UBSan 报错 0；L3 冒烟：stage1 自编译 + 样例逐字节恒等 + 运行 exit16 + 反例拒绝 PASS；L3 探针期望值 oracle：23 例与宿主 gcc 运行一致 PASS；L3 固定点：stage2 与 stage1 逐字节一致 + 样例/电池一致 PASS；L3 hermetic：运行库 stage0≡stage1≡stage2h；self2h≡self3h 逐字节一致（924009 B）+ 样例/拒绝 PASS；自举堆峰值测量：16 PASS / 0 FAIL（峰值 21267783 / 容量 50266112 tryte = 42.3%）。落账后标准锁 207/0；fast 全量 212 套，1022.6 秒，PASS 212 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0。",
    "asan_audit": "实跑：tools/diffid.py 候选 ASan/UBSan 列；差分恒等：成立。输入 49 例；基线接受 48（拒绝 1）；目标文件相同 48 / 不同 0；最终链接接受 4，相同 4 / 不同 0；ASan/UBSan 报错 0",
    "census": [
@@ -2816,10 +2816,10 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 21406005,
-   "heap_note": "42.6%（P5 载荷修复后 tests/trirv_selfhost_heap.py 合并树实测 21406005 / 50266112 tryte；B4-d 42.1%）",
+   "heap_note": "42.6%（P5 载荷修复后 tests/selfhost_heap.py 合并树实测 21406005 / 50266112 tryte；B4-d 42.1%）",
    "decision": "B4.5-a 起初被 B4.5 源码自举编译后启动 exit=135 阻塞。按独立缺陷规则先完成 DEF-RELAX-01（账本116）与 DEF-TRAMPO-LO-01（账本117），将官方 diffid 基线经连续性核查前移至4347419，随后恢复 B4.5-a。根因：init_encode 静态路径把 TF45 raw 当整数，负值、整数→TF45、浮点→整数和聚合体叶子均可能错；运行期 gen_init_at 的 FCVT 路径自 B4-0 起是对的。修复：按目标叶子 Type* 分派；float target / 含浮点字面量子树用 s_fval/s_ival；TF45↔整数与运行期 FCVT 同算法；窄化按类型处理；未实现的浮点算术/比较折叠与越界转换经 cx_errorf 拒绝，不回退整数折叠（N-M4-1）。初次主树 fast 211/213 的两项失败均为 P5 _Complex 静态整数载荷回归：静态递归把 double 叶子转为 TF45，而运行期 gen_init_at 依 type_has_complex/IN_CX_INIT 保留整数载荷；修复为根对象计算并递归传递 cxinit，含复数对象与运行期路径一致。I-31、架构页 arch/aggregate-init-engine、G-FLOAT-STATIC-INIT、模块矩阵 +13 形态。纯三进制目标/宿主实现边界见 TRIRV-PLATFORM-AND-BOOTSTRAP.md §1.1、§3.1、§4.2。",
-   "new_suite": "新增 tests/trirv_cc_fstatic_init.py：A 普通浮点目标53逐tryte + P5 _Complex 载荷兼容4、B 整数目标←浮点常量27、C 静态/运行期/判据三方32、D 响亮拒绝16、E结构10，共142/0；--red 参考重编 + 7 变异8/8。锁外扫掠6×66=396；aggregate_init 矩阵静态浮点加4正例+3边界，P5复数加3正例+3边界，模块矩阵109/0。runner --list共233套（fast筛选数以实际运行表为准）。",
-   "gate": "静态锁：RESULT PASS 142 / FAIL 0；--red：RESULT PASS 8/8。锁外扫掠：形态数：396（目标 6 × 初值 66）；同收同值 141；同拒 18；跳过 0；同收异值 169（新值=判据 的 169）；新拒 68（属于必须拒绝类的 68）；新收 0（=判据 的 0）；同值但≠判据 0。diffid 官方基线4347419：差分恒等：成立。输入 49 例；基线接受 48（拒绝 1）；目标文件相同 48 / 不同 0；最终链接接受 4，相同 4 / 不同 0；ASan/UBSan 报错 0。L3 冒烟：stage1 自编译 + 样例逐字节恒等 + 运行 exit16 + 反例拒绝 PASS；L3 探针期望值 oracle：23 例与宿主 gcc 运行一致 PASS；L3 固定点：stage2 与 stage1 逐字节一致 + 样例/电池一致 PASS。L3 hermetic：运行库 stage0≡stage1≡stage2h；self2h≡self3h 逐字节一致（936494 B）+ 样例/拒绝 PASS。自举堆峰值测量：16 PASS / 0 FAIL（峰值 21406005 / 容量 50266112 tryte = 42.6%）。定向复验：`trirv_cc_float_guard.py` 71/71，`trirv_cc_compound_lvalue.py` 27/0；模块矩阵：trirv_cc 模块形态矩阵：109 PASS / 0 FAIL（109 项 = 形状 91：aggregate_init 44；string_init 9；declarator 15；type_qualifier 11；boundary 5；asm_layout 7；错误形态 5 与能力上限 4 各核「标签 + trirv_cc 拒绝」）。musl trirv_cc 列（P5 载荷补丁前的 B4.5-a 探针）：OK 65 / SKIP 1 / FAIL 0；补丁后全量 fast 中登记的 musl 子套件均 PASS。gate_fast rc=0（319秒）：trirv_cc_type_unit       rc=0  Type ADT 单元（三列同源）：16 PASS / 0 FAIL（495 项检查）；trirv_type_coverage      rc=0  trirv_type 覆盖率门禁：8 PASS / 0 FAIL；trirv_cc_vmt_param        rc=0  trirv_cc VMT 形参边界：36 PASS / 0 FAIL；diffid rc=0；差分恒等：成立。输入 49 例；基线接受 48（拒绝 1）；目标文件相同 48 / 不同 0；最终链接接受 4，相同 4 / 不同 0；ASan/UBSan 报错 0；自举堆峰值测量：16 PASS / 0 FAIL（峰值 21406005 / 容量 50266112 tryte = 42.6%）；== 快车道合计 319 秒（固定四类；红即停，不带病进下一步）。此前主树 fast 初跑 211/213，2 FAIL 均为 P5 _Complex 静态整数载荷回归；修复后静态锁 142/0、--red 8/8、float_guard 71/71、compound_lvalue 27/0、模块矩阵 109/0，L3/hermetic 与 gate_fast 均通过。实现标准锁 207 PASS / 0 FAIL；P5 修复后第三轮主树 fast 213 套、986.2 秒：PASS 213 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0。历史仍保留：首轮 211/213 的 2 个 P5 静态载荷失败；第二轮 212/213 的 GCL 旧文本锚失败；GCL 锁更新后单套 48/0、--red 56/0，第三轮全绿；冷缓存全量 233 套、927.5 秒：PASS 233 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0。cpp strict oracle 首次 598.05 秒 TIMEOUT，运行器串行重试 4.03 秒 PASS（4 分片、0 未分类差异），最终状态 PASS。",
+   "new_suite": "新增 tests/cc_fstatic_init.py：A 普通浮点目标53逐tryte + P5 _Complex 载荷兼容4、B 整数目标←浮点常量27、C 静态/运行期/判据三方32、D 响亮拒绝16、E结构10，共142/0；--red 参考重编 + 7 变异8/8。锁外扫掠6×66=396；aggregate_init 矩阵静态浮点加4正例+3边界，P5复数加3正例+3边界，模块矩阵109/0。runner --list共233套（fast筛选数以实际运行表为准）。",
+   "gate": "静态锁：RESULT PASS 142 / FAIL 0；--red：RESULT PASS 8/8。锁外扫掠：形态数：396（目标 6 × 初值 66）；同收同值 141；同拒 18；跳过 0；同收异值 169（新值=判据 的 169）；新拒 68（属于必须拒绝类的 68）；新收 0（=判据 的 0）；同值但≠判据 0。diffid 官方基线4347419：差分恒等：成立。输入 49 例；基线接受 48（拒绝 1）；目标文件相同 48 / 不同 0；最终链接接受 4，相同 4 / 不同 0；ASan/UBSan 报错 0。L3 冒烟：stage1 自编译 + 样例逐字节恒等 + 运行 exit16 + 反例拒绝 PASS；L3 探针期望值 oracle：23 例与宿主 gcc 运行一致 PASS；L3 固定点：stage2 与 stage1 逐字节一致 + 样例/电池一致 PASS。L3 hermetic：运行库 stage0≡stage1≡stage2h；self2h≡self3h 逐字节一致（936494 B）+ 样例/拒绝 PASS。自举堆峰值测量：16 PASS / 0 FAIL（峰值 21406005 / 容量 50266112 tryte = 42.6%）。定向复验：`cc_float_guard.py` 71/71，`cc_compound_lvalue.py` 27/0；模块矩阵：trirv_cc 模块形态矩阵：109 PASS / 0 FAIL（109 项 = 形状 91：aggregate_init 44；string_init 9；declarator 15；type_qualifier 11；boundary 5；asm_layout 7；错误形态 5 与能力上限 4 各核「标签 + trirv_cc 拒绝」）。musl trirv_cc 列（P5 载荷补丁前的 B4.5-a 探针）：OK 65 / SKIP 1 / FAIL 0；补丁后全量 fast 中登记的 musl 子套件均 PASS。gate_fast rc=0（319秒）：cc_type_unit       rc=0  Type ADT 单元（三列同源）：16 PASS / 0 FAIL（495 项检查）；type_coverage      rc=0  trirv_type 覆盖率门禁：8 PASS / 0 FAIL；cc_vmt_param        rc=0  trirv_cc VMT 形参边界：36 PASS / 0 FAIL；diffid rc=0；差分恒等：成立。输入 49 例；基线接受 48（拒绝 1）；目标文件相同 48 / 不同 0；最终链接接受 4，相同 4 / 不同 0；ASan/UBSan 报错 0；自举堆峰值测量：16 PASS / 0 FAIL（峰值 21406005 / 容量 50266112 tryte = 42.6%）；== 快车道合计 319 秒（固定四类；红即停，不带病进下一步）。此前主树 fast 初跑 211/213，2 FAIL 均为 P5 _Complex 静态整数载荷回归；修复后静态锁 142/0、--red 8/8、float_guard 71/71、compound_lvalue 27/0、模块矩阵 109/0，L3/hermetic 与 gate_fast 均通过。实现标准锁 207 PASS / 0 FAIL；P5 修复后第三轮主树 fast 213 套、986.2 秒：PASS 213 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0。历史仍保留：首轮 211/213 的 2 个 P5 静态载荷失败；第二轮 212/213 的 GCL 旧文本锚失败；GCL 锁更新后单套 48/0、--red 56/0，第三轮全绿；冷缓存全量 233 套、927.5 秒：PASS 233 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0。cpp strict oracle 首次 598.05 秒 TIMEOUT，运行器串行重试 4.03 秒 PASS（4 分片、0 未分类差异），最终状态 PASS。",
    "asan_audit": "实跑：官方 diffid ASan/UBSan 候选列；差分恒等：成立。输入 49 例；基线接受 48（拒绝 1）；目标文件相同 48 / 不同 0；最终链接接受 4，相同 4 / 不同 0；ASan/UBSan 报错 0",
    "census": [
     "cc",
@@ -2847,9 +2847,9 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 21405807,
-   "heap_note": "42.6%（tests/trirv_selfhost_heap.py 实测 21405807 / 50266112 tryte）",
+   "heap_note": "42.6%（tests/selfhost_heap.py 实测 21405807 / 50266112 tryte）",
    "decision": "三进制口径：字 = 45 trit / 9 tryte，上界为 45 trit 全 2 = 3^45-1，首个越界值 3^45（46 trit）；第二原生进制十二进制下 12^19 在域内、12^20 越界。C 源的十进制/八进制/十六进制/二进制前缀只是拼写，判据是 trit 数。根因：旧词法的 host 分支直接 v=v*base+d，只靠末尾 v>=lim 比较；unsigned __int128 只容纳到 3^80，≥81 trit 的文本先回绕成小于 3^45 的值而静默通过（guest 分支已有 TRI_UMAX 预检但 host 没有；guest 3^45 在 long 里回绕成 0，预检同样不可省）。修法：lex 入口精确算 litlim=3^45-1（host 循环乘 3 再减一，guest 取 TRI_UMAX），每次乘加前判 uv > (litlim-ud)/ub；越界标记 sticky，后续数字不再更新累计值；host 最终比较同时检查 ovf。判据读数：45 trit 全 2 有符号语义是 -1、无符号读数是 3^45-1，测试按类型分读。",
-   "new_suite": "新增 tests/trirv_cc_int_lit.py：判据自检 2（3^44<3^45≤12^20、host 容器 3^80/3^81）+ 合法 4 形态逐值（3^44、3^44 分隔符拼写、12^19、45 trit 全 2 按 unsigned 读）+ 合法编译 2 + 越界 8 形态（3^45、12^20、3^81、3^128、82 trit 十进制拼写、3^45 的十六/二/八进制拼写）各验拒绝与零产物，共 28/0；--red 32/0（唯一变异摘除预乘守卫：合法 3^44 产物与运行值不变，82 trit 文本恢复泄漏并可运行）。tests/matrix/boundary.c 增 1 个 46-trit @reject；tests/trirv_selfhost_l3.py 增 guest 探针（3^44、12^19 合法，3^45、12^20 拒绝且不产物），runner 注册后套件 234。",
+   "new_suite": "新增 tests/cc_int_lit.py：判据自检 2（3^44<3^45≤12^20、host 容器 3^80/3^81）+ 合法 4 形态逐值（3^44、3^44 分隔符拼写、12^19、45 trit 全 2 按 unsigned 读）+ 合法编译 2 + 越界 8 形态（3^45、12^20、3^81、3^128、82 trit 十进制拼写、3^45 的十六/二/八进制拼写）各验拒绝与零产物，共 28/0；--red 32/0（唯一变异摘除预乘守卫：合法 3^44 产物与运行值不变，82 trit 文本恢复泄漏并可运行）。tests/matrix/boundary.c 增 1 个 46-trit @reject；tests/selfhost_l3.py 增 guest 探针（3^44、12^19 合法，3^45、12^20 拒绝且不产物），runner 注册后套件 234。",
    "gate": "整数字面量锁：28/0；--red：32/0；基线红锁（修前源码）10/24，泄漏形态为 82 trit 十进制与超宽十六/八进制。模块矩阵：111 PASS / 0 FAIL（错误形态 6 + 能力上限 4）。自举 L3（TRV_L3_HERMETIC=1）：冒烟 PASS；探针 oracle 23 例一致、跳过 3 个目标专属形态；stage1 电池 29/0、stage2 电池 29/0；固定点 stage2≡stage1；hermetic 运行库 stage0≡stage1≡stage2h、self2h≡self3h 逐字节一致（936526 B）+ 样例/拒绝 PASS。gate_fast rc=0（302 秒）：Type ADT 16/0（495 项）、覆盖率 8/0、VMT 36/0、差分恒等成立（目标 48/48、链接 4/4、ASan/UBSan 0）、堆 16/0 峰值 21405807 = 42.6%。",
    "asan_audit": "实跑：官方 diffid ASan/UBSan 候选列；目标文件相同 48 / 不同 0；最终链接相同 4 / 不同 0；ASan/UBSan 报错 0",
    "census": [
@@ -2861,7 +2861,7 @@
     "DEF-COND-TYPE-01：expr_type_calc 未覆盖 N_IF，运行期三目浮点结果可能静默退回 int；下一笔独立红锁。",
     "DEF-FCMP-TYPE-01、DEF-F2BOOL-CAST-01、DEF-COMPOUND-AGG-01、DEF-FNEG-CONTEXT-01：按 M4-pending 与 B4-e 排期。"
    ],
-   "evidence": "tmp/routeb/int_lit_baseline.log（修前 10/24 红锁）；修后专锁与变异输出在提交前终端记录，可复跑 tests/trirv_cc_int_lit.py / --red；L3：tmp/routeb/int_lit_l3_hermetic.log；gate_fast：tmp/routeb/int_lit_gate_fast.log（含 diffid 与堆）。",
+   "evidence": "tmp/routeb/int_lit_baseline.log（修前 10/24 红锁）；修后专锁与变异输出在提交前终端记录，可复跑 tests/cc_int_lit.py / --red；L3：tmp/routeb/int_lit_l3_hermetic.log；gate_fast：tmp/routeb/int_lit_gate_fast.log（含 diffid 与堆）。",
    "next": "DEF-INT-LIT-01 独立本地提交，不推。之后 DEF-COND-TYPE-01 三目结果类型：先红锁（_Generic(c?x:y) 双浮点臂与运行期声明初始化），再修 expr_type_calc 的 N_IF 分支并按整数真值传播，回归后独立提交；接着 DEF-FCMP-TYPE-01 / F2BOOL-CAST-01 / COMPOUND-AGG-01 与 B4-e，再走降级方言设计、HIR L2、U4-a′ 与 M4。"
   },
   {
@@ -2877,10 +2877,10 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 21436083,
-   "heap_note": "42.6%（tests/trirv_selfhost_heap.py 实测 21436083 / 50266112 tryte）",
-   "decision": "根因：expr_type_calc 没有 N_IF 分支，条件表达式恒报 int。后果两类：_Generic(c?x:y, double:…) 读 int 支；混合算术 (c?a:b)+1.0 把 TF45 raw 当整数做 i2f。修法：新增 cond_arm_type 做 C23 6.3.1.1 整数提升（bool/char 系/short/enum→int）；N_IF 分支先提升两臂、数组退化为指针、任一侧指针取指针、任一侧 P5 复数保留载体，其余走 type_usual_arith；两臂同为结构体时取结构体。声明初始化/赋值/return 三处对 N_IF 本就在 rsafe 白名单外、不做整浮换算（既有闭环），保留为回归；本条修的是类型视图与算术上下文。差分归因：三目结果类型从 int 改为无符号（size_t）后，self / trirv_arena_unit.c / trirv_type_whitebox.c 的目标层出现 SLT→SLTU、DIV→DIVU、tri_ckd_norm_s→tri_ckd_norm_u 的正确化；运行语义由 Arena 三列 16/0（宿主输出一致）、Type 白盒 16/0 与 L3 固定点交叉验证，属预期内产物变化，基线随即前移到本笔并留迁移记录。",
-   "new_suite": "新增 tests/trirv_cc_cond_type.py：G1–G6 的 _Generic 关联（双浮点/混合/long long/unsigned/指针/char 提升）+ V1–V4 运行期逐 tryte 恒等与 V5/V6 整数、结构体回归，12/0；--red 16/0（变异把 N_IF 退回恒 int：G1 读 2、V3 值被改坏；V1/V2/V4 由 rsafe 闭环保持绿，作回归）。新增 tests/matrix/cond_expr.c 模块（3 正例 + 3 边界）并登记矩阵运行器；runner 套件 235。",
-   "gate": "条件类型锁：12/0；--red：16/0；基线红锁 6/12（G1–G5 与 V3 真红）。模块矩阵：117 PASS / 0 FAIL（形状 97 + 错误形态 6 + 能力上限 4）。L3：冒烟 PASS、探针 oracle 23 例一致（跳过 3 个目标专属形态）、stage1 电池 29/0、stage2 电池 29/0、固定点 stage2≡stage1 PASS（hermetic 默认关）。gate_fast：类型 16/0（495 项）、覆盖率 8/0、VMT 36/0、堆 16/0 峰值 21436083 = 42.6%；差分两段记录——① 对旧基线 4347419：目标 48 例中 45 相同、3 不同（self、trirv_arena_unit.c、trirv_type_whitebox.c），最终链接 1/4 相同，ASan/UBSan 0，差异逐条归因为无符号三目的 SLT→SLTU、DIV→DIVU、ckd_norm_s→ckd_norm_u；② G-DIFFID 前移 4347419 → a96d2db 后以新基线复跑：目标 48/48、最终链接 4/4 相同、ASan/UBSan 0，成立。",
+   "heap_note": "42.6%（tests/selfhost_heap.py 实测 21436083 / 50266112 tryte）",
+   "decision": "根因：expr_type_calc 没有 N_IF 分支，条件表达式恒报 int。后果两类：_Generic(c?x:y, double:…) 读 int 支；混合算术 (c?a:b)+1.0 把 TF45 raw 当整数做 i2f。修法：新增 cond_arm_type 做 C23 6.3.1.1 整数提升（bool/char 系/short/enum→int）；N_IF 分支先提升两臂、数组退化为指针、任一侧指针取指针、任一侧 P5 复数保留载体，其余走 type_usual_arith；两臂同为结构体时取结构体。声明初始化/赋值/return 三处对 N_IF 本就在 rsafe 白名单外、不做整浮换算（既有闭环），保留为回归；本条修的是类型视图与算术上下文。差分归因：三目结果类型从 int 改为无符号（size_t）后，self / arena_unit.c / type_whitebox.c 的目标层出现 SLT→SLTU、DIV→DIVU、tri_ckd_norm_s→tri_ckd_norm_u 的正确化；运行语义由 Arena 三列 16/0（宿主输出一致）、Type 白盒 16/0 与 L3 固定点交叉验证，属预期内产物变化，基线随即前移到本笔并留迁移记录。",
+   "new_suite": "新增 tests/cc_cond_type.py：G1–G6 的 _Generic 关联（双浮点/混合/long long/unsigned/指针/char 提升）+ V1–V4 运行期逐 tryte 恒等与 V5/V6 整数、结构体回归，12/0；--red 16/0（变异把 N_IF 退回恒 int：G1 读 2、V3 值被改坏；V1/V2/V4 由 rsafe 闭环保持绿，作回归）。新增 tests/matrix/cond_expr.c 模块（3 正例 + 3 边界）并登记矩阵运行器；runner 套件 235。",
+   "gate": "条件类型锁：12/0；--red：16/0；基线红锁 6/12（G1–G5 与 V3 真红）。模块矩阵：117 PASS / 0 FAIL（形状 97 + 错误形态 6 + 能力上限 4）。L3：冒烟 PASS、探针 oracle 23 例一致（跳过 3 个目标专属形态）、stage1 电池 29/0、stage2 电池 29/0、固定点 stage2≡stage1 PASS（hermetic 默认关）。gate_fast：类型 16/0（495 项）、覆盖率 8/0、VMT 36/0、堆 16/0 峰值 21436083 = 42.6%；差分两段记录——① 对旧基线 4347419：目标 48 例中 45 相同、3 不同（self、arena_unit.c、type_whitebox.c），最终链接 1/4 相同，ASan/UBSan 0，差异逐条归因为无符号三目的 SLT→SLTU、DIV→DIVU、ckd_norm_s→ckd_norm_u；② G-DIFFID 前移 4347419 → a96d2db 后以新基线复跑：目标 48/48、最终链接 4/4 相同、ASan/UBSan 0，成立。",
    "asan_audit": "实跑：官方 diffid ASan/UBSan 候选列；ASan/UBSan 报错 0（产物差异已归因，不计为 sanitizer 报错）",
    "census": [
     "cc",
@@ -2907,9 +2907,9 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 21442788,
-   "heap_note": "42.7%（tests/trirv_selfhost_heap.py 实测 21442788 / 50266112 tryte）",
+   "heap_note": "42.7%（tests/selfhost_heap.py 实测 21442788 / 50266112 tryte）",
    "decision": "根因：expr_type_calc 的 N_BIN 对比较/逻辑运算没有独立分支，落到 type_usual_arith：double 上的 a==b 被标成 double，`int r=(a==b)` 把整数 0/1 再经 FCVT.W.T 当 TF45 raw 截断成 0；`(a==b)+7` 把 7 转 TF45 再加 raw，得巨大错值；long long 比较被标成 long long。修法：N_BIN 对 < > <= >= == != && || 一律返回 int（C23 6.5.8/6.5.9/6.5.13/6.5.14），位置在逗号分支之后、指针/常用算术转换之前；if/while 条件上下文不依赖该结果类型，保持不变。差分归因：仅 tests/corpus/guest_float_consts.c 变化——`if (!(d > 0.0))` 的 `!` 操作数原被视图成 double，发 SW/FLW/FCVT.F/FEQ 真值序列；现在比较为 int，直接 SLTIU。运行值不变（该语料 main 返回 0），属预期内产物变化，基线随后移本笔。",
-   "new_suite": "新增 tests/trirv_cc_cmp_type.py：C1–C3 的 _Generic 关联 int、C4–C8 整型存储与算术/逻辑上下文、C9 转 double 经 i2f、C10/C11 long long 比较，R1–R3 if/整数/char 回归，14/0；--red 18/0（撤掉比较/逻辑 int 分支：C1 读 2、C6 错值）。新增 tests/matrix/cmp_expr.c 模块（3 正例 + 3 边界）并登记矩阵运行器；runner 套件 236。",
+   "new_suite": "新增 tests/cc_cmp_type.py：C1–C3 的 _Generic 关联 int、C4–C8 整型存储与算术/逻辑上下文、C9 转 double 经 i2f、C10/C11 long long 比较，R1–R3 if/整数/char 回归，14/0；--red 18/0（撤掉比较/逻辑 int 分支：C1 读 2、C6 错值）。新增 tests/matrix/cmp_expr.c 模块（3 正例 + 3 边界）并登记矩阵运行器；runner 套件 236。",
    "gate": "比较类型锁：14/0；--red：18/0；基线红锁 4/14（C1–C9、C11 真红）。模块矩阵：123 PASS / 0 FAIL（形状 103 + 错误形态 6 + 能力上限 4）。L3：冒烟 PASS、探针 oracle 23 例一致（跳过 3 个目标专属形态）、stage1/stage2 电池 29/0、固定点 stage2≡stage1 PASS。gate_fast：类型 16/0（495 项）、覆盖率 8/0、VMT 36/0、堆 16/0 峰值 21442788 = 42.7%。差分两段：① 对旧基线 a96d2db 目标 47 相同 / 1 不同（guest_float_consts.c）、链接 3/4、ASan/UBSan 0，差异归因为 !(比较) 的整数真值化；② G-DIFFID 前移 a96d2db → bc25c21 后以新基线复跑：目标 48/48、链接 4/4、ASan/UBSan 0，成立。",
    "asan_audit": "实跑：官方 diffid ASan/UBSan 候选列；ASan/UBSan 报错 0（旧基线差异已归因）",
    "census": [
@@ -2937,9 +2937,9 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 21464991,
-   "heap_note": "42.7%（tests/trirv_selfhost_heap.py 实测 21464991 / 50266112 tryte）",
+   "heap_note": "42.7%（tests/selfhost_heap.py 实测 21464991 / 50266112 tryte）",
    "decision": "根因：浮点→_Bool 的强转与声明初始化走 eval_narrow_src 的 f2i（FCVT.W.T 向零截断），0.5 / 1e-10 变 0；实参与返回的该转换又被 float_guard 当数值整浮转换整体拒绝。另 -0.0 的 TF45 raw 非零，按 raw != 0 判真会错。修法：所有浮点→_Bool 路径统一 emit_ftruth（FEQ 与 +0.0）——eval_cast 的 TY_BOOL 分支、N_DECL 的 N_NUM 快路径与通用转换块、gen_init_at 标量转换、N_RETURN、eval_call 实参（快路径对 bool 形参的浮点实参让路，慢路径求值后真值化）；语义层 fsem_call 与 N_RETURN 仅放行「浮点→_Bool 且非复数分量」这一真值转换，其余整浮转换拦截不变。整数→_Bool 仍按非零归一；赋值语句 B4-d 已修，保留回归。",
-   "new_suite": "新增 tests/trirv_cc_f2bool.py：B1–B17 覆盖声明 / 强转 / 存 int / ±0.0 / 1e-10 / -0.5 / 实参 / 返回 / 数组元素 / 全局静态 / 赋值与复合赋值回归 / 聚合体成员 / 常量折叠，17/0；--red 21/0（强转分支退回 f2i：B2 变 0，声明路径 B1 对照仍为 1）。新增 tests/matrix/bool_conv.c 模块（3 正例 + 3 边界）并登记矩阵运行器；runner 套件 237。",
+   "new_suite": "新增 tests/cc_f2bool.py：B1–B17 覆盖声明 / 强转 / 存 int / ±0.0 / 1e-10 / -0.5 / 实参 / 返回 / 数组元素 / 全局静态 / 赋值与复合赋值回归 / 聚合体成员 / 常量折叠，17/0；--red 21/0（强转分支退回 f2i：B2 变 0，声明路径 B1 对照仍为 1）。新增 tests/matrix/bool_conv.c 模块（3 正例 + 3 边界）并登记矩阵运行器；runner 套件 237。",
    "gate": "浮点转 Bool 锁：17/0；--red：21/0；基线红锁 6/17（B1–B3、B6–B12、B16 红）。模块矩阵：129 PASS / 0 FAIL（形状 109 + 错误形态 6 + 能力上限 4）。L3：冒烟 PASS、探针 oracle 23 例一致（跳过 3 个目标专属形态）、stage1/stage2 电池 29/0、固定点 stage2≡stage1 PASS。gate_fast rc=0（305 秒）：类型 16/0（495 项）、覆盖率 8/0、VMT 36/0、差分恒等成立（目标 48/48、链接 4/4、ASan/UBSan 0）、堆 16/0 峰值 21464991 = 42.7%。",
    "asan_audit": "实跑：官方 diffid ASan/UBSan 候选列；目标 48/48、链接 4/4；ASan/UBSan 报错 0",
    "census": [
@@ -2951,7 +2951,7 @@
     "DEF-COMPOUND-AGG-01：struct S s; s *= 1; 仍被接受且不改值；下一笔独立处理（低优先）。",
     "DEF-FNEG-CONTEXT-01：并入 B4-e 的 fsem 逐形态放行。"
    ],
-   "evidence": "tmp/routeb/f2bool_l3.log；tmp/routeb/f2bool_gate_fast.log（含 diffid 与堆）；专锁与变异的复跑命令为 python3 tests/trirv_cc_f2bool.py [--red]。",
+   "evidence": "tmp/routeb/f2bool_l3.log；tmp/routeb/f2bool_gate_fast.log（含 diffid 与堆）；专锁与变异的复跑命令为 python3 tests/cc_f2bool.py [--red]。",
    "next": "本地提交本笔修复，不推。随后 DEF-COMPOUND-AGG-01：聚合体左值配整数/浮点右值的复合赋值必须拒绝且无产物，同时回归合法标量与指针算术；然后 B4-e 契约清零（含 DEF-FNEG-CONTEXT-01）、降级方言设计、HIR L2、U4-a′ 与 M4。"
   },
   {
@@ -2967,9 +2967,9 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 21308112,
-   "heap_note": "42.4%（tests/trirv_selfhost_heap.py 实测 21308112 / 50266112 tryte）",
+   "heap_note": "42.4%（tests/selfhost_heap.py 实测 21308112 / 50266112 tryte）",
    "decision": "根因：复合赋值的聚合体左值检查原先在 fsem 的 N_ASSIGN 里，且受 FLOAT_SEEN 门控——`struct S s; s *= 1;` 两侧都非浮点，语义走查整体跳过，解析后按 s = s * 1 放行，代码生成整块拷贝，值静默不变（浮点右值一半已在 B4-d 拒掉）。修法：判据前移到解析层复合赋值展开处、紧跟左值解析之后（C23 6.5.16.2 要求可修改算术类型左值，指针仅 += / -=）：expr_type_adt(l) 为 TY_STRUCT/TY_UNION 即 cx_errorf 拒绝，诊断含 compound assignment 与注释引用；解析错误天然保证零产物，且不受 FLOAT_SEEN 门控。删除 fsem 处同款检查（受门控、覆盖不到）。合法标量、成员、数组成员、指针 += / -=、结构体普通赋值与浮点复合赋值不受影响。",
-   "new_suite": "新增 tests/trirv_cc_compound_agg.py：10 个聚合体负例（struct 八个运算符、union +=、解引用指针 /=）+ 8 个正例（标量各运算符、成员/指针算术、结构体普通赋值、浮点复合赋值），18/0；--red 21/0（判据替换为 if(0)：负例重新被接受并产物）。tests/matrix/boundary.c 增 3 个 @reject（struct *=、union +=、*p /=），模块矩阵 135/0；runner 套件 238。",
+   "new_suite": "新增 tests/cc_compound_agg.py：10 个聚合体负例（struct 八个运算符、union +=、解引用指针 /=）+ 8 个正例（标量各运算符、成员/指针算术、结构体普通赋值、浮点复合赋值），18/0；--red 21/0（判据替换为 if(0)：负例重新被接受并产物）。tests/matrix/boundary.c 增 3 个 @reject（struct *=、union +=、*p /=），模块矩阵 135/0；runner 套件 238。",
    "gate": "聚合体复合赋值锁：18/0；--red：21/0；基线红锁 8/18（10 个聚合体负例全部 rc=0 且产物）。模块矩阵：135 PASS / 0 FAIL。L3：冒烟 PASS、探针 oracle 23 例一致（跳过 3 个目标专属形态）、stage1/stage2 电池 29/0、固定点 stage2≡stage1 PASS（hermetic 默认关）。gate_fast rc=0（303 秒）：类型 16/0（495 项）、覆盖率 8/0、VMT 36/0、差分恒等成立（输入 49、基线接受 48、目标相同 48/48、最终链接 4/4、ASan/UBSan 0）、堆 16/0 峰值 21308112 = 42.4%。实现标准锁：写账本前 206 PASS / 1 FAIL（唯一失败为账本指纹过期，即本条缺失）；落账后复跑见 next。",
    "asan_audit": "实跑：官方 diffid ASan/UBSan 候选列；目标 48/48、链接 4/4；ASan/UBSan 报错 0",
    "census": [
@@ -2982,8 +2982,8 @@
     "OBS-RELAX-TEXT-01：RAW 文本长分支两槽计数可能只发一槽；读码观察，未复现，专项复核。",
     "OBS-TCC-STRTOD-PROTO-01：tri-tcc 列 strtod 原型与定义不一致；冻结列（ADR-17）只记不修。"
    ],
-   "evidence": "tmp/routeb/cagg_l3.log；tmp/routeb/cagg_gate_fast.log；tmp/routeb/cagg_stdlock.log；专锁与变异复跑命令为 python3 tests/trirv_cc_compound_agg.py [--red]。",
-   "next": "落账后复跑 tests/trirv_selfhost_std_lock.py 应 207/0，然后本地提交本笔（不推）。B4.5-b/c/d 三项（DEF-FCMP-TYPE-01 / DEF-F2BOOL-CAST-01 / DEF-COMPOUND-AGG-01）至此全部销项；剩 M3.5 执行表 ⑤ B4-e 契约清零（含 DEF-FNEG-CONTEXT-01）、⑥ 降级方言设计、⑦ HIR L2 越界检查、⑧ U4-a′ 窄化与终验，之后才签 M4 启动；第一段推送边界仍待 B4-e 验收。"
+   "evidence": "tmp/routeb/cagg_l3.log；tmp/routeb/cagg_gate_fast.log；tmp/routeb/cagg_stdlock.log；专锁与变异复跑命令为 python3 tests/cc_compound_agg.py [--red]。",
+   "next": "落账后复跑 tests/selfhost_std_lock.py 应 207/0，然后本地提交本笔（不推）。B4.5-b/c/d 三项（DEF-FCMP-TYPE-01 / DEF-F2BOOL-CAST-01 / DEF-COMPOUND-AGG-01）至此全部销项；剩 M3.5 执行表 ⑤ B4-e 契约清零（含 DEF-FNEG-CONTEXT-01）、⑥ 降级方言设计、⑦ HIR L2 越界检查、⑧ U4-a′ 窄化与终验，之后才签 M4 启动；第一段推送边界仍待 B4-e 验收。"
   },
   {
    "batch": "B4-e 契约清零（2026-12-14）：fsem 与 float_guard 对账——一元负浮点性、混合 &&/||、返回值/实参/三目混合臂的标量整浮转换、已知签名函数指针实参；收尾同批修 _Complex 复合赋值误拒与 TRVO 旧期望",
@@ -2998,9 +2998,9 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 23415525,
-   "heap_note": "46.6%（tests/trirv_selfhost_heap.py 实测 23415525 / 50266112 tryte；较 0349cb7 的 21308112 升 4.2 点，源码 +121 行；未做变体二分，按实测记账）",
+   "heap_note": "46.6%（tests/selfhost_heap.py 实测 23415525 / 50266112 tryte；较 0349cb7 的 21308112 升 4.2 点，源码 +121 行；未做变体二分，按实测记账）",
    "decision": "B4-e 把浮点契约的暂时拦截清零，五层修复：① fsem 的 N_UN 恒返回 0，一元负的浮点性不传播（DEF-FNEG-CONTEXT-01）——返回 float_neg_ok。② &&/|| 原先要求两侧都是浮点，eval_bin 也按「两侧都浮点」选 FEQ 或 SLTU；改为每侧按自己的类型取真值（浮点 FEQ(a,+0.0)、整数/指针/数组 SLTU），truth_scalar_ok 放行标量，混合 -0.0 语义正确。③ 返回值：fsem 不做 float_conv_ok、N_RETURN 无 FCVT；补判据 + emit_fcvt_raw，A0_DIRECT 在需要转换时让路，walker 补 N_RETURN 槽。④ 实参：fsem_call 只比浮点性、eval_call 快路径直接装载、慢路径裸存；已知签名 fnptr 的整数实参（fp(1)）不查签名也不转换，是活的静默错编（T19 guest 0 / 宿主 65）。补 float_conv_ok、call_param_adt（签名→名字→ptype 解析期表，fsem 能看见局部函数指针）、快路径让路、慢路径 FCVT、walker N_CALL 槽；未知名 fnptr 保留 ABI 守卫。⑤ 三目：fsem 两臂浮点性不同即拒、eval N_IF 裸搬；补 float_conv_ok + 选中臂 FCVT + walker N_IF 槽。保留项逐条分类为 C 约束（% %= ~ switch 下标 指针↔浮点 聚合体复合）与实现边界（复数载体、hex 浮点、未知签名 fnptr），见 docs/B4E-CONTRACT.md §三。同批收尾：冷全量前对账抓到 0349cb7 的 parse 层聚合体判据把 _Complex 载体（struct __trv_complex，语义是算术类型）误拒（compound_lvalue 26/1），加 type_is_complex_t 排除并补正例；TRVO e2e 的「整数直传 double 形参必拒」旧期望改为经 FCVT 接受。",
-   "new_suite": "新增 tests/trirv_cc_b4e_contract.py：T 组 22 形态与宿主同源程序 stdout 逐值对拍（一元负四处、返回两处、实参四处、逻辑/指针/数组四处、三目四处、已知签名 fnptr 两处、A0_DIRECT 与嵌套实参两处）+ R 组 10 保留项（拒绝 + 诊断 + C 约束/实现边界分类 + 宿主类别核对）+ 8 结构锚点；43/0，--red 6 个变异（N_UN/混合逻辑/返回值/实参/三目/快路径让路）全真红。基线红锁 21/43（T19 静默错值）。float_guard 收缩为 60/60（只留保留项）；compound_agg 19/0（含 _Complex 正例）、--red 22/0；runner 套件 239。",
+   "new_suite": "新增 tests/cc_b4e_contract.py：T 组 22 形态与宿主同源程序 stdout 逐值对拍（一元负四处、返回两处、实参四处、逻辑/指针/数组四处、三目四处、已知签名 fnptr 两处、A0_DIRECT 与嵌套实参两处）+ R 组 10 保留项（拒绝 + 诊断 + C 约束/实现边界分类 + 宿主类别核对）+ 8 结构锚点；43/0，--red 6 个变异（N_UN/混合逻辑/返回值/实参/三目/快路径让路）全真红。基线红锁 21/43（T19 静默错值）。float_guard 收缩为 60/60（只留保留项）；compound_agg 19/0（含 _Complex 正例）、--red 22/0；runner 套件 239。",
    "gate": "契约锁 43/0、--red 6/6；float_guard 60/60；compound_agg 19/0、--red 22/0；compound_lvalue 27/0；trvo_e2e 36/0；cond_type 12/0、cmp_type 14/0、float_convert 58/0、fcmp_emit 39/0、ftruth 34/0、fneg 24/0、fcompound 116/0、f2i 16/0、f2bool 17/0、fstatic_init 142/0、fparse_edge 69/0。模块矩阵 135/0。锁外语料扫掠（旧=0349cb7，49 输入）：两侧接受 48、旧拒新收 0、旧收新拒 0、产物不同 0。gate_fast（最终源码 f341e77c）rc=0、317 秒：类型 16/0（495 项）、覆盖率 8/0、VMT 36/0、diffid 成立（输入 49、基线接受 48、目标 48/48、链接 4/4、ASan/UBSan 0）、堆 16/0 峰值 23415525=46.6%。L3：冒烟 PASS、oracle 23 例一致、stage1/stage2 电池 29/0、固定点 stage2≡stage1 PASS（hermetic 默认关）。标准锁与冷缓存全量见 next/evidence。 标准锁：207 PASS / 0 FAIL。冷缓存全量：239 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，用时 742.8s（TRV_CC_STRICT=1，detached worktree @04b2313）。",
    "asan_audit": "实跑：官方 diffid ASan/UBSan 候选列；目标 48/48、链接 4/4；ASan/UBSan 报错 0",
    "census": [
@@ -3031,8 +3031,8 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 23429169,
-   "heap_note": "46.6%（tests/trirv_selfhost_heap.py 实测 23429169 / 50266112 tryte；较 B4-e 的 23415525 升 13,644 tryte = +0.06%，源码 +34 行；未做变体二分，按实测记账）",
-   "decision": "M3-04 把转换的窄化语义收敛成一处规则，清掉转换矩阵红锁的四个缺陷族：① 常量三路径（const_eval 的 N_CAST、s_static 的 N_CAST、s_ival 的 cast）统一走 conv_narrow_const——char/__tbool 取 floor mod 243（0..242）、_Bool 取真值、__tint2 mod 3^20 折回有符号，浮点源让路给静态浮点编码路径。② 运行期 eval_cast 的 char/__tbool 分支改用 mod_floor_imm（REMU 单条：无符号余数即 floor mod，负值按 3^45−v 解释仍落 0..m−1），此前 (char)-1 得 255。③ return 路径补窄化（N_RETURN 通用路径 + 直接调用 a0 快路径让路），此前 return 300 得 44。证据：tests/trirv_cc_conv_matrix.py 56/0（--baseline 0 XPASS）；Golden 130 20/0；堆 46.6%。 差分恒等分离证据：49 例中 43 例逐字节不变；5 例变化（self、trirv_type_whitebox、cpp_lexer、cpp_parser_expr、cpp_sema_dump）逐一核对都含窄化站点（(char) 强转 0–7 处 / char 返回定义 0–2 个 / static char 对象 0–9 个），无窄化站点的输入零变化——变化面恰为修复面。"
+   "heap_note": "46.6%（tests/selfhost_heap.py 实测 23429169 / 50266112 tryte；较 B4-e 的 23415525 升 13,644 tryte = +0.06%，源码 +34 行；未做变体二分，按实测记账）",
+   "decision": "M3-04 把转换的窄化语义收敛成一处规则，清掉转换矩阵红锁的四个缺陷族：① 常量三路径（const_eval 的 N_CAST、s_static 的 N_CAST、s_ival 的 cast）统一走 conv_narrow_const——char/__tbool 取 floor mod 243（0..242）、_Bool 取真值、__tint2 mod 3^20 折回有符号，浮点源让路给静态浮点编码路径。② 运行期 eval_cast 的 char/__tbool 分支改用 mod_floor_imm（REMU 单条：无符号余数即 floor mod，负值按 3^45−v 解释仍落 0..m−1），此前 (char)-1 得 255。③ return 路径补窄化（N_RETURN 通用路径 + 直接调用 a0 快路径让路），此前 return 300 得 44。证据：tests/cc_conv_matrix.py 56/0（--baseline 0 XPASS）；Golden 130 20/0；堆 46.6%。 差分恒等分离证据：49 例中 43 例逐字节不变；5 例变化（self、trirv_type_whitebox、cpp_lexer、cpp_parser_expr、cpp_sema_dump）逐一核对都含窄化站点（(char) 强转 0–7 处 / char 返回定义 0–2 个 / static char 对象 0–9 个），无窄化站点的输入零变化——变化面恰为修复面。"
   },
   {
    "batch": "M3-05 F1-b 判据单一实现（2026-12-14）：conv_classify 成为唯一分类判据（ILLEGAL/NONE/I2F/F2I/TRUTH），float_conv_ok 退化为纯委托，eval_cast 的整浮发射改走判据；L13 棘轮上锁",
@@ -3047,7 +3047,7 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 23454531,
-   "heap_note": "46.7%（tests/trirv_selfhost_heap.py 实测 23454531 / 50266112 tryte；较 M3-04 的 23429169 升 25,362 tryte = +0.05%，源码 +12 行；未做变体二分，按实测记账）",
+   "heap_note": "46.7%（tests/selfhost_heap.py 实测 23454531 / 50266112 tryte；较 M3-04 的 23429169 升 25,362 tryte = +0.05%，源码 +12 行；未做变体二分，按实测记账）",
    "decision": "F1-b 把「什么算整浮转换、要发哪一种」收敛到一处：新增 conv_classify(from,to)（非法 / 表示相同 / 整数→浮点 / 浮点→整数 / 真值五类，与 cc/hir.h 的 H_CONV_* 对齐）。fsem 的 float_conv_ok 从 20 行谓词退化为 ≤15 行纯委托（保留两条旧口径：同浮点性不算整浮转换；浮点→_Bool 放行而整数→_Bool 由 Bool 专门判据管；复数分量仍拒），eval_cast 的发射分支改用判据结果选 FCVT。标准锁新增 L13：conv_classify 定义必须恰 1 次、float_conv_ok 必须含委托且 ≤15 行，并有能红自证。证据：转换矩阵 56/0；Golden 130 20/0；差分恒等与基线 304ee8e 逐字节相同（对象 48/48、链接 4/4、ASan/UBSan 0）——证明是纯收敛；L3 电池 29/0 ×2 与固定点 PASS；std_lock 209/0（新增 L13 两项）。"
   },
   {
@@ -3063,11 +3063,11 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 23454729,
-   "heap_note": "46.7%（tests/trirv_selfhost_heap.py 实测 23454729 / 50266112 tryte；较 M3-05 的 23454531 升 198 tryte，纯字符串长度差异；未做变体二分，按实测记账）",
-   "decision": "命名规范化第一批：目录即命名空间，去掉 cc/ 核心文件的 trirv_ 冗余前缀。纯改名，不改逻辑：源文件内容只随 #include 文件名与诊断标签变化（trirv_cc.c→cc.c 等），全仓 169 个文件里的路径引用同步替换。标准锁的源码发现从「trirv_ 前缀」改为 CORE_SOURCES 白名单 + 运行时单元排除；自举入口 _build_cache.CCSRC、diffid 的 BASE_FILES、L3/heap 的 SRC、三列探针与文档锚点一并更新。验收：std_lock、宿主构建、diffid 48/48 + 4/4、Golden 130、tri-tcc 列 130、L3 固定点、gate_fast 五类全过；产物逐字节不变（源语义未动）。libc-musl/musl_tri/ 的 *_tri 一族留作库目录单独一批（避免半套改名）。"
+   "heap_note": "46.7%（tests/selfhost_heap.py 实测 23454729 / 50266112 tryte；较 M3-05 的 23454531 升 198 tryte，纯字符串长度差异；未做变体二分，按实测记账）",
+   "decision": "命名规范化第一批：目录即命名空间，去掉 cc/ 核心文件的 trirv_ 冗余前缀。纯改名，不改逻辑：源文件内容只随 #include 文件名与诊断标签变化（trirv_cc.c→cc.c 等），全仓 169 个文件里的路径引用同步替换。标准锁的源码发现从「trirv_ 前缀」改为 CORE_SOURCES 白名单 + 运行时单元排除；自举入口 _build_cache.CCSRC、diffid 的 BASE_FILES、L3/heap 的 SRC、三列探针与文档锚点一并更新。验收：std_lock、宿主构建、diffid 48/48 + 4/4、Golden 130、tri-tcc 列 130、L3 固定点、gate_fast 五类全过；产物逐字节不变（源语义未动）。libc-musl/musl/ 的 *_tri 一族留作库目录单独一批（避免半套改名）。"
   },
   {
-   "batch": "RENAME 全量去前缀第二批（2026-12-14）：cc/ 12 个运行时单元、vm/ 4 个、libc-musl/musl_tri 27 个 *_tri、Python/工具 20 个；根符号链接重指",
+   "batch": "RENAME 全量去前缀第二批（2026-12-14）：cc/ 12 个运行时单元、vm/ 4 个、libc-musl/musl 27 个 *_tri、Python/工具 20 个；根符号链接重指",
    "commit": "本笔（RENAME-2）",
    "src_sha256_16": "cd7fdbaaf42f737c",
    "lines": 16490,
@@ -3079,8 +3079,24 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 23455107,
-   "heap_note": "46.7%（tests/trirv_selfhost_heap.py 实测 23455107 / 50266112 tryte；较 RENAME 第一笔的 23454729 升 378 tryte，纯注释路径长度差异；按实测记账）",
-   "decision": "命名规范化第二批：去前缀覆盖全部源文件——cc/ 的 12 个 guest 运行时单元（libc/musl/stdio/crt/bin/binmem/bchar_libc/busybox/firmware/guest_math/guest_mem/mem_bytes）、vm/ 的 4 个（vm.c 与三个探针）、libc-musl/musl_tri 的 27 个 *_tri.c（含 stdio_tri/lock_tri.c）、Python 与工具 20 个（cc.py/cc_backend.py、isa/asm.py、isa/isa.py、float/float.[ch]、wasm/wasm.py、debugger/dbg.py、tools 5 个、bench 6 个、abi/abi.json）。全仓 171+68 个文件的引用同步；根符号链接重指到新目标。cc/cc.c 只随注释里的路径变化，逻辑未动。锁的 NON_COMPILER_SOURCES 与 CORE_SOURCES 已按新名维护。验收：std_lock 211/0（账本第 128 条）、宿主构建、diffid 48/48 + 4/4、Golden 130、tri-tcc 列 130、L3 固定点、gate_fast 与全量套件。"
+   "heap_note": "46.7%（tests/selfhost_heap.py 实测 23455107 / 50266112 tryte；较 RENAME 第一笔的 23454729 升 378 tryte，纯注释路径长度差异；按实测记账）",
+   "decision": "命名规范化第二批：去前缀覆盖全部源文件——cc/ 的 12 个 guest 运行时单元（libc/musl/stdio/crt/bin/binmem/bchar_libc/busybox/firmware/guest_math/guest_mem/mem_bytes）、vm/ 的 4 个（vm.c 与三个探针）、libc-musl/musl 的 27 个 *_tri.c（含 stdio/lock_tri.c）、Python 与工具 20 个（cc.py/cc_backend.py、isa/asm.py、isa/isa.py、float/float.[ch]、wasm/wasm.py、debugger/dbg.py、tools 5 个、bench 6 个、abi/abi.json）。全仓 171+68 个文件的引用同步；根符号链接重指到新目标。cc/cc.c 只随注释里的路径变化，逻辑未动。锁的 NON_COMPILER_SOURCES 与 CORE_SOURCES 已按新名维护。验收：std_lock 211/0（账本第 128 条）、宿主构建、diffid 48/48 + 4/4、Golden 130、tri-tcc 列 130、L3 固定点、gate_fast 与全量套件。"
+  },
+  {
+   "batch": "RENAME 全量第三批（2026-12-14）：tests 242 个文件去 trirv_ 前缀；tri 项目标记清零（libc-musl/musl_tri→musl、arch→arch、stdio→stdio、tri_stdio→stdio、batch_musl_tcc、gen_isa_h、tri_port_rt→port_rt、solver 三个 *_tri）；根兼容符号链接删除；shell/文档引用同步",
+   "commit": "本笔（RENAME-3）",
+   "src_sha256_16": "01f72870f03bf43e",
+   "lines": 16490,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23454855,
+   "heap_note": "46.7%（tests/selfhost_heap.py 实测 23454855 / 50266112 tryte；较前一笔升 3,748 tryte，纯注释路径长度差异；按实测记账）",
+   "decision": "去前缀第三批，落地「目录=命名空间、文件名=职责」到测试与库目录：tests/ 下 238 个 trirv_*.py 与 4 个 corpus 白盒文件去掉项目前缀（runner 注册表、HEAVY 集合、impact 分流、文档引用同批改）；libc-musl 的 musl_tri/arch/stdio 目录与 tri_stdio.c/atomic_tri.h/syscall_tri.h 去掉 tri 标记；batch_musl_tri_tcc.py→batch_musl_tcc.py、isa/gen_tri_isa_h.py→gen_isa_h.py、cpp/c/port/tri_port_rt.c→port_rt.c、solver/c 三个 *_tri.c 去后缀；根目录 14 个兼容符号链接删除（仓内引用已走新路径）。保留的 tri/trit 属领域词或冻结工具名：tinycc/tri-isa.h 与 tri-tcc 全列（ADR-17 冻结）、trit（三值数字单位）、tri_isa_guard/tri_musl_e2e/tri_tcc_e2e（指 tri-tcc 列与 tri-isa.h），已在 CODING-STYLE 例外段写明。验收：py_compile 全过；受影响的 musl_rewrite/qsort_rewrite/strtol_rewrite/p_trit/tri_musl/tri_tcc/bignum/gf3 套件单测全绿；tri-isa 守卫 113/0（重新生成头）；std_lock 与全量套件见下一条。"
   }
  ]
 }

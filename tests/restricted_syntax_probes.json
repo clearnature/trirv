@@ -3,7 +3,7 @@
  "marker": "TRV-RESTRICTED-SYNTAX",
  "entries": [
   {
-   "file": "tests/trirv_cc_vmt_param.py",
+   "file": "tests/cc_vmt_param.py",
    "kind": "2D-VLA-param",
    "intent": "VMT 能力支持（动态扩容已修 DEF-VMT-01 静默错码）；2D-VLA 形参是「支持但不推荐」写法，不是不支持。若动态扩容再现边界风险，隔离范围升级为「任何门禁必跑边界检测」（不再只是手动隔离）",
    "scope": "仅该套件的隔离用例；不得复制进 tests/corpus 或自举源码",
@@ -17,7 +17,7 @@
    "gate": "手动，不进任何门禁"
   },
   {
-   "file": "tests/trirv_cc_big_const_mul.py",
+   "file": "tests/cc_big_const_mul.py",
    "kind": "large-const-boundary",
    "intent": "大常量乘法展开失控（DEF-MUL-01/02/OUT-01）的回归；3^20/3^30 级常量不是典型业务写法",
    "scope": "仅该专用套件；期望值走宿主对拍，不扩散到常规语料",

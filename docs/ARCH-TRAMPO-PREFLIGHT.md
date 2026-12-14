@@ -73,7 +73,7 @@ JALR rd, 0(t3)       # rd 沿用原 JAL rd：RA=链接返回 / ZERO=纯跳
 | 强制越界 | far（20 万语句，JAL≈800096 tryte > 797161）编译成功、VM 输出与宿主 gcc 一致（400002） |
 | 低段边界 | T6 从实际标签槽表断言命中 slot 225261 = 2187×103，packed tryte 698857（余 1204）；T7 压缩 VM 与宿主均输出 2751246；T8 非压缩控制组同值；旧省槽变异输出为空（VM rc=0） |
 | 空间影响 | near（4 万语句，JAL≈16 万 tryte < 窗）指令数 44851 不变、零 veneer 膨胀 |
-| 独立锁 | `tests/trirv_cc_trampo.py` 15/0（V1–V7 + T1–T8）；`--red` 3/3（两项越窗变异 + M3 低段省槽变异，且非压缩控制仍绿） |
+| 独立锁 | `tests/cc_trampo.py` 15/0（V1–V7 + T1–T8）；`--red` 3/3（两项越窗变异 + M3 低段省槽变异，且非压缩控制仍绿） |
 | 公共回归 | diffid 48/48 + 4/4、ASan/UBSan 0；L3 与 hermetic 固定点 PASS；堆 42.3%；fast 212/212 PASS、0 FAIL/XFAIL/XPASS/TIMEOUT（1022.6 秒） |
 
 ## 4. 对后续批次的影响

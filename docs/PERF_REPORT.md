@@ -36,10 +36,10 @@ switch 版与 computed-goto 版同步替换。
 
 ## 正确性回归（优化后全绿）
 - `test_isa_completeness.py`: 73/73
-- `trirv_difftest.py`（Python VM vs 优化后 C VM）: 11/11
+- `difftest.py`（Python VM vs 优化后 C VM）: 11/11
 - 12 套 e2e：全部通过（array/ptr/struct/stackargs/vararg/malloc/syscall/byvalue/fmt/csr/multiarray/cc/e2e）
 - fuzz：ALU 1500 / MEM 1000 / CSR 800 例全 MATCH
-- `trirv_mdiff.py`: 700/700；`adiff.py`: 单线程/SMP 全 PASS
+- `mdiff.py`: 700/700；`adiff.py`: 单线程/SMP 全 PASS
 
 ## 与本地 M2 原生的实测差距（同算法、内部计时、防闭式）
 
@@ -468,8 +468,8 @@ TF 浮点（F 扩展）在 C VM 上的成本画像，回答立项书三个评估
 cd /Users/zesheng/ai-lab/trirv
 ./build.sh                                    # 重建最优二进制
 python3 test_isa_completeness.py              # 73/73
-python3 trirv_difftest.py                     # 11/11
-python3 trirv_fuzz.py && python3 trirv_fuzz_mem.py && python3 trirv_fuzz_csr.py
+python3 difftest.py                     # 11/11
+python3 fuzz.py && python3 fuzz_mem.py && python3 fuzz_csr.py
 python3 - <<'PY'                              # 快速吞吐自检
 import subprocess,re
 for p in ['sum','mul','mem']:

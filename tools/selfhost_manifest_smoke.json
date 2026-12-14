@@ -107,12 +107,12 @@
       ]
     ],
     "gates": [
-      "tests/trirv_bin_runtime.py",
-      "tests/trirv_binint_dialect.py",
-      "tests/trirv_tri_tcc_e2e.py",
-      "tests/trirv_float_e2e.py",
-      "tests/trirv_float_vm_cvt.py",
-      "tests/trirv_float_libc_e2e.py",
+      "tests/bin_runtime.py",
+      "tests/binint_dialect.py",
+      "tests/tri_tcc_e2e.py",
+      "tests/float_e2e.py",
+      "tests/float_vm_cvt.py",
+      "tests/float_libc_e2e.py",
       "tests/run_all_tests.py"
     ]
   },

@@ -1190,7 +1190,7 @@ static int pp_lexnorm(char *dst,int cap,const char *src){
 /* 打开 include：原始路径优先（宿主上原本打得开的路径一字不动）；打不开且能词法规范化时，用规范化后的
  * 路径重试，成功就把 full 换成实际打开的路径。VM 沙箱拒绝带 ".." 的路径（vm/vm.c 6.3b）：自举之后
  * "../../x" 这类 include 只有这样才解析得了——同一个编译器源码，宿主靠操作系统解析 `..`，guest 被沙箱
- * 拒（DEF-INCDOT-01，锁 tests/trirv_cc_include_dotdot.py）。开头的 ".." 规范化消不掉，仍被沙箱拒。 */
+ * 拒（DEF-INCDOT-01，锁 tests/cc_include_dotdot.py）。开头的 ".." 规范化消不掉，仍被沙箱拒。 */
 static FILE *pp_open_inc(char *full,int cap){
     FILE *fp=fopen(full,"r");
     if(!fp){                                       /* 原始路径打不开：词法规范化后重试 */
@@ -1662,7 +1662,7 @@ static void pp_reset(void){
    自编译约 6.2 万个小块，guest 上每块连头 27 tryte，共约 1.7M。驻留后同文本共享
    一份，读侧（strcmp/strlen）不变，也不依赖指针序。表在堆上（不占静态数据区），
    开放寻址，装填过 7 成即翻倍；下标取模，不假设表长是 2 的幂。 */
-/* 乘加散列（不用 FNV-1a 的 ^：实现标准锁禁用二元位运算，见 tests/trirv_selfhost_std_lock.py
+/* 乘加散列（不用 FNV-1a 的 ^：实现标准锁禁用二元位运算，见 tests/selfhost_std_lock.py
  * E 条）。乘子与 2^32、3^45 都互素，逐字符可逆；散列值只在本次进程内使用。 */
 static unsigned str_hash(const char*s,int len){
     unsigned h=2166136261u;
@@ -3440,7 +3440,7 @@ static Type *expr_type_adt(Node*n);                  /* P1.5：唯一的表达�
  * 口径：与运行期**逐条对齐**——算术按 45-trit 有符号字回绕；位运算按**三值本征**
  * （AND=min、OR=max、XOR=(a+b) mod 3，逐 trit；移位=乘/除 3 的幂；~ = -x-1）。
  * 黄金例见 docs/ARCH-ROUTE-B-BLUEPRINT.md STD-TRV-ABI-01（1<<1=3、6^3=0、13&7=4 …）。
- * 每条规则都以 VM 运行期为准，门禁 tests/trirv_cc_const_eval.py 让宿主与 guest 两列的
+ * 每条规则都以 VM 运行期为准，门禁 tests/cc_const_eval.py 让宿主与 guest 两列的
  * 折叠结果都对齐运行期实测。
  * 返回 0 = 非常量（含变量/调用/浮点），调用方决定拒绝还是回退。 */
 static int const_eval(Node*n, tri_wide*out);
@@ -8662,7 +8662,7 @@ static int hir_l1_check(long long r,int idx,HirDiag *dg){
 /* A12/A16 白盒自检（TRV_HIR_SELFTEST=1，只报不写产物）：**用例由 REC_SPEC 表生成**。
  * 逐行遍历表：每行造 1 条合法样本 + 1 条「ts=NONE」违规 + 每个非 DOM_ANY 字段各 1 条越界样本
  * （指令行额外加 1 条「索引越界」）。这样表加一行，用例自动多几条，不需要人记得补。
- * 条数由 `tests/trirv_cc_hir_spec_lock.py` 按同一张表独立重算并与这里的 n 对齐——两边不一致即红，
+ * 条数由 `tests/cc_hir_spec_lock.py` 按同一张表独立重算并与这里的 n 对齐——两边不一致即红，
  * 这是「表改了校验器没改 / 校验器改了表没改」的机检口径（同源不等于同码）。
  * 另外三条不依赖表的边界样本（tsrc=4 越界 / kind=5 空洞 / kind 溢出 243 打包不可逆）保留。 */
 static int hir_l1_selftest(void){
@@ -14810,8 +14810,8 @@ static int tf45_selftest(void){
  * （1e800 静默错编、1e20000 让编译器挂死）、尾数进位方向写反（值成 1/9）、没有值域检查、遇 C23 数字
  * 分隔符即停（1'000.5 编成 1.0）。2026-12-13 用户裁决升级为架构级重写：
  *   cc/declit.c 是唯一实现（七层；线性小商除法；尾部精确细化，没有位数上限；显式值域与指数检查），
- *   本文件与 libc-musl/musl_tri/strtod.c 各自 #include 它——host/guest 同构。
- *   纪律见 docs/hard-gates.md G-FLOAT-PARSE，锁见 tests/trirv_cc_fparse_edge.py。
+ *   本文件与 libc-musl/musl/strtod.c 各自 #include 它——host/guest 同构。
+ *   纪律见 docs/hard-gates.md G-FLOAT-PARSE，锁见 tests/cc_fparse_edge.py。
  * 这里只剩薄封装：内核给 (hi, lo) 两个 64 位半部，拼成 45-trit 字。 */
 #include "declit.c"
 static tri_uw trv_dec_to_tf45(const char *s,int len){
@@ -15118,7 +15118,7 @@ static int emit_fneg_raw(int v,int d0){
  *
  * 两条换算与 float/float.h 的运行期实现逐位同算法——tf_from_i128 / tf_to_i128_trunc：
  * 全程只用乘 / 除 / 取模 / 加减 / 比较，中间值不越 3^34 与 45-trit 有符号范围，宿主 __int128
- * 与 guest 45-trit long 同结果。三列互证见 tests/trirv_cc_fstatic_init.py 的 C 段
+ * 与 guest 45-trit long 同结果。三列互证见 tests/cc_fstatic_init.py 的 C 段
  * （静态初值 = 运行期同值 = 十进制判据）。
  *   范围外：浮点 → 整数的有限值越出 45-trit 有符号范围时，C 是未定义行为，运行期给的是回绕值
  *   （实测 `int x=(int)1e22;` 得 1137061880347498661358）；编译期不复现垃圾，响亮拒绝。
@@ -15395,7 +15395,7 @@ static int fval_selftest(void){
 static uint32_t* assemble_all(int*pn){
     /* 符号地址展开记录描述“本次汇编”的布局：跨调用累加会让 write_trv2 按
      * 旧布局的槽位回写（2026-12-04 实测：旧驱动 TRV2 路径汇编两次，长分支
-     * 弛豫令两次布局错位，函数地址展开后静默错编——tests/trirv_cc_trv2_sym.py
+     * 弛豫令两次布局错位，函数地址展开后静默错编——tests/cc_trv2_sym.py
      * 的 func/长函数×1、×2 两例在 HEAD 上 exit 20/154，期望 77）。
      * 注意：这是独立缺陷，不是自举 stage1 乱码的根因（那个是变参原型缺失，
      * 见 fn_is_variadic）。驱动现只汇编一次，此处复位是防御。 */
@@ -16034,7 +16034,7 @@ int main(int argc,char**argv){
       if(st&&*st) return tf45_selftest()?96:0; }
     { const char*st=getenv("TRV_FPARSE_SELFTEST");   /* B3-4/U1-1：十进制文本→TF45 raw 三进制原生解析 */
       if(st&&*st) return tfparse_selftest()?98:0; }
-    { const char*in=getenv("TRV_FPARSE_IN");         /* B4.5-0′：逐字面量白盒（tests/trirv_cc_fparse_edge.py）。
+    { const char*in=getenv("TRV_FPARSE_IN");         /* B4.5-0′：逐字面量白盒（tests/cc_fparse_edge.py）。
                                                      * 以 '|' 分隔；每个字面量一行 "FP <hi> <lo> <rc> <kind> <consumed> <path> <werr>"。
                                                      * TRV_FPARSE_KMAX 把进大数的有效数字上限调小（不低于 TRV_DL_KMIN），
                                                      * 逼短字面量走尾部精确细化；TRV_FPARSE_NOWIN=1 关闭窗口路径——

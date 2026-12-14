@@ -61,14 +61,14 @@ TriRV VM（45-trit 字 = 9 tryte；Little-endian tryte 地址）
 ## 4. TDD 原子任务
 
 > **0.1.32 已交付 T1/T2/T3 + T-FUZZ；0.1.33 交付 T4/T5/T6a**。
-> 交付证据：`tests/trirv_tcc_abi_e2e.py` 29/29、ABI 差分模糊 64 例
+> 交付证据：`tests/tcc_abi_e2e.py` 29/29、ABI 差分模糊 64 例
 > （本地 100+100 例）0 分歧、C++ 语料变异模糊 40 例 0 分歧、tricpp
 > 第二列 L2 **56/28/0**、tri-tcc e2e 376/0、H1 双构建逐字节一致。
 > **T6b（guest tri-tcc 自举）blocked**，见下。
 
 > 规则：每个任务先写**会红的差分/探针**，再实现，最后第二列套件绿；
 > 一个任务一个可回滚提交。测试统一进
-> `tests/trirv_selfhost_l2_tcc.py` 或独立 `tests/trirv_tcc_*.py`。
+> `tests/selfhost_l2_tcc.py` 或独立 `tests/trirv_tcc_*.py`。
 
 ### 目标调用 ABI（T1/T2 共同地基，对齐 trirv_cc）
 
@@ -209,7 +209,7 @@ TriRV VM（45-trit 字 = 9 tryte；Little-endian tryte 地址）
      同时补向上栈 ABI（262144 起）与全局数据 ≤262144；
   3. trirv_cc 的 case 2^31 编译失败 / 2^63..2^64 静默不匹配——
      **0.1.38 已根修**（`N_CASE` 存 45-trit `numw`，分发走
-     `load_imm128`；`trirv_cc_case_const.py` 11/11）；enum 实际支持到
+     `load_imm128`；`cc_case_const.py` 11/11）；enum 实际支持到
      3^45−1。非字面量 case 常量现明确拒绝，不再静默按 0；
   4. 参考列 trirv_cc 两处已知偏差：`big u` 直接除（忽略 u 后缀，
      tcc 给 C 正确的无符号结果）、`(char)big` 走 8-bit（tcc 按
@@ -293,7 +293,7 @@ int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
 - 落地（R5 前历史）：`struct_decl` 遇 `:` → `TriRV: bit-fields are not supported`；
   `parse_btype` 的 `TOK_BITINT` → `TriRV: _BitInt is not supported`。
   R5 后 `_BitInt(N≤64)` 改走 `VT_BININT_EXACT` + `_BinInt`，N>64 仍拒绝。
-- 验收：`trirv_tcc_abi_e2e.py` 新增 2 个 REJECT 用例（两列都拒绝）；
+- 验收：`tcc_abi_e2e.py` 新增 2 个 REJECT 用例（两列都拒绝）；
   ABI 模糊 12% 样本生成位域/_BitInt/超域，要求两列都拒绝。
 - 若未来要支持“三进制位域”，是独立语言扩展项目（语义/布局/ABI 需
   重新定义），不以 C 位域名复用。
@@ -309,7 +309,7 @@ int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
 - 子集边界（发现但不扩语言面）：`operator*` 子集外、namespace 内
   全局变量不支持、类外方法定义/函数原型不支持、特化体数据成员解析
   失败——用例已改写为已声明子集形态。
-- 模糊：`tests/trirv_tcc_cpp_fuzz.py` 对 10 个新用例随机替换整数字面量，
+- 模糊：`tests/tcc_cpp_fuzz.py` 对 10 个新用例随机替换整数字面量，
   Python 原型 vs tri-tcc 构建的 tricpp 逐字节比较；N=40 0 分歧
   （本地可扩 N）。
 
@@ -320,7 +320,7 @@ int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
   - **H1 产物 hermetic（✅ 0.1.33）**：tri-tcc 从源码同时构建 tricpp +
     全部 guest 运行库，不链接任何 trirv_cc 产物；两次独立构建逐字节
     一致（234,119 B）；自检 + L2 样例 PASS。套件
-    `tests/trirv_tcc_hermetic.py`。host tri-tcc 是种子（类比 L3 的
+    `tests/tcc_hermetic.py`。host tri-tcc 是种子（类比 L3 的
     stage0 gcc）。
   - **H2 guest tri-tcc 自举（blocked，2026-12-01 再审计）**：需要 guest
     版 tri-tcc 重建 tricpp。**语言面是第一硬阻塞**：tcc 自身源
@@ -346,45 +346,45 @@ int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
   - 在此之前，host tri-tcc 只能作第二列交叉编译器；H1 是 host 种子
     的产物 hermetic，不是自举。
 - **已完成的前置根修**：`tcc.h` 位域全部改普通字段；新增
-  `trirv_tcc_selfhost_probe.py` XFAIL 门禁（首个阻塞 guest errno.h）。
+  `tcc_selfhost_probe.py` XFAIL 门禁（首个阻塞 guest errno.h）。
 - **B1.0 已落地（2026-12-01）**：`cc/bin.c` 在 45-trit 字上实现
-  8/16/32/64-bit 二进制加/减/乘/位运算/移位/比较；`trirv_bin_runtime.py`
+  8/16/32/64-bit 二进制加/减/乘/位运算/移位/比较；`bin_runtime.py`
   边界+随机 **576/576** 与 Python 二进制语义一致。同时根修 tri-tcc
   无符号 64-bit 常量 2^63..2^64−1 误走 `ADDI -1` 有符号物化
   （tri-gen load 走 unsigned raw）；H1 243561B/L2/ABI/L7 不变。
 - **B1.1 已落地（2026-12-01）**：`_BinInt(8/16/32/64)` 类型
   （`VT_BININT` + 宽域，存储 9 tryte）；`+ - * & | ^ ~ << >>` 与
   比较在 gen_op/unary 降级为 `__bin_*` helper；赋值/cast 走
-  `mod 2^N` 窄化。`trirv_binint_dialect.py` **15/15**（含 64-bit
+  `mod 2^N` 窄化。`binint_dialect.py` **15/15**（含 64-bit
   `2^64−1 * 3`、有/无符号右移、比较）。
   同时根修 `_BinInt` 常量物化：binary raw 不能按有符号负数加 3^45。
 - **B2.0 已落地（2026-12-01）**：`_BinChar` 8-bit byte 容器：
   值域 0..255、存储 2 tryte（`sizeof=2`）、赋值/cast mod 256；
   数组/指针/结构体字段按 2-tryte 元素推进；全局/局部初始化写 2 tryte。
-  `trirv_binchar.py` **11/11**。
+  `binchar.py` **11/11**。
 - **B2.1 已落地（2026-12-01）**：`cc/binmem.c`：
   `_BinChar` 缓冲上的 8/16/32/64 小端读/写、`memcpy/memcmp/strlen`；
-  `trirv_binmem.py` 用 ELF64 头字段 emulation 逐字节差分 **32/32**。
+  `binmem.py` 用 ELF64 头字段 emulation 逐字节差分 **32/32**。
 - **B2.2a 已落地（2026-12-01）**：`TRV_BINARY_INT=1` 模式把
   `int/unsigned/long` 映射到 `_BinInt(32/64)`；字面量同步映射、
   指针索引剥离 binint 缩放；运行时库用 `__TRIRV_NO_BINARY_INT__`
   排除自身重映射。根因修复：`_BinInt` 常量 0 不能走
   `tri_load_imm_hw(0)`（NOP 不清寄存器），改为小常量走立即数路径。
-  `trirv_binary_int_mode.py` **8/8**（哈希 loop/指针/零/移位/乘法）。
+  `binary_int_mode.py` **8/8**（哈希 loop/指针/零/移位/乘法）。
 - **B2.2b 已落地（2026-12-01）**：`TRV_BINARY_CHAR=1` 把
   `char/unsigned char` 与字符串字面量映射到 `_BinChar`（2 tryte，
   0..255，sizeof=2）；字符串初始化按 2-tryte 元素写入；数组/指针/
   结构体字段 stride 正确；与 `TRV_BINARY_INT` 可组合。
-  `trirv_binary_char_mode.py` **9/9**（字符串/hash=63/结构体/255）。
+  `binary_char_mode.py` **9/9**（字符串/hash=63/结构体/255）。
 - **B3.0 已落地（2026-12-01）**：`cc/bchar_libc.c` binary-char
   字符串/内存库：strlen/strcmp/strncmp/strcpy/strncpy/strchr/strrchr/
-  strstr/memcpy/memmove/memset/memcmp/strdup；`trirv_bchar_libc.py`
+  strstr/memcpy/memmove/memset/memcmp/strdup；`bchar_libc.py`
   **13/13**。修 BINCHAR 局部数组尾部清零的 memset 计数（元素 vs
   字节），并给 `t1` 空指针守卫。
 - **B3 剩余**：binary-char 版 stdio/FILE、malloc/errno、math/time/fcntl；
   ELF 字节视图。setjmp/longjmp 已于 2026-12-03 以调用点宏 + VM
   5100/5101 落地（见 `docs/GUEST-ABI-PHASE-S-V.md`）；malloc 32×2000
-  压力已入 `trirv_guest_abi_subset`。
+  压力已入 `guest_abi_subset`。
 - 验收：H1 字节确定 + 无 trirv_cc 产物 + 自检/样例；H2 仅探针定性。
 
 ### B3.1–B4 / T6b 进展（2026-12-01 晚）— **未完成**
@@ -400,7 +400,7 @@ int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
   相邻字符串字面量合并只去 1 个 NUL；`static inline` 被引用时先建
   ELF 条目（否则 `cstr_ccat` 等不生成）。
 - **guest 运行面**：`cc/guest_math.c`（fabsl/floorl/powl/logl/
-  ldexpl/strto*/qsort/setjmp 桩/信号量桩）、`tri_port_rt` 的
+  ldexpl/strto*/qsort/setjmp 桩/信号量桩）、`port_rt` 的
   binary_c read8/write8 分支、VM `TRV_ARGV8`/`TRV_PATH8` 双 tryte
   参数与路径、FCVT.F 整数位精确编码（`tf_from_i128`）。
 - **实测**：host tri-tcc 在 `TRV_BINARY_INT=1 TRV_BINARY_CHAR=1` 下
@@ -412,16 +412,16 @@ int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
   byte/element。需要 byte-accurate Section/Writer，或在 TCC 内部分型
   “字符串 char（1 tryte）/二进制 byte（octet 视图）”。之后才是
   stage1→stage2 固定点。
-- 探针：`tests/trirv_tcc_selfhost_probe.py`（XFAIL）现在会构建 guest
+- 探针：`tests/tcc_selfhost_probe.py`（XFAIL）现在会构建 guest
   tri-tcc、跑 `--version`、尝试编译样例，并记录上述阻塞。**不得宣称
   T6b 完成。**
 
 ## 5. 门禁与复现
 
-- 套件：`tests/trirv_selfhost_l2_tcc.py`（慢套件；含 tri-tcc 新鲜度
+- 套件：`tests/selfhost_l2_tcc.py`（慢套件；含 tri-tcc 新鲜度
   检查/重建 + ABI 探针 + 56/28 全语料）。
 - 工具：`python3 tools/selfhost_tcc_column.py`（同一验收的独立入口）。
-- 主路线回归：`tests/trirv_selfhost_l2.py`、`tests/trirv_cpp_frontend_e2e.py`。
+- 主路线回归：`tests/selfhost_l2.py`、`tests/cpp_frontend_e2e.py`。
 - 提交边界：tinycc 仓与 trirv 仓分开提交；第二列验收记录进
   `docs/TCC-SECOND-COLUMN.md`。
 
@@ -521,8 +521,8 @@ guest 编译 `tccpp.c:2884`（2^96/2^64 字面量）报
    `c.ld` 位模式当整数规范化，`(long long)61.0L` 编译期折叠成 0。
    新增浮点常量分支按真实数值转 int64 再 `tri_canon64`。
 
-回归：新增 `tests/trirv_float_vm_cvt.py` 2/2；`trirv_float_libc_e2e`
-4928/4928；`trirv_float_isa_e2e` 39/39；`trirv_binint_dialect` 31/31；
+回归：新增 `tests/float_vm_cvt.py` 2/2；`float_libc_e2e`
+4928/4928；`float_isa_e2e` 39/39；`binint_dialect` 31/31；
 case/array/deadcode 套件全绿。guest tri-tcc 已能编译含
 2^32/2^64/2^96/5.5 字面量的源文件并产出 exit 7 的 TRV。
 
@@ -757,7 +757,7 @@ stage1o（nc_v10 自编译）完成：
 |---|---|
 | 1 固定点/确定性 | ❌ stage2o/stage3o 未比；双跑全量未做；42B rodata 未逐字节归因 |
 | 2 三向差分 | ⚠️ c-testsuite 195+25 分类；C 三向 runner 10 例绿；≥150 条三向报告未归档 |
-| 3 运行时语义矩阵 | ✅ setjmp（16 层+canary+64 轮浮点局部 fuzz）、va_list（int/long long/double/struct/指针 + 12 组随机布局 fuzz）、malloc（32×2000 + 1×100000）、qsort 回调和 24 层 include 已入 `tests/trirv_guest_abi_subset.py`；双编译 SHA 一致 + 双执行 |
+| 3 运行时语义矩阵 | ✅ setjmp（16 层+canary+64 轮浮点局部 fuzz）、va_list（int/long long/double/struct/指针 + 12 组随机布局 fuzz）、malloc（32×2000 + 1×100000）、qsort 回调和 24 层 include 已入 `tests/guest_abi_subset.py`；双编译 SHA 一致 + 双执行 |
 | 4 Multi-TU/链接 | ✅ TRVOBJ v2 + 多对象链接/并行链；ELF64 ET_REL writer + reader/linker 闭环 |
 | 5 ABI/ADR-40 | ✅ ADR-40 审计已实现；trirv_native 4 项；跨 TU native 矩阵待扩 |
 | 6 workaround/宿主守卫 | ✅ host binary64 精确 TF45 + `<53-bit` 硬拒绝；40+140 随机 oracle |
@@ -846,7 +846,7 @@ tcc 驱动之前拦截）。链接器布局 14 槽前置块 + 各对象 text，r
 - 2 TU 函数调用 exit 42；
 - data/rodata/全局指针 + static 同名 exit 8；
 - 未定义/重复强符号 link exit 1；
-- `tests/trirv_tcc_multi_tu.py` 18/18。
+- `tests/tcc_multi_tu.py` 18/18。
 
 **状态（2026-12-03 08:36）：X 链三代固定点已锁**
 `nc_v23 → stage1x ≡ stage2x ≡ stage3x`：740,285 B /

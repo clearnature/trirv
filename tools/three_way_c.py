@@ -37,7 +37,7 @@ DEFS = ["-nostdlib", "-nostdinc", "-DNULL=0", "-Dsize_t=unsigned",
         "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc",
         "-I", ".", "-I", "tinycc/include"]
 LIBS = ["cc/bin.c", "cc/guest_math.c", "cc/mem_bytes.c",
-        "cpp/c/port/tri_port_rt.c", "cc/musl.c", "cc/libc.c",
+        "cpp/c/port/port_rt.c", "cc/musl.c", "cc/libc.c",
         "cpp/c/port_tcc/syscall_shim.c"]
 VM_LINE = re.compile(r"^\[TriRV[^\n]*\n?", re.M)
 

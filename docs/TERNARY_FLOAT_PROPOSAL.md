@@ -173,7 +173,7 @@ FLW / FSW（唯一转换边界）：
 ```
 
 可执行证明：`float.py` 的 `decompose()`/`compose()` 已实现该分离表示 ——
-`trirv_float_e2e.py` 验证了 TF45 最大正规阶码 exp3=29523（3^29523，远超 3^646）
+`float_e2e.py` 验证了 TF45 最大正规阶码 exp3=29523（3^29523，远超 3^646）
 仍能拆成有限 mant + 精确 exp3，往返阶码不丢。`python3 bench_float.py` 的 C 节可复现实测。
 
 这才是"极致性能的三进制虚拟层直接调用底层硬件"的正确形态：
@@ -226,11 +226,11 @@ F 扩展从预留区分配（建议 opcode 19–21 给 TF，TC 顺延），具�
 | 阶段 | 内容 | 交付物 | 验收集 |
 | --- | --- | --- | --- |
 | **P0 立项** | 本文 + 待拍板项裁决 | `TERNARY_FLOAT_PROPOSAL.md` | — |
-| **P1 格式与转换** ✅ 2026-11-20 | base-3 ↔ (mant,exp3) 编解码 + 分离穿透模型 + 实测 | `float.py` + `trirv_float_e2e.py`（144 PASS）+ `bench_float.py` | 往返/边界/特殊值/极端阶码；精度与全阶码可表示实测 |
-| **P1b 表示层记数** ✅ 2026-11-20 | 十二进制记数 + 数码符号定义 + 进制下标标注（执行层/表示层分离铁律落地） | `base12.py` + `trirv_base12_e2e.py`（72 PASS） | to12/from12/frac_to12、SYMBOL_SET 数码定义、基数自指（'12'₁₂=14、基数写作'10'）、labelled/parse_labelled（18₁₂）、round-trip 0 错 |
-| **P2 F 扩展指令** ✅ 2026-11-20（TF45 子集） | 两套 VM 加 freg + F 指令 + C 浮点头（分离表示穿透宿主 FPU） | `float.h` + `vm.c/.py` + `isa.py` + `trirv_float_isa_e2e.py`（27 PASS） | 编码往返无撞码 + PyVM 语义 + PyVM×C VM 字节差分；**范围：TF45 四则+sqrt+load/store+比较，TF20 编码预留未接** |
-| **P3 wasm 对接** ✅ 2026-11-20 | 解除 `f32.const`/`f64.const` 与算术指令的 `Unsupported`，编译期穿透 IEEE 位模式 → TF raw | `wasm.py` 扩展 + `asm.py` F 助记符 + C VM 档位参数化 + `tf_ratio` 舍入修复 | `trirv_wasm_e2e.py` 112 例（含 19 浮点）+ `trirv_float_isa_e2e.py` 39 项；三路差分全一致（详见 §5.2） |
-| **P4 libc 浮点系** ✅ 2026-11-20 | 重开 5 项 DECISIONED SKIP（理由已被 P2/P3 推翻），musl_tri 三进制原生重写：strtod+atof（十→TF45，正确舍入）、ecvt+fcvt+gcvt（TF45→十进制，musl 怪癖逐条镜像）（详见 §5.6/§5.7） | `musl_tri/strtod.c` + `ecvt.c` + `trirv_float_libc_e2e.py` | Fraction 精确 oracle × 双 VM 字节差分全绿；批量管线 65/66 |
+| **P1 格式与转换** ✅ 2026-11-20 | base-3 ↔ (mant,exp3) 编解码 + 分离穿透模型 + 实测 | `float.py` + `float_e2e.py`（144 PASS）+ `bench_float.py` | 往返/边界/特殊值/极端阶码；精度与全阶码可表示实测 |
+| **P1b 表示层记数** ✅ 2026-11-20 | 十二进制记数 + 数码符号定义 + 进制下标标注（执行层/表示层分离铁律落地） | `base12.py` + `base12_e2e.py`（72 PASS） | to12/from12/frac_to12、SYMBOL_SET 数码定义、基数自指（'12'₁₂=14、基数写作'10'）、labelled/parse_labelled（18₁₂）、round-trip 0 错 |
+| **P2 F 扩展指令** ✅ 2026-11-20（TF45 子集） | 两套 VM 加 freg + F 指令 + C 浮点头（分离表示穿透宿主 FPU） | `float.h` + `vm.c/.py` + `isa.py` + `float_isa_e2e.py`（27 PASS） | 编码往返无撞码 + PyVM 语义 + PyVM×C VM 字节差分；**范围：TF45 四则+sqrt+load/store+比较，TF20 编码预留未接** |
+| **P3 wasm 对接** ✅ 2026-11-20 | 解除 `f32.const`/`f64.const` 与算术指令的 `Unsupported`，编译期穿透 IEEE 位模式 → TF raw | `wasm.py` 扩展 + `asm.py` F 助记符 + C VM 档位参数化 + `tf_ratio` 舍入修复 | `wasm_e2e.py` 112 例（含 19 浮点）+ `float_isa_e2e.py` 39 项；三路差分全一致（详见 §5.2） |
+| **P4 libc 浮点系** ✅ 2026-11-20 | 重开 5 项 DECISIONED SKIP（理由已被 P2/P3 推翻），musl 三进制原生重写：strtod+atof（十→TF45，正确舍入）、ecvt+fcvt+gcvt（TF45→十进制，musl 怪癖逐条镜像）（详见 §5.6/§5.7） | `musl/strtod.c` + `ecvt.c` + `float_libc_e2e.py` | Fraction 精确 oracle × 双 VM 字节差分全绿；批量管线 65/66 |
 | **P5 穿透收益评估** ✅ 2026-11-20 | 实测转换税 vs 穿透收益；裁决方案 B/分离表示/double-double/硬件直通（详见 §5.5） | `bench_float.py` F/G/H 节 + PERF_REPORT + §5.5 | Q1/Q2/Q3 全部实测回答；四候选裁决入账 |
 
 **优先级**：P1→P2→P3 是打通"wasm 能跑浮点"的最短路径；
@@ -264,7 +264,7 @@ F-I 型 FLW/FSW 的 rs1 是**整数**地址寄存器，rd 是 freg（复用字�
 3. `vm.c` — `Op` 枚举 + `IDEFS` 加 F；VM 加 `FReg freg[32]`（struct `{sign,mant,exp3,cls}`）；`step()` 与 `vm_run_cg()` **两个分发点都要改**；FLW/FSW 用 `trirv_float` 的 C 等价编解码
 4. `float.py` — 补 C VM 需要的 C 版编解码（或把 Python 的移植到 C，二选一，见下"实现选择"）
 5. `asm.py` — 加 F 助记符与 f 寄存器别名（`f0`–`f31`）
-6. 新契约 `trirv_float_isa_e2e.py` — ISA 编码 + 双 VM 差分 + 算术正确性
+6. 新契约 `float_isa_e2e.py` — ISA 编码 + 双 VM 差分 + 算术正确性
 7. `run_all_tests.py` 注册第 43 套；`README.md` 同步
 
 **实现选择（C VM 编解码归属）**：C VM 不能 import Python。两条路：
@@ -327,10 +327,10 @@ F-I 型 FLW/FSW 的 rs1 是**整数**地址寄存器，rd 是 freg（复用字�
 |---|---|---|
 | 1 | `float.h` | `TFFmt` 加 `bias/max_exp/mant_trits` 字段；`tf_dec/tf_compose/tf_norm/tf_add/...` 用 `f->` 字段替代宏；加 `tf20_init()` |
 | 2 | `vm.c` | VM 加 `TFFmt tf20`；`step()` 与 `vm_run_cg()` 两个分发点按 `in->funct2` 选档；FLW/FSW 按档位选 raw 宽 |
-| 3 | `vm.c` 重建 | 重编 `trirv_vm` 二进制，跑 `trirv_float_isa_e2e.py` + `trirv_csr_diff.py` 确认 TF45 回归不破 |
+| 3 | `vm.c` 重建 | 重编 `trirv_vm` 二进制，跑 `float_isa_e2e.py` + `csr_diff.py` 确认 TF45 回归不破 |
 | 4 | `asm.py` | `REG` 加 `f0..f31`（映射到 0..31，**独立寄存器堆**靠 F 指令的 opcode 区分，编号可复用）；FLW/FSW 的 I/S 解析让 rd/rs2 走 freg；F-R 型用 f 寄存器 |
 | 5 | `wasm.py` | 栈槽加类型标签 `vtype[j] ∈ {i32,f32,f64}`；`f32.const/f64.const` 编译期穿透；f32/f64 算术/比较/转换分派；`f32.load/store`/`f64.load/store`；freg 栈驻留池与 spill |
-| 6 | `trirv_wasm_e2e.py` | 参考解释器加浮点（调 `trirv_float`）；`W` 构造器支持 f32/f64 类型与常量；增补 f64/f32 用例 |
+| 6 | `wasm_e2e.py` | 参考解释器加浮点（调 `trirv_float`）；`W` 构造器支持 f32/f64 类型与常量；增补 f64/f32 用例 |
 | 7 | `run_all_tests.py` | wasm 套件用例数更新（原 93 例 → 增补后重数）；确认第 43 套仍是 wasm，不新增套件编号 |
 | 8 | 文档 | 本文件阶段表 + §8 关系；`WASM_ROUTE_A.md` §类型表 f32/f64 从"未实现"更新为"TF 映射（P3 已通）"；`README.md` 同步 |
 
@@ -349,7 +349,7 @@ F-I 型 FLW/FSW 的 rs1 是**整数**地址寄存器，rd 是 freg（复用字�
 | 0x38/0x39 `f32.store`/`f64.store` | 写 TF raw | `FSW.S`/`FSW` | 对应档 |
 
 **TDD 顺序**：
-1. RED：先在 `trirv_wasm_e2e.py` 加 f64 常量+四则+比较的用例（期望值由 `trirv_float` 算），
+1. RED：先在 `wasm_e2e.py` 加 f64 常量+四则+比较的用例（期望值由 `trirv_float` 算），
    确认当前抛 `Unsupported`。
 2. 按上表 1→7 顺序实现（先 VM 档位参数化，再汇编器，再 wasm 翻译器）。
 3. GREEN：全部浮点例通过，且 **PyVM × C VM 字节差分一致**。
@@ -361,7 +361,7 @@ F-I 型 FLW/FSW 的 rs1 是**整数**地址寄存器，rd 是 freg（复用字�
 - 双档在同一 wasm 模块里共存（一个函数用 f64、另一个用 f32），验证档位切换不串
 - 三路差分：参考解释器（TF oracle）× PyVM × C VM 全部一致
 - 全量 43 套保持全绿（不新增套件编号，wasm 套件扩例）
-- **回归红线**：`trirv_float_isa_e2e.py`（27 项）与 `trirv_float_e2e.py`（144 项）必须仍 PASS
+- **回归红线**：`float_isa_e2e.py`（27 项）与 `float_e2e.py`（144 项）必须仍 PASS
 
 **范围边界（本阶段不做）**：
 - 不做 float 与 i32 的互转（`f64.convert_i32_s` / `i32.trunc_f64_s`，0xB2..0xBF）——
@@ -375,9 +375,9 @@ F-I 型 FLW/FSW 的 rs1 是**整数**地址寄存器，rd 是 freg（复用字�
 ### 5.3 P3 实施记录（2026-11-20，实测数据）
 
 **交付结果**：
-- `trirv_wasm_e2e.py`：112 PASS / 0 FAIL（原 93 例 + 19 浮点例：f64/f32 四则+sqrt、
+- `wasm_e2e.py`：112 PASS / 0 FAIL（原 93 例 + 19 浮点例：f64/f32 四则+sqrt、
   六比较、浮点局部变量 set/get、双档共存；三路差分参考解释器×PyVM×C VM 全一致）
-- `trirv_float_isa_e2e.py`：39 PASS / 0 FAIL（原 27 + 10 TF20 档位 + 2 舍入回归）
+- `float_isa_e2e.py`：39 PASS / 0 FAIL（原 27 + 10 TF20 档位 + 2 舍入回归）
 - 全量 43 套 43/43 PASS
 - C VM `TFFmt` 已参数化（bias/max_exp/mant_trits 全部走字段），`tf20_init()` 与
   `tf45_init()` 共用同一套 `tf_*` 函数；`step()` 与 `vm_run_cg()` 两个分发点都按
@@ -393,7 +393,7 @@ F-I 型 FLW/FSW 的 rs1 是**整数**地址寄存器，rd 是 freg（复用字�
   `e=floor(M/P)∈{1,2}`（正规化尾数 M∈[P,3P)），`q=round(M/P×2^(52-e))` 为
   53-bit 可精确转 double，再乘 `2^-(52-e)`（2 的幂，精确）。与 Python 大整数真除法
   逐位一致。
-- 回归锁：`trirv_float_isa_e2e.py` 加 `FADD`/`FADD.S` 的 5.0+3.0 双 VM 字节差分断言，
+- 回归锁：`float_isa_e2e.py` 加 `FADD`/`FADD.S` 的 5.0+3.0 双 VM 字节差分断言，
   修复前必 FAIL、修复后 PASS。
 
 **编译期穿透的诚实记账**：wasm `f32.const`/`f64.const` 的 IEEE 位模式在编译期由
@@ -432,7 +432,7 @@ P2 实现的 freg 与本文件 §5.1 计划写的分离表示**不一致**——
 
 | 组 | 方法 | 产出 |
 |---|---|---|
-| **M1 VM 级单条成本** | 直线展开热循环（N=200k 条热指令，无循环体开销），变体：ADD（基线）/ LW / SW / FLW / FSW / FADD / FADD.S / FMUL / FMUL.S / FDIV / FDIV.S / FSQRT / FSQRT.S / FEQ / FEQ.S。程序用 `isa.encode` 直接构造（与 `trirv_float_isa_e2e.py` 同法），C VM 自带 `时间=/步数=` 计时，每项 3 次取最好，单条成本 = 时间/步数 | 每条 F 指令 ns 与 ×ADD 当量 → 回答 Q1 的"贵不贵" |
+| **M1 VM 级单条成本** | 直线展开热循环（N=200k 条热指令，无循环体开销），变体：ADD（基线）/ LW / SW / FLW / FSW / FADD / FADD.S / FMUL / FMUL.S / FDIV / FDIV.S / FSQRT / FSQRT.S / FEQ / FEQ.S。程序用 `isa.encode` 直接构造（与 `float_isa_e2e.py` 同法），C VM 自带 `时间=/步数=` 计时，每项 3 次取最好，单条成本 = 时间/步数 | 每条 F 指令 ns 与 ×ADD 当量 → 回答 Q1 的"贵不贵" |
 | **M2 宿主分解微基准** | 编译一个小 C 程序 include `float.h`（POW3 本地重建），直接计时 `tf_dec` / `tf_compose` / `tf_add` 整体 / 裸 `double` 加法（同依赖链防闭式） | FADD 成本 = 分发 + 2×tf_dec + FPU + compose 的构成表；**分离表示的潜在节省 = 2×tf_dec/条** → 回答 Q1 的"贵在哪"、§3.1 改造值不值得 |
 | **M3 尾数承载精度** | Python 固定种子采样 5 万个随机正规 TF45 raw（M∈[3³³,3³⁴)），decompose → compose 往返；统计 raw 精确率与 \|mant_double×3³³ − M\| 最大误差（尾数量子计）；TF20 同法（预期 100% 精确，double 53 bit ≫ 22.2 bit） | 往返率 + 最大误差 → double-double 判定 → 回答 Q2 |
 
@@ -470,7 +470,7 @@ P2 实现的 freg 与本文件 §5.1 计划写的分离表示**不一致**——
 ### 5.5 P5 实施记录（2026-11-20，实测数据，`python3 bench_float.py` 一条命令复现）
 
 **交付结果**：`bench_float.py` 新增 F/G/H 三节（M1/M2/M3），float 三套契约回归不破
-（`trirv_float_isa_e2e.py` 39、`trirv_float_e2e.py` 144、`trirv_wasm_e2e.py` 112）。
+（`float_isa_e2e.py` 39、`float_e2e.py` 144、`wasm_e2e.py` 112）。
 
 **M1 —— VM 级单条成本**（直线 20 万条热指令，C VM 自带计时，3 次取最好，Apple M2）：
 
@@ -532,7 +532,7 @@ clang 做 IP 常量传播把调用整个编译期求值，测出 0.12ns 的假�
 ### 5.6 P4 详细执行计划（2026-11-20 写定，按此执行）
 
 **目标**：重开 strtod/atof/ecvt/fcvt/gcvt 五项 DECISIONED SKIP（"TriRV 无浮点"的
-理由已被 P2/P3 推翻——F 扩展与 TF 格式已在 ISA 上），以 **musl_tri 三进制原生重写**
+理由已被 P2/P3 推翻——F 扩展与 TF 格式已在 ISA 上），以 **musl 三进制原生重写**
 落地，输出/输入均为 **TF45 raw**（45-trit 字，对 guest 就是普通 int）。
 
 **必须先讲明的三件事**：
@@ -553,9 +553,9 @@ clang 做 IP 常量传播把调用整个编译期求值，测出 0.12ns 的假�
 
 | # | 文件 | 内容 |
 |---|---|---|
-| 1 | `musl_tri/strtod.c` | `strtod`+`atof`。十进制串 → TF45 raw。支持：空白/±/`inf`/`infinity`/`nan`（不区分大小写）/小数/e 指数；end 写回语义同 strtol_tri（无有效数字 end=nptr）。不支持（文档注明）：十六进制浮点 `0x1p3`、errno/ERANGE |
-| 2 | `musl_tri/ecvt.c` | `ecvt`+`fcvt`+`gcvt`。TF45 raw → 十进制数字串。静态 buf 用**全局数组**（TriRV C 子集无 static 局部；单线程假设与 musl 相同） |
-| 3 | `trirv_float_libc_e2e.py` | 契约：**Fraction 精确 oracle**（宿主 Python 用纯整数算 round-half-even——这就是"正确舍入"的定义本身）× guest 输出 × 双 VM 字节差分 |
+| 1 | `musl/strtod.c` | `strtod`+`atof`。十进制串 → TF45 raw。支持：空白/±/`inf`/`infinity`/`nan`（不区分大小写）/小数/e 指数；end 写回语义同 strtol_tri（无有效数字 end=nptr）。不支持（文档注明）：十六进制浮点 `0x1p3`、errno/ERANGE |
+| 2 | `musl/ecvt.c` | `ecvt`+`fcvt`+`gcvt`。TF45 raw → 十进制数字串。静态 buf 用**全局数组**（TriRV C 子集无 static 局部；单线程假设与 musl 相同） |
+| 3 | `float_libc_e2e.py` | 契约：**Fraction 精确 oracle**（宿主 Python 用纯整数算 round-half-even——这就是"正确舍入"的定义本身）× guest 输出 × 双 VM 字节差分 |
 | 4 | `run_all_tests.py` | 注册新套件 |
 | 5 | `batch_musl_compile.py` | TRI_REWRITE 加 5 项（strtod.c/atof.c→strtod.c；ecvt.c/fcvt.c/gcvt.c→ecvt.c），重算总账 |
 | 6 | `README.md` §五/§六 | SKIP 5→0；浮点系决策记录从"演进立项"更新为"P4 已落地" |
@@ -587,7 +587,7 @@ clang 做 IP 常量传播把调用整个编译期求值，测出 0.12ns 的假�
   的定义本身，不依赖任何浮点实现。
 
 **验收标准**：
-- `trirv_float_libc_e2e.py`：strtod ≥300 例（随机数量级/指数/长度 + inf/nan/±0/
+- `float_libc_e2e.py`：strtod ≥300 例（随机数量级/指数/长度 + inf/nan/±0/
   粘着位构造 + end 语义）、ecvt/fcvt/gcvt ≥300 例（全阶码随机 raw + 特殊值 +
   musl 怪癖边界 n=0/16/17、lz 路径），Fraction oracle 全对 + 双 VM 字节差分全一致
 - `batch_musl_compile.py`：浮点 5 文件从 SKIP 转 `[tri]` 编译 OK，总账重算
@@ -603,7 +603,7 @@ clang 做 IP 常量传播把调用整个编译期求值，测出 0.12ns 的假�
 ### 5.7 P4 实施记录（2026-11-20，实测数据）
 
 **交付结果**：
-- `trirv_float_libc_e2e.py`：**7447 PASS / 0 FAIL**（strtod 344 例全 corpus、
+- `float_libc_e2e.py`：**7447 PASS / 0 FAIL**（strtod 344 例全 corpus、
   ecvt/fcvt/gcvt 全 corpus 随机 raw + 全部特殊值 + musl 怪癖边界，
   Fraction 精确 oracle × PyVM/CVM 双 VM 字节差分；--quick 模式 4256/0 约 21 秒）
 - 批量编译管线：musl string+stdlib 66 文件 **65 编译 OK / 1 SKIP / 0 FAIL**

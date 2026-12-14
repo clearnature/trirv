@@ -40,7 +40,7 @@ guest 编译器（TRV1，45-trit）
     cc/bin.c        _BinInt 二进制语义（已做查表/原生算术优化）
     cc/guest_math.c strtold/powl/logl/setjmp/qsort 等
     cc/mem_bytes.c  1-tryte mem*
-    cpp/c/port/tri_port_rt.c stdio
+    cpp/c/port/port_rt.c stdio
     cc/musl.c, cc/libc.c, syscall_shim.c
 
 执行层
@@ -77,7 +77,7 @@ tcc.c (ONE_SOURCE, 单 TU，含 tccpp/tccgen/...)
   cc/bin.c
   cc/guest_math.c
   cc/mem_bytes.c
-  cpp/c/port/tri_port_rt.c
+  cpp/c/port/port_rt.c
   cc/musl.c
   cc/libc.c
   cpp/c/port/syscall_shim.c
@@ -121,7 +121,7 @@ VM         ──执行──→ 每个阶段
 
 **红 → 绿 → 重构**，每个 bug 先写失败测试：
 
-1. **单元层**：helper/编码器（`trirv_bin_runtime`、`float_vm_cvt`、
+1. **单元层**：helper/编码器（`bin_runtime`、`float_vm_cvt`、
    `float_e2e`）——纯数据驱动，秒级。
 2. **契约层**：ABI/多 TU/方言（`tri_tcc_e2e`、`binint_dialect`、
    `tcc_abi_e2e`）——编译+运行，秒级。
@@ -412,7 +412,7 @@ TRVOBJ v2、`trirv_native` 函数级方言；三代固定点。
 `parallel1_r56 ≡ parallel2_r56 ≡ parallel3_r56` = **828,116 B /
 `ecc0be61…`**。增量来自 `_BitInt(N≤64)` 精确宽域 + `_BinInt` 运行库、
 ELF64 ET_REL 对象 writer/reader 与自定义 reloc；三代逐字节固定，
-`trirv_three_way.py` 四列（clang/tri-tcc/nc_v29/parallel1_r56）10/10。
+`three_way.py` 四列（clang/tri-tcc/nc_v29/parallel1_r56）10/10。
 
 **VLA 后（2026-12-04）**：seed `nc_v30`（754,118 B / `b5b327e6…`）→
 p1 `a33b5093…`（首代桥接，与 p2 仅差 3 字节 error-path 行号常量）→
@@ -435,14 +435,14 @@ p1 `a33b5093…`（首代桥接，与 p2 仅差 3 字节 error-path 行号常量
 - **malloc 压力**：32 seeds × 2000 次随机 malloc/realloc/free exit 0；
   旧“800 次挂死”探针的根因是 `n<18` 时未初始化 `p[1]` 却当 canary，
   非 allocator 缺陷。
-- 套件：`tests/trirv_guest_abi_subset.py`（11 项：setjmp 3、varargs 4、
+- 套件：`tests/guest_abi_subset.py`（11 项：setjmp 3、varargs 4、
   qsort、malloc 2、24 层 include；每项双编译 SHA 一致 + 双执行），已入全量门禁。
 - 详见 `docs/GUEST-ABI-PHASE-S-V.md`。
 
 ### 7.11 C11/C23 目标集探针（A3）
 
 `tests/corpus/c11_c23/` + `tests/corpus/c11_c23/expectations.json` +
-`tools/c11_c23_probe.py` + `tests/trirv_c11_c23.py`：
+`tools/c11_c23_probe.py` + `tests/c11_c23.py`：
 
 - 15 正例：`_Static_assert`、`_Generic`、`_Alignas` 语法、`_Alignof`、
   匿名 struct/union、柔性数组、指定初始化、复合字面量、`typeof`、
@@ -463,12 +463,12 @@ double fallback。详见 `docs/TF45-EXACT-ARITH.md`。
 
 ### 7.14 R2/R3/R4：精确算术、alignas、trirv_native（2026-12-03）
 
-- **TF45**：add 宽 gap/div/sqrt/cmp 全部整数化；`trirv_float_arith_fuzz`
+- **TF45**：add 宽 gap/div/sqrt/cmp 全部整数化；`float_arith_fuzz`
   3000 组 add/sub/mul/div/sqrt/cmp 全对；详见 `docs/TF45-EXACT-ARITH.md`。
 - **`_Alignas`**：`SymAttr.aligned_bytes` + lcm 布局；`section_add` 支持
   非 2^k；section base/TRVOBJ v2 段对齐；`03_alignas` + multi-TU 套件。
 - **`trirv_native`**：函数体级 dialect 属性（token/FuncAttr/gen_function
-  保存恢复）+ 原型/函数指针测试；`tests/trirv_tcc_native.py` 4/4。
-- **C 三向差分**：`tests/trirv_three_way.py` / `tools/three_way_c.py`，
+  保存恢复）+ 原型/函数指针测试；`tests/tcc_native.py` 4/4。
+- **C 三向差分**：`tests/three_way.py` / `tools/three_way_c.py`，
   clang/tri-tcc/nc_v27/自举列；TRVOBJ 运行库一次编译 + guest 源 TU
   链接，10 例 exit/stdout 全一致。

@@ -21,7 +21,7 @@
             链接层在 e8386df（旧基线编得动的最后一笔）的源码上，2e3241b 原二进制 / 2e3241b 重建 / 789253c
             三份编译器产物 sha256 相同。前移后覆盖面：对象层 48、链接层 4（含 self）。
   4347419   2026-12-13 因 DEF-RELAX-01 / DEF-TRAMPO-LO-01 修复再前移。迁移对照：以 4347419 编译器为候选、旧基线 789253c（`--expect-link 0`），对象层 48/48 逐字节相同、ASan/UBSan 0；最终链接接受 4，3 相同、仅 self 不同。已重现旧 789253c 编译 B4.5-a 源码后，Stage1 镜像在 VM 启动即 exit=135；4347419 的 L3 stage1/stage2 固定点与 hermetic 均通过。B4.5-a 候选以 4347419 为基线复测，目标文件 48/48、最终链接 4/4 相同，ASan/UBSan 0。该 self 差异是旧基线已有汇编缺陷被源码触发，不把它记成旧基线与新基线全链 byte-identical。迁移后覆盖面仍为对象层 48、链接层 4。
-  a96d2db   2026-12-13 因 DEF-COND-TYPE-01 修复前移。条件表达式结果类型从恒 int 改为两臂整数提升后的常用算术转换，无符号三目先前被当 int：self / trirv_arena_unit.c / trirv_type_whitebox.c 的目标层出现 SLT→SLTU、DIV→DIVU、tri_ckd_norm_s→tri_ckd_norm_u。迁移对照（旧基线 4347419 为基线、本笔为候选）：对象 45 相同 / 3 不同（即上述三输入）、最终链接 1 相同 / 3 不同、ASan/UBSan 0；差异逐条归因为正确的无符号语义。运行语义由 Arena 三列 16/0（宿主 clang 输出一致）、Type 白盒 16/0、L3 stage1/stage2 电池 29/0 与固定点交叉验证。不做成「旧基线也全链相同」的假全绿；覆盖面仍为对象层 48、链接层 4。
+  a96d2db   2026-12-13 因 DEF-COND-TYPE-01 修复前移。条件表达式结果类型从恒 int 改为两臂整数提升后的常用算术转换，无符号三目先前被当 int：self / arena_unit.c / type_whitebox.c 的目标层出现 SLT→SLTU、DIV→DIVU、tri_ckd_norm_s→tri_ckd_norm_u。迁移对照（旧基线 4347419 为基线、本笔为候选）：对象 45 相同 / 3 不同（即上述三输入）、最终链接 1 相同 / 3 不同、ASan/UBSan 0；差异逐条归因为正确的无符号语义。运行语义由 Arena 三列 16/0（宿主 clang 输出一致）、Type 白盒 16/0、L3 stage1/stage2 电池 29/0 与固定点交叉验证。不做成「旧基线也全链相同」的假全绿；覆盖面仍为对象层 48、链接层 4。
   bc25c21   2026-12-13 因 DEF-FCMP-TYPE-01 修复前移。比较/逻辑运算结果类型恒为 int：tests/corpus/guest_float_consts.c 的 `if (!(d > 0.0))` 不再把整数比较结果当 double，目标层由 SW/FLW/FCVT.F/FEQ 真值序列改为 SLTIU。迁移对照（旧基线 a96d2db 为基线、本笔为候选）：对象 47 相同 / 1 不同（guest_float_consts.c）、最终链接 3 相同 / 1 不同、ASan/UBSan 0；该语料运行值不变（main 返回 0），差异属正确的整型真值化。覆盖面仍为对象层 48、链接层 4。
   304ee8e   2026-12-14 因 DEF-CAST-NARROW-{CAST-NEG,RET,CONST,STATIC}-01 四族修复（M3-04 窄化收敛）前移。
             同一个 (char) 收窄此前在运行期 / 常量折叠 / 静态初值 / return 四条路径给出三种答案；修复后
@@ -70,7 +70,7 @@ BASE_FILES = ("cc/cc.c", "cc/arena.c", "cc/arena.h", "cc/type.c", "cc/type.h",
               "cpp/c/port_host/stdckdint.h", "cpp/c/port/stdckdint.h")
 BASE_OPTIONAL_FILES = ("cc/declit.c",)  # 4347419 起 cc/cc.c 把精确字面量内核作为同一翻译单元包含
 RUNTIME_UNITS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
-                 ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
+                 ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"]))
 SAN_MARK = re.compile(r"AddressSanitizer|UndefinedBehaviorSanitizer|LeakSanitizer|runtime error:")
 
 

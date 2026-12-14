@@ -58,8 +58,8 @@ is_tool() {
 # ADR-58：改动面精准映射。只认「全部变更 = tests/ 下单个非共享脚本」这一种可安全收窄情形，
 # 输出到 run_all_tests.py --only 跑单套件；其余一律回退下面原三档。
 # 绝不建议按 cc/ 源码细分：cc.c unity include type.c，按模块切会漏检。
-impact_action=$(printf '%s\n' "$changed" | python3 tests/trirv_gate_impact.py --classify 2>/dev/null | sed -n 1p || true)
-impact_detail=$(printf '%s\n' "$changed" | python3 tests/trirv_gate_impact.py --classify 2>/dev/null | sed -n 2p || true)
+impact_action=$(printf '%s\n' "$changed" | python3 tests/gate_impact.py --classify 2>/dev/null | sed -n 1p || true)
+impact_detail=$(printf '%s\n' "$changed" | python3 tests/gate_impact.py --classify 2>/dev/null | sed -n 2p || true)
 if [ "${TRV_GATE_FORCE:-0}" != "1" ] && [ "$impact_action" = "only_one_test" ]; then
   script=$(basename "$impact_detail")
   echo "[pre-commit] 单测试脚本变更（${script}），只跑该套件（ADR-58 impact 分流）"

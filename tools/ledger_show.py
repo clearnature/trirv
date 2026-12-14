@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """打印 M2-3b 进度账本（docs/progress-ledger.json）：批次、源码指纹、四项类型串棘轮、自举堆峰值。
 
-账本由实现标准锁（tests/trirv_selfhost_std_lock.py，L3）核对：最后一条贴着当前 cc/cc.c 与四项棘轮。
+账本由实现标准锁（tests/selfhost_std_lock.py，L3）核对：最后一条贴着当前 cc/cc.c 与四项棘轮。
 本工具只读、只打印，给跨会话恢复时一眼看清「走到哪一批、离红线多远」。
 
 用法：python3 tools/ledger_show.py            账本路径可用 docs/progress-ledger.json 的相对位置覆盖：

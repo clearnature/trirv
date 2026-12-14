@@ -440,8 +440,8 @@ C:  x=10 -> x<<1=30(×3), x&6=2(二进制), x>>1=3(÷3)      <- 同一个 C 程�
 3. C 的 `<<`/`>>` 保持三进制（×3^k / ÷3^k）。这意味 C 在 TriRV 上是
    "三值 C"而非 ISO C —— 与 `int` 只有 45 trit 而非 32 bit 属同一类偏离。
 
-**怎么验证**：`trirv_tritlogic_e2e.py` 锁定语义（42 组三方差分：Python 期望值 ×
-PyVM × C VM）；`trirv_fuzz.py` 的 1500 例随机指令池含 `AND/OR/XOR` 与
+**怎么验证**：`tritlogic_e2e.py` 锁定语义（42 组三方差分：Python 期望值 ×
+PyVM × C VM）；`fuzz.py` 的 1500 例随机指令池含 `AND/OR/XOR` 与
 `ANDI/ORI/XORI`，两套 VM 字节级 MATCH。
 
 > 教训：这条指令曾经在两套 VM 里各有一份实现（switch 分派 + 计算 goto），
@@ -464,7 +464,7 @@ PyVM × C VM）；`trirv_fuzz.py` 的 1500 例随机指令池含 `AND/OR/XOR` �
 > 各 1 条指令、零工作寄存器（方案 A 每次位运算 ~753 条动态指令 + 抢占
 > 5-7 个 callee-saved）。二进制兼容（白名单/接口）属后期另行立项。
 > 本节以下内容保留为历史设计记录；当前口径以
-> `tests/trirv_bitview_e2e.py`（245 项）与 `tests/trirv_tritlogic_e2e.py`
+> `tests/bitview_e2e.py`（245 项）与 `tests/tritlogic_e2e.py`
 > （106 项 ISA 锚）为权威锁定。
 
 既然 ISA 是纯三进制的，**"第 k 个二进制位"在 ISA 里没有位置**——它是二进制
@@ -524,7 +524,7 @@ PyVM × C VM）；`trirv_fuzz.py` 的 1500 例随机指令池含 `AND/OR/XOR` �
 
    > **历史的坑**：早先编译器把 `<<` 直译成 ISA 的 `SLL`（三进制 ×3^k），
    > 于是 `x<<1` 静默变成 ×3——实测 `x=10` 返回 **30**，而 C 语义要求 **20**。
-   > 错误存在很久没人发现，因为两边都"能跑出数"。现在 `trirv_tdd_contract.py`
+   > 错误存在很久没人发现，因为两边都"能跑出数"。现在 `tdd_contract.py`
    > §10.5 直接断言汇编里**不得出现 `SLL/SRL/SRA`**。
 
    > **边界的确定行为**（C 里都是 UB，这里给的是定义而非猜测，不静默）：
@@ -547,7 +547,7 @@ PyVM × C VM）；`trirv_fuzz.py` 的 1500 例随机指令池含 `AND/OR/XOR` �
    > 原因只有一个：`~(a&b)` 里的取反发生在 **72 位上**，而 `~a` 这个中间结果已经被
    > 折回 45 trit（高位被丢掉），再参与的 OR 就少了那一截。**只有单次运算的语义
    > 是干净的**；多步位运算表达式请当作"每步都会截断"来理解。
-   > `trirv_tdd_contract.py` §7.2 把这四条**不成立**的律也锁进了测试——将来若真有
+   > `tdd_contract.py` §7.2 把这四条**不成立**的律也锁进了测试——将来若真有
    > 人改 ABI 让它们成立，测试会立刻报出来。
 
 顺带一个三进制独有、二进制没有的自由：**同一组 trit 有两种合法读法**
@@ -589,7 +589,7 @@ PyVM × C VM）；`trirv_fuzz.py` 的 1500 例随机指令池含 `AND/OR/XOR` �
 > **分配现状（以代码为唯一真相源，2026-11-23 核对）**：3-trit opcode 共 27 个槽位
 > （0..26），已用 23 个（0–22，22 = T-LIT 文字运算），余 4 个（23–26）留给 TC。
 > 明细见 `isa.py` 的 `OPCODE` / `INST` 表，当前共 **99 条指令**。
-> 校验：`python3 -c "import trirv_isa as i; print(len(i.INST))"` → `99`。
+> 校验：`python3 -c "import isa as i; print(len(i.INST))"` → `99`。
 >
 > 漂移记档（2026-11-23）：旧版把 19–26 整段标"保留（TC）"——F 扩展（P2）
 > 落地时占用 19/20/21 但未回写本表，且指令计数停在 74；TERNARY_COMPAT_PLAN
@@ -612,7 +612,7 @@ Post 文字运算 literal `x^a`（a∈{0,1,2}，逐 trit 循环）——Kleene �
 - **现状（2026-11-23 已实现 ISA+双 VM）**：INST 三条（102 条总量）、
   trirv_asm 助记符、PyVM `_tritwise` lit1/lit2、CVM LUT_LIT1/2（tryte 表，
   tritwise mode 4/5，switch+goto 双路径）、trirv_cc ITAB、tri-isa.h 再生。
-  契约 `trirv_tlit_e2e`：35 值扫描 ×双 VM 字节一致 + 汇编文本路径 +
+  契约 `tlit_e2e`：35 值扫描 ×双 VM 字节一致 + 汇编文本路径 +
   代数恒等式（LIT1²=LIT2、LIT2∘LIT1=id、LIT0=TNOT）6 项
 - ^0 落地拍板：**独立编码保三变体同构**（LIT0 词级结果 ≡ TNOT，共用
   CVM mode 2 / PyVM "not" 实现，但编码独立入表——文字记法完备）
@@ -696,7 +696,7 @@ ISA 字符串示例：`TI-TM-TT`（基础整数 + 乘除 + 三值逻辑）。
 
 > 状态（2026-11-19）：步骤 1–6 已完成并通过全量回归；步骤 7 的**启动链部分已落地**
 > （crt0 内建于编译器、`__libc_start_main` 见 `crt.c`、argc/argv 零页 ABI
-> 双 VM 差分锁定，`trirv_crt_e2e.py` 29/29）；"真 musl 编译进来"仍是后续工程目标
+> 双 VM 差分锁定，`crt_e2e.py` 29/29）；"真 musl 编译进来"仍是后续工程目标
 > （前置：链接器、musl 前置 C 特性、CHAR_BIT 决策 —— 见 README 已知缺口 0）。
 
 1. ~~拍板 D1–D5~~ ✅ 已拍板，见 §9
@@ -719,15 +719,15 @@ ISA 字符串示例：`TI-TM-TT`（基础整数 + 乘除 + 三值逻辑）。
    ⑤ 8-bit 视图层（2026-11-19）：`read8`/`write8`（syscall 5000/5001，TriRV
    扩展区）——octet(0..255) ↔ 双 tryte [lo=o%243, hi=o/243] 边界编解码，
    内存保持纯三进制，CHAR_BIT==8 的 musl 依赖由此满足（全 256 值无损往返，
-   `trirv_octet_e2e.py` 13 项双 VM 锁定）。直通 read/write 语义不变。
+   `octet_e2e.py` 13 项双 VM 锁定）。直通 read/write 语义不变。
    ⑥ TRVO 目标文件（2026-11-19）：`src.c → out.trvo` 文本行式中间格式
    （FUNC/PARAM/LINE/GLOB/STR），`-l xxx.trvo` 导入链接。musl+crt 预编译
    一次多次链接（增量构建）；可执行 .trv 链接期 undefined reference 检测
    （目标文件豁免 UNDEF）；跨单元 `_L*` → `_X<单元>_<n>` 标签改写防冲突；
-   重复定义检测覆盖 TRVO 导入（`trirv_trvo_e2e.py` 10 项锁定）。
+   重复定义检测覆盖 TRVO 导入（`trvo_e2e.py` 10 项锁定）。
    ⑦ **真 musl 源码编译试点通过（2026-11-20）**：musl 1.2.5 官方源码
    string/stdlib 6 文件原样编译 → TRVO → 链接 → 双 VM 行为断言全过
-   （`trirv_musl_real_e2e.py` 11 项）。预处理器取 `#else` 纯 C 回退分支
+   （`musl_real_e2e.py` 11 项）。预处理器取 `#else` 纯 C 回退分支
    （避开 8-bit 字长打包优化）。为此编译器补齐：for 逗号 step、空语句、
    for-init 声明、前/后缀 ++--、const-unsigned 任意序、声明符基类型隔离、
    cast 类型传播。
@@ -760,7 +760,7 @@ ISA 字符串示例：`TI-TM-TT`（基础整数 + 乘除 + 三值逻辑）。
   路径；Kleene 门控拒绝：`^`（Kleene 无异或）、序比较（三值无序）、算术
   （+ − * / % << >>）、与 int 隐式混算（0 中性零豁免 if/! 合成的 ==0/!=0）。
   尺寸 9 tryte（同 int）；punning 经 char* 逐 tryte 写全 trit 模式
-  （全 1 = (3^45−1)/2、全 2 = 3^45−1 ≡ −1）。契约：trirv_tri_tcc_e2e TINT 组
+  （全 1 = (3^45−1)/2、全 2 = 3^45−1 ≡ −1）。契约：tri_tcc_e2e TINT 组
   15 用例（TERNARY_COMPAT_PLAN §3.1 真值表推导）。
 - **__tint2 类型规范（2026-11-23 登记，C2 方案 A）**：VT_INT|VT_TINT2 修饰位
   （VT_LONG 模式同构），**4 tryte = 20-trit**（值域 3^20 ≈ 2^31.6"32 位量级
@@ -771,7 +771,7 @@ ISA 字符串示例：`TI-TM-TT`（基础整数 + 乘除 + 三值逻辑）。
   （mod 3^20 + sx20）；无 Kleene 门控（与 __tint 混算仍被 C1 门拒绝）。
   坑实录：gen_cast 的 dbt/sbt 掩码剥修饰位——tint2↔int 必须以完整类型字
   分派并破「同尺寸短路 + 左值重打类型」（重打后按 9-tryte 读 4-tryte 槽
-  越界带垃圾，(int)arr[1] 实证）。契约：trirv_tri_tcc_e2e TINT2 组
+  越界带垃圾，(int)arr[1] 实证）。契约：tri_tcc_e2e TINT2 组
   12 正例 + 2 NEG。
 - **__tbool 类型规范（2026-11-23 登记，C2-c）**：VT_BYTE|VT_DEFSIGN|VT_TINT
   （**VT_DEFSIGN 必带**——plain char 在本目标无符号（char_is_unsigned 盖章
@@ -780,7 +780,7 @@ ISA 字符串示例：`TI-TM-TT`（基础整数 + 乘除 + 三值逻辑）。
   C1 门语义全表：& | = TAND/TOR（min/max）、~ = TNOT（词级 ≡ −1−a）、
   == != 位型全等、真值判断 nonzero、`^`/序比较/算术/混 int 门控拒绝；
   与 __tint 混算合法（combine 归一 VT_INT 词级 Kleene）。is_tint_op 扩展
-  接受 VT_BYTE（__tbool 二元门进 gen_opit）。契约：trirv_tri_tcc_e2e
+  接受 VT_BYTE（__tbool 二元门进 gen_opit）。契约：tri_tcc_e2e
   TBOOL 组 12 正例 + 3 NEG。C2 全部余项见 docs/TERNARY_COMPAT_PLAN.md。
 - **MUL**：乘积在 `__int128` 上直接相乘会溢出（45-trit × 45-trit → 90 trit ≫ 128 bit）。
   两版都改走 `mul90()` 取低半 `lo = (a·b) mod 3^45`（与 MULH 共用 90-trit schoolbook 乘
@@ -795,7 +795,7 @@ ISA 字符串示例：`TI-TM-TT`（基础整数 + 乘除 + 三值逻辑）。
   此前 `ADDI x1,x0,5000` 静默变成 626、`LUI x1,1594323` 静默变成 0、B/J 标签越界静默
   跳到错位置——都"能跑出数"，只是数是错的。两套编译器（`trirv_asm.parse_int`、
   `cc.c` 的 `imm7ok/imm13ok`）与汇编器现在同一口径，由
-  `trirv_tdd_contract.py` §3/§4 锁定。
+  `tdd_contract.py` §3/§4 锁定。
 
 ### 11.1 第二轮深度审查修复（2026-11-18）
 
@@ -820,11 +820,11 @@ ISA 字符串示例：`TI-TM-TT`（基础整数 + 乘除 + 三值逻辑）。
 - **write 负 count**：Python/C VM 统一返回 `-EINVAL`（-22），原 Python 返回 0、C 返回负值。
 
 验证：`test_isa_completeness.py` **73/73 PASS**（含 C VM 边界差分与 PC 编址专项），
-`trirv_difftest.py` 11/11 PASS，13 个 `*_e2e.py` 全部通过（2026-11-19 复测）。
+`difftest.py` 11/11 PASS，13 个 `*_e2e.py` 全部通过（2026-11-19 复测）。
 
 ### 11.1.1 指令级随机差分 fuzz 与 MUL 溢出修复（2026-11-18）
 
-新增 `trirv_fuzz.py`：在一个程序里批量生成随机 ALU 操作，结果写入内存后由
+新增 `fuzz.py`：在一个程序里批量生成随机 ALU 操作，结果写入内存后由
 `write` syscall 整块输出，Python VM 与 C VM 对比字节流，差异时逐 case 定位。
 操作数池覆盖全 45-trit 范围（`±HALF_X`、`±3^44`、word 全 1/全 2、随机 word），
 `emit_load()` 用 3×15-trit 分段装载任意 45-trit 常量。
@@ -842,12 +842,12 @@ ISA 字符串示例：`TI-TM-TT`（基础整数 + 乘除 + 三值逻辑）。
 验证：8 组 × 800 case（共 6400 条全幅随机指令）Python/C 字节流完全一致；
 修复后 `test_isa_completeness.py` 73/73、difftest 11/11、CSR 13/13、13 个 e2e 全绿。
 
-新增 `trirv_fuzz_mem.py`（访存 + 原子差分 fuzz）：覆盖 ALU fuzz 未涉及的访存语义——
+新增 `fuzz_mem.py`（访存 + 原子差分 fuzz）：覆盖 ALU fuzz 未涉及的访存语义——
 SW/SH/SB 写入与 LW/LB/LBU/LH/LHU 读回的 tryte 序与零扩展、有符号 base + 7-trit
 立即数的地址计算（含负/越界地址）、A 扩展 LRW/SCW/AMO* 的保留集与 old-value 返回。
 验证：6 组 × 800 case（含 25% 原子序列）Python/C 字节流完全一致，未发现新差异。
 
-新增 `trirv_fuzz_csr.py`（CSR 差分 fuzz）：覆盖 CSRRW/RS/RC 及立即数版的旧值返回、
+新增 `fuzz_csr.py`（CSR 差分 fuzz）：覆盖 CSRRW/RS/RC 及立即数版的旧值返回、
 CSR 地址越界读 0 写忽略、mepc/mtvec 写入 4 对齐。
 
 - **发现的真 bug —— mepc/mtvec 4 对齐前缺模规整**：`CSRRS` 的 `old|src` 是按位或，
@@ -871,7 +871,7 @@ CSR 地址越界读 0 写忽略、mepc/mtvec 写入 4 对齐。
   D1/D2/D4/D5 维持现状，**D3 已于 2026-11-19 撤销（回到 32 寄存器 / 4-trit 字段）**，见 §9。
 - **CSR 操作数顺序**：汇编器 `CSRRW rd,rs1,csr` 与 RISC-V 惯例相反，为兼容既有代码保留。
 - **~~待决 P1：C 的二进制视图宽度未定义~~ → 已决（2026-11-19，用户拍板方案 A：精确 72 位视图）**。
-  C 后端已实现 `& | ^ ~`，语义见 §5.1.1，验证见 `trirv_bitview_e2e.py`（85 项）。
+  C 后端已实现 `& | ^ ~`，语义见 §5.1.1，验证见 `bitview_e2e.py`（85 项）。
   `<< >>` 仍硬报错——这次是**未实现**，不是未定义。
 - **P1 落地时发现并修复的真 bug：C VM 解码器字段宽度还是 3 trit。** `decode_one()` 里
   `rd=field(raw,3,5)`、`rs1=field(raw,9,11)`、`rs2=field(raw,13,15)` 是 D3 时期的旧编码；
@@ -893,7 +893,7 @@ CSR 地址越界读 0 写忽略、mepc/mtvec 写入 4 对齐。
   实参里的嵌套调用会跟着跳过 `ADDI r, a0, 0`，把寄存器池里失效的旧值当返回值存下来。
   实测修复前 `return f(g(3),g(4))` 返回 **0** 而不是 34，编译期毫无提示。
   修法是进出 `N_CALL` 时保存/恢复该标记，让"直通 a0"只对本层调用生效。
-  回归锁在 `trirv_tdd_contract.py` §9。
+  回归锁在 `tdd_contract.py` §9。
 
 ### 11.3 PC 编址（已实现）
 
@@ -916,7 +916,7 @@ PC 按 **tryte 地址**编址，与 §1「地址按 byte/tryte 编址」一致�
 > ±1093 条缩到 ±273 条；保持槽偏移则工具链（汇编器标签差值、编译器跳转）零改动。
 
 验证：`test_isa_completeness.py` §F 覆盖 JAL 链接、分支、AUIPC、负 JALR 对齐、mepc/mtvec
-tryte 保存及 C/Python 差分；`trirv_csr_e2e.py` 13/13 通过（trap 向量按 tryte 地址）。
+tryte 保存及 C/Python 差分；`csr_e2e.py` 13/13 通过（trap 向量按 tryte 地址）。
 
 ---
 

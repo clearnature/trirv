@@ -31,7 +31,7 @@ TCC = os.path.join(ROOT, "tinycc/trirv-tcc")
 VM = os.path.join(ROOT, "tmp/probe/trirv_vm_fast")
 SLIM = ["cc/bin.c", "cc/mem_bytes.c"]
 FULL = ["cc/bin.c", "cc/guest_math.c", "cc/mem_bytes.c",
-        "cpp/c/port/tri_port_rt.c", "cc/musl.c", "cc/libc.c",
+        "cpp/c/port/port_rt.c", "cc/musl.c", "cc/libc.c",
         "cpp/c/port_tcc/syscall_shim.c"]
 DEFS = ["-nostdlib", "-nostdinc", "-DNULL=0", "-Dsize_t=unsigned",
         "-Dbool=int", "-Dtrue=1", "-Dfalse=0", "-D__TRIRV__=1",

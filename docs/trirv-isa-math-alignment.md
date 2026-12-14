@@ -59,7 +59,7 @@ ISA 侧：`isa/isa.py:4`（非平衡 0/1/2）、`vm/vm.c:558-572`
    a⊗b = mask(b, χ1(a)) ⊕ mask(neg(b), χ2(a))
    ```
 
-   验证：9/9 逐 trit 真值表 + 300 组随机 45-trit 字（`tests/trirv_trit_algebra.py`）。
+   验证：9/9 逐 trit 真值表 + 300 组随机 45-trit 字（`tests/trit_algebra.py`）。
    `MUL` 仍是词级整数乘法（带进位），不替代逐 trit `_⊗_`。
 
 **库内注释勘误**：`Trit.agda:235-237` 称「negate = c3-ccw 因为 −1≡2 mod 3」，
@@ -76,7 +76,7 @@ ISA 侧：`isa/isa.py:4`（非平衡 0/1/2）、`vm/vm.c:558-572`
   3. `LB/LH/LW4/TSEXT`：以 `(3^n−1)/2` 为阈值的符号约定（数值序）。
 - **判定**：这是**编码/机器层的序**，不是 GF(3) 域序，也不是数学库的对象。
   工程上比较/排序必需；但不得把 `min/max` 或 `<` 当作域运算或域序使用。
-  `tests/trirv_trit_algebra.py` 锁定该边界（含 `ADD` 与 `XOR` 的层级反例）。
+  `tests/trit_algebra.py` 锁定该边界（含 `ADD` 与 `XOR` 的层级反例）。
 
 ## 5. `tryte` 宽度：不同编码要求，不做技术对齐
 
@@ -118,4 +118,4 @@ ISA 侧：`isa/isa.py:4`（非平衡 0/1/2）、`vm/vm.c:558-572`
    单条指令只是编码/性能优化。`MUL` 是词级整数乘，不替代 `⊗`。
 6. **库内注释勘误**：`negate = c3-ccw` 在 `T₀` 不成立（0 固定 vs 0→2）。
 
-验证：`tests/trirv_trit_algebra.py`（穷举 243 值 + 指令级真值表 + 序/层级反例）。
+验证：`tests/trit_algebra.py`（穷举 243 值 + 指令级真值表 + 序/层级反例）。

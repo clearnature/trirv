@@ -70,7 +70,7 @@ def main():
     for nm, src, extra in [
             ("libc", "cc/libc.c", []),
             ("musl", "cc/musl.c", []),
-            ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"])]:
+            ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"])]:
         lib = os.path.join(OUT, nm + ".trvo")
         r = run([stage0, src, rel(lib)] + extra, timeout=120)
         if r.returncode != 0:

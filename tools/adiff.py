@@ -154,7 +154,7 @@ def test_smp(vmbin):
     return val==exp
 
 def main():
-    vmbin=sys.argv[1] if len(sys.argv)>1 else "./trirv_vm"
+    vmbin=sys.argv[1] if len(sys.argv)>1 else "vm/bin/trirv_vm"
     ok1=test_single(vmbin)
     ok2=test_smp(vmbin)
     print(f"A 扩展验证: 单线程 {'PASS' if ok1 else 'FAIL'} / SMP {'PASS' if ok2 else 'FAIL'}")

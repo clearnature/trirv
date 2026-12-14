@@ -11,8 +11,8 @@
 | 编号 | 名称 | 里程碑 | 状态 | 验收记录 |
 |---|---|---|---|---|
 | G-M3-1 | 优化 Pass 自噬校验 | M3 | 未开始（插入点图已画定，Pass 链为空） | —— |
-| G-M3-2 | HIR 校验器层 1 + 层 2 | M3 | **两层 + 阶段分流已落地（A12 + A13 + A15，2026-12-11）**：层 1 五类判据、层 2 三类判据（帧下界 / 标签定义唯一 / 本地标签可解析）+ 尾段整程序校验调用点；**`RecBlock` 五档阶段 + 层 2 按常量分流（1d 达标：`frame=0` 不作违规判据、普通块不跑层 2、S0 块级、S2 给块、S3 校验四类负例各一）**；`TRV_HIR_SELFTEST=1` 自检 9+12+16 项；**A16 已把层 1 改表驱动（`REC_SPEC[]` 6 行 + 用例由表生成 + 条数独立重算）** | `tests/trirv_cc_hir_verify_lock.py` E/F 组；`tests/trirv_cc_hir_spec_lock.py`；架构页 §二 §四 |
-| G-M3-3 | 定长表 | M3 | **已收口**（形参三张表 + VOLP + TRVO 导入形参表 + ALND 四张逐表机检齐；ALND 2026-12-11 由 `if(NALND<256)` 静默丢条改堆上翻容 + 峰值探针） | [`INVARIANTS.md`](INVARIANTS.md) G-1 表；`tests/trirv_cc_alnd.py`；ADR-55 |
+| G-M3-2 | HIR 校验器层 1 + 层 2 | M3 | **两层 + 阶段分流已落地（A12 + A13 + A15，2026-12-11）**：层 1 五类判据、层 2 三类判据（帧下界 / 标签定义唯一 / 本地标签可解析）+ 尾段整程序校验调用点；**`RecBlock` 五档阶段 + 层 2 按常量分流（1d 达标：`frame=0` 不作违规判据、普通块不跑层 2、S0 块级、S2 给块、S3 校验四类负例各一）**；`TRV_HIR_SELFTEST=1` 自检 9+12+16 项；**A16 已把层 1 改表驱动（`REC_SPEC[]` 6 行 + 用例由表生成 + 条数独立重算）** | `tests/cc_hir_verify_lock.py` E/F 组；`tests/cc_hir_spec_lock.py`；架构页 §二 §四 |
+| G-M3-3 | 定长表 | M3 | **已收口**（形参三张表 + VOLP + TRVO 导入形参表 + ALND 四张逐表机检齐；ALND 2026-12-11 由 `if(NALND<256)` 静默丢条改堆上翻容 + 峰值探针） | [`INVARIANTS.md`](INVARIANTS.md) G-1 表；`tests/cc_alnd.py`；ADR-55 |
 | G-M3-4 | 叶子字段视图 | M3 | 已落地（`6df1b58`；批 2 `6d34fee` 重过一遍）；位置决策已合成一处（锁 L12） | ADR-52 §七（含验收后的更正）、§八 |
 | G-M4-1 | 浮点折叠一致 | M4 | 未开始 | —— |
 | G-M4-2 | 调用签名匹配 | M4 | 未开始 | —— |
@@ -22,26 +22,26 @@
 | G-M5-2 | 模板实例化内存上限 | M5 | 未开始 | —— |
 | G-M5-3 | 异常安全校验 | M5 | 未开始 | —— |
 | G-M5-4 | ODR / 命名修饰唯一 | M5 | 未开始 | —— |
-| G-ISA-PORT | ISA 规范 × trirv_cc 移植覆盖对账 | **已收口（2026-12-11）** | **完成**（`LOCK-ITAB-01` + `FIX-REGNAME-01`；`FIX-ISA-PORT-02a` 补 `AUIPC` 1 + A 扩展 9（35→25）、`02b` 补 F 算术 10 + 比较 6（25→9）、`02c` 补 F 访存 4 + 转换 3（9→2）并加**运行时端到端**（23 条 F 在 Python VM 上真跑）、`02d` 加能力闭合锁（VM−ITAB−特判 **恰等于**豁免集）；豁免只剩 PRIV `MRET`/`WFI` 2 条永久项——**锁绿 = 能力补齐**，两个口径合一） | `tests/trirv_cc_tpack.py`；`tests/trirv_cc_itab_lock.py`（G 02a 字段 / H F 寄存器面 / I 02b / J 02c / K 运行时 / L 闭合）；对账与豁免清单 [`arch/isa-port-audit.md`](arch/isa-port-audit.md) |
-| G-M3-5 | 校验不可绕过（变更后验证钩子 + 三条锁） | M3 | **已落地 A14**（入口三参 `hir_verify_stage(对象,期望阶段,DiagSink*)` + `MUTATOR_REGISTRY[]` + 三处接线；5a/b/c 机检 = `tests/trirv_cc_hir_verify_lock.py`；A12/A13 已把两层接成真检查，`HIR_UNIMPL` 归零；A15 起登记表/调用点阶段字面量统一为 `HIR_S1_ORD`） | `tests/trirv_cc_hir_verify_lock.py`；架构页 §三 |
+| G-ISA-PORT | ISA 规范 × trirv_cc 移植覆盖对账 | **已收口（2026-12-11）** | **完成**（`LOCK-ITAB-01` + `FIX-REGNAME-01`；`FIX-ISA-PORT-02a` 补 `AUIPC` 1 + A 扩展 9（35→25）、`02b` 补 F 算术 10 + 比较 6（25→9）、`02c` 补 F 访存 4 + 转换 3（9→2）并加**运行时端到端**（23 条 F 在 Python VM 上真跑）、`02d` 加能力闭合锁（VM−ITAB−特判 **恰等于**豁免集）；豁免只剩 PRIV `MRET`/`WFI` 2 条永久项——**锁绿 = 能力补齐**，两个口径合一） | `tests/cc_tpack.py`；`tests/cc_itab_lock.py`（G 02a 字段 / H F 寄存器面 / I 02b / J 02c / K 运行时 / L 闭合）；对账与豁免清单 [`arch/isa-port-audit.md`](arch/isa-port-audit.md) |
+| G-M3-5 | 校验不可绕过（变更后验证钩子 + 三条锁） | M3 | **已落地 A14**（入口三参 `hir_verify_stage(对象,期望阶段,DiagSink*)` + `MUTATOR_REGISTRY[]` + 三处接线；5a/b/c 机检 = `tests/cc_hir_verify_lock.py`；A12/A13 已把两层接成真检查，`HIR_UNIMPL` 归零；A15 起登记表/调用点阶段字面量统一为 `HIR_S1_ORD`） | `tests/cc_hir_verify_lock.py`；架构页 §三 |
 | G-MEM-1 | 所有权登记与冲突访问检测（伞条目） | 持续（M3 起） | **已落地**（登记表 + `O-1a`/`O-1b` + `O-1c` 三条子门禁全绿；`O-1c` 是报告器，不进 strict） | —— |
-| G-MEM-2 | `O-1a` 所有权登记完整性 | 持续 | **已落地**（`tests/trirv_cc_ownership_lock.py` A 组，11 组双向对账） | —— |
+| G-MEM-2 | `O-1a` 所有权登记完整性 | 持续 | **已落地**（`tests/cc_ownership_lock.py` A 组，11 组双向对账） | —— |
 | G-MEM-3 | `O-1b` 借用不越界 | 持续 | **已落地**（同锁 B 组，静态形态 + ASan 兜底设施核验） | —— |
-| G-MEM-4 | `O-1c` 冲突访问检测（HIR 层 3） | M3-3d-2 | **已落地**（`tests/trirv_cc_hir_l3.py` 21 项 + 矩阵 12 例；窄口径，开关默认关，**永不 REJECT**） | —— |
-| G-PARSE-1 | 同一声明里混写对象/函数声明符按 PARTIAL 处理（DEF-DECL-MIX-01） | 批 3（2026-12-11） | **已落地**（`tests/trirv_cc_decl_mix.py`：矩阵 + VM 实跑 + 4 例变异红自证；合法 C 不再被明拒） | 架构页 `arch/m3-pipeline.md`「声明符解析路径」；不变量 I-14 |
-| G-PARSE-2 | 文件作用域复合字面量真落地（DEF-GLOB-CL-01） | 批 4（2026-12-11） | **已落地**（`tests/trirv_cc_gcl.py` 48/0、`--red` 56/0：七个形态 + c-testsuite 00149/00150 VM 实跑 + 反面形态 + 跨单元 + 变异红自证；结构锁按 `ct=expr_type_adt(init)` 选复合字面量自身 Type*，并保留 B4.5-a 的 `cxinit` 传播） | 架构页 `arch/m3-pipeline.md`「文件作用域复合字面量下降路径」；不变量 I-15 |
-| G-FLOAT-PARSE | 浮点字面量：host/guest 同一份精确换算内核（DEF-FPARSE-01） | B4.5-0′（2026-12-13） | **已落地**（`tests/trirv_cc_fparse_edge.py` 69/0 + `trirv_declit_unit.py` 12/0 + `trirv_cc_include_dotdot.py` 13/0；`--red` 19 个变异全命中；基线真红） | 本页「持续：浮点字面量同构锁」；不变量 I-18 |
-| G-FLOAT-STATIC-INIT | 静态浮点初值按叶子目标类型求值（DEF-FLOAT-STATIC-INIT-01） | B4.5-a（2026-12-13） | **已落地**（`trirv_cc_fstatic_init.py` 142/0、`--red` 8/8；基线 15/123；锁外扫掠 396 无不符；矩阵 109/0；主树 fast 213/213；冷缓存全量 233/233 PASS，strict oracle 自动串行重试后通过） | 本页「持续：静态浮点初值」；不变量 I-31；架构页 `arch/aggregate-init-engine.md` |
-| G-INT-LIT-RANGE | 整数字面量在乘加前按 45-trit 字域拒绝（DEF-INT-LIT-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_int_lit.py` 28/0、`--red` 32/0；boundary.c 新增 46-trit @reject；模块矩阵 111/0；3^44 与 12^19 可接受，3^45 与 12^20 拒绝） | 不变量 I-32；`tests/matrix/boundary.c`；持续：整数字面量范围 |
-| G-COND-TYPE | 条件表达式结果类型为两臂整数提升后的常用算术转换（DEF-COND-TYPE-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_cond_type.py` 12/0、`--red` 16/0；基线 6/12；cond_expr 模块 3 正例 + 3 边界，矩阵 123/0） | 不变量 I-33；`tests/matrix/cond_expr.c`；持续：条件表达式结果类型 |
-| G-CMP-TYPE | 比较 / 逻辑运算结果类型恒为 int（DEF-FCMP-TYPE-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_cmp_type.py` 14/0、`--red` 18/0；基线 4/14；cmp_expr 模块 3 正例 + 3 边界，矩阵 129/0） | 不变量 I-34；`tests/matrix/cmp_expr.c`；持续：比较与逻辑结果类型 |
-| G-F2BOOL | 浮点值转 `_Bool` 按非零即真（DEF-F2BOOL-CAST-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_f2bool.py` 17/0、`--red` 21/0；基线 6/17；bool_conv 模块 3 正例 + 3 边界，矩阵 135/0） | 不变量 I-35；`tests/matrix/bool_conv.c`；持续：浮点转 Bool |
-| G-COMPOUND-AGG | 聚合体左值的复合赋值必须拒绝（DEF-COMPOUND-AGG-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/trirv_cc_compound_agg.py` 19/0、`--red` 22/0；基线 8/18；boundary.c 增 3 个 @reject，矩阵 135/0；同批收尾修 `_Complex` 载体误拒——`type_is_complex_t` 排除） | 不变量 I-36；`tests/matrix/boundary.c`；持续：复合赋值左值 |
-| G-B4E-CONTRACT | 浮点契约：标量整浮转换全路径 + 保留项逐条（B4-e / DEF-FNEG-CONTEXT-01） | B4-e（2026-12-14） | **已落地**（`tests/trirv_cc_b4e_contract.py` 43/0、`--red` 6/6；基线红锁 22/43，含已知签名函数指针整数实参的静默错传；`float_guard` 收缩后 60/60；实参/返回/三目转换与 `&&`/`||` 每侧真值；保留项按 C 约束 / 实现边界分列） | [`B4E-CONTRACT.md`](B4E-CONTRACT.md)、不变量 I-37；持续：浮点契约 |
-| G-CONV-MATRIX | 转换矩阵：同一转换在运行期 / 常量折叠 / 静态初值三条路径同值 | M3 F1（2026-12-14） | **已落地**（`02c01cd`：基线 49/7 → 默认与 `--baseline` 均 56/0，四条缺陷族登记清空；L3 固定点 PASS；`b5df625` 判据单一实现：`conv_classify` 定义 1 次 + `float_conv_ok` 纯委托由标准锁 L13 机检，产物与基线逐字节相同） | `tests/trirv_cc_conv_matrix.py`；不变量 I-38 |
-| G-HEAP-BUDGET | Wave 4 并行期堆预算：单线 ≤1.5M（M4-04）/ ≤0.8M（M3-06），50% 硬红线，S3 前 48.5% 暂停带 | Wave 4（2026-12-14） | **进行中**（基线 46.7% = 23,454,531；每条线独立实测入账本；超过预算不合流） | `tests/trirv_selfhost_heap.py`；不变量 I-39；S3 合流笔 |
+| G-MEM-4 | `O-1c` 冲突访问检测（HIR 层 3） | M3-3d-2 | **已落地**（`tests/cc_hir_l3.py` 21 项 + 矩阵 12 例；窄口径，开关默认关，**永不 REJECT**） | —— |
+| G-PARSE-1 | 同一声明里混写对象/函数声明符按 PARTIAL 处理（DEF-DECL-MIX-01） | 批 3（2026-12-11） | **已落地**（`tests/cc_decl_mix.py`：矩阵 + VM 实跑 + 4 例变异红自证；合法 C 不再被明拒） | 架构页 `arch/m3-pipeline.md`「声明符解析路径」；不变量 I-14 |
+| G-PARSE-2 | 文件作用域复合字面量真落地（DEF-GLOB-CL-01） | 批 4（2026-12-11） | **已落地**（`tests/cc_gcl.py` 48/0、`--red` 56/0：七个形态 + c-testsuite 00149/00150 VM 实跑 + 反面形态 + 跨单元 + 变异红自证；结构锁按 `ct=expr_type_adt(init)` 选复合字面量自身 Type*，并保留 B4.5-a 的 `cxinit` 传播） | 架构页 `arch/m3-pipeline.md`「文件作用域复合字面量下降路径」；不变量 I-15 |
+| G-FLOAT-PARSE | 浮点字面量：host/guest 同一份精确换算内核（DEF-FPARSE-01） | B4.5-0′（2026-12-13） | **已落地**（`tests/cc_fparse_edge.py` 69/0 + `declit_unit.py` 12/0 + `cc_include_dotdot.py` 13/0；`--red` 19 个变异全命中；基线真红） | 本页「持续：浮点字面量同构锁」；不变量 I-18 |
+| G-FLOAT-STATIC-INIT | 静态浮点初值按叶子目标类型求值（DEF-FLOAT-STATIC-INIT-01） | B4.5-a（2026-12-13） | **已落地**（`cc_fstatic_init.py` 142/0、`--red` 8/8；基线 15/123；锁外扫掠 396 无不符；矩阵 109/0；主树 fast 213/213；冷缓存全量 233/233 PASS，strict oracle 自动串行重试后通过） | 本页「持续：静态浮点初值」；不变量 I-31；架构页 `arch/aggregate-init-engine.md` |
+| G-INT-LIT-RANGE | 整数字面量在乘加前按 45-trit 字域拒绝（DEF-INT-LIT-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/cc_int_lit.py` 28/0、`--red` 32/0；boundary.c 新增 46-trit @reject；模块矩阵 111/0；3^44 与 12^19 可接受，3^45 与 12^20 拒绝） | 不变量 I-32；`tests/matrix/boundary.c`；持续：整数字面量范围 |
+| G-COND-TYPE | 条件表达式结果类型为两臂整数提升后的常用算术转换（DEF-COND-TYPE-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/cc_cond_type.py` 12/0、`--red` 16/0；基线 6/12；cond_expr 模块 3 正例 + 3 边界，矩阵 123/0） | 不变量 I-33；`tests/matrix/cond_expr.c`；持续：条件表达式结果类型 |
+| G-CMP-TYPE | 比较 / 逻辑运算结果类型恒为 int（DEF-FCMP-TYPE-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/cc_cmp_type.py` 14/0、`--red` 18/0；基线 4/14；cmp_expr 模块 3 正例 + 3 边界，矩阵 129/0） | 不变量 I-34；`tests/matrix/cmp_expr.c`；持续：比较与逻辑结果类型 |
+| G-F2BOOL | 浮点值转 `_Bool` 按非零即真（DEF-F2BOOL-CAST-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/cc_f2bool.py` 17/0、`--red` 21/0；基线 6/17；bool_conv 模块 3 正例 + 3 边界，矩阵 135/0） | 不变量 I-35；`tests/matrix/bool_conv.c`；持续：浮点转 Bool |
+| G-COMPOUND-AGG | 聚合体左值的复合赋值必须拒绝（DEF-COMPOUND-AGG-01） | M4 前独立缺陷子批（2026-12-13） | **已落地**（`tests/cc_compound_agg.py` 19/0、`--red` 22/0；基线 8/18；boundary.c 增 3 个 @reject，矩阵 135/0；同批收尾修 `_Complex` 载体误拒——`type_is_complex_t` 排除） | 不变量 I-36；`tests/matrix/boundary.c`；持续：复合赋值左值 |
+| G-B4E-CONTRACT | 浮点契约：标量整浮转换全路径 + 保留项逐条（B4-e / DEF-FNEG-CONTEXT-01） | B4-e（2026-12-14） | **已落地**（`tests/cc_b4e_contract.py` 43/0、`--red` 6/6；基线红锁 22/43，含已知签名函数指针整数实参的静默错传；`float_guard` 收缩后 60/60；实参/返回/三目转换与 `&&`/`||` 每侧真值；保留项按 C 约束 / 实现边界分列） | [`B4E-CONTRACT.md`](B4E-CONTRACT.md)、不变量 I-37；持续：浮点契约 |
+| G-CONV-MATRIX | 转换矩阵：同一转换在运行期 / 常量折叠 / 静态初值三条路径同值 | M3 F1（2026-12-14） | **已落地**（`02c01cd`：基线 49/7 → 默认与 `--baseline` 均 56/0，四条缺陷族登记清空；L3 固定点 PASS；`b5df625` 判据单一实现：`conv_classify` 定义 1 次 + `float_conv_ok` 纯委托由标准锁 L13 机检，产物与基线逐字节相同） | `tests/cc_conv_matrix.py`；不变量 I-38 |
+| G-HEAP-BUDGET | Wave 4 并行期堆预算：单线 ≤1.5M（M4-04）/ ≤0.8M（M3-06），50% 硬红线，S3 前 48.5% 暂停带 | Wave 4（2026-12-14） | **进行中**（基线 46.7% = 23,454,531；每条线独立实测入账本；超过预算不合流） | `tests/selfhost_heap.py`；不变量 I-39；S3 合流笔 |
 | G-ASM-FIXPOINT | 汇编布局定点与同坐标判距 | M3.5 | 已落地（DEF-RELAX-01） | [架构页](arch/asm-fixpoint.md)、I-29、账本 116 |
-| G-TRAMPO-LO | 压缩 TRV2 跳板低段可重写 | M3.5 | 已落地（DEF-TRAMPO-LO-01；T6–T8 + M3） | `trirv_cc_trampo.py`、I-30、`ARCH-TRAMPO-PREFLIGHT.md`、账本 117 |
+| G-TRAMPO-LO | 压缩 TRV2 跳板低段可重写 | M3.5 | 已落地（DEF-TRAMPO-LO-01；T6–T8 + M3） | `cc_trampo.py`、I-30、`ARCH-TRAMPO-PREFLIGHT.md`、账本 117 |
 | G-DIFFID | 差分恒等（两层 + ASan/UBSan 列，接受数有下限） | M2-3b 起每批 | **已落地**（`tools/diffid.py`：rc 0/1/2；故障注入 9/9；基线 2026-12-13 由 `2e3241b` → `789253c` → `4347419` → `a96d2db` → `bc25c21`；2026-12-14 因窄化收敛（M3-04）前移到 `304ee8e`（对象 43 同/5 异、链接 2/2、ASan 0；5 个变化输入都含窄化站点，无站点者逐字节不变）；迁移证据见本节末） | 本页「持续：差分恒等」 |
 
 ## M3
@@ -115,7 +115,7 @@ M3 完成前必须补齐的四样（用户 2026-12-10 裁决）：HIR 校验器�
   因此 `A14` **可以先不覆盖它的运行路径**，但锁必须写死一条：**`peephole` 一旦转正（默认开启或进入发布构建），
   必须先接入 `hir_verify_stage`，否则锁红**。今天它的风险是「研究开关」，不是「生产路径」。
 - **负责批次**：`A14`（排在 M3-3c 最前，先定接口再写 A12/A13，避免写完返工调用模式）。
-- **状态**：**A14 已落地**（2026-12-11）。契约与三条锁机检在 `tests/trirv_cc_hir_verify_lock.py`（12 项 + `--red` 17 项）；
+- **状态**：**A14 已落地**（2026-12-11）。契约与三条锁机检在 `tests/cc_hir_verify_lock.py`（12 项 + `--red` 17 项）；
   **A12 已把层 1 接成真检查**（五类判据 + 自检 9 项），**A13 已把层 2 接成真检查**（三类判据 + 自检 6 项）——锁 C 组断言 `unimpl==0`（不留 UNIMPL 中间态）；
   阶段判据只读对象状态（`RECF` / `NBLOCKS`），**不接受调用方自报**。不变量 H-10；架构页 §三；ADR-54 决策一。
 
@@ -127,7 +127,7 @@ M3 完成前必须补齐的四样（用户 2026-12-10 裁决）：HIR 校验器�
   2. 每张表在 [`arch/m3-fixed-table-lifecycle.md`](arch/m3-fixed-table-lifecycle.md) 有生命周期一行，在
      [`INVARIANTS.md`](INVARIANTS.md) G-1 表有超限行为与机检。
   3. 每张表有一个超限例的机检（贴界与越界的代表形态在 `tests/matrix/boundary.c`）。
-  4. `ALND[256]` 改造落地（DEF-ALND-01，2026-12-11：堆上翻容 + `ALND_PEAK`，`tests/trirv_cc_alnd.py`）；
+  4. `ALND[256]` 改造落地（DEF-ALND-01，2026-12-11：堆上翻容 + `ALND_PEAK`，`tests/cc_alnd.py`）；
      `.trvo` 导入形参表与导出对称（DEF-TRVO-PARAM-01，已修）。
 - **负责批次**：形参三张表 + VOLP——`6e9a685`（已完成）；TRVO 导入形参表（DEF-TRVO-PARAM-01）——已修；
   ALND（DEF-ALND-01）——2026-12-11 完成（ADR-55）。
@@ -137,12 +137,12 @@ M3 完成前必须补齐的四样（用户 2026-12-10 裁决）：HIR 校验器�
 
 - **触发条件**：动初始化落位引擎（解析 / 脱糖 / 展开三段的任何一段）。
 - **验收标准**：
-  1. 三个套件全绿，矩阵红项为 0：`trirv_cc_init_designator.py`（529）、`trirv_cc_init_matrix.py`（632）、
-     `trirv_cc_zero_contract.py`（19）。
+  1. 三个套件全绿，矩阵红项为 0：`cc_init_designator.py`（529）、`cc_init_matrix.py`（632）、
+     `cc_zero_contract.py`（19）。
   2. 新增规则在旧编译器上红自证（日志落盘），修后转绿。
   3. 不涉及规则形态的输入产物不变：差分恒等 + 宽口径字节恒等的新拒绝为 0。
   4. [`INVARIANTS.md`](INVARIANTS.md) I-1…I-11 每条有「违反检测方式」；[`arch/aggregate-init-engine.md`](arch/aggregate-init-engine.md) 的三对应表同步。
-  5. 模块矩阵 `tests/trirv_cc_matrix.py`（`tests/matrix/aggregate_init.c`、`string_init.c` 等）全绿。
+  5. 模块矩阵 `tests/cc_matrix.py`（`tests/matrix/aggregate_init.c`、`string_init.c` 等）全绿。
 - **负责批次**：六项缺陷批 1——`6df1b58`（已完成）；六项缺陷批 2——`6d34fee`（重过一遍，实测见 ADR-52 §八）；
   后续每批动到引擎时重新过一遍。
 - **状态**：已落地。批 1 的余项「同一条规则两处代码」在批 2 合成一处（`init_slot_place`；`INVARIANTS.md` I-9…I-11，锁 L12）。
@@ -173,7 +173,7 @@ M4 的图与不变量是骨架（[`arch/m4-skeleton.md`](arch/m4-skeleton.md)、
 
 - **触发条件**：改 TRVO 线格式，或改类型串的编解码。
 - **验收标准**：`.trvo` 导入时解码出的类型与导出单元本地的 `Type` 逐字段一致（往返测试：导出 → 导入 → 比较）；
-  `trirv_cc_trvo_link` 的类型字段各组保持全绿。
+  `cc_trvo_link` 的类型字段各组保持全绿。
 - **负责批次**：M4。
 - **状态**：未开始。不变量 N-M4-3。
 
@@ -252,7 +252,7 @@ M5 的图与不变量是骨架（[`arch/m5-skeleton.md`](arch/m5-skeleton.md)、
   但它**不是**「设计意图」而是欠账时，必须在文档写明「从未被调用」（`type_ctx_free` 就是这种：判据是
   「0 调用点 + 文档写明欠账」，写反了也红）。
 - **触发条件**：新增 / 删除跨函数存活的堆对象或定长表；改释放路径。
-- **负责批次**：M3-3d-1（2026-12-11）。**状态：已落地**——`tests/trirv_cc_ownership_lock.py` A 组 11 组对账。
+- **负责批次**：M3-3d-1（2026-12-11）。**状态：已落地**——`tests/cc_ownership_lock.py` A 组 11 组对账。
 
 ### G-MEM-3 `O-1b` 借用不越界
 
@@ -290,14 +290,14 @@ M5 的图与不变量是骨架（[`arch/m5-skeleton.md`](arch/m5-skeleton.md)、
   同一块会被重复计数（实测过 3 倍）。
 - **开关**：`TRV_VERIFY_L3`，**默认关闭**，不进 strict。它只管**开不开扫描**；
   **线索明细绑 `TRV_VERIFY_REPORT`** —— 若明细也跟着 `TRV_VERIFY_L3` 打印，线索行会混进编译器诊断流，
-  而套件对诊断做逐字节比对（实测把 `trirv_cc_multi_error` 的「首条诊断逐字节不变」打红 2 项）。
+  而套件对诊断做逐字节比对（实测把 `cc_multi_error` 的「首条诊断逐字节不变」打红 2 项）。
   统计走 `TRV_VERIFY_REPORT` 的 `l3on/l3ss/l3sl/l3wide/l3skip(tmp/dyn/w)` 七字段。
 - **实测（自编译 561,631 条记录）**：`l3ss=62`、`l3sl=3987`、`l3wide=0`、跳过 `TEMP 210 / 动态 20515 / 宽档 0`。
   3987 是「写完立刻读回同槽」的普遍形态（栈槽复用线索），62 条连续两次写同槽是真冗余写候选。
 - **验收**：白盒矩阵 12 例（`TRV_HIR_L3_SELFTEST=1`），含合法反例 `*p = *p + 1`（**必须不报**）
   与 `int x; x=1;`（单条写无前驱）；端到端验证开/关产物逐字节一致。
 - **触发条件**：扩展 HIR 校验器层 2 之后；改帧布局 / 偏移语义；改屏障与调用发射形态。
-- **负责批次**：M3-3d-2（任务 #17）。**状态：已落地**（`hir_l3_scan_block` + `tests/trirv_cc_hir_l3.py`）。
+- **负责批次**：M3-3d-2（任务 #17）。**状态：已落地**（`hir_l3_scan_block` + `tests/cc_hir_l3.py`）。
   不变量 H-8、O-1c、S-1；架构页 `arch/memory-safety-model.md`。
 
 ## 持续：声明符解析（G-PARSE-1）
@@ -338,7 +338,7 @@ M5 的图与不变量是骨架（[`arch/m5-skeleton.md`](arch/m5-skeleton.md)、
 
 ## 持续：ISA 面移植覆盖（G-ISA-PORT）
 
-设计依据与豁免清单：[`arch/isa-port-audit.md`](arch/isa-port-audit.md)。机检：`tests/trirv_cc_tpack.py` + 新增对账锁。
+设计依据与豁免清单：[`arch/isa-port-audit.md`](arch/isa-port-audit.md)。机检：`tests/cc_tpack.py` + 新增对账锁。
 
 **归因（口径已修正，不许再写「锁错了对象」）**：机检只锁了**半个维度**。
 L7 锁的是**反向**——旧东西不许回潮（退役宏定义数 = 0、类型串棘轮），判据是「某标识符不许出现」；
@@ -361,7 +361,7 @@ L7 锁的是**反向**——旧东西不许回潮（退役宏定义数 = 0、类
 ```
 
 **当前状态（02d 收口）**：豁免 2 条 = PRIV `MRET`/`WFI`（用户态编译器永不发射，属永久项），
-所以 **ISA 面已「锁绿 = 能力补齐」**。机检口径见 `tests/trirv_cc_itab_lock.py` L 组：
+所以 **ISA 面已「锁绿 = 能力补齐」**。机检口径见 `tests/cc_itab_lock.py` L 组：
 `VM 解码集 − ITAB − 特判` 必须**恰好等于**豁免集——差额多一条或少一条都红。
 
 **汇报纪律**：写进度时两个数一起写。豁免只剩永久项时写「ISA 对账 缺口 0 / 死条目 0，豁免 2 条（PRIV 永久）」——
@@ -371,7 +371,7 @@ L7 锁的是**反向**——旧东西不许回潮（退役宏定义数 = 0、类
 **02a 补出的一条口径：集合对 ≠ 字段对。** 补 ITAB 只解决「VM 有、ITAB 无」的集合差；
 A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值）与普通 R 型 `op rd, rs1, rs2` **相反**，
 套错路径编出的字**仍在 VM 解码集里**（正向锁不会红），但读写的是错地址。
-所以 02a 的验收不看集合，看**解码回来的字段**（`tests/trirv_cc_itab_lock.py` G 组），
+所以 02a 的验收不看集合，看**解码回来的字段**（`tests/cc_itab_lock.py` G 组），
 `--red` 里那条「rs1/rs2 换位」变异就是专为证明这条判据存在而写的。
 
 ### 通用防御模式：**格式相同 ≠ 字段语义相同**（02a / 02b-0 得出）
@@ -387,7 +387,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 
 **判据：集合对 ≠ 字段对。** `VM 解码集 ⊆ ITAB` 只证明「编得出」，不证明「编得对」。
 要锁住语义，必须加字段级断言（每个操作数的**类别**与取值）+ 一条「换位 / 别名 / 回退」变异红自证
-——`tests/trirv_cc_itab_lock.py` 的 G 组（A 扩展与 F）与 H 组（F 寄存器面）就是这两条判据的落地。
+——`tests/cc_itab_lock.py` 的 G 组（A 扩展与 F）与 H 组（F 寄存器面）就是这两条判据的落地。
 
 ### `LOCK-ITAB-01` 对账锁（正向 + 反向）
 
@@ -401,7 +401,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
   ① 规范层任一层认这个名字 → 「规范有、实现缺」→ **补实现**（VM 缺补 VM，前端缺补前端），删 ITAB 只是掩盖；
   ② 四层全不认 → 「ITAB 单方面多出」→ 删 ITAB，并在 [`arch/isa-port-audit.md`](arch/isa-port-audit.md) §5.1 登记证据。
   **「当前 codegen 不用」不能作为删除依据**——它只证明今天用不到，不证明设计上不该有。
-- **四层对照入锁**：`tests/trirv_cc_itab_lock.py` F 组 5 项——档案项只能 `spec=none`、必须三层确实没有
+- **四层对照入锁**：`tests/cc_itab_lock.py` F 组 5 项——档案项只能 `spec=none`、必须三层确实没有
   （规范层后来补了名字则锁红并提示「应补实现」）、必须已从 ITAB 删净、原三元组必须真不在 VM、
   **新死条目未登记即红**。
 - **豁免清单**：`arch/isa-port-audit.md` §2 的 7 行是锁的判据表；**清单只减不增**，新增条目要改表并写
@@ -410,7 +410,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
   非豁免区 → 正向报。三例都必须在 `tests/` 里有对应用例，不许只手工试一次。
 - **实现口径**：锁是 Python（`tests/` 下），从 `vm/vm.c` 的 `IDEFS[]` 与 `cc/cc.c` 的 `ITAB[]`
   正则/解析取值——**不复制第二份表**，避免「锁里那张表」与源码不同步（同 G-M3-5c 的理由）。
-- **状态**：**已落地**（2026-12-10 合并批；2026-12-11 补 F 组四层对照）。`tests/trirv_cc_itab_lock.py` 26 项 + `--red` 三种注入红自证；
+- **状态**：**已落地**（2026-12-10 合并批；2026-12-11 补 F 组四层对照）。`tests/cc_itab_lock.py` 26 项 + `--red` 三种注入红自证；
   豁免表在测试里逐条带依据编号，并与 [`arch/isa-port-audit.md`](arch/isa-port-audit.md) §2 对账（编号缺一即红）。
   负责批次：与 `FIX-REGNAME-01` 合并（第 1 位）。
 
@@ -440,7 +440,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 （DEF-FPARSE-01）· **状态** **已落地**（2026-12-13；验收记录见下）。
 
 - **触发条件**：任何改动 `cc/declit.c`、两处接入点（`cc/cc.c` 的字面量解封与
-  `libc-musl/musl_tri/strtod.c`）、舍入或归一化规则、窗口路径的批次；以及任何新增「十进制文本 → TF45」的路径。
+  `libc-musl/musl/strtod.c`）、舍入或归一化规则、窗口路径的批次；以及任何新增「十进制文本 → TF45」的路径。
 - **验收标准**（每条都要有实测记录）：
   1. **一份源码两处包含**：编译器与 libc `#include` 的是同一个 `cc/declit.c`，中间没有第二份实现，
      没有任何分支绕开它。
@@ -453,8 +453,8 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
      「变异体编译失败」不算红。
   6. **判据独立**：期望值取自只做数学的 `tests/_tf45_dec.py`，不取自任何被测实现；测试期望先过判据再入锁。
   7. **自举**：自举编译器在 VM 上编浮点字面量、重建 libc 的 strtod 单元，产物与宿主编译器逐字节相同。
-- **违反检测方式**：`tests/trirv_cc_fparse_edge.py`（同构锁 + `--red`）、`tests/trirv_declit_unit.py`（内核白盒 +
-  `--red`）、`tests/trirv_cc_include_dotdot.py`（第 7 条 + `--red`）；三套已注册进全量。
+- **违反检测方式**：`tests/cc_fparse_edge.py`（同构锁 + `--red`）、`tests/declit_unit.py`（内核白盒 +
+  `--red`）、`tests/cc_include_dotdot.py`（第 7 条 + `--red`）；三套已注册进全量。
 - **负责批次**：B4.5-0′ 落地；此后每批默认携带（全量里跑）。
 - **验收记录（2026-12-13）**：
 
@@ -473,21 +473,21 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 ## 持续：汇编布局定点（G-ASM-FIXPOINT）
 
 - **触发**：改 `assemble_all`、`rlx_*`、标签与符号展开、判距、跳板或发射占槽。负责批次：M3.5 独立缺陷子批 DEF-RELAX-01。
-- **验收**：`tests/trirv_cc_relax_fixpoint.py` 80 项全绿，`--red` 原样重编与两项有效变异均通过；模块矩阵 `asm_layout.c` 7 形态与宿主一致，`trirv_cc_trampo.py` 近远调用通过；同源差分及 L3 按[宪章 §4.2](TRIRV-PLATFORM-AND-BOOTSTRAP.md)分别留证。
+- **验收**：`tests/cc_relax_fixpoint.py` 80 项全绿，`--red` 原样重编与两项有效变异均通过；模块矩阵 `asm_layout.c` 7 形态与宿主一致，`cc_trampo.py` 近远调用通过；同源差分及 L3 按[宪章 §4.2](TRIRV-PLATFORM-AND-BOOTSTRAP.md)分别留证。
 - **反例与边界**：`4795732` 为 22 绿 / 58 红。M1 使长分支 E 组 6 项红，M3 使 G 组指定 4 项红；不判 JAL 的变异在所测样例产物相同，不能算命中。仅结构检查的路径及待补范围见[架构页](arch/asm-fixpoint.md)。
 
 ## 持续：压缩 TRV2 跳板低段（G-TRAMPO-LO）
 
 - **触发**：改 TRV2 veneer 编码、SYMRAW 地址重写或压缩流指令宽度累计。
 - **不变量**：当 `TRV_COMPACT` 开启时，即使 slot*4 的编码低段为零，也必须给 `write_trv2` 保留低段指令槽；发射后按真实 `off[slot]` 更新 LUI/ADDI，不改变 5 槽窗口和 JALR 目标。
-- **验收**：`tests/trirv_cc_trampo.py` 15/0，T6 以 `TRV_MAP` 验证 slot=2187×N 且 packed 低段非零，T7 压缩结果与独立宿主 oracle 一致，T8 非压缩控制组一致；`--red` M3 变异要求变异编译器和 `.trv` 均不同、压缩行为红、非压缩控制绿。目标与 packed 地址见 I-30 和 `ARCH-TRAMPO-PREFLIGHT.md`。本笔公共回归：diffid 48/48 + 4/4、ASan/UBSan 0、L3/hermetic PASS、堆 42.3%、全量 fast 212/212 PASS（1022.6 秒）。
+- **验收**：`tests/cc_trampo.py` 15/0，T6 以 `TRV_MAP` 验证 slot=2187×N 且 packed 低段非零，T7 压缩结果与独立宿主 oracle 一致，T8 非压缩控制组一致；`--red` M3 变异要求变异编译器和 `.trv` 均不同、压缩行为红、非压缩控制绿。目标与 packed 地址见 I-30 和 `ARCH-TRAMPO-PREFLIGHT.md`。本笔公共回归：diffid 48/48 + 4/4、ASan/UBSan 0、L3/hermetic PASS、堆 42.3%、全量 fast 212/212 PASS（1022.6 秒）。
 - **不通过**：编译器/VM 错误退出之外，成功 halt 但 stdout 缺失或结果不一致也为红；不能只以成功编译验收。
 
 ## 持续：静态浮点初值（G-FLOAT-STATIC-INIT）
 
 - **触发**：改 `init_encode`、静态叶子目标类型分派、整数↔TF45 常量换算、char/tbool/tint2 窄化，或文件作用域 / 提升 static 初值编码。
 - **不变量**：每个叶子以目标 `Type*` 解释；纯整数仍走原 `s_static` 路径；float 目标编码 TF45 raw，含浮点字面量的整数目标经 `s_ival` 换算。若根对象 `type_has_complex` 命中 P5 `_Complex`，整个静态初始化树（含同级叶子）保留整数载荷，与运行期 `gen_init_at` / `IN_CX_INIT` 一致；`__real__` / `__imag__` 虽有 double 类型视图但不是 TF45 raw。编译期整数↔TF45 与 `tf_from_i128` / `tf_to_i128_trunc` 同算法。不可折叠浮点运算、比较、调用、浮点 constexpr 初值及越界转换必须响亮拒绝，不能静默落回整数折叠。浮点算术折叠归 N-M4-1。
-- **验收**：`tests/trirv_cc_fstatic_init.py` 142/0、`--red` 8/8；期望由 `tests/_tf45_dec.py` 精确判据生成。基线 `4795732` 为 15 通过 / 123 失败；锁外 396 形态无判据不符。`trirv_cc_float_guard.py` 71/71、`trirv_cc_compound_lvalue.py` 27/0、GCL 48/0（`--red` 56/0）；`tests/matrix/aggregate_init.c` 静态浮点 4 正例 + 3 边界，另有 P5 `_Complex` 3 正例 + 3 边界；全模块矩阵 109/0。主树与提交钩子 fast 均 213/213；冷缓存全量 233/233 PASS，strict oracle 首次超时后串行重试通过；静态数据按模块级编译成败核验。
+- **验收**：`tests/cc_fstatic_init.py` 142/0、`--red` 8/8；期望由 `tests/_tf45_dec.py` 精确判据生成。基线 `4795732` 为 15 通过 / 123 失败；锁外 396 形态无判据不符。`cc_float_guard.py` 71/71、`cc_compound_lvalue.py` 27/0、GCL 48/0（`--red` 56/0）；`tests/matrix/aggregate_init.c` 静态浮点 4 正例 + 3 边界，另有 P5 `_Complex` 3 正例 + 3 边界；全模块矩阵 109/0。主树与提交钩子 fast 均 213/213；冷缓存全量 233/233 PASS，strict oracle 首次超时后串行重试通过；静态数据按模块级编译成败核验。
 - **数据边界**：声明初始化、局部 / 文件 static 与聚合体叶子均测；普通浮点形态静态=运行期=判据三方对拍。不把宿主 binary64 作为目标 TF45 预言机。P5 含复数聚合体另锁静态 / 自动逐 tryte 相同；其中同级 double 的既有 raw 载荷语义不以 Clang 数值结果作 oracle。
 - **定位**：I-31 与 [`arch/aggregate-init-engine.md`](arch/aggregate-init-engine.md)「静态浮点初值」；M4 缺陷 `DEF-FLOAT-STATIC-INIT-01` 已销。
 
@@ -495,7 +495,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 
 - **触发**：改词法数值累加、基数切换、数字分隔符扫描，或改字域定义（45 trit / 9 tryte / 3^45-1）。
 - **不变量**：每次 `value * base + digit` 前按 3^45-1 预检；C 源的十进制 / 八进制 / 十六进制 / 二进制前缀只是拼写，判据是 trit 数。首个越界值 3^45（46 trit）；十二进制 12^19 在内、12^20 越界；宿主 unsigned __int128 只到 3^80，故预检在 host 与 guest 都不可省。越界后标记保持到 token 结束。
-- **验收**：`tests/trirv_cc_int_lit.py` 28/0、`--red` 32/0；期望值用 Python 任意精度整数（`3^44 % 251`、`12^19 % 251`、45 trit 全 2 的 unsigned 读数）。`tests/matrix/boundary.c` 的 46-trit `@reject` 经模块矩阵 111/0 核验；自举编译器另有 L3 guest 探针（3^44、12^19 合法并按判据运行，3^45、12^20 拒绝且不产物）。
+- **验收**：`tests/cc_int_lit.py` 28/0、`--red` 32/0；期望值用 Python 任意精度整数（`3^44 % 251`、`12^19 % 251`、45 trit 全 2 的 unsigned 读数）。`tests/matrix/boundary.c` 的 46-trit `@reject` 经模块矩阵 111/0 核验；自举编译器另有 L3 guest 探针（3^44、12^19 合法并按判据运行，3^45、12^20 拒绝且不产物）。
 - **数据边界**：45 trit 全 2 有符号读数是 -1、无符号读数是 3^45-1，测试按类型分读；宿主容器容量 3^80 由锁内判据自检。不得以宿主整数宽度或十进制 / 二进制位数代替 trit 判据。
 - **定位**：I-32；`tests/matrix/boundary.c`；账本 119。
 
@@ -503,7 +503,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 
 - **触发**：改 `expr_type_calc` 的 `N_IF` 分支、整数提升、指针/数组退化或常用算术转换。
 - **不变量**：两臂先整数提升（bool / char 系 / short / enum → int），数组退化为指针，任一侧指针取指针，P5 复数保留载体，其余按 `type_usual_arith`；不得恒为 int。该类型被 `_Generic`、混合算术的整浮换算与转换判据读取。
-- **验收**：`tests/trirv_cc_cond_type.py` 12/0、`--red` 16/0；基线 6/12（五类 `_Generic` 关联 + 算术上下文 V3 真红；声明初始化 / 赋值 / return 由 rsafe 既有闭环，作回归）。`tests/matrix/cond_expr.c` 3 正例 + 3 边界，模块矩阵 117/0；自举 L3 见账本 120。
+- **验收**：`tests/cc_cond_type.py` 12/0、`--red` 16/0；基线 6/12（五类 `_Generic` 关联 + 算术上下文 V3 真红；声明初始化 / 赋值 / return 由 rsafe 既有闭环，作回归）。`tests/matrix/cond_expr.c` 3 正例 + 3 边界，模块矩阵 117/0；自举 L3 见账本 120。
 - **数据边界**：`_Generic` 期望按 C 语义（通常算术转换）给定；值恒等用逐 tryte 比对，不拿宿主 double 当 TF45 判据；结构体两臂按值拷贝单独回归。
 - **定位**：I-33；`tests/matrix/cond_expr.c`；账本 120。
 
@@ -511,7 +511,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 
 - **触发**：改 `expr_type_calc` 的 `N_BIN` 分派、比较/逻辑运算符集合或整浮转换判据。
 - **不变量**：`< > <= >= == != && ||` 的结果类型恒为 int（C23 6.5.8/6.5.9/6.5.13/6.5.14），与操作数类型无关；结果按整型参与存储、算术与转换。
-- **验收**：`tests/trirv_cc_cmp_type.py` 14/0、`--red` 18/0；基线 4/14（C1–C9、C11 真红；C10 与 if/整数/char 回归）。`tests/matrix/cmp_expr.c` 3 正例 + 3 边界，模块矩阵 123/0；L3 见账本 121。
+- **验收**：`tests/cc_cmp_type.py` 14/0、`--red` 18/0；基线 4/14（C1–C9、C11 真红；C10 与 if/整数/char 回归）。`tests/matrix/cmp_expr.c` 3 正例 + 3 边界，模块矩阵 123/0；L3 见账本 121。
 - **数据边界**：浮点比较仍由 `emit_fcmp_v` 的 VM `tf_cmp` 决定真假，本条只定结果类型；long long 比较的结果类型由 long long 改为 int 属标准语义。
 - **定位**：I-34；`tests/matrix/cmp_expr.c`；账本 121。
 
@@ -519,7 +519,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 
 - **触发**：改 `eval_cast` 的 `_Bool` 分支、声明 / 实参 / 返回的浮点转换判据、`emit_ftruth` 或静态初值的 bool 分支。
 - **不变量**：浮点 → `_Bool` 在所有路径按「非零即真」：±0.0 假，0.5 / 1e-10 / -0.5 真；用 `emit_ftruth`（FEQ +0.0），不用 f2i 截断，也不用 `raw != 0`（-0.0 raw 非零）。实参 / 返回的该转换在语义层放行（真值不是数值整浮转换）。
-- **验收**：`tests/trirv_cc_f2bool.py` 17/0、`--red` 21/0；基线 6/17（B1–B3、B6–B12、B16 红）。`tests/matrix/bool_conv.c` 3 正例 + 3 边界，模块矩阵 129/0；L3 见账本 122。
+- **验收**：`tests/cc_f2bool.py` 17/0、`--red` 21/0；基线 6/17（B1–B3、B6–B12、B16 红）。`tests/matrix/bool_conv.c` 3 正例 + 3 边界，模块矩阵 129/0；L3 见账本 122。
 - **数据边界**：整数 → `_Bool` 仍按非零归一（B4-d 起）；浮点赋值语句已由 B4-d 走 `emit_ftruth`，作为回归保留。
 - **定位**：I-35；`tests/matrix/bool_conv.c`；账本 122。
 
@@ -527,7 +527,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 
 - **触发**：改复合赋值的解析展开、`fsem` 的算术类型判据或聚合体左值代码生成。
 - **不变量**：`E1 op= E2` 的左操作数必须是可修改的算术类型（指针仅 `+=` / `-=`，C23 6.5.16.2）；结构体 / 联合体（含 `*p` 解引用）一律拒绝，诊断含 `compound assignment`，零产物。判据在解析层展开处，总是执行，不受 `FLOAT_SEEN` 门控。
-- **验收**：`tests/trirv_cc_compound_agg.py` 18/0、`--red` 21/0；基线 8/18（10 个聚合体负例全部被接受并产物）。`tests/matrix/boundary.c` 3 个聚合体 @reject，模块矩阵 135/0；L3 见账本 123。
+- **验收**：`tests/cc_compound_agg.py` 18/0、`--red` 21/0；基线 8/18（10 个聚合体负例全部被接受并产物）。`tests/matrix/boundary.c` 3 个聚合体 @reject，模块矩阵 135/0；L3 见账本 123。
 - **数据边界**：合法标量 / 成员 / 数组成员 / 指针 `+=` / `-=` / 结构体普通赋值 / 浮点复合赋值均作正例回归；指针其它 `op=` 的收紧不在本条。
 - **定位**：I-36；`tests/matrix/boundary.c`；账本 123。
 
@@ -554,7 +554,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
   （链接层 1 → 0），而汇总行对这些数字不设下限——此后每一批「差分恒等通过」都没覆盖 self。同日把基线前移到
   `789253c` 并给两层设接受数下限，覆盖面恢复为对象层 48、链接层 4。
 - **二次前移（2026-12-13，`789253c` → `4347419`）**：DEF-RELAX-01 / DEF-TRAMPO-LO-01 修复后，重现 `789253c` 编译 B4.5-a 源码可生成 221,917 指令 Stage1 镜像，但 Guest 启动 exit=135。前移对照以 `4347419` 编译器为候选：目标文件层 48/48 相同、ASan/UBSan 0；最终链接接受 4，其中 3 相同、仅 self 不同。故保留旧 self 差异并前移；不是把它当作候选已通过。之后候选 B4.5-a 对基线 `4347419` 实测 diffid 成立：目标 48/48、链接 4/4、ASan/UBSan 0（self 936,270 B）。日志：`tmp/routeb/b45a/logs/diffid_advance_789_to_434.log`、`base789_repro` 探针、`merged_diffid_base434.log`。
-- **三次前移（2026-12-13，`4347419` → `a96d2db`，DEF-COND-TYPE-01）**：条件表达式结果类型从恒 int 改为两臂整数提升后的常用算术转换，无符号三目不再被当 int。迁移对照（旧基线 `4347419` 为基线、`a96d2db` 为候选）：目标文件 45 相同 / 3 不同（`self`、`tests/corpus/trirv_arena_unit.c`、`tests/corpus/trirv_type_whitebox.c`），最终链接 1 相同 / 3 不同，ASan/UBSan 0。差异逐条归因：这三个输入里的 `size_t` 三目现在按无符号出码——`SLT`→`SLTU`、`DIV`→`DIVU`、`tri_ckd_norm_s`→`tri_ckd_norm_u`；归因副本 `tmp/routeb/condtype_diag/a_B.trvo` / `a_C.trvo`。运行语义交叉证据：Arena 三列 16/0（宿主 clang 输出与 trirv_cc→VM 一致）、Type 白盒 16/0、L3 stage1/stage2 电池 29/0 与固定点 PASS。不是「旧基线也全链相同」的假全绿；前移后覆盖面仍为对象层 48、链接层 4。
+- **三次前移（2026-12-13，`4347419` → `a96d2db`，DEF-COND-TYPE-01）**：条件表达式结果类型从恒 int 改为两臂整数提升后的常用算术转换，无符号三目不再被当 int。迁移对照（旧基线 `4347419` 为基线、`a96d2db` 为候选）：目标文件 45 相同 / 3 不同（`self`、`tests/corpus/arena_unit.c`、`tests/corpus/type_whitebox.c`），最终链接 1 相同 / 3 不同，ASan/UBSan 0。差异逐条归因：这三个输入里的 `size_t` 三目现在按无符号出码——`SLT`→`SLTU`、`DIV`→`DIVU`、`tri_ckd_norm_s`→`tri_ckd_norm_u`；归因副本 `tmp/routeb/condtype_diag/a_B.trvo` / `a_C.trvo`。运行语义交叉证据：Arena 三列 16/0（宿主 clang 输出与 trirv_cc→VM 一致）、Type 白盒 16/0、L3 stage1/stage2 电池 29/0 与固定点 PASS。不是「旧基线也全链相同」的假全绿；前移后覆盖面仍为对象层 48、链接层 4。
 - **四次前移（2026-12-13，`a96d2db` → `bc25c21`，DEF-FCMP-TYPE-01）**：比较/逻辑结果类型恒为 int。迁移对照（旧基线 `a96d2db`）：目标文件 47 相同 / 1 不同（`tests/corpus/guest_float_consts.c`），最终链接 3 相同 / 1 不同，ASan/UBSan 0。差异归因：`if (!(d > 0.0))` 的 `!` 操作数原被视图成 double，发 `SW/FLW/FCVT.F/FEQ` 真值序列；现在比较为 int，直接 `SLTIU`。运行值不变（该语料 main 返回 0）；归因副本 `tmp/routeb/condtype_diag/g_B.trvo` / `g_C.trvo`。新基线上 diffid 复跑为目标 48/48、链接 4/4、ASan/UBSan 0。
 - **验收记录（历史，2026-12-13，基线 `789253c`，候选 = B4.5-0′ 工作树）**：
 
@@ -564,7 +564,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
   | 基线前移的连续性 | `2e3241b` → `789253c`：目标文件 43 例逐字节相同、ASan 0；`e8386df` 源码的链接产物三份编译器 sha 相同 |
   | 故障注入 9 项 | 基线全拒 / 缺 ASan 参数 / 二进制不存在 → rc=2；ASan 真报错（注入堆越界写）→ rc=1（52 次）；目标文件不同 → rc=1（48 处）；仅可执行产物不同 → rc=1（4 处）；窥孔打开 → rc=1；旧基线下 self 掉出 → rc=2；登记数高于实测 → rc=2 |
 
-- **同批一并堵的 L3 静默绿**：`tests/trirv_selfhost_l3.py` 此前在 stage2 与 stage1 不逐字节一致时只打印一行
+- **同批一并堵的 L3 静默绿**：`tests/selfhost_l3.py` 此前在 stage2 与 stage1 不逐字节一致时只打印一行
   「容器非逐字节固定点」然后返回 0。现为 `FAIL [fixed-point]`、rc=1；默认关的两段没跑时输出里明写「未跑」。
   对照实测：同一注入（stage2 产物多一个尾字节、编译行为不变）下，HEAD 旧脚本 rc=0，现行脚本 rc=1。
   现行树 L3 默认固定点成立（stage1 25/0、stage2 25/0、逐字节一致），hermetic 成立（self2h≡self3h，920,825 B）。
@@ -572,7 +572,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 
 
 - **测试不得依赖别的套件留下的产物**（2026-12-13）：运行库单元用 `_build_cache.ensure_trvo` 按内容键现编，不直接拿
-  `tmp/selfhost_heap/*.trvo` 这类 leftover。反例：`trirv_cc_trampo.py` 与 `trirv_cc_fcompound.py` 在主树里一直绿
+  `tmp/selfhost_heap/*.trvo` 这类 leftover。反例：`cc_trampo.py` 与 `cc_fcompound.py` 在主树里一直绿
   （堆探针留下的产物在），B4.5-0′ 的第一次冷缓存全量才红（231 套 229 / 2）——主树门禁查不出这类依赖，
   **新套件落地后的第一次冷缓存全量是必跑项**，不以主树的 fast 全量代替。`tools/diffid.py` 同理不默认读 `tmp/selfhost_heap/`。
 - **HIR 校验器逐层扩展**：层 1（记录级）→ 层 2（函数级）→ 后续层随特性加；每加一层都要能红自证，并回写
@@ -586,10 +586,10 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
   后者在 M3 / M4 是缺口，只有 M5 前评估通过后才谈落地（G-MEM-1 第 3 条）。
 - **防御性编码物理约束（ADR-57）**：MISRA C:2025 / CERT C / NASA JPL 的规则只在能被机械检查时才焊成门禁——
   R-1 禁 `setjmp`/`longjmp`、R-2 `goto` 目标标签棘轮 ≤5、R-3 CERT MEM01-C `free` 后同一语句不得再用指针、
-  R-4 构建告警棘轮 ≤2，由 [`tests/trirv_safety_rails.py`](../tests/trirv_safety_rails.py) 机检（`--red` 变异自证）。
+  R-4 构建告警棘轮 ≤2，由 [`tests/safety_rails.py`](../tests/safety_rails.py) 机检（`--red` 变异自证）。
   R-6/R-7 因纯文本正则会假红，**不造假门禁**，待 clang-tidy 类型信息标定后另批接入。新增规则先问「能不能机检且不假红」，
   不能就写进 ADR 的不收录段，不堆规则清单。
 - **改动面精准映射（ADR-58）**：pre-commit 只在「变更 = `tests/` 下单个非共享脚本」时收窄到 `--only` 单套件
-  （`trirv_gate_impact.py` 判据，绿 15/0、`--red` 4/0）。**严禁按 `cc/` 源码模块细分**——`cc.c` unity include
+  （`gate_impact.py` 判据，绿 15/0、`--red` 4/0）。**严禁按 `cc/` 源码模块细分**——`cc.c` unity include
   `type.c`，按模块切会漏检；共享 `_*.py`、`run_all_tests.py`、多脚本变更一律回退三档。
   JIT/AOT 与容器化不接入：当前瓶颈是编译与 Mach-O 首执行校验，不在 VM 解释速度，项目亦无 Docker 层。

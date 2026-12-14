@@ -3,10 +3,10 @@
 - 状态：设计定稿并落地（2026-12-10）。**三处闭合 = 六项缺陷批 1 的开工前置**（用户裁决：「没有清零契约确认报告，DEF-INIT-ANON
   不开工」「union 同根三条规则写死，不是补丁」）。代码批见第五节；**验收结果见第七节**（批 1 已落地，源码指纹
   `ac935f5d8b0c44bd`，12,922 行）。本批同时是架构治理硬规则 1 的第一次执行：三样交付 = 架构图（蓝图 §2.3）、
-  不变量清单（`docs/INVARIANTS.md` §二）、形态矩阵（`tests/trirv_cc_init_designator.py`、`tests/trirv_cc_init_matrix.py`、
-  `tests/trirv_cc_zero_contract.py`）。图与矩阵随后按「后续文档指引」归档到 `docs/arch/` 与 `tests/matrix/`，是另一笔文档提交。
+  不变量清单（`docs/INVARIANTS.md` §二）、形态矩阵（`tests/cc_init_designator.py`、`tests/cc_init_matrix.py`、
+  `tests/cc_zero_contract.py`）。图与矩阵随后按「后续文档指引」归档到 `docs/arch/` 与 `tests/matrix/`，是另一笔文档提交。
 - 关联：ADR-51 §8.8（缺陷登记）、ADR-50、蓝图 §2.3 / §4.2 / §4.3、`docs/progress-ledger.json`（条目 71）、
-  `docs/INVARIANTS.md`、`tests/trirv_cc_type_matrix.py`（语义判定改写的等价性护栏）
+  `docs/INVARIANTS.md`、`tests/cc_type_matrix.py`（语义判定改写的等价性护栏）
 - 第二至四节的代码行号基于 `6e9a685`（`cc/cc.c` 指纹 `f81cc8dd5861301e`，12,741 行），即批 1 之前的源码；
   落地后的行号见第七节
 - 宿主口径：clang 与 gcc 各编一次现跑，**163 个形态逐例一致**（`tmp/routeb/m35/leaf/rules_probe{,2,3,4}.py` 与一轮内联探针，
@@ -278,8 +278,8 @@ clang 与 gcc 逐例一致。实现：`init_desugar_union` 在成员下标变化
 | b | 展开器认识成员跳转项 |
 | c | 脱糖改槽表 + 叶子光标 + `{0}` 补洞；union 层按列表顺序发射跳转项、不补零、丢多余项 |
 | d | 解析器：设计器链按槽路径建包装与帧；槽设计器；`agg_exhausted` 带上 union 规则 |
-| e | 新套件 `tests/trirv_cc_init_designator.py`：169 个规则形态 × 局部 / 全局 / 复合字面量 + 11 个数组形态 × 局部 / 全局 = 529 个程序，期望值取宿主；登记进全量清单 |
-| f | 形态矩阵常态化（架构治理硬规则 3）：`tests/trirv_cc_init_matrix.py` 464 项 = 原 430 例矩阵的 440 个程序（逐字节保留）+ 边界 16 + 错误形态 5 + 能力上限 3；`tests/trirv_cc_zero_contract.py` 19 项 = 第二节清零契约的机检 |
+| e | 新套件 `tests/cc_init_designator.py`：169 个规则形态 × 局部 / 全局 / 复合字面量 + 11 个数组形态 × 局部 / 全局 = 529 个程序，期望值取宿主；登记进全量清单 |
+| f | 形态矩阵常态化（架构治理硬规则 3）：`tests/cc_init_matrix.py` 464 项 = 原 430 例矩阵的 440 个程序（逐字节保留）+ 边界 16 + 错误形态 5 + 能力上限 3；`tests/cc_zero_contract.py` 19 项 = 第二节清零契约的机检 |
 | g | 架构治理硬规则 1 的另两样：架构图（蓝图 §2.3）与不变量清单（`docs/INVARIANTS.md` §二） |
 | h | 宿主 oracle 合并编译（`tests/_host_oracle.py`）：同类型前置的用例并成一个宿主程序。起因是 macOS 对每个新编出来的可执行文件首次启动要做安全评估（约 0.5 s），一例一程序时 529 例要 346 s，合并后 14 s；VM 侧程序文本不变 |
 
@@ -332,7 +332,7 @@ clang 与 gcc 逐例一致。实现：`init_desugar_union` 在成员下标变化
 
 **验收后的更正（同日晚，建模块形态矩阵 `tests/matrix/` 时发现）**：
 
-- `trirv_cc_init_matrix.py` 的 `chain()` 把读数表达式的末尾写成了 `->v`（应为 `.v`），「设计器链到上限（32 步）」两项的
+- `cc_init_matrix.py` 的 `chain()` 把读数表达式的末尾写成了 `->v`（应为 `.v`），「设计器链到上限（32 步）」两项的
   宿主程序与 trirv_cc 程序**都被拒绝**，套件把两边都拒记成了 PASS——这两项在 `6df1b58` 里是空过的，464 项里真正验证到的是 462 项。
   更正表达式，并在套件里加一条「边界形态被宿主拒绝 = 夹具错误，两边都拒不算过」。更正后：新编译器 464 / 0（这两项实测通过，
   读数 7 = 宿主）；旧编译器 353 / 111。能红自证：把表达式改回 `->v`，套件报 462 / 2。
@@ -411,7 +411,7 @@ DEF-INIT-STR-02 是另一处：静态期 `init_encode` 的串分支只认 `TY_CH
 本次 c99/c11/c23 三列对七个形态的判定一致，故此前用 c11 作参考未造成错误结论，
 但口径已纠正并写进架构页 / 不变量 / 门禁，避免复发。
 
-**验收**：`tests/trirv_cc_gcl.py`（c-testsuite 00149 / 00150 真用例由 Python VM 实跑 `main`
+**验收**：`tests/cc_gcl.py`（c-testsuite 00149 / 00150 真用例由 Python VM 实跑 `main`
 返回值）+ 反面形态 + 跨单元 `.trvo` 导出导入 + 变异红自证（每例先验变异生效）。
 不变量 I-15；门禁 G-PARSE-2；架构页 `arch/m3-pipeline.md`「文件作用域复合字面量下降路径」。
 
@@ -430,7 +430,7 @@ DEF-INIT-STR-02 是另一处：静态期 `init_encode` 的串分支只认 `TY_CH
 `init_str_check` 按**行容量**（`type_size(row)`）判超长，第 9 字符起就报，不会静默写满整块 8 字节。
 「宿主严格档拒绝」≠「本实现语义错误」——按 I-12 的 `@limit` 精神，这是宽于严格档但结果确定的扩展。
 
-**守住的判据**（`tests/trirv_cc_init_2dstr.py` 12 项 / `--red` 16）：行容量取 `type_base(tgt)`、
+**守住的判据**（`tests/cc_init_2dstr.py` 12 项 / `--red` 16）：行容量取 `type_base(tgt)`、
 超长诊断按行报 `array of 4`、裸串与花括号逐字节相同、`char` 系走 `is_char_t`。
 红自证两例：行容量改整块数组 → 超长静默通过；整块诊断拿掉 → 越界写法静默通过。
 每例先验变异生效——`cx_errorf` 自带错误态，只把 `return 1` 改 `return 0` 不够，必须整块删掉才是真「静默」。

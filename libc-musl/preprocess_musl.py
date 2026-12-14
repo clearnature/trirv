@@ -215,22 +215,22 @@ def preprocess(text):
         text = '#error TRIRV_SKIP: inline asm barrier\n' + text
     if re.search(r'\[\s*[A-Z][A-Z_]*\s*\]\s*=', text):
         text = '#error TRIRV_SKIP: designated initializers + signal constants (no signal subsystem)\n' + text
-    # 复合字面量 (type){...} —— 待 musl_tri 适配层以 TriRV struct 机制重写
+    # 复合字面量 (type){...} —— 待 musl 适配层以 TriRV struct 机制重写
     if re.search(r'\(\s*[a-z_]+_t\s*\)\s*\{', text):
-        text = '#error TRIRV_SKIP: compound literal (type){...} -> rewrite in musl_tri\n' + text
-    # 浮点（double/float 字面量）—— P4 起 musl_tri/ 有三进制原生重写
+        text = '#error TRIRV_SKIP: compound literal (type){...} -> rewrite in musl\n' + text
+    # 浮点（double/float 字面量）—— P4 起 musl/ 有三进制原生重写
     # （strtod_tri/ecvt_tri，TF45 raw ABI），此守卫仅拦未经重写的上游文件。
     # 2026-12-06：理由文案更正。原文「DECISIONED: no FP on TriRV」已过时（ADR-38）——浮点是 TriRV
     # 的核心能力（TF45 / F 扩展，tri-tcc 在用）；这里跳过的唯一原因是 trirv_cc 在 TF45 接入前
     # 没有浮点后端（TRV-TEMP-FLOAT-GUARD），上游浮点单元要等接入后再评估。
     if re.search(r'\b(double|float)\b', text):
         text = ('#error TRIRV_SKIP(上游浮点单元：trirv_cc 在 TF45 接入前无浮点后端，'
-                '排期 M3 之后；三进制原生重写见 musl_tri/)\n' + text)
+                '排期 M3 之后；三进制原生重写见 musl/)\n' + text)
     # stdio 内部依赖（vfprintf 内部 scan 系；FILE 已随批次 6 桥受支持——
     # 桥+锁桩+虚拟磁盘面落地，本名单移除 FILE，2026-11-24）
     if re.search(r'\b(sh_fromstring|__intscan|shlim|shcnt)\b', text):
-        text = '#error TRIRV_SKIP: depends on musl stdio internals -> rewrite in musl_tri\n' + text
-    # & 常量对齐掩码（&-4/&-3 等）依赖二进制位语义 —— musl_tri 重写
+        text = '#error TRIRV_SKIP: depends on musl stdio internals -> rewrite in musl\n' + text
+    # & 常量对齐掩码（&-4/&-3 等）依赖二进制位语义 —— musl 重写
     # & 二进制掩码语义适配（纯三进制原则：重写而非跳过）：
     # a) 对齐技巧行（只影响性能不改变语义）→ 整行删除：
     #    k = -(int)s & 3;  n &= -4;  k = 24 + ((int)s & 4);
@@ -249,9 +249,9 @@ def preprocess(text):
         kept2.append(ln)
     text = '\n'.join(kept2)
     # b) 掩码判断行（if(n&8) 等——影响控制流，语义真不同）→ SKIP 标记，
-    #    由 musl_tri 重写。
+    #    由 musl 重写。
     if re.search(r'\bif\s*\([^)]*&\s*-\s*[0-9][^)]*\)', text):
-        text = '#error TRIRV_SKIP: & mask in control flow -> rewrite in musl_tri\n' + text
+        text = '#error TRIRV_SKIP: & mask in control flow -> rewrite in musl\n' + text
     # 数组维度常量表达式折叠：[14 * 4 + 1] → [57]（纯数字与 + - * / ()）
     def fold_dim(m):
         inner = m.group(1)

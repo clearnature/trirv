@@ -11,7 +11,7 @@
 - `TRV_CC=strict` 仍等价 strict。
 
 `tests/run_all_tests.py` 默认设置 `TRV_CC_STRICT=1`；`--no-strict` 现在
-显式写 `TRV_CC_STRICT=0`。`tests/trirv_tdd_contract.py` §5.2 锁定三种
+显式写 `TRV_CC_STRICT=0`。`tests/tdd_contract.py` §5.2 锁定三种
 状态：未设置→抛错、`=0`→回退、`=1`→抛错。
 
 ## 2. 全量门禁（strict）
@@ -45,8 +45,8 @@ L1–L5、musl/busybox、VM/ISA/浮点/模糊差分。完整注册表见
 ## 4. 复现
 
 ```bash
-python3 tests/trirv_tdd_contract.py                 # 默认 strict 契约
-env -u TRV_CC_STRICT python3 tests/trirv_cc_e2e.py  # 默认模式 e2e
+python3 tests/tdd_contract.py                 # 默认 strict 契约
+env -u TRV_CC_STRICT python3 tests/cc_e2e.py  # 默认模式 e2e
 python3 tests/run_all_tests.py --jobs 4             # 152 套 strict 门禁
 TRV_CC_LOG=$PWD/tmp/p2_cc_coverage.log \
   python3 tests/run_all_tests.py --jobs 4           # 覆盖率日志

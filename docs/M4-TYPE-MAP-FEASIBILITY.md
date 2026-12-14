@@ -20,7 +20,7 @@
 与 `type.h` 的 `TypeKind` 同名不同值，两个头文件进同一个编译单元就编不过。所以不能直接接 ADT，
 第一步是改名并把表示私有化。
 
-起点闸门是绿的：Golden 回归在当前树 **130 条，20 PASS / 0 FAIL**（`tests/trirv_routeb_golden.py`，
+起点闸门是绿的：Golden 回归在当前树 **130 条，20 PASS / 0 FAIL**（`tests/routeb_golden.py`，
 2026-12-14 实跑）：77 条正例的降级 C 文本 SHA256 逐条恒等、退出码一致，53 条反例的拒绝码与诊断类别一致。
 
 ## 二、现状盘点
@@ -66,7 +66,7 @@ D 类是启发式（基表达式是本函数里声明的 `CType` 变量，或 `C
 ### 2.3 构建与三列
 
 `tricpp` 由 `cpp/c/*.c` 多文件构建（`tests/_build_cache.py`，`-std=gnu11`）。三列：宿主、tri-tcc
-（`-D__TRIRV__=1` 等由构建脚本显式传入，`tests/trirv_selfhost_l2_tcc.py`）、trirv_cc（L1 编译、L2 自译）。
+（`-D__TRIRV__=1` 等由构建脚本显式传入，`tests/selfhost_l2_tcc.py`）、trirv_cc（L1 编译、L2 自译）。
 `type.c` 与 `arena.c` 在 M1 收官时已三列编译全绿。
 
 ## 三、映射表
@@ -111,7 +111,7 @@ ADT 里没有同名种类的两个 C++ 概念：类（55 处 `TY_CLASS`）与引
 W1b 完成时，蓝图 M4 退出闸门的实质已经满足：类型表示是共享 ADT，降级 C 文本与 Golden 恒等。
 W2 与 W3 是把前端里残留的私有词汇（7 种类的视图）清掉，让 C++ 前端直接用 ADT 的判定说话。
 
-W4 的依赖面很小：引用 Python 前端模块的只有两个文件（`tests/trirv_cpp_cport_types.py`、
+W4 的依赖面很小：引用 Python 前端模块的只有两个文件（`tests/cpp_cport_types.py`、
 `tools/audit_iter.py`）。Golden 流程里的 PyVM 是跑 `.trv` 的 Python 虚拟机，不是 Python 前端，不受影响。
 
 **蓝图 M4 的退出闸门不变**：130 条降级 C 文本与 Golden 逐字节恒等；L1 / L2 自译全绿。
@@ -147,9 +147,9 @@ W4 的依赖面很小：引用 Python 前端模块的只有两个文件（`tests
    `_Noreturn`（trirv_cc 与 tri-tcc 均已识别）。
 5. **退出验收（全绿才算 W1a 完成）**：
    - `python3 tools/cpp_ctype_census.py`：D 类（字段直取）`388 → 0`（仅 `cpp_types.c` 内部合法访问，不暴露到外部文件）；
-   - `tests/trirv_routeb_golden.py`：130 条（77 正例 SHA256 恒等 + 53 反例拒绝一致）20 PASS / 0 FAIL；
+   - `tests/routeb_golden.py`：130 条（77 正例 SHA256 恒等 + 53 反例拒绝一致）20 PASS / 0 FAIL；
    - 宿主严格编译（`-std=c23 -pedantic -Wall -Wextra -Werror` 或既有构建脚本零警告）；
-   - 三列编译与自译（L1 / L1′ / L2 / `trirv_selfhost_l2_tcc.py`）全绿。
+   - 三列编译与自译（L1 / L1′ / L2 / `selfhost_l2_tcc.py`）全绿。
 
 
 ## 六、IR 直出试验轨
@@ -203,7 +203,7 @@ W4 的依赖面很小：引用 Python 前端模块的只有两个文件（`tests
 
 结论：W1b 换底不需要新的构建魔法；`<stdckdint.h>` 的三个转发路径（`port_host` / `port` /
 `port_tcc`）按列顺序生效，符号无冲突。S2 窗口只需把这一步固化进 `_build_cache.py` 的缓存键与
-`trirv_selfhost_build.py` / `trirv_selfhost_l2_tcc.py` 的源码列表。
+`selfhost_build.py` / `selfhost_l2_tcc.py` 的源码列表。
 
 **仍未验证**（W1b 开工前）：
 

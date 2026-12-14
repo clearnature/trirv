@@ -186,7 +186,7 @@ D-T3（TRV1 直写绕 ELF）✓、D-T4（isa.py 单一真相源）✓、D-T5（t
 
 > 方法：`TCC_BEHAVIOR_NOTES.md`（四视角精读 tcc 机制 + 独立核实）→ `T1_TDD_PLAN.md`
 > → 分批 RED（e2e 新用例实证缺陷）→ 修复 → GREEN（双 VM 门控）。
-> 全程门控：`python3 trirv_tri_tcc_e2e.py`，最终 **163 PASS / 0 FAIL / 84 用例（含 5 NEG）**；
+> 全程门控：`python3 tri_tcc_e2e.py`，最终 **163 PASS / 0 FAIL / 84 用例（含 5 NEG）**；
 > 方案 A 守卫：产物中 SLL/SRL/SRA/ANDI/ORI/XORI 逐 trit 指令 **0 出现**。
 
 **B1 错码速修（全部一行级，均带探针）**：
@@ -245,7 +245,7 @@ vrott 配对遗漏（实参用例回归）、_start JAL 双重补偿（位游标
 SLT 宏参序（floor 修正失效）。
 
 **T-1 状态**：1.1/1.2/1.3/1.4 ✓、1.5 ✓（MUL/DIV/DIVU/REM/REMU 在用）、方案 A ✓、
-1.8 ✓（gen_tri_isa_h.py --check 守卫 + trirv_tri_isa_guard.py 常绿套件，篡改检测已验证）；
+1.8 ✓（gen_isa_h.py --check 守卫 + tri_isa_guard.py 常绿套件，篡改检测已验证）；
 1.6（F 扩展）/1.7（CSR）未做；MULH 3 条、A 扩展 9 条未做。
 
 ## 9. T-2 第一记档（2026-11-21，多 TU + musl→tri-tcc）
@@ -260,8 +260,8 @@ tri-isa.h 补丁表结构变更（生成器 FIXED 区同步 + 再生 + 守卫绿
 e2e 新增多 TU 组 4 例（跨文件 extern/后续 TU static/共享全局/三文件链）。
 
 **T-2.3 musl→tri-tcC 端到端 ✅（首里程碑）**：真 musl 上游 string 源码
-（preprocess_musl.py 同管线）+ musl_tri 重写版 16 文件 → tri-tcc 同进程多 TU
-→ TRV1 → 双 VM。新套件 `trirv_tri_musl_e2e.py`（3 组 30 断言全绿）：
+（preprocess_musl.py 同管线）+ musl 重写版 16 文件 → tri-tcc 同进程多 TU
+→ TRV1 → 双 VM。新套件 `tri_musl_e2e.py`（3 组 30 断言全绿）：
 memset/memcpy/strlen/strcmp/strncmp/memcmp/memchr/strcspn/strspn/strstr/memmem/
 strsep/div/ldiv/lldiv/imaxdiv/qsort(函数指针)/strtol(2/8/10/16 进制) 全部
 编译、链接、运行、断言通过。strtod/ecvt（TF45 整数编码）单独编译通过
@@ -314,7 +314,7 @@ __int128 域 |exp3| ≤ 47（|v| ∈ [2.1e-7, 4.3e7]）；域外诚实报错
 
 **T-1.7 CSR 关闭记档（2026-11-21 用户拍板：关闭）**：
 - **ISA 层 ✓**：CSR 语义属规范"语义层"（必须一致，差分测试判定）——两套 VM
-  全实现，trirv_csr_e2e 13/13 常绿 + trirv_fuzz_csr 差分 fuzz 累计 2 万+ case，
+  全实现，csr_e2e 13/13 常绿 + fuzz_csr 差分 fuzz 累计 2 万+ case，
   契约一直在 43 套里跑——T-1.7 原验收标准"csr 契约复跑"已满足。
 - **编译器层关闭（无消费者）**：惯例参照 trirv_cc——只有 `#define O_ZICSR 16`
   常量，从未生成 CSR；musl/busybox 走 ECALL 用户态不碰 CSR；固件 trap handler
@@ -360,7 +360,7 @@ C 的 (int) cast 与未来 wasm trunc 发它；FCVT.W（round-to-nearest）保�
 fcvt.w.s rtz）；"参考 RISC-V 只换进制层"原则适用；round 语义当时零真实
 消费者（wasm 管线没用 FCVT，浮点 libc 走整数编码）。ISA 96→97 条。
 
-**实现**：isa.py（真相源 +1）→ gen_tri_isa_h.py 再生（守卫绿）→
+**实现**：isa.py（真相源 +1）→ gen_isa_h.py 再生（守卫绿）→
 两 VM（PyVM int() 截断；C VM (__int128_t)val C 式截断——**坑：computed-goto
 引擎的 &&label 分发表必须同步加 [OP_FCVTW_T]，漏了 = goto NULL 段错误**，
 switch 引擎的 case 体不会报错）→ tri-gen gen_cvt_ftoi 换 FCVT.W.T 一行。
@@ -374,7 +374,7 @@ switch 引擎的 case 体不会报错）→ tri-gen gen_cvt_ftoi 换 FCVT.W.T �
 
 ## 13. T-3.1 双工具链差分套件 + gsym_addr 后向跳转缺陷（2026-11-21）
 
-**新套件 `trirv_difftest_tcc.py`（22 组）**：同一 C 源 → trirv_cc 与 tri-tcc
+**新套件 `difftest_tcc.py`（22 组）**：同一 C 源 → trirv_cc 与 tri-tcc
 各编 TRV1 → 双 VM 四路执行，结果必须全同且等于 C 语义期望。锁定面：算术/
 char mod-243/struct 9-对齐/数组/全局/字符串/指针/递归/非交换实参/比较物化/
 二维数组/控制流组合（continue+break）/位运算方案 A/移位（含 floor 与变量量）。
@@ -432,7 +432,7 @@ TRIRV 分支必须自带完整 if/else-if/else，#else 保留上游原块。
 
 **修复语义边界（记档）**：覆盖 |v| < 2^63 ≈ 3^38.7 的全部字面量
 （10^16 系数/3^34 等）；>2^63 字面量（SD_INF≈9.8e20 等 4 个）超 tccpp
-词法 int64 上限，需 musl_tri 惰性运行时计算（下一增量）。gen_opic 折叠
+词法 int64 上限，需 musl 惰性运行时计算（下一增量）。gen_opic 折叠
 仍 uint64（§1.3 LP32 折叠拍板不变——分歧仅大数乘溢出场景）。
 
 **strtod 剩余错码（第二个独立 bug，已登记待专项）**：A' 后 strtod("3")
@@ -474,7 +474,7 @@ e2e 加负多段 3 例（-14130 比较对），249 PASS / 0 FAIL / 127 用例。
 （asm_line 不支持 %label），工程量另立项。trirv_cc 的 -l TRVO 路径
 维持不可用（与修复前一致）；真实管线全走源码拼接 ✓。
 
-**T-2.4 里程碑达成**：tri-tcc 管线（musl_tri 浮点 libc → tri-tcc 多 TU →
+**T-2.4 里程碑达成**：tri-tcc 管线（musl 浮点 libc → tri-tcc 多 TU →
 调用方 raw 正确）已通——strtod("3.5") raw mod97=41=oracle。
 下一增量：ecvt 调用面（浮点形参经 freg + punning）。
 

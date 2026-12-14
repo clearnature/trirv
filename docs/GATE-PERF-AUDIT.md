@@ -197,17 +197,17 @@ R5/R6 新增 `_BitInt(N≤64)` 与 ELF64 ET_REL 套件；冷跑仍完整编译/
 | C 三向差分冷 | **10/10** | **267.5s** | clang/tri-tcc/nc_v30/parallel1_vla |
 | c-testsuite | **196 PASS / 24 分类 / 0 unexpected** | — | 00207 VLA 由 honest_reject 转 PASS |
 
-tri-tcc VLA 新增 `trirv_tcc_vla.py` 9 项；自举链 seed `nc_v30`
+tri-tcc VLA 新增 `tcc_vla.py` 9 项；自举链 seed `nc_v30`
 754,118 B / `b5b327e6…`，`parallel2_vla ≡ parallel3_vla ≡
 parallel4_vla` = 828,793 B / `2867bd60…`。
 
 ### 8.7 P1 Type ADT 生产接入（152 套）
 
-- 新增 `trirv_cc_type_unit.py`：独立 `Type` ADT/declarator 单元；
-- 新增 `trirv_cc_type_fuzz.py`：随机 struct/数组/`__tint2` 布局，
+- 新增 `cc_type_unit.py`：独立 `Type` ADT/declarator 单元；
+- 新增 `cc_type_fuzz.py`：随机 struct/数组/`__tint2` 布局，
   Python oracle；seed=0/80 结构 PASS；
-- 新增 `trirv_cc_type_decl.py`：typedef 数组/指针/结构体/多声明符 6 项；
-- 新增 `trirv_cc_type_ast.py`：AST/Global/LocVar/Member Type* 视图一致性；
+- 新增 `cc_type_decl.py`：typedef 数组/指针/结构体/多声明符 6 项；
+- 新增 `cc_type_ast.py`：AST/Global/LocVar/Member Type* 视图一致性；
 - 152/152 PASS（full 297.6s；strict 冷）；`trirv_cc` L3 自编译、
   深度/回审全绿；
 - `cc/trirv_type.[ch]` 以 unity include 进入 `trirv_cc`，仍单 TU

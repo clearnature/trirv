@@ -63,7 +63,7 @@ def build_libs():
     for nm, src, extra in (
             ("libc", "cc/libc.c", []),
             ("musl", "cc/musl.c", []),
-            ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"])):
+            ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"])):
         dst = os.path.join(OUT, nm + ".trvo")
         r = run([CC, src, os.path.relpath(dst, ROOT)] + extra, timeout=120)
         if r.returncode != 0:

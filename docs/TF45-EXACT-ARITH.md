@@ -64,12 +64,12 @@ C cast 向零截断。
 
 ## 4. 回归
 
-- `trirv_float_vm_cvt.py` 新增：
+- `float_vm_cvt.py` 新增：
   * `fmul_exact_cast`：2.0×8.0 的 `(int)`=16、long long=16；
   * `fadd_exact_100_5`：100+0.5 的 raw 正确，`(int)(x*2)=201`；
-- `trirv_float_isa_e2e.py`：39/39，C/Python 双 VM 同 raw；
-- `trirv_float_libc_e2e.py`：4928/4928；
-- `trirv_guest_float_const.py`：guest 大常量回归通过；
+- `float_isa_e2e.py`：39/39，C/Python 双 VM 同 raw；
+- `float_libc_e2e.py`：4928/4928；
+- `guest_float_const.py`：guest 大常量回归通过；
 - Mersenne 套件：`3^60 + 4e12` 由旧“不可分辨”改为整数分辨，16/16。
 
 ## 5. 已知边界
@@ -89,7 +89,7 @@ C cast 向零截断。
   用 `4A` vs `(2q+1)^2×3^(2j)` 舍入；
 - `tf_cmp`：按 `(sign,E,M)` 直接比较，删除 log/double 近似；
 - Python `f_add/f_div/f_sqrt/f_cmp` 同步；`tf_scale_down` 已删除；
-- `trirv_float_arith_fuzz.py` 扩到 add/sub/mul/div/sqrt×2/cmp×6，
+- `float_arith_fuzz.py` 扩到 add/sub/mul/div/sqrt×2/cmp×6，
   3000 组随机 raw 0 mismatch。
 
 至此 TF45 **有限数** add/mul/div/sqrt/cmp 均走整数尾数；仅 `tf_sqrt`

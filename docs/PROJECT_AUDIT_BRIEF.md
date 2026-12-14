@@ -50,7 +50,7 @@ ISA → 双 VM → 三编译器 → 链接器 → musl 移植 libc → 调试器
   └──────────────────────────────────────────┘
                ▼
   syscall 面：Linux 编号照抄 + 5000 扩展区（8-bit 视图/AMP）
-  musl_tri libc（20 三进制原生单元 + 65/66 上游编译通过）
+  musl libc（20 三进制原生单元 + 65/66 上游编译通过）
 ```
 
 关键文件锚点：
@@ -60,14 +60,14 @@ ISA → 双 VM → 三编译器 → 链接器 → musl 移植 libc → 调试器
 - VM×2：`vm/trirv_vm.py`（~1000 行）/ `vm/vm.c`（~1450 行）
 - 独立汇编器：`isa/asm.py`
 - tri-tcc 增量：`trirv/tinycc/tri-gen.c`+`tri-link.c`+`tri-isa.h`（~1.4K 行）
-- libc：`libc-musl/musl_tri/`（20 单元）；批量管线 `libc-musl/batch_musl_compile.py`
+- libc：`libc-musl/musl/`（20 单元）；批量管线 `libc-musl/batch_musl_compile.py`
 
 ## 3. ISA 与核心语义决策
 
 **基底**：指令 20 trit = 4 tryte；tryte = 5 trit（243 值）；寄存器字
 45 trit = 9 tryte；32 寄存器（4-trit 字段）；3 补码符号体系（模 3^45，
 无 INT_MIN 角例）。**全幅差分 fuzz 已验证**（ALU/访存/原子/CSR 四类，
-tests/trirv_fuzz*.py 共 3300 随机指令/次）。
+tests/fuzz*.py 共 3300 随机指令/次）。
 
 D1-D5 拍板（isa/isa.py ISA_DECISIONS，有完整 rejected/reason）：
 - D1 指令字长 20 trit（恰填 4 tryte）；D2 3 补码（拒平衡三进制——
@@ -75,7 +75,7 @@ D1-D5 拍板（isa/isa.py ISA_DECISIONS，有完整 rejected/reason）：
   D4 立即数 imm7/imm13（大常数走 LUI+ADDI 分段）；D5 字长 45 trit
   （拒 40，long=pointer 同宽）。
 
-**指令面**（ISA 一致性守卫 103 项，tests/trirv_tri_isa_guard.py）：
+**指令面**（ISA 一致性守卫 103 项，tests/tri_isa_guard.py）：
 102 条全宽指令 = RISC-V 基本集（算术/访存/分支/跳转）+ M 扩展 + A 扩展
 （LR/SC/AMO）+ Zicsr/PRIV（M 态 trap/mret/mtimer）+ F 扩展（TF45/TF20
 三进制浮点，三进制编码 (sign,mant,exp3)）+ T-LOGIC/T-PACK（三值本征
@@ -120,13 +120,13 @@ TRVO 文本目标格式（FUNC/PARAM/LINE/GLOB/STR/ALIAS/END）：
 - 数据地址符号化（§5.7）：跨单元全局重排后仍正确；
 - 同名合并 tentative/common 语义、extern 纯引用、弱符号（#pragma weak
   同款）、闭包导出（.trvo 链可传递）、61+ 单元增量链接实测
-  （tests/trirv_trvo_e2e.py，25→30 项）；
+  （tests/trvo_e2e.py，25→30 项）；
 - T9b 案：TRVO 导入全局类型悬垂（global_add 裸别名栈缓冲）已修
   （strdup），多单元直链==拼接轨迹级一致。
 
 ### 4.3 libc 与 syscall 面
 - musl 上游 66 文件 65 编译通过（explicit_bzero 因内联汇编跳过——
-  诚实 SKIP）+ 20 个三进制原生重写单元（musl_tri/：位图系、qsort、
+  诚实 SKIP）+ 20 个三进制原生重写单元（musl/：位图系、qsort、
   strtol、strtod、ecvt 系、arch 层 read8/write8+原子纯 C）。
 - float libc 五函数（ecvt/fcvt/gcvt/strtod/atof）TF45 口径
   4928 项契约。
@@ -148,7 +148,7 @@ mailbox syscall（coreid/msend/mrecv）+ 共享页窗口（地址空间顶部
 
 - **全量回归 58 套 / 连续 36 次全绿**（tests/run_all_tests.py；
   退出码+输出双判定，防「PASS 但 exit 0」假绿）。
-- **双 VM 差分纪律**：PyVM vs CVM（trirv_difftest.py）+ CSR/trap 差分
+- **双 VM 差分纪律**：PyVM vs CVM（difftest.py）+ CSR/trap 差分
   + M 扩展 700 项差分 + wasm 三路差分 112 例 + tryte 参考实现 46164 项
   + 随机 fuzz 3300 指令。
 - **实测数据**（本周批次）：

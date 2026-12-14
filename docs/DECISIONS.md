@@ -278,7 +278,7 @@
   低 2 tryte 位=模式位（0=direct 1=vectored——旧实现在写入时被 4 对齐抹掉，
   批次 5 起原样存、派发时拆）；向量模式中断按 cause 低位散转 base+4*cause
   （MTIMER→base+28、MSI→base+12，4 tryte/槽=RISC-V 4 字节向量步距三值对应）；
-  异常恒落 base（RISC-V 同款）。契约 trirv_fw_tick_e2e 14 项双 VM（套件
+  异常恒落 base（RISC-V 同款）。契约 fw_tick_e2e 14 项双 VM（套件
   注册入册，回归 57→58 套）。
 - **批次 5 附带破案（潜伏 bug）**：CVM computed-goto 引擎六条 CSR 标签硬编码
   基础操作码（L_CSRRW: csr_op(v,OP_CSRRW,…)），.H 高区形态复用同标签 →
@@ -415,7 +415,7 @@ hint 缓存强化为对应任务）。
 - 实现：`vla.loc` 存数组基址（旧 SP），新增 `vla.topslot` 存分配后
   栈顶；嵌套/作用域恢复用 topslot，数组指针用 loc。分配按 9 tryte
   对齐，`sizeof(VLA)` 返回运行时字节数。
-- 验收：`tests/trirv_tcc_vla.py` 9 项（简单/嵌套/多 VLA/循环/参数/
+- 验收：`tests/tcc_vla.py` 9 项（简单/嵌套/多 VLA/循环/参数/
   二维/跨调用/sizeof+对齐/return+break）。trirv_cc 仍未接入 VLA。
 
 ### ADR-43 纯三进制路线：二进制兼容层出主线（2026-12-04）
@@ -478,7 +478,7 @@ hint 缓存强化为对应任务）。
   头文件；45-trit 字上尺寸乘法溢出不可达，同类里真正可达的负长度已在 guest
   `malloc` 入口堵住）；`typeof`（纯 C99 宏已把类型与尺寸绑在同一 token 上；
   且 C11 严格模式下宿主拒绝，放行须升 C23）。
-- **门禁落地**（`tests/trirv_selfhost_std_lock.py` 57 → 76 项）：词法锁只把
+- **门禁落地**（`tests/selfhost_std_lock.py` 57 → 76 项）：词法锁只把
   `_Static_assert` 移出禁用表；新增**断言锁**——含 `sizeof`/`offsetof` 的断言
   条件里不得出现 `[0]` 与 `0` 以外的数字字面量（平台绝对数），只许写宿主与
   guest 恒成立的关系；新增**三列自证**——真断言在宿主 `-std=c11`、trirv_cc、
@@ -499,7 +499,7 @@ hint 缓存强化为对应任务）。
   `_Generic`/`typeof`/`bool`/`nullptr` 进基线，第 1 列升 `-std=c23`）；② Arena 接 `TypeCtx` 的堆净增
   （76.0% → 78.4%）确认接受，并写成 M2 工程约束——Arena 负责**内存生命周期所有权与
   UAF 防护**，不负责压低 brk 峰值，严禁默认假定「用 Arena 就会省堆」，所有布局改动
-  必须过 `tests/trirv_selfhost_heap.py` 三探针实测；③ M2 从 **M2-1（`Node` 低频字段
+  必须过 `tests/selfhost_heap.py` 三探针实测；③ M2 从 **M2-1（`Node` 低频字段
   外移）** 启动：距 80% 硬门禁仅余约 8 KB 源码当量，先把 `Node` 从 42 字（378 tryte）
   压到约 25 字（约 220 tryte）。
 - **M2 四个子阶段**（顺序推进，每步本地独立提交）：M2-1 `Node` 瘦身（先 L3、再堆三探针、
@@ -526,12 +526,12 @@ hint 缓存强化为对应任务）。
   `TRV-TEMP-FLOAT-GUARD`），前端出过错即不进代码生成、rc=1——现有负例门禁零修改通过。④ 顺带修
   `int *q = (int){7};`，并新增独立的多错误恢复回归门禁。
   落地事实：前端诊断点 92 处改走 `cx_errorf`（`exit(1)` 146 → 56），净增 44 行，自举堆峰值 64.5%
-  （32,405,724 / 50,266,112），全量门禁 177/177；门禁 `tests/trirv_cc_multi_error.py` 38 项。
+  （32,405,724 / 50,266,112），全量门禁 177/177；门禁 `tests/cc_multi_error.py` 38 项。
   两条落地时的取舍：**保留致命退出**的有资源上限 / oom / 文件打开 / 后端与链接，以及代码生成期才会走到的 5 处
   （`ty_bytes` / `global_add` / `require_lvalue` / `collect_decls` / `goto_check`）；`eval_r` 的 17 处是 `exit(2)`
   能力闸，不转。**指针对象初始化式检查的范围**：只拦非常量的整数表达式（标量复合字面量、`int *p = a;`、
   `(long)&a`）；整数常量直接作地址（`int *p = 500;`）照收——那是裸地址扩展（clang 报错），既有契约
-  `tests/trirv_ptr_e2e.py` 的 5 个用例依赖它。**用户 2026-12-06 拍板：维持现状、暂不收紧**——待引入警告分级
+  `tests/ptr_e2e.py` 的 5 个用例依赖它。**用户 2026-12-06 拍板：维持现状、暂不收紧**——待引入警告分级
   （如 `-Wint-conversion`）或统一治理低层测试写法时，再升级为诊断或要求显式强转 `(int *)500`。实现记录见
   `ARCH-ROUTE-B-BLUEPRINT.md`「M2-2 进度」。
 - **M2 起算基线（2026-12-05 M1 收官后实测）**：`cc/cc.c` 9,193 行；`exit(1)`
@@ -559,7 +559,7 @@ hint 缓存强化为对应任务）。
   `strdup`；`__int128` 在册两行只减不增）。
 - **放行**：`_Static_assert`、`typeof` / `typeof_unqual`、`_Generic`、原生 `bool` / `true` / `false` /
   `nullptr`，以及 `<stdckdint.h>`（2026-12-06 三列验证后放行，见下「步骤 2」）。
-- **依据（三列实测）**：`tests/trirv_c23_features_diff.py`（clang `-std=c23` / trirv_cc / tri-tcc，
+- **依据（三列实测）**：`tests/c23_features_diff.py`（clang `-std=c23` / trirv_cc / tri-tcc，
   63 例 176 项）——trirv_cc 在 `edbb1f5` 把 `_Bool`/`bool` 落到语言层（1-tryte 对象、存取即归一到
   0/1，ABI 与 tri-tcc 一致）；`typeof` / `typeof_unqual` / `_Generic` / `nullptr` 三列行为一致；
   假断言（含 `false` 关键字写的）三列必红。
@@ -584,20 +584,20 @@ hint 缓存强化为对应任务）。
   编译期硬拒；保留 P5 `_Complex` 豁免（`_Complex float` / `_Complex double` / `__real__` / `__imag__`）；所有
   拦截点与放行分支标 `TRV-TEMP-FLOAT-GUARD`，TF45 落地后一次性拆除。排在 `<stdckdint.h>` 之后、M2-2 之前。
 - **tri-tcc 双轨**：编译器本体不改（ADR-17 冻结）。共享头（`cc/arena.h`、`cc/type.h`、
-  `tests/corpus/trirv_type_whitebox.c`）带垫片：`#if !defined(__STDC_VERSION__) || __STDC_VERSION__ <
+  `tests/corpus/type_whitebox.c`）带垫片：`#if !defined(__STDC_VERSION__) || __STDC_VERSION__ <
   202311L` 时补 `bool _Bool` / `true 1` / `false 0` / `nullptr ((void *)0)`（全套 `#ifndef`，命令行
   `-D` 优先）。**实测更正**：tri-tcc 默认模式报 `__STDC_VERSION__ = 199901L`，但原生就认这四个词
   （`-nostdinc`、不加 `-D`、连 `-std=c11` 也编得过）——垫片对它只是无害冗余；**真正承重的是宿主产物
   构建**：`tests/_build_cache.py` 用 `-std=gnu11`，没有垫片 `bool` 编不过（`use of undeclared identifier
   'bool'`）。单测套件 tri-tcc 列仍带 `-Dbool=int`（现无源码使用 `bool`，三列输出不变）——首次在编译器
   源码里自用 `bool` 时须同步删去该 `-D`，让三列都是 `_Bool`（1 tryte）。
-- **门禁落地**（`tests/trirv_selfhost_std_lock.py`，76 → 128 项）：第 1 列切 `-std=c23`；词法锁移出
+- **门禁落地**（`tests/selfhost_std_lock.py`，76 → 128 项）：第 1 列切 `-std=c23`；词法锁移出
   放行词、新增 `auto`（含 C99 存储类写法）与 `unreachable`/`char8_t`/`_Decimal*`；新增 **I. `_Generic`
   限定符锁**（关联类型带 const / volatile / restrict——trirv_cc 不追踪限定符，只写无限定的关联类型）；
   新增 H 锁（浮点字面量 + 浮点类型关键字，成员访问与整数后缀不误报）；放行项零误报与逐条能红自证；
   `_Static_assert` 三列自证加 `false` 关键字假断言；新增 **J. 放行特性三列自证**（同一份样本宿主 c23 /
   trirv_cc（VM 运行 exit 0）/ tri-tcc 都编得过）与垫片自证（宿主 gnu11：无垫片必红、有垫片必绿）。
-  单测套件（`trirv_arena_unit` / `trirv_cc_type_unit`）的「列 1 宿主标准」同步切 `-std=c23`。
+  单测套件（`arena_unit` / `cc_type_unit`）的「列 1 宿主标准」同步切 `-std=c23`。
 - **仍不纳入**：`enum E : T`（布局上每个标量成员恒占一槽，堆收益为零；子字打包是独立的跨编译器 ABI
   变更）；`ARENA_NEW` 用 `typeof` 封装（纯 C99 宏已把类型与尺寸绑在同一 token 上）；`typeof` 版
   `SWAP` / `MIN` / `MAX` / `ARENA_CLONE`——现无调用点，出现第一个调用点时直接写成单次求值版。
@@ -622,7 +622,7 @@ hint 缓存强化为对应任务）。
   `file not found`；② 宿主工具链未必缺这个头——Apple clang 21 自带一个走 `__builtin_*_overflow` 的
   （`-std=gnu11` 也可用），没有入口时会**静默**用它自己的；入口的作用是确定性（宿主产物与 guest 两列
   用同一份实现），不是补缺。
-- **验证**（门禁 `tests/trirv_stdckdint_diff.py`，22 项，约 18 秒）：A 宿主对 `__builtin_*_overflow`
+- **验证**（门禁 `tests/stdckdint_diff.py`，22 项，约 18 秒）：A 宿主对 `__builtin_*_overflow`
   768,000 例 × 两个档位（`-std=c23 -pedantic` + UBSan；`-std=gnu11` 产物构建档位）0 FAIL；B 模型差分
   三列（clang + UBSan / trirv_cc / tri-tcc）各 18,020 例——10×10 操作数类型对 × 10 结果类型 × 3 运算 ×
   6 组值，另含四类命名边界（正负向溢出、负数 → 无符号、越界数乘零、超宽乘积）——0 FAIL；C 负例：plain
@@ -643,7 +643,7 @@ hint 缓存强化为对应任务）。
   常量表达式里的 `~(size_t)0` 折成 2^64−1，落到 45-trit 约 7.2×10²⁰——不是 size_t 最大值，Arena 单测 t07
   因此改为运行期求界值；trirv_cc 的 JAL 立即数是 13 trit，同一编译单元内调用点到被调函数超过 797,161
   tryte 报 `JAL 超 imm13`（响亮失败，非静默；门禁程序按叶子分片绕开）。
-- **门禁落地**：新增 `trirv_stdckdint_diff.py`（套件 174 → 175）；锁套件 128 → 142——新增 **K. `<stdckdint.h>`
+- **门禁落地**：新增 `stdckdint_diff.py`（套件 174 → 175）；锁套件 128 → 142——新增 **K. `<stdckdint.h>`
   放行自证**：三列样本（溢出 / 回绕 / 乘零）编得过且算得对、plain char 三列必红、依赖闭包含头文件并受
   同一套词法锁（位运算锁覆盖整个闭包，不只 `cc/`）、自用在位、`-H` 证明宿主构建实际包含的是仓库的头；
   `_build_cache.unity_deps` 跟进仓库自带的尖括号 include，内容寻址缓存随头文件失效。Arena 单测 53 → 55。
@@ -656,7 +656,7 @@ hint 缓存强化为对应任务）。
 > 触发的是浮点值计算与跨类型数值转换。
 - **性质**：目标语言的**临时缺口**拦截，不是能力口径——TF45 排在 M3 之后接入 trirv_cc，接通后走 ADR 修订
   一次性拆除（`grep -n TRV-TEMP-FLOAT-GUARD cc/cc.c` 即得定义与全部调用点；门禁
-  `tests/trirv_cc_float_guard.py` 随之删除）。与 H 锁是两回事：H 锁管编译器自己的源码（`cc/`），本条管
+  `tests/cc_float_guard.py` 随之删除）。与 H 锁是两回事：H 锁管编译器自己的源码（`cc/`），本条管
   被编译的程序。H 锁保留——它跑在快集里、报真实文件与行号，不必等到 L3。
 - **改动前实测**（`abc0c5b` 树的 trirv_cc）：浮点字面量已被拦，但不带字面量的浮点程序全部编得过，并在 VM
   里静默按 9-tryte 整数算——`double a = 1, b = 2; a / b`、`(double)1 / 2` 的 `* 10` 宿主 5、guest 0；
@@ -676,7 +676,7 @@ hint 缓存强化为对应任务）。
   的整数分支、把 `_Complex` 留在原地报 `expect ';' got …`，现在与 `_Complex long double` 是同一类型（本目标
   浮点同宽）。豁免的边界：`double r = __real__ z;` 被拒（独立 double 声明），要用 `int` 接。
 - **验证**：
-  - 门禁 `tests/trirv_cc_float_guard.py`（67 项，约 9 秒，快集）：A 正例 16——整型程序（含词法邻域：后缀 /
+  - 门禁 `tests/cc_float_guard.py`（67 项，约 9 秒，快集）：A 正例 16——整型程序（含词法邻域：后缀 /
     十六进制 / 二进制 / 八进制 / 数字分隔符）与复数各拼写，编译 + VM 运行；B 负例 43——独立浮点类型 32 种
     写法 + 字面量 11 种形态，必须编译失败、诊断带标记与拼写、**不产出 `.trv`**；C 宿主对照 2——两例在宿主上
     exit 5；D 能红自证 6——把类型卡还原成改动前的放行后 30/32 负例被放行、两例重新「编得过 + VM 静默
@@ -686,12 +686,12 @@ hint 缓存强化为对应任务）。
   - 波及面（全量门禁照出后逐项实测，四类）：
     ① 自举链接单元（`cc/cc.c`、`type.c`、Arena、libc、musl、rt）与 guest 头 `cpp/c/port/*.h`
     无任何独立浮点声明，自举不受影响；② `cc/guest_math.c` 含浮点字面量，trirv_cc 本来就编不了
-    （tri-tcc 列专用）；③ **guest libc 的浮点接口单元** `libc-musl/musl_tri/{ecvt,fcvt,gcvt}_tri.c` 与
+    （tri-tcc 列专用）；③ **guest libc 的浮点接口单元** `libc-musl/musl/{ecvt,fcvt,gcvt}_tri.c` 与
     `ecvt_mono.c` 按设计由 trirv_cc 编译——musl 原型的 `double value` 形参在本目标上就是 TF45 raw
     载体，库体是纯整数代码（`strtod.c` 头注释）。拦截后它们被拒，全量门禁照出两处：
-    `trirv_float_libc_e2e.py`（浮点 libc 五函数契约，2512 项 FAIL）与 `libc-musl/batch_musl_compile.py`
-    （musl 单元批量管线，66 个里 3 个 FAIL）；④ `tests/trirv_trvo_e2e.py` 的 T9b（同样链 `ecvt.c`）。
-    **一处判断失误如实记录**：落地前我只扫了 `tests/` `cpp/` `cc/` 下的 `.c`，看到 musl_tri 文件带
+    `float_libc_e2e.py`（浮点 libc 五函数契约，2512 项 FAIL）与 `libc-musl/batch_musl_compile.py`
+    （musl 单元批量管线，66 个里 3 个 FAIL）；④ `tests/trvo_e2e.py` 的 T9b（同样链 `ecvt.c`）。
+    **一处判断失误如实记录**：落地前我只扫了 `tests/` `cpp/` `cc/` 下的 `.c`，看到 musl 文件带
     `double` 就推断「trirv_cc 本来就编不了、只归 tri-tcc 列」，还写进了文档——那是把
     `guest_math.c`（有字面量）的情况错套过去，没有逐个验证。
 - **浮点载体单元的处理（trirv_cc 列）**：源文件不动（tri-tcc 列里 `double` 是真类型）。共用助手
@@ -710,7 +710,7 @@ hint 缓存强化为对应任务）。
   ADR-38 已判为过时规则）：守卫保留，理由改为「trirv_cc 在 TF45 接入前无浮点后端」。
 - **残留（如实登记）**：P5 豁免内，`_Complex` 的成员参与运算仍是整数语义（`__real__ z / 2`：宿主 0.5、
   guest 0；带字面量的写法已被拦），随 TF45 接入一并解决。
-- **门禁落地**：新增 `trirv_cc_float_guard.py`（套件 175 → 176）；锁套件 H 节的依据文字改写（142 项不变）；
+- **门禁落地**：新增 `cc_float_guard.py`（套件 175 → 176）；锁套件 H 节的依据文字改写（142 项不变）；
   musl wide 7 → 8（载体单元登记）；浮点 libc 契约 4928 项不变；`docs/FEATURE-WIDTH-SUPPORT.md` 里
   「`(double)1/2` 得 0」的旧行为已改写。
 - **实测（落地树）**：浮点拦截门禁 67/67；差分恒等 38/38；P5 `_Complex` 10/10；复合左值 27/27；C11/C23
@@ -761,17 +761,17 @@ hint 缓存强化为对应任务）。
     局部表先于全局；gen 期该表恒空，代码生成不受影响（差分恒等实证）。
 - **载体副本全部撤销**：`tests/_bootstrap.float_transport_text` / `float_transport_copy` 删除（`_blank_noncode` 保留）；
   `libc-musl/batch_musl_compile.py` 直接编译 tri 重写单元（登记表 `FLOAT_INTERFACE`，`≈` 行改为「原生编译」）；
-  `tests/trirv_trvo_e2e.py` T9b、`tests/trirv_float_libc_e2e.py` 改链原文件。**调用程序按真接口重写**：此前它们声明
+  `tests/trvo_e2e.py` T9b、`tests/float_libc_e2e.py` 改链原文件。**调用程序按真接口重写**：此前它们声明
   `int raw` 形参、把整数直接传给库里的 `double` 形参——那是跨单元看不见的 int→double 隐式转换，正是语义层要拒的
   写法；现在写 `double v; *(int *)&v = raw; f(v);`（与库内 `raw = *(int *)&value;` 同一惯用法；`int` 是 45 trit）。
-  四个 musl_tri 单元文件头加逐字标记 `/* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */`。
+  四个 musl 单元文件头加逐字标记 `/* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */`。
 - **已知边界（如实登记）**：形参类型未知的调用照常放行——`()` 原型、变参尾部（`printf("%d", d)` 编得过）、隐式声明、
   没原型而定义在后面的函数；跨单元的整浮错配编译器看不见。经函数指针的调用，浮点结果按 int 处理。聚合初始化的
   花括号省略写法只走查表达式、不做整浮对照。**真值判断是从比较规则延伸的**（用户表里没有单列 `if (d)`、`!d`），
   理由是浮点真值即与 0.0 比较；如不需要可单独收回。K&R 形参声明本就不支持（`int` 版同样报错），与浮点无关。
   P5 豁免内 `__real__ z / 2` 仍是整数语义，随 TF45 接入解决。
 - **验证**（编译器 = trirv_cc）：
-  - 门禁 `tests/trirv_cc_float_guard.py` 重写为 135 项（约 31 秒）：A 正例 33——纯整数程序 5、同类型载体搬运 13
+  - 门禁 `tests/cc_float_guard.py` 重写为 135 项（约 31 秒）：A 正例 33——纯整数程序 5、同类型载体搬运 13
     （函数传递与返回、`va_arg` 第 1 / 第 2 个、数组 / 成员 / 全局、三种浮点类型互赋、typedef + 只给原型的调用、
     指针运算与 `(void)`、libc 载体惯用法、结构体按值返回、同类型复合字面量与三目、`double r = __real__ z`）、
     guest libc 四个浮点接口单元原生编出 `.trvo`（形参记录就是 `double`：1 / 1 / 1 / 3 条）、P5 `_Complex` 11；
@@ -811,7 +811,7 @@ hint 缓存强化为对应任务）。
   - `realloc` 能原地就原地：收缩原地切尾（余量 ≥ 3 字才切，交 `free` 与后继合并）；扩张先吞并物理后继空闲块
     （摘链必须先找到前驱），不够且贴顶就推进 `brk`，推进后用 `brk(0)` 复查；都不行才「新分配 + 逐字拷贝 +
     释放」。判定顺序负长度 → 空指针 → 零长度，`realloc(0, 0)` 与 `malloc(0)` 同义。
-- **白盒门禁 `tests/trirv_libc_realloc_wb.py` + `tests/corpus/trirv_libc_whitebox.c`**（19 项，四列：宿主 gcc /
+- **白盒门禁 `tests/libc_realloc_wb.py` + `tests/corpus/libc_whitebox.c`**（19 项，四列：宿主 gcc /
   clang / clang+ASan·UBSan（libc 在宿主上本来编不了，此列用步长适配副本）、trirv_cc → C VM、tri-tcc → C VM、
   trirv_cc → PyVM）：四列 19 PASS / 0 FAIL；对基线 libc 跑红 11 项；6 个变异体全部被抓。**白盒抓出一个真缺陷**：
   吞并后继后余量不足 3 字时块头仍按 `need` 写，留下无主字、破坏块链（伪随机序列 t13 第 108 步首现）——改为写合并后的
@@ -854,7 +854,7 @@ hint 缓存强化为对应任务）。
   `m2-3-step0-realloc` 上并报请裁决；裁决与落地见下方 ②。
 - **探针写作中被自己抓出的问题（如实记录）**：① 位点标签最初没带时代号，生成期新建的 Node 被算成解析期存活，
   我据此报过「生成期未释放 Node = 0」——错数，实为 94 个；② 走查在 `malloc` 内部触发，在途请求的块恒为「无位点」，
-  需另记调用点；③ 堆驱动 `trirv_selfhost_heap.py` 在「插桩编译器被编成 guest 产物」失败后仍会去跑上一次留下的
+  需另记调用点；③ 堆驱动 `selfhost_heap.py` 在「插桩编译器被编成 guest 产物」失败后仍会去跑上一次留下的
   `stage1_heap.trv` 并照常打印峰值——探针必须先删陈旧产物、再核对 rc 与 PASS 数。
 
 **② 第 0 步②：最终汇编的释放次序（2026-12-06，用户拍板选 1；已落地）**
@@ -907,7 +907,7 @@ hint 缓存强化为对应任务）。
     在 S3 从 228 个降到 **9 个**（`CX`、模块实例 `ASM` / `LEX` / `PP` / `SYM` / `CG` / `LINK`、`GBASE`、`SCRATCH`）。
     蓝图基线段原写「文件级可变 `static` 0 个」，已更正。
   - **VLA**：`trirv_cc` 已支持一维 / 二维局部 VLA、运行期 `sizeof` 与 N 维运行期 VMT 形参（P3）；「跳过 VLA」是口误。
-  - **分配器白盒** `tests/trirv_libc_realloc_wb.py` 是 19 项；纯 Python 参考后端不支持原型声明、编不了
+  - **分配器白盒** `tests/libc_realloc_wb.py` 是 19 项；纯 Python 参考后端不支持原型声明、编不了
     `libc.c`，第 4 列是 `trirv_cc → PyVM`。
   - **堆红线**：65% 是人工治理线（ADR-46；65.0–66.5% 为暂停带），自动门禁是 80%。
   - **`STD-TRV-LANG-02` 的两项永久偏离**：「完整 C23 支持」此后一律明示——① 整数表示是平衡三进制，不是二进制
@@ -949,14 +949,14 @@ hint 缓存强化为对应任务）。
     `cx_errorf` 报错，覆盖初始化（含数组的聚合体元素初始化表、花括号省略的聚合体成员）、赋值、`return`、做实参、
     成员访问，以及函数指针的局部 / 形参 / 结构体成员 / 全局 / `typedef` 五种形态。顺带修解析器一处登记遗漏：
     `type (*name)(params)` 这条提前返回的声明路径不登记解析期可见性表，解析期按名字查不到这个局部变量——
-    浮点拦截用同一个判据，此前对「局部函数指针调用」同样漏判。门禁 `tests/trirv_cc_fnptr_agg_ret.py`：
+    浮点拦截用同一个判据，此前对「局部函数指针调用」同样漏判。门禁 `tests/cc_fnptr_agg_ret.py`：
     正例 13 / 负例 18 / 有意保守拒绝 1，对基线 `9541501` 跑红 19 项（18 个静默接受、1 个报错文案不同）。
     止血本身新增 1 处 `const char *ty` 声明（初始化表对位需要类型串）：`std_lock` 棘轮落地时按实测值登记
     基线，现为 73 处。
   - **C++ 前端核查——同一个静默错编确实存在**：虚函数按值返回类对象、经基类指针调用，前端降级成
     `v = (*(struct B_v **)b)->mk(b, 2);`；期望值取 clang++，栈对象应得 9 实得 1、`new` 出来的对象应得 24
     实得 8，没有任何诊断；现有语料里没有这类用例，门禁一直没碰到。止血后这两个程序被诚实拒绝；门禁
-    `tests/trirv_cpp_vcall_agg_ret.py`（8 项，对基线跑红 2 项）。成员函数指针与普通函数指针在 C++ 子集里
+    `tests/cpp_vcall_agg_ret.py`（8 项，对基线跑红 2 项）。成员函数指针与普通函数指针在 C++ 子集里
     解析期就拒绝，不涉及。M2-3a 根治之后这段降级代码不用改。
   - **有意保守拒绝**（合法 C，写成显式花括号即可）：花括号省略时聚合体成员位置上的裸函数指针调用——它既
     可能整体初始化该成员，也可能只填第一个标量成员；函数指针的返回类型未知，分不出来。
@@ -964,7 +964,7 @@ hint 缓存强化为对应任务）。
     ② 花括号省略的初始化表里、某个被省略花括号的聚合体成员之后的项；③ 调用结果被丢弃（`f(2);`）——上下文
     不要聚合体，不报错；而被调方仍把第一个实参当返回缓冲区地址写进去（实测 `f((int)&t);` 之后 `t` 被整体
     改写，新旧编译器都接受、都不报）。
-  - **127 例构造覆盖面入库**（`9f9a9a6`）：`tests/trirv_cc_c_constructs.py` + `tests/corpus/c_constructs.json`，
+  - **127 例构造覆盖面入库**（`9f9a9a6`）：`tests/cc_c_constructs.py` + `tests/corpus/c_constructs.json`，
     基线冻结、只进不退（基线里收的现在拒了 = 回归；新收的必须 `--update` 入册，有回归时拒绝更新）。基线
     （trirv_cc @ `03bb00b`）收 **94 / 127**、tri-tcc 收 119 / 127——比审计口径的 93 多 1：审计探针里
     `implicit_void_ptr_conv` 调了 `malloc`，最终链接缺 libc，测的不是构造本身，改用静态缓冲后是收的。
@@ -974,7 +974,7 @@ hint 缓存强化为对应任务）。
     不做 10、C23 已废除 3、GNU / 编译器扩展 6、片段本身不是合法 C 1。
   - **c-testsuite 入库**（`7904207`）：gitlink 子模块 `third_party/c-testsuite`（上游
     `github.com/c-testsuite/c-testsuite` @ `5c727565`，`.gitmodules` 带上游 URL，与 musl / wasm-testsuite / z3
-    同一做法；测试用例的许可见各自 `.otag`，用例文件不进主仓）。`tests/trirv_c99_corpus.py` 缺语料改为
+    同一做法；测试用例的许可见各自 `.otag`，用例文件不进主仓）。`tests/c99_corpus.py` 缺语料改为
     **FAIL** 并提示 `git submodule update --init third_party/c-testsuite`，只有显式 `TRV_SKIP_EXTERNAL=1` 才跳过
     且打印醒目 SKIP（用户选定）。入库机制是用户跳过该问之后按仓库现有惯例定的，推送前可改。实测：语料在
     196 PASS / 24 分类 / 0 unexpected；干净检出（子模块未初始化）上门禁 rc=1 并打印提示，按提示初始化后
@@ -999,22 +999,22 @@ hint 缓存强化为对应任务）。
   4. **授权推送**：A 组验证（冷缓存全量、主树堆三探针 / L3 / 棘轮 / C++ Golden 与 strict oracle）与 B 组入册
      （ADR、蓝图）全部通过后，B0–B5 连同收官文档提交一并推送 `origin/cpp-frontend`。
 - **落地结果（B0–B5；编译器 = trirv_cc，宿主 gcc 构建）**：
-  - **B0 棘轮入锁**（`c1e4ec1`）：`tests/trirv_selfhost_std_lock.py` L 节登记四个只降不升的上限——`const char *ty`
+  - **B0 棘轮入锁**（`c1e4ec1`）：`tests/selfhost_std_lock.py` L 节登记四个只降不升的上限——`const char *ty`
     声明、`type_from_string` / `type_to_string` 桥接调用点、字符串类型助手调用点（闭集 21 个函数名）、类型串
     `strcmp` / `strncmp`——表值必须等于实测（回升即 FAIL、下降须同批下调），配能红自证与语义锚。
   - **B1 递归下降声明符文法**（`a6b3305`）：C11 6.7.6，函数指针带完整签名的语义类型（`Type*`），布局类型串不变、
-    产物逐字节不变。新门禁 `tests/trirv_cc_declarator.py` 114 项（对基线 71 / 43）。127 例 94 → 97。堆 56.9% → 58.4%。
+    产物逐字节不变。新门禁 `tests/cc_declarator.py` 114 项（对基线 71 / 43）。127 例 94 → 97。堆 56.9% → 58.4%。
   - **B2 经函数指针按值返回聚合体根治**（`485fec3`）：调用点按被调的函数类型建立返回缓冲区，与直接调用同一套；
     ADR-48 的止血撤除，换成代码生成期的「无签名」护栏；止血查不到的三处（做实参语境、省略花括号后的项、
-    结果丢弃）随根治一并关闭。`trirv_cc_fnptr_agg_ret.py` 94 项（原正例 13 / 止血负例转正 19 / 残留三处等 5 / 强转 4 /
-    无签名负例 6）；`trirv_cpp_vcall_agg_ret.py` 现 14 项，原来的两个负例转正例（C++ 前端与降级 C 一行没改）。
+    结果丢弃）随根治一并关闭。`cc_fnptr_agg_ret.py` 94 项（原正例 13 / 止血负例转正 19 / 残留三处等 5 / 强转 4 /
+    无签名负例 6）；`cpp_vcall_agg_ret.py` 现 14 项，原来的两个负例转正例（C++ 前端与降级 C 一行没改）。
     堆 59.2%。
   - **B3 常量表达式层**（`43b3d59`）：逗号表达式、常量表达式里的三目与字面量打头的维度算式、`case` 常量表达式、
     复合字面量空第一维；随同修掉三条原有的静默错码（char 数组花括号串初始化、串初始化数组元素数多一、复合字面量
-    在表达式里覆写外层临时）。新门禁 `tests/trirv_cc_constexpr_layer.py` 139 项。堆 59.6%。
+    在表达式里覆写外层临时）。新门禁 `tests/cc_constexpr_layer.py` 139 项。堆 59.6%。
   - **B4 函数地址作静态初值**（`cbc86ef`）：记指向函数名的重定位，汇编后按标签地址回填；TRVO 线格式不变。
-    新门禁 `tests/trirv_cc_fn_addr_static.py` 56 项（含跨单元）。堆 59.7%。
-  - **B5 预定义名**（`cf7b796`）：`__LINE__` / `__FILE__` / `__func__`。`trirv_cc_pp.py` 72 → 89。堆 59.8%。
+    新门禁 `tests/cc_fn_addr_static.py` 56 项（含跨单元）。堆 59.7%。
+  - **B5 预定义名**（`cf7b796`）：`__LINE__` / `__FILE__` / `__func__`。`cc_pp.py` 72 → 89。堆 59.8%。
   - **汇总**：`cc/cc.c` 10,542 → **11,218 行**；`exit(1)` 56 处不增；自举堆峰值 28,604,790（56.9%）→
     **30,074,877（59.8%）**；棘轮 73 / 31 / 205 / 37（B0 登记时是 73 / 32 / 206 / 37，B1 把桥接与字符串类型助手各降 1，此后四批没有回升）；
     实现标准锁 142 → 164 项；
@@ -1051,4 +1051,4 @@ hint 缓存强化为对应任务）。
   - 堆贴近落地线时每批先在 detached worktree 上做端态探针（实现与新门禁都在副本里写完、L3 与堆探针也在副本里跑），
     ≤ 60% 才把改动逐字节移植回主树（核对 sha256 相同），主树上重跑各项门禁——B4、B5 照此办理。
   - 改了「既有能力」之后要扫一遍别的门禁里以「必须拒绝」形式存在的旧护栏：B3、B4 第一次提交时钩子各被拦一次
-    （`trirv_cc_case_const.py`、`trirv_cc_static_init.py`）。
+    （`cc_case_const.py`、`cc_static_init.py`）。

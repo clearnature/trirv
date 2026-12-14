@@ -3,7 +3,7 @@
   "version": 1,
   "date": "2026-12-14",
   "source": "docs/ARCH-ROUTE-B-BLUEPRINT.md#STD-TRV-ABI-01",
-  "status": "extracted; every number is probe-checked by tests/trirv_abi_lock.py",
+  "status": "extracted; every number is probe-checked by tests/abi_lock.py",
   "machine": {
     "trits_per_tryte": 5,
     "trytes_per_word": 9,

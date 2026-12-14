@@ -126,14 +126,14 @@
 
 | 段 | 代码位置 | 不变量（`INVARIANTS.md`） | 违反检测 | 形态矩阵 |
 |---|---|---|---|---|
-| ① 解析 | 视图块 3863–3919（`view_nslot` 3868、`view_slot_mi` 3883、`view_mslot` 3888、`view_slot` 3897、`slot_cap` 3907、`cursor_step` 3915）；`parse_init_item` 4117；`parse_initval_r` 4222 | I-2 统一坐标、I-4 叶子 / 整体判法、I-7 越界行为、I-8 所有权、I-10 一份代码 | `trirv_cc_init_designator.py` 529 项；`trirv_cc_init_matrix.py` 花括号省略 R7 组（设计器与位置项混用）21 项；矩阵的错误形态 5 项 + 能力上限 3 项 | `tests/matrix/aggregate_init.c` |
+| ① 解析 | 视图块 3863–3919（`view_nslot` 3868、`view_slot_mi` 3883、`view_mslot` 3888、`view_slot` 3897、`slot_cap` 3907、`cursor_step` 3915）；`parse_init_item` 4117；`parse_initval_r` 4222 | I-2 统一坐标、I-4 叶子 / 整体判法、I-7 越界行为、I-8 所有权、I-10 一份代码 | `cc_init_designator.py` 529 项；`cc_init_matrix.py` 花括号省略 R7 组（设计器与位置项混用）21 项；矩阵的错误形态 5 项 + 能力上限 3 项 | `tests/matrix/aggregate_init.c` |
 | ① → ② | 原始列表：位置项 + 带设计器的包装；设计器的槽下标已按类型解析 | I-2、I-7 | 同上 | 同上 |
-| ② 脱糖 | `init_desugar` 4108、`init_desugar_h` 3961、`init_desugar_union` 4049 | I-3 表示契约、I-5 脱糖幂等、I-6 union 规则、I-10 | `trirv_cc_init_designator.py`（union 各组、`W7 {.z=1, {.b=2, .a=1}}`）；`trirv_cc_init_matrix.py` 形态 C / D / E、花括号省略 R7 / R8 组 | 同上 |
+| ② 脱糖 | `init_desugar` 4108、`init_desugar_h` 3961、`init_desugar_union` 4049 | I-3 表示契约、I-5 脱糖幂等、I-6 union 规则、I-10 | `cc_init_designator.py`（union 各组、`W7 {.z=1, {.b=2, .a=1}}`）；`cc_init_matrix.py` 形态 C / D / E、花括号省略 R7 / R8 组 | 同上 |
 | ② → ③′ | 只含五种表项；已是纯位置列表；多余项已丢、空位已补 | I-3、I-5、I-6 | 同上 | 同上 |
-| ③ 位置决策 | `init_slot_place` 6311；`agg_child` 6263；`init_str_fits` 6286；`init_whole_ok` 6292；`agg_cap1` 6257 | I-9 下一个子对象、I-10 | `trirv_cc_init_matrix.py` 花括号省略 168 项（56 个形态 × 全局 / 局部 / static；R0 对照 12、R1 字符串 30、R2 子列表 30、R3 填到一半 9、R4 聚合体值 6、R5 指针叶子 9、R6 union 对照 12） | `aggregate_init.c` 的 elide 9 个 |
+| ③ 位置决策 | `init_slot_place` 6311；`agg_child` 6263；`init_str_fits` 6286；`init_whole_ok` 6292；`agg_cap1` 6257 | I-9 下一个子对象、I-10 | `cc_init_matrix.py` 花括号省略 168 项（56 个形态 × 全局 / 局部 / static；R0 对照 12、R1 字符串 30、R2 子列表 30、R3 填到一半 9、R4 聚合体值 6、R5 指针叶子 9、R6 union 对照 12） | `aggregate_init.c` 的 elide 9 个 |
 | ③′ 展开 | `init_list_expand` 6359；`init_slot_item` 6342；`init_item_whole` 6245 | I-2、I-3、I-9 | 同上 | 同上 |
-| ③′ → ④ | 一步 = (偏移, 类型, 值)，全部落在对象内 | I-1 清零契约 | `trirv_cc_zero_contract.py` 19 项 | `aggregate_init.c`、`string_init.c` |
-| ④ 落位 | `global_init_data` 6982/6989 以 `type_has_complex` 12105 初始化 `cxinit`；`init_encode` 6866/6918 → 子递归 6879/6893；`s_fval` 14912 / `s_ival` 14933；`is_flit` 14873、`fnum_in` 14875、`tf_raw_from_int` 14883、`tf_int_from_raw` 14896、`s_cast_narrow` 6374；运行期 `gen_init_at` 12122 / `IN_CX_INIT`；FCVT `float/float.h` 131/201 | I-1、I-11、I-31 | `trirv_cc_fstatic_init.py` 142 + `--red` 8；P5 载荷回归由 A52–A55、`trirv_cc_float_guard.py` 71、`trirv_cc_compound_lvalue.py` 27 锁定；模块矩阵 109/0 | `aggregate_init.c` 静态浮点 4 正例 + 3 边界、P5 复数 3 正例 + 3 边界；同级 double raw 边界只由专锁核验；字符串形态仍见 `string_init.c` |
+| ③′ → ④ | 一步 = (偏移, 类型, 值)，全部落在对象内 | I-1 清零契约 | `cc_zero_contract.py` 19 项 | `aggregate_init.c`、`string_init.c` |
+| ④ 落位 | `global_init_data` 6982/6989 以 `type_has_complex` 12105 初始化 `cxinit`；`init_encode` 6866/6918 → 子递归 6879/6893；`s_fval` 14912 / `s_ival` 14933；`is_flit` 14873、`fnum_in` 14875、`tf_raw_from_int` 14883、`tf_int_from_raw` 14896、`s_cast_narrow` 6374；运行期 `gen_init_at` 12122 / `IN_CX_INIT`；FCVT `float/float.h` 131/201 | I-1、I-11、I-31 | `cc_fstatic_init.py` 142 + `--red` 8；P5 载荷回归由 A52–A55、`cc_float_guard.py` 71、`cc_compound_lvalue.py` 27 锁定；模块矩阵 109/0 | `aggregate_init.c` 静态浮点 4 正例 + 3 边界、P5 复数 3 正例 + 3 边界；同级 double raw 边界只由专锁核验；字符串形态仍见 `string_init.c` |
 | 所有权 | `parse_initval` 入口清 `DESG`；`parse_init_item` 各返回点 `free(lv)`；`init_desugar_h` 末尾释放临时表 | I-8 | L3 固定点、堆探针、ASan 版编译器跑三套 | —— |
 
 批 1 的表写的是 `item_is_leaf`（3910）——那个函数在批 2 并入了 `init_slot_place`。
@@ -180,8 +180,8 @@ P5 `_Complex` 是明确例外：`__real__` / `__imag__` 的类型视图是 doubl
 整个含复数的聚合体因此不对分量或同级叶子插 TF45 换算。直接、嵌套、数组、union、提升 static 与同级 double 的静态/自动逐 tryte 对照由专锁覆盖；
 可与 Clang 数值语义对齐的整值组件同时进入 `aggregate_init.c` 模块矩阵，非同语义边界留在专锁，不拿宿主值作目标判据。
 
-验收锁 `tests/trirv_cc_fstatic_init.py` 142/0（`--red` 8/8）；A52–A55 锁住 P5 复数静态载荷与运行期一致。对照 `4795732` 为 15/138，锁外 396 形态无判据不符；
-复数相关的 `trirv_cc_float_guard.py` 71/71、`trirv_cc_compound_lvalue.py` 27/0。
+验收锁 `tests/cc_fstatic_init.py` 142/0（`--red` 8/8）；A52–A55 锁住 P5 复数静态载荷与运行期一致。对照 `4795732` 为 15/138，锁外 396 形态无判据不符；
+复数相关的 `cc_float_guard.py` 71/71、`cc_compound_lvalue.py` 27/0。
 聚合体形态矩阵在 `tests/matrix/aggregate_init.c` 原有静态浮点 4 正例 + 3 边界外，再增 P5 复数 3 正例 + 3 边界（直接、嵌套、数组、同级整数字段、union、函数内 static），总形状 28/16；矩阵共 109/0。
 含复数聚合体同级 double 的 raw 载荷按既有 P5 约定与运行期对拍，Clang 不作该边界的 oracle。静态数据在全模块形态里会共同编入，所以缺陷红按模块级对待；专锁仍逐路径测文件作用域与局部 static。
 源码指纹与行数随本次验收记入账本 118。
@@ -190,7 +190,7 @@ P5 `_Complex` 是明确例外：`__real__` / `__imag__` 的类型视图是 doubl
 
 - 动 `StructDef` 的成员表示、加新的聚合体种类、改 `slot_next` / `slot_adt`：必须重审 I-2，并扩展本模块矩阵。
 - 改 `init_slot_place` 的落点规则、给它加新的初始化项种类、改 `Node.numw` 的借用方：必须重审 I-3 / I-4 / I-9，
-  同步改本页的两张图，并在 `trirv_cc_init_matrix.py` 的 ELIDE 表加形态（旧编译器上要有红）。
+  同步改本页的两张图，并在 `cc_init_matrix.py` 的 ELIDE 表加形态（旧编译器上要有红）。
 - 动字符串初始化的任一段（`unwrap_char_str`、展开器的数组分支、`gen_init_at` 的串分支、`is_char_array_t`）：
   必须重审 I-11，两条路径一起改，并在 `tests/matrix/string_init.c` 加形状。
 - 放宽任一能力上限（设计器链 32 步、路径 41 层、槽数 65536）：同一笔改上限值、I-7 的表、矩阵里对应的边界例与能力上限例。

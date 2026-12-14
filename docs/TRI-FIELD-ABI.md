@@ -2,7 +2,7 @@
 
 状态：设计定稿；二进制 C 位域继续**拒绝**，三进制字段类型待 P5 落地。
 关联：`docs/TCC-RADIX-AUDIT.md` §5 P3、`docs/trirv-octet-read-abi.md`、
-`tests/trirv_tcc_abi_e2e.py`（T4 拒绝用例）。
+`tests/tcc_abi_e2e.py`（T4 拒绝用例）。
 
 ## 1. 地址与字
 
@@ -54,7 +54,7 @@
 
 ## 4. T4 拒绝契约（已测）
 
-- tri-tcc：`tests/trirv_tcc_abi_e2e.py` 的 T4 用例，位域/`_BitInt`
+- tri-tcc：`tests/tcc_abi_e2e.py` 的 T4 用例，位域/`_BitInt`
   编译期报错，不落产物。
 - trirv_cc：同类输入诚实拒绝；`trirv_cc` 错误面套件锁定类码。
 - 地址可映射 ≠ 语义可映射：即使把字段地址映射到 tryte，二进制
@@ -67,7 +67,7 @@
 - 窄化：赋值/初始化/显式 cast（mod 3^N + 符号）；算术先按 int 提升。
 - 已测：sizeof、5/11/20/45 回绕、负值、unsigned、11→5 转换、int
   提升、指针、结构体字段、数组、全局初值、0/46 拒绝
-  （`tests/trirv_tcc_tritint.py` 16/16）。
+  （`tests/tcc_tritint.py` 16/16）。
 - 未做（不阻塞值语义）：字段打包到 `ceil(N/5)` tryte（需要 2/3-tryte
   等窄容器与逐 N 存取）；`trirv_cc` 方言跟进；两列字节恒等/差分。
 - binary view：只经 octet API，不新增隐式位域语义。

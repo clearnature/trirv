@@ -181,8 +181,8 @@ diag         3   800   30  800   3.75%   25    0    0     0   51字
 | `div_verify.c` / `trirv_div_verify` | 无除法器原语等价性验证（70 万随机 + 边界） |
 | `isa.py` | ISA 编解码（73 条；opcode 16/17 Zicsr/PRIV、18 A 扩展、M 补全、CSR 表） |
 | `asm.py` | 汇编器（CSR 名/立即数版、MRET/WFI、A/M 新指令） |
-| `trirv_csr_e2e.py` / `trirv_csr_diff.py` | CSR/trap 专项 e2e（13/13）与 C/Python 差分（4/4） |
-| `trirv_mdiff.py` / `adiff.py` | M 扩展差分（700/700）、A 单线程差分（708/708）+ 共享内存 SMP 原子性 |
+| `csr_e2e.py` / `csr_diff.py` | CSR/trap 专项 e2e（13/13）与 C/Python 差分（4/4） |
+| `mdiff.py` / `adiff.py` | M 扩展差分（700/700）、A 单线程差分（708/708）+ 共享内存 SMP 原子性 |
 | `trirv-firmware-architecture.md` | 本文 |
 
 ```bash
@@ -337,8 +337,8 @@ CSR 号编码在 I-type 的 imm7 字段（7-trit，0..2186）。
 
 | 测试 | 结果 |
 | --- | --- |
-| `trirv_csr_e2e.py`（读写/置位清位/非法指令 trap+MRET/定时器中断+MRET） | 13/13 PASS |
-| `trirv_csr_diff.py`（C VM vs Python VM） | 4/4 PASS |
+| `csr_e2e.py`（读写/置位清位/非法指令 trap+MRET/定时器中断+MRET） | 13/13 PASS |
+| `csr_diff.py`（C VM vs Python VM） | 4/4 PASS |
 | 原差分 11 项 / e2e 11 套件 / 固件框架重建+确定性 | 全过 |
 | 128 位除法调用点（修复新增代码的防御性 `%MOD_X` 后） | 仍为 **0** |
 
@@ -383,7 +383,7 @@ CSR 号编码在 I-type 的 imm7 字段（7-trit，0..2186）。
 
 | 测试 | 结果 |
 | --- | --- |
-| `trirv_mdiff.py`（M 扩展 Python vs C 差分，含 3^45 边界/负数/90 位符号组合） | 700/700 PASS |
+| `mdiff.py`（M 扩展 Python vs C 差分，含 3^45 边界/负数/90 位符号组合） | 700/700 PASS |
 | `adiff.py` 单线程（LR/SC 成败 + 7 AMO） | 708/708 PASS |
 | `adiff.py` SMP 原子性（共享计数器并发，多组核数/线程） | 全 PASS，零丢失 |
 | 原差分 11 / CSR 专项 13 / CSR 差分 4 / ISA 完备性 73 / e2e 13 套件 | 全过（2026-11-19 复测） |

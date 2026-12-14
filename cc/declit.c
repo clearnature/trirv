@@ -3,7 +3,7 @@
  *
  * 一份源码，两处包含（host/guest 同构，docs/hard-gates.md G-FLOAT-PARSE 第 7 条）：
  *   cc/cc.c                    #include "declit.c"           编译器的浮点字面量
- *   libc-musl/musl_tri/strtod.c  #include "../../cc/declit.c"  guest 的 strtod / atof
+ *   libc-musl/musl/strtod.c  #include "../../cc/declit.c"  guest 的 strtod / atof
  * 此前是两份互不相干的手写实现：编译器侧 = uint64 累加器 + 80 limb 的 TriBn（第 20 位回绕、
  * 10^772 起装不下、进位写反、无值域检查、遇 ' 即停），libc 侧 = base-10^16 的 96 位十进制大数
  * + 有损 sticky 走位（恰 20 位有效数字小 10 倍、超限后平局舍错、大指数慢到 VM 触顶）；

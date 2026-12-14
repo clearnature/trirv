@@ -1,7 +1,7 @@
 /* tests/matrix/declarator.c —— 模块形态矩阵：声明符文法（递归下降声明符，M2-3a B1）。
 
-格式与规则见 tests/matrix/README.md。逐形态穷举的机器检查在 tests/trirv_cc_declarator.py、
-tests/trirv_cc_c_constructs.py、tests/trirv_cc_param_count.py；形参个数的能力边界在 tests/matrix/boundary.c。
+格式与规则见 tests/matrix/README.md。逐形态穷举的机器检查在 tests/cc_declarator.py、
+tests/cc_c_constructs.py、tests/cc_param_count.py；形参个数的能力边界在 tests/matrix/boundary.c。
 不变量见 docs/INVARIANTS.md（G-1 定长表、H-2），图见 docs/arch/m3-pipeline.md ① Parse。
 布局不能拿宿主比对（指针 9 tryte 对 8 字节），所以每个形状只用与字长无关的读数。
 */

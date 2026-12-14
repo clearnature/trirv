@@ -173,7 +173,7 @@ local.set 1  →  零指令（结果已在 s1）
 
 ### 功能
 
-`trirv_wasm_e2e.py`：**93/93 PASS**
+`wasm_e2e.py`：**93/93 PASS**
 三路对比：参考解释器（Python 直接跑栈式字节码）× TriRV Python VM × TriRV C VM，
 逐例比对返回值 + stdout 字节，全部一致。
 
@@ -300,8 +300,8 @@ table/element（多表、类型哨兵 typeidx+1/0=null、越界/失配 trap）�
   tskip（br_table.wast 主模块即此形态，语义由 br.wast 的 as-br_table-*
   断言覆盖）。
 
-**门禁**：trirv_wasm_spec_smoke.py 6 文件冒烟（fail 必须=0、pass ≥ 基线）
-入 fast 门禁；全量为手工报告工具。现有 trirv_wasm_e2e.py 112 项差分继续有效。
+**门禁**：wasm_spec_smoke.py 6 文件冒烟（fail 必须=0、pass ≥ 基线）
+入 fast 门禁；全量为手工报告工具。现有 wasm_e2e.py 112 项差分继续有效。
 
 ## 八、9.4 架构裁定：wasm 浮点 = soft-float（P4 路线，2026-11-24 立项）
 

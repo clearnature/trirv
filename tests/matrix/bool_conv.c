@@ -3,7 +3,7 @@
 C23 6.3.1.2：任何标量转 _Bool，结果 = 「值是否与 0 不等」。0.5、1e-10、-0.5 为真，
 ±0.0 为假；-0.0 的 TF45 raw 非零，所以判真必须走真值比较而不是 raw != 0 或先截断。
 期望值 = clang -std=c11 编译本文件跑出的读数（宿主 oracle，不手写）。
-穷举版套件：tests/trirv_cc_f2bool.py（DEF-F2BOOL-CAST-01，I-35）。
+穷举版套件：tests/cc_f2bool.py（DEF-F2BOOL-CAST-01，I-35）。
 */
 struct S { _Bool b; };
 

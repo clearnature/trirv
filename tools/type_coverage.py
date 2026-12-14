@@ -33,7 +33,7 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
         _sys.path.insert(0, _p)
 
 MOD = os.path.join("cc", "type.c")
-SRC = os.path.join("tests", "corpus", "trirv_type_whitebox.c")   # 单 TU：语料自己 #include 被测模块
+SRC = os.path.join("tests", "corpus", "type_whitebox.c")   # 单 TU：语料自己 #include 被测模块
 
 
 def toolchain():

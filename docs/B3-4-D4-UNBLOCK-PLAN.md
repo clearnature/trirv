@@ -55,7 +55,7 @@
 
 ```
 字面量文本（十进制写法，输入兼容层）
-  → 照搬 libc-musl/musl_tri/strtod.c 的纯整数三进制走位
+  → 照搬 libc-musl/musl/strtod.c 的纯整数三进制走位
      （字符累加 → base-10^16 小字 → ×3/÷3 走位 → 终除到 3^34 尾数）
   → 直接产出 TF45 raw
 ```
@@ -75,7 +75,7 @@
 
 ## 2. 裁判统一到 D3
 
-- **精确有理数（Fraction）预言机为唯一裁判**，与 `tests/trirv_float_libc_e2e.py:oracle_strtod` 同构（`Fraction(acc) × 10^P` 精确舍入到 TF45）。
+- **精确有理数（Fraction）预言机为唯一裁判**，与 `tests/float_libc_e2e.py:oracle_strtod` 同构（`Fraction(acc) × 10^P` 精确舍入到 TF45）。
 - 字面量位型对拍 = trirv_cc TF45 raw vs Fraction oracle raw，逐位一致。
 - 三处真缺口位置不变：词法两处 `float_guard`（`:1780` / `:1861`）、`expr_type_calc` N_NUM（`:10060`）、`fsem` N_NUM（`:5146`）。
 
@@ -100,14 +100,14 @@
 
 ### U1-0（✅ 已完成，`70458d1`）
 
-- 红锁 `tests/trirv_cc_float_literal.py`：源码文本锁 + 整数行为探针 + 白盒自检；绿 13/0、`--red` 四变异 21/0 全命中判据。
+- 红锁 `tests/cc_float_literal.py`：源码文本锁 + 整数行为探针 + 白盒自检；绿 13/0、`--red` 四变异 21/0 全命中判据。
 - 实现：`eval_bin:10794` 常量乘法强度削减前加 `!type_is_float_t(expr_type_adt(nm)) && !type_is_float_t(expr_type_adt(vr))`，浮点落通用数值路径，整数路径逐字节不变。
 - 门禁：pre-push 全量 195/0；L3 固定点 stage1/stage2 逐字节恒等各 25/0；std_lock 205/0；堆 20429955 tryte（40.6%）。
 - 落账：账本 102 条、ADR-56 U1-0 段、INVARIANTS I-17。
 
 ### U1-1：三进制原生字面量解析（本轮修正的重点）
 
-**RED 先行**：新建/改写 `trirv_cc_float_parse` 锁，钉死四组判据：
+**RED 先行**：新建/改写 `cc_float_parse` 锁，钉死四组判据：
 1. 字面量走位链无 binary64、无 `struct.pack('<d')`、无浮点类型关键字；
 2. 走位算法与 `strtod.c` 同构（base-10^16 + ÷3 走位 + 3^34 尾数 + 半升：2r ≥ den）
    【2026-12-13 订正：原文写「ties-to-even/sticky」有误，规则是 `float/float.py` 的半升。而「同构」
@@ -220,7 +220,7 @@ B4.5-a 不开工。
 
 ### 9.2 设计
 
-- **一份源码，两处包含**：`cc/declit.c`。编译器 `cc/cc.c` 与 libc `libc-musl/musl_tri/strtod.c`
+- **一份源码，两处包含**：`cc/declit.c`。编译器 `cc/cc.c` 与 libc `libc-musl/musl/strtod.c`
   各自 `#include` 它，中间没有第二份实现（不变量 I-18）。
 - **精确有理数**：有效数字逐位进大数；十进制幂只以精确整数（num/den）参与；归一化到 [3^33, 3^34)；
   舍入 = 半升（`float/float.py:239` 的 2r ≥ den），字面量与算术同一条规则。
@@ -245,11 +245,11 @@ B4.5-a 不开工。
   双重舍入的 `1.5e-3` 等），都是判据自检抓出来的。
 - **读数纪律**：宿主是 binary64，「与宿主等价」只能用于满足该性质的字面量；十进制恰在某个 binary64
   中点附近的（`1.5e-3`、`123.456e-2`）先舍到 TF45 再转 binary64 会落到另一侧，这类只能对判据。
-- `tests/trirv_cc_fparse_edge.py`（G-FLOAT-PARSE 同构锁）：S 段钉「两处接入的是同一份内核、无 binary64、
+- `tests/cc_fparse_edge.py`（G-FLOAT-PARSE 同构锁）：S 段钉「两处接入的是同一份内核、无 binary64、
   十进制幂精确」，E 段 26 个边界形态逐 tryte 对判据，W 段钉窗口路径的自洽与落回条件，L 段 libc 列 42 批。
   `--red` 12 个变异（定宽累加器 / 宿主 strtod / raw 过 double / 去值域检查 / 平局不升 / 窗口丢 limb 不计误差 /
   窗口 4→3 / 除法不规格化 …）。
-- `tests/trirv_declit_unit.py`：白盒探针 `tests/corpus/trirv_declit_whitebox.c`，gcc 严格档 + clang ASan/UBSan
+- `tests/declit_unit.py`：白盒探针 `tests/corpus/declit_whitebox.c`，gcc 严格档 + clang ASan/UBSan
   两列；`--red` 6 个变异（比较严格性 / 绝对界不加一 / 短数守卫 / 取顶不记零 / 丢 limb 不移位 / 余数去规格化）。
 - 变异一律过四前置：锚恰好一次、变异体编译成功、产物与原样逐字节不同、指定判据红。
 
@@ -257,8 +257,8 @@ B4.5-a 不开工。
 
 | 项 | 结果 |
 |---|---|
-| 同构锁 `trirv_cc_fparse_edge.py` | 工作树 69 PASS / 0 FAIL；`--red` 12 个变异全命中（另 1 行参照）；基线（HEAD `789253c`）12 PASS / 45 FAIL，rc=1 |
-| 内核单元 `trirv_declit_unit.py` | 12 PASS / 0 FAIL；`--red` 6 个变异全命中 |
+| 同构锁 `cc_fparse_edge.py` | 工作树 69 PASS / 0 FAIL；`--red` 12 个变异全命中（另 1 行参照）；基线（HEAD `789253c`）12 PASS / 45 FAIL，rc=1 |
+| 内核单元 `declit_unit.py` | 12 PASS / 0 FAIL；`--red` 6 个变异全命中 |
 | 既有三套换共享判据 | `float_parse` 29/0、`float_threeway` 17/0、`float_libc_e2e` 4966/0 |
 | 自举①：自举编译器在 VM 上编浮点字面量 | 28 个字面量（含进大数档的 1529 位一例）189,832,190 步、1.8 s；产物与宿主编译器逐字节相同 |
 | 自举②：自举编译器在 VM 上重建 strtod 单元 | 592,894,233 步、5.0 s；与宿主产物逐字节相同（修 DEF-INCDOT-01 之后，此前在沙箱里断掉） |
@@ -269,7 +269,7 @@ B4.5-a 不开工。
 - **DEF-INCDOT-01**：libc 侧的 `#include "../../cc/declit.c"` 靠 `..` 找文件。宿主上由操作系统解析
   `..`，能成；VM 沙箱按设计拒绝带 `..` 的路径，自举编译器因此在 VM 上重建不了自己的 libc。
   同一个编译器源码，宿主能编、guest 不能编——只有自举才查得出。修复：预处理器在原始路径打不开时按词法
-  规范化重试（消 `X/..` 与 `./`，开头的 `..` 保留，访问面不变）。锁 `tests/trirv_cc_include_dotdot.py`
+  规范化重试（消 `X/..` 与 `./`，开头的 `..` 保留，访问面不变）。锁 `tests/cc_include_dotdot.py`
   13/0、`--red` 命中、基线 4 PASS / 9 FAIL。
 - **DEF-INT-LIT-01（未修，独立子批）**：超长整数字面量静默编过（39 个 9、10^39、41 个 9、≥128 位一切）。
   词法层的 128 位累加器溢出判定不可靠。先红锁后修，不混进 B4.5-0′。

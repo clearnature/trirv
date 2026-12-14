@@ -14,8 +14,8 @@
 | T1 struct | 按值传参隔离、sret 返回、参数+返回、含 char 拷贝、f().x 链式全过 |
 | T2 栈参数/变参 | 9/10/12 参数、sret+9、struct+9、变参 10、printf 9 参数全过；L2 46/28/0 不回归 |
 | T3 45-trit 字面量 | 3^45−1、有符号上限回绕、除/模/比较、十六进制、全局/static 初始化全过；>3^45 拒绝 |
-| 专用套件 | `tests/trirv_tcc_abi_e2e.py` **29/29**（含 T4 拒绝项） |
-| 差分模糊 | `tests/trirv_tcc_abi_fuzz.py` 64 例（本地 100+100 例）**0 分歧** |
+| 专用套件 | `tests/tcc_abi_e2e.py` **29/29**（含 T4 拒绝项） |
+| 差分模糊 | `tests/tcc_abi_fuzz.py` 64 例（本地 100+100 例）**0 分歧** |
 | tricpp 构建 | **234,119 B**（T1/T2/T3 后；0.1.31 为 223,035 B） |
 | tri-tcc e2e | **376 PASS / 0 FAIL / 196 用例** |
 
@@ -28,7 +28,7 @@
 | T5 差分 | cport e2e **56 PASS / 0 FAIL / 28 SKIP**；C++ 变异模糊 40 例 **0 分歧** |
 | T6a hermetic H1 | tri-tcc 从源码构建 tricpp+全部运行库；两次构建逐字节一致（234,119 B）；无 trirv_cc 产物 |
 | T6b guest tri-tcc 自举 | **blocked**：语言面硬阻塞（tcc 自身源 60 处 `unsigned __int128` + `tcc.h` 位域）先于 `errno.h`；属独立自编译工程（详见 §0.1.37 后审计） |
-| 门禁 | 新增 `trirv_tcc_hermetic.py` / `trirv_tcc_cpp_fuzz.py` |
+| 门禁 | 新增 `tcc_hermetic.py` / `tcc_cpp_fuzz.py` |
 
 ## 0.1.34 增量：RAII 同名对象 + struct 解引用根修
 
@@ -38,7 +38,7 @@
 | 第二列 | **57 正例字节恒等 / 28 反例类码一致 / 0 FAIL** |
 | cport e2e | 57 PASS / 0 FAIL / 28 SKIP |
 | 根修 | `trirv_cc eval(N_DEREF)`：struct/数组解引用返回地址，修
-  `struct S b=*p` 丢高偏移字段；`tests/trirv_cc_deref.py` 2/2 |
+  `struct S b=*p` 丢高偏移字段；`tests/cc_deref.py` 2/2 |
 | 模糊 | C++ 变异模糊 40 例（含 test60）0 分歧 |
 
 ## 0.1.35 增量：块级 RAII 析构 + return 求值序
@@ -60,7 +60,7 @@
 | VM read8 | fd≥3 文件通道；C/PyVM 同构（部分读/EOF/错误码） |
 | stdio | `fgetc` 二进制解 0..255；`fread8` 2-tryte/octet 扩展 |
 | 第二列 | tri-tcc syscall shim 补 `read8`，同套件通过 |
-| 套件 | `tests/trirv_cc_binread.py` 全过 |
+| 套件 | `tests/cc_binread.py` 全过 |
 | ABI 文档 | `docs/trirv-octet-read-abi.md` |
 
 ## 0.1.37 增量：四类过收转负 + oracle 校正
@@ -157,9 +157,9 @@ tri-tcc 仍无法解析自身源码的 `__int128` 与位域。T6b 应重排为�
 |---|---|
 | 根因 | 解析只存 `num`（long long）；分发 `ADDI ..., (int)num`。2^31 截成负数 → IMM7 overflow；2^63..2^64 截成 0/-1 → 永不匹配 |
 | 修复 | `N_CASE` 增存 `numw`（45-trit 全精度）；分发改 `load_imm128(t2, numw)` + SUB/BEQ，禁止 int 窄化 |
-| TDD | `tests/trirv_cc_case_const.py`：2^31/2^63/2^64−1/2^64/3^45−1、-1、多 case、no-match、enum 回归、非字面量拒绝 **11/11**（修复前 2/9；新增 2 个拒绝项） |
-| 双列差异 | `tests/trirv_tcc_case_biglit.py` **5/5**：tri-tcc ≤2^64−1 接受、>2^64 拒绝；trirv_cc 到 3^45−1 均正确 |
-| 旧期望更正 | `trirv_tcc_abi_e2e.py` 移除「两列都必须拒绝 3^45−1 case」过时项（29→28 用例）；能力差异移交新套件 |
+| TDD | `tests/cc_case_const.py`：2^31/2^63/2^64−1/2^64/3^45−1、-1、多 case、no-match、enum 回归、非字面量拒绝 **11/11**（修复前 2/9；新增 2 个拒绝项） |
+| 双列差异 | `tests/tcc_case_biglit.py` **5/5**：tri-tcc ≤2^64−1 接受、>2^64 拒绝；trirv_cc 到 3^45−1 均正确 |
+| 旧期望更正 | `tcc_abi_e2e.py` 移除「两列都必须拒绝 3^45−1 case」过时项（29→28 用例）；能力差异移交新套件 |
 | 回归 | L1/L2/L3、第二列 57/33、H1、fuzz 40 全过；全量门禁 **113/113（753.3s）** |
 
 ## 0.1.39 增量：数组尺寸 45-trit 解析 + 对象上限（主路线根修）
@@ -170,18 +170,18 @@ tri-tcc 仍无法解析自身源码的 `__int128` 与位域。T6b 应重排为�
 |---|---|
 | 根因 | `dim_text` 取 `t->num`（long long）写维度串；`array_count` 用 `atoi`；`ty_bytes` 用 int 乘法。2^31/2^63 截断/溢出 → 编译过但极小帧；2^64 → 0 → "zero-size"；3^45−1 → 运行期才 exit 135；`char a[N]` 静默 0 尺寸 |
 | 修复 | 维度只接受正整数字面量（45-trit `numw`）；单对象上限 **3^14=4,782,969 trytes**（16MiB 栈约 29%，留多对象余量）；`ty_bytes` 改 tri_wide 逐维乘积检查，禁止 int 截断/溢出；负值/非字面量/超限编译期明确拒绝 |
-| TDD | `tests/trirv_cc_array_size.py` **17/17**：1024/1M/3^14 接受；3^14+1、2^31、2^63、2^64、3^45−1、负值、const 维度、多维乘积溢出拒绝；二维/全局 1024 正常；全局 300k 因 256K 数据区拒绝；typedef 数组（合法/超限/非字面量）同口径 |
-| 顺带根修 | `typedef int arr3[3]` 原先直取 `dim->s`（TK_NUM 的 s=NULL）生成 `int[(null)]`，静默 0 尺寸；改走 `array_dim_text`。`trirv_cc_e2e.py` 70/70（print tee 的重复 `file=` 也修） |
+| TDD | `tests/cc_array_size.py` **17/17**：1024/1M/3^14 接受；3^14+1、2^31、2^63、2^64、3^45−1、负值、const 维度、多维乘积溢出拒绝；二维/全局 1024 正常；全局 300k 因 256K 数据区拒绝；typedef 数组（合法/超限/非字面量）同口径 |
+| 顺带根修 | `typedef int arr3[3]` 原先直取 `dim->s`（TK_NUM 的 s=NULL）生成 `int[(null)]`，静默 0 尺寸；改走 `array_dim_text`。`cc_e2e.py` 70/70（print tee 的重复 `file=` 也修） |
 | 回归 | L1/L2/L3、第二列 57/33、cpp e2e 161、case 11/11、双列 5/5、e2e 70/70 全过；全量门禁 **114/114（715.3s）** |
 
 ## 0.1.40 增量：L0–L7 oracle 全面化 + 生成 C 合法性根修
 
-新增 `tools/cpp_oracle_strict.py` / `tests/trirv_oracle_strict.py`（L1–L5）、
-`tests/trirv_cpp_semantics_fuzz.py`（L6）、`tests/trirv_cpp_cross_backend.py`（L7）。
+新增 `tools/cpp_oracle_strict.py` / `tests/oracle_strict.py`（L1–L5）、
+`tests/cpp_semantics_fuzz.py`（L6）、`tests/cpp_cross_backend.py`（L7）。
 
 | 层 | 0.1.40 实测 |
 |---|---|
-| L0 产物恒等 | 既有 `trirv_selfhost_l2*.py`：57 正例字节恒等 / 33 反例一致 |
+| L0 产物恒等 | 既有 `selfhost_l2*.py`：57 正例字节恒等 / 33 反例一致 |
 | L1 exit/stdout | 55 same / 1 target(test31) / 1 UB(test48) / 0 diff；stdout 仍 0/57 非空 |
 | L2 4×滚动校验和 | 51 same / 1 UB / 5 skip（非 int/类返回值）/ 0 diff |
 | L3 生成 C 交宿主 clang | 53 same / 2 宿主模型 / 1 target fail / 1 UB / 0 review |
@@ -215,7 +215,7 @@ L6 64 例 0 REAL_DIFF；L7 57/57 一致。
 | 根因 | 上游 `greloca()` 有 `if (nocode_wanted && s == cur_text_section) return;`；tri-gen 自建 `tri_add_patch*` 绕过它，且用 `ind-4/ind-8` 登记被 `o()` 抑制的指令槽。`return 5; side();` 的 side 补丁落到 return 跳转槽，链接器把 return 改写成 call side |
 | 证据 | 同一 TCC 源码的宿主 arm64 tcc 对 `f()` 只发 `mov w0,#5`，无 side 调用/重定位；tri-tcc 修复前 exit 2，修复后 5 |
 | 修复 | `tri_add_patch()` / `tri_add_patch_idx()` 增加 `if (nocode_wanted) return;`（4 行，对齐上游不变量） |
-| TDD | `tests/trirv_tcc_deadcode.py` **5/5**：死调用/死全局写/死取址/goto 跨死代码/活调用 |
+| TDD | `tests/tcc_deadcode.py` **5/5**：死调用/死全局写/死取址/goto 跨死代码/活调用 |
 | 回归 | ABI 28/28；ABI fuzz 64 例 0；第二列 57/33；H1 242,694 B 双构建一致；C++ fuzz 40 例 0 |
 | 架构 | 新增 `docs/TCC-RADIX-AUDIT.md`：分类=适配层不变量丢失，非 TCC 原始架构/非三进制本身；给出 `TargetInfo` 中立化路线 |
 | 验收 | 全量门禁 **118/118（1072.6s）** |
@@ -226,7 +226,7 @@ L6 64 例 0 REAL_DIFF；L7 57/57 一致。
 |---|---|
 | 问题 | `struct T p` 按值复制不调用用户 copy ctor、无参数 dtor（探针 5 vs clang 50） |
 | 守卫 | Python/C sema `check_args` + 显式构造/`new` 路径：类值形参的类型含用户拷贝构造或析构 → `E0` 明确拒绝 |
-| TDD | `tests/trirv_cpp_byvalue_guard.py` **5/5**：普通类按值 exit 7；用户 copy ctor / dtor 按值 Python+C 端口双拒绝；`T b=a` copy-init 仍 exit 50；`W w(a)` CtorStmt 路径同样拒绝 |
+| TDD | `tests/cpp_byvalue_guard.py` **5/5**：普通类按值 exit 7；用户 copy ctor / dtor 按值 Python+C 端口双拒绝；`T b=a` copy-init 仍 exit 50；`W w(a)` CtorStmt 路径同样拒绝 |
 | 回归 | cpp e2e 161/161；cport e2e 57/0/33；L2 57/33/0；cport reject 90/90 |
 | 定位 | 这是**前端语义缺口**，不是 tri-tcc 后端；exact support 需 pointer-arg + 局部 copy ctor + 参数 dtor |
 | 验收 | 全量门禁 **119/119（1107.4s）**；0.1.43 CtorStmt 路径补洞后 **119/119（1112.9s）** |
@@ -239,7 +239,7 @@ L6 64 例 0 REAL_DIFF；L7 57/57 一致。
 | 栈修复 | 保存槽 [S,S+18)、s0=S+d+18、局部负偏移在帧内；epilog `sp=s0-(d+18)`；调用参数块 [S,S+block)、sp+=block、t6=S；有符号 sp 相对偏移 |
 | 数组界 | 维度正整数字面量且 ≤3^14；`type_size` 逐维乘积检查；2^31/2^63/2^64/3^45−1/负值/多维溢出明确拒绝 |
 | 全局数据 | link 层数据顶 ≤262144（栈基址），300K 全局明确拒绝，不再与 main 帧保存槽静默重叠 |
-| TDD | `trirv_tcc_array_size.py` **12/12**：1024/1M/3^14 运行；超界/2^31/2^63/2^64/3^45−1/负值/多维乘积/全局 300k 拒绝 |
+| TDD | `tcc_array_size.py` **12/12**：1024/1M/3^14 运行；超界/2^31/2^63/2^64/3^45−1/负值/多维乘积/全局 300k 拒绝 |
 | 回归 | ABI 28/28；ABI fuzz 64/0；第二列 57/33；H1 243,561 B 双构建一致；L7 57/57；deadcode 5/5 |
 | 架构 | `docs/TCC-RADIX-AUDIT.md` §6：栈方向是兼容/适配问题；`stack_grows_up`/`stack_base` 应入 TargetInfo |
 | 门禁 | `--jobs 4` fast **406s**（原 ~1038s）；full **120/120（874.7s）**（原 ~1266s）；超时套件串行重试；见 `docs/GATE-PERF-AUDIT.md` |
@@ -285,7 +285,7 @@ L6 64 例 0 REAL_DIFF；L7 57/57 一致。
 复现：
 
 ```
-python3 tests/trirv_selfhost_l2_tcc.py     # 门禁套件（慢）
+python3 tests/selfhost_l2_tcc.py     # 门禁套件（慢）
 python3 tools/selfhost_tcc_column.py       # 同一验收的独立入口
 ```
 
@@ -356,7 +356,7 @@ riscv64 后端语义一致。修复后方法节点 `k=26`、`b` 为真实块指�
 tinycc/trirv-tcc -nostdlib -DNULL=0 -Dsize_t=unsigned -Dbool=int \
   -Dtrue=1 -Dfalse=0 -D__TRIRV__=1 \
   -I cpp/c/port_tcc -I cpp/c -I tinycc/include \
-  cpp/c/*.c cpp/c/port/tri_port_rt.c cc/libc.c cc/musl.c \
+  cpp/c/*.c cpp/c/port/port_rt.c cc/libc.c cc/musl.c \
   cpp/c/port_tcc/syscall_shim.c -o tmp/tcc_column/tricpp_tcc.trv
 ```
 
@@ -369,7 +369,7 @@ T1/T2/T3 运行时语义、T4/T5/T6a 已关闭。审计后仍待：
    guest libc/OS 面与静态链接/bootstrap。独立多阶段工程，见 §0.1.37 后审计。
 2. **trirv_cc 大整数 case（0.1.38 已修）**：`N_CASE` 存 45-trit
    `numw`，分发走 `load_imm128`；2^31/2^63/2^64−1/2^64/3^45−1 全部
-   正确；非字面量 case 常量明确拒绝，回归 `trirv_cc_case_const.py`
+   正确；非字面量 case 常量明确拒绝，回归 `cc_case_const.py`
    11/11。tri-tcc >2^64 仍拒绝
    （CValue 64-bit 槽），属第二列已知限制。
 3. **数组长度（0.1.39/0.1.44 两列均已修）**：trirv_cc 与 tri-tcc 都

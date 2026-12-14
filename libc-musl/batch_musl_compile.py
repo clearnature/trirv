@@ -13,7 +13,7 @@ CC = os.path.join(_ROOT, "cc", "bin", "trirv_cc")
 
 DIRS = [os.path.join(_ROOT, "third_party", "musl", "src", d) for d in ("string", "stdlib")]
 
-# 三进制原生重写表：这些文件的语义适配版在 musl_tri/（纯三进制实现，
+# 三进制原生重写表：这些文件的语义适配版在 musl/（纯三进制实现，
 # 与上游差异逐条注释）。批处理跳过上游版本、编译 tri 版。
 import os as _os
 
@@ -26,30 +26,30 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
         _sys.path.insert(0, _p)
 _SCRIPT = _os.path.dirname(_os.path.abspath(__file__))
 TRI_REWRITE = {
-    "memset.c": f"{_SCRIPT}/musl_tri/memset.c",
-    "memcpy.c": f"{_SCRIPT}/musl_tri/memcpy.c",
-    "strcspn.c": f"{_SCRIPT}/musl_tri/strcspn.c",
-    "strspn.c": f"{_SCRIPT}/musl_tri/strspn.c",
-    "strstr.c": f"{_SCRIPT}/musl_tri/strstr.c",
-    "memmem.c": f"{_SCRIPT}/musl_tri/memmem.c",
-    "div.c": f"{_SCRIPT}/musl_tri/div.c",
-    "ldiv.c": f"{_SCRIPT}/musl_tri/ldiv.c",
-    "lldiv.c": f"{_SCRIPT}/musl_tri/lldiv.c",
-    "imaxdiv.c": f"{_SCRIPT}/musl_tri/imaxdiv.c",
-    "qsort.c": f"{_SCRIPT}/musl_tri/qsort.c",
-    "strtol.c": f"{_SCRIPT}/musl_tri/strtol.c",
-    "strsignal.c": f"{_SCRIPT}/musl_tri/strsignal.c",
-    "strtod.c": f"{_SCRIPT}/musl_tri/strtod.c",
-    "atof.c": f"{_SCRIPT}/musl_tri/strtod.c",
-    "ecvt.c": f"{_SCRIPT}/musl_tri/ecvt.c",
-    "fcvt.c": f"{_SCRIPT}/musl_tri/ecvt_mono.c",
-    "gcvt.c": f"{_SCRIPT}/musl_tri/ecvt_mono.c",
+    "memset.c": f"{_SCRIPT}/musl/memset.c",
+    "memcpy.c": f"{_SCRIPT}/musl/memcpy.c",
+    "strcspn.c": f"{_SCRIPT}/musl/strcspn.c",
+    "strspn.c": f"{_SCRIPT}/musl/strspn.c",
+    "strstr.c": f"{_SCRIPT}/musl/strstr.c",
+    "memmem.c": f"{_SCRIPT}/musl/memmem.c",
+    "div.c": f"{_SCRIPT}/musl/div.c",
+    "ldiv.c": f"{_SCRIPT}/musl/ldiv.c",
+    "lldiv.c": f"{_SCRIPT}/musl/lldiv.c",
+    "imaxdiv.c": f"{_SCRIPT}/musl/imaxdiv.c",
+    "qsort.c": f"{_SCRIPT}/musl/qsort.c",
+    "strtol.c": f"{_SCRIPT}/musl/strtol.c",
+    "strsignal.c": f"{_SCRIPT}/musl/strsignal.c",
+    "strtod.c": f"{_SCRIPT}/musl/strtod.c",
+    "atof.c": f"{_SCRIPT}/musl/strtod.c",
+    "ecvt.c": f"{_SCRIPT}/musl/ecvt.c",
+    "fcvt.c": f"{_SCRIPT}/musl/ecvt_mono.c",
+    "gcvt.c": f"{_SCRIPT}/musl/ecvt_mono.c",
 }
 
 # 浮点接口单元登记表（TRV-TEMP-FLOAT-GUARD）：这三个 tri 重写单元的 musl 原型是 double 形参——在本目标上
 # 是 TF45 raw 载体（9 tryte），库体是纯整数代码。2026-12-06 用户拍板：trirv_cc 的临时浮点拦截改在语义层
 # （只拒浮点算术 / 比较 / 真值 / 整浮转换），同类型载体搬运放行，所以源文件原生编译，不再经 long long
-# 载体副本。仍单独列出：这几个单元在门禁里显式在册（tests/trirv_musl_wide_e2e.py 断言恰好是它们）。
+# 载体副本。仍单独列出：这几个单元在门禁里显式在册（tests/musl_wide_e2e.py 断言恰好是它们）。
 FLOAT_INTERFACE = ("ecvt.c", "fcvt.c", "gcvt.c")
 
 ok, fail, skip = [], [], []

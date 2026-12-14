@@ -8,7 +8,7 @@ TRV2: JAL 越界（错拒），落在程序内是静默错跳。DEF-RELAX-01（2
 每个被测函数自校验：s = 7 + N×(long)g + Σi（i<7）；循环累加用闭式 21 验算（循环被跳过 / 多跑都验得出）。
 函数地址经参数传入，被测函数里只有触发用的 N 处引用。形状函数把结果归一：通过返回 28，其余原值返回
 （以宿主执行结果为准）。期望值 = 宿主编译运行（28），与 VM 无关。
-穷举版：tests/trirv_cc_relax_fixpoint.py（80 项）。动 assemble_all / rlx_decide_pass / labels_settled /
+穷举版：tests/cc_relax_fixpoint.py（80 项）。动 assemble_all / rlx_decide_pass / labels_settled /
 &符号展开规则 / 编码轮记法时在这里加形状。
 */
 

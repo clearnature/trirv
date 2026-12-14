@@ -11,7 +11,7 @@
   python3 tools/routeb_golden.py freeze [--at 449962d] [--out tests/golden/routeb-<短哈希>.json]
       在 --at 指定提交的 git worktree 里，用该提交自己的 tricpp / trirv_cc / VM 生成。
   python3 tools/routeb_golden.py verify [--golden tests/golden/routeb-449962d.json]
-      在当前树上重新生成并逐条比对（门禁 tests/trirv_routeb_golden.py 调用）。
+      在当前树上重新生成并逐条比对（门禁 tests/routeb_golden.py 调用）。
 
 管线与路径约定：tricpp <cpp> <out.c> → trirv_cc -I cpp/c/port <out.c> <out.trv>（缺 malloc/free
 等符号时再链 libc.trvo）→ C VM + PyVM 取退出码。所有文件走树内相对路径、cwd=树根；

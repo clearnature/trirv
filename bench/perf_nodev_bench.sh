@@ -8,7 +8,7 @@ gcc -O3 -march=native -fopenmp -o /tmp/trirv_with_div /tmp/trirv_vm_before_nodev
 echo -n "优化前 __udivmodti4 调用: "; objdump -d /tmp/trirv_with_div | grep -c '__udivmodti4' || true
 echo -n "优化后 __udivmodti4 调用: "; objdump -d trirv_vm | grep -c '__udivmodti4' || true
 echo "=== div243 函数汇编（应零 div，纯 mul+shift+sbb）==="
-gcc -O3 -march=native -fno-inline -c vm.c -o /tmp/nodev_vm.o
+gcc -O3 -march=native -fno-inline -c ../vm/vm.c -o /tmp/nodev_vm.o
 objdump -d /tmp/nodev_vm.o | sed -n '/<div243>:/,/^$/p' | grep -E 'mul|imul|shr|sbb|div|cmp' | head -8
 
 echo ""

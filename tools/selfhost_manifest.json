@@ -35,7 +35,7 @@
       "cc/bin.c",
       "cc/guest_math.c",
       "cc/mem_bytes.c",
-      "cpp/c/port/tri_port_rt.c",
+      "cpp/c/port/port_rt.c",
       "cc/musl.c",
       "cc/libc.c",
       "cpp/c/port_tcc/syscall_shim.c"
@@ -58,7 +58,7 @@
         "cc/bin.c",
         "cc/guest_math.c",
         "cc/mem_bytes.c",
-        "cpp/c/port/tri_port_rt.c",
+        "cpp/c/port/port_rt.c",
         "cc/musl.c",
         "cc/libc.c",
         "cpp/c/port_tcc/syscall_shim.c"
@@ -559,18 +559,18 @@
       ]
     ],
     "gates": [
-      "tests/trirv_bin_runtime.py",
-      "tests/trirv_binint_dialect.py",
-      "tests/trirv_tri_tcc_e2e.py",
-      "tests/trirv_float_e2e.py",
-      "tests/trirv_float_vm_cvt.py",
-      "tests/trirv_float_libc_e2e.py",
-      "tests/trirv_host_tf45_exact.py",
-      "tests/trirv_algebraic_anchors.py",
-      "tests/trirv_audit_canonical.py",
-      "tests/trirv_c99_corpus.py",
-      "tests/trirv_tcc_multi_tu.py",
-      "tests/trirv_mini_selfhost.py",
+      "tests/bin_runtime.py",
+      "tests/binint_dialect.py",
+      "tests/tri_tcc_e2e.py",
+      "tests/float_e2e.py",
+      "tests/float_vm_cvt.py",
+      "tests/float_libc_e2e.py",
+      "tests/host_tf45_exact.py",
+      "tests/algebraic_anchors.py",
+      "tests/audit_canonical.py",
+      "tests/c99_corpus.py",
+      "tests/tcc_multi_tu.py",
+      "tests/mini_selfhost.py",
       "tests/run_all_tests.py"
     ]
   },
@@ -691,7 +691,7 @@
     "p2_trvobj": {
       "date": "2026-12-03",
       "target": "-c -o X.trvo (TRVOBJ) + trirv-tcc -o prog.trv a.trvo b.trvo",
-      "host_suite": "tests/trirv_tcc_multi_tu.py 21/21",
+      "host_suite": "tests/tcc_multi_tu.py 21/21",
       "guest": "stage1x 自产 main/a/bin .trvo 链接 exit 42；并行三对象构建链接 exit 42",
       "stage1x": {"steps": 379570176120, "seconds": 2274.7, "mips": 166.86},
       "stage2x": {"steps": 379570176120, "seconds": 2225.2, "mips": 170.58},

@@ -8,16 +8,16 @@ cd "$(dirname "$0")"
 export PYTHONPATH=/workspace
 
 echo "========== 1. 编译三版 =========="
-gcc -O3 -march=native -fopenmp -o trirv_vm          vm.c                 # computed goto
-gcc -O3 -march=native -fopenmp -DTRIRV_SWITCH -o trirv_vm_switch vm.c    # switch 对照
-gcc -O3 -fopenmp -o trirv_vm_portable                 vm.c                 # 可移植
+gcc -O3 -march=native -fopenmp -o trirv_vm          ../vm/vm.c                 # computed goto
+gcc -O3 -march=native -fopenmp -DTRIRV_SWITCH -o trirv_vm_switch ../vm/vm.c    # switch 对照
+gcc -O3 -fopenmp -o trirv_vm_portable                 ../vm/vm.c                 # 可移植
 echo "  computed goto / switch 对照 / 可移植 三版编译完成"
 
 echo ""
 echo "========== 2. 负数语义正确性回归（本轮修复的 bug）=========="
 python3.11 - <<'PY'
 import subprocess
-import trirv_cc_backend as cc, trirv_vm as vm
+import cc_backend as cc, vm as vm
 cases=[('return -1','int main(){ return -1; }',255),
        ('1-3','int main(){ return 1-3; }',254),
        ('return -100','int main(){ return -100; }',156),

@@ -8,6 +8,7 @@
 # PGO 三阶段：训练插桩 -> 训练运行生成 .profraw -> merge -> 用 profile 重新优化编译。
 set -e
 cd "$(dirname "$0")"
+ROOT=$(cd .. && pwd)
 mkdir -p tmp                                # PGO 中间件落仓库 tmp/（.gitignore 已忽略）；/tmp 重启即清，不放项目产物
 
 CC=${CC:-clang}                       # Apple clang / gcc 均可
@@ -20,7 +21,7 @@ PROFDATA="tmp/trirv_train.profdata"
 PROFTOOL=${PROFTOOL:-llvm-profdata}   # gcc 用户可改为: PROFTOOL=gcov 变体见文末
 
 echo "=== [0/5] 构建 C 编译器（默认编译后端，零 Python 依赖）==="
-$CC -std=gnu11 -O2 -o trirv_cc cc.c -lm
+$CC -std=gnu11 -O2 -I "$ROOT/cpp/c/port_host" -o trirv_cc "$ROOT/cc/cc.c" -lm
 echo "  trirv_cc 就绪"
 
 echo "=== [1/5] 生成 PGO 训练程序（覆盖 算术/乘除/访存/控制流）==="
@@ -42,7 +43,7 @@ python3 export_trv.py "$TRAIN" tmp/trirv_train.trv >/dev/null
 echo "  训练程序就绪"
 
 echo "=== [2/5] 编译插桩版 ==="
-$CC $OPT $CFLAGS -fprofile-instr-generate -o tmp/trirv_train_bin vm.c -lm
+$CC $OPT $CFLAGS -fprofile-instr-generate -o tmp/trirv_train_bin "$ROOT/vm/vm.c" -lm
 echo "  插桩版就绪"
 
 echo "=== [3/5] 运行训练，收集 profile ==="
@@ -59,14 +60,14 @@ echo "  profile 阶段完成 (USE_PGO=$USE_PGO)"
 
 echo "=== [4/5] 用 profile 重编译最终二进制 ==="
 if [ "$USE_PGO" = "1" ]; then
-  $CC $OPT $CFLAGS -fprofile-instr-use="$PROFDATA" -o trirv_vm vm.c -lm
+  $CC $OPT $CFLAGS -fprofile-instr-use="$PROFDATA" -o trirv_vm "$ROOT/vm/vm.c" -lm
 else
-  $CC $OPT $CFLAGS -o trirv_vm vm.c -lm
+  $CC $OPT $CFLAGS -o trirv_vm "$ROOT/vm/vm.c" -lm
 fi
 echo "  trirv_vm 就绪"
 
 echo "=== [5/5] 编译可移植兜底 ==="
-$CC $OPT_PORTABLE $CFLAGS -o trirv_vm_portable vm.c -lm
+$CC $OPT_PORTABLE $CFLAGS -o trirv_vm_portable "$ROOT/vm/vm.c" -lm
 echo "  trirv_vm_portable 就绪"
 
 echo ""

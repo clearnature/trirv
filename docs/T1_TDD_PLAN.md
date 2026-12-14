@@ -3,7 +3,7 @@
 
 > 依据：`TCC_BEHAVIOR_NOTES.md`（四视角精读 + 独立核实，每条带 path:line）。
 > 纪律：每批先写 RED 用例跑出失败（实证缺陷存在，不采信文档结论），再修复转 GREEN，
-> 全程以 `python3 trirv_tri_tcc_e2e.py`（双 VM）为门控。
+> 全程以 `python3 tri_tcc_e2e.py`（双 VM）为门控。
 
 ## B1 一行级错码速修（D1-D5、D8 + D7 门控暂缓）
 

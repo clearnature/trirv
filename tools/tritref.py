@@ -14,7 +14,7 @@
 它证明什么
     1. 这套 ISA 的每条指令都能只用 tryte 原语实现 —— 即**可硬件化**
     2. 换表示之后语义不变 —— 与二进制容器版逐例差分，结果全等
-    3. 每条指令的真实 trit 级代价 —— 见 trirv_tritref_test.py 的成本表
+    3. 每条指令的真实 trit 级代价 —— 见 tritref_test.py 的成本表
 
 单位约定
     STATS 里记的是"原语调用次数"：
@@ -306,7 +306,7 @@ def divmod_radix(a, b, m=1):
 def divmod_u(a, b):
     """DIVU/REMU 的默认入口：每轮 3 个 trit（基数 27）。
 
-    选择依据见 trirv_tritref_test.py 的基数对照表（2026-11-19 实测）。
+    选择依据见 tritref_test.py 的基数对照表（2026-11-19 实测）。
     """
     return divmod_radix(a, b, 3)
 

@@ -72,11 +72,11 @@
 
 | 段 | 代码位置 | 不变量 | 违反检测 | 形态矩阵 |
 |---|---|---|---|---|
-| ① Parse | `parse_program`、形参表 6809–6956、`hoist_static_walk` 后 7016–7018；初始化列表见 `parse_initval_r` / `parse_init_item` | H-2 定长表引用 ≤ 容量；H-7 叶子字段视图 | H-2：`trirv_cc_param_count.py`；ALND 与 TRVO 导入形参表**待补检测**。H-7：`aggregate-init-engine.md` 的表 | `tests/matrix/declarator.c`、`type_qualifier.c`、`boundary.c`、`aggregate_init.c` |
+| ① Parse | `parse_program`、形参表 6809–6956、`hoist_static_walk` 后 7016–7018；初始化列表见 `parse_initval_r` / `parse_init_item` | H-2 定长表引用 ≤ 容量；H-7 叶子字段视图 | H-2：`cc_param_count.py`；ALND 与 TRVO 导入形参表**待补检测**。H-7：`aggregate-init-engine.md` 的表 | `tests/matrix/declarator.c`、`type_qualifier.c`、`boundary.c`、`aggregate_init.c` |
 | ② Lower | `lower_function_now`、`gen_func`、`gen_stmt`、`eval_r`；`emit_*` / `emitf` → `rec_from_line` | H-1 typed 记录字段自洽；H-4 rec_text 只生成不解析 | H-1：**待补检测**（校验器层 1；现在只有间接的差分恒等 + L3）。H-4：`asm_line` 在编码段 0 次（M3.5 预检探针） | 差分恒等、L3 |
-| ③ HIR 关口【待建】 | 插入点 `lower_function_now` 11709 之后 | H-5 HIR 不变量；H-3 标签；HIR 校验器接口 | **待补检测**（M3-3c）；H-3 现由 `trirv_cc_trvo_link.py` I 组间接守着 | 待建（校验器的能红自证） |
+| ③ HIR 关口【待建】 | 插入点 `lower_function_now` 11709 之后 | H-5 HIR 不变量；H-3 标签；HIR 校验器接口 | **待补检测**（M3-3c）；H-3 现由 `cc_trvo_link.py` I 组间接守着 | 待建（校验器的能红自证） |
 | 尾段拼接 | `rec_block_append_fblocks`、`drop_jump_to_next`、`rec_concat_blocks`、`rec_finalize` | H-6 Pass 前后合法 + 产物不变 | 差分恒等 44 例 + L3 固定点（`drop_jump_to_next` 恒开，产物已冻结在基线里） | 差分恒等的输入集 |
-| ④ Emit | `assemble_all`、`rec_encode`、`reloc_resolve`、`write_trv2` | 写侧规范断言（蓝图 §2.1 L4 → 产物） | TRV2 规范审计、`trirv_cc_bin_binding` | —— |
+| ④ Emit | `assemble_all`、`rec_encode`、`reloc_resolve`、`write_trv2` | 写侧规范断言（蓝图 §2.1 L4 → 产物） | TRV2 规范审计、`cc_bin_binding` | —— |
 | ⑤ Free | `ast_release*`、`arena_destroy`、`volp_drop_fn` | H-2（侧表清尾）；`INVARIANTS.md` I-8 所有权 | 堆探针、L3 固定点、ASan 版编译器 | —— |
 
 ## 声明符解析路径（DEF-DECL-MIX-01；2026-12-11 批 3）
@@ -123,7 +123,7 @@ C 的一条声明可以有多个声明符，**每个声明符各自决定对象�
 并行数组，后续声明符还要往里写。块作用域混写只登记、不报错，计数进 `declmix`（`TRV_VERIFY_REPORT`），
 按用户裁决走 PARTIAL 口径；原型表按文件作用域口径登记，块作用域原型不进表（与既有单条块内原型同口径）。
 
-机检：[`tests/trirv_cc_decl_mix.py`](../../tests/trirv_cc_decl_mix.py)（形态矩阵 + VM 实跑 + 4 例变异红自证）。
+机检：[`tests/cc_decl_mix.py`](../../tests/cc_decl_mix.py)（形态矩阵 + VM 实跑 + 4 例变异红自证）。
 不变量：[`INVARIANTS.md`](../INVARIANTS.md) I-14；门禁：[`hard-gates.md`](../hard-gates.md) G-PARSE-1。
 
 ## 文件作用域复合字面量下降路径（DEF-GLOB-CL-01；2026-12-11 批 4）
@@ -170,7 +170,7 @@ GLOB/RELOC 通路，跨 `.trvo` 单元导出才正确；③ **类型串走 `ty_p
 曾用 `gcc -std=c11` 当「合法 C 的裁判」是口径错误——C11 会把 C23 新增写法全拒掉。本次三列对照
 （c99/c11/c23）对七个形态的判定一致，故结论未受影响；后续不再用 c11 作参考列。
 
-机检：[`tests/trirv_cc_gcl.py`](../../tests/trirv_cc_gcl.py)（形态矩阵 + c-testsuite 00149/00150 VM 实跑 +
+机检：[`tests/cc_gcl.py`](../../tests/cc_gcl.py)（形态矩阵 + c-testsuite 00149/00150 VM 实跑 +
 反面形态 + 变异红自证）。不变量：`INVARIANTS.md` I-15；门禁：`hard-gates.md` G-PARSE-2。
 
 ## M3-3c 探针结论与开工前要先定的事
@@ -285,7 +285,7 @@ TEMP 判据：节点由编译器合成（`Node.synth`），当前三处合成点
 
 | 批次 | 内容 | 为什么排这个位置 |
 |---|---|---|
-| `A14` | `hir_verify_stage` 唯一入口 + 锁（mutator 名单 / 入口唯一 / 开关只能加严） | **已落地 2026-12-11**（`tests/trirv_cc_hir_verify_lock.py`）；先定接口，A12/A13 按契约实现 |
+| `A14` | `hir_verify_stage` 唯一入口 + 锁（mutator 名单 / 入口唯一 / 开关只能加严） | **已落地 2026-12-11**（`tests/cc_hir_verify_lock.py`）；先定接口，A12/A13 按契约实现 |
 | `A12` | 层 1 实现（`hir_verify_record(stage,dg)`） | **已落地 2026-12-11**：五类判据 + `TRV_HIR_SELFTEST=1` 自检 9 项 |
 | `A13` | 层 2 实现（`hir_verify_function(stage,dg)`）+ 尾段整程序校验 | **已落地 2026-12-11**：帧下界 / 标签唯一 / 本地标签可解析 + 自检 6 项 |
 | `A15` | 五档阶段常量 + 层 1/层 2 按阶段分流（S0 / S1a 函数块 / S1b 普通块 / S2 / S3）+ 块归属位 `isfn` | **已落地（A15a 定义 `911e899` / A15b 实现同批）**：`frame=0` 不再当违规判据（普通块连 PARTIAL 都不记）；`isfn` 取代 `frame` 当块类判据；S3 请求校验一律 REJECT；活块视图修掉「relabel 时点函数体漏校」——同输入旧口径 148 条记录、新口径 216 条，产物逐字节相同 |

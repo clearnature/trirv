@@ -26,7 +26,7 @@ M4 不改阶段划分，改的是每个阶段里**多处理哪些东西**。
 | 浮点（字面量 / 类型 / 算术） | `guest_float_consts.c`（另一目录） | **拦截中**（`TRV-TEMP-FLOAT-GUARD`）；解封排 M3.5 | 见图 2 |
 | 其余 C23 关键字 / 属性 | 目录里还有 100 号起的 `reject_*` 例等，共 43 个文件 | 未逐项盘点 | 待盘点 |
 
-「已支持」的依据：`tests/trirv_c11_c23_cc.py` 31 PASS / 0 FAIL / 1 XFAIL，唯一的 XFAIL 是浮点后端（蓝图 §4.2）。
+「已支持」的依据：`tests/c11_c23_cc.py` 31 PASS / 0 FAIL / 1 XFAIL，唯一的 XFAIL 是浮点后端（蓝图 §4.2）。
 
 ## 图 2：浮点数据流
 
@@ -42,7 +42,7 @@ M4 不改阶段划分，改的是每个阶段里**多处理哪些东西**。
       ▼
  ② Lower ── 【待建：M3.5 TF45 双轨解封】硬件 F 指令的选择、舍入、调用约定
       ▼
- 运行时 ── 【已有】float/（trirv_float）、musl_tri 的 ecvt / fcvt / gcvt；套件 trirv_float_libc_e2e、trirv_guest_float_const
+ 运行时 ── 【已有】float/（trirv_float）、musl 的 ecvt / fcvt / gcvt；套件 float_libc_e2e、guest_float_const
       ▼
  ④ Emit ── 【待建】F 指令编码、TF45 记录种类的字段自洽（接 H-1）
 ```
@@ -61,11 +61,11 @@ M4 不改阶段划分，改的是每个阶段里**多处理哪些东西**。
  └───────────────────────────────────┬───────────────────────────────────────────┘
                                      │  唯一接口：C 源文本 + 目标 ABI（STD-TRV-ABI-01）+ .trvo 线格式
  ┌ musl 兼容层 ──────────────────────┴───────────────────────────────────────────┐
- │ musl_tri/        musl 的三值移植（bignum_tri、ctype_tri、div_tri、ecvt / fcvt / gcvt …）│
+ │ musl/        musl 的三值移植（bignum_tri、ctype_tri、div_tri、ecvt / fcvt / gcvt …）│
  │ libc-musl/       批量编译与预处理脚本（preprocess_musl.py、batch_musl_*.py）     │
  │ 运行库单元        libc.c（guest 分配器）等，按 .trvo 链接                   │
  └───────────────────────────────────────────────────────────────────────────────┘
- 边界两侧各自的测试：核心 = 全量门禁 + L3；兼容层 = trirv_musl_e2e / musl_tri_e2e / tri_musl_e2e /
+ 边界两侧各自的测试：核心 = 全量门禁 + L3；兼容层 = musl_e2e / musl_rewrite_e2e / tri_musl_e2e /
                     musl_real_e2e / musl_wide_e2e / float_libc_e2e / libc_realloc_wb / bchar_libc
 ```
 
@@ -81,11 +81,11 @@ M4 不改阶段划分，改的是每个阶段里**多处理哪些东西**。
  源语言 C ──►│  数据模型 │ 调用约定 │ 对象格式 │ 链接   │──► .trv / .trvo ──► VM
              └────────────────────────────────────────┘
  边界 1  数据模型（STD-TRV-ABI-01）：int 9 tryte 进制 243、char 1 tryte、指针 9 tryte、三值位运算
-         【已有】黄金例（`1<<1=3`、`6^3=0` …）与 trirv_cc_type_matrix；含位运算的期望值一律 VM 实测
+         【已有】黄金例（`1<<1=3`、`6^3=0` …）与 cc_type_matrix；含位运算的期望值一律 VM 实测
  边界 2  调用约定：实参寄存器 / 参数块、变参、按值传聚合体、sret 隐藏指针
-         【已有】trirv_cc_fnptr_agg_ret、trirv_cpp_vcall_agg_ret；【待建】HIR 校验器的调用类检查（M4-2）
+         【已有】cc_fnptr_agg_ret、cpp_vcall_agg_ret；【待建】HIR 校验器的调用类检查（M4-2）
  边界 3  对象格式：TRVO 线格式（FUNC / GLOB / PARAM / STR / LINE 记录、类型串带长度前缀）
-         【已有】trirv_cc_trvo_link、trirv_trvo_e2e；【待建】往返一致校验（M4-3）
+         【已有】cc_trvo_link、trvo_e2e；【待建】往返一致校验（M4-3）
  边界 4  与 tri-tcc 的interop：同一 VM、同一运行库、同一 .trvo
          【已有】tri-tcc 第二列自举、c-testsuite；【待建】写成图 + 校验（G-M4-4）
  边界 5  调试信息：产物里没有调试信息段；源码里的 TRV_DUMP_ASM / TRV_DUMP_LOC / TRV_MAP 是转储开关，
@@ -97,7 +97,7 @@ M4 不改阶段划分，改的是每个阶段里**多处理哪些东西**。
 
 | 图 | 不变量（规划） | 代码位置 | 违反检测 | 形态矩阵 | 状态 |
 |---|---|---|---|---|---|
-| 图 1 | M4-6 C23 关键字 / 属性语义 | 待逐项盘点 | `trirv_c11_c23_cc.py`（已有 32 项） | `tests/corpus/c11_c23/` | 部分已有 |
+| 图 1 | M4-6 C23 关键字 / 属性语义 | 待逐项盘点 | `c11_c23_cc.py`（已有 32 项） | `tests/corpus/c11_c23/` | 部分已有 |
 | 图 2 | M4-1 浮点折叠一致 | `TRV-TEMP-FLOAT-GUARD` 各处 | 待补 | 待建 | 待 M3.5 |
-| 图 3 | M4-5 musl 不污染核心 | `cc/`、`musl_tri/`、`libc-musl/` | 待补 | 兼容层 e2e 套件 | 骨架 |
+| 图 3 | M4-5 musl 不污染核心 | `cc/`、`musl/`、`libc-musl/` | 待补 | 兼容层 e2e 套件 | 骨架 |
 | 图 4 | M4-2 调用签名匹配、M4-3 `.trvo` 解码一致、M4-4 sret 类型一致、M4-7 调试信息与 Pass | `eval_r` 的 `N_CALL`、`sret_slot_walk`、TRVO 导入导出 | 已有部分（见上图）；校验器部分待 M3-3c 之后 | 待建 | 骨架 |

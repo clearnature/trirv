@@ -60,7 +60,7 @@ TriRV C 工具链与 guest 运行时。
 | 子系统 | 关键路径 | 强制边界用例 |
 |---|---|---|
 | 浮点解析/格式化 (`strtold`/`snprintf`) | 词法浮点、诊断、汇编输出 | 往返覆盖次正规、`-0.0`、`2^32`、`2^63`、`2^64`、`2^96`、`1e-300`、`1e300`、NaN、±Inf；多代重编码零漂移 |
-| `setjmp/longjmp` | 语法错误恢复、深递归展开 | ≥16 层调用帧（含局部数组与活跃浮点/整型寄存器）后 longjmp，SP/调用者保存寄存器零损坏（已入 `trirv_guest_abi_subset`） |
+| `setjmp/longjmp` | 语法错误恢复、深递归展开 | ≥16 层调用帧（含局部数组与活跃浮点/整型寄存器）后 longjmp，SP/调用者保存寄存器零损坏（已入 `guest_abi_subset`） |
 | `va_list` | `snprintf`、`tcc_error`、`cstr_printf` | 向上栈 ABI 下混传 char/int/long long/double/指针/奇数字长结构体，连续读 ≥12 参数无偏移（当前已覆盖 int/struct/long long 混合；12 参数与 double 仍待补） |
 | `malloc/realloc/qsort` | 符号表扩容、Token 缓冲、重定位排序 | ≥1e5 次随机尺寸分配/释放交替；自定义结构体 qsort 回调稳定性（32×2000 + 1×100000 随机分配、64 元素 struct qsort 回调均已入册） |
 | 文件 I/O/路径 | 多层 `#include`、目标文件写出 | ≥16 层嵌套 include、跨目录相对路径、>256KB 源文件分块读写零截断 |
@@ -85,7 +85,7 @@ TriRV C 工具链与 guest 运行时。
   （1/3/5/7/9/17 trytes）按值传参与返回。
 - 跨方言函数指针互调：`__attribute__((trirv_native))` 已实现函数体级
   方言（直接调用/原型传播/函数指针/模式不泄漏 4 项，
-  `tests/trirv_tcc_native.py`，含跨 TU 定义/调用者 5 项）。
+  `tests/tcc_native.py`，含跨 TU 定义/调用者 5 项）。
 - ADR-40 审计：`TRV_AUDIT_CANONICAL=1` **已实现**（`da11572`，243..255
   注入、exit125、200 例 fuzz、audit guest 编译零触发）；剩余发布动作是在
   一次完整 `stage2n` 编译上归档零触发报告。
@@ -176,8 +176,8 @@ TriRV C 工具链与 guest 运行时。
 - 域 1：`stage1p ≡ stage2p ≡ stage3p` 已锁，形式双跑确定性已收；
   其余第三方语料/双跑目录证据未全量归档。
 - 域 2：c-testsuite 期望表已入册（196 PASS + 24 分类）；C11/C23 目标集
-  15 正例 + 3 拒绝（`tests/trirv_c11_c23.py`）；新增 C 三向差分
-  `tests/trirv_three_way.py`（clang/tri-tcc/nc_v29/parallel1_r56，
+  15 正例 + 3 拒绝（`tests/c11_c23.py`）；新增 C 三向差分
+  `tests/three_way.py`（clang/tri-tcc/nc_v29/parallel1_r56，
   10 例可移植语料，exit+stdout 比较；含 `_BitInt` R5 与 ELF R6 套件）。仍需扩到 ≥150 条独立语料并归档完整三向报告。
 - C23 目标集：tri-tcc 第二列支持 `_BitInt(N≤64)`（精确宽度 + `_BinInt`
   运行库），N>64 明确拒绝；主路线 trirv_cc 仍在 parse 层拒绝 `_BitInt`
@@ -187,17 +187,17 @@ TriRV C 工具链与 guest 运行时。
 - 域 3：`setjmp`（16 层递归+canary+64 轮 fuzz）、`va_list`
   （int/long long/double/struct/指针 + 12 组随机布局 fuzz）、`malloc`
   （32×2000 + 1×100000 随机）、`qsort` 结构体回调、24 层嵌套 include
-  已系统化入 `tests/trirv_guest_abi_subset.py`；每例双编译 SHA 一致并
-  双执行。TF45 add/div/sqrt/cmp 已整数化，`trirv_float_arith_fuzz.py`
+  已系统化入 `tests/guest_abi_subset.py`；每例双编译 SHA 一致并
+  双执行。TF45 add/div/sqrt/cmp 已整数化，`float_arith_fuzz.py`
   3000 对随机 raw 0 mismatch。
 - 域 4：TRVOBJ **v2** 为 TriRV 原生可重定位格式（段对齐字段；多对象
   链接/并行链）；新增 **ELF64 ET_REL** 对象 writer（完整 symtab/strtab +
   `.rela.text/.rela.rodata/.rela.data`）与本链接器 reader/linker 闭环，
-  `tests/trirv_tcc_elfobj.py` 通过。e_machine=243 占位、custom reloc 在
+  `tests/tcc_elfobj.py` 通过。e_machine=243 占位、custom reloc 在
   外部 GNU 工具显示 Unknown；外部 ELF loader/GNU ld 互操作仍是非阻塞
   外围项（`docs/TRIRV-ELF-ABI.md`）。
 - 域 5：`TRV_AUDIT_CANONICAL` 已实现；`trirv_native` 函数体/原型/
-  函数指针 4 项已实现（`tests/trirv_tcc_native.py`）；跨 TU native 符号
+  函数指针 4 项已实现（`tests/tcc_native.py`）；跨 TU native 符号
   矩阵与完整 >8 浮点参数矩阵仍待补。
 - 域 6：`__LDBL_MANT_DIG__ < 53` 编译期硬拒绝；53/64-bit 宿主已改用
   IEEE-754 位拆解 + 32-bit limb bignum 精确 TF45 回退（不依赖 long

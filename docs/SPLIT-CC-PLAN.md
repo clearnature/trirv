@@ -55,15 +55,15 @@ cc/
   arena.c   ← 原 arena.c
   hir.c     ← 原 trirv_hir.c（M3-06 落地后）
   declit.c  ← 原 triv_declit.c
-libc-musl/musl_tri/
-  strtod.c  ← 原 strtod.c（目录已表达 musl_tri）
+libc-musl/musl/
+  strtod.c  ← 原 strtod.c（目录已表达 musl）
 ```
 
 **改名已执行（2026-12-14，`494443b`）**：`cc/trirv_cc.c → cc/cc.c`、`trirv_type.[ch] → type.[ch]`、
 `trirv_arena.[ch] → arena.[ch]`、`trirv_hir.h → hir.h`、`trirv_declit.c → declit.c`，全仓 169 个文件
 的引用同步，门禁全绿（std_lock 210/0、diffid 48/48 + 4/4、Golden 130、tri-tcc 130、L3 固定点、
 gate_fast 327s）。Wave 6 只剩**拆分**：把 `cc.c` 的内容按 lex/parse/sem/eval/emit/rec/asm/main
-逐步移出；`libc-musl/musl_tri/` 的 `*_tri` 一族单独一批。
+逐步移出；`libc-musl/musl/` 的 `*_tri` 一族单独一批。
 
 ## 四、拆分路径：unity include 分区（不做真正多文件编译）
 
@@ -101,7 +101,7 @@ Wave 6（独立批）：SPLIT（改名已完成，剩拆分；每步独立提交
   Step 16 全量门禁 + 账本 + 推送
   已完成（2026-12-14，`494443b`）：Step 1（入口改名 cc.c）与 Step 10–13
   （type / arena / hir / declit 改名），全仓引用同步、门禁全绿。
-  另批：libc-musl/musl_tri 的 *_tri → 功能名（与 strtod_tri → strtod 同批）。
+  另批：libc-musl/musl 的 *_tri → 功能名（与 strtod_tri → strtod 同批）。
   每步验收：diffid 逐字节恒等 + L3 + 标准锁（行锚同步改）
 ```
 

@@ -39,17 +39,17 @@
 
 `r_offset` 为节内偏移；`r_addend` 为符号加数。custom type 在 GNU
 `readelf` 中显示 `Unknown`，这是未注册 ABI 的预期行为；本仓库
-`tests/trirv_tcc_elfobj.py` 用自有 parser 验证，`llvm-readelf` 可识别
+`tests/tcc_elfobj.py` 用自有 parser 验证，`llvm-readelf` 可识别
 ELF 头/节/symtab/`.rela` 结构。
 
 ## 4. 验证
 
-- `tests/trirv_tcc_elfobj.py`：
+- `tests/tcc_elfobj.py`：
   - `-c .o` 无 main 可生成；
   - `.text/.rela.text/.data/.symtab/...` 存在；
   - 两个对象 `tri-tcc -o prog a.o b.o` 链接执行 exit 49；
   - `llvm-readelf -h -S -s -r` 结构检查（人工/外部证据）。
-- `.elf` 最终镜像仍由 `tests/trirv_tcc_writer.py` 覆盖。
+- `.elf` 最终镜像仍由 `tests/tcc_writer.py` 覆盖。
 
 ## 5. 未完成的外部互操作
 

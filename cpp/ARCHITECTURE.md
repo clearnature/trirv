@@ -194,7 +194,7 @@ _ZN1XC2Ev       → X::X() base ctor
 | 0.0.31 | **命名 cast**（TDD：test31 先红后绿，Phase A 收官）：四关键字词法 + `<T>(expr)` 解析（NamedCast 节点）→ C cast 直发 `(T)(expr)`；sema 边界——static=数值↔数值+ptr↔ptr（上行 upcast 零调整）/reinterpret=ptr↔num+ptr↔ptr（数值↔数值 E0 指向 static）/const=仅 const 性变更/dynamic=E0（0.0.33）；配套 TPtr VarDecl 通用指针渲染（`const int *cp`——原仅 New 路径）+ void 局部路由（void* 指针声明） | ✓ 已验证（e2e 83 项：36 行为 + 9 拒绝 + 7 ADT，双 VM） |
 | 0.0.32 | **RTTI·typeinfo + typeid**（TDD：test32 先红后绿）：vtbl 扩展 `__ti` 首槽（0.0.26 共享槽布局直接复用）+ 每类全局 `char X_ti[] = "key"`（有虚类随 vtbl / 非虚类独立发射，去重守卫）；ctor 期 `X_vt.__ti = X_ti`；`typeid(对象)` 有虚类=动态 ti（基指针穿越取派生——多态可观测）/非虚类=静态 ti 直发；`typeid(类名)`=静态 ti（Id 类名回退通道：未声明标识符终端路径新增类引用解析）；指针同一性比较。坑：8 位 exit 截断三犯（1101→77）——测试位权重改 1/2/4/8/16 | ✓ 已验证（e2e 89 项：38 行为 + 10 拒绝 + 7 ADT，双 VM） |
 | 0.0.33 | **RTTI·dynamic_cast**（TDD：test33 先红后绿，Phase B 收官）：上行/同类=直达恒真（共享槽零调整）；下行=运行期 ti 同一性检查（`__dc_N(obj, dyn)` helper——可接受集=target ∪ 编译期枚举 descendants，null 守卫首行，注册表后置发射避开前向引用）；无关类型=编译期 E0（sema 静态可判）；test31c 拒绝契约转正（0.0.33 落地后 dynamic_cast 可用） | ✓ 已验证（e2e 93 项：41 行为 + 11 拒绝 + 7 ADT，双 VM） |
-| 0.0.34 | **异常探针+决策**：setjmp/longjmp 支持（trirv_cc/musl_tri）vs 表驱动 unwinding；cpprt_tri 运行时设计文档 | 规划 |
+| 0.0.34 | **异常探针+决策**：setjmp/longjmp 支持（trirv_cc/musl）vs 表驱动 unwinding；cpprt_tri 运行时设计文档 | 规划 |
 | 0.0.35 | **异常·throw/catch 基础**（TDD：test35 先红后绿；方案 C 检查点展开落地——0.0.34 决策）：`throw v` → `__throw_int(v)` **+ 立即 return**（本帧展开起点）；try 体语句守卫 `if (!__ex_active)` + **VarDecl 声明提升**（decl/uses 作用域割裂防御）+ 循环条件增补（AST 级 `cond && !__ex_active`）；`catch(int e)` 单类型匹配（__ex_ti==1）+ 未捕获上浮（`return 0`/`return;` 按 ret_void）；EH 序言自含发射（EH_FLAG 门控，无需独立 .trvo）。限 int 抛出/捕获（对象=0.0.38）；bare rethrow/catch(...)/多 catch=0.0.36 | ✓ 已验证（e2e 95 项：43 行为 + 12 拒绝 + 7 ADT，双 VM） |
 | 0.0.36 | **异常·多 catch / rethrow / catch(...) / 函数级上浮**（TDD：test36 先红后绿）：多 catch=`__ex_ti` 链（int=1/char=2）if/else-if；未匹配 else=**fall-through 无 return**（外层 try catch 接续——0.0.35 的 return 0 会截断外层）；catch arm 清位**后置**（`__ex_rth` 标记条件化——bare rethrow/new throw 替换语义）+ bare rethrow=`__ex_rth=1`（须在 catch 内=CUR_CATCH 计数 E0）；catch(...)=if(1) 化（bare 块不可接 else——trirv_cc 解析实证）；**函数级上浮**=非 try 调用点后 `if (__ex_active) { ret }`（EH_FLAG+TRYD 双门控；main=terminate 134 / 非 main 按签名转发）——0.0.35「沉默继续」偏差消除 | ✓ 已验证（e2e 101 项：47 行为 + 13 拒绝 + 7 ADT，双 VM） |
 | 0.0.37 | **异常·RAII 栈展开**（TDD：test37 先红后绿）：sema `fn_dtors` 清单（CtorStmt/CopyInit 且类有 dtor → (var, key) 追踪；Try 体 body_dtors 子清单）；lower 三发射面——函数尾统一 dtor（构造逆序；粒度偏差文档化：块退出=后续版本）/检查点 `_eh_ret` 前插 so_far 逆序（`__dtors_so_far__` 运行时追踪——未声明对象防御）/Return 全分支前插 so_far 逆序；Throw TRYD 分型（体内=fall-through 守卫跳过→catch 检查接住；函数级=即返上浮）。期望值三次修正实录（23→18→8——函数级粒度时序：r3 dtor 于 main 尾触发在 b 读取之后） | ✓ 已验证（e2e 105 项：49 行为 + 13 拒绝 + 7 ADT，双 VM） |
@@ -208,8 +208,8 @@ _ZN1XC2Ev       → X::X() base ctor
 | 0.1.0 | **完整子集里程碑**（2026-11-28）：**五带全收官**——A 类语义 0.0.27–31 / B RTTI 0.0.32–33 / C 异常 0.0.34–38 / D 模板 0.0.39–42 / E 多继承 0.0.43–44；集成回归 test45 五带混合（模板×类/异常穿虚分派/typeid 动态穿基指针/dynamic_cast 下转/多继承 RAII dtor g_log 可观测）**173 双 VM 一次通过**；子集边界文档化入 README（字符字面量/块级 dtor 粒度/dc 多基面/嵌套类模板实参/函数模板特化/多基同名虚槽/模板元编程）。修正实录：虚分派根三易其稿——**终规则=持有槽名的虚根**（sig_owner=覆写实现者非原声明者，root_of(D)=VA 错表；接收者另做子对象调整 &recv.__base{i}，位 0 基址恒等零调整）——0.0.44 的「接收者静态类型根」为误判（D 值调 VB 槽拿 VA 根表），test45 集成用例一次挖出 | ✓ 已验证（e2e 129 项全绿：44 行为×双 VM + 17 拒绝×2 + 7 ADT） |
 | **0.1.0a** | **0.0.x 冻结前回审**（tools/audit_probe.py 模糊探测 40 用例：error-path 崩溃狩猎+极限边界）：**P0 已修 3**——F1 `class A : public A` 无限循环（_root_of 环防御+sema E0）/ F2 `raise X if c else None` 条件表达式 raise 陷阱→`raise None` TypeError crash（**自由函数默认实参自 0.0.11 起从未工作**）/ F3 `f<int>(1)` 非模板函数 targs 静默忽略→按普通调用编译（子集泄漏）；**P1 规格级待决 3**——const 局部写端到端漏检（「交 C 编译器」承诺失效：trirv_cc 接受 `const int x=1; x=2;`）/ `__ex_buf[72]` 无容量检查（>8 int 成员对象 throw=静默内存破坏——溢出幸存实证）/ 超大字面量静默截断（99999999999→255）；**P2 诚实化 3**——深嵌套 RecursionError ×3（C 移植必须显式深度限制）/ 空 TU 通过（无 main）/ 错误路径覆盖 ~13%（127 raise 点 vs 20 REJECT）。硬编码清单冻结为常量：tiid×11、ti=1/2、buf 72、terminate 134、exit 0xFF、stride 9、__base{i}、{name}__{type}。e2e 135 项（+3 REJECT） | ✓ 已验证 |
 | **0.1.0b** | **回审迭代 2–4**（tools/audit_iter.py：迭代 2=语义组合/方言边界 36 用例、迭代 3=类型漏洞 21 用例、迭代 4=语料变异模糊 414 次）：**F4** `try` 无 catch 误收→ParseError（+**三元组比较死条件第 5 处清理**——`peek()==("KW","catch")` 恒假靠 or 分支兜住）；**F6** 指针↔整数隐式转换**双向漏检**（`int* p=5`/`int x=p` 静默错编——0.0.31 只查显式 reinterpret_cast，零指针 0 豁免）→E0；**F7** 自由函数签名未定义类静默注册（裸 T→体内算子解析 KeyError crash——**诚实于声明处** build_funcs 检查）；**F5** test37 注释矛盾（推荐 `+=` 但复合赋值未实现——修正注释+边界清单）。已知偏差确认：private ctor 不强制（0.0.28 已文档化）、`+=` 缺口（文档已对齐）。e2e 141 项（+3 REJECT）；迭代 4 变异 414 次 0 异常 | ✓ 已验证 |
-| **0.1.1** | **P1/P2 修复落地——0.0.x 冻结前收尾**（TDD：test47a–e 先红后绿）：**G1 const 对象写 K3**（拍板第 2 条修订：**「const 交 C 编译器」承诺失效实证**——trirv_cc 接受 `const int x=1; x=2;`，检查由前端承担；Id 直写/const ref 穿写/const 对象成员写三通道）；**G2 throw 尺寸 E0**（`_class_size` 公式与 trirv_cc sizeof **逐项实证对齐**——每成员一律一槽 9 tryte（char/int/指针同——AB=9/AM=27 实证）、嵌套类/基子对象=递归、虚根头部 __vtbl+__owner=18、空类=0；9-int 对象=81>72 → E0，8-int=72 恰满通过 test47e 边界双向锁定）；**G3 字面量 45-trit 值域**（<3^45；勘误回审 P1③：99999999999→255 实为 exit 通道截断**非值损坏**——真边界=3^45 溢出）；**G4 深度限制诚实化**（块 >150/括号 >45/同层链 >200——**阈值校准实证**：每层括号走完整优先级栈 ~18 帧，80×18>Python 栈限；解析层封顶→sema/lower 递归自然受限）；**G5 空 TU 拒绝**（缺 main→ParseError）+ **回审模糊入册门禁**（tests/trirv_cpp_audit.py：probe 40+iter2/3 57 用例，74 套第 74 套；iter4 变异 414 次保留为工具）。探测终态：**诚实 23/通过 18/崩溃 0/挂死 0/误收 0**。e2e 151 项（46 行为×双 VM + 27 拒绝×2 + 7 ADT） | ✓ 已验证（门禁 74 套全绿） |
-| **0.1.1a** | **cc 双编译器回审**（tools/audit_cc.py：错误路径/边界 44 用例×2 + 语义差分四路 24 组 cc×tcc×双 VM）：**C1 已修**——字面量 >3^45 词法层拒绝（回审实证：超域字面量双编译器静默损坏**且互不一致** 132 vs 255；cpp G3 已挡 cpp 通道，直发 C 通道补齐）；**C2 已修**——goto 未定义标签编译期校验（per-function 标签集收集+校验；回审实证：`JAL zero, 未定义标签` 跳进未知指令区**挂死 halted=False**，tri-tcc 一直拒绝）；语义差分 23/24 四路恒等（含三值位运算 AND=min/OR=max/XOR=(a+b) mod 3、负除截断 -7/2=-3、wrap、char 符号性——双编译器语义共识良好）；**能力不对称文档化**：static 局部变量（cc 拒/tcc 收=唯一分歧）、redecl/break-outside/cc 宽松 tcc 严格、除零双编译器一致静默=0（trap 缺失文档化）、char 243 wrap=0 一致；cc silent 大面（空文件/深嵌套/未终止注释 ~29 项）=寄存器式编译器检查深度已知差异（tri-tcc 44 项诚实=tcc 血统）。门禁 +1 套=75（tests/trirv_cc_audit.py） | ✓ 已验证（门禁 75 套全绿） |
+| **0.1.1** | **P1/P2 修复落地——0.0.x 冻结前收尾**（TDD：test47a–e 先红后绿）：**G1 const 对象写 K3**（拍板第 2 条修订：**「const 交 C 编译器」承诺失效实证**——trirv_cc 接受 `const int x=1; x=2;`，检查由前端承担；Id 直写/const ref 穿写/const 对象成员写三通道）；**G2 throw 尺寸 E0**（`_class_size` 公式与 trirv_cc sizeof **逐项实证对齐**——每成员一律一槽 9 tryte（char/int/指针同——AB=9/AM=27 实证）、嵌套类/基子对象=递归、虚根头部 __vtbl+__owner=18、空类=0；9-int 对象=81>72 → E0，8-int=72 恰满通过 test47e 边界双向锁定）；**G3 字面量 45-trit 值域**（<3^45；勘误回审 P1③：99999999999→255 实为 exit 通道截断**非值损坏**——真边界=3^45 溢出）；**G4 深度限制诚实化**（块 >150/括号 >45/同层链 >200——**阈值校准实证**：每层括号走完整优先级栈 ~18 帧，80×18>Python 栈限；解析层封顶→sema/lower 递归自然受限）；**G5 空 TU 拒绝**（缺 main→ParseError）+ **回审模糊入册门禁**（tests/cpp_audit.py：probe 40+iter2/3 57 用例，74 套第 74 套；iter4 变异 414 次保留为工具）。探测终态：**诚实 23/通过 18/崩溃 0/挂死 0/误收 0**。e2e 151 项（46 行为×双 VM + 27 拒绝×2 + 7 ADT） | ✓ 已验证（门禁 74 套全绿） |
+| **0.1.1a** | **cc 双编译器回审**（tools/audit_cc.py：错误路径/边界 44 用例×2 + 语义差分四路 24 组 cc×tcc×双 VM）：**C1 已修**——字面量 >3^45 词法层拒绝（回审实证：超域字面量双编译器静默损坏**且互不一致** 132 vs 255；cpp G3 已挡 cpp 通道，直发 C 通道补齐）；**C2 已修**——goto 未定义标签编译期校验（per-function 标签集收集+校验；回审实证：`JAL zero, 未定义标签` 跳进未知指令区**挂死 halted=False**，tri-tcc 一直拒绝）；语义差分 23/24 四路恒等（含三值位运算 AND=min/OR=max/XOR=(a+b) mod 3、负除截断 -7/2=-3、wrap、char 符号性——双编译器语义共识良好）；**能力不对称文档化**：static 局部变量（cc 拒/tcc 收=唯一分歧）、redecl/break-outside/cc 宽松 tcc 严格、除零双编译器一致静默=0（trap 缺失文档化）、char 243 wrap=0 一致；cc silent 大面（空文件/深嵌套/未终止注释 ~29 项）=寄存器式编译器检查深度已知差异（tri-tcc 44 项诚实=tcc 血统）。门禁 +1 套=75（tests/cc_audit.py） | ✓ 已验证（门禁 75 套全绿） |
 | **0.1.1b** | **除零 trap 拍板落地**（0.1.1a 遗留决策）：DIV/DIVU/REM/REMU 除零 → **exit 136 + halted**（POSIX SIGFPE 128+8 惯例，8 位 exit 通道内；用户级定义故障与 terminate 134 同通道——非 CSR take_trap：特权陷阱需 mtvec 向量，非用户面）。双 VM 指令层实施（PyVM 4 分支 + C VM switch 3 case + threaded 4 标签——8 站点全覆盖）；**divmod_word helper 契约不变**（b=0→0 为内部调用者 fallback——trirv_div_verify 20 万随机钉住的是 helper 纯函数）；FDIV 不动（浮点面 9.4–9.6 自有语义）。验证：**双编译器×双 VM 四路全 136**（变量/模/字面量/无符号四形态——双编译器均不常量折叠 `7/0` 实证，运行时 DIV 通道）；门禁 75 套全绿零回归（divmod 验证/随机差分/双引擎四路全过）；test48 入册钉住（e2e 153 项）。坑实录：C VM 构建须 `-I.`（float.h 在仓库根——vm/ 目录直接 gcc 找不到头；二进制 mtime 验真防假绿） | ✓ 已验证（门禁 75 套全绿） |
 | **0.1.1c** | **cc silent 大面诚实化——C 端遗留清零**：六补丁——F8a 可执行 .trv 必须有 main（.trvo 豁免）/ F8b 未终止块注释 / F8d break-continue 出循环 / F8e 零长数组 / F8f 解析深度帽 20000（**实证 50000 括号 segv**——包装式计数防平级累加，stmt/expr 双帽分开）/ ~~F8c 局部重声明报错~~**回退**（同名=槽复用是扁平局部模型的**块级遮蔽实现**——test35-38/45/time 全依赖，同块重声明与跨块遮蔽无块作用域不可区分——偏差文档化，块作用域=0.1.x+ 面）。合法项甄别不改：嵌套注释（C 不嵌套=合法）/ `(struct 未声明*)0`（不完整类型 cast 合法）/ `typedef A A`（C11 同型重定义）/ 字面量 1e20<3^45 / char wrap（已文档化）/ 除零（已 trap）。终态：cc honest **14→24**/44，差分 23/24 恒等保持，门禁 75 套全绿（**F8c 首轮误伤回归实证——cpp 5 FAIL+time 14 FAIL 连坐，回退即复**） | ✓ 已验证 |
 | **0.1.x** | **C 移植（原型冻结为规格，逐层直译 ≤300 行/文件）** | **下一个** ||
@@ -284,7 +284,7 @@ C++ 前端 = 独立的预处理层（.cpp → .c），trirv_cc 只看到合法 C
 
 - `cpp/c/*.c|*.h` ≤300 行/文件；构建=门禁套件内 `gcc -std=gnu11 -O2`
   产物落 tmp/（L8）
-- 套件：trirv_cpp_cport_types.py（0.1.2 起）→ 后续每层追加差分套件
+- 套件：cpp_cport_types.py（0.1.2 起）→ 后续每层追加差分套件
 - 诊断：SemaError/ParseError 对应 exit 2 + stderr（类别码恒等，
   文案不要求逐字节）
 
@@ -311,7 +311,7 @@ P2–P9=lower 本体，按语料特性闸门推进，每步可推送可中断）
 NamedCast+dc_kind、operator=/binop 绑定、默认实参补全、bind→Node.bind、
 up_base 专用字段、fn_dtors/main_dtors 落节点、类模板注册（实例化=P8）。
 新增 `selftest-check`/`selftest-check-dump` + tests/_sema_dump.py +
-trirv_cpp_cport_sema.py（**43 PASS/0 DIFF**；SKIP=28 反例+3 类模板）；
+cpp_cport_sema.py（**43 PASS/0 DIFF**；SKIP=28 反例+3 类模板）；
 check 接受/拒绝 **71/74**；ASAN 74 语料 0 崩溃；门禁 **79 套全绿**。
 规划外修复 10 项（main 体丢弃/token kind 指针比较/优先级表 NULL 截断/
 多基序二次反转/ctor 名与静态分配器标志/类体链截断/NULL 基类段错误/
@@ -357,7 +357,7 @@ typeid+dynamic_cast（P6）、异常检查点展开（P7）、类模板惰性实
 - **0.1.15 已交付（2026-11-29）**：trirv_cc 预处理器（对象/函数宏、
   ifdef/#if、include/-I、头保护）；套件 14/14；门禁 90 套。
 - **0.1.7 已交付（2026-11-29）**：诊断类前缀（`[SemaError]/[ParseError]/
-  [LexError]`）+ test41b 文案补类名 + `trirv_cpp_cport_reject.py`
+  [LexError]`）+ test41b 文案补类名 + `cpp_cport_reject.py`
   **74 PASS/0 FAIL**（类+码逐条）；门禁 83 套；46/46 零回归。
 - **0.1.8 已交付（2026-11-29）**：D1 动态容器落地（cpp_sema_vec.c：
   Sema 五容器/ClassInfo mems·statics·vslots/Scope.vars）；消除
@@ -374,7 +374,7 @@ L0 宿主构建（0.1.12 完成）→ L1 **trirv_cc + trirv_libc/stdio** 构建
 tricpp.trv → L2 VM 自译校验（46 语料字节恒等）→ L3 自托管（可顺延
 0.1.21+）。**2026-11-29 终态**：L1 构建（60.5K 指令，VM
 `--version` → `tricpp 0.1.9`，types 7/0，units 15/0）与 L2 全量自译
-（46 正例逐字节恒等 + 28 反例类/码一致，`tests/trirv_selfhost_l2.py`）
+（46 正例逐字节恒等 + 28 反例类/码一致，`tests/selfhost_l2.py`）
 均绿；仅 tri-tcc 第二列对照顺延。运行面根因：嵌套调用实参暂存互踩/
 成员 ++ 当值当地址/switch cond 临时被覆盖/相邻字符串拼接/标志位
 `& | ~` 在三值方言中是 TAND/TOR/TNOT（改用 FBIT/FSET/FCLR）。
@@ -388,7 +388,7 @@ VM 文件 syscall 齐备。决策：**主路线=trirv_cc 自举**（0.1.15–0.1
 
 **0.1.20 终态（2026-11-29）**：L3 自举冒烟已闭——宿主 trirv_cc 编自身得
 stage1 TRV，VM 上的 stage1 编译样例与宿主产物逐字节一致并正确运行；
-`tests/trirv_selfhost_l3.py` 入册。收口时清掉的自举根因：
+`tests/selfhost_l3.py` 入册。收口时清掉的自举根因：
 - **块作用域**：`LocVar` 每函数扁平表（首声明赢）→ scope 树；
   同名异型 `q` 截断导致 `memcpy` 巨量循环的 0.1.20 挂死根因。
   cpp lowering 同步根修：try 体生成独立 C 块，RAII 存储声明提升到函数
@@ -420,7 +420,7 @@ C 语料各产 .trvo 逐字节比较）挖出两类静默错码并根修：
   `Sovereign.Algebra.Holographic.4320D` 与
   `HolographicSpace.theorem-maximality-4320`；非 2^12 二进制口径）
   四处包装帽 + 解析后显式栈 DFS 总闸（左深链迭代解析、递归遍历必须总闸）。
-固定点保持：stage1≡stage2（343566 B / 77427 指令）；`trirv_cc_deep.py`
+固定点保持：stage1≡stage2（343566 B / 77427 指令）；`cc_deep.py`
 8/8、语料差分 600 例 0 差异/0 错误、malloc e2e 16/16。
 **0.1.29 hermetic**：自举编译器重建运行库 `.trvo`（stage0≡stage1≡stage2h
 逐字节），stage2h 再编自身得 stage3h；self2h≡self3h（343566 B）+
@@ -431,10 +431,10 @@ C 语料各产 .trvo 逐字节比较）挖出两类静默错码并根修：
 trirv_cc 逐项一致；**L2 46 正例逐字节恒等 / 28 反例类码一致 / 0 FAIL**。
 根因修复：9-tryte varargs 内建（gen_va_start/va_arg + 序言 spill）、
 `VT_LLOCAL` 恰好一次取址（原双 LW 导致指针成员多解一层）、
-源码级 short→int。套件 `tests/trirv_selfhost_l2_tcc.py`。
+源码级 short→int。套件 `tests/selfhost_l2_tcc.py`。
 **0.1.32 通用后端三个 spike 面关闭**：T1 struct 按值传参/sret、
 T2 >8 栈参数与变参参数块（t6）、T3 45-trit 字面量（侧表+VT_BIGLIT+
-运行时物化，超域/常量上下文明确拒绝）；`tests/trirv_tcc_abi_e2e.py`
+运行时物化，超域/常量上下文明确拒绝）；`tests/tcc_abi_e2e.py`
 27/27、差分模糊 64 例（本地 100+100）0 分歧；tricpp 234,119 B，
 L2 仍 46/28/0。0.1.33 再收 T4（位域/_BitInt 明确拒绝）、T5（语料
 84，第二列 56/28/0）、T6a（tri-tcc 从源码双构建 tricpp+运行库逐字节
@@ -452,11 +452,11 @@ L2 仍 46/28/0。0.1.33 再收 T4（位域/_BitInt 明确拒绝）、T5（语料
 0.1.38：trirv_cc switch/case 常量通道根修——N_CASE 增存 45-trit
 `numw`，分发用 `load_imm128` 物化，禁止 `(int)` 窄化；修 2^31 编译
 失败（IMM7 overflow）与 2^63..2^64 静默不匹配。新套件
-`trirv_cc_case_const.py` 11/11、双列能力差异 `trirv_tcc_case_biglit.py` 5/5。
+`cc_case_const.py` 11/11、双列能力差异 `tcc_case_biglit.py` 5/5。
 0.1.39：数组尺寸 45-trit 解析 + 对象上限——维度只接受正整数字面量，
 单对象 ≤3^14=4,782,969 trytes，`ty_bytes` 逐维乘积检查；修 2^31/2^63
 静默小帧、2^64 误报 zero-size、3^45−1 运行期栈溢出。
-`trirv_cc_array_size.py` 17/17（含 typedef 数组）。
+`cc_array_size.py` 17/17（含 typedef 数组）。
 0.1.40：L0–L7 oracle 全面化——strict L1–L5（exit+stdout / 4×校验和 /
 生成 C 交宿主 clang / 负例对齐 / -O2/-Os+UBSan）、L6 语义变异模糊、
 L7 trirv_cc vs tri-tcc 运行时 57/57 一致；顺带修生成 C 按值类实参、

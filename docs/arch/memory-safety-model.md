@@ -62,7 +62,7 @@ ASan/UBSan 到底在测谁。决策原文见 [`ADR-53`](../ADR-53-MEMORY-SAFETY-
                                  要活到最后的负载 hoist 出去 (7198–7214)
                                · 静态局部初值子树 → GINIT_POOL，不随函数池死
  ④ 编译期强制                  实现标准锁（C23 派生子集档位 + 形态锁）     ✅ 已有
-    违反就编不过                · tests/trirv_selfhost_std_lock.py（205 项）
+    违反就编不过                · tests/selfhost_std_lock.py（205 项）
                                · 编译档位：-std=c23 -pedantic-errors -Wall -Wextra
                                · 词法 / 语法 / 位运算 / 断言 / 浮点 / _Generic 锁
                                · POSIX 宿主依赖白名单（现只放行 strdup）
@@ -81,7 +81,7 @@ ASan/UBSan 到底在测谁。决策原文见 [`ADR-53`](../ADR-53-MEMORY-SAFETY-
 | 持久池 | `CX.perm = &SYM.EXT_POOL`（12740）；`CompileCtx`（44–46） | O-1 | 间接：L3 固定点 + 堆探针；无泄漏检查 | —（编译器自身，无 guest 形态） |
 | 函数体池 | 建 7146–7150；销毁 11957 | O-1 | ASan UAF；逃逸漏 hoist 时 lower 后崩 | — |
 | 静态局部初值池 | 7198–7214 | O-1 | 同上 | — |
-| 类型池 | `type_ctx_new(NULL)`（12776）；`type.c:101–115`；`type_ctx_free`（`:117`，**未被调用**） | O-1 | 白盒类型套件 + 三列同源；`intern` 的 `ArenaMark` 回退 | `tests/corpus/trirv_type_whitebox.c` |
+| 类型池 | `type_ctx_new(NULL)`（12776）；`type.c:101–115`；`type_ctx_free`（`:117`，**未被调用**） | O-1 | 白盒类型套件 + 三列同源；`intern` 的 `ArenaMark` 回退 | `tests/corpus/type_whitebox.c` |
 | 记录块 | `RecBlock`（7277）；释放 7761 / 8129 / 8131 | H-5、O-1 | ASan UAF + 全量套件 | `tests/matrix/` 全模块 |
 | 字符串池 | `strdup` 7656–7658；释放 7690 / 8138 | O-1 | ASan（泄漏不在 ASan 默认报项，见 §六） | — |
 | 词法保存栈 | 430–433 宏；`tok_at` 434；段回收 441–457 | O-1 | `TRV_TOK_SELFTEST` 段边界 + 保存栈往返 | `tests/matrix/boundary.c` |
@@ -150,7 +150,7 @@ C 没有生命周期参数，等价约束只能靠「写下来 + 机检」。落
 ```
 
 三条可机检的约束（编号与 `hard-gates.md` 的 `G-MEM-2/3/4` 对齐；**前两条 2026-12-11 已落地**，
-落点 `tests/trirv_cc_ownership_lock.py`，22 项基线 / `--red` 44）：
+落点 `tests/cc_ownership_lock.py`，22 项基线 / `--red` 44）：
 
 1. **`G-MEM-2` / `O-1a` 登记完整（已落地）**：登记表里每一组，源码中有分配点、有释放点（或显式登记「进程级不释放」、
    欠账要写「从未被调用」）、使用路径计数 ≥2；缺一即红。**双向核对**：文档分组列表必须与锁表 id 列表相等
@@ -247,6 +247,6 @@ B3-a 之前部分账本里的「ASan 0」没实传第 3 参数，计数器恒为
 | 清单 | [`M5-pending.md`](../M5-pending.md)「内存安全与 sanitizer」 | M5 前评估、三步走、第二列替代 |
 | 决策 | [`ADR-53`](../ADR-53-MEMORY-SAFETY-STANCE.md) | 不重写 / 不内化 / 补两样 |
 
-**三条已全部落地（2026-12-11）**：`O-1a`/`O-1b` 在同一笔（`trirv_cc_ownership_lock.py` 22 项），
-`O-1c` 接在其后（`trirv_cc_hir_l3.py` 21 项 + 矩阵 12 例）。剩的只是 guest sanitizer 评估（挂 M5）。
+**三条已全部落地（2026-12-11）**：`O-1a`/`O-1b` 在同一笔（`cc_ownership_lock.py` 22 项），
+`O-1c` 接在其后（`cc_hir_l3.py` 21 项 + 矩阵 12 例）。剩的只是 guest sanitizer 评估（挂 M5）。
 §二 表的 ⑥ 已 ✅、⑤ 改「⚠️ 收窄」——它做的是冗余线索，不是冲突判定。

@@ -14,7 +14,7 @@
 - 其余（I/S/B）：(opcode, funct) 命中、funct2 任意（27 组合）
 - 词级打包：t0-2=opcode, t7-8=funct, t17-19=funct2（trit 权重 3^0/3^7/3^17，
   rd/rs1/rs2=0）——4478 个未定义逻辑组合的打包词全部 decode→None
-- 常绿守卫：tests/trirv_tri_isa_guard.py（审计数锁定 + 词级自洽，漂移即 FAIL）
+- 常绿守卫：tests/tri_isa_guard.py（审计数锁定 + 词级自洽，漂移即 FAIL）
 
 ## 2. 未定义角落——双 VM 行为统一（3b.5 实现记录）
 
@@ -34,7 +34,7 @@ isa.decode(0)  # = ADD（全零词是合法 ADD x0,x0,x0——初稿"全零词�
 # PyVM: _take_trap(CAUSE_ILLEGAL=2) → mtvec=0（复位向量）→ 重启循环
 #       → 步耗尽 (halted=False, exit=0)
 # CVM（3b.5 起）: take_trap(CAUSE_ILLEGAL,0,oldpc) → 同款重启循环
-# 守卫：tests/trirv_golden_e2e.py §8（双 VM × 2 样例；NOP 落穿会 exit=7，即退路退役证明）
+# 守卫：tests/golden_e2e.py §8（双 VM × 2 样例；NOP 落穿会 exit=7，即退路退役证明）
 ```
 
 ## 4. 关闭记录

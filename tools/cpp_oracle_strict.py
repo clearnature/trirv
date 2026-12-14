@@ -10,9 +10,9 @@
   L4  负例：前端拒绝 vs clang 拒绝；clang 接受项=子集白名单（NEG_SUBSET 显式入册）
   L5  clang -O0/-O2/-Os 自洽 + UBSan；test48 除零 UB 单独分类
 
-L0（Python/C/tri-tcc 产物恒等）由 tests/trirv_selfhost_l2*.py 覆盖，
-本工具不重复跑。L6 语义变异模糊见 tests/trirv_cpp_semantics_fuzz.py；
-L7 跨后端运行时见 tests/trirv_cpp_cross_backend.py。
+L0（Python/C/tri-tcc 产物恒等）由 tests/selfhost_l2*.py 覆盖，
+本工具不重复跑。L6 语义变异模糊见 tests/cpp_semantics_fuzz.py；
+L7 跨后端运行时见 tests/cpp_cross_backend.py。
 
 用法：
   python3 tools/cpp_oracle_strict.py [--only PATTERN] [--verbose]

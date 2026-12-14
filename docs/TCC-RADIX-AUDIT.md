@@ -21,7 +21,7 @@ TriRV 方言与 ABI。
    `tcc` 对 `int f(){ return 5; side(); }` 只发射 `mov w0,#5`，不发射
    side 调用，也没有 side 重定位。
 3. 修复：`tri_add_patch*` 增加 `if (nocode_wanted) return;`（4 行），
-   与 `greloca` 不变量对齐。TDD：`tests/trirv_tcc_deadcode.py` 5/5。
+   与 `greloca` 不变量对齐。TDD：`tests/tcc_deadcode.py` 5/5。
 4. **当前 TriRV 分支不是「进制中立」架构**：它是「二进制宿主 + TCC
    通用前端 + TriRV 专用后端 + 三值方言补丁」的组合。目标后端按 ISA
    硬编码是 TCC 的正常设计（x86/ARM/RISC-V 同理）；问题在通用层仍
@@ -119,7 +119,7 @@ struct TargetInfo {
 - **分类**：TCC 上游/RISC-V 架构假设向下栈；TriRV ABI 向上栈。
   这是**兼容/适配问题**，不是三进制本身；中性目标描述应把
   `stack_grows_up` / `stack_base` 作为 TargetInfo 字段。
-- TDD：`trirv_tcc_array_size.py` 12/12（1024/1M/3^14 运行，
+- TDD：`tcc_array_size.py` 12/12（1024/1M/3^14 运行，
   超界/2^31/2^63/2^64/3^45−1/负值/多维乘积拒绝，全局 300k 拒绝）。
 
 ## 7. 类按值语义（0.1.42）
@@ -160,7 +160,7 @@ struct TargetInfo {
     addr_unit_trits/char_trits`。
 - CLI：`trirv-tcc -print-target-info` 输出 18 个字段；非 TriRV 目标
   输出 `radix=2`。
-- TDD：`tests/trirv_tcc_targetinfo.py` 25 项（描述符 18 字段 + 6 个
+- TDD：`tests/tcc_targetinfo.py` 25 项（描述符 18 字段 + 6 个
   预定义宏 + guest sizeof/字宽探针）。
 - 差分验收（P1 完成判据）：
   - L2 第二列：57 正例字节恒等 / 33 反例类码一致 / 0 FAIL；
@@ -182,11 +182,11 @@ struct TargetInfo {
   `parse_type`），枚举常量 45-trit 全精度；修掉旧的 32-bit 截断
   （`3^45−1` 旧 exit 82 是截断伪值，现 `(int)A` 与直接字面量一致 = 255）。
 - TDD：
-  - `trirv_tcc_case_biglit.py` **11/11**（两列 2^64/3^45−1/多 case
+  - `tcc_case_biglit.py` **11/11**（两列 2^64/3^45−1/多 case
     排序/unsigned/合并/隐式 enum/负 enum/enum switch）；
-  - `trirv_tcc_case_range.py` **5/5**（GNU range、负/混合 range、
+  - `tcc_case_range.py` **5/5**（GNU range、负/混合 range、
     相邻合并、重复拒绝）；
-  - `trirv_cc_case_const.py` **11/11**。
+  - `cc_case_const.py` **11/11**。
 - 回归：L2 第二列 57/33、ABI 28/28、H1 243561B 双构建一致、
   L7 57/57、full gate **122/122 PASS**（热 59.9s；编译器变更后
   观测缓存失效的冷跑 281.7s 同样全绿）。
@@ -206,7 +206,7 @@ struct TargetInfo {
   .strtab/.shstrtab`；`main` 为 GLOBAL|FUNC；`.text` 字节与 TRV
   指令体逐字节相同。
 - 分派：输出名 `.o`/`.elf` → ELF，其余 → TRV（默认行为不变）。
-- TDD：`tests/trirv_tcc_writer.py` 20 项（双编译、TRV magic/exit、
+- TDD：`tests/tcc_writer.py` 20 项（双编译、TRV magic/exit、
   ELF 头/段/symtab、`.text` 与 TRV 指令体恒等）。
 - 边界：ELF 是检查/后续 loader 用对象，**不是** VM 直载格式；
   不宣称「ELF 可执行 TriRV 程序」。
@@ -226,7 +226,7 @@ struct TargetInfo {
     （`VT_STRUCT_MASK` 清理点与 `__tint2` 4-tryte 路径显式排除 tritN）。
 - ABI：存储统一 **9 tryte**；字段打包到 `ceil(N/5)` 需要新的窄容器
   与逐 N 存取，列为后续优化，不影响值语义。
-- TDD：`tests/trirv_tcc_tritint.py` **16/16**：sizeof、5/11/20/45
+- TDD：`tests/tcc_tritint.py` **16/16**：sizeof、5/11/20/45
   回绕、负值、unsigned、11→5 转换、int 提升、指针、结构体字段、
   数组、全局初值、0/46 拒绝。
 - binary view：继续走 octet 显式 API（`read8/write8/fread8`），

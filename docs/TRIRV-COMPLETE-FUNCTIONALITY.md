@@ -81,9 +81,9 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
 测试矩阵（已登记）：
 | 阶段 | 套件 | oracle |
 |---|---|---|
-| P1 | `tests/trirv_cc_type_unit.py` | 独立 `Type` ADT 单元断言 |
-| P3 | `tests/trirv_tcc_vla.py` + trirv_cc VLA 套件 | tri-tcc VLA / c-testsuite |
-| P6/P7 | `trirv_tcc_bitint` + trirv_cc `_BitInt` 套件 | Python int/GMP |
+| P1 | `tests/cc_type_unit.py` | 独立 `Type` ADT 单元断言 |
+| P3 | `tests/tcc_vla.py` + trirv_cc VLA 套件 | tri-tcc VLA / c-testsuite |
+| P6/P7 | `tcc_bitint` + trirv_cc `_BitInt` 套件 | Python int/GMP |
 
 ### P1
 - P1.1 `cc/trirv_type.[ch]`：`TypeKind`/`Type`/`TypeCtx`/interning。
@@ -96,15 +96,15 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
 
 执行记录：
 - 2026-12-04：P1.1–P1.3 + P1.4a（独立 declarator parser）已实现，
-  `tests/trirv_cc_type_unit.py` 通过；commit `7c9a8d5`。
+  `tests/cc_type_unit.py` 通过；commit `7c9a8d5`。
 - 2026-12-04：P1.4b 生产布局接入完成——`type.c` unity include；
   `ty_bytes_w` 的 struct/array 走 Type ADT（标量保留原生快路径）；
   `struct_type_cb` 占位+complete 支持自引用；`trirv_cc` L3 自编译、
-  深度/回审恢复。新增 `trirv_cc_type_fuzz.py`（随机 struct/数组/
+  深度/回审恢复。新增 `cc_type_fuzz.py`（随机 struct/数组/
   `__tint2` 布局，Python oracle），门禁 150/150。
 - 2026-12-04：P1.4c 声明/typedef 类型 canonicalize——`canon_type` 经
   Type ADT 生成规范类型串；struct tag 改为 ADT 持有副本（修复
-  `struct \x01` 悬垂）；新增 `trirv_cc_type_decl.py` 6 项；门禁
+  `struct \x01` 悬垂）；新增 `cc_type_decl.py` 6 项；门禁
   151/151。注意：`parse_decl` 的 token 流仍手工解析，尚未替换为
   `decl_parse`。
 - 2026-12-04：P1.4d `decl_parse` 接入生产 `parse_decl` 的复合声明符
@@ -113,7 +113,7 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
   （外层维度在前），multiarray 15/15、深度 12/12。
 - 2026-12-04：P1.5 起步——`Node.dtypes_adt`、`Global.adt`、`LocVar.adt`、
   `Member.adt` 已填充；`TRV_TYPE_ASSERT=1` 在 global_add/collect_decls
-  校验 ADT size 与字符串 ty_size 一致；新增 `trirv_cc_type_ast.py`。
+  校验 ADT size 与字符串 ty_size 一致；新增 `cc_type_ast.py`。
 - 2026-12-04：P1.5 表达式迁移——`expr_type_adt` 覆盖 N_VAR/INDEX/MEMBER/
   DEREF/ADDR/ASSIGN/CALL/UN/BIN；`addr_of` 的 N_INDEX 用
   `type_base`/`type_size`；eval 的 N_INDEX/N_MEMBER/N_DEREF 走
@@ -153,8 +153,8 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
   落隐式槽；`sizeof` 读运行时 size；VLA 形参退化为指针。
 - 向上栈：分配抬高 SP；块退出按 scope 标记恢复 SP；`break`/`continue`
   经块标记栈回退到循环入口；`return` 由函数尾声 `s0` 恢复。
-- 契约：`tests/trirv_vla_dual.py` 对同一 9 例分别跑 trirv_cc 与
-  tri-tcc，exit code 双侧一致；`tests/trirv_cc_array_size.py` 更新
+- 契约：`tests/vla_dual.py` 对同一 9 例分别跑 trirv_cc 与
+  tri-tcc，exit code 双侧一致；`tests/cc_array_size.py` 更新
   “非字面量局部数组=VLA”预期。
 - 边界：VLA 初始化器、三维及以上 VLA、`switch case` 内 VLA 生命周期
   未纳入本轮；负字面量维度诚实拒绝。
@@ -166,7 +166,7 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
 - 局部 VLA 同步升到 N 维（≤8）：分配时逐层写 stride 槽，
   `a[i]`/`a[i][j]` 按深度取槽；`sizeof(a)`/`sizeof(a[0])`/
   `sizeof(a[0][0])` 正确；3D/4D 已测。
-- 契约：`tests/trirv_cc_vmt_param.py` 18 项；双前端 VLA/VMT 18 项。
+- 契约：`tests/cc_vmt_param.py` 18 项；双前端 VLA/VMT 18 项。
 - 2026-12-07 补修（M2-3b）：解引用与指针运算此前取不到运行期步长（`(*p)[i][j]`、
   `(*p) + 1`、`&a[i] - a`、局部 VLA 的 `(*a)[j]` 等，至少自 M2-3a 收官起即错），步长表
   条目还会跨函数串用；现按「取下标 / 解引用 / 取地址 / 指针 ±」统一数深度，下标、
@@ -181,7 +181,7 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
   align 9）；复用既有 struct 按值参数/sret 返回 ABI。
 - 支持：花括号 `{re, im}` 初始化、`__real__`/`__imag__` 读写、
   复数 `+`/`-`、复数拷贝、复数数组/指针解引用、按值传参/返回。
-- 契约：`tests/trirv_cc_complex.py` 10 项（RED 0/10 → 10/10）；
+- 契约：`tests/cc_complex.py` 10 项（RED 0/10 → 10/10）；
   验证 pair stride=18、sizeof=18、加/减分量正确、sret 返回正确。
 - 边界：乘/除法、`conj`、`_Complex` 标量初始化（`z=1`）与浮点
   字面量解析未纳入本轮；tri-tcc 仍拒绝 `_Complex`。
@@ -191,7 +191,7 @@ tri-tcc VMT 形参根修（2026-12-04）：`int (*p)[m]` 的 VT_VLA 在声明符
 内层 ref 链，旧 `func_vla_arg` 只看顶层、且数组符号在非 TYPE_NEST
 时释放 `vla_array_str`，导致 prolog 的 stride 槽未初始化。修法：
 `func_vla_arg` 递归检查内层 VLA；token 保存条件加入 TYPE_PARAM。
-`trirv_tcc_vla.py` 新增指针到 VLA/全局维度/C23 typeof 3 项，12/12。
+`tcc_vla.py` 新增指针到 VLA/全局维度/C23 typeof 3 项，12/12。
 
 ### P3–P7
 按第 4 节顺序；每个特性先写 RED 测试，再实现，再双前端差分。
@@ -202,8 +202,8 @@ tri-tcc VMT 形参根修（2026-12-04）：`int (*p)[m]` 的 VT_VLA 在声明符
 - P8.3 自有 ELF ET_EXEC/loader；外部 GNU 互操作单列依赖。
 
 P8 执行记录（2026-12-04，`docs/P8-AUDIT.md`）：
-- 自有 ELF：`tests/trirv_tcc_elfobj.py` PASS（ET_REL 对象 + reader/
-  linker，两对象链接 exit 49）；`trirv_tcc_writer.py` PASS；`llvm-readelf`
+- 自有 ELF：`tests/tcc_elfobj.py` PASS（ET_REL 对象 + reader/
+  linker，两对象链接 exit 49）；`tcc_writer.py` PASS；`llvm-readelf`
   识别 ELF64 ET_REL、e_machine=243、完整节/symtab/rela；`.text` 与 TRV
   指令体逐字节一致。
 - ET_EXEC + VM 直接 ELF loader **未实现且非主线目标**：VM 只加载
@@ -223,28 +223,28 @@ P8 执行记录（2026-12-04，`docs/P8-AUDIT.md`）：
 （`TRV_L3_STAGE2=0` 关闭）。
 
 - 缺失 `#include` 硬报错 `file:line: fatal error: 'x.h' file not found`
-  （`trirv_cc_include.py` 14 项）。
+  （`cc_include.py` 14 项）。
 - `volatile` 解析入 Type ADT `quals`，访问不被寄存器缓存合并
-  （`trirv_cc_honest_reject.py` 17 项，含 `#pragma pack` /
+  （`cc_honest_reject.py` 17 项，含 `#pragma pack` /
   `__attribute__((packed))` 诚实拒绝）。
 - 静态初值常量折叠（地址常量/三元/逐 trit 位运算/比较，宿主与 guest
   逐值一致只用 `+ - * / %`；函数地址作数据初值、读非常量对象=诚实拒绝）
-  （`trirv_cc_static_init.py` 53 项）。
-- 变参调用根修（`trirv_cc_varargs.py` 16 项）：TRVO `FUNC name nparams v`
+  （`cc_static_init.py` 53 项）。
+- 变参调用根修（`cc_varargs.py` 16 项）：TRVO `FUNC name nparams v`
   带变参标志；原型登记形参数；已知签名非变参函数的实参个数检查；
   间接/函数指针调用一律布置参数块。背景见下「自举相关根因」。
 - 两例静默错码根修：数组退化指针算术（`*(a+i)` 基址被乘积冲掉；
-  `trirv_cc_ptr_arith.py` 31 项）、最内层作用域名字解析（外层后声明的
-  同名量抢走内层引用；`trirv_cc_scope.py` 14 项）。
+  `cc_ptr_arith.py` 31 项）、最内层作用域名字解析（外层后声明的
+  同名量抢走内层引用；`cc_scope.py` 14 项）。
 - TRV2 符号地址展开记录：旧驱动 TRV2 路径汇编两次，长分支弛豫令布局
   错位后函数地址展开静默错编（HEAD 实测 func/长函数×1、×2 两例 exit
-  20/154，期望 77；`trirv_cc_trv2_sym.py` 12 项）。
+  20/154，期望 77；`cc_trv2_sym.py` 12 项）。
 - `cc/type.c` 限定符集合改进制中立（除法取位，不用 `& |`）。
 - 自举容量根修：AST 在 gen+未定义引用扫描后释放、token 数组与预处理
   文本在语法分析后释放。stage1 自编译堆峰值 50,198,301/50,266,112
   （99.86%，末段大分配失败后 NULL 写砸穿低地址区：栈帧被毁、VM 以
   exit 0 停机且无产物）→ **38,271,519（76.1%）**。guest libc `malloc`
-  堆耗尽改为 `write(2, …)` + exit 134（`trirv_musl_e2e.py` 51 项）。
+  堆耗尽改为 `write(2, …)` + exit 134（`musl_e2e.py` 51 项）。
 - L3 新增 stage1/stage2 电池各 19 例（聚合初值/字符数组/指针数组/
   函数指针/局部变参/导入变参未给原型），产物与宿主逐字节一致。
 
@@ -283,15 +283,15 @@ P8 执行记录（2026-12-04，`docs/P8-AUDIT.md`）：
 
 | # | 缺陷 | 现象 | 根因 | 契约 |
 |---|---|---|---|---|
-| 1 | `switch` 内 `continue` | 跳垃圾标签，VM 静默 exit 0；`break` 把 sp 回卷到外层循环入口 | switch 只压 `LOOPEND`，不记 continue 目标/入口块深 | `trirv_cc_switch_ctrl.py` |
+| 1 | `switch` 内 `continue` | 跳垃圾标签，VM 静默 exit 0；`break` 把 sp 回卷到外层循环入口 | switch 只压 `LOOPEND`，不记 continue 目标/入口块深 | `cc_switch_ctrl.py` |
 | 2 | VLA 标记悬空指针 | **输出非确定**：4 个 VLA 兄弟块 6/6 次编译失败，6 个块指令数 256/259 随机 | `loc_new()` 返回指向 `LOC` 的指针，`LOC` 倍增 realloc；`VLA_MARK` 存指针、N_DECL 里 `v` 跨 `loc_new` 续用。ASan：heap-use-after-free @ gen_stmt_r | 同上 B 组 |
 | 3 | 块标记栈定长 64 / VLA 标记槽定长 256 | 超深嵌套静默跳过 push 照常 pop（记账漂移）；scope≥256 的 VLA 不回收栈 | 定长数组 | `BLKMARK` 动态化；VLA scope 上限诚实拒绝 |
 | 4 | 声明/标签作单语句体 | `if (c) int x;` 静默编过（名字泄漏）；`while (c) lab: x;` 的 x 变无条件 | parse_stmt 兼作块项解析 | 诚实拒绝 |
-| 5 | 预处理器变参宏 | **挂死**：c-testsuite 00083/84/85/97 >300s 不返回 | 形参表遇非标识符字符（`...`）原地死循环 | `trirv_cc_pp.py` 26 项（14→26） |
+| 5 | 预处理器变参宏 | **挂死**：c-testsuite 00083/84/85/97 >300s 不返回 | 形参表遇非标识符字符（`...`）原地死循环 | `cc_pp.py` 26 项（14→26） |
 | 6 | 预处理器静默截断 | 宏体 >4095、宏名/形参名超长、宏表 >512、实参 >16 静默丢弃 | 定长缓冲 | 动态化 / 硬错误 |
 | 7 | 赋值/`++` 目标无左值检查 | `a + b = 5`、`f() = 7`、`(a*2)++`、数组整体赋值静默编过 | 无检查 | 诚实拒绝（const 写保护仍未做） |
-| 8 | 复合赋值 × 非平凡左值 | **静默错编**：`*getp() += 5`、`p[i++] += 1`、`get()->b += a` 的地址副作用执行两次（tri-tcc/宿主一次；`i++` 推进 2）。L6 变异模糊 fz0046 挖出 | 解析期展开 `N_ASSIGN{l=lv, r=Bin(op, lv, r)}`，r 与 l 共享 lv 节点，求值与存储各走一遍 | `collect_decls` 按语句站点分配帧内地址槽；地址求一次入槽，两侧左值换成 `*槽`。`trirv_cc_compound_lvalue.py` 27 项 |
-| 9 | 调用点活跃临时 ≥8 | **静默错编**：`v[0]+(v[1]+…+(v[7]+f()))` 宿主 136、trirv_cc 44 | 非叶子函数 `TPOOL[7]==a0`；调用后按序恢复活跃临时把 a0 里的返回值冲掉 | 先恢复其余临时 → 返回值挪进新临时 → 最后恢复 a0。`trirv_cc_expr_depth_vla.py` 56 项 |
+| 8 | 复合赋值 × 非平凡左值 | **静默错编**：`*getp() += 5`、`p[i++] += 1`、`get()->b += a` 的地址副作用执行两次（tri-tcc/宿主一次；`i++` 推进 2）。L6 变异模糊 fz0046 挖出 | 解析期展开 `N_ASSIGN{l=lv, r=Bin(op, lv, r)}`，r 与 l 共享 lv 节点，求值与存储各走一遍 | `collect_decls` 按语句站点分配帧内地址槽；地址求一次入槽，两侧左值换成 `*槽`。`cc_compound_lvalue.py` 27 项 |
+| 9 | 调用点活跃临时 ≥8 | **静默错编**：`v[0]+(v[1]+…+(v[7]+f()))` 宿主 136、trirv_cc 44 | 非叶子函数 `TPOOL[7]==a0`；调用后按序恢复活跃临时把 a0 里的返回值冲掉 | 先恢复其余临时 → 返回值挪进新临时 → 最后恢复 a0。`cc_expr_depth_vla.py` 56 项 |
 | 10 | 局部 VLA 维度表达式不在预遍历内 | **静默错编**：`int g(int n){ int v[n + f(1)]; … }` 的 n 变成 f 的返回值；函数被当叶子（ra 不存、形参留 a 系） | `has_any_call/has_call/max_args/call_argblk_walk/sret_slot_walk` 都不走 `dvla_dims` | 五个预遍历补走维度表达式 |
 | 11 | VLA 判定只看 `[` 后首 token | `int v[2 * n]` 被当定长数组，定长路径报 `expect ']'`（诚实但错拒合法 C） | `is_vla_decl_ahead` 的首 token 启发式 | 扫到配对 `]`：出现标识符/`sizeof` 即运行期维度 |
 | 12 | `_Complex` 的 Bin 落到通用数值路径 | `s = a + b` 作声明初始化式/实参：两个"值=首地址"的操作数被 ADD 成悬空地址再整块拷贝（实测 0,0） | 逐分量加减只在 `c = a ± b`/`c ±=`/`return a ± b` 三处拦截 | 其余上下文诚实拒绝；`_Complex` 复合赋值的地址双求值同 #8 修复 |

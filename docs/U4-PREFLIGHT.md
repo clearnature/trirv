@@ -76,7 +76,7 @@ U3 收缩令在 `is_narrow_int_type`（5111–5115）和 `float_conv_ok`（5136�
    `internal: F conversion without raw-move slot`。
 3. **契约面**：`float_conv_ok` 的 5136/5137 两行窄化排除要按 U4-a 放行面**逐形态转正**，
    不能整行删——指针/数组/结构/复数（5126–5132）的拒绝要保留。
-4. **RED 锁先行**：`tests/trirv_cc_float_convert.py` 扩 U4-a 组（≥8 形态：
+4. **RED 锁先行**：`tests/cc_float_convert.py` 扩 U4-a 组（≥8 形态：
    `(char)3.9`、`(_Bool)0.0`、`(_Bool)2.5`、`(__tbool)1.0`、`(_BitInt(4))9.0`、
    `(__tint2)1.0`、窄化源 `char c=(char)3; double d=c;` 等），`--red` 变异必须真红。
 5. **对拍**：每子笔 ≥20 例 cc / tri-trit / VM 三列对拍，XPASS 归零。
@@ -160,7 +160,7 @@ static int type_has_complex(Type *t){
 mx455 回 0.5s。将来若需 >16 层嵌套复数，须换**结构指纹判环**（按 `type_to_string` 规范化
 串而非指针）替代 visited 指针集，并同步提 seen 容量——不再是简单调 depth 数字。
 
-性能锁订正：`tests/trirv_cc_complex_nested.py` 的 mx455 锁从"只看 returncode"（假绿：
+性能锁订正：`tests/cc_complex_nested.py` 的 mx455 锁从"只看 returncode"（假绿：
 180s 超时内编过即通过）改为**真计时 <5s**（12s subprocess timeout 兜底）。
 RED 自证：临时删 depth 上限 → mx455 超时真红；恢复后 0.5s 真绿。
 

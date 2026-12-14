@@ -147,10 +147,10 @@
   提交版 `HEAD:tri-isa.h` 里 `TRI_FENCE_I_*` 宏 0 个、CSR 高区 `_H_OP` 宏 0 个，工作树分别
   4 个和 6 个【亲核】。批次 1 的 1.7、1.9 写的是「tri-isa.h 重生成（102→103→109，守卫逐字一致）」，
   再生结果没有进 tinycc 的提交。
-- 采集期间 trirv 工作树多次出现未提交改动（先后见到 `cc/cc.c`、`tests/trirv_tdd_contract.py`、
+- 采集期间 trirv 工作树多次出现未提交改动（先后见到 `cc/cc.c`、`tests/tdd_contract.py`、
   `debugger/dbg.py`）【亲核】。
 
-**后果** 按快照检出两仓，得到的不是被测的那棵树；`gen_tri_isa_h.py --check` 的「绿」依赖一个
+**后果** 按快照检出两仓，得到的不是被测的那棵树；`gen_isa_h.py --check` 的「绿」依赖一个
 未提交文件。
 
 **参照** 回执哈希绑定源码、改源码即失效（数学库 `docs/ledger/README.md:3-4`）。
@@ -162,16 +162,16 @@
 
 **事实**
 - `tests/run_all_tests.py:150` 注册的套件显示名是「musl→tri-tcc 多TU 3 组 30 断言」。
-  实际执行：`python3 tests/trirv_tri_musl_e2e.py` 输出
+  实际执行：`python3 tests/tri_musl_e2e.py` 输出
   「tri-tcc 未构建（…/tests/tinycc/trirv-tcc 不存在）—— 全部 SKIP /
   tri-musl 契约：0 PASS / 0 FAIL / 3 组 SKIP」，退出码 0【亲核，已执行】。
   脚本里 `TCC` 指向 `tests/tinycc/trirv-tcc`，第二道守卫指向 `tests/musl/src/string`
-  （`tests/trirv_tri_musl_e2e.py:24, 28, 198-205`），两处都不存在；真实二进制在
+  （`tests/tri_musl_e2e.py:24, 28, 198-205`），两处都不存在；真实二进制在
   `tinycc/trirv-tcc`，musl 在 `third_party/musl`。该文件最后一次改动是目录重组 `f941adb`
   （2026-11-22）【亲核】。此后每一次「全绿」里这一套都是 0 断言。
   `docs/PROJECT_AUDIT_BRIEF.md:109-110` 的「musl 多 TU 30 断言」以此为据。
-- 三套在 tri-tcc 未构建时打印 SKIP 并 `exit(0)`：`tests/trirv_tri_tcc_e2e.py:417-420`、
-  `tests/trirv_tri_isa_guard.py:43-46`、`tests/trirv_difftest_tcc.py:99-101`【亲核】。
+- 三套在 tri-tcc 未构建时打印 SKIP 并 `exit(0)`：`tests/tri_tcc_e2e.py:417-420`、
+  `tests/tri_isa_guard.py:43-46`、`tests/difftest_tcc.py:99-101`【亲核】。
   `tools/build.sh` 不构建 tinycc【取证】。本机 `tinycc/trirv-tcc` 存在，这三套在本机实际在跑；
   换到任何新克隆或 CI，它们计 PASS 而什么都不测。
 - `isa/test_isa_completeness.py:148` 写死 `CVM = "/tmp/trirv_vm_test"`，§C「Python VM vs C VM
@@ -182,7 +182,7 @@
   **已处置（2026-11-24）**：三处路径解析合并为 `vm/bin/trirv_vm`，缺失或比源码旧时按需构建，
   构建失败判 FAIL 而不是跳过。隔离副本实测：无二进制 → 自建后 86/86；无编译器 → `[FAIL]`、
   退出码 1。连同其余系统 `/tmp` 依赖一并迁入项目目录，见 §8「已处置」。
-- `tests/trirv_crt_e2e.py:174` 的「双 VM 一致」段以 CVM 文件存在为前提；
+- `tests/crt_e2e.py:174` 的「双 VM 一致」段以 CVM 文件存在为前提；
   同文件 `:65-69` 的 `run_cvm` 是恒返回 `(0, b"")` 的死桩【亲核】。
 - 运行器只看退出码与 `FAIL_PAT`（`tests/run_all_tests.py:176-178, 236-239`），`SKIP` 不在
   失败模式里；`SUITES` 也不带每套的最小用例数。
@@ -191,8 +191,8 @@
 门禁脚本自身过期要明写「不是被测对象的错」（数学库 `memory/lessons-agda-traps-2026-10.md:84-86`）。
 
 **建议**
-1. 修 `trirv_tri_musl_e2e.py` 的三处路径（改动很小，建议作为下一个提交）。
-2. `trirv_difftest_tcc.py`、`trirv_tri_tcc_e2e.py`、`trirv_tri_isa_guard.py` 的
+1. 修 `tri_musl_e2e.py` 的三处路径（改动很小，建议作为下一个提交）。
+2. `difftest_tcc.py`、`tri_tcc_e2e.py`、`tri_isa_guard.py` 的
    「前提缺失」改为非零退出，或由运行器给单独状态 SKIP 且不计入 PASS。
 3. `test_isa_completeness.py` 的 CVM 路径改指 `vm/bin/trirv_vm`，由运行器的
    `_build_binaries` 负责构建。
@@ -204,12 +204,12 @@
 
 | # | 文档/名称说的 | 代码实际做的 | 锚点 |
 |---|---|---|---|
-| 1 | 「四路一致」（双工具链 × 双 VM） | `run_vm` 只要 CVM 输出含 `exit=` 就返回 CVM 的退出码；`/CVM` 与 `/PyVM` 两列调用同一个函数、同一参数，PyVM 只是 CVM 无输出时的后备 | `tests/trirv_difftest_tcc.py:80-85, 115-116`；`run_all_tests.py:151`；`TASKS.md` 2.8；`PROJECT_AUDIT_BRIEF.md:109-110`【亲核】 |
-| 2 | 文件差分「比较退出码、输出、步数」 | 只取 stderr 里 `exit=` 一个词 | `tests/trirv_dual_fuzz.py:149-153`；`TASKS.md` 2.5【亲核】 |
-| 3 | 引擎差分的终态比对 | 只比 `(exit_code, halted, steps)`，寄存器与内存不在内 | `tests/trirv_dual_fuzz.py:96`【亲核】 |
-| 4 | 「变异自检（7/30 检出率证明能红）」 | 通过条件是 `detected != 0`，30 例里 1 例即过；实测 7 例，另 23 例变异未被检出 | `tests/trirv_dual_fuzz.py:117`；`TASKS.md` 2.4–2.5【亲核】 |
-| 5 | 生成器护栏 | 越窗程序被 `continue` 跳过，`agree` 没有下限 | `tests/trirv_dual_fuzz.py:90-93, 102`【亲核】 |
-| 6 | 生成器声称覆盖 TC | 词表只有 C-ADDI、向前 C-BEQ/C-BNE、link=0 固定 −4 的 C-J；全宽只有 ADDI/ADD/SUB/SLTU/XOR/SLLI；寄存器只有 5–12。帧相对访存、C-JAL、向后条件分支、JALR、访存、乘除都不在随机差分里 | `tests/trirv_dual_fuzz.py:22-61`【亲核】 |
+| 1 | 「四路一致」（双工具链 × 双 VM） | `run_vm` 只要 CVM 输出含 `exit=` 就返回 CVM 的退出码；`/CVM` 与 `/PyVM` 两列调用同一个函数、同一参数，PyVM 只是 CVM 无输出时的后备 | `tests/difftest_tcc.py:80-85, 115-116`；`run_all_tests.py:151`；`TASKS.md` 2.8；`PROJECT_AUDIT_BRIEF.md:109-110`【亲核】 |
+| 2 | 文件差分「比较退出码、输出、步数」 | 只取 stderr 里 `exit=` 一个词 | `tests/dual_fuzz.py:149-153`；`TASKS.md` 2.5【亲核】 |
+| 3 | 引擎差分的终态比对 | 只比 `(exit_code, halted, steps)`，寄存器与内存不在内 | `tests/dual_fuzz.py:96`【亲核】 |
+| 4 | 「变异自检（7/30 检出率证明能红）」 | 通过条件是 `detected != 0`，30 例里 1 例即过；实测 7 例，另 23 例变异未被检出 | `tests/dual_fuzz.py:117`；`TASKS.md` 2.4–2.5【亲核】 |
+| 5 | 生成器护栏 | 越窗程序被 `continue` 跳过，`agree` 没有下限 | `tests/dual_fuzz.py:90-93, 102`【亲核】 |
+| 6 | 生成器声称覆盖 TC | 词表只有 C-ADDI、向前 C-BEQ/C-BNE、link=0 固定 −4 的 C-J；全宽只有 ADDI/ADD/SUB/SLTU/XOR/SLLI；寄存器只有 5–12。帧相对访存、C-JAL、向后条件分支、JALR、访存、乘除都不在随机差分里 | `tests/dual_fuzz.py:22-61`【亲核】 |
 | 7 | ADR-31「每档 5 次取中位数」、基准集「fib、qsort、串操作、memcpy」 | 取最小（打印也是「取最小」，docstring 写中位数）；实际基准是 fib/sumloop/axpy | `tests/run_perf.py:2, 23, 40`；`DECISIONS.md:290-291`；`PERF_REPORT.md:483`【亲核】 |
 | 8 | 「全部 docs 首部加状态行」，验收是「前 10 行含『状态：』」 | 11 份文档的状态行是同一句模板「进行中（ADR-32 批次 2.15 统一补标——该文档未逐份定稿，收官时更新）」；`README.md`、`cc/CC_寄存器式编译器说明.md`、`docs/PROJECT_AUDIT_BRIEF.md` 没有状态行 | `TASKS.md` 2.15；`grep -l "统一补标" docs/*.md` → 11【亲核】 |
 
@@ -237,7 +237,7 @@
 | 停机后仍有挂起的定时器中断 | — | `step()` 先查 `!v->halted`，`NEXT()` 宏不查；两条 C 引擎在 exit 之后的 CSR 终态可能不同（可观测性未验证） | `vm/vm.c:1016, 1094-1097` |
 
 现有测试没有一处触达这些角落：随机生成器只用 `isa.encode` 产生的合法编码，TC 寄存器号只取
-0–7。`tests/trirv_csr_diff.py` 的非法指令用例两 VM 退出码相同，因为只比退出码【取证】。
+0–7。`tests/csr_diff.py` 的非法指令用例两 VM 退出码相同，因为只比退出码【取证】。
 `docs/TC_COMPRESSION_DESIGN.md` §3–§4 只有字段映射表，没有「合法/非法编码」一节。
 ADR-01 要求扩展落地四件套里有「规范条目」，TC 的这一条不完整。
 
@@ -260,7 +260,7 @@ ADR-01 要求扩展落地四件套里有「规范条目」，TC 的这一条不�
 | 同上 `:596, 701, 870-872` | 「T-LIT…未实现」「74 条指令」「方案 A：精确 72 位视图…`<< >>` 仍硬报错」 | 均为 11-22、11-23 之前的状态 |
 | 同上 `:912-913` 对 `docs/TC_COMPRESSION_DESIGN.md:20` | 「立即数单位保持『槽』而非改为『tryte』」 | TRV2 流制：跳转目标是 tryte 偏移 |
 | `docs/TC_COMPRESSION_DESIGN.md:68-70` 对 ADR-03/04 | 「opcode 24 = TC 组 2（预留：C-JAL…留待 B1 拍板）」 | 已定：走 sf5、不开 opcode 24 |
-| `docs/COVERAGE_MATRIX.md:2` 对 `:10-12, 29` | 「快照（批次 1.11 补缺前）」 | 表里已有 `trirv_golden_e2e.py` 的命中；「→ 1.12 手算补缺」一节是空的 |
+| `docs/COVERAGE_MATRIX.md:2` 对 `:10-12, 29` | 「快照（批次 1.11 补缺前）」 | 表里已有 `golden_e2e.py` 的命中；「→ 1.12 手算补缺」一节是空的 |
 | `docs/TASKS.md` 批次 1 的原始清单、B4a–d、C1–C5 | 全是 `[ ]` | 对应事项均已决定或完成 |
 | `docs/TASKS.md` 归档表 | 两行都叫「trirv_cc 内建」，提交号不同（`0ed086e` / `0fa2417`） | — |
 | `README.md` | `:4` 最后核对 11-19；`:111-112`「C 的 `& \| ^`…编译器现在明确报错」；`:121-122`「无 FENCE.I、TC 压缩未实现、无 F/D/V」；`:137`「LLVM…已搁置」；`:163`、`:177`、`:181` 三个套数 | `:267-272`（位运算直发）；FENCE.I/TC/F 均已落地；ADR-18 批次 10；实际 62 套 |
@@ -353,7 +353,7 @@ C 方言限制的诚实清单。
 
 **事实**
 - ADR-28② 要求「每条指令和扩展都要有不靠运行 VM 得出的期望值」。落地情况：专门套件
-  `tests/trirv_golden_e2e.py` 是 26 项、覆盖 18 条指令【取证】；指令总数 109。
+  `tests/golden_e2e.py` 是 26 项、覆盖 18 条指令【取证】；指令总数 109。
 - 黄金与实现出现分歧的记录共 7 次，全部以修正期望值收场：1.12「三次自摆乌龙……全部由
   『实现与模型自洽性检查』定位后修正期望」；1.10「黄金断言三次自摆乌龙」；1.5「oracle 手算错
   9→12 由双档一致定位」（均见 `docs/TASKS.md` 批次 1 的完成记录）。记录里没有一次
@@ -389,7 +389,7 @@ wasm 的 f64 路径（53 bit 尾数可被 TF45 精确承载）不受影响【推
 **参照** sov-math 把「近似」在名字和文档里显式标出（`…Approx`，`README.md:61`）。
 
 **建议（拍板）** 立 ADR「F 扩展算术语义口径」：规范语义定为 TF 精确运算 + 向最近舍入；
-VM 现行为登记为已知偏差并给出误差界；用 `tests/trirv_float_libc_e2e.py` 已有的 Fraction 精确
+VM 现行为登记为已知偏差并给出误差界；用 `tests/float_libc_e2e.py` 已有的 Fraction 精确
 oracle 给 F 指令补独立参照（TF20 的尾数域只有 242 个值，可以按尾数全枚举）。
 
 ### B4 [P2] 「RISC-V 对齐」没有 RISC-V 参照；差异表不全
@@ -444,7 +444,7 @@ qemu-riscv32 跑同一批程序对拍；位运算、移位、回绕域明确排�
 **事实**
 - B0 把 syscall 表定为「虚拟设备接口」（`docs/TASKS.md` B0 节），但它手维护在 4 处：
   `vm/vm.c:690-700`、`vm/trirv_vm.py:22-73`、`cc/cc.c:1769-1771`、
-  `libc-musl/musl_tri/arch_tri/syscall_tri.h`，另有 3 份文档。记忆里两次踩到「白名单双点」
+  `libc-musl/musl/arch/syscall.h`，另有 3 份文档。记忆里两次踩到「白名单双点」
   就是这种结构的症状。
 - 容器的版本字段读入后从不比较（`vm/vm.c:1243-1244, 1275`）【亲核】。
 - 没有任何特性发现机制：ADR-06 规定身份类 CSR 读 0 即合规（`docs/DECISIONS.md:59`），
@@ -585,7 +585,7 @@ sov-math 的等价性分级；ADR-21 给 wasm 换了与实现无关的刻度，l
 
 **建议**
 1. 6.1 的验收物改为「函数级证据表」：每个函数 × {编译通过 / 行为断言 / 与上游测试集对拍 /
-   musl_tri 重写}。
+   musl 重写}。
 2. 引入与实现无关的刻度：musl 自带的 libc-test 或 picolibc 测试集的通过数【建议】。
 3. 二进制敏感惯用法改成编译期诊断或预处理期 SKIP（现在是放行），至少覆盖 `|32`、`&~0x`、
    `>>n`/`<<n` 的非移位用途、`(x/256 | x*256)` 这几种形状。
@@ -650,10 +650,10 @@ STRICT，运行器默认设置（`tests/run_all_tests.py:220`）；`tools/export
 
 ### E3 [P3] 批量脚本硬编码本机路径；`-l` 产物只压不修
 
-`libc-musl/batch_musl_compile.py:10-11, 49, 70`、`batch_musl_tri_tcc.py:25-27` 写死
+`libc-musl/batch_musl_compile.py:10-11, 49, 70`、`batch_musl_tcc.py:25-27` 写死
 `/Users/zesheng/ai-lab/trirv/…`。`.gitignore:12-13` 用 `**/-l` 压掉批量脚本误生成的文件，
 注释写「反复出现，根治」；根因是测试把 `"-l"` 传到了 `trirv_cc` 的第 3 个参数（汇编清单输出）
-位置（`tests/trirv_link_e2e.py:170`；`cc/cc.c:4146-4148`）【取证】。仓库根目录现存一个
+位置（`tests/link_e2e.py:170`；`cc/cc.c:4146-4148`）【取证】。仓库根目录现存一个
 85 KB 的 `-l`【亲核】。
 
 **建议** 路径相对脚本位置解析；修参数解析或改测试的调用方式，然后删掉那条 ignore。
@@ -697,8 +697,8 @@ STRICT，运行器默认设置（`tests/run_all_tests.py:220`）；`tools/export
   它们引用的 `/tmp` 输入文件早已不存在，属于当时的实验记录。
 
 **下一个提交（纯修复，不需要拍板）**
-- A3-1：`trirv_tri_musl_e2e.py` 三处路径。
-- A4-1：`trirv_difftest_tcc.py` 的 PyVM 列真走 PyVM。
+- A3-1：`tri_musl_e2e.py` 三处路径。
+- A4-1：`difftest_tcc.py` 的 PyVM 列真走 PyVM。
 - A3-3：`test_isa_completeness.py` 的 CVM 路径。
 - A2：提交 `tri-isa.h`。
 
@@ -761,7 +761,7 @@ cd ~/ai-lab/trirv
 git remote -v                                         # A1：应为空
 git -C tinycc rev-list --left-right --count HEAD...origin/trirv   # A1：20 0
 git -C tinycc status --short                          # A2：M tri-isa.h
-python3 tests/trirv_tri_musl_e2e.py; echo $?           # A3：0 PASS / exit 0
+python3 tests/tri_musl_e2e.py; echo $?           # A3：0 PASS / exit 0
 ls -la /tmp/trirv_vm_test                              # A3：11-18 的旧二进制
 grep -n "cregs\[rd&7\]" vm/vm.c                  # A5
 grep -n "CAUSE_ILLEGAL" vm/vm.c                  # A5：只有定义

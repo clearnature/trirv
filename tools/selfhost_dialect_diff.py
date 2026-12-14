@@ -9,7 +9,7 @@
 残留的「二进制语义假设」（如 d->fu^1 的 XOR：gcc 二进制、方言逐 trit）。
 
 语料：cpp/c/*.c + cc/cc.c + cc/libc.c + cc/musl.c
-+ cpp/c/port/tri_port_rt.c。用 .trvo 目标（免 main/免链接）。
++ cpp/c/port/port_rt.c。用 .trvo 目标（免 main/免链接）。
 """
 import glob
 import os
@@ -39,7 +39,7 @@ def corpus():
     fs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "*.c")))
     fs += [os.path.join(ROOT, p) for p in
            ("cc/cc.c", "cc/libc.c", "cc/musl.c",
-            "cpp/c/port/tri_port_rt.c")]
+            "cpp/c/port/port_rt.c")]
     return fs
 
 
@@ -59,7 +59,7 @@ def main():
     for nm, src, extra in [
             ("libc", "cc/libc.c", []),
             ("musl", "cc/musl.c", []),
-            ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"])]:
+            ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"])]:
         lib = os.path.join(OUT, nm + ".trvo")
         r = run([stage0, src, rel(lib)] + extra, timeout=120)
         if r.returncode != 0:

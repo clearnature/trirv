@@ -215,7 +215,7 @@
 
 | 段 | 代码位置（现状 → 目标） | 不变量（拟） | 违反检测（拟） | 形态矩阵（拟） |
 |---|---|---|---|---|
-| 转换判据 | `float_conv_ok` 等 → `hir_conv_classify` | I-38：转换只有一份语义，三条路径同值 | `tests/trirv_cc_conv_matrix.py`（生成式矩阵） | `tests/matrix/conversion.c` |
+| 转换判据 | `float_conv_ok` 等 → `hir_conv_classify` | I-38：转换只有一份语义，三条路径同值 | `tests/cc_conv_matrix.py`（生成式矩阵） | `tests/matrix/conversion.c` |
 | Lower | `eval_*` / `gen_*` → `lower_*` | I-39：每个值节点带类型，表示不同的转换都是显式节点 | 类型关口自检 + `--red` 变异 | `tests/matrix/typed_hir.c` |
 | 类型关口 | 无 → `hir_verify` | I-40：类型错误不下降；调用签名与 sret 一致 | N-M4-2 / N-M4-4 的负例语料 | `tests/matrix/call_abi.c` |
 | 后端 | 代码生成半区 → 只读 `ty` | I-41：后端不出现 `Node` 与 `expr_type_adt` | 实现标准锁加棘轮 | 第二生产者测试 |

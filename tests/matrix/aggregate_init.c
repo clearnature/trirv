@@ -5,10 +5,10 @@
     期望值 = clang 编译本文件跑出来的输出，不手写。
   · 错误形态（@reject）：宿主与 trirv_cc 都必须拒绝，注释里是完整程序，`|` 后是 trirv_cc 诊断必须包含的子串。
   · 能力上限（@limit）：宿主接受、trirv_cc 硬报错——放 boundary.c。
-运行器：tests/trirv_cc_matrix.py（每个形状在 trirv_cc 上单独编一个程序，VM 退出码与宿主读数逐形状比对）。
+运行器：tests/cc_matrix.py（每个形状在 trirv_cc 上单独编一个程序，VM 退出码与宿主读数逐形状比对）。
 
 这个文件是给人读、给人扩的「代表形态」；逐形态穷举的机器检查在三个套件里：
-  tests/trirv_cc_init_designator.py 529 项、trirv_cc_init_matrix.py 632 项（含花括号省略 168）、trirv_cc_zero_contract.py 19 项。
+  tests/cc_init_designator.py 529 项、cc_init_matrix.py 632 项（含花括号省略 168）、cc_zero_contract.py 19 项。
 动初始化落位引擎（解析 / 脱糖 / 展开任一段）时：在这里加形状（至少 3 正例 + 3 边界），在套件里加穷举，
 不变量见 docs/INVARIANTS.md §二，图见 docs/arch/aggregate-init-engine.md。
 */

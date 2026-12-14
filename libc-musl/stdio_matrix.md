@@ -47,8 +47,8 @@ __fopen_rb_ca fopen freopen tmpfile rename remove tempnam tmpnam(pclose/popen �
 
 ### 2.3 internal 头（stdio_impl.h / libc.h / locale_impl.h）
 - stdio_impl.h：FILE 结构（read/write 指针、缓冲、锁、cookie）—— musl 原样
-  编译的锚点，**不改结构**（凡改结构即违背「上游 vendor 只读 + musl_tri 重写层」
-  分工——本批次策略：stdio 优先原生直编，编译不过的文件才进 musl_tri 重写层）。
+  编译的锚点，**不改结构**（凡改结构即违背「上游 vendor 只读 + musl 重写层」
+  分工——本批次策略：stdio 优先原生直编，编译不过的文件才进 musl 重写层）。
 - libc.h：仅 `LFS64(x)` 弱别名宏 —— 预处理规则剥别名（参照 preprocess_musl 现行面）。
 - locale_impl.h：仅 T3 文件引用 → 批次 7。
 
@@ -63,7 +63,7 @@ vfprintf.c `#include <math.h>` + 内部 long-double 位数组（musl 的
 `__floatsend`/整数分解路径）→ 三值浮点需映射 TF45（ADR-26 M5）。探针预期：
 **字节版浮点转换可先走 fmt_e2e 既有 TF45 格式化实现**（trirv_libc 已有
 契约 15 项），musl 原生浮点段（long double 位数组）依 6.8 探针结论裁决
-——原生编译不过则该段走 musl_tri 重写（TF45 直连），不阻塞 T1/T2 主线。
+——原生编译不过则该段走 musl 重写（TF45 直连），不阻塞 T1/T2 主线。
 
 ## 3. 批次 6 执行序（依本矩阵定档）
 
@@ -80,6 +80,6 @@ vfprintf.c `#include <math.h>` + 内部 long-double 位数组（musl 的
 
 - stdio_impl.h 的 `struct _IO_FILE` 含函数指针与 union 布局 —— trirv_cc 的
   struct 能力（按值/嵌套/成员指针）已在 link/struct 契约覆盖，FILE 跨 TU
-  字段访问是第一批真实压力面；失败文件降级 musl_tri 重写层，逐个入册。
+  字段访问是第一批真实压力面；失败文件降级 musl 重写层，逐个入册。
 - `gets.c`（usleep 级危险 API）照编（musl 原样），契约不调用。
 - `fopencookie/ext/ext2`：cookie IO 面罕见但纯函数指针 —— 纳入 6.10 批量编译。

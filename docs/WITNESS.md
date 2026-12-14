@@ -2,7 +2,7 @@
 
 > witness-sat 形态产品化：昂贵求解产「结果 + 见证」，独立廉价校验器
 > 验见证不重做搜索。本文件 = 对外能力规格（v1，2026-11-26）。
-> 实现：libc-musl/musl_tri/witness.c；契约：tests/trirv_witness_e2e.py
+> 实现：libc-musl/musl/witness.c；契约：tests/witness_e2e.py
 > （**14 PASS / 0 FAIL**，py VM + CVM 双跑）。
 
 ## 对外承诺（产品要求）

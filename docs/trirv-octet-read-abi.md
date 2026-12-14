@@ -44,6 +44,6 @@ o = lo + 243 * hi
 
 ## 5. 验收
 
-`tests/trirv_cc_binread.py`：宿主文件字节 0..255 →
+`tests/cc_binread.py`：宿主文件字节 0..255 →
 `fgetc` 逐 octet 校验 + `fread8` 2-tryte 回解 + EOF；
 C VM、PyVM、trirv_cc 与 tri-tcc 第二列（syscall shim）全过。

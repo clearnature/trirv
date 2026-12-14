@@ -3,7 +3,7 @@
  * 自包含的可移植实现：不依赖 <limits.h>，不依赖 __builtin_*，除无符号模运算之外不依赖任何
  * 由实现定义的行为。同一份源码编进三列——宿主（二进制补码）、trirv_cc 与 tri-tcc
  * （45-trit 平衡三进制，在 VM 上运行）——给出同一套语义。
- * 三列差分门禁：tests/trirv_stdckdint_diff.py（宿主对 __builtin_*_overflow + Python 精确模型）。
+ * 三列差分门禁：tests/stdckdint_diff.py（宿主对 __builtin_*_overflow + Python 精确模型）。
  * 各列经自己的入口找到同一份头（三列同源）：trirv_cc 自举 -I cpp/c/port；tri-tcc 经
  * cpp/c/port_tcc/stdckdint.h 转发（它自带的 tinycc/include/stdckdint.h 走 __tcc_*_overflow，是 64 位
  * 二进制模型，在 45-trit 目标上不对）；宿主构建经 cpp/c/port_host/stdckdint.h 转发（不用工具链恰好

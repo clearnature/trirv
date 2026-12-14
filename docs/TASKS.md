@@ -118,7 +118,7 @@
   close fd≥3 宿主 / unlink/rename+at 变体（AT_REMOVEDIR→rmdir）
 - **沙箱**：VM 进程 CWD 为根；绝对路径与 ".." 穿越诚实拒绝（-2=ENOENT）；
   guest fd 与宿主 fd 同值直通（0/1/2 归 std 流不变）
-- **契约 trirv_vdisk_e2e.py 20 项**（fast=59/full=65 套）：创建写入→宿主
+- **契约 vdisk_e2e.py 20 项**（fast=59/full=65 套）：创建写入→宿主
   文件验证/读回校验和/lseek 定位读/O_APPEND 追加/unlink 宿主消失/rename
   roundtrip/绝对路径拒绝/..穿越拒绝（双 VM × 全部场景）——**20/20 全绿**
 - 坑实录：PyVM os.open ENOENT 抛异常（CVM 口径 open<0 返 -2，PyVM 必须
@@ -132,7 +132,7 @@
   🔨 下一任务：批次 9 wasm（10 项）→ 批次 10 LLVM（5 项）
   📋 ADR-39 余 2 批：缓冲 ASAN 逐点 / 布局常量散落重构
   📋 已知缺口：fgetc 读回值 ≠写入值（归编译器健壮性批）；8.5 时区解析（固定 UTC 拍板）
-  🔎 新增回归面：trirv_trv2_relax_e2e.py（TRV2 长分支弛豫 10 项——P1 修复钉底）**
+  🔎 新增回归面：trv2_relax_e2e.py（TRV2 长分支弛豫 10 项——P1 修复钉底）**
 
 #### 批次 3b.1a + 3b.4 + 3b.5 审计——已收官（2026-11-24 晚）
 
@@ -166,7 +166,7 @@
 - [x] 3b.1a tri_musl_e2e 深度修复（TCC/MUSL_STR/PPDIR 三处 HERE/ROOT
       病耦 + _bootstrap.scratch 交互——首轮修复已回滚）
 - [x] 3b.1b 加载器迁移 ✓ f75cb63（17 套收编 _trvio.load_bytes；切默认时
-      暴露 musl_tri 漏收编，随 3b.2 补齐）
+      暴露 musl 漏收编，随 3b.2 补齐）
 - [x] 3b.2 切默认：trirv_cc 默认输出 TRV2（TRV_FORMAT=1 回退）+
       全量回归（此时 63 套即全 TRV2 覆盖，ADR-17 准入④完成）
 - [x] 3b.3 ADR-17 准入记录 + README 构建说明 + 批次 3b 收官
@@ -196,7 +196,7 @@
 - [x] 3.5 调试器流制 PC ✓ f59d4aa（read_trv 双格式+packed 接线+
       _slot_of bisect+四视图双模式；TRV1 slot5 / TRV2 off5 同语义；
       既有契约 18/18 不变）
-- [x] 3.6–3.7 全语料等价 harness tests/trirv_trv2_equiv.py **102 项**
+- [x] 3.6–3.7 全语料等价 harness tests/trv2_equiv.py **102 项**
       （34 程序：算术/循环/分支/函数/递归/数组/字符串/struct/fn-ptr/
       TC 触发/弛豫触发；退出码+数据段逐字节一致——3.7 审计结论：
       **数据段不含容器相关地址**，弛豫/流制只动代码词）。
@@ -227,7 +227,7 @@
       重算。**三坑实录**：①labels 在累积表上反复 +1（8 轮 +8，JAL 跳
       过头）→ 从不弛豫基线重算；②补偿行放循环开头与 B 路径 idx+=2
       重复计数（第二轮 d2 少 1，JAL 落 far 前一条）；③assemble 返回
-      签名 (out,labels) 改造时丢失。契约 tests/trirv_relax_e2e.py 5 项
+      签名 (out,labels) 改造时丢失。契约 tests/relax_e2e.py 5 项
       （真跳/假分支/负 JAL 静态落点+死循环/窗内不弛豫）
 
 #### 批次 2 质量门禁——已收官（2026-11-24，61 套全绿连续第 38 次）
@@ -273,7 +273,7 @@
       （tri-isa.h 102→103）；1.9–1.10 CSR 高区分区（tri-isa.h→109，
       自动选区黄金四字段全验证，双 VM 未实现读 0 写忽略一致）；
       1.11–1.12 覆盖矩阵（tools/cov_matrix.py + docs 快照）+ 手算黄金
-      26 项（trirv_golden_e2e，退出模型固化进 docstring）；
+      26 项（golden_e2e，退出模型固化进 docstring）；
       1.13–1.14 文档同步 + 密度重测（TC 率 28.0%→**35.2%**、节省
       6.7%→**8.5%**，564 sf5 槽）
 
@@ -281,7 +281,7 @@
       快照（补缺前静态零覆盖 18/109：AUIPC/BGE/BGEU/BLTU/CSR.H×6/EBREAK/
       FCVT.F/FENCE/FENCE.I/FEQ.S/FLE.S/FLT.S/WFI；口径注明编译器发射型
       指令由 C e2e/musl/wasm/fuzz 大面积覆盖，静态扫描仅测手写助记符）
-- [x] 1.12 手算补缺 tests/trirv_golden_e2e.py 26 项（ADR-28②）：
+- [x] 1.12 手算补缺 tests/golden_e2e.py 26 项（ADR-28②）：
       AUIPC pc+imm·3^7、有符号/无符号分支四向（-1 vs 1 双口径）、
       CSR 高区六条写忽略读 0、EBREAK 断点陷入（mtvec=0 复位向量→重启
       循环步耗尽）、FENCE/WFI NOP 不变性、FCVT.F 往返（黄金=独立
@@ -323,7 +323,7 @@
 - [x] 1.2 ISA sf5 编解码：C_SUBFORMATS 加 C-J:5；decode_c 增 link/imm9 视图；
       encode_c_jump(link,delta9) ±9841 越窗报错；migrate_trv1_stream 覆盖 sf5。
       黄金：link=1、delta=−5 → imm9=19678 ✓
-- [x] 1.3 PyVM sf5 执行 + 契约套件 tests/trirv_tcjump_e2e.py 12/12（编解码黄金/
+- [x] 1.3 PyVM sf5 执行 + 契约套件 tests/tcjump_e2e.py 12/12（编解码黄金/
       C-JAL 槽制流制/C-J x0 硬连线/负跳循环/流制非对齐目标停机）。
       过程揪出两个用例侧与一个实现侧问题：执行端 link=0 写 regs[0] 污染 x0
       （PyVM 无每步清零，与 CVM 不同）→ 改为 link=1 才写 regs[1]
@@ -345,7 +345,7 @@
 - [x] 1.2 **ISA 层 sf5 编解码**：`C_SUBFORMATS` 加 `C-J: 5`；`decode_c` 增 `link` 与 `imm9`；
       `encode_c_jump(link, delta9)`；`migrate_trv1_stream` 的 TC 重编覆盖 sf5。
       验收：trv2_e2e roundtrip 增 C-J/C-JAL 词；黄金值 link=1、delta=−5 → imm9=19678
-- [x] 1.3 **PyVM 执行 sf5**。验收：新套件 trirv_tcjump_e2e 的手写指令黄金用例
+- [x] 1.3 **PyVM 执行 sf5**。验收：新套件 tcjump_e2e 的手写指令黄金用例
       （ra = 下一条地址、被跳过的指令不执行、回跳）
 - [x] 1.4 **CVM 执行 sf5**（decode_one 与 switch、computed-goto 两条路径）。验收：同一批黄金用例与 PyVM 一致
 - [x] 1.5 **trirv_cc 发射 C-J/C-JAL**：asm_line 的 JAL 选取点，条件为 rd 是 zero 或 ra、
@@ -354,7 +354,7 @@
 - [x] 1.6 **TRV2 发射与迁移覆盖 sf5**：write_trv2 把 t6–t14 重编为 tryte 距。
       验收：trv2_e2e 新增 .trv2 直发用例，双 VM 正确且文件更小
 - [x] 1.7 **FENCE.I 登记**：INST、trirv_asm、trirv_cc 的 ITAB，重新生成 tri-isa.h。
-      验收：`gen_tri_isa_h.py --check` 绿；编码黄金 opcode=10、funct=1
+      验收：`gen_isa_h.py --check` 绿；编码黄金 opcode=10、funct=1
 - [x] 1.8 **FENCE.I 双 VM 空操作**。验收：黄金用例——前后寄存器与内存不变，PC 前进 4
 - [x] 1.9 **CSR 高区 ISA 登记**：opcode 9 的 funct 2–7 记为 `CSRRW.H`…`CSRRCI.H`，地址 = imm7 + 2187；
       trirv_asm 与 trirv_cc 按地址自动选区，≥ 4374 报错；重新生成 tri-isa.h。
@@ -453,7 +453,7 @@
       增补）；**6.3 虚拟磁盘面拍板=VM 宿主沙箱目录透传**（B0 虚拟化优先的
       平台面兑现——现 openat 假 fd 恒 EOF，升级为透传+越界诚实拒绝）；
       6.10 验收基数口径=T1+T2 可移植基数 100%
-- [x] 6.2 **单线程桩层** ✓ musl_tri/stdio_tri/lock.c（__lockfile 恒 1/
+- [x] 6.2 **单线程桩层** ✓ musl/stdio/lock.c（__lockfile 恒 1/
       __unlockfile 空/flockfile 三件套——与 6.1 §2.1 清单逐名一致）；
       stdio_bridge.c 前导（FILE 原样结构+常量+原型）+ preprocess 增补
       （volatile/hidden 剥离、weak_alias 整行、unsigned long/long 折算、
@@ -484,20 +484,20 @@
       过时）。余 15 文件四类：sizeof 支持（×2 编译器特性）/复合字面量
       数组（×4 重写层）/getc_unlocked 宏包含形（×2 重写层）/杂项调查
       （×7：ofl prev、__stdout_write、fopencookie ret 等）
-- [x] 6.4 **写路径**（fwrite、fflush）。验收：缓冲写与直接写结果一致 ✓（6.10 自包含 tri_stdio.c 路线兑现 + stdio 行为契约 28 项；原 musl 拼接路线诚实退役）
-- [x] 6.5 **读路径**（fread、ungetc、fflush 读侧）。验收：跨缓冲边界读回一致 ✓（6.10 自包含 tri_stdio.c 路线兑现 + stdio 行为契约 28 项；原 musl 拼接路线诚实退役）
-- [x] 6.6 **打开关闭**（fopen 族、fclose、fmemopen、open_memstream） ✓（6.10 自包含 tri_stdio.c 路线兑现 + stdio 行为契约 28 项；原 musl 拼接路线诚实退役）
-- [x] 6.7 **定位**（fseek、ftell、rewind、fsetpos、fgetpos） ✓（6.10 自包含 tri_stdio.c 路线兑现 + stdio 行为契约 28 项；原 musl 拼接路线诚实退役）
-- [x] 6.8 **vfprintf 可行性探针**：musl 原生版经预处理后能否编译。✓ printf/fprintf/sprintf 自包含实现（tri_stdio.c 变参+tri_d2s 格式化引擎）+ 4 项双 VM 契约。原探针结论：结论记录
-- [x] 6.9 **按 6.8 结论落地 vfprintf**，vfscanf 同法。✓ printf/fprintf/sprintf 自包含实现（tri_stdio.c 变参+tri_d2s 格式化引擎）+ 4 项双 VM 契约。原探针结论：现有 fmt_e2e 全过
-- [x] 6.10 **批量编译 stdio 目录** ✓ 方案演进：拼接上游→自包含 tri_stdio.c
+- [x] 6.4 **写路径**（fwrite、fflush）。验收：缓冲写与直接写结果一致 ✓（6.10 自包含 stdio.c 路线兑现 + stdio 行为契约 28 项；原 musl 拼接路线诚实退役）
+- [x] 6.5 **读路径**（fread、ungetc、fflush 读侧）。验收：跨缓冲边界读回一致 ✓（6.10 自包含 stdio.c 路线兑现 + stdio 行为契约 28 项；原 musl 拼接路线诚实退役）
+- [x] 6.6 **打开关闭**（fopen 族、fclose、fmemopen、open_memstream） ✓（6.10 自包含 stdio.c 路线兑现 + stdio 行为契约 28 项；原 musl 拼接路线诚实退役）
+- [x] 6.7 **定位**（fseek、ftell、rewind、fsetpos、fgetpos） ✓（6.10 自包含 stdio.c 路线兑现 + stdio 行为契约 28 项；原 musl 拼接路线诚实退役）
+- [x] 6.8 **vfprintf 可行性探针**：musl 原生版经预处理后能否编译。✓ printf/fprintf/sprintf 自包含实现（stdio.c 变参+tri_d2s 格式化引擎）+ 4 项双 VM 契约。原探针结论：结论记录
+- [x] 6.9 **按 6.8 结论落地 vfprintf**，vfscanf 同法。✓ printf/fprintf/sprintf 自包含实现（stdio.c 变参+tri_d2s 格式化引擎）+ 4 项双 VM 契约。原探针结论：现有 fmt_e2e 全过
+- [x] 6.10 **批量编译 stdio 目录** ✓ 方案演进：拼接上游→自包含 stdio.c
       （拼接路线 iovec/libc/syscall 无穷依赖链不可行——诚实退役）。
       自包含实现覆盖 T1 核心 16 函数（fopen/fclose/fread/fwrite/fseek/ftell/
       rewind/fflush/fgetc/fputc/feof/ferror/clearerr/fileno/puts/fputs）；
       T2 printf 族由 6.8-6.9 覆盖（printf/fprintf/sprintf）；
-      T3 宽字符/上游不可编文件归批次 7 + musl_tri 重写层后续。
+      T3 宽字符/上游不可编文件归批次 7 + musl 重写层后续。
       原探针数据（48/63=76%→83% 估算）保留存档于 libc-musl/stdio_matrix.md
-- [x] 6.11 **契约套件** trirv_stdio_e2e.py 入 run_all ✓（28 项双 VM 全绿，fast=60/full=66 套）——批次 6 收官
+- [x] 6.11 **契约套件** stdio_e2e.py 入 run_all ✓（28 项双 VM 全绿，fast=60/full=66 套）——批次 6 收官
 
 #### 批次 7 musl multibyte（ADR-25）
 
@@ -519,7 +519,7 @@
 - [x] 7.4 **wcs* 与 wmem* 函数** ✓ wcs.c（wcslen/wcscpy/wcsncpy/wcscat/
       wcscmp/wcsncmp/wcschr/wcsrchr/wcsdup + wmemchr/wmemcmp/wmemset/wmemcpy/
       wmemmove 14 函数全字步进 9 tryte）
-- [x] 7.5 **契约套件** ✓ trirv_mbwc_e2e.py 22 项（multibyte 恒等+分类+wcs/wmem）
+- [x] 7.5 **契约套件** ✓ mbwc_e2e.py 22 项（multibyte 恒等+分类+wcs/wmem）
       入 run_all——批次 7 收官
 
 #### 批次 8 musl time（ADR-25）——收官（2026-11-24）
@@ -529,14 +529,14 @@
 - [x] 8.3 **strftime** ✓ %Y %m %d %H %M %S + 补零 + 字面量透传 + 未知格式符
 - [x] 8.4 **时钟接口** ✓ time()=clock_gettime(CLOCK_REALTIME) 桥；双 VM 的 SYS_CLOCK(113) clk_id=0 分支改写宿主 epoch（原 +1ms 单调钟只有 clk_id≠0 保留——确定性口径不变）；difftime 等宽减法
 - [x] 8.5 **时区解析** → 固定 UTC 拍板（见 8.1；TZ 环境/parse_twixt 待真时区需求立项）
-- [x] 8.6 **契约套件** ✓ trirv_time_e2e.py 14 项双 VM（7 钉点×9 字段 gmtime / mktime 往返 / timegm 手建 tm / strftime 主格式+补零+未知符 / time 宿主 epoch 锚窗 / difftime）——期望值全部由 Python 参考实现导出后钉死
+- [x] 8.6 **契约套件** ✓ time_e2e.py 14 项双 VM（7 钉点×9 字段 gmtime / mktime 往返 / timegm 手建 tm / strftime 主格式+补零+未知符 / time 宿主 epoch 锚窗 / difftime）——期望值全部由 Python 参考实现导出后钉死
 
 **批次 8 衍生 P1 修复：TRV2 长分支弛豫陈旧标签（RELAX_LBLV 冻结）**
   strftime 6 分支形状实证：TRV2 门 273 槽超窗分支弛豫后，RELAX_LBLV 只在首标时
   写入，标签表随弛豫收敛移动后仍冻结旧值 → 展开 JAL 指向陈旧目标（差 2 槽=
   8 tryte，恰跳过循环头检查→死循环）。TRV1（无弛豫）与短跳程序全绿漏网。
   修复=每次发射刷新 RELAX_LBLV（cc.c 分支发射路径）。
-  新套件 trirv_trv2_relax_e2e.py 10 项双 VM 钉死形状族（2/6/8 分支链+回边+
+  新套件 trv2_relax_e2e.py 10 项双 VM 钉死形状族（2/6/8 分支链+回边+
   真 strftime），突变验证：bug 形态 8 FAIL / 修复 10 PASS。
 
 #### 批次 9 wasm（ADR-21）
@@ -553,7 +553,7 @@
 - [x] 9.3 **br_table** ✓ 比较链 + 逐目标值槽搬家（异嵌套高度各自正确）；
   br_table.wast 主模块为类型化引用形态（function-references 提案）诚实
   tskip，语义由 br.wast as-br_table-* 断言覆盖。冒烟门禁
-  trirv_wasm_spec_smoke.py 6 文件入 fast。
+  wasm_spec_smoke.py 6 文件入 fast。
 - [x] 9.4 **浮点剩余运算** ✓（路线演进：P4 soft-float 裁定 → §九 浮点注记推翻 → 9.4′/9.4″ 原生 TF 整数面全收官，2026-11-25）原裁定存档（WASM_ROUTE_A §八，
   提交 9f8b4e8）：定义层发现=浮点值是二进有理数、TF 不可精确表示、spec
   断言要求 IEEE 位级精确 ⇒ soft-float（位模式作 i32 + 整数 ALU 模拟）。
@@ -660,12 +660,12 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
 
 #### 见证运行时 v1 产品化（2026-11-26，用户拍板：可见证性=产品要求+对外能力）
 
-- libc-musl/musl_tri/witness.c：标准校验器集 v1——W1 图 3-着色
+- libc-musl/musl/witness.c：标准校验器集 v1——W1 图 3-着色
   见证（O(m) 边扫描）/ W2 梅森 LL 证书（p≤31 原生单字）/ W4 数据
   完整性（三值 FNV mod 3^45）；返回码全局约定（W_OK=0/REJECT=1/2/4）
 - docs/WITNESS.md：**对外能力 ABI 规格**（确定性/独立性/可证伪/
   对外可用四承诺 + API + 格式 + 已验证案例表 + v2 路线）
-- 契约 trirv_witness_e2e **14 PASS / 0 FAIL** 入册 → **fast=76 套**：
+- 契约 witness_e2e **14 PASS / 0 FAIL** 入册 → **fast=76 套**：
   外部求解器演示（host Python planted 3-col 求解 + 哈希见证 → mem
   注入 → guest 双 VM 独立校验）+ 篡改拒绝 + 错误声明拒绝 + LL 双向
 - 坑：WBLOB/CLAIMH 哨兵需初值器（bss 零初值扫描不到——「鸡生蛋」：
@@ -681,7 +681,7 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
   solver/py/color3.py（搜索原型/oracle，CPython 无限精度）+
   solver/c/color3_solve_tri.c（TriRV 原生生产求解器，回溯 ≤3^16）
   ——双端**同搜索序**（顶点升序、色 0→1→2 升序）= 同见证可逐字符对拍
-- 契约 trirv_solver_e2e **15 PASS / 0 FAIL** 入册 → **fast=77 套**：
+- 契约 solver_e2e **15 PASS / 0 FAIL** 入册 → **fast=77 套**：
   5 实例双端对拍（planted 8/密集 6/K4 UNSAT/三角形/C6 偶环）+
   见证独立复验零冲突 + K4 双端 UNSAT（完备枚举证明）+ CVM 同跑
 - 坑：UNSAT 记录的 OUT 推进按 1+n+1 但只写 1+1 → 留 NUL 空洞使
@@ -697,7 +697,7 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
 - research/gf3_witness.c：见证机检（TriRV 原生整数运算）——
   GF(3) ⊕/⊗ 全表 18 格、tritCycle/inverse 逐 x、结合律 12³=1728 格
   全枚举、生成元走钟 12 步、CRT 往返 12/12
-- 契约 trirv_gf3_witness_e2e **7 PASS / 0 FAIL** 入册 → **fast=75 套**
+- 契约 gf3_witness_e2e **7 PASS / 0 FAIL** 入册 → **fast=75 套**
   （py VM + CVM 双跑）
 - 数据源映射记 research/README.md 见证节；后续可挖：T⁶ 环面
   144×46=6624 FULL_TOUR、46 驻波点、纳音孤子（均同形态）
@@ -708,12 +708,12 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
   可验证表 p=31 素/11 合/61/127/521；GIMPS 52 个已知指数全集索引；
   合数负样本集 p=11/23/29/37/41/43/47/53/59；三进制注记——3^p−1 恒
   偶无梅森族，但 1/3=0.1₃ 原生精确为三进制专属优势）
-- libc-musl/musl_tri/**bignum.c**：无限精度整数库（Python int 的
+- libc-musl/musl/**bignum.c**：无限精度整数库（Python int 的
   C 侧对应物）——base-3^13 多肢，API = from_int/mul_small/div_small
   （带余数）/dec_one/mul_big/cmp/**dec_str 十进制串**（10^12 分块
   取余，科学计算输出面）；BN_WORK/BN_TMP 全局工作区（单线程口径，
   BN_TMP=char 省数据区）
-- 契约 trirv_bignum_e2e **9 PASS / 0 FAIL**：200!（375 位）/
+- 契约 bignum_e2e **9 PASS / 0 FAIL**：200!（375 位）/
   **2^127−1（M_127，39 位，含著名值 170141183460469231731687303715
   884105727 逐字符）**/ 3^1000（1181 位）/(3^500+123)(3^500+77)（
   1377 位）十进制串逐字符差分；py VM + CVM 双跑 → **fast=74 套**
@@ -731,7 +731,7 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
 
 #### 梅森素数高精度验证收官（2026-11-26，用户课题：三级制+梅森素数→验证精度→无限精度）
 
-- research/mersenne_ll_tri.c（C 方言）+ 契约 trirv_mersenne_e2e.py
+- research/mersenne_ll.c（C 方言）+ 契约 mersenne_e2e.py
   **16 PASS / 0 FAIL** 入册 → **fast=73 套**：
   ①**base-3^13 多肢 bignum**（肢基 1594323，乘积累加 <3^26 单字安全，
   64 肢容量 ≈3^832≈2^1324）：100!（158 位十进制）/ 3^500（239 位）/
@@ -756,7 +756,7 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
 
 #### ADR-38 M3 ctype 查表化收官（2026-11-26，e9f8d65 警示录同源批）
 
-- libc-musl/musl_tri/ctype.c：15 窄字符函数（isalnum/alpha/ascii/
+- libc-musl/musl/ctype.c：15 窄字符函数（isalnum/alpha/ascii/
   blank/cntrl/digit/graph/lower/print/punct/space/upper/xdigit + tolower/
   toupper）= **3^k 旗标查表**（upper=3 lower=9 digit=27 space=81 cntrl=
   243 punct=729 xdigit-AF=2187 xdigit-af=6561；每字符一字，类测试 =
@@ -766,7 +766,7 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
   isascii !(c&~0x7f)。
 - TRI_REWRITE 接线 15 文件 → ctype.c（多 TU 去重单实例）——批跑
   管线里 atoi/isspace 等 stdlib 调用方自此吃到修正版。
-- 契约 trirv_ctype_e2e.py **12 PASS / 0 FAIL**（差分矩阵 13 函数 ×
+- 契约 ctype_e2e.py **12 PASS / 0 FAIL**（差分矩阵 13 函数 ×
   c=0..127 全值 + 越界探针 -5/200 全 0 + tolower/toupper 全映射 +
   5 spot；char 矩阵 + 魔数哨兵自定位；py VM + CVM 双跑）入册 →
   **fast=72 套**。坑：①全局 int 矩阵 2110×9 trytes 越数据区（改 char

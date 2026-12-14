@@ -19,7 +19,7 @@
 |---|---|---|
 | L0 宿主构建 | gcc/clang 构建 tricpp，产物 C 交 trirv_cc | ✅ 0.1.12 |
 | L1 主路线 | **trirv_cc + trirv_libc/stdio** 把 tricpp 编成 TRV | ✅ 0.1.18（tricpp.trv **62,459 指令**；`--version`=tricpp 0.1.9；types 7/0、units 15/0） |
-| L1′ 对照路线 | tri-tcc 编 tricpp（第二编译器交叉验证） | ✅ 0.1.31（**46 正例字节恒等 / 28 反例类码一致 / 0 FAIL**；ABI 尺寸全对齐；`tests/trirv_selfhost_l2_tcc.py`） |
+| L1′ 对照路线 | tri-tcc 编 tricpp（第二编译器交叉验证） | ✅ 0.1.31（**46 正例字节恒等 / 28 反例类码一致 / 0 FAIL**；ABI 尺寸全对齐；`tests/selfhost_l2_tcc.py`） |
 | L2 自译校验 | VM 上的 tricpp 转译 46 语料，产物与 L0 逐字节恒等 | ✅ 0.1.19（**46 正例逐字节恒等 / 28 反例类码一致 / 0 FAIL**） |
 | L3 C 编译器自举 | **trirv_cc 自编译**（tricpp 是 C++ 前端，不能编 C 自身；L2 即 cpp 前端自举完成） | ✅ 0.1.20（stage1 与宿主一致；0.1.21 起 **stage1≡stage2 固定点 343566 B / 77427 指令**） |
 
@@ -62,7 +62,7 @@ setjmp/longjmp、strtok_r、abort。
 - **D4 去 __int128**：字面量 3^45 改上限算法（long long 分段/
   bignum_tri），trirv_cc 与 tri-tcc 都受益；test47c 双向锁定。
 - **D5 运行库**：trirv_cc 路线用 trirv_libc/trirv_stdio 补最小面
-  （strtok_r/abort/文件 API）；tri-tcc 路线继续 musl_pp/musl_tri，
+  （strtok_r/abort/文件 API）；tri-tcc 路线继续 musl_pp/musl，
   两路在 L2 产物上逐字节对照。
 
 ## 4. 原子版本（0.1.13 → 0.1.20，不跳号）
@@ -71,7 +71,7 @@ setjmp/longjmp、strtok_r、abort。
 验收：探针矩阵可复现；前端/后端关系与主路线入档。
 
 ### 0.1.14 trirv_cc 自举缺口矩阵（红测试）——✅ 已交付（2026-11-29）
-- `tests/trirv_selfhost_compile.py`：8 个最小构造 × trirv_cc/tri-tcc
+- `tests/selfhost_compile.py`：8 个最小构造 × trirv_cc/tri-tcc
   两列 + 35 个 `cpp/c/*.c` 逐文件编译尝试；错误分类（宏/静态/类型/
   属性/链接面）。
 - 当前预期 trirv_cc 全红；作为报告模式入册，不阻断门禁。
@@ -90,10 +90,10 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 - 文件级 `static` 函数/数组、`unsigned long`、`__attribute__`
   （解析并忽略）、二维数组、初始化器形态。
 - 红测试：构造矩阵转绿；既有 C 端 e2e/差分零回归。
-- **实测**：`tests/trirv_selfhost_compile.py` 语法/代码面 **37/38**
+- **实测**：`tests/selfhost_compile.py` 语法/代码面 **37/38**
   （37 个 cpp/c 文件全部编译到 LINK 阶段＝语言面 OK，仅因逐文件
-  无 libc 而缺符号；cc.c 自编译仍红＝L3 面）。`trirv_cc_lang`
-  8/8、`trirv_cc_pp` 14/14；46/46 字节恒等 + reject 74/74 + capacity
+  无 libc 而缺符号；cc.c 自编译仍红＝L3 面）。`cc_lang`
+  8/8、`cc_pp` 14/14；46/46 字节恒等 + reject 74/74 + capacity
   12/12 + cli 12/12 + gate 46/0/28 全绿。
 - 本版顺带挖出并修复（均为实测根因，非推测）：
   - `extern T *p;` 的 typedef 解析顺序（曾退化成裸 `T*`，结构体数组
@@ -118,13 +118,13 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 - 验收：46/46 字节恒等 + 88 套零回归 + 模糊 500 零异常。
 - **实测**：`cpp_parser.c` 无 `setjmp/longjmp/jmp_buf`；`_try_tcall/_try_tspec`
   改 `p_scan_targs` 纯 token 预扫描（只读、零副作用）。guest 运行库
-  `cpp/c/port/tri_port_rt.c` 提供 stdio 全量 + strdup/strtok(_r)/strncat/
+  `cpp/c/port/port_rt.c` 提供 stdio 全量 + strdup/strtok(_r)/strncat/
   strstr/strrchr/memmove/ctype/abort/perror/snprintf/vsnprintf；
   `cpp/c/port/stdint.h` 最小整数类型。host 46/46 字节恒等保持。
 ### 0.1.18 trirv_cc 构建 tricpp.trv（L1 主路线）——✅ 已交付
 - 实测：amalgam → **tricpp.trv 60.5K 指令**；VM `--version`
   → `tricpp 0.1.9` exit 0；`selftest-types` 7/0；`selftest-units`
-  **15/0**；`tests/trirv_selfhost_build.py` 入册。
+  **15/0**；`tests/selfhost_build.py` 入册。
 ### 0.1.19 L2 全量自译校验（双编译器对照）——✅ trirv_cc 路全绿（2026-11-29）
 - VM tricpp 转译 46 正例：与 L0 产物逐字节恒等 + 退出码一致；
   28 反例类/码一致；tri-tcc 构建的同源 tricpp 产物作第二列对照。
@@ -135,21 +135,21 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 - tricpp 是 C++ 前端，不承担 C 编译器自举；cpp 前端自举在 L2 已完成。
 - **20a 块作用域（根修）**：`LocVar.scope` + Node scope 树（函数/形参/
   块/for/switch 作用域）；同名异型/同型/兄弟块/for/switch/形参遮蔽契约
-  `tests/trirv_cc_scope.py` **10/10**；`p++/p--` 按 pointee 缩放。
+  `tests/cc_scope.py` **10/10**；`p++/p--` 按 pointee 缩放。
   cpp lowering 同步根修：try 体生成独立 C 块，RAII 存储声明提升到函数
   前导（dtor 仍函数级粒度），Python/C 双实现逐字节一致；
   `findloc` 作用域外回退与同块重声明容忍已删除，后端恢复严格 C。
 - **20b 局部 static**：`parse_type` 保留 static 标志，声明提升为唯一
   BSS 全局 `__static_<fn>_<seq>`；零初始化/常量初值/递归共享/兄弟块独立
-  `tests/trirv_cc_static.py` **8/8**；`enc_word` 负数地板除修正
+  `tests/cc_static.py` **8/8**；`enc_word` 负数地板除修正
   （全局 `static int x=-1; x<0` 曾为假）。
 - **20c octet 容器**：`put_u32` 纯整数除法拆分；guest binary stdio
   （`fputc/fwrite` 经 `[lo,hi]` + `write8`）；C/PyVM `write8` 支持 fd≥3；
   TRV2 指令流批量 `fwrite`；VM 内存 64 MiB。
-  `tests/trirv_cc_binout.py` **4/4**（C VM + PyVM，0..255 octet）。
+  `tests/cc_binout.py` **4/4**（C VM + PyVM，0..255 octet）。
 - **20d L3 门禁**：宿主 gcc 构建 stage0 → 编译自身得 stage1
   （76K 指令级 TRV）→ VM 上编译样例与宿主**逐字节一致**、运行 exit 正确、
-  坏语法拒绝；`tests/trirv_selfhost_l3.py` 入册（慢套件）。
+  坏语法拒绝；`tests/selfhost_l3.py` 入册（慢套件）。
 - **固定点（已达成）**：stage1 编译自身得 stage2，两者**逐字节一致**
   （339659 B / 76524 指令，20.79e9 步、halted=1）；stage2 再编 t42 与
   宿主逐字节一致。根因是长分支弛豫的反条件 `d->fu^1`：宿主 gcc 的 `^`
@@ -181,17 +181,17 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   非 2^12 二进制口径）：parse/initval/eval/gen_stmt 四处包装帽 +
   解析后**显式栈 DFS 总闸**（左深链是迭代解析出来的，但 collect_decls/
   strings_walk/eval 都按 AST 深度递归，必须总闸）。
-- **验收**：`tests/trirv_cc_deep.py` **8/8**（20KB 字面量、1500 链、
+- **验收**：`tests/cc_deep.py` **8/8**（20KB 字面量、1500 链、
   400 括号 stage0≡stage1；10000 链/括号双侧「too deep」拒绝；
   C/PyVM 无限递归 exit 135；1500 层块正常）；语料差分 **600 例：
   471 恒等 / 0 差异 / 0 错误 / 129 stage0 拒绝**；
-  `trirv_malloc_e2e.py` **16/16**（brk 基址 16777216）。
+  `malloc_e2e.py` **16/16**（brk 基址 16777216）。
 - **固定点保持**：stage1 ≡ stage2 逐字节一致（343566 B / 77427 指令，
   21.09e9 步、halted=1）；stage2 编样例与宿主一致。
 
 ### 0.1.29 L3 hermetic 自举（运行库也由自举编译器重建）——✅ 已交付
-- `tests/trirv_selfhost_l3.py` 新增 `TRV_L3_HERMETIC=1`：
-  1. stage1（自举编译器）在 VM 内重建 `trirv_libc/trirv_musl/tri_port_rt`
+- `tests/selfhost_l3.py` 新增 `TRV_L3_HERMETIC=1`：
+  1. stage1（自举编译器）在 VM 内重建 `trirv_libc/trirv_musl/port_rt`
      三个运行库 `.trvo`，与 stage0（宿主）产物**逐字节比较**；
   2. stage1 + 自建运行库 → **stage2h**；stage2h 再重建运行库并编译自身
      → **stage3h**；
@@ -238,7 +238,7 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
     s=70000` 不窄化（与 trirv_cc 逐项一致）；
   - **L2：46 正例逐字节恒等 / 28 反例类码一致 / 0 FAIL**；
   - 主路线对照：L2 46/28/0、cpp e2e 153/153，未回归。
-- **入册**：`tests/trirv_selfhost_l2_tcc.py`（慢套件，含 tri-tcc 新鲜度
+- **入册**：`tests/selfhost_l2_tcc.py`（慢套件，含 tri-tcc 新鲜度
   检查/重建）；`tools/selfhost_tcc_column.py` 改为全量验收。
 - **边界**（不阻塞 cpp 前端第二列，但第二列通用化前必须补）：
   struct 按值传参、>8 栈实参仍是 tri-tcc spike；45-trit 字面量 >2^64
@@ -257,8 +257,8 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   含 BIGLIT 关闭 64-bit 折叠交 45-trit 运行时；`init_putv` 支持
   全局/static；`expr_const64` 对 BIGLIT 明确拒绝；类型用 9-tryte
   `VT_INT` 保证同宽 usual conversions。
-- **验收**：`tests/trirv_tcc_abi_e2e.py` **27/27**；差分模糊
-  `tests/trirv_tcc_abi_fuzz.py` 64 例（本地 100+100 例）0 分歧；
+- **验收**：`tests/tcc_abi_e2e.py` **27/27**；差分模糊
+  `tests/tcc_abi_fuzz.py` 64 例（本地 100+100 例）0 分歧；
   tricpp 第二列 **46/28/0**、构建 234,119 B；tricpp e2e 153/153；
   tri-tcc e2e 376/0。
 - **剩余**：T4 bitfield/_BitInt、T5 语料扩容、T6 第二列 hermetic；
@@ -278,7 +278,7 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   cport e2e 56/0/28；C++ 变异模糊 40 例 0 分歧。
 - **T6a**：纠正“tricpp 自编 tricpp”措辞；H1 产物 hermetic——tri-tcc
   从源码同时编 tricpp+全部运行库，两次构建逐字节一致（234,119 B），
-  无 trirv_cc 产物，`tests/trirv_tcc_hermetic.py`。H2 guest tri-tcc
+  无 trirv_cc 产物，`tests/tcc_hermetic.py`。H2 guest tri-tcc
   自举 blocked；**0.1.37 后审计更正**：语言面才是第一硬阻塞（tcc 自身源
   60 处 `unsigned __int128` + `tcc.h` 位域），errno.h 只是最浅层；
   重排为 ① 语言面 → ② guest libc/OS 面 → ③ 链接/bootstrap。
@@ -297,7 +297,7 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 - **根因（trirv_cc）**：`eval(N_DEREF)` 对 struct/数组也 `load_mem`，
   把 `*p` 的“值=首地址”读成首字段 → `struct S b=*p;` 整块拷贝从首字段
   值当地址源，丢高偏移字段。修复：struct/array 解引用返回 `addr_of`
-  （与 N_VAR/N_MEMBER 同规则）；新套件 `tests/trirv_cc_deref.py` 2/2。
+  （与 N_VAR/N_MEMBER 同规则）；新套件 `tests/cc_deref.py` 2/2。
 - **验收**：语料 **85（57+28）**；主路线 L2 57/28/0；cport e2e
   57/0/28；tri-tcc 第二列 57/28/0；C++ 变异模糊 40 例（含 test60）
   0 分歧。
@@ -327,7 +327,7 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   `fread8(FILE*, void *pairs, int n_octets)`（2n 缓冲，返回 octet 数）；
   `fread` 文本语义不变（二进制 243..255 结构性不可无损，文档化改用
   fread8）。tri-tcc shim 补 `read8` 包装。
-- **验收**：`tests/trirv_cc_binread.py` 宿主 0..255 文件 →
+- **验收**：`tests/cc_binread.py` 宿主 0..255 文件 →
   fgetc 逐值 + fread8 回解 + EOF；C VM/PyVM + trirv_cc + tri-tcc 第二列
   全过。详见 `docs/trirv-octet-read-abi.md`。
 
@@ -353,10 +353,10 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   截成 0/-1 → 永不匹配（静默错码）。
 - **修复**：`N_CASE` 增存 `numw`（45-trit 全精度）；分发改
   `load_imm128(t2, numw)` + SUB/BEQ，禁止 int 窄化。
-- **TDD**：`tests/trirv_cc_case_const.py` **11/11**（2^31/2^63/2^64−1/
+- **TDD**：`tests/cc_case_const.py` **11/11**（2^31/2^63/2^64−1/
   2^64/3^45−1、-1、多 case、no-match、enum 回归、非字面量拒绝；
   修复前 2/9）。
-- **双列差异**：`tests/trirv_tcc_case_biglit.py` **5/5**（tri-tcc
+- **双列差异**：`tests/tcc_case_biglit.py` **5/5**（tri-tcc
   ≤2^64−1 接受、>2^64 拒绝；trirv_cc 到 3^45−1 正确）；ABI 套件移除
   旧「两列都拒绝」过时项（29→28）。
 - 回归：L1/L2/L3、第二列 57/33、H1、fuzz 40 全过；全量门禁
@@ -370,7 +370,7 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 - **修复**：维度只接受正整数字面量（45-trit `numw`）；单对象上限
   **3^14=4,782,969 trytes**；`ty_bytes` 改 tri_wide 逐维乘积检查；
   负值/非字面量/超限编译期明确拒绝。
-- **TDD**：`tests/trirv_cc_array_size.py` **17/17**（含 typedef 数组
+- **TDD**：`tests/cc_array_size.py` **17/17**（含 typedef 数组
   合法/超限/非字面量）；顺带修 `typedef int a[3]` 的 `dim->s` NULL
   与 e2e print tee 重复 `file=`。
 - 回归：L1/L2/L3、第二列 57/33、cpp e2e 161、case 11/11、e2e 70/70
@@ -378,12 +378,12 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 
 ### 0.1.40 L0–L7 oracle 全面化 + 生成 C 合法性（✅ 2026-12-01）
 - **L1–L5 strict oracle**：`tools/cpp_oracle_strict.py` /
-  `tests/trirv_oracle_strict.py`；exit/stdout、4×滚动校验和、
+  `tests/oracle_strict.py`；exit/stdout、4×滚动校验和、
   生成 C 交宿主 clang、负例对齐、-O2/-Os+UBSan。全语料
   0 未分类差异。
-- **L6 语义变异模糊**：`tests/trirv_cpp_semantics_fuzz.py`，
+- **L6 语义变异模糊**：`tests/cpp_semantics_fuzz.py`，
   门禁 64 例 / 本地 300 例，0 REAL_DIFF。
-- **L7 跨后端运行时**：`tests/trirv_cpp_cross_backend.py`，
+- **L7 跨后端运行时**：`tests/cpp_cross_backend.py`，
   trirv_cc vs tri-tcc **57/57 一致**。
 - **生成 C 根修**：类按值实参传值（非 `&q`）、ctor 前向声明、
   `__tri_new/__tri_delete` 分配 ABI、return 后死代码不发射；
@@ -391,7 +391,7 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 - tri-tcc 后端 bug：`return` 后死代码补丁落到 return 跳转槽
   （最小复现 exit 2 应 5）——**0.1.41 已根修**：`tri_add_patch*`
   补上游 `greloca` 的 `nocode_wanted` 守卫；TDD
-  `trirv_tcc_deadcode.py` 5/5。架构审计见
+  `tcc_deadcode.py` 5/5。架构审计见
   `docs/TCC-RADIX-AUDIT.md`。
 - 按值语义边界：带用户拷贝构造/析构的类按值传参 0.1.42 起显式
   E0 拒绝（不再静默 C 结构复制）；普通类按值/普通拷贝初始化仍支持。
@@ -408,7 +408,7 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
 - **14a 探针扩展**：`tools/probe_selfhost.py` 增「35 个 cpp/c/*.c 逐文件
   编译」与「trirv_cc 自编译 cc/cc.c」两列；错误按
   预处理/静态/类型/属性/链接分类。验收：输出稳定可复现。
-- **14b 矩阵套件**：`tests/trirv_selfhost_compile.py`（报告模式，
+- **14b 矩阵套件**：`tests/selfhost_compile.py`（报告模式，
   rc=0 不阻断门禁），输出每构造/每文件 红|绿 + 错误类；基线存
   `cpp/c/SELFHOST-GAP-MATRIX.md`。验收：数字与 14a 一致。
 - **14c 红项清单**：由矩阵生成 0.1.15–0.1.18 的任务勾选表（文档），
@@ -422,10 +422,10 @@ trirv_cc 编译 **0 OK / 38 RED**；基线表落
   `defined`/数值/`&&/||/!` 最小面。
 - **15e include**：`#include "x"`/`<x>` + `-I` 搜索路径；头文件保护
   由 15b 宏支撑。
-- **15f 套件**：`tests/trirv_cc_pp.py`（每构造先红后绿）+ 全量门禁回归。
+- **15f 套件**：`tests/cc_pp.py`（每构造先红后绿）+ 全量门禁回归。
 - 验收：tricpp 头文件依赖的宏/保护/include 全可预处理；无静默错展开。
 
-**实测**：`tests/trirv_cc_pp.py` **14 PASS/0 FAIL**（对象/嵌套/函数宏、
+**实测**：`tests/cc_pp.py` **14 PASS/0 FAIL**（对象/嵌套/函数宏、
 ifdef/ifndef/#if/undef、相对/include/-I/头保护/缺失头/字符串内不展开）；
 `-I` 预收集；`#pragma` 保留给词法器；每源文件宏状态重置；
 门禁 90 套全绿（既有 C 端零回归）。
@@ -437,7 +437,7 @@ ifdef/ifndef/#if/undef、相对/include/-I/头保护/缺失头/字符串内不�
 - **16c unsigned long**：词法/类型/45-trit 字宽/算术与比较。
 - **16d __attribute__**：声明位解析并忽略（不吞后续声明符）。
 - **16e 多维/聚合初始化**：文件级 2D 数组、结构体/数组初始化器最小面。
-- **16f 套件**：扩展 `trirv_cc_pp.py` 或新 `trirv_cc_lang.py`；每项红→绿。
+- **16f 套件**：扩展 `cc_pp.py` 或新 `cc_lang.py`；每项红→绿。
 - 验收：35 文件中因「语言面」失败项全部转绿（矩阵复跑）。
 
 ### 0.1.17 去 setjmp + 库缺口（与 15/16 可并行）
@@ -458,7 +458,7 @@ ifdef/ifndef/#if/undef、相对/include/-I/头保护/缺失头/字符串内不�
 - **18c 编译闭环**：35 文件 + libc/stdio + crt 用 trirv_cc 编成
   `tricpp.trv`；错误清零。
 - **18d VM 冒烟**：`--version`/`selftest-units`/`selftest-check`
-  在 VM 上通过；`tests/trirv_selfhost_build.py` 入册（可先报告模式）。
+  在 VM 上通过；`tests/selfhost_build.py` 入册（可先报告模式）。
 - 验收：VM 二进制存在；units 15/0；--version 正确。
 
 ### 0.1.19 L2 全量自译（依赖 18）——✅ trirv_cc 路全绿（tri-tcc 第二列顺延）
@@ -480,7 +480,7 @@ ifdef/ifndef/#if/undef、相对/include/-I/头保护/缺失头/字符串内不�
 - **20c 固定点**：stage1/stage2 逐字节一致（339659 B / 76524 指令）；
   stage2 编 t42 与宿主一致。`TRV_L3_STAGE2=1` 走「VM 里 stage1 编
   stage2」的真实两代路径（步数上限 60e9，halted=1 才验收）。
-- 验收：20a/20b 通过；`tests/trirv_selfhost_l3.py` 入册（普通门禁
+- 验收：20a/20b 通过；`tests/selfhost_l3.py` 入册（普通门禁
   跑 stage1；`TRV_L3_STAGE2=1` 跑固定点诊断）。
 
 ## 6. 风险
@@ -491,13 +491,13 @@ ifdef/ifndef/#if/undef、相对/include/-I/头保护/缺失头/字符串内不�
 | R2 | 扩 trirv_cc 影响既有 C 端语义/门禁 | 每步全量 88 套 + 双编译器差分零回归 |
 | R3 | setjmp 重构改变解析试探语义 | host 侧 46/46 + 变异模糊；与 Python 原型差分 |
 | R4 | trirv_cc 无文件 I/O/stdio | 0.1.18 前补 trirv_stdio 最小面，VM syscall 已具备 |
-| R5 | tri-tcc 对照路 include/libc 配置 | 只作第二列，不阻塞主路线；musl_pp/musl_tri 复用 |
+| R5 | tri-tcc 对照路 include/libc 配置 | 只作第二列，不阻塞主路线；musl_pp/musl 复用 |
 | R6 | 自托管鸡生蛋 | L3 用「一次构建产物编译源码」验证，不要求同源固定点 |
 
 ## 7. 首个会话执行单（0.1.14）
 
 1. 跑 `tools/probe_selfhost.py` 存基线。
-2. 写 `tests/trirv_selfhost_compile.py`：8 构造 × 2 编译器 + 35 文件
+2. 写 `tests/selfhost_compile.py`：8 构造 × 2 编译器 + 35 文件
    逐文件矩阵（错误分类：预处理器/静态/类型/属性/链接）。
 3. 报告模式入册（红项不阻断门禁）；输出 0.1.15–0.1.18 红项清单。
 4. 提交 0.1.14。

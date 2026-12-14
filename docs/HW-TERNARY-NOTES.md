@@ -14,7 +14,7 @@
 ISA 层（机器码）＝ 抽象契约                ★ 逻辑抽象的最低拥有点
 虚拟硬件层（TriRV VM / PyVM / CVM）        ★ TriRV 的完整定义域（TriRV ISA = 我们的机器码）
 方言/编译器层（C 三值本征 / wasm 方言）    ★ 拥有
-libc / 软件层（musl_tri）                  ★ 拥有
+libc / 软件层（musl）                  ★ 拥有
 ```
 
 - **机器码（ISA）就是抽象层**——软件可见的第一层契约；TriRV 拥有自己的

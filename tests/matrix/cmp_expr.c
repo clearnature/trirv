@@ -2,7 +2,7 @@
 
 C23 6.5.8 / 6.5.9 / 6.5.13 / 6.5.14：关系、相等、逻辑与、逻辑或的结果类型恒为 int，
 与操作数类型无关。期望值 = clang -std=c11 编译本文件跑出的读数（宿主 oracle，不手写）。
-穷举版套件：tests/trirv_cc_cmp_type.py（DEF-FCMP-TYPE-01，I-34）。
+穷举版套件：tests/cc_cmp_type.py（DEF-FCMP-TYPE-01，I-34）。
 */
 #define MATRIX_SHAPES(X) \
     X(pos_float_generic, sh_float_generic) \

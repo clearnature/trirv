@@ -1,6 +1,6 @@
 # trirv_cc 自举缺口矩阵（0.1.16 复跑）
 
-> 生成：`python3 tests/trirv_selfhost_compile.py`
+> 生成：`python3 tests/selfhost_compile.py`
 > 口径：逐文件编译（缺 main 追加 dummy main；LINK=语法通过但跨文件符号未解）
 
 | 文件 | 分类 | 首个错误 |

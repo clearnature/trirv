@@ -81,7 +81,7 @@ raw 精确），`~` 的模 3^45 回绕（~0 ≠ −1）是"回绕在 3^45"设计
 
 **批次 C1（RED → GREEN：最小直发闭环）**
 
-RED 用例（加进 trirv_tri_tcc_e2e.py 新增 TINT 组）：
+RED 用例（加进 tri_tcc_e2e.py 新增 TINT 组）：
 1. `TAND 全 9 组合`：x,y ∈ {0,1,2} 逐对 `x&y` == min(x,y)——用 `__tint`
    变量 + 常量赋值，结果经 `(__tint)(int)` 显式 cast 回 int 断言
 2. `TOR 全 9 组合`：同上 == max(x,y)

@@ -64,7 +64,7 @@ Z3 用 C++ 编译器编译（x86）；校验器用 trirv_cc 编译（TriRV）。
 
 ### v1（已落地）
 - [x] `cnf_verify_assign`：DIMACS 子句 + 赋值 → 逐子句独立复验
-- [x] 契约 trirv_sat_e2e 19/0（含有效/篡改赋值双向测试）
+- [x] 契约 sat_e2e 19/0（含有效/篡改赋值双向测试）
 - [x] DIMACS 格式对齐
 
 ### v2（下一步）

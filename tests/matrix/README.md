@@ -15,29 +15,29 @@
 | 能力上限 | `/* @limit 标题 \| 诊断子串`，同上 | 宿主接受、trirv_cc 硬报错（诊断 + 非零退出 + 不产出文件） |
 
 两类标签都**反向核对**：`@reject` 被宿主接受、`@limit` 被宿主拒绝，都算用例标错。
-边界形态也必须被双方接受——两边都拒不算过（2026-12-10：`trirv_cc_init_matrix.py` 的「设计器链到上限」两项曾因两边都拒而空过）。
+边界形态也必须被双方接受——两边都拒不算过（2026-12-10：`cc_init_matrix.py` 的「设计器链到上限」两项曾因两边都拒而空过）。
 
 ## 索引
 
 | 模块 | 文件 | 正例 / 边界 | 错误形态 | 能力上限 | 穷举版套件 | 不变量 |
 |---|---|---|---|---|---|---|
-| 聚合体初始化（初始化落位引擎） | [`aggregate_init.c`](aggregate_init.c) | 28 / 16 | 5 | ——（见 `boundary.c`） | `trirv_cc_init_designator.py` 529、`trirv_cc_init_matrix.py` 632、`trirv_cc_zero_contract.py` 19、`trirv_cc_fstatic_init.py` A/B/C/E（A 含 P5 `_Complex` 载荷对拍） | `INVARIANTS.md` I-1…I-11、I-31、H-7 |
-| 字符串初始化（char 系数组 × 字符串字面量） | [`string_init.c`](string_init.c) | 6 / 3 | —— | —— | `trirv_cc_init_matrix.py` 的 S02 组 36 项 | `INVARIANTS.md` I-11 |
-| 声明符文法 | [`declarator.c`](declarator.c) | 12 / 3 | —— | ——（形参个数见 `boundary.c`） | `trirv_cc_declarator.py`、`trirv_cc_c_constructs.py`、`trirv_cc_param_count.py` | G-1、H-2 |
-| 类型限定词 | [`type_qualifier.c`](type_qualifier.c) | 8 / 3 | —— | —— | `trirv_cc_volatile_agg.py` 28、`trirv_cc_type_matrix.py` 57 | G-1、H-2 |
-| 汇编布局（标签定点 / 长分支弛豫 / 函数地址展开） | [`asm_layout.c`](asm_layout.c) | 3 / 4 | —— | —— | `trirv_cc_relax_fixpoint.py` 80 | `INVARIANTS.md` I-29；[`arch/asm-fixpoint.md`](../../docs/arch/asm-fixpoint.md) |
-| 能力边界（跨模块的上限） | [`boundary.c`](boundary.c) | 0 / 5 | 4 | 4（设计器链 33 步、设计器路径深度 42、展开槽数 72000、宏形参 17） | `trirv_cc_init_matrix.py` 的边界 / 能力上限组、`trirv_cc_param_count.py`、`trirv_cc_int_lit.py` | G-1、I-7、H-2、I-32 |
-| 条件表达式结果类型 | [`cond_expr.c`](cond_expr.c) | 3 / 3 | —— | —— | `trirv_cc_cond_type.py` 12（`--red` 16） | `INVARIANTS.md` I-33、G-COND-TYPE |
-| 比较 / 逻辑结果类型 | [`cmp_expr.c`](cmp_expr.c) | 3 / 3 | —— | —— | `trirv_cc_cmp_type.py` 14（`--red` 18） | `INVARIANTS.md` I-34、G-CMP-TYPE |
-| 浮点转 `_Bool` | [`bool_conv.c`](bool_conv.c) | 3 / 3 | —— | —— | `trirv_cc_f2bool.py` 17（`--red` 21） | `INVARIANTS.md` I-35、G-F2BOOL |
+| 聚合体初始化（初始化落位引擎） | [`aggregate_init.c`](aggregate_init.c) | 28 / 16 | 5 | ——（见 `boundary.c`） | `cc_init_designator.py` 529、`cc_init_matrix.py` 632、`cc_zero_contract.py` 19、`cc_fstatic_init.py` A/B/C/E（A 含 P5 `_Complex` 载荷对拍） | `INVARIANTS.md` I-1…I-11、I-31、H-7 |
+| 字符串初始化（char 系数组 × 字符串字面量） | [`string_init.c`](string_init.c) | 6 / 3 | —— | —— | `cc_init_matrix.py` 的 S02 组 36 项 | `INVARIANTS.md` I-11 |
+| 声明符文法 | [`declarator.c`](declarator.c) | 12 / 3 | —— | ——（形参个数见 `boundary.c`） | `cc_declarator.py`、`cc_c_constructs.py`、`cc_param_count.py` | G-1、H-2 |
+| 类型限定词 | [`type_qualifier.c`](type_qualifier.c) | 8 / 3 | —— | —— | `cc_volatile_agg.py` 28、`cc_type_matrix.py` 57 | G-1、H-2 |
+| 汇编布局（标签定点 / 长分支弛豫 / 函数地址展开） | [`asm_layout.c`](asm_layout.c) | 3 / 4 | —— | —— | `cc_relax_fixpoint.py` 80 | `INVARIANTS.md` I-29；[`arch/asm-fixpoint.md`](../../docs/arch/asm-fixpoint.md) |
+| 能力边界（跨模块的上限） | [`boundary.c`](boundary.c) | 0 / 5 | 4 | 4（设计器链 33 步、设计器路径深度 42、展开槽数 72000、宏形参 17） | `cc_init_matrix.py` 的边界 / 能力上限组、`cc_param_count.py`、`cc_int_lit.py` | G-1、I-7、H-2、I-32 |
+| 条件表达式结果类型 | [`cond_expr.c`](cond_expr.c) | 3 / 3 | —— | —— | `cc_cond_type.py` 12（`--red` 16） | `INVARIANTS.md` I-33、G-COND-TYPE |
+| 比较 / 逻辑结果类型 | [`cmp_expr.c`](cmp_expr.c) | 3 / 3 | —— | —— | `cc_cmp_type.py` 14（`--red` 18） | `INVARIANTS.md` I-34、G-CMP-TYPE |
+| 浮点转 `_Bool` | [`bool_conv.c`](bool_conv.c) | 3 / 3 | —— | —— | `cc_f2bool.py` 17（`--red` 21） | `INVARIANTS.md` I-35、G-F2BOOL |
 
-运行器：[`tests/trirv_cc_matrix.py`](../trirv_cc_matrix.py)（已登记进全量清单，135 项；`TRV_CC_BIN=<二进制>` 可指定别的编译器）。
+运行器：[`tests/cc_matrix.py`](../cc_matrix.py)（已登记进全量清单，135 项；`TRV_CC_BIN=<二进制>` 可指定别的编译器）。
 在旧编译器（`6e9a685`）上 62 PASS / 9 FAIL，新编译器（`6df1b58`）71 / 0。
 2026-12-10 六项缺陷批 2：加 18 个形状（`aggregate_init` 9 个、新建的 `string_init` 9 个）→ 89 项；在批 2 之前的编译器（`6a23ac7`）上 71 PASS / 18 FAIL，新编译器 89 / 0。
 
 2026-12-13 汇编布局模块新增 7 项：旧编译器 `4795732` 为 89/7，修复后 96/0。整份模块共同布局，单一错跳可能令该模块所有入口都被拒；独立程序的静默错跳由定点专锁 B 段验证。
 
-2026-12-13 B4.5-a 静态浮点代表形态增加 4 正例 + 3 边界，矩阵从 96 增至 103；P5 `_Complex` 静态载荷修复再加 3 正例 + 3 边界，矩阵 109/0，`aggregate_init` 为 28/16。复数聚合体同级 double 的既有 raw 载荷语义与 Clang 数值语义不同，留在 `trirv_cc_fstatic_init.py` 与自动初始化逐 tryte 对拍，不拿宿主作 oracle。DEF-INT-LIT-01 再在 `boundary.c` 加 1 个 @reject，模块矩阵增加两项拒绝检查，总计 111 项。
+2026-12-13 B4.5-a 静态浮点代表形态增加 4 正例 + 3 边界，矩阵从 96 增至 103；P5 `_Complex` 静态载荷修复再加 3 正例 + 3 边界，矩阵 109/0，`aggregate_init` 为 28/16。复数聚合体同级 double 的既有 raw 载荷语义与 Clang 数值语义不同，留在 `cc_fstatic_init.py` 与自动初始化逐 tryte 对拍，不拿宿主作 oracle。DEF-INT-LIT-01 再在 `boundary.c` 加 1 个 @reject，模块矩阵增加两项拒绝检查，总计 111 项。
 
 2026-12-13 DEF-COND-TYPE-01 新建 `cond_expr` 模块（3 正例 + 3 边界），登记条件表达式结果类型的 _Generic / 值拷贝回归；DEF-FCMP-TYPE-01 再建 `cmp_expr` 模块（3 正例 + 3 边界），登记比较/逻辑结果类型；DEF-F2BOOL-CAST-01 再建 `bool_conv` 模块（3 正例 + 3 边界）；矩阵增至 129 项。DEF-COMPOUND-AGG-01 在 `boundary.c` 加 3 个聚合体复合赋值 @reject，矩阵增至 135 项。
 

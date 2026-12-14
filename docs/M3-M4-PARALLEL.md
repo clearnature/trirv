@@ -69,7 +69,7 @@ M3 终验（五件之后）：冷缓存全量、L3 固定点、差分恒等、�
 | 归属 | 路径 | 谁能改 |
 |---|---|---|
 | M3 线 | `cc/`（契约文件除外）、`vm/`、`tests/trirv_cc_*`、`tests/trirv_hir_*`、`tests/matrix/` 的 C 模块、`docs/arch/` 的 M3 页、`docs/M3*` | M3 批 |
-| M4 线 | `cpp/`、`tests/trirv_cpp_*`、`tests/trirv_routeb_golden.py`、`tests/trirv_selfhost_l2*.py`、`docs/M4*` | M4 批 |
+| M4 线 | `cpp/`、`tests/trirv_cpp_*`、`tests/routeb_golden.py`、`tests/selfhost_l2*.py`、`docs/M4*` | M4 批 |
 | **共享契约** | `cc/trirv_type.[ch]`、`cc/trirv_hir.[ch]`、ABI 规范文件（F5 产出）、[typed-hir.md](arch/typed-hir.md) 的节点清单 | **只有 M3 侧提交能改**，且必须引用已受理的 RFC（§五） |
 | 共享治理 | 蓝图、[INVARIANTS](INVARIANTS.md)、[hard-gates](hard-gates.md)、账本、执行表、本页 | 哪条线落地哪条线写，同批 |
 
@@ -164,7 +164,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 
 **台账铁律**：M4 分支永不写 `docs/progress-ledger.json`；四份共享台账（`INVARIANTS.md`、`hard-gates.md`、`M4-pending.md`、本页看板）只在主干合流笔更新；开发分支的临时状态写工作树本地 `tmp/` 笔记。
 
-**S2 窗口唯一动作清单**（构建脚本唯一交汇点）：扩展 `_build_cache.py` 缓存键 → `trirv_selfhost_build.py` / `trirv_selfhost_l2_tcc.py` 接 `type.c` + `arena.c` → `-I` 三列顺序核对（`port_host` / `port` / `port_tcc`）→ 清缓存重建跑 Golden 130 → `wt-m3` 一分钟内 rebase。
+**S2 窗口唯一动作清单**（构建脚本唯一交汇点）：扩展 `_build_cache.py` 缓存键 → `selfhost_build.py` / `selfhost_l2_tcc.py` 接 `type.c` + `arena.c` → `-I` 三列顺序核对（`port_host` / `port` / `port_tcc`）→ 清缓存重建跑 Golden 130 → `wt-m3` 一分钟内 rebase。
 
 ## 十二、任务看板（每次合流必更新；固定格式）
 
@@ -178,7 +178,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 | M3-03 F5 ABI 机读表 | m3 | 已合流 | `f01bc35` | 46.6 | —— | —— |
 | M3-04 F1-a 判据 + 常量/静态两条路径 | m3 | 已合流 | `02c01cd` | 46.6 | —— | 56/0（4 族清零） |
 | M3-05 F1-b 五份拷贝收敛 | m3 | 已合流 | `b5df625` | 46.7 | —— | 56/0；L13 上锁 |
-| M3-06 F2-a 表达式 IR（标量） | m3 | 待开 | —— | —— | —— | —— |
+| M3-06 F2-a 表达式 IR（标量） | m3 | **待开（下一批）** | —— | —— | —— | —— |
 | M3-07 F2-b 调用/聚合体 + 撤 `expr_type_adt` | m3 | 待开 | —— | —— | —— | —— |
 | M3-08 F3-a 结构化语句树 + 控制流降级 | m3 | 待开 | —— | —— | —— | —— |
 | M3-09 F3-b 帧槽表 + ⑦ HIR L2 | m3 | 待开 | —— | —— | —— | —— |
@@ -187,7 +187,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 | M4-02 W1a-2 私有化 `CType` + 修 R1 | m4 | 已合流 | `9205158` | 46.6 | A84 B37 C210 D51* E277 | —— |
 | M4-03 W1b-0 三列链接探针 | m4 | 已合流 | `adf4b27` | 46.7 | —— | —— |
 | M4-04 W1b 换底 `Type*` + S2 | m4 | 已合流 | `9eadbd4` + `487ce0b` | 46.7 | A84 B91* C0 D0 E265 | —— |
-| M4-05 W2 判定下沉 | m4 | 待开 | —— | —— | —— | —— |
+| M4-05 W2 判定下沉 | m4 | **待开（下一批，与 M3-06 并行）** | —— | —— | —— | —— |
 | M4-06 W3 门面瘦身 | m4 | 待开 | —— | —— | —— | —— |
 | M4-07 X0 覆盖率 + 异常 RFC | m4 | 待开 | —— | —— | —— | —— |
 | M4-08 W4 退役 `cpp/src` + X1–X2 | m4 | 待开 | —— | —— | —— | —— |
@@ -238,7 +238,7 @@ L3 + 标准锁（行锚同步改）+ 风格门。文件命名规范已写入 [`C
 `type_basic/ptr/ref/struct_incomplete/qualified`，const 走 `TQ_CONST`，`ctype_copy` 恒等、`ctype_equal`
 指针相等）+ `487ce0b`（`CTY_*` 记号整体退役，前端直接读 `TypeKind`）。S2 构建窗口同批：
 `_build_cache.py` 缓存键纳入 `cc/trirv_type.[ch]`、`cc/trirv_arena.[ch]`、`cc/hir.h` 并加 `-I cc`、
-把两个模块接进 tricpp 链接；`trirv_selfhost_build.py` / `trirv_selfhost_l2_tcc.py` / `gate_diff.sh` /
+把两个模块接进 tricpp 链接；`selfhost_build.py` / `selfhost_l2_tcc.py` / `gate_diff.sh` /
 `tools/diffid.py` 的 `-I` 与源码列表同步；`14b774d` 修 diffid 输入编译参数（不修则基线只接受 6 例、
 diffid 返回 2——下限判据正确抓到了工具陈旧）。
 
@@ -248,3 +248,10 @@ tri-tcc 列 77+53；L1 契约 PASS；三列探针 PASS；`clang -std=c23 -pedant
 `cc/cc.c`；guest 产物 `tricpp.trv` 323,108 → 364,902 B，+41.8KB）；缓存键变异实测
 （改 `cc/type.c` 一字节 → key 变，复原 → key 回）与清缓存重建 Golden 均通过。
 S3 仍待 M3-06（F2-a 表达式 IR）完成。
+
+**RENAME 收尾（2026-12-14，第三批）**：去前缀全部完成——`cc/` 核心与运行时、`vm/`、`libc-musl/musl/`
+（目录与文件）、Python 工具模块、`tests/` 242 个文件、`solver/c` 三个 `_tri`、根兼容链接全删；
+`tests/` 名字即职责（`cc_e2e.py`、`selfhost_l3.py`、`type_whitebox.c`…），runner 注册表与 impact
+分流同批更新。保留例外仅领域/工具名：`trit`（三值数字单位）、`tri-tcc` 与 `tri-isa.h`（ADR-17 冻结列）。
+**并行任务看板从此继续**：下一波 = **M3-06（F2-a 表达式 IR）∥ M4-05（W2 判定下沉）**，两线文件不重叠
+（`cc/hir.c` 新建 ∥ `cpp/c/*`），完成后进 S3。

@@ -74,7 +74,7 @@ ITAB 里 VM 解不出的算「死条目」。按四元组比对，不看名字�
 
 真正的分界在**后端**，不在解码表：`trirv_cc` 至今**没有任何浮点 codegen**
 （`AUIPC/MRET/WFI/LRW/AMO*/F*` 作为发射助记符的出现次数均为 0，见 §3）。
-libc 侧的 `double` 在本 ABI 是 **TF45 raw 载体**（9 tryte 整数字，`libc-musl/musl_tri/ecvt.c:4`
+libc 侧的 `double` 在本 ABI 是 **TF45 raw 载体**（9 tryte 整数字，`libc-musl/musl/ecvt.c:4`
 的 `TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3`），走整数搬运，**不经过 F 指令**。
 
 ## 2. 豁免清单（逐条写依据；`LOCK-ITAB-01` 的判据表）
@@ -147,7 +147,7 @@ libc 侧的 `double` 在本 ABI 是 **TF45 raw 载体**（9 tryte 整数字，`l
 
 **但删除依据不能是「当前 codegen 不用」**——那只证明「今天用不到」，不证明「设计上不该有」。
 `SEQ`/`SNE` 判得下来靠的是**规范层三层都没有**，不是靠 grep 语料。这个区别已写进锁
-（`tests/trirv_cc_itab_lock.py` F 组 5 项）：
+（`tests/cc_itab_lock.py` F 组 5 项）：
 
 - 档案项只能 `spec=none`；档案项必须三层确实没有——哪天有人在 ISA 文档 / Python / tri-tcc 补了 `SEQ`，
   锁会红并提示「应补实现」；
@@ -161,7 +161,7 @@ VM 里浮点寄存器是**独立的寄存器文件** `freg[32]`（`vm/vm.c:365`�
 
 - 复用会让 `FADD x1, x2, x3` 通过校验（`x1` 是合法整数名），把 1/2/3 当 f 号编出去；
   VM 读写另一组寄存器，**结果错且无任何提示**——比报错危险。
-- 锁（`tests/trirv_cc_itab_lock.py` H 组）断言：`FRTAB` 恰 32 行且 `f<i>` 与值一一对应、
+- 锁（`tests/cc_itab_lock.py` H 组）断言：`FRTAB` 恰 32 行且 `f<i>` 与值一一对应、
   两张表**名字不相交**、`freg_ck` 只查 `FRTAB`（不回退整数表）、错误报文点明 `f0..f31`、
   `TRV_FREG_SELFTEST` 40/40；`--red` 三例（删 f31 / 表值错位 / 回退整数表）各自把自检打红。
 - 顺序：**先立寄存器面、再接指令**。面错了所有 F 指令一起错；指令错了只错那一条——归因顺序不能反。
@@ -170,7 +170,7 @@ VM 里浮点寄存器是**独立的寄存器文件** `freg[32]`（`vm/vm.c:365`�
 
 | 批 | 内容 | 顺序 |
 |---|---|---|
-| `LOCK-ITAB-01` + `FIX-REGNAME-01` **合并** | 锁 `VM 三元组 ⊆ ITAB ∪ 特判 ∪ 豁免`（正向）+ 检测 `ITAB ⊄ VM` 死条目（反向）+ 本页豁免表入锁 + 删 `SEQ`/`SNE` + 补 `x1..x4` + 非法寄存器名 `rc=3` | 1（合并提交）——**已完成**（`tests/trirv_cc_itab_lock.py` 26 项 / `--red` 24 项） |
+| `LOCK-ITAB-01` + `FIX-REGNAME-01` **合并** | 锁 `VM 三元组 ⊆ ITAB ∪ 特判 ∪ 豁免`（正向）+ 检测 `ITAB ⊄ VM` 死条目（反向）+ 本页豁免表入锁 + 删 `SEQ`/`SNE` + 补 `x1..x4` + 非法寄存器名 `rc=3` | 1（合并提交）——**已完成**（`tests/cc_itab_lock.py` 26 项 / `--red` 24 项） |
 | `FIX-ISA-PORT-02`（伞条目，由 02a–02d 拆解执行） | 25 名 / 35 三元组的非豁免项；**实际拆成 02a（U+A 10）、02b-0（F 寄存器面）、02b（算术+比较 16）、02c（访存+转换 7）、02d（收口）**——`13 名`是基名口径，汇编名是 23 个（见 §1.2），一次补齐会让「寄存器面错」与「指令错」混在一笔里，归因不清 | 2（已拆解完成） |
 | `FIX-ISA-PORT-02a` **已完成**（2026-12-11） | `AUIPC` + A 扩展 9 补进 ITAB（10 条），豁免 35→25；锁 G 组 12 项按**解码字段**核对（rs1=地址、rs2=源值、rd=旧值），`--red` 加 2 条集合级 + 2 条**编码级**自证（换位 / AUIPC 别名成 LUI 都仍落在 VM 解码集内，只有字段核对抓得住） | 2a |
 | `02b-0` **已完成** | F 寄存器面：`FRTAB`(f0..f31) + `freg_ck` + `TRV_FREG_SELFTEST` 40 项；锁 H 组 7 项 + `--red` 3 例 | 2b-0 |

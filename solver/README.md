@@ -13,7 +13,7 @@
 |---|---|---|---|
 | Python | 搜索原型 / oracle | `py/color3.py` | 宿主 CPython（无限精度 int） |
 | C (TriRV) | 生产求解器 | `c/color3_solve_tri.c` | TriRV 双 VM（py VM + CVM） |
-| 校验器 | 独立复验 | libc-musl/musl_tri/witness.c | TriRV 双 VM |
+| 校验器 | 独立复验 | libc-musl/musl/witness.c | TriRV 双 VM |
 
 双端**同搜索序**（顶点升序、色 0→1→2 升序回溯）——同输入必得同一
 见证，契约逐字符对拍钉死；UNSAT = 完备枚举证明（K4 负样本）。
@@ -29,7 +29,7 @@ C:   color3_solve(n, m, char *edges, char *colors_out) → 1|0
 容量 v1：n ≤ 16、m ≤ 120（回溯最坏 3^16 ≈ 43M，TriVM 步数预算内
 的典型实例 ≪ 此界）。
 
-## 数据流（契约 tests/trirv_solver_e2e.py）
+## 数据流（契约 tests/solver_e2e.py）
 
 ```
 host 生成实例（planted 3-col / K4 UNSAT / 三角形 / 环）

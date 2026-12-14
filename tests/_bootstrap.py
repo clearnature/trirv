@@ -109,11 +109,11 @@ def run_musl_batch():
 
 # ---------------------------------------------------------------- 代码段提取
 # _blank_noncode：把注释与字符串/字符字面量换成等长空白，只留代码段。门禁用它判定「哪些库单元的代码里
-# 真的出现浮点类型名」（tests/trirv_cc_float_guard.py、tests/trirv_musl_wide_e2e.py）。
+# 真的出现浮点类型名」（tests/cc_float_guard.py、tests/musl_wide_e2e.py）。
 # 2026-12-06 之前这里还有一对浮点载体改写助手（float_transport_text / float_transport_copy：给 trirv_cc 列
 # 生成 long long 副本），配套 trirv_cc「解析期拒绝独立浮点类型」的初版拦截。用户随后拍板拦截改在语义层
 # （TRV-TEMP-FLOAT-GUARD：只拒浮点算术 / 比较 / 真值 / 整浮转换，同类型 9-tryte 载体搬运放行），guest
-# libc 的浮点接口单元（libc-musl/musl_tri/ecvt.c 等）由 trirv_cc 原生编译，改写助手连同全部调用点
+# libc 的浮点接口单元（libc-musl/musl/ecvt.c 等）由 trirv_cc 原生编译，改写助手连同全部调用点
 # 一并删除。
 def _blank_noncode(text):
     """把注释与字符串/字符字面量换成等长空白（偏移与行号不变），只留代码段。"""

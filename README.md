@@ -160,16 +160,16 @@ TRV_CC=py python3 export_trv.py foo.c foo.trv   # 强制 Python 参考后端做�
 - tri-tcc 继续产出 TRV1；cc_backend（Python 参考栈）钉 TRV1（槽序词契约）。
 
 python3 wasm.py foo.wasm foo.trv foo.s   # Wasm 字节码 -> TRV（第 3 参数可选，输出汇编）
-python3 trirv_wasm_e2e.py                      # 112 例三路差分（含 P3 浮点 19 例；参考解释器 / PyVM / C VM）
-python3 trirv_float_libc_e2e.py                # P4 浮点 libc 五函数契约（Fraction oracle × 双 VM）
+python3 wasm_e2e.py                      # 112 例三路差分（含 P3 浮点 19 例；参考解释器 / PyVM / C VM）
+python3 float_libc_e2e.py                # P4 浮点 libc 五函数契约（Fraction oracle × 双 VM）
 python3 bench_wasm.py                          # Wasm 直译 vs C 寄存器式 的代价对比
 python3 bench_bitops.py                        # 位运算在三进制上的真实成本（拆位数/op）
 python3 bench_div.py                           # DIV 快路径 vs 72轮恢复除法 实测(ns/op)
 python3 bench_float.py                         # TF 浮点精度/动态范围/全阶码 + P5 穿透成本（VM 级 F 指令 ns、编解码占比、尾数承载精度）
-python3 -c "import trirv_base12 as b; print(b.to12(20), b.from12('18'), b.frac_to12(1,3), b.labelled(20), b.parse_labelled('18₁₂'))"  # 十二进制记数 + 进制下标标注：18 20 0.4 18₁₂ 20
-python3 trirv_tritlogic_e2e.py                 # AND/OR/XOR 逐 trit 语义锁定（两套 VM 差分）
-python3 trirv_tritref_test.py                  # tryte 数组参考实现：46164 项差分 + trit 级成本表
-python3 trirv_tdd_contract.py                  # 契约测试（TDD，83 项：字段/执行/立即数/STRICT/代数律/struct ABI/移位）
+python3 -c "import base12 as b; print(b.to12(20), b.from12('18'), b.frac_to12(1,3), b.labelled(20), b.parse_labelled('18₁₂'))"  # 十二进制记数 + 进制下标标注：18 20 0.4 18₁₂ 20
+python3 tritlogic_e2e.py                 # AND/OR/XOR 逐 trit 语义锁定（两套 VM 差分）
+python3 tritref_test.py                  # tryte 数组参考实现：46164 项差分 + trit 级成本表
+python3 tdd_contract.py                  # 契约测试（TDD，83 项：字段/执行/立即数/STRICT/代数律/struct ABI/移位）
 python3 run_all_tests.py                       # 全量：一条命令跑完 65 套（59 快 + 6 慢），输出汇总表
 python3 run_all_tests.py --fast                # 只跑快套件（59 套）
 ```
@@ -190,32 +190,32 @@ $ ./trirv_vm /tmp/t.trv
 | --- | --- |
 | `run_all_tests.py`（全量入口，三票否决：退出码 / `[FAIL]` / Traceback；STRICT 默认开启） | **43/43 PASS** |
 | `test_isa_completeness.py`（编解码往返 + 语义 + D1–D5 守卫） | **86/86** |
-| `trirv_tdd_contract.py`（契约测试：寄存器字段 / 立即数越界 / STRICT / 代数律 / struct ABI / 嵌套调用 / 移位） | **83/83** |
-| `trirv_crt_e2e.py`（**crt0 + musl 启动链**：全局变量 / argc-argv / `__libc_start_main` / 函数指针 / 双 VM 零页 ABI 差分） | **29/29** |
-| `trirv_musl_e2e.py`（**musl 风格 libc 层 + mini-busybox**：typedef/const/do-while/三目/复合赋值/cast、string+stdlib API、8 个 applet、stdin 文件/管道/argv 三通道） | **48/48** |
-| `trirv_link_e2e.py`（**多文件链接**：`-l` 拼接、跨文件调用、重复定义检测、busybox 分层、跨单元全局独立、同名全局合并、弱全局（GLOBW）、导入函数作值、extern 声明、**fn-ptr 全形态**（全局/局部声明、变量调用）） | **22/22** |
-| `trirv_octet_e2e.py`（**8-bit 视图层**：read8/write8 边界编解码，octet↔双 tryte，全 256 值无损往返，musl 的 CHAR_BIT 依赖在此满足） | **13/13** |
-| `trirv_trvo_e2e.py`（**TRVO 目标文件**：导出/导入、UNDEF 检测、标签改写、全量去重 61 单元增量链接、跨单元字符串符号化、**闭包转发导出 + 弱符号**（#pragma weak 别名，强覆盖/纯弱双形态，PyVM+CVM 双跑）） | **25/25** |
-| `trirv_musl_real_e2e.py`（**真 musl 源码编译试点**：musl 1.2.5 官方源码 string/stdlib 6 文件原样编译（仅预处理），15 项行为断言 + strstr 集成场景，双 VM） | **11/11** |
-| `trirv_musl_wide_e2e.py`（**musl string/ 全目录覆盖**：46 文件批量管线——40 编译成功 / 6 语义不适用 SKIP（字节位图打包依赖二进制位运算）/ 0 失败；strsep/strlcpy/memmove/strcasecmp/memccpy 功能断言） | **7/7** |
-| `trirv_switch_e2e.py`（**switch 契约**：匹配+break / fall-through / default / 无匹配 / 负 case 值 / 嵌套 switch / 乱序声明 / CVM 一致） | **9/9** |
-| `trirv_compound_e2e.py`（**复合字面量契约**：return/初始化/实参三语境、负值截断、嵌套表达式成员、CVM 一致） | **6/6** |
-| `trirv_qsort_tri_e2e.py`（**qsort 三进制重写契约**：乱序/已序/逆序/重复/单元素/负数/大数组/char 数组，双 VM） | **4/4**（2026-11-22 转正：函数地址符号化修复 fn-ptr 陈旧烘焙；期望值同步修正） |
-| `trirv_strtol_tri_e2e.py`（**strtol 三进制重写契约**：各 base/0x 自动判定/正负号/溢出钳制/end 写回/坏输入，双 VM） | **4/4** |
-| `trirv_difftest.py`（Python VM vs C VM） | 11/11 |
-| `trirv_mdiff.py`（M 扩展差分，含 3⁴⁵ 边界） | 700/700 |
-| `trirv_csr_diff.py`（CSR/trap 差分） | 4/4 |
-| `trirv_charsign_e2e.py`（char 符号性 / LB-LBU 语义） | 21/21（含 C VM 交叉 21/21） |
-| `trirv_tritlogic_e2e.py`（AND/OR/XOR 逐 trit 语义锁定） | 42/42（期望值 × PyVM × C VM） |
-| `trirv_bitview_e2e.py`（C 的 `& | ^ ~` 与 `<< >>`，三值本征直发） | **245/245**（PyVM + C VM 双跑） |
-| `trirv_cc_py_bitop_e2e.py`（Python 后端位运算/移位契约，三值本征） | **15/15**（含 `~0=-1`、XOR 不自反、×3^k 移位） |
-| `trirv_float_e2e.py`（TF 浮点 P1：base-3 ↔ (mant,exp3) 分离穿透，双档 TF20/TF45） | **144/144**（含 ±0/±Inf/NaN、3^e、舍入 1 ULP、极端 exp3=29523 分离往返） |
-| `trirv_float_isa_e2e.py`（F 扩展指令 P2/P3：FADD/FSUB/FMUL/FDIV/FSQRT/FLW/FSW/FEQ/FLT/FLE + .S 双档） | **39/39**（编码往返 + PyVM 语义 + PyVM×C VM 字节差分；`tf_ratio` 整数正确舍入彻底消除跨 VM 1 ulp 漂移） |
-| `trirv_base12_e2e.py`（十二进制表示层：to12/from12/frac_to12 + 数码定义 + 进制下标） | **72/72**（基数自指：'12'在十二进制=14、本进制写作'10'；18₁₂/20₁₀ 标注往返；round-trip 0 错） |
-| `trirv_tritref_test.py`（tryte 数组参考实现，无二进制容器） | 46164/46164（差分）+ 3 个端到端程序 |
+| `tdd_contract.py`（契约测试：寄存器字段 / 立即数越界 / STRICT / 代数律 / struct ABI / 嵌套调用 / 移位） | **83/83** |
+| `crt_e2e.py`（**crt0 + musl 启动链**：全局变量 / argc-argv / `__libc_start_main` / 函数指针 / 双 VM 零页 ABI 差分） | **29/29** |
+| `musl_e2e.py`（**musl 风格 libc 层 + mini-busybox**：typedef/const/do-while/三目/复合赋值/cast、string+stdlib API、8 个 applet、stdin 文件/管道/argv 三通道） | **48/48** |
+| `link_e2e.py`（**多文件链接**：`-l` 拼接、跨文件调用、重复定义检测、busybox 分层、跨单元全局独立、同名全局合并、弱全局（GLOBW）、导入函数作值、extern 声明、**fn-ptr 全形态**（全局/局部声明、变量调用）） | **22/22** |
+| `octet_e2e.py`（**8-bit 视图层**：read8/write8 边界编解码，octet↔双 tryte，全 256 值无损往返，musl 的 CHAR_BIT 依赖在此满足） | **13/13** |
+| `trvo_e2e.py`（**TRVO 目标文件**：导出/导入、UNDEF 检测、标签改写、全量去重 61 单元增量链接、跨单元字符串符号化、**闭包转发导出 + 弱符号**（#pragma weak 别名，强覆盖/纯弱双形态，PyVM+CVM 双跑）） | **25/25** |
+| `musl_real_e2e.py`（**真 musl 源码编译试点**：musl 1.2.5 官方源码 string/stdlib 6 文件原样编译（仅预处理），15 项行为断言 + strstr 集成场景，双 VM） | **11/11** |
+| `musl_wide_e2e.py`（**musl string/ 全目录覆盖**：46 文件批量管线——40 编译成功 / 6 语义不适用 SKIP（字节位图打包依赖二进制位运算）/ 0 失败；strsep/strlcpy/memmove/strcasecmp/memccpy 功能断言） | **7/7** |
+| `switch_e2e.py`（**switch 契约**：匹配+break / fall-through / default / 无匹配 / 负 case 值 / 嵌套 switch / 乱序声明 / CVM 一致） | **9/9** |
+| `compound_e2e.py`（**复合字面量契约**：return/初始化/实参三语境、负值截断、嵌套表达式成员、CVM 一致） | **6/6** |
+| `qsort_rewrite_e2e.py`（**qsort 三进制重写契约**：乱序/已序/逆序/重复/单元素/负数/大数组/char 数组，双 VM） | **4/4**（2026-11-22 转正：函数地址符号化修复 fn-ptr 陈旧烘焙；期望值同步修正） |
+| `strtol_rewrite_e2e.py`（**strtol 三进制重写契约**：各 base/0x 自动判定/正负号/溢出钳制/end 写回/坏输入，双 VM） | **4/4** |
+| `difftest.py`（Python VM vs C VM） | 11/11 |
+| `mdiff.py`（M 扩展差分，含 3⁴⁵ 边界） | 700/700 |
+| `csr_diff.py`（CSR/trap 差分） | 4/4 |
+| `charsign_e2e.py`（char 符号性 / LB-LBU 语义） | 21/21（含 C VM 交叉 21/21） |
+| `tritlogic_e2e.py`（AND/OR/XOR 逐 trit 语义锁定） | 42/42（期望值 × PyVM × C VM） |
+| `bitview_e2e.py`（C 的 `& | ^ ~` 与 `<< >>`，三值本征直发） | **245/245**（PyVM + C VM 双跑） |
+| `cc_py_bitop_e2e.py`（Python 后端位运算/移位契约，三值本征） | **15/15**（含 `~0=-1`、XOR 不自反、×3^k 移位） |
+| `float_e2e.py`（TF 浮点 P1：base-3 ↔ (mant,exp3) 分离穿透，双档 TF20/TF45） | **144/144**（含 ±0/±Inf/NaN、3^e、舍入 1 ULP、极端 exp3=29523 分离往返） |
+| `float_isa_e2e.py`（F 扩展指令 P2/P3：FADD/FSUB/FMUL/FDIV/FSQRT/FLW/FSW/FEQ/FLT/FLE + .S 双档） | **39/39**（编码往返 + PyVM 语义 + PyVM×C VM 字节差分；`tf_ratio` 整数正确舍入彻底消除跨 VM 1 ulp 漂移） |
+| `base12_e2e.py`（十二进制表示层：to12/from12/frac_to12 + 数码定义 + 进制下标） | **72/72**（基数自指：'12'在十二进制=14、本进制写作'10'；18₁₂/20₁₀ 标注往返；round-trip 0 错） |
+| `tritref_test.py`（tryte 数组参考实现，无二进制容器） | 46164/46164（差分）+ 3 个端到端程序 |
 | `*_e2e.py`（C 编译到执行全链路） | **16/16 套**（`TRV_CC_STRICT=1` 下同样 16/16） |
-| `trirv_wasm_e2e.py`（Wasm 三路差分：参考解释器 / PyVM / C VM） | **112/112**（含 P3 浮点 19 例：双档四则/sqrt/比较/局部变量/双档共存） |
-| `trirv_fuzz.py` / `_mem` / `_csr` | 1500 / 1000 / 800 case，字节级 MATCH |
+| `wasm_e2e.py`（Wasm 三路差分：参考解释器 / PyVM / C VM） | **112/112**（含 P3 浮点 19 例：双档四则/sqrt/比较/局部变量/双档共存） |
+| `fuzz.py` / `_mem` / `_csr` | 1500 / 1000 / 800 case，字节级 MATCH |
 
 性能（对比 Python 栈式后端，32 寄存器 + LB/LH 对齐后复测）：
 
@@ -236,7 +236,7 @@ $ ./trirv_vm /tmp/t.trv
    按 argv[1] 分派 applet，退出码 Unix 惯例 0/1/127）已全部打通并有 e2e 锁定。
    **链接器已到位（mini 形态）**：`trirv_cc 主文件 -l 库文件...` 按序拼接成
    单一翻译单元，支持跨文件调用、先原型后定义、重复定义检测（link error），
-   busybox 已改为正式分层构建 `-l musl -l crt`（`trirv_link_e2e.py` 14 项锁定）。
+   busybox 已改为正式分层构建 `-l musl -l crt`（`link_e2e.py` 14 项锁定）。
    **CHAR_BIT 冲突已解（视图层方案，2026-11-19）**：`read8`/`write8`（syscall
    5000/5001，TriRV 扩展区）在 syscall 边界做 octet↔双 tryte 编解码
    （o → [lo=o%243, hi=o/243]），内存保持纯三进制，全 256 个 octet 无损往返，
@@ -250,9 +250,9 @@ $ ./trirv_vm /tmp/t.trv
    形态 + TRVO 分发）、弱符号语义。
    **musl 覆盖总账（2026-11-20 P4 后）**：src/string + src/stdlib 共 66 文件
    （非宽字符），批量管线 = 65 编译 OK / 1 SKIP（explicit_bzero 内联汇编屏障）/ 0 FAIL。
-   浮点系 5 文件（strtod/atof/ecvt/fcvt/gcvt）自 P4 起经 musl_tri 三进制原生重写
+   浮点系 5 文件（strtod/atof/ecvt/fcvt/gcvt）自 P4 起经 musl 三进制原生重写
    （TF45 raw ABI，Fraction 精确 oracle 契约锁定），"TriRV 无浮点" SKIP 理由撤销。
-   **musl_tri/ = 三进制原生改编层**：上游依赖二进制位运算语义的文件
+   **musl/ = 三进制原生改编层**：上游依赖二进制位运算语义的文件
    在此重写（纯三进制原则：语义适配硬件，不跳过），每文件注释逐条
    标注与上游差异。已重写：memset/memcpy/strcspn/strspn/strstr/memmem/
    div/ldiv/lldiv/imaxdiv/qsort/strtol/strsignal（13 文件，均有行为
@@ -261,8 +261,8 @@ $ ./trirv_vm /tmp/t.trv
    （strtod/atof/ecvt/fcvt/gcvt）。原为"永久 SKIP：TriRV 无浮点"，因 wasm 必然涉及 f32/f64
    且用户定调"三进制浮点格式属 ISA 演进"，已立专项：**尾数[1,3)穿透宿主 FPU + 指数走整数
    ALU，ISA 格式与语义保持三进制**。P1–P3+P5 已完成（F 扩展 74+ 指令、wasm 浮点对接
-   112 例、穿透成本实测），P4 落地 musl_tri/strtod.c + ecvt.c：TF45 raw ABI、
-   6 字走位 + 精确终除、Fraction oracle 契约（`trirv_float_libc_e2e.py`）、批量管线
+   112 例、穿透成本实测），P4 落地 musl/strtod.c + ecvt.c：TF45 raw ABI、
+   6 字走位 + 精确终除、Fraction oracle 契约（`float_libc_e2e.py`）、批量管线
    65/66 编译。关键更正（2026-11-20）：binary64 的"64 位"是 IEEE 软件规范而非物理事实，
    不拿 double 值域当格式天花板——全阶码可表示，无"穿透缺口"。立项书见
    `TERNARY_FLOAT_PROPOSAL.md`（D-F1..D-F4 已拍板，P1 编解码已落地 144 项契约）。
@@ -279,7 +279,7 @@ $ ./trirv_vm /tmp/t.trv
    三值本征（不模拟 ISO C 二进制语义，方案 A 适配层退役）——`& | ^ ~ << >>` 在
    **C 后端（`cc.c`）与 Python 参考后端（`cc.py`）都直发**本征指令
    （TAND/TOR/XOR/TNOT + SLL 系，各 1 条、零工作寄存器），15 项契约锁定
-   （`trirv_cc_py_bitop_e2e.py`），含 `~0 = -1`、XOR 不自反、×3^k 移位。
+   （`cc_py_bitop_e2e.py`），含 `~0 = -1`、XOR 不自反、×3^k 移位。
    两套后端语义一致，不再需要为位运算专门切 C。
 3. ~~**VM 的 DIV 慢**~~ —— **2026-11-19 已优化，DIV 不再是热点**（`python3 bench_div.py`
    实测，含循环/调用开销，Apple M2）：
@@ -341,7 +341,7 @@ $ ./trirv_vm /tmp/t.trv
 - 澄清 TriRV 定位：ISA 规范 / 虚拟机 / 工具链三层，不是"编译器"。
 - 逐条核对 RISC-V 符合性：40 条语义全覆盖；差距只剩物理必然 5 项，已对齐 5 项、待决策 0 项。
 - 同步文档：§6 opcode 表补齐 13–18 实际分配；刷新过时计数。
-- 修复 `trirv_csr_diff.py` D3 用例构造错误：`mtvec=8` 指向非法指令自身形成自陷循环、
+- 修复 `csr_diff.py` D3 用例构造错误：`mtvec=8` 指向非法指令自身形成自陷循环、
   `mepc+1` 应为 `+4`。修后两版 VM 一致，CSR 差分 3/4 → 4/4。
 
 ## 提交门禁（hooks）与 CI

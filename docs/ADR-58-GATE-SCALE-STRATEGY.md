@@ -61,7 +61,7 @@
 ## 落地：测试脚本级 impact 分流
 
 唯一安全且项目未做的细粒度是：**pre-commit 时若变更全部是 `tests/` 下同一个测试脚本（且不含共享基础设施），只跑该脚本的门禁**。
-判据与红锁见 `tests/trirv_gate_impact.py`；接线在 `.githooks/pre-commit`。
+判据与红锁见 `tests/gate_impact.py`；接线在 `.githooks/pre-commit`。
 所有其他情形（含任何 cc/vm/cpp 源码、共享 `_*.py`、`run_all_tests.py`、多脚本变更）一律回退现有三档，
 不得收窄。变异自证覆盖"把源码改动误判成脚本改动"这类假绿。
 
@@ -75,7 +75,7 @@
   做 JIT 是拿复杂度换一个已经不是瓶颈的环节。除非实测指标反转，否则不接入。
 - **容器 / tmpfs / 镜像分层**：项目 CI 走 GitHub Actions 原生 runner + `actions/cache`，产物已在仓库 `tmp/`；
   没有 Docker 层可优化。规划里的"三大坑"针对的是容器环境，本项目当前不在该环境内。
-- **VM 内编译 musl**：规划第 2 条与项目现状一致，本来就是宿主编译；`libc-musl/musl_tri/` 的移植走宿主 S0 交叉编译，
+- **VM 内编译 musl**：规划第 2 条与项目现状一致，本来就是宿主编译；`libc-musl/musl/` 的移植走宿主 S0 交叉编译，
   这条不需要新决策，只需在 musl 专项里继续执行。
 
 ## 相关文件
@@ -84,5 +84,5 @@
 - `.githooks/pre-commit` / `.githooks/pre-push`：分级门禁现状
 - `tools/ci_local.sh`：`--fast` / 全量入口，默认 `--jobs 4`
 - `tests/_build_cache.py`：内容哈希构建缓存 + unity 依赖闭包
-- `tests/trirv_gate_impact.py`：测试脚本级 impact 分流判据与红自证
+- `tests/gate_impact.py`：测试脚本级 impact 分流判据与红自证
 - `docs/ADR-57-DEFENSIVE-CODING-RAILS.md`：同属"把规则变成物理约束"的系列决策

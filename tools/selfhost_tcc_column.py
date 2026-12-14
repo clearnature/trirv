@@ -2,7 +2,7 @@
 """selfhost_tcc_column —— L1′ 第二列验收（tri-tcc 构建 tricpp）。
 
 0.1.31 起第二列不再只是探针：本工具直接复用门禁套件
-tests/trirv_selfhost_l2_tcc.py，执行
+tests/selfhost_l2_tcc.py，执行
   1. tri-tcc 新鲜度检查/重建（后端源改动拒绝旧二进制）
   2. tri-tcc + cpp/c/port_tcc + guest 运行库 → tricpp_tcc.trv
   3. --version / selftest-types / selftest-units
@@ -18,7 +18,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
-from trirv_selfhost_l2_tcc import main  # noqa: E402
+from selfhost_l2_tcc import main  # noqa: E402
 
 _PATH_BOOTSTRAP_ = 1
 import os as _os, sys as _sys

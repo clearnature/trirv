@@ -19,7 +19,7 @@ import time
 
 import asm
 import wasm
-import trirv_wasm_e2e as T
+import wasm_e2e as T
 
 _PATH_BOOTSTRAP_ = 1
 import os as _os, sys as _sys

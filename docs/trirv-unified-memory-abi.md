@@ -130,19 +130,19 @@ word     = Σ tryte[i] * 3^(5i)          (mod 3^45)
 
 ## 9. 验证结果
 
-- syscall 接口 `trirv_syscall_e2e.py`：**18/18 PASS**（进程/线程、时钟、随机、mmap、文件/信号 stub、uname、大常量加载）
-- 栈参数传递 `trirv_stackargs_e2e.py`：**11/11 PASS**（9/10/12 参数普通函数、8 参数纯寄存器路径、跨寄存器/栈边界变参、10 变参、printf 9/混合/负数超 8 参数、sret+多参数、struct 按值传参+多参数）
-- 变参函数 + printf `trirv_vararg_e2e.py`：**12/12 PASS**（多类型变参 int/char\*/char、字符字面量、printf 的 %d/%s/%c/%%/负数/零/纯串、puts、多参数、变参与 malloc 混用）
-- 结构体按值传参/返回 `trirv_byvalue_e2e.py`：**17/17 PASS**（修改隔离、sret 返回、参数+返回组合、struct 数组元素按值传、含 char 整块拷贝、返回再传参、赋值拷贝、嵌套字段、多实例隔离、`f().x` / `f().in.v` 链式读、两次 `f()` 缓冲互不覆盖）；**两套后端都实现**：C 后端（`cc.c`）在 2026-11-19 补齐，`TRV_CC_STRICT=1` 下同样 17/17，不再回退 Python
-- 多维数组+初始化列表 `trirv_multiarray_e2e.py`：**15/15 PASS**（二维/三维读写遍历、二维形参首维退化、char 二维、嵌套/扁平初始化、struct 及其数组初始化、部分补零、与 malloc 混用）
-- 结构体 `trirv_struct_e2e.py`：**10/10 PASS**（成员写读、`->` 指针参数、混合 char 成员、结构体数组、数组指针算术、malloc 链表节点、值拷贝、嵌套 struct 指针域、多实例隔离）
-- 一维数组 `trirv_array_e2e.py`：**11/11 PASS**（下标写读、循环填充、数组名退化、形参退化、传址修改、多数组共存、char 数组、与 malloc 混用）
-- malloc 端到端 `trirv_malloc_e2e.py`：**16/16 PASS**（含写读、隔离、复用、相邻合并、calloc/realloc、动态链表、字符串、分配失败语义 + brk 查询/增长/收缩/越界专项）
-- 指针/char 专项 `trirv_ptr_e2e.py`：**12/12 PASS**
-- char 符号性/LB-LBU 语义 `trirv_charsign_e2e.py`：**21/21 PASS**（char/unsigned char/signed char 三态、
+- syscall 接口 `syscall_e2e.py`：**18/18 PASS**（进程/线程、时钟、随机、mmap、文件/信号 stub、uname、大常量加载）
+- 栈参数传递 `stackargs_e2e.py`：**11/11 PASS**（9/10/12 参数普通函数、8 参数纯寄存器路径、跨寄存器/栈边界变参、10 变参、printf 9/混合/负数超 8 参数、sret+多参数、struct 按值传参+多参数）
+- 变参函数 + printf `vararg_e2e.py`：**12/12 PASS**（多类型变参 int/char\*/char、字符字面量、printf 的 %d/%s/%c/%%/负数/零/纯串、puts、多参数、变参与 malloc 混用）
+- 结构体按值传参/返回 `byvalue_e2e.py`：**17/17 PASS**（修改隔离、sret 返回、参数+返回组合、struct 数组元素按值传、含 char 整块拷贝、返回再传参、赋值拷贝、嵌套字段、多实例隔离、`f().x` / `f().in.v` 链式读、两次 `f()` 缓冲互不覆盖）；**两套后端都实现**：C 后端（`cc.c`）在 2026-11-19 补齐，`TRV_CC_STRICT=1` 下同样 17/17，不再回退 Python
+- 多维数组+初始化列表 `multiarray_e2e.py`：**15/15 PASS**（二维/三维读写遍历、二维形参首维退化、char 二维、嵌套/扁平初始化、struct 及其数组初始化、部分补零、与 malloc 混用）
+- 结构体 `struct_e2e.py`：**10/10 PASS**（成员写读、`->` 指针参数、混合 char 成员、结构体数组、数组指针算术、malloc 链表节点、值拷贝、嵌套 struct 指针域、多实例隔离）
+- 一维数组 `array_e2e.py`：**11/11 PASS**（下标写读、循环填充、数组名退化、形参退化、传址修改、多数组共存、char 数组、与 malloc 混用）
+- malloc 端到端 `malloc_e2e.py`：**16/16 PASS**（含写读、隔离、复用、相邻合并、calloc/realloc、动态链表、字符串、分配失败语义 + brk 查询/增长/收缩/越界专项）
+- 指针/char 专项 `ptr_e2e.py`：**12/12 PASS**
+- char 符号性/LB-LBU 语义 `charsign_e2e.py`：**21/21 PASS**（char/unsigned char/signed char 三态、
   5-trit 与 10-trit 符号边界、形参归一化、struct 成员、`char*` 步长，并用 C VM 交叉验证 21/21）
-- C 编译器 `trirv_cc_e2e.py`：**14/14 PASS**
-- 汇编 e2e `trirv_e2e.py`、VM `trirv_vm.py`：全绿
+- C 编译器 `cc_e2e.py`：**14/14 PASS**
+- 汇编 e2e `e2e.py`、VM `trirv_vm.py`：全绿
 
 ## 10. 编译器路线与下一步（不走 GCC 后端）
 
@@ -164,7 +164,7 @@ word     = Σ tryte[i] * 3^(5i)          (mod 3^45)
 - `cc.py`：`unsigned`/`unsigned int` 关键字，与 `int` 同为 9 tryte 整字；二元 `/` `%` 在任一操作数为 unsigned 时生成 `DIVU`/`REMU`，关系比较生成 `SLTU`（C 通常算术转换）。三补码 word 天然是 mod 3⁴⁵ 的非负表示，故与 signed 同一位型可给出两种解释。
 - `stdio.c`：新增 `print_base(unsigned,base,upper)`；`printf` 支持 `%u`/`%o`/`%x`/`%X`（`%d/%s/%c/%%` 不变）。
 - `cc.py`：`gen_addr(member)` 对结构体右值 base（如 `f()` 的 sret 缓冲）改用 `gen_expr(base)` 取首址，`f().x` / `mk(a).y` / `f().in.v` 链式访问成立（`f().x*10+f().y` 两次调用顺序求值、sret 缓冲无冲突）。
-- 验证：`trirv_fmt_e2e.py` **15/15 PASS**（无符号除/取模/比较、signed 对照、四种格式混合、大 word 按 %x）；`trirv_byvalue_e2e.py` **17/17 PASS**（新增 5 项 `f().x` 链式访问）；全量回归无退化。
+- 验证：`fmt_e2e.py` **15/15 PASS**（无符号除/取模/比较、signed 对照、四种格式混合、大 word 按 %x）；`byvalue_e2e.py` **17/17 PASS**（新增 5 项 `f().x` 链式访问）；全量回归无退化。
 
 ### 本轮修复的确定性缺陷
 

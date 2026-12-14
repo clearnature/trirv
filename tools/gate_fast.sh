@@ -20,14 +20,14 @@ gcc -std=gnu11 -O2 -I cpp/c/port_host -o $D/cc_$T cc/cc.c || { echo "构建失�
 clang -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wno-deprecated-declarations \
       -I cpp/c/port_host -o $D/cc_${T}_asan cc/cc.c 2> $D/build_${T}_asan.txt || { tail -n 12 $D/build_${T}_asan.txt; exit 5; }
 echo "== ① 类型探针"
-for s in trirv_cc_type_unit trirv_type_coverage; do
+for s in cc_type_unit type_coverage; do
   python3 tests/$s.py > $D/${T}_$s.txt 2>&1; rc=$?
   printf '%-24s rc=%d  ' $s $rc; tail -n 1 $D/${T}_$s.txt | cut -c1-130
   if [ $rc -ne 0 ]; then grep -E '^FAIL' $D/${T}_$s.txt | head -n 3 | cut -c1-180; bad=1; fi
 done
 echo "== ② VMT 探针"
-python3 tests/trirv_cc_vmt_param.py > $D/${T}_vmt.txt 2>&1; rc=$?
-printf 'trirv_cc_vmt_param        rc=%d  ' $rc; tail -n 1 $D/${T}_vmt.txt | cut -c1-130
+python3 tests/cc_vmt_param.py > $D/${T}_vmt.txt 2>&1; rc=$?
+printf 'cc_vmt_param        rc=%d  ' $rc; tail -n 1 $D/${T}_vmt.txt | cut -c1-130
 if [ $rc -ne 0 ]; then grep -E '^FAIL' $D/${T}_vmt.txt | head -n 3 | cut -c1-180; bad=1; fi
 echo "== ③ 差分恒等（tools/diffid.py：目标文件层 + 最终链接层 + ASan/UBSan 列；基线从提交源码重建）"
 python3 tools/diffid.py $D/cc_$T $D/cc_${T}_asan > $D/${T}_diffid.txt 2>&1
@@ -36,7 +36,7 @@ if [ $rc -ne 0 ]; then grep '^\*\*' $D/${T}_diffid.txt | head -n 6 | cut -c1-200
 # 退出码由 tools/diffid.py 自己设：0 成立 / 1 产物不同或 ASan 报错 / 2 没跑成（含任一层接受数低于登记——
 # 「接受 0、不同 0」与链接层空转都不是绿）。此处不再按汇总行兜底。
 echo "== ④ 堆探针"
-python3 tests/trirv_selfhost_heap.py > $D/${T}_heap.txt 2>&1; rc=$?
+python3 tests/selfhost_heap.py > $D/${T}_heap.txt 2>&1; rc=$?
 grep "峰值" $D/${T}_heap.txt | tail -n 1 | cut -c1-170
 if [ $rc -ne 0 ]; then echo "heap rc=$rc"; bad=1; fi
 echo "== ⑤ 格式门（docs/CODING-STYLE.md：新增 / 纳管文件必须过 clang-format）"

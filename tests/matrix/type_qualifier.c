@@ -1,7 +1,7 @@
 /* tests/matrix/type_qualifier.c —— 模块形态矩阵：类型限定词（const / volatile）。
 
-格式与规则见 tests/matrix/README.md。逐形态穷举的机器检查在 tests/trirv_cc_volatile_agg.py（28 项）与
-tests/trirv_cc_type_matrix.py（57 项）；volatile 形参表的定长表纪律见 tests/trirv_cc_param_count.py 与
+格式与规则见 tests/matrix/README.md。逐形态穷举的机器检查在 tests/cc_volatile_agg.py（28 项）与
+tests/cc_type_matrix.py（57 项）；volatile 形参表的定长表纪律见 tests/cc_param_count.py 与
 docs/arch/m3-fixed-table-lifecycle.md。不变量见 docs/INVARIANTS.md（G-1、H-2）。
 
 已知缺口（不作为本文件的错误形态）：const 写保护没有做——`const int c = 1; c = 2;` trirv_cc 照编，

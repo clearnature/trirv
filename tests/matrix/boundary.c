@@ -9,7 +9,7 @@
   · @limit 块：宿主接受、trirv_cc 硬报错的形状——必须是诊断 + 非零退出 + 不产出文件，不许静默丢条
     （架构治理硬规则 2）。上限值改了，同一笔改这里。
 深层嵌套的两个形状（设计器链 32 步、匿名 struct 嵌套 40 层）由脚本一次性生成后固化在这里；
-再生成的式子与 tests/trirv_cc_init_matrix.py 的 chain() / anon() 相同。
+再生成的式子与 tests/cc_init_matrix.py 的 chain() / anon() 相同。
 没放进来的一个：设计器展开槽数的贴界形状（65536 槽）。65536 个 int 是 590,028 tryte，超过 VM 数据区
 （200..262143），编得过也放不下，所以槽数这一项只有越界的 @limit 例。
 定长表的超限行为逐表见 docs/arch/m3-fixed-table-lifecycle.md；不变量见 docs/INVARIANTS.md（G-1、I-7、H-2）。

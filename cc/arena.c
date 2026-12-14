@@ -9,7 +9,7 @@
  * 恰好自带的那个头）。
  * 不能写引号相对路径 ../cpp/c/port/stdckdint.h：VM 的文件沙箱拒绝带 .. 的路径，自举列会 file not found
  * （2026-12-06 实测）。依赖闭包由 _build_cache.unity_deps 跟进，头文件一改缓存即失效。
- * 三列差分门禁：tests/trirv_stdckdint_diff.py（宿主对 __builtin_*_overflow + 45-trit 模型）。 */
+ * 三列差分门禁：tests/stdckdint_diff.py（宿主对 __builtin_*_overflow + 45-trit 模型）。 */
 #include <stdckdint.h>
 
 /* 块的 data 区起点自己对齐，不依赖 malloc 的对齐类：guest 的 malloc 返回的指针实测
@@ -206,7 +206,7 @@ void arena_destroy(Arena *a)
 
 /* 返回首个被违反的不变量编号（0 = 一致）。此前按位累加各项违例——本征方言里 |= 是
  * 逐 trit 取 max，多项同时违反时的「位码」在 guest 上不成立（1 | 2 == 2）；单违例的编号
- * 不变。2026-12-05：实现标准锁定的位运算锁（tests/trirv_selfhost_std_lock.py E 条）。 */
+ * 不变。2026-12-05：实现标准锁定的位运算锁（tests/selfhost_std_lock.py E 条）。 */
 int arena_check(const Arena *a)
 {
     const ArenaBlock *p;

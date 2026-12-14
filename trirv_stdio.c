@@ -1,1 +1,0 @@
-cc/stdio.c

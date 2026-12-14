@@ -5,17 +5,17 @@ set -e
 cd "$(dirname "$0")"
 
 echo "========== 1. 编译四版 =========="
-gcc -O3 -march=native -fopenmp -o trirv_vm              vm.c                                              # 无预测(默认)
-gcc -O3 -march=native -fopenmp -DTRIRV_PREDICTED -o trirv_vm_predopt vm.c                               # if 对照
-gcc -O3 -march=native -fopenmp -DTRIRV_PREDICTED -fno-if-conversion -fno-if-conversion2 -o trirv_vm_predforce vm.c  # 强制预测
-gcc -O3 -fopenmp -o trirv_vm_portable vm.c                                                                 # 可移植无预测
+gcc -O3 -march=native -fopenmp -o trirv_vm              ../vm/vm.c                                              # 无预测(默认)
+gcc -O3 -march=native -fopenmp -DTRIRV_PREDICTED -o trirv_vm_predopt ../vm/vm.c                               # if 对照
+gcc -O3 -march=native -fopenmp -DTRIRV_PREDICTED -fno-if-conversion -fno-if-conversion2 -o trirv_vm_predforce ../vm/vm.c  # 强制预测
+gcc -O3 -fopenmp -o trirv_vm_portable ../vm/vm.c                                                                 # 可移植无预测
 
 echo "========== 2. 正确性：11 项差分测试（无预测版 vs Python VM）=========="
 PYTHONPATH=/workspace python3.11 /tmp/difftest.py 2>&1 | grep -v "^导出\|^标签" | tail -1
 
 echo "========== 3. 反汇编结构证据：step() 中分支机器码 =========="
-gcc -O3 -march=native -fno-inline -c vm.c -o /tmp/nopred.o 2>/dev/null
-gcc -O3 -march=native -fno-inline -DTRIRV_PREDICTED -fno-if-conversion -fno-if-conversion2 -c vm.c -o /tmp/pred.o 2>/dev/null
+gcc -O3 -march=native -fno-inline -c ../vm/vm.c -o /tmp/nopred.o 2>/dev/null
+gcc -O3 -march=native -fno-inline -DTRIRV_PREDICTED -fno-if-conversion -fno-if-conversion2 -c ../vm/vm.c -o /tmp/pred.o 2>/dev/null
 objdump -d /tmp/nopred.o | sed -n '/<step>:/,/^$/p' > /tmp/s_nopred.asm
 objdump -d /tmp/pred.o   | sed -n '/<step>:/,/^$/p' > /tmp/s_pred.asm
 echo "data-dependent jcc:  无预测=$(grep -cE '\bj(e|ne|l|le|g|ge|a|ae|b|be|s|ns)[a-z]* ' /tmp/s_nopred.asm)  强制预测=$(grep -cE '\bj(e|ne|l|le|g|ge|a|ae|b|be|s|ns)[a-z]* ' /tmp/s_pred.asm)"

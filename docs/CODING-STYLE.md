@@ -5,7 +5,7 @@
 语义层由既有套件管。三层缺一不算绿。
 
 依据：[平台宪章](TRIRV-PLATFORM-AND-BOOTSTRAP.md) §3（自举子集）、[蓝图](ARCH-ROUTE-B-BLUEPRINT.md)、
-[并行策略](M3-M4-PARALLEL.md) §十-6、实现标准锁（`tests/trirv_selfhost_std_lock.py`）。
+[并行策略](M3-M4-PARALLEL.md) §十-6、实现标准锁（`tests/selfhost_std_lock.py`）。
 
 ## 一、四组硬规则
 
@@ -62,7 +62,7 @@
 | 2 | 文件名小写 + 下划线分词，不用大写、不用连字符 |
 | 3 | 编译器入口用 `cc.c`（不是 `main.c`），表明这是编译器入口 |
 | 4 | 子模块文件用职责名（`lex.c`、`parse.c`、`sem.c`、`eval.c`、`emit.c`、`rec.c`、`asm.c`） |
-| 5 | 库文件在库目录下直接叫功能名（`libc-musl/musl_tri/strtod.c`） |
+| 5 | 库文件在库目录下直接叫功能名（`libc-musl/musl/strtod.c`） |
 | 6 | 头文件名与 `.c` 同名（`type.c` ↔ `type.h`） |
 
 反例：`cc/cc.c`（前缀冗余）、`cc/triv_declit.c`（前缀不一致）、`cc/trirv_cc_v2.c`（版本号入文件名）。
@@ -71,7 +71,7 @@
 现存的 `trirv_` 前缀是历史遗留（命名规范晚于文件创建）。**新文件从本规范生效起按上表命名**。
 存量已执行第一批（`494443b`）：`cc/trirv_cc.c → cc/cc.c`、`trirv_type.[ch] → type.[ch]`、
 `trirv_arena.[ch] → arena.[ch]`、`trirv_hir.h → hir.h`、`trirv_declit.c → declit.c`，全仓引用同步。
-剩余：`cc/` 内部拆分（lex/parse/sem/eval/emit/rec/asm/main，Wave 6）与 `libc-musl/musl_tri/`
+剩余：`cc/` 内部拆分（lex/parse/sem/eval/emit/rec/asm/main，Wave 6）与 `libc-musl/musl/`
 的 `*_tri` 一族（库目录单独一批）。见 [`SPLIT-CC-PLAN.md`](SPLIT-CC-PLAN.md)。
 
 ## 二、编译档
@@ -91,7 +91,7 @@ clang -std=c23 -pedantic -Wall -Wextra -Werror -I cpp/c/port_host -c cc/<file>.c
 | 层 | 管什么 | 工具 | 触发 |
 |---|---|---|---|
 | 格式层 | 空格、大括号、缩进、命名外的排版 | 新文件：`clang-format --style=file --dry-run --Werror`；存量：`tools/c_style_format.py --check` | pre-commit（暂存文件）+ 快车道 ⑤ |
-| 语法层 | 非标准扩展、禁词、函数行数、类型串棘轮 | `tests/trirv_selfhost_std_lock.py`（词法锁，扫全部 `cc/trirv_*.c/.h` 与依赖闭包） | 每次提交与快车道 |
+| 语法层 | 非标准扩展、禁词、函数行数、类型串棘轮 | `tests/selfhost_std_lock.py`（词法锁，扫全部 `cc/trirv_*.c/.h` 与依赖闭包） | 每次提交与快车道 |
 | 语义层 | 产物恒等、转换、堆 | `tools/diffid.py`、`tools/gate_fast.sh`、L3、冷全量 | 快车道 / 同步点 / 里程碑 |
 
 格式层「新文件强制、存量渐进」——不在一次提交里重排 16,444 行（见 §四）。

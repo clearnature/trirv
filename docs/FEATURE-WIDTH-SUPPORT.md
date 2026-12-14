@@ -57,7 +57,7 @@
 
 ### 2.4 软件大数层
 
-`libc-musl/musl_tri/bignum.c`：
+`libc-musl/musl/bignum.c`：
 
 - 肢基 **B = 3^13 = 1594323**，小端多肢；调用方缓冲容量决定上限；
 - 已测：`200!`、`2^127−1`、`3^1000`、`(3^500+123)(3^500+77)`、
@@ -82,26 +82,26 @@
 | `.trvo` TRVOBJ v2 | 支持 | — | 自举/并行链原生可重定位格式 |
 | ELF64 ET_REL | 支持 `.o` writer + 本链接器 reader/linker | — | 内部闭环；external GNU 互操作未注册 |
 | ELF64 ET_EXEC / loader | 无 | — | VM 只加载 TRV1/TRV2；`.elf` 仍是 ET_REL 检查镜像 |
-| 缺失 `#include` | 报错 | **硬报错** `file:line: fatal error`（2026-12-04） | `trirv_cc_include.py` 14 项 |
-| `volatile` | 支持 | **支持**（Type ADT quals，访存不合并） | `trirv_cc_honest_reject.py` |
+| 缺失 `#include` | 报错 | **硬报错** `file:line: fatal error`（2026-12-04） | `cc_include.py` 14 项 |
+| `volatile` | 支持 | **支持**（Type ADT quals，访存不合并） | `cc_honest_reject.py` |
 | `#pragma pack` / `packed` | `packed` 属性待补拒绝 | **拒绝** | 二进制布局语义；tri-tcc 侧改动需重跑固定点链 |
-| 浮点字面量 `0.5`/`1e-3` | 支持 | **未支持**（词法期诚实拒绝；2026-12-05 起消息指明「无浮点后端」；2026-12-06 起补齐 `1.` / `1f` 两个形态，并与语义层拦截共用统一诊断 `TRV-TEMP-FLOAT-GUARD`；门禁 `trirv_cc_float_guard.py` 135 项） | C++ 前端浮点透传的前置条件 |
+| 浮点字面量 `0.5`/`1e-3` | 支持 | **未支持**（词法期诚实拒绝；2026-12-05 起消息指明「无浮点后端」；2026-12-06 起补齐 `1.` / `1f` 两个形态，并与语义层拦截共用统一诊断 `TRV-TEMP-FLOAT-GUARD`；门禁 `cc_float_guard.py` 135 项） | C++ 前端浮点透传的前置条件 |
 | 浮点值的算术 / 比较 / 整浮转换（不带字面量） | 支持 | **未支持**（2026-12-06 起语义层响亮拒绝：此前 `double a = 1, b = 2; a / b` 静默按整数算、宿主 0.5 guest 0；同类型载体搬运放行，见 2.3 的 `float`/`double` 行） | 随 TF45 接入解除 |
-| C11 `_Generic`/`_Alignas`/`_Alignof`/`union`/匿名成员/柔性数组/指定初始化/复合字面量/`typeof` | 支持 | **支持**（2026-12-05；`tests/trirv_c11_c23_cc.py`） | `_Alignas` 非 static 局部拒绝 |
+| C11 `_Generic`/`_Alignas`/`_Alignof`/`union`/匿名成员/柔性数组/指定初始化/复合字面量/`typeof` | 支持 | **支持**（2026-12-05；`tests/c11_c23_cc.py`） | `_Alignas` 非 static 局部拒绝 |
 | C23 `auto`/`constexpr`/`[[attribute]]`/`thread_local`/`nullptr`/`bool`/`0b`/`'`/`#elifdef`/`__VA_OPT__`/`__has_include` 族 | 支持 | **支持**（2026-12-05） | 浮点字面量是主线唯一 XFAIL |
 | pp `#error` / 未知指令 / `#include_next` | 报错 | **报错**（2026-12-05；此前**静默忽略**） | `#error` 生效、`#elifdef` 不再落到 `#else` |
 | `_Atomic` | — | **拒绝**（单线程 VM，非目标） | 准确消息（此前 `expect ';' got …`） |
-| 全局静态初值常量折叠 | 支持 | **支持**（地址常量/三元/比较） | `trirv_cc_static_init.py` 53 项 |
-| 变参调用 | 支持 | **支持**（TRVO 带变参标志；实参个数检查；函数指针调用布置参数块） | `trirv_cc_varargs.py` 16 项 |
-| C99 变参宏 `...`/`__VA_ARGS__` | 支持 | **支持**（含 GNU `args...`、`, ## __VA_ARGS__`；2026-12-05。此前形参表遇 `...` 原地死循环——c-testsuite 00083/84/85/97 >300s 不返回，语料门禁跑 tri-tcc 未覆盖） | `trirv_cc_pp.py` 26 项 |
-| `switch` 内 `continue` | 支持 | **支持**（2026-12-05 根修：此前跳未初始化标签槽，VM 静默 exit 0；`break` 另有 sp 过度回卷） | `trirv_cc_switch_ctrl.py` 33 项 |
+| 全局静态初值常量折叠 | 支持 | **支持**（地址常量/三元/比较） | `cc_static_init.py` 53 项 |
+| 变参调用 | 支持 | **支持**（TRVO 带变参标志；实参个数检查；函数指针调用布置参数块） | `cc_varargs.py` 16 项 |
+| C99 变参宏 `...`/`__VA_ARGS__` | 支持 | **支持**（含 GNU `args...`、`, ## __VA_ARGS__`；2026-12-05。此前形参表遇 `...` 原地死循环——c-testsuite 00083/84/85/97 >300s 不返回，语料门禁跑 tri-tcc 未覆盖） | `cc_pp.py` 26 项 |
+| `switch` 内 `continue` | 支持 | **支持**（2026-12-05 根修：此前跳未初始化标签槽，VM 静默 exit 0；`break` 另有 sp 过度回卷） | `cc_switch_ctrl.py` 33 项 |
 | VLA 局部标记 | 支持 | **确定性**（2026-12-05 根修：`LOC` 表扩容后 `VLA_MARK` 悬空指针，ASan 实证 heap-use-after-free；4 个 VLA 兄弟块即稳定复现，输出字节随机） | 同上 B 组：连编 5 次逐字节 |
 | 声明/标签作单语句体 | 拒绝 | **拒绝**（2026-12-05：`if (c) int x;` 曾静默编过，名字泄漏到外层块） | 同上 C 组 |
-| 赋值/`++` 目标左值检查 | 拒绝 | **拒绝**（2026-12-05：`a + b = 5`、`f() = 7`、数组整体赋值曾静默编过）；const 写保护仍未做（const 解析后丢弃） | `trirv_cc_pp.py` 外；见 PITFALLS |
-| 复合赋值左值单次求值 | 支持 | **支持**（2026-12-05 根修：`*getp() += 5`、`p[i++] += 1` 的地址副作用曾执行两次——静默错编；按语句站点分配帧内地址槽） | `trirv_cc_compound_lvalue.py` 27 项 |
-| 调用点活跃临时 ≥8 | 支持 | **支持**（2026-12-05 根修：`TPOOL[7]==a0` 为活跃临时时，调用后恢复临时把返回值冲掉——`v[0]+(…+(v[7]+f()))` 宿主 136、trirv_cc 44）；深度 15 临时池耗尽诚实拒绝 | `trirv_cc_expr_depth_vla.py` 56 项 |
+| 赋值/`++` 目标左值检查 | 拒绝 | **拒绝**（2026-12-05：`a + b = 5`、`f() = 7`、数组整体赋值曾静默编过）；const 写保护仍未做（const 解析后丢弃） | `cc_pp.py` 外；见 PITFALLS |
+| 复合赋值左值单次求值 | 支持 | **支持**（2026-12-05 根修：`*getp() += 5`、`p[i++] += 1` 的地址副作用曾执行两次——静默错编；按语句站点分配帧内地址槽） | `cc_compound_lvalue.py` 27 项 |
+| 调用点活跃临时 ≥8 | 支持 | **支持**（2026-12-05 根修：`TPOOL[7]==a0` 为活跃临时时，调用后恢复临时把返回值冲掉——`v[0]+(…+(v[7]+f()))` 宿主 136、trirv_cc 44）；深度 15 临时池耗尽诚实拒绝 | `cc_expr_depth_vla.py` 56 项 |
 | VLA 维度表达式 | 支持 | **支持**（2026-12-05 根修两处：维度含调用的函数曾被当叶子——ra 不存、形参被冲掉；`int v[2 * n]` 曾被当定长数组错拒） | 同上 |
-| `_Complex` 上下文 | 部分 | `c = a ± b` / `c ±= …` / `return a ± b` 支持；其余上下文（声明初始化式、实参）此前静默错编，现**诚实拒绝** | `trirv_cc_compound_lvalue.py` C 组 |
+| `_Complex` 上下文 | 部分 | `c = a ± b` / `c ±= …` / `return a ± b` 支持；其余上下文（声明初始化式、实参）此前静默错编，现**诚实拒绝** | `cc_compound_lvalue.py` C 组 |
 | VMT 形参维度以常量开头 `int p[2 * n]` | 支持 | **拒绝**（parse error，诚实） | 未入契约 |
 
 #### 2.5.1 C++ 前端（`cpp/`，运行在纯三进制 VM 语义之上）
@@ -110,7 +110,7 @@
 |---|---|---|
 | 类/继承/多继承/虚/RTTI/异常/模板（0.1.0 子集） | 支持 | 语料 57 正例 / 33 反例 |
 | 第一档（2026-12-05）：`template<class T>`、`bool/true/false`、字符字面量、三目、前缀/后缀 `++`/`--`、复合赋值、`switch/case/default`+`break`/`continue` | **支持** | 语料 +11 正例（clang++ oracle 逐例一致，trirv_cc ≡ tri-tcc）/+18 反例 |
-| 第二档（2026-12-05）：隐式默认构造 / 隐式非平凡析构合成；子对象生命周期（规范化初始化清单、成员初始化列表、构造中途异常展开、逆序析构）；EH 两段式降级重做（守卫区递归守卫、效果语句两段化、handler 快照、析构包装器） | **支持** | 语料 +9 正例 / +2 反例（共 77 正 / 53 反）；clang++ oracle 逐例一致；**VM + 宿主降级 C 双面对拍**；`trirv_cpp_frontend_e2e.py` 241 项；L2 自译 77/53 双列字节恒等 |
+| 第二档（2026-12-05）：隐式默认构造 / 隐式非平凡析构合成；子对象生命周期（规范化初始化清单、成员初始化列表、构造中途异常展开、逆序析构）；EH 两段式降级重做（守卫区递归守卫、效果语句两段化、handler 快照、析构包装器） | **支持** | 语料 +9 正例 / +2 反例（共 77 正 / 53 反）；clang++ oracle 逐例一致；**VM + 宿主降级 C 双面对拍**；`cpp_frontend_e2e.py` 241 项；L2 自译 77/53 双列字节恒等 |
 | 前置缺口：数组、多声明子、`do-while`、`enum`、`long/short/unsigned`、`sizeof`、局部 `static`、`struct` 别名、普通类外联方法定义 | 未支持（诚实拒绝） | 30 探针实测接受 4 |
 | 第三档：虚析构函数；第四档：`nullptr`/`auto`/范围 `for` | 待做 | — |
 | 异常已知边界：catch 按值（E0，仅类引用/基本型）、析构体异常逃逸=terminate 134、异常对象 ≤72 tryte | 诚实边界 | test83–85 / test47b |
@@ -151,7 +151,7 @@
 | 阶段 | 内容 | 验收 |
 |---|---|---|
 | P0（已完成） | 本矩阵 + 现状测试 | 实测数字与拒绝消息入档 |
-| P1（已完成） | tri-tcc VLA | `trirv_tcc_vla.py` 12/12（含 VMT 形参/typeof）；c-testsuite 00207 PASS |
+| P1（已完成） | tri-tcc VLA | `tcc_vla.py` 12/12（含 VMT 形参/typeof）；c-testsuite 00207 PASS |
 | P2 | 位域（8/16/32/64 存储单元；独立位域元数据） | 结构体布局/读写/有符号扩展测试；trirv_cc 差分 |
 | P5 | `_Complex float/double` | 加减轻量 10 项已交付；乘除运行时后续 |
 | P4 | `_BitInt(65..4096)` 新 `_BinBig` 多肢类型 | 128/256/512/1024/4096 双编译器差分 |

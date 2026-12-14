@@ -72,7 +72,7 @@ def main():
             "snprintf", "vsnprintf", "strdup", "strtok_r", "perror", "abort",
             "malloc", "realloc", "calloc", "setjmp", "longjmp"]
     corpus = ""
-    for base in ("musl_tri", "cc"):
+    for base in ("musl", "cc"):
         for dirpath, _dn, fns in os.walk(os.path.join(ROOT, base)):
             for fn in fns:
                 if fn.endswith((".c", ".h", ".s", ".S")):

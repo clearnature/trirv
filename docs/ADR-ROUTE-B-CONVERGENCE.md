@@ -114,7 +114,7 @@ Step 4 的中端存在；Step 6 依赖 Step 5 完成。
   `type_compatible` 规则。
 * **发射恒等差分**：Step 2/3/4 每次改动，对全量 C 语料比对改动前后的 `.trv` 字节；
   Step 5 比对 130 条降级 C 的 SHA256。
-* **模糊**：Step 1 对 `Type` 构造做随机组合模糊（对标现有 `trirv_cc_type_fuzz.py`），
+* **模糊**：Step 1 对 `Type` 构造做随机组合模糊（对标现有 `cc_type_fuzz.py`），
   不变量 = 驻留幂等（`intern(intern(t)) == intern(t)`）与 `type_same` 对称性。
 * **宿主降级 C 对拍**（cpp 侧，每加语料必跑）：降级 C 在宿主 clang 上编译运行，
   独立于 VM 的第三证伪面。已知宿主专属差异不计目标语义缺陷（见 §七-9）。
@@ -140,7 +140,7 @@ guest 内存两种路径下均为 tryte（规范 0..242；读路径另有 `%243`
 | 1 | 基线锚点 `tri-tcc` 固定点 `dedc20b6…` | `dedc20b6…` 是 `nc_v25` 时代的并行链；当前最新为 seed `nc_v30` → `2867bd60…`（`docs/SELFHOST-ARCH-TDD-FUZZ.md:417–420`） | 锚点已改为 `nc_v30` / `2867bd60…` |
 | 2 | 附录 A：柔性数组 `tri-tcc` ✗ | tri-tcc **编译通过**（rc=0）；仅 `trirv_cc` 拒（`object size exceeds limit`） | 结论不变（禁用），事实列已改对 |
 | 3 | 「严禁使用 `<ctype.h>`（如 `isxdigit`）」 | `cpp/c/port/ctype.h` 存在；`cc.c` 自身即 `#include <ctype.h>`；`isxdigit` 在 guest 头中**无声明** | 改为「仅限 guest 头已声明的函数」 |
-| 4 | 「`strtol`、`sscanf` 等 **guest libc 缺失符号**」 | `strtol`/`strtoll` **有定义**（`cc/guest_math.c:298/352`），`sscanf` 有定义（`cpp/c/port/tri_port_rt.c:372`），guest 头有声明。真正的问题是它们**不在自举链接单元内**（自举只链 `trirv_libc`），链接时 unresolved | 改为「不在自举链接单元内的符号」 |
+| 4 | 「`strtol`、`sscanf` 等 **guest libc 缺失符号**」 | `strtol`/`strtoll` **有定义**（`cc/guest_math.c:298/352`），`sscanf` 有定义（`cpp/c/port/port_rt.c:372`），guest 头有声明。真正的问题是它们**不在自举链接单元内**（自举只链 `trirv_libc`），链接时 unresolved | 改为「不在自举链接单元内的符号」 |
 | 5 | 「`Arena` 单测过三列编译与 ASan」 | ASan 只能在宿主运行 | 明确为列 1 附加项 |
 | 6 | Golden「77 正 + 53 反」 | 口径正确，但 e2e 表当前只登记 **70 正 + 47 反 = 117**；`test50/51/52/53/55/56/59`（7 正例）与 `test21/35b/62/63/64/65`（6 反例）共 13 条未登记期望值 | 列入 Step 0 交付物第 4 项 |
 | 7 | Step 4 闸门「`c-testsuite` 差分 0 回归」 | c-testsuite 位于 `tmp/c-testsuite`（不入库），缺失时门禁 **SKIP**；干净 clone 上不运行 | 闸门保留，但须先把语料获取做成可复现（纳入 Step 0/4 前置） |
@@ -186,7 +186,7 @@ guest 内存两种路径下均为 tryte（规范 0..242；读路径另有 `%243`
 * **每条记录**：文件名、类别（正/反）、降级 C 文本 SHA256、VM 退出码（正例）、
   诊断类别码（反例：`E0/N8/K1/K2/K3/R1`）、诊断类别（`SemaError/ParseError/LexError`）。
 * **存储**：`tests/golden/routeb-449962d.json`（只读；更新须走 ADR）。
-* **校验**：`tests/trirv_routeb_golden.py`——重跑 130 条，比对三项；任何不一致 = FAIL。
+* **校验**：`tests/routeb_golden.py`——重跑 130 条，比对三项；任何不一致 = FAIL。
   Step 5/6 之后降级 C 字节恒等项按步骤定义调整。
 * **口径说明**：Golden 的 130/130 指上述三项；它与「降级 C 在宿主 clang 上运行」
   的 73/77 是两个不同对拍面（后者有 2 条宿主 ABI 差异 + 1 条 malloc 声明冲突，

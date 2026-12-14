@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """export_trv —— 把 TriRV C 源编译为 TRV1 程序文件（供 C VM 加载）。
 
-原本属于 /workspace 工具链环境，此处补回以支持 trirv_difftest.py 在本地运行。
+原本属于 /workspace 工具链环境，此处补回以支持 difftest.py 在本地运行。
 TRV1 格式（小端）：
     "TRV1" | uint32 ver=1 | uint32 n_inst | uint32 n_seg
            | n_inst × uint32 (20-trit 指令的原始编码)

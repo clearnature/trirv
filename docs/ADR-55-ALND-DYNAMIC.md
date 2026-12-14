@@ -2,7 +2,7 @@
 
 - 状态：已落地（2026-12-11，批 5；用户裁决「二选一：扩容或硬失败，写 ADR」）
 - 相关：`G-1` / `G-M3-3` / `INVARIANTS.md` G-1 表；架构页 `arch/m3-fixed-table-lifecycle.md`
-- 机检：`tests/trirv_cc_alnd.py`（26 项 / `--red` 32）
+- 机检：`tests/cc_alnd.py`（26 项 / `--red` 32）
 
 ## 上下文
 
@@ -38,7 +38,7 @@
 
 - 源码：`cc/cc.c` 的 `sym_t`、`alnd_add`、`TRV_TABLE_DEBUG` 输出。
 - 观测面：新字段 `ALND peak=N`；表行 `ALND=<NALND>/<CAPALND>`。
-- 机检：`tests/trirv_cc_alnd.py` —— 8 / 256 / 257 / 300 / 513 个 `_Alignas(18)` static
+- 机检：`tests/cc_alnd.py` —— 8 / 256 / 257 / 300 / 513 个 `_Alignas(18)` static
   逐个用 `(&a / 18) * 18 == &a` 验地址（Python VM 实跑 `main` 返回值），峰值探针断言
   `ALND peak >= n` 与容量翻倍序列；降对齐请求仍必须被拒绝（扩容不放宽 C11 约束）。
 - 红自证三例：扩容退回归定长 256（静默丢弃复现、`VM exit` 非 0）、摘掉真正换指针 + 涨容量

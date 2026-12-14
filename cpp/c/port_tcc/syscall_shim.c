@@ -2,7 +2,7 @@
 /* tri-tcc 第二列 syscall 适配层（仅供 trirv-tcc 构建 tricpp 使用）。
  * trirv_cc 把 openat/read/write/... 当 syscall 内建；tri-tcc 用
  * __tri_syscall(n,a0..a5)（tri-link 前置代码块），这里按同一组 syscall 号
- * 提供同名包装，使 cpp/c/port/tri_port_rt.c 与 libc.c 原样复用。 */
+ * 提供同名包装，使 cpp/c/port/port_rt.c 与 libc.c 原样复用。 */
 __tint __tri_syscall(long n, long a0, long a1, long a2, long a3, long a4, long a5);
 /* 6000+ 号 syscall 由 VM 把负返回值转成 2^64+v（二进制 ABI 二补码），
  * 再取 int 不会按 3^45 取模截成 81 之类。 */

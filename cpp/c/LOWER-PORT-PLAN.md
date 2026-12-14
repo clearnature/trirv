@@ -282,7 +282,7 @@ tricpp selftest-hoists f.cpp  # 新增：hoists dump（P1）
 8. Node/Sema 字段扩展（§3.4）。
 9. `tricpp selftest-check`：跑 `sema_check_all` + 注解 TSV dump。
 10. 新增 `tests/_sema_dump.py`（Python 侧同格式 dump）+
-    `tests/trirv_cpp_cport_sema.py`（差分套件）。
+    `tests/cpp_cport_sema.py`（差分套件）。
 
 验收：
 - 46 正例语料 `selftest-check` 全过；28 反例在 stderr 给出与 Python
@@ -456,16 +456,16 @@ thunk 全形态、非虚 recv_base、虚路径接收者根差调整、`up_base` 
 **P9 实测（全部达成）**：
 - `tools/lower_diff.sh`：**46/46 正例逐字节恒等**（28 反例=SKIP）
 - `tools/gate_diff.sh`：**46 PASS / 0 FAIL / 28 SKIP**（双 VM exit）
-- `tests/trirv_cpp_cport_e2e.py`：**46 PASS / 0 FAIL / 28 SKIP**
+- `tests/cpp_cport_e2e.py`：**46 PASS / 0 FAIL / 28 SKIP**
 - ASAN 全量转译 46/46：0 内存错误且产物与原型恒等
 - gate_diff/e2e 补 libc trvo 链接面（new/delete 11 语料；两侧同面）
-- 新增 trirv_cpp_cport_lower.py 套件（字节恒等入册门禁）
+- 新增 cpp_cport_lower.py 套件（字节恒等入册门禁）
 
 原始验收条目：
 - `tools/lower_diff.sh`：**46/46 正例字节恒等**。
 - `tools/gate_diff.sh`：74/74 全语料双 VM exit 恒等（28 拒绝=双 SKIP）。
-- `tests/trirv_cpp_cport_e2e.py`：74 SKIP → 全 PASS（双管线）。
-- `tests/trirv_cpp_audit.py` / `tools/audit_probe.py` 复跑：崩溃 0/挂死 0。
+- `tests/cpp_cport_e2e.py`：74 SKIP → 全 PASS（双管线）。
+- `tests/cpp_audit.py` / `tools/audit_probe.py` 复跑：崩溃 0/挂死 0。
 - 门禁全绿（当前 78 套 + 新增 sema/lower 差分套件）。
 - ARCHITECTURE §十 行更新 + 推送。
 
@@ -480,8 +480,8 @@ thunk 全形态、非虚 recv_base、虚路径接收者根差调整、`up_base` 
 2. **`tools/gate_diff.sh` 增 `--only tag,...`**：本步语料子集跑双 VM
    exit；全量形态不变。
 3. **新增 `tests/_sema_dump.py`**（Python 注解 dump）+
-   **`tests/trirv_cpp_cport_sema.py`**（dump 差分，P0 起入册）。
-4. **新增 `tests/trirv_cpp_cport_lower.py`**：调 lower_diff 核心逻辑，
+   **`tests/cpp_cport_sema.py`**（dump 差分，P0 起入册）。
+4. **新增 `tests/cpp_cport_lower.py`**：调 lower_diff 核心逻辑，
    P9 起入册门禁（46 正例字节恒等契约）。
 5. **纪律**：提交信息含 `verify:` 实测行（如 `verify: lower_diff 7/7
    byte-identical; gate 78 suites green`）；`tools/audit_claims.sh`
@@ -515,7 +515,7 @@ thunk 全形态、非虚 recv_base、虚路径接收者根差调整、`up_base` 
 6. `cpp_sema_expr.c`：`sema_note_upcast` 写 `up_base`；`fn_dtors` 落节点、
    `main_dtors` 落 Sema。
 7. `tricpp.c`：`selftest-check` 入口。
-8. 新 `tests/_sema_dump.py` + `tests/trirv_cpp_cport_sema.py`。
+8. 新 `tests/_sema_dump.py` + `tests/cpp_cport_sema.py`。
 9. 跑 46 正例 + 28 反例，对 10 代表语料 dump 差分；修到恒等。
 10. `verify:` + 提交推送（P0 断点）。
 
@@ -563,7 +563,7 @@ test47d
 
 ## 附录 C：P0 完成回填（2026-11-29）
 
-**验收实测**：`trirv_cpp_cport_sema` 43 PASS / 0 DIFF（SKIP 31=28 反例
+**验收实测**：`cpp_cport_sema` 43 PASS / 0 DIFF（SKIP 31=28 反例
 +3 类模板）；check 接受/拒绝对齐 **71/74**（余 test41/42/45 类模板=P8）；
 ASAN 74 语料 0 崩溃；门禁 79 套全绿（新增 sema 套件）。
 

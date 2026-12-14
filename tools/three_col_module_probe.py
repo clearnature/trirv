@@ -71,7 +71,7 @@ def l1_column():
     rt = os.path.join(OUT, "m4_rt.trvo")
     for name, src, dst, inc in (("libc", "cc/libc.c", libc, []),
                                 ("musl", "cc/musl.c", musl, []),
-                                ("rt", "cpp/c/port/tri_port_rt.c", rt, ["-I", "cpp/c/port"])):
+                                ("rt", "cpp/c/port/port_rt.c", rt, ["-I", "cpp/c/port"])):
         r = run([CC, src, dst] + inc)
         if r.returncode != 0:
             print("  trirv_cc: %s FAIL %s" % (name, (r.stderr or r.stdout)[-400:]))
@@ -94,7 +94,7 @@ def l1_column():
 def tcc_column():
     trv = os.path.join(OUT, "tricpp_tcc3.trv")
     srcs = collect(["cpp/c/*.c"]) + MODS
-    libs = ["cpp/c/port/tri_port_rt.c", "cc/libc.c", "cc/musl.c",
+    libs = ["cpp/c/port/port_rt.c", "cc/libc.c", "cc/musl.c",
             "cpp/c/port_tcc/syscall_shim.c"]
     flags = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
              "-Dtrue=1", "-Dfalse=0", "-D__TRIRV__=1",

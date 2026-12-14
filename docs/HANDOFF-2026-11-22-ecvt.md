@@ -45,7 +45,7 @@ TRIRV 的 int 与 long long 同宽 9 tryte，窄化=无操作（符合"char mod-
 同款拍板精神：C 语义跟容器走）。char/short 窄化已有 gen_cvt_tri_narrow 分支，
 勿动。
 
-### 2. libc-musl/musl_tri/ecvt.c（trirv 仓，未提交）
+### 2. libc-musl/musl/ecvt.c（trirv 仓，未提交）
 
 - 入口签名：`ecvt/fcvt/gcvt(int raw,...)` → **`double value` + punning**
   `raw = *(int *)&value`。原因：musl 正语义 double 形参经 ABI 走 freg，
@@ -54,7 +54,7 @@ TRIRV 的 int 与 long long 同宽 9 tryte，窄化=无操作（符合"char mod-
 - 常量运行时化：`SD_E_P44 = P34×P10`、`SD_E_P2M44 = P44+P44`，
   `ec_big_init()` 幂等惰性（ecvt/fcvt/gcvt 入口各调）。
 
-### 3. libc-musl/musl_tri/strtod.c（trirv 仓，未提交）
+### 3. libc-musl/musl/strtod.c（trirv 仓，未提交）
 
 同款 >uint64 字面量截断修复：SD_P44/SD_INF/SD_NINF/SD_NAN 4 处运行时合成
 （`sd_big_init()` 在 strtod 入口调）。**为什么必须**：tri-tcc 前端 CValue.i
@@ -104,7 +104,7 @@ git add -A && git commit -m "feat(trirv): ecvt 调用面修复——double+punni
 
 1. **LLONG→INT 窄化坑**（本文档 §2.1）——凡字面量 >2^31 的表达式赋给 int 都踩。
 2. **>uint64 字面量截断坑**：截断仅 warning；`==`两处同截断巧合自洽、数学界错位。
-   修法=musl_tri 常量运行时化（小因子编译期 + 45-trit MUL 运行时合成）。
+   修法=musl 常量运行时化（小因子编译期 + 45-trit MUL 运行时合成）。
 3. **ecvt 契约口径**：char* 视图读 int 数组必须按 9 tryte/字（契约 rd_word 同款）；
    按连续 char 读会把 buf[0] 的 tryte1 当 buf[1]。
 4. **trirv_cc 的 double**：形参 double 可编译（全 ireg raw ABI）；局部 double 不支持。

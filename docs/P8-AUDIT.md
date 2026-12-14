@@ -4,13 +4,13 @@
 
 | 项 | 状态 | 证据 |
 |---|---|---|
-| TriRV 自有 ELF64 ET_REL writer | **闭环** | `tests/trirv_tcc_elfobj.py` PASS；`trirv_tcc_writer.py` PASS |
+| TriRV 自有 ELF64 ET_REL writer | **闭环** | `tests/tcc_elfobj.py` PASS；`tcc_writer.py` PASS |
 | TriRV ELF64 ET_REL reader/linker | **闭环** | 两对象链接执行 exit 49；`.o`/`.trvo` 可混合链接 |
 | 自有 psABI 结构合法性 | **通过结构检查** | `llvm-readelf` 识别 ELF64/REL/RISC-V(243)/节/symtab/rela |
 | ET_EXEC + VM 直接 ELF loader | **未实现，非主线目标** | VM 仅加载 TRV1/TRV2；`.elf` 是检查镜像 |
 | 外部 GNU ld/loader 互操作 | **非目标** | e_machine 未注册、reloc type 自定义（readelf 显示 Unknown） |
 | C11/C23 目标集（tri-tcc 第二列） | **32/32 PASS** | `tools/c11_c23_probe.py --strict` |
-| C11/C23 目标集（trirv_cc 主线） | **31 PASS / 0 FAIL / 1 XFAIL**（2026-12-05；此前 1/15 正例、0/3 反例） | `tests/trirv_c11_c23_cc.py`；见 §3.2 |
+| C11/C23 目标集（trirv_cc 主线） | **31 PASS / 0 FAIL / 1 XFAIL**（2026-12-05；此前 1/15 正例、0/3 反例） | `tests/c11_c23_cc.py`；见 §3.2 |
 | c-testsuite | **196 PASS + 24 精确分类 / 0 unexpected** | `tests/c_testsuite_expectations.json` |
 | guest libc/ABI 基础 | **通过现有门禁** | musl 48/48、crt 29/29、real musl 11/11、guest ABI 11/11 |
 
@@ -23,8 +23,8 @@ ET_EXEC/VM ELF loader、外部 GNU 互操作、trirv_cc C23 与 libc 剩余项
 ### 2.1 已闭环
 
 ```bash
-python3 tests/trirv_tcc_elfobj.py     # ELF ET_REL 对象 + reader/linker
-python3 tests/trirv_tcc_writer.py     # TRV1 与 ELF 同源双 writer
+python3 tests/tcc_elfobj.py     # ELF ET_REL 对象 + reader/linker
+python3 tests/tcc_writer.py     # TRV1 与 ELF 同源双 writer
 ```
 
 - `-c -o X.o` 无 `main` 也可生成 ET_REL；
@@ -90,7 +90,7 @@ trirv_cc 逐值一致）。无符号与正值正确。属 tinycc 列，另行处
 落地，与 tri-tcc 共用 `tests/corpus/c11_c23/` 语料：
 
 ```bash
-python3 tests/trirv_c11_c23_cc.py
+python3 tests/c11_c23_cc.py
 # C11/C23 目标集（trirv_cc 主线）: 31 PASS / 0 FAIL / 1 XFAIL（已知缺口，不计入 PASS）
 ```
 
@@ -152,7 +152,7 @@ malloc/qsort/include）11/11、read8/fread8 二进制读。
 
 `libc_gap` 的 10 例是后续清单，不代表编译器/ABI 回归；逐例状态以
 `tests/c_testsuite_expectations.json` 为准（runner：
-`tools/c99_corpus.py`，门禁：`tests/trirv_c99_corpus.py`）。
+`tools/c99_corpus.py`，门禁：`tests/c99_corpus.py`）。
 
 ## 5. P8 退出判定
 
@@ -169,10 +169,10 @@ malloc/qsort/include）11/11、read8/fread8 二进制读。
 复现：
 
 ```bash
-python3 tests/trirv_tcc_elfobj.py
-python3 tests/trirv_tcc_writer.py
+python3 tests/tcc_elfobj.py
+python3 tests/tcc_writer.py
 python3 tools/c11_c23_probe.py --strict       # tri-tcc 列
-python3 tests/trirv_c11_c23_cc.py            # trirv_cc 主线（XFAIL 分列）
-python3 tests/trirv_c99_corpus.py
+python3 tests/c11_c23_cc.py            # trirv_cc 主线（XFAIL 分列）
+python3 tests/c99_corpus.py
 python3 tests/run_all_tests.py --jobs 4     # 165+ 套
 ```

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """TF45 的十进制文本 → raw 精确判据（B4.5-0′，2026-12-13）。四套测试共用这一份：
 
-  tests/trirv_cc_fparse_edge.py    编译器字面量 + guest strtod 的同构锁（S/E 系列 + 变异自证）
-  tests/trirv_cc_float_parse.py    U1-1 常规形态锁
-  tests/trirv_cc_float_threeway.py 三列对拍
-  tests/trirv_float_libc_e2e.py     libc（strtod/atof/ecvt）端到端
+  tests/cc_fparse_edge.py    编译器字面量 + guest strtod 的同构锁（S/E 系列 + 变异自证）
+  tests/cc_float_parse.py    U1-1 常规形态锁
+  tests/cc_float_threeway.py 三列对拍
+  tests/float_libc_e2e.py     libc（strtod/atof/ecvt）端到端
 
 为什么要有它：此前三份 Fraction「oracle」是各自实现的转写——与编译器侧同错（进位方向 x += 1）、
 与 libc 侧同错（只取前 20 位有效数字、小数指数却照数全部小数位），实现错了它们跟着错。

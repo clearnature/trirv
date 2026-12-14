@@ -33,7 +33,7 @@ VM 侧（`vm/vm.c`）：`SYS_TRI_SETJMP=5100`、`SYS_TRI_LONGJMP=5101`，
 
 ### 1.3 验收
 
-`tests/trirv_guest_abi_subset.py`：
+`tests/guest_abi_subset.py`：
 
 - 简单往返 `setjmp→longjmp(env,7)`：exit 7；
 - 16 层递归 + 每层 int/double 局部值 + main 的 32 字 int 数组与
@@ -89,12 +89,12 @@ VM 侧（`vm/vm.c`）：`SYS_TRI_SETJMP=5100`、`SYS_TRI_LONGJMP=5101`，
 - 1,200 块批量分配/同序释放/逆序释放/隔块释放：exit 0；
 - 未发现 free-list 环、双 free 或 realloc 拷贝缺陷。
 
-`tests/trirv_guest_abi_subset.py` 保留 32×2000 与 1×100000 压力用例。
+`tests/guest_abi_subset.py` 保留 32×2000 与 1×100000 压力用例。
 
 ## 4. A3 C11/C23 目标集
 
 语料 `tests/corpus/c11_c23/`，期望 `expectations.json`，runner
-`tools/c11_c23_probe.py`，门禁 `tests/trirv_c11_c23.py`。
+`tools/c11_c23_probe.py`，门禁 `tests/c11_c23.py`。
 
 15 正例（C11/C23 档）+ 3 拒绝：
 
@@ -126,14 +126,14 @@ VM 侧（`vm/vm.c`）：`SYS_TRI_SETJMP=5100`、`SYS_TRI_LONGJMP=5101`，
 - `_Alignas` 已按目标 ABI 实现：原始字节对齐 + lcm 保留自然/ABI 对齐；
   `_Alignas(9)`、`_Alignas(16) int`（lcm=144）、`_Alignas(8) char`
   （成员 lcm=72）及 TRVOBJ 多 TU 段对齐均入 `03_alignas.c` 与
-  `trirv_tcc_multi_tu.py`。
+  `tcc_multi_tu.py`。
 - TriRV 目标拒绝全部 `_BitInt`（含 ≤64）；C23-SUPPORT.md 的 ≤64 支持
   属宿主后端能力，不适用于本目标。
 
 ## 5. 复跑命令
 
 ```sh
-python3 tests/trirv_guest_abi_subset.py
+python3 tests/guest_abi_subset.py
 python3 tools/c11_c23_probe.py --strict
 python3 tests/run_all_tests.py --only guest_abi_subset
 python3 tests/run_all_tests.py --only c11_c23

@@ -27,7 +27,7 @@ jobs:
             tmp/build_cache
             tmp/oracle_cache
             tmp/float_cache
-          key: trirv-gate-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cc/cc.c', 'cc/*.h', 'cpp/c/**/*.c', 'cpp/c/**/*.h', 'cpp/tests/**', 'vm/vm.c', 'tools/cpp_oracle_strict.py', 'tests/trirv_float_libc_e2e.py', 'tests/_build_cache.py') }}
+          key: trirv-gate-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cc/cc.c', 'cc/*.h', 'cpp/c/**/*.c', 'cpp/c/**/*.h', 'cpp/tests/**', 'vm/vm.c', 'tools/cpp_oracle_strict.py', 'tests/float_libc_e2e.py', 'tests/_build_cache.py') }}
           restore-keys: |
             trirv-gate-${{ runner.os }}-${{ runner.arch }}-
 
@@ -91,7 +91,7 @@ jobs:
             tmp/build_cache
             tmp/oracle_cache
             tmp/float_cache
-          key: trirv-gate-nightly-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cc/cc.c', 'cc/*.h', 'cpp/c/**/*.c', 'cpp/c/**/*.h', 'cpp/tests/**', 'vm/vm.c', 'tools/cpp_oracle_strict.py', 'tests/trirv_float_libc_e2e.py', 'tests/_build_cache.py') }}
+          key: trirv-gate-nightly-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cc/cc.c', 'cc/*.h', 'cpp/c/**/*.c', 'cpp/c/**/*.h', 'cpp/tests/**', 'vm/vm.c', 'tools/cpp_oracle_strict.py', 'tests/float_libc_e2e.py', 'tests/_build_cache.py') }}
           restore-keys: |
             trirv-gate-nightly-${{ runner.os }}-${{ runner.arch }}-
       - name: Build with LLVM

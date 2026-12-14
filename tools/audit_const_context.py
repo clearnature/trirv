@@ -36,7 +36,7 @@ VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
           "-Dtrue=1", "-Dfalse=0", "-D__TRIRV__=1",
           "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include"]
-TCC_LIBS = ["cpp/c/port/tri_port_rt.c", "cc/libc.c", "cc/musl.c",
+TCC_LIBS = ["cpp/c/port/port_rt.c", "cc/libc.c", "cc/musl.c",
             "cpp/c/port_tcc/syscall_shim.c"]
 P = 2 ** 64
 P45 = 3 ** 45
@@ -54,7 +54,7 @@ def build_libs(out):
     for nm, src, extra in (
             ("libc", "cc/libc.c", []),
             ("musl", "cc/musl.c", []),
-            ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"])):
+            ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"])):
         dst = os.path.join(out, nm + ".trvo")
         r = run([CC, src, os.path.relpath(dst, ROOT)] + extra, timeout=120)
         if r.returncode != 0:

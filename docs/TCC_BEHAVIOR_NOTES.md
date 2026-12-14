@@ -26,8 +26,8 @@
 
 ## 0. 基线与总体状态
 
-- e2e 契约：`python3 trirv/trirv_tri_tcc_e2e.py` → **76 PASS / 0 FAIL / 38 用例**（双 VM）。本会话重跑输出一致。
-- **该全绿是覆盖盲区所致，不代表后端正确**：核实 pass 的 54 项探针中 20+ 项 FAIL/崩溃，全部落在套件盲区（≥243/负数静态初值、函数指针、物化比较、负常量、自定义节、多 TU/-c）。套件自注释承认常量用例被前端折叠测不到生成代码（trirv/trirv_tri_tcc_e2e.py:42-46,54）。
+- e2e 契约：`python3 trirv/tri_tcc_e2e.py` → **76 PASS / 0 FAIL / 38 用例**（双 VM）。本会话重跑输出一致。
+- **该全绿是覆盖盲区所致，不代表后端正确**：核实 pass 的 54 项探针中 20+ 项 FAIL/崩溃，全部落在套件盲区（≥243/负数静态初值、函数指针、物化比较、负常量、自定义节、多 TU/-c）。套件自注释承认常量用例被前端折叠测不到生成代码（trirv/tri_tcc_e2e.py:42-46,54）。
 - 计划完成度：T-0 全部完成；T-1.1/T-1.3 完成；T-1.2 半成（位运算/移位未过方案 A）；T-1.4 半成；T-1.5 5/8；T-1.6/T-1.7/T-1.8 未做；T-2 全线未做；T-3 半成（TINYCC_PORT_PLAN.md:53-83,120-182，trirv/TINYCC_PORT_PLAN.md）。
 - git 佐证：tinycc 分支 trirv，29607487（T-0 spike）、77fe1128（R 型编码改走 tri-isa 真相源 + 二进制移位语义 + 数据重定位 + CValue 符号修复）。
 
@@ -78,7 +78,7 @@
 
 - init_putv 的 TRIRV 豁免分支（tccgen.c:8876 `#if PTR_SIZE == 8 || defined TCC_TARGET_TRIRV`）对 VT_INT 用 `write32le(ptr, val)`（tccgen.c:8885-8887，本会话核实）写 **4 字节小端 base-256**；TRV1 writer 原样直写段字节（tri-link.c:226 `fwrite(sec->data, 1, sec->data_offset, f)`，本会话核实）；而 VM 字语义是 `word = Σ tryte[i]·3^(5i)`（trirv/trirv_vm.py:150-155；trirv/trirv-unified-memory-abi.md:43-47）。
 - 同一文件两种基数：tri_apply_data_relocs 对重定位槽按 base-243 写 9 tryte（tri-link.c:118-125，`v % 243` 循环，本会话核实）。
-- 实测：`int g = 1000` → 段字节 [232,3,0,...]，VM 读 961，exit=193≠232；`int g=-5` → exit=92；`int g=7`、`int ga[3]={10,20,30}` 正确——**只有初值 <243 时两种基数巧合一致**，这正是现有 e2e（g=7/ga={10,20,30}，trirv/trirv_tri_tcc_e2e.py:90-92）测不出的原因。
+- 实测：`int g = 1000` → 段字节 [232,3,0,...]，VM 读 961，exit=193≠232；`int g=-5` → exit=92；`int g=7`、`int ga[3]={10,20,30}` 正确——**只有初值 <243 时两种基数巧合一致**，这正是现有 e2e（g=7/ga={10,20,30}，trirv/tri_tcc_e2e.py:90-92）测不出的原因。
 - 修复口径：tri_output_file 输出段前把 data image 按 9-tryte/base-243 重打包（或 init_putv 加 TriRV 分支按 base-243 写，含负数的 45-trit 编码口径），并与 tri_apply_data_relocs 统一。
 
 ### 1.7 值栈纪律
@@ -190,7 +190,7 @@
 
 - C 的 `& | ^` 全部逐 trit 直译：const 融合发 ANDI/ORI/XORI（tri-gen.c:590-591，funct 6/3/2）、寄存器版发 AND/OR/XOR（654-656）；tri-gen.c:574-578 注释自认「XORI funct=2（三进制 mod-3 加！）……与 trirv_cc 的 C 位运算方案 A 不一致……T-1 收尾时接方案 A 适配层」。实测 `int x=10; return x&6` → 0（逐 trit min；C 是 2）。
 - `~` 的变量路径发 XORI(imm=-1)（逐 trit mod-3 加 −1，imm 符号安全取模 2186=全 2 trit）：tccgen.c:6379-6382 把 ~ 归约成 `^(-1)`（`vpushi(-1); gen_op('^')`）。实测 ~1 → 253（=-3；C 是 -2）；~0 → 255（=-1 巧合正确）。方案 A 定义 `~a = ((2^72-1) mod 3^45) - a`（trirv/ternary-isa-design.md §5.1.1；参考实现 trirv/cc.c:1393-1398 emit_bitnot `load_imm128(TILDE)+SUB`），~0≠-1 是定义后果。
-- e2e 已把直译语义锁成期望值（trirv/trirv_tri_tcc_e2e.py:42-46「与min=3/或max=2/异或mod3=4」）——**方案 A 落地时必须翻转这些期望值**，并按 ternary-isa-design.md:507-523 补「代数律不成立」锁定用例（德摩根/结合/分配 ❌，幂等/零元/对合/交换 ✅）。
+- e2e 已把直译语义锁成期望值（trirv/tri_tcc_e2e.py:42-46「与min=3/或max=2/异或mod3=4」）——**方案 A 落地时必须翻转这些期望值**，并按 ternary-isa-design.md:507-523 补「代数律不成立」锁定用例（德摩根/结合/分配 ❌，幂等/零元/对合/交换 ✅）。
 - 方案 A 五要素齐备（bits=raw/72 位视图/3^45 回绕/TILDE−a/律锁定，ternary-isa-design.md:461-506）+ trirv_cc 参照实现齐备（emit_bitop3 trirv/cc.c:1354-1389、gate_check 2807-2817）；tri-gen 零实现且 **TMIN/TMAX/TNOT 宏已在 tri-isa.h:223-242 但 gen/link 零引用**（grep 实证）。
 - AND/OR/XOR 逐 trit 是 ISA 决议（非违背上游）——套件锁定该语义是过渡态。
 
@@ -235,13 +235,13 @@
 ### 5.4 short 3^10 回绕（✅ 0.1.31 已关闭——short≡int，不再有 2-tryte 容器）
 
 - 历史记录：short=2 tryte=10 trit，窄化回绕在 3^10=59049 而非 C 的 65536：实测 `int x=70000; short s=x; return s` → 199（C 是 112&0xFF=4464 的 &0xFF 口径差）。规范表述 trirv/ternary-isa-design.md:430-431「三值 C 而非 ISO C」。e2e 现按 &0xFF 口径写期望，掩盖了 3^10 回绕差异，应在文档与测试期望中明确。
-- **0.1.31 拍板/落地**：方言 ABI §4「char 占 1，其余占 9」优先，tri-tcc 在 `parse_btype` 收尾把源码级 `short/short int` 提升为 `int`（`_BitInt` 容器除外），与 trirv_cc 的 `short≡int` 一致。ABI 探针 `sizeof(short)=9`、`short s=70000` 不窄化，旧 3^10 回绕路径不再可达。回归见 `tests/trirv_selfhost_l2_tcc.py`。
+- **0.1.31 拍板/落地**：方言 ABI §4「char 占 1，其余占 9」优先，tri-tcc 在 `parse_btype` 收尾把源码级 `short/short int` 提升为 `int`（`_BitInt` 容器除外），与 trirv_cc 的 `short≡int` 一致。ABI 探针 `sizeof(short)=9`、`short s=70000` 不窄化，旧 3^10 回绕路径不再可达。回归见 `tests/selfhost_l2_tcc.py`。
 
 ---
 
 ## 6. 回归口径（修复后必须补的 e2e）
 
-现有 38 用例的盲区正是全部 critical 缺陷漏网的原因（trirv/trirv_tri_tcc_e2e.py:42-103：常量版被前端折叠自注释、唯一物化比较用例 `unsigned a=3000000000u; return a>5` 恰在 UGT 错码侥幸正确、add3/f8 全加法、全局初值全 <243）。修复后必须并入：
+现有 38 用例的盲区正是全部 critical 缺陷漏网的原因（trirv/tri_tcc_e2e.py:42-103：常量版被前端折叠自注释、唯一物化比较用例 `unsigned a=3000000000u; return a>5` 恰在 UGT 错码侥幸正确、add3/f8 全加法、全局初值全 <243）。修复后必须并入：
 
 1. 静态初值 ≥243 与负数（`int g=1000` 回读 1000）；
 2. 负常量/窗口边界常量装载（`int x=-1300`、`return 2000000000`、`return 2147483647`）；
@@ -289,13 +289,13 @@
 4. 变参 gen_va_start 报错桩对 TriRV **不可达**；`__builtin_va_start` 编译通过、运行垃圾值 exit=128，无报错。（§2.3 已改写）
 5. SLTIU 实际有使用（TRI_SEQZ_NOT）；零发射的是 SLTI 与常量比较融合用途。（§4.4 已改写）
 6. tccgen.c:9404 在 PE/X86_64 条件内不编译；VLA 已于 2026-12-04 实现（9394/9400 对应 gen_vla_* 不再报错）。（§1.9 表已改写）
-7. trirv 仓库存在 trirv_fuzz.py/trirv_fuzz_mem.py/trirv_fuzz_csr.py，但均为 PyVM×CVM **指令级**差分 fuzz，非 tri-tcc 编译器 fuzz——「T-3.3 编译器 fuzz 未启动」结论不变。（§0、§4.5 口径已注明）
+7. trirv 仓库存在 fuzz.py/fuzz_mem.py/fuzz_csr.py，但均为 PyVM×CVM **指令级**差分 fuzz，非 tri-tcc 编译器 fuzz——「T-3.3 编译器 fuzz 未启动」结论不变。（§0、§4.5 口径已注明）
 
 ---
 
 ## 9. 实施者速查：优先级最高的动作
 
-1. **一行级错码速修**（§2.2 D1-D5、D8 + D7 门控）：`vrotb(i+1)`、比较归一表、SNEZ 反序、NE/EQ 用 TRI_SUB_* 宏、load() 补 `fc=(int)(int64_t)sv->c.i`、JALR rd≠rs1、变量移位先 tcc_error——每项配探针入 trirv/trirv_tri_tcc_e2e.py。
+1. **一行级错码速修**（§2.2 D1-D5、D8 + D7 门控）：`vrotb(i+1)`、比较归一表、SNEZ 反序、NE/EQ 用 TRI_SUB_* 宏、load() 补 `fc=(int)(int64_t)sv->c.i`、JALR rd≠rs1、变量移位先 tcc_error——每项配探针入 trirv/tri_tcc_e2e.py。
 2. **常量装载**（D6）：负 i32 与窗口溢出走 load_seg 口径（取正+SUB）或 3×20 分段；lo 借位双向。
 3. **数据 base-243 统一 + text 基址**（§1.6、§3.3）：init_putv/writer 统一编码、`text_section->sh_addr = 20` 删两处散落 +20、UNDEF/weak/COMMON 校验、8830/8787 两处 `|| defined TCC_TARGET_TRIRV`。
 4. **方案 A 适配层**（§4.1/4.2）与 **9-tryte 对齐决策**（§5.1）按 gaps 排期。

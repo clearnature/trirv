@@ -1,6 +1,6 @@
 """color3 —— 图 3-着色回溯求解器（Python 搜索侧）。
 
-搜索序与 solver/c/color3_tri.c 严格一致（顶点升序、色 0→1→2 升序）
+搜索序与 solver/c/color3.c 严格一致（顶点升序、色 0→1→2 升序）
 ——双端同输入必得同一见证（契约逐字符对拍钉死）。"""
 from .graph import Graph
 

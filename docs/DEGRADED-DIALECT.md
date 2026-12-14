@@ -40,7 +40,7 @@ C++23 源文本 ──> [cpp_lexer/parser/sema · CType ADT]                    
 
 | 边界 | 生产者 → 消费者 | 今天承载的信息 | 丢失/不可表达 |
 |---|---|---|---|
-| **B1** C++→C 文本 | `cpp_lower.py` / `cpp_emit.py` → `trirv_cc` 词法 | 类型拼写（`type_c`）、mangle 名、struct 定义、显式 cast、`__init_stage` 展开、异常/RAII 展开后的 C 语句 | C++ 类型身份（引用→指针、类→tag）、重载身份（只剩 mangle 名）、`const` 一致性（只靠 cast 约定）、拷贝构造/析构（`trirv_cpp_byvalue_guard.py` 对用户拷贝/析构类按值传参**明确拒绝**，不静默 C 复制） |
+| **B1** C++→C 文本 | `cpp_lower.py` / `cpp_emit.py` → `trirv_cc` 词法 | 类型拼写（`type_c`）、mangle 名、struct 定义、显式 cast、`__init_stage` 展开、异常/RAII 展开后的 C 语句 | C++ 类型身份（引用→指针、类→tag）、重载身份（只剩 mangle 名）、`const` 一致性（只靠 cast 约定）、拷贝构造/析构（`cpp_byvalue_guard.py` 对用户拷贝/析构类按值传参**明确拒绝**，不静默 C 复制） |
 | **B2** C 解析→Type | `trirv_cc` Parser → `cc/type.c` | 全部 `Expr`/`Decl` 的语义 `Type*`（驻留表指针）；标量/指针/数组/函数/结构/联合/枚举/`_BitInt`/复数载体/浮点 | 类型串只是诊断与 `.trvo` 文本编码；语义判定一律走 `type_kind` / `type_*` |
 | **B3** Type→记录 | `eval_*` / `gen_stmt` → `RecBlock` | 指令记录（R/I/S/U/J、F 算术/比较/搬运/转换）、标签、RAW、槽位（帧偏移、sret 缓冲、FSPILL 搬运槽、实参块、VMT） | 源码级控制结构（循环/三目已降成标签与分支）；记录阶段不可逆 |
 | **B4** 记录→产物 | `rec_encode` → TRV2 / `.trvo` | 9-tryte 指令字、重定位、符号；每字节 0..242 | 调试信息与优化的交互（M4 N-M4-7） |
@@ -94,8 +94,8 @@ B1 不允许静默跳过（发射失败必须报错）。
 
 **失败状态**：`fsem` 诊断（`cx_errorf`），解析错误保证零产物；毒化表达式不再级联。
 
-**校验位置**：`tests/trirv_cc_type_unit.py`（495 项）、`trirv_cc_b4e_contract.py`（43/0）、
-`trirv_cc_float_guard.py`（60/60）、实现标准锁（类型串五棘轮 15/0/8/0/15）。
+**校验位置**：`tests/cc_type_unit.py`（495 项）、`cc_b4e_contract.py`（43/0）、
+`cc_float_guard.py`（60/60）、实现标准锁（类型串五棘轮 15/0/8/0/15）。
 
 ## 四、B3：Type → 记录缓冲
 
@@ -123,7 +123,7 @@ B1 不允许静默跳过（发射失败必须报错）。
 | B2 | `fsem_init` → `float_conv_ok`（标量、非复数）→ 放行 | —— |
 | B3 | `gen_init_at` → `emit_fcvt_raw(r, 1, TDN)` → `FCVT.F` 记录 + FSPILL 槽 | —— |
 | 失败样例 | `double *p; double d = p;` → `conversion` 诊断、零产物；`struct S s; double d = s;` 同 | —— |
-| 校验 | I-37 / `trirv_cc_b4e_contract.py` T06–T09/T14–T21；`float_convert` 58/0 | 前端套件只覆盖整数族 |
+| 校验 | I-37 / `cc_b4e_contract.py` T06–T09/T14–T21；`float_convert` 58/0 | 前端套件只覆盖整数族 |
 
 结论：整浮转换的契约完全落在 B2/B3；B1 若将来引入 C++ 浮点，必须只发射 C 侧已接受的
 标量转换拼写，不得自带一套转换语义。
@@ -137,7 +137,7 @@ B1 不允许静默跳过（发射失败必须报错）。
 | B2 | `call_fn_type` → `call_ret_adt` → `struct_of` 为真；`sret_target` 定 `FUNC_SRET` | 同上（与 C 同一路） |
 | B3 | 隐藏参数 `a0` = 调用方帧内缓冲；`abase=1`，实参窗口后移；`N_RETURN` 用 `copy_words` 写回；`sret_slot_walk` 预留缓冲；类型不符的实参在 `eval_call` 被转换/拒绝 | 同上 |
 | 失败样例 | 返回标量却被调用方按聚合体取（签名不一致）→ 语义/`call_arity_check` 诊断；函数指针签名未知时按变参布置（ABI 守卫） | 前端类型检查；B1 不发射不安全拷贝 |
-| 校验 | `trirv_cc_fnptr_agg_ret.py`（94 PASS / 0 FAIL）、矩阵、HIR 层 2（帧/标签） | `trirv_cpp_vcall_agg_ret.py`、by-value guard、strict oracle |
+| 校验 | `cc_fnptr_agg_ret.py`（94 PASS / 0 FAIL）、矩阵、HIR 层 2（帧/标签） | `cpp_vcall_agg_ret.py`、by-value guard、strict oracle |
 
 待建（不在本页实现）：**调用签名匹配的 HIR 负例**（G-M4-2 / N-M4-2）与 **sret 类型一致的
 直接机检**（N-M4-4）——它们排在 M4，不阻塞 ⑥/⑦。
@@ -150,7 +150,7 @@ B1 不允许静默跳过（发射失败必须报错）。
 | B2 | 解析期捕获维度表达式 `dvla_dims`；形参 VMT 侧表登记（`SYM.VMT`） | —— |
 | B3 | `gen_vla_decl`：运行时按 `size/stride` 抬高 `sp`，`s0` 统一恢复；`nd<1||nd>8` 硬报错；VMT 形参在函数下降完按 fn 清尾 | —— |
 | 失败样例 | 维度 >8 → `UNSUPPORTED: VLA with %d dimensions`；非整数维度 → 语义诊断 | —— |
-| 校验 | `trirv_cc_vmt_param.py` 36/0；P3 套件；矩阵 | —— |
+| 校验 | `cc_vmt_param.py` 36/0；P3 套件；矩阵 | —— |
 
 若将来 C++ 子集引入 VLA，唯一合法路径是 B1 发射 C 的 VLA 拼写，并遵守同一 8 维上限与
 `gen_vla_decl` 的栈恢复契约；不允许前端自造另一套栈分配。

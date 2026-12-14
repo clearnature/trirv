@@ -6,7 +6,7 @@
 两条路径都要对：运行期（局部自动对象，gen_init_at）与静态期（static / 全局，init_encode）。
 DEF-INIT-STR-02（2026-12-10）：静态期此前只认 plain char——signed / unsigned char 的 "pq" 被按串地址记重定位
 （link error: 重定位越界），成员位置则截成 3 个 tryte 的错值。
-穷举版：tests/trirv_cc_init_matrix.py 的 S02 组（12 个形态 × 全局 / 局部 / static）。
+穷举版：tests/cc_init_matrix.py 的 S02 组（12 个形态 × 全局 / 局部 / static）。
 动字符串初始化的任一段（声明处的 unwrap_char_str、展开器、gen_init_at、init_encode）时在这里加形状。
 */
 struct SU { unsigned char n[3]; int x; };   /* 成员是 char 系数组 */

@@ -3,8 +3,8 @@
 形态矩阵按模块维护，不按缺陷（架构治理硬规则 3）。本模块登记 C23 6.5.15 条件表达式
 结果类型：两臂整数提升后做常用算术转换；指针两臂取指针；char 两臂提升为 int；
 结构体两臂按值拷贝；混合 unsigned / int 取 unsigned。
-期望值 = clang -std=c11 编译本文件跑出的读数（宿主 oracle，不手写）；运行器见 tests/trirv_cc_matrix.py。
-穷举版套件：tests/trirv_cc_cond_type.py（DEF-COND-TYPE-01，I-33）。
+期望值 = clang -std=c11 编译本文件跑出的读数（宿主 oracle，不手写）；运行器见 tests/cc_matrix.py。
+穷举版套件：tests/cc_cond_type.py（DEF-COND-TYPE-01，I-33）。
 */
 struct S { int a; int b; };
 

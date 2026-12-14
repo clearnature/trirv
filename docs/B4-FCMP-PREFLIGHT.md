@@ -106,7 +106,7 @@ fs2=96（越界）、op="FADD"（非比较）。
 调用面封闭：包装器只在自检体+后续生产发射点+`eval_bin`/`gen_brfalse` 出现，
 `lex` 与 init 路径不碰（与 B3-3b 封闭链路同口径）。
 
-### 1.4 RED 锁（tests/trirv_cc_fcmp_emit.py）
+### 1.4 RED 锁（tests/cc_fcmp_emit.py）
 
 源码文本锁（包装器定义+值域判据+op 白名单）+ isa oracle 固化 6 组 + selftest 6 项不回归 +
 调用面封闭判据。`--red` 变异：①删 rd 整数判据②删 fs 的 fval 判据③op 白名单放宽到任意
@@ -136,7 +136,7 @@ FGT/FGE（ISA 没有，别造）。
 > **B4-a 开工验真订正（2026-12-12）**：本段原稿把 `<=` 写成「FLE 交换」、`>=`
 > 写成「FLE 不交换」，方向反了——用不对称值 `-3<=-2` / `-2<=-3` 即可证伪。
 > 正确映射以 VM `tf_cmp(a,b,op)` 的「第一操作数 op 第二操作数」为准（op 1=lt、
-> 2=le），实现已按订正后的映射落地，`tests/trirv_cc_fcmp_emit.py` 用 26 例
+> 2=le），实现已按订正后的映射落地，`tests/cc_fcmp_emit.py` 用 26 例
 > 对抗值（含负负序、异指数、正负序、a/b 不对称、mixed）逐位钉死方向。
 
 混合类型比较（一侧浮点一侧整数）：整数侧先 `emit_fcvt_raw(v,1,d0+2)` 转 TF45 raw 再入
@@ -200,9 +200,9 @@ TF45 raw=0 唯一对应 +0.0 且 `-0.0` 当前不可构造，故语义等价；B
 | B4-0 | 两个真 bug：bug A fsem N_ASSIGN 判据反转 + bug B eval_store 三处发射缺失（含 a='c' i2f + walker 槽判据）；验真修正 f2i 本身正确（§0.2b） | §0.2b | ✅ 完成（账本 109 / `d79b9931` / 16 锁 `--red` 3/3 / fast EXIT=0） |
 | B4-a | `emit_fcmp_v` 地基 + `eval_bin` 值上下文比较接生产（FEQ/FLT/FLE，负值/异指数/不对称方向/mixed 对抗值 printf 对拍；`-0.0` 字面量属 B4-c） | B4-0 / §1+§2.1 | ✅ 完成（账本 110 / `fd19f077` / 39 锁 `--red` 6/6 / fast 见提交） |
 | B4-b | 真值上下文（if/while/!/&&/||/?:/条件）+ `gen_brfalse`/`gen_brtrue` 条件比较 + 真值转换（imm13 收口：裸真值 SLTU(raw!=0)，FEQ 留 B4-c） | B4-a / §2.2+§2.4 | ✅ 完成（账本 111 / `7f6b29cd` / 34 锁 `--red` 6/6 / fast EXIT=0 堆 41.7%） |
-| ARCH-TRAMPO | TRV2 JAL 长跳转跳板（veneer-in-place）——imm13 架构瓶颈独立批（用户 2026-12-12 裁决） | B4-b / docs/ARCH-TRAMPO-PREFLIGHT.md | ✅ 完成（账本 112 / `f8d63af7` / `trirv_cc_trampo.py` 10/0 `--red` 2/2 / fast EXIT=0） |
-| B4-c | 一元负 `-a`（`-0.0` 符号位必测，字面量 `-3.9` 在此覆盖）+ emit_ftruth 恢复 FEQ(a,+0.0)+搬运槽 | ARCH-TRAMPO / §2.3 | ✅ 完成（账本 113 / `f2343538` / `trirv_cc_fneg.py` 24/0 `--red` 3/3 / ftruth 升级 34/0 `--red` 6/6） |
-| B4-d | 复合赋值 + ++/--（展开 a=a op b）；放行要求两操作数都是算术标量（C 6.5.16.2） | B4-a/c / §3 | ✅ 完成（账本 114 / `8a80404d` / `trirv_cc_fcompound.py` 116/0 `--red` 9/9 / 快车道 rc=0 差分 43/0 堆 42.1%） |
+| ARCH-TRAMPO | TRV2 JAL 长跳转跳板（veneer-in-place）——imm13 架构瓶颈独立批（用户 2026-12-12 裁决） | B4-b / docs/ARCH-TRAMPO-PREFLIGHT.md | ✅ 完成（账本 112 / `f8d63af7` / `cc_trampo.py` 10/0 `--red` 2/2 / fast EXIT=0） |
+| B4-c | 一元负 `-a`（`-0.0` 符号位必测，字面量 `-3.9` 在此覆盖）+ emit_ftruth 恢复 FEQ(a,+0.0)+搬运槽 | ARCH-TRAMPO / §2.3 | ✅ 完成（账本 113 / `f2343538` / `cc_fneg.py` 24/0 `--red` 3/3 / ftruth 升级 34/0 `--red` 6/6） |
+| B4-d | 复合赋值 + ++/--（展开 a=a op b）；放行要求两操作数都是算术标量（C 6.5.16.2） | B4-a/c / §3 | ✅ 完成（账本 114 / `8a80404d` / `cc_fcompound.py` 116/0 `--red` 9/9 / 快车道 rc=0 差分 43/0 堆 42.1%） |
 | B4.5 | 0′ 字面量内核 → DEF-RELAX-01 → DEF-TRAMPO-LO-01 → a/b/c/d 逐笔修复 | B4-d | 0′ 已落账；后续按[原子任务表](M3.5-EXECUTION.md)①–④ |
 | B4-e | fsem 逐形态放行 + float_guard 契约清零（保留永久豁免）+ 文档与账本 + 冷缓存全量 | B4.5-d | 第一段推送边界，笔数以届时实测为准，不自动推送 |
 | 降级方言设计 | 仅文档，不实现 | B4-e | 见原子任务表⑥ |
