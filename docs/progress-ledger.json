@@ -3241,6 +3241,22 @@
    "heap_peak_tryte": 23444100,
    "heap_note": "峰值 23,444,100 / 50,266,112 = 46.64%；本片增量 +49,293；对 M3-06 前基线 23,454,855 的累计增量 = -10,755（仍低于基线）；F2-b 两片累计 +168,048 / 预算 500,000。49% 暂停带、50% 红线不动。",
    "decision": "F2-b 第二片：谓词 hir_decl_body 收「函数体块内前导若干条 int 非落栈局部声明（初值=非负 N_NUM 字面量） + 末尾单条 return <hir_expr_tree 可降表达式>」；lowering 造 H_S_SEQ 链（每条 H_S_STORE(H_LOCAL,H_CONST)，末尾 H_S_RETURN）；hir_expr_tree 的 N_VAR 扩到非落栈 int 局部（此前只收标量全局）。首版实测 HIRSTATS ir=0——findloc 走 CG.CUR_SCOPE，钩子在 gen_stmt 进入 N_BLOCK 之前执行，看不见块作用域局部，字节恒等退化为旧路对旧路（G-NOT-VACUOUS 实例）；修法：求值/发码期间把 CUR_SCOPE 切到函数体块作用域并还原，与 gen_stmt 的 N_BLOCK 切换同步。修正后 ir=2/5 真实启用。旧登记随本片改判：param_ret 与 mem_local_fallback（等价源文改由 decl_local_ret 覆盖）由回退转启用；回退例保留 x*3（乘法一侧字面量走强度削减）、char 局部、非常量初值。hir_dual 105/0（净增 5 例）；证据：Golden 20/0、std_lock、diffid、L3 见同批。"
+  },
+  {
+   "batch": "F2-b 第三片（2026-12-14）：标量调用进双轨（快速实参通道），hir_dual 125/0（按函数启用断言）",
+   "commit": "本笔（F2-b-3）",
+   "src_sha256_16": "a1ab4eb50c7a37d1",
+   "lines": 17089,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23616279,
+   "heap_note": "峰值 23,616,279 / 50,266,112 = 46.98%；本片增量 +172,179；对 M3-06 前基线 23,454,855 的累计增量 = +161,424；F2-b 三片累计 +340,227 / 预算 500,000（余 159,773）。49% 暂停带、50% 红线不动。",
+   "decision": "F2-b 第三片：标量调用进双轨，只收旧路径 eval_call「快速实参通道」形态——直接命名函数、非变参、实参 ≤8、实参仅非负字面量或 int 标量局部、形参全 int、返回 int；撤掉 hbase 的 !hascall 前置后，有调用的函数局部由 pp_set 强制落栈，H_LOCAL/H_S_STORE 补 spilled 路径。H_CALL 发射逐条镜像 eval_call：保存活跃临时→装 a0.. 实参→JAL→恢复→取结果；H_S_RETURN 对顶层调用镜像 A0_DIRECT 分支。调用嵌进二元/一元、变参、fn-ptr、char 返回、嵌套调用实参、>8 实参一律回退。统计新增 HIRFN 按函数计数：文件级 ir 会被 main 的合法调用掩盖，回退断言改为盯 f。hir_dual 125/0；diffid/Golden/L3/快车道见同批。"
   }
  ]
 }

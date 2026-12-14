@@ -82,6 +82,28 @@ CASES = [
                                    "int main(void){ return f(); }\n", False),
     ("decl_char_fallback", "int f(void){ char d=5; return d; }\nint main(void){ return f(); }\n", False),
     ("decl_nonconst_init_fallback", "int f(int a){ int x=a; return x; }\nint main(void){ return f(1); }\n", False),
+    # F2-b 第三片：标量调用（快速实参通道：直接命名函数、非变参、实参≤8、形参全 int、返回 int）
+    ("call_ret_only", "int g(void){ return 7; }\nint f(void){ return g(); }\n"
+                      "int main(void){ return f(); }\n", True),
+    ("call_arg_literal", "int id(int a){ return a; }\nint f(void){ return id(5); }\n"
+                         "int main(void){ return f(); }\n", True),
+    ("call_arg_local", "int id(int a){ return a; }\nint f(void){ int x=5; return id(x); }\n"
+                       "int main(void){ return f(); }\n", True),
+    ("call_arg_param", "int id(int a){ return a; }\nint f(int a){ return id(a); }\n"
+                       "int main(void){ return f(3); }\n", True),
+    ("call_two_args", "int add(int a, int b){ return a+b; }\n"
+                      "int f(void){ int x=1; return add(x, 2); }\n"
+                      "int main(void){ return f(); }\n", True),
+    ("call_variadic_fallback", "int v(int a, ...);\nint f(void){ return v(1, 2); }\n"
+                               "int main(void){ return f(); }\n", False),
+    ("call_fptr_fallback", "int (*p)(void);\nint f(void){ return p(); }\n"
+                           "int main(void){ return f(); }\n", False),
+    ("call_char_ret_fallback", "char c(void){ return 5; }\nint f(void){ return c(); }\n"
+                               "int main(void){ return f(); }\n", False),
+    ("call_nested_arg_fallback", "int id(int a){ return a; }\nint f(void){ return id(id(3)); }\n"
+                                 "int main(void){ return f(); }\n", False),
+    ("call_in_bin_fallback", "int g(void){ return 3; }\nint f(void){ return 1+g(); }\n"
+                             "int main(void){ return f(); }\n", False),
 ]
 
 
@@ -97,7 +119,8 @@ def compile_artifact(cc, scratch, tag, src, mode):
                        env=env, timeout=180)
     m = re.search(r"^HIRSTATS ir=(\d+) total=(\d+)$", r.stderr, re.M)
     ir = int(m.group(1)) if m else -1
-    return r.returncode, tf, ir
+    fn = {a: int(b) for a, b in re.findall(r"^HIRFN (\S+) (\d+)$", r.stderr, re.M)}
+    return r.returncode, tf, ir, fn
 
 
 def main():
@@ -111,14 +134,19 @@ def main():
                            (": " + str(detail)[-240:]) if not ok else ""))
 
     for tag, src, want_ir in CASES:
-        ra, fa, _ = compile_artifact(cc, scratch, tag, src, 0)
-        rb, fb, ir = compile_artifact(cc, scratch, tag, src, 1)
+        ra, fa, _, _ = compile_artifact(cc, scratch, tag, src, 0)
+        rb, fb, ir, fn = compile_artifact(cc, scratch, tag, src, 1)
         same = (ra == rb == 0 and os.path.exists(fa) and os.path.exists(fb)
                 and open(fa, "rb").read() == open(fb, "rb").read())
         check("C %s 两轨产物逐字节相同" % tag, same,
               "rc=%r/%r exists=%r/%r" % (ra, rb, os.path.exists(fa), os.path.exists(fb)))
+        # 启用断言按被测函数 f 计（整文件 ir 会被 main/辅助函数的合法调用掩盖）
+        if want_ir:
+            ok = ir > 0 and (("f" not in fn) or fn["f"] == 1)
+        else:
+            ok = fn.get("f", -1) == 0
         check("C %s IR 路径%s" % (tag, "已启用" if want_ir else "应回退"),
-              (ir > 0) == want_ir, "ir=%r" % ir)
+              ok, "ir=%r fn=%r" % (ir, fn))
 
     nfiles = ndiff = 0
     for f in sorted(glob.glob(os.path.join(ROOT, "tests", "corpus", "*.c"))):
