@@ -13096,9 +13096,65 @@ static int hir_cmp_op(const char *op){
     return -1;
 }
 
+static int hir_int_target(Type *t){
+    if(!t) return 0;
+    switch(type_kind(t)){
+    case TY_BOOL: case TY_TBOOL:
+    case TY_CHAR: case TY_SCHAR: case TY_UCHAR:
+    case TY_SHORT: case TY_USHORT: case TY_INT: case TY_UINT:
+    case TY_LONG: case TY_ULONG: case TY_LLONG: case TY_ULLONG:
+    case TY_TINT: case TY_TINT2: case TY_ENUM:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static int hir_expr_tree(Node *n){
     if(!n) return 0;
     if(n->k==N_NUM) return hir_leaf_ok(n);
+    if(n->k==N_CAST) return hir_int_target(expr_type_adt(n))&&hir_expr_tree(n->e);
+    if(n->k==N_VAR){
+        if(findloc(n->s)) return 0;                       /* 只收全局（局部需要帧槽语义） */
+        { Global *g=global_find(n->s); if(!g) return 0;
+          if(g->adt&&(type_kind(g->adt)==TY_ARRAY||type_kind(g->adt)==TY_STRUCT
+                      ||type_kind(g->adt)==TY_UNION)) return 0;   /* 聚合体按地址：本组暂不收值 */
+          return 1; }
+    }
+    if(n->k==N_ADDR){
+        if(!n->e||n->e->k!=N_VAR) return 0;
+        if(findloc(n->e->s)) return 0;
+        return global_find(n->e->s)!=NULL;
+    }
+    if(n->k==N_DEREF){
+        Type *bt=expr_type_adt(n->e);
+        Type *ty=bt?type_base(bt):NULL;
+        if(!ty) return 0;
+        if(type_kind(ty)==TY_STRUCT||type_kind(ty)==TY_UNION||type_kind(ty)==TY_ARRAY) return 0;
+        return hir_expr_tree(n->e);
+    }
+    if(n->k==N_INDEX){
+        Type *bt=expr_type_adt(n->l);
+        Type *et=bt?type_base(bt):NULL;
+        if(!et||type_kind(et)==TY_STRUCT||type_kind(et)==TY_UNION||type_kind(et)==TY_ARRAY) return 0;
+        if(!n->r||n->r->k!=N_NUM||n->numw<0) return 0;    /* 只收常量下标 */
+        if(n->l->k==N_VAR){
+            Global*g=findloc(n->l->s)?NULL:global_find(n->l->s);
+            return g&&g->adt&&type_kind(g->adt)==TY_ARRAY;
+        }
+        return hir_expr_tree(n->l);
+    }
+    if(n->k==N_MEMBER){
+        Type *bt=expr_type_adt(n->l);
+        if(!n->arrow){ return 0; }                        /* 只收 p->x 形态（基址=指针值） */
+        if(bt) bt=type_base(bt);
+        if(!bt||type_kind(bt)!=TY_STRUCT||!type_struct_info(bt)) return 0;
+        { TypeStruct *sd=type_struct_info(bt); int i;
+          for(i=0;i<sd->nfields;i++)
+              if(sd->fields[i].name&&!strcmp(sd->fields[i].name,n->s)) return hir_expr_tree(n->l);
+        }
+        return 0;
+    }
     if(n->k==N_UN){
         if(!n->s) return 0;
         if(strcmp(n->s,"-")&&strcmp(n->s,"!")&&strcmp(n->s,"~")) return 0;
@@ -13170,6 +13226,66 @@ static int hr_emit_expr(HirNode *n){
         else { fprintf(stderr,"trirv_cc: internal: HIR 未知一元 op=%d\n",n->sub); exit(1); }
         return d;
     }
+    if(n->op==H_SYM){
+        int r=tacq();
+        emit_ri_sym("ADDI", r, ZERO, n->u.symref->name);
+        return r;
+    }
+    if(n->op==H_LOAD){
+        if(n->a&&n->a->op==H_SYM){                     /* 全局标量：镜像 load_glob */
+            int d=tacq();
+            emit_ri_sym("ADDI", SCRATCH, ZERO, n->a->u.symref->name);
+            load_mem(d,SCRATCH,0,n->ty);
+            return d;
+        }
+        {
+            int a=hr_emit_expr(n->a);
+            int d=dstof(a);
+            load_mem(d,a,0,n->ty);
+            return d;
+        }
+    }
+    if(n->op==H_INDEX){
+        Type *et=n->ty?type_base(n->ty):NULL;
+        int base=hr_emit_expr(n->a);
+        int dbase=CG.TDN;
+        int idx=hr_emit_expr(n->b);
+        int es=et?(int)type_size(et):9;
+        if(es<=0) es=9;
+        if(es!=1){
+            load_imm(SCRATCH,es);
+            if(in_tpool(idx)) emit_rr("MUL", idx, idx, SCRATCH);
+            else { int t=tacq(); emit_rr("MUL", t, idx, SCRATCH); idx=t; }
+        }
+        emit_rr("ADD", base, base, idx);
+        CG.TDN=dbase;
+        return base;
+    }
+    if(n->op==H_MEMBER){
+        int base=rwcopy(hr_emit_expr(n->a));
+        int off=n->u.slot;
+        if(off) addr_add_off(base,base,off);
+        return base;
+    }
+    if(n->op==H_CONV){
+        Type *to=n->ty;
+        TypeKind tk=to?type_kind(to):TY_ERROR;
+        int a=hr_emit_expr(n->a);
+        if(n->sub==H_CONV_NONE||n->sub==H_CONV_EXT) return a;   /* 同宽/加宽：只换类型 */
+        if(n->sub==H_CONV_TRUNC&&(tk==TY_CHAR||tk==TY_TBOOL)){
+            int d=dstof(a);
+            if(d!=a) emit_ri("ADDI",d,a,0);
+            mod_floor_imm(d,243);
+            return d;
+        }
+        if(n->sub==H_CONV_TRUNC){
+            unsigned sf=type_size(n->a?n->a->ty:NULL), st=type_size(to);
+            if(st>=sf) return a;
+            { int d=dstof(a); if(d!=a) emit_ri("ADDI",d,a,0); return d; }
+        }
+        fprintf(stderr,"trirv_cc: internal: HIR 双轨未接转换 kind=%d tk=%d\n",n->sub,(int)tk);
+        exit(1);
+    }
     if(n->op==H_BIN||n->op==H_ICMP){
         int d0=CG.TDN;
         int a=hr_emit_expr(n->a);
@@ -13197,6 +13313,71 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         int op = !strcmp(n->s,"-")?H_OP_NEG:!strcmp(n->s,"!")?H_OP_LNOT:H_OP_NOT;
         if(!a) return NULL;
         return hir_un(hc,op,a);
+    }
+    if(n->k==N_CAST){
+        HirNode *a=hr_lower(n->e,hc);
+        int kind=hir_conv_classify(expr_type_adt(n->e),expr_type_adt(n),H_CTX_CAST);
+        if(!a) return NULL;
+        return hir_conv(hc,kind,expr_type_adt(n),a);
+    }
+    if(n->k==N_VAR||n->k==N_ADDR){
+        Node *v = (n->k==N_ADDR)? n->e : n;
+        Global *g=global_find(v->s);
+        HirWord w;
+        HirNode *sym;
+        if(!g) return NULL;
+        memset(&w,0,sizeof w);
+        sym=hir_sym(hc,v->s,w);
+        sym->ty=type_ptr(CX.types,g->adt,0);
+        if(n->k==N_ADDR) return sym;
+        return hir_load(hc,g->adt,0,sym);                 /* 标量/指针全局：按值取 */
+    }
+    if(n->k==N_DEREF){
+        Type *bt=expr_type_adt(n->e);
+        Type *ty=bt?type_base(bt):NULL;
+        HirNode *a=hr_lower(n->e,hc);
+        if(!a||!ty) return NULL;
+        return hir_load(hc,ty,0,a);
+    }
+    if(n->k==N_INDEX){
+        Type *bt=expr_type_adt(n->l);
+        Type *et=bt?type_base(bt):NULL;
+        HirNode *base, *idx, *ix;
+        HirWord w;
+        if(n->l->k==N_VAR){
+            Global *g=global_find(n->l->s);
+            if(!g) return NULL;
+            memset(&w,0,sizeof w);
+            base=hir_sym(hc,n->l->s,w);
+            base->ty=type_ptr(CX.types,g->adt,0);
+        } else base=hr_lower(n->l,hc);
+        memset(&w,0,sizeof w);
+        w.lo=(unsigned long long)n->r->numw;
+        idx=hir_const(hc,expr_type_adt(n->r),w);
+        if(!base||!idx||!et) return NULL;
+        ix=hir_new(hc,H_INDEX);
+        if(!ix) return NULL;
+        ix->a=base; ix->b=idx; ix->ty=type_ptr(CX.types,et,0);
+        return hir_load(hc,et,0,ix);
+    }
+    if(n->k==N_MEMBER){
+        Type *bt=expr_type_adt(n->l);
+        Type *mt=expr_type_adt(n);
+        HirNode *base=hr_lower(n->l,hc);
+        TypeStruct *sd;
+        int off=-1,i;
+        if(bt) bt=type_base(bt);
+        sd=bt?type_struct_info(bt):NULL;
+        if(!base||!sd||!mt) return NULL;
+        for(i=0;i<sd->nfields;i++)
+            if(sd->fields[i].name&&!strcmp(sd->fields[i].name,n->s)){ off=(int)sd->fields[i].offset; break; }
+        if(off<0) return NULL;
+        {
+            HirNode *m=hir_new(hc,H_MEMBER);
+            if(!m) return NULL;
+            m->a=base; m->ty=type_ptr(CX.types,mt,0); m->u.slot=off;
+            return hir_load(hc,mt,0,m);
+        }
     }
     {
         int cmp=hir_cmp_op(n->s);

@@ -46,6 +46,8 @@ typedef enum {
     H_ADD, /* a + b。ty 是指针时，b 已换算成 tryte 偏移 */
     H_SUB, /* a - b。同上 */
     H_LOAD, /* 取值：*a。a 是指针，结果类型是 ty，宽度由 ty 决定；volatile 记在 quals */
+    H_INDEX, /* 数组元素地址：a 基址（指针），b 下标（整数），ty 是指向元素类型的指针 */
+    H_MEMBER, /* 成员地址：a 基址（指向聚合体的指针），ty 是指向成员类型的指针，u.slot 是字节偏移 */
     H_BIN, /* 整数二元：sub 取 HirBinOp。a、b 同为整数，符号性读 ty */
     H_UN, /* 整数一元：负、按位取反、逻辑非。sub 取 HirBinOp，b 不用 */
     H_FBIN, /* 浮点二元：sub 取 HirBinOp。a、b 同为浮点 */

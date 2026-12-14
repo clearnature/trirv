@@ -46,6 +46,25 @@ CASES = [
     ("cmp_in_arith", "int f(void){ return (1<2)+(3>4); }\nint main(void){ return f(); }\n"),
     ("lnot_of_cmp", "int f(void){ return !(1<2); }\nint main(void){ return f(); }\n"),
     ("mul_literal_one_side_fallback", "int f(void){ return (2+3)*4; }\nint main(void){ return f(); }\n"),
+    # M3-06c 转换组
+    ("cast_int", "int f(void){ return (int)5; }\nint main(void){ return f(); }\n"),
+    ("cast_long", "int f(void){ return (long)5; }\nint main(void){ return f(); }\n"),
+    ("cast_short", "int f(void){ return (short)5; }\nint main(void){ return f(); }\n"),
+    ("cast_unsigned", "int f(void){ return (unsigned)7; }\nint main(void){ return f(); }\n"),
+    ("cast_char_300", "int f(void){ return (char)300; }\nint main(void){ return f(); }\n"),
+    ("cast_char_small", "int f(void){ return (char)5; }\nint main(void){ return f(); }\n"),
+    ("cast_of_arith", "int f(void){ return (int)(1+2); }\nint main(void){ return f(); }\n"),
+    ("cast_of_cmp", "int f(void){ return (char)(1<2); }\nint main(void){ return f(); }\n"),
+    ("cast_nested", "int f(void){ return (int)(char)300 + 1; }\nint main(void){ return f(); }\n"),
+    ("cast_double_fallback", "int f(void){ return (int)(double)5; }\nint main(void){ return f(); }\n"),
+    # M3-06c 访存组
+    ("mem_global_scalar", "int g;\nint f(void){ return g; }\nint main(void){ return f(); }\n"),
+    ("mem_deref_ptr", "int *p;\nint f(void){ return *p; }\nint main(void){ return f(); }\n"),
+    ("mem_array_index", "int a[3];\nint f(void){ return a[1]; }\nint main(void){ return f(); }\n"),
+    ("mem_member_arrow", "struct S { int x; };\nstruct S *ps;\nint f(void){ return ps->x; }\nint main(void){ return f(); }\n"),
+    ("mem_mixed", "int g; int a[3]; struct S { int x; }; struct S *ps;\n"
+                  "int f(void){ return g + a[2] + ps->x; }\nint main(void){ return f(); }\n"),
+    ("mem_local_fallback", "int f(void){ int x=3; return x; }\nint main(void){ return f(); }\n"),
 ]
 
 
