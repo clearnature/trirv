@@ -535,6 +535,8 @@ C 段把静态初值、运行期同值、判据三者两两对拍；A52–A55 �
 `DEF-CAST-NARROW-CAST-NEG-01`、`DEF-CAST-NARROW-RET-01`、`DEF-CAST-NARROW-CONST-01`、
 `DEF-CAST-NARROW-STATIC-01`。`--baseline` 只接受登记红集，出现未登记红或 XPASS 都判红。
 
+**状态**：**已落地**（M3-04 `02c01cd`）：常量三路径走 `conv_narrow_const`、运行期 `mod_floor_imm`（REMU）、return 补窄化；矩阵 56/0，四条缺陷登记已清空。
+
 **变更条件**：改窄化 / 转换 / 常量折叠 / 静态初值的任何一条路径时，复跑矩阵（默认模式要求 56/0）；
 新增转换形态先加用例与目标语义模型，再改代码。
 
