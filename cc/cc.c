@@ -16370,8 +16370,10 @@ int main(int argc,char**argv){
     { const char*st=getenv("TRV_HIR_SELFTEST");          /* M3-3c A12/A13/A15 白盒探针：层 1 + 层 2 + 阶段判定 */
       if(st&&*st){ int b1=hir_l1_selftest(); int b2=hir_l2_selftest(); int b3=hir_stage_selftest();
                    return (b1+b2+b3)?91:0; } }
+#ifdef TRV_HIR_SELFTEST
     { const char*st=getenv("TRV_HIR_NODE_SELFTEST");     /* M3-06：Typed-HIR 构造层自检 */
       if(st&&*st) return hir_selftest(); }
+#endif
     { const char*st=getenv("TRV_FREG_SELFTEST");     /* 02b-0：F 寄存器面（FRTAB + freg_ck） */
       if(st&&*st) return freg_selftest()?92:0; }
     { const char*st=getenv("TRV_FCODE_SELFTEST");    /* B3-1：F 算术机器码与权威 ISA 逐位一致 */

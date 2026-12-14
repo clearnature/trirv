@@ -218,6 +218,9 @@ int hir_verify(const HirFunction *fn, HirDiag *dg) {
     return -1;
 }
 
+/* 自检只在 -DTRV_HIR_SELFTEST 的构建里编入（默认构建不带这段源码：堆探针实测省 888,534 tryte，
+ * 见 docs/arch/m3-06-heap-account.md；能力由 tests/hir_selftest.py 用带宏的构建验证）。 */
+#ifdef TRV_HIR_SELFTEST
 /* ---- 自检：构造器与判据的形态检查（TRV_HIR_SELFTEST=1）---- */
 static int hpass = 0, hfail = 0;
 #define HCHECK(c, t) do { if (c) { hpass++; } else { hfail++; printf("HST_FAIL %s\n", t); } } while (0)
@@ -269,3 +272,5 @@ int hir_selftest(void) {
     printf("hir 自检：%d PASS / %d FAIL\n", hpass, hfail);
     return hfail ? 1 : 0;
 }
+
+#endif /* TRV_HIR_SELFTEST */

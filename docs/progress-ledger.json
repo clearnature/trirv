@@ -3193,6 +3193,22 @@
    "heap_peak_tryte": 24164586,
    "heap_note": "48.1%（tests/selfhost_heap.py 实测 24164586 / 50266112 tryte；较转换/访存组 +17,433；M3-06 累计 +709,731，0.8M 预算剩 90k，距 48.5% 暂停带 214k——下一组动工前先优化或停下报数）",
    "decision": "缺陷修正：06b–06e 的双轨此前**从未真正启用**。函数体在 AST 上是 N_BLOCK（即使只有一条 return），而谓词直接要求 body->k==N_RETURN，so hsimple 恒为假，所有用例都走旧路径——字节恒等成立但双轨是空转（假绿）。修法：hir_body_stmt 解包「单语句、无声明」的块，谓词与发射都改用它；gen_func 的统计钩子现在能报出真实启用数。同时给 hir_dual 加第二条断言：每条用例编译时带 TRV_HIR_EXPR_STATS，覆盖形态必须 ir>0、回退形态必须 ir==0；并把 param_ret（形参局部变量）明确标为回退。修正后：ar 例 ir=7/8、全部 44 用例逐字节相同、17 条回退形态 ir==0。证据：hir_dual 87/0（44 产物 + 43 启用断言 + corpus）；Golden 20/0；矩阵 56/0；std_lock/diffid/L3 见同批；堆 48.1%。"
+  },
+  {
+   "batch": "M3-06 堆优化（2026-12-14）：hir_selftest 与自检钩子收进 #ifdef TRV_HIR_SELFTEST（默认不编），新增 tests/hir_selftest.py 验证带宏能力",
+   "commit": "本笔（M3-06-opt）",
+   "src_sha256_16": "074232e72428efb8",
+   "lines": 16843,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23276052,
+   "heap_note": "峰值 23,276,052 / 50,266,112 = 46.31%；对 M3-06 之前基线 23,454,855（46.66%）的累计增量 = -178,803（低于基线）；F2-b 预算 500k 后预计 ≤47.30%；49% 暂停带、50% 红线不动。三类数字口径见 hard-gates「预算三类数字」。",
+   "decision": "按 docs/arch/m3-06-heap-account.md 的变体二分结论实施 V4b′：hir_selftest 与 TRV_HIR_NODE_SELFTEST 钩子放进 #ifdef TRV_HIR_SELFTEST（默认构建不含这段源码；实测省 888,534 tryte），双轨本体与 TRV_HIR_EXPR_STATS 统计保留（统计只值 13,590 却是启用断言的读数来源）。新增 tests/hir_selftest.py 并入 runner：带宏构建跑出 17/0，默认构建不打印自检。注释压缩已实测零收益（+144），不再采用；运行期结构优化（TypeCtx intern/节点池化/开关表）对堆探针零作用，留待 F2-b/F3 另账。证据：heap 46.31%（累计 -178,803）；hir_dual 87/0；hir_selftest 4/0；diffid/L3/std_lock/Golden/gate_fast 见同批。"
   }
  ]
 }
