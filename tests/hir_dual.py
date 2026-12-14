@@ -104,6 +104,22 @@ CASES = [
                                  "int main(void){ return f(); }\n", False),
     ("call_in_bin_fallback", "int g(void){ return 3; }\nint f(void){ return 1+g(); }\n"
                              "int main(void){ return f(); }\n", False),
+    # F3-a 第一片：if 语句树 + 条件分支降级
+    ("if_no_else", "int f(int x){ if (x) return 1; return 2; }\n"
+                   "int main(void){ return f(1); }\n", True),
+    ("if_else", "int f(int x){ if (x) return 1; else return 2; }\n"
+                "int main(void){ return f(0); }\n", True),
+    ("if_cmp", "int f(int a, int b){ if (a < b) return 1; return 0; }\n"
+               "int main(void){ return f(1,2); }\n", True),
+    ("if_braced_else", "int f(int a, int b){ if (a >= b) { return 1; } else { return 0; } }\n"
+                       "int main(void){ return f(2,1); }\n", True),
+    ("if_decl_fallback", "int f(int x){ if (x) { int y = 1; return y; } return 2; }\n"
+                         "int main(void){ return f(1); }\n", False),
+    ("if_call_cond_fallback", "int g(void){ return 1; }\n"
+                              "int f(void){ if (g()) return 1; return 2; }\n"
+                              "int main(void){ return f(); }\n", False),
+    ("if_else_tail_fallback", "int f(int x){ if (x) return 1; else return 2; return 3; }\n"
+                              "int main(void){ return f(1); }\n", False),
 ]
 
 

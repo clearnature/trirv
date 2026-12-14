@@ -13214,6 +13214,46 @@ static int hir_ret_expr_ok(Node *e){
     return hir_expr_tree(e);
 }
 
+/* F3-a 第一片：if 返回体。`{ if (c) return A; return B; }` 或
+ * `{ if (c) return A; else return B; }`。条件与返回式只收无调用的表达式树；
+ * 比较条件只收有符号（H_ICMP 不带符号性，旧路径按 SLT）。 */
+static Node *hir_ret_stmt(Node *st){
+    if(!st) return NULL;
+    if(st->k==N_RETURN) return st;
+    if(st->k==N_BLOCK&&st->lx&&st->lx->nitems==1){
+        Node *only=st->lx->items[0];
+        if(only&&only->k==N_RETURN) return only;
+    }
+    return NULL;
+}
+
+static int hir_if_ret_body(Node *body){
+    Node *it0, *it1=NULL, *r;
+    if(!body||body->k!=N_BLOCK||!body->lx) return 0;
+    if(body->lx->nitems<1||body->lx->nitems>2) return 0;
+    it0=body->lx->items[0];
+    if(!it0||it0->k!=N_IF||!it0->cond||!it0->then) return 0;
+    if(!hir_expr_tree(it0->cond)) return 0;
+    if(it0->cond->k==N_BIN&&hir_cmp_op(it0->cond->s)>=0
+       &&(type_is_uint_t(expr_type_adt(it0->cond->l))||type_is_uint_t(expr_type_adt(it0->cond->r))))
+        return 0;
+    r=hir_ret_stmt(it0->then);
+    if(!r) return 0;
+    if(r->expr&&!hir_expr_tree(r->expr)) return 0;
+    if(it0->els){
+        r=hir_ret_stmt(it0->els);
+        if(!r) return 0;
+        if(r->expr&&!hir_expr_tree(r->expr)) return 0;
+    }
+    if(body->lx->nitems==2){
+        if(it0->els) return 0;               /* `if/else` 后面再接 return：本片回退 */
+        it1=body->lx->items[1];
+        if(!it1||it1->k!=N_RETURN) return 0;
+        if(it1->expr&&!hir_expr_tree(it1->expr)) return 0;
+    } else if(!it0->els) return 0;           /* 单条无 else 的 if：本片回退 */
+    return 1;
+}
+
 /* 函数体：单语句块 `{ return …; }` 或裸 return；块内无声明、无 VLA 标记。 */
 static Node *hir_body_stmt(Node *body){
     if(!body) return NULL;
@@ -13311,6 +13351,8 @@ static const char *hr_cmp_insn(int sub){
     }
 }
 
+static void hr_brfalse(HirNode *c, const char *lbl);
+
 /* 表达式 IR → 机械发射：镜像 eval / eval_leaf / eval_bin 的整数路径。 */
 static int hr_emit_expr(HirNode *n){
     if(!n){ fprintf(stderr,"trirv_cc: internal: HIR null expr\n"); exit(1); }
@@ -13362,6 +13404,26 @@ static int hr_emit_expr(HirNode *n){
         hr_emit_expr(n->b); CG.TDN=0;
         return 0;
     }
+    if(n->op==H_S_IF){
+        if(!n->c){                              /* 镜像 gen_stmt N_IF 无 else 分支 */
+            char *end=newlbl("endif");
+            hr_brfalse(n->a,end);
+            hr_emit_expr(n->b);
+            CG.TDN=0;
+            lbl(end);
+        } else {
+            char *els=newlbl("else"), *end=newlbl("endif");
+            hr_brfalse(n->a,els);
+            hr_emit_expr(n->b);
+            CG.TDN=0;
+            emit_jal(ZERO,end);
+            lbl(els);
+            hr_emit_expr(n->c);
+            CG.TDN=0;
+            lbl(end);
+        }
+        return 0;
+    }
     if(n->op==H_S_STORE){
         LocVar *v=&CG.LOC[n->a->u.slot];
         CG.TDN=0;
@@ -13376,14 +13438,18 @@ static int hr_emit_expr(HirNode *n){
     }
     if(n->op==H_S_RETURN){
         int r;
+        CG.TDN=0;
         if(n->a&&n->a->op==H_CALL){             /* 镜像 gen_stmt N_RETURN 的 A0_DIRECT 分支 */
             CG.A0_DIRECT=!CG.FUNC_RET_BOOL;
             hr_emit_expr(n->a);
             CG.A0_DIRECT=0;
-            return 0;
+        } else {
+            r=hr_emit_expr(n->a);
+            if(r!=10) emit_ri("ADDI",10,r,0);
         }
-        r=hr_emit_expr(n->a);
-        if(r!=10) emit_ri("ADDI",10,r,0);
+        CG.TDN=0;
+        if(CG.FUNC_EPILOGUE) emit_jal(ZERO, CG.FUNC_EPILOGUE);
+        else emitf("JALR zero, 0(ra)");
         return 0;
     }
     if(n->op==H_SYM){
@@ -13459,6 +13525,30 @@ static int hr_emit_expr(HirNode *n){
     }
     fprintf(stderr,"trirv_cc: internal: HIR 双轨遇到未接节点 op=%d\n",n->op);
     exit(1);
+}
+
+/* 条件为假跳 lbl：镜像 gen_brfalse 的比较快路径（SLT/SUB + 直接条件分支）。 */
+static void hr_brfalse(HirNode *c, const char *lbl){
+    int base=CG.TDN;
+    CG.TDN=base;
+    if(c&&c->op==H_ICMP){
+        int a=hr_emit_expr(c->a);
+        int b=hr_emit_expr(c->b);
+        int d=in_tpool(a)?a:(in_tpool(b)?b:tacq());
+        if(d!=CG.TPOOL[base]){ emit_ri("ADDI",CG.TPOOL[base],d,0); d=CG.TPOOL[base]; }
+        switch(c->sub){
+        case H_CMP_LT: emit_rr("SLT",d,a,b); emit_branch("BEQ",d,ZERO,lbl); break;
+        case H_CMP_GE: emit_rr("SLT",d,a,b); emit_branch("BNE",d,ZERO,lbl); break;
+        case H_CMP_GT: emit_rr("SLT",d,b,a); emit_branch("BEQ",d,ZERO,lbl); break;
+        case H_CMP_LE: emit_rr("SLT",d,b,a); emit_branch("BNE",d,ZERO,lbl); break;
+        case H_CMP_EQ: emit_rr("SUB",d,a,b); emit_branch("BNE",d,ZERO,lbl); break;
+        default:       emit_rr("SUB",d,a,b); emit_branch("BEQ",d,ZERO,lbl); break;
+        }
+        CG.TDN=base;
+        return;
+    }
+    { int v=hr_emit_expr(c); emit_branch("BEQ",v,ZERO,lbl); }
+    CG.TDN=base;
 }
 
 static HirNode *hr_lower(Node *n, HirCtx *hc){
@@ -13610,6 +13700,26 @@ static void gen_decl_body_via_hir(Node *body){
     {
         HirNode *rt=hir_stmt(hc,H_S_RETURN,hr_lower(body->lx->items[last]->expr,hc),NULL,NULL);
         seq = seq ? hir_stmt(hc,H_S_SEQ,seq,rt,NULL) : rt;
+    }
+    CG.TDN=0;
+    hr_emit_expr(seq);
+    CG.TDN=0;
+    hir_ctx_free(hc);
+}
+
+static void gen_if_ret_via_hir(Node *body){
+    HirCtx *hc=hir_ctx_new(CX.types);
+    Node *it0=body->lx->items[0], *it1=(body->lx->nitems==2)?body->lx->items[1]:NULL;
+    Node *tr=hir_ret_stmt(it0->then), *er=it0->els?hir_ret_stmt(it0->els):NULL;
+    HirNode *cond, *th, *el=NULL, *tail=NULL, *seq;
+    if(!hc){ fprintf(stderr,"trirv_cc: HIR ctx oom\n"); exit(125); }
+    cond=hr_lower(it0->cond,hc);
+    th=hir_stmt(hc,H_S_RETURN,tr->expr?hr_lower(tr->expr,hc):NULL,NULL,NULL);
+    if(er) el=hir_stmt(hc,H_S_RETURN,er->expr?hr_lower(er->expr,hc):NULL,NULL,NULL);
+    seq=hir_stmt(hc,H_S_IF,cond,th,el);
+    if(it1){
+        tail=hir_stmt(hc,H_S_RETURN,it1->expr?hr_lower(it1->expr,hc):NULL,NULL,NULL);
+        seq=hir_stmt(hc,H_S_SEQ,seq,tail,NULL);
     }
     CG.TDN=0;
     hr_emit_expr(seq);
@@ -13900,6 +14010,11 @@ static void gen_func(Node*f){
           hdid=1;
           if(getenv("TRV_HIR_EXPR_STATS")){ TRV_HIR_FN_TOTAL++; TRV_HIR_FN_IR++; }
           gen_decl_body_via_hir(f->fx->fbody);
+      }
+      else if(hbase&&hir_if_ret_body(f->fx->fbody)){
+          hdid=1;
+          if(getenv("TRV_HIR_EXPR_STATS")){ TRV_HIR_FN_TOTAL++; TRV_HIR_FN_IR++; }
+          gen_if_ret_via_hir(f->fx->fbody);
       }
       else if(hbase&&hir_assign_ret_body(f->fx->fbody,&hv)){
           hdid=1;

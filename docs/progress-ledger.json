@@ -3257,6 +3257,22 @@
    "heap_peak_tryte": 23616279,
    "heap_note": "峰值 23,616,279 / 50,266,112 = 46.98%；本片增量 +172,179；对 M3-06 前基线 23,454,855 的累计增量 = +161,424；F2-b 三片累计 +340,227 / 预算 500,000（余 159,773）。49% 暂停带、50% 红线不动。",
    "decision": "F2-b 第三片：标量调用进双轨，只收旧路径 eval_call「快速实参通道」形态——直接命名函数、非变参、实参 ≤8、实参仅非负字面量或 int 标量局部、形参全 int、返回 int；撤掉 hbase 的 !hascall 前置后，有调用的函数局部由 pp_set 强制落栈，H_LOCAL/H_S_STORE 补 spilled 路径。H_CALL 发射逐条镜像 eval_call：保存活跃临时→装 a0.. 实参→JAL→恢复→取结果；H_S_RETURN 对顶层调用镜像 A0_DIRECT 分支。调用嵌进二元/一元、变参、fn-ptr、char 返回、嵌套调用实参、>8 实参一律回退。统计新增 HIRFN 按函数计数：文件级 ir 会被 main 的合法调用掩盖，回退断言改为盯 f。hir_dual 125/0；diffid/Golden/L3/快车道见同批。"
+  },
+  {
+   "batch": "F3-a 第一片（2026-12-14）：if 语句树 + 条件分支降级进双轨，hir_dual 139/0",
+   "commit": "本笔（F3-a-1）",
+   "src_sha256_16": "84eda4d11c5f6aab",
+   "lines": 17204,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23698926,
+   "heap_note": "峰值 23,698,926 / 50,266,112 = 47.15%；本片增量 +82,647（对 F2-b-3 的 23,616,279）；对 M3-06 前基线 23,454,855 的累计增量 = +244,071。49% 暂停带余量约 0.93M tryte；50% 红线余量约 1.43M。",
+   "decision": "F3-a 第一片：结构化语句树第一次进双轨。谓词 hir_if_ret_body 收两种体：`{ if (c) return A; return B; }` 与 `{ if (c) return A; else return B; }`（then/else 可为单 return 或单语句块），条件与返回式只收无调用表达式树；比较条件只收有符号（H_ICMP 不带符号性，旧路径按 SLT）。lowering 造 H_S_IF（a=条件、b=则、c=否），发射镜像 gen_stmt N_IF 的标签顺序，hr_brfalse 镜像 gen_brfalse 的比较快路径（SLT/SUB + BEQ/BNE）。H_S_RETURN 补收尾 `emit_jal(ZERO, FUNC_EPILOGUE)`：单返回体原先靠零位移恰好同字节，多返回（if 分支）必须显式发；补后 hir_dual 仍 139/0，证明零位移被汇编端消掉。回退例：then 块含声明、条件含调用、`if/else` 后接第三条 return。hir_dual 139/0；diffid/Golden/L3/快车道见同批。"
   }
  ]
 }
