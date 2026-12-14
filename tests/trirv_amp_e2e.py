@@ -21,8 +21,8 @@ import sys
 import tempfile
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_isa as isa
-import trirv_vm as vm
+import isa as isa
+import vm as vm
 
 E = isa.encode                              # 词级构造助手（load_const/程序构建共用）
 

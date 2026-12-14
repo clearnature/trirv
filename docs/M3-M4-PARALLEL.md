@@ -230,7 +230,7 @@ PASS 239 / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS**；tag `wave3-comple
 的必然产物），不在 Wave 4 拆。计划与硬约束见 [`SPLIT-CC-PLAN.md`](SPLIT-CC-PLAN.md)：Wave 6 独立批，
 **改名与拆分同步**——`cc.c` → `cc.c`，然后按 lex → parse → sem → eval → emit → rec → asm → main
 逐文件拆，再 `type.c` → `type.c`、`arena.c` → `arena.c`、`trirv_hir.c` → `hir.c`、
-`triv_declit.c` → `declit.c`、`strtod_tri.c` → `strtod.c`。每步独立提交，验收 = diffid 逐字节恒等 +
+`triv_declit.c` → `declit.c`、`strtod.c` → `strtod.c`。每步独立提交，验收 = diffid 逐字节恒等 +
 L3 + 标准锁（行锚同步改）+ 风格门。文件命名规范已写入 [`CODING-STYLE.md`](CODING-STYLE.md)，
 新文件即刻生效；存量不单独改名（一步到位，避免改两次）。
 

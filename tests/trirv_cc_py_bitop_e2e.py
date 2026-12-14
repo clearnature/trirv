@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """trirv_cc_py_bitop_e2e —— Python 参考后端位运算/移位契约。
 
-同一份 C 源码用 trirv_cc.py（Python 参考后端，TRV_CC=py）编译，
+同一份 C 源码用 cc.py（Python 参考后端，TRV_CC=py）编译，
 PyVM 执行，退出码对齐三值本征语义（2026-11-22 方言拍板，方案 A 退役）。
 
 覆盖：& | ^ ~（TNOT：~0 = -1）<< >>（SLL ×3^k / SRA ÷3^k 向零截断 /
@@ -13,8 +13,8 @@ import os
 import sys
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_vm as vm
-import trirv_cc_backend as backend
+import vm as vm
+import cc_backend as backend
 
 passed = 0
 failed = 0
@@ -31,7 +31,7 @@ def check(name, got, want):
 
 
 def run_py_backend(src):
-    """强制 TRV_CC=py → trirv_cc.py 参考后端 → PyVM 执行退出码。"""
+    """强制 TRV_CC=py → cc.py 参考后端 → PyVM 执行退出码。"""
     old_env = os.environ.get("TRV_CC")
     os.environ["TRV_CC"] = "py"
     try:

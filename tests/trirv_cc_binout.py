@@ -30,8 +30,8 @@ def build():
     cc = build_host_cc()
     libs = []
     for name, src, extra in [
-            ("libc", "cc/trirv_libc.c", []),
-            ("musl", "cc/trirv_musl.c", []),
+            ("libc", "cc/libc.c", []),
+            ("musl", "cc/musl.c", []),
             ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]),
     ]:
         out = os.path.join(d, name + ".trvo")

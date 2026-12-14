@@ -15,11 +15,11 @@ import tempfile
 import os
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_asm
-import trirv_vm
-import trirv_wasm
-import trirv_float as tf
-from trirv_wasm import compile_wasm, build_trv, Unsupported
+import asm
+import vm
+import wasm
+import float as tf
+from wasm import compile_wasm, build_trv, Unsupported
 
 M32 = 2 ** 32
 
@@ -220,7 +220,7 @@ class Ref:
 
     def __init__(self, mod, segs):
         self.mod = mod
-        self.mem = bytearray(trirv_wasm.WASM_MEM_SIZE)
+        self.mem = bytearray(wasm.WASM_MEM_SIZE)
         for a, d in segs.items():
             for i, c in enumerate(bytes(d)):
                 if a + i < len(self.mem):        # 全局变量与 2^k 表不在线性内存里
@@ -273,7 +273,7 @@ class Ref:
                     match[e[0]] = (e[1], p)
                 p += 1; continue
             p += 1
-            p = trirv_wasm.skip_imm(body, p, op)
+            p = wasm.skip_imm(body, p, op)
         return match
 
     # ---- 执行 ----
@@ -313,7 +313,7 @@ class Ref:
                     return st[len(st) - len(results):] if results else []
                 ctrl.pop()
             elif op in (0x0C, 0x0D):
-                d, pc = trirv_wasm.uleb(body, pc)
+                d, pc = wasm.uleb(body, pc)
                 take = True if op == 0x0C else (st.pop() != 0)
                 if take:
                     tgt = ctrl[-1 - d]
@@ -330,25 +330,25 @@ class Ref:
             elif op == 0x01:
                 pass
             elif op == 0x10:
-                fi2, pc = trirv_wasm.uleb(body, pc)
+                fi2, pc = wasm.uleb(body, pc)
                 n = len(self.ftype[fi2][0])
                 a = st[len(st) - n:] if n else []
                 if n:
                     del st[len(st) - n:]
                 st += self.call(fi2, a)
             elif op == 0x20:
-                i, pc = trirv_wasm.uleb(body, pc); st.append(locs[i])
+                i, pc = wasm.uleb(body, pc); st.append(locs[i])
             elif op in (0x21, 0x22):
-                i, pc = trirv_wasm.uleb(body, pc)
+                i, pc = wasm.uleb(body, pc)
                 locs[i] = st.pop()
                 if op == 0x22:
                     st.append(locs[i])
             elif op == 0x23:
-                i, pc = trirv_wasm.uleb(body, pc); st.append(self.glob[i])
+                i, pc = wasm.uleb(body, pc); st.append(self.glob[i])
             elif op == 0x24:
-                i, pc = trirv_wasm.uleb(body, pc); self.glob[i] = st.pop()
+                i, pc = wasm.uleb(body, pc); self.glob[i] = st.pop()
             elif op == 0x41:
-                v, pc = trirv_wasm.sleb(body, pc); st.append(v)   # §九：原生 word 无 s32 截断
+                v, pc = wasm.sleb(body, pc); st.append(v)   # §九：原生 word 无 s32 截断
             elif op == 0x43:                       # f32.const：IEEE → TF20 raw
                 v = struct.unpack("<f", body[pc:pc + 4])[0]; pc += 4
                 st.append(tf.TF20.encode(v))
@@ -584,25 +584,25 @@ class Ref:
                 c = st.pop(); b = st.pop(); a = st.pop()
                 st.append(a if c else b)
             elif op in (0x2A, 0x2B):               # f32.load / f64.load
-                _, pc = trirv_wasm.uleb(body, pc); off, pc = trirv_wasm.uleb(body, pc)
+                _, pc = wasm.uleb(body, pc); off, pc = wasm.uleb(body, pc)
                 st.append(self.ld_raw(st.pop() + off))
             elif op in (0x38, 0x39):               # f32.store / f64.store
-                _, pc = trirv_wasm.uleb(body, pc); off, pc = trirv_wasm.uleb(body, pc)
+                _, pc = wasm.uleb(body, pc); off, pc = wasm.uleb(body, pc)
                 a = st.pop(); v = st.pop()   # wasm 规范：address 在顶
                 self.st_raw(a + off, v)
             elif op == 0x28:
-                _, pc = trirv_wasm.uleb(body, pc); off, pc = trirv_wasm.uleb(body, pc)
+                _, pc = wasm.uleb(body, pc); off, pc = wasm.uleb(body, pc)
                 st.append(self.ld32(st.pop() + off))
             elif op in (0x2C, 0x2D):
-                _, pc = trirv_wasm.uleb(body, pc); off, pc = trirv_wasm.uleb(body, pc)
+                _, pc = wasm.uleb(body, pc); off, pc = wasm.uleb(body, pc)
                 t = self.tryte(st.pop() + off)
                 st.append(self.sty(t) if op == 0x2C else t)
             elif op == 0x36:
-                _, pc = trirv_wasm.uleb(body, pc); off, pc = trirv_wasm.uleb(body, pc)
+                _, pc = wasm.uleb(body, pc); off, pc = wasm.uleb(body, pc)
                 a = st.pop(); v = st.pop()   # wasm 规范：address 在顶
                 self.st32(a + off, v)
             elif op == 0x3A:
-                _, pc = trirv_wasm.uleb(body, pc); off, pc = trirv_wasm.uleb(body, pc)
+                _, pc = wasm.uleb(body, pc); off, pc = wasm.uleb(body, pc)
                 a = st.pop(); v = st.pop()   # wasm 规范：address 在顶
                 self.mem[a + off] = v % 243
             else:
@@ -615,11 +615,11 @@ class Ref:
 
 # ---------------------------------------------------------------- 执行三路
 def run_py_vm(asm, segs):
-    prog, _ = trirv_asm.assemble(asm)
+    prog, _ = asm.assemble(asm)
     m = {a: list(bytes(d)) for a, d in segs.items()}
-    v = trirv_vm.VM(prog, mem_init=m)
+    v = vm.VM(prog, mem_init=m)
     v.run(max_steps=20_000_000)
-    return v.exit_code & 0xFF, trirv_vm.s(v.regs[10]), bytes(v.output)
+    return v.exit_code & 0xFF, vm.s(v.regs[10]), bytes(v.output)
 
 
 def run_c_vm(asm, segs):
@@ -663,10 +663,10 @@ def run_float_case(name, w, entry, check_raw=None):
     except Unsupported as e:
         print(f"SKIP  {name}: {e}")
         return 0, 0, 1
-    mod = trirv_wasm.parse_module(data)
+    mod = wasm.parse_module(data)
     ref = Ref(mod, segs)
     want = ref.run(mod["exports"][0][entry])
-    want_v = trirv_vm.s(want[0]) if want else 0
+    want_v = vm.s(want[0]) if want else 0
     want_out = bytes(ref.out)
     py_exit, py_a0, py_out = run_py_vm(asm, segs)
     c_exit, c_out = run_c_vm(asm, segs)
@@ -844,7 +844,7 @@ def float_suite():
             print(f"SKIP  {name}: {e}")
             skip += 1
             return
-        mod = trirv_wasm.parse_module(data)
+        mod = wasm.parse_module(data)
         ref = Ref(mod, segs)
         trapped = False
         try:
@@ -1163,10 +1163,10 @@ def main():
             print(f"SKIP  {nm2}: {e}")
             skip += 1
             continue
-        mod = trirv_wasm.parse_module(data)
+        mod = wasm.parse_module(data)
         ref = Ref(mod, segs)
         want = ref.run(mod["exports"][0][entry])
-        want_v = trirv_vm.s(want[0]) if want else 0
+        want_v = vm.s(want[0]) if want else 0
         want_out = bytes(ref.out)
 
         py_exit, py_a0, py_out = run_py_vm(asm, segs)

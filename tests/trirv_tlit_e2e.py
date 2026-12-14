@@ -22,9 +22,9 @@ import sys
 import tempfile
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_asm as asm
-import trirv_isa as isa
-from trirv_vm import VM
+import asm as asm
+import isa as isa
+from vm import VM
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CVM = os.environ.get("TRIRV_VM_BIN", os.path.join(R, "trirv_vm"))

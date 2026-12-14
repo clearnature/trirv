@@ -13,7 +13,7 @@ import sys
 
 import _bootstrap  # noqa: F401
 import _trvio
-import trirv_vm as vm
+import vm as vm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -36,7 +36,7 @@ def check(name, got, want):
         print(f"FAIL {name}: got={got!r} want={want!r}")
 
 
-# (文件, 期望 exit)——exit 通道 8 位 POSIX 截断（vm/trirv_vm.py:515），期望值 <256
+# (文件, 期望 exit)——exit 通道 8 位 POSIX 截断（vm/vm.py:515），期望值 <256
 BEHAVIOR = [
     ("test01_counter.cpp", 2),
     ("test02_vector.cpp", 11),
@@ -185,7 +185,7 @@ os.makedirs(TMP, exist_ok=True)
 
 # libc trvo（malloc/free——new/delete 依赖；只对 LIBC_FILES 内用例链接）
 LIBC_Tinyin = None
-LIBC_SRC = os.path.join(ROOT, "cc", "trirv_libc.c")
+LIBC_SRC = os.path.join(ROOT, "cc", "libc.c")
 LIBC_TVO = os.path.join(TMP, "trirv_libc.trvo")
 LIBC_FILES = ("test15_new.cpp", "test19_dtor.cpp", "test23_ops_ptr.cpp",
               "test24_virtual.cpp", "test27_purevirtual.cpp", "test30_newdel.cpp",

@@ -17,9 +17,17 @@ import re
 import subprocess
 import time
 
-import trirv_asm
-import trirv_wasm
+import asm
+import wasm
 import trirv_wasm_e2e as T
+
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
 
 N = 20_000
 FNV_OFF = 16_777_619
@@ -39,7 +47,7 @@ def count_insns(asm):
 def body_of(op_bytes, extra_pre=b"", extra_post=b""):
     body = extra_pre + T.LGET(0) + T.LGET(1) + op_bytes + extra_post + T.END
     w = T.wrap1(body, [0, 0])
-    asm, segs, _ = trirv_wasm.compile_wasm(w.build(), "run")
+    asm, segs, _ = wasm.compile_wasm(w.build(), "run")
     return asm, segs
 
 
@@ -47,7 +55,7 @@ def main():
     print("① 单条位运算的静态指令数（相对恒等函数 `local.get 0` 多出来的量）\n")
 
     base_w = T.wrap1(T.LGET(0) + T.END, [0, 0])
-    base_asm, _, _ = trirv_wasm.compile_wasm(base_w.build(), "run")
+    base_asm, _, _ = wasm.compile_wasm(base_w.build(), "run")
     base = count_insns(base_asm)
 
     rows = [("i32.add", T.ADD), ("i32.mul", T.MUL),
@@ -67,7 +75,7 @@ def main():
     print("\n   单操作数指令（clz/ctz/popcnt）：")
     for name, op in (("i32.clz", T.CLZ), ("i32.ctz", T.CTZ), ("i32.popcnt", T.POPCNT)):
         w = T.wrap1(T.LGET(0) + op + T.END, [0])
-        asm, _, _ = trirv_wasm.compile_wasm(w.build(), "run")
+        asm, _, _ = wasm.compile_wasm(w.build(), "run")
         print(f"   {name:12s}{count_insns(asm) - base:8d}")
 
     print(f"\n② 位运算密集循环：h = (h ^ i) * {FNV_OFF}，跑 {N} 轮（C VM）\n")
@@ -80,10 +88,10 @@ def main():
             T.LGET(2) + T.I32C(1) + T.ADD + T.LSET(2) +
             T.BR(0) + T.END + T.END + T.LGET(1) + T.END)
     w = T.wrap1(body, [N], nlocals=2)
-    asm, segs, _ = trirv_wasm.compile_wasm(w.build(), "run")
+    asm, segs, _ = wasm.compile_wasm(w.build(), "run")
 
     trv = "/tmp/bench_bitops.trv"
-    trirv_wasm.build_trv(asm, segs, trv)
+    wasm.build_trv(asm, segs, trv)
     best, steps, ex = 1e9, 0, 0
     for _ in range(3):
         t0 = time.perf_counter()
@@ -91,7 +99,7 @@ def main():
         best = min(best, time.perf_counter() - t0)
         m = re.search(r"步数=(\d+).*?exit=(-?\d+)", r.stderr.decode("utf-8", "replace"))
         steps, ex = int(m.group(1)), int(m.group(2))
-    prog, _ = trirv_asm.assemble(asm)
+    prog, _ = asm.assemble(asm)
 
     print(f"静态指令 {len(prog)}    动态步数 {steps:,}    墙钟 {best*1000:.1f}ms    "
           f"单步 {best/steps*1e9:.1f}ns")

@@ -5,8 +5,8 @@
 """
 import struct
 
-import trirv_isa as isa
-import trirv_vm as vm
+import isa as isa
+import vm as vm
 
 
 def load_any(path):

@@ -37,11 +37,11 @@ guest 编译器（TRV1，45-trit）
     ├─ tri-gen.c   TriRV 指令发射/常量池/ABI
     └─ tri-link.c  TriRV 镜像构建/写出（自研链接层）
   + 运行时库：
-    cc/trirv_bin.c        _BinInt 二进制语义（已做查表/原生算术优化）
-    cc/trirv_guest_math.c strtold/powl/logl/setjmp/qsort 等
-    cc/trirv_mem_bytes.c  1-tryte mem*
+    cc/bin.c        _BinInt 二进制语义（已做查表/原生算术优化）
+    cc/guest_math.c strtold/powl/logl/setjmp/qsort 等
+    cc/mem_bytes.c  1-tryte mem*
     cpp/c/port/tri_port_rt.c stdio
-    cc/trirv_musl.c, cc/trirv_libc.c, syscall_shim.c
+    cc/musl.c, cc/libc.c, syscall_shim.c
 
 执行层
   vm/bin/trirv_vm       C VM（TRV1 槽制 + TRV2 流制；Inst 预译码）
@@ -74,12 +74,12 @@ tcc.c (ONE_SOURCE, 单 TU，含 tccpp/tccgen/...)
   └─ 不可在文件内切分；内部依赖顺序固定
 
 独立 TU（理论上可并行编译，链接期才依赖）：
-  cc/trirv_bin.c
-  cc/trirv_guest_math.c
-  cc/trirv_mem_bytes.c
+  cc/bin.c
+  cc/guest_math.c
+  cc/mem_bytes.c
   cpp/c/port/tri_port_rt.c
-  cc/trirv_musl.c
-  cc/trirv_libc.c
+  cc/musl.c
+  cc/libc.c
   cpp/c/port/syscall_shim.c
   以及（若关闭 ONE_SOURCE）：
   tccpp.c / tccgen.c / tccdbg.c / tccasm.c / tccelf.c / tccrun.c /
@@ -95,7 +95,7 @@ P2（2026-12-03）：`tri-tcc -c -o X.trvo` 现在输出 TRVOBJ 可重定位目�
 ### 3.3 数据/控制依赖
 
 ```
-trirv_bin.c ──所有 _BinInt 运算──→ tcc.c / 运行时库
+bin.c ──所有 _BinInt 运算──→ tcc.c / 运行时库
 tri-gen.c  ──TF45 编码/常量池──→ 所有 TU
 tri-link.c ──TRV 镜像/补丁──→ stage 产物
 VM         ──执行──→ 每个阶段
@@ -140,7 +140,7 @@ VM         ──执行──→ 每个阶段
 | 目标 | 输入 | Oracle |
 |---|---|---|
 | `_BinInt` helpers | 随机 a,b,n∈{8,16,32,64} | Python 大整数模 2^n |
-| TF45 编码/解码 | 随机 double/十进制串 | `trirv_float.py` |
+| TF45 编码/解码 | 随机 double/十进制串 | `float.py` |
 | VM 指令 | 随机合法编码/寄存器 | PyVM 双 VM 差分 |
 | 编译器前端 | 随机 C 语料/变异 | clang 诊断类别/退出码 |
 | 多 TU/方言 | 混合 `__TRIRV_NO_BINARY_INT__` 序列 | 单 TU 等价行为 |
@@ -291,7 +291,7 @@ NOPRUN 是运行时优化，不改变编译器输出，因此不改变固定点�
 - Host JAL 变体：`zero + JAL` 与默认 host 都产出 `2648b2c4…`，
   说明 q 失败是 guest 侧确定性 codegen 分歧，不是 host seed 随机。
 
-### 7.6 Guest 级调试器（vm/trirv_vm.c）
+### 7.6 Guest 级调试器（vm/vm.c）
 
 默认零开销（`NEXT` 只多一个 predictable 分支）；按环境变量激活：
 
@@ -456,7 +456,7 @@ p1 `a33b5093…`（首代桥接，与 p2 仅差 3 字节 error-path 行号常量
 
 旧 `tf_mul`/`tf_add` 经宿主 double 处理 34-trit 尾数，2.0×8.0 的 raw
 低 1 ulp，`(int)` 得 15 而比较器仍判等；guest 常量 `100.5` 也因
-`100+0.5` 低 1 ulp。现 C `trirv_float.h` 与 Python oracle 同步改为
+`100+0.5` 低 1 ulp。现 C `float.h` 与 Python oracle 同步改为
 整数尾数精确乘/加 + round-to-nearest；小指数差整数对阶，>44 保留
 double fallback。详见 `docs/TF45-EXACT-ARITH.md`。
 

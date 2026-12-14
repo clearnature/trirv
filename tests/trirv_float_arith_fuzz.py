@@ -2,7 +2,7 @@
 """TF45 精确算术 fuzz：C VM tf_add/tf_sub/tf_mul vs Python oracle。
 
 随机合法 raw（含 ±0/Inf/NaN、近指数与宽指数），3000 组；C harness
-直接 include trirv_float.h，不经过 TRV 指令层，专门锁定整数尾数
+直接 include float.h，不经过 TRV 指令层，专门锁定整数尾数
 精确路径和符号/特殊值。
 """
 import os
@@ -11,13 +11,13 @@ import subprocess
 import sys
 
 import _bootstrap
-import trirv_float as tf
+import float as tf
 
 ROOT = _bootstrap._R
 OUT = _bootstrap.run_dir()
 HARNESS = r'''
 #include <stdio.h>
-#include "trirv_float.h"
+#include "float/float.h"
 static __uint128_t P3[45];
 static void pr(__uint128_t x) {
     printf("%016llx%016llx", (unsigned long long)(x >> 64),

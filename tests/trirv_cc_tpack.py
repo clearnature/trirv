@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """ITAB 补收 T 扩展四条（TPACK/TUNPACK/TSEXT/TNEG）+ 未知助记符不再静默 NOP（2026-12-10）。
 
-背景：ISA 与两条 VM 早已实现这四条（`vm/trirv_vm.c:246-249` 的 {op,funct,funct2} 表、
-`isa/trirv_isa.py:146` 的助记符表、Python 汇编器 `isa/trirv_asm.py:167` 都收），
+背景：ISA 与两条 VM 早已实现这四条（`vm/vm.c:246-249` 的 {op,funct,funct2} 表、
+`isa/isa.py:146` 的助记符表、Python 汇编器 `isa/asm.py:167` 都收），
 唯独 C 编译器的 ITAB（`cc/cc.c:279`）漏名：行报 `unknown mnemonic` 后
 `asm_line` 返回 0，槽位留零字当 NOP —— 静默穿透，与当年 TNOT 缺表把 `~` 编成原值
 是同一类故障（见 ITAB 处的坑实录）。本批补表 + 单操作数 R 型编码分支，并把未知助记符
@@ -26,8 +26,8 @@ import subprocess
 
 import _bootstrap
 import _trvio
-import trirv_isa as isa
-import trirv_vm as vm
+import isa as isa
+import vm as vm
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R

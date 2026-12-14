@@ -30,14 +30,14 @@
 | `cpp_parser_type.c` | LINK | link error: undefined reference to 'P_accept' (in p_parse_type) |
 | `cpp_selftest.c` | LINK | link error: undefined reference to 'strcmp' (in eq) |
 | `cpp_sema_build.c` | LINK | link error: undefined reference to 'fprintf' (in sema_error) |
-| `cpp_sema_call.c` | LINK | link error: undefined reference to 'sema_check_expr' (in sema_check_namedcast) |
-| `cpp_sema_canon.c` | LINK | link error: undefined reference to 'strstr' (in sema_canon_ty) |
+| `cpp_sema_call.c` | LINK | link error: undefined reference to 'type_kind' (in same_type_view) |
+| `cpp_sema_canon.c` | LINK | link error: undefined reference to 'ctype_is_ref' (in sema_canon_ty) |
 | `cpp_sema_check.c` | LINK | link error: undefined reference to 'sema_find_class' (in check_ci_of) |
 | `cpp_sema_clcheck.c` | LINK | link error: undefined reference to 'malloc' (in wrap_append) |
 | `cpp_sema_clinst.c` | LINK | link error: undefined reference to 'strcmp' (in seen_inst) |
 | `cpp_sema_dump.c` | LINK | link error: undefined reference to 'printf' (in head) |
 | `cpp_sema_expr.c` | LINK | link error: undefined reference to 'ctype_bool' (in sema_check_expr) |
-| `cpp_sema_expr2.c` | LINK | link error: undefined reference to 'sema_check_expr' (in sema_check_assign_op) |
+| `cpp_sema_expr2.c` | LINK | link error: undefined reference to 'type_kind' (in is_num) |
 | `cpp_sema_find.c` | LINK | link error: undefined reference to 'sema_find_class' (in find_ci_of) |
 | `cpp_sema_mat.c` | LINK | link error: undefined reference to 'ctype_int' (in mat_expr) |
 | `cpp_sema_op.c` | LINK | link error: undefined reference to 'strcmp' (in sema_guard_access) |
@@ -46,7 +46,7 @@
 | `cpp_sema_stmt.c` | LINK | link error: undefined reference to 'ast_count' (in fill_ctor_defaults) |
 | `cpp_sema_tmpl2.c` | LINK | link error: undefined reference to 'strcmp' (in ty_flat_parse) |
 | `cpp_sema_vec.c` | LINK | link error: undefined reference to 'realloc' (in sema_ptrs_push) |
-| `cpp_types.c` | LINK | link error: undefined reference to 'fprintf' (in ctype_fail) |
+| `cpp_types.c` | LINK | link error: undefined reference to 'type_ctx_new' (in ctx) |
 | `tricpp.c` | LINK | link error: undefined reference to 'fopen' (in read_file) |
 | `cc.c` | LINK | link error: undefined reference to 'malloc' (in arena_take_block) |
 

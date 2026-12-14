@@ -63,7 +63,7 @@ M4 不改阶段划分，改的是每个阶段里**多处理哪些东西**。
  ┌ musl 兼容层 ──────────────────────┴───────────────────────────────────────────┐
  │ musl_tri/        musl 的三值移植（bignum_tri、ctype_tri、div_tri、ecvt / fcvt / gcvt …）│
  │ libc-musl/       批量编译与预处理脚本（preprocess_musl.py、batch_musl_*.py）     │
- │ 运行库单元        trirv_libc.c（guest 分配器）等，按 .trvo 链接                   │
+ │ 运行库单元        libc.c（guest 分配器）等，按 .trvo 链接                   │
  └───────────────────────────────────────────────────────────────────────────────┘
  边界两侧各自的测试：核心 = 全量门禁 + L3；兼容层 = trirv_musl_e2e / musl_tri_e2e / tri_musl_e2e /
                     musl_real_e2e / musl_wide_e2e / float_libc_e2e / libc_realloc_wb / bchar_libc

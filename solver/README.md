@@ -13,7 +13,7 @@
 |---|---|---|---|
 | Python | 搜索原型 / oracle | `py/color3.py` | 宿主 CPython（无限精度 int） |
 | C (TriRV) | 生产求解器 | `c/color3_solve_tri.c` | TriRV 双 VM（py VM + CVM） |
-| 校验器 | 独立复验 | libc-musl/musl_tri/witness_tri.c | TriRV 双 VM |
+| 校验器 | 独立复验 | libc-musl/musl_tri/witness.c | TriRV 双 VM |
 
 双端**同搜索序**（顶点升序、色 0→1→2 升序回溯）——同输入必得同一
 见证，契约逐字符对拍钉死；UNSAT = 完备枚举证明（K4 负样本）。
@@ -23,7 +23,7 @@
 ```
 py:  color3_solve(n, edges) → "012…" 色数字符串 | None(UNSAT)
 C:   color3_solve(n, m, char *edges, char *colors_out) → 1|0
-校验: w_coloring_check(n, edges, m, colors) → 0|1（witness_tri.c）
+校验: w_coloring_check(n, edges, m, colors) → 0|1（witness.c）
 ```
 
 容量 v1：n ≤ 16、m ≤ 120（回溯最坏 3^16 ≈ 43M，TriVM 步数预算内

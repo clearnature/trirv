@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""trirv_strtol_tri_e2e —— musl_tri/strtol_tri.c 契约。
+"""trirv_strtol_tri_e2e —— musl_tri/strtol.c 契约。
 
 语义（C99 strtol）：跳过前导空白；可选 +/-；base 0 自动判定
 （0x/0X 十六进制、前导 0 八进制、其余十进制）；base 2..36；
@@ -13,7 +13,7 @@ import tempfile
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
 import _trvio
-import trirv_vm as vm
+import vm as vm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CVM = os.environ.get("TRIRV_VM_BIN", os.path.join(HERE, "..", "vm", "bin", "trirv_vm"))
@@ -61,7 +61,7 @@ int main(void) {
 }
 """
 
-tri_c = os.path.join(HERE, "..", "libc-musl", "musl_tri", "strtol_tri.c")
+tri_c = os.path.join(HERE, "..", "libc-musl", "musl_tri", "strtol.c")
 trvo = tempfile.mktemp(suffix=".trvo")
 r = subprocess.run([CC, tri_c, trvo], capture_output=True, text=True)
 check("strtol_tri 编译", r.returncode, 0)

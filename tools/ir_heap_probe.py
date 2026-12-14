@@ -28,6 +28,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 import _bootstrap
 from _build_cache import HOSTCC, HOST_STDCKDINT_INC, unity_deps
 
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
+
 ROOT = _bootstrap._R
 SRC = os.path.join(ROOT, "cc", "cc.c")
 LEDGER = os.path.join(ROOT, "docs", "progress-ledger.json")

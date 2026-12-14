@@ -35,7 +35,7 @@ value = ± M × 3^(E - bias - (mant_trits-1)),  M ∈ [3^(mant-1), 3^mant)
 
 ## 3. 修复
 
-`trirv_float.h`（C VM）与 `trirv_float.py`（oracle）同步：
+`float.h`（C VM）与 `float.py`（oracle）同步：
 
 ### 3.1 乘法
 

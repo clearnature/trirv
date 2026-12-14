@@ -20,7 +20,7 @@ C2-b，见 `docs/progress-ledger.json`），堆红线余量以账本现值为准
 
 **② T6 两层拆分（显式兼容 ADR-17 的 tri-tcc 冻结）**：
 - **算术内核层（F1–F7 核心）**：以 T5 的 Python 精确有理数预言机为唯一黄金参考，与
-  `float/trirv_float.h` 纯整数实现及 `trirv_vm` 执行结果做 100% 逐 trit 对拍；
+  `float/float.h` 纯整数实现及 `trirv_vm` 执行结果做 100% 逐 trit 对拍；
 - **编译器端到端层（M3.5 解封期）**：公共子集走 `clang` vs `trirv_cc` vs `tri-tcc`
   三列差分；超出 `tri-tcc` 冻结能力范围的 TF45 扩展用例（127 例实测已确认其拒收
   `float_literal`、`double_carrier_only` 等浮点形态）走**双列对拍**
@@ -28,8 +28,8 @@ C2-b，见 `docs/progress-ledger.json`），堆红线余量以账本现值为准
   **「ADR-17 tri-tcc 冻结边界」**白名单（附最小复现与根因）。
 
 **③ T3 / T8 / T9 复用现行治理基础设施，不另起炉灶**：
-- T3 直接以现行 `cc/trirv_libc.c`（实测 **258 行**、零 `#include`、零宏——源内仅有的两处
-  「#include」字样出自自述该纪律的注释）与 `vm/trirv_vm.c` 现有 **36 个系统调用** 为基线输出正交收口表；
+- T3 直接以现行 `cc/libc.c`（实测 **258 行**、零 `#include`、零宏——源内仅有的两处
+  「#include」字样出自自述该纪律的注释）与 `vm/vm.c` 现有 **36 个系统调用** 为基线输出正交收口表；
 - T8 / T9 不建并行 CI 工具，作为新规则编入现行 `tests/trirv_selfhost_std_lock.py`
   （**编为 L7 / L8——L6 已被 B7-f 的「旧六表符号不得再现」锁占用**；锁现值 180 项，
   以仓库为准），沿用项目铁律：**每条新锁必须附带「能红自证」反向用例**。
@@ -40,7 +40,7 @@ C2-b，见 `docs/progress-ledger.json`），堆红线余量以账本现值为准
 |---|---|---|---|
 | **当前（M2-3b 收官前）** | T1–T9 建单 | 无需等待，按原 DoD 录入 Issue 追踪表 | **纯文档建单**，零代码/CI 改动 |
 | **M2-3b 收官后小批**（ADR-50 落盘后、M3 前） | T8、T9 | M2-3b 类型棘轮归零 + ADR-50 签署完成 | 汇编三区域检查与 Trap 禁自修改并入 `std_lock`（L7/L8，附能红自证）；T8 顺带清理编译器内非白名单残留 |
-| **M3 之后 / M3.5 窗口** | T5 → T6 | M3 中端拆解完成 + 堆峰值 ≤ 55.0% | 先跑通 T5 网格矩阵与有理数预言机、清除 `trirv_float.h` 全部 `double` 回退，再接入 T6 门禁作为 M3.5 解封硬前置 |
+| **M3 之后 / M3.5 窗口** | T5 → T6 | M3 中端拆解完成 + 堆峰值 ≤ 55.0% | 先跑通 T5 网格矩阵与有理数预言机、清除 `float.h` 全部 `double` 回退，再接入 T6 门禁作为 M3.5 解封硬前置 |
 | **M3.5 解封后 / M5 前置**（解除 `vm/` 冻结） | T1、T2 → T3、T4 | F1–F7 全绿 + M3.5 用户浮点解封完成 | 先定 `trirv-sys` 启动原语（T1）与页表/中断规格（T2），再并行完成 libc/ecall 审计（T3）与 TriRing + mprotect 陷阱设计（T4） |
 | **M5 系统跑通后**（异构通道就绪） | T7 | `trirv-sys` 多进程与 GPU 异构卸载环打通 | 在 `trirv_vm` SIMD 后端与 GPU 通道验证原生 {0,1,2} 三值权重定点推理，输出实测吞吐与边界报告 |
 
@@ -65,7 +65,7 @@ C2-b，见 `docs/progress-ledger.json`），堆红线余量以账本现值为准
 |---|---|---|---|---|---|
 | T1 | P0 | M5 前置 | 制定 `trirv-sys` 最小启动原语表 | `02-baremetal-os` | 启动原语表 + 最小硬件依赖清单 |
 | T2 | P0 | M5 前置 | 锁定最小特权指令/页表项/中断号分配 | `02-baremetal-os`、`04-ring1` | `trirv-sys` 特权接口规格 v0.1 |
-| T3 | P1 | M5 前置 | 薄 libc 与 `ecall` ABI 收口审计 | `01-qwen3-inference` | `trirv_libc.c` + ecall ABI 审计报告 |
+| T3 | P1 | M5 前置 | 薄 libc 与 `ecall` ABI 收口审计 | `01-qwen3-inference` | `libc.c` + ecall ABI 审计报告 |
 | T4 | P1 | M5 前置 | 轻量 VMM 陷阱职责边界设计 | `04-ring1-kernel-surgeon` | MMU 陷阱职责清单 + Soft-TLB 复杂度上限 |
 | T5 | P0 | F1–F7 | 全域张量/边界网格对拍框架 | `03-minigpt-train`、`05-ebpf-jev` | 网格矩阵测试框架 + Python 有理数预言机 |
 | T6 | P0 | F1–F7 | 三列差分与逐 trit 对拍门禁 | `03-minigpt-train` | `clang` vs `trirv_cc` vs `tri-tcc` 差分报告 |
@@ -74,7 +74,7 @@ C2-b，见 `docs/progress-ledger.json`），堆红线余量以账本现值为准
 | T9 | P0 | 持续 | 禁止运行时自修改代码门禁 | `04-ring1` 反面案例 | Trap 职责规范 + 静态审计规则 |
 
 **与现行主线的衔接**：T5/T6 直接服务于 **F1–F7（M3.5 第五项前置硬闸门，2026-12-07 用户拍板）**
-——`float/trirv_float.h` 清除宿主 `double`/`math.h` 回退、与 `float/trirv_float.py` 有理数
+——`float/float.h` 清除宿主 `double`/`math.h` 回退、与 `float/float.py` 有理数
 预言机逐 trit 对齐后，M3.5 才允许编译器 unity-include 该头做编译期常量折叠。T5 的
 「有理数预言机禁用 double 作期望值来源」与 F1–F7 的 F5（Python oracle 同步）是同一条纪律。
 
@@ -107,21 +107,21 @@ PIT 定时器 → COM1/VGA/PS2 控制台），提前锁定 `trirv-sys` 第一阶
 **验收标准**：
 - 特权指令清单中每一项都有明确使用场景，无「预留但未用」项。
 - 页表项格式与 MMU 走查代码可一一对应。
-- 中断号分配无冲突，且与 `vm/trirv_vm.c` 宿主侧陷阱注入接口对齐（接口对齐是文档对照，
+- 中断号分配无冲突，且与 `vm/vm.c` 宿主侧陷阱注入接口对齐（接口对齐是文档对照，
   不构成冻结期改 `vm/` 的授权）。
 
 ## T3：薄 libc 与 `ecall` ABI 收口审计（P1，M5 前置）
 
-**目标**：借鉴 `01-qwen3-inference` 零 libc 直连系统调用的纪律，审计 `cc/trirv_libc.c`
+**目标**：借鉴 `01-qwen3-inference` 零 libc 直连系统调用的纪律，审计 `cc/libc.c`
 与 VM `ecall` ABI（现行 36 个系统调用），确保运行库保持极薄、系统调用正交收口。
 
 **交付物**：
-1. `trirv_libc.c` 行数与符号审计报告：每个导出符号、对应 ecall 编号、是否可合并。
+1. `libc.c` 行数与符号审计报告：每个导出符号、对应 ecall 编号、是否可合并。
 2. `ecall` ABI 正交性检查表：线程调度、内存映射、同步原语是否收口在极少数原语上。
 3. 删除/合并建议清单：任何「为方便而加」的薄封装都应标注。
 
 **验收标准**：
-- `trirv_libc.c` 保持零宏/极薄风格（既有纪律），新增符号必须说明无法用现有 ecall
+- `libc.c` 保持零宏/极薄风格（既有纪律），新增符号必须说明无法用现有 ecall
   组合实现的理由。
 - 每个 ecall 都有唯一职责，禁止一个 ecall 承担多类语义。
 - 审计报告纳入 CI 文档，后续新增 ecall 走同一检查表。
@@ -145,11 +145,11 @@ PIT 定时器 → COM1/VGA/PS2 控制台），提前锁定 `trirv-sys` 第一阶
 ## T5：全域张量/边界网格对拍框架（P0，F1–F7）
 
 **目标**：参照 `03-minigpt-train` 对全部 21 个梯度张量解析对拍的纪律，把 F1–F7（清除
-`float/trirv_float.h` 中宿主 `double`/`math.h` 回退路径）的测试从单点标量扩展到全域网格矩阵。
+`float/float.h` 中宿主 `double`/`math.h` 回退路径）的测试从单点标量扩展到全域网格矩阵。
 
 **交付物**：
 1. 网格矩阵测试框架：极小/极大指数差、次正规数、连续累乘、边界舍入、符号翻转。
-2. Python 精确有理数预言机（`float/trirv_float.py` 同源纪律）：逐 trit 输出期望值。
+2. Python 精确有理数预言机（`float/float.py` 同源纪律）：逐 trit 输出期望值。
 3. 失败用例最小化工具：自动把不一致输入缩到最小复现。
 
 **验收标准**：
@@ -194,7 +194,7 @@ PIT 定时器 → COM1/VGA/PS2 控制台），提前锁定 `trirv-sys` 第一阶
 
 **交付物**：
 1. 汇编允许区域清单：① 启动与异常向量桩（crt0/上下文切换）；② `trirv_vm` 宿主侧
-   SIMD/位并行热循环（远期提案——现行 `vm/trirv_vm.c` 无 JIT，属 T7 通道）；③ 极少数
+   SIMD/位并行热循环（远期提案——现行 `vm/vm.c` 无 JIT，属 T7 通道）；③ 极少数
    底层原子/内建原语。
 2. CI 检查规则：新增 `.asm`/内联汇编需标注所属区域，区域外汇编直接阻断。
 3. 例外审批流程：任何超出三区域的汇编需附性能数据与替代方案对比。

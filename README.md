@@ -8,8 +8,8 @@
 | 层次 | 是什么 | 在哪 |
 | --- | --- | --- |
 | 规范 | TriRV ISA：45-trit 字、32 寄存器（x0–x31，与 RV32I 同名同号）、20-trit 定长指令、六种格式、27 syscall | `ternary-isa-design.md`、`ternary-abi-minimal.md` |
-| 实现 | 虚拟机（"硅片"就是解释器）：取指/译码/执行 | `trirv_vm.py`、`trirv_vm.c`、`trirv_isa.py` |
-| 工具链 | C 编译器、汇编器、编码器、libc | `cc.c`、`trirv_asm.py`、`trirv_encoder.py`、`trirv_libc.c` |
+| 实现 | 虚拟机（"硅片"就是解释器）：取指/译码/执行 | `trirv_vm.py`、`vm.c`、`isa.py` |
+| 工具链 | C 编译器、汇编器、编码器、libc | `cc.c`、`asm.py`、`encoder.py`、`libc.c` |
 
 编译器的"栈式 vs 寄存器式"是**工具链内部**的代码生成策略，不是 TriRV 的属性。
 TriRV 从第一天就是 Load-Store 架构，没有"栈机器"模式。
@@ -159,7 +159,7 @@ TRV_CC=py python3 export_trv.py foo.c foo.trv   # 强制 Python 参考后端做�
   修复前 2.34×），`python3 tests/run_perf.py` 可复测（ADR-31 口径）。
 - tri-tcc 继续产出 TRV1；cc_backend（Python 参考栈）钉 TRV1（槽序词契约）。
 
-python3 trirv_wasm.py foo.wasm foo.trv foo.s   # Wasm 字节码 -> TRV（第 3 参数可选，输出汇编）
+python3 wasm.py foo.wasm foo.trv foo.s   # Wasm 字节码 -> TRV（第 3 参数可选，输出汇编）
 python3 trirv_wasm_e2e.py                      # 112 例三路差分（含 P3 浮点 19 例；参考解释器 / PyVM / C VM）
 python3 trirv_float_libc_e2e.py                # P4 浮点 libc 五函数契约（Fraction oracle × 双 VM）
 python3 bench_wasm.py                          # Wasm 直译 vs C 寄存器式 的代价对比
@@ -231,8 +231,8 @@ $ ./trirv_vm /tmp/t.trv
 ## 六、已知缺口
 
 0. **musl 是"风格对齐的 libc 层"而非 musl 源码**（2026-11-19 步骤 7 落地）：
-   启动链（`trirv_crt.c`）+ libc API 层（`trirv_musl.c`：string/stdlib/errno）
-   + mini-busybox（`trirv_busybox.c`：echo/cat/wc/head/dirname/basename/true/false，
+   启动链（`crt.c`）+ libc API 层（`musl.c`：string/stdlib/errno）
+   + mini-busybox（`busybox.c`：echo/cat/wc/head/dirname/basename/true/false，
    按 argv[1] 分派 applet，退出码 Unix 惯例 0/1/127）已全部打通并有 e2e 锁定。
    **链接器已到位（mini 形态）**：`trirv_cc 主文件 -l 库文件...` 按序拼接成
    单一翻译单元，支持跨文件调用、先原型后定义、重复定义检测（link error），
@@ -261,7 +261,7 @@ $ ./trirv_vm /tmp/t.trv
    （strtod/atof/ecvt/fcvt/gcvt）。原为"永久 SKIP：TriRV 无浮点"，因 wasm 必然涉及 f32/f64
    且用户定调"三进制浮点格式属 ISA 演进"，已立专项：**尾数[1,3)穿透宿主 FPU + 指数走整数
    ALU，ISA 格式与语义保持三进制**。P1–P3+P5 已完成（F 扩展 74+ 指令、wasm 浮点对接
-   112 例、穿透成本实测），P4 落地 musl_tri/strtod_tri.c + ecvt_tri.c：TF45 raw ABI、
+   112 例、穿透成本实测），P4 落地 musl_tri/strtod.c + ecvt.c：TF45 raw ABI、
    6 字走位 + 精确终除、Fraction oracle 契约（`trirv_float_libc_e2e.py`）、批量管线
    65/66 编译。关键更正（2026-11-20）：binary64 的"64 位"是 IEEE 软件规范而非物理事实，
    不拿 double 值域当格式天花板——全阶码可表示，无"穿透缺口"。立项书见
@@ -277,7 +277,7 @@ $ ./trirv_vm /tmp/t.trv
    > Python 参考实现。strict 覆盖率快照见 `docs/P2-STRICT-COVERAGE.md`。
 2. ~~**二进制位运算 / 移位只在 C 后端**~~ —— **2026-11-22 本征化**：C 方言拍板
    三值本征（不模拟 ISO C 二进制语义，方案 A 适配层退役）——`& | ^ ~ << >>` 在
-   **C 后端（`cc.c`）与 Python 参考后端（`trirv_cc.py`）都直发**本征指令
+   **C 后端（`cc.c`）与 Python 参考后端（`cc.py`）都直发**本征指令
    （TAND/TOR/XOR/TNOT + SLL 系，各 1 条、零工作寄存器），15 项契约锁定
    （`trirv_cc_py_bitop_e2e.py`），含 `~0 = -1`、XOR 不自反、×3^k 移位。
    两套后端语义一致，不再需要为位运算专门切 C。
@@ -304,7 +304,7 @@ $ ./trirv_vm /tmp/t.trv
 
 三进制能不能跑栈式字节码？**能，已跑通。**
 
-- `trirv_wasm.py`：Wasm 二进制 → TriRV 汇编。**操作数栈驻留寄存器**（t0–t6），
+- `wasm.py`：Wasm 二进制 → TriRV 汇编。**操作数栈驻留寄存器**（t0–t6），
   leaf 函数的局部变量驻留 s1/s2，`local.get x … op … local.set x` 就地更新
 - 三路差分 112/112：参考解释器 × Python VM × C VM，含 hello world 中文输出字节一致
 - **浮点已支持（P3，2026-11-20）**：f32/f64 常量在**编译期穿透** IEEE 位模式 → TF raw，
@@ -332,7 +332,7 @@ $ ./trirv_vm /tmp/t.trv
   软核（虚拟机）先行，栈式 masm 先跑通，LLVM 寄存器式后端后期接入。
 - **D3 撤销，寄存器 27 → 32**：4-trit 字段吃掉原空闲的 t6/t12/t16，20 trit 恰好用满，
   立即数布局零改动；别名表恢复 RISC-V 标准编号（t3-t6=28..31、s2-s11=18..27）。
-  改动落在 `trirv_isa.py`（字段/NREG/决策）、`trirv_asm.py`（别名表）、两套 VM、`cc.c`
+  改动落在 `isa.py`（字段/NREG/决策）、`asm.py`（别名表）、两套 VM、`cc.c`
   （regname、REGTAB、TPOOL、PP_POOL、内部编码器 encR/I/S/U）。
 - **LB/LH 改回符号扩展，与 RISC-V 语义对齐**：原先 `LB`≡`LBU`、`LH`≡`LHU` 全零扩展，
   是为了配合"char = 0..242 无符号"的 ABI；但 RISC-V psABI 本身就规定 plain `char` 无符号，

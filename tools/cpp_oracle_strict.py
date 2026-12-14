@@ -34,6 +34,14 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import _bootstrap  # noqa: E402
 import cpp_oracle_diff as od  # noqa: E402
 
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
+
 PY = od.PY
 CC = od.CC
 VM = od.VM

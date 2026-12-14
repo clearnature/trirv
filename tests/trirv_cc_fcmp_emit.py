@@ -16,7 +16,7 @@
 
 裁判口径（用户死命令）：
   - printf("%d\\n", expr) 捕获 VM stdout 逐值对拍，不用 return code（a0&0xFF 截断）。
-  - 期望值由 trirv_float.f_cmp（精确 TF45 语义 oracle）生成，不用 double 比较、
+  - 期望值由 float.f_cmp（精确 TF45 语义 oracle）生成，不用 double 比较、
     不用 struct.pack('<d')。
   - 对抗值必含负值（减法 1.0-4.0 构造，避开 B4-c 一元负）、异指数（1e-10）、
     a/b 不对称（钉死交换方向）；`-0.0` 字面量属 B4-c 本笔不测。
@@ -36,9 +36,9 @@ import _bootstrap  # noqa: F401
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
 from _build_cache import build_host_cc, HOSTCC, HOST_STDCKDINT_INC  # noqa: E402
-import trirv_float as tf  # noqa: E402
+import float as tf  # noqa: E402
 sys.path.insert(0, os.path.join(R, "isa"))
-import trirv_isa as isa  # noqa: E402
+import isa as isa  # noqa: E402
 
 CCSRC = os.path.join(R, "cc/cc.c")
 VM = os.path.join(R, "vm/bin/trirv_vm")

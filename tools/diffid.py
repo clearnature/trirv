@@ -54,6 +54,14 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 import _bootstrap  # noqa: E402
 from _build_cache import HOSTCC  # noqa: E402
 
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
+
 OUT = _bootstrap.scratch("diffid")               # 进程专属目录：并发的两次 diffid 不互覆 b/n/a.trvo
 os.makedirs(OUT, exist_ok=True)                  # scratch() 只建父目录；产物写不出 = 基线「全拒」的假红（2026-12-13 实测）
 CACHE = os.path.join(ROOT, "tmp", "build_cache")
@@ -61,7 +69,7 @@ BASE_COMMIT = "304ee8e"                 # 现行基线（基线史见模块说�
 BASE_FILES = ("cc/cc.c", "cc/arena.c", "cc/arena.h", "cc/type.c", "cc/type.h",
               "cpp/c/port_host/stdckdint.h", "cpp/c/port/stdckdint.h")
 BASE_OPTIONAL_FILES = ("cc/declit.c",)  # 4347419 起 cc/cc.c 把精确字面量内核作为同一翻译单元包含
-RUNTIME_UNITS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),
+RUNTIME_UNITS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
                  ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
 SAN_MARK = re.compile(r"AddressSanitizer|UndefinedBehaviorSanitizer|LeakSanitizer|runtime error:")
 

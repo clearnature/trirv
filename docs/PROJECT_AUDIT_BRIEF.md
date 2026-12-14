@@ -10,7 +10,7 @@
 cd /Users/zesheng/ai-lab/trirv
 python3 tests/run_all_tests.py          # 全量回归（~115s，期望 PASS 58 / FAIL 0）
 git log --oneline | wc -l               # 161 次提交
-wc -l cc/cc.c vm/trirv_vm.c isa/trirv_isa.py   # 核心代码
+wc -l cc/cc.c vm/vm.c isa/isa.py   # 核心代码
 TRV_COMPACT=1 cc/bin/trirv_cc demo.c demo.trv2       # TRV2 压缩发射
 vm/bin/trirv_vm -a 2 amp_demo.trv -                  # AMP 双核
 ```
@@ -26,7 +26,7 @@ ISA → 双 VM → 三编译器 → 链接器 → musl 移植 libc → 调试器
 已拍板（2026-11-23，用户定案，docs/TASKS.md §B0）：
 - **虚拟化分层**：TriRV 隔离底层真实硬件；纯虚拟硬件+软件先行，
   硬件直通后置；syscall 表 = 虚拟设备接口（virtio 半虚拟化同构）。
-- **战略主线**（ISA 决策 D3，isa/trirv_isa.py ISA_DECISIONS）：
+- **战略主线**（ISA 决策 D3，isa/isa.py ISA_DECISIONS）：
   「以开源 RISC-V 为规范标准、只换进制、不另建生态」——32 寄存器
   对齐 x0-x31、syscall 编号照抄 Linux、psABI 概念对齐。
 - **C 方言三值本征**（2026-11-22）：三值类型（__tint/__tint2/__tbool）
@@ -37,7 +37,7 @@ ISA → 双 VM → 三编译器 → 链接器 → musl 移植 libc → 调试器
 
 ```
 ┌─ C 方言（限制子集，见 §4.1）── 三编译器同构 ──────────────┐
-│ tri-tcc(TinyCC fork)   cc.c(自研)   trirv_cc.py(参考) │
+│ tri-tcc(TinyCC fork)   cc.c(自研)   cc.py(参考) │
 └──────────────┬──────────────────────────────────────────┘
                ▼
      TRVO 文本目标格式 ── 增量链接（61+ 单元实测）──►
@@ -54,11 +54,11 @@ ISA → 双 VM → 三编译器 → 链接器 → musl 移植 libc → 调试器
 ```
 
 关键文件锚点：
-- ISA 真相源：`isa/trirv_isa.py`（编码/解码/TC/ISA_DECISIONS D1-D5）
+- ISA 真相源：`isa/isa.py`（编码/解码/TC/ISA_DECISIONS D1-D5）
 - C 编译器（自研）：`cc/cc.c`（~4200 行，单文件）
-- 参考后端：`cc/trirv_cc.py`（~1500 行）
-- VM×2：`vm/trirv_vm.py`（~1000 行）/ `vm/trirv_vm.c`（~1450 行）
-- 独立汇编器：`isa/trirv_asm.py`
+- 参考后端：`cc/cc.py`（~1500 行）
+- VM×2：`vm/trirv_vm.py`（~1000 行）/ `vm/vm.c`（~1450 行）
+- 独立汇编器：`isa/asm.py`
 - tri-tcc 增量：`trirv/tinycc/tri-gen.c`+`tri-link.c`+`tri-isa.h`（~1.4K 行）
 - libc：`libc-musl/musl_tri/`（20 单元）；批量管线 `libc-musl/batch_musl_compile.py`
 
@@ -69,7 +69,7 @@ ISA → 双 VM → 三编译器 → 链接器 → musl 移植 libc → 调试器
 无 INT_MIN 角例）。**全幅差分 fuzz 已验证**（ALU/访存/原子/CSR 四类，
 tests/trirv_fuzz*.py 共 3300 随机指令/次）。
 
-D1-D5 拍板（isa/trirv_isa.py ISA_DECISIONS，有完整 rejected/reason）：
+D1-D5 拍板（isa/isa.py ISA_DECISIONS，有完整 rejected/reason）：
 - D1 指令字长 20 trit（恰填 4 tryte）；D2 3 补码（拒平衡三进制——
   模 3^45 无溢出角例）；D3 32 寄存器（撤销 27 方案，对齐 RISC-V）；
   D4 立即数 imm7/imm13（大常数走 LUI+ADDI 分段）；D5 字长 45 trit
@@ -103,7 +103,7 @@ TRV1 二进制**不做自动迁移**（无符号表，烘焙槽制地址常量�
 - **cc.c**（主力）：寄存器式代码生成（局部驻留寄存器分配、
   叶子函数 a 系免保存）、TC 编码期压缩选取（TRV_COMPACT=1）、
   .trv/.trv2/TRVO 三输出、弱符号/闭包导出/多单元链接。
-- **trirv_cc.py**（参考实现）：教学子集+回退路径；T7b 起支持 fn-ptr
+- **cc.py**（参考实现）：教学子集+回退路径；T7b 起支持 fn-ptr
   声明符/间接调用；`TRV_CC=py` 强制，`TRV_CC_STRICT=1` 杜绝静默回退
   （回退伪装成「同构 PASS」是历史踩过的假绿坑）。
 - **tri-tcc**（TinyCC fork 分支 trirv）：真 C 前端（88 例双 VM 契约 +

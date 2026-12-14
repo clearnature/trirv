@@ -5,7 +5,7 @@
 此前放在不入库的 `tmp/c-testsuite/`，门禁缺语料时静默 SKIP）。
 
 运行器：`tools/c99_corpus.py`（宿主 tri-tcc + `trirv_vm_fast`）。
-- portable/no-libc 子集：瘦运行库 `trirv_bin.c + trirv_mem_bytes.c`；
+- portable/no-libc 子集：瘦运行库 `bin.c + mem_bytes.c`；
 - `needs-libc` / `needs-cpp` 子集：完整 guest 运行库（bin/guest_math/
   mem/port/musl/libc/syscall_shim）。
 

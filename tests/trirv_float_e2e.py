@@ -9,14 +9,14 @@
   TF45: 1 符号 + 10 阶码 + 34 尾数 = 45 trit, bias=29524
 
 期望值由数学定义独立计算（不调用被测 encode/decode 的内部），
-避免"用实现验证实现"。参考实现：trirv_float.py。
+避免"用实现验证实现"。参考实现：float.py。
 """
 import math
 import sys
 
 import os
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_float as tf
+import float as tf
 
 PASS = 0
 FAIL = 0

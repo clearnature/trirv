@@ -37,7 +37,7 @@ from _build_cache import sync_cc_bin  # noqa: E402（脚本目录 = tests/）
 def _build_binaries():
     """确保 C 编译器与 C VM 是最新的（编译器=内容绑定；VM=源码比产物新就重建）。"""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    vm_src = os.path.join(root, "vm", "trirv_vm.c")
+    vm_src = os.path.join(root, "vm", "vm.c")
     vm_bin = os.path.join(root, "vm", "bin", "trirv_vm")
     notes = []
     # trirv_cc：内容绑定（蓝图 §4.3-1）——规范路径产物必须与当前源码的规范构建逐字节一致。
@@ -46,8 +46,8 @@ def _build_binaries():
     act, mode = sync_cc_bin()
     if act == "synced":
         notes.append(f"cc/bin/trirv_cc 已绑定当前源码（{mode}；原产物与规范构建不一致，已替换）")
-    # trirv_float.h 也是 vm 依赖（审计实证：头文件改后不触发重建→旧二进制假绿）
-    vm_hdr = os.path.join(root, "trirv_float.h")
+    # float.h 也是 vm 依赖（审计实证：头文件改后不触发重建→旧二进制假绿）
+    vm_hdr = os.path.join(root, "float", "float.h")
     vm_stale = (not os.path.exists(vm_bin)
                 or os.path.getmtime(vm_bin) < os.path.getmtime(vm_src)
                 or (os.path.exists(vm_hdr) and os.path.getmtime(vm_bin) < os.path.getmtime(vm_hdr)))
@@ -86,10 +86,10 @@ def _build_binaries():
 
 def _build_forced(cc_src, cc_bin, flags):
     """强制重建（不看 mtime）——--san 跑完恢复 O2 用。
-    cwd=源码目录：trirv_vm.c 的 #include "trirv_float.h" 在仓库根，
+    cwd=源码目录：vm.c 的 #include "../float/float.h" 相对 vm/，
     引号 include 搜索源目录+cwd，缺 cwd 是历史坑（常规构建因 mtime
     检查从不触发，强制重建首次暴露）。"""
-    inc = os.path.dirname(os.path.dirname(cc_src))     # 仓库根（trirv_float.h 所在）
+    inc = os.path.dirname(os.path.dirname(cc_src))     # 仓库根（float.h 所在）
     for c in ("clang", "gcc", "cc"):
         r = subprocess.run([c] + flags + ["-I", inc, "-o", cc_bin, cc_src, "-lm"],
                            capture_output=True, text=True)
@@ -109,7 +109,7 @@ def _build_san():
     notes.append("trirv_cc ASan/UBSan 构建✓")
     r = subprocess.run(["clang"] + flags + ["-I", root, "-o",
                                             os.path.join(root, "vm", "bin", "trirv_vm"),
-                                            os.path.join(root, "vm", "trirv_vm.c"), "-lm"],
+                                            os.path.join(root, "vm", "vm.c"), "-lm"],
                        capture_output=True, text=True)
     if r.returncode != 0:
         # 审计实证：静默退化=门禁假绿——san 版构建失败必须硬失败
@@ -124,7 +124,7 @@ def _restore_o2():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     notes = [f"trirv_cc 恢复 O2：{sync_cc_bin('o2')[0]}（内容绑定）"]
     notes.append("trirv_vm 恢复 O2：" + _build_forced(
-        os.path.join(root, "vm", "trirv_vm.c"), os.path.join(root, "vm", "bin", "trirv_vm"),
+        os.path.join(root, "vm", "vm.c"), os.path.join(root, "vm", "bin", "trirv_vm"),
         ['-std=gnu11', '-O2']))
     return notes
 
@@ -132,7 +132,7 @@ def _restore_o2():
 # (脚本, 显示名, 是否慢, 已知缺口)
 SUITES = [
     ("trirv_e2e.py",              "汇编端到端",              False, None),
-    ("../debugger/test_trirv_dbg.py", "调试器 MVP 18 项",       False, None),
+    ("../debugger/test_dbg.py", "调试器 MVP 18 项",       False, None),
     ("test_isa_completeness.py",  "ISA 完整性 86 项",        False, None),  # 仓库根（目录重组后路径）
     ("trirv_tdd_contract.py",     "契约测试（TDD 89 项）",    False, None),
     ("trirv_tritlogic_e2e.py",    "AND/OR/XOR 逐 trit 锁定",  False, None),
@@ -159,8 +159,8 @@ SUITES = [
     ("trirv_gate_impact.py", "ADR-58 门禁改动面精准映射判据（只认『变更=tests/下单个非共享脚本』→--only 单套件；源码/type.c 因 unity 单 TU 一律回退不细分、共享 _*.py/run_all_tests.py/多脚本/子目录均回退；--red 变异真生效）", False, None),
     ("trirv_cc_float_convert.py", "B3-4/U3 混合类型与 FCVT 转换笔（f2i走FCVT.W.T funct8向零截断、i2f走FCVT.F funct7整数位精确、混合 a+0.5 整数侧FCVT.F后FADD、fsem放行转换但比较/真值仍拦属U4、帧槽walker专判据float_conv_slot_seen、freg不进TPOOL；Fraction TF45精确oracle；--red 变异真生效）", False, None),
     ("trirv_cc_f2i_contract.py", "B4-0 赋值语句整浮转换契约笔（bug A fsem N_ASSIGN 目标节点 f?n->r:n->l 修正——原 f?n->l:n->r 在 f=0 误报 double->double；bug B eval_store 变量快路径类型不匹配跳过+通用路径与 N_NUM 快路径接 emit_fcvt_raw(i=a f2i / a=i / a='c' i2f)+farith_slot_walk N_ASSIGN 预留搬运槽；验真修正 f2i 本身正确、208 是一元负污染属B4-c；printf stdout 逐值对拍10例含减法构造负值；float_guard 负例9条据实证转出；--red 三变异真生效）", False, None),
-    ("trirv_cc_fcmp_emit.py", "B4-a F 比较发射笔（emit_fcmp_v 值域包装：op白名单 FEQ/FLT/FLE op21 f2=1、rd整数0..31、fs经trv_fidx；eval_bin 值上下文比较接生产——订正前置方案 <=/>= 交换方向、<和<=不交换 >和>=交换、!= FEQ+SLTIU；fsem 比较放行落整数 return0、walker 预留搬运槽；验真订正 emit_frr 硬编码op19不可复用；printf stdout 26例对抗值对拍含负值减法/异指数1e-10/不对称方向/mixed，oracle 用 trirv_float.f_cmp 非double；float_convert/float_guard 比较负例据实证转出、fval_domain 固化表11→14条 selftest43→55；--red 六变异真生效）", False, None),
-    ("trirv_cc_ftruth.py", "B4-b 浮点真值上下文笔（开工验真：if(a<b) 条件比较此前编译通过但走 gen_brfalse 整数 SLT/SUB 静默错编——if(-3<-2) 得 0 假绿；gen_brfalse/gen_brtrue 浮点 rel 复用 eval(c) 的 emit_fcmp_v 比较 0/1 按极性分支；裸真值 if/while/for/do/!/&&/||/?:/三目由 emit_ftruth 借 freg 装 a 与 +0.0 FEQ 取反得 a!=0.0；float_truth_ok 共用判据放行 fsem/fsem_stmt，switch/下标仍拒属C约束违规永久豁免；语义等价实证 TF45 raw=0唯一对应+0.0故SLTU对非零raw与a!=0.0同值，!/&&/|| 变异靠结构判据转红；printf stdout 27例含假绿负值rel/真值0.0与非0/短路，oracle=trirv_float.f_cmp；float_guard 6条真值负例+float_convert 1条据实证转出；--red 五变异真生效）", False, None),
+    ("trirv_cc_fcmp_emit.py", "B4-a F 比较发射笔（emit_fcmp_v 值域包装：op白名单 FEQ/FLT/FLE op21 f2=1、rd整数0..31、fs经trv_fidx；eval_bin 值上下文比较接生产——订正前置方案 <=/>= 交换方向、<和<=不交换 >和>=交换、!= FEQ+SLTIU；fsem 比较放行落整数 return0、walker 预留搬运槽；验真订正 emit_frr 硬编码op19不可复用；printf stdout 26例对抗值对拍含负值减法/异指数1e-10/不对称方向/mixed，oracle 用 float.f_cmp 非double；float_convert/float_guard 比较负例据实证转出、fval_domain 固化表11→14条 selftest43→55；--red 六变异真生效）", False, None),
+    ("trirv_cc_ftruth.py", "B4-b 浮点真值上下文笔（开工验真：if(a<b) 条件比较此前编译通过但走 gen_brfalse 整数 SLT/SUB 静默错编——if(-3<-2) 得 0 假绿；gen_brfalse/gen_brtrue 浮点 rel 复用 eval(c) 的 emit_fcmp_v 比较 0/1 按极性分支；裸真值 if/while/for/do/!/&&/||/?:/三目由 emit_ftruth 借 freg 装 a 与 +0.0 FEQ 取反得 a!=0.0；float_truth_ok 共用判据放行 fsem/fsem_stmt，switch/下标仍拒属C约束违规永久豁免；语义等价实证 TF45 raw=0唯一对应+0.0故SLTU对非零raw与a!=0.0同值，!/&&/|| 变异靠结构判据转红；printf stdout 27例含假绿负值rel/真值0.0与非0/短路，oracle=float.f_cmp；float_guard 6条真值负例+float_convert 1条据实证转出；--red 五变异真生效）", False, None),
     ("trirv_cc_trampo.py", "ARCH-TRAMPO JAL 长跳转跳板批（用户裁决 2026-12-12：imm13 越界是 TRV2 后端架构瓶颈非 B4-c 一家困境，所有固定位宽跳转 ISA 都有 trampoline；veneer-in-place：JAL 越窗在汇编层原位展开 LUI/ADDI t3 + JALR rd 绝对跳，前两词经 sym_emit SYM 段登记复用 write_trv2 既有随流重写、发射层零改动；验真四项：JALR op=6 VM 已实现/AUIPC exec=PC+immraw*3^7 无符号 2187 粒度不可负向故弃用/汇编=多轮定点+ASM_FINAL+ADR-16 弛豫成熟框架/TRVO 文本导出导入端重汇编无需新重定位；TRV2 判据槽距>199290（4×199290≤797161 密度安全），TC ±2460 近调用先行不受影响，无越界零额外代码；far 20 万语句强制越界 800096>797161 编译成功 VM=80002、near 4 万语句窗内语义不变；压缩边界 T6–T8：TRV_MAP 证实 slot=225261（2187×103）对应 packed tryte=698857（余 1204），宿主 oracle=2751246；--red 三变异（两项跳板判据 + M3 省低段槽，变异编译器和产物不同，非压缩控制仍绿））", False, None),
     ("trirv_cc_relax_fixpoint.py", "汇编定点契约锁（DEF-RELAX-01）：长分支弛豫的判距坐标与目标槽。旧计数轮边数边判，目标取上一轮标签坐标、位置取本轮计数——前向 &函数 引用首轮按 7 槽预占、次轮回缩，跟在其后的前向分支被整批误标为越窗，已标记的行又只在再次越窗时刷新目标槽，最终编出「反条件短跳 + JAL 陈旧槽」：目标在程序外是 TRV2: JAL 越界（错拒），在程序内是静默错跳。修法 = 两层定点：计数轮只数布局、标签位置逐项稳定后走判定轮（同一份坐标判越窗，本轮新标记不占槽），已标记行目标槽每次刷新，不收敛 / 编码布局与计数布局不一致都是硬错误。程序自校验、退出码恒 28：响亮形态 / 静默形态 / 扫描 / 变体 / 真长分支仍弛豫 / 无误标不变量 / 结构锚；--red 原样重编 + 两项变异（不跑判定轮、未定点就判）", False, None),
     ("trirv_cc_fneg.py", "B4-c 一元负 + FEQ 真值升级笔（验真：TF45 raw=s*3^44+rest，精确取负=翻转符号 trit raw±P_SIGN，禁整数 -raw/FSUB(0,a)——后者 +0 变 +0 得不到 -0；-0.0 唯一 raw=P_SIGN=984770902183611232881；emit_fneg_raw 双临时槽——单槽被 load_imm128 多段装载自覆写实证；emit_ftruth 升级 FEQ(a,+0.0)——+0.0 由 FCVT.F(ZERO) 直接产出、FEQ 取反得真值、-0.0 正确为假，恢复 farith_slot_walk 真值/`!`/一元负搬运槽；fsem 双通道放行 N_UN `-` 含复数分量排除；expr_type_calc 的 N_UN `-` 传播操作数浮点类型——恒 int 曾令 (int)(-a) raw 未 f2i；fsem_init 类型判据改 expr_type_adt——fsem 协议值恒 0 曾令 double b=-a 误判 i2f；imm13 由 ARCH-TRAMPO 跳板兜底不再收缩；P1/P2 前置对拍 + S1–S6 结构判据 + E00–E15 端到端 16 例（-3.9/取负链/双重负/负值比较/异指数/-0.0 真值?:/!!/==/if/&&/||）；float_guard 一元负 2 条负例据实证转出；--red 三变异（取负恒等/fsem 双通道摘负/真值退回 SLTU）全红）", False, None),
@@ -185,7 +185,7 @@ SUITES = [
     ("trirv_fmt_e2e.py",          "格式化输出",              False, None),
     ("trirv_vararg_e2e.py",       "变参",                    False, None),
     ("trirv_csr_e2e.py",          "CSR 指令",                False, None),
-    ("tools/trirv_adiff.py",      "A 扩展原子差分",           False, None),
+    ("tools/adiff.py",      "A 扩展原子差分",           False, None),
     ("trirv_byvalue_e2e.py",      "按值返回",                False, None),
     ("trirv_stackargs_e2e.py",    "栈上传参",                False, None),
     ("trirv_crt_e2e.py",          "crt0+musl 启动链 29 项",   False, None),
@@ -500,7 +500,7 @@ def main():
     # 重套件先发：并行 worker 数有限，长尾由最早启动的套件决定。
     # 稳定排序，重套件之间与轻套件之间保持注册顺序。
     HEAVY = {"trirv_float_libc_e2e.py", "trirv_cpp_semantics_fuzz.py",
-             "audit_cport_fuzz.py", "trirv_adiff.py",
+             "audit_cport_fuzz.py", "adiff.py",
              "trirv_oracle_strict.py", "trirv_cpp_cport_scale.py",
              "trirv_cc_deep.py", "trirv_dual_fuzz.py"}
     suites.sort(key=lambda s: 0 if os.path.basename(s[0]) in HEAVY else 1)

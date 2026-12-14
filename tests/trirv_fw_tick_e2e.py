@@ -21,8 +21,8 @@ import subprocess
 import tempfile
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path；草稿经 scratch() 落仓库 tmp/）
-import trirv_isa as isa
-import trirv_vm as vm
+import isa as isa
+import vm as vm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)

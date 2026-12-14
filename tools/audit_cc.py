@@ -9,6 +9,14 @@ import os
 import subprocess
 import sys
 
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
+
 ROOT = os.path.dirname(os.path.abspath(__file__)) + "/.."
 sys.path.insert(0, ROOT)                    # trirv_isa（tests/_trvio 依赖）
 CC_A = ROOT + "/cc/bin/trirv_cc"
@@ -47,7 +55,7 @@ def run_cc(cc, src, tag):
 
 def run_vm(trv):
     import _trvio
-    import trirv_vm as vm
+    import vm as vm
     prog, mem, _ = _trvio.load_bytes(open(trv, "rb").read())
     c = vm.VM(prog, mem_init=mem).run(max_steps=50000)
     return c.exit_code
@@ -132,7 +140,7 @@ DIFF = [
 def fourway(tag, src):
     """同一 C 源 → cc × tcc × 双 VM（PyVM/CVM）→ exit 一致性。"""
     import _trvio
-    import trirv_vm as vm
+    import vm as vm
     exits = {}
     for name, cc in (("cc", CC_A), ("tcc", CC_B)):
         if not os.path.exists(cc):

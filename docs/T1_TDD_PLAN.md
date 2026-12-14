@@ -60,7 +60,7 @@
 
 ## B5 T-1.8 ISA 一致性守卫（B1-B4 全绿后）
 
-- trirv 仓库新增 `gen_tri_isa.py`：从 trirv_isa.py 生成 tri-isa.h + `--check` 模式
+- trirv 仓库新增 `gen_tri_isa.py`：从 isa.py 生成 tri-isa.h + `--check` 模式
   （diff 现文件），消除"自动生成但生成器不存在"的不可复核声明（笔记 §4.5）。
 - 验收：check 模式全绿 + 手改 tri-isa.h 一处后 check 立刻报错。
 

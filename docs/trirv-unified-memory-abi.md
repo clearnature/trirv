@@ -101,7 +101,7 @@ word     = Σ tryte[i] * 3^(5i)          (mod 3^45)
 - 字符字面量：`'A'` `'\n'` 等，求值为 tryte 整数
 - 表达式：完整算术/比较/逻辑/位运算 + 指针全套
 - 语句：if/else、while、for、break/continue、return、块、函数递归
-- stdio 库（`trirv_stdio.c`，C 子集）：`strlen` `putchar` `putstr` `print_int` `print_base` `printf`（`%d/%u/%o/%x/%X/%s/%c/%%`）`puts`，均基于真实 va\_list 机制，非编译器内建黑盒
+- stdio 库（`stdio.c`，C 子集）：`strlen` `putchar` `putstr` `print_int` `print_base` `printf`（`%d/%u/%o/%x/%X/%s/%c/%%`）`puts`，均基于真实 va\_list 机制，非编译器内建黑盒
 - 内置 syscall（asm-generic / RISC-V Linux 编号，a7=号、a0..a5=参数、a0=返回）：
   - 进程/线程：`getpid`(172) `gettid`(178) `set_tid_address`(96) `exit`(93) `exit_group`(94) `sched_yield`(124)
   - 内存：`brk`(214) `mmap`(222) `munmap`(215) `mprotect`(226)；mmap 区从高位向下分配，与 brk 反向，9 tryte 对齐
@@ -119,7 +119,7 @@ word     = Σ tryte[i] * 3^(5i)          (mod 3^45)
   0.1.21：`heap_base=16777216`，`mmap_ptr=MEMSZ-65536=64 MiB-64 KiB`。
 - 地址单位为 tryte；`heap_base` 是收缩下限，防止覆盖 rodata/栈。
 
-## 8. 最小 malloc（`trirv_libc.c`，C 子集实现）
+## 8. 最小 malloc（`libc.c`，C 子集实现）
 
 - **状态存放**：空闲链表头在 BSS 全局 `TRI_FREE_HEAD`（旧实现固定地址 `[65536]` 在 0.1.16 栈基升到 65536 后落入栈帧，已废）。
 - **块布局**：块头 2 字（9 tryte/字），`blk[0]`=整块字数（含头），`blk[1]`=next；数据区 = `blk+2`。
@@ -150,20 +150,20 @@ word     = Σ tryte[i] * 3^(5i)          (mod 3^45)
 
 - GCC 后端依赖机器描述 DSL、多遍优化、数百万行代码；把 20-trit TriRV ISA 与 tryte 编址塞进 GCC 的成本远高于收益。
 - TinyCC 式编译器单遍、代码量小、ABI 假设少，后端就是「语句 → 指令」的直接映射，与 TriRV 这种规整、无乱序、无复杂地址模式的 ISA 天然契合。
-- 现有 `trirv_cc.py` 已是这条路线：直接产出 TriRV 汇编、已解决 CHAR\_BIT/字节编址假设（char=1 tryte、指针=9 tryte、tryte 编址）。后续在此基础补齐 C 语法，而非从零移植 TinyCC 源码——TinyCC 内核同样硬编码 8-bit 字节编址，迁到 tryte 编址的改动量与自研相当。
+- 现有 `cc.py` 已是这条路线：直接产出 TriRV 汇编、已解决 CHAR\_BIT/字节编址假设（char=1 tryte、指针=9 tryte、tryte 编址）。后续在此基础补齐 C 语法，而非从零移植 TinyCC 源码——TinyCC 内核同样硬编码 8-bit 字节编址，迁到 tryte 编址的改动量与自研相当。
 
-**GCC 的定位**：仅作宿主机测试程序的编译器（如 `ternary_pack_test.c`），不进入 TriRV 目标工具链；TriRV 目标代码全程由自研 `trirv_asm.py` + `trirv_cc.py` + `trirv_vm.py` 产出与执行。
+**GCC 的定位**：仅作宿主机测试程序的编译器（如 `ternary_pack_test.c`），不进入 TriRV 目标工具链；TriRV 目标代码全程由自研 `asm.py` + `cc.py` + `trirv_vm.py` 产出与执行。
 
 **下一步（距 glibc API/ABI 兼容层）**：
 
-1. **glibc sysdeps 层**：按本 ABI 用 `trirv_asm.py` 编写 `crt0`/`start.S`/`syscall.S`（不依赖 GCC/binutils）。
+1. **glibc sysdeps 层**：按本 ABI 用 `asm.py` 编写 `crt0`/`start.S`/`syscall.S`（不依赖 GCC/binutils）。
 2. **sbrk/mmap 与 brk 协同**、完善 malloc 的 arena 语义（当前为最小实现）。
 3. ~~补齐 C 语法：printf `%x/%o/%u`、`unsigned` 宽度语义、`f().x` 链式成员访问~~ ✅ **已实施**（见下）；剩余 printf 宽度/精度、`long` 宽度语义仍为后续目标。
 
 **本轮已落地：unsigned 类型 + printf 无符号格式 + f().x 链式成员访问（2026-11-18）**
-- `trirv_cc.py`：`unsigned`/`unsigned int` 关键字，与 `int` 同为 9 tryte 整字；二元 `/` `%` 在任一操作数为 unsigned 时生成 `DIVU`/`REMU`，关系比较生成 `SLTU`（C 通常算术转换）。三补码 word 天然是 mod 3⁴⁵ 的非负表示，故与 signed 同一位型可给出两种解释。
-- `trirv_stdio.c`：新增 `print_base(unsigned,base,upper)`；`printf` 支持 `%u`/`%o`/`%x`/`%X`（`%d/%s/%c/%%` 不变）。
-- `trirv_cc.py`：`gen_addr(member)` 对结构体右值 base（如 `f()` 的 sret 缓冲）改用 `gen_expr(base)` 取首址，`f().x` / `mk(a).y` / `f().in.v` 链式访问成立（`f().x*10+f().y` 两次调用顺序求值、sret 缓冲无冲突）。
+- `cc.py`：`unsigned`/`unsigned int` 关键字，与 `int` 同为 9 tryte 整字；二元 `/` `%` 在任一操作数为 unsigned 时生成 `DIVU`/`REMU`，关系比较生成 `SLTU`（C 通常算术转换）。三补码 word 天然是 mod 3⁴⁵ 的非负表示，故与 signed 同一位型可给出两种解释。
+- `stdio.c`：新增 `print_base(unsigned,base,upper)`；`printf` 支持 `%u`/`%o`/`%x`/`%X`（`%d/%s/%c/%%` 不变）。
+- `cc.py`：`gen_addr(member)` 对结构体右值 base（如 `f()` 的 sret 缓冲）改用 `gen_expr(base)` 取首址，`f().x` / `mk(a).y` / `f().in.v` 链式访问成立（`f().x*10+f().y` 两次调用顺序求值、sret 缓冲无冲突）。
 - 验证：`trirv_fmt_e2e.py` **15/15 PASS**（无符号除/取模/比较、signed 对照、四种格式混合、大 word 按 %x）；`trirv_byvalue_e2e.py` **17/17 PASS**（新增 5 项 `f().x` 链式访问）；全量回归无退化。
 
 ### 本轮修复的确定性缺陷
@@ -177,7 +177,7 @@ word     = Σ tryte[i] * 3^(5i)          (mod 3^45)
 
 **目标**：消除分支执行对 CPU 动态分支预测器的依赖——用平衡三值逻辑 + 数据选择代替 `if` 控制流。适用于无分支预测器的真实三进制硬件模型。
 
-**三项改动**（`trirv_vm.c`）：
+**三项改动**（`vm.c`）：
 
 1. **预计算绝对目标**：`Inst` 增加 `target` 字段，`load_trv` 时算好 `oldpc+imm`（6 种条件分支 + JAL），运行时省掉一次加法。JALR 目标是运行时寄存器，排除。
 2. **三值条件码**：`lt=(a<b); gt=(a>b); t=gt-lt ∈ {-1,0,+1}`（平衡三值 trit），统一 BEQ/BNE/BLT/BGE/BLTU/BGEU 六种比较；顺带消除 BEQ/BNE 原本对 `s()` 的重复调用（直接复用已算好的 `a/b`）。无符号比较用原始 `__uint128_t`。
@@ -189,11 +189,11 @@ word     = Σ tryte[i] * 3^(5i)          (mod 3^45)
 
 **性能基准（诚实结论）**：sum(20000) 与不可预测分支 randbr 两种负载下，无预测版 / `if` 版 / 原始基线吞吐均约 40–42 MIPS，**差异在测量噪声内**。原因：gcc -O3 已将简单 `if` 编译为 `cmov`（8 个），且解释器瓶颈在 switch 分发与逐 trit 内存访问，分支预测失败非热点。此优化的价值在于**面向无分支预测器的目标硬件**，而非加速当前 x86 上的解释执行。
 
-**交付物**：`trirv_vm.c`（无预测实现）、`trirv_vm`（无预测二进制）、`trirv_vm_predopt`（if 对照）、`trirv_vm_predforce`（禁用 if-conversion 的强制预测版）、`trirv_vm_portable`（可移植无预测版）、`trirv_perf_branch_bench.sh`（基准脚本）。
+**交付物**：`vm.c`（无预测实现）、`trirv_vm`（无预测二进制）、`trirv_vm_predopt`（if 对照）、`trirv_vm_predforce`（禁用 if-conversion 的强制预测版）、`trirv_vm_portable`（可移植无预测版）、`perf_branch_bench.sh`（基准脚本）。
 
 ## 12. 三值运算的三层性能优化（逐元素 / 向量化 / 并行）
 
-**背景**：纠正此前"AVX2 对三值运算无效"的粗结论——SIMD 其实把 min/max 阶段加速了 19.6×（117→6 cyc），但该阶段仅占基线 22%，所以整体看不出。真正的热点是 **unpack（9×128 位除法，\~****180 cyc）和 pack（45×乘加，\~****185 cyc），合计占 74%**。微基准 `trirv_trit_bench.c` 精确拆分了各阶段。
+**背景**：纠正此前"AVX2 对三值运算无效"的粗结论——SIMD 其实把 min/max 阶段加速了 19.6×（117→6 cyc），但该阶段仅占基线 22%，所以整体看不出。真正的热点是 **unpack（9×128 位除法，\~****180 cyc）和 pack（45×乘加，\~****185 cyc），合计占 74%**。微基准 `trit_bench.c` 精确拆分了各阶段。
 
 **① 逐元素优化（已落地，有效）**：
 
@@ -212,13 +212,13 @@ word     = Σ tryte[i] * 3^(5i)          (mod 3^45)
 
 **③ 并行（已落地，近线性）**：OpenMP 多实例批处理，三值密集负载 1→2→4 线程 = 7.00→13.00→26.23 MIPS（4 线程 3.75×）。
 
-**交付物**：`trirv_trit_bench.c`（阶段拆分微基准）、`trirv_perf_element_bench.sh`（三层整合基准）、`trirv_vm.c`（已集成 LUT 优化）、`trirv_verify_trit.c`（等价性验证）。
+**交付物**：`trit_bench.c`（阶段拆分微基准）、`perf_element_bench.sh`（三层整合基准）、`vm.c`（已集成 LUT 优化）、`verify_trit.c`（等价性验证）。
 
 ## 13. 无除法器优化（位移/乘法倒数替代 128 位 div）
 
 **目标**：消除 tritwise 取 tryte 时的 128 位硬件除法（此前 `a%243; a/=243` 编译成 9 次 `__udivmodti4` 库调用）。对无除法器的真实三进制硬件，这是必需项。
 
-**算法**（`trirv_vm.c`）：
+**算法**（`vm.c`）：
 
 - 恒等式 `2^64 = 75912527052302681×243 + 133`。
 - `div243(y)`（y\<2^64）：`q = mulhi(y, 75912527052302682)`；因 `MULT=ceil(2^64/243)` 的 mulhi 商误差至多 +1，用无分支 `q -= (q*243>y)`（编译成 `sbb`）修正。纯 `mul+imul+cmp+sbb`，零 div 指令。
@@ -232,7 +232,7 @@ word     = Σ tryte[i] * 3^(5i)          (mod 3^45)
 - 等价性：50 万组随机 × 3 模式，无除法器版与原版逐位比对不一致 = 0 → PASS；11 项差分全过；TMAX/TMIN/TNOT 专项全过。
 - 端到端吞吐持平（tri\_heavy 7.01→6.93 MIPS，噪声内）：TriRV 常数 243 除法已被 gcc 部分优化，且三值指令在总指令中占比低；但**架构上彻底消除除法器**，对目标硬件意义重大。并行仍近线性（1→2→4 线程 6.34→13.15→25.76 MIPS）。
 
-**交付物**：`trirv_vm.c`（已集成无除法器 divmod）、`trirv_trit_bench.c`（含 NO-DIV 基准）、`trirv_verify_trit.c`（含 nodev 等价性）、`trirv_perf_nodev_bench.sh`（整合基准）。
+**交付物**：`vm.c`（已集成无除法器 divmod）、`trit_bench.c`（含 NO-DIV 基准）、`verify_trit.c`（含 nodev 等价性）、`perf_nodev_bench.sh`（整合基准）。
 
 ## 14. u() 负数语义修复 + computed goto 分发引擎
 
@@ -254,7 +254,7 @@ word     = Σ tryte[i] * 3^(5i)          (mod 3^45)
 - OpenMP 多实例仍近线性：1→2→4 线程 = 41.76→78.14→103.27 MIPS（4 线程 2.47×）。
 - 结论：本轮**最高价值产出是修复负数正确性 bug**；computed goto 为架构层面的分发优化（对无分支预测的目标硬件有意义），在当前 x86 解释器上无显著收益。
 
-**交付物**：`trirv_vm.c`（已含 `vm_run_cg` + 修复的 `u()`）、`trirv_vm`（computed goto 二进制）、`trirv_vm_switch`（switch 对照）、`trirv_vm_portable`（可移植版）、`trirv_perf_dispatch_bench.sh`（整合基准，含负数回归）。
+**交付物**：`vm.c`（已含 `vm_run_cg` + 修复的 `u()`）、`trirv_vm`（computed goto 二进制）、`trirv_vm_switch`（switch 对照）、`trirv_vm_portable`（可移植版）、`perf_dispatch_bench.sh`（整合基准，含负数回归）。
 
 ## 12. 内存模型声明（ADR-37，2026-11-24）
 

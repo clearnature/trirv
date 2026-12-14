@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """trirv_float_libc_e2e —— musl_tri 浮点 libc 五函数契约（P4）。
 
-被测：musl_tri/strtod_tri.c（strtod+atof）、musl_tri/ecvt_tri.c（ecvt+fcvt+gcvt）。
+被测：musl_tri/strtod.c（strtod+atof）、musl_tri/ecvt.c（ecvt+fcvt+gcvt）。
 Oracle：Fraction 精确算术（宿主 Python 大整数）——"正确舍入"的定义本身，
 不依赖任何浮点实现。Oracle 自校验：对随机 double 的精确值必须与
-trirv_float.encode 逐位一致（见 §0）。
+float.encode 逐位一致（见 §0）。
 差分：guest（PyVM × C VM）字节级一致 + 对 oracle 一致。
 已知编译器限制：未初始化全局量从零页 207 号字线性铺开，超过 ~1000 词会
 踩进字符串/初始化全局区——本套件按 ≤40 case 分块规避（记入立项书 §5.6）。
@@ -31,8 +31,8 @@ from fractions import Fraction
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
 import _tf45_dec as D               # 共享判据（十进制文本 → TF45 raw 的精确有理数舍入）
 import _trvio
-import trirv_float as tf
-import trirv_vm as vm
+import float as tf
+import vm as vm
 
 QUICK = False
 def qcut(seq):
@@ -396,7 +396,7 @@ def suite_strtod():
         sp = _bootstrap.scratch("sd_e2e", "sd_main.c")       # 仓库草稿目录（项目文件不放系统 /tmp）
         with open(sp, 'w') as f:
             f.write(srcg)
-        py_out, c_out, exitc, err = run_guest(sp, [os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "libc-musl", "musl_tri", "strtod_tri.c")])
+        py_out, c_out, exitc, err = run_guest(sp, [os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "libc-musl", "musl_tri", "strtod.c")])
         if err:
             check("strtod 编译/运行 chunk@%d" % c0, err, None)
             continue
@@ -445,7 +445,7 @@ def suite_ecvt_fcvt_gcvt():
     # trirv 链接器对多单元全局槽不重定位：主文件的提升局部量/全局数组会与
     # 库单元全局在同一槽碰撞（实测 ec_core 的 g_ec_w 被踩后 ec_mul 死循环）。
     # 单 call 程序已证 48/48 全过（bisector），故按 call 隔离。
-    import trirv_vm as tvm
+    import vm as tvm
 
     def rd_word(buf, word_off):
         return sum(buf[word_off * 9 + k] * 243 ** k for k in range(9))
@@ -453,12 +453,12 @@ def suite_ecvt_fcvt_gcvt():
     def suite_one(fn_name, decl_head, call_specs, check_fn):
         MT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "libc-musl", "musl_tri")
         # TRV-TEMP-FLOAT-GUARD：ecvt/fcvt/gcvt 的 musl 原型是 double 形参——在本目标上就是 TF45 raw 载体，
-        # 库体是纯整数代码（strtod_tri.c 头注释）。2026-12-06 用户拍板：trirv_cc 的临时浮点拦截改在语义层
+        # 库体是纯整数代码（strtod.c 头注释）。2026-12-06 用户拍板：trirv_cc 的临时浮点拦截改在语义层
         # （只拒浮点算术 / 比较 / 真值 / 整浮转换），同类型载体搬运放行——库单元原生编译，不再经 long long
         # 载体副本。调用程序按真接口写：`double v;` 经指针别名写入 raw 位型再传参（与库内
         # `raw = *(int *)&value;` 同一惯用法）。此前调用程序声明的是 `int raw` 形参、把整数直接传给
         # 库里的 double 形参——那是跨单元看不见的 int→double 隐式转换，正是语义层要拒的写法。
-        LIBS = [os.path.join(MT, f) for f in ("ec_core_tri.c", "ecvt_tri.c", "fcvt_tri.c", "gcvt_tri.c")]
+        LIBS = [os.path.join(MT, f) for f in ("ec_core.c", "ecvt.c", "fcvt.c", "gcvt.c")]
 
         def one(item):
             k, (call_src, oracle_args) = item

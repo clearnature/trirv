@@ -13,7 +13,7 @@ import _bootstrap
 ROOT = _bootstrap._R
 TCC = os.path.join(ROOT, "tinycc/trirv-tcc")
 VM = os.path.join(ROOT, "vm/bin/trirv_vm")
-BIN = os.path.join(ROOT, "cc/trirv_bin.c")
+BIN = os.path.join(ROOT, "cc/bin.c")
 FLAGS = ["-nostdlib", "-nostdinc", "-DNULL=0", "-Dsize_t=unsigned",
          "-Dbool=int", "-Dtrue=1", "-Dfalse=0", "-D__TRIRV__=1",
          "-D__TRIRV_BINARY__=1", "-I", "cpp/c/port_tcc", "-I", "cpp/c",

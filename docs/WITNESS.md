@@ -2,7 +2,7 @@
 
 > witness-sat 形态产品化：昂贵求解产「结果 + 见证」，独立廉价校验器
 > 验见证不重做搜索。本文件 = 对外能力规格（v1，2026-11-26）。
-> 实现：libc-musl/musl_tri/witness_tri.c；契约：tests/trirv_witness_e2e.py
+> 实现：libc-musl/musl_tri/witness.c；契约：tests/trirv_witness_e2e.py
 > （**14 PASS / 0 FAIL**，py VM + CVM 双跑）。
 
 ## 对外承诺（产品要求）
@@ -22,7 +22,7 @@
 | 2 | W_REJECT_LL | 梅森 LL 证书末项不符 |
 | 4 | W_REJECT_HASH | 数据完整性见证不符 |
 
-## ABI v1（witness_tri.c）
+## ABI v1（witness.c）
 
 ### W1 图 3-着色见证校验
 ```c
@@ -53,7 +53,7 @@ int w_bn_product_check(int *a, int la, int *b, int lb,
 ```
 - recompute a·b（bn_mul_big）并逐肢比对 claim（bn_cmp）
 - work = 调用方缓冲 ≥ la+lb 肢；O(la·lb)
-- 需链接 bignum_tri.c（bn_mul_big/bn_cmp 跨 TU 绑定）
+- 需链接 bignum.c（bn_mul_big/bn_cmp 跨 TU 绑定）
 
 ## 已验证案例（契约钉死）
 

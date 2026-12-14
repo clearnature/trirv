@@ -25,7 +25,7 @@ TCC = os.path.join(ROOT, "tinycc", "trirv-tcc")
 CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
           "-Dtrue=1", "-Dfalse=0", "-D__TRIRV__=1",
           "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include"]
-TCC_LIBS = ["cpp/c/port/tri_port_rt.c", "cc/trirv_libc.c", "cc/trirv_musl.c",
+TCC_LIBS = ["cpp/c/port/tri_port_rt.c", "cc/libc.c", "cc/musl.c",
             "cpp/c/port_tcc/syscall_shim.c"]
 
 
@@ -42,8 +42,8 @@ def build_cc():
 def build_libs(cc, d):
     libs = []
     for nm, src, extra in [
-            ("libc", "cc/trirv_libc.c", []),
-            ("musl", "cc/trirv_musl.c", []),
+            ("libc", "cc/libc.c", []),
+            ("musl", "cc/musl.c", []),
             ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"])]:
         out = os.path.join(d, nm + ".trvo")
         r = run([cc, src, os.path.relpath(out, ROOT)] + extra, timeout=120)

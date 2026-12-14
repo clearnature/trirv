@@ -1,1 +1,1 @@
-cc/trirv_stdio.c
+cc/stdio.c

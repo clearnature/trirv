@@ -26,6 +26,14 @@ import re
 import subprocess
 import sys
 
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)                      # trirv_isa / trirv_float（vm/trirv_vm 的依赖）
 sys.path.insert(0, os.path.join(ROOT, "tests"))
@@ -57,7 +65,7 @@ def _cvm_exit(stderr):
 
 def _pyvm_exit(trv_abs):
     import _trvio
-    import trirv_vm as vm
+    import vm as vm
     with open(trv_abs, "rb") as fp:
         prog, mem, _ = _trvio.load_bytes(fp.read())
     return vm.VM(prog, mem_init=mem).run(max_steps=300000).exit_code
@@ -74,7 +82,7 @@ def build_toolchain(tree, out_dir, hostcc, vmcc="clang"):
             ("tricpp", [hostcc, "-std=gnu11", "-O2", "-I", cdir, "-o", tc["tricpp"]] + srcs),
             ("trirv_cc", [hostcc, "-std=gnu11", "-O2", "-o", tc["cc"], os.path.join(tree, "cc", "cc.c")]),
             ("trirv_vm", [vmcc, "-O2", "-I", tree, "-o", tc["vm"],
-                          os.path.join(tree, "vm", "trirv_vm.c"), "-lm"])):
+                          os.path.join(tree, "vm", "vm.c"), "-lm"])):
         r = _run(cmd, tree)
         if r.returncode != 0:
             raise SystemExit("构建 %s 失败: %s" % (name, r.stderr[-400:]))
@@ -95,7 +103,7 @@ def collect(tree, tc):
     """在 tree 上逐条生成记录（tree = 仓库根或 worktree 根；tc 的三项是可执行文件绝对路径）。"""
     os.makedirs(os.path.join(tree, WORK), exist_ok=True)
     libc = os.path.join(WORK, "libc.trvo")
-    r = _run([tc["cc"], "cc/trirv_libc.c", libc], tree)
+    r = _run([tc["cc"], "cc/libc.c", libc], tree)
     if r.returncode != 0:
         raise SystemExit("guest libc 构建失败: %s" % r.stderr[-300:])
     actual = {}

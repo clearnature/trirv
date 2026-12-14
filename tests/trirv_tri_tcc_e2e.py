@@ -27,7 +27,7 @@ import sys
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
 import _trvio
-import trirv_vm as vm
+import vm as vm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TCC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tinycc", "trirv-tcc")

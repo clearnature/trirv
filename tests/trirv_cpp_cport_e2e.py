@@ -30,7 +30,7 @@ def libc_args(tag, tmpdir):
         return []
     trvo = os.path.join(tmpdir, "trirv_libc.trvo")
     from _build_cache import ensure_trvo
-    _act, r = ensure_trvo(trvo, os.path.join(ROOT, "cc", "trirv_libc.c"))
+    _act, r = ensure_trvo(trvo, os.path.join(ROOT, "cc", "libc.c"))
     if r is not None and r.returncode != 0:
         return []
     return ["-l", trvo]
@@ -54,7 +54,7 @@ def run_py_pipeline(cfile, tag, tmpdir):
     sys.path.insert(0, os.path.join(ROOT, "tests"))
     sys.path.insert(0, os.path.join(ROOT, "vm"))
     import _trvio
-    import trirv_vm as vm
+    import vm as vm
     prog, mem, _ = _trvio.load_bytes(open(t_out, "rb").read())
     c = vm.VM(prog, mem_init=mem).run(max_steps=100000)
     return ("ok", c.exit_code)
@@ -78,7 +78,7 @@ def run_c_pipeline(tricpp_bin, cfile, tag, tmpdir):
     sys.path.insert(0, os.path.join(ROOT, "tests"))
     sys.path.insert(0, os.path.join(ROOT, "vm"))
     import _trvio
-    import trirv_vm as vm
+    import vm as vm
     prog, mem, _ = _trvio.load_bytes(open(t_out, "rb").read())
     c = vm.VM(prog, mem_init=mem).run(max_steps=100000)
     return ("ok", c.exit_code)

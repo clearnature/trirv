@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""F5 ABI 机读表锁：abi/trirv_abi.json 与规范文本、目标实测三方一致。
+"""F5 ABI 机读表锁：abi/abi.json 与规范文本、目标实测三方一致。
 
 三面核对：
   T  文本面：蓝图 STD-TRV-ABI-01 一节的度量表述与位运算黄金表逐条对得上 JSON；
@@ -25,7 +25,7 @@ from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
-ABI_JSON = os.path.join(ROOT, "abi", "trirv_abi.json")
+ABI_JSON = os.path.join(ROOT, "abi", "abi.json")
 BLUEPRINT = os.path.join(ROOT, "docs", "ARCH-ROUTE-B-BLUEPRINT.md")
 
 TYPE_SPELL = {

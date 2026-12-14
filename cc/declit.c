@@ -3,7 +3,7 @@
  *
  * 一份源码，两处包含（host/guest 同构，docs/hard-gates.md G-FLOAT-PARSE 第 7 条）：
  *   cc/cc.c                    #include "declit.c"           编译器的浮点字面量
- *   libc-musl/musl_tri/strtod_tri.c  #include "../../cc/declit.c"  guest 的 strtod / atof
+ *   libc-musl/musl_tri/strtod.c  #include "../../cc/declit.c"  guest 的 strtod / atof
  * 此前是两份互不相干的手写实现：编译器侧 = uint64 累加器 + 80 limb 的 TriBn（第 20 位回绕、
  * 10^772 起装不下、进位写反、无值域检查、遇 ' 即停），libc 侧 = base-10^16 的 96 位十进制大数
  * + 有损 sticky 走位（恰 20 位有效数字小 10 倍、超限后平局舍错、大指数慢到 VM 触顶）；
@@ -31,7 +31,7 @@
  *
  * 约定：值 = q × 3^(E − 29524 − 33)。归一化中间量 r = num/den ∈ [3^33, 3^34)，值 = r × 3^(−x)，
  *       E = 29524 + 33 − x；尾数舍入顶到 3^34 即 x 减一（3^34 = 3^33 × 3）。
- * 舍入 = TF45 的 round-to-nearest 半升，平局即升（float/trirv_float.py:239 的 2r ≥ den、
+ * 舍入 = TF45 的 round-to-nearest 半升，平局即升（float/float.py:239 的 2r ≥ den、
  *       TERNARY_FLOAT_PROPOSAL §6.3「三进制 round-to-nearest…不照搬 IEEE」）——字面量与算术
  *       同一条规则。TRV_DL_TIE_UP = 0 改为平局向零，仅供同构锁的变异自证用。
  *
@@ -47,7 +47,7 @@
  *       4.7 万位的数逐位长除是上亿次 limb 运算，guest VM 跑不动。
  *
  * 窗口路径（层 5′，TRV_DL_WINDOW）：精确路径建数是 O(指数²) 的 limb 运算——值域顶部的字面量
- *   （如 1e14086）在 guest 上要 6000 万步，超过 VM 的默认步数预算（5000 万，vm/trirv_vm.c）。
+ *   （如 1e14086）在 guest 上要 6000 万步，超过 VM 的默认步数预算（5000 万，vm/vm.c）。
  *   同一条算法、同一批原语，把 num/den 截成 TRV_DL_WIN 个 limb 的窗口先跑一遍：窗口模式
  *   （TrvDlBig.drop）下乘法溢出不再报错而是丢掉最低 limb，并显式维护误差界——
  *   真值 ∈ [M, M + err)×2^(32·sh)。收尾时只有当「真值区间整体落在同一个舍入格内」才出结果；

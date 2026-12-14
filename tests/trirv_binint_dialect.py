@@ -2,7 +2,7 @@
 """B1.1 `_BinInt(N)` 编译器降级契约（tri-tcc）。
 
 `_BinInt(N)`（N=8/16/32/64）以 45-trit 字承载二进制 raw；`+ - * & | ^
-~ << >>` 与比较在代码生成期降级到 `cc/trirv_bin.c` 的 `__bin_*`。
+~ << >>` 与比较在代码生成期降级到 `cc/bin.c` 的 `__bin_*`。
 本套件只测编译器接线（B1.0 已单测运行时算法）。
 """
 import os
@@ -14,7 +14,7 @@ import _bootstrap  # noqa: F401
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TCC = os.path.join(ROOT, "tinycc", "trirv-tcc")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
-LIB = os.path.join(ROOT, "cc", "trirv_bin.c")
+LIB = os.path.join(ROOT, "cc", "bin.c")
 CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
           "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include"]
 

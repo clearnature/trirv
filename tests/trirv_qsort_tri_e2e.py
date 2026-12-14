@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""trirv_qsort_tri_e2e —— musl_tri/qsort_tri.c（三进制原生 qsort）契约。
+"""trirv_qsort_tri_e2e —— musl_tri/qsort.c（三进制原生 qsort）契约。
 
 语义（C99 qsort）：对 base 起 nel 个、每个 width 字节的元素按 cmp
 回调排序。cmp(a,b)<0 → a 在前。本实现为 musl smoothsort 的三进制
@@ -15,7 +15,7 @@ import tempfile
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
 import _trvio
-import trirv_vm as vm
+import vm as vm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CVM = os.environ.get("TRIRV_VM_BIN", os.path.join(HERE, "..", "vm", "bin", "trirv_vm"))
@@ -85,7 +85,7 @@ int main(void) {
 }
 """
 
-tri_c = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "libc-musl", "musl_tri", "qsort_tri.c")
+tri_c = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "libc-musl", "musl_tri", "qsort.c")
 trvo = tempfile.mktemp(suffix=".trvo")
 r = subprocess.run([CC, tri_c, trvo], capture_output=True, text=True)
 check("qsort_tri 编译", r.returncode, 0)

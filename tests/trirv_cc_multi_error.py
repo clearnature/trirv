@@ -39,7 +39,7 @@ def diags(msg):
     """诊断行：去掉编译器自己的 [cc.c] 进度行，以及 parse_primary 诊断自带的记号转储行
     （"   tok[...]=..." 是该条诊断的一部分，不算另一条）。"""
     return [l for l in msg.split("\n")
-            if l and not l.startswith("[trirv_cc") and not l.startswith("   tok[")]
+            if l and not l.startswith("[cc.c") and not l.startswith("   tok[")]
 
 
 def compile_run(cc, src):

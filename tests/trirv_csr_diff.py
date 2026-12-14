@@ -5,8 +5,8 @@
 import struct, subprocess, sys, os
 import os
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_isa as isa
-from trirv_vm import s, u, VM, SYS_EXIT
+import isa as isa
+from vm import s, u, VM, SYS_EXIT
 
 e = isa.encode
 C = isa.CSR

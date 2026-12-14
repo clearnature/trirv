@@ -6,6 +6,14 @@ import os
 import subprocess
 import sys
 
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TRIRV_CC = os.path.join(ROOT, "cc", "bin", "trirv_cc")
 TRI_TCC = os.path.join(ROOT, "tinycc", "trirv-tcc")
@@ -79,7 +87,7 @@ def main():
     for name, rc, msg in per_file_matrix():
         print(f"  {name:28s} rc={rc} {msg}")
     print("== VM 文件 syscall 面 ==")
-    vm = open(os.path.join(ROOT, "vm", "trirv_vm.c"), errors="replace").read()
+    vm = open(os.path.join(ROOT, "vm", "vm.c"), errors="replace").read()
     for s in ("SYS_OPENAT", "SYS_READ", "SYS_LSEEK", "SYS_CLOSE", "SYS_FSTAT"):
         print(f"  {s:12s} {'YES' if s in vm else 'NO'}")
 

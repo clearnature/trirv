@@ -28,7 +28,7 @@ void longjmp(jmp_buf, int);
 - 返回值：`longjmp(env, v)` 恢复后表达式返回 `v ? v : 1`；
 - jmp_buf 64 字，实际使用 33 字（32 regs + PC）。
 
-VM 侧（`vm/trirv_vm.c`）：`SYS_TRI_SETJMP=5100`、`SYS_TRI_LONGJMP=5101`，
+VM 侧（`vm/vm.c`）：`SYS_TRI_SETJMP=5100`、`SYS_TRI_LONGJMP=5101`，
 边界检查 `a0+33*9 <= MEMSZ`，非法地址返回 `E_INVAL`。
 
 ### 1.3 验收

@@ -17,8 +17,8 @@
 | `docs/duodecimal/11-type-theory-presentation.md` | 八要素展示群（载体/生成元/关系/相位/时钟/归零/刚性/核对）；「要素数 8 ≠ 元素数 12」 |
 | `src/Sovereign/Synthesis/CRT/TQ10.agda` / `NumberTheory/LCM.agda` | `pack5/unpack5`：5 trit 打包字节（243 态） |
 
-ISA 侧：`isa/trirv_isa.py:4`（非平衡 0/1/2）、`vm/trirv_vm.c:558-572`
-（LUT 构造）、`vm/trirv_vm.c:1454-1458`（TAND/TOR/TNOT/TNEG/TSEXT）、
+ISA 侧：`isa/isa.py:4`（非平衡 0/1/2）、`vm/vm.c:558-572`
+（LUT 构造）、`vm/vm.c:1454-1458`（TAND/TOR/TNOT/TNEG/TSEXT）、
 `vm/trirv_vm.py:1115-1137`（PyVM 同源实现）。
 
 ## 2. 代数核心：对齐

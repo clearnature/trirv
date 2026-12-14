@@ -6,7 +6,7 @@
   2. 多 -l 顺序无关：库文件在主文件前后均可
   3. 重复定义检测：同一函数在两个文件定义 -> link error 退出码 1
   4. 原型声明：type name(参数表); 只签名无体，不参与代码生成
-  5. 正式分层：trirv_busybox.c -l trirv_musl.c -l trirv_crt.c
+  5. 正式分层：busybox.c -l musl.c -l crt.c
      （替代 Python 文本拼接，这就是真 musl 链接路径的最小语义）
   6. 拼接边界：文件末尾无换行时自动补（避免 token 粘连）
   7. 双 VM 一致
@@ -18,7 +18,7 @@ import tempfile
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
 import _trvio
-import trirv_vm as vm
+import vm as vm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CVM = os.environ.get("TRIRV_VM_BIN", os.path.join(HERE, "..", "vm", "bin", "trirv_vm"))
@@ -128,9 +128,9 @@ got, _ = run_py(*r)
 check("链接/原型+定义共存", got, 5)
 
 # ================ 5. 正式分层：busybox = musl + crt ================
-MUSL_P = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/trirv_musl.c")
-CRT_P = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/trirv_crt.c")
-BB_P = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/trirv_busybox.c")
+MUSL_P = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/musl.c")
+CRT_P = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/crt.c")
+BB_P = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/busybox.c")
 r = link_and_load(open(BB_P).read(), [MUSL_P, CRT_P])
 check("链接/busybox 分层编译", r is not None and not isinstance(r[0], str), True)
 prog, mem = r

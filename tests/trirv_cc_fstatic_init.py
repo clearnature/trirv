@@ -10,7 +10,7 @@
 判据（期望值不取自任何被测实现）：
   浮点字面量      tests/_tf45_dec.py 的 judge()（精确有理数、半升）
   整数 → TF45     exact_round(n, 1)：e ≤ 33 精确、否则除法取尾数且 2r ≥ den 进位
-                  ——与 float/trirv_float.h 的 tf_from_i128 同算法
+                  ——与 float/float.h 的 tf_from_i128 同算法
   TF45 → 整数     value_of(raw) 向零截断；Inf → 0（运行期 FCVT.W.T 的既定行为）；
                   有限值越出 45-trit 有符号范围 → 编译期必须响亮拒绝（C 未定义行为；
                   运行期给的是回绕值，编译期不复现垃圾）
@@ -50,7 +50,7 @@ import _tf45_dec as D  # noqa: E402
 
 VM = os.path.join(R, "vm/bin/trirv_vm")
 CC_SRC = os.environ.get("TRV_FSTATIC_CC_SRC") or os.path.join(R, "cc/cc.c")
-UNITS = (("libc", "cc/trirv_libc.c", None), ("musl", "cc/trirv_musl.c", None),
+UNITS = (("libc", "cc/libc.c", None), ("musl", "cc/musl.c", None),
          ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
 P33, P34, P35 = 3 ** 33, 3 ** 34, 3 ** 35
 HALF = (3 ** 45 - 1) // 2

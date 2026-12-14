@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """B1.0 二进制值运行时差分：tri-tcc guest vs Python 二进制语义。
 
-`cc/trirv_bin.c` 在 45-trit 字上实现 8/16/32/64-bit 二进制
+`cc/bin.c` 在 45-trit 字上实现 8/16/32/64-bit 二进制
 加/减/乘/位运算/移位/比较。本套件生成边界+随机用例，guest 逐结果
 输出 9-tryte 字，Python 按 2^n 二进制语义计算期望，逐项比较。
 """
@@ -15,7 +15,7 @@ import _bootstrap  # noqa: F401
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TCC = os.path.join(ROOT, "tinycc", "trirv-tcc")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
-LIB = os.path.join(ROOT, "cc", "trirv_bin.c")
+LIB = os.path.join(ROOT, "cc", "bin.c")
 CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
           "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include"]
 

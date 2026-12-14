@@ -25,7 +25,7 @@ def build_vm():
     os.makedirs(os.path.dirname(CVM), exist_ok=True)
     cmd = ["clang", "-O2", "-I", ROOT, "-DTRV_AUDIT_CANONICAL",
            "-DTRIRV_LOADFAST", "-DTRIRV_NOPRUN", "-DTRIRV_ARITHFAST",
-           "-o", CVM, os.path.join(ROOT, "vm/trirv_vm.c"), "-lm"]
+           "-o", CVM, os.path.join(ROOT, "vm/vm.c"), "-lm"]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         print("FAIL audit VM build: " + r.stderr[-300:])
@@ -107,7 +107,7 @@ def main():
                 "-D__TRIRV_BINARY__=1", "-D__TRIRV_MEM_BYTES__=1",
                 "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc",
                 "-I", ".", "-I", "tinycc/include"]
-        libs = ["cc/trirv_bin.c", "cc/trirv_mem_bytes.c"]
+        libs = ["cc/bin.c", "cc/mem_bytes.c"]
         smout = os.path.join(TMP, "selfhost_audit.trv")
         env = dict(os.environ, TRV_AUDIT_CANONICAL="1")
         r = subprocess.run([CVM, "-m", "20000000000", cc, "--"] + defs +

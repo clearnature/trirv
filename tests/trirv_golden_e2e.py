@@ -16,9 +16,9 @@ import struct
 import subprocess
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_isa as isa
-import trirv_vm as vm
-import trirv_float as tf
+import isa as isa
+import vm as vm
+import float as tf
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)

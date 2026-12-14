@@ -12,9 +12,9 @@
 
 开工验真四项（docs/ARCH-TRAMPO-PREFLIGHT.md 落档）：
   1. JALR 存在：op=6 I 型，VM exec `pc = align(rs1+imm)`，packed 流制严格
-     命中指令起点（vm/trirv_vm.py:1022-1034 Python、vm/trirv_vm.c:1937 C 一致）。
+     命中指令起点（vm/vm.py:1022-1034 Python、vm/vm.c:1937 C 一致）。
   2. AUIPC 存在但不可用：exec 语义 rd = PC + immraw*3^7——无符号、2187-tryte
-     粒度、不可负向（vm/trirv_vm.c:1939）。跳目标几乎不在 2187 边界且常在
+     粒度、不可负向（vm/vm.c:1939）。跳目标几乎不在 2187 边界且常在
      调用点前方 → 裁决书原案 "AUIPC+JALR" 不可行，改 LUI/ADDI 绝对装载。
   3. 汇编器是「多轮定点计数 + ASM_FINAL 编码 + write_trv2 delta 重写」结构；
      ADR-16 分支弛豫（rlx_mark → 计数占 2 槽 → 编码展开 → RELAX_HIT 外层
@@ -60,12 +60,12 @@ sys.path.insert(0, os.path.join(R, "tests"))
 sys.path.insert(0, os.path.join(R, "isa"))
 from _build_cache import (HOSTCC, HOST_STDCKDINT_INC, build_host_cc, ensure_trvo,
                           unity_deps)  # noqa: E402
-import trirv_isa as isa  # noqa: E402
+import isa as isa  # noqa: E402
 
 CCSRC = os.path.join(R, "cc/cc.c")
 VM = os.path.join(R, "vm/bin/trirv_vm")
 IMM13_LIM = 797161
-RUNTIME_UNITS = (("libc", "cc/trirv_libc.c", None), ("musl", "cc/trirv_musl.c", None),
+RUNTIME_UNITS = (("libc", "cc/libc.c", None), ("musl", "cc/musl.c", None),
                  ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
 _LIBS = None
 

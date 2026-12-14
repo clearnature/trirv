@@ -51,10 +51,10 @@ HOST_INC = HOST_STDCKDINT_INC                                     # 宿主列的
 # 不能 -I cpp/c/port 或 cpp/c/port_tcc：前者劫持宿主的 <stdio.h> <string.h>，后者是 tri-tcc 专用包装。
 CC = build_host_cc()
 CLANG = "/usr/bin/clang"
-LIBS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),
+LIBS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
         ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
 PINC = ["-I", "cpp/c/port"]
-TCC_LIBS = ["cpp/c/port/tri_port_rt.c", "cc/trirv_libc.c", "cc/trirv_musl.c",
+TCC_LIBS = ["cpp/c/port/tri_port_rt.c", "cc/libc.c", "cc/musl.c",
             "cpp/c/port_tcc/syscall_shim.c"]
 
 TYPES = ["signed char", "unsigned char", "short", "unsigned short", "int", "unsigned",

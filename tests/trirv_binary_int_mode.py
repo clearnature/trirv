@@ -3,7 +3,7 @@
 
 `int/unsigned/long` 映射到 `_BinInt(32/64)`；`char` 保持原生 1-tryte
 （源码 ASCII）。锁定：二进制哈希/移位/NUL 常量物化/指针索引/循环。
-运行时 `cc/trirv_bin.c` 通过 `__TRIRV_NO_BINARY_INT__` 排除自身重映射。
+运行时 `cc/bin.c` 通过 `__TRIRV_NO_BINARY_INT__` 排除自身重映射。
 """
 import os
 import subprocess
@@ -14,7 +14,7 @@ import _bootstrap  # noqa: F401
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TCC = os.path.join(ROOT, "tinycc", "trirv-tcc")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
-LIB = os.path.join(ROOT, "cc", "trirv_bin.c")
+LIB = os.path.join(ROOT, "cc", "bin.c")
 CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
           "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include"]
 

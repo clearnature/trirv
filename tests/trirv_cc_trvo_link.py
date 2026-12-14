@@ -47,7 +47,7 @@ import _bootstrap  # noqa: F401
 
 ROOT = _bootstrap._R
 VM = os.path.join("vm", "bin", "trirv_vm")
-PROD_LIBS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),
+PROD_LIBS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
              ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
 
 DECL = "int write(int fd, const void *buf, int n);\n"

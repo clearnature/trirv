@@ -38,8 +38,8 @@ def build_tricpp(out=None):
     trv = os.path.join(out, "tricpp.trv")
 
     steps = [
-        ("libc", [CC, "cc/trirv_libc.c", libc]),
-        ("musl", [CC, "cc/trirv_musl.c", musl]),
+        ("libc", [CC, "cc/libc.c", libc]),
+        ("musl", [CC, "cc/musl.c", musl]),
         ("port_rt", [CC, "cpp/c/port/tri_port_rt.c", rt, "-I", "cpp/c/port"]),
     ]
     for name, cmd in steps:

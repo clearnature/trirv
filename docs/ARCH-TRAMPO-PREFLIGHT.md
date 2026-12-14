@@ -16,8 +16,8 @@
 
 | # | 问题 | 结论 | 证据 |
 |---|---|---|---|
-| 1 | TRV2 有 JALR 吗 | **有**。op=6，I 型（rs1=trit9..12，imm=trit13..19）。VM exec：`pc = align(rs1+imm)`，packed 流制严格命中指令起点（未命中停机），槽制向下取整 | vm/trirv_vm.c:1937 / vm/trirv_vm.py:1022-1034；Python VM 语义实验（JALR ra 链接=JALR 下一条 tryte 8，绝对目标跳转、ra 回跳 slot3 全对） |
-| 2 | 有 AUIPC 吗 | **有但不可用于跳板**。exec 语义 `rd = PC + immraw*3^7`——无符号、2187-tryte 粒度、不可负向（跳目标常在调用点前方且几乎不在 2187 边界） | vm/trirv_vm.c:1939 `case OP_AUIPC:v->reg[rd]=u(oldpc+immraw*POW3[7])`。裁决书原案 "AUIPC+JALR" 不可行，改 LUI/ADDI 绝对装载 |
+| 1 | TRV2 有 JALR 吗 | **有**。op=6，I 型（rs1=trit9..12，imm=trit13..19）。VM exec：`pc = align(rs1+imm)`，packed 流制严格命中指令起点（未命中停机），槽制向下取整 | vm/vm.c:1937 / vm/trirv_vm.py:1022-1034；Python VM 语义实验（JALR ra 链接=JALR 下一条 tryte 8，绝对目标跳转、ra 回跳 slot3 全对） |
+| 2 | 有 AUIPC 吗 | **有但不可用于跳板**。exec 语义 `rd = PC + immraw*3^7`——无符号、2187-tryte 粒度、不可负向（跳目标常在调用点前方且几乎不在 2187 边界） | vm/vm.c:1939 `case OP_AUIPC:v->reg[rd]=u(oldpc+immraw*POW3[7])`。裁决书原案 "AUIPC+JALR" 不可行，改 LUI/ADDI 绝对装载 |
 | 3 | 汇编器单遍/多遍 | 多遍：多轮定点计数（while idx!=prev，2~3 轮收敛）+ ASM_FINAL 编码轮 + 外层 RELAX_HIT 弛豫迭代（≤6 轮）+ write_trv2 delta 重写。ADR-16 分支弛豫（rlx_mark→计数占 2 槽→编码展开→收敛）是成熟先例，veneer 挂同一框架 | cc/cc.c assemble_all；ADR-16 |
 | 4 | TRVO 跳板重定位 | **无需新机制**。TRVO 是文本汇编导出（LINE 记录）、导入端重汇编；TRV2 内部函数地址常量段（LINK.SYM_S/E/LBL + write_trv2 按 off[] 重编、NOP 填充）已是现成「地址随流重写」，veneer LUI 槽的 SYMRAW 表直接复用同一循环口径 | write_trv2 函数地址常量段重编循环 |
 

@@ -290,7 +290,7 @@ table/element（多表、类型哨兵 typeidx+1/0=null、越界/失配 trap）�
 入口可达性裁剪（未触达的 i64/f64 函数不再毒化整模块）、i32 结果内存
 通道 RESULT_ADDR=180（exit 通道 8 bit 保留历史契约）。
 
-**破案实录（防复发，详 wasm/trirv_wasm.py 注释）**：
+**破案实录（防复发，详 wasm/wasm.py 注释）**：
 ①br 携带值槽错位——携带值在当前栈顶槽，消费者按标签槽读，不重合必须
   逐槽搬家（_br_copy）；
 ②pop 借位寄存器撞名——pop("t0") 的 ADDI 覆写下层驻留值同名寄存器

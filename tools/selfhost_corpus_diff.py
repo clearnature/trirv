@@ -14,6 +14,14 @@ import os
 import subprocess
 import sys
 
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 SRC = os.path.join(ROOT, "cc", "cc.c")
@@ -60,8 +68,8 @@ def main():
         return 1
     libs = []
     for nm, src, extra in [
-            ("libc", "cc/trirv_libc.c", []),
-            ("musl", "cc/trirv_musl.c", []),
+            ("libc", "cc/libc.c", []),
+            ("musl", "cc/musl.c", []),
             ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"])]:
         lib = os.path.join(OUT, nm + ".trvo")
         r = run([stage0, src, rel(lib)] + extra, timeout=120)

@@ -14,13 +14,13 @@
   - `trirv_vm`：PGO + native，本机最优
   - `trirv_vm_portable`：`-O3` 无 native 依赖，跨机器兜底
 
-### 2. 乘法低半算法优化（trirv_vm.c）
+### 2. 乘法低半算法优化（vm.c）
 `MUL` 只需 `(x*y) mod 3^45`，原实现调用 `mul90()` 算完整 90 位积（81 次乘加）
 却丢弃高半。新增 `mul90_lo()` 只累加低 9 个 tryte（45 次乘加，−44%），
 switch 版与 computed-goto 版同步替换。
 
 ### 3. 修复跨平台微基准
-`trirv_trit_bench.c` 的 `rdtsc` 是 x86 指令，在 Apple Silicon 上无法编译——
+`trit_bench.c` 的 `rdtsc` 是 x86 指令，在 Apple Silicon 上无法编译——
 此前 C 层数据从未在本机验证过。改为 aarch64 `cntvct_el0` / x86 `rdtsc` / 纳秒兜底三分支。
 
 ## 吞吐对比（每档 5 次中位数，MIPS，越高越好）
@@ -39,7 +39,7 @@ switch 版与 computed-goto 版同步替换。
 - `trirv_difftest.py`（Python VM vs 优化后 C VM）: 11/11
 - 12 套 e2e：全部通过（array/ptr/struct/stackargs/vararg/malloc/syscall/byvalue/fmt/csr/multiarray/cc/e2e）
 - fuzz：ALU 1500 / MEM 1000 / CSR 800 例全 MATCH
-- `trirv_mdiff.py`: 700/700；`trirv_adiff.py`: 单线程/SMP 全 PASS
+- `trirv_mdiff.py`: 700/700；`adiff.py`: 单线程/SMP 全 PASS
 
 ## 与本地 M2 原生的实测差距（同算法、内部计时、防闭式）
 
@@ -90,7 +90,7 @@ C VM 内建 OpenMP 多实例（`-fopenmp`，`-t N`）。M2 实测总吞吐扩展
 单程序延迟不变（各实例独立跑同一程序）。
 
 ### 向量化：标量 ISA 下无正收益（已实测）
-`trirv_trit_bench.c` 拆分验证：一个 45-trit word 占满 128 位，SIMD 只能处理单个标量；
+`trit_bench.c` 拆分验证：一个 45-trit word 占满 128 位，SIMD 只能处理单个标量；
 min/max 的 AVX2 版虽快 19.6×，但仅占基线 22%，整体无感；查表 gather 因表小、L1 命中，
 gather 开销反超标量。三值 min/max 的查表是波特尔瓶颈，非算力瓶颈。
 结论：要向量化必须改 ISA 为「一条指令批量处理 N 个 word」（SIMD 扩展），属架构级改动。
@@ -138,7 +138,7 @@ gather 开销反超标量。三值 min/max 的查表是波特尔瓶颈，非算�
 
 ## 指令膨胀的根因：编译器无优化 pass（逐条反汇编实证）
 
-`while(i<N){s=s+i; i=i+1;}` 用 `trirv_cc.py` 编译后，循环体实测 **70 条/迭代**，
+`while(i<N){s=s+i; i=i+1;}` 用 `cc.py` 编译后，循环体实测 **70 条/迭代**，
 反汇编按功能分类如下（同一算法 clang -O2 原生约 4 条）：
 
 | 类别 | 条数 | 说明 |
@@ -149,7 +149,7 @@ gather 开销反超标量。三值 min/max 的查表是波特尔瓶颈，非算�
 | ADD | 4 | 真正的算术（地址计算 + 2 次 s=s+i / i=i+1） |
 | LUI/SLT/BEQ/JAL | 4 | 常量高位 / 比较 / 循环分支 / 跳回 |
 
-**58/70 = 83% 是纯栈搬运**，只有 6 条在做有意义的计算。`trirv_cc.py` 是纯栈式求值
+**58/70 = 83% 是纯栈搬运**，只有 6 条在做有意义的计算。`cc.py` 是纯栈式求值
 （CodeGen.push/pop 各展开成 SW/LW+ADDI 两条），且 `grep` 确认**没有任何优化 pass**：
 无常量折叠、无Copy Propagation、无死代码消除、无寄存器分配、无窥孔优化。
 每个 `a+b` 都机械地"算a→压栈→算b→压栈→弹a弹b→ADD→压回"。
@@ -324,7 +324,7 @@ git checkout main          # 回到稳定交付版
 ## 编译期：Python 栈式 → C 寄存器式（工具链本体）
 
 上一轮把「指令膨胀」和「解释器分发」分开归因后，剩下的问题在**工具链本身**：
-`trirv_cc.py` 每编译一个程序都要付 Python 解释器启动 + 逐条字符串拼装的代价。
+`cc.py` 每编译一个程序都要付 Python 解释器启动 + 逐条字符串拼装的代价。
 `cc.c` 把词法/解析/类型/代码生成/汇编/打包做成单个二进制，并成为默认后端
 （`trirv_cc_backend.compile_c`）；Python 版保留为语义基准与未实现特性的兜底。
 

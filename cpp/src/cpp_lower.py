@@ -23,6 +23,7 @@ from cpp_parser import (New, DeleteStmt, CtorDecl, CopyInit, NamedCast, Throw, T
 from cpp_mangle import mangle_method
 from cpp_types import tref, type_name, TRef, TPtr, TInt, TChar
 
+
 BASE_KEY = "__base"
 
 

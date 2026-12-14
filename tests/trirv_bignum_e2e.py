@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """trirv_bignum_e2e —— 三值无限精度整数库 bignum_tri 契约（科学计算模块）。
 
-lib 侧（libc-musl/musl_tri/bignum_tri.c）：base-3^13 多肢 bignum 全 API
+lib 侧（libc-musl/musl_tri/bignum.c）：base-3^13 多肢 bignum 全 API
 （from_int/mul_small/div_small/dec_one/mul_big/cmp/base_str）。
 驱动：200! / 2^127−1（M_127）/ 3^1000 / (3^500+123)(3^500+77)
 的**十二进制**串逐字符对 trirv_base12 oracle；另验 3^1000 的三进制串；
@@ -14,14 +14,14 @@ import tempfile
 
 import _bootstrap  # noqa: F401
 import _trvio
-import trirv_vm as vm
+import vm as vm
 sys.path.insert(0, os.path.join(_bootstrap._R, "tools"))
-import trirv_base12 as b12
+import base12 as b12
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CC = os.path.join(HERE, "..", "cc", "bin", "trirv_cc")
 CVM = os.path.join(HERE, "..", "vm", "bin", "trirv_vm")
-LIB = os.path.join(HERE, "..", "libc-musl", "musl_tri", "bignum_tri.c")
+LIB = os.path.join(HERE, "..", "libc-musl", "musl_tri", "bignum.c")
 
 passed = failed = 0
 

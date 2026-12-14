@@ -21,9 +21,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TCC = os.path.join(ROOT, "tinycc", "trirv-tcc")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 LIBS = [
-    "cc/trirv_bin.c",
-    "cc/trirv_guest_math.c",
-    "cc/trirv_mem_bytes.c",
+    "cc/bin.c",
+    "cc/guest_math.c",
+    "cc/mem_bytes.c",
     "cpp/c/port_tcc/syscall_shim.c",
 ]
 CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",

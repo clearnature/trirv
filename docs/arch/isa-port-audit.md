@@ -9,8 +9,8 @@
 | 角色 | 文件 | 规模 |
 |---|---|---|
 | ISA 规范（语义与编码） | [`../ternary-isa-design.md`](../ternary-isa-design.md) | opcode 分配表 + TT 扩展 + F 扩展 |
-| **目标机解码表（权威）** | `vm/trirv_vm.c:225` `IDEFS[]` | **109 个 `(op,funct,funct2,fmt)` 三元组** |
-| Python 汇编器 | `isa/trirv_isa.py:146` | 109 条名 |
+| **目标机解码表（权威）** | `vm/vm.c:225` `IDEFS[]` | **109 个 `(op,funct,funct2,fmt)` 三元组** |
+| Python 汇编器 | `isa/isa.py:146` | 109 条名 |
 | tri-tcc 后端 | `tinycc/tri-isa.h` | 111 条 `TRI_*_OP` |
 | **被测对象** | `cc/cc.c:289` `ITAB[]` | **79 个条目**（删 `SEQ`/`SNE` 前 81），覆盖 74 个三元组 |
 
@@ -67,14 +67,14 @@ ITAB 里 VM 解不出的算「死条目」。按四元组比对，不看名字�
 | F 比较 | `FEQ` `FLT` `FLE` | 双档（funct2 = 0 / 1） | 6 |
 | F 转换 | `FCVT.W` `FCVT.F` `FCVT.W.T` | **单档**（`funct` 5/7/8，funct2 恒 0） | 3 |
 
-**关键事实（推翻「某一档未解封」的前提）**：`vm/trirv_vm.c:263-272` 里 **TF20 与 TF45 两档都在 `IDEFS[]`**
+**关键事实（推翻「某一档未解封」的前提）**：`vm/vm.c:263-272` 里 **TF20 与 TF45 两档都在 `IDEFS[]`**
 （`{19,0,1}` 与 `{19,0,0}` 成对，`{21,0,1}` 与 `{21,0,0}` 成对，`{20,1,0}`/`{20,0,0}` 亦然）。
-`funct2` 在运行时经 `Inst.funct2` 传入（`vm/trirv_vm.c:280` 注释：「档位由运行期 `in->funct2` 已定」）。
+`funct2` 在运行时经 `Inst.funct2` 传入（`vm/vm.c:280` 注释：「档位由运行期 `in->funct2` 已定」）。
 **所以不存在「TF20 已解封、TF45 未解封」这种分裂**：VM 两档都能解码执行。
 
 真正的分界在**后端**，不在解码表：`trirv_cc` 至今**没有任何浮点 codegen**
 （`AUIPC/MRET/WFI/LRW/AMO*/F*` 作为发射助记符的出现次数均为 0，见 §3）。
-libc 侧的 `double` 在本 ABI 是 **TF45 raw 载体**（9 tryte 整数字，`libc-musl/musl_tri/ecvt_tri.c:4`
+libc 侧的 `double` 在本 ABI 是 **TF45 raw 载体**（9 tryte 整数字，`libc-musl/musl_tri/ecvt.c:4`
 的 `TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3`），走整数搬运，**不经过 F 指令**。
 
 ## 2. 豁免清单（逐条写依据；`LOCK-ITAB-01` 的判据表）
@@ -138,9 +138,9 @@ libc 侧的 `double` 在本 ABI 是 **TF45 raw 载体**（9 tryte 整数字，`l
 | 层 | 位置 | 回答什么 |
 |---|---|---|
 | ① ISA 设计文档 | `docs/ternary-isa-design.md` | 规范上该不该有 |
-| ② Python 汇编器 | `isa/trirv_isa.py` `INST` 表 | 参考实现认不认 |
+| ② Python 汇编器 | `isa/isa.py` `INST` 表 | 参考实现认不认 |
 | ③ tri-tcc 后端 | `tinycc/tri-isa.h`（`TRI_<NAME>_OP`） | 另一条前端认不认 |
-| ④ VM 解码表 | `vm/trirv_vm.c` `IDEFS[]` | 能不能执行 |
+| ④ VM 解码表 | `vm/vm.c` `IDEFS[]` | 能不能执行 |
 
 `SEQ`/`SNE` 实测：**isa=0 · py=0 · tcc=0 · vm=0**，四层全不认；ITAB 原注释自称「占位, 用 SUB+SLTIU 代替」，
 加入历史可追到编译器初版 `cd880c3`（早于任何规范表述）。→ 情形 B，删 ITAB 成立。
@@ -156,7 +156,7 @@ libc 侧的 `double` 在本 ABI 是 **TF45 raw 载体**（9 tryte 整数字，`l
 
 ### 5.2 寄存器面：两套表，不许合并（`02b-0`）
 
-VM 里浮点寄存器是**独立的寄存器文件** `freg[32]`（`vm/trirv_vm.c:365`），与整数 32 个寄存器不通用。
+VM 里浮点寄存器是**独立的寄存器文件** `freg[32]`（`vm/vm.c:365`），与整数 32 个寄存器不通用。
 前端因此要有**独立的** `FRTAB`（`f0..f31`）与 `freg_ck`，不复用 `REGTAB`：
 
 - 复用会让 `FADD x1, x2, x3` 通过校验（`x1` 是合法整数名），把 1/2/3 当 f 号编出去；

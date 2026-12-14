@@ -33,8 +33,8 @@ DEFS = [
     "-I", ".", "-I", "tinycc/include",
 ]
 LIBS = [
-    "cc/trirv_bin.c", "cc/trirv_guest_math.c", "cc/trirv_mem_bytes.c",
-    "cpp/c/port/tri_port_rt.c", "cc/trirv_musl.c", "cc/trirv_libc.c",
+    "cc/bin.c", "cc/guest_math.c", "cc/mem_bytes.c",
+    "cpp/c/port/tri_port_rt.c", "cc/musl.c", "cc/libc.c",
     "cpp/c/port_tcc/syscall_shim.c",
 ]
 

@@ -5,9 +5,9 @@ int* 9-tryte 步长、strlen/strcpy 风格循环。验证后回归既有工具�
 """
 import os
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_cc_backend as cc
-import trirv_isa as isa
-import trirv_vm as vm
+import cc_backend as cc
+import isa as isa
+import vm as vm
 
 S = isa.to_signed_word
 MOD = isa.MOD_X

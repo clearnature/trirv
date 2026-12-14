@@ -8,7 +8,7 @@
 
 写定义前做全库检索，发现 F1–F7 没有一份权威的逐项文案，只有三处零散且互不相同的说法：
 
-1. `ROADMAP-TRIRV-SYS-T1-T9.md` T5：「把 F1–F7（清除 `float/trirv_float.h` 中宿主 `double`/`math.h` 回退路径）的测试从单点标量扩展到全域网格矩阵」——把七项整体当作浮点回退清理；且第 79 行明文 **F5 = Python oracle 同步**。
+1. `ROADMAP-TRIRV-SYS-T1-T9.md` T5：「把 F1–F7（清除 `float/float.h` 中宿主 `double`/`math.h` 回退路径）的测试从单点标量扩展到全域网格矩阵」——把七项整体当作浮点回退清理；且第 79 行明文 **F5 = Python oracle 同步**。
 2. `cpp/README.md` 第 19 行：「F1–F7 七 bug + G1–G5 修复」——指 C++ 回审的七个 bug，与浮点无关。
 3. 历史记忆 `tmp/routeb/step6/land/mem_dry/MEMORY.md` 第 20 行：列出 **八项**根因（2026-12-03 快照）：`tf_add` >44 gap、`tf_divf` 仍 FPU、`tf_sqrt` 仍 FPU、`_Alignas` 原始对齐字节/布局、`_BitInt` TriRV 目标拒绝、三向差分缺统一 runner、`trirv_native` 仍 TU 级 `tri_binary_int`、ELF ET_REL 仅序列化无 reloc/loader。
 
@@ -33,11 +33,11 @@
 
 | 项 | 定义 | 历史根因 | 当前态（2026-12-11 实测） | 解封期验收判据 |
 |---|---|---|---|---|
-| **F1** | `tf_add` 大指数差（>44）的整数精确对阶 | 旧 double fallback 引入额外舍入误差 | **已销项**：`float/trirv_float.h:307-313` 已是整数精确对阶，注释明写「旧 double fallback 反而可能引入额外舍入误差」 | 机检锁钉住「不得回潮 double 对阶」；网格对拍覆盖 >44 gap |
+| **F1** | `tf_add` 大指数差（>44）的整数精确对阶 | 旧 double fallback 引入额外舍入误差 | **已销项**：`float/float.h:307-313` 已是整数精确对阶，注释明写「旧 double fallback 反而可能引入额外舍入误差」 | 机检锁钉住「不得回潮 double 对阶」；网格对拍覆盖 >44 gap |
 | **F2** | `tf_divf` / `tf_sqrt` 的 FPU 依赖（两项合并） | 除法与开方是否走 `double` | **已销项（验真订正）**：`tf_divf` 全程整数（`:377-414`）；`tf_sqrt:439-440` 的 `sqrt((double))*pow` 只在 `j<0` 次正规防御支触发，而 `double mant` 是分离表示设计（文件头第 4 行），预言机 `f_sqrt` 同支同构用 `math.sqrt`，现有 fuzz 全正规数不覆盖该支，且不在解封 codegen 路径上 | 不列为解封缺口；若彻底去 double 须 C 与预言机两侧同批改整数 `isqrt` 并补次正规用例——另立独立节点 |
 | **F3** | `_Alignas` 保留原始对齐字节与布局语义 | `SymAttr.aligned` 仅存 log2+1、parser 存 2^k、struct 硬编码 9 | **已销项**：`SymAttr.aligned` 原始值字段已落地（`cc/cc.c:2084`），ADR-55 将 ALND 改堆上翻容（原 256 静默丢对齐已修） | 机检锁钉住原始值保留；`trirv_cc_alnd.py` 保持绿 |
 | **F4** | `_BitInt` 的 TriRV 目标语义 | 目标拒绝是否与 C23 支持表冲突 | **已按 ADR-43 收敛**：≤64 标量快路径、>64 诚实拒绝是既定决策，不是 bug（`FEATURE-WIDTH-SUPPORT.md:52`、`ADR-ROUTE-B-CONVERGENCE.md:68`） | 不改语义；仅在对拍中确认「拒绝」为诚实诊断而非静默错编 |
-| **F5** | Python 精确有理数预言机同步 + 三向差分统一 runner | 预言机期望值禁 double；三向差分缺统一 runner | **部分销项**：预言机 `float/trirv_float.py` 已 540 行（`f_add/f_mul/f_div/f_sqrt/f_cmp` 全在）；三向差分 `tools/three_way_c.py` 与 `trirv_three_way.py` 已登记门禁。缺的是把全域网格矩阵铺到 F1–F7 | 按 T5 建网格矩阵框架；每函数逐 trit 对拍；预言机输出禁 double（机检） |
+| **F5** | Python 精确有理数预言机同步 + 三向差分统一 runner | 预言机期望值禁 double；三向差分缺统一 runner | **部分销项**：预言机 `float/float.py` 已 540 行（`f_add/f_mul/f_div/f_sqrt/f_cmp` 全在）；三向差分 `tools/three_way_c.py` 与 `trirv_three_way.py` 已登记门禁。缺的是把全域网格矩阵铺到 F1–F7 | 按 T5 建网格矩阵框架；每函数逐 trit 对拍；预言机输出禁 double（机检） |
 | **F6** | `trirv_native` TU 级 `tri_binary_int` | 仍以 TU 级二进制整数为载体 | **冻结面，不在本解封工作面**：实现位于 `tinycc/tccgen.c` / `tcc.h` / `C23-SUPPORT.md`，受 ADR-17 冻结白名单约束 | 解封期不改；若 tri-tcc 列因冻结拒收某形态，走 D3 双列豁免 |
 | **F7** | ELF ET_REL 的 reloc/loader | 仅序列化、无 reloc/loader（历史标注「可选互操作」） | **冻结面，非解封前置**：实现位于 `tinycc/tccelf.c` / `tri-link.c`，历史即标可选 | 不列为 M3.5 硬前置；如需互操作另立节点 |
 
@@ -47,8 +47,8 @@
 
 初稿把 F2 的 `tf_sqrt:439-440` 判成「真 FPU 回退、P2 去 FPU」，是只看 `sqrt((double))` 字面量的误判。按用户纪律做实测后订正：
 
-1. **`double mant` 是设计，不是回退**：文件头第 4 行明写「mant 走宿主 FPU（恒在 [1,3)），exp3 走整数 ALU」——分离表示的范式就规定 mant 是 host double、exp3 走整数。把 `tf_ratio`/`tf_dec`/`tf_compose`/`tf_norm`/`TFVal.mant` 当作「待清 double 回退」会与预言机 `trirv_float.py:decompose` 的自身设计冲突。
-2. **`tf_sqrt` 的 `j<0` 防御支预言机侧同构用 double**：`trirv_float.py:f_sqrt`（`:450`）在 `j<0` 时同样调 `math.sqrt(float(M)) * 3.0**(ee/2)` 再经 `_norm`（其内部又用 double）。两侧同一条支用同一公式，逐 trit 对拍本就一致——不构成「跨 VM 精度漂移」缺口。
+1. **`double mant` 是设计，不是回退**：文件头第 4 行明写「mant 走宿主 FPU（恒在 [1,3)），exp3 走整数 ALU」——分离表示的范式就规定 mant 是 host double、exp3 走整数。把 `tf_ratio`/`tf_dec`/`tf_compose`/`tf_norm`/`TFVal.mant` 当作「待清 double 回退」会与预言机 `float.py:decompose` 的自身设计冲突。
+2. **`tf_sqrt` 的 `j<0` 防御支预言机侧同构用 double**：`float.py:f_sqrt`（`:450`）在 `j<0` 时同样调 `math.sqrt(float(M)) * 3.0**(ee/2)` 再经 `_norm`（其内部又用 double）。两侧同一条支用同一公式，逐 trit 对拍本就一致——不构成「跨 VM 精度漂移」缺口。
 3. **该支现有测试不覆盖**：`tests/trirv_float_arith_fuzz.py:rand_raw` 取 `e∈[1,max_exp)`、`m∈[P_NORM,P_MANT)`，全是正规数，不生成 `E=0` 次正规；`j<0` 只在极端指数差下触发，fuzz 3000 对从未命中。且该支不在 M3.5 解封的 codegen 路径上。
 4. **处置**：F2 的这条支**不列为解封待办**，销项为「预言机与实现在次正规防御支上共用 double 的既有设计，非确定性缺口」。若要彻底消除 double（超出 M3.5 范畴），须 C 与 Python **两侧同批改**为整数 `isqrt` 统一路径并补次正规用例——另立独立节点，不混入解封批次。
 
@@ -61,7 +61,7 @@
 | P3 全域网格矩阵（T5） | 初验时全库无「网格矩阵」测试实现，只有 ROADMAP/ADR 文档提法；现有 `trirv_float_arith_fuzz.py` 是 3000 对随机正规数（`rand_raw`: `e∈[1,max_exp)`、`m∈[P_NORM,P_MANT)`），非网格矩阵 | **真缺口，已落地**：新增 `tests/trirv_float_grid.py`（39 例五类网格：极小/极大指数差 9+9、边界舍入 6、连续累乘 6、符号翻转 9；add/sub/mul/div/sqrt/cmp 逐 trit 对拍；`--red` 变异真生效自检，精确命中 1 例）。范围按「正规数域 + 边界」定，不含 F2 次正规防御支 |
 | P4 浮点三列差分（T6） | 浮点套件只有双 VM 差分（`trirv_float_isa_e2e` 39 项）、精确 fuzz 3000 对、host 精确编码；C23 三列差分（`trirv_c23_features_diff` 63 例、`trirv_stdckdint_diff` 三列各 18020 例、`trirv_three_way`）均不涉及浮点 | **真缺口但当前不可做**：`clang vs trirv_cc vs tri-tcc` 浮点三列需 cc 侧先有 F 后端（批次 2 D2），依赖解封；排序挪到批次 2 之后 |
 
-**「预言机禁用 double」歧义澄清**：ROADMAP T5「预言机输出为精确有理数/整数，禁止用 double 作期望值来源」与 `trirv_float.py:decompose` 的 `mant = M / P_NORM`（host double）不矛盾——前者说的是**期望值输出**（`f_add/f_mul/f_div/f_sqrt/f_cmp` 均返回 raw 整数），后者是**内部计算载体**（分离表示设计，文件注释明写「唯一进 FPU 的量」）。不得据后者把 P3 做成「清 oracle 的 double」。
+**「预言机禁用 double」歧义澄清**：ROADMAP T5「预言机输出为精确有理数/整数，禁止用 double 作期望值来源」与 `float.py:decompose` 的 `mant = M / P_NORM`（host double）不矛盾——前者说的是**期望值输出**（`f_add/f_mul/f_div/f_sqrt/f_cmp` 均返回 raw 整数），后者是**内部计算载体**（分离表示设计，文件注释明写「唯一进 FPU 的量」）。不得据后者把 P3 做成「清 oracle 的 double」。
 
 ## 与解封批次的关系
 
@@ -117,7 +117,7 @@ B1 原任务措辞「在 `trirv_cc` 记录字里给 TF45 类型表示」经源�
 用户裁决：**按四步推进 B3，地基笔按「freg 发射原语 + 机器码与 ISA 逐位一致自检 + 红自证 + 账本/门禁」独立验收，不把 eval 接入硬塞进地基笔**——每步原子可回滚、零静默错编风险。本笔落地：
 
 - **`emit_frr`（`cc/cc.c`）**：freg 专用 R 型发射原语。与 `emit_rr` 的差别是**编号空间与失败纪律**：只接 F 算术族（ITAB `op=19`），fd/fs1/fs2 必须 `0..31`，非法一律 `return -1` 且**不产出记录**；绝不用 `regname()` 回退文本（那会把整数编号当 freg 编出静默错值）。字段打包 `rd=fd / rs1=fs1 / rs2=fs2`，标 `TY_SRC_NA`（编译器合成）。**当前唯一调用方是白盒自检**，不碰 `eval()` / `TPOOL` / `fsem` 拦截——调用面封闭由机检锁钉死。
-- **`fcode_selftest`（`TRV_FCODE_SELFTEST=1`，main 早期返回、只报不写产物）**：6 组 FADD/FSUB/FMUL/FDIV 边界寄存器号（含 f0/f31/中间值）经 `emit_frr → rec_encode` 编码，与 `isa/trirv_isa.py:encode` 离线逐位生成的固化期望值比对；另 5 组越界 + 1 组非 F opcode（ADD）必须被拒且不产记录。实测 `FCODE_SELFTEST 18/18`。
+- **`fcode_selftest`（`TRV_FCODE_SELFTEST=1`，main 早期返回、只报不写产物）**：6 组 FADD/FSUB/FMUL/FDIV 边界寄存器号（含 f0/f31/中间值）经 `emit_frr → rec_encode` 编码，与 `isa/isa.py:encode` 离线逐位生成的固化期望值比对；另 5 组越界 + 1 组非 F opcode（ADD）必须被拒且不产记录。实测 `FCODE_SELFTEST 18/18`。
 - **`tests/trirv_cc_freg_emit.py`（21 项）**：源码文本锁 + 白盒探针 + `isa.encode` **独立复算**固化期望值（防期望表自身写错）+ 既有 `FREG_SELFTEST 40/40` 不回归；`--red` 四种变异（字段换位 / 越界上界放宽 / opcode 白名单放进 ADD / 期望值改错 1）全部真生效且探针必红。
 - **源码指纹变更**：`33fbd6a16ead6325` → `46fe0ed47720c2ac`（14,457 → 14,529 行）。这是解封线第一笔真正改 `cc/cc.c` 的源码笔；账本条目自带新指纹 + `heap_peak_tryte` + `ratchet`。
 
@@ -134,7 +134,7 @@ B1 原任务措辞「在 `trirv_cc` 记录字里给 TF45 类型表示」经源�
 
 **边界纪律（不越界到 B3-3/B3-4）**：`load_mem/store_mem` 的类型分派**不改**——`float_guard` 放行「同类型 9-tryte 载体搬运」，guest libc 的 ecvt/fcvt/gcvt 以 `double` 形参 = TF45 raw 整数载体原生编译，一刀切切到 freg 会打破该豁免面，属静默回归。`emit_flw/emit_fsw` 当前调用面封闭，只在白盒自检；把值域切换接进 `eval`/`load_mem` 并让 `emit_frr` 进入生产调用面，是 B3-3（字面量 TF45 编码 + eval 算术发射）的事。本批是第二块地基，零端到端影响。
 
-- **`fmem_selftest`（`TRV_FMEM_SELFTEST=1`，main 早期返回、只报不写产物）**：8 组 FLW/FLW.S/FSW/FSW.S 边界寄存器号（f0/f31/中间值 × 立即数 0/100/−40）经 `emit_flw/emit_fsw → rec_encode` 与 `isa/trirv_isa.py:encode` 离线逐位对拍；另 5 组越界（freg 与 base 各越上下界）必须被拒且不产记录。实测 `FMEM_SELFTEST 26/26`。
+- **`fmem_selftest`（`TRV_FMEM_SELFTEST=1`，main 早期返回、只报不写产物）**：8 组 FLW/FLW.S/FSW/FSW.S 边界寄存器号（f0/f31/中间值 × 立即数 0/100/−40）经 `emit_flw/emit_fsw → rec_encode` 与 `isa/isa.py:encode` 离线逐位对拍；另 5 组越界（freg 与 base 各越上下界）必须被拒且不产记录。实测 `FMEM_SELFTEST 26/26`。
 - **`tests/trirv_cc_fmem_move.py`**：源码文本锁 + `isa.encode` 独立复算固化期望值（防期望表自身写错）+ 三探针不回归（FMEM 26/26 / FCODE 18/18 / FREG 40/40）+ 调用面封闭断言（不进 eval/load_mem/store_mem）；`--red` 五种变异——字段打包换位、越界上界放宽、**FSW 编码分支删除（核心缺陷回退）**、档位硬编码退化（FLW.S→FLW）、期望值改错 1——全部真生效且探针必红（34/0 → --red 44/0）。ASan/UBSan 编译下三探针零报错。
 - **源码指纹变更**：`46fe0ed47720c2ac` → `85da46faeb29ac6e`（14,529 → 14,621 行）。
 
@@ -146,12 +146,12 @@ B1 原任务措辞「在 `trirv_cc` 记录字里给 TF45 类型表示」经源�
 
 | 真缺口 | 实测 | 本笔落点 |
 |---|---|---|
-| 输入是 binary64 位模式而非十进制文本 | 原型实测：十进制精确值 1/10 编码 `0x…2A1`，binary64 桥（strtod→`0x3FB999999999999A`→编码）得 `0x…2A2`，差 1 ulp。**U1-2 口径修正（回归 ADR-56 D3）**：权威 = **精确有理数**（Fraction 正确舍入）= `0x…2A1`；binary64 路径是 tri-tcc 冻结口径下的**表示层差异**（ADR-17 双列豁免），不是权威 | `trv_tf45_enc_bits(uint64_t u)` 是 binary64→TF45 编码地基（保留供既有自检）；**U1-1 字面量生产路径不走它**，改走 `strtod_tri.c` 同构纯整数三进制走位直接产 raw（详见 U1-1 段） |
+| 输入是 binary64 位模式而非十进制文本 | 原型实测：十进制精确值 1/10 编码 `0x…2A1`，binary64 桥（strtod→`0x3FB999999999999A`→编码）得 `0x…2A2`，差 1 ulp。**U1-2 口径修正（回归 ADR-56 D3）**：权威 = **精确有理数**（Fraction 正确舍入）= `0x…2A1`；binary64 路径是 tri-tcc 冻结口径下的**表示层差异**（ADR-17 双列豁免），不是权威 | `trv_tf45_enc_bits(uint64_t u)` 是 binary64→TF45 编码地基（保留供既有自检）；**U1-1 字面量生产路径不走它**，改走 `strtod.c` 同构纯整数三进制走位直接产 raw（详见 U1-1 段） |
 | 自举硬约束：源码不得含浮点运算 | cc.c 会被 trirv_cc 自身编译（std_lock 205/0）；源码一旦出现浮点字面量/算术即触发 `float_guard`，自举即红 | 全程整数：移植 tri-gen 的 32-bit limb bignum（`TriBn`，~100 行），无 `double/frexp/log/pow`；与 `tri_tf45_bin64_exact` 同构 |
 | 精确舍入需要大整数 | `__uint128` 装不下 `2^86×3^54`（1e-10 原型触发哨兵）；半上舍入必须用余数长除 | `trv_bn_div_round` 长除 + 半上（`rem×2>=D → q++`）；log3 粗估 + `trv_bin64_cmp_pow3` 精确修正；NaN/±Inf/±0/上下溢全分类 |
 
 - **边界纪律**：调用面封闭——`trv_tf45_enc_bits` 只被 `tf45_selftest` 调用；**不动**词法层 `float_guard`（解拦截属 D4/U1），**不进** `eval_bin`（算术发射属 B3-3b）。零端到端影响。
-- **`tf45_selftest`（`TRV_TF45ENC_SELFTEST=1`，main 早期返回）**：22 例 binary64 位模式（±0/±1/1.5/2.5/0.5/0.1/π/e/10/100/1e5/1e−5/123.456/7/9/27/0.75/1e10/1e−10）经编码与 `float/trirv_float.py:TF45.encode` 离线逐位对拍，期望值固化高低 64 位。实测 `TF45ENC_SELFTEST 22/22`；FREG 40/40 / FCODE 18/18 / FMEM 26/26 不回归；ASan/UBSan 零报错。
+- **`tf45_selftest`（`TRV_TF45ENC_SELFTEST=1`，main 早期返回）**：22 例 binary64 位模式（±0/±1/1.5/2.5/0.5/0.1/π/e/10/100/1e5/1e−5/123.456/7/9/27/0.75/1e10/1e−10）经编码与 `float/float.py:TF45.encode` 离线逐位对拍，期望值固化高低 64 位。实测 `TF45ENC_SELFTEST 22/22`；FREG 40/40 / FCODE 18/18 / FMEM 26/26 不回归；ASan/UBSan 零报错。
 - **`tests/trirv_cc_tf45_enc.py`**：源码文本锁（位模式输入/无浮点算术/bignum 原语/调用面封闭）+ Python oracle 独立复算固化期望值（防期望表自身写错）+ 四探针不回归 + `--red` 四变异——半上舍入破坏（退化成截断）、阶码偏置改 bias−1、bignum mul3n 少乘一次、固化期望值改错 1——全部真生效且探针必红（48/0 → --red 56/0）。注：归一化进位 `M>=PM` 分支对 binary64 输入不可达（binary64 53 bit 精度略低于 TF45 34 trit≈54 bit，舍入恒落 `[3^33,3^34)`），保留与 tri-gen 同构、防御未来输入，但不作红自证变异（变异生效≠命中判据）。注册进 `run_all_tests.py`。
 - **自举双锁纪律（实测踩坑）**：首版 TriBn 直接移植 tri-gen 的 `<< >> | &`，std_lock 的 E 位运算锁当场 204/1 FAIL——三值 guest 上 `<< >>` 是 ×3^k/÷3^k、`& | ^` 逐 trit，宿主全绿、自举静默全错。改为乘除/加法模拟（`trv_pow2u`/`trv_pow2w` 乘法构造 2^n，`w<<bits` → `w×2^bits mod 2^32`，`w>>(32-bits)` → `w/2^(32-bits)`，`q|=1<<i` → `q+=2^i`，位拆解 `u>>63` → `u/2^63`）后位运算锁零命中。本段虽只在 host 自检调用，但锁按词法全扫源码闭包，无豁免。
 - **源码指纹变更**：`85da46faeb29ac6e` → `1b116de50525c14a`（14,621 → 14,796 行）。
@@ -170,7 +170,7 @@ B1 原任务措辞「在 `trirv_cc` 记录字里给 TF45 类型表示」经源�
 - **混合编号空间**：整数寄存器物理号 `0..31`（REGTAB/TPOOL 零改动）；freg 虚拟号 `64..95 = 64 + 物理 freg 0..31`。两类同是 `int` 但不同号——整数 5 与 f5 分别是 5 与 69，混入即被 `trv_fidx` 区间判据拒绝。物理号只在发射包装内部换算，绝不出值域层。这条把「格式相同 ≠ 字段语义相同」从纪律落成机器判据。
 - **8 槽 freg 分配器**：`facq/frel/fin_fp`（`TRV_FVAL_CAP=8`，与 tri-gen 浮点槽位同口径），满池 `return -1` 不产记录、释放后可复用。
 - **三类值域严格发射包装**：`emit_farith_v`（算术）/`emit_flw_v`/`emit_fsw_v`（搬运）/`emit_fcvt_v`（转换）。FCVT 本身混合编号：`FCVT.W/.W.T` 的 rd 是整数、rs1 是 freg；`FCVT.F` 反之；方向由 ITAB funct（5/8=f2i、7=i2f）判定，逆方向即拒。底层复用 B3-1/B3-2 的 `emit_frr/emit_flw/emit_fsw`，但包装只接 fval 虚拟号。
-- **`fval_selftest`（`TRV_FVAL_SELFTEST=1`，main 早期返回）**：43 项——编号判定边界 6、算术 4×2、搬运 4×2、FCVT 3×2、整数号混入/越界/非 F opcode 11 项全拒且不产记录、分配器 8 槽边界与释放复用 5 项。11 组机器码期望值由 `isa/trirv_isa.py:encode` 离线独立复算，不照抄 C 表。实测 43/43；TF45ENC 22/22 / FMEM 26/26 / FCODE 18/18 / FREG 40/40 不回归；ASan/UBSan 零报错。
+- **`fval_selftest`（`TRV_FVAL_SELFTEST=1`，main 早期返回）**：43 项——编号判定边界 6、算术 4×2、搬运 4×2、FCVT 3×2、整数号混入/越界/非 F opcode 11 项全拒且不产记录、分配器 8 槽边界与释放复用 5 项。11 组机器码期望值由 `isa/isa.py:encode` 离线独立复算，不照抄 C 表。实测 43/43；TF45ENC 22/22 / FMEM 26/26 / FCODE 18/18 / FREG 40/40 不回归；ASan/UBSan 零报错。
 - **`tests/trirv_cc_fval_domain.py`**：源码文本锁（混合编号判据/8 槽池/三类包装/调用面封闭不进 eval/eval_bin/lex/fsem/load_mem）+ ISA oracle 独立复算 11 组期望值 + 五探针不回归 + `--red` 五变异——虚拟号基数 64→65、满池拒否删除、算术整数号混入（fidx 换算退化为裸透传，避免被底层 `emit_frr` 的 `fd<0` 二次拦截而「变异生效≠命中判据」）、FCVT 方向判定反转、固化期望值改错 1——全部真生效且探针必红（50/0 → --red 60/0）。注册进 `run_all_tests.py`。
 
 **边界纪律**：调用面封闭——`facq/emit_*_v` 只被 `fval_selftest` 调用；不动 `load_mem/store_mem` 类型分派（保 float_guard 载体豁免面）；不解 `fsem` 算术拦截、不接 `eval_bin`（属 B3-4/D4，须与端到端对拍同批）。零端到端影响。
@@ -191,8 +191,8 @@ B3-4 按「从死到活」拆六笔串行（U1-0 → U1-1 → U1-2 → U2 → U3
 ### B3-4 / D4-U1-1：三进制原生浮点字面量解析与词法解封（2026-12-12，账本 103）
 
 - **架构纠错**：初版把字面量做成「十进制文本 → binary64 位模式 → `trv_tf45_enc_bits` → TF45 raw」并用 `struct.pack('<d')` 当裁判。用户判定：binary64 是二进制执行层的 IEEE 表示，**三进制原生架构不存在该层**，违反 ADR-56 D3「精确有理数预言机为唯一裁判」。半成品全数回滚，改走方案 2。
-- **权威路径**：字面量文本 → `libc-musl/musl_tri/strtod_tri.c` 同构的纯整数三进制走位（字符累加 → base-10^N → ×3 归一化 → 3^34 尾数 → 半升：2r ≥ den）→ **直接产出 TF45 raw**。全程整数，无 binary64、无浮点类型关键字（ADR-50 零浮点锁），两列同构、双轨分歧从根消解。**十进制只是 C 源码输入文本的记数法（输入兼容层），不落任何数值中间表示进编译器内部**。
-  【2026-12-13 订正两处：① 原文这里写「ties-to-even/sticky」是错的，规则一直是 `float/trirv_float.py` 的半升（当时两份实现的注释也都写着 2r ≥ den）；② 「同构的两份实现」这一形态已被 B4.5-0′ 推翻——两份转写同错而门禁全绿，现为编译器与 libc `#include` 同一份内核 `cc/declit.c`，见 B4.5-0′ 段与不变量 I-18。】
+- **权威路径**：字面量文本 → `libc-musl/musl_tri/strtod.c` 同构的纯整数三进制走位（字符累加 → base-10^N → ×3 归一化 → 3^34 尾数 → 半升：2r ≥ den）→ **直接产出 TF45 raw**。全程整数，无 binary64、无浮点类型关键字（ADR-50 零浮点锁），两列同构、双轨分歧从根消解。**十进制只是 C 源码输入文本的记数法（输入兼容层），不落任何数值中间表示进编译器内部**。
+  【2026-12-13 订正两处：① 原文这里写「ties-to-even/sticky」是错的，规则一直是 `float/float.py` 的半升（当时两份实现的注释也都写着 2r ≥ den）；② 「同构的两份实现」这一形态已被 B4.5-0′ 推翻——两份转写同错而门禁全绿，现为编译器与 libc `#include` 同一份内核 `cc/declit.c`，见 B4.5-0′ 段与不变量 I-18。】
 - **裁判**：`Fraction` 精确有理数 oracle（与 `tests/trirv_float_libc_e2e.py:oracle_strtod` 同构），**严禁** `struct.pack('<d')` / IEEE 754 概念进前端。
 - **真缺口修复**：解封词法两处后，`int x = 1.5`（整浮转换属 U3）一度静默错编（VM exit=57/59）。根因：`LEX.FLOAT_SEEN` 原只在 `parse_type` 见浮点**类型名**时置位，字面量未置位导致 `fsem` 整条语义检查（`:5314`/`:7026` 守卫）被跳过。两处解封点补 `LEX.FLOAT_SEEN=1` 后恢复：`int x = 1.5` 报 conversion、`1.5 + 2` 报 arithmetic，`double x = 1.5`/同类型搬运仍编过（U1-1 边界内）。
 - **三缺口落点**：词法两处 `float_guard` 解封（十进制 → `TK_NUM` + 浮点标记 `"F"` + TF45 raw 入 `numw`；hex `0x1p3` 暂拒留 U3）；`expr_type_calc` N_NUM 识别浮点标记返回 `TY_DOUBLE`；`fsem` N_NUM 返回浮点性。**不接** `eval_bin` 算术、不解 `fsem` 算术拦截（U2）、不解转换拦截（U3）。
@@ -296,8 +296,8 @@ B3-4 按「从死到活」拆六笔串行（U1-0 → U1-1 → U1-2 → U2 → U3
 
 ### B4.5-0′：浮点字面量内核的架构级重写（DEF-FPARSE-01）+ DEF-INCDOT-01（2026-12-13，账本 115）
 
-- **升级的由来**：U1-1 把编译器侧做成「与 `strtod_tri.c` 同构」的另一份实现，锁钉的是「同构」这个形态。VM 实测把它证伪——两份实现各有各的错，三份 Fraction「oracle」又是编译器侧的转写，跟着一起错，门禁全绿：编译器侧 uint64 累加器第 20 位回绕、10^772 起装不下、进位写反；libc 侧恰 20 位有效数字的输入小 10 倍、超过累加上限后平局舍错、100 位的 π 与 20 位的 π 差 1 ulp、大指数慢到 VM 触顶。
-- **用户裁决**：B4.5-0 升级为架构级重写；舍入按 `float/trirv_float.py` 半升；任何一项不达标 B4.5-0 不算完成、B4.5-a 不开工。
+- **升级的由来**：U1-1 把编译器侧做成「与 `strtod.c` 同构」的另一份实现，锁钉的是「同构」这个形态。VM 实测把它证伪——两份实现各有各的错，三份 Fraction「oracle」又是编译器侧的转写，跟着一起错，门禁全绿：编译器侧 uint64 累加器第 20 位回绕、10^772 起装不下、进位写反；libc 侧恰 20 位有效数字的输入小 10 倍、超过累加上限后平局舍错、100 位的 π 与 20 位的 π 差 1 ulp、大指数慢到 VM 触顶。
+- **用户裁决**：B4.5-0 升级为架构级重写；舍入按 `float/float.py` 半升；任何一项不达标 B4.5-0 不算完成、B4.5-a 不开工。
 - **设计**（[`B3-4-D4-UNBLOCK-PLAN.md` §9](B3-4-D4-UNBLOCK-PLAN.md)、不变量 I-18、门禁 G-FLOAT-PARSE）：`cc/declit.c` 一份源码两处包含（编译器与 libc 各自 `#include`）；精确有理数，十进制幂只以精确整数参与；七层每层可单独测；任意长度精确；窗口快速路径（层 5′）只出不等于精确路径就落回，不产生近似值。
 - **「大数不是纯三进制逻辑，怎么在 VM 上自举」**：limb 底 2^32 只是运算用的进制——中间值恒 < 2^64 < 3^45，只用 `× / % + −` 与比较，借位靠比较判断，无移位、位运算、浮点、库调用。同一份源码在宿主（真 64 位）与 guest（45-trit 字）上算出同一个结果。实测：自举编译器在 VM 上编 28 个浮点字面量（含进大数档的 1529 位一例）189,832,190 步、产物与宿主编译器逐字节相同；重建 libc 的 strtod 单元 592,894,233 步、逐字节相同。
 - **自举断点 DEF-INCDOT-01（本笔自己引入，同批修）**：libc 侧的 `#include "../../cc/declit.c"` 靠 `..` 找文件。宿主上由操作系统解析 `..`，能成；VM 沙箱按设计拒绝带 `..` 的路径，自举编译器第一次在 VM 上重建 libc 就断在这里——同一个编译器源码，宿主能编、guest 不能编，只有自举才查得出（这条沙箱口径备忘里早有，是没照做）。修复：预处理器在原始路径打不开时按词法规范化重试（消 `X/..` 与 `./`，开头的 `..` 保留，访问面不变）。修复过程中两个真 bug（连续 `..` 只第一个生效、抵消后多出斜线）由直调用例抓出。

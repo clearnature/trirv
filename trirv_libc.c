@@ -1,1 +1,1 @@
-cc/trirv_libc.c
+cc/libc.c

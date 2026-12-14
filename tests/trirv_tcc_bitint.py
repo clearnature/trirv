@@ -17,7 +17,7 @@ FLAGS = ["-nostdlib", "-nostdinc", "-D__TRIRV__=1", "-D__TRIRV_BINARY__=1",
          "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int", "-Dtrue=1", "-Dfalse=0",
          "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc", "-I", ".",
          "-I", "tinycc/include"]
-LIBS = ["cc/trirv_bin.c"]
+LIBS = ["cc/bin.c"]
 
 CASES = [
     ("宽度/截断", r'''

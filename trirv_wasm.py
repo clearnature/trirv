@@ -1,1 +1,1 @@
-wasm/trirv_wasm.py
+wasm/wasm.py

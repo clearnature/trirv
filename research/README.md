@@ -99,7 +99,7 @@ n=48，p_out 弃用，边概率 p 为梯度）
 
 | 参照库来源（Agda 已证） | 见证内容 | TriRV 机检 |
 |---|---|---|
-| Sovereign/Base/Trit.agda | GF(3) ⊕/⊗ 全表 9+9 格、T₁⊕T₂≡T₀、T₂⊗T₂≡T₁、⊕-inverse | research/gf3_witness_tri.c §1–2（原生 word 低 trit 语义） |
+| Sovereign/Base/Trit.agda | GF(3) ⊕/⊗ 全表 9+9 格、T₁⊕T₂≡T₀、T₂⊗T₂≡T₁、⊕-inverse | research/gf3_witness.c §1–2（原生 word 低 trit 语义） |
 | Sovereign/Algebra/GroupTheory/DuodecClock.agda ZeroOblivion | mulAlpha⁴=1（⟨α⟩=C4）、tritCycle ⊕³=0、jointCycle¹²=id（C12）、C12 ≅ C3×C4 CRT 分解 | 同文件 §3–5（结合律 12³=1728 格全枚举、生成元走钟、CRT 12/12 往返） |
 
 契约 tests/trirv_gf3_witness_e2e.py **7 PASS / 0 FAIL**（py VM + CVM

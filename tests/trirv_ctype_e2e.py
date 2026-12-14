@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""trirv_ctype_e2e —— ADR-38 M3：musl src/ctype 15 文件 → ctype_tri.c
+"""trirv_ctype_e2e —— ADR-38 M3：musl src/ctype 15 文件 → ctype.c
 查表重写的差分契约。
 
 上游是二进制惯用法（isalpha 的 (unsigned)c|32、tolower 的 c|32、isascii
 的 !(c&~0x7f)），三值方言下编译过但静默算错（ADR-38 障碍分类 C 类首案；
-见 docs/C-TERNARY-PITFALLS.md）。本契约：ctype_tri.c（3^k 旗标查表）
+见 docs/C-TERNARY-PITFALLS.md）。本契约：ctype.c（3^k 旗标查表）
 经 trirv_cc 编译链接，guest 写 15 函数 × c=0..127 全值 + 越界探针
 （-5/200 → isX 全 0）入 char 矩阵，host 逐格对 Python oracle（musl
 ASCII 语义）。"""
@@ -15,12 +15,12 @@ import tempfile
 
 import _bootstrap  # noqa: F401
 import _trvio
-import trirv_vm as vm
+import vm as vm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CC = os.path.join(HERE, "..", "cc", "bin", "trirv_cc")
 CVM = os.path.join(HERE, "..", "vm", "bin", "trirv_vm")
-SRC = os.path.join(HERE, "..", "libc-musl", "musl_tri", "ctype_tri.c")
+SRC = os.path.join(HERE, "..", "libc-musl", "musl_tri", "ctype.c")
 
 passed = failed = 0
 
@@ -58,7 +58,7 @@ def up(c): return c - 32 if 97 <= c <= 122 else c
 FNS = ["alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph",
        "lower", "print", "punct", "space", "upper", "xdigit"]
 
-# ---- 编译 ctype_tri.c → TRVO ----
+# ---- 编译 ctype.c → TRVO ----
 trvo = tempfile.mktemp(suffix=".trvo")
 r = subprocess.run([CC, SRC, trvo], capture_output=True, text=True)
 check("ctype_tri 编译导出", r.returncode, 0)

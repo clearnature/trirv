@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """DEF-INCDOT-01：带 `..` 的 include 路径在自举（VM 沙箱）下必须解析得了——宿主与 guest 同构。
 
-背景（2026-12-13，B4.5-0′ 自举探针实测）：VM 沙箱拒绝带 ".." 的路径（vm/trirv_vm.c 6.3b，ADR-39/6.1 拍板：
+背景（2026-12-13，B4.5-0′ 自举探针实测）：VM 沙箱拒绝带 ".." 的路径（vm/vm.c 6.3b，ADR-39/6.1 拍板：
 宿主沙箱目录透传，拒绝绝对形态与 ".." 穿越）。宿主构建的 trirv_cc 把「目录/include 名」原样 fopen，`..` 交给
-操作系统解析，能成；自举到 VM 之后同一路径被沙箱拒掉——`libc-musl/musl_tri/strtod_tri.c` 的
+操作系统解析，能成；自举到 VM 之后同一路径被沙箱拒掉——`libc-musl/musl_tri/strtod.c` 的
 `#include "../../cc/declit.c"` 在 VM 上报 file not found（134 万步即退），自举编译器因此重建不了自己的 libc。
 同一个编译器源码，宿主能编、guest 不能编：这正是只有自举才查得出的宿主/guest 分叉。
 
@@ -13,7 +13,7 @@
 四段（宿主 = 宿主 gcc 编的 trirv_cc；guest = 它自编译出的 trirv_cc 在 VM 上跑）：
   1. 合成目录树：a/b/main.c `#include "../../hdr/h.h"`——两边都编过、产物逐字节相同、运行退出码符合；
      `__has_include` 同样两边一致
-  2. 真实对象：guest 编 libc-musl/musl_tri/strtod_tri.c（含内核 cc/declit.c），与宿主产物逐字节相同
+  2. 真实对象：guest 编 libc-musl/musl_tri/strtod.c（含内核 cc/declit.c），与宿主产物逐字节相同
   3. 开头的 ".." 不被规范化消掉：逃出沙箱根的 include 在 guest 上仍是硬错误、无产物
   4. 结构判据：预处理器有 pp_lexnorm / pp_open_inc，include 的六处打开全部经它
 --red：把重试关掉（变异）→ 第 1、2 段必红。四前置同同构锁：锚恰一次 / 编译成功 / 产物逐字节不同 / 判据红。
@@ -33,9 +33,9 @@ from _build_cache import HOST_STDCKDINT_INC, unity_deps
 ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm/bin/trirv_vm")
 SRC = os.environ.get("TRV_INCDOT_SRC") or os.path.join(ROOT, "cc/cc.c")
-UNITS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),
+UNITS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
          ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
-LIBC_MUSL = "libc-musl/musl_tri/strtod_tri.c"
+LIBC_MUSL = "libc-musl/musl_tri/strtod.c"
 STEPS = 40000000000                      # 自举编译器编 730KB 的自身源码是 2e10 量级；这里最大的输入是 17KB
 _SEQ = itertools.count()
 

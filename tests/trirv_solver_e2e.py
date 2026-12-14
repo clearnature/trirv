@@ -13,7 +13,7 @@ import tempfile
 
 import _bootstrap  # noqa: F401
 import _trvio
-import trirv_vm as vm
+import vm as vm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CC = os.path.join(HERE, "..", "cc", "bin", "trirv_cc")

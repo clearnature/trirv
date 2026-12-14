@@ -347,7 +347,7 @@ int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
     的产物 hermetic，不是自举。
 - **已完成的前置根修**：`tcc.h` 位域全部改普通字段；新增
   `trirv_tcc_selfhost_probe.py` XFAIL 门禁（首个阻塞 guest errno.h）。
-- **B1.0 已落地（2026-12-01）**：`cc/trirv_bin.c` 在 45-trit 字上实现
+- **B1.0 已落地（2026-12-01）**：`cc/bin.c` 在 45-trit 字上实现
   8/16/32/64-bit 二进制加/减/乘/位运算/移位/比较；`trirv_bin_runtime.py`
   边界+随机 **576/576** 与 Python 二进制语义一致。同时根修 tri-tcc
   无符号 64-bit 常量 2^63..2^64−1 误走 `ADDI -1` 有符号物化
@@ -362,7 +362,7 @@ int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
   值域 0..255、存储 2 tryte（`sizeof=2`）、赋值/cast mod 256；
   数组/指针/结构体字段按 2-tryte 元素推进；全局/局部初始化写 2 tryte。
   `trirv_binchar.py` **11/11**。
-- **B2.1 已落地（2026-12-01）**：`cc/trirv_binmem.c`：
+- **B2.1 已落地（2026-12-01）**：`cc/binmem.c`：
   `_BinChar` 缓冲上的 8/16/32/64 小端读/写、`memcpy/memcmp/strlen`；
   `trirv_binmem.py` 用 ELF64 头字段 emulation 逐字节差分 **32/32**。
 - **B2.2a 已落地（2026-12-01）**：`TRV_BINARY_INT=1` 模式把
@@ -376,7 +376,7 @@ int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
   0..255，sizeof=2）；字符串初始化按 2-tryte 元素写入；数组/指针/
   结构体字段 stride 正确；与 `TRV_BINARY_INT` 可组合。
   `trirv_binary_char_mode.py` **9/9**（字符串/hash=63/结构体/255）。
-- **B3.0 已落地（2026-12-01）**：`cc/trirv_bchar_libc.c` binary-char
+- **B3.0 已落地（2026-12-01）**：`cc/bchar_libc.c` binary-char
   字符串/内存库：strlen/strcmp/strncmp/strcpy/strncpy/strchr/strrchr/
   strstr/memcpy/memmove/memset/memcmp/strdup；`trirv_bchar_libc.py`
   **13/13**。修 BINCHAR 局部数组尾部清零的 memset 计数（元素 vs
@@ -399,7 +399,7 @@ int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
   结构体字段偏移用 1-tryte byte pointer（旧 `char*` 把偏移乘 2）；
   相邻字符串字面量合并只去 1 个 NUL；`static inline` 被引用时先建
   ELF 条目（否则 `cstr_ccat` 等不生成）。
-- **guest 运行面**：`cc/trirv_guest_math.c`（fabsl/floorl/powl/logl/
+- **guest 运行面**：`cc/guest_math.c`（fabsl/floorl/powl/logl/
   ldexpl/strto*/qsort/setjmp 桩/信号量桩）、`tri_port_rt` 的
   binary_c read8/write8 分支、VM `TRV_ARGV8`/`TRV_PATH8` 双 tryte
   参数与路径、FCVT.F 整数位精确编码（`tf_from_i128`）。
@@ -445,7 +445,7 @@ int 成员 9 对齐、char 1；没有 bit/trit 级指针。位域可以降为
     `combine_types` 增加 `_BinInt` 公共类型分支（`-1` 分支恢复）。
   - 新增 `__tryte` 原生 5-trit 字节类型（size=1，0..242）。
 - **guest 字节模型（部分）**：
-  - `cc/trirv_mem_bytes.c`：`mem*` 按 tryte 字节计数（`__tryte`），
+  - `cc/mem_bytes.c`：`mem*` 按 tryte 字节计数（`__tryte`），
     bchar 库用 `-D__TRIRV_MEM_BYTES__` 排除重复 mem*；
   - CString/TokenSym/BufferedFile/文件名等字符计数 mem 调用改为
     `n * sizeof(char)`；TokenSym 分配/比较/拷贝修正；
@@ -605,7 +605,7 @@ stage2≡stage3 均未达成，T6b 未完成**。
    编码结果只取决于解析值，guest 各代恒定。
 2. **每 TU 重置 binary-int 方言**：`tri_lang_mode_reset()` 在
    `tcc_compile` 入口清 `tri_binary_int_init`。此前
-   `__TRIRV_NO_BINARY_INT__`（trirv_bin.c）一旦命中会把全局
+   `__TRIRV_NO_BINARY_INT__`（bin.c）一旦命中会把全局
    `tri_binary_int` 永久置 0，导致其后的 guest_math/mem_bytes/
    port_rt/musl/libc 全部按原生 int 编译，与 TCC 的二进制 ABI 不符。
 
@@ -655,7 +655,7 @@ guest TF45 路径仍为 raw 恒等（÷3/×3 为精确指数移位，3^33 为精
 改用 **binary64 位拆解 + 32-bit limb bignum** 精确编码
 （`tri_tf45_bin64_exact`），不再依赖 long double 宽度。样本
 2.5/100.0/100.5/1e8/1e300/-1e-300 与 140 个随机 binary64 对
-`trirv_float.py` oracle 100% 一致；host seed 由旧路径 `1edc…` 变为
+`float.py` oracle 100% 一致；host seed 由旧路径 `1edc…` 变为
 `842d0707…`。**精确 seed 的并行 p1 仍为 `dedc20b6…`**，说明 host
 常量修正不改变 guest 自举产物。**2026-12-03 Phase S/V 后**新 seed
 `nc_v26`（`ce87827b…`）的并行三代改为 **815,900 B / `10cae833…`**；
@@ -721,7 +721,7 @@ tri-tcc 编同一源码正常。该问题属于常量表示/编码路径，已�
   每次操作都调用；
 - `__bin_udivmod` 逐位 64 次试商；`__bin_mul` 逐位 shift-add。
 
-修复 `cc/trirv_bin.c`：
+修复 `cc/bin.c`：
 
 1. `bin_mod` 改为 `2^0..2^64` 静态查表；
 2. 无符号除/余用原生 `/ %`（操作数 <2^64 <3^45，精确）；

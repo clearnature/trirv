@@ -89,7 +89,7 @@ int nvoid(void){ return 5; }
     # 那些调用点被汇编器静默编成「跳转到自己」，只因测试程序没走到才没暴露；最终编码轮的
     # 未定义标签现为硬错误（2026-12-05），运行库须链全——与生产拓扑同形：libc + musl + rt。
     base = []
-    for name, src in (("libc", "cc/trirv_libc.c"), ("musl", "cc/trirv_musl.c")):
+    for name, src in (("libc", "cc/libc.c"), ("musl", "cc/musl.c")):
         p = os.path.join(sub, name + ".trvo")
         rc, msg, _ = run([cc, os.path.join(ROOT, src), p] + inc)
         if rc != 0:

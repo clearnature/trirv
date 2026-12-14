@@ -1,11 +1,11 @@
 /* cc.c — TriRV 优化 C 编译器（寄存器式代码生成，纯 C 实现）
  *
- * 与 trirv_cc.py（栈式、教学型）的区别：
+ * 与 cc.py（栈式、教学型）的区别：
  *   - 局部变量优先映射到物理寄存器（s1/s2-s6），不再每次 SW/LW 到栈帧槽
  *   - 表达式用寄存器传递（gen_expr 返回寄存器号），二元运算直接 OP rd,ra,rb
  *   - 纯寄存器函数无 prologue/epilogue
  *   - 常量折叠、立即数装载优化
- * 目标：消除 trirv_cc.py 中 83% 的栈搬运指令（70 条/迭代 -> ~5 条/迭代）。
+ * 目标：消除 cc.py 中 83% 的栈搬运指令（70 条/迭代 -> ~5 条/迭代）。
  *
  * 输出 TRV1 格式（小端），现有 trirv_vm 可直接加载。
  * 用法: ./trirv_cc <src.c> <out.trv>
@@ -66,7 +66,7 @@ static void cx_errorf(const char *fmt, ...){
 /* 出过诊断的编译到此为止：不进下一阶段、不留产物。前端结束（S4）与代码生成期（M2-3a B2）同一个闸门。 */
 static void err_gate(void){ if(CX.err_cnt) exit(1); }
 
-/* ===================== ISA 常量（对齐 trirv_isa.py）===================== */
+/* ===================== ISA 常量（对齐 isa.py）===================== */
 
 /* 物理寄存器编号（3-trit 字段 0..26）*/
 #define ZERO 0
@@ -313,22 +313,22 @@ static const InstDef ITAB[] = {
     {"BGE",O_BRANCH,3,0,2},{"BLTU",O_BRANCH,4,0,2},{"BGEU",O_BRANCH,5,0,2},
     {"JAL",O_JAL,0,0,3},{"JALR",O_JALR,0,0,1},{"LUI",O_LUI,0,0,3},
     /* AUIPC（FIX-ISA-PORT-02a）：U 型 {8,0,0}，语义 rd = old_pc + imm*3^7
-       （vm/trirv_vm.c:1939）。此前只有豁免没有表项——手写 AUIPC 被 find_inst 硬失败。
+       （vm/vm.c:1939）。此前只有豁免没有表项——手写 AUIPC 被 find_inst 硬失败。
        注意它**不是** LUI 的别名：LUI 取 imm 做常数，AUIPC 加的是当前 PC。
        opcode 8 写字面量：`O_AUIPC` 属 L7 已退役宏（孤儿宏名单），不得为整齐新增宏——
        同 `TPACK/TUNPACK` 的 opcode 12 处理。 */
     {"AUIPC",8,0,0,3},
     /* A 扩展（02a）：{18,0,0}=LRW、{18,0,1}=SCW、{18,1,0..6}=AMO*（对齐
-       isa/trirv_isa.py:158 与 vm/trirv_vm.c:257）。fmt=0 但**不走通用 R 型语法**：
+       isa/isa.py:158 与 vm/vm.c:257）。fmt=0 但**不走通用 R 型语法**：
        地址寄存器在括号里（详见 asm_line 的 O_ATOMIC 分支）。 */
     {"LRW",O_ATOMIC,0,0,0},{"SCW",O_ATOMIC,0,1,0},
     {"AMOADD",O_ATOMIC,1,0,0},{"AMOSWAP",O_ATOMIC,1,1,0},{"AMOAND",O_ATOMIC,1,2,0},
     {"AMOOR",O_ATOMIC,1,3,0},{"AMOXOR",O_ATOMIC,1,4,0},
     {"AMOMIN",O_ATOMIC,1,5,0},{"AMOMAX",O_ATOMIC,1,6,0},
     /* F 算术 + 比较（FIX-ISA-PORT-02b）：**16 个汇编名**。基名 = TF45（funct2=1），`.S` = TF20（funct2=0）。
-       口径 = isa/trirv_isa.py:163-172 与 vm/trirv_vm.c:263-272，逐条对齐；
+       口径 = isa/isa.py:163-172 与 vm/vm.c:263-272，逐条对齐；
        访存/转换（FLW/FSW/FCVT）属 02c，不在本批。
-       freg 是独立寄存器文件（vm/trirv_vm.c:365），操作数名由 freg_ck 校验。 */
+       freg 是独立寄存器文件（vm/vm.c:365），操作数名由 freg_ck 校验。 */
     {"FADD",19,0,1,0},{"FSUB",19,1,1,0},{"FMUL",19,2,1,0},{"FDIV",19,3,1,0},{"FSQRT",19,4,1,0},
     {"FADD.S",19,0,0,0},{"FSUB.S",19,1,0,0},{"FMUL.S",19,2,0,0},{"FDIV.S",19,3,0,0},
     {"FSQRT.S",19,4,0,0},
@@ -336,12 +336,12 @@ static const InstDef ITAB[] = {
     {"FEQ.S",21,0,0,0},{"FLT.S",21,1,0,0},{"FLE.S",21,2,0,0},
     /* F 访存与转换（FIX-ISA-PORT-02c）：4 + 3。**档位编进 funct**（I/S 型的 funct2 是立即数
        的一部分，塞不进档位）：FLW 1/0（TF45/TF20）、FSW 3/2，FCVT.W 5、FCVT.F 7、FCVT.W.T 8。
-       口径 = isa/trirv_isa.py:169-178 与 vm/trirv_vm.c:267-272。 */
+       口径 = isa/isa.py:169-178 与 vm/vm.c:267-272。 */
     {"FLW",20,1,0,1},{"FLW.S",20,0,0,1},{"FSW",20,3,0,2},{"FSW.S",20,2,0,2},
     {"FCVT.W",20,5,0,0},{"FCVT.F",20,7,0,0},{"FCVT.W.T",20,8,0,0},
 
     /* SEQ/SNE 已删（2026-12-10 LOCK-ITAB-01）：编码 {11,funct=3,f2=0/1} 在 VM 解码表
-       （vm/trirv_vm.c opcode 11 只有 funct 0/1/2）里**不存在**，属「编得出、跑不出」的死条目。
+       （vm/vm.c opcode 11 只有 funct 0/1/2）里**不存在**，属「编得出、跑不出」的死条目。
        VM 解码表是权威，ITAB 对齐它，不是反过来；需要 seq/sne 时用 SUB+SLTIU 组合，
        不新增 VM 指令。删掉后手写 SEQ 会被 find_inst 硬失败接管（rc=3、不留产物）。 */
     {"TMIN",O_TLOGIC,0,0,0},{"TMAX",O_TLOGIC,0,1,0},   /* R 型：逐 trit min/max，供位运算适配层 */
@@ -352,7 +352,7 @@ static const InstDef ITAB[] = {
     {"TNOT",O_TLOGIC,0,2,0},
     /* T-LOGIC 其余单操作数指令（2026-12-10 补收）：VM 早已实现、Python 汇编器也收，
        唯独 C 编译器 ITAB 漏名 → 行报 unknown mnemonic 后留零字当 NOP（静默穿透）。
-       编码对齐 vm/trirv_vm.c:247-249 的 {op,funct,funct2}。 */
+       编码对齐 vm/vm.c:247-249 的 {op,funct,funct2}。 */
     {"TNEG",O_TLOGIC,1,2,0},
     {"TSEXT",O_TLOGIC,2,0,0},
     {"TPACK",12,0,0,0},{"TUNPACK",12,0,1,0},   /* opcode 12 用字面量：O_TPACK 属 L7 已退役宏，不得回潮 */
@@ -419,7 +419,7 @@ static int asm_paren_reg(char *s,const char *op){
     return reg_ck(rr,op);
 }
 /* F 寄存器表（FIX-ISA-PORT-02b-0）：**f0..f31**，与 REGTAB 同形同纪律，但**独立一张表**。
- * 理由不是洁癖：VM 里 freg 是独立的寄存器文件（vm/trirv_vm.c:365 的 freg[32]），
+ * 理由不是洁癖：VM 里 freg 是独立的寄存器文件（vm/vm.c:365 的 freg[32]），
  * 与整数寄存器不通用。若让 `FADD x1, x2, x3` 按整数表放行，会把 1/2/3 当 f 号编出去，
  * VM 读写的是另一组寄存器——**结果错且毫无提示**，比报错危险得多。
  * 这张表先于任何 F 指令落地（02b-0），先把「寄存器面」验证干净，再接 16+7 条指令：
@@ -1188,7 +1188,7 @@ static int pp_lexnorm(char *dst,int cap,const char *src){
     return strcmp(dst,src)!=0;
 }
 /* 打开 include：原始路径优先（宿主上原本打得开的路径一字不动）；打不开且能词法规范化时，用规范化后的
- * 路径重试，成功就把 full 换成实际打开的路径。VM 沙箱拒绝带 ".." 的路径（vm/trirv_vm.c 6.3b）：自举之后
+ * 路径重试，成功就把 full 换成实际打开的路径。VM 沙箱拒绝带 ".." 的路径（vm/vm.c 6.3b）：自举之后
  * "../../x" 这类 include 只有这样才解析得了——同一个编译器源码，宿主靠操作系统解析 `..`，guest 被沙箱
  * 拒（DEF-INCDOT-01，锁 tests/trirv_cc_include_dotdot.py）。开头的 ".." 规范化消不掉，仍被沙箱拒。 */
 static FILE *pp_open_inc(char *full,int cap){
@@ -2272,7 +2272,7 @@ typedef struct SymState {
     const char *CUR_FN_NAME;  /* 正在解析其函数体的函数名（__func__，M2-3a B5）；函数体之外为 NULL */
     /* ===================== 类型系统 =====================
      * 类型用字符串表示：int / char / unsigned / void / va_list /
-     * "struct S" / 后缀 * / 后缀 [n]（可多维）。与 trirv_cc.py 约定一致：
+     * "struct S" / 后缀 * / 后缀 [n]（可多维）。与 cc.py 约定一致：
      *   int 与指针 = 9 tryte（WORD_TRYTES），char = 1 tryte，结构体成员按 9 对齐。
      */
     StructDef *STRUCTS;
@@ -7874,7 +7874,7 @@ static void hoist_static_walk(Node*n,const char*fn){
 
 /* ===================== 寄存器式代码生成 =====================
  * 核心：局部标量变量静态分配到物理寄存器；表达式值在寄存器间传递。
- * 与栈式编译器（trirv_cc.py）的本质区别：不产生 SW/LW/ADDI sp 的压栈弹栈。
+ * 与栈式编译器（cc.py）的本质区别：不产生 SW/LW/ADDI sp 的压栈弹栈。
  */
 typedef struct { char*name; int reg; int spilled; int off; char*ty;
                  Type *adt; int scope; int is_static; Global*g;
@@ -9504,7 +9504,7 @@ static void emit_rr(const char*op,int rd,int rs1,int rs2){
 /* B3-1（M3.5 解封 F 后端地基）：freg 专用 R 型发射原语。
  * 与 emit_rr 的差别不是「多一个名字」，而是**编号空间与失败纪律**：
  *   - emit_rr 收整数 TPOOL 编号，异常回退用 regname(x0..x31)；
- *   - emit_frr 收 freg 编号（VM 独立寄存器文件 vm/trirv_vm.c:365 的 freg[32]），
+ *   - emit_frr 收 freg 编号（VM 独立寄存器文件 vm/vm.c:365 的 freg[32]），
  *     opcode/字段/编号任一不合法就返回 -1 且**不产出任何记录**——绝不静默编出
  *     「按整数编号解释的 F 指令」。
  * 本原语只接 F 算术族（ITAB op=19：FADD/FSUB/FMUL/FDIV/FSQRT 及 .S 档）；
@@ -9812,7 +9812,7 @@ static void load_seg(int reg, long long n){
     if(h==0) emit_ri("ADDI", reg, ZERO, lo);
     else { emit_lui(reg, h); if(lo) emit_ri("ADDI", reg, reg, lo); }
 }
-/* load_imm：把 45-trit 立即数装入 reg，按 3^20 平衡分段（对齐 trirv_cc.py） */
+/* load_imm：把 45-trit 立即数装入 reg，按 3^20 平衡分段（对齐 cc.py） */
 static void load_imm128(int reg, tri_wide n);
 static void load_imm(int reg, long long n){ load_imm128(reg,(tri_wide)n); }
 static void load_imm128(int reg, tri_wide n){
@@ -10308,7 +10308,7 @@ static void call_arity_check(const char*name,int nargs,int line){
     if(np<0||var) return;                  /* 个数未知 / 变参：形参数只是下界 */
     if(!strcmp(name,"main")) return;       /* main 豁免：C 标准允许无参调用；
                                               crt 以 main(argc,argv) 调用 `int main(void)`
-                                              声明的程序也是通行写法（cc/trirv_crt.c） */
+                                              声明的程序也是通行写法（cc/crt.c） */
     if(nargs>np)
         fprintf(stderr,"L%d: error: too many arguments to function '%s' (%d > %d)——"
                        "调用变参函数必须先声明带 ... 的原型\n",line,name,nargs,np);
@@ -13574,7 +13574,7 @@ static uint32_t asm_line(const char*line,int idx){
      * 为什么不走下面的通用 R 型路径：那里语法是 `op rd, rs1, rs2`、字段映射 rs1←ops[1]、
      * rs2←ops[2]；直接套会把**地址与源值换位**——编出来的字 VM 认得、也能解码，
      * 但读写的是错地址（比编不出来危险得多；与 TNOT 换位事故同族）。
-     * 字段对齐 isa/trirv_isa.py:156-160 与 vm/trirv_vm.c:257：rs1=地址、rs2=源值、rd=旧值；
+     * 字段对齐 isa/isa.py:156-160 与 vm/vm.c:257：rs1=地址、rs2=源值、rd=旧值；
      * LRW 的 rs2 被 VM 忽略，写 0。 */
     if(d->op==O_ATOMIC){
         int wants = (!strcmp(op,"LRW"))? 2 : 3;      /* LRW 只有 rd,(rs1) */
@@ -14634,7 +14634,7 @@ static void rlx_decide_pass(void){
 }
 /* ===================== B3-3a 浮点字面量 TF45 编码地基 =====================
  * binary64 位模式 → TF45 45-trit raw 的精确编码（round-to-nearest）。
- * 与 tinycc/tri-gen.c 的 tri_tf45_bin64_exact 同构、与 float/trirv_float.py 的
+ * 与 tinycc/tri-gen.c 的 tri_tf45_bin64_exact 同构、与 float/float.py 的
  * FloatFormat.encode 逐位对拍。全程整数运算（32-bit limb bignum），无 double/frexp/
  * log/pow——这是**自举硬约束**：cc.c 会被 trirv_cc 自身编译（std_lock），
  * 源码里一旦出现浮点字面量或浮点算术就触发 float_guard，自举即红。
@@ -14725,7 +14725,7 @@ static int trv_bin64_cmp_pow3(uint64_t m,int e2,long k){
     if(k>=0) trv_bn_mul3n(&R,(int)k); else trv_bn_mul3n(&L,(int)-k);
     return trv_bn_cmp(&L,&R);
 }
-/* TF45 档位常量：bias / max_exp（float/trirv_float.py TF45）；3^34/3^44 由 trv_tf_p3 乘出 */
+/* TF45 档位常量：bias / max_exp（float/float.py TF45）；3^34/3^44 由 trv_tf_p3 乘出 */
 #define TRV_TF_BIAS_W   29524L
 #define TRV_TF_MAXEXP_W 59049L                  /* 3^10-1 */
 static tri_uw trv_tf_p3(int n){ tri_uw r=1; while(n-->0) r*=3; return r; } /* n≥0 */
@@ -14762,7 +14762,7 @@ static tri_uw trv_tf45_enc_bits(uint64_t u){
 }
 
 /* B3-3a 编码自检（TRV_TF45ENC_SELFTEST=1，只报不写产物、main 早期返回）：
- * 期望 raw 由 float/trirv_float.py 的 TF45.encode 离线逐位生成并固化（高低 64 位），
+ * 期望 raw 由 float/float.py 的 TF45.encode 离线逐位生成并固化（高低 64 位），
  * 覆盖 ±0/±1/常见十进制小数/大整数/π/e 等。证明 trv_tf45_enc_bits 与权威 oracle
  * 逐位一致；不依赖本函数自证（期望值来自独立 Python 模块）。 */
 static int tf45_selftest(void){
@@ -14810,7 +14810,7 @@ static int tf45_selftest(void){
  * （1e800 静默错编、1e20000 让编译器挂死）、尾数进位方向写反（值成 1/9）、没有值域检查、遇 C23 数字
  * 分隔符即停（1'000.5 编成 1.0）。2026-12-13 用户裁决升级为架构级重写：
  *   cc/declit.c 是唯一实现（七层；线性小商除法；尾部精确细化，没有位数上限；显式值域与指数检查），
- *   本文件与 libc-musl/musl_tri/strtod_tri.c 各自 #include 它——host/guest 同构。
+ *   本文件与 libc-musl/musl_tri/strtod.c 各自 #include 它——host/guest 同构。
  *   纪律见 docs/hard-gates.md G-FLOAT-PARSE，锁见 tests/trirv_cc_fparse_edge.py。
  * 这里只剩薄封装：内核给 (hi, lo) 两个 64 位半部，拼成 45-trit 字。 */
 #include "declit.c"
@@ -14888,7 +14888,7 @@ static int tfparse_selftest(void){
 
 /* B3-1 机器码自检（TRV_FCODE_SELFTEST=1，只报不写产物、main 早期返回）：
  * 证明 emit_frr → rec → rec_encode 这条链产出的 F 算术机器码与权威 ISA
- * （isa/trirv_isa.py 的 enc_R/INST；期望值由该模块离线逐位生成后固化于此）一致。
+ * （isa/isa.py 的 enc_R/INST；期望值由该模块离线逐位生成后固化于此）一致。
  * 期望表覆盖四条算术 opcode 与边界寄存器号（0/31/中间值）；
  * 另测越界编号与非 F opcode 必须被拒且不产出记录——「越界静默编出」比报错危险。 */
 static int fcode_selftest(void){
@@ -14941,7 +14941,7 @@ static int fcode_selftest(void){
 
 /* B3-2 机器码 + 编号空间自检（TRV_FMEM_SELFTEST=1，只报不写产物、main 早期返回）：
  * 证明 emit_flw/emit_fsw → rec → rec_encode 产出的 F 访存机器码与权威 ISA
- * （isa/trirv_isa.py:encode 离线逐位生成的固化期望值）一致。重点钉住两点：
+ * （isa/isa.py:encode 离线逐位生成的固化期望值）一致。重点钉住两点：
  *   ① FLW 的 rd=freg / rs1=整数地址寄存器混合编号（rec_bpack(fd,base)）；
  *   ② FSW 的 S 型访存编码——它不在 rec_is_store 名单，rec_encode 为其单独走
  *      opcode=20 的 S 型分支；若退化到 branch 路径会串 rs2/rs1 且丢立即数。
@@ -15116,7 +15116,7 @@ static int emit_fneg_raw(int v,int d0){
  * 运算（`double g=1.0-4.0;` 得垃圾、`int g=(int)3.9;` 得 raw 当整数）。运行期路径
  * （gen_init_at → emit_fcvt_raw → VM 的 FCVT）一直是对的，只有静态存储期这一条路错。
  *
- * 两条换算与 float/trirv_float.h 的运行期实现逐位同算法——tf_from_i128 / tf_to_i128_trunc：
+ * 两条换算与 float/float.h 的运行期实现逐位同算法——tf_from_i128 / tf_to_i128_trunc：
  * 全程只用乘 / 除 / 取模 / 加减 / 比较，中间值不越 3^34 与 45-trit 有符号范围，宿主 __int128
  * 与 guest 45-trit long 同结果。三列互证见 tests/trirv_cc_fstatic_init.py 的 C 段
  * （静态初值 = 运行期同值 = 十进制判据）。
@@ -16232,7 +16232,7 @@ int main(int argc,char**argv){
      * 指针，数组本身在 VM 构造的镜像里） */
     emit_label("_start");
     if(have_lsm){
-        /* TriRV 形态（与 musl 签名的差异见 trirv_crt.c 头注释）：
+        /* TriRV 形态（与 musl 签名的差异见 crt.c 头注释）：
          * __libc_start_main(argc, argv) —— main 在同一编译单元，
          * lsm 直接 JAL main，不需要 main 指针参数（避免了
          * "main 地址"这个编译期前向引用问题）。 */

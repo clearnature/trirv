@@ -10,12 +10,23 @@
 用法：python3 test_isa_completeness.py
 """
 import os, struct, subprocess, sys, tempfile
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))           # 仓库根
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "isa"))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "vm"))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "cc"))
-import trirv_isa as isa
-from trirv_vm import VM, s
+_HERE = os.path.dirname(os.path.abspath(os.path.realpath(__file__)))  # isa/（经根符号链接调用时也要落到真身）
+_ROOT = os.path.dirname(_HERE)                            # 仓库根
+sys.path.insert(0, _ROOT)
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm"):
+    _p = os.path.join(_ROOT, _d)
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+import isa as isa
+from vm import VM, s
+
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
 
 PASS = 0
 FAIL = 0
@@ -137,17 +148,17 @@ check("MULH(-1,2)=-1 (floor)", s(v.regs[1]) == -1, f"got {s(v.regs[1])}")
 
 # ---------------------------------------------------------------- D. 汇编器
 print("\n=== D. 汇编器 13-trit 立即数 ===")
-import trirv_asm
-out, _ = trirv_asm.assemble("LUI x1, 74565")
+import asm
+out, _ = asm.assemble("LUI x1, 74565")
 check("LUI 74565 不截断", isa.decode(out[0])["imm"] == 74565)
-out, _ = trirv_asm.assemble("AUIPC x2, -1")
+out, _ = asm.assemble("AUIPC x2, -1")
 check("AUIPC -1 = 3^13-1", isa.decode(out[0])["imm"] == 3**13 - 1)
 
 # ---------------------------------------------------------------- C. C VM 差分
 print("\n=== C. Python VM vs C VM 差分对照 ===")
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))     # 仓库根（经根目录符号链接调用时 abspath 不解引用）
 CVM = os.path.join(ROOT, "vm", "bin", "trirv_vm")                       # 与回归其余套件同一份，受构建管理
-CVM_DEPS = (os.path.join(ROOT, "vm", "trirv_vm.c"), os.path.join(ROOT, "float", "trirv_float.h"))
+CVM_DEPS = (os.path.join(ROOT, "vm", "vm.c"), os.path.join(ROOT, "float", "float.h"))
 
 def ensure_cvm():
     """vm/bin/trirv_vm 缺失或比源码旧就重建（口径同 tests/run_all_tests.py）。
@@ -214,7 +225,7 @@ else:
 
 # ---------------------------------------------------------------- E. 第二轮深度审查修复
 print("\n=== E. 第二轮审查修复（编译器大栈帧/大常量/短路 + VM 边界）===")
-import trirv_cc_backend as cc
+import cc_backend as cc
 
 def run_c(src, steps=3000000):
     """C 源码 -> 编译 -> Python VM 执行，返回 (a0有符号值, cpu)。"""
@@ -344,7 +355,7 @@ check("D2 全 2 的 7-trit 立即数符号扩展为 -1",
       isa.sign_extend_imm(3**7 - 1) == (-1) % isa.MOD_X)
 check("D2 正数符号扩展保持原值", isa.sign_extend_imm(5) == 5)
 # D3（2026-11-19 撤销 27 方案）：32 寄存器 / 4-trit 字段，对齐 RISC-V x0-x31
-import trirv_asm as _asm
+import asm as _asm
 check("D3 寄存器数决策 = 汇编器唯一寄存器号 = 32",
       D.get("D3", {}).get("regs") == len(set(_asm.REG.values())) == isa.NREG == 32)
 check("D3 字段宽度决策 = 实现 rd 字段 4 trit",
@@ -365,7 +376,7 @@ check("D4 U 型立即数决策 = 实现 13 trit",
       D.get("D4", {}).get("u_imm_trits") == 13 and isa.decode(e("LUI", imm=3**13-1))["imm"] == 3**13-1)
 # D5：45-trit 数据字长（LP64 不适用于三进制硬件，见 §9）
 check("D5 字长决策 = 实现 XLEN = 45", D.get("D5", {}).get("xlen") == isa.XLEN == 45)
-import trirv_cc_backend as _cc
+import cc_backend as _cc
 check("D5 字长 = 9 tryte (long=pointer 同宽)", _cc.WORD_TRYTES == 9 == isa.XLEN // 5)
 
 print(f"\n=== 总结: {PASS} passed, {FAIL} failed ===")

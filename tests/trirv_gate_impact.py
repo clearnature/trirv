@@ -97,7 +97,7 @@ def run_checks():
     emit("F2 cc.c 改动 → fallback",
          classify(["cc/cc.c"])[0] == "fallback")
     emit("F3 混合（脚本+源码）→ fallback",
-         classify(["tests/trirv_cc_float_arith.py", "vm/trirv_vm.c"])[0] == "fallback")
+         classify(["tests/trirv_cc_float_arith.py", "vm/vm.c"])[0] == "fallback")
     emit("F4 共享基础设施 _bootstrap.py → fallback",
          classify(["tests/_bootstrap.py"])[0] == "fallback")
     emit("F5 run_all_tests.py → fallback",

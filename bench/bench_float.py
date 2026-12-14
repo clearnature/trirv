@@ -22,9 +22,17 @@ import sys
 import tempfile
 import time
 
-import trirv_base12 as b12
-import trirv_isa as isa
-import trirv_float as tf
+import base12 as b12
+import isa as isa
+import float as tf
+
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CVM = os.path.join(HERE, "trirv_vm")
@@ -113,7 +121,7 @@ M2_C_SRC = r"""
 #include <stdint.h>
 #include <time.h>
 #include <string.h>
-#include "trirv_float.h"
+#include "../float/float.h"
 
 static __uint128_t POW3L[46];
 static TFFmt FMT;

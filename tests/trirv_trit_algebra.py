@@ -22,8 +22,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "isa"))
 sys.path.insert(0, os.path.join(ROOT, "vm"))
 
-import trirv_isa as isa
-import trirv_vm as vm
+import isa as isa
+import vm as vm
 
 MEM = 1 << 16
 PASS = 0

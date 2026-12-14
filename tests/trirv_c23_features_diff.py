@@ -26,7 +26,7 @@ VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 TCC = os.path.join(ROOT, "tinycc", "trirv-tcc")
 TCC_FLAGS = ["-std=c23", "-nostdlib", "-nostdinc", "-D__TRIRV__=1", "-D__TRIRV_MEM_BYTES__=1",
              "-I", "tinycc/include", "-I", "."]
-TCC_LIBS = ["cc/trirv_mem_bytes.c", "cc/trirv_bin.c"]
+TCC_LIBS = ["cc/mem_bytes.c", "cc/bin.c"]
 
 # (name, source, want, flags)；want 是退出码（& 0xFF），cc_reject 时是诊断子串
 CASES = [

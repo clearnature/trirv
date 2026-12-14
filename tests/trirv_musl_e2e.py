@@ -16,14 +16,14 @@ import tempfile
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
 import _trvio
-import trirv_vm as vm
+import vm as vm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CVM = os.environ.get("TRIRV_VM_BIN", os.path.join(HERE, "..", "vm", "bin", "trirv_vm"))
-CRT = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/trirv_crt.c")).read()
-MUSL = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/trirv_musl.c")).read()
-LIBC = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/trirv_libc.c")).read()
-BB = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/trirv_busybox.c")).read()
+CRT = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/crt.c")).read()
+MUSL = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/musl.c")).read()
+LIBC = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/libc.c")).read()
+BB = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/busybox.c")).read()
 
 passed = 0
 failed = 0

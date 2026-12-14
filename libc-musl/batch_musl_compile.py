@@ -16,26 +16,34 @@ DIRS = [os.path.join(_ROOT, "third_party", "musl", "src", d) for d in ("string",
 # 三进制原生重写表：这些文件的语义适配版在 musl_tri/（纯三进制实现，
 # 与上游差异逐条注释）。批处理跳过上游版本、编译 tri 版。
 import os as _os
+
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ""))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
 _SCRIPT = _os.path.dirname(_os.path.abspath(__file__))
 TRI_REWRITE = {
-    "memset.c": f"{_SCRIPT}/musl_tri/memset_tri.c",
-    "memcpy.c": f"{_SCRIPT}/musl_tri/memcpy_tri.c",
-    "strcspn.c": f"{_SCRIPT}/musl_tri/strcspn_tri.c",
-    "strspn.c": f"{_SCRIPT}/musl_tri/strspn_tri.c",
-    "strstr.c": f"{_SCRIPT}/musl_tri/strstr_tri.c",
-    "memmem.c": f"{_SCRIPT}/musl_tri/memmem_tri.c",
-    "div.c": f"{_SCRIPT}/musl_tri/div_tri.c",
-    "ldiv.c": f"{_SCRIPT}/musl_tri/ldiv_tri.c",
-    "lldiv.c": f"{_SCRIPT}/musl_tri/lldiv_tri.c",
-    "imaxdiv.c": f"{_SCRIPT}/musl_tri/imaxdiv_tri.c",
-    "qsort.c": f"{_SCRIPT}/musl_tri/qsort_tri.c",
-    "strtol.c": f"{_SCRIPT}/musl_tri/strtol_tri.c",
-    "strsignal.c": f"{_SCRIPT}/musl_tri/strsignal_tri.c",
-    "strtod.c": f"{_SCRIPT}/musl_tri/strtod_tri.c",
-    "atof.c": f"{_SCRIPT}/musl_tri/strtod_tri.c",
-    "ecvt.c": f"{_SCRIPT}/musl_tri/ecvt_tri.c",
-    "fcvt.c": f"{_SCRIPT}/musl_tri/ecvt_mono_tri.c",
-    "gcvt.c": f"{_SCRIPT}/musl_tri/ecvt_mono_tri.c",
+    "memset.c": f"{_SCRIPT}/musl_tri/memset.c",
+    "memcpy.c": f"{_SCRIPT}/musl_tri/memcpy.c",
+    "strcspn.c": f"{_SCRIPT}/musl_tri/strcspn.c",
+    "strspn.c": f"{_SCRIPT}/musl_tri/strspn.c",
+    "strstr.c": f"{_SCRIPT}/musl_tri/strstr.c",
+    "memmem.c": f"{_SCRIPT}/musl_tri/memmem.c",
+    "div.c": f"{_SCRIPT}/musl_tri/div.c",
+    "ldiv.c": f"{_SCRIPT}/musl_tri/ldiv.c",
+    "lldiv.c": f"{_SCRIPT}/musl_tri/lldiv.c",
+    "imaxdiv.c": f"{_SCRIPT}/musl_tri/imaxdiv.c",
+    "qsort.c": f"{_SCRIPT}/musl_tri/qsort.c",
+    "strtol.c": f"{_SCRIPT}/musl_tri/strtol.c",
+    "strsignal.c": f"{_SCRIPT}/musl_tri/strsignal.c",
+    "strtod.c": f"{_SCRIPT}/musl_tri/strtod.c",
+    "atof.c": f"{_SCRIPT}/musl_tri/strtod.c",
+    "ecvt.c": f"{_SCRIPT}/musl_tri/ecvt.c",
+    "fcvt.c": f"{_SCRIPT}/musl_tri/ecvt_mono.c",
+    "gcvt.c": f"{_SCRIPT}/musl_tri/ecvt_mono.c",
 }
 
 # 浮点接口单元登记表（TRV-TEMP-FLOAT-GUARD）：这三个 tri 重写单元的 musl 原型是 double 形参——在本目标上

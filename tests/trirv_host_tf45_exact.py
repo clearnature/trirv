@@ -2,7 +2,7 @@
 """Host TF45 精确编码回归：binary64 -> raw 对 trirv_float oracle。
 
 逐字面量单独编译（避免 rodata 其他数据干扰），读取 TRV1 首段前 9 tryte，
-与 float/trirv_float.py 的 TF45.encode 比较。覆盖 2.5/100.5/1e300 等
+与 float/float.py 的 TF45.encode 比较。覆盖 2.5/100.5/1e300 等
 边界 + 固定 seed 的 32 个随机 binary64。
 """
 import os
@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 import _bootstrap  # noqa: F401
-import trirv_float as tf
+import float as tf
 
 ROOT = _bootstrap._R
 TCC = os.path.join(ROOT, "tinycc/trirv-tcc")

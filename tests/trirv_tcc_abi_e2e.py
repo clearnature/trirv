@@ -119,8 +119,8 @@ CASES = [
 
 def build_cc_libs(out):
     libs = {}
-    for name, src in (("libc", "cc/trirv_libc.c"),
-                      ("musl", "cc/trirv_musl.c"),
+    for name, src in (("libc", "cc/libc.c"),
+                      ("musl", "cc/musl.c"),
                       ("rt", "cpp/c/port/tri_port_rt.c")):
         dst = os.path.join(out, name + ".trvo")
         r = run([CC, src, os.path.relpath(dst, ROOT),

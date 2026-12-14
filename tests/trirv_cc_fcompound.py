@@ -447,7 +447,7 @@ def main():
     ud = _bootstrap.scratch("units")
     os.makedirs(ud, exist_ok=True)               # scratch() 只建父目录
     LIBS = []
-    for name, src, extra in (("libc", "cc/trirv_libc.c", None), ("musl", "cc/trirv_musl.c", None),
+    for name, src, extra in (("libc", "cc/libc.c", None), ("musl", "cc/musl.c", None),
                              ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"])):
         out = os.path.join(ud, "unit_%s.trvo" % name)
         _, r = ensure_trvo(out, os.path.join(R, src), extra)

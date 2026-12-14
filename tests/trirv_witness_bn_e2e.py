@@ -12,13 +12,13 @@ import tempfile
 
 import _bootstrap  # noqa: F401
 import _trvio
-import trirv_vm as vm
+import vm as vm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CC = os.path.join(HERE, "..", "cc", "bin", "trirv_cc")
 CVM = os.path.join(HERE, "..", "vm", "bin", "trirv_vm")
-WT_C = os.path.join(HERE, "..", "libc-musl", "musl_tri", "witness_tri.c")
-BN_C = os.path.join(HERE, "..", "libc-musl", "musl_tri", "bignum_tri.c")
+WT_C = os.path.join(HERE, "..", "libc-musl", "musl_tri", "witness.c")
+BN_C = os.path.join(HERE, "..", "libc-musl", "musl_tri", "bignum.c")
 
 passed = failed = 0
 

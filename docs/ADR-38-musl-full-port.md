@@ -7,7 +7,7 @@
 **TriRV-FW liteOS（微内核验证）与 musl 是两层关系：**
 
 - **内核侧（TriRV-FW liteOS）不用 musl**：微内核验证（RMS 调度/IPC/内存管理/
-  看门狗）用 C 子集 + 既有固件框架自足（trirv_firmware.c 已实测可行）。
+  看门狗）用 C 子集 + 既有固件框架自足（firmware.c 已实测可行）。
   内核不需要"版本移植兼容性灾难"的解药——灾难在用户态生态。
 - **用户态 musl 是 OS 的全部 libc 依赖**：跑在 liteOS 上的用户程序以**静态
   musl** 链接。选 musl 的理由与上游哲学同构：静态优先、源码级最小依赖、

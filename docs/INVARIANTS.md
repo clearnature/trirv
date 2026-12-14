@@ -205,13 +205,13 @@ FCVT 本身是混合编号（`FCVT.W`: rd 整数 / rs1 freg；`FCVT.F`: rd freg 
 ### I-18 浮点字面量：host/guest 同一份精确换算内核 + 舍入半升 + FLOAT_SEEN 语义走查总开关（B3-4/U1-1 起；B4.5-0′ 重写，2026-12-13）
 
 **陈述**：C 源码的浮点字面量文本与 `strtod` 的十进制主体序列，只能经 `cc/declit.c` 这**同一份源码**
-换成 TF45 raw——编译器（`cc/cc.c`）与 libc（`libc-musl/musl_tri/strtod_tri.c`）各自 `#include` 它，
+换成 TF45 raw——编译器（`cc/cc.c`）与 libc（`libc-musl/musl_tri/strtod.c`）各自 `#include` 它，
 中间不许有第二份实现，也不许任何分支绕开它（DEF-FPARSE-01，G-FLOAT-PARSE）。换算是**精确有理数**的：
 
 - 十进制幂只以精确整数参与：limb 底 2^32 只是运算用的进制，不是二进制宿主的依赖——中间值恒 < 2^64 < 3^45，
   只用 `× / % + −` 与比较，无移位、无位运算、无浮点、无库调用，所以宿主与 45-trit 的 guest 算同一个结果；
 - 全部有效数字参与，没有位数上限；归一化区间 [3^33, 3^34)；
-- **舍入 = round-to-nearest 半升**（`float/trirv_float.py:239` 的 2r ≥ den），**不是 ties-to-even**。
+- **舍入 = round-to-nearest 半升**（`float/float.py:239` 的 2r ≥ den），**不是 ties-to-even**。
   本条 2026-12-12 初版写的「ties-to-even/sticky」是文档错误：实现从第一天起就是半升，2026-12-13 订正；
 - 窗口快速路径只是同一判据的加速：判定得了，结果必须与精确路径逐字节相同；判定不了必须落回精确路径。
   快车道不得静默给出不同的值，也不得靠丢掉误差界来「判定得了」。
@@ -222,7 +222,7 @@ ADR-50 零浮点锁）。同时，每处字面量解封点必须置 `LEX.FLOAT_S
 
 **理由**：binary64 是二进制执行层的 IEEE 表示，三进制原生架构不存在该层——初版引入该中间件被用户
 判定为架构错误、全数回滚（`docs/B3-4-D4-UNBLOCK-PLAN.md` §0）。十进制仅是 C 输入文本的记数法，
-不落数值中间表示进编译器内部。「同一份源码」的根据是实测：U1-1 的编译器侧与 `strtod_tri.c` 的 libc 侧
+不落数值中间表示进编译器内部。「同一份源码」的根据是实测：U1-1 的编译器侧与 `strtod.c` 的 libc 侧
 是两份各自转写的实现，测试里的 oracle 又是它们的转写——三处同错（恰 20 位有效数字的输入小 10 倍、
 100 位的 π 比 20 位的 π 差 1 ulp、大指数慢到 VM 触顶），门禁全绿。`FLOAT_SEEN` 漏置实测后果：
 `int x = 1.5` 编译通过、VM exit=57/59——静默错编比响亮拒绝更糟，故列为不变式。
@@ -376,7 +376,7 @@ float_guard 9 条隐式赋值负例据实证转出（91/91），端到端对拍�
 
 **陈述**：imm13 越界是 TRV2 后端架构瓶颈，不是任何单一功能笔的困境——TRV2 有 JAL+imm13 而无 trampoline 是后端缺失基础设施。JAL 目标槽距越出 `TRV_TRAMPO_SLOTWIN`（797161÷4=199290，密度保守：4×199290=796160 确定装得下）必须在汇编层原位展开跳板，**不得**用整数口径绕过任何浮点语义，也**不得**改 eval/emit_* 调用面。
 
-**验真订正**（`docs/ARCH-TRAMPO-PREFLIGHT.md`）：裁决书原案 "AUIPC+JALR" 不可行——AUIPC 的 exec 语义是 `rd = PC + immraw*3^7`（vm/trirv_vm.c:1939），无符号、2187-tryte 粒度、不可负向；跳目标常在调用点前方且几乎不在 2187 边界。改 LUI/ADDI 绝对装载 + JALR（op=6，VM packed 流制严格命中指令起点）。`JALR ra` 链接=JALR 下一条 = 原单槽 JAL ra 返回地址（Python VM 逐条实验 + 端到端 printf 对拍双重实证）；t3=28 是 caller-clobbered，调用点活跃临时在 JAL 前已压 CSAVE 槽。
+**验真订正**（`docs/ARCH-TRAMPO-PREFLIGHT.md`）：裁决书原案 "AUIPC+JALR" 不可行——AUIPC 的 exec 语义是 `rd = PC + immraw*3^7`（vm/vm.c:1939），无符号、2187-tryte 粒度、不可负向；跳目标常在调用点前方且几乎不在 2187 边界。改 LUI/ADDI 绝对装载 + JALR（op=6，VM packed 流制严格命中指令起点）。`JALR ra` 链接=JALR 下一条 = 原单槽 JAL ra 返回地址（Python VM 逐条实验 + 端到端 printf 对拍双重实证）；t3=28 是 caller-clobbered，调用点活跃临时在 JAL 前已压 CSAVE 槽。
 
 **实现坑实录**（全部实证修复，防复发）：① 编码轮前向引用 lt=-1 需 prev_label fallback（rec_label_slot 原只在 RELAX_MODE 下回退）；② SYMRAW 表复位必须在每轮外层开头——放外层循环外会跨轮累积陈旧记录把正确 LUI 覆盖回旧值；③ write_trv2 的 off[] 已是 tryte 偏移，`*4` 多乘使跳板落点偏 4 tryte、跳过 FP 建立指令（栈溢出 exit=135 实证）；④ 计数轮前向标签 lt=-1 使 _start 的 JAL main 永不标记（漏标→main 头部指令被踩烂），JAL 块计数轮补 prev fallback。
 
@@ -386,7 +386,7 @@ float_guard 9 条隐式赋值负例据实证转出（91/91），端到端对拍�
 
 **陈述**：TF45 的取负是翻转符号 trit（raw±P_SIGN），不是整数取负；裸真值是 FEQ(a,+0.0) 取反而不是整数 SLTU（-0.0 必须为假）；一元负的表达式类型必须传播操作数类型，否则下游 (int) cast 的 f2i 判据失效。
 
-**实证**（`docs/B4-FCMP-PREFLIGHT.md` §2.3/§2.4）：FSUB(0,a) 把 +0 变 +0 得不到 -0——TF45 raw=s·3^44+rest，精确取负只有符号 trit 翻转一条路。-0.0 唯一 raw=P_SIGN=984770902183611232881（trirv_float.py 实证）。
+**实证**（`docs/B4-FCMP-PREFLIGHT.md` §2.3/§2.4）：FSUB(0,a) 把 +0 变 +0 得不到 -0——TF45 raw=s·3^44+rest，精确取负只有符号 trit 翻转一条路。-0.0 唯一 raw=P_SIGN=984770902183611232881（float.py 实证）。
 
 **实现坑四项**（全部实证修复）：① emit_fneg_raw 单临时槽被 load_imm128 多段装载自覆写（BGEU 读空槽）→ P_SIGN 与结果分槽；② expr_type_calc 的 N_UN 恒返 int → (int)(-a) 的 eval_cast 判 ef=0 走整→整直通、raw 未 f2i（t04 输出 raw 实证）→ 一元负传播操作数浮点类型；③ fsem_init 的 ef 用 fsem 放行协议值（浮点放行恒 0）→ double b=-a 被误判 i2f（L2 double->double 实证）→ 类型判据改 expr_type_adt；④ gen_brfalse/brtrue 裸真值未排复数分量 → 复数正例 F truth without raw-move slot 帧外写 → expr_has_cx_part 排除与 fsem 同口径。
 
@@ -412,7 +412,7 @@ float_guard 9 条隐式赋值负例据实证转出（91/91），端到端对拍�
 
 **陈述**：
 1. `init_encode` 对每个标量叶子按目标类型分派。若根对象含 P5 `_Complex`（含嵌套、数组、union），整个初始化树沿用 U4-b 整数载荷路径，和运行期 `gen_init_at` 的 `type_has_complex` / `IN_CX_INIT` 同源；复数的 `__real__` / `__imag__` 类型视图是 double、载荷仍是整数。此例外优先于浮点分派，包含同级浮点叶子。其他对象中，目标是浮点类型或初值子树里有浮点字面量时，值必须由浮点感知常量求值得出：`s_fval`（值 = TF45 raw）或 `s_ival`（值 = 整数）。其余初值走原路径，产物不变。
-2. 编译期的两条换算与 `float/trirv_float.h` 的运行期实现逐位同算法：整数 → TF45 同 `tf_from_i128`
+2. 编译期的两条换算与 `float/float.h` 的运行期实现逐位同算法：整数 → TF45 同 `tf_from_i128`
    （e ≤ 33 精确，否则除法取尾数、`2r ≥ 除数` 进位），TF45 → 整数同 `tf_to_i128_trunc`（向零截断，Inf / NaN → 0）。
    同一个常量写进静态对象和在运行期转换，结果逐位相同。
 3. 一元负是翻转符号 trit（同 I-27），`-0.0` 与下溢的负零保号。

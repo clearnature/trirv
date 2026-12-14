@@ -8,13 +8,21 @@
 对同一 C 语料分别产出 .trvo，逐字节比较。任何差异都是编译器源码里
 残留的「二进制语义假设」（如 d->fu^1 的 XOR：gcc 二进制、方言逐 trit）。
 
-语料：cpp/c/*.c + cc/cc.c + cc/trirv_libc.c + cc/trirv_musl.c
+语料：cpp/c/*.c + cc/cc.c + cc/libc.c + cc/musl.c
 + cpp/c/port/tri_port_rt.c。用 .trvo 目标（免 main/免链接）。
 """
 import glob
 import os
 import subprocess
 import sys
+
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
@@ -30,7 +38,7 @@ def run(cmd, timeout=600):
 def corpus():
     fs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "*.c")))
     fs += [os.path.join(ROOT, p) for p in
-           ("cc/cc.c", "cc/trirv_libc.c", "cc/trirv_musl.c",
+           ("cc/cc.c", "cc/libc.c", "cc/musl.c",
             "cpp/c/port/tri_port_rt.c")]
     return fs
 
@@ -49,8 +57,8 @@ def main():
     # stage1 是可执行编译器：需要最小运行库（与 L3 同口径）
     libs = []
     for nm, src, extra in [
-            ("libc", "cc/trirv_libc.c", []),
-            ("musl", "cc/trirv_musl.c", []),
+            ("libc", "cc/libc.c", []),
+            ("musl", "cc/musl.c", []),
             ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"])]:
         lib = os.path.join(OUT, nm + ".trvo")
         r = run([stage0, src, rel(lib)] + extra, timeout=120)

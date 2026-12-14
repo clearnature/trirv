@@ -22,7 +22,7 @@ from _build_cache import build_host_cc, ensure_trvo
 ROOT = _bootstrap._R
 CPP = os.path.join(ROOT, "cpp", "transpiler.py")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
-LIBC_SRC = os.path.join(ROOT, "cc", "trirv_libc.c")
+LIBC_SRC = os.path.join(ROOT, "cc", "libc.c")
 
 PRELUDE = """struct V { int x, y, z; };
 class B { public: virtual V mk(int a) = 0; };

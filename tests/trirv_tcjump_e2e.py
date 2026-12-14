@@ -11,8 +11,8 @@ import os
 import sys
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_isa as isa
-import trirv_vm as vm
+import isa as isa
+import vm as vm
 
 passed = 0
 failed = 0

@@ -116,7 +116,7 @@ trirv_cc 的目标语言扩张后，「自举固定点通过」不再能拦住�
 
 范围 = Stage0 种子要编译的全部源码，自动发现（见 compiler_sources）：`cc/` 顶层的
 trirv_*.c/.h + 子系统目录 ctx/ lex/ type/ sema/ hir/ cg/，现为 `cc/cc.c`（unity 包含
-`arena.c/.h`、`type.c/.h`）。运行库（`cc/trirv_libc.c` 等）是 guest 侧目标代码，归 LANG-02 与 L3 管，不在此列。
+`arena.c/.h`、`type.c/.h`）。运行库（`cc/libc.c` 等）是 guest 侧目标代码，归 LANG-02 与 L3 管，不在此列。
 ASan/UBSan 下的全量执行由 `run_all_tests.py --san` 承担。
 函数地址作静态初值（蓝图禁用项）本套件不查（自举源码不用它）；M2-3a B4（2026-12-07）起 trirv_cc 收
 f / &f / 强转三种直接形态，归 tests/trirv_cc_fn_addr_static.py 管，L 节另有一个语义锚。
@@ -154,15 +154,15 @@ CORE_SOURCES = {"cc.c", "cc.h", "type.c", "type.h", "arena.c", "arena.h",
                 "hir.c", "hir.h", "declit.c", "declit.h"}
 
 NON_COMPILER_SOURCES = {
-    "trirv_bchar_libc.c", "trirv_bin.c", "trirv_binmem.c", "trirv_busybox.c", "trirv_crt.c",
-    "trirv_firmware.c", "trirv_guest_math.c", "trirv_guest_mem.c", "trirv_libc.c",
-    "trirv_mem_bytes.c", "trirv_musl.c", "trirv_stdio.c",
+    "bchar_libc.c", "bin.c", "binmem.c", "busybox.c", "crt.c",
+    "firmware.c", "guest_math.c", "guest_mem.c", "libc.c",
+    "mem_bytes.c", "musl.c", "stdio.c",
 }
 
 
 # ADR-50：自举源码零浮点的额外词法扫描面（不入 A 检——guest 本征方言
 # （malloc 重声明/int 指针算术）过不了宿主严格档，2026-12-08 实测；零浮点痕迹 grep 计 0）。
-H_EXTRA_LINT = ["cc/trirv_libc.c"]
+H_EXTRA_LINT = ["cc/libc.c"]
 
 
 def compiler_sources(cc_dir):
@@ -1480,13 +1480,13 @@ int main(int argc, char **argv){
     tmp = _bootstrap.run_dir()
     tmp_cc = os.path.join(tmp, "cc")
     for rel in ("cc.c", "type.c", "type.h", "arena.c", "arena.h",
-                "trirv_hir.c", "trirv_libc.c", "trirv_guest_math.c", "trirv_cc.py", "notes.md",
+                "trirv_hir.c", "libc.c", "guest_math.c", "cc.py", "notes.md",
                 "ctx/trirv_ctx.c", "hir/pass_layout.c", "tools/trirv_tool.c", "cc/__pycache__/x.c"):
         p = os.path.join(tmp_cc, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         open(p, "w").close()
     must = {"arena.c", "arena.h", "trirv_hir.c", "ctx/trirv_ctx.c", "hir/pass_layout.c"}
-    must_not = {"trirv_libc.c", "trirv_guest_math.c", "trirv_cc.py", "notes.md",
+    must_not = {"libc.c", "guest_math.c", "cc.py", "notes.md",
                 "tools/trirv_tool.c", "cc/__pycache__/x.c"}
     found = set(compiler_sources(tmp_cc))
     check("D 范围发现能红：新增模块与子系统目录自动纳入", must <= found, "漏：%s" % sorted(must - found))
@@ -1905,7 +1905,7 @@ int main(int argc, char **argv){
     # 「实现语言」与「目标语言」分开（本文件头注）：目标语言保 VLA（语义锚的正例），编译器自身源码
     # 零 VLA——栈帧全静态，宿主与目标机的栈调整差异面归零。检测用宿主 -Werror=vla（clang / gcc 都认，
     # 宏与枚举常数维度也认得出）；四份文件各自单独过一遍。
-    VLA_FILES = ["cc/cc.c", "cc/type.c", "cc/arena.c", "cc/trirv_libc.c"]
+    VLA_FILES = ["cc/cc.c", "cc/type.c", "cc/arena.c", "cc/libc.c"]
     vhits = []
     for rel in VLA_FILES:
         r = subprocess.run([HOSTCC, "-Werror=vla", "-fsyntax-only",
@@ -2128,11 +2128,11 @@ int main(int argc, char **argv){
 
     # ---------- L10. guest 运行时单元禁移位（2026-12-09 DEF-SHL-01 同批）----------
     # cc/ 运行时单元与 cpp/c/port 运行时编进 guest；<< >> 在 TriRV 上是 ×3^k/÷3^k，
-    # 主机二进制语义的位拆分/掩码一律禁用。host-only 文件（trirv_firmware.c、vm/）不在本表。
+    # 主机二进制语义的位拆分/掩码一律禁用。host-only 文件（firmware.c、vm/）不在本表。
     GUEST_RUNTIME_SOURCES = [
-        "cc/trirv_bchar_libc.c", "cc/trirv_bin.c", "cc/trirv_binmem.c", "cc/trirv_busybox.c",
-        "cc/trirv_crt.c", "cc/trirv_guest_math.c", "cc/trirv_guest_mem.c", "cc/trirv_libc.c",
-        "cc/trirv_mem_bytes.c", "cc/trirv_musl.c", "cc/trirv_stdio.c", "cpp/c/port/tri_port_rt.c",
+        "cc/bchar_libc.c", "cc/bin.c", "cc/binmem.c", "cc/busybox.c",
+        "cc/crt.c", "cc/guest_math.c", "cc/guest_mem.c", "cc/libc.c",
+        "cc/mem_bytes.c", "cc/musl.c", "cc/stdio.c", "cpp/c/port/tri_port_rt.c",
     ]
     _sh_bad = []
     for _src in GUEST_RUNTIME_SOURCES:

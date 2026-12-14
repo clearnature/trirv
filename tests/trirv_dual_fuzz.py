@@ -16,8 +16,8 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_isa as isa
-import trirv_vm as vm
+import isa as isa
+import vm as vm
 
 E = isa.encode
 WR = [5, 6, 7, 8, 9, 10, 11, 12]          # TC 窗口寄存器

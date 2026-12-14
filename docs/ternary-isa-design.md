@@ -75,7 +75,7 @@ RISC-V RV32I 的四条核心智慧，全部保留：
 | **执行载体层** | 谁来取指、译码、算、写回 | 软件 VM（C / Python），宿主是 x86/ARM | **必然有宿主**。这是"第一步先做软核"的定义，不是缺陷 |
 | **物理实现层** | 真芯片的三值电路（multivalued logic） | 未做 | 本层不在当前范围 |
 
-**指令是怎么跑起来的**（以 C VM 为例，`trirv_vm.c`）：
+**指令是怎么跑起来的**（以 C VM 为例，`vm.c`）：
 
 ```
 1. 取指    fp 处取 4 个 tryte → 每个 tryte 是 0..242 的整数 → 合成 20 trit 指令字
@@ -98,7 +98,7 @@ RISC-V RV32I 的四条核心智慧，全部保留：
 | 世界 | 执行层（硬件运算） | 表示层（记数法） |
 | --- | --- | --- |
 | 二进制 | 二进制门电路算 `10+10` | 十进制：`20` 只是记号，CPU 里没有十进制电路 |
-| 三进制（TriRV） | 三进制门电路做三进制运算 | **十二进制**（`trirv_base12.py`），十进制是借用二进制世界的记法 |
+| 三进制（TriRV） | 三进制门电路做三进制运算 | **十二进制**（`base12.py`），十进制是借用二进制世界的记法 |
 
 - **CPU 没有十进制电路**：`10+10=20` 那串字符是表示层记号，底层全是二进制门在做加法。
   同理 TriRV 的执行层只有三进制，十二进制只是给人看/输入的记数法。
@@ -111,7 +111,7 @@ RISC-V RV32I 的四条核心智慧，全部保留：
   基数写作 `10`（`1×12+0`），字样 `12` 在十二进制里 = 十进制 14。表示层必须显式定义
   数码（`SYMBOL_SET`，用户拍板暂用 ASCII `0-9AB`，字形约定非数学定义）与标注法：
   **数字加下标**标明基数，如 `18₁₂`（十进制 20）、`20₁₀`；下标是元层注解，不属于数值。
-- 工具：`trirv_base12.py` 提供 `to12`/`from12`/`frac_to12`/`labelled`/`parse_labelled`
+- 工具：`base12.py` 提供 `to12`/`from12`/`frac_to12`/`labelled`/`parse_labelled`
   （72 项契约测试），仅做表示层记数转换，不改任何执行层数值。
 
 **语义层审计（2026-11-19，全指令逐条核对）**：
@@ -152,7 +152,7 @@ Python VM 单条指令 ~76 ns 是解释器开销（大整数运算 + 属性查�
 - **硬件除法器**：`a / b` 是一条 CPU 指令（~20–40 周期），而三进制数据通路没这东西
 - **硬件乘法器**：`a * b` 是一条指令（~3 周期），三进制要 tryte 卷积 + 进位
 
-所以 `trirv_tritref.py` 换掉容器：**一个 45-trit 值 = 9 个 tryte 的数组**（每个 0..242），
+所以 `tritref.py` 换掉容器：**一个 45-trit 值 = 9 个 tryte 的数组**（每个 0..242），
 所有运算只走 tryte 级原语（加 / 减 / 比较 / 查表 / 移位 / 卷积），并统计原语调用次数。
 这个计数**与宿主无关**，可以直接拿去对照硬件数据通路。
 
@@ -588,7 +588,7 @@ PyVM × C VM）；`trirv_fuzz.py` 的 1500 例随机指令池含 `AND/OR/XOR` �
 
 > **分配现状（以代码为唯一真相源，2026-11-23 核对）**：3-trit opcode 共 27 个槽位
 > （0..26），已用 23 个（0–22，22 = T-LIT 文字运算），余 4 个（23–26）留给 TC。
-> 明细见 `trirv_isa.py` 的 `OPCODE` / `INST` 表，当前共 **99 条指令**。
+> 明细见 `isa.py` 的 `OPCODE` / `INST` 表，当前共 **99 条指令**。
 > 校验：`python3 -c "import trirv_isa as i; print(len(i.INST))"` → `99`。
 >
 > 漂移记档（2026-11-23）：旧版把 19–26 整段标"保留（TC）"——F 扩展（P2）
@@ -677,7 +677,7 @@ ISA 字符串示例：`TI-TM-TT`（基础整数 + 乘除 + 三值逻辑）。
 
 > 这五项曾长期悬置。2026-11-18 首次拍板；**2026-11-19 按"以 RISC-V 为规范标准"的战略撤销 D3**
 > （回到 32 寄存器 / 4-trit 字段）。D1/D2/D4/D5 维持现状（D5 数据字长锁定 **45 trit = 9 tryte**）。
-> 决策固化在 `trirv_isa.py:ISA_DECISIONS`（机读常量）与
+> 决策固化在 `isa.py:ISA_DECISIONS`（机读常量）与
 > `test_isa_completeness.py` §G（一致性守卫，74/74 通过）；改动任一参数须先更新决策常量与本文档。
 
 | 编号 | 决策点 | 拍板结论 | 被否决方案与否决理由 |
@@ -695,7 +695,7 @@ ISA 字符串示例：`TI-TM-TT`（基础整数 + 乘除 + 三值逻辑）。
 ## 10. 实现顺序
 
 > 状态（2026-11-19）：步骤 1–6 已完成并通过全量回归；步骤 7 的**启动链部分已落地**
-> （crt0 内建于编译器、`__libc_start_main` 见 `trirv_crt.c`、argc/argv 零页 ABI
+> （crt0 内建于编译器、`__libc_start_main` 见 `crt.c`、argc/argv 零页 ABI
 > 双 VM 差分锁定，`trirv_crt_e2e.py` 29/29）；"真 musl 编译进来"仍是后续工程目标
 > （前置：链接器、musl 前置 C 特性、CHAR_BIT 决策 —— 见 README 已知缺口 0）。
 
@@ -706,16 +706,16 @@ ISA 字符串示例：`TI-TM-TT`（基础整数 + 乘除 + 三值逻辑）。
 5. ~~跑通最小程序（加法 + 分支 + ECALL 退出）~~ ✅ 13 个 e2e 全通过
 6. ~~加 TT 扩展（三值逻辑 + 打包/解包）~~ ✅ 含 T-LOGIC/T-PACK/TSEXT
 7. 接 crt0 + musl（见 ABI 文档）—— **启动链 + libc 层 + busybox 已通（2026-11-19）**：
-   ① `_start`（编译器内建）→ `__libc_start_main(argc, argv)`（`trirv_crt.c`，TriRV 形态
+   ① `_start`（编译器内建）→ `__libc_start_main(argc, argv)`（`crt.c`，TriRV 形态
    签名）→ `main` → `exit(ret)`；guest argv 走零页固定地址（argc@0/argv@9/envp@18，
    栈向上生长决定的必要偏差），stdin 文件 / "-" 管道 / guest argv 三通道并存。
-   ② musl 风格 libc API 层（`trirv_musl.c`：memcpy/memset/memcmp/strcpy/strlcpy/
+   ② musl 风格 libc API 层（`musl.c`：memcpy/memset/memcmp/strcpy/strlcpy/
    strcat/strcmp/strncmp/strchr/abs/atoi/__errno_location）。
-   ③ mini-busybox（`trirv_busybox.c`）：按 argv[1] 分派 applet 的多调用二进制，
+   ③ mini-busybox（`busybox.c`）：按 argv[1] 分派 applet 的多调用二进制，
    Alpine 用户空间模型。为此编译器补齐 typedef/const/do-while/三目/复合赋值/cast。
    ④ 多文件链接（mini linker，2026-11-19）：`trirv_cc 主文件 -l 库...` 按序拼接，
    跨文件调用 / 先原型后定义 / 重复定义检测（link error 退出码 1）；busybox 已用
-   正式分层构建（`-l trirv_musl.c -l trirv_crt.c`），e2e 14 项锁定。
+   正式分层构建（`-l musl.c -l crt.c`），e2e 14 项锁定。
    ⑤ 8-bit 视图层（2026-11-19）：`read8`/`write8`（syscall 5000/5001，TriRV
    扩展区）——octet(0..255) ↔ 双 tryte [lo=o%243, hi=o/243] 边界编解码，
    内存保持纯三进制，CHAR_BIT==8 的 musl 依赖由此满足（全 256 值无损往返，
@@ -744,8 +744,8 @@ ISA 字符串示例：`TI-TM-TT`（基础整数 + 乘除 + 三值逻辑）。
 
 ## 11. 实现状态（2026-11-18 更新）
 
-设计文档与代码已对齐，`trirv_isa.py`（编码真源）、`trirv_vm.py`（Python VM）、
-`trirv_vm.c`（C VM）、`trirv_asm.py`（汇编器）四者一致。要点：
+设计文档与代码已对齐，`isa.py`（编码真源）、`trirv_vm.py`（Python VM）、
+`vm.c`（C VM）、`asm.py`（汇编器）四者一致。要点：
 
 - **指令编码**：`INST` 共 99 条（TI/TT/M/A/Zicsr/PRIV/F 全扩展，以 trirv_isa.INST 为准；2026-11-23 +LW4/SW4），全部
   encode→decode 往返自洽。`EBREAK` 用 `funct=1`（t7..t8）区分，不占用与 imm 高位

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""trirv_tri_isa_guard —— T-1.8 ISA 一致性守卫（tri-isa.h ↔ trirv_isa.py）。
+"""trirv_tri_isa_guard —— T-1.8 ISA 一致性守卫（tri-isa.h ↔ isa.py）。
 
-tri-isa.h 头注释自称"由 trirv_isa.py 自动生成"，但生成脚本曾长期不存在
-（笔记 §4.5：声称不可复核、trirv_isa.py 演进后漂移无人发现）。本套件把
+tri-isa.h 头注释自称"由 isa.py 自动生成"，但生成脚本曾长期不存在
+（笔记 §4.5：声称不可复核、isa.py 演进后漂移无人发现）。本套件把
 gen_tri_isa_h.py --check 注册为常绿门控：tinycc 头文件必须与 ISA 真相源
 逐字一致，任何一方演进不同步立刻 FAIL。
 
@@ -31,7 +31,7 @@ def check(name, ok, note=""):
 
 sys.path.insert(0, HERE)
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_isa as isa  # noqa: E402
+import isa as isa  # noqa: E402
 
 # 真相源自检：96 条 encode→decode 往返
 for mn in isa.INST:
@@ -77,7 +77,7 @@ if not os.path.exists(HEADER):
     sys.exit(0)
 
 r = subprocess.run([sys.executable, GEN, "--check"], capture_output=True, text=True)
-check("tri-isa.h ↔ trirv_isa.py 逐字一致", r.returncode == 0,
+check("tri-isa.h ↔ isa.py 逐字一致", r.returncode == 0,
       (r.stdout + r.stderr).strip()[:400])
 
 print("\ntri-isa ISA 守卫：%d PASS / %d FAIL" % (passed, failed))

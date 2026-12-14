@@ -7,7 +7,7 @@
   - 72 轮恢复除法（TRIRV_NO_HW_DIV，三值电路参考）：divmod_word_nodiv
   - 逐 tryte 分块（每轮 5 bit，修正有界）：作为候选方案对照
 
-编译技巧：#define main → 规避 trirv_vm.c 的 main 冲突，直接复用内部函数。
+编译技巧：#define main → 规避 vm.c 的 main 冲突，直接复用内部函数。
 
     python3 bench_div.py
 """
@@ -15,6 +15,14 @@ import os
 import subprocess
 import sys
 import textwrap
+
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -67,7 +75,7 @@ int main(void) {
 
 
 def main():
-    src = C_SRC.replace("TRIRV_VM_PATH", os.path.join(HERE, "trirv_vm.c"))
+    src = C_SRC.replace("TRIRV_VM_PATH", os.path.join(HERE, "..", "vm", "vm.c"))
     cfile = os.path.join(HERE, "bench_div_impl.c")
     binfile = os.path.join(HERE, "bench_div_impl")
     with open(cfile, "w") as f:

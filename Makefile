@@ -69,7 +69,7 @@ watch:
 vm-debug:
 	@clang -O3 -march=native -fopenmp -I. -Ifloat \
 	  -DTRIRV_NOPRUN -DTRIRV_LOADFAST -DTRIRV_ARITHFAST \
-	  -o $(VM_DEBUG) vm/trirv_vm.c
+	  -o $(VM_DEBUG) vm/vm.c
 
 native-selfhost:
 	@./build_native_selfhost.sh

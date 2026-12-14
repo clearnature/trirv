@@ -15,7 +15,7 @@
 
 裁判口径：
   - printf("%d\\n", expr) 捕获 VM stdout，不用 return code。
-  - oracle 用 trirv_float.f_cmp（精确 TF45 语义），负值用减法构造避开 B4-c
+  - oracle 用 float.f_cmp（精确 TF45 语义），负值用减法构造避开 B4-c
     一元负；`-0.0` 字面量属 B4-c 不在本笔。
   - switch(浮点)/x[浮点] 是 C 约束违规（控制表达式/下标必须整型），保持拒绝，
     属永久豁免，不在本笔放行。
@@ -41,7 +41,7 @@ import _bootstrap  # noqa: F401
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
 from _build_cache import build_host_cc, HOSTCC, HOST_STDCKDINT_INC  # noqa: E402
-import trirv_float as tf  # noqa: E402
+import float as tf  # noqa: E402
 
 CCSRC = os.path.join(R, "cc/cc.c")
 VM = os.path.join(R, "vm/bin/trirv_vm")

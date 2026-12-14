@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 import _bootstrap
-import trirv_float as tf
+import float as tf
 
 ROOT = _bootstrap._R
 TCC = os.path.join(ROOT, "tinycc/trirv-tcc")

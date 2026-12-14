@@ -1,1 +1,1 @@
-cc/trirv_crt.c
+cc/crt.c

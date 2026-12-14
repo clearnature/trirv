@@ -9,8 +9,8 @@
 """
 import os, sys, subprocess
 import _bootstrap  # noqa: F401
-import trirv_asm as asm
-import trirv_vm as vm
+import asm as asm
+import vm as vm
 
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CVM=os.path.join(ROOT,"vm","bin","trirv_vm")

@@ -10,7 +10,7 @@
 
 ## 判据（与 docs/arch/isa-port-audit.md §2 的豁免表逐条对应）
 
-1. **正向**：`vm/trirv_vm.c` 的 `IDEFS[]` 三元组集 ⊆ `ITAB` 三元组集 ∪ 豁免集；差一条即红。
+1. **正向**：`vm/vm.c` 的 `IDEFS[]` 三元组集 ⊆ `ITAB` 三元组集 ∪ 豁免集；差一条即红。
 2. **豁免不得陈旧**：豁免集里每一条都必须真的在 VM 解码表里、且真的不在 ITAB 里
    ——补上之后忘了从豁免表删，也是红（「清单只减不增」，不是「清单可以睡着」）。
 3. **反向**：`ITAB` 每个条目都必须在 VM 解码表里（`fmt=5` 的 TC 压缩除外，它走 15-trit 独立格式）。
@@ -31,12 +31,12 @@ import sys
 
 import _bootstrap
 import _trvio
-import trirv_isa as isa
+import isa as isa
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
 CC_SRC = os.path.join(ROOT, "cc", "cc.c")
-VM_SRC = os.path.join(ROOT, "vm", "trirv_vm.c")
+VM_SRC = os.path.join(ROOT, "vm", "vm.c")
 
 # ---- asm_line 特判集（不在 ITAB，由编码入口的 if 分支直接出编码；审计 §0 已计入覆盖）----
 # EBREAK `(9,1,0)` 与 FENCE `(10,0,0)`：ITAB 里只有 ECALL / FENCE.I，这两条走特判。
@@ -60,9 +60,9 @@ EXEMPT += [(17, 0, 0, "P-1"), (17, 1, 0, "P-1")]
 # ---- 反向缺口（ITAB 有、VM 无）的处置档案：先判断，再处置 ----
 # 规则（2026-12-11 定）：任何「ITAB 有、VM 无」的条目，一律先做四层对照，不许直接删。
 #   ① ISA 设计文档 `docs/ternary-isa-design.md`（规范上该不该有）
-#   ② Python 汇编器 `isa/trirv_isa.py` INST 表（参考实现的规范清单）
+#   ② Python 汇编器 `isa/isa.py` INST 表（参考实现的规范清单）
 #   ③ tri-tcc 后端 `tinycc/tri-isa.h`（另一条前端认不认）
-#   ④ VM 解码表 `vm/trirv_vm.c` IDEFS（能不能执行）
+#   ④ VM 解码表 `vm/vm.c` IDEFS（能不能执行）
 # 判据：任一层认这个名 → 「规范有、实现缺」→ 补实现（VM 缺就补 VM，前端缺就补前端），**不许删**。
 #       四层全不认 → ITAB 单方面多出 → 删 ITAB，并在本表登记证据（本表就是审计留档）。
 # 结构：(助记符, 原三元组, 结论, 证据)
@@ -174,7 +174,7 @@ def main():
 
     # ---------- F. 反向缺口四层对照：删之前必须先判断「规范上该不该有」----------
     isa_doc = open(os.path.join(ROOT, "docs", "ternary-isa-design.md")).read()
-    py_src = open(os.path.join(ROOT, "isa", "trirv_isa.py")).read()
+    py_src = open(os.path.join(ROOT, "isa", "isa.py")).read()
     tcc_src = open(os.path.join(ROOT, "tinycc", "tri-isa.h")).read()
 
     def layers(name):

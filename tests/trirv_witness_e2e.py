@@ -12,12 +12,12 @@ import tempfile
 
 import _bootstrap  # noqa: F401
 import _trvio
-import trirv_vm as vm
+import vm as vm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CC = os.path.join(HERE, "..", "cc", "bin", "trirv_cc")
 CVM = os.path.join(HERE, "..", "vm", "bin", "trirv_vm")
-LIB = os.path.join(HERE, "..", "libc-musl", "musl_tri", "witness_tri.c")
+LIB = os.path.join(HERE, "..", "libc-musl", "musl_tri", "witness.c")
 
 passed = failed = 0
 
@@ -74,7 +74,7 @@ check("witness_tri 编译导出", r.returncode, 0)
 # witness_tri：那两个调用点被汇编器静默编成「跳转到自己」，只因驱动没走到才没暴露；
 # 最终编码轮的未定义引用自 2026-12-05 起是硬错误。
 bnvo = tempfile.mktemp(suffix=".trvo")
-r = subprocess.run([CC, os.path.join(os.path.dirname(LIB), "bignum_tri.c"), bnvo],
+r = subprocess.run([CC, os.path.join(os.path.dirname(LIB), "bignum.c"), bnvo],
                    capture_output=True, text=True)
 check("bignum_tri 编译导出", r.returncode, 0)
 

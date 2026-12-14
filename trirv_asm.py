@@ -1,1 +1,1 @@
-isa/trirv_asm.py
+isa/asm.py

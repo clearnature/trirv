@@ -156,8 +156,8 @@ def build_stage0(out):
         return None, None, f"stage0 构建失败: {r.stderr[:200]}"
     libs = []
     for name, src, extra in [
-            ("libc", "cc/trirv_libc.c", []),
-            ("musl", "cc/trirv_musl.c", []),
+            ("libc", "cc/libc.c", []),
+            ("musl", "cc/musl.c", []),
             ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]),
     ]:
         lib = os.path.join(out, name + ".trvo")
@@ -204,8 +204,8 @@ def build_libs_guest(stage_trv, out, tag):
     """用自举编译器（VM 内）重建三个运行库 .trvo（hermetic 面）。"""
     libs = []
     for name, src, extra in [
-            ("libc", "cc/trirv_libc.c", []),
-            ("musl", "cc/trirv_musl.c", []),
+            ("libc", "cc/libc.c", []),
+            ("musl", "cc/musl.c", []),
             ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]),
     ]:
         lib = os.path.join(out, f"{name}_{tag}.trvo")

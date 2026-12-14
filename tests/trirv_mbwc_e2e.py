@@ -10,8 +10,8 @@ import os, sys, subprocess, tempfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CC = os.path.join(ROOT, "..", "cc", "bin", "trirv_cc")
 CVM = os.path.join(ROOT, "..", "vm", "bin", "trirv_vm")
-MBWC = os.path.join(ROOT, "..", "libc-musl", "musl_tri", "mbwc_tri.c")
-WCS = os.path.join(ROOT, "..", "libc-musl", "musl_tri", "wcs_tri.c")
+MBWC = os.path.join(ROOT, "..", "libc-musl", "musl_tri", "mbwc.c")
+WCS = os.path.join(ROOT, "..", "libc-musl", "musl_tri", "wcs.c")
 
 passed = 0
 failed = 0

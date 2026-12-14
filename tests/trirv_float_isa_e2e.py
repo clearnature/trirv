@@ -15,9 +15,9 @@ import sys
 import tempfile
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_isa as isa
-import trirv_float as tf
-import trirv_vm as vm
+import isa as isa
+import float as tf
+import vm as vm
 from export_trv import export as _unused_export  # 仅确认模块存在；本测试自造 TRV1
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 仓库根（重组后上跳一层）

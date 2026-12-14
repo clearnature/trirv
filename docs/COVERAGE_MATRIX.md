@@ -15,8 +15,8 @@
 
 | 指令 | 命中源数 | 主要命中 |
 |---|---|---|
-| ADD | 12 | strtod_tri.c,trirv_csr_diff.py,trirv_csr_e2e.py,trirv_e2e.py |
-| ADDI | 21 | trirv_bitview_e2e.py,trirv_compact_e2e.py,trirv_crt.c,trirv_csr_diff.py |
+| ADD | 12 | strtod.c,trirv_csr_diff.py,trirv_csr_e2e.py,trirv_e2e.py |
+| ADDI | 21 | trirv_bitview_e2e.py,trirv_compact_e2e.py,crt.c,trirv_csr_diff.py |
 | AMOADD | 1 | trirv_fuzz_mem.py |
 | AMOAND | 1 | trirv_fuzz_mem.py |
 | AMOMAX | 1 | trirv_fuzz_mem.py |
@@ -45,10 +45,10 @@
 | CSRRW.H | 1 | trirv_golden_e2e.py |
 | CSRRWI | 1 | trirv_fuzz_csr.py |
 | CSRRWI.H | 1 | trirv_golden_e2e.py |
-| DIV | 3 | div_tri.c,trirv_fuzz.py,trirv_tritref_test.py |
+| DIV | 3 | div.c,trirv_fuzz.py,trirv_tritref_test.py |
 | DIVU | 6 | trirv_bitview_e2e.py,trirv_fmt_e2e.py,trirv_fuzz.py,trirv_mdiff.py |
 | EBREAK | 1 | trirv_golden_e2e.py |
-| ECALL | 18 | trirv_crt.c,trirv_csr_diff.py,trirv_csr_e2e.py,trirv_e2e.py |
+| ECALL | 18 | crt.c,trirv_csr_diff.py,trirv_csr_e2e.py,trirv_e2e.py |
 | FADD | 1 | trirv_float_isa_e2e.py |
 | FADD.S | 1 | trirv_float_isa_e2e.py |
 | FCVT.F | 1 | trirv_golden_e2e.py |
@@ -74,7 +74,7 @@
 | FSUB.S | 1 | trirv_float_isa_e2e.py |
 | FSW | 1 | trirv_float_isa_e2e.py |
 | FSW.S | 1 | trirv_float_isa_e2e.py |
-| JAL | 5 | trirv_compact_e2e.py,trirv_crt.c,trirv_tcjump_e2e.py,trirv_tdd_contract.py |
+| JAL | 5 | trirv_compact_e2e.py,crt.c,trirv_tcjump_e2e.py,trirv_tdd_contract.py |
 | JALR | 4 | trirv_cc_py_fnptr_e2e.py,trirv_tcc_syscall_e2e.py,trirv_tri_tcc_e2e.py,trirv_trv2_e2e.py |
 | LB | 5 | trirv_charsign_e2e.py,trirv_fuzz_mem.py,trirv_mem4_e2e.py,trirv_tri_tcc_e2e.py |
 | LBU | 4 | trirv_charsign_e2e.py,trirv_fuzz_mem.py,trirv_tri_tcc_e2e.py,trirv_tritref_test.py |
@@ -88,13 +88,13 @@
 | LW | 8 | trirv_charsign_e2e.py,trirv_compact_e2e.py,trirv_fuzz_mem.py,trirv_malloc_e2e.py |
 | LW4 | 4 | run_all_tests.py,trirv_cc_e2e.py,trirv_mem4_e2e.py,trirv_tri_tcc_e2e.py |
 | MRET | 3 | trirv_csr_diff.py,trirv_csr_e2e.py,trirv_fuzz_csr.py |
-| MUL | 4 | strtod_tri.c,trirv_fuzz.py,trirv_tritref_test.py,trirv_wasm_e2e.py |
+| MUL | 4 | strtod.c,trirv_fuzz.py,trirv_tritref_test.py,trirv_wasm_e2e.py |
 | MULH | 3 | trirv_fuzz.py,trirv_mdiff.py,trirv_tritref_test.py |
 | MULHSU | 3 | trirv_fuzz.py,trirv_mdiff.py,trirv_tritref_test.py |
 | MULHU | 3 | trirv_fuzz.py,trirv_mdiff.py,trirv_tritref_test.py |
 | OR | 6 | run_all_tests.py,trirv_cc_py_bitop_e2e.py,trirv_e2e.py,trirv_fuzz.py |
 | ORI | 1 | trirv_fuzz.py |
-| REM | 3 | div_tri.c,trirv_fuzz.py,trirv_tritref_test.py |
+| REM | 3 | div.c,trirv_fuzz.py,trirv_tritref_test.py |
 | REMU | 5 | trirv_fmt_e2e.py,trirv_fuzz.py,trirv_mdiff.py,trirv_tritref_test.py |
 | SB | 5 | trirv_charsign_e2e.py,trirv_fuzz_mem.py,trirv_mem4_e2e.py,trirv_tri_tcc_e2e.py |
 | SCW | 1 | trirv_fuzz_mem.py |

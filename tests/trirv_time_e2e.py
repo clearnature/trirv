@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TriRV time 日历/时钟契约（批次 8，musl_tri time_tri.c 三值本征实现）。
+"""TriRV time 日历/时钟契约（批次 8，musl_tri time.c 三值本征实现）。
 
 双 VM（CVM subprocess + PyVM in-process）× 沙箱 CWD：
   8.2 日历换算：gmtime 7 个钉点 × (y/m/d/h/mi/s/wday/yday/isdst) 9 字段
@@ -25,13 +25,13 @@ import tempfile
 
 import _bootstrap  # noqa: F401
 import _trvio
-import trirv_vm as vm
+import vm as vm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 CC = os.path.join(ROOT, "cc", "bin", "trirv_cc")
 CVM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
-TIME_C = os.path.join(ROOT, "libc-musl", "musl_tri", "time_tri.c")
+TIME_C = os.path.join(ROOT, "libc-musl", "musl_tri", "time.c")
 
 passed = 0
 failed = 0
@@ -48,7 +48,7 @@ def check(name, got, want):
 
 
 def compile_run(src, sandbox, tag, is_cvm, max_steps=500000):
-    """拼接 time_tri.c + guest → 编译 → 双 VM 执行 → exit 码。"""
+    """拼接 time.c + guest → 编译 → 双 VM 执行 → exit 码。"""
     full = open(TIME_C).read() + "\n" + src
     cf = tempfile.mktemp(suffix=".c", dir=os.path.abspath(os.path.join(ROOT, "tmp")))
     tf = tempfile.mktemp(suffix=".trv", dir=os.path.abspath(os.path.join(ROOT, "tmp")))

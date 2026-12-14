@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""gen_tri_isa_h —— 从 trirv_isa.py（单一真相源）生成 tinycc/tri-isa.h。
+"""gen_tri_isa_h —— 从 isa.py（单一真相源）生成 tinycc/tri-isa.h。
 
 T-1.8 ISA 一致性守卫（TINYCC_PORT_PLAN.md D-T4）：
     python3 gen_tri_isa_h.py            # 重写 ../tinycc/tri-isa.h
     python3 gen_tri_isa_h.py --check    # 只比对：不一致 exit 1（回归门控）
 
 背景：tri-isa.h 头注释自称"自动生成"，但生成脚本此前并不存在（笔记 §4.5：
-声称不可复核、trirv_isa.py 演进后漂移无人发现）。本脚本补上生成/校验闭环。
+声称不可复核、isa.py 演进后漂移无人发现）。本脚本补上生成/校验闭环。
 文件分两区：指令宏区（INST 驱动，本脚本生成）与固定区（ENC 组装宏/寄存器/
 补丁表，verbatim 内嵌——手改这两区请同步本脚本）。
 """
@@ -15,7 +15,15 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import trirv_isa as isa  # noqa: E402
+import isa as isa  # noqa: E402
+
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ""))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
 
 OUT = os.path.normpath(os.path.join(HERE, "..", "tinycc", "tri-isa.h"))
 
@@ -75,7 +83,7 @@ def inst_c(name):
 def generate():
     L = []
     A = L.append
-    A("/* tri-isa.h —— 由 trirv_isa.py 自动生成（单一真相源，勿手改）。")
+    A("/* tri-isa.h —— 由 isa.py 自动生成（单一真相源，勿手改）。")
     A(" * 生成脚本: gen_tri_isa_h.py（trirv 仓库）--check 模式作 T-1.8 一致性守卫；字段权重按 3^lo 三进制加权。 */")
     A("#ifndef TRI_ISA_H")
     A("#define TRI_ISA_H")
@@ -106,7 +114,7 @@ def generate():
     A("")
     L.extend(FIXED_ENC.rstrip("\n").split("\n"))
     A("")
-    A("/* 寄存器号（与 trirv_asm.py 别名表一致，x0-x31） */")
+    A("/* 寄存器号（与 asm.py 别名表一致，x0-x31） */")
     for r in REGS:
         num = isa.NREG and {"ZERO": 0, "RA": 1, "SP": 2, "GP": 3, "TP": 4,
                             "T0": 5, "T1": 6, "T2": 7, "S0": 8, "S1": 9,
@@ -124,12 +132,12 @@ def main():
     old = open(OUT).read() if os.path.exists(OUT) else ""
     if check:
         if content == old:
-            print("T-1.8 ISA 守卫：tri-isa.h 与 trirv_isa.py 逐字一致（%d 条指令）" % len(isa.INST))
+            print("T-1.8 ISA 守卫：tri-isa.h 与 isa.py 逐字一致（%d 条指令）" % len(isa.INST))
             return
         import difflib
         diff = list(difflib.unified_diff(old.splitlines(), content.splitlines(),
-                                         "tri-isa.h(现存)", "trirv_isa.py(生成)", lineterm=""))
-        print("T-1.8 ISA 守卫失败：tri-isa.h 与 trirv_isa.py 漂移（%d 行差异）" %
+                                         "tri-isa.h(现存)", "isa.py(生成)", lineterm=""))
+        print("T-1.8 ISA 守卫失败：tri-isa.h 与 isa.py 漂移（%d 行差异）" %
               sum(1 for d in diff if d[:1] in "+-" and d[:3] not in ("+++", "---")))
         print("\n".join(diff[:60]))
         sys.exit(1)

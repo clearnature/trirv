@@ -19,10 +19,10 @@ import subprocess
 
 import os
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_asm
-import trirv_vm
-import trirv_wasm
-from trirv_isa import to_signed_word
+import asm
+import vm
+import wasm
+from isa import to_signed_word
 
 PAIRS = [(12, 10), (5, 8), (26, 26), (0, 7), (121, 2), (242, 1),
          (40, 13), (81, 80), (1, 1), (0, 0)]
@@ -78,12 +78,12 @@ def build():
 
 def main():
     src, expect = build()
-    prog, _ = trirv_asm.assemble(src)
-    v = trirv_vm.VM(prog).run(max_steps=500000)
+    prog, _ = asm.assemble(src)
+    v = vm.VM(prog).run(max_steps=500000)
     py = bytes(v.output)
 
     trv = _bootstrap.scratch("tritlogic.trv")
-    trirv_wasm.build_trv(src, {}, trv)
+    wasm.build_trv(src, {}, trv)
     r = subprocess.run([os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vm", "bin", "trirv_vm"), trv], capture_output=True)
     c = r.stdout
 

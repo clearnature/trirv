@@ -6,7 +6,7 @@
 
 > 背景：设备软件运行在 TriRV 三进制虚拟硬件层之上（等价于真实三进制硬件，见 `trirv-unified-memory-abi.md`）。
 > 本文给出在该虚拟硬件上开发**实时固件**的架构：确定性调度、故障可恢复、零运行期动态分配。
-> 配套参考实现：`trirv_firmware.c`（可编译运行，报告见第 8 节）。所有数据均为 2026-11-17 实测。
+> 配套参考实现：`firmware.c`（可编译运行，报告见第 8 节）。所有数据均为 2026-11-17 实测。
 
 ---
 
@@ -119,7 +119,7 @@ RMS 利用率充分条件：`U = Σ(Cᵢ/Tᵢ) ≤ n(2^(1/n) − 1)`。
 
 ## 6. 与 TriRV 虚拟硬件的协同
 
-`trirv_app` 任务直接在 VM 实例 `g_vm` 上执行一个真实 TRV1 程序（`job_trirv_app` 每周期推进 ≤5000 指令）。实测 200 个作业累计执行 **500,000 条三进制指令**，验证了"实时固件调度真实 TriRV 负载"的闭环。可传入任意 `trirv_cc.py` 编译产物：
+`trirv_app` 任务直接在 VM 实例 `g_vm` 上执行一个真实 TRV1 程序（`job_trirv_app` 每周期推进 ≤5000 指令）。实测 200 个作业累计执行 **500,000 条三进制指令**，验证了"实时固件调度真实 TriRV 负载"的闭环。可传入任意 `cc.py` 编译产物：
 
 ```bash
 ./trirv_firmware /path/to/prog.trv
@@ -175,27 +175,27 @@ diag         3   800   30  800   3.75%   25    0    0     0   51字
 
 | 文件 | 内容 |
 | --- | --- |
-| `trirv_firmware.c` | 实时固件框架实现（调度/PIP/看门狗/内存池/栈保护/故障注入） |
+| `firmware.c` | 实时固件框架实现（调度/PIP/看门狗/内存池/栈保护/故障注入） |
 | `trirv_firmware` | 编译产物 |
-| `trirv_vm.c` | 零除法器 VM + Zicsr/特权 + M 补全 + A 原子 + 共享内存 SMP（CLI `-s`/`-o`） |
-| `trirv_div_verify.c` / `trirv_div_verify` | 无除法器原语等价性验证（70 万随机 + 边界） |
-| `trirv_isa.py` | ISA 编解码（73 条；opcode 16/17 Zicsr/PRIV、18 A 扩展、M 补全、CSR 表） |
-| `trirv_asm.py` | 汇编器（CSR 名/立即数版、MRET/WFI、A/M 新指令） |
+| `vm.c` | 零除法器 VM + Zicsr/特权 + M 补全 + A 原子 + 共享内存 SMP（CLI `-s`/`-o`） |
+| `div_verify.c` / `trirv_div_verify` | 无除法器原语等价性验证（70 万随机 + 边界） |
+| `isa.py` | ISA 编解码（73 条；opcode 16/17 Zicsr/PRIV、18 A 扩展、M 补全、CSR 表） |
+| `asm.py` | 汇编器（CSR 名/立即数版、MRET/WFI、A/M 新指令） |
 | `trirv_csr_e2e.py` / `trirv_csr_diff.py` | CSR/trap 专项 e2e（13/13）与 C/Python 差分（4/4） |
-| `trirv_mdiff.py` / `trirv_adiff.py` | M 扩展差分（700/700）、A 单线程差分（708/708）+ 共享内存 SMP 原子性 |
+| `trirv_mdiff.py` / `adiff.py` | M 扩展差分（700/700）、A 单线程差分（708/708）+ 共享内存 SMP 原子性 |
 | `trirv-firmware-architecture.md` | 本文 |
 
 ```bash
 # 编译运行固件框架
-gcc -O2 -fopenmp -o trirv_firmware trirv_firmware.c -lm
+gcc -O2 -fopenmp -o trirv_firmware firmware.c -lm
 ./trirv_firmware /tmp/bench_sum.trv        # bench_sum.trv 由 export_trv.py 生成
 
 # 复现 VM 优化对比
-gcc -O3 -march=native -fopenmp -o trirv_vm trirv_vm.c
+gcc -O3 -march=native -fopenmp -o trirv_vm vm.c
 objdump -d trirv_vm | grep -cE 'call.*__.*(div|mod)'   # → 0
 
 # 无除法器原语等价性验证
-gcc -O2 -o trirv_div_verify trirv_div_verify.c && ./trirv_div_verify
+gcc -O2 -o trirv_div_verify div_verify.c && ./trirv_div_verify
 ```
 
 ---
@@ -218,7 +218,7 @@ gcc -O2 -o trirv_div_verify trirv_div_verify.c && ./trirv_div_verify
 | `SYS_CLOCK` | `clock_ns / 1e9` | 秒/纳秒分存为两计数器，增量进位，无除法 |
 | `OP_SLL`/`SLLI` | `(v*p) % MOD_X` | `umod_M()` |
 
-### 11.2 新增无除法器原语（`trirv_vm.c`）
+### 11.2 新增无除法器原语（`vm.c`）
 
 - `umod_M(x)`：任意 `uint128 mod 3^45`，127 步逐位折叠（r\<MOD\_X\<2^72，左移不溢出）。
 - `divmod_word(a,b,&q,&r)`：45-trit 有符号除法，72 步恢复除法；幅值用 `-(x+1)+1` 防 INT128\_MIN 溢出；商向零取整、余数符号随被除数，满足 `a==q*b+r`；`b==0` 返回 0。
@@ -231,7 +231,7 @@ gcc -O2 -o trirv_div_verify trirv_div_verify.c && ./trirv_div_verify
 
 | 验证 | 结果 |
 | --- | --- |
-| `trirv_div_verify.c`：umod\_M 20 万随机 / umod2187 20 万 / divmod\_word 12 边界+20 万 / shr3 10 万 | **70 万+ 随机 + 边界全 PASS**，失败=0 |
+| `div_verify.c`：umod\_M 20 万随机 / umod2187 20 万 / divmod\_word 12 边界+20 万 / shr3 10 万 | **70 万+ 随机 + 边界全 PASS**，失败=0 |
 | divmod\_word 恒等式 `a==q*b+r` | 全 PASS |
 | 差分测试（Python vs C VM） | 11/11 PASS |
 | 负数/除法专项（-1/1-3/-7/20÷7/变量÷） | 5/5 PASS |
@@ -384,8 +384,8 @@ CSR 号编码在 I-type 的 imm7 字段（7-trit，0..2186）。
 | 测试 | 结果 |
 | --- | --- |
 | `trirv_mdiff.py`（M 扩展 Python vs C 差分，含 3^45 边界/负数/90 位符号组合） | 700/700 PASS |
-| `trirv_adiff.py` 单线程（LR/SC 成败 + 7 AMO） | 708/708 PASS |
-| `trirv_adiff.py` SMP 原子性（共享计数器并发，多组核数/线程） | 全 PASS，零丢失 |
+| `adiff.py` 单线程（LR/SC 成败 + 7 AMO） | 708/708 PASS |
+| `adiff.py` SMP 原子性（共享计数器并发，多组核数/线程） | 全 PASS，零丢失 |
 | 原差分 11 / CSR 专项 13 / CSR 差分 4 / ISA 完备性 73 / e2e 13 套件 | 全过（2026-11-19 复测） |
 | 固件框架重建 + 确定性 | OK，逐字一致 |
 | 128 位除法调用点 | 仍为 **0** |

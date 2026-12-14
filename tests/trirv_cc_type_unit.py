@@ -34,12 +34,12 @@ TCC = os.path.join("tinycc", "trirv-tcc")
 TCC_CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
               "-Dtrue=1", "-Dfalse=0", "-D__TRIRV__=1",
               "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include", "-I", "cc"]
-TCC_LIBS = ["cpp/c/port/tri_port_rt.c", "cc/trirv_libc.c", "cc/trirv_musl.c",
+TCC_LIBS = ["cpp/c/port/tri_port_rt.c", "cc/libc.c", "cc/musl.c",
             "cpp/c/port_tcc/syscall_shim.c"]
 OWNED = ("cc/type.c", "cc/type.h", UNIT)
 TCC_KNOWN = ("cast between pointer and integer of different size",)
 # 链接面与 L3 自举相同：libc + musl + rt（printf、strdup 都在 rt；不再链 stdio——与 rt 的 puts 重名）。
-GUEST_LIBS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),
+GUEST_LIBS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
               ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
 # -Wno-deprecated-declarations：macOS SDK 把 sprintf 标成 deprecated（告警出自系统头的声明，不是自有文件）。
 STRICT = ["-std=c23", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",

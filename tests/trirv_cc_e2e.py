@@ -7,9 +7,9 @@ import os
 import tempfile
 import subprocess
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_cc_backend as cc
-import trirv_isa as isa
-import trirv_vm as vm
+import cc_backend as cc
+import isa as isa
+import vm as vm
 CC_BIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cc", "bin", "trirv_cc")
 
 S = isa.to_signed_word

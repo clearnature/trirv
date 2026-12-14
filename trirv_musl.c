@@ -1,1 +1,1 @@
-cc/trirv_musl.c
+cc/musl.c

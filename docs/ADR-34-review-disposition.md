@@ -43,7 +43,7 @@
 
 `vm/bin/trirv_vm` 二进制损坏（28 套 Exec format error）的根因**更正**：
 不是 78a297d 提交信息所写的「往返操作」，而是**并行评审会话**的一条
-模拟 CI 命令多写了 `cp vm/trirv_vm.c vm/bin/trirv_vm`（带 2>/dev/null
+模拟 CI 命令多写了 `cp vm/vm.c vm/bin/trirv_vm`（带 2>/dev/null
 静默）。二进制已重建（Mach-O ✓），本更正为最终口径（历史提交不改）。
 
 ### 并行会话协作协议（评审 §1.2 教训的 TriRV 落地）

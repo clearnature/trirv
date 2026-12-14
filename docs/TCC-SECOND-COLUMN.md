@@ -356,7 +356,7 @@ riscv64 后端语义一致。修复后方法节点 `k=26`、`b` 为真实块指�
 tinycc/trirv-tcc -nostdlib -DNULL=0 -Dsize_t=unsigned -Dbool=int \
   -Dtrue=1 -Dfalse=0 -D__TRIRV__=1 \
   -I cpp/c/port_tcc -I cpp/c -I tinycc/include \
-  cpp/c/*.c cpp/c/port/tri_port_rt.c cc/trirv_libc.c cc/trirv_musl.c \
+  cpp/c/*.c cpp/c/port/tri_port_rt.c cc/libc.c cc/musl.c \
   cpp/c/port_tcc/syscall_shim.c -o tmp/tcc_column/tricpp_tcc.trv
 ```
 

@@ -11,7 +11,7 @@ B3-1 只建地基，不碰 eval/TPOOL/fsem 拦截：
 1. **`emit_frr` 原语**：只接 F 算术族（ITAB op=19）、freg 编号必须 0..31、
    非法返回 -1 且**不产出记录**；字段打包 rd=fd / rs1=fs1 / rs2=fs2。
 2. **机器码自检**：`TRV_FCODE_SELFTEST=1` 走 rec_encode，把 6 组边界寄存器号
-   （FADD/FSUB/FMUL/FDIV × f0/f31/中间值）与权威 `isa/trirv_isa.py:encode` 逐位对拍；
+   （FADD/FSUB/FMUL/FDIV × f0/f31/中间值）与权威 `isa/isa.py:encode` 逐位对拍；
    另有 5 组越界 + 1 组非 F opcode 必须被拒。
 3. **调用面封闭**：`emit_frr` 调用点只有 fcode_selftest——地基笔不得偷偷接进
    eval_bin（那需要 B3-2/B3-3 的值域与字面量基础设施，提前接就静默错编）。
@@ -29,7 +29,7 @@ import subprocess
 import sys
 
 import _bootstrap
-import trirv_isa as isa
+import isa as isa
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R

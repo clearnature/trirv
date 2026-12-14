@@ -43,8 +43,8 @@ def build_stage0(d):
     cc = build_host_cc()
     libs = []
     for nm, src, extra in [
-            ("libc", "cc/trirv_libc.c", []),
-            ("musl", "cc/trirv_musl.c", []),
+            ("libc", "cc/libc.c", []),
+            ("musl", "cc/musl.c", []),
             ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"])]:
         lib = os.path.join(d, nm + ".trvo")
         r = run([cc, src, os.path.relpath(lib, ROOT)] + extra, timeout=120)

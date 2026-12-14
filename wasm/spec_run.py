@@ -35,10 +35,19 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 import _bootstrap  # noqa: F401
+import asm as asmmod
 import _trvio
-import trirv_vm
-import trirv_wasm
-from trirv_wasm import compile_wasm, Unsupported, RESULT_ADDR
+import vm
+import wasm
+from wasm import compile_wasm, Unsupported, RESULT_ADDR
+
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
 
 TS = os.path.join(ROOT, "third_party", "wasm-testsuite")
 WABT = os.path.join(ROOT, "tmp", "wabt", "wabt-1.0.42", "bin")
@@ -62,10 +71,9 @@ def run_module(wasm_bytes, field, args):
         return None, "unsup"
     except Exception:
         return None, "cerr"
-    import trirv_asm
-    prog, _ = trirv_asm.assemble(asm)
+    prog, _ = asmmod.assemble(asm)
     mem = {a: bytes(b) for a, b in segs.items()}
-    v = trirv_vm.VM(prog, mem_init=mem)
+    v = vm.VM(prog, mem_init=mem)
     v.run(max_steps=3000000)
     if v.exit_code == 134:
         return None, "trap"

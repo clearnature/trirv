@@ -13,7 +13,7 @@
   R2  6 分支（原 bug 形状：出口分支距 ~310 槽，弛豫 + 跨弛豫行跳转）
   R3  8 分支（更深链，多条弛豫行相互跨越）
   R4  弛豫行后向回边（while 回边 JAL 的目标在两条弛豫行之后）
-  R5  真 strftime 回归（time_tri.c + 6 分支主格式，含 buf 内容逐字节校验）
+  R5  真 strftime 回归（time.c + 6 分支主格式，含 buf 内容逐字节校验）
 
 坑实录：
 - 垫厚语句放循环体内（V10 教训：垫循环前不改变循环内分支距，钉不住）。
@@ -26,13 +26,13 @@ import tempfile
 
 import _bootstrap  # noqa: F401
 import _trvio
-import trirv_vm as vm
+import vm as vm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 CC = os.path.join(ROOT, "cc", "bin", "trirv_cc")
 CVM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
-TIME_C = os.path.join(ROOT, "libc-musl", "musl_tri", "time_tri.c")
+TIME_C = os.path.join(ROOT, "libc-musl", "musl_tri", "time.c")
 
 passed = 0
 failed = 0
@@ -95,7 +95,7 @@ BRANCH_TMPL = '''        }} else if (*p == {c}) {{
                int i; for (i = 0; i < n && total < max - 1; i++) buf[total] = nb[i], i2[0] = i, total++; }}
             p++;
 '''
-# 上模板不可行（逗号表达式未支持）——改用已证 strftime 原体：从 time_tri.c 摘
+# 上模板不可行（逗号表达式未支持）——改用已证 strftime 原体：从 time.c 摘
 # strftime 支架，分支数参数化重建（与实证 V6 同构）。
 
 
@@ -161,16 +161,16 @@ int main(){
                 .replace("@WANT@", str(want)).replace("@EXPECT@", expect))
 
 
-# gmtime_r 需要 time_tri.c——把链生成器并到 time_tri.c 前（去重名 strftime 冲突：
-# time_tri.c 的 strftime 与 sf_chain 不同名，tri_pad2/tri_d2s_t 会重名——链生成器
-# 独立命名 helper。简化：链 case 直接带 gmtime_r（拼接 time_tri.c），helper 改名。
+# gmtime_r 需要 time.c——把链生成器并到 time.c 前（去重名 strftime 冲突：
+# time.c 的 strftime 与 sf_chain 不同名，tri_pad2/tri_d2s_t 会重名——链生成器
+# 独立命名 helper。简化：链 case 直接带 gmtime_r（拼接 time.c），helper 改名。
 
 def mk_chain_src(nb):
     src = mk_chain(nb)
-    # time_tri.c 已有 tri_pad2/tri_d2s_t → 链里的定义重名。改：链源去掉 helper
-    # 定义，直接拼接 time_tri.c（其 strftime 共存不冲突）。
+    # time.c 已有 tri_pad2/tri_d2s_t → 链里的定义重名。改：链源去掉 helper
+    # 定义，直接拼接 time.c（其 strftime 共存不冲突）。
     time_src = open(TIME_C).read()
-    # 链源里的 helper 定义删除（time_tri.c 提供）
+    # 链源里的 helper 定义删除（time.c 提供）
     import re
     src2 = re.sub(r'int tri_pad2\(int val, char \*buf\) \{.*?\n\}\n', '', src, flags=re.S)
     src2 = re.sub(r'int tri_d2s_t\(int val, char \*buf\) \{.*?\n\}\n', '', src2, flags=re.S)

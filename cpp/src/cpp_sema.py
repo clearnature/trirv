@@ -24,6 +24,7 @@ from cpp_types import (tint, tchar, tbool, tvoid, tcls, tref, tptr, type_name,
 from cpp_mangle import mangle_method, mangle_function
 
 
+
 class SemaError(Exception):
     """GADT MathError 精神：证据携带（code = N8/K1/K2/K3/E0/R1/I1）。"""
 

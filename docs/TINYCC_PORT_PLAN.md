@@ -44,7 +44,7 @@
 | **D-T1** | 后端基线 | fork `riscv64-gen.c` → `tri-gen.c`（不改上游文件，新目标并排） | 建议 |
 | **D-T2** | 数据模型 | PTR_SIZE=9（tryte）、long=pointer=45-trit、CHAR_IS_UNSIGNED、i8=5-trit tryte（复用 8-bit 视图层 read8/write8 处理 CHAR_BIT 依赖） | 建议 |
 | **D-T3** | 产物 | 不走 tccelf/ELF——`tri-link.c` 直接产 TRVO（文本中间格式）+ TRV1（u32 指令流），链接复用既有 mini linker 语义 | 建议 |
-| **D-T4** | 语义真相源 | 指令编码/调用约定/PC 编址一律以 `trirv_isa.py`（96 条）+ `ternary-isa-design.md` 为准，TriRV.td 式漂移问题以"自动一致性测试"防（对齐 LLVM 计划 L-2.9 思路） | 建议 |
+| **D-T4** | 语义真相源 | 指令编码/调用约定/PC 编址一律以 `isa.py`（96 条）+ `ternary-isa-design.md` 为准，TriRV.td 式漂移问题以"自动一致性测试"防（对齐 LLVM 计划 L-2.9 思路） | 建议 |
 | **D-T5** | trirv_cc 去留 | 保留为差分对照（双工具链差分仍是验收方法），XFAIL 缺口不补 | 建议 |
 
 ---
@@ -70,9 +70,9 @@
 | **T-1.3** | 分支/跳转（B/J/I 型 + PC 槽偏移） | 分支程序三方一致 |
 | **T-1.4** | 函数调用（JAL/JALR + 调用约定 a0-a7/s/t 对齐 ternary-abi-minimal） | 递归 fib 三方一致 |
 | **T-1.5** | M 扩展（8 条，mul90 语义） | mdiff 思路复跑 |
-| **T-1.6** | F 扩展（20 条双档，对齐 trirv_float.h） | float_isa 契约复跑 |
+| **T-1.6** | F 扩展（20 条双档，对齐 float.h） | float_isa 契约复跑 |
 | **T-1.7** | CSR/trap（8 条） | csr 契约复跑 |
-| **T-1.8** | ISA 一致性守卫：tri-gen 编码表 ↔ trirv_isa.py 自动校验 | 96 条逐条对齐常绿 |
+| **T-1.8** | ISA 一致性守卫：tri-gen 编码表 ↔ isa.py 自动校验 | 96 条逐条对齐常绿 |
 
 ### T-2 运行时与 libc 接入
 
@@ -115,7 +115,7 @@ T-0.1 → T-0.2 → T-0.3 → T-0.4 → T-0.5（GO 门）
 
 - 取代 `LLVM_BACKEND_PLAN.md` 的执行地位（保留作决策历史：LLVM 降级为未来可选）
 - `trirv-unified-memory-abi.md` §10"TinyCC 路线"的正式执行计划
-- `ternary-isa-design.md`/`trirv_isa.py`：编码真相源（D-T4）
+- `ternary-isa-design.md`/`isa.py`：编码真相源（D-T4）
 - `TERNARY_FLOAT_PROPOSAL.md`：F 扩展语义真相源
 
 ## 7. T-0 实施记录（2026-11-21，GO 判定）
@@ -179,7 +179,7 @@ tri-link.c（TRV1 直写，绕过 ELF）+ tccelf 输出 hook。端到端 11 例�
 **T-0.5 GO/NO-GO：GO。** 工作量实测：T-0 全程约半天（含 5 个坑的定位），
 tri-gen.c ~470 行 + tri-link.c ~215 行 + tri-isa.h 自动生成（96/96 与 isa.encode
 逐位对齐验证）。D-T1（fork riscv64 后端）✓、D-T2（PTR_SIZE=9 数据模型）✓、
-D-T3（TRV1 直写绕 ELF）✓、D-T4（trirv_isa.py 单一真相源）✓、D-T5（trirv_cc 保留
+D-T3（TRV1 直写绕 ELF）✓、D-T4（isa.py 单一真相源）✓、D-T5（trirv_cc 保留
 对照）✓ 全部落定。下一阶段 T-1（核心 ISA 覆盖）按计划推进。
 
 ## 8. T-1 收尾轮记档（2026-11-21，主智能体亲自执行，TDD 门控）
@@ -318,7 +318,7 @@ __int128 域 |exp3| ≤ 47（|v| ∈ [2.1e-7, 4.3e7]）；域外诚实报错
   契约一直在 43 套里跑——T-1.7 原验收标准"csr 契约复跑"已满足。
 - **编译器层关闭（无消费者）**：惯例参照 trirv_cc——只有 `#define O_ZICSR 16`
   常量，从未生成 CSR；musl/busybox 走 ECALL 用户态不碰 CSR；固件 trap handler
-  本就是手写汇编（trirv_asm.py 已有全部 CSR 助记符）。
+  本就是手写汇编（asm.py 已有全部 CSR 助记符）。
 - **届时路径已定**：固件 C 代码真需要 CSR（读 mtime/设 mtvec）时按 RISC-V
   生态惯例做 **tri-asm.c inline-asm**（gcc/llvm 无 __builtin_csr，裸机 CSR
   访问的正道就是 inline asm；tri-isa.h 守卫链会让编码表自动同步）。
@@ -360,7 +360,7 @@ C 的 (int) cast 与未来 wasm trunc 发它；FCVT.W（round-to-nearest）保�
 fcvt.w.s rtz）；"参考 RISC-V 只换进制层"原则适用；round 语义当时零真实
 消费者（wasm 管线没用 FCVT，浮点 libc 走整数编码）。ISA 96→97 条。
 
-**实现**：trirv_isa.py（真相源 +1）→ gen_tri_isa_h.py 再生（守卫绿）→
+**实现**：isa.py（真相源 +1）→ gen_tri_isa_h.py 再生（守卫绿）→
 两 VM（PyVM int() 截断；C VM (__int128_t)val C 式截断——**坑：computed-goto
 引擎的 &&label 分发表必须同步加 [OP_FCVTW_T]，漏了 = goto NULL 段错误**，
 switch 引擎的 case 体不会报错）→ tri-gen gen_cvt_ftoi 换 FCVT.W.T 一行。
@@ -404,7 +404,7 @@ run_all_tests --fast **43 套全绿**（差分套件已注册）。
 记档：平局（a×3^(33-e) 恰 x.5）舍入方向可能翻转（powl 误差下不可区分，
 实际常量命中概率 ~0）；e 边界判定绝对可靠（相邻 3 倍间隔 ≫ powl 相对误差）。
 
-**顺带抓到 C VM 真实语义 bug（trirv_float.h tf_cmp）**：kind 不等分支把
+**顺带抓到 C VM 真实语义 bug（float.h tf_cmp）**：kind 不等分支把
 TF_NUM 映射成 0——与 TF_ZERO 撞键 → **1e300 == 0 判等**（扩域探针 d>0
 暴露；PyVM 参考实现一直正确：zero=0/num=±2/inf=±3）。修复对齐 Python 全序。
 此前 float 契约未覆盖"非零 vs 零"比较——扩域探针补上该盲区。

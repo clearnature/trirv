@@ -133,7 +133,7 @@ clang -std=c23 -pedantic -Wall -Wextra -Werror -I cpp/c/port_host -c cc/<file>.c
 | `cc/cc.c` | 仅 `:527–528` 两行 `tri_wide`（在册，词法锁红线③） | 逻辑批单独清除，不在格式化批 |
 | `cpp/c/cpp_sema.h:80`、`cpp_lower.h:71`、`cpp_types.h:38` | 3 处 `__attribute__((noreturn))` | 改为 `_Noreturn`（trirv_cc 与 tri-tcc 均已识别），随 M4 W1a 落地 |
 | `cc/hir.h` | v1 起草时曾用 `typedef __int128 HirWord;`，被标准锁打红（207/1） | 已改高低两半结构体，锁复跑 208/0 |
-| `vm/trirv_vm.c` | 宿主模拟器全文件使用 128 位整数 | **待用户裁决**：不在自举集，改会拖慢模拟器；并行期不动 |
+| `vm/vm.c` | 宿主模拟器全文件使用 128 位整数 | **待用户裁决**：不在自举集，改会拖慢模拟器；并行期不动 |
 | `tinycc/` | 冻结列（ADR-17） | 不碰 |
 
 ## 六、新增文件清单（一次说清）

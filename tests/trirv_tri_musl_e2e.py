@@ -18,7 +18,7 @@ import tempfile
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
 import _trvio
-import trirv_vm as vm
+import vm as vm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -71,7 +71,7 @@ def build_and_run(name, main_src, tri_files, pp_files, max_steps=20000000):
     with open(cpath, "w") as f:
         f.write(main_src)
     srcs = [cpath] + [p for p in (preprocess(f) for f in pp_files) if p] + \
-           [os.path.join(TRI, t + "_tri.c") for t in tri_files]
+           [os.path.join(TRI, t + ".c") for t in tri_files]
     r = subprocess.run([TCC, "-nostdlib"] + srcs + ["-o", tpath],
                        capture_output=True, text=True, timeout=120)
     if r.returncode != 0:

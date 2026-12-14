@@ -14,6 +14,14 @@ import os
 import subprocess
 import sys
 
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "tmp", "three_col_module_probe")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
@@ -61,8 +69,8 @@ def l1_column():
     libc = os.path.join(OUT, "m4_libc.trvo")
     musl = os.path.join(OUT, "m4_musl.trvo")
     rt = os.path.join(OUT, "m4_rt.trvo")
-    for name, src, dst, inc in (("libc", "cc/trirv_libc.c", libc, []),
-                                ("musl", "cc/trirv_musl.c", musl, []),
+    for name, src, dst, inc in (("libc", "cc/libc.c", libc, []),
+                                ("musl", "cc/musl.c", musl, []),
                                 ("rt", "cpp/c/port/tri_port_rt.c", rt, ["-I", "cpp/c/port"])):
         r = run([CC, src, dst] + inc)
         if r.returncode != 0:
@@ -86,7 +94,7 @@ def l1_column():
 def tcc_column():
     trv = os.path.join(OUT, "tricpp_tcc3.trv")
     srcs = collect(["cpp/c/*.c"]) + MODS
-    libs = ["cpp/c/port/tri_port_rt.c", "cc/trirv_libc.c", "cc/trirv_musl.c",
+    libs = ["cpp/c/port/tri_port_rt.c", "cc/libc.c", "cc/musl.c",
             "cpp/c/port_tcc/syscall_shim.c"]
     flags = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
              "-Dtrue=1", "-Dfalse=0", "-D__TRIRV__=1",

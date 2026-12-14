@@ -6,7 +6,7 @@
 > 这些数（值 + 十二进制串 + Lucas-Lehmer 素性），即证明三进制高精度
 > 管线与二进制世界精度等价。下表的十进制只是**外部引用**（GIMPS/
 > Python 惯例），不是 TriRV 原生表示层。
-> 载体：libc-musl/musl_tri/bignum_tri.c（无限精度整数库）+
+> 载体：libc-musl/musl_tri/bignum.c（无限精度整数库）+
 > tests/trirv_bignum_e2e.py（差分契约）+ tests/trirv_mersenne_e2e.py
 > （梅森专项）。
 

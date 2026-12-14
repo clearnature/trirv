@@ -27,9 +27,16 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 sys.path.insert(0, os.path.join(ROOT, "wasm"))
 sys.path.insert(0, os.path.join(ROOT, "vm"))
 
-sys.path.insert(0, ROOT)               # trirv_asm.py / trirv_vm 链接在仓库根
-import trirv_asm  # noqa: F401
-import trirv_vm
+sys.path.insert(0, ROOT)               # asm.py / trirv_vm 链接在仓库根
+import os as _os, sys as _sys
+_R = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
+import asm as asmmod  # noqa: F401
+import vm
+
 
 MOD45 = 3 ** 45
 
@@ -341,8 +348,8 @@ def run_on_trirv(n, edges, sweeps, noise):
     for ni, nj in edges:
         eb += bytes([ni, nj])
     segs[S + n] = bytes(eb)
-    prog, _ = trirv_asm.assemble(asm)
-    v = trirv_vm.VM(prog, mem_init={a: bytes(b) for a, b in segs.items()})
+    prog, _ = asmmod.assemble(asm)
+    v = vm.VM(prog, mem_init={a: bytes(b) for a, b in segs.items()})
     v.run(max_steps=2000000)
     spins = [v.mem[S + k] for k in range(n)]
     return spins, v.mem[cnt_off], v.halted
@@ -390,8 +397,8 @@ def run_heatbath_on_trirv(n, edges, sweeps, seed=0):
     csr.append(len(flat))
     segs = {0: bytes(noise), lay["SPINS"]: bytes(n),
             lay["CSR"]: bytes(csr), lay["FLAT"]: bytes(flat)}
-    prog, _ = trirv_asm.assemble(asm)
-    v = trirv_vm.VM(prog, mem_init={a: bytes(b) for a, b in segs.items()})
+    prog, _ = asmmod.assemble(asm)
+    v = vm.VM(prog, mem_init={a: bytes(b) for a, b in segs.items()})
     v.run(max_steps=2000000)
     spins = [v.mem[lay["SPINS"] + k] for k in range(n)]
     return spins, v.mem[lay["CCNT"]], v.halted

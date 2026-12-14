@@ -6,9 +6,9 @@
   parsed    解析完成、进入代码生成之前
   compiled  TRV2 写出之后的 brk(0) = 峰值，成功编译的真实终点（main 末尾那条带「%d strings」的
            compiled 打印属于 TRV1 回退分支，默认不走——探针挂在那里不会执行，实测踩过）。
-           guest libc 的 brk 只增不减：cc/trirv_libc.c 里 brk 只在 malloc 中查询/扩展，free
+           guest libc 的 brk 只增不减：cc/libc.c 里 brk 只在 malloc 中查询/扩展，free
            不把内存还给系统，所以终点的 brk 就是峰值。
-占用 = end − base；容量 = VM 的 mmap_ptr − heap_base，从 vm/trirv_vm.c 的常量现读。
+占用 = end − base；容量 = VM 的 mmap_ptr − heap_base，从 vm/vm.c 的常量现读。
 注意「67.0M」是最高的 brk 地址，不是容量——堆起点在 1<<24，容量是 50,266,112 tryte。
 
 怎么测：把编译器源码复制到 scratch，在三个位置各插一句打印（插桩不进仓库源码；guest 产物
@@ -31,7 +31,7 @@ import _bootstrap  # noqa: F401
 ROOT = _bootstrap._R
 SRC = os.path.join("cc", "cc.c")
 VM = os.path.join("vm", "bin", "trirv_vm")
-LIBS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),
+LIBS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
         ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))
 STEPS = os.environ.get("TRV_L3_STAGE2_STEPS", "60000000000")
 ENFORCE_BUDGET = True
@@ -50,7 +50,7 @@ def run(cmd, timeout=900):
 
 
 def _c_int(expr):
-    """算 vm/trirv_vm.c 里的整数字面量表达式（只允许数字、括号、左移、减号）。"""
+    """算 vm/vm.c 里的整数字面量表达式（只允许数字、括号、左移、减号）。"""
     e = re.sub(r"(?<=\d)[uUlL]+\b", "", expr)
     if not re.fullmatch(r"[0-9\s()<<-]+", e):
         raise SystemExit("不认识的常量表达式: %r" % expr)
@@ -58,12 +58,12 @@ def _c_int(expr):
 
 
 def vm_heap_constants():
-    src = open(os.path.join(ROOT, "vm", "trirv_vm.c"), encoding="utf-8", errors="replace").read()
+    src = open(os.path.join(ROOT, "vm", "vm.c"), encoding="utf-8", errors="replace").read()
     memsz = _c_int(re.search(r"#define\s+MEMSZ\s+\(([^)]*)\)", src).group(1))
     # 初始化语句（heap_base / mmap_ptr 另有运行期读写点，锚定到这一整句）
     m = re.search(r"v->heap_base=([^;]+);v->brk_ptr=v->heap_base;v->mmap_ptr=([^;]+);", src)
     if not m:
-        raise SystemExit("vm/trirv_vm.c 里没找到堆常量的初始化语句（锚点失效=测量失效）")
+        raise SystemExit("vm/vm.c 里没找到堆常量的初始化语句（锚点失效=测量失效）")
     base = _c_int(m.group(1))
     top = _c_int(m.group(2).replace("MEMSZ", str(memsz)))
     return base, top

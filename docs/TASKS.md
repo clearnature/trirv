@@ -36,7 +36,7 @@
   M1 math 226 SKIP 规则解除为快赢）
 - TC v2：窗口 {t0-t2,s0,s1,a0-a2} + 五类子格式（C-ADDI 双寄存器 /
   C-LWs/C-SWs 帧相对 / C-BEQ/C-BNE vs zero）——isa.C_REGS canonical
-- 三工具链同构：tri-tcc / trirv_cc(C) / trirv_cc.py(py) 全支持
+- 三工具链同构：tri-tcc / trirv_cc(C) / cc.py(py) 全支持
   __tint / __tint2 / __tbool / __builtin_tri_lit / LW4-SW4 / LIT0-2
 - 决策记录：docs/DECISIONS.md（ADR-01..33，2026-11-23 提出并同日整批确认）
 
@@ -404,11 +404,11 @@
       写入小直查表，命中免二分）；验收：bench/fib TRV2 耗时 ≤ TRV1 的
       1.3×（现 2.3×），sumloop/axpy 不劣化；PERF_REPORT 更新。
       参照：解释器 thread-code 的间接跳转目标缓存；CVM slot_hint 单向
-      缓存的对称扩展（批次 3.4 引入，trirv_vm.c:1069 附近）
+      缓存的对称扩展（批次 3.4 引入，vm.c:1069 附近）
 
 - [x] 3.1 **弛豫设计定案**：反条件映射、三指令布局、阈值随输出格式（TRV1 为 1093 槽，TRV2 为 273 槽）。
       验收：设计条目入 TC_COMPRESSION_DESIGN，附手算示例
-- [x] 3.2 **trirv_asm.py 实现弛豫**。验收：超窗条件分支由报错变为正确执行
+- [x] 3.2 **asm.py 实现弛豫**。验收：超窗条件分支由报错变为正确执行
 - [x] 3.3 **cc.c 弛豫**：assemble_all 定点迭代至稳定。验收：构造 1200 槽间隔的条件分支，两种格式均正确
 - [x] 3.4 **TC 选取点改用 tryte 保守界**（C-BEQ、C-BNE、C-J）。验收：全语料无超窗报错
 - [x] 3.5 **调试器加载 TRV2**：槽号经流偏移表解析。验收：同一程序两种容器断点行为一致
@@ -453,7 +453,7 @@
       增补）；**6.3 虚拟磁盘面拍板=VM 宿主沙箱目录透传**（B0 虚拟化优先的
       平台面兑现——现 openat 假 fd 恒 EOF，升级为透传+越界诚实拒绝）；
       6.10 验收基数口径=T1+T2 可移植基数 100%
-- [x] 6.2 **单线程桩层** ✓ musl_tri/stdio_tri/lock_tri.c（__lockfile 恒 1/
+- [x] 6.2 **单线程桩层** ✓ musl_tri/stdio_tri/lock.c（__lockfile 恒 1/
       __unlockfile 空/flockfile 三件套——与 6.1 §2.1 清单逐名一致）；
       stdio_bridge.c 前导（FILE 原样结构+常量+原型）+ preprocess 增补
       （volatile/hidden 剥离、weak_alias 整行、unsigned long/long 折算、
@@ -472,7 +472,7 @@
       base 解析 quirks 两项归重写层）。上一轮 48/63 基础上 sizeof 解锁
       +PROTOS 解锁 __stdout_write/__fdopen 类
       **6.3a 探针推进（2026-11-24 深夜，第 2 轮）**：T1 可编集 63 文件
-      **48 OK = 76% 编译通过**（上游锁 4 文件由 lock_tri.c 桩替代、
+      **48 OK = 76% 编译通过**（上游锁 4 文件由 lock.c 桩替代、
       stdin/stdout/stderr+底座 6 文件归重写层，均不计入）。当日累计
       trirv_cc 八项扩展：成员多声明符/内联 fnptr 成员/匿名形参/const 形参/
       别名星号余量（ASAN）/间接成员调用 `f->write(...)`（eval(N_MEMBER)
@@ -511,12 +511,12 @@
       **批次 7 简化**：核心状态机=逐 tryte 恒等（无 UTF-8 状态机），
       wctype 查表=三值化 isalpha/isdigit（tryte 值域 0..242 的分类），
       wcs/wmem=与 str*/mem* 同构但按 9 tryte 步进
-- [x] 7.2 **核心状态机** ✓ mbwc_tri.c（恒等映射——mbrtowc/wcrtomb/mbrlen/
+- [x] 7.2 **核心状态机** ✓ mbwc.c（恒等映射——mbrtowc/wcrtomb/mbrlen/
       mbsinit/mbstowcs/wcstombs 六函数，三值无多字节状态机）
-- [x] 7.3 **wctype 分类查表** ✓ mbwc_tri.c（isdigit/isalpha/isalnum/isspace/
+- [x] 7.3 **wctype 分类查表** ✓ mbwc.c（isdigit/isalpha/isalnum/isspace/
       isupper/islower/isprint/iscntrl/ispunct/isxdigit/toupper/tolower 12 函数——
       tryte 0..127 映射 ASCII，128..242 归扩展）
-- [x] 7.4 **wcs* 与 wmem* 函数** ✓ wcs_tri.c（wcslen/wcscpy/wcsncpy/wcscat/
+- [x] 7.4 **wcs* 与 wmem* 函数** ✓ wcs.c（wcslen/wcscpy/wcsncpy/wcscat/
       wcscmp/wcsncmp/wcschr/wcsrchr/wcsdup + wmemchr/wmemcmp/wmemset/wmemcpy/
       wmemmove 14 函数全字步进 9 tryte）
 - [x] 7.5 **契约套件** ✓ trirv_mbwc_e2e.py 22 项（multibyte 恒等+分类+wcs/wmem）
@@ -660,7 +660,7 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
 
 #### 见证运行时 v1 产品化（2026-11-26，用户拍板：可见证性=产品要求+对外能力）
 
-- libc-musl/musl_tri/witness_tri.c：标准校验器集 v1——W1 图 3-着色
+- libc-musl/musl_tri/witness.c：标准校验器集 v1——W1 图 3-着色
   见证（O(m) 边扫描）/ W2 梅森 LL 证书（p≤31 原生单字）/ W4 数据
   完整性（三值 FNV mod 3^45）；返回码全局约定（W_OK=0/REJECT=1/2/4）
 - docs/WITNESS.md：**对外能力 ABI 规格**（确定性/独立性/可证伪/
@@ -694,7 +694,7 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
   GF(3) 形式化验证，Agda 已证，只读引用）——Sovereign/Base/Trit.agda
   GF(3) 全表 + DuodecClock.agda ZeroOblivion（mulAlpha⁴=1/tritCycle
   ⊕³=0/jointCycle¹²=id/C12≅C3×C4）
-- research/gf3_witness_tri.c：见证机检（TriRV 原生整数运算）——
+- research/gf3_witness.c：见证机检（TriRV 原生整数运算）——
   GF(3) ⊕/⊗ 全表 18 格、tritCycle/inverse 逐 x、结合律 12³=1728 格
   全枚举、生成元走钟 12 步、CRT 往返 12/12
 - 契约 trirv_gf3_witness_e2e **7 PASS / 0 FAIL** 入册 → **fast=75 套**
@@ -708,7 +708,7 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
   可验证表 p=31 素/11 合/61/127/521；GIMPS 52 个已知指数全集索引；
   合数负样本集 p=11/23/29/37/41/43/47/53/59；三进制注记——3^p−1 恒
   偶无梅森族，但 1/3=0.1₃ 原生精确为三进制专属优势）
-- libc-musl/musl_tri/**bignum_tri.c**：无限精度整数库（Python int 的
+- libc-musl/musl_tri/**bignum.c**：无限精度整数库（Python int 的
   C 侧对应物）——base-3^13 多肢，API = from_int/mul_small/div_small
   （带余数）/dec_one/mul_big/cmp/**dec_str 十进制串**（10^12 分块
   取余，科学计算输出面）；BN_WORK/BN_TMP 全局工作区（单线程口径，
@@ -744,7 +744,7 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
   二进制循环不可精确）；TF45 尾数 34 trit ≈ 53.9 bit > double 53 bit；
   delta=6e12 @3^60 f_add 分辨 ✓。
 - **新发现（用户精度 mandate 的直接产出）**：f_add 对阶的「唯一进
-  FPU 加法」（trirv_float.py:317）被 double ulp(1.0)=2.2e-16 吞小
+  FPU 加法」（float.py:317）被 double ulp(1.0)=2.2e-16 吞小
   ——delta 相对 9.4e-17 未分辨（精确舍入应向上）= FADD 高阶码处
   达不到 TF45 名义精度的边界限制。**新待办（M5 精度升级）**：FADD/
   FSUB 对阶整数化（Python tf + CVM 双侧同修，保 parity）——bignum
@@ -756,7 +756,7 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
 
 #### ADR-38 M3 ctype 查表化收官（2026-11-26，e9f8d65 警示录同源批）
 
-- libc-musl/musl_tri/ctype_tri.c：15 窄字符函数（isalnum/alpha/ascii/
+- libc-musl/musl_tri/ctype.c：15 窄字符函数（isalnum/alpha/ascii/
   blank/cntrl/digit/graph/lower/print/punct/space/upper/xdigit + tolower/
   toupper）= **3^k 旗标查表**（upper=3 lower=9 digit=27 space=81 cntrl=
   243 punct=729 xdigit-AF=2187 xdigit-af=6561；每字符一字，类测试 =
@@ -764,7 +764,7 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
   toupper = 算术映射（ternary-safe 先例 mbwc_tri 同款）。上游三坑实证：
   isalpha (unsigned)c|32（无符号视图已删+TOR≠置位）、tolower c|32、
   isascii !(c&~0x7f)。
-- TRI_REWRITE 接线 15 文件 → ctype_tri.c（多 TU 去重单实例）——批跑
+- TRI_REWRITE 接线 15 文件 → ctype.c（多 TU 去重单实例）——批跑
   管线里 atoi/isspace 等 stdlib 调用方自此吃到修正版。
 - 契约 trirv_ctype_e2e.py **12 PASS / 0 FAIL**（差分矩阵 13 函数 ×
   c=0..127 全值 + 越界探针 -5/200 全 0 + tolower/toupper 全映射 +
@@ -801,8 +801,8 @@ ADR-18 维持「现在不启动」；D-L2/D-L4/D-L5 维持；新增浮点 loweri
 
 - py 参考后端不做 tint 正向（ADR-12：tint 的差分对照走 tri-tcc ↔ trirv_cc）
 - C 后端 fn-ptr 裸括号形态 (fp)(x) 与声明带初始化 → 批次 2 关闭（ADR-20）
-- （已更正）原记「trirv_cc.py 缺 switch/typedef/do-while/goto/三目/强转/const」是
-  陈旧记账：2026-11-23 核对代码，T1–T7 已全部落地（cc/trirv_cc.py 内有 T2–T7 标注）
+- （已更正）原记「cc.py 缺 switch/typedef/do-while/goto/三目/强转/const」是
+  陈旧记账：2026-11-23 核对代码，T1–T7 已全部落地（cc/cc.py 内有 T2–T7 标注）
 
 ## B. 待办——需拍板才启动（附行业/开源参考意见）
 

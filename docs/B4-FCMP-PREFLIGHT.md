@@ -13,12 +13,12 @@
 
 ### 0.1 VM 侧是真浮点比较，无需改 VM
 
-- `vm/trirv_vm.c:2186-2188` 的 `L_FEQ/L_FLT/L_FLE` 调 `tf_cmp(f, freg[rs1], freg[rs2], opn, max_exp)`。
-- `trirv_float.h:460` 的 `tf_cmp` 是符号/指数/尾数全序比较（`tf_dec` → 全序键 zero=0、
+- `vm/vm.c:2186-2188` 的 `L_FEQ/L_FLT/L_FLE` 调 `tf_cmp(f, freg[rs1], freg[rs2], opn, max_exp)`。
+- `float.h:460` 的 `tf_cmp` 是符号/指数/尾数全序比较（`tf_dec` → 全序键 zero=0、
   num=±2、inf=±3；正规数先比 E 再比 M、负数取反），不是 raw 整数位比较。
-- 有实测回归证据：`trirv_float.h:465-471` 注释记载曾把 TF_NUM 误映射成 0 导致
+- 有实测回归证据：`float.h:465-471` 注释记载曾把 TF_NUM 误映射成 0 导致
   `1e300 == 0`，由 TF45 扩域探针抓出并修复（PyVM 参考一直正确）。
-- ISA/ITAB/汇编器三处齐全：`isa/trirv_isa.py:176` FEQ/FLT/FLE=(21,fu 0/1/2,funct2=1)，
+- ISA/ITAB/汇编器三处齐全：`isa/isa.py:176` FEQ/FLT/FLE=(21,fu 0/1/2,funct2=1)，
   `cc/cc.c:326` ITAB 同，`cc/cc.c:12926` 汇编器 `d->op==21` 分支按
   `rd=整数, fs1/fs2=freg` 校验。
 
@@ -43,7 +43,7 @@
 
 | 实测项 | 结果 | 结论 |
 |---|---|---|
-| VM `tf_to_i128_trunc`（`trirv_float.h:131-156`） | `p.s ? -x : x`，符号位显式取反 | f2i 截断本身**正确**，无需改 VM |
+| VM `tf_to_i128_trunc`（`float.h:131-156`） | `p.s ? -x : x`，符号位显式取反 | f2i 截断本身**正确**，无需改 VM |
 | 声明初始化 `double a=1.0-4.9; int i=a;` | `-3`（253）✓ | gen_init_at 路径（12052）已接 `emit_fcvt_raw`，正确 |
 | 赋值语句 `double a=3.9; int i; i=a;` | 编译拒绝 "double -> double" | **bug A（诊断层）**：fsem 5266-5268 目标节点 `f?n->l:n->r` 反转，f=0 时 from/to 都选中 n->r（浮点），误报 double→double |
 | 只修 bug A 后 `i=a` | vm=65/95/32/176（错） | **bug B（代码生成层）**：eval_store 变量快路径（11301 裸 ADDI）与通用路径（11310 存前）缺整浮转换，静默存 TF45 raw |

@@ -121,7 +121,7 @@ def audit_text(text):
          bool(estore) and re.search(r"rhs->k==N_VAR.*rf.*lf|rf==lf.*rhs->k==N_VAR|rhs->k==N_VAR[^}]{0,200}type_is_float_t", estore, re.S) is not None,
          "look for rf/lf guard near N_VAR fast path")
     emit("S4 f2i 向零截断经 FCVT.W.T（未偷换 raw 截断）",
-         "emit_fcvt_v(\"FCVT.W.T\", d, ff)" in text and "tf_to_i128_trunc" in open(os.path.join(R, "vm/trirv_vm.c")).read(),
+         "emit_fcvt_v(\"FCVT.W.T\", d, ff)" in text and "tf_to_i128_trunc" in open(os.path.join(R, "vm/vm.c")).read(),
          "VM rtz + compiler FCVT.W.T")
     emit("S5 N_NUM 快路径整数字面量→浮点也走 FCVT（a='c' 不 XPASS）",
          bool(estore) and "emit_fcvt_raw(tmp,lf?1:0,d0)" in estore,

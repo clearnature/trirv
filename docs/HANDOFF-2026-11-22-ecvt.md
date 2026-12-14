@@ -10,7 +10,7 @@
 | 项 | 状态 |
 |---|---|
 | __tint 批次 C1 | ✅ 已提交（tinycc f296b758 + trirv de536f4），TINT 组 15 用例 GREEN，契约 273 PASS/0 FAIL/141 用例 |
-| 调试器 MVP | ✅ 已提交（trirv f941adb 批内），debugger/trirv_dbg.py，契约 18 PASS，已注册进 50 套回归 |
+| 调试器 MVP | ✅ 已提交（trirv f941adb 批内），debugger/dbg.py，契约 18 PASS，已注册进 50 套回归 |
 | 目录重组收尾 | ✅ 已提交（trirv f941adb），链接层入库、垃圾清理、MISS 清零 |
 | **ecvt 调用面** | 🟡 **代码已修通、验证全绿、未提交**（见下） |
 | 50 套全量回归 | ⏳ 修复后未跑（被打断；修复前基线 49 PASS/0 FAIL/XFAIL 1/MISS 0） |
@@ -45,7 +45,7 @@ TRIRV 的 int 与 long long 同宽 9 tryte，窄化=无操作（符合"char mod-
 同款拍板精神：C 语义跟容器走）。char/short 窄化已有 gen_cvt_tri_narrow 分支，
 勿动。
 
-### 2. libc-musl/musl_tri/ecvt_tri.c（trirv 仓，未提交）
+### 2. libc-musl/musl_tri/ecvt.c（trirv 仓，未提交）
 
 - 入口签名：`ecvt/fcvt/gcvt(int raw,...)` → **`double value` + punning**
   `raw = *(int *)&value`。原因：musl 正语义 double 形参经 ABI 走 freg，
@@ -54,7 +54,7 @@ TRIRV 的 int 与 long long 同宽 9 tryte，窄化=无操作（符合"char mod-
 - 常量运行时化：`SD_E_P44 = P34×P10`、`SD_E_P2M44 = P44+P44`，
   `ec_big_init()` 幂等惰性（ecvt/fcvt/gcvt 入口各调）。
 
-### 3. libc-musl/musl_tri/strtod_tri.c（trirv 仓，未提交）
+### 3. libc-musl/musl_tri/strtod.c（trirv 仓，未提交）
 
 同款 >uint64 字面量截断修复：SD_P44/SD_INF/SD_NINF/SD_NAN 4 处运行时合成
 （`sd_big_init()` 在 strtod 入口调）。**为什么必须**：tri-tcc 前端 CValue.i
@@ -68,7 +68,7 @@ collect_decls 补 `case N_CAST: collect_decls(n->e); break;`——
 "UNSUPPORTED: address of register-allocated local"（int 形参取址也踩，
 与 double 无关）。修复后 float_libc 契约从 2512 FAIL 恢复 **4928 PASS**。
 
-### 5. debugger/trirv_dbg.py（trirv 仓，未提交）
+### 5. debugger/dbg.py（trirv 仓，未提交）
 
 fa0-fa7 显示修正：`freg[0..7]`（tri-gen `freg(r)=r-8`：tcc 浮点槽 r8-15
 直落 freg 0-7），此前误读 freg[10..]（RISC-V fa0=f10 惯例不适用于本目标）。

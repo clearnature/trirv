@@ -18,7 +18,7 @@
 > - 四视角研究材料（值栈与类型系统 / 参考后端惯例 / ELF 与重定位 / TriRV 现状与规范）；
 > - 独立核实 pass：下列全部结论判定为**成立**，7 条细节修正已按 corrections 改写进本文（见 §8 修正记录）；
 > - 本会话复核（综合员）：抽查行号 30+ 处逐行吻合——`tcc.h:483`、`tccgen.c:2363-2372/3415-3434/3920-3950/8787/8830/8876-8890`、`tccelf.c:3228-3231`、`tri-gen.c:104/116-117/280/310-322/378-404/408-417/522-537/541-558`、`tri-link.c:43-61/107-127/186-207/222-228`、`tri-isa.h:33-42/442-443`；并重跑 e2e（见 §0）。
-> - 探针数值（如 `id(5,3)→3`、`(char)300→44`、`int g=1000→exit 193`）出自核实 pass 的双 VM 实测（trirv-tcc -nostdlib + trirv_vm.c / trirv_vm.py），本会话未逐一重跑，仅在 §0 重跑 e2e 套件确认基线。
+> - 探针数值（如 `id(5,3)→3`、`(char)300→44`、`int g=1000→exit 193`）出自核实 pass 的双 VM 实测（trirv-tcc -nostdlib + vm.c / trirv_vm.py），本会话未逐一重跑，仅在 §0 重跑 e2e 套件确认基线。
 >
 > **引用约定**：无目录前缀 = tinycc 仓库（`/Users/zesheng/ai-lab/tinycc/`）；`trirv/` 前缀 = trirv 仓库（`/Users/zesheng/ai-lab/trirv/`）。
 
@@ -143,7 +143,7 @@
 | D5 | load() VT_JMP 物化用未初始化 fc | tri-gen.c:280 `int fc, base, funct, ok;` 声明后仅 VT_LVAL/VT_LOCAL 分支经 tri_addr_base 赋值；VT_JMP 分支 tri-gen.c:409-416 `gsym(fc)` 的 fc 从未赋值（本会话核实）；上游 `int fc = sv->c.i;`（riscv64-gen.c:256），链头在 c.i（tccgen.c:1057-1065 vset_VT_JMP） | 逻辑运算结果当值物化（`return (a&&a<5)`）→ SIGTRAP 崩溃 rc=-5；分支消费（`if (a&&a<5)`）与 `return (a<5)` 正常；riscv64-tcc 同源 exit=0 | load() 开头补 `fc = (int)(int64_t)sv->c.i;` |
 | D6 | i32-LUI 快路径对负常量三缺陷 | tri-gen.c:316-322（本会货核实）：① lo 借位只有上界 `if (lo > TRI_IMM7_MAX) lo -= 2187;`，lo<-1093 不处理；② 负 hi `(hi%1594323+1594323)%1594323u` 回绕成正数发 LUI，无 SUB 补偿（VM LUI imm13 无符号，trirv/trirv_vm.py:621 vs JALR 617 显式 sign_extend）→ 值恰好多 k×3^20；③ 窗口检查 `-TRI_IMM13_MAX..TRI_IMM13_MAX` 使 \|v\|>1743392200 报 beyond LUI window（tri-isa.h:443 IMM13_MAX=797161）。正确口径：trirv/cc.c:1297-1307 load_seg 负段取正 LUI+ADDI 再 `SUB reg,zero,reg` | `int x=-1300` → Assertion failed（tri-gen.c:104，本会话核实该断言）；`long l=3000000000; return l>0` → 1（应 0，差值精确=3^20）；`return 2000000000`/`return 2147483647`/`int x=2000000000` → 编译错误（correction ②：`return 2000000000/1743392201/2147483647` 被折叠成 0 可编译，不能作探针）；`return 1743392200` → 200 正确；3×20 分段路径（tri-gen.c:324-359）实测全对（`long long x=9223372036854775807; x%1000000007`→163） | 负 i32 常量与窗口溢出一律走「取正 LUI+ADDI+SUB」或 3×20 分段；lo 借位双向化 |
 | D7 | 变量移位静默发三进制 SLL/SRL/SRA（×3^k） | tri-gen.c:651-653 R 型 switch 是唯一变量移位路径；602-604 常量门只拦 [0,45]、之外无 else 报错；598-601 注释自称「变量移位量 spike 报错」但全文无报错点（核实 pass 指令流实证：x<<2 发 op=13 MUL、x<<50 发 op=0 SLL） | `int s=10; int i=2; return s<<i` → 90（=10×3²，C 是 40）；`s>>i` → 1（=10÷9）；`return 4<<2` → 16 正确（**correction ③：双常量被前端折叠，36 只出现在变量左操作数场景**） | 方案 A 落地前先 tcc_error 诚实门控（对齐 tri-gen.c:6-9「宁可报错不可错编」）；落地按 §4.2 实现 |
-| D8 | 间接调用 JALR rd==rs1 | tri-gen.c:522-536（本会话核实）：`int tr = docall ? TRI_RA : TRI_T0; ... TRI_JALR(tr, ireg(vtop->r));` 第三分支 load 进 TREG_RA 后 `TRI_JALR(tr=RA, r=RA)` 同样 rd==rs1；两个 VM 的 JALR 都是**先写 rd 再读 rs1**（trirv/trirv_vm.c:848、trirv/trirv_vm.py:615-619）→ 跳到 oldpc+4 | `int f(void){return 7;} int (*fp)(void)=f; return fp();` 全局/局部两种写法均 exit=0≠7（反汇编 slot23=JALR rd=1 rs1=1） | gcall_or_jmp 保证 rd≠rs1：目标装入 t0 再 `JALR ra,t0`（ISA 层是否改先读后写待定夺，见 §7） |
+| D8 | 间接调用 JALR rd==rs1 | tri-gen.c:522-536（本会话核实）：`int tr = docall ? TRI_RA : TRI_T0; ... TRI_JALR(tr, ireg(vtop->r));` 第三分支 load 进 TREG_RA 后 `TRI_JALR(tr=RA, r=RA)` 同样 rd==rs1；两个 VM 的 JALR 都是**先写 rd 再读 rs1**（trirv/vm.c:848、trirv/trirv_vm.py:615-619）→ 跳到 oldpc+4 | `int f(void){return 7;} int (*fp)(void)=f; return fp();` 全局/局部两种写法均 exit=0≠7（反汇编 slot23=JALR rd=1 rs1=1） | gcall_or_jmp 保证 rd≠rs1：目标装入 t0 再 `JALR ra,t0`（ISA 层是否改先读后写待定夺，见 §7） |
 
 ### 2.3 诚实报错 spike 清单（tri-gen.c:663-676 集中 tcc_error，对齐上游缺失项）
 
@@ -178,7 +178,7 @@
 | ✗ TRI_R_LUI_ABS 文本 +20 漏加 | tri_get_section_base 只给 rodata/data/bss/common 赋 sh_addr（tri-link.c:45-57，本会话核实），text_section->sh_addr 恒 0；数据回填 +20（tri-link.c:114）、JAL 补丁 +20（:190）各自手加（均本会话核实），LUI 分支 `tgt = tri_sym_addr(...) + p->addend`（:187）无 +20 | `int f(void){return 7;} return (int)(unsigned long)&f;` → exit=0（f 终址应 20）；`return (int)&f + 10*((int)&g)` → 144（应 108=20+10×60），错值恰为漏 +20 效应 |
 | ✗ 未覆盖 ALLOC 节静默丢弃 | writer 只写 rodata/data 两节（tri-link.c:168-171 `Section *cand[2]`，本会话核实） | `__attribute__((section(".foo"))) int g = 7;` → exit=0≠7、无任何警告、TRV1 n_seg=0 |
 | ✗ 多 TU / -c 工作流丢失 | 符号解析坍缩为「输出期遍历 TRI_PATCHES + .rela.data」；tri-gen.c:528-529 直接把 Sym* 存 TRI_PATCHES 不建 symtab 条目；tccelf.c:3229 把 TCC_OUTPUT_OBJ 也交给 tri_output_file | `lib.c -c`（无 main）→ `TriRV: no 'main' symbol`（tri-link.c:153-159 无条件找 main）；双 TU → `TriRV: symbol has no elf entry`（extern Sym 的 sym->c=0；ELF 路径由 greloca 建 UNDEF 条目 tccgen.c:617-631 + relocate_syms 绑定） |
-| ✗ tcc_add_runtime 跳过 | 外部符号无 elf 条目（见上）；libc/libtcc1 路径需补 tcc_add_runtime 等价物或移植 trirv 仓库 trirv_crt.c 方案 | 单 TU -nostdlib 是当前唯一可用形态 |
+| ✗ tcc_add_runtime 跳过 | 外部符号无 elf 条目（见上）；libc/libtcc1 路径需补 tcc_add_runtime 等价物或移植 trirv 仓库 crt.c 方案 | 单 TU -nostdlib 是当前唯一可用形态 |
 
 **修复口径**：tri_get_section_base 的 layout 块里给 `text_section->sh_addr = 20`（5 槽 _start），让 tri_sym_addr 一次到位，然后删掉 tri-link.c:114 和 :190 两处散落 +20，LUI 分支自动修好；tri_apply_data_relocs 补 st_shndx 校验（对齐 tri-link.c:74-77）+ UNDEF/weak 策略（非 weak 未解析报错对齐 tccelf.c:1131 'unresolved reference'，weak 置 0）；COMMON 至少干净报错；未覆盖 ALLOC 节诚实报错。
 
@@ -215,7 +215,7 @@
 
 ### 4.5 ISA 一致性守卫缺口（T-1.8）
 
-- tri-gen.c:13-14 与 tri-isa.h:1-2 声称「tri-isa.h 由 trirv_isa.py 自动生成、96/96 逐位对齐验证」，但两仓库 `find -name '*gen_tri*' -o -name 'gen_*isa*'` 均空——**声称不可复核、不可持续**（trirv_isa.py 演进后漂移无人发现）。指令计数 96 属实（98 个 _OP 匹配 − TRI_W_OP − TRI_OP_OP）。
+- tri-gen.c:13-14 与 tri-isa.h:1-2 声称「tri-isa.h 由 isa.py 自动生成、96/96 逐位对齐验证」，但两仓库 `find -name '*gen_tri*' -o -name 'gen_*isa*'` 均空——**声称不可复核、不可持续**（isa.py 演进后漂移无人发现）。指令计数 96 属实（98 个 _OP 匹配 − TRI_W_OP − TRI_OP_OP）。
 
 ---
 
@@ -266,7 +266,7 @@
 6. `long` 宽度语义（LP32 常量口径 + sizeof=9 tryte 混合态）是数据模型决策：ABI 文档未定义 long，需项目拍板后再定 tccpp/tccgen 的 LONG_SIZE 口径。
 7. tri-gen.c 的 assert 在 NDEBUG 正式构建下失效：lo<-1093 的 ADDI 会静默回绕成错值（本次实测为断言崩溃，说明当前构建带 assert）；正式发布是否保留 assert 需决定。
 8. gen_cast_s(VT_SIZE_T)/指针差 p-q 经 gen_opic 的 32 位 shm=63 行为未单独验证。
-9. JALR「先写 rd 后读 rs1」是 ISA 规范还是两个 VM 的共同实现偏好，未对照 trirv/trirv-unified-memory-abi.md / ternary-isa-design.md / trirv_isa.py 的 JALR 章节定夺。
+9. JALR「先写 rd 后读 rs1」是 ISA 规范还是两个 VM 的共同实现偏好，未对照 trirv/trirv-unified-memory-abi.md / ternary-isa-design.md / isa.py 的 JALR 章节定夺。
 10. 负数/大值 C 标量在 9-tryte 内存字中的正确编码（对 3^45 取补还是平衡三进制）需 ABI 文档口径；neg 探针只证明二进制编码错，未证明正确字节序列。
 11. tri-tcc 的实际负载（musl_pp/batch_musl_compile）是否用到 -fcommon、自定义 section 或 TLS——决定 COMMON/TLS 缺口优先级。
 12. TRI_PATCHES 持 Sym* 跨多次 tcc_compile 是否悬挂（符号池生命周期）——只观测到 c=0 干净报错，未核查回收时机。

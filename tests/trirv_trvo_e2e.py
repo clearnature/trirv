@@ -26,7 +26,7 @@ import tempfile
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
 import _trvio
-import trirv_vm as vm
+import vm as vm
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CVM = os.environ.get("TRIRV_VM_BIN", os.path.join(HERE, "..", "vm", "bin", "trirv_vm"))
@@ -363,15 +363,15 @@ else:
 # → 类型变垃圾字节（int*）→ ty_bytes 塌成 9 → 数组全局互相重叠 →
 # ec_core 的 SD_E 常量被 g_ec_buf 初始化循环踩踏 → 直链自旋（拼接式无导入
 # 路径故幸存）。修复后契约：直链 == 拼接式（双 VM 轨迹级一致）。
-# 载体（2026-12-06，ADR-45 配套：TRV-TEMP-FLOAT-GUARD 语义层）：ecvt_tri.c 的 `double value` 形参在本目标是
+# 载体（2026-12-06，ADR-45 配套：TRV-TEMP-FLOAT-GUARD 语义层）：ecvt.c 的 `double value` 形参在本目标是
 # TF45 raw 载体。同日初版曾在解析期拒绝独立的浮点类型，本段靠 long long 载体副本过桥；用户随后拍板改为
 # 「只拒浮点算术 / 比较 / 真值 / 整浮转换，同类型载体搬运放行」——库单元原生编成 TRVO。main 用与库内
 # `raw = *(int *)&value;` 相同的惯用法：raw 位型经指针别名写进 double 对象再传参。B4-e 起
 # `ecvt(492400275253316431169, …)` 的 int→double 隐式转换由语义层放行并发射 FCVT（不再拦截），
 # 本段同时入检该形态可编译且留产物。本段被测的仍是 TRVO 跨单元链接、不是浮点语义。每次编译的 rc 都入检
 # ——编译失败不再静默跳过整段（此前 rc_u1 / rc_u2 / rc_d / rc_c 任一非零都只是少跑几条检查，汇总行里看不出来）。
-EC_CORE = os.path.join(ROOT, "libc-musl", "musl_tri", "ec_core_tri.c")
-ECVT = os.path.join(ROOT, "libc-musl", "musl_tri", "ecvt_tri.c")
+EC_CORE = os.path.join(ROOT, "libc-musl", "musl_tri", "ec_core.c")
+ECVT = os.path.join(ROOT, "libc-musl", "musl_tri", "ecvt.c")
 if os.path.exists(EC_CORE) and os.path.exists(ECVT):
     u1 = tempfile.mktemp(suffix=".trvo")
     u2 = tempfile.mktemp(suffix=".trvo")

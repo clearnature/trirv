@@ -1,1 +1,1 @@
-isa/trirv_isa.py
+isa/isa.py

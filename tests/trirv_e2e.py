@@ -1,9 +1,9 @@
 """TriRV 端到端验证：汇编程式 -> 机器码 -> VM 执行。"""
 import os
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_asm as asm
-import trirv_vm as vm
-import trirv_isa as isa
+import asm as asm
+import vm as vm
+import isa as isa
 
 SRC = r"""
 # 真正的 1+2+3+4+5 = 15

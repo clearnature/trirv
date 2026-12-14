@@ -16,8 +16,8 @@ DIV/REM 符号与除零、SLL/SRL/SRA 大移位与负数、SLT/SLTU 边界、
 import os, sys, struct, subprocess, tempfile, random
 import os
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_isa as isa
-from trirv_vm import VM, s
+import isa as isa
+from vm import VM, s
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 仓库根（重组后上跳一层）
 CVM = os.environ.get("TRIRV_VM_BIN", os.path.join(R, "vm", "bin", "trirv_vm"))

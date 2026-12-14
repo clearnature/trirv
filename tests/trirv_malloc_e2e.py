@@ -1,18 +1,18 @@
 """TriRV malloc/free/calloc/realloc 端到端验证 + brk 语义专项。
 
-复用 trirv_libc.c（C 子集实现的分配器），编译到 TriRV 机器码后在 VM 运行。
+复用 libc.c（C 子集实现的分配器），编译到 TriRV 机器码后在 VM 运行。
 覆盖：单次分配写读、多次分配隔离、free 后复用、相邻块合并、
 calloc 零初始化、realloc 保留数据、动态链表、字符串动态填充、
 分配失败返回 0、以及 VM brk 查询/增长/收缩/越界失败语义。
 """
 import os
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_cc_backend as cc
-import trirv_isa as isa
-import trirv_vm as vm
+import cc_backend as cc
+import isa as isa
+import vm as vm
 
 S = isa.to_signed_word
-LIB = open(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/trirv_libc.c").read()
+LIB = open(os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/cc/libc.c").read()
 
 # (名称, main 函数 C 源码, 期望 a0)  —— LIB 会自动前置
 CASES = [

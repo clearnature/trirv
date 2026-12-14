@@ -35,7 +35,7 @@
 | 总宽 | 45 trit = 1 符号 + 10 指数 + 34 尾数 |
 | 尾数精度 | 34 trit ≈ **53.9 bit**（略高于 binary64 的 53 bit） |
 | 指数范围 | 10 trit 有符号域（约 3^±29524） |
-| 实现 | `float/trirv_float.h` 整数精确 add/mul/div/sqrt/cmp；host 端 binary64→TF45 精确编码 |
+| 实现 | `float/float.h` 整数精确 add/mul/div/sqrt/cmp；host 端 binary64→TF45 精确编码 |
 
 ### 2.3 C 语言容器（不是二进制 8/16/32/64）
 
@@ -57,7 +57,7 @@
 
 ### 2.4 软件大数层
 
-`libc-musl/musl_tri/bignum_tri.c`：
+`libc-musl/musl_tri/bignum.c`：
 
 - 肢基 **B = 3^13 = 1594323**，小端多肢；调用方缓冲容量决定上限；
 - 已测：`200!`、`2^127−1`、`3^1000`、`(3^500+123)(3^500+77)`、

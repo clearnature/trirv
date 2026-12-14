@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")/.."
 
 mkdir -p tmp/lower_diff tmp/bin
-gcc -std=gnu11 -O2 -I cpp/c -o tmp/bin/tricpp cpp/c/*.c
+gcc -std=gnu11 -O2 -I cpp/c -I cc -o tmp/bin/tricpp cpp/c/*.c cc/type.c cc/arena.c
 
 PASS=0; FAIL=0; SKIP=0
 if [ $# -gt 0 ]; then

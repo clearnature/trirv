@@ -20,7 +20,7 @@ B3-1/B3-2/B3-3a 分别落地了 F 算术/F 访存发射原语与 TF45 编码地�
 调用面封闭：包装只被 fval_selftest 调用；不动 load_mem/store_mem 类型分派
 （保 float_guard 同类型 9-tryte 载体豁免面）；不进 eval/eval_bin/lex；
 不解 fsem 算术拦截（属 D4/U1，须与端到端对拍同批做才有判据）。
-期望值由 isa/trirv_isa.py:encode 独立复算，不照抄 C 表。
+期望值由 isa/isa.py:encode 独立复算，不照抄 C 表。
 
 ## 红自证手法
 
@@ -40,7 +40,7 @@ from _build_cache import build_host_cc
 ROOT = _bootstrap._R
 CC_SRC = os.path.join(ROOT, "cc", "cc.c")
 sys.path.insert(0, os.path.join(ROOT, "isa"))
-import trirv_isa as isa  # noqa: E402
+import isa as isa  # noqa: E402
 
 # 与 C 侧 fval_selftest 期望表逐条对应；期望值由 isa.encode 独立复算。
 # (opname, rd, rs1, rs2, imm)  —— 按三类表的实际字段填。

@@ -6,7 +6,7 @@
 B3-1/B3-2 建了 F 算术/访存发射原语（调用面封闭）。B3-3 要让浮点字面量能
 进入生产调用面，第一步是**把 binary64 位模式精确编码成 TF45 45-trit raw**：
 `trv_tf45_enc_bits`（cc/cc.c），与 tinycc/tri-gen.c 的
-`tri_tf45_bin64_exact` 同构、与 float/trirv_float.py 的 `FloatFormat.encode`
+`tri_tf45_bin64_exact` 同构、与 float/float.py 的 `FloatFormat.encode`
 逐位对拍。
 
 三个真缺口被销：
@@ -37,7 +37,7 @@ import subprocess
 import sys
 
 import _bootstrap
-import trirv_float as tf
+import float as tf
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R

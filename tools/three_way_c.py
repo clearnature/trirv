@@ -17,6 +17,14 @@ import subprocess
 import sys
 import types
 
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CORPUS = os.path.join(ROOT, "tests/corpus/three_way_c")
 TCC = os.path.join(ROOT, "tinycc/trirv-tcc")
@@ -28,8 +36,8 @@ DEFS = ["-nostdlib", "-nostdinc", "-DNULL=0", "-Dsize_t=unsigned",
         "-D__TRIRV_BINARY__=1", "-D__TRIRV_MEM_BYTES__=1",
         "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc",
         "-I", ".", "-I", "tinycc/include"]
-LIBS = ["cc/trirv_bin.c", "cc/trirv_guest_math.c", "cc/trirv_mem_bytes.c",
-        "cpp/c/port/tri_port_rt.c", "cc/trirv_musl.c", "cc/trirv_libc.c",
+LIBS = ["cc/bin.c", "cc/guest_math.c", "cc/mem_bytes.c",
+        "cpp/c/port/tri_port_rt.c", "cc/musl.c", "cc/libc.c",
         "cpp/c/port_tcc/syscall_shim.c"]
 VM_LINE = re.compile(r"^\[TriRV[^\n]*\n?", re.M)
 

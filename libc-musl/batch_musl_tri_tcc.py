@@ -15,6 +15,14 @@ import re
 import subprocess
 import sys
 
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ""))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)                      # 仓库根
 PP = os.path.join(HERE, "preprocess_musl.py")
@@ -28,39 +36,39 @@ DIRS = [os.path.join(ROOT, "third_party", "musl", "src", d) for d in ("string", 
 
 # 三进制原生重写表（与 batch_musl_compile.py 同一份语义）
 TRI_REWRITE = {
-    "memset.c": "musl_tri/memset_tri.c",
-    "memcpy.c": "musl_tri/memcpy_tri.c",
-    "strcspn.c": "musl_tri/strcspn_tri.c",
-    "strspn.c": "musl_tri/strspn_tri.c",
-    "strstr.c": "musl_tri/strstr_tri.c",
-    "memmem.c": "musl_tri/memmem_tri.c",
-    "div.c": "musl_tri/div_tri.c",
-    "ldiv.c": "musl_tri/ldiv_tri.c",
-    "lldiv.c": "musl_tri/lldiv_tri.c",
-    "imaxdiv.c": "musl_tri/imaxdiv_tri.c",
-    "qsort.c": "musl_tri/qsort_tri.c",
-    "strtol.c": "musl_tri/strtol_tri.c",
-    "strsignal.c": "musl_tri/strsignal_tri.c",
-    "strtod.c": "musl_tri/strtod_tri.c",
-    "atof.c": "musl_tri/strtod_tri.c",
-    "ecvt.c": "musl_tri/ecvt_tri.c",
-    "fcvt.c": "musl_tri/ecvt_tri.c",
-    "gcvt.c": "musl_tri/ecvt_tri.c",
-    "isalnum.c": "musl_tri/ctype_tri.c",
-    "isalpha.c": "musl_tri/ctype_tri.c",
-    "isascii.c": "musl_tri/ctype_tri.c",
-    "isblank.c": "musl_tri/ctype_tri.c",
-    "iscntrl.c": "musl_tri/ctype_tri.c",
-    "isdigit.c": "musl_tri/ctype_tri.c",
-    "isgraph.c": "musl_tri/ctype_tri.c",
-    "islower.c": "musl_tri/ctype_tri.c",
-    "isprint.c": "musl_tri/ctype_tri.c",
-    "ispunct.c": "musl_tri/ctype_tri.c",
-    "isspace.c": "musl_tri/ctype_tri.c",
-    "isupper.c": "musl_tri/ctype_tri.c",
-    "isxdigit.c": "musl_tri/ctype_tri.c",
-    "tolower.c": "musl_tri/ctype_tri.c",
-    "toupper.c": "musl_tri/ctype_tri.c",
+    "memset.c": "musl_tri/memset.c",
+    "memcpy.c": "musl_tri/memcpy.c",
+    "strcspn.c": "musl_tri/strcspn.c",
+    "strspn.c": "musl_tri/strspn.c",
+    "strstr.c": "musl_tri/strstr.c",
+    "memmem.c": "musl_tri/memmem.c",
+    "div.c": "musl_tri/div.c",
+    "ldiv.c": "musl_tri/ldiv.c",
+    "lldiv.c": "musl_tri/lldiv.c",
+    "imaxdiv.c": "musl_tri/imaxdiv.c",
+    "qsort.c": "musl_tri/qsort.c",
+    "strtol.c": "musl_tri/strtol.c",
+    "strsignal.c": "musl_tri/strsignal.c",
+    "strtod.c": "musl_tri/strtod.c",
+    "atof.c": "musl_tri/strtod.c",
+    "ecvt.c": "musl_tri/ecvt.c",
+    "fcvt.c": "musl_tri/ecvt.c",
+    "gcvt.c": "musl_tri/ecvt.c",
+    "isalnum.c": "musl_tri/ctype.c",
+    "isalpha.c": "musl_tri/ctype.c",
+    "isascii.c": "musl_tri/ctype.c",
+    "isblank.c": "musl_tri/ctype.c",
+    "iscntrl.c": "musl_tri/ctype.c",
+    "isdigit.c": "musl_tri/ctype.c",
+    "isgraph.c": "musl_tri/ctype.c",
+    "islower.c": "musl_tri/ctype.c",
+    "isprint.c": "musl_tri/ctype.c",
+    "ispunct.c": "musl_tri/ctype.c",
+    "isspace.c": "musl_tri/ctype.c",
+    "isupper.c": "musl_tri/ctype.c",
+    "isxdigit.c": "musl_tri/ctype.c",
+    "tolower.c": "musl_tri/ctype.c",
+    "toupper.c": "musl_tri/ctype.c",
 }
 
 # 冒烟程序的源（好集 + main → 同进程多 TU 编译 → CVM 可执行）。2026-11-24 d95ede3 加了 f.write(MAIN_SRC)

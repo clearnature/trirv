@@ -20,7 +20,7 @@
 | 不变量 | 现状（实测） |
 |---|---|
 | TriRV ISA（45-trit 字、tryte 寻址、TC 压缩、LR/SC/AMO） | 已固定 |
-| VM 执行语义（`vm/trirv_vm.c`；读路径 tryte `%243` 归一） | 已固定 |
+| VM 执行语义（`vm/vm.c`；读路径 tryte `%243` 归一） | 已固定 |
 | 纯三进制数据模型（ADR-43）：`char` = 1 tryte、标量/指针 = 9 tryte、TF45 | 已固定 |
 | 容器格式：`trirv_cc` → **TRV2**（4 tryte/指令流）；`tri-tcc` → **TRV1**（32-bit 指令字，加载期 `decode_one` 解码） | 见 §六 现状说明；TRV1 的处置**待单独决策** |
 
@@ -126,7 +126,7 @@ Step 4 的中端存在；Step 6 依赖 Step 5 完成。
 | 产物 | 容器 | 指令在磁盘上的形态 | 字节范围 |
 |---|---|---|---|
 | `trirv_cc`（主路线） | TRV2 | 4 tryte/指令的 tryte 流 | 全部 0..242 |
-| `tri-tcc`（第二列） | TRV1 | 32-bit 指令字（`vm/trirv_vm.c:2301` `fread(&raw,4,1,f)` → `decode_one`） | 含 243..255 |
+| `tri-tcc`（第二列） | TRV1 | 32-bit 指令字（`vm/vm.c:2301` `fread(&raw,4,1,f)` → `decode_one`） | 含 243..255 |
 
 guest 内存两种路径下均为 tryte（规范 0..242；读路径另有 `%243` 归一）。**TRV1
 磁盘上的指令字不是三进制表示**，与「产物亦为纯三进制」的口径存在差距。
@@ -140,7 +140,7 @@ guest 内存两种路径下均为 tryte（规范 0..242；读路径另有 `%243`
 | 1 | 基线锚点 `tri-tcc` 固定点 `dedc20b6…` | `dedc20b6…` 是 `nc_v25` 时代的并行链；当前最新为 seed `nc_v30` → `2867bd60…`（`docs/SELFHOST-ARCH-TDD-FUZZ.md:417–420`） | 锚点已改为 `nc_v30` / `2867bd60…` |
 | 2 | 附录 A：柔性数组 `tri-tcc` ✗ | tri-tcc **编译通过**（rc=0）；仅 `trirv_cc` 拒（`object size exceeds limit`） | 结论不变（禁用），事实列已改对 |
 | 3 | 「严禁使用 `<ctype.h>`（如 `isxdigit`）」 | `cpp/c/port/ctype.h` 存在；`cc.c` 自身即 `#include <ctype.h>`；`isxdigit` 在 guest 头中**无声明** | 改为「仅限 guest 头已声明的函数」 |
-| 4 | 「`strtol`、`sscanf` 等 **guest libc 缺失符号**」 | `strtol`/`strtoll` **有定义**（`cc/trirv_guest_math.c:298/352`），`sscanf` 有定义（`cpp/c/port/tri_port_rt.c:372`），guest 头有声明。真正的问题是它们**不在自举链接单元内**（自举只链 `trirv_libc`），链接时 unresolved | 改为「不在自举链接单元内的符号」 |
+| 4 | 「`strtol`、`sscanf` 等 **guest libc 缺失符号**」 | `strtol`/`strtoll` **有定义**（`cc/guest_math.c:298/352`），`sscanf` 有定义（`cpp/c/port/tri_port_rt.c:372`），guest 头有声明。真正的问题是它们**不在自举链接单元内**（自举只链 `trirv_libc`），链接时 unresolved | 改为「不在自举链接单元内的符号」 |
 | 5 | 「`Arena` 单测过三列编译与 ASan」 | ASan 只能在宿主运行 | 明确为列 1 附加项 |
 | 6 | Golden「77 正 + 53 反」 | 口径正确，但 e2e 表当前只登记 **70 正 + 47 反 = 117**；`test50/51/52/53/55/56/59`（7 正例）与 `test21/35b/62/63/64/65`（6 反例）共 13 条未登记期望值 | 列入 Step 0 交付物第 4 项 |
 | 7 | Step 4 闸门「`c-testsuite` 差分 0 回归」 | c-testsuite 位于 `tmp/c-testsuite`（不入库），缺失时门禁 **SKIP**；干净 clone 上不运行 | 闸门保留，但须先把语料获取做成可复现（纳入 Step 0/4 前置） |

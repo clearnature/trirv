@@ -12,7 +12,7 @@
 
 | 触发 | 说明 |
 | --- | --- |
-| wasm 必然要浮点 | `trirv_wasm.py` 在 `f32.const`(0x43)/`f64.const`(0x44) 与所有 `f32.*`/`f64.*` 指令显式抛 `Unsupported`；Wasm 的 f32/f64 是核心类型，绕不过去 |
+| wasm 必然要浮点 | `wasm.py` 在 `f32.const`(0x43)/`f64.const`(0x44) 与所有 `f32.*`/`f64.*` 指令显式抛 `Unsupported`；Wasm 的 f32/f64 是核心类型，绕不过去 |
 | libc 浮点系被永久 SKIP | `strtod`/`atof`/`ecvt`/`fcvt`/`gcvt` 因"TriRV 无浮点"被记入决策 SKIP，账本欠着 |
 | 既有战略留了口子 | README §六 已写"三进制浮点格式属 ISA 演进，单独立项" —— 本文件就是这个立项 |
 | 穿透哲学已有先例 | DIV 快路径用宿主 128 位整数除法（实测 3.7ns），语义仍定义为"数值÷数值向零截断"，与进制无关。浮点照此办理 |
@@ -61,7 +61,7 @@
    | 三进制世界 | 三进制门电路算三进制 | **十二进制记数** |
 
    - CPU 里没有"十进制电路"，十进制是二进制硬件的**表示层**；同理，三进制硬件的
-     表示层选**十二进制**（`trirv_base12.py`）。`12 % 3 == 0` 而 `10 % 3 == 1` ——
+     表示层选**十二进制**（`base12.py`）。`12 % 3 == 0` 而 `10 % 3 == 1` ——
      十二进制里 `1/3 = 0.4` 有限位、十进制 `1/3 = 0.333…` 无限，故 12 更契合三等分。
    - **精度/数值的执行层度量是 trit**（如 TF45 尾数 34 trit）；"十进制有效位""十二进制位"
      都是表示层记数换算，不作为定义依据。本文凡出现位数换算均标注"表示层记数"。
@@ -76,7 +76,7 @@
    - **进制标注**：数字**加下标**标明按哪个基数解读，如 `18₁₂`（十进制 20）、`20₁₀`（十进制 20）、
      `101₁₀`。下标是**元层注解**（人类读的标签），不是被注解数值的一部分；下标用十进制
      Unicode 字形书写属于注解自身的记法，不违反"表示层自主定义"。工具接口：
-     `labelled(n, base)` / `parse_labelled(s)`（`trirv_base12.py`）。
+     `labelled(n, base)` / `parse_labelled(s)`（`base12.py`）。
 
 > 判定标准（与 §1.2 一致）：**语义定义不得引用"二进制位"这一概念。** 载体（宿主 `double`）
 > 是二进制的，但数值不是 —— 就像 `__uint128_t` 装 45-trit 整数。容器换成三值电路时，
@@ -143,7 +143,7 @@ TF45（45 trit = 9 tryte，wasm f64 档位对应）：
 | f32 | TF20（20 trit） | 零换算，精度档对齐 |
 | f64 | TF45（45 trit） | 零换算，精度档对齐 |
 
-双档使 `trirv_wasm.py` 的 f32.*/f64.* 指令各自直通对应的 TF 档，无精度损失、无额外换算指令。
+双档使 `wasm.py` 的 f32.*/f64.* 指令各自直通对应的 TF 档，无精度损失、无额外换算指令。
 代价是 F 扩展指令数量翻倍（P2 实现时按 `.S`/`.D` 后缀区分）。
 
 ---
@@ -172,7 +172,7 @@ FLW / FSW（唯一转换边界）：
   FSW: (sign, mant, exp3) → 编码成 base-3 → 写入内存 9 tryte
 ```
 
-可执行证明：`trirv_float.py` 的 `decompose()`/`compose()` 已实现该分离表示 ——
+可执行证明：`float.py` 的 `decompose()`/`compose()` 已实现该分离表示 ——
 `trirv_float_e2e.py` 验证了 TF45 最大正规阶码 exp3=29523（3^29523，远超 3^646）
 仍能拆成有限 mant + 精确 exp3，往返阶码不丢。`python3 bench_float.py` 的 C 节可复现实测。
 
@@ -190,7 +190,7 @@ FLW / FSW（唯一转换边界）：
 
 | VM | 角色 | 浮点实现 |
 | --- | --- | --- |
-| C VM（`trirv_vm.c`） | 性能基准、穿透主路径 | 尾数走宿主 `double` 运算 + 整数指数 ALU + base-3 编解码 |
+| C VM（`vm.c`） | 性能基准、穿透主路径 | 尾数走宿主 `double` 运算 + 整数指数 ALU + base-3 编解码 |
 | Python VM（`trirv_vm.py`） | 语义差分、参考实现 | 宿主 `float` 尾数 + Python 整数指数（行为对齐 C VM） |
 
 差分测试必须覆盖：特殊值（±0/±Inf/NaN）、舍入边界、下溢/上溢、极端 exp3（远超 double 值域）、f32/f64 档位映射。
@@ -226,11 +226,11 @@ F 扩展从预留区分配（建议 opcode 19–21 给 TF，TC 顺延），具�
 | 阶段 | 内容 | 交付物 | 验收集 |
 | --- | --- | --- | --- |
 | **P0 立项** | 本文 + 待拍板项裁决 | `TERNARY_FLOAT_PROPOSAL.md` | — |
-| **P1 格式与转换** ✅ 2026-11-20 | base-3 ↔ (mant,exp3) 编解码 + 分离穿透模型 + 实测 | `trirv_float.py` + `trirv_float_e2e.py`（144 PASS）+ `bench_float.py` | 往返/边界/特殊值/极端阶码；精度与全阶码可表示实测 |
-| **P1b 表示层记数** ✅ 2026-11-20 | 十二进制记数 + 数码符号定义 + 进制下标标注（执行层/表示层分离铁律落地） | `trirv_base12.py` + `trirv_base12_e2e.py`（72 PASS） | to12/from12/frac_to12、SYMBOL_SET 数码定义、基数自指（'12'₁₂=14、基数写作'10'）、labelled/parse_labelled（18₁₂）、round-trip 0 错 |
-| **P2 F 扩展指令** ✅ 2026-11-20（TF45 子集） | 两套 VM 加 freg + F 指令 + C 浮点头（分离表示穿透宿主 FPU） | `trirv_float.h` + `trirv_vm.c/.py` + `trirv_isa.py` + `trirv_float_isa_e2e.py`（27 PASS） | 编码往返无撞码 + PyVM 语义 + PyVM×C VM 字节差分；**范围：TF45 四则+sqrt+load/store+比较，TF20 编码预留未接** |
-| **P3 wasm 对接** ✅ 2026-11-20 | 解除 `f32.const`/`f64.const` 与算术指令的 `Unsupported`，编译期穿透 IEEE 位模式 → TF raw | `trirv_wasm.py` 扩展 + `trirv_asm.py` F 助记符 + C VM 档位参数化 + `tf_ratio` 舍入修复 | `trirv_wasm_e2e.py` 112 例（含 19 浮点）+ `trirv_float_isa_e2e.py` 39 项；三路差分全一致（详见 §5.2） |
-| **P4 libc 浮点系** ✅ 2026-11-20 | 重开 5 项 DECISIONED SKIP（理由已被 P2/P3 推翻），musl_tri 三进制原生重写：strtod+atof（十→TF45，正确舍入）、ecvt+fcvt+gcvt（TF45→十进制，musl 怪癖逐条镜像）（详见 §5.6/§5.7） | `musl_tri/strtod_tri.c` + `ecvt_tri.c` + `trirv_float_libc_e2e.py` | Fraction 精确 oracle × 双 VM 字节差分全绿；批量管线 65/66 |
+| **P1 格式与转换** ✅ 2026-11-20 | base-3 ↔ (mant,exp3) 编解码 + 分离穿透模型 + 实测 | `float.py` + `trirv_float_e2e.py`（144 PASS）+ `bench_float.py` | 往返/边界/特殊值/极端阶码；精度与全阶码可表示实测 |
+| **P1b 表示层记数** ✅ 2026-11-20 | 十二进制记数 + 数码符号定义 + 进制下标标注（执行层/表示层分离铁律落地） | `base12.py` + `trirv_base12_e2e.py`（72 PASS） | to12/from12/frac_to12、SYMBOL_SET 数码定义、基数自指（'12'₁₂=14、基数写作'10'）、labelled/parse_labelled（18₁₂）、round-trip 0 错 |
+| **P2 F 扩展指令** ✅ 2026-11-20（TF45 子集） | 两套 VM 加 freg + F 指令 + C 浮点头（分离表示穿透宿主 FPU） | `float.h` + `vm.c/.py` + `isa.py` + `trirv_float_isa_e2e.py`（27 PASS） | 编码往返无撞码 + PyVM 语义 + PyVM×C VM 字节差分；**范围：TF45 四则+sqrt+load/store+比较，TF20 编码预留未接** |
+| **P3 wasm 对接** ✅ 2026-11-20 | 解除 `f32.const`/`f64.const` 与算术指令的 `Unsupported`，编译期穿透 IEEE 位模式 → TF raw | `wasm.py` 扩展 + `asm.py` F 助记符 + C VM 档位参数化 + `tf_ratio` 舍入修复 | `trirv_wasm_e2e.py` 112 例（含 19 浮点）+ `trirv_float_isa_e2e.py` 39 项；三路差分全一致（详见 §5.2） |
+| **P4 libc 浮点系** ✅ 2026-11-20 | 重开 5 项 DECISIONED SKIP（理由已被 P2/P3 推翻），musl_tri 三进制原生重写：strtod+atof（十→TF45，正确舍入）、ecvt+fcvt+gcvt（TF45→十进制，musl 怪癖逐条镜像）（详见 §5.6/§5.7） | `musl_tri/strtod.c` + `ecvt.c` + `trirv_float_libc_e2e.py` | Fraction 精确 oracle × 双 VM 字节差分全绿；批量管线 65/66 |
 | **P5 穿透收益评估** ✅ 2026-11-20 | 实测转换税 vs 穿透收益；裁决方案 B/分离表示/double-double/硬件直通（详见 §5.5） | `bench_float.py` F/G/H 节 + PERF_REPORT + §5.5 | Q1/Q2/Q3 全部实测回答；四候选裁决入账 |
 
 **优先级**：P1→P2→P3 是打通"wasm 能跑浮点"的最短路径；
@@ -259,17 +259,17 @@ F-I 型 FLW/FSW 的 rs1 是**整数**地址寄存器，rd 是 freg（复用字�
 档位：先用 TF45（45 trit，单寄存器）打通，TF20（20 trit）同编码 funct2=0，后续补齐。
 
 **改动文件清单（按依赖顺序）**：
-1. `trirv_isa.py` — OPCODE 加 19/20/21，INST 加 F 指令，encode/decode 已通用无需改
-2. `trirv_vm.py` — VM 加 `self.freg` 分离表示数组；step() 加 F 指令分支；`decompose/compose` 复用 `trirv_float.py`
-3. `trirv_vm.c` — `Op` 枚举 + `IDEFS` 加 F；VM 加 `FReg freg[32]`（struct `{sign,mant,exp3,cls}`）；`step()` 与 `vm_run_cg()` **两个分发点都要改**；FLW/FSW 用 `trirv_float` 的 C 等价编解码
-4. `trirv_float.py` — 补 C VM 需要的 C 版编解码（或把 Python 的移植到 C，二选一，见下"实现选择"）
-5. `trirv_asm.py` — 加 F 助记符与 f 寄存器别名（`f0`–`f31`）
+1. `isa.py` — OPCODE 加 19/20/21，INST 加 F 指令，encode/decode 已通用无需改
+2. `trirv_vm.py` — VM 加 `self.freg` 分离表示数组；step() 加 F 指令分支；`decompose/compose` 复用 `float.py`
+3. `vm.c` — `Op` 枚举 + `IDEFS` 加 F；VM 加 `FReg freg[32]`（struct `{sign,mant,exp3,cls}`）；`step()` 与 `vm_run_cg()` **两个分发点都要改**；FLW/FSW 用 `trirv_float` 的 C 等价编解码
+4. `float.py` — 补 C VM 需要的 C 版编解码（或把 Python 的移植到 C，二选一，见下"实现选择"）
+5. `asm.py` — 加 F 助记符与 f 寄存器别名（`f0`–`f31`）
 6. 新契约 `trirv_float_isa_e2e.py` — ISA 编码 + 双 VM 差分 + 算术正确性
 7. `run_all_tests.py` 注册第 43 套；`README.md` 同步
 
 **实现选择（C VM 编解码归属）**：C VM 不能 import Python。两条路：
-- (a) 把 `trirv_float.py` 的编解码移植成 `trirv_float.c/.h`（一份真相源，Python 侧保留做差分 oracle）
-- (b) 在 `trirv_vm.c` 内联一份 C 编解码
+- (a) 把 `float.py` 的编解码移植成 `trirv_float.c/.h`（一份真相源，Python 侧保留做差分 oracle）
+- (b) 在 `vm.c` 内联一份 C 编解码
 选 (a)，避免两套 C 副本漂移；Python 版继续做参考 oracle。
 
 **TDD 顺序**：先写 RED 契约（编码往返 + 双 VM 差分 + `1.5+2.25=3.75` 语义）→ 确认失败 → 按上表顺序实现 → GREEN → 全量回归。
@@ -290,7 +290,7 @@ F-I 型 FLW/FSW 的 rs1 是**整数**地址寄存器，rd 是 freg（复用字�
 
 ### 5.2 P3 详细执行计划（2026-11-20 写定，按此执行）
 
-**目标**：让 `trirv_wasm.py` 能把 wasm 的 f32/f64 常量与算术字节码翻译成 TriRV F 指令，
+**目标**：让 `wasm.py` 能把 wasm 的 f32/f64 常量与算术字节码翻译成 TriRV F 指令，
 做到"wasm 能跑浮点"，同时**全程不引入二进制逻辑与语义**。
 
 **必须先讲明的三件事（框架纠偏）**：
@@ -313,10 +313,10 @@ F-I 型 FLW/FSW 的 rs1 是**整数**地址寄存器，rd 是 freg（复用字�
    （丢 ~1.8 bit）。这是档位自主定义的结果，不声称"零损失"——实测数值入账（§7 已有框架）。
 
 **P2 遗留缺口必须在 P3 补掉（否则 P3 无法真跑双档）**：
-- `trirv_asm.py` 没有 F 助记符与 `f0..f31` 寄存器别名。P2 的 e2e 用 `isa.encode` 直接造
+- `asm.py` 没有 F 助记符与 `f0..f31` 寄存器别名。P2 的 e2e 用 `isa.encode` 直接造
   二进制绕过了汇编器，但 wasm 编译器产出的是**汇编文本**再交给 `trirv_asm.assemble`——
   这是 P3 的硬依赖，必须先补。
-- `trirv_vm.c` 的 F 指令硬编码 `TF45_MAX_EXP` / `TF45_MANT_TRITS`（`step()` 与
+- `vm.c` 的 F 指令硬编码 `TF45_MAX_EXP` / `TF45_MANT_TRITS`（`step()` 与
   `vm_run_cg()` 两个分发点都是），`TFFmt` 结构虽参数化了 P_MANT/P_NORM/P_SIGN，
   但 bias/max_exp/mant_trits 仍是宏。要兑现 D-F3 的 f32→TF20，必须把这三个也参数化，
   加 `tf20_init()`，VM 里放两套 `TFFmt`（tf20/tf45），按 `funct2` 选。Python VM 已支持档位。
@@ -325,11 +325,11 @@ F-I 型 FLW/FSW 的 rs1 是**整数**地址寄存器，rd 是 freg（复用字�
 
 | # | 文件 | 改动 |
 |---|---|---|
-| 1 | `trirv_float.h` | `TFFmt` 加 `bias/max_exp/mant_trits` 字段；`tf_dec/tf_compose/tf_norm/tf_add/...` 用 `f->` 字段替代宏；加 `tf20_init()` |
-| 2 | `trirv_vm.c` | VM 加 `TFFmt tf20`；`step()` 与 `vm_run_cg()` 两个分发点按 `in->funct2` 选档；FLW/FSW 按档位选 raw 宽 |
-| 3 | `trirv_vm.c` 重建 | 重编 `trirv_vm` 二进制，跑 `trirv_float_isa_e2e.py` + `trirv_csr_diff.py` 确认 TF45 回归不破 |
-| 4 | `trirv_asm.py` | `REG` 加 `f0..f31`（映射到 0..31，**独立寄存器堆**靠 F 指令的 opcode 区分，编号可复用）；FLW/FSW 的 I/S 解析让 rd/rs2 走 freg；F-R 型用 f 寄存器 |
-| 5 | `trirv_wasm.py` | 栈槽加类型标签 `vtype[j] ∈ {i32,f32,f64}`；`f32.const/f64.const` 编译期穿透；f32/f64 算术/比较/转换分派；`f32.load/store`/`f64.load/store`；freg 栈驻留池与 spill |
+| 1 | `float.h` | `TFFmt` 加 `bias/max_exp/mant_trits` 字段；`tf_dec/tf_compose/tf_norm/tf_add/...` 用 `f->` 字段替代宏；加 `tf20_init()` |
+| 2 | `vm.c` | VM 加 `TFFmt tf20`；`step()` 与 `vm_run_cg()` 两个分发点按 `in->funct2` 选档；FLW/FSW 按档位选 raw 宽 |
+| 3 | `vm.c` 重建 | 重编 `trirv_vm` 二进制，跑 `trirv_float_isa_e2e.py` + `trirv_csr_diff.py` 确认 TF45 回归不破 |
+| 4 | `asm.py` | `REG` 加 `f0..f31`（映射到 0..31，**独立寄存器堆**靠 F 指令的 opcode 区分，编号可复用）；FLW/FSW 的 I/S 解析让 rd/rs2 走 freg；F-R 型用 f 寄存器 |
+| 5 | `wasm.py` | 栈槽加类型标签 `vtype[j] ∈ {i32,f32,f64}`；`f32.const/f64.const` 编译期穿透；f32/f64 算术/比较/转换分派；`f32.load/store`/`f64.load/store`；freg 栈驻留池与 spill |
 | 6 | `trirv_wasm_e2e.py` | 参考解释器加浮点（调 `trirv_float`）；`W` 构造器支持 f32/f64 类型与常量；增补 f64/f32 用例 |
 | 7 | `run_all_tests.py` | wasm 套件用例数更新（原 93 例 → 增补后重数）；确认第 43 套仍是 wasm，不新增套件编号 |
 | 8 | 文档 | 本文件阶段表 + §8 关系；`WASM_ROUTE_A.md` §类型表 f32/f64 从"未实现"更新为"TF 映射（P3 已通）"；`README.md` 同步 |
@@ -433,7 +433,7 @@ P2 实现的 freg 与本文件 §5.1 计划写的分离表示**不一致**——
 | 组 | 方法 | 产出 |
 |---|---|---|
 | **M1 VM 级单条成本** | 直线展开热循环（N=200k 条热指令，无循环体开销），变体：ADD（基线）/ LW / SW / FLW / FSW / FADD / FADD.S / FMUL / FMUL.S / FDIV / FDIV.S / FSQRT / FSQRT.S / FEQ / FEQ.S。程序用 `isa.encode` 直接构造（与 `trirv_float_isa_e2e.py` 同法），C VM 自带 `时间=/步数=` 计时，每项 3 次取最好，单条成本 = 时间/步数 | 每条 F 指令 ns 与 ×ADD 当量 → 回答 Q1 的"贵不贵" |
-| **M2 宿主分解微基准** | 编译一个小 C 程序 include `trirv_float.h`（POW3 本地重建），直接计时 `tf_dec` / `tf_compose` / `tf_add` 整体 / 裸 `double` 加法（同依赖链防闭式） | FADD 成本 = 分发 + 2×tf_dec + FPU + compose 的构成表；**分离表示的潜在节省 = 2×tf_dec/条** → 回答 Q1 的"贵在哪"、§3.1 改造值不值得 |
+| **M2 宿主分解微基准** | 编译一个小 C 程序 include `float.h`（POW3 本地重建），直接计时 `tf_dec` / `tf_compose` / `tf_add` 整体 / 裸 `double` 加法（同依赖链防闭式） | FADD 成本 = 分发 + 2×tf_dec + FPU + compose 的构成表；**分离表示的潜在节省 = 2×tf_dec/条** → 回答 Q1 的"贵在哪"、§3.1 改造值不值得 |
 | **M3 尾数承载精度** | Python 固定种子采样 5 万个随机正规 TF45 raw（M∈[3³³,3³⁴)），decompose → compose 往返；统计 raw 精确率与 \|mant_double×3³³ − M\| 最大误差（尾数量子计）；TF20 同法（预期 100% 精确，double 53 bit ≫ 22.2 bit） | 往返率 + 最大误差 → double-double 判定 → 回答 Q2 |
 
 **决策账（M4，用既有实测数字，不新测）**：
@@ -553,11 +553,11 @@ clang 做 IP 常量传播把调用整个编译期求值，测出 0.12ns 的假�
 
 | # | 文件 | 内容 |
 |---|---|---|
-| 1 | `musl_tri/strtod_tri.c` | `strtod`+`atof`。十进制串 → TF45 raw。支持：空白/±/`inf`/`infinity`/`nan`（不区分大小写）/小数/e 指数；end 写回语义同 strtol_tri（无有效数字 end=nptr）。不支持（文档注明）：十六进制浮点 `0x1p3`、errno/ERANGE |
-| 2 | `musl_tri/ecvt_tri.c` | `ecvt`+`fcvt`+`gcvt`。TF45 raw → 十进制数字串。静态 buf 用**全局数组**（TriRV C 子集无 static 局部；单线程假设与 musl 相同） |
+| 1 | `musl_tri/strtod.c` | `strtod`+`atof`。十进制串 → TF45 raw。支持：空白/±/`inf`/`infinity`/`nan`（不区分大小写）/小数/e 指数；end 写回语义同 strtol_tri（无有效数字 end=nptr）。不支持（文档注明）：十六进制浮点 `0x1p3`、errno/ERANGE |
+| 2 | `musl_tri/ecvt.c` | `ecvt`+`fcvt`+`gcvt`。TF45 raw → 十进制数字串。静态 buf 用**全局数组**（TriRV C 子集无 static 局部；单线程假设与 musl 相同） |
 | 3 | `trirv_float_libc_e2e.py` | 契约：**Fraction 精确 oracle**（宿主 Python 用纯整数算 round-half-even——这就是"正确舍入"的定义本身）× guest 输出 × 双 VM 字节差分 |
 | 4 | `run_all_tests.py` | 注册新套件 |
-| 5 | `batch_musl_compile.py` | TRI_REWRITE 加 5 项（strtod.c/atof.c→strtod_tri.c；ecvt.c/fcvt.c/gcvt.c→ecvt_tri.c），重算总账 |
+| 5 | `batch_musl_compile.py` | TRI_REWRITE 加 5 项（strtod.c/atof.c→strtod.c；ecvt.c/fcvt.c/gcvt.c→ecvt.c），重算总账 |
 | 6 | `README.md` §五/§六 | SKIP 5→0；浮点系决策记录从"演进立项"更新为"P4 已落地" |
 
 **核心算法（两文件共用思路，方向相反）**：
@@ -611,10 +611,10 @@ clang 做 IP 常量传播把调用整个编译期求值，测出 0.12ns 的假�
 - 全量回归：run_all_tests 38 套全 PASS（第 44 套注册）
 
 **实现要点**：
-- `strtod_tri.c`：≤20 位有效数字的 6 字小数大数走位（base 10^16，容量 10^96）+
+- `strtod.c`：≤20 位有效数字的 6 字小数大数走位（base 10^16，容量 10^96）+
   LSB-first 加权 disc 累加（修正版：旧 disc×3+r 位序反了）+ 精确终除
   half-up 舍入；值域捷径 exp10+sig ≥ 14100 → ±Inf、≤ −14130 → ±0
-- `ecvt_tri.c`：同构走位反向（TF45 raw → 十进制），S' = Σ(2−r)·3^i 补数
+- `ecvt.c`：同构走位反向（TF45 raw → 十进制），S' = Σ(2−r)·3^i 补数
   同步累加免存 3^u；decpt = 45−g；±Inf/NaN/±0 按合同 §5.6 TriRV 定义
 - inf/infinity/nan 接受（不区分大小写）；end 指针 POSIX 语义
   （'-0' 是合法转换 end=2；纯空白/裸符号无转换 end=nptr）

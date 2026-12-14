@@ -23,7 +23,7 @@
 | 1b 并行 + 缓存 | `--jobs 4` 线程池 + per-PID 隔离；`tests/_build_cache.py` 按 `cpp/c` + cc unity 闭包内容哈希缓存 tricpp/宿主 cc；oracle/float/three_way 观测缓存 | **已落地但规模退化**：107 套时 49.7s，今日 199 套实测 417.1s（见 §实测基线修正） |
 | 1c 改动面精准映射 | 粗粒度（代码/工具/文档三档）已有；**源码模块级映射不成立**——见 §"证伪"；测试脚本级是唯一安全细粒度 | **真缺口，限定边界后落地**（见 §"落地"） |
 | 2 宿主交叉编译 | `tests/_build_cache.py:build_host_cc` 用宿主 gcc 原生编译 `cc/cc.c`（unity 单 TU）→ `.trvo` 交给 C VM 执行；VM 从不编译源码 | **已是现状**，无需改造 |
-| 3 JIT / AOT | 生产 VM 是 `vm/trirv_vm.c` 2607 行 C 解释器 + `-DTRIRV_LOADFAST/-DTRIRV_ARITHFAST/-DTRIRV_NOPRUN` 快路径；`vm/trirv_vm.py` 是旧参考实现，不在生产路径。真正瓶颈是**步帽**不是解释速度：对齐后黄金 163s → 0.39s、双引擎 48.5s → 3.2s | **不适用**（解决不存在的问题）；若未来实测 VM 执行重新成为热点，另开 ADR 评估 |
+| 3 JIT / AOT | 生产 VM 是 `vm/vm.c` 2607 行 C 解释器 + `-DTRIRV_LOADFAST/-DTRIRV_ARITHFAST/-DTRIRV_NOPRUN` 快路径；`vm/trirv_vm.py` 是旧参考实现，不在生产路径。真正瓶颈是**步帽**不是解释速度：对齐后黄金 163s → 0.39s、双引擎 48.5s → 3.2s | **不适用**（解决不存在的问题）；若未来实测 VM 执行重新成为热点，另开 ADR 评估 |
 | 4 容器化 | 仓库无 `Dockerfile` / `docker-compose`；CI 是 `.github/workflows/ci.yml` + `actions/cache`；构建产物统一落仓库 `tmp/`（项目规则不放系统 `/tmp`） | **不适用**（前提不存在）；引入 Docker 只会增加系统调用开销，与规划自身的警告一致 |
 
 ## 证伪：源码模块级 impact 映射为何会漏检

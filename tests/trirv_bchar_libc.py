@@ -14,7 +14,7 @@ import _bootstrap  # noqa: F401
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TCC = os.path.join(ROOT, "tinycc", "trirv-tcc")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
-LIB = os.path.join(ROOT, "cc", "trirv_bchar_libc.c")
+LIB = os.path.join(ROOT, "cc", "bchar_libc.c")
 CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
           "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include"]
 

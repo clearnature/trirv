@@ -60,8 +60,9 @@ int main() { T a(5); W w(a); return 0; }
 def build_cport(out):
     binp = os.path.join(out, "tricpp")
     srcs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "*.c")))
+    srcs += [os.path.join(ROOT, "cc", "type.c"), os.path.join(ROOT, "cc", "arena.c")]
     r = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
-                        os.path.join(ROOT, "cpp", "c"), "-o", binp] + srcs,
+                        os.path.join(ROOT, "cpp", "c"), "-I", os.path.join(ROOT, "cc"), "-o", binp] + srcs,
                        capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         raise SystemExit(f"cport 构建失败: {r.stderr[:300]}")

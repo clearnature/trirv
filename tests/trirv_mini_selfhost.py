@@ -27,11 +27,11 @@ FALLBACK_VM = os.path.join(ROOT, "vm/bin/trirv_vm")
 # 源比 fast 探针新时回退规范 VM：否则新 guest 编译器可能触发 fast VM
 # 尚未实现的 syscall（2026-12-03 setjmp 5100/5101 实证）。
 if (os.path.exists(VM)
-        and os.path.exists(os.path.join(ROOT, "vm/trirv_vm.c"))
-        and os.path.getmtime(VM) < os.path.getmtime(os.path.join(ROOT, "vm/trirv_vm.c"))):
+        and os.path.exists(os.path.join(ROOT, "vm/vm.c"))
+        and os.path.getmtime(VM) < os.path.getmtime(os.path.join(ROOT, "vm/vm.c"))):
     VM = FALLBACK_VM
 CACHE = os.path.join(ROOT, "tmp", "build_cache")
-LIBS = ["cc/trirv_bin.c", "cc/trirv_mem_bytes.c"]
+LIBS = ["cc/bin.c", "cc/mem_bytes.c"]
 DEFS = ["-nostdlib", "-nostdinc", "-DNULL=0", "-Dsize_t=unsigned",
         "-Dbool=int", "-Dtrue=1", "-Dfalse=0", "-D__TRIRV__=1",
         "-D__TRIRV_BINARY__=1", "-D__TRIRV_MEM_BYTES__=1",

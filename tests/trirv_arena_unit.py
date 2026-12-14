@@ -29,14 +29,14 @@ TCC = os.path.join("tinycc", "trirv-tcc")
 TCC_CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
               "-Dtrue=1", "-Dfalse=0", "-D__TRIRV__=1",
               "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include", "-I", "cc"]
-TCC_LIBS = ["cpp/c/port/tri_port_rt.c", "cc/trirv_libc.c", "cc/trirv_musl.c",
+TCC_LIBS = ["cpp/c/port/tri_port_rt.c", "cc/libc.c", "cc/musl.c",
             "cpp/c/port_tcc/syscall_shim.c"]        # 同 trirv_cc_binread（printf 由 port_rt 提供）
 OWNED = ("cc/arena.c", "cc/arena.h", "tests/corpus/trirv_arena_unit.c")
 # tri-tcc 对任何指针↔整数转换都报类型级告警（现有 cpp/c/port/tri_port_rt.c 自己就有）；
 # 实测两列 guest 上 size_t 与指针同宽，单测 t00 每次运行核对，列 3 的这一条按已知口径放行。
 TCC_KNOWN = ("cast between pointer and integer of different size",)
-GUEST_LIBS = (("stdio", "cc/trirv_stdio.c"), ("libc", "cc/trirv_libc.c"),
-              ("musl", "cc/trirv_musl.c"))
+GUEST_LIBS = (("stdio", "cc/stdio.c"), ("libc", "cc/libc.c"),
+              ("musl", "cc/musl.c"))
 STRICT = ["-std=c23", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror"]
 ASAN = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
 

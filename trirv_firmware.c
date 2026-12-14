@@ -1,1 +1,1 @@
-cc/trirv_firmware.c
+cc/firmware.c

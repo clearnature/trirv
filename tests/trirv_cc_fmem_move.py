@@ -32,7 +32,7 @@ import subprocess
 import sys
 
 import _bootstrap
-import trirv_isa as isa
+import isa as isa
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R

@@ -11,6 +11,7 @@
 """
 from cpp_lexer import lex
 from cpp_types import (CType, TInt, TChar, TBool, TVoid, TClass, TRef, TPtr, tptr,
+
                        tint, tchar, tbool, tvoid, tcls, tref)
 
 

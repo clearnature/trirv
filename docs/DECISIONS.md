@@ -27,7 +27,7 @@
 - **理由**：三套编译器、58 套回归、已发布的 TRV1/TRV2 容器都依赖现有编码；改编码是
   全链路返工，功能上零收益。
 - **参照**：RISC-V 基础 ISA 冻结，新能力走扩展批准流程，已批准的规范不回改语义。
-- **出处**：isa/trirv_isa.py 的 ISA_DECISIONS、ternary-isa-design.md §9（追认为纪律）。
+- **出处**：isa/isa.py 的 ISA_DECISIONS、ternary-isa-design.md §9（追认为纪律）。
 
 ### ADR-02 外部提案 RV-T 的数值规格不采纳 ✅
 - **决策**：不采用 21-trit 字与指令、6-trit tryte、imm 8/14 trit、CSR 地址 4 trit。
@@ -122,7 +122,7 @@
 - **决策**：
   - tri-tcc = 真 C 前端（musl 多 TU、真实 C 语法）。只输出 TRV1，不做 TC 发射。
   - trirv_cc = 主力（TRVO 链接、TRV1/TRV2、TC 发射）。
-  - trirv_cc.py = 参考栈，与 PyVM 一起充当教学与对照实现。不扩展 TC、TRV2、AMP、tint；
+  - cc.py = 参考栈，与 PyVM 一起充当教学与对照实现。不扩展 TC、TRV2、AMP、tint；
     特性只补作对照需要的。
 - **理由**：tri-tcc 与 trirv_cc 是两个独立实现，互为差分对照，这比把三者做成一样更有
   价值；参考栈必须小才可信。
@@ -131,7 +131,7 @@
 
 ### ADR-13 TinyCC 路线 D-T1..D-T5 追认，tri-tcc 的 ABI 口径定案 ✅
 - **决策**：D-T1..D-T5（fork riscv64-gen.c 为 tri-gen.c；PTR_SIZE=9；TRVO 与 TRV1 产物；
-  trirv_isa.py 为真相源；trirv_cc 保留）追认为已确认。tri-tcc 的 ABI 口径以「与 trirv_cc
+  isa.py 为真相源；trirv_cc 保留）追认为已确认。tri-tcc 的 ABI 口径以「与 trirv_cc
   实测一致」为准：常量折叠在 45-trit 域、char 取模 243、short 为 2 tryte、
   `& | ^ << >>` 为三值语义、struct 成员 9-tryte 对齐。
 - **证据**：2026-11-23 八条探针双工具链结果一致——`100000*100000%1000` = 0；
@@ -542,7 +542,7 @@ hint 缓存强化为对应任务）。
   （约 40 行）为低优先级可选项，不占 M2 堆预算。
 - **四项架构条目落点（全部批准）**：`DataLayout` 分离 → M2-3；HIR 校验器 → M3 硬性
   退出闸门；Guest 越界检查 → 只做 C VM 侧堆块头访存校验模式，严禁编译器插桩；
-  行号表 + RSP 远程调试 → Stub 放 VM / `debugger/trirv_dbg.py`（自定义 45-trit /
+  行号表 + RSP 远程调试 → Stub 放 VM / `debugger/dbg.py`（自定义 45-trit /
   72-bit 容器寄存器描述 XML），行号与帧变量段发射排在 M2-1 释放堆余量之后。
 - **遗留议题终局定案（销项）**：TRV1 保持现状，Route B 期间不改动 `tri-tcc`，保护
   `nc_v30 → 2867bd60…` 固定点零扰动，M6 之后再独立评估；C23 维持「已声明目标集
@@ -685,19 +685,19 @@ hint 缓存强化为对应任务）。
     涉浮点的文件只变诊断文本。
   - 波及面（全量门禁照出后逐项实测，四类）：
     ① 自举链接单元（`cc/cc.c`、`type.c`、Arena、libc、musl、rt）与 guest 头 `cpp/c/port/*.h`
-    无任何独立浮点声明，自举不受影响；② `cc/trirv_guest_math.c` 含浮点字面量，trirv_cc 本来就编不了
+    无任何独立浮点声明，自举不受影响；② `cc/guest_math.c` 含浮点字面量，trirv_cc 本来就编不了
     （tri-tcc 列专用）；③ **guest libc 的浮点接口单元** `libc-musl/musl_tri/{ecvt,fcvt,gcvt}_tri.c` 与
-    `ecvt_mono_tri.c` 按设计由 trirv_cc 编译——musl 原型的 `double value` 形参在本目标上就是 TF45 raw
-    载体，库体是纯整数代码（`strtod_tri.c` 头注释）。拦截后它们被拒，全量门禁照出两处：
+    `ecvt_mono.c` 按设计由 trirv_cc 编译——musl 原型的 `double value` 形参在本目标上就是 TF45 raw
+    载体，库体是纯整数代码（`strtod.c` 头注释）。拦截后它们被拒，全量门禁照出两处：
     `trirv_float_libc_e2e.py`（浮点 libc 五函数契约，2512 项 FAIL）与 `libc-musl/batch_musl_compile.py`
-    （musl 单元批量管线，66 个里 3 个 FAIL）；④ `tests/trirv_trvo_e2e.py` 的 T9b（同样链 `ecvt_tri.c`）。
+    （musl 单元批量管线，66 个里 3 个 FAIL）；④ `tests/trirv_trvo_e2e.py` 的 T9b（同样链 `ecvt.c`）。
     **一处判断失误如实记录**：落地前我只扫了 `tests/` `cpp/` `cc/` 下的 `.c`，看到 musl_tri 文件带
     `double` 就推断「trirv_cc 本来就编不了、只归 tri-tcc 列」，还写进了文档——那是把
-    `trirv_guest_math.c`（有字面量）的情况错套过去，没有逐个验证。
+    `guest_math.c`（有字面量）的情况错套过去，没有逐个验证。
 - **浮点载体单元的处理（trirv_cc 列）**：源文件不动（tri-tcc 列里 `double` 是真类型）。共用助手
   `tests/_bootstrap.float_transport_copy` / `float_transport_text`：把**代码段**里的 `long double` /
   `double` / `float` 换成同宽的 `long long`，注释与字符串字面量不动（只在注释里提到 double 的
-  `strtod_tri.c` 不算），副本落在进程草稿目录。拦截落地前的编译器实测：最终程序逐字节相同（`-l` 拼接，
+  `strtod.c` 不算），副本落在进程草稿目录。拦截落地前的编译器实测：最终程序逐字节相同（`-l` 拼接，
   ecvt/fcvt/gcvt 调用程序 7587 B；T9b 4175 B）；导出的 `.trvo` 每个被替换形参恰有一行不同
   （`PARAM 0 value 6 double` → `PARAM 0 value 9 long long`），代码行全同。接入三处：批量管线（载体单元
   单独列出，`≈` 行）、浮点 libc 契约套件（它生成的调用程序本来就按 `int raw` 看待这个接口）、T9b。
@@ -800,10 +800,10 @@ hint 缓存强化为对应任务）。
 
 ### ADR-47 M2-3 第 0 步：自举堆峰值治理——guest 分配器原地 `realloc`（①）与最终汇编的释放次序（②）（2026-12-06；已落地）
 
-- **决策（用户，2026-12-06）**：M2-3 第 0 步走方案 2（`cc/trirv_libc.c` 原地 `realloc` + 代码生成期碎片治理），方案 1
+- **决策（用户，2026-12-06）**：M2-3 第 0 步走方案 2（`cc/libc.c` 原地 `realloc` + 代码生成期碎片治理），方案 1
   （A + C，端态 64.6%）只作保底熔断；验收线 = 自举堆峰值与越线文本都 **< 60%**，配分配器白盒单测。执行时收窄为
   **单变量**：只落地原地 `realloc` + 白盒（含文档），量出两份账单后停下汇报，不改 AST 节点生命周期。
-- **实现（`cc/trirv_libc.c`，+105 / −12 行；该文件不能 `#include`、不能定义宏）**：
+- **实现（`cc/libc.c`，+105 / −12 行；该文件不能 `#include`、不能定义宏）**：
   - 尺寸算术改走文件内自包含的检查函数：`tri_umax` / `tri_add_ovf` / `tri_mul_ovf` / `tri_align9_ovf` /
     `tri_need` / `tri_grow_top`，全部 `static`。类型用 `unsigned`（本目标与 `size_t` 同型）；最大值在运行期求
     （`z = 0; return z - 1;`），不写 `(size_t)-1` 这类常量表达式——tri-tcc 的常量折叠是 64 位二进制模型。
@@ -908,7 +908,7 @@ hint 缓存强化为对应任务）。
     蓝图基线段原写「文件级可变 `static` 0 个」，已更正。
   - **VLA**：`trirv_cc` 已支持一维 / 二维局部 VLA、运行期 `sizeof` 与 N 维运行期 VMT 形参（P3）；「跳过 VLA」是口误。
   - **分配器白盒** `tests/trirv_libc_realloc_wb.py` 是 19 项；纯 Python 参考后端不支持原型声明、编不了
-    `trirv_libc.c`，第 4 列是 `trirv_cc → PyVM`。
+    `libc.c`，第 4 列是 `trirv_cc → PyVM`。
   - **堆红线**：65% 是人工治理线（ADR-46；65.0–66.5% 为暂停带），自动门禁是 80%。
   - **`STD-TRV-LANG-02` 的两项永久偏离**：「完整 C23 支持」此后一律明示——① 整数表示是平衡三进制，不是二进制
     补码；② 浮点是 45-trit 三进制 `TF45`，不是 IEC 60559 / IEEE 754。`trirv_cc` 接入 `TF45` 之前的目标侧浮点

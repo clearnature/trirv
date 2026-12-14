@@ -15,9 +15,17 @@ import re
 import subprocess
 import time
 
-import trirv_asm
-import trirv_wasm
+import asm
+import wasm
 import trirv_wasm_e2e as T
+
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
 
 N = 100_000
 M32 = 2 ** 32
@@ -34,14 +42,14 @@ def wasm_sum(n):
             T.BR(0) +
             T.END + T.END + T.LGET(1) + T.END)
     w = T.wrap1(body, [n], nlocals=2)
-    asm, segs, _ = trirv_wasm.compile_wasm(w.build(), "run")
+    asm, segs, _ = wasm.compile_wasm(w.build(), "run")
     return asm, segs
 
 
 def run_c_vm(asm, segs, times=3):
     """用 C VM 跑（Python VM 单步 ~5µs，测不出真实差距）。"""
     trv = "/tmp/bench_wasm.trv"
-    trirv_wasm.build_trv(asm, segs, trv)
+    wasm.build_trv(asm, segs, trv)
     best, steps, exitc = 1e9, 0, 0
     for _ in range(times):
         t0 = time.perf_counter()
@@ -50,7 +58,7 @@ def run_c_vm(asm, segs, times=3):
         m = re.search(r"步数=(\d+).*?exit=(-?\d+)", r.stderr.decode("utf-8", "replace"))
         steps, exitc = int(m.group(1)), int(m.group(2))
         best = min(best, dt)
-    prog, _ = trirv_asm.assemble(asm)
+    prog, _ = asm.assemble(asm)
     return len(prog), steps, best, exitc
 
 
@@ -60,7 +68,7 @@ def main():
     asm_w, segs_w = wasm_sum(N)
     n_w, st_w, t_w, e_w = run_c_vm(asm_w, segs_w)
 
-    import trirv_cc_backend as cc
+    import cc_backend as cc
     src = "int main(){int s=0;int i=1;while(i<=%d){s=s+i;i=i+1;}return s;}" % N
     prog_c, _, asm_c, segs_c = cc.compile_c(src)
     del prog_c

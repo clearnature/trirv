@@ -56,7 +56,7 @@ cc/
   hir.c     ← 原 trirv_hir.c（M3-06 落地后）
   declit.c  ← 原 triv_declit.c
 libc-musl/musl_tri/
-  strtod.c  ← 原 strtod_tri.c（目录已表达 musl_tri）
+  strtod.c  ← 原 strtod.c（目录已表达 musl_tri）
 ```
 
 **改名已执行（2026-12-14，`494443b`）**：`cc/trirv_cc.c → cc/cc.c`、`trirv_type.[ch] → type.[ch]`、

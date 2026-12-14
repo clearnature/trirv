@@ -37,6 +37,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import _bootstrap  # noqa: E402
 
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
+
 PY = os.path.join(ROOT, "cpp", "transpiler.py")
 CC = os.path.join(ROOT, "cc", "bin", "trirv_cc")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
@@ -53,8 +61,8 @@ def build_libs():
     global LIBS
     os.makedirs(OUT, exist_ok=True)
     for nm, src, extra in (
-            ("libc", "cc/trirv_libc.c", []),
-            ("musl", "cc/trirv_musl.c", []),
+            ("libc", "cc/libc.c", []),
+            ("musl", "cc/musl.c", []),
             ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"])):
         dst = os.path.join(OUT, nm + ".trvo")
         r = run([CC, src, os.path.relpath(dst, ROOT)] + extra, timeout=120)

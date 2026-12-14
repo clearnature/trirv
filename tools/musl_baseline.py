@@ -25,6 +25,14 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(ROOT, "libc-musl"))
 import preprocess_musl as pm  # noqa: E402
 
+_PATH_BOOTSTRAP_ = 1
+import os as _os, sys as _sys
+_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+    _p = _os.path.join(_R, _d)
+    if _p not in _sys.path:
+        _sys.path.insert(0, _p)
+
 DIRS = ("string", "stdlib", "ctype", "stdio", "multibyte", "time")
 
 # preprocess_musl.py 里「静默删行」用的三条模式（原样照抄只为识别它查了哪一行；

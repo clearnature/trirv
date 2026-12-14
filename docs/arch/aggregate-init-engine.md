@@ -133,7 +133,7 @@
 | ③ 位置决策 | `init_slot_place` 6311；`agg_child` 6263；`init_str_fits` 6286；`init_whole_ok` 6292；`agg_cap1` 6257 | I-9 下一个子对象、I-10 | `trirv_cc_init_matrix.py` 花括号省略 168 项（56 个形态 × 全局 / 局部 / static；R0 对照 12、R1 字符串 30、R2 子列表 30、R3 填到一半 9、R4 聚合体值 6、R5 指针叶子 9、R6 union 对照 12） | `aggregate_init.c` 的 elide 9 个 |
 | ③′ 展开 | `init_list_expand` 6359；`init_slot_item` 6342；`init_item_whole` 6245 | I-2、I-3、I-9 | 同上 | 同上 |
 | ③′ → ④ | 一步 = (偏移, 类型, 值)，全部落在对象内 | I-1 清零契约 | `trirv_cc_zero_contract.py` 19 项 | `aggregate_init.c`、`string_init.c` |
-| ④ 落位 | `global_init_data` 6982/6989 以 `type_has_complex` 12105 初始化 `cxinit`；`init_encode` 6866/6918 → 子递归 6879/6893；`s_fval` 14912 / `s_ival` 14933；`is_flit` 14873、`fnum_in` 14875、`tf_raw_from_int` 14883、`tf_int_from_raw` 14896、`s_cast_narrow` 6374；运行期 `gen_init_at` 12122 / `IN_CX_INIT`；FCVT `float/trirv_float.h` 131/201 | I-1、I-11、I-31 | `trirv_cc_fstatic_init.py` 142 + `--red` 8；P5 载荷回归由 A52–A55、`trirv_cc_float_guard.py` 71、`trirv_cc_compound_lvalue.py` 27 锁定；模块矩阵 109/0 | `aggregate_init.c` 静态浮点 4 正例 + 3 边界、P5 复数 3 正例 + 3 边界；同级 double raw 边界只由专锁核验；字符串形态仍见 `string_init.c` |
+| ④ 落位 | `global_init_data` 6982/6989 以 `type_has_complex` 12105 初始化 `cxinit`；`init_encode` 6866/6918 → 子递归 6879/6893；`s_fval` 14912 / `s_ival` 14933；`is_flit` 14873、`fnum_in` 14875、`tf_raw_from_int` 14883、`tf_int_from_raw` 14896、`s_cast_narrow` 6374；运行期 `gen_init_at` 12122 / `IN_CX_INIT`；FCVT `float/float.h` 131/201 | I-1、I-11、I-31 | `trirv_cc_fstatic_init.py` 142 + `--red` 8；P5 载荷回归由 A52–A55、`trirv_cc_float_guard.py` 71、`trirv_cc_compound_lvalue.py` 27 锁定；模块矩阵 109/0 | `aggregate_init.c` 静态浮点 4 正例 + 3 边界、P5 复数 3 正例 + 3 边界；同级 double raw 边界只由专锁核验；字符串形态仍见 `string_init.c` |
 | 所有权 | `parse_initval` 入口清 `DESG`；`parse_init_item` 各返回点 `free(lv)`；`init_desugar_h` 末尾释放临时表 | I-8 | L3 固定点、堆探针、ASan 版编译器跑三套 | —— |
 
 批 1 的表写的是 `item_is_leaf`（3910）——那个函数在批 2 并入了 `init_slot_place`。
@@ -167,7 +167,7 @@ init_encode(叶子 Type* adt, 初值 Node*, cxinit)
    └─ 其余纯整数初值 → 原有 s_static 路径（产物保持不变）
 
 运行期对应：gen_init_at → type_has_complex / IN_CX_INIT；普通浮点 → FCVT.F / FCVT.W.T
-（float/trirv_float.h 同一套精确算法）
+（float/float.h 同一套精确算法）
 ```
 
 `s_fval` 接受字面量、整数表达式转换、一元符号、浮点 cast 和结构性三目；三目只求被选一臂。

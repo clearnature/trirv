@@ -75,7 +75,7 @@ TriRV 指令流按 **tryte（5-trit）编址**，每条 20-trit 指令占 4 tryt
 
 | 批次 | 内容 | 验收 |
 |---|---|---|
-| T10b | isa/asm RED：trirv_isa.py C 格式 enc/dec + trirv_asm 变长布局 | 编解码自洽 |
+| T10b | isa/asm RED：isa.py C 格式 enc/dec + trirv_asm 变长布局 | 编解码自洽 |
 | T10c | PyVM/CVM 变长取指 | 双 VM 差分 |
 | T10d | trirv_cc TRV_COMPACT=1 编码期发射 | 契约 42 项 |
 | T10e | 码长对比 + TC v2 数据拍板 | musl 语料 28.0% / 节省 7.0%（实测） |
@@ -108,7 +108,7 @@ TriRV 指令流按 **tryte（5-trit）编址**，每条 20-trit 指令占 4 tryt
   （解除后保留 2 槽布局仍正确，只是多一跳）。
 - **层内取舍**：TC 编码期门（窗内→TC）先于弛豫——TC 超窗回退全宽，
   全宽超窗才弛豫；弛豫都不放下的（JAL 目标越 imm13，实际不可能）报错。
-- **触发面**：trirv_asm.py（独立汇编器）、cc.c（主链）两处同实现；
+- **触发面**：asm.py（独立汇编器）、cc.c（主链）两处同实现；
   TRVO 导入文本不弛豫（导入单元在 assemble_all 层弛豫覆盖）。
 
 ## 8. T10e 码长对比结论（2026-11-23，musl string+stdlib 28 文件 7844 槽）

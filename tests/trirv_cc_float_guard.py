@@ -267,7 +267,7 @@ int main(void){ long double _Complex c = addc(a, b); if (__real__ c != 11 || __i
 ]
 
 # guest libc 浮点接口单元：`double value` 形参 = TF45 raw 载体，必须原生编出 .trvo（不走载体副本）
-LIBC_UNITS = ["ecvt_tri.c", "fcvt_tri.c", "gcvt_tri.c", "ecvt_mono_tri.c"]
+LIBC_UNITS = ["ecvt.c", "fcvt.c", "gcvt.c", "ecvt_mono.c"]
 
 LITS = ["1.5", ".5", "1e5", "1.0", "0x1p3", "1f", "1.5e-3L", "1.", "1.f", "2F", ".5e3"]
 # U1-1 契约演进：十进制浮点字面量已解封（三进制原生解析→TF45 raw），本用例 `int x = <lit>`

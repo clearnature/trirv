@@ -1,12 +1,12 @@
 import subprocess, os
 import os
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_cc_backend as cc, trirv_vm as vm
+import cc_backend as cc, vm as vm
 from export_trv import export
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 仓库根（重组后上跳一层）  # 可移植：原硬编码 /workspace
-STDIO=open(os.path.join(R,"trirv_stdio.c")).read()
-LIBC=open(os.path.join(R,"trirv_libc.c")).read()
+STDIO=open(os.path.join(R,"cc","stdio.c")).read()
+LIBC=open(os.path.join(R,"cc","libc.c")).read()
 CVM = os.environ.get("TRIRV_VM_BIN", os.path.join(R,"vm","bin","trirv_vm"))  # C VM 二进制路径可覆盖
 
 cases = [

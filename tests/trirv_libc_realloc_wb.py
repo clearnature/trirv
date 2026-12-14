@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """guest 分配器白盒——realloc 原地扩张 / 收缩 + 尺寸算术的溢出检查（M2-3 第 0 步①）。
 
-被测：cc/trirv_libc.c。语料：tests/corpus/trirv_libc_whitebox.c（白盒，不用 stdio：每项
+被测：cc/libc.c。语料：tests/corpus/trirv_libc_whitebox.c（白盒，不用 stdio：每项
 失败记一个三进制位，最后用 write(1) 写出「WB_MASK <n>」；VM 的退出码只有 8 位视图，
 装不下掩码）。
 
@@ -17,7 +17,7 @@
                  沿链走、摘链、挂链都是直接赋值），这一列不放行任何诊断。
   列 2 trirv_cc：语料自己 #include 了 libc，不链 libc.trvo；C VM 运行。
   列 3 tri-tcc ：同上（-nostdlib 口径同 trirv_arena_unit，brk 由 syscall_shim 提供）。
-  列 4 trirv_cc → PyVM：libc 文本 + 语料正文经 trirv_cc_backend.compile_c（与
+  列 4 trirv_cc → PyVM：libc 文本 + 语料正文经 cc_backend.compile_c（与
                  trirv_malloc_e2e 同一入口）编译，Python VM 运行——第二个 VM 实现。
                  （纯 Python 参考实现 TRV_CC=py 不认原型声明，连现有 libc 都编不了，
                  不在 libc 的编译矩阵里。）
@@ -33,14 +33,15 @@ import subprocess
 import sys
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_cc_backend as cc
-import trirv_isa as isa
-import trirv_vm as vm
+import cc_backend as cc
+import isa as isa
+import vm as vm
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
 UNIT = "tests/corpus/trirv_libc_whitebox.c"
-LIBC = "cc/trirv_libc.c"
+LIBC = "cc/libc.c"
+BASELINE_LIBC_PATH = "cc/trirv_libc.c"   # b5002f5 时代的路径
 BASELINE_LIBC_COMMIT = "b5002f5"
 VM = os.path.join("vm", "bin", "trirv_vm")
 TCC = os.path.join("tinycc", "trirv-tcc")
@@ -48,7 +49,7 @@ TCC_CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
               "-Dtrue=1", "-Dfalse=0", "-D__TRIRV__=1",
               "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include", "-I", "cc"]
 TCC_SHIM = "cpp/c/port_tcc/syscall_shim.c"        # 提供 brk；libc 由语料 #include，不再链接
-OWNED = ("cc/trirv_libc.c", "tests/corpus/trirv_libc_whitebox.c")
+OWNED = ("cc/libc.c", "tests/corpus/trirv_libc_whitebox.c")
 # tri-tcc 按它自己的类型模型对指针与整数的混处报类型级告警（2026-12-07 实测：libc 与语料里
 # 已经没有不带强转的指针↔整数赋值，剩下的只有这一条措辞），列 3 按已知口径放行。
 TCC_KNOWN = ("cast between pointer and integer of different size",)
@@ -295,7 +296,7 @@ def main():
         check("列 4 trirv_cc → PyVM：掩码 0", False, repr(ex)[-500:])
 
     # ---------- 能红自证（trirv_cc → C VM）----------
-    base = subprocess.run(["git", "show", BASELINE_LIBC_COMMIT + ":" + LIBC], cwd=ROOT,
+    base = subprocess.run(["git", "show", BASELINE_LIBC_COMMIT + ":" + BASELINE_LIBC_PATH], cwd=ROOT,
                           capture_output=True, text=True)
     if base.returncode != 0:
         check("能红自证：取到基线 libc（%s）" % BASELINE_LIBC_COMMIT, False, base.stderr[-200:])

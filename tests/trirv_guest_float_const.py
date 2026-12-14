@@ -27,7 +27,7 @@ MANIFEST = os.path.join(ROOT, "tools/selfhost_manifest.json")
 CACHE = os.path.join(ROOT, "tmp", "build_cache")
 SRC = os.path.join(ROOT, "tests/corpus/guest_float_consts.c")
 VM = os.path.join(ROOT, "vm/bin/trirv_vm")
-LIBS = ["cc/trirv_bin.c", "cc/trirv_mem_bytes.c"]
+LIBS = ["cc/bin.c", "cc/mem_bytes.c"]
 
 
 def sha(path):

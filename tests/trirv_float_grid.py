@@ -7,8 +7,8 @@
 不含 E=0 次正规——那是 tf_sqrt j<0 防御支（已按 ADR-56 销项，预言机与实现
 同支同构用 double），不在本套件的对拍范围。
 
-C harness 直接 include trirv_float.h（不经 TRV 指令层），输出各运算 raw；
-Python 端 trirv_float.py 的 f_add/f_mul/f_div/f_sqrt/f_cmp 逐一期望值对拍。
+C harness 直接 include float.h（不经 TRV 指令层），输出各运算 raw；
+Python 端 float.py 的 f_add/f_mul/f_div/f_sqrt/f_cmp 逐一期望值对拍。
 期望值是 raw 整数（「禁 double 作期望值来源」成立）；oracle 内部 mant 用
 host double 是分离表示设计（文件头第 4 行），不动。
 
@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 import _bootstrap
-import trirv_float as tf
+import float as tf
 
 ROOT = _bootstrap._R
 OUT = _bootstrap.run_dir()
@@ -28,7 +28,7 @@ F = tf.TF45
 
 HARNESS = r'''
 #include <stdio.h>
-#include "trirv_float.h"
+#include "float/float.h"
 static __uint128_t P3[45];
 static void pr(__uint128_t x) {
     printf("%016llx%016llx", (unsigned long long)(x >> 64),

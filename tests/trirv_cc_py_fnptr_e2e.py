@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """TriRV py 参考后端 fn-ptr 契约（T7b，2026-11-23）。
 
-trirv_cc.py（TRV_CC=py）补齐函数指针三件套：
+cc.py（TRV_CC=py）补齐函数指针三件套：
   1. 声明符 `int (*fp)(int);`（括号包裹 *name + 参数表）
   2. 函数名作值 `fp = inc;`（fn-ptr decay，&sym 装载地址）
   3. 间接调用 `(*fp)(x)` / `(fp)(x)`（JALR）
@@ -13,8 +13,8 @@ import os
 import sys
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import trirv_cc_backend as cc
-import trirv_vm as vm
+import cc_backend as cc
+import vm as vm
 
 passed = 0
 failed = 0

@@ -25,7 +25,7 @@ PY = os.path.join(ROOT, "cpp", "transpiler.py")
 CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
           "-Dtrue=1", "-Dfalse=0", "-D__TRIRV__=1",
           "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "cc", "-I", "tinycc/include"]
-LIBS = ["cpp/c/port/tri_port_rt.c", "cc/trirv_libc.c", "cc/trirv_musl.c",
+LIBS = ["cpp/c/port/tri_port_rt.c", "cc/libc.c", "cc/musl.c",
         "cpp/c/port_tcc/syscall_shim.c"]
 ABI_WANT = "int=9 long=9 ll=9 short=9 char=1 ptr=9; short-int=1"
 

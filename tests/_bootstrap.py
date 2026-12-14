@@ -1,7 +1,6 @@
 """模块路径引导（目录重组后统一入口——所有测试在 import trirv_* 前先 import 本模块）。"""
 import os as _os
 import os
-import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
 import sys as _sys
 
 _R = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))  # 仓库根
@@ -114,7 +113,7 @@ def run_musl_batch():
 # 2026-12-06 之前这里还有一对浮点载体改写助手（float_transport_text / float_transport_copy：给 trirv_cc 列
 # 生成 long long 副本），配套 trirv_cc「解析期拒绝独立浮点类型」的初版拦截。用户随后拍板拦截改在语义层
 # （TRV-TEMP-FLOAT-GUARD：只拒浮点算术 / 比较 / 真值 / 整浮转换，同类型 9-tryte 载体搬运放行），guest
-# libc 的浮点接口单元（libc-musl/musl_tri/ecvt_tri.c 等）由 trirv_cc 原生编译，改写助手连同全部调用点
+# libc 的浮点接口单元（libc-musl/musl_tri/ecvt.c 等）由 trirv_cc 原生编译，改写助手连同全部调用点
 # 一并删除。
 def _blank_noncode(text):
     """把注释与字符串/字符字面量换成等长空白（偏移与行号不变），只留代码段。"""

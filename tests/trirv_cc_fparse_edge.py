@@ -3,7 +3,7 @@
 
 被测：cc/declit.c——「十进制文本 → TF45 raw」的唯一实现，两处 #include（host/guest 同一份源码）：
     cc/cc.c                    编译器的浮点字面量（trv_dec_to_tf45 薄封装）
-    libc-musl/musl_tri/strtod_tri.c  guest 的 strtod / atof
+    libc-musl/musl_tri/strtod.c  guest 的 strtod / atof
 判据：tests/_tf45_dec.py——精确有理数正确舍入（半升），只做数学、不看任何被测实现。
     此前三份 Fraction「oracle」是被测实现的转写，与实现同错（进位方向 x += 1、只取前 20 位有效数字）。
 
@@ -37,10 +37,10 @@ R = _bootstrap._R
 VM = os.path.join(R, "vm/bin/trirv_vm")
 CC_SRC = os.environ.get("TRV_FPARSE_CC_SRC") or os.path.join(R, "cc/cc.c")
 KERNEL = os.environ.get("TRV_FPARSE_KERNEL") or os.path.join(R, "cc/declit.c")
-LIBC_SRC = os.environ.get("TRV_FPARSE_LIBC") or os.path.join(R, "libc-musl/musl_tri/strtod_tri.c")
+LIBC_SRC = os.environ.get("TRV_FPARSE_LIBC") or os.path.join(R, "libc-musl/musl_tri/strtod.c")
 INC_CC = "declit.c"                              # cc/cc.c 里那行 #include 的文件名
-INC_LIBC = "../../cc/declit.c"                   # strtod_tri.c 里那行 #include 的文件名
-BASE_LIBS = (("libc", "cc/trirv_libc.c", []), ("musl", "cc/trirv_musl.c", []),
+INC_LIBC = "../../cc/declit.c"                   # strtod.c 里那行 #include 的文件名
+BASE_LIBS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
              ("rt", "cpp/c/port/tri_port_rt.c", ["-I", "cpp/c/port"]))     # 基础运行库单元（printf 等）
 ORACLES = ("tests/trirv_cc_float_parse.py", "tests/trirv_cc_float_threeway.py",
            "tests/trirv_float_libc_e2e.py")
@@ -373,7 +373,7 @@ def audit(T):
     add("S8", "S8b 内核常数与判据同值：偏置 29524、最大指数 59048、3^33 / 3^34、平局即升、窗口 limb 数、进大数的位数上限",
         all(got[n] == v for n, v in consts.items()), " ".join("%s=%s" % (n, g) for n, g in got.items() if g != consts[n]) or "")
     carry, tie = "if(q>=TRV_DL_P34){q=TRV_DL_P33;x--;}", "up=(up!=0)||(cf>0)||(cf==0&&TRV_DL_TIE_UP);"
-    add("S8", "S8c 进位方向与舍入规则：尾数顶到 3^34 时 x--（指数升一档）；精确平局即升（与 float/trirv_float.py 的 2r ≥ den 同一条规则）",
+    add("S8", "S8c 进位方向与舍入规则：尾数顶到 3^34 时 x--（指数升一档）；精确平局即升（与 float/float.py 的 2r ≥ den 同一条规则）",
         kc.count(carry) == 1 and kc.count(tie) == 1, "进位锚 %d 处、平局锚 %d 处" % (kc.count(carry), kc.count(tie)))
     calls = [m.start() for m in re.finditer(r"t\.numw=trv_dec_to_tf45\(", cc)]
     guarded = 0
