@@ -1,0 +1,139 @@
+# X1 回退函数分类报告（2026-12-15，只读）
+
+用户裁决（2026-12-15）：下一片开工前先做只读分类统计——回退函数按形态分类，估算每类的节点数、
+代码行数、台阶风险，**报告出来后由用户裁决下一片做哪一类**。本页只陈述实测与估算，不做取舍。
+
+## 一、问题与方法
+
+`tools/x1_preflight.py` 只报「多少函数回退」：77 个降级 C、513 个函数，IR 路径 54 个（10.5%），
+回退 459 个。它不报「为什么回退」。
+
+新工具 [`tools/x1_fallback_classify.py`](../../tools/x1_fallback_classify.py)：把一份 scratch 副本的
+`trirv_cc` 注入一段分类代码（`TRV_HIR_WHY=1` 时生效），对每个回退函数打印它的**全部**阻断原因
+标签。分类代码只调用既有谓词（`hir_tree_ok` / `hir_expr_tree` / `hir_call_fast_ok` …），并按同一批
+条件给「节点自身原因」打标签：
+
+- 节点被拒、且它的子节点都被收 → 自身原因（类型、调用形态、运算符…）；
+- 节点被拒、找不到自身原因、也没有子节点被拒 → `UNKNOWN`（分类器缺口）。
+
+**实测 UNKNOWN = 0**（513 函数、67 种标签），分类器没有缺口。不写任何仓库源码；工具与标签
+定义可复现。
+
+三个口径，读表前先分清：
+
+| 口径 | 怎么来的 | 可信度 |
+|---|---|---|
+| 函数数、节点数 | 实测（逐函数标签集合；节点数 = 该标签的被拒节点次数） | 实测 |
+| 放开模拟 | 函数的切片集合 ⊆ 已放开切片 才算转 IR | 上界——放开一个谓词后可能露出分类器现在看不见的新阻断 |
+| 估计行数 | 我对 cc.c 净增行数的估计（谓词放宽 + 降级 + 发射镜像） | **估计** |
+| 堆成本 | 估计行数 × 实测单位成本 720–1,940 tryte/行（M3-06 起 11 个增量片的账本实测，中位约 1,430） | 估计；每片仍须实测 |
+
+## 二、与预设类别的对应
+
+预设顺序是「调用在条件/右值 → char/bool → 聚合体 → float/double」。实测分布与之差别很大：
+
+| 预设类别 | 实测（函数数，多标签） | 说明 |
+|---|---|---|
+| 调用在条件 / 右值 / 实参 | `CALL-POS` 38 + `CALL-ARG-EXPR` 22 | **不是大头**；`CALL-POS` 没有一个函数是「只差这一类」，`CALL-ARG-EXPR` 只有 1 个 |
+| char / bool | `CHAR-BOOL` 39（仅此片 10） | 小 |
+| 聚合体 | `AGG-LOCAL` 70 + `INDEX-RUNTIME` 34 + `INDEX-WRITE` 34 + `GLOBAL-ARRAY` 56 + `AGG-ABI` 9 | 中；`AGG-ABI`（结构体参数/返回）只有 9 |
+| float / double | **0** | 这份语料里没有任何函数被浮点阻断 |
+| VLA | **0** | 同上 |
+| 预设之外的大头 | `PTR-SCALAR` **274**、`VOID-FN` **246**、`VOID-CALL` 138、`MEMBER` 102、`GLOBAL-WRITE` 100 | 降级 C 的主形态：`void f(struct S *this_, …) { this_->x = …; }`、`g = v;`、`f(x);` |
+
+被拒节点最多的标签：`call-param:ptr` 518、`call-ret:void` 416、`var-local:ptr` 251、
+`assign-lvalue:global` 257、`fn:return-type:void` 246、`decl:agg` 116、`assign-lvalue:member:arrow` 143。
+
+## 三、切片表（一个函数可同时被多片阻断）
+
+| 切片 | 阻断函数 | 仅此片 | 节点 | 估计行 | 标签明细（节点数） |
+|---|---|---|---|---|---|
+| `PTR-SCALAR` | 274 | **80** | 908 | 60 | call-param:ptr(518) var-local:ptr(251) decl:ptr(81) cast:ptr(43) fn:return-type:ptr(8) assign-lvalue:ptr(4) call-ret:ptr(3) |
+| `VOID-FN` | 246 | **42** | 246 | 25 | fn:return-type:void(246) |
+| `VOID-CALL` | 138 | 3 | 416 | 10 | call-ret:void(416) |
+| `MEMBER` | 102 | 0 | 221 | 50 | assign-lvalue:member:arrow(143) assign-lvalue:member:dot(66) member:dot(6) member:base(6) |
+| `GLOBAL-WRITE` | 100 | 0 | 259 | 35 | assign-lvalue:global(257) call-arg:global(2) |
+| `GLOBAL-ARRAY` | 56 | 0 | 82 | 15 | var-global:array(82) |
+| `MUL-LIT` | 57 | 1 | 82 | 30 | bin:mul-one-literal(82) |
+| `AGG-LOCAL` | 70 | 0 | 203 | 80 | decl:agg(116) var-local:array(39) decl:array(37) var-local:agg(11) |
+| `CHAR-BOOL` | 39 | 10 | 126 | 60 | var-local:char(36) decl:char(25) var-local:bool(15) call-param:char(13) fn:return-type:bool(8) call-ret:bool(7) … |
+| `CALL-POS` | 38 | 0 | 86 | 60 | call-pos:operand(61) call-pos:decl-init(14) … |
+| `INDEX-RUNTIME` | 34 | 0 | 51 | 50 | index:subscript-not-nonneg-literal(34) index:local-base(17) |
+| `INDEX-WRITE` | 34 | 0 | 34 | 25 | assign-lvalue:index(34) |
+| `SMALL` | 31 | 1 | 63 | 120 | incdec(23) sizeof(13) call-shape:indirect(11) fn:return-bool(8) for:own-continue(3) assign-expr(3) bin-op:&&/||(2) |
+| `TERNARY` | 25 | 1 | 53 | 40 | ternary(53) |
+| `SYSCALL` | 24 | 0 | 24 | 40 | call-shape:syscall(24) |
+| `ADDR-LOCAL` | 22 | 0 | 53 | 20 | addr:local(43) addr:non-var(10) |
+| `CALL-ARG-EXPR` | 22 | 1 | 28 | 50 | call-arg-expr:bin(21) sizeof(4) member(2) un(1) |
+| `GLOBAL-UNKNOWN` | 20 | 0 | 35 | 10 | var:unknown(35)——`global_find` 查不到的全局对象（类型信息常量等） |
+| `AGG-ABI` | 9 | 0 | 18 | 120 | call-ret:agg(5) assign-lvalue:agg(5) fn:return-type:agg(3) fn:sret(3) call-param:agg(2) |
+| `SELF` | 7 | 0 | 17 | 20 | assign:self-mention(17) |
+| `DEREF-WRITE` | 6 | 0 | 6 | 20 | assign-lvalue:deref(6) |
+
+459 个回退函数里，**139 个只有一个阻断切片**（`PTR-SCALAR` 80、`VOID-FN` 42、`CHAR-BOOL` 10、
+`VOID-CALL` 3、其余各 1），320 个被两片以上同时阻断。
+
+## 四、放开模拟（贪心：每步取当前边际最大的一片）
+
+| 步 | 放开 | 回退 | 本步多覆盖 | 累计估计行 | 累计堆成本（720 / 1,940 / 中位 1,430 tryte 每行） | 覆盖率 |
+|---|---|---|---|---|---|---|
+| 1 | `PTR-SCALAR` | 379 | 80 | 60 | +43k / +116k / +86k | 26.1% |
+| 2 | `VOID-FN` | 337 | 42 | 85 | +61k / +164k / +121k | 34.3% |
+| 3 | `MEMBER` | 277 | 60 | 135 | +97k / +261k / +193k | 46.0% |
+| 4 | `VOID-CALL` | 250 | 27 | 145 | +104k / +281k / +207k | 51.3% |
+| 5 | `GLOBAL-WRITE` | 226 | 24 | 180 | +129k / +349k / +257k | 55.9% |
+| 6 | `SYSCALL` | 202 | 24 | 220 | +158k / +426k / +314k | 60.6% |
+| 7 | `MUL-LIT` | 183 | 19 | 250 | +180k / +485k / +357k | 64.3% |
+| 8 | `CHAR-BOOL` | 166 | 17 | 310 | +223k / +601k / +443k | 67.6% |
+| 9 | `AGG-LOCAL` | 149 | 17 | 390 | +280k / +756k / +557k | 71.0% |
+| 10 | `SMALL` | 135 | 14 | 510 | +367k / +989k / +729k | 73.7% |
+| 11 | `CALL-POS` | 122 | 13 | 570 | +410k / +1,105k / +815k | 76.2% |
+| 12–21 | `ADDR-LOCAL` `TERNARY` `CALL-ARG-EXPR` `AGG-ABI` `SELF` `DEREF-WRITE` `GLOBAL-ARRAY` `GLOBAL-UNKNOWN` `INDEX-WRITE` `INDEX-RUNTIME` | 0 | 122 | 940 | +676k / +1,823k / +1,344k | 100% |
+
+（12–21 步各自的多覆盖函数：`ADDR-LOCAL` 15、`TERNARY` 13、`CALL-ARG-EXPR` 17、`AGG-ABI` 9、`SELF` 6、
+`DEREF-WRITE` 6、`GLOBAL-ARRAY` 2、`GLOBAL-UNKNOWN` 20、`INDEX-WRITE` 0、`INDEX-RUNTIME` 34；估计行：20、40、50、
+120、20、20、15、10、25、50，合计 370。）
+
+## 五、堆约束下能走多远
+
+现行余量：峰值 24,182,982（48.11%），**49% 暂停带余量 447k，50% 红线余量 950k**。
+
+| 走到哪 | 累计估计行 | 堆成本（中位 / 上限） | 判定 |
+|---|---|---|---|
+| 第 1–3 步（`PTR-SCALAR` + `VOID-FN` + `MEMBER`，46.0%） | 135 | +193k / +261k | 暂停带内 |
+| 第 1–6 步（到 60.6%） | 220 | +314k / +426k | 暂停带内，用掉 70–95% 余量 |
+| 第 1–8 步（到 67.6%） | 310 | +443k / +601k | 中位恰在 49% 线上 |
+| **X1 合同要求的 ≥95%**（要走完全部 21 片） | **940** | **+1,344k / +1,823k** | **超出 49% 暂停带约 0.9M–1.4M，超出 50% 红线 0.4M–0.9M** |
+
+**结论：X1 的「≥95% 且堆 ≤49%」靠逐片累加到不了。** 按实测单位成本，走完剩余覆盖面需要约
+940 行 `cc.c`，堆成本 0.68M–1.82M（中位 1.34M），而到 49% 只剩 447k。前 6–8 片可以做完（到
+60%–68%），之后必须先有一批**不增反降**的堆工作（约 0.9M–1.4M）才能继续；且每一步都要过
+`heap_phase_probe.py`（现存最大悬崖：`off[]` 余量 913k，越界即 +2.06M）。
+
+降峰值的候选方向（来自 [`f3a-heap-account.md`](f3a-heap-account.md) §7 的阶段表，均未做）：
+峰值在 `assemble_all` 返回时到顶，assemble 段 4,423,005 里标签哈希占 2,359,386（`lh_build`
+1,474,614 + `add_label` 884,772）、`prog` 占 2,063,619；写文件阶段不再抬 brk。所以降峰值要动
+assemble 段或更早的驻留，不是动 HIR。
+
+## 六、每片的台阶风险
+
+| 切片 | 新增/放大的分配 | 台阶风险 |
+|---|---|---|
+| 全部切片共同 | 源码行 → 指令数 → `off[]`（每条指令 9 tryte）、`prog`（每条指令 9 tryte） | 只有一个样本：F3-a 第四片 +131 行 → +2,078 条指令（约 16 条/行）→ `off[]` 与 `prog` 各 +19k；`off[]` 余量 913k，短期不越界 |
+| `PTR-SCALAR` `VOID-*` `GLOBAL-WRITE` `MEMBER` `MUL-LIT` `TERNARY` `CHAR-BOOL` | 只增源码，不新增表 | 低；每片实测峰值与 `off[]` 余量 |
+| `AGG-LOCAL` `AGG-ABI` | 聚合体帧槽布局、按值传参的临时缓冲 | 中；帧布局变化，定长表（G-1）与 VMT / `sret` 槽位要逐表核对 |
+| `SYSCALL` `CALL-ARG-EXPR` `CALL-POS` | 实参求值走通用通道（`argblk` 是帧内暂存块号） | 低—中；实现时确认不引入新的堆请求 |
+
+## 七、复现
+
+```sh
+python3 tools/x1_fallback_classify.py --json tmp/x1_classify/rows.json      # 汇总 + 放开模拟
+python3 tools/x1_fallback_classify.py --funcs                              # 逐函数切片集合
+python3 tools/x1_fallback_classify.py --label var-local:ptr                # 带某标签的函数
+python3 tools/x1_preflight.py                                              # 覆盖率本体（54/513）
+```
+
+抽样核对（人工对源码）：`fn:return-type:void` 对应 `void Counter_ctor(struct Counter *this_) { … }`
+一类；`var:unknown` 对应 `Shape_vt.__ti = Shape_ti;` 里的 `Shape_ti`（`global_find` 查不到的
+类型信息常量）；`assign:self-mention` 对应 `this_->val = (this_->val + 1);` 与 `r = (r + __eh_t4);`
+一类不在 `x = x ± c` / `x = x ± y` 白名单里的自引用。

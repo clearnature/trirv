@@ -50,6 +50,10 @@ G-ALLOC-CLIFF 一次推出。**推送后只修不回滚。**
 
 | 项 | 值 |
 |---|---|
-| pre-push 全量 | 待填 |
-| 远端更新 | 待填 |
-| 推送后状态 | 待填 |
+| pre-push 全量 | **241 套，830.5s：PASS 241 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0**（日志 `tmp/full_seg4.log`） |
+| 远端更新 | `1b37e98..e168f4f  cpp-frontend -> cpp-frontend` |
+| 推送后状态 | 远端与本地齐平于 `e168f4f`；本页回填笔在推送后追加，随下一段推 |
+
+本段只跑这一次全量：`.githooks/pre-push` 按变更面分流（代码面 → 全量），推送前另跑过快锁预检
+（实现标准锁 213/0；契约三锁 `cc_hir_spec_lock` 14/0、`cc_hir_verify_lock` 29/0、`cc_ownership_lock` 22/0）。
+按仓库「推送是唯一该跑全量的场合」的裁决，没有额外再跑一遍。

@@ -3321,6 +3321,44 @@
    "heap_peak_tryte": 24182982,
    "heap_note": "峰值 24,182,982 / 50,266,112 = 48.11%；本片修复后增量 +254,043（对 F3-a-3 的 23,928,939）；对 M3-06 前基线 23,454,855 的累计增量 = +728,127；49% 暂停带余量约 446k，50% 红线余量约 950k。过程：实现后先撞 25,098,894 = 49.93%；只读堆账（tools/heap_phase_probe.py）定位到 write_trv2 整条指令流缓冲 malloc(off[n]) 在 n=229,262 时请求 917,048 跨过 cg_out_release 空闲块边界（基线 908,736 恰好放得下），首次适配失败导致 brk +917,073；改 64KB 分块流写后回到 48.11%。",
    "decision": "F3-a 第四片：switch（case/default、break、fall-through、多 case 共用体）与 for（init 声明/表达式、空 cond、无 continue 体降级成 while+尾 step；含 continue 的 for 回退）进通用树；谓词对 for-init/switch body 切 CUR_SCOPE（G-SCOPE-TIMING 第三例）。新增只读探针 tools/heap_phase_probe.py（分阶段 brk+表计数）；堆台阶修复：write_trv2 的整条指令流缓冲改 64KB 分块 fwrite（输出字节不变）。旧登记改判：if_decl_fallback、while_decl_body_fallback、for_fallback、tree_switch_fallback 由回退转启用。hir_dual 203/0；diffid/Golden/L3/std_lock/快车道见同批；报告 docs/arch/f3a-heap-account.md。"
+  },
+  {
+   "batch": "第四段推送记录（2026-12-15）：F2-b 三片 + F3-a 四片 + 49.9% 台阶修复 + G-ALLOC-CLIFF 入册；pre-push 全量 241/241",
+   "commit": "本笔（第四段推送回填；被推的冻结笔为 e168f4f）",
+   "src_sha256_16": "fe3cf5c8c3d81935",
+   "lines": 17451,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 24182982,
+   "heap_note": "源码未变，峰值沿用 F3-a 第四片的 24,182,982 = 48.11%（分阶段堆探针复测：峰值在 assemble_all 返回时到顶，assemble 段 4,423,005 = prog 2,063,619 + 标签哈希 2,359,386；off[] 请求 2,063,034、余量 913k 为现存最大悬崖，未修）。",
+   "census": [
+    "docs",
+    "tools"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 241,
+    "pass": 241,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 830.5,
+    "log": "tmp/full_seg4.log",
+    "note": "本段唯一一次全量：按 .githooks/pre-push 的分流（代码面变更）实跑；另在推送前跑过快锁预检（std_lock 213/0，契约三锁 14/29/22）。"
+   },
+   "push": {
+    "remote_sha": "e168f4f",
+    "time": "2026-12-15 07:58:45 +0800",
+    "scope": "14 笔（1b37e98..e168f4f；13 笔代码+文档 + 本段冻结笔 e168f4f；origin/cpp-frontend）"
+   },
+   "decision": "第四段推送完成（用户 2026-12-15 裁决「13 笔立即推」）。下一片开工前先做只读分类：X1 回退 459 个函数按阻断切片分类（工具 tools/x1_fallback_classify.py，UNKNOWN 0），报告 docs/arch/x1-fallback-classify.md；结论：前 6–8 片（覆盖到 60%–68%，估计 220–310 行、堆 +158k…+601k）在 49% 暂停带内，走完 ≥95%（约 940 行、堆 +0.68M…+1.82M）必须先有降堆批。待用户裁决下一片做哪一类。"
   }
  ]
 }

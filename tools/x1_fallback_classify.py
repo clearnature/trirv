@@ -1,0 +1,484 @@
+#!/usr/bin/env python3
+"""X1 回退函数的阻断原因分类（只读）。
+
+tools/x1_preflight.py 只报「多少函数回退」；这里回答「为什么回退」。把一份 scratch 副本的
+trirv_cc 注入一段分类代码（TRV_HIR_WHY=1 时生效），对每个回退函数打印它的全部阻断原因
+标签：函数级条件（变参 / 返回类型 / sret）、语句级（左值形态、声明类型、VLA、goto…）、
+表达式级（类型、调用位置、调用形态、运算符…）。
+
+分类代码只调用既有谓词（hir_tree_ok / hir_expr_tree / hir_call_fast_ok …），并按同一批条件
+给「节点自身原因」打标签：节点被拒且子节点都被收 → 自身原因；节点被拒但找不到自身原因也
+没有子节点被拒 → UNKNOWN（分类器缺口，必须为 0，否则结论不可用）。不写任何仓库源码。
+
+两个文本锚点（钩子行、插入点）随 cc/cc.c 演进会失效：失效时报错退出（anchor count），按报错更新
+锚点后再跑，不要在锚点缺失时下结论。
+
+用法：python3 tools/x1_fallback_classify.py [--json PATH] [--funcs] [--label 标签]
+"""
+import argparse
+import collections
+import json
+import os
+import re
+import subprocess
+import sys
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_ROOT = _HERE
+while not os.path.isfile(os.path.join(_ROOT, "tests", "_bootstrap.py")):
+    _ROOT = os.path.dirname(_ROOT)
+    if _ROOT == os.path.dirname(_ROOT):
+        raise SystemExit("找不到仓库根（tests/_bootstrap.py）")
+sys.path.insert(0, os.path.join(_ROOT, "tests"))
+import _bootstrap  # noqa: E402
+from _build_cache import (HOSTCC, HOST_STDCKDINT_INC, build_cport,  # noqa: E402
+                          unity_deps)
+
+ROOT = _bootstrap._R
+GOLDEN = os.path.join(ROOT, "tests", "golden", "routeb-449962d.json")
+HOOK = "          if(getenv(\"TRV_HIR_EXPR_STATS\")) TRV_HIR_FN_TOTAL++;\n"
+HOOK_INS = "          if(getenv(\"TRV_HIR_WHY\")) xw_function(f,hbase);\n"
+INSERT_BEFORE = "static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){\n"
+BLOCK = r'''
+/* [X1W] scratch 专用（tools/x1_fallback_classify.py 注入）：回退函数的阻断原因分类。
+ * 只调用既有谓词并按同一批条件给「节点自身原因」打标签；不改任何判定、不参与发码。 */
+static const char *XW_FN;
+static long XW_EMIT;
+static void xw(const char *label){
+    fprintf(stderr,"X1W %s %s\n",XW_FN?XW_FN:"?",label);
+    XW_EMIT++;
+}
+static void xw2(const char *a,const char *b){
+    char buf[96];
+    snprintf(buf,sizeof buf,"%s:%s",a,b);
+    xw(buf);
+}
+static void xwk(const char *a,int k){
+    const char *t;
+    switch(k){
+    case TY_BOOL: case TY_TBOOL: t="bool"; break;
+    case TY_CHAR: case TY_SCHAR: case TY_UCHAR: t="char"; break;
+    case TY_SHORT: case TY_USHORT: t="short"; break;
+    case TY_INT: t="int"; break;
+    case TY_UINT: t="uint"; break;
+    case TY_LONG: case TY_ULONG: case TY_LLONG: case TY_ULLONG: t="long"; break;
+    case TY_FLOAT: case TY_DOUBLE: case TY_LDOUBLE: t="float"; break;
+    case TY_PTR: t="ptr"; break;
+    case TY_ARRAY: t="array"; break;
+    case TY_STRUCT: case TY_UNION: t="agg"; break;
+    case TY_ENUM: t="enum"; break;
+    case TY_VOID: t="void"; break;
+    case TY_COMPLEX: t="complex"; break;
+    case TY_BITINT: t="bitint"; break;
+    default: t="other"; break;
+    }
+    xw2(a,t);
+}
+static const char *xw_nodek(int k){
+    switch(k){
+    case N_NUM: return "num"; case N_STR: return "str"; case N_VAR: return "var"; case N_BIN: return "bin";
+    case N_UN: return "un"; case N_ASSIGN: return "assign"; case N_CALL: return "call"; case N_INDEX: return "index";
+    case N_MEMBER: return "member"; case N_SIZEOF: return "sizeof"; case N_PREINC: return "preinc";
+    case N_POSTINC: return "postinc"; case N_DEREF: return "deref"; case N_ADDR: return "addr";
+    case N_BLOCK: return "block"; case N_DECL: return "decl"; case N_IF: return "if"; case N_WHILE: return "while";
+    case N_FOR: return "for"; case N_RETURN: return "return"; case N_EXPR: return "exprstmt"; case N_BREAK: return "break";
+    case N_CONT: return "continue"; case N_FUNC: return "func"; case N_INITLIST: return "initlist";
+    case N_VASTART: return "vastart"; case N_VAARG: return "vaarg"; case N_VAEND: return "vaend";
+    case N_DOWHILE: return "dowhile"; case N_CAST: return "cast"; case N_LABEL: return "label"; case N_GOTO: return "goto";
+    case N_SWITCH: return "switch"; case N_CASE: return "case"; case N_DEFAULT: return "default";
+    case N_COMPOUND: return "compound";
+    default: return "?";
+    }
+}
+static int xw_is_agg_kind(int k){ return k==TY_STRUCT||k==TY_UNION||k==TY_ARRAY; }
+
+/* 调用：pos=0 = 不允许顶层调用的位置（cond / arg / init / 树内）；pos=1 = 允许（语句 / return / 赋值右值） */
+static void xw_call(Node *n,int pos,const char *ctx){
+    int i;
+    Type *rt;
+    if(!pos){ xw2("call-pos",ctx); return; }
+    if(!n->s||!n->cx){ xw("call-shape:shapeless"); return; }
+    if(!strcmp(n->s,"__builtin_tri_lit")){ xw("call-shape:builtin"); return; }
+    if(n->s[0]=='('){ xw("call-shape:indirect"); return; }
+    if(syscall_no(n->s)>=0){ xw("call-shape:syscall"); return; }
+    if(findloc(n->s)!=NULL||global_find(n->s)!=NULL){ xw("call-shape:indirect"); return; }
+    if(!is_known_fn(n->s)){ xw("call-shape:unknown"); return; }
+    if(fn_is_variadic(n->s)) xw("call-shape:variadic");
+    if(n->cx->nargs>8) xw("call-shape:nargs");
+    rt=call_ret_adt(n);
+    if(!rt||type_kind(rt)!=TY_INT) xwk("call-ret",rt?type_kind(rt):-1);
+    for(i=0;i<n->cx->nargs;i++){
+        Node *a=n->cx->args[i];
+        Type *pa=call_param_adt(n,i);
+        if(!pa||type_kind(pa)!=TY_INT){ xwk("call-param",pa?type_kind(pa):-1); continue; }
+        if(a&&a->k==N_NUM){ if(!hir_leaf_ok(a)) xw("lit:neg-or-wide"); continue; }
+        if(a&&a->k==N_VAR){
+            LocVar *v=findloc(a->s);
+            if(!v) xw("call-arg:global");
+            else if(v->is_static) xw("call-arg:static");
+            else if(!v->adt||type_kind(v->adt)!=TY_INT||struct_of(v->adt)) xwk("call-arg",v->adt?type_kind(v->adt):-1);
+            continue;
+        }
+        xw2("call-arg-expr",xw_nodek(a?a->k:-1));
+    }
+}
+
+static void xw_expr(Node *n,int pos,const char *ctx){
+    long before;
+    if(!n) return;
+    switch(n->k){
+    case N_NUM: case N_STR: case N_VAR: case N_BIN: case N_UN: case N_ASSIGN: case N_CALL:
+    case N_INDEX: case N_MEMBER: case N_SIZEOF: case N_PREINC: case N_POSTINC: case N_DEREF:
+    case N_ADDR: case N_VAARG: case N_CAST: case N_COMPOUND: case N_INITLIST: case N_IF:
+        break;
+    default: return;                      /* 语句种类交给 xw_stmt */
+    }
+    if((n->k==N_CALL&&pos)?hir_call_fast_ok(n):hir_expr_tree(n)) return;
+    before=XW_EMIT;
+    switch(n->k){                          /* 节点自身原因：与 hir_expr_tree 的 return 0 条件逐条同集 */
+    case N_NUM: if(!hir_leaf_ok(n)) xw("lit:neg-or-wide"); break;
+    case N_STR: xw("str"); break;
+    case N_VAR: {
+        LocVar *lv=findloc(n->s); Global *g;
+        if(lv){ if(lv->is_vla) xw("var-local:vla"); if(!lv->adt) xw("var-local:notype"); else xwk("var-local",type_kind(lv->adt)); }
+        else { g=global_find(n->s); if(!g) xw("var:unknown");
+               else if(g->adt&&xw_is_agg_kind(type_kind(g->adt))) xwk("var-global",type_kind(g->adt)); }
+        break; }
+    case N_CAST: { Type *t=expr_type_adt(n); if(!hir_int_target(t)) xwk("cast",t?type_kind(t):-1); break; }
+    case N_ADDR:
+        if(!n->e||n->e->k!=N_VAR) xw("addr:non-var");
+        else if(findloc(n->e->s)) xw("addr:local");
+        else if(!global_find(n->e->s)) xw("addr:unknown");
+        break;
+    case N_DEREF: { Type *bt=n->e?expr_type_adt(n->e):NULL; Type *ty=bt?type_base(bt):NULL;
+        if(!ty) xw("deref:notype"); else if(xw_is_agg_kind(type_kind(ty))) xwk("deref-of",type_kind(ty)); break; }
+    case N_INDEX: { Type *bt=n->l?expr_type_adt(n->l):NULL; Type *et=bt?type_base(bt):NULL; Global *g;
+        if(!et) xw("index:notype"); else if(xw_is_agg_kind(type_kind(et))) xwk("index-of",type_kind(et));
+        if(!(n->r&&n->r->k==N_NUM&&n->r->numw>=0)) xw("index:subscript-not-nonneg-literal");
+        if(n->l&&n->l->k==N_VAR){
+            if(findloc(n->l->s)) xw("index:local-base");
+            else { g=global_find(n->l->s); if(!g) xw("index:base-unknown");
+                   else if(!(g->adt&&type_kind(g->adt)==TY_ARRAY)) xwk("index:base-var",g->adt?type_kind(g->adt):-1); } }
+        break; }
+    case N_MEMBER: { Type *bt=n->l?expr_type_adt(n->l):NULL;
+        if(bt) bt=type_base(bt);
+        if(!n->arrow) xw("member:dot");
+        if(!bt||type_kind(bt)!=TY_STRUCT||!type_struct_info(bt)) xw("member:base");
+        break; }
+    case N_UN: if(!n->s) xw("un:none"); else if(strcmp(n->s,"-")&&strcmp(n->s,"!")&&strcmp(n->s,"~")) xw2("un-op",n->s); break;
+    case N_ASSIGN: xw2("assign-expr",ctx); break;
+    case N_PREINC: case N_POSTINC: xw("incdec"); break;
+    case N_SIZEOF: xw("sizeof"); break;
+    case N_COMPOUND: xw("compound-lit"); break;
+    case N_INITLIST: xw("init-list"); break;
+    case N_VAARG: xw("va-arg"); break;
+    case N_IF: xw("ternary"); break;
+    case N_CALL: xw_call(n,pos,ctx); break;
+    case N_BIN: {
+        const char *op=n->s;
+        int arith = op&&(!strcmp(op,"+")||!strcmp(op,"-")||!strcmp(op,"*")||!strcmp(op,"/")||!strcmp(op,"%"));
+        int cmp = op&&hir_cmp_op(op)>=0;
+        if(!op) xw("bin:none");
+        else if(!arith&&!cmp) xw2("bin-op",op);
+        else if(!strcmp(op,"*")){
+            int l=n->l&&n->l->k==N_NUM, r=n->r&&n->r->k==N_NUM;
+            if(l!=r) xw("bin:mul-one-literal"); }
+        break; }
+    default: break;
+    }
+    switch(n->k){                          /* 子表达式（树内位置）继续找自身原因 */
+    case N_CAST: xw_expr(n->e,0,"cast-operand"); break;
+    case N_UN: xw_expr(n->e,0,"un-operand"); break;
+    case N_DEREF: xw_expr(n->e,0,"deref-operand"); break;
+    case N_BIN: xw_expr(n->l,0,"operand"); xw_expr(n->r,0,"operand"); break;
+    case N_ASSIGN: xw_expr(n->l,0,"assign-lhs"); xw_expr(n->r,0,"assign-rhs"); break;
+    case N_INDEX: xw_expr(n->l,0,"index-base"); break;
+    case N_MEMBER: xw_expr(n->l,0,"member-base"); break;
+    case N_IF: xw_expr(n->cond,0,"ternary-cond"); xw_expr(n->then,0,"ternary-then"); xw_expr(n->els,0,"ternary-else"); break;
+    case N_CALL: if(n->cx) for(int i=0;i<n->cx->nargs;i++) xw_expr(n->cx->args[i],0,"call-arg"); break;
+    case N_PREINC: case N_POSTINC: xw_expr(n->e,0,"incdec-operand"); break;
+    default: break;
+    }
+    if(XW_EMIT==before) xw2("UNKNOWN-expr",xw_nodek(n->k));
+}
+
+static void xw_assign(Node *as){           /* hir_assign_stmt_ok 口径 */
+    LocVar *v=NULL;
+    if(!as->l||!as->r){ xw("assign:shapeless"); return; }
+    if(as->l->k!=N_VAR){
+        if(as->l->k==N_DEREF) xw("assign-lvalue:deref");
+        else if(as->l->k==N_INDEX) xw("assign-lvalue:index");
+        else if(as->l->k==N_MEMBER) xw2("assign-lvalue:member",as->l->arrow?"arrow":"dot");
+        else if(as->l->k==N_CAST) xw("assign-lvalue:cast");
+        else xw2("assign-lvalue",xw_nodek(as->l->k));
+    } else {
+        v=findloc(as->l->s);
+        if(!v) xw("assign-lvalue:global");
+        else {
+            if(v->is_static) xw("assign:static-local");
+            if(v->is_vla) xw("assign:vla");
+            if(!v->adt) xw("assign:notype"); else if(type_kind(v->adt)!=TY_INT) xwk("assign-lvalue",type_kind(v->adt));
+            if(v->adt&&type_is_volatile(v->adt)) xw("assign:volatile"); }
+    }
+    if(v&&hir_expr_mentions(as->r,as->l->s)&&!hir_self_update_ok(as->r,as->l->s)) xw("assign:self-mention");
+    if(as->r->k==N_NUM){ if(!hir_leaf_ok(as->r)) xw("lit:neg-or-wide"); }
+    else if(as->r->k==N_CALL){ if(!hir_call_fast_ok(as->r)) xw_call(as->r,1,"assign-rhs"); }
+    else xw_expr(as->r,1,"assign-rhs");
+}
+static void xw_item(Node *e){              /* 表达式语句链的一项（hir_expr_stmt_ok 口径） */
+    if(e->k==N_ASSIGN){ if(!hir_assign_stmt_ok(e)) xw_assign(e); return; }
+    if(e->k==N_CALL){ if(!hir_call_fast_ok(e)) xw_call(e,1,"expr-stmt"); return; }
+    xw_expr(e,1,"expr-stmt");
+}
+static void xw_cond(Node *c){              /* hir_cond_tree_ok 口径 */
+    if(!c){ xw("cond:none"); return; }
+    if(!hir_expr_tree(c)) xw_expr(c,0,"cond");
+    else if(c->k==N_BIN&&hir_cmp_op(c->s)>=0
+            &&(type_is_uint_t(expr_type_adt(c->l))||type_is_uint_t(expr_type_adt(c->r)))) xw("cond:uint-compare");
+}
+static void xw_decl(Node *d){              /* hir_decl_stmt_ok 口径 */
+    int i;
+    if(!d->dx){ xw("decl:nodx"); return; }
+    for(i=0;i<d->dx->ndecls;i++){
+        LocVar *v=findloc(d->dx->dnames[i]);
+        Node *ini=d->dx->dinit?d->dx->dinit[i]:NULL;
+        if(!v) xw(d->dx->is_static?"decl:static-local":"decl:novar");
+        else {
+            if(v->is_static) xw("decl:static-local");
+            if(v->is_vla) xw("decl:vla");
+            if(!v->adt) xw("decl:notype"); else if(type_kind(v->adt)!=TY_INT) xwk("decl",type_kind(v->adt));
+            if(v->adt&&type_is_volatile(v->adt)) xw("decl:volatile"); }
+        if(!ini) continue;
+        if(ini->k==N_NUM){ if(!hir_leaf_ok(ini)) xw("lit:neg-or-wide"); }
+        else if(!hir_expr_tree(ini)) xw_expr(ini,0,"decl-init");
+    }
+}
+static void xw_stmt(Node *st,int depth){
+    long before; int ok, i, save;
+    Node *e;
+    if(!st||depth>64) return;
+    switch(st->k){
+    case N_BLOCK: case N_DECL: case N_EXPR: case N_RETURN: case N_IF: case N_WHILE: case N_DOWHILE:
+    case N_BREAK: case N_CONT: case N_FOR: case N_SWITCH: case N_LABEL: case N_GOTO:
+    case N_VASTART: case N_VAEND:
+        break;
+    default: xw2("UNKNOWN-stmt",xw_nodek(st->k)); return;
+    }
+    ok=hir_tree_ok(st,depth);
+    before=XW_EMIT;
+    switch(st->k){
+    case N_BLOCK:
+        save=CG.CUR_SCOPE;
+        if(!st->lx) xw("block:nolist");
+        else {
+            if(st->scope) CG.CUR_SCOPE=st->scope;
+            for(i=0;i<st->lx->nitems;i++) xw_stmt(st->lx->items[i],depth+1); }
+        CG.CUR_SCOPE=save;
+        break;
+    case N_DECL: xw_decl(st); break;
+    case N_EXPR: for(e=st->expr;e;e=e->els) xw_item(e); break;
+    case N_RETURN:
+        if(st->expr){
+            if(st->expr->k==N_CALL){ if(!hir_call_fast_ok(st->expr)) xw_call(st->expr,1,"return"); }
+            else xw_expr(st->expr,1,"return"); }
+        break;
+    case N_IF: xw_cond(st->cond); xw_stmt(st->then,depth+1); xw_stmt(st->els,depth+1); break;
+    case N_WHILE: case N_DOWHILE: xw_cond(st->cond); xw_stmt(st->stmt,depth+1); break;
+    case N_BREAK: case N_CONT: break;
+    case N_FOR:
+        save=CG.CUR_SCOPE; if(st->scope) CG.CUR_SCOPE=st->scope;
+        if(st->cond) xw_cond(st->cond);
+        if(st->init){ if(st->init->k==N_DECL) xw_decl(st->init); else for(e=st->init;e;e=e->els) xw_item(e); }
+        for(e=st->step;e;e=e->els) xw_item(e);
+        xw_stmt(st->stmt,depth+1);
+        if(st->stmt&&hir_has_own_cont(st->stmt)) xw("for:own-continue");
+        CG.CUR_SCOPE=save;
+        break;
+    case N_SWITCH: {
+        int seen=0, ndef=0;
+        save=CG.CUR_SCOPE; if(st->scope) CG.CUR_SCOPE=st->scope;
+        if(!st->cond) xw("switch:no-cond"); else xw_expr(st->cond,0,"switch-cond");
+        if(!st->lx) xw("switch:nolist");
+        else for(i=0;i<st->lx->nitems;i++){
+            Node *it=st->lx->items[i];
+            if(it->k==N_CASE){ seen=1; continue; }
+            if(it->k==N_DEFAULT){ if(ndef) xw("switch:multi-default"); ndef=1; seen=1; continue; }
+            if(!seen) xw("switch:stmt-before-case");
+            xw_stmt(it,depth+1); }
+        CG.CUR_SCOPE=save;
+        break; }
+    case N_LABEL: xw("label"); xw_stmt(st->stmt,depth+1); break;
+    case N_GOTO: xw("goto"); break;
+    case N_VASTART: case N_VAEND: xw("va"); break;
+    default: break;
+    }
+    if(!ok&&XW_EMIT==before) xw2("UNKNOWN-stmt",xw_nodek(st->k));
+}
+static void xw_function(Node *f,int hbase){
+    int save=CG.CUR_SCOPE;
+    long before;
+    XW_FN=f->s; XW_EMIT=0;
+    if(!hbase){                           /* 函数级条件：与钩子里的 hbase 同集 */
+        if(f->fx->variadic) xw("fn:variadic");
+        if(!(CG.FUNC_RET_ADT&&type_kind(CG.FUNC_RET_ADT)==TY_INT)) xwk("fn:return-type",CG.FUNC_RET_ADT?type_kind(CG.FUNC_RET_ADT):-1);
+        if(CG.FUNC_SRET) xw("fn:sret");
+        if(CG.FUNC_RET_BITW) xw("fn:return-bitwidth");
+        if(CG.FUNC_RET_BOOL) xw("fn:return-bool");
+    }
+    if(f->fx->fbody&&f->fx->fbody->scope) CG.CUR_SCOPE=f->fx->fbody->scope;
+    before=XW_EMIT;
+    xw_stmt(f->fx->fbody,0);
+    if(hbase&&XW_EMIT==before) xw("UNKNOWN-fn");
+    CG.CUR_SCOPE=save;
+}
+'''
+# 标签 → 可独立成片的切片。est 是对 cc.c 净增行数的估计（不是实测），只用于量级判断；
+# 匹配：以 ":" 结尾的前缀匹配，其余精确匹配；":char" / ":bool" 是子串匹配。
+SLICES = [
+    ("VOID-FN", 25, ("fn:return-type:void",)),
+    ("VOID-CALL", 10, ("call-ret:void",)),
+    ("PTR-SCALAR", 60, ("var-local:ptr", "decl:ptr", "assign-lvalue:ptr", "call-param:ptr",
+                        "fn:return-type:ptr", "call-ret:ptr", "cast:ptr")),
+    ("ADDR-LOCAL", 20, ("addr:local", "addr:non-var")),
+    ("GLOBAL-WRITE", 35, ("assign-lvalue:global", "call-arg:global")),
+    ("GLOBAL-UNKNOWN", 10, ("var:unknown",)),
+    ("MEMBER", 50, ("assign-lvalue:member:arrow", "assign-lvalue:member:dot", "member:dot", "member:base")),
+    ("DEREF-WRITE", 20, ("assign-lvalue:deref",)),
+    ("MUL-LIT", 30, ("bin:mul-one-literal",)),
+    ("TERNARY", 40, ("ternary",)),
+    ("SYSCALL", 40, ("call-shape:syscall",)),
+    ("CALL-ARG-EXPR", 50, ("call-arg-expr:",)),
+    ("CALL-POS", 60, ("call-pos:",)),
+    ("CHAR-BOOL", 60, (":char", ":bool")),
+    ("INDEX-RUNTIME", 50, ("index:subscript-not-nonneg-literal", "index:local-base", "index:base-var")),
+    ("INDEX-WRITE", 25, ("assign-lvalue:index",)),
+    ("GLOBAL-ARRAY", 15, ("var-global:array",)),
+    ("AGG-LOCAL", 80, ("decl:agg", "decl:array", "var-local:agg", "var-local:array", "init-list")),
+    ("AGG-ABI", 120, ("fn:sret", "call-ret:agg", "call-param:agg", "fn:return-type:agg", "assign-lvalue:agg",
+                      "deref-of:", "index-of:")),
+    ("SELF", 20, ("assign:self-mention",)),
+    ("SMALL", 120, ()),          # 其余长尾：自增自减 / sizeof / && || / 函数指针调用 / for+continue …
+]
+EST_HEAP_PER_LINE = (720, 1940)  # M3-06 起 11 个增量片的实测净行成本区间（tryte/行；中位数约 1,430）
+CAP = 50266112
+PAUSE, RED = int(CAP * 0.49), int(CAP * 0.50)
+PEAK = 24182982                  # fc1cfb3 实测峰值
+
+
+def slice_of(label):
+    for name, _, pats in SLICES:
+        for pat in pats:
+            if (pat.endswith(":") and label.startswith(pat)) or label == pat \
+                    or (pat in (":char", ":bool") and pat in label):
+                return name
+    return "SMALL"
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--json", default=None)
+    ap.add_argument("--funcs", action="store_true", help="逐函数打印切片集合")
+    ap.add_argument("--label", default=None, help="列出带该标签的函数")
+    a = ap.parse_args()
+    doc = json.load(open(GOLDEN, encoding="utf-8"))
+    pos = sorted(k for k, v in doc["entries"].items() if v.get("kind") == "positive")
+    scratch = _bootstrap.project_tmp("x1_classify")
+    comp = os.path.join(scratch, "comp")
+    os.makedirs(comp, exist_ok=True)
+    entry = os.path.join(ROOT, "cc", "cc.c")
+    for p in unity_deps(entry):
+        if os.path.relpath(p, ROOT).startswith("cc/"):
+            out = os.path.join(comp, os.path.basename(p))
+            if not os.path.exists(out) or open(out, "rb").read() != open(p, "rb").read():
+                open(out, "wb").write(open(p, "rb").read())
+    text = open(entry, encoding="utf-8").read()
+    for mark in (HOOK, INSERT_BEFORE):
+        if text.count(mark) != 1:
+            raise SystemExit("anchor count=%d: %r" % (text.count(mark), mark[:60]))
+    text = text.replace(HOOK, HOOK + HOOK_INS, 1).replace(INSERT_BEFORE, BLOCK + INSERT_BEFORE, 1)
+    open(os.path.join(comp, "cc.c"), "w", encoding="utf-8").write(text)
+    cchost = os.path.join(scratch, "trirv_cc_why" + (".exe" if os.name == "nt" else ""))
+    r = subprocess.run([HOSTCC, "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC + ["-o", cchost, os.path.join(comp, "cc.c")],
+                       capture_output=True, text=True, timeout=600)
+    if r.returncode:
+        raise SystemExit("instrumented host build failed:\n" + r.stderr[-3000:])
+    tricpp = build_cport()
+    env = dict(os.environ, TRV_HIR_EXPR="1", TRV_HIR_EXPR_STATS="1", TRV_HIR_WHY="1")
+    rows, occ, unknown = [], collections.Counter(), 0
+    for name in pos:
+        src = os.path.join(ROOT, "cpp", "tests", name)
+        low = os.path.join(scratch, name.replace(".cpp", ".c"))
+        r = subprocess.run([tricpp, src, low], cwd=ROOT, capture_output=True, text=True)
+        if r.returncode != 0:
+            continue
+        tf = os.path.join(scratch, "%s.trvo" % name.replace(".cpp", ""))
+        if os.path.exists(tf):
+            os.remove(tf)
+        r = subprocess.run([cchost, os.path.relpath(low, ROOT), os.path.relpath(tf, ROOT), "-I", "cpp/c/port"],
+                           cwd=ROOT, capture_output=True, text=True, env=env)
+        if r.returncode != 0:
+            print("compile failed:", name, r.stderr[-400:])
+            continue
+        fnflag = dict((m.group(1), int(m.group(2))) for m in re.finditer(r"^HIRFN (\S+) (\d)$", r.stderr, re.M))
+        labels = collections.defaultdict(set)
+        for m in re.finditer(r"^X1W (\S+) (.+)$", r.stderr, re.M):
+            labels[m.group(1)].add(m.group(2))
+            occ[m.group(2)] += 1
+        for fn, flag in fnflag.items():
+            labs = sorted(labels.get(fn, ()))
+            unknown += sum(1 for l in labs if l.startswith("UNKNOWN"))
+            rows.append({"file": name, "fn": fn, "ir": flag, "labels": labs})
+    fb = [x for x in rows if not x["ir"]]
+    for x in fb:
+        x["slices"] = sorted(set(slice_of(l) for l in x["labels"]))
+    nfiles = len(set(x["file"] for x in rows))
+    print("X1 回退分类：%d 个降级 C，函数 %d，IR %d，回退 %d；UNKNOWN 标签 %d" %
+          (nfiles, len(rows), len(rows) - len(fb), len(fb), unknown))
+    if a.label:
+        for x in sorted(fb, key=lambda x: (x["file"], x["fn"])):
+            if a.label in x["labels"]:
+                print("  %s %s: %s" % (x["file"], x["fn"], " ".join(x["slices"])))
+        return 1 if unknown else 0
+
+    def left(lifted):
+        return sum(1 for x in fb if set(x["slices"]) - set(lifted))
+
+    print("\n按切片（一个函数可同时被多片阻断；节点数 = 该片标签的被拒节点数）")
+    print("  %-15s %6s %8s %7s %7s %s" % ("切片", "函数", "仅此片", "节点", "估计行", "标签明细"))
+    detail = collections.defaultdict(list)
+    for l, n in sorted(occ.items(), key=lambda kv: -kv[1]):
+        detail[slice_of(l)].append("%s(%d)" % (l, n))
+    names = []
+    for name, est, _ in SLICES:
+        fns = [x for x in fb if name in x["slices"]]
+        solo = sum(1 for x in fns if x["slices"] == [name])
+        nodes = sum(n for l, n in occ.items() if slice_of(l) == name)
+        if fns:
+            names.append(name)
+        print("  %-15s %6d %8d %7d %7d  %s" % (name, len(fns), solo, nodes, est, " ".join(detail.get(name, []))))
+    print("\n放开模拟（函数的切片集合 ⊆ 已放开切片 才转 IR；贪心取当前边际最大）")
+    greedy, cur, lines = [], len(fb), 0
+    pool = list(names)
+    while pool:
+        best = max(pool, key=lambda c: (cur - left(greedy + [c]), c))
+        gain = cur - left(greedy + [best])
+        lines += dict((n, e) for n, e, _ in SLICES)[best]
+        cov = len(rows) - (cur - gain)
+        print("  + %-15s 回退 %4d → %4d（多覆盖 %3d；累计估计行 %4d ≈ 堆 +%d…%dk（中位 %dk）；覆盖率 %.1f%%）" %
+              (best, cur, cur - gain, gain, lines, lines * EST_HEAP_PER_LINE[0] // 1000,
+               lines * EST_HEAP_PER_LINE[1] // 1000, lines * 1430 // 1000, 100.0 * cov / len(rows)))
+        greedy.append(best); pool.remove(best); cur -= gain
+    print("\n堆余量：49%% 暂停带 %dk，50%% 红线 %dk（峰值 %d，容量 %d）" %
+          ((PAUSE - PEAK) // 1000, (RED - PEAK) // 1000, PEAK, CAP))
+    if a.funcs:
+        print()
+        for x in sorted(fb, key=lambda x: (x["file"], x["fn"])):
+            print("  %s %s: %s" % (x["file"], x["fn"], " ".join(x["slices"])))
+    if a.json:
+        json.dump({"rows": rows, "occ": dict(occ)}, open(a.json, "w"), ensure_ascii=False, indent=1)
+        print("\n明细：%s" % a.json)
+    return 1 if unknown else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
