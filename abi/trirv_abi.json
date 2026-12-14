@@ -1,0 +1,59 @@
+{
+  "spec": "STD-TRV-ABI-01",
+  "version": 1,
+  "date": "2026-12-14",
+  "source": "docs/ARCH-ROUTE-B-BLUEPRINT.md#STD-TRV-ABI-01",
+  "status": "extracted; every number is probe-checked by tests/trirv_abi_lock.py",
+  "machine": {
+    "trits_per_tryte": 5,
+    "trytes_per_word": 9,
+    "trits_per_word": 45,
+    "tryte_states": 243,
+    "word_wrap": "mod 3^45"
+  },
+  "types": {
+    "char":        { "size": 1, "align": 1, "signed": false, "min": 0, "max": 242 },
+    "_Bool":       { "size": 1, "align": 1 },
+    "short":       { "size": 9, "align": 9 },
+    "int":         { "size": 9, "align": 9 },
+    "long":        { "size": 9, "align": 9 },
+    "long long":   { "size": 9, "align": 9 },
+    "float":       { "size": 9, "align": 9, "format": "TF45" },
+    "double":      { "size": 9, "align": 9, "format": "TF45" },
+    "long double": { "size": 9, "align": 9, "format": "TF45" },
+    "pointer":     { "size": 9, "align": 9 }
+  },
+  "aggregate": {
+    "member_align_default": 9,
+    "probe": { "struct": "struct S { char a; int b; }", "size": 18, "align": 9, "offset_b": 9 }
+  },
+  "bitint": {
+    "min_bits": 1,
+    "max_bits_scalar": 64,
+    "above_max": "compile-time reject"
+  },
+  "bitwise_golden": [
+    { "expr": "1 << 1", "binary": 2,  "trirv": 3 },
+    { "expr": "6 ^ 3",  "binary": 5,  "trirv": 0 },
+    { "expr": "13 & 7", "binary": 5,  "trirv": 4 },
+    { "expr": "1 | 4",  "binary": 5,  "trirv": 4 },
+    { "expr": "7 >> 1", "binary": 3,  "trirv": 2 },
+    { "expr": "1 ^ 1",  "binary": 0,  "trirv": 2 },
+    { "expr": "2 ^ 1",  "binary": 3,  "trirv": 0 },
+    { "expr": "5 & 3",  "binary": 1,  "trirv": 3 },
+    { "expr": "5 | 3",  "binary": 7,  "trirv": 5 },
+    { "expr": "8 >> 2", "binary": 2,  "trirv": 0 },
+    { "expr": "2 << 2", "binary": 8,  "trirv": 18 }
+  ],
+  "calls": {
+    "scalar_args": "register window",
+    "stack_arg_align_trytes": 9,
+    "variadic": "9-tryte word aligned; prototype carries the variadic flag",
+    "aggregate_return": "implicit first argument (sret)",
+    "vla_and_vmt_stride": "hidden stride slots initialized in the prologue"
+  },
+  "diagnostics": {
+    "codes": ["E0", "N8", "K1", "K2", "K3", "R1"],
+    "array_dim_max": 4782969
+  }
+}
