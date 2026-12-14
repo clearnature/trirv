@@ -43,6 +43,7 @@ typedef enum {
     H_CONST, /* 常量：整数、TF45 raw、空指针。w 存值 */
     H_SYM, /* 符号地址：全局对象、函数、字符串字面量。symref 存名字与非负加数 */
     H_FRAME, /* 帧槽地址：形参、局部对象、编译器缓冲。slot 存槽号 */
+    H_LOCAL, /* 局部对象的值：slot 是编译器局部表下标（寄存器常驻或帧槽，由发射器决定） */
     H_ADD, /* a + b。ty 是指针时，b 已换算成 tryte 偏移 */
     H_SUB, /* a - b。同上 */
     H_LOAD, /* 取值：*a。a 是指针，结果类型是 ty，宽度由 ty 决定；volatile 记在 quals */

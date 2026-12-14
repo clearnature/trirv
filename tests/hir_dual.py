@@ -66,6 +66,12 @@ CASES = [
     ("mem_mixed", "int g; int a[3]; struct S { int x; }; struct S *ps;\n"
                   "int f(void){ return g + a[2] + ps->x; }\nint main(void){ return f(); }\n", True),
     ("mem_local_fallback", "int f(void){ int x=3; return x; }\nint main(void){ return f(); }\n", False),
+    # M3-06d / F2-b 第一片：形参赋值 + return 同一变量
+    ("assign_ret_param", "int f(int x){ x = 5; return x; }\nint main(void){ return f(1); }\n", True),
+    ("assign_ret_zero", "int f(int x){ x = 0; return x; }\nint main(void){ return f(9); }\n", True),
+    ("assign_ret_multi_fn", "int a(int x){ x=1; return x; }\nint b(int y){ y=2; return y; }\n"
+                            "int main(void){ return a(0)*10 + b(0); }\n", True),
+    ("assign_ret_char_fallback", "int f(char c){ c = 5; return c; }\nint main(void){ return f(1); }\n", False),
 ]
 
 

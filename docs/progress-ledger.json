@@ -3209,6 +3209,22 @@
    "heap_peak_tryte": 23276052,
    "heap_note": "峰值 23,276,052 / 50,266,112 = 46.31%；对 M3-06 之前基线 23,454,855（46.66%）的累计增量 = -178,803（低于基线）；F2-b 预算 500k 后预计 ≤47.30%；49% 暂停带、50% 红线不动。三类数字口径见 hard-gates「预算三类数字」。",
    "decision": "按 docs/arch/m3-06-heap-account.md 的变体二分结论实施 V4b′：hir_selftest 与 TRV_HIR_NODE_SELFTEST 钩子放进 #ifdef TRV_HIR_SELFTEST（默认构建不含这段源码；实测省 888,534 tryte），双轨本体与 TRV_HIR_EXPR_STATS 统计保留（统计只值 13,590 却是启用断言的读数来源）。新增 tests/hir_selftest.py 并入 runner：带宏构建跑出 17/0，默认构建不打印自检。注释压缩已实测零收益（+144），不再采用；运行期结构优化（TypeCtx intern/节点池化/开关表）对堆探针零作用，留待 F2-b/F3 另账。证据：heap 46.31%（累计 -178,803）；hir_dual 87/0；hir_selftest 4/0；diffid/L3/std_lock/Golden/gate_fast 见同批。"
+  },
+  {
+   "batch": "F2-b 第一片（2026-12-14）：形参赋值 + return 同一变量进双轨（H_LOCAL/H_S_STORE/H_S_SEQ），hir_dual 95/0",
+   "commit": "本笔（F2-b-1）",
+   "src_sha256_16": "cb288a90e72e6e5d",
+   "lines": 16916,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23394807,
+   "heap_note": "峰值 23,394,807 / 50,266,112 = 46.54%；对 M3-06 前基线 23,454,855 的累计增量 = -60,048（仍低于基线）；F2-b 预算 500k 后预计 ≤47.54%；49% 暂停带、50% 红线不动。",
+   "decision": "F2-b 第一片：语句层第一次进双轨。新增契约节点 H_LOCAL（局部对象的值：u.slot 是 CG.LOC 下标，发射器按 spilled 选 load_off 或直接返回常驻寄存器）。谓词 hir_assign_ret_body 收「函数体恰为 { <形参> = <非负整数字面量>; return <同一形参>; }、无调用、非变参、int 返回、变量未落栈」；lowering 造 H_S_SEQ(H_S_STORE(H_LOCAL,H_CONST), H_S_RETURN(H_LOCAL))；发射镜像 eval_store 的常量目标驱动路径（load_imm128 到变量常驻寄存器）与 N_EXPR 的 TDN 归零约定。hir_dual 扩 4 例（两函数、零值、char 形参回退），现 95/0。证据：Golden 20/0；std_lock/diffid/L3 见同批；堆 46.54%（累计 -60,048）。"
   }
  ]
 }
