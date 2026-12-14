@@ -81,26 +81,26 @@ char *l_flat(const char *n) {
 
 char *l_type_c(CType *ty) {
     if (!ty) return lo_strdup("void");
-    if (ctype_kind(ty) == CTY_PTR)
+    if (type_kind(ty) == TY_PTR)
         return lo_printf("%s *", l_type_c(ctype_pointee(ty)));
     char *s;
-    if (ctype_kind(ty) == CTY_CLASS)
+    if (type_kind(ty) == TY_STRUCT)
         s = lo_printf("struct %s", l_flat(ctype_name(ty)));
     else
-        s = lo_strdup(ctype_kind(ty) == CTY_INT ? "int"
-                      : ctype_kind(ty) == CTY_CHAR ? "char"
-                      : ctype_kind(ty) == CTY_BOOL ? "bool" : "void");
+        s = lo_strdup(type_kind(ty) == TY_INT ? "int"
+                      : type_kind(ty) == TY_CHAR ? "char"
+                      : type_kind(ty) == TY_BOOL ? "bool" : "void");
     return ctype_is_const(ty) ? lo_printf("const %s", s) : s;
 }
 
 char *l_render_ret(CType *ty) {
-    if (ty && ctype_kind(ty) == CTY_REF)
+    if (ty && ctype_is_ref(ty))
         return lo_printf("%s *", l_type_c(ctype_pointee(ty)));
     return l_type_c(ty);
 }
 
 char *l_decl_param(CType *pty, const char *pn) {
-    if (pty && ctype_kind(pty) == CTY_REF)
+    if (pty && ctype_is_ref(pty))
         return lo_printf("%s *%s", l_type_c(ctype_pointee(pty)), pn);
     return lo_printf("%s %s", l_type_c(pty), pn);
 }

@@ -155,7 +155,7 @@ static void emit_methods(Sema *S, Node *cd, Scope *root) {
         memset(&c, 0, sizeof(c));
         c.sc = sc; c.cls = ci->key;
         c.is_const = (FBIT(m->f1, F_CONST)) ? 1 : 0;
-        c.ret_void = (m->ty && ctype_kind(m->ty) == CTY_VOID) ? 1 : 0;
+        c.ret_void = (m->ty && type_kind(m->ty) == TY_VOID) ? 1 : 0;
         c.method = m; c.fs = &fs; c.eh_flag = S->eh_flag;
         c.dtors = l_dtor_child(NULL);
         char *pre = l_ctor_prelude(l_body_first(m->b));
@@ -191,7 +191,7 @@ static void emit_free_funcs(Sema *S, Scope *root) {
         LowerCtx c;
         memset(&c, 0, sizeof(c));
         c.sc = sc; c.method = f; c.fs = &fs; c.eh_flag = S->eh_flag;
-        c.ret_void = (f->ty && ctype_kind(f->ty) == CTY_VOID) ? 1 : 0;
+        c.ret_void = (f->ty && type_kind(f->ty) == TY_VOID) ? 1 : 0;
         c.dtors = l_dtor_child(NULL);
         char *pre = l_ctor_prelude(l_body_first(f->b));
         char *body = l_stmts(l_body_first(f->b), &c, 0);

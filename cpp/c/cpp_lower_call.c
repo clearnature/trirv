@@ -25,22 +25,22 @@ char *l_recv_expr(Node *o, LowerCtx *c) {
         return l_this_recv(c->recv_owner, c);
     if (o->k == NK_ID) {
         if (o->ref_kind == RK_MEMBER) {
-            if (o->sty && ctype_kind(o->sty) == CTY_PTR)
+            if (o->sty && type_kind(o->sty) == TY_PTR)
                 return l_this_member(o->s, o->owner, c);
             return l_this_recv(o->owner, c);
         }
         const char *st = l_store_find(c, o->s);
         const char *nm = st ? st : o->s;
         CType *ty = c->sc ? sema_sc_find(c->sc, o->s) : NULL;
-        if (ty && (ctype_kind(ty) == CTY_REF || ctype_kind(ty) == CTY_PTR))
+        if (ty && (ctype_is_ref(ty) || type_kind(ty) == TY_PTR))
             return lo_strdup(nm);
         return lo_printf("&%s", nm);
     }
     if (o->k == NK_METHODCALL)
-        return l_expr(o, c, o->sty && ctype_kind(o->sty) == CTY_REF);
+        return l_expr(o, c, o->sty && ctype_is_ref(o->sty));
     if (o->k == NK_MEMBER && o->sty &&
-        (ctype_kind(o->sty) == CTY_REF || ctype_kind(o->sty) == CTY_PTR))
-        return l_expr(o, c, ctype_kind(o->sty) == CTY_REF);
+        (ctype_is_ref(o->sty) || type_kind(o->sty) == TY_PTR))
+        return l_expr(o, c, ctype_is_ref(o->sty));
     return lo_printf("&(%s)", l_expr(o, c, 0));
 }
 
@@ -50,7 +50,7 @@ char *l_member_obj(Node *o, LowerCtx *c) {
         return l_this_recv(NULL, c);
     if (o->k == NK_ID) {
         if (o->ref_kind == RK_MEMBER) {
-            if (o->sty && ctype_kind(o->sty) == CTY_PTR)
+            if (o->sty && type_kind(o->sty) == TY_PTR)
                 return l_this_member(o->s, o->owner, c);
             return l_this_recv(o->owner, c);
         }
@@ -59,7 +59,7 @@ char *l_member_obj(Node *o, LowerCtx *c) {
             return lo_strdup(st ? st : o->s);
         }
     }
-    int ref = o->sty && (ctype_kind(o->sty) == CTY_REF || ctype_kind(o->sty) == CTY_PTR);
+    int ref = o->sty && (ctype_is_ref(o->sty) || type_kind(o->sty) == TY_PTR);
     return l_expr(o, c, ref);
 }
 
@@ -70,11 +70,11 @@ int l_form_is_ptr(const char *form, Node *o, LowerCtx *c) {
     if (o->k == NK_ID) {
         CType *ty = c->sc ? sema_sc_find(c->sc, o->s) : NULL;
         return o->ref_kind == RK_MEMBER ||
-               (ty && (ctype_kind(ty) == CTY_REF || ctype_kind(ty) == CTY_PTR)) ||
-               (o->sty && ctype_kind(o->sty) == CTY_PTR);
+               (ty && (ctype_is_ref(ty) || type_kind(ty) == TY_PTR)) ||
+               (o->sty && type_kind(o->sty) == TY_PTR);
     }
     /* 2026-12-05：引用/指针返回的接收者=指针本体（曾只认 ref） */
-    return o->sty && (ctype_kind(o->sty) == CTY_REF || ctype_kind(o->sty) == CTY_PTR);
+    return o->sty && (ctype_is_ref(o->sty) || type_kind(o->sty) == TY_PTR);
 }
 
 char *l_args(Node *args, LowerCtx *c) {
@@ -93,7 +93,7 @@ char *l_args(Node *args, LowerCtx *c) {
 }
 
 static char *deref_wrap(char *s, Node *e, int want_ref) {
-    if (want_ref || !e->sty || ctype_kind(e->sty) != CTY_REF) return s;
+    if (want_ref || !e->sty || !ctype_is_ref(e->sty)) return s;
     return lo_printf("*(%s)", s);
 }
 
@@ -102,7 +102,7 @@ static char *virtual_call(Node *e, LowerCtx *c, Node *meth, int want_ref) {
     const char *saved = c->recv_owner;
     c->recv_owner = e->sig_owner;
     CType *rc = e->a ? e->a->sty : NULL;
-    const char *rn = rc ? ((ctype_kind(rc) == CTY_REF || ctype_kind(rc) == CTY_PTR)
+    const char *rn = rc ? ((ctype_is_ref(rc) || type_kind(rc) == TY_PTR)
                            ? ctype_name(ctype_pointee(rc)) : ctype_name(rc)) : NULL;
     const char *root = NULL;
     ClassInfo *rinfo = rn ? sema_find_class(GS, rn) : NULL;
@@ -142,7 +142,7 @@ static char *virtual_call(Node *e, LowerCtx *c, Node *meth, int want_ref) {
                     root ? l_flat(root) : "Object", recv, meth->s, recv, args)
         : lo_printf("(*(struct %s_v **)%s)->%s(%s)",
                     root ? l_flat(root) : "Object", recv, meth->s, recv);
-    if (want_ref || !e->sty || ctype_kind(e->sty) != CTY_REF) return s;
+    if (want_ref || !e->sty || !ctype_is_ref(e->sty)) return s;
     return lo_printf("*(%s)", s);
 }
 

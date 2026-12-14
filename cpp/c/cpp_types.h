@@ -12,14 +12,9 @@
 
 #include "trirv_type.h"   /* Type / TypeCtx / TQ_* / type_* API */
 
-typedef enum {
-    CTY_VOID, CTY_INT, CTY_CHAR, CTY_BOOL, CTY_CLASS, CTY_REF, CTY_PTR
-} CTypeKind;
-
 typedef Type CType;       /* 前端仍说 CType；表示就是共享 ADT */
 
-/* 只读访问器（W1a-2 收口；W1b 起映射到 TypeKind / type_quals）。 */
-CTypeKind ctype_kind(CType *ty);
+/* 只读访问器（W1a-2 收口；W1b-2 起视图直接落在 TypeKind 上，CTY_* 记号退役）。 */
 int ctype_is_const(CType *ty);
 CType *ctype_pointee(CType *ty);
 const char *ctype_name(CType *ty);

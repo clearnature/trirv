@@ -150,8 +150,8 @@ char *l_eh_cat(const char *pre, const char *x) {
 
 static const char *eh_ty(CType *ty) {
     if (!ty) return "int";
-    if (ctype_kind(ty) == CTY_PTR) return l_type_c(ty);
-    if (ctype_kind(ty) == CTY_CLASS) return lo_printf("struct %s", l_flat(ctype_name(ty)));
+    if (type_kind(ty) == TY_PTR) return l_type_c(ty);
+    if (type_kind(ty) == TY_STRUCT) return lo_printf("struct %s", l_flat(ctype_name(ty)));
     return type_name(ty);
 }
 
@@ -225,10 +225,10 @@ char *l_eh_eval(Node *e, LowerCtx *c, char **val_out) {
         EH_SEQ++;
         char *n = lo_printf("__eh_t%d", EH_SEQ);
         char *ctext;
-        if (e->sty && ctype_kind(e->sty) == CTY_REF) {
+        if (e->sty && ctype_is_ref(e->sty)) {
             /* 引用返回：指针临时（转发本体；值语境=(*t)，引用实参=t） */
             CType *pt = ctype_pointee(e->sty);
-            char *decl = (ctype_kind(pt) == CTY_CLASS)
+            char *decl = (type_kind(pt) == TY_STRUCT)
                 ? lo_printf("%s *%s;", eh_ty(pt), n)
                 : lo_printf("%s%s *%s;", ctype_is_const(pt) ? "const " : "",
                             type_name(pt), n);

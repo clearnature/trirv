@@ -11,12 +11,12 @@ void sema_canon_expr(Sema *S, Node *e, const char *ns);
  * 驻留唯一性。唯一的递归点是被引方；调用方只有 sema_canon_stmt 一处。 */
 CType *sema_canon_ty(Sema *S, CType *ty, const char *ns) {
     if (!ty) return NULL;
-    if (ctype_kind(ty) == CTY_REF) {
+    if (ctype_is_ref(ty)) {
         CType *p = ctype_pointee(ty);
         CType *cp = sema_canon_ty(S, p, ns);
         return (cp == p) ? ty : ctype_ref(cp);
     }
-    if (ctype_kind(ty) == CTY_CLASS && !strstr(ctype_name(ty), "::")) {
+    if (type_kind(ty) == TY_STRUCT && !strstr(ctype_name(ty), "::")) {
         const char *r = sema_resolve_class(S, ctype_name(ty), ns);
         if (r) return ctype_class(r, ctype_is_const(ty));
     }

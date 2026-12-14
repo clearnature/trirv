@@ -76,24 +76,7 @@ CType *ctype_ptr(CType *pointee) {
     }
 }
 
-/* ---- 四个访问器：七种视图 ↔ TypeKind ---- */
-CTypeKind ctype_kind(CType *ty) {
-    if (!ty) return CTY_VOID;
-    switch (type_kind(ty)) {
-    case TY_VOID:  return CTY_VOID;
-    case TY_INT:   return CTY_INT;
-    case TY_CHAR:  return CTY_CHAR;
-    case TY_BOOL:
-    case TY_TBOOL: return CTY_BOOL;
-    case TY_STRUCT:
-    case TY_UNION: return CTY_CLASS;
-    case TY_LVAL_REF:
-    case TY_RVAL_REF: return CTY_REF;
-    case TY_PTR:   return CTY_PTR;
-    default:       return CTY_INT;        /* 前端不产生其它种类；按 int 视图 */
-    }
-}
-
+/* ---- 访问器：前端视图直接落在 TypeKind 上（W1b-2：CTY_* 记号退役） ---- */
 int ctype_is_const(CType *ty) {
     if (!ty) return 0;
     if (type_is_ref(ty)) {                 /* I4：派生自被引用方 */
@@ -119,22 +102,22 @@ const char *ctype_name(CType *ty) {
 }
 
 const char *ctype_kind_name(CType *ty) {
-    switch (ctype_kind(ty)) {
-    case CTY_VOID:  return "void";
-    case CTY_INT:   return "int";
-    case CTY_CHAR:  return "char";
-    case CTY_BOOL:  return "bool";
-    case CTY_CLASS: return "class";
-    case CTY_REF:   return "ref";
-    case CTY_PTR:   return "ptr";
+    switch (type_kind(ty)) {
+    case TY_VOID:  return "void";
+    case TY_INT:   return "int";
+    case TY_CHAR:  return "char";
+    case TY_BOOL: case TY_TBOOL: return "bool";
+    case TY_STRUCT: case TY_UNION: return "class";
+    case TY_LVAL_REF: case TY_RVAL_REF: return "ref";
+    case TY_PTR:   return "ptr";
+    default: ctype_fail("unknown kind");
     }
-    ctype_fail("unknown kind");
 }
 
 const char *type_name(CType *ty) {
-    if (ctype_kind(ty) == CTY_REF || ctype_kind(ty) == CTY_PTR)
+    if (ctype_is_ref(ty) || type_kind(ty) == TY_PTR)
         return type_name(ctype_pointee(ty));    /* 边界投影：解包 */
-    if (ctype_kind(ty) == CTY_CLASS)
+    if (type_kind(ty) == TY_STRUCT)
         return ctype_name(ty);
     return ctype_kind_name(ty);
 }
@@ -179,7 +162,7 @@ int ctype_selftest(void) {
     ST_CHECK(ctype_equal(a, b) && !ctype_equal(a, c), "int-eq");
     /* 2 void 无 const 形参 */
     CType *v = ctype_void();
-    ST_CHECK(ctype_kind(v) == CTY_VOID && !ctype_is_const(v), "void-noconst");
+    ST_CHECK(type_kind(v) == TY_VOID && !ctype_is_const(v), "void-noconst");
     /* 3 匿名类拒绝 */
     expect_abort(f_anon_class, "anon-class-abort");
     /* 4 ref-of-ref 拒绝 */

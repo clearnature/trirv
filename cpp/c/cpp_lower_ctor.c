@@ -98,8 +98,8 @@ int l_member_base_path(Sema *S, Node *e, int *out, int cap) {
     CType *ot = e->a->sty;
     if (!ot) return 0;
     const char *ocls;
-    if (ctype_kind(ot) == CTY_PTR || ctype_kind(ot) == CTY_REF) ocls = ctype_name(ctype_pointee(ot));
-    else if (ctype_kind(ot) == CTY_CLASS) ocls = ctype_name(ot);
+    if (type_kind(ot) == TY_PTR || ctype_is_ref(ot)) ocls = ctype_name(ctype_pointee(ot));
+    else if (type_kind(ot) == TY_STRUCT) ocls = ctype_name(ot);
     else return 0;
     if (!ocls || !strcmp(owner, ocls)) return 0;
     int n = l_base_path(S, ocls, owner, out, cap);
@@ -118,7 +118,7 @@ static int sub_objs(ClassInfo *ci, SubObj *out, int cap) {
         n++;
     }
     for (int i = 0; i < ci->nmems && n < cap; i++) {
-        if (ctype_kind(ci->mems[i].ty) != CTY_CLASS) continue;
+        if (type_kind(ci->mems[i].ty) != TY_STRUCT) continue;
         out[n].recv = lo_printf("&this_->%s", ci->mems[i].name);
         out[n].key = ctype_name(ci->mems[i].ty);
         n++;

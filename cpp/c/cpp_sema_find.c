@@ -171,8 +171,8 @@ Node *sema_find_free_func(Sema *S, const char *name, int nargs,
 int sema_is_copy_ctor(Node *ctor, const char *ckey) {
     if (!ctor || ast_count(ctor->items) != 1) return 0;
     CType *pty = ctor->items->ty;
-    return pty && ctype_kind(pty) == CTY_REF && ctype_pointee(pty) &&
-           ctype_kind(ctype_pointee(pty)) == CTY_CLASS &&
+    return pty && ctype_is_ref(pty) && ctype_pointee(pty) &&
+           type_kind(ctype_pointee(pty)) == TY_STRUCT &&
            !strcmp(ctype_name(ctype_pointee(pty)), ckey) &&
            ctype_is_const(ctype_pointee(pty));
 }
@@ -201,9 +201,9 @@ void sema_check_defaults(Sema *S, Node *decl) {
         seen_default = 1;
         if (!is_const_expr(p->c))
             sema_error("E0", "默认实参限常量表达式（字面量/算术）");
-        if (ctype_kind(p->ty) == CTY_REF && !ctype_is_const(ctype_pointee(p->ty)))
+        if (ctype_is_ref(p->ty) && !ctype_is_const(ctype_pointee(p->ty)))
             sema_error("E0", "非 const 引用形参默认实参=左值需求，子集外拒绝");
-        if (ctype_kind(p->ty) == CTY_CLASS)
+        if (type_kind(p->ty) == TY_STRUCT)
             sema_error("E0", "对象形参默认实参（拷贝构造语义）= 后续版本");
     }
 }
@@ -222,7 +222,7 @@ static int class_size_r(Sema *S, const char *ckey, char **seen, int nseen) {
         sz += class_size_r(S, ci->bases[b], seen, nseen);
     for (int m = 0; m < ci->nmems; m++) {
         CType *mt = ci->mems[m].ty;
-        if (ctype_kind(mt) == CTY_CLASS) sz += class_size_r(S, ctype_name(mt), seen, nseen);
+        if (type_kind(mt) == TY_STRUCT) sz += class_size_r(S, ctype_name(mt), seen, nseen);
         else sz += 9;
     }
     return sz;
@@ -260,13 +260,13 @@ void sema_fn_dtor_push(Sema *S, const char *var, const char *ckey) {
 void sema_guard_ptr_int(Sema *S, CType *lt, CType *rt, Node *rhs) {
     (void)S;
     extern Node *cpp_ast_num(long long v, int line);
-    CType *lb = ctype_kind(lt) == CTY_REF ? ctype_pointee(lt) : lt;
-    CType *rb = ctype_kind(rt) == CTY_REF ? ctype_pointee(rt) : rt;
-    if (ctype_kind(lb) == CTY_PTR && ctype_kind(rb) == CTY_INT) {
+    CType *lb = ctype_is_ref(lt) ? ctype_pointee(lt) : lt;
+    CType *rb = ctype_is_ref(rt) ? ctype_pointee(rt) : rt;
+    if (type_kind(lb) == TY_PTR && type_kind(rb) == TY_INT) {
         if (!(rhs->k == NK_NUM && rhs->num == 0))
             sema_error("E0", "整数→指针隐式转换（reinterpret_cast=0.0.31 子集拒绝；零指针字面量 0 除外）");
     }
-    if (ctype_kind(lb) == CTY_INT && ctype_kind(rb) == CTY_PTR)
+    if (type_kind(lb) == TY_INT && type_kind(rb) == TY_PTR)
         sema_error("E0", "指针→整数隐式转换（reinterpret_cast=0.0.31 子集拒绝）");
 }
 

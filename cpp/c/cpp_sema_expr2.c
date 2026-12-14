@@ -13,11 +13,11 @@ CType *sema_set_ty(Node *e, CType *t);
 void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const);
 
 static int is_num(CType *t) {
-    return t && (ctype_kind(t) == CTY_INT || ctype_kind(t) == CTY_CHAR || ctype_kind(t) == CTY_BOOL);
+    return t && (type_kind(t) == TY_INT || type_kind(t) == TY_CHAR || type_kind(t) == TY_BOOL);
 }
 
 static CType *strip_ref(CType *t) {
-    return t && ctype_kind(t) == CTY_REF ? ctype_pointee(t) : t;
+    return t && ctype_is_ref(t) ? ctype_pointee(t) : t;
 }
 
 /* 复合赋值 lhs op= rhs：算术型 ∪ 指针 ± 整型；透传 C（左值单次求值） */
@@ -26,7 +26,7 @@ CType *sema_check_assign_op(Sema *S, Node *e, Scope *sc, int is_const) {
     CType *rt = sema_check_expr(S, e->b, sc, is_const);
     CType *lb = strip_ref(lt), *rb = strip_ref(rt);
     int ok = (is_num(lb) && is_num(rb)) ||
-             (ctype_kind(lb) == CTY_PTR && (!strcmp(e->s, "+") || !strcmp(e->s, "-")) &&
+             (type_kind(lb) == TY_PTR && (!strcmp(e->s, "+") || !strcmp(e->s, "-")) &&
               is_num(rb));
     if (!ok)
         sema_error("E0", "复合赋值类型不匹配（限算术型 / 指针 ± 整型；对象复合赋值=子集外）");
@@ -34,7 +34,7 @@ CType *sema_check_assign_op(Sema *S, Node *e, Scope *sc, int is_const) {
     if (is_const && (e->a->k == NK_MEMBER ||
                      (e->a->k == NK_ID && e->a->ref_kind == RK_MEMBER)))
         sema_error("K1", "const 方法内写成员");
-    if (!e->a->lval && ctype_kind(lt) != CTY_REF)
+    if (!e->a->lval && !ctype_is_ref(lt))
         sema_error("E0", "赋值目标非左值且非引用");
     sema_set_ty(e, lb);
     e->lval = 0;
@@ -52,7 +52,7 @@ CType *sema_check_cond(Sema *S, Node *e, Scope *sc, int is_const) {
         e->lval = 0;
         return e->sty;
     }
-    if (ctype_kind(ab) == CTY_PTR && ctype_kind(bb) == CTY_PTR && ctype_equal(ab, bb)) {
+    if (type_kind(ab) == TY_PTR && type_kind(bb) == TY_PTR && ctype_equal(ab, bb)) {
         sema_set_ty(e, ab);
         e->lval = 0;
         return e->sty;
@@ -64,9 +64,9 @@ CType *sema_check_cond(Sema *S, Node *e, Scope *sc, int is_const) {
 CType *sema_check_incdec(Sema *S, Node *e, Scope *sc, int is_const) {
     CType *ot = sema_check_expr(S, e->a, sc, is_const);
     CType *ob = strip_ref(ot);
-    if (!is_num(ob) && ctype_kind(ob) != CTY_PTR)
+    if (!is_num(ob) && type_kind(ob) != TY_PTR)
         sema_error("E0", "++/-- 操作数须为算术型/指针");
-    if (!e->a->lval && ctype_kind(ot) != CTY_REF)
+    if (!e->a->lval && !ctype_is_ref(ot))
         sema_error("E0", "++/-- 操作数须为左值");
     sema_const_obj_guard(S, e->a);
     if (is_const && (e->a->k == NK_MEMBER ||

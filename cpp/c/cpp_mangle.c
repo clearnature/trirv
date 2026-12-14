@@ -18,17 +18,17 @@ static char M_BUF[512];
 static char NAME_BUF[280];
 
 static void enc_type_r(char *out, size_t cap, CType *ty) {
-    if (ctype_kind(ty) == CTY_REF) {
+    if (ctype_is_ref(ty)) {
         strncat(out, ctype_is_const(ctype_pointee(ty)) ? "RK" : "R", cap - strlen(out));
         enc_type_r(out, cap, ctype_pointee(ty));
         return;
     }
-    if (ctype_kind(ty) == CTY_PTR) {
+    if (type_kind(ty) == TY_PTR) {
         strncat(out, "P", cap - strlen(out));
         enc_type_r(out, cap, ctype_pointee(ty));
         return;
     }
-    if (ctype_kind(ty) == CTY_CLASS) {
+    if (type_kind(ty) == TY_STRUCT) {
         /* geo::Box → 3geo3Box */
         char tmp[256];
         snprintf(tmp, sizeof(tmp), "%s", ctype_name(ty));
@@ -41,8 +41,8 @@ static void enc_type_r(char *out, size_t cap, CType *ty) {
         }
         return;
     }
-    const char *m = ctype_kind(ty) == CTY_INT ? "i" : ctype_kind(ty) == CTY_CHAR ? "c"
-                  : ctype_kind(ty) == CTY_BOOL ? "b" : "v";
+    const char *m = type_kind(ty) == TY_INT ? "i" : type_kind(ty) == TY_CHAR ? "c"
+                  : type_kind(ty) == TY_BOOL ? "b" : "v";
     strncat(out, m, cap - strlen(out));
 }
 

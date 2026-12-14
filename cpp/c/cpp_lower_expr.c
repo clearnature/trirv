@@ -24,12 +24,12 @@ char *l_expr(Node *e, LowerCtx *c, int want_ref) {
         const char *st = l_store_find(c, e->s);
         if (st) {
             CType *ty = c && c->sc ? sema_sc_find(c->sc, e->s) : NULL;
-            if (ty && ctype_kind(ty) == CTY_REF)
+            if (ty && ctype_is_ref(ty))
                 return want_ref ? lo_strdup(st) : lo_printf("(*%s)", st);
             return lo_strdup(st);
         }
         CType *ty = c && c->sc ? sema_sc_find(c->sc, e->s) : NULL;
-        if (ty && ctype_kind(ty) == CTY_REF)
+        if (ty && ctype_is_ref(ty))
             return want_ref ? lo_strdup(e->s) : lo_printf("(*%s)", e->s);
         return lo_strdup(e->s);
     }

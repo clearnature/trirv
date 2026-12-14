@@ -46,8 +46,8 @@ Node **l_class_order(Sema *S, Node *classes, int *n_out) {
 int l_ctor_is_copy(Node *ctor, const char *ckey) {
     if (!ctor || ast_count(ctor->items) != 1) return 0;
     CType *pty = ctor->items->ty;
-    return pty && ctype_kind(pty) == CTY_REF && ctype_pointee(pty) &&
-           ctype_kind(ctype_pointee(pty)) == CTY_CLASS &&
+    return pty && ctype_is_ref(pty) && ctype_pointee(pty) &&
+           type_kind(ctype_pointee(pty)) == TY_STRUCT &&
            !strcmp(ctype_name(ctype_pointee(pty)), ckey) &&
            ctype_is_const(ctype_pointee(pty));
 }
