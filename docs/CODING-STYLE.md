@@ -68,9 +68,11 @@
 反例：`cc/cc.c`（前缀冗余）、`cc/triv_declit.c`（前缀不一致）、`cc/trirv_cc_v2.c`（版本号入文件名）。
 正例：`cc/cc.c`、`cc/lex.c`、`cc/type.c`。
 
-现存的 `trirv_` 前缀是历史遗留（命名规范晚于文件创建）。**新文件从本规范生效起按上表命名**；
-存量重命名与 SPLIT-CC 拆分批一起做（目录名 = 命名空间，重命名是拆分的自然产物），
-计划见 [`SPLIT-CC-PLAN.md`](SPLIT-CC-PLAN.md)。
+现存的 `trirv_` 前缀是历史遗留（命名规范晚于文件创建）。**新文件从本规范生效起按上表命名**。
+存量已执行第一批（`494443b`）：`cc/trirv_cc.c → cc/cc.c`、`trirv_type.[ch] → type.[ch]`、
+`trirv_arena.[ch] → arena.[ch]`、`trirv_hir.h → hir.h`、`trirv_declit.c → declit.c`，全仓引用同步。
+剩余：`cc/` 内部拆分（lex/parse/sem/eval/emit/rec/asm/main，Wave 6）与 `libc-musl/musl_tri/`
+的 `*_tri` 一族（库目录单独一批）。见 [`SPLIT-CC-PLAN.md`](SPLIT-CC-PLAN.md)。
 
 ## 二、编译档
 
