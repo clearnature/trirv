@@ -41,7 +41,7 @@ typedef struct {
 typedef enum {
     H_NONE = 0,
     H_CONST, /* 常量：整数、TF45 raw、空指针。w 存值 */
-    H_SYM, /* 符号地址：全局对象、函数、字符串字面量。sym 存名字，w.lo 存非负加数 */
+    H_SYM, /* 符号地址：全局对象、函数、字符串字面量。symref 存名字与非负加数 */
     H_FRAME, /* 帧槽地址：形参、局部对象、编译器缓冲。slot 存槽号 */
     H_ADD, /* a + b。ty 是指针时，b 已换算成 tryte 偏移 */
     H_SUB, /* a - b。同上 */
@@ -107,6 +107,12 @@ typedef enum {
     H_CTX_STATIC /* 静态存储期初值与常量表达式 */
 } HirConvCtx;
 
+/* H_SYM 的符号名与加数要同时存在（union 放不下两样），单独一个池内对象。 */
+typedef struct HirSym {
+    const char *name;
+    HirWord addend;
+} HirSym;
+
 typedef struct HirNode HirNode;
 
 typedef struct HirCall {
@@ -126,7 +132,8 @@ struct HirNode {
     HirNode *c;
     union {
         HirWord w; /* H_CONST 的值；H_SYM 的加数 */
-        const char *sym; /* H_SYM、H_S_GOTO、H_S_TAG 的名字 */
+        const char *sym; /* H_S_GOTO、H_S_TAG 的名字 */
+        HirSym *symref; /* H_SYM：名字 + 加数 */
         int slot; /* H_FRAME、H_S_ALLOCA 的槽号 */
         int label; /* H_S_LABEL、H_S_JUMP、H_S_BRANCH 的标签号 */
         HirCall *call; /* H_CALL */
@@ -244,5 +251,8 @@ int hir_conv_classify(Type *from, Type *to, int ctx);
 typedef void (*HirDiagSink)(void *sink, const char *msg);
 void hir_diag_init(HirDiag *dg, HirDiagSink emit, void *sink);
 int hir_verify(const HirFunction *fn, HirDiag *dg);
+
+/* 构造层自检（TRV_HIR_SELFTEST=1 时 main 调用）：0 = 通过。 */
+int hir_selftest(void);
 
 #endif /* TRIRV_HIR_H */

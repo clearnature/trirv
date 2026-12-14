@@ -22,6 +22,7 @@
  * M1 ③（2026-12-05）：TypeCtx 接 Arena——Arena 先于类型内核并入自举单元。 */
 #include "arena.c"
 #include "type.c"
+#include "hir.c"
 
 /* ===================== CompileCtx（M2-2/S3）=====================
  * 显式上下文：聚合各模块状态的指针，并持有持久 Arena、函数级临时 Arena、类型上下文、
@@ -517,16 +518,7 @@ static const char* regname(int r){
 /* ===================== 词法分析 ===================== */
 /* 45-trit 全精度整型：宿主 gcc 用 tri_wide；自举（trirv_cc 编自身）用
  * 原生 45-trit long（9 tryte）。0.1.20 去 tri_wide 依赖的抽象层。 */
-#ifdef __TRIRV__
-typedef long tri_wide;
-/* guest 的 45-trit 无符号容器：max = 3^45-1（全 trit 2）。
- * 3^45 本身在 long 里会回绕成 0，故字面量溢出必须在累加前判。 */
-typedef unsigned long tri_uw;
-#define TRI_UMAX ((tri_uw)-1)
-#else
-typedef __int128 tri_wide;
-typedef unsigned __int128 tri_uw;
-#endif
+#include "wide.h"
 
 typedef enum { TK_EOF,TK_ID,TK_NUM,TK_STR,TK_KW,TK_OP,TK_ERR } TokKind;   /* TK_ERR：词法层已报错的字面量（S4） */
 /* 枚举常量（B7-e）：enum 成员 → 编译期值，迁入统一表 SK_ENUMC——parse_type 注册、
@@ -8504,11 +8496,11 @@ static const MutatorDef MUTATOR_REGISTRY[] = {
 
 /* DiagSink（G-M3-5 签名第三参）：每次校验的诊断落在这里，层 1/层 2 的实现（A12/A13）会在
  * 这里填具体原因；`who` 用于核对调用者与登记表一致（锁 5a'）。 */
-typedef struct { const char *who; int stage_bad; const char *last; } HirDiag;
-static HirDiag HIRV_DG_DROP  = {"drop_jump_to_next",0,NULL};
-static HirDiag HIRV_DG_RELBL = {"relabel_fns_order",0,NULL};
-static HirDiag HIRV_DG_PEEP  = {"peephole",0,NULL};
-static HirDiag HIRV_DG_TAIL  = {"tail(concat)",0,NULL};   /* A13 尾段整程序校验（不是 mutator，只校不改） */
+typedef struct { const char *who; int stage_bad; const char *last; } RecDiag;
+static RecDiag HIRV_DG_DROP  = {"drop_jump_to_next",0,NULL};
+static RecDiag HIRV_DG_RELBL = {"relabel_fns_order",0,NULL};
+static RecDiag HIRV_DG_PEEP  = {"peephole",0,NULL};
+static RecDiag HIRV_DG_TAIL  = {"tail(concat)",0,NULL};   /* A13 尾段整程序校验（不是 mutator，只校不改） */
 
 static const char* hir_stage_name(int s){
     switch(s){
@@ -8629,7 +8621,7 @@ static const char* hir_dom_desc(int dom){
     default:       return "不约束";
     }
 }
-static int hir_l1_check(long long r,int idx,HirDiag *dg){
+static int hir_l1_check(long long r,int idx,RecDiag *dg){
     int nitab=hir_itab_n();
     int kind=rec_kind(r),a=rec_a(r),b=rec_b(r),c=rec_c(r),ts=rec_tsrc(r);
     const char *why=NULL;
@@ -8718,7 +8710,7 @@ static int hir_l1_selftest(void){
     return bad;
 }
 
-static int hir_verify_record(int stage,HirDiag *dg){
+static int hir_verify_record(int stage,RecDiag *dg){
     int bad=0;
     if(stage==HIR_S3_DONE) return HIR_UNIMPL;          /* 已释放：不校（调用点已由 hir_verify_stage 拦下） */
     if(stage==HIR_S2_CONCAT){                          /* 已拼接：整程序记录流 */
@@ -8757,7 +8749,7 @@ static const char* hir_l2_name(long long r){
     if(ix<0||ix>=nitab||!ITAB[ix].n) return NULL;
     return ITAB[ix].n;
 }
-static void hir_l2_report(HirDiag *dg,int idx,const char *why,long long r){
+static void hir_l2_report(RecDiag *dg,int idx,const char *why,long long r){
     hir_l2_fails++;
     if(!hir_l2_quiet&&hir_l2_reports<HIR_L2_MAX_REPORT){
         hir_l2_reports++;
@@ -8772,7 +8764,7 @@ static void hir_l2_report(HirDiag *dg,int idx,const char *why,long long r){
  *   isfn=1 且 frame>0 → 查下界；
  *   isfn=1 且 frame==0 → 「帧大小未算出」（gen_func 中途失败或复位后未算），记 PARTIAL 不判 REJECT；
  *   isfn=1 且 frame=-1 → 该函数 need_frame 为假、本无栈帧，跳过偏移校验（合法态，不是 PARTIAL）。 */
-static int hir_l2_frame(long long r,int idx,const RecBlock *blk,HirDiag *dg){
+static int hir_l2_frame(long long r,int idx,const RecBlock *blk,RecDiag *dg){
     const char *n=hir_l2_name(r);
     if(!n) return 0;
     if(!blk->isfn) return 0;                         /* 普通块：无帧语义 */
@@ -8966,7 +8958,7 @@ static int hir_l3_selftest(void){
     return bad;
 }
 
-static int hir_l2_labels(HirDiag *dg){
+static int hir_l2_labels(RecDiag *dg){
     int natom=CG.NATOM, bad=0;
     if(!CG.RECF||natom<=0) return 0;
     unsigned char *def=calloc((size_t)natom,1);
@@ -9001,7 +8993,7 @@ static int hir_l2_labels(HirDiag *dg){
  *   S1_ORD    → 普通块 + 已平移函数块混编视图：同一套帧内偏移判据，isfn 位逐个块决定跑不跑；
  *   S2        → 整程序：标签定义唯一 + 本地标签可解析（块已释放，块级层 2 已不可能）；
  *   S3        → 已释放：不校验（返回 UNIMPL，绝不返回 CLOSED —— 对已释放对象说「通过」就是假绿）。 */
-static int hir_verify_function(int stage,HirDiag *dg){
+static int hir_verify_function(int stage,RecDiag *dg){
     int bad=0, sk0=hir_l2_skipped;
     if(stage==HIR_S3_DONE) return HIR_UNIMPL;
     if(stage==HIR_S1_FN||stage==HIR_S1_ORD){
@@ -9111,7 +9103,7 @@ static int hir_ptr_in_blocks(const RecBlock *o){
     for(int b=0;b<nl;b++) if(hir_live_at(b)==o) return 1;
     return 0;
 }
-static int hir_verify_stage(const RecBlock *obj,int want,HirDiag *dg){
+static int hir_verify_stage(const RecBlock *obj,int want,RecDiag *dg){
     const char *vm=getenv("TRV_VERIFY");
     int strict = (vm && !strcmp(vm,"strict"));
     const char *who = (dg&&dg->who)? dg->who : "?";
@@ -9170,7 +9162,7 @@ static void hir_verify_report(void){
  * 另有五档阶段判定的正向核对（S0/S1a/S1b/S2/S3 各一次）。 */
 static int hir_stage_selftest(void){
     int n=0, bad=0;
-    HirDiag dg;
+    RecDiag dg;
     long long *s_recf=CG.RECF; int s_n=CG.NREC;
     RecBlock *s_bl=CG.BLOCKS; int s_nb=CG.NBLOCKS, s_cb=CG.CAPBLOCKS;
     RecBlock *s_fb=CG.FBLOCKS; int s_nfb=CG.NFBLOCKS;
@@ -16024,6 +16016,8 @@ int main(int argc,char**argv){
     { const char*st=getenv("TRV_HIR_SELFTEST");          /* M3-3c A12/A13/A15 白盒探针：层 1 + 层 2 + 阶段判定 */
       if(st&&*st){ int b1=hir_l1_selftest(); int b2=hir_l2_selftest(); int b3=hir_stage_selftest();
                    return (b1+b2+b3)?91:0; } }
+    { const char*st=getenv("TRV_HIR_NODE_SELFTEST");     /* M3-06：Typed-HIR 构造层自检 */
+      if(st&&*st) return hir_selftest(); }
     { const char*st=getenv("TRV_FREG_SELFTEST");     /* 02b-0：F 寄存器面（FRTAB + freg_ck） */
       if(st&&*st) return freg_selftest()?92:0; }
     { const char*st=getenv("TRV_FCODE_SELFTEST");    /* B3-1：F 算术机器码与权威 ISA 逐位一致 */

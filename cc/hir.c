@@ -1,0 +1,265 @@
+/* hir.c —— Typed-HIR 构造层（M3-06 / F2-a 第一批；契约见 hir.h）。
+ *
+ * 这一批只落「构造 + 分类」：节点分配器、构造器、转换判据与自检。降级（lower_*）
+ * 与机械发射（emit_expr）在下一批接入；当前不改变任何既有产物路径。
+ * 自举子集：纯 ISO C、无变长数组、无二元位运算；函数 ≤ 500 行。
+ * 独立可编译：只依赖 wide.h / type.h / arena.h / hir.h。 */
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+
+#include "wide.h"
+#include "arena.h"
+#include "type.h"
+#include "hir.h"
+
+struct HirCtx {
+    TypeCtx *types;
+    Arena pool;
+    int next_label;
+};
+
+struct HirDiag {
+    HirDiagSink emit;
+    void *sink;
+    int n;
+};
+
+HirCtx *hir_ctx_new(TypeCtx *types) {
+    HirCtx *hc = calloc(1, sizeof *hc);
+    if (!hc) return NULL;
+    hc->types = types;
+    hc->next_label = 1;
+    arena_init(&hc->pool, 4096);
+    return hc;
+}
+
+void hir_ctx_free(HirCtx *hc) {
+    if (!hc) return;
+    arena_destroy(&hc->pool);
+    free(hc);
+}
+
+static HirNode *hir_new(HirCtx *hc, int op) {
+    HirNode *n;
+    if (!hc) return NULL;
+    n = arena_alloc_zero(&hc->pool, sizeof *n);
+    if (!n) return NULL;
+    n->op = op;
+    return n;
+}
+
+/* ---- 值节点 ---- */
+HirNode *hir_const(HirCtx *hc, Type *ty, HirWord w) {
+    HirNode *n = hir_new(hc, H_CONST);
+    if (n) { n->ty = ty; n->u.w = w; }
+    return n;
+}
+
+HirNode *hir_sym(HirCtx *hc, const char *name, HirWord addend) {
+    HirNode *n = hir_new(hc, H_SYM);
+    HirSym *s;
+    if (!n) return NULL;
+    s = arena_alloc_zero(&hc->pool, sizeof *s);
+    if (!s) return NULL;
+    s->name = name;
+    s->addend = addend;
+    n->u.symref = s;
+    return n;
+}
+
+HirNode *hir_frame(HirCtx *hc, int slot) {
+    HirNode *n = hir_new(hc, H_FRAME);
+    if (n) n->u.slot = slot;
+    return n;
+}
+
+HirNode *hir_bin(HirCtx *hc, int op, HirNode *a, HirNode *b) {
+    HirNode *n = hir_new(hc, H_BIN);
+    if (n) { n->sub = op; n->a = a; n->b = b; n->ty = a ? a->ty : NULL; }
+    return n;
+}
+
+HirNode *hir_fbin(HirCtx *hc, int op, HirNode *a, HirNode *b) {
+    HirNode *n = hir_new(hc, H_FBIN);
+    if (n) { n->sub = op; n->a = a; n->b = b; n->ty = a ? a->ty : NULL; }
+    return n;
+}
+
+/* is_float 非零：H_FCMP，否则 H_ICMP；结果类型由调用方在 ty 上给 int（这里不造类型）。 */
+HirNode *hir_cmp(HirCtx *hc, int is_float, int op, HirNode *a, HirNode *b) {
+    HirNode *n = hir_new(hc, is_float ? H_FCMP : H_ICMP);
+    if (n) { n->sub = op; n->a = a; n->b = b; n->ty = NULL; }
+    return n;
+}
+
+HirNode *hir_conv(HirCtx *hc, int conv, Type *to, HirNode *a) {
+    HirNode *n = hir_new(hc, H_CONV);
+    if (n) { n->sub = conv; n->ty = to; n->a = a; }
+    return n;
+}
+
+HirNode *hir_load(HirCtx *hc, Type *obj_ty, unsigned quals, HirNode *addr) {
+    HirNode *n = hir_new(hc, H_LOAD);
+    if (n) { n->ty = obj_ty; n->quals = quals; n->a = addr; }
+    return n;
+}
+
+HirNode *hir_call(HirCtx *hc, Type *fty, HirNode *callee, HirNode *sret_buf,
+                  HirNode **args, int nargs) {
+    HirNode *n = hir_new(hc, H_CALL);
+    HirCall *c;
+    if (!n) return NULL;
+    c = arena_alloc_zero(&hc->pool, sizeof *c);
+    if (!c) return NULL;
+    c->fty = fty;
+    c->sret_buf = sret_buf;
+    c->nargs = nargs;
+    if (nargs > 0 && args) {
+        c->args = arena_alloc_zero(&hc->pool, (size_t)nargs * sizeof(HirNode *));
+        if (!c->args) return NULL;
+        memcpy(c->args, args, (size_t)nargs * sizeof(HirNode *));
+    }
+    n->a = callee;
+    n->ty = fty ? type_ret(fty) : NULL;
+    n->u.call = c;
+    return n;
+}
+
+HirNode *hir_stmt(HirCtx *hc, int op, HirNode *a, HirNode *b, HirNode *c) {
+    HirNode *n = hir_new(hc, op);
+    if (n) { n->a = a; n->b = b; n->c = c; }
+    return n;
+}
+
+int hir_slot_new(HirFunction *fn, Type *ty, int kind, int align) {
+    HirSlot *ns;
+    int n;
+    if (!fn) return -1;
+    n = fn->nslots;
+    ns = realloc(fn->slots, (size_t)(n + 1) * sizeof(HirSlot));
+    if (!ns) return -1;
+    fn->slots = ns;
+    ns[n].ty = ty;
+    ns[n].kind = kind;
+    ns[n].align = align;
+    fn->nslots = n + 1;
+    return n;
+}
+
+/* ---- 转换判据（契约要求的唯一入口；语义与 conv_narrow_const 同一张表）---- */
+static int hir_is_float_kind(TypeKind k) {
+    return k == TY_FLOAT || k == TY_DOUBLE || k == TY_LDOUBLE;
+}
+
+static int hir_is_int_kind(TypeKind k) {
+    switch (k) {
+    case TY_BOOL: case TY_TBOOL: case TY_CHAR: case TY_SCHAR: case TY_UCHAR:
+    case TY_SHORT: case TY_USHORT: case TY_INT: case TY_UINT: case TY_LONG:
+    case TY_ULONG: case TY_LLONG: case TY_ULLONG: case TY_BITINT:
+    case TY_TINT: case TY_TINT2: case TY_ENUM:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+int hir_conv_classify(Type *from, Type *to, int ctx) {
+    TypeKind fk, tk;
+    int fs, ts;
+    (void)ctx;
+    if (!from || !to) return H_CONV_ILLEGAL;
+    fk = type_kind(from);
+    tk = type_kind(to);
+    if (fk == TY_ERROR || tk == TY_ERROR || fk == TY_VOID || tk == TY_VOID) return H_CONV_ILLEGAL;
+    if (fk == TY_ARRAY || fk == TY_FUNC || tk == TY_ARRAY || tk == TY_FUNC) return H_CONV_ILLEGAL;
+    if (fk == TY_STRUCT || fk == TY_UNION || tk == TY_STRUCT || tk == TY_UNION) return H_CONV_ILLEGAL;
+    if (fk == TY_COMPLEX || tk == TY_COMPLEX) return H_CONV_ILLEGAL;
+    /* 指针之间：表示相同 */
+    if (fk == TY_PTR && tk == TY_PTR) return H_CONV_NONE;
+    /* 指针 ↔ 整数：只许显式强转（与 eval_cast 的默认路径一致） */
+    if (fk == TY_PTR || tk == TY_PTR)
+        return (fk == TY_PTR && tk != TY_PTR && hir_is_int_kind(tk) && ctx == H_CTX_CAST)
+            || (tk == TY_PTR && fk != TY_PTR && hir_is_int_kind(fk) && ctx == H_CTX_CAST)
+            ? H_CONV_PTRINT : H_CONV_ILLEGAL;
+    if (!hir_is_float_kind(fk) && !hir_is_int_kind(fk)) return H_CONV_ILLEGAL;
+    if (!hir_is_float_kind(tk) && !hir_is_int_kind(tk)) return H_CONV_ILLEGAL;
+    /* 到 _Bool / __tbool：真值转换 */
+    if (tk == TY_BOOL || tk == TY_TBOOL) return H_CONV_TRUTH;
+    fs = hir_is_float_kind(fk);
+    ts = hir_is_float_kind(tk);
+    if (fs != ts) return fs ? H_CONV_F2I : H_CONV_I2F;
+    if (fk == tk) return H_CONV_NONE;
+    {
+        unsigned sf = type_size(from), st = type_size(to);
+        if (st < sf) return H_CONV_TRUNC;
+        if (st > sf) return H_CONV_EXT;
+    }
+    return H_CONV_NONE;
+}
+
+/* ---- 类型关口：本批不实现（返回 -1 = 层未实现，契约允许）---- */
+void hir_diag_init(HirDiag *dg, HirDiagSink emit, void *sink) {
+    if (!dg) return;
+    dg->emit = emit;
+    dg->sink = sink;
+    dg->n = 0;
+}
+
+int hir_verify(const HirFunction *fn, HirDiag *dg) {
+    (void)fn;
+    (void)dg;
+    return -1;
+}
+
+/* ---- 自检：构造器与判据的形态检查（TRV_HIR_SELFTEST=1）---- */
+static int hpass = 0, hfail = 0;
+#define HCHECK(c, t) do { if (c) { hpass++; } else { hfail++; printf("HST_FAIL %s\n", t); } } while (0)
+
+int hir_selftest(void) {
+    TypeCtx *ty = type_ctx_new(NULL);
+    HirCtx *hc = hir_ctx_new(ty);
+    Type *it, *db, *bo, *pt, *ch;
+    HirNode *one, *x, *sum, *cnv, *ld, *st, *cmp, *sym;
+    HirWord w;
+    HCHECK(ty != NULL && hc != NULL, "ctx");
+    if (!ty || !hc) return 1;
+    it = type_basic(ty, TY_INT);
+    ch = type_basic(ty, TY_CHAR);
+    db = type_basic(ty, TY_DOUBLE);
+    bo = type_basic(ty, TY_BOOL);
+    pt = type_ptr(ty, it, 0);
+    memset(&w, 0, sizeof w);
+    w.lo = 1;
+    one = hir_const(hc, it, w);
+    x = hir_frame(hc, 0);
+    x->ty = it;
+    sum = hir_bin(hc, H_OP_ADD, x, one);
+    cnv = hir_conv(hc, H_CONV_I2F, db, sum);
+    ld = hir_load(hc, it, 0, x);
+    st = hir_stmt(hc, H_S_STORE, x, sum, NULL);
+    cmp = hir_cmp(hc, 0, H_CMP_EQ, x, one);
+    sym = hir_sym(hc, "g", w);
+    HCHECK(one && one->op == H_CONST && one->u.w.lo == 1, "const");
+    HCHECK(sum && sum->op == H_BIN && sum->a == x && sum->b == one && sum->ty == it, "bin");
+    HCHECK(cnv && cnv->op == H_CONV && cnv->sub == H_CONV_I2F && cnv->ty == db, "conv-node");
+    HCHECK(ld && ld->op == H_LOAD && ld->ty == it && ld->a == x, "load");
+    HCHECK(st && st->op == H_S_STORE && st->a == x && st->b == sum, "stmt");
+    HCHECK(cmp && cmp->op == H_ICMP && cmp->sub == H_CMP_EQ, "cmp");
+    HCHECK(sym && sym->op == H_SYM && sym->u.symref && !strcmp(sym->u.symref->name, "g"), "sym");
+
+    HCHECK(hir_conv_classify(it, it, H_CTX_CAST) == H_CONV_NONE, "c-none");
+    HCHECK(hir_conv_classify(it, db, H_CTX_CAST) == H_CONV_I2F, "c-i2f");
+    HCHECK(hir_conv_classify(db, it, H_CTX_CAST) == H_CONV_F2I, "c-f2i");
+    HCHECK(hir_conv_classify(db, bo, H_CTX_COND) == H_CONV_TRUTH, "c-truth");
+    HCHECK(hir_conv_classify(it, ch, H_CTX_CAST) == H_CONV_TRUNC, "c-trunc");
+    HCHECK(hir_conv_classify(ch, it, H_CTX_CAST) == H_CONV_EXT, "c-ext");
+    HCHECK(hir_conv_classify(it, pt, H_CTX_CAST) == H_CONV_PTRINT, "c-ptrint");
+    HCHECK(hir_conv_classify(it, pt, H_CTX_INIT) == H_CONV_ILLEGAL, "c-ptr-illegal");
+    HCHECK(hir_conv_classify(pt, it, H_CTX_CAST) == H_CONV_PTRINT, "c-ptrint2");
+
+    hir_ctx_free(hc);
+    type_ctx_free(ty);
+    printf("hir 自检：%d PASS / %d FAIL\n", hpass, hfail);
+    return hfail ? 1 : 0;
+}

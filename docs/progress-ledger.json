@@ -3097,6 +3097,22 @@
    "heap_peak_tryte": 23454855,
    "heap_note": "46.7%（tests/selfhost_heap.py 实测 23454855 / 50266112 tryte；较前一笔升 3,748 tryte，纯注释路径长度差异；按实测记账）",
    "decision": "去前缀第三批，落地「目录=命名空间、文件名=职责」到测试与库目录：tests/ 下 238 个 trirv_*.py 与 4 个 corpus 白盒文件去掉项目前缀（runner 注册表、HEAVY 集合、impact 分流、文档引用同批改）；libc-musl 的 musl_tri/arch/stdio 目录与 tri_stdio.c/atomic_tri.h/syscall_tri.h 去掉 tri 标记；batch_musl_tri_tcc.py→batch_musl_tcc.py、isa/gen_tri_isa_h.py→gen_isa_h.py、cpp/c/port/tri_port_rt.c→port_rt.c、solver/c 三个 *_tri.c 去后缀；根目录 14 个兼容符号链接删除（仓内引用已走新路径）。保留的 tri/trit 属领域词或冻结工具名：tinycc/tri-isa.h 与 tri-tcc 全列（ADR-17 冻结）、trit（三值数字单位）、tri_isa_guard/tri_musl_e2e/tri_tcc_e2e（指 tri-tcc 列与 tri-isa.h），已在 CODING-STYLE 例外段写明。验收：py_compile 全过；受影响的 musl_rewrite/qsort_rewrite/strtol_rewrite/p_trit/tri_musl/tri_tcc/bignum/gf3 套件单测全绿；tri-isa 守卫 113/0（重新生成头）；std_lock 与全量套件见下一条。"
+  },
+  {
+   "batch": "M3-06a Typed-HIR 构造层落地（2026-12-14）：cc/wide.h 抽出宽整数、cc/hir.c 新建（构造器/分类/自检）、unity include、TRV_HIR_NODE_SELFTEST 自检 17/0",
+   "commit": "本笔（M3-06a）",
+   "src_sha256_16": "3b79a1950ff5a32c",
+   "lines": 16484,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23633703,
+   "heap_note": "47.0%（tests/selfhost_heap.py 实测 23633703 / 50266112 tryte；较前一笔 +178,848 tryte，来源是 hir.c 进入 unity 后的解析/节点成本；M3-06 预算 0.8M 内；按实测记账）",
+   "decision": "F2-a 第一批：把宽整数从 cc.c 抽到 cc/wide.h（宿主 __int128 / guest long 的条件两行，红线③站点随迁并只减不增），新建 cc/hir.c 作为可独立编译的构造层——HirCtx（arena 池）、HirNode 构造器（const/sym/frame/bin/fbin/cmp/conv/load/call/stmt）、HirSlot 追加、hir_conv_classify（NONE/EXT/TRUNC/I2F/F2I/TRUTH/PTRINT/ILLEGAL，含指针仅强转上下文）与 hir_verify 占位（-1 未实现）。cc.c 以 #include \"hir.c\" 进 unity；契约 hir.h 增加 HirSym（H_SYM 同时带名与加数）与 hir_selftest。主入口新增 TRV_HIR_NODE_SELFTEST 白盒钩子（与既有记录级 TRV_HIR_SELFTEST 分开）。冲突处理：cc.c 原记录级 HirDiag 改名 RecDiag，避免与契约类型撞名。验收：TRV_HIR_NODE_SELFTEST 17/0；std_lock、diffid、Golden、L3 见下；降级与发射下一批接入，本批不改变任何既有产物路径。"
   }
  ]
 }

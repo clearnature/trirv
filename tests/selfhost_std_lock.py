@@ -151,7 +151,7 @@ SUBSYSTEM_DIRS = ("ctx", "lex", "type", "sema", "hir", "cg")
 # cc/ 下的目标侧代码（guest 运行库/固件/工具）：归 LANG-02 与 L3 管，不是编译器实现
 # 去前缀后的编译器核心源码（2026-12-14 命名规范化；不再靠 trirv_ 前缀识别）。
 CORE_SOURCES = {"cc.c", "cc.h", "type.c", "type.h", "arena.c", "arena.h",
-                "hir.c", "hir.h", "declit.c", "declit.h"}
+                "hir.c", "hir.h", "wide.h", "declit.c", "declit.h"}
 
 NON_COMPILER_SOURCES = {
     "bchar_libc.c", "bin.c", "binmem.c", "busybox.c", "crt.c",
@@ -239,8 +239,8 @@ TOKEN_EXCEPTIONS = {
     # 这是实现源码对非 ISO C99 的**唯一现存依赖**：没有 __int128 的严格 C99 宿主
     # （如 MSVC、32 位目标）编不出宿主版 trirv_cc——Stage0 种子可移植性的待办项。
     "__int128": (
-        ("cc/cc.c", "typedef __int128 tri_wide;"),
-        ("cc/cc.c", "typedef unsigned __int128 tri_uw;"),
+        ("cc/wide.h", "typedef __int128 tri_wide;"),
+        ("cc/wide.h", "typedef unsigned __int128 tri_uw;"),
     ),
 }
 
@@ -1468,8 +1468,8 @@ int main(int argc, char **argv){
     ex_ok = "typedef __int128 tri_wide;\n"
     ex_bad = ("typedef __int128 tri_wide;\n"
               "static tri_wide sh(tri_wide a){ return (__int128)(a >> 1); }\n")
-    h1, _ = lint_source(ex_ok, "cc/cc.c")
-    h2, _ = lint_source(ex_bad, "cc/cc.c")
+    h1, _ = lint_source(ex_ok, "cc/wide.h")
+    h2, _ = lint_source(ex_bad, "cc/wide.h")
     check("D 例外表精确到行：登记行放行、同 token 出现在别处即报",
           not h1 and any("__int128" in h[2] for h in h2))
     check("D POSIX 白名单解析：strdup 放行、其它拒绝",
@@ -1480,12 +1480,12 @@ int main(int argc, char **argv){
     tmp = _bootstrap.run_dir()
     tmp_cc = os.path.join(tmp, "cc")
     for rel in ("cc.c", "type.c", "type.h", "arena.c", "arena.h",
-                "trirv_hir.c", "libc.c", "guest_math.c", "cc.py", "notes.md",
+                "hir.c", "wide.h", "libc.c", "guest_math.c", "cc.py", "notes.md",
                 "ctx/trirv_ctx.c", "hir/pass_layout.c", "tools/trirv_tool.c", "cc/__pycache__/x.c"):
         p = os.path.join(tmp_cc, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         open(p, "w").close()
-    must = {"arena.c", "arena.h", "trirv_hir.c", "ctx/trirv_ctx.c", "hir/pass_layout.c"}
+    must = {"arena.c", "arena.h", "hir.c", "wide.h", "ctx/trirv_ctx.c", "hir/pass_layout.c"}
     must_not = {"libc.c", "guest_math.c", "cc.py", "notes.md",
                 "tools/trirv_tool.c", "cc/__pycache__/x.c"}
     found = set(compiler_sources(tmp_cc))
