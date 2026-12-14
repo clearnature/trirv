@@ -24,7 +24,7 @@ VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 PY = os.path.join(ROOT, "cpp", "transpiler.py")
 CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
           "-Dtrue=1", "-Dfalse=0", "-D__TRIRV__=1",
-          "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "tinycc/include"]
+          "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "cc", "-I", "tinycc/include"]
 LIBS = ["cpp/c/port/tri_port_rt.c", "cc/trirv_libc.c", "cc/trirv_musl.c",
         "cpp/c/port_tcc/syscall_shim.c"]
 ABI_WANT = "int=9 long=9 ll=9 short=9 char=1 ptr=9; short-int=1"
@@ -60,7 +60,7 @@ def build_tricpp(out):
         os.remove(trv)
     srcs = sorted(os.path.join("cpp", "c", f)
                   for f in os.listdir(os.path.join(ROOT, "cpp", "c"))
-                  if f.endswith(".c"))
+                  if f.endswith(".c")) + ["cc/trirv_type.c", "cc/trirv_arena.c"]
     r = run([TCC] + CFLAGS + srcs + LIBS
             + ["-o", os.path.relpath(trv, ROOT)], timeout=300)
     if r.returncode != 0:

@@ -54,10 +54,14 @@ def build_tricpp(out=None):
         for f in srcs:
             fp.write(open(os.path.join(ROOT, "cpp", "c", f), errors="replace").read())
             fp.write("\n")
+        # W1b：共享类型层与 arena 与前端同一 TU（S2 构建窗口）
+        for m in ("cc/trirv_type.c", "cc/trirv_arena.c"):
+            fp.write(open(os.path.join(ROOT, m), errors="replace").read())
+            fp.write("\n")
 
     env = dict(os.environ, TRV_FORMAT="1")
     r = subprocess.run([CC, amalgam, trv, "-l", libc, "-l", musl, "-l", rt,
-                        "-I", "cpp/c/port", "-I", "cpp/c"],
+                        "-I", "cpp/c/port", "-I", "cpp/c", "-I", "cc"],
                        capture_output=True, text=True, timeout=300, cwd=ROOT,
                        env=env)
     if r.returncode != 0:

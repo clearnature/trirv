@@ -96,6 +96,10 @@ def _toolline(cmd):
         return "?"
 
 
+SHARED_SRCS = ["cc/trirv_type.c", "cc/trirv_type.h", "cc/trirv_arena.c",
+               "cc/trirv_arena.h", "cc/trirv_hir.h"]   # W1b：tricpp 链接共享类型层，进缓存键
+
+
 def _key(extra):
     h = hashlib.sha256()
     files = sorted(glob.glob(os.path.join(CSRC, "**", "*.c"), recursive=True)
@@ -104,6 +108,12 @@ def _key(extra):
         h.update(os.path.relpath(f, ROOT).encode())
         with open(f, "rb") as fp:
             h.update(fp.read())
+    for rel in SHARED_SRCS:
+        fp = os.path.join(ROOT, rel)
+        if os.path.exists(fp):
+            h.update(rel.encode())
+            with open(fp, "rb") as fh:
+                h.update(fh.read())
     h.update(HOSTCC.encode())
     h.update(_toolline([HOSTCC, "--version"]).encode())
     h.update("\0".join(extra).encode())
@@ -127,7 +137,8 @@ def build_cport(extra=None, timeout=300):
         base = target[:-len(EXE)] if EXE else target
         tmp = base + f".tmp.{os.getpid()}" + EXE
         cmd = ([HOSTCC, "-std=gnu11", "-O2"] + extra
-               + ["-I", CSRC, "-o", tmp] + srcs)
+               + ["-I", CSRC, "-I", os.path.join(ROOT, "cc"), "-o", tmp] + srcs
+               + [os.path.join(ROOT, f) for f in SHARED_SRCS if f.endswith(".c")])
         r = subprocess.run(cmd, capture_output=True, text=True,
                            timeout=timeout)
         if r.returncode != 0:
