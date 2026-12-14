@@ -1,4 +1,4 @@
-# SPLIT-CC：`trirv_cc.c` 单文件拆分计划（Wave 6 独立批）
+# SPLIT-CC + RENAME：`trirv_cc.c` 拆分与去冗余前缀（Wave 6 独立批）
 
 2026-12-14 用户裁决。**Wave 4 不拆**；本页只把时机、路径、代价与硬约束定下来，
 等 M4 W1b 换底与 M3-07 语句 IR 稳定后再开工。
@@ -35,6 +35,33 @@
 假痛点：编译慢（2–3 秒）、内存大（46.7% 是 guest 堆，与源文件大小无关）、不能跳转
 （LSP 可用，只是慢）、「单文件无法模块化」（命名规范 + 锁已在做）。
 
+## 三½、重命名：目录即命名空间（2026-12-14 追加裁决）
+
+`cc/` 目录已经表达项目命名空间，文件名再加 `trirv_` 是冗余；现存三种前缀风格
+（`trirv_` / `triv_` / 无前缀 + `_tri`）本身是命名失控的证据。**重命名与拆分同步做**，
+不单独做——自举脚本、标准锁行锚、账本行号引用、文档锚点、三列探针都硬编码了文件名，
+单独改名的成本比拆分还高；拆一个文件顺手改一个名字是自然产物。
+
+目标命名（与 [`CODING-STYLE.md`](CODING-STYLE.md)「文件命名规范」一致）：
+
+```text
+cc/
+  cc.c      ← 原 trirv_cc.c（unity include 入口，< 100 行）
+  cc.h      ← 主头文件
+  lex.c     parse.c   sem.c    eval.c
+  emit.c    rec.c     asm.c    main.c
+  type.c    ← 原 trirv_type.c
+  type.h
+  arena.c   ← 原 trirv_arena.c
+  hir.c     ← 原 trirv_hir.c（M3-06 落地后）
+  declit.c  ← 原 triv_declit.c
+libc-musl/musl_tri/
+  strtod.c  ← 原 strtod_tri.c（目录已表达 musl_tri）
+```
+
+**过渡期不单独改 `triv_declit.c` → `trirv_declit.c`**：那会多一次全仓锚点改动，且 Wave 6 最终
+名字是 `declit.c`；一步到位比改两次省。新增文件从现在起遵守命名规范，不再产生 `trirv_` 前缀。
+
 ## 四、拆分路径：unity include 分区（不做真正多文件编译）
 
 ```text
@@ -62,10 +89,18 @@ cc/
 ```text
 Wave 4：M4-04（W1b 换底）+ M3-06（F2-a 表达式 IR）
 Wave 5：M4-05（W2 类型映射）+ M3-07（F2-b 语句 IR）
-Wave 6（独立批）：SPLIT-CC
-  顺序：lex → parse → sem → eval → emit → rec → asm → main
-  每个文件拆出后跑 diffid 逐字节恒等
-  拆完 trirv_cc.c 只剩 #include，< 100 行
+Wave 6（独立批）：SPLIT-CC + RENAME（每步独立提交，红即回滚该步）
+  Step 1  trirv_cc.c → cc.c（只改名 + 更新全部引用）
+  Step 2  lex 部分 → lex.c        Step 3  parse → parse.c
+  Step 4  sem → sem.c            Step 5  eval → eval.c
+  Step 6  emit → emit.c          Step 7  rec → rec.c
+  Step 8  asm → asm.c            Step 9  main → main.c
+  Step 10 trirv_type.c → type.c  Step 11 trirv_arena.c → arena.c
+  Step 12 trirv_hir.c → hir.c    Step 13 triv_declit.c → declit.c
+  Step 14 strtod_tri.c → strtod.c
+  Step 15 cc.c 只剩 #include，< 100 行
+  Step 16 全量门禁 + 账本 + 推送
+  每步验收：diffid 逐字节恒等 + L3 + 标准锁（行锚同步改）
 ```
 
 不在 Wave 4 拆的理由：Wave 4 已在改架构（换底 + 新 IR 模块），纯重构混进去回滚成本翻倍；
@@ -90,6 +125,6 @@ Wave 6（独立批）：SPLIT-CC
 
 ## 八、一句话
 
-16,490 行是真实维护压力但属已知技术债；路径是 unity include 分区，编译与自举链不变；
-时机是 Wave 6 独立批（M4-05 / M3-07 之后）；每拆一个文件 diffid 逐字节恒等 + L3 +
-标准锁 + 风格门；风险太大就只拆 lex/parse/emit 或先加逻辑分节注释。
+16,490 行是真实维护压力但属已知技术债；路径是 unity include 分区 + 去 `trirv_` 冗余前缀，
+编译与自举链不变；时机是 Wave 6 独立批（M4-05 / M3-07 之后），改名与拆分同步、每步独立提交；
+每步 diffid 逐字节恒等 + L3 + 标准锁 + 风格门；风险太大就只拆 lex/parse/emit 或先加逻辑分节注释。

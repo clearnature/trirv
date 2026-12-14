@@ -1111,6 +1111,10 @@ TriPhase hir_verify_record(const Rec *r, const TypeCtx *tc, DiagSink *d);
 **违反检测**：锁 L11——名单里的名字在 `trirv_type.c` 都有定义、`cc/trirv_cc.c` 里 0 个调用点（不论是否在 `#ifdef` 里、
 运行时是否可达）、`trirv_type.c` 里预留组之外 0 个调用点、名单与本节同源；含能红自证。
 
+**口径加注（2026-12-14，W1b / S2）**：L11 只扫 `cc/trirv_cc.c` 的 C 编译器生产路径。C++ 前端（`cpp/c`）
+在 W1b 换底后合法使用 `type_ref` / `type_is_ref` / `type_quals` / `type_struct_incomplete` 等预留组 API
+（`cpp_types.c` 的构造与访问器），属设计范围，不算生产路径调用；`cpp/c` 不参与 L11 的扫描面。
+
 **变更条件**：只有 M5 路线明确放弃 C++ 前端时才整批删除；删时连带白盒用例（`trirv_cc_type_unit`）一并处理。
 新增预留函数：同一笔写进上表与锁的 `M5_RESERVE`。
 

@@ -192,7 +192,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 | M4-07 X0 覆盖率 + 异常 RFC | m4 | 待开 | —— | —— | —— | —— |
 | M4-08 W4 退役 `cpp/src` + X1–X2 | m4 | 待开 | —— | —— | —— | —— |
 | FMT-01 存量格式化静态窗口 | main | 待开（M3-10 后） | —— | —— | —— | —— |
-| SPLIT-CC 单文件拆分（unity include 分区） | main | 待开（Wave 6：M4-05 / M3-07 后） | —— | —— | —— | —— |
+| SPLIT-CC + RENAME 拆分与去前缀（unity include 分区） | main | 待开（Wave 6：M4-05 / M3-07 后） | —— | —— | —— | —— |
 | SPLIT-CC 备选：只拆 lex / parse / emit 或逻辑分节注释 | main | 备选（风险过大时） | —— | —— | —— | —— |
 
 同步点：**S1**（Wave 1 末）、**S2**（M4-04 / 构建脚本）、**S3**（M3-08 / IR 出口）、**S4**（M3-10 收官）。每个同步点跑跨线联合门禁（快车道五类 + std_lock + Golden 130 + l2_tcc + census，有 `cc/` 改动加 L3），并刷新四份台账。
@@ -226,7 +226,10 @@ PASS 239 / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS**；tag `wave3-comple
 不与代码改动混；ABI 表冻结（改必走 RFC）；新代码过格式门与 `-std=c23 -pedantic -pedantic-errors
 -Wall -Wextra -Werror` 零警告；堆预算见 I-39（单线 1.5M / 0.8M，50% 红线，S3 前 48.5% 暂停带）。
 
-**SPLIT-CC（2026-12-14 用户裁决）**：`trirv_cc.c` 16,490 行是已知技术债（自举链 + unity 的必然产物），
-不在 Wave 4 拆。计划与硬约束见 [`SPLIT-CC-PLAN.md`](SPLIT-CC-PLAN.md)：Wave 6 独立批，按
-lex → parse → sem → eval → emit → rec → asm → main 逐文件拆，每拆一个文件 diffid 逐字节恒等 + L3 +
-标准锁 + 风格门；风险过大退到只拆 lex / parse / emit，或先加逻辑分节注释。
+**SPLIT-CC + RENAME（2026-12-14 用户裁决两次）**：`trirv_cc.c` 16,490 行是已知技术债（自举链 + unity
+的必然产物），不在 Wave 4 拆。计划与硬约束见 [`SPLIT-CC-PLAN.md`](SPLIT-CC-PLAN.md)：Wave 6 独立批，
+**改名与拆分同步**——`trirv_cc.c` → `cc.c`，然后按 lex → parse → sem → eval → emit → rec → asm → main
+逐文件拆，再 `trirv_type.c` → `type.c`、`trirv_arena.c` → `arena.c`、`trirv_hir.c` → `hir.c`、
+`triv_declit.c` → `declit.c`、`strtod_tri.c` → `strtod.c`。每步独立提交，验收 = diffid 逐字节恒等 +
+L3 + 标准锁（行锚同步改）+ 风格门。文件命名规范已写入 [`CODING-STYLE.md`](CODING-STYLE.md)，
+新文件即刻生效；存量不单独改名（一步到位，避免改两次）。
