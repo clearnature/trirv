@@ -196,7 +196,7 @@ static Node *p_primary_body(void) {
                 int ntargs = 0;
                 for (;;) {
                     CType *a = p_parse_type();
-                    if (ntargs < 64) arr[ntargs] = ctype_copy(a);
+                    if (ntargs < 64) arr[ntargs] = (a);
                     ntargs++;
                     if (!P_accept("PUNCT", ",")) break;
                 }
@@ -206,7 +206,7 @@ static Node *p_primary_body(void) {
                 P_expect("PUNCT", ")");
                 CType **tarr = malloc(sizeof(CType *) * (size_t)ntargs);
                 for (int i = 0; i < ntargs; i++)
-                    tarr[i] = ctype_copy(arr[i]);
+                    tarr[i] = (arr[i]);
                 Node *fc = ast_new(NK_FREECALL, t->line);
                 fc->s = strdup(nm); fc->items = args;
                 fc->targs = tarr; fc->ntargs = ntargs;

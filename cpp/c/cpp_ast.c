@@ -45,7 +45,7 @@ Node *cpp_ast_num(long long v, int line) {
  * sema 期字段（sig/sty/owner 等）不拷——重 check 重建。 */
 static CType *ty_deep(CType *t) {
     if (!t) return NULL;
-    return ctype_copy(t);                  /* ctype_copy 已是深拷贝 */
+    return (t);                  /* ctype_copy 已是深拷贝 */
 }
 
 Node *ast_deep_copy(Node *n) {

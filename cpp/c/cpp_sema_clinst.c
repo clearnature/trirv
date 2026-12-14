@@ -85,12 +85,12 @@ static void subst_class(Sema *S, Node *clone, Node *tmpl, CType **concs,
             if (m->k == NK_MEMBERDECL || m->k == NK_STATDECL) {
                 if (m->ty && type_kind(m->ty) == TY_STRUCT &&
                     !strcmp(ctype_name(m->ty), tvar))
-                    m->ty = ctype_copy(conc);
+                    m->ty = (conc);
             } else if (m->k == NK_CTOR) {
                 for (Node *p = m->items; p; p = p->next)
                     if (p->ty && type_kind(p->ty) == TY_STRUCT &&
                         !strcmp(ctype_name(p->ty), tvar))
-                        p->ty = ctype_copy(conc);
+                        p->ty = (conc);
             }
         }
         for (Node *m = clone->items; m; m = m->next) {
@@ -144,7 +144,7 @@ static const char *inst_class(Sema *S, Node *tmpl, CType **concs, int n,
             for (Node *p = c2->items; p; p = p->next)
                 if (p->ty && type_kind(p->ty) == TY_STRUCT &&
                     !strcmp(ctype_name(p->ty), tv->s))
-                    p->ty = ctype_copy(concs[i]);
+                    p->ty = (concs[i]);
         Node *hit = NULL;
         for (Node *m = clone->items; m; m = m->next)
             if (m->k == NK_CTOR && ast_count(m->items) == ast_count(c2->items)
@@ -209,7 +209,7 @@ const char *sema_try_class_inst(Sema *S, const char *name) {
                 if (!tv || !tv->ty)
                     sema_error("E0", "模板实参数不足且缺省位无默认");
                 else
-                    concs[j] = ctype_copy(tv->ty);
+                    concs[j] = (tv->ty);
         }
         inst_class(S, tmpl, concs, ntv, name);
         return strdup(name);

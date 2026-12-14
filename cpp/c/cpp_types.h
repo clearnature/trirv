@@ -29,10 +29,7 @@ CType *ctype_ref(CType *pointee);        /* ref-of-ref 不可表达 */
 CType *ctype_ptr(CType *pointee);
 
 /* 投影（lower/mangle 边界层专用；库内一律保持 CType*） */
-const char *ctype_kind_name(CType *ty);
 const char *type_name(CType *ty);        /* 'int'/'char'/'bool'/'void'/类名 */
-CType *ctype_copy(CType *ty);            /* 驻留后 = 恒等（保留调用点语义） */
-int ctype_equal(CType *a, CType *b);     /* 驻留后 = 指针相等 */
 int ctype_is_ref(CType *ty);
 
 /* 不变式违反出口（编译器 bug=abort，非用户错误） */

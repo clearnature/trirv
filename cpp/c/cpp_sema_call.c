@@ -83,7 +83,7 @@ CType *sema_check_freecall(Sema *S, Node *e, Scope *sc, int is_const) {
                         if (!strcmp(tvn[k], ctype_name(pp->ty))) { j = k; break; }
                     if (j < 0) continue;
                     if (concs[j] == NULL) concs[j] = at;
-                    else if (!ctype_equal(concs[j], at))
+                    else if ((concs[j]) != (at))
                         sema_error("E0", "模板实参类型不一致");
                 }
                 for (int j = 0; j < ntv; j++)

@@ -78,7 +78,7 @@ void sema_subst_stmt(Sema *S, Node *s, const char *tvar, CType *conc,
     switch (s->k) {
     case NK_VARDECL:
         if (s->ty && type_kind(s->ty) == TY_STRUCT && !strcmp(ctype_name(s->ty), tvar))
-            s->ty = ctype_copy(conc);
+            s->ty = (conc);
         if (s->a) subst_expr_r(S, s->a, tvar, conc, prefix, inst_flat);
         break;
     case NK_CTORSTMT: {
@@ -131,10 +131,10 @@ void sema_subst_stmt(Sema *S, Node *s, const char *tvar, CType *conc,
 void sema_subst_decl(Sema *S, Node *m, const char *tvar, CType *conc,
                     const char *prefix, const char *inst_flat) {
     if (m->ty && type_kind(m->ty) == TY_STRUCT && !strcmp(ctype_name(m->ty), tvar))
-        m->ty = ctype_copy(conc);
+        m->ty = (conc);
     for (Node *p = m->items; p; p = p->next)
         if (p->ty && type_kind(p->ty) == TY_STRUCT && !strcmp(ctype_name(p->ty), tvar))
-            p->ty = ctype_copy(conc);
+            p->ty = (conc);
     for (Node *ss = m->b; ss; ss = ss->next)
         sema_subst_stmt(S, ss, tvar, conc, prefix, inst_flat);
 }

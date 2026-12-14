@@ -125,7 +125,7 @@ Node *p_memberdecl(int acc) {
     for (;;) {
         const char *nm = P_expect("ID", NULL)->val;
         Node *m = ast_new(NK_MEMBERDECL, 0);
-        m->s = strdup(nm); m->ty = ctype_copy(ty); m->f1 = acc;
+        m->s = strdup(nm); m->ty = (ty); m->f1 = acc;
         if (tail) tail->next = m; else head = m;
         tail = m;
         if (!P_accept("PUNCT", ",")) break;

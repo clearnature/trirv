@@ -101,30 +101,21 @@ const char *ctype_name(CType *ty) {
     return (sd && sd->tag) ? sd->tag : "";
 }
 
-const char *ctype_kind_name(CType *ty) {
-    switch (type_kind(ty)) {
-    case TY_VOID:  return "void";
-    case TY_INT:   return "int";
-    case TY_CHAR:  return "char";
+/* W3：ctype_kind_name 退役，拼写投影只在这里一次。 */
+const char *type_name(CType *ty) {
+    TypeKind k = type_kind(ty);
+    if (k == TY_LVAL_REF || k == TY_RVAL_REF || k == TY_PTR)
+        return type_name(ctype_pointee(ty));    /* 边界投影：解包 */
+    if (k == TY_STRUCT || k == TY_UNION)
+        return ctype_name(ty);
+    switch (k) {
+    case TY_VOID: return "void";
+    case TY_INT:  return "int";
+    case TY_CHAR: return "char";
     case TY_BOOL: case TY_TBOOL: return "bool";
-    case TY_STRUCT: case TY_UNION: return "class";
-    case TY_LVAL_REF: case TY_RVAL_REF: return "ref";
-    case TY_PTR:   return "ptr";
     default: ctype_fail("unknown kind");
     }
 }
-
-const char *type_name(CType *ty) {
-    if (ctype_is_ref(ty) || type_kind(ty) == TY_PTR)
-        return type_name(ctype_pointee(ty));    /* 边界投影：解包 */
-    if (type_kind(ty) == TY_STRUCT)
-        return ctype_name(ty);
-    return ctype_kind_name(ty);
-}
-
-CType *ctype_copy(CType *ty) { return ty; }     /* 驻留：同构即同指针 */
-
-int ctype_equal(CType *a, CType *b) { return a == b; }
 
 int ctype_is_ref(CType *ty) { return type_is_ref(ty) != 0; }
 
@@ -159,7 +150,7 @@ static void f_anon_class(void) { ctype_class("", 0); }
 int ctype_selftest(void) {
     /* 1 基本型构造+相等（驻留 → 指针相等） */
     CType *a = ctype_int(0), *b = ctype_int(0), *c = ctype_int(1);
-    ST_CHECK(ctype_equal(a, b) && !ctype_equal(a, c), "int-eq");
+    ST_CHECK((a) == (b) && (a) != (c), "int-eq");
     /* 2 void 无 const 形参 */
     CType *v = ctype_void();
     ST_CHECK(type_kind(v) == TY_VOID && !ctype_is_const(v), "void-noconst");
@@ -177,7 +168,7 @@ int ctype_selftest(void) {
     /* 7 结构相等含 ref/ptr 嵌套（驻留等价） */
     CType *p1 = ctype_ptr(ctype_class("Box", 0));
     CType *p2 = ctype_ptr(ctype_class("Box", 0));
-    ST_CHECK(ctype_equal(p1, p2), "deep-eq");
+    ST_CHECK((p1) == (p2), "deep-eq");
     printf("types 自检：%d PASS / %d FAIL\n", st_pass, st_fail);
     return st_fail ? 1 : 0;
 }

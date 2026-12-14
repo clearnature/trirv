@@ -52,7 +52,7 @@ CType *sema_check_cond(Sema *S, Node *e, Scope *sc, int is_const) {
         e->lval = 0;
         return e->sty;
     }
-    if (type_kind(ab) == TY_PTR && type_kind(bb) == TY_PTR && ctype_equal(ab, bb)) {
+    if (type_kind(ab) == TY_PTR && type_kind(bb) == TY_PTR && (ab) == (bb)) {
         sema_set_ty(e, ab);
         e->lval = 0;
         return e->sty;
