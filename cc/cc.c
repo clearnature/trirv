@@ -13073,6 +13073,38 @@ static int has_call(Node*n){
         for(int d=0;d<n->dx->dvla_ndims[i];d++) if(has_call(n->dx->dvla_dims[i][d])) return 1;
     return 0;
 }
+/* ---- M3-06b：双轨开关的第一条 IR 路径（F2-a）----
+ * 只接「函数体是一条 `return <非负整数字面量>;`」的函数：IR 构造 → 机械发射，
+ * 发射序列与旧 eval 路径逐步一致（load_imm 到 TPOOL[0]，再 ADDI a0,0,0）。
+ * 其余函数一律走旧路径；TRV_HIR_EXPR=1 才启用。谓词收得极窄，是为了让
+ * 「双轨逐字节恒等」在扩展形状之前先成立。 */
+static int hir_simple_ret_value(Node *body, tri_wide *out){
+    if(!body||body->k!=N_RETURN||!body->expr||body->expr->k!=N_NUM) return 0;
+    if(body->expr->numw<0) return 0;
+    if(body->expr->numw>(tri_wide)9223372036854775807ULL) return 0;   /* 只收 lo 放得下的正值 */
+    *out=body->expr->numw;
+    return 1;
+}
+
+static void gen_simple_ret_via_hir(Node *body){
+    HirCtx *hc=hir_ctx_new(CX.types);
+    HirWord w; HirNode *k, *st;
+    if(!hc){ fprintf(stderr,"trirv_cc: HIR ctx oom\n"); exit(125); }
+    memset(&w,0,sizeof w);
+    w.lo=(unsigned long long)body->expr->numw;
+    k=hir_const(hc,expr_type_adt(body->expr),w);
+    st=hir_stmt(hc,H_S_RETURN,k,NULL,NULL);
+    if(!k||!st){ fprintf(stderr,"trirv_cc: HIR node oom\n"); exit(125); }
+    if(st->op!=H_S_RETURN||st->a->op!=H_CONST){
+        fprintf(stderr,"trirv_cc: internal: HIR 双轨节点形态不符\n"); exit(1);
+    }
+    CG.TDN=0;
+    load_imm(0,body->expr->numw);
+    emit_ri("ADDI",10,0,0);
+    CG.TDN=0;
+    hir_ctx_free(hc);
+}
+
 static void gen_func(Node*f){
     CG.NLOC=0; CG.CMPD_USED=0; memset(CG.USEDREG,0,sizeof(CG.USEDREG)); CG.NLOOP=0; CG.CURFN=f->s; CG.NFIXED=f->fx->nparams;
     CG.NVMTV=0;                         /* 步长表按函数登记：形参序号在每个函数里重新数，不能沿用前面函数的条目 */
@@ -13310,7 +13342,12 @@ static void gen_func(Node*f){
         }
     }
     CG.TY_ANNOT=1;                          /* B6：本函数体生成期间记忆化表达式类型 */
-    gen_stmt(f->fx->fbody);
+    { tri_wide hv; const char *hx=getenv("TRV_HIR_EXPR");
+      int hsimple = hx&&*hx&&hir_simple_ret_value(f->fx->fbody,&hv)
+                    && CG.FUNC_RET_ADT && type_kind(CG.FUNC_RET_ADT)==TY_INT
+                    && !CG.FUNC_SRET && !CG.FUNC_RET_BITW && !CG.FUNC_RET_BOOL;
+      if(hsimple) gen_simple_ret_via_hir(f->fx->fbody);
+      else gen_stmt(f->fx->fbody); }
     CG.TY_ANNOT=0;
     if(!ends_with_return(f->fx->fbody)) emit_ri("ADDI", 10, ZERO, 0);   /* 仅兜底路径需要 */
     lbl(CG.FUNC_EPILOGUE);

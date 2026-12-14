@@ -3113,6 +3113,22 @@
    "heap_peak_tryte": 23633703,
    "heap_note": "47.0%（tests/selfhost_heap.py 实测 23633703 / 50266112 tryte；较前一笔 +178,848 tryte，来源是 hir.c 进入 unity 后的解析/节点成本；M3-06 预算 0.8M 内；按实测记账）",
    "decision": "F2-a 第一批：把宽整数从 cc.c 抽到 cc/wide.h（宿主 __int128 / guest long 的条件两行，红线③站点随迁并只减不增），新建 cc/hir.c 作为可独立编译的构造层——HirCtx（arena 池）、HirNode 构造器（const/sym/frame/bin/fbin/cmp/conv/load/call/stmt）、HirSlot 追加、hir_conv_classify（NONE/EXT/TRUNC/I2F/F2I/TRUTH/PTRINT/ILLEGAL，含指针仅强转上下文）与 hir_verify 占位（-1 未实现）。cc.c 以 #include \"hir.c\" 进 unity；契约 hir.h 增加 HirSym（H_SYM 同时带名与加数）与 hir_selftest。主入口新增 TRV_HIR_NODE_SELFTEST 白盒钩子（与既有记录级 TRV_HIR_SELFTEST 分开）。冲突处理：cc.c 原记录级 HirDiag 改名 RecDiag，避免与契约类型撞名。验收：TRV_HIR_NODE_SELFTEST 17/0；std_lock、diffid、Golden、L3 见下；降级与发射下一批接入，本批不改变任何既有产物路径。"
+  },
+  {
+   "batch": "M3-06b 双轨开关第一片（2026-12-14）：IR 路径接「单条 return 非负整数字面量」的函数，机械发射与旧 eval 逐字节相同；tests/hir_dual.py 入 runner",
+   "commit": "本笔（M3-06b）",
+   "src_sha256_16": "2e3fc32dde13d19d",
+   "lines": 16521,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23664384,
+   "heap_note": "47.1%（tests/selfhost_heap.py 实测 23664384 / 50266112 tryte；较 M3-06a +30,681 tryte；M3-06 预算 0.8M 内；按实测记账）",
+   "decision": "F2-a 第二片：新增 hir_simple_ret_value 谓词（函数体恰为 return 非负整数字面量，返回类型恰为 int、非 sret/_BitInt/_Bool）与 gen_simple_ret_via_hir：用 HirCtx 建 H_CONST、H_S_RETURN，再由机械发射走与旧 eval 完全相同的指令序列（load_imm 到 TPOOL[0] + ADDI a0,0,0）。TRV_HIR_EXPR=1 启用；其余函数一律回退旧路径。新增 tests/hir_dual.py 并注册进 runner：7 个构造用例（含 char/_Bool 回退）与 corpus 扫掠，两轨 rc 与 .trvo 字节必须一致。证据：hir_dual 8/0；Golden 130 20/0；矩阵 56/0；diffid（默认关）与 L3 见同批；堆 47.1%。"
   }
  ]
 }
