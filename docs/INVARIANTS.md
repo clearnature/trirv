@@ -535,7 +535,7 @@ C 段把静态初值、运行期同值、判据三者两两对拍；A52–A55 �
 `DEF-CAST-NARROW-CAST-NEG-01`、`DEF-CAST-NARROW-RET-01`、`DEF-CAST-NARROW-CONST-01`、
 `DEF-CAST-NARROW-STATIC-01`。`--baseline` 只接受登记红集，出现未登记红或 XPASS 都判红。
 
-**状态**：**已落地**（M3-04 `02c01cd`）：常量三路径走 `conv_narrow_const`、运行期 `mod_floor_imm`（REMU）、return 补窄化；矩阵 56/0，四条缺陷登记已清空。
+**状态**：**已落地**（M3-04 `02c01cd`）：常量三路径走 `conv_narrow_const`、运行期 `mod_floor_imm`（REMU）、return 补窄化；矩阵 56/0，四条缺陷登记已清空。M3-05 `b5df625` 把「算不算整浮转换、发哪一种」收到 `conv_classify` 一处（标准锁 L13：定义恰 1 次、`float_conv_ok` 纯委托 ≤15 行，含能红自证），产物与上一基线逐字节相同。
 
 **变更条件**：改窄化 / 转换 / 常量折叠 / 静态初值的任何一条路径时，复跑矩阵（默认模式要求 56/0）；
 新增转换形态先加用例与目标语义模型，再改代码。
