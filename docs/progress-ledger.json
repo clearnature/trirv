@@ -3145,6 +3145,22 @@
    "heap_peak_tryte": 23771673,
    "heap_note": "47.3%（tests/selfhost_heap.py 实测 23771673 / 50266112 tryte；较 M3-06b +107,289 tryte；M3-06 预算 0.8M 内；按实测记账）",
    "decision": "F2-a 第三片：hir_arith_tree 收「非负整数字面量 + 二叉 + - * / %」表达式（`*` 要求两侧都是字面量——一侧是字面量时旧 eval_bin 走乘法强度削减，本组不复制该捷径，一律回退）。hr_lower 建 H_CONST/H_BIN；hr_emit_expr 逐步镜像旧路径：字面量走 eval_leaf 的常量预装表检查 + tacq + load_imm128；二元按 eval_bin 整数通用路径（a/b 求值 → d 取操作数临时 → 结果落 TPOOL[d0] → emit ADD/SUB/MUL/DIV/REM）。hir_dual 扩到 16 项（新增 add/sub/mul/div/mod/nest/deep 与乘法变量回退），两轨 rc 与 .trvo 逐字节相同。证据：hir_dual 16/0；Golden 20/0；std_lock/diffid/L3 见同批；堆 47.3%。"
+  },
+  {
+   "batch": "M3-06c 比较与一元组（2026-12-14）：双轨扩到 < <= > >= == != 与一元 - ! ~；hir_dual 28/0",
+   "commit": "本笔（M3-06c-2）",
+   "src_sha256_16": "e0a1ea832ddbbb1e",
+   "lines": 16642,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23832423,
+   "heap_note": "47.4%（tests/selfhost_heap.py 实测 23832423 / 50266112 tryte；较算术组 +60,750 tryte；M3-06 预算 0.8M 内；按实际记账）",
+   "decision": "F2-a 第四片：hir_expr_tree 扩到比较（< <= > >= == !=，结果 int）与一元（- ! ~）；乘法仍拒「一侧字面量、另一侧不是」的形态（旧路径走强度削减，不复制）。hr_lower 造 H_ICMP/H_UN；hr_emit_expr 对比较直接调 emit_rel_u（与旧路径共用同一张表），对一元镜像 eval_leaf（- → SUB d,ZERO,a；! → SLTIU d,a,1；~ → TNOT，d=dstof(a)、TDN 不推进）。hir_dual 扩到 28 项，含比较嵌入算术、! 作用于比较、以及「(2+3)*4」回退用例。证据：hir_dual 28/0；Golden 20/0；矩阵 56/0；std_lock/diffid/L3 见同批；堆 47.4%。"
   }
  ]
 }

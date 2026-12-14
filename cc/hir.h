@@ -234,6 +234,7 @@ HirNode *hir_const(HirCtx *hc, Type *ty, HirWord w);
 HirNode *hir_sym(HirCtx *hc, const char *name, HirWord addend);
 HirNode *hir_frame(HirCtx *hc, int slot);
 HirNode *hir_bin(HirCtx *hc, int op, HirNode *a, HirNode *b); /* 调用前两操作数须已对齐 */
+HirNode *hir_un(HirCtx *hc, int op, HirNode *a); /* 一元：H_OP_NEG / H_OP_NOT / H_OP_LNOT */
 HirNode *hir_fbin(HirCtx *hc, int op, HirNode *a, HirNode *b);
 HirNode *hir_cmp(HirCtx *hc, int is_float, int op, HirNode *a, HirNode *b);
 HirNode *hir_conv(HirCtx *hc, int conv, Type *to, HirNode *a);

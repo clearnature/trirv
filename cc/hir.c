@@ -80,6 +80,12 @@ HirNode *hir_bin(HirCtx *hc, int op, HirNode *a, HirNode *b) {
     return n;
 }
 
+HirNode *hir_un(HirCtx *hc, int op, HirNode *a) {
+    HirNode *n = hir_new(hc, H_UN);
+    if (n) { n->sub = op; n->a = a; n->ty = a ? a->ty : NULL; }
+    return n;
+}
+
 HirNode *hir_fbin(HirCtx *hc, int op, HirNode *a, HirNode *b) {
     HirNode *n = hir_new(hc, H_FBIN);
     if (n) { n->sub = op; n->a = a; n->b = b; n->ty = a ? a->ty : NULL; }

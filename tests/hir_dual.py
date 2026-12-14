@@ -33,6 +33,19 @@ CASES = [
     ("arith_nest", "int f(void){ return 1+2*3; }\nint main(void){ return f(); }\n"),
     ("arith_deep", "int f(void){ return (10-3)*(2+2); }\nint main(void){ return f(); }\n"),
     ("arith_mul_var_fallback", "int x=3;\nint f(void){ return x*4; }\nint main(void){ return f(); }\n"),
+    # M3-06c 比较与一元组
+    ("cmp_lt", "int f(void){ return 1<2; }\nint main(void){ return f(); }\n"),
+    ("cmp_le", "int f(void){ return 2<=2; }\nint main(void){ return f(); }\n"),
+    ("cmp_gt", "int f(void){ return 1>2; }\nint main(void){ return f(); }\n"),
+    ("cmp_ge", "int f(void){ return 2>=2; }\nint main(void){ return f(); }\n"),
+    ("cmp_eq", "int f(void){ return 3==3; }\nint main(void){ return f(); }\n"),
+    ("cmp_ne", "int f(void){ return 3!=3; }\nint main(void){ return f(); }\n"),
+    ("un_neg", "int f(void){ return -5; }\nint main(void){ return f(); }\n"),
+    ("un_lnot", "int f(void){ return !0; }\nint main(void){ return f(); }\n"),
+    ("un_bnot", "int f(void){ return ~0; }\nint main(void){ return f(); }\n"),
+    ("cmp_in_arith", "int f(void){ return (1<2)+(3>4); }\nint main(void){ return f(); }\n"),
+    ("lnot_of_cmp", "int f(void){ return !(1<2); }\nint main(void){ return f(); }\n"),
+    ("mul_literal_one_side_fallback", "int f(void){ return (2+3)*4; }\nint main(void){ return f(); }\n"),
 ]
 
 

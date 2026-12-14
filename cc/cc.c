@@ -13073,38 +13073,55 @@ static int has_call(Node*n){
         for(int d=0;d<n->dx->dvla_ndims[i];d++) if(has_call(n->dx->dvla_dims[i][d])) return 1;
     return 0;
 }
-/* ---- M3-06c：双轨的算术组（F2-a）----
- * IR 路径接「函数体是一条 `return <整型算术表达式>;`」且返回类型为 int 的函数。
- * 表达式只收非负整数字面量与 + - * / % 的二叉树；`*` 只在两个操作数都是字面量时
- * 放行（一个操作数是字面量时旧路径会走乘法强度削减，本组不复制那条捷径，遇到即
- * 回退）。发射逐步镜像旧 eval：字面量先查常量预装表再 tacq + load_imm128；二元
- * 节点按 eval_bin 的整数通用路径（a、b 求值 → d 取操作数临时 → 结果必须落在
- * TPOOL[d0]）。谓词外的函数一律走旧路径。 */
-static int hir_arith_leaf(Node *n){
+/* ---- M3-06c：双轨的形状组（F2-a）----
+ * IR 路径接「函数体是一条 `return <整型表达式>;`」且返回类型为 int 的函数。
+ * 表达式收：非负整数字面量；一元 - ! ~；二元 + - * / % 与 < <= > >= == !=。
+ * `*` 的一个操作数是字面量、另一个不是时旧 eval_bin 会走乘法强度削减——本组不复制
+ * 那条捷径，遇到即回退；比较的发射直接调用 emit_rel_u，与旧路径共用同一张表。
+ * 发射逐步镜像旧 eval / eval_leaf / eval_bin 的整数路径；谓词外的函数走旧路径。 */
+static int hir_leaf_ok(Node *n){
     if(!n||n->k!=N_NUM) return 0;
     if(n->numw<0) return 0;
     if(n->numw>(tri_wide)9223372036854775807ULL) return 0;
     return 1;
 }
 
-static int hir_arith_tree(Node *n, int is_root){
+static int hir_cmp_op(const char *op){
+    if(!strcmp(op,"<")) return H_CMP_LT;
+    if(!strcmp(op,"<=")) return H_CMP_LE;
+    if(!strcmp(op,">")) return H_CMP_GT;
+    if(!strcmp(op,">=")) return H_CMP_GE;
+    if(!strcmp(op,"==")) return H_CMP_EQ;
+    if(!strcmp(op,"!=")) return H_CMP_NE;
+    return -1;
+}
+
+static int hir_expr_tree(Node *n){
     if(!n) return 0;
-    if(n->k==N_NUM) return hir_arith_leaf(n);
+    if(n->k==N_NUM) return hir_leaf_ok(n);
+    if(n->k==N_UN){
+        if(!n->s) return 0;
+        if(strcmp(n->s,"-")&&strcmp(n->s,"!")&&strcmp(n->s,"~")) return 0;
+        return hir_expr_tree(n->e);
+    }
     if(n->k!=N_BIN||!n->s) return 0;
     {
         const char *op=n->s;
-        int binary = !strcmp(op,"+")||!strcmp(op,"-")||!strcmp(op,"*")
-                  || !strcmp(op,"/")||!strcmp(op,"%");
-        if(!binary) return 0;
-        if(!strcmp(op,"*")&&(!hir_arith_leaf(n->l)||!hir_arith_leaf(n->r))) return 0;
+        int arith = !strcmp(op,"+")||!strcmp(op,"-")||!strcmp(op,"*")
+                 || !strcmp(op,"/")||!strcmp(op,"%");
+        int cmp = hir_cmp_op(op)>=0;
+        if(!arith&&!cmp) return 0;
+        if(!strcmp(op,"*")){
+            int l=n->l&&n->l->k==N_NUM, r=n->r&&n->r->k==N_NUM;
+            if(l!=r) return 0;                      /* 一侧字面量：旧路径走强度削减 */
+        }
     }
-    (void)is_root;
-    return hir_arith_tree(n->l,0)&&hir_arith_tree(n->r,0);
+    return hir_expr_tree(n->l)&&hir_expr_tree(n->r);
 }
 
 static int hir_simple_ret_value(Node *body, tri_wide *out){
     if(!body||body->k!=N_RETURN||!body->expr) return 0;
-    if(!hir_arith_tree(body->expr,1)) return 0;
+    if(!hir_expr_tree(body->expr)) return 0;
     if(body->expr->k==N_NUM){ *out=body->expr->numw; return 1; }
     *out=0;
     return 1;
@@ -13121,27 +13138,46 @@ static int hr_emit_const(tri_wide v){
     }
 }
 
-static const char *hr_bin_insn(const char *op){
-    if(!strcmp(op,"+")) return "ADD";
-    if(!strcmp(op,"-")) return "SUB";
-    if(!strcmp(op,"*")) return "MUL";
-    if(!strcmp(op,"/")) return "DIV";
-    return "REM";                                     /* % */
+static const char *hr_bin_insn(int sub){
+    if(sub==H_OP_ADD) return "ADD";
+    if(sub==H_OP_SUB) return "SUB";
+    if(sub==H_OP_MUL) return "MUL";
+    if(sub==H_OP_DIV) return "DIV";
+    return "REM";
 }
 
-/* 表达式 IR → 机械发射：镜像 eval / eval_bin 的整数通用路径。 */
+static const char *hr_cmp_insn(int sub){
+    switch(sub){
+    case H_CMP_LT: return "<";
+    case H_CMP_LE: return "<=";
+    case H_CMP_GT: return ">";
+    case H_CMP_GE: return ">=";
+    case H_CMP_EQ: return "==";
+    default:       return "!=";
+    }
+}
+
+/* 表达式 IR → 机械发射：镜像 eval / eval_leaf / eval_bin 的整数路径。 */
 static int hr_emit_expr(HirNode *n){
     if(!n){ fprintf(stderr,"trirv_cc: internal: HIR null expr\n"); exit(1); }
     if(n->op==H_CONST) return hr_emit_const((tri_wide)n->u.w.lo);
-    if(n->op==H_BIN){
+    if(n->op==H_UN){
+        int a=hr_emit_expr(n->a);
+        int d=dstof(a);                            /* 一元不原地改写操作数（同 eval_leaf） */
+        if(n->sub==H_OP_NEG) emit_rr("SUB", d, ZERO, a);
+        else if(n->sub==H_OP_LNOT) emit_ri("SLTIU", d, a, 1);
+        else if(n->sub==H_OP_NOT) emit_rr1("TNOT", d, a);
+        else { fprintf(stderr,"trirv_cc: internal: HIR 未知一元 op=%d\n",n->sub); exit(1); }
+        return d;
+    }
+    if(n->op==H_BIN||n->op==H_ICMP){
         int d0=CG.TDN;
         int a=hr_emit_expr(n->a);
         int b=hr_emit_expr(n->b);
         int d=in_tpool(a)?a:(in_tpool(b)?b:tacq());
         if(d!=CG.TPOOL[d0]){ emit_ri("ADDI",CG.TPOOL[d0],d,0); d=CG.TPOOL[d0]; }
-        emit_rr(hr_bin_insn(n->sub==H_OP_ADD?"+":n->sub==H_OP_SUB?"-":
-                            n->sub==H_OP_MUL?"*":n->sub==H_OP_DIV?"/":"%"),
-                d,a,b);
+        if(n->op==H_ICMP) emit_rel_u(hr_cmp_insn(n->sub),d,a,b,0);
+        else emit_rr(hr_bin_insn(n->sub),d,a,b);
         CG.TDN=d0+1;
         return d;
     }
@@ -13156,12 +13192,22 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         w.lo=(unsigned long long)n->numw;
         return hir_const(hc,expr_type_adt(n),w);
     }
+    if(n->k==N_UN){
+        HirNode *a=hr_lower(n->e,hc);
+        int op = !strcmp(n->s,"-")?H_OP_NEG:!strcmp(n->s,"!")?H_OP_LNOT:H_OP_NOT;
+        if(!a) return NULL;
+        return hir_un(hc,op,a);
+    }
     {
-        int sub = !strcmp(n->s,"+")?H_OP_ADD:!strcmp(n->s,"-")?H_OP_SUB:
-                  !strcmp(n->s,"*")?H_OP_MUL:!strcmp(n->s,"/")?H_OP_DIV:H_OP_MOD;
+        int cmp=hir_cmp_op(n->s);
         HirNode *a=hr_lower(n->l,hc), *b=hr_lower(n->r,hc);
         if(!a||!b) return NULL;
-        return hir_bin(hc,sub,a,b);
+        if(cmp>=0) return hir_cmp(hc,0,cmp,a,b);
+        {
+            int sub = !strcmp(n->s,"+")?H_OP_ADD:!strcmp(n->s,"-")?H_OP_SUB:
+                      !strcmp(n->s,"*")?H_OP_MUL:!strcmp(n->s,"/")?H_OP_DIV:H_OP_MOD;
+            return hir_bin(hc,sub,a,b);
+        }
     }
 }
 
