@@ -215,3 +215,11 @@ M3-05 的关键证据是**逐字节恒等**：相对基线 `304ee8e`，49 例产
 M4-03 的关键证据是**三列全过**：宿主（45 单元独立编译链接）/ `trirv_cc`（amalgam + 模块 + 三库）/ tri-tcc
 （源码列表 + 模块）都产出可运行 tricpp，`--version` 与 `selftest-types 7/0` 全绿，符号无冲突。
 下一批：**S2 同步窗口**（唯一构建脚本交汇点）→ M3-06（F2-a 表达式 IR）∥ M4-04（W1b 换底）。
+
+**第二段推送（2026-12-14）**：14 笔（`5fe25c1..0ef4985`）已推，pre-push 全量 **239 套 812.7s
+PASS 239 / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS**；tag `wave3-complete` 已推。
+记录见 [`PUSH-SEGMENT-2.md`](PUSH-SEGMENT-2.md)。
+
+**Wave 4 硬约束（用户 2026-12-14 裁决）**：M4-04 与 M3-06 独立成批、不合并；S2 是唯一构建脚本窗口，
+不与代码改动混；ABI 表冻结（改必走 RFC）；新代码过格式门与 `-std=c23 -pedantic -pedantic-errors
+-Wall -Wextra -Werror` 零警告；堆预算见 I-39（单线 1.5M / 0.8M，50% 红线，S3 前 48.5% 暂停带）。
