@@ -186,7 +186,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 | M4-01 W1a-1 拆枚举撞车 + `_Noreturn` | m4 | 已合流 | `0bf4ab3` | 46.6 | A82 B37 C209 D388 E263 | —— |
 | M4-02 W1a-2 私有化 `CType` + 修 R1 | m4 | 已合流 | `9205158` | 46.6 | A84 B37 C210 D51* E277 | —— |
 | M4-03 W1b-0 三列链接探针 | m4 | 已合流 | `adf4b27` | 46.7 | —— | —— |
-| M4-04 W1b 换底 `Type*` + S2 | m4 | 待开 | —— | —— | —— | —— |
+| M4-04 W1b 换底 `Type*` + S2 | m4 | 已合流 | `9eadbd4` + `487ce0b` | 46.7 | A84 B91* C0 D0 E265 | —— |
 | M4-05 W2 判定下沉 | m4 | 待开 | —— | —— | —— | —— |
 | M4-06 W3 门面瘦身 | m4 | 待开 | —— | —— | —— | —— |
 | M4-07 X0 覆盖率 + 异常 RFC | m4 | 待开 | —— | —— | —— | —— |
@@ -233,3 +233,18 @@ PASS 239 / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS**；tag `wave3-comple
 `triv_declit.c` → `declit.c`、`strtod_tri.c` → `strtod.c`。每步独立提交，验收 = diffid 逐字节恒等 +
 L3 + 标准锁（行锚同步改）+ 风格门。文件命名规范已写入 [`CODING-STYLE.md`](CODING-STYLE.md)，
 新文件即刻生效；存量不单独改名（一步到位，避免改两次）。
+
+**M4-04 / S2 记录（2026-12-14）**：`9eadbd4`（换底：`CType` = `Type`，构造走
+`type_basic/ptr/ref/struct_incomplete/qualified`，const 走 `TQ_CONST`，`ctype_copy` 恒等、`ctype_equal`
+指针相等）+ `487ce0b`（`CTY_*` 记号整体退役，前端直接读 `TypeKind`）。S2 构建窗口同批：
+`_build_cache.py` 缓存键纳入 `cc/trirv_type.[ch]`、`cc/trirv_arena.[ch]`、`cc/trirv_hir.h` 并加 `-I cc`、
+把两个模块接进 tricpp 链接；`trirv_selfhost_build.py` / `trirv_selfhost_l2_tcc.py` / `gate_diff.sh` /
+`tools/diffid.py` 的 `-I` 与源码列表同步；`14b774d` 修 diffid 输入编译参数（不修则基线只接受 6 例、
+diffid 返回 2——下限判据正确抓到了工具陈旧）。
+
+验收：census **C 0 / D 0**（`CTY_*` 210→0、字段直取 51→0）；Golden 130 `20 PASS / 0 FAIL`；
+tri-tcc 列 77+53；L1 契约 PASS；三列探针 PASS；`clang -std=c23 -pedantic -Wall -Wextra -Werror`
+编 `cpp_types.c` 0 警告；堆**自举峰值不变**（23,454,531 = 46.7%，M4-04 只动 `cpp/c`，不触
+`cc/trirv_cc.c`；guest 产物 `tricpp.trv` 323,108 → 364,902 B，+41.8KB）；缓存键变异实测
+（改 `cc/trirv_type.c` 一字节 → key 变，复原 → key 回）与清缓存重建 Golden 均通过。
+S3 仍待 M3-06（F2-a 表达式 IR）完成。
