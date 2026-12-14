@@ -519,6 +519,25 @@ C 段把静态初值、运行期同值、判据三者两两对拍；A52–A55 �
 
 **变更条件**：改 `fsem` 的转换/真值/一元判据、`eval_call` 的实参转换或快路径让路、`N_RETURN` / `N_IF` 的发射、`farith_slot_walk` 的槽判据时，复跑本锁与变异、`float_guard`、对应定点套件、L3 与差分；新增放行形态必须先补宿主 oracle 与保留项分类。
 
+### I-38 转换判据只有一份语义，三条路径同值（M3 回补 F1；2026-12-14）
+
+**陈述**：一个转换（源类型 × 目标类型 × 上下文）在运行期、常量折叠、静态初值三条路径上必须得到同一个值；
+合法性判定只有一个入口（`hir_conv_classify` 落地前的过渡期：矩阵锁钉住现状，修复按缺陷族逐条销）。
+目标语义以 `STD-TRV-ABI-01` 为准：`char` 是 1 tryte（5 trit，模 243，值域 0..242），不是宿主的 8 位字节；
+`int` / `long long` 对小整数恒等；`_Bool` 按非零（浮点不等于 ±0.0）。
+
+**理由**：转换语义今天有六份拷贝（`fsem` 7 处 `float_conv_ok`、`farith_slot_walk` 3 处、`eval_*` 16 处
+`emit_fcvt_raw`、`const_eval`、`s_static`、以及运行期窄化的各分支），B4 系列逐形态补的就是这些拷贝之间的缝。
+2026-12-14 的红锁实测证明缝还在：同一个 `(char)` 收窄在四条路径上给出三种答案。
+
+**违反检测**：`tests/trirv_cc_conv_matrix.py`——56 个生成式用例（强转 / 初始化 / 赋值 / 实参 / return / 三目臂 /
+真值 / 静态初值 / enum 初值 / `_Static_assert`）。基线（`b00bf84`）**49 PASS / 7 FAIL**，红集恰为四个缺陷族：
+`DEF-CAST-NARROW-CAST-NEG-01`、`DEF-CAST-NARROW-RET-01`、`DEF-CAST-NARROW-CONST-01`、
+`DEF-CAST-NARROW-STATIC-01`。`--baseline` 只接受登记红集，出现未登记红或 XPASS 都判红。
+
+**变更条件**：改窄化 / 转换 / 常量折叠 / 静态初值的任何一条路径时，复跑矩阵（默认模式要求 56/0）；
+新增转换形态先加用例与目标语义模型，再改代码。
+
 ## 二、初始化落位引擎（ADR-52；六项缺陷批 1 `ac935f5d8b0c44bd`、批 2 `be0865d0c672bc02` 已落地）
 
 引擎在 `cc/trirv_cc.c`，三段：解析期（`parse_initval_r` / `parse_init_item`）→ 脱糖期（`init_desugar`）→
