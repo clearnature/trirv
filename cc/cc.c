@@ -13254,6 +13254,36 @@ static int hir_if_ret_body(Node *body){
     return 1;
 }
 
+/* F3-a 第二片：while / do-while 返回体。`{ <loop> return B; }`，循环体只收
+ * return / break / continue（可包在单语句块里）；条件与返回式只收无调用表达式树。 */
+static Node *hir_loop_stmt(Node *st){
+    if(!st) return NULL;
+    if(st->k==N_RETURN||st->k==N_BREAK||st->k==N_CONT) return st;
+    if(st->k==N_BLOCK&&st->lx&&st->lx->nitems==1){
+        Node *only=st->lx->items[0];
+        if(only&&(only->k==N_RETURN||only->k==N_BREAK||only->k==N_CONT)) return only;
+    }
+    return NULL;
+}
+
+static int hir_loop_ret_body(Node *body){
+    Node *it0, *it1, *ls, *rt;
+    if(!body||body->k!=N_BLOCK||!body->lx||body->lx->nitems!=2) return 0;
+    it0=body->lx->items[0]; it1=body->lx->items[1];
+    if(!it0||(it0->k!=N_WHILE&&it0->k!=N_DOWHILE)||!it0->cond||!it0->stmt) return 0;
+    if(!hir_expr_tree(it0->cond)) return 0;
+    if(it0->cond->k==N_BIN&&hir_cmp_op(it0->cond->s)>=0
+       &&(type_is_uint_t(expr_type_adt(it0->cond->l))||type_is_uint_t(expr_type_adt(it0->cond->r))))
+        return 0;
+    ls=hir_loop_stmt(it0->stmt);
+    if(!ls) return 0;
+    if(ls->k==N_RETURN&&ls->expr&&!hir_expr_tree(ls->expr)) return 0;
+    if(!it1||it1->k!=N_RETURN||!it1->expr) return 0;
+    rt=it1;
+    if(!hir_expr_tree(rt->expr)) return 0;
+    return 1;
+}
+
 /* 函数体：单语句块 `{ return …; }` 或裸 return；块内无声明、无 VLA 标记。 */
 static Node *hir_body_stmt(Node *body){
     if(!body) return NULL;
@@ -13352,6 +13382,7 @@ static const char *hr_cmp_insn(int sub){
 }
 
 static void hr_brfalse(HirNode *c, const char *lbl);
+static void hr_brtrue(HirNode *c, const char *lbl);
 
 /* 表达式 IR → 机械发射：镜像 eval / eval_leaf / eval_bin 的整数路径。 */
 static int hr_emit_expr(HirNode *n){
@@ -13422,6 +13453,46 @@ static int hr_emit_expr(HirNode *n){
             CG.TDN=0;
             lbl(end);
         }
+        return 0;
+    }
+    if(n->op==H_S_LOOP){
+        if(n->sub==H_LOOP_WHILE){               /* 镜像 gen_stmt N_WHILE */
+            char *start=newlbl("while"), *end=newlbl("end");
+            lbl(start);
+            hr_brfalse(n->a,end);
+            GROW(CG.LOOPEND,CG.CAPLOOP,CG.NLOOP,char*);
+            GROW(CG.LOOPCONT,CG.CAPLOOPC,CG.NLOOP,char*);
+            GROW(CG.LOOPBLK,CG.CAPLOOPB,CG.NLOOP,int);
+            CG.LOOPEND[CG.NLOOP]=end; CG.LOOPCONT[CG.NLOOP]=start;
+            CG.LOOPBLK[CG.NLOOP]=CG.NBLK; CG.NLOOP++;
+            hr_emit_expr(n->b);
+            CG.NLOOP--;
+            emit_jal(ZERO,start);
+            lbl(end);
+        } else {                                /* 镜像 gen_stmt N_DOWHILE */
+            char *start=newlbl("do"), *cont=newlbl("cont"), *end=newlbl("end");
+            lbl(start);
+            GROW(CG.LOOPEND,CG.CAPLOOP,CG.NLOOP,char*);
+            GROW(CG.LOOPCONT,CG.CAPLOOPC,CG.NLOOP,char*);
+            GROW(CG.LOOPBLK,CG.CAPLOOPB,CG.NLOOP,int);
+            CG.LOOPEND[CG.NLOOP]=end; CG.LOOPCONT[CG.NLOOP]=cont;
+            CG.LOOPBLK[CG.NLOOP]=CG.NBLK; CG.NLOOP++;
+            hr_emit_expr(n->b);
+            CG.NLOOP--;
+            lbl(cont);
+            hr_brtrue(n->a,start);
+            lbl(end);
+        }
+        return 0;
+    }
+    if(n->op==H_S_BREAK||n->op==H_S_CONTINUE){
+        int isbr=(n->op==H_S_BREAK);
+        if(isbr){ if(CG.NLOOP<=0){ fprintf(stderr,"break outside loop\n"); exit(1); } }
+        else if(CG.NLOOP<=0||!CG.LOOPCONT[CG.NLOOP-1]){ fprintf(stderr,"continue outside loop\n"); exit(1); }
+        for(int i=CG.NBLK-1;i>=CG.LOOPBLK[CG.NLOOP-1];i--)
+            if(CG.BLKMARK[i]){ LocVar*m=CG.BLKMARK[i]; int r=tacq();
+                load_off(r,8,m->off,slot_int_t()); emit_ri("ADDI", SP, r, 0); CG.TDN=0; break; }
+        emit_jal(ZERO, isbr?CG.LOOPEND[CG.NLOOP-1]:CG.LOOPCONT[CG.NLOOP-1]);
         return 0;
     }
     if(n->op==H_S_STORE){
@@ -13548,6 +13619,30 @@ static void hr_brfalse(HirNode *c, const char *lbl){
         return;
     }
     { int v=hr_emit_expr(c); emit_branch("BEQ",v,ZERO,lbl); }
+    CG.TDN=base;
+}
+
+/* 条件为真跳 lbl：镜像 gen_brtrue 的比较快路径。 */
+static void hr_brtrue(HirNode *c, const char *lbl){
+    int base=CG.TDN;
+    CG.TDN=base;
+    if(c&&c->op==H_ICMP){
+        int a=hr_emit_expr(c->a);
+        int b=hr_emit_expr(c->b);
+        int d=in_tpool(a)?a:(in_tpool(b)?b:tacq());
+        if(d!=CG.TPOOL[base]){ emit_ri("ADDI",CG.TPOOL[base],d,0); d=CG.TPOOL[base]; }
+        switch(c->sub){
+        case H_CMP_LT: emit_rr("SLT",d,a,b); emit_branch("BNE",d,ZERO,lbl); break;
+        case H_CMP_GE: emit_rr("SLT",d,a,b); emit_branch("BEQ",d,ZERO,lbl); break;
+        case H_CMP_GT: emit_rr("SLT",d,b,a); emit_branch("BNE",d,ZERO,lbl); break;
+        case H_CMP_LE: emit_rr("SLT",d,b,a); emit_branch("BEQ",d,ZERO,lbl); break;
+        case H_CMP_EQ: emit_rr("SUB",d,a,b); emit_branch("BEQ",d,ZERO,lbl); break;
+        default:       emit_rr("SUB",d,a,b); emit_branch("BNE",d,ZERO,lbl); break;
+        }
+        CG.TDN=base;
+        return;
+    }
+    { int v=hr_emit_expr(c); emit_branch("BNE",v,ZERO,lbl); }
     CG.TDN=base;
 }
 
@@ -13723,6 +13818,24 @@ static void gen_if_ret_via_hir(Node *body){
     }
     CG.TDN=0;
     hr_emit_expr(seq);
+    CG.TDN=0;
+    hir_ctx_free(hc);
+}
+
+static void gen_loop_ret_via_hir(Node *body){
+    HirCtx *hc=hir_ctx_new(CX.types);
+    Node *it0=body->lx->items[0], *it1=body->lx->items[1];
+    Node *ls=hir_loop_stmt(it0->stmt);
+    HirNode *cond, *bst, *loop, *tail;
+    if(!hc){ fprintf(stderr,"trirv_cc: HIR ctx oom\n"); exit(125); }
+    cond=hr_lower(it0->cond,hc);
+    if(ls->k==N_RETURN) bst=hir_stmt(hc,H_S_RETURN,ls->expr?hr_lower(ls->expr,hc):NULL,NULL,NULL);
+    else bst=hir_stmt(hc,ls->k==N_BREAK?H_S_BREAK:H_S_CONTINUE,NULL,NULL,NULL);
+    loop=hir_stmt(hc,H_S_LOOP,cond,bst,NULL);
+    loop->sub=(it0->k==N_WHILE)?H_LOOP_WHILE:H_LOOP_DO_WHILE;
+    tail=hir_stmt(hc,H_S_RETURN,hr_lower(it1->expr,hc),NULL,NULL);
+    CG.TDN=0;
+    hr_emit_expr(hir_stmt(hc,H_S_SEQ,loop,tail,NULL));
     CG.TDN=0;
     hir_ctx_free(hc);
 }
@@ -14015,6 +14128,11 @@ static void gen_func(Node*f){
           hdid=1;
           if(getenv("TRV_HIR_EXPR_STATS")){ TRV_HIR_FN_TOTAL++; TRV_HIR_FN_IR++; }
           gen_if_ret_via_hir(f->fx->fbody);
+      }
+      else if(hbase&&hir_loop_ret_body(f->fx->fbody)){
+          hdid=1;
+          if(getenv("TRV_HIR_EXPR_STATS")){ TRV_HIR_FN_TOTAL++; TRV_HIR_FN_IR++; }
+          gen_loop_ret_via_hir(f->fx->fbody);
       }
       else if(hbase&&hir_assign_ret_body(f->fx->fbody,&hv)){
           hdid=1;

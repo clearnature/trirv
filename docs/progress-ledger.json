@@ -3273,6 +3273,22 @@
    "heap_peak_tryte": 23698926,
    "heap_note": "峰值 23,698,926 / 50,266,112 = 47.15%；本片增量 +82,647（对 F2-b-3 的 23,616,279）；对 M3-06 前基线 23,454,855 的累计增量 = +244,071。49% 暂停带余量约 0.93M tryte；50% 红线余量约 1.43M。",
    "decision": "F3-a 第一片：结构化语句树第一次进双轨。谓词 hir_if_ret_body 收两种体：`{ if (c) return A; return B; }` 与 `{ if (c) return A; else return B; }`（then/else 可为单 return 或单语句块），条件与返回式只收无调用表达式树；比较条件只收有符号（H_ICMP 不带符号性，旧路径按 SLT）。lowering 造 H_S_IF（a=条件、b=则、c=否），发射镜像 gen_stmt N_IF 的标签顺序，hr_brfalse 镜像 gen_brfalse 的比较快路径（SLT/SUB + BEQ/BNE）。H_S_RETURN 补收尾 `emit_jal(ZERO, FUNC_EPILOGUE)`：单返回体原先靠零位移恰好同字节，多返回（if 分支）必须显式发；补后 hir_dual 仍 139/0，证明零位移被汇编端消掉。回退例：then 块含声明、条件含调用、`if/else` 后接第三条 return。hir_dual 139/0；diffid/Golden/L3/快车道见同批。"
+  },
+  {
+   "batch": "F3-a 第二片（2026-12-14）：while / do-while 与 break / continue 进双轨，hir_dual 159/0",
+   "commit": "本笔（F3-a-2）",
+   "src_sha256_16": "0f35ce6a1a1b2e84",
+   "lines": 17322,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23926473,
+   "heap_note": "峰值 23,926,473 / 50,266,112 = 47.60%；本片增量 +227,547（对 F3-a-1 的 23,698,926）；对 M3-06 前基线 23,454,855 的累计增量 = +471,618。49% 暂停带余量约 0.70M tryte；50% 红线余量约 1.21M。",
+   "decision": "F3-a 第二片：循环语句树进双轨。谓词 hir_loop_ret_body 收 `{ <while|do-while> return B; }`，循环体只收 return / break / continue（可包在单语句块里），条件与返回式只收无调用表达式树，比较条件只收有符号。lowering 造 H_S_LOOP（sub 区分 while/do-while，a=条件、b=体）与 H_S_BREAK/H_S_CONTINUE；发射逐条镜像 gen_stmt 的 N_WHILE/N_DOWHILE：标签顺序、LOOPEND/CONT/BLK 三张栈的 GROW 与上下标、break/continue 的 VLA 标记回卷扫描、do-while 的 cont 标签位置；hr_brtrue 镜像 gen_brtrue 的比较快路径。回退：循环体含声明、条件含调用、循环体是赋值语句、for 循环。hir_dual 159/0；diffid/Golden/L3/快车道见同批。"
   }
  ]
 }

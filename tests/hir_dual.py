@@ -120,6 +120,28 @@ CASES = [
                               "int main(void){ return f(); }\n", False),
     ("if_else_tail_fallback", "int f(int x){ if (x) return 1; else return 2; return 3; }\n"
                               "int main(void){ return f(1); }\n", False),
+    # F3-a 第二片：while / do-while 与 break / continue
+    ("while_ret", "int f(int x){ while (x) return 1; return 2; }\n"
+                  "int main(void){ return f(0); }\n", True),
+    ("while_break", "int f(int x){ while (x) break; return 5; }\n"
+                    "int main(void){ return f(0); }\n", True),
+    ("while_continue", "int f(int x){ while (x) continue; return 5; }\n"
+                       "int main(void){ return f(0); }\n", True),
+    ("do_ret", "int f(int x){ do return 1; while (x); return 2; }\n"
+               "int main(void){ return f(0); }\n", True),
+    ("do_cmp", "int f(int a, int b){ do return 1; while (a < b); return 0; }\n"
+               "int main(void){ return f(1,2); }\n", True),
+    ("do_break", "int f(int x){ do break; while (x); return 7; }\n"
+                 "int main(void){ return f(0); }\n", True),
+    ("while_decl_body_fallback", "int f(int x){ while (x) { int y = 1; return y; } return 2; }\n"
+                                  "int main(void){ return f(0); }\n", False),
+    ("while_call_cond_fallback", "int g(void){ return 1; }\n"
+                                  "int f(void){ while (g()) return 1; return 2; }\n"
+                                  "int main(void){ return f(); }\n", False),
+    ("while_assign_fallback", "int f(int x){ while (x) x = x - 1; return x; }\n"
+                               "int main(void){ return f(0); }\n", False),
+    ("for_fallback", "int f(int x){ for (; x ; ) return 1; return 2; }\n"
+                     "int main(void){ return f(0); }\n", False),
 ]
 
 
