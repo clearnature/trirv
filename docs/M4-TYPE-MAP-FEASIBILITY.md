@@ -111,8 +111,10 @@ ADT 里没有同名种类的两个 C++ 概念：类（55 处 `TY_CLASS`）与引
 W1b 完成时，蓝图 M4 退出闸门的实质已经满足：类型表示是共享 ADT，降级 C 文本与 Golden 恒等。
 W2 与 W3 是把前端里残留的私有词汇（7 种类的视图）清掉，让 C++ 前端直接用 ADT 的判定说话。
 
-W4 的依赖面很小：引用 Python 前端模块的只有两个文件（`tests/cpp_cport_types.py`、
-`tools/audit_iter.py`）。Golden 流程里的 PyVM 是跑 `.trv` 的 Python 虚拟机，不是 Python 前端，不受影响。
+W4 的依赖面见 [`M4-W4-PREASSESS.md`](M4-W4-PREASSESS.md)：真正的阻塞不是两个工具脚本，而是
+`cpp/transpiler.py` 作为 C 移植的字节恒等 oracle 被 `lower_diff` / `cpp_cport_lower` 门禁使用。
+退役顺序固定为「先冻结 oracle 输出 → X1–X2 由 IR 直出接替 → 最后删目录单独成批」；`cpp/src`
+在 X1 前保持冻结。Golden 流程里的 PyVM 是跑 `.trv` 的 Python 虚拟机，不是 Python 前端，不受影响。
 
 **蓝图 M4 的退出闸门不变**：130 条降级 C 文本与 Golden 逐字节恒等；L1 / L2 自译全绿。
 
