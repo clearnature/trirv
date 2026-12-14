@@ -5218,24 +5218,39 @@ static int is_narrow_int_type(Type*t){
 /* U3：纯标量数值整浮转换能否放行。只有一侧浮点、另一侧是整数标量，且都不是
  * 指针/数组/结构/复数时才是 FCVT 能真实发射的形态（U3 放行面）；其余（指针↔浮点、
  * 聚合体、复数分量）仍走 float_conv 拒绝，留 U4。fn/fty 描述源，tn/tty 描述目标。 */
+/* ---- F1-b：转换分类的唯一判据 ----
+ * 返回 HirConv 的语义子集（与 cc/trirv_hir.h 的 H_CONV_* 对齐）：
+ *   CONV_ILLEGAL 不能转换（指针 / 数组 / 聚合 / 复数 / 类型未知）
+ *   CONV_NONE    表示相同（同浮点性、整数之间、指针之间）
+ *   CONV_I2F     整数 → 浮点
+ *   CONV_F2I     浮点 → 整数，向零截断
+ *   CONV_TRUTH   标量 → _Bool / __tbool（真值）
+ * 合法性判定与「要发什么转换」只在这里分叉；fsem 的放行、eval_cast 的发射都调它，
+ * 别处不许再写一份 type_is_float_t 的比较来判整浮转换。 */
+#define CONV_ILLEGAL (-1)
+#define CONV_NONE    0
+#define CONV_I2F     1
+#define CONV_F2I     2
+#define CONV_TRUTH   3
+static int conv_classify(Type *from, Type *to){
+    if(!from||!to) return CONV_ILLEGAL;
+    int fk=type_kind(from), tk=type_kind(to);
+    if(fk==TY_PTR||fk==TY_ARRAY||tk==TY_PTR||tk==TY_ARRAY) return CONV_ILLEGAL;
+    if(fk==TY_STRUCT||fk==TY_UNION||tk==TY_STRUCT||tk==TY_UNION) return CONV_ILLEGAL;
+    if(type_is_complex_t(from)||type_is_complex_t(to)) return CONV_ILLEGAL;
+    if(tk==TY_BOOL||tk==TY_TBOOL) return CONV_TRUTH;
+    int f=type_is_float_t(from), t=type_is_float_t(to);
+    if(f==t) return CONV_NONE;
+    return f?CONV_F2I:CONV_I2F;
+}
 static int float_conv_ok(Node *fn, Type *fty, Node *tn, Type *tty){
     Type *fs = fty ? fty : (fn?expr_type_adt(fn):NULL);
     Type *tt = tty ? tty : (tn?expr_type_adt(tn):NULL);
-    if(!fs||!tt) return 0;
-    int f=type_is_float_t(fs), t=type_is_float_t(tt);
-    if(f==t) return 0;                                   /* 不是整浮转换 */
-    /* 两侧都必须非指针/数组/结构/复数：只放行标量数值 */
-    Type *sides[2]={fs,tt};
-    for(int i=0;i<2;i++){
-        int k=type_kind(sides[i]);
-        if(k==TY_PTR||k==TY_ARRAY) return 0;
-        if(type_is_complex_t(sides[i])) return 0;
-        if(sides[i]->kind==TY_STRUCT||sides[i]->kind==TY_UNION) return 0;
-    }
-    /* U4-a：窄化整数 ↔ 浮点放行——eval_cast 五支窄化分支已在窄化运算前经
-     * eval_narrow_src 插 f2i（向零截断），gen_init_at 的标量初始化也接 FCVT，
-     * 故 char/_Bool/__tbool/__tint2/_BitInt 与浮点的转换可承载。复数分量仍由
-     * 下方 expr_has_cx_part 拒绝（整数载荷，U4-b 范围）。 */
+    int k=conv_classify(fs,tt);
+    if(k!=CONV_I2F&&k!=CONV_F2I&&k!=CONV_TRUTH) return 0;   /* 同浮点性/非法一律不是整浮转换 */
+    /* 旧口径：整数 → _Bool 不在这里放行（由 Bool 的专门判据管），只放行浮点 → _Bool */
+    if(k==CONV_TRUTH && !type_is_float_t(fs)) return 0;
+    /* 复数分量是「类型视图 double、载荷整数」，不属于整浮转换（U4-b 范围） */
     if((fn&&expr_has_cx_part(fn))||(tn&&expr_has_cx_part(tn))) return 0;
     return 1;
 }
@@ -11308,12 +11323,9 @@ static int eval_cast(Node*n,int d0){
          * 复数分量子树排除（__real__/__imag__ 是"类型视图 double、载荷整数"既有 ABI）。 */
         {
             int v=eval(n->e);
-            Type*ett=expr_type_adt(n->e);
-            Type*ettgt=expr_type_adt(n);
-            int ef=ett?type_is_float_t(ett):0;
-            int tf=ettgt?type_is_float_t(ettgt):0;
-            if(tf&&!ef) return emit_fcvt_raw(v,1,d0);   /* i2f：目标浮点 ← 源整数 */
-            if(!tf&&ef && !expr_has_cx_part(n)) return emit_fcvt_raw(v,0,d0); /* f2i：目标整数 ← 源浮点 */
+            int kind=conv_classify(expr_type_adt(n->e),expr_type_adt(n));
+            if(kind==CONV_I2F) return emit_fcvt_raw(v,1,d0);   /* i2f：目标浮点 ← 源整数 */
+            if(kind==CONV_F2I && !expr_has_cx_part(n)) return emit_fcvt_raw(v,0,d0); /* f2i */
             return v;
         }
     default: break;

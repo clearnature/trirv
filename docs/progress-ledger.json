@@ -3033,6 +3033,22 @@
    "heap_peak_tryte": 23429169,
    "heap_note": "46.6%（tests/trirv_selfhost_heap.py 实测 23429169 / 50266112 tryte；较 B4-e 的 23415525 升 13,644 tryte = +0.06%，源码 +34 行；未做变体二分，按实测记账）",
    "decision": "M3-04 把转换的窄化语义收敛成一处规则，清掉转换矩阵红锁的四个缺陷族：① 常量三路径（const_eval 的 N_CAST、s_static 的 N_CAST、s_ival 的 cast）统一走 conv_narrow_const——char/__tbool 取 floor mod 243（0..242）、_Bool 取真值、__tint2 mod 3^20 折回有符号，浮点源让路给静态浮点编码路径。② 运行期 eval_cast 的 char/__tbool 分支改用 mod_floor_imm（REMU 单条：无符号余数即 floor mod，负值按 3^45−v 解释仍落 0..m−1），此前 (char)-1 得 255。③ return 路径补窄化（N_RETURN 通用路径 + 直接调用 a0 快路径让路），此前 return 300 得 44。证据：tests/trirv_cc_conv_matrix.py 56/0（--baseline 0 XPASS）；Golden 130 20/0；堆 46.6%。 差分恒等分离证据：49 例中 43 例逐字节不变；5 例变化（self、trirv_type_whitebox、cpp_lexer、cpp_parser_expr、cpp_sema_dump）逐一核对都含窄化站点（(char) 强转 0–7 处 / char 返回定义 0–2 个 / static char 对象 0–9 个），无窄化站点的输入零变化——变化面恰为修复面。"
+  },
+  {
+   "batch": "M3-05 F1-b 判据单一实现（2026-12-14）：conv_classify 成为唯一分类判据（ILLEGAL/NONE/I2F/F2I/TRUTH），float_conv_ok 退化为纯委托，eval_cast 的整浮发射改走判据；L13 棘轮上锁",
+   "commit": "本笔（M3-05）",
+   "src_sha256_16": "5f9799af28660d03",
+   "lines": 16490,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23454531,
+   "heap_note": "46.7%（tests/trirv_selfhost_heap.py 实测 23454531 / 50266112 tryte；较 M3-04 的 23429169 升 25,362 tryte = +0.05%，源码 +12 行；未做变体二分，按实测记账）",
+   "decision": "F1-b 把「什么算整浮转换、要发哪一种」收敛到一处：新增 conv_classify(from,to)（非法 / 表示相同 / 整数→浮点 / 浮点→整数 / 真值五类，与 cc/trirv_hir.h 的 H_CONV_* 对齐）。fsem 的 float_conv_ok 从 20 行谓词退化为 ≤15 行纯委托（保留两条旧口径：同浮点性不算整浮转换；浮点→_Bool 放行而整数→_Bool 由 Bool 专门判据管；复数分量仍拒），eval_cast 的发射分支改用判据结果选 FCVT。标准锁新增 L13：conv_classify 定义必须恰 1 次、float_conv_ok 必须含委托且 ≤15 行，并有能红自证。证据：转换矩阵 56/0；Golden 130 20/0；差分恒等与基线 304ee8e 逐字节相同（对象 48/48、链接 4/4、ASan/UBSan 0）——证明是纯收敛；L3 电池 29/0 ×2 与固定点 PASS；std_lock 209/0（新增 L13 两项）。"
   }
  ]
 }

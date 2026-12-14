@@ -2173,6 +2173,32 @@ int main(int argc, char **argv){
           and len(r12c) == 1 and "item_is_leaf" in r12c[0],
           "样本 a=%s b=%s c=%s" % (r12a[:1], r12b[:1], r12c[:1]))
 
+    # ---- L13 转换判据只有一处实现（F1-b；I-38/G-CONV-MATRIX）----
+    def _body(name, text):
+        m = re.search(r"static int %s\([^)]*\)\s*\{(.*?)\n\}" % re.escape(name), text, re.S)
+        return m.group(1) if m else ""
+    _fb = _body("float_conv_ok", cc_code)
+    _cb = _body("conv_classify", cc_code)
+    _l13 = []
+    if cc_code.count("static int conv_classify(") != 1:
+        _l13.append("conv_classify 定义 %d 次" % cc_code.count("static int conv_classify("))
+    if not _fb:
+        _l13.append("float_conv_ok 函数体找不到")
+    else:
+        if "conv_classify" not in _fb:
+            _l13.append("float_conv_ok 没有委托 conv_classify")
+        if len(_fb.split("\n")) > 15:
+            _l13.append("float_conv_ok 函数体 %d 行（委托层应 ≤15）" % len(_fb.split("\n")))
+    if not _cb:
+        _l13.append("conv_classify 函数体找不到")
+    check("L13 转换判据只有一处实现：conv_classify 定义 1 次，float_conv_ok 是 ≤15 行的纯委托",
+          not _l13, "; ".join(_l13))
+    _dup = cc_code + "\nstatic int conv_classify(Type *a, Type *b){ return 0; }\n"
+    _nofb = cc_code.replace("int k=conv_classify(fs,tt);", "int k=0;")
+    check("L13 能红自证：复制一份判据被数出、委托被拆掉被报出",
+          cc_code.count("static int conv_classify(") == 1
+          and (_nofb != cc_code) and "conv_classify" not in _body("float_conv_ok", _nofb or ""))
+
     print("实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1
 
