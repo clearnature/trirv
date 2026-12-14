@@ -190,11 +190,23 @@ W4 的依赖面很小：引用 Python 前端模块的只有两个文件（`tests
 6. **普查是启发式**。W1a 把字段直取清零之后，D 类的误差不再影响读数；在此之前以 `->pointee` 的
    精确值做校准。
 
-## 八、没有验证的部分
+## 八、验证状态
 
-本报告是只读盘点。以下都没有实跑，属于 W1b 开工前的探针：
+**已验证（M4-03，2026-12-14，`tools/three_col_module_probe.py`）**：把 `cc/trirv_type.c` +
+`cc/trirv_arena.c` 链进 `tricpp`，三列全部 build + 自检通过：
 
-- 三个构建列把 `trirv_type.c`、`trirv_arena.c` 链进 `tricpp`；
+| 列 | 构建 | `--version` | `selftest-types` |
+|---|---|---|---|
+| 宿主（gcc，45 个编译单元独立编译后链接） | PASS | PASS | 7/0 PASS |
+| `trirv_cc`（amalgam + 两个模块，链 libc/musl/rt） | PASS | PASS | 7/0 PASS |
+| tri-tcc（源码列表 + 两个模块，`-I cc`） | PASS | PASS | 7/0 PASS |
+
+结论：W1b 换底不需要新的构建魔法；`<stdckdint.h>` 的三个转发路径（`port_host` / `port` /
+`port_tcc`）按列顺序生效，符号无冲突。S2 窗口只需把这一步固化进 `_build_cache.py` 的缓存键与
+`trirv_selfhost_build.py` / `trirv_selfhost_l2_tcc.py` 的源码列表。
+
+**仍未验证**（W1b 开工前）：
+
 - `type_qualified` 对不完整结构体（类的落点）的行为；
 - `type_ref` 与 `type_is_ref` 在 `cpp/c` 的引用不变式（I1、I4）下是否逐条成立；
 - IR 覆盖率实测（§六）。
