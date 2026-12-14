@@ -65,14 +65,21 @@
 | 5 | 库文件在库目录下直接叫功能名（`libc-musl/musl/strtod.c`） |
 | 6 | 头文件名与 `.c` 同名（`type.c` ↔ `type.h`） |
 
-反例：`cc/cc.c`（前缀冗余）、`cc/triv_declit.c`（前缀不一致）、`cc/trirv_cc_v2.c`（版本号入文件名）。
-正例：`cc/cc.c`、`cc/lex.c`、`cc/type.c`。
+反例：`cc/trirv_cc.c`（前缀冗余，历史名）、`cc/triv_declit.c`（前缀不一致，历史名）、
+`cc/cc_v2.c`（版本号入文件名）。正例：`cc/cc.c`、`cc/lex.c`、`cc/type.c`。
 
-现存的 `trirv_` 前缀是历史遗留（命名规范晚于文件创建）。**新文件从本规范生效起按上表命名**。
-存量已执行第一批（`494443b`）：`cc/trirv_cc.c → cc/cc.c`、`trirv_type.[ch] → type.[ch]`、
-`trirv_arena.[ch] → arena.[ch]`、`trirv_hir.h → hir.h`、`trirv_declit.c → declit.c`，全仓引用同步。
-剩余：`cc/` 内部拆分（lex/parse/sem/eval/emit/rec/asm/main，Wave 6）与 `libc-musl/musl/`
-的 `*_tri` 一族（库目录单独一批）。见 [`SPLIT-CC-PLAN.md`](SPLIT-CC-PLAN.md)。
+**改名已全量完成**（`494443b` 核心、`510f5cd` 运行时/Python、`4b55d7f` tests / libc-musl / 根链接）：
+
+- `trirv_` 项目前缀在**文件名中为 0**——含 `tests/` 238 个套件与 4 个白盒语料（文件名直接说职责：
+  `cc_e2e.py`、`selfhost_l3.py`、`type_whitebox.c`）；
+- `libc-musl/musl/`、`musl/arch/`、`musl/stdio/` 去掉目录级 `_tri`，文件去 `tri_` 前缀；
+- 根目录兼容符号链接删除，仓内一律用真实路径。
+
+**保留的 `tri`/`trit` 不是项目前缀**：`trit` 是三值数字的单位名（等同 `bit`，如 `p_trit_lab`、
+`verify_trit`、`tritlogic`）；`tri-tcc` 与 `tri-isa.h` 是 ADR-17 冻结的第三方工具与生成的 ISA 头
+（`tri_isa_guard` / `tri_musl_e2e` / `tri_tcc_e2e` 按它命名）。**二进制程序名**（`trirv_cc`、
+`trirv_vm`、`tri-tcc`）不随源文件名改名。剩余只有 `cc/` 内部拆分（Wave 6，见
+[`SPLIT-CC-PLAN.md`](SPLIT-CC-PLAN.md)）。
 
 ## 二、编译档
 
@@ -144,7 +151,7 @@ clang -std=c23 -pedantic -Wall -Wextra -Werror -I cpp/c/port_host -c cc/<file>.c
 2. 加进 `tools/clang_format_files.txt`（若属长期纳管文件）；
 3. 若文件会被 `trirv_cc` 编译（`cc/` 下、自举集内），按 R1 自检并跑标准锁——`cc/` 下新增
    `trirv_*.h/.c` 会自动进锁的扫描面；
-4. 若是共享契约文件（`cc/trirv_type.[ch]`、`cc/trirv_hir.[ch]`），修改必须走
+4. 若是共享契约文件（`cc/type.[ch]`、`cc/hir.[ch]`），修改必须走
    [`docs/rfc/`](rfc/README.md)。
 
 ## 七、实施记录

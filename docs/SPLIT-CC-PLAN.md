@@ -11,7 +11,7 @@
 | `cc/type.c` | 独立 | 共享 Type ADT |
 | `cc/arena.c` | 独立 | Arena |
 | `cc/declit.c` | 独立 | 浮点字面量内核（B4.5-0′，一份源码两处包含） |
-| `cc/trirv_hir.c` | 新建（M3-06） | Lowered-IR |
+| `cc/hir.c` | 新建（M3-06） | Lowered-IR |
 
 不是完全的单文件，但 `cc.c` 吞掉了从词法到主函数的全链路。
 
@@ -53,14 +53,14 @@ cc/
   type.c    ← 原 type.c
   type.h
   arena.c   ← 原 arena.c
-  hir.c     ← 原 trirv_hir.c（M3-06 落地后）
+  hir.c     ← 原 hir.c（M3-06 落地后）
   declit.c  ← 原 triv_declit.c
 libc-musl/musl/
   strtod.c  ← 原 strtod.c（目录已表达 musl）
 ```
 
-**改名已执行（2026-12-14，`494443b`）**：`cc/trirv_cc.c → cc/cc.c`、`trirv_type.[ch] → type.[ch]`、
-`trirv_arena.[ch] → arena.[ch]`、`trirv_hir.h → hir.h`、`trirv_declit.c → declit.c`，全仓 169 个文件
+**改名已执行（2026-12-14，`494443b`）**：`cc/cc.c → cc/cc.c`、`trirv_type.[ch] → type.[ch]`、
+`trirv_arena.[ch] → arena.[ch]`、`hir.h → hir.h`、`declit.c → declit.c`，全仓 169 个文件
 的引用同步，门禁全绿（std_lock 210/0、diffid 48/48 + 4/4、Golden 130、tri-tcc 130、L3 固定点、
 gate_fast 327s）。Wave 6 只剩**拆分**：把 `cc.c` 的内容按 lex/parse/sem/eval/emit/rec/asm/main
 逐步移出；`libc-musl/musl/` 的 `*_tri` 一族单独一批。
@@ -106,7 +106,7 @@ Wave 6（独立批）：SPLIT（改名已完成，剩拆分；每步独立提交
 ```
 
 不在 Wave 4 拆的理由：Wave 4 已在改架构（换底 + 新 IR 模块），纯重构混进去回滚成本翻倍；
-且必须先让 `trirv_hir.c` 稳定，否则会拆两遍。
+且必须先让 `hir.c` 稳定，否则会拆两遍。
 
 ## 六、硬约束
 

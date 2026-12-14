@@ -7,7 +7,7 @@
 
 - **M4 → M3（请求）**：C++ 前端的某种输入特征，现有 IR 节点或类型 ADT 表达不了，或者表达得了但
   后端撑不住（堆、体量）。
-- **M3 → M4（通知）**：M3 线要改共享契约文件（`cc/trirv_type.[ch]`、`cc/trirv_hir.[ch]`、
+- **M3 → M4（通知）**：M3 线要改共享契约文件（`cc/type.[ch]`、`cc/hir.[ch]`、
   ABI 规范文件、[typed-hir.md](../arch/typed-hir.md) 的节点清单）。
 
 不改契约的事不写 RFC，直接在自己的领地里做。

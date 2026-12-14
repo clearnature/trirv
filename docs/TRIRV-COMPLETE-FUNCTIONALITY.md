@@ -86,7 +86,7 @@ P4/P6/P7 只在兼容分支启用，不作为纯三进制主线阻塞项。
 | P6/P7 | `tcc_bitint` + trirv_cc `_BitInt` 套件 | Python int/GMP |
 
 ### P1
-- P1.1 `cc/trirv_type.[ch]`：`TypeKind`/`Type`/`TypeCtx`/interning。
+- P1.1 `cc/type.[ch]`：`TypeKind`/`Type`/`TypeCtx`/interning。
 - P1.2 构造与布局：basic/ptr/array/func/struct/union/enum/bitfield/
   bitint/complex/VLA。
 - P1.3 类型规则：compatible/promote/usual arithmetic/assign convert。

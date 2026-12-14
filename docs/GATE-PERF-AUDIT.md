@@ -210,5 +210,5 @@ parallel4_vla` = 828,793 B / `2867bd60…`。
 - 新增 `cc_type_ast.py`：AST/Global/LocVar/Member Type* 视图一致性；
 - 152/152 PASS（full 297.6s；strict 冷）；`trirv_cc` L3 自编译、
   深度/回审全绿；
-- `cc/trirv_type.[ch]` 以 unity include 进入 `trirv_cc`，仍单 TU
+- `cc/type.[ch]` 以 unity include 进入 `trirv_cc`，仍单 TU
   自举；标量保留原生快路径，struct/array 布局走 Type ADT。

@@ -27,7 +27,7 @@ M3 筑路，M4 探路，用 RFC 把两条线绑在一起。IR 不闭门造车：
 | 件 | 交付 | 红锁（先红） | 退出判据 |
 |---|---|---|---|
 | **F1** 转换判据单一入口 | `hir_conv_classify` 成为唯一判据；九种上下文全走它；要发射的转换落成显式节点；五份拷贝收敛（去向表见 [typed-hir.md](arch/typed-hir.md) §一） | 生成式转换矩阵：源类型 × 目标类型 × 上下文 × 三条路径。基线上已知 DEF-CAST-NARROW-CONST-01、DEF-CAST-NARROW-STATIC-01 会红 | 矩阵静默错值 0；标准锁加棘轮：判据调用点只剩一处 |
-| **F2** 表达式 IR 与机械后端 | `cc/trirv_hir.[ch]` 落地；`lower_expr` 做全部语义决策，`emit_expr` 只选指令 | HIR 类型关口自检；每批差分恒等 48/48 + 4/4 与 L3 固定点 | 后端代码里不出现 `expr_type_adt` 与 `Node`（锁机检）；每批产物逐字节不变 |
+| **F2** 表达式 IR 与机械后端 | `cc/hir.[ch]` 落地；`lower_expr` 做全部语义决策，`emit_expr` 只选指令 | HIR 类型关口自检；每批差分恒等 48/48 + 4/4 与 L3 固定点 | 后端代码里不出现 `expr_type_adt` 与 `Node`（锁机检）；每批产物逐字节不变 |
 | **F3** 语句、函数、模块 IR 与帧槽表 | 语句链、函数、对象、模块；带类型的帧槽表取代 `farith_slot_walk`、`sret_slot_walk` 等三个 walker | 第二生产者测试：手工构造 IR 生成至少 12 个函数，`.trv` 与 C 路径逐字节相同 | 校验器吃 IR；堆峰值实测入账 |
 | **F4** 类型关口 | T1–T12（[typed-hir.md](arch/typed-hir.md) §五） | N-M4-2、N-M4-4 的负例语料，各带变异红自证 | N-M4-1/2/3/4 在 M3 销项 |
 | **F5** ABI 机器可读契约 | 编译器自己查的 ABI 表 + 导出命令；范围是语言调用 ABI 与对象格式两层 | 三方对照锁（表、导出、规范文件）+ 宪章 §4.1 首轮验收探针 | G-M4-4 的 C 侧部分在 M3 销项 |
@@ -68,9 +68,9 @@ M3 终验（五件之后）：冷缓存全量、L3 固定点、差分恒等、�
 
 | 归属 | 路径 | 谁能改 |
 |---|---|---|
-| M3 线 | `cc/`（契约文件除外）、`vm/`、`tests/trirv_cc_*`、`tests/trirv_hir_*`、`tests/matrix/` 的 C 模块、`docs/arch/` 的 M3 页、`docs/M3*` | M3 批 |
+| M3 线 | `cc/`（契约文件除外）、`vm/`、`tests/cc_*`、`tests/hir_*`、`tests/matrix/` 的 C 模块、`docs/arch/` 的 M3 页、`docs/M3*` | M3 批 |
 | M4 线 | `cpp/`、`tests/trirv_cpp_*`、`tests/routeb_golden.py`、`tests/selfhost_l2*.py`、`docs/M4*` | M4 批 |
-| **共享契约** | `cc/trirv_type.[ch]`、`cc/trirv_hir.[ch]`、ABI 规范文件（F5 产出）、[typed-hir.md](arch/typed-hir.md) 的节点清单 | **只有 M3 侧提交能改**，且必须引用已受理的 RFC（§五） |
+| **共享契约** | `cc/type.[ch]`、`cc/hir.[ch]`、ABI 规范文件（F5 产出）、[typed-hir.md](arch/typed-hir.md) 的节点清单 | **只有 M3 侧提交能改**，且必须引用已受理的 RFC（§五） |
 | 共享治理 | 蓝图、[INVARIANTS](INVARIANTS.md)、[hard-gates](hard-gates.md)、账本、执行表、本页 | 哪条线落地哪条线写，同批 |
 
 越界（M4 批改了 `cc/`，或 M3 批改了 `cpp/`）不允许直接提交：要么拆回自己的领地，要么走 RFC。
@@ -155,10 +155,10 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 | 编号 | 裁决 |
 |---|---|
 | R1 `sema_canon_ty` 原地写 | **在 M4-02 内彻底解决**：改为返回值语义（`CType *sema_canon_ty(...)`），全仓唯一外部调用 `cpp_sema_canon.c:23` 同批改；验收含「`cpp/c` 里 `->name =` 只剩 `cpp_types.c` 的构造」。其余原地写点一并收进 M4-02 |
-| R2 缓存键缺 `cc/trirv_type/arena` | **M4-04 在 S2 窗口一次扩展**：`tests/_build_cache.py` 缓存键纳入 `cc/trirv_type.[ch]`、`cc/trirv_arena.[ch]`、`cc/hir.h`；同窗口跑一次「清缓存 → 重建 → Golden 130」证明无误伤。S2 之外不许改构建脚本 |
+| R2 缓存键缺 `cc/trirv_type/arena` | **M4-04 在 S2 窗口一次扩展**：`tests/_build_cache.py` 缓存键纳入 `cc/type.[ch]`、`cc/arena.[ch]`、`cc/hir.h`；同窗口跑一次「清缓存 → 重建 → Golden 130」证明无误伤。S2 之外不许改构建脚本 |
 | R3 格式化冲突 | FMT-01 独立静态窗口，排在 **M3-10 收官后、M4-08 前**；窗口内不动其他 `cc/`、`tests/`；逐笔提交（一文件或一组强耦合文件），每笔过 std_lock |
 | R4 IR 堆代价 | **M3-02 是 M3-06 的硬前置**；M3-02 交三种布局（保守 / 中等 / 精简）的堆代价对比表，由用户选；任一方案 > 52% 则 F2 拆成 F2-a1（标量）+ F2-a2（聚合体） |
-| R5 单 TU 函数上限 | `cc/trirv_hir.c` 独立模块、可独立编译、经 `#include` 进 unity；每个函数 ≤ 500 行；M3-06…M3-09 每笔过 std_lock |
+| R5 单 TU 函数上限 | `cc/hir.c` 独立模块、可独立编译、经 `#include` 进 unity；每个函数 ≤ 500 行；M3-06…M3-09 每笔过 std_lock |
 | R6 L11 口径 | W1b 用 `type_quals(t) & TQ_CONST`，**不改 `type.h`**；S2 合流笔在 `INVARIANTS.md` L11 条目加注「C++ 前端合法使用 `type_ref` / `type_is_ref` / `type_quals`」；缺 API 走 RFC |
 | R7 `__int128` | 并行期完全不碰 `vm/` 与 `cc/cc.c:527–528`；独立逻辑批排在 S4 后 |
 
@@ -229,7 +229,7 @@ PASS 239 / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS**；tag `wave3-comple
 **SPLIT-CC + RENAME（2026-12-14 用户裁决两次）**：`cc.c` 16,490 行是已知技术债（自举链 + unity
 的必然产物），不在 Wave 4 拆。计划与硬约束见 [`SPLIT-CC-PLAN.md`](SPLIT-CC-PLAN.md)：Wave 6 独立批，
 **改名与拆分同步**——`cc.c` → `cc.c`，然后按 lex → parse → sem → eval → emit → rec → asm → main
-逐文件拆，再 `type.c` → `type.c`、`arena.c` → `arena.c`、`trirv_hir.c` → `hir.c`、
+逐文件拆，再 `type.c` → `type.c`、`arena.c` → `arena.c`、`hir.c` → `hir.c`、
 `triv_declit.c` → `declit.c`、`strtod.c` → `strtod.c`。每步独立提交，验收 = diffid 逐字节恒等 +
 L3 + 标准锁（行锚同步改）+ 风格门。文件命名规范已写入 [`CODING-STYLE.md`](CODING-STYLE.md)，
 新文件即刻生效；存量不单独改名（一步到位，避免改两次）。
@@ -237,7 +237,7 @@ L3 + 标准锁（行锚同步改）+ 风格门。文件命名规范已写入 [`C
 **M4-04 / S2 记录（2026-12-14）**：`9eadbd4`（换底：`CType` = `Type`，构造走
 `type_basic/ptr/ref/struct_incomplete/qualified`，const 走 `TQ_CONST`，`ctype_copy` 恒等、`ctype_equal`
 指针相等）+ `487ce0b`（`CTY_*` 记号整体退役，前端直接读 `TypeKind`）。S2 构建窗口同批：
-`_build_cache.py` 缓存键纳入 `cc/trirv_type.[ch]`、`cc/trirv_arena.[ch]`、`cc/hir.h` 并加 `-I cc`、
+`_build_cache.py` 缓存键纳入 `cc/type.[ch]`、`cc/arena.[ch]`、`cc/hir.h` 并加 `-I cc`、
 把两个模块接进 tricpp 链接；`selfhost_build.py` / `selfhost_l2_tcc.py` / `gate_diff.sh` /
 `tools/diffid.py` 的 `-I` 与源码列表同步；`14b774d` 修 diffid 输入编译参数（不修则基线只接受 6 例、
 diffid 返回 2——下限判据正确抓到了工具陈旧）。
