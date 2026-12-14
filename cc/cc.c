@@ -13073,34 +13073,109 @@ static int has_call(Node*n){
         for(int d=0;d<n->dx->dvla_ndims[i];d++) if(has_call(n->dx->dvla_dims[i][d])) return 1;
     return 0;
 }
-/* ---- M3-06b：双轨开关的第一条 IR 路径（F2-a）----
- * 只接「函数体是一条 `return <非负整数字面量>;`」的函数：IR 构造 → 机械发射，
- * 发射序列与旧 eval 路径逐步一致（load_imm 到 TPOOL[0]，再 ADDI a0,0,0）。
- * 其余函数一律走旧路径；TRV_HIR_EXPR=1 才启用。谓词收得极窄，是为了让
- * 「双轨逐字节恒等」在扩展形状之前先成立。 */
-static int hir_simple_ret_value(Node *body, tri_wide *out){
-    if(!body||body->k!=N_RETURN||!body->expr||body->expr->k!=N_NUM) return 0;
-    if(body->expr->numw<0) return 0;
-    if(body->expr->numw>(tri_wide)9223372036854775807ULL) return 0;   /* 只收 lo 放得下的正值 */
-    *out=body->expr->numw;
+/* ---- M3-06c：双轨的算术组（F2-a）----
+ * IR 路径接「函数体是一条 `return <整型算术表达式>;`」且返回类型为 int 的函数。
+ * 表达式只收非负整数字面量与 + - * / % 的二叉树；`*` 只在两个操作数都是字面量时
+ * 放行（一个操作数是字面量时旧路径会走乘法强度削减，本组不复制那条捷径，遇到即
+ * 回退）。发射逐步镜像旧 eval：字面量先查常量预装表再 tacq + load_imm128；二元
+ * 节点按 eval_bin 的整数通用路径（a、b 求值 → d 取操作数临时 → 结果必须落在
+ * TPOOL[d0]）。谓词外的函数一律走旧路径。 */
+static int hir_arith_leaf(Node *n){
+    if(!n||n->k!=N_NUM) return 0;
+    if(n->numw<0) return 0;
+    if(n->numw>(tri_wide)9223372036854775807ULL) return 0;
     return 1;
+}
+
+static int hir_arith_tree(Node *n, int is_root){
+    if(!n) return 0;
+    if(n->k==N_NUM) return hir_arith_leaf(n);
+    if(n->k!=N_BIN||!n->s) return 0;
+    {
+        const char *op=n->s;
+        int binary = !strcmp(op,"+")||!strcmp(op,"-")||!strcmp(op,"*")
+                  || !strcmp(op,"/")||!strcmp(op,"%");
+        if(!binary) return 0;
+        if(!strcmp(op,"*")&&(!hir_arith_leaf(n->l)||!hir_arith_leaf(n->r))) return 0;
+    }
+    (void)is_root;
+    return hir_arith_tree(n->l,0)&&hir_arith_tree(n->r,0);
+}
+
+static int hir_simple_ret_value(Node *body, tri_wide *out){
+    if(!body||body->k!=N_RETURN||!body->expr) return 0;
+    if(!hir_arith_tree(body->expr,1)) return 0;
+    if(body->expr->k==N_NUM){ *out=body->expr->numw; return 1; }
+    *out=0;
+    return 1;
+}
+
+/* 字面量：镜像 eval_leaf 的 N_NUM（常量预装表 → tacq + load_imm128）。 */
+static int hr_emit_const(tri_wide v){
+    int i;
+    for(i=0;i<CG.CC_N;i++) if(CG.CC_V[i]==v) return CG.CC_R[i];
+    {
+        int r=tacq();
+        load_imm128(r,v);
+        return r;
+    }
+}
+
+static const char *hr_bin_insn(const char *op){
+    if(!strcmp(op,"+")) return "ADD";
+    if(!strcmp(op,"-")) return "SUB";
+    if(!strcmp(op,"*")) return "MUL";
+    if(!strcmp(op,"/")) return "DIV";
+    return "REM";                                     /* % */
+}
+
+/* 表达式 IR → 机械发射：镜像 eval / eval_bin 的整数通用路径。 */
+static int hr_emit_expr(HirNode *n){
+    if(!n){ fprintf(stderr,"trirv_cc: internal: HIR null expr\n"); exit(1); }
+    if(n->op==H_CONST) return hr_emit_const((tri_wide)n->u.w.lo);
+    if(n->op==H_BIN){
+        int d0=CG.TDN;
+        int a=hr_emit_expr(n->a);
+        int b=hr_emit_expr(n->b);
+        int d=in_tpool(a)?a:(in_tpool(b)?b:tacq());
+        if(d!=CG.TPOOL[d0]){ emit_ri("ADDI",CG.TPOOL[d0],d,0); d=CG.TPOOL[d0]; }
+        emit_rr(hr_bin_insn(n->sub==H_OP_ADD?"+":n->sub==H_OP_SUB?"-":
+                            n->sub==H_OP_MUL?"*":n->sub==H_OP_DIV?"/":"%"),
+                d,a,b);
+        CG.TDN=d0+1;
+        return d;
+    }
+    fprintf(stderr,"trirv_cc: internal: HIR 双轨遇到未接节点 op=%d\n",n->op);
+    exit(1);
+}
+
+static HirNode *hr_lower(Node *n, HirCtx *hc){
+    if(n->k==N_NUM){
+        HirWord w;
+        memset(&w,0,sizeof w);
+        w.lo=(unsigned long long)n->numw;
+        return hir_const(hc,expr_type_adt(n),w);
+    }
+    {
+        int sub = !strcmp(n->s,"+")?H_OP_ADD:!strcmp(n->s,"-")?H_OP_SUB:
+                  !strcmp(n->s,"*")?H_OP_MUL:!strcmp(n->s,"/")?H_OP_DIV:H_OP_MOD;
+        HirNode *a=hr_lower(n->l,hc), *b=hr_lower(n->r,hc);
+        if(!a||!b) return NULL;
+        return hir_bin(hc,sub,a,b);
+    }
 }
 
 static void gen_simple_ret_via_hir(Node *body){
     HirCtx *hc=hir_ctx_new(CX.types);
-    HirWord w; HirNode *k, *st;
+    HirNode *e, *st;
+    int r;
     if(!hc){ fprintf(stderr,"trirv_cc: HIR ctx oom\n"); exit(125); }
-    memset(&w,0,sizeof w);
-    w.lo=(unsigned long long)body->expr->numw;
-    k=hir_const(hc,expr_type_adt(body->expr),w);
-    st=hir_stmt(hc,H_S_RETURN,k,NULL,NULL);
-    if(!k||!st){ fprintf(stderr,"trirv_cc: HIR node oom\n"); exit(125); }
-    if(st->op!=H_S_RETURN||st->a->op!=H_CONST){
-        fprintf(stderr,"trirv_cc: internal: HIR 双轨节点形态不符\n"); exit(1);
-    }
+    e=hr_lower(body->expr,hc);
+    st=hir_stmt(hc,H_S_RETURN,e,NULL,NULL);
+    if(!e||!st){ fprintf(stderr,"trirv_cc: HIR node oom\n"); exit(125); }
     CG.TDN=0;
-    load_imm(0,body->expr->numw);
-    emit_ri("ADDI",10,0,0);
+    r=hr_emit_expr(e);
+    if(r!=10) emit_ri("ADDI",10,r,0);
     CG.TDN=0;
     hir_ctx_free(hc);
 }

@@ -24,6 +24,15 @@ CASES = [
     ("char_fallback", "char f(void){ return 300; }\nint main(void){ return f(); }\n"),
     ("bool_fallback", "_Bool f(void){ return 5; }\nint main(void){ return f(); }\n"),
     ("global_use", "int g;\nint f(void){ return 3; }\nint main(void){ g = f(); return g; }\n"),
+    # M3-06c 算术组：+ - * / % 与嵌套，全字面量（含乘法两侧都是字面量）
+    ("arith_add", "int f(void){ return 1+2; }\nint main(void){ return f(); }\n"),
+    ("arith_sub", "int f(void){ return 10-3; }\nint main(void){ return f(); }\n"),
+    ("arith_mul", "int f(void){ return 6*7; }\nint main(void){ return f(); }\n"),
+    ("arith_div", "int f(void){ return 100/7; }\nint main(void){ return f(); }\n"),
+    ("arith_mod", "int f(void){ return 100%7; }\nint main(void){ return f(); }\n"),
+    ("arith_nest", "int f(void){ return 1+2*3; }\nint main(void){ return f(); }\n"),
+    ("arith_deep", "int f(void){ return (10-3)*(2+2); }\nint main(void){ return f(); }\n"),
+    ("arith_mul_var_fallback", "int x=3;\nint f(void){ return x*4; }\nint main(void){ return f(); }\n"),
 ]
 
 
