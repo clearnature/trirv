@@ -249,6 +249,11 @@ tri-tcc 列 77+53；L1 契约 PASS；三列探针 PASS；`clang -std=c23 -pedant
 （改 `cc/type.c` 一字节 → key 变，复原 → key 回）与清缓存重建 Golden 均通过。
 S3 仍待 M3-06（F2-a 表达式 IR）完成。
 
+**M4 状态更正（2026-12-14）**：M4 并非停在准备段——W1b 换底（`9eadbd4`）、`CTY_*` 退役
+（`487ce0b`）、W2/W3（`CTY_*` 210→0、字段直取 388→0、`ctype_copy/equal/kind_name` 全 0）、
+oracle 冻结（`cecf8b4`）、X1 预检（`2072e34`：23/513 = 4.5%）均已落地。M4 主线剩 X1–X2
+（阻塞在 M3 语句级 IR）与 W4 删目录；并行瓶颈转为「堆费结算 + 第一次 RFC 实战 + F2-b/F3」。
+
 **RENAME 收尾（2026-12-14，第三批）**：去前缀全部完成——`cc/` 核心与运行时、`vm/`、`libc-musl/musl/`
 （目录与文件）、Python 工具模块、`tests/` 242 个文件、`solver/c` 三个 `_tri`、根兼容链接全删；
 `tests/` 名字即职责（`cc_e2e.py`、`selfhost_l3.py`、`type_whitebox.c`…），runner 注册表与 impact

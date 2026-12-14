@@ -211,6 +211,13 @@
    `cc.c` 内部换成 `tri_wide`。第一版头文件写的是「目标 `long`、宿主 128 位扩展类型」，
    被实现标准锁的词法锁打红（207 PASS / 1 FAIL）后改掉。
 
+## 九½、双轨假绿与防真空（2026-12-14）
+
+M3-06b–06e 的双轨恒等曾是**假绿**：函数体恒为 `N_BLOCK`，谓词要求 `N_RETURN`，IR 路径从未启用。
+`d3ce8a7` 用 `hir_body_stmt` 解包单语句块后 IR 首次运行；`hir_dual` 增加「覆盖形态 `ir>0`、
+回退形态 `ir==0`」断言（现 87/0）。规则入 `docs/hard-gates.md` 的 G-NOT-VACUOUS；逐组证据见
+[`m3-06-dual-track-evidence.md`](m3-06-dual-track-evidence.md)。
+
 ## 十、三对应（草案，全部待落地）
 
 | 段 | 代码位置（现状 → 目标） | 不变量（拟） | 违反检测（拟） | 形态矩阵（拟） |
