@@ -17,6 +17,36 @@ if [ -z "$changed" ]; then
   exit 0
 fi
 
+# 格式层（docs/CODING-STYLE.md §三）：新增的 cc/、cpp/c 顶层 C 文件，以及
+# tools/clang_format_files.txt 纳管的文件，必须过 clang-format。存量 trirv_cc.c
+# 在 FMT-01 静态窗口收口，不在此列。
+if command -v clang-format >/dev/null 2>&1; then
+  added=$(git diff --cached --name-only --diff-filter=A || true)
+  for f in $changed; do
+    case "$f" in
+      *.c|*.h) ;;
+      *) continue ;;
+    esac
+    gate=0
+    case "$f" in
+      cc/*.c|cc/*.h|cpp/c/*.c|cpp/c/*.h)
+        if printf '%s\n' "$added" | grep -qxF "$f"; then gate=1; fi
+        ;;
+    esac
+    if [ -f tools/clang_format_files.txt ] && grep -qxF "$f" tools/clang_format_files.txt; then
+      gate=1
+    fi
+    if [ "$gate" = 1 ]; then
+      if ! clang-format --style=file --dry-run --Werror "$f" >/dev/null 2>&1; then
+        echo "[pre-commit] 格式门红：$f（先 clang-format -i \"$f\"；规则见 docs/CODING-STYLE.md）"
+        exit 8
+      fi
+    fi
+  done
+else
+  echo "[pre-commit] 未装 clang-format：格式层 SKIP（规则仍适用，见 docs/CODING-STYLE.md §三）"
+fi
+
 is_code() {
   printf '%s\n' "$1" | grep -qE '^(cc|vm|isa|tinycc|cpp|libc|tests|kernel|firmware)/.*\.(c|h|py|S|inc)$|^[^/]*\.(c|h)$'
 }

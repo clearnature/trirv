@@ -1,0 +1,248 @@
+#ifndef TRIRV_HIR_H
+#define TRIRV_HIR_H
+
+/* Typed-HIR——前端与后端之间的类型化契约（v1；2026-12-14 用户批准草案，未实现）。
+ *
+ * 状态：契约文件。没有编译单元包含本文件，下面每个函数都没有实现。
+ * 它是 M3 线与 M4 线共同的底座，必须保持稳定：修改只经「已受理的 RFC + M3 侧提交」
+ * （docs/rfc/README.md）。节点清单、类型规则、校验规则与现状对照见 docs/arch/typed-hir.md；
+ * 两线并行的纪律见 docs/M3-M4-PARALLEL.md；代码风格见 docs/CODING-STYLE.md。
+ *
+ * 术语：本文件的 Typed-HIR 就是并行讨论里说的 Lowered-IR，是蓝图 §2.1 的第 3 层。
+ *
+ * 三条设计约束（docs/TRIRV-PLATFORM-AND-BOOTSTRAP.md §3）：
+ *   1. 栈式路线。临时值按编译期深度占用 TPOOL，帧槽给取址对象、聚合体、跨调用保存。
+ *    这里没有 SSA、没有寄存器分配、没有数据流分析，也不建基本块 CFG。
+ *   2. 自举子集。本文件要能被 trirv_cc 自己编译：纯 ISO C，不用变长数组，不用二元 & | ^，
+ *    不依赖自举链接单元之外的符号。
+ *   3. 后端只读类型。每个产生值的节点带 Type*；后端按节点种类与 ty 选指令，
+ *    不从语法树推类型，也不补隐式转换——到这里，转换已经是显式节点。
+ *
+ * 控制流分两层：前端面对结构化语句（IF / LOOP / SWITCH），控制流降级把这一层改写成
+ * 标签与跳转，后端只见后者。降级实现只有一份，C 与 C++ 两个前端共用。
+ *
+ * 粒度：一个函数一份 IR。建完即校验，校验后交给后端，后端发完即可释放。
+ */
+
+#include "trirv_type.h"
+
+/* 装得下一个目标字（45 trit）的整数。宿主与目标编同一份源码：
+ * 不用宿主专有的 128 位扩展类型（实现标准锁红线③：编译器源码里在册的两行只减不增），
+ * 也不用目标宏。表示与字面量内核的 TrvDlOut.hi / lo 同一种：绝对值 = hi × 2^64 + lo，
+ * 符号单列。只做无符号的乘、除、取模，不做移位与按位运算。
+ * 目标上一个字（45 trit）总是落在 lo 里，hi 为 0。 */
+typedef struct {
+    int neg; /* 1 = 负数；非负与 TF45 raw 恒为 0 */
+    unsigned long long hi; /* 绝对值的高半：宿主 64 位；目标 2 个字 */
+    unsigned long long lo; /* 绝对值的低半 */
+} HirWord;
+
+/* ---- 值节点种类（15 种） ---- */
+typedef enum {
+    H_NONE = 0,
+    H_CONST, /* 常量：整数、TF45 raw、空指针。w 存值 */
+    H_SYM, /* 符号地址：全局对象、函数、字符串字面量。sym 存名字，w.lo 存非负加数 */
+    H_FRAME, /* 帧槽地址：形参、局部对象、编译器缓冲。slot 存槽号 */
+    H_ADD, /* a + b。ty 是指针时，b 已换算成 tryte 偏移 */
+    H_SUB, /* a - b。同上 */
+    H_LOAD, /* 取值：*a。a 是指针，结果类型是 ty，宽度由 ty 决定；volatile 记在 quals */
+    H_BIN, /* 整数二元：sub 取 HirBinOp。a、b 同为整数，符号性读 ty */
+    H_UN, /* 整数一元：负、按位取反、逻辑非。sub 取 HirBinOp，b 不用 */
+    H_FBIN, /* 浮点二元：sub 取 HirBinOp。a、b 同为浮点 */
+    H_FUN, /* 浮点一元：取负。sub = H_OP_NEG */
+    H_ICMP, /* 整数或指针比较：sub 取 HirCmpOp，结果恒为 int */
+    H_FCMP, /* 浮点比较：sub 取 HirCmpOp，结果恒为 int */
+    H_CONV, /* 显式转换：sub 取 HirConv，结果类型是 ty */
+    H_CALL, /* 调用：call 指向 HirCall，结果类型是 ty；返回 void 时结果不使用 */
+    H_VAARG /* va_arg：a 是 va_list 的地址，结果类型是 ty */
+} HirOp;
+
+typedef enum {
+    H_OP_NEG,
+    H_OP_NOT,
+    H_OP_LNOT, /* 一元 */
+    H_OP_ADD,
+    H_OP_SUB,
+    H_OP_MUL,
+    H_OP_DIV,
+    H_OP_MOD, /* 算术 */
+    H_OP_AND,
+    H_OP_OR,
+    H_OP_XOR,
+    H_OP_SHL,
+    H_OP_SHR /* 位运算与移位 */
+} HirBinOp;
+
+typedef enum { H_CMP_EQ,
+    H_CMP_NE,
+    H_CMP_LT,
+    H_CMP_LE,
+    H_CMP_GT,
+    H_CMP_GE } HirCmpOp;
+
+/* 显式转换的种类。哪一种合法由 hir_conv_classify 一处判定；运行期发射、常量折叠、
+ * 静态初值三条路径对同一种类必须给出同一个值。 */
+typedef enum {
+    H_CONV_ILLEGAL = -1, /* 这对源类型与目标类型在该上下文里不合法 */
+    H_CONV_NONE = 0, /* 表示相同，只换类型：字内整数之间、float 与 double 之间、指针之间 */
+    H_CONV_EXT, /* 加宽：char、short、_BitInt 到 int */
+    H_CONV_TRUNC, /* 收窄：int 到 char、short、_BitInt；宽整数到窄整数 */
+    H_CONV_I2F, /* 整数到浮点 */
+    H_CONV_F2I, /* 浮点到整数，向零截断 */
+    H_CONV_TRUTH, /* 标量到 _Bool：整数与指针按非零，浮点按不等于 +0.0，复数按两个分量 */
+    H_CONV_PTRINT /* 整数与指针之间，只许显式强转，同宽搬运 */
+} HirConv;
+
+/* 转换发生在哪种上下文里。合法性因上下文而异：同样一对源类型与目标类型，在强转里合法，
+ * 在别的上下文里可能要报警或拒绝。怎么判集中在 hir_conv_classify 一处。 */
+typedef enum {
+    H_CTX_CAST, /* 显式强转 */
+    H_CTX_INIT, /* 声明初始化 */
+    H_CTX_ASSIGN, /* 赋值 */
+    H_CTX_COMPOUND, /* 复合赋值 */
+    H_CTX_RETURN, /* return */
+    H_CTX_ARG, /* 调用实参 */
+    H_CTX_TERNARY_ARM, /* 条件表达式的臂 */
+    H_CTX_COND, /* 条件上下文的真值 */
+    H_CTX_STATIC /* 静态存储期初值与常量表达式 */
+} HirConvCtx;
+
+typedef struct HirNode HirNode;
+
+typedef struct HirCall {
+    Type *fty; /* 被调函数类型。签名未知的间接调用为 NULL，实参按变参规则布置 */
+    HirNode *sret_buf; /* 返回聚合体时，调用方帧内缓冲的地址（H_FRAME）；否则 NULL */
+    int nargs;
+    HirNode **args; /* 已按形参类型转换过的实参 */
+} HirCall;
+
+struct HirNode {
+    int op; /* 值节点取 HirOp；语句取 HirStmtOp */
+    int sub; /* 值节点：HirBinOp / HirCmpOp / HirConv；语句：HirLoopKind 或 0 */
+    unsigned quals; /* H_LOAD 的限定（TQ_*）；其余为 0 */
+    Type *ty; /* 值类型。语句节点为 NULL */
+    HirNode *a;
+    HirNode *b;
+    HirNode *c;
+    union {
+        HirWord w; /* H_CONST 的值；H_SYM 的加数 */
+        const char *sym; /* H_SYM、H_S_GOTO、H_S_TAG 的名字 */
+        int slot; /* H_FRAME、H_S_ALLOCA 的槽号 */
+        int label; /* H_S_LABEL、H_S_JUMP、H_S_BRANCH 的标签号 */
+        HirCall *call; /* H_CALL */
+    } u;
+};
+
+/* ---- 语句种类（21 种）。op 字段与值节点共用，所以从 H_STMT_BASE 起编号 ---- */
+enum { H_STMT_BASE = 64 };
+
+typedef enum { H_LOOP_WHILE,
+    H_LOOP_DO_WHILE } HirLoopKind; /* 先判条件 / 后判条件 */
+
+typedef enum {
+    /* 结构化语句（8 种）：前端面对的形态 */
+    H_S_SEQ = H_STMT_BASE, /* 语句链：a 是本条语句，b 是下一条（不用数组，发完一条放一条） */
+    H_S_IF, /* a 条件（整数），b 则分支，c 否分支（可空） */
+    H_S_LOOP, /* a 条件（整数；可空表示无限循环），b 循环体；sub 取 HirLoopKind */
+    H_S_SWITCH, /* a 控制表达式（整数），b 语句链（内含 H_S_CASE / H_S_DEFAULT） */
+    H_S_CASE, /* switch 体内：a 常量，b 其后的语句链 */
+    H_S_DEFAULT, /* switch 体内：b 其后的语句链 */
+    H_S_BREAK, /* 跳出最内层循环或 switch */
+    H_S_CONTINUE, /* 进入最内层循环的下一轮 */
+    /* C 的具名跳转（2 种） */
+    H_S_GOTO, /* 跳到具名标签：u.sym */
+    H_S_TAG, /* 具名标签：u.sym；b 其后的语句链 */
+    /* 叶语句（8 种） */
+    H_S_RETURN, /* a 已转换成返回类型；返回 void 时 a 为 NULL */
+    H_S_STORE, /* a 是地址，b 已转换成 ty 类型的值 */
+    H_S_EVAL, /* 求值弃值：a（调用一类的副作用） */
+    H_S_COPY, /* 聚合体整块拷贝：a 目的地址，b 源地址，字节数由 ty 决定 */
+    H_S_VASTART, /* a 是 va_list 的地址，b 是最后一个具名形参的地址 */
+    H_S_VAEND, /* a 是 va_list 的地址 */
+    H_S_ALLOCA, /* 变长数组：按 a 个 tryte 抬高 sp，结果槽号在 u.slot；退出统一经 s0 恢复 */
+    H_S_INTRIN, /* ECALL / FENCE / EBREAK：sub 区分，a、b、c 是整数实参 */
+    /* 控制流降级之后才出现的三种；后端只见这三种控制转移 */
+    H_S_LABEL, /* u.label */
+    H_S_JUMP, /* 无条件跳转：u.label */
+    H_S_BRANCH /* 条件跳转：a 是整数条件，非零转 u.label，否则落到下一条 */
+} HirStmtOp;
+
+/* ---- 帧槽 ---- */
+typedef enum {
+    H_SLOT_PARAM, /* 形参 */
+    H_SLOT_LOCAL, /* 自动存储期的局部对象 */
+    H_SLOT_SRET, /* 聚合体返回值的隐藏缓冲 */
+    H_SLOT_SPILL, /* 浮点搬运槽：F 寄存器与通用寄存器之间，一个字宽 */
+    H_SLOT_ARGSAVE, /* 嵌套调用的实参暂存块 */
+    H_SLOT_VLA /* 变长数组 */
+} HirSlotKind;
+
+typedef struct {
+    Type *ty; /* 槽里对象的类型；H_SLOT_SPILL 为一个字宽的搬运位，ty 是浮点 */
+    int kind; /* HirSlotKind */
+    int align; /* 对齐（tryte）；0 = 取类型的自然对齐 */
+} HirSlot;
+
+typedef struct {
+    const char *name;
+    Type *fty; /* 函数类型 */
+    int is_static; /* 文件内链接 */
+    int nslots;
+    HirSlot *slots; /* 帧槽表：下标即 H_FRAME 的槽号 */
+    HirNode *body; /* H_S_SEQ 链 */
+} HirFunction;
+
+/* ---- 对象与静态初值 ---- */
+typedef struct {
+    long offset; /* 对象内偏移（tryte） */
+    Type *ty; /* 叶子的目标类型 */
+    HirWord w; /* 常量值：整数或 TF45 raw */
+    const char *sym; /* 地址初值的符号名，w 作加数；常量叶子为 NULL */
+} HirInit;
+
+typedef struct {
+    const char *name;
+    Type *ty;
+    int is_static; /* 文件内链接 */
+    int is_extern; /* 只有声明 */
+    int ninit;
+    HirInit *init; /* 叶子清单，由转换判据的常量路径求得 */
+} HirObject;
+
+typedef struct {
+    HirFunction **fns;
+    int nfns;
+    HirObject **objs;
+    int nobjs;
+} HirModule;
+
+/* ---- 构造、判据、校验（均未实现） ---- */
+typedef struct HirCtx HirCtx;
+typedef struct HirDiag HirDiag;
+
+HirCtx *hir_ctx_new(TypeCtx *types);
+void hir_ctx_free(HirCtx *hc);
+
+HirNode *hir_const(HirCtx *hc, Type *ty, HirWord w);
+HirNode *hir_sym(HirCtx *hc, const char *name, HirWord addend);
+HirNode *hir_frame(HirCtx *hc, int slot);
+HirNode *hir_bin(HirCtx *hc, int op, HirNode *a, HirNode *b); /* 调用前两操作数须已对齐 */
+HirNode *hir_fbin(HirCtx *hc, int op, HirNode *a, HirNode *b);
+HirNode *hir_cmp(HirCtx *hc, int is_float, int op, HirNode *a, HirNode *b);
+HirNode *hir_conv(HirCtx *hc, int conv, Type *to, HirNode *a);
+HirNode *hir_load(HirCtx *hc, Type *obj_ty, unsigned quals, HirNode *addr);
+HirNode *hir_call(HirCtx *hc, Type *fty, HirNode *callee, HirNode *sret_buf, HirNode **args, int nargs);
+HirNode *hir_stmt(HirCtx *hc, int op, HirNode *a, HirNode *b, HirNode *c);
+
+int hir_slot_new(HirFunction *fn, Type *ty, int kind, int align);
+
+/* 转换判据的唯一入口：源类型到目标类型在给定上下文下合法时返回 HirConv，不合法返回
+ * H_CONV_ILLEGAL。语义层判拒、常量折叠、静态初值、IR 构造都调它，别处不许另写一份。 */
+int hir_conv_classify(Type *from, Type *to, int ctx);
+
+/* 类型关口：良型返回 0；有违规返回违规条数，诊断经回调写出；层未实现返回 -1。 */
+typedef void (*HirDiagSink)(void *sink, const char *msg);
+void hir_diag_init(HirDiag *dg, HirDiagSink emit, void *sink);
+int hir_verify(const HirFunction *fn, HirDiag *dg);
+
+#endif /* TRIRV_HIR_H */

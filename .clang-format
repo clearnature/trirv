@@ -1,0 +1,36 @@
+# TriRV C 风格的 clang-format 配置（docs/CODING-STYLE.md 第二节）。
+# 只做四件事：4 空格、不用 Tab、左大括号不换行、单语句体补大括号；运算符两侧的空格是它的默认行为。
+# 不折行、不重排 include、不改注释、不做对齐——同一行上的内容只在必要时才拆开。
+#
+# 适用范围（CODING-STYLE.md「两个工具的分工」）：新增的 C 文件。
+# 存量文件 cc/trirv_cc.c 不归它管——按最小配置试跑，它让该文件从 16,444 行涨到 25,336 行，
+# main / parse_program / lex 三个函数超过实现标准锁的 500 行硬上限；存量文件用
+# tools/c_style_format.py 在行内落地同一套规则（行数不变）。
+BasedOnStyle: LLVM
+Language: Cpp
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 0
+BreakBeforeBraces: Attach
+InsertBraces: true
+RemoveBracesLLVM: false
+SortIncludes: Never
+ReflowComments: Never
+AlignConsecutiveAssignments: None
+AlignConsecutiveDeclarations: None
+AlignConsecutiveMacros: None
+AlignTrailingComments: Never
+AlignOperands: DontAlign
+AlignAfterOpenBracket: DontAlign
+IndentPPDirectives: None
+MaxEmptyLinesToKeep: 10
+AllowShortFunctionsOnASingleLine: All
+AllowShortBlocksOnASingleLine: Always
+AllowShortCaseLabelsOnASingleLine: true
+SpacesBeforeTrailingComments: 1
+SpaceBeforeParens: ControlStatements
+SpacesInParens: Never
+SpaceAfterCStyleCast: false
+PointerAlignment: Right
+SpaceAroundPointerQualifiers: Default

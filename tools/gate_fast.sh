@@ -39,7 +39,22 @@ echo "== ④ 堆探针"
 python3 tests/trirv_selfhost_heap.py > $D/${T}_heap.txt 2>&1; rc=$?
 grep "峰值" $D/${T}_heap.txt | tail -n 1 | cut -c1-170
 if [ $rc -ne 0 ]; then echo "heap rc=$rc"; bad=1; fi
+echo "== ⑤ 格式门（docs/CODING-STYLE.md：新增 / 纳管文件必须过 clang-format）"
+if command -v clang-format >/dev/null 2>&1; then
+  nfmt=0
+  if [ -f tools/clang_format_files.txt ]; then
+    while IFS= read -r f; do
+      case "$f" in ''|\#*) continue ;; esac
+      nfmt=$((nfmt+1))
+      if [ ! -f "$f" ]; then echo "清单里的文件不存在：$f"; bad=1; continue; fi
+      clang-format --style=file --dry-run --Werror "$f" >/dev/null 2>&1 || { echo "格式门红：$f"; bad=1; }
+    done < tools/clang_format_files.txt
+  fi
+  echo "格式门检查 $nfmt 个文件"
+else
+  echo "clang-format 未安装，格式层 SKIP（CI 机器必须安装）"
+fi
 t1=$(date +%s)
-echo "== 快车道合计 $((t1-t0)) 秒（固定四类；红即停，不带病进下一步）"
+echo "== 快车道合计 $((t1-t0)) 秒（固定五类；红即停，不带病进下一步）"
 if [ $bad -ne 0 ]; then echo "快车道红（见 $D/${T}_*.txt）"; exit 7; fi
 exit 0
