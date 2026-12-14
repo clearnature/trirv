@@ -170,7 +170,7 @@ def main():
         for f in sorted(glob.glob(os.path.join(ROOT, pat))):
             # tests/corpus 的白盒语料 `#include "trirv_arena.c"` 这类要仓库根与 cc/ 在搜索路径上
             extra = ["-I", "cpp/c/port"] + (["-I", ".", "-I", "cc"] if "/tests/corpus/" in f else
-                                            (["-I", "cpp/c"] if "/cpp/c/" in f else []))
+                                            (["-I", "cpp/c", "-I", "cc"] if "/cpp/c/" in f else []))
             inputs.append((os.path.relpath(f, ROOT), f, extra))
     st = dict(acc=0, obj_same=0, obj_diff=0, link_acc=0, link_same=0, link_diff=0, asan_bad=0)
     rej_obj, rej_link = [], []
