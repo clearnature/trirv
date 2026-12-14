@@ -13,6 +13,11 @@ import re
 import signal
 import sys
 
+if os.environ.get("TRV_LEGACY_PY_FRONTEND") != "1":
+    raise SystemExit("audit_iter 已退役（M4 W4a）：它审计的是待退役的 Python 前端（cpp/src）。"
+                     "lower 的字节 oracle 已改为 Golden 冻结件（tools/lower_freeze.py），"
+                     "本工具不再参与门禁；确需回审旧前端时设 TRV_LEGACY_PY_FRONTEND=1。")
+
 ROOT = os.path.dirname(os.path.abspath(__file__)) + "/.."
 sys.path.insert(0, ROOT + "/cpp")
 sys.path.insert(0, ROOT + "/cpp/src")
