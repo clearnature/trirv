@@ -180,7 +180,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 | M3-05 F1-b 五份拷贝收敛 | m3 | 已合流 | `b5df625` | 46.7 | —— | 56/0；L13 上锁 |
 | M3-06 F2-a 表达式 IR（标量） | m3 | a–e + 启用修正 + **堆优化**（`b9aed10`，46.31%）已合流；**F2-b 一/二/三片**（形参赋值/返回、局部声明/多语句体、标量调用） | 本笔（F2-b-3） | 47.0 | —— | 双轨 **125/0**（按函数启用断言） |
 | M3-07 F2-b 调用/聚合体 + 撤 `expr_type_adt` | m3 | 待开 | —— | —— | —— | —— |
-| M3-08 F3-a 结构化语句树 + 控制流降级 | m3 | **前三片**：`if`；`while`/`do-while` + `break`/`continue`；**通用标量语句树**（多语句/声明/赋值/表达式语句）并删除四个专用谓词脚手架 | 本笔（F3-a-3） | 47.6 | —— | 双轨 **183/0** |
+| M3-08 F3-a 结构化语句树 + 控制流降级 | m3 | **前四片**：`if`；`while`/`do-while` + `break`/`continue`；通用标量语句树；**`switch`/`case`/`default` + `for`** + 堆账修复（write_trv2 分块流写） | 本笔（F3-a-4） | 48.1 | —— | 双轨 **203/0** |
 | M3-09 F3-b 帧槽表 + ⑦ HIR L2 | m3 | 待开 | —— | —— | —— | —— |
 | M3-10 F4 类型关口 + N-M4-1…4 + U3 | m3 | 待开 | —— | —— | —— | —— |
 | M4-01 W1a-1 拆枚举撞车 + `_Noreturn` | m4 | 已合流 | `0bf4ab3` | 46.6 | A82 B37 C209 D388 E263 | —— |
@@ -385,3 +385,11 @@ break/continue；`for`/`switch`/聚合体仍回退。**删除** `hir_body_stmt`/
 `hir_decl_body`/`hir_if_ret_body`/`hir_loop_ret_body`/`hir_simple_ret_value` 与五个专用 gen（253 行），
 183 例全部改走树后仍逐字节相同。**堆过程记录**：只加树时 25,012,602 = **49.76%**（越 49% 暂停带），
 删掉被树覆盖的重复脚手架后回到 **23,928,939 = 47.60%**——台阶来自重复形状，不是树本身；本片净增 +2,466。
+
+**F3-a 第四片（2026-12-15）**：`switch`（case/default、break、fall-through、多 case 共用体）与
+`for`（init 声明/表达式、空 cond、无 `continue` 体降级成 while+尾 step）进通用树；谓词对
+for-init / switch body 切 `CUR_SCOPE`（G-SCOPE-TIMING 第三例）。实现后先撞 49.93%，只读堆账
+（`tools/heap_phase_probe.py`）定位到 `write_trv2` 整条指令流缓冲 `malloc(off[n])`：变体 n=229,262
+时请求 917,048 跨过 `cg_out_release` 空闲块边界（基线 908,736 恰好放得下）→ brk +917,073。
+修复：整条流缓冲改 64KB 分块写（输出字节不变）。峰值 **24,182,982 = 48.11%**（对 F3-a-3 +254,043）。
+报告见 [`arch/f3a-heap-account.md`](arch/f3a-heap-account.md)。`hir_dual` **203/0**。

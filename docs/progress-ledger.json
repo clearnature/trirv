@@ -3305,6 +3305,22 @@
    "heap_peak_tryte": 23928939,
    "heap_note": "峰值 23,928,939 / 50,266,112 = 47.60%；本片净增量 +2,466（对 F3-a-2 的 23,926,473）；对 M3-06 前基线 23,454,855 的累计增量 = +474,282。49% 暂停带余量约 0.70M tryte；50% 红线余量约 1.20M。过程记录：先只加树（+253 行重复脚手架）时峰值 25,012,602 = 49.76%（越 49% 暂停带）；删掉被树覆盖的四个专用谓词/发射器后回到 47.60%——台阶来自重复脚手架的形状，不是树本身。",
    "decision": "F3-a 第三片：通用标量语句树进双轨。收无调用体里的多语句块、int 标量局部声明（初值可为字面量或无调用表达式）、赋值语句（左值 int 局部；右值不得提到左值，唯一例外是旧 eval_store 的 x=x±小常量 / x=x±y 捷径，按同一发射镜像）、表达式语句（无调用表达式或快速通道调用）、if/while/do-while 的任意可降体、break/continue。for / switch / 聚合体 / char / VLA 仍回退。发射侧 H_S_STORE 补通用存储路径，H_S_EVAL 镜像 N_EXPR 的 TDN 约定，H_S_SEQ 容忍空链（空块占位）。删除 hir_body_stmt/hir_assign_ret_body/hir_decl_body/hir_if_ret_body/hir_loop_ret_body/hir_simple_ret_value 与五个专用 gen（共 253 行）——183 例全部改走树后仍逐字节相同，证明此前的逐片脚手架是重复实现。hir_dual 183/0；diffid/Golden/L3/快车道见同批。"
+  },
+  {
+   "batch": "F3-a 第四片（2026-12-15）：switch/for 进通用树 + write_trv2 分块流写（49.93% 台阶修复），hir_dual 203/0",
+   "commit": "本笔（F3-a-4）",
+   "src_sha256_16": "fe3cf5c8c3d81935",
+   "lines": 17451,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 24182982,
+   "heap_note": "峰值 24,182,982 / 50,266,112 = 48.11%；本片修复后增量 +254,043（对 F3-a-3 的 23,928,939）；对 M3-06 前基线 23,454,855 的累计增量 = +728,127；49% 暂停带余量约 446k，50% 红线余量约 950k。过程：实现后先撞 25,098,894 = 49.93%；只读堆账（tools/heap_phase_probe.py）定位到 write_trv2 整条指令流缓冲 malloc(off[n]) 在 n=229,262 时请求 917,048 跨过 cg_out_release 空闲块边界（基线 908,736 恰好放得下），首次适配失败导致 brk +917,073；改 64KB 分块流写后回到 48.11%。",
+   "decision": "F3-a 第四片：switch（case/default、break、fall-through、多 case 共用体）与 for（init 声明/表达式、空 cond、无 continue 体降级成 while+尾 step；含 continue 的 for 回退）进通用树；谓词对 for-init/switch body 切 CUR_SCOPE（G-SCOPE-TIMING 第三例）。新增只读探针 tools/heap_phase_probe.py（分阶段 brk+表计数）；堆台阶修复：write_trv2 的整条指令流缓冲改 64KB 分块 fwrite（输出字节不变）。旧登记改判：if_decl_fallback、while_decl_body_fallback、for_fallback、tree_switch_fallback 由回退转启用。hir_dual 203/0；diffid/Golden/L3/std_lock/快车道见同批；报告 docs/arch/f3a-heap-account.md。"
   }
  ]
 }

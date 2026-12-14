@@ -13218,6 +13218,7 @@ static int hir_ret_expr_ok(Node *e){
  * 赋值/表达式语句、if 与循环；for / switch / 聚合体 / VLA 仍回退。
  * 叶子表达式判定沿用 hir_expr_tree（无调用）与 hir_call_fast_ok（顶层调用）。 */
 static HirNode *hr_lower(Node *n, HirCtx *hc);
+static int hr_sw_walk(HirNode *s, int phase, int cv, char **cl, int k, int cbase, const char *deflbl, int *hasdef);
 
 static int hir_expr_mentions(Node *e, const char *name){
     if(!e) return 0;
@@ -13308,14 +13309,28 @@ static int hir_cond_tree_ok(Node *c){
     return 1;
 }
 
+/* for 降级成 while 的前提：循环体内没有属于本层的 continue（嵌套循环的 continue 归内层）。 */
+static int hir_has_own_cont(Node *st){
+    int i;
+    if(!st) return 0;
+    if(st->k==N_CONT) return 1;
+    if(st->k==N_WHILE||st->k==N_DOWHILE||st->k==N_FOR) return 0;
+    if(st->k==N_IF) return hir_has_own_cont(st->then)||hir_has_own_cont(st->els);
+    if((st->k==N_BLOCK||st->k==N_SWITCH)&&st->lx)
+        for(i=0;i<st->lx->nitems;i++) if(hir_has_own_cont(st->lx->items[i])) return 1;
+    return 0;
+}
+
 static int hir_tree_ok(Node *st, int depth){
     if(!st||depth>64) return 0;
     if(st->k==N_BLOCK){
-        int i;
+        int i, save=CG.CUR_SCOPE, ok=1;
         if(!st->lx) return 0;
+        if(st->scope) CG.CUR_SCOPE=st->scope;
         for(i=0;i<st->lx->nitems;i++)
-            if(!hir_tree_ok(st->lx->items[i],depth+1)) return 0;
-        return 1;
+            if(!hir_tree_ok(st->lx->items[i],depth+1)){ ok=0; break; }
+        CG.CUR_SCOPE=save;
+        return ok;
     }
     if(st->k==N_DECL) return hir_decl_stmt_ok(st);
     if(st->k==N_EXPR) return hir_expr_stmt_ok(st->expr);
@@ -13331,7 +13346,50 @@ static int hir_tree_ok(Node *st, int depth){
         return hir_tree_ok(st->stmt,depth+1);
     }
     if(st->k==N_BREAK||st->k==N_CONT) return 1;
+    if(st->k==N_FOR){
+        int save=CG.CUR_SCOPE, ok=1;
+        if(st->scope) CG.CUR_SCOPE=st->scope;
+        if(st->cond&&!hir_cond_tree_ok(st->cond)) ok=0;
+        if(ok&&st->init) ok=st->init->k==N_DECL?hir_decl_stmt_ok(st->init):hir_expr_stmt_ok(st->init);
+        if(ok&&st->step&&!hir_expr_stmt_ok(st->step)) ok=0;
+        if(ok&&(!hir_tree_ok(st->stmt,depth+1)||hir_has_own_cont(st->stmt))) ok=0;
+        CG.CUR_SCOPE=save;
+        return ok;
+    }
+    if(st->k==N_SWITCH){
+        int i, seen=0, ndef=0, ok=1, save=CG.CUR_SCOPE;
+        if(!st->cond||!hir_expr_tree(st->cond)||!st->lx) return 0;
+        if(st->scope) CG.CUR_SCOPE=st->scope;
+        for(i=0;i<st->lx->nitems&&ok;i++){
+            Node *it=st->lx->items[i];
+            if(it->k==N_CASE){ seen=1; continue; }
+            if(it->k==N_DEFAULT){ if(ndef) ok=0; ndef=1; seen=1; continue; }
+            if(!seen||!hir_tree_ok(it,depth+1)) ok=0;
+        }
+        CG.CUR_SCOPE=save;
+        return ok;
+    }
     return 0;
+}
+
+static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
+    HirNode *seq=NULL;
+    for(;e;e=e->els){
+        HirNode *sn, *val; LocVar *v=NULL; HirWord w;
+        if(e->k==N_ASSIGN){
+            HirNode *loc;
+            if(!(v=findloc(e->l->s))) return NULL;
+            loc=hir_new(hc,H_LOCAL); if(!loc) return NULL;
+            loc->u.slot=(int)(v-CG.LOC); loc->ty=v->adt;
+            if(e->r->k==N_NUM){ memset(&w,0,sizeof w); w.lo=(unsigned long long)e->r->numw;
+                val=hir_const(hc,expr_type_adt(e->r),w); }
+            else val=hr_lower(e->r,hc);
+            sn=hir_stmt(hc,H_S_STORE,loc,val,NULL);
+        } else sn=hir_stmt(hc,H_S_EVAL,hr_lower(e,hc),NULL,NULL);
+        if(!sn) return NULL;
+        seq=seq?hir_stmt(hc,H_S_SEQ,seq,sn,NULL):sn;
+    }
+    return seq?seq:hir_stmt(hc,H_S_SEQ,NULL,NULL,NULL);
 }
 
 static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
@@ -13371,32 +13429,7 @@ static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
         }
         return seq?seq:hir_stmt(hc,H_S_SEQ,NULL,NULL,NULL);
     }
-    if(st->k==N_EXPR){
-        Node *e;
-        HirNode *seq=NULL;
-        for(e=st->expr;e;e=e->els){
-            HirNode *sn;
-            if(e->k==N_ASSIGN){
-                LocVar *v=findloc(e->l->s);
-                HirNode *loc, *val;
-                HirWord w;
-                if(!v) return NULL;
-                loc=hir_new(hc,H_LOCAL);
-                if(!loc) return NULL;
-                loc->u.slot=(int)(v-CG.LOC); loc->ty=v->adt;
-                if(e->r->k==N_NUM){
-                    memset(&w,0,sizeof w); w.lo=(unsigned long long)e->r->numw;
-                    val=hir_const(hc,expr_type_adt(e->r),w);
-                } else val=hr_lower(e->r,hc);
-                sn=hir_stmt(hc,H_S_STORE,loc,val,NULL);
-            } else {
-                sn=hir_stmt(hc,H_S_EVAL,e->k==N_CALL?hr_lower(e,hc):hr_lower(e,hc),NULL,NULL);
-            }
-            if(!sn) return NULL;
-            seq=seq?hir_stmt(hc,H_S_SEQ,seq,sn,NULL):sn;
-        }
-        return seq?seq:hir_stmt(hc,H_S_SEQ,NULL,NULL,NULL);
-    }
+    if(st->k==N_EXPR) return hir_expr_chain_lower(st->expr,hc);
     if(st->k==N_RETURN)
         return hir_stmt(hc,H_S_RETURN,st->expr?hr_lower(st->expr,hc):NULL,NULL,NULL);
     if(st->k==N_IF){
@@ -13414,6 +13447,47 @@ static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
         lp=hir_stmt(hc,H_S_LOOP,c,b,NULL);
         if(lp) lp->sub=(st->k==N_WHILE)?H_LOOP_WHILE:H_LOOP_DO_WHILE;
         return lp;
+    }
+    if(st->k==N_FOR){
+        int save=CG.CUR_SCOPE;
+        HirNode *init, *cond, *body, *step, *lp;
+        if(st->scope) CG.CUR_SCOPE=st->scope;
+        init=st->init?(st->init->k==N_DECL?hir_tree_lower(st->init,hc,depth+1)
+                                           :hir_expr_chain_lower(st->init,hc)):NULL;
+        cond=st->cond?hr_lower(st->cond,hc):NULL;
+        body=hir_tree_lower(st->stmt,hc,depth+1);
+        step=st->step?hir_expr_chain_lower(st->step,hc):NULL;
+        CG.CUR_SCOPE=save;
+        if((st->init&&!init)||(st->cond&&!cond)||!body||(st->step&&!step)) return NULL;
+        if(step) body=hir_stmt(hc,H_S_SEQ,body,step,NULL);
+        lp=hir_stmt(hc,H_S_LOOP,cond,body,NULL);
+        if(lp) lp->sub=H_LOOP_WHILE;         /* 体尾接 step；cont 标签无指令 */
+        return init?hir_stmt(hc,H_S_SEQ,init,lp,NULL):lp;
+    }
+    if(st->k==N_SWITCH){
+        HirNode *cond=hr_lower(st->cond,hc), *segs=NULL, *cur=NULL;
+        int save=CG.CUR_SCOPE, i;
+        if(!cond) return NULL;
+        if(st->scope) CG.CUR_SCOPE=st->scope;   /* case 体声明属于 switch 作用域 */
+        for(i=0;i<st->lx->nitems;i++){
+            Node *it=st->lx->items[i];
+            if(it->k==N_CASE||it->k==N_DEFAULT){
+                HirNode *seg;
+                if(it->k==N_CASE){
+                    HirWord w; memset(&w,0,sizeof w); w.lo=(unsigned long long)it->numw;
+                    seg=hir_stmt(hc,H_S_CASE,hir_const(hc,slot_int_t(),w),NULL,NULL);
+                    if(seg&&!seg->a) seg=NULL;
+                } else seg=hir_stmt(hc,H_S_DEFAULT,NULL,NULL,NULL);
+                if(!seg){ CG.CUR_SCOPE=save; return NULL; }
+                cur=seg; segs=segs?hir_stmt(hc,H_S_SEQ,segs,cur,NULL):cur;
+            } else {
+                HirNode *sn=hir_tree_lower(it,hc,depth+1);
+                if(!sn){ CG.CUR_SCOPE=save; return NULL; }
+                cur->b=cur->b?hir_stmt(hc,H_S_SEQ,cur->b,sn,NULL):sn;
+            }
+        }
+        CG.CUR_SCOPE=save;
+        return hir_stmt(hc,H_S_SWITCH,cond,segs,NULL);
     }
     if(st->k==N_BREAK) return hir_stmt(hc,H_S_BREAK,NULL,NULL,NULL);
     if(st->k==N_CONT) return hir_stmt(hc,H_S_CONTINUE,NULL,NULL,NULL);
@@ -13511,6 +13585,26 @@ static int hr_emit_expr(HirNode *n){
         CG.TDN=0;
         return 0;
     }
+    if(n->op==H_S_SWITCH){
+        int cv=hr_emit_expr(n->a), cbase=CG.TDN, hasdef=0;
+        int ncase=hr_sw_walk(n->b,0,0,NULL,0,0,NULL,&hasdef);
+        char *end=newlbl("swend"), *deflbl=hasdef?newlbl("swdef"):NULL;
+        char **clbl=malloc(sizeof(char*)*(size_t)(ncase?ncase:1));
+        if(!clbl){ fprintf(stderr,"trirv_cc: out of memory（switch）\n"); exit(125); }
+        hr_sw_walk(n->b,1,0,clbl,0,0,deflbl,&hasdef);
+        GROW(CG.LOOPEND,CG.CAPLOOP,CG.NLOOP,char*); GROW(CG.LOOPCONT,CG.CAPLOOPC,CG.NLOOP,char*);
+        GROW(CG.LOOPBLK,CG.CAPLOOPB,CG.NLOOP,int);
+        CG.LOOPEND[CG.NLOOP]=end;
+        CG.LOOPCONT[CG.NLOOP]=(CG.NLOOP>0)?CG.LOOPCONT[CG.NLOOP-1]:NULL;
+        CG.LOOPBLK[CG.NLOOP]=CG.NBLK; CG.NLOOP++;
+        hr_sw_walk(n->b,2,cv,clbl,0,cbase,deflbl,&hasdef);
+        emit_jal(ZERO,deflbl?deflbl:end);
+        CG.TDN=0;
+        hr_sw_walk(n->b,3,0,clbl,0,0,deflbl,&hasdef);
+        lbl(end); CG.NLOOP--;
+        free(clbl);
+        return 0;
+    }
     if(n->op==H_S_IF){
         if(!n->c){                              /* 镜像 gen_stmt N_IF 无 else 分支 */
             char *end=newlbl("endif");
@@ -13532,10 +13626,10 @@ static int hr_emit_expr(HirNode *n){
         return 0;
     }
     if(n->op==H_S_LOOP){
-        if(n->sub==H_LOOP_WHILE){               /* 镜像 gen_stmt N_WHILE */
+        if(n->sub==H_LOOP_WHILE){               /* 镜像 gen_stmt N_WHILE / 无 continue 的 for */
             char *start=newlbl("while"), *end=newlbl("end");
             lbl(start);
-            hr_brfalse(n->a,end);
+            if(n->a) hr_brfalse(n->a,end);
             GROW(CG.LOOPEND,CG.CAPLOOP,CG.NLOOP,char*);
             GROW(CG.LOOPCONT,CG.CAPLOOPC,CG.NLOOP,char*);
             GROW(CG.LOOPBLK,CG.CAPLOOPB,CG.NLOOP,int);
@@ -13695,6 +13789,38 @@ static int hr_emit_expr(HirNode *n){
     }
     fprintf(stderr,"trirv_cc: internal: HIR 双轨遇到未接节点 op=%d\n",n->op);
     exit(1);
+}
+
+/* switch 段链分相遍历：phase 0=计数（*hasdef 记默认）、1=贴标签、2=分发、3=体。 */
+static int hr_sw_walk(HirNode *s, int phase, int cv, char **cl, int k, int cbase,
+                      const char *deflbl, int *hasdef){
+    if(!s) return k;
+    if(s->op==H_S_SEQ){
+        k=hr_sw_walk(s->a,phase,cv,cl,k,cbase,deflbl,hasdef);
+        return hr_sw_walk(s->b,phase,cv,cl,k,cbase,deflbl,hasdef);
+    }
+    if(s->op==H_S_CASE){
+        if(phase==0) return k+1;
+        if(phase==1){ cl[k]=newlbl("case"); return k+1; }
+        if(phase==2){
+            int t2=tacq();
+            load_imm128(t2,(tri_wide)s->a->u.w.lo);
+            emit_rr("SUB",t2,cv,t2);
+            emit_branch("BEQ",t2,ZERO,cl[k]);
+            CG.TDN=cbase;
+            return k+1;
+        }
+        lbl(cl[k]);
+        if(s->b){ CG.TDN=0; hr_emit_expr(s->b); CG.TDN=0; }
+        return k+1;
+    }
+    if(s->op==H_S_DEFAULT){
+        if(phase==0){ if(hasdef) *hasdef=1; return k; }
+        if(phase<3) return k;
+        lbl(deflbl);
+        if(s->b){ CG.TDN=0; hr_emit_expr(s->b); CG.TDN=0; }
+    }
+    return k;
 }
 
 /* 条件为假跳 lbl：镜像 gen_brfalse 的比较快路径（SLT/SUB + 直接条件分支）。 */
@@ -16564,11 +16690,15 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
             if(nz) nseg++; }
         put_u32(f,nseg);
     }
-    /* 0.1.20：先把整个指令流填进内存再一次 fwrite——guest stdio 无缓冲，
-     * 逐 tryte fputc 会退化成每字节一次 write 系统调用（318KB → 318k 次）。 */
+    /* 0.1.20：指令流先缓冲再一次 fwrite——guest stdio 无缓冲，逐 tryte fputc 会
+     * 退化成每字节一次 write 系统调用（318KB → 318k 次）。
+     * 2026-12-15：整条流缓冲 malloc(off[n]) 改成 64KB 分块——整块请求在自举时
+     * 恰好顶过释放空洞（switch/for 后 n=229,262 时 off[n]=917,048），首次适配
+     * 失败会把 brk 再抬 917k（49.9% 台阶的根因）；分块后输出字节不变。 */
     {
-        unsigned char *stream=malloc((size_t)(off[n]?off[n]:1));
+        unsigned char *stream=malloc(65536);
         long long sp=0;
+        if(!stream){ fprintf(stderr,"trirv_cc: out of memory（write_trv2: stream）\n"); return 1; }
         for(int i=0;i<n;i++){
             int ww=((prog[i]%243)%27>=23)?3:4;               /* 用重编后的最终词取宽 */
             uint32_t p=1;
@@ -16577,8 +16707,9 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
                 stream[sp++]=(unsigned char)t;
                 p*=243u;
             }
+            if(sp>65536-4){ fwrite(stream,1,(size_t)sp,f); sp=0; }
         }
-        fwrite(stream,1,(int)sp,f);
+        if(sp) fwrite(stream,1,(size_t)sp,f);
         free(stream);
     }
     /* 段表（与 TRV1 同构）：字符串段 + 非零初始化全局段 */

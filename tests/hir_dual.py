@@ -114,7 +114,7 @@ CASES = [
     ("if_braced_else", "int f(int a, int b){ if (a >= b) { return 1; } else { return 0; } }\n"
                        "int main(void){ return f(2,1); }\n", True),
     ("if_decl_fallback", "int f(int x){ if (x) { int y = 1; return y; } return 2; }\n"
-                         "int main(void){ return f(1); }\n", False),
+                         "int main(void){ return f(1); }\n", True),
     ("if_call_cond_fallback", "int g(void){ return 1; }\n"
                               "int f(void){ if (g()) return 1; return 2; }\n"
                               "int main(void){ return f(); }\n", False),
@@ -134,14 +134,14 @@ CASES = [
     ("do_break", "int f(int x){ do break; while (x); return 7; }\n"
                  "int main(void){ return f(0); }\n", True),
     ("while_decl_body_fallback", "int f(int x){ while (x) { int y = 1; return y; } return 2; }\n"
-                                  "int main(void){ return f(0); }\n", False),
+                                  "int main(void){ return f(0); }\n", True),
     ("while_call_cond_fallback", "int g(void){ return 1; }\n"
                                   "int f(void){ while (g()) return 1; return 2; }\n"
                                   "int main(void){ return f(); }\n", False),
     ("while_assign_fallback", "int f(int x){ while (x) x = x - 1; return x; }\n"
                                "int main(void){ return f(0); }\n", True),
     ("for_fallback", "int f(int x){ for (; x ; ) return 1; return 2; }\n"
-                     "int main(void){ return f(0); }\n", False),
+                     "int main(void){ return f(0); }\n", True),
     # F3-a 第三片：通用标量语句树（多语句 / 声明 / 赋值 / 表达式语句 / 嵌套控制）
     ("tree_multi_decl", "int f(int a, int b){ int s = a + b; int t = s + 1; return t; }\n"
                         "int main(void){ return f(1,2); }\n", True),
@@ -165,8 +165,29 @@ CASES = [
                                "int main(void){ return f(1); }\n", False),
     ("tree_char_decl_fallback", "int f(int a){ char c = 1; return c + a; }\n"
                                 "int main(void){ return f(1); }\n", False),
-    ("tree_switch_fallback", "int f(int x){ switch (x) { case 1: return 1; } return 0; }\n"
-                             "int main(void){ return f(1); }\n", False),
+    ("tree_switch", "int f(int x){ switch (x) { case 1: return 1; } return 0; }\n"
+                    "int main(void){ return f(1); }\n", True),
+    ("switch_ret_default", "int f(int x){ switch (x) { case 1: return 1; case 2: return 2; default: return 0; } }\n"
+                           "int main(void){ return f(1); }\n", True),
+    ("switch_break", "int f(int x){ int y = 0; switch (x) { case 1: y = 1; break; default: y = 9; break; } return y; }\n"
+                     "int main(void){ return f(1); }\n", True),
+    ("switch_fallthrough", "int f(int x){ int y = 0; switch (x) { case 1: y = 1; default: y = y + 1; } return y; }\n"
+                           "int main(void){ return f(1); }\n", True),
+    ("switch_grouped_case", "int f(int x){ int y = 0; switch (x) { case 0: case 1: y = 5; break; } return y; }\n"
+                            "int main(void){ return f(1); }\n", True),
+    ("switch_lead_stmt_fallback", "int f(int x){ switch (x) { x = x + 1; case 1: return 1; } return 0; }\n"
+                                  "int main(void){ return f(1); }\n", False),
+    ("for_decl", "int f(int n){ int s = 0; for (int i = 0; i < n; i = i + 1) s = s + i; return s; }\n"
+                 "int main(void){ return f(3); }\n", True),
+    ("for_expr_init", "int f(int n){ int s = 0; int i; for (i = 0; i < n; i = i + 1) { if (i) s = s + i; } return s; }\n"
+                      "int main(void){ return f(3); }\n", True),
+    ("for_infinite_break", "int f(int n){ int s = 0; for (;;) { break; } return s; }\n"
+                           "int main(void){ return f(1); }\n", True),
+    ("for_continue_fallback", "int f(int n){ int s = 0; for (int i = 0; i < n; i = i + 1) { if (i) continue; s = s + 1; } return s; }\n"
+                              "int main(void){ return f(2); }\n", False),
+    ("for_call_cond_fallback", "int g(void){ return 1; }\n"
+                               "int f(void){ for (; g(); ) return 1; return 0; }\n"
+                               "int main(void){ return f(); }\n", False),
 ]
 
 
