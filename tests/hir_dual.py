@@ -298,6 +298,27 @@ CASES = [
     ("mul_lit_chain_fallback", "int f(int x){ return x * 100; }\nint main(void){ return 0; }\n", False),
     # 两侧都不是字面量（x 与 (1+2) 都是 N_BIN 之外的形态）：旧路径走通用 MUL，两边一致
     ("mul_lit_expr_side", "int f(int x){ return x * (1 + 2); }\nint main(void){ return 0; }\n", True),
+    # F3-a 第十四片 GLOBAL-ARRAY：全局数组名在值语境退化为首地址（镜像 addr_of 的 H_SYM）
+    ("global_array_decay_ret", "int a[3];\nint *f(void){ return a; }\nint main(void){ return 0; }\n", True),
+    ("global_array_decay_assign", "int a[3];\nint *gp;\nint f(void){ gp = a; return 0; }\n"
+                                  "int main(void){ return 0; }\n", True),
+    ("global_array_decay_local", "int a[3];\nint *f(void){ int *p = a; return p; }\n"
+                                 "int main(void){ return 0; }\n", True),
+    ("global_array_member_store", "struct S { char *p; };\nstruct S g;\nchar a[2];\n"
+                                  "int f(void){ g.p = a; return 0; }\nint main(void){ return 0; }\n", True),
+    # 块作用域（G-SCOPE-TIMING）：嵌套块里给全局数组名退化 + 同名局部遮蔽全局数组
+    ("global_array_block_decay", "int a[3];\nint *f(int c){ int *p = 0; if (c) { p = a; } return p; }\n"
+                                 "int main(void){ return 0; }\n", True),
+    ("global_array_shadow_local", "int a[3];\nint f(void){ int a = 5; return a; }\n"
+                                  "int main(void){ return 0; }\n", True),
+    # sizeof(全局数组名) 得整个数组大小，不得误取指针大小——IR 不接 N_SIZEOF，按回退钉住
+    ("global_array_sizeof_fallback", "int a[3];\nint f(void){ return sizeof(a); }\n"
+                                     "int main(void){ return 0; }\n", False),
+    # 回退对照：指针算术与强转仍走旧路径（不扩到指针算术 / PTR-CAST 片）
+    ("global_array_arith_fallback", "int a[3];\nint *f(void){ return a + 1; }\n"
+                                    "int main(void){ return 0; }\n", False),
+    ("global_array_cast_fallback", "int a[3];\nint *f(void){ return (int *)a; }\n"
+                                   "int main(void){ return 0; }\n", False),
 ]
 
 

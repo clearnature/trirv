@@ -424,7 +424,8 @@ static void xw_function(Node *f,int hbase){
 # 标签 → 可独立成片的切片。已落地的切片（谓词放开后相关标签不再出现）：PTR-SCALAR
 # （指针标量，F3-a 第五片）、VOID-FN（F3-a 第六片）、MEMBER（第七片）、GLOBAL-WRITE（第八片）、
 # MUL-LIT（第九片）、CHAR-BOOL（第十片）、VOID-CALL（第十一片）、CALL-ARG-EXPR（第十二片）、
-# SYSCALL（第十三片）。指针算术与 int→指针强转各留一片。
+# SYSCALL（第十三片）、GLOBAL-ARRAY（第十四片，全局数组名退化为首地址）。
+# 指针算术与 int→指针强转各留一片。
 # est 是对 cc.c 净增行数的估计（不是实测），只用于量级判断；
 # 匹配：以 ":" 结尾的前缀匹配，其余精确匹配；":char" / ":bool" 是子串匹配。
 SLICES = [
@@ -438,7 +439,6 @@ SLICES = [
     ("CALL-POS", 60, ("call-pos:",)),
     ("INDEX-RUNTIME", 50, ("index:subscript-not-nonneg-literal", "index:local-base", "index:base-var")),
     ("INDEX-WRITE", 25, ("assign-lvalue:index",)),
-    ("GLOBAL-ARRAY", 15, ("var-global:array",)),
     ("AGG-LOCAL", 80, ("decl:agg", "decl:array", "var-local:agg", "var-local:array", "init-list")),
     ("AGG-ABI", 120, ("fn:sret", "call-ret:agg", "call-param:agg", "fn:return-type:agg", "assign-lvalue:agg",
                       "deref-of:", "index-of:")),

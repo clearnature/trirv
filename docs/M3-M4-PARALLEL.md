@@ -667,3 +667,21 @@ slab 视图（`rec_view_new` / `rec_view_free` 按 `REC_SLAB` 2187 条/片分配
 估计剩余全绿已能装进暂停带内（每片仍须实测）。**待用户裁决下一片**：最大单一根因是「取聚合体局部
 地址 `&agg`」（`addr:agg` 303 + `call-arg-expr:addr` 267 同源，横跨 `SMALL` 与 `CALL-ARG-EXPR`）；
 便宜候选为 `GLOBAL-ARRAY`（+34，15 行）与 `CALL-POS`（+12，60 行）。
+
+**F3-a 第十四片（GLOBAL-ARRAY，2026-12-15）**：全局数组名在值语境退化为首地址进双轨。
+`hir_expr_tree` 的 N_VAR 全局分支放行 `TY_ARRAY`（`struct`/`union` 仍拒）；`hr_lower` 对全局数组名
+返回 `H_SYM`（镜像 `addr_of` 的 `tacq()+ADDI r,ZERO,name`，不走 `H_LOAD`——`H_LOAD` 会经 SCRATCH
+`load_mem` 读整数组，字节不同）。`tests/hir_dual.py` 新增 9 例：4 启用（返回/全局指针赋值/局部指针
+初始化/成员赋值 RHS）+ 块作用域 `p = a` 与同名局部遮蔽全局数组 2 例（G-SCOPE-TIMING 验证）+
+`sizeof(a)` 回退对照（IR 不接 N_SIZEOF）+ 指针算术/强转回退对照 2 例。**红锁**：未改代码时
+510 PASS / 4 FAIL（4 个启用用例 `fn["f"]==0`），改后 **523/0**。`tools/x1_fallback_classify.py`
+切片表移除 GLOBAL-ARRAY（入 landed 名单）。**读数**：X1 覆盖**不变 355/513 = 69.2%**（两轨不等 0；
+实测校正：单独落 GLOBAL-ARRAY 不涨语料覆盖，56 函数被 `var-global:array` 阻断、仅此片 0，+34 是贪心
+第 13 步边际）；分类器 **回退 158、UNKNOWN 0**，`var-global:array` 标签清空，`GLOBAL-UNKNOWN` 成
+20 函数仅此片（贪心第 1 步 +20 → 73.1%）；**堆**：峰值 **22,614,030 = 44.99%**（片前 22,632,840 =
+45.03%，Δ −18,810 噪声级；绝对峰值 ≤48.5% 达成、增量 ≤100k 达成）；49% 暂停带余量 2,016,364、
+50% 红线余量 2,519,026；`heap_phase_probe` 站点 19 个不变（无新增大请求；`concat` brk 35,502,067、
+`postasm` 39,391,282，与自举探针 −18,810 一致）。四闸门：diffid 48/0 + 4/4 + ASan/UBSan 0；
+L3 stage1/2 各 29/0 + 固定点 PASS；`hir_dual` 523/0；`std_lock` 215/0（含 L14）；verify 31/0、
+spec 14/0、ownership 22/0；快车道六类全绿。**下一片待裁决**：`GLOBAL-UNKNOWN`（20 仅此片、~10 行）
+或 `ADDR-AGG` 家族。

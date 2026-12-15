@@ -13231,8 +13231,8 @@ static int hir_expr_tree(Node *n){
         { LocVar *lv=findloc(n->s);
           if(lv) return lv->adt && hir_scalar_word(lv->adt); }
         { Global *g=global_find(n->s); if(!g) return 0;
-          if(g->adt&&(type_kind(g->adt)==TY_ARRAY||type_kind(g->adt)==TY_STRUCT
-                      ||type_kind(g->adt)==TY_UNION)) return 0;   /* 聚合体按地址：本组暂不收值 */
+          if(g->adt&&type_kind(g->adt)==TY_ARRAY) return 1;   /* F3-a-14 GLOBAL-ARRAY：全局数组名退化为首地址 */
+          if(g->adt&&(type_kind(g->adt)==TY_STRUCT||type_kind(g->adt)==TY_UNION)) return 0;   /* 结构体/联合体按地址：本组暂不收值 */
           return 1; }
     }
     if(n->k==N_ADDR){
@@ -14298,6 +14298,10 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         sym=hir_sym(hc,v->s,w);
         sym->ty=type_ptr(CX.types,g->adt,0);
         if(n->k==N_ADDR) return sym;
+        if(g->adt&&type_kind(g->adt)==TY_ARRAY){          /* F3-a-14 GLOBAL-ARRAY：数组名退化为首地址（镜像 addr_of 的 H_SYM） */
+            sym->ty=type_ptr(CX.types,type_base(g->adt),0);
+            return sym;
+        }
         return hir_load(hc,g->adt,0,sym);                 /* 标量/指针全局：按值取 */
     }
     if(n->k==N_DEREF){

@@ -258,3 +258,22 @@ UNKNOWN 0**）。队列顺序是第五片之后各片落地后的余量，**非�
    `call-arg-expr:addr` 267**——该切片剩下的主体就是「实参是 `&聚合体局部`」。`SMALL` 89 函数、
    446 节点也是同一根因（`addr:agg` 303）加长尾。**「取聚合体局部地址」是当前最大的单一根因**；
    若要单片选，先做它（或先做便宜的 `GLOBAL-ARRAY` + `CALL-POS`）。
+
+## 十、GLOBAL-ARRAY 片（F3-a-14）落地后的重测（2026-12-15）
+
+`tools/x1_preflight.py` 仍为 **355/513 = 69.2%**（两轨不等 0）——**正如 §九 的实测校正：单独落
+`GLOBAL-ARRAY` 不涨语料覆盖**（该片阻断 56 函数、仅此片 0；+34 是贪心模拟第 13 步的边际）。
+`tools/x1_fallback_classify.py` 重测（`rows_f3a5.json`，切片表已移除 GLOBAL-ARRAY）：
+
+- **回退 158、UNKNOWN 0**（与片前同数）；`GLOBAL-ARRAY` 切片行消失，`var-global:array` 标签清空。
+- 原先被 `GLOBAL-ARRAY` 共阻断的函数保留在其它切片里（20 个只余 `GLOBAL-UNKNOWN`、34 个只余
+  `INDEX-RUNTIME` + `INDEX-WRITE`、17 个另含 `PTR-CAST`）——**标签未清不等于失败**（修正 3）。
+- 边际变化：`GLOBAL-UNKNOWN` 由「0 仅此片」变为 **20 函数仅此片**（估计 ~10 行、堆 +7…19k），
+  贪心第 1 步从 `SMALL` 变为 `GLOBAL-UNKNOWN`（+20 → 73.1%）；旧 `SMALL` 步仍 +8。
+- 贪心模拟（新序）：`GLOBAL-UNKNOWN`(+20, 73.1%) → `SMALL`(+8) → `CALL-POS`(+12, 77.0%) →
+  `TERNARY`(+4) → `AGG-LOCAL`(+4) → `CALL-ARG-EXPR`(+50, **88.3%**) → `AGG-ABI`(+8) →
+  `DEREF-WRITE`(+6) → `SELF`(+5) → `PTR-CAST`(+4) → `ADDR-LOCAL`(+2) → `PTR-ARITH`(+1) →
+  `INDEX-WRITE`(0) → `INDEX-RUNTIME`(+34, **100.0%**)；全绿估计 695 行 ≈ 堆 +500k…+1,348k（中位 993k）。
+
+**下一片候选**：`GLOBAL-UNKNOWN`（20 函数仅此片、~10 行，是当前最便宜的边际）或 `ADDR-AGG` 家族
+（最大单一根因，`SMALL` 303 + `CALL-ARG-EXPR` 267 同源）；待用户裁决。

@@ -23,7 +23,7 @@
 | **M4-T1** | 状态校准：看板 M4-08 行旧读数、`arch/x1-contract.md` 旧 4.5%、RFC 状态表述、`M4-pending` 状态对照 | 本批（docs） | 只改事实不改排期规则；校准值写 355/513 = 69.2%、RFC 受理/实现未开始、W1b 已合流 |
 | **M4-T2** | RFC-M4-01 实现预备审计（只读） | 本批（docs） | 新建 [`arch/rfc-m4-01-impl-preflight.md`](arch/rfc-m4-01-impl-preflight.md)（≤200 行）：生产者落点（`cpp/c/cpp_lower_eh.c`/`cpp_lower_eh_stmt.c`）、消费者落点（`cc/cc.c` 语句分派、`cc/hir.c` 规格表、`H_STMT_BASE+32/33` + `hir_unwind` 宏）、T3 语料清单与 `tests/cpp_eh_dual.py` 设计、verify 锁两行 + `--red`、堆预算与实测方案；不写实现代码 |
 | **M4-T3** | M4-pending 真缺口盘点（只读） | 本批（docs） | 新建 [`arch/m4-pending-audit.md`](arch/m4-pending-audit.md)：逐项标「已做 / 已转 M3 / 真待做 / 阻塞于 X1」 |
-| M4-09（后置） | RFC-M4-01 同批实现（生产者 + 消费者） | 待触发 | 前置 F3 已满足；须同一提交带 `RFC-M4-01`、`cpp_eh_dual.py` 启用断言 + 字节恒等、verify 锁两行、失败回滚、不得降级为 terminate；堆在 F2-b 剩余预算内并按三类数字记账 |
+| M4-09（后置） | RFC-M4-01 同批实现（生产者 + 消费者） | 待触发 | 前置 F3 已满足；**硬约束见 §三之二**；须同一提交带 `RFC-M4-01`、`cpp_eh_dual.py` 启用断言 + 字节恒等、verify 锁两行、失败回滚 |
 | M4-10（后置） | X1 实现（`TRV_CPP_IR=1` IR 直出，T0→T1→T1p→T2 逐字节） | 阻塞 | 阻塞于 `hir_dual` 覆盖 ≥95%（现 69.2%，M3 F3-a 收尾）与堆 ≤49% |
 | M4-11（后置） | X2 分级开闸（T1/T1p/T2） | 阻塞 | 阻塞于 X1 |
 | M4-12（后置） | W4 删 `cpp/src` + `transpiler.py`（独立批） | 阻塞 | 阻塞于 X1–X2；删除前清引用、独立提交、全量 |
@@ -42,6 +42,20 @@
 | 图 4 调试信息与优化 Pass 交互（N-M4-7） | 真待做 |
 | 形态矩阵（浮点 / C23 / ABI） | 浮点阻塞于 M3.5 TF45 解封；C23/ABI 待建 |
 | 性能待办（`type_compatible` 结构化回退） | 记档，不预建缓存 |
+
+### 三之二、RFC-M4-01「条件绑定实现批次」的硬约束（实现前必读）
+
+「受理（条件绑定实现批次）」不是「可以分批做」：以下五条是合并前提，任一不满足即回滚该批。
+
+| # | 约束 | 说明 |
+|---|---|---|
+| 1 | **生产者 + 消费者同批** | `cpp/c/cpp_lower_eh*.c`（M4 侧生产者）+ `cc/cc.c`、`cc/hir.c`（M3 侧消费者）**不能分两笔提交**；一个 commit 同时含两侧改动 |
+| 2 | **同批提交带 `RFC-M4-01`** | 提交信息里带 RFC 编号作批次标识（`git log -1 --format=%B` 可核） |
+| 3 | **不得降级为 terminate** | 必须真的构造 `H_S_UNWIND` / `H_S_CATCH` 终结节点并走双轨；「terminate 也算过」不接受 |
+| 4 | **失败整批回滚** | 任一门禁失败 → 回滚整个批次，不得只留一侧或部分文件 |
+| 5 | **`cpp_eh_dual.py` 启用断言 + 字节恒等同时为绿** | 与 `hir_dual` 同款防假绿：unwind/catch 计数断言（直出侧真的构造了节点）+ 两条路径最终 `.trv` 逐字节相同；禁止只测一轨 |
+
+另：契约面按 E 形态定形（独立枚举 `H_STMT_BASE+32/33` + `hir_unwind` 宏）——**不扩 `HirStmtOp`、不新增构造器函数符号**（§七-1 实测两种形态各 +840k 台阶，否决）；堆按三类预算数字实测记账，超 F2-b 剩余预算或峰值 ≥49% 停下回报。详见 [`rfc/RFC-M4-01-异常展开终结节点.md`](rfc/RFC-M4-01-异常展开终结节点.md) §七/§八与 [`arch/rfc-m4-01-impl-preflight.md`](arch/rfc-m4-01-impl-preflight.md)。
 
 ## 四、门禁（M4 批）
 
