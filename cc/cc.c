@@ -16648,21 +16648,41 @@ static int tc_getf(uint32_t v,int lo,int hi){
  *    缩短以 NOP=ADDI zero,zero,0 填充，槽位稳定——词 0 非法不可用作填充）
  * 4) pack 流 + 写 TRV2 容器（段表与 TRV1 同构——数据地址不受流打包影响） */
 static int write_trv2(const char*path,uint32_t*prog,int n){
-    /* M3-02 B1-0（allocator 前置）：off 先分配（1.44M 连续块优先吃 release 大洞）；
-     * w 宽度表退役——它只用于累计 off（此后从未再读），循环内局部 ww 即可，省 1.44M。 */
-    long long *off=malloc(sizeof(long long)*(size_t)(n+1));
-    if(!off){                        /* 未检查时 NULL 写会砸穿零页/全局/栈底（实测） */
+    /* M3-02 B1-0（allocator 前置）：w 宽度表退役——它只用于累计 off（此后从未再读），
+     * 循环内局部 ww 即可，省 1.44M。
+     * 2026-12-15 DEF-OFF-CLIFF-01：off[] 原是 n+1 个 long long（每槽 9 tryte），
+     * 自举时一次请求 2,069,271；cg_out_release 之后最大空闲块只剩约 913k 余量，
+     * 源码再涨几十行就会首次适配失败 → brk 一次性 +2.07M（穿 50% 红线）。
+     * 改成**检查点表**：每 OFF_CHK 槽存一个累计偏移，槽内偏移按当前槽宽就地重算。
+     * 槽宽在指令重写前后稳定（实测 n=229,918 变化 0 次），故就地重算与原表逐槽等价，
+     * 输出字节不变；单次请求降到 n/OFF_CHK 项（自举 129k tryte，余量近乎无穷）。
+     * 用宏而不是新函数：自举堆对「新增函数符号」敏感（RFC-M4-01 §七-1 实测 840k 台阶）。 */
+#define OFF_CHK 16
+#define OFF_SCAN(chk,prog,idx,acc) do{ int _c=(idx)/OFF_CHK,_b=_c*OFF_CHK; \
+        (acc)=(chk)[_c]; \
+        for(int _k=_b;_k<(idx);_k++) (acc)+=(((prog)[_k]%243)%27>=23)?3:4; }while(0)
+    int nchk=n/OFF_CHK+2;
+    long long *chk=malloc(sizeof(long long)*(size_t)nchk);
+    if(!chk){                        /* 未检查时 NULL 写会砸穿零页/全局/栈底（实测） */
         fprintf(stderr,"trirv_cc: out of memory（write_trv2: n=%d）\n",n);
         return 1;
     }
-    off[0]=0;
-    for(int i=0;i<n;i++){
-        int ww=((prog[i]%243)%27>=23)?3:4;
-        off[i+1]=off[i]+ww;
+    long long off_total0=0;       /* 重写前的总长（写检查点表时顺带算） */
+    {   /* 检查点表：chk[c] = 槽 c*OFF_CHK 的累计 tryte 偏移 */
+        long long acc=0;
+        chk[0]=0;
+        for(int i=0;i<n;i++){
+            acc+=((prog[i]%243)%27>=23)?3:4;
+            if((i+1)%OFF_CHK==0) chk[(i+1)/OFF_CHK]=acc;
+        }
+        off_total0=acc;
     }
     const uint32_t P8=6561u,P17=129140163u,P7=2187u,P3=27u;   /* 3^8 3^17 3^7 3^3 */
+    long long offi=0, offprev=0;     /* 槽 i 的累计偏移（宽度重写前后稳定，按槽累加） */
     for(int i=0;i<n;i++){
         uint32_t v=prog[i];
+        int wwi=((v%243)%27>=23)?3:4;
+        offi=offprev; offprev+=wwi;
         if((v%243)%27>=23){                              /* TC：sf3/4 分支重编 */
             int sf=tc_getf(v,3,4);
             if(sf==5){                                   /* C-J/C-JAL：imm9 槽距→tryte 距 */
@@ -16671,7 +16691,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
                 int delta=imm9<=9841?imm9:imm9-19683;
                 int tgt=i+delta;
                 if(tgt<0||tgt>n){fprintf(stderr,"TRV2: C-J 越界 slot%d\n",i);return 1;}
-                long long nd=off[tgt]-off[i];
+                long long nd,oftgt; OFF_SCAN(chk,prog,tgt,oftgt); nd=oftgt-offi;
                 if(nd<-9841||nd>9841){fprintf(stderr,"TRV2: C-J 超 imm9 slot%d %lld\n",i,nd);return 1;}
                 int nim=(int)((nd%19683+19683)%19683);
                 prog[i]=v+(uint32_t)(nim%9-t6-3*t7)*(uint32_t)729u
@@ -16681,7 +16701,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
                 int delta=imm<=1093?imm:imm-2187;
                 int tgt=i+delta;
                 if(tgt<0||tgt>n){fprintf(stderr,"TRV2: TC 分支越界 slot%d\n",i);return 1;}
-                long long nd=off[tgt]-off[i];
+                long long nd,oftgt; OFF_SCAN(chk,prog,tgt,oftgt); nd=oftgt-offi;
                 if(nd<-1093||nd>1093){fprintf(stderr,"TRV2: TC 分支超窗 slot%d %lld\n",i,nd);return 1;}
                 int nim=(int)((nd%2187+2187)%2187);
                 prog[i]=v+(uint32_t)(nim-imm)*P8;
@@ -16695,7 +16715,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
             int delta=imm<=1093?imm:imm-2187;
             int tgt=i+delta;
             if(tgt<0||tgt>n){fprintf(stderr,"TRV2: 分支越界 slot%d\n",i);return 1;}
-            long long nd=off[tgt]-off[i];
+            long long nd,oftgt; OFF_SCAN(chk,prog,tgt,oftgt); nd=oftgt-offi;
             if(nd<-1093||nd>1093){fprintf(stderr,"TRV2: 分支超 delta7 slot%d %lld\n",i,nd);return 1;}
             int nim=(int)((nd%2187+2187)%2187);
             prog[i]=v+(uint32_t)(nim/81-hi)*P17+(uint32_t)(nim%81-lo)*P3;
@@ -16704,7 +16724,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
             int delta=imm<=797161?imm:imm-1594323;
             int tgt=i+delta;
             if(tgt<0||tgt>n){fprintf(stderr,"TRV2: JAL 越界 slot%d\n",i);return 1;}
-            long long nd=off[tgt]-off[i];
+            long long nd,oftgt; OFF_SCAN(chk,prog,tgt,oftgt); nd=oftgt-offi;
             if(nd<-797161||nd>797161){fprintf(stderr,"TRV2: JAL 超 imm13 slot%d (%lld)\n",i,nd);return 1;}
             int nim=(int)((nd%1594323+1594323)%1594323);
             prog[i]=v+(uint32_t)(nim-imm)*P7;
@@ -16713,7 +16733,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
     /* 函数地址常量段重编：rd 取自段首词 t3..6；缩短部分填 NOP（词值 1=ADDI zero,zero,0） */
     uint32_t NOP=0; NOP=putf(NOP,0,2,1);
     for(int s=0;s<LINK.NSYM;s++){
-        long long nv=off[LINK.SYM_LBL[s]];
+        long long nv; OFF_SCAN(chk,prog,LINK.SYM_LBL[s],nv);
         int e0=LINK.SYM_S[s],e1=LINK.SYM_E[s];
         int rd=tc_getf(prog[e0],3,6);
         uint32_t buf[8];
@@ -16729,7 +16749,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
      * LUI 恒 4 tryte，槽宽不变；JALR 词不动。 */
     for(int s=0;s<LINK.NSYMRAW;s++){
         int e0=LINK.SYMRAW_S[s];
-        long long taddr=off[LINK.SYMRAW_L[s]];
+        long long taddr; OFF_SCAN(chk,prog,LINK.SYMRAW_L[s],taddr);
         long long h=taddr/2187, lo=taddr%2187; const long long HALF7=(2187-1)/2;
         if(lo>HALF7){ lo-=2187; h++; }
         prog[e0]=encU(O_LUI,(int)h,28);
@@ -16739,7 +16759,8 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
     }
     FILE*f=fopen(path,"wb"); if(!f){perror("trv2");return 1;}
     fwrite("TRV2",1,4,f);
-    put_u32(f,1); put_u32(f,(uint32_t)off[n]);
+    { long long offtot; OFF_SCAN(chk,prog,n,offtot);
+      put_u32(f,1); put_u32(f,(uint32_t)offtot); }
     {   /* 段数 = 字符串段 + 非零初始化全局段（与 TRV1 同构） */
         int nseg=CG.NSTR;
         for(int i=0;i<SYM.NGLOB;i++){ Global*g=&SYM.GLOBS[i];
@@ -16786,9 +16807,19 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
         fwrite(g->data,1,(size_t)g->size,f);
     }
     fclose(f);
+    long long offtot_dbg=0; OFF_SCAN(chk,prog,n,offtot_dbg);
+    {   /* 槽宽不变量自校验：重写只动 trit≥3，宽度（低 3 trit）不该变。
+         * 一旦变了，写出的字节数与头部声明的长度就对不上（产物损坏）——当场报错，不写坏文件。 */
+        long long tot1=0;
+        for(int i=0;i<n;i++) tot1+=((prog[i]%243)%27>=23)?3:4;
+        if(tot1!=off_total0){
+            fprintf(stderr,"trirv_cc: internal: TRV2 槽宽在重写中变化（%lld → %lld）\n",off_total0,tot1);
+            return 1;
+        }
+    }
     if(getenv("TRV_TRV2_DEBUG"))
         fprintf(stderr,"[trv2] slots=%d stream=%lld bytes（槽制 %d 字节）\n",
-                n,off[n],4*n);
+                n,offtot_dbg,4*n);
     return 0;
 }
 /* 分配字符串常量地址 *//* 分配字符串常量地址 */
