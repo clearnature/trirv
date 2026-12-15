@@ -53,6 +53,8 @@
 
 | 项 | 值 |
 |---|---|
-| pre-push 全量 | 待填 |
-| 远端更新 | 待填 |
-| 推送后状态 | 待填 |
+| pre-push 全量 | **241 套，908.9s：PASS 241 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0**（日志 `tmp/full_seg5.log`） |
+| 远端更新 | `e168f4f..3169470  cpp-frontend -> cpp-frontend` |
+| 推送后状态 | 远端与本地齐平于 `3169470`；本页回填笔在推送后追加，随下一段推 |
+
+本段只跑这一次全量：`.githooks/pre-push` 按变更面分流（代码面 → 全量）。

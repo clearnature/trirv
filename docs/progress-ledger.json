@@ -3681,6 +3681,43 @@
     "docs"
    ],
    "decision": "F3-b 第三片：帧槽表本体落地。hr_build_slots 在每个走 IR 的函数上建 HirFunction.slots（逐 CG.LOC 建一条 HirSlot：kind 按 i<CG.NFIXED 分 H_SLOT_PARAM / H_SLOT_LOCAL，ty=语义类型，align=type_align）；槽号与 CG.LOC 下标一一对应（帧槽独立编号属最终形态，后续片）。T11 的 hr_slot_check_walk 改读 HirFunction.slots 判槽号范围与槽类型；「是否落栈」仍在契约外的 CG.LOC[sl].spilled。自检改为先 hir_slot_new 建 3 槽 HirFunction 再验 5 例（合法 H_LOCAL / 越界 / 聚合体槽 / 合法 H_FRAME / 未落栈 H_FRAME）。gen_tree_body_via_hir 结束 free(fn.slots)。证据：hir_dual 496/0、X1 355/513=69.2% 两轨不等 0、Golden 20/0、verify 锁 31/0、ownership 22/0、spec 14/0、diffid 48/0 + 4/4、ASan/UBSan 0、L3 固定点 PASS、std_lock 213/0、快车道 406 秒六类全绿。"
+  },
+  {
+   "batch": "第五段推送记录（2026-12-15）：F3-a 余九片 + F3-b 三片 + 缺陷批 A + off[] 悬崖 + 降堆批 A + S3 复盘；pre-push 全量 241/241",
+   "commit": "本笔（第五段推送回填；被推的冻结笔为 3169470）",
+   "src_sha256_16": "2884aded2e45f496",
+   "lines": 17944,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 24243282,
+   "heap_note": "源码未变，峰值沿用 F3-b 第三片的 24,243,282 = 48.23%（49% 暂停带余量约 387k，50% 红线余量约 890k）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 241,
+    "pass": 241,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 908.9,
+    "log": "tmp/full_seg5.log",
+    "note": "本段唯一一次全量：pre-push 按代码面变更分流实跑。"
+   },
+   "push": {
+    "remote_sha": "3169470",
+    "time": "2026-12-15",
+    "scope": "19 笔（e168f4f..3169470；origin/cpp-frontend）"
+   },
+   "decision": "第五段推送完成。下一批按用户裁决：只读降堆审计（Arena 分组 / intern 覆盖 / rec_text 与死字段三件待查）→ 报告 → 用户裁决 A 级范围 → 1–2 项定点降堆（目标 47% 以下）→ 继续 F3-a 剩余覆盖。"
   }
  ]
 }
