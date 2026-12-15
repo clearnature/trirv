@@ -13088,6 +13088,20 @@ static int hir_leaf_ok(Node *n){
     return 1;
 }
 
+/* F3-a 第五片：指针标量。本目标上指针与 int 同宽（都是 1 个字）：旧路径按字搬运局部与形参
+ * （eval_leaf 的 N_VAR——常驻寄存器直返、落栈则 load_off；load_mem 对 TY_PTR 与 TY_INT 同走 LW），
+ * 所以 IR 侧把 TY_PTR 与 int 一样当「字标量」放行。
+ * 指针算术不在本片：旧路径按元素大小缩放（eval_bin 的 lptr/rptr 分支发射 MUL/DIV），
+ * IR 的 H_BIN 只做 ADD/SUB——谓词显式拒绝指针/数组操作数，避免静默错编
+ * （全局指针参与 `+` 在本片之前就会走 IR 并静默少乘元素大小）。 */
+static int hir_scalar_word(Type *t){          /* 本片放行的字标量：int 与指针 */
+    if(!t) return 0;
+    return type_kind(t)==TY_INT||type_kind(t)==TY_PTR;
+}
+static int hir_ptr_arith(Type *t){             /* 参与算术要缩放的形态：指针与数组 */
+    if(!t) return 0;
+    return type_kind(t)==TY_PTR||type_kind(t)==TY_ARRAY;
+}
 /* F2-b 第三片：调用只收旧路径「快速实参通道」的形态——直接命名函数、非变参、
  * 实参不超过寄存器窗口、实参只是非负字面量或 int 标量局部、形参全 int、返回 int。
  * 与 eval_call 的 fast 判据同集但更窄；任何一条不满足都回退旧路径。 */
@@ -13100,16 +13114,16 @@ static int hir_call_fast_ok(Node *n){
     if(findloc(n->s)!=NULL||global_find(n->s)!=NULL) return 0;   /* 变量同名=fn-ptr 语义 */
     if(!is_known_fn(n->s)||fn_is_variadic(n->s)) return 0;
     if(n->cx->nargs>8) return 0;
-    { Type *rt=call_ret_adt(n); if(!rt||type_kind(rt)!=TY_INT) return 0; }
+    { Type *rt=call_ret_adt(n); if(!rt||!hir_scalar_word(rt)) return 0; }
     for(i=0;i<n->cx->nargs;i++){
         Node *a=n->cx->args[i];
         Type *pa=call_param_adt(n,i);
-        if(!pa||type_kind(pa)!=TY_INT) return 0;
+        if(!pa||!hir_scalar_word(pa)) return 0;
         if(a&&a->k==N_NUM){ if(!hir_leaf_ok(a)) return 0; continue; }
         if(a&&a->k==N_VAR){
             LocVar *v=findloc(a->s);
             if(v&&v->is_static) return 0;
-            if(!v||!v->adt||type_kind(v->adt)!=TY_INT||struct_of(v->adt)) return 0;
+            if(!v||!v->adt||!hir_scalar_word(v->adt)||struct_of(v->adt)) return 0;
             continue;
         }
         return 0;
@@ -13144,10 +13158,18 @@ static int hir_int_target(Type *t){
 static int hir_expr_tree(Node *n){
     if(!n) return 0;
     if(n->k==N_NUM) return hir_leaf_ok(n);
-    if(n->k==N_CAST) return hir_int_target(expr_type_adt(n))&&hir_expr_tree(n->e);
+    if(n->k==N_CAST){
+        /* 指针目标只收「表示相同」的转换（指针↔指针）：H_CONV_PTRINT 需要发射器另做转换，
+         * 本片不接；其余仍按 int 目标走。 */
+        Type *to=expr_type_adt(n);
+        if(to&&type_kind(to)==TY_PTR)
+            return hir_conv_classify(expr_type_adt(n->e),to,H_CTX_CAST)==H_CONV_NONE
+                   && hir_expr_tree(n->e);
+        return hir_int_target(to)&&hir_expr_tree(n->e);
+    }
     if(n->k==N_VAR){
         { LocVar *lv=findloc(n->s);
-          if(lv) return lv->adt && type_kind(lv->adt)==TY_INT; }
+          if(lv) return lv->adt && hir_scalar_word(lv->adt); }
         { Global *g=global_find(n->s); if(!g) return 0;
           if(g->adt&&(type_kind(g->adt)==TY_ARRAY||type_kind(g->adt)==TY_STRUCT
                       ||type_kind(g->adt)==TY_UNION)) return 0;   /* 聚合体按地址：本组暂不收值 */
@@ -13202,6 +13224,11 @@ static int hir_expr_tree(Node *n){
         if(!strcmp(op,"*")){
             int l=n->l&&n->l->k==N_NUM, r=n->r&&n->r->k==N_NUM;
             if(l!=r) return 0;                      /* 一侧字面量：旧路径走强度削减 */
+        }
+        if(!strcmp(op,"+")||!strcmp(op,"-")){
+            /* 指针/数组参与加减：旧路径按元素大小缩放（eval_bin 的 lptr/rptr 分支发 MUL/DIV），
+             * IR 的 H_BIN 只做 ADD/SUB——本片拒绝该形态，不静默错编。 */
+            if(hir_ptr_arith(expr_type_adt(n->l))||hir_ptr_arith(expr_type_adt(n->r))) return 0;
         }
     }
     return hir_expr_tree(n->l)&&hir_expr_tree(n->r);
@@ -13268,7 +13295,7 @@ static int hir_assign_stmt_ok(Node *as){
     if(as->l->k!=N_VAR) return 0;
     v=findloc(as->l->s);
     if(!v||v->is_static||v->is_vla||!v->adt) return 0;
-    if(type_kind(v->adt)!=TY_INT||type_is_volatile(v->adt)) return 0;
+    if(!hir_scalar_word(v->adt)||type_is_volatile(v->adt)) return 0;
     if(hir_expr_mentions(as->r,as->l->s)){
         if(!hir_self_update_ok(as->r,as->l->s)) return 0;
     }
@@ -13284,7 +13311,7 @@ static int hir_decl_stmt_ok(Node *d){
         LocVar *v=findloc(d->dx->dnames[i]);
         Node *ini=d->dx->dinit?d->dx->dinit[i]:NULL;
         if(!v||v->is_static||v->is_vla||!v->adt) return 0;
-        if(type_kind(v->adt)!=TY_INT||type_is_volatile(v->adt)) return 0;
+        if(!hir_scalar_word(v->adt)||type_is_volatile(v->adt)) return 0;
         if(!ini) continue;
         if(ini->k==N_NUM){ if(!hir_leaf_ok(ini)) return 0; continue; }
         if(!hir_expr_tree(ini)) return 0;
@@ -14282,7 +14309,7 @@ static void gen_func(Node*f){
        * 逐字节恒等从未与旧路径比对过（G-NOT-VACUOUS：对比两侧必须各走各的路）。
        * 修法：hx[0]=='1' 才启用；其余取值（含 0、空串）一律旧路径。 */
       int hbase = hx && hx[0]=='1' && !f->fx->variadic
-                  && CG.FUNC_RET_ADT && type_kind(CG.FUNC_RET_ADT)==TY_INT
+                  && CG.FUNC_RET_ADT && hir_scalar_word(CG.FUNC_RET_ADT)
                   && !CG.FUNC_SRET && !CG.FUNC_RET_BITW && !CG.FUNC_RET_BOOL;
       int hsc=CG.CUR_SCOPE;                 /* 与 gen_stmt 的 N_BLOCK 切换同步：局部变量在块作用域里 */
       int hdid=0;                           /* 本函数是否走 IR（按函数计数，防整文件口径掩盖回退） */

@@ -188,6 +188,24 @@ CASES = [
     ("for_call_cond_fallback", "int g(void){ return 1; }\n"
                                "int f(void){ for (; g(); ) return 1; return 0; }\n"
                                "int main(void){ return f(); }\n", False),
+    # F3-a 第五片：指针标量（TY_PTR 与 int 同宽，按字搬运）。指针算术要按元素大小缩放、
+    # 不在本片——回退用例把这条边界钉住（全局指针参与 + 此前会走 IR 并静默少乘元素大小）。
+    ("ptr_param_ret", "int *f(int *p){ return p; }\nint main(void){ return 0; }\n", True),
+    ("ptr_param_cmp", "int f(int *a, int *b){ return a == b; }\nint main(void){ return 0; }\n", True),
+    ("ptr_local_assign_ret", "int *f(int *p){ int *q = p; return q; }\nint main(void){ return 0; }\n", True),
+    ("ptr_local_assign_null", "int *f(void){ int *q = 0; return q; }\nint main(void){ return 0; }\n", True),
+    ("ptr_arg_call", "int h(int *q){ return q == 0; }\n"
+                     "int f(int *p){ return h(p); }\nint main(void){ return 0; }\n", True),
+    ("ptr_deref_read", "int f(int *p){ return *p; }\nint main(void){ return 0; }\n", True),
+    ("ptr_member_read", "struct S { int x; };\n"
+                        "int f(struct S *p){ return p->x; }\nint main(void){ return 0; }\n", True),
+    ("ptr_cast_same", "int *f(int *p){ return (int *)p; }\nint main(void){ return 0; }\n", True),
+    ("ptr_arith_fallback", "int *f(int *p){ return p + 1; }\nint main(void){ return 0; }\n", False),
+    ("ptr_global_arith_fallback", "int *g;\nint *f(void){ return g + 1; }\nint main(void){ return 0; }\n", False),
+    ("ptr_inc_fallback", "int *f(int *p){ p++; return p; }\nint main(void){ return 0; }\n", False),
+    ("ptr_deref_write_fallback", "int f(int *p){ *p = 1; return 0; }\nint main(void){ return 0; }\n", False),
+    ("ptr_addr_local_fallback", "int *f(void){ int x = 0; return &x; }\nint main(void){ return 0; }\n", False),
+    ("ptr_cast_from_int_fallback", "int *f(int v){ return (int *)v; }\nint main(void){ return 0; }\n", False),
 ]
 
 
