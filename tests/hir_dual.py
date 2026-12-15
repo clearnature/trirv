@@ -206,6 +206,14 @@ CASES = [
     ("ptr_deref_write_fallback", "int f(int *p){ *p = 1; return 0; }\nint main(void){ return 0; }\n", False),
     ("ptr_addr_local_fallback", "int *f(void){ int x = 0; return &x; }\nint main(void){ return 0; }\n", False),
     ("ptr_cast_from_int_fallback", "int *f(int v){ return (int *)v; }\nint main(void){ return 0; }\n", False),
+    # F3-a 第六片：void 返回函数进双轨（旧路径的无值 return 发 ADDI 10,ZERO,0 + 尾声跳转）
+    ("void_fn_return", "void f(void){ return; }\nint main(void){ return 0; }\n", True),
+    ("void_fn_empty", "void f(void){ }\nint main(void){ return 0; }\n", True),
+    ("void_fn_call_int", "int g(void){ return 1; }\nvoid f(void){ g(); return; }\n"
+                         "int main(void){ return 0; }\n", True),
+    ("void_fn_ptr_param", "void f(int *p){ return; }\nint main(void){ return 0; }\n", True),
+    ("void_fn_call_void_fallback", "void g(void){ }\nvoid f(void){ g(); return; }\n"
+                                  "int main(void){ return 0; }\n", False),
 ]
 
 

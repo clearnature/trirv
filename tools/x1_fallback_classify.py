@@ -331,7 +331,11 @@ static void xw_function(Node *f,int hbase){
     XW_FN=f->s; XW_EMIT=0;
     if(!hbase){                           /* 函数级条件：与钩子里的 hbase 同集 */
         if(f->fx->variadic) xw("fn:variadic");
-        if(!(CG.FUNC_RET_ADT&&type_kind(CG.FUNC_RET_ADT)==TY_INT)) xwk("fn:return-type",CG.FUNC_RET_ADT?type_kind(CG.FUNC_RET_ADT):-1);
+        {   /* 与钩子里的 hbase 同集：int / 指针 / void 都被接受 */
+            Type *rt=CG.FUNC_RET_ADT;
+            int rk=rt?type_kind(rt):-1;
+            if(!(rt&&(rk==TY_INT||rk==TY_PTR||rk==TY_VOID))) xwk("fn:return-type",rk);
+        }
         if(CG.FUNC_SRET) xw("fn:sret");
         if(CG.FUNC_RET_BITW) xw("fn:return-bitwidth");
         if(CG.FUNC_RET_BOOL) xw("fn:return-bool");
@@ -343,12 +347,12 @@ static void xw_function(Node *f,int hbase){
     CG.CUR_SCOPE=save;
 }
 '''
-# 标签 → 可独立成片的切片。PTR-SCALAR（指针标量：局部/形参/返回/实参/成员读/解引用读）
-# 已于 F3-a 第五片落地，谓词放开后相关标签不再出现；指针算术与 int→指针强转留在两片里。
+# 标签 → 可独立成片的切片。已落地的切片（谓词放开后相关标签不再出现）：PTR-SCALAR
+# （指针标量：局部/形参/返回/实参/成员读/解引用读，F3-a 第五片）、VOID-FN（void 返回函数，
+# F3-a 第六片）。指针算术与 int→指针强转各留一片。
 # est 是对 cc.c 净增行数的估计（不是实测），只用于量级判断；
 # 匹配：以 ":" 结尾的前缀匹配，其余精确匹配；":char" / ":bool" 是子串匹配。
 SLICES = [
-    ("VOID-FN", 25, ("fn:return-type:void",)),
     ("VOID-CALL", 10, ("call-ret:void",)),
     ("PTR-ARITH", 40, ("bin:ptr-arith",)),
     ("PTR-CAST", 40, ("cast:ptr-class",)),
@@ -481,8 +485,11 @@ def main():
               (best, cur, cur - gain, gain, lines, lines * EST_HEAP_PER_LINE[0] // 1000,
                lines * EST_HEAP_PER_LINE[1] // 1000, lines * 1430 // 1000, 100.0 * cov / len(rows)))
         greedy.append(best); pool.remove(best); cur -= gain
-    print("\n堆余量：49%% 暂停带 %dk，50%% 红线 %dk（峰值 %d，容量 %d）" %
-          ((PAUSE - PEAK) // 1000, (RED - PEAK) // 1000, PEAK, CAP))
+    led = json.load(open(os.path.join(ROOT, "docs", "progress-ledger.json"), encoding="utf-8"))
+    peak_now = led["entries"][-1].get("heap_peak_tryte", PEAK)
+    print("\n堆余量：49%% 暂停带 %dk，50%% 红线 %dk（峰值 %d = %.2f%%，容量 %d；取自账本末条）" %
+          ((PAUSE - peak_now) // 1000, (RED - peak_now) // 1000, peak_now,
+           100.0 * peak_now / CAP, CAP))
     if a.funcs:
         print()
         for x in sorted(fb, key=lambda x: (x["file"], x["fn"])):

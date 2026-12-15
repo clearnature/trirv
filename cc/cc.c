@@ -13760,10 +13760,10 @@ static int hr_emit_expr(HirNode *n){
             CG.A0_DIRECT=!CG.FUNC_RET_BOOL;
             hr_emit_expr(n->a);
             CG.A0_DIRECT=0;
-        } else {
+        } else if(n->a){
             r=hr_emit_expr(n->a);
             if(r!=10) emit_ri("ADDI",10,r,0);
-        }
+        } else emit_ri("ADDI",10,ZERO,0);       /* 无值返回（void 函数）：镜像旧路径的 else 分支 */
         CG.TDN=0;
         if(CG.FUNC_EPILOGUE) emit_jal(ZERO, CG.FUNC_EPILOGUE);
         else emitf("JALR zero, 0(ra)");
@@ -14308,8 +14308,12 @@ static void gen_func(Node*f){
        * '0'（非零）当真——TRV_HIR_EXPR=0 照样走 IR 路径，于是双轨对比一直是「IR 对 IR」，
        * 逐字节恒等从未与旧路径比对过（G-NOT-VACUOUS：对比两侧必须各走各的路）。
        * 修法：hx[0]=='1' 才启用；其余取值（含 0、空串）一律旧路径。 */
+      /* 返回类型：int / 指针按字标量走（见 hir_scalar_word）；void 函数本片也进双轨——
+       * 旧路径对无值 return 发的是「ADDI 10,ZERO,0 + 尾声跳转」，IR 侧逐条镜像。
+       * sret / 位宽返回 / _Bool 返回仍回退（各自的返回协议不同）。 */
       int hbase = hx && hx[0]=='1' && !f->fx->variadic
-                  && CG.FUNC_RET_ADT && hir_scalar_word(CG.FUNC_RET_ADT)
+                  && CG.FUNC_RET_ADT
+                  && (hir_scalar_word(CG.FUNC_RET_ADT)||type_kind(CG.FUNC_RET_ADT)==TY_VOID)
                   && !CG.FUNC_SRET && !CG.FUNC_RET_BITW && !CG.FUNC_RET_BOOL;
       int hsc=CG.CUR_SCOPE;                 /* 与 gen_stmt 的 N_BLOCK 切换同步：局部变量在块作用域里 */
       int hdid=0;                           /* 本函数是否走 IR（按函数计数，防整文件口径掩盖回退） */
