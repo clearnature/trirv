@@ -23,8 +23,9 @@ CASES = [
               "int main(void){ return a()*10 + b(); }\n", True),
     # F2-b 第二片把局部/形参取值纳入后由回退改判为启用
     ("param_ret", "int f(int x){ return x; }\nint main(void){ return f(5); }\n", True),
-    ("char_fallback", "char f(void){ return 300; }\nint main(void){ return f(); }\n", False),
-    ("bool_fallback", "_Bool f(void){ return 5; }\nint main(void){ return f(); }\n", False),
+    # F3-a 第十片 CHAR-BOOL 改判启用（char 返回 mod 243、_Bool 返回归一已镜像）
+    ("char_fallback", "char f(void){ return 300; }\nint main(void){ return f(); }\n", True),
+    ("bool_fallback", "_Bool f(void){ return 5; }\nint main(void){ return f(); }\n", True),
     ("global_use", "int g;\nint f(void){ return 3; }\nint main(void){ g = f(); return g; }\n", True),
     # M3-06c 算术组：+ - * / % 与嵌套，全字面量（含乘法两侧都是字面量）
     ("arith_add", "int f(void){ return 1+2; }\nint main(void){ return f(); }\n", True),
@@ -74,7 +75,8 @@ CASES = [
     ("assign_ret_zero", "int f(int x){ x = 0; return x; }\nint main(void){ return f(9); }\n", True),
     ("assign_ret_multi_fn", "int a(int x){ x=1; return x; }\nint b(int y){ y=2; return y; }\n"
                             "int main(void){ return a(0)*10 + b(0); }\n", True),
-    ("assign_ret_char_fallback", "int f(char c){ c = 5; return c; }\nint main(void){ return f(1); }\n", False),
+    # F3-a 第十片 CHAR-BOOL 改判启用（char 形参落栈 LB/LBU、赋值 SB）
+    ("assign_ret_char", "int f(char c){ c = 5; return c; }\nint main(void){ return f(1); }\n", True),
     # F2-b 第二片：局部声明 + 多语句体（旧 mem_local_fallback 随本片改判为启用）
     ("decl_local_ret", "int f(void){ int x=5; return x; }\nint main(void){ return f(); }\n", True),
     ("decl_two_locals", "int f(void){ int x=1; int y=2; return x+y; }\n"
@@ -83,7 +85,8 @@ CASES = [
     # F3-a 第九片改判启用（x*3 走削减）
     ("decl_mul_literal", "int f(void){ int x=2; return x*3+1; }\n"
                          "int main(void){ return f(); }\n", True),
-    ("decl_char_fallback", "int f(void){ char d=5; return d; }\nint main(void){ return f(); }\n", False),
+    # F3-a 第十片 CHAR-BOOL 改判启用
+    ("decl_char", "int f(void){ char d=5; return d; }\nint main(void){ return f(); }\n", True),
     ("decl_nonconst_init_fallback", "int f(int a){ int x=a; return x; }\nint main(void){ return f(1); }\n", True),
     # F2-b 第三片：标量调用（快速实参通道：直接命名函数、非变参、实参≤8、形参全 int、返回 int）
     ("call_ret_only", "int g(void){ return 7; }\nint f(void){ return g(); }\n"
@@ -101,8 +104,9 @@ CASES = [
                                "int main(void){ return f(); }\n", False),
     ("call_fptr_fallback", "int (*p)(void);\nint f(void){ return p(); }\n"
                            "int main(void){ return f(); }\n", False),
-    ("call_char_ret_fallback", "char c(void){ return 5; }\nint f(void){ return c(); }\n"
-                               "int main(void){ return f(); }\n", False),
+    # F3-a 第十片 CHAR-BOOL 改判启用（char 返回走 mod 243，call 不走 A0_DIRECT）
+    ("call_char_ret", "char c(void){ return 5; }\nint f(void){ return c(); }\n"
+                     "int main(void){ return f(); }\n", True),
     ("call_nested_arg_fallback", "int id(int a){ return a; }\nint f(void){ return id(id(3)); }\n"
                                  "int main(void){ return f(); }\n", False),
     ("call_in_bin_fallback", "int g(void){ return 3; }\nint f(void){ return 1+g(); }\n"
@@ -166,8 +170,9 @@ CASES = [
                     "int main(void){ return f(3); }\n", True),
     ("tree_mul_self_fallback", "int f(int a){ int x = a; x = x * 2; return x; }\n"
                                "int main(void){ return f(1); }\n", False),
-    ("tree_char_decl_fallback", "int f(int a){ char c = 1; return c + a; }\n"
-                                "int main(void){ return f(1); }\n", False),
+    # F3-a 第十片 CHAR-BOOL 改判启用（char 局部声明 + 读 + 运算）
+    ("tree_char_decl", "int f(int a){ char c = 1; return c + a; }\n"
+                       "int main(void){ return f(1); }\n", True),
     ("tree_switch", "int f(int x){ switch (x) { case 1: return 1; } return 0; }\n"
                     "int main(void){ return f(1); }\n", True),
     ("switch_ret_default", "int f(int x){ switch (x) { case 1: return 1; case 2: return 2; default: return 0; } }\n"
@@ -209,6 +214,27 @@ CASES = [
     ("ptr_deref_write_fallback", "int f(int *p){ *p = 1; return 0; }\nint main(void){ return 0; }\n", False),
     ("ptr_addr_local_fallback", "int *f(void){ int x = 0; return &x; }\nint main(void){ return 0; }\n", False),
     ("ptr_cast_from_int_fallback", "int *f(int v){ return (int *)v; }\nint main(void){ return 0; }\n", False),
+    # F3-a 第十片：char / _Bool 标量进双轨（窄化 mod 243、_Bool 归一 SLTU、类型化 SB/LB/LBU）
+    ("char_param_ret", "char f(char c){ return c; }\nint main(void){ return f(1); }\n", True),
+    ("char_cmp_if", "char f(char a, char b){ if (a < b) return a; return b; }\n"
+                    "int main(void){ return f(1,2); }\n", True),
+    ("char_local_assign", "char f(int x){ char c; c = 65; c = x; return c; }\n"
+                          "int main(void){ return f(1); }\n", True),
+    ("char_self_inc", "char f(char c){ c = c + 1; return c; }\nint main(void){ return f(1); }\n", True),
+    ("char_cast", "int f(int x){ return (char)x; }\nint main(void){ return 0; }\n", True),
+    ("char_cast_signed_fallback", "int f(int x){ return (signed char)x; }\nint main(void){ return 0; }\n", True),
+    ("char_member_store", "struct S { char m; };\n"
+                          "int f(struct S *p, int v){ p->m = v; return p->m; }\nint main(void){ return 0; }\n", True),
+    ("bool_local_assign", "int f(int x){ _Bool b; b = x; return b; }\nint main(void){ return 0; }\n", True),
+    ("bool_local_const", "int f(void){ _Bool b = 1; return b; }\nint main(void){ return 0; }\n", True),
+    ("bool_global_assign", "_Bool g;\nint f(int v){ g = v; return 0; }\nint main(void){ return 0; }\n", True),
+    ("bool_member_store", "struct S { _Bool m; };\n"
+                          "int f(struct S *p, int v){ p->m = v; return 0; }\nint main(void){ return 0; }\n", True),
+    ("bool_cast", "int f(int x){ return (_Bool)x; }\nint main(void){ return 0; }\n", True),
+    ("bool_param_ret", "_Bool f(_Bool b){ return b; }\nint main(void){ return 0; }\n", True),
+    # 非标量字类型仍回退：short / long long 不在本片
+    ("short_local_fallback", "int f(void){ short s = 1; return s; }\nint main(void){ return 0; }\n", False),
+    ("long_local_fallback", "int f(void){ long x = 1; return x; }\nint main(void){ return 0; }\n", False),
     # F3-a 第六片：void 返回函数进双轨（旧路径的无值 return 发 ADDI 10,ZERO,0 + 尾声跳转）
     ("void_fn_return", "void f(void){ return; }\nint main(void){ return 0; }\n", True),
     ("void_fn_empty", "void f(void){ }\nint main(void){ return 0; }\n", True),
@@ -232,7 +258,8 @@ CASES = [
     ("global_assign_ptr", "int *gp;\nint f(int *p){ gp = p; return 0; }\nint main(void){ return 0; }\n", True),
     ("global_assign_call", "int g;\nint h(void){ return 1; }\nint f(void){ g = h(); return g; }\n"
                            "int main(void){ return 0; }\n", True),
-    ("global_assign_char_fallback", "char gc;\nint f(void){ gc = 1; return 0; }\nint main(void){ return 0; }\n", False),
+    # F3-a 第十片 CHAR-BOOL 改判启用（char 全局左值，store_glob 路径）
+    ("global_assign_char", "char gc;\nint f(void){ gc = 1; return 0; }\nint main(void){ return 0; }\n", True),
     # 全局左值旧路径没有目标驱动快路径（只对局部变量生效）——g = g + 1 两边都走通用路径，
     # 实测逐字节相同，按启用登记。
     ("global_assign_self", "int g;\nint f(void){ g = g + 1; return g; }\nint main(void){ return 0; }\n", True),

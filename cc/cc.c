@@ -13094,9 +13094,16 @@ static int hir_leaf_ok(Node *n){
  * 指针算术不在本片：旧路径按元素大小缩放（eval_bin 的 lptr/rptr 分支发射 MUL/DIV），
  * IR 的 H_BIN 只做 ADD/SUB——谓词显式拒绝指针/数组操作数，避免静默错编
  * （全局指针参与 `+` 在本片之前就会走 IR 并静默少乘元素大小）。 */
-static int hir_scalar_word(Type *t){          /* 本片放行的字标量：int 与指针 */
+static int hir_scalar_word(Type *t){          /* 字标量：int、指针、char 系、_Bool */
     if(!t) return 0;
-    return type_kind(t)==TY_INT||type_kind(t)==TY_PTR;
+    switch(type_kind(t)){
+    case TY_INT: case TY_PTR:
+    case TY_CHAR: case TY_SCHAR: case TY_UCHAR:
+    case TY_BOOL:
+        return 1;
+    default:
+        return 0;
+    }
 }
 static int hir_ptr_arith(Type *t){             /* 参与算术要缩放的形态：指针与数组 */
     if(!t) return 0;
@@ -13318,7 +13325,7 @@ static int hir_assign_stmt_ok(Node *as){
          * 右值不得提到基址变量——旧路径的复合赋值（p->x = p->x + 1）有专门通道（地址只求一次），
          * 本片不复制那条通道，遇到即回退。 */
         Type *mt=expr_type_adt(as->l);
-        if(!mt||type_kind(mt)!=TY_INT) return 0;
+        if(!mt||!hir_scalar_word(mt)) return 0;
         if(as->l->arrow){
             if(!hir_expr_tree(as->l->l)) return 0;              /* 基址表达式要能降级 */
         } else {
@@ -13557,6 +13564,7 @@ static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
             } else val=hr_lower(ini,hc);
             sn=hir_stmt(hc,H_S_STORE,loc,val,NULL);
             if(!val||!sn) return NULL;
+            sn->c=loc;                              /* 标记：声明初始化（非赋值语句）——见 H_S_STORE 发射 */
             seq=seq?hir_stmt(hc,H_S_SEQ,seq,sn,NULL):sn;
         }
         return seq?seq:hir_stmt(hc,H_S_SEQ,NULL,NULL,NULL);
@@ -13826,11 +13834,12 @@ static int hr_emit_expr(HirNode *n){
     if(n->op==H_S_STORE){
         if(n->a->op==H_SYM){
             /* 全局左值：镜像 store_glob——ADDI SCRATCH, ZERO, g 后 store_mem（地址用 SCRATCH，
-             * 不占临时池，与旧路径逐字节一致）。 */
+             * 不占临时池，与旧路径逐字节一致）；_Bool 左值镜像 eval_store 末尾的归一。 */
             int v=hr_emit_expr(n->b);
             Type *sty=n->a->ty?type_base(n->a->ty):NULL;
             emit_ri_sym("ADDI",SCRATCH,ZERO,n->a->u.symref->name);
             store_mem(v,SCRATCH,0,sty?sty:slot_int_t());
+            if(!n->c) bool_canon_value(sty,v);
             CG.TDN=0;
             return 0;
         }
@@ -13842,7 +13851,8 @@ static int hr_emit_expr(HirNode *n){
             int pa=hr_emit_expr(n->a);
             Type *sty=n->a->ty?type_base(n->a->ty):NULL;
             store_mem(v,pa,0,sty?sty:slot_int_t());
-            CG.TDN=d1;
+            CG.TDN=d1;                              /* 先丢地址临时再归一（与 eval_store 同序） */
+            if(!n->c) bool_canon_value(sty,v);      /* 赋值语句：镜像 eval_store 的 _Bool 归一；声明初始化不做 */
             return 0;
         }
         LocVar *v=&CG.LOC[n->a->u.slot];
@@ -13851,6 +13861,7 @@ static int hr_emit_expr(HirNode *n){
         if(v->spilled&&n->b->op==H_CONST){          /* 有调用时局部强制落栈：镜像通用初始化路径 */
             int r=hr_emit_const((tri_wide)n->b->u.w.lo);
             store_off(r,8,v->off,v->adt);
+            if(!n->c) bool_canon_value(v->adt,r);
             CG.TDN=0;
             return 0;
         }
@@ -13875,6 +13886,7 @@ static int hr_emit_expr(HirNode *n){
             r=hr_emit_expr(n->b);
             if(v->spilled) store_off(r,8,v->off,v->adt);
             else if(v->reg!=r) emit_ri("ADDI",v->reg,r,0);
+            if(v->spilled&&!n->c) bool_canon_value(v->adt,r);
             CG.TDN=0;
             return 0;
         }
@@ -13882,12 +13894,19 @@ static int hr_emit_expr(HirNode *n){
     if(n->op==H_S_RETURN){
         int r;
         CG.TDN=0;
-        if(n->a&&n->a->op==H_CALL){             /* 镜像 gen_stmt N_RETURN 的 A0_DIRECT 分支 */
+        /* 镜像 gen_stmt 的 N_RETURN：call 分支要求 !ret_narrow_needed()（char/__tbool 返回不走
+         * A0_DIRECT）；非 call 分支做返回窄化（char/__tbool mod 243）与 _Bool 归一。 */
+        if(n->a&&n->a->op==H_CALL&&!ret_narrow_needed()){
             CG.A0_DIRECT=!CG.FUNC_RET_BOOL;
             hr_emit_expr(n->a);
             CG.A0_DIRECT=0;
         } else if(n->a){
             r=hr_emit_expr(n->a);
+            if(ret_narrow_needed()){
+                int rk=type_kind(CG.FUNC_RET_ADT);
+                if(rk==TY_CHAR||rk==TY_TBOOL) mod_floor_imm(r,243);
+            }
+            if(CG.FUNC_RET_BOOL) r=bool_canon_value(type_basic(CX.types,TY_BOOL),r);
             if(r!=10) emit_ri("ADDI",10,r,0);
         } else emit_ri("ADDI",10,ZERO,0);       /* 无值返回（void 函数）：镜像旧路径的 else 分支 */
         CG.TDN=0;
@@ -13948,9 +13967,20 @@ static int hr_emit_expr(HirNode *n){
             return d;
         }
         if(n->sub==H_CONV_TRUNC){
-            unsigned sf=type_size(n->a?n->a->ty:NULL), st=type_size(to);
-            if(st>=sf) return a;
-            { int d=dstof(a); if(d!=a) emit_ri("ADDI",d,a,0); return d; }
+            /* 旧路径 eval_cast 的默认分支：标量都是 45-trit 字，除 char/__tbool 外不做窄化
+             * （schar/uchar/short… 恒等）。此前这里发了一次多余的 ADDI 拷贝，与旧路径不等。 */
+            return a;
+        }
+        if(n->sub==H_CONV_TRUTH){
+            /* 旧路径 eval_cast 的 _Bool/__tbool 分支：_Bool 走非零归一（SLTU），
+             * __tbool 走 mod 243（与 char 同一规则）。 */
+            if(tk==TY_TBOOL){
+                int d=dstof(a);
+                if(d!=a) emit_ri("ADDI",d,a,0);
+                mod_floor_imm(d,243);
+                return d;
+            }
+            return bool_canon_value(to,a);
         }
         fprintf(stderr,"trirv_cc: internal: HIR 双轨未接转换 kind=%d tk=%d\n",n->sub,(int)tk);
         exit(1);
@@ -14471,7 +14501,7 @@ static void gen_func(Node*f){
       int hbase = hx && hx[0]=='1' && !f->fx->variadic
                   && CG.FUNC_RET_ADT
                   && (hir_scalar_word(CG.FUNC_RET_ADT)||type_kind(CG.FUNC_RET_ADT)==TY_VOID)
-                  && !CG.FUNC_SRET && !CG.FUNC_RET_BITW && !CG.FUNC_RET_BOOL;
+                  && !CG.FUNC_SRET && !CG.FUNC_RET_BITW;
       int hsc=CG.CUR_SCOPE;                 /* 与 gen_stmt 的 N_BLOCK 切换同步：局部变量在块作用域里 */
       int hdid=0;                           /* 本函数是否走 IR（按函数计数，防整文件口径掩盖回退） */
       if(hbase&&f->fx->fbody&&f->fx->fbody->k==N_BLOCK&&f->fx->fbody->scope)

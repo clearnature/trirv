@@ -106,17 +106,21 @@ static void xw_call(Node *n,int pos,const char *ctx){
     if(fn_is_variadic(n->s)) xw("call-shape:variadic");
     if(n->cx->nargs>8) xw("call-shape:nargs");
     rt=call_ret_adt(n);
-    if(!rt||(type_kind(rt)!=TY_INT&&type_kind(rt)!=TY_PTR)) xwk("call-ret",rt?type_kind(rt):-1);
+    if(!rt||(type_kind(rt)!=TY_INT&&type_kind(rt)!=TY_PTR&&type_kind(rt)!=TY_CHAR&&type_kind(rt)!=TY_SCHAR
+             &&type_kind(rt)!=TY_UCHAR&&type_kind(rt)!=TY_BOOL)) xwk("call-ret",rt?type_kind(rt):-1);
     for(i=0;i<n->cx->nargs;i++){
         Node *a=n->cx->args[i];
         Type *pa=call_param_adt(n,i);
-        if(!pa||(type_kind(pa)!=TY_INT&&type_kind(pa)!=TY_PTR)){ xwk("call-param",pa?type_kind(pa):-1); continue; }
+        if(!pa||(type_kind(pa)!=TY_INT&&type_kind(pa)!=TY_PTR&&type_kind(pa)!=TY_CHAR&&type_kind(pa)!=TY_SCHAR
+                 &&type_kind(pa)!=TY_UCHAR&&type_kind(pa)!=TY_BOOL)){ xwk("call-param",pa?type_kind(pa):-1); continue; }
         if(a&&a->k==N_NUM){ if(!hir_leaf_ok(a)) xw("lit:neg-or-wide"); continue; }
         if(a&&a->k==N_VAR){
             LocVar *v=findloc(a->s);
             if(!v) xw("call-arg:global");
             else if(v->is_static) xw("call-arg:static");
-            else if(!v->adt||(type_kind(v->adt)!=TY_INT&&type_kind(v->adt)!=TY_PTR)||struct_of(v->adt))
+            else if(!v->adt||(type_kind(v->adt)!=TY_INT&&type_kind(v->adt)!=TY_PTR
+                              &&type_kind(v->adt)!=TY_CHAR&&type_kind(v->adt)!=TY_SCHAR
+                              &&type_kind(v->adt)!=TY_UCHAR&&type_kind(v->adt)!=TY_BOOL)||struct_of(v->adt))
                 xwk("call-arg",v->adt?type_kind(v->adt):-1);
             continue;
         }
@@ -143,7 +147,8 @@ static void xw_expr(Node *n,int pos,const char *ctx){
         LocVar *lv=findloc(n->s); Global *g;
         if(lv){ if(lv->is_vla) xw("var-local:vla");
                 if(!lv->adt) xw("var-local:notype");
-                else { int k=type_kind(lv->adt); if(k!=TY_INT&&k!=TY_PTR) xwk("var-local",k); } }
+                else { int k=type_kind(lv->adt);
+                       if(k!=TY_INT&&k!=TY_PTR&&k!=TY_CHAR&&k!=TY_SCHAR&&k!=TY_UCHAR&&k!=TY_BOOL) xwk("var-local",k); } }
         else { g=global_find(n->s); if(!g) xw("var:unknown");
                else if(g->adt&&xw_is_agg_kind(type_kind(g->adt))) xwk("var-global",type_kind(g->adt)); }
         break; }
@@ -233,7 +238,8 @@ static void xw_assign(Node *as){           /* hir_assign_stmt_ok 口径 */
         /* 第七片已放开：int 标量成员左值（p->x / g.x）、箭头基址可降级、右值不提到基址 */
         int ok=1;
         { Type *mt=expr_type_adt(as->l);
-          if(!mt||type_kind(mt)!=TY_INT){ xwk("assign-lvalue:member",mt?type_kind(mt):-1); ok=0; } }
+          if(!mt||(type_kind(mt)!=TY_INT&&type_kind(mt)!=TY_CHAR&&type_kind(mt)!=TY_SCHAR
+                   &&type_kind(mt)!=TY_UCHAR&&type_kind(mt)!=TY_BOOL)){ xwk("assign-lvalue:member",mt?type_kind(mt):-1); ok=0; } }
         if(ok&&as->l->arrow){ if(!hir_expr_tree(as->l->l)){ xw("assign-lvalue:member:base"); ok=0; } }
         if(ok&&!as->l->arrow){
             Global *g;
@@ -271,7 +277,9 @@ static void xw_assign(Node *as){           /* hir_assign_stmt_ok 口径 */
             if(v->is_static) xw("assign:static-local");
             if(v->is_vla) xw("assign:vla");
             if(!v->adt) xw("assign:notype");
-            else if(type_kind(v->adt)!=TY_INT&&type_kind(v->adt)!=TY_PTR) xwk("assign-lvalue",type_kind(v->adt));
+            else if(type_kind(v->adt)!=TY_INT&&type_kind(v->adt)!=TY_PTR
+                    &&type_kind(v->adt)!=TY_CHAR&&type_kind(v->adt)!=TY_SCHAR
+                    &&type_kind(v->adt)!=TY_UCHAR&&type_kind(v->adt)!=TY_BOOL) xwk("assign-lvalue",type_kind(v->adt));
             if(v->adt&&type_is_volatile(v->adt)) xw("assign:volatile"); }
     }
     if(v&&hir_expr_mentions(as->r,as->l->s)&&!hir_self_update_ok(as->r,as->l->s)) xw("assign:self-mention");
@@ -301,7 +309,9 @@ static void xw_decl(Node *d){              /* hir_decl_stmt_ok 口径 */
             if(v->is_static) xw("decl:static-local");
             if(v->is_vla) xw("decl:vla");
             if(!v->adt) xw("decl:notype");
-            else if(type_kind(v->adt)!=TY_INT&&type_kind(v->adt)!=TY_PTR) xwk("decl",type_kind(v->adt));
+            else if(type_kind(v->adt)!=TY_INT&&type_kind(v->adt)!=TY_PTR
+                    &&type_kind(v->adt)!=TY_CHAR&&type_kind(v->adt)!=TY_SCHAR
+                    &&type_kind(v->adt)!=TY_UCHAR&&type_kind(v->adt)!=TY_BOOL) xwk("decl",type_kind(v->adt));
             if(v->adt&&type_is_volatile(v->adt)) xw("decl:volatile"); }
         if(!ini) continue;
         if(ini->k==N_NUM){ if(!hir_leaf_ok(ini)) xw("lit:neg-or-wide"); }
@@ -378,11 +388,11 @@ static void xw_function(Node *f,int hbase){
         {   /* 与钩子里的 hbase 同集：int / 指针 / void 都被接受 */
             Type *rt=CG.FUNC_RET_ADT;
             int rk=rt?type_kind(rt):-1;
-            if(!(rt&&(rk==TY_INT||rk==TY_PTR||rk==TY_VOID))) xwk("fn:return-type",rk);
+            if(!(rt&&(rk==TY_INT||rk==TY_PTR||rk==TY_VOID||rk==TY_CHAR||rk==TY_SCHAR||rk==TY_UCHAR||rk==TY_BOOL)))
+                xwk("fn:return-type",rk);
         }
         if(CG.FUNC_SRET) xw("fn:sret");
         if(CG.FUNC_RET_BITW) xw("fn:return-bitwidth");
-        if(CG.FUNC_RET_BOOL) xw("fn:return-bool");
     }
     if(f->fx->fbody&&f->fx->fbody->scope) CG.CUR_SCOPE=f->fx->fbody->scope;
     before=XW_EMIT;
@@ -392,8 +402,8 @@ static void xw_function(Node *f,int hbase){
 }
 '''
 # 标签 → 可独立成片的切片。已落地的切片（谓词放开后相关标签不再出现）：PTR-SCALAR
-# （指针标量：局部/形参/返回/实参/成员读/解引用读，F3-a 第五片）、VOID-FN（void 返回函数，
-# F3-a 第六片）。指针算术与 int→指针强转各留一片。
+# （指针标量，F3-a 第五片）、VOID-FN（F3-a 第六片）、MEMBER（第七片）、GLOBAL-WRITE（第八片）、
+# MUL-LIT（第九片）、CHAR-BOOL（第十片：char 系 + _Bool 标量）。指针算术与 int→指针强转各留一片。
 # est 是对 cc.c 净增行数的估计（不是实测），只用于量级判断；
 # 匹配：以 ":" 结尾的前缀匹配，其余精确匹配；":char" / ":bool" 是子串匹配。
 SLICES = [
@@ -407,7 +417,6 @@ SLICES = [
     ("SYSCALL", 40, ("call-shape:syscall",)),
     ("CALL-ARG-EXPR", 50, ("call-arg-expr:",)),
     ("CALL-POS", 60, ("call-pos:",)),
-    ("CHAR-BOOL", 60, (":char", ":bool")),
     ("INDEX-RUNTIME", 50, ("index:subscript-not-nonneg-literal", "index:local-base", "index:base-var")),
     ("INDEX-WRITE", 25, ("assign-lvalue:index",)),
     ("GLOBAL-ARRAY", 15, ("var-global:array",)),
