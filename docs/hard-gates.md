@@ -43,6 +43,7 @@
 | G-NOT-VACUOUS | 防真空：双轨对比 / 变异对照 / 新增覆盖必须先证明「两边都真的执行过」，否则结论不计入验收 | 持续（2026-12-14 用户裁决） | **已落地**（`hir_dual` 87/0 含 43 条启用断言；本轮实例：06b–06e 双轨因 `N_BLOCK` 谓词空转、按假绿处理，`d3ce8a7` 修复后才有效） | `tests/hir_dual.py`；`TRV_HIR_EXPR_STATS`；本页「持续：防真空」 |
 | G-SCOPE-TIMING | 作用域时机：依赖作用域信息的谓词 / 钩子 / 判定必须与作用域切换同步，否则按假绿处理 | 持续（2026-12-14 用户裁决） | **已落地**（F2-b 第二片 `ir=0` 实例：钩子在 `N_BLOCK` 之前跑，`findloc` 看不见块作用域局部；`1dbf224` 切 `CUR_SCOPE` 后有效） | `tests/hir_dual.py` 的块内局部用例；本页「持续：作用域时机」 |
 | G-ALLOC-CLIFF | 分配悬崖：>64KB 的单次 `malloc`/`calloc`/`realloc` 先评估（请求 vs 最大空闲块、可否分块）；必须整块的由 `heap_phase_probe` 记录首次适配失败事件；禁止依赖「刚好的空洞」 | 持续（2026-12-15 用户裁决） | **已落地**（`tools/heap_phase_probe.py` 增最大空闲块读数与大请求站点表；实例：F3-a 第四片 `write_trv2` 流缓冲请求 917,048 跨过约 913k 的空闲块 → brk +917,073，改 64KB 分块写后 49.93% → 48.11%；HEAD `fc1cfb3` 排查 20 个站点 / 115 次事件 / 66 次 brk 增长） | 本页「持续：分配悬崖」；不变量 I-40；[`arch/f3a-heap-account.md`](arch/f3a-heap-account.md) |
+| G-BRK-MONOTONIC | guest `brk` 只增不减：先占后放的优化策略一律无效；降堆必须在「峰值前发生的分配请求」上做——减少请求量或改变请求大小 | 持续（2026-12-15 用户裁决） | **已落地**（`docs/arch/heap-slim-audit.md` §八；A1/A2 两项 A 级尝试实测不降峰值并回滚：24,248,880 / 24,244,803 vs 基线 24,243,282；与 G-ALLOC-CLIFF 的分工见本页「持续：brk 单调」） | 本页「持续：brk 单调」；不变量 I-41；[`arch/heap-slim-audit.md`](arch/heap-slim-audit.md) |
 | G-ASM-FIXPOINT | 汇编布局定点与同坐标判距 | M3.5 | 已落地（DEF-RELAX-01） | [架构页](arch/asm-fixpoint.md)、I-29、账本 116 |
 | G-TRAMPO-LO | 压缩 TRV2 跳板低段可重写 | M3.5 | 已落地（DEF-TRAMPO-LO-01；T6–T8 + M3） | `cc_trampo.py`、I-30、`ARCH-TRAMPO-PREFLIGHT.md`、账本 117 |
 | G-DIFFID | 差分恒等（两层 + ASan/UBSan 列，接受数有下限） | M2-3b 起每批 | **已落地**（`tools/diffid.py`：rc 0/1/2；故障注入 9/9；基线 2026-12-13 由 `2e3241b` → `789253c` → `4347419` → `a96d2db` → `bc25c21`；2026-12-14 因窄化收敛（M3-04）前移到 `304ee8e`（对象 43 同/5 异、链接 2/2、ASan 0；5 个变化输入都含窄化站点，无站点者逐字节不变）；迁移证据见本节末） | 本页「持续：差分恒等」 |
@@ -695,3 +696,24 @@ IR 节点未池化——堆探针不设 `TRV_HIR_EXPR`，运行期 HIR 零分配
   913k，是**现存最大的悬崖**——越界即 brk +2.06M（+4.1%，直接穿过 50% 红线）。排独立小批
   （抽稀成检查点表或分块），不与覆盖片混。
 - `stream`（65,536）余量 847k，安全。`.trvo` 导出路径不产出自举探针，**未测**。
+
+## 持续：brk 单调（G-BRK-MONOTONIC，2026-12-15 用户裁决）
+
+**guest `brk` 只增不减，先占后放的优化策略一律无效。降堆必须在「峰值前发生的分配请求」上做——减少
+请求量或改变请求大小。** 三条推论：
+
+1. **先分配、之后释放的优化一律不降峰值**（把大块拆小再 free、拷完立刻 free、峰值后收缩容量、
+   峰值过后 `free` 大对象）：峰值只由**到达峰值之前**发生的分配请求决定；释放只增加空闲块，
+   不改变历史最高 brk。
+2. **读数口径**：判断堆改动是否有效看 `tests/selfhost_heap.py` 的 brk 高水位与
+   `tools/heap_phase_probe.py` 的阶段表（`brk` / `maxhole` / `freesum`），**不看**存活对象总量或
+   释放后的空闲合计。
+3. **与 G-ALLOC-CLIFF 的分工**：G-ALLOC-CLIFF 管「一次请求是否跨过当前最大空闲块」——请求本身可以
+   通过分块 / 减小尺寸避免抬高 brk；G-BRK-MONOTONIC 管「请求发生之后的释放不省高水位」。两条合起来：
+   要在峰值前减小请求，并优先用能放进现有空洞的尺寸。
+
+**实例（A1/A2，2026-12-15 晚）**：A1 把 `LABS`/`PLABS` 定稿后收缩到实际条数（24,248,880）、
+A2 在 `rec_concat_blocks` 里边拷边释放 slab（24,244,803），对基线 24,243,282 都无下降，两项均
+回滚。审计实测抬高 brk 的是峰值前的两次大请求：`rec_concat_blocks` 的 RECF 单块 2,208,843 与
+`assemble_all` 的 `prog` 2,117,412。结论与后续 P2 决策见
+[`arch/heap-slim-audit.md`](arch/heap-slim-audit.md) §六–§九。

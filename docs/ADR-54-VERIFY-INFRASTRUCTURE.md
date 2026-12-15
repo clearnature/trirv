@@ -44,7 +44,7 @@ Pass 链非空、且出现「不同构建不同调度」的真实需求时再谈
 | S0 OPEN | 记录还在 `REC_SLABS` 流里 | 不许跑块级校验 |
 | S1 SEALED·函数块 | 在 `CG.FBLOCKS`，`frame ∈ {-1, >0}` | 层 1 + 层 2 |
 | S1 SEALED·普通块 | 在 `CG.BLOCKS`，`frame` 恒 0 | 层 1；层 2 不适用 |
-| S2 CONCATENATED | `CG.RECF` 持整程序，块表已释放 | 层 1 + 整程序层 2 |
+| S2 CONCATENATED | `CG.RECF_SLABS` 持整程序 slab 视图（P2 前是单块 `CG.RECF`），块表已释放 | 层 1 + 整程序层 2 |
 | S3 ENCODED / FREED | 已被 `assemble_all` 消费 / 已释放 | 无 |
 
 **关键更正**：`frame == 0` **不是**违规判据。它有两种合法来源——函数块「帧大小还没算出来」（层 2 PARTIAL）

@@ -82,6 +82,7 @@
 | I-38 | 转换判据只有一份语义，运行期 / 常量折叠 / 静态初值三条路径同值 | `tests/cc_conv_matrix.py` 56（`--baseline` 0 XPASS）；标准锁 L13 | 已落地（M3 F1 `02c01cd` / `b5df625`） |
 | I-39 | 并行期堆预算：50% 硬红线、49% 暂停带，三类数字同写 | `tests/selfhost_heap.py`（每批实测）；账本 `heap_peak_tryte` | 进行中（Wave 4） |
 | I-40 | 分配悬崖：>64KB 单次请求先评估；必须整块的记录「请求 vs 最大空闲块」与首次适配失败；不依赖「刚好的空洞」 | `tools/heap_phase_probe.py`（阶段表 `maxhole` / 大请求站点表 `margin_min` / `grew_n`）；`tests/selfhost_heap.py` | 已落地（2026-12-15；无机检拦截，靠评审清单与每片必跑） |
+| I-41 | guest 堆单调：brk 只增不减，先占后放的优化一律无效；降堆只在峰值前的分配请求上做（减量或改大小），与 I-40 分工 | `tests/selfhost_heap.py`（brk 高水位）；`tools/heap_phase_probe.py`（阶段表）；A1/A2 实测回滚 | 已落地（2026-12-15 用户裁决；G-BRK-MONOTONIC） |
 | H-1 | typed 记录字段自洽 | —— | **已落地（A12 层 1）**：`TRV_HIR_SELFTEST=1` 9 项样本 + 实编译零误报 |
 | H-2 | 定长表引用 ≤ 容量 | 同 G-1 | 部分 |
 | H-3 | 标签：定义在引用前，或前向引用有显式占位 | `cc_trvo_link.py` I 组（间接） | **已落地（A13 层 2）**：标签定义唯一 + 本地 `_L` 标签引用必须已定义（外部符号跳过） |
@@ -605,6 +606,32 @@ C 段把静态初值、运行期同值、判据三者两两对拍；A52–A55 �
 **变更条件**：64KB 阈值、首次适配分配器、`cg_out_release` 的释放时机任一变化时重估本条；
 guest 分配器加 trim 不改变本条（trim 只降峰值过后的驻留，不降峰值）。
 
+### I-41 guest 堆单调：brk 只增不减，先占后放一律无效（G-BRK-MONOTONIC；2026-12-15 用户裁决）
+
+**陈述**：guest 堆的 `brk` 只增不减；`free` / `realloc` 收缩不降低高水位。任何「先分配、之后释放」
+的优化策略都是无效的——降堆只能在**峰值前发生的分配请求**上做：减少请求量，或改变请求大小。
+
+1. **无效策略清单**：把大块推迟释放、边拷边 free、定稿后缩容量、在峰值过后 `free` 大对象——均不
+   降低自举堆峰值，不得作为降堆成果入账（实测无下降即回滚，不得保留「看起来更省」的代码）。
+2. **唯一有效方向**：在到达峰值之前的阶段减少分配请求的数量，或让每个请求变小 / 能放进当前最大
+   空闲块（后者同时受 I-40 / G-ALLOC-CLIFF 约束）。
+3. **读数口径**：堆余量按 `tests/selfhost_heap.py` 的 brk 高水位、`tools/heap_phase_probe.py` 的阶段表
+   与 `maxhole/freesum` 实测判断；不用存活对象量或释放后的空闲合计推断峰值。
+4. **与 I-40 的分工**：I-40 管「请求本身跨过最大空闲块」（请求可经分块 / 减小尺寸避免抬高 brk）；
+   本条管「请求发生之后的释放无助于峰值」（峰值由请求序列的历史最大 brk 决定，不是当前存活量）。
+
+**理由**：A1/A2 两项 A 级尝试（2026-12-15）——A1 收缩 `LABS`/`PLABS` 容量、A2 `rec_concat_blocks`
+边拷边释放 slab——实测 24,248,880 / 24,244,803，对基线 24,243,282 无下降，均回滚。原因是
+`brk` 单调：请求在峰值前已经发生，之后的释放只形成空洞，不改变历史最高水位。
+
+**证据**：[`arch/heap-slim-audit.md`](arch/heap-slim-audit.md) §六–§九（A1/A2 实测表、峰值前的两个大
+请求、P2/P3 决策）；`docs/hard-gates.md`「持续：brk 单调」。
+
+**违反检测**：每批降堆改动必须同时给出 `tests/selfhost_heap.py` 实测峰值与 `heap_phase_probe.py`
+阶段表；以「峰值后释放 / 缩容」为卖点而无峰值下降的批次不得合入。无机检自动拦截，靠评审与每批实测。
+
+**变更条件**：guest 分配器若将来实现 `brk` 回退（trim），本条需重估；在此之前红线与口径不变。
+
 ## 二、初始化落位引擎（ADR-52；六项缺陷批 1 `ac935f5d8b0c44bd`、批 2 `be0865d0c672bc02` 已落地）
 
 引擎在 `cc/cc.c`，三段：解析期（`parse_initval_r` / `parse_init_item`）→ 脱糖期（`init_desugar`）→
@@ -988,8 +1015,8 @@ Pass 若要改变产物，另过 `G-M3-1` 自噬校验。
 | **S0 OPEN** | 记录还在 `REC_SLABS` 流里，没有块 | 不适用 | **不许跑任何块级校验** | 单记录自洽（`kind`/`type_src`/字段取值域）；尾记录未封块 |
 | **S1a SEALED·函数块** | `CG.FBLOCKS` 有货且 `CG.BLOCKS` 还空；块的 `isfn=1` | `∈ {-1, >0}`，`0` 仅表示「未算出」 | 层 1 + 层 2 | 层 2 全部：**`s0+off` 必须在帧内**（`frame>0` 时）；`frame=-1`（`need_frame` 为假、本无栈帧）时**不做帧内偏移校验**、也不记 PARTIAL；`frame=0`（帧大小未算出）记 **PARTIAL**。标签类判据此时**不可判**（跨块引用看不见），留给 S2 |
 | **S1b SEALED·普通块** | `CG.BLOCKS` 有货；块 `isfn=0`（`_start` / TRVO 导入体），或含**已平移**进来的函数块（`isfn=1` 随块走） | 普通块**恒 0**；平移进来的函数块保留原值 | 层 1 + 层 2（**逐块按 `isfn` 分流**） | 普通块无帧语义：不跑 `s0+off` 帧内校验，**也不记 PARTIAL**（旧实现按 `frame<=0` 一律记 PARTIAL，白记）；平移进来的函数块照 S1a 规则跑 |
-| **S2 CONCATENATED** | `CG.RECF` 持整程序（`hir_stage_of` 第二判据） | 已拷进 RECF | 层 1 + **整程序层 2** | 跨块：标签定义唯一、本地 `_L` 标签可解析；**不再有块级层 2**（块已释放，给块指针即 UAF） |
-| **S3 ENCODED / FREED** | `CG.HIR_FREED` 置位（`cg_out_release` 单调置位；释放后 `NREC/BLOCKS/RECF` 全 0，与 S0 同形，**只能靠这个标记区分**） | 不适用 | **不校验**；请求校验即 **REJECT**（不说 CLOSED） | —— |
+| **S2 CONCATENATED** | `CG.RECF_SLABS` 持整程序 slab 视图（`hir_stage_of` 第二判据；P2 前是单块 `CG.RECF`） | 已拷进 RECF slab 视图 | 层 1 + **整程序层 2** | 跨块：标签定义唯一、本地 `_L` 标签可解析；**不再有块级层 2**（块已释放，给块指针即 UAF） |
+| **S3 ENCODED / FREED** | `CG.HIR_FREED` 置位（`cg_out_release` 单调置位；释放后 `NREC/BLOCKS/RECF_SLABS` 全 0，与 S0 同形，**只能靠这个标记区分**） | 不适用 | **不校验**；请求校验即 **REJECT**（不说 CLOSED） | —— |
 
 **S1a 与 S1b 的差别只有两条，写实现时不许合并**：① 层 2 是否跑帧内偏移校验（S1a 在 `frame>0` 时跑，
 S1b 的普通块恒不跑）；② PARTIAL 的归属（只有 S1a 的 `frame=0` 记 PARTIAL，S1b 的普通块不记）。

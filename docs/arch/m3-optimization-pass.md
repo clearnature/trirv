@@ -10,7 +10,7 @@
 标签还没定址，记录仍是结构化的（不需要文本）。
 
 ```text
- rec_concat_blocks（12766）──► 扁平 RECF：CG.RECF[0 .. NREC)
+ rec_concat_blocks（12766）──► 扁平 RECF slab 视图：CG.RECF_SLABS（P2 起；rec_getv(0 .. NREC)）
         │
         ▼
  ┌ 【待建】校验 · 前 ──────────────────────────────────────────────────────────────┐

@@ -35,8 +35,8 @@
 | **S0 OPEN** | 记录在 `CG.REC_SLABS` 流里（`rec_push` / `rec_slot`；`rec_stream_clear` 归零） | **不许**跑块级校验——没有块 | 对未封块跑层 2（会把「帧大小未知」误判成非法） |
 | **S1a SEALED · 函数块** | `rec_block_end_keep(fnsidx)` 写 `CG.FBLOCKS[fnsidx]`，`frame=CG.CUR_FRAME`、**`isfn=1`**；`CUR_FRAME` 定为 `need_frame ? framesize : -1`，进函数体复位 0。阶段判据：`NBLOCKS==0 && FBLOCKS 有残留` | 层 1 + 层 2（`frame>0` 时**含帧内 `s0+off` 偏移校验**；`frame=-1` 跳过偏移校验且不记 PARTIAL） | `frame=0` = 帧大小未知（含中途失败）→ 层 2 **PARTIAL**，不是 REJECT |
 | **S1b SEALED · 普通块** | `rec_block_end()` 写 `CG.BLOCKS[n]`，`frame` **恒 0**、**`isfn=0`**；`rec_block_append_fblocks()` 把函数块整结构平移进来后 `isfn` 仍为 1。阶段判据：`NBLOCKS>0` | 层 1（可）；层 2 **逐块按 `isfn` 分流**——普通块不适用（无栈帧、非函数），平移进来的函数块照 S1a 规则跑 | 把「普通块 frame=0」当违规 → 全线误报；对普通块跑层 2 → 误报；**只按 `frame<=0` 记 PARTIAL → 每个程序白记一次**（A15 修） |
-| **S2 CONCATENATED** | `rec_concat_blocks()`（7751–7774）：拷完 `free` 块表与 slab，`CG.RECF` 持整程序、`CG.NREC=total` | 层 1 + **整程序层 2**（尾段） | 块级层 2 已不可能（块被释放）；对 RECF 跑块级检查 = UAF |
-| **S3 ENCODED / FREED** | `rec_finalize()`（RECF 已存在则空转）→ `assemble_all` 消费 → `cg_out_release()` **置 `CG.HIR_FREED=1`** 并放掉块表/整流/atom | 无；**请求校验一律 REJECT**（不许答 CLOSED） | 在编码后再校验 = 对象已释放；`HIR_FREED` 之前，释放态与 S0 同形（`NREC/BLOCKS/RECF` 全 0），会被误读成「还没开始编」→ 对空对象报「全绿」 |
+| **S2 CONCATENATED** | `rec_concat_blocks()`：拷完 `free` 块表与 slab，`CG.RECF_SLABS` 持整程序 slab 视图（P2 起；此前为单块 `CG.RECF`）、`CG.NREC=total` | 层 1 + **整程序层 2**（尾段） | 块级层 2 已不可能（块被释放）；对 RECF 跑块级检查 = UAF |
+| **S3 ENCODED / FREED** | `rec_finalize()`（RECF slab 视图已存在则空转）→ `assemble_all` 消费 → `cg_out_release()` **置 `CG.HIR_FREED=1`** 并放掉块表/整流/atom | 无；**请求校验一律 REJECT**（不许答 CLOSED） | 在编码后再校验 = 对象已释放；`HIR_FREED` 之前，释放态与 S0 同形（`NREC/BLOCKS/RECF_SLABS` 全 0），会被误读成「还没开始编」→ 对空对象报「全绿」 |
 
 **S1 为什么是两个子类而不是两个阶段**：它们是**同一次封块动作的两个归属**（进 `FBLOCKS` 还是 `BLOCKS`），
 不是流水线上先后两步。差别只有两条——`frame` 合法域（`{-1,>0}` vs `{0}`）与是否跑帧内偏移校验。

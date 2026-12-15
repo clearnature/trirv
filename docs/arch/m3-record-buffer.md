@@ -42,7 +42,7 @@ H-5（HIR 不变量），见 [`INVARIANTS.md`](../INVARIANTS.md) §三。比例�
       ▼
  每个函数封成一块：rec_block_begin（7514）→ … → rec_block_end_keep(fnsidx)（7532）→ FBLOCKS[fnsidx]
       ▼
- 整程序：_start 块 + rec_block_append_fblocks（7551）→ rec_concat_blocks（7567）→ 扁平 RECF（CG.RECF）
+ 整程序：_start 块 + rec_block_append_fblocks（7551）→ rec_concat_blocks（7567）→ 扁平 RECF slab 视图（CG.RECF_SLABS；P2 起，访问入口 rec_getv / rec_setv）
       ▼
  ┌ 消费端 ───────────────────────────────────────────────────────────────────────────────┐
  │ assemble_all（11969）：三阶段——计数轮定点（标签 + &符号行展开）→ 最终编码轮（未定义标签硬错误）│
