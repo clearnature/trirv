@@ -238,8 +238,9 @@ static void xw_assign(Node *as){           /* hir_assign_stmt_ok 口径 */
         /* 第七片已放开：int 标量成员左值（p->x / g.x）、箭头基址可降级、右值不提到基址 */
         int ok=1;
         { Type *mt=expr_type_adt(as->l);
-          if(!mt||(type_kind(mt)!=TY_INT&&type_kind(mt)!=TY_CHAR&&type_kind(mt)!=TY_SCHAR
-                   &&type_kind(mt)!=TY_UCHAR&&type_kind(mt)!=TY_BOOL)){ xwk("assign-lvalue:member",mt?type_kind(mt):-1); ok=0; } }
+          if(!mt||(type_kind(mt)!=TY_INT&&type_kind(mt)!=TY_PTR&&type_kind(mt)!=TY_CHAR
+                   &&type_kind(mt)!=TY_SCHAR&&type_kind(mt)!=TY_UCHAR&&type_kind(mt)!=TY_BOOL)){
+              xwk("assign-lvalue:member",mt?type_kind(mt):-1); ok=0; } }
         if(ok&&as->l->arrow){ if(!hir_expr_tree(as->l->l)){ xw("assign-lvalue:member:base"); ok=0; } }
         if(ok&&!as->l->arrow){
             Global *g;
