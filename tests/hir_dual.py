@@ -214,6 +214,15 @@ CASES = [
     ("void_fn_ptr_param", "void f(int *p){ return; }\nint main(void){ return 0; }\n", True),
     ("void_fn_call_void_fallback", "void g(void){ }\nvoid f(void){ g(); return; }\n"
                                   "int main(void){ return 0; }\n", False),
+    # F3-a 第七片：成员左值（p->x / g.x）进双轨；局部结构体地址与复合赋值回退
+    ("member_arrow_assign", "struct S { int x; };\n"
+                            "int f(struct S *p){ p->x = 1; return p->x; }\nint main(void){ return 0; }\n", True),
+    ("member_global_assign", "struct S { int x; };\nstruct S g;\n"
+                              "int f(void){ g.x = 1; return g.x; }\nint main(void){ return 0; }\n", True),
+    ("member_dot_local_fallback", "struct S { int x; };\n"
+                                  "int f(void){ struct S s; s.x = 1; return s.x; }\nint main(void){ return 0; }\n", False),
+    ("member_self_fallback", "struct S { int x; };\n"
+                             "int f(struct S *p){ p->x = p->x + 1; return 0; }\nint main(void){ return 0; }\n", False),
 ]
 
 

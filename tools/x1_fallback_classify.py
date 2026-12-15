@@ -166,8 +166,13 @@ static void xw_expr(Node *n,int pos,const char *ctx){
                    else if(!(g->adt&&type_kind(g->adt)==TY_ARRAY)) xwk("index:base-var",g->adt?type_kind(g->adt):-1); } }
         break; }
     case N_MEMBER: { Type *bt=n->l?expr_type_adt(n->l):NULL;
-        if(bt) bt=type_base(bt);
-        if(!n->arrow) xw("member:dot");
+        if(!n->arrow){
+            Global *g;
+            if(n->l->k!=N_VAR||!global_find(n->l->s)) { xw("member:dot-base"); break; }
+            g=global_find(n->l->s);
+            if(!g->adt||type_kind(g->adt)!=TY_STRUCT) { xw("member:dot-base"); break; }
+        }
+        if(n->arrow&&bt) bt=type_base(bt);
         if(!bt||type_kind(bt)!=TY_STRUCT||!type_struct_info(bt)) xw("member:base");
         break; }
     case N_UN: if(!n->s) xw("un:none"); else if(strcmp(n->s,"-")&&strcmp(n->s,"!")&&strcmp(n->s,"~")) xw2("un-op",n->s); break;
@@ -214,10 +219,29 @@ static void xw_expr(Node *n,int pos,const char *ctx){
 static void xw_assign(Node *as){           /* hir_assign_stmt_ok 口径 */
     LocVar *v=NULL;
     if(!as->l||!as->r){ xw("assign:shapeless"); return; }
+    if(as->l->k==N_MEMBER){
+        /* 第七片已放开：int 标量成员左值（p->x / g.x）、箭头基址可降级、右值不提到基址 */
+        int ok=1;
+        { Type *mt=expr_type_adt(as->l);
+          if(!mt||type_kind(mt)!=TY_INT){ xwk("assign-lvalue:member",mt?type_kind(mt):-1); ok=0; } }
+        if(ok&&as->l->arrow){ if(!hir_expr_tree(as->l->l)){ xw("assign-lvalue:member:base"); ok=0; } }
+        if(ok&&!as->l->arrow){
+            Global *g;
+            if(as->l->l->k!=N_VAR||!global_find(as->l->l->s)){ xw("assign-lvalue:member:dot-base"); ok=0; }
+            else { g=global_find(as->l->l->s); if(!g->adt||type_kind(g->adt)!=TY_STRUCT){ xw("assign-lvalue:member:dot-base"); ok=0; } }
+        }
+        if(ok&&as->l->l->k==N_VAR&&as->l->l->s&&hir_expr_mentions(as->r,as->l->l->s)){
+            xw("assign-lvalue:member:self"); ok=0; }
+        if(ok){
+            if(as->r->k==N_NUM){ if(!hir_leaf_ok(as->r)) xw("lit:neg-or-wide"); }
+            else if(as->r->k==N_CALL){ if(!hir_call_fast_ok(as->r)) xw_call(as->r,1,"assign-rhs"); }
+            else xw_expr(as->r,1,"assign-rhs");
+        }
+        return;
+    }
     if(as->l->k!=N_VAR){
         if(as->l->k==N_DEREF) xw("assign-lvalue:deref");
         else if(as->l->k==N_INDEX) xw("assign-lvalue:index");
-        else if(as->l->k==N_MEMBER) xw2("assign-lvalue:member",as->l->arrow?"arrow":"dot");
         else if(as->l->k==N_CAST) xw("assign-lvalue:cast");
         else xw2("assign-lvalue",xw_nodek(as->l->k));
     } else {
@@ -359,7 +383,6 @@ SLICES = [
     ("ADDR-LOCAL", 20, ("addr:local", "addr:non-var")),
     ("GLOBAL-WRITE", 35, ("assign-lvalue:global", "call-arg:global")),
     ("GLOBAL-UNKNOWN", 10, ("var:unknown",)),
-    ("MEMBER", 50, ("assign-lvalue:member:arrow", "assign-lvalue:member:dot", "member:dot", "member:base")),
     ("DEREF-WRITE", 20, ("assign-lvalue:deref",)),
     ("MUL-LIT", 30, ("bin:mul-one-literal",)),
     ("TERNARY", 40, ("ternary",)),
