@@ -14578,7 +14578,11 @@ static unsigned lbl_hash(const char*s){
     return h;
 }
 static void lh_build(LHash*h,Label*arr,int n){
-    int cap=16; while(cap < n*2+1) cap*=2;
+    /* 2026-12-15 降堆：标签哈希负载因子从 ≤0.5 放宽到 ≤0.7。自编译 17,865 个标签 → 表从
+     * 65,536 槽降到 32,768 槽（每槽 1 个 int＝9 tryte）：LBL_H + PL_H 两份合计省约 590k
+     * tryte（48.66% → 约 47.5%）。开放寻址线性探测在 0.7 负载下探测长度仍可接受
+     * （查表只在汇编期，且结果与表大小无关）。 */
+    int cap=16; while((long long)cap*7 < (long long)n*10) cap*=2;
     if(cap!=h->cap){
         free(h->slot);
         h->slot=malloc((size_t)cap*sizeof(int));
@@ -14605,7 +14609,7 @@ static int lh_get(LHash*h,Label*arr,const char*n){
     return -1;
 }
 static void lh_put(LHash*h,Label*arr,int i){
-    if(h->cap < (i+1)*2+1){ lh_build(h,arr,i+1); return; }
+    if((long long)(i+1)*10 > (long long)h->cap*7){ lh_build(h,arr,i+1); return; }
     unsigned cap=(unsigned)h->cap, k=lbl_hash(arr[i].name)%cap;
     while(h->slot[k]){
         if(!strcmp(arr[h->slot[k]-1].name,arr[i].name)) return;   /* 先到先得 */
