@@ -13321,7 +13321,17 @@ static int hir_assign_stmt_ok(Node *as){
     }
     if(as->l->k!=N_VAR) return 0;
     v=findloc(as->l->s);
-    if(!v||v->is_static||v->is_vla||!v->adt) return 0;
+    if(!v){
+        /* F3-a 第八片：全局标量/指针左值（g = v）。旧路径走 store_glob（无快路径）：
+         * 先求右值，再 ADDI SCRATCH, ZERO, g 后 store_mem——IR 侧逐条镜像。 */
+        Global *g=global_find(as->l->s);
+        if(!g||!g->adt) return 0;
+        if(!hir_scalar_word(g->adt)||type_is_volatile(g->adt)) return 0;
+        if(as->r->k==N_NUM) return hir_leaf_ok(as->r);
+        if(as->r->k==N_CALL) return hir_call_fast_ok(as->r);
+        return hir_expr_tree(as->r);
+    }
+    if(v->is_static||v->is_vla||!v->adt) return 0;
     if(!hir_scalar_word(v->adt)||type_is_volatile(v->adt)) return 0;
     if(hir_expr_mentions(as->r,as->l->s)){
         if(!hir_self_update_ok(as->r,as->l->s)) return 0;
@@ -13433,7 +13443,17 @@ static HirNode *hir_lvalue_addr(Node *lv, HirCtx *hc){
     if(lv->k==N_VAR){
         LocVar *v=findloc(lv->s);
         HirNode *loc;
-        if(!v) return NULL;
+        if(!v){
+            Global *g=global_find(lv->s);
+            HirWord w;
+            if(!g||!g->adt||type_kind(g->adt)==TY_ARRAY||type_kind(g->adt)==TY_STRUCT
+               ||type_kind(g->adt)==TY_UNION) return NULL;
+            memset(&w,0,sizeof w);
+            loc=hir_sym(hc,lv->s,w);
+            if(!loc) return NULL;
+            loc->ty=type_ptr(CX.types,g->adt,0);
+            return loc;
+        }
         loc=hir_new(hc,H_LOCAL); if(!loc) return NULL;
         loc->u.slot=(int)(v-CG.LOC); loc->ty=v->adt;
         return loc;
@@ -13791,6 +13811,16 @@ static int hr_emit_expr(HirNode *n){
         return 0;
     }
     if(n->op==H_S_STORE){
+        if(n->a->op==H_SYM){
+            /* 全局左值：镜像 store_glob——ADDI SCRATCH, ZERO, g 后 store_mem（地址用 SCRATCH，
+             * 不占临时池，与旧路径逐字节一致）。 */
+            int v=hr_emit_expr(n->b);
+            Type *sty=n->a->ty?type_base(n->a->ty):NULL;
+            emit_ri_sym("ADDI",SCRATCH,ZERO,n->a->u.symref->name);
+            store_mem(v,SCRATCH,0,sty?sty:slot_int_t());
+            CG.TDN=0;
+            return 0;
+        }
         if(n->a->op!=H_LOCAL){
             /* 成员左值：镜像 eval_store 的 N_INDEX/N_MEMBER 分支——先求值、再取地址、存完释放
              * 地址临时（CG.TDN=d1）；地址序列 = rwcopy(基址) + addr_add_off(成员偏移)。 */

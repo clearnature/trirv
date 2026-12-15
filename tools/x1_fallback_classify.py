@@ -246,8 +246,18 @@ static void xw_assign(Node *as){           /* hir_assign_stmt_ok 口径 */
         else xw2("assign-lvalue",xw_nodek(as->l->k));
     } else {
         v=findloc(as->l->s);
-        if(!v) xw("assign-lvalue:global");
-        else {
+        if(!v){
+            /* 第八片已放开：全局标量/指针左值（store_glob 路径） */
+            Global *g=global_find(as->l->s);
+            if(!g||!g->adt){ xw("assign-lvalue:global-unknown"); }
+            else if(type_kind(g->adt)!=TY_INT&&type_kind(g->adt)!=TY_PTR){ xwk("assign-lvalue:global",type_kind(g->adt)); }
+            else if(type_is_volatile(g->adt)){ xw("assign-lvalue:global-volatile"); }
+            else if(as->r->k==N_NUM){ if(!hir_leaf_ok(as->r)) xw("lit:neg-or-wide"); }
+            else if(as->r->k==N_CALL){ if(!hir_call_fast_ok(as->r)) xw_call(as->r,1,"assign-rhs"); }
+            else xw_expr(as->r,1,"assign-rhs");
+            return;
+        }
+        if(0){
             if(v->is_static) xw("assign:static-local");
             if(v->is_vla) xw("assign:vla");
             if(!v->adt) xw("assign:notype");
@@ -381,7 +391,6 @@ SLICES = [
     ("PTR-ARITH", 40, ("bin:ptr-arith",)),
     ("PTR-CAST", 40, ("cast:ptr-class",)),
     ("ADDR-LOCAL", 20, ("addr:local", "addr:non-var")),
-    ("GLOBAL-WRITE", 35, ("assign-lvalue:global", "call-arg:global")),
     ("GLOBAL-UNKNOWN", 10, ("var:unknown",)),
     ("DEREF-WRITE", 20, ("assign-lvalue:deref",)),
     ("MUL-LIT", 30, ("bin:mul-one-literal",)),

@@ -223,6 +223,16 @@ CASES = [
                                   "int f(void){ struct S s; s.x = 1; return s.x; }\nint main(void){ return 0; }\n", False),
     ("member_self_fallback", "struct S { int x; };\n"
                              "int f(struct S *p){ p->x = p->x + 1; return 0; }\nint main(void){ return 0; }\n", False),
+    # F3-a 第八片：全局标量/指针左值赋值（store_glob 路径）
+    ("global_assign_int", "int g;\nint f(void){ g = 1; return g; }\nint main(void){ return 0; }\n", True),
+    ("global_assign_var", "int g;\nint f(int x){ g = x; return g; }\nint main(void){ return 0; }\n", True),
+    ("global_assign_ptr", "int *gp;\nint f(int *p){ gp = p; return 0; }\nint main(void){ return 0; }\n", True),
+    ("global_assign_call", "int g;\nint h(void){ return 1; }\nint f(void){ g = h(); return g; }\n"
+                           "int main(void){ return 0; }\n", True),
+    ("global_assign_char_fallback", "char gc;\nint f(void){ gc = 1; return 0; }\nint main(void){ return 0; }\n", False),
+    # 全局左值旧路径没有目标驱动快路径（只对局部变量生效）——g = g + 1 两边都走通用路径，
+    # 实测逐字节相同，按启用登记。
+    ("global_assign_self", "int g;\nint f(void){ g = g + 1; return g; }\nint main(void){ return 0; }\n", True),
 ]
 
 
