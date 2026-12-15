@@ -192,7 +192,17 @@ static void xw_expr(Node *n,int pos,const char *ctx){
         else if(!arith&&!cmp) xw2("bin-op",op);
         else if(!strcmp(op,"*")){
             int l=n->l&&n->l->k==N_NUM, r=n->r&&n->r->k==N_NUM;
-            if(l!=r) xw("bin:mul-one-literal"); }
+            /* 第九片已放开：一侧字面量且强度削减成立（c 非 0/±1、另一侧非字面量、
+             * 落 long long、mul_chain_cost<=12）——其余（超链长等）仍阻断 */
+            if(l!=r){
+                long long c;
+                Node *nm=l?n->l:n->r, *vr=l?n->r:n->l;
+                if(nm->numw!=(tri_wide)(long long)nm->numw) xw("bin:mul-lit-wide");
+                else { c=(long long)nm->numw;
+                       if(c==0||c==1||c==-1) xw("bin:mul-lit-trivial");
+                       else if(vr->k==N_NUM) xw("bin:mul-lit-both");
+                       else if(mul_chain_cost(c)>12) xw("bin:mul-lit-chain"); }
+            } }
         else if(!strcmp(op,"+")||!strcmp(op,"-")){
             Type *lt=expr_type_adt(n->l), *rt2=expr_type_adt(n->r);
             int lk=lt?type_kind(lt):-1, rk=rt2?type_kind(rt2):-1;
@@ -393,7 +403,6 @@ SLICES = [
     ("ADDR-LOCAL", 20, ("addr:local", "addr:non-var")),
     ("GLOBAL-UNKNOWN", 10, ("var:unknown",)),
     ("DEREF-WRITE", 20, ("assign-lvalue:deref",)),
-    ("MUL-LIT", 30, ("bin:mul-one-literal",)),
     ("TERNARY", 40, ("ternary",)),
     ("SYSCALL", 40, ("call-shape:syscall",)),
     ("CALL-ARG-EXPR", 50, ("call-arg-expr:",)),

@@ -34,7 +34,8 @@ CASES = [
     ("arith_mod", "int f(void){ return 100%7; }\nint main(void){ return f(); }\n", True),
     ("arith_nest", "int f(void){ return 1+2*3; }\nint main(void){ return f(); }\n", True),
     ("arith_deep", "int f(void){ return (10-3)*(2+2); }\nint main(void){ return f(); }\n", True),
-    ("arith_mul_var_fallback", "int x=3;\nint f(void){ return x*4; }\nint main(void){ return f(); }\n", False),
+    # M3-06c 登记为回退（x*4 旧路径走强度削减）；F3-a 第九片镜像削减后改判启用
+    ("arith_mul_var", "int x=3;\nint f(void){ return x*4; }\nint main(void){ return f(); }\n", True),
     # M3-06c 比较与一元组
     ("cmp_lt", "int f(void){ return 1<2; }\nint main(void){ return f(); }\n", True),
     ("cmp_le", "int f(void){ return 2<=2; }\nint main(void){ return f(); }\n", True),
@@ -47,7 +48,8 @@ CASES = [
     ("un_bnot", "int f(void){ return ~0; }\nint main(void){ return f(); }\n", True),
     ("cmp_in_arith", "int f(void){ return (1<2)+(3>4); }\nint main(void){ return f(); }\n", True),
     ("lnot_of_cmp", "int f(void){ return !(1<2); }\nint main(void){ return f(); }\n", True),
-    ("mul_literal_one_side_fallback", "int f(void){ return (2+3)*4; }\nint main(void){ return f(); }\n", False),
+    # F3-a 第九片：右侧 4 是一侧字面量、左侧是表达式——旧路径同样走削减，改判启用
+    ("mul_literal_one_side", "int f(void){ return (2+3)*4; }\nint main(void){ return f(); }\n", True),
     # M3-06c 转换组
     ("cast_int", "int f(void){ return (int)5; }\nint main(void){ return f(); }\n", True),
     ("cast_long", "int f(void){ return (long)5; }\nint main(void){ return f(); }\n", True),
@@ -78,8 +80,9 @@ CASES = [
     ("decl_two_locals", "int f(void){ int x=1; int y=2; return x+y; }\n"
                         "int main(void){ return f(); }\n", True),
     ("decl_local_expr", "int f(void){ int x=2; return x-1; }\nint main(void){ return f(); }\n", True),
-    ("decl_mul_literal_fallback", "int f(void){ int x=2; return x*3+1; }\n"
-                                   "int main(void){ return f(); }\n", False),
+    # F3-a 第九片改判启用（x*3 走削减）
+    ("decl_mul_literal", "int f(void){ int x=2; return x*3+1; }\n"
+                         "int main(void){ return f(); }\n", True),
     ("decl_char_fallback", "int f(void){ char d=5; return d; }\nint main(void){ return f(); }\n", False),
     ("decl_nonconst_init_fallback", "int f(int a){ int x=a; return x; }\nint main(void){ return f(1); }\n", True),
     # F2-b 第三片：标量调用（快速实参通道：直接命名函数、非变参、实参≤8、形参全 int、返回 int）
@@ -233,6 +236,16 @@ CASES = [
     # 全局左值旧路径没有目标驱动快路径（只对局部变量生效）——g = g + 1 两边都走通用路径，
     # 实测逐字节相同，按启用登记。
     ("global_assign_self", "int g;\nint f(void){ g = g + 1; return g; }\nint main(void){ return 0; }\n", True),
+    # F3-a 第九片：一侧字面量的乘法 —— 旧路径的强度削减（加法链）镜像
+    ("mul_lit_var", "int f(int x){ return x * 3; }\nint main(void){ return 0; }\n", True),
+    ("mul_lit_commute", "int f(int x){ return 3 * x; }\nint main(void){ return 0; }\n", True),
+    ("mul_lit_neg", "int f(int x){ return x * -3; }\nint main(void){ return 0; }\n", True),
+    ("mul_lit_big", "int f(int x){ return x * 10; }\nint main(void){ return 0; }\n", True),
+    ("mul_lit_zero_fallback", "int f(int x){ return x * 0; }\nint main(void){ return 0; }\n", False),
+    ("mul_lit_one_fallback", "int f(int x){ return x * 1; }\nint main(void){ return 0; }\n", False),
+    ("mul_lit_chain_fallback", "int f(int x){ return x * 100; }\nint main(void){ return 0; }\n", False),
+    # 两侧都不是字面量（x 与 (1+2) 都是 N_BIN 之外的形态）：旧路径走通用 MUL，两边一致
+    ("mul_lit_expr_side", "int f(int x){ return x * (1 + 2); }\nint main(void){ return 0; }\n", True),
 ]
 
 

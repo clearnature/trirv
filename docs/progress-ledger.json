@@ -3488,6 +3488,28 @@
     "docs"
    ],
    "decision": "F3-a 第八片 GLOBAL-WRITE：全局标量/指针左值（`g = v`）进双轨。谓词放行「无同名局部、global_find 有 int/指针类型、非 volatile、非常量数组/聚合体」的全局左值；hir_lvalue_addr 把全局变量降成 H_SYM；H_S_STORE 的 H_SYM 地址分支镜像 store_glob（先求值，ADDI SCRATCH,ZERO,g 后 store_mem，不占临时池）。全局左值旧路径没有目标驱动快路径（只对局部变量生效），所以 `g = g + 1` 两边都走通用路径、逐字节相同，按启用登记。证据：X1 覆盖 228/513=44.4% → 252/513=49.1%（+24 函数，与分类预测一致），77 个降级 C 两轨不等 0；hir_dual 373/0 → 391/0（新增 6 例：5 启用 + 1 回退）；diffid 48/0 + 4/4、ASan/UBSan 0；Golden 20/0；cc_trampo 15/0；定向 18 套全绿；L3 固定点 PASS；std_lock 213/0；快车道 381 秒六类全绿。分类重测：回退 261、UNKNOWN 0；下一步贪心 MUL-LIT（+19）→ SMALL（+16）→ CHAR-BOOL（+23）。"
+  },
+  {
+   "batch": "F3-a 第九片（2026-12-15）：一侧字面量的乘法进双轨（镜像旧路径的乘法强度削减）；X1 覆盖 49.1% → 52.6%（+18 函数）；hir_dual 415/0",
+   "commit": "本笔（F3-a-9）",
+   "src_sha256_16": "e26988198ec8ae56",
+   "lines": 17700,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 24455700,
+   "heap_note": "峰值 24,455,700 / 50,266,112 = 48.66%；本片 +56,259（GLOBAL-WRITE 片的 24,399,441）；对 M3-06 前基线 23,454,855 累计 +1,000,845；49% 暂停带余量约 175k，50% 红线余量约 677k。**这是最后一颗存粮**：下一片 CHAR-BOOL 估计 +151…407k 会撞 49% 带，因此下一批先做降堆。",
+   "census": [
+    "cc",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "F3-a 第九片 MUL-LIT：一侧字面量的乘法进双轨。谓词只在旧路径的强度削减确实成立时放行（num_fits_ll；c 非 0/±1；另一侧不是字面量；mul_chain_cost(c)<=12），其余（0/±1、超 12 条链、不落 long long、两侧都是字面量）仍回退。H_BIN 的 H_OP_MUL 发射镜像 eval_bin 的削减：求值另一侧 → tacq 新寄存器 → mul_const_into 加法链 → 负则 SUB 取负 → 落 TPOOL[d0]。旧登记改判：arith_mul_var_fallback（x*4）、mul_literal_one_side_fallback（(2+3)*4）、decl_mul_literal_fallback（x*3+1）、mul_lit_both_fallback（x*(1+2)，命名改为 mul_lit_expr_side）由回退转启用。证据：X1 覆盖 252/513=49.1% → 270/513=52.6%（+18 函数），77 个降级 C 两轨不等 0；hir_dual 391/0 → 415/0（新增 8 例：4 启用 + 3 回退 + 1 改判）；diffid 48/0 + 4/4、ASan/UBSan 0；Golden 20/0；cc_trampo 15/0；定向 18 套全绿；L3 固定点 PASS；std_lock 213/0；快车道 385 秒六类全绿。分类重测：回退 243、UNKNOWN 0；贪心下一步 CHAR-BOOL（+23），但堆余量 175k 已不够——下一批先降堆。"
   }
  ]
 }

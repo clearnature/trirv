@@ -13231,7 +13231,20 @@ static int hir_expr_tree(Node *n){
         if(!arith&&!cmp) return 0;
         if(!strcmp(op,"*")){
             int l=n->l&&n->l->k==N_NUM, r=n->r&&n->r->k==N_NUM;
-            if(l!=r) return 0;                      /* 一侧字面量：旧路径走强度削减 */
+            if(l!=r){
+                /* F3-a 第九片：一侧字面量的乘法。旧路径对「小常量」走乘法强度削减
+                 * （eval_bin 的 mul_chain_cost<=12 分支：mul_const_into 加法链 + 取负 +
+                 * 落 TPOOL[d0]），IR 的 H_BIN 发射逐条镜像。不满足削减条件的（0/±1、
+                 * 超 12 条链、不落 long long、另一侧也是字面量）旧路径走通用 MUL——
+                 * 本片只在削减成立时放行，其余仍回退。 */
+                Node *nm = l? n->l : n->r;
+                Node *vr = l? n->r : n->l;
+                long long c;
+                if(!nm||!num_fits_ll(nm)) return 0;
+                c=(long long)nm->numw;
+                if(c==0||c==1||c==-1||vr->k==N_NUM) return 0;
+                if(mul_chain_cost(c)>12) return 0;
+            }
         }
         if(!strcmp(op,"+")||!strcmp(op,"-")){
             /* 指针/数组参与加减：旧路径按元素大小缩放（eval_bin 的 lptr/rptr 分支发 MUL/DIV），
@@ -13944,6 +13957,25 @@ static int hr_emit_expr(HirNode *n){
     }
     if(n->op==H_BIN||n->op==H_ICMP){
         int d0=CG.TDN;
+        if(n->op==H_BIN&&n->sub==H_OP_MUL
+           &&(n->a->op==H_CONST||n->b->op==H_CONST)){
+            /* F3-a 第九片：镜像 eval_bin 的乘法强度削减（mul_chain_cost<=12）。
+             * 谓词只放行削减成立的一侧字面量形态，这里按旧路径逐条发：
+             * 求值另一侧 → tacq 新寄存器 → mul_const_into 加法链 → 负则取负 →
+             * 结果落 TPOOL[d0]。 */
+            HirNode *nm = n->b->op==H_CONST? n->b : n->a;
+            HirNode *vr = n->b->op==H_CONST? n->a : n->b;
+            long long c=(long long)nm->u.w.lo;
+            if(vr->op!=H_CONST&&c!=0&&c!=1&&c!=-1&&mul_chain_cost(c)<=12){
+                int a=hr_emit_expr(vr);
+                int d=tacq();
+                mul_const_into(d,a,c<0?-c:c);
+                if(c<0) emit_rr("SUB",d,ZERO,d);
+                if(d!=CG.TPOOL[d0]){ emit_ri("ADDI",CG.TPOOL[d0],d,0); d=CG.TPOOL[d0]; }
+                CG.TDN=d0+1;
+                return d;
+            }
+        }
         int a=hr_emit_expr(n->a);
         int b=hr_emit_expr(n->b);
         int d=in_tpool(a)?a:(in_tpool(b)?b:tacq());
