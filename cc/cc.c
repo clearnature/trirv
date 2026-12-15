@@ -13121,7 +13121,11 @@ static int hir_call_fast_ok(Node *n){
     if(findloc(n->s)!=NULL||global_find(n->s)!=NULL) return 0;   /* 变量同名=fn-ptr 语义 */
     if(!is_known_fn(n->s)||fn_is_variadic(n->s)) return 0;
     if(n->cx->nargs>8) return 0;
-    { Type *rt=call_ret_adt(n); if(!rt||!hir_scalar_word(rt)) return 0; }
+    /* F3-a 第十一片：void 返回的调用也可走快速通道（语句位置的 g(); 与 return g(); 都走它）。
+     * 旧路径 eval_call 对返回类型不做限制，按同一套实参/结果协议发码；返回 void 时结果寄存器
+     * 里的值无人消费（语句位置丢弃，或 return g(); 直接留 a0）。 */
+    { Type *rt=call_ret_adt(n);
+      if(!rt||!(hir_scalar_word(rt)||type_kind(rt)==TY_VOID)) return 0; }
     for(i=0;i<n->cx->nargs;i++){
         Node *a=n->cx->args[i];
         Type *pa=call_param_adt(n,i);

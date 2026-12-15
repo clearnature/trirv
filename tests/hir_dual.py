@@ -232,6 +232,12 @@ CASES = [
                           "int f(struct S *p, int v){ p->m = v; return 0; }\nint main(void){ return 0; }\n", True),
     ("bool_cast", "int f(int x){ return (_Bool)x; }\nint main(void){ return 0; }\n", True),
     ("bool_param_ret", "_Bool f(_Bool b){ return b; }\nint main(void){ return 0; }\n", True),
+    # F3-a 第十一片：void 返回的调用进快速通道（语句位置与 return 位置）
+    ("void_call_stmt", "void g(void){ }\nvoid f(void){ g(); }\nint main(void){ return 0; }\n", True),
+    ("void_call_args", "void g(int x){ }\nvoid f(int a){ g(a); g(1); }\nint main(void){ return 0; }\n", True),
+    ("void_call_return", "void g(void){ }\nvoid f(void){ return g(); }\nint main(void){ return 0; }\n", True),
+    ("void_call_nested_fallback", "int h(void){ return 1; }\nvoid g(void){ }\nvoid f(void){ g(); h(); }\n"
+                                 "int main(void){ return 0; }\n", True),
     # 非标量字类型仍回退：short / long long 不在本片
     ("short_local_fallback", "int f(void){ short s = 1; return s; }\nint main(void){ return 0; }\n", False),
     ("long_local_fallback", "int f(void){ long x = 1; return x; }\nint main(void){ return 0; }\n", False),
@@ -241,8 +247,9 @@ CASES = [
     ("void_fn_call_int", "int g(void){ return 1; }\nvoid f(void){ g(); return; }\n"
                          "int main(void){ return 0; }\n", True),
     ("void_fn_ptr_param", "void f(int *p){ return; }\nint main(void){ return 0; }\n", True),
-    ("void_fn_call_void_fallback", "void g(void){ }\nvoid f(void){ g(); return; }\n"
-                                  "int main(void){ return 0; }\n", False),
+    # F3-a 第十一片 VOID-CALL 改判启用（void 返回的调用进快速通道）
+    ("void_fn_call_void", "void g(void){ }\nvoid f(void){ g(); return; }\n"
+                          "int main(void){ return 0; }\n", True),
     # F3-a 第七片：成员左值（p->x / g.x）进双轨；局部结构体地址与复合赋值回退
     ("member_arrow_assign", "struct S { int x; };\n"
                             "int f(struct S *p){ p->x = 1; return p->x; }\nint main(void){ return 0; }\n", True),

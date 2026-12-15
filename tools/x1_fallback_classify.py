@@ -107,7 +107,7 @@ static void xw_call(Node *n,int pos,const char *ctx){
     if(n->cx->nargs>8) xw("call-shape:nargs");
     rt=call_ret_adt(n);
     if(!rt||(type_kind(rt)!=TY_INT&&type_kind(rt)!=TY_PTR&&type_kind(rt)!=TY_CHAR&&type_kind(rt)!=TY_SCHAR
-             &&type_kind(rt)!=TY_UCHAR&&type_kind(rt)!=TY_BOOL)) xwk("call-ret",rt?type_kind(rt):-1);
+             &&type_kind(rt)!=TY_UCHAR&&type_kind(rt)!=TY_BOOL&&type_kind(rt)!=TY_VOID)) xwk("call-ret",rt?type_kind(rt):-1);
     for(i=0;i<n->cx->nargs;i++){
         Node *a=n->cx->args[i];
         Type *pa=call_param_adt(n,i);
@@ -404,11 +404,11 @@ static void xw_function(Node *f,int hbase){
 '''
 # 标签 → 可独立成片的切片。已落地的切片（谓词放开后相关标签不再出现）：PTR-SCALAR
 # （指针标量，F3-a 第五片）、VOID-FN（F3-a 第六片）、MEMBER（第七片）、GLOBAL-WRITE（第八片）、
-# MUL-LIT（第九片）、CHAR-BOOL（第十片：char 系 + _Bool 标量）。指针算术与 int→指针强转各留一片。
+# MUL-LIT（第九片）、CHAR-BOOL（第十片：char 系 + _Bool 标量）、VOID-CALL（第十一片）。
+# 指针算术与 int→指针强转各留一片。
 # est 是对 cc.c 净增行数的估计（不是实测），只用于量级判断；
 # 匹配：以 ":" 结尾的前缀匹配，其余精确匹配；":char" / ":bool" 是子串匹配。
 SLICES = [
-    ("VOID-CALL", 10, ("call-ret:void",)),
     ("PTR-ARITH", 40, ("bin:ptr-arith",)),
     ("PTR-CAST", 40, ("cast:ptr-class",)),
     ("ADDR-LOCAL", 20, ("addr:local", "addr:non-var")),
