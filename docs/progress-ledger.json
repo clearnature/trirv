@@ -3739,6 +3739,43 @@
     "docs"
    ],
    "decision": "用户裁决：选 P2（RECF 去单块改 slab 视图），A1/A2 失败教训固化为 G-BRK-MONOTONIC（hard-gates）/ I-41（INVARIANTS）/ 审计页 §七–§九；P2 约束=独立批、不改记录语义与编解码/TRVO/诊断、rec_getv/rec_setv 为唯一访问入口、裸 CG.RECF[ == 0、L14 锁、四闸门任一红即回滚、堆 ≤46.5%。证据：diffid 48/0 + 4/4、ASan/UBSan 0；hir_dual 496/0；L3 stage1/2 各 29/0 + 固定点 PASS；verify 31/0、spec 14/0、ownership 22/0；std_lock 215/0（含 L14 2 项）；heap 22,632,840 = 45.02%；快车道见下批。"
+  },
+  {
+   "batch": "第六段推送记录（2026-12-15）：只读降堆审计 + A1/A2 回滚 + G-BRK-MONOTONIC/I-41 + P2 RECF slab 视图（45.02%）+ L14；pre-push 全量 241/241（905.2s）",
+   "commit": "本笔（第六段推送回填；被推的冻结笔为 d097ead）",
+   "src_sha256_16": "2baa90558d6efad6",
+   "lines": 17965,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 22632840,
+   "heap_note": "源码未变，峰值沿用 P2 的 22,632,840 = 45.02%（基线 24,243,282 = 48.23%，−1,610,442；49% 暂停带余量约 2.04M，50% 红线余量约 2.50M）；自举 16/0 243s。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 241,
+    "pass": 241,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 905.2,
+    "log": "tmp/p2_push.log",
+    "note": "本段唯一一次全量：pre-push 按代码面变更分流实跑；cpp strict oracle L1-L5 一次 TIMEOUT 经串行重试 PASS。"
+   },
+   "push": {
+    "remote_sha": "d097ead",
+    "time": "2026-12-15",
+    "scope": "5 笔（3169470..d097ead；origin/cpp-frontend）"
+   },
+   "decision": "第六段推送完成。按用户裁决下一步：F3-a 剩余覆盖（158 回退函数）先只读分类重测 → 报告 → 用户裁决切片；每片带 ir>0 断言、diffid 恒等、heap_phase_probe 与堆实测，片后 ≤48.5%；P3 仅后备。"
   }
  ]
 }
