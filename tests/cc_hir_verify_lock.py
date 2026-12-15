@@ -271,6 +271,17 @@ def main():
               ("s0 相对偏移低于帧底", "同一标签被定义两次", "本地标签被引用但未定义")))
     check("E 尾段整程序校验有独立调用点（拼接后 S2，非 mutator）",
           "hir_verify_stage(NULL,HIR_S2_CONCAT,&HIRV_DG_TAIL)" in open(CC_SRC).read())
+    # F3-b 第二片（T11 帧槽）：范围/类型自检 5 例 + 发射前调用点
+    env_slot = dict(os.environ)
+    env_slot["TRV_HIR_SLOT_SELFTEST"] = "1"
+    r_slot = run([cc], env=env_slot)
+    m_slot = r_slot.stdout + r_slot.stderr
+    mslot = re.search(r"HIR_SLOT_SELFTEST (\d+)/\1", m_slot)
+    check("E T11 帧槽自检全通过（%s）" % (mslot.group(0) if mslot else m_slot[-60:]),
+          r_slot.returncode == 0 and bool(mslot), m_slot[-260:])
+    check("E T11 判据含槽号越界/聚合体槽/未落栈三面",
+          all(k in open(CC_SRC).read() for k in
+              ("槽号越界：", "H_LOCAL 指向聚合体槽", "H_FRAME 槽对象未落栈")))
 
     # ---------- F. 阶段方言（A15）：五个常量 + S1a/S1b 不合并 + frame=0 不是违规判据 ----------
     src_now = open(CC_SRC).read()

@@ -14351,11 +14351,83 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
     }
 }
 
+/* F3-b 第二片（T11）：从 HIR 树收集「帧槽使用」并做范围与类型自检——校验器吃 IR 的第一步。
+ * 现阶段 H_LOCAL / H_FRAME 的 u.slot 就是 CG.LOC 下标（帧槽表本体是下一片的 HirSlot 重构）。
+ * 判据（与 typed-hir.md T11 一致）：
+ *   - 槽号在 [0, CG.NLOC) 内（越界即报错）；
+ *   - H_LOCAL：槽对象是标量（非聚合体），且 ty 与对象语义类型同型（指针相等或 kind 相同）；
+ *   - H_FRAME：是取地址，槽对象类型与 ty 的被指向类型一致，且对象已落栈（spilled）。
+ * 违规一律停在编译期（内部错误，进程退出非 0），不得静默生成代码。 */
+static int hr_slot_check_walk(HirNode *n){
+    int bad=0;
+    if(!n) return 0;
+    if(n->op==H_LOCAL||n->op==H_FRAME){
+        int sl=n->u.slot;
+        if(sl<0||sl>=CG.NLOC){ fprintf(stderr,"[hir_slot] 槽号越界：%s slot=%d nloc=%d\n",
+            n->op==H_LOCAL?"H_LOCAL":"H_FRAME",sl,CG.NLOC); return 1; }
+        { LocVar *v=&CG.LOC[sl];
+          if(!v->adt){ fprintf(stderr,"[hir_slot] 槽对象无语义类型：slot=%d name=%s\n",sl,v->name?v->name:"?"); return 1; }
+          if(n->op==H_LOCAL){
+              if(n->ty&&n->ty!=v->adt&&type_kind(n->ty)!=type_kind(v->adt)){
+                  fprintf(stderr,"[hir_slot] H_LOCAL 类型与槽不符：slot=%d name=%s n->ty=%d slot.ty=%d\n",
+                      sl,v->name?v->name:"?",(int)type_kind(n->ty),(int)type_kind(v->adt)); return 1; }
+              if(type_kind(v->adt)==TY_STRUCT||type_kind(v->adt)==TY_UNION||type_kind(v->adt)==TY_ARRAY){
+                  fprintf(stderr,"[hir_slot] H_LOCAL 指向聚合体槽：slot=%d name=%s\n",sl,v->name?v->name:"?"); return 1; }
+          } else {
+              Type *bt=n->ty?type_base(n->ty):NULL;
+              if(!bt||bt!=v->adt){
+                  fprintf(stderr,"[hir_slot] H_FRAME 被指向类型与槽不符：slot=%d name=%s\n",sl,v->name?v->name:"?"); return 1; }
+              if(!v->spilled){ fprintf(stderr,"[hir_slot] H_FRAME 槽对象未落栈：slot=%d name=%s\n",sl,v->name?v->name:"?"); return 1; }
+          }
+        }
+    }
+    if(n->op==H_S_STORE){ if(n->a) bad+=hr_slot_check_walk(n->a); if(n->b) bad+=hr_slot_check_walk(n->b); return bad; }
+    bad+=hr_slot_check_walk(n->a); bad+=hr_slot_check_walk(n->b); bad+=hr_slot_check_walk(n->c);
+    if(n->op==H_CALL&&n->u.call){
+        HirCall *c=n->u.call; int i;
+        for(i=0;i<c->nargs;i++) bad+=hr_slot_check_walk(c->args[i]);
+    }
+    /* H_SWITCH 的 case 链挂在 b，已由上面覆盖 */
+    return bad;
+}
+/* T11 白盒自检（TRV_HIR_SLOT_SELFTEST=1）：用栈上的假 LocVar 表验证五类判定。 */
+static int hr_slot_selftest(void){
+    int n=0,bad=0;
+    LocVar arr[3]; HirNode t;
+    LocVar *old=CG.LOC; int oldn=CG.NLOC;
+    int made_types=0;
+    if(!CX.types){ CX.types=type_ctx_new(NULL); made_types=1; }
+    memset(arr,0,sizeof arr);
+    arr[0].name="s_int"; arr[0].adt=type_basic(CX.types,TY_INT); arr[0].spilled=1;
+    arr[1].name="s_ptr"; arr[1].adt=type_ptr(CX.types,type_basic(CX.types,TY_INT),0); arr[1].spilled=0;
+    arr[2].name="s_arr"; arr[2].adt=type_array(CX.types,type_basic(CX.types,TY_INT),3,0); arr[2].spilled=1;
+    CG.LOC=arr; CG.NLOC=3;
+    memset(&t,0,sizeof t);
+    t.op=H_LOCAL; t.u.slot=0; t.ty=arr[0].adt;
+    n++; if(hr_slot_check_walk(&t)){ bad++; fprintf(stderr,"SLOT_SELFTEST 不符：合法 H_LOCAL 被拒\n"); }
+    t.u.slot=5;
+    n++; if(!hr_slot_check_walk(&t)){ bad++; fprintf(stderr,"SLOT_SELFTEST 不符：槽号越界未被拒\n"); }
+    t.u.slot=2; t.ty=arr[2].adt;
+    n++; if(!hr_slot_check_walk(&t)){ bad++; fprintf(stderr,"SLOT_SELFTEST 不符：聚合体槽上的 H_LOCAL 未被拒\n"); }
+    t.op=H_FRAME; t.u.slot=0; t.ty=type_ptr(CX.types,arr[0].adt,0);
+    n++; if(hr_slot_check_walk(&t)){ bad++; fprintf(stderr,"SLOT_SELFTEST 不符：合法 H_FRAME 被拒\n"); }
+    t.u.slot=1; t.ty=type_ptr(CX.types,arr[1].adt,0);   /* 槽 1 = 指针对象（未落栈），&槽 1 的类型是指向它的指针 */
+    n++; if(!hr_slot_check_walk(&t)){ bad++; fprintf(stderr,"SLOT_SELFTEST 不符：未落栈槽上的 H_FRAME 未被拒\n"); }
+    CG.LOC=old; CG.NLOC=oldn;
+    /* 临时 TypeCtx 不释放：类型对象在自举口径下是欠账（OWNERSHIP 第 8 组 debt：从未被调用），
+     * 且本自检在 main 早期返回、进程即退出，不构成常驻泄漏。 */
+    (void)made_types;
+    fprintf(stderr,"HIR_SLOT_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
+    return bad;
+}
 static void gen_tree_body_via_hir(Node *body){
     HirCtx *hc=hir_ctx_new(CX.types);
     HirNode *tree;
     if(!hc){ fprintf(stderr,"trirv_cc: HIR ctx oom\n"); exit(125); }
     tree=hir_tree_lower(body,hc,0);
+    if(tree&&hr_slot_check_walk(tree)){
+        fprintf(stderr,"trirv_cc: internal: HIR 帧槽校验失败（T11）\n"); exit(1);
+    }
     CG.TDN=0;
     if(tree) hr_emit_expr(tree);
     CG.TDN=0;
@@ -17407,6 +17479,8 @@ int main(int argc,char**argv){
       } }
     { const char*st=getenv("TRV_FVAL_SELFTEST");     /* B3-3b：freg 值域设施（混合编号/8槽池/算术搬运FCVT逐位对拍） */
       if(st&&*st) return fval_selftest()?97:0; }
+    { const char*st=getenv("TRV_HIR_SLOT_SELFTEST"); /* F3-b：T11 帧槽范围/类型自检 5 例 */
+      if(st&&*st) return hr_slot_selftest()?99:0; }
     { const char*st=getenv("TRV_HIR_L3_SELFTEST");   /* M3-3d-2（O-1c）：层 3 冲突访问矩阵 12 例 */
       if(st&&*st) return hir_l3_selftest()?93:0; }
     CX.types=type_ctx_new(NULL);
