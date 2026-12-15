@@ -93,6 +93,7 @@ static const char *xw_nodek(int k){
 static int xw_is_agg_kind(int k){ return k==TY_STRUCT||k==TY_UNION||k==TY_ARRAY; }
 
 /* 调用：pos=0 = 不允许顶层调用的位置（cond / arg / init / 树内）；pos=1 = 允许（语句 / return / 赋值右值） */
+static void xw_expr(Node *n,int pos,const char *ctx);
 static void xw_call(Node *n,int pos,const char *ctx){
     int i;
     Type *rt;
@@ -124,7 +125,9 @@ static void xw_call(Node *n,int pos,const char *ctx){
                 xwk("call-arg",v->adt?type_kind(v->adt):-1);
             continue;
         }
+        if(a&&hir_expr_tree(a)) continue;      /* 第十二片：一般实参表达式已放开 */
         xw2("call-arg-expr",xw_nodek(a?a->k:-1));
+        xw_expr(a,0,"call-arg");
     }
 }
 
@@ -156,9 +159,25 @@ static void xw_expr(Node *n,int pos,const char *ctx){
         if(tk==TY_PTR){ if(hir_conv_classify(expr_type_adt(n->e),t,H_CTX_CAST)!=H_CONV_NONE) xw("cast:ptr-class"); }
         else if(!hir_int_target(t)) xwk("cast",tk); break; }
     case N_ADDR:
-        if(!n->e||n->e->k!=N_VAR) xw("addr:non-var");
-        else if(findloc(n->e->s)) xw("addr:local");
-        else if(!global_find(n->e->s)) xw("addr:unknown");
+        if(!n->e){ xw("addr:empty"); break; }
+        if(n->e->k==N_VAR){
+            LocVar *v=findloc(n->e->s);
+            if(v){
+                if(v->is_vla) xw("addr:vla");
+                else if(v->is_static) xw("addr:static");
+                else if(!v->adt) xw("addr:notype");
+                else if(struct_of(v->adt)) xw("addr:agg");
+                else if(type_kind(v->adt)==TY_ARRAY) xw("addr:array");
+                else if(!v->spilled) xw("addr:local-not-spilled");
+            } else if(!global_find(n->e->s)) xw("addr:unknown");
+        } else if(n->e->k==N_MEMBER){
+            Node *m=n->e; Type *bt=expr_type_adt(m->l);
+            if(!m->arrow){
+                if(m->l->k!=N_VAR||!global_find(m->l->s)) xw("addr:member-dot-base");
+            } else if(!hir_expr_tree(m->l)) xw("addr:member-base");
+            if(m->arrow&&bt) bt=type_base(bt);
+            if(!bt||type_kind(bt)!=TY_STRUCT||!type_struct_info(bt)) xw("addr:member-base");
+        } else xw("addr:non-var");
         break;
     case N_DEREF: { Type *bt=n->e?expr_type_adt(n->e):NULL; Type *ty=bt?type_base(bt):NULL;
         if(!ty) xw("deref:notype"); else if(xw_is_agg_kind(type_kind(ty))) xwk("deref-of",type_kind(ty)); break; }

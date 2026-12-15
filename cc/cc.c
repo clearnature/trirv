@@ -13109,6 +13109,7 @@ static int hir_ptr_arith(Type *t){             /* 参与算术要缩放的形态
     if(!t) return 0;
     return type_kind(t)==TY_PTR||type_kind(t)==TY_ARRAY;
 }
+static int hir_expr_tree(Node *n);   /* 前置：hir_call_fast_ok 的一般实参形态用 */
 /* F2-b 第三片：调用只收旧路径「快速实参通道」的形态——直接命名函数、非变参、
  * 实参不超过寄存器窗口、实参只是非负字面量或 int 标量局部、形参全 int、返回 int。
  * 与 eval_call 的 fast 判据同集但更窄；任何一条不满足都回退旧路径。 */
@@ -13137,6 +13138,9 @@ static int hir_call_fast_ok(Node *n){
             if(!v||!v->adt||!hir_scalar_word(v->adt)||struct_of(v->adt)) return 0;
             continue;
         }
+        /* F3-a 第十二片：一般实参表达式（cast / 二元 / 成员读 / &地址…，无调用）。
+         * 旧路径的慢路径（arg_stage 暂存块）已由 H_CALL 发射器逐条镜像。 */
+        if(a&&hir_expr_tree(a)) continue;
         return 0;
     }
     return 1;
@@ -13187,9 +13191,37 @@ static int hir_expr_tree(Node *n){
           return 1; }
     }
     if(n->k==N_ADDR){
-        if(!n->e||n->e->k!=N_VAR) return 0;
-        if(findloc(n->e->s)) return 0;
-        return global_find(n->e->s)!=NULL;
+        /* F3-a 第十二片：& 取地址。旧路径 addr_of 支持所有已落栈局部（N_ADDR 在 collect_decls
+         * 会把目标赶落栈；寄存器里的变量 old path 直接报错）、全局对象、以及成员（&p->x / &g.x）。
+         * 数组/聚合体按地址的求值不走这里（它们本来就不经 N_ADDR）。 */
+        if(!n->e) return 0;
+        if(n->e->k==N_VAR){
+            LocVar *v=findloc(n->e->s);
+            if(v) return v->spilled&&!v->is_vla&&!v->is_static&&v->adt!=NULL
+                       &&!struct_of(v->adt)&&type_kind(v->adt)!=TY_ARRAY;
+            return global_find(n->e->s)!=NULL;
+        }
+        if(n->e->k==N_MEMBER){
+            Node *m=n->e;
+            Type *bt=expr_type_adt(m->l);
+            TypeStruct *sd;
+            int i;
+            if(!m->arrow){
+                Global *g;
+                if(m->l->k!=N_VAR) return 0;
+                g=global_find(m->l->s);
+                if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return 0;
+            } else {
+                if(!hir_expr_tree(m->l)) return 0;
+                if(bt) bt=type_base(bt);
+            }
+            if(!bt||type_kind(bt)!=TY_STRUCT||!type_struct_info(bt)) return 0;
+            sd=type_struct_info(bt);
+            for(i=0;i<sd->nfields;i++)
+                if(sd->fields[i].name&&!strcmp(sd->fields[i].name,m->s)) return 1;
+            return 0;
+        }
+        return 0;
     }
     if(n->k==N_DEREF){
         Type *bt=expr_type_adt(n->e);
@@ -13695,26 +13727,52 @@ static int hr_emit_expr(HirNode *n){
         if(v->spilled){ int d=tacq(); load_off(d,8,v->off,v->adt); return d; }
         return v->reg;
     }
+    if(n->op==H_FRAME){
+        /* &局部变量：镜像 addr_of 的 N_VAR 落栈分支——tacq 后 addr_add_off(r, s0, off)。
+         * 契约里 H_FRAME 的 slot 是帧槽号；当前尚无帧槽表，槽号即 CG.LOC 下标（同 H_LOCAL）。 */
+        LocVar *v=&CG.LOC[n->u.slot];
+        int r=tacq();
+        addr_add_off(r,8,v->off);
+        return r;
+    }
     if(n->op==H_CALL){
         HirCall *c=n->u.call;
         const char *name=(n->a&&n->a->op==H_SYM&&n->a->u.symref)?n->a->u.symref->name:NULL;
         int d0=CG.TDN, i, a0ix=-1, r;
         int direct_here=CG.A0_DIRECT;
         if(!c||!name){ fprintf(stderr,"trirv_cc: internal: HIR 调用缺被调名\n"); exit(1); }
+        int fast=1;
+        for(i=0;i<c->nargs&&fast;i++)
+            if(c->args[i]->op!=H_CONST&&c->args[i]->op!=H_LOCAL) fast=0;
         CG.A0_DIRECT=0;
         for(i=0;i<d0;i++) store_off(CG.TPOOL[i],8,CG.CSAVE_OFF+i*9,slot_int_t());
-        for(i=0;i<c->nargs;i++){
-            HirNode *a=c->args[i];
-            if(a->op==H_CONST){ load_imm128(10+i,(tri_wide)a->u.w.lo); continue; }
-            if(a->op==H_LOCAL){
-                LocVar *v=&CG.LOC[a->u.slot];
-                if(!v->spilled&&v->reg>0){ if(v->reg!=10+i) emit_ri("ADDI",10+i,v->reg,0); }
-                else load_off(10+i,8,v->off,v->adt);
-                continue;
+        if(fast){
+            for(i=0;i<c->nargs;i++){
+                HirNode *a=c->args[i];
+                if(a->op==H_CONST){ load_imm128(10+i,(tri_wide)a->u.w.lo); continue; }
+                if(a->op==H_LOCAL){
+                    LocVar *v=&CG.LOC[a->u.slot];
+                    if(!v->spilled&&v->reg>0){ if(v->reg!=10+i) emit_ri("ADDI",10+i,v->reg,0); }
+                    else load_off(10+i,8,v->off,v->adt);
+                    continue;
+                }
             }
-            fprintf(stderr,"trirv_cc: internal: HIR 调用实参形态未接\n"); exit(1);
+            emit_jal(RA,name);
+        } else {
+            /* F3-a 第十二片：慢路径——镜像 eval_call 的 else 分支。每个实参在 d0 水位下求值后
+             * 写进本调用深度的暂存块（ARG_OFF + argblk*ARG_SZ；谓词不收嵌套调用，深度恒 0），
+             * 再统一 load_off 进 a0.. 寄存器发 JAL。 */
+            int arg_stage=CG.ARG_OFF;
+            for(i=0;i<c->nargs;i++){
+                int r;
+                CG.TDN=d0;
+                r=hr_emit_expr(c->args[i]);
+                store_off(r,8,arg_stage+i*9,slot_int_t());
+                CG.TDN=d0;
+            }
+            for(i=0;i<c->nargs;i++) load_off(10+i,8,arg_stage+i*9,slot_int_t());
+            emit_jal(RA,name);
         }
-        emit_jal(RA,name);
         CG.A0_DIRECT=direct_here;
         for(i=0;i<d0;i++) if(CG.TPOOL[i]==10){ a0ix=i; break; }
         for(i=0;i<d0;i++) if(i!=a0ix) load_off(CG.TPOOL[i],8,CG.CSAVE_OFF+i*9,slot_int_t());
@@ -14140,7 +14198,10 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
                 if(!loc) return NULL;
                 loc->u.slot=(int)(lv-CG.LOC); loc->ty=lv->adt;
                 args[i]=loc;
-            } else return NULL;
+            } else {
+                /* 一般实参表达式：直接降到值树（hr_lower） */
+                args[i]=hr_lower(a,hc);
+            }
             if(!args[i]) return NULL;
         }
         memset(&w,0,sizeof w);
@@ -14161,6 +14222,24 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
             loc->ty=lv->adt;
             return loc;
         }
+    }
+    if(n->k==N_ADDR&&n->e){
+        if(n->e->k==N_VAR){
+            LocVar *lv=findloc(n->e->s);
+            if(lv){
+                HirNode *f;
+                if(!lv->spilled||lv->is_vla||lv->is_static||!lv->adt) return NULL;
+                f=hir_new(hc,H_FRAME);
+                if(!f) return NULL;
+                f->u.slot=(int)(lv-CG.LOC); f->ty=type_ptr(CX.types,lv->adt,0);
+                return f;
+            }
+            /* 全局对象：落到下方 H_SYM 分支 */
+        } else if(n->e->k==N_MEMBER){
+            HirNode *m=hir_lvalue_addr(n->e,hc);
+            if(!m) return NULL;
+            return m;
+        } else return NULL;
     }
     if(n->k==N_VAR||n->k==N_ADDR){
         Node *v = (n->k==N_ADDR)? n->e : n;

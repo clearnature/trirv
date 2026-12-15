@@ -212,7 +212,8 @@ CASES = [
     ("ptr_global_arith_fallback", "int *g;\nint *f(void){ return g + 1; }\nint main(void){ return 0; }\n", False),
     ("ptr_inc_fallback", "int *f(int *p){ p++; return p; }\nint main(void){ return 0; }\n", False),
     ("ptr_deref_write_fallback", "int f(int *p){ *p = 1; return 0; }\nint main(void){ return 0; }\n", False),
-    ("ptr_addr_local_fallback", "int *f(void){ int x = 0; return &x; }\nint main(void){ return 0; }\n", False),
+    # F3-a 第十二片 CALL-ARG-EXPR 改判启用（&局部 经 H_FRAME 发射）
+    ("ptr_addr_local", "int *f(void){ int x = 0; return &x; }\nint main(void){ return 0; }\n", True),
     ("ptr_cast_from_int_fallback", "int *f(int v){ return (int *)v; }\nint main(void){ return 0; }\n", False),
     # F3-a 第十片：char / _Bool 标量进双轨（窄化 mod 243、_Bool 归一 SLTU、类型化 SB/LB/LBU）
     ("char_param_ret", "char f(char c){ return c; }\nint main(void){ return f(1); }\n", True),
@@ -232,6 +233,19 @@ CASES = [
                           "int f(struct S *p, int v){ p->m = v; return 0; }\nint main(void){ return 0; }\n", True),
     ("bool_cast", "int f(int x){ return (_Bool)x; }\nint main(void){ return 0; }\n", True),
     ("bool_param_ret", "_Bool f(_Bool b){ return b; }\nint main(void){ return 0; }\n", True),
+    # F3-a 第十二片：一般调用实参（cast / bin / member / 取地址）走慢路径 + &local / &member
+    ("call_arg_member", "struct S { int val; };\nint g(int x){ return x; }\n"
+                        "int f(struct S *s){ return g(s->val); }\nint main(void){ return 0; }\n", True),
+    ("call_arg_bin", "int g(int x){ return x; }\nint f(int a){ return g(a + 1); }\n"
+                     "int main(void){ return 0; }\n", True),
+    ("call_arg_cast", "struct S { int val; };\nint g(int *p, int x){ return x; }\n"
+                      "int f(struct S *s, int v){ return g((int *)s, v); }\nint main(void){ return 0; }\n", True),
+    ("call_arg_addr_member", "struct S { int val; };\nvoid g(int *p){ }\n"
+                             "void f(struct S *s){ g(&s->val); }\nint main(void){ return 0; }\n", True),
+    ("call_arg_addr_local", "void g(int *p){ }\nvoid f(void){ int x; g(&x); }\n"
+                            "int main(void){ return 0; }\n", True),
+    ("call_arg_addr_global", "int gv;\nvoid g(int *p){ }\nvoid f(void){ g(&gv); }\n"
+                             "int main(void){ return 0; }\n", True),
     # F3-a 第十一片：void 返回的调用进快速通道（语句位置与 return 位置）
     ("void_call_stmt", "void g(void){ }\nvoid f(void){ g(); }\nint main(void){ return 0; }\n", True),
     ("void_call_args", "void g(int x){ }\nvoid f(int a){ g(a); g(1); }\nint main(void){ return 0; }\n", True),

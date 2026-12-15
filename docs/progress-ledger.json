@@ -3574,6 +3574,28 @@
     "docs"
    ],
    "decision": "F3-a 第十一片 VOID-CALL：hir_call_fast_ok 的返回类型判定放宽——void 返回的调用也走快速实参通道（旧路径 eval_call 对返回类型不做限制，同一套实参/结果协议；返回 void 时结果寄存器无人消费：语句位置丢弃，或 return g(); 留 a0）。void_fn_call_void_fallback 改判启用。证据：X1 覆盖 291/513=56.7% → 302/513=58.9%（+11 函数，与分类预测一致），77 个降级 C 两轨不等 0；hir_dual 460/0 → 472/0（新增 4 例 + 1 改判）；diffid 48/0 + 4/4、ASan/UBSan 0；Golden 20/0；cc_trampo 15/0；定向 18 套全绿；L3 固定点 PASS；std_lock 213/0；快车道 391 秒六类全绿。分类重测：回退 211、UNKNOWN 0；贪心下一步 CALL-ARG-EXPR（+30，估计 50 行、堆 +36..97k）。"
+  },
+  {
+   "batch": "F3-a 第十二片（2026-12-15）：一般调用实参（cast/bin/member/&地址）走慢路径 + &局部（H_FRAME）/ &成员 取址；X1 覆盖 58.9% → 64.5%（+29 函数）；hir_dual 490/0",
+   "commit": "本笔（F3-a-12）",
+   "src_sha256_16": "6c9ef16cf50443c4",
+   "lines": 17817,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 24107094,
+   "heap_note": "峰值 24,107,094 / 50,266,112 = 47.96%；本片 +217,107（VOID-CALL 片的 23,889,987）；对 M3-06 前基线 23,454,855 累计 +652,239；49% 暂停带余量约 523k，50% 红线余量约 1.02M。增量来自新增的通用实参慢路径发射、H_FRAME 发射与 N_ADDR 谓词（约 110 行）。",
+   "census": [
+    "cc",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "F3-a 第十二片 CALL-ARG-EXPR：调用实参从「常量 / int 标量局部」放宽到一般表达式（cast / 二元 / 成员读 / &地址…，谓词要求 hir_expr_tree，且不含调用）；H_CALL 发射器新增慢路径——镜像 eval_call 的 else 分支（每个实参在 d0 水位求值后写进 ARG_OFF 暂存块，再统一 load_off 进 a0.. 发 JAL）。& 取地址：谓词放开 &局部（必须已落栈——collect_decls 的 N_ADDR 会赶落栈）与 &成员（p->x / g.x）；降级 &局部 → H_FRAME，发射 tacq 后 addr_add_off(r, s0, off)；&成员走 hir_lvalue_addr。ptr_addr_local_fallback 改判启用。证据：X1 覆盖 302/513=58.9% → 331/513=64.5%（+29 函数），77 个降级 C 两轨不等 0；hir_dual 472/0 → 490/0（新增 6 例 + 1 改判）；diffid 48/0 + 4/4、ASan/UBSan 0；Golden 20/0；cc_trampo 15/0；定向 18 套全绿；L3 固定点 PASS；std_lock 213/0；快车道 401 秒六类全绿。分类重测：回退 182、UNKNOWN 0；剩余大头为 call-arg-expr:addr(267 节点，接下去的聚合体地址/数组)、decl:agg、call-pos、index、syscall。"
   }
  ]
 }
