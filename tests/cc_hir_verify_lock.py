@@ -401,7 +401,7 @@ def main():
                   rr.returncode != 0 or "FAIL" in msg2, msg2[-260:])
             # 层 2 红自证：把帧下界改成永真，层 2 自检必须红
             with open(src2, "w") as fp:
-                fp.write(base.replace("if(imm < -blk->frame)", "if(0 && imm < -blk->frame)"))
+                fp.write(base.replace("if(imm < -18)", "if(0 && imm < -18)"))
             rb2 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
                                   os.path.join(ROOT, "cpp", "c", "port_host"), "-o", bin2, src2],
                                  capture_output=True, text=True)

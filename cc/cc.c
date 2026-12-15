@@ -8774,8 +8774,23 @@ static int hir_l2_frame(long long r,int idx,const RecBlock *blk,RecDiag *dg){
     if(rec_b(r)/243!=FP) return 0;                   /* 只查 s0 相对 */
     if(blk->frame<0){ hir_l2_noframe++; return 0; }   /* 本函数无栈帧（need_frame=0）：合法态 */
     if(blk->frame==0){ hir_l2_skipped++; return 0; }  /* 帧大小未算出：跳过，记 PARTIAL */
+    /* F3-b 第一片（⑦ 的 F1–F3）：帧内访问的**可证明区间**检查。
+     * 帧坐标：s0 = sp + 18（prologue：sp[0]=old fp、sp[9]=ra、ADDI s0,sp,18）。
+     * 本帧可寻址范围 = [s0-18, s0+frame-18)：负偏移只到 -18（prologue 的 old fp / ra 槽），
+     * 正偏移最高到 frame-18（frame 从 sp 起算，含最底 18 tryte 的写回区）。
+     * 判据（只对 s0 相对 load/store，宽度按指令名取）：
+     *   imm < -18                    → 越过帧底（局部槽越界）
+     *   imm + w > frame - 18         → 访问末端越过帧顶（宽度端点越界）
+     * 宽度：LB/LBU/SB=1、LH/LHU/SH=2、LW4/SW4=4、LW/SW=9；JALR 不是访存，跳过。
+     * 实测（F1/F2：自举 90,318 条 + 77 文件语料 6,150 条 s0 相对访存）：零越界，全部通过。 */
     int imm=rec_a(r)-REC_BIAS;
-    if(imm < -blk->frame){ hir_l2_report(dg,idx,"s0 相对偏移低于帧底（局部槽越界）",r); return 1; }
+    int w=9;
+    if(!strcmp(n,"LB")||!strcmp(n,"LBU")||!strcmp(n,"SB")) w=1;
+    else if(!strcmp(n,"LH")||!strcmp(n,"LHU")||!strcmp(n,"SH")) w=2;
+    else if(!strcmp(n,"LW4")||!strcmp(n,"SW4")) w=4;
+    else if(strcmp(n,"LW")&&strcmp(n,"SW")) return 0;  /* JALR 等非访存：不按宽度查 */
+    if(imm < -18){ hir_l2_report(dg,idx,"s0 相对偏移低于帧底（局部槽越界）",r); return 1; }
+    if(imm + w > blk->frame - 18){ hir_l2_report(dg,idx,"s0 相对访问越过帧顶（宽度端点越界）",r); return 1; }
     return 0;
 }
 /* ---- 层 3（O-1c / G-MEM-4 / H-8）：冲突访问检测的窄口径**报告器** ----
@@ -9030,16 +9045,24 @@ static int hir_l2_selftest(void){
         if(!strcmp(ITAB[i].n,"LW")) lw=i;
         if(!strcmp(ITAB[i].n,"BEQ")) beq=i;
     }
-    /* ① 帧下界（函数块 frame=64；A15 起判据带 isfn，且 frame 语义按 isfn 分档） */
+    /* ① 帧区间（F3-b 第一片：双边 [s0-18, s0+frame-18) + 访问宽度端点）。
+     * 函数块 frame=64 → s0 相对合法范围 [-18, 46)；w=9 的 LW 要求 imm∈[-18, 37]，
+     * 1 字节 LB 要求 imm∈[-18, 45]。负偏移 -18..-1 是 prologue 保存区（old fp / ra）。 */
     {
         RecBlock blk; blk.recs=NULL; blk.nrec=0; blk.frame=64; blk.isfn=1;
-        struct { int imm; int want; const char *tag; } t[]={
-            { -64, 0, "LW -64(s0) 恰在帧底 合法" },
-            { -65, 1, "LW -65(s0) 越过帧底 非法" },
-            {  8, 0, "LW +8(s0) 正向偏移（caller 实参区）不查" },
+        int lb=-1;
+        for(int i=0;i<nitab;i++) if(!strcmp(ITAB[i].n,"LB")) lb=i;
+        struct { int op; int imm; int want; const char *tag; } t[]={
+            { lw, -18, 0, "LW -18(s0) 恰在保存区底 合法" },
+            { lw, -19, 1, "LW -19(s0) 越过帧底 非法" },
+            { lw,  37, 0, "LW +37(s0) 末端 46 恰在帧顶 合法" },
+            { lw,  38, 1, "LW +38(s0) 末端 47 越过帧顶 非法" },
+            { lb,  45, 0, "LB +45(s0) 末端 46 恰在帧顶 合法" },
+            { lb,  46, 1, "LB +46(s0) 末端 47 越过帧顶 非法" },
+            { lw,   8, 0, "LW +8(s0) 帧内 合法" },
         };
-        for(int i=0;i<3;i++){
-            long long r=rec_pack_ts(REC_KIND_INS+lw,t[i].imm+REC_BIAS,rec_bpack(1,FP),0,TY_SRC_NA);
+        for(int i=0;i<7;i++){
+            long long r=rec_pack_ts(REC_KIND_INS+t[i].op,t[i].imm+REC_BIAS,rec_bpack(1,FP),0,TY_SRC_NA);
             int got=hir_l2_frame(r,i,&blk,NULL);
             n++; if(got!=t[i].want){ bad++; fprintf(stderr,"L2_SELFTEST 不符：%s（期望 %d 实得 %d）\n",t[i].tag,t[i].want,got); }
         }
