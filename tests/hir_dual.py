@@ -196,8 +196,10 @@ def compile_artifact(cc, scratch, tag, src, mode):
     tf = os.path.join(scratch, tag + "_%d.trvo" % mode)
     open(cf, "w").write(src)
     env = dict(os.environ, TRV_HIR_EXPR=str(mode))
-    if mode == 1:
-        env["TRV_HIR_EXPR_STATS"] = "1"
+    # 两轨都要计数：mode 0 的文件级 ir 必须是 0（证明旧路径真的在跑）。
+    # DEF-HIR-SWITCH-01（2026-12-15）：此前 mode 0 也走 IR 路径（开关把 "0" 当真），
+    # 于是「两轨逐字节相同」一直是 IR 对 IR——G-NOT-VACUOUS 说的「两侧各走各的路」没被证明。
+    env["TRV_HIR_EXPR_STATS"] = "1"
     r = subprocess.run([cc, os.path.relpath(cf, ROOT), os.path.relpath(tf, ROOT),
                         "-I", "cpp/c/port"], cwd=ROOT, capture_output=True, text=True,
                        env=env, timeout=180)
@@ -218,8 +220,10 @@ def main():
                            (": " + str(detail)[-240:]) if not ok else ""))
 
     for tag, src, want_ir in CASES:
-        ra, fa, _, _ = compile_artifact(cc, scratch, tag, src, 0)
+        ra, fa, ir0, _ = compile_artifact(cc, scratch, tag, src, 0)
         rb, fb, ir, fn = compile_artifact(cc, scratch, tag, src, 1)
+        # 防真空：mode 0 必须一个函数都没走 IR 路径（否则「两轨相同」是同一条路自比）
+        check("C %s 旧路径确实在跑（mode 0 的 ir=0）" % tag, ir0 == 0, "ir0=%r" % ir0)
         same = (ra == rb == 0 and os.path.exists(fa) and os.path.exists(fb)
                 and open(fa, "rb").read() == open(fb, "rb").read())
         check("C %s 两轨产物逐字节相同" % tag, same,

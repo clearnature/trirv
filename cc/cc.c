@@ -13456,12 +13456,17 @@ static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
                                            :hir_expr_chain_lower(st->init,hc)):NULL;
         cond=st->cond?hr_lower(st->cond,hc):NULL;
         body=hir_tree_lower(st->stmt,hc,depth+1);
-        step=st->step?hir_expr_chain_lower(st->step,hc):NULL;
+        /* step 恒非空：没有 step 的 for（`for(;x;)` / `for(;;)`）也要走 for 形态——
+         * 旧路径的 N_FOR 一样发那个空的 cont 标签，缺了它两轨标签编号就错一位。
+         * 空链用空 H_S_SEQ 占位（发射时无指令）。 */
+        step=st->step?hir_expr_chain_lower(st->step,hc):hir_stmt(hc,H_S_SEQ,NULL,NULL,NULL);
         CG.CUR_SCOPE=save;
-        if((st->init&&!init)||(st->cond&&!cond)||!body||(st->step&&!step)) return NULL;
-        if(step) body=hir_stmt(hc,H_S_SEQ,body,step,NULL);
-        lp=hir_stmt(hc,H_S_LOOP,cond,body,NULL);
-        if(lp) lp->sub=H_LOOP_WHILE;         /* 体尾接 step；cont 标签无指令 */
+        if((st->init&&!init)||(st->cond&&!cond)||!body||!step) return NULL;
+        /* DEF-FOR-ALIGN-01（2026-12-15）：step 放第三个槽 c（c 非空 = for 形态），
+         * 不折进循环体——旧路径 gen_stmt 的 N_FOR 是「体 → cont 标签 → step → 回跳」，
+         * 那个空的 cont 标签也要发，否则两轨的标签编号与字节不同。 */
+        lp=hir_stmt(hc,H_S_LOOP,cond,body,step);
+        if(lp) lp->sub=H_LOOP_WHILE;         /* 先判条件；c 非空时按 for 形态发射 */
         return init?hir_stmt(hc,H_S_SEQ,init,lp,NULL):lp;
     }
     if(st->k==N_SWITCH){
@@ -13626,7 +13631,28 @@ static int hr_emit_expr(HirNode *n){
         return 0;
     }
     if(n->op==H_S_LOOP){
-        if(n->sub==H_LOOP_WHILE){               /* 镜像 gen_stmt N_WHILE / 无 continue 的 for */
+        if(n->sub==H_LOOP_WHILE&&n->c){        /* for 形态：镜像 gen_stmt 的 N_FOR */
+            /* DEF-FOR-ALIGN-01：旧路径 N_FOR 的标签顺序与落点——start、cont、end 依次分配，
+             * 体发完落在空的 cont 标签上，step 在 cont 之后、回跳之前。少发 cont 标签，
+             * 两轨的标签编号（LBLBASE）与后续 _L 号就整体错一位。 */
+            char *start=newlbl("for"), *cont=newlbl("cont"), *end=newlbl("end");
+            lbl(start);
+            if(n->a) hr_brfalse(n->a,end);
+            GROW(CG.LOOPEND,CG.CAPLOOP,CG.NLOOP,char*);
+            GROW(CG.LOOPCONT,CG.CAPLOOPC,CG.NLOOP,char*);
+            GROW(CG.LOOPBLK,CG.CAPLOOPB,CG.NLOOP,int);
+            CG.LOOPEND[CG.NLOOP]=end; CG.LOOPCONT[CG.NLOOP]=cont; CG.LOOPBLK[CG.NLOOP]=CG.NBLK; CG.NLOOP++;
+            hr_emit_expr(n->b);
+            lbl(cont);
+            CG.TDN=0;
+            hr_emit_expr(n->c);
+            CG.NLOOP--;
+            emit_jal(ZERO,start);
+            lbl(end);
+            CG.TDN=0;
+            return 0;
+        }
+        if(n->sub==H_LOOP_WHILE){               /* 镜像 gen_stmt N_WHILE */
             char *start=newlbl("while"), *end=newlbl("end");
             lbl(start);
             if(n->a) hr_brfalse(n->a,end);
@@ -14251,7 +14277,11 @@ static void gen_func(Node*f){
     }
     CG.TY_ANNOT=1;                          /* B6：本函数体生成期间记忆化表达式类型 */
     { const char *hx=getenv("TRV_HIR_EXPR");
-      int hbase = hx&&*hx && !f->fx->variadic
+      /* DEF-HIR-SWITCH-01（2026-12-15）：开关只认 "1"。此前的 `hx&&*hx` 把 "0" 的首字符
+       * '0'（非零）当真——TRV_HIR_EXPR=0 照样走 IR 路径，于是双轨对比一直是「IR 对 IR」，
+       * 逐字节恒等从未与旧路径比对过（G-NOT-VACUOUS：对比两侧必须各走各的路）。
+       * 修法：hx[0]=='1' 才启用；其余取值（含 0、空串）一律旧路径。 */
+      int hbase = hx && hx[0]=='1' && !f->fx->variadic
                   && CG.FUNC_RET_ADT && type_kind(CG.FUNC_RET_ADT)==TY_INT
                   && !CG.FUNC_SRET && !CG.FUNC_RET_BITW && !CG.FUNC_RET_BOOL;
       int hsc=CG.CUR_SCOPE;                 /* 与 gen_stmt 的 N_BLOCK 切换同步：局部变量在块作用域里 */
