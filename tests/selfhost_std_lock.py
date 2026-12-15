@@ -1175,6 +1175,70 @@ def place_caller_violations(cc_code):
     return bad
 
 
+# ---- L14 RECF slab 视图唯一访问（P2；2026-12-15 用户裁决）--------------------------------------
+# RECF 去单块后是「记录值数组」的 slab 视图：第 i 条在 RECF_SLABS[i/REC_SLAB][i%REC_SLAB]。
+# 三条：① 裸 CG.RECF[ 访问点 == 0（单块时代的直接下标不许回潮；CG.RECF_SLABS[ 只许出现在
+# rec_getv / rec_setv / rec_view_free 与 rec_concat_blocks 体内）；② rec_getv / rec_setv 定义各恰一次；
+# ③ 视图 slab 大小与 rec_concat_blocks 一致——都按 REC_SLAB 常量分片，不允许另写一个数字。
+RECF_VIEW_OWNERS = {"rec_getv", "rec_setv", "rec_view_free", "rec_concat_blocks", "rec_finalize"}
+
+
+def recf_view_violations(cc_code, cc_text):
+    """返回违规说明列表（空 = 通过）。cc_code = strip_c + blank_directives 后的正文，
+    cc_text = 原文（读 #define REC_SLAB 常量）。"""
+    bad = []
+    n = len(re.findall(r"CG\.RECF\s*\[", cc_code))
+    if n:
+        bad.append("裸 CG.RECF[ 访问 %d 处（RECF 只允许经 rec_getv / rec_setv）" % n)
+    n2 = len(re.findall(r"CG\.RECF\b(?!_SLABS)", cc_code))
+    if n2:
+        bad.append("单块 CG.RECF 字段回潮 %d 处（P2 后只有 slab 视图 RECF_SLABS）" % n2)
+    for fn in ("rec_getv", "rec_setv"):
+        d = len(re.findall(r"\b%s\s*\([^)]*\)\s*\{" % fn, cc_code))
+        if d != 1:
+            bad.append("%s 定义 %d 次（应恰 1 次）" % (fn, d))
+    spans = _fn_spans(cc_code)
+    for m in re.finditer(r"CG\.RECF_SLABS\s*\[", cc_code):
+        owner = next((nm for nm, a, b in spans if a <= m.start() <= b), None)
+        if owner not in RECF_VIEW_OWNERS:
+            bad.append("CG.RECF_SLABS[ 在 %s 里被裸下标访问（只许 %s 内）"
+                       % (owner or "<文件作用域>", "、".join(sorted(RECF_VIEW_OWNERS))))
+
+    def _body(name):
+        mm = re.search(r"\b%s\s*\([^)]*\)\s*\{" % re.escape(name), cc_code)
+        if not mm:
+            return ""
+        i = cc_code.find("{", mm.end() - 1)
+        e = _match_fwd(cc_code, i) if i >= 0 else -1
+        return cc_code[i:e + 1] if e >= 0 else ""
+    m_slab = re.search(r"#define\s+REC_SLAB\s+(\d+)", cc_text)
+    if not m_slab:
+        bad.append("REC_SLAB 常量未定义")
+    _rvn = _body("rec_view_new")
+    if "sizeof(long long)*REC_SLAB" not in _rvn:
+        bad.append("rec_view_new 没有按 REC_SLAB 条分片（视图 slab 大小与 REC_SLAB 不一致）")
+    if "(n+REC_SLAB-1)/REC_SLAB" not in _rvn:
+        bad.append("rec_view_new 的片数算法不是 ceil(n/REC_SLAB)")
+    if "CG.RECF_SLABS[i/REC_SLAB][i%REC_SLAB]" not in _body("rec_getv"):
+        bad.append("rec_getv 不是 [i/REC_SLAB][i%REC_SLAB] 两层索引")
+    if "CG.RECF_SLABS[i/REC_SLAB][i%REC_SLAB]=v" not in _body("rec_setv"):
+        bad.append("rec_setv 不是 [i/REC_SLAB][i%REC_SLAB] 两层索引")
+    _ccb = _body("rec_concat_blocks")
+    if "rec_view_new(total,&ns)" not in _ccb or "v[k/REC_SLAB][k%REC_SLAB]" not in _ccb:
+        bad.append("rec_concat_blocks 没有用 rec_view_new + [k/REC_SLAB][k%REC_SLAB] 写视图")
+    if "malloc(sizeof(long long)*(size_t)total)" in _ccb:
+        bad.append("rec_concat_blocks 仍有单块 total 记录大请求（P2 回退）")
+    if "rec_view_new(total,&ns)" not in _body("rec_finalize"):
+        bad.append("rec_finalize 没有走 rec_view_new")
+    if m_slab:
+        sz = m_slab.group(1)
+        for fn in ("rec_view_new", "rec_getv", "rec_setv", "rec_concat_blocks", "rec_finalize"):
+            _b = _body(fn)
+            if re.search(r"\b%s\b" % sz, _b):
+                bad.append("%s 出现硬编码 slab 尺寸字面量 %s（应通过 REC_SLAB 常量）" % (fn, sz))
+    return bad
+
+
 def ledger_violations(led, src_sha16, counts, capacity, redline):
     """核对账本，返回原因列表（空 = 通过）。capacity 是堆容量（tryte），redline 是红线百分比。"""
     ent = led.get("entries") if isinstance(led, dict) else None
@@ -2204,6 +2268,25 @@ int main(int argc, char **argv){
     check("L13 能红自证：复制一份判据被数出、委托被拆掉被报出",
           cc_code.count("static int conv_classify(") == 1
           and (_nofb != cc_code) and "conv_classify" not in _body("float_conv_ok", _nofb or ""))
+
+    # ---- L14 RECF slab 视图唯一访问（P2）：裸 CG.RECF[ == 0、rec_getv 定义 1 次、片大小一致 ----
+    _l14 = recf_view_violations(cc_code, cc_text)
+    check("L14 RECF slab 视图唯一访问：裸 CG.RECF[ == 0、rec_getv/rec_setv 各定义 1 次、"
+          "视图片大小 == REC_SLAB（%s 条/片）且 rec_concat_blocks 走 rec_view_new"
+          % ((re.search(r"#define\s+REC_SLAB\s+(\d+)", cc_text) or [None, "?"])[1]),
+          not _l14, "; ".join(_l14))
+    _r_bare = cc_code.replace("static void rec_reset(void){",
+                              "static void rec_reset(void){ CG.RECF[0]=0;", 1)
+    _r_dup = cc_code.replace("static void rec_push(long long r){",
+                             "static long long rec_getv(int i){ return 0; }\nstatic void rec_push(long long r){", 1)
+    _r_slab = cc_code.replace("sizeof(long long)*REC_SLAB", "sizeof(long long)*1024", 1)
+    _red14_a = any("裸 CG.RECF[" in x for x in recf_view_violations(_r_bare, cc_text))
+    _red14_b = any("rec_getv 定义" in x for x in recf_view_violations(_r_dup, cc_text))
+    _red14_c = any("REC_SLAB" in x for x in recf_view_violations(_r_slab, cc_text))
+    check("L14 能红自证：插一处直接 CG.RECF[i] 访问 / 复制 rec_getv 定义 / 改视图片大小，各被报出",
+          _r_bare != cc_code and _red14_a and _r_dup != cc_code and _red14_b
+          and _r_slab != cc_code and _red14_c,
+          "bare=%s dup=%s slab=%s" % (_red14_a, _red14_b, _red14_c))
 
     print("实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1

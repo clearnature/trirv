@@ -7898,7 +7898,10 @@ typedef struct CgState {
     long long **REC_SLABS;
     int NREC_SLABS;
     int CAPREC_SLABS;
-    long long *RECF;      /* 单块收尾后的连续记录（cg_out_release 整块归还） */
+    /* P2（2026-12-15 用户裁决）：RECF 去单块——拼接后的整程序记录值数组改 slab 视图。
+     * 第 i 条在 RECF_SLABS[i/REC_SLAB][i%REC_SLAB]；唯一访问入口 rec_getv / rec_setv。 */
+    long long **RECF_SLABS;
+    int NRECF_SLABS;
     int NREC;
     /* M3-04：函数级记录块（按发射/FNS 顺序拼接；deferred 函数可后填） */
     RecBlock *BLOCKS;
@@ -8326,10 +8329,28 @@ static const char* raw_get(int id){
     return CG.RAW_TXT[id];
 }
 
-/* ---- 记录存储：slab 增量；汇编前 rec_finalize 收成单块 ---- */
+/* ---- 记录存储：slab 增量；拼接后为 RECF 的 slab 视图（P2：去单块） ---- */
 static long long* rec_slot(int i){ return &CG.REC_SLABS[i/REC_SLAB][i%REC_SLAB]; }
-static long long rec_getv(int i){ return CG.RECF?CG.RECF[i]:*rec_slot(i); }
-static void rec_setv(int i,long long v){ if(CG.RECF) CG.RECF[i]=v; else *rec_slot(i)=v; }
+/* P2：RECF slab 视图分配——整程序记录按 REC_SLAB 条一片，每片小请求填现存空洞。
+ * *out_ns 返回片数；第 i 条在 v[i/REC_SLAB][i%REC_SLAB]。 */
+static long long** rec_view_new(int n,int *out_ns){
+    int ns=(n+REC_SLAB-1)/REC_SLAB;
+    long long **v=calloc((size_t)ns,sizeof(long long*));
+    if(!v){ fprintf(stderr,"trirv_cc: out of memory（记录视图表）\n"); exit(125); }
+    for(int s=0;s<ns;s++){
+        v[s]=malloc(sizeof(long long)*REC_SLAB);
+        if(!v[s]){ fprintf(stderr,"trirv_cc: out of memory（记录视图 slab）\n"); exit(125); }
+    }
+    *out_ns=ns;
+    return v;
+}
+static void rec_view_free(void){
+    for(int s=0;s<CG.NRECF_SLABS;s++) free(CG.RECF_SLABS[s]);
+    free(CG.RECF_SLABS);
+    CG.RECF_SLABS=NULL; CG.NRECF_SLABS=0;
+}
+static long long rec_getv(int i){ return CG.RECF_SLABS?CG.RECF_SLABS[i/REC_SLAB][i%REC_SLAB]:*rec_slot(i); }
+static void rec_setv(int i,long long v){ if(CG.RECF_SLABS) CG.RECF_SLABS[i/REC_SLAB][i%REC_SLAB]=v; else *rec_slot(i)=v; }
 static void rec_push(long long r){
     if(!CG.REC_LIMIT){
         const char*e=getenv("TRV_REC_MAX");
@@ -8353,7 +8374,7 @@ static void rec_push(long long r){
 static void rec_reset(void){
     for(int i=0;i<CG.NRAW;i++) free(CG.RAW_TXT[i]);
     CG.NRAW=0; CG.NREC=0;
-    if(CG.RECF){ free(CG.RECF); CG.RECF=NULL; }   /* 窥孔重建/pass 切换前 */
+    if(CG.RECF_SLABS) rec_view_free();   /* 窥孔重建/pass 切换前：整片归还视图 */
 }
 /* M3-04：函数级记录块。begin 清空当前流；end 把当前流拷成独立块。 */
 /* 层 3（O-1c）的扫描点就是**封块这一刻**：块内恰好是单个函数的记录流（同帧同块才有配对意义），
@@ -8419,36 +8440,36 @@ static void rec_block_append_fblocks(int nfn){
         CG.FBLOCKS[i].nrec=0;
     }
 }
-/* 按序拼接：所有块（发射顺序）→ 当前流 → 单一 RECF；消费端保持扁平视图。 */
+/* 按序拼接：所有块（发射顺序）→ 当前流 → RECF 的 slab 视图；消费端保持扁平视图（rec_getv）。 */
 static void rec_concat_blocks(void){
-    if(CG.RECF) return;
+    if(CG.RECF_SLABS) return;
     int total=CG.NREC;
     for(int b=0;b<CG.NBLOCKS;b++) total+=CG.BLOCKS[b].nrec;
     if(!total) return;
-    long long *f=malloc(sizeof(long long)*(size_t)total);
-    if(!f){ fprintf(stderr,"trirv_cc: out of memory（记录拼接）\n"); exit(125); }
+    int ns=0;
+    long long **v=rec_view_new(total,&ns);   /* P2：每片 REC_SLAB 条，不再申请 total×8 单块大请求 */
     int k=0;
     for(int b=0;b<CG.NBLOCKS;b++){
-        for(int i=0;i<CG.BLOCKS[b].nrec;i++) f[k++]=CG.BLOCKS[b].recs[i];
+        for(int i=0;i<CG.BLOCKS[b].nrec;i++){ v[k/REC_SLAB][k%REC_SLAB]=CG.BLOCKS[b].recs[i]; k++; }
         free(CG.BLOCKS[b].recs);
     }
     free(CG.BLOCKS);
     CG.BLOCKS=NULL; CG.NBLOCKS=0; CG.CAPBLOCKS=0;
-    for(int i=0;i<CG.NREC;i++) f[k++]=rec_getv(i);
+    for(int i=0;i<CG.NREC;i++){ v[k/REC_SLAB][k%REC_SLAB]=rec_getv(i); k++; }
     for(int s=0;s<CG.NREC_SLABS;s++) free(CG.REC_SLABS[s]);
     free(CG.REC_SLABS);
     CG.REC_SLABS=NULL; CG.NREC_SLABS=0; CG.CAPREC_SLABS=0;
-    CG.RECF=f; CG.NREC=total;
+    CG.RECF_SLABS=v; CG.NRECF_SLABS=ns; CG.NREC=total;
 }
 static void rec_finalize(void){
-    if(CG.RECF||!CG.NREC) return;
-    long long *f=malloc(sizeof(long long)*(size_t)CG.NREC);
-    if(!f){ fprintf(stderr,"trirv_cc: out of memory（记录单块）\n"); exit(125); }
-    for(int i=0;i<CG.NREC;i++) f[i]=rec_getv(i);
+    if(CG.RECF_SLABS||!CG.NREC) return;
+    int total=CG.NREC, ns=0;
+    long long **v=rec_view_new(total,&ns);
+    for(int i=0;i<total;i++){ v[i/REC_SLAB][i%REC_SLAB]=rec_getv(i); }
     for(int s=0;s<CG.NREC_SLABS;s++) free(CG.REC_SLABS[s]);
     free(CG.REC_SLABS);
     CG.REC_SLABS=NULL; CG.NREC_SLABS=0; CG.CAPREC_SLABS=0;
-    CG.RECF=f;
+    CG.RECF_SLABS=v; CG.NRECF_SLABS=ns;
 }
 
 /* ---- M3-3c / A14：HIR 变更后验证的唯一入口（ADR-54；契约见 docs/arch/hir-verify-infrastructure.md §三）----
@@ -8533,7 +8554,7 @@ static const RecBlock* hir_live_at(int k){
 }
 static int hir_stage_of(void){          /* 唯一判据来源：只读对象状态（表归属 + isfn + 释放标记） */
     if(CG.HIR_FREED)   return HIR_S3_DONE;
-    if(CG.RECF)        return HIR_S2_CONCAT;
+    if(CG.RECF_SLABS)  return HIR_S2_CONCAT;
     if(CG.NBLOCKS>0)   return HIR_S1_ORD;
     if(hir_fb_live_n())return HIR_S1_FN;
     return HIR_S0_OPEN;
@@ -8714,7 +8735,7 @@ static int hir_verify_record(int stage,RecDiag *dg){
     int bad=0;
     if(stage==HIR_S3_DONE) return HIR_UNIMPL;          /* 已释放：不校（调用点已由 hir_verify_stage 拦下） */
     if(stage==HIR_S2_CONCAT){                          /* 已拼接：整程序记录流 */
-        for(int i=0;i<CG.NREC;i++) bad+=hir_l1_check(CG.RECF[i],i,dg);
+        for(int i=0;i<CG.NREC;i++) bad+=hir_l1_check(rec_getv(i),i,dg);
     } else if(stage==HIR_S1_FN||stage==HIR_S1_ORD){     /* 已封块：活块（FBLOCKS 残留 + BLOCKS）+ 未封尾巴 */
         int nl=hir_live_n();
         for(int b=0;b<nl;b++){
@@ -8975,11 +8996,11 @@ static int hir_l3_selftest(void){
 
 static int hir_l2_labels(RecDiag *dg){
     int natom=CG.NATOM, bad=0;
-    if(!CG.RECF||natom<=0) return 0;
+    if(!CG.RECF_SLABS||natom<=0) return 0;
     unsigned char *def=calloc((size_t)natom,1);
     if(!def) return 0;
     for(int i=0;i<CG.NREC;i++){
-        long long r=CG.RECF[i];
+        long long r=rec_getv(i);
         if(rec_kind(r)!=REC_KIND_LABEL) continue;
         int a=rec_a(r);
         if(a<0||a>=natom) continue;                   /* 域外已被层 1 拦下 */
@@ -8987,7 +9008,7 @@ static int hir_l2_labels(RecDiag *dg){
         def[a]=1;
     }
     for(int i=0;i<CG.NREC;i++){
-        long long r=CG.RECF[i];
+        long long r=rec_getv(i);
         const char *n=hir_l2_name(r);
         if(!n) continue;
         int ix=rec_kind(r)-REC_KIND_INS;
@@ -9088,30 +9109,30 @@ static int hir_l2_selftest(void){
         n++; if(hir_l2_noframe==nof)
                 { bad++; fprintf(stderr,"L2_SELFTEST 不符：无栈帧函数没被记入 noframe 统计\n"); }
     }
-    /* ② 标签唯一 / 本地标签可解析（临时占用 RECF 视图，事后还原） */
-    if(!CG.RECF&&CG.NREC==0){
+    /* ② 标签唯一 / 本地标签可解析（临时占用 RECF slab 视图，事后还原） */
+    if(!CG.RECF_SLABS&&CG.NREC==0){
         int a1=atom_intern("_Lsel_a"), a2=atom_intern("_Lsel_b"), a3=atom_intern("_Lsel_missing");
-        long long *save_recf=CG.RECF; int save_n=CG.NREC;
-        long long R[8]; int k;
+        long long **save_rf=CG.RECF_SLABS; int save_ns=CG.NRECF_SLABS, save_n=CG.NREC;
+        long long R[8]; long long *rv[1]={R}; int k;
         /* 合法：a1 定义，分支到已定义的 a2 */
         k=0;
         R[k++]=rec_pack_ts(REC_KIND_LABEL,a1,0,0,TY_SRC_NA);
         R[k++]=rec_pack_ts(REC_KIND_LABEL,a2,0,0,TY_SRC_NA);
         R[k++]=rec_pack_ts(REC_KIND_INS+beq,a2,rec_bpack(1,2),0,TY_SRC_NA);
-        CG.RECF=R; CG.NREC=k;
+        CG.RECF_SLABS=rv; CG.NRECF_SLABS=1; CG.NREC=k;
         n++; if(hir_l2_labels(NULL)){ bad++; fprintf(stderr,"L2_SELFTEST 不符：合法标签集被判违规\n"); }
         /* 违规 1：同一标签定义两次 */
         k=0;
         R[k++]=rec_pack_ts(REC_KIND_LABEL,a1,0,0,TY_SRC_NA);
         R[k++]=rec_pack_ts(REC_KIND_LABEL,a1,0,0,TY_SRC_NA);
-        CG.RECF=R; CG.NREC=k;
+        CG.NREC=k;
         n++; if(!hir_l2_labels(NULL)){ bad++; fprintf(stderr,"L2_SELFTEST 不符：重复标签未被拒\n"); }
         /* 违规 2：_L 开头的本地标签被引用但未定义 */
         k=0;
         R[k++]=rec_pack_ts(REC_KIND_INS+beq,a3,rec_bpack(1,2),0,TY_SRC_NA);
-        CG.RECF=R; CG.NREC=k;
+        CG.NREC=k;
         n++; if(!hir_l2_labels(NULL)){ bad++; fprintf(stderr,"L2_SELFTEST 不符：悬空本地标签未被拒\n"); }
-        CG.RECF=save_recf; CG.NREC=save_n;
+        CG.RECF_SLABS=save_rf; CG.NRECF_SLABS=save_ns; CG.NREC=save_n;
     }
     hir_l2_quiet=0;
     fprintf(stderr,"HIR_L2_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
@@ -9186,7 +9207,7 @@ static void hir_verify_report(void){
 static int hir_stage_selftest(void){
     int n=0, bad=0;
     RecDiag dg;
-    long long *s_recf=CG.RECF; int s_n=CG.NREC;
+    long long **s_rf=CG.RECF_SLABS; int s_ns=CG.NRECF_SLABS; int s_n=CG.NREC;
     RecBlock *s_bl=CG.BLOCKS; int s_nb=CG.NBLOCKS, s_cb=CG.CAPBLOCKS;
     RecBlock *s_fb=CG.FBLOCKS; int s_nfb=CG.NFBLOCKS;
     int s_freed=CG.HIR_FREED;
@@ -9203,7 +9224,7 @@ static int hir_stage_selftest(void){
 
 #define STAGE_CASE(cond,tag) do{ n++; if(!(cond)){ bad++; fprintf(stderr,"STAGE_SELFTEST 不符：%s\n",tag);} }while(0)
     /* ---- 五档阶段判定 ---- */
-    CG.RECF=NULL; CG.NREC=0; CG.BLOCKS=NULL; CG.NBLOCKS=0; CG.CAPBLOCKS=0;
+    CG.RECF_SLABS=NULL; CG.NRECF_SLABS=0; CG.NREC=0; CG.BLOCKS=NULL; CG.NBLOCKS=0; CG.CAPBLOCKS=0;
     CG.FBLOCKS=NULL; CG.NFBLOCKS=0; CG.HIR_FREED=0;
     STAGE_CASE(hir_stage_of()==HIR_S0_OPEN, "空 CG 应判 S0-OPEN");
     { RecBlock fb1; fb1.recs=&r_beq; fb1.nrec=1; fb1.frame=16; fb1.isfn=1;
@@ -9236,8 +9257,8 @@ static int hir_stage_selftest(void){
         CG.BLOCKS=&ob; CG.NBLOCKS=1;
       }
       /* ---- N3：S2 阶段给块对象 → 必须拒 ---- */
-      { long long rf[1]; rf[0]=rec_pack_ts(REC_KIND_LABEL,0,0,0,TY_SRC_NA);
-        CG.BLOCKS=NULL; CG.NBLOCKS=0; CG.RECF=rf; CG.NREC=1;
+      { long long rf[1]; long long *rfv[1]={rf}; rf[0]=rec_pack_ts(REC_KIND_LABEL,0,0,0,TY_SRC_NA);
+        CG.BLOCKS=NULL; CG.NBLOCKS=0; CG.RECF_SLABS=rfv; CG.NRECF_SLABS=1; CG.NREC=1;
         STAGE_CASE(hir_stage_of()==HIR_S2_CONCAT, "RECF 有货应判 S2-CONCAT");
         dg.stage_bad=0;
         STAGE_CASE(hir_verify_stage(&fb1,HIR_S2_CONCAT,&dg)==HIR_REJECT,
@@ -9247,7 +9268,7 @@ static int hir_stage_selftest(void){
         STAGE_CASE(hir_verify_stage(NULL,HIR_S2_CONCAT,&dg)!=HIR_UNIMPL,
                    "S2 整程序校验不许返回 UNIMPL（两层都已实现）");
       }
-      CG.RECF=NULL; CG.NREC=0;
+      CG.RECF_SLABS=NULL; CG.NRECF_SLABS=0; CG.NREC=0;
     }
     /* ---- N4：S3 —— 已释放后任何校验都必须拒，且不许读已释放内存 ---- */
     CG.HIR_FREED=1;
@@ -9262,7 +9283,7 @@ static int hir_stage_selftest(void){
 #undef STAGE_CASE
 
     /* 复原（自检只在前置空态运行，仍显式还原，防将来挪位置后污染真编译） */
-    CG.RECF=s_recf; CG.NREC=s_n;
+    CG.RECF_SLABS=s_rf; CG.NRECF_SLABS=s_ns; CG.NREC=s_n;
     CG.BLOCKS=s_bl; CG.NBLOCKS=s_nb; CG.CAPBLOCKS=s_cb;
     CG.FBLOCKS=s_fb; CG.NFBLOCKS=s_nfb; CG.HIR_FREED=s_freed;
     hir_l1_quiet=l1q; hir_l2_quiet=l2q; hir_stage_quiet=0;
@@ -9667,7 +9688,7 @@ static void cg_out_release(void){
     for(int b=0;b<CG.NBLOCKS;b++) free(CG.BLOCKS[b].recs);
     free(CG.BLOCKS);
     CG.BLOCKS=NULL; CG.NBLOCKS=0; CG.CAPBLOCKS=0;
-    if(CG.RECF){ free(CG.RECF); CG.RECF=NULL; }
+    if(CG.RECF_SLABS) rec_view_free();
     for(int s=0;s<CG.NREC_SLABS;s++) free(CG.REC_SLABS[s]);
     free(CG.REC_SLABS);
     CG.REC_SLABS=NULL; CG.NREC_SLABS=0; CG.CAPREC_SLABS=0;

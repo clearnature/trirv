@@ -3718,6 +3718,27 @@
     "scope": "19 笔（e168f4f..3169470；origin/cpp-frontend）"
    },
    "decision": "第五段推送完成。下一批按用户裁决：只读降堆审计（Arena 分组 / intern 覆盖 / rec_text 与死字段三件待查）→ 报告 → 用户裁决 A 级范围 → 1–2 项定点降堆（目标 47% 以下）→ 继续 F3-a 剩余覆盖。"
+  },
+  {
+   "batch": "P2 降堆独立批（2026-12-15，用户裁决 P2）：RECF 去单块改 slab 视图（CG.RECF_SLABS；rec_view_new/rec_view_free + rec_getv/rec_setv 两层索引唯一入口；4 处裸 CG.RECF[i] 及 3 处自检改 slab 视图；rec_concat_blocks/rec_finalize 不再申请 total×8 单块大请求）；标准锁 L14（裸 CG.RECF[ == 0、rec_getv 定义恰 1 次、视图片大小 == REC_SLAB、能红自证）；G-BRK-MONOTONIC / I-41 / 审计页 §七–§九",
+   "commit": "本笔（P2）",
+   "src_sha256_16": "2baa90558d6efad6",
+   "lines": 17965,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 22632840,
+   "heap_note": "峰值 22,632,840 / 50,266,112 = 45.02%（基线 24,243,282 = 48.23%，−1,610,442 tryte = −3.20 点）；目标 ≤46.5% 达成；49% 暂停带余量 2,036,074，50% 红线余量 2,500,216；对 M3-06 前基线 23,454,855 累计 −822,015。自举 16/0（243s）。",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "decision": "用户裁决：选 P2（RECF 去单块改 slab 视图），A1/A2 失败教训固化为 G-BRK-MONOTONIC（hard-gates）/ I-41（INVARIANTS）/ 审计页 §七–§九；P2 约束=独立批、不改记录语义与编解码/TRVO/诊断、rec_getv/rec_setv 为唯一访问入口、裸 CG.RECF[ == 0、L14 锁、四闸门任一红即回滚、堆 ≤46.5%。证据：diffid 48/0 + 4/4、ASan/UBSan 0；hir_dual 496/0；L3 stage1/2 各 29/0 + 固定点 PASS；verify 31/0、spec 14/0、ownership 22/0；std_lock 215/0（含 L14 2 项）；heap 22,632,840 = 45.02%；快车道见下批。"
   }
  ]
 }

@@ -624,3 +624,30 @@ X1 预检 **355/513 = 69.2%** 两轨不等 0。**四问复盘**见
 （48.23%，`off[]` 悬崖拆除 + 标签哈希降堆 −589k；49% 带余量 387k 已吃紧）。按用户既定规则建议
 **M4 暂停开新任务、先 M3 后 M4**；F3 剩余退出判据（三个 walker 取代、第二生产者 ≥12 函数）排进
 M3 下一批。
+
+**只读降堆审计 + A1/A2 回滚 + P2 决策（2026-12-15）**：用户裁决做一次只读降堆审计（对照
+LLVM/GCC/rustc 的三件待查：Arena 是否按生命周期分组 / intern 覆盖 / `rec_text` 是否非诊断模式仍
+生成），`tools/heap_phase_probe.py` 已扩展，只改 `tmp/audit_heap/` 插桩副本，生产代码零改动。
+报告 [`arch/heap-slim-audit.md`](arch/heap-slim-audit.md)：三件待查**全部为否**（Arena 已分组且有效、
+长寿池约 174 KB；Type intern 99.84% 命中，case 值不产生类型；`rec_text` 写栈上 `char[512]` 零堆分配），
+并实测峰值来自 assemble 段三项常驻结构（RECF 单块 1.96M + 标签表 1.18M + `prog` 0.94M = 4.22M）。
+A1（`LABS`/`PLABS` 定稿后收缩容量，24,248,880）与 A2（`rec_concat_blocks` 边拷边释放 slab，
+24,244,803）均对基线 24,243,282 无下降，已回滚。**教训固化为 G-BRK-MONOTONIC**
+（`hard-gates.md`「持续：brk 单调」+ 不变量 I-41）：guest `brk` 只增不减，先占后放的优化一律
+无效，降堆必须在峰值前的分配请求上做——减少请求量或改变请求大小；与 G-ALLOC-CLIFF（请求是否
+跨过最大空闲块）分工写明。**用户裁决选 P2**（RECF 去单块改 slab 视图；P3 仅后备）。
+
+**降堆批 P2（2026-12-15，独立批）：RECF 去单块改 slab 视图**——`CG.RECF` 单块改为 `CG.RECF_SLABS`
+slab 视图（`rec_view_new` / `rec_view_free` 按 `REC_SLAB` 2187 条/片分配；`rec_getv` / `rec_setv`
+两层索引 `[i/REC_SLAB][i%REC_SLAB]` 为唯一访问入口）；4 处裸 `CG.RECF[i]`（`hir_verify_record`、
+`hir_l2_labels`×2、`rec_setv`）与三处自检（`hir_l2_selftest` / `hir_stage_selftest`）改用 slab 视图；
+`rec_concat_blocks` / `rec_finalize` 不再申请 `total×8` 单块大请求；记录编解码 / TRVO / 诊断零改。
+**标准锁 L14**（`tests/selfhost_std_lock.py`，+2 项）：裸 `CG.RECF[` 访问 == 0、`rec_getv`/`rec_setv`
+各定义恰 1 次、视图片大小 == `REC_SLAB` 且 `rec_concat_blocks` 走 `rec_view_new`、能红自证。
+**读数**：堆峰值 **24,243,282 = 48.23% → 22,632,840 = 45.02%**（−1,610,442 tryte = −3.20 点；
+验收线 ≤46.5% 达成；49% 暂停带余量约 2.04M、50% 红线余量约 2.50M）；自举 `selfhost_heap` 16/0
+（243s）；分阶段探针 `concat` 后 brk 29,551→35,521,381（+295k，此前 +2.21M）、大请求站点
+20→19（`rec_concat_blocks` 2,208,843 消失）、`postasm` 40,959,964→39,410,092。四闸门：diffid
+48/0 + 4/4、ASan/UBSan 0；L3 stage1/2 各 29/0 + 固定点 PASS；`hir_dual` 496/0；`std_lock` 215/0
+（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道六类全绿。**下一片**：F3-a 剩余覆盖
+（158 回退函数据分类重测再定类；先只读分类→用户裁决→一片→堆实测）。
