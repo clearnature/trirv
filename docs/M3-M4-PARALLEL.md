@@ -181,7 +181,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 | M3-06 F2-a 表达式 IR（标量） | m3 | a–e + 启用修正 + **堆优化**（`b9aed10`，46.31%）已合流；**F2-b 一/二/三片**（形参赋值/返回、局部声明/多语句体、标量调用） | 本笔（F2-b-3） | 47.0 | —— | 双轨 **125/0**（按函数启用断言） |
 | M3-07 F2-b 调用/聚合体 + 撤 `expr_type_adt` | m3 | 待开 | —— | —— | —— | —— |
 | M3-08 F3-a 结构化语句树 + 控制流降级 | m3 | **前十三片**：`if`；`while`/`do-while` + `break`/`continue`；通用标量语句树；`switch` + `for`；指针标量；void 返回函数；成员左值 + 点号成员读；全局标量左值；一侧字面量乘法；char 系与 `_Bool` 标量；void 返回调用；一般调用实参 + `&` 局部/成员；**syscall 调用**；`off[]` 悬崖拆除；标签哈希降堆（0.7） | 本笔（F3-a-13） | 47.97 | —— | 双轨 **496/0**；X1 覆盖 **355/513 = 69.2%**（两轨不等 0） |
-| M3-09 F3-b 帧槽表 + ⑦ HIR L2 | m3 | **两片**：第一片 = ⑦ F1–F3（L2 帧区间双边 [s0-18, s0+frame-18) + 访问宽度端点；自举 90,318 条 + 语料 6,150 条零越界；L2 自检 7 边界例 + 两变异红）；第二片 = **T11 帧槽校验**（发射前槽号范围/类型/落栈自检 `hr_slot_check_walk` + 5 例白盒自检；verify 锁 29→31）；帧槽表本体（`HirSlot` 取代三个 walker）待下一片 | 本笔（F3-b-2） | 48.21 | —— | T11 自检 5/5；verify 锁 31/0 |
+| M3-09 F3-b 帧槽表 + ⑦ HIR L2 | m3 | **三片**：第一片 = ⑦ F1–F3（L2 帧区间双边 + 宽度端点；自举 90,318 条 + 语料 6,150 条零越界；自检 7 边界 + 两变异红）；第二片 = T11 槽校验（`hr_slot_check_walk` + 5 例自检；verify 锁 29→31）；第三片 = **帧槽表本体**（`hr_build_slots` 每函数建 `HirFunction.slots`，`hir_slot_new` 逐槽；T11 改读槽表）；三个 walker 取代待下一片 | 本笔（F3-b-3） | 48.23 | —— | T11 自检 5/5；verify 锁 31/0 |
 | M3-10 F4 类型关口 + N-M4-1…4 + U3 | m3 | 待开 | —— | —— | —— | —— |
 | M4-01 W1a-1 拆枚举撞车 + `_Noreturn` | m4 | 已合流 | `0bf4ab3` | 46.6 | A82 B37 C209 D388 E263 | —— |
 | M4-02 W1a-2 私有化 `CType` + 修 R1 | m4 | 已合流 | `9205158` | 46.6 | A84 B37 C210 D51* E277 | —— |
@@ -599,3 +599,14 @@ Golden 20/0；diffid 48/0 + 4/4、ASan/UBSan 0；L3 固定点 PASS；std_lock 21
 T11 断言（29→31）。**堆**：峰值 **24,236,658 = 48.21%**（本片 +110,736；49% 暂停带余量约 393k）。
 `hir_dual` 496/0；X1 355/513 = 69.2% 两轨不等 0；Golden 20/0；diffid 48/0 + 4/4、ASan/UBSan 0；
 L3 固定点 PASS；std_lock 213/0；快车道 390 秒六类全绿。下一片：帧槽表本体 `HirSlot` 与剩余 L2。
+
+**F3-b 第三片（帧槽表本体，2026-12-15）**：`hr_build_slots` 在每个走 IR 的函数上建
+`HirFunction.slots`——逐 `CG.LOC` 建一条 `HirSlot`（`kind` 按 `i<CG.NFIXED` 分 `H_SLOT_PARAM` /
+`H_SLOT_LOCAL`，`ty` = 语义类型，`align` = `type_align`）；槽号与 `CG.LOC` 下标一一对应（帧槽独立
+编号属最终形态，后续片）。T11 的 `hr_slot_check_walk` 改读 `HirFunction.slots` 判槽号范围与槽类型；
+「是否落栈」仍在契约外的 `CG.LOC[sl].spilled`。自检改为先 `hir_slot_new` 建 3 槽 `HirFunction` 再验
+5 例。`gen_tree_body_via_hir` 结束 `free(fn.slots)`。**堆**：峰值 **24,243,282 = 48.23%**（本片 +6,624；
+49% 暂停带余量约 387k）。`hir_dual` 496/0；X1 355/513 = 69.2% 两轨不等 0；Golden 20/0；verify 锁
+31/0；ownership 22/0；spec 14/0；diffid 48/0 + 4/4、ASan/UBSan 0；L3 固定点 PASS；std_lock 213/0；
+快车道 406 秒六类全绿。**下一片**：三个 walker（`farith_slot_walk` / `sret_slot_walk` /
+`untyped_agg_walk`）的槽表化取代——帧槽表已就位，下一步把 walker 的决策搬进降级期。
