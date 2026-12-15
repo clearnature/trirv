@@ -1,5 +1,9 @@
 # X1 预检：IR 路径对降级 C 的覆盖（2026-12-14）
 
+> **历史快照**：本页是 2026-12-14 的首次预检（23/513 = 4.5%）。当前读数见
+> [`x1-fallback-classify.md`](x1-fallback-classify.md) §九：2026-12-15 P2 后 **355/513 = 69.2%**，
+> 158 回退、UNKNOWN 0、两轨不等 0。
+
 工具：`tools/x1_preflight.py`。方法：77 条 Golden 正例经 `tricpp` 降级成 C，再交给带双轨开关的
 C 前端（`TRV_HIR_EXPR=0/1` + `TRV_HIR_EXPR_STATS`），统计进入 IR 路径的函数数，并核对两轨 `.trvo`
 逐字节相同。

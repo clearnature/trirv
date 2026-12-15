@@ -1,0 +1,57 @@
+# M4 线程文档（现场指针 / 只读任务 / 状态校准）
+
+**开工先读**：本页 + [`M3-M4-PARALLEL.md`](M3-M4-PARALLEL.md)（§三 M4 线、§十二看板 M4 行）+ [`M4-pending.md`](M4-pending.md) + [`rfc/RFC-M4-01-异常展开终结节点.md`](rfc/RFC-M4-01-异常展开终结节点.md)。
+**领地纪律**：M4 批只改 `cpp/`、`tests/trirv_cpp_*`、`tests/routeb_golden.py`、`tests/selfhost_l2*.py`、`docs/M4*`；共享契约（`cc/type.[ch]`、`cc/hir.[ch]`、typed-hir.md 节点清单）只有 M3 侧提交能改且必须引用已受理的 RFC；台账铁律：M4 分支永不写 `docs/progress-ledger.json`。
+
+## 一、现场指针（2026-12-15 晚，按仓库实测校准）
+
+| 项 | 值（实测） |
+|---|---|
+| 主线状态 | **M4-01…M4-07 全部已合流**（`0bf4ab3`、`9205158`、`adf4b27`、`9eadbd4`+`487ce0b`、`487ce0b`、`cf3cb61`、`8b35678`） |
+| W1b 换底 | **已合流**（`9eadbd4` + `487ce0b`）：`cpp/c/cpp_types.h:14` `typedef Type CType;`，`cpp_types.c` 构造函数走 `type_basic/ptr/ref`；census **C 0 / D 0**（总 412：A 84 B 73 E 255）；「W1b 未开始 / 只读盘点」不成立 |
+| RFC-M4-01 | **已受理（2026-12-14 重提后复审通过，条件绑定实现批次）**——不是「被打回待补齐重提」；§六打回 → §七补材料 → §八受理。实现未开始（RFC 索引落地提交 `——`；`cc/hir.h` 无 `H_S_UNWIND`/`H_S_CATCH`；无 `tests/cpp_eh_dual.py`） |
+| X1 合同 | 已冻结（`95efa97`，[`arch/x1-contract.md`](arch/x1-contract.md)）；**实现未开工**，前置 `hir_dual` 覆盖 ≥95% 现为 **69.2%**（355/513；合同里 4.5% / 看板 M4-08 行 54/513=10.5% 是旧读数，已校准） |
+| X2 | T1/T1p/T2 分级开闸（5+7+6 例），阻塞于 X1 |
+| W4 | oracle 已冻结（`cecf8b4`）；W4a Python 引用已收（`tools/audit_iter.py` 需 `TRV_LEGACY_PY_FRONTEND=1`）；`cpp/src` 目录与 `transpiler.py` 仍在（被若干 tests/tools 引用），删除阻塞于 X1–X2，且须独立批 + 全量 |
+| M4-pending 真缺口 | 见 §三盘点；`N-M4-1..4` / `G-M4-1..3` / `G-M4-4` C 侧已收回 M3（仍待 M3-10） |
+| 堆 | M4 批只读任务堆增量 0；W1b 之后 `cpp/` 未再动堆；当前 22,632,840 = 45.03%（M3 P2 后） |
+
+## 二、原子任务表（F3-a 期间 M4 只做只读，不写代码）
+
+| ID | 任务 | 状态 | 产物 / 判据 |
+|---|---|---|---|
+| **M4-T1** | 状态校准：看板 M4-08 行旧读数、`arch/x1-contract.md` 旧 4.5%、RFC 状态表述、`M4-pending` 状态对照 | 本批（docs） | 只改事实不改排期规则；校准值写 355/513 = 69.2%、RFC 受理/实现未开始、W1b 已合流 |
+| **M4-T2** | RFC-M4-01 实现预备审计（只读） | 本批（docs） | 新建 [`arch/rfc-m4-01-impl-preflight.md`](arch/rfc-m4-01-impl-preflight.md)（≤200 行）：生产者落点（`cpp/c/cpp_lower_eh.c`/`cpp_lower_eh_stmt.c`）、消费者落点（`cc/cc.c` 语句分派、`cc/hir.c` 规格表、`H_STMT_BASE+32/33` + `hir_unwind` 宏）、T3 语料清单与 `tests/cpp_eh_dual.py` 设计、verify 锁两行 + `--red`、堆预算与实测方案；不写实现代码 |
+| **M4-T3** | M4-pending 真缺口盘点（只读） | 本批（docs） | 新建 [`arch/m4-pending-audit.md`](arch/m4-pending-audit.md)：逐项标「已做 / 已转 M3 / 真待做 / 阻塞于 X1」 |
+| M4-09（后置） | RFC-M4-01 同批实现（生产者 + 消费者） | 待触发 | 前置 F3 已满足；须同一提交带 `RFC-M4-01`、`cpp_eh_dual.py` 启用断言 + 字节恒等、verify 锁两行、失败回滚、不得降级为 terminate；堆在 F2-b 剩余预算内并按三类数字记账 |
+| M4-10（后置） | X1 实现（`TRV_CPP_IR=1` IR 直出，T0→T1→T1p→T2 逐字节） | 阻塞 | 阻塞于 `hir_dual` 覆盖 ≥95%（现 69.2%，M3 F3-a 收尾）与堆 ≤49% |
+| M4-11（后置） | X2 分级开闸（T1/T1p/T2） | 阻塞 | 阻塞于 X1 |
+| M4-12（后置） | W4 删 `cpp/src` + `transpiler.py`（独立批） | 阻塞 | 阻塞于 X1–X2；删除前清引用、独立提交、全量 |
+| M4-13（后置） | M4-pending 真缺口（N-M4-5 musl / N-M4-6 C23 / N-M4-7 调试 / G-M4-4 C++ 侧 / 图与矩阵） | 待开 | 逐项按三对应（图 + 不变量 + 矩阵）销项 |
+
+## 三、M4-pending 真缺口（摘要；逐项对照见 [`arch/m4-pending-audit.md`](arch/m4-pending-audit.md)）
+
+| 项 | 状态 |
+|---|---|
+| 图 1 C23 特性阶段分布 / C23 关键字语义不变量（N-M4-6） | 真待做（`c11_c23_cc.py` 32 项部分覆盖） |
+| 图 2 浮点数据流 / 浮点折叠一致（N-M4-1 / G-M4-1） | 收回 M3 F4/F1（待 M3-10） |
+| 图 3 musl 边界 / N-M4-5 不污染核心 | 真待做 |
+| 图 4 ABI 边界独立成页 / 调用签名匹配（N-M4-2 / G-M4-2） | 收回 M3 F4 |
+| 图 4 sret 类型一致（N-M4-4） | 收回 M3 F4 T8 |
+| 图 4 `.trvo` 解码一致（N-M4-3 / G-M4-3） | 收回 M3 F4 |
+| 图 4 调试信息与优化 Pass 交互（N-M4-7） | 真待做 |
+| 形态矩阵（浮点 / C23 / ABI） | 浮点阻塞于 M3.5 TF45 解封；C23/ABI 待建 |
+| 性能待办（`type_compatible` 结构化回退） | 记档，不预建缓存 |
+
+## 四、门禁（M4 批）
+
+- 每个代码批：Golden 130（`tests/routeb_golden.py` 20/0）、census（`tools/cpp_ctype_census.py` C/D 0）、`selfhost_l2_tcc.py`（77 正/53 反/0 FAIL）、diffid 48/0 + 4/4 + ASan 0、L3 26+/固定点、`std_lock`、快车道。
+- RFC-M4-01 实现批另加：`tests/cpp_eh_dual.py` 启用断言（unwind/catch 计数）+ 逐字节恒等；terminate 负例（`test46d_try_nocatch` main 134）；`tests/cc_hir_verify_lock.py` 两行规格 + `--red`。
+- 只读批（本批）：只验文档存在、锚点、无代码改动（`git diff --stat` 无 `.c/.h`）。
+
+## 五、更新规则
+
+1. 每批 M4 改动：看板 M4 行状态/提交/读数、对应报告页、必要时的 `docs/M4-pending.md` 销项。
+2. 只读批不改代码、不进 `progress-ledger.json`（台账铁律）。
+3. RFC 状态流转：文首状态行 + `docs/rfc/README.md` 索引同批更新；实现/验证提交必须由 M3 侧发且带 RFC 编号。
+4. 同步点（S4 前）跑跨线联合门禁并刷新四份台账（`INVARIANTS.md`、`hard-gates.md`、`M4-pending.md`、`M3-M4-PARALLEL.md`）。
