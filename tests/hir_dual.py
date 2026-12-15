@@ -233,6 +233,10 @@ CASES = [
                           "int f(struct S *p, int v){ p->m = v; return 0; }\nint main(void){ return 0; }\n", True),
     ("bool_cast", "int f(int x){ return (_Bool)x; }\nint main(void){ return 0; }\n", True),
     ("bool_param_ret", "_Bool f(_Bool b){ return b; }\nint main(void){ return 0; }\n", True),
+    # F3-a 第十三片：syscall 调用进慢路径（ECALL 直发）
+    # syscall 需要原型（无原型时 call_ret_adt 为空 → 回退是既有语义）
+    ("syscall_exit", "void exit(int code);\nint f(int x){ if (x) exit(134); return 0; }\nint main(void){ return f(0); }\n", True),
+    ("syscall_exit_only", "void exit(int code);\nint f(void){ exit(134); return 0; }\nint main(void){ return 0; }\n", True),
     # F3-a 第十二片：一般调用实参（cast / bin / member / 取地址）走慢路径 + &local / &member
     ("call_arg_member", "struct S { int val; };\nint g(int x){ return x; }\n"
                         "int f(struct S *s){ return g(s->val); }\nint main(void){ return 0; }\n", True),

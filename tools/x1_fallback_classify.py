@@ -101,7 +101,7 @@ static void xw_call(Node *n,int pos,const char *ctx){
     if(!n->s||!n->cx){ xw("call-shape:shapeless"); return; }
     if(!strcmp(n->s,"__builtin_tri_lit")){ xw("call-shape:builtin"); return; }
     if(n->s[0]=='('){ xw("call-shape:indirect"); return; }
-    if(syscall_no(n->s)>=0){ xw("call-shape:syscall"); return; }
+    /* 第十三片：syscall 调用已放开（慢路径 + ECALL）——继续检查实参 */
     if(findloc(n->s)!=NULL||global_find(n->s)!=NULL){ xw("call-shape:indirect"); return; }
     if(!is_known_fn(n->s)){ xw("call-shape:unknown"); return; }
     if(fn_is_variadic(n->s)) xw("call-shape:variadic");
@@ -423,8 +423,8 @@ static void xw_function(Node *f,int hbase){
 '''
 # 标签 → 可独立成片的切片。已落地的切片（谓词放开后相关标签不再出现）：PTR-SCALAR
 # （指针标量，F3-a 第五片）、VOID-FN（F3-a 第六片）、MEMBER（第七片）、GLOBAL-WRITE（第八片）、
-# MUL-LIT（第九片）、CHAR-BOOL（第十片：char 系 + _Bool 标量）、VOID-CALL（第十一片）。
-# 指针算术与 int→指针强转各留一片。
+# MUL-LIT（第九片）、CHAR-BOOL（第十片）、VOID-CALL（第十一片）、CALL-ARG-EXPR（第十二片）、
+# SYSCALL（第十三片）。指针算术与 int→指针强转各留一片。
 # est 是对 cc.c 净增行数的估计（不是实测），只用于量级判断；
 # 匹配：以 ":" 结尾的前缀匹配，其余精确匹配；":char" / ":bool" 是子串匹配。
 SLICES = [
@@ -434,7 +434,6 @@ SLICES = [
     ("GLOBAL-UNKNOWN", 10, ("var:unknown",)),
     ("DEREF-WRITE", 20, ("assign-lvalue:deref",)),
     ("TERNARY", 40, ("ternary",)),
-    ("SYSCALL", 40, ("call-shape:syscall",)),
     ("CALL-ARG-EXPR", 50, ("call-arg-expr:",)),
     ("CALL-POS", 60, ("call-pos:",)),
     ("INDEX-RUNTIME", 50, ("index:subscript-not-nonneg-literal", "index:local-base", "index:base-var")),

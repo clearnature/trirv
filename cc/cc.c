@@ -13118,9 +13118,10 @@ static int hir_call_fast_ok(Node *n){
     if(!n||n->k!=N_CALL||!n->s||!n->cx) return 0;
     if(!strcmp(n->s,"__builtin_tri_lit")) return 0;
     if(n->s[0]=='(') return 0;                        /* 间接调用形态：本片回退 */
-    if(syscall_no(n->s)>=0) return 0;
     if(findloc(n->s)!=NULL||global_find(n->s)!=NULL) return 0;   /* 变量同名=fn-ptr 语义 */
-    if(!is_known_fn(n->s)||fn_is_variadic(n->s)) return 0;
+    if(syscall_no(n->s)<0){                          /* syscall 不经 is_known_fn：按编号直发 ECALL */
+        if(!is_known_fn(n->s)||fn_is_variadic(n->s)) return 0;
+    }
     if(n->cx->nargs>8) return 0;
     /* F3-a 第十一片：void 返回的调用也可走快速通道（语句位置的 g(); 与 return g(); 都走它）。
      * 旧路径 eval_call 对返回类型不做限制，按同一套实参/结果协议发码；返回 void 时结果寄存器
@@ -13741,7 +13742,8 @@ static int hr_emit_expr(HirNode *n){
         int d0=CG.TDN, i, a0ix=-1, r;
         int direct_here=CG.A0_DIRECT;
         if(!c||!name){ fprintf(stderr,"trirv_cc: internal: HIR 调用缺被调名\n"); exit(1); }
-        int fast=1;
+        int sn=syscall_no(name);
+        int fast=(sn<0);
         for(i=0;i<c->nargs&&fast;i++)
             if(c->args[i]->op!=H_CONST&&c->args[i]->op!=H_LOCAL) fast=0;
         CG.A0_DIRECT=0;
@@ -13771,7 +13773,8 @@ static int hr_emit_expr(HirNode *n){
                 CG.TDN=d0;
             }
             for(i=0;i<c->nargs;i++) load_off(10+i,8,arg_stage+i*9,slot_int_t());
-            emit_jal(RA,name);
+            if(sn>=0){ load_imm(A7,sn); emit0("ECALL"); }   /* 镜像 eval_call：syscall 固定慢路径 + ECALL */
+            else emit_jal(RA,name);
         }
         CG.A0_DIRECT=direct_here;
         for(i=0;i<d0;i++) if(CG.TPOOL[i]==10){ a0ix=i; break; }
