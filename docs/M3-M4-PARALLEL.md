@@ -644,10 +644,24 @@ slab 视图（`rec_view_new` / `rec_view_free` 按 `REC_SLAB` 2187 条/片分配
 `rec_concat_blocks` / `rec_finalize` 不再申请 `total×8` 单块大请求；记录编解码 / TRVO / 诊断零改。
 **标准锁 L14**（`tests/selfhost_std_lock.py`，+2 项）：裸 `CG.RECF[` 访问 == 0、`rec_getv`/`rec_setv`
 各定义恰 1 次、视图片大小 == `REC_SLAB` 且 `rec_concat_blocks` 走 `rec_view_new`、能红自证。
-**读数**：堆峰值 **24,243,282 = 48.23% → 22,632,840 = 45.02%**（−1,610,442 tryte = −3.20 点；
-验收线 ≤46.5% 达成；49% 暂停带余量约 2.04M、50% 红线余量约 2.50M）；自举 `selfhost_heap` 16/0
+**读数**：堆峰值 **24,243,282 = 48.23% → 22,632,840 = 45.03%**（−1,610,442 tryte = −3.20 点；
+验收线 ≤46.5% 达成；49% 暂停带余量约 2.00M、50% 红线余量约 2.50M）；自举 `selfhost_heap` 16/0
 （243s）；分阶段探针 `concat` 后 brk 29,551→35,521,381（+295k，此前 +2.21M）、大请求站点
 20→19（`rec_concat_blocks` 2,208,843 消失）、`postasm` 40,959,964→39,410,092。四闸门：diffid
 48/0 + 4/4、ASan/UBSan 0；L3 stage1/2 各 29/0 + 固定点 PASS；`hir_dual` 496/0；`std_lock` 215/0
 （含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道六类全绿。**下一片**：F3-a 剩余覆盖
 （158 回退函数据分类重测再定类；先只读分类→用户裁决→一片→堆实测）。
+
+**P2 后 X1 只读分类重测（2026-12-15）**：`tools/x1_preflight.py` 仍为 **355/513 = 69.2%**（两轨
+不等 0）；`tools/x1_fallback_classify.py` 只读分类 **158 回退、UNKNOWN 0**（报告
+[`arch/x1-fallback-classify.md`](arch/x1-fallback-classify.md) §九）。关键读数：`SMALL` 89 函数 /
+446 节点里 `addr:agg` 303 是主因；`CALL-ARG-EXPR` 67 函数 / 276 节点里 `call-arg-expr:addr` 267
+与它同源；被 1 片单独阻断的仅 21 个函数（`SMALL` 8、`CALL-POS` 6、`TERNARY` 4、`DEREF-WRITE` 3），
+其余 137 个被 2–8 片阻断（深度 2/3/4/5/6/8 = 30/47/47/10/2/1）。放开模拟（贪心）：`SMALL`(+8)→
+`CALL-POS`(+12)→`TERNARY`(+4)→`AGG-LOCAL`(+4)→`CALL-ARG-EXPR`(+50，**84.4%**)→`AGG-ABI`(+8)→
+`DEREF-WRITE`(+6)→`SELF`(+5)→`PTR-CAST`(+4)→`PTR-ARITH`(+1)→`INDEX-WRITE`(0)→`INDEX-RUNTIME`(0)→
+`GLOBAL-ARRAY`(+34，**95.7%**)→`GLOBAL-UNKNOWN`(+20)→`ADDR-LOCAL`(+2，100%)；全绿估计 710 行 ≈
+堆 +511k…+1,377k（中位 +1,015k）。P2 后 49% 暂停带余量 **1,997k**、50% 红线余量 **2,500k**，按中位
+估计剩余全绿已能装进暂停带内（每片仍须实测）。**待用户裁决下一片**：最大单一根因是「取聚合体局部
+地址 `&agg`」（`addr:agg` 303 + `call-arg-expr:addr` 267 同源，横跨 `SMALL` 与 `CALL-ARG-EXPR`）；
+便宜候选为 `GLOBAL-ARRAY`（+34，15 行）与 `CALL-POS`（+12，60 行）。

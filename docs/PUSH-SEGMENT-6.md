@@ -19,7 +19,7 @@
 | `60785f1` | docs: backfill the segment-5 push result (241/241 in 908.9s, e168f4f..3169470) |
 | `2a0e543` | docs: record the read-only heap-slim audit (arena grouping, interning, rec_text) |
 | `87a4cd4` | docs: record the two failed A-level heap attempts and the three options |
-| `5a5e33a` | perf: turn RECF into a slab view (heap 48.23% -> 45.02%) |
+| `5a5e33a` | perf: turn RECF into a slab view (heap 48.23% -> 45.03%) |
 | `d097ead` | docs: record G-BRK-MONOTONIC, I-41 and the P2/P3 decision |
 
 ## 三、本段关键数字
@@ -37,7 +37,7 @@
   `REC_SLAB` = 2187 条/片）；`rec_getv` / `rec_setv` 两层索引为唯一访问入口；4 处裸 `CG.RECF[i]`
   与三处自检改 slab 视图；`rec_concat_blocks` / `rec_finalize` 不再申请 `total×8` 单块大请求；
   记录编解码 / TRVO 输出 / 诊断零改。
-- **P2 堆读数**：峰值 **24,243,282 = 48.23% → 22,632,840 = 45.02%**（**−1,610,442 tryte = −3.20 点**；
+- **P2 堆读数**：峰值 **24,243,282 = 48.23% → 22,632,840 = 45.03%**（**−1,610,442 tryte = −3.20 点**；
   验收线 ≤46.5% 达成；49% 暂停带余量约 2.04M tryte、50% 红线余量约 2.50M）；`selfhost_heap` 16/0
   （243s）。分阶段探针：`concat` 后 brk 35,521,381（`+295k`，此前 `+2.21M`）、大请求站点
   20 → **19**（`rec_concat_blocks` 2,208,843 消失）、`postasm` 40,959,964 → **39,410,092**。
