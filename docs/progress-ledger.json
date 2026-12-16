@@ -4019,6 +4019,43 @@
     "docs"
    ],
    "decision": "用户裁决：SMALL-3 后下一片 SMALL-4（indirect 间接调用）。实测解锁 +1（与盘点一致）：test24 _ZN5Shape8describeEv（(*(struct Shape_v **)this_)->area(this_)）。X1 覆盖 388/513=75.6% → 389/513=75.8%；回退 125→124、UNKNOWN 0。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 589/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。代码净 +26 行。堆探针已补（18 站点不变）。"
+  },
+  {
+   "batch": "第十段推送记录（2026-12-16）：SMALL-4（(*target)(...) 间接调用）；pre-push 全量 241/241（875.0s）",
+   "commit": "本笔（第十段推送回填；被推的冻结笔为 ab4a7a5）",
+   "src_sha256_16": "845bfc7d8b74b335",
+   "lines": 18152,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21392388,
+   "heap_note": "源码未变，峰值沿用 SMALL-4 的 21,392,388 = 42.56%（49% 暂停带余量 3,238,006，50% 红线余量 3,740,668）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 241,
+    "pass": 241,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 875.0,
+    "log": "tmp/s4_push.log",
+    "note": "本段唯一一次全量：pre-push 按代码面变更分流实跑。"
+   },
+   "push": {
+    "remote_sha": "ab4a7a5",
+    "time": "2026-12-16",
+    "scope": "2 笔（c5ae625..ab4a7a5；origin/cpp-frontend）"
+   },
+   "decision": "第十段推送完成。按队列下一片 SMALL-2（member:self，先只读确认地址求值语义 → 定 A/B）。"
   }
  ]
 }
