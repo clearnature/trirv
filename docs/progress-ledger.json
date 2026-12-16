@@ -3835,6 +3835,28 @@
     "scope": "4 笔（d097ead..3336f21；origin/cpp-frontend）"
    },
    "decision": "第七段推送完成。下一步候选（待用户裁决）：GLOBAL-UNKNOWN（20 仅此片、~10 行、堆 +7…19k）或 ADDR-AGG 家族（addr:agg 303 + call-arg-expr:addr 267）；每片走五步模板（只读盘点→红锁→GREEN→四闸门→落账提交）。"
+  },
+  {
+   "batch": "F3-a 第十五片（GLOBAL-UNKNOWN，2026-12-15）：函数名作值退化为符号地址进双轨——hir_expr_tree 的 N_VAR 在 global_find 不到时放行 is_known_fn(n->s)，hr_lower 对 is_known_fn 符号返回 H_SYM（镜像 eval_leaf 的 tacq()+ADDI r,ZERO,name）；G-ALLOC-CLIFF 紧随修复：REC_SLAB 2187→729（视图 slab 请求 19,701 撞 19,683 空洞差 18 tryte → 6,579 可落洞，峰值 −626,265）；hir_dual +4 例（3 启用+1 回退对照）红 532/3 → 绿 535/0；分类器 SLICES 移除 GLOBAL-UNKNOWN（入 landed 名单）",
+   "commit": "本笔（F3-a-15）",
+   "src_sha256_16": "4d148c1695e27596",
+   "lines": 17977,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21987765,
+   "heap_note": "峰值 21,987,765 / 50,266,112 = 43.74%（片前 22,614,030 = 44.99%，Δ −626,265 含 REC_SLAB 悬崖修复；若不含修复曾实测 22,714,893 = 45.19% 超 100k 预算 +100,863 → 按 G-ALLOC-CLIFF 停查）；49% 暂停带余量 2,642,629、50% 红线余量 3,145,291；对 M3-06 前基线累计 −1,467,090。自举 16/0。",
+   "census": [
+    "cc",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "用户裁决：按队列直接推进 GLOBAL-UNKNOWN（20 仅此片函数、~10 行）。红锁 532/3 → 绿 535/0（hir_dual 新增 4 例）。X1 覆盖 355/513=69.2% → 375/513=73.1%（+20 与预测一致）；回退 158→138、UNKNOWN 0，GLOBAL-UNKNOWN 切片行消失。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 535/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0。堆：首测 22,714,893 = 45.19%（+100,863 超 100k 预算）触发 G-ALLOC-CLIFF 停下 → heap_phase_probe --big 8192 定位 rec_view_new 19,701 撞 19,683 空洞（差 18 tryte=2 字头）20 次 grew → REC_SLAB 改 729 后 21,987,765 = 43.74%（−626,265）；堆探针待复测入账。"
   }
  ]
 }

@@ -277,3 +277,27 @@ UNKNOWN 0**）。队列顺序是第五片之后各片落地后的余量，**非�
 
 **下一片候选**：`GLOBAL-UNKNOWN`（20 函数仅此片、~10 行，是当前最便宜的边际）或 `ADDR-AGG` 家族
 （最大单一根因，`SMALL` 303 + `CALL-ARG-EXPR` 267 同源）；待用户裁决。
+
+## 十一、GLOBAL-UNKNOWN 片（F3-a-15）落地后的重测（2026-12-15）
+
+`tools/x1_preflight.py`：**355/513 = 69.2% → 375/513 = 73.1%**（+20 函数，与 §十 贪心第 1 步
+预测完全一致；两轨不等 0）。`tools/x1_fallback_classify.py`（`rows_f3a15.json`，切片表已移除
+GLOBAL-UNKNOWN）：
+
+- **回退 158 → 138、UNKNOWN 0**；`GLOBAL-UNKNOWN` 切片行消失，`var:unknown` 标签清空。
+- 被它单独阻断的 20 个虚表构造函数（`Shape_ctor`/`Square_ctor`/`VA_ctor`/`VB_ctor`/`D_ctor`/
+  `Base_ctor`/`Thr_ctor`/`Animal_ctor`/`Dog_ctor`/`Cat_ctor` 等）全部转 IR 路径。
+- 贪心重排（138 回退）：`SMALL`(+8, 74.7%) → `CALL-POS`(+12, **77.0%**) → `TERNARY`(+4, 77.8%) →
+  `AGG-LOCAL`(+4, 78.6%) → `CALL-ARG-EXPR`(+50, **88.3%**) → `AGG-ABI`(+8) → `DEREF-WRITE`(+6) →
+  `SELF`(+5) → `PTR-CAST`(+4) → `ADDR-LOCAL`(+2) → `PTR-ARITH`(+1) → `INDEX-WRITE`(0) →
+  `INDEX-RUNTIME`(+34, **100.0%**)；全绿估计 685 行 ≈ 堆 +493k…+1,328k（中位 979k）。
+
+**G-ALLOC-CLIFF 记录（本片必读）**：落地 GLOBAL-UNKNOWN 后首次堆实测 **22,714,893 = 45.19%**
+（较片前 +100,863，超 100k 预算 863）→ 按修正 2 **停下按 G-ALLOC-CLIFF 排查**。`heap_phase_probe --big 8192`
+定位：`rec_view_new` 的 113 个视图 slab 请求为 19,701 tryte（`REC_SLAB=2187`×9 + 18 头），其中
+20 次撞上恰好 19,683 tryte 的空闲块（19,683 = 2187×9，差 18 tryte = 2 个块头字）→ 首次适配失败、
+brk 每次 +19,701 共 +394,020。本片记录数 +69 条使空洞序列错位、上一片恰好躲过的洞这次踩中。
+修复：**`REC_SLAB` 2187 → 729**（3^6；请求 6,579 tryte，远小于常见空洞）→ 峰值
+**21,987,765 = 43.74%**（较片前 −626,265；49% 带余量 2,642,629）。
+
+**下一片**：按队列 `CALL-POS`（+12 函数、~60 行、≤100k）。

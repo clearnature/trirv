@@ -319,6 +319,17 @@ CASES = [
                                     "int main(void){ return 0; }\n", False),
     ("global_array_cast_fallback", "int a[3];\nint *f(void){ return (int *)a; }\n"
                                    "int main(void){ return 0; }\n", False),
+    # F3-a 第十五片 GLOBAL-UNKNOWN：函数名作值退化为符号地址（镜像 eval_leaf 的 is_known_fn 分支）
+    ("global_unknown_fn_member", "struct V { int (*area)(void *slf); };\nstruct V v;\n"
+                                 "int h(void *slf){ return 0; }\n"
+                                 "int f(void){ v.area = h; return 0; }\nint main(void){ return 0; }\n", True),
+    ("global_unknown_fn_global_ptr", "int h(int x){ return x + 1; }\nint (*gp)(int);\n"
+                                     "int f(void){ gp = h; return 0; }\nint main(void){ return 0; }\n", True),
+    ("global_unknown_fn_typedef_ret", "typedef int (*F)(int);\nint h(int x){ return x + 1; }\n"
+                                      "F f(void){ return h; }\nint main(void){ return 0; }\n", True),
+    # 回退对照：函数名参与算术/调用（旧路径对后者也不支持）仍走旧路径
+    ("global_unknown_fn_call_ok", "int h(int x){ return x + 1; }\nint f(void){ return h(1); }\n"
+                                  "int main(void){ return 0; }\n", True),
 ]
 
 

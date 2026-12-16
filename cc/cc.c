@@ -8198,7 +8198,7 @@ static void reloc_resolve(int after_asm){
  * B1 阶段：emitf 仍格式化文本，rec_from_line 立即解析成记录并做往返校验；
  * 汇编/导出按记录 rec_text 还原原文，走既有 asm_line/tvo_export_line 路径
  * （B2 再去掉 format+parse）。RAW 回退保证任何非规范行逐字节保留。 */
-#define REC_SLAB 2187
+#define REC_SLAB 729   /* G-ALLOC-CLIFF（F3-a-15）：视图 slab 请求 729×9+18=6,579；旧 2187×9+18=19,701 差 18 撞 19,683 空洞 */
 #define REC_BIAS 797161
 #define REC_KIND_EMPTY 0
 #define REC_KIND_LABEL 1
@@ -13230,7 +13230,8 @@ static int hir_expr_tree(Node *n){
     if(n->k==N_VAR){
         { LocVar *lv=findloc(n->s);
           if(lv) return lv->adt && hir_scalar_word(lv->adt); }
-        { Global *g=global_find(n->s); if(!g) return 0;
+        { Global *g=global_find(n->s);
+          if(!g) return is_known_fn(n->s);   /* F3-a-15 GLOBAL-UNKNOWN：函数名作值 → 符号地址 */
           if(g->adt&&type_kind(g->adt)==TY_ARRAY) return 1;   /* F3-a-14 GLOBAL-ARRAY：全局数组名退化为首地址 */
           if(g->adt&&(type_kind(g->adt)==TY_STRUCT||type_kind(g->adt)==TY_UNION)) return 0;   /* 结构体/联合体按地址：本组暂不收值 */
           return 1; }
@@ -14293,7 +14294,14 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         Global *g=global_find(v->s);
         HirWord w;
         HirNode *sym;
-        if(!g) return NULL;
+        if(!g){
+            if(n->k!=N_VAR||!is_known_fn(v->s)) return NULL;   /* F3-a-15 GLOBAL-UNKNOWN：函数名作值 */
+            memset(&w,0,sizeof w);
+            sym=hir_sym(hc,v->s,w);
+            if(!sym) return NULL;
+            sym->ty=expr_type_adt(n);
+            return sym;
+        }
         memset(&w,0,sizeof w);
         sym=hir_sym(hc,v->s,w);
         sym->ty=type_ptr(CX.types,g->adt,0);

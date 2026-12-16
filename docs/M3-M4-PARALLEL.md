@@ -685,3 +685,16 @@ slab 视图（`rec_view_new` / `rec_view_free` 按 `REC_SLAB` 2187 条/片分配
 L3 stage1/2 各 29/0 + 固定点 PASS；`hir_dual` 523/0；`std_lock` 215/0（含 L14）；verify 31/0、
 spec 14/0、ownership 22/0；快车道六类全绿。**下一片待裁决**：`GLOBAL-UNKNOWN`（20 仅此片、~10 行）
 或 `ADDR-AGG` 家族。
+
+**F3-a 第十五片（GLOBAL-UNKNOWN，2026-12-15）**：函数名作值（`Shape_vt.area = _ZN5Shape4areaEv` 等
+虚表构造，20 个仅此片阻断的函数）进双轨。`hir_expr_tree` 的 N_VAR 在 `global_find` 不到时放行
+`is_known_fn(n->s)`；`hr_lower` 对 `is_known_fn` 符号返回 `H_SYM`（镜像 `eval_leaf` 的
+`tacq()+ADDI r,ZERO,name`）。`tests/hir_dual.py` 新增 4 例：3 启用（成员函数指针赋值/全局函数指针
+赋值/typedef 函数指针返回）+ 1 回退对照（函数调用走 fast path）；红锁 532/3 → 绿 **535/0**。分类器
+移除 GLOBAL-UNKNOWN 切片。**读数**：X1 覆盖 **355/513 = 69.2% → 375/513 = 73.1%**（+20，与贪心
+第 1 步预测一致；两轨不等 0）；回退 **138**、UNKNOWN 0。**G-ALLOC-CLIFF 事件**：首测堆
+**22,714,893 = 45.19%**（+100,863 超 100k 预算）→ 按修正 2 停下；`heap_phase_probe --big 8192`
+定位 `rec_view_new` 19,701 请求撞 19,683 空洞（差 18 tryte=2 块头字）20 次 grew；修复 **`REC_SLAB`
+2187→729**（请求 6,579）→ 峰值 **21,987,765 = 43.74%**（−626,265）。四闸门（修复后重验）：diffid
+48/0 + 4/4 + ASan/UBSan 0；L3 29/0×2 + 固定点 PASS；`hir_dual` 535/0；`std_lock` 215/0；verify
+31/0、spec 14/0、ownership 22/0；快车道见批内。**下一片**：按队列 `CALL-POS`（+12，~60 行）。
