@@ -13317,7 +13317,16 @@ static int hir_expr_tree(Node *n){
         int arith = !strcmp(op,"+")||!strcmp(op,"-")||!strcmp(op,"*")
                  || !strcmp(op,"/")||!strcmp(op,"%");
         int cmp = hir_cmp_op(op)>=0;
-        if(!arith&&!cmp) return 0;
+        int logic = !strcmp(op,"&&")||!strcmp(op,"||");
+        if(!arith&&!cmp&&!logic) return 0;
+        if(logic){
+            /* F3-a 第十六片 SMALL-1：&& / || 短路。旧路径 eval_bin 的整数侧发射
+             * （SLTU 真值 + 分支 + 落 0/1）逐条镜像；浮点真值（emit_ftruth）与复数
+             * 本片不接，仍回退。 */
+            if(float_truth_ok(NULL,expr_type_adt(n->l),NULL)
+               ||float_truth_ok(NULL,expr_type_adt(n->r),NULL)) return 0;
+            if(expr_has_cx_part(n->l)||expr_has_cx_part(n->r)) return 0;
+        }
         if(!strcmp(op,"*")){
             int l=n->l&&n->l->k==N_NUM, r=n->r&&n->r->k==N_NUM;
             if(l!=r){
@@ -14116,6 +14125,25 @@ static int hr_emit_expr(HirNode *n){
                 return d;
             }
         }
+        if(n->op==H_BIN&&(n->sub==H_OP_AND||n->sub==H_OP_OR)){
+            /* F3-a 第十六片 SMALL-1：镜像 eval_bin 的 && / || 短路发射（整数真值侧）。
+             * 谓词把浮点真值/复数排除在外；标签创建序（short→logic）与旧路径一致。 */
+            int a=hr_emit_expr(n->a);
+            int d=dstof(a);
+            emit_rr("SLTU", d, ZERO, a);
+            char *shortl=newlbl("short"), *endl=newlbl("logic");
+            emit_branch(n->sub==H_OP_AND?"BEQ":"BNE", d, ZERO, shortl);
+            int b=hr_emit_expr(n->b);
+            int bd=dstof(b);
+            emit_rr("SLTU", bd, ZERO, b);
+            if(bd!=d) emit_ri("ADDI", d, bd, 0);
+            emit_jal(ZERO, endl);
+            lbl(shortl);
+            emit_ri("ADDI", d, ZERO, n->sub==H_OP_AND?0:1);
+            lbl(endl);
+            CG.TDN=d0+1;
+            return d;
+        }
         int a=hr_emit_expr(n->a);
         int b=hr_emit_expr(n->b);
         int d=in_tpool(a)?a:(in_tpool(b)?b:tacq());
@@ -14378,7 +14406,8 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         if(cmp>=0) return hir_cmp(hc,0,cmp,a,b);
         {
             int sub = !strcmp(n->s,"+")?H_OP_ADD:!strcmp(n->s,"-")?H_OP_SUB:
-                      !strcmp(n->s,"*")?H_OP_MUL:!strcmp(n->s,"/")?H_OP_DIV:H_OP_MOD;
+                      !strcmp(n->s,"*")?H_OP_MUL:!strcmp(n->s,"/")?H_OP_DIV:
+                      !strcmp(n->s,"&&")?H_OP_AND:!strcmp(n->s,"||")?H_OP_OR:H_OP_MOD;
             return hir_bin(hc,sub,a,b);
         }
     }

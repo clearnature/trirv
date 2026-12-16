@@ -324,3 +324,16 @@ brk 每次 +19,701 共 +394,020。本片记录数 +69 条使空洞序列错位�
 **处置（按用户规则：≥5 个独立小形态 → 拆片）**：拆为 `SMALL-1`（member:self）、`SMALL-2`（`&&`/`||`）、
 `SMALL-3`（incdec）、`SMALL-4`（indirect；可排 CALL-POS 后）；`mul-lit-chain` 出队单独确认。
 合计 6–8 solo 函数（不含 mul-lit-chain 的 2 个），`SMALL + CALL-POS` 完整放开仍是 +20 → 77.0%。
+
+## 十三、SMALL-1 片（&& / || 短路，F3-a-16）落地后的重测（2026-12-16）
+
+`tools/x1_preflight.py`：**375/513 = 73.1% → 377/513 = 73.5%**（+2，与盘点预测一致；两轨不等 0）。
+`tools/x1_fallback_classify.py`（`rows_s1.json`）：**回退 138 → 136、UNKNOWN 0**；`bin-op:&&` /
+`bin-op:||` 标签清空（`test71 _Z4bothbb` / `_Z7neitherbb` 转 IR 路径）。`SMALL` 切片由 89 函数 /
+446 节点降为 **87 函数 / 444 节点**，仅此片 8 → 6（剩 `member:self`、`incdec`×2、`call-shape:indirect`、
+`bin:mul-lit-chain`×2）。
+
+贪心重排（136 回退）：`SMALL`(+6, 74.7%) → `CALL-POS`(+12, **77.0%**) → `TERNARY`(+4) → `AGG-LOCAL`(+4) →
+`CALL-ARG-EXPR`(+50, 88.3%) → … → `INDEX-RUNTIME`(+34, 100%)；全绿估计 685 行 ≈ 堆 +493k…+1,328k。
+
+**下片按队列**：`CALL-POS`（+10 独立 / +12 于 SMALL 后；SMALL-3、SMALL-4 的共阻断随之解锁）。

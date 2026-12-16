@@ -3857,6 +3857,28 @@
     "docs"
    ],
    "decision": "用户裁决：按队列直接推进 GLOBAL-UNKNOWN（20 仅此片函数、~10 行）。红锁 532/3 → 绿 535/0（hir_dual 新增 4 例）。X1 覆盖 355/513=69.2% → 375/513=73.1%（+20 与预测一致）；回退 158→138、UNKNOWN 0，GLOBAL-UNKNOWN 切片行消失。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 535/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0。堆：首测 22,714,893 = 45.19%（+100,863 超 100k 预算）触发 G-ALLOC-CLIFF 停下 → heap_phase_probe --big 8192 定位 rec_view_new 19,701 撞 19,683 空洞（差 18 tryte=2 字头）20 次 grew → REC_SLAB 改 729 后 21,987,765 = 43.74%（−626,265）；堆探针待复测入账。"
+  },
+  {
+   "batch": "F3-a 第十六片 SMALL-1（2026-12-15）：&& / || 短路进双轨——hir_expr_tree 放行逻辑算子（浮点真值/复数仍回退），hr_lower 映射到既有 H_OP_AND/H_OP_OR（不改 hir.h），hr_emit_expr 的 H_BIN 镜像 eval_bin 的 SLTU+short/logic 标签序列（标签创建序 short→logic 与旧路径一致）；hir_dual +5 例（logic_and / logic_or / logic_not_or / logic_and_bool 启用 + logic_call_fallback 回退对照）红 546/4 → 绿 550/0",
+   "commit": "本笔（F3-a-16）",
+   "src_sha256_16": "fb1331f54138e2d3",
+   "lines": 18006,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 22021668,
+   "heap_note": "峰值 22,021,668 / 50,266,112 = 43.81%（片前 21,987,765 = 43.74%，Δ +33,903；≤48.5% 绝对值线达成、增量 ≤100k 达成）；49% 暂停带余量 2,608,726、50% 红线余量 3,111,388；对 M3-06 前基线累计 −1,433,187。自举 16/0。",
+   "census": [
+    "cc",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "用户裁决：SMALL 拆分确认，首片 SMALL-1（&&/||，+2 solo）。红锁 546/4 → 绿 550/0。X1 覆盖 375/513=73.1% → 377/513=73.5%（+2，与预测一致）；回退 138→136、UNKNOWN 0，bin-op:&& / bin-op:|| 标签清空。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 550/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。代码净 +33/-2 行（谓词 8 + 发射 20 + 降级 2 + 注释）。"
   }
  ]
 }

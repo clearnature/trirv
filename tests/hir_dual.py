@@ -330,6 +330,14 @@ CASES = [
     # 回退对照：函数名参与算术/调用（旧路径对后者也不支持）仍走旧路径
     ("global_unknown_fn_call_ok", "int h(int x){ return x + 1; }\nint f(void){ return h(1); }\n"
                                   "int main(void){ return 0; }\n", True),
+    # F3-a 第十六片 SMALL-1：&& / || 短路进双轨（值语境，镜像 eval_bin 的 SLTU+分支序列）
+    ("logic_and", "int f(int a, int b){ return a && b; }\nint main(void){ return 0; }\n", True),
+    ("logic_or", "int f(int a, int b){ return a || b; }\nint main(void){ return 0; }\n", True),
+    ("logic_not_or", "int f(int p, int q){ return (!(p || q)); }\nint main(void){ return 0; }\n", True),
+    ("logic_and_bool", "bool f(bool p, bool q){ return (p && q); }\nint main(void){ return 0; }\n", True),
+    # 回退对照：操作数是调用（表达式内调用不在本片范围）仍走旧路径
+    ("logic_call_fallback", "int h(void){ return 1; }\nint f(void){ return 1 && h(); }\n"
+                            "int main(void){ return 0; }\n", False),
 ]
 
 

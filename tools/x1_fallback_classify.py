@@ -425,7 +425,7 @@ static void xw_function(Node *f,int hbase){
 # （指针标量，F3-a 第五片）、VOID-FN（F3-a 第六片）、MEMBER（第七片）、GLOBAL-WRITE（第八片）、
 # MUL-LIT（第九片）、CHAR-BOOL（第十片）、VOID-CALL（第十一片）、CALL-ARG-EXPR（第十二片）、
 # SYSCALL（第十三片）、GLOBAL-ARRAY（第十四片，全局数组名退化为首地址）、
-# GLOBAL-UNKNOWN（第十五片，函数名作值 → 符号地址）。
+# GLOBAL-UNKNOWN（第十五片，函数名作值 → 符号地址）、SMALL-1（第十六片，&& / || 短路）。
 # 指针算术与 int→指针强转各留一片。
 # est 是对 cc.c 净增行数的估计（不是实测），只用于量级判断；
 # 匹配：以 ":" 结尾的前缀匹配，其余精确匹配；":char" / ":bool" 是子串匹配。
@@ -443,7 +443,7 @@ SLICES = [
     ("AGG-ABI", 120, ("fn:sret", "call-ret:agg", "call-param:agg", "fn:return-type:agg", "assign-lvalue:agg",
                       "deref-of:", "index-of:")),
     ("SELF", 20, ("assign:self-mention",)),
-    ("SMALL", 120, ()),          # 其余长尾：自增自减 / sizeof / && || / 函数指针调用 / for+continue …
+    ("SMALL", 120, ()),          # 其余长尾：自增自减 / sizeof / 函数指针调用 / 成员自赋值 / for+continue …
 ]
 EST_HEAP_PER_LINE = (720, 1940)  # M3-06 起 11 个增量片的实测净行成本区间（tryte/行；中位数约 1,430）
 CAP = 50266112
