@@ -4056,6 +4056,28 @@
     "scope": "2 笔（c5ae625..ab4a7a5；origin/cpp-frontend）"
    },
    "decision": "第十段推送完成。按队列下一片 SMALL-2（member:self，先只读确认地址求值语义 → 定 A/B）。"
+  },
+  {
+   "batch": "F3-a 第二十片 SMALL-2（2026-12-16）：成员显式自赋值进双轨——hir_assign_stmt_ok 的成员分支细化：右值提到基址时，若右值是 N_BIN 且其左因子与左值同一节点（解析期复合赋值 += 展开形态）仍回退（旧路径地址只求一次帧槽通道，IR 未镜像）；显式自赋值（p->x = p->x + 1）放行（旧路径两次求址，与 H_S_STORE 成员分支同序同形）；hir_dual +3 例（显式成员自赋值/this_ 自赋值 启用 + 复合成员赋值回退对照）红 593/2 → 绿 595/0；分类器 xw_assign 同步",
+   "commit": "本笔（F3-a-20）",
+   "src_sha256_16": "93ed4b7324b241ab",
+   "lines": 18157,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21393702,
+   "heap_note": "峰值 21,393,702 / 50,266,112 = 42.56%（片前 21,392,388 = 42.56%，Δ +1,314 噪声级；≤48.5% 与 ≤100k 均达成）；49% 暂停带余量 3,237,692、50% 红线余量 3,740,354。heap_phase_probe：18 站点不变、事件 111 次、brk 增长 68 次合计 19,840,257；postasm 38,170,531（=release，片前 38,169,640，+891）。自举 16/0。",
+   "census": [
+    "cc",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "用户裁决：SMALL-4 后下一片 SMALL-2（member:self），先只读确认地址求值语义定 A/B。确认结论：旧路径显式自赋值 p->x = p->x + 1 两次求址（逐字节 dump 证实）；复合 += 共享 N_MEMBER 节点走帧槽单次求址。选 A 细化：显式自赋值放行、复合仍回退。实测解锁 +1（test01 _ZN7Counter9incrementEv）。X1 覆盖 389/513=75.8% → 390/513=76.0%；回退 124→123、UNKNOWN 0。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 595/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。"
   }
  ]
 }

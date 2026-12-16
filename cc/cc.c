@@ -13435,7 +13435,12 @@ static int hir_assign_stmt_ok(Node *as){
             g=global_find(as->l->l->s);
             if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return 0;
         }
-        if(as->l->l->k==N_VAR&&as->l->l->s&&hir_expr_mentions(as->r,as->l->l->s)) return 0;
+        if(as->l->l->k==N_VAR&&as->l->l->s&&hir_expr_mentions(as->r,as->l->l->s)){
+            /* F3-a-20 SMALL-2：复合赋值（解析期展开成 N_BIN 且左因子与左值同一节点）旧路径走
+             * 「地址只求一次」的帧槽通道（eval_store 的 n->r->l==lv），IR 未镜像 → 回退；
+             * 显式自赋值（p->x = p->x + 1）旧路径两次求址，与 H_S_STORE 成员分支同序同形 → 放行。 */
+            if(as->r->k==N_BIN&&as->r->l==as->l) return 0;
+        }
         if(as->r->k==N_NUM) return hir_leaf_ok(as->r);
         if(as->r->k==N_CALL) return hir_call_fast_ok(as->r);
         return hir_expr_tree(as->r);

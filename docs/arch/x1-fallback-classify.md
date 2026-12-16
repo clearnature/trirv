@@ -363,3 +363,20 @@ UNKNOWN 0**；`incdec` 标签 23 → 8 节点（余下的是值位置 `int y = x
 `tools/x1_fallback_classify.py`（`rows_s4b.json`）：**回退 125 → 124、UNKNOWN 0**；
 `call-shape:indirect` 19 → 6 节点（余下 7 函数均与 `sizeof`/`addr:agg`/`decl:agg` 等共阻断，仍零 solo）。
 **下一片**：SMALL-2（`member:self`，先只读确认 IR 路径地址求值语义再定 A/B）或按重测边际定。
+
+## 十七、SMALL-2 片（成员显式自赋值，F3-a-20）落地后的重测（2026-12-16）
+
+**只读确认（A/B 定案）**：旧路径对显式 `p->x = p->x + 1` 两次求基址（汇编 dump 证实：
+`ADDI t0,a0,0; LW t0,0(t0); ...; ADDI t1,a0,0; SW t0,0(t1)`）；解析期复合赋值 `p->x += 1` 展开成
+共享同一 `N_MEMBER` 节点的 `N_ASSIGN{l=p->x, r=bin(p->x, +, 1)}`，旧路径 `eval_store` 的
+`n->r->l==lv` 判据给它分配帧槽、地址只求一次。**定案选 A 细化**：显式自赋值放行（IR 的
+`H_S_STORE` 成员分支先求 RHS 再求地址，与旧路径两次求址同序同形）；复合赋值（同节点）仍回退。
+
+`tools/x1_preflight.py`：**389/513 = 75.8% → 390/513 = 76.0%**（+1：test01
+`_ZN7Counter9incrementEv`；两轨不等 0）。`tools/x1_fallback_classify.py`（`rows_s2.json`）：
+**回退 124 → 123、UNKNOWN 0**；`assign-lvalue:member:self` 标签清空（复合赋值仍回退，不算 solo）。
+`SMALL` solo 仅余 2 个 `bin:mul-lit-chain`（test72 main / test75 `A_dtor`，MULLIT 独立片待单独确认）。
+
+贪心重排（123 回退）：`TERNARY`(+4, 76.8%) → `DEREF-WRITE`(+3) → `SMALL`(+2，即 mul-lit-chain) →
+`CALL-ARG-EXPR`(+6, 78.9%) → **`AGG-LOCAL`(+55, 89.7%)** → `AGG-ABI`(+8, 91.2%) → …。
+**下一片候选**：`AGG-LOCAL`（最大边际 +55，89.7%）或 `TERNARY`（最便宜 +4）。

@@ -275,8 +275,15 @@ CASES = [
                               "int f(void){ g.x = 1; return g.x; }\nint main(void){ return 0; }\n", True),
     ("member_dot_local_fallback", "struct S { int x; };\n"
                                   "int f(void){ struct S s; s.x = 1; return s.x; }\nint main(void){ return 0; }\n", False),
-    ("member_self_fallback", "struct S { int x; };\n"
-                             "int f(struct S *p){ p->x = p->x + 1; return 0; }\nint main(void){ return 0; }\n", False),
+    # F3-a 第二十片 SMALL-2：显式自赋值（两次求基址，与旧路径通用路径逐字节同形）改判启用；
+    # 复合赋值（共享同一 N_MEMBER 节点，旧路径走地址只求一次的帧槽通道）仍回退。
+    ("member_self_assign", "struct S { int x; };\n"
+                           "int f(struct S *p){ p->x = p->x + 1; return 0; }\nint main(void){ return 0; }\n", True),
+    ("member_self_this", "struct Counter { int val; };\n"
+                         "void f(struct Counter *this_){ this_->val = (this_->val + 1); }\n"
+                         "int main(void){ return 0; }\n", True),
+    ("member_compound_fallback", "struct S { int x; };\n"
+                                 "int f(struct S *p){ p->x += 1; return 0; }\nint main(void){ return 0; }\n", False),
     # F3-a 第八片：全局标量/指针左值赋值（store_glob 路径）
     ("global_assign_int", "int g;\nint f(void){ g = 1; return g; }\nint main(void){ return 0; }\n", True),
     ("global_assign_var", "int g;\nint f(int x){ g = x; return g; }\nint main(void){ return 0; }\n", True),

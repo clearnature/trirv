@@ -736,3 +736,14 @@ verify 31/0、spec 14/0、ownership 22/0。**下一片**：SMALL-4（indirect）
 **堆**：峰值 **21,392,388 = 42.56%**（Δ +8,775）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；
 `hir_dual` 589/0；`std_lock` 215/0；verify 31/0、spec 14/0、ownership 22/0。**下一片**：SMALL-2
 （`member:self`，先只读确认地址求值语义定 A/B）或按重测边际定。
+
+**F3-a 第二十片 SMALL-2（成员显式自赋值，2026-12-16）**：只读确认旧路径显式 `p->x = p->x + 1`
+两次求基址（汇编 dump 证实）、复合 `p->x += 1` 共享同一 `N_MEMBER` 节点走帧槽单次求址；**选 A 细化**。
+`hir_assign_stmt_ok` 成员分支：右值提到基址时若右值是 `N_BIN` 且左因子与左值同一节点（复合展开）
+仍回退，显式自赋值放行（`H_S_STORE` 成员分支先求 RHS 再求地址，逐字节同形）。`hir_dual` +3 例
+（显式成员自赋值 / `this_` 自赋值启用 + 复合成员赋值回退对照），红 593/2 → 绿 **595/0**；
+X1 **390/513 = 76.0%**（+1：test01 `_ZN7Counter9incrementEv`）；回退 123、UNKNOWN 0。**堆**：峰值
+**21,393,702 = 42.56%**（Δ +1,314）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual`
+595/0；`std_lock` 215/0；verify 31/0、spec 14/0、ownership 22/0。**SMALL 子片全部落地**
+（1/2/3/4）；SMALL solo 仅余 2 个 mul-lit-chain。**下一片候选**：`AGG-LOCAL`（贪心 +55，89.7%）或
+`TERNARY`（最便宜 +4）。

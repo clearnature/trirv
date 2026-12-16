@@ -3,17 +3,17 @@
 **开工先读**：本页 + [`progress-ledger.json`](progress-ledger.json) 末条 + [`M3-M4-PARALLEL.md`](M3-M4-PARALLEL.md) §十二看板。
 每片提交后同步更新本页「现场指针」、看板叙述段与账本条目；文档任务不虚报代码验证。
 
-## 一、现场指针（2026-12-16，F3-a-19 SMALL-4 收官）
+## 一、现场指针（2026-12-16，F3-a-20 SMALL-2 收官）
 
 | 项 | 值 |
 |---|---|
 | 分支 / HEAD | `cpp-frontend` / `ab4a7a5`（第十段推送后本地=远端；回填笔待下推） |
 | 远端 | `origin/cpp-frontend` = `ab4a7a5`（第十段推送，pre-push 全量 241/241 / 875.0s） |
-| 编译器源码 | `cc/cc.c` 18,152 行，sha16 `845bfc7d8b74b335` |
+| 编译器源码 | `cc/cc.c` 18,157 行，sha16 `93ed4b7324b241ab` |
 | 自举堆峰值 | **21,392,388 = 42.56%**（片前 21,383,613 = 42.54%，Δ +8,775；49% 暂停带余量 3,238,006，50% 红线余量 3,740,668） |
-| X1 覆盖 | **389/513 = 75.8%**（77 个降级 C，两轨不等 0）；回退 124，UNKNOWN 0 |
-| 门禁现状 | `hir_dual` **589/0**；`std_lock` 215/0（含 L14）；verify 31/0；spec 14/0；ownership 22/0；diffid 48/0 + 4/4 + ASan/UBSan 0；L3 stage1/2 各 29/0 + 固定点 PASS；快车道见批内 |
-| 已落地切片 | F3-a 前十三片 + 缺陷批 A + `off[]` 悬崖 + 降堆批 A + P2 + F3-b 三片 + F3-a-14 GLOBAL-ARRAY + F3-a-15 GLOBAL-UNKNOWN + F3-a-16 SMALL-1 + F3-a-17 CALL-POS + F3-a-18 SMALL-3 + **F3-a-19 SMALL-4** |
+| X1 覆盖 | **390/513 = 76.0%**（77 个降级 C，两轨不等 0）；回退 123，UNKNOWN 0 |
+| 门禁现状 | `hir_dual` **595/0**；`std_lock` 215/0（含 L14）；verify 31/0；spec 14/0；ownership 22/0；diffid 48/0 + 4/4 + ASan/UBSan 0；L3 stage1/2 各 29/0 + 固定点 PASS；快车道见批内 |
+| 已落地切片 | F3-a 前十三片 + 缺陷批 A + `off[]` 悬崖 + 降堆批 A + P2 + F3-b 三片 + F3-a-14 GLOBAL-ARRAY + F3-a-15 GLOBAL-UNKNOWN + F3-a-16 SMALL-1 + F3-a-17 CALL-POS + F3-a-18 SMALL-3 + F3-a-19 SMALL-4 + **F3-a-20 SMALL-2** |
 | 未推 | 1 笔回填笔（`PUSH-SEGMENT-10.md` + 账本） |
 
 **REC_SLAB 2187→729 记档（G-ALLOC-CLIFF 修复，F3-a-15）**：请求 19,701 → 6,579 落进既有空洞；副作用：slab 数 113→338、头开销 +4k、`rec_getv` 索引次数增（访问路径多一次两级索引）。若后续性能成瓶颈（如编译时间显著变长），再评估是否回到 2187 + 在 `rec_view_new` 里预分配足够大的连续块。**记档不行动。**
@@ -31,7 +31,9 @@
 | M3-F3a-16 | **SMALL-1（&&/||）** | **已落地** | `hir_dual` 550/0；X1 377/513=73.5%（+2 符合预测）；堆 43.81%（Δ +33,903） |
 | M3-F3a-18 | **SMALL-3（incdec）** | **已落地** | `hir_dual` 580/0；X1 388/513=75.6%（+3）；堆 42.54%（Δ −643,653）；值位置/指针 ++ 仍回退 |
 | M3-F3a-19 | **SMALL-4（indirect）** | **已落地** | `hir_dual` 589/0；X1 389/513=75.8%（+1）；堆 42.56%（Δ +8,775） |
-| M3-F3a-SMALL2 | SMALL-2（member:self） | 待只读确认 | 需确认 IR 路径地址求值语义定 A（改判 True）/B（收窄判据） |
+| M3-F3a-20 | **SMALL-2（member:self）** | **已落地** | `hir_dual` 595/0；X1 390/513=76.0%（+1）；堆 42.56%（Δ +1,314）；复合赋值仍回退 |
+| M3-F3a-21 | **AGG-LOCAL** | **下一片候选** | 贪心边际最大 +55（76.0%→89.7%）；拆批先只读盘点 |
+| M3-F3a-MULLIT | mul-lit-chain 独立片 | 待单独确认 | `mul_chain_cost>12` 阈值与设计性回退（不随 SMALL 顺带） |
 | M3-F3a 收尾 | 每片重测 `x1_fallback_classify` 后按实测边际重排剩余切片 → X1 预检 ≥95% → S3 合流 | 待开 | F3 剩余退出判据：三 walker 槽表化取代；第二生产者 ≥12 函数 |
 | M3-09 余 | 三个 walker 槽表化取代 | 待开 | 帧槽表 `HirFunction.slots` 已就位（`6e085e3`） |
 | M3-10 | F4 类型关口 + N-M4-1…4 + U3 | 待开 | 见看板 |

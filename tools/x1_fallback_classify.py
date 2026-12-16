@@ -271,7 +271,8 @@ static void xw_assign(Node *as){           /* hir_assign_stmt_ok 口径 */
             if(as->l->l->k!=N_VAR||!global_find(as->l->l->s)){ xw("assign-lvalue:member:dot-base"); ok=0; }
             else { g=global_find(as->l->l->s); if(!g->adt||type_kind(g->adt)!=TY_STRUCT){ xw("assign-lvalue:member:dot-base"); ok=0; } }
         }
-        if(ok&&as->l->l->k==N_VAR&&as->l->l->s&&hir_expr_mentions(as->r,as->l->l->s)){
+        if(ok&&as->l->l->k==N_VAR&&as->l->l->s&&hir_expr_mentions(as->r,as->l->l->s)
+           &&as->r->k==N_BIN&&as->r->l==as->l){
             xw("assign-lvalue:member:self"); ok=0; }
         if(ok){
             if(as->r->k==N_NUM){ if(!hir_leaf_ok(as->r)) xw("lit:neg-or-wide"); }
@@ -433,7 +434,7 @@ static void xw_function(Node *f,int hbase){
 # SYSCALL（第十三片）、GLOBAL-ARRAY（第十四片，全局数组名退化为首地址）、
 # GLOBAL-UNKNOWN（第十五片，函数名作值 → 符号地址）、SMALL-1（第十六片，&& / || 短路）、
 # CALL-POS（第十七片，表达式位置的调用）、SMALL-3（第十八片，语句位置 ++/--）、
-# SMALL-4（第十九片，(*target)(...) 间接调用）。
+# SMALL-4（第十九片，(*target)(...) 间接调用）、SMALL-2（第二十片，显式成员自赋值）。
 # 指针算术与 int→指针强转各留一片。
 # est 是对 cc.c 净增行数的估计（不是实测），只用于量级判断；
 # 匹配：以 ":" 结尾的前缀匹配，其余精确匹配；":char" / ":bool" 是子串匹配。
