@@ -4410,6 +4410,28 @@
     "scope": "2 笔（184537b..69679a6；origin/cpp-frontend）"
    },
    "decision": "第十六段推送完成。SIZEOF 落地；X1 434/513=84.6%（+6）；回退 79、UNKNOWN 0；堆 42.68%（Δ +10,017）。下一片：只读候选 ADDR-MEMBER-LOCAL（&局部结构体.成员）在临时副本验证 77 文件 0 差异、+4（test43/44/45/53），或 SMALL 残余 / 聚合体 ABI。"
+  },
+  {
+   "batch": "F3-a 第二十六片 ADDR-MEMBER-LOCAL（2026-12-16，终版含同名局部遮蔽收紧）：&局部结构体.成员 进双轨——hir_expr_tree 的 N_ADDR 成员点号分支接受落栈局部 struct 基址（此前只认 global_find；局部结构体落栈槽走 H_FRAME 基址 + H_MEMBER 偏移）；hir_lvalue_addr 的成员点号基址加本地结构体分支（H_FRAME 节点，ty=指向结构体指针；全局仍 H_SYM）；分类器 N_ADDR 的 addr:member-dot-base 同步为全局或落栈局部 struct。值语境点号成员 / 左值点号成员仍回退（member:dot-base / assign-lvalue:member:dot-base 不改）。hir_dual +3 例（2 启用：&s.b 传参、&s.b+&s.a 传参；1 回退：&a[0].a 聚合体数组成员取址），红 713/2 → 绿 715/0",
+   "commit": "本笔（F3-a-26）",
+   "src_sha256_16": "64fe225eeac9ee74",
+   "lines": 18299,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21458493,
+   "heap_note": "峰值 21,458,493 / 50,266,112 = 42.69%（片前 21,453,804 = 42.68%，Δ +4,689；≤48.5% 与 ≤100k 均达成）；49% 暂停带余量 3,171,901、50% 红线余量 3,674,563。heap_phase_probe：19 站点不变、事件 107 次、brk 增长 68 次合计 19,891,386；自举 16/0。",
+   "census": [
+    "cc",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "SIZEOF 后按临时副本只读候选验证（77 文件 0 差异、+4）选 ADDR-MEMBER-LOCAL（&局部结构体.成员）。落地实测 X1 434/513=84.6% → 438/513=85.4%（+4：test43_multiinherit main、test44_mivirtual main、test45_integration _Z4raiiv、test53_mi_virtual main；无丢失；全函数走 IR 39→42）；回退 79→75、UNKNOWN 0；addr:member-dot-base 标签清零。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 715/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。"
   }
  ]
 }

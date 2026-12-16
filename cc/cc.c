@@ -13279,8 +13279,15 @@ static int hir_expr_tree(Node *n){
             if(!m->arrow){
                 Global *g;
                 if(m->l->k!=N_VAR) return 0;
-                g=global_find(m->l->s);
-                if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return 0;
+                /* F3-a-26 ADDR-MEMBER-LOCAL：&局部结构体.成员——本地结构体落栈槽（H_FRAME 基址）。
+                 * 全局结构体仍走 H_SYM。 */
+                { LocVar *lv=findloc(m->l->s);
+                  if(lv){
+                      if(!lv->adt||type_kind(lv->adt)!=TY_STRUCT||!lv->spilled) return 0;
+                  } else {
+                      g=global_find(m->l->s);
+                      if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return 0;
+                  } }
             } else {
                 if(!hir_expr_tree(m->l)) return 0;
                 if(bt) bt=type_base(bt);
@@ -13687,16 +13694,26 @@ static HirNode *hir_lvalue_addr(Node *lv, HirCtx *hc){
             base=hr_lower(lv->l,hc);
             if(!base) return NULL;
         } else {
-            Global *g;
+            LocVar *lvv=findloc(lv->l->s);
+            Global *g=NULL;
             HirWord w;
-            if(lv->l->k!=N_VAR) return NULL;                 /* 局部结构体：地址本片不接 */
-            g=global_find(lv->l->s);
-            if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return NULL;
-            memset(&w,0,sizeof w);
-            sym=hir_sym(hc,lv->l->s,w);
-            if(!sym) return NULL;
-            sym->ty=type_ptr(CX.types,g->adt,0);
-            base=sym;
+            if(lv->l->k!=N_VAR) return NULL;
+            /* F3-a-26 ADDR-MEMBER-LOCAL：点号基址可以是落栈局部结构体（H_FRAME）或全局结构体（H_SYM）；
+             * 同名局部遮蔽全局——局部存在但不合条件即回退，不改查全局。 */
+            if(lvv){
+                if(!lvv->spilled||!lvv->adt||type_kind(lvv->adt)!=TY_STRUCT) return NULL;
+                base=hir_new(hc,H_FRAME);
+                if(!base) return NULL;
+                base->u.slot=(int)(lvv-CG.LOC); base->ty=type_ptr(CX.types,lvv->adt,0);
+            } else {
+                g=global_find(lv->l->s);
+                if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return NULL;
+                memset(&w,0,sizeof w);
+                sym=hir_sym(hc,lv->l->s,w);
+                if(!sym) return NULL;
+                sym->ty=type_ptr(CX.types,g->adt,0);
+                base=sym;
+            }
         }
         m=hir_new(hc,H_MEMBER); if(!m) return NULL;
         m->a=base; m->ty=type_ptr(CX.types,mt,0); m->u.slot=off;

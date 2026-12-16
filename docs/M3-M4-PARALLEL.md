@@ -810,3 +810,14 @@ N_DECL` 的 `if(!dinit) continue` 不发码）；分类器同步，豁免收窄�
 （Δ +10,017）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 706/0；`std_lock` 215/0
 （含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。**下一片**：`SMALL`(+11) →
 `AGG-ABI`(+4) → `AGG-LOCAL`(+7) → `TERNARY`(+10)。
+
+**F3-a 第二十六片 ADDR-MEMBER-LOCAL（`&局部结构体.成员`，2026-12-16）**：按临时副本只读候选验证（77 文件
+0 差异、+4）选片。`hir_expr_tree` 的 `N_ADDR` 成员点号分支接受落栈局部 struct 基址（此前只认
+`global_find`）；`hir_lvalue_addr` 的点号基址新增本地结构体分支（`H_FRAME` + `H_MEMBER` 偏移）；
+分类器 `addr:member-dot-base` 同步；值语境/左值点号成员仍回退。`hir_dual` +3 例（2 启用：`&s.b` 传参、
+`&s.b + &s.a`；1 回退：`&a[0].a` 聚合体数组成员取址），红 713/2 → 绿 **715/0**；X1 **438/513 = 85.4%**
+（+4：test43/44/45/53 的 main/_Z4raiiv；无丢失；全函数走 IR 39→42）；回退 75、UNKNOWN 0；
+`addr:member-dot-base` 标签清零。**堆**：峰值 **21,458,493 = 42.69%**（Δ +4,689；事件 107 次）。
+四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 715/0；`std_lock` 215/0（含 L14）；
+verify 31/0、spec 14/0、ownership 22/0；快车道见批内。**下一片**：`SMALL`(+8) → `AGG-ABI`(+4) →
+`AGG-LOCAL`(+7) → `TERNARY`(+10)。

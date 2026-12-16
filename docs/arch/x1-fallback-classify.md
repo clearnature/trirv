@@ -485,3 +485,25 @@ UNKNOWN 0**；`incdec` 标签 23 → 8 节点（余下的是值位置 `int y = x
 `TERNARY`(+10, 90.8%) → …。剩余大头：局部数组族（`decl:array` 37 / `var-local:array` 39 /
 `call-arg:array` 39 / `index:*` 51）、`cast:conv-class` 57、`member:dot-base` 12、`addr:member-dot-base` 5、
 `bin:mul-lit-chain` 9（MULLIT 待确认）。
+
+## 二十三、ADDR-MEMBER-LOCAL 片（`&局部结构体.成员`，F3-a-26）落地后的重测（2026-12-16）
+
+`tools/x1_preflight.py`：**434/513 = 84.6% → 438/513 = 85.4%**（+4，无丢失；全函数走 IR 39 → 42、
+部分 38 → 35、全回退 0；两轨不等 0）。解锁 4 个函数：`test43_multiinherit main`、`test44_mivirtual main`、
+`test45_integration _Z4raiiv`、`test53_mi_virtual main`（都是 `&(__raii_1_obj.__base1)` 取成员地址
+传 `void *`/成员指针调用目标）。`tools/x1_fallback_classify.py`（`rows_aml.json`）：**回退 79 → 75、
+UNKNOWN 0**；`addr:member-dot-base` 标签清零（3 → 0）。
+
+**形态**：`&局部结构体.成员`（点号成员取址）。旧路径 `addr_of` 的 N_MEMBER 分支：点号基址
+`addr_of(lv->l)` = 局部落栈结构体槽地址（`addr_add_off(r,8,v->off)`）；IR 侧 `N_ADDR` 的成员
+分支此前只认 `global_find`（`addr:member-dot-base`）。**实现**：谓词放行落栈局部 struct 基址
+（`lv->spilled && type_kind==TY_STRUCT`）；`hir_lvalue_addr` 的点号基址新增本地结构体分支
+（`H_FRAME` 节点，`ty=type_ptr(struct)`），全局仍 `H_SYM`；`H_FRAME`+`H_MEMBER` 发射与旧路径
+`addr_add_off` + 成员偏移同形。值语境点号成员（`s.a` 读值）与左值点号成员（`s.a = v`）仍回退
+（`member:dot-base` 12 / `assign-lvalue:member:dot-base` 8），不在本片。`hir_dual` 新增 3 例
+（2 启用：`&s.b` 传参、`&s.b + &s.a`；1 回退：`&a[0].a` 聚合体数组成员取址），红 713/2 → 绿 **715/0**。
+
+贪心重排（75 回退）：`SMALL`(+8, 86.9%) → `AGG-ABI`(+4, 87.7%) → `AGG-LOCAL`(+7, 89.1%) →
+`TERNARY`(+10, 91.0%) → …。剩余大头：局部数组族（`decl:array` 37 / `var-local:array` 39 /
+`call-arg:array` 39 / `index:*` 51）、`cast:conv-class` 57、`member:dot-base` 12、`incdec` 8、
+`bin:mul-lit-chain` 9（MULLIT 待确认）。

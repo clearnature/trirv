@@ -190,7 +190,10 @@ static void xw_expr(Node *n,int pos,const char *ctx){
         } else if(n->e->k==N_MEMBER){
             Node *m=n->e; Type *bt=expr_type_adt(m->l);
             if(!m->arrow){
-                if(m->l->k!=N_VAR||!global_find(m->l->s)) xw("addr:member-dot-base");
+                if(m->l->k!=N_VAR){ xw("addr:member-dot-base"); }
+                else { LocVar *lv=findloc(m->l->s); Global *g;
+                       if(lv){ if(!lv->adt||type_kind(lv->adt)!=TY_STRUCT||!lv->spilled) xw("addr:member-dot-base"); }
+                       else { g=global_find(m->l->s); if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) xw("addr:member-dot-base"); } }
             } else if(!hir_expr_tree(m->l)) xw("addr:member-base");
             if(m->arrow&&bt) bt=type_base(bt);
             if(!bt||type_kind(bt)!=TY_STRUCT||!type_struct_info(bt)) xw("addr:member-base");

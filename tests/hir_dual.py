@@ -478,6 +478,21 @@ CASES = [
     ("addr_array_fallback", "int take(void *p);\n"
                             "int f(void){ int a[2]; take(a); return 0; }\n"
                             "int main(void){ return 0; }\n", False),
+    # F3-a-26 ADDR-MEMBER-LOCAL：&局部结构体.成员（H_FRAME 基址 + H_MEMBER 偏移）
+    ("addr_member_local", "struct B { int x; };\n"
+                          "struct S { struct B b; int y; };\n"
+                          "int take(struct B *p){ return p->x; }\n"
+                          "int f(void){ struct S s; return take(&s.b); }\n"
+                          "int main(void){ return 0; }\n", True),
+    ("addr_member_local_self", "struct S { int a; int b; };\n"
+                               "int take(int *p){ return *p; }\n"
+                               "int f(void){ struct S s; return take(&s.b) + take(&s.a); }\n"
+                               "int main(void){ return 0; }\n", True),
+    # 回退对照：聚合体数组与未落栈变量的成员取址仍不接（数组族）
+    ("addr_member_array_fallback", "struct S { int a; };\n"
+                                   "int take(int *p);\n"
+                                   "int f(void){ struct S a[2]; take(&a[0].a); return 0; }\n"
+                                   "int main(void){ return 0; }\n", False),
 ]
 
 
