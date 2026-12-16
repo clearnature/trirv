@@ -3960,6 +3960,43 @@
     "docs"
    ],
    "decision": "用户裁决：CALL-POS 后下一片 SMALL-3（incdec）。实测解锁 +3（与预测一致）：test67 _ZN7Counter4tickEv/_ZN7Counter6untickEv（成员 ++/--）、test69 main（for 步进 k++）。X1 覆盖 385/513=75.0% → 388/513=75.6%；回退 128→125、UNKNOWN 0。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 580/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。代码净 +114 行（hr_emit_incdec + 谓词 + 链降级）。堆探针已补（18 站点；见 heap_note）。"
+  },
+  {
+   "batch": "第九段推送记录（2026-12-16）：CALL-POS（表达式位置的调用）+ SMALL-3（语句位置 ++/--）；pre-push 全量 241/241（904.5s）",
+   "commit": "本笔（第九段推送回填；被推的冻结笔为 c5ae625）",
+   "src_sha256_16": "8aa04631847b041e",
+   "lines": 18126,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21383613,
+   "heap_note": "源码未变，峰值沿用 SMALL-3 的 21,383,613 = 42.54%（49% 暂停带余量 3,246,781，50% 红线余量 3,749,443）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 241,
+    "pass": 241,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 904.5,
+    "log": "tmp/s3_push.log",
+    "note": "本段唯一一次全量：pre-push 按代码面变更分流实跑。"
+   },
+   "push": {
+    "remote_sha": "c5ae625",
+    "time": "2026-12-16",
+    "scope": "3 笔（871614e..c5ae625；origin/cpp-frontend）"
+   },
+   "decision": "第九段推送完成。按队列下一片 SMALL-4（indirect 调用：仅此标签 1 函数 test24 _ZN5Shape8describeEv）；随后 SMALL-2（先只读确认地址求值语义）→ MULLIT 独立片；X1 ≥95% → S3 合流。"
   }
  ]
 }
