@@ -4469,6 +4469,28 @@
     "scope": "2 笔（69679a6..9908cdf；origin/cpp-frontend）"
    },
    "decision": "第十七段推送完成。ADDR-MEMBER-LOCAL 落地；X1 438/513=85.4%（+4）；回退 75、UNKNOWN 0；堆 42.69%（Δ +4,689）。下一片：SMALL 残余（+8）/ AGG-ABI（+4）/ AGG-LOCAL（+7）/ TERNARY（+10）按重测边际 → X1 ≥95% → S3 合流。"
+  },
+  {
+   "batch": "F3-a 第二十七片 INDEX（2026-12-16）：运行期下标读写（局部/全局数组与指针基址）进双轨——hir_expr_tree 的 N_INDEX 下标接受非常负常量或可降级表达式，基址接受落栈局部数组（禁 VLA/static）、全局数组与指针表达式；新增 hr_index_addr 统一构造 H_INDEX 地址节点（局部数组 H_FRAME、全局数组 H_SYM、指针基址 hr_lower；下标非常量走 hr_lower）；hr_lower 的 N_INDEX 复用 hr_index_addr 后 hir_load；hir_lvalue_addr 增加 N_INDEX 分支；hir_assign_stmt_ok 放行 N_INDEX 左值显式赋值（复合共享节点 `p[i] += 1` 同 SMALL-2 口径仍回退）；hir_decl_stmt_ok 无初值分支放行局部数组声明；H_INDEX 发射基址改 rwcopy（常量基址 s 系寄存器不能就地累加，镜像旧 addr_of 的 base 拷贝）；分类器同步（N_INDEX 标签按新谓词、xw_assign 的 index 分支、xw_decl 放行无初值数组）",
+   "commit": "本笔（F3-a-27）",
+   "src_sha256_16": "e576ef78abfaeef0",
+   "lines": 18358,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21475593,
+   "heap_note": "峰值 21,475,593 / 50,266,112 = 42.72%（片前 21,458,493 = 42.69%，Δ +17,100；≤48.5% 与 ≤100k 均达成）；49% 暂停带余量 3,154,801、50% 红线余量 3,657,463。heap_phase_probe：19 站点不变、事件 113 次、brk 增长 68 次合计 19,903,149；自举 16/0。",
+   "census": [
+    "cc",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "ADDR-MEMBER-LOCAL 后只读盘点并临时副本原型验证（77 文件 0 差异、+17）选 INDEX（局部/全局数组与指针的非常量下标读写）。落地实测 X1 438/513=85.4% → 455/513=88.7%（+17：17 个文件的 __ex_snap；无丢失）；回退 75→58、UNKNOWN 0；INDEX-RUNTIME/INDEX-WRITE 切片清零。hir_dual 旧 agg_array_decl_fallback 改判启用 + 新增 8 例（5 启用：局部数组运行期下标读/写、指针下标写、全局数组运行期下标、char 数组 while 拷贝；3 回退：聚合体元素数组下标、复合下标赋值、VLA 基址），红 734/5 → 绿 739/0。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 739/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。"
   }
  ]
 }

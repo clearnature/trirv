@@ -468,10 +468,10 @@ CASES = [
                             "int take(void *p);\n"
                             "int f(void){ union U u; take(&u); return 0; }\n"
                             "int main(void){ return 0; }\n", True),
-    # 回退对照：局部聚合体数组声明（元素聚合）与带初值的聚合体声明仍走旧路径
+    # 回退对照：带初值的聚合体声明仍走旧路径；F3-a-27 INDEX 起无初值数组/聚合体数组声明进 IR
     ("agg_array_decl_fallback", "struct S { int a; };\n"
                                 "int f(void){ struct S a[2]; return 0; }\n"
-                                "int main(void){ return 0; }\n", False),
+                                "int main(void){ return 0; }\n", True),
     ("agg_init_decl_fallback", "struct S { int a; };\n"
                                "int f(void){ struct S s = { 0 }; return 0; }\n"
                                "int main(void){ return 0; }\n", False),
@@ -493,6 +493,26 @@ CASES = [
                                    "int take(int *p);\n"
                                    "int f(void){ struct S a[2]; take(&a[0].a); return 0; }\n"
                                    "int main(void){ return 0; }\n", False),
+    # F3-a-27 INDEX：运行期下标（局部数组/全局数组/指针）读值与写值
+    ("index_local_runtime", "int f(int i){ int a[3]; a[0] = 7; a[1] = 8; a[2] = 9; return a[i]; }\n"
+                            "int main(void){ return 0; }\n", True),
+    ("index_local_write", "int f(int i, int v){ int a[4]; a[i] = v; return a[i]; }\n"
+                          "int main(void){ return 0; }\n", True),
+    ("index_ptr_write", "int f(int *p, int i, int v){ p[i] = v; return p[i]; }\n"
+                        "int main(void){ return 0; }\n", True),
+    ("index_global_runtime", "int g[3];\nint f(int i){ g[i] = 5; return g[i]; }\n"
+                             "int main(void){ return 0; }\n", True),
+    ("index_while_copy", "char src[4];\nchar dst[4];\n"
+                         "void f(int n){ int i = 0; while (i < n) { dst[i] = src[i]; i = i + 1; } }\n"
+                         "int main(void){ return 0; }\n", True),
+    # 回退对照：聚合体元素数组下标与复合下标赋值共享节点仍回退
+    ("index_agg_elem_fallback", "struct S { int a; };\nstruct S arr[2];\n"
+                                "int f(int i){ return arr[i].a; }\n"
+                                "int main(void){ return 0; }\n", False),
+    ("index_compound_fallback", "int f(int *p, int i){ p[i] += 1; return p[i]; }\n"
+                               "int main(void){ return 0; }\n", False),
+    ("index_vla_base_fallback", "int f(int n, int i){ int a[n]; a[i] = 1; return a[i]; }\n"
+                               "int main(void){ return 0; }\n", False),
 ]
 
 

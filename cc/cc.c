@@ -13309,13 +13309,28 @@ static int hir_expr_tree(Node *n){
         return hir_expr_tree(n->e);
     }
     if(n->k==N_INDEX){
+        /* F3-a-27 INDEX：运行期下标（局部/全局数组与指针基址）读写进双轨。
+         * 元素须字标量；下标为非常负常量或可降级表达式；局部数组须已落栈且非 VLA。 */
         Type *bt=expr_type_adt(n->l);
         Type *et=bt?type_base(bt):NULL;
-        if(!et||!hir_scalar_word(et)) return 0;    /* 元素必须是字标量（同 N_MEMBER/N_DEREF 口径） */
-        if(!n->r||n->r->k!=N_NUM||n->numw<0) return 0;    /* 只收常量下标 */
+        if(!et||!hir_scalar_word(et)) return 0;
+        if(!n->r) return 0;
+        if(n->r->k==N_NUM){ if(n->numw<0) return 0; }
+        else if(!hir_expr_tree(n->r)) return 0;
         if(n->l->k==N_VAR){
-            Global*g=findloc(n->l->s)?NULL:global_find(n->l->s);
-            return g&&g->adt&&type_kind(g->adt)==TY_ARRAY;
+            LocVar *lv=findloc(n->l->s);
+            if(lv){
+                if(lv->adt&&type_kind(lv->adt)==TY_ARRAY)
+                    return lv->spilled&&!lv->is_vla&&!lv->is_static
+                           &&type_base(lv->adt)&&hir_scalar_word(type_base(lv->adt));
+                return hir_expr_tree(n->l);
+            }
+            { Global *g=global_find(n->l->s);
+              if(!g||!g->adt) return 0;
+              if(type_kind(g->adt)==TY_ARRAY)
+                  return type_base(g->adt)&&hir_scalar_word(type_base(g->adt));
+              if(type_kind(g->adt)==TY_PTR) return hir_expr_tree(n->l);
+              return 0; }
         }
         return hir_expr_tree(n->l);
     }
@@ -13508,6 +13523,19 @@ static int hir_assign_stmt_ok(Node *as){
         if(as->r->k==N_CALL) return hir_call_fast_ok(as->r);
         return hir_expr_tree(as->r);
     }
+    if(as->l->k==N_INDEX){
+        /* F3-a-27 INDEX：下标左值显式赋值 `d[i] = v`（局部/全局数组与指针基址；显式两次求址，
+         * 镜像 eval_store 的 N_INDEX 分支：先求 RHS，再 addr_of 求下标地址、store_mem）；
+         * 复合赋值（解析期展开成 N_BIN 且左因子与左值同一节点，`p[i] += 1`）走旧路径
+         * 「地址只求一次」帧槽通道，同 SMALL-2 口径仍回退。 */
+        Type *lt=expr_type_adt(as->l);
+        if(!lt||!hir_scalar_word(lt)) return 0;
+        if(as->r->k==N_BIN&&as->r->l==as->l) return 0;
+        if(!hir_expr_tree(as->l)) return 0;
+        if(as->r->k==N_NUM) return hir_leaf_ok(as->r);
+        if(as->r->k==N_CALL) return hir_call_fast_ok(as->r);
+        return hir_expr_tree(as->r);
+    }
     if(as->l->k!=N_VAR) return 0;
     v=findloc(as->l->s);
     if(!v){
@@ -13538,10 +13566,10 @@ static int hir_decl_stmt_ok(Node *d){
         Node *ini=d->dx->dinit?d->dx->dinit[i]:NULL;
         if(!v||v->is_static||v->is_vla||!v->adt) return 0;
         if(!ini){
-            /* F3-a-24 AGG-ADDR：无初值的局部聚合体声明只占栈槽、不发码（旧路径 gen_stmt
-             * N_DECL 的 `if(!dinit) continue`），与字标量无初值声明同样可进 IR。 */
+            /* F3-a-24 AGG-ADDR / F3-a-27 INDEX：无初值的局部聚合体 / 数组声明只占栈槽、不发码
+             * （旧路径 gen_stmt N_DECL 的 `if(!dinit) continue`），与字标量无初值声明同样可进 IR。 */
             if(type_is_volatile(v->adt)) return 0;
-            if(!hir_scalar_word(v->adt)&&!struct_of(v->adt)) return 0;
+            if(!hir_scalar_word(v->adt)&&!struct_of(v->adt)&&type_kind(v->adt)!=TY_ARRAY) return 0;
             continue;
         }
         if(!hir_scalar_word(v->adt)||type_is_volatile(v->adt)) return 0;
@@ -13659,7 +13687,51 @@ static int hir_tree_ok(Node *st, int depth){
 /* 左值的**地址**（不是值）：局部变量 → H_LOCAL；成员（p->x / g.x）→ H_MEMBER（不带 load）。
  * 旧路径的地址序列：成员 = rwcopy(基址) + addr_add_off(成员偏移)（addr_of 的 N_MEMBER 分支），
  * IR 的 H_MEMBER 发射逐条同形。局部结构体的地址（&s）本片不接——H_LOCAL 给的是值不是地址。 */
+/* F3-a-27 INDEX：下标地址节点（H_INDEX 发射 = 旧 addr_of 的 N_INDEX 分支）。
+ * 数组基址（全局 H_SYM / 局部落栈 H_FRAME）与指针基址（值表达式）；下标可为非常负常量或
+ * 可降级表达式。元素大小缩放与水位回退在 H_INDEX 发射里镜像 addr_of（es==1 不乘）。 */
+static HirNode *hr_index_addr(Node *lv, HirCtx *hc){
+    Type *bt=expr_type_adt(lv->l);
+    Type *et=bt?type_base(bt):NULL;
+    HirNode *base=NULL, *idx, *ix;
+    HirWord w;
+    if(!et||!hir_scalar_word(et)||!lv->r) return NULL;
+    if(lv->l->k==N_VAR){
+        LocVar *v=findloc(lv->l->s);
+        if(v){
+            if(v->is_vla||v->is_static||!v->adt) return NULL;
+            if(type_kind(v->adt)==TY_ARRAY){
+                if(!v->spilled||!type_base(v->adt)||!hir_scalar_word(type_base(v->adt))) return NULL;
+                base=hir_new(hc,H_FRAME);
+                if(!base) return NULL;
+                base->u.slot=(int)(v-CG.LOC); base->ty=type_ptr(CX.types,v->adt,0);
+            } else base=hr_lower(lv->l,hc);
+        } else {
+            Global *g=global_find(lv->l->s);
+            if(!g||!g->adt) return NULL;
+            if(type_kind(g->adt)==TY_ARRAY){
+                memset(&w,0,sizeof w);
+                base=hir_sym(hc,lv->l->s,w);
+                if(!base) return NULL;
+                base->ty=type_ptr(CX.types,g->adt,0);
+            } else if(type_kind(g->adt)==TY_PTR) base=hr_lower(lv->l,hc);
+            else return NULL;
+        }
+    } else base=hr_lower(lv->l,hc);
+    if(!base) return NULL;
+    if(lv->r->k==N_NUM){
+        memset(&w,0,sizeof w); w.lo=(unsigned long long)lv->r->numw;
+        idx=hir_const(hc,expr_type_adt(lv->r),w);
+    } else idx=hr_lower(lv->r,hc);
+    if(!idx) return NULL;
+    ix=hir_new(hc,H_INDEX);
+    if(!ix) return NULL;
+    ix->a=base; ix->b=idx; ix->ty=type_ptr(CX.types,et,0);
+    return ix;
+}
+
 static HirNode *hir_lvalue_addr(Node *lv, HirCtx *hc){
+    if(lv->k==N_INDEX) return hr_index_addr(lv,hc);
     if(lv->k==N_VAR){
         LocVar *v=findloc(lv->s);
         HirNode *loc;
@@ -14277,7 +14349,7 @@ static int hr_emit_expr(HirNode *n){
     }
     if(n->op==H_INDEX){
         Type *et=n->ty?type_base(n->ty):NULL;
-        int base=hr_emit_expr(n->a);
+        int base=rwcopy(hr_emit_expr(n->a));   /* F3-a-27：常量基址（s 系寄存器）不能就地累加 */
         int dbase=CG.TDN;
         int idx=hr_emit_expr(n->b);
         int es=et?(int)type_size(et):9;
@@ -14634,24 +14706,11 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         return hir_load(hc,ty,0,a);
     }
     if(n->k==N_INDEX){
+        /* F3-a-27 INDEX：下标值 = hir_load(et, H_INDEX 地址)；地址构造见 hr_index_addr。 */
         Type *bt=expr_type_adt(n->l);
         Type *et=bt?type_base(bt):NULL;
-        HirNode *base, *idx, *ix;
-        HirWord w;
-        if(n->l->k==N_VAR){
-            Global *g=global_find(n->l->s);
-            if(!g) return NULL;
-            memset(&w,0,sizeof w);
-            base=hir_sym(hc,n->l->s,w);
-            base->ty=type_ptr(CX.types,g->adt,0);
-        } else base=hr_lower(n->l,hc);
-        memset(&w,0,sizeof w);
-        w.lo=(unsigned long long)n->r->numw;
-        idx=hir_const(hc,expr_type_adt(n->r),w);
-        if(!base||!idx||!et) return NULL;
-        ix=hir_new(hc,H_INDEX);
-        if(!ix) return NULL;
-        ix->a=base; ix->b=idx; ix->ty=type_ptr(CX.types,et,0);
+        HirNode *ix=hr_index_addr(n,hc);
+        if(!ix||!et) return NULL;
         return hir_load(hc,et,0,ix);
     }
     if(n->k==N_MEMBER){

@@ -821,3 +821,15 @@ N_DECL` 的 `if(!dinit) continue` 不发码）；分类器同步，豁免收窄�
 四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 715/0；`std_lock` 215/0（含 L14）；
 verify 31/0、spec 14/0、ownership 22/0；快车道见批内。**下一片**：`SMALL`(+8) → `AGG-ABI`(+4) →
 `AGG-LOCAL`(+7) → `TERNARY`(+10)。
+
+**F3-a 第二十七片 INDEX（运行期下标读写，2026-12-16）**：按重测与临时副本原型验证（77 文件 0 差异、
++17）选片。`hir_expr_tree` 的 `N_INDEX` 下标接受非常负常量/可降级表达式，基址接受落栈局部数组
+（禁 VLA/static）、全局数组与指针表达式；新增 `hr_index_addr` 统一构造 `H_INDEX`（局部数组 `H_FRAME`、
+全局数组 `H_SYM`、指针基址 `hr_lower`）；`hr_lower` 的 `N_INDEX` 复用；`hir_lvalue_addr` 加 `N_INDEX` 分支；
+`hir_assign_stmt_ok` 放行显式 `d[i] = v`（复合 `p[i] += 1` 仍回退）；`hir_decl_stmt_ok` 无初值分支放行
+局部数组声明；`H_INDEX` 发射基址改 `rwcopy`（常量基址不可就地累加，镜像旧 `addr_of`）。`hir_dual` 旧
+`agg_array_decl_fallback` 改判启用 + 新增 8 例，红 734/5 → 绿 **739/0**；X1 **455/513 = 88.7%**（+17 个
+`__ex_snap`；无丢失；全函数走 IR 42）；回退 58、UNKNOWN 0；`INDEX-RUNTIME`/`INDEX-WRITE` 切片清零。
+**堆**：峰值 **21,475,593 = 42.72%**（Δ +17,100）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；
+`hir_dual` 739/0；`std_lock` 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。
+**下一片**：`SMALL`(+8, 90.3%) → `PTR-CAST`(+18, 93.8%)。

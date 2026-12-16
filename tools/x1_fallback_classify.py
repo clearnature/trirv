@@ -207,11 +207,21 @@ static void xw_expr(Node *n,int pos,const char *ctx){
     case N_INDEX: { Type *bt=n->l?expr_type_adt(n->l):NULL; Type *et=bt?type_base(bt):NULL; Global *g;
         if(!et) xw("index:notype"); else if(xw_is_agg_kind(type_kind(et))) xwk("index-of",type_kind(et));
         else { int k=type_kind(et); if(k!=TY_INT&&k!=TY_PTR&&k!=TY_CHAR&&k!=TY_SCHAR&&k!=TY_UCHAR&&k!=TY_BOOL) xwk("index-of",k); }
-        if(!(n->r&&n->r->k==N_NUM&&n->r->numw>=0)) xw("index:subscript-not-nonneg-literal");
+        if(!n->r) xw("index:nosub");
+        else if(n->r->k!=N_NUM||n->r->numw<0){
+            if(!hir_expr_tree(n->r)) xw("index:subscript");
+        }
         if(n->l&&n->l->k==N_VAR){
-            if(findloc(n->l->s)) xw("index:local-base");
-            else { g=global_find(n->l->s); if(!g) xw("index:base-unknown");
-                   else if(!(g->adt&&type_kind(g->adt)==TY_ARRAY)) xwk("index:base-var",g->adt?type_kind(g->adt):-1); } }
+            LocVar *lv=findloc(n->l->s);
+            if(lv){
+                if(type_kind(lv->adt)==TY_ARRAY){
+                    if(lv->is_vla) xw("index:local-vla");
+                    else if(lv->is_static) xw("index:local-static");
+                    else if(!lv->spilled) xw("index:local-not-spilled");
+                }
+            } else { g=global_find(n->l->s); if(!g) xw("index:base-unknown");
+                     else if(!(g->adt&&(type_kind(g->adt)==TY_ARRAY||type_kind(g->adt)==TY_PTR)))
+                         xwk("index:base-var",g->adt?type_kind(g->adt):-1); } }
         break; }
     case N_MEMBER: { Type *bt=n->l?expr_type_adt(n->l):NULL;
         if(!n->arrow){
@@ -270,7 +280,7 @@ static void xw_expr(Node *n,int pos,const char *ctx){
     case N_DEREF: xw_expr(n->e,0,"deref-operand"); break;
     case N_BIN: xw_expr(n->l,0,"operand"); xw_expr(n->r,0,"operand"); break;
     case N_ASSIGN: xw_expr(n->l,0,"assign-lhs"); xw_expr(n->r,0,"assign-rhs"); break;
-    case N_INDEX: xw_expr(n->l,0,"index-base"); break;
+    case N_INDEX: xw_expr(n->l,0,"index-base"); if(n->r&&n->r->k!=N_NUM) xw_expr(n->r,0,"index-sub"); break;
     case N_MEMBER: xw_expr(n->l,0,"member-base"); break;
     case N_IF: xw_expr(n->cond,0,"ternary-cond"); xw_expr(n->then,0,"ternary-then"); xw_expr(n->els,0,"ternary-else"); break;
     case N_CALL: if(n->cx) for(int i=0;i<n->cx->nargs;i++) xw_expr(n->cx->args[i],0,"call-arg"); break;
@@ -322,7 +332,21 @@ static void xw_assign(Node *as){           /* hir_assign_stmt_ok 口径 */
                 else xw_expr(as->r,1,"assign-rhs");
             }
         }
-        else if(as->l->k==N_INDEX) xw("assign-lvalue:index");
+        else if(as->l->k==N_INDEX){
+            /* 第二十七片 INDEX：显式 `d[i] = v` 已放开（复合共享节点仍回退） */
+            int ok=1;
+            { Type *lt=expr_type_adt(as->l);
+              if(!lt||!(type_kind(lt)==TY_INT||type_kind(lt)==TY_PTR||type_kind(lt)==TY_CHAR
+                        ||type_kind(lt)==TY_SCHAR||type_kind(lt)==TY_UCHAR||type_kind(lt)==TY_BOOL)){
+                  xwk("assign-lvalue:index",lt?type_kind(lt):-1); ok=0; } }
+            if(ok&&!hir_expr_tree(as->l)){ xw("assign-lvalue:index:expr"); ok=0; }
+            if(ok&&as->r->k==N_BIN&&as->r->l==as->l){ xw("assign-lvalue:index:self"); ok=0; }
+            if(ok){
+                if(as->r->k==N_NUM){ if(!hir_leaf_ok(as->r)) xw("lit:neg-or-wide"); }
+                else if(as->r->k==N_CALL){ if(!hir_call_fast_ok(as->r)) xw_call(as->r,1,"assign-rhs"); }
+                else xw_expr(as->r,1,"assign-rhs");
+            }
+        }
         else if(as->l->k==N_CAST) xw("assign-lvalue:cast");
         else xw2("assign-lvalue",xw_nodek(as->l->k));
     } else {
@@ -378,7 +402,7 @@ static void xw_decl(Node *d){              /* hir_decl_stmt_ok 口径 */
             else if(!(type_kind(v->adt)==TY_INT||type_kind(v->adt)==TY_PTR
                       ||type_kind(v->adt)==TY_CHAR||type_kind(v->adt)==TY_SCHAR
                       ||type_kind(v->adt)==TY_UCHAR||type_kind(v->adt)==TY_BOOL
-                      ||(ini==NULL&&(type_kind(v->adt)==TY_STRUCT||type_kind(v->adt)==TY_UNION))))
+                      ||(ini==NULL&&(type_kind(v->adt)==TY_STRUCT||type_kind(v->adt)==TY_UNION||type_kind(v->adt)==TY_ARRAY))))
                 xwk("decl",type_kind(v->adt));
             if(v->adt&&type_is_volatile(v->adt)) xw("decl:volatile"); }
         if(!ini) continue;

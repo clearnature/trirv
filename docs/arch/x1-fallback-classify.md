@@ -507,3 +507,28 @@ UNKNOWN 0**；`addr:member-dot-base` 标签清零（3 → 0）。
 `TERNARY`(+10, 91.0%) → …。剩余大头：局部数组族（`decl:array` 37 / `var-local:array` 39 /
 `call-arg:array` 39 / `index:*` 51）、`cast:conv-class` 57、`member:dot-base` 12、`incdec` 8、
 `bin:mul-lit-chain` 9（MULLIT 待确认）。
+
+## 二十四、INDEX 片（运行期下标读写，F3-a-27）落地后的重测（2026-12-16）
+
+`tools/x1_preflight.py`：**438/513 = 85.4% → 455/513 = 88.7%**（+17，无丢失；全函数走 IR 42、部分 35、
+全回退 0；两轨不等 0）。解锁 17 个 `__ex_snap`（`void __ex_snap(char *d) { int i = 0; while (i < __ex_sz)
+{ d[i] = __ex_buf[i]; i = i + 1; } }`，横跨 test35/36/36c/37/38/45/47e/54/76/78/79/80/81/82/83/84/85）。
+`tools/x1_fallback_classify.py`（`rows_idx.json`）：**回退 75 → 58、UNKNOWN 0**；`INDEX-RUNTIME` 与
+`INDEX-WRITE` 切片行清零（34 函数 / 51+34 节点 → 0）。
+
+**形态**：非常量下标的数组/指针读写（`d[i] = src[i]`）。旧路径 `addr_of` 的 N_INDEX：数组基址走
+`addr_of(lv->l)`（局部落栈数组 = `addr_add_off`，全局数组 = 符号地址）、指针基址走 `rwcopy(eval(lv->l))`；
+下标 `eval` 后按元素大小缩放（`es==1` 不乘，否则 `MUL`，`SCRATCH` 持 es），`ADD` 回 base，水位回到 `dbase`。
+**实现**：`hyd_expr_tree` 的 `N_INDEX` 下标接受非常负常量或可降级表达式，基址接受落栈局部数组
+（禁 VLA/static，元素须字标量）、全局数组与指针表达式；新增 `hr_index_addr` 统一构造 H_INDEX
+（局部数组 `H_FRAME`、全局数组 `H_SYM`、指针基址 `hr_lower`；下标非常量 `hr_lower`），`hr_lower` 的
+`N_INDEX` 复用之，`hir_lvalue_addr` 加 `N_INDEX` 分支；`hir_assign_stmt_ok` 放行 `N_INDEX` 左值显式赋值
+（复合 `p[i] += 1` 共享节点同 SMALL-2 口径仍回退）；`hir_decl_stmt_ok` 的无初值分支放行局部数组声明
+（旧路径 `gen_stmt N_DECL` 对 `!dinit` 不发码）；`H_INDEX` 发射基址改 `rwcopy`（常量基址是 s 系寄存器，
+不能就地累加，镜像旧 `addr_of` 的 base 拷贝）。`hir_dual` 旧 `agg_array_decl_fallback` 改判启用 + 新增 8 例
+（5 启用：局部数组运行期下标读/写、指针下标写、全局数组运行期下标、char 数组 while 拷贝；3 回退：聚合体
+元素数组下标、复合下标赋值、VLA 基址），红 734/5 → 绿 **739/0**。
+
+贪心重排（58 回退）：`SMALL`(+8, 90.3%) → `PTR-CAST`(+18, 93.8%) → …。剩余大头：`cast:ptr-class` 21 /
+`cast:conv-class` 35 / `call-arg:array` 17 / `decl:array` 17 / `var-local:array` 17 / `TERNARY` 17 /
+`member:dot-base` 12 / `bin:mul-lit-chain` 9（MULLIT 待确认）。
