@@ -170,10 +170,14 @@ static void xw_expr(Node *n,int pos,const char *ctx){
                    xwk("var-global",type_kind(g->adt)); }
         break; }
     case N_CAST: { Type *t=expr_type_adt(n); int tk=t?type_kind(t):-1;
-        if(tk==TY_PTR){ if(hir_conv_classify(expr_type_adt(n->e),t,H_CTX_CAST)!=H_CONV_NONE) xw("cast:ptr-class"); }
+        if(tk==TY_PTR){
+            int ck=hir_conv_classify(expr_type_adt(n->e),t,H_CTX_CAST);
+            if(ck!=H_CONV_NONE&&ck!=H_CONV_PTRINT) xw("cast:ptr-class");
+        }
         else if(!hir_int_target(t)) xwk("cast",tk);
         else { int ck=hir_conv_classify(expr_type_adt(n->e),t,H_CTX_CAST);
-               if(ck!=H_CONV_NONE&&ck!=H_CONV_EXT&&ck!=H_CONV_TRUNC&&ck!=H_CONV_TRUTH)
+               if(ck!=H_CONV_NONE&&ck!=H_CONV_EXT&&ck!=H_CONV_TRUNC&&ck!=H_CONV_TRUTH
+                  &&ck!=H_CONV_PTRINT)
                    xw("cast:conv-class"); }
         break; }
     case N_ADDR:

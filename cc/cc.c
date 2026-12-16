@@ -13238,12 +13238,19 @@ static int hir_expr_tree(Node *n){
     if(n->k==N_CALL) return hir_call_fast_ok(n);   /* F3-a-17 CALL-POS：表达式位置的调用 */
     if(n->k==N_CAST){
         /* F3-a-21 TERNARY 顺带根修：只放行发射器真正实现的转换（NONE/EXT/TRUNC/TRUTH）。
-         * H_CONV_PTRINT / F2I / I2F 发射器未接（此前 `(int)p` / `(int)double_global`
-         * 会在这里被放进 IR，到 emit 才以内部错误退出或错字节）。 */
+         * F3-a-28 PTRINT-CAST：指针↔整数显式强转（H_CONV_PTRINT，同宽搬运——旧路径
+         * eval_cast 默认分支 `int v=eval(n->e); return v;`）。F2I/I2F 仍回退。 */
         Type *to=expr_type_adt(n);
         int ck=hir_conv_classify(expr_type_adt(n->e),to,H_CTX_CAST);
-        if(ck!=H_CONV_NONE&&ck!=H_CONV_EXT&&ck!=H_CONV_TRUNC&&ck!=H_CONV_TRUTH) return 0;
-        if(to&&type_kind(to)==TY_PTR) return ck==H_CONV_NONE&&hir_expr_tree(n->e);
+        if(ck!=H_CONV_NONE&&ck!=H_CONV_EXT&&ck!=H_CONV_TRUNC&&ck!=H_CONV_TRUTH
+           &&ck!=H_CONV_PTRINT) return 0;
+        if(to&&type_kind(to)==TY_PTR){
+            if(ck==H_CONV_NONE) return hir_expr_tree(n->e);
+            if(ck==H_CONV_PTRINT) return hir_int_target(expr_type_adt(n->e))&&hir_expr_tree(n->e);
+            return 0;
+        }
+        if(ck==H_CONV_PTRINT) return type_kind(expr_type_adt(n->e))==TY_PTR
+                                     &&hir_int_target(to)&&hir_expr_tree(n->e);
         return hir_int_target(to)&&hir_expr_tree(n->e);
     }
     if(n->k==N_VAR){
@@ -14380,9 +14387,9 @@ static int hr_emit_expr(HirNode *n){
             mod_floor_imm(d,243);
             return d;
         }
-        if(n->sub==H_CONV_TRUNC){
+        if(n->sub==H_CONV_TRUNC||n->sub==H_CONV_PTRINT){
             /* 旧路径 eval_cast 的默认分支：标量都是 45-trit 字，除 char/__tbool 外不做窄化
-             * （schar/uchar/short… 恒等）。此前这里发了一次多余的 ADDI 拷贝，与旧路径不等。 */
+             * （schar/uchar/short… 恒等）；F3-a-28：指针↔整数转换同宽搬运（仅换类型）。 */
             return a;
         }
         if(n->sub==H_CONV_TRUTH){

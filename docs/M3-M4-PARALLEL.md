@@ -833,3 +833,14 @@ verify 31/0、spec 14/0、ownership 22/0；快车道见批内。**下一片**：
 **堆**：峰值 **21,475,593 = 42.72%**（Δ +17,100）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；
 `hir_dual` 739/0；`std_lock` 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。
 **下一片**：`SMALL`(+8, 90.3%) → `PTR-CAST`(+18, 93.8%)。
+
+**F3-a 第二十八片 PTRINT-CAST（指针↔整数显式强转，2026-12-16）**：按临时副本原型验证（77 文件
+0 差异、+1）选片。`hir_expr_tree` 的 `N_CAST` 放行 `H_CONV_PTRINT`（目标指针时源须整型字标量、目标
+整数时源须 `TY_PTR`；F2I/I2F 仍回退）；`hr_emit_expr` 的 `H_CONV` 对 `H_CONV_PTRINT` 同 `H_CONV_TRUNC`
+返回 `a`（同宽搬运，镜像旧 `eval_cast` 默认分支）；分类器 `cast:ptr-class`/`cast:conv-class` 同步。
+`hir_dual` 旧 `ptr_to_int_cast_fallback`、`ptr_cast_from_int_fallback` 改判启用 + 新增 5 例，红 752/5 →
+绿 **757/0**；X1 **456/513 = 88.9%**（+1：test31_casts main；无丢失；全函数走 IR 42→43）；回退 57、
+UNKNOWN 0；`cast:ptr-class` 21→17（余 17 个 `__throw_obj` 仍带 `cast:conv-class`：`(int*)__ex_buf`
+源为数组，属数组退化族）。**堆**：峰值 **21,477,168 = 42.73%**（Δ +1,575）。四闸门：diffid 48/0+4/4+ASan 0；
+L3 29/0×2+固定点；`hir_dual` 757/0；`std_lock` 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；
+快车道见批内。**下一片**：`SMALL`(+8, 90.4%) → `PTR-CAST`(+17, 93.8%)。

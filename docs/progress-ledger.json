@@ -4528,6 +4528,28 @@
     "scope": "2 笔（9908cdf..36659b0；origin/cpp-frontend）"
    },
    "decision": "第十八段推送完成。INDEX 落地；X1 455/513=88.7%（+17）；回退 58、UNKNOWN 0；堆 42.72%（Δ +17,100）。下一片：临时副本已证 PTRINT-CAST（H_CONV_PTRINT 同宽搬运 + 谓词放行指针↔整数转换，+1 单放、与 SMALL 合放 +26）→ X1 ≥95% → S3 合流。"
+  },
+  {
+   "batch": "F3-a 第二十八片 PTRINT-CAST（2026-12-16）：指针↔整数显式强转进双轨——hir_expr_tree 的 N_CAST 放行 H_CONV_PTRINT（to 为指针时须源为整数目标 hir_int_target；to 为整数时须源为 TY_PTR；F2I/I2F 仍回退）；hr_emit_expr 的 H_CONV 对 H_CONV_PTRINT 与 TRUNC 同路返回 a（同宽搬运，镜像旧 eval_cast 默认分支 `int v=eval(n->e); return v;`）；分类器 N_CAST 的 cast:ptr-class / cast:conv-class 标签同步放行 PTRINT。hir_dual 旧 ptr_to_int_cast_fallback、ptr_cast_from_int_fallback 改判启用 + 新增 5 例（4 启用：int*→int、int→int*、void*→int、char*→int；1 回退：double→int），红 752/5 → 绿 757/0",
+   "commit": "本笔（F3-a-28）",
+   "src_sha256_16": "f5b45e07bfb2f652",
+   "lines": 18365,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21477168,
+   "heap_note": "峰值 21,477,168 / 50,266,112 = 42.73%（片前 21,475,593 = 42.72%，Δ +1,575；≤48.5% 与 ≤100k 均达成）；49% 暂停带余量 3,153,226、50% 红线余量 3,655,888。heap_phase_probe：19 站点不变、事件 113 次、brk 增长 68 次合计 19,904,733；自举 16/0。",
+   "census": [
+    "cc",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "INDEX 后按临时副本原型验证（77 文件 0 差异、+1）选 PTRINT-CAST（H_CONV_PTRINT 同宽搬运；旧 eval_cast 默认分支）。落地实测 X1 455/513=88.7% → 456/513=88.9%（+1：test31_casts main；无丢失；全函数走 IR 42→43）；回退 58→57、UNKNOWN 0；cast:ptr-class 标签 21→17（余 17 个 __throw_obj 还带 cast:conv-class：源为数组的 `(int*)__ex_buf` 属数组退化族）。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 757/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。"
   }
  ]
 }

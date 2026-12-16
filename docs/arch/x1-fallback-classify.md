@@ -532,3 +532,23 @@ UNKNOWN 0**；`addr:member-dot-base` 标签清零（3 → 0）。
 贪心重排（58 回退）：`SMALL`(+8, 90.3%) → `PTR-CAST`(+18, 93.8%) → …。剩余大头：`cast:ptr-class` 21 /
 `cast:conv-class` 35 / `call-arg:array` 17 / `decl:array` 17 / `var-local:array` 17 / `TERNARY` 17 /
 `member:dot-base` 12 / `bin:mul-lit-chain` 9（MULLIT 待确认）。
+
+## 二十五、PTRINT-CAST 片（指针↔整数显式强转，F3-a-28）落地后的重测（2026-12-16）
+
+`tools/x1_preflight.py`：**455/513 = 88.7% → 456/513 = 88.9%**（+1，无丢失；全函数走 IR 42 → 43、
+部分 35 → 34、全回退 0；两轨不等 0）。解锁 `test31_casts main`（`(void*)(b)`、`(int)(b2)`、
+`(struct Box31 *)(addr)` 等混合转换）。`tools/x1_fallback_classify.py`（`rows_pc.json`）：
+**回退 58 → 57、UNKNOWN 0**；`cast:ptr-class` 21 → 17（余 17 个 `__throw_obj` 仍带
+`cast:conv-class`——`(int*)__ex_buf` 源是数组，属数组退化族，待 `call-arg:array`/`decl:array` 放开）。
+
+**形态**：指针↔整数显式强转。旧路径 `eval_cast` 默认分支：`int v=eval(n->e); ... return v;`
+（同宽 45-trit 搬运，不改值）。**实现**：`hir_expr_tree` 的 `N_CAST` 放行 `H_CONV_PTRINT`
+（目标指针时源须整型字标量、目标整数时源须 `TY_PTR`；`F2I`/`I2F` 仍回退）；`hr_emit_expr` 的
+`H_CONV` 对 `H_CONV_PTRINT` 与 `H_CONV_TRUNC` 同路 `return a`（只换类型、零指令）；分类器
+`cast:ptr-class` / `cast:conv-class` 标签同步。`hir_dual` 旧 `ptr_to_int_cast_fallback`、
+`ptr_cast_from_int_fallback` 改判启用 + 新增 5 例（4 启用：`int*→int`、`int→int*`、`void*→int`、
+`char*→int`；1 回退：`double→int`），红 752/5 → 绿 **757/0**。
+
+贪心重排（57 回退）：`SMALL`(+8, 90.4%) → `PTR-CAST`(+17, 93.8%) → …。剩余大头：`SMALL` 的
+`cast:conv-class` 56 / `call-arg:array` 39 / `bin:mul-lit-chain` 15 / `member:dot-base` 12 /
+`incdec` 8、`AGG-LOCAL` 的 `var-local:array` 39 / `var-local:agg` 15、`AGG-ABI` 8、`TERNARY` 17。

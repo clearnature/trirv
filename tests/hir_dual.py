@@ -224,7 +224,8 @@ CASES = [
     ("ptr_deref_write_fallback", "int f(int *p){ *p = 1; return 0; }\nint main(void){ return 0; }\n", True),
     # F3-a 第十二片 CALL-ARG-EXPR 改判启用（&局部 经 H_FRAME 发射）
     ("ptr_addr_local", "int *f(void){ int x = 0; return &x; }\nint main(void){ return 0; }\n", True),
-    ("ptr_cast_from_int_fallback", "int *f(int v){ return (int *)v; }\nint main(void){ return 0; }\n", False),
+    # F3-a-28 PTRINT-CAST 改判启用（整数 → 指针显式强转走 H_CONV_PTRINT 同宽搬运）
+    ("ptr_cast_from_int_fallback", "int *f(int v){ return (int *)v; }\nint main(void){ return 0; }\n", True),
     # F3-a 第十片：char / _Bool 标量进双轨（窄化 mod 243、_Bool 归一 SLTU、类型化 SB/LB/LBU）
     ("char_param_ret", "char f(char c){ return c; }\nint main(void){ return f(1); }\n", True),
     ("char_cmp_if", "char f(char a, char b){ if (a < b) return a; return b; }\n"
@@ -435,8 +436,9 @@ CASES = [
     ("member_double_fallback", "struct S { double d; };\n"
                                "int f(struct S *p){ return (int)p->d; }\n"
                                "int main(void){ return 0; }\n", False),
+    # F3-a-28 PTRINT-CAST 改判启用（指针↔整数显式强转走 H_CONV_PTRINT 同宽搬运）
     ("ptr_to_int_cast_fallback", "int *p;\nint f(void){ return (int)p; }\n"
-                                 "int main(void){ return 0; }\n", False),
+                                 "int main(void){ return 0; }\n", True),
     ("unsigned_div", "int f(void){ return (unsigned)7 / 3; }\n"
                      "int main(void){ return 0; }\n", True),
     ("unsigned_cmp", "int f(int a){ return (unsigned)a < 3; }\n"
@@ -512,6 +514,20 @@ CASES = [
     ("index_compound_fallback", "int f(int *p, int i){ p[i] += 1; return p[i]; }\n"
                                "int main(void){ return 0; }\n", False),
     ("index_vla_base_fallback", "int f(int n, int i){ int a[n]; a[i] = 1; return a[i]; }\n"
+                               "int main(void){ return 0; }\n", False),
+    # F3-a-28 PTRINT-CAST：指针↔整数显式强转（同宽搬运，H_CONV_PTRINT）
+    ("ptrint_ptr_to_int", "int f(int *p){ return (int)p; }\n"
+                          "int main(void){ return 0; }\n", True),
+    ("ptrint_int_to_ptr", "int *f(int v){ return (int *)v; }\n"
+                          "int main(void){ return 0; }\n", True),
+    ("ptrint_void_ptr", "int f(void *p){ return (int)p; }\n"
+                        "int main(void){ return 0; }\n", True),
+    ("ptrint_char_ptr", "int f(char *p){ return (int)p; }\n"
+                        "int main(void){ return 0; }\n", True),
+    ("ptrint_self_global_array", "int g;\nint f(void){ int *d = (int *)&g; return (int)d; }\n"
+                                 "int main(void){ return 0; }\n", True),
+    # 回退对照：整浮强转（H_CONV_F2I/I2F）仍走旧路径
+    ("ptrint_double_fallback", "int f(double d){ return (int)d; }\n"
                                "int main(void){ return 0; }\n", False),
 ]
 
