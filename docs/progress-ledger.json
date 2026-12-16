@@ -4432,6 +4432,43 @@
     "docs"
    ],
    "decision": "SIZEOF 后按临时副本只读候选验证（77 文件 0 差异、+4）选 ADDR-MEMBER-LOCAL（&局部结构体.成员）。落地实测 X1 434/513=84.6% → 438/513=85.4%（+4：test43_multiinherit main、test44_mivirtual main、test45_integration _Z4raiiv、test53_mi_virtual main；无丢失；全函数走 IR 39→42）；回退 79→75、UNKNOWN 0；addr:member-dot-base 标签清零。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 715/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。"
+  },
+  {
+   "batch": "第十七段推送记录（2026-12-16）：ADDR-MEMBER-LOCAL（&局部结构体.成员）；pre-push 全量 241/241（868.7s）",
+   "commit": "本笔（第十七段推送回填；被推的冻结笔为 9908cdf）",
+   "src_sha256_16": "64fe225eeac9ee74",
+   "lines": 18299,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21458493,
+   "heap_note": "源码未变，峰值沿用 ADDR-MEMBER-LOCAL 的 21,458,493 = 42.69%（49% 暂停带余量 3,171,901，50% 红线余量 3,674,563）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 241,
+    "pass": 241,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 868.7,
+    "log": "tmp/aml_push.log",
+    "note": "本段唯一一次全量：pre-push 按代码面变更分流实跑。"
+   },
+   "push": {
+    "remote_sha": "9908cdf",
+    "time": "2026-12-16",
+    "scope": "2 笔（69679a6..9908cdf；origin/cpp-frontend）"
+   },
+   "decision": "第十七段推送完成。ADDR-MEMBER-LOCAL 落地；X1 438/513=85.4%（+4）；回退 75、UNKNOWN 0；堆 42.69%（Δ +4,689）。下一片：SMALL 残余（+8）/ AGG-ABI（+4）/ AGG-LOCAL（+7）/ TERNARY（+10）按重测边际 → X1 ≥95% → S3 合流。"
   }
  ]
 }
