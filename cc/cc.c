@@ -13206,7 +13206,9 @@ static int hir_call_fast_ok(Node *n){
             }
             { Global *g=global_find(a->s);
               if(g&&g->adt&&type_kind(g->adt)==TY_ARRAY
-                 &&type_base(g->adt)&&hir_scalar_word(type_base(g->adt))) continue; }
+                 &&type_base(g->adt)&&hir_scalar_word(type_base(g->adt))) continue;
+              /* F3-a-30 CALL-ARG-GLOBAL：全局标量/指针实参（IR 慢路径求值 → H_LOAD(H_SYM) 镜像 load_glob）。 */
+              if(g&&g->adt&&hir_scalar_word(g->adt)&&!type_is_volatile(g->adt)) continue; }
             return 0;
         }
         /* F3-a 第十二片：一般实参表达式（cast / 二元 / 成员读 / &地址…，无调用）。

@@ -550,6 +550,20 @@ CASES = [
                                  "int main(void){ return 0; }\n", False),
     ("array_decay_static_fallback", "int f(void){ static int a[2]; a[0] = 1; return (int)a; }\n"
                                     "int main(void){ return 0; }\n", False),
+    # F3-a-30 CALL-ARG-GLOBAL：全局标量/指针作实参（慢路径 load_glob）
+    ("call_arg_global_int", "int g;\nint take(int x){ return x; }\n"
+                            "int f(void){ g = 5; return take(g); }\n"
+                            "int main(void){ return 0; }\n", True),
+    ("call_arg_global_ptr", "int *gp;\nint take(int *p){ return (int)p; }\n"
+                            "int f(void){ return take(gp); }\n"
+                            "int main(void){ return 0; }\n", True),
+    ("call_arg_global_mix", "int g;\nint add(int a, int b){ return a + b; }\n"
+                            "int f(int x){ return add(x, g); }\n"
+                            "int main(void){ return 0; }\n", True),
+    # 回退对照：volatile 全局作实参仍回退（load_glob 语义不镜像）
+    ("call_arg_global_vol_fallback", "volatile int gv;\nint take(int x){ return x; }\n"
+                                     "int f(void){ return take(gv); }\n"
+                                     "int main(void){ return 0; }\n", False),
 ]
 
 

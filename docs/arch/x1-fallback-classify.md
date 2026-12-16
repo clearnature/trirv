@@ -579,3 +579,24 @@ T11 失败、73 函数丢）；`hr_lower` 的 `N_CAST` 对数组源 `H_CONV_ILLE
 
 贪心重排（30 回退）：`SMALL`(+11, 96.3%) → `AGG-ABI`(+4, 97.1%) → `AGG-LOCAL`(+7, 98.4%) →
 `SELF`(+3, 99.0%) → `CALL-ARG-EXPR`(+2, 99.4%) → `ADDR-LOCAL`(+2, 99.8%) → `PTR-ARITH`(+1, 100%)。
+
+## 二十七、CALL-ARG-GLOBAL 片（全局标量/指针作实参，F3-a-30）落地后的重测（2026-12-17）
+
+`tools/x1_preflight.py`：**483/513 = 94.2% → 485/513 = 94.5%**（+2，无丢失；全函数走 IR 53 → 54、
+部分 24 → 23、全回退 0；两轨不等 0）。解锁 `test38_exinherit _Z7throweri`（`__throw_obj(..., ExDerived_tiid)`）
+与 `test38_exinherit main`（$`__cm_1(__ex_ti)` 等）。`tools/x1_fallback_classify.py`（`rows_cag.json`）：
+**回退 30 → 28、UNKNOWN 0**；`call-arg:global` 3 → 1（余 `test47e_eh_eightint main` 仍带
+`assign-lvalue:member:dot-base`）。
+
+**形态**：全局标量/指针变量作调用实参（`_Z7throweri(1)` 里 `ExDerived_tiid`、`__cm_1(__ex_ti)`）。
+旧路径 `eval_call` 慢路径对 `N_VAR` 实参 `eval` → `eval_leaf` → `load_glob`（`ADDI SCRATCH, ZERO, name`
++ `load_mem` 按类型）。**实现**：`hir_call_fast_ok` 的 `N_VAR` 实参分支在局部/全局数组之外放行
+全局标量/指针（`hir_scalar_word(g->adt)` 且非 volatile）；IR 慢路径实参求值 `hr_lower(N_VAR)`
+= `H_LOAD(g->adt, H_SYM)`，发射器 `H_LOAD` 的 `H_SYM` 分支已逐字节镜像 `load_glob`；volatile 全局
+仍回退。分类器 `xw_call` 的 `call-arg:global` 判定同步。`hir_dual` 新增 4 例（3 启用：全局 int 实参、
+全局指针实参、全局 int 混合实参；1 回退：volatile 全局实参），红 787/3 → 绿 **790/0**。
+
+贪心重排（28 回退）：`SMALL`(+9, 96.3%) → `AGG-ABI`(+4, 97.1%) → `AGG-LOCAL`(+7, 98.4%) →
+`SELF`(+3, 99.0%) → `CALL-ARG-EXPR`(+2, 99.4%) → `ADDR-LOCAL`(+2, 99.8%) → `PTR-ARITH`(+1, 100%)。
+（`SMALL` 的 9 个 solo 里 7 个是 `bin:mul-lit-chain`——MULLIT 待单独确认；另有 `addr:non-var` 2、
+`call-arg:global` 1。）

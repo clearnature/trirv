@@ -4646,6 +4646,28 @@
     "scope": "2 笔（e675f68..2bb6cac；origin/cpp-frontend）"
    },
    "decision": "第二十段推送完成。ARRAY-DECAY 落地；X1 483/513=94.2%（+27）；回退 30、UNKNOWN 0；堆 42.75%（Δ +11,412）。下一片：SMALL 残余（15 solo：mul-lit-chain 9 待 MULLIT 确认；call-arg:global 3、addr:non-var 2、member:dot-base 等）→ X1 ≥95%（489/513，还差 6）→ S3 合流。"
+  },
+  {
+   "batch": "F3-a 第三十片 CALL-ARG-GLOBAL（2026-12-17）：全局标量/指针作调用实参进双轨——hir_call_fast_ok 的 N_VAR 实参分支在局部/全局数组之外放行全局标量/指针（hir_scalar_word 且非 volatile；IR 慢路径求值 → H_LOAD(H_SYM) 发射 = ADDI SCRATCH + load_mem，逐字节镜像旧 load_glob）；volatile 全局仍回退；分类器 xw_call 的 call-arg:global 判定同步",
+   "commit": "本笔（F3-a-30）",
+   "src_sha256_16": "7952eb851366f983",
+   "lines": 18398,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21489705,
+   "heap_note": "峰值 21,489,705 / 50,266,112 = 42.75%（片前 21,488,580 = 42.75%，Δ +1,125 噪声级；≤48.5% 与 ≤100k 均达成）；49% 暂停带余量 3,140,689、50% 红线余量 3,643,351。heap_phase_probe：19 站点不变、事件 107 次、brk 增长 68 次合计 19,913,571；自举 16/0。",
+   "census": [
+    "cc",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "ARRAY-DECAY 后按临时副本原型验证（77 文件 0 差异、+2）选 CALL-ARG-GLOBAL（全局标量/指针作实参）。落地实测 X1 483/513=94.2% → 485/513=94.5%（+2：test38_exinherit _Z7throweri、main；无丢失；全函数走 IR 53→54）；回退 30→28、UNKNOWN 0。hir_dual +4 例（3 启用：全局 int 实参、全局指针实参、全局 int 混合实参；1 回退：volatile 全局实参），红 787/3 → 绿 790/0。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 790/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。"
   }
  ]
 }

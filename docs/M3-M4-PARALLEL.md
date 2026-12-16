@@ -857,3 +857,13 @@ L3 29/0×2+固定点；`hir_dual` 757/0；`std_lock` 215/0（含 L14）；verify
 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 778/0；`std_lock` 215/0（含 L14）；verify 31/0、
 spec 14/0、ownership 22/0；快车道见批内。**下一片**：`SMALL`(+11, 96.3%) → `AGG-ABI`(+4, 97.1%) →
 `AGG-LOCAL`(+7, 98.4%) → `SELF`(+3) → `CALL-ARG-EXPR`(+2) → `ADDR-LOCAL`(+2) → `PTR-ARITH`(+1，100%)。
+
+**F3-a 第三十片 CALL-ARG-GLOBAL（全局标量/指针作实参，2026-12-17）**：按临时副本原型验证（77 文件
+0 差异、+2）选片。`hir_call_fast_ok` 的 `N_VAR` 实参在局部/全局数组之外放行全局标量/指针
+（`hir_scalar_word` 且非 volatile；IR 慢路径 `H_LOAD(H_SYM)` 逐字节镜像旧 `load_glob`）；分类器
+`call-arg:global` 判定同步。`hir_dual` 新增 4 例（3 启用 + 1 volatile 回退），红 787/3 → 绿 **790/0**；
+X1 **485/513 = 94.5%**（+2：test38_exinherit `_Z7throweri`、`main`；无丢失；全函数走 IR 53→54）；
+回退 28、UNKNOWN 0；`call-arg:global` 3→1。**堆**：峰值 **21,489,705 = 42.75%**（Δ +1,125）。四闸门：
+diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 790/0；`std_lock` 215/0（含 L14）；verify 31/0、
+spec 14/0、ownership 22/0；快车道见批内。**下一片**：`SMALL`(+9, 96.3%) → `AGG-ABI`(+4, 97.1%) →
+`AGG-LOCAL`(+7, 98.4%) → `SELF`(+3) → `CALL-ARG-EXPR`(+2) → `ADDR-LOCAL`(+2) → `PTR-ARITH`(+1)。

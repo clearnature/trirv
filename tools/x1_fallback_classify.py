@@ -129,11 +129,18 @@ static void xw_call(Node *n,int pos,const char *ctx){
             LocVar *v=findloc(a->s);
             if(!v){
                 Global *gg=global_find(a->s);
-                if(!(gg&&gg->adt&&type_kind(gg->adt)==TY_ARRAY&&type_base(gg->adt)
-                     &&(type_kind(type_base(gg->adt))==TY_INT||type_kind(type_base(gg->adt))==TY_PTR
-                        ||type_kind(type_base(gg->adt))==TY_CHAR||type_kind(type_base(gg->adt))==TY_SCHAR
-                        ||type_kind(type_base(gg->adt))==TY_UCHAR||type_kind(type_base(gg->adt))==TY_BOOL)))
-                    xw("call-arg:global");
+                int gok=0;
+                if(gg&&gg->adt){
+                    if(type_kind(gg->adt)==TY_ARRAY&&type_base(gg->adt)){
+                        int ek=type_kind(type_base(gg->adt));
+                        gok=(ek==TY_INT||ek==TY_PTR||ek==TY_CHAR||ek==TY_SCHAR
+                             ||ek==TY_UCHAR||ek==TY_BOOL);
+                    } else if((type_kind(gg->adt)==TY_INT||type_kind(gg->adt)==TY_PTR
+                               ||type_kind(gg->adt)==TY_CHAR||type_kind(gg->adt)==TY_SCHAR
+                               ||type_kind(gg->adt)==TY_UCHAR||type_kind(gg->adt)==TY_BOOL)
+                              &&!type_is_volatile(gg->adt)) gok=1;
+                }
+                if(!gok) xw("call-arg:global");
             }
             else if(v->is_static) xw("call-arg:static");
             else if(v->is_vla) xw("call-arg:vla");
