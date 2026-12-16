@@ -4373,6 +4373,43 @@
     "docs"
    ],
    "decision": "AGG-ADDR 后只读盘点 85 回退签名，选 SIZEOF（13 个 sizeof 阻断函数，6 个仅 sizeof 标签）。落地实测 X1 428/513=83.4% → 434/513=84.6%（+6：test15_new/test19_dtor/test24_virtual/test27_purevirtual/test30_newdel/test33_dyncast 的 main；无丢失；全函数走 IR 33→39）；回退 85→79、UNKNOWN 0；sizeof 标签清零。hir_dual 旧 global_array_sizeof_fallback 改判启用 + 新增 8 例（7 启用：类型名/struct/表达式变量+short/串字面量/作调用实参/自更新 x=x+sizeof/mul 操作数；1 回退：VLA 运行期 sizeof），红 698/8 → 绿 706/0。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 706/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。"
+  },
+  {
+   "batch": "第十六段推送记录（2026-12-16）：SIZEOF（编译期折叠 sizeof）；pre-push 全量 241/241（899.3s）",
+   "commit": "本笔（第十六段推送回填；被推的冻结笔为 69679a6）",
+   "src_sha256_16": "d429df42b687001e",
+   "lines": 18282,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21453804,
+   "heap_note": "源码未变，峰值沿用 SIZEOF 的 21,453,804 = 42.68%（49% 暂停带余量 3,176,590，50% 红线余量 3,679,252）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 241,
+    "pass": 241,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 899.3,
+    "log": "tmp/sz_push.log",
+    "note": "本段唯一一次全量：pre-push 按代码面变更分流实跑。"
+   },
+   "push": {
+    "remote_sha": "69679a6",
+    "time": "2026-12-16",
+    "scope": "2 笔（184537b..69679a6；origin/cpp-frontend）"
+   },
+   "decision": "第十六段推送完成。SIZEOF 落地；X1 434/513=84.6%（+6）；回退 79、UNKNOWN 0；堆 42.68%（Δ +10,017）。下一片：只读候选 ADDR-MEMBER-LOCAL（&局部结构体.成员）在临时副本验证 77 文件 0 差异、+4（test43/44/45/53），或 SMALL 残余 / 聚合体 ABI。"
   }
  ]
 }
