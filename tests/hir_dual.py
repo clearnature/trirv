@@ -108,9 +108,9 @@ CASES = [
     ("call_char_ret", "char c(void){ return 5; }\nint f(void){ return c(); }\n"
                      "int main(void){ return f(); }\n", True),
     ("call_nested_arg_fallback", "int id(int a){ return a; }\nint f(void){ return id(id(3)); }\n"
-                                 "int main(void){ return f(); }\n", False),
+                                 "int main(void){ return f(); }\n", True),
     ("call_in_bin_fallback", "int g(void){ return 3; }\nint f(void){ return 1+g(); }\n"
-                             "int main(void){ return f(); }\n", False),
+                             "int main(void){ return f(); }\n", True),
     # F3-a 第一片：if 语句树 + 条件分支降级
     ("if_no_else", "int f(int x){ if (x) return 1; return 2; }\n"
                    "int main(void){ return f(1); }\n", True),
@@ -124,7 +124,7 @@ CASES = [
                          "int main(void){ return f(1); }\n", True),
     ("if_call_cond_fallback", "int g(void){ return 1; }\n"
                               "int f(void){ if (g()) return 1; return 2; }\n"
-                              "int main(void){ return f(); }\n", False),
+                              "int main(void){ return f(); }\n", True),
     ("if_else_tail_fallback", "int f(int x){ if (x) return 1; else return 2; return 3; }\n"
                               "int main(void){ return f(1); }\n", True),
     # F3-a 第二片：while / do-while 与 break / continue
@@ -144,7 +144,7 @@ CASES = [
                                   "int main(void){ return f(0); }\n", True),
     ("while_call_cond_fallback", "int g(void){ return 1; }\n"
                                   "int f(void){ while (g()) return 1; return 2; }\n"
-                                  "int main(void){ return f(); }\n", False),
+                                  "int main(void){ return f(); }\n", True),
     ("while_assign_fallback", "int f(int x){ while (x) x = x - 1; return x; }\n"
                                "int main(void){ return f(0); }\n", True),
     ("for_fallback", "int f(int x){ for (; x ; ) return 1; return 2; }\n"
@@ -195,7 +195,7 @@ CASES = [
                               "int main(void){ return f(2); }\n", False),
     ("for_call_cond_fallback", "int g(void){ return 1; }\n"
                                "int f(void){ for (; g(); ) return 1; return 0; }\n"
-                               "int main(void){ return f(); }\n", False),
+                               "int main(void){ return f(); }\n", True),
     # F3-a 第五片：指针标量（TY_PTR 与 int 同宽，按字搬运）。指针算术要按元素大小缩放、
     # 不在本片——回退用例把这条边界钉住（全局指针参与 + 此前会走 IR 并静默少乘元素大小）。
     ("ptr_param_ret", "int *f(int *p){ return p; }\nint main(void){ return 0; }\n", True),
@@ -337,7 +337,18 @@ CASES = [
     ("logic_and_bool", "bool f(bool p, bool q){ return (p && q); }\nint main(void){ return 0; }\n", True),
     # 回退对照：操作数是调用（表达式内调用不在本片范围）仍走旧路径
     ("logic_call_fallback", "int h(void){ return 1; }\nint f(void){ return 1 && h(); }\n"
-                            "int main(void){ return 0; }\n", False),
+                            "int main(void){ return 0; }\n", True),
+    # F3-a 第十七片 CALL-POS：表达式位置的调用（操作数 / 条件 / 初值 / 实参）进双轨
+    ("call_operand_add", "int g(void){ return 3; }\nint f(void){ return 2 + g(); }\n"
+                         "int main(void){ return 0; }\n", True),
+    ("call_operand_cmp", "int g(void){ return 1; }\nint f(void){ return g() == 1; }\n"
+                         "int main(void){ return 0; }\n", True),
+    ("call_decl_init", "int g(void){ return 7; }\nint f(void){ int x = g(); return x; }\n"
+                       "int main(void){ return 0; }\n", True),
+    ("call_as_arg", "int h(int x){ return x; }\nint g(void){ return 1; }\n"
+                    "int f(void){ return h(g()); }\nint main(void){ return 0; }\n", True),
+    ("call_operand_member", "struct S { int x; };\nint g(void){ return 2; }\n"
+                            "int f(struct S *p){ return p->x + g(); }\nint main(void){ return 0; }\n", True),
 ]
 
 

@@ -337,3 +337,12 @@ brk 每次 +19,701 共 +394,020。本片记录数 +69 条使空洞序列错位�
 `CALL-ARG-EXPR`(+50, 88.3%) → … → `INDEX-RUNTIME`(+34, 100%)；全绿估计 685 行 ≈ 堆 +493k…+1,328k。
 
 **下片按队列**：`CALL-POS`（+10 独立 / +12 于 SMALL 后；SMALL-3、SMALL-4 的共阻断随之解锁）。
+
+## 十四、CALL-POS 片（F3-a-17）落地后的重测（2026-12-16）
+
+`tools/x1_preflight.py`：**377/513 = 73.5% → 385/513 = 75.0%**（+8，预测 +10 偏离 −2 在 ±5 内；
+两轨不等 0）。解锁 8 函数：6 个 `call-pos:operand` 独立 + `test12 _Z4bumpR3Boxi` + `test70 main`。
+`tools/x1_fallback_classify.py`（`rows_cp2.json`，`xw_call` 去掉 `!pos` 整族拒绝、切片表移除
+CALL-POS）：**回退 136 → 128、UNKNOWN 0**；`CALL-POS` 切片行消失。副作用：`CALL-ARG-EXPR` 切片
+67 → 73 函数（`call-arg-expr:addr` 267 → 296）——原先被 `call-pos` 掩盖的实参形态现在显形（仍
+零 solo）。

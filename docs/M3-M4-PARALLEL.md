@@ -708,3 +708,11 @@ spec 14/0、ownership 22/0；快车道六类全绿。**下一片待裁决**：`G
 `bin-op:&&`/`||` 清空。**堆**：峰值 **22,021,668 = 43.81%**（Δ +33,903；≤48.5% 与 ≤100k 均达成）。
 四闸门：diffid 48/0 + 4/4 + ASan/UBSan 0；L3 29/0×2 + 固定点 PASS；`hir_dual` 550/0；`std_lock`
 215/0；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。**下一片**：CALL-POS（+10/+12）。
+
+**F3-a 第十七片 CALL-POS（表达式位置的调用，2026-12-16）**：`hir_expr_tree` 对 `N_CALL` 转
+`hir_call_fast_ok`；`H_CALL` 慢路径按 `CG.HIR_CALL_DEPTH` 镜像 `NodeCallExt.argblk` 取暂存块
+（嵌套调用不互踩，`eval_call` 同式）；`hir_dual` 改判 6 个旧回退构建转启用 + 新增 5 例，红 554/11
+→ 绿 **565/0**；X1 **385/513 = 75.0%**（+8，预测 +10 偏离 −2 在 ±5 内）；回退 136→128、UNKNOWN 0，
+`CALL-POS` 切片行消失（`CALL-ARG-EXPR` 67→73 显形）。**堆**：峰值 **22,027,266 = 43.80%**（Δ +5,598）。
+四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 565/0；`std_lock` 215/0；verify 31/0、
+spec 14/0、ownership 22/0。**下一片**：SMALL-3（incdec；保持 `ptr_inc_fallback` 回退）。

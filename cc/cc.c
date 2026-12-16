@@ -7920,6 +7920,7 @@ typedef struct CgState {
                                释放之后 NREC/BLOCKS/RECF 全为 0，与「还没开始编」的 S0 同形，
                                只能靠这个标记区分——否则 S3 会被误读成 S0（对已释放对象跑校验）。 */
     int CUR_LOWER_FN;       /* 当前下降函数 FNS 下标（-1=不在函数下降） */
+    int HIR_CALL_DEPTH;     /* F3-a-17 CALL-POS：H_CALL 发射期的嵌套深度（镜像 NodeCallExt.argblk） */
     int *LBL_SEQ_FN;        /* newlbl 创建序：函数下标 */
     int *LBL_SEQ_ATOM;      /* newlbl 创建序：atom id */
     int NLBL_SEQ;
@@ -13218,6 +13219,7 @@ static int hir_int_target(Type *t){
 static int hir_expr_tree(Node *n){
     if(!n) return 0;
     if(n->k==N_NUM) return hir_leaf_ok(n);
+    if(n->k==N_CALL) return hir_call_fast_ok(n);   /* F3-a-17 CALL-POS：表达式位置的调用 */
     if(n->k==N_CAST){
         /* 指针目标只收「表示相同」的转换（指针↔指针）：H_CONV_PTRINT 需要发射器另做转换，
          * 本片不接；其余仍按 int 目标走。 */
@@ -13816,9 +13818,11 @@ static int hr_emit_expr(HirNode *n){
             emit_jal(RA,name);
         } else {
             /* F3-a 第十二片：慢路径——镜像 eval_call 的 else 分支。每个实参在 d0 水位下求值后
-             * 写进本调用深度的暂存块（ARG_OFF + argblk*ARG_SZ；谓词不收嵌套调用，深度恒 0），
+             * 写进本调用深度的暂存块（ARG_OFF + argblk*ARG_SZ；F3-a-17 起表达式位置的调用
+             * 允许嵌套，深度由 CG.HIR_CALL_DEPTH 按发射期嵌套计数镜像 NodeCallExt.argblk），
              * 再统一 load_off 进 a0.. 寄存器发 JAL。 */
-            int arg_stage=CG.ARG_OFF;
+            int arg_stage=CG.ARG_OFF + CG.HIR_CALL_DEPTH*CG.ARG_SZ;
+            CG.HIR_CALL_DEPTH++;
             for(i=0;i<c->nargs;i++){
                 int r;
                 CG.TDN=d0;
@@ -13826,6 +13830,7 @@ static int hr_emit_expr(HirNode *n){
                 store_off(r,8,arg_stage+i*9,slot_int_t());
                 CG.TDN=d0;
             }
+            CG.HIR_CALL_DEPTH--;
             for(i=0;i<c->nargs;i++) load_off(10+i,8,arg_stage+i*9,slot_int_t());
             if(sn>=0){ load_imm(A7,sn); emit0("ECALL"); }   /* 镜像 eval_call：syscall 固定慢路径 + ECALL */
             else emit_jal(RA,name);
@@ -14525,6 +14530,7 @@ static void gen_tree_body_via_hir(Node *body){
 
 static void gen_func(Node*f){
     CG.NLOC=0; CG.CMPD_USED=0; memset(CG.USEDREG,0,sizeof(CG.USEDREG)); CG.NLOOP=0; CG.CURFN=f->s; CG.NFIXED=f->fx->nparams;
+    CG.HIR_CALL_DEPTH=0;
     CG.NVMTV=0;                         /* 步长表按函数登记：形参序号在每个函数里重新数，不能沿用前面函数的条目 */
     for(int i=0;i<256;i++) CG.VLA_MARK[i]=-1;
     CG.NBLK=0;

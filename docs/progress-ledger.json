@@ -3916,6 +3916,28 @@
     "scope": "4 笔（3336f21..871614e；origin/cpp-frontend）"
    },
    "decision": "第八段推送完成。按队列下一片 CALL-POS（+10 独立 / +12 于 SMALL 后）；随后 SMALL-3 → SMALL-4 → SMALL-2（先只读）→ MULLIT（独立确认）；X1 ≥95% → S3 合流。"
+  },
+  {
+   "batch": "F3-a 第十七片 CALL-POS（2026-12-15）：表达式位置的调用进双轨——hir_expr_tree 对 N_CALL 转 hir_call_fast_ok；H_CALL 慢路径按 CG.HIR_CALL_DEPTH 镜像 NodeCallExt.argblk 取暂存块（嵌套调用不互踩）；hir_dual 改判 6 个旧回退构建（call_nested_arg/call_in_bin/if_call_cond/while_call_cond/for_call_cond/logic_call）转启用 + 新增 5 例（call_operand_add/cmp、call_decl_init、call_as_arg、call_operand_member）红 554/11 → 绿 565/0；分类器 xw_call 去掉 !pos 整族拒绝、SLICES 移除 CALL-POS",
+   "commit": "本笔（F3-a-17）",
+   "src_sha256_16": "e39922b7c2eadfaa",
+   "lines": 18012,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 22027266,
+   "heap_note": "峰值 22,027,266 / 50,266,112 = 43.80%（片前 22,021,668 = 43.81%，Δ +5,598 噪声级；≤48.5% 与 ≤100k 均达成）；49% 暂停带余量 2,603,128、50% 红线余量 3,105,790。自举 16/0。",
+   "census": [
+    "cc",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "用户裁决：队列 SMALL-1 后第二片 CALL-POS。实测解锁 +8（预测 +10，偏离 −2 在 ±5 内）：test09 _ZNK3Box4peekEv、test16 _Zpl/_Zeq、test17/18 _Z4area、test56 _ZN3geo3Box3getEv、test12 _Z4bumpR3Boxi、test70 main。X1 覆盖 377/513=73.5% → 385/513=75.0%；回退 136→128、UNKNOWN 0。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 565/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。代码净 +10/-2 行。"
   }
  ]
 }

@@ -97,7 +97,7 @@ static void xw_expr(Node *n,int pos,const char *ctx);
 static void xw_call(Node *n,int pos,const char *ctx){
     int i;
     Type *rt;
-    if(!pos){ xw2("call-pos",ctx); return; }
+    (void)pos; (void)ctx;     /* F3-a-17 CALL-POS：表达式位置的调用已放开，不再按位置整族拒绝 */
     if(!n->s||!n->cx){ xw("call-shape:shapeless"); return; }
     if(!strcmp(n->s,"__builtin_tri_lit")){ xw("call-shape:builtin"); return; }
     if(n->s[0]=='('){ xw("call-shape:indirect"); return; }
@@ -425,7 +425,8 @@ static void xw_function(Node *f,int hbase){
 # （指针标量，F3-a 第五片）、VOID-FN（F3-a 第六片）、MEMBER（第七片）、GLOBAL-WRITE（第八片）、
 # MUL-LIT（第九片）、CHAR-BOOL（第十片）、VOID-CALL（第十一片）、CALL-ARG-EXPR（第十二片）、
 # SYSCALL（第十三片）、GLOBAL-ARRAY（第十四片，全局数组名退化为首地址）、
-# GLOBAL-UNKNOWN（第十五片，函数名作值 → 符号地址）、SMALL-1（第十六片，&& / || 短路）。
+# GLOBAL-UNKNOWN（第十五片，函数名作值 → 符号地址）、SMALL-1（第十六片，&& / || 短路）、
+# CALL-POS（第十七片，表达式位置的调用）。
 # 指针算术与 int→指针强转各留一片。
 # est 是对 cc.c 净增行数的估计（不是实测），只用于量级判断；
 # 匹配：以 ":" 结尾的前缀匹配，其余精确匹配；":char" / ":bool" 是子串匹配。
@@ -436,7 +437,6 @@ SLICES = [
     ("DEREF-WRITE", 20, ("assign-lvalue:deref",)),
     ("TERNARY", 40, ("ternary",)),
     ("CALL-ARG-EXPR", 50, ("call-arg-expr:",)),
-    ("CALL-POS", 60, ("call-pos:",)),
     ("INDEX-RUNTIME", 50, ("index:subscript-not-nonneg-literal", "index:local-base", "index:base-var")),
     ("INDEX-WRITE", 25, ("assign-lvalue:index",)),
     ("AGG-LOCAL", 80, ("decl:agg", "decl:array", "var-local:agg", "var-local:array", "init-list")),
