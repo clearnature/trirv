@@ -4609,6 +4609,43 @@
     "docs"
    ],
    "decision": "PTRINT-CAST 后按临时副本原型验证（77 文件 0 差异、修复 H_FRAME ty 后 +27）选 ARRAY-DECAY。落地实测 X1 456/513=88.9% → 483/513=94.2%（+27：17 个 __throw_obj、9 个 main、_Z5inneri；无丢失）；回退 57→30、UNKNOWN 0；PTR-CAST/TERNARY/INDEX-RUNTIME/INDEX-WRITE 切片清零。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 778/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。"
+  },
+  {
+   "batch": "第二十段推送记录（2026-12-17）：ARRAY-DECAY（数组名退化为首地址）；pre-push 全量 241/241（886.4s）",
+   "commit": "本笔（第二十段推送回填；被推的冻结笔为 2bb6cac）",
+   "src_sha256_16": "b91e310ffecf64a1",
+   "lines": 18396,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21488580,
+   "heap_note": "源码未变，峰值沿用 ARRAY-DECAY 的 21,488,580 = 42.75%（49% 暂停带余量 3,141,814，50% 红线余量 3,644,476）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 241,
+    "pass": 241,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 886.4,
+    "log": "tmp/ad_push.log",
+    "note": "本段唯一一次全量：pre-push 按代码面变更分流实跑。"
+   },
+   "push": {
+    "remote_sha": "2bb6cac",
+    "time": "2026-12-17",
+    "scope": "2 笔（e675f68..2bb6cac；origin/cpp-frontend）"
+   },
+   "decision": "第二十段推送完成。ARRAY-DECAY 落地；X1 483/513=94.2%（+27）；回退 30、UNKNOWN 0；堆 42.75%（Δ +11,412）。下一片：SMALL 残余（15 solo：mul-lit-chain 9 待 MULLIT 确认；call-arg:global 3、addr:non-var 2、member:dot-base 等）→ X1 ≥95%（489/513，还差 6）→ S3 合流。"
   }
  ]
 }
