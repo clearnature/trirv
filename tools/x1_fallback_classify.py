@@ -270,9 +270,10 @@ static void xw_expr(Node *n,int pos,const char *ctx){
     case N_MEMBER: { Type *bt=n->l?expr_type_adt(n->l):NULL;
         if(!n->arrow){
             Global *g;
-            if(n->l->k!=N_VAR||!global_find(n->l->s)) { xw("member:dot-base"); break; }
-            g=global_find(n->l->s);
-            if(!g->adt||type_kind(g->adt)!=TY_STRUCT) { xw("member:dot-base"); break; }
+            if(n->l->k!=N_VAR) { xw("member:dot-base"); break; }
+            { LocVar *lv=findloc(n->l->s);
+              if(lv){ if(!lv->adt||type_kind(lv->adt)!=TY_STRUCT||!lv->spilled){ xw("member:dot-base"); break; } }
+              else { g=global_find(n->l->s); if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT){ xw("member:dot-base"); break; } } }
         }
         if(n->arrow&&bt) bt=type_base(bt);
         if(!bt||type_kind(bt)!=TY_STRUCT||!type_struct_info(bt)) xw("member:base");
@@ -347,8 +348,12 @@ static void xw_assign(Node *as){           /* hir_assign_stmt_ok 口径 */
         if(ok&&as->l->arrow){ if(!hir_expr_tree(as->l->l)){ xw("assign-lvalue:member:base"); ok=0; } }
         if(ok&&!as->l->arrow){
             Global *g;
-            if(as->l->l->k!=N_VAR||!global_find(as->l->l->s)){ xw("assign-lvalue:member:dot-base"); ok=0; }
-            else { g=global_find(as->l->l->s); if(!g->adt||type_kind(g->adt)!=TY_STRUCT){ xw("assign-lvalue:member:dot-base"); ok=0; } }
+            if(as->l->l->k!=N_VAR){ xw("assign-lvalue:member:dot-base"); ok=0; }
+            else {
+                LocVar *lv=findloc(as->l->l->s);
+                if(lv){ if(!lv->adt||type_kind(lv->adt)!=TY_STRUCT||!lv->spilled){ xw("assign-lvalue:member:dot-base"); ok=0; } }
+                else { g=global_find(as->l->l->s); if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT){ xw("assign-lvalue:member:dot-base"); ok=0; } }
+            }
         }
         if(ok&&as->l->l->k==N_VAR&&as->l->l->s&&hir_expr_mentions(as->r,as->l->l->s)
            &&as->r->k==N_BIN&&as->r->l==as->l){

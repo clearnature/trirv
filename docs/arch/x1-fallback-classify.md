@@ -621,3 +621,29 @@ T11 失败、73 函数丢）；`hr_lower` 的 `N_CAST` 对数组源 `H_CONV_ILLE
 `SELF`(+3, 99.0%) → `CALL-ARG-EXPR`(+2, 99.4%) → `ADDR-LOCAL`(+1) → `PTR-ARITH`(+1, 100%)。
 下一片候选 `MEMBER-DOT-LOCAL`（局部/形参结构体点号成员读/写，原型合测解锁 3 个：test02
 `_ZN6Vector3dotE6Vector`、test57 `_Z4peek6Holder`、test47e `main`）。
+
+## 二十九、MEMBER-DOT-LOCAL 片（局部/形参结构体点号成员，F3-a-32）落地后的重测（2026-12-17）
+
+`tools/x1_preflight.py`：**486/513 = 94.7% → 489/513 = 95.3%**（+3，无丢失；全函数走 IR 55 → 56、
+部分 22 → 21、全回退 0；两轨不等 0）。**X1 覆盖率到达 ≥95% 门槛（489/513 = 95.3%）。** 解锁 3 个函数：
+`test02_vector _ZN6Vector3dotE6Vector`（`other.x`、`other.y`）、`test57_fwd_method _Z4peek6Holder`（`h.p`）、
+`test47e_eh_eightint main`（`__raii_1_o.a = 8` 等 8 个成员写）。`tools/x1_fallback_classify.py`
+（`rows_mdl.json`）：**回退 27 → 24、UNKNOWN 0**；`member:dot-base` 清零（余 `member:agg` 2 为嵌套
+结构体成员值，属 `var-local:agg` 族）；remaining：`bin:mul-lit-chain` 9（MULLIT 待确认）、`var-local:agg` 8、
+`assign:self-mention` 5、`call-param:agg` 3、`fn:return-type:agg` 3、`fn:sret` 3、`call-ret:agg` 3、`incdec` 2、
+`member:agg` 2 等。
+
+**形态**：局部/形参结构体点号成员读（`s.a`、`p.x`）与写（`s.a = v`）。旧 `eval_leaf` 的 N_MEMBER：
+`addr_of(n)` = `addr_of(lv->l)`（局部落栈结构体 `H_FRAME` 槽地址 / 全局 `H_SYM`）+ 成员偏移，
+再 `load_mem` 按成员类型读；`eval_store` 的成员分支：先求 RHS 再求地址 `store_mem`。**实现**：
+`hir_expr_tree` 的 `N_MEMBER` 点号分支在全局 struct 之外接受落栈局部/形参 struct（`lv->spilled &&
+type_kind==TY_STRUCT`）；`hr_lower` 的 `N_MEMBER` 点号基址对本地结构体用 `H_FRAME`（`ty=type_ptr(struct)`，
+全局仍 `H_SYM`）；`hir_assign_stmt_ok` 的成员点号左值基址同样放行本地落栈 struct（显式 `s.a = v`；
+复合 `s.a += 2` 共享同一 N_MEMBER 节点走旧「地址只求一次」帧槽通道，仍回退）；分类器 `member:dot-base`
+与 `assign-lvalue:member:dot-base` 同步；嵌套 `o.a.id` 基址是成员表达式（仍回退）。`hir_dual` 旧
+`member_dot_local_fallback` 改判启用 + 新增 6 例（3 启用：局部成员读、形参成员读、局部成员写；3 回退：
+嵌套点号成员、成员复合赋值、double 成员），红 816/4 → 绿 **820/0**。
+
+**里程碑**：X1 覆盖率 ≥95%（489/513）。剩余 24 个回退按贪心看：`SMALL`(+5, 96.3%) → `AGG-LOCAL`(+7) →
+`AGG-ABI`(+8) → …；其中 `bin:mul-lit-chain` 9 个为 MULLIT（待单独确认），其余多为 `var-local:agg` /
+聚合体按值传参/返回（AGG-BI/AGG-LOCAL）与 `assign:self-mention`。

@@ -13373,12 +13373,16 @@ static int hir_expr_tree(Node *n){
     if(n->k==N_MEMBER){
         Type *bt=expr_type_adt(n->l);
         if(!n->arrow){
-            /* 点号形态：基址是结构体对象。本片只收「全局结构体」——它的值就是地址
-             * （旧路径 eval_leaf 的聚合体全局 → addr_of）；局部结构体的地址（&s）本片不接。 */
+            /* F3-a-32 MEMBER-DOT-LOCAL：点号基址是结构体对象（全局 H_SYM 或落栈局部/形参 H_FRAME）。 */
             Global *g;
             if(n->l->k!=N_VAR) return 0;
-            g=global_find(n->l->s);
-            if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return 0;
+            { LocVar *lv=findloc(n->l->s);
+              if(lv){
+                  if(!lv->adt||type_kind(lv->adt)!=TY_STRUCT||!lv->spilled) return 0;
+              } else {
+                  g=global_find(n->l->s);
+                  if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return 0;
+              } }
         }
         if(n->arrow&&bt) bt=type_base(bt);     /* 只有箭头形态取被引用类型（点号基址就是结构体本身） */
         if(!bt||type_kind(bt)!=TY_STRUCT||!type_struct_info(bt)) return 0;
@@ -13533,9 +13537,15 @@ static int hir_assign_stmt_ok(Node *as){
             if(!hir_expr_tree(as->l->l)) return 0;              /* 基址表达式要能降级 */
         } else {
             Global *g;
-            if(as->l->l->k!=N_VAR) return 0;                    /* 局部结构体：地址本片不接 */
-            g=global_find(as->l->l->s);
-            if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return 0;
+            if(as->l->l->k!=N_VAR) return 0;
+            /* F3-a-32 MEMBER-DOT-LOCAL：局部/形参结构体成员左值（落栈 H_FRAME 基址）。 */
+            { LocVar *lv=findloc(as->l->l->s);
+              if(lv){
+                  if(!lv->adt||type_kind(lv->adt)!=TY_STRUCT||!lv->spilled) return 0;
+              } else {
+                  g=global_find(as->l->l->s);
+                  if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return 0;
+              } }
         }
         if(as->l->l->k==N_VAR&&as->l->l->s&&hir_expr_mentions(as->r,as->l->l->s)){
             /* F3-a-20 SMALL-2：复合赋值（解析期展开成 N_BIN 且左因子与左值同一节点）旧路径走
@@ -14780,16 +14790,24 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         TypeStruct *sd;
         int off=-1,i;
         if(!n->arrow){
-            /* 点号形态：基址=全局结构体的地址（H_SYM）；局部结构体本片不接 */
-            Global *g;
+            /* F3-a-32 MEMBER-DOT-LOCAL：点号基址=局部/形参结构体（H_FRAME）或全局结构体（H_SYM）。 */
+            LocVar *lvv=findloc(n->l->s);
+            Global *g=NULL;
             HirWord w;
             if(n->l->k!=N_VAR) return NULL;
-            g=global_find(n->l->s);
-            if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return NULL;
-            memset(&w,0,sizeof w);
-            base=hir_sym(hc,n->l->s,w);
-            if(!base) return NULL;
-            base->ty=type_ptr(CX.types,g->adt,0);
+            if(lvv){
+                if(!lvv->adt||type_kind(lvv->adt)!=TY_STRUCT||!lvv->spilled) return NULL;
+                base=hir_new(hc,H_FRAME);
+                if(!base) return NULL;
+                base->u.slot=(int)(lvv-CG.LOC); base->ty=type_ptr(CX.types,lvv->adt,0);
+            } else {
+                g=global_find(n->l->s);
+                if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return NULL;
+                memset(&w,0,sizeof w);
+                base=hir_sym(hc,n->l->s,w);
+                if(!base) return NULL;
+                base->ty=type_ptr(CX.types,g->adt,0);
+            }
         } else base=hr_lower(n->l,hc);
         if(n->arrow&&bt) bt=type_base(bt);     /* 同谓词 */
         sd=bt?type_struct_info(bt):NULL;

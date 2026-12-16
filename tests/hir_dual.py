@@ -284,8 +284,9 @@ CASES = [
                             "int f(struct S *p){ p->x = 1; return p->x; }\nint main(void){ return 0; }\n", True),
     ("member_global_assign", "struct S { int x; };\nstruct S g;\n"
                               "int f(void){ g.x = 1; return g.x; }\nint main(void){ return 0; }\n", True),
+    # F3-a-32 MEMBER-DOT-LOCAL 改判启用（局部结构体点号成员读/写走 H_FRAME 基址 + H_MEMBER 偏移）
     ("member_dot_local_fallback", "struct S { int x; };\n"
-                                  "int f(void){ struct S s; s.x = 1; return s.x; }\nint main(void){ return 0; }\n", False),
+                                  "int f(void){ struct S s; s.x = 1; return s.x; }\nint main(void){ return 0; }\n", True),
     # F3-a 第二十片 SMALL-2：显式自赋值（两次求基址，与旧路径通用路径逐字节同形）改判启用；
     # 复合赋值（共享同一 N_MEMBER 节点，旧路径走地址只求一次的帧槽通道）仍回退。
     ("member_self_assign", "struct S { int x; };\n"
@@ -576,6 +577,27 @@ CASES = [
     ("addr_deref_agg", "struct S { int a; }; struct S *p;\n"
                        "int f(void){ struct S *q = &(*p); return q->a; }\n"
                        "int main(void){ return 0; }\n", True),
+    # F3-a-32 MEMBER-DOT-LOCAL：局部/形参结构体点号成员读（值语境）与写（左值）
+    ("member_dot_local_read", "struct S { int a; int b; };\n"
+                              "int f(void){ struct S s; s.a = 3; s.b = 4; return s.a + s.b; }\n"
+                              "int main(void){ return 0; }\n", True),
+    ("member_dot_param_read", "struct P { int x; };\n"
+                              "int f(struct P p){ return p.x; }\n"
+                              "int main(void){ return 0; }\n", True),
+    ("member_dot_local_write", "struct S { int a; int b; };\n"
+                               "int f(int v){ struct S s; s.a = v; s.b = 2; return s.a; }\n"
+                               "int main(void){ return 0; }\n", True),
+    # 回退对照：嵌套点号成员（o.a.id）基址是成员表达式，本片只收变量基址
+    ("member_dot_nested_fallback", "struct I { int id; };\nstruct O { struct I a; int b; };\n"
+                                   "int f(void){ struct O o; o.a.id = 7; o.b = 1; return o.a.id + o.b; }\n"
+                                   "int main(void){ return 0; }\n", False),
+    # 回退对照：局部结构体成员复合赋值（帧槽地址只求一次的通道）与双精度成员仍回退
+    ("member_dot_compound_fallback", "struct S { int a; };\n"
+                                     "int f(void){ struct S s; s.a = 1; s.a += 2; return s.a; }\n"
+                                     "int main(void){ return 0; }\n", False),
+    ("member_dot_double_fallback", "struct S { double d; };\n"
+                                   "int f(void){ struct S s; return (int)s.d; }\n"
+                                   "int main(void){ return 0; }\n", False),
 ]
 
 

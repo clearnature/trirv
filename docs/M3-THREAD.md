@@ -3,18 +3,18 @@
 **开工先读**：本页 + [`progress-ledger.json`](progress-ledger.json) 末条 + [`M3-M4-PARALLEL.md`](M3-M4-PARALLEL.md) §十二看板。
 每片提交后同步更新本页「现场指针」、看板叙述段与账本条目；文档任务不虚报代码验证。
 
-## 一、现场指针（2026-12-17，F3-a-31 ADDR-DEREF 已推送）
+## 一、现场指针（2026-12-17，F3-a-32 MEMBER-DOT-LOCAL 收官；X1 达 ≥95%）
 
 | 项 | 值 |
 |---|---|
-| 分支 / HEAD | `cpp-frontend` / `1f5bb46`（第二十二段推送后本地=远端；回填笔待下推） |
+| 分支 / HEAD | `cpp-frontend` / 本笔 MEMBER-DOT-LOCAL（`3b59e18` 回填笔 + 本笔待推） |
 | 远端 | `origin/cpp-frontend` = `1f5bb46`（第二十二段推送，pre-push 全量 241/241 / 811.7s） |
-| 编译器源码 | `cc/cc.c` 18,418 行，sha16 `b49f559c2bad654f` |
-| 自举堆峰值 | **21,493,440 = 42.77%**（片前 21,489,705 = 42.75%，Δ +3,735；49% 暂停带余量 3,136,954，50% 红线余量 3,639,616） |
-| X1 覆盖 | **486/513 = 94.7%**（77 个降级 C，两轨不等 0）；回退 27，UNKNOWN 0 |
-| 门禁现状 | `hir_dual` **802/0**；`std_lock` 215/0（含 L14）；verify 31/0；spec 14/0；ownership 22/0；diffid 48/0 + 4/4 + ASan/UBSan 0；L3 stage1/2 各 29/0 + 固定点 PASS；快车道见批内 |
-| 已落地切片 | F3-a 前十三片 + 缺陷批 A + `off[]` 悬崖 + 降堆批 A + P2 + F3-b 三片 + F3-a-14 GLOBAL-ARRAY + F3-a-15 GLOBAL-UNKNOWN + F3-a-16 SMALL-1 + F3-a-17 CALL-POS + F3-a-18 SMALL-3 + F3-a-19 SMALL-4 + F3-a-20 SMALL-2 + F3-a-21 TERNARY + F3-a-22 DEREF-WRITE + F3-a-23 FOR-CONT + F3-a-24 AGG-ADDR + F3-a-25 SIZEOF + F3-a-26 ADDR-MEMBER-LOCAL + F3-a-27 INDEX + F3-a-28 PTRINT-CAST + F3-a-29 ARRAY-DECAY + F3-a-30 CALL-ARG-GLOBAL + **F3-a-31 ADDR-DEREF** |
-| 未推 | 1 笔回填笔（`PUSH-SEGMENT-22.md` + 账本，随下一段推） |
+| 编译器源码 | `cc/cc.c` 18,436 行，sha16 `838d86f6ecbffafa` |
+| 自举堆峰值 | **21,499,596 = 42.77%**（片前 21,493,440 = 42.77%，Δ +6,156；49% 暂停带余量 3,130,798，50% 红线余量 3,633,460） |
+| X1 覆盖 | **489/513 = 95.3%**（77 个降级 C，两轨不等 0）；回退 24，UNKNOWN 0；**≥95% 门槛达成** |
+| 门禁现状 | `hir_dual` **820/0**；`std_lock` 215/0（含 L14）；verify 31/0；spec 14/0；ownership 22/0；diffid 48/0 + 4/4 + ASan/UBSan 0；L3 stage1/2 各 29/0 + 固定点 PASS；快车道见批内 |
+| 已落地切片 | F3-a 前十三片 + 缺陷批 A + `off[]` 悬崖 + 降堆批 A + P2 + F3-b 三片 + F3-a-14 GLOBAL-ARRAY + F3-a-15 GLOBAL-UNKNOWN + F3-a-16 SMALL-1 + F3-a-17 CALL-POS + F3-a-18 SMALL-3 + F3-a-19 SMALL-4 + F3-a-20 SMALL-2 + F3-a-21 TERNARY + F3-a-22 DEREF-WRITE + F3-a-23 FOR-CONT + F3-a-24 AGG-ADDR + F3-a-25 SIZEOF + F3-a-26 ADDR-MEMBER-LOCAL + F3-a-27 INDEX + F3-a-28 PTRINT-CAST + F3-a-29 ARRAY-DECAY + F3-a-30 CALL-ARG-GLOBAL + F3-a-31 ADDR-DEREF + **F3-a-32 MEMBER-DOT-LOCAL** |
+| 未推 | 1 笔回填笔（`PUSH-SEGMENT-22.md` + 账本，已提交 `3b59e18`）+ 本笔 MEMBER-DOT-LOCAL 提交 |
 
 **REC_SLAB 2187→729 记档（G-ALLOC-CLIFF 修复，F3-a-15）**：请求 19,701 → 6,579 落进既有空洞；副作用：slab 数 113→338、头开销 +4k、`rec_getv` 索引次数增（访问路径多一次两级索引）。若后续性能成瓶颈（如编译时间显著变长），再评估是否回到 2187 + 在 `rec_view_new` 里预分配足够大的连续块。**记档不行动。**
 
@@ -43,7 +43,8 @@
 | M3-F3a-29 | **ARRAY-DECAY（数组名退化为首地址）** | **已落地** | `hir_dual` 778/0；X1 483/513=94.2%（+27：17 个 `__throw_obj`、9 个 `main`、`_Z5inneri`；无丢失；全函数走 IR 43→53）；堆 42.75%（Δ +11,412）；`PTR-CAST`/`TERNARY`/`INDEX-*`/`DEREF-WRITE` 切片清零；VLA/static 数组仍回退 |
 | M3-F3a-30 | **CALL-ARG-GLOBAL（全局标量作实参）** | **已落地** | `hir_dual` 790/0；X1 485/513=94.5%（+2：test38 `_Z7throweri`/`main`）；堆 42.75%（Δ +1,125）；`call-arg:global` 3→1 |
 | M3-F3a-31 | **ADDR-DEREF（`&*p`）** | **已落地** | `hir_dual` 802/0；X1 486/513=94.7%（+1：test32_typeid main）；堆 42.77%（Δ +3,735）；`addr:non-var` 2→1 |
-| M3-F3a-32 | **MEMBER-DOT-LOCAL** | **下一片候选** | 原型合测解锁 3 个（test02 `_ZN6Vector3dotE6Vector`、test57 `_Z4peek6Holder`、test47e `main`）：局部/形参结构体点号成员读 `s.a` 与写 `s.a = v`（H_FRAME 基址 + H_MEMBER 偏移）；X1 ≥95%（489/513，还差 3）→ S3 合流 |
+| M3-F3a-32 | **MEMBER-DOT-LOCAL（局部/形参结构体点号成员）** | **已落地** | `hir_dual` 820/0；X1 489/513=95.3%（+3：test02 `_ZN6Vector3dotE6Vector`、test57 `_Z4peek6Holder`、test47e main；无丢失；全函数走 IR 55→56）；堆 42.77%（Δ +6,156）；`member:dot-base` 清零；**X1 覆盖率达成 ≥95% 门槛** |
+| S3 合流 | X1 ≥95% 已达标；剩余 24 回退（mul-lit-chain 9 待 MULLIT 确认、`var-local:agg` 8、`AGG-ABI` 8、`self` 5 等）按队列 `SMALL`(+5) → `AGG-LOCAL`(+7) → `AGG-ABI`(+8) 继续收敛或进入 S3 合流 | 待开 | 见 M3-M4-PARALLEL.md §十二 |
 | M3-F3a-MULLIT | mul-lit-chain 独立片 | 待单独确认 | `mul_chain_cost>12` 阈值与设计性回退（不随 SMALL 顺带） |
 | M3-F3a 收尾 | 每片重测 `x1_fallback_classify` 后按实测边际重排剩余切片 → X1 预检 ≥95% → S3 合流 | 待开 | F3 剩余退出判据：三 walker 槽表化取代；第二生产者 ≥12 函数 |
 | M3-09 余 | 三个 walker 槽表化取代 | 待开 | 帧槽表 `HirFunction.slots` 已就位（`6e085e3`） |

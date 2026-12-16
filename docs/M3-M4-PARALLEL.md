@@ -877,3 +877,15 @@ spec 14/0、ownership 22/0；快车道见批内。**下一片**：`SMALL`(+9, 96
 （Δ +3,735）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 802/0；`std_lock` 215/0
 （含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。**下一片**：`MEMBER-DOT-LOCAL`
 （局部/形参结构体点号成员读/写，原型合测解锁 3 个）→ 冲刺 X1 ≥95%（489/513，还差 3）→ S3 合流。
+
+**F3-a 第三十二片 MEMBER-DOT-LOCAL（局部/形参结构体点号成员，2026-12-17）**：`hir_expr_tree` 的
+`N_MEMBER` 点号分支接受落栈局部/形参 struct 基址；`hr_lower` 的 `N_MEMBER` 点号基址对本地结构体用
+`H_FRAME`（全局仍 `H_SYM`）；`hir_assign_stmt_ok` 成员点号左值基址同样放行本地落栈 struct（显式
+`s.a = v`；复合 `s.a += 2` 仍回退）；分类器 `member:dot-base`/`assign-lvalue:member:dot-base` 同步；
+嵌套 `o.a.id` 仍回退。`hir_dual` 旧 `member_dot_local_fallback` 改判启用 + 新增 6 例（3 启用 + 3 回退），
+红 816/4 → 绿 **820/0**；X1 **489/513 = 95.3%**（+3：test02 `_ZN6Vector3dotE6Vector`、test57
+`_Z4peek6Holder`、test47e main；无丢失；全函数走 IR 55→56）；回退 24、UNKNOWN 0；**X1 覆盖率达成
+≥95% 门槛**。**堆**：峰值 **21,499,596 = 42.77%**（Δ +6,156）。四闸门：diffid 48/0+4/4+ASan 0；L3
+29/0×2+固定点；`hir_dual` 820/0；`std_lock` 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；
+快车道见批内。**下一片**：S3 合流（X1 门槛已达标）；或按队列 `SMALL`(+5) → `AGG-LOCAL`(+7) →
+`AGG-ABI`(+8) 继续收敛至 100% 回退清零（`bin:mul-lit-chain` 9 = MULLIT 待确认）。

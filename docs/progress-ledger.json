@@ -4764,6 +4764,28 @@
     "scope": "2 笔（7048406..1f5bb46；origin/cpp-frontend）"
    },
    "decision": "第二十二段推送完成。ADDR-DEREF 落地；X1 486/513=94.7%（+1）；回退 27、UNKNOWN 0；堆 42.77%（Δ +3,735）。下一片：MEMBER-DOT-LOCAL（局部/形参结构体点号成员读/写，原型合测解锁 3 个：test02 `_ZN6Vector3dotE6Vector`、test57 `_Z4peek6Holder`、test47e main）→ X1 489/513=95.3%（达标）→ S3 合流。"
+  },
+  {
+   "batch": "F3-a 第三十二片 MEMBER-DOT-LOCAL（2026-12-17）：局部/形参结构体点号成员读写进双轨——hir_expr_tree 的 N_MEMBER 点号分支接受落栈局部/形参 struct 基址（此前只认 global_find）；hr_lower 的 N_MEMBER 点号基址对本地结构体用 H_FRAME（全局仍 H_SYM）；hir_assign_stmt_ok 的成员点号左值基址同样放行本地落栈 struct（显式 `s.a = v`；复合 `s.a += 2` 共享节点仍回退）；分类器 member:dot-base / assign-lvalue:member:dot-base 同步。X1 486/513=94.7% → 489/513=95.3%（+3：test02 _ZN6Vector3dotE6Vector、test47e main、test57 _Z4peek6Holder；无丢失；全函数走 IR 55→56）；回退 27→24、UNKNOWN 0；达成 X1 ≥95% 里程碑",
+   "commit": "本笔（F3-a-32）",
+   "src_sha256_16": "838d86f6ecbffafa",
+   "lines": 18436,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21499596,
+   "heap_note": "峰值 21,499,596 / 50,266,112 = 42.77%（片前 21,493,440 = 42.77%，Δ +6,156；≤48.5% 与 ≤100k 均达成）；49% 暂停带余量 3,130,798、50% 红线余量 3,633,460。heap_phase_probe：19 站点不变、事件 113 次、brk 增长 68 次合计 19,920,528；自举 16/0。",
+   "census": [
+    "cc",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "ADDR-DEREF 后按临时副本原型（MEMBER-DOT-LOCAL 合测 +3、0 差异）选片。落地实测 X1 486/513=94.7% → 489/513=95.3%（+3：test02 _ZN6Vector3dotE6Vector、test47e main、test57 _Z4peek6Holder；无丢失；全函数走 IR 55→56）；**X1 覆盖率达到 ≥95% 门槛**；回退 27→24、UNKNOWN 0；`member:dot-base` 清零（嵌套 `o.a.id` 与复合成员赋值仍回退，对照用例钉住）。hir_dual 旧 member_dot_local_fallback 改判启用 + 新增 6 例（3 启用：局部成员读、形参成员读、局部成员写；3 回退：嵌套点号成员、成员复合赋值、double 成员），红 816/4 → 绿 820/0。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 820/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。"
   }
  ]
 }
