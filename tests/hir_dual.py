@@ -355,8 +355,9 @@ CASES = [
     # 回退对照：指针算术与强转仍走旧路径（不扩到指针算术 / PTR-CAST 片）
     ("global_array_arith_fallback", "int a[3];\nint *f(void){ return a + 1; }\n"
                                     "int main(void){ return 0; }\n", False),
+    # F3-a-29 ARRAY-DECAY 改判启用（全局数组名强转退化为首地址）
     ("global_array_cast_fallback", "int a[3];\nint *f(void){ return (int *)a; }\n"
-                                   "int main(void){ return 0; }\n", False),
+                                   "int main(void){ return 0; }\n", True),
     # F3-a 第十五片 GLOBAL-UNKNOWN：函数名作值退化为符号地址（镜像 eval_leaf 的 is_known_fn 分支）
     ("global_unknown_fn_member", "struct V { int (*area)(void *slf); };\nstruct V v;\n"
                                  "int h(void *slf){ return 0; }\n"
@@ -477,9 +478,10 @@ CASES = [
     ("agg_init_decl_fallback", "struct S { int a; };\n"
                                "int f(void){ struct S s = { 0 }; return 0; }\n"
                                "int main(void){ return 0; }\n", False),
+    # F3-a-29 ARRAY-DECAY 改判启用（局部数组名作实参退化为首地址）
     ("addr_array_fallback", "int take(void *p);\n"
                             "int f(void){ int a[2]; take(a); return 0; }\n"
-                            "int main(void){ return 0; }\n", False),
+                            "int main(void){ return 0; }\n", True),
     # F3-a-26 ADDR-MEMBER-LOCAL：&局部结构体.成员（H_FRAME 基址 + H_MEMBER 偏移）
     ("addr_member_local", "struct B { int x; };\n"
                           "struct S { struct B b; int y; };\n"
@@ -529,6 +531,25 @@ CASES = [
     # 回退对照：整浮强转（H_CONV_F2I/I2F）仍走旧路径
     ("ptrint_double_fallback", "int f(double d){ return (int)d; }\n"
                                "int main(void){ return 0; }\n", False),
+    # F3-a-29 ARRAY-DECAY：局部数组名退化为首地址（实参 / 强转 / 赋值）
+    ("array_decay_call", "int sum(int *p){ return p[0]; }\n"
+                         "int f(void){ int a[2]; a[0] = 7; return sum(a); }\n"
+                         "int main(void){ return 0; }\n", True),
+    ("array_decay_char_call", "int slen(char *s){ return (int)s[0]; }\n"
+                              "int f(void){ char b[4]; b[0] = 65; return slen(b); }\n"
+                              "int main(void){ return 0; }\n", True),
+    ("array_decay_cast_ptr", "int f(void){ char b[4]; int *d = (int *)b; return (int)d; }\n"
+                             "int main(void){ return 0; }\n", True),
+    ("array_decay_cast_int", "int f(void){ char b[4]; return (int)b; }\n"
+                             "int main(void){ return 0; }\n", True),
+    ("array_decay_global", "char g[4];\nint slen(char *s){ return (int)s[0]; }\n"
+                           "int f(void){ g[0] = 66; return slen(g); }\n"
+                           "int main(void){ return 0; }\n", True),
+    # 回退对照：VLA 数组退化与静态局部数组仍回退
+    ("array_decay_vla_fallback", "int f(int n){ int a[n]; a[0] = 1; return (int)a; }\n"
+                                 "int main(void){ return 0; }\n", False),
+    ("array_decay_static_fallback", "int f(void){ static int a[2]; a[0] = 1; return (int)a; }\n"
+                                    "int main(void){ return 0; }\n", False),
 ]
 
 

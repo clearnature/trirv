@@ -127,12 +127,28 @@ static void xw_call(Node *n,int pos,const char *ctx){
         if(a&&a->k==N_NUM){ if(!hir_leaf_ok(a)) xw("lit:neg-or-wide"); continue; }
         if(a&&a->k==N_VAR){
             LocVar *v=findloc(a->s);
-            if(!v) xw("call-arg:global");
+            if(!v){
+                Global *gg=global_find(a->s);
+                if(!(gg&&gg->adt&&type_kind(gg->adt)==TY_ARRAY&&type_base(gg->adt)
+                     &&(type_kind(type_base(gg->adt))==TY_INT||type_kind(type_base(gg->adt))==TY_PTR
+                        ||type_kind(type_base(gg->adt))==TY_CHAR||type_kind(type_base(gg->adt))==TY_SCHAR
+                        ||type_kind(type_base(gg->adt))==TY_UCHAR||type_kind(type_base(gg->adt))==TY_BOOL)))
+                    xw("call-arg:global");
+            }
             else if(v->is_static) xw("call-arg:static");
-            else if(!v->adt||(type_kind(v->adt)!=TY_INT&&type_kind(v->adt)!=TY_PTR
-                              &&type_kind(v->adt)!=TY_CHAR&&type_kind(v->adt)!=TY_SCHAR
-                              &&type_kind(v->adt)!=TY_UCHAR&&type_kind(v->adt)!=TY_BOOL)||struct_of(v->adt))
+            else if(v->is_vla) xw("call-arg:vla");
+            else if(!v->adt) xw("call-arg:notype");
+            else if(type_kind(v->adt)==TY_ARRAY){
+                Type *eb=type_base(v->adt);
+                int ek=eb?type_kind(eb):-1;
+                if(!eb||(ek!=TY_INT&&ek!=TY_PTR&&ek!=TY_CHAR&&ek!=TY_SCHAR&&ek!=TY_UCHAR&&ek!=TY_BOOL))
+                    xwk("call-arg",ek);
+            }
+            else if(type_kind(v->adt)!=TY_INT&&type_kind(v->adt)!=TY_PTR
+                    &&type_kind(v->adt)!=TY_CHAR&&type_kind(v->adt)!=TY_SCHAR
+                    &&type_kind(v->adt)!=TY_UCHAR&&type_kind(v->adt)!=TY_BOOL)
                 xwk("call-arg",v->adt?type_kind(v->adt):-1);
+            else if(struct_of(v->adt)) xwk("call-arg",type_kind(v->adt));
             continue;
         }
         if(a&&hir_expr_tree(a)) continue;      /* 第十二片：一般实参表达式已放开 */
@@ -161,7 +177,13 @@ static void xw_expr(Node *n,int pos,const char *ctx){
         if(lv){ if(lv->is_vla) xw("var-local:vla");
                 if(!lv->adt) xw("var-local:notype");
                 else { int k=type_kind(lv->adt);
-                       if(k!=TY_INT&&k!=TY_PTR&&k!=TY_CHAR&&k!=TY_SCHAR&&k!=TY_UCHAR&&k!=TY_BOOL) xwk("var-local",k); } }
+                       if(k==TY_ARRAY){
+                           Type *eb=type_base(lv->adt); int ek=eb?type_kind(eb):-1;
+                           if(!lv->spilled||lv->is_vla||lv->is_static||!eb
+                              ||(ek!=TY_INT&&ek!=TY_PTR&&ek!=TY_CHAR&&ek!=TY_SCHAR
+                                 &&ek!=TY_UCHAR&&ek!=TY_BOOL)) xwk("var-local",ek);
+                       }
+                       else if(k!=TY_INT&&k!=TY_PTR&&k!=TY_CHAR&&k!=TY_SCHAR&&k!=TY_UCHAR&&k!=TY_BOOL) xwk("var-local",k); } }
         else { g=global_find(n->s); if(!g) xw("var:unknown");
                else if(g->adt&&xw_is_agg_kind(type_kind(g->adt))) xwk("var-global",type_kind(g->adt));
                else if(g->adt&&!(type_kind(g->adt)==TY_INT||type_kind(g->adt)==TY_PTR
@@ -170,6 +192,14 @@ static void xw_expr(Node *n,int pos,const char *ctx){
                    xwk("var-global",type_kind(g->adt)); }
         break; }
     case N_CAST: { Type *t=expr_type_adt(n); int tk=t?type_kind(t):-1;
+        Type *from=expr_type_adt(n->e);
+        if(from&&type_kind(from)==TY_ARRAY&&t
+           &&(tk==TY_PTR||hir_int_target(t))
+           &&tk!=TY_BOOL&&tk!=TY_TBOOL&&tk!=TY_CHAR&&tk!=TY_SCHAR&&tk!=TY_UCHAR
+           &&tk!=TY_BITINT&&tk!=TY_TINT2){
+            if(!hir_expr_tree(n->e)) xw_expr(n->e,0,"cast-operand");
+            break;
+        }
         if(tk==TY_PTR){
             int ck=hir_conv_classify(expr_type_adt(n->e),t,H_CTX_CAST);
             if(ck!=H_CONV_NONE&&ck!=H_CONV_PTRINT) xw("cast:ptr-class");

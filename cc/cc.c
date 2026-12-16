@@ -13196,9 +13196,18 @@ static int hir_call_fast_ok(Node *n){
         if(a&&a->k==N_NUM){ if(!hir_leaf_ok(a)) return 0; continue; }
         if(a&&a->k==N_VAR){
             LocVar *v=findloc(a->s);
-            if(v&&v->is_static) return 0;
-            if(!v||!v->adt||!hir_scalar_word(v->adt)||struct_of(v->adt)) return 0;
-            continue;
+            if(v){
+                if(v->is_static||v->is_vla||!v->adt) return 0;
+                /* F3-a-29 ARRAY-DECAY：数组实参（局部/全局数组名退化为首地址）走慢路径装载。 */
+                if(type_kind(v->adt)==TY_ARRAY)
+                    return type_base(v->adt)&&hir_scalar_word(type_base(v->adt));
+                if(!hir_scalar_word(v->adt)||struct_of(v->adt)) return 0;
+                continue;
+            }
+            { Global *g=global_find(a->s);
+              if(g&&g->adt&&type_kind(g->adt)==TY_ARRAY
+                 &&type_base(g->adt)&&hir_scalar_word(type_base(g->adt))) continue; }
+            return 0;
         }
         /* F3-a 第十二片：一般实参表达式（cast / 二元 / 成员读 / &地址…，无调用）。
          * 旧路径的慢路径（arg_stage 暂存块）已由 H_CALL 发射器逐条镜像。 */
@@ -13239,8 +13248,17 @@ static int hir_expr_tree(Node *n){
     if(n->k==N_CAST){
         /* F3-a-21 TERNARY 顺带根修：只放行发射器真正实现的转换（NONE/EXT/TRUNC/TRUTH）。
          * F3-a-28 PTRINT-CAST：指针↔整数显式强转（H_CONV_PTRINT，同宽搬运——旧路径
-         * eval_cast 默认分支 `int v=eval(n->e); return v;`）。F2I/I2F 仍回退。 */
+         * eval_cast 默认分支 `int v=eval(n->e); return v;`）。F2I/I2F 仍回退。
+         * F3-a-29 ARRAY-DECAY：数组源强转（数组名先退化为首地址，指针/整型目标）同样放行。 */
         Type *to=expr_type_adt(n);
+        { Type *from=expr_type_adt(n->e);
+          if(from&&type_kind(from)==TY_ARRAY&&to
+             &&(type_kind(to)==TY_PTR||hir_int_target(to))
+             &&type_kind(to)!=TY_BOOL&&type_kind(to)!=TY_TBOOL&&type_kind(to)!=TY_CHAR
+             &&type_kind(to)!=TY_SCHAR&&type_kind(to)!=TY_UCHAR
+             &&type_kind(to)!=TY_BITINT&&type_kind(to)!=TY_TINT2)
+              return hir_expr_tree(n->e);
+        }
         int ck=hir_conv_classify(expr_type_adt(n->e),to,H_CTX_CAST);
         if(ck!=H_CONV_NONE&&ck!=H_CONV_EXT&&ck!=H_CONV_TRUNC&&ck!=H_CONV_TRUTH
            &&ck!=H_CONV_PTRINT) return 0;
@@ -13255,7 +13273,13 @@ static int hir_expr_tree(Node *n){
     }
     if(n->k==N_VAR){
         { LocVar *lv=findloc(n->s);
-          if(lv) return lv->adt && hir_scalar_word(lv->adt); }
+          if(lv){
+              /* F3-a-29 ARRAY-DECAY：局部数组名退化为首地址（落栈、非 VLA/static、元素字标量）。 */
+              if(lv->adt&&type_kind(lv->adt)==TY_ARRAY)
+                  return lv->spilled&&!lv->is_vla&&!lv->is_static
+                         &&type_base(lv->adt)&&hir_scalar_word(type_base(lv->adt));
+              return lv->adt && hir_scalar_word(lv->adt);
+          } }
         { Global *g=global_find(n->s);
           if(!g) return is_known_fn(n->s);   /* F3-a-15 GLOBAL-UNKNOWN：函数名作值 → 符号地址 */
           if(g->adt&&type_kind(g->adt)==TY_ARRAY) return 1;   /* F3-a-14 GLOBAL-ARRAY：全局数组名退化为首地址 */
@@ -14585,6 +14609,10 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         HirNode *a=hr_lower(n->e,hc);
         int kind=hir_conv_classify(expr_type_adt(n->e),expr_type_adt(n),H_CTX_CAST);
         if(!a) return NULL;
+        /* F3-a-29 ARRAY-DECAY：数组源强转按同宽搬运（H_CONV_NONE；数组已降为地址）。 */
+        if(kind==H_CONV_ILLEGAL&&n->e&&expr_type_adt(n->e)
+           &&type_kind(expr_type_adt(n->e))==TY_ARRAY)
+            kind=H_CONV_NONE;
         return hir_conv(hc,kind,expr_type_adt(n),a);
     }
     if(n->k==N_SIZEOF){
@@ -14623,13 +14651,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
                 memset(&w,0,sizeof w); w.lo=(unsigned long long)a->numw;
                 args[i]=hir_const(hc,expr_type_adt(a),w);
             } else if(a->k==N_VAR){
-                LocVar *lv=findloc(a->s);
-                HirNode *loc;
-                if(!lv) return NULL;
-                loc=hir_new(hc,H_LOCAL);
-                if(!loc) return NULL;
-                loc->u.slot=(int)(lv-CG.LOC); loc->ty=lv->adt;
-                args[i]=loc;
+                args[i]=hr_lower(a,hc);          /* F3-a-29 ARRAY-DECAY：局部数组实参经 H_FRAME 首地址 */
             } else {
                 /* 一般实参表达式：直接降到值树（hr_lower） */
                 args[i]=hr_lower(a,hc);
@@ -14657,7 +14679,16 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
     if(n->k==N_VAR){
         LocVar *lv=findloc(n->s);
         if(lv){
-            HirNode *loc=hir_new(hc,H_LOCAL);
+            HirNode *loc;
+            /* F3-a-29 ARRAY-DECAY：局部数组名退化为首地址（H_FRAME；ty 指向数组类型本身，T11 槽校验）。 */
+            if(lv->adt&&type_kind(lv->adt)==TY_ARRAY){
+                loc=hir_new(hc,H_FRAME);
+                if(!loc) return NULL;
+                loc->u.slot=(int)(lv-CG.LOC);
+                loc->ty=type_ptr(CX.types,lv->adt,0);
+                return loc;
+            }
+            loc=hir_new(hc,H_LOCAL);
             if(!loc) return NULL;
             loc->u.slot=(int)(lv-CG.LOC);
             loc->ty=lv->adt;

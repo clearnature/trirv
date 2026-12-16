@@ -552,3 +552,30 @@ UNKNOWN 0**；`addr:member-dot-base` 标签清零（3 → 0）。
 贪心重排（57 回退）：`SMALL`(+8, 90.4%) → `PTR-CAST`(+17, 93.8%) → …。剩余大头：`SMALL` 的
 `cast:conv-class` 56 / `call-arg:array` 39 / `bin:mul-lit-chain` 15 / `member:dot-base` 12 /
 `incdec` 8、`AGG-LOCAL` 的 `var-local:array` 39 / `var-local:agg` 15、`AGG-ABI` 8、`TERNARY` 17。
+
+## 二十六、ARRAY-DECAY 片（数组名退化为首地址，F3-a-29）落地后的重测（2026-12-16）
+
+`tools/x1_preflight.py`：**456/513 = 88.9% → 483/513 = 94.2%**（+27，无丢失；全函数走 IR 43 → 53、
+部分 34 → 24、全回退 0；两轨不等 0）。解锁 27 个函数：17 个 `__throw_obj`（`int *d = (int*)__ex_buf;`
+`__ex_obj = (int)__ex_buf;`）、9 个 `main`（`char __ex_hN_buf[72]` 作 `<call>_snap` 实参、
+`__ex_obj = __ex_sz > 0 ? (int)__ex_h_buf : __ex_obj`）、`test36_multicatch _Z5inneri`。
+`tools/x1_fallback_classify.py`（`rows_ad.json`）：**回退 57 → 30、UNKNOWN 0**；
+`PTR-CAST`、`TERNARY`、`INDEX-RUNTIME`、`INDEX-WRITE`、`DEREF-WRITE` 切片行清零；`SMALL` 47→17
+（余 `bin:mul-lit-chain` 15 / `member:dot-base` 12 / `assign-lvalue:member:dot-base` 8 / `incdec` 8 /
+`call-arg:global` 5 等），`AGG-LOCAL` 26→10（`var-local:agg` 15），`AGG-ABI` 8，`SELF` 5，`ADDR-LOCAL` 2。
+
+**形态**：数组名退化为首地址。旧路径 `eval_leaf` 的 N_VAR：局部/全局数组（落栈非 VLA/static）返回
+`addr_of(n)`（`addr_add_off(r,8,off)` / `H_SYM`）；`eval_cast` 默认分支对数组源强转只换标量类型
+（`int v=eval(n->e); return v;`）；`eval_call` 的实参 N_VAR 数组 `eval` 得首地址并走慢路径（arg_stage）。
+**实现**：`hir_expr_tree` 的 `N_VAR` 局部分支放行落栈非 VLA/static 且元素字标量的数组（值=首地址）；
+`N_CAST` 放行数组源强转（指针/整型目标，除 bool/char/bitint/tint2）；`hir_call_fast_ok` 的 `N_VAR`
+实参放行局部/全局数组（元素字标量）；`hr_lower` 的 `N_VAR` 局部数组降为 `H_FRAME`（`ty=type_ptr(数组
+类型本身)`——T11 槽校验要求 `H_FRAME.ty` 被指向类型等于槽类型，犯过错：写成 `type_ptr(elem)` 致 9 文件
+T11 失败、73 函数丢）；`hr_lower` 的 `N_CAST` 对数组源 `H_CONV_ILLEGAL` 补 `H_CONV_NONE`（同宽搬运）；
+`hr_lower` 的 `N_CALL` 实参 `N_VAR` 统一走 `hr_lower`（局部数组经 `H_FRAME`，全局数组经 `H_SYM`）；
+分类器同步 N_VAR 数组标签、N_CAST 数组源、xw_call 数组实参。`hir_dual` 旧 `global_array_cast_fallback`、
+`addr_array_fallback` 改判启用 + 新增 7 例（5 启用：局部 int 数组实参、char 数组实参、char 数组强转
+`int*`、char 数组强转 `int`、全局数组实参；2 回退：VLA 数组退化、static 局部数组），红 773/5 → 绿 **778/0**。
+
+贪心重排（30 回退）：`SMALL`(+11, 96.3%) → `AGG-ABI`(+4, 97.1%) → `AGG-LOCAL`(+7, 98.4%) →
+`SELF`(+3, 99.0%) → `CALL-ARG-EXPR`(+2, 99.4%) → `ADDR-LOCAL`(+2, 99.8%) → `PTR-ARITH`(+1, 100%)。

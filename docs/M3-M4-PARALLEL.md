@@ -844,3 +844,16 @@ UNKNOWN 0；`cast:ptr-class` 21→17（余 17 个 `__throw_obj` 仍带 `cast:con
 源为数组，属数组退化族）。**堆**：峰值 **21,477,168 = 42.73%**（Δ +1,575）。四闸门：diffid 48/0+4/4+ASan 0；
 L3 29/0×2+固定点；`hir_dual` 757/0；`std_lock` 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；
 快车道见批内。**下一片**：`SMALL`(+8, 90.4%) → `PTR-CAST`(+17, 93.8%)。
+
+**F3-a 第二十九片 ARRAY-DECAY（数组名退化为首地址，2026-12-16）**：按临时副本原型验证（77 文件
+0 差异、修 H_FRAME ty 后 +27）选片。`hir_expr_tree` 的 `N_VAR` 局部分支放行落栈非 VLA/static 且元素
+字标量的数组（值=首地址）；`N_CAST` 放行数组源强转（指针/整型目标）；`hir_call_fast_ok` 的 `N_VAR`
+实参放行局部/全局数组；`hr_lower` 的 `N_VAR` 局部数组降为 `H_FRAME`（`ty=type_ptr(数组类型)`，T11
+槽校验要求）；`hr_lower` 的 `N_CAST` 数组源补 `H_CONV_NONE`；`hr_lower` 的 `N_CALL` 实参 `N_VAR`
+统一走 `hr_lower`；分类器同步。`hir_dual` 旧 `global_array_cast_fallback`、`addr_array_fallback`
+改判启用 + 新增 7 例，红 773/5 → 绿 **778/0**；X1 **483/513 = 94.2%**（+27：17 个 `__throw_obj`、
+9 个 `main`、`_Z5inneri`；无丢失；全函数走 IR 43→53）；回退 30、UNKNOWN 0；`PTR-CAST`/`TERNARY`/
+`INDEX-*`/`DEREF-WRITE` 切片清零。**堆**：峰值 **21,488,580 = 42.75%**（Δ +11,412）。四闸门：diffid
+48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 778/0；`std_lock` 215/0（含 L14）；verify 31/0、
+spec 14/0、ownership 22/0；快车道见批内。**下一片**：`SMALL`(+11, 96.3%) → `AGG-ABI`(+4, 97.1%) →
+`AGG-LOCAL`(+7, 98.4%) → `SELF`(+3) → `CALL-ARG-EXPR`(+2) → `ADDR-LOCAL`(+2) → `PTR-ARITH`(+1，100%)。

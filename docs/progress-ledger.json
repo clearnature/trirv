@@ -4587,6 +4587,28 @@
     "scope": "2 笔（36659b0..e675f68；origin/cpp-frontend）"
    },
    "decision": "第十九段推送完成。PTRINT-CAST 落地；X1 456/513=88.9%（+1）；回退 57、UNKNOWN 0；堆 42.73%（Δ +1,575）。下一片：数组退化族（局部数组声明 + 数组名退化首地址作实参/强转，__throw_obj 的 (int*)__ex_buf 关键）或 SMALL 残余；→ X1 ≥95% → S3 合流。"
+  },
+  {
+   "batch": "F3-a 第二十九片 ARRAY-DECAY（2026-12-16）：数组名退化为首地址进双轨——hir_expr_tree 的 N_VAR 局部分支放行落栈非 VLA/static 数组（元素字标量，退化为首地址）；N_CAST 放行数组源强转（数组名先退化，指针/整型目标，除 bool/char/bitint/tint2）；hir_call_fast_ok 的 N_VAR 实参放行局部数组（落栈非 VLA/static 元素字标量）与全局数组；hr_lower 的 N_VAR 局部数组降为 H_FRAME（ty=type_ptr(数组类型)，T11 槽校验要求指向槽类型本身）；hr_lower 的 N_CAST 对数组源 H_CONV_ILLEGAL 补 H_CONV_NONE（同宽搬运）；hr_lower 的 N_CALL 实参 N_VAR 统一走 hr_lower（局部数组经 H_FRAME）；分类器同步（N_VAR 数组、N_CAST 数组源、xw_call 数组实参）。原型阶段踩坑：局部数组 H_FRAME 的 ty 曾写 type_ptr(elem) 致 T11 槽校验失败 9 文件；改 type_ptr(数组类型) 后 77 文件 0 差异、+27。hir_dual 旧 global_array_cast_fallback、addr_array_fallback 改判启用 + 新增 7 例（5 启用：局部 int 数组实参、char 数组实参、char 数组强转 int*、char 数组强转 int、全局数组实参；2 回退：VLA 数组退化、static 局部数组），红 773/5 → 绿 778/0",
+   "commit": "本笔（F3-a-29）",
+   "src_sha256_16": "b91e310ffecf64a1",
+   "lines": 18396,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21488580,
+   "heap_note": "峰值 21,488,580 / 50,266,112 = 42.75%（片前 21,477,168 = 42.73%，Δ +11,412；≤48.5% 与 ≤100k 均达成）；49% 暂停带余量 3,141,814、50% 红线余量 3,644,476。heap_phase_probe：19 站点不变、事件 113 次、brk 增长 68 次合计 19,912,725；自举 16/0。",
+   "census": [
+    "cc",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "PTRINT-CAST 后按临时副本原型验证（77 文件 0 差异、修复 H_FRAME ty 后 +27）选 ARRAY-DECAY。落地实测 X1 456/513=88.9% → 483/513=94.2%（+27：17 个 __throw_obj、9 个 main、_Z5inneri；无丢失）；回退 57→30、UNKNOWN 0；PTR-CAST/TERNARY/INDEX-RUNTIME/INDEX-WRITE 切片清零。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 778/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。"
   }
  ]
 }
