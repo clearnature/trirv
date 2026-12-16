@@ -301,3 +301,26 @@ brk 每次 +19,701 共 +394,020。本片记录数 +69 条使空洞序列错位�
 **21,987,765 = 43.74%**（较片前 −626,265；49% 带余量 2,642,629）。
 
 **下一片**：按队列 `CALL-POS`（+12 函数、~60 行、≤100k）。
+
+## 十二、SMALL 切片只读盘点（F3-a-16 开工前，2026-12-15；不写代码）
+
+**结论：`SMALL` 不是原子切片，是分类器的「其余长尾」篮子**——89 个函数、17 个标签里，只有 8 个函数
+是「仅 SMALL 阻断」（其余 81 个都与 ADDR-AGG / CALL-ARG-EXPR / CALL-POS 等共阻断，不属于独立形态）。
+8 个 solo 函数分成 5 族独立形态（其中 `&&` / `||` 同族）：
+
+| 形态（标签） | 解锁函数数 | 预估行数 | 与已有设计性回退冲突 |
+|---|---|---|---|
+| `assign-lvalue:member:self`（`this_->val = this_->val + 1`） | 1（test01 `_ZN7Counter9incrementEv`） | ~10–15 | **同名登记**：`hir_dual.member_self_fallback`（`p->x = p->x + 1`，登记 False）。谓词按「右值提到基址」整族拒；实际旧路径的地址只求一次通道只对解析期同节点 `+=` 展开生效，显式自赋值走通用路径可镜像。要做需细化谓词（仅拒同节点复合）+ 该用例改判 True（同类「改判启用」先例见 CHAR-BOOL/VOID-CALL） |
+| `bin-op:&&` / `bin-op:||`（`return (p && q);`、`return (!(p || q));`） | 2（test71 `_Z4bothbb` / `_Z7neitherbb`） | ~40–60 | 无 `hir_dual` 回退用例；纯值短路，无设计冲突 |
+| `incdec`（`++this_->n;` / `this_->n--;` / `for(...;k++)`） | 2 solo（test67 `tick`/`untick`；+1 与 CALL-POS 共阻断 `test69 main`） | ~60–100 | `hir_dual.ptr_inc_fallback`（`p++` 指针步长缩放）必须保持回退；int 局部/成员 ++/-- 无冲突 |
+| `call-shape:indirect`（`(*(struct Shape_v **)this_)->area(this_)`） | 1 solo（test24 `_ZN5Shape8describeEv`；+4 与 CALL-POS 共阻断 main） | ~80–120 | 无同名回退；`hir_dual.call_fptr_fallback`（局部 fn-ptr `p()`）属同族，是否一并放开另定 |
+| `bin:mul-lit-chain`（`m * 1000` / `log_v * 100`） | 2 solo（test72 main、test75 `A_dtor`） | ~5–10（放开谓词） | **冲突**：`hir_dual.mul_lit_chain_fallback`（`x * 100`，登记 False）是同形；第九片的设计边界是「只在 `mul_chain_cost<=12` 削减成立时放行，其余回退」。放开 = 撤回该设计性回退 → **按用户要求不随 SMALL 顺带放开，留独立片待单独确认** |
+
+**不属 SMALL 独立形态的标签**（0 个 solo，全与其它切片共阻断）：`addr:agg`(65)、`call-arg:array`(17)、
+`sizeof`(13)、`member:dot-base`(4)、`addr:member-dot-base`(3)、`for:own-continue`(2)、`call-arg:global`(2)、
+`assign-lvalue:member:dot-base`(1)、`bin:mul-lit-trivial`(1)、`assign-expr:assign-rhs`(1)、
+`assign-expr:operand`(1)。
+
+**处置（按用户规则：≥5 个独立小形态 → 拆片）**：拆为 `SMALL-1`（member:self）、`SMALL-2`（`&&`/`||`）、
+`SMALL-3`（incdec）、`SMALL-4`（indirect；可排 CALL-POS 后）；`mul-lit-chain` 出队单独确认。
+合计 6–8 solo 函数（不含 mul-lit-chain 的 2 个），`SMALL + CALL-POS` 完整放开仍是 +20 → 77.0%。
