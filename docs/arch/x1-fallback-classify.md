@@ -647,3 +647,35 @@ type_kind==TY_STRUCT`）；`hr_lower` 的 `N_MEMBER` 点号基址对本地结构
 **里程碑**：X1 覆盖率 ≥95%（489/513）。剩余 24 个回退按贪心看：`SMALL`(+5, 96.3%) → `AGG-LOCAL`(+7) →
 `AGG-ABI`(+8) → …；其中 `bin:mul-lit-chain` 9 个为 MULLIT（待单独确认），其余多为 `var-local:agg` /
 聚合体按值传参/返回（AGG-BI/AGG-LOCAL）与 `assign:self-mention`。
+
+## 三十、S3 合流后重测与剩余 24 回退的分组口径更正（2026-12-17）
+
+`tools/x1_preflight.py`：仍 **489/513 = 95.3%**（两轨不等 0；全函数走 IR 56、部分 21、全回退 0）。
+`tools/x1_fallback_classify.py`（`tmp/x1_classify/rows_mdl.json`）：**回退 24、UNKNOWN 0**。按标签重算
+函数数（一个函数可带多标签，**标签命中次数 ≠ 函数数**）：
+
+| 组 | 标签 | 标签命中 | 不同函数 | 只被本组阻断（可解锁） |
+|---|---|---|---|---|
+| 快收敛组 | `assign:self-mention` 5、`member:agg` 2、`assign-lvalue:deref:agg` 1、`incdec` 2、`assign-expr:assign-rhs` 1、`assign-expr:operand` 1、`bin:ptr-arith` 1、`call-arg-expr:bin` 1 | **14** | **9** | **3**（test45 / test79 / test82 → 492/513 = 95.9%） |
+| 聚合体 ABI 组 | `call-param:agg` 3、`call-ret:agg` 3、`fn:return-type:agg` 3、`fn:sret` 3、`var-local:agg` 8 | **20** | **12** | **9**（→ 498/513 = 97.1%） |
+| 设计性回退 | `bin:mul-lit-chain` 9 | 9 | 9 | **6**（mul-only，→ 98.2% 时剩余） |
+
+**更正**：S3 前对用户/看板写的「快收敛组 14 函数、聚合体 ABI 16 函数」是标签命中次数口径，实测不同函数
+分别为 9 与 12（两组重叠 3 个：test23 / test77 / test81；并集 18 函数）；仅靠清快收敛标签解锁 3 个 solo
+函数（test45 `main`、test79 `main`、test82 `main`），到不了 ~98%。清全部非 mul 标签解锁 15 个（余 9 个
+`bin:mul-lit-chain`，其中 6 个 mul-only）→ **504/513 = 98.2%**；余 3 个（test66 / test67 / test73）同时
+带 mul-lit-chain 与其他标签。
+
+**`mul_chain_cost(c)<=12` 阈值只读确认**（`cc/cc.c:10304`）：仍为 F3-a 第九片的设计边界——`ac>4096`
+规模守卫 + 余数按 long long 判预算；实测语料里被阻断的常量是 30/100/1000/10000（成本 13），`x*10`
+（成本 6，如 test67/test68/test73 的 `log_v * 10`）已放行。`tests/hir_dual.py` 的 `mul_lit_chain_fallback`
+（`x * 100`，登记 False）钉住该设计性回退。**未发现放开的堆悬崖依据**（展开 12 条内只增记录条数、
+不增分配请求站点；>64KB 站点表无新增）；是否撤回设计性回退仍待用户单独确认（MULLIT）。
+
+**聚合体 ABI 组**（12 函数：`fn:return-type:agg` / `fn:sret` / `call-param:agg` / `call-ret:agg` /
+`var-local:agg`）处置：**X1 之后独立 RFC / milestone**；C 侧语义（N-M4-2/3/4）归 M3-10；C++ 侧 ABI 与
+完整规范见 [`abi-stability-status.md`](abi-stability-status.md)。
+
+**S3 后队列（待用户确认）**：① 快收敛-1（`assign:self-mention` + `member:agg` + `assign-lvalue:deref:agg`）
+② 快收敛-2（`incdec` + `assign-expr:*` + `bin:ptr-arith` + `call-arg-expr:bin`）——两片合计上限 = 解锁
+3 个 solo（95.9%）+ 改善其余 6 个函数的前置标签；③ `M3-F3a-MULLIT` 独立确认；④ 聚合体 ABI 留 X1 后。

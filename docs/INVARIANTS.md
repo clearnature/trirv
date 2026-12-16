@@ -80,7 +80,7 @@
 | I-36 | 聚合体左值的复合赋值必须拒绝 | `tests/cc_compound_agg.py` 19（`--red` 22）；`tests/matrix/boundary.c` | 已落地（DEF-COMPOUND-AGG-01，账本 123） |
 | I-37 | 浮点契约：标量整浮转换全路径同值，保留项逐条列明 | `tests/cc_b4e_contract.py` 43（`--red` 6/6） | 已落地（B4-e，账本 124） |
 | I-38 | 转换判据只有一份语义，运行期 / 常量折叠 / 静态初值三条路径同值 | `tests/cc_conv_matrix.py` 56（`--baseline` 0 XPASS）；标准锁 L13 | 已落地（M3 F1 `02c01cd` / `b5df625`） |
-| I-39 | 并行期堆预算：50% 硬红线、49% 暂停带，三类数字同写 | `tests/selfhost_heap.py`（每批实测）；账本 `heap_peak_tryte` | 进行中（Wave 4） |
+| I-39 | 并行期堆预算：50% 硬红线、49% 暂停带，三类数字同写 | `tests/selfhost_heap.py`（每批实测）；账本 `heap_peak_tryte` | 进行中（Wave 4；2026-12-17 S3 合流实测 21,499,596 = 42.77%） |
 | I-40 | 分配悬崖：>64KB 单次请求先评估；必须整块的记录「请求 vs 最大空闲块」与首次适配失败；不依赖「刚好的空洞」 | `tools/heap_phase_probe.py`（阶段表 `maxhole` / 大请求站点表 `margin_min` / `grew_n`）；`tests/selfhost_heap.py` | 已落地（2026-12-15；无机检拦截，靠评审清单与每片必跑） |
 | I-41 | guest 堆单调：brk 只增不减，先占后放的优化一律无效；降堆只在峰值前的分配请求上做（减量或改大小），与 I-40 分工 | `tests/selfhost_heap.py`（brk 高水位）；`tools/heap_phase_probe.py`（阶段表）；A1/A2 实测回滚 | 已落地（2026-12-15 用户裁决；G-BRK-MONOTONIC） |
 | H-1 | typed 记录字段自洽 | —— | **已落地（A12 层 1）**：`TRV_HIR_SELFTEST=1` 9 项样本 + 实编译零误报 |

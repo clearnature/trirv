@@ -170,7 +170,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 
 状态取值：`待开` / `进行中` / `门禁中` / `已合流` / `阻塞`。分支：`main` = `cpp-frontend` 主干，`m3` = `par/m3-finish`，`m4` = `par/m4-type-map`。
 
-**线程文档（开工先读）**：M3 线现场指针、原子任务与门禁见 [`M3-THREAD.md`](M3-THREAD.md)；M4 线（按仓库实测校准：M4-01…07 已合流、RFC-M4-01 已受理未实现、X1 覆盖现 69.2%）见 [`M4-THREAD.md`](M4-THREAD.md)。每批开工先读两份线程文档 + `progress-ledger.json` 末条 + 本看板。
+**线程文档（开工先读）**：M3 线现场指针、原子任务与门禁见 [`M3-THREAD.md`](M3-THREAD.md)；M4 线（按仓库实测校准：M4-01…07 已合流、RFC-M4-01 已受理未实现、X1 覆盖现 95.3%）见 [`M4-THREAD.md`](M4-THREAD.md)。每批开工先读两份线程文档 + `progress-ledger.json` 末条 + 本看板。
 
 | 原子任务 | 分支 | 状态 | 提交 | 堆% | census 5数 | 转换矩阵 |
 |---|---|---|---|---|---|---|
@@ -182,7 +182,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 | M3-05 F1-b 五份拷贝收敛 | m3 | 已合流 | `b5df625` | 46.7 | —— | 56/0；L13 上锁 |
 | M3-06 F2-a 表达式 IR（标量） | m3 | a–e + 启用修正 + **堆优化**（`b9aed10`，46.31%）已合流；**F2-b 一/二/三片**（形参赋值/返回、局部声明/多语句体、标量调用） | 本笔（F2-b-3） | 47.0 | —— | 双轨 **125/0**（按函数启用断言） |
 | M3-07 F2-b 调用/聚合体 + 撤 `expr_type_adt` | m3 | 待开 | —— | —— | —— | —— |
-| M3-08 F3-a 结构化语句树 + 控制流降级 | m3 | **前十三片**：`if`；`while`/`do-while` + `break`/`continue`；通用标量语句树；`switch` + `for`；指针标量；void 返回函数；成员左值 + 点号成员读；全局标量左值；一侧字面量乘法；char 系与 `_Bool` 标量；void 返回调用；一般调用实参 + `&` 局部/成员；**syscall 调用**；`off[]` 悬崖拆除；标签哈希降堆（0.7）；**P2 RECF slab 视图（45.03%）**；下一片 **GLOBAL-ARRAY**（待落，见 [`M3-THREAD.md`](M3-THREAD.md)） | 本笔（F3-a-13） | 45.03（P2 后） | —— | 双轨 **496/0**；X1 覆盖 **355/513 = 69.2%**（两轨不等 0） |
+| M3-08 F3-a 结构化语句树 + 控制流降级 | m3 | **F3-a-32 完成**：前十三片 + GLOBAL-ARRAY/GLOBAL-UNKNOWN/SMALL-1…4/CALL-POS/TERNARY/DEREF-WRITE/FOR-CONT/AGG-ADDR/SIZEOF/ADDR-MEMBER-LOCAL/INDEX/PTRINT-CAST/ARRAY-DECAY/CALL-ARG-GLOBAL/ADDR-DEREF/**MEMBER-DOT-LOCAL**；**S3 合流已做（2026-12-17）**；剩余 24 回退（快收敛 9 函数 / agg 12 函数 / mul-lit-chain 9 函数，见 [`M3-THREAD.md`](M3-THREAD.md)） | 本笔（F3-a-32） | 42.77 | —— | 双轨 **820/0**；X1 覆盖 **489/513 = 95.3%**（两轨不等 0；回退 24、UNKNOWN 0） |
 | M3-09 F3-b 帧槽表 + ⑦ HIR L2 | m3 | **三片**：第一片 = ⑦ F1–F3（L2 帧区间双边 + 宽度端点；自举 90,318 条 + 语料 6,150 条零越界；自检 7 边界 + 两变异红）；第二片 = T11 槽校验（`hr_slot_check_walk` + 5 例自检；verify 锁 29→31）；第三片 = **帧槽表本体**（`hr_build_slots` 每函数建 `HirFunction.slots`，`hir_slot_new` 逐槽；T11 改读槽表）；三个 walker 取代待下一片 | 本笔（F3-b-3） | 48.23 | —— | T11 自检 5/5；verify 锁 31/0 |
 | M3-10 F4 类型关口 + N-M4-1…4 + U3 | m3 | 待开 | —— | —— | —— | —— |
 | M4-01 W1a-1 拆枚举撞车 + `_Noreturn` | m4 | 已合流 | `0bf4ab3` | 46.6 | A82 B37 C209 D388 E263 | —— |
@@ -192,7 +192,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 | M4-05 W2 判定下沉 | m4 | 已合流（由 M4-04b 完成：`CTY_*` 210→0） | `487ce0b` | 47.0 | C0 D0 | —— |
 | M4-06 W3 门面瘦身 | m4 | 已合流 | `cf3cb61` | 47.0 | B 73（copy/equal/kind_name 0） | —— |
 | M4-07 X0 覆盖率 + 异常 RFC | m4 | 已合流 | `8b35678` | 47.0 | —— | X0：28 种 AST 全可映射 |
-| M4-08 W4 退役 `cpp/src` + X1–X2 | m4 | 前置 + oracle 冻结 + X1 预检；**RFC-M4-01 2026-12-14 重提后 M3 受理**（实现未开始，待 F3 后同批）；X1 合同冻结（`95efa97`），W4a 引用清零；X1 实现待 F3 + 启用覆盖 ≥95%——**回退分类已完成**（21 切片，见 [`arch/x1-fallback-classify.md`](arch/x1-fallback-classify.md)；P2 后重测 158 回退 UNKNOWN 0，§九） | `95efa97` | 46.3 | —— | X1 覆盖 **355/513 = 69.2%**（P2 后实测，两轨不等 0；旧读数 54/513=10.5% 已过时） |
+| M4-08 W4 退役 `cpp/src` + X1–X2 | m4 | 前置 + oracle 冻结 + X1 预检；**RFC-M4-01 2026-12-14 重提后 M3 受理**（实现未开始，待触发）；X1 合同冻结（`95efa97`），W4a 引用清零；X1 实现待 F3 + 启用覆盖 ≥95%——**回退分类已完成**（21 切片，见 [`arch/x1-fallback-classify.md`](arch/x1-fallback-classify.md)；2026-12-17 重测 24 回退 UNKNOWN 0，§二十九/§三十）；**X1 三前置已满足**（F3 已合并、覆盖 489/513=95.3%、堆 42.77% ≤49%），实现待触发 | `95efa97` | 42.77 | —— | X1 覆盖 **489/513 = 95.3%**（2026-12-17 F3-a-32 后实测，两轨不等 0；旧读数 355/513=69.2%、54/513=10.5% 已过时） |
 | FMT-01 存量格式化静态窗口 | main | 待开（M3-10 后） | —— | —— | —— | —— |
 | SPLIT-CC + RENAME：改名已完成（`494443b`），拆分待 Wave 6 | main | 进行中（拆分：M4-05 / M3-07 后） | `494443b` | 46.7 | C0 D0 | —— |
 | SPLIT-CC 备选：只拆 lex / parse / emit 或逻辑分节注释 | main | 备选（风险过大时） | —— | —— | —— | —— |
@@ -889,3 +889,21 @@ spec 14/0、ownership 22/0；快车道见批内。**下一片**：`SMALL`(+9, 96
 29/0×2+固定点；`hir_dual` 820/0；`std_lock` 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；
 快车道见批内。**下一片**：S3 合流（X1 门槛已达标）；或按队列 `SMALL`(+5) → `AGG-LOCAL`(+7) →
 `AGG-ABI`(+8) 继续收敛至 100% 回退清零（`bin:mul-lit-chain` 9 = MULLIT 待确认）。
+
+**S3 合流记录（2026-12-17，`e387274` 之后；F3-a-32 MEMBER-DOT-LOCAL 基线）**：M3/M4 跨线联合门禁在主干全绿——
+`gate_fast` **409 秒**六类全绿（类型探针 16/0 + 覆盖率 8/0、VMT 36/0、diffid 48/0 + 4/4 且 ASan/UBSan 0、堆
+21,499,596 = 42.77%、契约锁 14/31/22、格式门 1 文件）；`std_lock` **215/0**（含 L14）；Golden 130 **20 PASS / 0 FAIL**；
+`l2_tcc` 第二列 **77 正例字节恒等 / 53 反例类码一致 / 0 FAIL**；census **C 0 / D 0**（412：E 255）；L3 stage1/2 各
+**29/0** + 固定点 PASS；`hir_dual` **820/0**；X1 预检 **489/513 = 95.3%** 两轨不等 0、回退 24、UNKNOWN 0。
+四本账刷新 + 6 处陈旧读数校准（看板 3 处、`M4-THREAD.md` 2 处、`arch/x1-contract.md` 1 处，69.2% → 95.3%），
+`M3-THREAD.md` 顶部指针校准到 `e387274`（本地=远端）。**四问复盘**（2026-12-15 版）见
+[`arch/parallel-retro-s3.md`](arch/parallel-retro-s3.md)；**稳定 ABI 状态**见
+[`arch/abi-stability-status.md`](arch/abi-stability-status.md)。
+**S3 后剩余 24 回退的实测口径更正**（`rows_mdl.json`）：快收敛组 8 个标签命中 **14 次**、落在 **9 个不同函数**
+（其中 6 个被 `var-local:agg` / `bin:mul-lit-chain` / `member:dot-base` 等共阻断）；仅清快收敛标签只解锁
+**3 个 solo**（test45 / test79 / test82 → 492/513 = 95.9%）。聚合体 ABI 5 个标签命中 20 次、落在 **12 个不同函数**
+（与快收敛组重叠 3 个；并集 18 函数、清两者解锁 13 → 502/513 = **97.9%**）。清全部非 mul 标签解锁 15 → 504/513 =
+**98.2%**，余 9 个 `bin:mul-lit-chain` 函数（其中 6 个为 mul-only）。**MULLIT 阈值只读确认**：`mul_chain_cost(c)<=12`
+仍为第九片设计边界（`ac>4096` 守卫 + 余数预算；`x * 100` 成本 13、`x * 30` 成本 13，`x * 10` 成本 6 已放行；
+`hir_dual.mul_lit_chain_fallback` 钉住 `x * 100` 为回退，未见放开的堆悬崖依据）。**聚合体 ABI（12 函数）**与
+**`bin:mul-lit-chain`（9 函数）**处置：前者 X1 后独立 RFC/milestone，后者待单独确认阈值后永久保留或撤设计性回退。

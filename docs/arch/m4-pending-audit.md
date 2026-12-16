@@ -43,7 +43,7 @@
 | 项 | 状态 | 阻塞 |
 |---|---|---|
 | RFC-M4-01 实现（生产者 `cpp/c` + 消费者 `cc/` 同批） | **已受理、前置满足、未实现** | 待 M3 F3-a 收尾或用户授权；方案见 [`rfc-m4-01-impl-preflight.md`](rfc-m4-01-impl-preflight.md) |
-| X1（`TRV_CPP_IR=1` IR 直出，T0→T1→T1p→T2 逐字节） | **未开工** | 阻塞于 `hir_dual` 覆盖 ≥95%（现 355/513 = 69.2%）与堆 ≤49%（现 45.03%） |
+| X1（`TRV_CPP_IR=1` IR 直出，T0→T1→T1p→T2 逐字节） | **未开工** | 2026-12-17 S3 后前置已满足（覆盖 489/513 = 95.3%、堆 42.77% ≤49%），实现待触发；见 [`abi-stability-status.md`](abi-stability-status.md) |
 | X2（T1/T1p/T2 分级开闸 5+7+6 例） | 未开工 | 阻塞于 X1 |
 | W4 删除 `cpp/src` + `transpiler.py` | 未做（oracle 已冻结、W4a 已收尾） | 阻塞于 X1–X2；须独立批 + 全量；删除前清 tests/tools 引用 |
 

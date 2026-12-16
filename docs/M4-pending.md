@@ -5,6 +5,8 @@
 [`tests/matrix/`](../tests/matrix/README.md) 有对应形状。缺一不算。
 骨架在 [`docs/arch/m4-skeleton.md`](arch/m4-skeleton.md)，硬门禁在 [`docs/hard-gates.md`](hard-gates.md) §M4。
 
+**2026-12-17 S3 合流状态**：M3 F3-a-32 收尾、X1 三前置（F3 已合并 / `hir_dual` 覆盖 489/513 = 95.3% / 堆 21,499,596 = 42.77% ≤ 49%）已满足；`X1` 实现仍未开工（待快收敛组与 MULLIT 确认后触发）；`RFC-M4-01` 已受理未实现；C 侧 ABI 语义（N-M4-2/3/4）待 M3-10；C++ 侧 ABI 与完整规范 `STD-TRV-ABI-01` 见 [`arch/abi-stability-status.md`](arch/abi-stability-status.md)。
+
 **2026-12-14 用户裁决（M3 回补迁移）**：原列在 M4 的 `N-M4-1`、`N-M4-2`、`N-M4-3`、`N-M4-4`、`G-M4-1`、`G-M4-2`、`G-M4-3` 以及 `G-M4-4` 的 C 侧部分，随 M3 Typed 地基回补（F1–F5）收回 M3 销项；两条窄化缺陷 `DEF-CAST-NARROW-CONST-01` / `DEF-CAST-NARROW-STATIC-01` 并入 F1。总排期与并行纪律见 [`M3-M4-PARALLEL.md`](M3-M4-PARALLEL.md)。
 
 ## 图

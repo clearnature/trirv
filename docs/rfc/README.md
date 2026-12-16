@@ -9,6 +9,10 @@
   后端撑不住（堆、体量）。
 - **M3 → M4（通知）**：M3 线要改共享契约文件（`cc/type.[ch]`、`cc/hir.[ch]`、
   ABI 规范文件、[typed-hir.md](../arch/typed-hir.md) 的节点清单）。
+- **ABI 变更类（2026-12-17 立档）**：`abi/abi.json` 的字段增删改、语义修订（含对齐、调用约定、
+  类型度量、诊断码、位运算黄金例）必须先走 RFC，经 M3 侧受理并在同批提交中更新表、文本与
+  `tests/abi_lock.py` 三面锁；不得绕过 RFC 直接改表。表冻结规则见
+  [`M3-M4-PARALLEL.md`](../M3-M4-PARALLEL.md) Wave 4 硬约束。
 
 不改契约的事不写 RFC，直接在自己的领地里做。
 
