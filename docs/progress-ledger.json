@@ -4137,6 +4137,43 @@
     "docs"
    ],
    "decision": "按队列 TERNARY（+4 solo，25 阻断）。落地实测解锁 +4（test68 _ZNK1C4pickEb/_Z4signi、test71 _Z5countb、test72 pick__int），X1 覆盖 390/513=76.0% → 394/513=76.8%；回退 123→119、UNKNOWN 0；TERRNARY 残留 17 函数均被其他片共阻断（solo 0，按口径标签不清不等于失败）；并修复 HEAD 既有谓词闭包漏洞（浮点字面量/全局 double/成员 double/指针转 int 强转/无符号运算符号性），X1 语料为零浮点/零 unsigned 故覆盖不变。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 637/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。下一片按重测边际：AGG-LOCAL（+52，88.7%）或 SMALL（+3，77.4%）/CALL-ARG-EXPR（+6）。"
+  },
+  {
+   "batch": "第十二段推送记录（2026-12-16）：TERNARY（值语境三目）；pre-push 全量 241/241（921.9s）",
+   "commit": "本笔（第十二段推送回填；被推的冻结笔为 9d6cbea）",
+   "src_sha256_16": "70895869abc0362d",
+   "lines": 18231,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21463317,
+   "heap_note": "源码未变，峰值沿用 TERNARY 的 21,463,317 = 42.70%（49% 暂停带余量 3,167,077，50% 红线余量 3,669,739）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 241,
+    "pass": 241,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 921.9,
+    "log": "tmp/tern_push.log",
+    "note": "本段唯一一次全量：pre-push 按代码面变更分流实跑。"
+   },
+   "push": {
+    "remote_sha": "9d6cbea",
+    "time": "2026-12-16",
+    "scope": "2 笔（6ac8c86..9d6cbea；origin/cpp-frontend）"
+   },
+   "decision": "第十二段推送完成。TERNARY 落地 + 7 处 HEAD 既有谓词闭合根修；X1 394/513=76.8%（+4）；回退 119、UNKNOWN 0；堆 42.70%（Δ +69,615）。下一片按重测边际：SMALL 残余 / DEREF-WRITE（+3 solo）或 AGG-LOCAL 组合（+52，需先 SMALL+CALL-ARG-EXPR）。"
   }
  ]
 }
