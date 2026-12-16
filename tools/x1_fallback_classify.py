@@ -305,7 +305,21 @@ static void xw_assign(Node *as){           /* hir_assign_stmt_ok 口径 */
         return;
     }
     if(as->l->k!=N_VAR){
-        if(as->l->k==N_DEREF) xw("assign-lvalue:deref");
+        if(as->l->k==N_DEREF){
+            /* 第二十二片 DEREF-WRITE：显式 `*p = v` 已放开（复合共享节点仍回退） */
+            int ok=1;
+            { Type *lt=expr_type_adt(as->l);
+              if(!lt||!(type_kind(lt)==TY_INT||type_kind(lt)==TY_PTR||type_kind(lt)==TY_CHAR
+                        ||type_kind(lt)==TY_SCHAR||type_kind(lt)==TY_UCHAR||type_kind(lt)==TY_BOOL)){
+                  xwk("assign-lvalue:deref",lt?type_kind(lt):-1); ok=0; } }
+            if(ok&&(!as->l->e||!hir_expr_tree(as->l->e))){ xw("assign-lvalue:deref:base"); ok=0; }
+            if(ok&&as->r->k==N_BIN&&as->r->l==as->l){ xw("assign-lvalue:deref:self"); ok=0; }
+            if(ok){
+                if(as->r->k==N_NUM){ if(!hir_leaf_ok(as->r)) xw("lit:neg-or-wide"); }
+                else if(as->r->k==N_CALL){ if(!hir_call_fast_ok(as->r)) xw_call(as->r,1,"assign-rhs"); }
+                else xw_expr(as->r,1,"assign-rhs");
+            }
+        }
         else if(as->l->k==N_INDEX) xw("assign-lvalue:index");
         else if(as->l->k==N_CAST) xw("assign-lvalue:cast");
         else xw2("assign-lvalue",xw_nodek(as->l->k));

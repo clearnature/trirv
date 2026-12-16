@@ -13473,6 +13473,18 @@ static int hir_assign_stmt_ok(Node *as){
         if(as->r->k==N_CALL) return hir_call_fast_ok(as->r);
         return hir_expr_tree(as->r);
     }
+    if(as->l->k==N_DEREF){
+        /* F3-a-22 DEREF-WRITE：解引用左值 `*p = v`（显式形态两次求指针值，镜像 eval_store 的
+         * N_DEREF 分支：先求 RHS，再求地址、存）；复合赋值（解析期展开成 N_BIN 且左因子与左值
+         * 同一节点，`*p += 1`）走旧路径「地址只求一次」帧槽通道，同 SMALL-2 口径仍回退。 */
+        Type *lt=expr_type_adt(as->l);
+        if(!lt||!hir_scalar_word(lt)) return 0;
+        if(!as->l->e||!hir_expr_tree(as->l->e)) return 0;
+        if(as->r->k==N_BIN&&as->r->l==as->l) return 0;
+        if(as->r->k==N_NUM) return hir_leaf_ok(as->r);
+        if(as->r->k==N_CALL) return hir_call_fast_ok(as->r);
+        return hir_expr_tree(as->r);
+    }
     if(as->l->k!=N_VAR) return 0;
     v=findloc(as->l->s);
     if(!v){
@@ -13676,6 +13688,12 @@ static HirNode *hir_lvalue_addr(Node *lv, HirCtx *hc){
         m->a=base; m->ty=type_ptr(CX.types,mt,0); m->u.slot=off;
         return m;
     }
+    if(lv->k==N_DEREF){
+        /* F3-a-22：解引用左值的地址 = 指针表达式的值（旧路径 eval_store 的 N_DEREF 分支：
+         * `int pa=eval(lv->e)`）；节点 ty 保持指针类型（H_S_STORE 用 type_base(ty) 取被存类型）。 */
+        if(!lv->e) return NULL;
+        return hr_lower(lv->e,hc);
+    }
     return NULL;
 }
 
@@ -13691,6 +13709,7 @@ static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
                 val=hir_const(hc,expr_type_adt(e->r),w); }
             else val=hr_lower(e->r,hc);
             sn=hir_stmt(hc,H_S_STORE,loc,val,NULL);
+            if(sn&&e->l->k==N_DEREF) sn->sub=1;   /* F3-a-22：地址来自解引用值（非局部槽/成员地址节点） */
         } else if(e->k==N_PREINC||e->k==N_POSTINC){
             /* F3-a-18 SMALL-3：语句位置 ++/-- → H_S_EVAL(sub=1 前置/2 后置, u.slot=±1) */
             HirNode *lv=hir_lvalue_addr(e->e,hc);
@@ -14119,7 +14138,7 @@ static int hr_emit_expr(HirNode *n){
         return 0;
     }
     if(n->op==H_S_STORE){
-        if(n->a->op==H_SYM){
+        if(n->sub!=1&&n->a->op==H_SYM){
             /* 全局左值：镜像 store_glob——ADDI SCRATCH, ZERO, g 后 store_mem（地址用 SCRATCH，
              * 不占临时池，与旧路径逐字节一致）；_Bool 左值镜像 eval_store 末尾的归一。 */
             int v=hr_emit_expr(n->b);
@@ -14130,7 +14149,7 @@ static int hr_emit_expr(HirNode *n){
             CG.TDN=0;
             return 0;
         }
-        if(n->a->op!=H_LOCAL){
+        if(n->a->op!=H_LOCAL||n->sub==1){
             /* 成员左值：镜像 eval_store 的 N_INDEX/N_MEMBER 分支——先求值、再取地址、存完释放
              * 地址临时（CG.TDN=d1）；地址序列 = rwcopy(基址) + addr_add_off(成员偏移)。 */
             int v=hr_emit_expr(n->b);

@@ -764,3 +764,15 @@ NONE/EXT/TRUNC/TRUTH；`H_BIN`/`H_ICMP` 按操作数符号性发 `DIVU`/`REMU`/`
 margin +873，无悬崖）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 637/0；`std_lock`
 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道 403s 六类全绿。**下一片**：`AGG-LOCAL`
 （重测边际 +52，88.7%）或 `SMALL`（+3）/`CALL-ARG-EXPR`（+6）。
+
+**F3-a 第二十二片 DEREF-WRITE（解引用左值显式赋值，2026-12-16）**：按 TERNARY 后重测边际（DEREF-WRITE
+solo +3）选片。`hir_assign_stmt_ok` 放行 `N_DEREF` 左值（指针表达式须可降级、被存类型字标量；
+复合共享节点 `*p += 1` 同 SMALL-2 口径仍回退）；`hir_lvalue_addr` 对 `N_DEREF` 返回指针表达式
+的 `hr_lower`（地址=指针值）；`hir_expr_chain_lower` 给 `H_S_STORE` 置 `sub=1`；`hr_emit_expr` 的
+`H_S_STORE` 以 `sub!=1` 守卫 `H_SYM` 快分支、`sub==1` 走「先求 RHS 再求地址」通用分支（镜像
+`eval_store` 的 N_DEREF 分支）。`hir_dual` 旧 `ptr_deref_write_fallback` 改判启用 + 新增 5 例，
+红 649/3 → 绿 **652/0**；X1 **397/513 = 77.4%**（+3：test05 `bump`、test09 `add1`、test66 `bump`；
+两轨不等 0）；回退 116、UNKNOWN 0；`DEREF-WRITE` 切片行清零。**堆**：峰值 **21,466,872 = 42.71%**
+（Δ +3,555；19 站点不变）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 652/0；
+`std_lock` 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。**下一片**：重测
+贪心顺序 `SMALL`（+3）→ `CALL-ARG-EXPR`（+6）→ `AGG-LOCAL`（+52，88.7%）。

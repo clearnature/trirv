@@ -211,7 +211,8 @@ CASES = [
     ("ptr_arith_fallback", "int *f(int *p){ return p + 1; }\nint main(void){ return 0; }\n", False),
     ("ptr_global_arith_fallback", "int *g;\nint *f(void){ return g + 1; }\nint main(void){ return 0; }\n", False),
     ("ptr_inc_fallback", "int *f(int *p){ p++; return p; }\nint main(void){ return 0; }\n", False),
-    ("ptr_deref_write_fallback", "int f(int *p){ *p = 1; return 0; }\nint main(void){ return 0; }\n", False),
+    # F3-a-22 DEREF-WRITE 改判启用（解引用左值赋值进 IR；复合 `*p += 1` 仍回退，见下方对照）
+    ("ptr_deref_write_fallback", "int f(int *p){ *p = 1; return 0; }\nint main(void){ return 0; }\n", True),
     # F3-a 第十二片 CALL-ARG-EXPR 改判启用（&局部 经 H_FRAME 发射）
     ("ptr_addr_local", "int *f(void){ int x = 0; return &x; }\nint main(void){ return 0; }\n", True),
     ("ptr_cast_from_int_fallback", "int *f(int v){ return (int *)v; }\nint main(void){ return 0; }\n", False),
@@ -413,6 +414,18 @@ CASES = [
                      "int main(void){ return 0; }\n", True),
     ("unsigned_mixed_div", "int f(void){ return (1 + (unsigned)2) / 3; }\n"
                            "int main(void){ return 0; }\n", True),
+    # F3-a-22 DEREF-WRITE：解引用左值赋值（显式两次求址走 H_S_STORE 地址分支；
+    # 复合赋值共享同一 N_DEREF 节点的帧槽通道仍未镜像 → 回退对照）
+    ("deref_write_explicit", "int f(int *r, int v){ (*r) = ((*r) + v); return *r; }\n"
+                             "int main(void){ return 0; }\n", True),
+    ("deref_write_no_self", "int f(int *p, int v){ *p = v + 3; return 0; }\n"
+                            "int main(void){ return 0; }\n", True),
+    ("deref_write_global_ptr", "int *gp;\nint f(void){ *gp = 3; return *gp; }\n"
+                               "int main(void){ return 0; }\n", True),
+    ("deref_write_compound_fallback", "int f(int *p){ *p += 1; return *p; }\n"
+                                      "int main(void){ return 0; }\n", False),
+    ("deref_write_double_fallback", "int f(double *p){ *p = 1.0; return 0; }\n"
+                                    "int main(void){ return 0; }\n", False),
 ]
 
 

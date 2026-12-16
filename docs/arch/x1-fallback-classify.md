@@ -404,3 +404,21 @@ UNKNOWN 0**；`incdec` 标签 23 → 8 节点（余下的是值位置 `int y = x
 贪心重排（119 回退，TERNARY 已放开）：`SMALL`(+3, 77.4%) → `CALL-ARG-EXPR`(+6, 78.6%) →
 **`AGG-LOCAL`(+52, 88.7%)** → `AGG-ABI`(+8, 90.3%) → `DEREF-WRITE`(+6, 91.4%) → …。
 **下一片候选**：`AGG-LOCAL`（最大边际 +52，88.7%）或 `SMALL`（+3，最便宜）。
+
+## 十九、DEREF-WRITE 片（解引用左值显式赋值，F3-a-22）落地后的重测（2026-12-16）
+
+`tools/x1_preflight.py`：**394/513 = 76.8% → 397/513 = 77.4%**（+3，与只读盘点一致；两轨不等 0）。
+解锁 3 个 solo：`test05_refparam _ZN3Box4bumpERi`、`test09_sema _ZN3Box4add1ERi`、`test66_compound_assign _Z4bumpRi`
+（三处都是 `(*r) = ((*r) + v)` 显式两次求址形态）。`tools/x1_fallback_classify.py`（`rows_dw.json`）：
+**回退 119 → 116、UNKNOWN 0**；`DEREF-WRITE` 切片行清零（0 函数 / 0 节点）。残留 3 个带
+`assign-lvalue:deref:*` 标签的函数均为 `addr:agg`/`call-arg-expr:addr`/`decl:agg` 共阻断
+（`test04_ref main`、`test09_sema main`、`test23 main`），按口径标签不清不等于失败。
+
+**口径（同 SMALL-2）**：显式 `*p = v`（含 `(*r) = ((*r) + v)`，指针表达式求两次）放行——旧路径
+`eval_store` 的 N_DEREF 分支先求 RHS 再求地址，IR 的 H_S_STORE（sub=1）同序镜像；复合赋值
+`*p += 1` 解析期展开成 `N_ASSIGN{l=*p, r=N_BIN{l=*p,...}}` 共享同一 N_DEREF 节点，旧路径走
+「地址只求一次」帧槽通道，IR 未镜像 → 回退对照保绿。double 指针写（`*p = 1.0`）按字标量
+口径回退。
+
+贪心重排（116 回退，DEREF-WRITE 已放开）：`SMALL`(+3, 77.4%) → `CALL-ARG-EXPR`(+6, 78.6%) →
+**`AGG-LOCAL`(+52, 88.7%)** → `AGG-ABI`(+8, 90.3%) → …。**下一片候选**：`SMALL` 残余或 AGG 族。
