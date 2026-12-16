@@ -4668,6 +4668,43 @@
     "docs"
    ],
    "decision": "ARRAY-DECAY 后按临时副本原型验证（77 文件 0 差异、+2）选 CALL-ARG-GLOBAL（全局标量/指针作实参）。落地实测 X1 483/513=94.2% → 485/513=94.5%（+2：test38_exinherit _Z7throweri、main；无丢失；全函数走 IR 53→54）；回退 30→28、UNKNOWN 0。hir_dual +4 例（3 启用：全局 int 实参、全局指针实参、全局 int 混合实参；1 回退：volatile 全局实参），红 787/3 → 绿 790/0。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 790/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。"
+  },
+  {
+   "batch": "第二十一段推送记录（2026-12-17）：CALL-ARG-GLOBAL（全局标量/指针作实参）；pre-push 全量 241/241（834.0s）",
+   "commit": "本笔（第二十一段推送回填；被推的冻结笔为 7048406）",
+   "src_sha256_16": "7952eb851366f983",
+   "lines": 18398,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21489705,
+   "heap_note": "源码未变，峰值沿用 CALL-ARG-GLOBAL 的 21,489,705 = 42.75%（49% 暂停带余量 3,140,689，50% 红线余量 3,643,351）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 241,
+    "pass": 241,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 834.0,
+    "log": "tmp/cag_push.log",
+    "note": "本段唯一一次全量：pre-push 按代码面变更分流实跑。"
+   },
+   "push": {
+    "remote_sha": "7048406",
+    "time": "2026-12-17",
+    "scope": "2 笔（2bb6cac..7048406；origin/cpp-frontend）"
+   },
+   "decision": "第二十一段推送完成。CALL-ARG-GLOBAL 落地；X1 485/513=94.5%（+2）；回退 28、UNKNOWN 0；堆 42.75%（Δ +1,125）。下一片：ADDR-DEREF（&*p，addr:non-var 2）或 MEMBER-DOT-LOCAL（局部结构体点号成员）；X1 ≥95%（489/513，还差 4）→ S3 合流。"
   }
  ]
 }
