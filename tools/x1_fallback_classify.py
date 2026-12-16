@@ -184,7 +184,6 @@ static void xw_expr(Node *n,int pos,const char *ctx){
                 if(v->is_vla) xw("addr:vla");
                 else if(v->is_static) xw("addr:static");
                 else if(!v->adt) xw("addr:notype");
-                else if(struct_of(v->adt)) xw("addr:agg");
                 else if(type_kind(v->adt)==TY_ARRAY) xw("addr:array");
                 else if(!v->spilled) xw("addr:local-not-spilled");
             } else if(!global_find(n->e->s)) xw("addr:unknown");
@@ -373,9 +372,11 @@ static void xw_decl(Node *d){              /* hir_decl_stmt_ok 口径 */
             if(v->is_static) xw("decl:static-local");
             if(v->is_vla) xw("decl:vla");
             if(!v->adt) xw("decl:notype");
-            else if(type_kind(v->adt)!=TY_INT&&type_kind(v->adt)!=TY_PTR
-                    &&type_kind(v->adt)!=TY_CHAR&&type_kind(v->adt)!=TY_SCHAR
-                    &&type_kind(v->adt)!=TY_UCHAR&&type_kind(v->adt)!=TY_BOOL) xwk("decl",type_kind(v->adt));
+            else if(!(type_kind(v->adt)==TY_INT||type_kind(v->adt)==TY_PTR
+                      ||type_kind(v->adt)==TY_CHAR||type_kind(v->adt)==TY_SCHAR
+                      ||type_kind(v->adt)==TY_UCHAR||type_kind(v->adt)==TY_BOOL
+                      ||(ini==NULL&&(type_kind(v->adt)==TY_STRUCT||type_kind(v->adt)==TY_UNION))))
+                xwk("decl",type_kind(v->adt));
             if(v->adt&&type_is_volatile(v->adt)) xw("decl:volatile"); }
         if(!ini) continue;
         if(ini->k==N_NUM){ if(!hir_leaf_ok(ini)) xw("lit:neg-or-wide"); }

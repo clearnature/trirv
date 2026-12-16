@@ -787,3 +787,14 @@ UNKNOWN 0；`for:own-continue` 标签清空。**堆**：峰值 **21,445,200 = 42
 19 站点不变）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 664/0；
 `std_lock` 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。**下一片**：
 AGG 族 / `CALL-ARG-EXPR`（solo 仅余 2 个 mul-lit-chain，MULLIT 待确认）。
+
+**F3-a 第二十四片 AGG-ADDR（局部聚合体无初值声明 + `&局部聚合体`，2026-12-16）**：按 FOR-CONT 后
+重测边际选片（只读盘点 27 个 `addr:agg`+`call-arg-expr:addr`+`decl:agg` 签名）。`hir_expr_tree` 的
+`N_ADDR` 放行局部 struct/union 的地址（旧路径 `addr_of` 对落栈局部只发 `addr_add_off`，`H_FRAME`
+发射同形；数组仍回退）；`hir_decl_stmt_ok` 放行无初值本地 struct/union 声明（旧路径 `gen_stmt
+N_DECL` 的 `if(!dinit) continue` 不发码）；分类器同步，豁免收窄避开数组后 UNKNOWN 17→0。
+`hir_dual` +6 例（3 启用 + 3 回退对照），红 679/3 → 绿 **682/0**；X1 **428/513 = 83.4%**（+30，无丢失；
+两轨不等 0）；回退 85、UNKNOWN 0；`addr:agg`/`decl:agg` 标签清零。**堆**：峰值 **21,443,787 = 42.66%**
+（Δ −1,413）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 682/0；`std_lock` 215/0
+（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。**下一片**：剩余大头局部数组族
+（`decl:array`/`var-local:array`/`call-arg:array`/`index:*`）或 `cast:conv-class`/`sizeof`。

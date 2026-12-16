@@ -439,3 +439,25 @@ UNKNOWN 0**；`incdec` 标签 23 → 8 节点（余下的是值位置 `int y = x
 贪心重排（115 回退）：`CALL-ARG-EXPR`(+6, 78.7%) → **`AGG-LOCAL`(+52, 88.9%)** → …；
 `solo` 仅余 2 个 `bin:mul-lit-chain`（MULLIT 待单独确认）。**下一片候选**：AGG 族（`addr:agg` 65 /
 `call-arg-expr:addr` 65 / `decl:agg` 64）或 `CALL-ARG-EXPR`（`call-arg-expr:*` 73 函数）。
+
+## 二十一、AGG-ADDR 片（局部聚合体无初值声明 + `&局部聚合体`，F3-a-24）落地后的重测（2026-12-16）
+
+`tools/x1_preflight.py`：**398/513 = 77.6% → 428/513 = 83.4%**（+30，无丢失；全函数走 IR 9 → 33、
+部分 68 → 44、全回退 0；两轨不等 0）。解锁 30 个函数：27 个只剩 `addr:agg`+`call-arg-expr:addr`+
+`decl:agg` 签名的 `main`/`_Z1fv`/`_Z4take1P` 等 + 3 个 `main`（`test74_nonblock_body`、`test75_switch_raii`
+等）。`tools/x1_fallback_classify.py`（`rows_aa.json`）：**回退 115 → 85、UNKNOWN 0**；`addr:agg` 标签
+清零、`decl:agg` 清零（`decl:array` 37、`var-local:agg` 15 仍在）。
+
+**形态**：`struct S s;`（无初值）→ `&s` 取地址作为实参（如 `Counter_ctor(&__raii_1_c)`）→ 形参
+`struct S *this_` 按指针访问 `this_->val`。**实现**：`hir_expr_tree` 的 `N_ADDR` 去掉 `!struct_of(v->adt)`
+拒绝（`H_FRAME` 发射 = `addr_add_off(r,8,v->off)`，与旧路径 `addr_of` 的局部变量分支同形；数组仍
+回退）；`hir_decl_stmt_ok` 对无初值本地 struct/union 声明放行（旧路径 `gen_stmt N_DECL` 的
+`if(!dinit) continue` 不发码）；分类器 `N_ADDR` 删 `addr:agg`、`xw_decl` 的本地无初值 struct/union
+免报（初版豁免误含数组致 UNKNOWN 17，收窄到 struct/union 后归 0）。
+
+`hir_dual` 旧 `ptr_deref...` 之外新增 6 例：3 启用（局部聚合体+`&s`、聚合体形参+`&p`、union+`&u`
+传 `void*`）+ 3 回退对照（聚合体数组声明、聚合体初值声明、数组取地址），红 679/3 → 绿 **682/0**。
+
+贪心重排（85 回退）：`SMALL`(+10, 85.4%) → `CALL-ARG-EXPR`(+8, 86.9%) → `AGG-LOCAL`(+5, 87.9%) →
+`TERNARY`(+10, 89.9%) → `AGG-ABI`(+8, 91.4%) → …；剩余大头为局部数组族（`decl:array` 37 /
+`var-local:array` 39 / `call-arg:array` 39 / `index:*` 51）与 `cast:conv-class`(57) / `sizeof`(30)。

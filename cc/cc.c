@@ -13264,8 +13264,11 @@ static int hir_expr_tree(Node *n){
         if(!n->e) return 0;
         if(n->e->k==N_VAR){
             LocVar *v=findloc(n->e->s);
+            /* F3-a-24 AGG-ADDR：&局部聚合体（struct/union）也放行——旧路径 addr_of 的局部变量分支
+             * 只发 addr_add_off(r,8,v->off)，H_FRAME 发射同形；数组仍回退（数组名值上下文走首地址
+             * 退化，不经 N_ADDR）。 */
             if(v) return v->spilled&&!v->is_vla&&!v->is_static&&v->adt!=NULL
-                       &&!struct_of(v->adt)&&type_kind(v->adt)!=TY_ARRAY;
+                       &&type_kind(v->adt)!=TY_ARRAY;
             return global_find(n->e->s)!=NULL;
         }
         if(n->e->k==N_MEMBER){
@@ -13514,8 +13517,14 @@ static int hir_decl_stmt_ok(Node *d){
         LocVar *v=findloc(d->dx->dnames[i]);
         Node *ini=d->dx->dinit?d->dx->dinit[i]:NULL;
         if(!v||v->is_static||v->is_vla||!v->adt) return 0;
+        if(!ini){
+            /* F3-a-24 AGG-ADDR：无初值的局部聚合体声明只占栈槽、不发码（旧路径 gen_stmt
+             * N_DECL 的 `if(!dinit) continue`），与字标量无初值声明同样可进 IR。 */
+            if(type_is_volatile(v->adt)) return 0;
+            if(!hir_scalar_word(v->adt)&&!struct_of(v->adt)) return 0;
+            continue;
+        }
         if(!hir_scalar_word(v->adt)||type_is_volatile(v->adt)) return 0;
-        if(!ini) continue;
         if(ini->k==N_NUM){ if(!hir_leaf_ok(ini)) return 0; continue; }
         if(!hir_expr_tree(ini)) return 0;
     }

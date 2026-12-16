@@ -435,6 +435,29 @@ CASES = [
                                       "int main(void){ return 0; }\n", False),
     ("deref_write_double_fallback", "int f(double *p){ *p = 1.0; return 0; }\n"
                                     "int main(void){ return 0; }\n", False),
+    # F3-a-24 AGG-ADDR：局部聚合体无初值声明 + 对局部聚合体取地址 &s（H_FRAME）
+    ("agg_local_addr", "struct S { int a; int b; };\n"
+                       "int use(struct S *p){ return p->a + p->b; }\n"
+                       "int f(void){ struct S s; return use(&s); }\n"
+                       "int main(void){ return 0; }\n", True),
+    ("agg_param_addr", "struct P { int x; };\n"
+                       "int sum(struct P *p){ return p->x; }\n"
+                       "int f(struct P p){ return sum(&p); }\n"
+                       "int main(void){ return 0; }\n", True),
+    ("agg_local_addr_void", "union U { int i; char c; };\n"
+                            "int take(void *p);\n"
+                            "int f(void){ union U u; take(&u); return 0; }\n"
+                            "int main(void){ return 0; }\n", True),
+    # 回退对照：局部聚合体数组声明（元素聚合）与带初值的聚合体声明仍走旧路径
+    ("agg_array_decl_fallback", "struct S { int a; };\n"
+                                "int f(void){ struct S a[2]; return 0; }\n"
+                                "int main(void){ return 0; }\n", False),
+    ("agg_init_decl_fallback", "struct S { int a; };\n"
+                               "int f(void){ struct S s = { 0 }; return 0; }\n"
+                               "int main(void){ return 0; }\n", False),
+    ("addr_array_fallback", "int take(void *p);\n"
+                            "int f(void){ int a[2]; take(a); return 0; }\n"
+                            "int main(void){ return 0; }\n", False),
 ]
 
 
