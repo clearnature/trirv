@@ -3879,6 +3879,43 @@
     "docs"
    ],
    "decision": "用户裁决：SMALL 拆分确认，首片 SMALL-1（&&/||，+2 solo）。红锁 546/4 → 绿 550/0。X1 覆盖 375/513=73.1% → 377/513=73.5%（+2，与预测一致）；回退 138→136、UNKNOWN 0，bin-op:&& / bin-op:|| 标签清空。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 550/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。代码净 +33/-2 行（谓词 8 + 发射 20 + 降级 2 + 注释）。"
+  },
+  {
+   "batch": "第八段推送记录（2026-12-16）：GLOBAL-UNKNOWN（含 REC_SLAB 729 悬崖修复）+ SMALL 盘点拆分 + SMALL-1（&&/||）；pre-push 全量 241/241（868.9s）",
+   "commit": "本笔（第八段推送回填；被推的冻结笔为 871614e）",
+   "src_sha256_16": "fb1331f54138e2d3",
+   "lines": 18006,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 22021668,
+   "heap_note": "源码未变，峰值沿用 SMALL-1 的 22,021,668 = 43.81%（49% 暂停带余量 2,608,726，50% 红线余量 3,111,388）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 241,
+    "pass": 241,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 868.9,
+    "log": "tmp/s1_push.log",
+    "note": "本段唯一一次全量：pre-push 按代码面变更分流实跑。"
+   },
+   "push": {
+    "remote_sha": "871614e",
+    "time": "2026-12-16",
+    "scope": "4 笔（3336f21..871614e；origin/cpp-frontend）"
+   },
+   "decision": "第八段推送完成。按队列下一片 CALL-POS（+10 独立 / +12 于 SMALL 后）；随后 SMALL-3 → SMALL-4 → SMALL-2（先只读）→ MULLIT（独立确认）；X1 ≥95% → S3 合流。"
   }
  ]
 }
