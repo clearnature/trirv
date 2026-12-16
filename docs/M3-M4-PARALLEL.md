@@ -867,3 +867,13 @@ X1 **485/513 = 94.5%**（+2：test38_exinherit `_Z7throweri`、`main`；无丢�
 diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 790/0；`std_lock` 215/0（含 L14）；verify 31/0、
 spec 14/0、ownership 22/0；快车道见批内。**下一片**：`SMALL`(+9, 96.3%) → `AGG-ABI`(+4, 97.1%) →
 `AGG-LOCAL`(+7, 98.4%) → `SELF`(+3) → `CALL-ARG-EXPR`(+2) → `ADDR-LOCAL`(+2) → `PTR-ARITH`(+1)。
+
+**F3-a 第三十一片 ADDR-DEREF（`&*p`，2026-12-17）**：按临时副本原型（ADDR-DEREF + MEMBER-DOT-LOCAL
+合测 +4、0 差异）拆片。`hir_expr_tree` 的 `N_ADDR` 放行 `N_DEREF` 形态；`hr_lower` 的 `N_ADDR(N_DEREF)`
+降为 `H_BIN + sub=-2` 的 rwcopy 包装；`hr_emit_expr` 的 `H_BIN` 入口优先认 `sub==-2` →
+`rwcopy(hr_emit_expr(n->a))`（镜像旧 `addr_of` N_DEREF 的 `rwcopy(eval(lv->e))`）；分类器同步。
+`hir_dual` +4 例（4 启用），红 799/3 → 绿 **802/0**；X1 **486/513 = 94.7%**（+1：test32_typeid main；
+无丢失；全函数走 IR 54→55）；回退 27、UNKNOWN 0；`addr:non-var` 2→1。**堆**：峰值 **21,493,440 = 42.77%**
+（Δ +3,735）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 802/0；`std_lock` 215/0
+（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。**下一片**：`MEMBER-DOT-LOCAL`
+（局部/形参结构体点号成员读/写，原型合测解锁 3 个）→ 冲刺 X1 ≥95%（489/513，还差 3）→ S3 合流。

@@ -228,6 +228,9 @@ static void xw_expr(Node *n,int pos,const char *ctx){
                 else if(type_kind(v->adt)==TY_ARRAY) xw("addr:array");
                 else if(!v->spilled) xw("addr:local-not-spilled");
             } else if(!global_find(n->e->s)) xw("addr:unknown");
+        } else if(n->e->k==N_DEREF){
+            /* F3-a-31 ADDR-DEREF：&*p 已放开（地址=指针值，rwcopy 包装） */
+            if(!n->e->e||!hir_expr_tree(n->e->e)) xw("addr:deref-base");
         } else if(n->e->k==N_MEMBER){
             Node *m=n->e; Type *bt=expr_type_adt(m->l);
             if(!m->arrow){

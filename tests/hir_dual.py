@@ -564,6 +564,18 @@ CASES = [
     ("call_arg_global_vol_fallback", "volatile int gv;\nint take(int x){ return x; }\n"
                                      "int f(void){ return take(gv); }\n"
                                      "int main(void){ return 0; }\n", False),
+    # F3-a-31 ADDR-DEREF：&*p（对解引用取地址 = 指针值本身）
+    ("addr_deref_local", "int f(int *p){ return *(&(*p)); }\n"
+                         "int main(void){ return 0; }\n", True),
+    ("addr_deref_use", "struct S { int a; };\nstruct S *p;\n"
+                       "int f(void){ return (&(*p))->a; }\n"
+                       "int main(void){ return 0; }\n", True),
+    ("addr_deref_global_ptr", "int *gp;\nint f(void){ return *(&(*gp)); }\n"
+                              "int main(void){ return 0; }\n", True),
+    # 聚合体指针 &(*p) 同样走 addr_of N_DEREF 的 rwcopy 通道（旧值语义 = p 的值）
+    ("addr_deref_agg", "struct S { int a; }; struct S *p;\n"
+                       "int f(void){ struct S *q = &(*p); return q->a; }\n"
+                       "int main(void){ return 0; }\n", True),
 ]
 
 

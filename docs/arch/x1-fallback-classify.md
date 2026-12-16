@@ -600,3 +600,24 @@ T11 失败、73 函数丢）；`hr_lower` 的 `N_CAST` 对数组源 `H_CONV_ILLE
 `SELF`(+3, 99.0%) → `CALL-ARG-EXPR`(+2, 99.4%) → `ADDR-LOCAL`(+2, 99.8%) → `PTR-ARITH`(+1, 100%)。
 （`SMALL` 的 9 个 solo 里 7 个是 `bin:mul-lit-chain`——MULLIT 待单独确认；另有 `addr:non-var` 2、
 `call-arg:global` 1。）
+
+## 二十八、ADDR-DEREF 片（`&*p` 对解引用取地址，F3-a-31）落地后的重测（2026-12-17）
+
+`tools/x1_preflight.py`：**485/513 = 94.5% → 486/513 = 94.7%**（+1，无丢失；全函数走 IR 54 → 55、
+部分 23 → 22、全回退 0；两轨不等 0）。解锁 `test32_typeid main`（`((struct Shape *)&(*(sq)))->__vtbl->__ti`
+等 `&(*sq)` 形态）。`tools/x1_fallback_classify.py`（`rows_ad2.json`）：**回退 28 → 27、UNKNOWN 0**；
+`addr:non-var` 2 → 1（余 `test45_integration main` 仍带 `assign:self-mention`）。
+
+**形态**：`&*p`（对解引用取地址 = 指针值本身）。旧 `addr_of` 的 N_DEREF 分支：
+`int a=eval(lv->e); return rwcopy(a);`（`rwcopy`：tpool 结果原样返回，常驻寄存器先 `ADDI t, src, 0` 拷进临时）。
+**实现**：`hir_expr_tree` 的 `N_ADDR` 放行 `N_DEREF` 形态（指针表达式须可降级）；`hr_lower` 的
+`N_ADDR(N_DEREF)` 降为 `H_BIN` + `sub=-2` 标记的 rwcopy 包装（`a=hr_lower(指针表达式)`，`ty=expr_type_adt(n)`）；
+`hr_emit_expr` 的 `H_BIN` 入口优先认 `sub==-2` → `return rwcopy(hr_emit_expr(n->a))`；分类器 `N_ADDR`
+的 `N_DEREF` 分支按新谓词打 `addr:deref-base`。`hir_dual` +4 例（4 启用：int* `&*p`、`(&(*p))->a`、
+全局 int* `&*p`、struct* `&(*p)`），红 799/3 → 绿 **802/0**（初版聚合体对照用例在原型验证两轨相同后
+改判启用——旧 `addr_of` 的 N_DEREF 分支对聚合体同样是 `rwcopy(eval)`）。
+
+贪心重排（27 回退）：`SMALL`(+9, 96.3%) → `AGG-ABI`(+4, 97.1%) → `AGG-LOCAL`(+7, 98.4%) →
+`SELF`(+3, 99.0%) → `CALL-ARG-EXPR`(+2, 99.4%) → `ADDR-LOCAL`(+1) → `PTR-ARITH`(+1, 100%)。
+下一片候选 `MEMBER-DOT-LOCAL`（局部/形参结构体点号成员读/写，原型合测解锁 3 个：test02
+`_ZN6Vector3dotE6Vector`、test57 `_Z4peek6Holder`、test47e `main`）。

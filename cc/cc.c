@@ -13304,6 +13304,9 @@ static int hir_expr_tree(Node *n){
                        &&type_kind(v->adt)!=TY_ARRAY;
             return global_find(n->e->s)!=NULL;
         }
+        /* F3-a-31 ADDR-DEREF：&*p（对解引用取地址 = 指针值本身）。旧 addr_of 的 N_DEREF 分支：
+         * `int a=eval(lv->e); return rwcopy(a);`（常驻寄存器要拷进临时）。 */
+        if(n->e->k==N_DEREF&&n->e->e&&hir_expr_tree(n->e->e)) return 1;
         if(n->e->k==N_MEMBER){
             Node *m=n->e;
             Type *bt=expr_type_adt(m->l);
@@ -14434,6 +14437,11 @@ static int hr_emit_expr(HirNode *n){
     }
     if(n->op==H_BIN||n->op==H_ICMP){
         int d0=CG.TDN;
+        if(n->op==H_BIN&&n->sub==-2){
+            /* F3-a-31 ADDR-DEREF：镜像旧 addr_of N_DEREF 的 rwcopy(eval(e))——常驻寄存器要拷进
+             * 临时；tpool 结果原样返回。 */
+            return rwcopy(hr_emit_expr(n->a));
+        }
         if(n->op==H_BIN&&n->sub==-1){
             /* F3-a-21 TERNARY：镜像 eval_r 的 N_IF 发射（整数/指针、非位精度两臂）——
              * 条件假走 els；结果统一落 TPOOL[d0]（常驻寄存器返回值先显式搬运）；
@@ -14698,6 +14706,18 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         }
     }
     if(n->k==N_ADDR&&n->e){
+        if(n->e->k==N_DEREF){
+            /* F3-a-31 ADDR-DEREF：&*p 的地址 = p 的值（旧 addr_of：rwcopy(eval(e))）。
+             * H_BIN 节点 sub=-2 标记 rwcopy 包装：发射器入口按 sub==-2 产 rwcopy(子值)。 */
+            HirNode *a;
+            if(!n->e->e||!hir_expr_tree(n->e->e)) return NULL;
+            a=hr_lower(n->e->e,hc);
+            if(!a) return NULL;
+            { HirNode *m=hir_new(hc,H_BIN);
+              if(!m) return NULL;
+              m->sub=-2; m->a=a; m->ty=expr_type_adt(n);
+              return m; }
+        }
         if(n->e->k==N_VAR){
             LocVar *lv=findloc(n->e->s);
             if(lv){
