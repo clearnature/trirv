@@ -461,3 +461,27 @@ UNKNOWN 0**；`incdec` 标签 23 → 8 节点（余下的是值位置 `int y = x
 贪心重排（85 回退）：`SMALL`(+10, 85.4%) → `CALL-ARG-EXPR`(+8, 86.9%) → `AGG-LOCAL`(+5, 87.9%) →
 `TERNARY`(+10, 89.9%) → `AGG-ABI`(+8, 91.4%) → …；剩余大头为局部数组族（`decl:array` 37 /
 `var-local:array` 39 / `call-arg:array` 39 / `index:*` 51）与 `cast:conv-class`(57) / `sizeof`(30)。
+
+## 二十二、SIZEOF 片（编译期折叠 `sizeof`，F3-a-25）落地后的重测（2026-12-16）
+
+`tools/x1_preflight.py`：**428/513 = 83.4% → 434/513 = 84.6%**（+6，无丢失；全函数走 IR 33 → 39、
+部分 44 → 38、全回退 0；两轨不等 0）。解锁 6 个 `main`：`test15_new`、`test19_dtor`、`test24_virtual`、
+`test27_purevirtual`、`test30_newdel`、`test33_dyncast`。`tools/x1_fallback_classify.py`（`rows_sz.json`）：
+**回退 85 → 79、UNKNOWN 0**；`sizeof` / `call-arg-expr:sizeof` 标签清零（13 → 0 函数）。
+
+**形态**：`__tri_new(sizeof(struct Box))` 等编译期折叠的 `sizeof`。旧路径 `eval_leaf` 的 N_SIZEOF：
+先 `tacq()`，VLA/VMT 运行期步长槽形态走 `load_off`，其余按公式折叠（类型形态取 `cx->fty` 的
+`type_size`、`N_STR` 取 `slen`、表达式取 `expr_type_adt` 的 `type_size`，空操作数 9）后
+`load_imm(r, sz)`；**不走**常量池缓存（`collect_fn_consts` 只收 `N_NUM`）。**实现**：谓词放行
+`N_SIZEOF`（拒绝 VLA 与 VMT 运行期步长形态：`v->is_vla` / `rt_stride_off>=0`）；`hr_lower` 按同一公式
+算值，降为 `H_CONST` 并置 `sub=-1` 标记；`hr_emit_expr` 的 H_CONST 遇 `sub==-1` 走 `tacq()+load_imm128`
+（绕开 `hr_emit_const` 的常量缓存）；所有把 H_CONST 当字面量的快路径加 `sub!=-1` 守卫——
+`H_CALL` fast 实参、`H_S_STORE` 本地/落栈初始化、`x=x±c`、乘法强度削减（否则会把 `x * sizeof(int)`
+误走加法链，与旧路径 `MUL` 不同字节）。`hir_dual` 旧 `global_array_sizeof_fallback` 改判启用 +
+新增 8 例（7 启用：类型名 / struct / 表达式变量+short / 串字面量 / 作调用实参 / `x = x + sizeof(int)` /
+`x * sizeof(int)`；1 回退：VLA 运行期 sizeof），红 698/8 → 绿 **706/0**。
+
+贪心重排（79 回退）：`SMALL`(+11, 86.7%) → `AGG-ABI`(+4, 87.5%) → `AGG-LOCAL`(+7, 88.9%) →
+`TERNARY`(+10, 90.8%) → …。剩余大头：局部数组族（`decl:array` 37 / `var-local:array` 39 /
+`call-arg:array` 39 / `index:*` 51）、`cast:conv-class` 57、`member:dot-base` 12、`addr:member-dot-base` 5、
+`bin:mul-lit-chain` 9（MULLIT 待确认）。

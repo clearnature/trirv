@@ -328,9 +328,29 @@ CASES = [
                                  "int main(void){ return 0; }\n", True),
     ("global_array_shadow_local", "int a[3];\nint f(void){ int a = 5; return a; }\n"
                                   "int main(void){ return 0; }\n", True),
-    # sizeof(全局数组名) 得整个数组大小，不得误取指针大小——IR 不接 N_SIZEOF，按回退钉住
+    # F3-a-25 SIZEOF：编译期折叠的 sizeof 表达式进 IR（VLA/VMT 运行期 sizeof 仍回退）
+    ("sizeof_type_name", "int f(void){ return sizeof(int); }\n"
+                         "int main(void){ return 0; }\n", True),
+    ("sizeof_struct", "struct S { int a; int b; };\n"
+                      "int f(void){ return sizeof(struct S); }\n"
+                      "int main(void){ return 0; }\n", True),
+    ("sizeof_expr_var", "int f(void){ int x = 3; return sizeof x + sizeof(short); }\n"
+                        "int main(void){ return 0; }\n", True),
+    ("sizeof_string", "int f(void){ return sizeof(\"abc\"); }\n"
+                      "int main(void){ return 0; }\n", True),
+    ("sizeof_call_arg", "int get(int n){ return n; }\n"
+                        "int f(void){ return get(sizeof(int)); }\n"
+                        "int main(void){ return 0; }\n", True),
+    ("sizeof_self_update", "int f(int x){ x = x + sizeof(int); return x; }\n"
+                           "int main(void){ return 0; }\n", True),
+    ("sizeof_mul_operand", "int f(int x){ return x * sizeof(int); }\n"
+                           "int main(void){ return 0; }\n", True),
+    # 回退对照：VLA 的运行期 sizeof（步长槽）仍走旧路径
+    ("sizeof_vla_fallback", "int f(int n){ int a[n]; return sizeof(a); }\n"
+                            "int main(void){ return 0; }\n", False),
+    # sizeof(全局数组名) 得整个数组大小，不得误取指针大小——F3-a-25 起进 IR
     ("global_array_sizeof_fallback", "int a[3];\nint f(void){ return sizeof(a); }\n"
-                                     "int main(void){ return 0; }\n", False),
+                                     "int main(void){ return 0; }\n", True),
     # 回退对照：指针算术与强转仍走旧路径（不扩到指针算术 / PTR-CAST 片）
     ("global_array_arith_fallback", "int a[3];\nint *f(void){ return a + 1; }\n"
                                     "int main(void){ return 0; }\n", False),

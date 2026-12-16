@@ -4351,6 +4351,28 @@
     "scope": "2 笔（d849885..184537b；origin/cpp-frontend）"
    },
    "decision": "第十五段推送完成。AGG-ADDR 落地；X1 428/513=83.4%（+30）；回退 85、UNKNOWN 0；堆 42.66%（Δ −1,413）。下一片：数组族（decl:array 37 / var-local:array 39 / call-arg:array 39 / index:* 51）或 cast:conv-class 57 / sizeof 30。"
+  },
+  {
+   "batch": "F3-a 第二十五片 SIZEOF（2026-12-16）：编译期折叠的 sizeof 表达式进双轨——hir_expr_tree 放行 N_SIZEOF（类型形态 / 串字面量 / 标量与聚合体表达式；VLA 与 VMT 运行期步长形态仍回退）；hr_lower 按旧 eval_leaf 公式算值（cx->fty 的 type_size / N_STR 的 slen / expr_type_adt 的 type_size）并降为 H_CONST + sub=-1 标记（不走常量池缓存）；hr_emit_expr 的 H_CONST 遇 sub==-1 走 tacq()+load_imm128（镜像旧路径，不走 hr_emit_const 缓存）；所有 H_CONST 字面量快路径加 sub!=-1 守卫：H_CALL fast 实参、H_S_STORE 本地/落栈、x=x±c、乘法强度削减；分类器无需改动（sizeof 标签自然清空）",
+   "commit": "本笔（F3-a-25）",
+   "src_sha256_16": "d429df42b687001e",
+   "lines": 18282,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21453804,
+   "heap_note": "峰值 21,453,804 / 50,266,112 = 42.68%（片前 21,443,787 = 42.66%，Δ +10,017；≤48.5% 与 ≤100k 均达成）；49% 暂停带余量 3,176,590、50% 红线余量 3,679,252。heap_phase_probe：19 站点不变、事件 113 次、brk 增长 68 次合计 19,888,191；自举 16/0。",
+   "census": [
+    "cc",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "AGG-ADDR 后只读盘点 85 回退签名，选 SIZEOF（13 个 sizeof 阻断函数，6 个仅 sizeof 标签）。落地实测 X1 428/513=83.4% → 434/513=84.6%（+6：test15_new/test19_dtor/test24_virtual/test27_purevirtual/test30_newdel/test33_dyncast 的 main；无丢失；全函数走 IR 33→39）；回退 85→79、UNKNOWN 0；sizeof 标签清零。hir_dual 旧 global_array_sizeof_fallback 改判启用 + 新增 8 例（7 启用：类型名/struct/表达式变量+short/串字面量/作调用实参/自更新 x=x+sizeof/mul 操作数；1 回退：VLA 运行期 sizeof），红 698/8 → 绿 706/0。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 706/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。"
   }
  ]
 }

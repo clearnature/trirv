@@ -13338,6 +13338,19 @@ static int hir_expr_tree(Node *n){
         if(strcmp(n->s,"-")&&strcmp(n->s,"!")&&strcmp(n->s,"~")) return 0;
         return hir_expr_tree(n->e);
     }
+    if(n->k==N_SIZEOF){
+        /* F3-a-25 SIZEOF：编译期折叠的 sizeof 按旧 eval_leaf 公式定值（类型形态取 cx->fty、
+         * 串取 slen、其余取 expr_type_adt 的 type_size）；VLA/VMT 运行期步长形态仍回退。 */
+        if(!n->s&&n->e){
+            Node *e=n->e; LocVar *v=NULL; int vdepth=-1;
+            if(e->k==N_VAR){ v=findloc(e->s); if(v&&v->is_vla) return 0; }
+            else if(e->k==N_INDEX||e->k==N_DEREF){
+                vmt_index_depth(e->k==N_INDEX?e->l:e->e,&v,&vdepth);
+                if(rt_stride_off(v,vdepth)>=0) return 0;
+            }
+        }
+        return 1;
+    }
     if(n->k==N_IF){
         /* F3-a-21 TERNARY：值语境三目 cond ? a : b。条件走 hr_brfalse（同 if 口径：
          * 无符号比较仍回退）；两臂与结果都须是字标量；浮点/复数臂被臂谓词拒。 */
@@ -13938,7 +13951,10 @@ static void hr_emit_incdec(HirNode *lv, int post, int d){
 /* 表达式 IR → 机械发射：镜像 eval / eval_leaf / eval_bin 的整数路径。 */
 static int hr_emit_expr(HirNode *n){
     if(!n){ fprintf(stderr,"trirv_cc: internal: HIR null expr\n"); exit(1); }
-    if(n->op==H_CONST) return hr_emit_const((tri_wide)n->u.w.lo);
+    if(n->op==H_CONST){
+        if(n->sub==-1){ int r=tacq(); load_imm128(r,(tri_wide)n->u.w.lo); return r; }  /* sizeof 折叠：不走常量缓存 */
+        return hr_emit_const((tri_wide)n->u.w.lo);
+    }
     if(n->op==H_UN){
         int a=hr_emit_expr(n->a);
         int d=dstof(a);                            /* 一元不原地改写操作数（同 eval_leaf） */
@@ -13971,7 +13987,9 @@ static int hr_emit_expr(HirNode *n){
         int sn=indirect?-1:syscall_no(name);
         int fast=(!indirect)&&(sn<0);
         for(i=0;i<c->nargs&&fast;i++)
-            if(c->args[i]->op!=H_CONST&&c->args[i]->op!=H_LOCAL) fast=0;
+            if(c->args[i]->op!=H_CONST||c->args[i]->sub==-1){
+                if(c->args[i]->op!=H_LOCAL) fast=0;
+            }
         CG.A0_DIRECT=0;
         for(i=0;i<d0;i++) store_off(CG.TPOOL[i],8,CG.CSAVE_OFF+i*9,slot_int_t());
         if(fast){
@@ -14164,8 +14182,8 @@ static int hr_emit_expr(HirNode *n){
         }
         LocVar *v=&CG.LOC[n->a->u.slot];
         CG.TDN=0;
-        if(!v->spilled&&n->b->op==H_CONST){ load_imm128(v->reg,(tri_wide)n->b->u.w.lo); return 0; }
-        if(v->spilled&&n->b->op==H_CONST){          /* 有调用时局部强制落栈：镜像通用初始化路径 */
+        if(!v->spilled&&n->b->op==H_CONST&&n->b->sub!=-1){ load_imm128(v->reg,(tri_wide)n->b->u.w.lo); return 0; }
+        if(v->spilled&&n->b->op==H_CONST&&n->b->sub!=-1){          /* 有调用时局部强制落栈：镜像通用初始化路径 */
             int r=hr_emit_const((tri_wide)n->b->u.w.lo);
             store_off(r,8,v->off,v->adt);
             if(!n->c) bool_canon_value(v->adt,r);
@@ -14176,7 +14194,7 @@ static int hr_emit_expr(HirNode *n){
            && (n->b->sub==H_OP_ADD||n->b->sub==H_OP_SUB)
            && n->b->a->op==H_LOCAL&&n->b->a->u.slot==n->a->u.slot){
             HirNode *rhs=n->b->b;               /* 镜像 eval_store 的 x=x±c / x=x±y 捷径 */
-            if(rhs->op==H_CONST){
+            if(rhs->op==H_CONST&&rhs->sub!=-1){
                 long long c=(long long)rhs->u.w.lo;
                 if(n->b->sub==H_OP_SUB) c=-c;
                 if(c>=-1093&&c<=1093){ emit_ri("ADDI",v->reg,v->reg,(int)c); return 0; }
@@ -14321,7 +14339,7 @@ static int hr_emit_expr(HirNode *n){
             HirNode *nm = n->b->op==H_CONST? n->b : n->a;
             HirNode *vr = n->b->op==H_CONST? n->a : n->b;
             long long c=(long long)nm->u.w.lo;
-            if(vr->op!=H_CONST&&c!=0&&c!=1&&c!=-1&&mul_chain_cost(c)<=12){
+            if(vr->op!=H_CONST&&nm->sub!=-1&&c!=0&&c!=1&&c!=-1&&mul_chain_cost(c)<=12){
                 int a=hr_emit_expr(vr);
                 int d=tacq();
                 mul_const_into(d,a,c<0?-c:c);
@@ -14472,6 +14490,19 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         int kind=hir_conv_classify(expr_type_adt(n->e),expr_type_adt(n),H_CTX_CAST);
         if(!a) return NULL;
         return hir_conv(hc,kind,expr_type_adt(n),a);
+    }
+    if(n->k==N_SIZEOF){
+        /* F3-a-25 SIZEOF：镜像 eval_leaf 的 N_SIZEOF 折叠（tacq + load_imm，不走常量池缓存）。
+         * H_CONST 置 sub=-1 标记：发射器所有按字面量 H_CONST 走的快路径据此让路。 */
+        Type *sof=n->cx?n->cx->fty:NULL;
+        int sz = sof ? (int)type_size(sof)
+             : (n->e&&n->e->k==N_STR) ? n->e->slen
+             : (n->e ? (int)type_size(expr_type_adt(n->e)) : 9);
+        HirWord w; HirNode *m;
+        memset(&w,0,sizeof w); w.lo=(unsigned long long)sz;
+        m=hir_const(hc,expr_type_adt(n),w);
+        if(m) m->sub=-1;
+        return m;
     }
     if(n->k==N_IF){
         /* F3-a-21 TERNARY：值语境三目 → H_BIN 三目形态（sub=-1，a=cond、b=then、c=els）。

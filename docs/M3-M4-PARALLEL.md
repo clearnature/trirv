@@ -798,3 +798,15 @@ N_DECL` 的 `if(!dinit) continue` 不发码）；分类器同步，豁免收窄�
 （Δ −1,413）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 682/0；`std_lock` 215/0
 （含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。**下一片**：剩余大头局部数组族
 （`decl:array`/`var-local:array`/`call-arg:array`/`index:*`）或 `cast:conv-class`/`sizeof`。
+
+**F3-a 第二十五片 SIZEOF（编译期折叠 `sizeof`，2026-12-16）**：按 AGG-ADDR 后重测边际选片（13 个
+`sizeof` 阻断函数，6 个仅 `sizeof` 标签）。谓词放行 `N_SIZEOF`（VLA 与 VMT 运行期步长形态仍回退）；
+`hr_lower` 按旧 `eval_leaf` 公式算值（`cx->fty` 的 `type_size` / `N_STR` 的 `slen` / `expr_type_adt` 的
+`type_size`），降为 `H_CONST + sub=-1` 标记；`hr_emit_expr` 遇 `sub==-1` 走 `tacq()+load_imm128`
+（旧路径不走常量池缓存）；所有 H_CONST 字面量快路径（`H_CALL` fast 实参、`H_S_STORE` 本地/落栈、
+`x=x±c`、乘法强度削减）加 `sub!=-1` 守卫。`hir_dual` 旧 `global_array_sizeof_fallback` 改判启用 +
+新增 8 例，红 698/8 → 绿 **706/0**；X1 **434/513 = 84.6%**（+6：test15/19/24/27/30/33 的 `main`；
+无丢失；全函数走 IR 33→39）；回退 79、UNKNOWN 0；`sizeof` 标签清零。**堆**：峰值 **21,453,804 = 42.68%**
+（Δ +10,017）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 706/0；`std_lock` 215/0
+（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。**下一片**：`SMALL`(+11) →
+`AGG-ABI`(+4) → `AGG-LOCAL`(+7) → `TERNARY`(+10)。
