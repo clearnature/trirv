@@ -309,6 +309,7 @@ static void xw_assign(Node *as){           /* hir_assign_stmt_ok 口径 */
 }
 static void xw_item(Node *e){              /* 表达式语句链的一项（hir_expr_stmt_ok 口径） */
     if(e->k==N_ASSIGN){ if(!hir_assign_stmt_ok(e)) xw_assign(e); return; }
+    if(e->k==N_PREINC||e->k==N_POSTINC){ if(!hir_incdec_stmt_ok(e)) xw("incdec"); return; }
     if(e->k==N_CALL){ if(!hir_call_fast_ok(e)) xw_call(e,1,"expr-stmt"); return; }
     xw_expr(e,1,"expr-stmt");
 }

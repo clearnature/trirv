@@ -349,6 +349,18 @@ CASES = [
                     "int f(void){ return h(g()); }\nint main(void){ return 0; }\n", True),
     ("call_operand_member", "struct S { int x; };\nint g(void){ return 2; }\n"
                             "int f(struct S *p){ return p->x + g(); }\nint main(void){ return 0; }\n", True),
+    # F3-a 第十八片 SMALL-3：语句位置的 ++/--（整型局部或成员；值位置与指针 ++ 仍回退）
+    ("incdec_preinc_member", "struct S { int n; };\nvoid f(struct S *p){ ++p->n; }\n"
+                             "int main(void){ return 0; }\n", True),
+    ("incdec_postinc_member", "struct S { int n; };\nvoid f(struct S *p){ p->n--; }\n"
+                              "int main(void){ return 0; }\n", True),
+    ("incdec_postinc_local", "int f(void){ int x = 5; x++; return x; }\n"
+                             "int main(void){ return 0; }\n", True),
+    ("incdec_for_step", "int f(void){ int s = 0; for (int i = 0; i < 3; i++) { s = s + i; } return s; }\n"
+                        "int main(void){ return 0; }\n", True),
+    # 回退对照：值位置的 ++/--、指针 ++ 仍走旧路径（ptr_inc_fallback 在设计边界里）
+    ("incdec_value_fallback", "int f(void){ int x = 5; int y = x++; return y; }\n"
+                              "int main(void){ return 0; }\n", False),
 ]
 
 

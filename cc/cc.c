@@ -13469,9 +13469,42 @@ static int hir_decl_stmt_ok(Node *d){
     return 1;
 }
 
+/* F3-a 第十八片 SMALL-3：语句位置的 ++/--（整型局部/成员/全局；值位置与指针 ++ 仍回退）。
+ * 旧路径 eval_store 的 N_PREINC/N_POSTINC 有专用发射序列（表达式值丢弃但仍发旧值拷贝），
+ * IR 侧经 H_S_EVAL 的 sub（1=前置 / 2=后置）与 u.slot（±1 步长）标记，发射逐字节镜像。 */
+static int hir_incdec_stmt_ok(Node *e){
+    Node *lv;
+    if(!e||(e->k!=N_PREINC&&e->k!=N_POSTINC)||!e->e) return 0;
+    lv=e->e;
+    if(lv->k==N_VAR){
+        LocVar *v=findloc(lv->s);
+        if(v){
+            if(v->is_static||v->is_vla||!v->adt) return 0;
+            return type_kind(v->adt)==TY_INT && !type_is_volatile(v->adt);
+        }
+        { Global *g=global_find(lv->s);
+          if(!g||!g->adt) return 0;
+          return type_kind(g->adt)==TY_INT && !type_is_volatile(g->adt); }
+    }
+    if(lv->k==N_MEMBER){
+        Type *mt=expr_type_adt(lv);
+        if(!mt||type_kind(mt)!=TY_INT||type_is_volatile(mt)) return 0;
+        if(lv->arrow){ if(!hir_expr_tree(lv->l)) return 0; }
+        else {
+            Global *g;
+            if(lv->l->k!=N_VAR) return 0;
+            g=global_find(lv->l->s);
+            if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return 0;
+        }
+        return 1;
+    }
+    return 0;
+}
+
 static int hir_expr_stmt_ok(Node *e){
     for(;e;e=e->els){
         if(e->k==N_ASSIGN){ if(!hir_assign_stmt_ok(e)) return 0; continue; }
+        if(e->k==N_PREINC||e->k==N_POSTINC){ if(!hir_incdec_stmt_ok(e)) return 0; continue; }
         if(e->k==N_CALL){ if(!hir_call_fast_ok(e)) return 0; continue; }
         if(!hir_expr_tree(e)) return 0;
     }
@@ -13617,6 +13650,12 @@ static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
                 val=hir_const(hc,expr_type_adt(e->r),w); }
             else val=hr_lower(e->r,hc);
             sn=hir_stmt(hc,H_S_STORE,loc,val,NULL);
+        } else if(e->k==N_PREINC||e->k==N_POSTINC){
+            /* F3-a-18 SMALL-3：语句位置 ++/-- → H_S_EVAL(sub=1 前置/2 后置, u.slot=±1) */
+            HirNode *lv=hir_lvalue_addr(e->e,hc);
+            if(!lv) return NULL;
+            sn=hir_stmt(hc,H_S_EVAL,lv,NULL,NULL);
+            if(sn){ sn->sub=(e->k==N_POSTINC)?2:1; sn->u.slot=(int)e->numw; }
         } else sn=hir_stmt(hc,H_S_EVAL,hr_lower(e,hc),NULL,NULL);
         if(!sn) return NULL;
         seq=seq?hir_stmt(hc,H_S_SEQ,seq,sn,NULL):sn;
@@ -13765,6 +13804,75 @@ static const char *hr_cmp_insn(int sub){
 static void hr_brfalse(HirNode *c, const char *lbl);
 static void hr_brtrue(HirNode *c, const char *lbl);
 static HirNode *hr_lower(Node *n, HirCtx *hc);
+static int hr_emit_expr(HirNode *n);
+
+/* F3-a-18 SMALL-3：语句位置 ++/-- 的发射，逐条镜像 eval_store 的 N_PREINC/N_POSTINC
+ * （局部常驻/落栈、全局、成员三种左值 × 前置/后置；整型步长 1 由 inc_step_add 给出）。 */
+static void hr_emit_incdec(HirNode *lv, int post, int d){
+    Type *ty=lv->ty?type_base(lv->ty):NULL;
+    if(lv->op==H_LOCAL){
+        LocVar *v=&CG.LOC[lv->u.slot];
+        if(!v->spilled){
+            if(post){
+                int oldv=tacq();
+                emit_ri("ADDI", oldv, v->reg, 0);
+                emit_ri("ADDI", v->reg, v->reg, d);
+            } else {
+                int r=tacq();
+                emit_ri("ADDI", v->reg, v->reg, d);
+                emit_ri("ADDI", r, v->reg, 0);
+            }
+            return;
+        }
+        if(post){
+            int oldv=tacq();
+            load_off(oldv,8,v->off,v->adt);
+            int r2=tacq();
+            emit_ri("ADDI", r2, oldv, d);
+            store_off(r2,8,v->off,v->adt);
+        } else {
+            int r=tacq();
+            load_off(r,8,v->off,v->adt);
+            emit_ri("ADDI", r, r, d);
+            store_off(r,8,v->off,v->adt);
+        }
+        return;
+    }
+    if(lv->op==H_SYM){
+        Global *g=global_find(lv->u.symref->name);
+        if(!g){ fprintf(stderr,"trirv_cc: internal: HIR incdec 全局缺失\n"); exit(1); }
+        if(post){
+            int oldv=tacq();
+            load_glob(oldv,g);
+            int r2=tacq();
+            emit_ri("ADDI", r2, oldv, d);
+            store_glob(r2,g);
+        } else {
+            int r=tacq();
+            load_glob(r,g);
+            emit_ri("ADDI", r, r, d);
+            store_glob(r,g);
+        }
+        return;
+    }
+    if(lv->op==H_MEMBER){
+        int pa=hr_emit_expr(lv);
+        if(post){
+            int oldv=tacq();
+            if(ty) load_mem(oldv,pa,0,ty); else load_mem(oldv,pa,0,slot_int_t());
+            int r2=tacq();
+            emit_ri("ADDI", r2, oldv, d);
+            if(ty) store_mem(r2,pa,0,ty); else store_mem(r2,pa,0,slot_int_t());
+        } else {
+            int r=tacq();
+            if(ty) load_mem(r,pa,0,ty); else load_mem(r,pa,0,slot_int_t());
+            emit_ri("ADDI", r, r, d);
+            if(ty) store_mem(r,pa,0,ty); else store_mem(r,pa,0,slot_int_t());
+        }
+        return;
+    }
+    fprintf(stderr,"trirv_cc: internal: HIR incdec 左值形态未接 op=%d\n",lv->op); exit(1);
+}
 
 /* 表达式 IR → 机械发射：镜像 eval / eval_leaf / eval_bin 的整数路径。 */
 static int hr_emit_expr(HirNode *n){
@@ -13850,6 +13958,12 @@ static int hr_emit_expr(HirNode *n){
     }
     if(n->op==H_S_EVAL){
         CG.TDN=0;
+        if(n->a&&(n->a->op==H_LOCAL||n->a->op==H_SYM||n->a->op==H_MEMBER)
+           &&(n->sub==1||n->sub==2)){
+            hr_emit_incdec(n->a,n->sub==2,n->u.slot);   /* F3-a-18 SMALL-3：语句位置 ++/-- */
+            CG.TDN=0;
+            return 0;
+        }
         hr_emit_expr(n->a);
         CG.TDN=0;
         return 0;

@@ -346,3 +346,12 @@ brk 每次 +19,701 共 +394,020。本片记录数 +69 条使空洞序列错位�
 CALL-POS）：**回退 136 → 128、UNKNOWN 0**；`CALL-POS` 切片行消失。副作用：`CALL-ARG-EXPR` 切片
 67 → 73 函数（`call-arg-expr:addr` 267 → 296）——原先被 `call-pos` 掩盖的实参形态现在显形（仍
 零 solo）。
+
+## 十五、SMALL-3 片（语句位置 ++/--，F3-a-18）落地后的重测（2026-12-16）
+
+`tools/x1_preflight.py`：**385/513 = 75.0% → 388/513 = 75.6%**（+3，与盘点预测一致；两轨不等 0）。
+解锁：`test67 _ZN7Counter4tickEv`、`test67 _ZN7Counter6untickEv`（成员 `++`/`--`）、`test69 main`
+（`for(...; k++)` 步进）。`tools/x1_fallback_classify.py`（`rows_s3.json`）：**回退 128 → 125、
+UNKNOWN 0**；`incdec` 标签 23 → 8 节点（余下的是值位置 `int y = x++` 等，按设计回退）。
+`SMALL` 切片 87 → 84 函数、仅此片 7 → 4。**值位置 ++/-- 与指针 ++ 保持回退**（`ptr_inc_fallback`
+边界未动）。

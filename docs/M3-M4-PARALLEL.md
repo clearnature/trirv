@@ -716,3 +716,13 @@ spec 14/0、ownership 22/0；快车道六类全绿。**下一片待裁决**：`G
 `CALL-POS` 切片行消失（`CALL-ARG-EXPR` 67→73 显形）。**堆**：峰值 **22,027,266 = 43.80%**（Δ +5,598）。
 四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 565/0；`std_lock` 215/0；verify 31/0、
 spec 14/0、ownership 22/0。**下一片**：SMALL-3（incdec；保持 `ptr_inc_fallback` 回退）。
+
+**F3-a 第十八片 SMALL-3（语句位置 `++`/`--`，2026-12-16）**：`hir_incdec_stmt_ok` 放行整型局部/成员/
+全局的 `N_PREINC`/`N_POSTINC`（**值位置与指针 `++` 仍回退**，`ptr_inc_fallback` 边界不动）；
+`hir_expr_chain_lower` 把语句位置的 `++`/`--` 降成 `H_S_EVAL`（`sub=1` 前置 / `2` 后置、`u.slot`=±1、
+`a`=左值地址，不改 `hir.h`）；`hr_emit_incdec` 逐条镜像 `eval_store` 的 PREINC/POSTINC 发射（局部
+常驻/落栈、全局、成员三路 × 前后置）。`hir_dual` +5 例（成员前置/成员后置/局部后置/for 步进 +
+值位置回退对照），红 576/4 → 绿 **580/0**。X1 **388/513 = 75.6%**（+3：test67 `tick`/`untick`、
+test69 `main`）；回退 125、UNKNOWN 0。**堆**：峰值 **21,383,613 = 42.54%**（片前 43.80%，
+Δ −643,653）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 580/0；`std_lock` 215/0；
+verify 31/0、spec 14/0、ownership 22/0。**下一片**：SMALL-4（indirect）。
