@@ -335,6 +335,15 @@ static void xw_expr(Node *n,int pos,const char *ctx){
     if(XW_EMIT==before) xw2("UNKNOWN-expr",xw_nodek(n->k));
 }
 
+static int xw_agg_copy_rhs_ok(Node *rhs, Type *dstty){
+    LocVar *rv;
+    if(!rhs||rhs->k!=N_VAR||!rhs->s) return 0;
+    if(!dstty||!(type_kind(dstty)==TY_STRUCT||type_kind(dstty)==TY_UNION)) return 0;
+    rv=findloc(rhs->s);
+    if(!rv||rv->is_static||rv->is_vla||!rv->adt||!rv->spilled) return 0;
+    if(!(type_kind(rv->adt)==TY_STRUCT||type_kind(rv->adt)==TY_UNION)||type_is_volatile(rv->adt)) return 0;
+    return type_compatible(dstty,rv->adt);
+}
 static void xw_assign(Node *as){           /* hir_assign_stmt_ok 口径 */
     LocVar *v=NULL;
     if(!as->l||!as->r){ xw("assign:shapeless"); return; }
@@ -367,8 +376,15 @@ static void xw_assign(Node *as){           /* hir_assign_stmt_ok 口径 */
     }
     if(as->l->k!=N_VAR){
         if(as->l->k==N_DEREF){
-            /* 第二十二片 DEREF-WRITE：显式 `*p = v` 已放开（复合共享节点仍回退） */
+            /* 第二十二片 DEREF-WRITE：显式 `*p = v` 已放开（复合共享节点仍回退）。
+             * ABI-1a：解引用聚合体左值 = 局部聚合体右值走整块拷贝（H_S_COPY）。 */
             int ok=1;
+            { Type *lt=expr_type_adt(as->l);
+              if(lt&&(type_kind(lt)==TY_STRUCT||type_kind(lt)==TY_UNION)){
+                  if(as->l->e&&hir_expr_tree(as->l->e)
+                     &&!(as->r->k==N_BIN&&as->r->l==as->l)
+                     &&xw_agg_copy_rhs_ok(as->r,lt)) return;
+              } }
             { Type *lt=expr_type_adt(as->l);
               if(!lt||!(type_kind(lt)==TY_INT||type_kind(lt)==TY_PTR||type_kind(lt)==TY_CHAR
                         ||type_kind(lt)==TY_SCHAR||type_kind(lt)==TY_UCHAR||type_kind(lt)==TY_BOOL)){
@@ -410,6 +426,12 @@ static void xw_assign(Node *as){           /* hir_assign_stmt_ok 口径 */
             else if(as->r->k==N_CALL){ if(!hir_call_fast_ok(as->r)) xw_call(as->r,1,"assign-rhs"); }
             else xw_expr(as->r,1,"assign-rhs");
             return;
+        }
+        if(v->adt&&(type_kind(v->adt)==TY_STRUCT||type_kind(v->adt)==TY_UNION)){
+            /* ABI-1a：局部聚合体 = 局部聚合体（整块拷贝 H_S_COPY）已放开；
+             * 其余聚合体右值形状仍按 xw_expr 的 var-local:agg 等标签回退。 */
+            if(v->spilled&&!v->is_static&&!v->is_vla&&!type_is_volatile(v->adt)
+               &&xw_agg_copy_rhs_ok(as->r,v->adt)) return;
         }
         if(0){
             if(v->is_static) xw("assign:static-local");

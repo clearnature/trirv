@@ -679,3 +679,27 @@ type_kind==TY_STRUCT`）；`hr_lower` 的 `N_MEMBER` 点号基址对本地结构
 **S3 后队列（待用户确认）**：① 快收敛-1（`assign:self-mention` + `member:agg` + `assign-lvalue:deref:agg`）
 ② 快收敛-2（`incdec` + `assign-expr:*` + `bin:ptr-arith` + `call-arg-expr:bin`）——两片合计上限 = 解锁
 3 个 solo（95.9%）+ 改善其余 6 个函数的前置标签；③ `M3-F3a-MULLIT` 独立确认；④ 聚合体 ABI 留 X1 后。
+
+## 三十一、ABI-1a（显式聚合体拷贝赋值）落地后的重测（2026-12-17）
+
+`tools/x1_preflight.py`：**489/513 = 95.3% → 491/513 = 95.7%**（+2，无丢失；全函数走 IR 56 → 58、
+部分 21 → 19、全回退 0；两轨不等 0）。解锁 2 个函数：`test23_ops_ptr main`（`*(p) = __raii_3_tmp`）、
+`test29_copy main`（`q = __raii_1_p`）——两个文件现均全函数走 IR（7/7、8/8）。`tools/x1_fallback_classify.py`
+（`rows_abi1_verify.json`）：**回退 24 → 22、UNKNOWN 0**；`assign-lvalue:deref:agg` 1→0；`var-local:agg`
+8→6（注意：两个标签在改前口径 8 含 test23/test29，改后剩 6 个聚合体值语境函数：test17/18 ×2 函数、
+test59 ×2、test77、test81）。其余 22 回退不变：`bin:mul-lit-chain` 9、`var-local:agg` 6、
+`assign:self-mention` 5、`call-param:agg` 3、`fn:return-type:agg` 3、`fn:sret` 3、`call-ret:agg` 3、
+`incdec` 2、`member:agg` 2、`member:dot-base` 2、`assign-expr:assign-rhs` 1、`assign-expr:operand` 1、
+`bin:ptr-arith` 1、`call-arg-expr:bin` 1、`bin:mul-lit-trivial` 1。
+
+**形态**：显式聚合体拷贝赋值 `q = p;`（局部结构体左值）与 `*p = s;`（解引用结构体左值），右值均为
+落栈局部/形参结构体变量。旧路径 `eval_store` 的 `type_is_rec_t` 分支：`dst=addr_of(lv)`、
+`src=addr_of(n->r)`、按 9-tryte 字 `LW SCRATCH,o,src; SW SCRATCH,o,dst`、`r=tacq()`、`dst!=r` 时
+`ADDI r,dst,0`。IR 侧 `H_S_COPY`（`cc/hir.h` 已有定义、此前无发射分支）发射逐条镜像；`hir_assign_stmt_ok`
+对 N_VAR/N_DEREF 聚合体分支与标量分支互斥；分类器 `xw_assign` 新增分支（不再落到 `xw_expr(as->r)` 的
+`var-local:agg` 标签）。`hir_dual` 红锁 827 PASS / 2 FAIL → 绿 **829/0**（新增 2 启用 + 1 回退对照
+`q = *p`）；堆峰值 21,518,982 = 42.81%（Δ +19,386）。
+
+**S3 后剩余组的精确函数数（按 22 回退重算）**：快收敛组 8 标签 → **8 个不同函数**（solo 3：
+test45/test79/test82）；聚合体 ABI 5 标签 → **10 个不同函数**（与快收敛重叠 2：test77/test81）；
+`bin:mul-lit-chain` **9 个函数**（其中 6 个 mul-only）。清全部非 mul 标签解锁 6 → 497/513 = 96.9%。

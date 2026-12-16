@@ -13524,6 +13524,17 @@ static int hir_self_update_ok(Node *rhs, const char *name){
     return 0;
 }
 
+/* ABI-1a：聚合体整块拷贝右值——局部/形参落栈的 struct/union 局部，类型与左值兼容。
+ * 旧路径 eval_store 的 type_is_rec_t 分支取 addr_of(n->r)（局部聚合体=帧槽地址）。 */
+static int hir_agg_copy_rhs_ok(Node *rhs, Type *dstty){
+    LocVar *rv;
+    if(!rhs||rhs->k!=N_VAR||!rhs->s||!type_is_rec_t(dstty)) return 0;
+    rv=findloc(rhs->s);
+    if(!rv||rv->is_static||rv->is_vla||!rv->adt||!rv->spilled) return 0;
+    if(!type_is_rec_t(rv->adt)||type_is_volatile(rv->adt)) return 0;
+    return type_compatible(dstty,rv->adt);
+}
+
 static int hir_assign_stmt_ok(Node *as){
     LocVar *v;
     if(!as||as->k!=N_ASSIGN||!as->l||!as->r) return 0;
@@ -13560,9 +13571,16 @@ static int hir_assign_stmt_ok(Node *as){
     if(as->l->k==N_DEREF){
         /* F3-a-22 DEREF-WRITE：解引用左值 `*p = v`（显式形态两次求指针值，镜像 eval_store 的
          * N_DEREF 分支：先求 RHS，再求地址、存）；复合赋值（解析期展开成 N_BIN 且左因子与左值
-         * 同一节点，`*p += 1`）走旧路径「地址只求一次」帧槽通道，同 SMALL-2 口径仍回退。 */
+         * 同一节点，`*p += 1`）走旧路径「地址只求一次」帧槽通道，同 SMALL-2 口径仍回退。
+         * ABI-1a：解引用聚合体左值 = 局部聚合体右值走整块拷贝（H_S_COPY）。 */
         Type *lt=expr_type_adt(as->l);
-        if(!lt||!hir_scalar_word(lt)) return 0;
+        if(!lt) return 0;
+        if(type_is_rec_t(lt)){
+            if(!as->l->e||!hir_expr_tree(as->l->e)) return 0;
+            if(as->r->k==N_BIN&&as->r->l==as->l) return 0;
+            return hir_agg_copy_rhs_ok(as->r,lt);
+        }
+        if(!hir_scalar_word(lt)) return 0;
         if(!as->l->e||!hir_expr_tree(as->l->e)) return 0;
         if(as->r->k==N_BIN&&as->r->l==as->l) return 0;
         if(as->r->k==N_NUM) return hir_leaf_ok(as->r);
@@ -13595,6 +13613,10 @@ static int hir_assign_stmt_ok(Node *as){
         return hir_expr_tree(as->r);
     }
     if(v->is_static||v->is_vla||!v->adt) return 0;
+    if(type_is_rec_t(v->adt)){
+        if(!v->spilled||type_is_volatile(v->adt)) return 0;
+        return hir_agg_copy_rhs_ok(as->r,v->adt);
+    }
     if(!hir_scalar_word(v->adt)||type_is_volatile(v->adt)) return 0;
     if(hir_expr_mentions(as->r,as->l->s)){
         if(!hir_self_update_ok(as->r,as->l->s)) return 0;
@@ -13852,13 +13874,42 @@ static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
         HirNode *sn, *val; HirWord w;
         if(e->k==N_ASSIGN){
             HirNode *loc;
-            loc=hir_lvalue_addr(e->l,hc);        /* 局部变量或成员左值（地址） */
-            if(!loc) return NULL;
-            if(e->r->k==N_NUM){ memset(&w,0,sizeof w); w.lo=(unsigned long long)e->r->numw;
-                val=hir_const(hc,expr_type_adt(e->r),w); }
-            else val=hr_lower(e->r,hc);
-            sn=hir_stmt(hc,H_S_STORE,loc,val,NULL);
-            if(sn&&e->l->k==N_DEREF) sn->sub=1;   /* F3-a-22：地址来自解引用值（非局部槽/成员地址节点） */
+            if(type_is_rec_t(expr_type_adt(e->l))){
+                /* ABI-1a：聚合体拷贝赋值 → H_S_COPY(dst 地址, src 地址, ty=聚合体类型)。
+                 * 镜像 eval_store 的 type_is_rec_t 分支：dst=addr_of(lv)（N_DEREF 经 rwcopy），
+                 * src=addr_of(rhs)（局部聚合体 → H_FRAME 帧槽地址）。 */
+                HirNode *dst, *src;
+                if(e->l->k==N_VAR){
+                    LocVar *lv=findloc(e->l->s);
+                    if(!lv||!lv->spilled||!lv->adt) return NULL;
+                    dst=hir_new(hc,H_FRAME);
+                    if(!dst) return NULL;
+                    dst->u.slot=(int)(lv-CG.LOC); dst->ty=type_ptr(CX.types,lv->adt,0);
+                } else if(e->l->k==N_DEREF){
+                    HirNode *p=hr_lower(e->l->e,hc), *b;
+                    if(!p) return NULL;
+                    b=hir_new(hc,H_BIN);
+                    if(!b) return NULL;
+                    b->sub=-2; b->a=p; b->ty=type_ptr(CX.types,expr_type_adt(e->l),0);
+                    dst=b;
+                } else return NULL;
+                if(!e->r||e->r->k!=N_VAR) return NULL;
+                { LocVar *rv=findloc(e->r->s);
+                  if(!rv||!rv->spilled||!rv->adt) return NULL;
+                  src=hir_new(hc,H_FRAME);
+                  if(!src) return NULL;
+                  src->u.slot=(int)(rv-CG.LOC); src->ty=type_ptr(CX.types,rv->adt,0); }
+                sn=hir_stmt(hc,H_S_COPY,dst,src,NULL);
+                if(!sn) return NULL;
+            } else {
+                loc=hir_lvalue_addr(e->l,hc);    /* 局部变量或成员左值（地址） */
+                if(!loc) return NULL;
+                if(e->r->k==N_NUM){ memset(&w,0,sizeof w); w.lo=(unsigned long long)e->r->numw;
+                    val=hir_const(hc,expr_type_adt(e->r),w); }
+                else val=hr_lower(e->r,hc);
+                sn=hir_stmt(hc,H_S_STORE,loc,val,NULL);
+                if(sn&&e->l->k==N_DEREF) sn->sub=1;   /* F3-a-22：地址来自解引用值（非局部槽/成员地址节点） */
+            }
         } else if(e->k==N_PREINC||e->k==N_POSTINC){
             /* F3-a-18 SMALL-3：语句位置 ++/-- → H_S_EVAL(sub=1 前置/2 后置, u.slot=±1) */
             HirNode *lv=hir_lvalue_addr(e->e,hc);
@@ -14289,6 +14340,20 @@ static int hr_emit_expr(HirNode *n){
             if(CG.BLKMARK[i]){ LocVar*m=CG.BLKMARK[i]; int r=tacq();
                 load_off(r,8,m->off,slot_int_t()); emit_ri("ADDI", SP, r, 0); CG.TDN=0; break; }
         emit_jal(ZERO, isbr?CG.LOOPEND[CG.NLOOP-1]:CG.LOOPCONT[CG.NLOOP-1]);
+        return 0;
+    }
+    if(n->op==H_S_COPY){
+        /* ABI-1a：聚合体整块拷贝——镜像 eval_store 的 type_is_rec_t 分支：
+         * dst=addr_of(lv)、src=addr_of(rhs)、逐字 LW/SCRATCH/SW/SCRATCH、tacq 结果位
+         * 并（dst!=r 时）ADDI r,dst,0（语句结果丢弃，但指令序列必须一致）。 */
+        int dst=hr_emit_expr(n->a);
+        int src=hr_emit_expr(n->b);
+        Type *ct=n->a&&n->a->ty?type_base(n->a->ty):NULL;
+        int sz=ct?(int)type_size(ct):0; if(sz<0) sz=0;
+        copy_words(dst,src,sz);
+        { int r=tacq();
+          if(dst!=r) emit_ri("ADDI",r,dst,0); }
+        CG.TDN=0;
         return 0;
     }
     if(n->op==H_S_STORE){

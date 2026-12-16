@@ -4823,6 +4823,28 @@
     "scope": "2 笔（1f5bb46..a9c3a66；origin/cpp-frontend）"
    },
    "decision": "第二十三段推送完成。MEMBER-DOT-LOCAL 落地；X1 489/513=95.3%（+3）；回退 24、UNKNOWN 0；堆 42.77%（Δ +6,156）。**X1 覆盖率达成 X1 合同 ≥95% 门槛**；X1 合同三前置（F3 已合并、hir_dual ≥95%、堆 ≤49%）全部满足 → 下一阶段 S3 合流 / M4 RFC-M4-01 同批实现触发评估（剩余 24 回退：mul-lit-chain 9 待 MULLIT 单独确认、var-local:agg 8、AGG-ABI 8、self 5 等）。"
+  },
+  {
+   "batch": "F3-a 第三十三片 ABI-1a（2026-12-17）：显式聚合体拷贝赋值进双轨（局部聚合体 = 局部聚合体、解引用聚合体左值 = 局部聚合体）——hir_agg_copy_rhs_ok 放行落栈/非 volatile/非 static/非 VLA 局部 struct/union 右值；hir_assign_stmt_ok 放行 N_VAR 与 N_DEREF 聚合体拷贝分支；hir_expr_chain_lower 降为 H_S_COPY(dst,src)（局部 dst=H_FRAME、N_DEREF dst=H_BIN sub=-2 rwcopy）；hr_emit_expr 新增 H_S_COPY 发射逐条镜像 eval_store 的 type_is_rec_t 分支（dst→src→copy_words 9-tryte 字 LW/SW→tacq→dst!=r 时 ADDI r,dst,0→TDN=0）；分类器 xw_assign 新增聚合体分支。X1 489/513=95.3% → 491/513=95.7%（+2：test23_ops_ptr main、test29_copy main；无丢失；全函数走 IR 56→58）；回退 24→22、UNKNOWN 0；var-local:agg 8→6、assign-lvalue:deref:agg 1→0",
+   "commit": "本笔（ABI-1a）",
+   "src_sha256_16": "02628050feb50188",
+   "lines": 18501,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21518982,
+   "heap_note": "峰值 21,518,982 / 50,266,112 = 42.81%（片前 21,499,596 = 42.77%，Δ +19,386；≤48.5% 与 ≤100k 均达成）；49% 暂停带余量 3,111,412、50% 红线余量 3,614,074。自举 16/0。",
+   "census": [
+    "cc",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "双轨并行（用户 2026-12-17 裁决）：轨道 B（M3）ABI-1a 聚合体拷贝赋值；轨道 A（M4）X1-T0 侦察 + RFC-M4-02。ABI-1a 实测 X1 489/513=95.3% → 491/513=95.7%（+2：test23_ops_ptr main、test29_copy main；无丢失；全函数走 IR 56→58）；回退 24→22、UNKNOWN 0；var-local:agg 8→6、assign-lvalue:deref:agg 1→0。hir_dual 红锁 827 PASS / 2 FAIL → 绿 829/0（新增 2 启用 + 1 回退对照）；四闸门：diffid 48/0+4/4、ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 829/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；routeb_golden 20/0；heap 21,518,982=42.81%（Δ+19,386）。独立复核：主树重编重跑 diffid/hir_dual/preflight/classifier/heap/L3 均与轨道 B 声明一致（唯提交信息 var-local:agg 9→7 应为 8→6，已在本条更正）。轨道 A：docs/arch/x1-t0-plan.md + docs/rfc/RFC-M4-02（草案，待 M3 复核）+ rfc/README 索引；无代码/测试改动；RFC 范围按用户清单对齐（纳入 hir_verify 真实现最小集与 CC 侧 --hir 开关对应）。"
   }
  ]
 }

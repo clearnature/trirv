@@ -598,6 +598,18 @@ CASES = [
     ("member_dot_double_fallback", "struct S { double d; };\n"
                                    "int f(void){ struct S s; return (int)s.d; }\n"
                                    "int main(void){ return 0; }\n", False),
+    # ABI-1a：显式聚合体（struct/union）拷贝赋值——局部结构体 = 局部结构体、
+    # 解引用结构体左值 = 局部结构体（镜像 eval_store 的 type_is_rec_t 整块拷贝）。
+    ("agg_assign_local_copy", "struct S { int a; int b; };\n"
+                              "int f(void){ struct S p; struct S q; p.a = 1; p.b = 2; q = p; return q.a + q.b; }\n"
+                              "int main(void){ return 0; }\n", True),
+    ("agg_assign_deref_copy", "struct S { int a; int b; };\n"
+                              "int f(struct S *p){ struct S s; s.a = 1; s.b = 2; *p = s; return p->a + p->b; }\n"
+                              "int main(void){ return 0; }\n", True),
+    # 回退对照：右值是解引用结构体（非局部变量），本片只收局部结构体右值
+    ("agg_assign_deref_rhs_fallback", "struct S { int a; };\nstruct S *p;\n"
+                                      "int f(void){ struct S q; q = *p; return q.a; }\n"
+                                      "int main(void){ return 0; }\n", False),
 ]
 
 

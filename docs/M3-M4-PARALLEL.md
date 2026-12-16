@@ -182,7 +182,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 | M3-05 F1-b 五份拷贝收敛 | m3 | 已合流 | `b5df625` | 46.7 | —— | 56/0；L13 上锁 |
 | M3-06 F2-a 表达式 IR（标量） | m3 | a–e + 启用修正 + **堆优化**（`b9aed10`，46.31%）已合流；**F2-b 一/二/三片**（形参赋值/返回、局部声明/多语句体、标量调用） | 本笔（F2-b-3） | 47.0 | —— | 双轨 **125/0**（按函数启用断言） |
 | M3-07 F2-b 调用/聚合体 + 撤 `expr_type_adt` | m3 | 待开 | —— | —— | —— | —— |
-| M3-08 F3-a 结构化语句树 + 控制流降级 | m3 | **F3-a-32 完成**：前十三片 + GLOBAL-ARRAY/GLOBAL-UNKNOWN/SMALL-1…4/CALL-POS/TERNARY/DEREF-WRITE/FOR-CONT/AGG-ADDR/SIZEOF/ADDR-MEMBER-LOCAL/INDEX/PTRINT-CAST/ARRAY-DECAY/CALL-ARG-GLOBAL/ADDR-DEREF/**MEMBER-DOT-LOCAL**；**S3 合流已做（2026-12-17）**；剩余 24 回退（快收敛 9 函数 / agg 12 函数 / mul-lit-chain 9 函数，见 [`M3-THREAD.md`](M3-THREAD.md)） | 本笔（F3-a-32） | 42.77 | —— | 双轨 **820/0**；X1 覆盖 **489/513 = 95.3%**（两轨不等 0；回退 24、UNKNOWN 0） |
+| M3-08 F3-a 结构化语句树 + 控制流降级 | m3 | **F3-a-32 完成 + ABI-1a**：前十三片 + GLOBAL-ARRAY/GLOBAL-UNKNOWN/SMALL-1…4/CALL-POS/TERNARY/DEREF-WRITE/FOR-CONT/AGG-ADDR/SIZEOF/ADDR-MEMBER-LOCAL/INDEX/PTRINT-CAST/ARRAY-DECAY/CALL-ARG-GLOBAL/ADDR-DEREF/MEMBER-DOT-LOCAL + **ABI-1a（显式聚合体拷贝赋值，H_S_COPY）**；**S3 合流已做（2026-12-17）**；剩余 22 回退（快收敛 8 函数 / agg 10 函数 / mul-lit-chain 9 函数，见 [`M3-THREAD.md`](M3-THREAD.md)） | 本笔（ABI-1a） | 42.81 | —— | 双轨 **829/0**；X1 覆盖 **491/513 = 95.7%**（两轨不等 0；回退 22、UNKNOWN 0） |
 | M3-09 F3-b 帧槽表 + ⑦ HIR L2 | m3 | **三片**：第一片 = ⑦ F1–F3（L2 帧区间双边 + 宽度端点；自举 90,318 条 + 语料 6,150 条零越界；自检 7 边界 + 两变异红）；第二片 = T11 槽校验（`hr_slot_check_walk` + 5 例自检；verify 锁 29→31）；第三片 = **帧槽表本体**（`hr_build_slots` 每函数建 `HirFunction.slots`，`hir_slot_new` 逐槽；T11 改读槽表）；三个 walker 取代待下一片 | 本笔（F3-b-3） | 48.23 | —— | T11 自检 5/5；verify 锁 31/0 |
 | M3-10 F4 类型关口 + N-M4-1…4 + U3 | m3 | 待开 | —— | —— | —— | —— |
 | M4-01 W1a-1 拆枚举撞车 + `_Noreturn` | m4 | 已合流 | `0bf4ab3` | 46.6 | A82 B37 C209 D388 E263 | —— |
@@ -192,7 +192,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 | M4-05 W2 判定下沉 | m4 | 已合流（由 M4-04b 完成：`CTY_*` 210→0） | `487ce0b` | 47.0 | C0 D0 | —— |
 | M4-06 W3 门面瘦身 | m4 | 已合流 | `cf3cb61` | 47.0 | B 73（copy/equal/kind_name 0） | —— |
 | M4-07 X0 覆盖率 + 异常 RFC | m4 | 已合流 | `8b35678` | 47.0 | —— | X0：28 种 AST 全可映射 |
-| M4-08 W4 退役 `cpp/src` + X1–X2 | m4 | 前置 + oracle 冻结 + X1 预检；**RFC-M4-01 2026-12-14 重提后 M3 受理**（实现未开始，待触发）；X1 合同冻结（`95efa97`），W4a 引用清零；X1 实现待 F3 + 启用覆盖 ≥95%——**回退分类已完成**（21 切片，见 [`arch/x1-fallback-classify.md`](arch/x1-fallback-classify.md)；2026-12-17 重测 24 回退 UNKNOWN 0，§二十九/§三十）；**X1 三前置已满足**（F3 已合并、覆盖 489/513=95.3%、堆 42.77% ≤49%），实现待触发 | `95efa97` | 42.77 | —— | X1 覆盖 **489/513 = 95.3%**（2026-12-17 F3-a-32 后实测，两轨不等 0；旧读数 355/513=69.2%、54/513=10.5% 已过时） |
+| M4-08 W4 退役 `cpp/src` + X1–X2 | m4 | 前置 + oracle 冻结 + X1 预检；**RFC-M4-01 2026-12-14 重提后 M3 受理**（实现未开始，待触发）；X1 合同冻结（`95efa97`），W4a 引用清零；X1 实现待 F3 + 启用覆盖 ≥95%——**回退分类已完成**（21 切片，见 [`arch/x1-fallback-classify.md`](arch/x1-fallback-classify.md)；2026-12-17 重测 22 回退 UNKNOWN 0，§三十/§三十一）；**X1 三前置已满足**（F3 已合并、覆盖 491/513=95.7%、堆 42.81% ≤49%）；**X1-T0 侦察完成 + RFC-M4-02 草案**（[`arch/x1-t0-plan.md`](arch/x1-t0-plan.md)、[`rfc/RFC-M4-02-Typed-HIR输入边界.md`](rfc/RFC-M4-02-Typed-HIR输入边界.md)；无 M3 侧 HIR 消费边界前 T0 不能非真空开工，待 M3 复核） | `95efa97` | 42.81 | —— | X1 覆盖 **491/513 = 95.7%**（2026-12-17 ABI-1a 后实测，两轨不等 0；旧读数 489/513=95.3%、355/513=69.2%、54/513=10.5% 已过时） |
 | FMT-01 存量格式化静态窗口 | main | 待开（M3-10 后） | —— | —— | —— | —— |
 | SPLIT-CC + RENAME：改名已完成（`494443b`），拆分待 Wave 6 | main | 进行中（拆分：M4-05 / M3-07 后） | `494443b` | 46.7 | C0 D0 | —— |
 | SPLIT-CC 备选：只拆 lex / parse / emit 或逻辑分节注释 | main | 备选（风险过大时） | —— | —— | —— | —— |
@@ -907,3 +907,27 @@ spec 14/0、ownership 22/0；快车道见批内。**下一片**：`SMALL`(+9, 96
 仍为第九片设计边界（`ac>4096` 守卫 + 余数预算；`x * 100` 成本 13、`x * 30` 成本 13，`x * 10` 成本 6 已放行；
 `hir_dual.mul_lit_chain_fallback` 钉住 `x * 100` 为回退，未见放开的堆悬崖依据）。**聚合体 ABI（12 函数）**与
 **`bin:mul-lit-chain`（9 函数）**处置：前者 X1 后独立 RFC/milestone，后者待单独确认阈值后永久保留或撤设计性回退。
+
+**ABI-1a 记录（2026-12-17，双轨并行轨道 B）**：显式聚合体拷贝赋值进双轨——`hir_agg_copy_rhs_ok`
+放行落栈/非 volatile/非 static/非 VLA 局部 struct/union 右值；`hir_assign_stmt_ok` 放行 N_VAR 与
+N_DEREF 聚合体分支；`hir_expr_chain_lower` 降为 `H_S_COPY(dst,src)`（局部 `dst=H_FRAME`、解引用
+`dst=H_BIN sub=-2 rwcopy`）；`hr_emit_expr` 新增 `H_S_COPY` 发射逐条镜像 `eval_store` 的
+`type_is_rec_t` 分支（dst→src→`copy_words` 9-tryte 字 LW/SW→`tacq`→`dst!=r` 时 `ADDI r,dst,0`→`TDN=0`）；
+分类器 `xw_assign` 新增聚合体分支。`hir_dual` 红锁 827 PASS / 2 FAIL → 绿 **829/0**（新增 2 启用：
+局部聚合体拷贝、解引用聚合体左值拷贝；1 回退对照：`q = *p`）；X1 **489/513 = 95.3% → 491/513 = 95.7%**
+（+2：test23_ops_ptr main、test29_copy main；无丢失；全函数走 IR 56→58）；回退 24→22、UNKNOWN 0；
+`var-local:agg` 8→6、`assign-lvalue:deref:agg` 1→0。**堆**：峰值 **21,518,982 = 42.81%**
+（Δ +19,386）。四闸门：diffid 48/0+4/4+ASan/UBSan 0；L3 29/0×2+固定点；`hir_dual` 829/0；`std_lock`
+215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；`routeb_golden` 20/0。独立复核：主树重编重跑
+diffid/hir_dual/preflight/classifier/heap/L3 均与轨道 B 声明一致；提交信息中 `var-local:agg` 9→7 应为
+8→6（已在本条更正）。
+
+**X1-T0 预备与 RFC-M4-02（2026-12-17，双轨并行轨道 A；docs-only）**：X1-T0 不能在 M4 领地单独开工——
+`tricpp` 只发 C 文本；`trirv_cc` 的 HIR 降级/发射全 `static`、`HirModule` 无生产者/消费者、无序列化 HIR 或
+`--hir` 输入模式、`cc/hir.c` 未链进 `tricpp`、`hir_verify` 为 stub；只在 `cpp/` 加 `TRV_CPP_IR=1` 是空壳
+（G-NOT-VACUOUS）。产物 [`arch/x1-t0-plan.md`](arch/x1-t0-plan.md) 与
+[`rfc/RFC-M4-02-Typed-HIR输入边界.md`](rfc/RFC-M4-02-Typed-HIR输入边界.md)（草案，待 M3 复核；命名按
+`RFC-<来源线>-<NN>` 为 RFC-M4-02，不是 RFC-X1-01）：推荐规范文本 `HIR 1` + `trirv_cc --hir`，T0 分级
+T0a（test48_div_zero 楔子）→ T0b（27 文件/124 函数）→ T0c（18 回退函数收口）→ T1 → T1p → T2 → T3；
+RFC 范围按用户清单对齐，纳入 `hir_verify` 真实现最小集与 CC 侧 `--hir` 开关对应，不重写 HIR 架构、不做
+异常展开。无代码/测试改动；`routeb_golden` 20/0。
