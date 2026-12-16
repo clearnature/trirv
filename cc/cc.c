@@ -13128,6 +13128,7 @@ static long TRV_HIR_FN_TOTAL=0, TRV_HIR_FN_IR=0;   /* X1 预检：本 TU 的函�
  * 发射逐步镜像旧 eval / eval_leaf / eval_bin 的整数路径；谓词外的函数走旧路径。 */
 static int hir_leaf_ok(Node *n){
     if(!n||n->k!=N_NUM) return 0;
+    if(n->s&&!strcmp(n->s,TRV_FLT_MARK)) return 0;   /* 浮点字面量不进 IR（旧路径 emit_fcvt/浮点真值）；0.0 的 raw 也落 long long 范围，此前漏判致两轨不等 */
     if(n->numw<0) return 0;
     if(n->numw>(tri_wide)9223372036854775807ULL) return 0;
     return 1;
@@ -13165,10 +13166,17 @@ static int hir_call_fast_ok(Node *n){
     indirect = (n->s[0]=='(');
     if(indirect){
         /* F3-a-19 SMALL-4：间接调用 (*target)(...)。本片只收签名已知、目标表达式可降级且
-         * 目标里不含嵌套调用的形态（目标求值顺序与暂存块由 H_CALL 慢路径逐条镜像）。 */
+         * 目标里不含嵌套调用的形态（目标求值顺序与暂存块由 H_CALL 慢路径逐条镜像）。
+         * F3-a-21：目标按 call_target_reg 的解引用跳过规则校验（`(*p)(...)` 的 N_DEREF
+         * 被跳过，直接校验 p——N_DEREF 值语境谓词只收字标量）。 */
+        Node *tgt=n->e;
+        Type *tt;
         if(strcmp(n->s,"(*target)")) return 0;
-        if(!n->e||has_any_call(n->e)) return 0;
-        if(!hir_expr_tree(n->e)) return 0;
+        if(!tgt||has_any_call(tgt)) return 0;
+        tt=expr_type_adt(tgt);
+        if(tgt->k==N_DEREF&&!(tt&&type_kind(tt)==TY_PTR)){
+            if(!tgt->e||!hir_expr_tree(tgt->e)) return 0;
+        } else if(!hir_expr_tree(tgt)) return 0;
     } else {
         if(findloc(n->s)!=NULL||global_find(n->s)!=NULL) return 0;   /* 变量同名=fn-ptr 语义 */
         if(syscall_no(n->s)<0){                      /* syscall 不经 is_known_fn：按编号直发 ECALL */
@@ -13229,12 +13237,13 @@ static int hir_expr_tree(Node *n){
     if(n->k==N_NUM) return hir_leaf_ok(n);
     if(n->k==N_CALL) return hir_call_fast_ok(n);   /* F3-a-17 CALL-POS：表达式位置的调用 */
     if(n->k==N_CAST){
-        /* 指针目标只收「表示相同」的转换（指针↔指针）：H_CONV_PTRINT 需要发射器另做转换，
-         * 本片不接；其余仍按 int 目标走。 */
+        /* F3-a-21 TERNARY 顺带根修：只放行发射器真正实现的转换（NONE/EXT/TRUNC/TRUTH）。
+         * H_CONV_PTRINT / F2I / I2F 发射器未接（此前 `(int)p` / `(int)double_global`
+         * 会在这里被放进 IR，到 emit 才以内部错误退出或错字节）。 */
         Type *to=expr_type_adt(n);
-        if(to&&type_kind(to)==TY_PTR)
-            return hir_conv_classify(expr_type_adt(n->e),to,H_CTX_CAST)==H_CONV_NONE
-                   && hir_expr_tree(n->e);
+        int ck=hir_conv_classify(expr_type_adt(n->e),to,H_CTX_CAST);
+        if(ck!=H_CONV_NONE&&ck!=H_CONV_EXT&&ck!=H_CONV_TRUNC&&ck!=H_CONV_TRUTH) return 0;
+        if(to&&type_kind(to)==TY_PTR) return ck==H_CONV_NONE&&hir_expr_tree(n->e);
         return hir_int_target(to)&&hir_expr_tree(n->e);
     }
     if(n->k==N_VAR){
@@ -13244,7 +13253,9 @@ static int hir_expr_tree(Node *n){
           if(!g) return is_known_fn(n->s);   /* F3-a-15 GLOBAL-UNKNOWN：函数名作值 → 符号地址 */
           if(g->adt&&type_kind(g->adt)==TY_ARRAY) return 1;   /* F3-a-14 GLOBAL-ARRAY：全局数组名退化为首地址 */
           if(g->adt&&(type_kind(g->adt)==TY_STRUCT||type_kind(g->adt)==TY_UNION)) return 0;   /* 结构体/联合体按地址：本组暂不收值 */
-          return 1; }
+          /* F3-a-21 TERNARY 顺带根修：全局标量按字标量口径（double / unsigned / short /
+           * long long 等旧路径走浮点或符号性语义的形态不得进 IR；此前一律 return 1）。 */
+          return g->adt&&hir_scalar_word(g->adt); }
     }
     if(n->k==N_ADDR){
         /* F3-a 第十二片：& 取地址。旧路径 addr_of 支持所有已落栈局部（N_ADDR 在 collect_decls
@@ -13283,13 +13294,14 @@ static int hir_expr_tree(Node *n){
         Type *bt=expr_type_adt(n->e);
         Type *ty=bt?type_base(bt):NULL;
         if(!ty) return 0;
-        if(type_kind(ty)==TY_STRUCT||type_kind(ty)==TY_UNION||type_kind(ty)==TY_ARRAY) return 0;
+        /* F3-a-21 顺带根修：解引用目标必须是字标量（double / long long 等不接）。 */
+        if(!hir_scalar_word(ty)) return 0;
         return hir_expr_tree(n->e);
     }
     if(n->k==N_INDEX){
         Type *bt=expr_type_adt(n->l);
         Type *et=bt?type_base(bt):NULL;
-        if(!et||type_kind(et)==TY_STRUCT||type_kind(et)==TY_UNION||type_kind(et)==TY_ARRAY) return 0;
+        if(!et||!hir_scalar_word(et)) return 0;    /* 元素必须是字标量（同 N_MEMBER/N_DEREF 口径） */
         if(!n->r||n->r->k!=N_NUM||n->numw<0) return 0;    /* 只收常量下标 */
         if(n->l->k==N_VAR){
             Global*g=findloc(n->l->s)?NULL:global_find(n->l->s);
@@ -13312,7 +13324,9 @@ static int hir_expr_tree(Node *n){
         { TypeStruct *sd=type_struct_info(bt); int i;
           for(i=0;i<sd->nfields;i++)
               if(sd->fields[i].name&&!strcmp(sd->fields[i].name,n->s))
-                  return n->arrow?hir_expr_tree(n->l):1;   /* 点号：基址取地址，不再按值校验 */
+                  /* F3-a-21 顺带根修：成员读入值必须是字标量（double / long / 位域等回退）。 */
+                  return sd->fields[i].type&&hir_scalar_word(sd->fields[i].type)
+                         ?(n->arrow?hir_expr_tree(n->l):1):0;   /* 点号：基址取地址，不再按值校验 */
         }
         return 0;
     }
@@ -13320,6 +13334,20 @@ static int hir_expr_tree(Node *n){
         if(!n->s) return 0;
         if(strcmp(n->s,"-")&&strcmp(n->s,"!")&&strcmp(n->s,"~")) return 0;
         return hir_expr_tree(n->e);
+    }
+    if(n->k==N_IF){
+        /* F3-a-21 TERNARY：值语境三目 cond ? a : b。条件走 hr_brfalse（同 if 口径：
+         * 无符号比较仍回退）；两臂与结果都须是字标量；浮点/复数臂被臂谓词拒。 */
+        Type *rt;
+        if(!n->cond||!n->then||!n->els) return 0;
+        if(float_truth_ok(NULL,expr_type_adt(n->cond),NULL)
+           ||expr_has_cx_part(n->cond)) return 0;      /* 浮点真值走 emit_ftruth，本片不镜像 */
+        if(n->cond->k==N_BIN&&hir_cmp_op(n->cond->s)>=0
+           &&(type_is_uint_t(expr_type_adt(n->cond->l))||type_is_uint_t(expr_type_adt(n->cond->r))))
+            return 0;
+        rt=expr_type_adt(n);
+        if(!rt||!hir_scalar_word(rt)) return 0;
+        return hir_expr_tree(n->cond)&&hir_expr_tree(n->then)&&hir_expr_tree(n->els);
     }
     if(n->k!=N_BIN||!n->s) return 0;
     {
@@ -14246,6 +14274,24 @@ static int hr_emit_expr(HirNode *n){
     }
     if(n->op==H_BIN||n->op==H_ICMP){
         int d0=CG.TDN;
+        if(n->op==H_BIN&&n->sub==-1){
+            /* F3-a-21 TERNARY：镜像 eval_r 的 N_IF 发射（整数/指针、非位精度两臂）——
+             * 条件假走 els；结果统一落 TPOOL[d0]（常驻寄存器返回值先显式搬运）；
+             * 当臂求值后水位不回退（与旧路径逐条同序），到末尾才收口到 d0+1。 */
+            char *els=newlbl("tern_els"), *end=newlbl("tern_end");
+            hr_brfalse(n->a, els);
+            int d=CG.TPOOL[d0];
+            CG.TDN=d0+1;
+            int a=hr_emit_expr(n->b);
+            if(a!=d) emit_ri("ADDI", d, a, 0);
+            emit_jal(ZERO, end);
+            lbl(els);
+            int b=hr_emit_expr(n->c);
+            if(b!=d) emit_ri("ADDI", d, b, 0);
+            lbl(end);
+            CG.TDN=d0+1;
+            return d;
+        }
         if(n->op==H_BIN&&n->sub==H_OP_MUL
            &&(n->a->op==H_CONST||n->b->op==H_CONST)){
             /* F3-a 第九片：镜像 eval_bin 的乘法强度削减（mul_chain_cost<=12）。
@@ -14288,8 +14334,17 @@ static int hr_emit_expr(HirNode *n){
         int b=hr_emit_expr(n->b);
         int d=in_tpool(a)?a:(in_tpool(b)?b:tacq());
         if(d!=CG.TPOOL[d0]){ emit_ri("ADDI",CG.TPOOL[d0],d,0); d=CG.TPOOL[d0]; }
-        if(n->op==H_ICMP) emit_rel_u(hr_cmp_insn(n->sub),d,a,b,0);
-        else emit_rr(hr_bin_insn(n->sub),d,a,b);
+        {   /* 符号性按两操作数类型（镜像 eval_bin 的 uns = type_is_uint_t(lt)||type_is_uint_t(rt)）：
+             * 无符号除法/取模用 DIVU/REMU，比较用 SLTU。 */
+            int uns=type_is_uint_t(n->a?n->a->ty:NULL)||type_is_uint_t(n->b?n->b->ty:NULL);
+            if(n->op==H_ICMP) emit_rel_u(hr_cmp_insn(n->sub),d,a,b,uns);
+            else {
+                const char *ins=hr_bin_insn(n->sub);
+                if(uns&&!strcmp(ins,"DIV")) ins="DIVU";
+                else if(uns&&!strcmp(ins,"REM")) ins="REMU";
+                emit_rr(ins,d,a,b);
+            }
+        }
         CG.TDN=d0+1;
         return d;
     }
@@ -14337,12 +14392,13 @@ static void hr_brfalse(HirNode *c, const char *lbl){
         int a=hr_emit_expr(c->a);
         int b=hr_emit_expr(c->b);
         int d=in_tpool(a)?a:(in_tpool(b)?b:tacq());
+        const char *sl=(type_is_uint_t(c->a?c->a->ty:NULL)||type_is_uint_t(c->b?c->b->ty:NULL))?"SLTU":"SLT";
         if(d!=CG.TPOOL[base]){ emit_ri("ADDI",CG.TPOOL[base],d,0); d=CG.TPOOL[base]; }
         switch(c->sub){
-        case H_CMP_LT: emit_rr("SLT",d,a,b); emit_branch("BEQ",d,ZERO,lbl); break;
-        case H_CMP_GE: emit_rr("SLT",d,a,b); emit_branch("BNE",d,ZERO,lbl); break;
-        case H_CMP_GT: emit_rr("SLT",d,b,a); emit_branch("BEQ",d,ZERO,lbl); break;
-        case H_CMP_LE: emit_rr("SLT",d,b,a); emit_branch("BNE",d,ZERO,lbl); break;
+        case H_CMP_LT: emit_rr(sl,d,a,b); emit_branch("BEQ",d,ZERO,lbl); break;
+        case H_CMP_GE: emit_rr(sl,d,a,b); emit_branch("BNE",d,ZERO,lbl); break;
+        case H_CMP_GT: emit_rr(sl,d,b,a); emit_branch("BEQ",d,ZERO,lbl); break;
+        case H_CMP_LE: emit_rr(sl,d,b,a); emit_branch("BNE",d,ZERO,lbl); break;
         case H_CMP_EQ: emit_rr("SUB",d,a,b); emit_branch("BNE",d,ZERO,lbl); break;
         default:       emit_rr("SUB",d,a,b); emit_branch("BEQ",d,ZERO,lbl); break;
         }
@@ -14361,12 +14417,13 @@ static void hr_brtrue(HirNode *c, const char *lbl){
         int a=hr_emit_expr(c->a);
         int b=hr_emit_expr(c->b);
         int d=in_tpool(a)?a:(in_tpool(b)?b:tacq());
+        const char *sl=(type_is_uint_t(c->a?c->a->ty:NULL)||type_is_uint_t(c->b?c->b->ty:NULL))?"SLTU":"SLT";
         if(d!=CG.TPOOL[base]){ emit_ri("ADDI",CG.TPOOL[base],d,0); d=CG.TPOOL[base]; }
         switch(c->sub){
-        case H_CMP_LT: emit_rr("SLT",d,a,b); emit_branch("BNE",d,ZERO,lbl); break;
-        case H_CMP_GE: emit_rr("SLT",d,a,b); emit_branch("BEQ",d,ZERO,lbl); break;
-        case H_CMP_GT: emit_rr("SLT",d,b,a); emit_branch("BNE",d,ZERO,lbl); break;
-        case H_CMP_LE: emit_rr("SLT",d,b,a); emit_branch("BEQ",d,ZERO,lbl); break;
+        case H_CMP_LT: emit_rr(sl,d,a,b); emit_branch("BNE",d,ZERO,lbl); break;
+        case H_CMP_GE: emit_rr(sl,d,a,b); emit_branch("BEQ",d,ZERO,lbl); break;
+        case H_CMP_GT: emit_rr(sl,d,b,a); emit_branch("BNE",d,ZERO,lbl); break;
+        case H_CMP_LE: emit_rr(sl,d,b,a); emit_branch("BEQ",d,ZERO,lbl); break;
         case H_CMP_EQ: emit_rr("SUB",d,a,b); emit_branch("BEQ",d,ZERO,lbl); break;
         default:       emit_rr("SUB",d,a,b); emit_branch("BNE",d,ZERO,lbl); break;
         }
@@ -14395,6 +14452,17 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         int kind=hir_conv_classify(expr_type_adt(n->e),expr_type_adt(n),H_CTX_CAST);
         if(!a) return NULL;
         return hir_conv(hc,kind,expr_type_adt(n),a);
+    }
+    if(n->k==N_IF){
+        /* F3-a-21 TERNARY：值语境三目 → H_BIN 三目形态（sub=-1，a=cond、b=then、c=els）。
+         * 不新增 hir.h 枚举；发射器在 H_BIN 入口优先认 sub=-1。 */
+        HirNode *c=hr_lower(n->cond,hc), *t=hr_lower(n->then,hc), *e=hr_lower(n->els,hc);
+        HirNode *m;
+        if(!c||!t||!e) return NULL;
+        m=hir_new(hc,H_BIN);
+        if(!m) return NULL;
+        m->sub=-1; m->a=c; m->b=t; m->c=e; m->ty=expr_type_adt(n);
+        return m;
     }
     if(n->k==N_CALL){
         HirNode *args[8], *callee, *cn;
@@ -14553,12 +14621,18 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         int cmp=hir_cmp_op(n->s);
         HirNode *a=hr_lower(n->l,hc), *b=hr_lower(n->r,hc);
         if(!a||!b) return NULL;
-        if(cmp>=0) return hir_cmp(hc,0,cmp,a,b);
+        if(cmp>=0){
+            HirNode *cnode=hir_cmp(hc,0,cmp,a,b);
+            if(cnode) cnode->ty=type_basic(CX.types,TY_INT);   /* 比较结果恒为 int（DEF-FCMP-TYPE-01） */
+            return cnode;
+        }
         {
             int sub = !strcmp(n->s,"+")?H_OP_ADD:!strcmp(n->s,"-")?H_OP_SUB:
                       !strcmp(n->s,"*")?H_OP_MUL:!strcmp(n->s,"/")?H_OP_DIV:
                       !strcmp(n->s,"&&")?H_OP_AND:!strcmp(n->s,"||")?H_OP_OR:H_OP_MOD;
-            return hir_bin(hc,sub,a,b);
+            HirNode *bnode=hir_bin(hc,sub,a,b);
+            if(bnode) bnode->ty=expr_type_adt(n);   /* 结果类型按常用算术转换（hir_bin 只填 a->ty，混符号时会错） */
+            return bnode;
         }
     }
 }

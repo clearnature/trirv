@@ -747,3 +747,20 @@ X1 **390/513 = 76.0%**（+1：test01 `_ZN7Counter9incrementEv`）；回退 123�
 595/0；`std_lock` 215/0；verify 31/0、spec 14/0、ownership 22/0。**SMALL 子片全部落地**
 （1/2/3/4）；SMALL solo 仅余 2 个 mul-lit-chain。**下一片候选**：`AGG-LOCAL`（贪心 +55，89.7%）或
 `TERNARY`（最便宜 +4）。
+
+**F3-a 第二十一片 TERNARY（值语境三目，2026-12-16）**：`hir_expr_tree` 放行 `N_IF`（条件非浮点真值/非复数、
+非无符号比较；结果须字标量；两臂与条件递归校验），`hr_lower` 降为 `H_BIN` 三目形态（`sub=-1`，
+`a=cond`/`b=then`/`c=els`，不改 `hir.h`），`hr_emit_expr` 的 `H_BIN` 入口优先认 `sub=-1`，逐条镜像
+`eval_r` 的 `N_IF`（`tern_els`/`tern_end` 标签同序，结果统一落 `TPOOL[d0]`）。**顺带根修 HEAD 既有谓词
+闭合漏洞**（新谓词经两臂触达）：`hir_leaf_ok` 排除浮点字面量（`0.0` 的 TF45 raw 落 long long 范围，
+`return 0.0;`/`0.0 == -0.0` 在 HEAD 上即两轨不同）；`N_VAR` 全局分支按字标量收紧（`double`/`unsigned`/
+`short` 等不再放行）；`N_DEREF`/`N_INDEX`/`N_MEMBER` 按字标量校验；`N_CAST` 只放行发射器实现的
+NONE/EXT/TRUNC/TRUTH；`H_BIN`/`H_ICMP` 按操作数符号性发 `DIVU`/`REMU`/`SLTU`，`hr_lower` 的 `H_BIN`
+结果 `ty` 取 `expr_type_adt`（`hir_bin` 只填 `a->ty`，混符号时外层判错）；间接调用目标按
+`call_target_reg` 解引用跳过规则校验。`hir_dual` 红 606/4 → 绿 **637/0**（+5 TERNARY + 5 浮点/闭合对照
++ 4 无符号/回退）；X1 **394/513 = 76.8%**（+4：test68 `pick`/`sign`、test71 `countb`、test72 `pick__int`；
+两轨不等 0）；回退 123→119、UNKNOWN 0；`TERNARY` 残留 17 函数均被其他片共阻断（solo 0）。**堆**：峰值
+**21,463,317 = 42.70%**（Δ +69,615；阶段表 19 站点：新增 `cc.c:1960` lex realloc 67,905 一次 `grew_n=0`、
+margin +873，无悬崖）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 637/0；`std_lock`
+215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道 403s 六类全绿。**下一片**：`AGG-LOCAL`
+（重测边际 +52，88.7%）或 `SMALL`（+3）/`CALL-ARG-EXPR`（+6）。

@@ -4115,6 +4115,28 @@
     "scope": "2 笔（ab4a7a5..6ac8c86；origin/cpp-frontend）"
    },
    "decision": "第十一段推送完成。按队列下一片 TERNARY（+4 solo，~40 行；25 阻断、4 solo：test68 pick/sign、test71 countb、test72 pick__int），随后 AGG-LOCAL（贪心 +55）等按边际；X1 ≥95% → S3 合流。"
+  },
+  {
+   "batch": "F3-a 第二十一片 TERNARY（2026-12-16）：值语境三目 cond ? a : b 进双轨 + 谓词闭包根修——hir_expr_tree 放行 N_IF（条件须非浮点真值/非复数、非无符号比较；结果须字标量；两臂递归校验）；hr_lower 降为 H_BIN 三目形态（sub=-1，a=cond、b=then、c=els，不改 hir.h）；hr_emit_expr 的 H_BIN 入口优先认 sub=-1，逐条镜像 eval_r 的 N_IF（条件假走 els，结果统一落 TPOOL[d0]，标签 tern_els/tern_end 同序）。收尾时发现并同片根修 HEAD 既有谓词闭包漏洞：hir_leaf_ok 排除浮点字面量（0.0 的 TF45 raw 落 long long 范围，`return 0.0;`/`0.0 == -0.0` 在 HEAD 上即两轨不同）；N_VAR 全局分支按字标量收紧（double/unsigned/short 等不再放行）；N_DEREF/N_INDEX/N_MEMBER 按字标量校验元素/成员类型；N_CAST 只放行发射器实现的 NONE/EXT/TRUNC/TRUTH；H_BIN/H_ICMP 按操作数类型符号性发 DIVU/REMU/SLTU，hr_lower 的 H_BIN 结果 ty 取 expr_type_adt（hir_bin 只填 a->ty，混符号时外层判错）；间接调用目标按 call_target_reg 解引用跳过规则校验。hir_dual 红 606/4 → 绿 637/0（+5 TERNARY 用例 + 5 浮点/闭合回退对照 + 4 无符号/回退用例）",
+   "commit": "本笔（F3-a-21）",
+   "src_sha256_16": "70895869abc0362d",
+   "lines": 18231,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21463317,
+   "heap_note": "峰值 21,463,317 / 50,266,112 = 42.70%（片前 21,393,702 = 42.56%，Δ +69,615；≤48.5% 与 ≤100k 均达成）；49% 暂停带余量 3,167,077、50% 红线余量 3,669,739。heap_phase_probe：19 站点（新增 cc.c:1960 lex realloc 67,905 一次，grew_n=0、margin +873；原 18 站点不变）、事件 113 次、brk 增长 67 次合计 19,811,187；postasm 38,240,569（=release；片前 38,170,531）。自举 16/0。",
+   "census": [
+    "cc",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "按队列 TERNARY（+4 solo，25 阻断）。落地实测解锁 +4（test68 _ZNK1C4pickEb/_Z4signi、test71 _Z5countb、test72 pick__int），X1 覆盖 390/513=76.0% → 394/513=76.8%；回退 123→119、UNKNOWN 0；TERRNARY 残留 17 函数均被其他片共阻断（solo 0，按口径标签不清不等于失败）；并修复 HEAD 既有谓词闭包漏洞（浮点字面量/全局 double/成员 double/指针转 int 强转/无符号运算符号性），X1 语料为零浮点/零 unsigned 故覆盖不变。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 637/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。下一片按重测边际：AGG-LOCAL（+52，88.7%）或 SMALL（+3，77.4%）/CALL-ARG-EXPR（+6）。"
   }
  ]
 }

@@ -380,6 +380,39 @@ CASES = [
     # 回退对照：裸函数指针变量调用 p()（via_var 形态）与目标含调用仍走旧路径
     ("indirect_via_var_fallback", "int (*p)(void);\nint f(void){ return p(); }\n"
                                   "int main(void){ return f(); }\n", False),
+    # F3-a 第二十一片 TERNARY：表达式位置的三目 cond ? a : b（值语境，两臂同整型）
+    ("ternary_int", "int f(int c){ return c ? 3 : 7; }\nint main(void){ return 0; }\n", True),
+    ("ternary_bool_cond", "int f(bool flag){ return flag ? 1 : 0; }\nint main(void){ return 0; }\n", True),
+    ("ternary_nested", "int f(int v){ return (v > 0) ? 1 : ((v < 0) ? -1 : 0); }\n"
+                       "int main(void){ return 0; }\n", True),
+    ("ternary_member_arms", "struct C { int n; };\n"
+                            "int f(const struct C *this_, bool hi){ return hi ? (this_->n + 1) : (this_->n - 1); }\n"
+                            "int main(void){ return 0; }\n", True),
+    # 回退对照：浮点臂的三目（整浮转换不在本片）仍走旧路径
+    ("ternary_double_fallback", "int f(int c){ return c ? (int)(double)1 : 2; }\n"
+                                "int main(void){ return 0; }\n", False),
+    # 回退对照：浮点条件下三目（cond 为浮点比较/浮点真值时走旧路径）
+    ("ternary_float_cond_fallback", "int f(int c){ return 0.0 ? 1 : 2; }\n"
+                                    "int main(void){ return 0; }\n", False),
+    ("ternary_float_arm_cast_fallback", "int f(int c){ return c ? (int)0.0 : 1; }\n"
+                                        "int main(void){ return 0; }\n", False),
+    ("float_literal_zero_fallback", "int f(void){ return 0.0; }\n"
+                                    "int main(void){ return 0; }\n", False),
+    # F3-a-21 谓词闭合：全局 double / 成员 double / 指针转整数强转 / 非字标量值回退；
+    # 无符号整数运算走 IR（H_BIN/H_ICMP 按操作数符号性发 DIVU/REMU/SLTU，与旧路径同码）
+    ("global_double_fallback", "double g;\nint f(void){ return (int)g; }\n"
+                               "int main(void){ return 0; }\n", False),
+    ("member_double_fallback", "struct S { double d; };\n"
+                               "int f(struct S *p){ return (int)p->d; }\n"
+                               "int main(void){ return 0; }\n", False),
+    ("ptr_to_int_cast_fallback", "int *p;\nint f(void){ return (int)p; }\n"
+                                 "int main(void){ return 0; }\n", False),
+    ("unsigned_div", "int f(void){ return (unsigned)7 / 3; }\n"
+                     "int main(void){ return 0; }\n", True),
+    ("unsigned_cmp", "int f(int a){ return (unsigned)a < 3; }\n"
+                     "int main(void){ return 0; }\n", True),
+    ("unsigned_mixed_div", "int f(void){ return (1 + (unsigned)2) / 3; }\n"
+                           "int main(void){ return 0; }\n", True),
 ]
 
 

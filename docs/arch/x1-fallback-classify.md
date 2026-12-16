@@ -380,3 +380,27 @@ UNKNOWN 0**；`incdec` 标签 23 → 8 节点（余下的是值位置 `int y = x
 贪心重排（123 回退）：`TERNARY`(+4, 76.8%) → `DEREF-WRITE`(+3) → `SMALL`(+2，即 mul-lit-chain) →
 `CALL-ARG-EXPR`(+6, 78.9%) → **`AGG-LOCAL`(+55, 89.7%)** → `AGG-ABI`(+8, 91.2%) → …。
 **下一片候选**：`AGG-LOCAL`（最大边际 +55，89.7%）或 `TERNARY`（最便宜 +4）。
+
+## 十八、TERNARY 片（值语境三目，F3-a-21）落地后的重测（2026-12-16）
+
+`tools/x1_preflight.py`：**390/513 = 76.0% → 394/513 = 76.8%**（+4，与只读盘点一致；两轨不等 0）。
+解锁 4 个 solo：`test68 _ZNK1C4pickEb`、`test68 _Z4signi`、`test71 _Z5countb`、`test72 pick__int`。
+`tools/x1_fallback_classify.py`（`rows_tern.json`）：**回退 123 → 119、UNKNOWN 0**；`TERNARY` 仍标
+17 函数 / 39 节点，全部与 `addr:agg`/`decl:agg`/`call-arg:array` 等共阻断（solo 0；按口径标签未清
+不等于失败）。分类器同步：N_VAR 全局字标量收紧、N_CAST 的 `cast:conv-class`、N_DEREF/N_INDEX/N_MEMBER
+的 `deref-of`/`index-of`/`member:kind` 标签；`xw_call` 间接目标按解引用跳过规则。
+
+**闭包根修（HEAD 既有）**：TERNARY 谓词经两臂触达四个既有漏洞，均在 HEAD 上可复现两轨不等：
+① `hir_leaf_ok` 未排除浮点字面量——`0.0` 的 TF45 raw=0 落 `long long` 范围，`return 0.0;` /
+`(0.0 == -0.0)` 被放进 IR 当整数算；② 全局 `N_VAR` 分支未按字标量收紧——`double g; return g;`、
+`unsigned ga; return ga / 3;`、`unsigned ga < gb` 走错整数语义；③ `N_DEREF`/`N_INDEX`/`N_MEMBER`
+未校验元素/成员类型——`struct S { double d; } *p; return p->d;`、`double a[2]; a[0]` 误入 IR；
+④ `N_CAST` 只查 `hir_int_target`，`(int)p`（H_CONV_PTRINT）、`(int)double_global`（H_CONV_F2I）
+到 emit 才以 `internal: HIR 双轨未接转换` 退出；另 `H_BIN`/`H_ICMP` 发射器缺无符号分支（旧路径
+`DIVU`/`REMU`/`SLTU`），`hir_bin` 只填 `a->ty` 致混合符号外层判错。修法：谓词按字标量闭合、N_CAST
+只放行 NONE/EXT/TRUNC/TRUTH、`H_BIN`/`H_ICMP` 按操作数类型发无符号指令、`hr_lower` 填语义结果 `ty`；
+`hir_dual` 新增 5 回退对照 + 4 无符号/回退用例（637/0）。X1 语料 77 文件零浮点/零 unsigned，覆盖不受阻。
+
+贪心重排（119 回退，TERNARY 已放开）：`SMALL`(+3, 77.4%) → `CALL-ARG-EXPR`(+6, 78.6%) →
+**`AGG-LOCAL`(+52, 88.7%)** → `AGG-ABI`(+8, 90.3%) → `DEREF-WRITE`(+6, 91.4%) → …。
+**下一片候选**：`AGG-LOCAL`（最大边际 +52，88.7%）或 `SMALL`（+3，最便宜）。

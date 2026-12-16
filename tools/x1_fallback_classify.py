@@ -101,9 +101,14 @@ static void xw_call(Node *n,int pos,const char *ctx){
     if(!n->s||!n->cx){ xw("call-shape:shapeless"); return; }
     if(!strcmp(n->s,"__builtin_tri_lit")){ xw("call-shape:builtin"); return; }
     if(n->s[0]=='('){
-        /* F3-a-19 SMALL-4：(*target)(...) 间接调用已放开；其他间接形态（裸 fn-ptr 变量等）仍回退 */
-        if(strcmp(n->s,"(*target)")||!n->e||has_any_call(n->e)||!hir_expr_tree(n->e))
-            xw("call-shape:indirect");
+        /* F3-a-19 SMALL-4：(*target)(...) 间接调用已放开；F3-a-21 起目标按 call_target_reg 的
+         * 解引用跳过规则校验（(*p)(...) 跳过 N_DEREF 只看 p）；其余间接形态仍回退 */
+        Node *tgt=n->e; Type *tt;
+        if(strcmp(n->s,"(*target)")||!tgt||has_any_call(tgt)){ xw("call-shape:indirect"); return; }
+        tt=expr_type_adt(tgt);
+        if(tgt->k==N_DEREF&&!(tt&&type_kind(tt)==TY_PTR)){
+            if(!tgt->e||!hir_expr_tree(tgt->e)) xw("call-shape:indirect");
+        } else if(!hir_expr_tree(tgt)) xw("call-shape:indirect");
         return;
     }
     /* 第十三片：syscall 调用已放开（慢路径 + ECALL）——继续检查实参 */
@@ -158,11 +163,19 @@ static void xw_expr(Node *n,int pos,const char *ctx){
                 else { int k=type_kind(lv->adt);
                        if(k!=TY_INT&&k!=TY_PTR&&k!=TY_CHAR&&k!=TY_SCHAR&&k!=TY_UCHAR&&k!=TY_BOOL) xwk("var-local",k); } }
         else { g=global_find(n->s); if(!g) xw("var:unknown");
-               else if(g->adt&&xw_is_agg_kind(type_kind(g->adt))) xwk("var-global",type_kind(g->adt)); }
+               else if(g->adt&&xw_is_agg_kind(type_kind(g->adt))) xwk("var-global",type_kind(g->adt));
+               else if(g->adt&&!(type_kind(g->adt)==TY_INT||type_kind(g->adt)==TY_PTR
+                                 ||type_kind(g->adt)==TY_CHAR||type_kind(g->adt)==TY_SCHAR
+                                 ||type_kind(g->adt)==TY_UCHAR||type_kind(g->adt)==TY_BOOL))
+                   xwk("var-global",type_kind(g->adt)); }
         break; }
     case N_CAST: { Type *t=expr_type_adt(n); int tk=t?type_kind(t):-1;
         if(tk==TY_PTR){ if(hir_conv_classify(expr_type_adt(n->e),t,H_CTX_CAST)!=H_CONV_NONE) xw("cast:ptr-class"); }
-        else if(!hir_int_target(t)) xwk("cast",tk); break; }
+        else if(!hir_int_target(t)) xwk("cast",tk);
+        else { int ck=hir_conv_classify(expr_type_adt(n->e),t,H_CTX_CAST);
+               if(ck!=H_CONV_NONE&&ck!=H_CONV_EXT&&ck!=H_CONV_TRUNC&&ck!=H_CONV_TRUTH)
+                   xw("cast:conv-class"); }
+        break; }
     case N_ADDR:
         if(!n->e){ xw("addr:empty"); break; }
         if(n->e->k==N_VAR){
@@ -185,9 +198,13 @@ static void xw_expr(Node *n,int pos,const char *ctx){
         } else xw("addr:non-var");
         break;
     case N_DEREF: { Type *bt=n->e?expr_type_adt(n->e):NULL; Type *ty=bt?type_base(bt):NULL;
-        if(!ty) xw("deref:notype"); else if(xw_is_agg_kind(type_kind(ty))) xwk("deref-of",type_kind(ty)); break; }
+        if(!ty) xw("deref:notype");
+        else if(xw_is_agg_kind(type_kind(ty))) xwk("deref-of",type_kind(ty));
+        else { int k=type_kind(ty); if(k!=TY_INT&&k!=TY_PTR&&k!=TY_CHAR&&k!=TY_SCHAR&&k!=TY_UCHAR&&k!=TY_BOOL) xwk("deref-of",k); }
+        break; }
     case N_INDEX: { Type *bt=n->l?expr_type_adt(n->l):NULL; Type *et=bt?type_base(bt):NULL; Global *g;
         if(!et) xw("index:notype"); else if(xw_is_agg_kind(type_kind(et))) xwk("index-of",type_kind(et));
+        else { int k=type_kind(et); if(k!=TY_INT&&k!=TY_PTR&&k!=TY_CHAR&&k!=TY_SCHAR&&k!=TY_UCHAR&&k!=TY_BOOL) xwk("index-of",k); }
         if(!(n->r&&n->r->k==N_NUM&&n->r->numw>=0)) xw("index:subscript-not-nonneg-literal");
         if(n->l&&n->l->k==N_VAR){
             if(findloc(n->l->s)) xw("index:local-base");
@@ -203,6 +220,12 @@ static void xw_expr(Node *n,int pos,const char *ctx){
         }
         if(n->arrow&&bt) bt=type_base(bt);
         if(!bt||type_kind(bt)!=TY_STRUCT||!type_struct_info(bt)) xw("member:base");
+        else { TypeStruct *sd=type_struct_info(bt); int mi,found=0;
+               for(mi=0;mi<sd->nfields;mi++) if(sd->fields[mi].name&&!strcmp(sd->fields[mi].name,n->s)){ found=1;
+                   if(!sd->fields[mi].type){ xw("member:notype"); }
+                   else { int k=type_kind(sd->fields[mi].type);
+                          if(k!=TY_INT&&k!=TY_PTR&&k!=TY_CHAR&&k!=TY_SCHAR&&k!=TY_UCHAR&&k!=TY_BOOL) xwk("member",k); } }
+               if(!found) xw("member:missing"); }
         break; }
     case N_UN: if(!n->s) xw("un:none"); else if(strcmp(n->s,"-")&&strcmp(n->s,"!")&&strcmp(n->s,"~")) xw2("un-op",n->s); break;
     case N_ASSIGN: xw2("assign-expr",ctx); break;
@@ -434,7 +457,8 @@ static void xw_function(Node *f,int hbase){
 # SYSCALL（第十三片）、GLOBAL-ARRAY（第十四片，全局数组名退化为首地址）、
 # GLOBAL-UNKNOWN（第十五片，函数名作值 → 符号地址）、SMALL-1（第十六片，&& / || 短路）、
 # CALL-POS（第十七片，表达式位置的调用）、SMALL-3（第十八片，语句位置 ++/--）、
-# SMALL-4（第十九片，(*target)(...) 间接调用）、SMALL-2（第二十片，显式成员自赋值）。
+# SMALL-4（第十九片，(*target)(...) 间接调用）、SMALL-2（第二十片，显式成员自赋值）、
+# TERNARY（第二十一片，值语境三目 cond ? a : b）。
 # 指针算术与 int→指针强转各留一片。
 # est 是对 cc.c 净增行数的估计（不是实测），只用于量级判断；
 # 匹配：以 ":" 结尾的前缀匹配，其余精确匹配；":char" / ":bool" 是子串匹配。
