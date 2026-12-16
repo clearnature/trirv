@@ -3,18 +3,18 @@
 **开工先读**：本页 + [`progress-ledger.json`](progress-ledger.json) 末条 + [`M3-M4-PARALLEL.md`](M3-M4-PARALLEL.md) §十二看板。
 每片提交后同步更新本页「现场指针」、看板叙述段与账本条目；文档任务不虚报代码验证。
 
-## 一、现场指针（2026-12-17，F3-a-32 MEMBER-DOT-LOCAL 收官；X1 达 ≥95%）
+## 一、现场指针（2026-12-17，F3-a-32 MEMBER-DOT-LOCAL 已推送；X1 489/513=95.3% 达 ≥95%）
 
 | 项 | 值 |
 |---|---|
-| 分支 / HEAD | `cpp-frontend` / 本笔 MEMBER-DOT-LOCAL（`3b59e18` 回填笔 + 本笔待推） |
-| 远端 | `origin/cpp-frontend` = `1f5bb46`（第二十二段推送，pre-push 全量 241/241 / 811.7s） |
+| 分支 / HEAD | `cpp-frontend` / `a9c3a66`（第二十三段推送后本地=远端；回填笔待下推） |
+| 远端 | `origin/cpp-frontend` = `a9c3a66`（第二十三段推送，pre-push 全量 241/241 / 804.9s） |
 | 编译器源码 | `cc/cc.c` 18,436 行，sha16 `838d86f6ecbffafa` |
 | 自举堆峰值 | **21,499,596 = 42.77%**（片前 21,493,440 = 42.77%，Δ +6,156；49% 暂停带余量 3,130,798，50% 红线余量 3,633,460） |
 | X1 覆盖 | **489/513 = 95.3%**（77 个降级 C，两轨不等 0）；回退 24，UNKNOWN 0；**≥95% 门槛达成** |
 | 门禁现状 | `hir_dual` **820/0**；`std_lock` 215/0（含 L14）；verify 31/0；spec 14/0；ownership 22/0；diffid 48/0 + 4/4 + ASan/UBSan 0；L3 stage1/2 各 29/0 + 固定点 PASS；快车道见批内 |
 | 已落地切片 | F3-a 前十三片 + 缺陷批 A + `off[]` 悬崖 + 降堆批 A + P2 + F3-b 三片 + F3-a-14 GLOBAL-ARRAY + F3-a-15 GLOBAL-UNKNOWN + F3-a-16 SMALL-1 + F3-a-17 CALL-POS + F3-a-18 SMALL-3 + F3-a-19 SMALL-4 + F3-a-20 SMALL-2 + F3-a-21 TERNARY + F3-a-22 DEREF-WRITE + F3-a-23 FOR-CONT + F3-a-24 AGG-ADDR + F3-a-25 SIZEOF + F3-a-26 ADDR-MEMBER-LOCAL + F3-a-27 INDEX + F3-a-28 PTRINT-CAST + F3-a-29 ARRAY-DECAY + F3-a-30 CALL-ARG-GLOBAL + F3-a-31 ADDR-DEREF + **F3-a-32 MEMBER-DOT-LOCAL** |
-| 未推 | 1 笔回填笔（`PUSH-SEGMENT-22.md` + 账本，已提交 `3b59e18`）+ 本笔 MEMBER-DOT-LOCAL 提交 |
+| 未推 | 1 笔回填笔（`PUSH-SEGMENT-23.md` + 账本，随下一段推） |
 
 **REC_SLAB 2187→729 记档（G-ALLOC-CLIFF 修复，F3-a-15）**：请求 19,701 → 6,579 落进既有空洞；副作用：slab 数 113→338、头开销 +4k、`rec_getv` 索引次数增（访问路径多一次两级索引）。若后续性能成瓶颈（如编译时间显著变长），再评估是否回到 2187 + 在 `rec_view_new` 里预分配足够大的连续块。**记档不行动。**
 

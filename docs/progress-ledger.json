@@ -4786,6 +4786,43 @@
     "docs"
    ],
    "decision": "ADDR-DEREF 后按临时副本原型（MEMBER-DOT-LOCAL 合测 +3、0 差异）选片。落地实测 X1 486/513=94.7% → 489/513=95.3%（+3：test02 _ZN6Vector3dotE6Vector、test47e main、test57 _Z4peek6Holder；无丢失；全函数走 IR 55→56）；**X1 覆盖率达到 ≥95% 门槛**；回退 27→24、UNKNOWN 0；`member:dot-base` 清零（嵌套 `o.a.id` 与复合成员赋值仍回退，对照用例钉住）。hir_dual 旧 member_dot_local_fallback 改判启用 + 新增 6 例（3 启用：局部成员读、形参成员读、局部成员写；3 回退：嵌套点号成员、成员复合赋值、double 成员），红 816/4 → 绿 820/0。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 820/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。"
+  },
+  {
+   "batch": "第二十三段推送记录（2026-12-17）：MEMBER-DOT-LOCAL（局部/形参结构体点号成员）；pre-push 全量 241/241（804.9s）；X1 489/513=95.3% 达 ≥95% 门槛",
+   "commit": "本笔（第二十三段推送回填；被推的冻结笔为 a9c3a66）",
+   "src_sha256_16": "838d86f6ecbffafa",
+   "lines": 18436,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21499596,
+   "heap_note": "源码未变，峰值沿用 MEMBER-DOT-LOCAL 的 21,499,596 = 42.77%（49% 暂停带余量 3,130,798，50% 红线余量 3,633,460）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 241,
+    "pass": 241,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 804.9,
+    "log": "tmp/mdl_push.log",
+    "note": "本段唯一一次全量：pre-push 按代码面变更分流实跑。"
+   },
+   "push": {
+    "remote_sha": "a9c3a66",
+    "time": "2026-12-17",
+    "scope": "2 笔（1f5bb46..a9c3a66；origin/cpp-frontend）"
+   },
+   "decision": "第二十三段推送完成。MEMBER-DOT-LOCAL 落地；X1 489/513=95.3%（+3）；回退 24、UNKNOWN 0；堆 42.77%（Δ +6,156）。**X1 覆盖率达成 X1 合同 ≥95% 门槛**；X1 合同三前置（F3 已合并、hir_dual ≥95%、堆 ≤49%）全部满足 → 下一阶段 S3 合流 / M4 RFC-M4-01 同批实现触发评估（剩余 24 回退：mul-lit-chain 9 待 MULLIT 单独确认、var-local:agg 8、AGG-ABI 8、self 5 等）。"
   }
  ]
 }
