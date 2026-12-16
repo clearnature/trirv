@@ -4255,6 +4255,43 @@
     "docs"
    ],
    "decision": "DEREF-WRITE 后按重测边际选 FOR-CONT（撤 hir_has_own_cont，只读探针先验两轨相同）。落地实测 X1 397/513=77.4% → 398/513=77.6%（+1：test71 main）；回退 116→115、UNKNOWN 0；for:own-continue 标签清空。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 664/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。下一片：AGG 族 / CALL-ARG-EXPR（solo 仅余 2 个 mul-lit-chain，MULLIT 待确认）。"
+  },
+  {
+   "batch": "第十四段推送记录（2026-12-16）：FOR-CONT（for 体内 continue）；pre-push 全量 241/241（877.8s）",
+   "commit": "本笔（第十四段推送回填；被推的冻结笔为 d849885）",
+   "src_sha256_16": "822dfa6a2c5e9474",
+   "lines": 18242,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21445200,
+   "heap_note": "源码未变，峰值沿用 FOR-CONT 的 21,445,200 = 42.66%（49% 暂停带余量 3,185,194，50% 红线余量 3,687,856）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 241,
+    "pass": 241,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 877.8,
+    "log": "tmp/fc_push.log",
+    "note": "本段唯一一次全量：pre-push 按代码面变更分流实跑。"
+   },
+   "push": {
+    "remote_sha": "d849885",
+    "time": "2026-12-16",
+    "scope": "2 笔（251dafb..d849885；origin/cpp-frontend）"
+   },
+   "decision": "第十四段推送完成。FOR-CONT 落地；X1 398/513=77.6%（+1）；回退 115、UNKNOWN 0；堆 42.66%（Δ −21,672）。下一片候选：AGG 族 / CALL-ARG-EXPR（重测贪心：CALL-ARG-EXPR +6 → AGG-LOCAL +52）；solo 仅余 2 个 mul-lit-chain（MULLIT 待确认）。"
   }
  ]
 }
