@@ -726,3 +726,13 @@ spec 14/0、ownership 22/0。**下一片**：SMALL-3（incdec；保持 `ptr_inc_
 test69 `main`）；回退 125、UNKNOWN 0。**堆**：峰值 **21,383,613 = 42.54%**（片前 43.80%，
 Δ −643,653）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 580/0；`std_lock` 215/0；
 verify 31/0、spec 14/0、ownership 22/0。**下一片**：SMALL-4（indirect）。
+
+**F3-a 第十九片 SMALL-4（`(*target)(...)` 间接调用，2026-12-16）**：`hir_call_fast_ok` 放行
+`(*target)`（目标表达式无嵌套调用且 `hir_expr_tree` 可降级）；`hr_lower` 按 `call_target_reg` 的
+解引用跳过规则降目标并给 `H_CALL` 置 `sub=1`；`hr_emit_expr` 的 `H_CALL` 慢路径镜像 `eval_call`
+间接分支（`need_block` 恒真、`t6=arg_stage`、目标求值在实参装载后且 `tr==T6` 时先挪走重建、JALR）。
+`hir_dual` +3 例（成员取函数指针调用 / 局部 fn-ptr 间接调用 + 裸 fn-ptr 变量回退对照），红 587/2 →
+绿 **589/0**；X1 **389/513 = 75.8%**（+1：test24 `_ZN5Shape8describeEv`）；回退 124、UNKNOWN 0。
+**堆**：峰值 **21,392,388 = 42.56%**（Δ +8,775）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；
+`hir_dual` 589/0；`std_lock` 215/0；verify 31/0、spec 14/0、ownership 22/0。**下一片**：SMALL-2
+（`member:self`，先只读确认地址求值语义定 A/B）或按重测边际定。

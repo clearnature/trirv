@@ -13159,13 +13159,21 @@ static int hir_expr_tree(Node *n);   /* 前置：hir_call_fast_ok 的一般实�
  * 实参不超过寄存器窗口、实参只是非负字面量或 int 标量局部、形参全 int、返回 int。
  * 与 eval_call 的 fast 判据同集但更窄；任何一条不满足都回退旧路径。 */
 static int hir_call_fast_ok(Node *n){
-    int i;
+    int i, indirect;
     if(!n||n->k!=N_CALL||!n->s||!n->cx) return 0;
     if(!strcmp(n->s,"__builtin_tri_lit")) return 0;
-    if(n->s[0]=='(') return 0;                        /* 间接调用形态：本片回退 */
-    if(findloc(n->s)!=NULL||global_find(n->s)!=NULL) return 0;   /* 变量同名=fn-ptr 语义 */
-    if(syscall_no(n->s)<0){                          /* syscall 不经 is_known_fn：按编号直发 ECALL */
-        if(!is_known_fn(n->s)||fn_is_variadic(n->s)) return 0;
+    indirect = (n->s[0]=='(');
+    if(indirect){
+        /* F3-a-19 SMALL-4：间接调用 (*target)(...)。本片只收签名已知、目标表达式可降级且
+         * 目标里不含嵌套调用的形态（目标求值顺序与暂存块由 H_CALL 慢路径逐条镜像）。 */
+        if(strcmp(n->s,"(*target)")) return 0;
+        if(!n->e||has_any_call(n->e)) return 0;
+        if(!hir_expr_tree(n->e)) return 0;
+    } else {
+        if(findloc(n->s)!=NULL||global_find(n->s)!=NULL) return 0;   /* 变量同名=fn-ptr 语义 */
+        if(syscall_no(n->s)<0){                      /* syscall 不经 is_known_fn：按编号直发 ECALL */
+            if(!is_known_fn(n->s)||fn_is_variadic(n->s)) return 0;
+        }
     }
     if(n->cx->nargs>8) return 0;
     /* F3-a 第十一片：void 返回的调用也可走快速通道（语句位置的 g(); 与 return g(); 都走它）。
@@ -13902,12 +13910,13 @@ static int hr_emit_expr(HirNode *n){
     }
     if(n->op==H_CALL){
         HirCall *c=n->u.call;
+        int indirect=(n->sub==1);
         const char *name=(n->a&&n->a->op==H_SYM&&n->a->u.symref)?n->a->u.symref->name:NULL;
         int d0=CG.TDN, i, a0ix=-1, r;
         int direct_here=CG.A0_DIRECT;
-        if(!c||!name){ fprintf(stderr,"trirv_cc: internal: HIR 调用缺被调名\n"); exit(1); }
-        int sn=syscall_no(name);
-        int fast=(sn<0);
+        if(!c||(!indirect&&!name)){ fprintf(stderr,"trirv_cc: internal: HIR 调用缺被调名\n"); exit(1); }
+        int sn=indirect?-1:syscall_no(name);
+        int fast=(!indirect)&&(sn<0);
         for(i=0;i<c->nargs&&fast;i++)
             if(c->args[i]->op!=H_CONST&&c->args[i]->op!=H_LOCAL) fast=0;
         CG.A0_DIRECT=0;
@@ -13939,8 +13948,15 @@ static int hr_emit_expr(HirNode *n){
                 CG.TDN=d0;
             }
             CG.HIR_CALL_DEPTH--;
+            if(indirect) addr_add_off(T6,8,arg_stage);      /* 镜像 eval_call 的 need_block（间接恒真） */
             for(i=0;i<c->nargs;i++) load_off(10+i,8,arg_stage+i*9,slot_int_t());
-            if(sn>=0){ load_imm(A7,sn); emit0("ECALL"); }   /* 镜像 eval_call：syscall 固定慢路径 + ECALL */
+            if(indirect){
+                /* F3-a-19 SMALL-4：被调地址在实参装载后求值（镜像 call_target_reg）；t6 被参数
+                 * 块基址占用时先挪走再重建（与 eval_call 同序）。 */
+                int tr=hr_emit_expr(n->a);
+                if(tr==T6){ int t2=tacq(); emit_ri("ADDI",t2,T6,0); addr_add_off(T6,8,arg_stage); tr=t2; }
+                emitf("JALR ra, 0(%s)",regname(tr));
+            } else if(sn>=0){ load_imm(A7,sn); emit0("ECALL"); }   /* 镜像 eval_call：syscall 固定慢路径 + ECALL */
             else emit_jal(RA,name);
         }
         CG.A0_DIRECT=direct_here;
@@ -14378,8 +14394,9 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
     if(n->k==N_CALL){
         HirNode *args[8], *callee, *cn;
         HirWord w;
-        int i;
+        int i, indirect;
         if(!hir_call_fast_ok(n)) return NULL;
+        indirect = (n->s[0]=='(');
         for(i=0;i<n->cx->nargs;i++){
             Node *a=n->cx->args[i];
             if(a->k==N_NUM){
@@ -14399,13 +14416,22 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
             }
             if(!args[i]) return NULL;
         }
-        memset(&w,0,sizeof w);
-        callee=hir_sym(hc,n->s,w);
+        if(indirect){
+            /* F3-a-19 SMALL-4：目标表达式（镜像 call_target_reg 的解引用跳过规则） */
+            Node *t=n->e;
+            Type *tt=expr_type_adt(t);
+            if(t->k==N_DEREF&&!(tt&&type_kind(tt)==TY_PTR)) callee=hr_lower(t->e,hc);
+            else callee=hr_lower(t,hc);
+        } else {
+            memset(&w,0,sizeof w);
+            callee=hir_sym(hc,n->s,w);
+        }
         if(!callee) return NULL;
         { Type *pt[8], *rt=call_ret_adt(n), *ft;
           for(i=0;i<n->cx->nargs;i++) pt[i]=call_param_adt(n,i);
           ft=type_func(CX.types,rt,pt,n->cx->nargs,0);
           cn=hir_call(hc,ft,callee,NULL,args,n->cx->nargs);
+          if(cn&&indirect) cn->sub=1;                  /* sub=1：间接调用标记 */
           return cn; }
     }
     if(n->k==N_VAR){

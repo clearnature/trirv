@@ -361,6 +361,18 @@ CASES = [
     # 回退对照：值位置的 ++/--、指针 ++ 仍走旧路径（ptr_inc_fallback 在设计边界里）
     ("incdec_value_fallback", "int f(void){ int x = 5; int y = x++; return y; }\n"
                               "int main(void){ return 0; }\n", False),
+    # F3-a 第十九片 SMALL-4：经指针解引用/成员取到的函数指针间接调用（(*target)(...) 形态）
+    ("indirect_member_call", "struct V { int (*area)(void *slf); };\n"
+                             "struct S { struct V *vt; };\n"
+                             "int h(void *slf){ return 1; }\n"
+                             "int f(struct S *s){ return (*(struct V **)s)->area(s); }\n"
+                             "int main(void){ return 0; }\n", True),
+    ("indirect_ptr_call", "int h(int x){ return x + 1; }\n"
+                          "int f(void){ int (*p)(int) = h; return (*p)(3); }\n"
+                          "int main(void){ return 0; }\n", True),
+    # 回退对照：裸函数指针变量调用 p()（via_var 形态）与目标含调用仍走旧路径
+    ("indirect_via_var_fallback", "int (*p)(void);\nint f(void){ return p(); }\n"
+                                  "int main(void){ return f(); }\n", False),
 ]
 
 

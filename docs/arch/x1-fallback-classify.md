@@ -355,3 +355,11 @@ CALL-POS）：**回退 136 → 128、UNKNOWN 0**；`CALL-POS` 切片行消失。
 UNKNOWN 0**；`incdec` 标签 23 → 8 节点（余下的是值位置 `int y = x++` 等，按设计回退）。
 `SMALL` 切片 87 → 84 函数、仅此片 7 → 4。**值位置 ++/-- 与指针 ++ 保持回退**（`ptr_inc_fallback`
 边界未动）。
+
+## 十六、SMALL-4 片（`(*target)(...)` 间接调用，F3-a-19）落地后的重测（2026-12-16）
+
+`tools/x1_preflight.py`：**388/513 = 75.6% → 389/513 = 75.8%**（+1，与盘点一致；两轨不等 0）。
+解锁：`test24 _ZN5Shape8describeEv`（`(*(struct Shape_v **)this_)->area(this_)`）。
+`tools/x1_fallback_classify.py`（`rows_s4b.json`）：**回退 125 → 124、UNKNOWN 0**；
+`call-shape:indirect` 19 → 6 节点（余下 7 函数均与 `sizeof`/`addr:agg`/`decl:agg` 等共阻断，仍零 solo）。
+**下一片**：SMALL-2（`member:self`，先只读确认 IR 路径地址求值语义再定 A/B）或按重测边际定。
