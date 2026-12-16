@@ -4078,6 +4078,43 @@
     "docs"
    ],
    "decision": "用户裁决：SMALL-4 后下一片 SMALL-2（member:self），先只读确认地址求值语义定 A/B。确认结论：旧路径显式自赋值 p->x = p->x + 1 两次求址（逐字节 dump 证实）；复合 += 共享 N_MEMBER 节点走帧槽单次求址。选 A 细化：显式自赋值放行、复合仍回退。实测解锁 +1（test01 _ZN7Counter9incrementEv）。X1 覆盖 389/513=75.8% → 390/513=76.0%；回退 124→123、UNKNOWN 0。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 595/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。"
+  },
+  {
+   "batch": "第十一段推送记录（2026-12-16）：SMALL-2（成员显式自赋值）；pre-push 全量 241/241（910.7s）",
+   "commit": "本笔（第十一段推送回填；被推的冻结笔为 6ac8c86）",
+   "src_sha256_16": "93ed4b7324b241ab",
+   "lines": 18157,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21393702,
+   "heap_note": "源码未变，峰值沿用 SMALL-2 的 21,393,702 = 42.56%（49% 暂停带余量 3,237,692，50% 红线余量 3,740,354）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 241,
+    "pass": 241,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 910.7,
+    "log": "tmp/s2_push.log",
+    "note": "本段唯一一次全量：pre-push 按代码面变更分流实跑。"
+   },
+   "push": {
+    "remote_sha": "6ac8c86",
+    "time": "2026-12-16",
+    "scope": "2 笔（ab4a7a5..6ac8c86；origin/cpp-frontend）"
+   },
+   "decision": "第十一段推送完成。按队列下一片 TERNARY（+4 solo，~40 行；25 阻断、4 solo：test68 pick/sign、test71 countb、test72 pick__int），随后 AGG-LOCAL（贪心 +55）等按边际；X1 ≥95% → S3 合流。"
   }
  ]
 }

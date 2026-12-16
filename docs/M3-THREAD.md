@@ -7,14 +7,14 @@
 
 | 项 | 值 |
 |---|---|
-| 分支 / HEAD | `cpp-frontend` / `ab4a7a5`（第十段推送后本地=远端；回填笔待下推） |
-| 远端 | `origin/cpp-frontend` = `ab4a7a5`（第十段推送，pre-push 全量 241/241 / 875.0s） |
+| 分支 / HEAD | `cpp-frontend` / `6ac8c86`（第十一段推送后本地=远端；回填笔待下推） |
+| 远端 | `origin/cpp-frontend` = `6ac8c86`（第十一段推送，pre-push 全量 241/241 / 910.7s） |
 | 编译器源码 | `cc/cc.c` 18,157 行，sha16 `93ed4b7324b241ab` |
 | 自举堆峰值 | **21,392,388 = 42.56%**（片前 21,383,613 = 42.54%，Δ +8,775；49% 暂停带余量 3,238,006，50% 红线余量 3,740,668） |
 | X1 覆盖 | **390/513 = 76.0%**（77 个降级 C，两轨不等 0）；回退 123，UNKNOWN 0 |
 | 门禁现状 | `hir_dual` **595/0**；`std_lock` 215/0（含 L14）；verify 31/0；spec 14/0；ownership 22/0；diffid 48/0 + 4/4 + ASan/UBSan 0；L3 stage1/2 各 29/0 + 固定点 PASS；快车道见批内 |
 | 已落地切片 | F3-a 前十三片 + 缺陷批 A + `off[]` 悬崖 + 降堆批 A + P2 + F3-b 三片 + F3-a-14 GLOBAL-ARRAY + F3-a-15 GLOBAL-UNKNOWN + F3-a-16 SMALL-1 + F3-a-17 CALL-POS + F3-a-18 SMALL-3 + F3-a-19 SMALL-4 + **F3-a-20 SMALL-2** |
-| 未推 | 1 笔回填笔（`PUSH-SEGMENT-10.md` + 账本） |
+| 未推 | 1 笔回填笔（`PUSH-SEGMENT-11.md` + 账本） |
 
 **REC_SLAB 2187→729 记档（G-ALLOC-CLIFF 修复，F3-a-15）**：请求 19,701 → 6,579 落进既有空洞；副作用：slab 数 113→338、头开销 +4k、`rec_getv` 索引次数增（访问路径多一次两级索引）。若后续性能成瓶颈（如编译时间显著变长），再评估是否回到 2187 + 在 `rec_view_new` 里预分配足够大的连续块。**记档不行动。**
 
