@@ -4314,6 +4314,43 @@
     "docs"
    ],
    "decision": "FOR-CONT 后按重测边际选 AGG-ADDR（局部聚合体声明 + &局部聚合体；只读盘点 27 个 decl:agg+addr:agg+call-arg-expr:addr 签名）。落地实测 X1 398/513=77.6% → 428/513=83.4%（+30，无丢失；全函数走 IR 9→33）；回退 115→85、UNKNOWN 0。四闸门：diffid 48/0 + 4/4 ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 682/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。"
+  },
+  {
+   "batch": "第十五段推送记录（2026-12-16）：AGG-ADDR（局部聚合体声明 + &局部聚合体）；pre-push 全量 241/241（869.0s）",
+   "commit": "本笔（第十五段推送回填；被推的冻结笔为 184537b）",
+   "src_sha256_16": "0b0f33c8557e0dee",
+   "lines": 18251,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21443787,
+   "heap_note": "源码未变，峰值沿用 AGG-ADDR 的 21,443,787 = 42.66%（49% 暂停带余量 3,186,607，50% 红线余量 3,689,269）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 241,
+    "pass": 241,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 869.0,
+    "log": "tmp/aa_push.log",
+    "note": "本段唯一一次全量：pre-push 按代码面变更分流实跑。"
+   },
+   "push": {
+    "remote_sha": "184537b",
+    "time": "2026-12-16",
+    "scope": "2 笔（d849885..184537b；origin/cpp-frontend）"
+   },
+   "decision": "第十五段推送完成。AGG-ADDR 落地；X1 428/513=83.4%（+30）；回退 85、UNKNOWN 0；堆 42.66%（Δ −1,413）。下一片：数组族（decl:array 37 / var-local:array 39 / call-arg:array 39 / index:* 51）或 cast:conv-class 57 / sizeof 30。"
   }
  ]
 }
