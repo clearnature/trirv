@@ -422,3 +422,20 @@ UNKNOWN 0**；`incdec` 标签 23 → 8 节点（余下的是值位置 `int y = x
 
 贪心重排（116 回退，DEREF-WRITE 已放开）：`SMALL`(+3, 77.4%) → `CALL-ARG-EXPR`(+6, 78.6%) →
 **`AGG-LOCAL`(+52, 88.7%)** → `AGG-ABI`(+8, 90.3%) → …。**下一片候选**：`SMALL` 残余或 AGG 族。
+
+## 二十、FOR-CONT 片（`for` 体内 `continue`，F3-a-23）落地后的重测（2026-12-16）
+
+`tools/x1_preflight.py`：**397/513 = 77.4% → 398/513 = 77.6%**（+1：test71 `main`；两轨不等 0）。
+`tools/x1_fallback_classify.py`（`rows_fc.json`）：**回退 116 → 115、UNKNOWN 0**；`for:own-continue`
+标签清空（**2 → 0**，test71 `main` 转 IR；另一处带该标签的函数仍被其他片共阻断）。
+**背景**：`fc1cfb3` 当初把「带本层 continue 的 for」排除在 IR 之外（彼时 IR 的 for 形态以 while
+降级、没有 cont 标签）；`f3a75aa` 的 DEF-FOR-ALIGN-01 修正为与旧路径 `gen_stmt N_FOR` 同序
+（start、cont、end，step 在 cont 之后）后该限制已过时。只读探针（临时编译器副本撤掉限制）在
+纯 continue、块内 continue、break+continue 混用、嵌套 while 的 continue、switch 内 continue
+五形态上两轨逐字节相同；本片删除 `hir_has_own_cont` 与 `hir_tree_ok` 的 N_FOR 禁用条件，
+分类器同步删去 `for:own-continue` 标签。`hir_dual` 旧 `for_continue_fallback` 改判启用 +
+新增 4 例（块内 continue / break+continue / 嵌套 while / switch 内 continue），红 659/5 → 绿 **664/0**。
+
+贪心重排（115 回退）：`CALL-ARG-EXPR`(+6, 78.7%) → **`AGG-LOCAL`(+52, 88.9%)** → …；
+`solo` 仅余 2 个 `bin:mul-lit-chain`（MULLIT 待单独确认）。**下一片候选**：AGG 族（`addr:agg` 65 /
+`call-arg-expr:addr` 65 / `decl:agg` 64）或 `CALL-ARG-EXPR`（`call-arg-expr:*` 73 函数）。

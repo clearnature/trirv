@@ -776,3 +776,14 @@ solo +3）选片。`hir_assign_stmt_ok` 放行 `N_DEREF` 左值（指针表达�
 （Δ +3,555；19 站点不变）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 652/0；
 `std_lock` 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。**下一片**：重测
 贪心顺序 `SMALL`（+3）→ `CALL-ARG-EXPR`（+6）→ `AGG-LOCAL`（+52，88.7%）。
+
+**F3-a 第二十三片 FOR-CONT（`for` 体内 `continue`，2026-12-16）**：撤 `hir_has_own_cont` 限制——
+`fc1cfb3` 当初因 for 降级成 while 无 cont 标签而排除带本层 continue 的 for；`f3a75aa` 的
+DEF-FOR-ALIGN-01 后 IR 的 for 形态与旧路径同序（start、cont、end，step 在 cont 之后），该限制已过时。
+只读探针（临时编译器副本撤限制）五形态两轨逐字节相同；本片删 `hir_has_own_cont` 与
+`hir_tree_ok` 的 N_FOR 禁用条件。`hir_dual` 旧 `for_continue_fallback` 改判启用 + 新增 4 例，
+红 659/5 → 绿 **664/0**；X1 **398/513 = 77.6%**（+1：test71 `main`；两轨不等 0）；回退 115、
+UNKNOWN 0；`for:own-continue` 标签清空。**堆**：峰值 **21,445,200 = 42.66%**（Δ −21,672；
+19 站点不变）。四闸门：diffid 48/0+4/4+ASan 0；L3 29/0×2+固定点；`hir_dual` 664/0；
+`std_lock` 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；快车道见批内。**下一片**：
+AGG 族 / `CALL-ARG-EXPR`（solo 仅余 2 个 mul-lit-chain，MULLIT 待确认）。

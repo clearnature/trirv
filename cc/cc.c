@@ -13572,17 +13572,9 @@ static int hir_cond_tree_ok(Node *c){
     return 1;
 }
 
-/* for 降级成 while 的前提：循环体内没有属于本层的 continue（嵌套循环的 continue 归内层）。 */
-static int hir_has_own_cont(Node *st){
-    int i;
-    if(!st) return 0;
-    if(st->k==N_CONT) return 1;
-    if(st->k==N_WHILE||st->k==N_DOWHILE||st->k==N_FOR) return 0;
-    if(st->k==N_IF) return hir_has_own_cont(st->then)||hir_has_own_cont(st->els);
-    if((st->k==N_BLOCK||st->k==N_SWITCH)&&st->lx)
-        for(i=0;i<st->lx->nitems;i++) if(hir_has_own_cont(st->lx->items[i])) return 1;
-    return 0;
-}
+/* F3-a-23 FOR-CONT：旧路径 N_FOR 的 cont 标签在 DEF-FOR-ALIGN-01 后已与 IR 的 for 形态同序
+ * （start、cont、end，step 在 cont 之后）；带 continue 的 for 体经只读探针验证两轨逐字节相同，
+ * 故撤去「循环体内无本层 continue」限制（原 hir_has_own_cont，本片删除）。 */
 
 static int hir_tree_ok(Node *st, int depth){
     if(!st||depth>64) return 0;
@@ -13615,7 +13607,7 @@ static int hir_tree_ok(Node *st, int depth){
         if(st->cond&&!hir_cond_tree_ok(st->cond)) ok=0;
         if(ok&&st->init) ok=st->init->k==N_DECL?hir_decl_stmt_ok(st->init):hir_expr_stmt_ok(st->init);
         if(ok&&st->step&&!hir_expr_stmt_ok(st->step)) ok=0;
-        if(ok&&(!hir_tree_ok(st->stmt,depth+1)||hir_has_own_cont(st->stmt))) ok=0;
+        if(ok&&!hir_tree_ok(st->stmt,depth+1)) ok=0;
         CG.CUR_SCOPE=save;
         return ok;
     }

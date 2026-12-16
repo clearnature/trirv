@@ -420,7 +420,6 @@ static void xw_stmt(Node *st,int depth){
         if(st->init){ if(st->init->k==N_DECL) xw_decl(st->init); else for(e=st->init;e;e=e->els) xw_item(e); }
         for(e=st->step;e;e=e->els) xw_item(e);
         xw_stmt(st->stmt,depth+1);
-        if(st->stmt&&hir_has_own_cont(st->stmt)) xw("for:own-continue");
         CG.CUR_SCOPE=save;
         break;
     case N_SWITCH: {

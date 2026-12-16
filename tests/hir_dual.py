@@ -191,8 +191,17 @@ CASES = [
                       "int main(void){ return f(3); }\n", True),
     ("for_infinite_break", "int f(int n){ int s = 0; for (;;) { break; } return s; }\n"
                            "int main(void){ return f(1); }\n", True),
+    # F3-a-23 FOR-CONT 改判启用（撤 hir_has_own_cont 限制；持续 body 的 cont 标签在 DEF-FOR-ALIGN-01 后已镜像）
     ("for_continue_fallback", "int f(int n){ int s = 0; for (int i = 0; i < n; i = i + 1) { if (i) continue; s = s + 1; } return s; }\n"
-                              "int main(void){ return f(2); }\n", False),
+                              "int main(void){ return f(2); }\n", True),
+    ("for_continue_block", "int f(int n){ int s = 0; for (int i = 0; i < n; i = i + 1) { { if (i == 1) continue; } s = s + i; } return s; }\n"
+                           "int main(void){ return f(3); }\n", True),
+    ("for_continue_break_mix", "int f(int n){ int s = 0; for (int i = 0; i < n; i = i + 1) { if (i == 1) break; if (i == 2) continue; s = s + i; } return s; }\n"
+                               "int main(void){ return f(4); }\n", True),
+    ("for_continue_inner_while", "int f(int n){ int s = 0; for (int i = 0; i < n; i = i + 1) { int j = 0; while (j < i) { j = j + 1; if (j == 1) continue; s = s + 1; } if (i == 2) continue; s = s + i; } return s; }\n"
+                                 "int main(void){ return f(4); }\n", True),
+    ("for_continue_switch", "int f(int n){ int s = 0; for (int i = 0; i < n; i = i + 1) { switch (i) { case 0: continue; default: s = s + i; break; } s = s + 1; } return s; }\n"
+                            "int main(void){ return f(4); }\n", True),
     ("for_call_cond_fallback", "int g(void){ return 1; }\n"
                                "int f(void){ for (; g(); ) return 1; return 0; }\n"
                                "int main(void){ return f(); }\n", True),
