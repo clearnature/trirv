@@ -3,19 +3,19 @@
 **开工先读**：本页 + [`M3-M4-PARALLEL.md`](M3-M4-PARALLEL.md)（§三 M4 线、§十二看板 M4 行）+ [`M4-pending.md`](M4-pending.md) + [`rfc/RFC-M4-01-异常展开终结节点.md`](rfc/RFC-M4-01-异常展开终结节点.md)。
 **领地纪律**：M4 批只改 `cpp/`、`tests/trirv_cpp_*`、`tests/routeb_golden.py`、`tests/selfhost_l2*.py`、`docs/M4*`；共享契约（`cc/type.[ch]`、`cc/hir.[ch]`、typed-hir.md 节点清单）只有 M3 侧提交能改且必须引用已受理的 RFC；台账铁律：M4 分支永不写 `docs/progress-ledger.json`。
 
-## 一、现场指针（2026-12-15 晚，按仓库实测校准）
+## 一、现场指针（2026-12-17，按仓库实测校准；X1-T0a 已推送）
 
 | 项 | 值（实测） |
 |---|---|
-| 主线状态 | **M4-01…M4-07 全部已合流**（`0bf4ab3`、`9205158`、`adf4b27`、`9eadbd4`+`487ce0b`、`487ce0b`、`cf3cb61`、`8b35678`）；远端齐平 `6ac8c86`（第十一段） |
+| 主线状态 | **M4-01…M4-07 全部已合流**（`0bf4ab3`、`9205158`、`adf4b27`、`9eadbd4`+`487ce0b`、`487ce0b`、`cf3cb61`、`8b35678`）；**X1-T0a 已落地并推送**（`4eb4f94`，RFC-M4-02 首批）；远端 `2eded27`（第二十五段，pre-push 242/242 / 896.7s） |
 | W1b 换底 | **已合流**（`9eadbd4` + `487ce0b`）：`cpp/c/cpp_types.h:14` `typedef Type CType;`，`cpp_types.c` 构造函数走 `type_basic/ptr/ref`；census **C 0 / D 0**（总 412：A 84 B 73 E 255）；「W1b 未开始 / 只读盘点」不成立 |
-| RFC-M4-02 | **已受理（2026-12-17 M3 侧复核通过，条件绑定实现批次）**——X1-T0 前置（Typed-HIR 外部输入边界：`tricpp → .hir → trirv_cc --hir`）；首批 = T0a 楔子 `test48_div_zero`，生产者+消费者同批带 `RFC-M4-02`，受理条件见 RFC §七 |
+| RFC-M4-02 | **已受理（2026-12-17 M3 侧复核通过，条件绑定实现批次）；首批 T0a 已落地**（`4eb4f94`：`cpp/c/cpp_ir_emit.c` + `cc/cc.c --hir` + `cc/hir.c hir_verify` T1–T5/T9/T10；`tests/cpp_ir_dual.py` 19/0）；T0b→T2 待后续批，受理条件见 RFC §七 |
 | RFC-M4-01 | **已受理（2026-12-14 重提后复审通过，条件绑定实现批次）**——不是「被打回待补齐重提」；§六打回 → §七补材料 → §八受理。实现未开始（RFC 索引落地提交 `——`；`cc/hir.h` 无 `H_S_UNWIND`/`H_S_CATCH`；无 `tests/cpp_eh_dual.py`） |
 | X1 合同 | 已冻结（`95efa97`，[`arch/x1-contract.md`](arch/x1-contract.md)）；**T0a 首批已落地（X1-T0a，RFC-M4-02）**：`TRV_CPP_IR=1`（生产者 `cpp/c/cpp_ir_emit.c`）→ `.hir` → `trirv_cc --hir`（消费者 `cc/cc.c` + `cc/hir.c` `hir_verify` 最小真实现 T1–T5/T9/T10），楔子 `test48_div_zero` 两轨 `.trv` 逐字节相同；前置 `hir_dual` 覆盖 **95.7%**（491/513）；RFC-M4-02 条件 4 修订为行数模型上界×1.2 + 绝对峰值 ≤48.5%（2026-12-17） |
 | X2 | T1/T1p/T2 分级开闸（5+7+6 例），阻塞于 X1 |
 | W4 | oracle 已冻结（`cecf8b4`）；W4a Python 引用已收（`tools/audit_iter.py` 需 `TRV_LEGACY_PY_FRONTEND=1`）；`cpp/src` 目录与 `transpiler.py` 仍在（被若干 tests/tools 引用），删除阻塞于 X1–X2，且须独立批 + 全量 |
 | M4-pending 真缺口 | 见 §三盘点；`N-M4-1..4` / `G-M4-1..3` / `G-M4-4` C 侧已收回 M3（仍待 M3-10） |
-| 堆 | M4 批只读任务堆增量 0；W1b 之后 `cpp/` 未再动堆；当前 21,499,596 = 42.77%（M3 F3-a-32 后，49% 暂停带余量 3,130,798） |
+| 堆 | X1-T0a 实测 **22,162,347 = 44.09%**（片前 21,518,982 = 42.81%，Δ +643,365；源码净增 649 行 → 991 tryte/行；49% 暂停带余量 2,468,047） |
 
 ## 二、原子任务表（F3-a 期间 M4 只做只读，不写代码）
 
@@ -25,7 +25,7 @@
 | **M4-T2** | RFC-M4-01 实现预备审计（只读） | 本批（docs） | 新建 [`arch/rfc-m4-01-impl-preflight.md`](arch/rfc-m4-01-impl-preflight.md)（≤200 行）：生产者落点（`cpp/c/cpp_lower_eh.c`/`cpp_lower_eh_stmt.c`）、消费者落点（`cc/cc.c` 语句分派、`cc/hir.c` 规格表、`H_STMT_BASE+32/33` + `hir_unwind` 宏）、T3 语料清单与 `tests/cpp_eh_dual.py` 设计、verify 锁两行 + `--red`、堆预算与实测方案；不写实现代码 |
 | **M4-T3** | M4-pending 真缺口盘点（只读） | 本批（docs） | 新建 [`arch/m4-pending-audit.md`](arch/m4-pending-audit.md)：逐项标「已做 / 已转 M3 / 真待做 / 阻塞于 X1」 |
 | M4-09（后置） | RFC-M4-01 同批实现（生产者 + 消费者） | 待触发 | 前置 F3 已满足；**硬约束见 §三之二**；须同一提交带 `RFC-M4-01`、`cpp_eh_dual.py` 启用断言 + 字节恒等、verify 锁两行、失败回滚 |
-| M4-10（后置） | X1 实现（`TRV_CPP_IR=1` IR 直出，T0→T1→T1p→T2 逐字节） | 可开工（T0a） | 前置已满足（覆盖 491/513=95.7%、堆 42.81% ≤49%）；**RFC-M4-02 已受理**——首批 T0a 楔子 `test48_div_zero`，生产者+消费者同批带 `RFC-M4-02`，`hir_verify` 最小真实现 + `--hir` 唯一入口为受理条件 |
+| M4-10（后置） | X1 实现（`TRV_CPP_IR=1` IR 直出，T0→T1→T1p→T2 逐字节） | 首批 T0a 已落地（`4eb4f94`）；T0b/T0c 待开 | T0a 楔子 `test48_div_zero`：`cpp_ir_dual` 19/0（两轨 `.trv` 逐字节相同 + 防真空 + 负例 + 变异红）；`hir_verify` T1–T5/T9/T10 真实现；堆 44.09%；后续 T0b（27 文件/124 函数）→ T0c（18 回退函数收口）→ T1 → T1p → T2 |
 | M4-11（后置） | X2 分级开闸（T1/T1p/T2） | 阻塞 | 阻塞于 X1 |
 | M4-12（后置） | W4 删 `cpp/src` + `transpiler.py`（独立批） | 阻塞 | 阻塞于 X1–X2；删除前清引用、独立提交、全量 |
 | M4-13（后置） | M4-pending 真缺口（N-M4-5 musl / N-M4-6 C23 / N-M4-7 调试 / G-M4-4 C++ 侧 / 图与矩阵） | 待开 | 逐项按三对应（图 + 不变量 + 矩阵）销项 |

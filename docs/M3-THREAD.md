@@ -3,18 +3,18 @@
 **开工先读**：本页 + [`progress-ledger.json`](progress-ledger.json) 末条 + [`M3-M4-PARALLEL.md`](M3-M4-PARALLEL.md) §十二看板。
 每片提交后同步更新本页「现场指针」、看板叙述段与账本条目；文档任务不虚报代码验证。
 
-## 一、现场指针（2026-12-17，F3-a-32 + S3 + ABI-1a 已落本地；X1 491/513=95.7%）
+## 一、现场指针（2026-12-17，X1-T0a 已推送；X1 491/513=95.7%）
 
 | 项 | 值 |
 |---|---|
-| 分支 / HEAD | `cpp-frontend` / 本笔 X1-T0a（RFC-M4-02 首批，待推；远端 `b6c0e62`） |
-| 远端 | `origin/cpp-frontend` = `b6c0e62`（RFC-M4-02 复审已推，docs-only） |
+| 分支 / HEAD | `cpp-frontend` / `2eded27`（X1-T0a + D --red 修复已推；回填笔本地待下推） |
+| 远端 | `origin/cpp-frontend` = `2eded27`（第二十五段推送，pre-push 全量 242/242 / 896.7s） |
 | 编译器源码 | `cc/cc.c` 18,861 行，sha16 `958023a287696548`（X1-T0a；cc/hir.c 444 行） |
-| 自举堆峰值 | **22,162,347 = 44.09%**（片前 21,518,982 = 42.81%，Δ +643,365 = 1,218 tryte/行 × 528 行；49% 暂停带余量 2,468,047，50% 红线余量 2,970,709） |
+| 自举堆峰值 | **22,162,347 = 44.09%**（片前 21,518,982 = 42.81%，Δ +643,365 = 991 tryte/行 × 649 行；消费侧净增 528 行 / 增删合计 538 行同过；49% 暂停带余量 2,468,047，50% 红线余量 2,970,709） |
 | X1 覆盖 | **491/513 = 95.7%**（77 个降级 C，两轨不等 0）；回退 22，UNKNOWN 0；**≥95% 门槛达成** |
-| 门禁现状 | `hir_dual` **829/0**；`cpp_ir_dual` **19/0**（X1-T0a）；`std_lock` 215/0（补账本后）；verify **33/0**（含 G 组）；spec 14/0；ownership 22/0；diffid 49/49 + 4/4 + ASan/UBSan 0；L3 stage1/2 各 29/0 + 固定点 PASS；`routeb_golden` 20/0 |
-| 已落地切片 | F3-a 前十三片 + 缺陷批 A + `off[]` 悬崖 + 降堆批 A + P2 + F3-b 三片 + F3-a-14 GLOBAL-ARRAY + F3-a-15 GLOBAL-UNKNOWN + F3-a-16 SMALL-1 + F3-a-17 CALL-POS + F3-a-18 SMALL-3 + F3-a-19 SMALL-4 + F3-a-20 SMALL-2 + F3-a-21 TERNARY + F3-a-22 DEREF-WRITE + F3-a-23 FOR-CONT + F3-a-24 AGG-ADDR + F3-a-25 SIZEOF + F3-a-26 ADDR-MEMBER-LOCAL + F3-a-27 INDEX + F3-a-28 PTRINT-CAST + F3-a-29 ARRAY-DECAY + F3-a-30 CALL-ARG-GLOBAL + F3-a-31 ADDR-DEREF + **F3-a-32 MEMBER-DOT-LOCAL** |
-| 未推 | 本笔 X1-T0a（RFC-M4-02 首批）+ D --red 锚点修复（2 笔，同批推） |
+| 门禁现状 | `hir_dual` **829/0**；`cpp_ir_dual` **19/0**（X1-T0a）；`std_lock` 215/0（补账本后）；verify **33/0**（含 G 组；`--red` 50/0）；spec 14/0；ownership 22/0；diffid 49/49 + 4/4 + ASan/UBSan 0；L3 stage1/2 各 29/0 + 固定点 PASS；`routeb_golden` 20/0 |
+| 已落地切片 | F3-a 前十三片 + 缺陷批 A + `off[]` 悬崖 + 降堆批 A + P2 + F3-b 三片 + F3-a-14 GLOBAL-ARRAY + F3-a-15 GLOBAL-UNKNOWN + F3-a-16 SMALL-1 + F3-a-17 CALL-POS + F3-a-18 SMALL-3 + F3-a-19 SMALL-4 + F3-a-20 SMALL-2 + F3-a-21 TERNARY + F3-a-22 DEREF-WRITE + F3-a-23 FOR-CONT + F3-a-24 AGG-ADDR + F3-a-25 SIZEOF + F3-a-26 ADDR-MEMBER-LOCAL + F3-a-27 INDEX + F3-a-28 PTRINT-CAST + F3-a-29 ARRAY-DECAY + F3-a-30 CALL-ARG-GLOBAL + F3-a-31 ADDR-DEREF + F3-a-32 MEMBER-DOT-LOCAL + **F3-a-33 ABI-1a**；**X1-T0a（RFC-M4-02 首批，T0a 楔子）** |
+| 未推 | 第二十五段回填笔 1 笔（`PUSH-SEGMENT-25.md` + 账本第 203 条 + 线程/看板/RFC 指针 + 全量重生成的 `cpp/c/SELFHOST-GAP-MATRIX.md`；docs-only，随下一段推） |
 
 **REC_SLAB 2187→729 记档（G-ALLOC-CLIFF 修复，F3-a-15）**：请求 19,701 → 6,579 落进既有空洞；副作用：slab 数 113→338、头开销 +4k、`rec_getv` 索引次数增（访问路径多一次两级索引）。若后续性能成瓶颈（如编译时间显著变长），再评估是否回到 2187 + 在 `rec_view_new` 里预分配足够大的连续块。**记档不行动。**
 

@@ -5,7 +5,7 @@
 [`tests/matrix/`](../tests/matrix/README.md) 有对应形状。缺一不算。
 骨架在 [`docs/arch/m4-skeleton.md`](arch/m4-skeleton.md)，硬门禁在 [`docs/hard-gates.md`](hard-gates.md) §M4。
 
-**2026-12-17 S3 合流状态**：M3 F3-a-32 收尾、X1 三前置（F3 已合并 / `hir_dual` 覆盖 489/513 = 95.3% / 堆 21,499,596 = 42.77% ≤ 49%）已满足；`X1` 实现仍未开工（待快收敛组与 MULLIT 确认后触发）；`RFC-M4-01` 已受理未实现；C 侧 ABI 语义（N-M4-2/3/4）待 M3-10；C++ 侧 ABI 与完整规范 `STD-TRV-ABI-01` 见 [`arch/abi-stability-status.md`](arch/abi-stability-status.md)。
+**2026-12-17 状态（S3 + X1-T0a）**：X1 三前置（F3 已合并 / `hir_dual` 覆盖 491/513 = 95.7% / 堆 42.81% ≤ 49%）已满足；**X1-T0a 首批已落地并推送**（`4eb4f94`，RFC-M4-02 条件绑定实现批次：生产者 `cpp/c/cpp_ir_emit.c` + 消费者 `cc/cc.c --hir` / `cc/hir.c hir_verify` 最小真实现 T1–T5/T9/T10 + `tests/cpp_ir_dual.py` 19/0；堆 22,162,347 = 44.09%；远端 `2eded27`）；X1 后续 T0b→T2 待开；`RFC-M4-01` 已受理未实现；C 侧 ABI 语义（N-M4-2/3/4）待 M3-10；C++ 侧 ABI 与完整规范 `STD-TRV-ABI-01` 见 [`arch/abi-stability-status.md`](arch/abi-stability-status.md)。
 
 **2026-12-14 用户裁决（M3 回补迁移）**：原列在 M4 的 `N-M4-1`、`N-M4-2`、`N-M4-3`、`N-M4-4`、`G-M4-1`、`G-M4-2`、`G-M4-3` 以及 `G-M4-4` 的 C 侧部分，随 M3 Typed 地基回补（F1–F5）收回 M3 销项；两条窄化缺陷 `DEF-CAST-NARROW-CONST-01` / `DEF-CAST-NARROW-STATIC-01` 并入 F1。总排期与并行纪律见 [`M3-M4-PARALLEL.md`](M3-M4-PARALLEL.md)。
 

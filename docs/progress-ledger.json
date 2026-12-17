@@ -4925,6 +4925,44 @@
     "docs"
    ],
    "decision": "用户裁决（2026-12-17）：--red D 组锚点失效是既有缺陷（clean b6c0e62 上 --red 41/1，变异未生效是假绿，违反 G-NOT-VACUOUS），单独成笔不混入 X1-T0a（审计边界独立）。修后 verify 锁 33/0（非 --red）、--red 50/0；hard-gates G-NOT-VACUOUS 补「--red 三核」。"
+  },
+  {
+   "batch": "第二十五段推送记录（2026-12-17）：X1-T0a --hir 唯一入口 + hir_verify 最小真实现 + T0a 楔子（RFC-M4-02 首批）+ G-NOT-VACUOUS --red D 锚点修复；pre-push 全量 242/242（896.7s）；X1 491/513=95.7%",
+   "commit": "本笔（第二十五段推送回填；被推的冻结笔为 4eb4f94、2eded27）",
+   "src_sha256_16": "958023a287696548",
+   "lines": 18861,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 22162347,
+   "heap_note": "源码未变（回填笔仅文档/产物记录），峰值沿用 X1-T0a 实测 22,162,347 = 44.09%（片前 21,518,982 = 42.81%，Δ +643,365；49% 暂停带余量 2,468,047，50% 红线余量 2,970,709，48.5% 余量 2,216,717）；raw 口径核正：全源码净增 649 行（654 增/5 删）→ 991 tryte/行，消费侧净增 528 行 → 1,218 tryte/行，消费侧增删合计 538 行 → 1,196 tryte/行；三种口径条件 4 上界×1.2 均 ≥ Δ（649→1,510,872；528→1,229,184；538→1,252,464）。",
+   "census": [
+    "cpp",
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 242,
+    "pass": 242,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 896.7,
+    "log": "tmp/x1t0a_push.log",
+    "note": "本段唯一一次全量：pre-push 按代码面变更分流实跑；新增 tests/cpp_ir_dual.py 套件使 241→242。"
+   },
+   "push": {
+    "remote_sha": "2eded27",
+    "time": "2026-12-17",
+    "scope": "2 笔（b6c0e62..2eded27；origin/cpp-frontend）"
+   },
+   "decision": "第二十五段推送完成。X1-T0a（4eb4f94，RFC-M4-02 首批）落地：生产者 cpp/c/cpp_ir_emit.c（TRV_CPP_IR=1 写规范文本 HIR 1，楔子 test48_div_zero main 体）+ 消费者 cc/cc.c --hir 唯一入口/hirl_boot/gen_func_hir + cc/hir.c hir_verify 最小真实现 T1–T5/T9/T10 + 构建列链 cc/hir.c 进 tricpp + tests/cpp_ir_dual.py 19/0 + verify 锁 G 组 33/0；RFC-M4-02 条件 4 修订为行数模型上界×1.2 + 绝对峰值 ≤48.5%（原 ≤200k 与 §五估算自相矛盾作废）；D --red 锚点假绿独立修复（2eded27，G-NOT-VACUOUS --red 三核入 hard-gates；--red 50 PASS/0 FAIL）；回填核正行数口径（全源码净增 649 行 vs 消费侧净增 528 vs 增删合计 538，三口径均过）；cpp_ir_dual 19/0、hir_dual 829/0、x1_preflight 491/513=95.7%、diffid 49/49+4/4+ASan 0、L3 29/0×2+固定点、std_lock 215/0、selfhost_build PASS；push 前全量 242/242（896.7s）；全量重生成 cpp/c/SELFHOST-GAP-MATRIX.md（45/RED 0）同回填。"
   }
  ]
 }

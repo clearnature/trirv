@@ -6,6 +6,7 @@
 | 文件 | 分类 | 首个错误 |
 |---|---|---|
 | `cpp_ast.c` | LINK | link error: undefined reference to 'calloc' (in ast_new) |
+| `cpp_ir_emit.c` | LINK | link error: undefined reference to 'strcmp' (in ir_streq) |
 | `cpp_lexer.c` | LINK | link error: undefined reference to 'fprintf' (in lex_error) |
 | `cpp_lower_call.c` | LINK | link error: undefined reference to 'strcmp' (in l_this_member) |
 | `cpp_lower_ctor.c` | LINK | link error: undefined reference to 'lo_strdup' (in ctor_join_params) |
@@ -50,4 +51,4 @@
 | `tricpp.c` | LINK | link error: undefined reference to 'fopen' (in read_file) |
 | `cc.c` | LINK | link error: undefined reference to 'malloc' (in arena_take_block) |
 
-合计：语法/代码面 44 / RED 0
+合计：语法/代码面 45 / RED 0
