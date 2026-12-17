@@ -15294,6 +15294,359 @@ static void gen_func(Node*f){
     emitf("JALR zero, 0(ra)");
 }
 
+
+/* ===================== X1-T0a：TRV_CPP_IR 的 Typed-HIR 文本消费者（RFC-M4-02）=====================
+ * CONSUMER 侧（M3 领地）：trirv_cc --hir in.hir out.trv 读入 HIR 1 文本（生产者是 M4 的
+ * cpp/c/cpp_ir_emit.c）。T0a 子集只支持楔子形态：单函数 main、0 形参、int 局部（字面量
+ * 初始化）、由字面量/局部与 + - * / % 构成的 return 表达式。其余形态拒绝加载。
+ * 加载即调 hir_verify（最小真实现 T1–T5/T9/T10，见 cc/hir.c）；违规非零退出、不写产物。
+ * 打印 HIRCONS fns=<n> nodes=<m> 供 tests/cpp_ir_dual.py 的防真空断言核对。
+ * 自举子集：纯 ISO C、无变长数组、无二元位运算、函数 ≤500 行。 */
+static int HIR_INPUT_MODE = 0;            /* 1 = 本轮是 --hir 输入模式（lower_function_now 走 gen_func_hir） */
+static HirCtx *HIR_HC = NULL;             /* HIR 节点池（gen_func_hir 末尾释放） */
+static HirFunction HIR_FN_LOADED;         /* 已加载的函数（单函数，T0a） */
+static HirNode *HIR_ROOT_LOADED = NULL;
+static char HIR_FN_NAME[64];
+static char HIR_SLOT_NAMES[64][64];
+static HirNode *HIR_NODES[256];
+static int HIR_NODE_N = 0;
+
+/* 在 argv 里剥掉一个开关（flags 可多处出现），返回是否出现；argc 相应减小。 */
+static int hirl_flag_strip(int *argc, char **argv, const char *flag){
+    int i, k, found = 0;
+    for(i = 1; i < *argc; i++){
+        if(!strcmp(argv[i], flag)){
+            found = 1;
+            for(k = i; k < *argc - 1; k++) argv[k] = argv[k + 1];
+            (*argc)--;
+            i--;
+        }
+    }
+    return found;
+}
+
+/* 行切词：按空格/制表符切成 token（返回个数，最多 maxt）。 */
+static int hirl_split(char *line, char *tok[], int maxt){
+    int n = 0;
+    char *p = line;
+    while(*p && n < maxt){
+        while(*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+        if(!*p) break;
+        tok[n++] = p;
+        while(*p && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') p++;
+        if(*p) *p++ = 0;
+    }
+    return n;
+}
+
+/* 十进制有符号整数解析（自举链接单元没有 strtoll/strtol；T0a 数值小）。 */
+static int hirl_num(const char *s, long long *out){
+    int neg = 0, any = 0;
+    long long v = 0;
+    if(!s || !*s) return 0;
+    if(*s == '-'){ neg = 1; s++; }
+    for(; *s; s++){
+        int d;
+        if(*s < '0' || *s > '9') return 0;
+        d = *s - '0';
+        if(v > (9223372036854775807LL - d) / 10) return 0;
+        v = v * 10 + d;
+        any = 1;
+    }
+    if(!any) return 0;
+    *out = neg ? -v : v;
+    return 1;
+}
+
+/* 类型 token → Type*（T0a：int / void / ptr / -） */
+static int hirl_tytok(const char *s, Type **out){
+    if(!strcmp(s, "-")){ *out = NULL; return 1; }
+    if(!strcmp(s, "int")){ *out = type_basic(CX.types, TY_INT); return 1; }
+    if(!strcmp(s, "void")){ *out = type_basic(CX.types, TY_VOID); return 1; }
+    if(!strcmp(s, "ptr")){ *out = type_ptr(CX.types, type_basic(CX.types, TY_INT), 0); return 1; }
+    return 0;
+}
+
+static int hirl_opcode(const char *s){
+    if(!strcmp(s, "CONST")) return H_CONST;
+    if(!strcmp(s, "LOCAL")) return H_LOCAL;
+    if(!strcmp(s, "BIN")) return H_BIN;
+    if(!strcmp(s, "SEQ")) return H_S_SEQ;
+    if(!strcmp(s, "STORE")) return H_S_STORE;
+    if(!strcmp(s, "RETURN")) return H_S_RETURN;
+    return -1;
+}
+
+static int hirl_bin_sub(const char *s, int *ok){
+    *ok = 1;
+    if(!strcmp(s, "ADD")) return H_OP_ADD;
+    if(!strcmp(s, "SUB")) return H_OP_SUB;
+    if(!strcmp(s, "MUL")) return H_OP_MUL;
+    if(!strcmp(s, "DIV")) return H_OP_DIV;
+    if(!strcmp(s, "REM")) return H_OP_MOD;
+    *ok = 0;
+    return 0;
+}
+
+static void hirl_verify_sink(void *sink, const char *msg){
+    (void)sink;
+    fprintf(stderr, "trirv_cc: --hir 校验：%s\n", msg);
+}
+
+/* 读 HIR 1 文本 → 校验 → 伪造一条 N_FUNC 挂进 FNS/DEFER_FNS（主流程的尾部全复用）。
+ * 返回 0 = 成功；非 0 = 失败（调用方在 main 里直接 return 1，不写产物）。 */
+static int hirl_boot(const char *path){
+    FILE *fp;
+    char line[1024], *tok[16];
+    int n, got_hdr = 0, got_func = 0, got_root = 0, got_end = 0;
+    int ret_void = 0;
+    int i;
+    HirDiag dg;
+    Type *ret_ty;
+    Node *f;
+    fp = fopen(path, "r");
+    if(!fp){ fprintf(stderr, "trirv_cc: --hir 打不开 '%s'\n", path); return 1; }
+    HIR_HC = hir_ctx_new(CX.types);
+    if(!HIR_HC){ fclose(fp); fprintf(stderr, "trirv_cc: --hir HIR ctx oom\n"); return 1; }
+    memset(&HIR_FN_LOADED, 0, sizeof HIR_FN_LOADED);
+    HIR_NODE_N = 0;
+    HIR_ROOT_LOADED = NULL;
+    while(fgets(line, sizeof line, fp)){
+        n = hirl_split(line, tok, 16);
+        if(n == 0) continue;
+        if(!got_hdr){
+            if(n != 2 || strcmp(tok[0], "HIR") || strcmp(tok[1], "1")){
+                fprintf(stderr, "trirv_cc: --hir 首行须为 'HIR 1'\n");
+                fclose(fp); return 1;
+            }
+            got_hdr = 1;
+            continue;
+        }
+        if(got_end){
+            if(!strcmp(tok[0], "HIR")) continue;
+            fprintf(stderr, "trirv_cc: --hir ENDFUNC 之后有多余内容\n");
+            fclose(fp); return 1;
+        }
+        if(!strcmp(tok[0], "FUNC")){
+            long long np = 0, va = 0, st = 0;
+            if(got_func){ fprintf(stderr, "trirv_cc: --hir T0a 仅支持单函数\n"); fclose(fp); return 1; }
+            if(n != 6 || !hirl_num(tok[3], &np) || !hirl_num(tok[4], &va) || !hirl_num(tok[5], &st)){
+                fprintf(stderr, "trirv_cc: --hir FUNC 行格式错\n"); fclose(fp); return 1;
+            }
+            if(np != 0 || va != 0 || st != 0){
+                fprintf(stderr, "trirv_cc: --hir T0a 仅支持 0 形参/非变参/外部 main（got nparams=%lld variadic=%lld static=%lld）\n", np, va, st);
+                fclose(fp); return 1;
+            }
+            if(!strcmp(tok[2], "int")) ret_void = 0;
+            else if(!strcmp(tok[2], "void")) ret_void = 1;
+            else { fprintf(stderr, "trirv_cc: --hir T0a 返回类型仅支持 int/void\n"); fclose(fp); return 1; }
+            if(strlen(tok[1]) >= sizeof HIR_FN_NAME){ fprintf(stderr, "trirv_cc: --hir 函数名过长\n"); fclose(fp); return 1; }
+            strcpy(HIR_FN_NAME, tok[1]);
+            HIR_FN_LOADED.name = HIR_FN_NAME;
+            got_func = 1;
+            continue;
+        }
+        if(!strcmp(tok[0], "SLOT")){
+            long long idx = 0, al = 0;
+            Type *st = NULL;
+            if(!got_func){ fprintf(stderr, "trirv_cc: --hir SLOT 位置错\n"); fclose(fp); return 1; }
+            if(n != 6 || !hirl_num(tok[1], &idx) || !hirl_num(tok[4], &al)){
+                fprintf(stderr, "trirv_cc: --hir SLOT 行格式错\n"); fclose(fp); return 1;
+            }
+            if(strcmp(tok[2], "local") || strcmp(tok[3], "int")){
+                fprintf(stderr, "trirv_cc: --hir T0a SLOT 仅支持 local int（got %s %s）\n", tok[2], tok[3]);
+                fclose(fp); return 1;
+            }
+            if(idx != HIR_FN_LOADED.nslots || HIR_FN_LOADED.nslots >= 64){
+                fprintf(stderr, "trirv_cc: --hir SLOT 编号不连续或超上限\n"); fclose(fp); return 1;
+            }
+            if(strlen(tok[5]) >= sizeof HIR_SLOT_NAMES[0]){ fprintf(stderr, "trirv_cc: --hir SLOT 名过长\n"); fclose(fp); return 1; }
+            strcpy(HIR_SLOT_NAMES[HIR_FN_LOADED.nslots], tok[5]);
+            st = type_basic(CX.types, TY_INT);
+            if(hir_slot_new(&HIR_FN_LOADED, st, H_SLOT_LOCAL, (int)al) < 0){
+                fprintf(stderr, "trirv_cc: --hir 槽表分配失败\n"); fclose(fp); return 1;
+            }
+            continue;
+        }
+        if(!strcmp(tok[0], "NODE")){
+            long long id = 0, sl = -1, lo = 0, ai = -1, bi = -1, ci = -1;
+            int op, subok = 1, kids[3], ki;
+            Type *nt = NULL;
+            HirNode *hx;
+            if(!got_func){ fprintf(stderr, "trirv_cc: --hir NODE 在 FUNC 之前\n"); fclose(fp); return 1; }
+            if(n != 10 || !hirl_num(tok[1], &id) || !hirl_num(tok[5], &sl) || !hirl_num(tok[6], &lo)
+               || !hirl_num(tok[7], &ai) || !hirl_num(tok[8], &bi) || !hirl_num(tok[9], &ci)){
+                fprintf(stderr, "trirv_cc: --hir NODE 行格式错\n"); fclose(fp); return 1;
+            }
+            if(id != HIR_NODE_N || HIR_NODE_N >= 256){
+                fprintf(stderr, "trirv_cc: --hir NODE 编号不连续或超上限\n"); fclose(fp); return 1;
+            }
+            op = hirl_opcode(tok[2]);
+            if(op < 0){ fprintf(stderr, "trirv_cc: --hir 未知 op '%s'\n", tok[2]); fclose(fp); return 1; }
+            if(!hirl_tytok(tok[4], &nt)){ fprintf(stderr, "trirv_cc: --hir 未知类型 token '%s'\n", tok[4]); fclose(fp); return 1; }
+            kids[0] = (int)ai; kids[1] = (int)bi; kids[2] = (int)ci;
+            for(ki = 0; ki < 3; ki++){
+                if(kids[ki] == -1) continue;
+                if(kids[ki] < 0 || kids[ki] >= (int)id){
+                    fprintf(stderr, "trirv_cc: --hir 子节点引用越界或非后序\n"); fclose(fp); return 1;
+                }
+            }
+            if(op == H_BIN){
+                int bs = hirl_bin_sub(tok[3], &subok);
+                if(!subok || kids[0] < 0 || kids[1] < 0){
+                    fprintf(stderr, "trirv_cc: --hir BIN sub 非法或缺操作数\n"); fclose(fp); return 1;
+                }
+                hx = hir_bin(HIR_HC, bs, HIR_NODES[kids[0]], HIR_NODES[kids[1]]);
+                if(!hx){ fclose(fp); return 1; }
+                hx->ty = nt ? nt : type_basic(CX.types, TY_INT);
+            } else {
+                if(strcmp(tok[3], "-")){ fprintf(stderr, "trirv_cc: --hir op %s 不应带 sub\n", tok[2]); fclose(fp); return 1; }
+                hx = hir_stmt(HIR_HC, op, NULL, NULL, NULL);
+                if(!hx){ fclose(fp); return 1; }
+                hx->ty = nt;
+                if(op == H_CONST){
+                    HirWord w;
+                    memset(&w, 0, sizeof w);
+                    w.lo = (unsigned long long)lo;
+                    hx->u.w = w;
+                } else if(op == H_LOCAL){
+                    if(sl < 0 || sl >= HIR_FN_LOADED.nslots){ fprintf(stderr, "trirv_cc: --hir LOCAL 槽号越界\n"); fclose(fp); return 1; }
+                    hx->u.slot = (int)sl;
+                }
+                hx->a = kids[0] >= 0 ? HIR_NODES[kids[0]] : NULL;
+                hx->b = kids[1] >= 0 ? HIR_NODES[kids[1]] : NULL;
+                hx->c = kids[2] >= 0 ? HIR_NODES[kids[2]] : NULL;
+            }
+            HIR_NODES[HIR_NODE_N++] = hx;
+            continue;
+        }
+        if(!strcmp(tok[0], "ROOT")){
+            long long rid = -1;
+            if(n != 2 || !hirl_num(tok[1], &rid) || rid < 0 || rid >= HIR_NODE_N){
+                fprintf(stderr, "trirv_cc: --hir ROOT 行格式错\n"); fclose(fp); return 1;
+            }
+            HIR_ROOT_LOADED = HIR_NODES[rid];
+            got_root = 1;
+            continue;
+        }
+        if(!strcmp(tok[0], "ENDFUNC")){ got_end = 1; continue; }
+        fprintf(stderr, "trirv_cc: --hir 未知行 '%s'\n", tok[0]);
+        fclose(fp); return 1;
+    }
+    fclose(fp);
+    if(!got_hdr || !got_func || !got_root || !got_end){
+        fprintf(stderr, "trirv_cc: --hir 内容不完整（hdr=%d func=%d root=%d end=%d）\n", got_hdr, got_func, got_root, got_end);
+        return 1;
+    }
+    ret_ty = type_basic(CX.types, ret_void ? TY_VOID : TY_INT);
+    HIR_FN_LOADED.fty = type_func(CX.types, ret_ty, NULL, 0, 0);
+    HIR_FN_LOADED.body = HIR_ROOT_LOADED;
+    HIR_FN_LOADED.is_static = 0;
+    hir_diag_init(&dg, hirl_verify_sink, NULL);
+    i = hir_verify(&HIR_FN_LOADED, &dg);
+    if(i != 0){
+        fprintf(stderr, "trirv_cc: --hir hir_verify 拒绝（%d 条违规）\n", i);
+        return 1;
+    }
+    f = nnew(N_FUNC);
+    f->s = HIR_FN_NAME;
+    f->fx->rettype = "int";
+    f->fx->ret_adt = ret_ty;
+    f->fx->nparams = 0;
+    f->fx->variadic = 0;
+    f->fx->is_static = 0;
+    f->fx->fbody = nnew(N_BLOCK);          /* 非 NULL：deferred 循环与 lower_function_now 的入口条件 */
+    f->fx->params = NULL;
+    f->fx->ptypes = NULL;
+    f->fx->ptypes_adt = NULL;
+    { int fi = SYM.NFN;
+      SYM.FNS = grow(SYM.FNS, &SYM.CAPFN, SYM.NFN, sizeof(Node*));
+      SYM.FNS[SYM.NFN++] = f;
+      GROW(SYM.DEFER_FNS, SYM.CAPDEFER, SYM.NDEFER, int);
+      SYM.DEFER_FNS[SYM.NDEFER++] = fi;
+    }
+    fprintf(stderr, "HIRCONS fns=1 nodes=%d\n", HIR_NODE_N);
+    HIR_INPUT_MODE = 1;
+    return 0;
+}
+
+/* HIR 语句链是否以 H_S_RETURN 收尾（镜像 ends_with_return 的 AST 判定）。 */
+static int hirl_ends_return(HirNode *n){
+    if(!n) return 0;
+    if(n->op == H_S_RETURN) return 1;
+    if(n->op == H_S_SEQ && n->b) return hirl_ends_return(n->b);
+    return 0;
+}
+
+/* X1-T0a 消费者发射：镜像 gen_func 的 T0a 子集（0 形参、无调用、无 VMT/sret/variadic、
+ * int 局部按 gen_func 同一套 pp_set + reg_alloc_persistent 分配寄存器；帧布局/序言/尾声
+ * 只在 hascall||spill||ns||fspill 时发出）。函数体走既有 hr_emit_expr。 */
+static void gen_func_hir(Node *f){
+    int i, pscope, spill = 0, ns = 0, need_frame, r;
+    memset(CG.USEDREG, 0, sizeof(CG.USEDREG));
+    CG.NLOC = 0; CG.CMPD_USED = 0; CG.NLOOP = 0;
+    CG.CURFN = f->s; CG.NFIXED = 0;
+    CG.HIR_CALL_DEPTH = 0; CG.NVMTV = 0;
+    for(i = 0; i < 256; i++) CG.VLA_MARK[i] = -1;
+    CG.NBLK = 0; CG.NGOTOL = CG.NGOTOG = 0;
+    CG.NSCOPE = 0; scope_new(-1); pscope = scope_new(0); CG.CUR_SCOPE = pscope;
+    CG.FUNC_EPILOGUE = newlbl("epi");
+    CG.FUNC_SRET = 0; CG.FUNC_RET_BYTES = 0;
+    CG.FUNC_RET_ADT = type_basic(CX.types, TY_INT);
+    CG.FUNC_RET_BITW = 0; CG.FUNC_RET_BITS = 0; CG.FUNC_RET_BOOL = 0;
+    CG.FUNC_SRET_LOC = -1;
+    pp_set(1, 0);                          /* 叶子、0 形参：池 = a0..a7、PP_SAVED=0 */
+    for(i = 0; i < HIR_FN_LOADED.nslots; i++){
+        LocVar *v = loc_new();
+        v->name = HIR_SLOT_NAMES[i];
+        v->ty = "int";
+        v->adt = HIR_FN_LOADED.slots[i].ty;
+        v->scope = pscope;
+        v->spilled = 0;                    /* T0a 槽只收 int 局部（同 collect_decls 的非落栈规则） */
+    }
+    for(i = 0; i < CG.NLOC; i++){
+        if(CG.LOC[i].is_static) continue;
+        if(CG.LOC[i].spilled) continue;
+        if(CG.LOC[i].reg > 0) continue;
+        r = reg_alloc_persistent();
+        if(r < 0) CG.LOC[i].spilled = 1; else CG.LOC[i].reg = r;
+    }
+    for(i = 0; i < CG.NLOC; i++) if(!CG.LOC[i].is_static && CG.LOC[i].spilled){
+        CG.LOC[i].off = spill;
+        spill += (int)type_size(CG.LOC[i].adt);
+    }
+    CG.CC_N = 0;
+    CG.FSPILL_OFF = -1;
+    CG.CSAVE_OFF = 0;
+    CG.ARG_OFF = TPOOL_CAP * 9;
+    CG.ARG_SZ = 8 * 9;
+    CG.SRET_BASE = 0;
+    need_frame = (spill > 0) || (ns > 0);
+    CG.CUR_FRAME = need_frame ? (18 + spill) : -1;
+    if(need_frame){
+        emit_ldst("SW", 8, 0, 2);
+        emit_ri("ADDI", FP, SP, 18);
+        if((18 + spill) <= 1093) emit_ri("ADDI", SP, SP, 18 + spill);
+        else { load_imm(SCRATCH, 18 + spill); emit_rr("ADD", SP, SP, SCRATCH); }
+    }
+    CG.TDN = 0;
+    CG.TN = 7;
+    for(r = 10; r < 18; r++)
+        if(!CG.USEDREG[r] && CG.TN < TPOOL_CAP) CG.TPOOL[CG.TN++] = r;
+    CG.TY_ANNOT = 1;
+    hr_emit_expr(HIR_ROOT_LOADED);
+    CG.TY_ANNOT = 0;
+    if(!hirl_ends_return(HIR_ROOT_LOADED)) emit_ri("ADDI", 10, ZERO, 0);
+    lbl(CG.FUNC_EPILOGUE);
+    if(need_frame){
+        emit_ri("ADDI", SP, FP, -18);
+        emit_ldst("LW", 8, 0, 2);
+    }
+    emitf("JALR zero, 0(ra)");
+    free(HIR_FN_LOADED.slots); HIR_FN_LOADED.slots = NULL;
+    if(HIR_HC){ hir_ctx_free(HIR_HC); HIR_HC = NULL; }
+}
+
 /* ===================== 汇编器：文本 -> 20-trit 机器码 ===================== */
 typedef struct { char*name; int idx; } Label;
 /* 0.1.20：标签名→LABS 下标开放寻址哈希。自举 stage2 的 assemble_all
@@ -16193,7 +16546,7 @@ static void lower_function_now(Node*f,int fnsidx){
         fprintf(stderr,"AST too deep (>%d) in function '%s'\n",AST_DEPTH_MAX,f->s?f->s:"?");
         exit(1);
     }
-    gen_func(f);
+    if(HIR_INPUT_MODE) gen_func_hir(f); else gen_func(f);
     /* 不在此 err_gate：流式下降把 gen 插进 parse 流，若在第一个 gen 期诊断后
        立刻退出，会截断后续函数的解析期诊断（多错误恢复契约要求一次报全）。
        产物安全由 parse_program 之后的统一 err_gate 保证——它在任何写出之前。 */
@@ -18022,6 +18375,8 @@ static void cx_init(void){
 
 int main(int argc,char**argv){
     cx_init();
+    { int hm0 = hirl_flag_strip(&argc, argv, "--hir"); if(hm0) HIR_INPUT_MODE = 2; }
+    { int hm = hirl_flag_strip(&argc, argv, "--hir"); (void)hm; }
     { const char*st=getenv("TRV_REC_SELFTEST");          /* M3-3c A08 白盒探针 */
       if(st&&*st) return rec_tsrc_selftest()?90:0; }
     { const char*st=getenv("TRV_HIR_SELFTEST");          /* M3-3c A12/A13/A15 白盒探针：层 1 + 层 2 + 阶段判定 */
@@ -18112,6 +18467,10 @@ int main(int argc,char**argv){
         PP.PP_INC[PP.NPPINC++]=pp_strdup(ib);
         free(d1); free(d2);
     }
+    if(HIR_INPUT_MODE == 2){
+        if(hirl_boot(argv[1])) return 1;
+        CG.IS_TRVO = strlen(argv[2])>5 && !strcmp(argv[2]+strlen(argv[2])-5,".trvo");
+    } else {
     {   /* 拼接所有源文件 */
         long total=0;
         int *sizes=malloc(sizeof(int)*(size_t)argc);
@@ -18165,6 +18524,7 @@ int main(int argc,char**argv){
            不是 1b-1-release 的增量回收——本批没有语句/声明边界的段释放、计数或复用。） */
         { int si; for(si=0;si<LEX.NSEG;si++){ free(LEX.SEG[si].tok); LEX.SEG[si].tok=NULL; LEX.SEG[si].cap=0; LEX.SEG[si].base=0; } }
         LEX.NSEG=0; LEX.NTOK=0;
+    }
     }
     /* 能力闸门：未实现特性直接拒绝，交由统一后端回退到 Python 参考实现。
      * struct 按值传参/返回已于 2026-11-19 实现（见 gen_func 的 prologue 拷贝与

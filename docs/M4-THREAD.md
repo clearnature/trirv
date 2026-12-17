@@ -11,7 +11,7 @@
 | W1b 换底 | **已合流**（`9eadbd4` + `487ce0b`）：`cpp/c/cpp_types.h:14` `typedef Type CType;`，`cpp_types.c` 构造函数走 `type_basic/ptr/ref`；census **C 0 / D 0**（总 412：A 84 B 73 E 255）；「W1b 未开始 / 只读盘点」不成立 |
 | RFC-M4-02 | **已受理（2026-12-17 M3 侧复核通过，条件绑定实现批次）**——X1-T0 前置（Typed-HIR 外部输入边界：`tricpp → .hir → trirv_cc --hir`）；首批 = T0a 楔子 `test48_div_zero`，生产者+消费者同批带 `RFC-M4-02`，受理条件见 RFC §七 |
 | RFC-M4-01 | **已受理（2026-12-14 重提后复审通过，条件绑定实现批次）**——不是「被打回待补齐重提」；§六打回 → §七补材料 → §八受理。实现未开始（RFC 索引落地提交 `——`；`cc/hir.h` 无 `H_S_UNWIND`/`H_S_CATCH`；无 `tests/cpp_eh_dual.py`） |
-| X1 合同 | 已冻结（`95efa97`，[`arch/x1-contract.md`](arch/x1-contract.md)）；**实现未开工**，前置 `hir_dual` 覆盖 ≥95% 现为 **95.7%**（491/513；合同里 4.5% / 看板 M4-08 行 54/513=10.5% 是旧读数，已校准）；2026-12-17 S3 合流后校准（三前置全满足，见 [`arch/abi-stability-status.md`](arch/abi-stability-status.md)）；RFC-M4-02 已受理（条件绑定，首批 T0a） |
+| X1 合同 | 已冻结（`95efa97`，[`arch/x1-contract.md`](arch/x1-contract.md)）；**T0a 首批已落地（X1-T0a，RFC-M4-02）**：`TRV_CPP_IR=1`（生产者 `cpp/c/cpp_ir_emit.c`）→ `.hir` → `trirv_cc --hir`（消费者 `cc/cc.c` + `cc/hir.c` `hir_verify` 最小真实现 T1–T5/T9/T10），楔子 `test48_div_zero` 两轨 `.trv` 逐字节相同；前置 `hir_dual` 覆盖 **95.7%**（491/513）；RFC-M4-02 条件 4 修订为行数模型上界×1.2 + 绝对峰值 ≤48.5%（2026-12-17） |
 | X2 | T1/T1p/T2 分级开闸（5+7+6 例），阻塞于 X1 |
 | W4 | oracle 已冻结（`cecf8b4`）；W4a Python 引用已收（`tools/audit_iter.py` 需 `TRV_LEGACY_PY_FRONTEND=1`）；`cpp/src` 目录与 `transpiler.py` 仍在（被若干 tests/tools 引用），删除阻塞于 X1–X2，且须独立批 + 全量 |
 | M4-pending 真缺口 | 见 §三盘点；`N-M4-1..4` / `G-M4-1..3` / `G-M4-4` C 侧已收回 M3（仍待 M3-10） |

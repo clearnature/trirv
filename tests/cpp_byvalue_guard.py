@@ -60,7 +60,8 @@ int main() { T a(5); W w(a); return 0; }
 def build_cport(out):
     binp = os.path.join(out, "tricpp")
     srcs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "*.c")))
-    srcs += [os.path.join(ROOT, "cc", "type.c"), os.path.join(ROOT, "cc", "arena.c")]
+    srcs += [os.path.join(ROOT, "cc", "type.c"), os.path.join(ROOT, "cc", "arena.c"),
+             os.path.join(ROOT, "cc", "hir.c")]
     r = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
                         os.path.join(ROOT, "cpp", "c"), "-I", os.path.join(ROOT, "cc"), "-o", binp] + srcs,
                        capture_output=True, text=True, timeout=120)

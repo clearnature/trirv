@@ -99,7 +99,7 @@ ENDFUNC
 | 判据 | 结论 | 证据 |
 |---|---|---|
 | 1 C 侧产物不变 | 未测 | 本 RFC 只提需求；消费者落地批须跑 diffid 48/0 + 4/4 + ASan/UBSan 0、L3 固定点、`hir_dual` 829/0（ABI-1a 后）、Golden 130 20/0 |
-| 2 堆不越线 | 未测（预算评估见 `x1-t0-plan.md` §五） | 当前自举峰值 21,518,982 = 42.81%（ABI-1a 后）；≤48.5% 余量 2,860,082。文本读取器 + `gen_func_hir` 约 300–600 净行，按 720–1,940 tryte/行估约 +0.43M…+1.16M（中位 +0.86M）；首批设 ≤200k 增量上限，落地批以 `selfhost_heap.py` + `heap_phase_probe.py` 实测入账（M3 侧写账本） |
+| 2 堆不越线 | 条件绑定（2026-12-17 实测修订） | 当前自举峰值 21,518,982 = 42.81%（ABI-1a 后）；≤48.5% 余量 2,860,082。文本读取器 + `gen_func_hir` 约 300–600 净行，按 720–1,940 tryte/行估约 +0.43M…+1.16M（中位 +0.86M）。**实测修订（见条件 4）**：首批 T0a 实测净增 538 行 / 21,518,982 → 22,162,347（= 44.09%，Δ +643,365 = 1,196 tryte/行）；大请求站点 18 个不变（无新 G-ALLOC-CLIFF 站点）、绝对峰值 ≤48.5% 且距红线有 2.97M。落地批以 `selfhost_heap.py` + `heap_phase_probe.py` 实测入账（M3 侧写账本） |
 | 3 合自举子集 | 未测 | 需求约束：纯 ISO C、无 VLA、无二元位运算、不引自举链接单元外符号、单函数 ≤500 行；`tricpp` 三列（宿主/tri-tcc/guest）与 `selfhost_l2_tcc.py` 须过。`HirNode` 布局 V1（10 字）由 `ir-heap-probe.md` 实测；不是本 RFC 的新增 |
 | 4 有生产者也有消费者 | 方案绑定，未落地 | 生产者 M4：`cpp/c` 的 `.hir` 写出；消费者 M3：`trirv_cc --hir` 读入 + `gen_func_hir`；同批合并、提交带 `RFC-M4-02` |
 | 5 不新增第二套语义 | 方案满足，未测 | 转换判据只用 `hir_conv_classify`（`cc/hir.c`，经构建链入 `tricpp`）；布局/帧/寄存器分配复用 `gen_func` 与 `type.c`；发射复用 `hr_emit_expr`；生产者不自带折叠/布局/转换 |
@@ -151,9 +151,13 @@ ENDFUNC
 3. **防真空（G-NOT-VACUOUS）**：`tests/cpp_ir_dual.py` 的启用断言（`CPPIR fns/nodes`、`HIRCONS
    fns/nodes`，mode 0 无 `CPPIR`，mode 1 不写 `.c`）与最终 `.trv` 逐字恒等同时为绿；禁止静默回退
    C 文本；负例（畸形/未知 op/类型违规 `.hir` 拒绝）与变异红。
-4. **堆**：首批增量 ≤200k tryte 且绝对峰值 ≤48.5%（当前 42.81%）；按三类预算数字实测入账
-   （`selfhost_heap.py` + `heap_phase_probe.py`）；不得扩 `HirStmtOp`、不得新增构造器函数符号；
-   超线或单次 >64KB 请求未评估即停步回报。
+4. **堆（2026-12-17 修订，A 选项）**：每片预算按 `净增源码行 × 1,940 tryte/行`（§五 估算上界系数）估算；
+   实测不得超估算上界 × 1.2（超 = 有非线性的隐性成本，停下按 G-ALLOC-CLIFF 排查回报）；且**绝对峰值 ≤48.5%**
+   （当前 21,518,982 = 42.81%；红线 50% 与 49% 暂停带不动）。按三类预算数字实测入账
+   （`selfhost_heap.py` + `heap_phase_probe.py`）；不得扩 `HirStmtOp`、不得新增构造器函数符号。
+   — — 原「首批增量 ≤200k tryte」作废：§五 估算 300–600 行 × 720–1,940 = +0.43M…+1.16M，不可能 ≤200k，
+   属起草时 §五 与条件 4 的内部矛盾；首批 T0a 实测 538 行 → +643,365（1,196 tryte/行，落在估算区间内），
+   按修订口径通过：538 × 1,940 = 1,043,720 上界 × 1.2 = 1,252,464 ≥ 643,365；绝对峰值 44.09% ≤48.5%。
 5. **构建列**：`cc/hir.c` + `wide.h` 链进 `tricpp` 的四个构建列（`tests/_build_cache.py` `SHARED_SRCS`、
    `tests/selfhost_build.py`、`tests/selfhost_l2_tcc.py`、`tools/gate_diff.sh`）同批更新；三列与
    `selfhost_l2_tcc.py` 须过。

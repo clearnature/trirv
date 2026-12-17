@@ -4882,6 +4882,29 @@
     "scope": "1 笔（7899e79..1b6821c；origin/cpp-frontend）"
    },
    "decision": "第二十四段推送完成。ABI-1a 落地（X1 489/513=95.3% → 491/513=95.7%，+2；回退 24→22、UNKNOWN 0；var-local:agg 8→6、assign-lvalue:deref:agg 1→0；堆 42.81% Δ+19,386）；X1-T0 预备 + RFC-M4-02 草案（docs-only，待 M3 复核）；push 前全量 241/241（834.1s）。"
+  },
+  {
+   "batch": "X1-T0a（RFC-M4-02 首批，2026-12-17）：Typed-HIR 外部输入边界首片——生产者 cpp/c/cpp_ir_emit.c（TRV_CPP_IR=1 时 tricpp 写规范文本 .hir，楔子 test48_div_zero 的 main 体：int 局部<-非负字面量 + return 二元表达式，+ - * / %；越界形态非零拒绝不写产物）+ 消费者 cc/cc.c（--hir 唯一入口、hirl_boot 逐行加载 HIR 1、打印 HIRCONS fns=1 nodes=8、调 hir_verify）+ cc/hir.c（hir_verify 最小真实现 T1–T5/T9/T10，返回违规条数非 -1）+ gen_func_hir（复用 pp_set/寄存器池/帧布局/序言尾声 + 既有 hr_emit_expr）；构建列链 cc/hir.c 进 tricpp（_build_cache SHARED_SRCS、selfhost_build、selfhost_l2_tcc、gate_diff.sh、cpp_byvalue_guard）；tests/cpp_ir_dual.py 19 项（双轨字节恒等 + CPPIR/HIRCONS 防真空 + 负例 + 变异红）；verify 锁 G 组；RFC-M4-02 条件 4 修订为行数模型上界×1.2 + 绝对峰值 ≤48.5%（原 ≤200k 与 §五 估算自相矛盾作废）",
+   "commit": "本笔（X1-T0a / RFC-M4-02）",
+   "src_sha256_16": "958023a287696548",
+   "lines": 18861,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 22162347,
+   "heap_note": "峰值 22,162,347 / 50,266,112 = 44.09%（片前 21,518,982 = 42.81%，Δ +643,365 = 1.28 点；净增源码 528 行（cc/cc.c +361、cc/hir.c +168 等）→ 1,218 tryte/行；按条件 4 修订口径 538×1,940=1,043,720 上界×1.2=1,252,464 ≥ 643,365，绝对峰值 ≤48.5% 且 49% 暂停带余量 2,468,047、50% 红线余量 2,970,709；heap_phase_probe 大请求站点 18 个（上一轮 19→无新增）、事件 114 次、brk 增长 69 次——非 G-ALLOC-CLIFF 悬崖，是源码行量线性成本。",
+   "census": [
+    "cc",
+    "cpp",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "用户裁决（2026-12-17）：接受 +643,365（选项 1）——绝对峰值 44.09% 距 48.5% 有 2.22M 余量、大请求站点 18 个无新增、538 行×1,196 tryte/行与既有模型吻合（源码线性成本非分配悬崖）。RFC-M4-02 条件 4 原「首批 ≤200k」与 §五「300–600 行 × 720–1,940 = +0.43M…+1.16M」内部矛盾 → 修订为「按 净增源码行×1,940 tryte/行 估算上界；实测不得超上界×1.2（超即有非线性隐性成本，停下按 G-ALLOC-CLIFF 排查）；绝对峰值 ≤48.5%」，红线 48.5/49/50 不动；x1-t0-plan §五 加注作废说明。实测：cpp_ir_dual 19/0（两轨 .trv 逐字节相同 + CPPIR fns=1 nodes=8 + HIRCONS fns=1 nodes=8 + 5 负例 + 变异红）；hir_dual 829/0、x1_preflight 491/513=95.7% 无回归；diffid 目标层 49/49 相同+链接 4/4+ASan/UBSan 0；L3 stage1/2 29/0+固定点 PASS；verify 33/0、spec 14/0、ownership 22/0；selfhost_build PASS；std_lock 214/1（唯一账本指纹项待本笔）。D 组 --red 变异锚点失效（既有缺陷：关 NONE 分支后 ts=0 仍被 ts<sp->ts_lo 兜住 → 假绿 41/1）按裁决单独提交修复（同批 commit 2），G-NOT-VACUOUS 补充入 hard-gates。"
   }
  ]
 }

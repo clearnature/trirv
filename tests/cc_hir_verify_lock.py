@@ -323,6 +323,50 @@ def main():
     check("F 钩子报告带覆盖面口径（l1recs）——「全绿」要说清看了多少条",
           "l1recs=%d" in src_now)
 
+    # ---------- G. RFC-M4-02：hir_verify 最小真实现（T1–T5/T9/T10） ----------
+    # G1 源锁：cc/hir.c 不再是 `(void)fn; (void)dg; return -1;` 的 stub，且判据族在源内。
+    hir_src_path = os.path.join(ROOT, "cc", "hir.c")
+    hir_src = open(hir_src_path).read()
+    hir_stub = re.search(r"int hir_verify\([^)]*\)\s*\{\s*\(void\)fn;\s*\(void\)dg;\s*return -1;", hir_src) is not None
+    hir_rules = all(k in hir_src for k in ("T1 ", "T2 ", "T3 ", "T4 ", "T5 ", "T9 ", "T10 ",
+                                           "hir_conv_classify("))
+    check("G hir_verify 最小真实现：cc/hir.c 非 stub 且 T1–T5/T9/T10 判据在源内",
+          (not hir_stub) and hir_rules, "stub=%r rules=%r" % (hir_stub, hir_rules))
+
+    probe_src = (
+        "#include <stdio.h>\n#include <string.h>\n"
+        "#include \"wide.h\"\n#include \"arena.h\"\n#include \"type.h\"\n#include \"hir.h\"\n"
+        "int main(void){\n"
+        "    TypeCtx *ty=type_ctx_new(NULL);\n"
+        "    Type *it=type_basic(ty,TY_INT); Type *pt=type_ptr(ty,it,0);\n"
+        "    HirCtx *hc=hir_ctx_new(ty); HirWord w; memset(&w,0,sizeof w);\n"
+        "    HirNode *c=hir_const(hc,it,w); HirFunction fn; memset(&fn,0,sizeof fn);\n"
+        "    fn.fty=type_func(ty,it,NULL,0,0);\n"
+        "    fn.body=hir_stmt(hc,H_S_RETURN,c,NULL,NULL);\n"
+        "    int good=hir_verify(&fn,NULL);\n"
+        "    fn.body=hir_stmt(hc,H_S_IF,hir_const(hc,pt,w),NULL,NULL);\n"
+        "    int bad=hir_verify(&fn,NULL);\n"
+        "    printf(\"HV %d %d\\n\",good,bad);\n"
+        "    return (good==0 && bad>0)?0:1;\n}\n")
+    gdir = os.path.join(_bootstrap.run_dir(), "hirv_probe")
+    os.makedirs(gdir, exist_ok=True)
+    gprobe = os.path.join(gdir, "probe.c")
+    with open(gprobe, "w") as fp:
+        fp.write(probe_src)
+    gbin = os.path.join(gdir, "probe")
+    rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", os.path.join(ROOT, "cc"),
+                         "-I", os.path.join(ROOT, "cpp", "c", "port_host"),
+                         "-o", gbin, gprobe, hir_src_path,
+                         os.path.join(ROOT, "cc", "type.c"), os.path.join(ROOT, "cc", "arena.c")],
+                        capture_output=True, text=True)
+    if rb.returncode == 0:
+        rr = subprocess.run([gbin], capture_output=True, text=True)
+        check("G hir_verify 行为探针：良型返回 0、类型违规返回 >0（HV 0 N，N>0）",
+              rr.returncode == 0 and re.search(r"HV 0 [1-9][0-9]*", rr.stdout) is not None,
+              "rc=%d out=%r" % (rr.returncode, rr.stdout[-120:]))
+    else:
+        check("G hir_verify 行为探针构建", False, rb.stderr[-260:])
+
     # ---------- D. 能红自证：三种注入各必须被报出 ----------
     if "--red" in sys.argv:
         base = text
@@ -425,6 +469,32 @@ def main():
                 check("D 红自证：层 2 变异体构建成功（rc=%d）" % rb2.returncode, False, rb2.stderr[-200:])
         else:
             check("D 红自证：层 1 变异体构建成功（rc=%d）" % rb.returncode, False, rb.stderr[-200:])
+
+        # G-red：把 cc/hir.c 的 T9 条件判据关掉，行为探针必须变红（violation 归 0）
+        import shutil as _sh
+        dg = os.path.join(_bootstrap.run_dir(), "hirv_gred")
+        _sh.rmtree(dg, ignore_errors=True)
+        _sh.copytree(os.path.join(ROOT, "cc"), dg)
+        gp = os.path.join(dg, "hir.c")
+        hsrc = open(gp, encoding="utf-8").read()
+        hmut = hsrc.replace('if (n->a && !hv_int_ty(n->a->ty)) hv_bad(c, "T9 条件须为整数标量");',
+                            'if (0 && n->a && !hv_int_ty(n->a->ty)) hv_bad(c, "T9 条件须为整数标量");')
+        check("G-red 变异生效：cc/hir.c 的 T9 条件判据被关掉", hmut != hsrc)
+        with open(gp, "w", encoding="utf-8") as fp:
+            fp.write(hmut)
+        gbin2 = os.path.join(dg, "probe")
+        rb2 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", dg,
+                              "-I", os.path.join(ROOT, "cpp", "c", "port_host"),
+                              "-o", gbin2, gprobe, gp,
+                              os.path.join(dg, "type.c"), os.path.join(dg, "arena.c")],
+                             capture_output=True, text=True)
+        if rb2.returncode == 0:
+            rr2 = subprocess.run([gbin2], capture_output=True, text=True)
+            check("G-red hir_verify T9 判据关掉后行为探针必须红（bad 归 0）",
+                  rr2.returncode != 0 or re.search(r"HV 0 [1-9]", rr2.stdout) is None,
+                  "rc=%d out=%r" % (rr2.returncode, rr2.stdout[-120:]))
+        else:
+            check("G-red 变异体构建成功", False, rb2.stderr[-200:])
 
     print("HIR_VERIFY_LOCK %s  %d PASS / %d FAIL" % ("OK" if not bad else "FAIL", ok, bad))
     raise SystemExit(1 if bad else 0)

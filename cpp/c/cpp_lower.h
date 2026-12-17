@@ -152,6 +152,7 @@ char *l_ret_stmt(Node *s, LowerCtx *c);
 
 /* ---- tu ---- */
 int lower_tu_run(Sema *S, Node *tu, const char *out_path);
+int cpp_ir_emit(Sema *S, Node *tu, const char *out_path);
 void l_emit_globals(Sema *S, Node *tu);
 void l_emit_eh_prologue(Sema *S);
 

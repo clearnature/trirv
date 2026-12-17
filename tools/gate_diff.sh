@@ -38,7 +38,7 @@ for f in cpp/tests/*.cpp; do
         SKIP=$((SKIP+1)); continue
     fi
     # ---- 2. tricpp 产物 ----
-    if ! gcc -std=gnu11 -O2 -I cpp/c -I cc -o /tmp/tricpp_gate cpp/c/*.c cc/type.c cc/arena.c 2>/dev/null; then
+    if ! gcc -std=gnu11 -O2 -I cpp/c -I cc -o /tmp/tricpp_gate cpp/c/*.c cc/type.c cc/arena.c cc/hir.c 2>/dev/null; then
         echo "FAIL [$tag] tricpp build"
         FAIL=$((FAIL+1)); continue
     fi

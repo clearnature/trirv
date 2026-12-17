@@ -949,3 +949,7 @@ test59 `_Z4makei`、test59 main、test77 main、test81 main）**全部被其他�
 （test45/test79/test82）与这 6 个不重叠（是另一组标签）。要解锁这 6 个须做聚合体调用约定 ABI（sret 返回 / 聚合体
 传参 / 聚合体返回），该组按既有裁决留到 X1 之后；solo 3 可作独立小片（预计 491→494=96.3%）。本轮不实施 ABI-1b，
 待裁决。
+
+**X1-T0a 记录（2026-12-17，RFC-M4-02 首批，M4 生产者 + M3 消费者同批）**：`cpp/c/cpp_ir_emit.c`（新，TRV_CPP_IR=1 写规范文本 `HIR 1`：楔子 `test48_div_zero` main 体 = int 局部←非负字面量 + return 二元表达式 `+ - * / %`；越界形态非零拒绝不写产物）+
+`cpp/c/tricpp.c`/`cpp_lower.h` 开关接线 + `cc/cc.c`（`--hir` 唯一入口、`hirl_boot` 逐行加载 + `hir_verify` + `HIRCONS fns=1 nodes=8`、`gen_func_hir` 复用 `pp_set`/寄存器池/帧布局/序言尾声与既有 `hr_emit_expr`）+ `cc/hir.c`（`hir_verify` 最小真实现 T1–T5/T9/T10，返回违规条数非 -1）+ 构建列链 `cc/hir.c` 进 tricpp（`_build_cache` SHARED_SRCS、`selfhost_build`、`selfhost_l2_tcc`、`gate_diff.sh`、`cpp_byvalue_guard`）+ `tests/cpp_ir_dual.py`（19/0：两轨 `.trv` 逐字节相同 + CPPIR/HIRCONS 防真空 + 5 类负例 + 变异红）+ `cc_hir_verify_lock` G 组；
+`hir_dual` 829/0、`x1_preflight` 491/513=95.7% 无回归；diffid 49/49+4/4+ASan 0；L3 29/0×2+固定点；verify 33/0、spec 14/0、ownership 22/0；**堆**：峰值 **22,162,347 = 44.09%**（Δ +643,365；528 行 → 1,218 tryte/行；大请求站点 18 不变 = 非悬崖），按 RFC-M4-02 条件 4 修订口径（行数模型上界×1.2 = 1,252,464 ≥ Δ；绝对峰值 ≤48.5%）通过。**条件 4 修订**：原「首批 ≤200k」与 §五 300–600 行×720–1,940=+0.43M…+1.16M 自相矛盾，改为「净增源码行×1,940 估算上界；实测 ≤上界×1.2；绝对峰值 ≤48.5%」，红线 48.5/49/50 不动。

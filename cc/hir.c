@@ -204,7 +204,156 @@ int hir_conv_classify(Type *from, Type *to, int ctx) {
     return H_CONV_NONE;
 }
 
-/* ---- 类型关口：本批不实现（返回 -1 = 层未实现，契约允许）---- */
+/* ---- 类型关口：T0a 最小真实现（RFC-M4-02 首批；T1–T5/T9/T10）。
+ * 良型返回 0；有违规返回违规条数（>0），诊断经回调写出。完整 T6–T8/T11/T12 归 M3-10 F4。
+ * 判据（typed-hir.md §五 最小集）：
+ *   T1 值节点 ty 非空且不是 TY_ERROR/TY_VOID/TY_ARRAY/TY_FUNC（不完整聚合体拒绝）；
+ *   T2 H_BIN 两操作数同为整数且同 kind（移位右操作数只需是整数；sub<0 是发射器私下标记不查）；
+ *   T3 H_FBIN/H_FCMP 两操作数同为浮点；
+ *   T4 H_ICMP 两操作数同型（整数或指针），结果类型为 int；
+ *   T5 H_CONV 经 hir_conv_classify 判合法；sub==NONE 时分类结果必须是 NONE；
+ *   T9 H_S_IF/H_S_LOOP/H_S_BRANCH/H_S_SWITCH 条件为整数标量；H_S_RETURN 与返回类型兼容；
+ *   T10 H_S_LABEL 定义唯一、H_S_JUMP/H_S_BRANCH 引用可解析。 */
+typedef struct HvCtx {
+    const HirFunction *fn;
+    HirDiag *dg;
+    int bad;
+    int labels[64];
+    int nlab;
+    int refs[64];
+    int nref;
+} HvCtx;
+
+static void hv_bad(HvCtx *c, const char *msg) {
+    c->bad++;
+    if (c->dg) {
+        c->dg->n++;
+        if (c->dg->emit) c->dg->emit(c->dg->sink, msg);
+    }
+}
+
+static int hv_val_ty_ok(Type *t) {
+    TypeKind k;
+    if (!t) return 0;
+    k = type_kind(t);
+    if (k == TY_ERROR || k == TY_VOID || k == TY_ARRAY || k == TY_FUNC) return 0;
+    if (k == TY_STRUCT || k == TY_UNION) {
+        TypeStruct *sd = type_struct_info(t);
+        if (!sd || !sd->complete) return 0;
+    }
+    return 1;
+}
+
+static int hv_int_ty(Type *t) { return t && hir_is_int_kind(type_kind(t)); }
+
+static int hv_same_int_pair(Type *a, Type *b) {
+    return a && b && hir_is_int_kind(type_kind(a))
+        && type_kind(a) == type_kind(b);
+}
+
+static int hv_same_float_pair(Type *a, Type *b) {
+    return a && b && hir_is_float_kind(type_kind(a))
+        && hir_is_float_kind(type_kind(b));
+}
+
+static int hv_same_any_pair(Type *a, Type *b) {
+    return a && b && type_kind(a) == type_kind(b)
+        && (hir_is_int_kind(type_kind(a)) || type_kind(a) == TY_PTR);
+}
+
+static void hv_walk(const HirNode *n, HvCtx *c, int depth) {
+    int op;
+    if (!n) return;
+    if (depth > 512) {
+        hv_bad(c, "T0 节点深度超限");
+        return;
+    }
+    op = n->op;
+    if (op < H_STMT_BASE) {
+        if (op == H_NONE) hv_bad(c, "T1 值节点 H_NONE");
+        else if (!hv_val_ty_ok(n->ty)) hv_bad(c, "T1 值节点 ty 缺失或类型非法");
+        if (op == H_BIN && n->sub >= 0) {
+            if (n->sub == H_OP_SHL || n->sub == H_OP_SHR) {
+                if (!n->a || !n->b || !hv_int_ty(n->a->ty) || !hv_int_ty(n->b->ty))
+                    hv_bad(c, "T2 移位两操作数须为整数");
+            } else if (!n->a || !n->b || !hv_same_int_pair(n->a->ty, n->b->ty)) {
+                hv_bad(c, "T2 H_BIN 两操作数须同型整数");
+            }
+        } else if (op == H_FBIN || op == H_FCMP) {
+            if (!n->a || !n->b || !hv_same_float_pair(n->a->ty, n->b->ty))
+                hv_bad(c, "T3 浮点二元两操作数须同为浮点");
+        } else if (op == H_ICMP) {
+            if (!n->a || !n->b || !hv_same_any_pair(n->a->ty, n->b->ty))
+                hv_bad(c, "T4 H_ICMP 两操作数须同型（整数或指针）");
+            if (!n->ty || type_kind(n->ty) != TY_INT)
+                hv_bad(c, "T4 H_ICMP 结果类型须为 int");
+        } else if (op == H_CONV) {
+            int ck;
+            if (n->sub < H_CONV_NONE || n->sub > H_CONV_PTRINT)
+                hv_bad(c, "T5 H_CONV 转换种类越界");
+            ck = hir_conv_classify(n->a ? n->a->ty : NULL, n->ty, H_CTX_CAST);
+            if (ck == H_CONV_ILLEGAL)
+                hv_bad(c, "T5 H_CONV 转换对不合法");
+            else if (n->sub == H_CONV_NONE && ck != H_CONV_NONE)
+                hv_bad(c, "T5 H_CONV sub=NONE 但表示不同");
+        }
+        hv_walk(n->a, c, depth + 1);
+        hv_walk(n->b, c, depth + 1);
+        if (op == H_BIN && n->sub == -1) hv_walk(n->c, c, depth + 1);
+        if (op == H_CALL && n->u.call) {
+            HirCall *call = n->u.call;
+            int i;
+            hv_walk(call->sret_buf, c, depth + 1);
+            for (i = 0; i < call->nargs; i++)
+                hv_walk(call->args[i], c, depth + 1);
+        }
+        return;
+    }
+    switch (op) {
+    case H_S_IF:
+    case H_S_LOOP:
+        if (n->a && !hv_int_ty(n->a->ty)) hv_bad(c, "T9 条件须为整数标量");
+        break;
+    case H_S_BRANCH:
+        if (n->a && !hv_int_ty(n->a->ty)) hv_bad(c, "T9 条件须为整数标量");
+        if (c->nref < 64) c->refs[c->nref++] = n->u.label;
+        else hv_bad(c, "T10 标签引用表溢出");
+        break;
+    case H_S_SWITCH:
+        if (n->a && !hv_int_ty(n->a->ty)) hv_bad(c, "T9 switch 控制表达式须为整数");
+        break;
+    case H_S_RETURN:
+        if (c->fn && c->fn->fty) {
+            Type *rt = type_ret(c->fn->fty);
+            if (n->a) {
+                if (rt && type_kind(rt) == TY_VOID)
+                    hv_bad(c, "T9 void 函数不得返回值");
+                else if (rt && !type_compatible(n->a->ty, rt))
+                    hv_bad(c, "T9 return 表达式类型与返回类型不符");
+            }
+        }
+        break;
+    case H_S_LABEL: {
+        int i, dup = 0;
+        for (i = 0; i < c->nlab; i++)
+            if (c->labels[i] == n->u.label) dup = 1;
+        if (dup) hv_bad(c, "T10 标签重复定义");
+        else if (c->nlab < 64) c->labels[c->nlab++] = n->u.label;
+        else hv_bad(c, "T10 标签表溢出");
+        break;
+    }
+    case H_S_JUMP:
+        if (c->nref < 64) c->refs[c->nref++] = n->u.label;
+        else hv_bad(c, "T10 标签引用表溢出");
+        break;
+    default:
+        break;
+    }
+    hv_walk(n->a, c, depth + 1);
+    hv_walk(n->b, c, depth + 1);
+    hv_walk(n->c, c, depth + 1);
+}
+
 void hir_diag_init(HirDiag *dg, HirDiagSink emit, void *sink) {
     if (!dg) return;
     dg->emit = emit;
@@ -213,9 +362,28 @@ void hir_diag_init(HirDiag *dg, HirDiagSink emit, void *sink) {
 }
 
 int hir_verify(const HirFunction *fn, HirDiag *dg) {
-    (void)fn;
-    (void)dg;
-    return -1;
+    HvCtx c;
+    int i, j;
+    if (!fn) {
+        if (dg && dg->emit) dg->emit(dg->sink, "hir_verify: 空函数");
+        return 1;
+    }
+    c.fn = fn;
+    c.dg = dg;
+    c.bad = 0;
+    c.nlab = 0;
+    c.nref = 0;
+    hv_walk(fn->body, &c, 0);
+    for (i = 0; i < c.nref; i++) {
+        int found = 0;
+        for (j = 0; j < c.nlab; j++)
+            if (c.labels[j] == c.refs[i]) found = 1;
+        if (!found) {
+            hv_bad(&c, "T10 标签引用未定义");
+            break;
+        }
+    }
+    return c.bad;
 }
 
 /* 自检只在 -DTRV_HIR_SELFTEST 的构建里编入（默认构建不带这段源码：堆探针实测省 888,534 tryte，

@@ -3,3 +3,4 @@
 #   clang-format --style=file --dry-run --Werror
 # 新增 C 文件出生即纳入；存量文件在 FMT-01 收口时逐个加入。空行与 # 注释忽略。
 cc/hir.h
+cpp/c/cpp_ir_emit.c

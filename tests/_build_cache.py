@@ -97,7 +97,7 @@ def _toolline(cmd):
 
 
 SHARED_SRCS = ["cc/type.c", "cc/type.h", "cc/arena.c",
-               "cc/arena.h", "cc/hir.h"]   # W1b：tricpp 链接共享类型层，进缓存键
+               "cc/arena.h", "cc/hir.h", "cc/hir.c"]   # W1b：tricpp 链接共享类型层，进缓存键；RFC-M4-02 起含 hir.c（hir_conv_classify 唯一入口）
 
 
 def _key(extra):

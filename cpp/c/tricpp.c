@@ -144,6 +144,8 @@ int main(int argc, char **argv) {
         Sema S;
         sema_init(&S);
         sema_check_all(&S, tu);
+        { const char *ir = getenv("TRV_CPP_IR");
+          if (ir && ir[0] == '1') return cpp_ir_emit(&S, tu, argv[2]); }
         return lower_tu_run(&S, tu, argv[2]);
     }
     usage(stderr);
