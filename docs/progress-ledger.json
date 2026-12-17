@@ -4845,6 +4845,43 @@
     "docs"
    ],
    "decision": "双轨并行（用户 2026-12-17 裁决）：轨道 B（M3）ABI-1a 聚合体拷贝赋值；轨道 A（M4）X1-T0 侦察 + RFC-M4-02。ABI-1a 实测 X1 489/513=95.3% → 491/513=95.7%（+2：test23_ops_ptr main、test29_copy main；无丢失；全函数走 IR 56→58）；回退 24→22、UNKNOWN 0；var-local:agg 8→6、assign-lvalue:deref:agg 1→0。hir_dual 红锁 827 PASS / 2 FAIL → 绿 829/0（新增 2 启用 + 1 回退对照）；四闸门：diffid 48/0+4/4、ASan/UBSan 0；L3 stage1/2 29/0 + 固定点 PASS；hir_dual 829/0；std_lock 215/0（含 L14）；verify 31/0、spec 14/0、ownership 22/0；routeb_golden 20/0；heap 21,518,982=42.81%（Δ+19,386）。独立复核：主树重编重跑 diffid/hir_dual/preflight/classifier/heap/L3 均与轨道 B 声明一致（唯提交信息 var-local:agg 9→7 应为 8→6，已在本条更正）。轨道 A：docs/arch/x1-t0-plan.md + docs/rfc/RFC-M4-02（草案，待 M3 复核）+ rfc/README 索引；无代码/测试改动；RFC 范围按用户清单对齐（纳入 hir_verify 真实现最小集与 CC 侧 --hir 开关对应）。"
+  },
+  {
+   "batch": "第二十四段推送记录（2026-12-17）：ABI-1a 显式聚合体拷贝赋值 + X1-T0 预备/RFC-M4-02 草案；pre-push 全量 241/241（834.1s）；X1 491/513=95.7%",
+   "commit": "本笔（第二十四段推送回填；被推的冻结笔为 1b6821c）",
+   "src_sha256_16": "02628050feb50188",
+   "lines": 18501,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 21518982,
+   "heap_note": "源码未变，峰值沿用 ABI-1a 的 21,518,982 = 42.81%（49% 暂停带余量 3,111,412，50% 红线余量 3,614,074）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 241,
+    "pass": 241,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 834.1,
+    "log": "tmp/abi1a_push.log",
+    "note": "本段唯一一次全量：pre-push 按代码面变更分流实跑。"
+   },
+   "push": {
+    "remote_sha": "1b6821c",
+    "time": "2026-12-17",
+    "scope": "1 笔（7899e79..1b6821c；origin/cpp-frontend）"
+   },
+   "decision": "第二十四段推送完成。ABI-1a 落地（X1 489/513=95.3% → 491/513=95.7%，+2；回退 24→22、UNKNOWN 0；var-local:agg 8→6、assign-lvalue:deref:agg 1→0；堆 42.81% Δ+19,386）；X1-T0 预备 + RFC-M4-02 草案（docs-only，待 M3 复核）；push 前全量 241/241（834.1s）。"
   }
  ]
 }
