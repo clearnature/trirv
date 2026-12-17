@@ -4905,6 +4905,26 @@
     "docs"
    ],
    "decision": "用户裁决（2026-12-17）：接受 +643,365（选项 1）——绝对峰值 44.09% 距 48.5% 有 2.22M 余量、大请求站点 18 个无新增、538 行×1,196 tryte/行与既有模型吻合（源码线性成本非分配悬崖）。RFC-M4-02 条件 4 原「首批 ≤200k」与 §五「300–600 行 × 720–1,940 = +0.43M…+1.16M」内部矛盾 → 修订为「按 净增源码行×1,940 tryte/行 估算上界；实测不得超上界×1.2（超即有非线性隐性成本，停下按 G-ALLOC-CLIFF 排查）；绝对峰值 ≤48.5%」，红线 48.5/49/50 不动；x1-t0-plan §五 加注作废说明。实测：cpp_ir_dual 19/0（两轨 .trv 逐字节相同 + CPPIR fns=1 nodes=8 + HIRCONS fns=1 nodes=8 + 5 负例 + 变异红）；hir_dual 829/0、x1_preflight 491/513=95.7% 无回归；diffid 目标层 49/49 相同+链接 4/4+ASan/UBSan 0；L3 stage1/2 29/0+固定点 PASS；verify 33/0、spec 14/0、ownership 22/0；selfhost_build PASS；std_lock 214/1（唯一账本指纹项待本笔）。D 组 --red 变异锚点失效（既有缺陷：关 NONE 分支后 ts=0 仍被 ts<sp->ts_lo 兜住 → 假绿 41/1）按裁决单独提交修复（同批 commit 2），G-NOT-VACUOUS 补充入 hard-gates。"
+  },
+  {
+   "batch": "缺陷修复（G-NOT-VACUOUS 补充，2026-12-17）：tests/cc_hir_verify_lock.py --red D 组变异锚点失效——原 D 层 1 红自证只关 `if(ts==TY_SRC_NONE) why=`，但 ts=0 仍被 `ts<sp->ts_lo`（TS_OK_LO=TY_SRC_ADT=1）兜住 → 变异语义未生效、层 1 自检仍 25/25 过 → 假绿潜伏（b6c0e62 上 --red 41/1 FAIL）。修法：D 变异同时关两道守卫（NONE 分支 + TS_OK_LO 下界为 0），并加「锚在当前源码恰 1 处 / 变异体与工作树不同」两条生效断言（D 层 2 帧下界同理加锚计数与生效断言）；变异后 HIR_L1_SELFTEST 19/25 FAIL，--red 50 PASS / 0 FAIL。hard-gates.md G-NOT-VACUOUS 补充三条（--red 三核：变异生效/命中判据/单守卫不算生效）",
+   "commit": "本笔（D --red 锚点修复）",
+   "src_sha256_16": "958023a287696548",
+   "lines": 18861,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 22162347,
+   "heap_note": "源码未变，峰值沿用 X1-T0a 的 22,162,347 = 44.09%。",
+   "census": [
+    "tests",
+    "docs"
+   ],
+   "decision": "用户裁决（2026-12-17）：--red D 组锚点失效是既有缺陷（clean b6c0e62 上 --red 41/1，变异未生效是假绿，违反 G-NOT-VACUOUS），单独成笔不混入 X1-T0a（审计边界独立）。修后 verify 锁 33/0（非 --red）、--red 50/0；hard-gates G-NOT-VACUOUS 补「--red 三核」。"
   }
  ]
 }

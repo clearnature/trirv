@@ -441,8 +441,18 @@ def main():
             shutil.rmtree(d2, ignore_errors=True)
         shutil.copytree(os.path.join(ROOT, "cc"), d2)
         src2 = os.path.join(d2, "cc.c")
+        # G-NOT-VACUOUS 补充（2026-12-17）：D 组变异必须真的让层 1 自检变红。原变异只关
+        # `if(ts==TY_SRC_NONE) why=`，但 ts=0 仍被 `ts<sp->ts_lo`（TS_OK_LO=TY_SRC_ADT=1）兜住 →
+        # 变异语义上未生效、D 组假绿。现在同时关两道守卫（NONE 分支 + TS_OK_LO 下界）。
+        n_none_anchors = base.count("if(ts==TY_SRC_NONE) why=")
+        n_lo_anchors = base.count("#define TS_OK_LO TY_SRC_ADT")
+        check("D 红自证：NONE 漏标变异锚在当前源码恰 1 处（实测 %d/%d）" % (n_none_anchors, n_lo_anchors),
+              n_none_anchors == 1 and n_lo_anchors == 1)
+        l1_mut = (base.replace("if(ts==TY_SRC_NONE) why=", "if(0) why=")
+                      .replace("#define TS_OK_LO TY_SRC_ADT", "#define TS_OK_LO TY_SRC_NONE"))
+        check("D 红自证：NONE 漏标变异体真生效（与工作树不同，两道守卫都关）", l1_mut != base)
         with open(src2, "w") as fp:
-            fp.write(base.replace("if(ts==TY_SRC_NONE) why=", "if(0) why="))
+            fp.write(l1_mut)
         bin2 = os.path.join(d2, "cc_l1red")
         rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
                              os.path.join(ROOT, "cpp", "c", "port_host"), "-o", bin2, src2],
@@ -455,8 +465,12 @@ def main():
             check("D 红自证：关掉 NONE 漏标检查后层 1 自检必须红（rc=%d）" % rr.returncode,
                   rr.returncode != 0 or "FAIL" in msg2, msg2[-260:])
             # 层 2 红自证：把帧下界改成永真，层 2 自检必须红
+            n_l2_anchors = base.count("if(imm < -18)")
+            check("D 红自证：帧下界变异锚在当前源码恰 1 处（实测 %d）" % n_l2_anchors, n_l2_anchors == 1)
+            l2_mut = base.replace("if(imm < -18)", "if(0 && imm < -18)")
+            check("D 红自证：帧下界变异体真生效（与工作树不同）", l2_mut != base)
             with open(src2, "w") as fp:
-                fp.write(base.replace("if(imm < -18)", "if(0 && imm < -18)"))
+                fp.write(l2_mut)
             rb2 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
                                   os.path.join(ROOT, "cpp", "c", "port_host"), "-o", bin2, src2],
                                  capture_output=True, text=True)
