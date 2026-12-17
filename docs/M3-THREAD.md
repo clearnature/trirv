@@ -7,8 +7,8 @@
 
 | 项 | 值 |
 |---|---|
-| 分支 / HEAD | `cpp-frontend` / `1b6821c`（ABI-1a + X1-T0 预备已推；回填笔本地） |
-| 远端 | `origin/cpp-frontend` = `1b6821c`（第二十四段推送，pre-push 全量 241/241 / 834.1s） |
+| 分支 / HEAD | `cpp-frontend` / `6ea86bc`（ABI-1a 回填已推；本笔 RFC-M4-02 复审 docs 待推） |
+| 远端 | `origin/cpp-frontend` = `6ea86bc`（第二十四段回填，docs-only 跳过门禁） |
 | 编译器源码 | `cc/cc.c` 18,501 行，sha16 `02628050feb50188`（ABI-1a） |
 | 自举堆峰值 | **21,518,982 = 42.81%**（片前 21,499,596 = 42.77%，Δ +19,386；49% 暂停带余量 3,111,412，50% 红线余量 3,614,074） |
 | X1 覆盖 | **491/513 = 95.7%**（77 个降级 C，两轨不等 0）；回退 22，UNKNOWN 0；**≥95% 门槛达成** |
@@ -44,7 +44,7 @@
 | M3-F3a-30 | **CALL-ARG-GLOBAL（全局标量作实参）** | **已落地** | `hir_dual` 790/0；X1 485/513=94.5%（+2：test38 `_Z7throweri`/`main`）；堆 42.75%（Δ +1,125）；`call-arg:global` 3→1 |
 | M3-F3a-31 | **ADDR-DEREF（`&*p`）** | **已落地** | `hir_dual` 802/0；X1 486/513=94.7%（+1：test32_typeid main）；堆 42.77%（Δ +3,735）；`addr:non-var` 2→1 |
 | M3-F3a-32 | **MEMBER-DOT-LOCAL（局部/形参结构体点号成员）** | **已落地** | `hir_dual` 820/0；X1 489/513=95.3%（+3：test02 `_ZN6Vector3dotE6Vector`、test57 `_Z4peek6Holder`、test47e main；无丢失；全函数走 IR 55→56）；堆 42.77%（Δ +6,156）；`member:dot-base` 清零；**X1 覆盖率达成 ≥95% 门槛** |
-| M3-F3a-33 | **ABI-1a（显式聚合体拷贝赋值）** | **已落地** | `hir_dual` 829/0（红锁 827/2）；X1 491/513=95.7%（+2：test23_ops_ptr main、test29_copy main；无丢失；全函数走 IR 56→58）；回退 22、UNKNOWN 0；`var-local:agg` 8→6、`assign-lvalue:deref:agg` 1→0；堆 42.81%（Δ +19,386）；`H_S_COPY` 发射镜像 `eval_store` `type_is_rec_t` 分支 |
+| M3-F3a-33 | **ABI-1a（显式聚合体拷贝赋值）** | **已落地（已推）** | `hir_dual` 829/0（红锁 827/2）；X1 491/513=95.7%（+2：test23_ops_ptr main、test29_copy main；无丢失；全函数走 IR 56→58）；回退 22、UNKNOWN 0；`var-local:agg` 8→6、`assign-lvalue:deref:agg` 1→0；堆 42.81%（Δ +19,386）；`H_S_COPY` 发射镜像 `eval_store` `type_is_rec_t` 分支 |
 | S3 合流 | 已于 2026-12-17 完成：联合门禁全绿（gate_fast 409s、std_lock 215/0、Golden 20/0、l2_tcc 77/53、census C0/D0、L3 29/0×2+固定点）+ 四本账校准（69.2%→95.3%）+ S3 记录 | **已落地**（docs） | 见 M3-M4-PARALLEL.md §十二「S3 合流记录」；剩余 24 回退见 `arch/abi-stability-status.md` / `arch/x1-fallback-classify.md` |
 | M3-F3a-MULLIT | mul-lit-chain 独立片 | 待单独确认 | `mul_chain_cost>12` 阈值与设计性回退（不随 SMALL 顺带） |
 | M3-F3a 收尾 | 每片重测 `x1_fallback_classify` 后按实测边际重排剩余切片 → X1 预检 ≥95% → S3 合流 | 待开 | F3 剩余退出判据：三 walker 槽表化取代；第二生产者 ≥12 函数 |

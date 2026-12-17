@@ -9,8 +9,9 @@
 |---|---|
 | 主线状态 | **M4-01…M4-07 全部已合流**（`0bf4ab3`、`9205158`、`adf4b27`、`9eadbd4`+`487ce0b`、`487ce0b`、`cf3cb61`、`8b35678`）；远端齐平 `6ac8c86`（第十一段） |
 | W1b 换底 | **已合流**（`9eadbd4` + `487ce0b`）：`cpp/c/cpp_types.h:14` `typedef Type CType;`，`cpp_types.c` 构造函数走 `type_basic/ptr/ref`；census **C 0 / D 0**（总 412：A 84 B 73 E 255）；「W1b 未开始 / 只读盘点」不成立 |
+| RFC-M4-02 | **已受理（2026-12-17 M3 侧复核通过，条件绑定实现批次）**——X1-T0 前置（Typed-HIR 外部输入边界：`tricpp → .hir → trirv_cc --hir`）；首批 = T0a 楔子 `test48_div_zero`，生产者+消费者同批带 `RFC-M4-02`，受理条件见 RFC §七 |
 | RFC-M4-01 | **已受理（2026-12-14 重提后复审通过，条件绑定实现批次）**——不是「被打回待补齐重提」；§六打回 → §七补材料 → §八受理。实现未开始（RFC 索引落地提交 `——`；`cc/hir.h` 无 `H_S_UNWIND`/`H_S_CATCH`；无 `tests/cpp_eh_dual.py`） |
-| X1 合同 | 已冻结（`95efa97`，[`arch/x1-contract.md`](arch/x1-contract.md)）；**实现未开工**，前置 `hir_dual` 覆盖 ≥95% 现为 **95.3%**（489/513；合同里 4.5% / 看板 M4-08 行 54/513=10.5% 是旧读数，已校准）；2026-12-17 S3 合流后校准（三前置全满足，见 [`arch/abi-stability-status.md`](arch/abi-stability-status.md)） |
+| X1 合同 | 已冻结（`95efa97`，[`arch/x1-contract.md`](arch/x1-contract.md)）；**实现未开工**，前置 `hir_dual` 覆盖 ≥95% 现为 **95.7%**（491/513；合同里 4.5% / 看板 M4-08 行 54/513=10.5% 是旧读数，已校准）；2026-12-17 S3 合流后校准（三前置全满足，见 [`arch/abi-stability-status.md`](arch/abi-stability-status.md)）；RFC-M4-02 已受理（条件绑定，首批 T0a） |
 | X2 | T1/T1p/T2 分级开闸（5+7+6 例），阻塞于 X1 |
 | W4 | oracle 已冻结（`cecf8b4`）；W4a Python 引用已收（`tools/audit_iter.py` 需 `TRV_LEGACY_PY_FRONTEND=1`）；`cpp/src` 目录与 `transpiler.py` 仍在（被若干 tests/tools 引用），删除阻塞于 X1–X2，且须独立批 + 全量 |
 | M4-pending 真缺口 | 见 §三盘点；`N-M4-1..4` / `G-M4-1..3` / `G-M4-4` C 侧已收回 M3（仍待 M3-10） |
@@ -24,7 +25,7 @@
 | **M4-T2** | RFC-M4-01 实现预备审计（只读） | 本批（docs） | 新建 [`arch/rfc-m4-01-impl-preflight.md`](arch/rfc-m4-01-impl-preflight.md)（≤200 行）：生产者落点（`cpp/c/cpp_lower_eh.c`/`cpp_lower_eh_stmt.c`）、消费者落点（`cc/cc.c` 语句分派、`cc/hir.c` 规格表、`H_STMT_BASE+32/33` + `hir_unwind` 宏）、T3 语料清单与 `tests/cpp_eh_dual.py` 设计、verify 锁两行 + `--red`、堆预算与实测方案；不写实现代码 |
 | **M4-T3** | M4-pending 真缺口盘点（只读） | 本批（docs） | 新建 [`arch/m4-pending-audit.md`](arch/m4-pending-audit.md)：逐项标「已做 / 已转 M3 / 真待做 / 阻塞于 X1」 |
 | M4-09（后置） | RFC-M4-01 同批实现（生产者 + 消费者） | 待触发 | 前置 F3 已满足；**硬约束见 §三之二**；须同一提交带 `RFC-M4-01`、`cpp_eh_dual.py` 启用断言 + 字节恒等、verify 锁两行、失败回滚 |
-| M4-10（后置） | X1 实现（`TRV_CPP_IR=1` IR 直出，T0→T1→T1p→T2 逐字节） | 阻塞 | 阻塞于 `hir_dual` 覆盖 ≥95%（现 95.3%，489/513）与堆 ≤49%（现 42.77%）；S3 合流后待快收敛组 / mul-lit-chain 确认后触发 |
+| M4-10（后置） | X1 实现（`TRV_CPP_IR=1` IR 直出，T0→T1→T1p→T2 逐字节） | 可开工（T0a） | 前置已满足（覆盖 491/513=95.7%、堆 42.81% ≤49%）；**RFC-M4-02 已受理**——首批 T0a 楔子 `test48_div_zero`，生产者+消费者同批带 `RFC-M4-02`，`hir_verify` 最小真实现 + `--hir` 唯一入口为受理条件 |
 | M4-11（后置） | X2 分级开闸（T1/T1p/T2） | 阻塞 | 阻塞于 X1 |
 | M4-12（后置） | W4 删 `cpp/src` + `transpiler.py`（独立批） | 阻塞 | 阻塞于 X1–X2；删除前清引用、独立提交、全量 |
 | M4-13（后置） | M4-pending 真缺口（N-M4-5 musl / N-M4-6 C23 / N-M4-7 调试 / G-M4-4 C++ 侧 / 图与矩阵） | 待开 | 逐项按三对应（图 + 不变量 + 矩阵）销项 |

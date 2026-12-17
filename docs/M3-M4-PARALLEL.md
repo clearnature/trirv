@@ -170,7 +170,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 
 状态取值：`待开` / `进行中` / `门禁中` / `已合流` / `阻塞`。分支：`main` = `cpp-frontend` 主干，`m3` = `par/m3-finish`，`m4` = `par/m4-type-map`。
 
-**线程文档（开工先读）**：M3 线现场指针、原子任务与门禁见 [`M3-THREAD.md`](M3-THREAD.md)；M4 线（按仓库实测校准：M4-01…07 已合流、RFC-M4-01 已受理未实现、X1 覆盖现 95.3%）见 [`M4-THREAD.md`](M4-THREAD.md)。每批开工先读两份线程文档 + `progress-ledger.json` 末条 + 本看板。
+**线程文档（开工先读）**：M3 线现场指针、原子任务与门禁见 [`M3-THREAD.md`](M3-THREAD.md)；M4 线（按仓库实测校准：M4-01…07 已合流、RFC-M4-01 已受理未实现、X1 覆盖现 95.7%）见 [`M4-THREAD.md`](M4-THREAD.md)。每批开工先读两份线程文档 + `progress-ledger.json` 末条 + 本看板。
 
 | 原子任务 | 分支 | 状态 | 提交 | 堆% | census 5数 | 转换矩阵 |
 |---|---|---|---|---|---|---|
@@ -192,7 +192,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 | M4-05 W2 判定下沉 | m4 | 已合流（由 M4-04b 完成：`CTY_*` 210→0） | `487ce0b` | 47.0 | C0 D0 | —— |
 | M4-06 W3 门面瘦身 | m4 | 已合流 | `cf3cb61` | 47.0 | B 73（copy/equal/kind_name 0） | —— |
 | M4-07 X0 覆盖率 + 异常 RFC | m4 | 已合流 | `8b35678` | 47.0 | —— | X0：28 种 AST 全可映射 |
-| M4-08 W4 退役 `cpp/src` + X1–X2 | m4 | 前置 + oracle 冻结 + X1 预检；**RFC-M4-01 2026-12-14 重提后 M3 受理**（实现未开始，待触发）；X1 合同冻结（`95efa97`），W4a 引用清零；X1 实现待 F3 + 启用覆盖 ≥95%——**回退分类已完成**（21 切片，见 [`arch/x1-fallback-classify.md`](arch/x1-fallback-classify.md)；2026-12-17 重测 22 回退 UNKNOWN 0，§三十/§三十一）；**X1 三前置已满足**（F3 已合并、覆盖 491/513=95.7%、堆 42.81% ≤49%）；**X1-T0 侦察完成 + RFC-M4-02 草案**（[`arch/x1-t0-plan.md`](arch/x1-t0-plan.md)、[`rfc/RFC-M4-02-Typed-HIR输入边界.md`](rfc/RFC-M4-02-Typed-HIR输入边界.md)；无 M3 侧 HIR 消费边界前 T0 不能非真空开工，待 M3 复核） | `95efa97` | 42.81 | —— | X1 覆盖 **491/513 = 95.7%**（2026-12-17 ABI-1a 后实测，两轨不等 0；旧读数 489/513=95.3%、355/513=69.2%、54/513=10.5% 已过时） |
+| M4-08 W4 退役 `cpp/src` + X1–X2 | m4 | 前置 + oracle 冻结 + X1 预检；**RFC-M4-01 2026-12-14 重提后 M3 受理**（实现未开始，待触发）；X1 合同冻结（`95efa97`），W4a 引用清零；X1 实现待 F3 + 启用覆盖 ≥95%——**回退分类已完成**（21 切片，见 [`arch/x1-fallback-classify.md`](arch/x1-fallback-classify.md)；2026-12-17 重测 22 回退 UNKNOWN 0，§三十/§三十一）；**X1 三前置已满足**（F3 已合并、覆盖 491/513=95.7%、堆 42.81% ≤49%）；**X1-T0 侦察完成 + RFC-M4-02 已受理**（[`arch/x1-t0-plan.md`](arch/x1-t0-plan.md)、[`rfc/RFC-M4-02-Typed-HIR输入边界.md`](rfc/RFC-M4-02-Typed-HIR输入边界.md)；2026-12-17 M3 侧复核通过，条件绑定实现批次：首批 = T0a 楔子 `test48_div_zero`，生产者+消费者同批带 `RFC-M4-02`，`hir_verify` 最小真实现与 `--hir` 唯一入口为受理条件） | `95efa97` | 42.81 | —— | X1 覆盖 **491/513 = 95.7%**（2026-12-17 ABI-1a 后实测，两轨不等 0；旧读数 489/513=95.3%、355/513=69.2%、54/513=10.5% 已过时） |
 | FMT-01 存量格式化静态窗口 | main | 待开（M3-10 后） | —— | —— | —— | —— |
 | SPLIT-CC + RENAME：改名已完成（`494443b`），拆分待 Wave 6 | main | 进行中（拆分：M4-05 / M3-07 后） | `494443b` | 46.7 | C0 D0 | —— |
 | SPLIT-CC 备选：只拆 lex / parse / emit 或逻辑分节注释 | main | 备选（风险过大时） | —— | —— | —— | —— |
@@ -931,3 +931,21 @@ diffid/hir_dual/preflight/classifier/heap/L3 均与轨道 B 声明一致；提�
 T0a（test48_div_zero 楔子）→ T0b（27 文件/124 函数）→ T0c（18 回退函数收口）→ T1 → T1p → T2 → T3；
 RFC 范围按用户清单对齐，纳入 `hir_verify` 真实现最小集与 CC 侧 `--hir` 开关对应，不重写 HIR 架构、不做
 异常展开。无代码/测试改动；`routeb_golden` 20/0。
+
+**RFC-M4-02 复审（2026-12-17，M3 侧）**：**裁决：受理（条件绑定实现批次）**。六项复核要点（范围合理性 / `hir_verify`
+最小真实现与验收标准 / `--hir` 消费端唯一入口 / `HirModule` 构造 API / T0 最小范围 / 不碰异常展开·C++ 特定节点·
+W4）逐条通过，详见 [`rfc/RFC-M4-02-Typed-HIR输入边界.md`](rfc/RFC-M4-02-Typed-HIR输入边界.md) §七。受理条件：
+① 生产者+消费者同批、同一提交带 `RFC-M4-02`，首批只做 T0a 楔子 `test48_div_zero`；② `hir_verify` 最小真实
+实现（T1–T5/T9/T10，签名保持 `cc/hir.h:257`，返回违规条数而非 `-1`）是首批交付的一部分，`--hir` 路径对每个
+`HirFunction` 调用它、违规非零失败不写 `.trv`；③ `tests/cpp_ir_dual.py` 启用断言（`CPPIR`/`HIRCONS`、mode 0
+无 `CPPIR`、mode 1 不写 `.c`）与最终 `.trv` 逐字节恒等同时为绿，禁静默回退；④ 堆首批增量 ≤200k 且绝对峰值
+≤48.5%（当前 42.81%），不扩 `HirStmtOp`、不新增构造器函数符号；⑤ `cc/hir.c` + `wide.h` 链进 `tricpp` 的
+四个构建列同批更新；⑥ 失败整批回滚。
+
+**ABI-1b 边际校正（2026-12-17，只读实测，停下汇报）**：`var-local:agg` 剩余 6 个函数（test17/18 `_ZN3VecplERK3Vec`、
+test59 `_Z4makei`、test59 main、test77 main、test81 main）**全部被其他标签共阻断**（3 个带 `fn:return-type:agg`+`fn:sret`，
+1 个带 `call-param:agg`+`call-ret:agg`，2 个带 `member:agg`+`member:dot-base` 等）——只清 `var-local:agg` 解锁
+**0 个函数**（491→491），不是预期 +6（→497=96.9%）；偏离 −6 超过 ±5 停报线。`assign:self-mention` 的 solo 3
+（test45/test79/test82）与这 6 个不重叠（是另一组标签）。要解锁这 6 个须做聚合体调用约定 ABI（sret 返回 / 聚合体
+传参 / 聚合体返回），该组按既有裁决留到 X1 之后；solo 3 可作独立小片（预计 491→494=96.3%）。本轮不实施 ABI-1b，
+待裁决。

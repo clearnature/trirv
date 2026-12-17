@@ -703,3 +703,20 @@ test59 ×2、test77、test81）。其余 22 回退不变：`bin:mul-lit-chain` 9
 **S3 后剩余组的精确函数数（按 22 回退重算）**：快收敛组 8 标签 → **8 个不同函数**（solo 3：
 test45/test79/test82）；聚合体 ABI 5 标签 → **10 个不同函数**（与快收敛重叠 2：test77/test81）；
 `bin:mul-lit-chain` **9 个函数**（其中 6 个 mul-only）。清全部非 mul 标签解锁 6 → 497/513 = 96.9%。
+
+## 三十二、ABI-1b 边际校正与 RFC-M4-02 复审（2026-12-17）
+
+**RFC-M4-02 复审（M3 侧）**：**受理（条件绑定实现批次）**——六项复核要点逐条通过（范围合理性、`hir_verify`
+最小真实现与验收标准、`--hir` 消费端唯一入口、`HirModule` 构造 API、T0 最小范围、不碰异常展开/C++ 特定节点/
+W4）；详见 [`../rfc/RFC-M4-02-Typed-HIR输入边界.md`](../rfc/RFC-M4-02-Typed-HIR输入边界.md) §七。首批 = T0a
+楔子 `test48_div_zero`；生产者+消费者同批带 `RFC-M4-02`；`hir_verify` T1–T5/T9/T10 最小真实现与 `--hir` 唯一
+入口为受理条件；堆首批增量 ≤200k 且峰值 ≤48.5%。
+
+**ABI-1b 边际校正（只读实测，停下汇报）**：`var-local:agg` 剩余 6 函数（test17 `_ZN3VecplERK3Vec`、
+test18 `_ZN3VecplERK3Vec`、test59 `_Z4makei`、test59 main、test77 main、test81 main）**全部被其他标签
+共阻断**：3 个（Vecpl×2、makei）带 `fn:return-type:agg`+`fn:sret`；test59 main 带 `call-param:agg`+`call-ret:agg`；
+test77 main 带 `call-arg-expr:bin`+`member:agg`+`member:dot-base`；test81 main 带 `assign:self-mention`+
+`bin:mul-lit-trivial`+`member:agg`+`member:dot-base`。**只清 `var-local:agg` 解锁 0 个函数**（491→491），
+不是预期 +6（→497=96.9%），偏离 −6 超过 ±5 停报线。`assign:self-mention` 的 solo 3（test45/test79/test82）与这
+6 个不重叠：清 self-mention 解锁 3（491→494 = 96.3%）。要解锁这 6 个须做聚合体调用约定 ABI（sret 返回、
+聚合体传参/返回）——按既有裁决留到 X1 之后。ABI-1b 未实施，待裁决。

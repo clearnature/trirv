@@ -1,6 +1,6 @@
 # RFC-M4-02：Typed-HIR 外部输入边界（`tricpp → .hir → trirv_cc --hir`）
 
-状态：草案 ｜ 提交：2026-12-17 ｜ 来源线：M4 ｜ 相关：X1 合同、M4-10、typed-hir.md §四.4、
+状态：**受理（2026-12-17 M3 侧复核通过；条件绑定实现批次）** ｜ 提交：2026-12-17 ｜ 来源线：M4 ｜ 相关：X1 合同、M4-10、typed-hir.md §四.4、
 RFC-M4-01、`docs/arch/x1-t0-plan.md`
 
 ## 一、输入特征
@@ -98,8 +98,8 @@ ENDFUNC
 
 | 判据 | 结论 | 证据 |
 |---|---|---|
-| 1 C 侧产物不变 | 未测 | 本 RFC 只提需求；消费者落地批须跑 diffid 48/0 + 4/4 + ASan/UBSan 0、L3 固定点、`hir_dual` 820/0、Golden 130 20/0 |
-| 2 堆不越线 | 未测（预算评估见 `x1-t0-plan.md` §五） | 当前自举峰值 21,499,596 = 42.77%；≤48.5% 余量 2,879,468。文本读取器 + `gen_func_hir` 约 300–600 净行，按 720–1,940 tryte/行估约 +0.43M…+1.16M（中位 +0.86M）；首批设 ≤200k 增量上限，落地批以 `selfhost_heap.py` + `heap_phase_probe.py` 实测入账（M3 侧写账本） |
+| 1 C 侧产物不变 | 未测 | 本 RFC 只提需求；消费者落地批须跑 diffid 48/0 + 4/4 + ASan/UBSan 0、L3 固定点、`hir_dual` 829/0（ABI-1a 后）、Golden 130 20/0 |
+| 2 堆不越线 | 未测（预算评估见 `x1-t0-plan.md` §五） | 当前自举峰值 21,518,982 = 42.81%（ABI-1a 后）；≤48.5% 余量 2,860,082。文本读取器 + `gen_func_hir` 约 300–600 净行，按 720–1,940 tryte/行估约 +0.43M…+1.16M（中位 +0.86M）；首批设 ≤200k 增量上限，落地批以 `selfhost_heap.py` + `heap_phase_probe.py` 实测入账（M3 侧写账本） |
 | 3 合自举子集 | 未测 | 需求约束：纯 ISO C、无 VLA、无二元位运算、不引自举链接单元外符号、单函数 ≤500 行；`tricpp` 三列（宿主/tri-tcc/guest）与 `selfhost_l2_tcc.py` 须过。`HirNode` 布局 V1（10 字）由 `ir-heap-probe.md` 实测；不是本 RFC 的新增 |
 | 4 有生产者也有消费者 | 方案绑定，未落地 | 生产者 M4：`cpp/c` 的 `.hir` 写出；消费者 M3：`trirv_cc --hir` 读入 + `gen_func_hir`；同批合并、提交带 `RFC-M4-02` |
 | 5 不新增第二套语义 | 方案满足，未测 | 转换判据只用 `hir_conv_classify`（`cc/hir.c`，经构建链入 `tricpp`）；布局/帧/寄存器分配复用 `gen_func` 与 `type.c`；发射复用 `hr_emit_expr`；生产者不自带折叠/布局/转换 |
@@ -121,3 +121,41 @@ ENDFUNC
 | 日期 | 裁决 | 理由 | 落地提交 |
 |---|---|---|---|
 | 2026-12-17 | 草案（提交待 M3 侧复核） | 无消费者边界，M4 无法非真空开工 | —— |
+| 2026-12-17 | **受理（条件绑定实现批次）** | M3 侧复核六项通过（见 §七）；首批 = T0a 楔子 `test48_div_zero`，生产者与消费者同批 | —— |
+
+## 七、复审记录（2026-12-17，M3 侧）
+
+**裁决：受理（条件绑定实现批次）。** 依据：本 RFC 的 §三 消费者落点与 §四 判据表；
+提交基线 `1b6821c`（ABI-1a，X1 491/513 = 95.7%，`hir_dual` 829/0，堆 21,518,982 = 42.81%）。
+
+### 7.1 复核要点逐条
+
+| # | 复核要点 | 结论 | 核对依据 |
+|---|---|---|---|
+| 1 | 范围合理性（只解决 T0 前置，不重写 HIR 架构） | **通过** | §二 罗列的是消费者边界、序列化格式、构建列与契约字段缺口；§三 方案 = 规范文本 `HIR 1` + `trirv_cc --hir`，复用既有 `HirModule`/`hr_emit_expr`/`gen_func` 帧布局；不扩 `HirStmtOp`、不新增构造器函数符号（RFC-M4-01 §七-1 +840k 台阶） |
+| 2 | `hir_verify` 真实现（接口、范围、T1–T5/T9/T10 验收标准清晰） | **通过** | §三 `cc/hir.c` 行已纳入最小集（T1–T5/T9/T10，完整 T6–T8/T11/T12 仍归 M3-10 F4），不再是 stub 返回 `-1`；接口沿用 `cc/hir.h:257` 的 `int hir_verify(const HirFunction *fn, HirDiag *dg)` 签名，违规返回条数；`HirFunction` 的 `ty/slots/body` 已在契约内 |
+| 3 | `--hir` 消费端唯一入口（不新增环境变量别名） | **通过** | §三 `cc/cc.c main` 行明确：`--hir` 是 trirv_cc 消费端唯一入口；`TRV_CPP_IR=1` 仅作 tricpp 生产者侧开关，不新增环境变量别名 |
+| 4 | `HirModule` 构造 API（生产者接口够用，不需 T1 才需要的节点） | **通过** | §三 `cc/hir.h` 行允许增补 `types`/`strings` 表字段或独立容器（形态由 M3 侧在实现批定形）；不引入 T1 才需要的 C++ 特定 IR 节点；槽序与 7 处私下节点编码在实现批写入 `cc/hir.h` 契约注释并同步 `typed-hir.md` |
+| 5 | T0 最小可行范围（不把 T0–T2 全塞进来） | **通过** | 首批只做 T0a 楔子 `test48_div_zero`（1 文件 / 1 函数 / 1 局部；`H_CONST/H_LOCAL/H_BIN/H_S_STORE/H_S_RETURN`）；T0b/T0c 后续按实测边际推进，T1/T1p/T2 不进首批。ABI-1a 后 T0 覆盖 190/206 = 92.2%（16 回退），楔子仍 1/1 |
+| 6 | 不碰的边界（不涉异常展开、不涉 C++ 特定 IR 节点、不涉 W4 删 `cpp/src`） | **通过** | §五 替代路径与 §三 范围均未包含异常展开（RFC-M4-01 另批）、C++ 特定节点、W4 目录退役；`tricpp` 默认输出 C 文本不变（X1 开关缺省 0） |
+
+### 7.2 受理条件（实现批次必须同时满足）
+
+1. **生产者 + 消费者同批、同一提交带 `RFC-M4-02`**：M4 侧 `cpp/c` 的 `.hir` 写出（`TRV_CPP_IR=1`）+
+   M3 侧 `cc/hir.h`/`cc/hir.c`（`hir_verify` 最小真实现）、`cc/hir_io` 文本读取器、`cc/cc.c` 的 `--hir`
+   入口与 `gen_func_hir`；落地的首批只做 **T0a 楔子 `test48_div_zero`**。
+2. **`hir_verify` 最小真实现是首批交付的一部分**：T1–T5/T9/T10 落地；返回违规条数（0 = 良型，>0 =
+   违规数），不得再返回 `-1`；接口签名保持 `cc/hir.h:257`；消费者 `--hir` 路径须对每个 `HirFunction`
+   调 `hir_verify`、违规非零失败且不写 `.trv`（负例入 `tests/cpp_ir_dual.py`）；每条规则有负例与
+   变异红自证。
+3. **防真空（G-NOT-VACUOUS）**：`tests/cpp_ir_dual.py` 的启用断言（`CPPIR fns/nodes`、`HIRCONS
+   fns/nodes`，mode 0 无 `CPPIR`，mode 1 不写 `.c`）与最终 `.trv` 逐字恒等同时为绿；禁止静默回退
+   C 文本；负例（畸形/未知 op/类型违规 `.hir` 拒绝）与变异红。
+4. **堆**：首批增量 ≤200k tryte 且绝对峰值 ≤48.5%（当前 42.81%）；按三类预算数字实测入账
+   （`selfhost_heap.py` + `heap_phase_probe.py`）；不得扩 `HirStmtOp`、不得新增构造器函数符号；
+   超线或单次 >64KB 请求未评估即停步回报。
+5. **构建列**：`cc/hir.c` + `wide.h` 链进 `tricpp` 的四个构建列（`tests/_build_cache.py` `SHARED_SRCS`、
+   `tests/selfhost_build.py`、`tests/selfhost_l2_tcc.py`、`tools/gate_diff.sh`）同批更新；三列与
+   `selfhost_l2_tcc.py` 须过。
+6. **失败整批回滚**：任一门禁失败回滚整个批次，不得只留一侧或部分文件；不降级为「terminate 也算过」
+   或「回退 C 文本也算过」。
