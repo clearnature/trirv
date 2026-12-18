@@ -79,7 +79,22 @@ DEF-HIR-NEGCASE-01（`d7ad8f2`）、DEF-HIR-ASSIGN-HOLE-01（`e0e6d9a`）、DEF-
 贪心放开模拟（含聚合体）：AGG-ABI → AGG-LOCAL → SMALL → CALL-ARG-EXPR → SELF →
 PTR-ARITH 到 100%，累计估 430 行 / 堆 +309…834k——其中聚合体部分归层 3，非 X1 范围。
 
-## 六、复现（原 §五）
+## 六、裁决器地面真值 vs 分类器标签（2026-12-18 深夜，T0c-2 开工前实测）
+
+分类器模型未跟上 ④ 的放宽与多形态纠缠——逐文件跑裁决器（mode 0 降级 C + `HIRFN`）后的
+**残余真构成**：
+
+| 文件 main | 裁决器 | 真形态（降级 C 实读） |
+|---|---|---|
+| test67_incdec / test73_loop_ctrl | 回退 | **值位置 ++/--**（`int b = (a++); int c = (++a);` decl-init 与 `while (((i++) < 4))` 条件位，前/后置四种）+ **语句位置指针 ++/--**（`(p++); (p--);`，步长 9） |
+| test66_compound_assign | 回退 | **指针 ± 整数**（`bin:ptr-arith`，发射器 H_BIN 无元素缩放） |
+| test77_member_init | 回退 | `call-arg-expr:bin`（发射器慢路径名义已收一般实参，仍回退——待取证定形）+ `member:agg`/`var-local:agg`（聚合体纠缠） |
+| test45_integration / test79 / test82 main | 回退 | **虚调用 + 异常脚手架**（`(*(struct Base_v **)bp)->run(...)` 间接调用、`__ex_*` if 树、`__dc_1` 动态 Casting）——分类器标 `assign:self-mention` 是顺带标签，真阻断在 T2/T3 形态，**不是快收敛项** |
+
+**结论**：T0c-2 的真特性工作 = ①值位置 ++/--（前/后置 × 取旧/新值）②指针算术（缩放 +
+语句位置 ++）③call-arg-expr:bin 取证；test45/79/82 归 T2/T3。分类器残余标签以裁决器为准。
+
+## 七、复现（原 §五→§六）
 
 - 版图：`python3 tools/x1_preflight.py`；分类：`python3 tools/x1_fallback_classify.py`
   （逐函数行 `tmp/x1_classify/rows_*.json`）；负 case 扫描：源文件正则
