@@ -5257,6 +5257,43 @@
     "docs"
    ],
    "decision": "片 2b 二次落地全绿：红锁四例（ptr_add_const/ptr_sub_const/ptr_diff/int_add_ptr）+ 三例既有登记翻转 → **hir_dual 940/0**（全部字节恒等；三轮实测修：原地 MUL 落下标寄存器、rptr 的 ADD d,t,base 操作数序、LOCALCST 双口径）；cpp_ir_dual **597/0**（门禁镜像两轮修：首版条件把两侧非指针误拒）；x1_preflight **502/513 = 97.9%**；safety_rails 4/0；selfhost_build PASS；堆 16/0（−242,145）；L3 stage1/2 电池 29/0×2 + 固定点 PASS；gate_fast 六类 rc=0（469s；diffid 52/53+52/52+4/4+ASan 0 不变）。T0c-2 三片 + 两处捷径口径全部收口；残余回退 11（聚合体 9 层内 + 值位置 ++ RFC-M4-03 + call-arg-expr 待聚合体）。收口附注：hr_emit_expr 因片 2b 三分支入体达 508 行破 500 硬上限（L 函数行数棘轮红）——三分支按 T-M3-03 函数边界拆分法抽成 hr_emit_ptrarith(n,a,b,d0) 助手（不适用返回 -1；发射顺序不变），hr_emit_expr 回 ≤500；首次文字手术切错行界两次（块内同形 int d=in_tpool 行与 int uns 跨函数出现），改行号定位重切成功——教训入档：多副本同形行的文件手术必须行号定位。终态订正：拆分后终测（本轮重链全绿：heap 16/0、L3 电池+固定点、gate_fast 466s rc=0、diffid 52/53+52/52+4/4+ASan 0）。"
+  },
+  {
+   "batch": "第二十八段推送记录（2026-12-18 深夜）：聚合体 ABI 重分类进 X1 完成范围（W4 机制更正）+ T0c-2 地面真值与片 1 实测裁决（语句级解糖差 7 字节 → RFC-M4-03 草案 H_INCDEC）+ 片 2a 语句位置指针 ++/--（对象类型缩放规则）+ 片 3 多级点号链五处协同（取址语境判据）+ DEF-HIR-LOCALCST-01（store 常量直写的 decl-init/赋值双口径——libc_whitebox prev=0 与 int *q=0 两例钉住两侧）+ 片 2b 指针算术三分支重放；X1 覆盖 491→502/513 = 97.9%；hir_dual 940/0；pre-push 全量 242 套 586.7s 242/0",
+   "commit": "本笔（第二十八段推送回填；被推的冻结笔为 61a5334、8fb13c2、2b7f14b、77cea13、613f238、4917428、0e358c7、5874459、b0759c5、ab09ac9、7839eb6、b9f4b3f、e50f2ea、4917428 系列 + c74075e）",
+   "src_sha256_16": "12bec65b8c809bbf",
+   "lines": 19920,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": null,
+   "heap_note": "见片 3 条（23203719 = 46.16%）与片 2b 重放条（重链实测后回填；账本 215/216 已逐批记录）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 242,
+    "pass": 242,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 586.7,
+    "log": "tmp/x1neg/push28.log",
+    "note": "十五笔一次推（重分类 + T0c-2 三片 + 两处捷径口径修复 + RFC 草案）；逐片重链（heap/L3/gate_fast/diffid）全绿后合推。"
+   },
+   "push": {
+    "remote_sha": "d7057e0",
+    "time": "2026-12-18",
+    "scope": "18 笔（b69bcf3..d7057e0）+ 本回填笔 docs-only"
+   },
+   "decision": "第二十八段推送完成。T0c-2 三片收口：片 1 实测裁决出 RFC-M4-03（H_INCDEC 值节点，解糖不可达字节恒等的实证）；片 2a/2b/3 全部两轨逐字节相同；DEF-HIR-LOCALCST-01（store 常量直写的 decl-init 直写/赋值指针两步双口径）由 libc_whitebox prev=0 与 hir_dual 指针空例双面钉住；X1 覆盖 491→502/513 = 97.9%。过程实录：片 3 首轮漏改 hr_lower 点号支被静默回退掩盖（0e358c7 回滚重放后消失）；片 2b 首轮被 libc_whitebox 暴露的 store 捷径双口径拦下（回滚→诊断→双口径修复→重放）；cc.c 误 clang-format 事故一次（还原重放）。待办：聚合体 ABI 盘点（含聚合体成员布局与 C++ sema 解引用-算术缺口）、RFC-M4-03 定案、T1 只读验证（节点表 37 离触发线 40+ 差 3）。"
   }
  ]
 }

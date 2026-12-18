@@ -48,7 +48,7 @@
 
 | 项 | 值 |
 |---|---|
-| pre-push 全量 | 【待填-全量】 |
-| 远端更新 | 【待填-远端】 |
+| pre-push 全量 | **242 套，586.7s：PASS 242 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0**（日志 `tmp/x1neg/push28.log`） |
+| 远端更新 | `b69bcf3..d7057e0  cpp-frontend -> cpp-frontend` |
 | 推送后状态 | 远端与本地齐平；本页回填笔 docs-only 跳门禁后推 |
 | 回填时点 | 2026-12-18 深夜；本页、账本第 215/216 条、线程/看板指针同笔 |
