@@ -16568,7 +16568,8 @@ static int hirl_sret_walk(HirNode *n, HirCtx *hc, int *cur, int *cnt){
     if(n->op == H_CALL && n->u.call){
         HirCall *c = n->u.call;
         Type *rt = c->fty ? type_ret(c->fty) : NULL;
-        if(rt && hirl_is_rec(rt)){
+        if(rt && hirl_is_rec(rt) && !c->sret_buf){
+            /* 聚合体 ABI 批 C：HIR 文本的 b 字段已设 sret_buf 时不覆盖 */
             LocVar *v = loc_new();
             HirNode *b;
             if(!v) return -1;
