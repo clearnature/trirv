@@ -216,9 +216,10 @@ static int ir_struct_fields(ClassInfo *ci, char **fields, int *nf) {
         int al = ir_type_align(ci->mems[i].ty);
         int k = ci->mems[i].ty ? type_kind(ci->mems[i].ty) : TY_INT;
 
-        if (k == TY_CHAR || k == TY_BOOL) {
-            ir_fail("char / bool 成员");
-        }
+        /* X1-T1p（2026-12-19）：char/bool 成员放行——STRUCT 行 tytok=char/bool、
+         * align 1 平铺偏移与 C 文本一致；消费端 load_mem/store_mem 按类型 LB/SB
+         * 窄化既有（F3-a 第十片 CHAR-BOOL 面）。 */
+        (void)k;
         off = (off + al - 1) / al * al;
         *fields = lo_printf("%s %s:%s:%d", *fields, ci->mems[i].name,
             ir_type_tok(ci->mems[i].ty), off);

@@ -103,11 +103,16 @@ MODULES_T0B2 = [
     ("test09_sema.cpp", 70, 7, 68),
     ("test28_access.cpp", 36, 8, 112),
     ("test31_casts.cpp", 177, 6, 142),
+    # X1-T1p（2026-12-19）迁入：char/bool 结构体成员（类模板实例化的 char 成员面
+    # ——STRUCT 行 tytok=char、align 1 平铺偏移；消费端 load_mem/store_mem 按类型
+    # LB/SB 既有）。exit/fns/nodes 为迁移时实测（两轨逐字节相同）。
+    ("test41_ctemplate.cpp", 28, 5, 73),
+    ("test42_ctemplate2.cpp", 136, 10, 114),
 ]
 MODULES = MODULES_T0B1 + MODULES_T0B2
 LIBC_FILES = {"test15_new", "test19_dtor", "test30_newdel", "test31_casts"}    # 降级 C 调 __tri_new / __tri_delete：两条路径都链运行库（test31：new Box31/delete）
 # 模块集（含楔子 1 函数 / 8 节点）的合计，钉死：少一个文件、少一批节点都会在这里露出来。
-PIN_FILES, PIN_FNS, PIN_NODES = 35, 172, 2878
+PIN_FILES, PIN_FNS, PIN_NODES = 37, 187, 3065
 
 # 合成正例：模块集没碰到、但属于 T0b 范围的形态，与模块集同一套两轨对拍。期望退出码是手算的。
 # 前两条是 T0a 的越界负例（当时必须拒绝），T0b-1 起转正——转正必须有正例盯着，否则「撤负例」就等于删覆盖。
