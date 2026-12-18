@@ -200,6 +200,20 @@ CASES = [
                              "int main(void){ return f(); }\n", True),
     ("char_incdec_local", "int f(void){ char c = 5; c++; return c; }\nint main(void){ return f(); }\n", True),
     ("char_incdec_wrap", "int f(void){ char c = 120; c++; c++; return c; }\nint main(void){ return f(); }\n", True),
+    # T0c-2 片 1（值位置 ++/--，2026-12-18）**实测裁决**：语句级解糖到不了字节恒等——
+    # 常驻目标序列数可对齐，但旧路径把旧/新值留在 tacq 寄存器里直接作返回值
+    # （eval N_POSTINC 的 oldv / N_PREINC 的 r），HIR 语句流无跨语句值寄存器，
+    # 两轨实测差 7 字节（tmp/x1neg/vp0/vp1.trvo 对比）。按 77cea13 的实测裁决
+    # **升级 RFC-M4-03 新值节点**（H_INCDEC 之类，发射器镜像旧路径寄存器经济）；
+    # 条件位（副作用嵌在 cond）同批。本组登记 False 钉住回退现状。
+    ("valpos_postinc_decl", "int f(int a){ int b = (a++); return b*10 + a; }\n"
+                            "int main(void){ return f(5); }\n", False),
+    ("valpos_preinc_decl", "int f(int a){ int c = (++a); return c*10 + a; }\n"
+                           "int main(void){ return f(5); }\n", False),
+    ("valpos_postinc_assign", "int f(int a){ int x; x = (a++); return x*10 + a; }\n"
+                              "int main(void){ return f(7); }\n", False),
+    ("valpos_predec_assign", "int f(int a){ int x; x = (--a); return x*10 + a; }\n"
+                             "int main(void){ return f(3); }\n", False),
     # F3-a 第十片 CHAR-BOOL 改判启用（char 局部声明 + 读 + 运算）
     ("tree_char_decl", "int f(int a){ char c = 1; return c + a; }\n"
                        "int main(void){ return f(1); }\n", True),
