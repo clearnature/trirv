@@ -63,7 +63,23 @@ main/方法被聚合体 ABI 阻断，属层 3。
 堆预算：当前 23,072,391 = 45.91%（`d7ad8f2` 后），48.5% 线余量 1,306,673；快收敛 + MULLIT
 全做 ≈ +170…480k，仍在带内；聚合体 ABI 批（X1 后）按独立 RFC 评估。
 
-## 五、复现
+## 五、②①③④ 修复与放宽后的残余版图（2026-12-18 晚更新）
+
+DEF-HIR-NEGCASE-01（`d7ad8f2`）、DEF-HIR-ASSIGN-HOLE-01（`e0e6d9a`）、DEF-HIR-BIGADD-01
+（`c3360eb`）、DEF-HIR-STALE-01（`1b1d18f`，MULLIT 并入）、DEF-HIR-LEAFOK-01（`81fcc9e`）
+落地后重跑分类器：**回退 22 → 13、IR 500/513 = 97.5%、UNKNOWN 0**（`x1_preflight` 全 IR
+文件 58 → 67）。本盘点 §三 的「快收敛 solo 3（test45/79/82）」已随 mentions 放宽解锁——
+**快收敛标签实施批没有剩余可做项**。残余 13 个回退的归属：
+
+| 组 | 函数 | 处置 |
+|---|---|---|
+| 聚合体 ABI（`call-param/ret:agg`、`fn:return-type:agg`、`fn:sret`、`var-local:agg`、`member:agg`） | 9 | 层 3，排除出 X1（X1 之后独立 RFC/milestone） |
+| 真依赖形态（值位置 `++`/赋值、`bin:ptr-arith`、`call-arg-expr:bin`——全部 0-solo，与聚合体标签共阻断） | 4 | T0c-2/T1 范围的真特性工作（HIR 无值位置赋值/自增节点；指针算术缩放） |
+
+贪心放开模拟（含聚合体）：AGG-ABI → AGG-LOCAL → SMALL → CALL-ARG-EXPR → SELF →
+PTR-ARITH 到 100%，累计估 430 行 / 堆 +309…834k——其中聚合体部分归层 3，非 X1 范围。
+
+## 六、复现（原 §五）
 
 - 版图：`python3 tools/x1_preflight.py`；分类：`python3 tools/x1_fallback_classify.py`
   （逐函数行 `tmp/x1_classify/rows_*.json`）；负 case 扫描：源文件正则
