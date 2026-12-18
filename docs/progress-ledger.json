@@ -5154,6 +5154,43 @@
     "docs"
    ],
    "decision": "② 修复后的收口微批。红锁先行：hir_dual 翻转 enum_neg_const/enum_neg_decl_init 为 True + 新增 call_arg_neg_const（id(2-3) 折叠负实参）与 huge_const_ret（1e19 > 2^63-1）→ 修复前 904/3 真红（资格断言）→ **907/0**；cpp_ir_dual「负的 case 标签」从严项迁正例（exit=1/fns=1/nodes=26 实测）→ **586/0**；x1_preflight 500/513 不变；safety_rails 4/0；selfhost_build PASS；堆 16/0；L3 stage1/2 电池 29/0×2 + 固定点 PASS；gate_fast 六类 rc=0（464s；diffid 52/53+52/52+4/4+ASan 0 不变）。**实施事故记录**：中间一轮误把整文件 clang-format 跑在 cc/cc.c 上（19,829 → 30,596 行，违反『存量编译器文件只用行数不变格式化器』的格式门规矩）——链当即 TaskStop、git checkout HEAD 还原（当时唯一未提交改动 = leaf-ok +1 行）、重放编辑、恢复源上双锁复跑全绿；教训：对 cc/cc.c 永不 clang-format -i。至此 X1-T0b-2 审计的四项缺陷（②①③④）与两个后续覆盖项（leaf_ok 闸、负 case 条款）全部销项。"
+  },
+  {
+   "batch": "第二十七段推送记录（2026-12-18）：X1-T0b-2 审计响应——②①③④ 四缺陷根因修复 + 五条陈旧规则放宽（MULLIT 并入）+ leaf-ok 收口 + T0c 只读盘点与残余版图；X1 覆盖 491→500/513 = 97.5%（残余回退 13）；pre-push 全量 242 套 583.4s 242/0",
+   "commit": "本笔（第二十七段推送回填；被推的冻结笔为 92d3dbb、d7ad8f2、e0e6d9a、c3360eb、1b1d18f、81fcc9e、367e1a8）",
+   "src_sha256_16": "b16fe3ab251227fd",
+   "lines": 19830,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23076756,
+   "heap_note": "源码未变（回填笔仅文档/产物记录），峰值沿用段 27 终态实测 23,076,756 = 45.92%（T0b-2 终态 23,059,926 → 段累计 Δ +16,830，逐批 ≤100k 预算：② +12,465 → ③ +630 → ④ +6,120 → 微批 −693；48.5% 线余量 1,302,308，49% 带余量 1,553,638，50% 红线余量 2,056,300）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 242,
+    "pass": 242,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 583.4,
+    "log": "tmp/x1neg/push27.log",
+    "note": "七笔一体的审计响应单元一次推（超「两笔 ≤5」指引 2 笔，合推记录于 PUSH-SEGMENT-27 §一）；diffid/L3/std_lock/safety_rails 全程逐批复绿。"
+   },
+   "push": {
+    "remote_sha": "367e1a8",
+    "time": "2026-12-18",
+    "scope": "7 笔（aa4e990..367e1a8；origin/cpp-frontend）+ 本回填笔 docs-only"
+   },
+   "decision": "第二十七段推送完成。用户 Phase 1–3 裁决的四项 C 前端缺陷全部根因销项（红锁先行、镜像同步撤、独立提交）：② DEF-HIR-NEGCASE-01（17 处 HirWord 站点丢符号 → hr_word_of/hr_wide_of 唯一转换对；实施中 E 锁拦移位改乘除拆分）；① DEF-HIR-ASSIGN-HOLE-01（成员复合赋值判据去基址限制）；③ DEF-HIR-BIGADD-01（发射器越界常量原地加 + 判据去界 + 镜像撤界）；④ DEF-HIR-STALE-01（五条陈旧规则放宽 + MULLIT 并入 + 镜像同步撤）；收口微批 DEF-HIR-LEAFOK-01（leaf_ok 两道回避闸 + X1 门禁负 case 条款撤）。X1 覆盖 491→500/513 = 97.5%；hir_dual 829→907/0；cpp_ir_dual 541→586/0；残余回退 22→13（聚合体 9 层 3 排除、真依赖 4）。T0c 只读盘点（92d3dbb + 附注 367e1a8）：快收敛队列清空（solo 3 随 mentions 放宽解锁）；实施事故记录：cc/cc.c 误 clang-format 一轮（TaskStop + checkout 还原 + 重放，教训：对 cc/cc.c 永不 clang-format -i）；快车道格式门红一次（cpp_ir_gate.c 纳管文件，格式化后复绿）。"
   }
  ]
 }

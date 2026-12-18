@@ -3,18 +3,18 @@
 **开工先读**：本页 + [`progress-ledger.json`](progress-ledger.json) 末条 + [`M3-M4-PARALLEL.md`](M3-M4-PARALLEL.md) §十二看板。
 每片提交后同步更新本页「现场指针」、看板叙述段与账本条目；文档任务不虚报代码验证。
 
-## 一、现场指针（2026-12-18，X1-T0b-1/T0b-2 已推送；X1 491/513=95.7%）
+## 一、现场指针（2026-12-18 晚，段 27 审计响应已推；X1 500/513=97.5%）
 
 | 项 | 值 |
 |---|---|
-| 分支 / HEAD | `cpp-frontend` / ``83be195``（X1-T0b-1/T0b-2 + ADR-57 R-2 修复已推；回填笔本地待下推） |
-| 远端 | `origin/cpp-frontend` = ``83be195``（第二十六段推送，pre-push 全量 242/242 / 595.4s；第一次尝试被 ADR-57 R-2 棘轮拦下 241/242，根因修复后重推） |
-| 编译器源码 | `cc/cc.c` 19,783 行，sha16 `4d76862aa39a018b`（X1-T0b-2 + R-2 修复；cc/hir.c 453 行、cc/hir.h 316 行） |
-| 自举堆峰值 | **23,059,926 = 45.90%**（T0a 22,162,347 = 44.09%，T0b 两批 + R-2 修复合计 Δ +897,579；自举单元净增 983 行；48.5% 线余量 1,319,138，49% 暂停带余量 1,570,468，50% 红线余量 2,073,130） |
-| X1 覆盖 | **491/513 = 95.7%**（77 个降级 C，两轨不等 0）；回退 22，UNKNOWN 0；**≥95% 门槛达成** |
-| 门禁现状 | `hir_dual` **829/0**；`cpp_ir_dual` **541/0**（X1-T0b：27 文件/124 函数/2195 节点 + 43 合成正例 + 裁决器 + 三组负例 + 变异红）；`std_lock` 215/0；verify **34/0**（T1 细化后实测；`--red` 50/0）；spec 14/0；ownership 22/0；diffid **52/52** + 4/4 + ASan/UBSan 0（登记 52，输入 53）；L3 stage1/2 各 29/0 + 固定点 PASS；`routeb_golden` 20/0；`safety_rails` 4/0（R-2 棘轮回基线 5） |
-| 已落地切片 | F3-a 前十三片 + 缺陷批 A + `off[]` 悬崖 + 降堆批 A + P2 + F3-b 三片 + F3-a-14 GLOBAL-ARRAY + F3-a-15 GLOBAL-UNKNOWN + F3-a-16 SMALL-1 + F3-a-17 CALL-POS + F3-a-18 SMALL-3 + F3-a-19 SMALL-4 + F3-a-20 SMALL-2 + F3-a-21 TERNARY + F3-a-22 DEREF-WRITE + F3-a-23 FOR-CONT + F3-a-24 AGG-ADDR + F3-a-25 SIZEOF + F3-a-26 ADDR-MEMBER-LOCAL + F3-a-27 INDEX + F3-a-28 PTRINT-CAST + F3-a-29 ARRAY-DECAY + F3-a-30 CALL-ARG-GLOBAL + F3-a-31 ADDR-DEREF + F3-a-32 MEMBER-DOT-LOCAL + **F3-a-33 ABI-1a**；**X1-T0a（RFC-M4-02 首批，T0a 楔子）**；**X1-T0b-1（HIR 1 模块装载器 + gen_func_hir + 生产者 13 文件/61 函数）**；**X1-T0b-2（生产者 14 文件/63 函数 + 准入门禁 cpp_ir_gate.c + 装载器形态检查 hirl_shape_ok）** |
-| 未推 | 第二十六段回填笔 1 笔（`PUSH-SEGMENT-26.md` + 账本第 206 条 + 线程/看板/RFC 指针；docs-only，随下一段推） |
+| 分支 / HEAD | `cpp-frontend` / ``367e1a8``（段 26（含回填 aa4e990）+ 段 27 审计响应 7 笔已推；段 27 回填笔本地待下推） |
+| 远端 | `origin/cpp-frontend` = ``367e1a8``（第二十六段 242/242 / 595.4s + 第二十七段583.4s；段 26 首推曾被 ADR-57 R-2 棘轮拦 241/242，根因修复后过） |
+| 编译器源码 | `cc/cc.c` 19,830 行，sha16 `b16fe3ab251227fd`（段 27 终态；cc/hir.c 453 行、cc/hir.h 316 行） |
+| 自举堆峰值 | **23,076,756 = 45.92%**（T0b-2 终态 23,059,926 → 段 27 修复/放宽累计 Δ +16,830，逐批 ≤100k 预算内；48.5% 线余量 1,302,308，49% 带余量 1,553,638，50% 红线余量 2,056,300） |
+| X1 覆盖 | **500/513 = 97.5%**（段 27 修复/放宽后 +9 函数；两轨不等 0）；残余回退 13（聚合体 9 = 层 3 排除、真依赖 4），UNKNOWN 0 |
+| 门禁现状 | `hir_dual` **907/0**；`cpp_ir_dual` **586/0**；`std_lock` 215/0；verify **34/0**（`--red` 50/0）；spec 14/0；ownership 22/0；diffid **52/52** + 4/4 + ASan/UBSan 0（登记 52，输入 53）；L3 stage1/2 各 29/0 + 固定点 PASS；`routeb_golden` 20/0；`safety_rails` 4/0 |
+| 已落地切片 | F3-a 前十三片 + 缺陷批 A + `off[]` 悬崖 + 降堆批 A + P2 + F3-b 三片 + F3-a-14 GLOBAL-ARRAY + F3-a-15 GLOBAL-UNKNOWN + F3-a-16 SMALL-1 + F3-a-17 CALL-POS + F3-a-18 SMALL-3 + F3-a-19 SMALL-4 + F3-a-20 SMALL-2 + F3-a-21 TERNARY + F3-a-22 DEREF-WRITE + F3-a-23 FOR-CONT + F3-a-24 AGG-ADDR + F3-a-25 SIZEOF + F3-a-26 ADDR-MEMBER-LOCAL + F3-a-27 INDEX + F3-a-28 PTRINT-CAST + F3-a-29 ARRAY-DECAY + F3-a-30 CALL-ARG-GLOBAL + F3-a-31 ADDR-DEREF + F3-a-32 MEMBER-DOT-LOCAL + **F3-a-33 ABI-1a**；**X1-T0a（RFC-M4-02 首批，T0a 楔子）**；**X1-T0b-1（HIR 1 模块装载器 + gen_func_hir + 生产者 13 文件/61 函数）**；**X1-T0b-2（生产者 14 文件/63 函数 + 准入门禁 cpp_ir_gate.c + 装载器形态检查 hirl_shape_ok）**；**段 27 审计响应（②①③④ 四缺陷根因修复 + 五条陈旧规则放宽 + leaf-ok 收口，五笔；X1 覆盖 97.5%）** |
+| 未推 | 第二十七段回填笔 1 笔（`PUSH-SEGMENT-27.md` + 账本第 212 条 + 线程/看板指针；docs-only，随下一段推） |
 
 **REC_SLAB 2187→729 记档（G-ALLOC-CLIFF 修复，F3-a-15）**：请求 19,701 → 6,579 落进既有空洞；副作用：slab 数 113→338、头开销 +4k、`rec_getv` 索引次数增（访问路径多一次两级索引）。若后续性能成瓶颈（如编译时间显著变长），再评估是否回到 2187 + 在 `rec_view_new` 里预分配足够大的连续块。**记档不行动。**
 
