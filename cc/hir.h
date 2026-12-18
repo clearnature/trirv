@@ -57,7 +57,13 @@ typedef enum {
     H_FCMP, /* 浮点比较：sub 取 HirCmpOp，结果恒为 int */
     H_CONV, /* 显式转换：sub 取 HirConv，结果类型是 ty */
     H_CALL, /* 调用：call 指向 HirCall，结果类型是 ty；返回 void 时结果不使用 */
-    H_VAARG /* va_arg：a 是 va_list 的地址，结果类型是 ty */
+    H_VAARG, /* va_arg：a 是 va_list 的地址，结果类型是 ty */
+    /* RFC-M4-03（2026-12-19）：值位置 ++/--。a = 左值地址（H_LOCAL/H_SYM/H_MEMBER，
+     * 与 H_S_EVAL 的左值形态一致）；sub = 1 前置 / 2 后置（复用 H_S_EVAL 编码）；
+     * u.slot = ±1 步长；结果 = 后置取旧值 / 前置取新值；副作用 = 左值写回；
+     * ty = 左值对象类型。值-副作用复合是 H_S_EVAL 语句流表达不了的形态
+     * （T0c-2 片 1 实测差 7 字节的裁决证据）。节点表 41 种。 */
+    H_INCDEC
 } HirOp;
 
 typedef enum {

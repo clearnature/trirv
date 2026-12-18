@@ -179,6 +179,12 @@ SYNTH = [
     # exit/fns/nodes 为迁移时实测（两轨逐字节相同）。
     ("单继承", "class B { public: int x; };\nclass D : public B { public: int y; };\n"
                "int main() { D d; d.y = 2; return d.y; }\n", 2, 3, 22),
+    # RFC-M4-03（2026-12-19）：值位置 ++/--（H_INCDEC）——decl-init 前置/后置、
+    # 条件位 while 形态。exit/fns/nodes 为迁移时实测。
+    ("值位置自增", "int main() { int a = 5; int b = (a++); int c = (++a); return b * 100 + c; }", 251, 1, 20),
+    ("值位置自减与条件位", "int main() { int i = 0; int s = 0; int d = 0; while ((i++) < 4) s = s + i; d = (--i); return s * 100 + d + i; }", 240, 1, 36),
+    # RFC-M4-03 后从 GATE_FALLBACK 迁入：值位置 ++（原回退登记）
+    ("值位置自增赋值", "int main() { int a = 1; int b = a++; return a + b; }", 3, 1, 13),
     ("三目指针臂", "int main() { int x = 1; int y = 2; int* p = 1 ? &x : &y; return *p; }", 1, 1, 18),
     ("char 三目", "int main() { char a = 'x'; char b = 'y'; char c = 1 ? a : b; return c; }", 120, 1, 17),
     ("bool 三目", "int main() { bool a = true; bool b = false; bool c = 1 ? a : b; return c ? 1 : 0; }", 1, 1, 20),
@@ -230,7 +236,6 @@ GATE_FALLBACK = [
                            " return a + b + c + d + e + g + h + i + j; }\n"
                            "int main() { return f(1, 2, 3, 4, 5, 6, 7, 8, 9); }"),
     ("值位置的赋值 ★", "int main() { int x = 0; int y = 0; x = (y = 3); return x + y; }"),
-    ("值位置的 ++", "int main() { int a = 1; int b = a++; return a + b; }"),
 ]
 
 # 写明的从严项：C 前端不回退（或 C 路径自己就编不了），但 --hir 装载器的校验 / 本批节点集不收，所以门禁拒。

@@ -439,9 +439,27 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
         }
         return ir_make(ir_node(f, "CONV", ck, ir_type_tok(to), -1, 0, a, -1, -1), IRV_RVAL, to);
     }
-    case NK_INCDEC: /* 值位置的 ++/--：C 前端不走 HIR 路径（语句位置的在 cpp_ir_stmt.c） */
-        ir_fail("值位置的 ++/--");
-        return ir_make(-1, IRV_RVAL, ity);
+    case NK_INCDEC: /* RFC-M4-03：值位置 ++/-- → H_INCDEC（a=左值地址、sub=1 前置/2 后置、
+                     * u.slot=±1 步长——与语句位置 EVAL 同编码，取址面同 ir_expr_stmt） */
+        {
+            IrVal lv;
+            int lvid;
+            lv = ir_expr(f, e->a, 0);
+            if (IR_FAILED) {
+                return ir_make(-1, IRV_RVAL, ity);
+            }
+            if (lv.lv == IRV_LOCAL) {
+                lvid = ir_use(f, &lv);
+            } else if (lv.lv == IRV_ADDR) {
+                lvid = lv.id;
+            } else {
+                ir_fail("++/-- 的左值不是可寻址存储");
+                return ir_make(-1, IRV_RVAL, ity);
+            }
+            return ir_make(ir_node(f, "INCDEC", e->f1 ? "2" : "1",
+                                  ir_type_tok(lv.ty), e->s && !strcmp(e->s, "--") ? -1 : 1,
+                                  0, lvid, -1, -1), IRV_RVAL, lv.ty);
+        }
     case NK_BIN:
         if (e->call) {
             return ir_expr(f, e->call, want_ref);

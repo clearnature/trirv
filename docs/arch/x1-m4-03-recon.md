@@ -1,0 +1,91 @@
+# RFC-M4-03 只读盘点（2026-12-19，用户裁决 §四：结构门先定再开工）
+
+## 一、实测阻塞面（三个部分覆盖文件的精确形态）
+
+`x1_preflight` 510/513，部分覆盖三文件逐一探针（TRV_HIR_EXPR=1 + HIRFN 逐函数）：
+
+| 文件 | 阻塞形态 | 归属 |
+|---|---|---|
+| test67_incdec（main） | `int b = (a++);`（decl-init 值位置 ++）+ `while (((i++) < 4))`（条件位） | **RFC-M4-03 ✓** |
+| test73_loop_ctrl（main） | `while (((++k) == 7))`（条件位） | **RFC-M4-03 ✓** |
+| test66_compound_assign（main） | `r = (*(_Z4getpv()) += 5);`、`q = (x += fi(10));`、`s += (k += 10);`——**值位置复合赋值**（表达式结果的寄存器纪律），与 ++/-- 无关 | **不在本 RFC**（另立小批，形态家族：值位置 +=/-= 的 rwcopy 结果值） |
+
+**口径修正（对决策文档 §八）**：RFC-M4-03 解 test67/73 → preflight **510 → 512/513**；
+test66 需「值位置复合赋值」独立小批 → 513/513。
+
+三形态最小探针（`HIRFN main 0` 实证）：
+`r = (x += 2)`（复合值位）、`int b = (a++)`（decl-init 值位 ++）、`while ((i++) < 4)`（条件位 ++）。
+
+## 二、节点定义（结构门定案）
+
+`H_INCDEC` 值节点，`HirOp` 表 **+1（40 → 41 种）**：
+
+```c
+H_INCDEC, /* 值位置 ++/--：a = 左值地址（H_LOCAL/H_SYM/H_MEMBER，与 H_S_EVAL 左值形态
+             一致）；sub = 1 前置 / 2 后置（复用 H_S_EVAL 编码）；u.slot = ±1 步长；
+             结果 = 后置取旧值 / 前置取新值；副作用 = 左值写回；ty = 左值对象类型 */
+```
+
+**触发线核对**：41 首次越过「40+」，但「大量重复语义」半条不成立——值-副作用复合是
+H_S_EVAL 语句流表达不了的形态（T0c-2 片 1 实测差 7 字节的裁决证据），不重构。
+
+**与 RFC 原案的差异**：u.slot 复用 ±1 步长编码（原案写 `u.post`——字段不存在，落
+HirNode 的 u.slot 与 H_S_EVAL 同约定，两处发射器共用同一段解析）。
+
+## 三、发射器（复用实测：语句位置发射器已是镜像目标）
+
+`hr_emit_incdec(lv, post, d)`（cc/cc.c:14181，语句位置 H_S_EVAL 的发射器）逐分支与
+legacy eval 的 N_POSTINC/N_PREINC 序列一致（hir_dual 片 2a 940/0 已证）。改造：
+
+- **`hr_emit_incdec_val(lv, post, d)`：加返回结果寄存器**——post 各分支的结果 =
+  `oldv`（装载出的旧值寄存器）；pre 各分支的结果 = `r`（自增后的新值寄存器）；
+  **指令序列零变化**（语句位置调用点丢弃返回值，双轨字节不受影响）。
+- 指针步长缩放已在（lv->ty 剥一层判 ptr ×es）——值节点直接复用。
+- `hr_emit_expr` 的 `H_INCDEC` 分支 = `return hr_emit_incdec_val(n->a, n->sub==2, n->u.slot)`。
+
+## 四、判据（M3 侧，与语句位置同型）
+
+`hir_incdec_val_ok(e)`：左值形态与类型面同 `hir_incdec_stmt_ok`（INT/CHAR/PTR 的
+局部/全局/成员；volatile 拒；_Bool 拒——真依赖）；接点：
+`hir_expr_tree`（N_PREINC/N_POSTINC 分支）、`hir_cond_tree_ok`（条件位随之消解）、
+`hir_leaf_ok`（decl-init 的叶子判）。
+
+## 五、生产者（cpp 侧，与消费者同批）
+
+- `cpp_ir_expr.c` 的 `NK_INCDEC`（值位置）→ `NODE INCDEC <sub 1|2> <tytok> -1 <±1> 0 <lvid>`——
+  lvid 取法与语句位置同（LOCAL 标量 / ADDR 成员·全局）。
+- 门禁：`ir_gate_expr` 的 NK_INCDEC 条款（当前 default 拒）按同一左值判据放行。
+- 语句位置 `EVAL sub u.slot lvid` 不变（cpp_ir_stmt.c:546 既有）。
+
+## 六、消费者装载（--hir 路径）
+
+- `hirl_opcode`：`"INCDEC"` → H_INCDEC。
+- `hirl_node_line`：H_INCDEC 构造（a=ka 必须非空；sub/u.slot 同 H_S_EVAL）。
+- `hirl_shape_ok`：`a != NULL && b == NULL && c == NULL && (sub==1||sub==2) && (u.slot==1||u.slot==-1)`。
+- `hir_verify`（cc/hir.c）：H_INCDEC 的 ty 须与 a 的对象类型同 kind；a 是 H_LOCAL/
+  H_SYM/H_MEMBER（可寻址左值地址形态）。
+
+## 七、红锁（先红后绿）
+
+| 用例 | 判据 |
+|---|---|
+| hir_dual `valpos_postinc_decl` / `valpos_preinc_decl`（`int b = (a++); int c = (++a);`） | 未接时判据拒（fn=0）红 → 修后两轨字节恒等 |
+| hir_dual `valpos_postinc_cond`（`while ((i++) < 4)`） | 同上（条件位随之消解） |
+| cpp_ir_dual SYNTH 对应（值位置 ++/-- 的 C++ 形态） | exit/fns/nodes 实测钉入 |
+| `incdec_value_fallback`（既有登记） | False → True |
+
+## 八、验收
+
+| 项 | 判据 |
+|---|---|
+| 红锁翻绿 | 上述四组 |
+| preflight | **510 → 512/513**（test67/73 main 解锁；test66 归值位置复合赋值小批） |
+| 节点表 | 41（hir.h 契约 + typed-hir.md 同步） |
+| 堆 | ≤100k（实现批实测入账；发射器无新分配路径） |
+| 双锁 | hir_dual / cpp_ir_dual 全绿无回归 |
+
+## 九、test66 值位置复合赋值（后续小批的勘察起点）
+
+legacy 形态：`r = (x += 5)` = eval_store 的自更新路径**留结果寄存器**（新 x）；HIR 的
+H_S_STORE 通用路径的 self-update 捷径目前只在语句位置（丢弃值）。候选设计：H_BIN 复合
+形态或 H_S_STORE 的值位置变体——**须先实测 legacy 序列再定**（同本 RFC 的红锁纪律）。

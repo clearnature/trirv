@@ -202,18 +202,20 @@ CASES = [
     ("char_incdec_wrap", "int f(void){ char c = 120; c++; c++; return c; }\nint main(void){ return f(); }\n", True),
     # T0c-2 片 1（值位置 ++/--，2026-12-18）**实测裁决**：语句级解糖到不了字节恒等——
     # 常驻目标序列数可对齐，但旧路径把旧/新值留在 tacq 寄存器里直接作返回值
-    # （eval N_POSTINC 的 oldv / N_PREINC 的 r），HIR 语句流无跨语句值寄存器，
-    # 两轨实测差 7 字节（tmp/x1neg/vp0/vp1.trvo 对比）。按 77cea13 的实测裁决
-    # **升级 RFC-M4-03 新值节点**（H_INCDEC 之类，发射器镜像旧路径寄存器经济）；
-    # 条件位（副作用嵌在 cond）同批。本组登记 False 钉住回退现状。
+    # RFC-M4-03（2026-12-19）落定：H_INCDEC 值节点（HirOp 41 种）——a=左值地址、
+    # sub=1 前置/2 后置、u.slot=±1、发射器 = hr_emit_incdec_val（语句位置同一序列
+    # + 结果寄存器：post=oldv / pre=r）；条件位随之消解。原登记 False 的四例翻 True。
     ("valpos_postinc_decl", "int f(int a){ int b = (a++); return b*10 + a; }\n"
-                            "int main(void){ return f(5); }\n", False),
+                            "int main(void){ return f(5); }\n", True),
     ("valpos_preinc_decl", "int f(int a){ int c = (++a); return c*10 + a; }\n"
-                           "int main(void){ return f(5); }\n", False),
+                           "int main(void){ return f(5); }\n", True),
     ("valpos_postinc_assign", "int f(int a){ int x; x = (a++); return x*10 + a; }\n"
-                              "int main(void){ return f(7); }\n", False),
+                              "int main(void){ return f(7); }\n", True),
     ("valpos_predec_assign", "int f(int a){ int x; x = (--a); return x*10 + a; }\n"
-                             "int main(void){ return f(3); }\n", False),
+                             "int main(void){ return f(3); }\n", True),
+    # 条件位（RFC §三）：副作用嵌在 cond 的 while 形态
+    ("valpos_postinc_cond", "int f(void){ int i = 0; int s = 0; while ((i++) < 4) s = s + i; return s; }\n"
+                            "int main(void){ return f(); }\n", True),
     # F3-a 第十片 CHAR-BOOL 改判启用（char 局部声明 + 读 + 运算）
     ("tree_char_decl", "int f(int a){ char c = 1; return c + a; }\n"
                        "int main(void){ return f(1); }\n", True),
@@ -559,9 +561,9 @@ CASES = [
                              "int main(void){ return 0; }\n", True),
     ("incdec_for_step", "int f(void){ int s = 0; for (int i = 0; i < 3; i++) { s = s + i; } return s; }\n"
                         "int main(void){ return 0; }\n", True),
-    # 回退对照：值位置的 ++/--、指针 ++ 仍走旧路径（ptr_inc_fallback 在设计边界里）
+    # RFC-M4-03 后值位置 ++/-- 进 IR（原回退对照登记翻正）
     ("incdec_value_fallback", "int f(void){ int x = 5; int y = x++; return y; }\n"
-                              "int main(void){ return 0; }\n", False),
+                              "int main(void){ return 0; }\n", True),
     # F3-a 第十九片 SMALL-4：经指针解引用/成员取到的函数指针间接调用（(*target)(...) 形态）
     ("indirect_member_call", "struct V { int (*area)(void *slf); };\n"
                              "struct S { struct V *vt; };\n"

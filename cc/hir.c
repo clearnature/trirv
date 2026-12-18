@@ -305,6 +305,14 @@ static void hv_walk(const HirNode *n, HvCtx *c, int depth) {
                 hv_bad(c, "T5 H_CONV 转换对不合法");
             else if (n->sub == H_CONV_NONE && ck != H_CONV_NONE)
                 hv_bad(c, "T5 H_CONV sub=NONE 但表示不同");
+        } else if (op == H_INCDEC) {
+            /* RFC-M4-03：值位置 ++/--——左值须为可寻址地址形态，前/后置与步长越域即拒 */
+            if (!n->a || (n->a->op != H_LOCAL && n->a->op != H_SYM && n->a->op != H_MEMBER))
+                hv_bad(c, "T1 H_INCDEC 左值须为可寻址地址形态");
+            if (n->sub != 1 && n->sub != 2)
+                hv_bad(c, "T1 H_INCDEC sub 越界（1 前置 / 2 后置）");
+            if (n->u.slot != 1 && n->u.slot != -1)
+                hv_bad(c, "T1 H_INCDEC 步长越界（±1）");
         }
         hv_walk(n->a, c, depth + 1);
         hv_walk(n->b, c, depth + 1);

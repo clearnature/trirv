@@ -566,8 +566,12 @@ int ir_gate_expr(IrFn *f, Node *e) {
     case NK_FREECALL:
     case NK_METHODCALL:
         return ir_gate_call(f, e);
+    case NK_INCDEC:
+        /* RFC-M4-03：值位置 ++/-- 放行（左值面/类型面 = ir_gate_incdec 同一判据，
+         * 与 M3 的 hir_incdec_val_ok 同批镜像） */
+        return ir_gate_incdec(f, e->a);
     default:
-        return g_no("值位置的赋值、++/--、new 等表达式种类");
+        return g_no("值位置的赋值、new 等表达式种类");
     }
 }
 

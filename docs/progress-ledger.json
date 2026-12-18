@@ -5427,6 +5427,25 @@
     "scope": "2 笔（ea2fea5..ed82907）+ 本回填笔 docs-only"
    },
    "decision": "第 1 轮推送完成。用户裁决采纳：三处漂移纠正全收（残余=7 以 x1_fallback_classify 实测为准、笔数以 rev-list 实测、T1 不动 preflight）；推送拆两轮（H_INCDEC 新节点独立推）；堆 48% 触发预案评估（off[] 913k + TypeCtx intern + IR 节点池化）。下一轮：RFC-M4-03（盘点报告已入库 docs/arch/x1-m4-03-recon.md，H_INCDEC 定案 41 种节点表）。"
+  },
+  {
+   "batch": "RFC-M4-03 H_INCDEC 落定（2026-12-19，拆两推的第 2 轮）：值位置 ++/-- 的 IR 值节点——HirOp 40→41（H_INCDEC：a=左值地址 H_LOCAL/H_SYM/H_MEMBER、sub=1 前置/2 后置、u.slot=±1、ty=左值对象类型；触发线核对：41 首过 40+ 但「大量重复语义」半条不成立——值-副作用复合是 H_S_EVAL 语句流表达不了的形态，不重构）；发射器 = hr_emit_incdec 改 hr_emit_incdec_val（语句位置同一序列 + 结果寄存器：post=oldv/pre=r，指令零变化）；判据 hir_incdec_lv_ok 共享化（语句/值位置同面：INT/CHAR/PTR 局部/全局/成员、volatile 拒、_Bool 拒）+ hir_expr_tree 接点（decl-init/赋值右值/调用实参/条件位自动生效）；hr_lower 值位置下沉（变量名 sn→nd 避 L5 正则误中）；装载器 hirl_opcode INCDEC + hirl_shape_ok + hirl_node_line（u.slot 装配）；cc/hir.c hv_walk T1 规则；cpp 生产者 NK_INCDEC 值位置（NODE INCDEC，取址面同 ir_expr_stmt）+ ir_gate_expr 放行（左值面 = ir_gate_incdec 同判据）；hir_dual 四 valpos 翻 True + incdec_value_fallback 翻 True + valpos_postinc_cond 新例 = 964/0；cpp_ir_dual +值位置自增(251/1/20)/值位置自减与条件位(240/1/36)/值位置自增赋值(3/1/13 迁自回退组) = 677/0；x1_preflight 510→512/513 = 99.8%（test67/73 解锁；唯余 test66 = 值位置复合赋值，另立小批）；堆 23,430,978 = 46.6%（Δ +40,158；净增行×1,940×1.2 预算内；16/0）；std_lock 214/1（账本条后 215/0）、selfhost_build L1 PASS",
+   "commit": "本笔（RFC-M4-03 H_INCDEC：生产者+消费者+测试同批）",
+   "src_sha256_16": "641aa168c1600f65",
+   "lines": 20212,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23430978,
+   "heap_note": "峰值 23,430,978 / 50,266,112 = 46.6%（批 C 终态 23,390,820，Δ +40,158 ≈ 446 tryte/行 × 净增 90 行；预算 90×1,940×1.2 = 209,520 ✓；16 PASS / 0 FAIL；探针快照于 sn→nd 改名前——改名只动一个局部变量名，堆无差）",
+   "census": [
+    "docs"
+   ],
+   "decision": "RFC-M4-03 收官。值位置 ++/-- 全形态两轨逐字节相同；条件位随之消解。X1 覆盖 512/513 = 99.8%——唯余 test66（值位置复合赋值，非 ++/-- 形态，另立小批）。节点表 41 种；下一步：段 31 推送 → T1p（开工前只读堆预估）→ T2 → X2 → W4。"
   }
  ]
 }
