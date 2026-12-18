@@ -821,13 +821,11 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
             /* sret_buf = H_FRAME(slot2) */
             buf_id = ir_node(f, "FRAME", "-", lo_printf("ptr(%s)", ir_type_tok(f->slots[slot2].ty)),
                 slot2, 0, -1, -1, -1);
-            /* 被调名 */
-            if (s->a->k == NK_FREECALL) {
-                callee_name = s->a->s;
-            } else {
-                callee_name = lo_printf("%s", s->a->s); /* METHODCALL 简名（非虚） */
+            /* 被调名：用 Itanium mangled 名（meth->mname 优先），镜像 ir_call 的解析 */
+            {
+                Node *m = s->a->sig;
+                callee_name = (m && m->mname) ? m->mname : s->a->s;
             }
-            callee_name = l_flat(s->a->sig && s->a->sig->s ? s->a->sig->s : callee_name);
             /* 实参 */
             for (arg = s->a->items; arg; arg = arg->next) {
                 IrVal av;
