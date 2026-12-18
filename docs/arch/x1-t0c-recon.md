@@ -131,6 +131,22 @@ pre = 原地 inc + 新值为结果）。HIR 值 DAG 无「值-副作用」复合
 实施为独立子批（红锁：`ptr_add_const` / `ptr_sub_const` / `ptr_diff` / `int_add_ptr`
 四用例 + test66 语料），待片 2a 重链收口后开工。
 
+## 七点八、libc_whitebox 分歧诊断（2026-12-18 深夜，片 2b 重放的先决）
+
+片 2b 实现使语料 libc_whitebox 的指针算术函数首次走 HIR，全语料扫描随即抓到一处**既有
+潜在分歧**（与指针算术本身无关，是被新覆盖暴露的）：`insert_free` 对静态指针
+`TRI_FREE_HEAD` 的常量 0 store——
+
+- legacy：`ADDI t0,zero,0; ADDI a2,t0,0`（常量物化进 t0 → 拷贝进值暂存 a2，两步）；
+- HIR：`ADDI a2,zero,0`（一步直写——HIR 全局店路径对常量右值的载荷与 legacy 的
+  通用 eval+拷贝序不同）。
+
+修法方向：HIR 的全局/解引用 store 对常量右值镜像 legacy 的两步物化序（或判据侧对
+该形态回退），红锁 = libc_whitebox 本身（hir_dual 的 S 段语料扫描就是锁）。
+**与片 2b 的关系**：片 2b 的四形态字节恒等已实测达成；本分歧独立成批（DEF-HIR-
+GLOBALCST-01 候选）先修，再重放片 2b 实现（实现代码形态已在 7839eb6 之前的
+工作区记录可考）。
+
 ## 八、片 3（多级点号成员链）实施中途实录（2026-12-18 深夜，未落地已回滚）
 
 红锁（member_chain_value / member_chain_callarg）立红后实施到「资格全过、字节差 2 条指令」
