@@ -1,0 +1,70 @@
+# X1-T0c 只读盘点（2026-12-18，Phase 1-M4；不写代码）
+
+口径：`tools/x1_preflight.py` 491/513 = 95.7%（两轨不等 0）与 `tools/x1_fallback_classify.py`
+（`rows_mdl.json`，**回退 22、UNKNOWN 0**）在 DEF-HIR-NEGCASE-01（`d7ad8f2`）后的当前树实测；
+T0 文件集 = [`x1-t0-plan.md`](x1-t0-plan.md) §1.2 的 42 文件口径。
+
+## 一、T0c 现状版图（ABI-1a 之后）
+
+原口径 15 文件 / 82 函数（64 IR + 18 回退）；ABI-1a 解锁 test23_ops_ptr（7/7）与
+test29_copy（8/8）后——**T0c = 13 文件 / 67 函数（51 IR + 16 回退）**：
+
+| 文件 | ir/total | 回退函数：标签 |
+|---|---|---|
+| test02_vector | 4/5 | main: `call-param:agg` |
+| test07_overload | 4/5 | main: `bin:mul-lit-chain` |
+| test16_operators | 8/9 | main: `bin:mul-lit-chain` |
+| test17_ctor_expr | 4/6 | Vecpl×1: `fn:return-type:agg`+`fn:sret`+`var-local:agg`；main: `call-ret:agg` |
+| test18_struct_assign | 4/6 | 同 test17 形态 |
+| test57_fwd_method | 4/5 | main: `call-param:agg` |
+| test59_class_byvalue | 3/5 | makei: `fn:return-type:agg`+`fn:sret`+`var-local:agg`；main: `call-param:agg`+`call-ret:agg`+`var-local:agg` |
+| test66_compound_assign | 3/4 | main: `assign-expr:*`×2 + `assign:self-mention` + `bin:mul-lit-chain` + `bin:ptr-arith` |
+| test67_incdec | 4/5 | main: `bin:mul-lit-chain` + `incdec` |
+| test68_ternary | 3/4 | main: `bin:mul-lit-chain` |
+| test73_loop_ctrl | 2/3 | main: `bin:mul-lit-chain` + `incdec` |
+| test75_switch_raii | 2/3 | A_dtor: `bin:mul-lit-chain` |
+| test77_member_init | 6/7 | main: `call-arg-expr:bin` + `member:agg` + `member:dot-base` + `var-local:agg` |
+
+全语料（77 个降级 C）层面 22 回退的切片表与贪心放开模拟见
+[`x1-fallback-classify.md`](x1-fallback-classify.md) §三十/三十一/三十二 与
+`tmp/x1_classify/rows_mdl.json`（SMALL 11 函数含 solo 8；AGG-ABI 8 含 solo 4；
+AGG-LOCAL 6；SELF 5 含 solo 3；PTR-ARITH 1；CALL-ARG-EXPR 1）。
+
+## 二、负 case 标签扫描（② 修复前后的风险面）
+
+对全部 130 份语料源文件扫 `case <负数>` / `case <数-数>`：**0 命中**。DEF-HIR-NEGCASE-01
+（②，`d7ad8f2`）是**潜在风险**不是现役阻断——T0c 的逐字节对拍不因它失效；且发射侧
+已修（`hir_dual` 844/0），后续任何带负 case 的语料进入也不再有假绿通道。X1 生产者门禁
+`ir_gate_case` 的负 case 拒收条款维持（纯保守，撤与 ④ 同批再议）。
+
+## 三、组归属与处置（对齐用户四层裁决）
+
+| 组 | T0 函数 | 处置 |
+|---|---|---|
+| 聚合体 ABI（`call-param/ret:agg`、`fn:return-type:agg`、`fn:sret`、`var-local:agg`） | 8（test02/57/17/18/59）+ test77 main（聚合体纠缠） | **层 3，排除出 X1**（用户裁决：X1 之后独立 RFC/milestone；`H_S_COPY` 与 `HirCall.sret_buf` 已在 HIR，缺的是调用约定实现） |
+| 纯 `mul-lit-chain`（设计性回退，`mul_chain_cost>12`） | 4（test07/16/68/75） | **MULLIT 待用户单独裁决**——只读确认无堆悬崖依据（[`x1-fallback-classify.md`](x1-fallback-classify.md) §三十），撤回即解锁 |
+| 快收敛标签（`incdec`、`assign-expr:*`、`assign:self-mention`、`bin:ptr-arith`、`member:dot-base`、`call-arg-expr:bin`） | 0 个 T0 solo——**全部与 mul 或聚合体共阻断**（test66/67/73/77） | 实施 = 先做标签（`hir_dual` 红锁先行、独立子批），解锁只在与 MULLIT 合并后发生 |
+| 超出 T0 的快收敛 solo（test45/test79/test82 main，`assign:self-mention`） | ——（T1 侧文件） | 唯一「无前置裁决即可解锁」的快赢：3 函数 → 494/513 = 96.3%（约 20 行） |
+
+**结论**：T0c 不存在「先实施就能绿」的独立台阶；可交付路径 = ①快收敛标签实施（解锁
+超 T0 的 3 个 solo，并为 T0 函数清障）→ ②MULLIT 裁决（解锁 T0 纯 mul 4 + 混合 3）
+→ ③聚合体 ABI 8+1 函数维持排除。可达「全函数走 IR」的 T0 文件 = 现 29 + test66/67/73 +
+test07/16/68/75 = **36/42**（MULLIT 撤回后）；其余 6 文件（test02/17/18/57/59/77）的
+main/方法被聚合体 ABI 阻断，属层 3。
+
+## 四、拆批建议（待用户确认后实施）
+
+| 批 | 内容 | 预计行 | 堆估计 |
+|---|---|---|---|
+| 快收敛标签（M3 侧 hr_* 实施，独立子批串行） | `assign:self-mention`（solo 3）→ `incdec` → `assign-expr:*` → `bin:ptr-arith` → `call-arg-expr:bin`（member:dot-base 与聚合体纠缠，随 ABI 批） | 每片 20–50，合计 ~180 | +130…360k（720–2,000 tryte/行 × T0b 实测区间） |
+| MULLIT（用户确认后） | 撤 `mul_chain_cost<=12` 设计性回退 + `hir_dual` 锁翻绿 + 门禁镜像同步 | ~60 | +40…120k |
+| T0c-1/T0c-2 的「40/42 函数」原口径 | **不再成立**——67 函数里 51 个已走 IR；需要新代码的只有 16 个回退函数，其中 9 个属排除/待裁决组 | —— | —— |
+
+堆预算：当前 23,072,391 = 45.91%（`d7ad8f2` 后），48.5% 线余量 1,306,673；快收敛 + MULLIT
+全做 ≈ +170…480k，仍在带内；聚合体 ABI 批（X1 后）按独立 RFC 评估。
+
+## 五、复现
+
+- 版图：`python3 tools/x1_preflight.py`；分类：`python3 tools/x1_fallback_classify.py`
+  （逐函数行 `tmp/x1_classify/rows_*.json`）；负 case 扫描：源文件正则
+  `\bcase\s+(-\d+|数-数)`（脚本 `tmp/x1neg/t0c_inventory.py`）。
