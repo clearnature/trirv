@@ -40,7 +40,7 @@
 
 | 项 | 值 |
 |---|---|
-| pre-push 全量 | **【待填-全量】**（日志 `tmp/x1neg/push30.log`） |
-| 远端更新 | **【待填-远端】** |
+| pre-push 全量 | ****242 套，616.3s：PASS 242 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0**（日志 `tmp/x1neg/push30.log`）**（日志 `tmp/x1neg/push30.log`） |
+| 远端更新 | **`ea2fea5..ed82907  cpp-frontend -> cpp-frontend`** |
 | 推送后状态 | 第 2 轮 = RFC-M4-03（H_INCDEC 新节点，独立推；盘点报告已入库 `docs/arch/x1-m4-03-recon.md`） |
-| 回填时点 | 【待填-时点】 |
+| 回填时点 | 2026-12-19 |

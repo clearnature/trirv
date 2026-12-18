@@ -5390,6 +5390,43 @@
     "docs"
    ],
    "decision": "T1 收官。单继承（布局/构造链/继承成员/上转）全形态两轨逐字节相同；多基/虚表仍拒（T2 面）。下一步按用户裁决：RFC-M4-03 只读盘点 → H_INCDEC 实现 → 合并推送（T1 + RFC-M4-03 一次全量门禁）→ T1p（开工前堆预估）→ T2 → X2 → W4。"
+  },
+  {
+   "batch": "第三十段推送记录（2026-12-19，拆两推的第 1 轮）：X1-T1 单继承收官一笔推（1427df9 + 段 30 文档）——四文件（test03/09/28/31）两轨逐字节相同（exit 5/70/36/177）钉进 MODULES（PIN 35 文件/172 函数/2878 节点，test31 入 LIBC_FILES）+ 单继承迁 SYNTH 正例；hir_dual 961/0、cpp_ir_dual 660/0、preflight 510/513 不变（T1 门只在生产者侧，如实报）；堆沿用 23,390,820 = 46.5%（cc.c 未改）；std_lock 215/0、selfhost_build L1 PASS；pre-push 全量 242 套 616.3s 242/0",
+   "commit": "本笔（第三十段推送回填；被推冻结笔 1427df9 + ed82907）",
+   "src_sha256_16": "5970f146172e1d07",
+   "lines": 20161,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23390820,
+   "heap_note": "cc.c 未改 → 堆与账本 218-220 同值。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 242,
+    "pass": 242,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 616.3,
+    "log": "tmp/x1neg/push30.log",
+    "note": "拆两推第 1 轮（用户裁决）：T1 收尾独立成批拿干净基线。"
+   },
+   "push": {
+    "remote_sha": "ed82907",
+    "time": "2026-12-19",
+    "scope": "2 笔（ea2fea5..ed82907）+ 本回填笔 docs-only"
+   },
+   "decision": "第 1 轮推送完成。用户裁决采纳：三处漂移纠正全收（残余=7 以 x1_fallback_classify 实测为准、笔数以 rev-list 实测、T1 不动 preflight）；推送拆两轮（H_INCDEC 新节点独立推）；堆 48% 触发预案评估（off[] 913k + TypeCtx intern + IR 节点池化）。下一轮：RFC-M4-03（盘点报告已入库 docs/arch/x1-m4-03-recon.md，H_INCDEC 定案 41 种节点表）。"
   }
  ]
 }
