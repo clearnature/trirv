@@ -13480,9 +13480,12 @@ static int hir_expr_tree(Node *n){
             }
         }
         if(!strcmp(op,"+")||!strcmp(op,"-")){
-            /* 指针/数组参与加减：旧路径按元素大小缩放（eval_bin 的 lptr/rptr 分支发 MUL/DIV），
-             * IR 的 H_BIN 只做 ADD/SUB——本片拒绝该形态，不静默错编。 */
-            if(hir_ptr_arith(expr_type_adt(n->l))||hir_ptr_arith(expr_type_adt(n->r))) return 0;
+            /* 指针/数组参与加减：T0c-2 片 2b 起收「恰一侧指针的 ±」与「ptr-ptr 的 -」
+             * （发射器三分支镜像 eval_bin）；其余组合仍拒——不静默错编。 */
+            { int lp=hir_ptr_arith(expr_type_adt(n->l)), rp=hir_ptr_arith(expr_type_adt(n->r));
+              if(lp&&rp){ if(strcmp(op,"-")) return 0; }
+              else if(lp!=rp){ ; }
+              else { ; } }
         }
     }
     return hir_expr_tree(n->l)&&hir_expr_tree(n->r);
@@ -14468,7 +14471,12 @@ static int hr_emit_expr(HirNode *n){
         }
         LocVar *v=&CG.LOC[n->a->u.slot];
         CG.TDN=0;
-        if(!v->spilled&&n->b->op==H_CONST&&n->b->sub!=-1){ load_imm128(v->reg,hr_wide_of(n->b->u.w)); return 0; }
+        /* DEF-HIR-LOCALCST-01（2026-12-18）：常量直写捷径的双口径——decl-init（n->c 标记）
+         * legacy 直写不分类型（gen_stmt 的 N_DECL init：load_imm128 直落目标寄存器）；
+         * 赋值则指针目标走通用两步（fast_int_ok 不含指针：prev=0 物化+拷贝）。
+         * libc_whitebox 的 prev=0 与 hir_dual 的 int *q=0 两例分别钉住两侧。 */
+        if(!v->spilled&&n->b->op==H_CONST&&n->b->sub!=-1
+           &&(n->c||!(v->adt&&type_is_ptr_t(v->adt)))){ load_imm128(v->reg,hr_wide_of(n->b->u.w)); return 0; }
         if(v->spilled&&n->b->op==H_CONST&&n->b->sub!=-1){          /* 有调用时局部强制落栈：镜像通用初始化路径 */
             int r=hr_emit_const(hr_wide_of(n->b->u.w));
             store_off(r,8,v->off,v->adt);
@@ -14476,7 +14484,9 @@ static int hr_emit_expr(HirNode *n){
             CG.TDN=0;
             return 0;
         }
-        if(!v->spilled&&n->b->op==H_BIN
+        /* DEF-HIR-LOCALCST-01 同族：x=x±… 捷径只对非指针目标——legacy 的 fast_int_ok
+         * 不含指针（指针目标走通用 eval_bin 的缩放分支），HIR 捷径曾对指针直发裸 ADD。 */
+        if(!v->spilled&&!(v->adt&&type_is_ptr_t(v->adt))&&n->b->op==H_BIN
            && (n->b->sub==H_OP_ADD||n->b->sub==H_OP_SUB)
            && n->b->a->op==H_LOCAL&&n->b->a->u.slot==n->a->u.slot){
             HirNode *rhs=n->b->b;               /* 镜像 eval_store 的 x=x±c / x=x±y 捷径 */
@@ -14668,6 +14678,41 @@ static int hr_emit_expr(HirNode *n){
         }
         int a=hr_emit_expr(n->a);
         int b=hr_emit_expr(n->b);
+        {   /* T0c-2 片 2b：指针算术（镜像 eval_bin 三分支，cc.c:11627-11680）——
+             * 恰一侧指针的 ± 按元素大小缩放（静态 es 走 load_imm(SCRATCH,es)+MUL；
+             * VMT 运行期步长 HIR 暂不接，谓词侧拒绝）；缩放结果不落基址寄存器；
+             * ptr-ptr 的 - 先 SUB 后 DIV。es==1（char*）不缩放直加。 */
+            Type *lt=n->a?n->a->ty:NULL, *rt=n->b?n->b->ty:NULL;
+            int lptr=hir_ptr_arith(lt), rptr=hir_ptr_arith(rt);
+            if((n->sub==H_OP_ADD||n->sub==H_OP_SUB)&&(lptr!=rptr)){
+                int base=lptr?a:b, idx=lptr?b:a;
+                Type *pt=lptr?lt:rt;
+                Type *et=type_base(pt);
+                int es=et?(int)type_size(et):9; if(es<=0) es=9;
+                int d=in_tpool(a)?a:(in_tpool(b)?b:tacq());   /* d 取 eval_bin 的标准选择 */
+                int t=d;
+                if(es!=1){
+                    load_imm(SCRATCH,es);
+                    if(in_tpool(idx)) t=idx;              /* 原地 MUL 落下标寄存器（不碰基址） */
+                    else t=(d==base)?tacq():d;
+                    emit_rr("MUL", t, idx, SCRATCH);
+                }
+                if(lptr) emit_rr(n->sub==H_OP_ADD?"ADD":"SUB", d, base, t);
+                else emit_rr("ADD", d, t, base);
+                if(d!=CG.TPOOL[d0]){ emit_ri("ADDI",CG.TPOOL[d0],d,0); d=CG.TPOOL[d0]; }
+                CG.TDN=d0+1;
+                return d;
+            }
+            if(n->sub==H_OP_SUB&&lptr&&rptr){
+                int d=in_tpool(a)?a:(in_tpool(b)?b:tacq());
+                emit_rr("SUB", d, a, b);
+                { Type *et=type_base(lt); int es=et?(int)type_size(et):9; if(es<=0) es=9;
+                  if(es!=1){ load_imm(SCRATCH,es); emit_rr("DIV", d, d, SCRATCH); } }
+                if(d!=CG.TPOOL[d0]){ emit_ri("ADDI",CG.TPOOL[d0],d,0); d=CG.TPOOL[d0]; }
+                CG.TDN=d0+1;
+                return d;
+            }
+        }
         int d=in_tpool(a)?a:(in_tpool(b)?b:tacq());
         if(d!=CG.TPOOL[d0]){ emit_ri("ADDI",CG.TPOOL[d0],d,0); d=CG.TPOOL[d0]; }
         {   /* 符号性按两操作数类型（镜像 eval_bin 的 uns = type_is_uint_t(lt)||type_is_uint_t(rt)）：

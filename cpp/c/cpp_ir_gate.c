@@ -539,8 +539,17 @@ int ir_gate_expr(IrFn *f, Node *e) {
         op = e->s;
         if (g_cmp_op(op) || !strcmp(op, "+") || !strcmp(op, "-")) {
             /* 比较：C 前端放行指针操作数，但装载器 T2/T4 要求两侧同型——这里拒收；
-             * 加减：HIR 的 H_BIN 不做指针缩放（hir_ptr_arith） */
-            G_REQ(!g_is_ptr(f, e->a) && !g_is_ptr(f, e->b), g_cmp_op(op) ? "指针比较" : "指针算术");
+             * 加减：T0c-2 片 2b 镜像同步——收「恰一侧指针的 ±」与「ptr-ptr 的 -」
+             * （消费者 H_BIN 三分支按元素大小缩放/元素差）；ptr+ptr 与两侧数组仍拒。 */
+            if (g_cmp_op(op)) {
+                G_REQ(!g_is_ptr(f, e->a) && !g_is_ptr(f, e->b), "指针比较");
+            } else {
+                int lp = g_is_ptr(f, e->a), rp = g_is_ptr(f, e->b);
+                /* 收：恰一侧指针（± 皆可）；ptr-ptr 只收 -；两侧皆非指针原样放行 */
+                if (lp && rp) {
+                    G_REQ(!strcmp(op, "-"), "指针算术");
+                }
+            }
         }
         if (!strcmp(op, "&&") || !strcmp(op, "||")) {
             /* 装载器 hir_verify T2：&& / || 是 H_BIN，两操作数须同型整数——指针真值不收 */

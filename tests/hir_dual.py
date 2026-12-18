@@ -280,8 +280,8 @@ CASES = [
     ("ptr_member_read", "struct S { int x; };\n"
                         "int f(struct S *p){ return p->x; }\nint main(void){ return 0; }\n", True),
     ("ptr_cast_same", "int *f(int *p){ return (int *)p; }\nint main(void){ return 0; }\n", True),
-    ("ptr_arith_fallback", "int *f(int *p){ return p + 1; }\nint main(void){ return 0; }\n", False),
-    ("ptr_global_arith_fallback", "int *g;\nint *f(void){ return g + 1; }\nint main(void){ return 0; }\n", False),
+    ("ptr_arith_fallback", "int *f(int *p){ return p + 1; }\nint main(void){ return 0; }\n", True),
+    ("ptr_global_arith_fallback", "int *g;\nint *f(void){ return g + 1; }\nint main(void){ return 0; }\n", True),
     # T0c-2 片 2a（语句位置指针 ++/--，2026-12-18）：H_S_EVAL 发射器已镜像 inc_step_add
     # 的 pointee 缩放（F3-a-18），缺判据放行（hir_incdec_stmt_ok 只认 TY_INT）。红锁先行。
     ("ptr_inc_stmt", "int f(int *p){ p++; return 0; }\nint main(void){ return 0; }\n", True),
@@ -303,13 +303,13 @@ CASES = [
     # eval_bin 三分支：ptr±int 缩放右、int+ptr 缩放左、ptr-ptr 除以元素大小；缩放
     # 结果不落基址寄存器的临时规则同源）。红锁先行。
     ("ptr_add_const", "int a[3];\nint f(void){ int *p = a; int *q = p + 2; return q - p; }\n"
-                      "int main(void){ return f(); }\n", False),
+                      "int main(void){ return f(); }\n", True),
     ("ptr_sub_const", "int a[3];\nint f(void){ int *p = a + 2; int *q = p - 1; return q - a; }\n"
-                      "int main(void){ return f(); }\n", False),
+                      "int main(void){ return f(); }\n", True),
     ("ptr_diff", "int a[3];\nint f(void){ int *p = a; int *q = a + 2; return q - p; }\n"
-                 "int main(void){ return f(); }\n", False),
+                 "int main(void){ return f(); }\n", True),
     ("int_add_ptr", "int a[3];\nint f(void){ int *p = 2 + a; return *p; }\n"
-                    "int main(void){ return f(); }\n", False),
+                    "int main(void){ return f(); }\n", True),
     # F3-a-22 DEREF-WRITE 改判启用（解引用左值赋值进 IR；复合 `*p += 1` 仍回退，见下方对照）
     ("ptr_deref_write_fallback", "int f(int *p){ *p = 1; return 0; }\nint main(void){ return 0; }\n", True),
     # F3-a 第十二片 CALL-ARG-EXPR 改判启用（&局部 经 H_FRAME 发射）
@@ -469,7 +469,7 @@ CASES = [
                                      "int main(void){ return 0; }\n", True),
     # 回退对照：指针算术与强转仍走旧路径（不扩到指针算术 / PTR-CAST 片）
     ("global_array_arith_fallback", "int a[3];\nint *f(void){ return a + 1; }\n"
-                                    "int main(void){ return 0; }\n", False),
+                                    "int main(void){ return 0; }\n", True),
     # F3-a-29 ARRAY-DECAY 改判启用（全局数组名强转退化为首地址）
     ("global_array_cast_fallback", "int a[3];\nint *f(void){ return (int *)a; }\n"
                                    "int main(void){ return 0; }\n", True),
