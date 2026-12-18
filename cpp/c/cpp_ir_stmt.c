@@ -131,9 +131,7 @@ void ir_fn_open(IrFn *f, Scope *root, const char *name, CType *ret) {
     f->name = name;
     f->ret = ret;
     f->ret_void = k == TY_VOID;
-    if (k == TY_STRUCT || k == TY_UNION) {
-        ir_fail("按值返回的类类型");
-    }
+    /* 聚合体 ABI 批 C：按值返回的类类型放行（sret——调用方缓冲 + 被调写回 *buf） */
     f->lc.sc = sema_scope_new(root);
     f->lc.eh_flag = GS->eh_flag;
     f->lc.store = l_store_child(NULL);
@@ -151,12 +149,8 @@ void ir_fn_param(IrFn *f, const char *name, CType *ty) {
         ir_fail("形参数超限或无名形参");
         return;
     }
-    if (k == TY_STRUCT || k == TY_UNION) {
-        /* 按值传递的类类型：C 前端对含它的函数走旧代码生成（X1 的回退族，T0c 收口），
-         * 直出路径一律走 HIR 发射——两轨产物必然不同，这里必须拒，不能接。 */
-        ir_fail("按值传递的类类型形参");
-        return;
-    }
+    /* 聚合体 ABI 批 C：按值传递的类类型形参放行（sret 同批——HIR 发射 + 聚合实参
+       地址化 + 被调 copy_words 进本地副本） */
     sema_sc_declare(f->lc.sc, name, ty);
     f->pnames[f->nparams++] = name;
     ir_new_slot(f, name, dty);

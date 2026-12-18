@@ -631,10 +631,14 @@ int ir_gate_call(IrFn *f, Node *e) {
     }
     G_REQ(n + has_recv <= 8, "实参多于 8 个（寄存器窗口）");
     rt = e->sty ? (ctype_is_ref(e->sty) ? ctype_pointee(e->sty) : e->sty) : ctype_void();
-    G_REQ(g_kind(rt) == TY_VOID || g_scalar(rt), "返回类型不是字标量也不是 void");
+    /* 聚合体 ABI 批 C：聚合返回放行（sret——调用方帧内缓冲 + 被调写回 *buf） */
+    G_REQ(g_kind(rt) == TY_VOID || g_scalar(rt) || g_aggregate(rt),
+        "返回类型不是字标量、聚合体也不是 void");
     if (meth) {
         for (Node *p = meth->items; p; p = p->next) {
-            G_REQ(g_scalar(ir_decl_ty(p->ty)), "形参类型不是字标量");
+            /* 聚合体 ABI 批 C：聚合形参放行（按值传参——实参按地址进 arg 块） */
+            G_REQ(g_scalar(ir_decl_ty(p->ty)) || g_aggregate(ir_decl_ty(p->ty)),
+                "形参类型不是字标量也不是聚合体");
         }
     }
     if (has_recv) {
@@ -769,6 +773,14 @@ int ir_gate_return(IrFn *f, Node *e, int by_addr) {
     if (!e) {
         G_REQ(f->ret_void, "非 void 函数的空 return");
         return 1;
+    }
+    /* 聚合体 ABI 批 C：return 聚合局部（值语境=首地址，H_LOCAL 聚合槽已带） */
+    if (!by_addr && e->k == NK_ID) {
+        CType *ty = NULL;
+        const char *st = NULL;
+        if (g_name(f, e, &ty, &st) && g_aggregate(ty)) {
+            return 1;
+        }
     }
     return by_addr ? ir_gate_addr(f, e) : ir_gate_expr(f, e);
 }
