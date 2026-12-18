@@ -299,6 +299,17 @@ CASES = [
                              "int f(void){ struct H h; h.a.id=1; h.b.id=2; h.s=3; "
                              "return acc(h.a.id + h.b.id + h.s) % 251; }\n"
                              "int main(void){ return f(); }\n", True),
+    # T0c-2 片 2b（bin:ptr-arith，2026-12-18）：指针 ± 整数与指针差进 H_BIN（镜像
+    # eval_bin 三分支：ptr±int 缩放右、int+ptr 缩放左、ptr-ptr 除以元素大小；缩放
+    # 结果不落基址寄存器的临时规则同源）。红锁先行。
+    ("ptr_add_const", "int a[3];\nint f(void){ int *p = a; int *q = p + 2; return q - p; }\n"
+                      "int main(void){ return f(); }\n", True),
+    ("ptr_sub_const", "int a[3];\nint f(void){ int *p = a + 2; int *q = p - 1; return q - a; }\n"
+                      "int main(void){ return f(); }\n", True),
+    ("ptr_diff", "int a[3];\nint f(void){ int *p = a; int *q = a + 2; return q - p; }\n"
+                 "int main(void){ return f(); }\n", True),
+    ("int_add_ptr", "int a[3];\nint f(void){ int *p = 2 + a; return *p; }\n"
+                    "int main(void){ return f(); }\n", True),
     # F3-a-22 DEREF-WRITE 改判启用（解引用左值赋值进 IR；复合 `*p += 1` 仍回退，见下方对照）
     ("ptr_deref_write_fallback", "int f(int *p){ *p = 1; return 0; }\nint main(void){ return 0; }\n", True),
     # F3-a 第十二片 CALL-ARG-EXPR 改判启用（&局部 经 H_FRAME 发射）
