@@ -68,6 +68,20 @@ X1 生产者侧（批 C）不动：`sret_buf` 文本形态 = `NODE <id> LOCAL <s
 「调用方帧内缓冲的地址（H_FRAME）」——装载器按 H_LOCAL/H_FRAME 语义读），实现批 A+B 后
 再定文本编码细节。
 
+## 四点六、批 A+B 设计增补（2026-12-19，实施首日发现）
+
+**第七处接线点**：`hr_emit_expr` 的 H_LOCAL 分支对**聚合体槽**（`v->adt && hirl_is_rec(v->adt)`
+且 spilled）必须返回**地址**（`addr_add_off(d,8,v->off)`），不得装载首字——镜像 legacy 的
+「值语境聚合体 = 首地址」约定（11184/11208：`struct_of(v->adt) → addr_of(n)`）。这是批 A 的
+前置（`return p;` 聚合局部、聚合实参、H_S_COPY 的源址全都依赖它）；hir.h 契约同步一行
+（H_LOCAL 对聚合槽给地址）。构造器事实核对：`hir_call` 已接 sret_buf（cc/hir.c:114）、
+`hir_frame`/`hir_load` 就绪；合成 sret 槽用 **H_FRAME 节点**（地址语义，契约原文）+
+`is_static=1`（跳过 spillbase 调整与寄存器分配），off 在 SRET_BASE 赋值后置。
+
+**装载路径的分批边界**：gen_func_hir 的 FUNC_SRET 从 `f->fx->ret_adt`（AST 在手）推导；
+`--hir` 装载路径（hf->fty=NULL）的 sret 支持归批 C（loader 侧 FUNC 行 rettytok 的 Type 化 +
+合成节点补 fx），批 A 红锁（hir_dual）只走 C 前端进程内路径。
+
 ## 五、边界与备注
 
 - **聚合体成员布局**（`class H { I a; }` 的结构体成员声明，C++ 侧）随批 C 的生产者部分一并做
