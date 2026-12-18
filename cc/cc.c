@@ -13514,11 +13514,10 @@ static int hir_self_update_ok(Node *rhs, const char *name){
     if(rhs->k==N_BIN&&rhs->l&&rhs->l->k==N_VAR&&rhs->l->s&&!strcmp(rhs->l->s,name)
        &&(!strcmp(rhs->s,"+")||!strcmp(rhs->s,"-"))){
         if(rhs->r&&rhs->r->k==N_NUM){
-            long long c;
+            /* DEF-HIR-BIGADD-01（③）：去 |c|≤1093 界——发射器对越界常量走「常量池装载 +
+             * 就地 ADD/SUB」（与旧路径 x=x op y 同形），任意 leaf-ok 常量两轨逐字节相同。 */
             if(!hir_leaf_ok(rhs->r)) return 0;
-            c=(long long)rhs->r->numw;
-            if(!strcmp(rhs->s,"-")) c=-c;
-            return c>=-1093&&c<=1093;
+            return 1;
         }
         if(rhs->r&&hir_expr_mentions(rhs->r,name)) return 0;
         return rhs->r&&hir_expr_tree(rhs->r);
@@ -14425,6 +14424,13 @@ static int hr_emit_expr(HirNode *n){
                 long long c=(long long)hr_wide_of(rhs->u.w);
                 if(n->b->sub==H_OP_SUB) c=-c;
                 if(c>=-1093&&c<=1093){ emit_ri("ADDI",v->reg,v->reg,(int)c); return 0; }
+                /* DEF-HIR-BIGADD-01（③，2026-12-18）：越界常量镜像旧路径 x=x op y 的原地加
+                 * ——常量池装载 + 就地 ADD/SUB；此前掉通用存储路径（重复求 x + 结果回拷，
+                 * 多一至两条 ADDI）。判据侧同步放行（hir_self_update_ok 去 |c|≤1093 界）。 */
+                { int b=hr_emit_const(hr_wide_of(rhs->u.w));
+                  emit_rr(hr_bin_insn(n->b->sub),v->reg,v->reg,b);
+                  CG.TDN=0;
+                  return 0; }
             } else {
                 int b=hr_emit_expr(rhs);
                 emit_rr(hr_bin_insn(n->b->sub),v->reg,v->reg,b);

@@ -11,7 +11,7 @@
  *   ir_gate_call       hir_call_fast_ok   调用：直接命名、实参 ≤ 8、字标量签名
  *   ir_gate_assign     hir_assign_stmt_ok + hir_self_update_ok
  *                      赋值语句。复合赋值在 C 里展开成右值 BIN 且左因子与左值是同一节点，
- *                      局部变量上因此走 self-update 判据（只收 x ± 字面量(≤1093) 与 x ± 不提到 x 的表达式）
+ *                      局部变量上因此走 self-update 判据（收 x ± leaf-ok 字面量与 x ± 不提到 x 的表达式）
  *   ir_gate_incdec     hir_incdec_stmt_ok 语句位置的 ++ / --
  *   ir_gate_decl       hir_decl_stmt_ok   声明语句
  *   if / while / for / switch 的条件与 return 走 hir_tree_ok 里的同一条表达式判据
@@ -399,7 +399,8 @@ static int g_is_bare_var(IrFn *f, Node *e, const char *store) {
     return e->k == NK_ID && g_value(f, e, &ty, &st) == LVK_LOCAL && st && !strcmp(st, store);
 }
 
-/* hir_self_update_ok：x = x；x = x ± 字面量（|c| ≤ 1093）；x = x ± 不提到 x 的可降级表达式。
+/* hir_self_update_ok：x = x；x = x ± 字面量（leaf-ok 域；DEF-HIR-BIGADD-01 后无 |c|≤1093 界）；
+ * x = x ± 不提到 x 的可降级表达式。
  * op 非 NULL = 复合赋值 x op= r（C 里展开成 BIN(左 = 左值同一节点, r)，op 只认 + -）。 */
 static int g_self_update(IrFn *f, Node *rhs, const char *store, const char *op) {
     Node *r;
@@ -417,7 +418,10 @@ static int g_self_update(IrFn *f, Node *rhs, const char *store, const char *op) 
         r = rhs->b;
     }
     if (g_is_num(r)) {
-        G_REQ(r->num <= 1093, "x ± 常量的常量超过 1093");
+        /* DEF-HIR-BIGADD-01（③，2026-12-18）镜像同步：C 前端判据已去 |c|≤1093 界（发射器
+         * 对越界常量走常量池装载 + 就地 ADD/SUB，两轨逐字节相同）；镜像只保留 HirWord 文本
+         * val 的表示域上界（带符号 64 位），负常量仍由 NK_NUM ≥ 0 规则拒。 */
+        G_REQ(r->num <= 9223372036854775807LL, "常量超出带符号 64 位表示域（HirWord 文本 val）");
         return 1;
     }
     G_REQ(!g_mentions(f, r, store), "x ± 的右操作数提到了 x");

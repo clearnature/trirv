@@ -110,6 +110,9 @@ SYNTH = [
     ("后置 ++", "int main() { int a = 1; a++; return a; }", 2, 1, 9),
     ("前置 --", "int main() { int a = 1; --a; return a; }", 0, 1, 9),
     ("复合赋值", "int main() { int a = 1; a += 2; return a; }", 3, 1, 12),
+    # DEF-HIR-BIGADD-01（③，2026-12-18）后从 GATE_FALLBACK 迁入：x ± 越界常量（>1093）——
+    # C 前端判据放行（发射器常量池装载 + 就地 ADD/SUB，两轨逐字节相同）、门禁镜像同步撤界。
+    ("自更新大常量", "int main() { int x = 3; x += 2000; return x; }", 211, 1, 12),
     ("减赋值", "int main() { int x = 3; int y = 1; x -= y; return x; }", 2, 1, 16),
     ("char 字面量", "int main() { char c = 'x'; return c; }", 120, 1, 6),
     ("bool 字面量", "int main() { bool b = true; return b; }", 1, 1, 6),
@@ -180,7 +183,6 @@ GATE_FALLBACK = [
     ("局部 *= / /=", "int main() { int x = 3; x *= 2; x /= 3; return x; }"),
     ("右值是调用且提到左值", "int f(int a) { return a + 1; }\nint main() { int x = 3; x = f(x); return x; }"),
     ("右值提到左值（x = -x）", "int main() { int x = 3; x = -x; return x; }"),
-    ("x ± 常量超过 1093 ★", "int main() { int x = 3; x += 2000; return x; }"),
     ("字面量乘法不满足强度削减（a * 1）", "int main() { int a = 3; int b = a * 1; return b; }"),
     ("字面量乘法不满足强度削减（a * 1000）", "int main() { int a = 3; int b = a * 1000; return b; }"),
     ("局部对象点号成员的 ++", "class C { public: int n; };\nint main() { C c; c.n = 1; c.n++; return c.n; }"),

@@ -5088,6 +5088,28 @@
     "docs"
    ],
    "decision": "用户 Phase 2 裁决（② 修完即开 ①）。红锁先行：tests/hir_dual.py +4 用例——链式成员 / 调用基址两例（修复前探针实测 HIRFN f 1 + 两轨 1351/1355、1089/1109 字节差）与点号基址非变量 / 局部点号链两例（修复前即安全 HIRFN f 0，钉防回归）；hir_dual 844→**856/0**。X1 门禁镜像同步：GATE_STRICTER 的「基址不是变量名的成员复合赋值（C 前端准入选件漏判）」迁入 GATE_FALLBACK（选件补上无条件排除后 C 前端与门禁一致拒绝，从严理由消失），cpp_ir_dual **541/0**；x1_preflight 491/513 无覆盖回归（语料无此形态，实测确认）；safety_rails 4/0；selfhost_build PASS；堆 16/0；L3 stage1/2 电池 29/0×2 + 固定点 PASS；gate_fast 六类 rc=0（455s；diffid 52/53+52/52+4/4+ASan 0 不变）。docs/arch/x1-t0b-recon.md §七 审计项 ① 已加「已修」注记。四笔子批的 ①② 均销项；下一步 ③（x=x±c 越界常驻加法发射器缺口）与 ④（五条陈旧规则放宽 + 门禁镜像同步撤）。"
+  },
+  {
+   "batch": "DEF-HIR-BIGADD-01（③ 发射器缺口独立子批，2026-12-18）：x = x ± 越界常量（|c|>1093）目标常驻——发射器掉通用存储路径多一至两条搬运（重复求 x + 结果回拷），旧路径走 x=x op y 原地加。修两处 = ① 发射器捷径对越界常量走「常量池装载 + 就地 ADD/SUB」（hr_emit_const + emit_rr，CG.TDN=0，与旧路径同形；判据侧同步 hir_self_update_ok 去 |c|≤1093 界——hir_leaf_ok 的 float-mark/>2^63-1 仍拒）② X1 门禁镜像 g_self_update 同步撤界换带符号 64 位表示域上界（NK_NUM ≥ 0 规则不变）",
+   "commit": "本笔（DEF-HIR-BIGADD-01 / ③ 子批）",
+   "src_sha256_16": "a1a2c62ad6d110e6",
+   "lines": 19811,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23071329,
+   "heap_note": "峰值 23,071,329 / 50,266,112 = 45.91%（① 子批 23,070,699，Δ +630；vs T0b-2 终态 23,059,926 累计 +11,403；cc.c 净 +6 行 = 发射器原地加分支 + 判据去界注释）；48.5% 线余量 1,307,735，49% 带余量 1,559,065，50% 红线余量 2,061,727。heap_phase_probe 沿用上批读数（净 +6 行无新分配路径）。",
+   "census": [
+    "cc",
+    "cpp",
+    "tests",
+    "docs"
+   ],
+   "decision": "用户 Phase 3 裁决（③④ 与 T0c 并行）。红锁先行：tests/hir_dual.py +3 用例（x=x+100000 / x=x-100000 / 先加后减）登记 True——修复前红在资格断言（判据按 |c|≤1093 拒，HIRFN f 0），发射器镜像后两轨逐字节相同 → hir_dual 862→**865/0**。cpp_ir_dual：「x ± 常量超过 1093 ★」从 GATE_FALLBACK 迁正例组（实测 CPPIR fns=1 nodes=12、exit 211），**546/0**；x1_preflight 491/513 无覆盖变化（语料无此形态）；safety_rails 4/0；selfhost_build PASS；堆 16/0；L3 stage1/2 电池 29/0×2 + 固定点 PASS；gate_fast 六类 rc=0（diffid 52/53+52/52+4/4+ASan 0 不变）。docs/arch/x1-t0b-recon.md §七 审计项 ④ 已注记。常量池两列共享（legacy eval_leaf 与 hr_emit_const 同查 CC_V，② 的 hr_wide_of 已对齐负常量池键）。四笔子批的 ①②③ 销项；剩 ④（五条陈旧规则放宽）。"
   }
  ]
 }

@@ -170,6 +170,16 @@ CASES = [
                     "int main(void){ return f(3); }\n", True),
     ("tree_mul_self_fallback", "int f(int a){ int x = a; x = x * 2; return x; }\n"
                                "int main(void){ return f(1); }\n", False),
+    # DEF-HIR-BIGADD-01（③，2026-12-18）：x = x ± 越界常量（|c| > 1093）的常驻目标。
+    # 修复前判据按 |c|≤1093 拒（红=资格断言）；发射器同时缺「越界常量原地加」路径
+    # （掉通用存储多一至两次搬运）。修后判据放行任意 leaf-ok 常量、发射器镜像旧路径
+    # 的 x=x op y 原地加（常量池装载 + 就地 ADD/SUB），两轨逐字节相同。
+    ("selfadd_bigconst", "int f(int x){ x = x + 100000; return x; }\n"
+                         "int main(void){ return f(1); }\n", True),
+    ("selfsub_bigconst", "int f(int x){ x = x - 100000; return x; }\n"
+                         "int main(void){ return f(200000); }\n", True),
+    ("selfadd_bigconst_computed", "int f(int x){ x = x + 100000; x = x - 99999; return x; }\n"
+                                  "int main(void){ return f(7); }\n", True),
     # F3-a 第十片 CHAR-BOOL 改判启用（char 局部声明 + 读 + 运算）
     ("tree_char_decl", "int f(int a){ char c = 1; return c + a; }\n"
                        "int main(void){ return f(1); }\n", True),
