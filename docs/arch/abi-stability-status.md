@@ -48,7 +48,13 @@ X1 未开工、RFC-M4-01 未实现，实现成本依赖 IR 直出 vs C 文本的
 
 - **聚合体 ABI 组**：5 个标签（`call-param:agg` 3、`call-ret:agg` 3、`fn:return-type:agg` 3、`fn:sret` 3、
   `var-local:agg` 8）命中 **20 次**、落在 **12 个不同函数**（与快收敛组重叠 3 个：test23 / test77 / test81）；
-  清这 5 类标签解锁 9 个函数（回退 24 → 15，覆盖 489 → 498/513 = 97.1%）。**处置：X1 后独立 RFC / milestone。**
+  清这 5 类标签解锁 9 个函数（回退 24 → 15，覆盖 489 → 498/513 = 97.1%）。**处置（2026-12-18 晚用户裁决推翻旧口径）：进 X1 完成范围**——旧处置「X1 后独立 RFC / milestone」被推翻：
+X1 的终态是「IR 直出为唯一路径」（X2 分级开闸通过后 C 文本路径退役，`x1-contract.md` §开关「C 文本路径保留为
+基线，直到 X2 分级开闸全部通过」），聚合体 ABI 形态不进 IR 直出则该终态永远到不了；它是渐进覆盖（「还没做」）
+不是设计性回退（「层 3」标签只适用于 mul-lit-chain）。**机制更正**：W4 删的是 Python 前端（`cpp/src` +
+`transpiler.py`），C 文本路径（`cpp/c` mode 0）W4 后仍在——聚合体函数的编译能力不因 W4 丢失，卡住的是
+X2 之后的 C 文本路径退役。注意 HirCall.sret_buf 与 H_S_COPY 已在 HIR（ABI-1a 落地），缺的是调用约定的
+生产者+消费者实现；实现批是否需要 RFC-M4-03 以只读盘点结论为准。
 - **mul-lit-chain**：`bin:mul-lit-chain` 9 个函数（其中 6 个为 mul-only）。`mul_chain_cost(c)<=12` 仍是
   F3-a 第九片设计边界（`cc/cc.c:10304` 规模守卫 `ac>4096` + 长余数预算；`x*100`/`x*30` 成本 13、
   `x*10` 成本 6 已放行；`hir_dual.mul_lit_chain_fallback` 钉 `x*100` 回退）。**处置：单独确认阈值（是否仍

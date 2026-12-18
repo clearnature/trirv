@@ -73,8 +73,8 @@ DEF-HIR-NEGCASE-01（`d7ad8f2`）、DEF-HIR-ASSIGN-HOLE-01（`e0e6d9a`）、DEF-
 
 | 组 | 函数 | 处置 |
 |---|---|---|
-| 聚合体 ABI（`call-param/ret:agg`、`fn:return-type:agg`、`fn:sret`、`var-local:agg`、`member:agg`） | 9 | 层 3，排除出 X1（X1 之后独立 RFC/milestone） |
-| 真依赖形态（值位置 `++`/赋值、`bin:ptr-arith`、`call-arg-expr:bin`——全部 0-solo，与聚合体标签共阻断） | 4 | T0c-2/T1 范围的真特性工作（HIR 无值位置赋值/自增节点；指针算术缩放） |
+| 聚合体 ABI（`call-param/ret:agg`、`fn:return-type:agg`、`fn:sret`、`var-local:agg`、`member:agg`） | 9 | **进 X1 完成范围**（2026-12-18 晚用户裁决推翻旧「X1 之后」口径——X2 后 C 文本路径退役的前提； HirCall.sret_buf 与 H_S_COPY 已在 HIR，缺调用约定实现；只读盘点后定是否 RFC-M4-03） |
+| 真依赖形态（值位置 `++`/赋值、`bin:ptr-arith`、`call-arg-expr:bin`——全部 0-solo，与聚合体标签共阻断） | 4 | **X1-T0c-2**（Phase 1 立即：特性实现 + 红锁；覆盖增益在聚合体 ABI 落地后才兑现，因 0-solo 共阻断） |
 
 贪心放开模拟（含聚合体）：AGG-ABI → AGG-LOCAL → SMALL → CALL-ARG-EXPR → SELF →
 PTR-ARITH 到 100%，累计估 430 行 / 堆 +309…834k——其中聚合体部分归层 3，非 X1 范围。

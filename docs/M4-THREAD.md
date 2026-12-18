@@ -13,7 +13,7 @@
 | RFC-M4-01 | **已受理（2026-12-14 重提后复审通过，条件绑定实现批次）**——不是「被打回待补齐重提」；§六打回 → §七补材料 → §八受理。实现未开始（RFC 索引落地提交 `——`；`cc/hir.h` 无 `H_S_UNWIND`/`H_S_CATCH`；无 `tests/cpp_eh_dual.py`） |
 | X1 合同 | 已冻结（`95efa97`，[`arch/x1-contract.md`](arch/x1-contract.md)）；**T0a/T0b 已落地（RFC-M4-02）**：`TRV_CPP_IR=1`（生产者 `cpp/c/cpp_ir_*.c` + 准入门禁 `cpp_ir_gate.c`：生产者接受面 = C 前端 HIR 准入选件镜像 + 装载器校验三条从严——T4/T9/T2 指针操作数、聚合体赋值、负 case 标签）→ `.hir` → `trirv_cc --hir`（模块装载器 + `gen_func_hir` + `hirl_shape_ok`）；27 文件/124 函数/2195 节点两轨 `.trv` 逐字节相同；前置 `hir_dual` 覆盖 **95.7%**（491/513）；条件 4 = 行数模型上界×1.2 + 绝对峰值 ≤48.5% 逐批实测在闸 |
 | X2 | T1/T1p/T2 分级开闸（5+7+6 例），阻塞于 X1 |
-| W4 | oracle 已冻结（`cecf8b4`）；W4a Python 引用已收（`tools/audit_iter.py` 需 `TRV_LEGACY_PY_FRONTEND=1`）；`cpp/src` 目录与 `transpiler.py` 仍在（被若干 tests/tools 引用），删除阻塞于 X1–X2，且须独立批 + 全量 |
+| W4 | oracle 已冻结（`cecf8b4`）；W4a Python 引用已收（`tools/audit_iter.py` 需 `TRV_LEGACY_PY_FRONTEND=1`）；`cpp/src` 目录与 `transpiler.py` 仍在（被若干 tests/tools 引用），删除阻塞于 X1–X2，且须独立批 + 全量。**机制更正（2026-12-18 晚审计）**：W4 删的是 Python 前端，C 文本路径（cpp/c mode 0）W4 后仍在；聚合体 ABI 进 X1 完成范围（用户裁决推翻「X1 之后」）卡的是 X2 之后的 C 文本路径退役，不是 W4 本身 |
 | M4-pending 真缺口 | 见 §三盘点；`N-M4-1..4` / `G-M4-1..3` / `G-M4-4` C 侧已收回 M3（仍待 M3-10） |
 | 堆 | X1-T0b 终态实测 **23,059,926 = 45.90%**（T0a 44.09% → T0b 两批 + R-2 修复 Δ +897,579；自举单元净增 983 行；48.5% 线余量 1,319,138，49% 暂停带余量 1,570,468） |
 
