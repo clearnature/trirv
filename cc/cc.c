@@ -16695,7 +16695,17 @@ static void gen_func_hir(Node *f){
     }
     CG.FUNC_RET_BOOL = oren && type_kind(oren) == TY_BOOL;
     abase = CG.FUNC_SRET ? 1 : 0;                       /* sret 占 a0（gen_func:15228 同形） */
+    /* 聚合体 ABI 批 A：sret 函数的 __sretptr 槽（gen_func:15374 同位——在 CG.LOC
+       填充后、帧计算前，参与 spill 计数） */
     CG.FUNC_SRET_LOC = -1;
+    if(CG.FUNC_SRET){
+        LocVar *vb = loc_new();
+        if(!vb){ fprintf(stderr, "trirv_cc: out of memory\n"); exit(125); }
+        vb->name = "__sretptr"; vb->ty = "int*";
+        vb->adt = type_ptr(CX.types, slot_int_t(), 0);
+        vb->spilled = 1; vb->scope = pscope;
+        CG.FUNC_SRET_LOC = CG.NLOC - 1;
+    }
     pp_set(!anycall && !f->fx->variadic, f->fx->nparams);
     nslots = hf->nslots;
     addr_flag = calloc((size_t)(nslots ? nslots : 1), sizeof(int));
@@ -16812,17 +16822,6 @@ static void gen_func_hir(Node *f){
     }
     if(need_frame) for(i = 0; i < CG.NLOC; i++) if(CG.LOC[i].spilled) CG.LOC[i].off += spillbase;
     CG.TDN = 0;
-    /* 聚合体 ABI 批 A：sret 序言——a0 是调用方给的缓冲地址，存进 __sretptr 局部槽
-       （gen_func:15372 同形）；后面的参数拷贝只用临时寄存器，不碰 a0。 */
-    if(CG.FUNC_SRET){
-        LocVar *vb = loc_new();
-        if(!vb){ fprintf(stderr, "trirv_cc: out of memory\n"); exit(125); }
-        vb->name = "__sretptr"; vb->ty = "int*";
-        vb->adt = type_ptr(CX.types, slot_int_t(), 0);
-        vb->spilled = 1; vb->scope = pscope;
-        CG.FUNC_SRET_LOC = (int)(vb - CG.LOC);
-        { int off = spill; spill += 9; vb->off = spillbase + off; }
-    }
     if(CG.FUNC_SRET) store_off(10, 8, CG.LOC[CG.FUNC_SRET_LOC].off, slot_int_t());   /* a0→__sretptr（15378 同形） */
     for(i = 8 - abase; i < f->fx->nparams; i++){
         LocVar *v = &CG.LOC[i];
