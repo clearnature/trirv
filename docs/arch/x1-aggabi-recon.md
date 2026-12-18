@@ -39,6 +39,35 @@
 | **B 调用侧（M3）** | H_CALL 发射：聚合实参地址化进 arg 块（`hirl_is_rec` 判据）、sret_buf 装载 a0、聚合实参强制慢路径；`hir_call` 构造器接 sret_buf | 同上；`f(g(),h())` 双缓冲用例 |
 | **C 生产者+门禁（M4）** | gate 放行四组标签（含 `var-local:agg` 的局部聚合体声明/读写、`member:agg` 的成员传址）；生产者构造 sret_buf、聚合实参按地址发射；`cpp_ir_dual` 迁移正例 | 语料 test17/18/59 全函数走 IR（`x1_preflight` ≥506/513） |
 
+## 四点五、批 A+B 实施设计（2026-12-19，红锁已入库：hir_dual sret_ret_direct/copy 两例 944/2 真红）
+
+关键事实：`hr_lower` 的 `hir_call(hc,ft,…)` 已带 `c->fty`（14935）；`gen_func_hir` 的
+`CG.SRET_BASE` 赋值已在（16632，与 gen_func:15340 同形）；`CG.FUNC_RET_BYTES` 在 gen_func_hir
+恒 0（16541）。六处接线点：
+
+1. **`hirl_sret_walk`（新，镜像 sret_slot_walk:10118）**：gen_func_hir 帧布局前走 HIR 树；
+   每个 `struct_of(type_ret(c->fty))` 的 H_CALL：在 CG.LOC 追加合成 spilled 槽（adt=返回类型），
+   `c->sret_buf =` H_LOCAL 节点（u.slot=该下标），`sret_bytes += type_size`。合成槽的 off
+   在 `CG.SRET_BASE` 赋值后统一置 `SRET_BASE+k*size`（**在 spillbase 调整循环之后**——
+   它们不占 spill 区）。
+2. **gen_func_hir 的 FUNC_SRET**：从 `f->fx->ret_adt`（AST 在手，镜像 gen_func:15221）；
+   `__sretptr` 槽 + a0 保存（15372 同形）；`abase=1`（参数窗口 a1..）；`FUNC_RET_BYTES`。
+3. **尾声（H_S_RETURN 发射）**：`CG.FUNC_SRET && 值节点为聚合类型` → `copy_words(从
+   __sretptr 装载的地址, 值的帧地址, FUNC_RET_BYTES)` + a0 = 缓冲指针；标量路径不变。
+4. **H_CALL 发射（调用侧）**：`c->sret_buf != NULL` → 强制慢路径（fast=0）；先发
+   sret_buf 的地址进 a0（H_LOCAL→`addr_add_off`）；聚合实参（`hirl_is_rec(参数类型)`）
+   求值结果即源地址，`store_off(r,8,arg_stage+i*9,slot_int_t())` 只存地址（12198 同形）。
+5. **聚合结果的消费**：调用返回后 a0 = 缓冲地址；`H_S_STORE` 的目标为聚合类型且值为
+   H_CALL/H_LOCAL 聚合 → `copy_words(目标地址, 值寄存器, size)`（12790 同形——decl-init
+   `struct P p = mk(5)` 走这里；H_S_COPY 的 var-var 已由 ABI-1a 覆盖）。
+6. **C 前端准入选件**：`hir_call_fast_ok`/`hir_ret_expr_ok`/`hir_assign_stmt_ok`/
+   `hir_decl_stmt_ok` 对聚合体返回/聚合形参/局部聚合体声明+成员读写的放行（var-local:agg、
+   member:agg 随批 A 放行或批 C 分开——按实测最小放行面定）。
+
+X1 生产者侧（批 C）不动：`sret_buf` 文本形态 = `NODE <id> LOCAL <slot>` 引用（契约 §
+「调用方帧内缓冲的地址（H_FRAME）」——装载器按 H_LOCAL/H_FRAME 语义读），实现批 A+B 后
+再定文本编码细节。
+
 ## 五、边界与备注
 
 - **聚合体成员布局**（`class H { I a; }` 的结构体成员声明，C++ 侧）随批 C 的生产者部分一并做

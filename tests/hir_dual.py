@@ -299,6 +299,17 @@ CASES = [
                              "int f(void){ struct H h; h.a.id=1; h.b.id=2; h.s=3; "
                              "return acc(h.a.id + h.b.id + h.s) % 251; }\n"
                              "int main(void){ return f(); }\n", True),
+    # 聚合体 ABI 批 A（sret 被调侧，2026-12-19）：按值返回聚合体的函数进 HIR 双轨——
+    # gen_func_hir 的 sret 序言（a0→__sretptr、abase=1）+ hirl_sret_walk + 按缓冲返回。
+    # 红锁先行：未修时判据拒（fn f=0）；修后两轨逐字节相同（含调用侧取回）。
+    ("sret_ret_direct", "struct P { int x; int y; };\n"
+                        "struct P mk(int a){ struct P p; p.x = a; p.y = a + 1; return p; }\n"
+                        "int f(void){ struct P p = mk(5); return p.x * 10 + p.y; }\n"
+                        "int main(void){ return f(); }\n", True),
+    ("sret_ret_copy", "struct P { int x; int y; };\n"
+                      "struct P mk(int a){ struct P p; p.x = a; p.y = a + 1; return p; }\n"
+                      "int f(void){ struct P q = mk(3); struct P r = q; return r.x + r.y; }\n"
+                      "int main(void){ return f(); }\n", True),
     # T0c-2 片 2b（bin:ptr-arith，2026-12-18）：指针 ± 整数与指针差进 H_BIN（镜像
     # eval_bin 三分支：ptr±int 缩放右、int+ptr 缩放左、ptr-ptr 除以元素大小；缩放
     # 结果不落基址寄存器的临时规则同源）。红锁先行。
