@@ -516,7 +516,11 @@ static int ir_recv(IrFn *f, Node *o) {
         return ir_expr(f, o, o->sty && ctype_is_ref(o->sty)).id;
     }
     if (o->k == NK_MEMBER && o->sty && ir_ptr_like(o->sty)) {
-        return ir_expr(f, o, ctype_is_ref(o->sty)).id;
+        /* 指针/引用成员的接收者 = 成员值（LOAD 包裹）——C 文本传成员本体
+           （l_recv 的 l_expr(o, want_ref=…) 对两类都发存储名，C 语义按值装载；
+           ir_member 恒回 IRV_ADDR，裸 .id 会把地址当 this_ 传——test57 红锁实证）。 */
+        IrVal v = ir_expr(f, o, 0);
+        return ir_value(f, &v);
     }
     v = ir_expr(f, o, 0);
     return ir_addr(f, &v);
@@ -579,10 +583,9 @@ IrVal ir_call(IrFn *f, Node *e, int want_ref) {
         nargs = ir_args(f, e->items, args, 0);
     }
     rt = e->sty ? e->sty : ctype_void();
-    if (type_kind(rt) == TY_STRUCT) {
-        ir_fail("按值返回类类型的调用");
-        return ir_make(-1, IRV_RVAL, ctype_void());
-    }
+    /* 聚合体 ABI 批 C 改形：聚合返回的调用放行（CALL 节点带聚合返回类型）——
+       暂存缓冲由消费端 hirl_sret_walk 统一配槽；值的消费形态只有弃值（EVAL）
+       与整块拷贝（COPY/COPYINIT），成员读取等形状由 hoist 先物化成临时量。 */
     callee = ir_call_node(f, ir_type_tok(rt), callee, args, nargs);
     if (ctype_is_ref(rt) && !want_ref) {
         return ir_make(callee, IRV_DEREF, ctype_pointee(rt)); /* deref_wrap：*(调用) */

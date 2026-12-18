@@ -609,6 +609,11 @@ int ir_gate_args(IrFn *f, Node *items) {
             G_REQ(ir_gate_addr(f, a), "取地址实参");
         } else if (a->bind == BIND_REF && a->k == NK_ID && !a->call && g_value(f, a, &ty, &st) == LVK_DEREF) {
             continue; /* 引用变量本体：降级文本就是存储名 */
+        } else if (a->k == NK_ID && g_value(f, a, &ty, &st) == LVK_LOCAL && g_aggregate(ty)) {
+            /* 聚合体 ABI 批 C：按值传参的局部聚合体实参——地址语义进 arg 块
+               （LOCAL 节点由消费端按槽类型分派取址，镜像 legacy eval_call 的
+               「struct 实参必须传地址」12105；volatile 聚合体仍拒，本批未放行）。 */
+            G_REQ(!type_is_volatile(ty), "volatile 聚合体实参");
         } else {
             G_REQ(ir_gate_expr(f, a), "调用实参");
         }

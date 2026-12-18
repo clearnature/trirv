@@ -5315,6 +5315,25 @@
     "docs"
    ],
    "decision": "用户裁决「聚合体 ABI 进 X1 完成范围」的实现批。红锁先行（hir_dual sret_ret_direct/copy 944/2 真红）→ 七处接线逐批落位 → **hir_dual 946/0**（sret 两例字节恒等，三轮实测修：尾声求值顺序倒转、调用侧 fast 路径恢复（sret 不强制 slow——legacy 12107 无排除）、缓冲 addr_add_off 单条直达 a0）；X1 覆盖 **502→506/513 = 98.6%**（+4 函数）；cpp_ir_dual 597/0；safety_rails 4/0；selfhost_build PASS；堆 16/0；L3 stage1/2 电池 29/0×2 + 固定点 PASS；gate_fast 六类 rc=0（468s；diffid 52/53+52/52+4/4+ASan 0 不变）；verify 锁 34/0 + --red 51/0（T11 判据面聚合体→数组）。**实施实录**：hr_emit_expr 破 500 棘轮三次（508→509→504）→ 两轮边界拆分（hr_emit_ptrarith + hr_emit_sret_ret/hr_emit_ret_narrow）后 ≤500；文字手术两轮切错行界后改行号定位；verify 锁锚点 T11 面同步改。T1 只读验证（并行完成，37fdfd8）：0 新节点成立、节点表实数 40、T1p/T2 同为 0、触发线膨胀半条不满足→不重构；test28 gate 误伤发现归批 C 修正。"
+  },
+  {
+   "batch": "聚合体 ABI 批 C 字节恒等改形收官（2026-12-19）：四根因/缺陷红锁收官——①gen_func_hir 的 __sretptr 违 gen_func:15375 位置律（插在 CG.LOC[0]，prologue 参数循环按形参序号索引把 a1 写进 __sretptr 槽并吃掉首形参装载；H_LOCAL/H_FRAME 解析错位一档）→ 移形参槽后 + hirl_remap_slots 局部槽 u.slot+1，dbg.hir VM exit=5；②批 C 的「生产者 sret_buf 直写」（NODE 行 b 字段）违反字节恒等铁律——C 文本路径对 r=make(5) 是两步（专用暂存缓冲+copy_words，帧 243），直写一步（46 指令帧 234）；且赋形 r=call 在 C 前端本就不走 IR（HIRFN main 0），字节目标=legacy gen_stmt 序列，H_S_COPY(H_FRAME(r),CALL) 发射序逐指令吻合 → 生产者 COPYINIT→COPY(FRAME,CALL)、撤 ir_call_node_sret、消费者撤 b 字段读、两 walk 无条件暂存+is_static=1 补齐（批 A 设计有实现漏）；③H_CALL 慢路径 a0=sret 缓冲原在实参装载前——legacy 12209 是之后（type_whitebox 红锁抓到 arena_mark 双轨差一序）→ 移到 aN 装载循环后；④ir_recv 的 ptr/ref 成员接收者裸发 MEMBER 地址（应 LOAD 包裹成员值，test57 红锁抓到）；⑤表达式位置补齐：ir_call 聚合返回放行（弃值 EVAL+物化拷贝）、hoist 通道 2（调用结果物化=COPY(FRAME(tn),CALL)，NK_BIN->call 降算子调用）、ir_gate_args+hpper_call_fast_ok 按值形参局部聚合体实参放行；test17/18/57/59 四文件两轨逐字节相同并钉进 MODULES（PIN 31 文件/146 函数/2517 节点）；hir_dual 952→955/0（+sret_call_assign/agg_byval_param/agg_nested_two_buf 三红锁）；cpp_ir_dual 631/0；x1_preflight 506→510/513=99.4%（余 3=test66/67/73 值位置 ++/--，RFC-M4-03 另批）；勘误：test28「gate 误伤」前提错误（test28 有真继承，ir_class 本就逐类判）——撤销该任务，x1-t1-verify §四同步更正；selfhost_build L1 PASS（动 cpp/c 必跑）；std_lock 215/0（补本条后）；堆 23,390,820=46.5%",
+   "commit": "本笔（聚合体 ABI 批 C 改形：生产者+消费者+测试同批）",
+   "src_sha256_16": "5970f146172e1d07",
+   "lines": 20161,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23390820,
+   "heap_note": "峰值 23,390,820 / 50,266,112 = 46.5%（批 A+B 终态 23,353,263，Δ +37,557 ≈ 626 tryte/行 × cc.c 净增 60 行；预算 60×1,940×1.2 = 139,680 ✓；16 PASS / 0 FAIL）",
+   "census": [
+    "docs"
+   ],
+   "decision": "批 C 收官。X1 聚合体 ABI（sret+按值形参+局部聚合体+成员聚合体）在 --hir 直出路径与 C 文本路径逐字节相同；四红锁入 hir_dual/cpp_ir_dual 永久盯防。剩余开放项：test66/67/73 的值位置 ++/--（RFC-M4-03 H_INCDEC）= 513 里最后 3 函数。"
   }
  ]
 }

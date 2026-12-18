@@ -86,11 +86,19 @@ MODULES_T0B2 = [
     ("test70_char_literal.cpp", 135, 2, 132),
     ("test71_bool_literal.cpp", 118, 4, 127),
     ("test74_nonblock_body.cpp", 41, 6, 198),
+    # 聚合体 ABI 批 C（2026-12-19）迁入：按值类类型族四文件——COPYINIT-from-sret-call
+    # （H_S_COPY(H_FRAME, CALL)）、弃值聚合调用（EVAL）、调用结果物化（hoist 通道 2，
+    # 含 NK_BIN->call）、按值形参（abase/arg 块）与 ptr 成员接收者（ir_recv LOAD 包裹）。
+    # exit/fns/nodes 均为迁移时实测（两轨逐字节相同）。
+    ("test17_ctor_expr.cpp", 44, 6, 110),
+    ("test18_struct_assign.cpp", 136, 6, 122),
+    ("test57_fwd_method.cpp", 5, 5, 38),
+    ("test59_class_byvalue.cpp", 77, 5, 52),
 ]
 MODULES = MODULES_T0B1 + MODULES_T0B2
 LIBC_FILES = {"test15_new", "test19_dtor", "test30_newdel"}    # 降级 C 调 __tri_new / __tri_delete：两条路径都链运行库
 # 模块集（含楔子 1 函数 / 8 节点）的合计，钉死：少一个文件、少一批节点都会在这里露出来。
-PIN_FILES, PIN_FNS, PIN_NODES = 27, 124, 2195
+PIN_FILES, PIN_FNS, PIN_NODES = 31, 146, 2517
 
 # 合成正例：模块集没碰到、但属于 T0b 范围的形态，与模块集同一套两轨对拍。期望退出码是手算的。
 # 前两条是 T0a 的越界负例（当时必须拒绝），T0b-1 起转正——转正必须有正例盯着，否则「撤负例」就等于删覆盖。
@@ -147,6 +155,17 @@ SYNTH = [
     ("取反指针", "int main() { int x = 0; int* p = &x; int r = !p; return r; }", 0, 1, 15),
     ("乘法强度削减边界", "int main() { int a = 3; int b = a * 23; return b; }", 69, 1, 12),
     ("乘法 1024", "int main() { int a = 3; int b = (a * 1024) % 255; return b; }", 12, 1, 14),
+    # 聚合体 ABI 批 C 改形（2026-12-19）从 GATE_FALLBACK 迁入：NK_COPYINIT 的
+    # init-from-sret-call 降为 H_S_COPY(H_FRAME(局部槽), CALL)（镜像 C 前端对
+    # `r = call` 的两步形态）；sret 缓冲由消费端 hirl_sret_walk 统一暂存，CALL 的
+    # b 字段编码撤销。exit/fns/nodes 为迁移时实测（两轨 52 指令逐字节相同）。
+    ("按值返回类类型", "class V { public: int x; };\nV make(int n) { V v; v.x = n; return v; }\n"
+                       "int main() { V r = make(5); return r.x; }", 5, 3, 27),
+    # 聚合体 ABI 批 C（2026-12-19）从 OUT_OF_SCOPE 迁入：按值类类型形参——按值形参
+    # 双路径（abase/arg 块）+ 局部聚合体实参地址语义（ir_gate_args / hir_call_fast_ok
+    # 同批放行）。exit/fns/nodes 为迁移时实测（两轨逐字节相同）。
+    ("按值类类型形参", "class V { public: int x; };\nint dot(V a, V b) { return a.x * b.x; }\n"
+                       "int main() { V p; V q; p.x = 3; q.x = 4; return dot(p, q); }", 12, 3, 38),
     ("三目指针臂", "int main() { int x = 1; int y = 2; int* p = 1 ? &x : &y; return *p; }", 1, 1, 18),
     ("char 三目", "int main() { char a = 'x'; char b = 'y'; char c = 1 ? a : b; return c; }", 120, 1, 17),
     ("bool 三目", "int main() { bool a = true; bool b = false; bool c = 1 ? a : b; return c ? 1 : 0; }", 1, 1, 20),
@@ -174,8 +193,6 @@ OUT_OF_SCOPE = [
     ("虚函数", "class B { public: virtual int f() { return 1; } }; int main() { B b; return b.f(); }"),
     ("继承", "class B { public: int x; }; class D : public B { public: int y; }; "
              "int main() { D d; d.y = 2; return d.y; }"),
-    ("按值类类型形参", "class V { public: int x; };\nint dot(V a, V b) { return a.x * b.x; }\n"
-                       "int main() { V p; V q; p.x = 3; q.x = 4; return dot(p, q); }"),
             ("拷贝构造的初始化", "class V { public: int x; };\nint main() { V a; a.x = 3; V b = a; return b.x; }"),
     ("类类型成员", "class A { public: int x; };\nclass B { public: A a; };\n"
                    "int main() { B b; b.a.x = 2; return b.a.x; }"),
@@ -203,8 +220,6 @@ GATE_FALLBACK = [
                            "int main() { return f(1, 2, 3, 4, 5, 6, 7, 8, 9); }"),
     ("值位置的赋值 ★", "int main() { int x = 0; int y = 0; x = (y = 3); return x + y; }"),
     ("值位置的 ++", "int main() { int a = 1; int b = a++; return a + b; }"),
-    ("按值返回类类型（gate 已放行、消费者 --hir sret 待修）", "class V { public: int x; };\nV make(int n) { V v; v.x = n; return v; }\n"
-                       "int main() { V r = make(5); return r.x; }"),
 ]
 
 # 写明的从严项：C 前端不回退（或 C 路径自己就编不了），但 --hir 装载器的校验 / 本批节点集不收，所以门禁拒。

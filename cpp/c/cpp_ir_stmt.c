@@ -89,20 +89,16 @@ int ir_sym(IrFn *f, const char *name, const char *ty) {
     return id;
 }
 
-/* sret_buf_id >= 0 时写入 CALL 的 b 字段（HIR 文本 NODE 行的第 9 列，消费端
-   hirl_node_line 的 kb 读取——聚合体 ABI 批 C 文本编码） */
-int ir_call_node_sret(IrFn *f, const char *retty, int callee, const int *args, int nargs, int sret_buf_id) {
-    int id = ir_node(f, "CALL", "-", retty, -1, 0, callee, sret_buf_id, -1);
+/* 直接调用节点。聚合体 ABI 批 C 改形：不再有 sret_buf 变体（b 字段恒 -1）——
+   sret 缓冲是消费端帧内产物（hirl_sret_walk 统一暂存），生产者不指定。 */
+int ir_call_node(IrFn *f, const char *retty, int callee, const int *args, int nargs) {
+    int id = ir_node(f, "CALL", "-", retty, -1, 0, callee, -1, -1);
     IrNode *n = &f->nd[id];
     n->nargs = nargs;
     for (int i = 0; i < nargs; i++) {
         n->args[i] = args[i];
     }
     return id;
-}
-
-int ir_call_node(IrFn *f, const char *retty, int callee, const int *args, int nargs) {
-    return ir_call_node_sret(f, retty, callee, args, nargs, -1);
 }
 
 int ir_chain(IrFn *f, int prev, int cur) {
@@ -330,7 +326,7 @@ static int ir_hoist_one(IrFn *f, int root, Node *h) {
     Node *e = h->a;
     ClassInfo *ci;
     CType *ty;
-    int slot, lhs;
+    int slot, lhs, cal, dst;
 
     if (!e || !tn) {
         ir_bug("物化清单缺名或缺表达式");
@@ -342,8 +338,34 @@ static int ir_hoist_one(IrFn *f, int root, Node *h) {
         int nargs = 0;
 
         if (!(e->k == NK_FREECALL && e->sig && e->sig->k == NK_CTOR)) {
-            ir_fail("按值物化的类类型临时量"); /* struct X tn; tn = expr; 是聚合体拷贝 */
-            return root;
+            /* 调用结果对象（hoist_pre 通道 2，C 文本赋值形 `struct X tn; tn = call;`）：
+               H_S_COPY(H_FRAME(tn), CALL)——聚合体 ABI 批 C 改形，sret 暂存由消费端
+               hirl_sret_walk 统一配槽（与 NK_COPYINIT 的 init-from-sret-call 同形）。
+               重载算子的 `a + b` 物化节点是 NK_BIN（带 ->call 注记）——降到其算子调用。 */
+            Node *ce = (e->k == NK_FREECALL || e->k == NK_METHODCALL)
+                ? e : ((e->k == NK_BIN && e->call) ? e->call : NULL);
+            if (!ce) {
+                ir_fail("按值物化的类类型临时量"); /* struct X tn; tn = expr; 是聚合体拷贝 */
+                return root;
+            }
+            ty = e->sty;
+            if (!ir_gate_call(f, ce)) {
+                ir_gate_fail();
+                return root;
+            }
+            sema_sc_declare(f->lc.sc, tn, ty);
+            slot = ir_new_slot(f, tn, ty);
+            if (slot < 0) {
+                return root;
+            }
+            root = ir_chain(f, root, ir_empty_seq(f));
+            cal = ir_expr(f, ce, 0).id;
+            if (IR_FAILED) {
+                return root;
+            }
+            dst = ir_node(f, "FRAME", "-", lo_printf("ptr(%s)", ir_type_tok(ty)),
+                slot, 0, -1, -1, -1);
+            return ir_chain(f, root, ir_node(f, "COPY", "-", "-", -1, 0, dst, cal, -1));
         }
         ci = sema_find_class(GS, e->s);
         if (!ci) {
@@ -800,12 +822,14 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
         } else if (s->conv) {
             sig = s->conv;
         } else if (s->a && (s->a->k == NK_FREECALL || s->a->k == NK_METHODCALL)) {
-            /* 聚合体 ABI 批 C：init-from-sret-call（`Vec s = add(p,q)`）——
-               局部槽 = sret 缓冲（调用写回即可，无需额外拷贝）；
-               sret_buf 的 H_FRAME NODE 先建，CALL 的 b 字段引用它。 */
+            /* 聚合体 ABI 批 C 改形（2026-12-19 字节恒等裁决）：init-from-sret-call
+               （`Vec s = add(p,q)`）→ H_S_COPY(H_FRAME(局部槽), CALL)——镜像 C 前端
+               对 `r = call` 的两步形态（目标地址先入临时、调用自带 CSAVE 暂存、
+               copy_words 进目标）；sret 缓冲由消费端统一暂存（hirl_sret_walk），
+               生产者不再写 CALL 的 b 字段。 */
             CType *irt = s->ty;
             int slot2 = ir_new_slot(f, s->s2, irt);
-            int buf_id, cal_id, i2;
+            int dst_id, cal_id;
             Node *arg;
             int args2[IR_MAXARGS];
             int nargs2 = 0;
@@ -818,8 +842,8 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
             if (ci && ci->dtor) {
                 l_dtor_add(c, s->s2, ci->key);
             }
-            /* sret_buf = H_FRAME(slot2) */
-            buf_id = ir_node(f, "FRAME", "-", lo_printf("ptr(%s)", ir_type_tok(f->slots[slot2].ty)),
+            /* 拷贝目标 = H_FRAME(局部槽)（地址语义，H_S_COPY 的 dst） */
+            dst_id = ir_node(f, "FRAME", "-", lo_printf("ptr(%s)", ir_type_tok(f->slots[slot2].ty)),
                 slot2, 0, -1, -1, -1);
             /* 被调名：用 Itanium mangled 名（meth->mname 优先），镜像 ir_call 的解析 */
             {
@@ -839,9 +863,9 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
                     return root;
                 }
             }
-            cal_id = ir_call_node_sret(f, lo_printf("%s", ir_type_tok(f->slots[slot2].ty)),
-                ir_sym(f, callee_name, "ptr(void)"), args2, nargs2, buf_id);
-            root = ir_chain(f, root, ir_node(f, "EVAL", "-", "-", -1, 0, cal_id, -1, -1));
+            cal_id = ir_call_node(f, lo_printf("%s", ir_type_tok(f->slots[slot2].ty)),
+                ir_sym(f, callee_name, "ptr(void)"), args2, nargs2);
+            root = ir_chain(f, root, ir_node(f, "COPY", "-", "-", -1, 0, dst_id, cal_id, -1));
             return root;
         } else {
             ir_fail("拷贝构造或结构体赋值的初始化");

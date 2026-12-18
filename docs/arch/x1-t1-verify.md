@@ -39,12 +39,13 @@ RFC-M4-01 已受理未实现，+2 = 42），届时才到「40+」区间。
 派生；test28 无继承仅访问控制——gate 的类关键词匹配误伤，详见 §四）。test45_integration
 虽含 T1 继承（`class Thr : public Base`）但主体是 T2/T3 形态（虚调用/异常脚手架）。
 
-## 四、附带发现：test28_access 的 gate 误伤
+## 四、勘误（2026-12-19 复核）：test28_access 无「gate 误伤」
 
-test28_access 无继承/无虚表（单类 + 访问控制注释），但 gate 的类关键词匹配把它与
-`class Gadget : public Widget` 一并拒了——**gate 的匹配粒度是整个文件含 "class … :"**
-而非逐类判断有无基类子句。修正法（批 C 同笔）：gate 的继承检测改逐类扫描 `class X : …`
-（有基类子句才拒）。单类文件不应被继承拒——归批 C。
+原记载「test28_access 无继承/无虚表（单类 + 访问控制注释），gate 的类关键词匹配把整个
+文件一并拒」**前提错误**：实测 `cpp/tests/test28_access.cpp` 第 10 行起含真继承
+（`class Gadget : public Widget`，且 Gadget::check 调用 `Widget::read`）——gate 的
+`ir_class`（cpp_ir_emit.c）本就是**逐类判**（`ci->nbases > 0 || ci->nvslots > 0`），
+该文件的拒绝正确（继承属 T1 形态，不在 T0 面）。「gate 逐类扫描修正」任务撤销。
 
 ## 五、结论
 

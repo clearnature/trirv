@@ -41,6 +41,10 @@
 
 ## 四点五、批 A+B 实施设计（2026-12-19，红锁已入库：hir_dual sret_ret_direct/copy 两例 944/2 真红）
 
+> **历史记录（已被 §五 改形部分修订）**：本节与 §四点六 是批 A/B 开工时的设计；实施后
+> §五 记录了四处根因/缺陷修正（__sretptr 位置律、sret_buf 直写→两步 COPY、慢路径 a0 序、
+> ir_recv 接收者值）。冲突处以 §五 为准。
+
 关键事实：`hr_lower` 的 `hir_call(hc,ft,…)` 已带 `c->fty`（14935）；`gen_func_hir` 的
 `CG.SRET_BASE` 赋值已在（16632，与 gen_func:15340 同形）；`CG.FUNC_RET_BYTES` 在 gen_func_hir
 恒 0（16541）。六处接线点：
@@ -82,33 +86,45 @@ X1 生产者侧（批 C）不动：`sret_buf` 文本形态 = `NODE <id> LOCAL <s
 `--hir` 装载路径（hf->fty=NULL）的 sret 支持归批 C（loader 侧 FUNC 行 rettytok 的 Type 化 +
 合成节点补 fx），批 A 红锁（hir_dual）只走 C 前端进程内路径。
 
-## 五、批 C 状态（2026-12-19）
+## 五、批 C 状态（2026-12-19，字节恒等改形收官）
 
-**已完成**：gate 三处放行（ir_gate_call 聚合返回/形参、ir_gate_return 聚合局部、ir_fn_begin sret +
-按值形参）+ 生产者 `NK_COPYINIT` 的 init-from-sret-call 分支（`ir_call_node_sret`，sret_buf 编码
-在 NODE 行 b 字段）+ 生产者被调名用 Itanium mangled 名（`meth->mname`，镜像 ir_call）+ 消费端
-`hirl_node_line` 读 b 字段作为 sret_buf + 两个 sret walk 函数（`hir_sret_buf_walk` / `hirl_sret_walk`）
-都尊重生产者已设的 sret_buf。
+**改形实录（两根因 + 一序缺陷 + 一接收者缺陷，全部红锁先行/后证）**：
 
-**待修（下轮开工）**：`--hir` 消费者编成 sret 形态端到端成功（HIRCONS 3/27、46 指令、rc=0），
-但 VM exit=0 而期望 5。C 前端路径（hir_dual 946/0）完全正确——gen_func 的 sret 序言/尾声已按
-legacy 逐字节镜像。--hir 路径走 gen_func_hir——sret 序言/尾声也已接线但 VM exit 仍错。调试
-资料：HIR 文本 `tmp/x1neg/dbg.hir`（3 函数/27 节点，sret 缓冲编在 CALL 的 b 字段）。
+1. **根因 1（VM exit=0）**：批 A 曾把 `__sretptr` 插在 `CG.LOC[0]`（槽循环之前）——违反
+   gen_func:15375 铁律「必须排在形参之后：下面按 LOC[i] 索引形参」。prologue 参数循环把
+   a1（首形参值）写进 `__sretptr` 槽，破坏缓冲指针，且 H_LOCAL/H_FRAME 的 `CG.LOC[u.slot]`
+   解析整体错位一档。修：`__sretptr` 移到形参槽之后、局部槽之前（`loc_new` 后整体后移一位），
+   局部槽 u.slot 同步 +1（`hirl_remap_slots`，只动 H_LOCAL/H_FRAME——H_S_EVAL 的 u.slot 是
+   ±1 步长）。dbg.hir 复测 VM exit=5 ✓。
+2. **根因 2（字节恒等）**：批 C 的「生产者 sret_buf 直写」（`ir_call_node_sret`，NODE 行
+   b 字段）偏离字节恒等目标——C 文本路径对 `r = make(5)` 是两步（专用暂存缓冲 a0=s0+216、
+   调后 copy_words，帧 243），直写是一步（46 指令，帧 234）。且实测：赋形 `r = call` 在
+   C 前端本就不走 IR（HIRFN main 0——`H_S_COPY` 降级分支要求 RHS 是 N_VAR），字节目标 =
+   legacy gen_stmt 序列。逐指令核对：**`H_S_COPY(H_FRAME(r), CALL)` 的发射序与 legacy 完全
+   吻合**（目标地址先入临时→调用自带 CSAVE 暂存→copy_words→结果寄存器）。修：生产者
+   COPYINIT→`COPY(FRAME(局部槽), CALL)`、撤 `ir_call_node_sret`；消费者撤 b 字段读、两个
+   walk 无条件暂存（`is_static=1` 补上——批 A 设计有、实现漏，非 0 ns 函数的缓冲地址会被
+   spillbase 调整污染）。cpp_ir_dual 的 byret 迁 SYNTH 正例（5,3,27，两轨 52 指令逐字节
+   相同）。
+3. **序缺陷（type_whitebox 红锁）**：H_CALL 慢路径的 `a0=sret 缓冲` 原在实参装载之前——
+   legacy 12209 是实参装载之后才发 a0。修：移到 aN 装载循环之后。
+4. **接收者缺陷（test57 红锁）**：按值形参放行（`ir_gate_args` 聚合局部实参 + M3
+   `hir_call_fast_ok` 同批）解锁 test57，其 `h.p->get()` 的接收者被发成裸 MEMBER（地址）——
+   C 文本对指针/引用成员接收者恒传成员值（LOAD 包裹，M3 15149 同形）。修：ir_recv 的
+   ptr/ref 成员支包 `ir_value`。
+5. **表达式位置补齐（test17/18）**：`ir_call` 聚合返回放行（弃值 EVAL + 物化拷贝消费）；
+   hoist 通道 2（调用结果对象物化 `struct X tn; tn = call;`）→ `COPY(FRAME(tn), CALL)`，
+   重载算子的物化节点是 NK_BIN（带 ->call 注记）——降到其算子调用。test17/18/57/59
+   四文件两轨逐字节相同并钉进 MODULES（PIN 31 文件/146 函数/2517 节点）。
 
-**VM exit 调试实录（2026-12-19）**：gen_func_hir 的帧布局正确（V_ctor 0 帧 / _Z4makei
-ns=1 spill=18 hascall=1 / main ns=0 spill=9 hascall=1）；参数装载双路径正确（abase=1 的
-a-register loop 有标量 store_off 分支）；HIR 文本完整（27 节点，main 含 COPYINIT → EVAL →
-return r.x 完整序列）。VM exit=0 的候选根因：①main 的 spillbase=0 使 r 的 off=0（s0+0=
-帧指针本身，可能是正确位置——与 gen_func 的 ns=0 spillbase=0 对齐）②sret copy_words 的
-bp 可能算错（hr_emit_sret_ret 的 load_off(__sretptr) → __sretptr 的 off 在 spill 调整后
-是否正确）③标签解析（`_Z4makei` 的 FUNC/CALL/SYM 名一致 ✓）。下一步：TRV_DUMP_LOC=1
-对比 gen_func vs gen_func_hir 对同一 sret 函数的局部偏移表。
+**门禁终值（2026-12-19）**：hir_dual **952/0**（+sret_call_assign / agg_byval_param 两红锁）；
+cpp_ir_dual **631/0**；x1_preflight **510/513 = 99.4%**（+4；余 3 = test66/67/73 的
+RFC-M4-03 值位置 ++/--，另批）。
 
-**批 C 剩余清单**：
-- gen_func_hir 的 sret 缓冲地址计算验证（48 行汇编 vs 16 行预期——`TRV_DUMP_CC=1` 看帧布局）
-- byret 从回退组迁正例（消费者修后）
-- cpp_ir_dual 迁移 test17/18/59 正例
-- gate 逐类扫描修正（test28 误伤）
+**勘误（原清单「gate 逐类扫描修正（test28 误伤）」撤销）**：test28_access 实际含真继承
+（`class Gadget : public Widget`），gate 的 `ir_class` 本就是逐类判（`ci->nbases`/
+`nvslots`）——「文件级关键词匹配误伤单类文件」的前提错误，无需修。x1-t1-verify.md §四
+同步更正。
 
 ## 六、边界与备注
 

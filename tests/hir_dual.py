@@ -310,6 +310,29 @@ CASES = [
                       "struct P mk(int a){ struct P p; p.x = a; p.y = a + 1; return p; }\n"
                       "int f(void){ struct P q = mk(3); struct P r = q; return r.x + r.y; }\n"
                       "int main(void){ return f(); }\n", True),
+    # 聚合体 ABI 批 C 改形（2026-12-19）：赋形 `r = call`（hir_agg_copy_rhs_ok 放行
+    # 聚合返回调用作拷贝右值）→ H_S_COPY(H_FRAME(dst), CALL)；发射序与 legacy 两步
+    # （目标地址先入临时、调用自带 CSAVE 暂存、copy_words 进目标）逐字节相同。
+    # 红锁先行：未放行时 C 前端判据拒（fn f=0）；修后两轨逐字节相同。
+    ("sret_call_assign", "struct P { int x; };\n"
+                         "struct P mk(int a){ struct P p; p.x = a; return p; }\n"
+                         "int f(void){ struct P r; r = mk(5); return r.x; }\n"
+                         "int main(void){ return f(); }\n", True),
+    # 聚合体 ABI 批 C（2026-12-19）：按值传参的局部聚合体实参——H_CALL 慢路径对聚合
+    # 槽取址进 arg 块（镜像 legacy「struct 实参必须传地址」12105），被调 copy_words
+    # 拷进本地副本。红锁先行：未放行时 C 前端判据拒。
+    ("agg_byval_param", "struct P { int x; };\n"
+                        "int take(struct P p){ return p.x; }\n"
+                        "int f(void){ struct P q; q.x = 7; return take(q); }\n"
+                        "int main(void){ return f(); }\n", True),
+    # 聚合体 ABI 批 C（2026-12-19）：嵌套双暂存 `dot(mk(3), mk(7))`——两次聚合调用
+    # 各占独立 sret 暂存（hirl_sret_walk/hir_sret_buf_walk 按 walk 序 SRET_BASE+k*size），
+    # 物化 COPY 链 + 按值形参地址语义；两轨逐字节相同（cpp 双缓冲探针 38/38 同）。
+    ("agg_nested_two_buf", "struct P { int x; int y; };\n"
+                           "struct P mk(int a){ struct P p; p.x = a; p.y = a + 1; return p; }\n"
+                           "int dot(struct P a, struct P b){ return a.x * 10 + b.y; }\n"
+                           "int f(void){ return dot(mk(3), mk(7)); }\n"
+                           "int main(void){ return f(); }\n", True),
     # T0c-2 片 2b（bin:ptr-arith，2026-12-18）：指针 ± 整数与指针差进 H_BIN（镜像
     # eval_bin 三分支：ptr±int 缩放右、int+ptr 缩放左、ptr-ptr 除以元素大小；缩放
     # 结果不落基址寄存器的临时规则同源）。红锁先行。
