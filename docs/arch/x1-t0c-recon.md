@@ -116,6 +116,21 @@ pre = 原地 inc + 新值为结果）。HIR 值 DAG 无「值-副作用」复合
   实测定，不再纸面推演。条件位（副作用嵌在 cond）仍归 RFC-M4-03。
 
 
+## 七点五、片 2b（bin:ptr-arith）镜像目标已勘察（2026-12-18 深夜，未实施）
+
+旧路径 `eval_bin` 的指针算术三分支（cc.c:11627-11680）为 H_BIN 发射器的逐条镜像目标：
+
+- `ptr ± int`（lptr&&!rptr）：缩放右操作数（VMT 运行期步长走 `rt_stride_off` 装载 MUL；
+  静态 es 走 `load_imm(SCRATCH,es)` + `MUL t,b,SCRATCH`），再 `ADD/SUB d,a,t`——
+  **缩放结果不得落基址寄存器**（`t=(d==a)?tacq():d`，否则原地 MUL 冲掉基址，2026-12-04 实录）。
+- `int + ptr`（rptr&&!lptr）：同构，缩放左操作数，`ADD d,t,b`。
+- `ptr - ptr`：`SUB d,a,b` 后按 es `DIV d,d,SCRATCH`（元素差）。
+- 判据侧撤 `hir_expr_tree` ± 支的 `hir_ptr_arith` 拒绝（限这三形态；`ptr ± ptr` 的 +
+  与其它组合仍拒），X1 门禁 `g_bin_op_ok` 镜像同步。
+
+实施为独立子批（红锁：`ptr_add_const` / `ptr_sub_const` / `ptr_diff` / `int_add_ptr`
+四用例 + test66 语料），待片 2a 重链收口后开工。
+
 ## 八、片 3（多级点号成员链）实施中途实录（2026-12-18 深夜，未落地已回滚）
 
 红锁（member_chain_value / member_chain_callarg）立红后实施到「资格全过、字节差 2 条指令」
