@@ -82,7 +82,26 @@ X1 生产者侧（批 C）不动：`sret_buf` 文本形态 = `NODE <id> LOCAL <s
 `--hir` 装载路径（hf->fty=NULL）的 sret 支持归批 C（loader 侧 FUNC 行 rettytok 的 Type 化 +
 合成节点补 fx），批 A 红锁（hir_dual）只走 C 前端进程内路径。
 
-## 五、边界与备注
+## 五、批 C 状态（2026-12-19）
+
+**已完成**：gate 三处放行（ir_gate_call 聚合返回/形参、ir_gate_return 聚合局部、ir_fn_begin sret +
+按值形参）+ 生产者 `NK_COPYINIT` 的 init-from-sret-call 分支（`ir_call_node_sret`，sret_buf 编码
+在 NODE 行 b 字段）+ 生产者被调名用 Itanium mangled 名（`meth->mname`，镜像 ir_call）+ 消费端
+`hirl_node_line` 读 b 字段作为 sret_buf + 两个 sret walk 函数（`hir_sret_buf_walk` / `hirl_sret_walk`）
+都尊重生产者已设的 sret_buf。
+
+**待修（下轮开工）**：`--hir` 消费者编成 sret 形态端到端成功（HIRCONS 3/27、46 指令、rc=0），
+但 VM exit=0 而期望 5。C 前端路径（hir_dual 946/0）完全正确——gen_func 的 sret 序言/尾声已按
+legacy 逐字节镜像。--hir 路径走 gen_func_hir——sret 序言/尾声也已接线但 VM exit 仍错。调试
+资料：HIR 文本 `tmp/x1neg/dbg.hir`（3 函数/27 节点，sret 缓冲编在 CALL 的 b 字段）。
+
+**批 C 剩余清单**：
+- gen_func_hir 的 sret 缓冲地址计算验证（48 行汇编 vs 16 行预期——`TRV_DUMP_CC=1` 看帧布局）
+- byret 从回退组迁正例（消费者修后）
+- cpp_ir_dual 迁移 test17/18/59 正例
+- gate 逐类扫描修正（test28 误伤）
+
+## 六、边界与备注
 
 - **聚合体成员布局**（`class H { I a; }` 的结构体成员声明，C++ 侧）随批 C 的生产者部分一并做
   （tricpp 的布局/门禁面）；**C++ sema 解引用-算术缺口**（`*(p+2)` E0）独立小批。
