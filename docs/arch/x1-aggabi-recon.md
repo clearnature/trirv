@@ -95,6 +95,15 @@ X1 生产者侧（批 C）不动：`sret_buf` 文本形态 = `NODE <id> LOCAL <s
 legacy 逐字节镜像。--hir 路径走 gen_func_hir——sret 序言/尾声也已接线但 VM exit 仍错。调试
 资料：HIR 文本 `tmp/x1neg/dbg.hir`（3 函数/27 节点，sret 缓冲编在 CALL 的 b 字段）。
 
+**VM exit 调试实录（2026-12-19）**：gen_func_hir 的帧布局正确（V_ctor 0 帧 / _Z4makei
+ns=1 spill=18 hascall=1 / main ns=0 spill=9 hascall=1）；参数装载双路径正确（abase=1 的
+a-register loop 有标量 store_off 分支）；HIR 文本完整（27 节点，main 含 COPYINIT → EVAL →
+return r.x 完整序列）。VM exit=0 的候选根因：①main 的 spillbase=0 使 r 的 off=0（s0+0=
+帧指针本身，可能是正确位置——与 gen_func 的 ns=0 spillbase=0 对齐）②sret copy_words 的
+bp 可能算错（hr_emit_sret_ret 的 load_off(__sretptr) → __sretptr 的 off 在 spill 调整后
+是否正确）③标签解析（`_Z4makei` 的 FUNC/CALL/SYM 名一致 ✓）。下一步：TRV_DUMP_LOC=1
+对比 gen_func vs gen_func_hir 对同一 sret 函数的局部偏移表。
+
 **批 C 剩余清单**：
 - gen_func_hir 的 sret 缓冲地址计算验证（48 行汇编 vs 16 行预期——`TRV_DUMP_CC=1` 看帧布局）
 - byret 从回退组迁正例（消费者修后）
