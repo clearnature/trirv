@@ -5067,6 +5067,27 @@
     "docs"
    ],
    "decision": "用户 Phase 1 裁决（先修 ②① 影响 X1 可信度；T0c 只读盘点并行）。红锁先行：tests/hir_dual.py +6 用例——switch 3 例（case -1 / case -1+default / case 2-3 折叠负数）登记 True 钉「选件接受但两轨字节不同」（未修 841/3 真红）；枚举 2 例（return N / int y=N，N=-1）登记 False 钉选件的既有回避闸（hir_leaf_ok 拒负常量与 >2^63-1——同一发射洞的保护闸，唯独 N_CASE 常量漏了这道闸，与 X1-T0b-2 审计一致）。修复后 hir_dual **844/0**（829→844，+6 用例×3 检查；乘除版助手重验同值）；cpp_ir_dual 541/0 不回归；x1_preflight 491/513 无回归（选件未动）；safety_rails 4/0；selfhost_build PASS；堆 16/0（+12,465 ≤ 100k 预算，乘除版终测）；L3 stage1/2 电池 29/0×2 + 固定点 PASS；gate_fast 六类 rc=0（460s；diffid 52/53+52/52+4/4+ASan 0 不变——diffid 不设 TRV_HIR_EXPR，走旧路径不受本修影响）。写明的保持项：hir_leaf_ok 回避闸未放宽（负常量/>2^63-1 在 return/decl-init/调用实参仍回退——放宽属后续覆盖批）；X1 门禁 ir_gate_case 负 case 条款未撤（生产者侧放宽与 ④ 同批再议——其「C 前端错编」理由已随本修消失，条款现在是纯保守）；docs/arch/x1-t0b-recon.md §七 审计项 ② 已加「已修」注记。处置建议四笔子批中的 ② 销项；①（判据洞）下一批。"
+  },
+  {
+   "batch": "DEF-HIR-ASSIGN-HOLE-01（① 判据洞独立子批，2026-12-18）：C 前端 HIR 准入选件 hir_assign_stmt_ok 的成员复合赋值排除闸只对「基址是变量名」生效——旧路径 eval_store 的「地址只求一次」通道对任何非 N_VAR 左值触发（n->r->l==lv && lv->k!=N_VAR），链式成员 p->next->v += 1 与调用基址 getp()->v += 5 判走 HIR（HIRFN f 1）却字节不同。修 = 成员箭头支的复合排除去基址限制（as->r->l==as->l 指针恒等判定不动——显式自赋值 rhs 左因子是独立解析节点不受影响），与 DEREF/INDEX 两支的无条件排除同口径；净 0 行",
+   "commit": "本笔（DEF-HIR-ASSIGN-HOLE-01 / ① 子批）",
+   "src_sha256_16": "f4afba1f7b99521a",
+   "lines": 19805,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23070699,
+   "heap_note": "峰值 23,070,699 / 50,266,112 = 45.90%（② 子批终态 23,072,391，Δ −1,692——排除闸收窄使复合形态走旧路径、IR 树更小；vs T0b-2 终态 23,059,926 累计 +10,773）；48.5% 线余量 1,308,365，49% 带余量 1,559,695，50% 红线余量 2,062,357。heap_phase_probe 沿用上批读数（净 0 行，站点 19 持平）。",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "decision": "用户 Phase 2 裁决（② 修完即开 ①）。红锁先行：tests/hir_dual.py +4 用例——链式成员 / 调用基址两例（修复前探针实测 HIRFN f 1 + 两轨 1351/1355、1089/1109 字节差）与点号基址非变量 / 局部点号链两例（修复前即安全 HIRFN f 0，钉防回归）；hir_dual 844→**856/0**。X1 门禁镜像同步：GATE_STRICTER 的「基址不是变量名的成员复合赋值（C 前端准入选件漏判）」迁入 GATE_FALLBACK（选件补上无条件排除后 C 前端与门禁一致拒绝，从严理由消失），cpp_ir_dual **541/0**；x1_preflight 491/513 无覆盖回归（语料无此形态，实测确认）；safety_rails 4/0；selfhost_build PASS；堆 16/0；L3 stage1/2 电池 29/0×2 + 固定点 PASS；gate_fast 六类 rc=0（455s；diffid 52/53+52/52+4/4+ASan 0 不变）。docs/arch/x1-t0b-recon.md §七 审计项 ① 已加「已修」注记。四笔子批的 ①② 均销项；下一步 ③（x=x±c 越界常驻加法发射器缺口）与 ④（五条陈旧规则放宽 + 门禁镜像同步撤）。"
   }
  ]
 }

@@ -311,6 +311,28 @@ CASES = [
                          "int main(void){ return 0; }\n", True),
     ("member_compound_fallback", "struct S { int x; };\n"
                                  "int f(struct S *p){ p->x += 1; return 0; }\nint main(void){ return 0; }\n", False),
+    # DEF-HIR-ASSIGN-HOLE-01（① 判据洞，2026-12-18 红锁）：成员复合赋值的排除闸此前只对
+    # 「基址是变量名」生效——链式成员与调用基址判走 HIR 却字节不同（修复前探针实测：
+    # HIRFN f 1 + 两轨 1351/1355、1089/1109）。修复后与 DEREF/INDEX 两支同口径无条件排除。
+    # 前两例钉洞面；后两例钉本就安全的两支（点号基址非变量 / 局部点号链）防回归。
+    ("member_chain_compound_fallback",
+     "struct N { struct N *next; int v; };\n"
+     "struct N n2; struct N n1;\n"
+     "int f(struct N *p){ p->next->v += 1; return n1.v; }\n"
+     "int main(void){ n1.next = &n2; n2.v = 5; n1.v = 0; return f(&n1) * 10 + n2.v; }\n", False),
+    ("member_callbase_compound_fallback",
+     "struct S { int v; };\nstruct S gs;\n"
+     "struct S *getp(void){ return &gs; }\n"
+     "int f(void){ getp()->v += 5; return gs.v; }\n"
+     "int main(void){ gs.v = 0; return f() * 10 + gs.v; }\n", False),
+    ("member_derefbased_compound_fallback",
+     "struct S { int v; };\n"
+     "int f(struct S *q){ (*q).v += 2; return q->v; }\n"
+     "int main(void){ struct S s; s.v = 0; return f(&s) * 10 + s.v; }\n", False),
+    ("member_localchain_compound_fallback",
+     "struct I { int v; };\nstruct O { struct I inner; int w; };\n"
+     "int f(void){ struct O o; o.inner.v = 1; o.inner.v += 1; return o.inner.v; }\n"
+     "int main(void){ return f(); }\n", False),
     # F3-a 第八片：全局标量/指针左值赋值（store_glob 路径）
     ("global_assign_int", "int g;\nint f(void){ g = 1; return g; }\nint main(void){ return 0; }\n", True),
     ("global_assign_var", "int g;\nint f(int x){ g = x; return g; }\nint main(void){ return 0; }\n", True),

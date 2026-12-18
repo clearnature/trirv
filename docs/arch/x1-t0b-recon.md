@@ -212,6 +212,11 @@ VM 退出码（140 个边界形态 + 45 个状态变体 + 全语料）。
    赋值，而旧路径 `eval_store` 的单次求址通道对**任何非 `N_VAR` 左值**触发（`n->r->l==lv && lv->k!=N_VAR`）。
    `p->next->v += 1`、`getp()->v += 5` 被判为走 HIR（`HIRFN f 1`）却与旧路径字节不同。X1 门禁对成员 /
    解引用上的复合赋值一律拒，不受影响。
+   **已修（DEF-HIR-ASSIGN-HOLE-01，2026-12-18 独立子批）**：成员箭头支的复合排除去基址限制，
+   与 DEREF/INDEX 两支的无条件排除同口径（本子批探针复测：HIRFN f 1 + 两轨 1351/1355、1089/1109；
+   点号基址非变量与局部点号链两支本就安全，HIRFN f 0）。修复后 `hir_dual` **856/0**（+4 用例）、
+   `cpp_ir_dual` 541/0（GATE_STRICTER 的「基址不是变量名的成员复合赋值」迁入 GATE_FALLBACK——
+   选件与门禁一致拒绝后从严理由消失）、`x1_preflight` 491/513 无覆盖回归（语料无此形态）。
 2. **C 前端 HIR 路径错编负 case 标签**：`hir_tree_lower` 的 N_CASE 把折叠后的负数直接写进 `HirWord.lo`
    （`w.lo=(unsigned long long)it->numw`，没带符号位）。`case -1:` 在 `TRV_HIR_EXPR=1` 下退出码 85，
    旧路径 53（正确）。X1 门禁拒收负的 case 标签。

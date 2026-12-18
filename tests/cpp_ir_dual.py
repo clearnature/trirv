@@ -167,6 +167,11 @@ OUT_OF_SCOPE = [
 GATE_FALLBACK = [
     ("成员上的复合赋值 ★", "class C { public: int n; void bump() { n += 1; } };\n"
                             "int main() { C c; c.n = 5; c.bump(); return c.n; }"),
+    # DEF-HIR-ASSIGN-HOLE-01（①，2026-12-18）修复后迁入本组：基址不是变量名的成员复合赋值，
+    # 此前 C 前端选件漏判（HIRFN 1 却字节不同）被登记为从严项；选件补上无条件排除后，
+    # C 前端与门禁一致拒绝，从严理由消失。
+    ("基址不是变量名的成员复合赋值（① 修复后两边一致拒绝）", "class N { public: N* next; int v; };\nint main() { N a; N b; "
+     "a.next = &b; b.v = 5; a.next->v += 1; return a.next->v; }"),
     ("指针成员上的复合赋值 ★", "class C { public: int n; };\nint main() { C c; C* p = &c; c.n = 1; p->n += 3; return c.n; }"),
     ("局部对象成员上的复合赋值 ★", "class C { public: int n; };\nint main() { C c; c.n = 1; c.n += 3; return c.n; }"),
     ("解引用左值的复合赋值 ★", "void bump(int* p) { *p += 1; }\nint main() { int x = 1; bump(&x); return x; }"),
@@ -204,8 +209,6 @@ GATE_STRICTER = [
     ("解引用取地址（&*p 的 rwcopy 形态）", "int read(int* q) { return *q; }\n"
                                             "int main() { int y = 5; int* p = &y; return read(&(*p)); }"),
     ("负的 case 标签", "int main() { int a = -1; int r = 0; switch (a) { case -1: r = 1; break; default: r = 2; } return r; }"),
-    ("基址不是变量名的成员复合赋值（C 前端准入选件漏判）", "class N { public: N* next; int v; };\nint main() { N a; N b; "
-     "a.next = &b; b.v = 5; a.next->v += 1; return a.next->v; }"),
 ]
 # 从严项的拒收理由里的关键词：全语料扫描里以这些理由拒绝的文件，不要求裁决器报回退。
 STRICTER_MARKERS = ("聚合体赋值", "指针比较", "指针作条件", "指针作逻辑", "空 return", "rwcopy 形态", "负的 case 标签",

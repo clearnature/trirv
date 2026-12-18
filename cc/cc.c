@@ -13560,12 +13560,12 @@ static int hir_assign_stmt_ok(Node *as){
                   if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return 0;
               } }
         }
-        if(as->l->l->k==N_VAR&&as->l->l->s&&hir_expr_mentions(as->r,as->l->l->s)){
-            /* F3-a-20 SMALL-2：复合赋值（解析期展开成 N_BIN 且左因子与左值同一节点）旧路径走
-             * 「地址只求一次」的帧槽通道（eval_store 的 n->r->l==lv），IR 未镜像 → 回退；
-             * 显式自赋值（p->x = p->x + 1）旧路径两次求址，与 H_S_STORE 成员分支同序同形 → 放行。 */
-            if(as->r->k==N_BIN&&as->r->l==as->l) return 0;
-        }
+        /* DEF-HIR-ASSIGN-HOLE-01（① 判据洞，2026-12-18）：复合赋值排除**不做基址限制**——旧路径
+         * eval_store 的「地址只求一次」通道对任何非 N_VAR 左值触发（n->r->l==lv && lv->k!=N_VAR），
+         * 链式成员（p->next->v += 1）与调用基址（getp()->v += 5）此前判走 HIR 却字节不同
+         * （X1-T0b-2 审计与本子批探针实测：1351/1355、1089/1109）。与 DEREF/INDEX 两支的
+         * 无条件排除同口径；显式自赋值（rhs 左因子是独立解析的节点，指针不等）不受影响。 */
+        if(as->r->k==N_BIN&&as->r->l==as->l) return 0;
         if(as->r->k==N_NUM) return hir_leaf_ok(as->r);
         if(as->r->k==N_CALL) return hir_call_fast_ok(as->r);
         return hir_expr_tree(as->r);
