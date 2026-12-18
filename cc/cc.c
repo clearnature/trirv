@@ -13158,6 +13158,7 @@ static int hir_ptr_arith(Type *t){             /* 参与算术要缩放的形态
     if(!t) return 0;
     return type_kind(t)==TY_PTR||type_kind(t)==TY_ARRAY;
 }
+static int hirl_is_rec(Type *adt);
 static int hir_expr_tree(Node *n);   /* 前置：hir_call_fast_ok 的一般实参形态用 */
 /* F2-b 第三片：调用只收旧路径「快速实参通道」的形态——直接命名函数、非变参、
  * 实参不超过寄存器窗口、实参只是非负字面量或 int 标量局部、形参全 int、返回 int。
@@ -13191,11 +13192,14 @@ static int hir_call_fast_ok(Node *n){
      * 旧路径 eval_call 对返回类型不做限制，按同一套实参/结果协议发码；返回 void 时结果寄存器
      * 里的值无人消费（语句位置丢弃，或 return g(); 直接留 a0）。 */
     { Type *rt=call_ret_adt(n);
-      if(!rt||!(hir_scalar_word(rt)||type_kind(rt)==TY_VOID)) return 0; }
+      /* 聚合体 ABI 批 B：聚合返回放行（慢路径 + sret 缓冲）。 */
+      if(!rt||!(hir_scalar_word(rt)||type_kind(rt)==TY_VOID
+                ||type_kind(rt)==TY_STRUCT||type_kind(rt)==TY_UNION)) return 0; }
     for(i=0;i<n->cx->nargs;i++){
         Node *a=n->cx->args[i];
         Type *pa=call_param_adt(n,i);
-        if(!pa||!hir_scalar_word(pa)) return 0;
+        /* 聚合形参放行（地址语义进 arg 块）；标量口径不变。 */
+        if(!pa||!(hir_scalar_word(pa)||type_kind(pa)==TY_STRUCT||type_kind(pa)==TY_UNION)) return 0;
         if(a&&a->k==N_NUM){ if(!hir_leaf_ok(a)) return 0; continue; }
         if(a&&a->k==N_VAR){
             LocVar *v=findloc(a->s);
@@ -13495,6 +13499,9 @@ static int hir_expr_tree(Node *n){
 static int hir_ret_expr_ok(Node *e){
     if(!e) return 0;
     if(e->k==N_CALL) return hir_call_fast_ok(e);
+    /* 聚合体 ABI 批 A：return 聚合局部（值语境=首地址，H_LOCAL 聚合槽已带） */
+    if(e->k==N_VAR){ LocVar *v=findloc(e->s);
+        if(v&&v->adt&&hirl_is_rec(v->adt)&&v->spilled&&!v->is_vla&&!v->is_static) return 1; }
     return hir_expr_tree(e);
 }
 
@@ -13677,7 +13684,16 @@ static int hir_decl_stmt_ok(Node *d){
             if(!hir_scalar_word(v->adt)&&!struct_of(v->adt)&&type_kind(v->adt)!=TY_ARRAY) return 0;
             continue;
         }
-        if(!hir_scalar_word(v->adt)||type_is_volatile(v->adt)) return 0;
+        if(type_is_volatile(v->adt)) return 0;
+        /* 聚合体 ABI 批 B：带初值的聚合声明——初值须是聚合值源（快调用 / 落栈聚合局部）；
+           标量口径不变。 */
+        if(struct_of(v->adt)){
+            if(ini->k==N_CALL) return hir_call_fast_ok(ini);
+            if(ini->k==N_VAR){ LocVar *sv=findloc(ini->s);
+                return sv&&sv->adt&&hirl_is_rec(sv->adt)&&sv->spilled; }
+            return 0;
+        }
+        if(!hir_scalar_word(v->adt)) return 0;
         if(ini->k==N_NUM){ if(!hir_leaf_ok(ini)) return 0; continue; }
         if(!hir_expr_tree(ini)) return 0;
     }
@@ -14229,6 +14245,8 @@ static void hr_emit_incdec(HirNode *lv, int post, int d){
  * 不落基址寄存器的临时规则同源），ptr-ptr 的 - 先 SUB 后 DIV。a/b 已求值、d0 为
  * 进入 hr_emit_expr 时的 TDN 水位；不适用返回 -1，适用返回目的寄存器。
  * （T-M3-03 函数边界拆分：hr_emit_expr 500 行棘轮，发射顺序不变。） */
+static int hirl_is_rec(Type *adt);
+
 static int hr_emit_ptrarith(HirNode *n, int a, int b, int d0){
     Type *lt=n->a?n->a->ty:NULL, *rt=n->b?n->b->ty:NULL;
     int lptr=hir_ptr_arith(lt), rptr=hir_ptr_arith(rt);
@@ -14281,7 +14299,11 @@ static int hr_emit_expr(HirNode *n){
     }
     if(n->op==H_LOCAL){
         LocVar *v=&CG.LOC[n->u.slot];
-        if(v->spilled){ int d=tacq(); load_off(d,8,v->off,v->adt); return d; }
+        if(v->spilled){
+            /* 聚合体 ABI 批 A：聚合槽值语境 = 首地址（镜像 legacy 11184/11208）。 */
+            if(v->adt&&hirl_is_rec(v->adt)){ int d=tacq(); addr_add_off(d,8,v->off); return d; }
+            int d=tacq(); load_off(d,8,v->off,v->adt); return d;
+        }
         return v->reg;
     }
     if(n->op==H_FRAME){
@@ -14301,23 +14323,29 @@ static int hr_emit_expr(HirNode *n){
         if(!c||(!indirect&&!name)){ fprintf(stderr,"trirv_cc: internal: HIR 调用缺被调名\n"); exit(1); }
         int sn=indirect?-1:syscall_no(name);
         int fast=(!indirect)&&(sn<0);
+        /* 聚合体 ABI 批 B：聚合实参强制慢路径（12105 同形：struct 实参必须传地址）；
+           sret 不强制——全标量实参走 fast（legacy 12107 无 sret 排除，缓冲单条直达 a0）。 */
         for(i=0;i<c->nargs&&fast;i++)
             if(c->args[i]->op!=H_CONST||c->args[i]->sub==-1){
                 if(c->args[i]->op!=H_LOCAL) fast=0;
+                else { LocVar *av=&CG.LOC[c->args[i]->u.slot];
+                       if(av->adt&&hirl_is_rec(av->adt)) fast=0; }
             }
         CG.A0_DIRECT=0;
         for(i=0;i<d0;i++) store_off(CG.TPOOL[i],8,CG.CSAVE_OFF+i*9,slot_int_t());
         if(fast){
             for(i=0;i<c->nargs;i++){
                 HirNode *a=c->args[i];
-                if(a->op==H_CONST){ load_imm128(10+i,hr_wide_of(a->u.w)); continue; }
+                if(a->op==H_CONST){ load_imm128(10+(c->sret_buf?1:0)+i,hr_wide_of(a->u.w)); continue; }
                 if(a->op==H_LOCAL){
                     LocVar *v=&CG.LOC[a->u.slot];
-                    if(!v->spilled&&v->reg>0){ if(v->reg!=10+i) emit_ri("ADDI",10+i,v->reg,0); }
-                    else load_off(10+i,8,v->off,v->adt);
+                    if(!v->spilled&&v->reg>0){ if(v->reg!=10+(c->sret_buf?1:0)+i) emit_ri("ADDI",10+(c->sret_buf?1:0)+i,v->reg,0); }
+                    else load_off(10+(c->sret_buf?1:0)+i,8,v->off,v->adt);
                     continue;
                 }
             }
+            /* sret 缓冲单条直达 a0（12151 同形：addr_add_off(10, 8, SRET_BASE+off)） */
+            if(c->sret_buf) addr_add_off(10, 8, CG.LOC[c->sret_buf->u.slot].off);
             emit_jal(RA,name);
         } else {
             /* F3-a 第十二片：慢路径——镜像 eval_call 的 else 分支。每个实参在 d0 水位下求值后
@@ -14334,8 +14362,10 @@ static int hr_emit_expr(HirNode *n){
                 CG.TDN=d0;
             }
             CG.HIR_CALL_DEPTH--;
+            /* 聚合体 ABI 批 B：sret 缓冲单条直达 a0（12151 同形）。 */
+            if(c->sret_buf) addr_add_off(10, 8, CG.LOC[c->sret_buf->u.slot].off);
             if(indirect) addr_add_off(T6,8,arg_stage);      /* 镜像 eval_call 的 need_block（间接恒真） */
-            for(i=0;i<c->nargs;i++) load_off(10+i,8,arg_stage+i*9,slot_int_t());
+            for(i=0;i<c->nargs;i++) load_off(10+(c->sret_buf?1:0)+i,8,arg_stage+i*9,slot_int_t());
             if(indirect){
                 /* F3-a-19 SMALL-4：被调地址在实参装载后求值（镜像 call_target_reg）；t6 被参数
                  * 块基址占用时先挪走再重建（与 eval_call 同序）。 */
@@ -14552,7 +14582,14 @@ static int hr_emit_expr(HirNode *n){
             int r;
             CG.TDN=0;
             r=hr_emit_expr(n->b);
-            if(v->spilled) store_off(r,8,v->off,v->adt);
+            /* 聚合体 ABI 批 B：聚合目标 = 从源地址整块拷贝（12790 同形——decl-init
+               `struct P p = mk(5)` 的调用结果寄存器里是缓冲地址）。 */
+            if(v->adt&&hirl_is_rec(v->adt)){
+                int dst=tacq();
+                addr_add_off(dst,8,v->off);
+                copy_words(dst,r,(long long)type_size(v->adt));
+            }
+            else if(v->spilled) store_off(r,8,v->off,v->adt);
             else if(v->reg!=r) emit_ri("ADDI",v->reg,r,0);
             if(v->spilled&&!n->c) bool_canon_value(v->adt,r);
             CG.TDN=0;
@@ -14569,13 +14606,29 @@ static int hr_emit_expr(HirNode *n){
             hr_emit_expr(n->a);
             CG.A0_DIRECT=0;
         } else if(n->a){
-            r=hr_emit_expr(n->a);
-            if(ret_narrow_needed()){
-                int rk=type_kind(CG.FUNC_RET_ADT);
-                if(rk==TY_CHAR||rk==TY_TBOOL) mod_floor_imm(r,243);
+            /* 聚合体 ABI 批 A：sret 函数的聚合返回——寄存器序镜像 legacy 12878：
+               tacq#1 = 缓冲（__sretptr 的值），tacq#2 = 源地址，copy_words(缓冲←源)，
+               a0 = 缓冲。聚合时 hr_emit_expr(n->a) 延迟到 tacq#2 的位置。 */
+            int agg_ret = CG.FUNC_SRET && n->a->ty && hirl_is_rec(n->a->ty)
+                          && n->a->op == H_LOCAL;
+            int bp = -1;
+            if(agg_ret){
+                bp = tacq();
+                load_off(bp, 8, CG.LOC[CG.FUNC_SRET_LOC].off, slot_int_t());
             }
-            if(CG.FUNC_RET_BOOL) r=bool_canon_value(type_basic(CX.types,TY_BOOL),r);
-            if(r!=10) emit_ri("ADDI",10,r,0);
+            r = hr_emit_expr(n->a);
+            if(agg_ret){
+                copy_words(bp, r, CG.FUNC_RET_BYTES);
+                emit_ri("ADDI",10,bp,0);
+                CG.TDN=0;
+            } else {
+                if(ret_narrow_needed()){
+                    int rk=type_kind(CG.FUNC_RET_ADT);
+                    if(rk==TY_CHAR||rk==TY_TBOOL) mod_floor_imm(r,243);
+                }
+                if(CG.FUNC_RET_BOOL) r=bool_canon_value(type_basic(CX.types,TY_BOOL),r);
+                if(r!=10) emit_ri("ADDI",10,r,0);
+            }
         } else emit_ri("ADDI",10,ZERO,0);       /* 无值返回（void 函数）：镜像旧路径的 else 分支 */
         CG.TDN=0;
         if(CG.FUNC_EPILOGUE) emit_jal(ZERO, CG.FUNC_EPILOGUE);
@@ -15129,11 +15182,15 @@ static int hr_slot_check_walk(HirNode *n,const HirFunction *fn){
             if(n->ty&&n->ty!=s->ty&&type_kind(n->ty)!=type_kind(s->ty)){
                 fprintf(stderr,"[hir_slot] H_LOCAL 类型与槽不符：slot=%d n->ty=%d slot.ty=%d\n",
                     sl,(int)type_kind(n->ty),(int)type_kind(s->ty)); return 1; }
-            if(type_kind(s->ty)==TY_STRUCT||type_kind(s->ty)==TY_UNION||type_kind(s->ty)==TY_ARRAY){
-                fprintf(stderr,"[hir_slot] H_LOCAL 指向聚合体槽：slot=%d\n",sl); return 1; }
+            /* 聚合体 ABI 批 A：聚合体槽的 H_LOCAL 合法（值语境=首地址，H_LOCAL 发射器
+               已按 hirl_is_rec 返回 addr_add_off）；ARRAY 仍拒。 */
+            if(type_kind(s->ty)==TY_ARRAY){
+                fprintf(stderr,"[hir_slot] H_LOCAL 指向数组槽：slot=%d\n",sl); return 1; }
         } else {
             Type *bt=n->ty?type_base(n->ty):NULL;
-            if(!bt||bt!=s->ty){
+            /* 聚合体 ABI 批 A：sret 合成槽（槽 ty=结构体本身，H_FRAME 取地址）按
+               kind 同型放行；其余指针解引用口径不变。 */
+            if(!bt||!(bt==s->ty||(hirl_is_rec(s->ty)&&type_kind(bt)==type_kind(s->ty)))){
                 fprintf(stderr,"[hir_slot] H_FRAME 被指向类型与槽不符：slot=%d\n",sl); return 1; }
             if(sl<CG.NLOC&&!CG.LOC[sl].spilled){ fprintf(stderr,"[hir_slot] H_FRAME 槽对象未落栈：slot=%d\n",sl); return 1; }
         }
@@ -15180,12 +15237,54 @@ static int hr_slot_selftest(void){
     fprintf(stderr,"HIR_SLOT_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
     return bad;
 }
+/* 聚合体 ABI 批 A（进程内路径）：HIR 树的 sret 调用点缓冲配槽——每个「返回聚合体
+ * 的 H_CALL」在 CG.LOC 追加合成槽（is_static=1：跳过寄存器分配与 spillbase 调整），
+ * off = CG.SRET_BASE + cur（gen_func 的帧布局已含 sret_bytes——AST 侧 sret_slot_walk
+ * 15336 先行累计），c->sret_buf 指向该槽的 H_FRAME 节点（地址语义）。 */
+static int hir_sret_buf_walk(HirNode *n, HirCtx *hc, int *cur){
+    int i;
+    if(!n) return 0;
+    if(n->op == H_CALL && n->u.call){
+        HirCall *c = n->u.call;
+        Type *rt = c->fty ? type_ret(c->fty) : NULL;
+        if(rt && hirl_is_rec(rt)){
+            LocVar *v = loc_new();
+            HirNode *b;
+            if(!v) return -1;
+            v->name = "__sretbuf";
+            v->ty = "int*";
+            v->adt = rt;
+            v->spilled = 1;
+            v->is_static = 1;
+            v->scope = CG.CUR_SCOPE;
+            v->off = CG.SRET_BASE + *cur;
+            *cur += (int)type_size(rt);
+            b = hir_new(hc, H_FRAME);
+            if(!b) return -1;
+            b->u.slot = (int)(v - CG.LOC);
+            b->ty = type_ptr(CX.types, rt, 0);
+            c->sret_buf = b;
+        }
+        for(i = 0; i < c->nargs; i++)
+            if(hir_sret_buf_walk(c->args[i], hc, cur)) return -1;
+    }
+    if(hir_sret_buf_walk(n->a, hc, cur)) return -1;
+    if(hir_sret_buf_walk(n->b, hc, cur)) return -1;
+    if(hir_sret_buf_walk(n->c, hc, cur)) return -1;
+    return 0;
+}
+
 static void gen_tree_body_via_hir(Node *body){
     HirCtx *hc=hir_ctx_new(CX.types);
     HirNode *tree;
     HirFunction fn;
     if(!hc){ fprintf(stderr,"trirv_cc: HIR ctx oom\n"); exit(125); }
     tree=hir_tree_lower(body,hc,0);
+    /* 聚合体 ABI 批 A：sret 缓冲配槽（T11 校验前——合成槽也在 H_FRAME 里被校验） */
+    if(tree){   /* 树里可能有对 sret 函数的调用（本函数不 sret 也一样） */
+        int sc = 0;
+        if(hir_sret_buf_walk(tree, hc, &sc)){ fprintf(stderr, "trirv_cc: out of memory\n"); exit(125); }
+    }
     hr_build_slots(&fn);
     if(tree&&hr_slot_check_walk(tree,&fn)){
         fprintf(stderr,"trirv_cc: internal: HIR 帧槽校验失败（T11）\n"); exit(1);
@@ -15445,8 +15544,9 @@ static void gen_func(Node*f){
        * sret / 位宽返回 / _Bool 返回仍回退（各自的返回协议不同）。 */
       int hbase = hx && hx[0]=='1' && !f->fx->variadic
                   && CG.FUNC_RET_ADT
-                  && (hir_scalar_word(CG.FUNC_RET_ADT)||type_kind(CG.FUNC_RET_ADT)==TY_VOID)
-                  && !CG.FUNC_SRET && !CG.FUNC_RET_BITW;
+                  && (hir_scalar_word(CG.FUNC_RET_ADT)||type_kind(CG.FUNC_RET_ADT)==TY_VOID
+                      ||hirl_is_rec(CG.FUNC_RET_ADT))
+                  && !CG.FUNC_RET_BITW;
       int hsc=CG.CUR_SCOPE;                 /* 与 gen_stmt 的 N_BLOCK 切换同步：局部变量在块作用域里 */
       int hdid=0;                           /* 本函数是否走 IR（按函数计数，防整文件口径掩盖回退） */
       if(hbase&&f->fx->fbody&&f->fx->fbody->k==N_BLOCK&&f->fx->fbody->scope)
@@ -16444,6 +16544,45 @@ static void hirl_argblk_walk(HirNode *n, int depth, int *maxd){
             hirl_argblk_walk(n->u.call->args[i], depth, maxd);
 }
 
+static int hirl_is_rec(Type *adt);
+
+/* 聚合体 ABI 批 A：HIR 树的 sret 调用点缓冲编号（镜像 sret_slot_walk:10118）——
+ * 每个「返回聚合体的 H_CALL」在 CG.LOC 追加合成 spilled 槽（is_static=1：跳过
+ * spillbase 调整与寄存器分配），c->sret_buf 指向该槽的 H_FRAME 节点（地址语义，
+ * hir.h 契约原文），sret_bytes 累计。合成槽的 off 在 CG.SRET_BASE 赋值后统一置
+ * SRET_BASE+k*size（gen_func_hir 收尾）。返回 -1 = 内存不足。 */
+static int hirl_sret_walk(HirNode *n, HirCtx *hc, int *cur, int *cnt){
+    int i;
+    if(!n) return 0;
+    if(n->op == H_CALL && n->u.call){
+        HirCall *c = n->u.call;
+        Type *rt = c->fty ? type_ret(c->fty) : NULL;
+        if(rt && hirl_is_rec(rt)){
+            LocVar *v = loc_new();
+            HirNode *b;
+            if(!v) return -1;
+            v->name = "__sretbuf";
+            v->ty = "int*";
+            v->adt = rt;                          /* 缓冲尺寸 = 结构体本身（收尾循环用） */
+            v->spilled = 1;
+            v->scope = CG.CUR_SCOPE;
+            b = hir_new(hc, H_FRAME);
+            if(!b) return -1;
+            b->u.slot = (int)(v - CG.LOC);
+            b->ty = type_ptr(CX.types, rt, 0);
+            c->sret_buf = b;
+            (*cnt)++;
+            *cur += (int)type_size(rt);
+        }
+        for(i = 0; i < c->nargs; i++)
+            if(hirl_sret_walk(c->args[i], hc, cur, cnt)) return -1;
+    }
+    if(hirl_sret_walk(n->a, hc, cur, cnt)) return -1;
+    if(hirl_sret_walk(n->b, hc, cur, cnt)) return -1;
+    if(hirl_sret_walk(n->c, hc, cur, cnt)) return -1;
+    return 0;
+}
+
 static void hirl_collect_consts(HirNode *n){
     int i;
     if(!n || CG.CC_N >= CC_MAX) return;
@@ -16533,12 +16672,10 @@ static void gen_func_hir(Node *f){
     anycall = hirl_has_any_call(hf->body);
     hascall = hirl_has_call(hf->body);
     oren = f->fx->ret_adt;
-    if(hirl_is_rec(oren)){
-        fprintf(stderr, "trirv_cc: --hir 暂不支持聚合体返回（%s）\n", f->s);
-        exit(1);
-    }
-    CG.FUNC_SRET = 0;
-    CG.FUNC_RET_BYTES = 0;
+    /* 聚合体 ABI 批 A：FUNC_SRET 从 AST 推导（gen_func:15221 同形）；装载路径（批 C）
+     * 的合成节点 fx 为空时暂按 0。 */
+    CG.FUNC_SRET = (oren && hirl_is_rec(oren)) ? 1 : 0;
+    CG.FUNC_RET_BYTES = CG.FUNC_SRET ? (int)type_size(oren) : 0;
     CG.FUNC_RET_ADT = oren;
     CG.FUNC_RET_BITW = 0; CG.FUNC_RET_BITS = 0;
     if(oren && type_kind(oren) == TY_BITINT){
@@ -16546,7 +16683,7 @@ static void gen_func_hir(Node *f){
         CG.FUNC_RET_BITS = oren->bit_signed;
     }
     CG.FUNC_RET_BOOL = oren && type_kind(oren) == TY_BOOL;
-    abase = 0;
+    abase = CG.FUNC_SRET ? 1 : 0;                       /* sret 占 a0（gen_func:15228 同形） */
     CG.FUNC_SRET_LOC = -1;
     pp_set(!anycall && !f->fx->variadic, f->fx->nparams);
     nslots = hf->nslots;
@@ -16627,9 +16764,25 @@ static void gen_func_hir(Node *f){
     narg_slots = 8;
     { int ma = hirl_max_args(hf->body); if(ma > narg_slots) narg_slots = ma + 2; }
     hirl_argblk_walk(hf->body, 0, &arg_maxd);
+    /* 聚合体 ABI 批 A：sret 调用点缓冲编号（在 CG.LOC 已含参数/局部后、帧布局前）；
+       *cur 的起点 = 0，sret_bytes 由 cnt 个槽各 ret 尺寸累计——合成槽的 off 在
+       CG.SRET_BASE 赋值后统一置（见下方收尾循环）。 */
+    { int sc = 0;
+      if(hirl_sret_walk(hf->body, rec->hc, &sret_bytes, &sc)){ fprintf(stderr, "trirv_cc: out of memory\n"); exit(125); }
+    }
     argsz = narg_slots * 9;
     CG.ARG_SZ = argsz;
     CG.SRET_BASE = hascall ? (CG.ARG_OFF + (arg_maxd + 1) * argsz) : CG.CSAVE_OFF;
+    /* 聚合体 ABI 批 A：合成 sret 槽的 off = SRET_BASE + k*size（不占 spill 区，遍历
+       CG.LOC 里名字 __sretbuf 的合成槽，按 is_static 槽的顺序即 walk 顺序）。 */
+    { int soff = 0;
+      for(i = 0; i < CG.NLOC; i++)
+          if(CG.LOC[i].is_static && CG.LOC[i].spilled && CG.LOC[i].adt
+             && CG.LOC[i].name && !strcmp(CG.LOC[i].name, "__sretbuf")){
+              CG.LOC[i].off = CG.SRET_BASE + soff;
+              soff += (int)type_size(CG.LOC[i].adt);
+          }
+    }
     call_bytes = (hascall ? (TPOOL_CAP * 9 + (arg_maxd + 1) * argsz) : 0) + sret_bytes;
     framesize = 18 + ns * 9 + spill + fspill + call_bytes;
     CG.CUR_FRAME = need_frame ? framesize : -1;
@@ -16648,6 +16801,18 @@ static void gen_func_hir(Node *f){
     }
     if(need_frame) for(i = 0; i < CG.NLOC; i++) if(CG.LOC[i].spilled) CG.LOC[i].off += spillbase;
     CG.TDN = 0;
+    /* 聚合体 ABI 批 A：sret 序言——a0 是调用方给的缓冲地址，存进 __sretptr 局部槽
+       （gen_func:15372 同形）；后面的参数拷贝只用临时寄存器，不碰 a0。 */
+    if(CG.FUNC_SRET){
+        LocVar *vb = loc_new();
+        if(!vb){ fprintf(stderr, "trirv_cc: out of memory\n"); exit(125); }
+        vb->name = "__sretptr"; vb->ty = "int*";
+        vb->adt = type_ptr(CX.types, slot_int_t(), 0);
+        vb->spilled = 1; vb->scope = pscope;
+        CG.FUNC_SRET_LOC = (int)(vb - CG.LOC);
+        { int off = spill; spill += 9; vb->off = spillbase + off; }
+    }
+    if(CG.FUNC_SRET) store_off(10, 8, CG.LOC[CG.FUNC_SRET_LOC].off, slot_int_t());   /* a0→__sretptr（15378 同形） */
     for(i = 8 - abase; i < f->fx->nparams; i++){
         LocVar *v = &CG.LOC[i];
         int rr = tacq();
