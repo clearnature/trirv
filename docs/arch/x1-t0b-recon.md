@@ -237,6 +237,13 @@ VM 退出码（140 个边界形态 + 45 个状态变体 + 全语料）。
    | char 局部的 `++`（判据只认 `TY_INT`） | 5（含回绕） | LB / SB 窄化——发射器已按槽类型处理 |
 
    对语料的代价：只损失 5 个文件，全是字面量乘法这一条（test07 / test16 / test68 / test72 / test75）。
+   **已放宽（DEF-HIR-STALE-01，2026-12-18 独立子批，MULLIT 并入本批）**：五处判据同批放宽
+   （`hir_self_update_ok` 收 `*` `/` `%`、调用点 mentions 闸改走 `hir_expr_tree`、`hir_expr_tree`
+   的 mul 门撤 0/±1/双字面量/cost>12 三道、`hir_incdec_stmt_ok` 点号支收局部结构体基址、char 局部
+   收入 `TY_CHAR`——_Bool 自增是真依赖仍拒；`num_fits_ll` 守卫保留防 `(long long)` 截断误触削减），
+   X1 门禁镜像同步撤（`g_self_update` 算符、`g_mul_literal_ok`、`ir_gate_incdec`、mentions 分支），
+   `hir_dual` +12 用例 + 4 登记翻转 = **901/0**，`cpp_ir_dual` 7 条迁正例 = **581/0**，
+   `x1_preflight` **491 → 500/513 = 97.5%**（+9 函数，全 IR 文件 58→67）。
 4. **真依赖（回退是对的）**：成员 / 解引用复合赋值的单次求址（IR 求两次地址；**① 修后选件
    一律回退**）；`x = x ± c` 且 |c| > 1093、目标常驻——旧路径走「`x = x op y`」原地加，IR 发射器在
    右操作数是越界常量时掉到通用路径多一条指令（**发射器缺口，可修**，不是旧路径独有通道；

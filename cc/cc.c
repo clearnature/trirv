@@ -13454,12 +13454,11 @@ static int hir_expr_tree(Node *n){
                  * 超 12 条链、不落 long long、另一侧也是字面量）旧路径走通用 MUL——
                  * 本片只在削减成立时放行，其余仍回退。 */
                 Node *nm = l? n->l : n->r;
-                Node *vr = l? n->r : n->l;
-                long long c;
+                /* DEF-HIR-STALE-01（④）：撤 0/±1、双字面量、cost>12 三道设计性回退——
+                 * 乘法链 cost≤12 的削减在 H_BIN 发射里与旧路径同判据选路，其余形态两列
+                 * 都走通用 MUL（arith_div 同族机制）；num_fits_ll 保留防 (long long)
+                 * 截断误触削减（旧路径同守卫）。 */
                 if(!nm||!num_fits_ll(nm)) return 0;
-                c=(long long)nm->numw;
-                if(c==0||c==1||c==-1||vr->k==N_NUM) return 0;
-                if(mul_chain_cost(c)>12) return 0;
             }
         }
         if(!strcmp(op,"+")||!strcmp(op,"-")){
@@ -13519,6 +13518,17 @@ static int hir_self_update_ok(Node *rhs, const char *name){
             if(!hir_leaf_ok(rhs->r)) return 0;
             return 1;
         }
+        if(rhs->r&&hir_expr_mentions(rhs->r,name)) return 0;
+        return rhs->r&&hir_expr_tree(rhs->r);
+    }
+    /* DEF-HIR-STALE-01（④，2026-12-18）：x *= / /= / %= 放行——旧路径目标驱动只对 + - 与
+     * 乘法链（cost≤12），其余走通用 eval_bin；IR 侧乘法链的 cost 条件在 H_BIN 发射里与
+     * 旧路径同判据选路、通用 MUL/DIV/REM 已镜像（arith_div/arith_mod/mul_lit_* 锁在案）。
+     * num_fits_ll 保留：>2^63 的乘数在两侧 (long long) 截断同形，但削减不成立走通用——
+     * 保守起见不进 HIR。 */
+    if(rhs->k==N_BIN&&rhs->l&&rhs->l->k==N_VAR&&rhs->l->s&&!strcmp(rhs->l->s,name)
+       &&(!strcmp(rhs->s,"*")||!strcmp(rhs->s,"/")||!strcmp(rhs->s,"%"))){
+        if(rhs->r&&rhs->r->k==N_NUM) return hir_leaf_ok(rhs->r);
         if(rhs->r&&hir_expr_mentions(rhs->r,name)) return 0;
         return rhs->r&&hir_expr_tree(rhs->r);
     }
@@ -13619,8 +13629,10 @@ static int hir_assign_stmt_ok(Node *as){
         return hir_agg_copy_rhs_ok(as->r,v->adt);
     }
     if(!hir_scalar_word(v->adt)||type_is_volatile(v->adt)) return 0;
-    if(hir_expr_mentions(as->r,as->l->s)){
-        if(!hir_self_update_ok(as->r,as->l->s)) return 0;
+    if(hir_expr_mentions(as->r,as->l->s)&&!hir_self_update_ok(as->r,as->l->s)){
+        /* DEF-HIR-STALE-01（④）：提到左值但非捷径形态（x = f(x)、x = -x、x = y + x……）
+         * 旧路径走通用存储（x=g(); 的调用发射与通用 BIN 已镜像）——按一般表达式判据放行。 */
+        if(!hir_expr_tree(as->r)) return 0;
     }
     if(as->r->k==N_NUM) return hir_leaf_ok(as->r);
     if(as->r->k==N_CALL) return hir_call_fast_ok(as->r);
@@ -13659,7 +13671,10 @@ static int hir_incdec_stmt_ok(Node *e){
         LocVar *v=findloc(lv->s);
         if(v){
             if(v->is_static||v->is_vla||!v->adt) return 0;
-            return type_kind(v->adt)==TY_INT && !type_is_volatile(v->adt);
+            /* DEF-HIR-STALE-01（④）：char 局部放行（LB/SB 窄化按槽类型，审计 5 变体
+             * 含回绕实测同形）；_Bool 自增是真依赖（++b; b++ 字节不同）仍拒。 */
+            return (type_kind(v->adt)==TY_INT||type_kind(v->adt)==TY_CHAR)
+                   && !type_is_volatile(v->adt);
         }
         { Global *g=global_find(lv->s);
           if(!g||!g->adt) return 0;
@@ -13670,10 +13685,13 @@ static int hir_incdec_stmt_ok(Node *e){
         if(!mt||type_kind(mt)!=TY_INT||type_is_volatile(mt)) return 0;
         if(lv->arrow){ if(!hir_expr_tree(lv->l)) return 0; }
         else {
-            Global *g;
+            /* DEF-HIR-STALE-01（④）：局部结构体基址放行（H_FRAME 同形——addr_of 的
+             * 局部结构体分支已镜像；全局基址口径不变）。 */
             if(lv->l->k!=N_VAR) return 0;
-            g=global_find(lv->l->s);
-            if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return 0;
+            { LocVar *b=findloc(lv->l->s);
+              if(b){ if(!b->adt||type_kind(b->adt)!=TY_STRUCT||!b->spilled) return 0; }
+              else { Global *g=global_find(lv->l->s);
+                     if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return 0; } }
         }
         return 1;
     }

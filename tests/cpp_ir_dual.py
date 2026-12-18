@@ -113,6 +113,17 @@ SYNTH = [
     # DEF-HIR-BIGADD-01（③，2026-12-18）后从 GATE_FALLBACK 迁入：x ± 越界常量（>1093）——
     # C 前端判据放行（发射器常量池装载 + 就地 ADD/SUB，两轨逐字节相同）、门禁镜像同步撤界。
     ("自更新大常量", "int main() { int x = 3; x += 2000; return x; }", 211, 1, 12),
+    # DEF-HIR-STALE-01（④，2026-12-18）后从 GATE_FALLBACK 迁入本组：五条陈旧规则放宽
+    # （*= //= %=、右值提前、mul-lit 设计边界、局部点号 ++、char 局部 ++）——C 前端判据
+    # 放行、发射器镜像成立（hir_dual 901/0 实证）、门禁镜像同步撤条款；exit/fns/nodes
+    # 均为迁移时实测。
+    ("复合乘除赋值", "int main() { int x = 3; x *= 2; x /= 3; return x; }", 2, 1, 18),
+    ("右值调用提到左值", "int f(int a) { return a + 1; }\nint main() { int x = 3; x = f(x); return x; }", 4, 2, 16),
+    ("右值取负提到左值", "int main() { int x = 3; x = -x; return x; }", 253, 1, 11),
+    ("字面量乘 1", "int main() { int a = 3; int b = a * 1; return b; }", 3, 1, 12),
+    ("字面量乘 1000", "int main() { int a = 3; int b = a * 1000; return b; }", 184, 1, 12),
+    ("点号成员自增", "class C { public: int n; };\nint main() { C c; c.n = 1; c.n++; return c.n; }", 2, 2, 21),
+    ("char 自增", "int main() { char c = 'A'; c++; return c; }", 66, 1, 9),
     ("减赋值", "int main() { int x = 3; int y = 1; x -= y; return x; }", 2, 1, 16),
     ("char 字面量", "int main() { char c = 'x'; return c; }", 120, 1, 6),
     ("bool 字面量", "int main() { bool b = true; return b; }", 1, 1, 6),
@@ -180,13 +191,6 @@ GATE_FALLBACK = [
     ("解引用左值的复合赋值 ★", "void bump(int* p) { *p += 1; }\nint main() { int x = 1; bump(&x); return x; }"),
     ("引用的复合赋值 ★", "void bump(int& r) { r += 2; }\nint main() { int x = 1; bump(x); return x; }"),
     ("成员上的乘赋值 ★", "class C { public: int n; void dbl() { n *= 2; } };\nint main() { C c; c.n = 5; c.dbl(); return c.n; }"),
-    ("局部 *= / /=", "int main() { int x = 3; x *= 2; x /= 3; return x; }"),
-    ("右值是调用且提到左值", "int f(int a) { return a + 1; }\nint main() { int x = 3; x = f(x); return x; }"),
-    ("右值提到左值（x = -x）", "int main() { int x = 3; x = -x; return x; }"),
-    ("字面量乘法不满足强度削减（a * 1）", "int main() { int a = 3; int b = a * 1; return b; }"),
-    ("字面量乘法不满足强度削减（a * 1000）", "int main() { int a = 3; int b = a * 1000; return b; }"),
-    ("局部对象点号成员的 ++", "class C { public: int n; };\nint main() { C c; c.n = 1; c.n++; return c.n; }"),
-    ("char 局部的 ++", "int main() { char c = 'A'; c++; return c; }"),
     ("bool 局部的 ++", "int main() { bool b = true; b++; return b; }"),
     ("指针的 ++（步长未缩放）★", "int main() { int x = 0; int* p = &x; p++; return 0; }"),
     ("9 个实参的调用 ★", "int f(int a, int b, int c, int d, int e, int g, int h, int i, int j) {"

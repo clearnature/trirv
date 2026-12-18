@@ -406,7 +406,9 @@ static int g_self_update(IrFn *f, Node *rhs, const char *store, const char *op) 
     Node *r;
 
     if (op) {
-        G_REQ(!strcmp(op, "+") || !strcmp(op, "-"), "局部变量的该复合赋值（只收 += 与 -=）");
+        /* DEF-HIR-STALE-01（④）镜像同步：复合算符收 * / %——旧路径目标驱动只对 + - 与
+         * 乘法链，其余通用 eval_bin 两列同形；乘法 cost 的选路判据两侧发射器各自同判。 */
+        G_REQ(!strcmp(op, "+") || !strcmp(op, "-") || !strcmp(op, "*") || !strcmp(op, "/") || !strcmp(op, "%"), "局部变量的该复合赋值（只收 += -= *= /= %=）");
         r = rhs;
     } else {
         if (g_is_bare_var(f, rhs, store)) {
@@ -432,8 +434,11 @@ static int g_self_update(IrFn *f, Node *rhs, const char *store, const char *op) 
 static int g_mul_literal_ok(Node *num) {
     long long c = num->num;
 
-    G_REQ(c != 0 && c != 1 && c != -1, "乘 0 / ±1 的字面量乘法");
-    G_REQ(g_mul_cost(c) <= 12, "字面量乘法的加法链超过 12 条");
+    /* DEF-HIR-STALE-01（④，2026-12-18）镜像同步：撤 0/±1 与 cost≤12 两道设计条件——
+     * 乘法链的削减在两侧发射器按同一 cost 判据选路，其余两列都走通用 MUL（hir_dual
+     * mul_lit_* 锁与 mul_zero_left/mul_both_literal 锁实证）。带符号 64 位上界与
+     * hir_leaf_ok 对齐。 */
+    G_REQ(c <= 9223372036854775807LL, "常量超出带符号 64 位表示域（HirWord 文本 val）");
     return 1;
 }
 
@@ -635,7 +640,9 @@ static int g_assign_form(IrFn *f, int lk, CType *lty, const char *store, Node *b
                 return 0;
             }
         } else if (g_mentions(f, rhs, store) && !g_self_update(f, rhs, store, NULL)) {
-            return 0;
+            /* DEF-HIR-STALE-01（④）镜像同步：提到左值但非捷径形态（x = f(x)、x = -x、
+             * x = y + x……）——C 前端按一般表达式判据放行（通用存储两列同形），镜像不再一律拒。 */
+            return ir_gate_expr(f, rhs);
         }
         return ir_gate_expr(f, rhs);
     }
@@ -687,13 +694,18 @@ int ir_gate_incdec(IrFn *f, Node *lhs) {
     Node *base = NULL;
     int lk = g_lvalue(f, lhs, &lty, &st, &base);
 
-    G_REQ(lk == LVK_LOCAL || lk == LVK_GLOBAL || lk == LVK_MEM_ARROW,
-        lk == LVK_MEM_DOT     ? "++/-- 的左值是点号成员（基址是局部对象）"
-            : lk == LVK_DEREF ? "++/-- 的左值是解引用"
-                              : "++/-- 的左值不是可寻址存储");
-    G_REQ(g_kind(lty) == TY_INT, "++/-- 的左值类型不是 int");
+    /* DEF-HIR-STALE-01（④）镜像同步：点号局部基址放行（C 前端 incdec 判据的 else 支
+     * 已收局部结构体，H_FRAME 同形）；char 收入（LB/SB 窄化按槽类型；_Bool 自增是
+     * 真依赖仍拒——与 hir_incdec_stmt_ok 的 TY_INT/TY_CHAR 口径一致）。 */
+    G_REQ(lk == LVK_LOCAL || lk == LVK_GLOBAL || lk == LVK_MEM_ARROW || lk == LVK_MEM_DOT,
+        lk == LVK_DEREF ? "++/-- 的左值是解引用"
+                        : "++/-- 的左值不是可寻址存储");
+    G_REQ(g_kind(lty) == TY_INT || g_kind(lty) == TY_CHAR, "++/-- 的左值类型不是 int/char");
     if (lk == LVK_MEM_ARROW) {
         G_REQ(!base || ir_gate_expr(f, base), "++/-- 的成员基址表达式"); /* 空基址 = this_ */
+    }
+    if (lk == LVK_MEM_DOT) {
+        G_REQ(!base || ir_gate_expr(f, base), "++/-- 的成员基址表达式"); /* 局部/全局结构体名 */
     }
     return 1;
 }

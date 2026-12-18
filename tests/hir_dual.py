@@ -168,8 +168,10 @@ CASES = [
                        "int main(void){ return f(); }\n", True),
     ("tree_nested", "int f(int a){ int s = 0; while (a > 0) { if (a) s = s + a; a = a - 1; } return s; }\n"
                     "int main(void){ return f(3); }\n", True),
+    # DEF-HIR-STALE-01（④）：x = x * 2 随 hir_self_update_ok 收 * 放行（乘法链削减两侧
+    # 同判据选路，字节已同），原名 fallback 改登记启用。
     ("tree_mul_self_fallback", "int f(int a){ int x = a; x = x * 2; return x; }\n"
-                               "int main(void){ return f(1); }\n", False),
+                               "int main(void){ return f(1); }\n", True),
     # DEF-HIR-BIGADD-01（③，2026-12-18）：x = x ± 越界常量（|c| > 1093）的常驻目标。
     # 修复前判据按 |c|≤1093 拒（红=资格断言）；发射器同时缺「越界常量原地加」路径
     # （掉通用存储多一至两次搬运）。修后判据放行任意 leaf-ok 常量、发射器镜像旧路径
@@ -180,6 +182,24 @@ CASES = [
                          "int main(void){ return f(200000); }\n", True),
     ("selfadd_bigconst_computed", "int f(int x){ x = x + 100000; x = x - 99999; return x; }\n"
                                   "int main(void){ return f(7); }\n", True),
+    # DEF-HIR-STALE-01（④）五条陈旧规则放宽的红锁（审计实测声称的依赖已不存在；锁例验证
+    # 放行后两轨真的逐字节相同——这是对「陈旧」结论的实证，不只是登记翻转）：
+    ("compound_mul", "int f(int x){ x *= 3; return x; }\nint main(void){ return f(4); }\n", True),
+    ("compound_div", "int f(int x){ x /= 2; return x; }\nint main(void){ return f(9); }\n", True),
+    ("compound_mod", "int f(int x){ x %= 5; return x; }\nint main(void){ return f(17); }\n", True),
+    ("assign_call_rhs_self", "int g(int a){ return a + 1; }\nint f(int x){ x = g(x); return x; }\n"
+                             "int main(void){ return f(1); }\n", True),
+    ("assign_neg_self", "int f(int x){ x = -x; return x; }\nint main(void){ return f(7); }\n", True),
+    ("assign_other_first_self", "int f(int x, int y){ x = y + x; return x; }\n"
+                                "int main(void){ return f(2,3); }\n", True),
+    ("mul_zero_left", "int f(int x){ return 0 * x; }\nint main(void){ return f(5); }\n", True),
+    ("mul_both_literal", "int f(void){ return 3 * 4; }\nint main(void){ return f(); }\n", True),
+    ("incdec_dot_local", "struct S { int n; };\nint f(void){ struct S s; s.n = 5; s.n++; return s.n; }\n"
+                         "int main(void){ return f(); }\n", True),
+    ("incdec_dot_local_pre", "struct S { int n; };\nint f(void){ struct S s; s.n = 5; ++s.n; return s.n; }\n"
+                             "int main(void){ return f(); }\n", True),
+    ("char_incdec_local", "int f(void){ char c = 5; c++; return c; }\nint main(void){ return f(); }\n", True),
+    ("char_incdec_wrap", "int f(void){ char c = 120; c++; c++; return c; }\nint main(void){ return f(); }\n", True),
     # F3-a 第十片 CHAR-BOOL 改判启用（char 局部声明 + 读 + 运算）
     ("tree_char_decl", "int f(int a){ char c = 1; return c + a; }\n"
                        "int main(void){ return f(1); }\n", True),
@@ -359,9 +379,11 @@ CASES = [
     ("mul_lit_commute", "int f(int x){ return 3 * x; }\nint main(void){ return 0; }\n", True),
     ("mul_lit_neg", "int f(int x){ return x * -3; }\nint main(void){ return 0; }\n", True),
     ("mul_lit_big", "int f(int x){ return x * 10; }\nint main(void){ return 0; }\n", True),
-    ("mul_lit_zero_fallback", "int f(int x){ return x * 0; }\nint main(void){ return 0; }\n", False),
-    ("mul_lit_one_fallback", "int f(int x){ return x * 1; }\nint main(void){ return 0; }\n", False),
-    ("mul_lit_chain_fallback", "int f(int x){ return x * 100; }\nint main(void){ return 0; }\n", False),
+    ("mul_lit_zero_fallback", "int f(int x){ return x * 0; }\nint main(void){ return 0; }\n", True),
+    # DEF-HIR-STALE-01（④）：0/±1、双字面量、cost>12 的乘法两列都走通用 MUL（H_BIN 发射的
+    # cost 条件与旧路径同判据选路），设计性回退撤除（MULLIT 并入 ④）。
+    ("mul_lit_one_fallback", "int f(int x){ return x * 1; }\nint main(void){ return 0; }\n", True),
+    ("mul_lit_chain_fallback", "int f(int x){ return x * 100; }\nint main(void){ return 0; }\n", True),
     # 两侧都不是字面量（x 与 (1+2) 都是 N_BIN 之外的形态）：旧路径走通用 MUL，两边一致
     ("mul_lit_expr_side", "int f(int x){ return x * (1 + 2); }\nint main(void){ return 0; }\n", True),
     # F3-a 第十四片 GLOBAL-ARRAY：全局数组名在值语境退化为首地址（镜像 addr_of 的 H_SYM）

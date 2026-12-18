@@ -5110,6 +5110,28 @@
     "docs"
    ],
    "decision": "用户 Phase 3 裁决（③④ 与 T0c 并行）。红锁先行：tests/hir_dual.py +3 用例（x=x+100000 / x=x-100000 / 先加后减）登记 True——修复前红在资格断言（判据按 |c|≤1093 拒，HIRFN f 0），发射器镜像后两轨逐字节相同 → hir_dual 862→**865/0**。cpp_ir_dual：「x ± 常量超过 1093 ★」从 GATE_FALLBACK 迁正例组（实测 CPPIR fns=1 nodes=12、exit 211），**546/0**；x1_preflight 491/513 无覆盖变化（语料无此形态）；safety_rails 4/0；selfhost_build PASS；堆 16/0；L3 stage1/2 电池 29/0×2 + 固定点 PASS；gate_fast 六类 rc=0（diffid 52/53+52/52+4/4+ASan 0 不变）。docs/arch/x1-t0b-recon.md §七 审计项 ④ 已注记。常量池两列共享（legacy eval_leaf 与 hr_emit_const 同查 CC_V，② 的 hr_wide_of 已对齐负常量池键）。四笔子批的 ①②③ 销项；剩 ④（五条陈旧规则放宽）。"
+  },
+  {
+   "batch": "DEF-HIR-STALE-01（④ 五条陈旧规则放宽独立子批，2026-12-18；MULLIT 并入本批）：①hir_self_update_ok 收 */ / %（乘法链 cost≤12 两侧发射器同判据选路、其余通用两列同形；num_fits_ll 保留防 (long long) 截断误触削减）②调用点 mentions 闸改走 hir_expr_tree（x=f(x)、x=-x、x=y+x 等通用存储已镜像）③hir_expr_tree 的 mul 门撤 0/±1、双字面量、cost>12 三道设计性回退 ④hir_incdec_stmt_ok 点号支收局部结构体基址（H_FRAME 同形；全局口径不变）⑤char 局部收 TY_CHAR（LB/SB 窄化按槽类型；_Bool 自增是真依赖仍拒）+ X1 门禁镜像同步撤（g_self_update 算符、g_mul_literal_ok 撤设计条件换 2^63-1 表示域上界、ir_gate_incdec 收 MEM_DOT 与 TY_CHAR、mentions 分支改走 ir_gate_expr）",
+   "commit": "本笔（DEF-HIR-STALE-01 / ④ 子批）",
+   "src_sha256_16": "ae2179e35b1f1b31",
+   "lines": 19829,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23077449,
+   "heap_note": "峰值 23,077,449 / 50,266,112 = 45.93%（③ 子批 23,071,329，Δ +6,120；vs T0b-2 终态 23,059,926 累计 +17,523；cc.c 净 +18 行 = 五处判据放宽）；48.5% 线余量 1,301,615，49% 带余量 1,552,945，50% 红线余量 2,055,607。heap_phase_probe 沿用上批读数（净 +18 行无新分配路径）。",
+   "census": [
+    "cc",
+    "cpp",
+    "tests",
+    "docs"
+   ],
+   "decision": "用户 Phase 3 裁决（④ 独立子批；MULLIT 裁决并入）。红锁先行：hir_dual +12 用例（*=//=/%= 各一、调用右值/取负/他变量在前的 mentions 三例、0*x 与 3*4 双字面量、点号局部 ++ 前后置两例、char ++ 含回绕两例）+ 4 登记翻转（mul_lit_zero/one/chain_fallback 与 tree_mul_self_fallback 翻 True）→ **901/0**。X1 门禁镜像同步：7 条 GATE_FALLBACK 迁正例（exit/fns/nodes 迁移时逐条实测：2/18、4/16、253/11、3/12、184/12、2/21、66/9）→ cpp_ir_dual **581/0**；x1_preflight **491 → 500/513 = 97.5%**（+9 函数，全 IR 文件 58→67，超审计预估的 5 文件）；safety_rails 4/0；selfhost_build PASS；堆 16/0；L3 stage1/2 电池 29/0×2 + 固定点 PASS；diffid 52/53+52/52+4/4+ASan 0 不变。快车道首跑唯一红 = 格式门 cpp_ir_gate.c（镜像编辑未过 clang-format）——格式化后双锁复跑 581/0、901/0 复绿，格式门单独复过。审计结论『陈旧规则声称的依赖已不存在』在锁例里得到实证：放行后两轨逐字节相同（此前审计的『两轨相同』是双回退的平凡恒等，本批的锁例是真对拍）。docs/arch/x1-t0b-recon.md §七 审计项 ③ 已注记。四笔子批 ①②③④ 全部销项；排队项：hir_leaf_ok 负常量/>2^63-1 回避闸放宽与 X1 门禁负 case 条款撤（② 修后其理由消失，独立微批）。"
   }
  ]
 }
