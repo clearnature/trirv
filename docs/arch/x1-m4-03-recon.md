@@ -121,7 +121,22 @@ HIRFN main 0（判据拒）。候选设计两支：
    SW t0,0(t1)（存）；ADDI s6,t0,0（外层 store 把值寄存器 t0 物化进 r=s6）`。
    与 H_S_STORE 通用路径的 `v->reg != r → ADDI` 完全同形（值=t0 临时、无需 dstof）。
 
-**设计定稿要点（三轮探针后）**：
+**设计定稿要点（三轮探针后；2026-12-19 深夜精化——双变体编码）**：
+
+legacy 的 eval/eval_r 双纪律在复合节点上的投影 = **HIR 双变体**（hr_lower 在下沉时已知
+语境）：
+- **H_BIN sub=-3（复合-值）**：赋值 RHS / return 语境——发射器 = 就地更新 + `dstof`
+  物化（cv0 的 `ADDI a1,a0,0`）；H_S_STORE 通用路径直用其结果（cv0 `ADDI a0,a1,0` ✓、
+  cv3 `ADDI s6,t0,0` ✓——deref/全局的更新已在临时，dstof 等价无拷贝或一次拷贝）。
+- **H_BIN sub=-4（复合-操作数）**：H_BIN 操作数语境——发射器 = 就地更新 + 返回左值
+  本体寄存器（cv2 的 `ADDI a0,a0,10` + 外层直用 a0）；H_BIN 的操作数分支对复合节点
+  分派 raw 变体（`hr_emit_compound_raw`）。
+- **self-update 捷径扩展**：H_S_STORE 的捷径rhs = 复合节点时，内联调 raw 变体取左值
+  寄存器再就地 `ADD s->reg, s->reg, kreg`（cv2 精确镜像；通用路径会重算 s+k ✗）。
+- NODE 文本编码：`NODE <id> CADD|CSUB <ty> ... a=<左值值节点> b=<rhs>`（hirl_bin_sub
+  增 CADD/CSUB → -3/-4；与 ternary -1/rwcopy -2 私有编码同族）；HIR 双轨两侧同批。
+- 判据：hir_expr_tree 的复合 N_ASSIGN 分支（左值面 = hir_incdec_lv_ok 同族 + rhs 可
+  降级）；门禁 ir_gate_expr 的 NK_ASSIGN 值位置条款同步放行。
 - 复合值节点发射器 = 「就地更新 + 返回更新寄存器」；寄存器常驻左值的更新落在**左值本体
   寄存器**（cv0/cv2），临时左值（deref/成员/全局）落在更新用临时（cv1/cv3 的 t0）。
 - 消费端两处分档：**H_BIN 操作数路径直用本体**（cv2 `ADD a1,a1,a0`）；**赋值 RHS 经
