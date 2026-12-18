@@ -5483,6 +5483,43 @@
     "scope": "2 笔（fbf7bf8..67491f0）+ 本回填笔 docs-only"
    },
    "decision": "第 2 轮推送完成，拆两推收官。X1 覆盖 512/513 = 99.8%。剩余队列（按用户裁决）：T1p 真缺口 = test41/42 char/bool 结构体成员（模板 5 文件已由 sema 实例化覆盖、test46c 是 E0 契约保持拒）；test66 值位置复合赋值小批；T2（虚表/RTTI）→ X2 → W4。"
+  },
+  {
+   "batch": "第三十二段推送记录（2026-12-19）：X1-T1p char/bool 结构体成员一笔推（79039ee + 段 32 文档）——ir_emit_struct 撤 char/bool 成员拒（STRUCT 行 tytok=char/bool、align 1 平铺偏移与 C 文本一致；消费端 load_mem/store_mem 按类型 LB/SB 既有）；test41_ctemplate（Box<char>，exit 28）与 test42_ctemplate2（Pair<int,char>/Box2<int>/全特化，exit 136）两轨逐字节相同钉进 MODULES（PIN 37 文件/187 函数/3065 节点）；cpp_ir_dual 689/0、hir_dual 964/0；preflight 512/513 不变（T1p 降级 C 批前已全 IR，与 T1 同理门只在生产者侧）；堆沿用 23,430,978 = 46.6%（cc.c 未改）；std_lock 215/0、selfhost_build L1 PASS；T1p 层验收：模板语料 8 文件——5 个 sema 已覆盖 + 2 个本笔解锁 + test46c E0 契约保持拒 = 无剩余缺口；pre-push 全量 242 套 555.0s 242/0",
+   "commit": "本笔（第三十二段推送回填；被推冻结笔 79039ee + b68d41d）",
+   "src_sha256_16": "641aa168c1600f65",
+   "lines": 20212,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23430978,
+   "heap_note": "cc.c 未改 → 与账本 222/223 同值。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 242,
+    "pass": 242,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 555.0,
+    "log": "tmp/x1neg/push32.log",
+    "note": "T1p 常规批（非新节点）独立成段推送。"
+   },
+   "push": {
+    "remote_sha": "b68d41d",
+    "time": "2026-12-19",
+    "scope": "2 笔（13d41f4..b68d41d）+ 本回填笔 docs-only"
+   },
+   "decision": "T1p 层无剩余缺口。X1 覆盖 512/513 = 99.8%（唯余 test66 值位置复合赋值小批）。队列：test66 → T2（虚表/RTTI）→ X2 → W4。堆 48% 触发预案留 T2 期评估。"
   }
  ]
 }

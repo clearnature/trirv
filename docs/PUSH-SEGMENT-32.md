@@ -36,7 +36,7 @@
 
 | 项 | 值 |
 |---|---|
-| pre-push 全量 | **【待填-全量】**（日志 `tmp/x1neg/push32.log`） |
-| 远端更新 | **【待填-远端】** |
+| pre-push 全量 | ****242 套，555.0s：PASS 242 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0**（日志 `tmp/x1neg/push32.log`）**（日志 `tmp/x1neg/push32.log`） |
+| 远端更新 | **`13d41f4..b68d41d  cpp-frontend -> cpp-frontend`** |
 | 推送后状态 | 队列：test66 值位置复合赋值小批 → T2（虚表/RTTI）→ X2 → W4 |
-| 回填时点 | 【待填-时点】 |
+| 回填时点 | 2026-12-19 |

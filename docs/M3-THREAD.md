@@ -3,18 +3,18 @@
 **开工先读**：本页 + [`progress-ledger.json`](progress-ledger.json) 末条 + [`M3-M4-PARALLEL.md`](M3-M4-PARALLEL.md) §十二看板。
 每片提交后同步更新本页「现场指针」、看板叙述段与账本条目；文档任务不虚报代码验证。
 
-## 一、现场指针（2026-12-19，段 30/31 拆两推收官（T1 + RFC-M4-03）；X1 512/513=99.8%）
+## 一、现场指针（2026-12-19，段 32 T1p 收官已推；X1 512/513=99.8%）
 
 | 项 | 值 |
 |---|---|
-| 分支 / HEAD | `cpp-frontend` / `67491f0`（段 30/31 拆两推已推：T1 收官一笔 + RFC-M4-03 一笔 + 两回填） |
+| 分支 / HEAD | `cpp-frontend` / `b68d41d`（段 32 T1p 已推；段 32 回填笔本地待下推） |
 | 远端 | `origin/cpp-frontend` = `b02f3a4`（第二十六段 242/242 / 595.4s + 第二十七段 583.4s + 第二十八段 242 套 586.5s + 第二十九段 242 套 586.5s） |
 | 编译器源码 | `cc/cc.c` 20,212 行，sha16 `641aa168c1600f65`（段 31 终态 `8232eaf`；cc/hir.c 461 行、cc/hir.h 322 行） |
 | 自举堆峰值 | **23,430,978 = 46.6%**（RFC-M4-03 Δ +40,158 ≈ 446 tryte/行 × 净增 90 行，预算 209,520 内；48.5% 线余量 1,227,390；用户 48% 触发堆优化预案评估） |
 | X1 覆盖 | **512/513 = 99.8%**（RFC-M4-03 +2 函数：test67/73；唯余 test66 = 值位置复合赋值，非 ++/--，另立小批）；两轨不等 0 |
-| 门禁现状 | `hir_dual` **964/0**（+T1 两红锁 + 值位置 ++/-- 五例翻 True/新例）；`cpp_ir_dual` **677/0**（PIN 35 文件/172 函数/2878 节点 + T1 四文件 + RFC-M4-03 三 SYNTH）；`std_lock` 215/0；`selfhost_heap` 16/0（23,430,978 = 46.6%）；`selfhost_build` L1 PASS；L3 + 固定点 PASS |
+| 门禁现状 | `hir_dual` **964/0**；`cpp_ir_dual` **689/0**（PIN 37 文件/187 函数/3065 节点：T1 四文件 + test41/42 char/bool 成员）；`std_lock` 215/0；`selfhost_heap` 16/0（23,430,978 = 46.6%）；`selfhost_build` L1 PASS；L3 + 固定点 PASS |
 | 已落地切片 | F3-a 前十三片 + 缺陷批 A + `off[]` 悬崖 + 降堆批 A + P2 + F3-b 三片 + F3-a-14 GLOBAL-ARRAY + F3-a-15 GLOBAL-UNKNOWN + F3-a-16 SMALL-1 + F3-a-17 CALL-POS + F3-a-18 SMALL-3 + F3-a-19 SMALL-4 + F3-a-20 SMALL-2 + F3-a-21 TERNARY + F3-a-22 DEREF-WRITE + F3-a-23 FOR-CONT + F3-a-24 AGG-ADDR + F3-a-25 SIZEOF + F3-a-26 ADDR-MEMBER-LOCAL + F3-a-27 INDEX + F3-a-28 PTRINT-CAST + F3-a-29 ARRAY-DECAY + F3-a-30 CALL-ARG-GLOBAL + F3-a-31 ADDR-DEREF + F3-a-32 MEMBER-DOT-LOCAL + **F3-a-33 ABI-1a**；**X1-T0a（RFC-M4-02 首批，T0a 楔子）**；**X1-T0b-1（HIR 1 模块装载器 + gen_func_hir + 生产者 13 文件/61 函数）**；**X1-T0b-2（生产者 14 文件/63 函数 + 准入门禁 cpp_ir_gate.c + 装载器形态检查 hirl_shape_ok）**；**段 27 审计响应（②①③④ 四缺陷根因修复 + 五条陈旧规则放宽 + leaf-ok 收口，五笔；X1 覆盖 97.5%）** |
-| 未推 | 第三十+三十一段回填笔（`PUSH-SEGMENT-30/31.md` + 账本 221/223 + 线程/看板指针；docs-only，随下一段推） |
+| 未推 | 第三十二段回填笔（`PUSH-SEGMENT-32.md` + 账本 224 + 线程/看板指针；docs-only，随下一段推） |
 
 **REC_SLAB 2187→729 记档（G-ALLOC-CLIFF 修复，F3-a-15）**：请求 19,701 → 6,579 落进既有空洞；副作用：slab 数 113→338、头开销 +4k、`rec_getv` 索引次数增（访问路径多一次两级索引）。若后续性能成瓶颈（如编译时间显著变长），再评估是否回到 2187 + 在 `rec_view_new` 里预分配足够大的连续块。**记档不行动。**
 
