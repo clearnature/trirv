@@ -1,13 +1,16 @@
 /* cpp_ir.h —— X1 的 C++ 前端 → Typed-HIR 模块文本生产者：内部接口（M4 领地，RFC-M4-02）。
  *
- * 只在 TRV_CPP_IR=1 时由 tricpp.c 调用（入口 cpp_ir_emit，缺省仍走降级 C 文本）。三个文件：
+ * 只在 TRV_CPP_IR=1 时由 tricpp.c 调用（入口 cpp_ir_emit，缺省仍走降级 C 文本）。四个文件：
  *   cpp_ir_emit.c   模块级：类型 token、STRUCT/STR/GLOB、函数序、文本输出、入口
  *   cpp_ir_stmt.c   函数帧（形参/槽）与语句
  *   cpp_ir_expr.c   表达式与调用
+ *   cpp_ir_gate.c   准入门禁：C 前端 HIR 路径准入选件（hir_tree_ok 一族）的镜像，只判定不建节点；
+ *                   每条会产出 C 语句的位置先过门禁——C 前端会回退旧路径的形状在这里拒收
  * 与 cpp_lower_* 共用同一套 Node/Sema 注记和作用域机制，逐条镜像 l_expr / l_call / l_stmt1
  * 的决策与求值序，只是把 C 文本换成 HIR 节点；文本契约见 cc/hir.h「X1 HIR 1 模块文本契约」。
  * 两轨的最终 .trv 必须逐字节相同（tests/cpp_ir_dual.py）。越界形态一律 ir_fail
- * （非零退出、不写任何产物），不静默回退（G-NOT-VACUOUS）。 */
+ * （非零退出、不写任何产物），不静默回退（G-NOT-VACUOUS）。
+ * 节点号 = 树的后序（子节点先于父节点建立）：每个节点都在它的子树之后建。 */
 #ifndef CPP_IR_H
 #define CPP_IR_H
 
@@ -15,7 +18,8 @@
 
 enum { IR_MAXPARAMS = 32,
     IR_MAXSLOTS = 96,
-    IR_MAXARGS = 16 };
+    IR_MAXARGS = 16,
+    IR_MAXFRAMES = 96 };
 
 typedef struct {
     const char *op; /* CONST / LOCAL / MEMBER / … */
@@ -32,6 +36,7 @@ typedef struct {
 typedef struct {
     CType *ty;
     const char *name;
+    int frame; /* 声明所在的作用域帧（ir_find_slot 只认当前帧的祖先链上的槽） */
 } IrSlot;
 
 /* 节点作为 C 左值/右值的形态（镜像 C 前端 hir_tree_lower 的地址节点约定）： */
@@ -47,7 +52,7 @@ typedef struct {
     int id;
     int lv;
     int slot;
-    CType *ty;
+    CType *ty; /* 降级 C 里的类型（字面量恒 int；引用已按指针降级） */
 } IrVal;
 
 typedef struct {
@@ -58,6 +63,8 @@ typedef struct {
     const char *pnames[IR_MAXPARAMS];
     int nslots;
     IrSlot slots[IR_MAXSLOTS];
+    int fr_parent[IR_MAXFRAMES]; /* 作用域帧的父帧；-1 = 函数帧 */
+    int nfr, fr_cur; /* 帧数、当前帧 */
     IrNode *nd;
     int n, cap;
     int root; /* 语句链根节点号 */
@@ -81,13 +88,17 @@ int ir_node(IrFn *f, const char *op, const char *sub, const char *ty, int slot,
 int ir_sym(IrFn *f, const char *name, const char *ty);
 int ir_call_node(IrFn *f, const char *retty, int callee, const int *args, int nargs);
 int ir_chain(IrFn *f, int prev, int cur); /* 语句链：任一端为空取另一端；否则 SEQ(prev, cur) */
+int ir_const(IrFn *f, long long v); /* int 常量节点 */
 void ir_fn_open(IrFn *f, Scope *root, const char *name, CType *ret);
 void ir_fn_param(IrFn *f, const char *name, CType *ty);
-int ir_new_slot(IrFn *f, const char *name, CType *ty);
-int ir_find_slot(IrFn *f, const char *name); /* 最新声明优先；-1 = 不是本函数的局部 */
+int ir_new_slot(IrFn *f, const char *name, CType *ty); /* 登记在当前作用域帧 */
+int ir_find_slot(IrFn *f, const char *name); /* 当前帧可见的最新声明；-1 = 不是本函数的局部 */
 int ir_stmts(IrFn *f, int root, Node *body, int is_const); /* 把语句逐条接到 root 之后；空 = -1 */
+int ir_expr_stmt(IrFn *f, Node *e); /* 表达式按语句位置降低：赋值 = STORE、++/-- = EVAL(sub)、其余 EVAL(值) */
 int ir_use(IrFn *f, IrVal *v); /* 这个出现处的节点号（惰性 LOCAL 此刻才建） */
 int ir_value(IrFn *f, IrVal *v); /* 取右值：ADDR / DEREF 包 LOAD，其余原样 */
+int ir_is_const(IrFn *f, int id); /* 节点是 CONST */
+CType *ir_decl_ty(CType *ty); /* 引用在降级 C 里是指针槽 */
 /* 函数序与 lower_tu_run 的输出序一致 */
 void ir_emit_methods(Sema *S, Node *cd, Scope *root);
 void ir_emit_ctors(Sema *S, Node *cd, Scope *root);
@@ -101,5 +112,27 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref);
 IrVal ir_call(IrFn *f, Node *e, int want_ref);
 int ir_addr(IrFn *f, IrVal *v); /* 左值的地址节点；右值 = ir_fail */
 int ir_this_member(IrFn *f, const char *owner, const char *mem); /* this_->mem 的地址节点 */
+int ir_alloc_call(IrFn *f, const char *ckey); /* new 的分配调用：__tri_new(sizeof(struct X)) */
+const char *ir_conv_kind(CType *from, CType *to); /* hir_conv_classify(源, 目标, H_CTX_CAST) 的同判据 */
+
+/* ---- cpp_ir_gate.c：C 前端 HIR 路径准入门禁的镜像（只判定，不建节点；0 = 拒收，理由见 ir_gate_why）---- */
+int ir_gate_expr(IrFn *f, Node *e); /* 值语境表达式树（hir_expr_tree）：也是 if/while/for/switch 条件的判据 */
+int ir_gate_addr(IrFn *f, Node *o); /* 取地址 &(o) */
+int ir_gate_call(IrFn *f, Node *e); /* 调用（hir_call_fast_ok） */
+int ir_gate_args(IrFn *f, Node *items); /* 调用实参链，按 sema 的绑定方式 */
+int ir_gate_call_shape(IrFn *f, int nfixed, Node *items); /* 生产者自拼的调用：实参个数在寄存器窗口内 */
+int ir_gate_assign(IrFn *f, Node *lhs, Node *rhs, const char *op); /* 赋值语句；op = 复合算符或 NULL */
+int ir_gate_assign_local(IrFn *f, const char *store, CType *lty, Node *rhs); /* 两步声明 / 临时量的 x = expr */
+int ir_gate_assign_member(IrFn *f, CType *mty, Node *rhs); /* 构造函数初始化清单的 this_->m = 实参 */
+int ir_gate_incdec(IrFn *f, Node *lhs); /* 语句位置的 ++/-- */
+int ir_gate_decl(IrFn *f, CType *dty, Node *init); /* 声明语句；init = NULL 表示无初值 */
+int ir_gate_refdecl(IrFn *f, CType *dty, Node *init); /* 引用声明 T *r = … */
+int ir_gate_newdecl(IrFn *f, Node *nw); /* 指针 + new 的声明 */
+int ir_gate_return(IrFn *f, Node *e, int by_addr); /* return；by_addr = return &(表达式) */
+int ir_gate_cond(IrFn *f, Node *e); /* if / while / for / switch 的条件（含装载器 T9） */
+int ir_gate_expr_stmt(IrFn *f, Node *e); /* 表达式语句 / for 的步骤 */
+int ir_gate_case(IrFn *f, long long cv); /* case 标签常量 */
+const char *ir_gate_why(void); /* 最近一次拒收的理由 */
+void ir_gate_fail(void); /* ir_fail（「C 前端对降级 C 回退旧路径——<理由>」） */
 
 #endif /* CPP_IR_H */

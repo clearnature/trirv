@@ -7,3 +7,4 @@ cpp/c/cpp_ir_emit.c
 cpp/c/cpp_ir.h
 cpp/c/cpp_ir_expr.c
 cpp/c/cpp_ir_stmt.c
+cpp/c/cpp_ir_gate.c

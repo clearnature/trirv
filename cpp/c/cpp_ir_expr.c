@@ -8,7 +8,16 @@
  *   全局                     SYM（值 = LOAD）；&global 就是 SYM 本身
  *   *p（含引用变量的值语境） 值 = LOAD(指针值节点)；写 = STORE sub=1
  * 每个出现处各建各的节点（C 前端不做公共子表达式合并）；赋值先降左后降右；调用的被调
- * 符号节点在前、实参自左向右。 */
+ * 符号节点在前、实参自左向右。
+ * 类型口径是「降级 C 里的类型」：字面量一律 int（降级文本里没有 char/bool 字面量），变量取声明
+ * 类型。C 前端 hr_lower 的对应规则：
+ *   BIN 的 ty      expr_type_calc 的 type_usual_arith(左, 右)——不先做整数提升（char+char 仍是 char）
+ *   ICMP / && / || 结果恒 int
+ *   UN 的 ty       取操作数的 ty
+ *   三目           BIN sub=-1，ty = 两臂各按整数提升后的常用算术转换（指针臂取指针）
+ *   强转           CONV，种类 = hir_conv_classify(源, 目标, H_CTX_CAST)
+ *   操作数对齐     hr_align_operands：任一操作数是 char 系/_Bool 时，窄的一侧（常量除外）包 CONV EXT
+ *                  到提升后的公共类型（本面恒 int）——R5 的显式转换节点，发射器对它是直通 */
 #include "cpp_ir.h"
 #include <string.h>
 
@@ -127,6 +136,12 @@ static int ir_store(IrFn *f, IrVal *lhs, int rhs) {
 
 static const char *ir_bin_op(const char *s, const char **kind) {
     *kind = "BIN";
+    if (!strcmp(s, "&&")) {
+        return "AND"; /* 逻辑与/或借用 H_OP_AND / H_OP_OR（C 前端同），结果恒 int */
+    }
+    if (!strcmp(s, "||")) {
+        return "OR";
+    }
     if (!strcmp(s, "+")) {
         return "ADD";
     }
@@ -165,6 +180,95 @@ static const char *ir_bin_op(const char *s, const char **kind) {
     return NULL;
 }
 
+static int ir_is_narrow(CType *ty) {
+    int k = ty ? type_kind(ty) : TY_INT;
+    return k == TY_CHAR || k == TY_BOOL;
+}
+
+static int ir_is_intkind(CType *ty) {
+    int k = ty ? type_kind(ty) : TY_INT;
+    return k == TY_CHAR || k == TY_BOOL || k == TY_INT;
+}
+
+static int ir_rank(CType *ty) {
+    int k = ty ? type_kind(ty) : TY_INT;
+    return k == TY_BOOL ? 0 : k == TY_CHAR ? 1
+                                           : 3;
+}
+
+/* type_usual_arith 的整数分支（秩高者胜，同秩取左）。出现指针 = 指针算术或指针逻辑运算：
+ * C 前端不走 HIR 路径（算术）或被 T2 拦下（逻辑），这里拒收。 */
+static CType *ir_arith_ty(CType *a, CType *b) {
+    int ra, rb;
+    if (!ir_is_intkind(a) || !ir_is_intkind(b)) {
+        ir_fail("指针参与算术或逻辑运算");
+        return ctype_int(0);
+    }
+    ra = ir_rank(a);
+    rb = ir_rank(b);
+    return ra > rb ? a : rb > ra ? b
+                                 : a;
+}
+
+/* cond_arm_type：bool / char 系先提升为 int */
+static CType *ir_promote(CType *ty) {
+    return ir_is_narrow(ty) ? ctype_int(0) : ty;
+}
+
+/* 三目结果类型（expr_type_calc 的 N_IF）：两臂各提升后，指针臂取指针，否则常用算术转换。 */
+static CType *ir_cond_ty(CType *a, CType *b) {
+    CType *pa = ir_promote(a), *pb = ir_promote(b);
+    if (!pa || !pb) {
+        ir_fail("三目臂缺类型");
+        return ctype_int(0);
+    }
+    if (type_kind(pa) == TY_PTR || type_kind(pb) == TY_PTR) {
+        if (type_kind(pa) == TY_PTR) {
+            return pa;
+        }
+        return pb;
+    }
+    return ir_arith_ty(pa, pb);
+}
+
+/* 操作数对齐（C 前端 hr_align_operands）：任一操作数是 char 系/_Bool 时，公共类型 = 提升后的
+ * 常用算术转换（本面恒 int），窄类型一侧包一层 CONV EXT；常量操作数不动（本面没有窄类型常量）。
+ * 每个操作数降完立刻包（节点号是后序：CONV 是 BIN 的左/右子树的根，先于另一侧子树）。 */
+static int ir_wrap_narrow(IrFn *f, int id, CType *ty) {
+    if (!ir_is_narrow(ty) || ir_is_const(f, id)) {
+        return id;
+    }
+    return ir_node(f, "CONV", "EXT", "int", -1, 0, id, -1, -1);
+}
+
+/* hir_conv_classify(源, 目标, H_CTX_CAST) 在本面类型上的同一判据；返回种类 token，NULL = 不合法。
+ * 准入门禁（cpp_ir_gate.c）对强转形态用同一判据。 */
+const char *ir_conv_kind(CType *from, CType *to) {
+    int kf = from ? type_kind(from) : TY_INT, kt = to ? type_kind(to) : TY_INT;
+    if (kt == TY_BOOL) {
+        return "TRUTH";
+    }
+    if (kf == TY_PTR && kt == TY_PTR) {
+        return "NONE";
+    }
+    if (kf == TY_PTR || kt == TY_PTR) {
+        return (kf == TY_PTR ? ir_is_intkind(to) : ir_is_intkind(from)) ? "PTRINT" : NULL;
+    }
+    if (!ir_is_intkind(from) || !ir_is_intkind(to)) {
+        return NULL;
+    }
+    if (kf == kt) {
+        return "NONE";
+    }
+    if (ir_type_size(to) < ir_type_size(from)) {
+        return "TRUNC";
+    }
+    if (ir_type_size(to) > ir_type_size(from)) {
+        return "EXT";
+    }
+    return "NONE";
+}
+
 IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
     LowerCtx *c = &f->lc;
     CType *ity = ctype_int(0);
@@ -179,12 +283,8 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
         return ir_make(-1, IRV_RVAL, ity);
     }
     switch (e->k) {
-    case NK_NUM:
-        if (e->f1 == 1 || e->f1 == 2) {
-            ir_fail("bool / char 字面量");
-            return ir_make(-1, IRV_RVAL, ity);
-        }
-        return ir_make(ir_node(f, "CONST", "-", "int", -1, e->num, -1, -1, -1), IRV_RVAL, ity);
+    case NK_NUM: /* 降级文本里字面量就是十进制整数：char / bool 字面量在 C 里同为 int 常量 */
+        return ir_make(ir_const(f, e->num), IRV_RVAL, ity);
     case NK_ID: {
         const char *st = l_store_find(c, e->s);
         /* 只认非根作用域里的声明：根作用域登的是全局，查到它不代表有帧槽（全局走 SYM） */
@@ -265,15 +365,72 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
         if (e->call) {
             return ir_expr(f, e->call, want_ref);
         }
-        if (e->s) {
-            ir_fail("复合赋值");
-            return ir_make(-1, IRV_RVAL, ity);
-        }
         o = ir_expr(f, e->a, 0); /* 先降左后降右（左值节点先于右边的节点建立） */
         ir_use(f, &o);
+        if (e->s) {
+            /* 复合赋值：降级文本是 (la op= lb)，C 前端按 STORE(左值, BIN(op, 左值的值, 右值)) 降低——
+             * 左值出现两次（存储目标、运算左操作数），各建各的节点 */
+            IrVal lv, rv;
+            CType *ty;
+            op = ir_bin_op(e->s, &kind);
+            if (!kind || !strcmp(kind, "ICMP")) {
+                ir_fail("该复合赋值运算符");
+                return ir_make(-1, IRV_RVAL, o.ty);
+            }
+            lv = ir_expr(f, e->a, 0);
+            a = ir_wrap_narrow(f, ir_value(f, &lv), lv.ty);
+            rv = ir_expr(f, e->b, 0);
+            b = ir_wrap_narrow(f, ir_value(f, &rv), rv.ty);
+            if (IR_FAILED) {
+                return ir_make(-1, IRV_RVAL, o.ty);
+            }
+            ty = ir_arith_ty(lv.ty, rv.ty);
+            return ir_make(ir_store(f, &o, ir_node(f, kind, op, ir_type_tok(ty), -1, 0, a, b, -1)),
+                IRV_RVAL, o.ty);
+        }
         v = ir_expr(f, e->b, 0);
         b = ir_value(f, &v);
         return ir_make(ir_store(f, &o, b), IRV_RVAL, o.ty);
+    case NK_COND: { /* 三目：BIN sub=-1（a=条件, b=则, c=否），三段各取值节点 */
+        IrVal cv, tv, ev;
+        CType *ty;
+        int c;
+        cv = ir_expr(f, e->a, 0);
+        a = ir_value(f, &cv);
+        tv = ir_expr(f, e->b, 0);
+        b = ir_value(f, &tv);
+        ev = ir_expr(f, e->c, 0);
+        c = ir_value(f, &ev);
+        if (IR_FAILED) {
+            return ir_make(-1, IRV_RVAL, ity);
+        }
+        ty = ir_cond_ty(tv.ty, ev.ty);
+        return ir_make(ir_node(f, "BIN", "-1", ir_type_tok(ty), -1, 0, a, b, c), IRV_RVAL, ty);
+    }
+    case NK_NAMEDCAST: { /* 强转：CONV(种类, 目标类型) */
+        IrVal av;
+        CType *to = e->ty;
+        const char *ck;
+        int a;
+        if (e->dc_kind && e->dc_kind != 1) {
+            ir_fail("带 RTTI 的 dynamic_cast");
+            return ir_make(-1, IRV_RVAL, to ? to : ity);
+        }
+        av = ir_expr(f, e->a, 0);
+        a = ir_value(f, &av);
+        if (IR_FAILED || !to) {
+            return ir_make(-1, IRV_RVAL, ity);
+        }
+        ck = ir_conv_kind(av.ty, to);
+        if (!ck) {
+            ir_fail("该强转的类型对");
+            return ir_make(-1, IRV_RVAL, to);
+        }
+        return ir_make(ir_node(f, "CONV", ck, ir_type_tok(to), -1, 0, a, -1, -1), IRV_RVAL, to);
+    }
+    case NK_INCDEC: /* 值位置的 ++/--：C 前端不走 HIR 路径（语句位置的在 cpp_ir_stmt.c） */
+        ir_fail("值位置的 ++/--");
+        return ir_make(-1, IRV_RVAL, ity);
     case NK_BIN:
         if (e->call) {
             return ir_expr(f, e->call, want_ref);
@@ -286,11 +443,21 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
             ir_fail("该二元运算符");
             return ir_make(-1, IRV_RVAL, ity);
         }
-        v = ir_expr(f, e->a, 0);
-        a = ir_value(f, &v);
-        v = ir_expr(f, e->b, 0);
-        b = ir_value(f, &v);
-        return ir_make(ir_node(f, kind, op, "int", -1, 0, a, b, -1), IRV_RVAL, ity);
+        {
+            IrVal av, bv;
+            CType *ty = ity;
+            av = ir_expr(f, e->a, 0);
+            a = ir_wrap_narrow(f, ir_value(f, &av), av.ty);
+            bv = ir_expr(f, e->b, 0);
+            b = ir_wrap_narrow(f, ir_value(f, &bv), bv.ty);
+            if (IR_FAILED) {
+                return ir_make(-1, IRV_RVAL, ity);
+            }
+            if (!strcmp(kind, "BIN") && strcmp(op, "AND") && strcmp(op, "OR")) {
+                ty = ir_arith_ty(av.ty, bv.ty); /* ICMP 与 && / || 的结果恒 int */
+            }
+            return ir_make(ir_node(f, kind, op, ir_type_tok(ty), -1, 0, a, b, -1), IRV_RVAL, ty);
+        }
     case NK_UN:
         if (!e->s) {
             ir_bug("一元运算缺算符");
@@ -319,7 +486,7 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
         }
         v = ir_expr(f, e->a, 0);
         a = ir_value(f, &v);
-        return ir_make(ir_node(f, "UN", op, "int", -1, 0, a, -1, -1), IRV_RVAL, ity);
+        return ir_make(ir_node(f, "UN", op, ir_type_tok(v.ty), -1, 0, a, -1, -1), IRV_RVAL, v.ty);
     default:
         ir_fail("该表达式种类");
     }

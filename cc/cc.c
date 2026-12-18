@@ -14679,6 +14679,40 @@ static void hr_brtrue(HirNode *c, const char *lbl){
     CG.TDN=base;
 }
 
+/* 操作数对齐（typed-hir.md R5；未决 1 已定「转换一律落显式节点」）：BIN/ICMP 两操作数里 char 系与
+ * _Bool 的整数提升。公共类型 = 两操作数各按 cond_arm_type 提升后的常用算术转换，且须是字宽整数。
+ * 只收恒落栈的窄类型，产物字节不变：它们进不了发射器的快捷形态（x=x±c 捷径要求局部常驻、乘法
+ * 强度削减只认常量操作数），发射器对 CONV 的 NONE/EXT 是直通，type_is_uint_t 对它们恒假。
+ * 常量操作数不动。short/enum 可常驻、ushort 按无符号参与符号性判定、同表示的 int/unsigned/long
+ * 互转还没有节点：这些归 M3-10 F4，这里不碰。 */
+static HirNode *hr_promote_op(HirCtx *hc, HirNode *x, Type *ct){
+    int kind;
+    if(!x || !x->ty || !ct || x->op == H_CONST) return x;
+    if(!(is_char_t(x->ty) || type_kind(x->ty) == TY_BOOL)) return x;
+    if(type_kind(x->ty) == type_kind(ct)) return x;
+    kind = hir_conv_classify(x->ty, ct, H_CTX_CAST);
+    if(kind != H_CONV_NONE && kind != H_CONV_EXT) return x;
+    return hir_conv(hc, kind, ct, x);
+}
+
+static void hr_align_operands(HirCtx *hc, HirNode **pa, HirNode **pb){
+    HirNode *a = *pa, *b = *pb;
+    Type *ct;
+    TypeKind ck;
+    int na, nb;
+    if(!a || !b || !a->ty || !b->ty) return;
+    na = is_char_t(a->ty) || type_kind(a->ty) == TY_BOOL;
+    nb = is_char_t(b->ty) || type_kind(b->ty) == TY_BOOL;
+    if(!na && !nb) return;
+    ct = type_usual_arith(CX.types, cond_arm_type(a->ty), cond_arm_type(b->ty));
+    if(!ct || type_is_error(ct)) return;
+    ck = type_kind(ct);
+    if(ck != TY_INT && ck != TY_UINT && ck != TY_LONG && ck != TY_ULONG
+       && ck != TY_LLONG && ck != TY_ULLONG) return;
+    *pa = hr_promote_op(hc, a, ct);
+    *pb = hr_promote_op(hc, b, ct);
+}
+
 static HirNode *hr_lower(Node *n, HirCtx *hc){
     if(n->k==N_NUM){
         HirWord w;
@@ -14893,6 +14927,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         int cmp=hir_cmp_op(n->s);
         HirNode *a=hr_lower(n->l,hc), *b=hr_lower(n->r,hc);
         if(!a||!b) return NULL;
+        hr_align_operands(hc,&a,&b);      /* R5：char 系/_Bool 操作数的整数提升落显式 CONV */
         if(cmp>=0){
             HirNode *cnode=hir_cmp(hc,0,cmp,a,b);
             if(cnode) cnode->ty=type_basic(CX.types,TY_INT);   /* 比较结果恒为 int（DEF-FCMP-TYPE-01） */
@@ -15525,12 +15560,16 @@ static int hirl_tytok(const char *s, Type **out){
 }
 
 /* ---- 模块级行：STRUCT / STR / GLOB ---- */
-/* 完整的对象类型（可作字段/槽/返回值）：非 void、非函数、尺寸非 0（未完成的结构体尺寸为 0）。 */
+/* 完整的对象类型（可作字段/槽/返回值）：非 void、非函数。结构体/联合看 complete 标志——空结构体
+ * （`struct X {}`）尺寸是 0 但完整，C 路径照样给它开槽（2026-12-18 X1-T0b-2 全语料扫描：test55 的
+ * 模板特化类是空类，按「尺寸非 0」判会误拒）；其余种类未完成的尺寸为 0。 */
 static int hirl_obj_ty_ok(Type *t){
     TypeKind k;
+    TypeStruct *sd;
     if(!t) return 0;
     k = type_kind(t);
     if(k == TY_VOID || k == TY_FUNC || k == TY_ERROR) return 0;
+    if(k == TY_STRUCT || k == TY_UNION){ sd = type_struct_info(t); return sd && sd->complete; }
     return type_size(t) != 0;
 }
 
@@ -15766,6 +15805,32 @@ static int hirl_node_sub(int op, const char *s, int *out){
     return 0;
 }
 
+/* 装载侧的形态检查：语句节点的子节点有无、私有编码的取值域。hir_verify 只管类型（T0a 最小集），
+ * 结构在这里把关——越域的 sub、多余的子节点以前被静默接受（EVAL sub=3、DEFAULT 带常量都能编出产物；
+ * 2026-12-18 X1-T0b-2 的畸形负例抓到）。取值域见 cc/hir.h「X1 HIR 1 模块文本契约」。 */
+static int hirl_shape_ok(const HirNode *n){
+    int op = n->op, sub = n->sub;
+    if(op < H_STMT_BASE) return 1;                   /* 值节点的结构由构造器保证 */
+    switch(op){
+    case H_S_SEQ: return 1;                          /* 空链 = SEQ(NULL, NULL) */
+    case H_S_IF: return n->a != NULL && n->b != NULL;
+    case H_S_LOOP:                                   /* 条件恒非空（没有条件时写常量 1）；sub 只有两种循环形态 */
+        return n->a != NULL && n->b != NULL && (sub == H_LOOP_WHILE || sub == H_LOOP_DO_WHILE);
+    case H_S_SWITCH: return n->a != NULL && n->b != NULL;
+    case H_S_CASE: return n->a != NULL && n->a->op == H_CONST && n->b != NULL && n->c == NULL;
+    case H_S_DEFAULT: return n->a == NULL && n->b != NULL && n->c == NULL;
+    case H_S_BREAK:
+    case H_S_CONTINUE: return n->a == NULL && n->b == NULL && n->c == NULL;
+    case H_S_RETURN: return n->b == NULL && n->c == NULL;
+    case H_S_STORE: return n->a != NULL && n->b != NULL && (sub == 0 || sub == 1);
+    case H_S_EVAL:                                    /* 弃值：sub=0、无步长；++/--：sub=1 前置 / 2 后置，u.slot=±1 */
+        if(n->a == NULL) return 0;
+        if(sub == 0) return n->u.slot == -1;
+        return (sub == 1 || sub == 2) && (n->u.slot == 1 || n->u.slot == -1);
+    default: return 1;
+    }
+}
+
 /* 带符号 64 位十进制 → HirWord（符号单列、lo 为绝对值）。-(v+1)+1 的写法避开 LLONG_MIN 取负溢出；
  * 超出 64 位由 hirl_num 拒绝（T0b 数值小）。 */
 static void hirl_word(long long v, HirWord *w){
@@ -15885,6 +15950,7 @@ static int hirl_node_line(HirlRec *rec, char *tok[], int n){
         if(hx){ hx->ty = ty0; hx->sub = sub; }
     }
     if(!hx) return 0;
+    if(!hirl_shape_ok(hx)) return 0;                 /* 子节点有无、私有编码的取值域 */
     if(ai >= 0) to[nt++] = (int)ai;
     if(bi >= 0) to[nt++] = (int)bi;
     if(ci >= 0) to[nt++] = (int)ci;

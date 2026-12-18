@@ -102,6 +102,43 @@ char *l_body_scope(Node *s, LowerCtx *c, int is_const, int brk, int cont) {
     return lo_printf("{ %s %s}", inner, dt);
 }
 
+/* X1-T0b-2：析构序列的结构化读取（HIR 生产者用；走法与 l_scope_dtors / l_live_dtors /
+ * l_exit_dtors 相同）。mode 取 L_DTOR_SCOPE（只取 c->dtors 一层）、L_DTOR_LIVE（向上取到根）、
+ * L_DTOR_EXIT（向上取到 boundary 层，含）。返回条数；*out 指向按析构序排好的条目表
+ * （各层内逆构造序、内层先），下一次调用前有效。EXIT 找不到 boundary 时 l_bug。 */
+static LDtorEnt *DT_ENT;
+static int DT_N, DT_CAP;
+
+int l_dtor_list(LowerCtx *c, int mode, LDtor *boundary, const LDtorEnt **out) {
+    int hit = 0;
+    DT_N = 0;
+    for (LDtor *s = c ? c->dtors : NULL; s; s = s->parent) {
+        int m = 0, base, k;
+        Node *n;
+        for (n = s->head; n; n = n->next) m++;
+        if (DT_N + m > DT_CAP) {
+            int nc = DT_CAP ? DT_CAP * 2 : 16;
+            while (nc < DT_N + m) nc *= 2;
+            DT_ENT = realloc(DT_ENT, sizeof(LDtorEnt) * (size_t)nc);
+            if (!DT_ENT) l_bug("析构序列表内存");
+            DT_CAP = nc;
+        }
+        base = DT_N;
+        k = base + m - 1;                   /* 逆构造序：整层留位后从尾往前填 */
+        for (n = s->head; n; n = n->next, k--) {
+            DT_ENT[k].store = n->s;
+            DT_ENT[k].ckey = n->s2;
+            DT_ENT[k].flag = n->mname;
+        }
+        DT_N += m;
+        if (mode == L_DTOR_SCOPE) break;
+        if (mode == L_DTOR_EXIT && s == boundary) { hit = 1; break; }
+    }
+    if (mode == L_DTOR_EXIT && !hit) l_bug("break/continue 无循环/switch 边界");
+    *out = DT_ENT;
+    return DT_N;
+}
+
 LStore *l_store_child(LStore *parent) {
     LStore *s = calloc(1, sizeof(LStore));
     s->parent = parent;

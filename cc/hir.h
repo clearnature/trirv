@@ -282,7 +282,7 @@ int hir_selftest(void);
  * 私有编码（与 C 前端 hir_tree_lower 一致，仅借用既有字段/枚举，不扩节点）：
  *   H_S_STORE.sub=1   地址来自解引用值（否则按局部/全局/成员地址分支）
  *   H_S_STORE.c 非空  声明初始化标记（赋值语句为 NULL；非空值取局部节点）
- *   H_S_EVAL.sub=1/2  语句位置前置/后置 ++--；u.slot=±1 步长
+ *   H_S_EVAL.sub=1/2  语句位置前置/后置 ++--；u.slot=±1 步长（弃值求值 sub=0、slot=-1）
  *   H_CONST.sub=-1    sizeof 折叠（发射器不走常量缓存快路径）
  *   H_BIN.sub=-1      三目（a=cond,b=then,c=els）；H_BIN.sub=-2 = rwcopy 包装（&*p）
  *   H_CALL.sub=1      间接调用；u.call.args 已按形参类型转换
@@ -294,6 +294,9 @@ int hir_selftest(void);
  * （子节点 id < 自身 id）；FUNC 记录的顺序就是输出顺序（C 前端的生成序不等于输出序：
  * 引用后定义的函数会被推迟生成，但仍按 SYM.FNS 下标输出）；HirFunction.fty 在文本里不带，装载校验按 fty=NULL
  * （与 C 前端 hr_build_slots 同口径，T9 的 return 兼容检查由生成侧隐式转换规则承担）。
+ * 操作数对齐（R5，V1：表示相同的转换一律落显式节点）：BIN（算术、&&、||）与 ICMP 两侧里
+ * char 系/_Bool 的非常量操作数各包一层 CONV EXT int（两前端同口径：C 前端 hr_lower 的
+ * hr_align_operands、X1 生产者的 ir_wrap_narrow）；三目与一元不对齐。
  * GLOB.hex 为该对象最终数据字节；STR 字节由消费者在 assign_glob_addrs 之后按文本
  * 顺序追加到 STRSEG（全局先、函数后，与 strings_layout 同序）；H_SYM 里的串符号名
  * 写作 __strh_<模块内下标>，消费端解析时加导入串偏移 HIR_STR_BASE。
@@ -301,7 +304,13 @@ int hir_selftest(void);
  * 实参越界、前向或自引用；NODE 表里有从 ROOT 不可达的节点（多建的节点不进产物，却会混进计数、
  * 掩盖两轨 HIR 不同形）；MEMBER 的基址不是指向完整 struct/union 的指针、偏移处没有字段或
  * 字段类型与 ty 不符；STRUCT 的字段不是完整对象类型（void、未完成的结构体）、偏移与自然布局
- * 不符、字段重名；SLOT/FUNC 的类型不完整、SLOT 欠对齐；形参重名、FUNC/GLOB 重名、
- * NODE/PARAM 序号错位；RETURN 与返回类型不自洽（void 函数带回值 / 非 void 函数不带值）。 */
+ * 不符、字段重名；SLOT/FUNC 的类型不完整（聚合体按 complete 标志判：空结构体的对象是合法的槽；
+ * 不以 type_size≠0 代替——T0b-2 全语料扫描抓到模板特化出的空类被误拒）、SLOT 欠对齐；形参重名、
+ * FUNC/GLOB 重名、NODE/PARAM 序号错位；RETURN 与返回类型不自洽（void 函数带回值 / 非 void 函数不带值）；
+ * 语句节点的结构与私有编码的取值域（cc/cc.c hirl_shape_ok；hir_verify 只管类型）：IF / LOOP /
+ * SWITCH / STORE 缺子节点，CASE 的常量位不是 CONST，DEFAULT 带常量，BREAK / CONT / RETURN
+ * 带多余子节点，LOOP 的 sub 不是 WHILE / DO，STORE 的 sub 不是 0 / 1，EVAL 的 sub 不在
+ * {0,1,2} 或步长不在 {-1,+1}——越域的编码以前被静默接受（EVAL sub=3、DEFAULT 带常量都能
+ * 编出产物；T0b-2 的畸形负例抓到）。 */
 
 #endif /* TRIRV_HIR_H */

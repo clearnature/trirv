@@ -1,28 +1,45 @@
 /* cpp_ir_stmt.c —— X1 生产者：函数帧与语句（M4 领地，RFC-M4-02）。
  *
- * 上下文搭法镜像 emit_methods / l_emit_ctors / emit_free_funcs / build_main（cpp_lower_tu.c、
- * cpp_lower_ctor.c），语句形态镜像 l_stmts / l_stmt1 / l_ret_stmt（cpp_lower_stmt.c）——
- * 也就是 C 前端解析降级 C 之后得到的 HIR：
+ * 上下文搭法镜像 emit_methods / l_emit_ctors / l_emit_dtor / emit_free_funcs / build_main
+ * （cpp_lower_tu.c、cpp_lower_ctor.c），语句形态镜像 l_stmt / l_stmt1 / l_body_scope /
+ * l_ret_stmt / hoist_pre（cpp_lower_stmt.c）与 l_switch_stmt（cpp_lower_switch.c）——也就是
+ * C 前端解析降级 C 之后得到的 HIR：
  *   声明无初值   → 空 SEQ（声明在 C 路径里是空语句）
- *   声明带初值   → STORE(a=LOCAL, b=初值, c=同一个 LOCAL)；初值含调用时拆两步（空 SEQ + 赋值）
- *   构造语句     → EVAL(CALL(ctor, FRAME(槽), 实参…))，存储已由前导提升
- *   表达式语句   → 赋值：STORE 即语句；其余：EVAL(值)
- *   return       → RETURN(值 | 空)；引用返回取地址形态
- *   if           → IF(条件, 则链, 否链)；体是子作用域里的语句链
+ *   声明带初值   → STORE(a=LOCAL, b=初值, c=同一个 LOCAL)；初值含调用时拆两步（空 SEQ + 赋值）；
+ *                  指针 + new → 单条带标记的 STORE，其后是构造调用语句
+ *   构造语句     → EVAL(CALL(ctor, FRAME(槽), 实参…))，存储已由前导提升；类有析构则登记到本作用域
+ *   表达式语句   → 赋值：STORE 即语句；++/--：EVAL(sub=1 前置 / 2 后置, slot=±1)；其余：EVAL(值)
+ *   delete       → EVAL(CALL(X_dtor, p))、EVAL(CALL(T_delete | __tri_delete, p))，各取一次 p 的值
+ *   return       → RETURN(值 | 空)；引用返回取地址形态；有活跃析构时
+ *                  int __ret_tmp_N = 值; 析构…; return __ret_tmp_N;
+ *   if           → IF(条件, 则链, 否链)
+ *   while        → LOOP WHILE(条件, 体)
+ *   for          → [初始化语句] LOOP WHILE(条件 | 常量 1, 体, 步骤语句 | 空 SEQ)
+ *   switch       → SWITCH(控制值, SEQ(CASE(常量, 臂链) …, DEFAULT(臂链)…))
+ *   break/continue → 到边界作用域（含）的逆序析构后 BREAK / CONT
+ *   作用域退出   → 本作用域对象逆构造序析构；函数体作用域的析构只在函数不以 return 收尾时发
  * 语句链左深：SEQ(prev, cur)，首条语句就是链根；空链 = SEQ(NULL, NULL)。
+ * 作用域：块 / 单语句体 / for 的初始化作用域 / switch 臂 各下一层（存储名链、析构链、名字作用域、
+ * 槽可见帧），与 l_stmt1 的 LowerCtx 副本同构；循环体与 switch 臂登记 break/continue 边界。
  * 帧槽顺序 = 形参 → 提升的 RAII 存储（按存储名排序）→ 普通局部（声明出现序），与降级 C
  * 的声明序一致。 */
 #include "cpp_ir.h"
 #include <stdlib.h>
 #include <string.h>
 
-static int ir_stmt_one(IrFn *f, Node *s, int is_const);
-static int ir_body(IrFn *f, Node *s, int is_const);
+static int ir_stmt(IrFn *f, int root, Node *s, int is_const);
+static int ir_stmt1(IrFn *f, int root, Node *s, int is_const);
+static int ir_body_scope(IrFn *f, Node *s, int is_const, int brk, int cont);
+static void ir_emit_dtors(IrFn *f, int *root, int mode, LDtor *boundary);
 
 /* 表达式的值节点（值语境；引用变量读 (*r)、成员/全局读 LOAD） */
 static int ir_val(IrFn *f, Node *e) {
     IrVal v = ir_expr(f, e, 0);
     return ir_value(f, &v);
+}
+
+static int ir_empty_seq(IrFn *f) {
+    return ir_node(f, "SEQ", "-", "-", -1, 0, -1, -1, -1);
 }
 
 static void ir_reserve(IrFn *f) {
@@ -58,6 +75,14 @@ int ir_node(IrFn *f, const char *op, const char *sub, const char *ty, int slot,
     return id;
 }
 
+int ir_const(IrFn *f, long long v) {
+    return ir_node(f, "CONST", "-", "int", -1, v, -1, -1, -1);
+}
+
+int ir_is_const(IrFn *f, int id) {
+    return id >= 0 && id < f->n && !strcmp(f->nd[id].op, "CONST");
+}
+
 int ir_sym(IrFn *f, const char *name, const char *ty) {
     int id = ir_node(f, "SYM", "-", ty, -1, 0, -1, -1, -1);
     f->nd[id].name = name;
@@ -84,15 +109,25 @@ int ir_chain(IrFn *f, int prev, int cur) {
     return ir_node(f, "SEQ", "-", "-", -1, 0, prev, cur, -1);
 }
 
-/* 引用在降级 C 里是指针槽 */
-static CType *ir_decl_ty(CType *ty) {
+CType *ir_decl_ty(CType *ty) {
     return (ty && ctype_is_ref(ty)) ? ctype_ptr(ctype_pointee(ty)) : ty;
 }
 
+/* ---- 作用域帧与槽 ---- */
+
+static int ir_frame_live(IrFn *f, int fr) {
+    for (int x = f->fr_cur; x >= 0; x = f->fr_parent[x]) {
+        if (x == fr) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 void ir_fn_open(IrFn *f, Scope *root, const char *name, CType *ret) {
-    memset(f, 0, sizeof *f);
     int k = ret ? type_kind(ret) : TY_VOID;
 
+    memset(f, 0, sizeof *f);
     f->name = name;
     f->ret = ret;
     f->ret_void = k == TY_VOID;
@@ -103,6 +138,9 @@ void ir_fn_open(IrFn *f, Scope *root, const char *name, CType *ret) {
     f->lc.eh_flag = GS->eh_flag;
     f->lc.store = l_store_child(NULL);
     f->lc.dtors = l_dtor_child(NULL);
+    f->fr_parent[0] = -1;
+    f->nfr = 1;
+    f->fr_cur = 0;
 }
 
 void ir_fn_param(IrFn *f, const char *name, CType *ty) {
@@ -119,38 +157,71 @@ void ir_fn_param(IrFn *f, const char *name, CType *ty) {
         ir_fail("按值传递的类类型形参");
         return;
     }
-    if (k == TY_CHAR || k == TY_BOOL) {
-        ir_fail("char / bool 槽");
-        return;
-    }
     sema_sc_declare(f->lc.sc, name, ty);
     f->pnames[f->nparams++] = name;
     ir_new_slot(f, name, dty);
 }
 
 int ir_new_slot(IrFn *f, const char *name, CType *ty) {
-    int k = ty ? type_kind(ty) : TY_INT;
-
     if (f->nslots >= IR_MAXSLOTS) {
         ir_fail("帧槽数超限");
         return -1;
     }
-    if (k == TY_CHAR || k == TY_BOOL) {
-        ir_fail("char / bool 槽");
-        return -1;
-    }
     f->slots[f->nslots].ty = ty;
     f->slots[f->nslots].name = name;
+    f->slots[f->nslots].frame = f->fr_cur;
     return f->nslots++;
 }
 
 int ir_find_slot(IrFn *f, const char *name) {
     for (int i = f->nslots - 1; i >= 0; i--) {
-        if (!strcmp(f->slots[i].name, name)) {
+        if (!strcmp(f->slots[i].name, name) && ir_frame_live(f, f->slots[i].frame)) {
             return i;
         }
     }
     return -1;
+}
+
+/* 作用域各下一层：存储名链、析构链、名字作用域、槽可见帧；brk / cont 时本层登记为跳转边界。 */
+typedef struct {
+    LStore *store;
+    LDtor *dtors, *brk, *cont;
+    Scope *sc;
+    int frame;
+} IrScopeSave;
+
+static int ir_scope_push(IrFn *f, IrScopeSave *sv, int brk, int cont) {
+    sv->store = f->lc.store;
+    sv->dtors = f->lc.dtors;
+    sv->brk = f->lc.break_at;
+    sv->cont = f->lc.cont_at;
+    sv->sc = f->lc.sc;
+    sv->frame = f->fr_cur;
+    if (f->nfr >= IR_MAXFRAMES) {
+        ir_fail("作用域嵌套超限");
+        return 0;
+    }
+    f->fr_parent[f->nfr] = f->fr_cur;
+    f->fr_cur = f->nfr++;
+    f->lc.store = l_store_child(sv->store);
+    f->lc.dtors = l_dtor_child(sv->dtors);
+    f->lc.sc = sema_scope_new(sv->sc);
+    if (brk) {
+        f->lc.break_at = f->lc.dtors;
+    }
+    if (cont) {
+        f->lc.cont_at = f->lc.dtors;
+    }
+    return 1;
+}
+
+static void ir_scope_pop(IrFn *f, IrScopeSave *sv) {
+    f->lc.store = sv->store;
+    f->lc.dtors = sv->dtors;
+    f->lc.break_at = sv->brk;
+    f->lc.cont_at = sv->cont;
+    f->lc.sc = sv->sc;
+    f->fr_cur = sv->frame;
 }
 
 static void ir_fn_close(IrFn *f) {
@@ -186,6 +257,177 @@ static void ir_fn_close(IrFn *f) {
     f->n = f->cap = 0;
 }
 
+/* ---- 析构 ---- */
+
+/* X_dtor(&存储)：存储必须在某个可见帧里有槽（前导提升的 RAII 存储或本作用域的声明）。 */
+static int ir_dtor_call(IrFn *f, const char *store, const char *ckey) {
+    int slot = ir_find_slot(f, store), callee, frame;
+
+    if (slot < 0) {
+        ir_fail("析构的对象没有帧槽");
+        return -1;
+    }
+    callee = ir_sym(f, lo_printf("%s_dtor", l_flat(ckey)), "ptr(void)");
+    frame = ir_node(f, "FRAME", "-", lo_printf("ptr(%s)", ir_type_tok(f->slots[slot].ty)),
+        slot, 0, -1, -1, -1);
+    return ir_node(f, "EVAL", "-", "-", -1, 0,
+        ir_call_node(f, "void", callee, &frame, 1), -1, -1);
+}
+
+static void ir_emit_dtors(IrFn *f, int *root, int mode, LDtor *boundary) {
+    const LDtorEnt *ent;
+    int n = l_dtor_list(&f->lc, mode, boundary, &ent);
+
+    for (int i = 0; i < n && !IR_FAILED; i++) {
+        if (ent[i].flag) {
+            ir_fail("带构造标志的析构（异常路径）");
+            return;
+        }
+        *root = ir_chain(f, *root, ir_dtor_call(f, ent[i].store, ent[i].ckey));
+    }
+}
+
+/* ---- new ---- */
+
+/* 分配调用 __tri_new(sizeof(struct X))：sizeof 是折叠常量（CONST sub=-1），调用结果是 void *。 */
+int ir_alloc_call(IrFn *f, const char *ckey) {
+    ClassInfo *ci = ckey ? sema_find_class(GS, ckey) : NULL;
+    int callee, sz;
+
+    if (!ci) {
+        ir_bug("new 的类未登记");
+    }
+    callee = ir_sym(f, ci->has_op_new ? lo_printf("%s_new", l_flat(ci->key)) : "__tri_new",
+        "ptr(void)"); /* l_alloc_expr：类专属 operator new 接管，否则 __tri_new */
+    sz = ir_node(f, "CONST", "-1", "int", -1, ir_type_size(ctype_class(ci->key, 0)), -1, -1, -1);
+    return ir_call_node(f, "ptr(void)", callee, &sz, 1);
+}
+
+/* new 之后的构造调用 X_ctor(p, 实参…)：被调符号节点在前，self 是 p 的值（槽 slot 的 LOCAL） */
+static int ir_ctor_after_new(IrFn *f, Node *nw, int slot) {
+    int args[IR_MAXARGS];
+    int nargs = 0, callee;
+
+    callee = ir_sym(f, l_ctor_fname(nw->s, nw->sig), "ptr(void)");
+    args[nargs++] = ir_node(f, "LOCAL", "-", ir_type_tok(f->slots[slot].ty), slot, 0, -1, -1, -1);
+    for (Node *a = nw->items; a; a = a->next) {
+        if (nargs >= IR_MAXARGS) {
+            ir_fail("构造实参数超限");
+            return -1;
+        }
+        args[nargs++] = ir_val(f, a);
+    }
+    return ir_node(f, "EVAL", "-", "-", -1, 0,
+        ir_call_node(f, "void", callee, args, nargs), -1, -1);
+}
+
+/* ---- 物化临时量（hoist_pre，非 EH）---- */
+
+/* hoist_pre 的一种物化，展开成 1–2 条 C 语句，逐条接到 root；临时量登记在当前名字作用域。
+ * 返回接好之后的新链根。 */
+static int ir_hoist_one(IrFn *f, int root, Node *h) {
+    const char *tn = h->s;
+    Node *e = h->a;
+    ClassInfo *ci;
+    CType *ty;
+    int slot, lhs;
+
+    if (!e || !tn) {
+        ir_bug("物化清单缺名或缺表达式");
+    }
+    if (e->sty && type_kind(e->sty) == TY_STRUCT) {
+        /* struct X tn; X_ctor(&tn, 实参…); —— 带参构造的类类型临时量 */
+        int callee, frame;
+        int args[IR_MAXARGS];
+        int nargs = 0;
+
+        if (!(e->k == NK_FREECALL && e->sig && e->sig->k == NK_CTOR)) {
+            ir_fail("按值物化的类类型临时量"); /* struct X tn; tn = expr; 是聚合体拷贝 */
+            return root;
+        }
+        ci = sema_find_class(GS, e->s);
+        if (!ci) {
+            ir_bug("物化的类未登记");
+        }
+        if (!ir_gate_call_shape(f, 1, e->items)) {
+            ir_gate_fail();
+            return root;
+        }
+        ty = ctype_class(ci->key, 0);
+        sema_sc_declare(f->lc.sc, tn, ty);
+        slot = ir_new_slot(f, tn, ty);
+        if (slot < 0) {
+            return root;
+        }
+        root = ir_chain(f, root, ir_empty_seq(f));
+        callee = ir_sym(f, l_ctor_fname(e->s, e->sig), "ptr(void)");
+        frame = ir_node(f, "FRAME", "-", lo_printf("ptr(%s)", ir_type_tok(ty)), slot, 0, -1, -1, -1);
+        args[nargs++] = frame;
+        for (Node *a = e->items; a; a = a->next) {
+            if (nargs >= IR_MAXARGS) {
+                ir_fail("构造实参数超限");
+                return root;
+            }
+            args[nargs++] = ir_val(f, a);
+        }
+        return ir_chain(f, root, ir_node(f, "EVAL", "-", "-", -1, 0, ir_call_node(f, "void", callee, args, nargs), -1, -1));
+    }
+    if (e->k == NK_NEW) {
+        /* struct X *tn = __tri_new(sizeof(struct X)); [X_ctor(tn, 实参…);] */
+        ci = sema_find_class(GS, e->s);
+        if (!ci) {
+            ir_bug("new 的类未登记");
+        }
+        ty = ctype_ptr(ctype_class(ci->key, 0));
+        if (!ir_gate_newdecl(f, e)) {
+            ir_gate_fail();
+            return root;
+        }
+        sema_sc_declare(f->lc.sc, tn, ty);
+        slot = ir_new_slot(f, tn, ty);
+        if (slot < 0) {
+            return root;
+        }
+        lhs = ir_node(f, "LOCAL", "-", ir_type_tok(ty), slot, 0, -1, -1, -1);
+        root = ir_chain(f, root, ir_node(f, "STORE", "-", "-", -1, 0, lhs, ir_alloc_call(f, e->s), lhs));
+        if (e->sig) {
+            root = ir_chain(f, root, ir_ctor_after_new(f, e, slot));
+        }
+        return root;
+    }
+    if (e->sty && type_kind(e->sty) == TY_PTR) {
+        ir_fail("指针类型的临时量（引用变量物化）");
+        return root;
+    }
+    /* 标量：int tn; tn = expr;（含调用）/ const int tn = expr; */
+    if (!(l_has_call(e) ? ir_gate_assign_local(f, tn, ctype_int(0), e)
+                        : ir_gate_decl(f, ctype_int(0), e))) {
+        ir_gate_fail();
+        return root;
+    }
+    ty = ctype_int(0);
+    sema_sc_declare(f->lc.sc, tn, ty);
+    slot = ir_new_slot(f, tn, ty);
+    if (slot < 0) {
+        return root;
+    }
+    if (l_has_call(e)) {
+        root = ir_chain(f, root, ir_empty_seq(f));
+    }
+    lhs = ir_node(f, "LOCAL", "-", ir_type_tok(ty), slot, 0, -1, -1, -1);
+    return ir_chain(f, root, ir_node(f, "STORE", "-", "-", -1, 0, lhs, ir_val(f, e), l_has_call(e) ? -1 : lhs));
+}
+
+/* l_stmt 的物化前导（非 EH）：hoist_pre 的各份物化在语句之前，逐条接链。 */
+static int ir_hoists(IrFn *f, int root, Node *s) {
+    for (Node *h = s->hoists; h && !IR_FAILED; h = h->next) {
+        root = ir_hoist_one(f, root, h);
+    }
+    return root;
+}
+
+/* ---- 前导与语句 ---- */
+
 /* 前导：RAII 存储提升（l_ctor_prelude 负责命名与排序；声明串丢弃，声明在 C 路径里是空语句）。 */
 static int ir_prelude(IrFn *f, Node *body) {
     const char **vars, **cls;
@@ -193,56 +435,106 @@ static int ir_prelude(IrFn *f, Node *body) {
 
     l_ctor_prelude(body);
     n = l_ctor_prelude_table(&vars, &cls);
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < n && !IR_FAILED; i++) {
         ClassInfo *ci = sema_find_class(GS, cls[i]);
         if (!ci) {
             ir_bug("提升对象的类未登记");
         }
-        if (ci->dtor) {
-            ir_fail("带析构的对象");
-        }
         ir_new_slot(f, vars[i], ctype_class(ci->key, 0));
-        root = ir_chain(f, root, ir_node(f, "SEQ", "-", "-", -1, 0, -1, -1, -1));
+        root = ir_chain(f, root, ir_empty_seq(f));
     }
     return root;
 }
 
 int ir_stmts(IrFn *f, int root, Node *body, int is_const) {
-    for (Node *s = body; s; s = s->next) { /* 逐条并入：链节点的建立序 = 语句序 */
-        root = ir_chain(f, root, ir_stmt_one(f, s, is_const));
+    for (Node *s = body; s && !IR_FAILED; s = s->next) { /* 逐条并入：链节点的建立序 = 语句序 */
+        root = ir_stmt(f, root, s, is_const);
     }
     return root;
 }
 
-/* 块 / 单语句体：子作用域（存储名链与析构链各下一层，镜像 l_body_scope）。 */
-static int ir_body(IrFn *f, Node *s, int is_const) {
-    LStore *st = f->lc.store;
-    LDtor *dt = f->lc.dtors;
+/* l_stmt1 NK_BLOCK：子作用域里逐条语句，退出时逆序析构本层对象；没有任何语句 = 空链。 */
+static int ir_block(IrFn *f, Node *s, int is_const) {
+    IrScopeSave sv;
     int root;
 
-    if (s->k == NK_BLOCK) {
-        return ir_stmts(f, -1, s->items, is_const);
+    if (!ir_scope_push(f, &sv, 0, 0)) {
+        return -1;
     }
-    f->lc.store = l_store_child(st);
-    f->lc.dtors = l_dtor_child(dt);
-    root = ir_stmt_one(f, s, is_const);
-    if (l_scope_dtors(&f->lc)[0]) {
-        ir_fail("作用域退出时的析构");
-    }
-    f->lc.store = st;
-    f->lc.dtors = dt;
-    return root;
-}
-
-static int ir_stmt_one(IrFn *f, Node *s, int is_const) {
-    LowerCtx *c = &f->lc;
-
+    root = ir_stmts(f, -1, s->items, is_const);
+    ir_emit_dtors(f, &root, L_DTOR_SCOPE, NULL);
+    ir_scope_pop(f, &sv);
     if (IR_FAILED) {
         return -1;
     }
-    if (s->hoists) {
-        ir_fail("物化临时量");
+    return root < 0 ? ir_empty_seq(f) : root;
+}
+
+/* l_body_scope：块体且不是循环/switch 体 → 就是块语句；否则下一层作用域（brk/cont 登记边界），
+ * 语句之后拼本层析构——降级文本对这种体一律包 C 花括号，所以析构与语句同链。 */
+static int ir_body_scope(IrFn *f, Node *s, int is_const, int brk, int cont) {
+    IrScopeSave sv;
+    int root;
+
+    if (s->k == NK_BLOCK && !brk && !cont) {
+        return ir_stmt(f, -1, s, is_const);
+    }
+    if (!ir_scope_push(f, &sv, brk, cont)) {
         return -1;
+    }
+    root = ir_stmt(f, -1, s, is_const);
+    ir_emit_dtors(f, &root, L_DTOR_SCOPE, NULL);
+    ir_scope_pop(f, &sv);
+    if (IR_FAILED) {
+        return -1;
+    }
+    return root < 0 ? ir_empty_seq(f) : root;
+}
+
+/* 表达式按语句位置降低（C 前端 hir_expr_chain_lower 对单个表达式的分支）。 */
+int ir_expr_stmt(IrFn *f, Node *e) {
+    IrVal v;
+    int lvid, post;
+
+    if (IR_FAILED || !e) {
+        return -1;
+    }
+    if (!ir_gate_expr_stmt(f, e)) { /* 先过准入门禁，再建节点 */
+        ir_gate_fail();
+        return -1;
+    }
+    if (e->k == NK_ASSIGN && !e->call) {
+        v = ir_expr(f, e, 0); /* 赋值语句：STORE 即语句 */
+        return v.id;
+    }
+    if (e->k == NK_INCDEC) {
+        v = ir_expr(f, e->a, 0); /* 左值出现处：标量局部 = LOCAL，成员/全局 = 地址节点 */
+        if (IR_FAILED) {
+            return -1;
+        }
+        if (v.lv == IRV_LOCAL) {
+            lvid = ir_use(f, &v);
+        } else if (v.lv == IRV_ADDR) {
+            lvid = v.id;
+        } else {
+            ir_fail("++/-- 的左值不是可寻址存储");
+            return -1;
+        }
+        post = e->f1 ? 2 : 1;
+        return ir_node(f, "EVAL", post == 2 ? "2" : "1", "-", e->s && !strcmp(e->s, "--") ? -1 : 1,
+            0, lvid, -1, -1);
+    }
+    v = ir_expr(f, e, 0);
+    return ir_node(f, "EVAL", "-", "-", -1, 0, ir_value(f, &v), -1, -1);
+}
+
+/* l_stmt1：一条语句可能展开成多条 C 语句（两步声明、new + 构造、delete 的两条调用、带析构的
+ * return……），逐条接到 root；返回接好之后的新链根。 */
+static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
+    LowerCtx *c = &f->lc;
+
+    if (IR_FAILED) {
+        return root;
     }
     switch (s->k) {
     case NK_VARDECL: {
@@ -253,8 +545,29 @@ static int ir_stmt_one(IrFn *f, Node *s, int is_const) {
         sema_sc_declare(c->sc, s->s, s->ty); /* 与 l_stmt1 同：先登记再发射 */
         dty = ir_decl_ty(s->ty);
         slot = ir_new_slot(f, s->s, dty);
+        if (slot < 0) {
+            return root;
+        }
         if (!s->a) {
-            return ir_node(f, "SEQ", "-", "-", -1, 0, -1, -1, -1);
+            return ir_chain(f, root, ir_empty_seq(f));
+        }
+        /* 准入门禁：按这条声明在降级 C 里的形态逐种判 */
+        {
+            int gok;
+
+            if (s->ty && ctype_is_ref(s->ty)) {
+                gok = ir_gate_refdecl(f, dty, s->a);
+            } else if (s->ty && type_kind(s->ty) == TY_PTR && s->a->k == NK_NEW) {
+                gok = ir_gate_newdecl(f, s->a);
+            } else if (l_has_call(s->a)) {
+                gok = ir_gate_assign_local(f, s->s, dty, s->a);
+            } else {
+                gok = ir_gate_decl(f, dty, s->a);
+            }
+            if (!gok) {
+                ir_gate_fail();
+                return root;
+            }
         }
         if (s->ty && ctype_is_ref(s->ty)) {
             lhs = ir_node(f, "LOCAL", "-", ir_type_tok(dty), slot, 0, -1, -1, -1);
@@ -264,21 +577,26 @@ static int ir_stmt_one(IrFn *f, Node *s, int is_const) {
                 IrVal av = ir_expr(f, s->a, 0);
                 rhs.id = ir_addr(f, &av);
             }
-            return ir_node(f, "STORE", "-", "-", -1, 0, lhs, rhs.id, lhs);
+            return ir_chain(f, root, ir_node(f, "STORE", "-", "-", -1, 0, lhs, rhs.id, lhs));
         }
-        if (type_kind(dty) == TY_PTR && s->a->k == NK_NEW) {
-            ir_fail("new");
-            return -1;
+        if (s->ty && type_kind(s->ty) == TY_PTR && s->a->k == NK_NEW) {
+            /* struct X *p = __tri_new(sizeof(struct X)); X_ctor(p, 实参…); */
+            lhs = ir_node(f, "LOCAL", "-", ir_type_tok(dty), slot, 0, -1, -1, -1);
+            root = ir_chain(f, root, ir_node(f, "STORE", "-", "-", -1, 0, lhs, ir_alloc_call(f, s->a->s), lhs));
+            if (s->a->sig) {
+                root = ir_chain(f, root, ir_ctor_after_new(f, s->a, slot));
+            }
+            return root;
         }
-        if (l_has_call(s->a)) { /* 两步：T x; x = expr; */
-            int empty = ir_node(f, "SEQ", "-", "-", -1, 0, -1, -1, -1);
+        if (l_has_call(s->a)) { /* 两步：T x; x = expr;（两条语句） */
+            root = ir_chain(f, root, ir_empty_seq(f));
             lhs = ir_node(f, "LOCAL", "-", ir_type_tok(dty), slot, 0, -1, -1, -1);
             val = ir_val(f, s->a);
-            return ir_chain(f, empty, ir_node(f, "STORE", "-", "-", -1, 0, lhs, val, -1));
+            return ir_chain(f, root, ir_node(f, "STORE", "-", "-", -1, 0, lhs, val, -1));
         }
         lhs = ir_node(f, "LOCAL", "-", ir_type_tok(dty), slot, 0, -1, -1, -1);
         val = ir_val(f, s->a);
-        return ir_node(f, "STORE", "-", "-", -1, 0, lhs, val, lhs);
+        return ir_chain(f, root, ir_node(f, "STORE", "-", "-", -1, 0, lhs, val, lhs));
     }
     case NK_CTORSTMT: {
         ClassInfo *ci = sema_find_class(GS, s->s);
@@ -288,13 +606,16 @@ static int ir_stmt_one(IrFn *f, Node *s, int is_const) {
 
         l_store_declare(c, s->s2, store);
         if (ci && ci->dtor) {
-            ir_fail("带析构的对象");
-            return -1;
+            l_dtor_add(c, store, ci->key); /* 登记在本作用域：退出时逆序析构 */
+        }
+        if (!ir_gate_call_shape(f, 1, s->items)) {
+            ir_gate_fail();
+            return root;
         }
         slot = ir_find_slot(f, store);
         if (slot < 0) {
             ir_fail("未提升的构造语句");
-            return -1;
+            return root;
         }
         callee = ir_sym(f, l_ctor_fname(s->s, s->sig), "ptr(void)");
         args[nargs++] = ir_node(f, "FRAME", "-", lo_printf("ptr(%s)", ir_type_tok(f->slots[slot].ty)),
@@ -302,26 +623,40 @@ static int ir_stmt_one(IrFn *f, Node *s, int is_const) {
         for (Node *a = s->items; a; a = a->next) {
             if (nargs >= IR_MAXARGS) {
                 ir_fail("构造实参数超限");
-                return -1;
+                return root;
             }
             args[nargs++] = ir_val(f, a);
         }
-        return ir_node(f, "EVAL", "-", "-", -1, 0,
-            ir_call_node(f, "void", callee, args, nargs), -1, -1);
+        return ir_chain(f, root, ir_node(f, "EVAL", "-", "-", -1, 0, ir_call_node(f, "void", callee, args, nargs), -1, -1));
     }
-    case NK_EXPRSTMT: {
-        IrVal v = ir_expr(f, s->a, 0);
-        if (s->a->k == NK_ASSIGN && !s->a->call) {
-            return v.id; /* 赋值语句：STORE 即语句 */
-        }
-        return ir_node(f, "EVAL", "-", "-", -1, 0, ir_value(f, &v), -1, -1);
-    }
+    case NK_EXPRSTMT:
+        return ir_chain(f, root, ir_expr_stmt(f, s->a));
     case NK_RETURN: {
-        int x = -1;
+        const LDtorEnt *ent;
+        CType *rty;
+        int x = -1, nd, slot = -1, lhs = -1, gok;
         IrVal v;
 
-        if (l_live_dtors(c)[0]) {
-            ir_fail("return 前的析构");
+        /* return &(表达式)：准入门禁在建 __ret_tmp 的槽之前 */
+        if (c->method && c->method->ty && ctype_is_ref(c->method->ty)) {
+            gok = !s->a || (s->a->sty && ctype_is_ref(s->a->sty) ? ir_gate_expr(f, s->a) : ir_gate_addr(f, s->a));
+        } else {
+            gok = ir_gate_return(f, s->a, 0);
+        }
+        if (!gok) {
+            ir_gate_fail();
+            return root;
+        }
+        nd = l_dtor_list(c, L_DTOR_LIVE, NULL, &ent);
+        if (nd > 0) {
+            /* l_ret_stmt：返回值先存进 __ret_tmp_N，析构活跃对象后再返回它。
+             * 声明的 LOCAL 先于右值节点（同声明初始化）；序号在表达式求值期间不会被别处取走 */
+            rty = c->method ? c->method->ty : ctype_int(0);
+            slot = ir_new_slot(f, lo_printf("__ret_tmp_%d", l_ret_seq_next()), ir_decl_ty(rty));
+            if (slot < 0) {
+                return root;
+            }
+            lhs = ir_node(f, "LOCAL", "-", ir_type_tok(f->slots[slot].ty), slot, 0, -1, -1, -1);
         }
         if (!s->a) {
             x = -1;
@@ -332,26 +667,242 @@ static int ir_stmt_one(IrFn *f, Node *s, int is_const) {
         } else {
             x = ir_val(f, s->a);
         }
-        return ir_node(f, "RETURN", "-", "-", -1, 0, x, -1, -1);
+        if (IR_FAILED) {
+            return root;
+        }
+        if (nd == 0) {
+            return ir_chain(f, root, ir_node(f, "RETURN", "-", "-", -1, 0, x, -1, -1));
+        }
+        root = ir_chain(f, root, ir_node(f, "STORE", "-", "-", -1, 0, lhs, x, lhs));
+        ir_emit_dtors(f, &root, L_DTOR_LIVE, NULL);
+        x = ir_node(f, "LOCAL", "-", ir_type_tok(f->slots[slot].ty), slot, 0, -1, -1, -1);
+        return ir_chain(f, root, ir_node(f, "RETURN", "-", "-", -1, 0, x, -1, -1));
     }
     case NK_IF: {
-        int cond = ir_val(f, s->a); /* 条件节点先于分支节点 */
-        int then = ir_body(f, s->b, is_const);
-        int els = s->c ? ir_body(f, s->c, is_const) : -1;
+        int cond, then, els;
+
+        if (!ir_gate_cond(f, s->a)) { /* 条件：准入门禁 */
+            ir_gate_fail();
+            return root;
+        }
+        cond = ir_val(f, s->a); /* 条件节点先于分支节点 */
+        then = ir_body_scope(f, s->b, is_const, 0, 0);
+        els = s->c ? ir_body_scope(f, s->c, is_const, 0, 0) : -1;
+        if (IR_FAILED) {
+            return root;
+        }
         if (then < 0) {
-            then = ir_node(f, "SEQ", "-", "-", -1, 0, -1, -1, -1);
+            then = ir_empty_seq(f);
         }
         if (s->c && els < 0) {
-            els = ir_node(f, "SEQ", "-", "-", -1, 0, -1, -1, -1);
+            els = ir_empty_seq(f);
         }
-        return ir_node(f, "IF", "-", "-", -1, 0, cond, then, els);
+        return ir_chain(f, root, ir_node(f, "IF", "-", "-", -1, 0, cond, then, els));
+    }
+    case NK_WHILE: {
+        int cond, body;
+
+        if (!ir_gate_cond(f, s->a)) {
+            ir_gate_fail();
+            return root;
+        }
+        cond = ir_val(f, s->a);
+        body = ir_body_scope(f, s->b, is_const, 1, 1); /* 体 = break/continue 边界 */
+        if (IR_FAILED) {
+            return root;
+        }
+        if (body < 0) {
+            body = ir_empty_seq(f);
+        }
+        return ir_chain(f, root, ir_node(f, "LOOP", "WHILE", "-", -1, 0, cond, body, -1));
+    }
+    case NK_FOR: {
+        IrScopeSave sv;
+        int init = -1, cond, body, step, lp;
+
+        if (s->b && !ir_gate_cond(f, s->b)) { /* 没有条件时降级文本写 1，恒可降级 */
+            ir_gate_fail();
+            return root;
+        }
+        /* fc：初始化作用域 = break 边界；初始化是一条语句（声明或表达式语句），排在循环之前 */
+        if (!ir_scope_push(f, &sv, 1, 0)) {
+            return root;
+        }
+        if (s->a) {
+            if (s->a->hoists) { /* 物化前导会让 for 的括号里出现多条语句，降级文本无法表达 */
+                ir_fail("for 初始化语句的物化临时量");
+            } else {
+                init = ir_stmt1(f, -1, s->a, is_const);
+            }
+        }
+        cond = s->b ? ir_val(f, s->b) : ir_const(f, 1); /* 没有条件：降级文本写 1 */
+        body = ir_body_scope(f, s->d, is_const, 0, 1); /* 体 = continue 边界 */
+        step = s->c ? ir_expr_stmt(f, s->c) : -1; /* 没有步骤：空链占位（for 形态仍成立） */
+        if (IR_FAILED) {
+            return root;
+        }
+        if (step < 0) {
+            step = ir_empty_seq(f);
+        }
+        lp = ir_node(f, "LOOP", "WHILE", "-", -1, 0, cond, body, step);
+        root = ir_chain(f, root, ir_chain(f, init, lp)); /* init ? SEQ(init, LOOP) : LOOP */
+        ir_emit_dtors(f, &root, L_DTOR_SCOPE, NULL); /* 初始化作用域里的对象在循环之后析构 */
+        ir_scope_pop(f, &sv);
+        return root;
     }
     case NK_BLOCK:
-        return ir_body(f, s, is_const);
+        return ir_chain(f, root, ir_block(f, s, is_const));
+    case NK_DELETESTMT: {
+        /* X_dtor(p); T_delete(p);（或 __tri_delete(p);）——两条语句，各取一次 p 的值；
+         * 被调符号节点先于实参（C 前端 hr_lower 的 N_CALL） */
+        int callee, pv;
+        const char *last;
+        IrVal v;
+
+        if (IR_FAILED) {
+            return root;
+        }
+        if (!ir_gate_expr(f, s->a)) { /* 两条调用的实参都是 p 的值 */
+            ir_gate_fail();
+            return root;
+        }
+        if (s->s2) {
+            callee = ir_sym(f, lo_printf("%s_dtor", l_flat(s->s2)), "ptr(void)");
+            v = ir_expr(f, s->a, 0);
+            pv = ir_value(f, &v);
+            root = ir_chain(f, root, ir_node(f, "EVAL", "-", "-", -1, 0, ir_call_node(f, "void", callee, &pv, 1), -1, -1));
+        }
+        if (s->f2 && s->ty && ctype_pointee(s->ty)) {
+            last = lo_printf("%s_delete", l_flat(ctype_name(ctype_pointee(s->ty))));
+        } else {
+            last = "__tri_delete";
+        }
+        callee = ir_sym(f, last, "ptr(void)");
+        v = ir_expr(f, s->a, 0);
+        pv = ir_value(f, &v);
+        return ir_chain(f, root, ir_node(f, "EVAL", "-", "-", -1, 0, ir_call_node(f, "void", callee, &pv, 1), -1, -1));
+    }
+    case NK_COPYINIT: {
+        /* l_stmt1 NK_COPYINIT（存储不提升，按源码名声明在本作用域）：
+         *   直接初始化 / 转换构造：struct X name; X_ctor(&name, 实参…);
+         *   拷贝构造（X_ctor_copy）与结构体赋值属按值类类型族（X1 回退族，T0c 收口），拒收 */
+        ClassInfo *ci = sema_find_class(GS, s->s);
+        Node *sig = NULL;
+        int slot, callee, args[IR_MAXARGS];
+        int nargs = 0;
+
+        sema_sc_declare(c->sc, s->s2, s->ty);
+        if (!ci || !s->s2) {
+            ir_bug("拷贝初始化的类未登记");
+        }
+        if (s->a && s->a->k == NK_FREECALL && s->a->sig && s->a->sig->k == NK_CTOR) {
+            sig = s->a->sig;
+        } else if (s->conv) {
+            sig = s->conv;
+        } else {
+            ir_fail("拷贝构造或结构体赋值的初始化");
+            return root;
+        }
+        /* 准入门禁：转换构造的实参是源值，直接初始化是构造的实参链 */
+        if (sig == s->conv ? !ir_gate_call_shape(f, 1, NULL) || !ir_gate_expr(f, s->a)
+                           : !ir_gate_call_shape(f, 1, s->a->items)) {
+            ir_gate_fail();
+            return root;
+        }
+        slot = ir_new_slot(f, s->s2, ctype_class(ci->key, 0));
+        if (slot < 0) {
+            return root;
+        }
+        root = ir_chain(f, root, ir_empty_seq(f));
+        if (ci->dtor) {
+            l_dtor_add(c, s->s2, ci->key); /* copyinit_reg：类有析构则纳入本作用域的析构序列 */
+        }
+        callee = ir_sym(f, l_ctor_fname(s->s, sig), "ptr(void)");
+        args[nargs++] = ir_node(f, "FRAME", "-", lo_printf("ptr(%s)", ir_type_tok(f->slots[slot].ty)),
+            slot, 0, -1, -1, -1);
+        if (sig == s->conv) {
+            args[nargs++] = ir_val(f, s->a);
+        } else {
+            for (Node *a = s->a->items; a; a = a->next) {
+                if (nargs >= IR_MAXARGS) {
+                    ir_fail("构造实参数超限");
+                    return root;
+                }
+                args[nargs++] = ir_val(f, a);
+            }
+        }
+        return ir_chain(f, root, ir_node(f, "EVAL", "-", "-", -1, 0, ir_call_node(f, "void", callee, args, nargs), -1, -1));
+    }
+    case NK_SWITCH: {
+        /* 控制值先于各臂；每臂 = 标签常量、臂体（子作用域，break 边界，尾部析构）、CASE/DEFAULT；
+         * 臂段左深成链 */
+        int cond, segs = -1;
+
+        if (!ir_gate_cond(f, s->a)) { /* 控制值：准入门禁 */
+            ir_gate_fail();
+            return root;
+        }
+        cond = ir_val(f, s->a);
+        for (Node *arm = s->items; arm && !IR_FAILED; arm = arm->next) {
+            IrScopeSave sv;
+            int k = -1, inner, seg;
+
+            if (arm->a) {
+                int cok = 0;
+                long long cv = sema_const_int(arm->a, &cok);
+                if (!cok) {
+                    ir_fail("非常量的 case 标签");
+                    return root;
+                }
+                if (!ir_gate_case(f, cv)) {
+                    ir_gate_fail();
+                    return root;
+                }
+                k = ir_const(f, cv);
+            }
+            if (!ir_scope_push(f, &sv, 1, 0)) {
+                return root;
+            }
+            inner = ir_stmts(f, -1, arm->items, is_const);
+            ir_emit_dtors(f, &inner, L_DTOR_SCOPE, NULL);
+            ir_scope_pop(f, &sv);
+            if (IR_FAILED) {
+                return root;
+            }
+            if (inner < 0) {
+                inner = ir_empty_seq(f);
+            }
+            seg = arm->a ? ir_node(f, "CASE", "-", "-", -1, 0, k, inner, -1)
+                         : ir_node(f, "DEFAULT", "-", "-", -1, 0, -1, inner, -1);
+            segs = segs < 0 ? seg : ir_node(f, "SEQ", "-", "-", -1, 0, segs, seg, -1);
+        }
+        return ir_chain(f, root, ir_node(f, "SWITCH", "-", "-", -1, 0, cond, segs, -1));
+    }
+    case NK_BREAK:
+    case NK_CONT: {
+        LDtor *boundary = s->k == NK_BREAK ? f->lc.break_at : f->lc.cont_at;
+
+        if (!boundary) {
+            ir_fail(s->k == NK_BREAK ? "循环或 switch 之外的 break" : "循环之外的 continue");
+            return root;
+        }
+        ir_emit_dtors(f, &root, L_DTOR_EXIT, boundary); /* 到边界作用域（含）的逆序析构在前 */
+        return ir_chain(f, root,
+            ir_node(f, s->k == NK_BREAK ? "BREAK" : "CONT", "-", "-", -1, 0, -1, -1, -1));
+    }
     default:
         ir_fail("该语句种类");
     }
-    return -1;
+    return root;
+}
+
+/* l_stmt（非 EH）：物化临时量在前，语句在后，都逐条接到 root。 */
+static int ir_stmt(IrFn *f, int root, Node *s, int is_const) {
+    root = ir_hoists(f, root, s);
+    if (IR_FAILED) {
+        return root;
+    }
+    return ir_stmt1(f, root, s, is_const);
 }
 
 /* 越界后的函数帧：节点表直接丢弃（节点不会写出，计数不累加）。 */
@@ -361,23 +912,24 @@ static void ir_fn_abort(IrFn *f) {
     f->n = f->cap = 0;
 }
 
-/* 函数收尾：前导 + 函数体 + 尾部析构检查；返回后写出文本。 */
+/* 函数收尾：前导 + 函数体 + 函数体作用域的析构（函数不以 return 收尾时）；返回后写出文本。 */
 static void ir_fn_finish(IrFn *f, Node *body, int is_const, Node *bnode) {
     int root;
+
     if (IR_FAILED) {
         ir_fn_abort(f);
         return;
     }
     root = ir_prelude(f, body);
     root = ir_stmts(f, root, body, is_const);
-    if (!l_ends_return(bnode) && l_scope_dtors(&f->lc)[0]) {
-        ir_fail("函数尾部的析构");
+    if (!l_ends_return(bnode)) {
+        ir_emit_dtors(f, &root, L_DTOR_SCOPE, NULL);
     }
     if (IR_FAILED) {
         ir_fn_abort(f);
         return;
     }
-    f->root = root < 0 ? ir_node(f, "SEQ", "-", "-", -1, 0, -1, -1, -1) : root;
+    f->root = root < 0 ? ir_empty_seq(f) : root;
     ir_fn_close(f);
 }
 
@@ -397,18 +949,20 @@ void ir_emit_methods(Sema *S, Node *cd, Scope *root) {
         if (!m->b) {
             continue;
         }
-        if (m->f2 == 1 && m->s2) {
-            ir_fail("类外定义的特殊成员");
-            return;
-        }
         if (FBIT(m->f1, F_VIRTUAL)) {
             ir_fail("虚函数");
             return;
         }
         is_const = FBIT(m->f1, F_CONST) ? 1 : 0;
-        ir_fn_open(&f, root, m->mname ? m->mname : m->s, m->ty);
-        if (!FBIT(m->f1, F_STATIC)) {
-            ir_fn_param(&f, "this_", ctype_ptr(ctype_class(ci->key, is_const)));
+        if (m->f2 == 1 && m->s2) {
+            /* emit_methods 的 sp 分支：特殊成员（类内定义的 operator new / delete 等）按
+             * <Cls>_<s2> 命名、不带 this_ */
+            ir_fn_open(&f, root, lo_printf("%s_%s", l_flat(ci->key), m->s2), m->ty);
+        } else {
+            ir_fn_open(&f, root, m->mname ? m->mname : m->s, m->ty);
+            if (!FBIT(m->f1, F_STATIC)) {
+                ir_fn_param(&f, "this_", ctype_ptr(ctype_class(ci->key, is_const)));
+            }
         }
         for (Node *p = m->items; p; p = p->next) {
             ir_fn_param(&f, p->s, p->ty);
@@ -421,6 +975,44 @@ void ir_emit_methods(Sema *S, Node *cd, Scope *root) {
         f.lc.fs = &fs;
         ir_fn_finish(&f, l_body_first(m->b), is_const, m->b);
     }
+}
+
+/* l_emit_dtor（非 EH、无带析构的成员与基类）：void X_dtor(struct X *this_) { 前导 用户体 本层析构 } */
+static void ir_emit_dtor_fn(Sema *S, Node *cd, Scope *root, ClassInfo *ci) {
+    IrFn f;
+    FnState fs;
+    int rt;
+    Node *body;
+
+    (void)S;
+    (void)cd;
+    for (int i = 0; i < ci->nmems; i++) {
+        ClassInfo *mc = ci->mems[i].ty ? sema_find_class(GS, ctype_name(ci->mems[i].ty)) : NULL;
+        if (mc && mc->dtor) {
+            ir_fail("带析构的类类型成员");
+            return;
+        }
+    }
+    if (!ci->dtor || !ci->dtor->b) {
+        ir_bug("析构函数缺函数体");
+    }
+    body = l_body_first(ci->dtor->b);
+    ir_fn_open(&f, root, lo_printf("%s_dtor", l_flat(ci->key)), ctype_void());
+    ir_fn_param(&f, "this_", ctype_ptr(ctype_class(ci->key, 0)));
+    f.lc.cls = ci->key;
+    f.ret_void = 1;
+    fs.fn_dtors = NULL;
+    fs.dtors_so_far = NULL;
+    f.lc.fs = &fs;
+    rt = ir_prelude(&f, body);
+    rt = ir_stmts(&f, rt, body, 0);
+    ir_emit_dtors(&f, &rt, L_DTOR_SCOPE, NULL); /* 析构函数的用户体之后恒发本层析构 */
+    if (IR_FAILED) {
+        ir_fn_abort(&f);
+        return;
+    }
+    f.root = rt < 0 ? ir_empty_seq(&f) : rt;
+    ir_fn_close(&f);
 }
 
 void ir_emit_ctors(Sema *S, Node *cd, Scope *root) {
@@ -456,10 +1048,19 @@ void ir_emit_ctors(Sema *S, Node *cd, Scope *root) {
         f.lc.fs = &fs;
         rt = ir_prelude(&f, l_body_first(ct->b));
         /* 规范化初始化清单：本批只收标量成员步骤（this_->m = 实参），与 init_step_text 同序 */
-        for (Node *st = ct->init_plan; st; st = st->next) {
+        for (Node *st = ct->init_plan; st && !IR_FAILED; st = st->next) {
             int lhs, val = -1;
             if (st->f1 != SP_SCALAR) {
                 ir_fail("成员或基类子对象初始化");
+            }
+            for (Node *a = st->items; a && !IR_FAILED; a = a->next) {
+                if (!ir_gate_assign_member(&f, ir_member_type(ci->key, st->s), a)) {
+                    ir_gate_fail();
+                    break;
+                }
+            }
+            if (IR_FAILED) {
+                break;
             }
             lhs = ir_this_member(&f, ci->key, st->s);
             for (Node *a = st->items; a; a = a->next) {
@@ -468,18 +1069,16 @@ void ir_emit_ctors(Sema *S, Node *cd, Scope *root) {
             rt = ir_chain(&f, rt, ir_node(&f, "STORE", "-", "-", -1, 0, lhs, val, -1));
         }
         rt = ir_stmts(&f, rt, l_body_first(ct->b), 0);
-        if (l_scope_dtors(&f.lc)[0]) {
-            ir_fail("构造函数尾部的析构");
-        }
+        ir_emit_dtors(&f, &rt, L_DTOR_SCOPE, NULL); /* l_emit_ctors：用户体之后恒发本层析构 */
         if (IR_FAILED) {
             ir_fn_abort(&f);
             return;
         }
-        f.root = rt < 0 ? ir_node(&f, "SEQ", "-", "-", -1, 0, -1, -1, -1) : rt;
+        f.root = rt < 0 ? ir_empty_seq(&f) : rt;
         ir_fn_close(&f);
     }
-    if (ci->dtor) {
-        ir_fail("析构函数");
+    if (!IR_FAILED && ci->dtor) {
+        ir_emit_dtor_fn(S, cd, root, ci);
     }
 }
 

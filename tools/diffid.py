@@ -156,9 +156,10 @@ def same(a, b):
 
 def main():
     base_opt = None
-    expect, expect_link = 51, 4                 # 登记数（2026-12-13 基线 4347419 实测 48：self + 4 个语料 + 43 个 cpp/c；
+    expect, expect_link = 52, 4                 # 登记数（2026-12-13 基线 4347419 实测 48：self + 4 个语料 + 43 个 cpp/c；
     #                                           # 2026-12-18 X1-T0b-1 抬到 51：cpp/c 新增 cpp_ir_expr.c / cpp_ir_stmt.c，且三个
-    #                                           # cpp_ir_*.c 改用现行基线编得了的写法——输入集变了，下限跟着走，不给静默缩水留余量）
+    #                                           # cpp_ir_*.c 改用现行基线编得了的写法——输入集变了，下限跟着走，不给静默缩水留余量；
+    #                                           # 2026-12-18 X1-T0b-2 抬到 52：cpp/c 新增 cpp_ir_gate.c，同口径）
     #                                           # 链接层 self + 3 个能链运行库单元的语料。数字与 docs/hard-gates.md G-DIFFID 同步
     rest = []
     i = 0

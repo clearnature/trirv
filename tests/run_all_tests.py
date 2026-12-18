@@ -286,7 +286,7 @@ SUITES = [
     ("cpp_cport_lower.py", "cpp cport lower 字节恒等 77 项",  False, None),
     ("cpp_cport_e2e.py", "cpp cport 端到端差分 76 项",  False, None),
     ("tools/audit_cport_fuzz.py", "cpp cport 变异模糊 500 例",  False, None),
-    ("cpp_ir_dual.py", "X1-T0b 双轨锁（RFC-M4-02：13 文件/61 函数 TRV_CPP_IR 0/1 逐字节相同 + CPPIR/HIRCONS 钉节点数 + 负例 + 变异红）", False, None),
+    ("cpp_ir_dual.py", "X1-T0b 双轨锁（RFC-M4-02：27 文件/124 函数 + 43 合成正例 TRV_CPP_IR 0/1 逐字节相同 + CPPIR/HIRCONS 钉节点数 + 准入门禁裁决器（HIRFN）+ 负例 + 变异红 + 全语料扫描）", False, None),
     ("cpp_cport_capacity.py", "cpp cport 容量边界 12 项",  False, None),
     ("cpp_cport_cli.py", "cpp cport 驱动契约 12 项",  False, None),
     ("cpp_cport_units.py", "cpp cport helper 单测 15 项",  False, None),

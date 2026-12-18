@@ -1,0 +1,760 @@
+/* cpp_ir_gate.c —— X1 生产者的准入门禁（M4 领地，RFC-M4-02）。
+ *
+ * 直出成立的条件是「C 前端解析降级 C 之后，这个函数走 HIR 路径」：那条路径与 --hir 装载共用同一个
+ * 发射器，两轨逐字节相同才有结构保证。C 前端对不合准入选件的函数落回旧树代码生成——按函数回退、
+ * 没有诊断——那里的产物与 HIR 发射只是碰巧相同或不同。所以生产者按同一组判据预测 C 前端的裁决：
+ * 预测为「会回退」的形状一律 ir_fail、不写产物。
+ *
+ * 判据按降级后的 C 形态表述（左值是局部 / 全局 / 成员 / 解引用，字面量是否非负……），镜像对象是
+ * cc/cc.c 的一族准入选件：
+ *   ir_gate_expr       hir_expr_tree      值语境的表达式树
+ *   ir_gate_call       hir_call_fast_ok   调用：直接命名、实参 ≤ 8、字标量签名
+ *   ir_gate_assign     hir_assign_stmt_ok + hir_self_update_ok
+ *                      赋值语句。复合赋值在 C 里展开成右值 BIN 且左因子与左值是同一节点，
+ *                      局部变量上因此走 self-update 判据（只收 x ± 字面量(≤1093) 与 x ± 不提到 x 的表达式）
+ *   ir_gate_incdec     hir_incdec_stmt_ok 语句位置的 ++ / --
+ *   ir_gate_decl       hir_decl_stmt_ok   声明语句
+ *   if / while / for / switch 的条件与 return 走 hir_tree_ok 里的同一条表达式判据
+ * 本文件只做判定、不建节点。比 C 前端更严的地方写在各条拒收理由里。
+ * 验收：tests/cpp_ir_dual.py 对每个被接受的程序用 TRV_HIR_EXPR_STATS 复核降级 C 的函数全都走了
+ * HIR 路径（HIRFN <名> 1）；门禁拒绝的形状复核 C 前端确实回退（HIRFN <名> 0）。 */
+#include "cpp_ir.h"
+#include <string.h>
+
+static const char *G_WHY; /* 最近一次拒收的理由（诊断用） */
+
+static int g_no(const char *why) {
+    G_WHY = why;
+    return 0;
+}
+
+const char *ir_gate_why(void) {
+    return G_WHY ? G_WHY : "形状不在准入选件内";
+}
+
+void ir_gate_fail(void) {
+    ir_fail(lo_printf("C 前端对降级 C 回退旧路径——%s", ir_gate_why()));
+}
+
+#define G_REQ(ok, why)        \
+    do {                      \
+        if (!(ok))            \
+            return g_no(why); \
+    } while (0)
+
+/* 降级 C 里一个名字 / 左值的形态 */
+enum { LVK_BAD = 0,
+    LVK_LOCAL, /* 局部变量或形参 */
+    LVK_GLOBAL, /* 全局变量（含静态数据成员 Cls_m） */
+    LVK_DEREF, /* (*r) / (*p)：引用变量的值语境、显式解引用 */
+    LVK_MEM_ARROW, /* this_->m、p->m */
+    LVK_MEM_DOT }; /* obj.m（基址是局部对象） */
+
+static int g_kind(CType *ty) {
+    return ty ? type_kind(ty) : TY_VOID;
+}
+
+/* hir_scalar_word 在本面类型上的取值：int、指针、char、bool */
+static int g_scalar(CType *ty) {
+    int k = g_kind(ty);
+    return k == TY_INT || k == TY_PTR || k == TY_CHAR || k == TY_BOOL;
+}
+
+/* hir_int_target 在本面类型上的取值 */
+static int g_int_target(CType *ty) {
+    int k = g_kind(ty);
+    return k == TY_INT || k == TY_CHAR || k == TY_BOOL;
+}
+
+static int g_aggregate(CType *ty) {
+    int k = g_kind(ty);
+    return k == TY_STRUCT || k == TY_UNION;
+}
+
+/* 提升前的秩（bool / char / int） */
+static int g_rank(CType *ty) {
+    int k = g_kind(ty);
+    return k == TY_BOOL ? 0 : k == TY_CHAR ? 1
+                                           : 3;
+}
+
+/* mul_chain_cost 的同一算式：乘法强度削减展开后的加法链条数 */
+static int g_mul_cost(long long c) {
+    long long ac = c < 0 ? -c : c, k = 1;
+    int n = 1;
+
+    if (ac > 4096) {
+        return 13;
+    }
+    while (k * 2 <= ac) {
+        n++;
+        k *= 2;
+    }
+    if (ac - k > 12) {
+        return 13;
+    }
+    return n + (int)(ac - k);
+}
+
+static int g_is_num(Node *e) {
+    return e && e->k == NK_NUM && !e->call;
+}
+
+static int g_cmp_op(const char *op) {
+    return !strcmp(op, "<") || !strcmp(op, "<=") || !strcmp(op, ">") || !strcmp(op, ">=") || !strcmp(op, "==") || !strcmp(op, "!=");
+}
+
+/* hir_expr_tree 放行的二元算符：算术五种、比较六种、逻辑两种 */
+static int g_bin_op_ok(const char *op) {
+    return !strcmp(op, "+") || !strcmp(op, "-") || !strcmp(op, "*") || !strcmp(op, "/") || !strcmp(op, "%") || g_cmp_op(op) || !strcmp(op, "&&") || !strcmp(op, "||");
+}
+
+/* NK_ID 的名字本体在降级 C 里的形态（l_member_obj / l_recv_expr 取的存储名）：*pty = 槽 / 对象的
+ * 类型（引用变量 = 指针槽），*pstore = 降级文本里的存储名。 */
+static int g_name(IrFn *f, Node *e, CType **pty, const char **pstore) {
+    LowerCtx *c = &f->lc;
+    CType *dty = c->sc ? sema_sc_find_local(c->sc, e->s) : NULL;
+    const char *st = l_store_find(c, e->s);
+    int slot = -1;
+
+    *pty = NULL;
+    *pstore = NULL;
+    if (e->ref_kind == RK_STATIC) {
+        *pty = e->sty;
+        return LVK_GLOBAL;
+    }
+    if (e->ref_kind == RK_MEMBER) {
+        *pty = e->sty;
+        return LVK_MEM_ARROW; /* this_->m */
+    }
+    if (st) {
+        slot = ir_find_slot(f, st);
+    } else if (dty) {
+        slot = ir_find_slot(f, e->s);
+    }
+    if (slot < 0) {
+        if (st || dty) {
+            return LVK_BAD; /* 登记了却没有帧槽的存储：生产者同样拒收 */
+        }
+        *pstore = e->s;
+        *pty = e->sty;
+        return LVK_GLOBAL;
+    }
+    *pstore = st ? st : e->s;
+    *pty = f->slots[slot].ty;
+    return LVK_LOCAL;
+}
+
+/* NK_ID 的值语境（l_expr 的 NK_ID）：引用变量读作 (*r)，类型 = 被引用类型 */
+static int g_value(IrFn *f, Node *e, CType **pty, const char **pstore) {
+    CType *dty = f->lc.sc ? sema_sc_find_local(f->lc.sc, e->s) : NULL;
+    int lk = g_name(f, e, pty, pstore);
+
+    if (lk == LVK_LOCAL && dty && ctype_is_ref(dty)) {
+        *pty = ctype_pointee(dty);
+        return LVK_DEREF;
+    }
+    return lk;
+}
+
+/* 箭头成员 / 接收者的基址表达式（l_member_obj）：this_、指针变量的存储名、其余按值表达式 */
+static int g_base_ok(IrFn *f, Node *o) {
+    CType *ty = NULL;
+    const char *st = NULL;
+    int lk;
+
+    if (!o || o->k == NK_THIS) {
+        return 1;
+    }
+    if (o->k == NK_ID && o->ref_kind != RK_MEMBER && o->ref_kind != RK_STATIC) {
+        lk = g_name(f, o, &ty, &st); /* 存储名本体：C 里是 N_VAR，引用变量在这里是指针 */
+        return (lk == LVK_LOCAL || lk == LVK_GLOBAL) && g_scalar(ty);
+    }
+    return ir_gate_expr(f, o);
+}
+
+/* NK_MEMBER 的形态是箭头还是点号（l_form_is_ptr：第一个实参不参与判断） */
+static int g_member_arrow(IrFn *f, Node *e) {
+    return e->a && l_form_is_ptr(NULL, e->a, &f->lc);
+}
+
+/* 点号成员的基址须是局部对象的名字（降级文本 form.m，C 里基址是 N_VAR） */
+static int g_dot_base_ok(IrFn *f, Node *e) {
+    CType *ty = NULL;
+    const char *st = NULL;
+
+    return e->a && e->a->k == NK_ID && e->a->ref_kind != RK_STATIC && e->a->ref_kind != RK_MEMBER && g_value(f, e->a, &ty, &st) == LVK_LOCAL;
+}
+
+/* 左值的降级形态：*pty = 被写对象的类型（降级 C 口径），*pstore = 存储名，
+ * *pbase = 解引用的指针表达式 / 成员的基址表达式（其余为 NULL） */
+static int g_lvalue(IrFn *f, Node *e, CType **pty, const char **pstore, Node **pbase) {
+    int lk;
+
+    *pty = NULL;
+    *pstore = NULL;
+    *pbase = NULL;
+    if (!e) {
+        return LVK_BAD;
+    }
+    if (e->k == NK_ID) {
+        lk = g_value(f, e, pty, pstore);
+        if (lk == LVK_DEREF) {
+            *pbase = e; /* 引用变量作左值：(*r)，指针表达式就是 r */
+        }
+        return lk;
+    }
+    if (e->k == NK_MEMBER) {
+        *pty = e->sty;
+        if (e->ref_kind == RK_STATIC) {
+            return LVK_GLOBAL;
+        }
+        if (g_member_arrow(f, e)) {
+            *pbase = e->a;
+            return LVK_MEM_ARROW;
+        }
+        return LVK_MEM_DOT;
+    }
+    if (e->k == NK_UN && e->s && !strcmp(e->s, "*")) {
+        *pty = e->sty;
+        *pbase = e->a;
+        return LVK_DEREF;
+    }
+    if ((e->k == NK_FREECALL || e->k == NK_METHODCALL) && e->sty && ctype_is_ref(e->sty)) {
+        *pty = ctype_pointee(e->sty); /* f() = v：降级文本 *(f()) = v */
+        *pbase = e;
+        return LVK_DEREF;
+    }
+    return LVK_BAD;
+}
+
+/* 表达式在降级 C 里是否是指针类型 */
+static int g_is_ptr(IrFn *f, Node *e) {
+    CType *ty = NULL;
+    const char *st = NULL;
+    int lk;
+
+    if (!e) {
+        return 0;
+    }
+    if (e->call) {
+        return g_is_ptr(f, e->call);
+    }
+    if (e->k == NK_THIS) {
+        return 1;
+    }
+    if (e->k == NK_ID) {
+        lk = g_value(f, e, &ty, &st);
+        return lk == LVK_LOCAL && g_kind(ty) == TY_PTR;
+    }
+    if (e->k == NK_UN && e->s && !strcmp(e->s, "&")) {
+        return 1;
+    }
+    if (e->k == NK_UN && e->s && !strcmp(e->s, "*")) {
+        return 0;
+    }
+    ty = e->sty;
+    return ty && !ctype_is_ref(ty) && g_kind(ty) == TY_PTR;
+}
+
+/* 表达式在降级 C 里的类型（强转 / 三目的结果判据用；取不到 = NULL） */
+static CType *g_etype(IrFn *f, Node *e) {
+    CType *ty;
+
+    if (!e) {
+        return NULL;
+    }
+    if (e->call) {
+        e = e->call;
+    }
+    if (e->k == NK_NUM) {
+        return ctype_int(0);
+    }
+    if (e->k == NK_NAMEDCAST) {
+        return e->ty;
+    }
+    ty = e->sty;
+    if (!ty) {
+        return NULL;
+    }
+    return ctype_is_ref(ty) ? ctype_pointee(ty) : ty;
+}
+
+/* 三目结果类型（ir_cond_ty 的只读版：指针臂取指针，否则秩高者胜、同秩取左） */
+static CType *g_cond_ty(IrFn *f, Node *e) {
+    CType *tb = g_etype(f, e->b), *tc = g_etype(f, e->c);
+
+    if ((tb && g_kind(tb) == TY_PTR) || (tc && g_kind(tc) == TY_PTR)) {
+        return g_kind(tb) == TY_PTR ? tb : tc;
+    }
+    if (!tb || !tc) {
+        return NULL;
+    }
+    return g_rank(tb) < g_rank(tc) ? tc : tb;
+}
+
+/* 取地址（hir_expr_tree 的 N_ADDR 分支）：&(x)、&g、&(this_->m)、&(p->m)、&(obj.m)。
+ * 比 C 前端严：&引用变量 与 &(*p) 在 C 里是 &*p（HIR 落 BIN sub=-2 的 rwcopy 包装，
+ * --hir 装载器不收这种只有一个子节点的 BIN），这里拒收。 */
+int ir_gate_addr(IrFn *f, Node *o) {
+    CType *ty = NULL;
+    const char *st = NULL;
+    int lk, path[16];
+
+    if (!o) {
+        return g_no("取地址缺操作数");
+    }
+    if (o->call) {
+        return g_no("对调用结果取地址");
+    }
+    if (o->k == NK_THIS) {
+        return 1; /* &(this_) */
+    }
+    if (o->k == NK_ID) {
+        lk = g_value(f, o, &ty, &st);
+        if (lk == LVK_DEREF) {
+            return g_no("&引用变量（&*p 的 rwcopy 形态，装载器不收）");
+        }
+        G_REQ(lk == LVK_LOCAL || lk == LVK_GLOBAL || lk == LVK_MEM_ARROW, "取地址的不是可寻址对象");
+        return 1;
+    }
+    if (o->k == NK_UN && o->s && !strcmp(o->s, "*")) {
+        return g_no("&*p（rwcopy 形态，装载器不收）");
+    }
+    if (o->k == NK_MEMBER) {
+        if (o->ref_kind == RK_STATIC) {
+            return 1;
+        }
+        G_REQ(l_member_base_path(GS, o, path, 16) <= 0, "继承成员路径");
+        if (g_member_arrow(f, o)) {
+            G_REQ(g_base_ok(f, o->a), "成员基址表达式");
+        } else {
+            G_REQ(g_dot_base_ok(f, o), "点号成员的基址不是局部对象");
+        }
+        return 1;
+    }
+    return g_no("对右值取地址");
+}
+
+/* hir_expr_mentions：降级文本的右值里是否出现这个存储名（C 前端按名字比，这里同）。
+ * C 前端对它不认识的节点保守算「提到」，这里同。 */
+static int g_mentions(IrFn *f, Node *e, const char *store) {
+    CType *ty = NULL;
+    const char *st = NULL;
+
+    if (!e || !store) {
+        return 0;
+    }
+    if (e->call) {
+        return g_mentions(f, e->call, store);
+    }
+    switch (e->k) {
+    case NK_NUM:
+        return 0;
+    case NK_THIS:
+        return !strcmp(store, "this_");
+    case NK_ID:
+        if (e->ref_kind == RK_STATIC) {
+            return 0;
+        }
+        if (e->ref_kind == RK_MEMBER) {
+            return !strcmp(store, "this_"); /* this_->m 的基址 */
+        }
+        g_value(f, e, &ty, &st);
+        return st && !strcmp(st, store);
+    case NK_MEMBER:
+        return e->ref_kind == RK_STATIC ? 0 : g_mentions(f, e->a, store);
+    case NK_UN:
+    case NK_NAMEDCAST:
+        return g_mentions(f, e->a, store);
+    case NK_BIN:
+    case NK_ASSIGN:
+        return g_mentions(f, e->a, store) || g_mentions(f, e->b, store);
+    case NK_COND:
+        return g_mentions(f, e->c, store); /* C 的 N_IF 不在判据表里，落到 e->els（else 臂）一支 */
+    case NK_FREECALL:
+    case NK_METHODCALL:
+        for (Node *a = e->items; a; a = a->next) {
+            if (g_mentions(f, a, store)) {
+                return 1;
+            }
+        }
+        return 0;
+    default:
+        return 1;
+    }
+}
+
+/* 右值就是 x 这个变量本身（C：rhs->l->k == N_VAR 且同名） */
+static int g_is_bare_var(IrFn *f, Node *e, const char *store) {
+    CType *ty = NULL;
+    const char *st = NULL;
+
+    if (!e || e->call) {
+        return 0;
+    }
+    if (e->k == NK_THIS) {
+        return !strcmp(store, "this_");
+    }
+    return e->k == NK_ID && g_value(f, e, &ty, &st) == LVK_LOCAL && st && !strcmp(st, store);
+}
+
+/* hir_self_update_ok：x = x；x = x ± 字面量（|c| ≤ 1093）；x = x ± 不提到 x 的可降级表达式。
+ * op 非 NULL = 复合赋值 x op= r（C 里展开成 BIN(左 = 左值同一节点, r)，op 只认 + -）。 */
+static int g_self_update(IrFn *f, Node *rhs, const char *store, const char *op) {
+    Node *r;
+
+    if (op) {
+        G_REQ(!strcmp(op, "+") || !strcmp(op, "-"), "局部变量的该复合赋值（只收 += 与 -=）");
+        r = rhs;
+    } else {
+        if (g_is_bare_var(f, rhs, store)) {
+            return 1;
+        }
+        G_REQ(rhs->k == NK_BIN && (!strcmp(rhs->s, "+") || !strcmp(rhs->s, "-")),
+            "右值提到左值的赋值（只收 x = x ± …）");
+        G_REQ(g_is_bare_var(f, rhs->a, store), "右值提到左值的赋值（只收 x = x ± …）");
+        r = rhs->b;
+    }
+    if (g_is_num(r)) {
+        G_REQ(r->num <= 1093, "x ± 常量的常量超过 1093");
+        return 1;
+    }
+    G_REQ(!g_mentions(f, r, store), "x ± 的右操作数提到了 x");
+    return ir_gate_expr(f, r);
+}
+
+/* 一侧是字面量的乘法：只在强度削减成立时进 HIR（hir_expr_tree 的 F3-a 第九片） */
+static int g_mul_literal_ok(Node *num) {
+    long long c = num->num;
+
+    G_REQ(c != 0 && c != 1 && c != -1, "乘 0 / ±1 的字面量乘法");
+    G_REQ(g_mul_cost(c) <= 12, "字面量乘法的加法链超过 12 条");
+    return 1;
+}
+
+int ir_gate_expr(IrFn *f, Node *e) {
+    CType *ty = NULL, *from = NULL, *to = NULL;
+    const char *st = NULL;
+    const char *ck;
+    const char *op;
+    int lk, path[16];
+
+    if (!e) {
+        return g_no("空表达式");
+    }
+    if (e->call) {
+        return ir_gate_call(f, e->call);
+    }
+    switch (e->k) {
+    case NK_NUM: /* hir_leaf_ok：非负 */
+        G_REQ(e->num >= 0, "负的字面量节点");
+        return 1;
+    case NK_THIS:
+        return 1; /* this_：指针形参 */
+    case NK_ID:
+        lk = g_value(f, e, &ty, &st);
+        G_REQ(lk != LVK_BAD, "没有帧槽的局部存储");
+        G_REQ(g_scalar(ty), "按值使用的聚合体或非字标量");
+        return 1;
+    case NK_MEMBER:
+        if (e->ref_kind == RK_STATIC) {
+            G_REQ(g_scalar(e->sty), "按值使用的聚合体或非字标量");
+            return 1;
+        }
+        G_REQ(l_member_base_path(GS, e, path, 16) <= 0, "继承成员路径");
+        G_REQ(g_scalar(e->sty), "成员不是字标量");
+        if (g_member_arrow(f, e)) {
+            G_REQ(g_base_ok(f, e->a), "成员基址表达式");
+        } else {
+            G_REQ(g_dot_base_ok(f, e), "点号成员的基址不是局部对象");
+        }
+        return 1;
+    case NK_UN:
+        G_REQ(e->s, "一元运算符缺注记");
+        if (!strcmp(e->s, "&")) {
+            G_REQ(!e->up_base, "上转型取地址");
+            return ir_gate_addr(f, e->a);
+        }
+        if (!strcmp(e->s, "*")) {
+            G_REQ(g_scalar(e->sty), "解引用目标不是字标量");
+            return ir_gate_expr(f, e->a);
+        }
+        if (!strcmp(e->s, "-") || !strcmp(e->s, "!") || !strcmp(e->s, "~")) {
+            return ir_gate_expr(f, e->a);
+        }
+        return g_no("该一元运算符");
+    case NK_NAMEDCAST:
+        G_REQ(!e->dc_kind || e->dc_kind == 1, "带 RTTI 的 dynamic_cast");
+        G_REQ(e->ty && e->a, "强转缺类型或操作数");
+        from = g_etype(f, e->a);
+        to = ir_decl_ty(e->ty);
+        ck = ir_conv_kind(from, to);
+        G_REQ(ck, "该强转的类型对");
+        if (g_kind(to) == TY_PTR) {
+            if (!strcmp(ck, "NONE")) {
+                return ir_gate_expr(f, e->a);
+            }
+            G_REQ(!strcmp(ck, "PTRINT"), "转到指针的该强转");
+            G_REQ(g_int_target(from), "转到指针的强转源不是整型");
+            return ir_gate_expr(f, e->a);
+        }
+        if (!strcmp(ck, "PTRINT")) {
+            G_REQ(g_kind(from) == TY_PTR, "PTRINT 强转的源不是指针");
+        }
+        G_REQ(g_int_target(to), "强转目标不是整型");
+        return ir_gate_expr(f, e->a);
+    case NK_COND:
+        G_REQ(g_scalar(g_cond_ty(f, e)), "三目结果不是字标量");
+        return ir_gate_expr(f, e->a) && ir_gate_expr(f, e->b) && ir_gate_expr(f, e->c);
+    case NK_BIN:
+        G_REQ(e->s && g_bin_op_ok(e->s), "该二元运算符");
+        op = e->s;
+        if (g_cmp_op(op) || !strcmp(op, "+") || !strcmp(op, "-")) {
+            /* 比较：C 前端放行指针操作数，但装载器 T2/T4 要求两侧同型——这里拒收；
+             * 加减：HIR 的 H_BIN 不做指针缩放（hir_ptr_arith） */
+            G_REQ(!g_is_ptr(f, e->a) && !g_is_ptr(f, e->b), g_cmp_op(op) ? "指针比较" : "指针算术");
+        }
+        if (!strcmp(op, "&&") || !strcmp(op, "||")) {
+            /* 装载器 hir_verify T2：&& / || 是 H_BIN，两操作数须同型整数——指针真值不收 */
+            G_REQ(!g_is_ptr(f, e->a) && !g_is_ptr(f, e->b), "指针作逻辑运算的操作数（装载器 T2 要求整数）");
+        }
+        if (!strcmp(op, "*")) {
+            int l = g_is_num(e->a), r = g_is_num(e->b);
+
+            if (l != r) {
+                G_REQ(g_mul_literal_ok(l ? e->a : e->b), "字面量乘法不满足强度削减条件");
+            }
+        }
+        return ir_gate_expr(f, e->a) && ir_gate_expr(f, e->b);
+    case NK_FREECALL:
+    case NK_METHODCALL:
+        return ir_gate_call(f, e);
+    default:
+        return g_no("值位置的赋值、++/--、new 等表达式种类");
+    }
+}
+
+/* l_recv_expr：成员调用的接收者实参 */
+static int g_recv(IrFn *f, Node *o) {
+    CType *ty = NULL;
+    const char *st = NULL;
+    int lk;
+
+    if (!o || o->k == NK_THIS) {
+        return 1; /* this_ */
+    }
+    if (o->k == NK_ID) {
+        if (o->ref_kind == RK_MEMBER) {
+            return 1; /* 指针成员的值 this_->m，否则就是 this_ */
+        }
+        lk = g_name(f, o, &ty, &st);
+        if (lk == LVK_LOCAL && g_kind(ty) == TY_PTR) {
+            return 1; /* 引用 / 指针变量本体：降级文本就是存储名 */
+        }
+        return ir_gate_addr(f, o); /* &obj */
+    }
+    if (o->k == NK_METHODCALL) {
+        return ir_gate_call(f, o);
+    }
+    if (o->k == NK_MEMBER && o->sty && (ctype_is_ref(o->sty) || g_kind(o->sty) == TY_PTR)) {
+        return ir_gate_expr(f, o);
+    }
+    return ir_gate_addr(f, o); /* &(表达式) */
+}
+
+/* l_args：按 sema 的绑定方式——取地址 / 传引用本体 / 传值 */
+int ir_gate_args(IrFn *f, Node *items) {
+    CType *ty = NULL;
+    const char *st = NULL;
+
+    for (Node *a = items; a; a = a->next) {
+        if (a->bind == BIND_ADDR) {
+            G_REQ(ir_gate_addr(f, a), "取地址实参");
+        } else if (a->bind == BIND_REF && a->k == NK_ID && !a->call && g_value(f, a, &ty, &st) == LVK_DEREF) {
+            continue; /* 引用变量本体：降级文本就是存储名 */
+        } else {
+            G_REQ(ir_gate_expr(f, a), "调用实参");
+        }
+    }
+    return 1;
+}
+
+int ir_gate_call(IrFn *f, Node *e) {
+    Node *meth = e ? e->sig : NULL;
+    CType *rt;
+    int n = 0, has_recv;
+
+    G_REQ(e && (e->k == NK_FREECALL || e->k == NK_METHODCALL), "不是调用");
+    has_recv = (e->k == NK_METHODCALL && meth && !FBIT(meth->f1, F_STATIC));
+    if (e->k == NK_METHODCALL && meth && FBIT(meth->f1, F_VIRTUAL)) {
+        return g_no("虚调用");
+    }
+    for (Node *a = e->items; a; a = a->next) {
+        n++;
+    }
+    G_REQ(n + has_recv <= 8, "实参多于 8 个（寄存器窗口）");
+    rt = e->sty ? (ctype_is_ref(e->sty) ? ctype_pointee(e->sty) : e->sty) : ctype_void();
+    G_REQ(g_kind(rt) == TY_VOID || g_scalar(rt), "返回类型不是字标量也不是 void");
+    if (meth) {
+        for (Node *p = meth->items; p; p = p->next) {
+            G_REQ(g_scalar(ir_decl_ty(p->ty)), "形参类型不是字标量");
+        }
+    }
+    if (has_recv) {
+        G_REQ(!e->recv_base, "多基接收者");
+        G_REQ(g_recv(f, e->a), "接收者形态");
+    }
+    return ir_gate_args(f, e->items);
+}
+
+/* 生产者自己拼出的调用（构造 / 析构 / new / delete）：被调签名固定是字标量，
+ * 只需固定实参个数 nfixed 加上实参链在寄存器窗口内。 */
+int ir_gate_call_shape(IrFn *f, int nfixed, Node *items) {
+    int n = nfixed;
+
+    (void)f;
+    for (Node *a = items; a; a = a->next) {
+        n++;
+    }
+    G_REQ(n <= 8, "实参多于 8 个（寄存器窗口）");
+    return ir_gate_args(f, items);
+}
+
+/* hir_assign_stmt_ok。op = NULL 是普通赋值，否则是复合赋值的算符。 */
+static int g_assign_form(IrFn *f, int lk, CType *lty, const char *store, Node *base, Node *lhs,
+    Node *rhs, const char *op) {
+    G_REQ(g_scalar(lty), "聚合体赋值（H_S_COPY，本批不收）");
+    if (lk == LVK_LOCAL) {
+        if (op) {
+            if (!g_self_update(f, rhs, store, op)) {
+                return 0;
+            }
+        } else if (g_mentions(f, rhs, store) && !g_self_update(f, rhs, store, NULL)) {
+            return 0;
+        }
+        return ir_gate_expr(f, rhs);
+    }
+    if (lk == LVK_GLOBAL) {
+        G_REQ(!op || !strcmp(op, "+") || !strcmp(op, "-") || !strcmp(op, "*") || !strcmp(op, "/") || !strcmp(op, "%"), "全局变量的该复合赋值");
+        if (op && !strcmp(op, "*") && g_is_num(rhs) && !g_mul_literal_ok(rhs)) {
+            return 0;
+        }
+        return ir_gate_expr(f, rhs);
+    }
+    /* 成员 / 解引用上的复合赋值：C 前端走「地址只求一次」的旧通道，回退。基址不是变量名的箭头成员
+     * 在 C 前端是放行的，这里不分，一律拒。 */
+    G_REQ(!op, "成员 / 解引用左值上的复合赋值");
+    if (lk == LVK_DEREF || lk == LVK_MEM_ARROW) {
+        G_REQ(!base || ir_gate_expr(f, base), lk == LVK_DEREF ? "解引用的指针表达式" : "成员基址表达式");
+    } else {
+        G_REQ(g_dot_base_ok(f, lhs), "点号成员的基址不是局部对象");
+    }
+    return ir_gate_expr(f, rhs);
+}
+
+/* 构造函数初始化清单的 this_->m = 实参：基址是 this_ */
+int ir_gate_assign_member(IrFn *f, CType *mty, Node *rhs) {
+    G_REQ(rhs, "赋值缺右值");
+    return g_assign_form(f, LVK_MEM_ARROW, mty, "this_", NULL, NULL, rhs, NULL);
+}
+
+int ir_gate_assign(IrFn *f, Node *lhs, Node *rhs, const char *op) {
+    CType *lty = NULL;
+    const char *st = NULL;
+    Node *base = NULL;
+    int lk;
+
+    G_REQ(lhs && rhs, "赋值缺左值或右值");
+    lk = g_lvalue(f, lhs, &lty, &st, &base);
+    G_REQ(lk != LVK_BAD, "赋值目标不是左值");
+    return g_assign_form(f, lk, lty, st, base, lhs, rhs, op);
+}
+
+/* 两步声明 / 物化临时量的 x = expr：左值是刚声明的局部 */
+int ir_gate_assign_local(IrFn *f, const char *store, CType *lty, Node *rhs) {
+    G_REQ(rhs, "赋值缺右值");
+    return g_assign_form(f, LVK_LOCAL, lty, store, NULL, NULL, rhs, NULL);
+}
+
+int ir_gate_incdec(IrFn *f, Node *lhs) {
+    CType *lty = NULL;
+    const char *st = NULL;
+    Node *base = NULL;
+    int lk = g_lvalue(f, lhs, &lty, &st, &base);
+
+    G_REQ(lk == LVK_LOCAL || lk == LVK_GLOBAL || lk == LVK_MEM_ARROW,
+        lk == LVK_MEM_DOT     ? "++/-- 的左值是点号成员（基址是局部对象）"
+            : lk == LVK_DEREF ? "++/-- 的左值是解引用"
+                              : "++/-- 的左值不是可寻址存储");
+    G_REQ(g_kind(lty) == TY_INT, "++/-- 的左值类型不是 int");
+    if (lk == LVK_MEM_ARROW) {
+        G_REQ(!base || ir_gate_expr(f, base), "++/-- 的成员基址表达式"); /* 空基址 = this_ */
+    }
+    return 1;
+}
+
+int ir_gate_decl(IrFn *f, CType *dty, Node *init) {
+    if (!init) {
+        G_REQ(g_scalar(dty) || g_aggregate(dty), "无初值声明的类型不是字标量也不是聚合体");
+        return 1;
+    }
+    G_REQ(g_scalar(dty), "带初值的声明不是字标量");
+    return ir_gate_expr(f, init);
+}
+
+/* 指针 + new 的声明 struct X *p = __tri_new(sizeof(struct X)); [X_ctor(p, …);]：
+ * 分配调用的签名固定（int → void *），只需构造调用的实参过门禁 */
+int ir_gate_newdecl(IrFn *f, Node *nw) {
+    return !nw->sig || ir_gate_call_shape(f, 1, nw->items);
+}
+
+/* 引用声明 T *r = …：右值是引用本体（降级文本就是存储名）或 &(表达式) */
+int ir_gate_refdecl(IrFn *f, CType *dty, Node *init) {
+    G_REQ(g_scalar(dty), "引用声明的槽不是字标量");
+    if (init && init->sty && ctype_is_ref(init->sty)) {
+        return ir_gate_expr(f, init);
+    }
+    return ir_gate_addr(f, init);
+}
+
+/* return：by_addr = 降级文本是 return &(表达式)（引用返回的非引用操作数） */
+int ir_gate_return(IrFn *f, Node *e, int by_addr) {
+    if (!e) {
+        G_REQ(f->ret_void, "非 void 函数的空 return");
+        return 1;
+    }
+    return by_addr ? ir_gate_addr(f, e) : ir_gate_expr(f, e);
+}
+
+/* if / while / for / switch 的条件：hir_cond_tree_ok 的表达式判据，外加装载器 hir_verify T9
+ * （条件须为整数标量——指针真值不收）。 */
+int ir_gate_cond(IrFn *f, Node *e) {
+    if (!ir_gate_expr(f, e)) {
+        return 0; /* 理由由内层给出 */
+    }
+    G_REQ(!g_is_ptr(f, e), "指针作条件（装载器 T9 要求整数标量）");
+    return 1;
+}
+
+/* hir_expr_stmt_ok：表达式语句（含 for 的步骤） */
+int ir_gate_expr_stmt(IrFn *f, Node *e) {
+    G_REQ(e, "空表达式语句");
+    if (e->k == NK_ASSIGN) {
+        if (e->call) {
+            return ir_gate_call(f, e->call); /* 类对象的 operator=：调用 */
+        }
+        return ir_gate_assign(f, e->a, e->b, e->s);
+    }
+    if (e->k == NK_INCDEC) {
+        return ir_gate_incdec(f, e->a);
+    }
+    return ir_gate_expr(f, e);
+}
+
+/* case 标签：C 前端把折叠后的常量直接写进 HirWord 的 lo，负数与装载器的（符号位, 绝对值）不同形 */
+int ir_gate_case(IrFn *f, long long cv) {
+    (void)f;
+    G_REQ(cv >= 0, "负的 case 标签");
+    return 1;
+}
