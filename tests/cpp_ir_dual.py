@@ -94,11 +94,20 @@ MODULES_T0B2 = [
     ("test18_struct_assign.cpp", 136, 6, 122),
     ("test57_fwd_method.cpp", 5, 5, 38),
     ("test59_class_byvalue.cpp", 77, 5, 52),
+    # X1-T1（2026-12-19）迁入：单继承四文件——__base 子对象平铺布局（STRUCT 行基类
+    # 成员在前）、基类构造链（SP_BASE → CONV(NONE) 包裹的 (Base*)this_ 上转，镜像
+    # C 文本 cast-arg 的慢路径 staging 序）、跨层成员访问（ir_check_owner 单继承链
+    # 放行 + 基类尺寸累计偏移）、基类方法的隐式 this 上转（ir_recv 的 NK_THIS 支）。
+    # exit/fns/nodes 均为迁移时实测（两轨逐字节相同；test31 链 libc）。
+    ("test03_inherit.cpp", 5, 5, 39),
+    ("test09_sema.cpp", 70, 7, 68),
+    ("test28_access.cpp", 36, 8, 112),
+    ("test31_casts.cpp", 177, 6, 142),
 ]
 MODULES = MODULES_T0B1 + MODULES_T0B2
-LIBC_FILES = {"test15_new", "test19_dtor", "test30_newdel"}    # 降级 C 调 __tri_new / __tri_delete：两条路径都链运行库
+LIBC_FILES = {"test15_new", "test19_dtor", "test30_newdel", "test31_casts"}    # 降级 C 调 __tri_new / __tri_delete：两条路径都链运行库（test31：new Box31/delete）
 # 模块集（含楔子 1 函数 / 8 节点）的合计，钉死：少一个文件、少一批节点都会在这里露出来。
-PIN_FILES, PIN_FNS, PIN_NODES = 31, 146, 2517
+PIN_FILES, PIN_FNS, PIN_NODES = 35, 172, 2878
 
 # 合成正例：模块集没碰到、但属于 T0b 范围的形态，与模块集同一套两轨对拍。期望退出码是手算的。
 # 前两条是 T0a 的越界负例（当时必须拒绝），T0b-1 起转正——转正必须有正例盯着，否则「撤负例」就等于删覆盖。
@@ -166,6 +175,10 @@ SYNTH = [
     # 同批放行）。exit/fns/nodes 为迁移时实测（两轨逐字节相同）。
     ("按值类类型形参", "class V { public: int x; };\nint dot(V a, V b) { return a.x * b.x; }\n"
                        "int main() { V p; V q; p.x = 3; q.x = 4; return dot(p, q); }", 12, 3, 38),
+    # X1-T1（2026-12-19）从 OUT_OF_SCOPE 迁入：单继承（基类成员偏移 + 基类构造链）。
+    # exit/fns/nodes 为迁移时实测（两轨逐字节相同）。
+    ("单继承", "class B { public: int x; };\nclass D : public B { public: int y; };\n"
+               "int main() { D d; d.y = 2; return d.y; }\n", 2, 3, 22),
     ("三目指针臂", "int main() { int x = 1; int y = 2; int* p = 1 ? &x : &y; return *p; }", 1, 1, 18),
     ("char 三目", "int main() { char a = 'x'; char b = 'y'; char c = 1 ? a : b; return c; }", 120, 1, 17),
     ("bool 三目", "int main() { bool a = true; bool b = false; bool c = 1 ? a : b; return c ? 1 : 0; }", 1, 1, 20),
@@ -191,8 +204,6 @@ SYNTH = [
 OUT_OF_SCOPE = [
     ("try/catch", "int main() { try { return 1; } catch (...) { return 2; } }"),
     ("虚函数", "class B { public: virtual int f() { return 1; } }; int main() { B b; return b.f(); }"),
-    ("继承", "class B { public: int x; }; class D : public B { public: int y; }; "
-             "int main() { D d; d.y = 2; return d.y; }"),
             ("拷贝构造的初始化", "class V { public: int x; };\nint main() { V a; a.x = 3; V b = a; return b.x; }"),
     ("类类型成员", "class A { public: int x; };\nclass B { public: A a; };\n"
                    "int main() { B b; b.a.x = 2; return b.a.x; }"),

@@ -5371,6 +5371,25 @@
     "scope": "17 笔（b02f3a4..b02f3a4）+ 本回填笔 docs-only"
    },
    "decision": "第二十九段推送完成。聚合体 ABI 批 A/B/C 全收官：sret/按值形参/局部聚合体/成员聚合体/弃值/物化全形态两轨逐字节相同；四根因（__sretptr 位置律、sret_buf 直写、慢路径 a0 序、成员接收者）全部红锁入册；test28「gate 误伤」勘误撤销；X1 510/513=99.4%（余 3 = RFC-M4-03 值位置 ++/--）。下一步：T1 实现批（生产者类布局 + 基类构造链 + gate 逐类放行）→ T1p → T2 → X2 → W4。"
+  },
+  {
+   "batch": "X1-T1 实现批收官（2026-12-19，用户裁决文档 §二四项）：单继承四形态字节恒等——①gate 放行：ir_class 改判 nvslots>0（虚表仍拒，单继承放行）；②ir_member_offset 基类完整尺寸累计 + 继承成员递归基类查询（位 0 零调整，多基拒）；③STRUCT 行平铺字段（ir_struct_fields 递归：基类成员在前 + 自身成员接后，装载器建出的类型尺寸/偏移与 C 文本嵌套子对象等价）；④基类构造链 SP_BASE 步骤（l_ctor_fname(基类) 调用，首实参 CONV(NONE) 包裹的 (Base*)this_ 上转——裸 LOCAL 会让消费端走 fast 直 ADDI，与 legacy cast-arg 慢路径 staging 差一序，test31 红锁实证）；⑤跨层成员访问 ir_check_owner 单继承链放行（C 文本 ((Gadget*)this_)->prot 零调上转，test28）；⑥基类方法隐式接收者 ir_recv NK_THIS 支 CONV(NONE) 包裹（test09 红锁）；ir_this 导出。test03/09/28/31 四文件两轨逐字节相同（exit 5/70/36/177）钉进 MODULES（PIN 35 文件/172 函数/2878 节点，test31 入 LIBC_FILES）+「单继承」从 OUT_OF_SCOPE 迁 SYNTH 正例；hir_dual +inherit_base_ctor_chain/inherit_this_upcast = 961/0；cpp_ir_dual 660/0。如实报：x1_preflight 不动（510/513）——preflight 量 M3 侧降级 C 全 IR，T1 四文件的降级 C 批 C 前已全 IR，T1 门只在生产者侧；剩余 3 = test66/67/73 值位置 ++/--（RFC-M4-03）。cc.c 未改（堆沿用 23,390,820 = 46.5%）；selfhost_build L1 PASS；std_lock 215/0",
+   "commit": "本笔（X1-T1 实现批：生产者+消费者+测试同批）",
+   "src_sha256_16": "5970f146172e1d07",
+   "lines": 20161,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23390820,
+   "heap_note": "cc.c 本批未改 → 堆沿用批 C 实测 23,390,820 = 46.5%（账本 218/219 同值）。",
+   "census": [
+    "docs"
+   ],
+   "decision": "T1 收官。单继承（布局/构造链/继承成员/上转）全形态两轨逐字节相同；多基/虚表仍拒（T2 面）。下一步按用户裁决：RFC-M4-03 只读盘点 → H_INCDEC 实现 → 合并推送（T1 + RFC-M4-03 一次全量门禁）→ T1p（开工前堆预估）→ T2 → X2 → W4。"
   }
  ]
 }

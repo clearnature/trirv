@@ -105,8 +105,10 @@ static ClassInfo *ir_class(const char *ckey) {
     if (!ci) {
         ir_bug("类未登记");
     }
-    if (ci->nbases > 0 || ci->nvslots > 0) {
-        ir_fail("基类或虚表");
+    /* X1-T1（2026-12-19）：单继承放行（基类子对象布局 + 基类构造链 + 继承方法上转）；
+     * 虚表仍是 T2 形态，拒收不变。 */
+    if (ci->nvslots > 0) {
+        ir_fail("虚表");
     }
     return ci;
 }
@@ -140,10 +142,20 @@ CType *ir_member_type(const char *ckey, const char *mem) {
     return NULL;
 }
 
-/* 成员在 C 结构体布局里的偏移：降级 C 的声明序，各成员对齐到自己的自然对齐。 */
+/* 成员在 C 结构体布局里的偏移：降级 C 的声明序，各成员对齐到自己的自然对齐。
+ * X1-T1：单继承链——位 0 基类子对象在前（C 文本 `struct D { struct B __base; … }`），
+ * 自身成员偏移先累计基类完整尺寸；成员不在自身（继承成员）时递归基类查询
+ * （基类在位 0，派生系偏移 = 基类系偏移，零调整）。多基仍拒。 */
 int ir_member_offset(const char *ckey, const char *mem) {
     ClassInfo *ci = ir_class(ckey);
     int off = 0;
+    if (ci->nbases > 1) {
+        ir_fail("多基继承（本批只收单基位 0）");
+        return 0;
+    }
+    if (ci->nbases == 1) {
+        off = sema_class_size(GS, ci->bases[0]);
+    }
     for (int i = 0; i < ci->nmems; i++) {
         int al = ir_type_align(ci->mems[i].ty);
         off = (off + al - 1) / al * al;
@@ -151,6 +163,9 @@ int ir_member_offset(const char *ckey, const char *mem) {
             return off;
         }
         off += ir_type_size(ci->mems[i].ty);
+    }
+    if (ci->nbases == 1) {
+        return ir_member_offset(ci->bases[0], mem);
     }
     ir_bug("成员不在类里");
     return 0;
@@ -185,9 +200,18 @@ static const char *ir_ckey(Node *cd) {
     return cd->s2 ? cd->s2 : cd->s;
 }
 
-static void ir_emit_struct(ClassInfo *ci) {
-    char *line = lo_printf("STRUCT %s 0 %d", l_flat(ci->key), ci->nmems);
+/* X1-T1：STRUCT 行平铺字段收集——基类子对象成员在前（位 0，基类系偏移=派生系偏移），
+ * 自身成员接在其后；装载器按平铺列表建完整类型，尺寸/偏移与 C 文本嵌套子对象等价。
+ * 返回累计偏移终点；多基拒。 */
+static int ir_struct_fields(ClassInfo *ci, char **fields, int *nf) {
     int off = 0;
+    if (ci->nbases > 1) {
+        ir_fail("多基继承（本批只收单基位 0）");
+        return off;
+    }
+    if (ci->nbases == 1) {
+        off = ir_struct_fields(ir_class(ci->bases[0]), fields, nf);
+    }
     for (int i = 0; i < ci->nmems; i++) {
         int al = ir_type_align(ci->mems[i].ty);
         int k = ci->mems[i].ty ? type_kind(ci->mems[i].ty) : TY_INT;
@@ -196,11 +220,20 @@ static void ir_emit_struct(ClassInfo *ci) {
             ir_fail("char / bool 成员");
         }
         off = (off + al - 1) / al * al;
-        line = lo_printf("%s %s:%s:%d", line, ci->mems[i].name,
+        *fields = lo_printf("%s %s:%s:%d", *fields, ci->mems[i].name,
             ir_type_tok(ci->mems[i].ty), off);
+        (*nf)++;
         off += ir_type_size(ci->mems[i].ty);
     }
-    ir_emit_line("%s", line);
+    return off;
+}
+
+static void ir_emit_struct(ClassInfo *ci) {
+    int nf = 0;
+    char *fields = lo_strdup("");
+
+    ir_struct_fields(ci, &fields, &nf);
+    ir_emit_line("STRUCT %s 0 %d%s", l_flat(ci->key), nf, fields);
 }
 
 /* int 全局：初值须是常量表达式（降级 C 里它由 trirv_cc 常量折叠，这里直接求值）。 */

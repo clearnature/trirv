@@ -333,6 +333,19 @@ CASES = [
                            "int dot(struct P a, struct P b){ return a.x * 10 + b.y; }\n"
                            "int f(void){ return dot(mk(3), mk(7)); }\n"
                            "int main(void){ return f(); }\n", True),
+    # X1-T1（2026-12-19）两红锁：C 文本形态的基类构造链与 this 上转——cast 实参/
+    # cast 接收者走慢路径 staging（CONV NONE 直通），镜像 cpp 直出四文件的降级 C。
+    ("inherit_base_ctor_chain", "struct B { int x; };\n"
+     "void b_ctor(struct B *t, int v){ t->x = v; }\n"
+     "struct D { struct B b; int y; };\n"
+     "void d_ctor(struct D *t, int v){ b_ctor((struct B *)t, v); t->y = v + 1; }\n"
+     "int f(void){ struct D d; d_ctor(&d, 5); return d.b.x * 10 + d.y; }\n"
+     "int main(void){ return f(); }\n", True),
+    ("inherit_this_upcast", "struct B { int x; };\n"
+     "int b_get(struct B *t){ return t->x; }\n"
+     "struct D { struct B b; int y; };\n"
+     "int d_peek(struct D *t){ return b_get((struct B *)t) + t->y; }\n"
+     "int main(void){ struct D d; d.b.x = 3; d.y = 4; return d_peek(&d); }\n", True),
     # T0c-2 片 2b（bin:ptr-arith，2026-12-18）：指针 ± 整数与指针差进 H_BIN（镜像
     # eval_bin 三分支：ptr±int 缩放右、int+ptr 缩放左、ptr-ptr 除以元素大小；缩放
     # 结果不落基址寄存器的临时规则同源）。红锁先行。

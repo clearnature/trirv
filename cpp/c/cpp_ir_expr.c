@@ -96,7 +96,8 @@ static IrVal ir_this_val(IrFn *f) {
     return ir_local(f, slot);
 }
 
-static int ir_this(IrFn *f) {
+/* this_ 的地址节点（X1-T1：基类构造链的第一实参 = (Base*)this_ 零调整上转） */
+int ir_this(IrFn *f) {
     IrVal v = ir_this_val(f);
     return ir_value(f, &v);
 }
@@ -119,11 +120,21 @@ static IrVal ir_member(IrFn *f, int base, const char *owner, const char *name, C
         IRV_ADDR, mty);
 }
 
-/* l_this_member 的同族约束：本批只收本类成员（继承路径是 T0 之外） */
+/* l_this_member 的同族约束：本批收本类成员与单继承链上的祖先类成员
+ * （X1-T1：C 文本 = ((Base*)this_)->mem 零调整上转，偏移按 owner 系布局——
+ * 多基/无亲缘仍拒）。 */
 static void ir_check_owner(LowerCtx *c, const char *owner) {
-    if (!owner || !c->cls || strcmp(owner, c->cls)) {
-        ir_fail("跨类成员访问");
+    ClassInfo *ci;
+    if (!owner || !c->cls || !strcmp(owner, c->cls)) {
+        return;
     }
+    ci = sema_find_class(GS, c->cls);
+    for (; ci && ci->nbases == 1; ci = sema_find_class(GS, ci->bases[0])) {
+        if (!strcmp(ci->bases[0], owner)) {
+            return;
+        }
+    }
+    ir_fail("跨类成员访问");
 }
 
 static int ir_store(IrFn *f, IrVal *lhs, int rhs) {
@@ -499,6 +510,14 @@ static int ir_recv(IrFn *f, Node *o) {
     IrVal v;
 
     if (!o || o->k == NK_THIS) {
+        /* X1-T1：基类方法的隐式接收者 = (Base*)this_ 零调上转——C 文本 l_this_recv 对
+           recv_owner≠本类发显式 cast；CONV NONE 直通不产生指令，消费端慢路径 staging
+           序与之同（裸 LOCAL 走 fast 直 ADDI，与 legacy 差一序——test09 红锁实证）。 */
+        if (c->recv_owner && c->cls && strcmp(c->recv_owner, c->cls)) {
+            return ir_node(f, "CONV", "NONE",
+                lo_printf("ptr(%s)", ir_type_tok(ctype_class(c->recv_owner, 0))), -1, 0,
+                ir_this(f), -1, -1);
+        }
         return ir_this(f);
     }
     if (o->k == NK_ID) {

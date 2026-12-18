@@ -111,6 +111,7 @@ extern int IR_NODES; /* 已写出的 HIR 节点数 */
 IrVal ir_expr(IrFn *f, Node *e, int want_ref);
 IrVal ir_call(IrFn *f, Node *e, int want_ref);
 int ir_addr(IrFn *f, IrVal *v); /* 左值的地址节点；右值 = ir_fail */
+int ir_this(IrFn *f); /* this_ 的地址节点（FRAME） */
 int ir_this_member(IrFn *f, const char *owner, const char *mem); /* this_->mem 的地址节点 */
 int ir_alloc_call(IrFn *f, const char *ckey); /* new 的分配调用：__tri_new(sizeof(struct X)) */
 const char *ir_conv_kind(CType *from, CType *to); /* hir_conv_classify(源, 目标, H_CTX_CAST) 的同判据 */

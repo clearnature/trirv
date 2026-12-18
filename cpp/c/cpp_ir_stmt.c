@@ -1115,9 +1115,42 @@ void ir_emit_ctors(Sema *S, Node *cd, Scope *root) {
         fs.dtors_so_far = NULL;
         f.lc.fs = &fs;
         rt = ir_prelude(&f, l_body_first(ct->b));
-        /* 规范化初始化清单：本批只收标量成员步骤（this_->m = 实参），与 init_step_text 同序 */
+        /* 规范化初始化清单：X1-T1 收位 0 基类构造链（Base_ctor((Base*)this_, 实参…)
+         * 零调整上转，C 文本同形）+ 标量成员步骤（this_->m = 实参），与 init_step_text 同序 */
         for (Node *st = ct->init_plan; st && !IR_FAILED; st = st->next) {
             int lhs, val = -1;
+            if (st->f1 == SP_BASE) {
+                int bargs[IR_MAXARGS];
+                int bn = 0, bcallee;
+
+                if (st->num != 0 || ci->nbases > 1) {
+                    ir_fail("多基或非位 0 基类构造");
+                }
+                if (!ir_gate_call_shape(&f, 1, st->items)) {
+                    ir_gate_fail();
+                    break;
+                }
+                /* 首实参 = (struct Base*)this_：CONV NONE 包裹（镜像 C 文本显式上转）——
+                   裸 LOCAL 会让消费端走 fast 直 ADDI，与 legacy 的 cast-arg 慢路径
+                   staging 差一序（test31 红锁实证）；NONE 直通不产生指令。 */
+                bargs[bn++] = ir_node(&f, "CONV", "NONE",
+                    lo_printf("ptr(%s)", ir_type_tok(ctype_class(st->s2, 0))), -1, 0,
+                    ir_this(&f), -1, -1);
+                for (Node *a = st->items; a; a = a->next) {
+                    if (bn >= IR_MAXARGS) {
+                        ir_fail("构造实参数超限");
+                        break;
+                    }
+                    bargs[bn++] = ir_val(&f, a);
+                }
+                if (IR_FAILED) {
+                    break;
+                }
+                bcallee = ir_sym(&f, l_ctor_fname(st->s2, st->sig), "ptr(void)");
+                rt = ir_chain(&f, rt, ir_node(&f, "EVAL", "-", "-", -1, 0,
+                    ir_call_node(&f, "void", bcallee, bargs, bn), -1, -1));
+                continue;
+            }
             if (st->f1 != SP_SCALAR) {
                 ir_fail("成员或基类子对象初始化");
             }
