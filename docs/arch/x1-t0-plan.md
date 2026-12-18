@@ -106,7 +106,7 @@ tricpp (M4, TRV_CPP_IR=1)
 | 级 | 文件 / 函数 | C 侧双轨覆盖 | 内容与门槛 |
 |---|---|---|---|
 | **T0a（wedge）** | `test48_div_zero.cpp`：1 文件 / 1 函数 / 1 局部 / 5 行降级 C | 1/1 | 第一个非真空实现片：`int main(void){ int z=0; return (7/z); }`，HIR 只需 `H_CONST/H_LOCAL/H_BIN/H_S_STORE/H_S_RETURN`；模式 0/1 最终 `.trv` 逐字节相同 + 两侧计数 >0 |
-| **T0b** | 27 个全函数 IR 的 T0 文件 / 124 函数（名单见 §1.2） | 124/124 | 加上 `H_SYM`/`H_LOAD`/`H_FRAME`/`H_CALL`/`H_INDEX`/`H_MEMBER`/`H_CONV`/`H_S_IF`/`H_S_LOOP`/`H_S_SWITCH` 与 libc 链（4 文件）；逐文件逐字节相同；**是内部里程碑，不等于 T0 收口** |
+| **T0b** | 27 个全函数 IR 的 T0 文件 / 124 函数（名单见 §1.2） | 124/124 | 加上 `H_SYM`/`H_LOAD`/`H_FRAME`/`H_CALL`/`H_INDEX`/`H_MEMBER`/`H_CONV`/`H_S_IF`/`H_S_LOOP`/`H_S_SWITCH` 与 libc 链（4 文件）；逐文件逐字节相同；**是内部里程碑，不等于 T0 收口**。**已落地（2026-12-18，`6a7055e`+`643db93`）：27 文件/124 函数/2195 节点两轨逐字节相同，`cpp_ir_dual` 541/0；生产者准入门禁 `cpp_ir_gate.c` + 装载器 `hirl_shape_ok`；堆 45.90%** |
 | **T0c（T0 收口）** | 15 个部分覆盖 T0 文件 / 82 函数（64 IR + 18 回退） | 188/206 = 91.3% | 依赖 M3 F3-a 余下形状：聚合体 ABI/局部（`var-local:agg`、`call-param:agg`、`call-ret:agg`、`fn:return-type:agg`、`fn:sret`）、`mul-lit-chain`、`incdec`、`self-mention`、`ptr-arith`、`assign-expr`、`member`、`deref-agg`、`call-arg-expr:bin`；这 18 个函数不解决，T0 不能算全绿 |
 | **T1** | 5 文件 / 33 函数（继承） | 33/33 | `this_`、基类子对象偏移；预计不新增节点，模块全局与 T0b 同形 |
 | **T1p** | 7 文件 / 34 函数（模板） | 33/34 | 实例化发生在 sema；1 个回退 `test72 main`（`bin:mul-lit-chain`，与 T0c/MULLIT 同族）；门槛 34/34 |
