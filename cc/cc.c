@@ -16015,26 +16015,28 @@ static int hirl_unreached(HirlRec *rec){
     if(n <= 0 || !rec->edge_from || (!rec->child && rec->nchild > 0)) return -1;   /* 全无子节点的函数：child 表未分配，正常 */
     mark = calloc((size_t)n, 1);
     stk = malloc(sizeof(int) * (size_t)n);
-    if(!mark || !stk) goto done;
-    rec->edge_from[n] = rec->nchild;              /* 末尾哨兵 */
-    for(i = 0; i < n; i++)
-        if(rec->nodes[i] == rec->hfn.body) break;
-    if(i >= n) goto done;
-    mark[i] = 1;
-    stk[sp++] = i;
-    while(sp > 0){
-        i = stk[--sp];
-        for(k = rec->edge_from[i]; k < rec->edge_from[i + 1]; k++){
-            int c = rec->child[k];
-            if(mark[c]) continue;
-            mark[c] = 1;
-            stk[sp++] = c;
+    if(mark && stk){
+        int root = -1;                            /* ROOT 节点下标；找不到 = 表不全，按 -1 处理 */
+        rec->edge_from[n] = rec->nchild;          /* 末尾哨兵 */
+        for(i = 0; i < n; i++)
+            if(rec->nodes[i] == rec->hfn.body){ root = i; break; }
+        if(root >= 0){                            /* ADR-57 R-2：清理汇合不用 goto 目标标签，嵌套等价改写 */
+            mark[root] = 1;
+            stk[sp++] = root;
+            while(sp > 0){
+                i = stk[--sp];
+                for(k = rec->edge_from[i]; k < rec->edge_from[i + 1]; k++){
+                    int c = rec->child[k];
+                    if(mark[c]) continue;
+                    mark[c] = 1;
+                    stk[sp++] = c;
+                }
+            }
+            first = 0;
+            for(i = 0; i < n; i++)
+                if(!mark[i]){ first = i + 1; break; }
         }
     }
-    first = 0;
-    for(i = 0; i < n; i++)
-        if(!mark[i]){ first = i + 1; break; }
-done:
     free(mark);
     free(stk);
     return first;
