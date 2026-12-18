@@ -5235,6 +5235,28 @@
     "docs"
    ],
    "decision": "红锁先行（member_chain_value / member_chain_callarg）→ 926/2 真红 → 五处落位后 927/2（资格过、字节差）→ 0e358c7 回滚补第五处（hr_lower 链基址取址）重放 → **hir_dual 928/0**（字节恒等，含嵌套点号 member_dot_nested_fallback 翻转）；cpp_ir_dual **597/0**（门禁链镜像同步，C++ 链实测待聚合体成员布局）；x1_preflight **502/513 = 97.9%**（+2 函数）；safety_rails 4/0；selfhost_build PASS；堆 16/0；L3 stage1/2 电池 29/0×2 + 固定点 PASS；gate_fast 六类 rc=0（466s；diffid 52/53+52/52+4/4+ASan 0 不变）；格式门无红。链实施实录：中途态的「疑似 return 0 语义问题」经全五处落位后消失（系漏改 hr_lower 所致的降级失败静默回退，非语义 bug）。"
+  },
+  {
+   "batch": "T0c-2 片 2b 重放 + DEF-HIR-LOCALCST-01（2026-12-18 深夜）：store 常量直写的**双口径**（decl-init 标记 n->c 直写不分类型——gen_stmt 的 N_DECL init 同形；赋值则指针目标走通用两步——fast_int_ok 不含指针：libc_whitebox 的 prev=0 两步物化 + hir_dual 的 int *q=0 直写两例分别钉住两侧）+ x=x±… 捷径同族排除指针目标（通用 eval_bin 的缩放分支接管）+ 片 2b 三分支重放（缩放 MUL 的下标寄存器原地规则、基址临时规则 (d==base)?tacq():d、rptr 的 ADD d,t,base 操作数序、ptr-ptr SUB+DIV；判据收恰一侧指针 ± 与 ptr-ptr 的 -）+ 门禁 g_bin_op 镜像同步；C++ 侧 sema 解引用-算术形态缺口在案（*(p+2) E0——归聚合体批后的生产者批）",
+   "commit": "本笔（T0c-2 片 2b 重放 + DEF-HIR-LOCALCST-01）",
+   "src_sha256_16": "12bec65b8c809bbf",
+   "lines": 19920,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 22961574,
+   "heap_note": "峰值 22,961,574 / 50,266,112 = 45.68%（片 3 23,203,719，Δ **−242,145**——汇编段 brk 取整反向回落，[[trirv-heap-shape-cliff]] 的形态敏感机理同源：本批净 +45 行但最终汇编尺寸的倍增加载落回空闲块内；vs T0b-2 终态 23,059,926 累计 −98,352）；48.5% 线余量 1,417,490，49% 带余量 1,668,820，50% 红线余量 2,171,482。",
+   "census": [
+    "cc",
+    "cpp",
+    "tests",
+    "docs"
+   ],
+   "decision": "片 2b 二次落地全绿：红锁四例（ptr_add_const/ptr_sub_const/ptr_diff/int_add_ptr）+ 三例既有登记翻转 → **hir_dual 940/0**（全部字节恒等；三轮实测修：原地 MUL 落下标寄存器、rptr 的 ADD d,t,base 操作数序、LOCALCST 双口径）；cpp_ir_dual **597/0**（门禁镜像两轮修：首版条件把两侧非指针误拒）；x1_preflight **502/513 = 97.9%**；safety_rails 4/0；selfhost_build PASS；堆 16/0（−242,145）；L3 stage1/2 电池 29/0×2 + 固定点 PASS；gate_fast 六类 rc=0（469s；diffid 52/53+52/52+4/4+ASan 0 不变）。T0c-2 三片 + 两处捷径口径全部收口；残余回退 11（聚合体 9 层内 + 值位置 ++ RFC-M4-03 + call-arg-expr 待聚合体）。"
   }
  ]
 }
