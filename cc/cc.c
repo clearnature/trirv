@@ -13246,6 +13246,21 @@ static int hir_int_target(Type *t){
     }
 }
 
+/* T0c-2 片 3：多级点号链（h.a.id）的**取址语境**判据——中间层是结构体成员，
+ * 值语境的「成员必须字标量」不适用；逐层要求基址可寻址（变量名走 F3-a-32 的
+ * 落栈局部/全局结构体口径，成员基址递归）。 */
+static int hir_dot_chain_ok(Node *m){
+    if(!m||m->k!=N_MEMBER||m->arrow) return 0;
+    if(m->l->k==N_VAR){
+        LocVar *lv=findloc(m->l->s);
+        if(lv) return lv->adt&&type_kind(lv->adt)==TY_STRUCT&&lv->spilled;
+        { Global *g=global_find(m->l->s);
+          return g&&g->adt&&type_kind(g->adt)==TY_STRUCT; }
+    }
+    if(m->l->k==N_MEMBER) return hir_dot_chain_ok(m->l);
+    return 0;
+}
+
 static int hir_expr_tree(Node *n){
     if(!n) return 0;
     if(n->k==N_NUM) return hir_leaf_ok(n);
@@ -13376,10 +13391,12 @@ static int hir_expr_tree(Node *n){
     if(n->k==N_MEMBER){
         Type *bt=expr_type_adt(n->l);
         if(!n->arrow){
-            /* F3-a-32 MEMBER-DOT-LOCAL：点号基址是结构体对象（全局 H_SYM 或落栈局部/形参 H_FRAME）。 */
+            /* F3-a-32 MEMBER-DOT-LOCAL：点号基址是结构体对象（全局 H_SYM 或落栈局部/形参 H_FRAME）。
+             * T0c-2 片 3：多级点号链（h.a.id）——基址本身是点号成员表达式时按取址语境判据递归。 */
             Global *g;
-            if(n->l->k!=N_VAR) return 0;
-            { LocVar *lv=findloc(n->l->s);
+            if(n->l->k==N_MEMBER&&!((Node*)n->l)->arrow){ if(!hir_dot_chain_ok(n->l)) return 0; }
+            else if(n->l->k!=N_VAR) return 0;
+            else { LocVar *lv=findloc(n->l->s);
               if(lv){
                   if(!lv->adt||type_kind(lv->adt)!=TY_STRUCT||!lv->spilled) return 0;
               } else {
@@ -13558,6 +13575,9 @@ static int hir_assign_stmt_ok(Node *as){
         if(!mt||!hir_scalar_word(mt)) return 0;
         if(as->l->arrow){
             if(!hir_expr_tree(as->l->l)) return 0;              /* 基址表达式要能降级 */
+        } else if(as->l->l->k==N_MEMBER&&!as->l->l->arrow){
+            /* T0c-2 片 3：多级点号链的成员赋值（h.a.id = v）——基址按取址语境判据递归。 */
+            if(!hir_dot_chain_ok(as->l->l)) return 0;
         } else {
             Global *g;
             if(as->l->l->k!=N_VAR) return 0;
@@ -13880,6 +13900,10 @@ static HirNode *hir_lvalue_addr(Node *lv, HirCtx *hc){
         if(lv->arrow){
             if(!bt||type_kind(bt)!=TY_STRUCT) return NULL;   /* 基址必须指向结构体 */
             base=hr_lower(lv->l,hc);
+            if(!base) return NULL;
+        } else if(lv->l->k==N_MEMBER&&!lv->l->arrow){
+            /* T0c-2 片 3：链的中间基址取址（H_MEMBER 的 ty 已是 ptr(成员结构体)）。 */
+            base=hir_lvalue_addr(lv->l,hc);
             if(!base) return NULL;
         } else {
             LocVar *lvv=findloc(lv->l->s);
@@ -14954,7 +14978,11 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         HirNode *base;
         TypeStruct *sd;
         int off=-1,i;
-        if(!n->arrow){
+        if(!n->arrow&&n->l->k==N_MEMBER&&!n->l->arrow){
+            /* T0c-2 片 3：链的中间基址取**地址**（hir_lvalue_addr 不带 load；
+             * 值装载只发生在最外层的 hir_load）。 */
+            base=hir_lvalue_addr(n->l,hc);
+        } else if(!n->arrow){
             /* F3-a-32 MEMBER-DOT-LOCAL：点号基址=局部/形参结构体（H_FRAME）或全局结构体（H_SYM）。 */
             LocVar *lvv=findloc(n->l->s);
             Global *g=NULL;

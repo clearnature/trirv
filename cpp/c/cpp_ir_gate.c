@@ -179,10 +179,28 @@ static int g_member_arrow(IrFn *f, Node *e) {
 }
 
 /* 点号成员的基址须是局部对象的名字（降级文本 form.m，C 里基址是 N_VAR） */
+/* T0c-2 片 3 镜像：多级点号链（h.a.id）的取址语境判据——中间层是结构体成员，
+ * 最终基须是局部对象；与 C 前端的 hir_dot_chain_ok 同构。 */
+static int g_dot_chain_ok(IrFn *f, Node *m) {
+    CType *ty = NULL;
+    const char *st = NULL;
+
+    if (!m || m->k != NK_MEMBER || g_member_arrow(f, m)) {
+        return 0;
+    }
+    if (m->a && m->a->k == NK_MEMBER) {
+        return g_dot_chain_ok(f, m->a);
+    }
+    return m->a && m->a->k == NK_ID && m->a->ref_kind != RK_STATIC && m->a->ref_kind != RK_MEMBER && g_value(f, m->a, &ty, &st) == LVK_LOCAL;
+}
+
 static int g_dot_base_ok(IrFn *f, Node *e) {
     CType *ty = NULL;
     const char *st = NULL;
 
+    if (e->a && e->a->k == NK_MEMBER) {
+        return g_dot_chain_ok(f, e->a);
+    }
     return e->a && e->a->k == NK_ID && e->a->ref_kind != RK_STATIC && e->a->ref_kind != RK_MEMBER && g_value(f, e->a, &ty, &st) == LVK_LOCAL;
 }
 

@@ -287,6 +287,18 @@ CASES = [
     ("ptr_inc_stmt", "int f(int *p){ p++; return 0; }\nint main(void){ return 0; }\n", True),
     ("ptr_inc_stmt_step", "int a[3];\nint f(void){ int *p = a; p++; p++; *p = 7; return *p; }\n"
                           "int main(void){ return f(); }\n", True),
+    # T0c-2 片 3（多级点号成员链，2026-12-18 重放）：h.a.id 点号链进值语境/赋值/取址
+    # （test77 main 的真阻断面；五处协同点 = 三个判据 + hir_lvalue_addr + hr_lower 的
+    # 链基址取址不取值）。红锁先行。
+    ("member_chain_value", "struct I { int id; };\nstruct H { struct I a; struct I b; int s; };\n"
+                           "int f(void){ struct H h; h.a.id=1; h.b.id=2; h.s=3; "
+                           "int r = h.a.id + h.b.id + h.s; return r % 251; }\n"
+                           "int main(void){ return f(); }\n", True),
+    ("member_chain_callarg", "struct I { int id; };\nstruct H { struct I a; struct I b; int s; };\n"
+                             "int acc(int x){ return x; }\n"
+                             "int f(void){ struct H h; h.a.id=1; h.b.id=2; h.s=3; "
+                             "return acc(h.a.id + h.b.id + h.s) % 251; }\n"
+                             "int main(void){ return f(); }\n", True),
     # F3-a-22 DEREF-WRITE 改判启用（解引用左值赋值进 IR；复合 `*p += 1` 仍回退，见下方对照）
     ("ptr_deref_write_fallback", "int f(int *p){ *p = 1; return 0; }\nint main(void){ return 0; }\n", True),
     # F3-a 第十二片 CALL-ARG-EXPR 改判启用（&局部 经 H_FRAME 发射）
@@ -678,10 +690,11 @@ CASES = [
     ("member_dot_local_write", "struct S { int a; int b; };\n"
                                "int f(int v){ struct S s; s.a = v; s.b = 2; return s.a; }\n"
                                "int main(void){ return 0; }\n", True),
-    # 回退对照：嵌套点号成员（o.a.id）基址是成员表达式，本片只收变量基址
+    # T0c-2 片 3（2026-12-18）：嵌套点号（o.a.id）随链递归放行（取址语境判据 + 五处协同，
+    # 字节已同），原 fallback 登记改启用。
     ("member_dot_nested_fallback", "struct I { int id; };\nstruct O { struct I a; int b; };\n"
                                    "int f(void){ struct O o; o.a.id = 7; o.b = 1; return o.a.id + o.b; }\n"
-                                   "int main(void){ return 0; }\n", False),
+                                   "int main(void){ return 0; }\n", True),
     # 回退对照：局部结构体成员复合赋值（帧槽地址只求一次的通道）与双精度成员仍回退
     ("member_dot_compound_fallback", "struct S { int a; };\n"
                                      "int f(void){ struct S s; s.a = 1; s.a += 2; return s.a; }\n"
