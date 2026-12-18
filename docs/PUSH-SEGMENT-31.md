@@ -40,7 +40,7 @@ H_INCDEC 是新 IR 节点，按用户裁决「新节点走独立 RFC 流程/独�
 
 | 项 | 值 |
 |---|---|
-| pre-push 全量 | **【待填-全量】**（日志 `tmp/x1neg/push31.log`） |
-| 远端更新 | **【待填-远端】** |
+| pre-push 全量 | ****242 套，613.3s：PASS 242 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0**（日志 `tmp/x1neg/push31.log`）**（日志 `tmp/x1neg/push31.log`） |
+| 远端更新 | **`fbf7bf8..67491f0  cpp-frontend -> cpp-frontend`** |
 | 推送后状态 | 队列：T1p（开工前只读堆预估）→ T2 → X2 → W4；test66 复合赋值小批 |
-| 回填时点 | 【待填-时点】 |
+| 回填时点 | 2026-12-19 |

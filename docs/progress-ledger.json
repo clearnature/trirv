@@ -5446,6 +5446,43 @@
     "docs"
    ],
    "decision": "RFC-M4-03 收官。值位置 ++/-- 全形态两轨逐字节相同；条件位随之消解。X1 覆盖 512/513 = 99.8%——唯余 test66（值位置复合赋值，非 ++/-- 形态，另立小批）。节点表 41 种；下一步：段 31 推送 → T1p（开工前只读堆预估）→ T2 → X2 → W4。"
+  },
+  {
+   "batch": "第三十一段推送记录（2026-12-19，拆两推的第 2 轮）：RFC-M4-03 H_INCDEC 独立推（8232eaf + 段 31 文档）——值位置 ++/-- 全形态两轨逐字节相同（HirOp 41 种，新节点按用户裁决独立 RFC/独立推）；hir_dual 964/0（四 valpos + fallback 翻 True + valpos_postinc_cond）、cpp_ir_dual 677/0（三 SYNTH 实测钉入）；x1_preflight 510→512/513 = 99.8%（test67/73 解锁；唯余 test66 = 值位置复合赋值另立小批）；堆 23,430,978 = 46.6%（Δ +40,158 预算内 16/0）；std_lock 215/0、selfhost_build L1 PASS；pre-push 全量 242 套 613.3s 242/0",
+   "commit": "本笔（第三十一段推送回填；被推冻结笔 8232eaf + 67491f0）",
+   "src_sha256_16": "641aa168c1600f65",
+   "lines": 20212,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23430978,
+   "heap_note": "与账本 222 同值（推送段无新代码）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 242,
+    "pass": 242,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 613.3,
+    "log": "tmp/x1neg/push31.log",
+    "note": "拆两推第 2 轮（用户裁决）：H_INCDEC 新节点独立推、独立全量。"
+   },
+   "push": {
+    "remote_sha": "67491f0",
+    "time": "2026-12-19",
+    "scope": "2 笔（fbf7bf8..67491f0）+ 本回填笔 docs-only"
+   },
+   "decision": "第 2 轮推送完成，拆两推收官。X1 覆盖 512/513 = 99.8%。剩余队列（按用户裁决）：T1p 真缺口 = test41/42 char/bool 结构体成员（模板 5 文件已由 sema 实例化覆盖、test46c 是 E0 契约保持拒）；test66 值位置复合赋值小批；T2（虚表/RTTI）→ X2 → W4。"
   }
  ]
 }
