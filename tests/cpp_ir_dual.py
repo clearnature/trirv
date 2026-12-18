@@ -132,6 +132,8 @@ SYNTH = [
     # 由消费者 hr_emit_incdec 按对象类型处理（gate 只放行指针 kind）；exit/fns/nodes 实测。
     ("指针的 ++", "int main() { int x = 0; int* p = &x; p++; return 0; }", 0, 1, 13),
     ("指针步长自增", "int g(int* p){ p++; *p = 7; return *p; }\nint main() { int x; return g(&x); }", 7, 2, 16),
+    ("按值返回类类型", "class V { public: int x; };\nV make(int n) { V v; v.x = n; return v; }\n"
+                       "int main() { V r = make(5); return r.x; }", 5, 3, 27),
     ("减赋值", "int main() { int x = 3; int y = 1; x -= y; return x; }", 2, 1, 16),
     ("char 字面量", "int main() { char c = 'x'; return c; }", 120, 1, 6),
     ("bool 字面量", "int main() { bool b = true; return b; }", 1, 1, 6),
@@ -176,9 +178,7 @@ OUT_OF_SCOPE = [
              "int main() { D d; d.y = 2; return d.y; }"),
     ("按值类类型形参", "class V { public: int x; };\nint dot(V a, V b) { return a.x * b.x; }\n"
                        "int main() { V p; V q; p.x = 3; q.x = 4; return dot(p, q); }"),
-    ("按值返回类类型", "class V { public: int x; };\nV make(int n) { V v; v.x = n; return v; }\n"
-                       "int main() { V r = make(5); return r.x; }"),
-    ("拷贝构造的初始化", "class V { public: int x; };\nint main() { V a; a.x = 3; V b = a; return b.x; }"),
+        ("拷贝构造的初始化", "class V { public: int x; };\nint main() { V a; a.x = 3; V b = a; return b.x; }"),
     ("类类型成员", "class A { public: int x; };\nclass B { public: A a; };\n"
                    "int main() { B b; b.a.x = 2; return b.a.x; }"),
 ]

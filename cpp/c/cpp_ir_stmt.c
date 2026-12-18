@@ -89,14 +89,20 @@ int ir_sym(IrFn *f, const char *name, const char *ty) {
     return id;
 }
 
-int ir_call_node(IrFn *f, const char *retty, int callee, const int *args, int nargs) {
-    int id = ir_node(f, "CALL", "-", retty, -1, 0, callee, -1, -1);
+/* sret_buf_id >= 0 时写入 CALL 的 b 字段（HIR 文本 NODE 行的第 9 列，消费端
+   hirl_node_line 的 kb 读取——聚合体 ABI 批 C 文本编码） */
+int ir_call_node_sret(IrFn *f, const char *retty, int callee, const int *args, int nargs, int sret_buf_id) {
+    int id = ir_node(f, "CALL", "-", retty, -1, 0, callee, sret_buf_id, -1);
     IrNode *n = &f->nd[id];
     n->nargs = nargs;
     for (int i = 0; i < nargs; i++) {
         n->args[i] = args[i];
     }
     return id;
+}
+
+int ir_call_node(IrFn *f, const char *retty, int callee, const int *args, int nargs) {
+    return ir_call_node_sret(f, retty, callee, args, nargs, -1);
 }
 
 int ir_chain(IrFn *f, int prev, int cur) {
@@ -793,6 +799,52 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
             sig = s->a->sig;
         } else if (s->conv) {
             sig = s->conv;
+        } else if (s->a && (s->a->k == NK_FREECALL || s->a->k == NK_METHODCALL)) {
+            /* 聚合体 ABI 批 C：init-from-sret-call（`Vec s = add(p,q)`）——
+               局部槽 = sret 缓冲（调用写回即可，无需额外拷贝）；
+               sret_buf 的 H_FRAME NODE 先建，CALL 的 b 字段引用它。 */
+            CType *irt = s->ty;
+            int slot2 = ir_new_slot(f, s->s2, irt);
+            int buf_id, cal_id, i2;
+            Node *arg;
+            int args2[IR_MAXARGS];
+            int nargs2 = 0;
+            const char *callee_name;
+
+            if (slot2 < 0) {
+                return root;
+            }
+            root = ir_chain(f, root, ir_empty_seq(f));
+            if (ci && ci->dtor) {
+                l_dtor_add(c, s->s2, ci->key);
+            }
+            /* sret_buf = H_FRAME(slot2) */
+            buf_id = ir_node(f, "FRAME", "-", lo_printf("ptr(%s)", ir_type_tok(f->slots[slot2].ty)),
+                slot2, 0, -1, -1, -1);
+            /* 被调名 */
+            if (s->a->k == NK_FREECALL) {
+                callee_name = s->a->s;
+            } else {
+                callee_name = lo_printf("%s", s->a->s); /* METHODCALL 简名（非虚） */
+            }
+            callee_name = l_flat(s->a->sig && s->a->sig->s ? s->a->sig->s : callee_name);
+            /* 实参 */
+            for (arg = s->a->items; arg; arg = arg->next) {
+                IrVal av;
+                if (nargs2 >= IR_MAXARGS) {
+                    ir_fail("实参数超限");
+                    return root;
+                }
+                av = ir_expr(f, arg, 0);
+                args2[nargs2++] = ir_value(f, &av);
+                if (IR_FAILED) {
+                    return root;
+                }
+            }
+            cal_id = ir_call_node_sret(f, lo_printf("%s", ir_type_tok(f->slots[slot2].ty)),
+                ir_sym(f, callee_name, "ptr(void)"), args2, nargs2, buf_id);
+            root = ir_chain(f, root, ir_node(f, "EVAL", "-", "-", -1, 0, cal_id, -1, -1));
+            return root;
         } else {
             ir_fail("拷贝构造或结构体赋值的初始化");
             return root;

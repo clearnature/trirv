@@ -16188,7 +16188,8 @@ static int hirl_node_line(HirlRec *rec, char *tok[], int n){
             args[k] = rec->nodes[avid];
             avids[k] = (int)avid;
         }
-        hx = hir_call(rec->hc, NULL, ka, NULL, args, (int)na);
+        /* 聚合体 ABI 批 C：b 字段（kb）= sret_buf（H_FRAME，契约私有编码扩展） */
+        hx = hir_call(rec->hc, NULL, ka, kb, args, (int)na);
         if(hx){ hx->ty = ty0; hx->sub = sub; }
     } else if(op == H_S_EVAL){
         if(!ka) return 0;
