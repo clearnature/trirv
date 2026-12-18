@@ -15257,7 +15257,7 @@ static int hir_sret_buf_walk(HirNode *n, HirCtx *hc, int *cur){
     if(n->op == H_CALL && n->u.call){
         HirCall *c = n->u.call;
         Type *rt = c->fty ? type_ret(c->fty) : NULL;
-        if(rt && hirl_is_rec(rt)){
+        if(rt && hirl_is_rec(rt) && !c->sret_buf){
             LocVar *v = loc_new();
             HirNode *b;
             if(!v) return -1;
