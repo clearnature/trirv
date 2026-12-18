@@ -33,11 +33,15 @@ T1 的生产者放行 = gate/stmt 里按类布局把基类子对象偏移算进 
 半条不满足 → **不重构**。下一下沿是 T3 异常展开（`H_S_UNWIND`/`H_S_CATCH`，
 RFC-M4-01 已受理未实现，+2 = 42），届时才到「40+」区间。
 
-## 三、T1 语料实测（gate 现状）
+## 三、T1 语料实测（gate 现状；2026-12-19 修订）
 
-5 文件探针：test03/09/28/28d/31 全被生产者 gate 拒——「基类或虚表」（test28d 是 private
-派生；test28 无继承仅访问控制——gate 的类关键词匹配误伤，详见 §四）。test45_integration
-虽含 T1 继承（`class Thr : public Base`）但主体是 T2/T3 形态（虚调用/异常脚手架）。
+探针实测：test03/09/28/31 四文件被生产者 gate 拒——「基类或虚表」（继承属 T1 形态，不在
+T0 面，拒绝正确）。**test28d 是 E0 负例**（`D2::steal` 访问基类 private——sema 访问控制
+拒绝，两轨皆拒，rc=2），**不属于「全 IR」正例集**——原记载把它与正例并列有误。
+test45_integration 虽含 T1 继承（`class Thr : public Base`）但主体是 T2/T3 形态（虚调用/
+异常脚手架）。
+
+**T1 实现批的正例集 = test03 / test09 / test28 / test31**（28d 作为负例保持拒绝契约）。
 
 ## 四、勘误（2026-12-19 复核）：test28_access 无「gate 误伤」
 
@@ -51,5 +55,30 @@ RFC-M4-01 已受理未实现，+2 = 42），届时才到「40+」区间。
 
 - **T1「0 新节点」主张成立**——节点映射全部在表内，生产者缺口是布局计算与 gate 放行。
 - **T1p/T2 也 0 新节点**——触发条件「40+ 且重复语义」的膨胀半条不触发，不重构。
-- T1 实现批（生产者布局 + 基类构造链 + gate 放行）在聚合体 ABI 批 C 之后开工；
-  批 C 的 gate 逐类扫描修正一并做。
+- T1 实现批（生产者 `__base` 子对象布局 + 基类构造链显式上转 + gate 放行
+  nbases>0 && nvslots==0）在聚合体 ABI 批 C 收官（段 29）之后开工；
+  「gate 逐类扫描修正」已勘误撤销（§四——gate 本就逐类判）。
+
+## 六、T1 实现批设计（2026-12-19 段 29 后勘察；只读实测锚定）
+
+C 文本路径（字节恒等镜像目标）的三个实测形态：
+
+| 形态 | C 文本 | HIR 节点 |
+|---|---|---|
+| 派生类布局 | `struct Dog { struct Animal __base; int tail; };`（具名子对象在前） | STRUCT 行**平铺字段**（`legs:int:0`、`tail:int:9`——偏移等价、尺寸同） |
+| 方法体成员访问 | `Dog::get_tail` 的 `this_->tail` | `H_MEMBER`（u.slot=平铺偏移 9——**基类成员偏移要跨过 __base 累计**） |
+| 调用点隐式上转 | `_ZN6Animal8get_legsEv(&__raii_1_d)`（`&d` 直作 `Animal*`，零调整） | `H_LOCAL`/`H_FRAME` 聚合槽地址规则（批 A 已落） |
+| 基类构造链 | `Box31_ctor(this_,x){ Base31_ctor((struct Base31*)this_, x); this_->v = x; }` | `H_CALL`（被调 `Base31_ctor`，实参 `H_FRAME(this_槽)`） |
+
+**生产者接线点**：
+1. `ir_member_offset`（cpp_ir_emit.c:144）——基类成员偏移累计：`__base` 尺寸 + 自身
+   成员偏移（单基）；`ir_class` 的「基类或虚表」拒改条件 `nvslots > 0`（T2 才拒）。
+2. 基类方法调用（`d.get_legs()` → `Animal::get_legs`）：接收者实参 = 派生对象地址
+   （零调整上转）；方法解析走 sema 的继承查找（C 文本已证可行）。
+3. 基类构造链：ctor 降级的语句链头插 `Base_ctor((Base*)this_, …)`——被调名 = 基类
+   mangled/flat 名，实参 = `H_FRAME(this_)`（子对象地址 = 对象地址，单基零偏移）。
+4. `ir_fn_begin` 的 sret/按值形参放行对基类/派生类一致（批 C 已落，无新项）。
+
+**红锁**：`hir_dual` 加 `inherit_member`（基类成员偏移）与 `inherit_ctor_chain`（构造链）
+两例；`cpp_ir_dual` 的 test03/09/28/31 迁 MODULES（PIN 31→35 文件）。
+**验收**：`x1_preflight` 510 → +N/513；两轨逐字节相同。

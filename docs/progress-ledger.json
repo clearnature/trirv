@@ -5334,6 +5334,43 @@
     "docs"
    ],
    "decision": "批 C 收官。X1 聚合体 ABI（sret+按值形参+局部聚合体+成员聚合体）在 --hir 直出路径与 C 文本路径逐字节相同；四红锁入 hir_dual/cpp_ir_dual 永久盯防。剩余开放项：test66/67/73 的值位置 ++/--（RFC-M4-03 H_INCDEC）= 513 里最后 3 函数。"
+  },
+  {
+   "batch": "第二十九段推送记录（2026-12-19）：聚合体 ABI 批 A/B/C 收官一次推 16 笔——批 A+B（sret 被调序言/尾声 + 调用侧缓冲 + 聚合实参地址语义 + H_LOCAL 聚合槽地址；hir_dual 946/0）+ 批 C（gate 三处放行 + 生产者/消费端接线）+ 字节恒等改形收官（①__sretptr 位置律 + 槽重映射 ②COPYINIT→COPY(FRAME,CALL) 撤 b 字段编码 ③慢路径 a0 序 ④ir_recv 成员接收者 LOAD + 表达式位置补齐 + 按值形参两侧放行）；T1 只读验证（0 新节点、节点表 40）+ 安全纵深文档 + 账本 217/218；hir_dual 955/0、cpp_ir_dual 631/0（PIN 31/146/2517）、X1 510/513=99.4%、std_lock 215/0、selfhost_build L1 PASS、堆 23,390,820=46.5%；pre-push 全量 242 套 586.5s 242/0",
+   "commit": "本笔（第二十九段推送回填；被推的冻结笔终点为 caa811c + b02f3a4 段文档）",
+   "src_sha256_16": "5970f146172e1d07",
+   "lines": 20161,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23390820,
+   "heap_note": "峰值 23,390,820 = 46.5%（批 C 改形 Δ +37,557；与账本 218 同值——推送段无新代码）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 242,
+    "pass": 242,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 586.5,
+    "log": "tmp/x1neg/push29.log",
+    "note": "十六笔一次推（聚合体 ABI 批 A/B/C 收官 + T1 只读验证 + 安全纵深文档 + 段文档）；改形四根因红锁收官。"
+   },
+   "push": {
+    "remote_sha": "b02f3a4",
+    "time": "2026-12-19",
+    "scope": "17 笔（b02f3a4..b02f3a4）+ 本回填笔 docs-only"
+   },
+   "decision": "第二十九段推送完成。聚合体 ABI 批 A/B/C 全收官：sret/按值形参/局部聚合体/成员聚合体/弃值/物化全形态两轨逐字节相同；四根因（__sretptr 位置律、sret_buf 直写、慢路径 a0 序、成员接收者）全部红锁入册；test28「gate 误伤」勘误撤销；X1 510/513=99.4%（余 3 = RFC-M4-03 值位置 ++/--）。下一步：T1 实现批（生产者类布局 + 基类构造链 + gate 逐类放行）→ T1p → T2 → X2 → W4。"
   }
  ]
 }
