@@ -259,4 +259,49 @@ int hir_verify(const HirFunction *fn, HirDiag *dg);
 /* 构造层自检（TRV_HIR_SELFTEST=1 时 main 调用）：0 = 通过。 */
 int hir_selftest(void);
 
+/* ---- X1 HIR 1 模块文本契约（RFC-M4-02；生产者 cpp/c/cpp_ir_emit.c，消费者 cc/cc.c hirl_boot）----
+ * tricpp 经 TRV_CPP_IR=1 写出 .hir，trirv_cc --hir 装载；文本只描述本页的节点与类型，
+ * 不新增节点/枚举/构造器符号。行格式（空白分隔）：
+ *   HIR 1
+ *   STRUCT <tag> <is_union> <nfields> <fname>:<tytok>:<offset> ...
+ *   STR <len> <hex>                       （len 含结尾 NUL；按 C 文本路径 STRSEG 顺序发）
+ *   GLOB <name> <tytok> <size> <align> <hex>
+ *   FUNC <name> <rettytok> <nparams> <variadic> <static>
+ *   PARAM <i> <name>
+ *   SLOT <i> <param|local> <tytok> <align> <name>
+ *   NODE <id> <op> <sub> <tytok|-> <slot|-> <val> <a> <b> <c> [<name|-> [<nargs> <arg0> ...]]
+ *   ROOT <id>
+ *   ENDFUNC
+ *   END
+ * 类型 token 可递归：void/int/char/schar/uchar/bool/ptr（=int*，兼容 T0a）/ptr(<ty>)/
+ * const(<ty>)/struct(<tag>)/union(<tag>)/array(<n>,<ty>)。op 名与 hir.c 节点同名
+ * （CONT 即 H_S_CONTINUE）。sub token：- = 0；BIN 取 ADD/SUB/MUL/DIV/REM/AND/OR；
+ * ICMP 取 EQ/NE/LT/LE/GT/GE；UN 取 NEG/NOT/LNOT；CONV 取 NONE/EXT/TRUNC/I2F/F2I/TRUTH/
+ * PTRINT；LOOP 取 WHILE/DO；其余为整数（0/1/2/-1/-2）。val 是带符号 64 位十进制
+ * （CONST 的值、H_SYM 的加数；HirWord 符号单列，装载时拆符号位）；slot 不适用时写 -1。
+ * 私有编码（与 C 前端 hir_tree_lower 一致，仅借用既有字段/枚举，不扩节点）：
+ *   H_S_STORE.sub=1   地址来自解引用值（否则按局部/全局/成员地址分支）
+ *   H_S_STORE.c 非空  声明初始化标记（赋值语句为 NULL；非空值取局部节点）
+ *   H_S_EVAL.sub=1/2  语句位置前置/后置 ++--；u.slot=±1 步长
+ *   H_CONST.sub=-1    sizeof 折叠（发射器不走常量缓存快路径）
+ *   H_BIN.sub=-1      三目（a=cond,b=then,c=els）；H_BIN.sub=-2 = rwcopy 包装（&*p）
+ *   H_CALL.sub=1      间接调用；u.call.args 已按形参类型转换
+ *   H_CALL 直接调用的 callee 是 H_SYM；H_SYM 的 ty 写所指对象的指针类型（T1 要求值节点
+ *   有类型；C 前端降低时留空、发射只看名字）：函数符号 ptr(void)、对象符号 ptr(对象类型)、
+ *   串符号 ptr(char)。
+ * 槽顺序 = params（0..nparams-1）→ 提升的 RAII 声明 → 普通局部声明（与 C 前端
+ * collect_decls 的 LOC 序一致）；SLOT 的 align 为自然对齐（tryte）。NODE 必须后序
+ * （子节点 id < 自身 id）；FUNC 记录的顺序就是输出顺序（C 前端的生成序不等于输出序：
+ * 引用后定义的函数会被推迟生成，但仍按 SYM.FNS 下标输出）；HirFunction.fty 在文本里不带，装载校验按 fty=NULL
+ * （与 C 前端 hr_build_slots 同口径，T9 的 return 兼容检查由生成侧隐式转换规则承担）。
+ * GLOB.hex 为该对象最终数据字节；STR 字节由消费者在 assign_glob_addrs 之后按文本
+ * 顺序追加到 STRSEG（全局先、函数后，与 strings_layout 同序）；H_SYM 里的串符号名
+ * 写作 __strh_<模块内下标>，消费端解析时加导入串偏移 HIR_STR_BASE。
+ * 装载侧一律拒收（rc!=0、不写产物）：截断 / 缺 ROOT；ROOT 越界或指向值节点；NODE 的子节点与
+ * 实参越界、前向或自引用；NODE 表里有从 ROOT 不可达的节点（多建的节点不进产物，却会混进计数、
+ * 掩盖两轨 HIR 不同形）；MEMBER 的基址不是指向完整 struct/union 的指针、偏移处没有字段或
+ * 字段类型与 ty 不符；STRUCT 的字段不是完整对象类型（void、未完成的结构体）、偏移与自然布局
+ * 不符、字段重名；SLOT/FUNC 的类型不完整、SLOT 欠对齐；形参重名、FUNC/GLOB 重名、
+ * NODE/PARAM 序号错位；RETURN 与返回类型不自洽（void 函数带回值 / 非 void 函数不带值）。 */
+
 #endif /* TRIRV_HIR_H */

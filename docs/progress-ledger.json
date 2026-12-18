@@ -4963,6 +4963,29 @@
     "scope": "2 笔（b6c0e62..2eded27；origin/cpp-frontend）"
    },
    "decision": "第二十五段推送完成。X1-T0a（4eb4f94，RFC-M4-02 首批）落地：生产者 cpp/c/cpp_ir_emit.c（TRV_CPP_IR=1 写规范文本 HIR 1，楔子 test48_div_zero main 体）+ 消费者 cc/cc.c --hir 唯一入口/hirl_boot/gen_func_hir + cc/hir.c hir_verify 最小真实现 T1–T5/T9/T10 + 构建列链 cc/hir.c 进 tricpp + tests/cpp_ir_dual.py 19/0 + verify 锁 G 组 33/0；RFC-M4-02 条件 4 修订为行数模型上界×1.2 + 绝对峰值 ≤48.5%（原 ≤200k 与 §五估算自相矛盾作废）；D --red 锚点假绿独立修复（2eded27，G-NOT-VACUOUS --red 三核入 hard-gates；--red 50 PASS/0 FAIL）；回填核正行数口径（全源码净增 649 行 vs 消费侧净增 528 vs 增删合计 538，三口径均过）；cpp_ir_dual 19/0、hir_dual 829/0、x1_preflight 491/513=95.7%、diffid 49/49+4/4+ASan 0、L3 29/0×2+固定点、std_lock 215/0、selfhost_build PASS；push 前全量 242/242（896.7s）；全量重生成 cpp/c/SELFHOST-GAP-MATRIX.md（45/RED 0）同回填。"
+  },
+  {
+   "batch": "X1-T0b-1（RFC-M4-02 第 2 批，2026-12-18）：HIR 1 模块装载器 + 通用 gen_func_hir + C++ 前端直出生产者——cc/cc.c hirl_boot 扩为模块装载（STRUCT/STR/GLOB/FUNC/PARAM/SLOT/NODE/ROOT/ENDFUNC；类型走 Type ADT，不建类型串通道：bridge 棘轮保持 0；装载侧拒收坏类型/坏结构体/坏节点引用/重复/越界/孤儿节点/RETURN 与返回类型不自洽）+ gen_func_hir 通用化（形参/局部槽、调用、IF/RETURN/EVAL，帧布局与序言尾声镜像 gen_func）+ -l 管线移入公共路径；cc/hir.c T1 细化（void 只许是 H_CALL 的结果类型；T0a 实现对一切值节点拒 void，接上真实模块后被 void 调用拦住）；生产者 cpp/c/cpp_ir.h / cpp_ir_emit.c / cpp_ir_stmt.c / cpp_ir_expr.c（13 文件/61 函数/790 节点两轨逐字节相同；越界形态毒化标志拒收，不用 setjmp/longjmp）；tests/cpp_ir_dual.py 143 项（两轨对拍 + 钉节点数 + 18 越界负例 + 31 畸形负例 + 7 变异红 + 全语料扫描）",
+   "commit": "本笔（X1-T0b-1 / RFC-M4-02）",
+   "src_sha256_16": "7f26c24c907cfb60",
+   "lines": 19715,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23028543,
+   "heap_note": "峰值 23,028,543 / 50,266,112 = 45.81%（X1-T0a 22,162,347 = 44.09%，Δ +866,196 = 1.72 点；自举单元净增 908 行（cc/cc.c +854、cc/hir.c +9、cc/hir.h +45）→ 954 tryte/行；条件 4 口径 908×1,940=1,761,520 上界×1.2=2,113,824 ≥ 866,196，预算线 24,276,171 = 48.30%，绝对峰值 ≤48.5%（余量 1,350,521）、49% 暂停带余量 2,601,982、50% 红线余量 3,103,513）。heap_phase_probe：大请求站点 19 个（T0a 18）——多出的一个是 cc.c:1960 lex 的缓冲 realloc（116,865 tryte，刚过 64KB 阈值；grew 0，原地扩张），是既有分配点随源码变大跨过统计阈值，不是新分配点；事件 123 次（T0a 114）、brk 增长 72 次（T0a 69）：tok_push 48→50、rec_block_end_keep 0→2（145,719 tryte，首次适配落空）、atom_intern 1→0；无新增 grew>0 的分配点，源码线性成本。",
+   "census": [
+    "cc",
+    "cpp",
+    "tests",
+    "tools",
+    "docs"
+   ],
+   "decision": "按 2026-12-18 批准的 X1-T0b 执行计划入账：条件 4 修订口径（净增行×1,940×1.2 且绝对峰值 ≤48.5%）实测在闸内，不触发停报；「大请求站点 18 不变」这条验收读数实测为 19（阈值跨越，见 heap_note），如实记录。实施期抓到并在提交前修掉的缺陷：装载器加固用了宿主 qsort 断自举链接（差分恒等链接层）；函数体读写全局走错分支 SIGABRT（全语料扫描；13 个文件一个都没碰到）；按值类类型形参被接受却产物不同（全语料扫描「接受即相同」；改为拒收，X1 回退族 T0c 收口）；生产者用了 0.1.17 已退役的 setjmp/longjmp（差分恒等目标文件层暴露）。生产者 ir_emit_line 用了 va_copy，guest libc 没有，前端在 VM 上自举链接失败（selfhost_build，定稿源码的终轮门禁抓到；宿主构建不受影响所以其余全绿）。-l 在 --hir 模式的字节恒等实测成立：13 个 T0b-1 模块各带 -l libc/musl/rt 两路编译，13/13 逐字节相同；此前记的「TRV2 段数 10 对 8」是误判（对拍用的临时转储器把导入的 libc 串写进模块 STR 行，装载时重复追加；指令流本就相同），不是消费端缺陷；本批没有为 -l 留常设检查，T0b-2 的 3 个 libc 文件入测时补。T2/T4：C 前端 hr_lower 的 BIN/ICMP 分支不建操作数对齐的 CONV（规格 R5 与未决 1 已定「转换一律落显式节点」），T0b-2 两个前端一起补、条文不放宽，仍不算本批交付。"
   }
  ]
 }

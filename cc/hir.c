@@ -207,7 +207,8 @@ int hir_conv_classify(Type *from, Type *to, int ctx) {
 /* ---- 类型关口：T0a 最小真实现（RFC-M4-02 首批；T1–T5/T9/T10）。
  * 良型返回 0；有违规返回违规条数（>0），诊断经回调写出。完整 T6–T8/T11/T12 归 M3-10 F4。
  * 判据（typed-hir.md §五 最小集）：
- *   T1 值节点 ty 非空且不是 TY_ERROR/TY_VOID/TY_ARRAY/TY_FUNC（不完整聚合体拒绝）；
+ *   T1 值节点 ty 非空且不是 TY_ERROR/TY_ARRAY/TY_FUNC（不完整聚合体拒绝）；void 只许是
+ *      H_CALL 的结果类型（弃值调用，C 前端把它放在 H_S_EVAL 之下），其余值节点带 void 仍违规；
  *   T2 H_BIN 两操作数同为整数且同 kind（移位右操作数只需是整数；sub<0 是发射器私下标记不查）；
  *   T3 H_FBIN/H_FCMP 两操作数同为浮点；
  *   T4 H_ICMP 两操作数同型（整数或指针），结果类型为 int；
@@ -236,12 +237,20 @@ static int hv_val_ty_ok(Type *t) {
     TypeKind k;
     if (!t) return 0;
     k = type_kind(t);
-    if (k == TY_ERROR || k == TY_VOID || k == TY_ARRAY || k == TY_FUNC) return 0;
+    if (k == TY_ERROR || k == TY_ARRAY || k == TY_FUNC) return 0;
+    if (k == TY_VOID) return 0;
     if (k == TY_STRUCT || k == TY_UNION) {
         TypeStruct *sd = type_struct_info(t);
         if (!sd || !sd->complete) return 0;
     }
     return 1;
+}
+
+/* T1 的唯一例外：结果类型为 void 的 H_CALL。typed-hir.md §五 的 T1 没有排除 void；
+ * T0a 最小实现曾对一切值节点拒绝 void，T0b-1 接上真实模块后才发现 void 函数的调用
+ * 全被拦（tests/cpp_ir_dual.py 的「BIN 结果 void」负例仍然必须被拒）。 */
+static int hv_void_call_ok(const HirNode *n) {
+    return n->op == H_CALL && n->ty && type_kind(n->ty) == TY_VOID;
 }
 
 static int hv_int_ty(Type *t) { return t && hir_is_int_kind(type_kind(t)); }
@@ -271,7 +280,7 @@ static void hv_walk(const HirNode *n, HvCtx *c, int depth) {
     op = n->op;
     if (op < H_STMT_BASE) {
         if (op == H_NONE) hv_bad(c, "T1 值节点 H_NONE");
-        else if (!hv_val_ty_ok(n->ty)) hv_bad(c, "T1 值节点 ty 缺失或类型非法");
+        else if (!hv_val_ty_ok(n->ty) && !hv_void_call_ok(n)) hv_bad(c, "T1 值节点 ty 缺失或类型非法");
         if (op == H_BIN && n->sub >= 0) {
             if (n->sub == H_OP_SHL || n->sub == H_OP_SHR) {
                 if (!n->a || !n->b || !hv_int_ty(n->a->ty) || !hv_int_ty(n->b->ty))

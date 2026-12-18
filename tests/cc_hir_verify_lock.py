@@ -346,8 +346,25 @@ def main():
         "    int good=hir_verify(&fn,NULL);\n"
         "    fn.body=hir_stmt(hc,H_S_IF,hir_const(hc,pt,w),NULL,NULL);\n"
         "    int bad=hir_verify(&fn,NULL);\n"
+        "    /* T1 细化（T0b-1）：void 只许是 H_CALL 的结果类型。HV2 四个读数依次为：\n"
+        "     * void 调用（须 0）/ 非 CALL 的 void 值节点（须 >0）/ 无类型的 CALL（须 >0）/ 数组类型的 CALL（须 >0）。 */\n"
+        "    Type *vt=type_basic(ty,TY_VOID); Type *pvt=type_ptr(ty,vt,0);\n"
+        "    HirNode *fs=hir_sym(hc,\"f\",w); fs->ty=pvt;\n"
+        "    HirNode *vc=hir_call(hc,type_func(ty,vt,NULL,0,0),fs,NULL,NULL,0); vc->ty=vt;\n"
+        "    fn.body=hir_stmt(hc,H_S_EVAL,vc,NULL,NULL);\n"
+        "    int vcall=hir_verify(&fn,NULL);\n"
+        "    HirNode *bv=hir_bin(hc,H_OP_ADD,c,c); bv->ty=vt;\n"
+        "    fn.body=hir_stmt(hc,H_S_EVAL,bv,NULL,NULL);\n"
+        "    int vother=hir_verify(&fn,NULL);\n"
+        "    HirNode *nc=hir_call(hc,type_func(ty,vt,NULL,0,0),fs,NULL,NULL,0); nc->ty=NULL;\n"
+        "    fn.body=hir_stmt(hc,H_S_EVAL,nc,NULL,NULL);\n"
+        "    int vnull=hir_verify(&fn,NULL);\n"
+        "    HirNode *ac=hir_call(hc,type_func(ty,vt,NULL,0,0),fs,NULL,NULL,0); ac->ty=type_array(ty,it,3,0);\n"
+        "    fn.body=hir_stmt(hc,H_S_EVAL,ac,NULL,NULL);\n"
+        "    int varr=hir_verify(&fn,NULL);\n"
         "    printf(\"HV %d %d\\n\",good,bad);\n"
-        "    return (good==0 && bad>0)?0:1;\n}\n")
+        "    printf(\"HV2 %d %d %d %d\\n\",vcall,vother,vnull,varr);\n"
+        "    return (good==0 && bad>0 && vcall==0 && vother>0 && vnull>0 && varr>0)?0:1;\n}\n")
     gdir = os.path.join(_bootstrap.run_dir(), "hirv_probe")
     os.makedirs(gdir, exist_ok=True)
     gprobe = os.path.join(gdir, "probe.c")
@@ -363,6 +380,12 @@ def main():
         rr = subprocess.run([gbin], capture_output=True, text=True)
         check("G hir_verify 行为探针：良型返回 0、类型违规返回 >0（HV 0 N，N>0）",
               rr.returncode == 0 and re.search(r"HV 0 [1-9][0-9]*", rr.stdout) is not None,
+              "rc=%d out=%r" % (rr.returncode, rr.stdout[-120:]))
+        # T1 细化（T0b-1 接上真实模块后立的）：C 前端把 void 函数的调用降低成 ty=void 的 H_CALL，
+        # T0a 最小实现对一切值节点拒绝 void，真实模块里的每一次 void 调用都被拦。规格 §五 的 T1 本就
+        # 没有排除 void；例外只开给 H_CALL——「BIN 结果 void」负例（tests/cpp_ir_dual.py）必须照旧被拒。
+        check("G T1 细化：void 只许是 H_CALL 的结果类型（HV2 0 N N N）",
+              rr.returncode == 0 and re.search(r"HV2 0 [1-9][0-9]* [1-9][0-9]* [1-9][0-9]*", rr.stdout) is not None,
               "rc=%d out=%r" % (rr.returncode, rr.stdout[-120:]))
     else:
         check("G hir_verify 行为探针构建", False, rb.stderr[-260:])

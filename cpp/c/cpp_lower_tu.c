@@ -102,6 +102,13 @@ char *l_ctor_prelude(Node *body) {
     return out;
 }
 
+/* X1-T0b：HIR 生产者读前导表（l_ctor_prelude 之后有效，已按存储名排序）。返回条数。 */
+int l_ctor_prelude_table(const char ***vars, const char ***cls) {
+    *vars = (const char **)HO_V;
+    *cls = (const char **)HO_C;
+    return NHO;
+}
+
 /* ---- class → struct（Python decl_class 64-84）---- */
 static char *decl_class(Sema *S, Node *cd) {
     ClassInfo *ci = sema_find_class(S, tu_ckey_of(cd));

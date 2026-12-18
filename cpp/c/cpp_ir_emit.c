@@ -1,118 +1,335 @@
-/* cpp_ir_emit.c —— X1-T0a 的 C++ 前端 → Typed-HIR 文本生产者（M4 领地，RFC-M4-02）。
+/* cpp_ir_emit.c —— X1 的 C++ 前端 → Typed-HIR 模块文本生产者：模块级与入口（M4 领地，RFC-M4-02）。
  *
- * 只在 TRV_CPP_IR=1 时由 tricpp 调（缺省 0 仍走 C 文本路径，见 tricpp.c）。
- * T0a 楔子范围：main 体恰为「int 局部 <- 非负整数字面量」+「return <二元表达式>」，
- * 二元操作数限于非负整数字面量与那个局部、运算符 + - * / %。其余形态诚实拒绝（非零退出、
- * 不写 C 文本也不写 .hir），禁止静默回退（G-NOT-VACUOUS）。
- * 输出规范文本 HIR 1（消费者：trirv_cc --hir，见 cc/cc.c hirl_boot）。
+ * 只在 TRV_CPP_IR=1 时由 tricpp.c 调（缺省 0 仍走 C 文本路径 lower_tu_run）。
+ * 把 TU 直接写成 HIR 1 模块文本（消费者 trirv_cc --hir，契约见 cc/hir.h），不再经降级 C
+ * 的解析。模块级顺序与 lower_tu_run 的输出序一致：类序（l_class_order）的 STRUCT →
+ * 每类 _ti/_tiid → 用户全局 → 各类方法 → 各类 ctor/dtor → 自由函数 → main。
+ * 两轨的最终 .trv 必须逐字节相同（tests/cpp_ir_dual.py）。
+ * 本批（T0b-1）只收 T0 面：无基类/虚表/模板/异常/析构/字符串字面量/循环/switch/三目/new；
+ * 越界形态 ir_fail（非零退出、不写任何产物），不静默回退（G-NOT-VACUOUS）。
  * 自举子集：纯 ISO C，无 VLA、无二元位运算。 */
-#include "cpp_lower.h"
+#include "cpp_ir.h"
+#include "cpp_mangle.h"
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static int ir_streq(const char *a, const char *b) {
-    if (!a || !b) {
-        return 0;
+int IR_FNS = 0; /* 已写出的函数数（ir_fn_close 累加） */
+int IR_NODES = 0; /* 已写出的 HIR 节点数 */
+
+/* 越界形态的毒化标志。ir_fail 只记下第一条原因并置位；此后 ir_* 的入口见标志即返回 -1、
+ * 不再建节点（各处 ir_fail 之后紧跟 return，不带毒继续走会读到越界的槽/实参表）；
+ * 函数驱动在收尾处检查并停下，入口不写任何产物。
+ * 不用 setjmp/longjmp：0.1.17 起退役，port 与 guest libc 都没有 setjmp.h，自举会断。 */
+int IR_FAILED = 0;
+static const char *IR_FAIL_WHY;
+static char **IR_LINES;
+static int IR_NLINE, IR_CAPLINE;
+
+void ir_fail(const char *what) {
+    if (!IR_FAILED) {
+        IR_FAIL_WHY = what;
     }
-    return strcmp(a, b) == 0;
+    IR_FAILED = 1;
 }
 
-/* 叶操作数：非负 int 字面量或该局部名（ID）。返回 0 = 合法。 */
-static int ir_leaf_ok(Node *e, const char *slot_name) {
-    if (!e) {
-        return 0;
+static int ir_fail_exit(void) {
+    fprintf(stderr, "tricpp: TRV_CPP_IR=1：形状不在本批直出范围（%s）；未写任何产物\n",
+        IR_FAIL_WHY ? IR_FAIL_WHY : "?");
+    return 1;
+}
+
+void ir_bug(const char *what) {
+    l_bug(what);
+}
+
+/* 同 lo_printf：量长、写两趟各起一次 va_start。不用 va_copy——guest libc 没有它，
+ * 前端在 VM 上自举会断在链接（selfhost_build；2026-12-18 X1-T0b-1 终轮门禁实测）。 */
+void ir_emit_line(const char *fmt, ...) {
+    va_list ap;
+    int need;
+    char *buf;
+
+    va_start(ap, fmt);
+    need = vsnprintf(NULL, 0, fmt, ap);
+    va_end(ap);
+    if (need < 0) {
+        ir_bug("vsnprintf");
     }
-    if (e->k == NK_NUM) {
-        return e->num >= 0 && e->num <= 2147483647L;
+    buf = lo_alloc((size_t)need + 1);
+    va_start(ap, fmt);
+    vsnprintf(buf, (size_t)need + 1, fmt, ap);
+    va_end(ap);
+    if (IR_NLINE >= IR_CAPLINE) {
+        IR_CAPLINE = IR_CAPLINE ? IR_CAPLINE * 2 : 256;
+        IR_LINES = realloc(IR_LINES, sizeof(char *) * (size_t)IR_CAPLINE);
+        if (!IR_LINES) {
+            ir_bug("模块文本内存");
+        }
     }
-    if (e->k == NK_ID) {
-        return ir_streq(e->s, slot_name);
+    IR_LINES[IR_NLINE++] = buf;
+}
+
+const char *ir_type_tok(CType *ty) {
+    int k;
+
+    if (!ty) {
+        return "void";
+    }
+    if (ctype_is_ref(ty) || type_kind(ty) == TY_PTR) {
+        return lo_printf("ptr(%s)", ir_type_tok(ctype_pointee(ty)));
+    }
+    k = type_kind(ty);
+    if (k == TY_STRUCT) {
+        return lo_printf("struct(%s)", l_flat(ctype_name(ty)));
+    }
+    if (k == TY_INT) {
+        return "int";
+    }
+    if (k == TY_CHAR) {
+        return "char";
+    }
+    if (k == TY_BOOL) {
+        return "bool";
+    }
+    if (k == TY_VOID) {
+        return "void";
+    }
+    ir_fail("该类型不在 T0 面");
+    return "-";
+}
+
+static ClassInfo *ir_class(const char *ckey) {
+    ClassInfo *ci = ckey ? sema_find_class(GS, ckey) : NULL;
+    if (!ci) {
+        ir_bug("类未登记");
+    }
+    if (ci->nbases > 0 || ci->nvslots > 0) {
+        ir_fail("基类或虚表");
+    }
+    return ci;
+}
+
+int ir_type_size(CType *ty) {
+    if (ctype_is_ref(ty) || type_kind(ty) == TY_PTR) {
+        return 9;
+    }
+    switch (type_kind(ty)) {
+    case TY_INT: return 9;
+    case TY_CHAR: return 1;
+    case TY_BOOL: return 1;
+    case TY_STRUCT: return sema_class_size(GS, ir_class(ctype_name(ty))->key);
+    default: ir_fail("该类型的尺寸不在 T0 面");
     }
     return 0;
 }
 
-/* 返回 0 = 写出成功；非 0 = 本形状不在 T0a 楔子范围（不写任何产物）。 */
+int ir_type_align(CType *ty) {
+    int k = type_kind(ty);
+    return (k == TY_CHAR || k == TY_BOOL) ? 1 : 9;
+}
+
+CType *ir_member_type(const char *ckey, const char *mem) {
+    ClassInfo *ci = ir_class(ckey);
+    for (int i = 0; i < ci->nmems; i++) {
+        if (!strcmp(ci->mems[i].name, mem)) {
+            return ci->mems[i].ty;
+        }
+    }
+    return NULL;
+}
+
+/* 成员在 C 结构体布局里的偏移：降级 C 的声明序，各成员对齐到自己的自然对齐。 */
+int ir_member_offset(const char *ckey, const char *mem) {
+    ClassInfo *ci = ir_class(ckey);
+    int off = 0;
+    for (int i = 0; i < ci->nmems; i++) {
+        int al = ir_type_align(ci->mems[i].ty);
+        off = (off + al - 1) / al * al;
+        if (!strcmp(ci->mems[i].name, mem)) {
+            return off;
+        }
+        off += ir_type_size(ci->mems[i].ty);
+    }
+    ir_bug("成员不在类里");
+    return 0;
+}
+
+/* 45-trit 字 → 9 个 5-trit 组、每组一字节（TRV2 数据段的字内布局）；负数按平衡三进制逐组取余。 */
+static char *ir_word_hex(long long v) {
+    char *out = lo_alloc(19);
+    for (int i = 0; i < 9; i++) {
+        long long r = v % 243;
+        if (r < 0) {
+            r += 243;
+        }
+        snprintf(out + i * 2, 3, "%02llx", (unsigned long long)r);
+        v = (v - r) / 243;
+    }
+    out[18] = 0;
+    return out;
+}
+
+/* 字节串 → 十六进制；extra = 追加的 NUL 个数 */
+static char *ir_bytes_hex(const char *s, int extra) {
+    size_t n = strlen(s);
+    char *out = lo_alloc(n * 2 + (size_t)extra * 2 + 1);
+    for (size_t i = 0; i < n + (size_t)extra; i++) {
+        snprintf(out + i * 2, 3, "%02x", i < n ? (unsigned)(unsigned char)s[i] : 0u);
+    }
+    return out;
+}
+
+static const char *ir_ckey(Node *cd) {
+    return cd->s2 ? cd->s2 : cd->s;
+}
+
+static void ir_emit_struct(ClassInfo *ci) {
+    char *line = lo_printf("STRUCT %s 0 %d", l_flat(ci->key), ci->nmems);
+    int off = 0;
+    for (int i = 0; i < ci->nmems; i++) {
+        int al = ir_type_align(ci->mems[i].ty);
+        int k = ci->mems[i].ty ? type_kind(ci->mems[i].ty) : TY_INT;
+
+        if (k == TY_CHAR || k == TY_BOOL) {
+            ir_fail("char / bool 成员");
+        }
+        off = (off + al - 1) / al * al;
+        line = lo_printf("%s %s:%s:%d", line, ci->mems[i].name,
+            ir_type_tok(ci->mems[i].ty), off);
+        off += ir_type_size(ci->mems[i].ty);
+    }
+    ir_emit_line("%s", line);
+}
+
+/* int 全局：初值须是常量表达式（降级 C 里它由 trirv_cc 常量折叠，这里直接求值）。 */
+static void ir_emit_user_global(const char *name, CType *ty, Node *init) {
+    int ok = 0;
+    long long v = 0;
+
+    if (!ty || type_kind(ty) != TY_INT) {
+        ir_fail("非 int 的全局定义");
+    }
+    if (init) {
+        v = sema_const_int(init, &ok);
+        if (!ok) {
+            ir_fail("非常量的全局初值");
+        }
+    }
+    ir_emit_line("GLOB %s int 9 0 %s", name, ir_word_hex(v));
+}
+
 int cpp_ir_emit(Sema *S, Node *tu, const char *out_path) {
-    Node *body;
-    Node *s0, *s1;
-    const char *op;
-    Node *lhs, *rhs;
     FILE *fp;
-    (void)S;
-    body = tu->main_body;
-    if (body && body->k == NK_BLOCK) {
-        body = body->items;
+    Scope *root;
+    Node **order;
+    int i, n = 0, tiid = 0;
+
+    IR_NLINE = 0;
+    IR_FNS = 0;
+    IR_NODES = 0;
+    IR_FAILED = 0;
+    IR_FAIL_WHY = NULL;
+    if (S->eh_flag) {
+        ir_fail("带异常处理的 TU");
+        return ir_fail_exit();
     }
-    if (!body) {
-        return 1;
+    l_dc_reset();
+    l_eh_reset_tu();
+    l_ctor_names_build(S, tu->a); /* 与 lower_tu_run 同：ctor 重载命名表 + mname 兜底 */
+    for (Node *cd = tu->a; cd; cd = cd->next) {
+        if (cd->forward) {
+            continue;
+        }
+        ClassInfo *ci = sema_find_class(S, ir_ckey(cd));
+        if (!ci) {
+            continue;
+        }
+        for (Node *m = ci->methods; m; m = m->next) {
+            if (m->mname) {
+                continue;
+            }
+            m->mname = (m->f2 == 1 && m->s2) ? lo_strdup(m->s) : mangle_method(ci->key, m);
+        }
     }
-    s0 = body;
-    s1 = s0->next;
-    if (!s1 || s1->next) {
-        return 1;
+    for (i = 0; i < S->nfuncs; i++) {
+        if (!S->funcs[i]->mname) {
+            S->funcs[i]->mname = mangle_function(S->funcs[i]);
+        }
     }
-    if (s0->k != NK_VARDECL || s1->k != NK_RETURN) {
-        return 1;
+    root = sema_scope_new(NULL);
+    for (Node *g = tu->c; g; g = g->next) {
+        if (g->k == NK_VARDECL) {
+            sema_sc_declare(root, g->s, g->ty);
+        }
     }
-    if (!s0->s || !s0->a || s0->a->k != NK_NUM) {
-        return 1;
+
+    order = l_class_order(S, tu->a, &n);
+    ir_emit_line("HIR 1");
+    for (i = 0; i < n && !IR_FAILED; i++) {
+        ir_emit_struct(ir_class(ir_ckey(order[i])));
     }
-    if (type_kind(s0->ty) != TY_INT) {
-        return 1;
+    if (IR_FAILED) {
+        return ir_fail_exit();
     }
-    if (s0->a->num < 0 || s0->a->num > 2147483647L) {
-        return 1;
+    /* 每类一条串（类名 + 两个 NUL，与 C 路径字面量的存储一致） */
+    for (i = 0; i < n; i++) {
+        ir_emit_line("STR %d %s", (int)strlen(ir_ckey(order[i])) + 2,
+            ir_bytes_hex(ir_ckey(order[i]), 2));
     }
-    if (!s1->a || s1->a->k != NK_BIN) {
-        return 1;
+    /* _ti 数组与 _tiid：序号按类序，11 的倍数（与 lower_tu_run 同） */
+    for (i = 0; i < n; i++) {
+        const char *key = ir_ckey(order[i]);
+        tiid++;
+        ir_emit_line("GLOB %s_ti array(%d,char) %d 0 %s", l_flat(key),
+            (int)strlen(key) + 1, (int)strlen(key) + 1, ir_bytes_hex(key, 1));
+        ir_emit_line("GLOB %s_tiid int 9 0 %s", l_flat(key), ir_word_hex(tiid * 11));
     }
-    lhs = s1->a->a;
-    rhs = s1->a->b;
-    if (!ir_leaf_ok(lhs, s0->s) || !ir_leaf_ok(rhs, s0->s)) {
-        return 1;
+    for (Node *g = tu->c; g && !IR_FAILED; g = g->next) {
+        if (g->k != NK_VARDECL) {
+            continue;
+        }
+        ir_emit_user_global(g->s, g->ty, g->a);
     }
-    if (ir_streq(s1->a->s, "+")) {
-        op = "ADD";
-    } else if (ir_streq(s1->a->s, "-")) {
-        op = "SUB";
-    } else if (ir_streq(s1->a->s, "*")) {
-        op = "MUL";
-    } else if (ir_streq(s1->a->s, "/")) {
-        op = "DIV";
-    } else if (ir_streq(s1->a->s, "%")) {
-        op = "REM";
-    } else {
-        return 1;
+    for (Node *sd = tu->d; sd && !IR_FAILED; sd = sd->next) {
+        ir_emit_user_global(lo_printf("%s_%s", l_flat(sd->s2), sd->s), sd->ty, sd->a);
     }
+    if (IR_FAILED) {
+        return ir_fail_exit();
+    }
+
+    for (Node *cd = tu->a; cd && !IR_FAILED; cd = cd->next) {
+        if (cd->forward) {
+            continue;
+        }
+        ir_emit_methods(S, cd, root);
+    }
+    for (Node *cd = tu->a; cd && !IR_FAILED; cd = cd->next) {
+        if (cd->forward) {
+            continue;
+        }
+        ir_emit_ctors(S, cd, root);
+    }
+    if (!IR_FAILED) {
+        ir_emit_free_funcs(S, root);
+        ir_emit_main(S, tu, root);
+    }
+    if (IR_FAILED) {
+        return ir_fail_exit();
+    }
+    ir_emit_line("END");
+
     fp = fopen(out_path, "w");
     if (!fp) {
+        perror(out_path);
         return 2;
     }
-    fprintf(fp, "HIR 1\n");
-    fprintf(fp, "FUNC main int 0 0 0\n");
-    fprintf(fp, "SLOT 0 local int 9 %s\n", s0->s);
-    /* 局部初始化：CONST 值 → LOCAL → STORE */
-    fprintf(fp, "NODE 0 CONST - int -1 %ld -1 -1 -1\n", s0->a->num);
-    fprintf(fp, "NODE 1 LOCAL - int 0 0 -1 -1 -1\n");
-    fprintf(fp, "NODE 2 STORE - - -1 0 1 0 -1\n");
-    /* return 表达式：2 个叶 + BIN */
-    if (lhs->k == NK_NUM) {
-        fprintf(fp, "NODE 3 CONST - int -1 %ld -1 -1 -1\n", lhs->num);
-    } else {
-        fprintf(fp, "NODE 3 LOCAL - int 0 0 -1 -1 -1\n");
+    for (i = 0; i < IR_NLINE; i++) {
+        fputs(IR_LINES[i], fp);
+        fputc('\n', fp);
     }
-    if (rhs->k == NK_NUM) {
-        fprintf(fp, "NODE 4 CONST - int -1 %ld -1 -1 -1\n", rhs->num);
-    } else {
-        fprintf(fp, "NODE 4 LOCAL - int 0 0 -1 -1 -1\n");
-    }
-    fprintf(fp, "NODE 5 BIN %s int -1 0 3 4 -1\n", op);
-    fprintf(fp, "NODE 6 RETURN - - -1 0 5 -1 -1\n");
-    fprintf(fp, "NODE 7 SEQ - - -1 0 2 6 -1\n");
-    fprintf(fp, "ROOT 7\n");
-    fprintf(fp, "ENDFUNC\n");
     fclose(fp);
-    fprintf(stderr, "CPPIR fns=1 nodes=8\n");
+    fprintf(stderr, "CPPIR fns=%d nodes=%d\n", IR_FNS, IR_NODES);
     return 0;
 }

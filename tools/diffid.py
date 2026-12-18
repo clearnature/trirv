@@ -47,7 +47,7 @@
 ② 目标文件层「成立」才改 BASE_COMMIT，并把旧版已知链接差异及数字记进 docs/hard-gates.md G-DIFFID。
 
 退出码（用户 2026-12-13 指令：出错必须 RC ≠ 0，不许只在日志里打印一行而返回 0）：
-  0  全部成立：基线接受数 ≥ 登记（--expect，默认 48）、最终链接接受数 ≥ 登记（--expect-link，默认 4）、
+  0  全部成立：基线接受数 ≥ 登记（--expect，默认 51；2026-12-18 X1-T0b-1 前为 48）、最终链接接受数 ≥ 登记（--expect-link，默认 4）、
      目标文件不同 0、最终链接不同 0、ASan/UBSan 报错 0；
   1  产物不同，或 ASan/UBSan 报错；
   2  没跑成 / 口径不全：参数缺失、ASan 二进制没传（这一段没实跑，不得记 0）、任一层接受数不足登记
@@ -156,7 +156,9 @@ def same(a, b):
 
 def main():
     base_opt = None
-    expect, expect_link = 48, 4                 # 登记数（2026-12-13 基线 4347419 实测）：目标文件层 self + 4 个语料 + 43 个 cpp/c；
+    expect, expect_link = 51, 4                 # 登记数（2026-12-13 基线 4347419 实测 48：self + 4 个语料 + 43 个 cpp/c；
+    #                                           # 2026-12-18 X1-T0b-1 抬到 51：cpp/c 新增 cpp_ir_expr.c / cpp_ir_stmt.c，且三个
+    #                                           # cpp_ir_*.c 改用现行基线编得了的写法——输入集变了，下限跟着走，不给静默缩水留余量）
     #                                           # 链接层 self + 3 个能链运行库单元的语料。数字与 docs/hard-gates.md G-DIFFID 同步
     rest = []
     i = 0

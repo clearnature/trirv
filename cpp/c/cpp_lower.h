@@ -68,6 +68,7 @@ char *l_live_dtors(LowerCtx *c);
 char *l_exit_dtors(LowerCtx *c, LDtor *boundary, const char *what);  /* break/continue */
 char *l_switch_stmt(Node *s, LowerCtx *c, int is_const, const char *cvar);  /* switch；cvar=控制表达式临时量名|NULL */
 char *l_ctor_prelude(Node *body);
+int l_ctor_prelude_table(const char ***vars, const char ***cls);   /* X1-T0b：前导表（l_ctor_prelude 之后，已排序） */
 _Noreturn void l_bug(const char *what);
 
 /* ---- meta ---- */

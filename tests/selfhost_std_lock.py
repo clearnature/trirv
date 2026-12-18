@@ -648,7 +648,7 @@ TY_RATCHET = [
                   "M3-3b B1：struct_find 改整数键后归零，ADR-51 C2）", 0),
     ("ty_strchr", "strchr / strstr 类型串形状探针（C5-1 新立：全量口径基线 32；M3-3b B3-a：incomplete_agg 退役 → 30；"
                   "B3-c：ptr_init_check 改按语义类型 → 29；B4-a：7 组纯谓词改 Type* 结构判定 → 15——"
-                  "11 行锚+行计数贴表+根名 7 双向核对；18 处 EXCL 排除登记）", 15),
+                  "11 行锚+行计数贴表+根名 7 双向核对；20 处 EXCL 排除登记，X1-T0b-1 +2：HIR 模块文本 STRUCT 字段 token 切分）", 15),
 ]
 # TRV-TY-EXEMPT 豁免登记（C4，2026-12-08 用户拍板；统一格式 /* TRV-TY-EXEMPT: <站点> <理由> <审计批> */）。
 # 每处豁免不是「跳过」，是「登记为设计边界」：站点、理由、锚三者齐全，B8 审计清单逐条可查。
@@ -797,7 +797,9 @@ def floor_violations(counts, caps, code, adr_text, floor=None):
 # B4-a（2026-12-09）：强转后调用、块内 / 文件作用域纯类型声明、柔性数组成员、常量折叠与代码生成的
 # N_CAST 收窄共 7 组纯谓词改按 Type* 结构判定 → 类型串 15 / 全量 33 / 根名 7 / 11 行锚（删表行与源码
 # 改动同批）。余下 15 处的逐点裁决见 docs/ADR-51-TYPE-TERMINAL.md C3。现行期望值见下面两个常量。
-TY_STRCHR_TOTAL = 33     # strip_c 口径下全文件 strchr/strstr 调用总数（类型串 15 + token/汇编文本 18）
+# X1-T0b-1（2026-12-18）：HIR 模块装载器（--hir）切 STRUCT 字段 token name:tytok:offset 用 strchr 两处——
+# 操作对象是模块文本 token，不是类型串；类型串口径 15 不变，入 EXCL → 类型串 15 / 全量 35 / 根名 7。
+TY_STRCHR_TOTAL = 35     # strip_c 口径下全文件 strchr/strstr 调用总数（类型串 15 + token/汇编/模块文本 20）
 TY_STRCHR_ROOT_N = 7     # 首参是类型串根名（TY_STRCHR_ROOT）的调用数
 TY_STRCHR_ROOT = re.compile(r"^\s*(ty|lty|pbase|mty2|ret|ct|sv)\b|^\s*n->s\b")
 # 余下 11 行锚 / 15 处的分族（ADR-51 第八节 8.3，2026-12-09 逐点裁决）：声明类型串构造 12 处——复合字面量空首维
@@ -831,6 +833,8 @@ TY_STRCHR_EXCL = [
     ("add_label(s,idx)", 1, 2, "汇编标点切分 colon 两查（10550）"),
     ("if(*s&&strchr(s,':')){ char*colon=strchr(s,':'); *colon=':';", 1, 2, "汇编标点切分 colon 两查（10594）"),
     ("if(*s&&strchr(s,'&')){", 2, 1, "汇编标点切分（10553/10598）"),
+    ("char *c1 = strchr(p, ':');", 1, 1, "X1-T0b：--hir 模块文本 STRUCT 字段 token 切分 name:tytok:offset（非类型串；2026-12-18）"),
+    ("char *c2 = c1 ? strchr(c1 + 1, ':') : NULL;", 1, 1, "同上（tytok 与 offset 之间的 ':'）"),
 ]
 
 
