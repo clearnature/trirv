@@ -116,7 +116,26 @@ pre = 原地 inc + 新值为结果）。HIR 值 DAG 无「值-副作用」复合
   实测定，不再纸面推演。条件位（副作用嵌在 cond）仍归 RFC-M4-03。
 
 
-## 七、复现（原 §五→§六）
+## 八、片 3（多级点号成员链）实施中途实录（2026-12-18 深夜，未落地已回滚）
+
+红锁（member_chain_value / member_chain_callarg）立红后实施到「资格全过、字节差 2 条指令」
+的中途态，发现四个协同改动点与一个未决问题，因上下文收口回滚（cc.c/hir_dual.py 还原到
+`613f238`），实测事实留档：
+
+1. **判据三处**：`hir_expr_tree` 的点号支、`hir_assign_stmt_ok` 成员支、`hir_lvalue_addr`
+   取址——链中间件是**结构体成员**，值语境的「成员必须字标量」不适用，需要**取址语境**
+   助手（已写出 `hir_dot_chain_ok`：变量名走 F3-a-32 口径、成员基址递归）。
+2. **第四处**：`hr_lower` 的成员值读（`hir_load(hc,mt,0,m)` 包装点）点号支同样只认
+   `N_VAR` 基址——**未改**（这是回滚时漏掉的第五处协同点，下轮先改它再测）。
+3. **发射器**：H_MEMBER 递归基址（`rwcopy(hr_emit_expr(n->a))`）天然成立，无需改。
+4. **实测分歧**（`h.a.id=5; return h.a.id;` 内嵌汇编文本 diff）：旧路径 = 基址重载
+   （`ADDI t0,s0,0; LW t0,0(t0); ADDI a0,t0,0` 三条）+ store；HIR 路径少两条且 return 行
+   是 `ADDI a0,zero,0`——**疑似**语义分歧（返回 0？）或文本抽取错位；裸 VM 不吃 .trvo，
+   语义验证须走 cpp_ir_dual 式的 runner。**下轮第一件事：修 hr_lower 点号支后重测，
+   用 VM 退出码裁决语义，再谈字节对齐。**
+5. X1 镜像（cpp_ir_gate.c 的 g_lvalue/g_dot_base_ok 链规则）未动。
+
+## 九、复现（原 §五→§六→§七）
 
 - 版图：`python3 tools/x1_preflight.py`；分类：`python3 tools/x1_fallback_classify.py`
   （逐函数行 `tmp/x1_classify/rows_*.json`）；负 case 扫描：源文件正则
