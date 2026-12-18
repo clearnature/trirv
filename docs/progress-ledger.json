@@ -5132,6 +5132,28 @@
     "docs"
    ],
    "decision": "用户 Phase 3 裁决（④ 独立子批；MULLIT 裁决并入）。红锁先行：hir_dual +12 用例（*=//=/%= 各一、调用右值/取负/他变量在前的 mentions 三例、0*x 与 3*4 双字面量、点号局部 ++ 前后置两例、char ++ 含回绕两例）+ 4 登记翻转（mul_lit_zero/one/chain_fallback 与 tree_mul_self_fallback 翻 True）→ **901/0**。X1 门禁镜像同步：7 条 GATE_FALLBACK 迁正例（exit/fns/nodes 迁移时逐条实测：2/18、4/16、253/11、3/12、184/12、2/21、66/9）→ cpp_ir_dual **581/0**；x1_preflight **491 → 500/513 = 97.5%**（+9 函数，全 IR 文件 58→67，超审计预估的 5 文件）；safety_rails 4/0；selfhost_build PASS；堆 16/0；L3 stage1/2 电池 29/0×2 + 固定点 PASS；diffid 52/53+52/52+4/4+ASan 0 不变。快车道首跑唯一红 = 格式门 cpp_ir_gate.c（镜像编辑未过 clang-format）——格式化后双锁复跑 581/0、901/0 复绿，格式门单独复过。审计结论『陈旧规则声称的依赖已不存在』在锁例里得到实证：放行后两轨逐字节相同（此前审计的『两轨相同』是双回退的平凡恒等，本批的锁例是真对拍）。docs/arch/x1-t0b-recon.md §七 审计项 ③ 已注记。四笔子批 ①②③④ 全部销项；排队项：hir_leaf_ok 负常量/>2^63-1 回避闸放宽与 X1 门禁负 case 条款撤（② 修后其理由消失，独立微批）。"
+  },
+  {
+   "batch": "DEF-HIR-LEAFOK-01（② 后续覆盖微批，2026-12-18）：hir_leaf_ok 撤负常量与 >2^63-1 两道回避闸（DEF-HIR-NEGCASE-01 的 hr_word_of/hr_wide_of 后发射器对任意 tri_wide 常量两轨同形，回避闸 raison d'être 消失；浮点标记仍拒）+ X1 门禁 ir_gate_case 撤负 case 条款（生产者经 ir_const 写带符号十进制、装载器拆符号位；cpp_ir_dual 的「负的 case 标签」从严项迁正例，exit=1 实证 a=-1 命中 case -1——修复前 HIR 轨落 default 得 2）",
+   "commit": "本笔（DEF-HIR-LEAFOK-01 / ② 后续微批）",
+   "src_sha256_16": "b16fe3ab251227fd",
+   "lines": 19830,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23076756,
+   "heap_note": "峰值 23,076,756 / 50,266,112 = 45.92%（④ 子批 23,077,449，Δ −693；vs T0b-2 终态 23,059,926 累计 +16,830；cc.c 净 +1 行 = leaf_ok 注释）；48.5% 线余量 1,302,308，49% 带余量 1,553,638，50% 红线余量 2,056,300。",
+   "census": [
+    "cc",
+    "cpp",
+    "tests",
+    "docs"
+   ],
+   "decision": "② 修复后的收口微批。红锁先行：hir_dual 翻转 enum_neg_const/enum_neg_decl_init 为 True + 新增 call_arg_neg_const（id(2-3) 折叠负实参）与 huge_const_ret（1e19 > 2^63-1）→ 修复前 904/3 真红（资格断言）→ **907/0**；cpp_ir_dual「负的 case 标签」从严项迁正例（exit=1/fns=1/nodes=26 实测）→ **586/0**；x1_preflight 500/513 不变；safety_rails 4/0；selfhost_build PASS；堆 16/0；L3 stage1/2 电池 29/0×2 + 固定点 PASS；gate_fast 六类 rc=0（464s；diffid 52/53+52/52+4/4+ASan 0 不变）。**实施事故记录**：中间一轮误把整文件 clang-format 跑在 cc/cc.c 上（19,829 → 30,596 行，违反『存量编译器文件只用行数不变格式化器』的格式门规矩）——链当即 TaskStop、git checkout HEAD 还原（当时唯一未提交改动 = leaf-ok +1 行）、重放编辑、恢复源上双锁复跑全绿；教训：对 cc/cc.c 永不 clang-format -i。至此 X1-T0b-2 审计的四项缺陷（②①③④）与两个后续覆盖项（leaf_ok 闸、负 case 条款）全部销项。"
   }
  ]
 }

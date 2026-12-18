@@ -771,6 +771,8 @@ int ir_gate_expr_stmt(IrFn *f, Node *e) {
 /* case 标签：C 前端把折叠后的常量直接写进 HirWord 的 lo，负数与装载器的（符号位, 绝对值）不同形 */
 int ir_gate_case(IrFn *f, long long cv) {
     (void)f;
-    G_REQ(cv >= 0, "负的 case 标签");
+    /* DEF-HIR-LEAFOK-01（② 后续微批，2026-12-18）：负 case 标签条款撤——DEF-HIR-NEGCASE-01
+     * 修复后 C 前端 HIR 路径对负常量两轨同形（hir_sw_walk 的 case 常量装载经 hr_wide_of），
+     * 本条款的「C 前端错编」理由消失；生产者经 ir_const 写带符号十进制、装载器拆符号位。 */
     return 1;
 }

@@ -13131,8 +13131,9 @@ static long TRV_HIR_FN_TOTAL=0, TRV_HIR_FN_IR=0;   /* X1 预检：本 TU 的函�
 static int hir_leaf_ok(Node *n){
     if(!n||n->k!=N_NUM) return 0;
     if(n->s&&!strcmp(n->s,TRV_FLT_MARK)) return 0;   /* 浮点字面量不进 IR（旧路径 emit_fcvt/浮点真值）；0.0 的 raw 也落 long long 范围，此前漏判致两轨不等 */
-    if(n->numw<0) return 0;
-    if(n->numw>(tri_wide)9223372036854775807ULL) return 0;
+    /* DEF-HIR-LEAFOK-01（② 后续微批，2026-12-18）：撤负常量与 >2^63-1 两道回避闸——
+     * hr_word_of/hr_wide_of（DEF-HIR-NEGCASE-01）后发射器对任意 tri_wide 常量两轨同形
+     * （枚举负常量、超 64 位常量的红锁在 hir_dual：enum_neg_*、huge_const_ret）。 */
     return 1;
 }
 

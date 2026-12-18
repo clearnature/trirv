@@ -124,6 +124,10 @@ SYNTH = [
     ("字面量乘 1000", "int main() { int a = 3; int b = a * 1000; return b; }", 184, 1, 12),
     ("点号成员自增", "class C { public: int n; };\nint main() { C c; c.n = 1; c.n++; return c.n; }", 2, 2, 21),
     ("char 自增", "int main() { char c = 'A'; c++; return c; }", 66, 1, 9),
+    # DEF-HIR-LEAFOK-01（② 后续微批，2026-12-18）后从 GATE_STRICTER 迁入：负 case 标签——
+    # DEF-HIR-NEGCASE-01 修复后 C 前端对负常量两轨同形，从严理由消失；exit=1 实证
+    # a=-1 命中 case -1（修复前 HIR 轨会落 default 得 2）。
+    ("负的 case 标签", "int main() { int a = -1; int r = 0; switch (a) { case -1: r = 1; break; default: r = 2; } return r; }", 1, 1, 26),
     ("减赋值", "int main() { int x = 3; int y = 1; x -= y; return x; }", 2, 1, 16),
     ("char 字面量", "int main() { char c = 'x'; return c; }", 120, 1, 6),
     ("bool 字面量", "int main() { bool b = true; return b; }", 1, 1, 6),
@@ -214,10 +218,9 @@ GATE_STRICTER = [
     ("引用变量取地址（&*p 的 rwcopy 形态）", "int main() { int x = 5; int& r = x; int* p = &r; return *p; }"),
     ("解引用取地址（&*p 的 rwcopy 形态）", "int read(int* q) { return *q; }\n"
                                             "int main() { int y = 5; int* p = &y; return read(&(*p)); }"),
-    ("负的 case 标签", "int main() { int a = -1; int r = 0; switch (a) { case -1: r = 1; break; default: r = 2; } return r; }"),
 ]
 # 从严项的拒收理由里的关键词：全语料扫描里以这些理由拒绝的文件，不要求裁决器报回退。
-STRICTER_MARKERS = ("聚合体赋值", "指针比较", "指针作条件", "指针作逻辑", "空 return", "rwcopy 形态", "负的 case 标签",
+STRICTER_MARKERS = ("聚合体赋值", "指针比较", "指针作条件", "指针作逻辑", "空 return", "rwcopy 形态",
                     "点号成员的基址不是局部对象")   # 「成员 / 解引用左值上的复合赋值」不算从严项：绝大多数形态 C 前端确实回退
 
 

@@ -223,11 +223,15 @@ CASES = [
                                 "int main(void){ return f(5); }\n", True),
     ("switch_neg_case_folded", "int f(int x){ switch (x) { case 2-3: return 1; } return 0; }\n"
                                "int main(void){ return f(-1); }\n", True),
-    # 选件现状（hir_leaf_ok 的既有回避闸）：负常量与 >2^63-1 常量在 return / decl-init /
-    # 调用实参里一律回退——同一发射洞的保护闸，唯独 N_CASE 常量漏了（上面 3 例错编）。
-    # 修发射后这里仍保守回退；放宽属后续覆盖批，不在 ② 范围。
-    ("enum_neg_const", "enum { N = -1 };\nint f(void){ return N; }\nint main(void){ return f(); }\n", False),
-    ("enum_neg_decl_init", "enum { N = -1 };\nint f(void){ int y = N; return y; }\nint main(void){ return f(); }\n", False),
+    # DEF-HIR-LEAFOK-01（② 后续微批，2026-12-18）：hir_leaf_ok 的负常量 / >2^63-1 回避闸
+    # 放行——② 修复（hr_word_of/hr_wide_of）后发射器对任意 tri_wide 常量两轨同形，
+    # 回避闸的 raison d'être 消失。浮点标记（TRV_FLT_MARK）仍拒（TRV-TEMP-FLOAT-GUARD）。
+    ("enum_neg_const", "enum { N = -1 };\nint f(void){ return N; }\nint main(void){ return f(); }\n", True),
+    ("enum_neg_decl_init", "enum { N = -1 };\nint f(void){ int y = N; return y; }\nint main(void){ return f(); }\n", True),
+    ("call_arg_neg_const", "int id(int a){ return a; }\nint f(void){ return id(2-3); }\n"
+                           "int main(void){ return f(); }\n", True),
+    ("huge_const_ret", "int f(void){ return 10000000000000000000; }\n"
+                       "int main(void){ return f(); }\n", True),
     ("switch_lead_stmt_fallback", "int f(int x){ switch (x) { x = x + 1; case 1: return 1; } return 0; }\n"
                                   "int main(void){ return f(1); }\n", False),
     ("for_decl", "int f(int n){ int s = 0; for (int i = 0; i < n; i = i + 1) s = s + i; return s; }\n"
