@@ -128,6 +128,10 @@ SYNTH = [
     # DEF-HIR-NEGCASE-01 修复后 C 前端对负常量两轨同形，从严理由消失；exit=1 实证
     # a=-1 命中 case -1（修复前 HIR 轨会落 default 得 2）。
     ("负的 case 标签", "int main() { int a = -1; int r = 0; switch (a) { case -1: r = 1; break; default: r = 2; } return r; }", 1, 1, 26),
+    # T0c-2 片 2a（2026-12-18）后从 GATE_FALLBACK 迁入：语句位置指针 ++/--——步长缩放
+    # 由消费者 hr_emit_incdec 按对象类型处理（gate 只放行指针 kind）；exit/fns/nodes 实测。
+    ("指针的 ++", "int main() { int x = 0; int* p = &x; p++; return 0; }", 0, 1, 13),
+    ("指针步长自增", "int g(int* p){ p++; *p = 7; return *p; }\nint main() { int x; return g(&x); }", 7, 2, 16),
     ("减赋值", "int main() { int x = 3; int y = 1; x -= y; return x; }", 2, 1, 16),
     ("char 字面量", "int main() { char c = 'x'; return c; }", 120, 1, 6),
     ("bool 字面量", "int main() { bool b = true; return b; }", 1, 1, 6),
@@ -196,7 +200,6 @@ GATE_FALLBACK = [
     ("引用的复合赋值 ★", "void bump(int& r) { r += 2; }\nint main() { int x = 1; bump(x); return x; }"),
     ("成员上的乘赋值 ★", "class C { public: int n; void dbl() { n *= 2; } };\nint main() { C c; c.n = 5; c.dbl(); return c.n; }"),
     ("bool 局部的 ++", "int main() { bool b = true; b++; return b; }"),
-    ("指针的 ++（步长未缩放）★", "int main() { int x = 0; int* p = &x; p++; return 0; }"),
     ("9 个实参的调用 ★", "int f(int a, int b, int c, int d, int e, int g, int h, int i, int j) {"
                            " return a + b + c + d + e + g + h + i + j; }\n"
                            "int main() { return f(1, 2, 3, 4, 5, 6, 7, 8, 9); }"),

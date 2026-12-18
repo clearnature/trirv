@@ -282,7 +282,11 @@ CASES = [
     ("ptr_cast_same", "int *f(int *p){ return (int *)p; }\nint main(void){ return 0; }\n", True),
     ("ptr_arith_fallback", "int *f(int *p){ return p + 1; }\nint main(void){ return 0; }\n", False),
     ("ptr_global_arith_fallback", "int *g;\nint *f(void){ return g + 1; }\nint main(void){ return 0; }\n", False),
-    ("ptr_inc_fallback", "int *f(int *p){ p++; return p; }\nint main(void){ return 0; }\n", False),
+    # T0c-2 片 2a（语句位置指针 ++/--，2026-12-18）：H_S_EVAL 发射器已镜像 inc_step_add
+    # 的 pointee 缩放（F3-a-18），缺判据放行（hir_incdec_stmt_ok 只认 TY_INT）。红锁先行。
+    ("ptr_inc_stmt", "int f(int *p){ p++; return 0; }\nint main(void){ return 0; }\n", True),
+    ("ptr_inc_stmt_step", "int a[3];\nint f(void){ int *p = a; p++; p++; *p = 7; return *p; }\n"
+                          "int main(void){ return f(); }\n", True),
     # F3-a-22 DEREF-WRITE 改判启用（解引用左值赋值进 IR；复合 `*p += 1` 仍回退，见下方对照）
     ("ptr_deref_write_fallback", "int f(int *p){ *p = 1; return 0; }\nint main(void){ return 0; }\n", True),
     # F3-a 第十二片 CALL-ARG-EXPR 改判启用（&局部 经 H_FRAME 发射）

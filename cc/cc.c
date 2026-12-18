@@ -13673,13 +13673,16 @@ static int hir_incdec_stmt_ok(Node *e){
         if(v){
             if(v->is_static||v->is_vla||!v->adt) return 0;
             /* DEF-HIR-STALE-01（④）：char 局部放行（LB/SB 窄化按槽类型，审计 5 变体
-             * 含回绕实测同形）；_Bool 自增是真依赖（++b; b++ 字节不同）仍拒。 */
-            return (type_kind(v->adt)==TY_INT||type_kind(v->adt)==TY_CHAR)
-                   && !type_is_volatile(v->adt);
+             * 含回绕实测同形）；_Bool 自增是真依赖（++b; b++ 字节不同）仍拒。
+             * T0c-2 片 2a：指针局部放行——H_S_EVAL 发射器的 inc 镜像 inc_step_add
+             * （pointee 缩放 ×元素大小），红锁 ptr_inc_stmt* 实测裁决。 */
+            return (type_kind(v->adt)==TY_INT||type_kind(v->adt)==TY_CHAR
+                    ||type_kind(v->adt)==TY_PTR) && !type_is_volatile(v->adt);
         }
         { Global *g=global_find(lv->s);
           if(!g||!g->adt) return 0;
-          return type_kind(g->adt)==TY_INT && !type_is_volatile(g->adt); }
+          return (type_kind(g->adt)==TY_INT||type_kind(g->adt)==TY_PTR)
+                 && !type_is_volatile(g->adt); }
     }
     if(lv->k==N_MEMBER){
         Type *mt=expr_type_adt(lv);
@@ -14114,6 +14117,20 @@ static int hr_emit_expr(HirNode *n);
 /* F3-a-18 SMALL-3：语句位置 ++/-- 的发射，逐条镜像 eval_store 的 N_PREINC/N_POSTINC
  * （局部常驻/落栈、全局、成员三种左值 × 前置/后置；整型步长 1 由 inc_step_add 给出）。 */
 static void hr_emit_incdec(HirNode *lv, int post, int d){
+    /* T0c-2 片 2a：指针 ++/-- 步长按 pointee 缩放（镜像 inc_step_add 的规则——
+     * p++ 曾被 X1 生产者错编成 +1 的同一根因面，HIR 发射器侧补齐）；
+     * lv->ty 就是左值对象类型（int* 的 type_base = int，es=9）。 */
+    if(lv->ty){
+        /* 对象类型：H_LOCAL 的 ty 就是对象类型；H_SYM/H_MEMBER 的 ty 是「指向对象的
+         * 指针」（hir.h 契约），先剥一层。对象本身是指针才缩放（int 全局 g++ 步长 1、
+         * int* 全局 gp++ 步长 9、p->n++ 步长 1、p->p++ 步长 9）。 */
+        Type *obj=(lv->op==H_LOCAL)?lv->ty:type_base(lv->ty);
+        if(obj&&type_is_ptr_t(obj)){
+            Type *et=type_base(obj);
+            int es=et?(int)type_size(et):9; if(es<=0) es=9;
+            d*=es;
+        }
+    }
     Type *ty=lv->ty?type_base(lv->ty):NULL;
     if(lv->op==H_LOCAL){
         LocVar *v=&CG.LOC[lv->u.slot];

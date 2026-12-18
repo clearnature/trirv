@@ -700,7 +700,10 @@ int ir_gate_incdec(IrFn *f, Node *lhs) {
     G_REQ(lk == LVK_LOCAL || lk == LVK_GLOBAL || lk == LVK_MEM_ARROW || lk == LVK_MEM_DOT,
         lk == LVK_DEREF ? "++/-- 的左值是解引用"
                         : "++/-- 的左值不是可寻址存储");
-    G_REQ(g_kind(lty) == TY_INT || g_kind(lty) == TY_CHAR, "++/-- 的左值类型不是 int/char");
+    /* T0c-2 片 2a 镜像同步：指针左值放行——步长缩放由消费者 hr_emit_incdec 按对象
+     * 类型处理（NODE 行的 ty 带指针类型即可），门禁只放行。 */
+    G_REQ(g_kind(lty) == TY_INT || g_kind(lty) == TY_CHAR || g_kind(lty) == TY_PTR,
+        "++/-- 的左值类型不是 int/char/指针");
     if (lk == LVK_MEM_ARROW) {
         G_REQ(!base || ir_gate_expr(f, base), "++/-- 的成员基址表达式"); /* 空基址 = this_ */
     }
