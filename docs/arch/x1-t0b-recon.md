@@ -215,6 +215,12 @@ VM 退出码（140 个边界形态 + 45 个状态变体 + 全语料）。
 2. **C 前端 HIR 路径错编负 case 标签**：`hir_tree_lower` 的 N_CASE 把折叠后的负数直接写进 `HirWord.lo`
    （`w.lo=(unsigned long long)it->numw`，没带符号位）。`case -1:` 在 `TRV_HIR_EXPR=1` 下退出码 85，
    旧路径 53（正确）。X1 门禁拒收负的 case 标签。
+   **已修（DEF-HIR-NEGCASE-01，2026-12-18 独立子批）**：根因比盘点时更深——全文件 7 处生产侧
+   `w.lo=(unsigned long long)numw` 丢符号/截高位、发射侧 10 处 `(tri_wide)w.lo` 零扩展回读
+   （`(long long)` 的 2 处靠回绕恰好对）。修 = `hr_word_of` / `hr_wide_of` 唯一转换对
+   （neg + hi/lo 绝对值；guest 列 hi 恒 0、全值在 lo，与 `load_imm128` 的 3^20 分段同源自洽），
+   红锁先行 `hir_dual` +6 用例（841/3 真红 → **844/0**）。`hir_leaf_ok` 的负数/`>2^63-1` 回避闸
+   未动（放宽归后续覆盖批）；X1 门禁负 case 条款未撤（生产者侧放宽同批再议）。
 3. **陈旧规则（声称的依赖已不成立，丢覆盖）**——下列形态换状态实测两轨全部字节相同：
 
    | 回退规则 | 变体数 | 它声称依赖的旧通道 |

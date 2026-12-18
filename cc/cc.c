@@ -13754,6 +13754,31 @@ static int hir_tree_ok(Node *st, int depth){
     return 0;
 }
 
+/* DEF-HIR-NEGCASE-01（2026-12-18）：tri_wide → HirWord 的唯一转换。此前各站点
+ * w.lo=(unsigned long long)numw 只写低位——符号位丢进零扩展（宿主列回读成大正数，
+ * case -1 被当成 +2^64-1 落 default）、|v|≥2^63 的高位被截断。负号进 neg、绝对值
+ * 按 2^64 乘除拆 hi/lo（E 锁禁移位：宿主是二进制位移、目标是 ×3^k/÷3^k，两列
+ * 语义不同——乘除同义，load_imm128 的 3^20 分段同族）；消费侧一律经 hr_wide_of
+ * 还原。guest 列 tri_uw 是 45-trit 无符号字、容得下 2^64，hi 上界 ~80，两列同源。 */
+#define TRI_HW ((tri_uw)18446744073709551615ULL + (tri_uw)1)   /* 2^64：hi/lo 拆分基 */
+static HirWord hr_word_of(tri_wide v){
+    HirWord w;
+    tri_uw a;
+    memset(&w,0,sizeof w);
+    if(v<0){ w.neg=1; a=(tri_uw)(-v); } else a=(tri_uw)v;
+    w.hi=(unsigned long long)(a/TRI_HW);
+    w.lo=(unsigned long long)(a%TRI_HW);
+    return w;
+}
+
+/* HirWord → tri_wide 的唯一还原（hr_word_of 的逆）。此前各站点 (tri_wide)w.lo
+ * 在宿主列把负数零扩展成大正数（常量池判重、乘法削减、ADDI 界判全被带偏）。 */
+static tri_wide hr_wide_of(HirWord w){
+    tri_uw a=(tri_uw)w.lo + (tri_uw)w.hi*TRI_HW;
+    tri_wide v=(tri_wide)a;
+    return w.neg?-v:v;
+}
+
 /* 左值的**地址**（不是值）：局部变量 → H_LOCAL；成员（p->x / g.x）→ H_MEMBER（不带 load）。
  * 旧路径的地址序列：成员 = rwcopy(基址) + addr_add_off(成员偏移)（addr_of 的 N_MEMBER 分支），
  * IR 的 H_MEMBER 发射逐条同形。局部结构体的地址（&s）本片不接——H_LOCAL 给的是值不是地址。 */
@@ -13790,7 +13815,7 @@ static HirNode *hr_index_addr(Node *lv, HirCtx *hc){
     } else base=hr_lower(lv->l,hc);
     if(!base) return NULL;
     if(lv->r->k==N_NUM){
-        memset(&w,0,sizeof w); w.lo=(unsigned long long)lv->r->numw;
+        w=hr_word_of(lv->r->numw);
         idx=hir_const(hc,expr_type_adt(lv->r),w);
     } else idx=hr_lower(lv->r,hc);
     if(!idx) return NULL;
@@ -13906,7 +13931,7 @@ static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
             } else {
                 loc=hir_lvalue_addr(e->l,hc);    /* 局部变量或成员左值（地址） */
                 if(!loc) return NULL;
-                if(e->r->k==N_NUM){ memset(&w,0,sizeof w); w.lo=(unsigned long long)e->r->numw;
+                if(e->r->k==N_NUM){ w=hr_word_of(e->r->numw);
                     val=hir_const(hc,expr_type_adt(e->r),w); }
                 else val=hr_lower(e->r,hc);
                 sn=hir_stmt(hc,H_S_STORE,loc,val,NULL);
@@ -13953,7 +13978,7 @@ static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
             if(!loc) return NULL;
             loc->u.slot=(int)(v-CG.LOC); loc->ty=v->adt;
             if(ini->k==N_NUM){
-                memset(&w,0,sizeof w); w.lo=(unsigned long long)ini->numw;
+                w=hr_word_of(ini->numw);
                 val=hir_const(hc,expr_type_adt(ini),w);
             } else val=hr_lower(ini,hc);
             sn=hir_stmt(hc,H_S_STORE,loc,val,NULL);
@@ -14013,7 +14038,7 @@ static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
             if(it->k==N_CASE||it->k==N_DEFAULT){
                 HirNode *seg;
                 if(it->k==N_CASE){
-                    HirWord w; memset(&w,0,sizeof w); w.lo=(unsigned long long)it->numw;
+                    HirWord w=hr_word_of(it->numw);
                     seg=hir_stmt(hc,H_S_CASE,hir_const(hc,slot_int_t(),w),NULL,NULL);
                     if(seg&&!seg->a) seg=NULL;
                 } else seg=hir_stmt(hc,H_S_DEFAULT,NULL,NULL,NULL);
@@ -14140,8 +14165,8 @@ static void hr_emit_incdec(HirNode *lv, int post, int d){
 static int hr_emit_expr(HirNode *n){
     if(!n){ fprintf(stderr,"trirv_cc: internal: HIR null expr\n"); exit(1); }
     if(n->op==H_CONST){
-        if(n->sub==-1){ int r=tacq(); load_imm128(r,(tri_wide)n->u.w.lo); return r; }  /* sizeof 折叠：不走常量缓存 */
-        return hr_emit_const((tri_wide)n->u.w.lo);
+        if(n->sub==-1){ int r=tacq(); load_imm128(r,hr_wide_of(n->u.w)); return r; }  /* sizeof 折叠：不走常量缓存 */
+        return hr_emit_const(hr_wide_of(n->u.w));
     }
     if(n->op==H_UN){
         int a=hr_emit_expr(n->a);
@@ -14183,7 +14208,7 @@ static int hr_emit_expr(HirNode *n){
         if(fast){
             for(i=0;i<c->nargs;i++){
                 HirNode *a=c->args[i];
-                if(a->op==H_CONST){ load_imm128(10+i,(tri_wide)a->u.w.lo); continue; }
+                if(a->op==H_CONST){ load_imm128(10+i,hr_wide_of(a->u.w)); continue; }
                 if(a->op==H_LOCAL){
                     LocVar *v=&CG.LOC[a->u.slot];
                     if(!v->spilled&&v->reg>0){ if(v->reg!=10+i) emit_ri("ADDI",10+i,v->reg,0); }
@@ -14384,9 +14409,9 @@ static int hr_emit_expr(HirNode *n){
         }
         LocVar *v=&CG.LOC[n->a->u.slot];
         CG.TDN=0;
-        if(!v->spilled&&n->b->op==H_CONST&&n->b->sub!=-1){ load_imm128(v->reg,(tri_wide)n->b->u.w.lo); return 0; }
+        if(!v->spilled&&n->b->op==H_CONST&&n->b->sub!=-1){ load_imm128(v->reg,hr_wide_of(n->b->u.w)); return 0; }
         if(v->spilled&&n->b->op==H_CONST&&n->b->sub!=-1){          /* 有调用时局部强制落栈：镜像通用初始化路径 */
-            int r=hr_emit_const((tri_wide)n->b->u.w.lo);
+            int r=hr_emit_const(hr_wide_of(n->b->u.w));
             store_off(r,8,v->off,v->adt);
             if(!n->c) bool_canon_value(v->adt,r);
             CG.TDN=0;
@@ -14397,7 +14422,7 @@ static int hr_emit_expr(HirNode *n){
            && n->b->a->op==H_LOCAL&&n->b->a->u.slot==n->a->u.slot){
             HirNode *rhs=n->b->b;               /* 镜像 eval_store 的 x=x±c / x=x±y 捷径 */
             if(rhs->op==H_CONST&&rhs->sub!=-1){
-                long long c=(long long)rhs->u.w.lo;
+                long long c=(long long)hr_wide_of(rhs->u.w);
                 if(n->b->sub==H_OP_SUB) c=-c;
                 if(c>=-1093&&c<=1093){ emit_ri("ADDI",v->reg,v->reg,(int)c); return 0; }
             } else {
@@ -14545,7 +14570,7 @@ static int hr_emit_expr(HirNode *n){
              * 结果落 TPOOL[d0]。 */
             HirNode *nm = n->b->op==H_CONST? n->b : n->a;
             HirNode *vr = n->b->op==H_CONST? n->a : n->b;
-            long long c=(long long)nm->u.w.lo;
+            long long c=(long long)hr_wide_of(nm->u.w);
             if(vr->op!=H_CONST&&nm->sub!=-1&&c!=0&&c!=1&&c!=-1&&mul_chain_cost(c)<=12){
                 int a=hr_emit_expr(vr);
                 int d=tacq();
@@ -14610,7 +14635,7 @@ static int hr_sw_walk(HirNode *s, int phase, int cv, char **cl, int k, int cbase
         if(phase==1){ cl[k]=newlbl("case"); return k+1; }
         if(phase==2){
             int t2=tacq();
-            load_imm128(t2,(tri_wide)s->a->u.w.lo);
+            load_imm128(t2,hr_wide_of(s->a->u.w));
             emit_rr("SUB",t2,cv,t2);
             emit_branch("BEQ",t2,ZERO,cl[k]);
             CG.TDN=cbase;
@@ -14715,9 +14740,7 @@ static void hr_align_operands(HirCtx *hc, HirNode **pa, HirNode **pb){
 
 static HirNode *hr_lower(Node *n, HirCtx *hc){
     if(n->k==N_NUM){
-        HirWord w;
-        memset(&w,0,sizeof w);
-        w.lo=(unsigned long long)n->numw;
+        HirWord w=hr_word_of(n->numw);
         return hir_const(hc,expr_type_adt(n),w);
     }
     if(n->k==N_UN){
@@ -14743,8 +14766,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         int sz = sof ? (int)type_size(sof)
              : (n->e&&n->e->k==N_STR) ? n->e->slen
              : (n->e ? (int)type_size(expr_type_adt(n->e)) : 9);
-        HirWord w; HirNode *m;
-        memset(&w,0,sizeof w); w.lo=(unsigned long long)sz;
+        HirWord w=hr_word_of(sz); HirNode *m;
         m=hir_const(hc,expr_type_adt(n),w);
         if(m) m->sub=-1;
         return m;
@@ -14769,7 +14791,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         for(i=0;i<n->cx->nargs;i++){
             Node *a=n->cx->args[i];
             if(a->k==N_NUM){
-                memset(&w,0,sizeof w); w.lo=(unsigned long long)a->numw;
+                w=hr_word_of(a->numw);
                 args[i]=hir_const(hc,expr_type_adt(a),w);
             } else if(a->k==N_VAR){
                 args[i]=hr_lower(a,hc);          /* F3-a-29 ARRAY-DECAY：局部数组实参经 H_FRAME 首地址 */
@@ -16307,7 +16329,7 @@ static void hirl_collect_consts(HirNode *n){
     if(n->op == H_CONST){
         if(n->sub == -1) return;
         {
-            tri_wide v = (tri_wide)n->u.w.lo;
+            tri_wide v = hr_wide_of(n->u.w);
             tri_wide av = v < 0 ? -v : v;
             if(av > 1093){
                 for(i = 0; i < CG.CC_N; i++) if(CG.CC_V[i] == v) return;

@@ -183,6 +183,21 @@ CASES = [
                            "int main(void){ return f(1); }\n", True),
     ("switch_grouped_case", "int f(int x){ int y = 0; switch (x) { case 0: case 1: y = 5; break; } return y; }\n"
                             "int main(void){ return f(1); }\n", True),
+    # DEF-HIR-NEGCASE-01（2026-12-18 X1-T0b-2 审计，红锁先行）：负 case 标签与折叠负常量
+    # （case 2-3、枚举 N=-1）在 IR 路径丢符号位——生产侧 w.lo=(unsigned long long)numw
+    # 只写低位、发射侧 (tri_wide)w.lo 零扩展回读，宿主列把 -1 当成 +2^64-1（case 落
+    # default，运行结果与旧路径不同）。未修时本组两轨字节必不同。
+    ("switch_neg_case", "int f(int x){ switch (x) { case -1: return 1; } return 0; }\n"
+                        "int main(void){ return f(-1); }\n", True),
+    ("switch_neg_case_default", "int f(int x){ switch (x) { case -1: return 1; default: return 2; } }\n"
+                                "int main(void){ return f(5); }\n", True),
+    ("switch_neg_case_folded", "int f(int x){ switch (x) { case 2-3: return 1; } return 0; }\n"
+                               "int main(void){ return f(-1); }\n", True),
+    # 选件现状（hir_leaf_ok 的既有回避闸）：负常量与 >2^63-1 常量在 return / decl-init /
+    # 调用实参里一律回退——同一发射洞的保护闸，唯独 N_CASE 常量漏了（上面 3 例错编）。
+    # 修发射后这里仍保守回退；放宽属后续覆盖批，不在 ② 范围。
+    ("enum_neg_const", "enum { N = -1 };\nint f(void){ return N; }\nint main(void){ return f(); }\n", False),
+    ("enum_neg_decl_init", "enum { N = -1 };\nint f(void){ int y = N; return y; }\nint main(void){ return f(); }\n", False),
     ("switch_lead_stmt_fallback", "int f(int x){ switch (x) { x = x + 1; case 1: return 1; } return 0; }\n"
                                   "int main(void){ return f(1); }\n", False),
     ("for_decl", "int f(int n){ int s = 0; for (int i = 0; i < n; i = i + 1) s = s + i; return s; }\n"

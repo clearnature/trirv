@@ -5046,6 +5046,27 @@
     "scope": "4 笔（e3378b5..83be195；origin/cpp-frontend）+ 本回填笔 docs-only"
    },
    "decision": "第二十六段推送完成。X1-T0b 两批落地：模块装载器 + gen_func_hir + 生产者 27 文件/124 函数/2195 节点两轨逐字节相同（cpp_ir_dual 541/0）；准入门禁 cpp_ir_gate.c（生产者接受面 = C 前端 HIR 准入选件镜像 + 装载器校验三条从严）是本段最重要的一条——默认 C 路径永远走旧树代码生成，「生产者接受、C 前端回退」无 oracle，9 类接受但字节不同（含 p++ 步长未缩放错编）+ 15 类回退碰巧相同；回退规则依赖审计四类结论入 docs/arch/x1-t0b-recon.md §七，处置 = 四笔独立 M3 子批，先改 C 前端选件再放宽门禁镜像。推送期缺陷：ADR-57 R-2 goto 目标标签棘轮（241/242 唯一红），根因修复不登记豁免、棘轮不动；回填时点占位符（新头/秒数/全量结果）已全部填充。"
+  },
+  {
+   "batch": "DEF-HIR-NEGCASE-01（② 独立子批，2026-12-18）：C 前端 HIR 路径负常量丢符号位根因修复——生产侧 7 处 w.lo=(unsigned long long)numw 丢符号/截高位（hr_index 下标、赋值 store、decl-init、N_CASE 常量、hr_lower N_NUM、sizeof、调用实参）+ 消费侧 10 处 (tri_wide)w.lo 零扩展回读（H_CONST 发射、sizeof 直装、调用快路径、赋值捷径 ×2、ADDI 界判、mul 削减 c、常量池判重、**hr_sw_walk 的 case 常量装载**——这处是 case -1 错编的直接病灶；(long long) 的 2 处靠回绕恰好对）。修 = hr_word_of(tri_wide)→HirWord（neg + hi/lo 绝对值）与 hr_wide_of(HirWord)→tri_wide 唯一转换对，全文件裸 u.w.lo 读数归零；hi/lo 按 2^64 乘除拆分（TRI_HW = (tri_uw)18446744073709551615ULL+1，E 锁禁移位——宿主是二进制位移、目标是 ×3^k/÷3^k，乘除两列同义、load_imm128 的 3^20 分段同族）；guest 列 tri_uw 容得下 2^64（hi 上界 ~80）、宿主列 hi 启用，顺带修掉 |v|≥2^63 截断。初版助手用 >>64/<<64 被 std_lock E 锁（自举源码轨道禁移位）当场拦下，改乘除重测",
+   "commit": "本笔（DEF-HIR-NEGCASE-01 / ② 子批）",
+   "src_sha256_16": "60cbbbc9f3fd644c",
+   "lines": 19805,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23072391,
+   "heap_note": "峰值 23,072,391 / 50,266,112 = 45.91%（T0b-2 终态 23,059,926，Δ +12,465 = +0.02 点；cc.c 净 +22 行 = 助手 2 个（乘除拆分）+ 17 处站点改写；乘除版复测，移位版读数 23,066,073 作废）；48.5% 线余量 1,306,673，49% 带余量 1,558,003，50% 红线余量 2,060,665。heap_phase_probe 沿用上批读数（净 +22 行无新分配路径，站点 19 持平）。",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "decision": "用户 Phase 1 裁决（先修 ②① 影响 X1 可信度；T0c 只读盘点并行）。红锁先行：tests/hir_dual.py +6 用例——switch 3 例（case -1 / case -1+default / case 2-3 折叠负数）登记 True 钉「选件接受但两轨字节不同」（未修 841/3 真红）；枚举 2 例（return N / int y=N，N=-1）登记 False 钉选件的既有回避闸（hir_leaf_ok 拒负常量与 >2^63-1——同一发射洞的保护闸，唯独 N_CASE 常量漏了这道闸，与 X1-T0b-2 审计一致）。修复后 hir_dual **844/0**（829→844，+6 用例×3 检查；乘除版助手重验同值）；cpp_ir_dual 541/0 不回归；x1_preflight 491/513 无回归（选件未动）；safety_rails 4/0；selfhost_build PASS；堆 16/0（+12,465 ≤ 100k 预算，乘除版终测）；L3 stage1/2 电池 29/0×2 + 固定点 PASS；gate_fast 六类 rc=0（460s；diffid 52/53+52/52+4/4+ASan 0 不变——diffid 不设 TRV_HIR_EXPR，走旧路径不受本修影响）。写明的保持项：hir_leaf_ok 回避闸未放宽（负常量/>2^63-1 在 return/decl-init/调用实参仍回退——放宽属后续覆盖批）；X1 门禁 ir_gate_case 负 case 条款未撤（生产者侧放宽与 ④ 同批再议——其「C 前端错编」理由已随本修消失，条款现在是纯保守）；docs/arch/x1-t0b-recon.md §七 审计项 ② 已加「已修」注记。处置建议四笔子批中的 ② 销项；①（判据洞）下一批。"
   }
  ]
 }
