@@ -279,9 +279,9 @@ def main():
     mslot = re.search(r"HIR_SLOT_SELFTEST (\d+)/\1", m_slot)
     check("E T11 帧槽自检全通过（%s）" % (mslot.group(0) if mslot else m_slot[-60:]),
           r_slot.returncode == 0 and bool(mslot), m_slot[-260:])
-    check("E T11 判据含槽号越界/聚合体槽/未落栈三面",
+    check("E T11 判据含槽号越界/数组槽/未落栈三面",
           all(k in open(CC_SRC).read() for k in
-              ("槽号越界：", "H_LOCAL 指向聚合体槽", "H_FRAME 槽对象未落栈")))
+              ("槽号越界：", "H_LOCAL 指向数组槽", "H_FRAME 槽对象未落栈")))   # 聚合体 ABI 批 A：聚合体槽的 H_LOCAL 已合法，T11 判据面改为数组槽
 
     # ---------- F. 阶段方言（A15）：五个常量 + S1a/S1b 不合并 + frame=0 不是违规判据 ----------
     src_now = open(CC_SRC).read()

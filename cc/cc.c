@@ -14247,6 +14247,34 @@ static void hr_emit_incdec(HirNode *lv, int post, int d){
  * （T-M3-03 函数边界拆分：hr_emit_expr 500 行棘轮，发射顺序不变。） */
 static int hirl_is_rec(Type *adt);
 
+/* 聚合体 ABI 批 A：sret 函数的聚合返回——寄存器序镜像 legacy 12878：tacq#1 =
+ * 缓冲（__sretptr 的值），tacq#2 = 源地址，copy_words(缓冲←源)，a0 = 缓冲。
+ * 返回 1 = 已处理（聚合返回）；0 = 非聚合（调用方走标量路径）。
+ * （T-M3-03 边界拆分：hr_emit_expr 500 行棘轮。） */
+static int hr_emit_sret_ret(HirNode *a){
+    if(!(CG.FUNC_SRET && a->ty && hirl_is_rec(a->ty) && a->op == H_LOCAL)) return 0;
+    {
+        int bp = tacq();
+        int r;
+        load_off(bp, 8, CG.LOC[CG.FUNC_SRET_LOC].off, slot_int_t());
+        r = hr_emit_expr(a);
+        copy_words(bp, r, CG.FUNC_RET_BYTES);
+        emit_ri("ADDI",10,bp,0);
+    }
+    return 1;
+}
+
+/* 标量返回的窄化/归一/落 a0（gen_stmt N_RETURN 尾段同形；T-M3-03 边界拆分：
+ * hr_emit_expr 500 行棘轮）。 */
+static void hr_emit_ret_narrow(int r){
+    if(ret_narrow_needed()){
+        int rk=type_kind(CG.FUNC_RET_ADT);
+        if(rk==TY_CHAR||rk==TY_TBOOL) mod_floor_imm(r,243);
+    }
+    if(CG.FUNC_RET_BOOL) r=bool_canon_value(type_basic(CX.types,TY_BOOL),r);
+    if(r!=10) emit_ri("ADDI",10,r,0);
+}
+
 static int hr_emit_ptrarith(HirNode *n, int a, int b, int d0){
     Type *lt=n->a?n->a->ty:NULL, *rt=n->b?n->b->ty:NULL;
     int lptr=hir_ptr_arith(lt), rptr=hir_ptr_arith(rt);
@@ -14606,28 +14634,10 @@ static int hr_emit_expr(HirNode *n){
             hr_emit_expr(n->a);
             CG.A0_DIRECT=0;
         } else if(n->a){
-            /* 聚合体 ABI 批 A：sret 函数的聚合返回——寄存器序镜像 legacy 12878：
-               tacq#1 = 缓冲（__sretptr 的值），tacq#2 = 源地址，copy_words(缓冲←源)，
-               a0 = 缓冲。聚合时 hr_emit_expr(n->a) 延迟到 tacq#2 的位置。 */
-            int agg_ret = CG.FUNC_SRET && n->a->ty && hirl_is_rec(n->a->ty)
-                          && n->a->op == H_LOCAL;
-            int bp = -1;
-            if(agg_ret){
-                bp = tacq();
-                load_off(bp, 8, CG.LOC[CG.FUNC_SRET_LOC].off, slot_int_t());
-            }
-            r = hr_emit_expr(n->a);
-            if(agg_ret){
-                copy_words(bp, r, CG.FUNC_RET_BYTES);
-                emit_ri("ADDI",10,bp,0);
-                CG.TDN=0;
-            } else {
-                if(ret_narrow_needed()){
-                    int rk=type_kind(CG.FUNC_RET_ADT);
-                    if(rk==TY_CHAR||rk==TY_TBOOL) mod_floor_imm(r,243);
-                }
-                if(CG.FUNC_RET_BOOL) r=bool_canon_value(type_basic(CX.types,TY_BOOL),r);
-                if(r!=10) emit_ri("ADDI",10,r,0);
+            if(hr_emit_sret_ret(n->a)){ CG.TDN=0; }
+            else {
+                r = hr_emit_expr(n->a);
+                hr_emit_ret_narrow(r);
             }
         } else emit_ri("ADDI",10,ZERO,0);       /* 无值返回（void 函数）：镜像旧路径的 else 分支 */
         CG.TDN=0;

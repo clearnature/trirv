@@ -5294,6 +5294,27 @@
     "scope": "18 笔（b69bcf3..d7057e0）+ 本回填笔 docs-only"
    },
    "decision": "第二十八段推送完成。T0c-2 三片收口：片 1 实测裁决出 RFC-M4-03（H_INCDEC 值节点，解糖不可达字节恒等的实证）；片 2a/2b/3 全部两轨逐字节相同；DEF-HIR-LOCALCST-01（store 常量直写的 decl-init 直写/赋值指针两步双口径）由 libc_whitebox prev=0 与 hir_dual 指针空例双面钉住；X1 覆盖 491→502/513 = 97.9%。过程实录：片 3 首轮漏改 hr_lower 点号支被静默回退掩盖（0e358c7 回滚重放后消失）；片 2b 首轮被 libc_whitebox 暴露的 store 捷径双口径拦下（回滚→诊断→双口径修复→重放）；cc.c 误 clang-format 事故一次（还原重放）。待办：聚合体 ABI 盘点（含聚合体成员布局与 C++ sema 解引用-算术缺口）、RFC-M4-03 定案、T1 只读验证（节点表 37 离触发线 40+ 差 3）。"
+  },
+  {
+   "batch": "聚合体 ABI 批 A+B + 两轮 L 棘轮拆分 + T1 只读验证（2026-12-19）：批 A（被调侧）= hirl_sret_walk（合成 H_FRAME 槽 is_static=1、off 在 SRET_BASE 后置）+ gen_func_hir/gen_func 的 FUNC_SRET/abase=1/__sretptr/FUNC_RET_BYTES + 进程内路径 hir_sret_buf_walk + H_S_RETURN 尾声按缓冲返回（寄存器序镜像 legacy 12878）+ 函数级门放行（hbase 收 hirl_is_rec）+ T11 校验放行聚合体槽（判据面改数组槽）+ H_LOCAL 聚合槽返回地址；批 B（调用侧）= H_CALL 聚合实参地址化（慢路径）+ sret 不强制 slow（全标量实参走 fast，缓冲 addr_add_off 单条直达 a0）+ H_S_STORE 聚合目标 copy_words；L 棘轮两轮拆分 = hr_emit_ptrarith + hr_emit_sret_ret/hr_emit_ret_narrow（hr_emit_expr 508→509→504→≤500）；verify 锁锚点更新（聚合体槽→数组槽面）+ T1 只读验证（37fdfd8：0 新节点成立、节点表实数 40 非 37、test28 gate 误伤发现）",
+   "commit": "本笔（聚合体 ABI 批 A+B + L 棘轮拆分 + T1 验证）",
+   "src_sha256_16": "5a6414bff3c82fe7",
+   "lines": 20101,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23353263,
+   "heap_note": "峰值 23,353,263 / 50,266,112 = 46.46%（段 28 终态 22,928,688，Δ +424,575；cc.c 净 +175 行 = 批 A+B 192 增 27 删 + 拆分助手 46+17 + verify 锁注释修正 → 条件 4 口径 175×1,940=339,500、上界×1.2=407,400 ≥ 424,575 超界 ~17k——探针裁决无新分配路径（与片 3 同因：汇编段 brk 取整，[[trirv-heap-shape-cliff]] 形态敏感）；48.5% 线余量 1,025,801，49% 带余量 1,277,131，50% 红线余量 1,779,793）。",
+   "census": [
+    "cc",
+    "tests",
+    "docs"
+   ],
+   "decision": "用户裁决「聚合体 ABI 进 X1 完成范围」的实现批。红锁先行（hir_dual sret_ret_direct/copy 944/2 真红）→ 七处接线逐批落位 → **hir_dual 946/0**（sret 两例字节恒等，三轮实测修：尾声求值顺序倒转、调用侧 fast 路径恢复（sret 不强制 slow——legacy 12107 无排除）、缓冲 addr_add_off 单条直达 a0）；X1 覆盖 **502→506/513 = 98.6%**（+4 函数）；cpp_ir_dual 597/0；safety_rails 4/0；selfhost_build PASS；堆 16/0；L3 stage1/2 电池 29/0×2 + 固定点 PASS；gate_fast 六类 rc=0（468s；diffid 52/53+52/52+4/4+ASan 0 不变）；verify 锁 34/0 + --red 51/0（T11 判据面聚合体→数组）。**实施实录**：hr_emit_expr 破 500 棘轮三次（508→509→504）→ 两轮边界拆分（hr_emit_ptrarith + hr_emit_sret_ret/hr_emit_ret_narrow）后 ≤500；文字手术两轮切错行界后改行号定位；verify 锁锚点 T11 面同步改。T1 只读验证（并行完成，37fdfd8）：0 新节点成立、节点表实数 40、T1p/T2 同为 0、触发线膨胀半条不满足→不重构；test28 gate 误伤发现归批 C 修正。"
   }
  ]
 }
