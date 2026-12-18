@@ -32,6 +32,17 @@
             无窄化站点的 43 例逐字节不变——变化面恰为修复面。正确性由转换矩阵 56/0（目标语义实测）、
             L3 固定点与电池 29/0、Golden 130 交叉验证。不做成「旧基线也全链相同」的假全绿；
             覆盖面仍为对象层 48、链接层 4。
+  494443b   2026-12-18 基线重指（不是语义前移）。304ee8e 是历史重写前的提交：重写后在主干上的同内容提交是
+            02c01cd（两者 cc/ 目录 diff 为空），02c01cd 之后的改名提交 494443b 才第一次带上 BASE_FILES 现用的
+            路径（cc/cc.c 等；02c01cd 里还叫 cc/trirv_cc.c）。2026-12-14 改名时 BASE_FILES 换成了新路径、
+            BASE_COMMIT 没跟着动——从那一笔起基线就不能从源码重建，只因内容寻址缓存里留着 12-14 09:32 的
+            diffid-base-304ee8e-… 而一直绿。缓存键含宿主编译器版本串：2026-12-18 macOS 26→27.3 升级换了
+            Apple clang 版本，缓存未命中，回落 git show 才暴露（gate_fast ③ rc=1）。304ee8e 现已是任何分支
+            都不包含的孤儿对象，别的克隆或 gc 之后同样会炸。
+            迁移对照（旧基线 = 缓存里的 304ee8e 二进制，升级前的 Apple clang 构建；候选 = 从 494443b 用
+            Apple clang 21.0.0 重建）：输入 50 例，基线接受 49（拒绝 tests/corpus/declit_whitebox.c——旧基线
+            编不了该语料，登记数 48 不变）、目标文件 49/49 逐字节相同、最终链接 4/4 相同（self 1,119,632 B）、
+            ASan/UBSan 0；日志 tmp/envcheck/diffid_migrate/（不入库）。
 再前移的步骤：① 用旧基线跑一遍，候选 = 新基线提交的编译器，登记接受数下限（旧基线可链接但语义错也可前移）；
 ② 目标文件层「成立」才改 BASE_COMMIT，并把旧版已知链接差异及数字记进 docs/hard-gates.md G-DIFFID。
 
@@ -65,7 +76,7 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
 OUT = _bootstrap.scratch("diffid")               # 进程专属目录：并发的两次 diffid 不互覆 b/n/a.trvo
 os.makedirs(OUT, exist_ok=True)                  # scratch() 只建父目录；产物写不出 = 基线「全拒」的假红（2026-12-13 实测）
 CACHE = os.path.join(ROOT, "tmp", "build_cache")
-BASE_COMMIT = "304ee8e"                 # 现行基线（基线史见模块说明）；2026-12-14 因窄化收敛（M3-04）再前移
+BASE_COMMIT = "494443b"                 # 现行基线（基线史见模块说明）；2026-12-18 由孤儿 304ee8e 重指到改名后首个提交（同内容）
 BASE_FILES = ("cc/cc.c", "cc/arena.c", "cc/arena.h", "cc/type.c", "cc/type.h",
               "cpp/c/port_host/stdckdint.h", "cpp/c/port/stdckdint.h")
 BASE_OPTIONAL_FILES = ("cc/declit.c",)  # 4347419 起 cc/cc.c 把精确字面量内核作为同一翻译单元包含

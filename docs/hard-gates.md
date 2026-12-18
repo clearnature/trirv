@@ -46,7 +46,7 @@
 | G-BRK-MONOTONIC | guest `brk` 只增不减：先占后放的优化策略一律无效；降堆必须在「峰值前发生的分配请求」上做——减少请求量或改变请求大小 | 持续（2026-12-15 用户裁决） | **已落地**（`docs/arch/heap-slim-audit.md` §八；A1/A2 两项 A 级尝试实测不降峰值并回滚：24,248,880 / 24,244,803 vs 基线 24,243,282；与 G-ALLOC-CLIFF 的分工见本页「持续：brk 单调」） | 本页「持续：brk 单调」；不变量 I-41；[`arch/heap-slim-audit.md`](arch/heap-slim-audit.md) |
 | G-ASM-FIXPOINT | 汇编布局定点与同坐标判距 | M3.5 | 已落地（DEF-RELAX-01） | [架构页](arch/asm-fixpoint.md)、I-29、账本 116 |
 | G-TRAMPO-LO | 压缩 TRV2 跳板低段可重写 | M3.5 | 已落地（DEF-TRAMPO-LO-01；T6–T8 + M3） | `cc_trampo.py`、I-30、`ARCH-TRAMPO-PREFLIGHT.md`、账本 117 |
-| G-DIFFID | 差分恒等（两层 + ASan/UBSan 列，接受数有下限） | M2-3b 起每批 | **已落地**（`tools/diffid.py`：rc 0/1/2；故障注入 9/9；基线 2026-12-13 由 `2e3241b` → `789253c` → `4347419` → `a96d2db` → `bc25c21`；2026-12-14 因窄化收敛（M3-04）前移到 `304ee8e`（对象 43 同/5 异、链接 2/2、ASan 0；5 个变化输入都含窄化站点，无站点者逐字节不变）；迁移证据见本节末） | 本页「持续：差分恒等」 |
+| G-DIFFID | 差分恒等（两层 + ASan/UBSan 列，接受数有下限） | M2-3b 起每批 | **已落地**（`tools/diffid.py`：rc 0/1/2；故障注入 9/9；基线 2026-12-13 由 `2e3241b` → `789253c` → `4347419` → `a96d2db` → `bc25c21`；2026-12-14 因窄化收敛（M3-04）前移到 `304ee8e`（对象 43 同/5 异、链接 2/2、ASan 0；5 个变化输入都含窄化站点，无站点者逐字节不变）；2026-12-18 由孤儿 `304ee8e` 重指到同内容提交 `494443b`（迁移对照 49/49 + 4/4 全同、ASan 0）；迁移证据见本节末） | 本页「持续：差分恒等」 |
 
 ## M3
 
@@ -548,7 +548,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
   - ASan/UBSan 列实跑（二进制必传），报错 0；
   - **任一层接受数低于登记 = 退出码 2（没跑成）**。「接受 0、不同 0」与「链接层空转」都不是绿。
 - **退出码**：0 成立 / 1 产物不同或 ASan 报错 / 2 没跑成（参数缺失、二进制不存在、接受数不足、运行库单元缺失、超时）。
-- **基线**：`tools/diffid.py` 的 `BASE_COMMIT`（现 `4347419`），从提交源码重建、内容寻址缓存，不依赖 `tmp/` 里的
+- **基线**：`tools/diffid.py` 的 `BASE_COMMIT`（现 `494443b`），从提交源码重建、内容寻址缓存，不依赖 `tmp/` 里的
   任何二进制。前移规则：先用旧基线跑一遍、候选 = 新基线提交的编译器，目标文件层「成立」才改 `BASE_COMMIT`，
   同时记录旧基线的接受数、产物差异及其处置依据。
 - **违反检测方式**：`tools/gate_fast.sh` 第 ③ 类直接看退出码（不再按汇总行 grep）；`tools/diffid.py`
@@ -560,6 +560,15 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 - **二次前移（2026-12-13，`789253c` → `4347419`）**：DEF-RELAX-01 / DEF-TRAMPO-LO-01 修复后，重现 `789253c` 编译 B4.5-a 源码可生成 221,917 指令 Stage1 镜像，但 Guest 启动 exit=135。前移对照以 `4347419` 编译器为候选：目标文件层 48/48 相同、ASan/UBSan 0；最终链接接受 4，其中 3 相同、仅 self 不同。故保留旧 self 差异并前移；不是把它当作候选已通过。之后候选 B4.5-a 对基线 `4347419` 实测 diffid 成立：目标 48/48、链接 4/4、ASan/UBSan 0（self 936,270 B）。日志：`tmp/routeb/b45a/logs/diffid_advance_789_to_434.log`、`base789_repro` 探针、`merged_diffid_base434.log`。
 - **三次前移（2026-12-13，`4347419` → `a96d2db`，DEF-COND-TYPE-01）**：条件表达式结果类型从恒 int 改为两臂整数提升后的常用算术转换，无符号三目不再被当 int。迁移对照（旧基线 `4347419` 为基线、`a96d2db` 为候选）：目标文件 45 相同 / 3 不同（`self`、`tests/corpus/arena_unit.c`、`tests/corpus/type_whitebox.c`），最终链接 1 相同 / 3 不同，ASan/UBSan 0。差异逐条归因：这三个输入里的 `size_t` 三目现在按无符号出码——`SLT`→`SLTU`、`DIV`→`DIVU`、`tri_ckd_norm_s`→`tri_ckd_norm_u`；归因副本 `tmp/routeb/condtype_diag/a_B.trvo` / `a_C.trvo`。运行语义交叉证据：Arena 三列 16/0（宿主 clang 输出与 trirv_cc→VM 一致）、Type 白盒 16/0、L3 stage1/stage2 电池 29/0 与固定点 PASS。不是「旧基线也全链相同」的假全绿；前移后覆盖面仍为对象层 48、链接层 4。
 - **四次前移（2026-12-13，`a96d2db` → `bc25c21`，DEF-FCMP-TYPE-01）**：比较/逻辑结果类型恒为 int。迁移对照（旧基线 `a96d2db`）：目标文件 47 相同 / 1 不同（`tests/corpus/guest_float_consts.c`），最终链接 3 相同 / 1 不同，ASan/UBSan 0。差异归因：`if (!(d > 0.0))` 的 `!` 操作数原被视图成 double，发 `SW/FLW/FCVT.F/FEQ` 真值序列；现在比较为 int，直接 `SLTIU`。运行值不变（该语料 main 返回 0）；归因副本 `tmp/routeb/condtype_diag/g_B.trvo` / `g_C.trvo`。新基线上 diffid 复跑为目标 48/48、链接 4/4、ASan/UBSan 0。
+- **基线重指（2026-12-18，`304ee8e` → `494443b`，不是语义前移）**：`304ee8e` 是历史重写前的提交，重写后主干上的同内容
+  提交是 `02c01cd`（`cc/` 目录 diff 为空），其后的改名提交 `494443b` 才第一次带上 `BASE_FILES` 现用的路径。2026-12-14 改名时
+  `BASE_FILES` 换成新路径、`BASE_COMMIT` 没动，基线自那时起不能从源码重建，只靠内容寻址缓存里 12-14 的二进制保持绿；
+  缓存键含宿主编译器版本串，macOS 26→27.3 升级换了 Apple clang 版本后缓存未命中，`git show` 路径不存在而崩
+  （`gate_fast` ③ rc=1）。迁移对照（旧基线 = 缓存里的 `304ee8e` 二进制，升级前的 Apple clang 构建；候选 = 从
+  `494443b` 用 Apple clang 21.0.0 重建）：输入 50 例，基线接受 49（拒绝 `tests/corpus/declit_whitebox.c`，旧基线编不了该语料，
+  登记 48 不变）、目标文件 49/49 逐字节相同、最终链接 4/4 相同（self 1,119,632 B）、ASan/UBSan 0；日志
+  `tmp/envcheck/diffid_migrate/`（不入库）。教训：改 `BASE_FILES` 的路径必须同笔核对 `BASE_COMMIT` 的树里确有这些路径——
+  缓存命中掩盖不了别的克隆，也掩盖不了下一次换编译器。
 - **验收记录（历史，2026-12-13，基线 `789253c`，候选 = B4.5-0′ 工作树）**：
 
   | 项 | 实测 |
