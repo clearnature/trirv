@@ -5213,6 +5213,28 @@
     "docs"
    ],
    "decision": "用户「持续执行」指令下的 T0c-2 第二片。红锁先行：hir_dual +2 用例（ptr_inc_stmt / ptr_inc_stmt_step——后者初版混入 a+2 指针算术被片 2b 边界拦下，改 *p=7 形态）→ 920/2 真红；判据放行后字节差 1 字节（步长 9 vs 1）→ hr_emit_incdec 补缩放；初版缩放层级错（对 type_base(lv->ty) 判指针恒假）与 H_MEMBER 成员 ty 误缩放两轮实测拦截后定「对象类型规则」（H_LOCAL 直用、H_SYM/H_MEMBER 剥一层）→ **hir_dual 922/0**、cpp_ir_dual **597/0**（两条迁正例）、x1_preflight 500/513；safety_rails 4/0；selfhost_build PASS；堆 16/0；L3 stage1/2 电池 29/0×2 + 固定点 PASS；gate_fast 六类 rc=0（466s；diffid 52/53+52/52+4/4+ASan 0 不变）。片 1（值位置 ++/--）实测裁决：语句级解糖差 7 字节 → RFC-M4-03 草案（H_INCDEC 值节点，613f238）；片 3（多级点号链）中途实录回滚（0e358c7：漏改 hr_lower 点号支 + 2 条指令分歧待 VM 语义裁决）；片 2b 镜像目标已勘察入档（5874459）。"
+  },
+  {
+   "batch": "T0c-2 片 3（多级点号成员链，2026-12-18）：五处协同点一次落位——hir_dot_chain_ok 取址语境判据（新助手：变量名走 F3-a-32 落栈局部/全局结构体口径、成员基址递归；中间层是结构体成员、值语境的「成员必须字标量」不适用）× 三个判据站点（hir_expr_tree 点号支、hir_assign_stmt_ok 成员支、+ 取址）+ hir_lvalue_addr 链基址（递归取中间地址）+ hr_lower 成员值读的链基址（取址不取值——load 只在最外层 hir_load，此为 0e358c7 中途回滚时漏掉的第五处）+ X1 门禁 g_dot_chain_ok 镜像；member_dot_nested_fallback 登记翻转 True；C++ 侧实测被聚合体成员布局拦（class H 含 I a 成员被拒——聚合体成员布局归已重分类的聚合体批，门禁链镜像已就位）",
+   "commit": "本笔（T0c-2 片 3）",
+   "src_sha256_16": "7157dc21be435568",
+   "lines": 19875,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23203719,
+   "heap_note": "峰值 23,203,719 / 50,266,112 = 46.16%（片 2a 23,078,988，Δ +124,731；cc.c 净 +28 行）。**条件 4 超界与排查（如实记录）**：模型上界×1.2 = 65,184 < 124,731，超 ~60k——heap_phase_probe 裁决：大请求站点 19 个（持平）、事件 123（持平）、brk 增长 71 次（-1），**无新分配路径**；增量全部落在汇编段 brk 取整（preasm 35,866,891 → postasm 39,980,296，段间 +4.11M——源码 +28 行使最终汇编尺寸的倍增加载跨空闲块边界，G-ALLOC-CLIFF 家族良性形态，与 [[trirv-heap-shape-cliff]] 同机理）；48.5% 线余量 1,175,345。48.5% 线不破，继续推进但后续批的堆读数要盯汇编段敏感形态。",
+   "census": [
+    "cc",
+    "cpp",
+    "tests",
+    "docs"
+   ],
+   "decision": "红锁先行（member_chain_value / member_chain_callarg）→ 926/2 真红 → 五处落位后 927/2（资格过、字节差）→ 0e358c7 回滚补第五处（hr_lower 链基址取址）重放 → **hir_dual 928/0**（字节恒等，含嵌套点号 member_dot_nested_fallback 翻转）；cpp_ir_dual **597/0**（门禁链镜像同步，C++ 链实测待聚合体成员布局）；x1_preflight **502/513 = 97.9%**（+2 函数）；safety_rails 4/0；selfhost_build PASS；堆 16/0；L3 stage1/2 电池 29/0×2 + 固定点 PASS；gate_fast 六类 rc=0（466s；diffid 52/53+52/52+4/4+ASan 0 不变）；格式门无红。链实施实录：中途态的「疑似 return 0 语义问题」经全五处落位后消失（系漏改 hr_lower 所致的降级失败静默回退，非语义 bug）。"
   }
  ]
 }
