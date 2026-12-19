@@ -145,15 +145,25 @@ void l_cm_reset(void);
 void l_dc_reset(void) { DC_N = 0; DC_SEQ = 0; l_cm_reset(); }
 int l_dc_next_seq(void) { return ++DC_SEQ; }
 void l_dc_add(const char *hname, const char *ti_sym) {
-    if (DC_N >= 64) l_bug("DC helper 超限");
-    DC_H[DC_N][0] = 0;
-    strncat(DC_H[DC_N], hname, 63);
-    DC_NT[DC_N] = 0;
-    if (ti_sym && DC_NT[DC_N] < 16) {
-        DC_T[DC_N][DC_NT[DC_N]] = lo_strdup(ti_sym);
-        DC_NT[DC_N]++;
+    /* 同名 helper 聚合（一个 __dc_N、多条 ti 比对）——DEF-DCAST-MULTI-TI-01（X1-T2-a 核出）：
+     * 此前每条 ti 新建一项同名 helper，目标类只要带派生类（可接受集 = 目标 ∪ 派生类 ≥2）
+     * 就发出多份同名定义，trirv_cc 链接报 duplicate function——向非叶子类的下行
+     * dynamic_cast 整体不可用（语料的转换目标都是叶子类，未暴露）。与 l_cm_add 同法。 */
+    int idx;
+    if (DC_N > 0 && !strcmp(DC_H[DC_N - 1], hname)) idx = DC_N - 1;
+    else {
+        if (DC_N >= 64) l_bug("DC helper 超限");
+        idx = DC_N++;
+        DC_H[idx][0] = 0;
+        strncat(DC_H[idx], hname, 63);
+        DC_NT[idx] = 0;
     }
-    DC_N++;
+    if (ti_sym) {
+        /* 定长表纪律：超限硬报错，不静默丢条（丢条 = 该派生类被误判为转换失败） */
+        if (DC_NT[idx] >= 16) l_bug("DC helper 的 ti 链超限（目标类及其派生类 ≥16）");
+        DC_T[idx][DC_NT[idx]] = lo_strdup(ti_sym);
+        DC_NT[idx]++;
+    }
 }
 void l_dc_flush(void) {
     for (int i = 0; i < DC_N; i++) {

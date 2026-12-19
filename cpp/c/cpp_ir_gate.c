@@ -258,6 +258,13 @@ static int g_is_ptr(IrFn *f, Node *e) {
     if (e->call) {
         return g_is_ptr(f, e->call);
     }
+    /* X1-T2-a：typeid/dynamic_cast 的结果都是指针值（降级 C 同型） */
+    if (e->k == NK_FREECALL && e->s && !strcmp(e->s, "typeid")) {
+        return 1;
+    }
+    if (e->k == NK_NAMEDCAST && e->dc_kind && e->dc_kind != 1) {
+        return e->ty && g_kind(ir_decl_ty(e->ty)) == TY_PTR;
+    }
     if (e->k == NK_THIS) {
         return 1;
     }
@@ -460,6 +467,7 @@ static int g_mul_literal_ok(Node *num) {
     return 1;
 }
 
+static int g_recv(IrFn *f, Node *o);
 int ir_gate_expr(IrFn *f, Node *e) {
     CType *ty = NULL, *from = NULL, *to = NULL;
     const char *st = NULL;
@@ -512,7 +520,26 @@ int ir_gate_expr(IrFn *f, Node *e) {
         }
         return g_no("该一元运算符");
     case NK_NAMEDCAST:
-        G_REQ(!e->dc_kind || e->dc_kind == 1, "带 RTTI 的 dynamic_cast");
+        /* X1-T2-a：dynamic_cast（dc_kind=2）经 __dc_N helper 放行——接收者面 =
+         * 解引用 / 左值形的源（同 typeid 动态的镜像）；目标须为类指针。 */
+        if (e->dc_kind && e->dc_kind != 1) {
+            G_REQ(e->ty && e->a && g_kind(ir_decl_ty(e->ty)) == TY_PTR,
+                "dynamic_cast 目标不是类指针");
+            {
+                Node *o = e->a;
+                if (o && o->k == NK_UN && o->s && !strcmp(o->s, "*")) {
+                    return ir_gate_expr(f, o->a);
+                }
+                /* 源须是变量 / 成员 / this：降级 C 把源表达式串在 C 文本里写两遍
+                 * （`__dc_N(src, ((struct R *)src)->__vtbl->__ti)`），右值源（调用结果等）
+                 * 会被二次求值——DEF-DCAST-DOUBLE-EVAL-01，模式 0 待修。这是从严项，
+                 * 不是「C 前端回退」（裁决器对这类降级 C 报 HIRFN 全 1）。 */
+                if (o && o->k != NK_ID && o->k != NK_MEMBER && o->k != NK_THIS) {
+                    return g_no("dynamic_cast 的源不是左值");
+                }
+                return o ? g_recv(f, o) : g_no("dynamic_cast 缺源");
+            }
+        }
         G_REQ(e->ty && e->a, "强转缺类型或操作数");
         from = g_etype(f, e->a);
         to = ir_decl_ty(e->ty);
@@ -548,7 +575,14 @@ int ir_gate_expr(IrFn *f, Node *e) {
                 if (g_is_ptr(f, e->a) && g_is_ptr(f, e->b)) {
                     G_REQ(!strcmp(op, "==") || !strcmp(op, "!="), "该指针比较");
                 } else {
-                    G_REQ(!g_is_ptr(f, e->a) && !g_is_ptr(f, e->b), "指针比较");
+                    /* X1-T2-a：ptr ==/!= 0 字面量放行（NULL 比较——0 常量按指针型
+                     * 发出，装载器 T4 两操作数同型）。 */
+                    int lp = g_is_ptr(f, e->a), rp = g_is_ptr(f, e->b);
+                    int z = (e->a->k == NK_NUM && e->a->num == 0) || (e->b->k == NK_NUM && e->b->num == 0);
+                    G_REQ((!lp && !rp) /* 两侧皆非指针：原样放行（test66 前的既有面） */
+                            || (z && ((lp && !rp) || (rp && !lp)) /* X1-T2-a：ptr ==/!= 0 字面量 */
+                                   && (!strcmp(op, "==") || !strcmp(op, "!="))),
+                        "指针比较");
                 }
             } else {
                 int lp = g_is_ptr(f, e->a), rp = g_is_ptr(f, e->b);
@@ -572,6 +606,24 @@ int ir_gate_expr(IrFn *f, Node *e) {
         return ir_gate_expr(f, e->a) && ir_gate_expr(f, e->b);
     case NK_FREECALL:
     case NK_METHODCALL:
+        /* X1-T2-a：typeid 放行（静态类名 → X_ti 地址；动态 → recv 的 vptr→__ti
+         * 装载——镜像降级 C `X_ti` / `((struct R *)recv)->__vtbl->__ti`；
+         * 比较面 = 指针 ICMP 既有）。 */
+        if (e->k == NK_FREECALL && e->s && !strcmp(e->s, "typeid") && e->ti_class) {
+            if (!e->ti_kind) {
+                return 1; /* 静态：X_ti 全局地址 */
+            }
+            {
+                /* 动态接收者面（镜像 ir_recv 的取址形态）：解引用 *p 的 recv =
+                 * 指针本体（ir_recv 尾支 ir_addr(IRV_DEREF) 回操作数值节点），
+                 * 其余走 g_recv 的可寻址面。 */
+                Node *o = e->items;
+                if (o && o->k == NK_UN && o->s && !strcmp(o->s, "*")) {
+                    return ir_gate_expr(f, o->a);
+                }
+                return o ? g_recv(f, o) : g_no("typeid 缺接收者");
+            }
+        }
         return ir_gate_call(f, e);
     case NK_INCDEC:
         /* RFC-M4-03：值位置 ++/-- 放行（左值面/类型面 = ir_gate_incdec 同一判据，
@@ -658,9 +710,9 @@ int ir_gate_call(IrFn *f, Node *e) {
 
     G_REQ(e && (e->k == NK_FREECALL || e->k == NK_METHODCALL), "不是调用");
     has_recv = (e->k == NK_METHODCALL && meth && !FBIT(meth->f1, F_STATIC));
-    if (e->k == NK_METHODCALL && meth && FBIT(meth->f1, F_VIRTUAL)) {
-        return g_no("虚调用");
-    }
+    /* X1-T2-a：虚调用放行（单继承位 0）——接收者/实参/返回面照常查（下文各条款）；
+     * 分派机制（LOAD vptr → LOAD 槽 → H_CALL sub=1）在 ir_call 实现，与降级 C
+     * `(*(struct X_v **)recv)->slot(recv, …)` 逐序镜像。多基接收者仍拒（T2-b）。 */
     for (Node *a = e->items; a; a = a->next) {
         n++;
     }
@@ -816,6 +868,13 @@ int ir_gate_return(IrFn *f, Node *e, int by_addr) {
         if (g_name(f, e, &ty, &st) && g_aggregate(ty)) {
             return 1;
         }
+    }
+    /* DEF-HIR-RET-SRET-CALL-01（X1-T2-a 核出，消费端发射器待修）：`return f();`（f 按值返回
+     * 类对象）——发射器 H_S_RETURN 对 H_CALL 子节点一律直返 a0，而 sret 调用的 a0 是被调方
+     * 临时缓冲（已死帧）的指针，没往本函数的返回缓冲拷贝（旧路径拷贝）。C 前端 HIR 路径与
+     * 直出共用这个发射器，与默认旧路径字节不同——从严项，发射器修好前先拒。 */
+    if (!by_addr && (e->k == NK_FREECALL || e->k == NK_METHODCALL) && e->sty && g_aggregate(ir_decl_ty(e->sty))) {
+        return g_no("聚合返回的调用直接 return");
     }
     return by_addr ? ir_gate_addr(f, e) : ir_gate_expr(f, e);
 }

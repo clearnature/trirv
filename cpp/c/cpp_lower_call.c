@@ -116,6 +116,14 @@ static char *virtual_call(Node *e, LowerCtx *c, Node *meth, int want_ref) {
                 if (!strcmp(ri->vslots[k], meth->s)) { hit = 1; break; }
             if (hit) { root = r; break; }
         }
+        /* 派生类自己新增的槽（不在任何基的虚根表里）：接收者静态类自己的表 struct X_v
+         * 持有 X 的全部槽（继承 + 本类新增），主表 X_vt 挂在位 0 子对象上、零调整。
+         * DEF-VTBL-OWNSLOT-01（X1-T2-a 核出）：此前落到下面 l_root_of(接收者类) 的
+         * 链根表，根表没有这个槽，降级 C 编不出（UNSUPPORTED: unknown member）——
+         * 派生类新增的虚函数不可调用。各基虚根表命中的调用（继承/覆盖槽）根不变。 */
+        if (!root)
+            for (int k = 0; k < rinfo->nvslots; k++)
+                if (!strcmp(rinfo->vslots[k], meth->s)) { root = rn; break; }
     }
     if (!root && rn) root = l_root_of(GS, rn);
     if (!root && e->sig_owner) root = l_root_of(GS, e->sig_owner);

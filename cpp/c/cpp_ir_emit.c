@@ -105,10 +105,23 @@ static ClassInfo *ir_class(const char *ckey) {
     if (!ci) {
         ir_bug("类未登记");
     }
-    /* X1-T1（2026-12-19）：单继承放行（基类子对象布局 + 基类构造链 + 继承方法上转）；
-     * 虚表仍是 T2 形态，拒收不变。 */
-    if (ci->nvslots > 0) {
-        ir_fail("虚表");
+    /* X1-T2-a（2026-12-19）：虚表类放行（单继承位 0）——X_v/X_vt/X_ti 模块面 +
+     * 类 STRUCT 行首 __vtbl/__owner + ctor 赋槽 + 虚分派，与降级 C
+     * （cpp_lower_vtbl.c 的 l_emit_vtbls/l_ctor_vset）逐序镜像；
+     * 多基仍在 ir_struct_fields/ir_member_offset 的 nbases>1 处拒。 */
+    if (ci->nvslots > 0 && ci->nbases > 1) {
+        ir_fail("多基继承（本批只收单基位 0）");
+    }
+    /* 虚根（非多态基类下由派生类新增虚函数）不在本批：降级 C 也没给它布局 __vtbl
+     * （`struct B { struct A __base; };`，模式 0 运行期读到的是垃圾），直出照发只会得到
+     * 装载器拒收的模块（ctor 赋槽节点从 ROOT 不可达）。在源头拒，T2-b 连同模式 0 一起修。 */
+    if (ci->nvslots > 0 && ci->base) {
+        const char *r = l_root_of(GS, ci->key);
+        ClassInfo *ri = r ? sema_find_class(GS, r) : NULL;
+
+        if (!ri || ri->nvslots == 0) {
+            ir_fail("虚根（非多态基类下新增虚函数）");
+        }
     }
     return ci;
 }
@@ -152,6 +165,11 @@ int ir_member_offset(const char *ckey, const char *mem) {
     if (ci->nbases > 1) {
         ir_fail("多基继承（本批只收单基位 0）");
         return 0;
+    }
+    if (ci->nvslots > 0 && !ci->base) {
+        /* X1-T2-a：虚根类成员从 18 起（__vtbl@0 + __owner@9——与降级 C 结构体、
+         * sema class_size_r 的 +18 同账）。 */
+        off = 18;
     }
     if (ci->nbases == 1) {
         off = sema_class_size(GS, ci->bases[0]);
@@ -209,6 +227,17 @@ static int ir_struct_fields(ClassInfo *ci, char **fields, int *nf) {
         ir_fail("多基继承（本批只收单基位 0）");
         return off;
     }
+    if (ci->nvslots > 0 && !ci->base) {
+        /* X1-T2-a：虚根类 C 结构体首两字段（与降级 C `struct X { X_v* __vtbl;
+         * void* __owner; … }` 一致）——__vtbl 表指针位 0（单继承零 this 调整）、
+         * __owner 完整对象回指位 9；成员从 18 起（sema class_size_r 同账）。 */
+        *fields = lo_printf("%s __vtbl:ptr(struct(%s_v)):0", *fields,
+            l_flat(ci->key));
+        (*nf)++;
+        *fields = lo_printf("%s __owner:ptr(void):9", *fields);
+        (*nf)++;
+        off = 18;
+    }
     if (ci->nbases == 1) {
         off = ir_struct_fields(ir_class(ci->bases[0]), fields, nf);
     }
@@ -233,6 +262,17 @@ static void ir_emit_struct(ClassInfo *ci) {
     int nf = 0;
     char *fields = lo_strdup("");
 
+    if (ci->nvslots > 0) {
+        /* X1-T2-a：X_v 表结构行（降级 C `struct X_v { const char *__ti; 槽 fn 指针… }`；
+         * __ti 串指针位 0、各虚槽 fn 指针按 9 步进；槽名 = 方法名，与降级 C 同名）。 */
+        char *vfs = lo_strdup("");
+        for (int k = 0; k < ci->nvslots; k++) {
+            vfs = lo_printf("%s %s:ptr(void):%d", vfs, ci->vslots[k],
+                9 * (k + 1));
+        }
+        ir_emit_line("STRUCT %s_v 0 %d __ti:ptr(char):0%s",
+            l_flat(ci->key), ci->nvslots + 1, vfs);
+    }
     ir_struct_fields(ci, &fields, &nf);
     ir_emit_line("STRUCT %s 0 %d%s", l_flat(ci->key), nf, fields);
 }
@@ -258,7 +298,8 @@ int cpp_ir_emit(Sema *S, Node *tu, const char *out_path) {
     FILE *fp;
     Scope *root;
     Node **order;
-    int i, n = 0, tiid = 0;
+    int i, n, ns;
+    int *seq; /* _ti 发射序（虚类在前）在类序表 order 里的下标 */
 
     IR_NLINE = 0;
     IR_FNS = 0;
@@ -270,6 +311,7 @@ int cpp_ir_emit(Sema *S, Node *tu, const char *out_path) {
         return ir_fail_exit();
     }
     l_dc_reset();
+    ir_dc_reset(); /* X1-T2-a：本 TU 的 __dc 注册序号从 1 起（与降级 C 的 l_dc_reset 并列） */
     l_eh_reset_tu();
     l_ctor_names_build(S, tu->a); /* 与 lower_tu_run 同：ctor 重载命名表 + mname 兜底 */
     for (Node *cd = tu->a; cd; cd = cd->next) {
@@ -307,19 +349,52 @@ int cpp_ir_emit(Sema *S, Node *tu, const char *out_path) {
     if (IR_FAILED) {
         return ir_fail_exit();
     }
+    /* _ti 的发射序（X1-T2-a）：降级 C 的全局序是两段——l_emit_vtbls 先按类序发全部虚类的
+     * X_vt（全零，ctor 运行时赋槽）+ X_ti，emit_globals 再按类序发非虚类的 X_ti + X_tiid；
+     * 虚类无 _tiid（运行期 vptr->__ti 指针比较取代静态 id）。非虚类声明在虚类之前时两段序
+     * ≠ 逐类序：字符串池（C 文本里字面量按出现序入池）与数据地址都随之不同，所以串与
+     * GLOB 都按这个序发。tiid 序号按全类序推进（虚类只跳发射不跳号），值 = 序号 × 11。 */
+    seq = malloc(sizeof(int) * (size_t)(n ? n : 1));
+    if (!seq) {
+        ir_bug("类序表内存");
+    }
+    ns = 0;
+    for (i = 0; i < n; i++) {
+        ClassInfo *vci = sema_find_class(GS, ir_ckey(order[i]));
+
+        if (vci && vci->nvslots > 0) {
+            seq[ns++] = i;
+        }
+    }
+    for (i = 0; i < n; i++) {
+        ClassInfo *vci = sema_find_class(GS, ir_ckey(order[i]));
+
+        if (!vci || vci->nvslots == 0) {
+            seq[ns++] = i;
+        }
+    }
     /* 每类一条串（类名 + 两个 NUL，与 C 路径字面量的存储一致） */
-    for (i = 0; i < n; i++) {
-        ir_emit_line("STR %d %s", (int)strlen(ir_ckey(order[i])) + 2,
-            ir_bytes_hex(ir_ckey(order[i]), 2));
+    for (i = 0; i < ns; i++) {
+        ir_emit_line("STR %d %s", (int)strlen(ir_ckey(order[seq[i]])) + 2,
+            ir_bytes_hex(ir_ckey(order[seq[i]]), 2));
     }
-    /* _ti 数组与 _tiid：序号按类序，11 的倍数（与 lower_tu_run 同） */
-    for (i = 0; i < n; i++) {
-        const char *key = ir_ckey(order[i]);
-        tiid++;
+    for (i = 0; i < ns; i++) {
+        const char *key = ir_ckey(order[seq[i]]);
+        ClassInfo *vci = sema_find_class(GS, key);
+        int virt = vci && vci->nvslots > 0;
+
+        if (virt) {
+            ir_emit_line("GLOB %s_vt struct(%s_v) %d 0 %s", l_flat(key),
+                l_flat(key), 9 * (vci->nvslots + 1), ir_bytes_hex("", 9 * (vci->nvslots + 1)));
+        }
         ir_emit_line("GLOB %s_ti array(%d,char) %d 0 %s", l_flat(key),
-            (int)strlen(key) + 1, (int)strlen(key) + 1, ir_bytes_hex(key, 1));
-        ir_emit_line("GLOB %s_tiid int 9 0 %s", l_flat(key), ir_word_hex(tiid * 11));
+            (int)strlen(key) + 1, (int)strlen(key) + 1,
+            ir_bytes_hex(key, 1));
+        if (!virt) {
+            ir_emit_line("GLOB %s_tiid int 9 0 %s", l_flat(key), ir_word_hex((seq[i] + 1) * 11));
+        }
     }
+    free(seq);
     for (Node *g = tu->c; g && !IR_FAILED; g = g->next) {
         if (g->k != NK_VARDECL) {
             continue;
@@ -347,6 +422,8 @@ int cpp_ir_emit(Sema *S, Node *tu, const char *out_path) {
     }
     if (!IR_FAILED) {
         ir_emit_free_funcs(S, root);
+        /* X1-T2-a：main「先降后发」——建树时收集本 TU 的 __dc_N 注册，helper 先发、
+         * main 文本最后写（与降级 C 的 build_main→l_dc_flush→emit(main) 同序）。 */
         ir_emit_main(S, tu, root);
     }
     if (IR_FAILED) {

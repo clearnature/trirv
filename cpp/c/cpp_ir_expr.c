@@ -23,6 +23,7 @@
 
 IrVal ir_expr(IrFn *f, Node *e, int want_ref);
 IrVal ir_call(IrFn *f, Node *e, int want_ref);
+static IrVal ir_dyncast(IrFn *f, Node *e, CType *to);
 
 static IrVal ir_make(int id, int lv, CType *ty) {
     IrVal v;
@@ -137,7 +138,80 @@ static void ir_check_owner(LowerCtx *c, const char *owner) {
     ir_fail("跨类成员访问");
 }
 
-static int ir_store(IrFn *f, IrVal *lhs, int rhs) {
+IrVal ir_member_raw(IrFn *f, int base, CType *mty, int off) {
+    if (!mty) {
+        ir_bug("合成成员缺类型注记");
+    }
+    return ir_make(ir_node(f, "MEMBER", "-", lo_printf("ptr(%s)", ir_type_tok(mty)),
+                       off, 0, base, -1, -1),
+        IRV_ADDR, mty);
+}
+
+/* 虚根与槽序（X1-T2-a）：镜像 cpp_lower_call.c virtual_call 的根搜索序——
+ * ① 接收者类的各基的虚根（l_root_of(base)）里槽命中即用之（派生接收者用根的表，
+ *    与降级 C `(*(struct X_v **)recv)` 的 X=根一致）；①′ 派生类自己新增的槽 =
+ *    接收者静态类自己的表（struct X_v 含 X 的全部槽；DEF-VTBL-OWNSLOT-01）；
+ * ② 兜底 l_root_of(接收者类)；③ sig_owner 链。
+ * 返回 NULL = 槽无归属（降级 C 同样编不出的形态；T2-b 多基不在本批）。 */
+const char *ir_vslot_root(Node *e, Node *meth, int *kout) {
+    CType *rc = e->a ? e->a->sty : NULL;
+    const char *rn = rc ? ((ctype_is_ref(rc) || type_kind(rc) == TY_PTR)
+                                  ? ctype_name(ctype_pointee(rc))
+                                  : ctype_name(rc))
+                        : NULL;
+    ClassInfo *rinfo = rn ? sema_find_class(GS, rn) : NULL;
+    int b, s;
+
+    *kout = -1;
+    if (rinfo) {
+        for (b = 0; b < rinfo->nbases && *kout < 0; b++) {
+            const char *r = l_root_of(GS, rinfo->bases[b]);
+            ClassInfo *ri = r ? sema_find_class(GS, r) : NULL;
+            if (!ri) {
+                continue;
+            }
+            for (s = 0; s < ri->nvslots; s++) {
+                if (!strcmp(ri->vslots[s], meth->s)) {
+                    *kout = s;
+                    return ri->key;
+                }
+            }
+        }
+        for (s = 0; s < rinfo->nvslots && *kout < 0; s++) {
+            if (!strcmp(rinfo->vslots[s], meth->s)) {
+                *kout = s;
+                return rinfo->key;
+            }
+        }
+    }
+    if (rn && *kout < 0) {
+        const char *r = l_root_of(GS, rn);
+        ClassInfo *ri = r ? sema_find_class(GS, r) : NULL;
+        if (ri) {
+            for (s = 0; s < ri->nvslots; s++) {
+                if (!strcmp(ri->vslots[s], meth->s)) {
+                    *kout = s;
+                    return ri->key;
+                }
+            }
+        }
+    }
+    if (e->sig_owner && *kout < 0) {
+        const char *r = l_root_of(GS, e->sig_owner);
+        ClassInfo *ri = r ? sema_find_class(GS, r) : NULL;
+        if (ri) {
+            for (s = 0; s < ri->nvslots; s++) {
+                if (!strcmp(ri->vslots[s], meth->s)) {
+                    *kout = s;
+                    return ri->key;
+                }
+            }
+        }
+    }
+    return NULL;
+}
+
+int ir_store(IrFn *f, IrVal *lhs, int rhs) {
     if (lhs->lv == IRV_RVAL) {
         ir_fail("赋值目标不是左值");
     }
@@ -477,8 +551,10 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
         const char *ck;
         int a;
         if (e->dc_kind && e->dc_kind != 1) {
-            ir_fail("带 RTTI 的 dynamic_cast");
-            return ir_make(-1, IRV_RVAL, to ? to : ity);
+            /* X1-T2-a：dynamic_cast 经 __dc_N helper（镜像降级 C：站点注册
+             * ti 链 → 调 `((T *)__dc_N(recv, dyn_ti))`；helper 函数体在
+             * 自由函数后、main 前由 ir_dc_flush 统一发射）。 */
+            return ir_dyncast(f, e, to ? to : ity);
         }
         av = ir_expr(f, e->a, 0);
         a = ir_value(f, &av);
@@ -529,6 +605,7 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
         {
             IrVal av, bv;
             CType *ty = ity;
+            int a_is0, b_is0;
             av = ir_expr(f, e->a, 0);
             a = ir_wrap_narrow(f, ir_value(f, &av), av.ty);
             bv = ir_expr(f, e->b, 0);
@@ -538,6 +615,16 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
             }
             if (!strcmp(kind, "BIN") && strcmp(op, "AND") && strcmp(op, "OR")) {
                 ty = ir_arith_ty(av.ty, bv.ty); /* ICMP 与 && / || 的结果恒 int */
+            }
+            /* X1-T2-a：ptr ==/!= 0 字面量——0 常量按指针型发出（装载器 T4
+             * 两操作数同型；降级 C 的 NULL 比较同形：LW + 常量 0 + SUB/SLTIU）。 */
+            a_is0 = ir_is_const(f, a) && f->nd[a].val == 0;
+            b_is0 = ir_is_const(f, b) && f->nd[b].val == 0;
+            if (!strcmp(kind, "ICMP") && ((av.ty && type_kind(av.ty) == TY_PTR && b_is0) || (bv.ty && type_kind(bv.ty) == TY_PTR && a_is0))) {
+                int ptn = a_is0 ? a : b;
+                CType *pty = a_is0 ? bv.ty : av.ty;
+                f->nd[ptn].ty = lo_printf("ptr(%s)",
+                    ir_type_tok(ctype_pointee(pty)));
             }
             return ir_make(ir_node(f, kind, op, ir_type_tok(ty), -1, 0, a, b, -1), IRV_RVAL, ty);
         }
@@ -617,6 +704,74 @@ static int ir_recv(IrFn *f, Node *o) {
     return ir_addr(f, &v);
 }
 
+static IrVal ir_dyncast(IrFn *f, Node *e, CType *to) {
+    const char *cf;
+    const char *src_cls, *root;
+    char *hname;
+    int recv, dyn, cnode, hv, k;
+    IrVal rv, mv, sv;
+    int i;
+    CType *vtty;
+
+    if (!to || !ctype_pointee(to)) {
+        ir_fail("dynamic_cast 目标类型");
+        return ir_make(-1, IRV_RVAL, to ? to : ctype_void());
+    }
+    cf = l_flat(ctype_name(ctype_pointee(to)));
+    src_cls = (e->a->sty && ctype_pointee(e->a->sty))
+        ? ctype_name(ctype_pointee(e->a->sty))
+        : NULL;
+    root = src_cls ? l_root_of(GS, src_cls) : NULL;
+    hname = lo_printf("__dc_%d", ir_dc_next_seq());
+    {
+        const char *tis[16];
+        int nt = 0;
+        for (i = 0; i < GS->nclasses; i++) {
+            const char *k2 = GS->classes[i]->key;
+            if (!strcmp(k2, ctype_name(ctype_pointee(to))) ||
+                l_is_ancestor(GS, ctype_name(ctype_pointee(to)), k2)) {
+                /* 定长表纪律：可接受集（目标 ∪ 派生类）超限硬拒收，不静默丢条
+                 * （丢条 = 该派生类被误判为转换失败；降级 C 同处是 l_bug 硬报错） */
+                if (nt >= 16) {
+                    ir_fail("dynamic_cast 可接受集超限（目标类及其派生类 ≥16）");
+                    return ir_make(-1, IRV_RVAL, to);
+                }
+                tis[nt++] = lo_printf("%s_ti", l_flat(k2));
+            }
+        }
+        ir_dc_add(hname, tis, nt);
+    }
+    /* 源表达式只降一遍（镜像 l_expr(e->a) 的一次求值；C 文本里同一串出现两次）：
+     * 第一实参 = 源指针值；dyn = ((struct R *)源)->__vtbl->__ti。 */
+    rv = ir_expr(f, e->a, 0);
+    recv = ir_value(f, &rv);
+    if (IR_FAILED || !root) {
+        return ir_make(-1, IRV_RVAL, to);
+    }
+    vtty = ctype_ptr(ctype_class(lo_printf("%s_v", root), 0));
+    mv = ir_member_raw(f, recv, vtty, 0);
+    dyn = ir_value(f, &mv);
+    if (IR_FAILED) {
+        return ir_make(-1, IRV_RVAL, to);
+    }
+    sv = ir_member_raw(f, dyn, ctype_ptr(ctype_char(0)), 0);
+    k = ir_value(f, &sv);
+    if (IR_FAILED) {
+        return ir_make(-1, IRV_RVAL, to);
+    }
+    hv = ir_sym(f, hname, "ptr(void)");
+    {
+        int a2[2];
+        a2[0] = recv;
+        a2[1] = k;
+        cnode = ir_call_node(f, "ptr(void)", hv, a2, 2);
+    }
+    if (IR_FAILED) {
+        return ir_make(-1, IRV_RVAL, to);
+    }
+    return ir_make(cnode, IRV_RVAL, to);
+}
+
 /* l_args：按 sema 的绑定方式——取地址 / 传引用本体 / 传值 */
 static int ir_args(IrFn *f, Node *args, int *out, int n0) {
     IrVal v;
@@ -645,10 +800,51 @@ IrVal ir_call(IrFn *f, Node *e, int want_ref) {
     Node *meth = e->sig;
     int is_mc = (e->k == NK_METHODCALL);
     int args[IR_MAXARGS];
-    int nargs = 0, callee;
+    int nargs = 0, callee, slot;
     const char *saved;
     CType *rt;
 
+    if (e->k == NK_FREECALL && e->s && !strcmp(e->s, "typeid") && e->ti_class) {
+        /* X1-T2-a：typeid——静态类名 → X_ti 全局地址（SYM 本体）；动态 →
+         * recv 的 vptr→__ti 装载（镜像降级 C `X_ti` /
+         * `((struct R *)recv)->__vtbl->__ti`，比较面 = 指针 ICMP）。
+         * 动态的 vptr 走 MEMBER 形态（带 rwcopy）：降级 C 的基是 cast
+         * 表达式，legacy 对表达式基先物化再 LW——虚调用才用直取形态。 */
+        if (!e->ti_kind) {
+            int tsym = ir_sym(f, lo_printf("%s_ti", l_flat(e->ti_class)),
+                "ptr(char)");
+            return ir_make(tsym, IRV_RVAL, ctype_ptr(ctype_char(0)));
+        }
+        if (!e->items) {
+            ir_fail("typeid 缺接收者");
+            return ir_make(-1, IRV_RVAL, ctype_void());
+        }
+        {
+            const char *root = l_root_of(GS, e->ti_class);
+            IrVal mv, sv;
+            int recv, vptr, tisym;
+            if (!root) {
+                ir_fail("typeid 缺虚根");
+                return ir_make(-1, IRV_RVAL, ctype_void());
+            }
+            recv = ir_recv(f, e->items);
+            if (IR_FAILED) {
+                return ir_make(-1, IRV_RVAL, ctype_void());
+            }
+            mv = ir_member_raw(f, recv,
+                ctype_ptr(ctype_class(lo_printf("%s_v", root), 0)), 0);
+            vptr = ir_value(f, &mv);
+            if (IR_FAILED) {
+                return ir_make(-1, IRV_RVAL, ctype_void());
+            }
+            sv = ir_member_raw(f, vptr, ctype_ptr(ctype_char(0)), 0);
+            tisym = ir_value(f, &sv);
+            if (IR_FAILED) {
+                return ir_make(-1, IRV_RVAL, ctype_void());
+            }
+            return ir_make(tisym, IRV_RVAL, ctype_ptr(ctype_char(0)));
+        }
+    }
     if (!meth) {
         ir_bug("调用缺 sig 注记");
     }
@@ -656,8 +852,53 @@ IrVal ir_call(IrFn *f, Node *e, int want_ref) {
         return ir_make(-1, IRV_RVAL, ctype_void());
     }
     if (is_mc && FBIT(meth->f1, F_VIRTUAL)) {
-        ir_fail("虚调用");
-        return ir_make(-1, IRV_RVAL, ctype_void());
+        /* X1-T2-a：虚分派（单继承位 0）——vptr = *recv（直发 LOAD 不经
+         * MEMBER：消费端 load_mem 直取常驻寄存器 `LW t0, 0(s6)`，与降级 C
+         * `*(struct X_v **)recv` 同形；MEMBER 路径的 rwcopy 会多一条 ADDI）；
+         * 槽走 MEMBER+LOAD（偏移进地址加算，与降级 C 的 ADDI+LW 同形）；
+         * 然后 H_CALL sub=1 间接调用，接收者实参在前。 */
+        const char *root;
+        int k, cnode;
+        CType *rt;
+
+        root = ir_vslot_root(e, meth, &k);
+        if (!root || k < 0) {
+            ir_fail("虚调用缺虚根或槽注记");
+            return ir_make(-1, IRV_RVAL, ctype_void());
+        }
+        if (e->recv_base) {
+            ir_fail("多基接收者");
+            return ir_make(-1, IRV_RVAL, ctype_void());
+        }
+        saved = c->recv_owner;
+        c->recv_owner = e->sig_owner;
+        args[nargs++] = ir_recv(f, e->a);
+        nargs = ir_args(f, e->items, args, nargs);
+        c->recv_owner = saved;
+        if (IR_FAILED) {
+            return ir_make(-1, IRV_RVAL, ctype_void());
+        }
+        {
+            IrVal vv, sv;
+            int vptr;
+            vv = ir_make(args[0], IRV_DEREF,
+                ctype_ptr(ctype_class(lo_printf("%s_v", root), 0)));
+            vptr = ir_value(f, &vv);
+            if (IR_FAILED) {
+                return ir_make(-1, IRV_RVAL, ctype_void());
+            }
+            sv = ir_member_raw(f, vptr, ctype_ptr(ctype_void()), 9 * (k + 1));
+            slot = ir_value(f, &sv);
+        }
+        if (IR_FAILED) {
+            return ir_make(-1, IRV_RVAL, ctype_void());
+        }
+        rt = e->sty ? e->sty : ctype_void();
+        cnode = ir_call_node_ind(f, ir_type_tok(rt), slot, args, nargs);
+        if (ctype_is_ref(rt) && !want_ref) {
+            return ir_make(cnode, IRV_DEREF, ctype_pointee(rt));
+        }
+        return ir_make(cnode, IRV_RVAL, rt);
     }
     callee = ir_sym(f, meth->mname ? meth->mname : meth->s, "ptr(void)");
     if (is_mc && !FBIT(meth->f1, F_STATIC)) { /* 普通成员：接收者实参在前 */

@@ -65,6 +65,13 @@ char *l_ctor_vset(Sema *S, Node *cd, ClassInfo *ci) {
         const char *r = l_root_of(S, ci->bases[i]);
         ClassInfo *ri = r ? sema_find_class(S, r) : NULL;
         if (!ri || !ri->nvslots) continue;
+        /* DEF-VTBL-OWNSLOT-01：位 0 基的主表 X_vt 含 X 的全部槽——要赋的不只是链根的槽：
+         * 直接基类自己声明的槽（根与 X 之间的中间层）被 X 覆盖时也得写进 X_vt。此前只遍历
+         * 链根槽表，「本类新槽」循环又跳过直接基已有的槽，这些槽在 X_vt 里留空（调用跳 0）。
+         * 位 i>0 的附加表类型是根的 struct R_v，只含根槽，不变。 */
+        ClassInfo *bi = i == 0 ? sema_find_class(S, ci->bases[i]) : NULL;
+        if (bi && bi->nvslots < ri->nvslots) bi = NULL;
+        int nsl = bi ? bi->nvslots : ri->nvslots;
         char *recv = i == 0
             ? lo_printf("((struct %s *)this_)", l_flat(r))
             : lo_printf("((struct %s *)&this_->__base%d)", l_flat(r), i);
@@ -73,8 +80,8 @@ char *l_ctor_vset(Sema *S, Node *cd, ClassInfo *ci) {
         vset = vappend(vset, lo_printf("%s->__vtbl = &%s;", recv, tname));
         vset = vappend(vset, lo_printf("%s->__owner = this_;", recv));
         vset = vappend(vset, lo_printf("%s.__ti = %s_ti;", tname, cname));
-        for (int k = 0; k < ri->nvslots; k++) {
-            const char *slot = ri->vslots[k];
+        for (int k = 0; k < nsl; k++) {
+            const char *slot = bi ? bi->vslots[k] : ri->vslots[k];
             const char *owner = NULL;
             Node *m = l_slot_impl_owner(S, cd, ci, slot, &owner);
             if (!m) continue;

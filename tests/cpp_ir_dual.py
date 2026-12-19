@@ -24,7 +24,7 @@
      - 入口互斥：默认 trirv_cc 喂 .hir、trirv_cc --hir 喂 .c 都必须非零失败且无 .trv；
      - 生产者越界，三组，同一份源码 mode 0 必须能降级（否则负例是假的），mode 1 必须非零失败且不留下
        .c/.hir（禁止静默回退 C 文本）：
-       OUT_OF_SCOPE   T0 之外的形态（异常、虚函数、继承、按值类类型……），生产者自己不降；
+       OUT_OF_SCOPE   T0 之外的形态（异常、类类型成员、拷贝构造的初始化……），生产者自己不降；
        GATE_FALLBACK  C 前端会回退旧路径的形态（成员/解引用上的复合赋值、x *= 2、x = f(x)、字面量乘法、
                       c.n++、char/bool/指针的 ++、9 个实参、值位置的赋值……）——裁决器必须报出回退函数。
                       这些形态在加门禁之前被生产者接受，其中 9 类两轨字节不同（p++ 还是错编：步长没缩放）；
@@ -115,17 +115,46 @@ MODULES_T0B2 = [
     # 生产者节点数=旧口径去孤儿（e->a/e->b 各只降一遍）。
     # exit/fns/nodes 为迁移时实测（两轨逐字节相同；VM exit=65 == golden）。
     ("test66_compound_assign.cpp", 65, 4, 144),
+    # X1-T2-a（2026-12-19）迁入：单继承虚表/RTTI 四文件——X_v 表结构/X_vt 全零实例/
+    # X_ti 串（虚类无 _tiid，序号按全类序推进）、ctor 赋槽（根自身块+本类新槽块
+    # 各一遍=降级 C 双写 quirk；派生覆盖根槽=派生链 impl）、虚分派（vptr=直发
+    # LOAD `LW t0,0(s6)`、槽=MEMBER+LOAD `ADDI+LW`、H_CALL sub=1 间接）、typeid
+    # （静态=X_ti 地址/动态=MEMBER 链带 rwcopy）、dynamic_cast=__dc_N helper
+    # （if obj==0 return 0; 逐 ti 指针同一性 return obj; 尾 return 0；常量按
+    # ptr 型发出 T4 同型）、ptr==0 字面量（0 常量按指针型发出）。
+    # exit/fns/nodes 为迁移时实测（两轨逐字节相同；VM exit=golden）。
+    ("test24_virtual.cpp", 59, 6, 142),
+    ("test27_purevirtual.cpp", 30, 7, 129),
+    ("test32_typeid.cpp", 13, 6, 170),
+    ("test33_dyncast.cpp", 44, 10, 225),
 ]
 MODULES = MODULES_T0B1 + MODULES_T0B2
-LIBC_FILES = {"test15_new", "test19_dtor", "test30_newdel", "test31_casts"}    # 降级 C 调 __tri_new / __tri_delete：两条路径都链运行库（test31：new Box31/delete）
+LIBC_FILES = {"test15_new", "test19_dtor", "test30_newdel", "test31_casts",
+    "test24_virtual", "test27_purevirtual", "test32_typeid", "test33_dyncast"}
+# 降级 C 调 __tri_new / __tri_delete 的程序：两条路径都链运行库（test31：new Box31/delete）；
+# X1-T2-a：虚表四文件同 test31（new/delete 链运行库）。
 # 模块集（含楔子 1 函数 / 8 节点）的合计，钉死：少一个文件、少一批节点都会在这里露出来。
 # 3065 → 3190 = 旧口径去孤儿（四文件节点 152/132/127/198 → 148/130/120/192，−19）+ test66（+144）。
-PIN_FILES, PIN_FNS, PIN_NODES = 38, 191, 3190
+# 3190 → 3856 = X1-T2-a 虚表四文件（142/129/170/225 = +666；函数 191 + 29 = 220）。
+PIN_FILES, PIN_FNS, PIN_NODES = 42, 220, 3856
 
 # 合成正例：模块集没碰到、但属于 T0b 范围的形态，与模块集同一套两轨对拍。期望退出码是手算的。
 # 前两条是 T0a 的越界负例（当时必须拒绝），T0b-1 起转正——转正必须有正例盯着，否则「撤负例」就等于删覆盖。
 # 其余是 T0b-2 的形态锚点：其中「成员显式自赋值」「箭头成员自增」「this 成员自增」「局部自更新带调用」
 # 「大常量」「乘法强度削减边界」「乘法 1024」是准入门禁判据边界上的正例（门禁不得误拒）。
+
+
+def _dc_src(nsub):
+    """A ← M ← S1..Snsub；main 向 M* 下行 dynamic_cast——__dc_N 的可接受集 = M ∪ 派生类 = nsub + 1 条 ti。
+    nsub=15 恰好装满定长 16；nsub=16 是第 17 条（见「容量硬报错」负例）。"""
+    ls = ["class A { public: virtual int f() { return 1; } };",
+          "class M : public A { public: int f() { return 2; } };"]
+    for i in range(1, nsub + 1):
+        ls.append("class S%d : public M { public: int f() { return %d; } };" % (i, 2 + i))
+    ls.append("int main() { A* a = new M(); M* m = dynamic_cast<M*>(a); return m == 0 ? 0 : m->f(); }")
+    return "\n".join(ls) + "\n"
+
+
 SYNTH = [
     ("全局读写", "int g = 5;\nint main() { g = g + 1; return g; }\n", 6, 1, 10),
     ("指针局部 + 解引用存储", "int main() { int x = 0; int* p = &x; *p = 7; return x; }\n", 7, 1, 14),
@@ -215,17 +244,144 @@ SYNTH = [
     ("负实参", "int f(int a) { return a + 2; } int main() { return f(-1); }", 1, 2, 9),
     ("bool 形参与返回", "bool f(bool b) { if (b) return true; return false; } int main() { return f(true) ? 1 : 0; }", 1, 2, 14),
     ("成员指针 new", "class C { public: int v; }; class D { public: C* p; D() { p = new C; } }; int main() { D d; d.p->v = 3; delete d.p; return 0; }", 0, 3, 39),
+    # X1-T2-a（2026-12-19）：单继承虚表/RTTI 的形态锚点——模块集四文件之外、门禁本批放宽的
+    # 各条都要有正例盯着：对象/引用/this 接收者的虚分派（降级 C 一律走 __vtbl 槽间接调用，
+    # 与接收者写法无关）、多态对象的数据成员（偏移从 18 起）、带实参的虚函数、
+    # 指针与字面量 0 的 ==/!=（0 常量按指针型发出，hir_verify T4 同型）。exit/fns/nodes 为实测。
+    ("对象调用的虚分派", "class B { public: virtual int f() { return 1; } };\nint main() { B b; return b.f(); }\n", 1, 3, 37),
+    ("引用接收者的虚分派", "class B { public: virtual int f() { return 1; } };\n"
+                          "class D : public B { public: int f() { return 2; } };\n"
+                          "int g(B& b) { return b.f(); }\nint main() { D d; return g(d); }\n", 2, 6, 66),
+    ("this 上的虚分派（派生覆盖）", "class B { public: B() {} virtual int f() { return 1; } };\n"
+                                   "class D : public B { public: D() {} int f() { return 2; } int g() { return f(); } };\n"
+                                   "int main() { D d; return d.g(); }\n", 2, 6, 66),
+    ("多态对象的数据成员", "class B { public: int v; virtual int f() { return 1; } };\n"
+                          "int main() { B b; b.v = 7; return b.v + b.f(); }\n", 8, 3, 46),
+    ("带实参的虚函数", "class B { public: virtual int f(int x) { return x + 1; } };\n"
+                      "class D : public B { public: int f(int x) { return x * 2; } };\n"
+                      "int main() { D* p = new D(); int r = p->f(5); delete p; return r; }\n", 10, 5, 82),
+    ("空指针比较（p == 0 / p != 0）", "int main() { int x = 0; int* p = &x; int* q = 0; "
+                                      "if (p == 0) return 1; if (p != 0) return 3; return q == 0 ? 5 : 6; }\n", 3, 1, 33),
+    # DEF-VTBL-OWNSLOT-01（X1-T2-a 核出，模式 0 降级 C 的既有缺陷，两轨同批根修）：语料的虚函数
+    # 全声明在链根，派生类自己声明的槽从未被覆盖——
+    #   ① 虚调用根搜索：槽不在任何基的虚根表里时无条件落到链根表 `(*(struct B_v **)p)->g`，
+    #      根表没有这个槽，降级 C 编不出（UNSUPPORTED: unknown member）→ 改落接收者静态类
+    #      自己的表 X_v（含 X 的全部槽）；
+    #   ② ctor 赋槽：位 0 基只遍历链根槽表、「本类新槽」又跳过直接基已有的槽 → 中间层声明的
+    #      槽被更派生类覆盖时 X_vt 里留空，调用跳 0（VM exit 135）→ 改遍历直接基的整张槽表。
+    # exit 为手算期望（修复前 ① 编不出、② = 135）；fns/nodes 为修复后实测（两轨逐字节相同）。
+    ("派生类新增的虚槽（经派生指针）", "class B { public: virtual int f() { return 1; } };\n"
+                                      "class D : public B { public: int f() { return 2; } virtual int g() { return 5; } };\n"
+                                      "int main() { D* p = new D(); int r = p->f() + p->g(); delete p; return r; }\n", 7, 6, 90),
+    ("中间层声明的虚槽被更派生类覆盖", "class A { public: virtual int f() { return 1; } };\n"
+                                      "class B : public A { public: virtual int g() { return 2; } };\n"
+                                      "class C : public B { public: int f() { return 3; } int g() { return 4; } };\n"
+                                      "int main() { B* b = new C(); int r = b->g(); C* c = new C(); r = r + c->g() + c->f(); "
+                                      "delete b; delete c; return r; }\n", 11, 8, 146),
+    ("中间层纯虚槽由更派生类实现", "class A { public: virtual int f() { return 1; } };\n"
+                                  "class B : public A { public: virtual int g() = 0; };\n"
+                                  "class C : public B { public: int g() { return 4; } };\n"
+                                  "int main() { C* c = new C(); int r = c->g() + c->f(); A* a = c; r = r + a->f(); "
+                                  "delete c; return r; }\n", 6, 6, 125),
+    # DEF-DCAST-MULTI-TI-01（X1-T2-a 核出，模式 0 降级 C 的既有缺陷）：__dc_N 的注册每条 ti 新建一项
+    # 同名 helper，目标类只要带派生类（可接受集 = 目标 ∪ 派生类 ≥ 2）就发出多份同名定义，trirv_cc
+    # 链接报 duplicate function——向非叶子类的下行 dynamic_cast 整体不可用（语料的转换目标都是叶子类）。
+    # 修后一个 helper 多条比对，与直出侧 ir_dc_add 的聚合同形。exit 为手算期望（修复前 mode 0 链接错）。
+    ("向带派生类的类下行 dynamic_cast", "class A { public: virtual int f() { return 1; } };\n"
+                                        "class B : public A { public: int f() { return 2; } };\n"
+                                        "class C : public B { public: int f() { return 3; } };\n"
+                                        "int main() { A* a = new C(); B* b = dynamic_cast<B*>(a); int r = 0; if (b != 0) r = b->f(); "
+                                        "A* a2 = new A(); B* b2 = dynamic_cast<B*>(a2); if (b2 == 0) r = r + 10; "
+                                        "delete a; delete a2; return r; }\n", 13, 9, 194),
+    # dynamic_cast 的站点位置与源形态：helper 段序（自由函数后、main 前；序号按降级序）、
+    # 源 = 解引用 / 成员指针 / 对象地址（上行 dc_kind=1 直达 + 下行）。exit 为手算期望；fns/nodes 实测。
+    ("自由函数与方法里的 dynamic_cast", "class A { public: virtual int f() { return 1; } };\n"
+                                        "class C : public A { public: int f() { return 3; } int t; };\n"
+                                        "class D : public A { public: int f() { return 5; } };\n"
+                                        "int g(A* a) { C* c = dynamic_cast<C*>(a); return c == 0 ? 0 : c->f(); }\n"
+                                        "class U { public: int h(A* a) { D* d = dynamic_cast<D*>(a); return d == 0 ? 7 : d->f(); } };\n"
+                                        "int main() { C c; D d; U u; return g(&c) * 10 + g(&d) + u.h(&d); }\n", 35, 12, 183),
+    ("dynamic_cast 的解引用源", "class A { public: virtual int f() { return 1; } };\n"
+                                "class B : public A { public: int f() { return 2; } };\n"
+                                "int main() { B b; A** ppa = 0; A* pa = &b; ppa = &pa; B* r = dynamic_cast<B*>(*ppa); "
+                                "return r == 0 ? 0 : r->f(); }\n", 2, 6, 105),
+    ("dynamic_cast 的成员指针源", "class A { public: virtual int f() { return 1; } };\n"
+                                  "class B : public A { public: int f() { return 2; } };\n"
+                                  "class H { public: A* pa; };\n"
+                                  "int main() { B b; H h; h.pa = &b; B* r = dynamic_cast<B*>(h.pa); return r == 0 ? 0 : r->f(); }\n",
+     2, 7, 107),
+    ("对象地址的上下行 dynamic_cast", "class A { public: virtual int f() { return 1; } };\n"
+                                      "class B : public A { public: int f() { return 2; } };\n"
+                                      "int main() { B b; A* r1 = dynamic_cast<A*>(&b); B* r2 = dynamic_cast<B*>(r1); "
+                                      "return (r1 == 0 ? 0 : 1) + (r2 == 0 ? 0 : r2->f() * 10); }\n", 21, 6, 106),
+    # __dc_N 的 ti 链定长 16：可接受集恰好装满（M + 15 个派生类）两轨逐字节相同；
+    # 第 17 条起见下方「容量硬报错」负例（此前降级 C 静默丢条）。
+    ("dynamic_cast 可接受集恰好装满 16 条", _dc_src(15), 2, 36, 546),
+    # 全局序（X1-T2-a 核出）：降级 C 的 _ti / 字符串池是两段序（全部虚类的 _vt+_ti 先、非虚类的
+    # _ti+_tiid 后），非虚类声明在虚类之前时 ≠ 逐类序——语料四个文件里非虚类都在虚类之后，
+    # 两种序恰好重合。exit 为手算期望；fns/nodes 实测（两轨逐字节相同）。
+    ("全局序：非虚类声明在虚类之前", "class P { public: int v; };\n"
+                                    "class A { public: int t; virtual int f() { return 1; } };\n"
+                                    "class B : public A { public: int f() { return 2; } };\n"
+                                    "int main() { P p; p.v = 3; B b; A* a = &b; int r = p.v + a->f(); "
+                                    "if (typeid(*a) == typeid(B)) r = r + 10; return r; }\n", 15, 6, 103),
+    # DEF-X1-AGG-INIT-MCALL-01（X1-T2-a 核出，聚合体 ABI 批 C 埋下的直出静默错编）：
+    # `V r = <调用>;` 的 init-from-sret-call 分支手搓 CALL（被调名 + 显式实参）——成员调用丢接收者
+    # 实参、虚调用丢虚分派，且不过门禁：`V r = b.make(5)` 直出 exit 0（应为 5）。修后调用一律走
+    # ir_call（接收者在前 / 虚分派）。exit 为手算期望；fns/nodes 为修复后实测（两轨逐字节相同）。
+    ("按值返回的成员调用初始化对象", "class V { public: int x; };\n"
+                                    "class B { public: V make(int n) { V v; v.x = n; return v; } };\n"
+                                    "int main() { B b; V r = b.make(5); return r.x; }\n", 5, 4, 36),
+    ("按值返回的指针成员调用初始化对象", "class V { public: int x; };\n"
+                                        "class B { public: int k; V make(int n) { V v; v.x = n + k; return v; } };\n"
+                                        "int main() { B b; b.k = 2; B* p = &b; V r = p->make(5); return r.x; }\n", 7, 4, 49),
+    ("按值返回的成员调用作实参", "class V { public: int x; };\n"
+                                "class B { public: V make(int n) { V v; v.x = n; return v; } };\n"
+                                "int g(V v) { return v.x; }\n"
+                                "int main() { B b; return g(b.make(5)); }\n", 5, 5, 40),
+    ("按值返回的虚调用初始化对象", "class V { public: int x; };\n"
+                                  "class A { public: virtual V make(int n) { V v; v.x = n; return v; } };\n"
+                                  "class B : public A { public: V make(int n) { V v; v.x = n * 2; return v; } };\n"
+                                  "int main() { B b; A* p = &b; V r = p->make(5); return r.x; }\n", 10, 6, 102),
+    ("按值返回的虚调用的两种消费形态", "class V { public: int x; };\n"
+                                      "class A { public: virtual V make(int n) { V v; v.x = n; return v; } };\n"
+                                      "class B : public A { public: V make(int n) { V v; v.x = n * 2; return v; } };\n"
+                                      "int g(V v) { return v.x; }\n"
+                                      "int main() { B b; A* p = &b; V r = p->make(3); return r.x + g(p->make(1)); }\n", 8, 7, 121),
+    # 虚方法 / typeid 的其余站点形态（探针核过，两轨逐字节相同）：写自身成员的虚方法经基指针分派、
+    # 构造期内经 this 的虚调用（此时 vptr 已是本类表）、自由函数与方法里的 typeid、typeid(*this)。
+    ("经基指针调用写自身成员的虚方法", "class A { public: int v; virtual void set(int n) { v = n; } };\n"
+                                      "class B : public A { public: void set(int n) { v = n + 1; } };\n"
+                                      "int main() { B b; A* p = &b; p->set(4); return p->v; }\n", 5, 5, 78),
+    ("构造期内经 this 的虚调用", "class A { public: int r; A() { r = f(); } virtual int f() { return 1; } };\n"
+                                "class B : public A { public: int f() { return 2; } };\n"
+                                "int main() { B b; A* a = &b; return a->r + b.f(); }\n", 3, 5, 79),
+    ("自由函数与方法里的 typeid", "class A { public: virtual int f() { return 1; } };\n"
+                                  "class B : public A { public: int f() { return 2; } };\n"
+                                  "int g(A* a) { if (typeid(*a) == typeid(B)) return 3; return 0; }\n"
+                                  "class U { public: int h(A* a) { return typeid(*a) == typeid(A) ? 4 : 5; } };\n"
+                                  "int main() { B b; U u; return g(&b) + u.h(&b); }\n", 8, 8, 97),
+    ("typeid(*this)", "class A { public: virtual int f() { return 1; } int g() { "
+                      "if (typeid(*this) == typeid(A)) return 7; return 8; } };\n"
+                      "class B : public A { public: int f() { return 2; } };\n"
+                      "int main() { B b; A a; return b.g() + a.g(); }\n", 15, 6, 84),
 ]
 
 # ---- 生产者越界的三个组（每条都必须是 mode 0 能降级的合法程序）----
 
-# T0 之外：生产者自己不降这些形态（异常、继承/虚表、按值类类型、类类型成员……）。
+# T0 之外：生产者自己不降这些形态（异常、类类型成员、拷贝构造的初始化……）。
+# （继承 / 虚表 / 按值类类型已由 X1-T1 / T2-a / 聚合体 ABI 批 C 迁入模块集与合成正例。）
 OUT_OF_SCOPE = [
     ("try/catch", "int main() { try { return 1; } catch (...) { return 2; } }"),
-    ("虚函数", "class B { public: virtual int f() { return 1; } }; int main() { B b; return b.f(); }"),
             ("拷贝构造的初始化", "class V { public: int x; };\nint main() { V a; a.x = 3; V b = a; return b.x; }"),
     ("类类型成员", "class A { public: int x; };\nclass B { public: A a; };\n"
                    "int main() { B b; b.a.x = 2; return b.a.x; }"),
+    # X1-T2-a：虚根——非多态基类下由派生类新增虚函数。降级 C 自己也没给它布局 __vtbl
+    # （`struct B { struct A __base; };`，运行期读到垃圾），直出在源头拒（T2-b 连同模式 0 一起修）；
+    # 此前直出照发，到装载器才以「ctor 赋槽节点不可达」拒收。
+    ("虚根（非多态基类下新增虚函数）", "class A { public: int a; };\n"
+                                       "class B : public A { public: virtual int f() { return 2; } };\n"
+                                       "int main() { B b; return b.f(); }\n"),
 ]
 
 # C 前端会回退旧路径的形态：没有 oracle，产物可能不同——必须拒，且裁决器必须报出回退函数。
@@ -258,17 +414,32 @@ GATE_FALLBACK = [
 # M3 把判据修严之后，这一条要挪到 GATE_FALLBACK。
 GATE_STRICTER = [
     ("聚合体赋值（H_S_COPY）", "class V { public: int x; };\nint main() { V a; V b; a.x = 3; b = a; return b.x; }"),
-    ("指针比较（hir_verify T4）", "int main() { int x = 0; int* p = &x; if (p == 0) return 1; return 0; }"),
+    ("指针比较（hir_verify T4）", "int main() { int x = 0; int* p = &x; int* q = &x; if (p < q) return 1; return 0; }"),   # X1-T2-a 后 ptr==0 已放行；ptr<ptr 仍拒
     ("指针作条件（hir_verify T9）", "int main() { int x = 0; int* p = &x; if (p) return 1; return 0; }"),
     ("指针作逻辑操作数（hir_verify T2）", "int main() { int x = 0; int* p = &x; int* q = 0; return (p && q) + (p || q); }"),
     ("非 void 函数的空 return", "int main() { return; }"),
     ("引用变量取地址（&*p 的 rwcopy 形态）", "int main() { int x = 5; int& r = x; int* p = &r; return *p; }"),
     ("解引用取地址（&*p 的 rwcopy 形态）", "int read(int* q) { return *q; }\n"
                                             "int main() { int y = 5; int* p = &y; return read(&(*p)); }"),
+    # X1-T2-a：dynamic_cast 的源是右值（调用结果）——降级 C 把源表达式串写两遍
+    # （`__dc_1(get(), ((struct A *)get())->__vtbl->__ti)`，DEF-DCAST-DOUBLE-EVAL-01，模式 0 待修）；
+    # C 前端对这份降级 C 不回退（HIRFN 全 1），直出门禁按从严项拒（不镜像二次求值）。
+    ("dynamic_cast 的源不是左值（降级 C 二次求值）", "class A { public: virtual int f() { return 1; } };\n"
+     "class B : public A { public: int f() { return 2; } };\n"
+     "A* get() { A* a = new B(); return a; }\n"
+     "int main() { B* r = dynamic_cast<B*>(get()); return r == 0 ? 0 : r->f(); }\n"),
+    # DEF-HIR-RET-SRET-CALL-01（X1-T2-a 核出，消费端发射器待修）：`return f();`（f 按值返回类对象）
+    # ——发射器 H_S_RETURN 对 H_CALL 子节点一律直返 a0，sret 调用的 a0 是被调方临时缓冲（已死帧）
+    # 的指针，没往本函数的返回缓冲拷贝（旧路径拷贝）。C 前端自己的 HIR 路径（TRV_HIR_EXPR=1）
+    # 与直出同形、同旧路径字节不同；裁决器对这份降级 C 报 HIRFN 全 1，所以是从严项。
+    ("聚合返回的调用直接 return（DEF-HIR-RET-SRET-CALL-01）", "class V { public: int x; };\n"
+     "class B { public: V make(int n) { V v; v.x = n; return v; } };\n"
+     "V h(B& b) { return b.make(5); }\n"
+     "int main() { B b; V r = h(b); return r.x; }\n"),
 ]
 # 从严项的拒收理由里的关键词：全语料扫描里以这些理由拒绝的文件，不要求裁决器报回退。
 STRICTER_MARKERS = ("聚合体赋值", "指针比较", "指针作条件", "指针作逻辑", "空 return", "rwcopy 形态",
-                    "点号成员的基址不是局部对象")   # 「成员 / 解引用左值上的复合赋值」不算从严项：绝大多数形态 C 前端确实回退
+                    "点号成员的基址不是局部对象", "源不是左值", "调用直接 return")   # 「成员 / 解引用左值上的复合赋值」不算从严项：绝大多数形态 C 前端确实回退
 
 
 def run(cmd, env=None, cwd=ROOT, timeout=180):
@@ -1121,6 +1292,22 @@ def main():
                      os.path.exists(oos_c) or os.path.exists(oos_hir),
                      "降级 C 编不出" if (verdict is not None and not verdict[3]) else
                      ("回退函数=%s" % verdict[1] if verdict is not None else "未测")))
+
+    # ---- 容量硬报错（定长表纪律）：dynamic_cast 可接受集（目标 ∪ 派生类）第 17 条——
+    #      此前降级 C 的 __dc_N 注册静默丢掉第 17 条起（该派生类被误判为转换失败，产物照出）；
+    #      现在两轨都硬报错：mode 0 = 降级期内部不变式违反（abort，非零，不留 .c），
+    #      mode 1 = 越界拒收（rc=1，不留 .hir）。不许静默截断后继续出产物。 ----
+    open(oos_cpp, "w").write(_dc_src(16))
+    rm(oos_c, oos_hir, oos_trv)
+    r0 = run([tricpp, rel(oos_cpp), rel(oos_c)], env=env0)
+    m0_hard = r0.returncode != 0 and "ti 链超限" in (r0.stderr or "") and not os.path.exists(oos_c)
+    rm(oos_c, oos_hir)
+    rb = run([tricpp, rel(oos_cpp), rel(oos_hir)], env=env1)
+    m1_hard = rb.returncode == 1 and not os.path.exists(oos_hir) and "可接受集超限" in (rb.stderr or "")
+    check("N 容量硬报错：dynamic_cast 可接受集 17 条——mode 0 降级期硬报错不留 .c，mode 1 越界拒收不留 .hir",
+          m0_hard and m1_hard,
+          "mode0 rc=%r %s | mode1 rc=%r %s" % (r0.returncode, (r0.stderr or "")[-80:],
+                                              rb.returncode, (rb.stderr or "")[-80:]))
 
     passed = sum(rows)
     print("cpp_ir_dual lock (X1-T0b RFC-M4-02): RESULT PASS %d / FAIL %d" % (passed, len(rows) - passed))

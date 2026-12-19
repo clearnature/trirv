@@ -87,6 +87,15 @@ int ir_node(IrFn *f, const char *op, const char *sub, const char *ty, int slot,
     long long val, int a, int b, int c);
 int ir_sym(IrFn *f, const char *name, const char *ty);
 int ir_call_node(IrFn *f, const char *retty, int callee, const int *args, int nargs);
+int ir_call_node_ind(IrFn *f, const char *retty, int callee, const int *args, int nargs);
+int ir_ctor_vset(IrFn *f, Sema *S, Node *cd, ClassInfo *ci, int rt);
+IrVal ir_member_raw(IrFn *f, int base, CType *mty, int off);
+int ir_store(IrFn *f, IrVal *lhs, int rhs);
+void ir_dc_flush(Sema *S, Scope *root);
+void ir_dc_reset(void);
+void ir_dc_add(const char *hname, const char *tis[], int nt);
+int ir_dc_next_seq(void);
+
 int ir_chain(IrFn *f, int prev, int cur); /* 语句链：任一端为空取另一端；否则 SEQ(prev, cur) */
 int ir_const(IrFn *f, long long v); /* int 常量节点 */
 void ir_fn_open(IrFn *f, Scope *root, const char *name, CType *ret);
@@ -103,7 +112,7 @@ CType *ir_decl_ty(CType *ty); /* 引用在降级 C 里是指针槽 */
 void ir_emit_methods(Sema *S, Node *cd, Scope *root);
 void ir_emit_ctors(Sema *S, Node *cd, Scope *root);
 void ir_emit_free_funcs(Sema *S, Scope *root);
-void ir_emit_main(Sema *S, Node *tu, Scope *root);
+void ir_emit_main(Sema *S, Node *tu, Scope *root); /* 「先降后发」：main 建树 → __dc_N helper → main 文本 */
 extern int IR_FNS; /* 已写出的函数数（ir_fn_close 累加） */
 extern int IR_NODES; /* 已写出的 HIR 节点数 */
 
