@@ -82,10 +82,10 @@ MODULES_T0B2 = [
     ("test58_ctor_dtor_log.cpp", 63, 4, 68),
     ("test60_raii_dup.cpp", 33, 4, 63),
     ("test61_block_dtor.cpp", 66, 4, 64),
-    ("test69_switch.cpp", 31, 3, 152),
-    ("test70_char_literal.cpp", 135, 2, 132),
-    ("test71_bool_literal.cpp", 118, 4, 127),
-    ("test74_nonblock_body.cpp", 41, 6, 198),
+    ("test69_switch.cpp", 31, 3, 148),
+    ("test70_char_literal.cpp", 135, 2, 130),
+    ("test71_bool_literal.cpp", 118, 4, 120),
+    ("test74_nonblock_body.cpp", 41, 6, 192),
     # 聚合体 ABI 批 C（2026-12-19）迁入：按值类类型族四文件——COPYINIT-from-sret-call
     # （H_S_COPY(H_FRAME, CALL)）、弃值聚合调用（EVAL）、调用结果物化（hoist 通道 2，
     # 含 NK_BIN->call）、按值形参（abase/arg 块）与 ptr 成员接收者（ir_recv LOAD 包裹）。
@@ -108,11 +108,19 @@ MODULES_T0B2 = [
     # LB/SB 既有）。exit/fns/nodes 为迁移时实测（两轨逐字节相同）。
     ("test41_ctemplate.cpp", 28, 5, 73),
     ("test42_ctemplate2.cpp", 136, 10, 114),
+    # X1-test66（2026-12-19）迁入：值位置复合赋值（CADD/CSUB 值节点 sub=-3/-4）——
+    # 解引用-调用左值（__cmpd 槽「地址只求一次」通道）、全局左值（cv1 两段式）、
+    # 嵌套复合（外层语句面 STORE+BIN 自更新捷径 + 内层值面 CADD 直用本体）、
+    # 赋值 RHS 物化（dstof）与指针 ± 整型（语句面走缩放通路）。单次求值后
+    # 生产者节点数=旧口径去孤儿（e->a/e->b 各只降一遍）。
+    # exit/fns/nodes 为迁移时实测（两轨逐字节相同；VM exit=65 == golden）。
+    ("test66_compound_assign.cpp", 65, 4, 144),
 ]
 MODULES = MODULES_T0B1 + MODULES_T0B2
 LIBC_FILES = {"test15_new", "test19_dtor", "test30_newdel", "test31_casts"}    # 降级 C 调 __tri_new / __tri_delete：两条路径都链运行库（test31：new Box31/delete）
 # 模块集（含楔子 1 函数 / 8 节点）的合计，钉死：少一个文件、少一批节点都会在这里露出来。
-PIN_FILES, PIN_FNS, PIN_NODES = 37, 187, 3065
+# 3065 → 3190 = 旧口径去孤儿（四文件节点 152/132/127/198 → 148/130/120/192，−19）+ test66（+144）。
+PIN_FILES, PIN_FNS, PIN_NODES = 38, 191, 3190
 
 # 合成正例：模块集没碰到、但属于 T0b 范围的形态，与模块集同一套两轨对拍。期望退出码是手算的。
 # 前两条是 T0a 的越界负例（当时必须拒绝），T0b-1 起转正——转正必须有正例盯着，否则「撤负例」就等于删覆盖。
@@ -125,21 +133,21 @@ SYNTH = [
     ("while 循环", "int main() { int n = 3; while (n > 0) n = n - 1; return n; }", 0, 1, 16),
     ("switch", "int main() { int a = 2; switch (a) { case 2: return 5; } return 0; }", 5, 1, 13),
     ("break", "int main() { int n = 0; while (1) { n = n + 1; if (n > 2) break; } return n; }", 3, 1, 20),
-    ("continue", "int main() { int s = 0; for (int i = 0; i < 5; ++i) { if (i == 2) continue; s += i; } return s; }", 8, 1, 28),
+    ("continue", "int main() { int s = 0; for (int i = 0; i < 5; ++i) { if (i == 2) continue; s += i; } return s; }", 8, 1, 27),
     ("三目", "int main() { int a = 1; return a > 0 ? 7 : 8; }", 7, 1, 11),
     ("逻辑与", "int main() { int a = 1; return a && 0; }", 0, 1, 8),
     ("逻辑或", "int main() { int a = 1; return a || 0; }", 1, 1, 8),
     ("后置 ++", "int main() { int a = 1; a++; return a; }", 2, 1, 9),
     ("前置 --", "int main() { int a = 1; --a; return a; }", 0, 1, 9),
-    ("复合赋值", "int main() { int a = 1; a += 2; return a; }", 3, 1, 12),
+    ("复合赋值", "int main() { int a = 1; a += 2; return a; }", 3, 1, 11),
     # DEF-HIR-BIGADD-01（③，2026-12-18）后从 GATE_FALLBACK 迁入：x ± 越界常量（>1093）——
     # C 前端判据放行（发射器常量池装载 + 就地 ADD/SUB，两轨逐字节相同）、门禁镜像同步撤界。
-    ("自更新大常量", "int main() { int x = 3; x += 2000; return x; }", 211, 1, 12),
+    ("自更新大常量", "int main() { int x = 3; x += 2000; return x; }", 211, 1, 11),
     # DEF-HIR-STALE-01（④，2026-12-18）后从 GATE_FALLBACK 迁入本组：五条陈旧规则放宽
     # （*= //= %=、右值提前、mul-lit 设计边界、局部点号 ++、char 局部 ++）——C 前端判据
     # 放行、发射器镜像成立（hir_dual 901/0 实证）、门禁镜像同步撤条款；exit/fns/nodes
     # 均为迁移时实测。
-    ("复合乘除赋值", "int main() { int x = 3; x *= 2; x /= 3; return x; }", 2, 1, 18),
+    ("复合乘除赋值", "int main() { int x = 3; x *= 2; x /= 3; return x; }", 2, 1, 16),
     ("右值调用提到左值", "int f(int a) { return a + 1; }\nint main() { int x = 3; x = f(x); return x; }", 4, 2, 16),
     ("右值取负提到左值", "int main() { int x = 3; x = -x; return x; }", 253, 1, 11),
     ("字面量乘 1", "int main() { int a = 3; int b = a * 1; return b; }", 3, 1, 12),
@@ -154,7 +162,7 @@ SYNTH = [
     # 由消费者 hr_emit_incdec 按对象类型处理（gate 只放行指针 kind）；exit/fns/nodes 实测。
     ("指针的 ++", "int main() { int x = 0; int* p = &x; p++; return 0; }", 0, 1, 13),
     ("指针步长自增", "int g(int* p){ p++; *p = 7; return *p; }\nint main() { int x; return g(&x); }", 7, 2, 16),
-        ("减赋值", "int main() { int x = 3; int y = 1; x -= y; return x; }", 2, 1, 16),
+        ("减赋值", "int main() { int x = 3; int y = 1; x -= y; return x; }", 2, 1, 15),
     ("char 字面量", "int main() { char c = 'x'; return c; }", 120, 1, 6),
     ("bool 字面量", "int main() { bool b = true; return b; }", 1, 1, 6),
     ("强制转换", "int main() { int a = 65; char c = static_cast<char>(a); return c; }", 65, 1, 11),
@@ -194,12 +202,12 @@ SYNTH = [
     ("char 三目", "int main() { char a = 'x'; char b = 'y'; char c = 1 ? a : b; return c; }", 120, 1, 17),
     ("bool 三目", "int main() { bool a = true; bool b = false; bool c = 1 ? a : b; return c ? 1 : 0; }", 1, 1, 20),
     ("char 逻辑", "int main() { char a = 1; char b = 0; int r = (a && b) + (a || b); return r; }", 1, 1, 24),
-    ("全局复合赋值", "int g = 3; int main() { g += 1; g *= 2; return g; }", 8, 1, 17),
-    ("析构循环 break", "class C { public: int v; C(int n) { v = n; } }; int main() { int s = 0; for (int i = 0; i < 4; ++i) { C c(i); if (i == 2) break; s += c.v; } return s; }", 1, 2, 42),
+    ("全局复合赋值", "int g = 3; int main() { g += 1; g *= 2; return g; }", 8, 1, 15),
+    ("析构循环 break", "class C { public: int v; C(int n) { v = n; } }; int main() { int s = 0; for (int i = 0; i < 4; ++i) { C c(i); if (i == 2) break; s += c.v; } return s; }", 1, 2, 41),
     ("析构 switch 臂", "class C { public: int v; C(int n) { v = n; } }; int main() { int a = 2; int s = 0; switch (a) { case 1: { C c(1); s = c.v; break; } case 2: { C c(5); s = c.v; break; } } return s; }", 5, 2, 52),
     ("循环内 return 带析构", "class C { public: int v; C(int n) { v = n; } }; int find(int t) { for (int i = 0; i < 5; ++i) { C c(i); if (c.v == t) return c.v; } return 0; } int main() { return find(3); }", 3, 3, 39),
     ("嵌套 switch", "int main() { int a = 1; int b = 2; int r = 0; switch (a) { case 1: switch (b) { case 2: r = 12; break; default: r = 10; } break; default: r = 0; } return r; }", 12, 1, 40),
-    ("循环内 switch 带 continue", "int main() { int s = 0; for (int i = 0; i < 4; ++i) { switch (i) { case 1: s += 10; break; case 2: continue; default: s += 1; } s += 100; } return s; }", 56, 1, 45),
+    ("循环内 switch 带 continue", "int main() { int s = 0; for (int i = 0; i < 4; ++i) { switch (i) { case 1: s += 10; break; case 2: continue; default: s += 1; } s += 100; } return s; }", 56, 1, 42),
     ("delete 无析构 + new 重赋值", "class C { public: int v; }; int main() { C* p = new C; p->v = 1; p = new C; p->v = 2; delete p; return 0; }", 0, 2, 44),
     ("for 无步长", "int main() { int n = 0; for (;;) { ++n; if (n == 4) break; } return n; }", 4, 1, 18),
     ("引用返回赋值", "class C { public: int v; int& get() { return v; } }; int main() { C c; c.v = 0; int& r = c.get(); r = 4; return c.v; }", 4, 3, 30),

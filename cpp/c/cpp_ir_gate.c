@@ -542,7 +542,14 @@ int ir_gate_expr(IrFn *f, Node *e) {
              * 加减：T0c-2 片 2b 镜像同步——收「恰一侧指针的 ±」与「ptr-ptr 的 -」
              * （消费者 H_BIN 三分支按元素大小缩放/元素差）；ptr+ptr 与两侧数组仍拒。 */
             if (g_cmp_op(op)) {
-                G_REQ(!g_is_ptr(f, e->a) && !g_is_ptr(f, e->b), "指针比较");
+                /* test66 小批（同笔）：指针变量的 == 比较——C 前端两轨同形实证
+                 * （HIRFN main 1；HIR_ICMP 同型指针 + H_CONST 的 &全局/0 字面量）；
+                 * 收「两侧皆指针的 ==/!=」，其余比较仍拒 */
+                if (g_is_ptr(f, e->a) && g_is_ptr(f, e->b)) {
+                    G_REQ(!strcmp(op, "==") || !strcmp(op, "!="), "该指针比较");
+                } else {
+                    G_REQ(!g_is_ptr(f, e->a) && !g_is_ptr(f, e->b), "指针比较");
+                }
             } else {
                 int lp = g_is_ptr(f, e->a), rp = g_is_ptr(f, e->b);
                 /* 收：恰一侧指针（± 皆可）；ptr-ptr 只收 -；两侧皆非指针原样放行 */
@@ -570,6 +577,25 @@ int ir_gate_expr(IrFn *f, Node *e) {
         /* RFC-M4-03：值位置 ++/-- 放行（左值面/类型面 = ir_gate_incdec 同一判据，
          * 与 M3 的 hir_incdec_val_ok 同批镜像） */
         return ir_gate_incdec(f, e->a);
+    case NK_ASSIGN:
+        /* test66 小批：值位置复合赋值放行（cpp 解析器保留复合形态 s="+"/"-"）——
+         * 形态面 = hir_compound_val_ok 同批镜像：局部/全局 int·char·指针、解引用；
+         * volatile 拒；其余复合算符仍拒。 */
+        if (e->s && (!strcmp(e->s, "+") || !strcmp(e->s, "-")) && e->a) {
+            CType *lty = NULL;
+            const char *st = NULL;
+            int lk = g_value(f, e->a, &lty, &st);
+            if (lk == LVK_LOCAL || lk == LVK_GLOBAL) {
+                G_REQ(g_kind(lty) == TY_INT || g_kind(lty) == TY_CHAR || g_kind(lty) == TY_PTR,
+                      "值位置复合赋值的左值类型不是 int/char/指针");
+                G_REQ(!type_is_volatile(lty), "volatile 值位置复合赋值左值");
+                return ir_gate_expr(f, e->b);
+            }
+            G_REQ(e->a->k == NK_UN && e->a->s && !strcmp(e->a->s, "*"),
+                  "值位置复合赋值的左值不是局部/全局/解引用");
+            return ir_gate_expr(f, e->a->a) && ir_gate_expr(f, e->b);
+        }
+        return g_no("值位置的赋值、new 等表达式种类");
     default:
         return g_no("值位置的赋值、new 等表达式种类");
     }

@@ -39,6 +39,9 @@ typedef struct LowerCtx {
     int guard;              /* 守卫区（try 体/catch 臂体内）：有效果语句入口守卫 */
     int handler;            /* 所在 catch 站点号（bare rethrow 重抛本站快照；0=不在 handler 内） */
     int sub_lo, decl_lo;    /* 当前语句帧在替换表/临时量声明表中的起点（l_stmt 压栈弹栈） */
+    int stmt_pos;           /* test66 小批：1 = ir_expr 的 NK_ASSIGN 处于语句位置
+                               （ir_expr_stmt 进入）——复合赋值落 STORE 形态；
+                               0 = 值位置——复合赋值落 CADD/CSUB 形态 */
 } LowerCtx;
 
 /* ---- emit/arena ---- */

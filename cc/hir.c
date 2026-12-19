@@ -255,6 +255,20 @@ static int hv_void_call_ok(const HirNode *n) {
 
 static int hv_int_ty(Type *t) { return t && hir_is_int_kind(type_kind(t)); }
 
+static int hv_ptr_arith_ty(Type *t) {   /* 同 cc.c:13157 hir_ptr_arith：参与算术要缩放的形态 */
+    return t && (type_kind(t) == TY_PTR || type_kind(t) == TY_ARRAY);
+}
+
+/* T0c-2 片 2b 三分支镜像（cc.c hr_emit_ptrarith）：恰一侧指针/数组的 ±（缩放发）、
+ * 指针/数组两侧的 -（元素差发）——装载器路径的 H_BIN 因此放行；其余形态仍走同型整数旧判。 */
+static int hv_ptr_arith_pair(const HirNode *n) {
+    int lp = n->a ? hv_ptr_arith_ty(n->a->ty) : 0;
+    int rp = n->b ? hv_ptr_arith_ty(n->b->ty) : 0;
+    if ((n->sub == H_OP_ADD || n->sub == H_OP_SUB) && (lp != rp)) return 1;
+    if (n->sub == H_OP_SUB && lp && rp) return 1;
+    return 0;
+}
+
 static int hv_same_int_pair(Type *a, Type *b) {
     return a && b && hir_is_int_kind(type_kind(a))
         && type_kind(a) == type_kind(b);
@@ -285,9 +299,10 @@ static void hv_walk(const HirNode *n, HvCtx *c, int depth) {
             if (n->sub == H_OP_SHL || n->sub == H_OP_SHR) {
                 if (!n->a || !n->b || !hv_int_ty(n->a->ty) || !hv_int_ty(n->b->ty))
                     hv_bad(c, "T2 移位两操作数须为整数");
-            } else if (!n->a || !n->b || !hv_same_int_pair(n->a->ty, n->b->ty)) {
-                hv_bad(c, "T2 H_BIN 两操作数须同型整数");
-            }
+        } else if (!n->a || !n->b
+                   || (!hv_ptr_arith_pair(n) && !hv_same_int_pair(n->a->ty, n->b->ty))) {
+            hv_bad(c, "T2 H_BIN 两操作数须同型整数");
+        }
         } else if (op == H_FBIN || op == H_FCMP) {
             if (!n->a || !n->b || !hv_same_float_pair(n->a->ty, n->b->ty))
                 hv_bad(c, "T3 浮点二元两操作数须同为浮点");
@@ -313,6 +328,15 @@ static void hv_walk(const HirNode *n, HvCtx *c, int depth) {
                 hv_bad(c, "T1 H_INCDEC sub 越界（1 前置 / 2 后置）");
             if (n->u.slot != 1 && n->u.slot != -1)
                 hv_bad(c, "T1 H_INCDEC 步长越界（±1）");
+        } else if (op == H_BIN && (n->sub == -3 || n->sub == -4)) {
+            /* test66 小批：值位置复合赋值——a/b 必有、ty=左值对象类型、
+             * u.slot = __cmpd 槽（1 基；var 左值 = 0）越域即拒 */
+            if (!n->a || !n->b)
+                hv_bad(c, "T1 值位置复合赋值 a/b 缺失");
+            else if (!n->ty)
+                hv_bad(c, "T1 值位置复合赋值 ty 缺失");
+            else if (n->u.slot < 0)
+                hv_bad(c, "T1 值位置复合赋值 __cmpd 槽越界");
         }
         hv_walk(n->a, c, depth + 1);
         hv_walk(n->b, c, depth + 1);

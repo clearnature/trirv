@@ -216,6 +216,21 @@ CASES = [
     # 条件位（RFC §三）：副作用嵌在 cond 的 while 形态
     ("valpos_postinc_cond", "int f(void){ int i = 0; int s = 0; while ((i++) < 4) s = s + i; return s; }\n"
                             "int main(void){ return f(); }\n", True),
+    # test66 小批（2026-12-19）：值位置复合赋值（解析器解糖的自引用赋值
+    # n->r->l==n->l）→ H_BIN sub=-3/-4 双纪律（raw=就地更新返左值寄存器；
+    # value=raw）。四形态：赋值 RHS / 全局左值 / 嵌套复合 / 解引用-调用左值
+    # （__cmpd 槽通道：地址一次，读旧值/更新/存回都经槽）。红锁先行：未接时判据拒。
+    ("cmpnd_val_assign", "int f(void){ int x = 1; int r; r = (x += 5); return r; }\n"
+                         "int main(void){ return f(); }\n", True),
+    ("cmpnd_val_global", "int x;\n"
+                         "int f(void){ int q; q = (x += 7); return q; }\n"
+                         "int main(void){ return f(); }\n", True),
+    ("cmpnd_val_nested", "int f(void){ int k = 0; int s = 0; s += (k += 10); return s + k; }\n"
+                         "int main(void){ return f(); }\n", True),
+    ("cmpnd_val_deref", "int x;\n"
+                        "int *getpv(void) { return &x; }\n"
+                        "int f(void){ int r; r = (*(getpv()) += 5); return r; }\n"
+                        "int main(void){ return f(); }\n", True),
     # F3-a 第十片 CHAR-BOOL 改判启用（char 局部声明 + 读 + 运算）
     ("tree_char_decl", "int f(int a){ char c = 1; return c + a; }\n"
                        "int main(void){ return f(1); }\n", True),

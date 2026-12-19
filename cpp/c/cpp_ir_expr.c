@@ -376,31 +376,85 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
         if (e->call) {
             return ir_expr(f, e->call, want_ref);
         }
-        o = ir_expr(f, e->a, 0); /* 先降左后降右（左值节点先于右边的节点建立） */
+        o = ir_expr(f, e->a, 0); /* 左值一次求值——值面 CADD/CSUB、语句面复合、普通 STORE 三分支全复用这一份 IrVal（多求一遍必出孤儿节点） */
         ir_use(f, &o);
+        {   /* 赋值的 RHS 恒是值语境（test66 小批：外层语句的 stmt_pos 不得传进 RHS——
+               内层复合因此在值语境降级；e->a/e->b 各只求值一次） */
+            int sp_old = f->lc.stmt_pos;
+            f->lc.stmt_pos = 0;
+            v = ir_expr(f, e->b, 0);
+            f->lc.stmt_pos = sp_old;
+        }
+        b = ir_value(f, &v);
+        if (IR_FAILED) {
+            return ir_make(-1, IRV_RVAL, o.ty);
+        }
+        if (e->s && !f->lc.stmt_pos
+            && (strcmp(e->s, "+") == 0 || strcmp(e->s, "-") == 0)) {
+            /* test66 小批：值位置复合赋值（+/-）→ CADD/CSUB，镜像 M3 hr_lower 的
+             * test66 支：a=左值地址节点（hir_lvalue_addr 同面——标量局部=LOCAL、
+             * 全局=SYM、解引用=UN 外壳里的操作数地址节点）；b=右操作数值；
+             * ty=左值对象类型；u.slot=__cmpd 槽 1 基（判据镜像 collect_decls 的
+             * n->l->k!=N_VAR——解引用/成员等非 ID 左值都分配；声明序=源码序）；
+             * var 左值 u.slot=0 不使用。
+             * 语句位置复合不进此支（下支 STORE+BIN 形态——指针目标须走 T0c-2
+             * 片 2b 的缩放通路，CADD 的 raw 发射不缩放）。 */
+            CType *cty;
+            int a2, slot_id;
+            if (o.lv != IRV_LOCAL && o.lv != IRV_ADDR && o.lv != IRV_DEREF) {
+                ir_fail("值位置复合赋值的左值不可寻址");
+                return ir_make(-1, IRV_RVAL, o.ty);
+            }
+            a2 = o.lv == IRV_LOCAL ? ir_use(f, &o) : o.id;
+            if (e->a->k != NK_ID) {
+                /* 非平凡左值：__cmpd 槽（地址暂存，镜像 collect_decls）——
+                   槽类型 = ptr(左值对象)；节点 ty = 左值对象类型（镜像 nd->ty） */
+                if (!o.ty || type_kind(o.ty) == TY_PTR) {
+                    ir_fail("值位置复合赋值的解引用左值缺对象类型注记");
+                    return ir_make(-1, IRV_RVAL, o.ty);
+                }
+                cty = ctype_ptr(o.ty);
+                slot_id = ir_new_slot(f, lo_printf("__cmpd_%d", f->n), cty);
+                if (slot_id < 0) {
+                    return ir_make(-1, IRV_RVAL, o.ty);
+                }
+            } else {
+                slot_id = -1; /* var 左值：u.slot=0 */
+                cty = o.ty;
+            }
+            if (IR_FAILED) {
+                return ir_make(-1, IRV_RVAL, o.ty);
+            }
+            return ir_make(ir_node(f, strcmp(e->s, "+") == 0 ? "CADD" : "CSUB",
+                                   strcmp(e->s, "+") == 0 ? "-3" : "-4",
+                                   ir_type_tok(cty), slot_id + 1, 0, a2, b, -1),
+                           IRV_RVAL, cty);
+        }
         if (e->s) {
-            /* 复合赋值：降级文本是 (la op= lb)，C 前端按 STORE(左值, BIN(op, 左值的值, 右值)) 降低——
-             * 左值出现两次（存储目标、运算左操作数），各建各的节点 */
-            IrVal lv, rv;
+            /* 复合赋值（语句位置，全算子）：降级文本是 (la op= lb)，C 前端按 STORE(左值, BIN(op, 左值的值, 右值)) 降低——
+             * 左值出现两次（存储目标、运算左操作数），与 desugar 的共享节点同型（n->r->l==n->l）；
+             * 一次求值：两处出现共用 o 的节点；RHS 复用上面的 v/b（ir_value 已落值节点） */
             CType *ty;
             op = ir_bin_op(e->s, &kind);
             if (!kind || !strcmp(kind, "ICMP")) {
                 ir_fail("该复合赋值运算符");
                 return ir_make(-1, IRV_RVAL, o.ty);
             }
-            lv = ir_expr(f, e->a, 0);
-            a = ir_wrap_narrow(f, ir_value(f, &lv), lv.ty);
-            rv = ir_expr(f, e->b, 0);
-            b = ir_wrap_narrow(f, ir_value(f, &rv), rv.ty);
+            a = ir_wrap_narrow(f, ir_value(f, &o), o.ty);
+            b = ir_wrap_narrow(f, b, v.ty);
             if (IR_FAILED) {
                 return ir_make(-1, IRV_RVAL, o.ty);
             }
-            ty = ir_arith_ty(lv.ty, rv.ty);
+            if (o.ty && type_kind(o.ty) == TY_PTR) {
+                /* test66 小批（同笔语句面）：指针 ± 整型的复合赋值——hir_bin 的
+                 * ptr±int 已由 T0c-2 片 2b 收口（元素大小缩放），节点 ty = 指针形 */
+                ty = o.ty;
+            } else {
+                ty = ir_arith_ty(o.ty, v.ty);
+            }
             return ir_make(ir_store(f, &o, ir_node(f, kind, op, ir_type_tok(ty), -1, 0, a, b, -1)),
                 IRV_RVAL, o.ty);
         }
-        v = ir_expr(f, e->b, 0);
-        b = ir_value(f, &v);
         return ir_make(ir_store(f, &o, b), IRV_RVAL, o.ty);
     case NK_COND: { /* 三目：BIN sub=-1（a=条件, b=则, c=否），三段各取值节点 */
         IrVal cv, tv, ev;

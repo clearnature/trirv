@@ -517,6 +517,7 @@ static int ir_body_scope(IrFn *f, Node *s, int is_const, int brk, int cont) {
 int ir_expr_stmt(IrFn *f, Node *e) {
     IrVal v;
     int lvid, post;
+    LowerCtx *c = &f->lc;
 
     if (IR_FAILED || !e) {
         return -1;
@@ -526,7 +527,9 @@ int ir_expr_stmt(IrFn *f, Node *e) {
         return -1;
     }
     if (e->k == NK_ASSIGN && !e->call) {
-        v = ir_expr(f, e, 0); /* 赋值语句：STORE 即语句 */
+        c->stmt_pos = 1; /* 赋值语句：STORE 即语句（复合赋值落 STORE 形态） */
+        v = ir_expr(f, e, 0);
+        c->stmt_pos = 0;
         return v.id;
     }
     if (e->k == NK_INCDEC) {

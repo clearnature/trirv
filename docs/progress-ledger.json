@@ -5520,6 +5520,43 @@
     "scope": "2 笔（13d41f4..b68d41d）+ 本回填笔 docs-only"
    },
    "decision": "T1p 层无剩余缺口。X1 覆盖 512/513 = 99.8%（唯余 test66 值位置复合赋值小批）。队列：test66 → T2（虚表/RTTI）→ X2 → W4。堆 48% 触发预案留 T2 期评估。"
+  },
+  {
+   "batch": "X1-test66 值位置复合赋值（CADD/CSUB，H_BIN sub=-3/-4）一笔实现批（2026-12-19）——生产者 NK_ASSIGN 三分支单次求值重构（o/v/b 复用：e->a/e->b 各只降一遍，孤儿节点绝迹——多求 SYM/整棵 RHS 树被装载器 hirl_unreached 拒收）；CADD 的 a=左值地址节点（hir_lvalue_addr 同面：标量局部=LOCAL、全局=SYM、解引用=UN 外壳操作数地址节点），ty=左值对象类型，u.slot=__cmpd 槽 1 基（判据镜像 collect_decls 的非 ID 左值，解引用/成员都分配）；语句/值位 stmt_pos 分档——值位置 +/- → CADD/CSUB，语句位置全算子 → STORE+BIN（指针 ± 整型须走 T0c-2 片 2b 缩放通路，裸 CADD raw 不缩放）；消费端 hr_emit_compound_raw 落栈分支去就地 ADDI（legacy x=x±c 捷径只对寄存器常驻，落栈恒走 BIN 路径 [LW; ADDI t1,c; ADD; SW]、常量经新临时无 -c 取反）；装载器 __cmpd 槽落栈标记（hirl_mark_frames：CADD/CSUB u.slot 所指槽必须 spilled，cv3 以 h->off 走帧偏移）；hir_verify T2 镜像 T0c-2 片 2b 三分支（恰一侧指针/数组 ± 缩放发、ptr/数组两侧 - 元素差发放行；HIR 文本仅 X1 装载器跑 hir_verify，M3 --hir 路径不跑）；hr_emit_store_stmt 拆出（H_S_STORE 语句发射整体迁出 hr_emit_expr：棘轮 509 → 422 ≤500 恢复）；诊断行去 atoll（不在自举链接单元，L3 实证）+ 坏 NODE 行全 token dump；TRV_CV_DEBUG 四处调试打印清除。验收：test66 四形态两轨 TRV2 逐字节相同（154 指令）+ VM exit=65 == golden；cpp_ir_dual 689→695/0（test66 钉入 65/4/144；PIN 37/187/3065 → 38/191/3190；四文件+8 SYNTH 节点数按去孤儿实测改钉：test69 152→148、test70 132→130、test71 127→120、test74 198→192、continue 28→27、复合赋值 12→11、自更新大常量 12→11、复合乘除赋值 18→16、减赋值 16→15、全局复合赋值 17→15、析构循环 break 42→41、循环内 switch 带 continue 45→42）；hir_dual 976/0 无回归；x1_preflight 512 → 513/513 = 100.0%（X1 全覆盖收口）；std_lock 补条目后重测；selfhost_build L1 PASS（units 15/0）；L3 固定点重测（atoll 修复后）",
+   "commit": "本笔（X1-test66 值位置复合赋值实现批；随段 33 推送）",
+   "src_sha256_16": "4c267358e86acdd3",
+   "lines": 20409,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23192730,
+   "heap_note": "heap probe 实测 23,192,730 = 46.1%（解析完成 17,533,116 = 34.9% → 峰值 23,192,730 = 46.1%）；较账本 224 的 23,430,978 降 238,248——本批 cc.c 净增 ~197 行（hr_emit_compound_raw/装载器 CADD 支/mark_frames/T2 镜像）与 hir.c 净增 ~27 行，但 hr_emit_store_stmt 拆分与单次求值重构改变分配形状（[[trirv-heap-shape-cliff]]），峰值反降；46% 红线内 1.9 点余量，距 48% 触发线 1.9 点。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 0,
+    "pass": 0,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 0.0,
+    "log": "tmp/x1neg/push33.log",
+    "note": "待段 33 推送时由 pre-push 全量回填（242 套）。"
+   },
+   "push": {
+    "remote_sha": "",
+    "time": "",
+    "scope": "1 笔 + 段 33 回填笔（docs-only）"
+   },
+   "decision": "X1 全覆盖收口：513/513 = 100.0%。队列：T2（虚表/RTTI，test45 家族）→ X2 → W4。堆 46.1%，48% 触发预案留 T2 期评估（off[] 913k / TypeCtx intern / IR 节点池化三案）。"
   }
  ]
 }
