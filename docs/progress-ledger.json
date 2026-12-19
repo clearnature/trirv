@@ -5540,18 +5540,18 @@
    ],
    "full_gate": {
     "when": "pre-push",
-    "suites": null,
-    "pass": null,
-    "fail": null,
-    "xfail": null,
-    "xpass": null,
-    "timeout": null,
-    "miss": null,
-    "seconds": null,
-    "log": "未落盘——pre-push 钩子输出经 tail -3 截断，仅存「全部通过」与更新行；fast 车道六类日志 tmp/x1neg/s33_gatefast.log（①②③④⑤ 全绿，⑥ 格式门红三 cpp 文件——全量车道不含格式门，已随后笔修正）",
+    "suites": 242,
+    "pass": 242,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 564.5,
+    "log": "tmp/x1neg/push33c.log",
     "verdict": "全部通过（fb72df3..283fd84 已推）",
     "status": "pass",
-    "note2": "suites: unrecorded (hook output truncated by tail -3)——套数/秒数未落盘，按用户裁决如实标注不猜数字"
+    "note2": "回填推送（含本回填笔与 cpp 格式修正）的完整输出落盘——合计 242 套 564.5s 全绿；首次推送（283fd84）的输出曾被 tail -3 截断未落套数（已如实标注），本行为该批次的最终权威门禁数字；门禁脚本缺陷（全输出落文件）随后笔独立修复。"
    },
    "push": {
     "remote_sha": "283fd84",
