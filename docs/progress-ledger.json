@@ -5540,23 +5540,25 @@
    ],
    "full_gate": {
     "when": "pre-push",
-    "suites": 0,
-    "pass": 0,
-    "fail": 0,
-    "xfail": 0,
-    "xpass": 0,
-    "timeout": 0,
-    "miss": 0,
-    "seconds": 0.0,
-    "log": "tmp/x1neg/push33.log",
-    "note": "待段 33 推送时由 pre-push 全量回填（242 套）。"
+    "suites": null,
+    "pass": null,
+    "fail": null,
+    "xfail": null,
+    "xpass": null,
+    "timeout": null,
+    "miss": null,
+    "seconds": null,
+    "log": "未落盘——pre-push 钩子输出经 tail -3 截断，仅存「全部通过」与更新行；fast 车道六类日志 tmp/x1neg/s33_gatefast.log（①②③④⑤ 全绿，⑥ 格式门红三 cpp 文件——全量车道不含格式门，已随后笔修正）",
+    "verdict": "全部通过（fb72df3..283fd84 已推）",
+    "status": "pass",
+    "note2": "suites: unrecorded (hook output truncated by tail -3)——套数/秒数未落盘，按用户裁决如实标注不猜数字"
    },
    "push": {
-    "remote_sha": "",
-    "time": "",
-    "scope": "1 笔 + 段 33 回填笔（docs-only）"
+    "remote_sha": "283fd84",
+    "time": "2026-12-19",
+    "scope": "1 笔（b68d41d..283fd84，含前会话 4 笔 docs/recon 先行落远端）+ 段 33 回填笔（docs-only + cpp 格式修正）"
    },
-   "decision": "X1 全覆盖收口：513/513 = 100.0%。队列：T2（虚表/RTTI，test45 家族）→ X2 → W4。堆 46.1%，48% 触发预案留 T2 期评估（off[] 913k / TypeCtx intern / IR 节点池化三案）。"
+   "decision": "X1 全覆盖收口：513/513 = 100.0%（两轨不等 0）。队列：T2（虚表/RTTI，test45 家族）→ X2 → W4。堆 46.1%，48% 触发预案留 T2 期评估（off[] 913k / TypeCtx intern / IR 节点池化三案）。后续笔：cpp 三文件 clang-format 修正（gate_fast ⑥ 红随段 33 回填笔入库）。"
   }
  ]
 }

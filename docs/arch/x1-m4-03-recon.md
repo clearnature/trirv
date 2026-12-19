@@ -151,3 +151,46 @@ cv3 形（deref-调用）；cpp_ir_dual 对应 SYNTH；验收 = preflight 512 �
 
 红锁纪律：三形态各出 hir_dual 用例（未接时判据拒红）→ 实现后翻绿。验收：preflight
 512 → 513/513（X1 全覆盖收口）。
+
+## 十、test66 实现批收口（2026-12-19）
+
+**四形态两轨逐字节相同 + VM exit=65 == golden（154 指令）；cpp_ir_dual 695/0；
+hir_dual 976/0；preflight 512 → 513/513 = 100.0%（X1 全覆盖收口）。**
+
+实现中根因修正三处（设计定稿要点落地时的实测偏离）：
+
+1. **单次求值重构（NK_ASSIGN 三分支）**：`o = ir_expr(e->a)`、RHS 在 stmt_pos=0
+   块降 `v = ir_expr(e->b)`、`b = ir_value(v)`——值面 CADD/CSUB、语句面 STORE+BIN、
+   普通 STORE 三分支全复用 `o/v/b`，`e->a/e->b` 各只求值一遍。初版实现曾双求值
+   （值面分支重降 e->a、普通赋值尾部重降 e->b），SYM/整棵 RHS 树成对、装载器
+   可达性检查（hirl_unreached）拒收——节点号在 .hir 文本里与发射无关
+   （hr_emit 按树结构走），只要可达树形与 M3 一致即字节恒等。
+2. **CADD 的 a = 左值地址节点**（hir_lvalue_addr 同面：标量局部=LOCAL、全局=SYM、
+   解引用=UN 外壳里的操作数地址节点）——初版误发 LOAD 值节点（ir_value），
+   cv1/cv3 发射器按 a->op 分派，LOCAL/SYM 之外的 LOAD 会掉进 cv3 解引用支错编。
+   u.slot=__cmpd 判据镜像 collect_decls 的 `n->l->k!=N_VAR`：解引用/成员等非 ID
+   左值都分配（初版漏解引用 → cv3 读 CG.LOC[-1]）。
+3. **语句/值位分档（stmt_pos）**：值位置（+/-）→ CADD/CSUB；语句位置（全算子）
+   → STORE+BIN——指针 ± 整型必须走 T0c-2 片 2b 缩放通路（CADD raw 发射不缩放，
+   `p += 3` 裸 CADD 错编）。嵌套 `s += (k += 10)`：外层语句面 STORE+BIN +
+   自更新捷径扩展（cv2 精确镜像），内层值面 CADD。
+
+消费端同批两处根修：
+
+- **cv0 落栈分支去就地 ADDI**：legacy 的 x=x±c 捷径只对寄存器常驻；落栈目标恒走
+  BIN 路径 `[LW; ADDI t1,c; ADD t0,t0,t1; SW]`——常量经新临时 load_imm、无 -c 取反
+  （BIN SUB 的常量不取负）。cv0 曾在落栈临时上就地 ADDI，`s += (k += 10)`
+  （k 落栈）差 1 条指令。
+- **装载器 __cmpd 槽落栈标记**（hirl_mark_frames）：CADD/CSUB 的 u.slot（1 基）
+  所指槽必须 spilled——cv3 以 h->off 走帧偏移，ptr(int) 槽按类型不落栈会把地址
+  暂存写进帧首（镜像 M3 collect_decls 的直接 h->spilled=1）。
+- **hir_verify T2 镜像 T0c-2 片 2b 三分支**（hv_ptr_arith_pair）：恰一侧指针/数组
+  的 ±（缩放发）、指针/数组两侧的 -（元素差发）放行；HIR 文本仅 X1 装载器路径
+  跑 hir_verify（M3 --hir 路径不跑——实证 ptr±int 语句复合在 M3 路径从未被验）。
+
+钉入（以两轨实测修正）：MODULES +test66_compound_assign（65/4/144，VM exit=65）；
+PIN 37/187/3065 → **38/191/3190**；四文件与 8 个 SYNTH 节点数去孤儿后按实测改钉
+（test69 152→148、test70 132→130、test71 127→120、test74 198→192、
+continue 28→27、复合赋值 12→11、自更新大常量 12→11、复合乘除赋值 18→16、
+减赋值 16→15、全局复合赋值 17→15、析构循环 break 42→41、循环内 switch 带
+continue 45→42）。TRV_CV_DEBUG 四处调试打印清除。

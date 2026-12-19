@@ -59,7 +59,7 @@
 | R2 | 数组、函数在值位置退化成指针 | 退化在 Lower 段完成，IR 里没有数组类型的值 |
 | R3 | 顶层限定符不进值类型 | `volatile` 记在 `H_LOAD` 与 `H_S_STORE` 的 `quals` 上 |
 | R4 | 左值就是地址值 | 取值必须显式 `H_LOAD`；存值是语句 `H_S_STORE` |
-| R5 | `H_BIN` 两操作数是同一整数类型；`H_FBIN` 两操作数同为浮点 | 对齐操作数的转换是 `H_CONV`，不在运算节点里隐含 |
+| R5 | `H_BIN` 两操作数是同一整数类型，**或 T0c-2 片 2b 的指针算术三分支（恰一侧指针/数组的 ±、指针/数组两侧的 -）**；`H_FBIN` 两操作数同为浮点 | 对齐操作数的转换是 `H_CONV`，不在运算节点里隐含 |
 | R6 | 表示不同才落 `H_CONV` 节点 | 表示相同（`H_CONV_NONE`）只改写 `ty`，由校验器核对。见未决 1 |
 | R7 | 控制流分两层：结构化语句树 + 标签与跳转（不建 CFG） | 前端产结构化节点（`H_S_IF` / `H_S_LOOP` / `H_S_SWITCH` 等）；控制流降级 pass 统一把这一层改写成 `H_S_LABEL` / `H_S_JUMP` / `H_S_BRANCH`，后端只见这三种。降级实现只有一份，C 与 C++ 两个前端共用 |
 | R8 | `_Complex` 用 `TY_COMPLEX` 表达 | 载体 struct 只出现在布局层。见未决 4 |
@@ -77,13 +77,15 @@
 | `H_FRAME` | `ty` 是指针；指向 `slots[slot].ty` 的对象 | 局部 `N_VAR`、`LocVar.off`、`SRET_BASE`（L8010） |
 | `H_ADD` / `H_SUB` | `ty` 是指针或整数；指针运算的偏移已换算成 tryte | `N_BIN` 的指针算术、`N_INDEX`、`N_MEMBER` 的偏移 |
 | `H_LOAD` | `a` 是指针；`ty` 可取值，宽度由 `ty` 决定 | 局部变量取值、`N_DEREF`、`N_INDEX`、`N_MEMBER` |
-| `H_BIN` | 两操作数整数同型，结果同型；符号性读 `ty` | `eval_bin`（L11362）的整数分支 |
+| `H_BIN` | 两操作数整数同型（私有 sub=-1/-2/-3/-4 除外，见节点表行），结果同型；符号性读 `ty` | `eval_bin`（L11362）的整数分支 |
 | `H_UN` | 一元负、按位取反、逻辑非 | `eval`（L11013）的 `N_UN` |
 | `H_FBIN` / `H_FUN` | 两操作数浮点 / 一元取负 | `emit_farith_v`（L14975）、`emit_fneg_raw`（L15053） |
 | `H_ICMP` / `H_FCMP` | 结果恒为 int | `emit_rel_u`（L10099）、`emit_fcmp_v`（L14996） |
 | `H_CONV` | `sub` 取 `HirConv`；`a` 是源，`ty` 是目标 | `eval_cast`（L11221）、`emit_fcvt_raw`（L15025）、`emit_ftruth`（L15222） |
 | `H_CALL` | `ty` 是返回类型；聚合体返回带 `sret_buf` | `eval_call`（L11976）、`sret_slot_walk`（L10051） |
 | `H_VAARG` | `a` 是 `va_list` 地址 | `N_VAARG` |
+| `H_INCDEC`（RFC-M4-03） | 值位置 ++/--：a=左值地址（H_LOCAL/H_SYM/H_MEMBER），sub=1 前置/2 后置，u.slot=±1 步长，ty=左值对象类型；结果=后置旧值/前置新值 | `hr_emit_incdec_val`（语句位置同一序列 + 结果寄存器） |
+| `H_BIN` 私有 sub（X1-test66） | sub=-3 复合-值（CADD）/-4 复合-操作数（CSUB）：a=左值地址节点（LOCAL/SYM/解引用地址），b=右操作数，ty=左值对象类型，u.slot=__cmpd 槽 1 基（var 左值=0）；发射器按 a->op 分派 cv0（寄存器常驻就地）/落栈（常量经新临时）/cv1（全局两段式）/cv3（解引用 __cmpd「地址只求一次」） | `hr_emit_compound_raw`（X1-test66 批） |
 
 ### 4.2 转换种类（`HirConv`，7 种）
 
@@ -142,7 +144,7 @@
 | 编号 | 规则 | 对应的既有欠账 |
 |---|---|---|
 | T1 | 每个值节点 `ty` 非空，不是 `TY_ERROR`、数组、函数或不完整类型；void 只许是 `H_CALL` 的结果类型（弃值调用），其余值节点带 void 违规（T0b-1 立：C 前端把 void 函数的调用降低成 ty=void 的 `H_CALL`） | —— |
-| T2 | `H_BIN` 两操作数整数同型；移位的右操作数是整数即可 | —— |
+| T2 | `H_BIN` 两操作数整数同型（或片 2b 指针算术三分支，X1-test66 批镜像发射器判据）；移位的右操作数是整数即可 | —— |
 | T3 | `H_FBIN`、`H_FCMP` 两操作数同为浮点 | —— |
 | T4 | `H_ICMP` 两操作数同型（整数或指针）；比较结果恒为 int | DEF-FCMP-TYPE-01 的类 |
 | T5 | `H_CONV` 经 `hir_conv_classify` 判合法；`NONE` 种类必须真的表示相同 | 两条 NARROW 缺陷的类 |
