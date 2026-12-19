@@ -587,12 +587,12 @@ int ir_gate_expr(IrFn *f, Node *e) {
             int lk = g_value(f, e->a, &lty, &st);
             if (lk == LVK_LOCAL || lk == LVK_GLOBAL) {
                 G_REQ(g_kind(lty) == TY_INT || g_kind(lty) == TY_CHAR || g_kind(lty) == TY_PTR,
-                      "值位置复合赋值的左值类型不是 int/char/指针");
+                    "值位置复合赋值的左值类型不是 int/char/指针");
                 G_REQ(!type_is_volatile(lty), "volatile 值位置复合赋值左值");
                 return ir_gate_expr(f, e->b);
             }
             G_REQ(e->a->k == NK_UN && e->a->s && !strcmp(e->a->s, "*"),
-                  "值位置复合赋值的左值不是局部/全局/解引用");
+                "值位置复合赋值的左值不是局部/全局/解引用");
             return ir_gate_expr(f, e->a->a) && ir_gate_expr(f, e->b);
         }
         return g_no("值位置的赋值、new 等表达式种类");

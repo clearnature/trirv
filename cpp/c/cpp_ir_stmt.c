@@ -343,7 +343,8 @@ static int ir_hoist_one(IrFn *f, int root, Node *h) {
                hirl_sret_walk 统一配槽（与 NK_COPYINIT 的 init-from-sret-call 同形）。
                重载算子的 `a + b` 物化节点是 NK_BIN（带 ->call 注记）——降到其算子调用。 */
             Node *ce = (e->k == NK_FREECALL || e->k == NK_METHODCALL)
-                ? e : ((e->k == NK_BIN && e->call) ? e->call : NULL);
+                ? e
+                : ((e->k == NK_BIN && e->call) ? e->call : NULL);
             if (!ce) {
                 ir_fail("按值物化的类类型临时量"); /* struct X tn; tn = expr; 是聚合体拷贝 */
                 return root;
@@ -1150,8 +1151,7 @@ void ir_emit_ctors(Sema *S, Node *cd, Scope *root) {
                     break;
                 }
                 bcallee = ir_sym(&f, l_ctor_fname(st->s2, st->sig), "ptr(void)");
-                rt = ir_chain(&f, rt, ir_node(&f, "EVAL", "-", "-", -1, 0,
-                    ir_call_node(&f, "void", bcallee, bargs, bn), -1, -1));
+                rt = ir_chain(&f, rt, ir_node(&f, "EVAL", "-", "-", -1, 0, ir_call_node(&f, "void", bcallee, bargs, bn), -1, -1));
                 continue;
             }
             if (st->f1 != SP_SCALAR) {

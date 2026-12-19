@@ -378,7 +378,7 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
         }
         o = ir_expr(f, e->a, 0); /* 左值一次求值——值面 CADD/CSUB、语句面复合、普通 STORE 三分支全复用这一份 IrVal（多求一遍必出孤儿节点） */
         ir_use(f, &o);
-        {   /* 赋值的 RHS 恒是值语境（test66 小批：外层语句的 stmt_pos 不得传进 RHS——
+        { /* 赋值的 RHS 恒是值语境（test66 小批：外层语句的 stmt_pos 不得传进 RHS——
                内层复合因此在值语境降级；e->a/e->b 各只求值一次） */
             int sp_old = f->lc.stmt_pos;
             f->lc.stmt_pos = 0;
@@ -389,8 +389,7 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
         if (IR_FAILED) {
             return ir_make(-1, IRV_RVAL, o.ty);
         }
-        if (e->s && !f->lc.stmt_pos
-            && (strcmp(e->s, "+") == 0 || strcmp(e->s, "-") == 0)) {
+        if (e->s && !f->lc.stmt_pos && (strcmp(e->s, "+") == 0 || strcmp(e->s, "-") == 0)) {
             /* test66 小批：值位置复合赋值（+/-）→ CADD/CSUB，镜像 M3 hr_lower 的
              * test66 支：a=左值地址节点（hir_lvalue_addr 同面——标量局部=LOCAL、
              * 全局=SYM、解引用=UN 外壳里的操作数地址节点）；b=右操作数值；
@@ -426,9 +425,9 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
                 return ir_make(-1, IRV_RVAL, o.ty);
             }
             return ir_make(ir_node(f, strcmp(e->s, "+") == 0 ? "CADD" : "CSUB",
-                                   strcmp(e->s, "+") == 0 ? "-3" : "-4",
-                                   ir_type_tok(cty), slot_id + 1, 0, a2, b, -1),
-                           IRV_RVAL, cty);
+                               strcmp(e->s, "+") == 0 ? "-3" : "-4",
+                               ir_type_tok(cty), slot_id + 1, 0, a2, b, -1),
+                IRV_RVAL, cty);
         }
         if (e->s) {
             /* 复合赋值（语句位置，全算子）：降级文本是 (la op= lb)，C 前端按 STORE(左值, BIN(op, 左值的值, 右值)) 降低——
@@ -495,25 +494,26 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
     }
     case NK_INCDEC: /* RFC-M4-03：值位置 ++/-- → H_INCDEC（a=左值地址、sub=1 前置/2 后置、
                      * u.slot=±1 步长——与语句位置 EVAL 同编码，取址面同 ir_expr_stmt） */
-        {
-            IrVal lv;
-            int lvid;
-            lv = ir_expr(f, e->a, 0);
-            if (IR_FAILED) {
-                return ir_make(-1, IRV_RVAL, ity);
-            }
-            if (lv.lv == IRV_LOCAL) {
-                lvid = ir_use(f, &lv);
-            } else if (lv.lv == IRV_ADDR) {
-                lvid = lv.id;
-            } else {
-                ir_fail("++/-- 的左值不是可寻址存储");
-                return ir_make(-1, IRV_RVAL, ity);
-            }
-            return ir_make(ir_node(f, "INCDEC", e->f1 ? "2" : "1",
-                                  ir_type_tok(lv.ty), e->s && !strcmp(e->s, "--") ? -1 : 1,
-                                  0, lvid, -1, -1), IRV_RVAL, lv.ty);
+    {
+        IrVal lv;
+        int lvid;
+        lv = ir_expr(f, e->a, 0);
+        if (IR_FAILED) {
+            return ir_make(-1, IRV_RVAL, ity);
         }
+        if (lv.lv == IRV_LOCAL) {
+            lvid = ir_use(f, &lv);
+        } else if (lv.lv == IRV_ADDR) {
+            lvid = lv.id;
+        } else {
+            ir_fail("++/-- 的左值不是可寻址存储");
+            return ir_make(-1, IRV_RVAL, ity);
+        }
+        return ir_make(ir_node(f, "INCDEC", e->f1 ? "2" : "1",
+                           ir_type_tok(lv.ty), e->s && !strcmp(e->s, "--") ? -1 : 1,
+                           0, lvid, -1, -1),
+            IRV_RVAL, lv.ty);
+    }
     case NK_BIN:
         if (e->call) {
             return ir_expr(f, e->call, want_ref);
