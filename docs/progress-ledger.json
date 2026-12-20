@@ -5638,7 +5638,7 @@
  },
   {
    "batch": "H1（2026-12-20）：DEF-HIR-LOOPIDX-SUM-01（矩阵 #103）——hr_emit_ptrarith 在元素大小为 1（char 系指针）时跳过乘法块，而索引寄存器 t 只在乘法块里赋值、块外停在目标临时寄存器 d，`s + i` 发成 `ADD d, base, d`（TRV_HIR_EXPR=1 才可达的静默错编）。修法：t 取 idx（镜像 eval_bin 的通用尾 ADD d,a,b）。实害 5 份文件 12 处（cc/guest_mem.c、cc/musl.c、cc/bchar_libc.c 的 strchr 一族，cc/cc.c 的 pp_lexnorm×2 / pp_tail_funclike / typeof_align_ok，cpp/c/cpp_lexer.c 的 substr_dup）全部 VM 实跑确认错值；cc.c 的 decl_container_init 24 行差异另判为等价指令选择（sizeof(char*)*64：倍增链对 MUL，值同）。锁：新增 tests/hir_ptrarith.py（34 例形态矩阵 + 五份实害文件；宿主 / 模式 0 / IR 路径三列 VM 退出码 + 两轨 .trvo 逐字节 + HIRFN 防真空；--red 回退修复必红），HEAD 上 209 PASS / 64 FAIL（矩阵 26/34 错值）→ 修复后 273/0；共用小件 tests/_hir_probe.py；登记全量车道。定向链：hir_dual 1141/0、x1_preflight 77 文件 513/513 两轨不等 0、cpp_ir_dual 2006/0、diffid 53 例 52/0 + 4/0 + ASan 0、selfhost_build PASS、L3 固定点（29/0 ×2，stage2 ≡ stage1）",
-   "commit": "本笔（H1）",
+   "commit": "ef2e857",
    "src_sha256_16": "554753331e8233bf",
    "lines": 20411,
    "ratchet": {
@@ -5651,20 +5651,29 @@
    "heap_peak_tryte": 23189148,
    "heap_note": "本笔实测 23,189,148 = 46.1%（较账本末条 23,188,977 +171 tryte，brk 布局时序量级；行数 20,409 → 20,411 = 改 1 行加注释 3 行，无新分配路径；远低于单批净增 100k 停报线）。距 48% 线（24,127,733）余 938,585 tryte；距 48.5% 线（24,379,064）余 1,189,916 tryte。",
    "full_gate": {
-    "when": "推送时的 pre-push 全量（隔离 worktree）",
-    "status": "pending",
-    "note": "本笔提交时只跑定向链 + 提交钩子快车道；全量待用户下达推送指令后补"
+    "when": "pre-push",
+    "suites": 248,
+    "pass": 248,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 670.2,
+    "log": "tmp/routeb/step9/push41/tmp/push-full-20261220-230339.log",
+    "verdict": "四笔一起推（段 41，75e6536..b6013f4）：一次 pre-push 全量 248 套 670.2s 248/0（干净检出的隔离 worktree，冷缓存，无环境性 SKIP）；本笔提交钩子快车道 227 套；定向链 hir_ptrarith 273/0、diffid 52/0 + 4/4 + ASan 0、L3 固定点",
+    "status": "pass"
    },
    "push": {
-    "remote_sha": "75e6536",
+    "remote_sha": "b6013f4",
     "time": "2026-12-20",
-    "scope": "本地提交，未推（等用户推送指令）"
+    "scope": "修复批次四笔（H1 ef2e857 / H3 7150c6c / H2 320df03 / 文档收尾 b6013f4）+ 段 41 回填笔（docs-only）"
    },
    "decision": "承接用户 2026-12-20 裁决的修复批次 H1 → H3 → H2（H3 先于 H2：趁准入判据还坏着拿它当活红锁，证明 lowering 失败必须整函数回退；H2 的红锁再在准入层证明坏判据改后直接拒收）。每批独立提交、改前必红改后必绿；堆触 48%、单批净增 >100k 或需扩 IR 节点即停报。"
   },
   {
    "batch": "H3（2026-12-20）：DEF-HIR-DROP-NULLSTMT-01（矩阵 #105，新登记）——C 前端 IR 路径的语句 lowering 失败时返回空，此前四处把空当成别的东西：赋值分支把空值塞进存储节点（发射器崩溃 = #104 的段错误表现）、return 分支把空值当成不带值的 return、块循环把空子树当空语句跳过、if 的 else 支降不下去与「没有 else」不分（红锁抓出的第四处）——后三种是静默错编：语句被整条丢掉、函数照发、裁决照报走了 IR。修法：lowering 失败 <=> 空，空一路回传到函数入口；gen_tree_body_via_hir 失败返回 0、入口改走旧路径（此前树为空时函数体被发成空、仍记走了 IR）；发射前结构校验（hr_tree_struct_bad / hr_val_struct_bad，违规 = 内部错误、不出产物）；STATS 下 HIRFB <函数名> 记「准入放行却降不下去」。触发源（准入判据在循环里提前 return，DEF-HIR-ADMIT-EARLYRET-01）留 H2 修，本笔拿它当活红锁。锁：tests/hir_fallback.py 12 例 + 4 对照，H1 树上 114 PASS / 42 FAIL（两崩、一内部错、九静默返 0）→ 156/0；--red 六变异（四处修复各回退 + 结构校验关掉的组合）必红；登记全量车道。扫掠（tests/corpus、tests/matrix、cc/*.c、cpp/c/*.c 共 106 份可编）：两轨逐字节相同 105（修复前 100；只剩 cc.c 的 decl_container_init 等价差异），2,010 个函数里「准入放行却降不下去」只剩真实实例 p_classdef 一例。定向链：hir_ptrarith 273/0、hir_dual 1141/0、x1_preflight 77 文件 513/513 两轨不等 0、cpp_ir_dual 2006/0、diffid 53 例 52/0 + 4/0 + ASan 0、selfhost_build PASS、L3 固定点（29/0 ×2，stage2 ≡ stage1）",
-   "commit": "本笔（H3）",
+   "commit": "7150c6c",
    "src_sha256_16": "93dd57bb3dcd6618",
    "lines": 20495,
    "ratchet": {
@@ -5677,20 +5686,29 @@
    "heap_peak_tryte": 23346189,
    "heap_note": "本笔实测 23,346,189 = 46.4%（较 H1 的 23,189,148 +157,041 tryte，超过单批 100k 停报线，已停报；用户 2026-12-20 裁决接受：用 157k 换掉「任何准入漏洞都会变成静默丢语句」的结构性缺口）。增量几乎全在解析完成点（+150,381）：净增 84 行 ≈ 1,870 tryte/行，纯代码体量成本，无新分配路径。距 48% 触发线（24,127,733）余 781,544 tryte（1.55 点）；距 48.5% 暂停带（24,379,064）余 1,032,875 tryte（2.05 点）。按 1,870 tryte/行计，到 48% 触发线只剩约 418 行净增空间（到 48.5% 约 552 行）。H3 结构校验器表驱动瘦身（候选省 25–40 行）记入堆补偿候选池。",
    "full_gate": {
-    "when": "推送时的 pre-push 全量（隔离 worktree）",
-    "status": "pending",
-    "note": "本笔提交时只跑定向链 + 提交钩子快车道；全量待用户下达推送指令后补"
+    "when": "pre-push",
+    "suites": 248,
+    "pass": 248,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 670.2,
+    "log": "tmp/routeb/step9/push41/tmp/push-full-20261220-230339.log",
+    "verdict": "四笔一起推（段 41，75e6536..b6013f4）：一次 pre-push 全量 248 套 670.2s 248/0（干净检出的隔离 worktree，冷缓存，无环境性 SKIP）；本笔提交钩子快车道 228 套 344.6s 228/0；定向链 hir_dual 1141/0、x1_preflight 513/513、cpp_ir_dual 2006/0、diffid 52/0 + 4/4 + ASan 0、L3 固定点",
+    "status": "pass"
    },
    "push": {
-    "remote_sha": "75e6536",
+    "remote_sha": "b6013f4",
     "time": "2026-12-20",
-    "scope": "本地提交，未推（等用户推送指令）"
+    "scope": "修复批次四笔（H1 ef2e857 / H3 7150c6c / H2 320df03 / 文档收尾 b6013f4）+ 段 41 回填笔（docs-only）"
    },
    "decision": "承接用户 2026-12-20 裁决：选方案一，接受本笔堆增量（23,346,189 tryte = 46.4%），直接提交、接着推进 H2。用户同时点出：真正的警钟在后续 Wave 2 的净行预算（约 1,870 tryte/行），拉升一般 C 覆盖率时必须同步做减法或先解流式 / 堆墙。"
   },
   {
    "batch": "H2（2026-12-20）：DEF-HIR-ADMIT-EARLYRET-01（矩阵 #106，新登记）——C 前端 IR 路径准入判据的三处漏检（人工通读判据区核出，不只靠正则）：hir_call_fast_ok 在「局部数组实参」分支直接 return 整个调用的结论、后面的实参不再检查；hir_decl_stmt_ok 在多声明符声明里遇到聚合体带调用 / 变量初值就 return 整条声明的结论；hir_agg_copy_rhs_ok 对返回聚合体的调用作拷贝右值只核返回类型、不核实参。它是 #104 / #105 的触发源——后续实参是字符串字面量时 hr_lower 没有对应分支，落进末尾的二元分支对空节点递归而崩（rc −11）。修法：两处改成「这一项合格就 continue」，聚合体拷贝右值补调 hir_call_fast_ok；hr_lower 入口判空 + 非二元节点显式返回空（cc.c +20/−7，净 13 行，无新机制）。契约：回退只发生在准入层（HIRFB 清单必须为空）。锁：tests/hir_fallback.py 扩到 17 例失败形态 + 5 对照 + 准入层 42 例（四种语句去向 × 五种实参形态 + 全部用例；判据 = 编译干净、无 HIRFB、准入结论等于期望），H3 树上 211 PASS / 46 FAIL（25 处崩溃形态 + 21 处 HIRFB）→ 257/0；--red 十变异必红——lowering 组六变异改为「连带重开准入漏洞」：准入修好后这些输入在准入层就被拒、单回退 lowering 守卫够不着（首轮自证 6/6 没抓到），H3 的回退是准入再放开时的安全网，红锁必须在这个前提下证明；准入组四变异（三处各回退一处 + 组合回退恢复崩溃）。扫掠 106 份 2,010 函数：HIRFB 1 → 0，IR 路径 607 不变（无误拒），两轨逐字节相同 105/106（唯一例外仍是 cc.c 的 decl_container_init 等价差异）。定向链：hir_ptrarith 273/0、hir_dual 1141/0、x1_preflight 77 文件 513/513 两轨不等 0、cpp_ir_dual 2006/0、diffid 53 例 52/0 + 4/4 + ASan 0、selfhost_build PASS、L3 固定点（stage1 / stage2 电池 29/0 ×2，stage2 ≡ stage1）",
-   "commit": "本笔（H2）",
+   "commit": "320df03",
    "src_sha256_16": "145cb6617fa73b16",
    "lines": 20508,
    "ratchet": {
@@ -5703,14 +5721,23 @@
    "heap_peak_tryte": 23346936,
    "heap_note": "本笔实测 23,346,936 = 46.4%（较 H3 的 23,346,189 仅 +747 tryte：净增 13 行没有跨过堆台阶——brk 高水位按大请求分块，1,870 tryte/行只是均值，实际是台阶状），远低于单批 100k 停报线与 48% 触发线。距 48% 触发线（24,127,733）余 780,797 tryte（1.55 点）；距 48.5% 暂停带（24,379,064）余 1,032,128 tryte（2.05 点）。解析完成点 17,678,790（35.2%）。",
    "full_gate": {
-    "when": "推送时的 pre-push 全量（隔离 worktree）",
-    "status": "pending",
-    "note": "本笔提交时只跑定向链 + 提交钩子快车道；全量待用户下达推送指令后补"
+    "when": "pre-push",
+    "suites": 248,
+    "pass": 248,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 670.2,
+    "log": "tmp/routeb/step9/push41/tmp/push-full-20261220-230339.log",
+    "verdict": "四笔一起推（段 41，75e6536..b6013f4）：一次 pre-push 全量 248 套 670.2s 248/0（干净检出的隔离 worktree，冷缓存，无环境性 SKIP）；本笔提交钩子快车道 228 套 348.1s 228/0；定向链 hir_ptrarith 273/0、hir_dual 1141/0、x1_preflight 513/513、cpp_ir_dual 2006/0、diffid 52/0 + 4/4 + ASan 0、L3 固定点",
+    "status": "pass"
    },
    "push": {
-    "remote_sha": "75e6536",
+    "remote_sha": "b6013f4",
     "time": "2026-12-20",
-    "scope": "本地提交，未推（等用户推送指令）"
+    "scope": "修复批次四笔（H1 ef2e857 / H3 7150c6c / H2 320df03 / 文档收尾 b6013f4）+ 段 41 回填笔（docs-only）"
    },
    "decision": "承接用户 2026-12-20 裁决：H2 不多加 cc.c 代码，优先复用 H3 的 HIRFB 行做准入层证据，TRV_HIR_STRICT 仅确需才加且极简——本笔未加该开关。六波次 / 27 个原子任务的波次计划按硬原则执行（1 个原子任务 = 1 类动作 = 1 笔独立可回滚提交；凡动 cc.c 不与 docs 或新特性混编），修复批次（H1 / H3 / H2 + 一笔文档收尾）做完即停手等推送指令；暂不接一般 C 双轨扫掠常态门禁（W1.6），不回 T2-b-3。"
   }
