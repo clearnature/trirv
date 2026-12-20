@@ -889,11 +889,18 @@ static int ir_recv(IrFn *f, Node *o) {
         if (o->ref_kind == RK_MEMBER) {
             ir_check_owner(c, o->owner);
             if (o->sty && type_kind(o->sty) == TY_PTR) {
+                IrVal mv;
+
                 base = ir_member_base(f, ir_this(f), c->cls, o->owner);
                 if (IR_FAILED || base < 0) {
                     return -1;
                 }
-                return ir_member(f, base, o->owner, o->s, o->sty).id;
+                /* 指针成员的接收者 = 成员的**值**（降级 `m(this_->p)`：LOAD(MEMBER)），不是成员地址。
+                   DEF-X1-PMEMBER-RECV-01：此前返回 ir_member(...).id（IRV_ADDR 的地址节点），被调方拿到
+                   的是 `&this_->p`——虚调用把指针值当 vptr（exit 0 对 20）、读成员读到别处；被调方不碰
+                   this_ 时字节不同而 exit 碰巧对。显式对象形 `t.p->m()` 走下面的 NK_MEMBER 分支，一直是对的。 */
+                mv = ir_member(f, base, o->owner, o->s, o->sty);
+                return ir_value(f, &mv);
             }
             return ir_this(f);
         }

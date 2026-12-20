@@ -565,6 +565,21 @@ SYNTH += [
      "class D : public C { public: int f() { C* q = this->p; return q->g; } };\n"
      "int main() { D a; D b; a.p = &b; b.p = &b; b.g = 7; return a.f(); }\n", 7, 4, 53),
 ]
+# DEF-X1-PMEMBER-RECV-01（2026-12-20，X1-T2-b-2a 实现期的补充探针核出；**单继承即有**，HEAD 基线二进制复现）：
+#   方法体内用指针成员作调用接收者 `p->m()`——降级 C 是 `m(this_->p)`（成员的**值**），X1 的 ir_recv 对
+#   「隐式 this 的指针成员」返回了成员**地址**（MEMBER 节点，少一层 LOAD）。被调方只要碰 this_ 就静默算错：
+#   虚调用把指针值当 vptr（exit 0 对 20）；读成员读到别处（7 → 18、18 → 36）。不碰 this_ 时字节不同、exit 碰巧对，
+#   所以双轨对拍一直没红。显式对象形 `t.p->m()`（NK_MEMBER 接收者）一直是对的；既有 SYNTH「继承指针成员」只读成员值，
+#   没在它上面调用。三例 = 虚调用 / 非虚读成员 / 非虚写成员（void 方法 + 实参）。
+SYNTH += [
+    ("指针成员作虚调用接收者", "class B { public: virtual int fb() { return 2; } };\nclass D : public B { public: int fb() { return 20; } };\n"
+     "class T { public: B* p; int g() { return p->fb(); } };\nint main() { D d; T t; t.p = &d; return t.g(); }\n", 20, 7, 82),
+    ("指针成员作非虚接收者（被调读成员）", "class B { public: int x; int gbx() { return x; } };\n"
+     "class T { public: B* p; int g() { return p->gbx(); } };\nint main() { B b; b.x = 7; T t; t.p = &b; return t.g(); }\n", 7, 5, 40),
+    ("指针成员作非虚接收者（被调写成员）", "class B { public: int y; void sety(int v) { y = v; } int gety() { return y; } };\n"
+     "class T { public: B* p; void set(int v) { p->sety(v); } };\nint main() { B b; T t; t.p = &b; t.set(9); return b.y + b.gety(); }\n",
+     18, 6, 50),
+]
 
 OUT_OF_SCOPE = [
     ("try/catch", "int main() { try { return 1; } catch (...) { return 2; } }"),
