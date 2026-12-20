@@ -11,12 +11,12 @@
 | `cpp_ir_gate.c` | LINK | link error: undefined reference to 'ir_fail' (in ir_gate_fail) |
 | `cpp_ir_stmt.c` | LINK | link error: undefined reference to 'ir_expr' (in ir_val) |
 | `cpp_lexer.c` | LINK | link error: undefined reference to 'fprintf' (in lex_error) |
-| `cpp_lower_call.c` | LINK | link error: undefined reference to 'strcmp' (in l_this_member) |
+| `cpp_lower_call.c` | LINK | link error: undefined reference to 'l_base_path' (in cls_path) |
 | `cpp_lower_ctor.c` | LINK | link error: undefined reference to 'lo_strdup' (in ctor_join_params) |
 | `cpp_lower_eh.c` | LINK | link error: undefined reference to 'l_bug' (in l_eh_frame_end) |
 | `cpp_lower_eh_stmt.c` | LINK | link error: undefined reference to 'sema_find_class' (in l_eh_new_cleanup) |
 | `cpp_lower_emit.c` | LINK | link error: undefined reference to 'malloc' (in lo_alloc) |
-| `cpp_lower_expr.c` | LINK | link error: undefined reference to 'lo_strdup' (in l_expr) |
+| `cpp_lower_expr.c` | LINK | link error: undefined reference to 'strcmp' (in l_upcast_expr) |
 | `cpp_lower_globals.c` | LINK | link error: undefined reference to 'memset' (in emit_globals) |
 | `cpp_lower_meta.c` | LINK | link error: undefined reference to 'calloc' (in l_class_order) |
 | `cpp_lower_stmt.c` | LINK | link error: undefined reference to 'calloc' (in l_dtor_child) |
@@ -45,7 +45,7 @@
 | `cpp_sema_find.c` | LINK | link error: undefined reference to 'sema_find_class' (in find_ci_of) |
 | `cpp_sema_mat.c` | LINK | link error: undefined reference to 'ctype_int' (in mat_expr) |
 | `cpp_sema_op.c` | LINK | link error: undefined reference to 'strcmp' (in sema_guard_access) |
-| `cpp_sema_rewrite.c` | LINK | link error: undefined reference to 'strcmp' (in name_in_visible) |
+| `cpp_sema_rewrite.c` | LINK | link error: undefined reference to 'sema_find_class' (in sema_rewrite_this) |
 | `cpp_sema_special.c` | LINK | link error: undefined reference to 'malloc' (in arg_wrap) |
 | `cpp_sema_stmt.c` | LINK | link error: undefined reference to 'ast_count' (in fill_ctor_defaults) |
 | `cpp_sema_tmpl2.c` | LINK | link error: undefined reference to 'strcmp' (in ty_flat_parse) |
