@@ -164,6 +164,16 @@ const char *l_store_find(LowerCtx *c, const char *name) {
     return NULL;
 }
 
+/* 局部声明的名字同时登记 sema 作用域与存储表（存储名 = 源码名）。DEF-LOWER-STORE-SHADOW-01
+ * （X1-T2-b-2 实现期核出，单继承即有）：存储表此前只登记 RAII 对象（存储名 __raii_N_<name>），
+ * 普通声明与 catch 形参只在作用域里——内层同名声明挡不住 l_store_find 向外找到外层 RAII 存储，
+ * 文本指向外层对象（`T k(5); { int k = 7; return k; }` 发成 return __raii_1_k：VM 27 对宿主 7）。
+ * X1 的名字查找用同一张表，两轨字节相同、一起错。 */
+void l_decl_local(LowerCtx *c, const char *name, CType *ty) {
+    sema_sc_declare(c->sc, name, ty);
+    l_store_declare(c, name, name);
+}
+
 static int LRET_SEQ;
 
 /* 拷贝初始化对象纳入 RAII 析构序列（2026-12-05：曾从不登记——`X b = a;` 退出
@@ -261,7 +271,7 @@ static char *hoist_pre(Node *s, LowerCtx *c) {
 char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
     switch (s->k) {
     case NK_VARDECL: {
-        sema_sc_declare(c->sc, s->s, s->ty);   /* Python 先登记再发射 */
+        l_decl_local(c, s->s, s->ty);   /* Python 先登记再发射；同时登记存储表（l_decl_local） */
         if (s->ty && ctype_is_ref(s->ty)) {
             /* 类类型引用=struct 前缀（type_c）：type_name 丢前缀时 trirv_cc
              * 不识该类型，后续成员访问失败（2026-12-05 s22 探针实证） */
@@ -379,7 +389,7 @@ char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
     }
     case NK_COPYINIT: {
         char *cf = l_flat(s->s);
-        sema_sc_declare(c->sc, s->s2, s->ty);
+        l_decl_local(c, s->s2, s->ty);
         if (s->a && s->a->k == NK_FREECALL && s->a->sig &&
             s->a->sig->k == NK_CTOR) {
             char *args = l_value_args(s->a->items, s->a->sig, c);

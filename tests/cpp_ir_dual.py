@@ -562,6 +562,24 @@ MB_SYNTH = [
 MB_SRC = {c[0]: c[1] for c in cpp_mode0_golden.CASES}
 SYNTH += [("多基 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in MB_SYNTH]
 
+# DEF-LOWER-STORE-SHADOW-01（2026-12-20，X1-T2-b-2 实现期核出；**单继承、无异常**）：降级的「名字 → 存储名」表
+# （l_store_find 的 store 链）只登记 RAII 对象（__raii_N_<name>），普通声明与 catch 形参只在 sema 作用域里——
+# 内层同名声明挡不住向外找，文本指向外层对象（`T k(5); { int k = 7; return k; }` 发成 return __raii_1_k：
+# VM 27 对宿主 7）。X1 的名字查找用同一张表：三种形态两轨字节相同、一起错；另四种被 C 前端对错误文本的回退
+# 挡成一致拒。修法 = 每个声明在所在层登记 store（l_decl_local；模式 0 两套语句降级器 + X1），X1 的 for 条件
+# 门禁挪到初始化语句之后（同名时外层 RAII 存储曾被当成循环变量的类型）。模式 0 三面在 cpp_mode0_golden；
+# 这里钉两轨字节 + 裁决器全走 HIR + 节点数。catch 形参面 X1 不含 EH，只在黄金里。
+SH_SYNTH = [
+    ("sh_scalar", 7, 2, 18),
+    ("sh_ptr", 9, 2, 19),
+    ("sh_ref", 9, 2, 19),
+    ("sh_for", 3, 2, 34),
+    ("sh_write_then_read", 5, 2, 24),
+    ("sh_after_block", 12, 2, 27),
+    ("sh_in_method", 7, 4, 30),
+]
+SYNTH += [("遮蔽 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in SH_SYNTH]
+
 # X1 布局镜像顺带根修的单继承面（模式 0 本来就对；X1 此前静默错编或被装载器拒收）：
 #   嵌套空基尺寸：class E {}; class B : E { int b; }; class C : B { int c; } 的 C 结构体 = 27，
 #     X1 的 ir_c_size 只给直接空基 +9（new C 分配 18，写 c 越过堆块）——DEF-X1-NESTED-EMPTY-01

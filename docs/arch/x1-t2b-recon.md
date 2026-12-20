@@ -366,5 +366,11 @@ MEMBER 基址上仍是 C 前端的形态（风险 3 不成立，字节恒等）�
   匹配 helper 的形状，动冻结的 Python oracle。没有门禁钉（#88 的 catch 红锁只在臂里返回常量）。
   **DEF-EH-CATCH-POLY-01 开放**——按多态类型的引用 `catch (T& x)`，降级 C 引用虚类没有的 `T_tiid`，编不出；单继承即有，另案
   （匹配 helper 要改成比 `vptr->__ti`，动冻结的 Python oracle）。
+  **DEF-LOWER-STORE-SHADOW-01 已修**（单独成笔；给 #88 铺 catch 对照例时踩到，矩阵 #91；**单继承、无异常**）——降级的
+  「名字 → 存储名」表（`l_store_find` 的 store 链）只登记 RAII 对象，普通声明 / catch 形参只在 sema 作用域：内层同名声明
+  被解析到外层 RAII 存储。`T k(5); { int k = 7; return k; }` 发成 `return __raii_1_k`（VM 27 对宿主 7）；七种形态全部
+  静默算错，catch 形参同名则编不出。X1 用同一张表：三种形态两轨字节相同、一起错。修法 = `l_decl_local`（声明同时登记
+  作用域与 store），模式 0 两套语句降级器与 X1 的声明处全换；X1 的 for 条件门禁挪到初始化语句之后。红锁黄金 82 → 90 例
+  （359/0）+ `cpp_ir_dual` SYNTH +7。
 - 模式 0 给「基 i>0 自带多态基」的类发**两张**同址附加表（`class D : public VA, public C`（`C : public VB`）：`D_vt1` 路径 `[1]`、
   `D_vt3` 路径 `[1,0]`，内容相同、后写覆盖先写）。冗余但无错；X1 按 `l_extra_vts` 同序镜像以保字节恒等，不在此批处理。

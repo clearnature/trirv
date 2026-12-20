@@ -614,7 +614,7 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
                 return root;
             }
         }
-        sema_sc_declare(c->sc, s->s, s->ty); /* 与 l_stmt1 同：先登记再发射 */
+        l_decl_local(c, s->s, s->ty); /* 与 l_stmt1 同：先登记再发射（作用域 + 存储表） */
         dty = ir_decl_ty(s->ty);
         slot = ir_new_slot(f, s->s, dty);
         if (slot < 0) {
@@ -810,10 +810,6 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
         IrScopeSave sv;
         int init = -1, cond, body, step, lp;
 
-        if (s->b && !ir_gate_cond(f, s->b)) { /* 没有条件时降级文本写 1，恒可降级 */
-            ir_gate_fail();
-            return root;
-        }
         /* fc：初始化作用域 = break 边界；初始化是一条语句（声明或表达式语句），排在循环之前 */
         if (!ir_scope_push(f, &sv, 1, 0)) {
             return root;
@@ -824,6 +820,13 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
             } else {
                 init = ir_stmt1(f, -1, s->a, is_const);
             }
+        }
+        /* 条件的门禁排在初始化语句之后（与 l_stmt1 NK_FOR 的求值序同：初始化 → 条件 → 步骤 → 体）：
+           初始化可以带声明（for (int i = 0; i < n; i++)），条件里的名字要在初始化作用域里解析。
+           DEF-LOWER-STORE-SHADOW-01：此前先判条件，存储表补全后，同名的外层 RAII 存储被当成 i */
+        if (s->b && !ir_gate_cond(f, s->b)) { /* 没有条件时降级文本写 1，恒可降级 */
+            ir_gate_fail();
+            return root;
         }
         cond = s->b ? ir_val(f, s->b) : ir_const(f, 1); /* 没有条件：降级文本写 1 */
         body = ir_body_scope(f, s->d, is_const, 0, 1); /* 体 = continue 边界 */
@@ -881,7 +884,7 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
         int slot, callee, args[IR_MAXARGS];
         int nargs = 0;
 
-        sema_sc_declare(c->sc, s->s2, s->ty);
+        l_decl_local(c, s->s2, s->ty);
         if (!ci || !s->s2) {
             ir_bug("拷贝初始化的类未登记");
         }

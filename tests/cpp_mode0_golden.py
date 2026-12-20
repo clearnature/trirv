@@ -16,6 +16,8 @@
   DEF-MB-SLICE-01            类值切片到位 i>0 基子对象：未实现，E0 止血（此前静默算错）
   DEF-MB-ISANCESTOR-01       l_is_ancestor 只沿位 0 链：dynamic_cast<T*> 的可接受集、catch (T&) 的匹配集
                              漏掉经位 i>0 基继承的派生类（合法转换判成失败 / 异常落到后面的臂）
+  DEF-LOWER-STORE-SHADOW-01  降级的存储表只登记 RAII 对象：内层同名普通声明 / catch 形参被解析到外层 RAII 存储
+                             （T k(5); { int k = 7; return k; } → return __raii_1_k；单继承、无异常，静默算错）
 
 契约：每一例降级 C 必须被 trirv_cc 接受，且三面同值——
   ① VM exit == 手算期望（行尾注释是算式；入库前经宿主 clang++ 复核，手算错过的地方以宿主为准更正）；
@@ -514,6 +516,43 @@ CASES = [
      "class K : public VA, public T { public: K() : T(5) {} };\n"
      "int main() { K k; try { throw k; } catch (K& r) { return r.c; } catch (...) { return 99; } return 0; }\n",
      5),           # 对照：精确类型命中（修复前就对）
+    # DEF-LOWER-STORE-SHADOW-01（单继承、无多基）：降级的「名字 → 存储名」表（store 链）只登记 RAII 对象
+    # （`__raii_N_<name>`），普通声明和 catch 形参只登记 sema 作用域。内层声明与外层 RAII 对象同名时，
+    # l_store_find 按源码名向外找到外层存储——内层声明不可见，文本指向外层对象：静默算错，或编不出。
+    # X1 用同一张表：三种形态两轨字节相同、一起错。修复 = 每个声明在所在层登记 store。
+    ("sh_scalar",
+     "class T { public: int c; T(int v) : c(v) {} };\n"
+     "int main() { T k(5); { int k = 7; return k; } }\n",
+     7),
+    ("sh_ptr",
+     "class T { public: int c; T(int v) : c(v) {} };\nint g = 9;\n"
+     "int main() { T k(5); { int* k = &g; return *k; } }\n",
+     9),
+    ("sh_ref",
+     "class T { public: int c; T(int v) : c(v) {} };\nint g = 9;\n"
+     "int main() { T k(5); { int& k = g; return k; } }\n",
+     9),
+    ("sh_for",
+     "class T { public: int c; T(int v) : c(v) {} };\n"
+     "int main() { T i(5); int s = 0; for (int i = 0; i < 3; i++) { s = s + i; } return s; }\n",
+     3),           # 0 + 1 + 2
+    ("sh_write_then_read",
+     "class T { public: int c; T(int v) : c(v) {} };\n"
+     "int main() { T k(5); { int k = 7; k = 9; } return k.c; }\n",
+     5),           # 内层写入不碰外层对象
+    ("sh_after_block",
+     "class T { public: int c; T(int v) : c(v) {} };\nint g = 0;\n"
+     "int main() { T k(5); { int k = 7; g = k; } return k.c + g; }\n",
+     12),          # 块内 k 是 7；块外 k 又是外层对象（5）
+    ("sh_in_method",
+     "class T { public: int c; T(int v) : c(v) {} };\n"
+     "class U { public: int g() { T k(5); { int k = 7; return k; } } };\n"
+     "int main() { U u; return u.g(); }\n",
+     7),
+    ("sh_catch_ref",
+     "class T { public: int c; T(int v) : c(v) {} };\n"
+     "int main() { T k(5); try { throw T(9); } catch (T& k) { return k.c; } catch (...) { return 99; } return 0; }\n",
+     9),           # catch 形参遮蔽外层 RAII 对象：此前发成 (&__raii_1_k)->c，编不出
 ]
 
 # X1 去向（X1-T2-b-1）：名字 → 必须仍拒收的原因。不在此表的用例 X1 必须放行。
@@ -527,15 +566,16 @@ for _n in ("mb_dcast_nonleaf_from_base1", "mb_dcast_desc_from_base1", "mb_dcast_
            "mv_this_call_not_overridden", "mv_this_call_overridden", "mv_dcast_miss", "mv_dcast_same_helper_two",
            "mv_dcast_indirect_base", "mv_dcast_indirect_three_hops"):
     X1_REJECT[_n] = "嵌套虚根：附加表挂点两跳，模式 0 文本未换形态（T2-b-2b）"
-# X1 不含异常处理：带 try 的 TU 整体拒收（DEF-MB-ISANCESTOR-01 的 catch 面只钉模式 0）
-for _n in ("mv_catch_base1_ref", "mv_catch_pos0_ref_control", "mv_catch_exact_ref_control"):
+# X1 不含异常处理：带 try 的 TU 整体拒收（DEF-MB-ISANCESTOR-01 的 catch 面、DEF-LOWER-STORE-SHADOW-01 的
+# catch 形参面只钉模式 0）
+for _n in ("mv_catch_base1_ref", "mv_catch_pos0_ref_control", "mv_catch_exact_ref_control", "sh_catch_ref"):
     X1_REJECT[_n] = "X1 不含异常处理（带异常处理的 TU）"
 
 # ③ 面（降级 C 交宿主 clang 编译运行）不可运行的例子 → 原因；显式 SKIP，不计 PASS。
 HOST_C_SKIP = {
     _n: "抛对象：异常运行库把异常对象地址存在 int 里（__ex_obj / __ex_h1_obj），目标是 45-trit 字装得下指针；"
         "64 位宿主上 (int)指针 截断，解引用 SIGSEGV（退出 245）——降级 C 的目标口径，不是语义缺陷"
-    for _n in ("mv_catch_base1_ref", "mv_catch_pos0_ref_control", "mv_catch_exact_ref_control")}
+    for _n in ("mv_catch_base1_ref", "mv_catch_pos0_ref_control", "mv_catch_exact_ref_control", "sh_catch_ref")}
 X1_REJECT["mb_virt_call_recv"] = "C 前端 HIR 路径回退（调用结果作虚调用接收者，位 0 同样回退）——X1 门禁镜像一致"
 X1_REJECT["mb_this_member_compound"] = "C 前端 HIR 路径回退（成员左值上的复合赋值）——X1 门禁镜像一致"
 X1_REJECT["mb_ref_addr_upcast"] = "C 前端 HIR 路径回退（&引用变量 &*p 的 rwcopy 形态）——X1 门禁镜像一致"
@@ -711,7 +751,7 @@ def main():
               (r.stderr or "").strip()[-200:])
 
     n_case = len(CASES)
-    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
+    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
     return 0 if all(rows) else 1
 
 

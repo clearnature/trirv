@@ -62,6 +62,7 @@ int l_ctor_hoisted(const char *var);
 LStore *l_store_child(LStore *parent);
 void l_store_declare(LowerCtx *c, const char *name, const char *store);
 const char *l_store_find(LowerCtx *c, const char *name);
+void l_decl_local(LowerCtx *c, const char *name, CType *ty); /* 局部声明：作用域 + 存储表（存储名 = 源码名） */
 LDtor *l_dtor_child(LDtor *parent);
 void l_dtor_add(LowerCtx *c, const char *store, const char *ckey);
 void l_dtor_add_flag(LowerCtx *c, const char *store, const char *ckey, const char *flag);

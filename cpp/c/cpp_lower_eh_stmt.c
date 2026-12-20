@@ -151,7 +151,7 @@ static char *eh_try(Node *s, LowerCtx *c, int is_const) {
                     cm_syms[hidx][cm_ns[hidx]++] = lo_printf("%s_tiid", l_flat(k));
             }
             csc.sc = sema_scope_new(c->sc);
-            sema_sc_declare(csc.sc, arm->s, arm->ty);
+            l_decl_local(&csc, arm->s, arm->ty);
             char *body_c = l_stmts(l_body_first(arm->b), &csc, is_const);
             char *dt = l_scope_dtors(&csc);
             arm_s = lo_printf("if (%s(__ex_ti)) { %s struct %s *%s = (struct %s *)%s_obj; "
@@ -159,7 +159,7 @@ static char *eh_try(Node *s, LowerCtx *c, int is_const) {
         } else {
             int ti = type_kind(arm->ty) == TY_CHAR ? 2 : 1;
             csc.sc = sema_scope_new(c->sc);
-            sema_sc_declare(csc.sc, arm->s, arm->ty);
+            l_decl_local(&csc, arm->s, arm->ty);
             char *body_c = l_stmts(l_body_first(arm->b), &csc, is_const);
             char *dt = l_scope_dtors(&csc);
             arm_s = lo_printf("if (__ex_ti == %d) { %s int %s = %s_obj; %s %s }",
@@ -209,7 +209,7 @@ char *l_eh_stmt(Node *s, LowerCtx *c, int is_const) {
             char *rhs = (init->sty && ctype_is_ref(init->sty))
                 ? l_expr(init, c, 1)
                 : lo_printf("&(%s)", l_expr(init, c, 0));
-            sema_sc_declare(c->sc, s->s, s->ty);
+            l_decl_local(c, s->s, s->ty);
             char *inner = l_eh_cat(pre, l_eh_guard(lo_printf("%s = %s;", s->s, rhs)));
             return lo_printf("%s%s *%s; %s", cc, base, s->s,
                              l_eh_group(c, inner, 1));
@@ -231,7 +231,7 @@ char *l_eh_stmt(Node *s, LowerCtx *c, int is_const) {
                 parts = lo_printf("%s %s %s", parts, l_eh_guard(cc),
                                   l_eh_new_cleanup(init->s, s->s));
             }
-            sema_sc_declare(c->sc, s->s, s->ty);
+            l_decl_local(c, s->s, s->ty);
             return lo_printf("struct %s *%s; %s", cf, s->s,
                              l_eh_group(c, l_eh_cat(pre, parts), 1));
         }
@@ -239,7 +239,7 @@ char *l_eh_stmt(Node *s, LowerCtx *c, int is_const) {
         if (!l_eh_has_call(init)) {
             if (g && l_eh_has_effect(init)) {
                 char *te = l_expr(init, c, 0);
-                sema_sc_declare(c->sc, s->s, s->ty);
+                l_decl_local(c, s->s, s->ty);
                 return lo_printf("%s %s; %s", l_eh_ty(s->ty), s->s,
                                  l_eh_guard(lo_printf("%s = %s;", s->s, te)));
             }
@@ -247,7 +247,7 @@ char *l_eh_stmt(Node *s, LowerCtx *c, int is_const) {
         }
         char *te;
         char *pre = l_eh_eval(init, c, &te);
-        sema_sc_declare(c->sc, s->s, s->ty);
+        l_decl_local(c, s->s, s->ty);
         return lo_printf("%s %s; %s", l_eh_ty(s->ty), s->s,
                          l_eh_group(c, l_eh_cat(pre, l_eh_guard(
                              lo_printf("%s = %s;", s->s, te))), 1));
@@ -315,7 +315,7 @@ char *l_eh_stmt(Node *s, LowerCtx *c, int is_const) {
             else
                 commit = lo_printf("%s = %s;", s->s2, te);
         }
-        sema_sc_declare(c->sc, s->s2, s->ty);
+        l_decl_local(c, s->s2, s->ty);
         ClassInfo *info = sema_find_class(GS, s->s);
         char *flag = NULL;
         if (info && info->dtor) {
