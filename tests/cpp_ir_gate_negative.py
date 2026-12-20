@@ -210,7 +210,11 @@ NEG = {
 # X1-T2-b-1（2026-12-20）销三条：「继承成员路径」（门禁两处 + cpp_ir_expr.c 的生产者越界拒收）、
 # 「上转型取地址」「多基接收者」——非虚多基已镜像，条款撤除、登记同销（放行形态的锁在
 # tests/cpp_ir_dual.py 的 SYNTH「多基 *」与 MODULES test43）。
-PRODUCER_MULTI = "多基继承（本批只收单基位 0）"      # cpp_ir_emit.c ir_class
+# X1-T2-b-2a（2026-12-20）：生产者侧的「多基继承（本批只收单基位 0）」（cpp_ir_emit.c ir_class）
+# 随带虚多基镜像撤除（形态迁入 cpp_ir_dual 的 SYNTH 与 MODULES test44 / test53）。门禁文件
+# cpp_ir_gate.c 本批无条款增删——新放行的虚调用 / typeid / dynamic_cast 形态都落在既有判据里，
+# 放行而 C 前端回退的形态（嵌套虚根、调用结果作虚调用接收者）仍由生产者边界或既有条款拒收，
+# 去向钉在 tests/cpp_mode0_golden.py 的 X1_REJECT。
 SHADOW = {
     "对调用结果取地址": ("& 操作数须为左值", "reject", "sema E0（探过的形态：&(a = b)）", [
         V + "int main() { V a; V b; a.x = 1; b.x = 2; int* p = &(a = b); return *p; }\n"]),

@@ -103,6 +103,20 @@ AUDIT = {
     ("cpp_ir_expr.c", "ir_dyncast", "CALL"):
         ("`((struct T *)__dc_N(src, ((struct R *)src)->__vtbl->__ti))`",
          "被调名 = TU 级 helper 符号（固定），两个实参 = 源指针值与动态 ti；不涉及成员分派"),
+    # X1-T2-b-2a（2026-12-20）：带虚多基——附加虚表 / thunk / __dc_N owner 形 / 调用结果作 MEMBER 基址
+    ("cpp_ir_expr.c", "ir_typed_base", "CONV"):
+        ("子对象路径的基址不是「指向源类的指针」时补强转：`((struct D *)__dc_1(…))->__base1`"
+         "（dynamic_cast 调用结果的节点类型是 ptr(void)）",
+         "CONV NONE 直通，不产生指令；类型已相符的基址原样返回，只为让 MEMBER 的基指针类型对上装载器 hirl_member_ok"),
+    ("cpp_ir_stmt.c", "ir_xvt_store", "CONV"):
+        ("ctor 附加表块的接收者 `((struct R *)&this_->__base<i>)->__vtbl` / `->__owner`（l_ctor_vset 附加表循环）",
+         "CONV NONE 直通，不产生指令；降级文本每行各写一遍接收者，这里每次调用各发一份 MEMBER 链 + CONV"),
+    ("cpp_ir_stmt.c", "ir_dc_owner", "CONV"):
+        ("`__dc_N` 的 owner 形返回值 `((struct T *)((struct SrcRoot *)obj)->__owner)`（dc_result，目标 = 完整对象）",
+         "两处强转都是 CONV NONE 直通；LOAD(__owner) 经规范构造器 ir_member_raw + ir_value；目标不在偏移 0 的形态仍拒收（T2-b-2b）"),
+    ("cpp_ir_stmt.c", "ir_emit_thunks", "CALL"):
+        ("附加虚表的 thunk 体 `R X_th<seq>_<slot>(struct R *this_, 形参…) { return impl(this_->__owner, 形参…); }`（l_emit_thunks）",
+         "编译器自拼的调用：被调 = 该槽的最终实现者（按类键定、直接调用，不分派）；首实参 = LOAD(this_->__owner)，其余 = 形参本体"),
 }
 
 

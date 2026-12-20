@@ -115,7 +115,7 @@ X1 的 STRUCT 行平铺 = 逐基平铺 + 自身成员；装载器拒绝同名字
 | T2-b-0 | 模式 0 多基：基路径根修（九面）+ 切片 E0 止血 + `cpp_mode0_golden` 红锁 | 否 | **已落**（§四） |
 | T2-b-0b | 模式 0：`this` / 对象左值 / 引用绑定的上转注记、子对象路径文本改单箭头形态、ctor 引用实参取地址、显式 `this->` 继承成员的括号 | 否 | **已落**（§六″；与 T2-b-1 同日，位置矩阵探针在 X1 镜像期核出，单独成笔） |
 | T2-b-1 | X1 非虚多基直出：嵌套 STRUCT 行 + 子对象路径 + 上转 / 接收者 / 成员路径 + 构造析构 + new 声明上转；门禁三条撤除 | 否 | **已落**（§六″；`cpp_ir_dual` 1484/0，test43 入模块集） |
-| T2-b-2 | X1 per-base / **嵌套**虚表 + thunk + ctor 多槽赋值（test44 / 53）+ 合成正例；手搓点入机制③审计表 | 否 | 盘点已做（§六‴）：分 T2-b-2a（非嵌套）/ T2-b-2b（嵌套，先换模式 0 两处生成器）。须镜像：`X_vt<seq>`（直接基 seq=i、嵌套 ≥ nbases）、`X_th<seq>_<slot>`、`__dc_N` 的 owner 形（`ir_dc_flush` 现只发 `return obj`，已拒收需要 owner 形的站点） |
+| T2-b-2 | X1 per-base / **嵌套**虚表 + thunk + ctor 多槽赋值（test44 / 53）+ 合成正例；手搓点入机制③审计表 | 否 | **T2-b-2a 已落（非嵌套，§六⁗；`cpp_ir_dual` 1628/0）**；T2-b-2b（嵌套，先换模式 0 两处生成器）待做。须镜像：`X_vt<seq>`（直接基 seq=i、嵌套 ≥ nbases）、`X_th<seq>_<slot>`、`__dc_N` 的 owner 形（`ir_dc_flush` 现只发 `return obj`，已拒收需要 owner 形的站点） |
 | T2-b-3 | 虚根：模式 0 布局（口径待裁决）→ X1 镜像 | 否 | 待裁决 |
 | T2-b-4 | dynamic_cast 右值源：模式 0 提临时 → X1 撤从严 | 否 | 待做 |
 
@@ -302,3 +302,64 @@ C 前端判据（`cc.c` `hir_expr_tree` 实读）：`&X->m` 收 ⟺ `X` 可入�
 
 验收（每批）：两轨字节 + VM exit + 宿主 + 裁决器全 1；`cpp_ir_dual`（MODULES + SYNTH）、`cpp_mode0_golden` 去向钉、
 `cpp_ir_gate_negative`（`--red` / `--holes-red`）、`prod_handwritten_scan`；漏放扫描 0。
+
+## 六⁗、T2-b-2a 实现实录（2026-12-20；非嵌套带虚多基直出）
+
+### 1. 表示法（实测后定；§六‴ 6 的四条风险逐条有了答案）
+
+| 面 | 降级 C | X1 |
+|---|---|---|
+| 附加虚表 | `struct VB_v D_vt1;` | `GLOB D_vt1 struct(VB_v) 9·(nvslots+1) 0 全零`，`l_extra_vts` 序，`X_vt` 之后、`X_ti` 之前 |
+| thunk | `int D_th1_fb(struct VB *this_) { return _ZN1D2fbEv(this_->__owner); }` | 逐类方法之后；体 = CALL(impl, LOAD(MEMBER(this_, ptr(void), 9)), 形参 LOCAL…)；void 时是 EVAL 不是 RETURN |
+| ctor 附加表块 | `((struct VB *)&this_->__base1)->__vtbl = &D_vt1; …` | `CONV NONE(ptr(VB))` 包 `ir_path_subobj` 的 MEMBER 链；接收者每行各发一份（`ir_xvt_store`） |
+| `__dc_N` owner 形 | `return ((struct D *)((struct VB *)obj)->__owner);` | `CONV NONE(ptr(D))`(LOAD(MEMBER(CONV NONE(ptr(VB))(LOCAL obj), ptr(void), 9)))；DC 表扩成 (ti, 类键, 源类, 目标类) |
+| 虚调用接收者 | `(*(struct VB_v **)&(this_->__base1))->fb(&(this_->__base1))` | 调到**虚根**（`ir_recv_hop_to(…, root)`），两份节点（实参 + vptr 基址） |
+| 调用结果作基址 | `((struct D *)__dc_1(…))->__base1` | `ir_typed_base`：节点类型 ≠ ptr(struct(源类)) 时补 CONV NONE |
+
+装载器对第二种表结构类型的全局（`struct(VB_v)`）照收（§六‴ 6 风险 4 不成立）；vptr 直取（LOAD 不经 MEMBER）在
+MEMBER 基址上仍是 C 前端的形态（风险 3 不成立，字节恒等）。风险 1（节点复用）成立，见 §2。
+
+### 2. 探针核出的面（全表在覆盖矩阵 #78–#86）
+
+| 面 | 现象 | 归类 | 处置 |
+|---|---|---|---|
+| 虚调用接收者调到声明类 | `mb_virt_this_call` 等五例 exit 20 对 30 | (b) 镜像不全 | 接收者调到虚根 |
+| 接收者节点两用 | 少一条地址加算（177 对 173 指令） | (c) | 按文本出现次数发两份 |
+| ptr(void) 节点作 MEMBER 基址 | `mb_virt_typeid` 装载器拒「坏的 NODE 行」 | 响亮 | `ir_typed_base` |
+| 「虚根」判据过严 | 位 0 基非虚、槽全在附加表（`mb_virt_only_base1_virt`）被误拒 | 误拒 | 有槽不在附加表里才是虚根 |
+| void thunk | `RETURN(空类型调用)` 消费端跑不出 | (b) | void → EVAL |
+| dynamic_cast 空指针源 | 降级 C 先解引用空指针；宿主 UB（VM 碰巧 3） | (a)，单继承即有 | **DEF-DCAST-NULLSRC-01** 另案 |
+| 交叉 dynamic_cast | sema E0「无关类型」，两轨同拒 | 子集边界 | 登记（黄金 REJECTS） |
+| 方法体内指针成员作调用接收者（**单继承即有**） | `p->m()` 的接收者传了成员地址；虚调用 exit 0 对 20、被调读成员 18 对 7 | (b)，X1 静默错编 | **DEF-X1-PMEMBER-RECV-01**——单独成笔先修（`e3a3e9e`），再提交本批；3 条合成正例 |
+| 强转表达式作虚调用接收者 `static_cast<VB*>(&d)->fb()` | 降级 C 在 C 前端回退（`FB main`） | C 前端缺口 | X1 以「接收者形态」一致拒（起初以为是从严误拒，实测更正） |
+
+### 3. 实测
+
+- **先于本批单独成笔**：`e3a3e9e` 修 `DEF-X1-PMEMBER-RECV-01`（HEAD 基线 X1 在 0 / 18 / 36，期望 20 / 7 / 8；`ir_recv` 改取成员值；
+  红锁 3 条，`cpp_ir_dual` 1484 → 1502/0，快车道 226 套 306.7s 226/0）。它是 2a 放行面的补充探针（接收者形态 × 出现位置）
+  扫到的**相邻既有形态**——多基变体 `class T { VB* p; int g() { return p->fb(); } }` 若不先修，2a 会新放行并算错。
+- `cpp_ir_dual` 1502 → **1646/0**：MODULES **45 文件 / 245 函数 / 4305 节点**（test44 / test53 各 9 / 175）；SYNTH +22
+  （黄金原拒的虚多基 13 例 + 位置矩阵补充 9 例，带裁决器全走 HIR 钉）；既有模块节点钉不变（`measure_modules` 复核）。
+- `cpp_mode0_golden` 64 → **77 例 311/0**（X1 去向钉：64 放行 / 13 拒收；REJECTS 2 = 类值切片 + 交叉 dynamic_cast）。
+- 门禁负例 114/0 XFAIL 1（本批门禁文件无条款增删；`--red` 145/0、`--holes-red` 116/0）；`prod_handwritten_scan` 28 → 32/32。
+- 回归与推送：见 `docs/PUSH-SEGMENT-38.md`。
+
+### 4. 边界（如实记）
+
+- 嵌套虚根（`E : D`，附加表挂点两跳）仍拒「嵌套附加虚表（T2-b-2b）」：模式 0 的附加表接收者还是混合链，C 前端回退。
+- `dynamic_cast` 目标类不在完整对象偏移 0 的 owner 形（非叶子目标 + 派生自多基类）随嵌套归 T2-b-2b，拒「owner 形的目标类
+  不在完整对象偏移 0（T2-b-2b）」。
+- 调用结果作虚调用接收者、强转表达式作接收者（`static_cast<VB*>(&d)->fb()`）：C 前端 HIR 路径缺口（位 0 同样回退），X1 一致拒
+  （单继承 10 形态探针无漏放）——M3 项。
+- 交叉 dynamic_cast：sema 只收上 / 下行，E0「无关类型」。
+- **DEF-DCAST-NULLSRC-01**：空指针源的 dynamic_cast，降级 C 先取 vptr（UB）；修它要改 helper 形状（动冻结的 Python oracle）。
+- test45_integration 带附加虚表但另有 try/catch（EH 轨拒收），不入模块集。
+- **T2-b-2b 准备时核出、尚未修的两处既有缺陷**（矩阵 #88 / #89）：
+  **DEF-MB-ISANCESTOR-01**——`l_is_ancestor` 只沿位 0 基链，`dynamic_cast` 可接受集（模式 0 与 X1 镜像）和 `catch` 匹配集都漏掉
+  「经位 i>0 基派生」的类：`class C : public VB; class D : public VA, public C; class E : public D;`，`dynamic_cast<C*>(&e)` 的
+  helper 只比 `C_ti` → 返回 0（宿主 5）；`class K : public A, public T`（T 非多态）`throw k; catch (T&)` 落到 `catch (...)`
+  （99，宿主 5）。归 (a)，两轨同错；2b 之前单独成笔改全基 DFS。
+  **DEF-EH-CATCH-POLY-01**——按多态类型的引用 `catch (T& x)`，降级 C 引用虚类没有的 `T_tiid`，编不出；单继承即有，另案
+  （匹配 helper 要改成比 `vptr->__ti`，动冻结的 Python oracle）。
+- 模式 0 给「基 i>0 自带多态基」的类发**两张**同址附加表（`class D : public VA, public C`（`C : public VB`）：`D_vt1` 路径 `[1]`、
+  `D_vt3` 路径 `[1,0]`，内容相同、后写覆盖先写）。冗余但无错；X1 按 `l_extra_vts` 同序镜像以保字节恒等，不在此批处理。

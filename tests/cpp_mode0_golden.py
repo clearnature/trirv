@@ -19,9 +19,9 @@
   ① VM exit == 手算期望（行尾注释是算式；入库前经宿主 clang++ 复核，手算错过的地方以宿主为准更正）；
   ② 外部 oracle：原始 C++ 交宿主 clang++ 编译运行 == 手算期望；
   ③ 降级 C 自身是对的 C：交宿主 clang（带 __tri_new / __tri_delete 桩）编译运行 == 手算期望。
-外加 X1 去向钉（X1-T2-b-1 起分两集，见 X1_REJECT）：非虚多基已镜像——X1 必须放行（两轨逐字节相同
-由 tests/cpp_ir_dual.py 的 SYNTH 钉）；虚多基（per-base 虚表，T2-b-2）与 C 前端 HIR 路径自己回退的形态
-——X1 必须仍拒收。止血例必须以指定理由 E0 拒收。
+外加 X1 去向钉（X1-T2-b-1 起分两集，见 X1_REJECT）：非虚多基与非嵌套的带虚多基已镜像——X1 必须放行
+（两轨逐字节相同由 tests/cpp_ir_dual.py 的 SYNTH 钉）；嵌套虚根（T2-b-2b）与 C 前端 HIR 路径自己回退的
+形态——X1 必须仍拒收。止血例必须以指定理由 E0 拒收。
 
 为什么另起一套而不加进 cpp/tests：cpp/tests 是 Python 冻结 oracle 对 tricpp 的差分语料
 （tests/cpp_cport_e2e.py），Python oracle 带着同样的多基缺陷；tests/cpp_frontend_e2e.py 的 BEHAVIOR
@@ -398,17 +398,97 @@ CASES = [
      "    int f() { this->b = 5; this->d = 6; return this->b + this->d + this->gb(); } };\n"
      "int main() { D ob; return ob.f(); }\n",
      61),          # 5 + 6 + 50
+
+    # ---- X1-T2-b-2a（2026-12-20）：带虚多基的位置矩阵补充形态（盘点 §六‴ 5 列的「要补」）。
+    # 模式 0 本来就对（入库前逐例过宿主 clang++）；X1 镜像前整类以「多基继承」拒收。手算在行尾。 ----
+    ("mv_thunk_param",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb(int x) { return x + 2; } };\n"
+     "class D : public VA, public VB { public: int fb(int x) { return x * 10; } };\n"
+     "int main() { D d; VB* pb = &d; return pb->fb(4); }\n",
+     40),          # 4 * 10：thunk 带参（形参原样转发）
+    ("mv_thunk_two_params",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb(int x, int y) { return x + y; } };\n"
+     "class D : public VA, public VB { public: int fb(int x, int y) { return x * 100 + y; } };\n"
+     "int main() { D d; VB* pb = &d; return pb->fb(1, 2); }\n",
+     102),         # 1 * 100 + 2
+    ("mv_thunk_void",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VS { public: int s; virtual void set(int x) { s = x; } };\n"
+     "class D : public VA, public VS { public: void set(int x) { s = x * 2; } };\n"
+     "int main() { D d; VS* ps = &d; ps->set(21); return d.s; }\n",
+     42),          # 21 * 2：void 虚函数的 thunk 体是一条调用语句（没有 return）
+    ("mv_no_override",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } };\n"
+     "int main() { D d; VB* pb = &d; VA* pa = &d; return pa->fa() * 10 + pb->fb(); }\n",
+     102),         # 10 * 10 + 2：派生类不覆写 fb → 附加表直填根的实现，不发 thunk
+    ("mv_two_extra",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class VC { public: virtual int fc() { return 3; } };\n"
+     "class D : public VA, public VB, public VC { public: int fb() { return 20; } int fc() { return 30; } };\n"
+     "int main() { D d; VB* pb = &d; VC* pc = &d; VA* pa = &d; return pb->fb() + pc->fc() + pa->fa(); }\n",
+     51),          # 20 + 30 + 1：三基两张附加表（D_vt1 / D_vt2），两个 thunk
+    ("mv_typeid_object",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "int main() { D d; return (typeid(d) == typeid(D)) ? 3 : 1; }\n",
+     3),
+    ("mv_typeid_deref",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "int main() { D d; VB* pb = &d; return (typeid(*pb) == typeid(D)) ? 3 : 1; }\n",
+     3),           # 经位 1 指针：读附加表的 __ti
+    # 不入黄金：dynamic_cast 的空指针源（DEF-DCAST-NULLSRC-01，另案）——降级 C 是
+    # `__dc_N(pb, ((struct R *)pb)->__vtbl->__ti)`，实参先对空指针解引用；VM 碰巧读出 3、宿主 C++ 是 3，
+    # 但降级 C 在宿主上是未定义行为（第 ③ 面红）。单继承即有；修它要改 helper 的形状（动冻结的 Python oracle）。
+    ("mv_dcast_from_derived_to_base1",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "int main() { D d; VB* pb = dynamic_cast<VB*>(&d); return pb == 0 ? 0 : pb->fb(); }\n",
+     20),          # 派生类指针 → 位 1 基指针：不走 helper，只是子对象地址
+    ("mv_vroot_base0_nonvirtual",
+     "class A { public: int a; };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public A, public VB { public: int fb() { return 20; } };\n"
+     "int main() { D obj; VB* pb = &obj; return pb->fb(); }\n",
+     20),          # 位 0 基是非虚类：槽全落在位 1 的附加表里——不是虚根（X1 的虚根判据据此收紧）
+    # 嵌套派生（E : D，附加表挂点两跳）：模式 0 对；X1 拒收待 T2-b-2b（见 X1_REJECT）
+    ("mv_this_call_not_overridden",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int sum() { return fa() + fb(); } };\n"
+     "class E : public D { public: int fb() { return 20; } int fa() { return 10; } };\n"
+     "int main() { E e; return e.sum(); }\n",
+     30),          # 10 + 20：D 声明的 sum() 经 E 的两张表分派（主表 fa / 附加表 fb）
+    ("mv_this_call_overridden",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "class E : public D { public: int both() { return fa() + fb(); } };\n"
+     "int main() { E e; return e.both(); }\n",
+     30),          # 10 + 20
+    ("mv_dcast_miss",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "class E : public D { public: int e; E() : e(7) {} };\n"
+     "int main() { D d; VA* pa = &d; VB* pb = &d; E* pe; D* pd;\n"
+     "    pe = dynamic_cast<E*>(pa); pd = dynamic_cast<D*>(pb); return (pe == 0 ? 3 : 0) + (pd == 0 ? 0 : pd->fb()); }\n",
+     23),          # 3 + 20：同一个 helper（目标 D ∪ 派生 E），一次未命中、一次经 owner 形命中
+    ("mv_dcast_same_helper_two",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "class E : public D { public: int e; E() : e(7) {} };\n"
+     "int main() { E e; VB* pb = &e; D* pd = dynamic_cast<D*>(pb); E* pe = dynamic_cast<E*>(pb);\n"
+     "    return (pd == 0 ? 0 : pd->fb()) + (pe == 0 ? 0 : pe->e); }\n",
+     27),          # 20 + 7：owner 形的两个分支——目标 D 不在偏移 0（子对象地址）、目标 E 在偏移 0
 ]
 
 # X1 去向（X1-T2-b-1）：名字 → 必须仍拒收的原因。不在此表的用例 X1 必须放行。
 X1_REJECT = {}
-for _n in ("mb_dyncast_up", "mb_upcast_new", "mb_upcast_call_result", "mb_this_call_base1_virtual",
-           "mb_virt_ptr_upcast_call", "mb_virt_this_call", "mb_virt_obj_call", "mb_virt_dyncast_pos0",
-           "mb_virt_dyncast_base1", "mb_virt_only_base1_virt", "mb_virt_typeid",
-           "mb_dcast_nonleaf_from_base1", "mb_dcast_desc_from_base1", "mb_virt_ptr_member_recv",
-           "mb_virt_call_recv", "mb_virt_ref_recv", "mb_dcast_up_indirect", "mb_nested_this_call",
-           "mb_nested_typeid", "mb_nested_override_call"):
-    X1_REJECT[_n] = "带虚的多基：per-base / 嵌套虚表未镜像（T2-b-2）"
+# X1-T2-b-2a：非嵌套的带虚多基已镜像（附加虚表 / thunk / ctor 附加表块 / __dc_N owner 形 / 虚调用
+# 接收者调到虚根子对象）。嵌套虚根（附加表挂点两跳，E : D、D : VA, VB）仍拒：模式 0 的附加表接收者
+# 还是混合链文本，C 前端 HIR 路径对它回退——结构前提不成立，T2-b-2b 换形态后放行。
+for _n in ("mb_dcast_nonleaf_from_base1", "mb_dcast_desc_from_base1", "mb_dcast_up_indirect",
+           "mb_nested_this_call", "mb_nested_typeid", "mb_nested_override_call",
+           "mv_this_call_not_overridden", "mv_this_call_overridden", "mv_dcast_miss", "mv_dcast_same_helper_two"):
+    X1_REJECT[_n] = "嵌套虚根：附加表挂点两跳，模式 0 文本未换形态（T2-b-2b）"
+X1_REJECT["mb_virt_call_recv"] = "C 前端 HIR 路径回退（调用结果作虚调用接收者，位 0 同样回退）——X1 门禁镜像一致"
 X1_REJECT["mb_this_member_compound"] = "C 前端 HIR 路径回退（成员左值上的复合赋值）——X1 门禁镜像一致"
 X1_REJECT["mb_ref_addr_upcast"] = "C 前端 HIR 路径回退（&引用变量 &*p 的 rwcopy 形态）——X1 门禁镜像一致"
 
@@ -419,6 +499,13 @@ REJECTS = [
      "int use(B b) { return b.b; }\n"
      "int main() { D obj; obj.a = 1; obj.b = 2; obj.d = 3; return use(obj); }\n",
      "类值切片到位 i>0 基子对象"),
+    # X1-T2-b-2a 盘点核出的子集边界（两轨同拒）：交叉 dynamic_cast（源 / 目标是同一个完整对象的两个
+    # 不相干基子对象）——sema 只收上 / 下行，按「无关类型」E0。合法 C++（宿主给 10）。
+    ("mv_dcast_sideways",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "int main() { D d; VB* pb = &d; VA* pa = dynamic_cast<VA*>(pb); return pa == 0 ? 0 : pa->fa(); }\n",
+     "dynamic_cast 无关类型"),
 ]
 
 # 降级 C 在宿主上运行所需的分配器桩（降级 C 里只有 __tri_new / __tri_delete 两个外部符号）
@@ -551,12 +638,12 @@ def main():
             check("③ %s：降级 C 在宿主 clang == 手算" % name, e_lc == want, tri + "  " + diag)
         else:
             print("SKIP ③ %s：宿主无 C 编译器" % name)
-        # X1 去向钉（X1-T2-b-1）：非虚多基已镜像——必须放行（字节恒等由 cpp_ir_dual SYNTH 钉）；
-        # 虚多基与 C 前端自己回退的形态——必须仍拒收。
+        # X1 去向钉（X1-T2-b-1 / 2a）：非虚多基与非嵌套带虚多基已镜像——必须放行（字节恒等由
+        # cpp_ir_dual SYNTH 钉）；嵌套虚根与 C 前端自己回退的形态——必须仍拒收。
         if name in X1_REJECT:
             check("X1 %s：仍拒收（%s）" % (name, X1_REJECT[name]), x1_ok, x1_diag)
         else:
-            check("X1 %s：放行（非虚多基已镜像）" % name, not x1_ok, x1_diag)
+            check("X1 %s：放行（非虚 / 非嵌套带虚多基已镜像）" % name, not x1_ok, x1_diag)
             if not x1_ok:
                 x1_admitted.append(name)
     check("X1 拒收集里的名字都在用例集里（%d 例拒收 / %d 例放行）" % (len(X1_REJECT), len(x1_admitted)),
@@ -574,7 +661,7 @@ def main():
               (r.stderr or "").strip()[-200:])
 
     n_case = len(CASES)
-    print("模式 0 多基红锁（X1-T2-b-0 / 0b）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
+    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
     return 0 if all(rows) else 1
 
 

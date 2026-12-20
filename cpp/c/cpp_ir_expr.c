@@ -143,6 +143,20 @@ static void ir_check_owner(LowerCtx *c, const char *owner) {
     ir_fail("跨类成员访问");
 }
 
+/* MEMBER 的基址节点必须是「指向该类的指针」类型（装载器 hirl_member_ok 按基指针所指结构体的
+ * 字段判；X1-T2-b-2a 核出：`VB* pb = dynamic_cast<D*>(pa);` 的调用结果节点类型是 ptr(void)，
+ * 裸作基址被装载器拒收）。降级 C 的对应文本带显式强转 `((struct D *)__dc_1(…))->__base1`，
+ * C 前端对强转一律落显式 CONV——这里同样补一层 CONV NONE(ptr(struct(cls)))；
+ * 类型已相符（LOCAL / FRAME / this_）时原样返回，既有输出不变。 */
+static int ir_typed_base(IrFn *f, int base, const char *cls) {
+    const char *want = lo_printf("ptr(%s)", ir_type_tok(ctype_class(cls, 0)));
+
+    if (base < 0 || base >= f->n || !strcmp(f->nd[base].ty, want)) {
+        return base;
+    }
+    return ir_node(f, "CONV", "NONE", want, -1, 0, base, -1, -1);
+}
+
 /* from 类对象的地址 base → to 类子对象的地址节点（X1-T2-b-1，镜像降级的 recv_hop /
  * l_upcast_expr / l_this_member 基路径）：沿基路径逐跳发 MEMBER（ty = ptr(基类)，
  * slot = 该基子对象偏移），与降级 C 的 `x.__base<i>…` / `p->__base<i>…` 在 C 前端
@@ -165,8 +179,28 @@ int ir_subobj(IrFn *f, int base, const char *from, const char *to) {
     for (int i = 0; i < n; i++) {
         ClassInfo *ci = sema_find_class(GS, cur);
         const char *bkey = ci->bases[path[i]];
-        base = ir_member_raw(f, base, ctype_class(bkey, 0), ir_base_off(ci, path[i])).id;
+        base = ir_member_raw(f, ir_typed_base(f, base, cur), ctype_class(bkey, 0), ir_base_off(ci, path[i])).id;
         cur = bkey;
+    }
+    return base;
+}
+
+/* 同 ir_subobj，但基路径由调用方给（X1-T2-b-2a：附加虚表的挂点路径来自 l_extra_vts，
+ * 不再按目标类名搜一遍——同一虚根类经多条路径可达时两法可能取不同的子对象）。
+ * 逐跳发 MEMBER，不省略零偏移跳（`(&(&this_->__base)->__base1)` 的内层 `&this_->__base`
+ * 在 C 文本里真实存在）。 */
+int ir_path_subobj(IrFn *f, int base, const char *from, const int *path, int n) {
+    const char *cur = from;
+
+    for (int i = 0; i < n; i++) {
+        ClassInfo *ci = sema_find_class(GS, cur);
+
+        if (!ci || path[i] < 0 || path[i] >= ci->nbases) {
+            ir_fail("附加虚表的挂点路径越界");
+            return -1;
+        }
+        base = ir_member_raw(f, base, ctype_class(ci->bases[path[i]], 0), ir_base_off(ci, path[i])).id;
+        cur = ci->bases[path[i]];
     }
     return base;
 }
@@ -839,11 +873,13 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
 }
 
 /* l_recv_expr：成员调用的接收者实参 */
-/* 显式接收者的基子对象调整（X1-T2-b-1，镜像降级 recv_hop）：接收者静态类 → 声明类的
- * 基路径含非零跳时返回 `&(recv->__base…)` / `&(recv.__base…)` 的地址节点（指针 / 引用
- * 接收者取值节点，对象接收者取基址）；零调整返回 -1，调用方沿用 ir_recv 的原形态。 */
-static int ir_recv_hop(IrFn *f, Node *e) {
-    const char *ocls = ir_cls_of(e->a), *owner = e->sig_owner;
+/* 显式接收者的基子对象调整（X1-T2-b-1，镜像降级 recv_hop）：接收者静态类 → 目标类 owner
+ * 的基路径含非零跳时返回 `&(recv->__base…)` / `&(recv.__base…)` 的地址节点（指针 / 引用
+ * 接收者取值节点，对象接收者取基址）；零调整返回 -1，调用方沿用 ir_recv 的原形态。
+ * X1-T2-b-2a：目标类由调用方给——普通成员调用 = 声明类（sig_owner），虚调用 = 持有槽的
+ * 虚根（多基下两者可以是不同的子对象：D : VA, VB 的 fb，根 VB 在位 1、声明类是 D）。 */
+static int ir_recv_hop_to(IrFn *f, Node *e, const char *owner) {
+    const char *ocls = ir_cls_of(e->a);
     int path[S_MAX_BASEPATH];
     int n, base;
     IrVal o;
@@ -859,8 +895,14 @@ static int ir_recv_hop(IrFn *f, Node *e) {
     if (IR_FAILED) {
         return -1;
     }
-    base = ir_base(f, &o);
+    /* 对象左值（成员对象 / 对象名）的 IrVal 是地址（IRV_ADDR，对象类型）——直接作基址；
+     * ir_base 只对 IRV_LOCAL 的对象这么做，对 IRV_ADDR 会发 LOAD。 */
+    base = (o.lv == IRV_ADDR && !ir_ptr_like(o.ty)) ? o.id : ir_base(f, &o);
     return ir_subobj(f, base, ocls, owner);
+}
+
+static int ir_recv_hop(IrFn *f, Node *e) {
+    return ir_recv_hop_to(f, e, e->sig_owner);
 }
 
 static int ir_recv(IrFn *f, Node *o) {
@@ -942,6 +984,7 @@ static IrVal ir_dyncast(IrFn *f, Node *e, CType *to) {
     hname = lo_printf("__dc_%d", ir_dc_next_seq());
     {
         const char *tis[16];
+        const char *kcs[16]; /* 逐 ti 的类键：owner 形按「动态类 → 目标类」的基路径定（dc_result） */
         int nt = 0;
         for (i = 0; i < GS->nclasses; i++) {
             const char *k2 = GS->classes[i]->key;
@@ -953,16 +996,13 @@ static IrVal ir_dyncast(IrFn *f, Node *e, CType *to) {
                     ir_fail("dynamic_cast 可接受集超限（目标类及其派生类 ≥16）");
                     return ir_make(-1, IRV_RVAL, to);
                 }
-                /* T2-b-0：位 i>0 基指针下行要经 __owner 回完整对象（降级 C 的
-                 * l_dc_flush owner 形）——ir_dc_flush 仍只发 return obj，未镜像即拒收 */
-                if (src_cls && l_dc_needs_owner(GS, src_cls, ctype_name(ctype_pointee(to)), k2)) {
-                    ir_fail("多基 dynamic_cast helper（T2-b）");
-                    return ir_make(-1, IRV_RVAL, to);
-                }
+                kcs[nt] = k2;
                 tis[nt++] = lo_printf("%s_ti", l_flat(k2));
             }
         }
-        ir_dc_add(hname, tis, nt);
+        /* X1-T2-b-2a：位 i>0 基指针下行经 __owner 回完整对象（降级 C 的 l_dc_flush owner 形）——
+         * 是否需要、命中后返回什么由 ir_dc_flush 按逐 ti 类键镜像 */
+        ir_dc_add(hname, tis, kcs, nt, src_cls, ctype_name(ctype_pointee(to)));
     }
     /* 源表达式只降一遍（镜像 l_expr(e->a) 的一次求值；C 文本里同一串出现两次）：
      * 第一实参 = 源指针值；dyn = ((struct R *)源)->__vtbl->__ti。 */
@@ -1081,9 +1121,11 @@ IrVal ir_call(IrFn *f, Node *e, int want_ref) {
          * MEMBER：消费端 load_mem 直取常驻寄存器 `LW t0, 0(s6)`，与降级 C
          * `*(struct X_v **)recv` 同形；MEMBER 路径的 rwcopy 会多一条 ADDI）；
          * 槽走 MEMBER+LOAD（偏移进地址加算，与降级 C 的 ADDI+LW 同形）；
-         * 然后 H_CALL sub=1 间接调用，接收者实参在前。 */
+         * 然后 H_CALL sub=1 间接调用，接收者实参在前。
+         * X1-T2-b-2a：接收者调整到**虚根**子对象（镜像 virtual_call 的 recv_hop(…, rn, root)）；
+         * 降级文本里接收者写了两遍（vptr 基址 + 实参），子对象路径非平凡时各发一份节点。 */
         const char *root;
-        int k, cnode;
+        int k, cnode, vbase;
         CType *rt;
 
         root = ir_vslot_root(e, meth, &k);
@@ -1093,9 +1135,13 @@ IrVal ir_call(IrFn *f, Node *e, int want_ref) {
         }
         saved = c->recv_owner;
         c->recv_owner = e->sig_owner;
-        { /* X1-T2-b-1：接收者到声明类的基路径（含间接基）；零调整沿用 ir_recv 原形态 */
-            int hop = ir_recv_hop(f, e);
+        { /* X1-T2-b-1：接收者到虚根的基路径（含间接基）；零调整沿用 ir_recv 原形态 */
+            int hop = ir_recv_hop_to(f, e, root);
+
             args[nargs++] = hop >= 0 ? hop : ir_recv(f, e->a);
+            /* 第二份（vptr 基址）：同一路径再发一遍节点——位 0 零调整的接收者是 LOCAL / FRAME，
+             * 两处共用一个节点与降级 C 同字节；MEMBER 链共用会少一次地址加算。 */
+            vbase = hop >= 0 ? ir_recv_hop_to(f, e, root) : args[0];
         }
         nargs = ir_args(f, e->items, args, nargs);
         c->recv_owner = saved;
@@ -1105,7 +1151,7 @@ IrVal ir_call(IrFn *f, Node *e, int want_ref) {
         {
             IrVal vv, sv;
             int vptr;
-            vv = ir_make(args[0], IRV_DEREF,
+            vv = ir_make(vbase, IRV_DEREF,
                 ctype_ptr(ctype_class(lo_printf("%s_v", root), 0)));
             vptr = ir_value(f, &vv);
             if (IR_FAILED) {

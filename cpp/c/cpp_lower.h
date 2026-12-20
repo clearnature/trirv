@@ -88,6 +88,12 @@ Node *l_slot_decl(Sema *S, Node *cd, ClassInfo *ci, const char *slot);
 Node *l_slot_impl(Sema *S, Node *cd, ClassInfo *ci, const char *slot);
 Node *l_slot_impl_owner(Sema *S, Node *cd, ClassInfo *ci, const char *slot,
                         const char **owner_out);
+/* 附加虚表的挂点（T2-b-0；X1-T2-b-2 直出按同一张表镜像）：对象里每个「自带虚根」的
+ * 多态子对象（位 0 链根之外）各挂一张本类的表 struct <根>_v X_vt<seq>。seq：直接基
+ * i>0 的链根 = i；基子树里的嵌套虚根从 nbases 起顺次编号。path = 从 this_ 起的基槽位
+ * 下标序列（n 跳）。l_extra_vts 的顺序 = 表实例 / ctor 赋槽 / thunk 的发射序。 */
+typedef struct { int seq; const char *root; int path[S_MAX_BASEPATH]; int n; } ExtraVt;
+int l_extra_vts(Sema *S, ClassInfo *ci, ExtraVt *out, int cap);
 /* vtbl/ctor vset/thunk（P5） */
 void l_emit_vtbls(Sema *S, Node **order, int n);
 char *l_ctor_vset(Sema *S, Node *cd, ClassInfo *ci);

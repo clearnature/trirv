@@ -107,20 +107,53 @@ static ClassInfo *ir_class(const char *ckey) {
     }
     /* X1-T2-a（2026-12-19）：虚表类放行（单继承位 0）——X_v/X_vt/X_ti 模块面 +
      * 类 STRUCT 行首 __vtbl/__owner + ctor 赋槽 + 虚分派，与降级 C
-     * （cpp_lower_vtbl.c 的 l_emit_vtbls/l_ctor_vset）逐序镜像；
-     * 带虚的多基（per-base 虚表）仍拒，T2-b-2。 */
-    if (ci->nvslots > 0 && ci->nbases > 1) {
-        ir_fail("多基继承（本批只收单基位 0）");
-    }
+     * （cpp_lower_vtbl.c 的 l_emit_vtbls/l_ctor_vset）逐序镜像。
+     * X1-T2-b-2a：带虚的多基放行——附加虚表 X_vt<seq>、thunk、ctor 附加表块、
+     * __dc_N owner 形同批镜像（带虚多基此前拒「多基继承（本批只收单基位 0）」）。 */
     /* 虚根（非多态基类下由派生类新增虚函数）不在本批：降级 C 也没给它布局 __vtbl
      * （`struct B { struct A __base; };`，模式 0 运行期读到的是垃圾），直出照发只会得到
-     * 装载器拒收的模块（ctor 赋槽节点从 ROOT 不可达）。在源头拒，T2-b 连同模式 0 一起修。 */
-    if (ci->nvslots > 0 && ci->base) {
-        const char *r = l_root_of(GS, ci->key);
+     * 装载器拒收的模块（ctor 赋槽节点从 ROOT 不可达）。在源头拒，T2-b 连同模式 0 一起修。
+     * X1-T2-b-2a（判据收紧到真正的缺口）：位 0 基链根不多态时，类的槽只要**全部**落在
+     * 附加表里（位 i>0 的多态基，各子对象自带虚根头）就可达——`class A {}; class VB { virtual
+     * int fb(); }; class D : public A, public VB` 的 D 没有「不可达的槽」，与降级 C 一致；
+     * 有任何一个槽不在附加表里才是虚根。 */
+    if (ci->nvslots > 0 && ci->nbases > 0) {
+        const char *r = l_root_of(GS, ci->bases[0]);
         ClassInfo *ri = r ? sema_find_class(GS, r) : NULL;
 
         if (!ri || ri->nvslots == 0) {
-            ir_fail("虚根（非多态基类下新增虚函数）");
+            ExtraVt vts[S_MAX_MEMBERS];
+            int nvt = l_extra_vts(GS, ci, vts, S_MAX_MEMBERS);
+
+            for (int s = 0; s < ci->nvslots; s++) {
+                int cov = 0;
+                for (int v = 0; v < nvt && !cov; v++) {
+                    ClassInfo *vi = sema_find_class(GS, vts[v].root);
+                    for (int j = 0; vi && j < vi->nvslots; j++) {
+                        if (!strcmp(vi->vslots[j], ci->vslots[s])) {
+                            cov = 1;
+                            break;
+                        }
+                    }
+                }
+                if (!cov) {
+                    ir_fail("虚根（非多态基类下新增虚函数）");
+                }
+            }
+        }
+    }
+    /* X1-T2-b-2a 边界：基子树里的嵌套虚根（附加表挂点路径 ≥2 跳，E : D、D : VA, VB 的
+     * `E_vt2`）——模式 0 的附加表接收者还是混合链文本 `&this_->__base.__base1`，C 前端
+     * HIR 路径对它回退（结构前提不成立）。T2-b-2b 换单箭头形态后放行。
+     * E 自己可以是单基（只看挂点路径深度）。 */
+    if (ci->nvslots > 0) {
+        ExtraVt vts[S_MAX_MEMBERS];
+        int nvt = l_extra_vts(GS, ci, vts, S_MAX_MEMBERS);
+
+        for (int v = 0; v < nvt; v++) {
+            if (vts[v].n >= 2) {
+                ir_fail("嵌套附加虚表（T2-b-2b）");
+            }
         }
     }
     return ci;
@@ -458,6 +491,23 @@ int cpp_ir_emit(Sema *S, Node *tu, const char *out_path) {
         if (virt) {
             ir_emit_line("GLOB %s_vt struct(%s_v) %d 0 %s", l_flat(key),
                 l_flat(key), 9 * (vci->nvslots + 1), ir_bytes_hex("", 9 * (vci->nvslots + 1)));
+            /* X1-T2-b-2a：附加虚表（降级 C `struct <根>_v X_vt<seq>;`，在 X_vt 之后、X_ti 之前）。
+             * l_extra_vts 序 = 直接基 i>0 的链根在前、基子树里的嵌套虚根在后；全零初值
+             * （ctor 运行时赋槽），类型 / 尺寸 = 挂点虚根的表结构（只含根槽 + __ti）。 */
+            {
+                ExtraVt vts[S_MAX_MEMBERS];
+                int nvt = l_extra_vts(GS, vci, vts, S_MAX_MEMBERS);
+
+                for (int v = 0; v < nvt; v++) {
+                    ClassInfo *ri = sema_find_class(GS, vts[v].root);
+
+                    if (!ri) {
+                        ir_bug("附加虚表的虚根未登记");
+                    }
+                    ir_emit_line("GLOB %s_vt%d struct(%s_v) %d 0 %s", l_flat(key), vts[v].seq,
+                        l_flat(vts[v].root), 9 * (ri->nvslots + 1), ir_bytes_hex("", 9 * (ri->nvslots + 1)));
+                }
+            }
         }
         ir_emit_line("GLOB %s_ti array(%d,char) %d 0 %s", l_flat(key),
             (int)strlen(key) + 1, (int)strlen(key) + 1,
@@ -485,6 +535,7 @@ int cpp_ir_emit(Sema *S, Node *tu, const char *out_path) {
             continue;
         }
         ir_emit_methods(S, cd, root);
+        ir_emit_thunks(S, cd, root); /* X1-T2-b-2a：附加虚表的 thunk 紧跟本类方法（同 lower_tu_run） */
     }
     for (Node *cd = tu->a; cd && !IR_FAILED; cd = cd->next) {
         if (cd->forward) {

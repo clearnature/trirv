@@ -11,10 +11,19 @@
 （基路径取代「单个直接基下标」）+ 切片 E0 止血 + 红锁 `tests/cpp_mode0_golden.py`（47 例 × 三面同值，基线 67 FAIL → 143/0）；
 不动 `cc.c`，语料 130 文件降级 C 逐字节不变；T2-b 盘点 `ec92ff4`；**段 36 已推**（`66d8a02`：pre-commit fast 226 套 280.6s 226/0、
 pre-push 全量 246 套 628.8s 246/0；回填 [`PUSH-SEGMENT-36.md`](PUSH-SEGMENT-36.md)）；**T2-b-0b + T2-b-1 已落（2026-12-20）**：模式 0 的 `this` / 引用面根修 + X1 非虚多基直出（STRUCT 行嵌套镜像；`cpp_ir_dual` **1484/0**，PIN 43/227/3955；门禁漏放 20 → 0）；见 `arch/x1-t2b-recon.md` §六″；**段 37 已推**（`5a610be`：pre-commit fast 226 套 296.3s / 297.0s 均 226/0、
-pre-push 全量 246 套 642.9s 246/0；回填 [`PUSH-SEGMENT-37.md`](PUSH-SEGMENT-37.md)）；远端 `5a610be`；下一步 T2-b-2（per-base / 嵌套虚表 + thunk） |
+pre-push 全量 246 套 642.9s 246/0；回填 [`PUSH-SEGMENT-37.md`](PUSH-SEGMENT-37.md)）；**T2-b-2 盘点 + 2a 已落（2026-12-20）**：盘点 `arch/x1-t2b-recon.md` §六‴
+（消费端就绪度逐例过裁决器：语料带附加虚表 3 文件全走 HIR、黄金带虚 20 例 13 就绪 / 6 嵌套 `E_ctor` 回退 / 1 调用结果作接收者
+= C 前端缺口且 X1 一致拒；两处混合链生成器的替换形态已过裁决器）；2a = 非嵌套带虚多基直出（附加虚表 GLOB / thunk / ctor
+附加表块 / `__dc_N` owner 形 / 虚调用接收者调到虚根；`cpp_ir_dual` **1628/0**，PIN 45/245/4305；`cpp_mode0_golden` 77 例
+311/0）；同日先于 2a 单独成笔 `e3a3e9e` 修 **DEF-X1-PMEMBER-RECV-01**（单继承既有的 X1 静默错编：方法体内指针成员作调用接收者
+传地址不传值；`cpp_ir_dual` 1502 → 1646/0）；见 §六⁗；下一步 T2-b-2b（嵌套：先换模式 0 两处生成器）→ T2-b-3 → T2-b-4 |
 | W1b 换底 | **已合流**（`9eadbd4` + `487ce0b`）：`cpp/c/cpp_types.h:14` `typedef Type CType;`，`cpp_types.c` 构造函数走 `type_basic/ptr/ref`；census **C 0 / D 0**（总 412：A 84 B 73 E 255）；「W1b 未开始 / 只读盘点」不成立 |
 | RFC-M4-02 | **已受理（2026-12-17 M3 侧复核通过，条件绑定实现批次）；T0a/T0b-1/T0b-2 已落地**（`4eb4f94`/`6a7055e`/`643db93`：模块装载器 + gen_func_hir + 生产者 27 文件/124 函数 + 准入门禁 `cpp_ir_gate.c` + `hirl_shape_ok`；`tests/cpp_ir_dual.py` **1178/0**：聚合体 ABI + X1-T1 单继承 + T1p char/bool + RFC-M4-03 值位置 ++/-- + X1-test66 值位置复合赋值 CADD/CSUB + **X1-T2-a 单继承虚表 / RTTI**（test24/27/32/33）+ 机制② 首轮 10 条 + 发射器小批 32 条（值位置复合矩阵 21、sret 返回 11）+ 矩阵 ❓ 格子 9 条合成正例，全形态字节恒等，MODULES **42 文件/220 函数/3856 节点**）；**X1 全覆盖收口 513/513 = 100.0%**；T2-a 已落地（`65278d2`）；T2-b（多基 / thunk / 虚根）待后续批——前置已清：五机制已建（`d53203f`）、矩阵 ❓ 格子已探（`f336c7a`）、降级 C 的 test43/44/53 在 C 前端 HIR 路径上 HIRFN 全 1（消费端就绪、不动 cc.c）；模式 0 多基缺陷已于 **T2-b-0 根修**（探针从五面扩到九面：另含 `DEF-MB-DCAST-OWNER-01` / `DEF-MB-DERIVED-VTBL-01` /
-`DEF-MB-ABSTRACT-01`，类值切片 `DEF-MB-SLICE-01` E0 止血；盘点 `arch/x1-t2b-recon.md` §四）；**T2-b-0b**（同日）：`this` 的静态类型是对象类型 → `sema_note_upcast` 对它直接返回，`takeB(this)` / `return this` / 成员初始化清单 `pb(this)` / 基类引用绑定全部漏注记（四面），加 ctor 引用实参取地址（单继承即有）与显式 `this->` 继承成员的括号；**T2-b-1 已落**：X1 非虚多基直出——STRUCT 行按降级 C 结构体嵌套镜像（平铺给不出装载器要的 `struct(B)` 字段）、`ir_subobj` / `ir_member_base` / `ir_root_base`、多基析构、new 声明上转、门禁五条撤除；`cpp_ir_dual` 1484/0（MODULES 43 文件/227 函数/3955 节点 + 42 个多基 SYNTH + 8 个单继承面）；下一步 T2-b-2（带虚多基：per-base / 嵌套虚表 + thunk + `__dc_N` owner 形）→ T2-b-3 → T2-b-4；
+`DEF-MB-ABSTRACT-01`，类值切片 `DEF-MB-SLICE-01` E0 止血；盘点 `arch/x1-t2b-recon.md` §四）；**T2-b-0b**（同日）：`this` 的静态类型是对象类型 → `sema_note_upcast` 对它直接返回，`takeB(this)` / `return this` / 成员初始化清单 `pb(this)` / 基类引用绑定全部漏注记（四面），加 ctor 引用实参取地址（单继承即有）与显式 `this->` 继承成员的括号；**T2-b-1 已落**：X1 非虚多基直出——STRUCT 行按降级 C 结构体嵌套镜像（平铺给不出装载器要的 `struct(B)` 字段）、`ir_subobj` / `ir_member_base` / `ir_root_base`、多基析构、new 声明上转、门禁五条撤除；`cpp_ir_dual` 1484/0（MODULES 43 文件/227 函数/3955 节点 + 42 个多基 SYNTH + 8 个单继承面）；**T2-b-2a 已落**：非嵌套带虚多基
+直出——附加虚表 `X_vt<seq>`、thunk、ctor 附加表块、`__dc_N` owner 形、虚调用接收者调到**虚根**子对象（模式 0 的 `recv_hop(…, rn, root)`）、
+ptr(void) 调用结果作 MEMBER 基址补强转、「虚根」判据收紧；`cpp_ir_dual` 1628/0（MODULES 45 文件/245 函数/4305 节点，test44 / test53
+入集，+22 个带裁决器钉的 SYNTH）；下一步 T2-b-2b（嵌套：模式 0 两处混合链生成器换形态 → X1 嵌套附加表 + `dc_result` n≥2）→
+T2-b-3 → T2-b-4；
 受理条件见 RFC §七 |
 | RFC-M4-01 | **已受理（2026-12-14 重提后复审通过，条件绑定实现批次）**——不是「被打回待补齐重提」；§六打回 → §七补材料 → §八受理。实现未开始（RFC 索引落地提交 `——`；`cc/hir.h` 无 `H_S_UNWIND`/`H_S_CATCH`；无 `tests/cpp_eh_dual.py`） |
 | X1 合同 | 已冻结（`95efa97`，[`arch/x1-contract.md`](arch/x1-contract.md)）；**T0a/T0b 已落地（RFC-M4-02）**：`TRV_CPP_IR=1`（生产者 `cpp/c/cpp_ir_*.c` + 准入门禁 `cpp_ir_gate.c`：生产者接受面 = C 前端 HIR 准入选件镜像 + 装载器校验三条从严——T4/T9/T2 指针操作数、聚合体赋值、负 case 标签）→ `.hir` → `trirv_cc --hir`（模块装载器 + `gen_func_hir` + `hirl_shape_ok`）；27 文件/124 函数/2195 节点两轨 `.trv` 逐字节相同；前置 `hir_dual` 覆盖 **95.7%**（491/513）；条件 4 = 行数模型上界×1.2 + 绝对峰值 ≤48.5% 逐批实测在闸；**措辞修订（2026-12-20 用户裁决）**：逐字节相同**除显式登记的白名单**——三种不一致 (a) 模式 0 自己错 / (b) 镜像不全 / (c) 两轨都对但字节不同分开归类、四方向盲区、五个发现机制见 [`arch/byte-identity-contract.md`](arch/byte-identity-contract.md)；准入门禁拒收理由逐条登记在 `tests/cpp_ir_gate_negative.py`（变异自证；首轮 71 条，发射器小批 ①② 后现存 69 条；

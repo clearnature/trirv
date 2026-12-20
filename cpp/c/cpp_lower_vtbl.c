@@ -15,8 +15,8 @@ static char *vappend(char *acc, char *one) {
  * 起的基槽位下标序列。
  * DEF-MB-DERIVED-VTBL-01：此前只给直接基挂表——派生自多基类的类（E : D，
  * D : VA, VB）不刷新 D 的位 1 子对象的虚表，经 VB* 的 typeid / dynamic_cast
- * 看到的是中间类 D 的 ti，派生类的覆写也要靠 D 的 thunk 间接到达。 */
-typedef struct { int seq; const char *root; int path[S_MAX_BASEPATH]; int n; } ExtraVt;
+ * 看到的是中间类 D 的 ti，派生类的覆写也要靠 D 的 thunk 间接到达。（ExtraVt 的定义在
+ * cpp_lower.h——X1 直出共用这张挂点表。） */
 
 static int vt_collect(Sema *S, const char *ckey, const char *mainroot,
                       const int *path, int n, int direct, ExtraVt *out,

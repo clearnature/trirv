@@ -83,6 +83,7 @@ int ir_member_offset(const char *ckey, const char *mem); /* C 结构体布局里
 int ir_base_off(ClassInfo *ci, int i); /* 基 i 子对象在类 ci 的 C 结构体里的偏移 */
 int ir_subobj(IrFn *f, int base, const char *from, const char *to);
 /* 对象地址 → 基类子对象地址节点 */
+int ir_path_subobj(IrFn *f, int base, const char *from, const int *path, int n); /* 同上，基路径由调用方给（附加虚表挂点；不省略零偏移跳） */
 int ir_member_base(IrFn *f, int base, const char *from, const char *to); /* 成员访问的基址：非零跳逐跳 MEMBER，零调整包 CONV NONE */
 const char *ir_upcast_to(const char *from, const int *path, int n); /* 上转型注记的目标类键 */
 int ir_addr_arg(IrFn *f, Node *a, IrVal *v); /* 取地址语境：带基路径注记的节点取值不再取地址 */
@@ -101,8 +102,11 @@ IrVal ir_member_raw(IrFn *f, int base, CType *mty, int off);
 int ir_store(IrFn *f, IrVal *lhs, int rhs);
 void ir_dc_flush(Sema *S, Scope *root);
 void ir_dc_reset(void);
-void ir_dc_add(const char *hname, const char *tis[], int nt);
+/* kcs = 逐 ti 的类键；src / tgt = dynamic_cast 的源静态类 / 目标类键（owner 形；可空） */
+void ir_dc_add(const char *hname, const char *tis[], const char *kcs[], int nt,
+    const char *src, const char *tgt);
 int ir_dc_next_seq(void);
+void ir_emit_thunks(Sema *S, Node *cd, Scope *root); /* 附加虚表的 thunk：逐类方法之后（X1-T2-b-2a） */
 
 int ir_chain(IrFn *f, int prev, int cur); /* 语句链：任一端为空取另一端；否则 SEQ(prev, cur) */
 int ir_const(IrFn *f, long long v); /* int 常量节点 */

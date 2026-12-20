@@ -1109,6 +1109,89 @@ void ir_emit_methods(Sema *S, Node *cd, Scope *root) {
     }
 }
 
+/* X1-T2-b-2a：附加虚表的 thunk（镜像 l_emit_thunks：逐类方法之后、ctor 之前；l_extra_vts 序）。
+ * 降级 C（只对「实现者不是挂点根自身」的槽发——根自身直填进附加表，见 ir_ctor_vset）：
+ *   R X_th<seq>_<slot>(struct R *this_, 形参…) { return impl(this_->__owner, 形参…); }
+ * 体 = 一个 CALL：首实参 LOAD(this_->__owner)（ptr(void)，C 文本无显式强转），其余 = 形参本体。 */
+void ir_emit_thunks(Sema *S, Node *cd, Scope *root) {
+    ClassInfo *ci = sema_find_class(S, cd->s2 ? cd->s2 : cd->s);
+
+    if (!ci || !ci->nvslots || IR_FAILED) {
+        return;
+    }
+    {
+        const char *cname = l_flat(ci->key);
+        ExtraVt vts[S_MAX_MEMBERS];
+        int nvt = l_extra_vts(S, ci, vts, S_MAX_MEMBERS);
+
+        for (int v = 0; v < nvt && !IR_FAILED; v++) {
+            const char *r = vts[v].root;
+            ClassInfo *ri = sema_find_class(S, r);
+
+            if (!ri || !ri->nvslots) {
+                continue;
+            }
+            for (int k = 0; k < ri->nvslots && !IR_FAILED; k++) {
+                const char *slot = ri->vslots[k];
+                const char *owner = NULL;
+                Node *m = l_slot_impl_owner(S, cd, ci, slot, &owner);
+                IrFn f;
+                FnState fs;
+                int args[IR_MAXARGS];
+                int nargs = 0, rt, callee;
+
+                if (!m || !owner || !strcmp(owner, r)) {
+                    continue;
+                }
+                ir_fn_open(&f, root, lo_printf("%s_th%d_%s", cname, vts[v].seq, slot), m->ty);
+                ir_fn_param(&f, "this_", ctype_ptr(ctype_class(r, 0)));
+                for (Node *p = m->items; p; p = p->next) {
+                    ir_fn_param(&f, p->s, p->ty);
+                }
+                f.lc.cls = NULL;
+                f.lc.fs = &fs;
+                fs.fn_dtors = NULL;
+                fs.dtors_so_far = NULL;
+                rt = ir_prelude(&f, NULL);
+                {
+                    IrVal own = ir_member_raw(&f, ir_this(&f), ctype_ptr(ctype_void()), 9);
+
+                    args[nargs++] = ir_value(&f, &own);
+                }
+                for (Node *p = m->items; p && !IR_FAILED; p = p->next) {
+                    int ps = ir_find_slot(&f, p->s);
+
+                    if (type_kind(ir_decl_ty(p->ty)) == TY_STRUCT) {
+                        ir_fail("虚函数的聚合体形参（thunk 转发）");
+                        break;
+                    }
+                    if (nargs >= IR_MAXARGS) {
+                        ir_fail("thunk 实参数超限");
+                        break;
+                    }
+                    if (ps < 0) {
+                        ir_bug("thunk 形参无槽");
+                    }
+                    args[nargs++] = ir_node(&f, "LOCAL", "-", ir_type_tok(ir_decl_ty(p->ty)), ps, 0, -1, -1, -1);
+                }
+                if (IR_FAILED) {
+                    ir_fn_abort(&f);
+                    return;
+                }
+                callee = ir_sym(&f, m->mname ? m->mname : m->s, "ptr(void)");
+                {
+                    int call = ir_call_node(&f, ir_type_tok(m->ty ? m->ty : ctype_void()), callee, args, nargs);
+
+                    /* 有返回值：`return impl(…)`；void：降级 C 没有 return，体就是一条调用语句 */
+                    rt = ir_chain(&f, rt, ir_node(&f, f.ret_void ? "EVAL" : "RETURN", "-", "-", -1, 0, call, -1, -1));
+                }
+                f.root = rt;
+                ir_fn_close(&f);
+            }
+        }
+    }
+}
+
 /* l_emit_dtor（非 EH；类类型成员带析构在这里之前已拒）：位 0 基类带析构时用户体单独成函数，
  * 与降级 C 同形：
  *   void X_dtor_body(struct X *this_) { 前导 用户体 本层析构 }
@@ -1221,6 +1304,7 @@ static void ir_emit_dtor_fn(Sema *S, Node *cd, Scope *root, ClassInfo *ci) {
  *   有基类（位 0 零调整）：((R*)this_)->__vtbl=&X_vt → __owner=this_ →
  *             X_vt.__ti=X_ti → 位 0 基整张槽表=派生链 impl（根槽 + 中间层
  *             声明的槽；DEF-VTBL-OWNSLOT-01）→ 本类新槽=impl。 */
+static int ir_xvt_store(IrFn *f, int rt, int thisn, ClassInfo *ci, ExtraVt *vt, CType *mty, int off, int val);
 int ir_ctor_vset(IrFn *f, Sema *S, Node *cd, ClassInfo *ci, int rt) {
     const char *cname = l_flat(ci->key);
     CType *vpfty; /* __vtbl 成员类型 = ptr(X_v 伪结构) */
@@ -1266,7 +1350,9 @@ int ir_ctor_vset(IrFn *f, Sema *S, Node *cd, ClassInfo *ci, int rt) {
         }
         return rt;
     }
-    if (ci->nbases == 1 && ci->nvslots > 0) {
+    if (ci->nbases > 0) {
+        /* X1-T2-b-2a：从「单基位 0」泛化到多基——位 0 基链根的主表块（下）→ 附加表块 →
+         * 本类新槽；带虚多基的附加虚表 / thunk / 槽赋值同批镜像。 */
         const char *r = l_root_of(S, ci->bases[0]);
         ClassInfo *ri = r ? sema_find_class(S, r) : NULL;
         IrVal mv;
@@ -1308,6 +1394,45 @@ int ir_ctor_vset(IrFn *f, Sema *S, Node *cd, ClassInfo *ci, int rt) {
                 rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, impl->mname ? impl->mname : impl->s, "ptr(void)")));
             }
         }
+        /* X1-T2-b-2a：附加表块（镜像 l_ctor_vset 的附加表循环，主表块之后、本类新槽之前）。
+         * 每张附加表（l_extra_vts 序：直接基 i>0 的链根在前、嵌套虚根在后）：
+         *   ((struct R *)&this_->__base<i>)->__vtbl = &X_vt<seq>;   接收者 = 强转包挂点子对象地址
+         *   ((struct R *)&this_->__base<i>)->__owner = this_;
+         *   X_vt<seq>.__ti = X_ti;
+         *   X_vt<seq>.<槽> = impl | X_th<seq>_<槽>;                 实现者是挂点根自身 → 直填，否则 thunk
+         * 接收者在降级文本里写了两遍，X1 也各发一份节点（不共用，见 ir_xvt_store）。 */
+        {
+            ExtraVt vts[S_MAX_MEMBERS];
+            int nvt = l_extra_vts(S, ci, vts, S_MAX_MEMBERS);
+
+            for (int v = 0; v < nvt && !IR_FAILED; v++) {
+                const char *r = vts[v].root;
+                ClassInfo *ri = sema_find_class(S, r);
+                CType *rvt = ri ? ctype_ptr(ctype_class(lo_printf("%s_v", l_flat(r)), 0)) : NULL;
+                const char *tvty = lo_printf("ptr(struct(%s_v))", l_flat(r));
+                const char *tname = lo_printf("%s_vt%d", cname, vts[v].seq);
+                IrVal mv;
+
+                if (!ri || !rvt) {
+                    ir_bug("附加虚表的虚根未登记");
+                }
+                rt = ir_xvt_store(f, rt, thisn, ci, &vts[v], rvt, 0, ir_sym(f, tname, tvty));
+                rt = ir_xvt_store(f, rt, thisn, ci, &vts[v], ownty, 9, thisn);
+                mv = ir_member_raw(f, ir_sym(f, tname, tvty), timty, 0);
+                rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, lo_printf("%s_ti", cname), "ptr(char)")));
+                for (int k = 0; k < ri->nvslots; k++) {
+                    const char *slot = ri->vslots[k];
+                    const char *owner = NULL;
+                    Node *m = l_slot_impl_owner(S, cd, ci, slot, &owner);
+
+                    if (!m) {
+                        continue;
+                    }
+                    mv = ir_member_raw(f, ir_sym(f, tname, tvty), slotmty, 9 * (k + 1));
+                    rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, (owner && !strcmp(owner, r)) ? (m->mname ? m->mname : m->s) : lo_printf("%s_th%d_%s", cname, vts[v].seq, slot), "ptr(void)")));
+                }
+            }
+        }
         /* 本类新槽（不在任何基类的槽） */
         for (k = 0; k < ci->nvslots; k++) {
             int own = 1;
@@ -1339,20 +1464,38 @@ int ir_ctor_vset(IrFn *f, Sema *S, Node *cd, ClassInfo *ci, int rt) {
             mv = ir_member_raw(f, ir_sym(f, lo_printf("%s_vt", cname), lo_printf("ptr(struct(%s_v))", cname)), slotmty, 9 * (k + 1));
             rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, impl->mname ? impl->mname : impl->s, "ptr(void)")));
         }
+    }
+    return rt;
+}
+
+/* 附加表块的一行（X1-T2-b-2a）：接收者 `((struct R *)&this_->__base<i>…)` 的字段
+ * （类型 mty、偏移 off）存值节点 val。降级 C 的接收者文本每行各写一遍，这里每次调用
+ * 各发一份 MEMBER 链 + CONV，不与别的行共用节点。 */
+static int ir_xvt_store(IrFn *f, int rt, int thisn, ClassInfo *ci, ExtraVt *vt, CType *mty, int off, int val) {
+    int sub = ir_path_subobj(f, thisn, ci->key, vt->path, vt->n);
+    IrVal mv;
+
+    if (IR_FAILED || sub < 0) {
         return rt;
     }
-    ir_fail("多基虚表（T2-b）");
-    return rt;
+    sub = ir_node(f, "CONV", "NONE", lo_printf("ptr(%s)", ir_type_tok(ctype_class(vt->root, 0))),
+        -1, 0, sub, -1, -1);
+    mv = ir_member_raw(f, sub, mty, off);
+    return ir_chain(f, rt, ir_store(f, &mv, val));
 }
 
 
 /* ---- X1-T2-a：dynamic_cast 的 __dc_N helper 表与发射（发射所需助手是本 TU 内 static）---- */
 static char *DC_H[64];
 static char *DC_T[64][16];
+static char *DC_K[64][16]; /* 逐 ti 的类键（X1-T2-b-2a：owner 形按它算「动态类 → 目标类」的基路径） */
 static int DC_NT[64];
 static int DC_N;
+static const char *DC_SRC[64]; /* 源类键（dynamic_cast 源静态类） */
+static const char *DC_TGT[64]; /* 目标类键 */
 
-void ir_dc_add(const char *hname, const char *tis[], int nt) {
+void ir_dc_add(const char *hname, const char *tis[], const char *kcs[], int nt,
+    const char *src, const char *tgt) {
     int idx;
     if (DC_N >= 64) {
         ir_fail("DC helper 超限");
@@ -1366,8 +1509,12 @@ void ir_dc_add(const char *hname, const char *tis[], int nt) {
     DC_H[idx] = lo_strdup(hname);
     DC_NT[idx] = 0;
     for (int k = 0; k < nt; k++) {
-        DC_T[idx][DC_NT[idx]++] = lo_strdup(tis[k]);
+        DC_T[idx][DC_NT[idx]] = lo_strdup(tis[k]);
+        DC_K[idx][DC_NT[idx]] = lo_strdup(kcs[k]);
+        DC_NT[idx]++;
     }
+    DC_SRC[idx] = src;
+    DC_TGT[idx] = tgt;
 }
 
 static int DC_SEQ;
@@ -1381,7 +1528,36 @@ int ir_dc_next_seq(void) {
     return ++DC_SEQ;
 }
 
-/* helper 函数体（镜像 l_dc_flush）：if (obj==0) return 0; 逐 ti 比对 return obj;
+/* dc_result 的镜像（X1-T2-b-2a）：命中 ti 类 kc、且源类子对象或目标类子对象不在完整对象偏移 0
+ * （l_dc_needs_owner）时，helper 返回的是目标类在动态类型 kc 对象里的子对象地址——
+ * 降级 C `((struct T *)((struct SrcRoot *)obj)->__owner)`：obj 强转到源类链根视图 →
+ * LOAD(__owner) → 强转到 kc。目标类不在完整对象偏移 0（基路径 n≥1）只出现在派生自多基类的
+ * 类上（嵌套，T2-b-2b 之前拒收）。 */
+static int ir_dc_owner(IrFn *f, Sema *S, int obj, const char *src, const char *kc, const char *tgt) {
+    int pt[S_MAX_BASEPATH];
+    int nt = l_base_path(S, kc, tgt, pt, S_MAX_BASEPATH);
+    const char *sr = l_root_of(S, src);
+    IrVal own;
+    int rcast, full;
+
+    if (nt < 0) {
+        ir_fail("dynamic_cast helper 的目标基路径求不出");
+        return -1;
+    }
+    if (nt > 0) {
+        ir_fail("owner 形的目标类不在完整对象偏移 0（T2-b-2b）");
+        return -1;
+    }
+    rcast = ir_node(f, "CONV", "NONE", lo_printf("ptr(%s)", ir_type_tok(ctype_class(sr, 0))),
+        -1, 0, obj, -1, -1);
+    own = ir_member_raw(f, rcast, ctype_ptr(ctype_void()), 9);
+    full = ir_node(f, "CONV", "NONE", lo_printf("ptr(%s)", ir_type_tok(ctype_class(kc, 0))),
+        -1, 0, ir_value(f, &own), -1, -1);
+    return full;
+}
+
+/* helper 函数体（镜像 l_dc_flush）：if (obj==0) return 0; 逐 ti 比对 return obj
+ * （需要 owner 形的 ti：return ((struct T *)((struct SrcRoot *)obj)->__owner)）；
  * 尾 return 0。在自由函数后、main 前统一发射（与降级 C 的 funcs 段序一致）。 */
 void ir_dc_flush(Sema *S, Scope *root) {
     for (int i = 0; i < DC_N; i++) {
@@ -1413,7 +1589,19 @@ void ir_dc_flush(Sema *S, Scope *root) {
         for (k = 0; k < DC_NT[i]; k++) {
             int tisym = ir_sym(&f, DC_T[i][k], "ptr(char)");
             int eq = ir_node(&f, "ICMP", "EQ", "int", -1, 0, dyn, tisym, -1);
-            int robj = ir_node(&f, "RETURN", "-", "-", -1, 0, obj, -1, -1);
+            int robj;
+
+            if (DC_SRC[i] && l_dc_needs_owner(S, DC_SRC[i], DC_TGT[i], DC_K[i][k])) {
+                int full = ir_dc_owner(&f, S, obj, DC_SRC[i], DC_K[i][k], DC_TGT[i]);
+
+                if (IR_FAILED) {
+                    ir_fn_abort(&f);
+                    return;
+                }
+                robj = ir_node(&f, "RETURN", "-", "-", -1, 0, full, -1, -1);
+            } else {
+                robj = ir_node(&f, "RETURN", "-", "-", -1, 0, obj, -1, -1);
+            }
             rt = ir_chain(&f, rt, ir_node(&f, "IF", "-", "-", -1, 0, eq, robj, -1));
         }
         {

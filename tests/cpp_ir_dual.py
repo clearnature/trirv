@@ -135,7 +135,14 @@ MODULES_T0B2 = [
 MODULES_T2B1 = [
     ("test43_multiinherit.cpp", 21, 7, 91),
 ]
-MODULES = MODULES_T0B1 + MODULES_T0B2 + MODULES_T2B1
+# X1-T2-b-2a（2026-12-20）：带虚多基（非嵌套）直出——附加虚表 X_vt<seq>、thunk、ctor 附加表块、
+# __dc_N owner 形、虚调用接收者调到虚根子对象。语料里带附加虚表的三个文件：test44 / test53 入集
+# （降级 C 全函数走 C 前端 HIR 路径）；test45_integration 另带 try/catch（EH 轨拒收），不入。
+MODULES_T2B2A = [
+    ("test44_mivirtual.cpp", 33, 9, 175),
+    ("test53_mi_virtual.cpp", 33, 9, 175),
+]
+MODULES = MODULES_T0B1 + MODULES_T0B2 + MODULES_T2B1 + MODULES_T2B2A
 LIBC_FILES = {"test15_new", "test19_dtor", "test30_newdel", "test31_casts",
     "test24_virtual", "test27_purevirtual", "test32_typeid", "test33_dyncast"}
 # 降级 C 调 __tri_new / __tri_delete 的程序：两条路径都链运行库（test31：new Box31/delete）；
@@ -145,7 +152,8 @@ LIBC_FILES = {"test15_new", "test19_dtor", "test30_newdel", "test31_casts",
 # 3190 → 3856 = X1-T2-a 虚表四文件（142/129/170/225 = +666；函数 191 + 29 = 220）。
 # 3856 → 3955 = X1-T2-b-1：test43（7 函数 / 91 节点）+ 既有模块 +8（继承成员基址 / 虚根头访问的
 # CONV NONE：test28 +1、test24 +1、test27 +1、test32 +3、test33 +2）；函数 220 + 7 = 227。
-PIN_FILES, PIN_FNS, PIN_NODES = 43, 227, 3955
+# 3955 → 4305 = X1-T2-b-2a：test44 / test53（各 9 函数 / 175 节点）；函数 227 + 18 = 245。
+PIN_FILES, PIN_FNS, PIN_NODES = 45, 245, 4305
 
 # 合成正例：模块集没碰到、但属于 T0b 范围的形态，与模块集同一套两轨对拍。期望退出码是手算的。
 # 前两条是 T0a 的越界负例（当时必须拒绝），T0b-1 起转正——转正必须有正例盯着，否则「撤负例」就等于删覆盖。
@@ -525,6 +533,31 @@ MB_SYNTH = [
     ("mb_cmp_in_if", 4, 4, 48),
     ("mb_ptr_param_addr", 4, 5, 40),
     ("mb_this_arrow_member", 61, 6, 55),
+    # X1-T2-b-2a（2026-12-20）：带虚多基（非嵌套）。黄金里原来整类拒收的虚多基例 + 位置矩阵补充形态
+    # （thunk 带参 / void、不覆写直填、两张附加表、typeid 对象形与位 1 指针形、owner 形、位 0 基非虚类）。
+    # 嵌套虚根（E : D）仍拒（cpp_mode0_golden.X1_REJECT），T2-b-2b 迁入。
+    ("mb_dyncast_up", 20, 9, 132),
+    ("mb_upcast_new", 20, 9, 130),
+    ("mb_upcast_call_result", 20, 10, 136),
+    ("mb_this_call_base1_virtual", 12, 8, 127),
+    ("mb_virt_ptr_upcast_call", 20, 9, 131),
+    ("mb_virt_this_call", 30, 10, 135),
+    ("mb_virt_obj_call", 30, 9, 131),
+    ("mb_virt_dyncast_pos0", 20, 10, 159),
+    ("mb_virt_dyncast_base1", 7, 10, 164),
+    ("mb_virt_only_base1_virt", 20, 7, 84),
+    ("mb_virt_typeid", 1, 10, 158),
+    ("mb_virt_ptr_member_recv", 20, 11, 146),
+    ("mb_virt_ref_recv", 20, 10, 129),
+    ("mv_thunk_param", 40, 8, 131),
+    ("mv_thunk_two_params", 102, 8, 135),
+    ("mv_thunk_void", 42, 8, 140),
+    ("mv_no_override", 102, 7, 131),
+    ("mv_two_extra", 51, 12, 205),
+    ("mv_typeid_object", 3, 9, 128),
+    ("mv_typeid_deref", 3, 9, 132),
+    ("mv_dcast_from_derived_to_base1", 20, 9, 133),
+    ("mv_vroot_base0_nonvirtual", 20, 7, 84),
 ]
 MB_SRC = {c[0]: c[1] for c in cpp_mode0_golden.CASES}
 SYNTH += [("多基 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in MB_SYNTH]
