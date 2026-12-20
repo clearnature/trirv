@@ -47,7 +47,7 @@
 | `DEF-X1-PMEMBER-RECV-01` | (b) 镜像不全，X1 静默错编 | **已修** `e3a3e9e`（#87） |
 | `DEF-MB-ISANCESTOR-01` | (a) 模式 0 错，X1 镜像同一函数 | **已修** `98814aa`（#88） |
 | `DEF-LOWER-STORE-SHADOW-01` | (a) 模式 0 错，X1 共用同一张表（两轨字节相同一起错） | **已修** `ae818cd`（#91） |
-| `DEF-EH-CM-DROP-01` | 模式 0，定长表纪律 | **已修** `633a989`（#92） |
+| `DEF-EH-CM-DROP-01` | 模式 0，定长表纪律 | **已修** `633a989`（#92）。**一笔修了两处**（用户 2026-12-20 确认不拆）：① `l_cm_add` 的匹配集上限 16 条（`cm_chain_17`）；② `cpp_lower_eh_stmt.c` 单个 try 的类引用 catch 臂上限 32 个（`cm_arms_33`）——同族同修法（定长表静默丢条 → 前端硬报错），两条硬报错锁在 HEAD 基线上都红 |
 | 2a 实现期核出的 5 个 X1 面 | (b) 镜像不全 | 随 2a 同批修（#78–#82） |
 | `DEF-DCAST-NULLSRC-01` | (a)，单继承即有 | 另案（要改 helper 形状 = 动冻结的 Python oracle） |
 | `DEF-EH-CATCH-POLY-01` | 模式 0，单继承即有 | 另案（匹配 helper 要改成比 `vptr->__ti`） |

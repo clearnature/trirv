@@ -40,7 +40,7 @@
 | `cpp_sema_clcheck.c` | LINK | link error: undefined reference to 'malloc' (in wrap_append) |
 | `cpp_sema_clinst.c` | LINK | link error: undefined reference to 'strcmp' (in seen_inst) |
 | `cpp_sema_dump.c` | LINK | link error: undefined reference to 'printf' (in head) |
-| `cpp_sema_expr.c` | LINK | link error: undefined reference to 'ctype_bool' (in sema_check_expr) |
+| `cpp_sema_expr.c` | LINK | link error: undefined reference to 'snprintf' (in sema_qualified_static) |
 | `cpp_sema_expr2.c` | LINK | link error: undefined reference to 'type_kind' (in is_num) |
 | `cpp_sema_find.c` | LINK | link error: undefined reference to 'sema_find_class' (in find_ci_of) |
 | `cpp_sema_mat.c` | LINK | link error: undefined reference to 'ctype_int' (in mat_expr) |
