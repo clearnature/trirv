@@ -81,3 +81,68 @@ H_S_STORE（运行时赋槽）、LOAD/H_MEMBER（vptr/槽）、H_S_RETURN。
   cpp_ir_dual PIN 顺延实测；红锁 = 虚分派/thunk/__dc 各一例未接判据拒红。
 - E0 四文件保持拒（sema 契约，两轨一致）。
 - test45 归 RFC-M4-01（EH），T2 不申报。
+
+## 七、落地记录与缺陷台账（2026-12-20）
+
+### 7.1 T2-a（`65278d2`）
+
+- 交付：单继承虚表 / RTTI 直出——虚分派（LOAD vptr → LOAD 槽 `9*(k+1)` → `H_CALL sub=1`）、
+  typeid（静态 → `X_ti` 地址；动态 → 接收者 vptr → `__ti`）、dynamic_cast（源单次求值；可接受集 =
+  目标类 ∪ 派生类；`__dc_N` helper 排在自由函数之后、main 之前）；模块级全局 / 字符串池两段序。
+- 模块集 42 文件 / 220 函数 / 3856 节点（PIN），`cpp_ir_dual` 872/0；`hir_dual` 976/0；
+  `x1_preflight` 513/513；gate_fast 483 s（堆 23,193,045 = 46.1%）；L3 固定点 PASS。
+- 同批修复：`DEF-VTBL-OWNSLOT-01` ①②（模式 0 + 镜像）、`DEF-DCAST-MULTI-TI-01`、
+  `DEF-DCAST-TICHAIN-01`（两轨硬报错，动态扩容未做）、`DEF-X1-AGG-INIT-MCALL-01`
+  （手搓 CALL 丢接收者 / 丢虚分派）、虚根源头拒（`DEF-VROOT-01` 开放，T2-b）。
+
+### 7.2 机制②（判据枚举 + 负例）首轮：跑一遍抓到 4 个
+
+`cpp/c/cpp_ir_gate.c` 实测 **71 条**拒收理由（含三目写法里的第二条），逐条登记在
+[`tests/cpp_ir_gate_negative.py`](../../tests/cpp_ir_gate_negative.py)：
+
+| 类 | 条数 | 含义 |
+|---|---|---|
+| NEG | 34 | 有源码触发、配两轨恒等正例；摘掉条款重编后负例不再以该理由拒（`--red`：34/34 钉住，其中 18 条摘掉即放行） |
+| SHADOW | 21 | 形状存在但更早的一道先开口（parser / sema E0 / 生产者越界拒收 / 另一条门禁理由），运行时验证遮蔽者 |
+| DEAD | 6 | 不可达：`dynamic_cast 缺源`（前一条已要求 `e->a`）、强转 4 条（`ir_conv_kind` 构造排除）、`右值提到左值的赋值`（op == NULL 的调用点吞掉失败） |
+| INTERNAL | 10 | 结构守卫（缺操作数 / 缺注解 / 查不到帧槽），无源码可触发，钉守卫文本 |
+
+| 缺陷 | 发现途径 | 归类 | 现状 |
+|---|---|---|---|
+| `DEF-X1-GATE-CVALMEMBER-01` 成员左值的值位置复合赋值被当成全局放行 | 给「值位置复合赋值」条款配负例 | 盲区三「gate 放行但未验证」（裁决器报 HIRFN 0） | **已修**：`g_value` 只认 NK_ID，成员左值改拒；4 条负例 |
+| `DEF-HIR-CVAL-DEREF-01` `(*p += 2)`（p 是指针变量）直出 exit 21 / 旧路径 6 | 给该条款配正例 | **(a) 消费端**：C 前端 HIR 路径与直出逐字节同形同错；`hr_emit_compound_raw` 按 `a` 的 op==H_LOCAL 分支就地更新 p | 门禁从严拒（基址是变量名才拒；`*getp() += 5` 等照旧）；发射器独立小批 |
+| `DEF-X1-BASE-DTOR-01` 基类析构不被调用 | XFAIL 登记机制本身 | (b) 镜像不全 | **已修**：镜像 `l_emit_dtor` 分离形态；5 条合成正例 |
+| `DEF-X1-EMPTYBASE-LAYOUT-01` 空基类占位被平铺成零字段 | 修上一个之后的残余字节差 | (b)：布局事实不同（不是 (c)） | **已修**：STRUCT 占位字段 + `ir_c_size`；5 条合成正例 |
+
+同轮顺带核出、未修的（都不是字节恒等破口，但如实记）：
+
+| 项 | 现象 | 性质 |
+|---|---|---|
+| `DEF-CPP-INT-LIT-01` > 64 位字面量 | 词法层按宿主 long long 回绕；回绕成负数时直出拒「负的字面量节点」、降级 C 轨静默算错；回绕成正数时两轨字节相同一起错（exit 7，手算 99） | **(a) 两轨同错**；`cpp_ir_gate_negative.py` H2 XFAIL 登记 |
+| `DEF-LOWER-UPBASE-DEREF-01` `*this->p`（p 声明在基类） | 模式 0 降级成 `*((struct C *)this_->p)`，上转型错套在指针值上，降级 C 编不出；直出以「继承成员路径」拒 | 模式 0 降级错；两轨都拒 |
+| 裸 `new D();` 语句 / `new` 作接收者 | 模式 0 降级期内部不变式违反（`l_bug`，abort）；直出以「值位置的赋值、new 等表达式种类」拒 | 模式 0 缺诊断（parser 收、降级器不认） |
+| 静态数据成员无类外定义 | 直出放行并产出 `.hir`，两轨都在消费端失败（C：`undeclared identifier 'K_m'`；`--hir`：`[asm] unknown symbol &K_m`） | 直出应在源头拒 |
+| `DEF-DCAST-DOUBLE-EVAL-01` dynamic_cast 右值源 | 模式 0 把源表达式写两遍 | 从严拒；模式 0 待修（T2-b 连带） |
+| `DEF-HIR-RET-SRET-CALL-01` | `return <按值返回类对象的调用>` 发射器直返 a0 | 从严拒；发射器独立小批 |
+
+### 7.3 修后读数（同日）
+
+`cpp_ir_dual` 874 → **934/0**（新增 10 条合成正例：基类析构 5、空基类布局 5，exit 全部手算）；
+`cpp_ir_gate_negative` **122/0，XFAIL 1**（H2 `DEF-CPP-INT-LIT-01`）；`--holes-red` 124/0；
+`hir_dual` 976/0；`x1_preflight` 513/513；`cpp_frontend_e2e` 267/0；`routeb_golden` 20/0。
+
+### 7.4 五个「发现未知」机制（用户 2026-12-20 裁决）落点
+
+| 机制 | 落点 | 验收 |
+|---|---|---|
+| ① 语料覆盖矩阵 | [`cpp-coverage-matrix.md`](cpp-coverage-matrix.md) | 35 行 + 机制② 新增 10 行；未覆盖清单在 §五 |
+| ② gate 判据枚举 + 负例 | [`tests/cpp_ir_gate_negative.py`](../../tests/cpp_ir_gate_negative.py) | 71 条全登记；变异自证 34/34；首轮抓到 4 个 |
+| ③ 手搓节点扫描 | [`tools/prod_handwritten_scan.py`](../../tools/prod_handwritten_scan.py) | 每个手搓点一条镜像审核记录（`--markdown` 出表）；未审 / 陈旧即红 |
+| ④ 字节恒等白名单 | [`byte-identity-contract.md`](byte-identity-contract.md) + `tests/golden/byte-identity-whitelist.yaml` + `tests/cpp_byte_identity_wl.py` | 契约改措辞；白名单现为空（尚无确认的 (c) 条目）；消费测试 `--red` 自证 |
+| ⑤ 第三方 oracle 设计 | [`oracle-design.md`](oracle-design.md) | 盘点 O1–O5 + 三 oracle 交叉判定表 + 实施方案 |
+
+### 7.5 T2-b 开工前
+
+先清 §7.2「未修」里属于 T2-b 范围的两项（`DEF-VROOT-01`、`DEF-DCAST-DOUBLE-EVAL-01`），并给矩阵 §四′ 的
+❓ 格子逐格打探针回填；落地前跑 heap probe 实测闸（§四预估 47.3–48.0% ⚠️）。发射器两缺陷
+（`DEF-HIR-CVAL-DEREF-01`、`DEF-HIR-RET-SRET-CALL-01`）是 cc.c 独立小批，不混 T2-b。

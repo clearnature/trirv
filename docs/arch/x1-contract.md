@@ -1,7 +1,10 @@
 # X1 合同：IR 直出与 C 文本路径的对拍（2026-12-14）
 
 X1 是 M4 的试验轨判据：同一条 C++ 语料，**C 文本路径**（tricpp → 降级 C → trirv_cc → `.trv`）
-与 **IR 直出路径**（tricpp → Typed-HIR → 后端 → `.trv`）的最终产物必须逐字节相同。
+与 **IR 直出路径**（tricpp → Typed-HIR → 后端 → `.trv`）的最终产物必须逐字节相同，
+**除 [`tests/golden/byte-identity-whitelist.yaml`](../../tests/golden/byte-identity-whitelist.yaml)
+里显式登记的破口**（2026-12-20 用户裁决的措辞修订；三种「不一致」的归类、四方向盲区与
+发现机制见 [`byte-identity-contract.md`](byte-identity-contract.md)）。
 本页只定合同，不实现；**运行条件写死为「M3 的 F3（语句/帧槽 IR）合并之后」**——在那之前
 直出侧没有语句级 IR，写开关只会拿旧路径与自己比（G-NOT-VACUOUS）。
 
