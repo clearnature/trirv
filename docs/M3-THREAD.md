@@ -50,7 +50,7 @@
 | M3-F3a 收尾 | 每片重测 `x1_fallback_classify` 后按实测边际重排剩余切片 → X1 预检 ≥95% → S3 合流 | 待开 | F3 剩余退出判据：三 walker 槽表化取代；第二生产者 ≥12 函数 |
 | M3-09 余 | 三个 walker 槽表化取代 | 待开 | 帧槽表 `HirFunction.slots` 已就位（`6e085e3`） |
 | M3-10 | F4 类型关口 + N-M4-1…4 + U3 | 待开（2026-12-20 审核确认：T6 / T7 / T8 / T12 未实现，`cc/hir.c:208` 自注归 M3-10；已有 T1–T5 / T9 / T10 / T11） | 见看板 |
-| DEF-HIR-LOOPIDX-SUM-01 / DEF-HIR-STORE-NULLVAL-01 | 2026-12-20 审核核出的两个 C 前端 IR 路径缺陷（矩阵 #103 / #104：`TRV_HIR_EXPR=1` 下的静默错编与段错误） | 开放（开关关着时不可达；用户裁决：推清基线后立刻修，按根因各成一笔，补「编译器自身源码双轨扫掠」红锁） | 见 [`arch/m3-m4-completion-audit.md`](arch/m3-m4-completion-audit.md) §六 |
+| DEF-HIR-LOOPIDX-SUM-01 / DEF-HIR-STORE-NULLVAL-01（+ #105 / #106） | 2026-12-20 审核核出的 C 前端 IR 路径缺陷（矩阵 #103 静默错编、#104 段错误；只读排查另核出 #105 静默丢语句、#106 准入判据漏洞） | **已修**（修复批次，各成一笔，本地提交未推：H1 `ef2e857` / H3 `7150c6c` / H2 `320df03`；红锁 `tests/hir_ptrarith.py` 273 / 0、`tests/hir_fallback.py` 257 / 0，均登记全量车道） | 见 [`arch/m3-m4-completion-audit.md`](arch/m3-m4-completion-audit.md) §六、§十 |
 
 ### M3-F3a-5 五步（每片同一模板）
 
