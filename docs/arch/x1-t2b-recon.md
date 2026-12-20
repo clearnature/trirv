@@ -354,12 +354,17 @@ MEMBER 基址上仍是 C 前端的形态（风险 3 不成立，字节恒等）�
 - 交叉 dynamic_cast：sema 只收上 / 下行，E0「无关类型」。
 - **DEF-DCAST-NULLSRC-01**：空指针源的 dynamic_cast，降级 C 先取 vptr（UB）；修它要改 helper 形状（动冻结的 Python oracle）。
 - test45_integration 带附加虚表但另有 try/catch（EH 轨拒收），不入模块集。
-- **T2-b-2b 准备时核出、尚未修的两处既有缺陷**（矩阵 #88 / #89）：
-  **DEF-MB-ISANCESTOR-01**——`l_is_ancestor` 只沿位 0 基链，`dynamic_cast` 可接受集（模式 0 与 X1 镜像）和 `catch` 匹配集都漏掉
-  「经位 i>0 基派生」的类：`class C : public VB; class D : public VA, public C; class E : public D;`，`dynamic_cast<C*>(&e)` 的
-  helper 只比 `C_ti` → 返回 0（宿主 5）；`class K : public A, public T`（T 非多态）`throw k; catch (T&)` 落到 `catch (...)`
-  （99，宿主 5）。归 (a)，两轨同错；2b 之前单独成笔改全基 DFS。
-  **DEF-EH-CATCH-POLY-01**——按多态类型的引用 `catch (T& x)`，降级 C 引用虚类没有的 `T_tiid`，编不出；单继承即有，另案
+- **T2-b-2b 准备时核出的既有缺陷**（矩阵 #88 / #89 / #90）：
+  **DEF-MB-ISANCESTOR-01 已修**（单独成笔，先于 2b）——`l_is_ancestor` 只沿位 0 基链，`dynamic_cast` 可接受集（模式 0 与 X1 镜像）
+  和 `catch` 匹配集都漏掉「经位 i>0 基派生」的类：`class C : public VB; class D : public VA, public C; class E : public D;`，
+  `dynamic_cast<C*>(&e)` 的 helper 只比 `C_ti` → 返回 0（宿主 5）；`class K : public VA, public T`（T 非多态）`throw k; catch (T&)`
+  落到 `catch (...)`（99）。改法 = 全基深度优先（与 `slot_dfs` 同法），读者三处同时修；红锁 `cpp_mode0_golden` 77 → 82 例
+  （HEAD 基线二进制 5 红 → 328/0；X1：两例 dynamic_cast 仍一致拒到 2b，catch 例 EH 拒）。
+  **DEF-EH-CATCH-OFFSET-01 开放**（#90，另案）——#88 修复后 catch 首臂命中，暴露下一层：臂体把引用绑到异常对象起点
+  `struct T *t = (struct T *)__ex_h1_obj;`，不调到 T 子对象，`catch (T& t) { return t.c; }` 读到位 0 的 `VA::a`（VM 0，宿主 5）。
+  匹配 helper 只回 0/1，不知道命中的是哪个派生类——要 helper 按命中类给出子对象路径（或臂内逐类分支），与 #89 同属
+  匹配 helper 的形状，动冻结的 Python oracle。没有门禁钉（#88 的 catch 红锁只在臂里返回常量）。
+  **DEF-EH-CATCH-POLY-01 开放**——按多态类型的引用 `catch (T& x)`，降级 C 引用虚类没有的 `T_tiid`，编不出；单继承即有，另案
   （匹配 helper 要改成比 `vptr->__ti`，动冻结的 Python oracle）。
 - 模式 0 给「基 i>0 自带多态基」的类发**两张**同址附加表（`class D : public VA, public C`（`C : public VB`）：`D_vt1` 路径 `[1]`、
   `D_vt3` 路径 `[1,0]`，内容相同、后写覆盖先写）。冗余但无错；X1 按 `l_extra_vts` 同序镜像以保字节恒等，不在此批处理。

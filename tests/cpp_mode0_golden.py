@@ -14,6 +14,8 @@
   DEF-MB-DERIVED-VTBL-01     派生自多基类的类不刷新嵌套位 i>0 子对象的虚表（typeid / dynamic_cast /
                              派生类覆写经 VB* 不可达）
   DEF-MB-SLICE-01            类值切片到位 i>0 基子对象：未实现，E0 止血（此前静默算错）
+  DEF-MB-ISANCESTOR-01       l_is_ancestor 只沿位 0 链：dynamic_cast<T*> 的可接受集、catch (T&) 的匹配集
+                             漏掉经位 i>0 基继承的派生类（合法转换判成失败 / 异常落到后面的臂）
 
 契约：每一例降级 C 必须被 trirv_cc 接受，且三面同值——
   ① VM exit == 手算期望（行尾注释是算式；入库前经宿主 clang++ 复核，手算错过的地方以宿主为准更正）；
@@ -477,17 +479,63 @@ CASES = [
      "int main() { E e; VB* pb = &e; D* pd = dynamic_cast<D*>(pb); E* pe = dynamic_cast<E*>(pb);\n"
      "    return (pd == 0 ? 0 : pd->fb()) + (pe == 0 ? 0 : pe->e); }\n",
      27),          # 20 + 7：owner 形的两个分支——目标 D 不在偏移 0（子对象地址）、目标 E 在偏移 0
+    # DEF-MB-ISANCESTOR-01：l_is_ancestor 只沿位 0 链——经位 i>0 基继承的类不算「目标的派生类」。
+    # dynamic_cast<T*> 的可接受集（目标 ∪ 派生类）与 catch (T&) 的匹配集共用这个谓词，两处都漏：
+    # 合法的下行转换被判成失败（0）、该类型的异常落到后面的臂。目标在位 0 链上的既有例子不受影响。
+    # 这三例的 X1 去向仍是拒收：两例 dynamic_cast 的对象类带嵌套附加虚表（T2-b-2b），X1 不含异常处理。
+    ("mv_dcast_indirect_base",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class C : public VB { public: int c; C(int v) : c(v) {} };\n"
+     "class D : public VA, public C { public: D() : C(5) {} };\n"
+     "class E : public D { };\n"
+     "int main() { E e; VB* pb = &e; C* pc = dynamic_cast<C*>(pb); return pc == 0 ? 0 : pc->c; }\n",
+     5),           # E 经 D（位 0）再经 C（位 1）继承 VB：目标 C 的派生类 E 在可接受集里 → 完整对象 → C 子对象 → c
+    ("mv_dcast_indirect_three_hops",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class C : public VB { public: int c; C(int v) : c(v) {} };\n"
+     "class D : public VA, public C { public: D() : C(5) {} };\n"
+     "class E : public D { };\n"
+     "class G : public E { };\n"
+     "int main() { G g; VB* pb = &g; C* pc = dynamic_cast<C*>(pb); D* pd = dynamic_cast<D*>(pb);\n"
+     "    return (pc == 0 ? 0 : pc->c) + (pd == 0 ? 0 : 1); }\n",
+     6),           # 5 + 1：G → C 三跳（位 0、位 0、位 1）命中；G → D（位 0 链）本来就命中
+    ("mv_catch_base1_ref",
+     "class T { public: int c; T(int v) : c(v) {} };\nclass VA { public: int a; };\n"
+     "class K : public VA, public T { public: K() : T(5) {} };\n"
+     "int main() { K k; try { throw k; } catch (T& t) { return 7; } catch (...) { return 99; } return 0; }\n",
+     7),           # T 非多态、在位 1：K 是 T 的派生类 → 首臂命中。臂里不读 t：经引用读成员要调到 T 子对象，
+                   # 现在绑的是异常对象起点（读到 VA::a = 0）——DEF-EH-CATCH-OFFSET-01，另案
+    ("mv_catch_pos0_ref_control",
+     "class T { public: int c; T(int v) : c(v) {} };\nclass K : public T { public: K() : T(6) {} };\n"
+     "int main() { K k; try { throw k; } catch (T& t) { return t.c; } catch (...) { return 99; } return 0; }\n",
+     6),           # 对照：T 在位 0 链上（修复前就对）
+    ("mv_catch_exact_ref_control",
+     "class T { public: int c; T(int v) : c(v) {} };\nclass VA { public: int a; };\n"
+     "class K : public VA, public T { public: K() : T(5) {} };\n"
+     "int main() { K k; try { throw k; } catch (K& r) { return r.c; } catch (...) { return 99; } return 0; }\n",
+     5),           # 对照：精确类型命中（修复前就对）
 ]
 
 # X1 去向（X1-T2-b-1）：名字 → 必须仍拒收的原因。不在此表的用例 X1 必须放行。
 X1_REJECT = {}
 # X1-T2-b-2a：非嵌套的带虚多基已镜像（附加虚表 / thunk / ctor 附加表块 / __dc_N owner 形 / 虚调用
 # 接收者调到虚根子对象）。嵌套虚根（附加表挂点两跳，E : D、D : VA, VB）仍拒：模式 0 的附加表接收者
-# 还是混合链文本，C 前端 HIR 路径对它回退——结构前提不成立，T2-b-2b 换形态后放行。
+# T2-b-2b 换形态后放行。DEF-MB-ISANCESTOR-01 的两例 dynamic_cast：对象类 E / G 带嵌套附加虚表，且修复后
+# helper 的 owner 形多出「完整对象 → 目标子对象」的两跳以上路径（同为 2b 形态）。
 for _n in ("mb_dcast_nonleaf_from_base1", "mb_dcast_desc_from_base1", "mb_dcast_up_indirect",
            "mb_nested_this_call", "mb_nested_typeid", "mb_nested_override_call",
-           "mv_this_call_not_overridden", "mv_this_call_overridden", "mv_dcast_miss", "mv_dcast_same_helper_two"):
+           "mv_this_call_not_overridden", "mv_this_call_overridden", "mv_dcast_miss", "mv_dcast_same_helper_two",
+           "mv_dcast_indirect_base", "mv_dcast_indirect_three_hops"):
     X1_REJECT[_n] = "嵌套虚根：附加表挂点两跳，模式 0 文本未换形态（T2-b-2b）"
+# X1 不含异常处理：带 try 的 TU 整体拒收（DEF-MB-ISANCESTOR-01 的 catch 面只钉模式 0）
+for _n in ("mv_catch_base1_ref", "mv_catch_pos0_ref_control", "mv_catch_exact_ref_control"):
+    X1_REJECT[_n] = "X1 不含异常处理（带异常处理的 TU）"
+
+# ③ 面（降级 C 交宿主 clang 编译运行）不可运行的例子 → 原因；显式 SKIP，不计 PASS。
+HOST_C_SKIP = {
+    _n: "抛对象：异常运行库把异常对象地址存在 int 里（__ex_obj / __ex_h1_obj），目标是 45-trit 字装得下指针；"
+        "64 位宿主上 (int)指针 截断，解引用 SIGSEGV（退出 245）——降级 C 的目标口径，不是语义缺陷"
+    for _n in ("mv_catch_base1_ref", "mv_catch_pos0_ref_control", "mv_catch_exact_ref_control")}
 X1_REJECT["mb_virt_call_recv"] = "C 前端 HIR 路径回退（调用结果作虚调用接收者，位 0 同样回退）——X1 门禁镜像一致"
 X1_REJECT["mb_this_member_compound"] = "C 前端 HIR 路径回退（成员左值上的复合赋值）——X1 门禁镜像一致"
 X1_REJECT["mb_ref_addr_upcast"] = "C 前端 HIR 路径回退（&引用变量 &*p 的 rwcopy 形态）——X1 门禁镜像一致"
@@ -607,7 +655,7 @@ def main():
                                    timeout=60).returncode & 0xFF if r.returncode == 0 else None
             if r.returncode != 0:
                 dh = r.stderr.strip()[-200:]
-        if chost and r0.returncode == 0:
+        if chost and r0.returncode == 0 and name not in HOST_C_SKIP:
             # 降级 C 依赖「位 0 基零调整」的不兼容结构指针（struct C * pc = &(d)）和
             # int (*f)(void *slf) 槽型——新版 clang 把这两类升级成默认 error。③ 判的是语义
             # （跑出来的 exit），不是诊断洁净度：这两类降回警告（-w 其余照旧）。
@@ -634,7 +682,9 @@ def main():
             check("② %s：宿主 clang++ == 手算" % name, e_hpp == want, tri + "  " + diag)
         else:
             print("SKIP ② %s：宿主无 C++ 编译器" % name)
-        if chost:
+        if name in HOST_C_SKIP:
+            print("SKIP ③ %s：%s" % (name, HOST_C_SKIP[name]))
+        elif chost:
             check("③ %s：降级 C 在宿主 clang == 手算" % name, e_lc == want, tri + "  " + diag)
         else:
             print("SKIP ③ %s：宿主无 C 编译器" % name)

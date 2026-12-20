@@ -155,8 +155,9 @@ T2-b-0 的 47 例没覆盖「`this` 与对象左值出现在哪里」。下表�
 | 85 | 交叉 `dynamic_cast`（源 / 目标是同一完整对象的两个不相干基子对象） | — | E0 | E0 | sema 只收上 / 下行，按「无关类型」E0；合法 C++（宿主给 10）。子集边界，两轨同拒，登记在黄金 REJECTS |
 | 86 | 调用结果作虚调用接收者 `get(obj).fb()` / `pk(&c)->f()` | — | ✅ | 拒 | C 前端 HIR 路径缺口（位 0 同样回退：手写 C `(*(struct VA_v **)(getR(&o)))->fa(getR(&o))` → 0；同一接收者上的 `&(getR(&o)->__base1)` → 1）；X1 一致拒（单继承接收者形态探针 10 例无漏放）。M3 项；`static_cast<VB*>(&d)->fb()`（强转表达式作接收者）同属此类：降级 C 在 C 前端回退（`FB main`），X1 以「接收者形态」一致拒 |
 | 87 | 方法体内用**指针成员**作调用接收者 `p->m()`（**单继承即有**）：虚调用 / 非虚读成员 / 非虚写成员 | — | ✅ | ⚠️→✅ | **DEF-X1-PMEMBER-RECV-01**（归 (b) 镜像不全，X1 静默错编）：`ir_recv` 对「隐式 this 的指针成员」返回成员**地址**（`&this_->p`），降级 C 是 `m(this_->p)`。虚调用把指针值当 vptr（exit 0 对 20）、被调方读成员读到别处（18 对 7、36 对 8）；被调方不碰 `this_` 时字节不同而 exit 碰巧对，双轨对拍没红。HEAD 基线二进制复现。单独成笔根修（`e3a3e9e`，先于 T2-b-2a 提交）+ 3 条合成正例（`cpp_ir_dual` 1484 → 1502/0）。发现途径 = 2a 放行面的补充探针（接收者形态 × 出现位置）扫到了相邻的既有形态 |
-| 88 | `dynamic_cast` 的可接受集 / `catch` 匹配集里的「派生类」：目标类在派生对象的**位 i>0** | — | ⚠️ | ⚠️ | **DEF-MB-ISANCESTOR-01 开放**（归 (a)，两轨同错——X1 镜像同一个函数）：`l_is_ancestor` 只沿位 0 基链找祖先。`class C : public VB; class D : public VA, public C; class E : public D;`，`E e; dynamic_cast<C*>(&e)`：helper 只比 `C_ti`（D、E 漏掉）→ 返回 0，宿主给 5。EH 同病：`class K : public A, public T`（T 非多态）`throw k; catch (T&)` 落到 `catch (...)`（99），宿主给 5；T 在位 0 的对照例正常（7）。与 T2-b-0 修过的 `sema_is_abstract` 同族（位 0 链假设）。单继承不可达；处置 = T2-b-2b 之前单独成笔，`l_is_ancestor` 改全基 DFS（三处用处同时修） |
+| 88 | `dynamic_cast` 的可接受集 / `catch` 匹配集里的「派生类」：目标类在派生对象的**位 i>0** | — | ⚠️→✅ | 拒 | **DEF-MB-ISANCESTOR-01 已修**（归 (a)；X1 镜像同一个函数，实测这几例先被更早的条款拒下）：`l_is_ancestor` 只沿位 0 基链找祖先。`class C : public VB; class D : public VA, public C; class E : public D;`，`E e; dynamic_cast<C*>(&e)`：helper 只比 `C_ti`（D、E 漏掉）→ 返回 0，宿主给 5；三跳版（`G : E`，另有一个本就命中的 `dynamic_cast<D*>`）1 对 6。EH 同病：`class K : public VA, public T`（T 非多态）`throw k; catch (T&)` 落到 `catch (...)`（99）。单独成笔：`l_is_ancestor` 改全基深度优先（与 `slot_dfs` 同法；读者三处——模式 0 `l_expr`、X1 `ir_dyncast`、catch 臂——同时修，单继承遍历序不变）；红锁 `cpp_mode0_golden` 77 → 82 例（三面 328/0，HEAD 基线二进制 5 红）。X1 去向：两例 dynamic_cast 的对象类带嵌套附加虚表、修复后 helper 的 owner 形多出两跳以上路径，一致拒到 T2-b-2b；catch 例 X1 不含 EH。修复后 catch 例首臂命中，暴露 **#90**。与 T2-b-0 修过的 `sema_is_abstract` 同族（位 0 链假设） |
 | 89 | 按多态类型的引用 `catch (T& x)`（T 带虚函数） | — | 编不出 | 拒（EH） | **DEF-EH-CATCH-POLY-01 开放**（模式 0，**单继承即有**，另案）：降级 C 的匹配 helper 写成 `if (dyn == T_tiid)`，虚类没有 `_tiid`（静态 id 只发给非虚类）→ 消费端 `undeclared identifier 'T_tiid'`。`throw &t; catch (T*)` 则被 sema 拒（throw 操作数限 int/char/类左值/类右值调用）。语料的 catch 目标都是非多态类，所以没暴露 |
+| 90 | catch 臂里经捕获的引用读成员：捕获类型在抛出对象的**位 i>0** | — | ⚠️ | 拒（EH） | **DEF-EH-CATCH-OFFSET-01 开放**（模式 0；#88 修复后才可达，另案）：臂体把引用绑到异常对象**起点**——`struct T *t = (struct T *)__ex_h1_obj;`，不调到 T 子对象。`class K : public VA, public T`（T 非多态），`throw k; catch (T& t) { return t.c; }` 读到位 0 的 `VA::a`（VM 0，宿主 5）。匹配 helper 只回 0/1，不知道命中的是哪个派生类，绑定偏移无从算——要么 helper 按命中类给出子对象路径，要么臂内逐类分支；与 #89 同属匹配 helper 的形状（动冻结的 Python oracle）。#88 的 catch 红锁因此只在臂里返回常量（只钉「命中」），本例**没有门禁钉** |
 
 
 ## 五、未覆盖清单（本矩阵的产出；新洞先在这里认领）
@@ -175,7 +176,8 @@ T2-b-0 的 47 例没覆盖「`this` 与对象左值出现在哪里」。下表�
 | #83 dynamic_cast 空指针源 | DEF-DCAST-NULLSRC-01 开放（单继承即有；helper 形状要动冻结的 Python oracle，另案） |
 | #84 交叉 dynamic_cast | sema 子集边界（E0 无关类型，两轨同拒） |
 | #86 调用结果作虚调用接收者 | C 前端 HIR 路径缺口（位 0 同样回退），X1 一致拒；M3 覆盖项 |
-| #88 `l_is_ancestor` 只沿位 0 链（dynamic_cast 可接受集 + catch 匹配集） | DEF-MB-ISANCESTOR-01 开放（归 (a)，两轨同错）；T2-b-2b 之前单独成笔改全基 DFS |
+| #88 `l_is_ancestor` 只沿位 0 链（dynamic_cast 可接受集 + catch 匹配集） | 已修（单独成笔：全基 DFS）；X1 对两例 dynamic_cast 仍一致拒到 T2-b-2b |
+| #90 catch 臂的引用绑定不调子对象偏移 | DEF-EH-CATCH-OFFSET-01 开放（模式 0；匹配 helper 的形状，另案；没有门禁钉） |
 | #89 按多态类型引用的 catch | DEF-EH-CATCH-POLY-01 开放（模式 0，单继承即有；匹配 helper 要改成比 `vptr->__ti`，动冻结的 Python oracle，另案） |
 | #73 门禁漏放的通用防线 | SYNTH 组的裁决器检查（G 项）对新放行形态是必跑项；C 前端 HIR 路径缺 `p->x.y` 值位 / `&(x.a.b)` 取址 / `&*p` 是 M3 覆盖项（本批靠模式 0 文本形态绕开） |
 | #75 重复基 | DEF-SEMA-DUPBASE-01 开放（sema 应拒） |

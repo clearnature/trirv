@@ -76,14 +76,22 @@ const char *l_root_of(Sema *S, const char *cname) {
     return c;
 }
 
-int l_is_ancestor(Sema *S, const char *anc, const char *cur) {
-    const char *c = cur;
-    while (c) {
-        if (!strcmp(c, anc)) return 1;
-        ClassInfo *ci = sema_find_class(S, c);
-        c = ci ? ci->base : NULL;
-    }
+/* anc 是不是 cur 的基类：本类 → 各基子树深度优先（声明序）。DEF-MB-ISANCESTOR-01（T2-b-2 盘点核出）：
+ * 此前只沿位 0 链（ci->base）——经位 i>0 基继承的类不算后代。读者三处同受影响：dynamic_cast<T*> 的
+ * 可接受集（目标 ∪ 派生类，l_expr 与 X1 ir_dyncast）把合法的下行转换判成失败，catch (T&) 的匹配集
+ * 把该类型的异常交给后面的臂。单继承下遍历序与链序相同。 */
+static int anc_dfs(Sema *S, const char *anc, const char *cur, int depth) {
+    if (!cur || depth > S_MAX_CLASSES) return 0;
+    if (!strcmp(cur, anc)) return 1;
+    ClassInfo *ci = sema_find_class(S, cur);
+    if (!ci) return 0;
+    for (int i = 0; i < ci->nbases; i++)
+        if (anc_dfs(S, anc, ci->bases[i], depth + 1)) return 1;
     return 0;
+}
+
+int l_is_ancestor(Sema *S, const char *anc, const char *cur) {
+    return anc_dfs(S, anc, cur, 0);
 }
 
 /* 槽的声明 / 实现：本类 → 各基子树深度优先（声明序）。T2-b-0：此前只沿位 0 链
