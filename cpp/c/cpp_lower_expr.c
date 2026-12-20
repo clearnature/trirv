@@ -5,7 +5,25 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* 派生→基指针转换（T2-b-0，DEF-MB-UPCAST-PTR-01 / DEF-MB-INDIRECT-UPCAST-01）：
+ * sema 在转换点（初始化 / 赋值 / 实参 / return / 具名强转 / 指针比较 / ctor 实参）
+ * 给源节点记了基路径（up_n>0，必含非零跳）——求值源后取基子对象地址。
+ * &obj 是对象形（.，沿 operand 走）；类指针 / 类引用是指针形（->）。
+ * 全零路径（位 0 链）不注记：零调整文本逐字节不变。 */
+char *l_upcast_expr(Node *e, LowerCtx *c) {
+    if (e->k == NK_UN && e->s && !strcmp(e->s, "&"))
+        return lo_printf("&(%s)",
+                         l_hop_text(l_expr_core(e->a, c, 0), e->up_path, e->up_n, 0));
+    return lo_printf("&(%s)",
+                     l_hop_text(l_expr_core(e, c, 1), e->up_path, e->up_n, 1));
+}
+
 char *l_expr(Node *e, LowerCtx *c, int want_ref) {
+    if (e && e->up_n > 0) return l_upcast_expr(e, c);
+    return l_expr_core(e, c, want_ref);
+}
+
+char *l_expr_core(Node *e, LowerCtx *c, int want_ref) {
     if (!e) return lo_strdup("");
     EhSub *sub = l_eh_sub_find(c, e);       /* 两段式：调用已求入临时量 */
     if (sub)
@@ -76,21 +94,27 @@ char *l_expr(Node *e, LowerCtx *c, int want_ref) {
             const char *src_cls = (e->a->sty && ctype_pointee(e->a->sty))
                 ? ctype_name(ctype_pointee(e->a->sty)) : NULL;
             const char *root = src_cls ? l_root_of(GS, src_cls) : NULL;
-            char *ti = lo_strdup("");
+            char *ti = lo_strdup(""), *tik = lo_strdup("");
             for (int i = 0; i < GS->nclasses; i++) {
                 const char *k = GS->classes[i]->key;
                 if (!strcmp(k, ctype_name(ctype_pointee(e->ty))) ||
-                    l_is_ancestor(GS, ctype_name(ctype_pointee(e->ty)), k))
+                    l_is_ancestor(GS, ctype_name(ctype_pointee(e->ty)), k)) {
                     ti = ti[0] ? lo_printf("%s;%s_ti", ti, l_flat(k))
                                : lo_printf("%s_ti", l_flat(k));
+                    tik = tik[0] ? lo_printf("%s;%s", tik, k) : lo_strdup(k);
+                }
             }
             char *hname = lo_printf("__dc_%d", l_dc_next_seq());
-            /* 逐个注册（分隔符拆分） */
-            char *tmp = lo_strdup(ti);
-            char *save = NULL;
-            for (char *t = strtok_r(tmp, ";", &save); t;
-                 t = strtok_r(NULL, ";", &save))
-                l_dc_add(hname, t);
+            /* 逐个注册（分隔符拆分）；ti 类键与源 / 目标类键一并登记（T2-b-0：
+             * 位 i>0 基指针下行要经 __owner 回完整对象） */
+            char *tmp = lo_strdup(ti), *tmpk = lo_strdup(tik);
+            char *save = NULL, *savek = NULL;
+            const char *ti_cls = ctype_name(ctype_pointee(e->ty));
+            for (char *t = strtok_r(tmp, ";", &save),
+                  *tk = strtok_r(tmpk, ";", &savek);
+                 t && tk;
+                 t = strtok_r(NULL, ";", &save), tk = strtok_r(NULL, ";", &savek))
+                l_dc_add(hname, t, tk, src_cls, ti_cls);
             char *dyn = lo_printf("((struct %s *)%s)->__vtbl->__ti",
                                   root ? l_flat(root) : "Object", src);
             return lo_printf("((struct %s *)%s(%s, %s))", cf, hname, src, dyn);
@@ -134,12 +158,8 @@ char *l_expr(Node *e, LowerCtx *c, int want_ref) {
         return lo_printf("(%s %s %s)", l_expr(e->a, c, 0), e->s,
                          l_expr(e->b, c, 0));
     case NK_UN:
-        if (!strcmp(e->s, "&")) {
-            if (e->up_base)
-                return lo_printf("&(%s.__base%d)", l_expr(e->a, c, 0),
-                                 e->up_base);
-            return lo_printf("&(%s)", l_expr(e->a, c, 0));
-        }
+        if (!strcmp(e->s, "&"))
+            return lo_printf("&(%s)", l_expr(e->a, c, 0));   /* 上转见 l_upcast_expr */
         if (!strcmp(e->s, "*"))
             return lo_printf("*(%s)", l_expr(e->a, c, 0));
         return lo_printf("(%s%s)", e->s, l_expr(e->a, c, 0));

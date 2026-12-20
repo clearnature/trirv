@@ -1,0 +1,453 @@
+"""模式 0 多基红锁（X1-T2-b-0，2026-12-20）。
+
+背景：模式 0（降级 C 文本路径）把「基子对象调整」建成单个直接基下标 + 不调偏移的 this_ 强转，而不是
+基路径。语料的 test43 / 44 / 53 恰好只用能工作的形状，下面这些形态此前全是静默算错或编不出 / 误拒
+（docs/arch/x1-t2b-recon.md §四）：
+  DEF-MB-UPCAST-PTR-01       经指针值上转到位 i>0 基（初始化 / 赋值 / 实参 / return / static_cast /
+                             dynamic_cast 上行 / new 结果 / 调用结果）不调偏移
+  DEF-MB-INDIRECT-UPCAST-01  上转到间接基（D : C，C : A, B）不调偏移
+  DEF-MB-MEMBER-OFFSET-01    派生类方法里读 / 写位 i>0 基的数据成员，落到首基同偏移处
+  DEF-MB-THIS-CALL-01        派生类方法里经隐式 this 调位 i>0 基的方法：sema 误拒（查找只沿位 0 链）
+  DEF-MB-PTR-PATH-01         基跳转落在指针型接收者上，发成点号 &(pd.__base1)，trirv_cc 编不出
+  DEF-MB-DCAST-OWNER-01      位 i>0 基指针 dynamic_cast 下行，helper 原样返回源指针
+  DEF-MB-ABSTRACT-01         位 i>0 基的非纯虚函数未被覆写，派生类被误判成抽象类；表结构发射硬崩
+  DEF-MB-DERIVED-VTBL-01     派生自多基类的类不刷新嵌套位 i>0 子对象的虚表（typeid / dynamic_cast /
+                             派生类覆写经 VB* 不可达）
+  DEF-MB-SLICE-01            类值切片到位 i>0 基子对象：未实现，E0 止血（此前静默算错）
+
+契约：每一例降级 C 必须被 trirv_cc 接受，且三面同值——
+  ① VM exit == 手算期望（行尾注释是算式；入库前经宿主 clang++ 复核，手算错过的地方以宿主为准更正）；
+  ② 外部 oracle：原始 C++ 交宿主 clang++ 编译运行 == 手算期望；
+  ③ 降级 C 自身是对的 C：交宿主 clang（带 __tri_new / __tri_delete 桩）编译运行 == 手算期望。
+外加：X1 直出对每一例必须拒收（多基面未镜像；哪一例被放行即红——须迁入 tests/cpp_ir_dual.py 的
+SYNTH 并保证两轨逐字节相同）；止血例必须以指定理由 E0 拒收。
+
+为什么另起一套而不加进 cpp/tests：cpp/tests 是 Python 冻结 oracle 对 tricpp 的差分语料
+（tests/cpp_cport_e2e.py），Python oracle 带着同样的多基缺陷；tests/cpp_frontend_e2e.py 的 BEHAVIOR
+表跑的也是 Python。这里的用例只测 tricpp 的模式 0。
+
+管线：tricpp（TRV_CPP_IR 未设）→ 宿主构建的 trirv_cc → C VM。TRV_CPP_IR_TRICPP / TRV_CPP_IR_CC 可换
+二进制（对基线二进制跑红用）。
+"""
+import os
+import re
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+
+import _bootstrap
+from _build_cache import build_cport, build_host_cc
+
+ROOT = _bootstrap._R
+VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
+
+# 每例 = (名字, 源码, 手算 exit)。行尾注释 = 算式。
+CASES = [
+    # ---- P：经指针值上转到位 i>0 基（DEF-MB-UPCAST-PTR-01）----
+    ("mb_ptr_upcast",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass D : public A, public B { public: int d; };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.d = 3; D* pd = &obj; B* pb = pd; return pb->b + pd->a; }\n",
+     3),                                     # 2 + 1
+    ("mb_ptr_upcast_assign",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass D : public A, public B { public: int d; };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.d = 3; B* pb = &obj; D* pd = &obj; pb = pd; return pb->b * 10 + obj.d; }\n",
+     23),                                    # 2*10 + 3
+    ("mb_arg_upcast",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass D : public A, public B { public: int d; };\n"
+     "int use(B* p) { return p->b; }\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.d = 3; D* pd = &obj; return use(pd) * 10 + obj.d; }\n",
+     23),                                    # 2*10 + 3
+    ("mb_return_upcast",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass D : public A, public B { public: int d; };\n"
+     "B* getb(D* pd) { return pd; }\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.d = 3; return getb(&obj)->b; }\n",
+     2),
+    ("mb_explicit_cast",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass D : public A, public B { public: int d; };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.d = 3; D* pd = &obj; B* pb = static_cast<B*>(pd); return pb->b * 10 + obj.d; }\n",
+     23),                                    # 2*10 + 3
+    ("mb_dyncast_up",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "int main() { D obj; D* pd = &obj; VB* pb = dynamic_cast<VB*>(pd); return pb->fb(); }\n",
+     20),
+    ("mb_upcast_new",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "int main() { VB* pb = new D(); return pb->fb(); }\n",
+     20),
+    ("mb_upcast_call_result",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "D* mk() { return new D(); }\n"
+     "int main() { VB* pb = mk(); return pb->fb(); }\n",
+     20),
+    # ---- I：上转到间接基（DEF-MB-INDIRECT-UPCAST-01）----
+    ("mb_indirect_base_addr",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass C : public A, public B { public: int c; };\n"
+     "class D : public C { public: int d; };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.c = 3; obj.d = 4; B* pb = &obj; return pb->b * 10 + obj.d; }\n",
+     24),                                    # 2*10 + 4
+    ("mb_indirect_base_member",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass C : public A, public B { public: int c; };\n"
+     "class D : public C { public: int sum() { return a + b + c; } };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.c = 3; return obj.sum(); }\n",
+     6),                                     # 1 + 2 + 3
+    ("mb_indirect_ptr_method",
+     "class A { public: int a; };\nclass B { public: int b; int gb() { return b; } };\nclass C : public A, public B { public: int c; };\n"
+     "class D : public C { public: int d; };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.c = 3; obj.d = 4; return obj.gb() * 10 + obj.d; }\n",
+     24),                                    # 2*10 + 4
+    ("mb_indirect_this_call",
+     "class A { public: int a; };\nclass B { public: int b; int gb() { return b * 10; } };\nclass C : public A, public B { public: int c; };\n"
+     "class D : public C { public: int sum() { return gb() + c; } };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.c = 3; return obj.sum(); }\n",
+     23),                                    # 2*10 + 3
+    ("mb_indirect_ptr_upcast",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass C : public A, public B { public: int c; };\n"
+     "class D : public C { public: int d; };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.c = 3; obj.d = 4; C* pc = &obj; B* pb = pc; return pb->b * 10 + obj.d; }\n",
+     24),                                    # 2*10 + 4
+    # ---- M：派生类方法里读 / 写位 i>0 基的数据成员（DEF-MB-MEMBER-OFFSET-01）----
+    ("mb_derived_method_uses_bases",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass D : public A, public B { public: int sum() { return a + b; } };\n"
+     "int main() { D obj; obj.a = 4; obj.b = 5; return obj.sum(); }\n",
+     9),                                     # 4 + 5
+    ("mb_this_member_base1_write",
+     "class A { public: int a; };\nclass B { public: int b; };\n"
+     "class D : public A, public B { public: int set() { b = 7; a = 1; return a + b; } };\n"
+     "int main() { D obj; obj.a = 0; obj.b = 0; int r = obj.set(); return r * 10 + obj.b; }\n",
+     87),                                    # (1+7)*10 + 7
+    ("mb_this_member_compound",
+     "class A { public: int a; };\nclass B { public: int b; };\n"
+     "class D : public A, public B { public: int set() { b += 7; return b; } };\n"
+     "int main() { D obj; obj.b = 2; int r = obj.set(); return r * 10 + obj.b; }\n",
+     99),                                    # (2+7)*10 + 9
+    # ---- C：派生类方法里经隐式 this 调位 i>0 基的方法（DEF-MB-THIS-CALL-01 / DEF-MB-PTR-PATH-01）----
+    ("mb_this_call_base1",
+     "class A { public: int a; int ga() { return a * 10; } };\nclass B { public: int b; int gb() { return b * 100; } };\n"
+     "class D : public A, public B { public: int sum() { return ga() + gb(); } };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; return obj.sum(); }\n",
+     210),                                   # 10 + 200
+    ("mb_this_call_base0",
+     "class A { public: int a; int ga() { return a * 10; } };\nclass B { public: int b; int gb() { return b * 100; } };\n"
+     "class D : public A, public B { public: int sum() { return ga() + b; } };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; return obj.sum(); }\n",
+     12),                                    # 10 + 2
+    ("mb_this_call_base1_virtual",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int both() { return fa() + fb(); } };\n"
+     "int main() { D obj; return obj.both(); }\n",
+     12),                                    # 10 + 2
+    # ---- V：虚调用接收者落在位 i>0 子对象 ----
+    ("mb_virt_ptr_upcast_call",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "int main() { D obj; D* pd = &obj; VB* pb = pd; return pb->fb(); }\n",
+     20),
+    ("mb_virt_this_call",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } int both() { return fa() + fb(); } };\n"
+     "int main() { D obj; return obj.both(); }\n",
+     30),                                    # 10 + 20
+    ("mb_virt_obj_call",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "int main() { D obj; return obj.fb() + obj.fa(); }\n",
+     30),                                    # 20 + 10
+    ("mb_virt_base_method_via_this",
+     "class A { public: int a; int ga() { return a * 10; } };\nclass B { public: int b; int gb() { return b * 100; } };\n"
+     "class D : public A, public B { public: int sum() { return ga() + gb(); } };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; return obj.sum(); }\n",
+     210),                                   # 10 + 200
+    ("mb_virt_dyncast_pos0",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "int main() { VA* pa = new D(); D* pd = dynamic_cast<D*>(pa); return pd == 0 ? 0 : pd->fb(); }\n",
+     20),
+    ("mb_virt_dyncast_base1",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int d; int fa() { return 10; } int fb() { return 20; } };\n"
+     "int main() { D obj; obj.d = 7; VB* pb = &obj; D* pd = dynamic_cast<D*>(pb); return pd == 0 ? 0 : pd->d; }\n",
+     7),
+    ("mb_ptr_method",
+     "class A { public: int a; int ga() { return a; } };\nclass B { public: int b; int gb() { return b; } };\n"
+     "class D : public A, public B { public: int d; };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.d = 3; D* pd = &obj; return pd->gb() * 10 + pd->d; }\n",
+     23),                                    # 2*10 + 3
+    ("mb_virt_only_base1_virt",
+     "class A { public: int a; };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public A, public VB { public: int fb() { return 20; } };\n"
+     "int main() { D obj; VB* pb = &obj; return pb->fb(); }\n",
+     20),
+    # ---- G：对照（现绿；修后降级 C 须逐字节不变）----
+    ("mb_member_via_base",
+     "class A { public: int a; int ga() { return a; } };\nclass B { public: int b; int gb() { return b; } };\n"
+     "class D : public A, public B { public: int d; };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.d = 3; return obj.ga() * 100 + obj.gb() * 10 + obj.d; }\n",
+     123),                                   # 100 + 20 + 3
+    ("mb_ctor_chain",
+     "class A { public: int a; A(int v) : a(v) {} };\nclass B { public: int b; B(int v) : b(v) {} };\n"
+     "class D : public A, public B { public: int d; D(int v) : A(v), B(v + 1), d(v + 2) {} };\n"
+     "int main() { D obj(3); return obj.a * 4 + obj.b * 2 + obj.d; }\n",
+     25),                                    # 3*4 + 4*2 + 5
+    ("mb_dtor_chain",
+     "int g = 0;\nclass A { public: ~A() { g = g * 10 + 1; } };\nclass B { public: ~B() { g = g * 10 + 2; } };\n"
+     "class D : public A, public B { public: ~D() { g = g * 10 + 3; } };\n"
+     "int main() { { D obj; } return g; }\n",
+     65),                                    # g=3 → 32 → 321 → 321 & 0xFF
+    ("mb_new_delete",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass D : public A, public B { public: int d; };\n"
+     "int main() { D* p = new D(); p->a = 1; p->b = 2; p->d = 3; int r = p->a + p->b + p->d; delete p; return r; }\n",
+     6),
+    ("mb_three_bases",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass C { public: int c; };\n"
+     "class D : public A, public B, public C { public: int d; };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.c = 3; obj.d = 4; return obj.a * 100 + obj.b * 30 + obj.c * 6 + obj.d; }\n",
+     182),                                   # 100 + 60 + 18 + 4
+    ("mb_ptr_member",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass D : public A, public B { public: int d; };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.d = 3; D* pd = &obj; return pd->b + pd->d; }\n",
+     5),                                     # 2 + 3
+    ("mb_virt_typeid",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "int main() { VA* pa = new D(); VB* pb = dynamic_cast<D*>(pa); return (typeid(*pa) == typeid(D)) ? 1 : 0; }\n",
+     1),
+    # ---- N：边界探针里转绿的形态 + 嵌套虚表（DEF-MB-DERIVED-VTBL-01）----
+    ("mb_ctor_arg_upcast_addr",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass D : public A, public B { public: int d; };\n"
+     "class X { public: B* q; X(B* p) : q(p) {} };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.d = 3; X x(&obj); return x.q->b; }\n",
+     2),
+    ("mb_ctor_arg_upcast_ptr",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass D : public A, public B { public: int d; };\n"
+     "class X { public: B* q; X(D* p) : q(p) {} };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.d = 3; D* pd = &obj; X x(pd); return x.q->b; }\n",
+     2),
+    ("mb_ref_addr_upcast",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass D : public A, public B { public: int d; };\n"
+     "int f(D& d) { B* pb = &d; return pb->b; }\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.d = 3; return f(obj); }\n",
+     2),
+    ("mb_cmp_upcast",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass D : public A, public B { public: int d; };\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.d = 3; B* pb = &obj; D* pd = &obj; return (pd == pb) ? 1 : 0; }\n",
+     1),
+    ("mb_dcast_nonleaf_from_base1",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int d; int fa() { return 10; } int fb() { return 20; } };\n"
+     "class E : public D { public: int fa() { return 30; } };\n"
+     "int main() { E e; e.d = 9; VB* pb = &e; D* pd = dynamic_cast<D*>(pb); return pd == 0 ? 0 : pd->d; }\n",
+     9),
+    ("mb_dcast_desc_from_base1",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int d; int fa() { return 10; } int fb() { return 20; } };\n"
+     "class E : public D { public: int e; int fa() { return 30; } };\n"
+     "int main() { E e; e.d = 9; e.e = 5; VB* pb = &e; E* pe = dynamic_cast<E*>(pb); return pe == 0 ? 0 : pe->e; }\n",
+     5),
+    ("mb_virt_ptr_member_recv",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "class T { public: D* p; int f() { return p->fb(); } };\n"
+     "int main() { D obj; T t; t.p = &obj; return t.f(); }\n",
+     20),
+    ("mb_virt_call_recv",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "D& get(D& d) { return d; }\n"
+     "int main() { D obj; return get(obj).fb(); }\n",
+     20),
+    ("mb_virt_ref_recv",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "int f(D& d) { return d.fb(); }\n"
+     "int main() { D obj; return f(obj); }\n",
+     20),
+    ("mb_dcast_up_indirect",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "class E : public D { public: int e; };\n"
+     "int main() { E e; e.e = 1; E* pe = &e; VB* pb = dynamic_cast<VB*>(pe); return pb->fb(); }\n",
+     20),
+    ("mb_nested_this_call",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "class E : public D { public: int both() { return fa() + fb(); } };\n"
+     "int main() { E e; return e.both(); }\n",
+     30),                                    # 10 + 20
+    ("mb_nested_typeid",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "class E : public D { public: int e; };\n"
+     "int main() { E e; VB* pb = &e; return (typeid(*pb) == typeid(E)) ? 1 : 0; }\n",
+     1),
+    ("mb_nested_override_call",
+     "class VA { public: virtual int fa() { return 1; } };\nclass VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
+     "class E : public D { public: int fb() { return 40; } };\n"
+     "int main() { E e; VB* pb = &e; return pb->fb(); }\n",
+     40),
+]
+
+# 止血例：(名字, 源码, 必须出现的 E0 理由片段)。位 i>0 基的类值切片要连偏移一起拷，未实现。
+REJECTS = [
+    ("mb_slice_value_param",
+     "class A { public: int a; };\nclass B { public: int b; };\nclass D : public A, public B { public: int d; };\n"
+     "int use(B b) { return b.b; }\n"
+     "int main() { D obj; obj.a = 1; obj.b = 2; obj.d = 3; return use(obj); }\n",
+     "类值切片到位 i>0 基子对象"),
+]
+
+# 降级 C 在宿主上运行所需的分配器桩（降级 C 里只有 __tri_new / __tri_delete 两个外部符号）
+HOST_STUB = "#include <stdlib.h>\n" \
+           "void *__tri_new(int sz) { return calloc(1, (size_t)sz); }\n" \
+           "void __tri_delete(void *p) { free(p); }\n"
+
+
+def run(cmd, env=None, timeout=180):
+    return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
+                          errors="replace", timeout=timeout, env=env)
+
+
+def vm_exit(trv):
+    v = run([VM, os.path.relpath(trv, ROOT)])
+    m = re.search(r"exit=(\d+)", v.stderr)
+    return int(m.group(1)) & 0xFF if m else None
+
+
+def rm(*ps):
+    for p in ps:
+        if os.path.exists(p):
+            os.remove(p)
+
+
+def which(*names):
+    from shutil import which as _w
+    for n in names:
+        p = _w(n)
+        if p:
+            return p
+    return None
+
+
+def host_run(exe, *args):
+    """宿主编译 + 运行；返回 (exit & 0xFF | None, 诊断)。"""
+    exe = exe
+    r = run(list(args[:-1]) + ["-o", os.path.relpath(exe, ROOT), os.path.relpath(args[-1], ROOT)])
+    if r.returncode != 0:
+        return None, r.stderr.strip()[-200:]
+    return subprocess.run([exe], cwd=ROOT, capture_output=True, timeout=60).returncode & 0xFF, ""
+
+
+def build_libs(cc, d):
+    """运行库 .trvo（cc/libc.c、cc/musl.c、cpp/c/port/port_rt.c），与 tests/cpp_ir_dual.py 同一组命令。"""
+    args = []
+    for name, src, extra in (("libc", ["cc/libc.c"], []), ("musl", ["cc/musl.c"], []),
+                             ("rt", ["cpp/c/port/port_rt.c"], ["-I", "cpp/c/port"])):
+        out = os.path.join(d, "m0lib_" + name + ".trvo")
+        rm(out)
+        r = run([cc] + src + [os.path.relpath(out, ROOT)] + extra)
+        if r.returncode != 0 or not os.path.exists(out):
+            raise RuntimeError("运行库 %s 用工作树编译器编不出来：%s" % (name, (r.stderr or "")[-200:]))
+        args += ["-l", os.path.relpath(out, ROOT)]
+    return args
+
+
+def main():
+    tricpp = os.environ.get("TRV_CPP_IR_TRICPP") or build_cport()
+    cc = os.environ.get("TRV_CPP_IR_CC") or build_host_cc()
+    d = _bootstrap.run_dir()
+    os.makedirs(d, exist_ok=True)
+    env0 = dict(os.environ)
+    env0.pop("TRV_CPP_IR", None)
+    env1 = dict(os.environ, TRV_CPP_IR="1")
+    cxx = which("clang++", "c++")
+    chost = which("clang", "gcc")
+    stub = os.path.join(d, "host_stub.c")
+    with open(stub, "w") as fp:
+        fp.write(HOST_STUB)
+    libs = build_libs(cc, d)
+    rows = []
+    x1_admitted = []
+
+    def check(tag, cond, detail=""):
+        rows.append(bool(cond))
+        print(("PASS " if cond else "FAIL ") + tag + (("  " + str(detail)[:300]) if not cond else ""))
+
+    def one(case):
+        name, src, want = case
+        sp = os.path.join(d, name + ".cpp")
+        c0 = os.path.join(d, name + ".c")
+        t0 = os.path.join(d, name + ".trv")
+        h1 = os.path.join(d, name + ".hir")
+        rm(c0, t0, h1)
+        with open(sp, "w") as fp:
+            fp.write(src)
+        r0 = run([tricpp, os.path.relpath(sp, ROOT), os.path.relpath(c0, ROOT)], env=env0)
+        k = run([cc, "-I", "cpp/c/port", os.path.relpath(c0, ROOT), os.path.relpath(t0, ROOT)] + libs) \
+            if r0.returncode == 0 else r0
+        e_vm = vm_exit(t0) if (k.returncode == 0 and os.path.exists(t0)) else None
+        diag = ((r0.stderr or "") + (k.stderr or "")).strip()[-200:]
+        e_hpp = e_lc = None
+        dh = ""
+        if cxx:
+            r = run([cxx, "-std=c++17", "-w", "-include", "typeinfo", "-o",
+                     os.path.relpath(os.path.join(d, name + ".hostpp"), ROOT), os.path.relpath(sp, ROOT)])
+            e_hpp = subprocess.run([os.path.join(d, name + ".hostpp")], cwd=ROOT, capture_output=True,
+                                   timeout=60).returncode & 0xFF if r.returncode == 0 else None
+            if r.returncode != 0:
+                dh = r.stderr.strip()[-200:]
+        if chost and r0.returncode == 0:
+            # 降级 C 依赖「位 0 基零调整」的不兼容结构指针（struct C * pc = &(d)）和
+            # int (*f)(void *slf) 槽型——新版 clang 把这两类升级成默认 error。③ 判的是语义
+            # （跑出来的 exit），不是诊断洁净度：这两类降回警告（-w 其余照旧）。
+            r = run([chost, "-w", "-std=c11", "-Wno-error=incompatible-pointer-types",
+                     "-Wno-error=incompatible-function-pointer-types",
+                     os.path.relpath(stub, ROOT), "-o",
+                     os.path.relpath(os.path.join(d, name + ".hostc"), ROOT), os.path.relpath(c0, ROOT)])
+            e_lc = subprocess.run([os.path.join(d, name + ".hostc")], cwd=ROOT, capture_output=True,
+                                  timeout=60).returncode & 0xFF if r.returncode == 0 else None
+            if r.returncode != 0:
+                dh = r.stderr.strip()[-300:]
+        r1 = run([tricpp, os.path.relpath(sp, ROOT), os.path.relpath(h1, ROOT)], env=env1)
+        x1_rejected = r1.returncode != 0 and not os.path.exists(h1)
+        return name, want, e_vm, e_hpp, e_lc, x1_rejected, (r1.stderr or "").strip()[-120:], dh or diag
+
+    with ThreadPoolExecutor(max_workers=_bootstrap.inner_jobs()) as ex:
+        results = list(ex.map(one, CASES))
+
+    for name, want, e_vm, e_hpp, e_lc, x1_ok, x1_diag, diag in results:
+        tri = "vm=%s 宿主C++=%s 宿主降级C=%s" % (e_vm, e_hpp, e_lc)
+        check("① %s：VM exit == 手算 %d" % (name, want), e_vm == want, tri + "  " + diag)
+        if cxx:
+            check("② %s：宿主 clang++ == 手算" % name, e_hpp == want, tri + "  " + diag)
+        else:
+            print("SKIP ② %s：宿主无 C++ 编译器" % name)
+        if chost:
+            check("③ %s：降级 C 在宿主 clang == 手算" % name, e_lc == want, tri + "  " + diag)
+        else:
+            print("SKIP ③ %s：宿主无 C 编译器" % name)
+        if not x1_ok:
+            x1_admitted.append((name, x1_diag))
+    check("X1 直出对 %d 例全部拒收（多基面未镜像；放行的须迁入 cpp_ir_dual SYNTH）" % len(CASES),
+          not x1_admitted, x1_admitted)
+
+    for name, src, needle in REJECTS:
+        sp = os.path.join(d, name + ".cpp")
+        c0 = os.path.join(d, name + ".c")
+        rm(c0)
+        with open(sp, "w") as fp:
+            fp.write(src)
+        r = run([tricpp, os.path.relpath(sp, ROOT), os.path.relpath(c0, ROOT)], env=env0)
+        check("止血 %s：E0「%s」拒收且不留降级 C" % (name, needle),
+              r.returncode != 0 and needle in (r.stderr or "") and not os.path.exists(c0),
+              (r.stderr or "").strip()[-200:])
+
+    n_case = len(CASES)
+    print("模式 0 多基红锁（X1-T2-b-0）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
+    return 0 if all(rows) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

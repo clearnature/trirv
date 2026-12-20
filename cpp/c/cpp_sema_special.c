@@ -16,6 +16,8 @@
 
 CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const);
 void sema_guard_value_class_param(Sema *S, CType *pty, const char *pn);
+void sema_note_upcast(Sema *, Node *rhs, CType *lt);
+void sema_guard_base_slice(Sema *, CType *pty, Node *a);
 
 static int chain_len(Node *n) {
     int k = 0;
@@ -159,7 +161,11 @@ static Node *plan_bind(Sema *S, Node *cd, ClassInfo *ci, int kind,
         int j = 0;
         for (Node *q = sig ? sig->items : NULL; q; q = q->next, j++)
             if (j == k) { p = q; break; }
-        if (p) sema_guard_value_class_param(S, p->ty, p->s);
+        if (p) {
+            sema_guard_value_class_param(S, p->ty, p->s);
+            sema_note_upcast(S, a, p->ty);        /* T2-b-0：ctor 实参派生→基 */
+            sema_guard_base_slice(S, p->ty, a);
+        }
     }
     Node *st = ast_new(NK_INIT, cd->line);
     st->f1 = kind;
@@ -222,6 +228,7 @@ void sema_build_init_plan(Sema *S, Node *cd, ClassInfo *ci, Node *ctor,
             st->f1 = SP_SCALAR;
             st->s = strdup(mn);
             st->items = arg_wrap(in->items);
+            sema_note_upcast(S, st->items, mt);   /* T2-b-0：指针成员初始化派生→基 */
             st->num = 0;
             chain_add(&phead, &ptail, st);
         }

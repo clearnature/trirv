@@ -86,34 +86,31 @@ int l_is_ancestor(Sema *S, const char *anc, const char *cur) {
     return 0;
 }
 
-Node *l_slot_decl(Sema *S, Node *cd, ClassInfo *ci, const char *slot) {
-    (void)cd;
+/* 槽的声明 / 实现：本类 → 各基子树深度优先（声明序）。T2-b-0：此前只沿位 0 链
+ * ——位 i>0 基声明、派生类未覆写的虚槽在表结构发射时「虚槽无声明」硬崩
+ * （DEF-MB-ABSTRACT-01 的降级面）。单继承下遍历序与链序相同。 */
+static Node *slot_dfs(Sema *S, const char *ckey, const char *slot,
+                      int need_body, int depth) {
+    if (!ckey || depth > S_MAX_CLASSES) return NULL;
+    ClassInfo *ci = sema_find_class(S, ckey);
+    if (!ci) return NULL;
     for (Node *m = ci->methods; m; m = m->next)
-        if (!strcmp(m->s, slot)) return m;
-    const char *c = ci->base;
-    while (c) {
-        ClassInfo *bi = sema_find_class(S, c);
-        if (!bi) break;
-        for (Node *m = bi->methods; m; m = m->next)
-            if (!strcmp(m->s, slot)) return m;
-        c = bi->base;
+        if (!strcmp(m->s, slot) && (!need_body || m->b)) return m;
+    for (int i = 0; i < ci->nbases; i++) {
+        Node *m = slot_dfs(S, ci->bases[i], slot, need_body, depth + 1);
+        if (m) return m;
     }
     return NULL;
 }
 
+Node *l_slot_decl(Sema *S, Node *cd, ClassInfo *ci, const char *slot) {
+    (void)cd;
+    return slot_dfs(S, ci->key, slot, 0, 0);
+}
+
 Node *l_slot_impl(Sema *S, Node *cd, ClassInfo *ci, const char *slot) {
     (void)cd;
-    for (Node *m = ci->methods; m; m = m->next)
-        if (!strcmp(m->s, slot) && m->b) return m;
-    const char *c = ci->base;
-    while (c) {
-        ClassInfo *bi = sema_find_class(S, c);
-        if (!bi) break;
-        for (Node *m = bi->methods; m; m = m->next)
-            if (!strcmp(m->s, slot) && m->b) return m;
-        c = bi->base;
-    }
-    return NULL;
+    return slot_dfs(S, ci->key, slot, 1, 0);
 }
 
 static Node *owner_info(Sema *S, const char *c, ClassInfo *info,
@@ -140,11 +137,46 @@ static char DC_H[64][64];
 static char *DC_T[64][16];
 static int DC_NT[64];
 static int DC_N, DC_SEQ;
+static char *DC_SRC[64];      /* 源类键（dynamic_cast 源静态类） */
+static char *DC_TGT[64];      /* 目标类键 */
+static char *DC_K[64][16];    /* 逐 ti 的类键 */
 
 void l_cm_reset(void);
-void l_dc_reset(void) { DC_N = 0; DC_SEQ = 0; l_cm_reset(); }
+void l_dc_reset(void) {
+    for (int i = 0; i < DC_N; i++) {
+        DC_SRC[i] = NULL;
+        DC_TGT[i] = NULL;
+    }
+    DC_N = 0; DC_SEQ = 0; l_cm_reset();
+}
 int l_dc_next_seq(void) { return ++DC_SEQ; }
-void l_dc_add(const char *hname, const char *ti_sym) {
+/* dynamic_cast helper 是否需要 owner 形：ti 类 kc 的源类子对象或目标类子对象
+ * 不在完整对象偏移 0（基路径含非零跳）。X1 的 ir_dyncast 据此拒收未镜像的形态。 */
+int l_dc_needs_owner(Sema *S, const char *src, const char *tgt, const char *kc) {
+    int ps[S_MAX_BASEPATH], pt[S_MAX_BASEPATH];
+    int ns = l_base_path(GS, kc, src, ps, S_MAX_BASEPATH);
+    int nt = l_base_path(GS, kc, tgt, pt, S_MAX_BASEPATH);
+    if (ns < 0 || nt < 0) l_bug("dynamic_cast 的基路径求不出（深度超限或非祖先）");
+    return l_path_shifted(ps, ns) || l_path_shifted(pt, nt);
+}
+
+/* 命中 ti 类 kc 时 helper 的返回值：目标类在动态类型 kc 对象里的子对象地址。
+ * kc 的源类子对象、目标类子对象都在完整对象偏移 0（位 0 链）时就是传入的 obj
+ * ——文本逐字节沿用；否则经 __owner 回到完整对象再沿基路径走。
+ * T2-b-0（DEF-MB-DCAST-OWNER-01）：位 i>0 基指针下行此前原样返回源指针。 */
+static const char *dc_result(int i, int k) {
+    const char *src = DC_SRC[i], *tgt = DC_TGT[i], *kc = DC_K[i][k];
+    if (!l_dc_needs_owner(GS, src, tgt, kc)) return "obj";
+    int pt[S_MAX_BASEPATH];
+    int nt = l_base_path(GS, kc, tgt, pt, S_MAX_BASEPATH);
+    const char *full = lo_printf("((struct %s *)((struct %s *)obj)->__owner)",
+                                 l_flat(kc), l_flat(l_root_of(GS, src)));
+    if (nt == 0) return full;
+    return lo_printf("&(%s)", l_hop_text(full, pt, nt, 1));
+}
+
+void l_dc_add(const char *hname, const char *ti_sym, const char *ti_key,
+              const char *src_key, const char *tgt_key) {
     /* 同名 helper 聚合（一个 __dc_N、多条 ti 比对）——DEF-DCAST-MULTI-TI-01（X1-T2-a 核出）：
      * 此前每条 ti 新建一项同名 helper，目标类只要带派生类（可接受集 = 目标 ∪ 派生类 ≥2）
      * 就发出多份同名定义，trirv_cc 链接报 duplicate function——向非叶子类的下行
@@ -162,15 +194,18 @@ void l_dc_add(const char *hname, const char *ti_sym) {
         /* 定长表纪律：超限硬报错，不静默丢条（丢条 = 该派生类被误判为转换失败） */
         if (DC_NT[idx] >= 16) l_bug("DC helper 的 ti 链超限（目标类及其派生类 ≥16）");
         DC_T[idx][DC_NT[idx]] = lo_strdup(ti_sym);
+        DC_K[idx][DC_NT[idx]] = lo_strdup(ti_key);
         DC_NT[idx]++;
     }
+    if (!DC_SRC[idx]) DC_SRC[idx] = lo_strdup(src_key);
+    if (!DC_TGT[idx]) DC_TGT[idx] = lo_strdup(tgt_key);
 }
 void l_dc_flush(void) {
     for (int i = 0; i < DC_N; i++) {
         char *ifs = lo_strdup("");
         for (int k = 0; k < DC_NT[i]; k++)
-            ifs = lo_printf("%sif (dyn == (void *)&%s) { return obj; } ",
-                            ifs, DC_T[i][k]);
+            ifs = lo_printf("%sif (dyn == (void *)&%s) { return %s; } ",
+                            ifs, DC_T[i][k], dc_result(i, k));
         lo_emit_unit(lo_printf(
             "void *%s(void *obj, void *dyn) { if (obj == 0) { return 0; } "
             "%sreturn 0; }", DC_H[i], ifs));

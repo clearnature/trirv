@@ -94,7 +94,8 @@ char *l_ctor_vset(Sema *S, Node *cd, ClassInfo *ci);
 void l_emit_thunks(Sema *S, Node *cd, Scope *root);
 /* RTTI 辅助（P6）：__dc_N 注册/序号/后置 flush */
 int l_dc_next_seq(void);
-void l_dc_add(const char *hname, const char *ti_sym);
+void l_dc_add(const char *hname, const char *ti_sym, const char *ti_key,
+               const char *src_key, const char *tgt_key);
 void l_dc_flush(void);
 void l_dc_reset(void);
 void l_cm_add(const char *hname, const char *tiid_sym);
@@ -138,6 +139,11 @@ void l_emit_ctors(Sema *S, Node *cd, Scope *root);
 void l_emit_dtor(Sema *S, Node *cd, Scope *root);
 int l_base_path(Sema *S, const char *cls, const char *owner, int *out, int cap);
 const char *l_base_hop(int i);
+int l_path_shifted(const int *path, int n);
+int l_dc_needs_owner(Sema *S, const char *src, const char *tgt, const char *kc);
+char *l_hop_text(const char *x, const int *path, int n, int is_ptr);
+char *l_upcast_expr(Node *e, LowerCtx *c);      /* 派生→基指针转换（cpp_lower_expr.c） */
+char *l_expr_core(Node *e, LowerCtx *c, int want_ref);   /* l_expr 的本体（不含上转包裹） */
 int l_member_base_path(Sema *S, Node *e, int *out, int cap);
 
 /* ---- expr/call（跨文件互递归） ---- */

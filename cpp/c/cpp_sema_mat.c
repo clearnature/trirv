@@ -38,6 +38,11 @@ static Node *hoist_expr(Sema *S, HList *h, Node *e) {
     h_add(S, h, e);
     Node *rid = mk_id(h->tail->s, e->sty, 1);
     rid->bind = e->bind ? e->bind : BIND_VALUE;
+    /* T2-b-0：替换节点继承源的派生→基转换注记（sema 先于物化打在源节点上；
+     * 不继承 = 位 i>0 上转的 new / 调用结果静默回到不调偏移） */
+    rid->up_n = e->up_n;
+    for (int i = 0; i < S_MAX_BASEPATH; i++) rid->up_path[i] = e->up_path[i];
+    rid->up_base = e->up_base;
     return rid;
 }
 

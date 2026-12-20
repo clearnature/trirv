@@ -274,10 +274,17 @@ char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
             char *cf = l_flat(s->a->s);
             char *args = l_value_args(s->a->items, c);
             char *alloc = l_alloc_expr(cf);
+            /* T2-b-0：new 的结果直接上转到位 i>0 基——完整类型先落临时 __new_<var>
+             * （ctor 调在临时上），再取子对象给声明变量 */
+            const char *var = s->a->up_n > 0 ? lo_printf("__new_%s", s->s) : s->s;
             char *ctor = s->a->sig
-                ? (args[0] ? lo_printf(" %s(%s, %s);", l_ctor_fname(s->a->s, s->a->sig), s->s, args)
-                           : lo_printf(" %s(%s);", l_ctor_fname(s->a->s, s->a->sig), s->s))
+                ? (args[0] ? lo_printf(" %s(%s, %s);", l_ctor_fname(s->a->s, s->a->sig), var, args)
+                           : lo_printf(" %s(%s);", l_ctor_fname(s->a->s, s->a->sig), var))
                 : lo_strdup("");
+            if (s->a->up_n > 0)
+                return lo_printf("struct %s *%s = %s;%s %s %s = &(%s);", cf, var, alloc,
+                                 ctor, l_type_c(s->ty), s->s,
+                                 l_hop_text(var, s->a->up_path, s->a->up_n, 1));
             return lo_printf("struct %s *%s = %s;%s", cf, s->s, alloc, ctor);
         }
         char *val = l_expr(s->a, c, 0);

@@ -9,11 +9,13 @@ extern Sema *GS;
 /* ---- rewrite_implicit_this：裸 name(args) 在方法内= this 调用 ---- */
 extern Sema *GS;   /* 全局当前 Sema（单 TU 单线程——rw 家族上下文） */
 static int name_in_visible(ClassInfo *ci, const char *name) {
-    for (; ci; ) {
-        for (Node *m = ci->methods; m; m = m->next)
-            if (!strcmp(m->s, name)) return 1;
-        ci = ci->base ? sema_find_class(GS, ci->base) : NULL;
-    }
+    if (!ci) return 0;
+    for (Node *m = ci->methods; m; m = m->next)
+        if (!strcmp(m->s, name)) return 1;
+    /* T2-b-0（DEF-MB-THIS-CALL-01）：全部基类深度优先——此前只沿位 0 链，
+     * 位 i>0 基的方法裸名调用被误判成自由函数（E0 无匹配参重载）。 */
+    for (int i = 0; i < ci->nbases; i++)
+        if (name_in_visible(sema_find_class(GS, ci->bases[i]), name)) return 1;
     return 0;
 }
 

@@ -45,6 +45,9 @@ typedef enum {
 enum { RK_NONE = 0, RK_VAR, RK_MEMBER, RK_STATIC, RK_CLASS };
 enum { BIND_NONE = 0, BIND_REF, BIND_ADDR, BIND_DEREF, BIND_VALUE, BIND_MAT };
 
+/* 基路径深度上限（T2-b-0：派生→基子对象调整 = 基槽位下标序列；超限 E0，不静默丢） */
+#define S_MAX_BASEPATH 8
+
 /* 访问级（Method/MemberDecl f1 低 2 位） */
 enum { ACC_PUBLIC = 0, ACC_PRIVATE = 1, ACC_PROTECTED = 2 };
 /* 方法/构造标志位（f1 高位） */
@@ -98,7 +101,9 @@ struct Node {
     /* ---- lower 输入面（0.1.6 P0/P1）---- */
     Node *hoists;             /* 物化清单链（NK_INIT: s=临时名, a=源表达式） */
     int dc_kind;              /* dynamic_cast：0=非 1=up/same 2=down */
-    int up_base;              /* 上转型子对象序（0=无；专用字段，停用 f2） */
+    int up_base;              /* 上转型首跳槽位序（0=无/位 0；=up_path[0]，旧读者与 dump 兼容） */
+    int up_path[S_MAX_BASEPATH]; /* 上转型基路径（T2-b-0：声明序槽位下标序列；仅含非零跳时注记） */
+    int up_n;                 /* up_path 长度（0=无注记；全零路径=零调整，不注记） */
     Node *main_body;          /* TU 根专用：main 语句链 */
     /* ---- 2026-12-05 子对象生命周期契约（sema 侧，cpp_sema_special.c）---- */
     Node *init_plan;          /* Ctor：规范化初始化清单（NK_INIT 步骤链，见 cpp_sema_special.c） */

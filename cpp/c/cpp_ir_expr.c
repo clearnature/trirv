@@ -367,6 +367,13 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
     if (IR_FAILED) {
         return ir_make(-1, IRV_RVAL, ity);
     }
+    /* T2-b-0：派生→基指针转换的基路径注记（sema 在转换点打在源节点上：初始化 /
+     * 赋值 / 实参 / return / 具名强转 / 指针比较 / ctor 实参）。多基面 X1 未镜像，
+     * 拒收——多基 TU 本就先被 ir_class 拒，这里是深度防御；&obj 形在 NK_UN 分支。 */
+    if (e->up_n > 0 && !(e->k == NK_UN && e->s && !strcmp(e->s, "&"))) {
+        ir_fail("上转型指针值（多基，T2-b）");
+        return ir_make(-1, IRV_RVAL, ity);
+    }
     switch (e->k) {
     case NK_NUM: /* 降级文本里字面量就是十进制整数：char / bool 字面量在 C 里同为 int 常量 */
         return ir_make(ir_const(f, e->num), IRV_RVAL, ity);
@@ -641,7 +648,7 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
             ir_bug("一元运算缺算符");
         }
         if (!strcmp(e->s, "&")) {
-            if (e->up_base) {
+            if (e->up_n > 0) { /* 基路径含非零跳（up_base 只是首跳，[0,1] 形首跳为 0） */
                 ir_fail("上转型取址");
                 return ir_make(-1, IRV_RVAL, ity);
             }
@@ -742,6 +749,12 @@ static IrVal ir_dyncast(IrFn *f, Node *e, CType *to) {
                  * （丢条 = 该派生类被误判为转换失败；降级 C 同处是 l_bug 硬报错） */
                 if (nt >= 16) {
                     ir_fail("dynamic_cast 可接受集超限（目标类及其派生类 ≥16）");
+                    return ir_make(-1, IRV_RVAL, to);
+                }
+                /* T2-b-0：位 i>0 基指针下行要经 __owner 回完整对象（降级 C 的
+                 * l_dc_flush owner 形）——ir_dc_flush 仍只发 return obj，未镜像即拒收 */
+                if (src_cls && l_dc_needs_owner(GS, src_cls, ctype_name(ctype_pointee(to)), k2)) {
+                    ir_fail("多基 dynamic_cast helper（T2-b）");
                     return ir_make(-1, IRV_RVAL, to);
                 }
                 tis[nt++] = lo_printf("%s_ti", l_flat(k2));

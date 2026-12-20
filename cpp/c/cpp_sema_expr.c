@@ -34,6 +34,9 @@ void sema_guard_access(Sema *S, const char *owner, const char *name,
                        int acc, const char *table_kind);
 int sema_is_derived_from(Sema *S, const char *k, const char *base_cls);
 int sema_base_index(Sema *S, const char *k, const char *base_cls);
+int sema_base_path(Sema *S, const char *k, const char *base_cls, int *out, int cap);
+void sema_note_ptr_pair(Sema *S, Node *le, CType *lt, Node *re, CType *rt);
+void sema_guard_base_slice(Sema *S, CType *pty, Node *a);
 void sema_ptr_int_guard(Sema *S, CType *lt, CType *rt, Node *rhs);
 void sema_const_obj_guard(Sema *S, Node *lhs);
 void sema_note_upcast(Sema *S, Node *rhs, CType *lt);
@@ -234,7 +237,11 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
             Node *pp = hit->items;
             for (Node *a = e->items; a; a = a->next, pp = pp ? pp->next : NULL) {
                 sema_check_expr(S, a, sc, is_const);
-                if (pp) sema_guard_value_class_param(S, pp->ty, pp->s);
+                if (pp) {
+                    sema_guard_value_class_param(S, pp->ty, pp->s);
+                    sema_note_upcast(S, a, pp->ty);        /* T2-b-0 */
+                    sema_guard_base_slice(S, pp->ty, a);
+                }
                 a->bind = BIND_VALUE;
             }
         }
@@ -289,6 +296,8 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
     case NK_BIN: {
         CType *lt = sema_check_expr(S, e->a, sc, is_const);
         CType *rt = sema_check_expr(S, e->b, sc, is_const);
+        if (type_kind(lt) == TY_PTR && type_kind(rt) == TY_PTR)
+            sema_note_ptr_pair(S, e->a, lt, e->b, rt);     /* T2-b-0 */
         int lcls = type_kind(lt) == TY_STRUCT;
         int rcls = type_kind(rt) == TY_STRUCT;
         if (lcls || rcls) {

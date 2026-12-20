@@ -270,10 +270,26 @@ void sema_guard_ptr_int(Sema *S, CType *lt, CType *rt, Node *rhs) {
         sema_error("E0", "指针→整数隐式转换（reinterpret_cast=0.0.31 子集拒绝）");
 }
 
+/* 槽的实现者：本类 → 各基子树深度优先（声明序）。T2-b-0（DEF-MB-ABSTRACT-01）：
+ * 此前用 sema_chain_impl 只沿位 0 链——位 i>0 基的非纯虚函数未被派生类覆写时，
+ * 派生类被误判成抽象类（C++：继承到的实现即可实例化）。 */
+static Node *impl_dfs(Sema *S, const char *ckey, const char *slot, int depth) {
+    if (!ckey || depth > S_MAX_CLASSES) return NULL;
+    ClassInfo *ci = sema_find_class(S, ckey);
+    if (!ci) return NULL;
+    for (Node *m = ci->methods; m; m = m->next)
+        if (!strcmp(m->s, slot) && m->b) return m;
+    for (int i = 0; i < ci->nbases; i++) {
+        Node *m = impl_dfs(S, ci->bases[i], slot, depth + 1);
+        if (m) return m;
+    }
+    return NULL;
+}
+
 int sema_is_abstract(Sema *S, const char *ckey) {
     ClassInfo *ci = sema_find_class(S, ckey);
     if (!ci) return 0;
     for (int i = 0; i < ci->nvslots; i++)
-        if (!sema_chain_impl(S, ckey, ci->vslots[i])) return 1;
+        if (!impl_dfs(S, ckey, ci->vslots[i], 0)) return 1;
     return 0;
 }

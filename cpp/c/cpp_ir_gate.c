@@ -508,7 +508,7 @@ int ir_gate_expr(IrFn *f, Node *e) {
     case NK_UN:
         G_REQ(e->s, "一元运算符缺注记");
         if (!strcmp(e->s, "&")) {
-            G_REQ(!e->up_base, "上转型取地址");
+            G_REQ(!e->up_n, "上转型取地址"); /* up_base 只是首跳；[0,1] 形首跳为 0 */
             return ir_gate_addr(f, e->a);
         }
         if (!strcmp(e->s, "*")) {

@@ -33,30 +33,50 @@
 （exit 21 / 33 / 33；`tmp/x1gateneg/t2b_arb.py`）→ **T2-b 不需要动 `cc/cc.c`**（0 新 HirOp、0 发射器改动），
 全部工作在生产端 + 门禁镜像；自举堆不在测量面（仍跑 gate_fast 复核，现 46.1%）。
 
-## 四、模式 0 的多基缺陷（T2-b 开工前探针；语料只覆盖了能用的那几个形状）
+## 四、模式 0 的多基缺陷（T2-b 开工前探针 → T2-b-0 根修，2026-12-20）
 
-`tmp/x1gateneg/cands_t2b3.py` / `cands_t2b4.py` / `cands_t2b5.py`，手算期望 vs 模式 0 实测：
+探针 = 内联源码、手算 exit；外部 oracle = 同一份源码交宿主 clang++ 编译运行（手算错过两处——
+`88→87`、`174→182`——以宿主为准更正）。T2-b-0 前后对照（修前 = `tmp/x1gateneg/mb/base/`）：
 
-| 缺陷 | 形态 | 模式 0 现象 |
-|---|---|---|
-| `DEF-MB-UPCAST-PTR-01` | 经**指针值**上转到位 i>0 基：`B* pb = pd;` / 实参 `use(pd)` / `return pd;` / `static_cast<B*>(pd)` | 降级成 `struct B * pb = pd;`，不调偏移（exit 2 对 3；13 对 23；1 对 2） |
-| `DEF-MB-INDIRECT-UPCAST-01` | 上转到**间接基**（`D : C`，`C : A, B`；`B* pb = &d;`） | `sema_base_index` 只查直接基 → 不调偏移（exit 14 对 24） |
-| `DEF-MB-MEMBER-OFFSET-01` | 派生类方法里读 / 写位 i>0 基的数据成员 | 降级成 `((struct B *)this_)->b`，没有偏移（exit 8 对 9；写 `b = 7` 落到位 0） |
-| `DEF-MB-THIS-CALL-01` | 派生类方法里经隐式 `this` 调位 i>0 基的方法 `gb()` | sema E0「自由函数无匹配参重载」——查找只沿位 0 链（诚实拒，但误拒） |
-| `DEF-MB-PTR-PATH-01` | 基跳转落在**指针型接收者**上：`fa() + fb()` 里的 `this`、`pd->fb()`、`pd->gb()`、多基下的 dynamic_cast 结果 | 降级成 `&(this_.__base1)` / `&(pd.__base1)`（对指针用了点号），trirv_cc 编不出 |
-
-归类：全部 **(a) 模式 0 自己错**（静默算错四处 + 编不出 / 误拒三处）；X1 目前对这些形态一律以「多基继承」拒，
-没有静默错码。语料的 test43/44/53 恰好只用能用的形状：取址形直接基上转、经基指针调方法、ctor 初始化。
+| 缺陷 | 形态 | 修前模式 0 | 处置 |
+|---|---|---|---|
+| `DEF-MB-UPCAST-PTR-01` | 经**指针值**上转到位 i>0 基：`B* pb = pd;` / `pb = pd;` / 实参 / `return pd;` / `static_cast<B*>(pd)` / `dynamic_cast` 上行 / `new D()` 结果 / 调用结果 | 降级成 `struct B * pb = pd;`，不调偏移（exit 2 对 3；13 对 23；1 对 2；10 对 20） | 根修 |
+| `DEF-MB-INDIRECT-UPCAST-01` | 上转到**间接基**（`D : C`，`C : A, B`） | `sema_base_index` 只查直接基 → 不调偏移（exit 14 对 24） | 根修 |
+| `DEF-MB-MEMBER-OFFSET-01` | 派生类方法里读 / 写 / 复合赋值位 i>0 基的数据成员 | 降级成 `((struct B *)this_)->b`，没有偏移（exit 8 对 9；写落到位 0） | 根修 |
+| `DEF-MB-THIS-CALL-01` | 派生类方法里经隐式 `this` 调位 i>0 基的方法 | sema E0「自由函数无匹配参重载」——查找只沿位 0 链（诚实拒，但误拒） | 根修 |
+| `DEF-MB-PTR-PATH-01` | 基跳转落在**指针型接收者**上：`fa() + fb()` 里的 `this`、`pd->fb()`、`p->fb()`（指针成员）、`get(obj).fb()`（引用返回） | 降级成 `&(this_.__base1)` / `&(pd.__base1)`（对指针用了点号），trirv_cc 编不出 | 根修 |
+| `DEF-MB-DCAST-OWNER-01` | 位 i>0 基指针 dynamic_cast **下行**（含非叶子目标、目标有派生类） | `__dc_N` 原样返回源指针——子对象地址被当成完整对象（exit 0 对 7） | 根修 |
+| `DEF-MB-DERIVED-VTBL-01` | 派生自多基类的类 `E : D`（`D : VA, VB`）：经 `VB*` 的 typeid / dynamic_cast / 派生类覆写 | ctor 只给直接基挂表，位 1 子对象的虚表停在中间类（`D_vt1`，ti = D）→ `dynamic_cast<E*>` 得 0、`typeid(*pb) == typeid(E)` 为假 | 根修 |
+| `DEF-MB-ABSTRACT-01` | 位 i>0 基的**非纯虚**函数未被派生类覆写（`D : VA, VB`，不写 `fb`） | `sema_is_abstract` / 槽声明·实现查找只沿位 0 链：误判抽象类 E0；放过去后表结构发射「虚槽无声明」硬崩 | 根修 |
+| `DEF-MB-SLICE-01` | 类值切片到位 i>0 基（`int use(B b)` 传 `D` 对象） | 静默把派生对象首地址当基子对象（exit 1 对 2） | **E0 止血**（未实现；位 0 链的切片仍走 C 结构复制） |
 
 **单一根因**：模式 0 把「基子对象调整」建成**单个直接基下标**（`up_base` / `recv_base` / `owner` 强转），
 而不是**基路径**；降级时又把这一跳发成「不带偏移的强转」或「不分接收者是否指针的点号路径」。
+沿位 0 链查找的还有 `name_in_visible` / `sema_is_abstract` / `l_slot_decl` / `l_slot_impl`——同一建模缺陷的四个出口。
 
-**修法（T2-b-0，先于任何 X1 镜像）**：
-1. **止血**：上述形态在 sema 以 E0 诚实拒绝（把静默算错变成拒绝；`DEF-MB-THIS-CALL-01` 已是 E0，改理由文本）。
-2. **根治**：sema 增 `sema_base_path(from, to, path[])`（DFS 带记忆，二义 → 既有 E0）；节点带路径；降级统一
-   `l_base_hop(文本, 是否指针, path)` → `x.__base.__base1` / `x->__base.__base1`；落点六处：数据成员访问、
-   非虚方法接收者、虚调用接收者、隐式转换（初始化 / 赋值 / 实参 / return）、显式强转、`&obj` 上转。
-3. 红锁：语料新文件（手算 exit）钉每一处：指针值上转、间接基上转、成员读 / 写、隐式 this 调用、指针接收者跳转。
+**T2-b-0 的实现**（全部在 `cpp/c`，不动 `cc.c`；既有语料 130 文件降级 C 逐字节不变）：
+- **sema**：`sema_base_path(from, to, path[])`（声明序 DFS；-1 非祖先 / -2 二义 / -3 过深，均 E0）；
+  `sema_note_upcast` 从「只认 `&obj` 的直接基位」泛化为任意类指针源，注记 `Node.up_path / up_n`
+  （`up_base` = 首跳，dump 与旧读者不变；物化替换节点继承注记）。注记点 = 初始化 / 赋值 / 实参 / return /
+  static_cast / dynamic_cast 上行 / 两侧类指针的比较 / ctor 与 new 实参 / 初始化清单。
+  **全零路径不注记**（零调整，文本不变）。`name_in_visible`、`sema_is_abstract`、槽声明 / 实现查找改全基 DFS。
+- **降级**：`l_expr` 顶层包裹 `l_upcast_expr`（`&obj` 对象形 `.`；类指针 / 类引用指针形 `->`）；
+  隐式 this 的成员与接收者、非虚与虚调用的显式接收者统一走基路径（到声明类 / 虚根；指针接收者首跳 `->`）；
+  `new` 结果上转先落 `__new_<var>`；`__dc_N` 命中 ti 时经 `__owner` 回完整对象再走基路径（全零时仍 `return obj`）；
+  附加虚表从「直接基 i>0」泛化到「基子树里的嵌套虚根」（`X_vt<seq>`：直接基 seq = i，嵌套从 nbases 起编号）。
+- **X1**：多基面仍未镜像。`ir_expr` 对注记节点拒收（深度防御）；`&` 形与门禁条款改判 `up_n`
+  （`[0,1]` 形首跳为 0，旧判 `up_base` 会漏）；`ir_dyncast` 对需要 owner 形的 helper 拒收。
+- **红锁**：`tests/cpp_mode0_golden.py`——47 例，每例三面同值（VM / 宿主 C++ / 宿主降级 C）+ X1 全部拒收
+  + 止血例；对 HEAD 基线 67 FAIL、修后 143/0。不加进 `cpp/tests`：那是 Python 冻结 oracle 的差分语料，
+  Python 带着同样的缺陷。
+
+**边界（不是本批缺陷，如实记）**：`static_cast<B&>(obj)` parser 两轨同拒；三目两侧不同类指针 = 既有 E0；
+`class A { char c; };`（char 数据成员）parser 两轨同拒（与多基无关）。
+
+**另案（不混批）`DEF-IMPMEMBER-OBJ-01`——单继承**：隐式类类型成员作基表达式。`m.a` 降级成 `this_->a`
+（`l_member_obj` / `l_recv_expr` 对非指针成员返回 `this_`）、`m.f()` 的接收者传外层 `this_`；成员不在偏移 0
+即静默读错（exit 4 对 5，虚调用 exit 135），T 另有同名成员 `a` 时读错成员。X1 因类类型成员初始化未镜像而拒收
+（不是镜像了错的）。全零路径的旧文本本批不动（字节恒等），该缺陷单独成批修。
 
 ## 五、虚根与 dynamic_cast 右值源（模式 0 先修）
 
@@ -68,13 +88,14 @@
 
 ## 六、分批（每批 = 生产者 + 门禁 + `tests/cpp_ir_dual.py` 同笔；红锁先行）
 
-| 批 | 内容 | 动 `cc.c`？ |
-|---|---|---|
-| T2-b-0 | 模式 0 多基：止血 E0 → 基路径根治 + 语料红锁 | 否 |
-| T2-b-1 | X1 多基布局（`__base<i>` 平铺 / 位 i 成员偏移）+ 上转镜像（test43）+ 合成正例 | 否 |
-| T2-b-2 | X1 per-base 虚表 + thunk 函数 + ctor 多槽赋值（test44 / 53）+ 合成正例；手搓点入机制③审计表 | 否 |
-| T2-b-3 | 虚根：模式 0 布局（口径待裁决）→ X1 镜像 | 否 |
-| T2-b-4 | dynamic_cast 右值源：模式 0 提临时 → X1 撤从严 | 否 |
+| 批 | 内容 | 动 `cc.c`？ | 状态 |
+|---|---|---|---|
+| T2-b-0 | 模式 0 多基：基路径根修（九面）+ 切片 E0 止血 + `cpp_mode0_golden` 红锁 | 否 | **已落**（§四） |
+| T2-b-1 | X1 多基布局（`__base<i>` 平铺 / 位 i 成员偏移）+ 上转镜像（test43）+ 合成正例 | 否 | 待做。须镜像：`up_path` 注记的指针形（`&(p->__base…)`）与 `&obj` 对象形、隐式 this 成员路径 `this_->__base…->m`、非虚接收者路径 |
+| T2-b-2 | X1 per-base / **嵌套**虚表 + thunk + ctor 多槽赋值（test44 / 53）+ 合成正例；手搓点入机制③审计表 | 否 | 待做。须镜像：`X_vt<seq>`（直接基 seq=i、嵌套 ≥ nbases）、`X_th<seq>_<slot>`、`__dc_N` 的 owner 形（`ir_dc_flush` 现只发 `return obj`，已拒收需要 owner 形的站点） |
+| T2-b-3 | 虚根：模式 0 布局（口径待裁决）→ X1 镜像 | 否 | 待裁决 |
+| T2-b-4 | dynamic_cast 右值源：模式 0 提临时 → X1 撤从严 | 否 | 待做 |
 
 验收：涉及文件两轨 TRV2 逐字节相同 + VM exit == 手算；`cpp_ir_dual` PIN 顺延实测；E0 文件保持两轨一致拒；
-`prod_handwritten_scan` 对 thunk / ctor 赋槽的新手搓点先红后补审核记录。
+`prod_handwritten_scan` 对 thunk / ctor 赋槽的新手搓点先红后补审核记录。T2-b-1 放行非虚多基类时，
+`cpp_mode0_golden` 的「X1 全部拒收」钉会红——这是设计：被放行的例须迁入 `cpp_ir_dual` 的 SYNTH。

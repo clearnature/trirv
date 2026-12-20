@@ -9,6 +9,7 @@ CType *sema_check_expr(Sema *, Node *, Scope *, int);
 CType *sema_set_ty(Node *e, CType *t);
 void sema_fill_defaults(Node *call, Node *meth);
 void sema_check_args(Sema *S, Node *args, Node *meth, Scope *sc, int is_const);
+void sema_note_upcast(Sema *, Node *rhs, CType *lt);
 Node *sema_instantiate_func(Sema *S, Node *tmpl, CType **concs, int nconcs,
                             const char *fname);
 Node *sema_find_free_func(Sema *, const char *name, int nargs,
@@ -172,6 +173,8 @@ CType *sema_check_namedcast(Sema *S, Node *e, Scope *sc, int is_const) {
                 e->dc_kind = 2;                /* 下行：运行期 ti 检查 */
             else
                 sema_error("E0", "dynamic_cast 无关类型");
+            /* 上行 / 同类：源取目标基子对象（T2-b-0；下行源类型不动） */
+            if (e->dc_kind == 1) sema_note_upcast(S, e->a, tt);
             return sema_set_ty(e, tt);
         }
         int num = (type_kind(ub) == TY_INT || type_kind(ub) == TY_CHAR ||
@@ -189,6 +192,7 @@ CType *sema_check_namedcast(Sema *S, Node *e, Scope *sc, int is_const) {
                     !sema_is_derived_from(S, tc, sc) &&
                     !sema_is_derived_from(S, sc, tc))
                     sema_error("E0", "static_cast 无关类");
+                sema_note_upcast(S, e->a, tt);     /* T2-b-0：派生→基 */
             }
         } else if (!strcmp(e->s, "reinterpret_cast")) {
             if (num && tnum)

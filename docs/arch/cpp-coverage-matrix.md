@@ -99,16 +99,24 @@
 
 ## 四‴、T2-b 开工前的多基形态探针（2026-12-20；语料只有 test43/44/53 的形状，探针 `tmp/x1gateneg/cands_t2b3.py`）
 
+T2-b-0 已在模式 0 根修（红锁 `tests/cpp_mode0_golden.py` 47 例 × 三面同值；详见 [`x1-t2b-recon.md`](x1-t2b-recon.md) §四）。下表「模式 0」列是**修后**状态，备注保留修前现象；直出列不变——多基面 X1 仍未镜像，一律拒「多基继承」。
+
 | # | 形态 | 语料 | 模式 0 | 直出 | 备注（暴露的洞） |
 |---|---|---|---|---|---|
 | 51 | 经**地址**上转到位 i>0 基 `B* pb = &obj;`、经基指针调方法 / 虚函数 | test43/44/53 | ✅ | 拒「多基继承」 | `&(obj.__base1)`；降级 C 在 C 前端 HIR 路径上 HIRFN 全 1、与旧路径逐字节相同（exit 21/33/33）——**消费端已就绪**，T2-b 只动生产端 |
-| 52 | 经**指针值**上转到位 i>0 基 `D* pd = &obj; B* pb = pd;` | — | ⚠️ | 拒「多基继承」 | **DEF-MB-UPCAST-PTR-01**（归 (a)）：降级成 `struct B * pb = pd;` 不调偏移，`pb->b` 读到位 0 的 `a`（exit 2，手算 3）；`pb->fb()` 走位 0 虚表（exit 10，手算 20） |
-| 53 | 派生类方法里访问位 i>0 基的成员 `return a + b;` | — | ⚠️ | 拒「多基继承」 | **DEF-MB-MEMBER-OFFSET-01**（归 (a)）：降级成 `((struct B *)this_)->b`，没有偏移（exit 8，手算 9） |
-| 54 | 基跳转落在**指针型**接收者上：`this` 调位 i>0 基虚函数 `fa() + fb()`、`pd->fb()`、`pd->gb()`、多基下 dynamic_cast 的结果 | — | ⛔ | 拒「多基继承」 | **DEF-MB-PTR-PATH-01**（归 (a)）：降级成 `&(this_.__base1)` / `&(pd.__base1)`（对指针用了点号），trirv_cc「address of register-allocated local」编不出 |
-| 57 | 上转到**间接基**（`D : C`，`C : A, B`；`B* pb = &d;`） | — | ⚠️ | 拒「多基继承」 | **DEF-MB-INDIRECT-UPCAST-01**（归 (a)）：`sema_base_index` 只查直接基 → 不调偏移（exit 14，手算 24） |
-| 58 | 派生类方法里经隐式 `this` 调位 i>0 基的方法 `gb()` | — | ⛔ | 拒「多基继承」 | **DEF-MB-THIS-CALL-01**：sema E0「自由函数无匹配参重载」——查找只沿位 0 链（诚实拒，但误拒） |
-| 55 | 多基下的 dynamic_cast（位 0 基指针下转型） | — | ⛔ | 拒「多基继承」 | 模式 0 编不出（探针 `m0rc=0`、无 exit）；与 #19（右值源二次求值）同批处理 |
-| 56 | 三基 / 只有位 1 基是多态 / 构造析构链 / new-delete / typeid | — | ✅ | 拒「多基继承」 | 探针 exit = 手算（210 / 20 / 89 / 65 / 6 / 1）；这些是 T2-b 镜像的验收面 |
+| 52 | 经**指针值**上转到位 i>0 基 `D* pd = &obj; B* pb = pd;`（赋值 / 实参 / return / static_cast / dynamic_cast 上行 / `new` 结果 / 调用结果同批） | — | ✅（T2-b-0） | 拒「多基继承」 | 修前 **DEF-MB-UPCAST-PTR-01**（归 (a)）：`struct B * pb = pd;` 不调偏移，`pb->b` 读到位 0 的 `a`（exit 2，手算 3）。修后 sema 注记基路径，降级 `&(pd->__base1)`（`new` 结果先落 `__new_<var>`） |
+| 53 | 派生类方法里访问位 i>0 基的成员 `return a + b;`（读 / 写 / 复合赋值；间接基 `[0,1]`） | — | ✅（T2-b-0） | 拒「多基继承」 | 修前 **DEF-MB-MEMBER-OFFSET-01**（归 (a)）：`((struct B *)this_)->b` 没有偏移（exit 8，手算 9）。修后 `this_->__base1.b` / `this_->__base.__base1.b` |
+| 54 | 基跳转落在**指针型**接收者上：`this` 调位 i>0 基虚函数 `fa() + fb()`、`pd->fb()`、`pd->gb()`、指针成员 `p->fb()`、引用返回 `get(obj).fb()` | — | ✅（T2-b-0） | 拒「多基继承」 | 修前 **DEF-MB-PTR-PATH-01**（归 (a)）：`&(this_.__base1)` / `&(pd.__base1)`（对指针用了点号），trirv_cc 编不出。修后接收者统一走基路径，指针 / 引用首跳 `->` |
+| 57 | 上转到**间接基**（`D : C`，`C : A, B`；`B* pb = &d;` / `pc` / 经隐式 this 调间接基方法） | — | ✅（T2-b-0） | 拒「多基继承」 | 修前 **DEF-MB-INDIRECT-UPCAST-01**（归 (a)）：`sema_base_index` 只查直接基 → 不调偏移（exit 14，手算 24）。修后 `sema_base_path` 全路径 |
+| 58 | 派生类方法里经隐式 `this` 调位 i>0 基的方法 `gb()`（非虚 / 虚 / 基类自己实现的虚） | — | ✅（T2-b-0） | 拒「多基继承」 | 修前 **DEF-MB-THIS-CALL-01**：sema E0「自由函数无匹配参重载」——查找只沿位 0 链（诚实拒，但误拒）。修后 `name_in_visible` 全基 DFS；接收者 `&this_->__base1` |
+| 55 | 多基下的 dynamic_cast（位 0 基指针下转型） | — | ✅（T2-b-0） | 拒「多基继承」 | 修前的「编不出」是接收者点号路径（#54）；#19（右值源二次求值）仍开放（T2-b-4） |
+| 55′ | 位 i>0 基指针 dynamic_cast **下行**（含非叶子目标、目标带派生类）、`dynamic_cast` 上行到位 i>0 基 / 间接基 | — | ✅（T2-b-0） | 拒「多基继承」 | 修前 **DEF-MB-DCAST-OWNER-01**（归 (a)）：`__dc_N` 原样返回源指针（exit 0，手算 7）。修后经 `__owner` 回完整对象再走基路径（全零仍 `return obj`） |
+| 56 | 三基 / 只有位 1 基是多态 / 构造析构链 / new-delete / typeid | — | ✅ | 拒「多基继承」 | 探针 exit = 手算；这些是 T2-b 镜像的验收面 |
+| 59 | 派生自多基类的类 `E : D`（`D : VA, VB`）：经 `VB*` 的 typeid / dynamic_cast / 派生类覆写 / 隐式 this 调基类虚函数 | — | ✅（T2-b-0） | 拒「多基继承」 | 修前 **DEF-MB-DERIVED-VTBL-01**（归 (a)）：位 1 子对象虚表停在中间类（`D_vt1`，ti = D）→ `dynamic_cast<E*>` 得 0。修后 ctor 给嵌套虚根挂 `E_vt2`（seq 从 nbases 起） |
+| 60 | 位 i>0 基的**非纯虚**函数未被派生类覆写（`D : VA, VB`，不写 `fb`） | — | ✅（T2-b-0） | 拒「多基继承」 | 修前 **DEF-MB-ABSTRACT-01**：`sema_is_abstract` 只沿位 0 链 → 误判抽象类 E0；槽声明 / 实现查找同病 → 表结构发射硬崩。修后全基 DFS |
+| 61 | ctor / new 实参的派生→基（`X(B* p) : q(p) {}` 传 `&d` / `pd`）、引用源的 `&d`、两侧类指针的比较 `pd == pb` | — | ✅（T2-b-0） | 拒「多基继承」 | 修前三处都不注记（exit 1，手算 2；比较恒不等）；注记点补齐 |
+| 62 | 类值切片到位 i>0 基（`int use(B b)` 传 `D` 对象） | — | ⛔ E0 | 拒「多基继承」 | **DEF-MB-SLICE-01**：修前静默把派生对象首地址当基子对象（exit 1，手算 2）；E0 止血，未实现 |
+| 63 | 隐式类类型成员作基表达式（**单继承**）：方法里 `m.a`、`m.f()` | — | ⚠️ | 拒（类类型成员初始化未镜像） | **DEF-IMPMEMBER-OBJ-01 开放（另案）**：`m.a` 降级成 `this_->a`、`m.f()` 接收者传外层 `this_`；成员不在偏移 0 即静默读错（exit 4，手算 5；虚调用 exit 135）。X1 是拒收不是镜像了错的 |
 
 ## 五、未覆盖清单（本矩阵的产出；新洞先在这里认领）
 
@@ -118,7 +126,9 @@
 | #18 dynamic_cast 可接受集 ≥16 | 硬报错已落；动态扩容未做 |
 | #19 dynamic_cast 右值源 | DEF-DCAST-DOUBLE-EVAL-01 开放 |
 | #42 > 64 位字面量 | DEF-CPP-INT-LIT-01 开放（词法层回绕；两轨同错，XFAIL 登记） |
-| #52 / #53 / #54 / #57 / #58 模式 0 多基五缺陷 | DEF-MB-UPCAST-PTR-01 / DEF-MB-INDIRECT-UPCAST-01 / DEF-MB-MEMBER-OFFSET-01 / DEF-MB-PTR-PATH-01 / DEF-MB-THIS-CALL-01 开放（归 (a)；单一根因 = 模式 0 把基子对象调整建成「单个直接基下标」而非基路径；修法与分批见 [`x1-t2b-recon.md`](x1-t2b-recon.md) §四/§六——先于 T2-b 的 X1 镜像） |
+| （已销）#52 / #53 / #54 / #55 / #57 / #58 / #59 / #60 / #61 模式 0 多基九面 | T2-b-0（2026-12-20）根修：基路径取代「单个直接基下标」；红锁 `tests/cpp_mode0_golden.py`（47 例 × 三面同值，基线 67 FAIL → 143/0）；X1 仍拒多基，镜像见 T2-b-1 / T2-b-2 |
+| #62 类值切片到位 i>0 基 | DEF-MB-SLICE-01：E0 止血，未实现 |
+| #63 隐式类类型成员作基表达式（单继承） | DEF-IMPMEMBER-OBJ-01 开放（模式 0 静默错；另案小批，模式 0 + X1 `ir_recv` 同批） |
 | （已销）#24 / #38 / #46–#50 | 发射器小批 ①②（2026-12-20）全部根修：`DEF-HIR-RET-SRET-CALL-01`、`DEF-HIR-CVAL-DEREF-01`、`DEF-HIR-CVAL-CONST-01`、`DEF-HIR-CVAL-PTR-01`、`DEF-X1-CADD-TY-01` |
 | #43 裸 `new` 语句 | 模式 0 缺诊断（parser 收、降级器 l_bug abort） |
 | #44 继承指针成员解引用 | DEF-LOWER-UPBASE-DEREF-01 开放（模式 0 降级错；两轨都拒） |

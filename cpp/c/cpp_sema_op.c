@@ -88,6 +88,33 @@ int sema_base_index(Sema *S, const char *k, const char *base_cls) {
     return -1;
 }
 
+/* 派生类 k → 基类 base_cls 的基路径（T2-b-0；声明序深度优先，与 lower 的
+ * l_base_path 同序）：out[0..n-1] = 逐层基槽位下标（0=__base，i=__base<i>）。
+ * 返回 n（k 即 base_cls 为 0）；-1 = 非祖先；-2 = 多条路径（菱形二义）；
+ * -3 = 深度超 S_MAX_BASEPATH（定长表纪律：不静默截断）。
+ * 此前基子对象调整只建「单个直接基下标」（sema_base_index）：间接基不调偏移。 */
+int sema_base_path(Sema *S, const char *k, const char *base_cls, int *out,
+                   int cap) {
+    if (!k || !base_cls) return -1;
+    ClassInfo *ci = sema_find_class(S, k);
+    if (!strcmp(k, base_cls) || (ci && ci->name && !strcmp(ci->name, base_cls)))
+        return 0;
+    if (!ci) return -1;
+    int nbest = -1;
+    for (int i = 0; i < ci->nbases; i++) {
+        int sub[S_MAX_BASEPATH];
+        int n = sema_base_path(S, ci->bases[i], base_cls, sub, S_MAX_BASEPATH);
+        if (n == -2 || n == -3) return n;
+        if (n < 0) continue;
+        if (nbest >= 0) return -2;            /* 两条路径到同一基类 */
+        if (n + 1 > cap) return -3;
+        out[0] = i;
+        for (int j = 0; j < n; j++) out[j + 1] = sub[j];
+        nbest = n + 1;
+    }
+    return nbest;
+}
+
 /* ---- guards ---- */
 void sema_ptr_int_guard(Sema *S, CType *lt, CType *rt, Node *rhs) {
     CType *lb = ctype_is_ref(lt) ? ctype_pointee(lt) : lt;
@@ -115,15 +142,75 @@ void sema_const_obj_guard(Sema *S, Node *lhs) {
     }
 }
 
+/* 基路径求值 + 注记落点（T2-b-0）：from ≠ to 时求路径；二义 / 过深 = E0；
+ * 含非零跳 → 节点记 up_path / up_n（up_base = 首跳，旧读者与 dump 兼容）。 */
+static int note_path(Sema *S, Node *rhs, const char *from, const char *to,
+                     int *path) {
+    if (!rhs || !from || !to || !strcmp(from, to)) return 0;
+    int n = sema_base_path(S, from, to, path, S_MAX_BASEPATH);
+    if (n == -2)
+        sema_error("E0", "基类不唯一（菱形继承——上转型二义，子集拒绝）");
+    if (n == -3)
+        sema_error("E0", "继承路径过深（基路径上限 S_MAX_BASEPATH）");
+    if (n <= 0) return 0;
+    int shifted = 0;
+    for (int i = 0; i < n; i++)
+        if (path[i]) shifted = 1;
+    return shifted ? n : 0;
+}
+
+/* from 类的指针值（rhs）用作 to* 时：路径含非零跳 → 节点记 up_path / up_n
+ * （up_base = 首跳，旧读者与 dump 兼容）。 */
+static void note_base_path(Sema *S, Node *rhs, const char *from, const char *to) {
+    int path[S_MAX_BASEPATH];
+    int n = note_path(S, rhs, from, to, path);
+    if (n <= 0) return;
+    for (int i = 0; i < n; i++) rhs->up_path[i] = path[i];
+    rhs->up_n = n;
+    rhs->up_base = path[0];
+}
+
+/* 派生→基指针转换的子对象路径注记（T2-b-0；原 0.0.43 只认 &obj 直接基位）。
+ * lt = 目标类指针；rhs = 源表达式——&obj / 类指针值 / 类引用（降级里同是
+ * 指针）。路径全零（位 0 链）= 零调整，不注记：降级文本与此前逐字节相同。 */
 void sema_note_upcast(Sema *S, Node *rhs, CType *lt) {
-    if (rhs->k != NK_UN || strcmp(rhs->s, "&")) return;
-    if (type_kind(lt) != TY_PTR || type_kind(ctype_pointee(lt)) != TY_STRUCT) return;
-    CType *ot = rhs->a ? rhs->a->sty : NULL;
-    if (!ot || type_kind(ot) != TY_STRUCT) return;
-    const char *ck = ctype_name(ot);
-    if (!sema_is_derived_from(S, ck, ctype_name(ctype_pointee(lt)))) return;
-    int idx = sema_base_index(S, ck, ctype_name(ctype_pointee(lt)));
-    if (idx > 0) rhs->up_base = idx;         /* 专用字段（0.1.6 P0 停用 f2） */
+    if (!rhs || !lt || !rhs->sty) return;
+    if (type_kind(lt) != TY_PTR) return;
+    CType *pt = ctype_pointee(lt);
+    if (!pt || type_kind(pt) != TY_STRUCT) return;
+    CType *rt = rhs->sty;
+    if (type_kind(rt) != TY_PTR && !ctype_is_ref(rt)) return;
+    CType *robj = ctype_pointee(rt);
+    if (!robj || type_kind(robj) != TY_STRUCT) return;
+    note_base_path(S, rhs, ctype_name(robj), ctype_name(pt));
+}
+
+/* 两侧类指针的二 / 关系运算（T2-b-0，DEF-MB-CMPPTR-01）：相关类时派生侧
+ * 取基子对象再比——位 i>0 不调整会拿子对象地址与完整对象地址比，恒不等。 */
+void sema_note_ptr_pair(Sema *S, Node *le, CType *lt, Node *re, CType *rt) {
+    CType *lp = ctype_pointee(lt), *rp = ctype_pointee(rt);
+    if (!lp || !rp || type_kind(lp) != TY_STRUCT || type_kind(rp) != TY_STRUCT)
+        return;
+    const char *ln = ctype_name(lp), *rn = ctype_name(rp);
+    if (!ln || !rn || !strcmp(ln, rn)) return;
+    int path[S_MAX_BASEPATH];
+    if (sema_base_path(S, ln, rn, path, S_MAX_BASEPATH) >= 0)
+        note_base_path(S, le, ln, rn);
+    else
+        note_base_path(S, re, rn, ln);
+}
+
+/* 类值 → 基类值的切片拷贝（按值形参 / ctor 实参）：位 i>0 基子对象要连偏移
+ * 一起拷，未实现——E0 止血（DEF-MB-SLICE-01；此前静默把派生对象首地址当
+ * 基子对象）。位 0 链零调整：C 结构复制的前 sizeof(B) 字节即位 0 基子对象。 */
+void sema_guard_base_slice(Sema *S, CType *pty, Node *a) {
+    if (!pty || !a || !a->sty) return;
+    if (type_kind(pty) != TY_STRUCT) return;
+    CType *at = ctype_is_ref(a->sty) ? ctype_pointee(a->sty) : a->sty;
+    if (type_kind(at) != TY_STRUCT) return;
+    int path[S_MAX_BASEPATH];
+    if (note_path(S, a, ctype_name(at), ctype_name(pty), path) > 0)
+        sema_error("E0", "类值切片到位 i>0 基子对象（多基偏移）未实现——传指针或引用");
 }
 
 /* 表达式类型双写：sty=lower/dump 主用；ty 保留旧读者 */
@@ -200,9 +287,12 @@ void sema_check_args(Sema *S, Node *args, Node *meth, Scope *sc,
             else sema_error("N8", "非 const 引用形参绑定临时量——C++ 法：非常量左值引用不延寿，保持拒绝");
         } else if (type_kind(pty) == TY_STRUCT) {
             sema_guard_value_class_param(S, pty, pp->s);
+            sema_guard_base_slice(S, pty, a);   /* T2-b-0：位 i>0 基切片=E0 */
             /* C 签名 struct T p 按值：实参传值，不再取址（test59） */
             a->bind = (ctype_is_ref(at) || a->lval) ? BIND_VALUE : BIND_MAT;
         } else {
+            if (type_kind(pty) == TY_PTR)
+                sema_note_upcast(S, a, pty);    /* T2-b-0：派生→基指针实参 */
             a->bind = (ctype_is_ref(at)) ? BIND_DEREF : BIND_VALUE;
         }
     }

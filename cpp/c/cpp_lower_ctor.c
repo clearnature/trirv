@@ -89,6 +89,24 @@ int l_base_path(Sema *S, const char *cls, const char *owner, int *out, int cap) 
     return -1;
 }
 
+/* 基路径含非零跳？（全零 = 位 0 链，零调整：调用方沿用原文本） */
+int l_path_shifted(const int *path, int n) {
+    for (int i = 0; i < n; i++)
+        if (path[i]) return 1;
+    return 0;
+}
+
+/* 基路径 → C 成员访问链（T2-b-0）：x 是指针 / 引用（is_ptr）时首跳 ->，其后
+ * 子对象是结构成员一律 .；x 是对象时全用 .。例：path=[0,1] →
+ * x.__base.__base1 / x->__base.__base1。 */
+char *l_hop_text(const char *x, const int *path, int n, int is_ptr) {
+    char *form = lo_strdup(x);
+    for (int i = 0; i < n; i++)
+        form = lo_printf("%s%s%s", form, (i == 0 && is_ptr) ? "->" : ".",
+                         l_base_hop(path[i]));
+    return form;
+}
+
 /* 对象访问继承成员：声明类 owner ≠ 对象静态类 → 槽位下标序列；直达成员/不可
  * 判定=0。（2026-12-05：此前 d.u / p->u 直发成员名——基类成员不在派生 struct
  * 的直接槽位，trirv_cc 报 unknown member。） */
