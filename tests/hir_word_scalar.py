@@ -30,6 +30,9 @@ unsigned long long，强转回 long 只对 64 位的 unsigned long / unsigned lo
 
 --red（S1 落地后才有意义）：① 退回字标量口径 → B 段必红；② ++/-- 左值名单退回 → B 段必红；
 ③ 值位置复合赋值左值名单退回 → B 段必红；④ 值位置的除法 / 比较丢无符号性 → A 段必红。
+写除法格时踩过的坑：无符号操作数的除法若按有符号做，商是负的小数（如 -3），回到 unsigned 还是巨数，
+「a / b > 1000」这类比较照样为真、抓不住——所以判无符号除法用「(long)(a / b) < 0」（商转回有符号后必负）
+与「a % b < b」（有符号余数回到 unsigned 后必是巨数）；首版 --red 6/1 就是漏在这里。
 用法：python3 tests/hir_word_scalar.py [--red]
 """
 import os
@@ -60,8 +63,9 @@ SHAPES = [
     ("cmp", "", "", "f", "{T} a = {A}, b = {B};\n    return (a < b) + (a <= b) * 2 + (a > b) * 4 + (a >= b) * 8"
                         " + (a == b) * 16 + (a != b) * 32 + ((a + 0) == a) * 64;", 108),
     ("neg", "SE", "", "f", "{T} a = -20, b = 6; return (int)(a / b + a % b + 100) + (a < b) * 50;", 145),
-    ("negu", "U", "", "f", "{T} a = ({T})-20, b = 6;\n    return (a > b) + (a < b) * 2 + (a / b > 1000) * 4"
-                           " + (b - a < b) * 8 + (a > ({T})-21) * 16 + (({T})-1 > ({T})1) * 32;", 53),
+    ("negu", "U", "", "f", "{T} a = ({T})-20, b = 6;\n    return (a > b) + (a < b) * 2 + (a / b < ({T})1000) * 4"
+                           " + (b - a < b) * 8 + (a > ({T})-21) * 16 + (({T})-1 > ({T})1) * 32"
+                           " + ((long)(a / b) < 0) * 64 + (a % b < b) * 128;", 177),
     ("decl", "", "", "f", "{T} x = {A}; {T} y; {T} z = x + {B}; y = z * 2; return (int)((x + y + z) % 250);", 98),
     ("glob", "", "", "f", "gsv = {A} + {B}; {T} l = gsv * 2; return (int)(l % 250 + (gsv > {B}));", 53),
     ("call", "", "static {T} wid({T} v) {{ return v; }}\nstatic {T} wadd({T} a, {T} b) {{ return a + b; }}",
@@ -76,7 +80,7 @@ SHAPES = [
     ("ternary", "", "", "f", "{T} a = {A}, b = {B}; int c = 1; return (int)(c ? a : b) + 1;", 21),
     ("condint", "", "", "f", "{T} a = {A}; int i; int r = 0;\n    for (i = 0; i < 3; i++) {{ a += {B}; }}\n    if (i == 3) r = 1;\n    return (int)(a % 200) + r;", 39),
     ("cast", "SLE", "", "f", "int i = -7; {T} a = ({T})i; long l = (long)a; unsigned u = (unsigned)({A} + 1);\n    return (a == ({T})i) + (l == -7) * 2 + (u == 21u) * 4 + ((int)u == 21) * 8;", 15),
-    ("castu", "U", "", "f", "int i = -20; {T} a = ({T})i;\n    return (a > ({T})6) + (a / ({T})6 > 1000) * 2 + (({T})(i / 6) < 0) * 4;", 3),
+    ("castu", "U", "", "f", "int i = -20; {T} a = ({T})i;\n    return (a > ({T})6) + ((long)(a / ({T})6) < 0) * 2 + (({T})(i / 6) < 0) * 4;", 1),
 ]
 HEAD = "typedef enum {{ E0 = 2, E1 = 5 }} E;\nstatic {T} gsv;\n"
 
@@ -143,6 +147,7 @@ def cell(cc, d, case):
 
 
 def run_all(cc, d, emit):
+    os.makedirs(d, exist_ok=True)                 # --red 的参照 / 变体运行目录由本函数建
     cells = {"n": 0, "A": [0, 0], "B": [0, 0]}       # 格数；各段 [PASS, FAIL]
     # 每格是三个子进程串行（宿主编译运行 + 两次 guest 编译 + 两次 VM）；格与格互不依赖，4 线程并行压住常态门禁的墙钟
     with ThreadPoolExecutor(max_workers=4) as pool:

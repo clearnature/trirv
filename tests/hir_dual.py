@@ -602,9 +602,10 @@ CASES = [
     ("void_call_return", "void g(void){ }\nvoid f(void){ return g(); }\nint main(void){ return 0; }\n", True),
     ("void_call_nested_fallback", "int h(void){ return 1; }\nvoid g(void){ }\nvoid f(void){ g(); h(); }\n"
                                  "int main(void){ return 0; }\n", True),
-    # 非标量字类型仍回退：short / long long 不在本片
-    ("short_local_fallback", "int f(void){ short s = 1; return s; }\nint main(void){ return 0; }\n", False),
-    ("long_local_fallback", "int f(void){ long x = 1; return x; }\nint main(void){ return 0; }\n", False),
+    # 非标量字类型曾回退（short / long long 不在当时那一片）；W2.2-S1 字标量口径放宽后改判启用——
+    # short / long 等与其余 9-tryte 整型同为一个字，两轨产物逐字节相同（形态矩阵在 hir_word_scalar）
+    ("short_local_fallback", "int f(void){ short s = 1; return s; }\nint main(void){ return 0; }\n", True),
+    ("long_local_fallback", "int f(void){ long x = 1; return x; }\nint main(void){ return 0; }\n", True),
     # F3-a 第六片：void 返回函数进双轨（旧路径的无值 return 发 ADDI 10,ZERO,0 + 尾声跳转）
     ("void_fn_return", "void f(void){ return; }\nint main(void){ return 0; }\n", True),
     ("void_fn_empty", "void f(void){ }\nint main(void){ return 0; }\n", True),

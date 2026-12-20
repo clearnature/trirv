@@ -13142,9 +13142,27 @@ static int hir_leaf_ok(Node *n){
  * 所以 IR 侧把 TY_PTR 与 int 一样当「字标量」放行。
  * 指针算术不在本片：旧路径按元素大小缩放（eval_bin 的 lptr/rptr 分支发射 MUL/DIV），
  * IR 的 H_BIN 只做 ADD/SUB——谓词显式拒绝指针/数组操作数，避免静默错编
- * （全局指针参与 `+` 在本片之前就会走 IR 并静默少乘元素大小）。 */
-static int hir_scalar_word(Type *t){          /* 字标量：int、指针、char 系、_Bool */
+ * （全局指针参与 `+` 在本片之前就会走 IR 并静默少乘元素大小）。
+ * W2.2-S1（2026-12-21）：int 之外的 9-tryte 整型同样按字标量放行——本目标上 short / unsigned short /
+ * unsigned / long / unsigned long / long long / unsigned long long 与 int 同宽同值域（type_basic：
+ * 除 char 系 / _Bool 外一律 size 9），旧路径按字搬运局部与形参，排除它们是判据口径而不是数据模型
+ * （W2.1 盘点：含这一类拒绝点的回退函数 800 个、只卡它的 480 个）。符号性不归这里管：发射器按
+ * 操作数类型选 DIVU / REMU / SLTU（镜像 eval_bin 的 uns 规则）；条件位的无符号比较仍由
+ * hir_cond_tree_ok 拒（S2 的片）。char 系（1 tryte，LB/SB 窄化）与 _Bool 不在此列。
+ * 红锁 tests/hir_word_scalar.py（9 种类型 × 17 形态，宿主 / 模式 0 / IR 三列）。 */
+static int hir_lint_t(Type *t){               /* int 之外的 9-tryte 整型 */
     if(!t) return 0;
+    switch(type_kind(t)){
+    case TY_SHORT: case TY_USHORT: case TY_UINT: case TY_LONG: case TY_ULONG:
+    case TY_LLONG: case TY_ULLONG: case TY_ENUM:
+        return 1;
+    default:
+        return 0;
+    }
+}
+static int hir_scalar_word(Type *t){          /* 字标量：int、其余 9-tryte 整型、指针、char 系、_Bool */
+    if(!t) return 0;
+    if(hir_lint_t(t)) return 1;
     switch(type_kind(t)){
     case TY_INT: case TY_PTR:
     case TY_CHAR: case TY_SCHAR: case TY_UCHAR:
@@ -13739,18 +13757,19 @@ static int hir_incdec_lv_ok(Node *lv){
             /* DEF-HIR-STALE-01（④）：char 局部放行（LB/SB 窄化按槽类型，审计 5 变体
              * 含回绕实测同形）；_Bool 自增是真依赖（++b; b++ 字节不同）仍拒。
              * T0c-2 片 2a：指针局部放行——H_S_EVAL 发射器的 inc 镜像 inc_step_add
-             * （pointee 缩放 ×元素大小），红锁 ptr_inc_stmt* 实测裁决。 */
+             * （pointee 缩放 ×元素大小），红锁 ptr_inc_stmt* 实测裁决。
+             * W2.2-S1：其余 9-tryte 整型放行（局部 / 全局 / 成员；_Bool 仍拒）。 */
             return (type_kind(v->adt)==TY_INT||type_kind(v->adt)==TY_CHAR
-                    ||type_kind(v->adt)==TY_PTR) && !type_is_volatile(v->adt);
+                    ||type_kind(v->adt)==TY_PTR||hir_lint_t(v->adt)) && !type_is_volatile(v->adt);
         }
         { Global *g=global_find(lv->s);
           if(!g||!g->adt) return 0;
-          return (type_kind(g->adt)==TY_INT||type_kind(g->adt)==TY_PTR)
+          return (type_kind(g->adt)==TY_INT||type_kind(g->adt)==TY_PTR||hir_lint_t(g->adt))
                  && !type_is_volatile(g->adt); }
     }
     if(lv->k==N_MEMBER){
         Type *mt=expr_type_adt(lv);
-        if(!mt||type_kind(mt)!=TY_INT||type_is_volatile(mt)) return 0;
+        if(!mt||!(type_kind(mt)==TY_INT||hir_lint_t(mt))||type_is_volatile(mt)) return 0;
         if(lv->arrow){ if(!hir_expr_tree(lv->l)) return 0; }
         else {
             /* DEF-HIR-STALE-01（④）：局部结构体基址放行（H_FRAME 同形——addr_of 的
@@ -13773,7 +13792,8 @@ static int hir_incdec_stmt_ok(Node *e){
 
 /* test66 小批（值位置复合赋值）的左值面：局部/全局 int·char·指针、解引用
  * （指针表达式可降级，cv3 的地址只求一次通道）；volatile 拒。成员/落栈之外的
- * 形态不在本批（honest scope，x1-m4-03-recon.md §九）。 */
+ * 形态不在本批（honest scope，x1-m4-03-recon.md §九）。
+ * W2.2-S1：局部 / 全局的其余 9-tryte 整型放行（hir_lint_t）。 */
 static int hir_compound_lv_ok(Node *lv){
     if(!lv) return 0;
     if(lv->k==N_VAR){
@@ -13781,11 +13801,11 @@ static int hir_compound_lv_ok(Node *lv){
         if(v){
             if(v->is_static||v->is_vla||!v->adt) return 0;
             return (type_kind(v->adt)==TY_INT||type_kind(v->adt)==TY_CHAR
-                    ||type_kind(v->adt)==TY_PTR)&&!type_is_volatile(v->adt);
+                    ||type_kind(v->adt)==TY_PTR||hir_lint_t(v->adt))&&!type_is_volatile(v->adt);
         }
         { Global *g=global_find(lv->s);
           if(!g||!g->adt) return 0;
-          return (type_kind(g->adt)==TY_INT||type_kind(g->adt)==TY_PTR)
+          return (type_kind(g->adt)==TY_INT||type_kind(g->adt)==TY_PTR||hir_lint_t(g->adt))
                  &&!type_is_volatile(g->adt); }
     }
     if(lv->k==N_DEREF){
