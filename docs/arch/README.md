@@ -41,7 +41,8 @@
 | [`m4-skeleton.md`](m4-skeleton.md) | M4 骨架：C23 阶段分布 / 浮点数据流 / musl 边界 / ABI 边界 | M4 | 骨架；按特性增量补，未完成清单见 [`M4-pending.md`](../M4-pending.md) |
 | [`m5-skeleton.md`](m5-skeleton.md) | M5 骨架：模板实例化 / 重载决议 / RAII 与异常 / 命名修饰 / 概念约束 | M5 | 骨架；未完成清单见 [`M5-pending.md`](../M5-pending.md) |
 | [`workstreams.md`](workstreams.md) | 工作线（功能维度，跨里程碑）：BASE 退可守底座 / TSP TriRV Safe Profile / KC 证明内核 / RF Rust 预留 / LLVM 调研移植——各线阶段、与里程碑的交叉表、各线任务、明确不做；**里程碑语义不改写**（M5 = 前端合流去 cfront、M6 = 语言特性完备化不变，[`ADR-59`](../ADR-59-MILESTONE-AND-WORKSTREAMS.md)） | 跨 M5–M7+（主线之外） | 已建（2026-12-20，裁决落档）；五条线均未开工 |
-| [`m3-m4-completion-audit.md`](m3-m4-completion-audit.md) | M3 / M4 完成度审核（只读实测）：三个覆盖率口径（C++ 整文件直出 57/77；C 前端 IR 路径对降级 C 513/513；对一般 C 606/2,006）、M3 / M4 逐闸门完成度、两个新缺陷（矩阵 #103 / #104，排查另核出 #105 / #106）、用户裁决与过时口径纠正、修复批次结果与队列项（§十）、六波次 / 27 原子任务链（§十一） | M3 / M4 | 已建（2026-12-20）；审核未改代码；修复批次 H1 / H3 / H2 已随段 41 推送（[`PUSH-SEGMENT-41.md`](../PUSH-SEGMENT-41.md)）；W1.6 一般 C 双轨常态门禁已落地（[`G-HIR-DUALTRACK`](../hard-gates.md)，本地提交未推送） |
+| [`m3-m4-completion-audit.md`](m3-m4-completion-audit.md) | M3 / M4 完成度审核（只读实测）：三个覆盖率口径（C++ 整文件直出 57/77；C 前端 IR 路径对降级 C 513/513；对一般 C 606/2,006）、M3 / M4 逐闸门完成度、两个新缺陷（矩阵 #103 / #104，排查另核出 #105 / #106）、用户裁决与过时口径纠正、修复批次结果与队列项（§十）、六波次 / 27 原子任务链（§十一） | M3 / M4 | 已建（2026-12-20）；审核未改代码；修复批次 H1 / H3 / H2 已随段 41 推送（[`PUSH-SEGMENT-41.md`](../PUSH-SEGMENT-41.md)）；W1.6 一般 C 双轨常态门禁已落地（[`G-HIR-DUALTRACK`](../hard-gates.md)，本地提交未推送）；W2.1 回退阻塞盘点已落地（下行，本地提交未推送） |
+| [`m3-hir-fallback-survey.md`](m3-hir-fallback-survey.md) | 一般 C 的 IR 路径回退阻塞盘点（W2.1，只读实测）：与 `G-HIR-DUALTRACK` 同一张表（2,270 函数）的回退 1,580 形态分布（四组分列）、56 个拒绝点排名、两片 what-if 探针实测（字标量口径 +386、条件位无符号比较 +76，新翻转函数两轨字节差异 0）、按收益排序的 10 片切片清单（估行数 / 估堆 / 要点与风险）与每片开工口径、自举路径 `cc/cc.c` 视图、三个变体的自举堆峰值实测 | M3（Wave 2） | 已建（2026-12-21）；只读、未改代码与测试；探针在 `tmp/x1gateneg/w21/`（不入库，入库登记在审核页 §十队列） |
 
 硬门禁的总索引在 [`docs/hard-gates.md`](../hard-gates.md)；图与门禁互相引用，改一处两处同步。
 

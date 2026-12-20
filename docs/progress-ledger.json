@@ -5743,7 +5743,7 @@
   },
   {
    "batch": "W1.6（2026-12-20）：「一般 C」双轨常态门禁接入默认门禁（硬门禁 G-HIR-DUALTRACK）——tests/hir_general_c.py：tests/corpus、tests/matrix、cc/*.c、cpp/c/*.c 共 128 份按对象文件在 TRV_HIR_EXPR=0 / =1 两轨编译（自举包含路径；模式 0 可编 114 份 / 2,270 函数，不可编 14 份单列打印、不计入判据）：IR 路径编译不崩、无模式 0 没有的诊断、HIRFB 归零；两轨 .trvo 逐字节相同 113 份 + 精确到函数的白名单 1 份（HIR-DUAL-01：cc.c 的 decl_container_init，按函数切块比较 + VM 值探针，回到相同即 XPASS 撤条）；覆盖率棘轮 ≥ 30.3%（实测 690 / 2,270 = 30.4%）。语料组带自举包含路径后模式 0 可编 37 → 45 份 / 311 函数（type_whitebox.c 150、arena_unit.c 58、libc_whitebox.c 45 等），两轨全同、HIRFB 0——门禁全表读数与修复批次口径 (c) 的 106 份 / 2,010 / 607 不是同一个分母。验收：默认跑 241/0（68s）；--red 四注入必红 6/0（428s：回退 #103 修复 → 两轨相同 113 → 109、重开 #106 准入漏洞 → HIRFB 1、关掉 IR 路径 → IR 0 / HIRFB 690、假白名单条目 → 判 XPASS）；测试表入口 --only hir_general_c 67.7s PASS 1 / 0。共用小件 runtime_objects 从 hir_ptrarith 迁入 tests/_hir_probe.py（hir_ptrarith 273/0、hir_fallback 257/0 复测）。登记快车道 + 全量车道（slow=False）。",
-   "commit": "本笔（W1.6；未推送）",
+   "commit": "78f0a71（本地，未推送）",
    "census": [
     "docs"
    ],
@@ -5772,6 +5772,30 @@
     "status": "pending push"
    },
    "decision": "六波次计划的 Wave 1 收口项。扫掠面按实测扩到语料组带自举包含路径（多 8 份 / 260 函数，两轨全同），棘轮下限定在实测值下 0.1 点；修复批次口径 (c) 的 106 份 / 2,010 / 607 保留为修复批次的读数，不改写。下一项 W2.1 回退函数阻塞分布盘点（只读）。"
+  },
+  {
+   "batch": "W2.1（2026-12-21）：回退函数阻塞分布盘点（只读；未改代码 / 测试）——探针编译器（tmp/x1gateneg/w21/，不入库；行号锚绑 sha16 145cb6617fa73b16）在 G-HIR-DUALTRACK 同一张扫掠表（114 份 / 2,270 函数）上统计：IR 路径 690、回退 1,580 = 闸门拒绝 162（返回类型属 long / unsigned 系 157 + 变参定义 5）+ 准入拒绝 1,418，降低失败 0；56 个拒绝点。Top 形态（含该类的函数 / 只卡它）：LONG（字标量口径不含 long / unsigned / short 系）800 / 480、STR 492 / 136、VARARG 390 / 84、MEMBER 241 / 56、BITOP 208 / 1、ARRMEMBER 117 / 22、UNKNOWN 96 / 9。what-if 实测：S1 字标量口径放宽 → IR 路径 1,076（+386，47.4%）；S2 再放开条件位无符号比较 → 1,152（+76，50.7%）；反向丢失 0，新翻转函数两轨逐字节差异 0，探针判定对参考编译器不一致 0。两片之后仍回退 1,118；贪心边际（上限）STR +177、VARARG +152、MEMBER +102、BITOP +80、ARRMEMBER +78。自举路径 cc/cc.c（948 函数）253 → 445。切片清单 S1–S10（估净增 +120 到 +170 行）。附测三变体自举堆峰值：旧路径 23,346,657、IR 默认开 23,434,848、S1+S2+默认开 23,385,276（不随覆盖率单调上升），自编译耗时 284 / 361 / 412 秒。报告 docs/arch/m3-hir-fallback-survey.md。",
+   "commit": "本笔（W2.1；未推送）",
+   "census": ["docs"],
+   "src_sha256_16": "145cb6617fa73b16",
+   "lines": 20508,
+   "ratchet": {"ty_decl": 15, "bridge": 0, "ty_helper": 8, "ty_strcmp": 0, "ty_strchr": 15},
+   "heap_peak_tryte": 23346936,
+   "heap_note": "cc.c 未动（sha16 145cb6617fa73b16、20,508 行，与上一条相同），堆不重测、沿用 H2 实测 23,346,936 = 46.4%；距 48% 触发线（24,127,733）余 780,797 tryte（1.55 点），距 48.5% 暂停带（24,379,064）余 1,032,128 tryte（2.05 点）。本笔只动文档。附测（插桩副本在 tmp/x1gateneg/w21/heap_*/，不进仓库源码；每变体单次运行）：旧路径 23,346,657（对账本 −279，brk 布局时序差）；IR 路径默认开 23,434,848 = 46.62%（253 / 948 个函数走 IR，+88,191）；S1+S2 且默认开 23,385,276 = 46.52%（445 / 948，+38,619）——走 IR 的函数变多对堆峰值的影响在 0.1 点量级且不单调（台阶），每片落地仍须实测。",
+   "full_gate": {
+    "when": "targeted",
+    "suites": 3,
+    "pass": 3,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "log": "tmp/x1gateneg/w21/docsuite_selfhost_std_lock.log / docsuite_abi_lock.log / docsuite_cc_float_type_sep.log / docsuite_gate_impact.log",
+    "verdict": "未推送；selfhost_std_lock 215/0（70s）、abi_lock 40/0、cc_float_type_sep 16/0、gate_impact 15/15；文档核对 88 个相对链接可解析、26 张表列数一致。推送时由 pre-push 全量回填。",
+    "status": "pending push"
+   },
+   "decision": "W2.2 按清单顺序 S1 → S2 → S3（字符串字面量）→ S4（变参调用）→ S5（&arr[i]）→ S6（成员基址为下标元素）→ S7（位运算）→ S8 → S9 → S10；每片开工前先用探针把该片做成变体、实测目标值（±5 函数）；S1 / S2 的红锁必须带宿主列与类型变体矩阵；探针工具入库（tools/hir_fallback_survey.py，锚改成函数内 return 序号）排在 W2.2 第一片之前、独立一笔；无原型调用不放宽；局部数组 / 聚合体初始化后置。"
   }
  ]
 }
