@@ -18,6 +18,9 @@
                              漏掉经位 i>0 基继承的派生类（合法转换判成失败 / 异常落到后面的臂）
   DEF-LOWER-STORE-SHADOW-01  降级的存储表只登记 RAII 对象：内层同名普通声明 / catch 形参被解析到外层 RAII 存储
                              （T k(5); { int k = 7; return k; } → return __raii_1_k；单继承、无异常，静默算错）
+  DEF-EH-CM-DROP-01          catch 匹配 helper 的定长表超限静默丢条（定长表纪律；单继承即有）：匹配集 16 条满了再进
+                             第 17 条被丢、该派生类的异常落到后面的臂；单个 try 的类引用臂 32 个满了第 33 个 helper
+                             名不登记（降级 C 照写，链接期才报未定义）。两处都改前端硬报错，HARD_ERRORS 钉
 
 契约：每一例降级 C 必须被 trirv_cc 接受，且三面同值——
   ① VM exit == 手算期望（行尾注释是算式；入库前经宿主 clang++ 复核，手算错过的地方以宿主为准更正）；
@@ -47,6 +50,23 @@ ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 
 # 每例 = (名字, 源码, 手算 exit)。行尾注释 = 算式。
+
+
+def _cm_chain(n):
+    """单继承链 T ← K0 ← … ← K{n-1}（全非多态）：catch (T&) 的匹配集 = T ∪ 派生类 = n + 2 条。"""
+    s = "class T { public: int c; T(int v) : c(v) {} };\nclass K0 : public T { public: K0() : T(5) {} };\n"
+    for i in range(1, n):
+        s += "class K%d : public K%d {};\n" % (i, i - 1)
+    return s
+
+
+def _cm_arms(n):
+    """单个 try 带 n 个类引用 catch 臂（互不相干的非多态类 C0..C{n-1}），抛最后一个：n - 1。"""
+    s = "".join("class C%d { public: int c; C%d(int v) : c(v) {} };\n" % (i, i) for i in range(n))
+    arms = " ".join("catch (C%d& a) { return %d; }" % (i, i) for i in range(n))
+    return s + "int main() { C%d o(1); try { throw o; } %s catch (...) { return 99; } return 0; }\n" % (n - 1, arms)
+
+
 CASES = [
     # ---- P：经指针值上转到位 i>0 基（DEF-MB-UPCAST-PTR-01）----
     ("mb_ptr_upcast",
@@ -553,6 +573,15 @@ CASES = [
      "class T { public: int c; T(int v) : c(v) {} };\n"
      "int main() { T k(5); try { throw T(9); } catch (T& k) { return k.c; } catch (...) { return 99; } return 0; }\n",
      9),           # catch 形参遮蔽外层 RAII 对象：此前发成 (&__raii_1_k)->c，编不出
+    # DEF-EH-CM-DROP-01（定长表纪律）：catch 匹配 helper 的表定长 16 条，超限此前静默丢条——目标 ∪ 派生类到
+    # 17 条时第 17 条被丢，抛该派生类的异常落到后面的臂（宿主 5 / VM 99）。单继承即有。这里钉「恰满 16 条」
+    # 的正例；超限例在 HARD_ERRORS 里钉硬报错。
+    ("mv_catch_chain_exact16",
+     _cm_chain(15) +
+     "int main() { K14 k; try { throw k; } catch (T& t) { return t.c; } catch (...) { return 99; } return 0; }\n",
+     5),           # T ∪ K0..K14 = 16 条：抛 K14 命中首臂
+    # 同族第二张定长表：单个 try 的类引用 catch 臂（cm_names[32]）。恰 32 个的正例；33 个的在 HARD_ERRORS。
+    ("mv_catch_arms_exact32", _cm_arms(32), 31),
 ]
 
 # X1 去向（X1-T2-b-1）：名字 → 必须仍拒收的原因。不在此表的用例 X1 必须放行。
@@ -566,19 +595,33 @@ for _n in ("mb_dcast_nonleaf_from_base1", "mb_dcast_desc_from_base1", "mb_dcast_
            "mv_this_call_not_overridden", "mv_this_call_overridden", "mv_dcast_miss", "mv_dcast_same_helper_two",
            "mv_dcast_indirect_base", "mv_dcast_indirect_three_hops"):
     X1_REJECT[_n] = "嵌套虚根：附加表挂点两跳，模式 0 文本未换形态（T2-b-2b）"
-# X1 不含异常处理：带 try 的 TU 整体拒收（DEF-MB-ISANCESTOR-01 的 catch 面、DEF-LOWER-STORE-SHADOW-01 的
-# catch 形参面只钉模式 0）
-for _n in ("mv_catch_base1_ref", "mv_catch_pos0_ref_control", "mv_catch_exact_ref_control", "sh_catch_ref"):
+# 抛对象的例子：X1 不含异常处理——带 try 的 TU 整体拒收（DEF-MB-ISANCESTOR-01 的 catch 面、
+# DEF-LOWER-STORE-SHADOW-01 的 catch 形参面、DEF-EH-CM-DROP-01 只钉模式 0）；③ 面不可运行（见下）。
+EH_CASES = ("mv_catch_base1_ref", "mv_catch_pos0_ref_control", "mv_catch_exact_ref_control", "sh_catch_ref",
+            "mv_catch_chain_exact16", "mv_catch_arms_exact32")
+for _n in EH_CASES:
     X1_REJECT[_n] = "X1 不含异常处理（带异常处理的 TU）"
 
 # ③ 面（降级 C 交宿主 clang 编译运行）不可运行的例子 → 原因；显式 SKIP，不计 PASS。
 HOST_C_SKIP = {
     _n: "抛对象：异常运行库把异常对象地址存在 int 里（__ex_obj / __ex_h1_obj），目标是 45-trit 字装得下指针；"
         "64 位宿主上 (int)指针 截断，解引用 SIGSEGV（退出 245）——降级 C 的目标口径，不是语义缺陷"
-    for _n in ("mv_catch_base1_ref", "mv_catch_pos0_ref_control", "mv_catch_exact_ref_control", "sh_catch_ref")}
+    for _n in EH_CASES}
 X1_REJECT["mb_virt_call_recv"] = "C 前端 HIR 路径回退（调用结果作虚调用接收者，位 0 同样回退）——X1 门禁镜像一致"
 X1_REJECT["mb_this_member_compound"] = "C 前端 HIR 路径回退（成员左值上的复合赋值）——X1 门禁镜像一致"
 X1_REJECT["mb_ref_addr_upcast"] = "C 前端 HIR 路径回退（&引用变量 &*p 的 rwcopy 形态）——X1 门禁镜像一致"
+
+# 硬报错例（定长表纪律）：(名字, 源码, stderr 必含片段)。tricpp 必须非零退出、不留降级 C。
+# DEF-EH-CM-DROP-01：catch (T&) 的匹配集 17 条（T ∪ K0..K15），超 helper 定长表 16 条——此前静默丢第 17 条，
+# 抛 K15 落到 catch (...)（VM 99，宿主 5）；改与 l_dc_add 同型的硬报错。
+HARD_ERRORS = [
+    ("cm_chain_17",
+     _cm_chain(16) +
+     "int main() { K15 k; try { throw k; } catch (T& t) { return t.c; } catch (...) { return 99; } return 0; }\n",
+     "CM helper 的 ti 链超限"),
+    # 同族：33 个类引用臂——此前第 33 个 helper 名不登记，降级 C 照写，到链接期才报 __cm_N 未定义。
+    ("cm_arms_33", _cm_arms(33), "类引用 catch 臂超限"),
+]
 
 # 止血例：(名字, 源码, 必须出现的 E0 理由片段)。位 i>0 基的类值切片要连偏移一起拷，未实现。
 REJECTS = [
@@ -750,8 +793,19 @@ def main():
               r.returncode != 0 and needle in (r.stderr or "") and not os.path.exists(c0),
               (r.stderr or "").strip()[-200:])
 
+    for name, src, needle in HARD_ERRORS:
+        sp = os.path.join(d, name + ".cpp")
+        c0 = os.path.join(d, name + ".c")
+        rm(c0)
+        with open(sp, "w") as fp:
+            fp.write(src)
+        r = run([tricpp, os.path.relpath(sp, ROOT), os.path.relpath(c0, ROOT)], env=env0)
+        check("硬报错 %s：「%s」且不留降级 C" % (name, needle),
+              r.returncode != 0 and needle in (r.stderr or "") and not os.path.exists(c0),
+              (r.stderr or "").strip()[-200:])
+
     n_case = len(CASES)
-    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
+    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
     return 0 if all(rows) else 1
 
 

@@ -236,8 +236,13 @@ void l_cm_add(const char *hname, const char *tiid_sym) {
         strncat(CM_H[idx], hname, 63);
         CM_NT[idx] = 0;
     }
-    if (tiid_sym && CM_NT[idx] < 16)
+    if (tiid_sym) {
+        /* 定长表纪律：超限硬报错，不静默丢条（丢条 = 该派生类的异常落到后面的臂）——与 l_dc_add 同法。
+         * DEF-EH-CM-DROP-01：此前 `CM_NT[idx] < 16` 才存，匹配集（目标 ∪ 派生类）到 17 条时
+         * 第 17 条被静默丢弃，单继承链即可触发（catch (T&) 的 T 有 16 个派生类）。 */
+        if (CM_NT[idx] >= 16) l_bug("CM helper 的 ti 链超限（目标类及其派生类 ≥17）");
         CM_T[idx][CM_NT[idx]++] = lo_strdup(tiid_sym);
+    }
 }
 void l_cm_flush(void) {
     for (int i = 0; i < CM_N; i++) {

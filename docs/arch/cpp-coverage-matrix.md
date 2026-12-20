@@ -159,6 +159,7 @@ T2-b-0 的 47 例没覆盖「`this` 与对象左值出现在哪里」。下表�
 | 89 | 按多态类型的引用 `catch (T& x)`（T 带虚函数） | — | 编不出 | 拒（EH） | **DEF-EH-CATCH-POLY-01 开放**（模式 0，**单继承即有**，另案）：降级 C 的匹配 helper 写成 `if (dyn == T_tiid)`，虚类没有 `_tiid`（静态 id 只发给非虚类）→ 消费端 `undeclared identifier 'T_tiid'`。`throw &t; catch (T*)` 则被 sema 拒（throw 操作数限 int/char/类左值/类右值调用）。语料的 catch 目标都是非多态类，所以没暴露 |
 | 90 | catch 臂里经捕获的引用读成员：捕获类型在抛出对象的**位 i>0** | — | ⚠️ | 拒（EH） | **DEF-EH-CATCH-OFFSET-01 开放**（模式 0；#88 修复后才可达，另案）：臂体把引用绑到异常对象**起点**——`struct T *t = (struct T *)__ex_h1_obj;`，不调到 T 子对象。`class K : public VA, public T`（T 非多态），`throw k; catch (T& t) { return t.c; }` 读到位 0 的 `VA::a`（VM 0，宿主 5）。匹配 helper 只回 0/1，不知道命中的是哪个派生类，绑定偏移无从算——要么 helper 按命中类给出子对象路径，要么臂内逐类分支；与 #89 同属匹配 helper 的形状（动冻结的 Python oracle）。#88 的 catch 红锁因此只在臂里返回常量（只钉「命中」），本例**没有门禁钉** |
 | 91 | 内层声明与外层 RAII 对象**同名**（`T k(5); { int k = 7; return k; }`；指针 / 引用 / for 初始化 / catch 形参）（**单继承、无异常**） | — | ⚠️→✅ | ⚠️/拒→✅ | **DEF-LOWER-STORE-SHADOW-01 已修**（归 (a)；X1 用同一张表）：降级的「名字 → 存储名」表（`l_store_find` 的 store 链）只登记 RAII 对象（`__raii_N_<name>`），普通声明与 catch 形参只在 sema 作用域——内层同名声明挡不住向外找，文本指向外层对象。七种形态 VM 27 / 5 / 5 / 0 / 0 / 32 / 5 对宿主 7 / 9 / 9 / 3 / 5 / 12 / 7（`for (int i = 0; i < 3; i++)` 的条件与自增都落在外层对象 `__raii_1_i` 上）；catch 形参同名 → `(&__raii_1_k)->c`，编不出。X1：三种形态放行且两轨字节相同、一起错，另四种被 C 前端对错误文本的回退挡成一致拒。修法 = `l_decl_local`（声明同时登记作用域与 store；模式 0 `l_stmt1` / `l_eh_stmt` 的全部声明处 + X1 `ir_stmt`），X1 的 for 条件门禁挪到初始化语句之后（存储表补全后，同名的外层 RAII 存储曾被当成循环变量的类型）。红锁：黄金 +8 例（82 → 90 例 359/0，HEAD 基线二进制 19 红）、`cpp_ir_dual` SYNTH +7。发现途径 = 给 #88 铺 catch 对照例时踩到（对照例的红也要看降级文本） |
+| 92 | catch 匹配 helper 的两张定长表超限：匹配集（目标 ∪ 派生类）超 16 条；单个 try 的类引用臂超 32 个（单继承即有） | — | ⚠️→硬报错 | 拒（EH） | **DEF-EH-CM-DROP-01 已修**（模式 0；定长表纪律，单独成笔）。其一：`l_cm_add` 此前 `CM_NT[idx] < 16` 才存——第 17 条静默丢弃，抛该派生类的异常落到后面的臂（`cm_chain_17`：宿主 5 / VM 99；恰 16 条 5 / 5）。其二：`cpp_lower_eh_stmt.c` 的 `cm_names[32]`——第 33 个类引用臂的 helper 名不登记，实测 tricpp 退出 0、降级 C 照写并调用永不定义的 `__cm_33`，trirv_cc 链接期报 `undefined reference to '__cm_33'`（宿主 32；恰 32 臂 31 / 31）：不是静默算错，但前端自己不报。两处都改成与 `l_dc_add` 同型的前端硬报错（`l_bug`，不留降级 C）。红锁：黄金 90 → 92 例（367/0，两个「恰满」正例）+ `HARD_ERRORS` 2 例（HEAD 基线二进制红）。发现途径 = 给 ISANCESTOR 的 EH 面核对「可接受集变大后定长表够不够」 |
 
 
 ## 五、未覆盖清单（本矩阵的产出；新洞先在这里认领）
@@ -180,6 +181,7 @@ T2-b-0 的 47 例没覆盖「`this` 与对象左值出现在哪里」。下表�
 | #88 `l_is_ancestor` 只沿位 0 链（dynamic_cast 可接受集 + catch 匹配集） | 已修（单独成笔：全基 DFS）；X1 对两例 dynamic_cast 仍一致拒到 T2-b-2b |
 | #90 catch 臂的引用绑定不调子对象偏移 | DEF-EH-CATCH-OFFSET-01 开放（模式 0；匹配 helper 的形状，另案；没有门禁钉） |
 | #91 内层同名声明遮蔽外层 RAII 对象 | 已修（单独成笔：`l_decl_local`，存储表补全；X1 for 门禁次序同修） |
+| #92 catch 匹配 helper 的定长表超限静默丢条（匹配集 16 条 / 类引用臂 32 个） | 已修（单独成笔：两处前端硬报错，与 `l_dc_add` 同型） |
 | #89 按多态类型引用的 catch | DEF-EH-CATCH-POLY-01 开放（模式 0，单继承即有；匹配 helper 要改成比 `vptr->__ti`，动冻结的 Python oracle，另案） |
 | #73 门禁漏放的通用防线 | SYNTH 组的裁决器检查（G 项）对新放行形态是必跑项；C 前端 HIR 路径缺 `p->x.y` 值位 / `&(x.a.b)` 取址 / `&*p` 是 M3 覆盖项（本批靠模式 0 文本形态绕开） |
 | #75 重复基 | DEF-SEMA-DUPBASE-01 开放（sema 应拒） |

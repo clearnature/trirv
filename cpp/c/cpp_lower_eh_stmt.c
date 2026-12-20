@@ -137,17 +137,18 @@ static char *eh_try(Node *s, LowerCtx *c, int is_const) {
             char *cf = l_flat(ctype_name(ctype_pointee(arm->ty)));
             char *hname = lo_printf("__cm_%d", l_dc_next_seq());
             int hidx = ncm;
-            if (ncm < 32) {
-                cm_names[ncm] = hname;
-                cm_ns[ncm] = 0;
-                ncm++;
-            }
-            if (hidx < 32 && cm_ns[hidx] < 32)
+            /* 定长表纪律（与 l_cm_add 同族）：单个 try 的类引用臂超过 32 个时，此前第 33 个起 helper 名
+             * 不登记——降级 C 照写，调用一个永不定义的 __cm_N，到链接期才报未定义符号。改前端硬报错。
+             * 采集表 cm_syms 的 32 条上限在其之前就被 l_cm_add 的 16 条硬报错挡住。 */
+            if (ncm >= 32) l_bug("单个 try 的类引用 catch 臂超限（≥33）");
+            cm_names[ncm] = hname;
+            cm_ns[ncm] = 0;
+            ncm++;
+            if (cm_ns[hidx] < 32)
                 cm_syms[hidx][cm_ns[hidx]++] = lo_printf("%s_tiid", cf);
             for (int i = 0; i < GS->nclasses; i++) {
                 const char *k = GS->classes[i]->key;
-                if (strcmp(k, cf) && l_is_ancestor(GS, cf, k) &&
-                    hidx < 32 && cm_ns[hidx] < 32)
+                if (strcmp(k, cf) && l_is_ancestor(GS, cf, k) && cm_ns[hidx] < 32)
                     cm_syms[hidx][cm_ns[hidx]++] = lo_printf("%s_tiid", l_flat(k));
             }
             csc.sc = sema_scope_new(c->sc);
