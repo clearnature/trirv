@@ -977,13 +977,21 @@ M5 拆 `cfront` 前不扩充 `_Atomic` 全内存序等新语言特性；`__int12
 ### 4.2.1 M5 探索项：极简证明内核（2026-12-20 用户裁决，不阻塞主线）
 
 独立模块、C 实现、M5 阶段探索；**主线（T2 虚表/RTTI → X2 → W4 → M4 收官）优先，阶段 0（规格）排在 M4 之后**。
-定位是**编译期依赖类型子集**（`_Static_assert` 增强 + 编译器不变量证明），不是 proof assistant，不替代 HIR 校验器，
-不走 CompCert 路线。类型论基底 mini-CIC（Pi / Sigma / 归纳 / 直谓宇宙 / `let` / 字面量 `{0,1,2}`），四个核心函数
-`whnf` / `infer` / `isDefEq` / `checkDecl`，归约 = β/δ/ι/let + 三进制原语（原生归约，不是 REWRITE），集成点 =
-可选的编译期 proof checking pass（`_Proof` 注解，不进 codegen）。**C kernel 的 TCB 比 Rust kernel 更宽**，如实记；
-补偿 = 极小化（≤3K 行）+ Style-as-Lock + arena / 错误码 / 溢出硬中止 + ASan + 可选 Frama-C 抽样——口径是
-「足够可信」。四阶段路线（0 规格 → 1 ≤1K 行可行 kernel → 2 三进制原语 → 3 编译期 pass）与逐阶段验证、明确不做清单、
-与 Sovereign 蓝图的对照、落笔时核对过的仓内事实，见 [`M5-pending.md`](M5-pending.md) 的「极简证明内核」一节。
+定位是**编译期依赖类型断言 + 可计算见证提取**（`_Static_assert` 增强 + 编译器不变量证明 + `_Witness` 提取成可执行函数），
+不是 proof assistant，不替代 HIR 校验器，不走 CompCert 路线。
+**2026-12-20 审计更正**：第一版写的「编译期依赖类型子集、`_Proof` 全部不进 codegen」把 proof term 降级成了
+`static_assert`，丢了 Sovereign 路线的实质（存在性必须给出可执行算法）。改后：`_Proof` 分两类——断言型（Prop，检查后
+消失）/ 见证型 `_Witness`（Type，带计算内容；检查通过后 proof term 里的函数定义降级到 HIR，走原有 codegen；
+`--emit-witness` 额外输出独立产物）；`witness_extractor` 是 kernel 的出口之一（一遍检查 + 分流）；**提取保留原结构**
+（Sigma → pair、`Bool.rec` → if，一个函数 + 一个 if + pair 返回——拆成 `witness_t` / `witness_s` 两个函数是 extraction
+语义错误）；验收 = 结构对账 + 数值对账。类型论基底 mini-CIC（Pi / Sigma / 归纳 / 直谓宇宙 / `let` / 字面量 `{0,1,2}`），
+四个核心函数 `whnf` / `infer` / `isDefEq` / `checkDecl`，归约 = β/δ/ι/let + 三进制原语（原生归约，不是 REWRITE；原语表
+`static const` 嵌入内核并版本绑定）；见证型 term 必须构造性（无经典选择）+ 结构递归，fuel 是编译期常量。
+**C kernel 的 TCB 比 Rust kernel 更宽、不做元验证**，如实写进设计文档与 README；补偿 = 极小化（≤3K 行）+ Style-as-Lock
++ arena / 错误码 / 溢出硬中止 + ASan + Frama-C 抽样（优先 `whnf` / `isDefEq` / `checkDecl`，I/O 不抽）——提取出的
+witness 代码不依赖 kernel，可独立运行 / 对拍 / 验证。五阶段路线（0 规格 → 1 ≤1K 行可行 kernel → 2 三进制原语 →
+3 编译期 pass → 4 可计算见证）与逐阶段验证、明确不做清单、与 Sovereign 蓝图的对照、落笔时核对过的仓内事实，
+见 [`M5-pending.md`](M5-pending.md) 的「极简证明内核」一节。
 
 ### 4.3 关键工程治理制度
 

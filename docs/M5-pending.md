@@ -109,12 +109,18 @@ M3 / M4 不内化 guest sanitizer。M5 是第一个「大概率需要」的里�
 
 独立模块、C 实现、M5 阶段探索。主线（T2 虚表/RTTI → X2 → W4 → M4 收官）优先；阶段 0（规格）排在 M4 之后。
 
-### 定位：编译期依赖类型子集，不是 proof assistant
+**2026-12-20 审计更正（两次，用户裁决）**：第一版把 kernel 定位成「编译期依赖类型断言增强」、`_Proof` 全部编译期消失——
+等于把 proof term 降级成 `static_assert`，丢了 Sovereign 路线的实质（存在性必须给出可执行算法）。下文按裁决改写：
+定位加「可计算见证提取」；`_Proof` 分断言型 / 见证型两类；加 `witness_extractor`（kernel 的出口之一）；提取器保留原结构
+（Sigma → pair、`Bool.rec` → if）；TCB 差异明写「不做元验证」。
+
+### 定位：编译期依赖类型断言 + 可计算见证提取（不是 proof assistant）
 
 | 用途候选 | 裁决 |
 |---|---|
 | 编译期依赖类型断言（`_Static_assert` 增强） | 做 |
 | 编译器不变量证明（数组边界、类型对齐、虚表槽序） | 做（需依赖类型） |
+| **可计算见证**（带计算内容的存在性证明：检查通过后提取成可执行函数，`#eval witness 5 → (0, 18)`） | 做——**路线的灵魂**，不是附属 |
 | 通用 theorem proving | 不做（Agda / Lean 的活） |
 | 替代 HIR 校验器 | 不做（HIR 校验器做运行时语义检查，kernel 做编译期类型级证明，不重复） |
 | 验证编译器自身正确性（CompCert 式） | 不做（外挂证明，不是内嵌 kernel） |
@@ -122,9 +128,17 @@ M3 / M4 不内化 guest sanitizer。M5 是第一个「大概率需要」的里�
 ### C 实现的 TCB 现实（如实记）
 
 C kernel 的 TCB = C 工具链 + kernel 代码本身，比 Rust kernel（Sovereign 蓝图）**更宽**——C 没有内存安全。
-补偿不是「证明 C kernel 安全」，而是：极小化（≤3K 行 C，人能 audit）；TriRV 纪律（Style-as-Lock：禁 `goto` /
-禁位运算 / 单函数行数帽 / `free` 后置空）；kernel 代码走 ASan/UBSan；arena + 错误码（不用裸 malloc、不用
-异常）；定长表超限与整数溢出一律硬中止；可选 Frama-C ACSL 对关键函数抽样。口径是「足够可信」，不是「绝对可信」。
+**不做元验证**（没有 Charon + Aeneas → Lean 4 那一层）：kernel 自身的 soundness 不证明，只靠测试 + Frama-C 抽样。
+这一条要在设计文档与 README 里明写，不能只写「足够可信」。
+
+| TCB 差异 | 后果 / 补偿 |
+|---|---|
+| 没有 Rust 借用检查器的保证 | 内存安全靠 ASan/UBSan + 纪律（Style-as-Lock：禁 `goto` / 禁位运算 / 单函数行数帽 / `free` 后置空） |
+| 没有元验证 | kernel 自身 soundness 不证明——测试 + Frama-C ACSL 抽样；抽样优先 `pk_whnf` / `pk_is_def_eq` / `pk_check_decl`，I/O 不抽 |
+| 溢出 / 定长表超限 | 一律硬中止，不静默（TriRV 既有纪律） |
+| `witness_extractor` 提取的代码不依赖 kernel | kernel 只是检查器；提取出的可执行代码显式存在，可以直接跑、对拍、独立验证——**TCB 宽不影响可执行结果** |
+
+其余补偿：极小化（≤3K 行 C，人能 audit）；arena + 错误码（不用裸 malloc、不用异常）。口径是「足够可信」，不是「绝对可信」。
 
 ### 设计要点（mini-CIC，不是 full CIC）
 
@@ -137,19 +151,73 @@ C kernel 的 TCB = C 工具链 + kernel 代码本身，比 Rust kernel（Soverei
   单线程，不需要 `Arc`。
 - **四个核心函数**：`pk_whnf` / `pk_infer` / `pk_is_def_eq` / `pk_check_decl`。`checkDecl` 之外没有检查入口。
 - **归约**：β、δ（opaque 默认不展开）、ι、let，外加**三进制原语**（`3^k` 模除、tryte 分块、进位链——从 ISA
-  语义直接提取的原生归约，不是 REWRITE）；原语表驱动，结果须能被 kernel 独立复验（镜像浮点 oracle 的
-  「表驱动 + 独立复验」策略）。
+  语义直接提取的原生归约，不是 REWRITE）。原语表**嵌入内核**（`static const`）并与 kernel 版本绑定，不引用外部表；
+  原语归约的结果须能被 kernel 独立复验（镜像浮点 oracle 的「表驱动 + 独立复验」策略）。
 - **`pk_check_decl` 的拒收条件**：类型对齐失败（`is_def_eq(infer(val), decl_type)`）、归纳类型负位置出现
-  （严格正性）、依赖成环、任何公理、`unsafe` / `partial`、递归非结构递减且无显式 fuel。
+  （严格正性）、依赖成环、任何公理、`unsafe` / `partial`、递归非结构递减且无显式 fuel。两处要点：**无公理检查是显式的**
+  ——既拒 `postulate` / `axiom` 声明，也拒 proof term 内部对假声明的引用；**fuel 是编译期常量**，不是运行时参数。
+- **见证型声明的 term 必须可执行**（比断言型的无公理检查更严）：构造性——inductive + 递归 + λ，不出现
+  `Classical.choice` 一类的经典选择（提取出的「选出的值」没有算法内容）；结构递归；不依赖 Classical 公理。tactic 不可执行，
+  所以只收显式 term——`by (norm_num; ring)` 这类写法须在 sema 阶段展开成显式等式链，kernel 只吃显式 term。
 
-### 集成点：编译期 proof checking pass（可选，默认关）
+### `_Proof` 与 `_Witness`：断言型消失，见证型进 codegen（集成点）
 
-- 源码里用编译期注解标记：块形态 `_Proof <名> : <类型> := <proof term>;`，简形态 `_Static_Proof <谓词>(…) ;`。
-  两种拼写与阶段 1 说的「`_Static_Assert` 增强」如何在语法上归一，由阶段 0 规格定。
-- parser 认新 token → sema 降成 kernel 声明 → kernel pass 调 `pk_check_decl`（失败即诊断）→ `_Proof` 声明
-  **不进 codegen**（编译期消失，与 `static_assert` 同型）。
+源码里用编译期注解标记：块形态 `_Proof <名> : <类型> := <proof term>;` / `_Witness <名> : <类型> := <value term>;`，
+简形态 `_Static_Proof <谓词>(…) ;`。区别不在关键字本身，在**声明的形状**：
+
+| 声明形状 | 语义 | 是否进入 codegen |
+|---|---|---|
+| `_Proof foo : <Prop> := <proof term>`（纯命题的证明，无值定义） | 断言 | 否——检查通过后丢弃，等同 `static_assert` |
+| `_Witness foo : <Type> := <value term>`（有计算内容的存在性证明：Sigma、返回一个值） | 可计算见证 | 是——proof term 里的函数定义降级到 HIR，走原有 codegen |
+
+- 区分方式：按关键字显式区分，或按类型驱动（`_Proof` 检查 type : Prop，`_Witness` 检查 type : Type 且带计算内容）
+  两者都行——前者对用户更显式，后者贴 Coq 的 Prop / Type 之分。阶段 0 选定一种。
+- `_Witness` **默认**进入 codegen（就是普通可执行函数），不需要额外选项。`--emit-witness` 是「额外输出独立产物」
+  （`trirv_cc --emit-witness witness.c → witness_exec.trt`），供 `#eval` 式的命令行调用。
+- 一遍检查 + 分流，不是两遍：`witness_extractor` 不是独立的一层，是 `proof_kernel` 的出口之一——
+
+```
+lex → parse → sem → proof_kernel（pk_check_decl）
+                       ├── _Proof 型 → 检查通过 → 丢弃
+                       └── _Witness 型 → 检查通过 → witness_extractor（提取 proof term 里的函数定义）→ 降级 HIR
+                                                                         ↓
+                                                         HIR 检查 → codegen → emit
+```
+
+- 不是「新增 codegen 路径」：提取出的定义与普通 C 函数一样走 HIR → codegen。提取器在 TCB 之外（untrusted），
+  靠结构对账 + 数值对账 + L4 差分兜底。
+- 简形态 `_Static_Proof` 与阶段 1 说的「`_Static_Assert` 增强」如何在语法上归一，由阶段 0 规格定。
 - 挂点注记：决策文档写的挂点是「sem 与 HIR 检查之间」。现行主干里 HIR 校验器只在 X1 的 `--hir` 装载路径上跑，
   默认编译流没有独立的 HIR 检查 pass——实际挂点以阶段 0 规格为准，不照抄。
+
+### 提取语义：保留原结构（Sigma → pair，`Bool.rec` → if）
+
+审计文稿里的提取器示例把返回 Sigma 的 `witness(n)` 拆成 `witness_t` / `witness_s` 两个函数（各自判断 `n % 2`，条件
+重复求值），把 `Bool.rec` 的 if 拆成两个独立分支——裁定为 **extraction 语义的根本错误**，不是实现 bug，不采纳。
+`_Witness` 的语义是「返回 pair 的函数」，不是「两个各自返回 TInt 的函数」；Sigma 有三个分量、Sigma 里带证明、
+`Bool.rec` 嵌套时，「拆法」本身就是歧义——那是打散重造，不是提取。
+
+正确形态 = 一个函数、一个 if、返回 pair（**类型驱动**：`_Witness` 的类型决定返回值形态）：
+
+```c
+/* witness : TNat → (TInt, TInt) */
+struct witness_pair { TInt t; TInt s; };
+struct witness_pair witness(TNat n) {
+    struct witness_pair r;
+    if (rem(n, 2) == 0) { r.t = mul(2, pow3(div(n, 2))); r.s = 0; }
+    else { r.t = 0; r.s = mul(2, pow3(div(n - 1, 2))); }
+    return r;
+}
+```
+
+- 提取器整项提取为 HIR，不拆：`Bool.rec` 的消去 → if-then-else（条件只求值一次）；`pair(t, s)` → pair 构造；
+  λ → HIR 的函数；proof term 里直接出现的分量投影 `proj(p, i)` → 投影。
+- 返回形态由类型定：`Sigma (t s : TInt)` → pair；`Sigma (a b c : …)` → 三元组；嵌套 Sigma → 嵌套 pair；
+  非 Sigma（单值）→ 普通返回。
+- 对账两层，缺一不可。**结构对账**：提取出的 HIR 形态对 proof term 的结构（Sigma → pair、`Bool.rec` → if），产出
+  「两个函数」而不是「一个函数 + pair」即失败。**数值对账**：`#eval witness n` 返回的 pair 与期望一致，数值必须从
+  **同一个函数**取（把 `witness_t(n)` / `witness_s(n)` 拼成 `(t, s)` 再对期望是事后拼凑）。数值对账必要不充分，
+  结构对账才是 extraction 正确性的证据。落点：`cpp_ir_dual.py` / `hir_dual.py` 各加一类对账。
 
 ### 落地路线
 
@@ -158,7 +226,8 @@ C kernel 的 TCB = C 工具链 + kernel 代码本身，比 Rust kernel（Soverei
 | 0 规格设计 | Expr / 归约 / 检查规则文档 ≤200 行 | M4 后（W4 完成后） | 文档评审 |
 | 1 极小可行 kernel | ≤1K 行 C，只做 `_Static_assert` 增强（依赖类型有限子集） | M5 前段 | `Nat` + `Vec` + `Fin` 最小类型系统通过 |
 | 2 三进制原语 | `3^k` 模除 / tryte 分块的归约原语 | M5 中段 | 负控制集（假 `refl`、篡改常量、循环依赖）全部拒收 |
-| 3 编译期 pass | `_Proof` 注解 + sema 降级 + kernel 调用 | M5 后段 | K-01~K-07（对齐 Sovereign 蓝图的 K 维度清单）按需调整 |
+| 3 编译期 pass | `_Proof` / `_Witness` 注解 + sema 降级 + kernel 调用（一遍检查 + 分流） | M5 后段 | K-01~K-07（对齐 Sovereign 蓝图的 K 维度清单）按需调整 |
+| 4 可计算见证 | `witness_extractor`：`_Witness` 整项提取为 HIR（不拆 Sigma、不拆 if）+ 结构对账 / 数值对账 | M5 后段，排在阶段 3 之后（时机待排） | `#eval witness n` 返回的 pair 逐值一致（n = 0 → (2, 0)，n = 5 → (0, 18)）；结构对账：一个函数 + 一个 if + pair 返回 |
 
 大小目标：≤3,000 行 C（决策文档给的参考值「Lean4Lean kernel 约 3K 行」未在本仓核实，只作量级参照）。
 
@@ -166,10 +235,15 @@ C kernel 的 TCB = C 工具链 + kernel 代码本身，比 Rust kernel（Soverei
 
 full CIC、通用 theorem proving、替代 HIR 校验器、CompCert 路线、Rust kernel、形式化验证 C kernel 全部、通用 tactic 语言。
 
-### 与 Sovereign 蓝图的对照（路线不同）
+提取语义上**明确不做**：不接受「Sigma 拆成两个函数」当 extraction 语义（打散重造）；不接受「if 拆成两分支」（丢 if 结构、
+条件重复求值）；不只做数值对账不做结构对账（掩盖提取结构的错误）；不把「拆法」做成用户可选（extraction 语义是固定的，
+不可配置）；不把 `witness_t` + `witness_s` 当 Sovereign 语义（违背 `#eval witness 5 → (0, 18)`）。
+
+### 与 Sovereign 蓝图的对照（实现路线不同，实质相同）
 
 Sovereign = Rust，独立内核 + Agda 导出重放，元验证走 Charon + Aeneas → Lean 4；TriRV = C，内嵌内核 + 编译期检查，
-元验证不在范围内（ASan + 可选 Frama-C 抽样）。相同点：β/δ/ι/let + 三进制原语，字面量 `{0,1,2}` 唯一合法。
+**不做元验证**（ASan + Frama-C 抽样，范围见上）。**相同点是实质**：可计算见证——存在性证明 = 可执行算法，
+`#eval witness 5 → (0, 18)`，提取保留结构；β/δ/ι/let + 三进制原语；字面量 `{0,1,2}` 唯一合法。
 
 ### 落笔时核对的仓内事实（2026-12-20）
 
@@ -177,6 +251,11 @@ Sovereign = Rust，独立内核 + Agda 导出重放，元验证走 Charon + Aene
 - `cc/arena.[ch]` 存在，可作 arena 基础设施的参照；kernel 用独立 arena。
 - 决策文档写的 `float/trirv_float.py`：仓内无此名（浮点 oracle 在 `float/float.py` 一族），策略表述按「表驱动 + 独立复验」理解。
 - Style-as-Lock 的机检现状是 `tests/safety_rails.py`（ADR-57：禁 setjmp/longjmp、goto 棘轮、free 后同语句、构建告警棘轮）；「禁位运算」「行数帽」两条是否已有机检，阶段 0 逐条对表。
+- （审计更正时追加）两次审计里的「示例」——`pk_check_decl` / `hir_emit_fn` / `witness_t` / `witness_s`、「SLL 单指令 ×3」
+  的汇编、`#eval` 数值——**均未入库**（`git grep` 0 命中）：内核没有代码，示例的汇编与运行数值无法在仓内复现。
+  见证公式可手算核对：n 偶 `(2·3^(n/2), 0)`、n 奇 `(0, 2·3^((n−1)/2))`，`t² + 3s² = 4·3ⁿ` 成立，n = 5 → `(0, 18)`。
+- （审计更正时追加）`H_PAIR` / `H_PAIR3` / `H_PROJ` / `H_IF` 是审计文稿里的示意名：仓内 Typed-HIR（`cc/hir.h`）有语句
+  `H_S_IF`，没有 pair / 投影节点；pair 返回对应聚合体 ABI 的结构体返回路径。对应关系由阶段 0 定（缺节点走 RFC-M4-03）。
 
 ## 批次排期
 
