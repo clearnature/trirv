@@ -449,6 +449,18 @@ SYNTH = [
     ("聚合返回：嵌套实参里的同类调用", 'class V { public: int x; int y; };\nint first(V v) { return v.x; }\nV mk(int a, int b) { V v; v.x = a; v.y = b; return v; }\nV f(int k) { return mk(first(mk(k, 0)) + 1, k); }\nint main() { V r = f(5); return r.x * 10 + r.y; }\n', 65, 5, 60),
     ("聚合返回：同函数两次调用", 'class V { public: int x; int y; };\nV mk(int a, int b) { V v; v.x = a; v.y = b; return v; }\nV f(int k) { V a = mk(k, 0); return mk(a.x + 1, k); }\nint main() { V r = f(5); return r.x * 10 + r.y; }\n', 65, 4, 56),
     ("聚合返回：return 局部对象", 'class V { public: int x; int y; };\nV f(int k) { V v; v.x = k; v.y = k + 1; return v; }\nint main() { V r = f(5); return r.x * 10 + r.y; }\n', 56, 3, 40),
+    # 覆盖矩阵 ❓ 格子探针回填（2026-12-20，T2-b 开工前；docs/arch/cpp-coverage-matrix.md #12/#27/#28/#33）：
+    # const 成员函数的虚分派、类声明序（两个虚类 / 非虚类夹在中间 / 另一虚类在基类之前）、同作用域对象的
+    # 构造析构序与 return 析构、访问控制——语料全无，探针两轨逐字节恒等后钉入。exit 全部手算；fns/nodes 实测。
+    ("#12 const 成员函数的虚分派", 'class A { public: virtual int f() const { return 1; } };\nclass B : public A { public: int f() const { return 2; } };\nint main() { A* a = new B(); return a->f(); }\n', 2, 5, 66),
+    ("#12 const 虚函数与非 const 虚函数并存", 'class A { public: virtual int f() const { return 1; } virtual int g() { return 7; } };\nclass B : public A { public: int f() const { return 2; } };\nint main() { A* a = new B(); return a->f() * 10 + a->g(); }\n', 27, 6, 91),
+    ("#27 两个虚类：后声明的先实例化", 'class Y { public: virtual int f() { return 2; } };\nclass X { public: virtual int f() { return 1; } };\nint main() { X* x = new X(); Y* y = new Y(); return x->f() * 10 + y->f(); }\n', 12, 5, 84),
+    ("#27 非虚类夹在虚基类与虚派生类之间", 'class A { public: virtual int f() { return 1; } };\nclass P { public: int n; };\nclass B : public A { public: int f() { return 2; } };\nint main() { P p; p.n = 5; A* a = new B(); return p.n + a->f(); }\n', 7, 6, 83),
+    ("#27 另一虚类声明在基类之前", 'class Z { public: virtual int h() { return 9; } };\nclass A { public: virtual int f() { return 1; } };\nclass B : public A { public: int f() { return 2; } };\nint main() { Z* z = new Z(); A* a = new B(); return z->h() + a->f(); }\n', 11, 7, 107),
+    ("#28 同作用域两个对象的构造 / 析构序", 'int g = 0;\nclass T { public: int k; T(int n) : k(n) { g = g * 10 + n; } ~T() { g = g * 10 + k + 1; } };\nint main() { { T a(1); T b(2); } return g; }\n', 208, 3, 54),
+    ("#28 return 时的局部对象析构", 'int g = 0;\nclass T { public: ~T() { g = g * 10 + 3; } };\nint f() { T t; return 5; }\nint main() { int r = f(); return r * 10 + g; }\n', 53, 4, 41),
+    ("#33 protected 成员经派生类访问", 'class A { protected: int n; };\nclass B : public A { public: int get() { n = 5; return n; } };\nint main() { B b; return b.get(); }\n', 5, 4, 26),
+    ("#33 私有成员经基类公开接口访问", 'class A { private: int n; public: void set(int v) { n = v; } int get() { return n; } };\nclass B : public A { public: int twice() { set(4); return get() * 2; } };\nint main() { B b; return b.twice(); }\n', 8, 6, 39),
 ]
 
 # ---- 生产者越界的三个组（每条都必须是 mode 0 能降级的合法程序）----
