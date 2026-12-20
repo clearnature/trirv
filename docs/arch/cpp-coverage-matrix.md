@@ -104,7 +104,9 @@
 | 51 | 经**地址**上转到位 i>0 基 `B* pb = &obj;`、经基指针调方法 / 虚函数 | test43/44/53 | ✅ | 拒「多基继承」 | `&(obj.__base1)`；降级 C 在 C 前端 HIR 路径上 HIRFN 全 1、与旧路径逐字节相同（exit 21/33/33）——**消费端已就绪**，T2-b 只动生产端 |
 | 52 | 经**指针值**上转到位 i>0 基 `D* pd = &obj; B* pb = pd;` | — | ⚠️ | 拒「多基继承」 | **DEF-MB-UPCAST-PTR-01**（归 (a)）：降级成 `struct B * pb = pd;` 不调偏移，`pb->b` 读到位 0 的 `a`（exit 2，手算 3）；`pb->fb()` 走位 0 虚表（exit 10，手算 20） |
 | 53 | 派生类方法里访问位 i>0 基的成员 `return a + b;` | — | ⚠️ | 拒「多基继承」 | **DEF-MB-MEMBER-OFFSET-01**（归 (a)）：降级成 `((struct B *)this_)->b`，没有偏移（exit 8，手算 9） |
-| 54 | 派生类方法里经 `this` 调位 i>0 基的虚函数 `fa() + fb()` | — | ⛔ | 拒「多基继承」 | **DEF-MB-THIS-PATH-01**（归 (a)）：降级成 `&(this_.__base1)`（对指针用了点号），trirv_cc「address of register-allocated local」编不出 |
+| 54 | 基跳转落在**指针型**接收者上：`this` 调位 i>0 基虚函数 `fa() + fb()`、`pd->fb()`、`pd->gb()`、多基下 dynamic_cast 的结果 | — | ⛔ | 拒「多基继承」 | **DEF-MB-PTR-PATH-01**（归 (a)）：降级成 `&(this_.__base1)` / `&(pd.__base1)`（对指针用了点号），trirv_cc「address of register-allocated local」编不出 |
+| 57 | 上转到**间接基**（`D : C`，`C : A, B`；`B* pb = &d;`） | — | ⚠️ | 拒「多基继承」 | **DEF-MB-INDIRECT-UPCAST-01**（归 (a)）：`sema_base_index` 只查直接基 → 不调偏移（exit 14，手算 24） |
+| 58 | 派生类方法里经隐式 `this` 调位 i>0 基的方法 `gb()` | — | ⛔ | 拒「多基继承」 | **DEF-MB-THIS-CALL-01**：sema E0「自由函数无匹配参重载」——查找只沿位 0 链（诚实拒，但误拒） |
 | 55 | 多基下的 dynamic_cast（位 0 基指针下转型） | — | ⛔ | 拒「多基继承」 | 模式 0 编不出（探针 `m0rc=0`、无 exit）；与 #19（右值源二次求值）同批处理 |
 | 56 | 三基 / 只有位 1 基是多态 / 构造析构链 / new-delete / typeid | — | ✅ | 拒「多基继承」 | 探针 exit = 手算（210 / 20 / 89 / 65 / 6 / 1）；这些是 T2-b 镜像的验收面 |
 
@@ -116,7 +118,7 @@
 | #18 dynamic_cast 可接受集 ≥16 | 硬报错已落；动态扩容未做 |
 | #19 dynamic_cast 右值源 | DEF-DCAST-DOUBLE-EVAL-01 开放 |
 | #42 > 64 位字面量 | DEF-CPP-INT-LIT-01 开放（词法层回绕；两轨同错，XFAIL 登记） |
-| #52 / #53 / #54 模式 0 多基三缺陷 | DEF-MB-UPCAST-PTR-01 / DEF-MB-MEMBER-OFFSET-01 / DEF-MB-THIS-PATH-01 开放（归 (a)；T2-b 的 X1 镜像之前先修模式 0，配手算期望值） |
+| #52 / #53 / #54 / #57 / #58 模式 0 多基五缺陷 | DEF-MB-UPCAST-PTR-01 / DEF-MB-INDIRECT-UPCAST-01 / DEF-MB-MEMBER-OFFSET-01 / DEF-MB-PTR-PATH-01 / DEF-MB-THIS-CALL-01 开放（归 (a)；单一根因 = 模式 0 把基子对象调整建成「单个直接基下标」而非基路径；修法与分批见 [`x1-t2b-recon.md`](x1-t2b-recon.md) §四/§六——先于 T2-b 的 X1 镜像） |
 | （已销）#24 / #38 / #46–#50 | 发射器小批 ①②（2026-12-20）全部根修：`DEF-HIR-RET-SRET-CALL-01`、`DEF-HIR-CVAL-DEREF-01`、`DEF-HIR-CVAL-CONST-01`、`DEF-HIR-CVAL-PTR-01`、`DEF-X1-CADD-TY-01` |
 | #43 裸 `new` 语句 | 模式 0 缺诊断（parser 收、降级器 l_bug abort） |
 | #44 继承指针成员解引用 | DEF-LOWER-UPBASE-DEREF-01 开放（模式 0 降级错；两轨都拒） |
