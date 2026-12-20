@@ -3,7 +3,7 @@
 **开工先读**：本页 + [`progress-ledger.json`](progress-ledger.json) 末条 + [`M3-M4-PARALLEL.md`](M3-M4-PARALLEL.md) §十二看板。
 每片提交后同步更新本页「现场指针」、看板叙述段与账本条目；文档任务不虚报代码验证。
 
-## 一、现场指针（2026-12-19，X1-test66 实现批收口；X1 513/513 = 100.0%）
+## 一、现场指针（2026-12-19，X1-test66 实现批收口；2026-12-20 完成度审核校准，见 [`arch/m3-m4-completion-audit.md`](arch/m3-m4-completion-audit.md)）
 
 | 项 | 值 |
 |---|---|
@@ -11,7 +11,7 @@
 | 远端 | `origin/cpp-frontend` = `b68d41d`（第二十九段聚合体 ABI 收官 + 第三十段 T1 单继承 + 第三十一段 RFC-M4-03 + 第三十二段 T1p，各 242/242） |
 | 编译器源码 | `cc/cc.c` 20,409 行，sha16 `4c267358e86acdd3`（cc/hir.c 486 行、cc/hir.h 323 行注释契约） |
 | 自举堆峰值 | **23,192,730 = 46.1%**（heap probe 实测；较账本 224 降 238,248——hr_emit_store_stmt 拆分与单次求值重构改变分配形状；48% 触发线余 1.9 点） |
-| X1 覆盖 | **513/513 = 100.0%**（test66 main 解锁；两轨不等 0） |
+| C 前端 IR 路径对降级 C 的覆盖（原「X1 覆盖」） | **513/513 = 100.0%**（test66 main 解锁；两轨不等 0；2026-12-20 复测不变）。**这不是 X1 的整文件直出覆盖率**——三个口径分开写（[`arch/m3-m4-completion-audit.md`](arch/m3-m4-completion-audit.md) §二）：C++ 整文件直出 57 / 77；C 前端 IR 路径对一般 C 源码 606 / 2,006 = 30.2% |
 | 门禁现状 | `hir_dual` **976/0**；`cpp_ir_dual` **695/0**（PIN 38 文件/191 函数/3190 节点：+test66_compound_assign 65/4/144，四文件与 8 SYNTH 节点数去孤儿改钉）；`std_lock` 215/0；`selfhost_heap` 16/0（23,192,730 = 46.1%）；`selfhost_build` L1 PASS；L3 + 固定点 PASS |
 | 已落地切片 | F3-a 前十三片 + 缺陷批 A + `off[]` 悬崖 + 降堆批 A + P2 + F3-b 三片 + F3-a-14 GLOBAL-ARRAY + F3-a-15 GLOBAL-UNKNOWN + F3-a-16 SMALL-1 + F3-a-17 CALL-POS + F3-a-18 SMALL-3 + F3-a-19 SMALL-4 + F3-a-20 SMALL-2 + F3-a-21 TERNARY + F3-a-22 DEREF-WRITE + F3-a-23 FOR-CONT + F3-a-24 AGG-ADDR + F3-a-25 SIZEOF + F3-a-26 ADDR-MEMBER-LOCAL + F3-a-27 INDEX + F3-a-28 PTRINT-CAST + F3-a-29 ARRAY-DECAY + F3-a-30 CALL-ARG-GLOBAL + F3-a-31 ADDR-DEREF + F3-a-32 MEMBER-DOT-LOCAL + **F3-a-33 ABI-1a**；**X1-T0a（RFC-M4-02 首批，T0a 楔子）**；**X1-T0b-1（HIR 1 模块装载器 + gen_func_hir + 生产者 13 文件/61 函数）**；**X1-T0b-2（生产者 14 文件/63 函数 + 准入门禁 cpp_ir_gate.c + 装载器形态检查 hirl_shape_ok）**；**段 27 审计响应（②①③④ 四缺陷根因修复 + 五条陈旧规则放宽 + leaf-ok 收口，五笔；X1 覆盖 97.5%）** |
 | 未推 | 本笔（X1-test66 实现批：cc/cc.c、cc/hir.c/hir.h、cpp/c 生产者三文件、tests 双锁）+ 段 33 回填笔（docs-only，随下一段推） |
@@ -49,7 +49,8 @@
 | M3-F3a-MULLIT | mul-lit-chain 独立片 | 待单独确认 | `mul_chain_cost>12` 阈值与设计性回退（不随 SMALL 顺带） |
 | M3-F3a 收尾 | 每片重测 `x1_fallback_classify` 后按实测边际重排剩余切片 → X1 预检 ≥95% → S3 合流 | 待开 | F3 剩余退出判据：三 walker 槽表化取代；第二生产者 ≥12 函数 |
 | M3-09 余 | 三个 walker 槽表化取代 | 待开 | 帧槽表 `HirFunction.slots` 已就位（`6e085e3`） |
-| M3-10 | F4 类型关口 + N-M4-1…4 + U3 | 待开 | 见看板 |
+| M3-10 | F4 类型关口 + N-M4-1…4 + U3 | 待开（2026-12-20 审核确认：T6 / T7 / T8 / T12 未实现，`cc/hir.c:208` 自注归 M3-10；已有 T1–T5 / T9 / T10 / T11） | 见看板 |
+| DEF-HIR-LOOPIDX-SUM-01 / DEF-HIR-STORE-NULLVAL-01 | 2026-12-20 审核核出的两个 C 前端 IR 路径缺陷（矩阵 #103 / #104：`TRV_HIR_EXPR=1` 下的静默错编与段错误） | 开放（开关关着时不可达；用户裁决：推清基线后立刻修，按根因各成一笔，补「编译器自身源码双轨扫掠」红锁） | 见 [`arch/m3-m4-completion-audit.md`](arch/m3-m4-completion-audit.md) §六 |
 
 ### M3-F3a-5 五步（每片同一模板）
 

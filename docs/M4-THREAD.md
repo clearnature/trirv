@@ -3,7 +3,7 @@
 **开工先读**：本页 + [`M3-M4-PARALLEL.md`](M3-M4-PARALLEL.md)（§三 M4 线、§十二看板 M4 行）+ [`M4-pending.md`](M4-pending.md) + [`rfc/RFC-M4-01-异常展开终结节点.md`](rfc/RFC-M4-01-异常展开终结节点.md)。
 **领地纪律**：M4 批只改 `cpp/`、`tests/trirv_cpp_*`、`tests/routeb_golden.py`、`tests/selfhost_l2*.py`、`docs/M4*`；共享契约（`cc/type.[ch]`、`cc/hir.[ch]`、typed-hir.md 节点清单）只有 M3 侧提交能改且必须引用已受理的 RFC；台账铁律：M4 分支永不写 `docs/progress-ledger.json`。
 
-## 一、现场指针（2026-12-20，按仓库实测校准；X1-T2-a 单继承虚表 / RTTI 已推送 + 字节恒等契约纪律五机制）
+## 一、现场指针（2026-12-20，按仓库实测校准；X1-T2-a 单继承虚表 / RTTI 已推送 + 字节恒等契约纪律五机制；同日晚完成度审核校准 [`arch/m3-m4-completion-audit.md`](arch/m3-m4-completion-audit.md)）
 
 | 项 | 值（实测） |
 |---|---|
@@ -22,17 +22,17 @@ pre-push 全量 246 套 642.9s 246/0；回填 [`PUSH-SEGMENT-37.md`](PUSH-SEGMEN
 `DEF-MB-ABSTRACT-01`，类值切片 `DEF-MB-SLICE-01` E0 止血；盘点 `arch/x1-t2b-recon.md` §四）；**T2-b-0b**（同日）：`this` 的静态类型是对象类型 → `sema_note_upcast` 对它直接返回，`takeB(this)` / `return this` / 成员初始化清单 `pb(this)` / 基类引用绑定全部漏注记（四面），加 ctor 引用实参取地址（单继承即有）与显式 `this->` 继承成员的括号；**T2-b-1 已落**：X1 非虚多基直出——STRUCT 行按降级 C 结构体嵌套镜像（平铺给不出装载器要的 `struct(B)` 字段）、`ir_subobj` / `ir_member_base` / `ir_root_base`、多基析构、new 声明上转、门禁五条撤除；`cpp_ir_dual` 1484/0（MODULES 43 文件/227 函数/3955 节点 + 42 个多基 SYNTH + 8 个单继承面）；**T2-b-2a 已落**：非嵌套带虚多基
 直出——附加虚表 `X_vt<seq>`、thunk、ctor 附加表块、`__dc_N` owner 形、虚调用接收者调到**虚根**子对象（模式 0 的 `recv_hop(…, rn, root)`）、
 ptr(void) 调用结果作 MEMBER 基址补强转、「虚根」判据收紧；`cpp_ir_dual` 1628/0（MODULES 45 文件/245 函数/4305 节点，test44 / test53
-入集，+22 个带裁决器钉的 SYNTH）；下一步 T2-b-2b（嵌套：模式 0 两处混合链生成器换形态 → X1 嵌套附加表 + `dc_result` n≥2）→
-T2-b-3 → T2-b-4；
+入集，+22 个带裁决器钉的 SYNTH）；**T2-b-2b 已落（`1ba5d33`，2026-12-20）**：嵌套虚根直出——12 个嵌套例翻放行 + 新增 20 例；黄金 X1 面加严（X1′ = VM 实跑、X1″ = 两轨 `.trv` 逐字节相同）抓出 `DEF-X1-OWNSLOT-NESTED-01`（矩阵 #102）；`cpp_ir_dual` **2006/0**（MODULES 45 文件 / 245 函数 / 4305 节点）、黄金 134 例 789/0（X1 钉 124 放行 / 10 拒收）；下一步 T2-b-3（虚根；**2026-12-20 裁决暂停**）→ T2-b-4；
 受理条件见 RFC §七 |
 | RFC-M4-01 | **已受理（2026-12-14 重提后复审通过，条件绑定实现批次）**——不是「被打回待补齐重提」；§六打回 → §七补材料 → §八受理。实现未开始（RFC 索引落地提交 `——`；`cc/hir.h` 无 `H_S_UNWIND`/`H_S_CATCH`；无 `tests/cpp_eh_dual.py`） |
 | X1 合同 | 已冻结（`95efa97`，[`arch/x1-contract.md`](arch/x1-contract.md)）；**T0a/T0b 已落地（RFC-M4-02）**：`TRV_CPP_IR=1`（生产者 `cpp/c/cpp_ir_*.c` + 准入门禁 `cpp_ir_gate.c`：生产者接受面 = C 前端 HIR 准入选件镜像 + 装载器校验三条从严——T4/T9/T2 指针操作数、聚合体赋值、负 case 标签）→ `.hir` → `trirv_cc --hir`（模块装载器 + `gen_func_hir` + `hirl_shape_ok`）；27 文件/124 函数/2195 节点两轨 `.trv` 逐字节相同；前置 `hir_dual` 覆盖 **95.7%**（491/513）；条件 4 = 行数模型上界×1.2 + 绝对峰值 ≤48.5% 逐批实测在闸；**措辞修订（2026-12-20 用户裁决）**：逐字节相同**除显式登记的白名单**——三种不一致 (a) 模式 0 自己错 / (b) 镜像不全 / (c) 两轨都对但字节不同分开归类、四方向盲区、五个发现机制见 [`arch/byte-identity-contract.md`](arch/byte-identity-contract.md)；准入门禁拒收理由逐条登记在 `tests/cpp_ir_gate_negative.py`（变异自证；首轮 71 条，发射器小批 ①② 后现存 69 条；
 T2-b-0 把「上转型取地址」条款的判据从 `up_base` 改为 `up_n`，理由文本不变、登记不增；**T2-b-1 销三条**「继承成员路径 / 上转型取地址 / 多基接收者」——现存 NEG / SHADOW / DEAD / INTERNAL 合计 114 + XFAIL 1（`--red` 145/0、`--holes-red` 116/0）；T2-b-1 的教训「两轨字节相同 ≠ 结构前提成立」见契约文档） |
-| X2 | T1/T1p/T2 分级开闸（5+7+6 例），阻塞于 X1 |
-| W4 | oracle 已冻结（`cecf8b4`）；W4a Python 引用已收（`tools/audit_iter.py` 需 `TRV_LEGACY_PY_FRONTEND=1`）；`cpp/src` 目录与 `transpiler.py` 仍在（被若干 tests/tools 引用），删除阻塞于 X1–X2，且须独立批 + 全量。**机制更正（2026-12-18 晚审计）**：W4 删的是 Python 前端，C 文本路径（cpp/c mode 0）W4 后仍在；聚合体 ABI 进 X1 完成范围（用户裁决推翻「X1 之后」）卡的是 X2 之后的 C 文本路径退役，不是 W4 本身 |
-| M4-pending 真缺口 | 见 §三盘点；`N-M4-1..4` / `G-M4-1..3` / `G-M4-4` C 侧已收回 M3（仍待 M3-10） |
+| X2 | T1/T1p/T2 分级开闸（5+7+6 例），阻塞于 X1；未开始（2026-12-20 实测） |
+| W4 | oracle 已冻结（`cecf8b4`）；W4a Python 引用已收（`tools/audit_iter.py` 需 `TRV_LEGACY_PY_FRONTEND=1`）；`cpp/src` 目录与 `transpiler.py` 仍在（被若干 tests/tools 引用），删除阻塞于 X1–X2，且须独立批 + 全量。**机制更正（2026-12-18 晚审计）**：W4 删的是 Python 前端，C 文本路径（cpp/c mode 0）W4 后仍在；聚合体 ABI 进 X1 完成范围（用户裁决推翻「X1 之后」）卡的是 X2 之后的 C 文本路径退役，不是 W4 本身。**2026-12-20 裁决**：拆成「先解耦活对照，后删目录」——12 个门禁套件仍以 Python 前端为对照产线（9 个子进程实跑 `transpiler.py`、3 个导入 `cpp/src` 模块；全清单见 [`M4-W4-PREASSESS.md`](M4-W4-PREASSESS.md) §六），先把对照产线切到冻结期望或 C 前端自举产物（独立前置小项）；真删目录排在 X2 与前置解耦之后 |
+| M4-pending 真缺口 | 见 §三盘点；`N-M4-1..4` / `G-M4-1..3` / `G-M4-4` C 侧已收回 M3（仍待 M3-10）；**仍归 M4 的 14 行 0 销项**（2026-12-20 实测，[`arch/m3-m4-completion-audit.md`](arch/m3-m4-completion-audit.md) §三） |
 | 堆 | 发射器小批 ①② 批 gate_fast 实测 **23,188,977 = 46.1%**（cc.c 20,409 行不变，sha16 `0f9646be6a4f87db`；账本 227；T2-b 不动 cc.c——降级 C 已在 HIR 路径上逐字节恒等，
 T2-b-0 实测亦未动 cc.c）；此前 T2-a 批 23,193,045 = 46.1%（cc.c 未动，sha16 `4c267358e86acdd3`；机制② 修复只动 cpp/c，不在测量面）；此前 X1-test66 批 23,192,730 = 46.1%（较账本 224 降 238,248——hr_emit_store_stmt 拆分与单次求值重构改变分配形状；cc.c 20,409 行 sha16 `4c267358e86acdd3`；48% 触发堆优化预案评估——off[] 913k / TypeCtx intern / IR 节点池化，留 T2 期） |
+| **三个覆盖率口径**（2026-12-20 审核定口径；**禁止再写成单一「100%」**） | (a) **C++ 直出 IR**（`TRV_CPP_IR=1`，生产者 `tricpp`）：77 条正例语料整文件直出 **57 / 77 = 74.0%**（不降 20 = 带异常处理的 TU 17 + `test23` / `test29` / `test77`；去异常 57 / 60 = 95.0%）。(b) **C 前端 IR 路径消费降级 C**（`TRV_HIR_EXPR=1`）：**513 / 513 = 100.0%**，两轨不等 0。(c) **C 前端 IR 路径消费一般 C**（`tests/corpus` / `tests/matrix` / `cc/*.c` / `cpp/c/*.c`，按对象文件）：**606 / 2,006 = 30.2%**，开启后 106 份可编文件 100 同 / 5 异 / 1 段错误（矩阵 #103 / #104）。C 前端的 IR 路径是选择启用，默认编译与自举不走它。详见 [`arch/m3-m4-completion-audit.md`](arch/m3-m4-completion-audit.md) §二 |
 
 ## 二、原子任务表（F3-a 期间 M4 只做只读，不写代码）
 
@@ -42,9 +42,9 @@ T2-b-0 实测亦未动 cc.c）；此前 T2-a 批 23,193,045 = 46.1%（cc.c 未�
 | **M4-T2** | RFC-M4-01 实现预备审计（只读） | 本批（docs） | 新建 [`arch/rfc-m4-01-impl-preflight.md`](arch/rfc-m4-01-impl-preflight.md)（≤200 行）：生产者落点（`cpp/c/cpp_lower_eh.c`/`cpp_lower_eh_stmt.c`）、消费者落点（`cc/cc.c` 语句分派、`cc/hir.c` 规格表、`H_STMT_BASE+32/33` + `hir_unwind` 宏）、T3 语料清单与 `tests/cpp_eh_dual.py` 设计、verify 锁两行 + `--red`、堆预算与实测方案；不写实现代码 |
 | **M4-T3** | M4-pending 真缺口盘点（只读） | 本批（docs） | 新建 [`arch/m4-pending-audit.md`](arch/m4-pending-audit.md)：逐项标「已做 / 已转 M3 / 真待做 / 阻塞于 X1」 |
 | M4-09（后置） | RFC-M4-01 同批实现（生产者 + 消费者） | 待触发 | 前置 F3 已满足；**硬约束见 §三之二**；须同一提交带 `RFC-M4-01`、`cpp_eh_dual.py` 启用断言 + 字节恒等、verify 锁两行、失败回滚 |
-| M4-10（后置） | X1 实现（`TRV_CPP_IR=1` IR 直出，T0→T1→T1p→T2 逐字节） | T0a/T0b-1/T0b-2 已落地（`4eb4f94`/`6a7055e`/`643db93`）；T0c 待开 | T0：27 文件/124 函数/2195 节点两轨逐字节相同，`cpp_ir_dual` **541/0**（钉死 + 43 合成正例 + 裁决器 + 三组负例 + 变异红 + 130 语料扫描）；准入门禁 `cpp_ir_gate.c`（接受面 = 准入选件镜像）；堆 45.90%；后续 T0c（18 回退函数收口）→ T1 → T1p → T2 |
-| M4-11（后置） | X2 分级开闸（T1/T1p/T2） | 阻塞 | 阻塞于 X1 |
-| M4-12（后置） | W4 删 `cpp/src` + `transpiler.py`（独立批） | 阻塞 | 阻塞于 X1–X2；删除前清引用、独立提交、全量 |
+| M4-10（后置） | X1 实现（`TRV_CPP_IR=1` IR 直出，T0→T1→T1p→T2 逐字节） | T0a / T0b / T1 / T1p / T2-a / T2-b-0…2b 已落地；降级 C 在 C 前端 IR 路径上的回退为 0（`x1_preflight` 513/513，2026-12-20 实测）；余 T2-b-3 / T2-b-4（2026-12-20 裁决暂停） | T0：27 文件/124 函数/2195 节点两轨逐字节相同，`cpp_ir_dual` **541/0**（钉死 + 43 合成正例 + 裁决器 + 三组负例 + 变异红 + 130 语料扫描）；准入门禁 `cpp_ir_gate.c`（接受面 = 准入选件镜像）；堆 45.90%；当时读数；现状见 §一「三个覆盖率口径」行 |
+| M4-11（后置） | X2 分级开闸（T1/T1p/T2） | 阻塞 | 阻塞于 X1（T2-b-3 / T2-b-4 未做；2026-12-20 裁决：T2-b-3 暂停） |
+| M4-12（后置） | W4 删 `cpp/src` + `transpiler.py`（独立批） | 阻塞 | 阻塞于 X1–X2 与「对照产线解耦」前置（12 个门禁套件仍以 Python 前端为对照，见 `M4-W4-PREASSESS.md` §六）；删除前清引用、独立提交、全量 |
 | M4-13（后置） | M4-pending 真缺口（N-M4-5 musl / N-M4-6 C23 / N-M4-7 调试 / G-M4-4 C++ 侧 / 图与矩阵） | 待开 | 逐项按三对应（图 + 不变量 + 矩阵）销项 |
 
 ## 三、M4-pending 真缺口（摘要；逐项对照见 [`arch/m4-pending-audit.md`](arch/m4-pending-audit.md)）

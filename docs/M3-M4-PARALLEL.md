@@ -170,7 +170,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 
 状态取值：`待开` / `进行中` / `门禁中` / `已合流` / `阻塞`。分支：`main` = `cpp-frontend` 主干，`m3` = `par/m3-finish`，`m4` = `par/m4-type-map`。
 
-**线程文档（开工先读）**：M3 线现场指针、原子任务与门禁见 [`M3-THREAD.md`](M3-THREAD.md)；M4 线（按仓库实测校准：M4-01…07 已合流、RFC-M4-01 已受理未实现、X1 覆盖现 95.7%）见 [`M4-THREAD.md`](M4-THREAD.md)。每批开工先读两份线程文档 + `progress-ledger.json` 末条 + 本看板。
+**线程文档（开工先读）**：M3 线现场指针、原子任务与门禁见 [`M3-THREAD.md`](M3-THREAD.md)；M4 线（按仓库实测校准：M4-01…07 已合流、RFC-M4-01 已受理未实现、三个覆盖率口径见 [`arch/m3-m4-completion-audit.md`](arch/m3-m4-completion-audit.md) §二，不单写「X1 覆盖」）见 [`M4-THREAD.md`](M4-THREAD.md)。每批开工先读两份线程文档 + `progress-ledger.json` 末条 + 本看板。
 
 | 原子任务 | 分支 | 状态 | 提交 | 堆% | census 5数 | 转换矩阵 |
 |---|---|---|---|---|---|---|
@@ -180,8 +180,8 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 | M3-03 F5 ABI 机读表 | m3 | 已合流 | `f01bc35` | 46.6 | —— | —— |
 | M3-04 F1-a 判据 + 常量/静态两条路径 | m3 | 已合流 | `02c01cd` | 46.6 | —— | 56/0（4 族清零） |
 | M3-05 F1-b 五份拷贝收敛 | m3 | 已合流 | `b5df625` | 46.7 | —— | 56/0；L13 上锁 |
-| M3-06 F2-a 表达式 IR（标量） | m3 | a–e + 启用修正 + **堆优化**（`b9aed10`，46.31%）已合流；**F2-b 一/二/三片**（形参赋值/返回、局部声明/多语句体、标量调用） | 本笔（F2-b-3） | 47.0 | —— | 双轨 **125/0**（按函数启用断言） |
-| M3-07 F2-b 调用/聚合体 + 撤 `expr_type_adt` | m3 | 待开 | —— | —— | —— | —— |
+| M3-06 F2-a 表达式 IR（标量） | m3 | 已合流（F2-a a–e + 启用修正 + 堆优化 `b9aed10`；F2-b 三片）；`hir_dual` 1141/0（2026-12-20 实测）。**F2 的退出判据未满足**：后端仍出现 `expr_type_adt`（`cc/cc.c` 216 处）与 `Node *`（468 处），见 M3-07 | 历次 | 46.1 | —— | 双轨 **1141/0** |
+| M3-07 F2-b 调用/聚合体 + 撤 `expr_type_adt` | m3 | **部分由后续片达成**：调用（F3-a-17 CALL-POS）与聚合体拷贝赋值（F3-a-33 ABI-1a）已落；**「撤 `expr_type_adt`」未开**——2026-12-20 实测 `cc/cc.c` 仍有 216 处调用、`Node *` 468 处（[`arch/m3-m4-completion-audit.md`](arch/m3-m4-completion-audit.md) §四） | —— | —— | —— | —— |
 | M3-08 F3-a 结构化语句树 + 控制流降级 | m3 | **F3-a-32 完成 + ABI-1a + X1-T0a**：前十三片 + GLOBAL-ARRAY/GLOBAL-UNKNOWN/SMALL-1…4/CALL-POS/TERNARY/DEREF-WRITE/FOR-CONT/AGG-ADDR/SIZEOF/ADDR-MEMBER-LOCAL/INDEX/PTRINT-CAST/ARRAY-DECAY/CALL-ARG-GLOBAL/ADDR-DEREF/MEMBER-DOT-LOCAL + **ABI-1a（显式聚合体拷贝赋值，H_S_COPY）**；**S3 合流已做（2026-12-17）**；**X1-T0a/T0b-1/T0b-2 消费者已落地（`4eb4f94`/`6a7055e`/`643db93`，RFC-M4-02）**——HIR 1 模块装载器 + `gen_func_hir` 通用化 + R5 操作数对齐 + 空结构体槽按 complete + `hirl_shape_ok`；**段 29（聚合体 ABI 批 A/B/C 收官：sret/按值形参/局部/成员聚合体/弃值/物化全形态两轨逐字节相同，四根因红锁收官）**后剩余 3 回退（值位置 ++/-- 归 RFC-M4-03；UNKNOWN 0） | 本笔（段 29 回填） | 46.5 | —— | 双轨 `hir_dual` **955/0**；X1 覆盖 **510/513 = 99.4%**（两轨不等 0）；`cpp_ir_dual` **631/0**（PIN 31 文件/146 函数/2517 节点） |
 | M3-09 F3-b 帧槽表 + ⑦ HIR L2 | m3 | **三片**：第一片 = ⑦ F1–F3（L2 帧区间双边 + 宽度端点；自举 90,318 条 + 语料 6,150 条零越界；自检 7 边界 + 两变异红）；第二片 = T11 槽校验（`hr_slot_check_walk` + 5 例自检；verify 锁 29→31）；第三片 = **帧槽表本体**（`hr_build_slots` 每函数建 `HirFunction.slots`，`hir_slot_new` 逐槽；T11 改读槽表）；三个 walker 取代待下一片 | 本笔（F3-b-3） | 48.23 | —— | T11 自检 5/5；verify 锁 31/0 |
 | M3-10 F4 类型关口 + N-M4-1…4 + U3 | m3 | 待开 | —— | —— | —— | —— |
@@ -192,7 +192,7 @@ P0 授权与七项风险裁决，全部按下列口径执行，不再逐条讨�
 | M4-05 W2 判定下沉 | m4 | 已合流（由 M4-04b 完成：`CTY_*` 210→0） | `487ce0b` | 47.0 | C0 D0 | —— |
 | M4-06 W3 门面瘦身 | m4 | 已合流 | `cf3cb61` | 47.0 | B 73（copy/equal/kind_name 0） | —— |
 | M4-07 X0 覆盖率 + 异常 RFC | m4 | 已合流 | `8b35678` | 47.0 | —— | X0：28 种 AST 全可映射 |
-| M4-08 W4 退役 `cpp/src` + X1–X2 | m4 | 前置 + oracle 冻结 + X1 预检；**RFC-M4-01 2026-12-14 重提后 M3 受理**（实现未开始，待触发）；X1 合同冻结（`95efa97`），W4a 引用清零；X1 实现待 F3 + 启用覆盖 ≥95%——**回退分类已完成**（21 切片，见 [`arch/x1-fallback-classify.md`](arch/x1-fallback-classify.md)；2026-12-17 重测 22 回退 UNKNOWN 0，§三十/§三十一）；**X1 三前置已满足**（F3 已合并、覆盖 491/513=95.7%、堆 42.81% ≤49%）；**X1-T0 侦察完成 + RFC-M4-02 已受理**（[`arch/x1-t0-plan.md`](arch/x1-t0-plan.md)、[`rfc/RFC-M4-02-Typed-HIR输入边界.md`](rfc/RFC-M4-02-Typed-HIR输入边界.md)；2026-12-17 M3 侧复核通过，条件绑定实现批次）；**X1-T0a/T0b 已落地 + 段 27 审计响应（②①③④ 根因修复 + 五条陈旧规则放宽 + leaf-ok 收口 + T0c 盘点，`d7ad8f2`…`367e1a8`，RFC-M4-02；`tests/cpp_ir_dual.py` **631/0**、`hir_dual` **955/0**；条件 4 逐批实测在闸；堆 23,390,820 = 46.5%；**段 29：聚合体 ABI 批 A/B/C 收官（`caa811c`，test17/18/57/59 钉入 MODULES）**）**；T1→T2 待后续批 | `b02f3a4` | 46.5 | —— | X1 覆盖 **510/513 = 99.4%**（段 29 后 +4 函数；残余回退 3：值位置 ++/--，RFC-M4-03）；`cpp_ir_dual` **631/0** |
+| M4-08 W4 退役 `cpp/src` + X1–X2 | m4 | 前置 + oracle 冻结 + X1 预检；**RFC-M4-01 2026-12-14 重提后 M3 受理**（实现未开始，待触发）；X1 合同冻结（`95efa97`），W4a 引用清零；X1 实现待 F3 + 启用覆盖 ≥95%——**回退分类已完成**（21 切片，见 [`arch/x1-fallback-classify.md`](arch/x1-fallback-classify.md)；2026-12-17 重测 22 回退 UNKNOWN 0，§三十/§三十一）；**X1 三前置已满足**（F3 已合并、覆盖 491/513=95.7%、堆 42.81% ≤49%）；**X1-T0 侦察完成 + RFC-M4-02 已受理**（[`arch/x1-t0-plan.md`](arch/x1-t0-plan.md)、[`rfc/RFC-M4-02-Typed-HIR输入边界.md`](rfc/RFC-M4-02-Typed-HIR输入边界.md)；2026-12-17 M3 侧复核通过，条件绑定实现批次）；**X1-T0a/T0b 已落地 + 段 27 审计响应（②①③④ 根因修复 + 五条陈旧规则放宽 + leaf-ok 收口 + T0c 盘点，`d7ad8f2`…`367e1a8`，RFC-M4-02；`tests/cpp_ir_dual.py` **631/0**、`hir_dual` **955/0**；条件 4 逐批实测在闸；堆 23,390,820 = 46.5%；**段 29：聚合体 ABI 批 A/B/C 收官（`caa811c`，test17/18/57/59 钉入 MODULES）**）**；**2026-12-20 实测校准**：T1 / T1p / T2-a / T2-b-0…2b 已落（RFC-M4-03 已实现），降级 C 在 C 前端 IR 路径上的回退为 0；余 T2-b-3 / T2-b-4（裁决暂停）、X2、W4（口径改为「先解耦活对照，后删目录」） | 历次 | 46.1 | —— | C 前端 IR 路径对降级 C **513/513**（回退 0）；`cpp_ir_dual` **2006/0**；C++ 整文件直出 **57/77**、一般 C **606/2,006**——三个口径见 [`arch/m3-m4-completion-audit.md`](arch/m3-m4-completion-audit.md) §二 |
 | FMT-01 存量格式化静态窗口 | main | 待开（M3-10 后） | —— | —— | —— | —— |
 | SPLIT-CC + RENAME：改名已完成（`494443b`），拆分待 Wave 6 | main | 进行中（拆分：M4-05 / M3-07 后） | `494443b` | 46.7 | C0 D0 | —— |
 | SPLIT-CC 备选：只拆 lex / parse / emit 或逻辑分节注释 | main | 备选（风险过大时） | —— | —— | —— | —— |
@@ -973,3 +973,4 @@ test59 `_Z4makei`、test59 main、test77 main、test81 main）**全部被其他�
 
 **里程碑与工作线命名空间记录（2026-12-20 用户裁决；[`ADR-59`](ADR-59-MILESTONE-AND-WORKSTREAMS.md)；docs-only）**：优先级不变——先完成 C/C++：M4 收尾（T2-b-2b 已提交 `1ba5d33` → T2-b-3+ → X2 → W4 → M4 收官）不碰 Rust。落档前对读发现同日决策一的「M5 = 探索阶段 / M6 = 完善阶段」与蓝图 §4.2 冲突，用户裁定**方案 A：里程碑语义不改写**（M5 = 前端合流去 cfront、M6 = 语言特性完备化），新工作项进工作线命名空间（BASE 退可守底座 / TSP 安全 Profile / KC 证明内核 / RF Rust 预留 / LLVM 调研移植），与里程碑交叉；Rust 在 M4–M6 只文档化扩展点、冻结契约，不写代码、不加类型 / 节点。落档 = ADR-59 + [`arch/workstreams.md`](arch/workstreams.md) + 蓝图 §2.4（完整架构图与 Rust 预留位置）；RF-1 的五篇文档是 M5 的交付物，未写。
 
+**M3 / M4 完成度审核记录（2026-12-20；只读；[`arch/m3-m4-completion-audit.md`](arch/m3-m4-completion-audit.md)）**：前端合流（M5 去 cfront）未开始——默认仍降级 C 文本、C 文本管线未删、两个前端各自独立。覆盖率从今天起分三口径写：(a) C++ 直出 IR 57 / 77 = 74.0%（去异常 57 / 60）；(b) C 前端 IR 路径消费降级 C 513 / 513；(c) C 前端 IR 路径消费一般 C 606 / 2,006 = 30.2%（开启后 106 份里 5 异 + 1 段错误）。M4：W1a–W3 / X0 完成，两条量化闸门成立，X2 与 W4 未做，`M4-pending` 仍归 M4 的 14 行 0 销项。M3：F0 / F1 完成，F2 / F3 大半（`expr_type_adt(` 216 处、两个 slot walker 仍在），F4 未开，G-M3-1 未开始，终验未做。核出两个 C 前端 IR 路径缺陷（矩阵 #103 `DEF-HIR-LOOPIDX-SUM-01` 静默错编、#104 `DEF-HIR-STORE-NULLVAL-01` 段错误；`TRV_HIR_EXPR=1` 才可达）。用户裁决：两个缺陷推清基线后立刻修、各成一笔并补门禁盲区红锁；W4 改为「先解耦活对照，后删目录」；T2-b-3 与新特性推进暂停。
