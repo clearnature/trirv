@@ -137,6 +137,7 @@ SUB = {
     "ck": ck_name,
     # hir_expr_tree 末尾「非二元节点即拒」：S3 之后字符串不再落到这里，剩下的是复合字面量与别的节点种类
     "nonbin": lambda x: "COMPLIT" if x == 35 else ("STR" if x == 1 else "NODE:" + nk(x)),
+    # hir_call_fast_ok 第 8 号：W2.2-S4 起变参被调方不再在这里拒收，只拒「被调方未知」——取值只会是 0 / 1
     "callflags": lambda x: {3: "VARARG", 2: "VARARG", 0: "UNKNOWN", 1: "UNKNOWN"}.get(x, str(x)),
     "argk": lambda x: "ARG:" + nk(x),
     "dot": lambda x: "DOT:" + nk(x),
@@ -242,7 +243,7 @@ ANCHOR = {
     ('hir_assign_stmt_ok', 34): 'if(v->is_static||v->is_vla||!v->adt) return 0;',
     ('hir_assign_stmt_ok', 37): 'if(!hir_scalar_word(v->adt)||type_is_volatile(v->adt)) return 0;',
     ('hir_call_fast_ok', 7): 'if(findloc(n->s)!=NULL||global_find(n->s)!=NULL) return 0;',
-    ('hir_call_fast_ok', 8): 'if(!is_known_fn(n->s)||fn_is_variadic(n->s)) return 0;',
+    ('hir_call_fast_ok', 8): 'if(!is_known_fn(n->s)) return 0;',
     ('hir_call_fast_ok', 9): 'if(n->cx->nargs>8) return 0;',
     ('hir_call_fast_ok', 10): 'if(!rt||!(hir_scalar_word(rt)||type_kind(rt)==TY_VOID ||type_kind(rt)==TY_STRUCT||type_kind(rt)==TY_UNION)) re',
     ('hir_call_fast_ok', 11): 'if(!pa||!(hir_scalar_word(pa)||type_kind(pa)==TY_STRUCT||type_kind(pa)==TY_UNION)) return 0;',

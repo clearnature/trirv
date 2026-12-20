@@ -88,7 +88,7 @@ CASES = [
     # F3-a 第十片 CHAR-BOOL 改判启用
     ("decl_char", "int f(void){ char d=5; return d; }\nint main(void){ return f(); }\n", True),
     ("decl_nonconst_init_fallback", "int f(int a){ int x=a; return x; }\nint main(void){ return f(1); }\n", True),
-    # F2-b 第三片：标量调用（快速实参通道：直接命名函数、非变参、实参≤8、形参全 int、返回 int）
+    # F2-b 第三片：标量调用（快速实参通道：直接命名函数、实参≤8、形参全 int、返回 int；变参被调方自 W2.2-S4 起放行、走慢路径）
     ("call_ret_only", "int g(void){ return 7; }\nint f(void){ return g(); }\n"
                       "int main(void){ return f(); }\n", True),
     ("call_arg_literal", "int id(int a){ return a; }\nint f(void){ return id(5); }\n"
@@ -100,8 +100,10 @@ CASES = [
     ("call_two_args", "int add(int a, int b){ return a+b; }\n"
                       "int f(void){ int x=1; return add(x, 2); }\n"
                       "int main(void){ return f(); }\n", True),
-    ("call_variadic_fallback", "int v(int a, ...);\nint f(void){ return v(1, 2); }\n"
-                               "int main(void){ return f(); }\n", False),
+    # W2.2-S4 改判启用（变参调用：被调方只有原型、带变参实参；发射器强制慢路径并布置参数块基址 t6）。
+    # 值的验证在 tests/hir_variadic_call.py（24 种出现位置，VM 实跑三列）；这里只钉「走 IR 路径 + 两轨逐字节相同」。
+    ("call_variadic", "int v(int a, ...);\nint f(void){ return v(1, 2); }\n"
+                      "int main(void){ return f(); }\n", True),
     ("call_fptr_fallback", "int (*p)(void);\nint f(void){ return p(); }\n"
                            "int main(void){ return f(); }\n", False),
     # F3-a 第十片 CHAR-BOOL 改判启用（char 返回走 mod 243，call 不走 A0_DIRECT）

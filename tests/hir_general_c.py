@@ -38,7 +38,7 @@ from _hir_probe import (CC_SRC, collector, gcompile, hcompile, one_line, rd, red
 ROOT = _bootstrap._R
 WL = os.path.join(ROOT, "tests", "golden", "hir-dualtrack-whitelist.yaml")
 PINC = ["-I", "cpp/c/port", "-I", "cc"]
-FLOOR = 0.593                     # 覆盖率棘轮下限：IR 路径函数占比（2026-12-21 W2.2-S3 实测 1,349 / 2,271 = 59.4%，留 0.1 点舍入余量；S2 后 1,153 / 2,271 = 50.8%；S1 后 1,077 / 2,271 = 47.4%；W1.6 首测 690 / 2,270 = 30.4%）
+FLOOR = 0.671                     # 覆盖率棘轮下限：IR 路径函数占比（2026-12-21 W2.2-S4 实测 1,528 / 2,273 = 67.2%，留 0.1 点舍入余量——多出的 2 个函数是 S4 新增的 fn_fixed_nparams / hir_call_arg_adt；S3 后 1,349 / 2,271 = 59.4%；S2 后 1,153 / 2,271 = 50.8%；S1 后 1,077 / 2,271 = 47.4%；W1.6 首测 690 / 2,270 = 30.4%）
 MIN_FILES, MIN_FNS = 110, 2200    # 防真空：扫掠面塌了（路径变了、全编不了）不许静默全绿（实 114 份 / 2,270 函数）
 FIELDS = ("id", "file", "function", "reason", "evidence", "registered_by", "date")
 VERBOSE = [True]                  # --red 的内部跑不重复打印「模式 0 不可编」清单与分组表，只留一行合计

@@ -13180,7 +13180,34 @@ static int hirl_is_rec(Type *adt);
 static int hir_expr_tree(Node *n);   /* 前置：hir_call_fast_ok 的一般实参形态用 */
 static int hir_incdec_val_ok(Node *n);   /* 前置：hir_expr_tree 的 RFC-M4-03 值位置 ++/-- 用 */
 static int hir_compound_val_ok(Node *n);   /* 前置：hir_expr_tree 的 test66 值位置复合赋值用 */
-/* F2-b 第三片：调用只收旧路径「快速实参通道」的形态——直接命名函数、非变参、
+/* W2.2-S4：变参调用的两个查表（准入 hir_call_fast_ok 与降低 hr_lower 的 N_CALL 同用，两边口径一致）。
+ * fn_fixed_nparams：定参个数——本单元定义 / 导入的函数（FNS）优先，其次原型登记表（PROTOS）；都没有 = -1。
+ *   与 fn_is_variadic 的查表同层（FNEYS 是 FNS 的派生表，不必再查）。
+ * hir_call_arg_adt：第 i 个实参的落位类型。定参位置沿用 call_param_adt；变参位置没有形参类型
+ *   （call_param_adt 对定参之外返回空——只去掉变参拒绝时，准入循环对每个带变参实参的调用都回退在
+ *   「pa 为空」上），改取实参自身类型经缺省实参提升（char / short / _Bool / 枚举 → int，数组名退化为
+ *   指针；cond_arm_type）。只对已知的变参被调方给；无原型调用仍返回空（不放宽）。
+ * 浮点实参不在本片（FLOAT 类仍在准入层回退）；间接调用（函数指针）指向变参函数的也不在本片。
+ * 红锁 tests/hir_variadic_call.py（变参调用在调用函数里的 24 种出现位置，宿主 / 模式 0 / IR 三列）。 */
+static int fn_fixed_nparams(const char*name){
+    int k;
+    for(k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,name)) return SYM.FNS[k]->fx->nparams;
+    for(k=0;k<SYM.NPROT;k++) if(!strcmp(SYM.PROTOS[k],name)) return SYM.PROTNP[k];
+    return -1;
+}
+static Type *hir_call_arg_adt(Node *n,int i){
+    Type *pa=call_param_adt(n,i), *at;
+    int nfx;
+    if(pa) return pa;
+    if(!fn_is_variadic(n->s)) return NULL;
+    nfx=fn_fixed_nparams(n->s);
+    if(nfx<0||i<nfx) return NULL;
+    at=expr_type_adt(n->cx->args[i]);
+    if(!at) return NULL;
+    if(type_kind(at)==TY_ARRAY) at=type_ptr(CX.types,type_base(at),0);
+    return cond_arm_type(at);
+}
+/* F2-b 第三片：调用只收旧路径「快速实参通道」的形态——直接命名函数（变参被调方自 W2.2-S4 起放行）、
  * 实参不超过寄存器窗口、实参只是非负字面量或 int 标量局部、形参全 int、返回 int。
  * 与 eval_call 的 fast 判据同集但更窄；任何一条不满足都回退旧路径。 */
 static int hir_call_fast_ok(Node *n){
@@ -13204,7 +13231,7 @@ static int hir_call_fast_ok(Node *n){
     } else {
         if(findloc(n->s)!=NULL||global_find(n->s)!=NULL) return 0;   /* 变量同名=fn-ptr 语义 */
         if(syscall_no(n->s)<0){                      /* syscall 不经 is_known_fn：按编号直发 ECALL */
-            if(!is_known_fn(n->s)||fn_is_variadic(n->s)) return 0;
+            if(!is_known_fn(n->s)) return 0;      /* W2.2-S4：变参被调方放行（发射器对其强制慢路径并布置参数块基址） */
         }
     }
     if(n->cx->nargs>8) return 0;
@@ -13217,7 +13244,7 @@ static int hir_call_fast_ok(Node *n){
                 ||type_kind(rt)==TY_STRUCT||type_kind(rt)==TY_UNION)) return 0; }
     for(i=0;i<n->cx->nargs;i++){
         Node *a=n->cx->args[i];
-        Type *pa=call_param_adt(n,i);
+        Type *pa=hir_call_arg_adt(n,i);   /* W2.2-S4：变参位置取实参自身类型经缺省实参提升 */
         /* 聚合形参放行（地址语义进 arg 块）；标量口径不变。 */
         if(!pa||!(hir_scalar_word(pa)||type_kind(pa)==TY_STRUCT||type_kind(pa)==TY_UNION)) return 0;
         if(a&&a->k==N_NUM){ if(!hir_leaf_ok(a)) return 0; continue; }
@@ -14676,7 +14703,9 @@ static int hr_emit_expr(HirNode *n){
         int direct_here=CG.A0_DIRECT;
         if(!c||(!indirect&&!name)){ fprintf(stderr,"trirv_cc: internal: HIR 调用缺被调名\n"); exit(1); }
         int sn=indirect?-1:syscall_no(name);
-        int fast=(!indirect)&&(sn<0);
+        /* W2.2-S4：变参被调方强制慢路径（镜像 eval_call 的 fast 判据里的「非变参」一条）——被调方从参数块
+         * 读定参、va_start 读参数块基址（t6），实参必须整块暂存后再装载。 */
+        int fast=(!indirect)&&(sn<0)&&!(name&&fn_is_variadic(name));
         /* 聚合体 ABI 批 B：聚合实参强制慢路径（12105 同形：struct 实参必须传地址）；
            sret 不强制——全标量实参走 fast（legacy 12107 无 sret 排除，缓冲单条直达 a0）。 */
         for(i=0;i<c->nargs&&fast;i++)
@@ -14716,7 +14745,7 @@ static int hr_emit_expr(HirNode *n){
                 CG.TDN=d0;
             }
             CG.HIR_CALL_DEPTH--;
-            if(indirect) addr_add_off(T6,8,arg_stage);      /* 镜像 eval_call 的 need_block（间接恒真） */
+            if(indirect||(name&&fn_is_variadic(name))) addr_add_off(T6,8,arg_stage);      /* 镜像 eval_call 的 need_block（间接恒真；变参同） */
             for(i=0;i<c->nargs;i++) load_off(10+(c->sret_buf?1:0)+i,8,arg_stage+i*9,slot_int_t());
             /* 聚合体 ABI 批 B：sret 缓冲单条直达 a0——次序镜像 legacy 12209：实参装载
                之后才发 a0（此前放在装载前，type_whitebox 的 arena_mark 双轨差一序）。 */
@@ -15292,8 +15321,10 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         }
         if(!callee) return NULL;
         { Type *pt[8], *rt=call_ret_adt(n), *ft;
-          for(i=0;i<n->cx->nargs;i++) pt[i]=call_param_adt(n,i);
-          ft=type_func(CX.types,rt,pt,n->cx->nargs,0);
+          /* W2.2-S4：变参被调方的函数类型只带定参、带上变参标志；各实参的落位类型与准入同口径。 */
+          { int nfx=fn_fixed_nparams(n->s), nv=!indirect&&fn_is_variadic(n->s); if(nfx<0||nfx>n->cx->nargs) nfx=n->cx->nargs;
+            for(i=0;i<n->cx->nargs;i++) pt[i]=hir_call_arg_adt(n,i);
+            ft=type_func(CX.types,rt,pt,nv?nfx:n->cx->nargs,nv); }
           cn=hir_call(hc,ft,callee,NULL,args,n->cx->nargs);
           if(cn&&indirect) cn->sub=1;                  /* sub=1：间接调用标记 */
           return cn; }
