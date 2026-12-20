@@ -29,7 +29,7 @@
 
 - **pre-push 全量**：**248 套 670.2s 248/0**（XFAIL / XPASS / TIMEOUT / MISS 均 0，没有 SKIP）。在干净检出的隔离 worktree
   （`tmp/routeb/step9/mkwt_at.sh push41 b6013f4`：无缓存、补 gitignore / gitlink 产物）上跑的冷缓存口径——被测树 == 被推树。
-  日志逐行核对后才放行（日志在 worktree 的 `tmp/push-full-20261220-230339.log`，随 worktree 清除）。套数 246 → 248：
+  日志逐行核对后才放行；日志已从 worktree 拷回主树留档：`tmp/push-full-20261220-230339.log`（gitignore）。套数 246 → 248：
   新增两条回归锁 `tests/hir_ptrarith.py`、`tests/hir_fallback.py`。
 - **自举堆峰值**：**23,346,936 = 46.4%**。逐笔：H1 23,189,148 → H3 23,346,189（+157,041，用户裁决接受）→ H2 23,346,936
   （+747——净增 13 行没有跨过堆台阶，1,870 tryte / 行只是均值）。距 48% 触发线余 780,797 tryte（1.55 点），距 48.5%

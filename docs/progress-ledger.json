@@ -5660,7 +5660,7 @@
     "timeout": 0,
     "miss": 0,
     "seconds": 670.2,
-    "log": "tmp/routeb/step9/push41/tmp/push-full-20261220-230339.log",
+    "log": "tmp/push-full-20261220-230339.log",
     "verdict": "四笔一起推（段 41，75e6536..b6013f4）：一次 pre-push 全量 248 套 670.2s 248/0（干净检出的隔离 worktree，冷缓存，无环境性 SKIP）；本笔提交钩子快车道 227 套；定向链 hir_ptrarith 273/0、diffid 52/0 + 4/4 + ASan 0、L3 固定点",
     "status": "pass"
    },
@@ -5695,7 +5695,7 @@
     "timeout": 0,
     "miss": 0,
     "seconds": 670.2,
-    "log": "tmp/routeb/step9/push41/tmp/push-full-20261220-230339.log",
+    "log": "tmp/push-full-20261220-230339.log",
     "verdict": "四笔一起推（段 41，75e6536..b6013f4）：一次 pre-push 全量 248 套 670.2s 248/0（干净检出的隔离 worktree，冷缓存，无环境性 SKIP）；本笔提交钩子快车道 228 套 344.6s 228/0；定向链 hir_dual 1141/0、x1_preflight 513/513、cpp_ir_dual 2006/0、diffid 52/0 + 4/4 + ASan 0、L3 固定点",
     "status": "pass"
    },
@@ -5730,7 +5730,7 @@
     "timeout": 0,
     "miss": 0,
     "seconds": 670.2,
-    "log": "tmp/routeb/step9/push41/tmp/push-full-20261220-230339.log",
+    "log": "tmp/push-full-20261220-230339.log",
     "verdict": "四笔一起推（段 41，75e6536..b6013f4）：一次 pre-push 全量 248 套 670.2s 248/0（干净检出的隔离 worktree，冷缓存，无环境性 SKIP）；本笔提交钩子快车道 228 套 348.1s 228/0；定向链 hir_ptrarith 273/0、hir_dual 1141/0、x1_preflight 513/513、cpp_ir_dual 2006/0、diffid 52/0 + 4/4 + ASan 0、L3 固定点",
     "status": "pass"
    },
