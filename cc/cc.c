@@ -14531,6 +14531,9 @@ static void hr_emit_ret_narrow(int r){
 static int hr_emit_ptrarith(HirNode *n, int a, int b, int d0){
     Type *lt=n->a?n->a->ty:NULL, *rt=n->b?n->b->ty:NULL;
     int lptr=hir_ptr_arith(lt), rptr=hir_ptr_arith(rt);
+    /* DEF-HIR-ICMP-PTRGT-01（2026-12-21）：sub 只在 BIN 节点上是 HirBinOp，ICMP 的是 HirCmpOp——
+     * H_CMP_GT 与 H_OP_SUB 同值、H_CMP_LE 与 H_OP_ADD 同值；两个指针的 p > q 作值时曾按指针差发射。 */
+    if(n->op!=H_BIN) return -1;
     if(!((n->sub==H_OP_ADD||n->sub==H_OP_SUB)&&(lptr!=rptr))
        &&!(n->sub==H_OP_SUB&&lptr&&rptr)) return -1;
     if((n->sub==H_OP_ADD||n->sub==H_OP_SUB)&&(lptr!=rptr)){
