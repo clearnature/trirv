@@ -612,6 +612,8 @@ SYNTH += [("受保护成员 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in PT_
 # 正例的两轨字节 + 裁决器全走 HIR + 节点数——64 个基子对象的结构体镜像与 ctor 链（67 个函数）在两轨上一致。
 WB_SYNTH = [
     ("mb_wide_exact64", 7, 67, 655),
+    # DEF-SEMA-METHODSEEN-OVF-01：方法在第一个基、64 个基——查找遍历走满（可达 65 个类）；修复前 ASan stack-buffer-overflow WRITE
+    ("mb_wide_method_first", 7, 68, 654),
 ]
 SYNTH += [("宽基 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in WB_SYNTH]
 

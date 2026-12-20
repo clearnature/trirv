@@ -29,6 +29,8 @@
                              （数据 / 方法）被误拒；改全基遍历，无关类访问 protected / 派生类访问基的 private 仍拒
   DEF-SEMA-BASES-OVF-01      一个类的直接基 > 64：phase_b 的基类键表 bkeys[64] 无上界写入（第 65 个基越界写栈与
                              ClassInfo.bases[]，tricpp 崩溃、无诊断）；改前端硬报错，HARD_ERRORS 钉；恰满 64 正常
+  DEF-SEMA-METHODSEEN-OVF-01  方法查找的已访问表 seen[64] 无上界自增：起点可达的类 ≥ 65 且遍历走满时越界写栈（ASan 坐实；
+                             普通构建崩溃）；栈与已访问表改动态扩容，访问序不变
 
 契约：每一例降级 C 必须被 trirv_cc 接受，且三面同值——
   ① VM exit == 手算期望（行尾注释是算式；入库前经宿主 clang++ 复核，手算错过的地方以宿主为准更正）；
@@ -75,11 +77,12 @@ def _cm_arms(n):
     return s + "int main() { C%d o(1); try { throw o; } %s catch (...) { return 99; } return 0; }\n" % (n - 1, arms)
 
 
-def _wide(n, vb, body, main_body="return d.g();"):
-    """D 有 n 个直接基：填充类 A0..A{n-2}（成员 a_i，ctor 置 1）+ VB（vb = VB 的类定义；最后一个基，下标 n-1）。
-    body = D 的成员函数 g() 的函数体；main 已声明 `D d;`，main_body 是其后的语句（可用 d）。
+def _wide(n, vb, body, main_body="return d.g();", first=""):
+    """D 有 n 个直接基：填充类 A0..A{n-2}（成员 a_i，ctor 置 1；first 追加进 A0 的类体）+ VB（vb = VB 的类定义；
+    最后一个基，下标 n-1）。body = D 的成员函数 g() 的函数体；main 已声明 `D d;`，main_body 是其后的语句（可用 d）。
     基类键表 bases[64] 的上界是 64——恰满 64 个基必须正常。"""
-    fill = "".join("class A%d { public: int a%d; public: A%d() : a%d(1) {} };\n" % (i, i, i, i) for i in range(n - 1))
+    fill = "".join("class A%d { public: int a%d; public: A%d() : a%d(1) {}%s };\n" % (i, i, i, i, first if i == 0 else "")
+                   for i in range(n - 1))
     bases = ", ".join("public A%d" % i for i in range(n - 1))
     return (fill + vb + "class D : %s, public VB { public: int g() { %s } };\n"
             "int main() { D d; %s }\n" % (bases, body, main_body))
@@ -668,6 +671,13 @@ CASES = [
     ("mb_wide_exact64",
      _wide(64, "class VB { public: int b; public: VB() : b(7) {} };\n", "return b;"),
      7),
+    # DEF-SEMA-METHODSEEN-OVF-01（定长表纪律；内存安全）：sema_find_method_owner 的已访问表 seen[64] 此前按 seen_n++ 无上界
+    # 自增——起点可达的类 65 个（D + 64 个基）且遍历走满时越界写栈（ASan：stack-buffer-overflow WRITE；普通构建崩溃）。
+    # 方法放在**第一个**基：显式栈后进先出，它最后被访问，遍历必须走满。
+    ("mb_wide_method_first",
+     _wide(64, "class VB { public: int b; };\n", "return gb();",
+           first=" public: int gb() { return 7; }"),
+     7),
 ]
 
 # X1 去向（X1-T2-b-1）：名字 → 必须仍拒收的原因。不在此表的用例 X1 必须放行。
@@ -909,7 +919,7 @@ def main():
               (r.stderr or "").strip()[-200:])
 
     n_case = len(CASES)
-    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01 + DEF-MB-STATIC-OWNER-01 + DEF-SEMA-QUALSTATIC-METHOD-01 + DEF-MB-PROTECTED-BASE1-01 + DEF-SEMA-BASES-OVF-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
+    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01 + DEF-MB-STATIC-OWNER-01 + DEF-SEMA-QUALSTATIC-METHOD-01 + DEF-MB-PROTECTED-BASE1-01 + DEF-SEMA-BASES-OVF-01 + DEF-SEMA-METHODSEEN-OVF-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
     return 0 if all(rows) else 1
 
 

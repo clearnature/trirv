@@ -108,22 +108,26 @@ CType *sema_find_static_owner(Sema *S, const char *cname, const char *name,
     return nhit ? ty : NULL;
 }
 
-/* find_method_owner：多基 DFS（声明序先序先得=遮蔽）；同层多参命中=E0 */
+/* find_method_owner：多基 DFS（声明序先序先得=遮蔽）；同层多参命中=E0
+ * DEF-SEMA-METHODSEEN-OVF-01（2026-12-20 #94 修后复探）：栈与已访问表原是 stack[256] / seen[64] 两个定长栈数组——
+ * seen 按 seen_n++ 无上界自增，起点可达的类 ≥ 65 个且遍历走满时越界写（ASan：stack-buffer-overflow WRITE；
+ * 普通构建崩溃、无诊断）；stack 满时静默丢基（定长表纪律）。两者改 sema_ptrs_push 动态扩容；只存借用的类键
+ * （归 ClassInfo 或调用方所有），不再 strdup。访问序与比对口径不变。 */
 Node *sema_find_method_owner(Sema *S, const char *cname, const char *name,
                              int nargs, char **owner_out) {
     Node *hit = NULL; char *hit_owner = NULL;
-    int seen_n = 0; char *seen[64];
+    char **stack = NULL; int nsp = 0, spcap = 0;
+    char **seen = NULL; int ns = 0, seencap = 0;
 
-    /* 迭代 DFS：显式栈（类键+是否已查） */
-    char *stack[256]; int sp = 0;
-    stack[sp++] = strdup(cname);
-    while (sp) {
-        const char *c = stack[--sp];
+    /* 迭代 DFS：显式栈（类键 + 是否已查） */
+    sema_ptrs_push((void ***)&stack, &nsp, &spcap, (void *)cname);
+    while (nsp) {
+        const char *c = stack[--nsp];
         int dup = 0;
-        for (int i = 0; i < seen_n; i++)
+        for (int i = 0; i < ns; i++)
             if (!strcmp(seen[i], c)) { dup = 1; break; }
         if (dup) continue;
-        seen[seen_n++] = strdup(c);
+        sema_ptrs_push((void ***)&seen, &ns, &seencap, (void *)c);
         ClassInfo *ci = find_ci_of(S, c);
         if (!ci) continue;
         int found_here = 0;
@@ -142,10 +146,11 @@ Node *sema_find_method_owner(Sema *S, const char *cname, const char *name,
         }
         if (hit) break;
         if (found_here) break;                /* 本类有声明：遮蔽基类 */
-        for (int b = 0; b < ci->nbases; b++) {
-            if (sp < 250) stack[sp++] = ci->bases[b];
-        }
+        for (int b = 0; b < ci->nbases; b++)
+            sema_ptrs_push((void ***)&stack, &nsp, &spcap, ci->bases[b]);
     }
+    free(stack);
+    free(seen);
     if (owner_out) *owner_out = hit_owner;
     return hit;
 }
