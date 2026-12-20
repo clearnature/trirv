@@ -105,6 +105,79 @@ M3 / M4 不内化 guest sanitizer。M5 是第一个「大概率需要」的里�
 **不销项说明**：本节前三项即使「评估结论 = 不做」，也算销项——条件是结论有数据、有 ADR、写清触发复查的条件
 （例如「服务化 / daemon 模式立项时必须重开」）。
 
+## 极简证明内核（M5 探索项；2026-12-20 用户裁决，不阻塞主线）
+
+独立模块、C 实现、M5 阶段探索。主线（T2 虚表/RTTI → X2 → W4 → M4 收官）优先；阶段 0（规格）排在 M4 之后。
+
+### 定位：编译期依赖类型子集，不是 proof assistant
+
+| 用途候选 | 裁决 |
+|---|---|
+| 编译期依赖类型断言（`_Static_assert` 增强） | 做 |
+| 编译器不变量证明（数组边界、类型对齐、虚表槽序） | 做（需依赖类型） |
+| 通用 theorem proving | 不做（Agda / Lean 的活） |
+| 替代 HIR 校验器 | 不做（HIR 校验器做运行时语义检查，kernel 做编译期类型级证明，不重复） |
+| 验证编译器自身正确性（CompCert 式） | 不做（外挂证明，不是内嵌 kernel） |
+
+### C 实现的 TCB 现实（如实记）
+
+C kernel 的 TCB = C 工具链 + kernel 代码本身，比 Rust kernel（Sovereign 蓝图）**更宽**——C 没有内存安全。
+补偿不是「证明 C kernel 安全」，而是：极小化（≤3K 行 C，人能 audit）；TriRV 纪律（Style-as-Lock：禁 `goto` /
+禁位运算 / 单函数行数帽 / `free` 后置空）；kernel 代码走 ASan/UBSan；arena + 错误码（不用裸 malloc、不用
+异常）；定长表超限与整数溢出一律硬中止；可选 Frama-C ACSL 对关键函数抽样。口径是「足够可信」，不是「绝对可信」。
+
+### 设计要点（mini-CIC，不是 full CIC）
+
+- **保留**：Pi、Sigma、归纳类型（`Nat` / `Vec` / `Fin` / `Bool`）、直谓非累积宇宙、`let`、三进制字面量 `{0,1,2}`。
+  **禁止**：REWRITE 语义、Classical 公理、`--cubical`（`I` / `PathP`）、`unsafe` / `partial`、`postulate`、
+  tactic 语言（只收显式 proof term）。字面量唯一合法编码是 `{0,1,2}`，平衡三进制 `{-1,0,1}` 不收
+  （这是 kernel 项层面的字面量编码；与 VM 的平衡三进制机器整数是两个编码要求，不混谈、不做技术对齐）。
+- **表示**：locally nameless（de Bruijn 绑定变量 + 局部自由变量）；节点种类 BVAR / FVAR / CONST / APP /
+  LAM / PI / LET / LIT / SORT / PROJ；独立 arena，每个 `checkDecl` 一个 arena、检查完整池释放（镜像流式释放）；
+  单线程，不需要 `Arc`。
+- **四个核心函数**：`pk_whnf` / `pk_infer` / `pk_is_def_eq` / `pk_check_decl`。`checkDecl` 之外没有检查入口。
+- **归约**：β、δ（opaque 默认不展开）、ι、let，外加**三进制原语**（`3^k` 模除、tryte 分块、进位链——从 ISA
+  语义直接提取的原生归约，不是 REWRITE）；原语表驱动，结果须能被 kernel 独立复验（镜像浮点 oracle 的
+  「表驱动 + 独立复验」策略）。
+- **`pk_check_decl` 的拒收条件**：类型对齐失败（`is_def_eq(infer(val), decl_type)`）、归纳类型负位置出现
+  （严格正性）、依赖成环、任何公理、`unsafe` / `partial`、递归非结构递减且无显式 fuel。
+
+### 集成点：编译期 proof checking pass（可选，默认关）
+
+- 源码里用编译期注解标记：块形态 `_Proof <名> : <类型> := <proof term>;`，简形态 `_Static_Proof <谓词>(…) ;`。
+  两种拼写与阶段 1 说的「`_Static_Assert` 增强」如何在语法上归一，由阶段 0 规格定。
+- parser 认新 token → sema 降成 kernel 声明 → kernel pass 调 `pk_check_decl`（失败即诊断）→ `_Proof` 声明
+  **不进 codegen**（编译期消失，与 `static_assert` 同型）。
+- 挂点注记：决策文档写的挂点是「sem 与 HIR 检查之间」。现行主干里 HIR 校验器只在 X1 的 `--hir` 装载路径上跑，
+  默认编译流没有独立的 HIR 检查 pass——实际挂点以阶段 0 规格为准，不照抄。
+
+### 落地路线
+
+| 阶段 | 内容 | 时机 | 每阶段验证 |
+|---|---|---|---|
+| 0 规格设计 | Expr / 归约 / 检查规则文档 ≤200 行 | M4 后（W4 完成后） | 文档评审 |
+| 1 极小可行 kernel | ≤1K 行 C，只做 `_Static_assert` 增强（依赖类型有限子集） | M5 前段 | `Nat` + `Vec` + `Fin` 最小类型系统通过 |
+| 2 三进制原语 | `3^k` 模除 / tryte 分块的归约原语 | M5 中段 | 负控制集（假 `refl`、篡改常量、循环依赖）全部拒收 |
+| 3 编译期 pass | `_Proof` 注解 + sema 降级 + kernel 调用 | M5 后段 | K-01~K-07（对齐 Sovereign 蓝图的 K 维度清单）按需调整 |
+
+大小目标：≤3,000 行 C（决策文档给的参考值「Lean4Lean kernel 约 3K 行」未在本仓核实，只作量级参照）。
+
+### 明确不做
+
+full CIC、通用 theorem proving、替代 HIR 校验器、CompCert 路线、Rust kernel、形式化验证 C kernel 全部、通用 tactic 语言。
+
+### 与 Sovereign 蓝图的对照（路线不同）
+
+Sovereign = Rust，独立内核 + Agda 导出重放，元验证走 Charon + Aeneas → Lean 4；TriRV = C，内嵌内核 + 编译期检查，
+元验证不在范围内（ASan + 可选 Frama-C 抽样）。相同点：β/δ/ι/let + 三进制原语，字面量 `{0,1,2}` 唯一合法。
+
+### 落笔时核对的仓内事实（2026-12-20）
+
+- 决策文档示意代码里的 `HirTrit trits[9]`：**仓库现无 `HirTrit` 类型**（`cc/` 0 命中），是示意名；复用 9-tryte 字的载体由阶段 0 定。
+- `cc/arena.[ch]` 存在，可作 arena 基础设施的参照；kernel 用独立 arena。
+- 决策文档写的 `float/trirv_float.py`：仓内无此名（浮点 oracle 在 `float/float.py` 一族），策略表述按「表驱动 + 独立复验」理解。
+- Style-as-Lock 的机检现状是 `tests/safety_rails.py`（ADR-57：禁 setjmp/longjmp、goto 棘轮、free 后同语句、构建告警棘轮）；「禁位运算」「行数帽」两条是否已有机检，阶段 0 逐条对表。
+
 ## 批次排期
 
 未排。M5 依赖 M3、M4（M3.5 排在 M5 之前）。排期时在本节列出批次、每批销哪几项。

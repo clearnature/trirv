@@ -974,6 +974,17 @@ M5 拆 `cfront` 前不扩充 `_Atomic` 全内存序等新语言特性；`__int12
 复现不了——两条旧记录均已被取代）；不支持 `__LINE__`（宏调用跨行已于同日 M2-2/S1b 支持）。三列同源的测试语料因此按
 (标签, 序号) 定位检查。
 
+### 4.2.1 M5 探索项：极简证明内核（2026-12-20 用户裁决，不阻塞主线）
+
+独立模块、C 实现、M5 阶段探索；**主线（T2 虚表/RTTI → X2 → W4 → M4 收官）优先，阶段 0（规格）排在 M4 之后**。
+定位是**编译期依赖类型子集**（`_Static_assert` 增强 + 编译器不变量证明），不是 proof assistant，不替代 HIR 校验器，
+不走 CompCert 路线。类型论基底 mini-CIC（Pi / Sigma / 归纳 / 直谓宇宙 / `let` / 字面量 `{0,1,2}`），四个核心函数
+`whnf` / `infer` / `isDefEq` / `checkDecl`，归约 = β/δ/ι/let + 三进制原语（原生归约，不是 REWRITE），集成点 =
+可选的编译期 proof checking pass（`_Proof` 注解，不进 codegen）。**C kernel 的 TCB 比 Rust kernel 更宽**，如实记；
+补偿 = 极小化（≤3K 行）+ Style-as-Lock + arena / 错误码 / 溢出硬中止 + ASan + 可选 Frama-C 抽样——口径是
+「足够可信」。四阶段路线（0 规格 → 1 ≤1K 行可行 kernel → 2 三进制原语 → 3 编译期 pass）与逐阶段验证、明确不做清单、
+与 Sovereign 蓝图的对照、落笔时核对过的仓内事实，见 [`M5-pending.md`](M5-pending.md) 的「极简证明内核」一节。
+
 ### 4.3 关键工程治理制度
 
 1. **制品一致性强制门禁**（修复 `cc/bin/trirv_cc` 漂移）——**已落地（2026-12-05，M0）**
