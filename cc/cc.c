@@ -14465,7 +14465,9 @@ static int hr_emit_ptrarith(HirNode *n, int a, int b, int d0){
         Type *et=type_base(pt);
         int es=et?(int)type_size(et):9; if(es<=0) es=9;
         int d=in_tpool(a)?a:(in_tpool(b)?b:tacq());
-        int t=d;
+        int t=idx;      /* DEF-HIR-LOOPIDX-SUM-01（2026-12-20）：元素大小为 1 时没有乘法块，t 就是下标寄存器
+                           （此前停在 d——镜像 eval_bin 的通用尾 ADD d,a,b；单条指令读 base 与 idx、写 d，
+                           d 与二者重合也无妨）。 */
         if(es!=1){
             load_imm(SCRATCH,es);
             if(in_tpool(idx)) t=idx;

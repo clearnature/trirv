@@ -139,6 +139,7 @@ SUITES = [
     ("bitview_e2e.py",      "C 位运算/移位 三值本征",  False, None),
     ("cc_py_bitop_e2e.py",  "py 后端位运算差分 15 项",  False, None),
     ("hir_dual.py",         "M3-06b 双轨恒等（TRV_HIR_EXPR 0/1 逐字节相同 + corpus 扫掠）", False, None),
+    ("hir_ptrarith.py",     "DEF-HIR-LOOPIDX-SUM-01 指针算术回归锁（矩阵 #103：char 系指针加减下标的 34 例形态矩阵 + 五份实害文件的 VM 实跑；宿主 / 模式 0 / IR 路径三列退出码 + 两轨 .trvo 逐字节 + HIRFN 防真空；--red 回退修复必红；基线 26/34 错值）", False, None),
     ("hir_selftest.py",     "M3-06 构造层自检（带宏构建 17/0；默认构建不含自检）", False, None),
     ("float_e2e.py",        "TF 浮点编解码 144 项",     False, None),
     ("float_isa_e2e.py",    "F 扩展指令双VM差分 39 项",  False, None),
