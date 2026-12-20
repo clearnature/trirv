@@ -10,23 +10,30 @@ C 前端 IR 路径（TRV_HIR_EXPR=1）的语句 lowering 失败时返回空指�
 结论（局部数组实参之后、聚合体声明符之后的项不再检查），hir_agg_copy_rhs_ok 对返回聚合体的
 调用不核实参；后续实参是字符串字面量时 hr_lower 没有对应分支，落进二元分支对空节点递归而崩。
 
+失败源的换班（2026-12-21，W2.2-S3）：S3 给 hr_lower 补了 N_STR 分支、hir_expr_tree 放行字符串字面量，
+修复时写下的 17 种触发形态（STR_SHAPES，原文保留）此后全部能降、改走 IR——它们从 A 段挪到 B 段对照
+（名字加 _str：照常走 IR、与宿主同值、两轨逐字节相同）。A 段要继续锁住「降不下去时整函数回退」，
+失败源换成值位置的普通赋值 BAD = (kind2 = "x")：把每个形态里的 "x" 原位换成 BAD，值不变（期望退出码
+照旧），准入层照样拒收（hir_expr_tree 对 N_ASSIGN 只收自更新形态），洞开着时 lowering 照样返回空
+（hr_lower 对非自更新赋值没有分支）。BAD 不在 W2.2 任何一片的放行面上。
+
 契约：
   lowering 失败 <=> 返回空，空一路回传到函数入口，整函数干净回退模式 0（产物与模式 0 逐字节相同）；
   进了发射器的树必须结构完好（发射前结构校验，违规 = 内部错误、不出产物）；
   回退只该发生在准入层——准入放行却降不下去时 STATS 下记 HIRFB <函数名>，这份清单必须为空。
 
   A  失败必须整函数回退：语句去向（赋值 / 语句位置 / 声明初始化 / return）× 嵌套位置 × 多声明符声明
-     × 后续实参形态（不可降级的表达式、字符串字面量）× 聚合体拷贝右值是坏调用。
+     × 后续实参是降不下去的表达式（BAD）× 聚合体拷贝右值是坏调用。
      基线（修复前）：两例崩溃、一例 internal error、九例静默返 0；字面量形态在 hr_lower 里崩。
-  B  对照：可降级的写法照常走 IR（回退不是一刀切）。
-  C  准入层一致：上面全部用例 + 四种语句去向 × 五种实参形态，在 IR 路径下编译干净、没有 HIRFB、
+  B  对照：可降级的写法照常走 IR（回退不是一刀切）；含 STR_SHAPES 的 17 种字符串形态（S3 之后）。
+  C  准入层一致：上面全部用例 + 四种语句去向 × 八种实参形态，在 IR 路径下编译干净、没有 HIRFB、
      准入结论 = 期望。判据被撤时这些用例靠 lowering 的回退兜底照样与宿主同值（A 段仍绿），
      只有这一段会红。
 --red：lowering 四处修复各回退一处 → A 段必红——每个变异连带把准入漏洞重新打开：准入修好之后这些输入在
        准入层就被拒、够不着 lowering，单回退守卫时变异体与判据面全绿（实测 6 / 6 没抓到）；lowering 的回退是
        「准入再放开时」的安全网，红锁必须在这个前提下证明它接得住。准入判据三处修复各回退一处 → C 段必红
        （lowering 的回退兜底让 A 段仍绿，正是要防的假绿）；hir_call_fast_ok 提前 return 与 hr_lower 的两道判空
-       同时回退 → 字面量形态重新崩，A、C 都红。
+       同时回退 → 降不下去的形态落到二元分支上，A、C 都红。
 """
 import os
 import re
@@ -45,10 +52,13 @@ PRELUDE = ("typedef struct { char *val; } Tok;\n"
            "static struct P mk(int v) { struct P p; p.x = v; p.y = v + 1; return p; }\n"
            "static struct P mkp(char *dst, const char *src) { struct P p; p.x = 5; p.y = 6; return p; }\n"
            "static struct P *gpp(const char *s) { static struct P s2; s2.x = 7; s2.y = 8; return &s2; }\n"
-           "static const char *sv = \"x\";\n")
+           "static const char *sv = \"x\";\n"
+           "static const char *kind2;\n")
 
-# (名字, main 之前的额外函数或 None, main 体, 手算期望或 None)。期望 120 = 'x'，56 = 5*10+6，75 = 'K'。
-FAILING = [
+# 2026-12-20 修复时写下的 17 种触发形态（原文保留）：后续实参里带字符串字面量。S3 之后它们全部能降，
+# 列入 B 段对照（名字加 _str）；A 段用同一批文本，把每个 "x" 原位换成 BAD（见模块说明「失败源的换班」）。
+# (名字, main 之前的额外函数或 None, main 体, 手算期望或 None)。期望 120 = 'x'，56 = 5*10+6。
+STR_SHAPES = [
     ("assign", None, "char *kind; char kbuf[16]; kind = g(kbuf, id(\"x\")->val); return kind[0];", 120),
     ("expr_statement", None, "char kbuf[16]; g(kbuf, id(\"x\")->val); return kbuf[0];", 120),
     ("decl_init", None, "char kbuf[16]; char *kind = g(kbuf, id(\"x\")->val); return kind[0];", 120),
@@ -76,16 +86,24 @@ FAILING = [
     # 聚合体整块拷贝的右值是调用：判据只核返回类型，不核实参
     ("aggregate_copy_bad_call", None, "char kbuf[16]; struct P r; r = mkp(kbuf, \"x\"); return r.x * 10 + r.y;", 56),
 ]
+BAD = "(kind2 = \"x\")"
+# A 段：失败源 = 值位置的普通赋值（准入拒收；洞开着时 lowering 返回空）。值仍是 "x"，期望退出码不变。
+# other_function 的那条语句在额外函数 h 里（extra），main 体里没有字面量——两处都要换。
+FAILING = [(tag, extra.replace("\"x\"", BAD) if extra else None, body.replace("\"x\"", BAD), want)
+           for tag, extra, body, want in STR_SHAPES]
 
+# (名字, main 之前的额外函数或 None, main 体, 手算期望)
 CONTROL = [
-    ("assign_global_ptr_arg", "char *kind; char kbuf[16]; kind = g(kbuf, sv); return kind[0];", 120),
-    ("decl_init_array_only", "char kbuf[16]; char *kind = g3(kbuf); return kind[0];", 75),
-    ("call_statement_array_only", "char kbuf[16]; g3(kbuf); return kbuf[0];", 75),
-    ("nested_block_int", "int x = 1; { int y = 2; x += y; } return x;", 3),
-    ("two_declarators_both_fine", "struct P a = mk(5), b = a; return a.x * 10 + b.y;", 56),
-]
+    ("assign_global_ptr_arg", None, "char *kind; char kbuf[16]; kind = g(kbuf, sv); return kind[0];", 120),
+    ("decl_init_array_only", None, "char kbuf[16]; char *kind = g3(kbuf); return kind[0];", 75),
+    ("call_statement_array_only", None, "char kbuf[16]; g3(kbuf); return kbuf[0];", 75),
+    ("nested_block_int", None, "int x = 1; { int y = 2; x += y; } return x;", 3),
+    ("two_declarators_both_fine", None, "struct P a = mk(5), b = a; return a.x * 10 + b.y;", 56),
+] + [(tag + "_str", extra, body, want) for tag, extra, body, want in STR_SHAPES]
 
 # C 段的「语句去向 × 实参形态」：期望 = 准入层该给的结论（1 走 IR / 0 拒收回退）。
+# 字符串字面量的三种形态在 S3 之前是 0（当时靠它们证明「局部数组实参之后的项还在检查」）；S3 之后它们是 1，
+# 这份证明改由 *_assign 三种承担（BAD 在数组实参之后 / 之前 / 独自出现，都必须是 0）。
 DESTINATIONS = [
     ("assign", "char *kind; char kbuf[16]; kind = %s; return kind[0];"),
     ("expr_statement", "char kbuf[16]; %s; return kbuf[0];"),
@@ -93,11 +111,14 @@ DESTINATIONS = [
     ("return_expr", "char kbuf[16]; return %s[0];"),
 ]
 ARG_SHAPES = [
-    ("array_then_literal", "g(kbuf, \"x\")", 0),
-    ("literal_then_array", "g2(\"x\", kbuf)", 0),
+    ("array_then_literal", "g(kbuf, \"x\")", 1),
+    ("literal_then_array", "g2(\"x\", kbuf)", 1),
     ("array_then_global", "g(kbuf, sv)", 1),
-    ("literal_only", "g1(\"x\")", 0),
+    ("literal_only", "g1(\"x\")", 1),
     ("array_only", "g3(kbuf)", 1),
+    ("array_then_assign", "g(kbuf, %s)" % BAD, 0),
+    ("assign_then_array", "g2(%s, kbuf)" % BAD, 0),
+    ("assign_only", "g1(%s)" % BAD, 0),
 ]
 
 DIAG = re.compile(r"error|internal|warning|警告|错误", re.I)
@@ -147,13 +168,14 @@ def section_failing(cc, d, emit):
 
 
 def section_control(cc, d, emit):
-    for tag, body, want in CONTROL:
-        host, exits, outs, fn, clean = compile_both(cc, d, tag, source(None, body), emit)
+    for tag, extra, body, want in CONTROL:
+        fnote = "h" if extra else "main"
+        host, exits, outs, fn, clean = compile_both(cc, d, tag, source(extra, body), emit)
         emit("B %s 手算期望 %d = 宿主" % (tag, want), host == want, "宿主=%r" % host)
         emit("B %s 模式 0 = 宿主" % tag, exits[0] == host, "模式 0=%r" % exits[0])
         emit("B %s IR 路径编译干净" % tag, clean)
         emit("B %s IR 路径 = 宿主" % tag, exits[1] == host, "IR 路径=%r" % exits[1])
-        emit("B %s 照常走 IR（HIRFN main 1）" % tag, fn.get("main") == 1, "HIRFN main=%r" % fn.get("main"))
+        emit("B %s 照常走 IR（HIRFN %s 1）" % (tag, fnote), fn.get(fnote) == 1, "HIRFN %s=%r" % (fnote, fn.get(fnote)))
         emit("B %s 两轨逐字节相同" % tag, outs[0] is not None and outs[0] == outs[1])
 
 
@@ -183,8 +205,8 @@ def section_admission(cc, d, emit):
     for tag, extra, body, _ in FAILING:
         ok, detail = admission_ok(cc, d, "s_" + tag, source(extra, body), "h" if extra else "main", 0)
         emit("C %s 在准入层拒收（不走 lowering、无 HIRFB、不崩）" % tag, ok, detail)
-    for tag, body, _ in CONTROL:
-        ok, detail = admission_ok(cc, d, "s_" + tag, source(None, body), "main", 1)
+    for tag, extra, body, _ in CONTROL:
+        ok, detail = admission_ok(cc, d, "s_" + tag, source(extra, body), "h" if extra else "main", 1)
         emit("C %s 准入层照常放行、走 IR" % tag, ok, detail)
     for dtag, fmt in DESTINATIONS:
         for atag, call, want_ir in ARG_SHAPES:
@@ -238,10 +260,9 @@ ADMIT_MUT = [
                 "            if(ini->k==N_CALL) return hir_call_fast_ok(ini);")]),
     dict(tag="hir_agg_copy_rhs_ok 退回不核实参",
          subs=[("&&type_compatible(dstty,rt)&&hir_call_fast_ok(rhs);", "&&type_compatible(dstty,rt);")]),
-    dict(tag="hir_call_fast_ok 提前 return + hr_lower 两道判空同时回退（字面量形态重新崩）",
+    dict(tag="hir_call_fast_ok 提前 return + hr_lower 两道判空同时回退（降不下去的形态落到二元分支上）",
          subs=[(CALL_FAST, CALL_FAST_OLD),
-               ("    if(!n) return NULL;\n    if(n->k==N_NUM){\n        HirWord w=hr_word_of(n->numw);",
-                "    if(0) return NULL;\n    if(n->k==N_NUM){\n        HirWord w=hr_word_of(n->numw);"),
+               ("    if(!n) return NULL;\n    if(n->k==N_STR){", "    if(0) return NULL;\n    if(n->k==N_STR){"),
                ("    if(n->k!=N_BIN||!n->s) return NULL;", "    if(0) return NULL;")]),
 ]
 

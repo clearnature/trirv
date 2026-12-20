@@ -19,7 +19,10 @@ tests/corpus/**/*.c、tests/matrix/*.c、cc/*.c、cpp/c/*.c（2026-12-20：128 �
           静态数据越上限的白盒用例、tri-tcc 专用库与 host-only 文件）。
 用法：python3 tests/hir_general_c.py [--red]
   --red：门禁必须被下面四种注入弄红——① 回退 H1 修复（#103：非白名单文件两轨不同）② 重开准入漏洞（#106：HIRFB
-         重新出现）③ 关掉 IR 路径（覆盖率跌破下限）④ 假白名单条目（两轨其实相同的文件，必须判 XPASS）。
+         重新出现；2026-12-21 W2.2-S3 起这一注入叠加「字符串字面量降不下去」——扫掠面上原来唯一踩得到这个洞的形态是
+         「局部数组实参之后跟字符串字面量」，字符串能降之后单独重开漏洞不再产生 HIRFB；不叠加的漏洞本身由
+         tests/hir_fallback.py 的准入层段钉住）③ 关掉 IR 路径（覆盖率跌破下限）④ 假白名单条目（两轨其实相同的文件，
+         必须判 XPASS）。
 """
 import glob
 import os
@@ -35,7 +38,7 @@ from _hir_probe import (CC_SRC, collector, gcompile, hcompile, one_line, rd, red
 ROOT = _bootstrap._R
 WL = os.path.join(ROOT, "tests", "golden", "hir-dualtrack-whitelist.yaml")
 PINC = ["-I", "cpp/c/port", "-I", "cc"]
-FLOOR = 0.507                     # 覆盖率棘轮下限：IR 路径函数占比（2026-12-21 W2.2-S2 实测 1,153 / 2,271 = 50.8%，留 0.1 点舍入余量；S1 后 1,077 / 2,271 = 47.4%；W1.6 首测 690 / 2,270 = 30.4%）
+FLOOR = 0.593                     # 覆盖率棘轮下限：IR 路径函数占比（2026-12-21 W2.2-S3 实测 1,349 / 2,271 = 59.4%，留 0.1 点舍入余量；S2 后 1,153 / 2,271 = 50.8%；S1 后 1,077 / 2,271 = 47.4%；W1.6 首测 690 / 2,270 = 30.4%）
 MIN_FILES, MIN_FNS = 110, 2200    # 防真空：扫掠面塌了（路径变了、全编不了）不许静默全绿（实 114 份 / 2,270 函数）
 FIELDS = ("id", "file", "function", "reason", "evidence", "registered_by", "date")
 VERBOSE = [True]                  # --red 的内部跑不重复打印「模式 0 不可编」清单与分组表，只留一行合计
@@ -96,10 +99,15 @@ PROBES = {"decl_container_init": (PROBE_CC, 0)}
 MISCOMPILE = dict(tag="① 回退 H1 修复（#103：char 系指针加减的下标寄存器退回目标临时）",
                   subs=[("int t=idx;      /* DEF-HIR-LOOPIDX-SUM-01",
                          "int t=d;        /* DEF-HIR-LOOPIDX-SUM-01")])
-HOLE = dict(tag="② 重开准入漏洞（#106：hir_call_fast_ok 退回提前 return）",
+# ② 重开 #106 的洞，并让字符串字面量降不下去：扫掠面上原来唯一踩得到这个洞的形态是「局部数组实参之后跟字符串字面量」
+# （W1.6 验收时 HIRFB 0 → 1 就是它）。W2.2-S3 之后字符串能降，单独重开漏洞时扫掠面全绿、注入抓不到（2026-12-21 实测
+# 5 / 1）；这里叠加 S3 之前的那个降低条件，让洞在扫掠面上重新可观测。不叠加的洞本身由 hir_fallback.py 的准入层段钉住
+# （hir_call_fast_ok 退回提前 return → 准入层段必红）。
+HOLE = dict(tag="② 重开准入漏洞（#106：hir_call_fast_ok 退回提前 return）+ 字符串字面量降不下去（S3 之后扫掠面上需要）",
             subs=[("                    if(!type_base(v->adt)||!hir_scalar_word(type_base(v->adt))) return 0;\n"
                    "                    continue;",
-                   "                    return type_base(v->adt)&&hir_scalar_word(type_base(v->adt));")])
+                   "                    return type_base(v->adt)&&hir_scalar_word(type_base(v->adt));"),
+                  ("        sym=hir_sym(hc,arena_strdup(&hc->pool,sb),w);", "        sym=NULL;")])
 NO_IR = dict(tag="③ 关掉 IR 路径（入口直接回退：覆盖率归零）",
              subs=[("hdid=gen_tree_body_via_hir(f->fx->fbody);", "hdid=0;")])
 

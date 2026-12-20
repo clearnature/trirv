@@ -13296,6 +13296,7 @@ static int hir_dot_chain_ok(Node *m){
 static int hir_expr_tree(Node *n){
     if(!n) return 0;
     if(n->k==N_NUM) return hir_leaf_ok(n);
+    if(n->k==N_STR) return n->s!=NULL;   /* W2.2-S3：字符串字面量（符号 __strocc_<strsym>，解析期已登记；降低见 hr_lower） */
     if(n->k==N_PREINC||n->k==N_POSTINC) return hir_incdec_val_ok(n);   /* RFC-M4-03：值位置 ++/--（条件位随之消解） */
     if(n->k==N_ASSIGN) return hir_compound_val_ok(n);   /* test66 小批：值位置复合赋值 */
     if(n->k==N_CALL) return hir_call_fast_ok(n);   /* F3-a-17 CALL-POS：表达式位置的调用 */
@@ -15173,6 +15174,19 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
     /* DEF-HIR-ADMIT-EARLYRET-01（2026-12-20）：入口判空——未支持的节点种类不得落进
      * 末尾的二元分支去对空子节点递归（此前字符串字面量就这样崩）。 */
     if(!n) return NULL;
+    if(n->k==N_STR){
+        /* W2.2-S3：字符串字面量 → H_SYM。符号名与旧路径叶子同形（__strocc_<o>，o = 解析期
+         * strings_collect 登记的 occurrence 下标，最终布局时同样改名映射）；ty = char *。
+         * 名字复制进 HIR 池（hir_sym 只存指针；不用 strdup——自举子集的在册例外只减不增）。
+         * 红锁 tests/hir_str_literal.py（22 种出现位置，宿主 / 模式 0 / IR 三列）。 */
+        char sb[64]; HirWord w; HirNode *sym;
+        memset(&w,0,sizeof w);
+        snprintf(sb,sizeof(sb),"__strocc_%d",n->strsym);
+        sym=hir_sym(hc,arena_strdup(&hc->pool,sb),w);
+        if(!sym||!sym->u.symref||!sym->u.symref->name) return NULL;
+        sym->ty=expr_type_adt(n);
+        return sym;
+    }
     if(n->k==N_NUM){
         HirWord w=hr_word_of(n->numw);
         return hir_const(hc,expr_type_adt(n),w);
