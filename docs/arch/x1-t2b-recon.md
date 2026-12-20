@@ -378,3 +378,55 @@ MEMBER 基址上仍是 C 前端的形态（风险 3 不成立，字节恒等）�
   但前端不报）。两处都改前端硬报错。红锁黄金 90 → 92 例（367/0）+ `HARD_ERRORS` 2 例。
 - 模式 0 给「基 i>0 自带多态基」的类发**两张**同址附加表（`class D : public VA, public C`（`C : public VB`）：`D_vt1` 路径 `[1]`、
   `D_vt3` 路径 `[1,0]`，内容相同、后写覆盖先写）。冗余但无错；X1 按 `l_extra_vts` 同序镜像以保字节恒等，不在此批处理。
+
+## 六⁵、T2-b-2b 开工前只读盘点（2026-12-20；段 38 推送之后、动手之前）
+
+对象：嵌套的带虚多基——附加虚表的挂点路径 ≥2 跳（`class D : public VA, public VB; class E : public D;` 的 `E_vt<seq>`，
+挂点 `[0, 1]`），以及 `dynamic_cast` helper 的 owner 形里「完整对象 → 目标子对象」≥1 跳的目标。只读；不动代码。
+
+**一、形态与现状**（6 个候选，模式 0 三面 + 裁决器，`tmp/x1gateneg/probe_2b.py`；ISANCESTOR 修复之后量的）
+
+| 形态 | 例 | 宿主 / VM | 裁决器回退的函数 |
+|---|---|---|---|
+| 嵌套虚根上 `this->fb()`（三跳 `F : E : D`，E 覆写） | `n2_vcall_three_hops` | 120 / 120 | `E_ctor`、`F_ctor` |
+| 嵌套虚根上带参虚调用（thunk 转发实参） | `n2_thunk_param_nested` | 60 / 60 | `E_ctor` |
+| 嵌套虚根上的 `typeid(*this)` | `n2_typeid_this_nested` | 3 / 3 | `E_ctor` |
+| 两张嵌套附加表（`E : D`、`F : D, VC` 各自的覆写） | `n2_two_nested_tables` | 85 / 85 | `E_ctor`、`F_ctor` |
+| `dynamic_cast<C*>(pb)`，目标经位 1 的间接基（两跳） | `n2_dcast_indirect_base` | 5 / 5 | `D_ctor`、`E_ctor`、`__dc_1` |
+| 同上三跳 + 一个本就命中的 `dynamic_cast<D*>` | `n2_dcast_three_hops` | 6 / 6 | `D_ctor`、`E_ctor`、`G_ctor`、`__dc_1`、`__dc_2` |
+
+读法：模式 0 的**语义**六个形态全对；回退只落在两处生成器发的文本上——ctor 的附加表接收者（`D_ctor` / `E_ctor` /
+`F_ctor` / `G_ctor`）和 `__dc_N` 里 owner 形的目标路径。这正是 2a 留下的两条 X1 拒收条款所对应的形态。
+
+**二、模式 0 要动的生成器（两处；n = 1 / nt = 1 的文本不变）**
+
+| 位置 | 现在（n ≥ 2） | 换成 |
+|---|---|---|
+| `cpp_lower_vtbl.c` `l_ctor_vset` 附加表接收者 | `((struct R *)&this_->__base.__base1)` | `((struct R *)l_sub_ptr("this_", path, n))`，不另加 `&` |
+| `cpp_lower_meta.c` `dc_result`（nt ≥ 2） | `&(full->__base.__base1)` | `l_sub_ptr(full, pt, nt)` |
+
+替换形态在 2a 盘点时已用生成器同款代码拼出来过裁决器（全 1）。**语料不受影响**：130 个降级 C 里带附加虚表的只有
+test44 / 45 / 53，嵌套混合链形态 0 处——换生成器后语料降级 C 应逐字节不变（`corpus_diff.sh` 验收）。
+
+**三、X1 要动的（三处，都是撤 / 补，不是新机制）**
+
+1. `cpp_ir_emit.c` `ir_class`：撤「嵌套附加虚表（T2-b-2b）」。
+2. `cpp_ir_stmt.c` `ir_dc_owner`：撤「owner 形的目标类不在完整对象偏移 0（T2-b-2b）」，nt ≥ 1 时在完整对象上接
+   `ir_path_subobj(f, full, kc, pt, nt)`（逐跳 MEMBER，镜像 `l_sub_ptr`）。
+3. ctor 附加表块 `ir_xvt_store` 已经走 `ir_path_subobj`（不省略零偏移跳），n ≥ 2 预期不需要改——实测为准。
+
+**四、是否需要新 IR 节点：不需要**（预期）。用的全是既有节点：MEMBER 链、CONV NONE、LOAD / STORE、SYM、GLOB、CALL；
+装载器规则 `hirl_member_ok` 自 T2-b-1 起就接受嵌套 STRUCT 行上的 MEMBER 链。不开 RFC-M4-04。若实现期发现装载器
+拒收或裁决器仍回退，停下按「X1 字节恒等契约三种不一致」归类后再定，不临时加节点。
+
+**五、堆预估：不触发**。2b 只动 `cpp/c`（生产者）与模式 0 的两处文本生成器，`cc/cc.c` 与 `--hir` 装载器不动——
+自举堆峰值 23,188,977 = 46.1% 不变（净增行 × 1,940 tryte/行 的估算是 cc.c 的账）。不到 48%，不启动堆预案评估。
+实现期若被迫动 cc.c（不应该），先停步重估。
+
+**六、验收面**：黄金 12 例从 X1 拒收翻为放行（6 个 `mb_*` 嵌套 + 4 个 `mv_*` 嵌套 + 2 个 ISANCESTOR 的 dynamic_cast），
+加上表里 6 个形态中不重复的 4 个新例；每个放行例进 `cpp_ir_dual` SYNTH（两轨字节 + 裁决器全走 HIR + 节点数）；
+语料降级 C 逐字节不变；门禁负例数字不变（两条条款不在 `cpp_ir_gate.c`）。
+
+**七、已知会把水搅浑的两件事**：① 模式 0 给「位 i>0 基自带多态基」的类发两张同址附加表（`D_vt1` 路径 `[1]`、
+`D_vt3` 路径 `[1,0]`），冗余但无错——X1 按 `l_extra_vts` 同序镜像以保字节恒等，不在这批清理；② thunks 的形状不随
+嵌套变（`this_` 是挂点子对象的指针，`__owner` 在挂点虚根的头字段里），但要以实测为准。
