@@ -5,17 +5,32 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* 派生→基指针转换（T2-b-0，DEF-MB-UPCAST-PTR-01 / DEF-MB-INDIRECT-UPCAST-01）：
+/* 派生→基转换（T2-b-0，DEF-MB-UPCAST-PTR-01 / DEF-MB-INDIRECT-UPCAST-01）：
  * sema 在转换点（初始化 / 赋值 / 实参 / return / 具名强转 / 指针比较 / ctor 实参）
  * 给源节点记了基路径（up_n>0，必含非零跳）——求值源后取基子对象地址。
  * &obj 是对象形（.，沿 operand 走）；类指针 / 类引用是指针形（->）。
+ * T2-b-0b：对象左值源（对象名 / *p / 成员）沿自身走对象形；this 的静态类型虽是
+ * 对象类型，降级里是指针 this_，仍走指针形。
  * 全零路径（位 0 链）不注记：零调整文本逐字节不变。 */
 char *l_upcast_expr(Node *e, LowerCtx *c) {
     if (e->k == NK_UN && e->s && !strcmp(e->s, "&"))
-        return lo_printf("&(%s)",
-                         l_hop_text(l_expr_core(e->a, c, 0), e->up_path, e->up_n, 0));
-    return lo_printf("&(%s)",
-                     l_hop_text(l_expr_core(e, c, 1), e->up_path, e->up_n, 1));
+        return l_obj_addr(l_expr_core(e->a, c, 0), e->up_path, e->up_n);
+    int obj = e->k != NK_THIS && e->sty && type_kind(e->sty) == TY_STRUCT;
+
+    if (!obj)
+        return l_sub_addr(l_expr_core(e, c, 1), e->up_path, e->up_n);
+    /* 对象左值（T2-b-0b）：*p 与 &(*p).__base 同 &p->__base——沿操作数走指针形；
+     * 其余取址见 l_obj_addr（`&(x.__base)` / `(&(&x.__base)->__base1)` / `(&x.m)->__base`）。 */
+    if (e->k == NK_UN && e->s && !strcmp(e->s, "*"))
+        return l_sub_addr(l_expr_core(e->a, c, 1), e->up_path, e->up_n);
+    return l_obj_addr(l_expr_core(e, c, 0), e->up_path, e->up_n);
+}
+
+/* 取地址语境（引用形参实参 / 引用声明 / 引用返回）的表达式：带基路径注记的节点经
+ * l_expr 已是基子对象地址形 `&(x.__base…)`，不再包 &（T2-b-0b）。 */
+char *l_addr_expr(Node *e, LowerCtx *c) {
+    if (e && e->up_n > 0) return l_expr(e, c, 0);
+    return lo_printf("&(%s)", l_expr(e, c, 0));
 }
 
 char *l_expr(Node *e, LowerCtx *c, int want_ref) {
@@ -64,16 +79,17 @@ char *l_expr_core(Node *e, LowerCtx *c, int want_ref) {
             int all0 = 1;
             for (int i = 0; i < np; i++) if (path[i]) all0 = 0;
             if (!strcmp(form, "this_") && all0 && owner && c->cls) {
-                /* this->跨类成员 cast 一致（Python 用 raw owner——逐字对齐） */
-                form = lo_printf("(%sstruct %s *)this_",
+                /* this->跨类成员 cast 一致（Python 用 raw owner——逐字对齐）。
+                 * DEF-LOWER-THISARROW-01（T2-b-0b）：cast 须整体括起——此前发 `(struct A *)this_`，
+                 * 拼上 `->m` 成了 `(struct A *)this_->m`（C 里按 `cast(this_->m)` 解析，派生类没有该
+                 * 成员，trirv_cc 报 unknown member；宿主编译器同）。隐式成员那条路径一直是双括号。 */
+                form = lo_printf("((%sstruct %s *)this_)",
                                  c->is_const ? "const " : "", owner);
             } else if (ptr) {
                 /* 指针接收者：先走到子对象再取址单箭头（trirv_cc 不支持 ->x.y
-                 * 混合链作成员基表达式——(&m)->f 单箭头形态） */
-                form = lo_printf("(&%s->%s", form, l_base_hop(path[0]));
-                for (int i = 1; i < np; i++)
-                    form = lo_printf("%s.%s", form, l_base_hop(path[i]));
-                form = lo_printf("%s)", form);
+                 * 混合链作成员基表达式——(&m)->f 单箭头形态）；T2-b-0b：多跳逐层
+                 * `(&(&p->__base)->__base1)`（C 前端 HIR 路径同样只认单箭头） */
+                form = lo_strdup(l_sub_ptr(form, path, np));
             } else {
                 for (int i = 0; i < np; i++)
                     form = lo_printf("%s.%s", form, l_base_hop(path[i]));

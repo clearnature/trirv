@@ -182,10 +182,23 @@ char *l_stmts(Node *body, LowerCtx *c, int is_const) {
     return out;
 }
 
-char *l_value_args(Node *args, LowerCtx *c) {
+/* 值位实参（ctor / new 调用），按形参类型判（T2-b-0b，DEF-CTOR-REFARG-01）：
+ *   引用形参 + 左值对象实参 → 取地址（l_addr_expr：带基路径注记的已是子对象地址）；
+ *   引用形参 + 引用本体     → 直传存储名；其余 → 取值。
+ * 此前一律取值：引用形参收左值对象时降级成传结构体（`X_ctor(&x, a)`）——不是合法 C，
+ * trirv_cc 按「struct 实参传地址」碰巧接受，宿主编译器拒收。 */
+char *l_value_args(Node *args, Node *sig, LowerCtx *c) {
     char *out = lo_strdup("");
-    for (Node *a = args; a; a = a->next) {
-        char *p = l_expr(a, c, 0);
+    Node *pp = sig ? sig->items : NULL;
+
+    for (Node *a = args; a; a = a->next, pp = pp ? pp->next : NULL) {
+        int pref = pp && pp->ty && ctype_is_ref(pp->ty);
+        int aref = a->sty && ctype_is_ref(a->sty);
+        char *p;
+
+        if (pref && !aref) p = l_addr_expr(a, c);
+        else if (pref && aref) p = l_expr(a, c, 1);
+        else p = l_expr(a, c, 0);
         out = out[0] ? lo_printf("%s, %s", out, p) : p;
     }
     return out;
@@ -212,7 +225,7 @@ static char *hoist_pre(Node *s, LowerCtx *c) {
         if (e->sty && type_kind(e->sty) == TY_STRUCT) {
             if (e->k == NK_FREECALL && e->sig && e->sig->k == NK_CTOR) {
                 char *cf = l_flat(e->s);
-                char *args = l_value_args(e->items, c);
+                char *args = l_value_args(e->items, e->sig, c);
                 part = lo_printf("struct %s %s; %s(&%s, %s);", cf, tn,
                                  l_ctor_fname(e->s, e->sig), tn, args);
             } else {
@@ -222,7 +235,7 @@ static char *hoist_pre(Node *s, LowerCtx *c) {
             }
         } else if (e->k == NK_NEW) {
             char *cf = l_flat(e->s);
-            char *args = l_value_args(e->items, c);
+            char *args = l_value_args(e->items, e->sig, c);
             char *alloc = l_alloc_expr(cf);
             char *ctor = e->sig
                 ? (args[0] ? lo_printf(" %s(%s, %s);", l_ctor_fname(e->s, e->sig), tn, args)
@@ -258,7 +271,7 @@ char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
             if (s->a && s->a->sty && ctype_is_ref(s->a->sty))
                 rhs = l_expr(s->a, c, 1);
             else
-                rhs = lo_printf("&(%s)", l_expr(s->a, c, 0));
+                rhs = l_addr_expr(s->a, c);
             return lo_printf("%s *%s = %s;", ptc, s->s, rhs);
         }
         char *base;
@@ -272,7 +285,7 @@ char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
         if (!s->a) return lo_printf("%s%s %s;", cpre, base, s->s);
         if (s->ty && type_kind(s->ty) == TY_PTR && s->a->k == NK_NEW) {
             char *cf = l_flat(s->a->s);
-            char *args = l_value_args(s->a->items, c);
+            char *args = l_value_args(s->a->items, s->a->sig, c);
             char *alloc = l_alloc_expr(cf);
             /* T2-b-0：new 的结果直接上转到位 i>0 基——完整类型先落临时 __new_<var>
              * （ctor 调在临时上），再取子对象给声明变量 */
@@ -282,9 +295,9 @@ char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
                            : lo_printf(" %s(%s);", l_ctor_fname(s->a->s, s->a->sig), var))
                 : lo_strdup("");
             if (s->a->up_n > 0)
-                return lo_printf("struct %s *%s = %s;%s %s %s = &(%s);", cf, var, alloc,
+                return lo_printf("struct %s *%s = %s;%s %s %s = %s;", cf, var, alloc,
                                  ctor, l_type_c(s->ty), s->s,
-                                 l_hop_text(var, s->a->up_path, s->a->up_n, 1));
+                                 l_sub_addr(var, s->a->up_path, s->a->up_n));
             return lo_printf("struct %s *%s = %s;%s", cf, s->s, alloc, ctor);
         }
         char *val = l_expr(s->a, c, 0);
@@ -296,7 +309,7 @@ char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
         char *cf = l_flat(s->s);
         const char *store = s->mname ? s->mname : s->s2;
         l_store_declare(c, s->s2, store);
-        char *args = l_value_args(s->items, c);
+        char *args = l_value_args(s->items, s->sig, c);
         char *call = args[0]
             ? lo_printf("%s(&%s, %s);", l_ctor_fname(s->s, s->sig), store, args)
             : lo_printf("%s(&%s);", l_ctor_fname(s->s, s->sig), store);
@@ -369,7 +382,7 @@ char *l_stmt1(Node *s, LowerCtx *c, int is_const) {
         sema_sc_declare(c->sc, s->s2, s->ty);
         if (s->a && s->a->k == NK_FREECALL && s->a->sig &&
             s->a->sig->k == NK_CTOR) {
-            char *args = l_value_args(s->a->items, c);
+            char *args = l_value_args(s->a->items, s->a->sig, c);
             copyinit_reg(s, c);
             return lo_printf("struct %s %s; %s(&%s, %s);", cf, s->s2,
                              l_ctor_fname(s->s, s->a->sig), s->s2, args);
@@ -408,7 +421,7 @@ char *l_ret_stmt(Node *s, LowerCtx *c) {
     const char *rty;
     if (c->method && c->method->ty && ctype_is_ref(c->method->ty)) {
         rexpr = (s->a->sty && ctype_is_ref(s->a->sty))
-            ? l_expr(s->a, c, 1) : lo_printf("&(%s)", l_expr(s->a, c, 0));
+            ? l_expr(s->a, c, 1) : l_addr_expr(s->a, c);
         rty = l_render_ret(c->method->ty);
     } else {
         rexpr = l_expr(s->a, c, 0);

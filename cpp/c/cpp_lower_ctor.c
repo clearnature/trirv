@@ -10,6 +10,7 @@
  *   含循环/switch 内——照常回到这里执行子对象析构）。
  * · ctor 重载命名：首个非拷贝 ctor 沿用 <T>_ctor，其余 <T>_ctor<n>。 */
 #include "cpp_lower.h"
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -107,6 +108,48 @@ char *l_hop_text(const char *x, const int *path, int n, int is_ptr) {
     return form;
 }
 
+/* 指针 x 沿基路径 n 跳后的子对象**指针表达式**（带外层括号，T2-b-0b，单箭头形态）：
+ * n=1 → `(&x->h1)`；n=2 → `(&(&x->h1)->h2)`。C 前端 HIR 路径只认每一跳一个 `->`——
+ * 混合链 `x->h1.h2`（值位 / 取址位）都回退旧路径（裁决器实测）；X1 直出的结构前提是
+ * 降级 C 全部走 HIR 路径，所以指针型子对象路径一律发这个形态。 */
+char *l_sub_ptr(const char *x, const int *path, int n) {
+    char *form = lo_strdup(x);
+    for (int i = 0; i < n; i++)
+        form = lo_printf("(&%s->%s)", form, l_base_hop(path[i]));
+    return form;
+}
+
+/* 指针 x 的基子对象地址：n=1 沿用 `&(x->h1)`（既有文本不变）；n≥2 即子对象指针表达式 */
+char *l_sub_addr(const char *x, const int *path, int n) {
+    if (n == 1) return lo_printf("&(%s->%s)", x, l_base_hop(path[0]));
+    return l_sub_ptr(x, path, n);
+}
+
+/* 指针 x 的基子对象的成员访问：`(&x->h1)->m`（与显式指针接收者既有文本相同） */
+char *l_sub_member(const char *x, const int *path, int n, const char *m) {
+    return lo_printf("%s->%s", l_sub_ptr(x, path, n), m);
+}
+
+static int l_is_ident(const char *x) {
+    if (!(isalpha((unsigned char)x[0]) || x[0] == '_')) return 0;
+    for (const char *p = x; *p; p++)
+        if (!(isalnum((unsigned char)*p) || *p == '_')) return 0;
+    return 1;
+}
+
+/* 对象左值 x（文本）沿基路径 n 跳的子对象**地址**（T2-b-0b）：C 前端 HIR 路径的取址
+ * 判据只收 `&变量.成员` 一层点号（更深的点号链取址回退；值位深点号链不限）。
+ * n=1 → `&(x.h1)`（既有文本不变）；n≥2 → 首跳点号、其后逐箭头 `(&(&x.h1)->h2)`；
+ * x 本身是复合左值（x.m / p->m）→ 先 `(&x)` 再逐箭头。 */
+char *l_obj_addr(const char *x, const int *path, int n) {
+    if (n <= 0) return lo_strdup(x);
+    if (l_is_ident(x)) {
+        if (n == 1) return lo_printf("&(%s.%s)", x, l_base_hop(path[0]));
+        return l_sub_ptr(lo_printf("(&%s.%s)", x, l_base_hop(path[0])), path + 1, n - 1);
+    }
+    return l_sub_ptr(lo_printf("(&%s)", x), path, n);
+}
+
 /* 对象访问继承成员：声明类 owner ≠ 对象静态类 → 槽位下标序列；直达成员/不可
  * 判定=0。（2026-12-05：此前 d.u / p->u 直发成员名——基类成员不在派生 struct
  * 的直接槽位，trirv_cc 报 unknown member。） */
@@ -158,11 +201,11 @@ static char *init_stair(const SubObj *staged, int ns) {
  * 各自守卫）→ 守卫下构造/赋值 → 非平凡子对象完成则进度 +1（独立守卫：构造
  * 自身抛出时不计完成）→ 检查点（展开已完成子对象并返回）。 */
 static char *init_step_text(const char *fname, const char *recv,
-                            const char *scalar, Node *args, LowerCtx *c,
+                            const char *scalar, Node *args, Node *sig, LowerCtx *c,
                             int stage, const char *stair) {
     char *rargs = NULL;
     if (!c->eh_flag) {
-        rargs = l_value_args(args, c);
+        rargs = l_value_args(args, sig, c);
         return scalar ? lo_printf("this_->%s = %s;", scalar, rargs)
                       : lo_printf("%s(%s%s);", fname, recv,
                                   rargs[0] ? lo_printf(", %s", rargs) : "");
@@ -173,7 +216,7 @@ static char *init_step_text(const char *fname, const char *recv,
             char *v;
             pre = l_eh_cat(pre, l_eh_eval(a, c, &v));
         }
-    rargs = l_value_args(args, c);
+    rargs = l_value_args(args, sig, c);
     char *call = scalar ? lo_printf("this_->%s = %s;", scalar, rargs)
                         : lo_printf("%s(%s%s);", fname, recv,
                                     rargs[0] ? lo_printf(", %s", rargs) : "");
@@ -255,7 +298,7 @@ void l_emit_ctors(Sema *S, Node *cd, Scope *root) {
                 stage = has_dtor(st->s2) ? ++n_stg : 0;
             }
             char *one = init_step_text(fname, recv, st->f1 == SP_SCALAR ? st->s : NULL,
-                                       st->items, &ec, stage, stair);
+                                       st->items, st->sig, &ec, stage, stair);
             sub_txt = join_list(sub_txt, one);
         }
         int ntmp = 0;

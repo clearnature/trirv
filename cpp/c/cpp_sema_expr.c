@@ -256,7 +256,9 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
         CType *rt = sema_check_expr(S, e->b, sc, is_const);
         sema_ptr_int_guard(S, lt, rt, e->b);
         sema_const_obj_guard(S, e->a);
-        sema_note_upcast(S, e->b, lt);
+        /* T2-b-0b：sema_note_upcast 起也认引用目标与对象型源；赋值位维持原口径——
+           只在左值是指针时注记（引用左值的赋值是经引用写对象，不是重新绑定） */
+        if (type_kind(lt) == TY_PTR) sema_note_upcast(S, e->b, lt);
         if (is_const && (e->a->k == NK_MEMBER ||
                          (e->a->k == NK_ID && e->a->ref_kind == RK_MEMBER)))
             sema_error("K1", "const 方法内写成员");

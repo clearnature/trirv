@@ -42,7 +42,7 @@ char *l_eh_hoist_pre(Node *s, LowerCtx *c) {
                         char *v;
                         pre = l_eh_cat(pre, l_eh_eval(a, c, &v));
                     }
-                char *args = l_value_args(e->items, c);
+                char *args = l_value_args(e->items, e->sig, c);
                 commit = lo_printf("%s(&%s%s);", l_ctor_fname(e->s, e->sig), tn,
                                    args[0] ? lo_printf(", %s", args) : "");
             } else {                          /* 调用结果对象：栈临时+结构体赋值 */
@@ -60,7 +60,7 @@ char *l_eh_hoist_pre(Node *s, LowerCtx *c) {
                     char *v;
                     pre = l_eh_cat(pre, l_eh_eval(a, c, &v));
                 }
-            char *args = l_value_args(e->items, c);
+            char *args = l_value_args(e->items, e->sig, c);
             char *parts = l_eh_guard(lo_printf("%s = %s;", tn, l_alloc_expr(cf)));
             if (e->sig) {
                 char *cc = lo_printf("%s(%s%s);", l_ctor_fname(e->s, e->sig), tn,
@@ -222,7 +222,7 @@ char *l_eh_stmt(Node *s, LowerCtx *c, int is_const) {
                     char *v;
                     pre = l_eh_cat(pre, l_eh_eval(a, c, &v));
                 }
-            char *args = l_value_args(init->items, c);
+            char *args = l_value_args(init->items, init->sig, c);
             const char *tail = args[0] ? lo_printf(", %s", args) : "";
             char *parts = l_eh_guard(lo_printf("%s = %s;", s->s, l_alloc_expr(cf)));
             if (init->sig) {
@@ -262,7 +262,7 @@ char *l_eh_stmt(Node *s, LowerCtx *c, int is_const) {
                 char *v;
                 pre = l_eh_cat(pre, l_eh_eval(a, c, &v));
             }
-        char *args = l_value_args(s->items, c);
+        char *args = l_value_args(s->items, s->sig, c);
         char *call = lo_printf("%s(&%s%s);", l_ctor_fname(s->s, s->sig), store,
                                args[0] ? lo_printf(", %s", args) : "");
         ClassInfo *info = sema_find_class(GS, s->s);
@@ -300,7 +300,7 @@ char *l_eh_stmt(Node *s, LowerCtx *c, int is_const) {
                     char *v;
                     pre = l_eh_cat(pre, l_eh_eval(a, c, &v));
                 }
-            char *args = l_value_args(init->items, c);
+            char *args = l_value_args(init->items, init->sig, c);
             commit = lo_printf("%s(&%s, %s);", l_ctor_fname(s->s, init->sig),
                                s->s2, args);
         } else {

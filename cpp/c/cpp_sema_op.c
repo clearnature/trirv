@@ -170,19 +170,37 @@ static void note_base_path(Sema *S, Node *rhs, const char *from, const char *to)
     rhs->up_base = path[0];
 }
 
-/* 派生→基指针转换的子对象路径注记（T2-b-0；原 0.0.43 只认 &obj 直接基位）。
- * lt = 目标类指针；rhs = 源表达式——&obj / 类指针值 / 类引用（降级里同是
- * 指针）。路径全零（位 0 链）= 零调整，不注记：降级文本与此前逐字节相同。 */
+/* 派生→基的子对象路径注记（T2-b-0；原 0.0.43 只认 &obj 直接基位）。
+ * lt = 目标类指针 / 目标类引用（降级里同是指针）；rhs = 源表达式。
+ * 路径全零（位 0 链）= 零调整，不注记：降级文本与此前逐字节相同。
+ * T2-b-0b：源不再限于指针 / 引用——对象左值（this、对象名、*p、成员）用作基类指针 /
+ * 引用时同样注记（降级 `&(x.__base…)`）。此前 `this` 的静态类型是对象类型，
+ * sema_note_upcast 对它直接返回：`takeB(this)`、`return this;`（基指针返回类型）、
+ * 成员初始化清单 `pb(this)` 全部漏注记（DEF-MB-THIS-ARG-01 / THIS-RET-01 /
+ * MEMBERINIT-ARG-01）。指针源只对指针目标注记（指针传给引用形参不在此列）。 */
 void sema_note_upcast(Sema *S, Node *rhs, CType *lt) {
     if (!rhs || !lt || !rhs->sty) return;
-    if (type_kind(lt) != TY_PTR) return;
-    CType *pt = ctype_pointee(lt);
+    int lt_ptr = type_kind(lt) == TY_PTR;
+    CType *pt = (lt_ptr || ctype_is_ref(lt)) ? ctype_pointee(lt) : NULL;
+
     if (!pt || type_kind(pt) != TY_STRUCT) return;
     CType *rt = rhs->sty;
-    if (type_kind(rt) != TY_PTR && !ctype_is_ref(rt)) return;
-    CType *robj = ctype_pointee(rt);
-    if (!robj || type_kind(robj) != TY_STRUCT) return;
-    note_base_path(S, rhs, ctype_name(robj), ctype_name(pt));
+    const char *from = NULL;
+
+    if (type_kind(rt) == TY_PTR) {
+        if (!lt_ptr) return;
+        CType *robj = ctype_pointee(rt);
+
+        if (robj && type_kind(robj) == TY_STRUCT) from = ctype_name(robj);
+    } else if (ctype_is_ref(rt)) {
+        CType *robj = ctype_pointee(rt);
+
+        if (robj && type_kind(robj) == TY_STRUCT) from = ctype_name(robj);
+    } else if (type_kind(rt) == TY_STRUCT) {
+        from = ctype_name(rt);
+    }
+    if (!from) return;
+    note_base_path(S, rhs, from, ctype_name(pt));
 }
 
 /* 两侧类指针的二 / 关系运算（T2-b-0，DEF-MB-CMPPTR-01）：相关类时派生侧
@@ -285,6 +303,9 @@ void sema_check_args(Sema *S, Node *args, Node *meth, Scope *sc,
             else if (a->lval) a->bind = BIND_ADDR;
             else if (ctype_is_const(ctype_pointee(pty))) a->bind = BIND_MAT;
             else sema_error("N8", "非 const 引用形参绑定临时量——C++ 法：非常量左值引用不延寿，保持拒绝");
+            /* T2-b-0b（DEF-MB-REFBIND-01）：基类引用绑定派生类对象 / 派生类引用——
+             * 位 i>0 基要传子对象地址，此前原样传完整对象（读成位 0 基的成员） */
+            sema_note_upcast(S, a, pty);
         } else if (type_kind(pty) == TY_STRUCT) {
             sema_guard_value_class_param(S, pty, pp->s);
             sema_guard_base_slice(S, pty, a);   /* T2-b-0：位 i>0 基切片=E0 */

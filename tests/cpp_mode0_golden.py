@@ -288,7 +288,117 @@ CASES = [
      "class E : public D { public: int fb() { return 40; } };\n"
      "int main() { E e; VB* pb = &e; return pb->fb(); }\n",
      40),
+
+    # ---- T2-b-0b（2026-12-20）：this / 对象左值用作基类指针 / 引用的位置 ----
+    # T2-b-0 的注记点只认指针 / 引用源，而 this 的静态类型是对象类型（ctype_class）——sema_note_upcast
+    # 对它直接返回。位置矩阵探针（探针先于实现）核出四面，两轨此前字节相同但都算错：
+    #   DEF-MB-THIS-ARG-01        takeB(this)：实参原样传完整对象
+    #   DEF-MB-THIS-RET-01        B* asB() { return this; }：降级 C 指针类型不兼容，编不出
+    #   DEF-MB-MEMBERINIT-ARG-01  成员初始化清单 pb(this)：不调偏移
+    #   DEF-MB-REFBIND-01         基类引用绑定派生类对象 / *p / *this、基类引用返回：读成位 0 基的成员
+    ("mb_this_arg",
+     "class A { public: int a; A(int v) : a(v) {} };\nclass B { public: int b; B(int v) : b(v) {} };\n"
+     "int takeB(B* p) { return p->b; }\n"
+     "class E : public A, public B { public: E() : A(10), B(20) {} int passThis() { return takeB(this); } };\n"
+     "int main() { E e; return e.passThis(); }\n",
+     20),          # b = 20（此前传完整对象，读到位 0 的 a = 10）
+    ("mb_return_this",
+     "class A { public: int a; A(int v) : a(v) {} };\nclass B { public: int b; B(int v) : b(v) {} };\n"
+     "class E : public A, public B { public: E() : A(10), B(20) {} B* asB() { return this; } };\n"
+     "int main() { E e; return e.asB()->b; }\n",
+     20),          # b = 20（此前降级 C `struct B *f(struct E *this_) { return this_; }` 编不出）
+    ("mb_member_init_this",
+     "class A { public: int a; A(int v) : a(v) {} };\nclass B { public: int b; B(int v) : b(v) {} };\n"
+     "class F : public A, public B { public: B* pb; A* pa; F() : A(1), B(2), pb(this), pa(this) {} };\n"
+     "int main() { F f; return f.pb->b * 10 + f.pa->a; }\n",
+     21),          # 2 * 10 + 1（此前 pb 指向完整对象：1 * 10 + 1 = 11）
+    ("mb_ref_bind_obj",
+     "class A { public: int a; A(int v) : a(v) {} };\nclass B { public: int b; B(int v) : b(v) {} };\n"
+     "class D : public A, public B { public: D(int v) : A(v), B(v + 1) {} };\n"
+     "int useB(B& r) { return r.b; }\n"
+     "int main() { D ob(3); return useB(ob); }\n",
+     4),           # b = 3 + 1（此前绑到完整对象，读到 a = 3）
+    ("mb_ref_bind_deref",
+     "class A { public: int a; A(int v) : a(v) {} };\nclass B { public: int b; B(int v) : b(v) {} };\n"
+     "class D : public A, public B { public: D(int v) : A(v), B(v + 1) {} };\n"
+     "int useB(B& r) { return r.b; }\n"
+     "int main() { D ob(3); D* pd = &ob; return useB(*pd); }\n",
+     4),           # b = 4
+    ("mb_ref_bind_this",
+     "class A { public: int a; A(int v) : a(v) {} };\nclass B { public: int b; B(int v) : b(v) {} };\n"
+     "int useB(B& r) { return r.b; }\n"
+     "class E : public A, public B { public: E() : A(10), B(20) {} int viaRef() { return useB(*this); } };\n"
+     "int main() { E e; return e.viaRef(); }\n",
+     20),          # b = 20
+    ("mb_ref_return_this",
+     "class A { public: int a; A(int v) : a(v) {} };\nclass B { public: int b; B(int v) : b(v) {} };\n"
+     "class E : public A, public B { public: E() : A(10), B(20) {} B& selfB() { return *this; } };\n"
+     "int main() { E e; return e.selfB().b; }\n",
+     20),          # b = 20
+    ("mb_ctor_ref_params",
+     "class A { public: int a; A(int v) : a(v) {} };\nclass B { public: int b; B(int v) : b(v) {} };\n"
+     "class D : public A, public B { public: D(int v) : A(v), B(v + 1) {} };\n"
+     "class G { public: int s; G(B& b, A& a) : s(b.b * 10 + a.a) {} };\n"
+     "int main() { D d(3); G g(d, d); return g.s; }\n",
+     43),          # 4 * 10 + 3
+    ("mb_new_ctor_this",
+     "class A { public: int a; A(int v) : a(v) {} };\nclass B { public: int b; B(int v) : b(v) {} };\n"
+     "class E : public A, public B { public: B* pb; E() : A(7), B(8), pb(this) {} };\n"
+     "int main() { E* pe = new E(); int r = pe->pb->b; delete pe; return r; }\n",
+     8),           # b = 8
+
+    # ---- X1 镜像期的位置矩阵探针核出的其余形态（模式 0 本来就对；X1 侧的错编 / 拒收见
+    # docs/arch/x1-t2b-recon.md §六″）。手算在行尾；宿主两面复核 ----
+    ("mb_new_decl_upcast",
+     "class A { public: int a; A(int v) : a(v) {} };\nclass B { public: int b; B(int v) : b(v) {} };\n"
+     "class D : public A, public B { public: D(int v) : A(v), B(v + 1) {} };\n"
+     "int main() { B* pb = new D(4); int r = pb->b; return r; }\n",
+     5),           # 4 + 1
+    ("mb_new_paren_member",
+     "class A { public: int a; A(int v) : a(v) {} };\nclass B { public: int b; B(int v) : b(v) {} };\n"
+     "class D : public A, public B { public: D(int v) : A(v), B(v + 1) {} };\n"
+     "int main() { int r = (new D(4))->b; return r; }\n",
+     5),           # 4 + 1
+    ("mb_dtor_base1_only",
+     "int g = 0;\nclass A { public: int a; };\nclass B { public: ~B() { g = g * 10 + 2; } };\n"
+     "class D : public A, public B { public: ~D() { g = g * 10 + 3; } };\n"
+     "int main() { { D obj; } return g; }\n",
+     32),          # (0 * 10 + 3) * 10 + 2：位 0 基无析构，只有位 1 基
+    ("mb_dtor_three",
+     "int g = 0;\nclass A { public: ~A() { g = g * 3 + 1; } };\nclass B { public: ~B() { g = g * 3 + 2; } };\n"
+     "class C { public: ~C() { g = g * 3 + 3; } };\n"
+     "class D : public A, public B, public C { public: ~D() { g = g * 3 + 4; } };\n"
+     "int main() { { D obj; } return g; }\n",
+     142),         # ((4 * 3 + 3) * 3 + 2) * 3 + 1 = 142：体 → C → B → A 逆序
+    ("mb_three_levels",
+     "class A { public: int a; A(int v) : a(v) {} };\nclass B { public: int b; B(int v) : b(v) {} };\n"
+     "class C : public A, public B { public: int c; C(int v) : A(v), B(v + 1), c(v + 2) {} };\n"
+     "class E { public: int e; E(int v) : e(v) {} };\n"
+     "class F : public C, public E { public: int f; F(int v) : C(v), E(v + 3), f(v + 4) {} };\n"
+     "int main() { F ob(1); A* pa = &ob; B* pb = &ob; E* pe = &ob;"
+     " return pa->a * 1000 + pb->b * 100 + pe->e * 10 + ob.f + ob.c; }\n",
+     224),         # 1000 + 200 + 40 + 5 + 3 = 1248，exit 取低 8 位 = 224
+    ("mb_cmp_in_if",
+     "class A { public: int a; A(int v) : a(v) {} };\nclass B { public: int b; B(int v) : b(v) {} };\n"
+     "class D : public A, public B { public: D(int v) : A(v), B(v + 1) {} };\n"
+     "int main() { D ob(3); B* pb = &ob; if (pb == &ob) return pb->b; return 0; }\n",
+     4),           # pb == &ob 成立（&ob 上转到 B 子对象）→ b = 4；比较错则 0
+    ("mb_ptr_param_addr",
+     "class A { public: int a; A(int v) : a(v) {} };\nclass B { public: int b; B(int v) : b(v) {} };\n"
+     "class D : public A, public B { public: D(int v) : A(v), B(v + 1) {} };\n"
+     "int takeB(B* p) { return p->b; }\n"
+     "int main() { D ob(3); return takeB(&ob); }\n",
+     4),           # b = 4
+    # DEF-LOWER-THISARROW-01：显式 `this->` 访问继承成员——cast 少一层括号，降级成 `(struct C *)this_->p`
+    # （C 按 cast(this_->p) 解析，派生类没有该成员，编不出；单继承即有）。位 i>0 基此前已是单箭头形态。
+    ("mb_this_arrow_member",
+     "class A { public: int a; };\nclass B { public: int b; int gb() { return b * 10; } };\n"
+     "class D : public A, public B { public: int d;\n"
+     "    int f() { this->b = 5; this->d = 6; return this->b + this->d + this->gb(); } };\n"
+     "int main() { D ob; return ob.f(); }\n",
+     61),          # 5 + 6 + 50
 ]
+
 
 # 止血例：(名字, 源码, 必须出现的 E0 理由片段)。位 i>0 基的类值切片要连偏移一起拷，未实现。
 REJECTS = [
@@ -417,6 +527,7 @@ def main():
     with ThreadPoolExecutor(max_workers=_bootstrap.inner_jobs()) as ex:
         results = list(ex.map(one, CASES))
 
+    x1_admitted = []
     for name, want, e_vm, e_hpp, e_lc, x1_ok, x1_diag, diag in results:
         tri = "vm=%s 宿主C++=%s 宿主降级C=%s" % (e_vm, e_hpp, e_lc)
         check("① %s：VM exit == 手算 %d" % (name, want), e_vm == want, tri + "  " + diag)
@@ -445,7 +556,7 @@ def main():
               (r.stderr or "").strip()[-200:])
 
     n_case = len(CASES)
-    print("模式 0 多基红锁（X1-T2-b-0）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
+    print("模式 0 多基红锁（X1-T2-b-0 / 0b）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
     return 0 if all(rows) else 1
 
 

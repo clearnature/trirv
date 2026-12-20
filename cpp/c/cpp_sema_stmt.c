@@ -249,9 +249,10 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
         break;
     case NK_RETURN:
         if (s->a) sema_check_expr(S, s->a, sc, is_const);
-        /* T2-b-0：return 派生指针给基指针返回类型——取基子对象（位 i>0 偏移） */
+        /* T2-b-0：return 派生指针给基指针返回类型——取基子对象（位 i>0 偏移）；
+         * T2-b-0b：基类引用返回类型同样注记（return *this; / return ob;） */
         if (s->a && S->cur_method && S->cur_method->ty &&
-            type_kind(S->cur_method->ty) == TY_PTR)
+            (type_kind(S->cur_method->ty) == TY_PTR || ctype_is_ref(S->cur_method->ty)))
             sema_note_upcast(S, s->a, S->cur_method->ty);
         check_return(S, S->cur_method, s->a);
         break;

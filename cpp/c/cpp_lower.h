@@ -142,7 +142,12 @@ const char *l_base_hop(int i);
 int l_path_shifted(const int *path, int n);
 int l_dc_needs_owner(Sema *S, const char *src, const char *tgt, const char *kc);
 char *l_hop_text(const char *x, const int *path, int n, int is_ptr);
+char *l_sub_ptr(const char *x, const int *path, int n);      /* 指针沿基路径的子对象指针表达式（单箭头） */
+char *l_sub_addr(const char *x, const int *path, int n);     /* 指针的基子对象地址 */
+char *l_sub_member(const char *x, const int *path, int n, const char *m); /* 指针的基子对象成员访问 */
+char *l_obj_addr(const char *x, const int *path, int n);       /* 对象左值的基子对象地址（首跳点号其后箭头） */
 char *l_upcast_expr(Node *e, LowerCtx *c);      /* 派生→基指针转换（cpp_lower_expr.c） */
+char *l_addr_expr(Node *e, LowerCtx *c);        /* 取地址语境：带基路径注记的节点不再包 & */
 char *l_expr_core(Node *e, LowerCtx *c, int want_ref);   /* l_expr 的本体（不含上转包裹） */
 int l_member_base_path(Sema *S, Node *e, int *out, int cap);
 
@@ -161,7 +166,7 @@ char *l_stmts(Node *body, LowerCtx *c, int is_const);
 char *l_stmt(Node *s, LowerCtx *c, int is_const);
 char *l_stmt1(Node *s, LowerCtx *c, int is_const);          /* 非 EH 路径/EH 回退 */
 char *l_body_scope(Node *s, LowerCtx *c, int is_const, int brk, int cont);
-char *l_value_args(Node *args, LowerCtx *c);
+char *l_value_args(Node *args, Node *sig, LowerCtx *c); /* 值位实参：引用形参收左值对象取地址 */
 char *l_ret_stmt(Node *s, LowerCtx *c);
 
 /* ---- tu ---- */
