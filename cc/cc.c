@@ -15302,12 +15302,17 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         LocVar *lv=findloc(n->s);
         if(lv){
             HirNode *loc;
-            /* F3-a-29 ARRAY-DECAY：局部数组名退化为首地址（H_FRAME；ty 指向数组类型本身，T11 槽校验）。 */
+            /* F3-a-29 ARRAY-DECAY：局部数组名退化为首元素地址（H_FRAME）。ty = ptr(元素)——数组名作值表达式的
+             * C 类型，与全局数组名分支（F3-a-14）同形。
+             * DEF-HIR-ARRDECAY-SCALE-01（2026-12-21，矩阵 #109）：此前写 ptr(数组)（只为过 T11 槽校验），而发射器
+             * 按 ty 的被指向类型取缩放与存储宽度——`arr + i` 按整个数组缩放、`a - p` 除以整个数组的大小、`*arr = v`
+             * 发成宽存。T11 相应增补「数组槽 + 被指向类型 = 元素类型」放行（hr_slot_check_walk）。
+             * 红锁 tests/hir_arrdecay_arith.py（11 种元素类型 × 15 形态 + 7 对照，宿主 / 模式 0 / IR 三列）。 */
             if(lv->adt&&type_kind(lv->adt)==TY_ARRAY){
                 loc=hir_new(hc,H_FRAME);
                 if(!loc) return NULL;
                 loc->u.slot=(int)(lv-CG.LOC);
-                loc->ty=type_ptr(CX.types,lv->adt,0);
+                loc->ty=type_ptr(CX.types,type_base(lv->adt),0);
                 return loc;
             }
             loc=hir_new(hc,H_LOCAL);
@@ -15456,7 +15461,8 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
  * 判据（与 typed-hir.md T11 一致）：
  *   - 槽号在 [0, CG.NLOC) 内（越界即报错）；
  *   - H_LOCAL：槽对象是标量（非聚合体），且 ty 与对象语义类型同型（指针相等或 kind 相同）；
- *   - H_FRAME：是取地址，槽对象类型与 ty 的被指向类型一致，且对象已落栈（spilled）。
+ *   - H_FRAME：是取地址，槽对象类型与 ty 的被指向类型一致，且对象已落栈（spilled）；
+ *     数组槽另认「被指向类型 = 元素类型」（数组名退化 = 首元素地址；DEF-HIR-ARRDECAY-SCALE-01）。
  * 违规一律停在编译期（内部错误，进程退出非 0），不得静默生成代码。 */
 /* F3-b 第三片：带类型的帧槽表。发射前从编译器的局部表建 HirFunction.slots——
  * 每个条目一个 HirSlot（形参 H_SLOT_PARAM、其余 H_SLOT_LOCAL；ty=语义类型；align=自然对齐）。
@@ -15500,8 +15506,12 @@ static int hr_slot_check_walk(HirNode *n,const HirFunction *fn){
         } else {
             Type *bt=n->ty?type_base(n->ty):NULL;
             /* 聚合体 ABI 批 A：sret 合成槽（槽 ty=结构体本身，H_FRAME 取地址）按
-               kind 同型放行；其余指针解引用口径不变。 */
-            if(!bt||!(bt==s->ty||(hirl_is_rec(s->ty)&&type_kind(bt)==type_kind(s->ty)))){
+               kind 同型放行；其余指针解引用口径不变。
+               DEF-HIR-ARRDECAY-SCALE-01：数组槽上的 H_FRAME 另认「被指向类型 = 元素类型」——数组名退化
+               = 首元素地址，与数组对象首址同址；只此一种（被指向类型须恰为元素类型），别的仍拒。 */
+            if(!bt||!(bt==s->ty
+                      ||(hirl_is_rec(s->ty)&&type_kind(bt)==type_kind(s->ty))
+                      ||(type_kind(s->ty)==TY_ARRAY&&bt==type_base(s->ty)))){
                 fprintf(stderr,"[hir_slot] H_FRAME 被指向类型与槽不符：slot=%d\n",sl); return 1; }
             if(sl<CG.NLOC&&!CG.LOC[sl].spilled){ fprintf(stderr,"[hir_slot] H_FRAME 槽对象未落栈：slot=%d\n",sl); return 1; }
         }
@@ -15515,7 +15525,7 @@ static int hr_slot_check_walk(HirNode *n,const HirFunction *fn){
     /* H_SWITCH 的 case 链挂在 b，已由上面覆盖 */
     return bad;
 }
-/* T11 白盒自检（TRV_HIR_SLOT_SELFTEST=1）：用栈上的假 LocVar 表验证五类判定。 */
+/* T11 白盒自检（TRV_HIR_SLOT_SELFTEST=1）：用栈上的假 LocVar 表验证七类判定。 */
 static int hr_slot_selftest(void){
     int n=0,bad=0;
     LocVar arr[3]; HirNode t; HirFunction fn;
@@ -15540,6 +15550,10 @@ static int hr_slot_selftest(void){
     n++; if(hr_slot_check_walk(&t,&fn)){ bad++; fprintf(stderr,"SLOT_SELFTEST 不符：合法 H_FRAME 被拒\n"); }
     t.u.slot=1; t.ty=type_ptr(CX.types,arr[1].adt,0);   /* 槽 1 = 指针对象（未落栈），&槽 1 的类型是指向它的指针 */
     n++; if(!hr_slot_check_walk(&t,&fn)){ bad++; fprintf(stderr,"SLOT_SELFTEST 不符：未落栈槽上的 H_FRAME 未被拒\n"); }
+    t.u.slot=2; t.ty=type_ptr(CX.types,type_base(arr[2].adt),0);   /* DEF-HIR-ARRDECAY-SCALE-01：数组名退化 = 首元素地址 */
+    n++; if(hr_slot_check_walk(&t,&fn)){ bad++; fprintf(stderr,"SLOT_SELFTEST 不符：数组槽上退化的 H_FRAME 被拒\n"); }
+    t.ty=type_ptr(CX.types,type_basic(CX.types,TY_CHAR),0);
+    n++; if(!hr_slot_check_walk(&t,&fn)){ bad++; fprintf(stderr,"SLOT_SELFTEST 不符：数组槽上被指向类型不符的 H_FRAME 未被拒\n"); }
     free(fn.slots);
     CG.LOC=old; CG.NLOC=oldn;
     /* 临时 TypeCtx 不释放：类型对象在自举口径下是欠账（OWNERSHIP 第 8 组 debt：从未被调用），
