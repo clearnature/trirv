@@ -5775,7 +5775,7 @@
   },
   {
    "batch": "W2.1（2026-12-21）：回退函数阻塞分布盘点（只读；未改代码 / 测试）——探针编译器（tmp/x1gateneg/w21/，不入库；行号锚绑 sha16 145cb6617fa73b16）在 G-HIR-DUALTRACK 同一张扫掠表（114 份 / 2,270 函数）上统计：IR 路径 690、回退 1,580 = 闸门拒绝 162（返回类型属 long / unsigned 系 157 + 变参定义 5）+ 准入拒绝 1,418，降低失败 0；56 个拒绝点。Top 形态（含该类的函数 / 只卡它）：LONG（字标量口径不含 long / unsigned / short 系）800 / 480、STR 492 / 136、VARARG 390 / 84、MEMBER 241 / 56、BITOP 208 / 1、ARRMEMBER 117 / 22、UNKNOWN 96 / 9。what-if 实测：S1 字标量口径放宽 → IR 路径 1,076（+386，47.4%）；S2 再放开条件位无符号比较 → 1,152（+76，50.7%）；反向丢失 0，新翻转函数两轨逐字节差异 0，探针判定对参考编译器不一致 0。两片之后仍回退 1,118；贪心边际（上限）STR +177、VARARG +152、MEMBER +102、BITOP +80、ARRMEMBER +78。自举路径 cc/cc.c（948 函数）253 → 445。切片清单 S1–S10（估净增 +120 到 +170 行）。附测三变体自举堆峰值：旧路径 23,346,657、IR 默认开 23,434,848、S1+S2+默认开 23,385,276（不随覆盖率单调上升），自编译耗时 284 / 361 / 412 秒。报告 docs/arch/m3-hir-fallback-survey.md。",
-   "commit": "本笔（W2.1；未推送）",
+   "commit": "f2f4f14（本地，未推送）",
    "census": ["docs"],
    "src_sha256_16": "145cb6617fa73b16",
    "lines": 20508,
@@ -5796,6 +5796,30 @@
     "status": "pending push"
    },
    "decision": "W2.2 按清单顺序 S1 → S2 → S3（字符串字面量）→ S4（变参调用）→ S5（&arr[i]）→ S6（成员基址为下标元素）→ S7（位运算）→ S8 → S9 → S10；每片开工前先用探针把该片做成变体、实测目标值（±5 函数）；S1 / S2 的红锁必须带宿主列与类型变体矩阵；探针工具入库（tools/hir_fallback_survey.py，锚改成函数内 return 序号）排在 W2.2 第一片之前、独立一笔；无原型调用不放宽；局部数组 / 聚合体初始化后置。"
+  },
+  {
+   "batch": "W2.2 前置（2026-12-21）：回退阻塞探针入库 + 新鲜度锁（未改代码 / cc.c）——tools/hir_fallback_survey.py：从 cc/cc.c 生成「拒绝点打点」的 scratch 副本（准入判据族 16 个函数 + 降低族 4 个的每条 return 包一层记录，只记第一层；hir_tree_ok 的 7 处语句级短路放开成逐条记录；TRV_HIR_WHY=1 时每函数一行 HIRWHY），锚 = (函数名, 函数体内 return 序号) + 该 return 所在语句的原文；--check 自检三项（探针判定 = 参考编译器；拒绝点全部登记且锚原文相符；降低族拒绝 0），--src 做 what-if 变体（变体目录只需放改过的 cc/cc.c），--list-sites 重对锚。tests/hir_survey_tool.py = 常态锁（扫掠面 = G-HIR-DUALTRACK 全表去掉 cc/cc.c：127 份 / 1,322 函数；默认 6/0、--red 五注入 12/0，各约 4 秒；登记在 tests/run_all_tests.py）。入库版在 W2.1 的指纹上复现盘点读数：全表 2,270 / 690 / 1,580、模式 0 编不了 14 份、裁决不一致 0；形态类分布表与贪心排序同 analyze.log 逐行相同（diff 为空）；S1+S2 只改判据副本的 what-if = IR 690 → 1,152、反向丢失 0、新翻转字节差异 0。自检多报出 6 个盘点时归在 OTHER 的未逐条登记拒绝点，已按原类属登记（读数不变）。实测：cc/cc.c 单次编译约 28 秒，全表扫掠 90 秒里它占 85 秒。",
+   "commit": "本笔（W2.2 前置；未推送）",
+   "census": ["docs"],
+   "src_sha256_16": "145cb6617fa73b16",
+   "lines": 20508,
+   "ratchet": {"ty_decl": 15, "bridge": 0, "ty_helper": 8, "ty_strcmp": 0, "ty_strchr": 15},
+   "heap_peak_tryte": 23346936,
+   "heap_note": "cc.c 未动（sha16 145cb6617fa73b16、20,508 行，与上一条相同），堆不重测、沿用 H2 实测 23,346,936 = 46.4%；距 48% 触发线（24,127,733）余 780,797 tryte（1.55 点），距 48.5% 暂停带（24,379,064）余 1,032,128 tryte（2.05 点）。本笔只加工具、测试与文档，不触自举链接单元。",
+   "full_gate": {
+    "when": "targeted",
+    "suites": 3,
+    "pass": 3,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "log": "tmp/x1gateneg/w21/v_hir_survey_tool.log / v_hir_survey_tool--red.log / v_runner_survey.log / v_runner_general.log / v_docsuite_*.log / tool_base.log",
+    "verdict": "未推送；hir_survey_tool 经测试表入口 PASS 1/0（4.0s）、默认 6/0、--red 12/0；hir_general_c 经测试表入口 PASS 1/0（65.9s）；selfhost_std_lock 215/0、abi_lock 40/0、cc_float_type_sep 16/0、gate_impact 15/15；文档核对 88 个相对链接可解析、26 张表列数一致。推送时由 pre-push 全量回填。",
+    "status": "pending push"
+   },
+   "decision": "排在 W2.2 第一片之前入库，是为了让 W2.1 的读数能在 cc.c 未动的提交上从仓库复现；锚用函数内 return 序号 + 语句原文，S1 / S2 删改 return 后锁会红，届时每片提交里用 --list-sites 重对锚并更新 SITE 表。常态锁不扫 cc/cc.c（28 秒一份），每片开工前手动跑全表 --check。"
   }
  ]
 }

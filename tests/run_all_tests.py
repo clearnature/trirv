@@ -142,6 +142,7 @@ SUITES = [
     ("hir_ptrarith.py",     "DEF-HIR-LOOPIDX-SUM-01 指针算术回归锁（矩阵 #103：char 系指针加减下标的 34 例形态矩阵 + 五份实害文件的 VM 实跑；宿主 / 模式 0 / IR 路径三列退出码 + 两轨 .trvo 逐字节 + HIRFN 防真空；--red 回退修复必红；基线 26/34 错值）", False, None),
     ("hir_fallback.py",     "DEF-HIR-DROP-NULLSTMT-01 / DEF-HIR-ADMIT-EARLYRET-01 回归锁（矩阵 #105 / #106：C 前端 IR 路径 lowering 失败必须整函数回退模式 0、回退只发生在准入层——17 例失败形态 + 5 例对照 + 准入层 42 例（四种语句去向 × 五种实参形态）；VM 对宿主 + HIRFN 回退钉 + 与模式 0 逐字节相同 + HIRFB 归零；发射前结构校验；--red 十变异必红；基线 #105 114 PASS / 42 FAIL、#106 211 PASS / 46 FAIL）", False, None),
     ("hir_general_c.py",    "W1.6「一般 C」双轨常态门禁（编译器自身源码 + 语料：tests/corpus、tests/matrix、cc/*.c、cpp/c/*.c 共 128 份、模式 0 可编 114 份 / 2,270 函数，自举包含路径按对象文件两轨编译——0 崩 / 无模式 0 没有的诊断 / HIRFB 归零 / 两轨 .trvo 逐字节相同；唯一例外走精确到函数的白名单 + VM 值探针（回到相同 = XPASS 即撤条）；IR 路径函数占比棘轮 ≥ 30.3%；模式 0 不可编的 14 份单列不计入；--red 四注入必红：回退 #103 修复 / 重开 #106 准入漏洞 / 关掉 IR 路径 / 假白名单条目）", False, None),
+    ("hir_survey_tool.py",  "W2.2 前置：回退阻塞探针 tools/hir_fallback_survey.py 的新鲜度锁（扫掠面 = G-HIR-DUALTRACK 全表去掉 cc/cc.c，共 127 份 / 1,322 函数——工具扫掠面 = 门禁扫掠面、探针判定 = 参考编译器、拒绝点全部登记且锚原文相符、降低族拒绝 0；防真空 ≥ 1,050 函数 / 700 回退 / 40 个不同拒绝点；模式 0 不可编的 14 份单列；--red 五注入必红：删一条登记 / 改一条锚原文 / 塞一条降低族拒绝 / 塞一个裁决不一致文件 / 改扫掠面）", False, None),
     ("hir_selftest.py",     "M3-06 构造层自检（带宏构建 17/0；默认构建不含自检）", False, None),
     ("float_e2e.py",        "TF 浮点编解码 144 项",     False, None),
     ("float_isa_e2e.py",    "F 扩展指令双VM差分 39 项",  False, None),

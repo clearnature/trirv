@@ -2,7 +2,8 @@
 
 > 任务原文：「只读统计回退函数的 Top 阻塞形态与占比（`corpus` / `matrix` / `cc/*.c` / `cpp/c/*.c` 分列）；
 > 按收益排序的切片清单（每片估影响函数数与堆增量）」。
-> 本页不改代码、不改测试。探针工具在 `tmp/x1gateneg/w21/`（不入库，复现命令见 §十）；
+> 本页（W2.1）不改代码、不改测试。盘点用的探针在 `tmp/x1gateneg/w21/`，随后入库为 `tools/hir_fallback_survey.py`
+> （常态锁 `tests/hir_survey_tool.py`，复现命令见 §十）；
 > 它是 W2.2（分片抬升一般 C IR 覆盖）的开工依据，不是完成声明——下文凡「估」的数都是读码估计，凡「实测」的数都有日志。
 
 ## 一、结论
@@ -40,7 +41,8 @@
 
 ## 三、方法
 
-1. **探针编译器**（`tmp/x1gateneg/w21/mkprobe.py`，改的是 `cc.c` 副本）：给 20 个函数里的每一条 `return` 包一层记录；
+1. **探针编译器**（盘点时是 `tmp/x1gateneg/w21/mkprobe.py`，改的是 `cc.c` 副本；入库版是 `tools/hir_fallback_survey.py`）：
+   给 20 个函数里的每一条 `return` 包一层记录；
    函数改名、外层留同名包装维护递归深度与「传播」标志，只记第一层的拒绝（否则同一个拒绝会在每一层递归里重复出现）；
    `hir_tree_ok` 里 7 处「这个块有一条语句不合格」式的穷举改成逐条记录（否则只知道块、不知道哪条语句）；
    关键判据点附记类型种类或节点种类。`TRV_HIR_WHY=1` 时每个函数打印一行
@@ -287,21 +289,33 @@ S1–S10 估净增合计约 +120 到 +170 行（约 22 万到 31 万 tryte，0.5
   红锁按「目标模型」归类，不判红，也不改成一致。
 - **`_Bool` 的 `++`/`--` 不放宽**（两轨字节不同，源码注释已登记为真依赖）。
 - **估值都是上限**；行数与堆是读码估计。S3 起每一片的真实收益要等该片做成探针变体才有实测数。
-- **探针工具不入库**：锚是 `cc/cc.c` 的行号，绑 §二的指纹，源码一动就失效。W2.2 第一片落地之前把探针入库为
-  `tools/hir_fallback_survey.py`（锚改成函数内 `return` 序号），作为独立的一笔——否则每片开工前的「实测目标值」没有工具可跑。
+- **探针工具已入库**（盘点时登记的是「不入库」——那时锚是 `cc/cc.c` 的行号，绑 §二的指纹，源码一动就失效）：
+  入库版 `tools/hir_fallback_survey.py` 把锚改成「函数内 `return` 序号 + 该语句原文」，配常态锁 `tests/hir_survey_tool.py`
+  （工具扫掠面 = 门禁扫掠面、探针判定 = 参考编译器、拒绝点全部登记且锚原文相符、降低族拒绝 0；判据族里 `return`
+  一增删，锁即红，重跑 `--list-sites` 重对锚）。常态锁的扫掠面去掉了 `cc/cc.c`（那一份单次编译约 28 秒、要编三遍），
+  所以只有它才踩得到的拒绝点在常态锁里看不见——每片开工前仍要手动跑一次全表 `--check`。
+  入库时自检多报出 6 个盘点时归在 OTHER 里、没有逐条登记的拒绝点，已按原类属（OTHER）登记，读数不变。
 - 没做的：tri-tcc 列与其他编译器；c-testsuite 外部语料不在扫掠面；`TRV_HIR_EXPR=1` 下的 L3 固定点未跑
   （§八只测了堆峰值、耗时与自编译产物的整体哈希）；§八每个变体只跑一次，IR 覆盖只测到 445 / 948。
 
 ## 十、复现
 
-探针与日志都在仓库根 `tmp/x1gateneg/w21/`（gitignore，重启不清但克隆不带）；行号锚绑定 §二的指纹，换源码要先重对锚。
+盘点当时用的是 `tmp/x1gateneg/w21/` 下的行号锚探针（gitignore，克隆不带；日志 `analyze.log`、`analyze_sites.log`、`ccpath.log`、
+`heapprobe*.log` 仍在那里）。探针随后入库，下面的命令从仓库任何一份检出都能跑；产物落 `tmp/hir_fallback_survey/`（gitignore）。
 
 | 步骤 | 命令 | 产物 |
 |---|---|---|
-| 构建三个探针并扫掠、分析 | `bash tmp/x1gateneg/w21/run_all.sh` | `probe*/survey.json`、`analyze.log`、`analyze_sites.log` |
-| 单文件视图 | `python3 tmp/x1gateneg/w21/fileview.py cc/cc.c` | 标准输出 |
-| 自举路径贪心排序 | `python3 tmp/x1gateneg/w21/ccpath.py` | `ccpath.log` |
-| 堆峰值三变体 | `bash tmp/x1gateneg/w21/heapprobe.sh`（旧路径、默认开）与 `bash tmp/x1gateneg/w21/heapprobe_wide2.sh`（S1 + S2 + 默认开，先做判定一致性抽查） | `heapprobe.log`、`heapprobe_wide2.log`；三行 `RESULT` 汇总在 `heapprobe_all.log` |
+| 全表扫掠 + 自检 + 分布 + 贪心排序 | `python3 tools/hir_fallback_survey.py --sites --out tmp/hir_fallback_survey/base.json`（约 90 秒，其中 `cc/cc.c` 三遍编译约 85 秒） | 标准输出；`base.json` |
+| 只做自检 | `python3 tools/hir_fallback_survey.py --check`（有问题退出码 1） | 标准输出 |
+| what-if 变体 | `python3 tools/hir_fallback_survey.py --src <变体目录> --base tmp/hir_fallback_survey/base.json --out tmp/hir_fallback_survey/<片>.json`（变体目录只需放改过的 `cc/cc.c`，其余依赖取仓库源码） | 翻转函数数、两轨按函数字节比较 |
+| 重对锚 | `python3 tools/hir_fallback_survey.py --list-sites`（打印 `ANCHOR` 表的字面量，整表替换） | 标准输出 |
+| 常态锁 | `python3 tests/hir_survey_tool.py`（`--red` 五注入） | 标准输出 |
+| 堆峰值三变体（未入库） | `bash tmp/x1gateneg/w21/heapprobe.sh`（旧路径、默认开）与 `bash tmp/x1gateneg/w21/heapprobe_wide2.sh`（S1 + S2 + 默认开，先做判定一致性抽查） | `heapprobe.log`、`heapprobe_wide2.log`；三行 `RESULT` 汇总在 `heapprobe_all.log` |
+
+**入库版对盘点读数的复现**（2026-12-21，`cc/cc.c` 仍是 §二的指纹）：全表函数 2,270、IR 路径 690、回退 1,580，
+模式 0 编不了 14 份，探针判定对参考编译器不一致 0；形态类分布表、贪心排序与 `analyze.log` 逐行相同（`diff` 为空）；
+`--src` 指向 S1 + S2 的只改判据副本、对基线做 what-if：IR 路径 690 → 1,152（翻转 462、反向丢失 0），
+两轨按函数比较相同 1,151、不同 1（新翻转的 0）。常态锁默认 6 / 0、`--red` 12 / 0，各约 4 秒。
 
 本页引用的读数出处：§四、§五——`analyze.log` 的「基线」各节与 `analyze_sites.log` 的「逐拒绝点」一节；
 §六——`analyze.log` 的两个 what-if 节、其后的「仍然回退」两节、`ccpath.log`；§七——「两片都放宽之后的贪心排序」与
