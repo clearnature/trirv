@@ -5843,5 +5843,29 @@
     "status": "pending push"
    },
    "decision": "W2.2 第一片，按硬原则拆两笔：红锁先行（835112d，--no-verify——锁在 HEAD 上按设计必红、钩子过不了；不登记 runner）→ 实现笔（本笔：cc.c + 重对探针锚 + 抬 FLOOR + 登记新锁 + 账本）。写锁时实测更正两处口径：枚举的类型在本编译器里就是 int，放宽前已在 IR 路径上，被放宽的是 7 种而不是 8 种；clang 把没有负枚举量的枚举取成 unsigned int，枚举负值两格宿主列不判、只判模式 0 = 手算期望与 IR = 模式 0。条件位的无符号比较（UCMP：S1 后含它的回退函数 126 个、只卡它的 71 个）仍是 S2 的片。下一片 S2（条件位无符号比较，W2.1 实测目标 +76）。"
-  } ]
+  },
+{
+   "batch": "W2.2-S2（2026-12-21）：条件位的无符号比较——C 前端 IR 路径删掉两处「任一操作数无符号即回退」的过期判据（hir_cond_tree_ok 一处、hir_expr_tree 的三目条件一处，各 3 行）；条件发射器 hr_brfalse / hr_brtrue 早已按操作数类型选 SLTU / SLT（镜像 gen_brfalse / gen_brtrue 的 uns 规则）。红锁先行（c121fbd，独立提交）：tests/hir_cond_unsigned.py = 4 种无符号类型（unsigned / unsigned long / unsigned long long / unsigned short）+ int、long 两个对照 × 17 形态 = 102 格（if / if-else / while / for / do-while / 值位置三目 / 嵌套三目 / && 与 || 的操作数 / 取反与括号 / 表达式与常量操作数 / 混合符号性 / 负 raw 的相等 / 循环体内嵌条件 / 无符号倒数 / 三目条件带表达式 / 裸真值 / for 步进），宿主 clang / 模式 0 / IR 三列退出码 + HIRFN 防真空；改前 548 PASS / 60 FAIL（红全在准入钉：条件位是裸比较的 15 个形态 × 4 种无符号类型），落地后 608 / 0、--red 四变异 6/0。开工前用仓库探针把本片做成变体实测目标值（变体 = tmp 下删掉两处拒绝的 cc.c 副本）：IR 路径 1,077 → 1,153、翻转 76 = W2.1 的预估、反向丢失 0、新翻转里两轨字节差异 0；落地后全表复核同值（分组 tests/corpus 206 → 232、tests/matrix 46 → 46、cc/*.c 639 → 688、cpp/c/*.c 186 → 187；回退 1,194 → 1,118，与 W2.1「两片之后」的预估表逐类相同；自举文件 cc/cc.c 949 个函数：IR 446 / 回退 503）。同笔：探针工具重对锚（删两条已不存在的登记 hir_cond_tree_ok#2 / hir_expr_tree#60，其后序号前移 1——SITE 63 → 61、EXTRA 32、ANCHOR 61，平移后的锚原文与从源码重新生成的逐条相同）；G-HIR-DUALTRACK 的 FLOOR 0.473 → 0.507（实测 1,153 / 2,271 = 50.8%，--red 6/0）；hir_survey_tool 防真空下限 550 → 510（小扫掠面实测回退 615、踩到的不同拒绝点 42；默认 6/0、--red 12/0）；新锁登记进 tests/run_all_tests.py。这次提交前先把整组驱动 IR 路径的套件跑了一遍（S1 的教训）：hir_dual 1141/0、hir_ptrarith 273/0、hir_fallback 257/0、hir_word_scalar 806/0、cpp_ir_dual 2006/0、cpp_byte_identity_wl 2/0、cpp_mode0_golden、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock 22/0、x1_preflight 77 份 513/513——没有任何旧期望钉着条件位回退。附记：C++ 前端的准入门禁 cpp/c/cpp_ir_gate.c 的 ir_gate_cond 从来没有镜像这条拒绝，S2 之后两侧条件判据一致。",
+   "commit": "本笔（W2.2-S2；未推送）",
+   "src_sha256_16": "6fddd48d0aa6cbf5",
+   "lines": 20526,
+   "ratchet": {"ty_decl": 15, "bridge": 0, "ty_helper": 8, "ty_strcmp": 0, "ty_strchr": 15},
+   "heap_peak_tryte": 23351058,
+   "heap_note": "本笔实测 23,351,058 = 46.5%（较 S1 的 23,354,883 −3,825 tryte：净减 2 行，其中代码 −6 行、注释 +4 行）。距 48% 触发线（24,127,733）余 776,675 tryte（1.55 点）；距 48.5% 暂停带（24,379,064）余 1,028,006 tryte（2.05 点）。解析完成点 17,683,497（35.2%）。旧路径（默认构建）的自编译峰值；IR 路径默认开的堆读数 W2.3 开闸前再按片测。",
+   "full_gate": {
+    "when": "targeted",
+    "suites": 14,
+    "pass": 14,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "log": "tmp/x1gateneg/w22/cu_red_before.log / cu_variant.log / s2_whatif.log / s2_residual.txt / s2_cu_green.log / s2_cu_red.log / s2_survey_tool2.log / s2_survey_tool_red.log / s2_general_c.log / s2_general_c_red.log / s2_survey_check.log / s2_hir_*.log / s2_cpp_*.log / s2_ownership.log / s2_x1preflight.log / s2_heap.log / s2_selfhost_l3.log / s2_selfhost_build.log / s2_diffid.log / s2_std_lock.log",
+    "verdict": "未推送；定向链全部通过——hir_cond_unsigned 默认 608/0（20s）、--red 6/0（106s：装回 hir_cond_tree_ok 拒绝 → B 54/48、装回三目拒绝 → B 90/12、hr_brfalse 恒有符号 → A 420/86、hr_brtrue 恒有符号 → A 498/8）；整组驱动 IR 路径的套件全绿（hir_dual 1141/0、hir_ptrarith 273/0、hir_fallback 257/0、hir_word_scalar 806/0、cpp_ir_dual 2006/0、cpp_byte_identity_wl 2/0、cpp_mode0_golden、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock 22/0、x1_preflight 77 份 513/513）；hir_general_c 默认 241/0（72s，两轨逐字节相同 113 + 白名单内差异 1，HIRFB 0，IR 1,153 / 2,271 = 50.8%）、--red 6/0（434s）；hir_survey_tool 默认 6/0、--red 12/0；探针全表 --check 含 cc/cc.c 退出码 0（90s）；selfhost_heap 16/0（299s）；L3 固定点 PASS（stage1 / stage2 电池各 29/0，逐字节一致，309s）；selfhost_build PASS；diffid 成立（输入 53、对象层 52 相同 / 0 不同、链接层 4 / 4、ASan/UBSan 0，164s）；selfhost_std_lock 215/0。提交钩子快车道的读数在提交后补记。",
+    "status": "pending push"
+   },
+   "decision": "W2.2 第二片，同样拆两笔：红锁先行（c121fbd，--no-verify）→ 实现笔（本笔：cc.c −6 行代码 + 重对探针锚（这次有两条登记随 return 一起删除、其后序号前移）+ 抬 FLOOR + 登记新锁 + 账本）。提交前整组跑驱动 IR 路径的套件，吸取 S1 被快车道拦下的教训；结果是没有任何旧期望钉着这条判据。S1 + S2 之后回退 1,118 = W2.1 预估的「两片之后」读数，下一个最大的类是字符串字面量（STR 509 / 177），其后变参调用（VARARG 397 / 100）——S3、S4 行数少、收益大，直接攻自举路径。下一片 S3 字符串字面量（W2.1 估净增 +12 到 +16 行；边际 +177 是上限，开工前先用探针变体实测）。"
+  }
+ ]
 }

@@ -13468,15 +13468,13 @@ static int hir_expr_tree(Node *n){
         return 1;
     }
     if(n->k==N_IF){
-        /* F3-a-21 TERNARY：值语境三目 cond ? a : b。条件走 hr_brfalse（同 if 口径：
-         * 无符号比较仍回退）；两臂与结果都须是字标量；浮点/复数臂被臂谓词拒。 */
+        /* F3-a-21 TERNARY：值语境三目 cond ? a : b。条件走 hr_brfalse（同 if 口径）；两臂与结果都须是
+         * 字标量；浮点/复数臂被臂谓词拒。W2.2-S2：条件位的无符号比较放行——hr_brfalse / hr_brtrue
+         * 按操作数类型选 SLTU / SLT（镜像 gen_brfalse），原先那条「任一操作数无符号即回退」是过期判据。 */
         Type *rt;
         if(!n->cond||!n->then||!n->els) return 0;
         if(float_truth_ok(NULL,expr_type_adt(n->cond),NULL)
            ||expr_has_cx_part(n->cond)) return 0;      /* 浮点真值走 emit_ftruth，本片不镜像 */
-        if(n->cond->k==N_BIN&&hir_cmp_op(n->cond->s)>=0
-           &&(type_is_uint_t(expr_type_adt(n->cond->l))||type_is_uint_t(expr_type_adt(n->cond->r))))
-            return 0;
         rt=expr_type_adt(n);
         if(!rt||!hir_scalar_word(rt)) return 0;
         return hir_expr_tree(n->cond)&&hir_expr_tree(n->then)&&hir_expr_tree(n->els);
@@ -13845,11 +13843,11 @@ static int hir_expr_stmt_ok(Node *e){
     return 1;
 }
 
+/* W2.2-S2：条件位的无符号比较放行。原判据另有一条「顶层是无符号比较即回退」，是过期判据——
+ * 条件发射器 hr_brfalse / hr_brtrue 早已按操作数类型选 SLTU / SLT（镜像 gen_brfalse / gen_brtrue
+ * 的 uns 规则）。红锁 tests/hir_cond_unsigned.py（4 种无符号类型 + 2 个有符号对照 × 17 形态）。 */
 static int hir_cond_tree_ok(Node *c){
     if(!c||!hir_expr_tree(c)) return 0;
-    if(c->k==N_BIN&&hir_cmp_op(c->s)>=0
-       &&(type_is_uint_t(expr_type_adt(c->l))||type_is_uint_t(expr_type_adt(c->r))))
-        return 0;
     return 1;
 }
 
