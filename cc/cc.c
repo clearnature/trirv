@@ -13208,8 +13208,12 @@ static int hir_call_fast_ok(Node *n){
             if(v){
                 if(v->is_static||v->is_vla||!v->adt) return 0;
                 /* F3-a-29 ARRAY-DECAY：数组实参（局部/全局数组名退化为首地址）走慢路径装载。 */
-                if(type_kind(v->adt)==TY_ARRAY)
-                    return type_base(v->adt)&&hir_scalar_word(type_base(v->adt));
+                /* DEF-HIR-ADMIT-EARLYRET-01（2026-12-20）：数组实参合格只是这一项合格，
+                 * 后面的实参继续查（此前在这里 return 整个调用的结论，后面的实参没人查）。 */
+                if(type_kind(v->adt)==TY_ARRAY){
+                    if(!type_base(v->adt)||!hir_scalar_word(type_base(v->adt))) return 0;
+                    continue;
+                }
                 /* 聚合体 ABI 批 C：按值传参的局部聚合体实参——地址语义进 arg 块
                  *（H_CALL 慢路径对聚合槽取址，镜像 legacy eval_call「struct 实参必须
                  * 传地址」12105；cpp_ir_dual 的 test59 钉住）。 */
@@ -13582,7 +13586,8 @@ static int hir_agg_copy_rhs_ok(Node *rhs, Type *dstty){
          * 配槽，发射序与 legacy 两步（目标地址先入临时、调用自带 CSAVE 暂存、
          * copy_words 进目标）逐字节相同（cpp_ir_dual「按值返回类类型」钉住）。 */
         Type *rt=call_ret_adt(rhs);
-        return rt&&type_is_rec_t(rt)&&type_compatible(dstty,rt);
+        /* DEF-HIR-ADMIT-EARLYRET-01：实参也要过调用判据，否则放行了也降不下去。 */
+        return rt&&type_is_rec_t(rt)&&type_compatible(dstty,rt)&&hir_call_fast_ok(rhs);
     }
     if(rhs->k!=N_VAR||!rhs->s) return 0;
     rv=findloc(rhs->s);
@@ -13705,10 +13710,13 @@ static int hir_decl_stmt_ok(Node *d){
         /* 聚合体 ABI 批 B：带初值的聚合声明——初值须是聚合值源（快调用 / 落栈聚合局部）；
            标量口径不变。 */
         if(struct_of(v->adt)){
-            if(ini->k==N_CALL) return hir_call_fast_ok(ini);
-            if(ini->k==N_VAR){ LocVar *sv=findloc(ini->s);
-                return sv&&sv->adt&&hirl_is_rec(sv->adt)&&sv->spilled; }
-            return 0;
+            /* DEF-HIR-ADMIT-EARLYRET-01（2026-12-20）：这个声明符合格只说明它自己，
+             * 后面的声明符继续查（此前在这里 return 整条声明的结论）。 */
+            if(ini->k==N_CALL){ if(!hir_call_fast_ok(ini)) return 0; }
+            else if(ini->k==N_VAR){ LocVar *sv=findloc(ini->s);
+                if(!(sv&&sv->adt&&hirl_is_rec(sv->adt)&&sv->spilled)) return 0; }
+            else return 0;
+            continue;
         }
         if(!hir_scalar_word(v->adt)) return 0;
         if(ini->k==N_NUM){ if(!hir_leaf_ok(ini)) return 0; continue; }
@@ -15144,6 +15152,9 @@ static void hr_align_operands(HirCtx *hc, HirNode **pa, HirNode **pb){
 }
 
 static HirNode *hr_lower(Node *n, HirCtx *hc){
+    /* DEF-HIR-ADMIT-EARLYRET-01（2026-12-20）：入口判空——未支持的节点种类不得落进
+     * 末尾的二元分支去对空子节点递归（此前字符串字面量就这样崩）。 */
+    if(!n) return NULL;
     if(n->k==N_NUM){
         HirWord w=hr_word_of(n->numw);
         return hir_const(hc,expr_type_adt(n),w);
@@ -15385,6 +15396,8 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
             return hir_load(hc,mt,0,m);
         }
     }
+    /* DEF-HIR-ADMIT-EARLYRET-01：只有二元表达式走这一支，其余未支持的种类显式返回空。 */
+    if(n->k!=N_BIN||!n->s) return NULL;
     {
         int cmp=hir_cmp_op(n->s);
         HirNode *a=hr_lower(n->l,hc), *b=hr_lower(n->r,hc);

@@ -89,10 +89,11 @@ def collector(got):
     return emit
 
 
-def red_with_mutations(d, emit, run_all, mutations, sections, src=CC_SRC):
+def red_with_mutations(d, emit, run_all, mutations, sections, src=CC_SRC, sub="red"):
     """变异自证的四前置：锚恰一次 / 变异体编译成功 / 产物与原样二进制逐字节不同 / 指定段必红。
-    run_all(cc, 目录, emit) 跑整套；sections 是必须被抓红的段（如 "AB"）。"""
-    dd = os.path.join(d, "red")
+    run_all(cc, 目录, emit) 跑整套；sections 是必须被抓红的段（如 "AB"）；
+    sub 是本组变异的工作子目录（一套锁里分几组、各组要求抓红的段不同时用）。"""
+    dd = os.path.join(d, sub)
     for p in unity_deps(src):
         r = os.path.relpath(p, ROOT).replace(os.sep, "/")
         os.makedirs(os.path.dirname(os.path.join(dd, r)), exist_ok=True)
