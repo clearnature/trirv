@@ -630,6 +630,15 @@ WD_SYNTH = [
 ]
 SYNTH += [("宽基派生判定 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in WD_SYNTH]
 
+# DEF-PARSE-TMPLVARS-OVF-01（2026-12-20 #94 修后复探；内存安全）：解析器 p_templatedef 的模板类型参数表 tvars[16] 存入有守卫、
+# 计数照加，读者按计数读 → 第 17 个类型参数起越界读栈（段错误）。改入口硬报错（超限例在 cpp_mode0_golden 的 HARD_ERRORS）。
+# 这里钉「恰满 16」的类模板正例（实例化 1 个形参）两轨字节 + 裁决器全走 HIR + 节点数；同参数个数的函数模板（16 个形参）
+# 是 C 前端 HIR 路径回退、X1 一致拒收，只在黄金里。
+TP_SYNTH = [
+    ("tmpl_params_cls_exact16", 7, 3, 20),
+]
+SYNTH += [("模板参数恰满 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in TP_SYNTH]
+
 # X1 布局镜像顺带根修的单继承面（模式 0 本来就对；X1 此前静默错编或被装载器拒收）：
 #   嵌套空基尺寸：class E {}; class B : E { int b; }; class C : B { int c; } 的 C 结构体 = 27，
 #     X1 的 ir_c_size 只给直接空基 +9（new C 分配 18，写 c 越过堆块）——DEF-X1-NESTED-EMPTY-01

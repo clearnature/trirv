@@ -33,6 +33,8 @@
                              普通构建崩溃）；栈与已访问表改动态扩容，访问序不变
   DEF-SEMA-DERIVEDSTACK-01    sema_is_derived_from 的显式栈满时静默丢基：直接基第 60 位起 protected 可见性与 cast 类相关性
                              被误判「无关」；栈与已访问表改动态扩容
+  DEF-PARSE-TMPLVARS-OVF-01   解析器的模板类型参数表 tvars[16] / dfls[16]：存入有守卫、计数照加，读者按计数读——第 17 个
+                             类型参数起越界读栈、段错误；改入口硬报错，HARD_ERRORS 钉；恰满 16 正常
 
 契约：每一例降级 C 必须被 trirv_cc 接受，且三面同值——
   ① VM exit == 手算期望（行尾注释是算式；入库前经宿主 clang++ 复核，手算错过的地方以宿主为准更正）；
@@ -88,6 +90,24 @@ def _wide(n, vb, body, main_body="return d.g();", first=""):
     bases = ", ".join("public A%d" % i for i in range(n - 1))
     return (fill + vb + "class D : %s, public VB { public: int g() { %s } };\n"
             "int main() { D d; %s }\n" % (bases, body, main_body))
+
+
+def _tf(n):
+    """n 个类型参数的函数模板，按参数位推导；exit = 1 + 2 + … + n = n(n+1)/2。
+    解析器的模板类型参数表 tvars[16] 上界是 16——恰满 16 必须正常。"""
+    ps = ", ".join("typename T%d" % i for i in range(n))
+    args = ", ".join("T%d a%d" % (i, i) for i in range(n))
+    body = " + ".join("a%d" % i for i in range(n))
+    call = "f(%s)" % ", ".join(str(i + 1) for i in range(n))
+    return ("template<%s>\nint f(%s) {\n    return %s;\n}\nint main() {\n    int r;\n    r = %s;\n    return r;\n}\n"
+            % (ps, args, body, call))
+
+
+def _ct(n):
+    """n 个类型参数的类模板（成员只用第一个参数）：exit 7。"""
+    ps = ", ".join("typename T%d" % i for i in range(n))
+    return ("template<%s>\nclass Box {\n    T0 v;\npublic:\n    Box(T0 x) : v(x) {}\n    T0 get() { return v; }\n};\n"
+            "int main() {\n    Box<%s> b(7);\n    return b.get();\n}\n" % (ps, ", ".join("int" for i in range(n))))
 
 
 CASES = [
@@ -706,6 +726,11 @@ CASES = [
      _wide(60, "class VB { public: virtual int fb() { return 1; } public: int b; public: VB() : b(7) {} };\n",
            "return 0;", main_body="VB* q = dynamic_cast<VB*>(&d); return q == 0 ? 0 : q->b;"),
      7),
+    # DEF-PARSE-TMPLVARS-OVF-01（定长表纪律；内存安全）：解析器 p_templatedef 的模板类型参数表 tvars[16] / dfls[16]
+    # 存入有守卫（ntvars < 16）但计数照加，读者按计数读 → 第 17 个类型参数起越界读栈、段错误（ASan：cpp_parser_tmpl.c:131）。
+    # 「恰满 16」正例；17 个的进 HARD_ERRORS（函数模板 / 类模板各一）。
+    ("tmpl_params_exact16", _tf(16), 136),
+    ("tmpl_params_cls_exact16", _ct(16), 7),
 ]
 
 # X1 去向（X1-T2-b-1）：名字 → 必须仍拒收的原因。不在此表的用例 X1 必须放行。
@@ -734,6 +759,9 @@ HOST_C_SKIP = {
 X1_REJECT["mb_virt_call_recv"] = "C 前端 HIR 路径回退（调用结果作虚调用接收者，位 0 同样回退）——X1 门禁镜像一致"
 X1_REJECT["mb_this_member_compound"] = "C 前端 HIR 路径回退（成员左值上的复合赋值）——X1 门禁镜像一致"
 X1_REJECT["mb_ref_addr_upcast"] = "C 前端 HIR 路径回退（&引用变量 &*p 的 rwcopy 形态）——X1 门禁镜像一致"
+# 模板类型参数恰满 16 的函数模板：实例化出的函数有 16 个形参——C 前端 HIR 路径回退（实参多于 8 个，寄存器窗口），
+# X1 门禁镜像一致。类模板的同名正例（1 个形参）X1 放行。
+X1_REJECT["tmpl_params_exact16"] = "C 前端 HIR 路径回退（实例化函数 16 个形参，多于 8 个——寄存器窗口）——X1 门禁镜像一致"
 
 # 硬报错例（定长表纪律）：(名字, 源码, stderr 必含片段)。tricpp 必须非零退出、不留降级 C。
 # DEF-EH-CM-DROP-01：catch (T&) 的匹配集 17 条（T ∪ K0..K15），超 helper 定长表 16 条——此前静默丢第 17 条，
@@ -747,6 +775,9 @@ HARD_ERRORS = [
     ("cm_arms_33", _cm_arms(33), "类引用 catch 臂超限"),
     # DEF-SEMA-BASES-OVF-01：一个类的直接基 65 个——此前 phase_b 的 bkeys[64] 越界写，tricpp 崩溃（rc -6 / -11）、无诊断。
     ("bases_65", _wide(65, "class VB { public: int b; };\n", "return 7;"), "基类数超限"),
+    # DEF-PARSE-TMPLVARS-OVF-01：模板类型参数 17 个——此前解析器越界读栈、tricpp 段错误（rc -11）、无诊断。
+    ("tmpl_params_17_fn", _tf(17), "模板类型参数超限"),
+    ("tmpl_params_17_cls", _ct(17), "模板类型参数超限"),
 ]
 
 # 止血例：(名字, 源码, 必须出现的 E0 理由片段)。位 i>0 基的类值切片要连偏移一起拷，未实现。
@@ -947,7 +978,7 @@ def main():
               (r.stderr or "").strip()[-200:])
 
     n_case = len(CASES)
-    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01 + DEF-MB-STATIC-OWNER-01 + DEF-SEMA-QUALSTATIC-METHOD-01 + DEF-MB-PROTECTED-BASE1-01 + DEF-SEMA-BASES-OVF-01 + DEF-SEMA-METHODSEEN-OVF-01 + DEF-SEMA-DERIVEDSTACK-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
+    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01 + DEF-MB-STATIC-OWNER-01 + DEF-SEMA-QUALSTATIC-METHOD-01 + DEF-MB-PROTECTED-BASE1-01 + DEF-SEMA-BASES-OVF-01 + DEF-SEMA-METHODSEEN-OVF-01 + DEF-SEMA-DERIVEDSTACK-01 + DEF-PARSE-TMPLVARS-OVF-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
     return 0 if all(rows) else 1
 
 

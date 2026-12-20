@@ -24,10 +24,13 @@ Node *p_templatedef(void) {
         }
         const char *vn = P_expect("ID", NULL)->val;
         CType *dfl = P_accept("PUNCT", "=") ? p_parse_type() : NULL;
-        if (ntvars < 16) {
-            tvars[ntvars] = strdup(vn);
-            dfls[ntvars] = dfl;
-        }
+        /* DEF-PARSE-TMPLVARS-OVF-01（2026-12-20 #94 修后复探）：此前「ntvars < 16 才存、计数照加」——第 17 个类型
+           参数不存但 ntvars 仍加一，下面的读者按计数读 tvars[i] / dfls[i]，越界读栈（ASan 坐实；普通构建段错误）。
+           定长表纪律：超限在入口硬报错（下游 sema 的 tvn[16] / concs[16] 同以此为准）。 */
+        if (ntvars >= 16)
+            parse_err(P_peek(0)->line, "模板类型参数超限（最多 16 个）");
+        tvars[ntvars] = strdup(vn);
+        dfls[ntvars] = dfl;
         ntvars++;
         if (!P_accept("PUNCT", ",")) break;
     }

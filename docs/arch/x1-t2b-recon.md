@@ -446,15 +446,25 @@ test44 / 45 / 53，嵌套混合链形态 0 处——换生成器后语料降级 
 
 **九、#94 修后复探（2026-12-20；「修掉一层，对新可达的面立刻再探」）**：新可达面 = 多基的可见性 × 遍历规模。把 protected 成员
 放到很远的直接基上逐位量（`tmp/x1gateneg/probe_ptbound*.py`、`probe_seen2.py`，宿主 clang++ 做 oracle），核出四个**既有**问题
-（HEAD 基线二进制上同样复现），登记矩阵 #97–#100，各自单独成笔：
-- #97 `DEF-SEMA-DERIVEDSTACK-01`：`sema_is_derived_from` 的显式栈 `stack[64]` 在 `sp < 60` 守卫下**静默丢基**——protected 成员在直接基
-  第 58 / 59 位 VM 7，第 60 / 61 位仍 E0（宿主 7）；既有调用方同样中招（main 里 `static_cast<VB*>(&d)` / `dynamic_cast<VB*>(&d)` 到第 60 位的基
-  → E0「无关」）。定长表纪律 → 动态扩容。
-- #98 `DEF-SEMA-BASES-OVF-01`：`phase_b` 的 `bkeys[64]` 无上界写入——65 个直接基 tricpp 直接 abort，无诊断（64 个正常）→ 前端硬报错。
-- #100 `DEF-SEMA-METHODSEEN-OVF-01`：`sema_find_method_owner` 的 `seen[seen_n++]` 无守卫——可达类 65 个且遍历走满时 ASan 报
-  stack-buffer-overflow WRITE（`cpp_sema_find.c:126`），普通构建 abort → 动态扩容。
-- #99 `DEF-MB-THIS-CAST-01`：以 `this` 为源的 cast 一律误拒（单继承即有；`this` 的静态类型是对象类型）——安侧，登记另案。
-量级说明（实测）：语料 130 文件里最宽的基子句是 2 个基（`test43_multiinherit`），黄金最宽 3 个（`mv_two_extra`）——这四处在现有语料上
-不可达；修它们是定长表纪律与内存安全的要求，不是能力缺口。
-同族里按码读还有、但**目前测不到**的：`sema_find_method_owner` 的 `stack[256]`（被 #100 的崩溃挡在后面）、`fmo` 的 `seen[64]`
-（有守卫，只丢去重——需 >64 个类且带菱形才可能重复计数，未实测，不登记为缺陷）。
+（HEAD 基线二进制上同样复现），登记矩阵 #97–#100；盘点同族定长表时又核出一个（#101）。**五处全部已修，各自单独成笔**
+（哈希见 `PUSH-SEGMENT-39.md`；每笔 = 定向小链 + 提交钩子快车道 226 套）：
+- #98 `DEF-SEMA-BASES-OVF-01`（内存安全）：`phase_b` 的 `bkeys[64]` 无上界写入——65 个直接基 tricpp 直接 abort，无诊断（64 个正常）。
+  改前端硬报错「基类数超限」；黄金 +1 例「恰满 64」+ `HARD_ERRORS` +1。
+- #100 `DEF-SEMA-METHODSEEN-OVF-01`（内存安全）：`sema_find_method_owner` 的 `seen[seen_n++]` 无守卫——可达类 65 个且遍历走满时
+  ASan 报 stack-buffer-overflow WRITE（`cpp_sema_find.c:126`），普通构建 abort。栈与已访问表改 `sema_ptrs_push` 动态扩容；
+  黄金 +1 例（64 个基、方法在第一个基）。
+- #97 `DEF-SEMA-DERIVEDSTACK-01`（静默丢条）：`sema_is_derived_from` 的显式栈 `sp < 60` 守卫丢基——protected / static_cast /
+  dynamic_cast 到第 60 位的基仍被误判「无关」（第 58 / 59 位正常）。栈与已访问表改动态扩容；黄金 +6 例（三正例 + 三对照）。
+- #101 `DEF-PARSE-TMPLVARS-OVF-01`（内存安全）：解析器 `p_templatedef` 的类型参数表 `tvars[16]` 存入有守卫、计数照加，读者按计数读——
+  模板类型参数 17 个（函数 / 类模板都是）越界读栈、段错误（ASan：`cpp_parser_tmpl.c:131`）。改入口硬报错；黄金 +2 例「恰满 16」
+  + `HARD_ERRORS` +2。
+- #99 `DEF-MB-THIS-CAST-01`（误拒、安侧，**未修、另案**）：以 `this` 为源的 cast 一律被拒（单继承即有；`this` 的静态类型是对象类型）。
+量级说明（实测）：语料 130 文件里最宽的基子句是 2 个基（`test43_multiinherit`），黄金（修前）最宽 3 个（`mv_two_extra`），
+模板参数最多 2 个——这些在现有语料上不可达；修它们是定长表纪律与内存安全的要求，不是能力缺口。
+同族里**核过不是缺陷**的（留档，免得下次再读一遍）：`sema_class_size` 的 throw 容量检查（72 放行、81 / 90 拒、非虚菱形 99 拒——
+`nseen` 按值传，兄弟分支间本就不去重；按码读曾怀疑它少算，实测否）、`fmo` 的 `seen[64]`（有守卫，只丢去重；重复访问必是不同子对象 =
+本就二义）、X1 `ir_dyncast` 的 `tis[16]`（超限 `ir_fail`）、`cpp_sema_clinst.c` 的 `parts[16]`（`split2` 封顶）、`ctor_usable` 的
+`path[S_MAX_CLASSES]`（只作环检测）、`cpp_sema_call.c` 的 `tvn[16]` / `concs[16]`（#101 之后恒 ≤ 16）。
+方法上的教训：这五处都是「定长表 + 守卫只管存入或只管读」的同一类错，逐处读码找不全——是探针（宽基逐位、sanitizer 构建）找出来的；
+探针自己也错了四次（重复声明、没生效的字符串替换、成员名撞二义、成员未定义），每次都是对照例 / 宿主 oracle 抓出来的。
+**cpp/c 的定长表全量审计（ASan 扫描）未做**，列为待排项。
