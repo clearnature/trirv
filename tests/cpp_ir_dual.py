@@ -585,6 +585,18 @@ SH_SYNTH = [
 ]
 SYNTH += [("遮蔽 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in SH_SYNTH]
 
+# DEF-SEMA-QUALSTATIC-METHOD-01（2026-12-20 段 38 审计；sema 误拒，单继承 / 无继承即有）：成员函数里用限定名访问静态
+# 数据成员 `VB::sb` 一律 E0——成员语境那一支走不到限定静态分支。修在 sema（两轨同源）；这里钉两轨字节 + 裁决器全走
+# HIR + 节点数。源码单源同上（cpp_mode0_golden）。
+MQ_SYNTH = [
+    ("mq_own_method", 8, 3, 15),
+    ("mq_derived_base0", 7, 4, 20),
+    ("mq_derived_base1", 7, 5, 27),
+    ("mq_free_control", 7, 2, 4),
+    ("mq_static_method_control", 7, 6, 29),
+]
+SYNTH += [("限定静态成员 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in MQ_SYNTH]
+
 # X1 布局镜像顺带根修的单继承面（模式 0 本来就对；X1 此前静默错编或被装载器拒收）：
 #   嵌套空基尺寸：class E {}; class B : E { int b; }; class C : B { int c; } 的 C 结构体 = 27，
 #     X1 的 ir_c_size 只给直接空基 +9（new C 分配 18，写 c 越过堆块）——DEF-X1-NESTED-EMPTY-01

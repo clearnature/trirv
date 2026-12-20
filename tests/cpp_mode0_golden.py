@@ -23,6 +23,8 @@
                              名不登记（降级 C 照写，链接期才报未定义）。两处都改前端硬报错，HARD_ERRORS 钉
   DEF-MB-STATIC-OWNER-01     sema 静态成员查找只沿位 0 链：非位 0 基的静态成员从派生类访问被误拒（单继承即正常的
                              无限定名 / 对象成员两种写法）；改按名字查找语义的全基递归，基类里多处同名 = E0 二义
+  DEF-SEMA-QUALSTATIC-METHOD-01 成员函数里用限定名访问静态数据成员 VB::sb 一律 E0（本类自己的、单继承、无继承即有，与基的
+                             位置无关）：成员语境那一支走不到限定静态分支；抽成函数两处共用
 
 契约：每一例降级 C 必须被 trirv_cc 接受，且三面同值——
   ① VM exit == 手算期望（行尾注释是算式；入库前经宿主 clang++ 复核，手算错过的地方以宿主为准更正）；
@@ -610,6 +612,28 @@ CASES = [
      "class D : public M, public N { public: int g() { return s; } };\n"
      "int VB::s = 7;\nint M::s = 9;\nint main() { D d; return d.g(); }\n",
      9),
+    # DEF-SEMA-QUALSTATIC-METHOD-01（sema 误拒；单继承 / 无继承即有，与基的位置无关）：成员函数里用限定名访问静态
+    # 数据成员 `VB::sb` 一律 E0「未声明标识符」——成员语境那一支在当类名解析失败处就返回，走不到限定静态分支。
+    # 本类自己的 / 位 0 基 / 位 1 基各一例；自由函数与限定调用静态方法是修复前就对的对照。
+    ("mq_own_method",
+     "class VB2 { public: static int s2; int g() { return VB2::s2; } };\nint VB2::s2 = 8;\n"
+     "int main() { VB2 b; return b.g(); }\n",
+     8),
+    ("mq_derived_base0",
+     "class VB { public: static int sb; };\nint VB::sb = 7;\n"
+     "class D : public VB { public: int g() { return VB::sb; } };\nint main() { D d; return d.g(); }\n",
+     7),
+    ("mq_derived_base1",
+     "class VB { public: static int sb; };\nclass VA { public: static int sa; };\nint VB::sb = 7;\nint VA::sa = 1;\n"
+     "class D : public VA, public VB { public: int g() { return VB::sb; } };\nint main() { D d; return d.g(); }\n",
+     7),
+    ("mq_free_control",
+     "class VB { public: static int sb; };\nint VB::sb = 7;\nint main() { return VB::sb; }\n",
+     7),
+    ("mq_static_method_control",
+     "class VB { public: static int gs() { return 7; } };\nclass VA { public: int a; };\n"
+     "class D : public VA, public VB { public: int g() { return VB::gs(); } };\nint main() { D d; return d.g(); }\n",
+     7),
 ]
 
 # X1 去向（X1-T2-b-1）：名字 → 必须仍拒收的原因。不在此表的用例 X1 必须放行。
@@ -840,7 +864,7 @@ def main():
               (r.stderr or "").strip()[-200:])
 
     n_case = len(CASES)
-    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01 + DEF-MB-STATIC-OWNER-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
+    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01 + DEF-MB-STATIC-OWNER-01 + DEF-SEMA-QUALSTATIC-METHOD-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
     return 0 if all(rows) else 1
 
 

@@ -48,6 +48,35 @@ int sema_member_acc(Sema *S, const char *owner, const char *name);
 int sema_static_acc(Sema *S, const char *owner, const char *name);
 CType *sema_check_freecall(Sema *S, Node *e, Scope *sc, int is_const);
 
+/* `Cls::静态成员` 的限定访问（0.1.6 P0：正确切分 "::"）。查到 = 填注记并返回类型；名字不是这种形态或查不到
+ * = NULL（节点不改）。DEF-SEMA-QUALSTATIC-METHOD-01（2026-12-20 段 38 审计）：这段逻辑此前只写在自由函数
+ * 语境那一支里，成员语境那一支（S->cur_cls 非空）在「当类名解析」失败处就报未声明——成员函数里
+ * `return VB::sb;`（本类自己的、位 0 基的、位 1 基的都一样）一律 E0，宿主正常。抽成函数，两处共用。 */
+static CType *sema_qualified_static(Sema *S, Node *e) {
+    char q[256];
+    char *sep;
+    char *owner = NULL;
+    const char *member, *ckey, *own;
+    CType *mt;
+
+    snprintf(q, sizeof(q), "%s", e->s);
+    sep = strstr(q, "::");
+    if (!sep) return NULL;
+    *sep = 0;
+    member = sep + 2;
+    ckey = sema_resolve_class(S, q, S->cur_ns);
+    mt = ckey ? sema_find_static_owner(S, ckey, member, &owner) : NULL;
+    if (!mt) return NULL;
+    own = owner ? owner : ckey;
+    sema_guard_access(S, own, member, sema_static_acc(S, own, member), "static");
+    e->ref_kind = RK_STATIC;
+    e->owner = strdup(own);
+    e->s = strdup(member);             /* 短名（lower 拼全局名用） */
+    e->sty = mt;
+    e->lval = 1;
+    return mt;
+}
+
 /* ---- check_expr ---- */
 CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
     switch (e->k) {
@@ -105,6 +134,13 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
                 e->sty = shit; e->lval = 1;
                 return shit;
             }
+            /* DEF-SEMA-QUALSTATIC-METHOD-01：带 "::" 的名字先按 `Cls::静态成员` 试一次，查不到再当类名
+               （嵌套类 Outer::Inner）——与下面自由函数语境的次序一致。 */
+            if (strstr(e->s, "::")) {
+                CType *qt = sema_qualified_static(S, e);
+
+                if (qt) return qt;
+            }
             const char *ckey = sema_resolve_class(S, e->s, S->cur_ns);
             if (!ckey) sema_error("E0", "未声明标识符");
             e->ref_kind = RK_CLASS;
@@ -113,24 +149,10 @@ CType *sema_check_expr(Sema *S, Node *e, Scope *sc, int is_const) {
             return e->sty;
         }
         if (strstr(e->s, "::")) {
-            /* Cls::static_member 限定访问（0.1.6 P0：正确切分 "::"） */
-            char q[256]; snprintf(q, sizeof(q), "%s", e->s);
-            char *sep = strstr(q, "::");
-            *sep = 0;
-            const char *member = sep + 2;
-            const char *ckey = sema_resolve_class(S, q, S->cur_ns);
-            char *owner = NULL;
-            CType *mt = ckey ? sema_find_static_owner(S, ckey, member, &owner)
-                             : NULL;
-            if (!mt) sema_error("E0", "未声明标识符");
-            sema_guard_access(S, owner ? owner : ckey, member,
-                              sema_static_acc(S, owner ? owner : ckey, member),
-                              "static");
-            e->ref_kind = RK_STATIC;
-            e->owner = strdup(owner ? owner : ckey);
-            e->s = strdup(member);             /* 短名（lower 拼全局名用） */
-            e->sty = mt; e->lval = 1;
-            return mt;
+            CType *qt = sema_qualified_static(S, e); /* Cls::static_member 限定访问 */
+
+            if (!qt) sema_error("E0", "未声明标识符");
+            return qt;
         }
         const char *ckey2 = sema_resolve_class(S, e->s, S->cur_ns);
         if (!ckey2) sema_error("E0", "未声明标识符");
