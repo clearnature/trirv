@@ -607,6 +607,14 @@ PT_SYNTH = [
 ]
 SYNTH += [("受保护成员 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in PT_SYNTH]
 
+# DEF-SEMA-BASES-OVF-01（2026-12-20 #94 修后复探；内存安全）：phase_b 的基类键表 bkeys[64] 无上界写入，65 个直接基 tricpp 崩溃
+# （无诊断）。改前端硬报错（两轨同源；超限例在 cpp_mode0_golden 的 HARD_ERRORS，拒收没有产物可比）。这里钉「恰满 64 个基」
+# 正例的两轨字节 + 裁决器全走 HIR + 节点数——64 个基子对象的结构体镜像与 ctor 链（67 个函数）在两轨上一致。
+WB_SYNTH = [
+    ("mb_wide_exact64", 7, 67, 655),
+]
+SYNTH += [("宽基 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in WB_SYNTH]
+
 # X1 布局镜像顺带根修的单继承面（模式 0 本来就对；X1 此前静默错编或被装载器拒收）：
 #   嵌套空基尺寸：class E {}; class B : E { int b; }; class C : B { int c; } 的 C 结构体 = 27，
 #     X1 的 ir_c_size 只给直接空基 +9（new C 分配 18，写 c 越过堆块）——DEF-X1-NESTED-EMPTY-01

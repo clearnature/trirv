@@ -73,13 +73,17 @@ const char *sema_resolve_class(Sema *S, const char *name, const char *ns) {
 static void phase_b(Sema *S, Node *classes) {
     for (Node *cd = classes; cd; cd = cd->next) {
         const char *ns = cd->ns;
-        const char *bkeys[64]; int nb = 0;
+        const char *bkeys[S_MAX_MEMBERS]; int nb = 0;
         for (Node *b = cd->items; b; b = b->next) {
             if (b->k != NK_BASE) continue;    /* 只挑基类槽（items 混链） */
             const char *bkey = sema_resolve_class(S, b->s, ns);
             if (!bkey) sema_error("E0", "基类未定义");
             if (!strcmp(bkey, cd->s))
                 sema_error("E0", "类继承自身（审计 F1）");
+            /* DEF-SEMA-BASES-OVF-01（2026-12-20 #94 修后复探）：本表与 ClassInfo.bases[S_MAX_MEMBERS] 都是 64 项，
+               此前按 nb++ 无上界写入——第 65 个基越界写（tricpp 崩溃、无诊断）。定长表纪律：超限硬报错。 */
+            if (nb >= S_MAX_MEMBERS)
+                sema_error("E0", "基类数超限（单个类最多 64 个直接基）");
             bkeys[nb++] = bkey;
         }
         ClassInfo *ci = sema_find_class(S, cd->s);

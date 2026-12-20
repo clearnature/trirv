@@ -27,6 +27,8 @@
                              位置无关）：成员语境那一支走不到限定静态分支；抽成函数两处共用
   DEF-MB-PROTECTED-BASE1-01  sema_guard_access 的 protected 可见性只沿位 0 链：派生类访问非位 0 基的 protected 成员
                              （数据 / 方法）被误拒；改全基遍历，无关类访问 protected / 派生类访问基的 private 仍拒
+  DEF-SEMA-BASES-OVF-01      一个类的直接基 > 64：phase_b 的基类键表 bkeys[64] 无上界写入（第 65 个基越界写栈与
+                             ClassInfo.bases[]，tricpp 崩溃、无诊断）；改前端硬报错，HARD_ERRORS 钉；恰满 64 正常
 
 契约：每一例降级 C 必须被 trirv_cc 接受，且三面同值——
   ① VM exit == 手算期望（行尾注释是算式；入库前经宿主 clang++ 复核，手算错过的地方以宿主为准更正）；
@@ -71,6 +73,16 @@ def _cm_arms(n):
     s = "".join("class C%d { public: int c; C%d(int v) : c(v) {} };\n" % (i, i) for i in range(n))
     arms = " ".join("catch (C%d& a) { return %d; }" % (i, i) for i in range(n))
     return s + "int main() { C%d o(1); try { throw o; } %s catch (...) { return 99; } return 0; }\n" % (n - 1, arms)
+
+
+def _wide(n, vb, body, main_body="return d.g();"):
+    """D 有 n 个直接基：填充类 A0..A{n-2}（成员 a_i，ctor 置 1）+ VB（vb = VB 的类定义；最后一个基，下标 n-1）。
+    body = D 的成员函数 g() 的函数体；main 已声明 `D d;`，main_body 是其后的语句（可用 d）。
+    基类键表 bases[64] 的上界是 64——恰满 64 个基必须正常。"""
+    fill = "".join("class A%d { public: int a%d; public: A%d() : a%d(1) {} };\n" % (i, i, i, i) for i in range(n - 1))
+    bases = ", ".join("public A%d" % i for i in range(n - 1))
+    return (fill + vb + "class D : %s, public VB { public: int g() { %s } };\n"
+            "int main() { D d; %s }\n" % (bases, body, main_body))
 
 
 CASES = [
@@ -651,6 +663,11 @@ CASES = [
      "class VB { protected: int b; public: VB() : b(7) {} };\n"
      "class D : public VB { public: int g() { return b; } };\nint main() { D d; return d.g(); }\n",
      7),
+    # DEF-SEMA-BASES-OVF-01（定长表纪律；内存安全）：phase_b 的基类键表 bkeys[64] 此前无上界——65 个直接基越界写、
+    # tricpp 直接崩溃无诊断。恰满 64 个基的「恰满」正例（成员在最后一个基上）；超限的进 HARD_ERRORS。
+    ("mb_wide_exact64",
+     _wide(64, "class VB { public: int b; public: VB() : b(7) {} };\n", "return b;"),
+     7),
 ]
 
 # X1 去向（X1-T2-b-1）：名字 → 必须仍拒收的原因。不在此表的用例 X1 必须放行。
@@ -690,6 +707,8 @@ HARD_ERRORS = [
      "CM helper 的 ti 链超限"),
     # 同族：33 个类引用臂——此前第 33 个 helper 名不登记，降级 C 照写，到链接期才报 __cm_N 未定义。
     ("cm_arms_33", _cm_arms(33), "类引用 catch 臂超限"),
+    # DEF-SEMA-BASES-OVF-01：一个类的直接基 65 个——此前 phase_b 的 bkeys[64] 越界写，tricpp 崩溃（rc -6 / -11）、无诊断。
+    ("bases_65", _wide(65, "class VB { public: int b; };\n", "return 7;"), "基类数超限"),
 ]
 
 # 止血例：(名字, 源码, 必须出现的 E0 理由片段)。位 i>0 基的类值切片要连偏移一起拷，未实现。
@@ -890,7 +909,7 @@ def main():
               (r.stderr or "").strip()[-200:])
 
     n_case = len(CASES)
-    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01 + DEF-MB-STATIC-OWNER-01 + DEF-SEMA-QUALSTATIC-METHOD-01 + DEF-MB-PROTECTED-BASE1-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
+    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01 + DEF-MB-STATIC-OWNER-01 + DEF-SEMA-QUALSTATIC-METHOD-01 + DEF-MB-PROTECTED-BASE1-01 + DEF-SEMA-BASES-OVF-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
     return 0 if all(rows) else 1
 
 
