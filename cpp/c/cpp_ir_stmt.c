@@ -1389,7 +1389,13 @@ int ir_ctor_vset(IrFn *f, Sema *S, Node *cd, ClassInfo *ci, int rt) {
             mv = ir_member_raw(f, ir_sym(f, lo_printf("%s_vt", cname), lo_printf("ptr(struct(%s_v))", cname)), timty, 0);
             rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, lo_printf("%s_ti", cname), "ptr(char)")));
             for (k = 0; k < nsl; k++) {
-                impl = sema_chain_impl(S, ci->key, bi ? bi->vslots[k] : ri->vslots[k]);
+                const char *slot = bi ? bi->vslots[k] : ri->vslots[k];
+                const char *owner = NULL;
+                /* 镜像 l_ctor_vset 主表块：实现按全基 DFS 找（l_slot_impl_owner）。DEF-X1-OWNSLOT-NESTED-01
+                 * （2026-12-20 T2-b-2b，黄金 X1″ 字节面抓到）：此前用 sema_chain_impl（只走主链）——位 0 直接基的
+                 * 槽数多于链根时（E : D、D : VA, VB），主表要填直接基的整张槽表，其中非位 0 基声明的槽（VB 的 fb）
+                 * 在主链上找不到，这条存储被跳过（模式 0 发 `E_vt.fb = …`，X1 漏发；该槽不被调用读到，VM 看不出）。 */
+                impl = l_slot_impl_owner(S, cd, ci, slot, &owner);
                 if (!impl) {
                     continue;
                 }
@@ -1535,7 +1541,8 @@ int ir_dc_next_seq(void) {
  * （l_dc_needs_owner）时，helper 返回的是目标类在动态类型 kc 对象里的子对象地址——
  * 降级 C `((struct T *)((struct SrcRoot *)obj)->__owner)`：obj 强转到源类链根视图 →
  * LOAD(__owner) → 强转到 kc。目标类不在完整对象偏移 0（基路径 n≥1）只出现在派生自多基类的
- * 类上（嵌套，T2-b-2b 之前拒收）。 */
+ * 类上。T2-b-2b：目标路径 nt ≥ 1 时在完整对象上接 ir_path_subobj（逐跳 MEMBER，镜像 dc_result 的
+ * l_sub_ptr——nt = 1 的降级文本是 `&(full->__base)`，nt ≥ 2 是 `(&(&full->__base)->__base1)`）。 */
 static int ir_dc_owner(IrFn *f, Sema *S, int obj, const char *src, const char *kc, const char *tgt) {
     int pt[S_MAX_BASEPATH];
     int nt = l_base_path(S, kc, tgt, pt, S_MAX_BASEPATH);
@@ -1547,16 +1554,15 @@ static int ir_dc_owner(IrFn *f, Sema *S, int obj, const char *src, const char *k
         ir_fail("dynamic_cast helper 的目标基路径求不出");
         return -1;
     }
-    if (nt > 0) {
-        ir_fail("owner 形的目标类不在完整对象偏移 0（T2-b-2b）");
-        return -1;
-    }
     rcast = ir_node(f, "CONV", "NONE", lo_printf("ptr(%s)", ir_type_tok(ctype_class(sr, 0))),
         -1, 0, obj, -1, -1);
     own = ir_member_raw(f, rcast, ctype_ptr(ctype_void()), 9);
     full = ir_node(f, "CONV", "NONE", lo_printf("ptr(%s)", ir_type_tok(ctype_class(kc, 0))),
         -1, 0, ir_value(f, &own), -1, -1);
-    return full;
+    if (nt == 0) {
+        return full;
+    }
+    return ir_path_subobj(f, full, kc, pt, nt);
 }
 
 /* helper 函数体（镜像 l_dc_flush）：if (obj==0) return 0; 逐 ti 比对 return obj

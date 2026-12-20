@@ -180,6 +180,9 @@ static const char *dc_result(int i, int k) {
     const char *full = lo_printf("((struct %s *)((struct %s *)obj)->__owner)",
                                  l_flat(kc), l_flat(l_root_of(GS, src)));
     if (nt == 0) return full;
+    /* T2-b-2b：目标路径 nt ≥ 2 时用单箭头的子对象指针表达式（镜像 l_sub_ptr；混合链让 C 前端 HIR 路径回退）。
+       nt = 1 文本不变。 */
+    if (nt >= 2) return l_sub_ptr(full, pt, nt);
     return lo_printf("&(%s)", l_hop_text(full, pt, nt, 1));
 }
 

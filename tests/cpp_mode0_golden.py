@@ -40,7 +40,9 @@
   ① VM exit == 手算期望（行尾注释是算式；入库前经宿主 clang++ 复核，手算错过的地方以宿主为准更正）；
   ② 外部 oracle：原始 C++ 交宿主 clang++ 编译运行 == 手算期望；
   ③ 降级 C 自身是对的 C：交宿主 clang（带 __tri_new / __tri_delete 桩）编译运行 == 手算期望。
-外加 X1 去向钉（X1-T2-b-1 起分两集，见 X1_REJECT）：非虚多基与非嵌套的带虚多基已镜像——X1 必须放行
+外加 X1 去向钉（X1-T2-b-1 起分两集，见 X1_REJECT）：非虚多基、非嵌套与嵌套的带虚多基都已镜像——X1 必须放行；
+放行的用例另有两项（T2-b-2b 起，用户 2026-12-20 裁决「不能只靠双轨字节恒等」）：X1′ = X1 的 .hir 用 --hir 编出来在 VM 上
+跑、退出码 == 手算；X1″ = X1 的 .trv 与模式 0 的逐字节相同
 （两轨逐字节相同由 tests/cpp_ir_dual.py 的 SYNTH 钉）；嵌套虚根（T2-b-2b）与 C 前端 HIR 路径自己回退的
 形态——X1 必须仍拒收。止血例必须以指定理由 E0 拒收。
 
@@ -108,6 +110,17 @@ def _ct(n):
     ps = ", ".join("typename T%d" % i for i in range(n))
     return ("template<%s>\nclass Box {\n    T0 v;\npublic:\n    Box(T0 x) : v(x) {}\n    T0 get() { return v; }\n};\n"
             "int main() {\n    Box<%s> b(7);\n    return b.get();\n}\n" % (ps, ", ".join("int" for i in range(n))))
+
+
+# 嵌套虚根取值敏感例（n2s_*）的前缀：三层派生链，每一层一个数据成员（a=1 … g=6），虚函数读 this 相对的成员。
+_N2S = (
+    "class VA { public: int a; VA() : a(1) {} virtual int fa() { return a + 100; } };\n"
+    "class VB { public: int b; VB() : b(2) {} virtual int fb() { return b + 200; } };\n"
+    "class D : public VA, public VB { public: int d; D() : d(3) {} int fa() { return a + 1000; } int fb() { return b + 2000; } };\n"
+    "class E : public D { public: int e; E() : e(4) {} int fb() { return d + 3000; } };\n"
+    "class F : public E { public: int f; F() : f(5) {} int fb() { return e + 4000; } };\n"
+    "class G : public F { public: int g; G() : g(6) {} int fa() { return f + 5000; } };\n"
+)
 
 
 CASES = [
@@ -731,6 +744,151 @@ CASES = [
     # 「恰满 16」正例；17 个的进 HARD_ERRORS（函数模板 / 类模板各一）。
     ("tmpl_params_exact16", _tf(16), 136),
     ("tmpl_params_cls_exact16", _ct(16), 7),
+
+    # ---- N：嵌套虚根（X1-T2-b-2b；盘点 docs/arch/x1-t2b-recon.md §六⁵）----
+    # 模式 0 的语义这些形态早就是对的（宿主 / VM 相等）；卡住的是两处生成器发的混合链文本（C 前端 HIR 路径回退 →
+    # X1 的结构前提不成立）。前四例是盘点里的形态；n2s_* 八例**取值敏感**——被调的虚函数读 this 相对的数据成员，
+    # 每一层（VA.a=1 … G.g=6）各不相同：接收者 / thunk / owner 形的目标路径错一跳，数就变。
+    # 用户 2026-12-20 裁决：2b 的红锁必须比之前更严——语料里嵌套虚多基 0 个，验收全靠这些用例，
+    # 三面（模式 0 / X1 / VM）+ 宿主对拍，不能只靠双轨字节恒等。
+    ("n2_vcall_three_hops",
+     "class VA { public: virtual int fa() { return 1; } };\n"
+     "class VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { };\n"
+     "class E : public D { public: int fb() { return 20; } };\n"
+     "class F : public E { public: int g() { return fa() * 100 + fb(); } };\n"
+     "int main() { F f; return f.g(); }\n",
+     120),
+    ("n2_thunk_param_nested",
+     "class VA { public: virtual int fa() { return 1; } };\n"
+     "class VB { public: virtual int fb(int x) { return x + 2; } };\n"
+     "class D : public VA, public VB { };\n"
+     "class E : public D { public: int fb(int x) { return x * 20; } };\n"
+     "int main() { E e; VB* pb = &e; return pb->fb(3); }\n",
+     60),
+    ("n2_typeid_this_nested",
+     "class VA { public: virtual int fa() { return 1; } };\n"
+     "class VB { public: virtual int fb() { return 2; } };\n"
+     "class D : public VA, public VB { };\n"
+     "class E : public D { public: int isE() { return typeid(*this) == typeid(E) ? 3 : 1; } };\n"
+     "int main() { E e; return e.isE(); }\n",
+     3),
+    ("n2_two_nested_tables",
+     "class VA { public: virtual int fa() { return 1; } };\n"
+     "class VB { public: virtual int fb() { return 2; } };\n"
+     "class VC { public: virtual int fc() { return 3; } };\n"
+     "class D : public VA, public VB { public: int fb() { return 20; } };\n"
+     "class E : public D { public: int fc() { return 30; } };\n"
+     "class F : public D, public VC { public: int fc() { return 300; } };\n"
+     "int main() { E e; VB* pb = &e; F f; VB* qb = &f; VC* pc = &f; "
+     "return pb->fb() + qb->fb() + pc->fc() + (dynamic_cast<D*>(qb) == 0 ? 0 : 1); }\n",
+     85),
+    # 经 D* 拿到「嵌套」的 VB 子对象（挂点路径 [0,1]）再虚调用：G 的嵌套附加表要写对；F::fb 读 E::e → 4004 % 100 + g(6)
+    ("n2s_nested_subobj_vcall",
+     _N2S +
+     "int main() { G o; D* pd = &o; VB* pb = pd; return pb->fb() % 100 + o.g; }\n",
+     10),
+    # 位 1 的附加表经 thunk 回完整对象：F::fb 读的是 E 子对象的 e → 4 + f(5)
+    ("n2s_thunk_reads_owner_member",
+     _N2S +
+     "int main() { F o; VB* pb = &o; return pb->fb() % 100 + o.f; }\n",
+     9),
+    # 成员函数里隐式 this 的虚调用：fa() 在位 0 链上三跳（G::fa 读 F::f）、fb() 在位 1（F::fb 读 E::e）→ 5 + 4 + 6
+    ("n2s_this_calls_three_hops",
+     _N2S +
+     "class H : public G { public: int sum() { return fa() % 100 + fb() % 100 + g; } };\n"
+     "int main() { H o; return o.sum(); }\n",
+     15),
+    # 三个子对象位置（主表 / 位 1 附加表 / 嵌套 [0,1]）的 typeid 都报最派生类 → 1 + 2 + 4
+    ("n2s_typeid_three_positions",
+     _N2S +
+     "int main() { G o; D* pd = &o; VB* pb = pd; VA* pa = &o; VB* qb = &o; return (typeid(*pb) == typeid(G)) + (typeid(*pa) == typeid(G)) * 2 + (typeid(*qb) == typeid(G)) * 4; }\n",
+     7),
+    # dynamic_cast owner 形：目标 D / E 都在位 0（nt = 1），读目标子对象的成员 → d(3) + e(4) + f(5)
+    ("n2s_dcast_owner_member",
+     _N2S +
+     "int main() { F o; VB* pb = &o; D* pd = dynamic_cast<D*>(pb); E* pe = dynamic_cast<E*>(pb); return (pd == 0 ? 0 : pd->d) + (pe == 0 ? 0 : pe->e) + o.f; }\n",
+     12),
+    # dynamic_cast owner 形的目标路径两跳（C 在 [0,1]，dc_result n ≥ 2）→ c(7) + d2(8) + e2(9)
+    ("n2s_dcast_target_two_hops",
+     "class VA { public: virtual int fa() { return 1; } };\n"
+     "class VB { public: virtual int fb() { return 2; } };\n"
+     "class C : public VB { public: int c; C() : c(7) {} };\n"
+     "class D2 : public VA, public C { public: int d2; D2() : d2(8) {} };\n"
+     "class E2 : public D2 { public: int e2; E2() : e2(9) {} };\n"
+     "int main() { E2 o; VB* pb = &o; C* pc = dynamic_cast<C*>(pb); D2* pd = dynamic_cast<D2*>(pb); return (pc == 0 ? 0 : pc->c) + (pd == 0 ? 0 : pd->d2) + o.e2; }\n",
+     24),
+    # 两张附加表（嵌套 [0,1] 与位 1 [1]）各有覆写、都读 owner 成员 → 3 + 9 + 3 + 9
+    ("n2s_two_tables_member_read",
+     _N2S +
+     "class VC { public: int c3; VC() : c3(7) {} virtual int fc() { return c3 + 300; } };\n"
+     "class E3 : public D, public VC { public: int e3; E3() : e3(9) {} int fb() { return d + 3000; } int fc() { return e3 + 4000; } };\n"
+     "int main() { E3 o; VB* pb = &o; VC* pc = &o; D* pd = &o; VB* qb = pd; return pb->fb() % 100 + pc->fc() % 100 + qb->fb() % 100 + o.e3; }\n",
+     24),
+    # thunk 转发实参 + 读 owner 成员（位 1 与嵌套 [0,1] 各调一次）→ (5×4+3) + (6×4+3) + e(4)
+    ("n2s_thunk_param_member",
+     "class VA { public: virtual int fa() { return 1; } };\n"
+     "class VB { public: virtual int fb(int x) { return x + 2; } };\n"
+     "class D : public VA, public VB { public: int d; D() : d(3) {} };\n"
+     "class E : public D { public: int e; E() : e(4) {} int fb(int x) { return x * e + d; } };\n"
+     "int main() { E o; VB* pb = &o; D* pd = &o; VB* qb = pd; return pb->fb(5) + qb->fb(6) + o.e; }\n",
+     54),    # n2x_* 八例 = 新放行面的相邻形态（更深一层 / 别的到达路径），同样取值敏感。
+    # 三跳的嵌套表（G 里经 E* 拿 VB 子对象，路径 [0,0,1]）→ F::fb 4004 % 100 + g(6)
+    ("n2x_three_hop_table",
+     _N2S +
+     "int main() { G o; E* pe = &o; VB* pb = pe; return pb->fb() % 100 + o.g; }\n",
+     10),
+    # new 出来的对象 + 位 1 的虚调用 → 4 + g(6)
+    ("n2x_new_object",
+     _N2S +
+     "int main() { G* o = new G; VB* pb = o; int r = pb->fb() % 100 + o->g; delete o; return r; }\n",
+     10),
+    # owner 形目标路径三跳（C 在 [0,0,1]）→ c(7) + f2(10)
+    ("n2x_dcast_target_three_hops",
+     "class VA { public: virtual int fa() { return 1; } };\n"
+     "class VB { public: virtual int fb() { return 2; } };\n"
+     "class C : public VB { public: int c; C() : c(7) {} };\n"
+     "class D2 : public VA, public C { public: int d2; D2() : d2(8) {} };\n"
+     "class E2 : public D2 { public: int e2; E2() : e2(9) {} };\n"
+     "class F2 : public E2 { public: int f2; F2() : f2(10) {} };\n"
+     "int main() { F2 o; VB* pb = &o; C* pc = dynamic_cast<C*>(pb); return (pc == 0 ? 0 : pc->c) + o.f2; }\n",
+     17),
+    # 双参 thunk + 读 owner 成员（位 1 与嵌套 [0,1] 各一次）→ (2×3×4+3) + (4×5×4+3) + f(5)
+    ("n2x_thunk_two_params",
+     "class VA { public: int a; VA() : a(1) {} virtual int fa() { return a + 100; } };\n"
+     "class VB { public: int b; VB() : b(2) {} virtual int fb(int x, int y) { return x + y + b; } };\n"
+     "class D : public VA, public VB { public: int d; D() : d(3) {} };\n"
+     "class E : public D { public: int e; E() : e(4) {} int fb(int x, int y) { return x * y * e + d; } };\n"
+     "class F : public E { public: int f; F() : f(5) {} };\n"
+     "int main() { F o; VB* pb = &o; D* pd = &o; VB* qb = pd; return pb->fb(2, 3) % 100 + qb->fb(4, 5) % 100 + o.f; }\n",
+     115),
+    # 自由函数形参拿到位 1 指针再虚调用 → 4 + g(6)
+    ("n2x_free_fn_param",
+     _N2S +
+     "int call(VB* p) { return p->fb() % 100; }\n"
+     "int main() { G o; return call(&o) + o.g; }\n",
+     10),
+    # 成员函数里经 D* 拿嵌套子对象调用 + 隐式 this 的虚调用（G::fa 读 F::f）→ 4 + 5
+    ("n2x_member_via_nested",
+     _N2S +
+     "class H : public G { public: int viaD() { D* pd = this; VB* pb = pd; return pb->fb() % 100 + fa() % 100; } };\n"
+     "int main() { H o; return o.viaD(); }\n",
+     9),
+    # 成员函数里的 typeid：嵌套子对象与 *this 都报最派生类 → 1 + 2
+    ("n2x_typeid_member_nested",
+     _N2S +
+     "class H : public G { public: int t() { D* pd = this; VB* pb = pd; return (typeid(*pb) == typeid(H)) + (typeid(*this) == typeid(H)) * 2; } };\n"
+     "int main() { H o; return o.t(); }\n",
+     3),
+    # 两层派生各覆写两个根的槽：位 1 表、位 2 表、嵌套 [0,1] 表、主表都指最派生实现 → 9 + 11 + 9 + 3 + 11
+    ("n2x_two_levels_two_roots",
+     _N2S +
+     "class VC { public: int c3; VC() : c3(7) {} virtual int fc() { return c3 + 300; } };\n"
+     "class E3 : public D, public VC { public: int e3; E3() : e3(9) {} };\n"
+     "class F3 : public E3 { public: int f3; F3() : f3(11) {} int fb() { return e3 + 3000; } int fc() { return f3 + 4000; } int fa() { return d + 5000; } };\n"
+     "int main() { F3 o; VB* pb = &o; VC* pc = &o; D* pd = &o; VB* qb = pd; VA* pa = &o; return pb->fb() % 100 + pc->fc() % 100 + qb->fb() % 100 + pa->fa() % 100 + o.f3; }\n",
+     43),
+
 ]
 
 # X1 去向（X1-T2-b-1）：名字 → 必须仍拒收的原因。不在此表的用例 X1 必须放行。
@@ -739,11 +897,9 @@ X1_REJECT = {}
 # 接收者调到虚根子对象）。嵌套虚根（附加表挂点两跳，E : D、D : VA, VB）仍拒：模式 0 的附加表接收者
 # T2-b-2b 换形态后放行。DEF-MB-ISANCESTOR-01 的两例 dynamic_cast：对象类 E / G 带嵌套附加虚表，且修复后
 # helper 的 owner 形多出「完整对象 → 目标子对象」的两跳以上路径（同为 2b 形态）。
-for _n in ("mb_dcast_nonleaf_from_base1", "mb_dcast_desc_from_base1", "mb_dcast_up_indirect",
-           "mb_nested_this_call", "mb_nested_typeid", "mb_nested_override_call",
-           "mv_this_call_not_overridden", "mv_this_call_overridden", "mv_dcast_miss", "mv_dcast_same_helper_two",
-           "mv_dcast_indirect_base", "mv_dcast_indirect_three_hops"):
-    X1_REJECT[_n] = "嵌套虚根：附加表挂点两跳，模式 0 文本未换形态（T2-b-2b）"
+# X1-T2-b-2b：嵌套虚根（附加表挂点两跳，E : D、D : VA, VB）已镜像——原先拒收的 12 例（6 个 mb_* 嵌套 + 4 个 mv_* 嵌套 +
+# ISANCESTOR 的两例 dynamic_cast）翻为放行：模式 0 的两处混合链生成器（ctor 附加表接收者、__dc_N owner 形的目标路径）
+# 换成单箭头形态，C 前端 HIR 路径对降级 C 不再回退。
 # 抛对象的例子：X1 不含异常处理——带 try 的 TU 整体拒收（DEF-MB-ISANCESTOR-01 的 catch 面、
 # DEF-LOWER-STORE-SHADOW-01 的 catch 形参面、DEF-EH-CM-DROP-01 只钉模式 0）；③ 面不可运行（见下）。
 EH_CASES = ("mv_catch_base1_ref", "mv_catch_pos0_ref_control", "mv_catch_exact_ref_control", "sh_catch_ref",
@@ -894,7 +1050,8 @@ def main():
         c0 = os.path.join(d, name + ".c")
         t0 = os.path.join(d, name + ".trv")
         h1 = os.path.join(d, name + ".hir")
-        rm(c0, t0, h1)
+        t1 = os.path.join(d, name + ".x1.trv")
+        rm(c0, t0, h1, t1)
         with open(sp, "w") as fp:
             fp.write(src)
         r0 = run([tricpp, os.path.relpath(sp, ROOT), os.path.relpath(c0, ROOT)], env=env0)
@@ -925,13 +1082,27 @@ def main():
                 dh = r.stderr.strip()[-300:]
         r1 = run([tricpp, os.path.relpath(sp, ROOT), os.path.relpath(h1, ROOT)], env=env1)
         x1_rejected = r1.returncode != 0 and not os.path.exists(h1)
-        return name, want, e_vm, e_hpp, e_lc, x1_rejected, (r1.stderr or "").strip()[-120:], dh or diag
+        x1_diag = (r1.stderr or "").strip()[-120:]
+        # X1 放行的用例：产物 .hir 用 --hir 编出来、在 VM 上跑（退出码 == 手算才算 X1 这一面对），并与模式 0 的
+        # .trv 逐字节比对。此前 X1 面只验放行，字节恒等靠 cpp_ir_dual 的 SYNTH（只钉了部分用例）——T2-b-2b 起
+        # （用户 2026-12-20 裁决「2b 的红锁必须比之前更严：三面 + 宿主对拍，不能只靠双轨字节恒等」）对所有放行例生效。
+        e_x1 = None
+        x1_same = None
+        if not x1_rejected:
+            k1 = run([cc, "--hir", os.path.relpath(h1, ROOT), os.path.relpath(t1, ROOT)] + libs)
+            if k1.returncode != 0:
+                x1_diag = (x1_diag + " | cc: " + (k1.stderr or "").strip()[-160:])[-300:]
+            elif os.path.exists(t1) and os.path.exists(t0):
+                with open(t0, "rb") as fa, open(t1, "rb") as fb:
+                    x1_same = fa.read() == fb.read()
+            e_x1 = vm_exit(t1) if (k1.returncode == 0 and os.path.exists(t1)) else None
+        return name, want, e_vm, e_hpp, e_lc, x1_rejected, x1_diag, dh or diag, e_x1, x1_same
 
     with ThreadPoolExecutor(max_workers=_bootstrap.inner_jobs()) as ex:
         results = list(ex.map(one, CASES))
 
     x1_admitted = []
-    for name, want, e_vm, e_hpp, e_lc, x1_ok, x1_diag, diag in results:
+    for name, want, e_vm, e_hpp, e_lc, x1_ok, x1_diag, diag, e_x1, x1_same in results:
         tri = "vm=%s 宿主C++=%s 宿主降级C=%s" % (e_vm, e_hpp, e_lc)
         check("① %s：VM exit == 手算 %d" % (name, want), e_vm == want, tri + "  " + diag)
         if cxx:
@@ -949,9 +1120,13 @@ def main():
         if name in X1_REJECT:
             check("X1 %s：仍拒收（%s）" % (name, X1_REJECT[name]), x1_ok, x1_diag)
         else:
-            check("X1 %s：放行（非虚 / 非嵌套带虚多基已镜像）" % name, not x1_ok, x1_diag)
+            check("X1 %s：放行（非虚 / 带虚多基，含嵌套虚根）" % name, not x1_ok, x1_diag)
             if not x1_ok:
                 x1_admitted.append(name)
+                check("X1′ %s：X1 产物在 VM 上 == 手算 %d" % (name, want), e_x1 == want,
+                      tri + "  x1vm=%s  %s" % (e_x1, x1_diag))
+                check("X1″ %s：X1 的 .trv 与模式 0 逐字节相同" % name, x1_same is True,
+                      tri + "  x1vm=%s same=%s" % (e_x1, x1_same))
     check("X1 拒收集里的名字都在用例集里（%d 例拒收 / %d 例放行）" % (len(X1_REJECT), len(x1_admitted)),
           set(X1_REJECT) <= {c[0] for c in CASES}, sorted(set(X1_REJECT) - {c[0] for c in CASES}))
 
@@ -978,7 +1153,7 @@ def main():
               (r.stderr or "").strip()[-200:])
 
     n_case = len(CASES)
-    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01 + DEF-MB-STATIC-OWNER-01 + DEF-SEMA-QUALSTATIC-METHOD-01 + DEF-MB-PROTECTED-BASE1-01 + DEF-SEMA-BASES-OVF-01 + DEF-SEMA-METHODSEEN-OVF-01 + DEF-SEMA-DERIVEDSTACK-01 + DEF-PARSE-TMPLVARS-OVF-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
+    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01 + DEF-MB-STATIC-OWNER-01 + DEF-SEMA-QUALSTATIC-METHOD-01 + DEF-MB-PROTECTED-BASE1-01 + DEF-SEMA-BASES-OVF-01 + DEF-SEMA-METHODSEEN-OVF-01 + DEF-SEMA-DERIVEDSTACK-01 + DEF-PARSE-TMPLVARS-OVF-01 + X1-T2-b-2b 嵌套虚根）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
     return 0 if all(rows) else 1
 
 

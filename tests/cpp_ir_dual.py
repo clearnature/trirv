@@ -639,6 +639,46 @@ TP_SYNTH = [
 ]
 SYNTH += [("模板参数恰满 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in TP_SYNTH]
 
+# X1-T2-b-2b（嵌套虚根）：原先拒收的 12 例 + 新增 20 例（盘点 §六⁵ 的四形态、八个取值敏感例 n2s_*、八个相邻形态 n2x_*）。
+# 模式 0 的两处混合链生成器（ctor 附加表接收者、__dc_N owner 形的目标路径）换成单箭头子对象指针表达式，降级 C 全函数走
+# C 前端 HIR 路径；X1 撤「嵌套附加虚表」「owner 形目标不在偏移 0」两条拒收，ctor 主表块的实现查找改全基 DFS
+# （DEF-X1-OWNSLOT-NESTED-01）。这里钉两轨字节 + 裁决器全走 HIR + 节点数；三面与 X1 产物实跑在 cpp_mode0_golden。
+N2_SYNTH = [
+    ("mb_dcast_desc_from_base1", 5, 13, 231),
+    ("mb_dcast_nonleaf_from_base1", 9, 13, 236),
+    ("mb_dcast_up_indirect", 20, 11, 196),
+    ("mb_nested_override_call", 40, 12, 188),
+    ("mb_nested_this_call", 30, 12, 192),
+    ("mb_nested_typeid", 1, 11, 191),
+    ("mv_dcast_indirect_base", 5, 9, 298),
+    ("mv_dcast_indirect_three_hops", 6, 11, 449),
+    ("mv_dcast_miss", 23, 13, 277),
+    ("mv_dcast_same_helper_two", 27, 13, 276),
+    ("mv_this_call_not_overridden", 30, 11, 188),
+    ("mv_this_call_overridden", 30, 12, 192),
+    ("n2_thunk_param_nested", 60, 9, 184),
+    ("n2_two_nested_tables", 85, 18, 385),
+    ("n2_typeid_this_nested", 3, 8, 174),
+    ("n2_vcall_three_hops", 120, 12, 246),
+    ("n2s_dcast_owner_member", 12, 20, 506),
+    ("n2s_dcast_target_two_hops", 24, 10, 359),
+    ("n2s_nested_subobj_vcall", 10, 18, 386),
+    ("n2s_this_calls_three_hops", 15, 21, 456),
+    ("n2s_thunk_param_member", 54, 9, 221),
+    ("n2s_thunk_reads_owner_member", 9, 18, 384),
+    ("n2s_two_tables_member_read", 24, 25, 555),
+    ("n2s_typeid_three_positions", 7, 18, 414),
+    ("n2x_dcast_target_three_hops", 17, 10, 410),
+    ("n2x_free_fn_param", 10, 19, 385),
+    ("n2x_member_via_nested", 9, 21, 459),
+    ("n2x_new_object", 10, 18, 400),
+    ("n2x_three_hop_table", 10, 18, 387),
+    ("n2x_thunk_two_params", 115, 11, 316),
+    ("n2x_two_levels_two_roots", 43, 28, 669),
+    ("n2x_typeid_member_nested", 3, 21, 461),
+]
+SYNTH += [("嵌套虚根 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in N2_SYNTH]
+
 # X1 布局镜像顺带根修的单继承面（模式 0 本来就对；X1 此前静默错编或被装载器拒收）：
 #   嵌套空基尺寸：class E {}; class B : E { int b; }; class C : B { int c; } 的 C 结构体 = 27，
 #     X1 的 ir_c_size 只给直接空基 +9（new C 分配 18，写 c 越过堆块）——DEF-X1-NESTED-EMPTY-01

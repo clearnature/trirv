@@ -142,20 +142,9 @@ static ClassInfo *ir_class(const char *ckey) {
             }
         }
     }
-    /* X1-T2-b-2a 边界：基子树里的嵌套虚根（附加表挂点路径 ≥2 跳，E : D、D : VA, VB 的
-     * `E_vt2`）——模式 0 的附加表接收者还是混合链文本 `&this_->__base.__base1`，C 前端
-     * HIR 路径对它回退（结构前提不成立）。T2-b-2b 换单箭头形态后放行。
-     * E 自己可以是单基（只看挂点路径深度）。 */
-    if (ci->nvslots > 0) {
-        ExtraVt vts[S_MAX_MEMBERS];
-        int nvt = l_extra_vts(GS, ci, vts, S_MAX_MEMBERS);
-
-        for (int v = 0; v < nvt; v++) {
-            if (vts[v].n >= 2) {
-                ir_fail("嵌套附加虚表（T2-b-2b）");
-            }
-        }
-    }
+    /* X1-T2-b-2b：基子树里的嵌套虚根（附加表挂点路径 ≥2 跳，E : D、D : VA, VB 的 `E_vt2`）已镜像——
+     * 模式 0 的附加表接收者换成单箭头的子对象指针表达式（`l_sub_ptr`），C 前端 HIR 路径对降级 C 不再回退；
+     * ctor 附加表块 `ir_xvt_store` 本就经 `ir_path_subobj` 逐跳 MEMBER（不省略零偏移跳）。此处不再拒收。 */
     return ci;
 }
 

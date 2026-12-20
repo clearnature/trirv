@@ -140,8 +140,11 @@ char *l_ctor_vset(Sema *S, Node *cd, ClassInfo *ci) {
         for (int v = 0; v < nvt; v++) {
             const char *r = vts[v].root;
             ClassInfo *ri = sema_find_class(S, r);
-            char *recv = lo_printf("((struct %s *)&%s)", l_flat(r),
-                                   l_hop_text("this_", vts[v].path, vts[v].n, 1));
+            /* T2-b-2b：挂点路径 n ≥ 2 时用单箭头的子对象指针表达式 `(&(&this_->__base)->__base1)`——
+               混合链 `&this_->__base.__base1` 让 C 前端 HIR 路径回退（X1 的结构前提不成立）。n = 1 文本不变。 */
+            const char *sub = vts[v].n >= 2 ? l_sub_ptr("this_", vts[v].path, vts[v].n)
+                                            : lo_printf("&%s", l_hop_text("this_", vts[v].path, vts[v].n, 1));
+            char *recv = lo_printf("((struct %s *)%s)", l_flat(r), sub);
             char *tname = lo_printf("%s_vt%d", cname, vts[v].seq);
             vset = vappend(vset, lo_printf("%s->__vtbl = &%s;", recv, tname));
             vset = vappend(vset, lo_printf("%s->__owner = this_;", recv));
