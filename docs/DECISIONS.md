@@ -6,6 +6,10 @@
 > [`ADR-51-TYPE-TERMINAL.md`](ADR-51-TYPE-TERMINAL.md)、[`ADR-52-INIT-LEAF-VIEW.md`](ADR-52-INIT-LEAF-VIEW.md)、
 > [`ADR-53-MEMORY-SAFETY-STANCE.md`](ADR-53-MEMORY-SAFETY-STANCE.md)（内存安全立场：不重写 Rust / 不内化 guest sanitizer）、
 > [`ADR-54-VERIFY-INFRASTRUCTURE.md`](ADR-54-VERIFY-INFRASTRUCTURE.md)（校验基础设施：变更后验证钩子 / 阶段方言 / 规格表）。
+> ADR-55 起同样独立成文：[`ADR-55-ALND-DYNAMIC.md`](ADR-55-ALND-DYNAMIC.md)、[`ADR-56-F1-F7-SCOPE.md`](ADR-56-F1-F7-SCOPE.md)、
+> [`ADR-57-DEFENSIVE-CODING-RAILS.md`](ADR-57-DEFENSIVE-CODING-RAILS.md)、[`ADR-58-GATE-SCALE-STRATEGY.md`](ADR-58-GATE-SCALE-STRATEGY.md)、
+> [`ADR-59-MILESTONE-AND-WORKSTREAMS.md`](ADR-59-MILESTONE-AND-WORKSTREAMS.md)
+> （里程碑与工作线两套命名空间：里程碑语义不改写；Rust 只预留接口；LLVM 改列为工作线）。
 > 本文件收录到 ADR-49。
 
 > 格式沿用开源通行的 Architecture Decision Record：一条记录 = 一个不轻易回退的决定

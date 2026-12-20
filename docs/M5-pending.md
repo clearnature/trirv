@@ -3,6 +3,10 @@
 规则（用户 2026-12-10 裁决）：M5 的图与不变量**增量建**，每建一块就在这里销一项；**清单清零才算 M5 的图建完**。
 一项算销掉的条件 = 三对应齐了：图里有位置、[`INVARIANTS.md`](INVARIANTS.md) 有条目（含违反检测方式）、
 [`tests/matrix/`](../tests/matrix/README.md) 有对应形状。缺一不算。
+**命名空间（2026-12-20 用户裁决，[`ADR-59`](ADR-59-MILESTONE-AND-WORKSTREAMS.md)）**：本页标题里的 M5 就是蓝图 §4.2 的里程碑
+「前端合流去 cfront」，语义不变。下文「极简证明内核（M5 探索项）」一节属于**工作线** KC 线（功能维度）在 M5 期间的探索段，
+不是 M5 的又一层定义；工作线的定义、阶段与交叉表见 [`arch/workstreams.md`](arch/workstreams.md)。
+
 骨架在 [`docs/arch/m5-skeleton.md`](arch/m5-skeleton.md)，硬门禁在 [`docs/hard-gates.md`](hard-gates.md) §M5。
 
 ## 图

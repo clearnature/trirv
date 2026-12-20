@@ -40,6 +40,7 @@
 | [`isa-port-audit.md`](isa-port-audit.md) | ISA 面 × `trirv_cc` 对账（109 VM 三元组 vs ITAB 89 条目 / 88 三元组）+ 剩余 2 条缺口（PRIV 永久豁免）逐条依据 + 归因（锁只锁了反方向） | 持续 | 已建（2026-12-10）；`LOCK-ITAB-01` + `FIX-REGNAME-01` 已落；**02a/02b/02c 已清 33 条（豁免 35→2，只剩 PRIV 永久项）**；`02d` 收口 |
 | [`m4-skeleton.md`](m4-skeleton.md) | M4 骨架：C23 阶段分布 / 浮点数据流 / musl 边界 / ABI 边界 | M4 | 骨架；按特性增量补，未完成清单见 [`M4-pending.md`](../M4-pending.md) |
 | [`m5-skeleton.md`](m5-skeleton.md) | M5 骨架：模板实例化 / 重载决议 / RAII 与异常 / 命名修饰 / 概念约束 | M5 | 骨架；未完成清单见 [`M5-pending.md`](../M5-pending.md) |
+| [`workstreams.md`](workstreams.md) | 工作线（功能维度，跨里程碑）：BASE 退可守底座 / TSP TriRV Safe Profile / KC 证明内核 / RF Rust 预留 / LLVM 调研移植——各线阶段、与里程碑的交叉表、各线任务、明确不做；**里程碑语义不改写**（M5 = 前端合流去 cfront、M6 = 语言特性完备化不变，[`ADR-59`](../ADR-59-MILESTONE-AND-WORKSTREAMS.md)） | 跨 M5–M7+（主线之外） | 已建（2026-12-20，裁决落档）；五条线均未开工 |
 
 硬门禁的总索引在 [`docs/hard-gates.md`](../hard-gates.md)；图与门禁互相引用，改一处两处同步。
 
