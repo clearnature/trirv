@@ -115,7 +115,7 @@ X1 的 STRUCT 行平铺 = 逐基平铺 + 自身成员；装载器拒绝同名字
 | T2-b-0 | 模式 0 多基：基路径根修（九面）+ 切片 E0 止血 + `cpp_mode0_golden` 红锁 | 否 | **已落**（§四） |
 | T2-b-0b | 模式 0：`this` / 对象左值 / 引用绑定的上转注记、子对象路径文本改单箭头形态、ctor 引用实参取地址、显式 `this->` 继承成员的括号 | 否 | **已落**（§六″；与 T2-b-1 同日，位置矩阵探针在 X1 镜像期核出，单独成笔） |
 | T2-b-1 | X1 非虚多基直出：嵌套 STRUCT 行 + 子对象路径 + 上转 / 接收者 / 成员路径 + 构造析构 + new 声明上转；门禁三条撤除 | 否 | **已落**（§六″；`cpp_ir_dual` 1484/0，test43 入模块集） |
-| T2-b-2 | X1 per-base / **嵌套**虚表 + thunk + ctor 多槽赋值（test44 / 53）+ 合成正例；手搓点入机制③审计表 | 否 | 待做。须镜像：`X_vt<seq>`（直接基 seq=i、嵌套 ≥ nbases）、`X_th<seq>_<slot>`、`__dc_N` 的 owner 形（`ir_dc_flush` 现只发 `return obj`，已拒收需要 owner 形的站点） |
+| T2-b-2 | X1 per-base / **嵌套**虚表 + thunk + ctor 多槽赋值（test44 / 53）+ 合成正例；手搓点入机制③审计表 | 否 | 盘点已做（§六‴）：分 T2-b-2a（非嵌套）/ T2-b-2b（嵌套，先换模式 0 两处生成器）。须镜像：`X_vt<seq>`（直接基 seq=i、嵌套 ≥ nbases）、`X_th<seq>_<slot>`、`__dc_N` 的 owner 形（`ir_dc_flush` 现只发 `return obj`，已拒收需要 owner 形的站点） |
 | T2-b-3 | 虚根：模式 0 布局（口径待裁决）→ X1 镜像 | 否 | 待裁决 |
 | T2-b-4 | dynamic_cast 右值源：模式 0 提临时 → X1 撤从严 | 否 | 待做 |
 
@@ -216,3 +216,89 @@ C 前端的 HIR 判据只认每一跳一个 `->`。裁决器实测的形态表�
 - **sema 不拒重复基**：`class D : public C, public B`（`C : B`，C++ 非法）两轨都收，还各取一个 `b`（exit 82 / 122，字节不同）——
   非法程序上的两轨分歧，`DEF-SEMA-DUPBASE-01`。
 - **`DEF-IMPMEMBER-OBJ-01`**（单继承，§四）仍开放。
+
+## 六‴、T2-b-2 开工前只读盘点（2026-12-20；X1 带虚多基 = 附加虚表 + thunk + ctor 多槽 + 子对象上的虚操作 + `__dc_N` owner 形）
+
+**范围**：类自己 `nvslots > 0` 且 `nbases > 1`、位 0 基链是多态根（虚根 `DEF-VROOT-01` 仍归 T2-b-3）。不动 `cc.c`。
+探针脚本（gitignore）：`tmp/x1gateneg/t2b2_scan.py`（语料形态 + 裁决器）、`arb_rej.py`（黄金拒收例的裁决器）、
+`probe_vrecv.py`（虚调用接收者形态）、`t2b2/*.c`（手写形态）。
+
+### 1. 镜像目标（降级 C 实测：test44 / 53、黄金带虚 20 例）
+
+| 面 | 降级 C（模式 0） | 发射处 |
+|---|---|---|
+| 附加虚表 | `struct <根>_v X_vt<seq>;`——直接基 i>0 的链根 seq=i；基子树里的嵌套虚根从 nbases 起顺次编号（`l_extra_vts`）；位置在 `X_vt` 之后、`X_ti` 之前。例：`struct VB_v D_vt1;` | `cpp_lower_vtbl.c` `l_emit_vtbls` |
+| thunk | `int D_th1_fb(struct VB *this_) { return _ZN1D2fbEv(this_->__owner); }`——紧跟该类的方法定义、ctor 之前；附加表的槽：实现者是挂点根自身 → 直填，否则填 thunk | `l_emit_thunks`（`cpp_lower_tu.c:288`） |
+| ctor | 基 ctor 链 → 主表块（位 0，同 T2-a）→ **附加表块** `((struct VB *)&this_->__base1)->__vtbl = &D_vt1; …->__owner = this_; D_vt1.__ti = D_ti; D_vt1.fb = D_th1_fb;` → 本类新槽 | `l_ctor_vset` |
+| 虚调用 | 经位 i 子对象：`(*(struct VB_v **)&(this_->__base1))->fb(&(this_->__base1))`；经 `VB*` 指针 = 位 0 形态（T2-a 已有） | `cpp_lower_call.c` |
+| typeid（动态） | `(((struct VB *)&(*(pb)))->__vtbl->__ti == E_ti)` | `cpp_lower_expr.c` |
+| dynamic_cast 下行 | `__dc_N`：`if (dyn == (void *)&D_ti) { return ((struct D *)((struct VB *)obj)->__owner); }`；目标类不在完整对象偏移 0 时再给子对象地址 | `cpp_lower_meta.c` `dc_result` |
+
+类结构体同 T2-b-1（嵌套；每个虚根类自带 `__vtbl` / `__owner` 头，派生类无头）。
+
+### 2. 消费端就绪度（裁决器实测，`5a610be`）
+
+| 集 | 数 | 全 1 | 回退 |
+|---|---|---|---|
+| 语料带附加虚表 | 3 文件（test44 / test45 / test53） | 3 | 0 |
+| 黄金带虚多基 | 20 例 | 13 | 7 |
+
+- **7 个回退**：嵌套派生 6 例（`mb_nested_*` ×3、`mb_dcast_nonleaf_from_base1` / `desc_from_base1` / `up_indirect`）都是 **`E_ctor`**
+  一个函数——附加表接收者的旧混合链生成器（§3）；`mb_virt_call_recv` 的 `main`——**调用结果作虚调用的接收者**，位 0 同样回退
+  （手写 C 探针：`(*(struct VA_v **)(getR(&o)))->fa(getR(&o))` → 0；同一接收者上的 `&(getR(&o)->__base1)` → 1）。后者是 C 前端缺口
+  （M3 项）；X1 现状一致拒收——单继承接收者形态探针 10 例（`probe_vrecv.py`）：指针返回的调用「接收者形态」、引用返回的调用
+  「按值使用的聚合体」，三目 / 赋值表达式 / 二级解引用同拒，**无漏放**。
+- **13 个就绪例覆盖**：隐式 `this` 调位 1 虚函数、对象 / 指针 / 引用形参 / 指针成员作接收者、经位 1 指针的 typeid、
+  dynamic_cast 位 0 下行与位 1 下行（owner 形，nt=0）、`new` / 调用结果的上转。
+- test45_integration 另被「带异常处理的 TU」拒（EH 轨），不入本批 → 模块集 43 → **45 文件**（test44 / test53 各 9 函数、53 行；
+  两文件 `main` 同形，只经 `VB*` 局部指针调用）。
+
+### 3. 模式 0 前置：两处混合链生成器（嵌套例的结构前提）
+
+`cpp_lower_vtbl.c:144`（附加表接收者 `l_hop_text("this_", path, n, 1)`）与 `cpp_lower_meta.c:175`（`dc_result` 的 `"&(%s)"` +
+`l_hop_text`）：n≥2 发 `this_->__base.__base1` / `…->__base->__base1`，C 前端回退。
+**替换形态已过裁决器（手写 C，`HIRFN` 全 1，n=2 / n=3）**：n=1 文本逐字节不变（语料 130 文件无嵌套例）；n≥2 用 `l_sub_ptr`
+指针表达式、**不另加 `&`**——ctor 块 `((struct VB *)(&(&this_->__base)->__base1))`、`dc_result`
+`return (&(&((struct E *)((struct VB *)obj)->__owner)->__base)->__base1);`、嵌套虚调用 `(*(struct VB_v **)(&(&this_->__base)->__base1))`。
+`&(l_sub_ptr(…))` 是对右值取地址（非法 C）——候选形态手写时错过一次；探针文本要用生成器同款代码拼。
+C 前端判据（`cc.c` `hir_expr_tree` 实读）：`&X->m` 收 ⟺ `X` 可入表达式位；值位箭头成员收 ⟺ 成员是字标量且基址可入表达式位；
+点号链的基址须是变量 / 全局。
+
+### 4. X1 拒收点与要镜像的件
+
+| 件 | 位置 | 现状 → 做法 |
+|---|---|---|
+| 类放行 | `cpp_ir_emit.c` `ir_class` | `nvslots > 0 && nbases > 1` 拒 → 撤 |
+| 附加虚表 GLOB | `cpp_ir_emit.c` 全局段 | 现只发 `X_vt` + `X_ti` → 之间按 `l_extra_vts` 序发 `GLOB X_vt<seq> struct(<根>_v) 9·(nvslots+1) 0 全零`；`ExtraVt` / `l_extra_vts` 未导出，`cpp_lower.h` 补声明；超限走 `ir_fail` 不 `l_bug` |
+| thunk | 新 `ir_emit_thunks` | 逐类方法之后；体 = 一个 CALL：首实参 `LOAD(MEMBER(this_, ptr(void), 9))`，其余 = 形参；手搓 CALL 进机制③ AUDIT |
+| ctor 附加表块 | `cpp_ir_stmt.c` `ir_ctor_vset` | `ir_fail("多基虚表（T2-b）")` → 主表块之后、本类新槽之前逐张发；接收者 = `CONV NONE(ptr(根))` 包子对象地址 |
+| `__dc_N` owner 形 | `ir_dc_add` / `ir_dc_flush`、`ir_dyncast` | 现只发 `return obj`、需要 owner 形即拒 → DC 表扩成 (ti 名, 逐 ti 类键, 源类, 目标类)，命中 ti 的返回值按 `dc_result` |
+| 虚调用 / typeid 经子对象 | `cpp_ir_expr.c` `ir_call` / typeid 分支 | 接收者已走基路径（T2-b-1）；vptr 基址的节点形态待实测 |
+| 门禁登记 | `tests/cpp_ir_gate_negative.py` | `PRODUCER_MULTI` 等理由随撤随销 |
+
+### 5. 位置矩阵（探针先行，再撤条款）
+
+操作（ctor 附加块 / thunk / 虚调用 / typeid / dynamic_cast 下行）× 虚根位置（位 1 / 位 2 / 嵌套两跳 / 嵌套三跳）× 源形态
+（隐式 `this` / 类指针变量 / 对象 / 引用形参 / 派生类指针 / 基指针）。现有 = 黄金 20 例（手算 exit + 宿主两面 + 裁决器）。
+**要补**：thunk 带参；不覆写（根自身直填、无 thunk）；两张附加表（`D_vt1` / `D_vt2`）；隐式 `this` 调位 i>0 虚函数的嵌套两跳形态；
+`typeid` 的对象形；dynamic_cast 向非叶子**间接**基（`dc_result` n≥2）；位 0 基是非虚空类（= 虚根，预期仍拒，T2-b-3）。
+
+### 6. 待实测的风险（盘点不下结论）
+
+1. **节点复用**：`(*(struct VB_v **)&(this_->__base1))->fb(&(this_->__base1))` 里子对象地址在文本里出现两次——C 前端是两个节点；
+   X1 现用一个节点两用（vptr 基址 + 接收者实参）。位 0 时接收者是 LOCAL（无代码），共用无害；跳为 MEMBER 后共用可能少一次
+   地址加算（(c) 两轨都对但字节不同）。
+2. **强转包裹**：`((struct VB *)&this_->__base1)`、`((struct VB *)obj)`——C 前端对强转落显式 CONV（不产生指令，但影响消费端路径选择）。
+3. vptr 直取（LOAD 不经 MEMBER）在基址是 MEMBER 节点时是否仍是 C 前端的形态（T2-a 只在 LOCAL 基址上实证过）。
+4. 装载器对第二种表结构类型的全局（`struct(VB_v)`）。
+
+### 7. 分批
+
+| 批 | 内容 | 锁 |
+|---|---|---|
+| **T2-b-2a** | 非嵌套：类放行 + 附加虚表 GLOB + thunk + ctor 附加表块 + `__dc_N` owner 形 + 虚调用 / typeid 经子对象 | test44 / test53 入模块集（45 文件）；黄金 13 例由拒转放行（带裁决器钉） |
+| **T2-b-2b** | 嵌套：模式 0 两处生成器换形态（n≥2）→ X1 嵌套附加表（`E_vt2` / `E_th2_*` / ctor 块两跳）+ `dc_result` n≥2 | 黄金 6 例；语料降级 C 逐字节比对（应不变） |
+| 不入本批 | `mb_virt_call_recv`（C 前端缺口）、test45（EH）、`(new D())->gb()`（模式 0 abort，另案）、虚根（T2-b-3）、右值源（T2-b-4） | — |
+
+验收（每批）：两轨字节 + VM exit + 宿主 + 裁决器全 1；`cpp_ir_dual`（MODULES + SYNTH）、`cpp_mode0_golden` 去向钉、
+`cpp_ir_gate_negative`（`--red` / `--holes-red`）、`prod_handwritten_scan`；漏放扫描 0。
