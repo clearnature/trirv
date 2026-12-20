@@ -25,6 +25,8 @@
                              无限定名 / 对象成员两种写法）；改按名字查找语义的全基递归，基类里多处同名 = E0 二义
   DEF-SEMA-QUALSTATIC-METHOD-01 成员函数里用限定名访问静态数据成员 VB::sb 一律 E0（本类自己的、单继承、无继承即有，与基的
                              位置无关）：成员语境那一支走不到限定静态分支；抽成函数两处共用
+  DEF-MB-PROTECTED-BASE1-01  sema_guard_access 的 protected 可见性只沿位 0 链：派生类访问非位 0 基的 protected 成员
+                             （数据 / 方法）被误拒；改全基遍历，无关类访问 protected / 派生类访问基的 private 仍拒
 
 契约：每一例降级 C 必须被 trirv_cc 接受，且三面同值——
   ① VM exit == 手算期望（行尾注释是算式；入库前经宿主 clang++ 复核，手算错过的地方以宿主为准更正）；
@@ -634,6 +636,21 @@ CASES = [
      "class VB { public: static int gs() { return 7; } };\nclass VA { public: int a; };\n"
      "class D : public VA, public VB { public: int g() { return VB::gs(); } };\nint main() { D d; return d.g(); }\n",
      7),
+    # DEF-MB-PROTECTED-BASE1-01（sema 误拒；「只沿位 0 链」同族）：sema_guard_access 的 protected 可见性只走 ci->base，
+    # 派生类访问非位 0 基的 protected 成员一律 E0「访问控制：VB::b 是受保护成员」（数据与方法都是），宿主都给 7。
+    # 位 0 对照；REJECTS 里钉「无关类访问 protected」「派生类访问基的 private」仍然拒。
+    ("mb_protected_base1_data",
+     "class VA { public: int a; };\nclass VB { protected: int b; public: VB() : b(7) {} };\n"
+     "class D : public VA, public VB { public: int g() { return b; } };\nint main() { D d; return d.g(); }\n",
+     7),
+    ("mb_protected_base1_method",
+     "class VA { public: int a; };\nclass VB { protected: int gb() { return 7; } };\n"
+     "class D : public VA, public VB { public: int g() { return gb(); } };\nint main() { D d; return d.g(); }\n",
+     7),
+    ("mb_protected_base0_control",
+     "class VB { protected: int b; public: VB() : b(7) {} };\n"
+     "class D : public VB { public: int g() { return b; } };\nint main() { D d; return d.g(); }\n",
+     7),
 ]
 
 # X1 去向（X1-T2-b-1）：名字 → 必须仍拒收的原因。不在此表的用例 X1 必须放行。
@@ -696,6 +713,15 @@ REJECTS = [
      "class D : public VB, public VC { public: int g() { return s; } };\n"
      "int VB::s = 7;\nint VC::s = 8;\nint main() { D d; return d.g(); }\n",
      "静态成员二义"),
+    # DEF-MB-PROTECTED-BASE1-01 的负例：可见性只放宽到「经任一基继承」——无关类访问 protected、派生类访问基的 private 仍拒。
+    ("mb_protected_unrelated",
+     "class VB { protected: int b; public: VB() : b(7) {} };\n"
+     "class U { public: int g(VB& v) { return v.b; } };\nint main() { VB v; U u; return u.g(v); }\n",
+     "受保护成员"),
+    ("mb_private_base1",
+     "class VA { public: int a; };\nclass VB { private: int b; public: VB() : b(7) {} };\n"
+     "class D : public VA, public VB { public: int g() { return b; } };\nint main() { D d; return d.g(); }\n",
+     "私有成员"),
 ]
 
 # 降级 C 在宿主上运行所需的分配器桩（降级 C 里只有 __tri_new / __tri_delete 两个外部符号）
@@ -864,7 +890,7 @@ def main():
               (r.stderr or "").strip()[-200:])
 
     n_case = len(CASES)
-    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01 + DEF-MB-STATIC-OWNER-01 + DEF-SEMA-QUALSTATIC-METHOD-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
+    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01 + DEF-MB-STATIC-OWNER-01 + DEF-SEMA-QUALSTATIC-METHOD-01 + DEF-MB-PROTECTED-BASE1-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
     return 0 if all(rows) else 1
 
 

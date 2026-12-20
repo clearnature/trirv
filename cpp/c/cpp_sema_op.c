@@ -13,6 +13,7 @@ CType *sema_set_ty(Node *e, CType *t);
 CType *sema_check_expr(Sema *, Node *, Scope *, int);
 void sema_guard_access(Sema *, const char *owner, const char *name,
                        int acc, const char *table_kind);
+int sema_is_derived_from(Sema *S, const char *k, const char *base_cls);
 
 void sema_guard_access(Sema *S, const char *owner, const char *name,
                        int acc, const char *table_kind) {
@@ -24,14 +25,10 @@ void sema_guard_access(Sema *S, const char *owner, const char *name,
     if (cur) {
         if (!strcmp(cur, owner)) ok = 1;
         else if (acc == ACC_PROTECTED) {
-            const char *c = cur;               /* protected：派生链可见 */
-            while (c) {
-                ClassInfo *ci = sema_find_class(S, c);
-                if (!ci) break;
-                if (!strcmp(c, owner) || (ci->name && !strcmp(ci->name, owner)))
-                    { ok = 1; break; }
-                c = ci->base;
-            }
+            /* protected：派生类可见——经任一基继承都算。DEF-MB-PROTECTED-BASE1-01（2026-12-20 段 38 审计）：
+               此前只沿位 0 链（ci->base）找，非位 0 基的 protected 成员（数据与方法）从派生类访问被误拒。
+               sema_is_derived_from 是全基遍历，按类键或类名比对——与旧循环的比对口径相同。 */
+            ok = sema_is_derived_from(S, cur, owner);
         }
     }
     if (ok) return;

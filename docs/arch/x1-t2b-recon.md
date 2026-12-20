@@ -441,4 +441,20 @@ test44 / 45 / 53，嵌套混合链形态 0 处——换生成器后语料降级 
 否则各直接基各自递归、结果合并，多处 = E0 二义；红锁黄金 +4 例与 REJECTS +1）。给它铺限定写法的锁时核出第三个独立缺口
 **DEF-SEMA-QUALSTATIC-METHOD-01**（矩阵 #96）：成员函数里 `VB::sb` 一律 E0（本类自己的也是）——成员语境那一支在当类名
 解析失败处就返回，走不到限定静态分支；与基的位置无关——已单独成笔修掉（`sema_qualified_static` 抽函数，成员语境先试它、查不到再当
-类名；黄金 +5 例，基线 9 红）。#94 `DEF-MB-PROTECTED-BASE1-01` 排在后面。
+类名；黄金 +5 例，基线 9 红）。#94 `DEF-MB-PROTECTED-BASE1-01` **已修**（单独成笔：`sema_guard_access` 改用 sema 既有的全基判定
+`sema_is_derived_from`；黄金 +3 例、REJECTS +2，基线 6 红）。至此这一族的已登记实例全部清掉。
+
+**九、#94 修后复探（2026-12-20；「修掉一层，对新可达的面立刻再探」）**：新可达面 = 多基的可见性 × 遍历规模。把 protected 成员
+放到很远的直接基上逐位量（`tmp/x1gateneg/probe_ptbound*.py`、`probe_seen2.py`，宿主 clang++ 做 oracle），核出四个**既有**问题
+（HEAD 基线二进制上同样复现），登记矩阵 #97–#100，各自单独成笔：
+- #97 `DEF-SEMA-DERIVEDSTACK-01`：`sema_is_derived_from` 的显式栈 `stack[64]` 在 `sp < 60` 守卫下**静默丢基**——protected 成员在直接基
+  第 58 / 59 位 VM 7，第 60 / 61 位仍 E0（宿主 7）；既有调用方同样中招（main 里 `static_cast<VB*>(&d)` / `dynamic_cast<VB*>(&d)` 到第 60 位的基
+  → E0「无关」）。定长表纪律 → 动态扩容。
+- #98 `DEF-SEMA-BASES-OVF-01`：`phase_b` 的 `bkeys[64]` 无上界写入——65 个直接基 tricpp 直接 abort，无诊断（64 个正常）→ 前端硬报错。
+- #100 `DEF-SEMA-METHODSEEN-OVF-01`：`sema_find_method_owner` 的 `seen[seen_n++]` 无守卫——可达类 65 个且遍历走满时 ASan 报
+  stack-buffer-overflow WRITE（`cpp_sema_find.c:126`），普通构建 abort → 动态扩容。
+- #99 `DEF-MB-THIS-CAST-01`：以 `this` 为源的 cast 一律误拒（单继承即有；`this` 的静态类型是对象类型）——安侧，登记另案。
+量级说明（实测）：语料 130 文件里最宽的基子句是 2 个基（`test43_multiinherit`），黄金最宽 3 个（`mv_two_extra`）——这四处在现有语料上
+不可达；修它们是定长表纪律与内存安全的要求，不是能力缺口。
+同族里按码读还有、但**目前测不到**的：`sema_find_method_owner` 的 `stack[256]`（被 #100 的崩溃挡在后面）、`fmo` 的 `seen[64]`
+（有守卫，只丢去重——需 >64 个类且带菱形才可能重复计数，未实测，不登记为缺陷）。

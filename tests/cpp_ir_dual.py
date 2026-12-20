@@ -597,6 +597,16 @@ MQ_SYNTH = [
 ]
 SYNTH += [("限定静态成员 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in MQ_SYNTH]
 
+# DEF-MB-PROTECTED-BASE1-01（2026-12-20 段 38 审计；sema 误拒，「只沿位 0 链」同族）：sema_guard_access 的 protected
+# 可见性只走 ci->base，派生类访问非位 0 基的 protected 成员（数据 / 方法）一律 E0。修在 sema（两轨同源）；这里钉
+# 两轨字节 + 裁决器全走 HIR + 节点数（修复前三例的 X1 面都是拒收，没有产物可比）。源码单源同上（cpp_mode0_golden）。
+PT_SYNTH = [
+    ("mb_protected_base1_data", 7, 5, 32),
+    ("mb_protected_base1_method", 7, 6, 31),
+    ("mb_protected_base0_control", 7, 4, 25),
+]
+SYNTH += [("受保护成员 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in PT_SYNTH]
+
 # X1 布局镜像顺带根修的单继承面（模式 0 本来就对；X1 此前静默错编或被装载器拒收）：
 #   嵌套空基尺寸：class E {}; class B : E { int b; }; class C : B { int c; } 的 C 结构体 = 27，
 #     X1 的 ir_c_size 只给直接空基 +9（new C 分配 18，写 c 越过堆块）——DEF-X1-NESTED-EMPTY-01
