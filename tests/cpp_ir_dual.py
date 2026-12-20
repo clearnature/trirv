@@ -365,6 +365,45 @@ SYNTH = [
                       "if (typeid(*this) == typeid(A)) return 7; return 8; } };\n"
                       "class B : public A { public: int f() { return 2; } };\n"
                       "int main() { B b; A a; return b.g() + a.g(); }\n", 15, 6, 84),
+    # T2-a 后机制②（判据枚举 + 负例，2026-12-20）核出的两个 X1 生产者缺陷的回归锚。
+    # DEF-X1-BASE-DTOR-01：此前只发 X_dtor（隐式析构 = 空体），从不调基类析构——
+    #   basedtor2 降级 C 轨 12 / 直出轨 2；现镜像 l_emit_dtor 的分离形态
+    #   （X_dtor_body 用户体 + X_dtor { X_dtor_body(this_); Base_dtor((struct Base *)this_); }）。
+    ("基类析构：派生类无用户析构", "int g = 0;\nclass A { public: ~A() { g = g + 1; } };\n"
+     "class B : public A { public: int f() { return 2; } };\n"
+     "int main() { int r = 0; { B b; r = b.f(); } return g * 10 + r; }\n", 12, 7, 54),
+    ("基类析构：两层都有用户体", "int g = 0;\nclass A { public: ~A() { g = g * 10 + 1; } };\n"
+     "class B : public A { public: ~B() { g = g * 10 + 2; } };\n"
+     "int main() { int r = 0; { B b; r = 5; } return g * 10 + r; }\n", 215, 6, 59),
+    ("基类析构：三层链", "int g = 0;\nclass A { public: ~A() { g = g * 10 + 1; } };\n"
+     "class B : public A { public: ~B() { g = g * 10 + 2; } };\n"
+     "class C : public B { public: ~C() { g = g * 10 + 3; } };\n"
+     "int main() { int r = 0; { C c; r = 4; } return g * 10 + r; }\n", 142, 9, 82),
+    ("基类析构：中间层无用户体", "int g = 0;\nclass A { public: ~A() { g = g * 10 + 1; } };\n"
+     "class B : public A { public: int pad; };\n"
+     "class C : public B { public: ~C() { g = g * 10 + 3; } };\n"
+     "int main() { int r = 0; { C c; r = 4; } return g * 10 + r; }\n", 58, 9, 75),
+    ("基类析构：delete", "int g = 0;\nclass A { public: ~A() { g = g + 1; } };\n"
+     "class B : public A { public: ~B() { g = g + 2; } };\n"
+     "int main() { B* p = new B(); delete p; return g; }\n", 3, 6, 52),
+    # DEF-X1-EMPTYBASE-LAYOUT-01：空基类（零字段的非多态类）在降级 C `struct B { struct A __base; … }`
+    #   里占 9 tryte，X1 此前把它平铺成零字段——派生成员落偏移 0、对象与 new 分配尺寸少 9，
+    #   两轨各算各的、exit 都对但字节不同。现 STRUCT 行补 `__base:struct(A):0` 占位、尺寸按 C 口径。
+    ("空基类布局：派生类带数据成员", "class A { public: int a() { return 1; } };\n"
+     "class B : public A { public: int b; };\n"
+     "int main() { B x; x.b = 2; return x.a() + x.b; }\n", 3, 4, 28),
+    ("空基类布局：两层皆空", "class A { public: int a() { return 1; } };\n"
+     "class B : public A { public: int b() { return 2; } };\n"
+     "int main() { B x; return x.a() + x.b(); }\n", 3, 5, 25),
+    ("空基类布局：空基类再派生", "class A { public: int a() { return 1; } };\n"
+     "class B : public A { public: int b() { return 2; } };\n"
+     "class C : public B { public: int c; };\n"
+     "int main() { C x; x.c = 3; return x.a() + x.b() + x.c; }\n", 6, 6, 39),
+    ("空基类布局：堆对象的分配尺寸", "class A { public: int a() { return 1; } };\n"
+     "class B : public A { public: int b; };\n"
+     "int main() { B* p = new B(); p->b = 2; int r = p->a() + p->b; delete p; return r; }\n", 3, 4, 43),
+    ("空类对象自身尺寸为零", "class E { public: int f() { return 3; } };\n"
+     "int main() { E e; E d; int k = 4; return e.f() + d.f() + k; }\n", 10, 3, 31),
 ]
 
 # ---- 生产者越界的三个组（每条都必须是 mode 0 能降级的合法程序）----
@@ -405,6 +444,13 @@ GATE_FALLBACK = [
                            " return a + b + c + d + e + g + h + i + j; }\n"
                            "int main() { return f(1, 2, 3, 4, 5, 6, 7, 8, 9); }"),
     ("值位置的赋值 ★", "int main() { int x = 0; int y = 0; x = (y = 3); return x + y; }"),
+    # DEF-X1-GATE-CVALMEMBER-01（机制② 判据枚举核出，2026-12-20）：成员左值的值位置复合赋值——门禁此前把
+    # NK_MEMBER 交给 g_value，成员名查不到帧槽被当成全局放行，但 C 前端对这种降级 C 回退（HIRFN 0），
+    # 两轨字节相同只是巧合。箭头 / 点号 / 引用形参三种接收者写法同一形态。
+    ("值位置的成员复合赋值 ★", "class C { public: int n; };\n"
+     "int f(C& c) { int r = (c.n += 2); return r; }\n"
+     "int main() { C c; c.n = 1; int r = (c.n += 2); C* p = &c; int s = (p->n += 1); "
+     "return r + s + f(c) + c.n; }\n"),   # 19（r=3, s=4, f=6, c.n=6）
 ]
 
 # 写明的从严项：C 前端不回退（或 C 路径自己就编不了），但 --hir 装载器的校验 / 本批节点集不收，所以门禁拒。
@@ -436,10 +482,18 @@ GATE_STRICTER = [
      "class B { public: V make(int n) { V v; v.x = n; return v; } };\n"
      "V h(B& b) { return b.make(5); }\n"
      "int main() { B b; V r = h(b); return r.x; }\n"),
+    # DEF-HIR-CVAL-DEREF-01（机制② 判据枚举核出，2026-12-20，消费端发射器待修）：解引用的指针表达式
+    # 就是变量名本身时 `(*p += 2)`（p 是局部指针变量）——CADD 的 a 是 H_LOCAL 值节点，发射器
+    # hr_emit_compound_raw 按 op 分支就地更新指针 p 本身，不经 __cmpd 槽读写 *p；C 前端 HIR 路径
+    # 与直出逐字节同形、同错（VM exit 21），默认旧路径 exit 6。基址不是变量名的形态（test66 的
+    # `*getp() += 5`、多级解引用、成员、三目、赋值）三路实测都对，照旧放行。裁决器对这份降级 C
+    # 报 HIRFN 全 1，所以是从严项。
+    ("解引用变量指针的值位置复合赋值（DEF-HIR-CVAL-DEREF-01）", "int main() { int x = 1; int* p = &x; "
+     "int r = (*p += 2); return r + x; }\n"),
 ]
 # 从严项的拒收理由里的关键词：全语料扫描里以这些理由拒绝的文件，不要求裁决器报回退。
 STRICTER_MARKERS = ("聚合体赋值", "指针比较", "指针作条件", "指针作逻辑", "空 return", "rwcopy 形态",
-                    "点号成员的基址不是局部对象", "源不是左值", "调用直接 return")   # 「成员 / 解引用左值上的复合赋值」不算从严项：绝大多数形态 C 前端确实回退
+                    "点号成员的基址不是局部对象", "源不是左值", "调用直接 return", "DEF-HIR-CVAL-DEREF-01")   # 「成员 / 解引用左值上的复合赋值」不算从严项：绝大多数形态 C 前端确实回退
 
 
 def run(cmd, env=None, cwd=ROOT, timeout=180):

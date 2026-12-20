@@ -126,6 +126,17 @@ static ClassInfo *ir_class(const char *ckey) {
     return ci;
 }
 
+/* 类在降级 C 里 `struct X` 的 sizeof（DEF-X1-EMPTYBASE-LAYOUT-01）：= sema_class_size，
+ * 唯空基类（自身 sizeof = 0）作 `struct A __base;` 成员仍占 9 tryte（trirv_cc 结构体布局的
+ * 成员尺寸下限）。此前 new 的分配尺寸、STRUCT 平铺、成员偏移三处都按 0 记——降级 C 轨是 9。 */
+int ir_c_size(ClassInfo *ci) {
+    int sz = sema_class_size(GS, ci->key);
+    if (ci->nbases == 1 && sema_class_size(GS, ci->bases[0]) == 0) {
+        sz += 9;
+    }
+    return sz;
+}
+
 int ir_type_size(CType *ty) {
     if (ctype_is_ref(ty) || type_kind(ty) == TY_PTR) {
         return 9;
@@ -134,7 +145,7 @@ int ir_type_size(CType *ty) {
     case TY_INT: return 9;
     case TY_CHAR: return 1;
     case TY_BOOL: return 1;
-    case TY_STRUCT: return sema_class_size(GS, ir_class(ctype_name(ty))->key);
+    case TY_STRUCT: return ir_c_size(ir_class(ctype_name(ty)));
     default: ir_fail("该类型的尺寸不在 T0 面");
     }
     return 0;
@@ -155,6 +166,16 @@ CType *ir_member_type(const char *ckey, const char *mem) {
     return NULL;
 }
 
+/* 位 0 基类子对象在降级 C 结构体里的占位尺寸。DEF-X1-EMPTYBASE-LAYOUT-01（2026-12-20
+ * 机制② 核出）：空类（零字段的非多态类）自身 sizeof = 0，但作为成员 `struct A __base;`
+ * 仍占 9 tryte（trirv_cc 结构体布局的成员尺寸下限）；此前平铺把它抹成零字段，派生类成员
+ * 落在偏移 0、对象尺寸少 9——降级 C 轨 b 在偏移 9。与 STRUCT 行的 `__base:struct(A):0`
+ * 占位字段同账。 */
+static int ir_base_span(ClassInfo *ci) {
+    int sz = ir_c_size(ir_class(ci->bases[0]));
+    return sz > 0 ? sz : 9;
+}
+
 /* 成员在 C 结构体布局里的偏移：降级 C 的声明序，各成员对齐到自己的自然对齐。
  * X1-T1：单继承链——位 0 基类子对象在前（C 文本 `struct D { struct B __base; … }`），
  * 自身成员偏移先累计基类完整尺寸；成员不在自身（继承成员）时递归基类查询
@@ -172,7 +193,7 @@ int ir_member_offset(const char *ckey, const char *mem) {
         off = 18;
     }
     if (ci->nbases == 1) {
-        off = sema_class_size(GS, ci->bases[0]);
+        off = ir_base_span(ci);
     }
     for (int i = 0; i < ci->nmems; i++) {
         int al = ir_type_align(ci->mems[i].ty);
@@ -239,7 +260,15 @@ static int ir_struct_fields(ClassInfo *ci, char **fields, int *nf) {
         off = 18;
     }
     if (ci->nbases == 1) {
-        off = ir_struct_fields(ir_class(ci->bases[0]), fields, nf);
+        ClassInfo *bi = ir_class(ci->bases[0]);
+        off = ir_struct_fields(bi, fields, nf);
+        if (off == 0) {
+            /* 空基类占位（DEF-X1-EMPTYBASE-LAYOUT-01，见 ir_base_span）：降级 C
+             * `struct B { struct A __base; … }` 的成员照发，零尺寸类型在装载端按 9 计。 */
+            *fields = lo_printf("%s __base:struct(%s):0", *fields, l_flat(bi->key));
+            (*nf)++;
+            off = ir_base_span(ci);
+        }
     }
     for (int i = 0; i < ci->nmems; i++) {
         int al = ir_type_align(ci->mems[i].ty);

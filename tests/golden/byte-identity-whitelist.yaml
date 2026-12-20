@@ -1,0 +1,18 @@
+# X1 字节恒等破口白名单（契约见 docs/arch/byte-identity-contract.md）
+#
+# 受限 YAML 子集（仓库不依赖 PyYAML）：顶层只有 version / entries 两键；entries 是注释行与
+# `- key: value` 起头的条目，条目内每行 `  key: value`。值一律按标量字符串读。
+#
+# 准入：只能是「两轨都对但字节不同」（差异类型 = 临时量链长度 / 发射序 / 地址布局），且附外部 oracle 证据。
+# (a) 模式 0 自己错、(b) 镜像不全，都不准登记——那是缺陷，要修。
+# 消费：tests/cpp_byte_identity_wl.py 逐条复核——两轨字节必须不同（相同 = XPASS，撤销条目）、
+#       两轨 VM exit 必须都等于 expect_exit。
+#
+# 条目字段：
+#   id / shape / diff_kind / reason / evidence / registered_by / date / expect_exit / probe
+version: 1
+entries: []
+# 当前为空（2026-12-20）。留档的排除条目：
+#   - 「return <按值返回类对象的调用>」（agret 探针）：两轨 exit 相同但 HIR 路径不往返回缓冲写，
+#     与旧路径 ABI 不自洽 —— 归 (a)，DEF-HIR-RET-SRET-CALL-01，不进白名单。
+#   - 「非虚类声明在虚类之前」的全局 / 字符串池序：镜像便宜，已在 X1-T2-a 对齐，不需要登记。

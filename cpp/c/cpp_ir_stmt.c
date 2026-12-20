@@ -1055,14 +1055,20 @@ void ir_emit_methods(Sema *S, Node *cd, Scope *root) {
     }
 }
 
-/* l_emit_dtor（非 EH、无带析构的成员与基类）：void X_dtor(struct X *this_) { 前导 用户体 本层析构 } */
+/* l_emit_dtor（非 EH；类类型成员带析构在这里之前已拒）：位 0 基类带析构时用户体单独成函数，
+ * 与降级 C 同形：
+ *   void X_dtor_body(struct X *this_) { 前导 用户体 本层析构 }
+ *   void X_dtor(struct X *this_) { X_dtor_body(this_); Base_dtor((struct Base *)this_); }
+ * 基类无析构时照旧只发 X_dtor。DEF-X1-BASE-DTOR-01（2026-12-20 机制② 核出）：此前只发
+ * X_dtor（隐式析构 = 空体），从不调基类析构——basedtor2 降级 C 轨 12 / 直出轨 2。 */
 static void ir_emit_dtor_fn(Sema *S, Node *cd, Scope *root, ClassInfo *ci) {
     IrFn f;
     FnState fs;
     int rt;
     Node *body;
+    ClassInfo *bi = NULL;
+    int split;
 
-    (void)S;
     (void)cd;
     for (int i = 0; i < ci->nmems; i++) {
         ClassInfo *mc = ci->mems[i].ty ? sema_find_class(GS, ctype_name(ci->mems[i].ty)) : NULL;
@@ -1071,11 +1077,19 @@ static void ir_emit_dtor_fn(Sema *S, Node *cd, Scope *root, ClassInfo *ci) {
             return;
         }
     }
+    if (ci->nbases > 1) {
+        ir_fail("多基析构");
+        return;
+    }
+    if (ci->nbases == 1) {
+        bi = sema_find_class(S, ci->bases[0]);
+    }
+    split = bi && bi->dtor != NULL;
     if (!ci->dtor || !ci->dtor->b) {
         ir_bug("析构函数缺函数体");
     }
     body = l_body_first(ci->dtor->b);
-    ir_fn_open(&f, root, lo_printf("%s_dtor", l_flat(ci->key)), ctype_void());
+    ir_fn_open(&f, root, lo_printf("%s%s", l_flat(ci->key), split ? "_dtor_body" : "_dtor"), ctype_void());
     ir_fn_param(&f, "this_", ctype_ptr(ctype_class(ci->key, 0)));
     f.lc.cls = ci->key;
     f.ret_void = 1;
@@ -1090,6 +1104,37 @@ static void ir_emit_dtor_fn(Sema *S, Node *cd, Scope *root, ClassInfo *ci) {
         return;
     }
     f.root = rt < 0 ? ir_empty_seq(&f) : rt;
+    ir_fn_close(&f);
+    if (!split) {
+        return;
+    }
+    /* X_dtor：{ X_dtor_body(this_); Base_dtor((struct Base *)this_); }
+     * 基类实参的 CONV NONE 包裹同构造链（裸 LOCAL 会走 fast 直 ADDI，与 legacy 的 cast-arg
+     * 慢路径 staging 差一序）。 */
+    ir_fn_open(&f, root, lo_printf("%s_dtor", l_flat(ci->key)), ctype_void());
+    ir_fn_param(&f, "this_", ctype_ptr(ctype_class(ci->key, 0)));
+    f.lc.cls = ci->key;
+    f.ret_void = 1;
+    fs.fn_dtors = NULL;
+    fs.dtors_so_far = NULL;
+    f.lc.fs = &fs;
+    {
+        int args[1], callee;
+
+        args[0] = ir_this(&f);
+        callee = ir_sym(&f, lo_printf("%s_dtor_body", l_flat(ci->key)), "ptr(void)");
+        rt = ir_node(&f, "EVAL", "-", "-", -1, 0, ir_call_node(&f, "void", callee, args, 1), -1, -1);
+        args[0] = ir_node(&f, "CONV", "NONE",
+            lo_printf("ptr(%s)", ir_type_tok(ctype_class(ci->bases[0], 0))), -1, 0,
+            ir_this(&f), -1, -1);
+        callee = ir_sym(&f, lo_printf("%s_dtor", l_flat(ci->bases[0])), "ptr(void)");
+        rt = ir_chain(&f, rt, ir_node(&f, "EVAL", "-", "-", -1, 0, ir_call_node(&f, "void", callee, args, 1), -1, -1));
+    }
+    if (IR_FAILED) {
+        ir_fn_abort(&f);
+        return;
+    }
+    f.root = rt;
     ir_fn_close(&f);
 }
 

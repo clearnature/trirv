@@ -636,7 +636,10 @@ int ir_gate_expr(IrFn *f, Node *e) {
         if (e->s && (!strcmp(e->s, "+") || !strcmp(e->s, "-")) && e->a) {
             CType *lty = NULL;
             const char *st = NULL;
-            int lk = g_value(f, e->a, &lty, &st);
+            /* DEF-X1-GATE-CVALMEMBER-01：g_value / g_name 只认 NK_ID——成员左值（obj.m / p->m /
+             * ref.m）的成员名查不到帧槽，会被当成全局放行；C 前端对这种降级 C 回退（HIRFN 0），
+             * 两轨字节相同只是巧合。 */
+            int lk = e->a->k == NK_ID ? g_value(f, e->a, &lty, &st) : LVK_BAD;
             if (lk == LVK_LOCAL || lk == LVK_GLOBAL) {
                 G_REQ(g_kind(lty) == TY_INT || g_kind(lty) == TY_CHAR || g_kind(lty) == TY_PTR,
                     "值位置复合赋值的左值类型不是 int/char/指针");
@@ -645,6 +648,15 @@ int ir_gate_expr(IrFn *f, Node *e) {
             }
             G_REQ(e->a->k == NK_UN && e->a->s && !strcmp(e->a->s, "*"),
                 "值位置复合赋值的左值不是局部/全局/解引用");
+            /* DEF-HIR-CVAL-DEREF-01（X1-T2-a 后机制② 核出，消费端发射器待修）：解引用的指针表达式
+             * 就是变量名本身（局部指针 p、静态指针成员）时，CADD 的 a 是 H_LOCAL / H_SYM 值节点——
+             * 发射器 hr_emit_compound_raw 按 op 分支就地更新指针变量本身（p += …），不经 __cmpd 槽
+             * 读写 *p；C 前端 HIR 路径同错（与直出逐字节同形），默认旧路径对（exit 6 对 21）。
+             * 基址不是变量名的形态（调用结果 `*getp() += 5`、多级解引用、成员、三目、赋值——三路
+             * 实测都对）走 cv3 槽通路，照旧放行。从严项，不是「C 前端回退」（裁决器对这份降级 C
+             * 报 HIRFN 全 1）。 */
+            G_REQ(!(e->a->a->k == NK_ID && !e->a->a->call),
+                "解引用变量指针的值位置复合赋值（DEF-HIR-CVAL-DEREF-01）");
             return ir_gate_expr(f, e->a->a) && ir_gate_expr(f, e->b);
         }
         return g_no("值位置的赋值、new 等表达式种类");
