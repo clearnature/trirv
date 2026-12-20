@@ -58,23 +58,32 @@ int sema_static_acc(Sema *S, const char *owner, const char *name) {
 
 int sema_is_derived_from(Sema *S, const char *k, const char *base_cls) {
     if (!k || !base_cls) return 0;
-    char *stack[64]; int sp = 0;
-    stack[sp++] = strdup(k);
-    char *seen[64]; int ns = 0;
-    while (sp) {
-        char *cur = stack[--sp];
+    char **stack = NULL; int nsp = 0, spcap = 0;
+    char **seen = NULL; int ns = 0, seencap = 0;
+    int found = 0;
+    /* DEF-SEMA-DERIVEDSTACK-01（2026-12-20 #94 修后复探）：栈原是 stack[64]，入栈带 sp < 60 守卫——基按下标入栈，
+       第 60 位及以后入不了栈，判「不是派生类」（protected 可见性 / static_cast / dynamic_cast 的类相关性误拒）。
+       定长表纪律：栈与已访问表改 sema_ptrs_push 动态扩容，只存借用的类键；访问序与比对口径不变。 */
+    sema_ptrs_push((void ***)&stack, &nsp, &spcap, (void *)k);
+    while (nsp) {
+        const char *cur = stack[--nsp];
         int dup = 0;
         for (int i = 0; i < ns; i++)
             if (!strcmp(seen[i], cur)) { dup = 1; break; }
         if (dup) continue;
-        if (ns < 64) seen[ns++] = cur;
+        sema_ptrs_push((void ***)&seen, &ns, &seencap, (void *)cur);
         ClassInfo *ci = sema_find_class(S, cur);
         if (!ci) continue;
-        if (!strcmp(cur, base_cls) || !strcmp(ci->name, base_cls)) return 1;
-        for (int b = 0; b < ci->nbases && b < S_MAX_MEMBERS; b++)
-            if (sp < 60) stack[sp++] = ci->bases[b];
+        if (!strcmp(cur, base_cls) || !strcmp(ci->name, base_cls)) {
+            found = 1;
+            break;
+        }
+        for (int b = 0; b < ci->nbases; b++)
+            sema_ptrs_push((void ***)&stack, &nsp, &spcap, ci->bases[b]);
     }
-    return 0;
+    free(stack);
+    free(seen);
+    return found;
 }
 
 int sema_base_index(Sema *S, const char *k, const char *base_cls) {

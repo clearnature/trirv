@@ -617,6 +617,19 @@ WB_SYNTH = [
 ]
 SYNTH += [("宽基 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in WB_SYNTH]
 
+# DEF-SEMA-DERIVEDSTACK-01（2026-12-20 #94 修后复探；定长表纪律：静默丢条）：sema_is_derived_from 的显式栈 stack[64] 满时丢基——
+# 直接基第 60 位起 protected 可见性 / static_cast / dynamic_cast 的类相关性被误判（两轨同拒，没有产物可比）。改动态扩容
+# （sema 层，两轨同源）；这里钉三个正例 + 三个第 59 位对照的两轨字节 + 裁决器全走 HIR + 节点数（基子对象下标 60 的 MEMBER 链）。
+WD_SYNTH = [
+    ("mb_wide_protected60", 7, 64, 625),
+    ("mb_wide_protected59_control", 7, 63, 615),
+    ("mb_wide_scast60", 7, 64, 628),
+    ("mb_wide_scast59_control", 7, 63, 618),
+    ("mb_wide_dcast60", 7, 65, 680),
+    ("mb_wide_dcast59_control", 7, 64, 670),
+]
+SYNTH += [("宽基派生判定 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in WD_SYNTH]
+
 # X1 布局镜像顺带根修的单继承面（模式 0 本来就对；X1 此前静默错编或被装载器拒收）：
 #   嵌套空基尺寸：class E {}; class B : E { int b; }; class C : B { int c; } 的 C 结构体 = 27，
 #     X1 的 ir_c_size 只给直接空基 +9（new C 分配 18，写 c 越过堆块）——DEF-X1-NESTED-EMPTY-01

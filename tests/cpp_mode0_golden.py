@@ -31,6 +31,8 @@
                              ClassInfo.bases[]，tricpp 崩溃、无诊断）；改前端硬报错，HARD_ERRORS 钉；恰满 64 正常
   DEF-SEMA-METHODSEEN-OVF-01  方法查找的已访问表 seen[64] 无上界自增：起点可达的类 ≥ 65 且遍历走满时越界写栈（ASan 坐实；
                              普通构建崩溃）；栈与已访问表改动态扩容，访问序不变
+  DEF-SEMA-DERIVEDSTACK-01    sema_is_derived_from 的显式栈满时静默丢基：直接基第 60 位起 protected 可见性与 cast 类相关性
+                             被误判「无关」；栈与已访问表改动态扩容
 
 契约：每一例降级 C 必须被 trirv_cc 接受，且三面同值——
   ① VM exit == 手算期望（行尾注释是算式；入库前经宿主 clang++ 复核，手算错过的地方以宿主为准更正）；
@@ -678,6 +680,32 @@ CASES = [
      _wide(64, "class VB { public: int b; };\n", "return gb();",
            first=" public: int gb() { return 7; }"),
      7),
+    # DEF-SEMA-DERIVEDSTACK-01（定长表纪律：静默丢条）：sema_is_derived_from 的显式栈 stack[64] 满时（sp < 60 守卫）
+    # 丢基——基按下标入栈，第 60 位及以后入不了栈，判「不是派生类」。三个读者各一例：protected 可见性、static_cast 与
+    # dynamic_cast 的类相关性（cast 两例写在 main 里，以 this 为源的 cast 另有 #99）。VB 在第 60 位（61 个直接基）；
+    # 对照 = 同形态 VB 在第 59 位（修复前后都给 7）。
+    ("mb_wide_protected60",
+     _wide(61, "class VB { protected: int b; public: VB() : b(7) {} };\n", "return b;"),
+     7),
+    ("mb_wide_protected59_control",
+     _wide(60, "class VB { protected: int b; public: VB() : b(7) {} };\n", "return b;"),
+     7),
+    ("mb_wide_scast60",
+     _wide(61, "class VB { public: int b; public: VB() : b(7) {} };\n", "return 0;",
+           main_body="VB* q = static_cast<VB*>(&d); return q->b;"),
+     7),
+    ("mb_wide_scast59_control",
+     _wide(60, "class VB { public: int b; public: VB() : b(7) {} };\n", "return 0;",
+           main_body="VB* q = static_cast<VB*>(&d); return q->b;"),
+     7),
+    ("mb_wide_dcast60",
+     _wide(61, "class VB { public: virtual int fb() { return 1; } public: int b; public: VB() : b(7) {} };\n",
+           "return 0;", main_body="VB* q = dynamic_cast<VB*>(&d); return q == 0 ? 0 : q->b;"),
+     7),
+    ("mb_wide_dcast59_control",
+     _wide(60, "class VB { public: virtual int fb() { return 1; } public: int b; public: VB() : b(7) {} };\n",
+           "return 0;", main_body="VB* q = dynamic_cast<VB*>(&d); return q == 0 ? 0 : q->b;"),
+     7),
 ]
 
 # X1 去向（X1-T2-b-1）：名字 → 必须仍拒收的原因。不在此表的用例 X1 必须放行。
@@ -919,7 +947,7 @@ def main():
               (r.stderr or "").strip()[-200:])
 
     n_case = len(CASES)
-    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01 + DEF-MB-STATIC-OWNER-01 + DEF-SEMA-QUALSTATIC-METHOD-01 + DEF-MB-PROTECTED-BASE1-01 + DEF-SEMA-BASES-OVF-01 + DEF-SEMA-METHODSEEN-OVF-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
+    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01 + DEF-MB-STATIC-OWNER-01 + DEF-SEMA-QUALSTATIC-METHOD-01 + DEF-MB-PROTECTED-BASE1-01 + DEF-SEMA-BASES-OVF-01 + DEF-SEMA-METHODSEEN-OVF-01 + DEF-SEMA-DERIVEDSTACK-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
     return 0 if all(rows) else 1
 
 
