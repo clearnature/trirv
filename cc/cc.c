@@ -14070,6 +14070,7 @@ static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
                 if(e->r->k==N_NUM){ w=hr_word_of(e->r->numw);
                     val=hir_const(hc,expr_type_adt(e->r),w); }
                 else val=hr_lower(e->r,hc);
+                if(!val) return NULL;             /* DEF-HIR-DROP-NULLSTMT-01：赋值右值降不下去 = 整条失败 */
                 sn=hir_stmt(hc,H_S_STORE,loc,val,NULL);
                 if(sn&&e->l->k==N_DEREF) sn->sub=1;   /* F3-a-22：地址来自解引用值（非局部槽/成员地址节点） */
             }
@@ -14079,7 +14080,13 @@ static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
             if(!lv) return NULL;
             sn=hir_stmt(hc,H_S_EVAL,lv,NULL,NULL);
             if(sn){ sn->sub=(e->k==N_POSTINC)?2:1; sn->u.slot=(int)e->numw; }
-        } else sn=hir_stmt(hc,H_S_EVAL,hr_lower(e,hc),NULL,NULL);
+        } else {
+            /* DEF-HIR-DROP-NULLSTMT-01（2026-12-20）：语句位置的表达式降不下去同样回传——
+             * 此前把空节点塞进 H_S_EVAL，发射器报 internal: HIR null expr。 */
+            HirNode *v=hr_lower(e,hc);
+            if(!v) return NULL;
+            sn=hir_stmt(hc,H_S_EVAL,v,NULL,NULL);
+        }
         if(!sn) return NULL;
         seq=seq?hir_stmt(hc,H_S_SEQ,seq,sn,NULL):sn;
     }
@@ -14093,8 +14100,13 @@ static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
         HirNode *seq=NULL;
         if(st->scope) CG.CUR_SCOPE=st->scope;
         for(i=0;i<st->lx->nitems;i++){
-            HirNode *n=hir_tree_lower(st->lx->items[i],hc,depth+1);
-            if(n) seq=seq?hir_stmt(hc,H_S_SEQ,seq,n,NULL):n;
+            HirNode *n=hir_tree_lower(st->lx->items[i],hc,depth+1), *nx;
+            /* DEF-HIR-DROP-NULLSTMT-01（2026-12-20）：子语句降不下去 = 整块失败，调用方据此整函数回退。
+             * 此前把空返回当「没有可发的代码」跳过——声明初始化被整条丢掉，函数照发、裁决照报走了 IR。 */
+            if(!n){ CG.CUR_SCOPE=save; return NULL; }
+            nx=seq?hir_stmt(hc,H_S_SEQ,seq,n,NULL):n;
+            if(!nx){ CG.CUR_SCOPE=save; return NULL; }
+            seq=nx;
         }
         CG.CUR_SCOPE=save;
         return seq?seq:hir_stmt(hc,H_S_SEQ,NULL,NULL,NULL);   /* 空块=空语句链 */
@@ -14125,12 +14137,20 @@ static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
         return seq?seq:hir_stmt(hc,H_S_SEQ,NULL,NULL,NULL);
     }
     if(st->k==N_EXPR) return hir_expr_chain_lower(st->expr,hc);
-    if(st->k==N_RETURN)
-        return hir_stmt(hc,H_S_RETURN,st->expr?hr_lower(st->expr,hc):NULL,NULL,NULL);
+    if(st->k==N_RETURN){
+        /* DEF-HIR-DROP-NULLSTMT-01（2026-12-20）：带值 return 的值降不下去 = 失败。
+         * 此前空值被当成不带值的 return——`return g(...)[0];` 变成 `return;`，函数照发。 */
+        HirNode *v=NULL;
+        if(st->expr){ v=hr_lower(st->expr,hc); if(!v) return NULL; }
+        return hir_stmt(hc,H_S_RETURN,v,NULL,NULL);
+    }
     if(st->k==N_IF){
         HirNode *c=hr_lower(st->cond,hc);
         HirNode *t=hir_tree_lower(st->then,hc,depth+1);
-        HirNode *el=st->els?hir_tree_lower(st->els,hc,depth+1):NULL;
+        HirNode *el=NULL;
+        /* DEF-HIR-DROP-NULLSTMT-01：else 支降不下去 = 失败。此前它与「没有 else」同为空，
+         * `if (c) a; else <降不下去>;` 的 else 支被整支丢掉。 */
+        if(st->els){ el=hir_tree_lower(st->els,hc,depth+1); if(!el) return NULL; }
         if(!c||!t) return NULL;
         return hir_stmt(hc,H_S_IF,c,t,el);
     }
@@ -15522,12 +15542,69 @@ static int hir_sret_buf_walk(HirNode *n, HirCtx *hc, int *cur){
     return 0;
 }
 
-static void gen_tree_body_via_hir(Node *body){
+/* DEF-HIR-DROP-NULLSTMT-01（2026-12-20）：发射前的结构校验——树内 lowering 手工搭的节点（hir_stmt /
+ * hir_new 站点）不得带空子节点进入发射器。值节点按 cc/hir.h 的节点表核必需子节点（构造器
+ * hir_bin / hir_load 一类天然满格，这里兜的是手工站点）；语句只认树内 lowering 会产出的 12 种。
+ * 违规 = 内部错误（进程退出非 0、不出产物），与 T11 帧槽校验同一口径，不得静默生成代码。 */
+static int hr_val_struct_bad(HirNode *n){
+    int need;
+    if(!n) return 1;
+    if(n->op==H_CONST||n->op==H_SYM||n->op==H_FRAME||n->op==H_LOCAL) return 0;
+    if(n->op==H_CALL){
+        HirCall *c=n->u.call; int i;
+        if(!n->a||!c||c->nargs<0) return 1;
+        for(i=0;i<c->nargs;i++) if(!c->args||hr_val_struct_bad(c->args[i])) return 1;
+        return 0;
+    }
+    if(n->op==H_BIN&&n->sub==-1)          /* 三目：a 条件、b 则、c 否 */
+        return !n->a||!n->b||!n->c||hr_val_struct_bad(n->a)||hr_val_struct_bad(n->b)||hr_val_struct_bad(n->c);
+    if(n->op==H_BIN&&n->sub==-2) need=1;  /* rwcopy：只有 a */
+    else if(n->op==H_ADD||n->op==H_SUB||n->op==H_ICMP||n->op==H_FCMP||n->op==H_FBIN
+            ||n->op==H_INDEX||n->op==H_BIN) need=2;
+    else if(n->op==H_LOAD||n->op==H_MEMBER||n->op==H_CONV||n->op==H_UN||n->op==H_FUN
+            ||n->op==H_VAARG||n->op==H_INCDEC) need=1;
+    else return 1;                        /* H_NONE / 表外种类 */
+    if(!n->a||hr_val_struct_bad(n->a)) return 1;
+    return need==2&&(!n->b||hr_val_struct_bad(n->b));
+}
+
+static int hr_tree_struct_bad(HirNode *n){
+    if(!n) return 1;
+    if(n->op==H_S_SEQ)                    /* 空链（a、b 皆空）合法 */
+        return n->a? hr_tree_struct_bad(n->a)||(n->b?hr_tree_struct_bad(n->b):0) : n->b!=NULL;
+    if(n->op==H_S_IF)
+        return !n->a||!n->b||hr_val_struct_bad(n->a)||hr_tree_struct_bad(n->b)||(n->c?hr_tree_struct_bad(n->c):0);
+    if(n->op==H_S_LOOP)
+        return !n->b||(n->a?hr_val_struct_bad(n->a):0)||hr_tree_struct_bad(n->b)||(n->c?hr_tree_struct_bad(n->c):0);
+    if(n->op==H_S_SWITCH)
+        return !n->a||hr_val_struct_bad(n->a)||(n->b?hr_tree_struct_bad(n->b):0);
+    if(n->op==H_S_CASE)
+        return !n->a||hr_val_struct_bad(n->a)||(n->b?hr_tree_struct_bad(n->b):0);
+    if(n->op==H_S_DEFAULT)
+        return n->a!=NULL||(n->b?hr_tree_struct_bad(n->b):0);
+    if(n->op==H_S_BREAK||n->op==H_S_CONTINUE)
+        return n->a!=NULL||n->b!=NULL||n->c!=NULL;
+    if(n->op==H_S_RETURN)
+        return (n->a?hr_val_struct_bad(n->a):0)||n->b!=NULL||n->c!=NULL;
+    if(n->op==H_S_STORE||n->op==H_S_COPY)
+        return !n->a||!n->b||hr_val_struct_bad(n->a)||hr_val_struct_bad(n->b);
+    if(n->op==H_S_EVAL)
+        return !n->a||hr_val_struct_bad(n->a)||n->b!=NULL||n->c!=NULL;
+    return 1;                             /* 树内 lowering 不产出的语句种类，或值节点站在语句位 */
+}
+
+/* DEF-HIR-DROP-NULLSTMT-01（2026-12-20）：返回 1 = 函数体已按 IR 发射；0 = lowering 失败，调用方
+ * 改走旧路径（整函数回退）。此前树为空时函数体被静默发成空，调用方仍记本函数走了 IR。 */
+static int gen_tree_body_via_hir(Node *body){
     HirCtx *hc=hir_ctx_new(CX.types);
     HirNode *tree;
     HirFunction fn;
     if(!hc){ fprintf(stderr,"trirv_cc: HIR ctx oom\n"); exit(125); }
     tree=hir_tree_lower(body,hc,0);
+    if(!tree){ hir_ctx_free(hc); return 0; }
+    if(hr_tree_struct_bad(tree)){
+        fprintf(stderr,"trirv_cc: internal: HIR 树结构校验失败（发射前）\n"); exit(1);
+    }
     /* 聚合体 ABI 批 A：sret 缓冲配槽（T11 校验前——合成槽也在 H_FRAME 里被校验） */
     if(tree){   /* 树里可能有对 sret 函数的调用（本函数不 sret 也一样） */
         int sc = 0;
@@ -15542,6 +15619,7 @@ static void gen_tree_body_via_hir(Node *body){
     CG.TDN=0;
     free(fn.slots);
     hir_ctx_free(hc);
+    return 1;
 }
 
 static void gen_func(Node*f){
@@ -15800,9 +15878,15 @@ static void gen_func(Node*f){
       if(hbase&&f->fx->fbody&&f->fx->fbody->k==N_BLOCK&&f->fx->fbody->scope)
           CG.CUR_SCOPE=f->fx->fbody->scope;
       if(hbase&&hir_tree_ok(f->fx->fbody,0)){
-          hdid=1;
-          if(getenv("TRV_HIR_EXPR_STATS")){ TRV_HIR_FN_TOTAL++; TRV_HIR_FN_IR++; }
-          gen_tree_body_via_hir(f->fx->fbody);
+          /* DEF-HIR-DROP-NULLSTMT-01（2026-12-20）：准入放行后 lowering 仍可能失败——整函数回退旧路径，
+           * 按回退计数；STATS 下多打一行 HIRFB <函数名>，把这种不一致与准入拒收分开。 */
+          hdid=gen_tree_body_via_hir(f->fx->fbody);
+          if(getenv("TRV_HIR_EXPR_STATS")){
+              TRV_HIR_FN_TOTAL++;
+              if(hdid) TRV_HIR_FN_IR++;
+              else fprintf(stderr,"HIRFB %s\n",f->s);
+          }
+          if(!hdid) gen_stmt(f->fx->fbody);
       }
       else {
           if(getenv("TRV_HIR_EXPR_STATS")) TRV_HIR_FN_TOTAL++;
