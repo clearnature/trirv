@@ -5740,6 +5740,38 @@
     "scope": "修复批次四笔（H1 ef2e857 / H3 7150c6c / H2 320df03 / 文档收尾 b6013f4）+ 段 41 回填笔（docs-only）"
    },
    "decision": "承接用户 2026-12-20 裁决：H2 不多加 cc.c 代码，优先复用 H3 的 HIRFB 行做准入层证据，TRV_HIR_STRICT 仅确需才加且极简——本笔未加该开关。六波次 / 27 个原子任务的波次计划按硬原则执行（1 个原子任务 = 1 类动作 = 1 笔独立可回滚提交；凡动 cc.c 不与 docs 或新特性混编），修复批次（H1 / H3 / H2 + 一笔文档收尾）做完即停手等推送指令；暂不接一般 C 双轨扫掠常态门禁（W1.6），不回 T2-b-3。"
+  },
+  {
+   "batch": "W1.6（2026-12-20）：「一般 C」双轨常态门禁接入默认门禁（硬门禁 G-HIR-DUALTRACK）——tests/hir_general_c.py：tests/corpus、tests/matrix、cc/*.c、cpp/c/*.c 共 128 份按对象文件在 TRV_HIR_EXPR=0 / =1 两轨编译（自举包含路径；模式 0 可编 114 份 / 2,270 函数，不可编 14 份单列打印、不计入判据）：IR 路径编译不崩、无模式 0 没有的诊断、HIRFB 归零；两轨 .trvo 逐字节相同 113 份 + 精确到函数的白名单 1 份（HIR-DUAL-01：cc.c 的 decl_container_init，按函数切块比较 + VM 值探针，回到相同即 XPASS 撤条）；覆盖率棘轮 ≥ 30.3%（实测 690 / 2,270 = 30.4%）。语料组带自举包含路径后模式 0 可编 37 → 45 份 / 311 函数（type_whitebox.c 150、arena_unit.c 58、libc_whitebox.c 45 等），两轨全同、HIRFB 0——门禁全表读数与修复批次口径 (c) 的 106 份 / 2,010 / 607 不是同一个分母。验收：默认跑 241/0（68s）；--red 四注入必红 6/0（428s：回退 #103 修复 → 两轨相同 113 → 109、重开 #106 准入漏洞 → HIRFB 1、关掉 IR 路径 → IR 0 / HIRFB 690、假白名单条目 → 判 XPASS）；测试表入口 --only hir_general_c 67.7s PASS 1 / 0。共用小件 runtime_objects 从 hir_ptrarith 迁入 tests/_hir_probe.py（hir_ptrarith 273/0、hir_fallback 257/0 复测）。登记快车道 + 全量车道（slow=False）。",
+   "commit": "本笔（W1.6；未推送）",
+   "census": [
+    "docs"
+   ],
+   "src_sha256_16": "145cb6617fa73b16",
+   "lines": 20508,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23346936,
+   "heap_note": "cc.c 未动（sha16 145cb6617fa73b16、20,508 行，与上一条相同），堆不重测、沿用 H2 实测 23,346,936 = 46.4%；距 48% 触发线（24,127,733）余 780,797 tryte（1.55 点），距 48.5% 暂停带（24,379,064）余 1,032,128 tryte（2.05 点）。本笔只动测试与文档，不触自举链接单元。",
+   "full_gate": {
+    "when": "targeted",
+    "suites": 3,
+    "pass": 3,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "log": "tmp/x1gateneg/w16_final_default.log / w16_final_runner.log / w16_final_red.log / w16_ptrarith.log / w16_fallback.log",
+    "verdict": "未推送；定向链：hir_general_c 默认 241/0（68s）+ --red 6/0（428s）、测试表入口 PASS 1/0（67.7s）、hir_ptrarith 273/0、hir_fallback 257/0。推送时由 pre-push 全量回填。",
+    "status": "pending push"
+   },
+   "decision": "六波次计划的 Wave 1 收口项。扫掠面按实测扩到语料组带自举包含路径（多 8 份 / 260 函数，两轨全同），棘轮下限定在实测值下 0.1 点；修复批次口径 (c) 的 106 份 / 2,010 / 607 保留为修复批次的读数，不改写。下一项 W2.1 回退函数阻塞分布盘点（只读）。"
   }
  ]
 }

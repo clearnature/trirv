@@ -25,7 +25,7 @@ import subprocess
 import _bootstrap  # noqa: F401
 from _build_cache import HOST_STDCKDINT_INC
 from _hir_probe import (CC_SRC, ROOT, collector, gcompile, hcompile, one_line, rd, red_with_mutations,
-                        rel, run_suite, stats, vm_exit)
+                        rel, run_suite, runtime_objects, stats, vm_exit)
 
 HEAD = ("static char buf[8] = \"abcdefg\";\n"
         "static int ibuf[6] = {10, 20, 30, 40, 50, 60};\n"
@@ -194,19 +194,6 @@ def section_matrix(cc, d, emit):
         emit("A %s IR 路径 = 宿主" % tag, exits[1] == host, "IR 路径=%r 宿主=%r" % (exits[1], host))
         emit("A %s 两轨 .trvo 逐字节相同" % tag, outs[0] is not None and outs[0] == outs[1])
         emit("A %s 被测函数 f 确实走 IR 路径" % tag, fn.get("f") == 1, "HIRFN f=%r" % fn.get("f"))
-
-
-def runtime_objects(cc, d):
-    """三个运行库对象（模式 0）：libc / musl / port_rt → ({名字: 相对路径}, "") 或 (None, 诊断)。"""
-    out = {}
-    for name, src, inc in (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
-                           ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"])):
-        obj = os.path.join(d, "rt_%s.trvo" % name)
-        r = gcompile(cc, ["-I", "cpp/c/port"] + inc + [src, rel(obj)], 0)
-        if r.returncode != 0:
-            return None, name + ": " + one_line(r.stderr, 200)
-        out[name] = rel(obj)
-    return out, ""
 
 
 def section_real(cc, d, emit):

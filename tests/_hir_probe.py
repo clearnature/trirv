@@ -63,6 +63,20 @@ def vm_exit(trv, timeout=600):
     return int(m.group(1)) if m else None
 
 
+def runtime_objects(cc, d):
+    """三个运行库对象（模式 0）：libc / musl / port_rt → ({名字: 相对路径}, "") 或 (None, 诊断)。
+    include-driver 在 VM 上实跑编译器内部函数时要链接它们。"""
+    out = {}
+    for name, src, inc in (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
+                           ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"])):
+        obj = os.path.join(d, "rt_%s.trvo" % name)
+        r = gcompile(cc, ["-I", "cpp/c/port"] + inc + [src, rel(obj)], 0)
+        if r.returncode != 0:
+            return None, name + ": " + one_line(r.stderr, 200)
+        out[name] = rel(obj)
+    return out, ""
+
+
 def build_from(src, out, inc):
     """用固定的宿主 gcc 命令把一份 cc.c 编成编译器 → (退出码, 一行诊断)。"""
     r = subprocess.run(["gcc", "-std=gnu11", "-O2"] + list(HOST_STDCKDINT_INC) + list(inc)
