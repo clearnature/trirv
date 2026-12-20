@@ -38,6 +38,24 @@ static int ir_val(IrFn *f, Node *e) {
     return ir_value(f, &v);
 }
 
+/* ctor / new 的值位实参（镜像 l_value_args，X1-T2-b-1）：引用形参收左值对象 → 取地址
+ * （ir_addr_arg）；引用形参收引用本体 → 指针值；其余取值。pp = 对应形参（可空）。 */
+int ir_value_arg(IrFn *f, Node *a, Node *pp) {
+    IrVal v;
+    int pref = pp && pp->ty && ctype_is_ref(pp->ty);
+    int aref = a->sty && ctype_is_ref(a->sty);
+
+    if (pref && !aref) {
+        v = ir_expr(f, a, 0);
+        return ir_addr_arg(f, a, &v);
+    }
+    if (pref && aref) {
+        v = ir_expr(f, a, 1);
+        return ir_value(f, &v);
+    }
+    return ir_val(f, a);
+}
+
 static int ir_empty_seq(IrFn *f) {
     return ir_node(f, "SEQ", "-", "-", -1, 0, -1, -1, -1);
 }
@@ -317,12 +335,13 @@ static int ir_ctor_after_new(IrFn *f, Node *nw, int slot) {
 
     callee = ir_sym(f, l_ctor_fname(nw->s, nw->sig), "ptr(void)");
     args[nargs++] = ir_node(f, "LOCAL", "-", ir_type_tok(f->slots[slot].ty), slot, 0, -1, -1, -1);
-    for (Node *a = nw->items; a; a = a->next) {
+    for (Node *a = nw->items, *pp = nw->sig ? nw->sig->items : NULL; a;
+        a = a->next, pp = pp ? pp->next : NULL) {
         if (nargs >= IR_MAXARGS) {
             ir_fail("构造实参数超限");
             return -1;
         }
-        args[nargs++] = ir_val(f, a);
+        args[nargs++] = ir_value_arg(f, a, pp);
     }
     return ir_node(f, "EVAL", "-", "-", -1, 0,
         ir_call_node(f, "void", callee, args, nargs), -1, -1);
@@ -383,7 +402,7 @@ static int ir_hoist_one(IrFn *f, int root, Node *h) {
         if (!ci) {
             ir_bug("物化的类未登记");
         }
-        if (!ir_gate_call_shape(f, 1, e->items)) {
+        if (!ir_gate_ctor_args(f, e->items, e->sig)) {
             ir_gate_fail();
             return root;
         }
@@ -397,12 +416,13 @@ static int ir_hoist_one(IrFn *f, int root, Node *h) {
         callee = ir_sym(f, l_ctor_fname(e->s, e->sig), "ptr(void)");
         frame = ir_node(f, "FRAME", "-", lo_printf("ptr(%s)", ir_type_tok(ty)), slot, 0, -1, -1, -1);
         args[nargs++] = frame;
-        for (Node *a = e->items; a; a = a->next) {
+        for (Node *a = e->items, *pp = e->sig ? e->sig->items : NULL; a;
+            a = a->next, pp = pp ? pp->next : NULL) {
             if (nargs >= IR_MAXARGS) {
                 ir_fail("构造实参数超限");
                 return root;
             }
-            args[nargs++] = ir_val(f, a);
+            args[nargs++] = ir_value_arg(f, a, pp);
         }
         return ir_chain(f, root, ir_node(f, "EVAL", "-", "-", -1, 0, ir_call_node(f, "void", callee, args, nargs), -1, -1));
     }
@@ -577,8 +597,23 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
     case NK_VARDECL: {
         CType *dty;
         int slot, lhs, val;
+        int nslot = -1; /* X1-T2-b-1：new 结果上转的完整类型临时量 __new_<var> 的槽 */
         IrVal rhs;
+        /* X1-T2-b-1（镜像 l_stmt1 NK_VARDECL）：new 的结果直接上转到含非零跳的基——完整类型先落
+         * 临时 `struct D *__new_<var> = __tri_new(…); D_ctor(__new_<var>, …);`，
+         * 再 `struct B *<var> = &(__new_<var>->__base…)`。临时量在降级 C 里先声明，
+         * 帧槽也必须先于 <var> 建（C 前端按声明序配槽）。 */
+        int up = s->a && s->a->k == NK_NEW && s->a->up_n > 0 && s->ty && type_kind(s->ty) == TY_PTR;
 
+        if (up) {
+            CType *nty = ctype_ptr(ctype_class(s->a->s, 0));
+
+            sema_sc_declare(c->sc, lo_printf("__new_%s", s->s), nty);
+            nslot = ir_new_slot(f, lo_printf("__new_%s", s->s), nty);
+            if (nslot < 0) {
+                return root;
+            }
+        }
         sema_sc_declare(c->sc, s->s, s->ty); /* 与 l_stmt1 同：先登记再发射 */
         dty = ir_decl_ty(s->ty);
         slot = ir_new_slot(f, s->s, dty);
@@ -612,13 +647,29 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
                 rhs = ir_expr(f, s->a, 1);
             } else {
                 IrVal av = ir_expr(f, s->a, 0);
-                rhs.id = ir_addr(f, &av);
+                rhs.id = ir_addr_arg(f, s->a, &av);
             }
             return ir_chain(f, root, ir_node(f, "STORE", "-", "-", -1, 0, lhs, rhs.id, lhs));
         }
         if (s->ty && type_kind(s->ty) == TY_PTR && s->a->k == NK_NEW) {
             /* struct X *p = __tri_new(sizeof(struct X)); X_ctor(p, 实参…); */
             lhs = ir_node(f, "LOCAL", "-", ir_type_tok(dty), slot, 0, -1, -1, -1);
+            if (up) {
+                /* X1-T2-b-1：struct D *__new_p = __tri_new(…); D_ctor(__new_p, …);
+                 * struct B *p = &(__new_p->__base…); */
+                int nlocal = ir_node(f, "LOCAL", "-",
+                    ir_type_tok(f->slots[nslot].ty), nslot, 0, -1, -1, -1);
+
+                root = ir_chain(f, root, ir_node(f, "STORE", "-", "-", -1, 0, nlocal, ir_alloc_call(f, s->a->s), nlocal));
+                if (s->a->sig) {
+                    root = ir_chain(f, root, ir_ctor_after_new(f, s->a, nslot));
+                }
+                val = ir_subobj(f, nlocal, s->a->s, ir_upcast_to(s->a->s, s->a->up_path, s->a->up_n));
+                if (IR_FAILED || val < 0) {
+                    return root;
+                }
+                return ir_chain(f, root, ir_node(f, "STORE", "-", "-", -1, 0, lhs, val, lhs));
+            }
             root = ir_chain(f, root, ir_node(f, "STORE", "-", "-", -1, 0, lhs, ir_alloc_call(f, s->a->s), lhs));
             if (s->a->sig) {
                 root = ir_chain(f, root, ir_ctor_after_new(f, s->a, slot));
@@ -645,7 +696,7 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
         if (ci && ci->dtor) {
             l_dtor_add(c, store, ci->key); /* 登记在本作用域：退出时逆序析构 */
         }
-        if (!ir_gate_call_shape(f, 1, s->items)) {
+        if (!ir_gate_ctor_args(f, s->items, s->sig)) {
             ir_gate_fail();
             return root;
         }
@@ -657,12 +708,13 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
         callee = ir_sym(f, l_ctor_fname(s->s, s->sig), "ptr(void)");
         args[nargs++] = ir_node(f, "FRAME", "-", lo_printf("ptr(%s)", ir_type_tok(f->slots[slot].ty)),
             slot, 0, -1, -1, -1);
-        for (Node *a = s->items; a; a = a->next) {
+        for (Node *a = s->items, *pp = s->sig ? s->sig->items : NULL; a;
+            a = a->next, pp = pp ? pp->next : NULL) {
             if (nargs >= IR_MAXARGS) {
                 ir_fail("构造实参数超限");
                 return root;
             }
-            args[nargs++] = ir_val(f, a);
+            args[nargs++] = ir_value_arg(f, a, pp);
         }
         return ir_chain(f, root, ir_node(f, "EVAL", "-", "-", -1, 0, ir_call_node(f, "void", callee, args, nargs), -1, -1));
     }
@@ -700,7 +752,8 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
         } else if (c->method && c->method->ty && ctype_is_ref(c->method->ty)) {
             int isref = s->a->sty && ctype_is_ref(s->a->sty);
             v = ir_expr(f, s->a, isref ? 1 : 0);
-            x = isref ? ir_value(f, &v) : ir_addr(f, &v); /* 引用 = 指针值；其余 = 取地址 */
+            /* 引用 = 指针值；其余 = 取地址（带基路径注记的节点已是子对象地址，镜像 l_addr_expr） */
+            x = isref ? ir_value(f, &v) : ir_addr_arg(f, s->a, &v);
         } else {
             x = ir_val(f, s->a);
         }
@@ -877,7 +930,7 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
         }
         /* 准入门禁：转换构造的实参是源值，直接初始化是构造的实参链 */
         if (sig == s->conv ? !ir_gate_call_shape(f, 1, NULL) || !ir_gate_expr(f, s->a)
-                           : !ir_gate_call_shape(f, 1, s->a->items)) {
+                           : !ir_gate_ctor_args(f, s->a->items, sig)) {
             ir_gate_fail();
             return root;
         }
@@ -895,12 +948,13 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
         if (sig == s->conv) {
             args[nargs++] = ir_val(f, s->a);
         } else {
-            for (Node *a = s->a->items; a; a = a->next) {
+            for (Node *a = s->a->items, *pp = sig ? sig->items : NULL; a;
+                a = a->next, pp = pp ? pp->next : NULL) {
                 if (nargs >= IR_MAXARGS) {
                     ir_fail("构造实参数超限");
                     return root;
                 }
-                args[nargs++] = ir_val(f, a);
+                args[nargs++] = ir_value_arg(f, a, pp);
             }
         }
         return ir_chain(f, root, ir_node(f, "EVAL", "-", "-", -1, 0, ir_call_node(f, "void", callee, args, nargs), -1, -1));
@@ -1066,7 +1120,6 @@ static void ir_emit_dtor_fn(Sema *S, Node *cd, Scope *root, ClassInfo *ci) {
     FnState fs;
     int rt;
     Node *body;
-    ClassInfo *bi = NULL;
     int split;
 
     (void)cd;
@@ -1077,14 +1130,16 @@ static void ir_emit_dtor_fn(Sema *S, Node *cd, Scope *root, ClassInfo *ci) {
             return;
         }
     }
-    if (ci->nbases > 1) {
-        ir_fail("多基析构");
-        return;
+    /* X1-T2-b-1：多基——任一基类带析构即拆分（镜像 l_emit_dtor 的 sub_objs / has_dtor：
+     * 逆序析构各带析构的基子对象）。位 0 基实参 = (struct A *)this_，位 i>0 = &this_->__base<i>。 */
+    split = 0;
+    for (int i = 0; i < ci->nbases; i++) {
+        ClassInfo *bki = sema_find_class(S, ci->bases[i]);
+
+        if (bki && bki->dtor != NULL) {
+            split = 1;
+        }
     }
-    if (ci->nbases == 1) {
-        bi = sema_find_class(S, ci->bases[0]);
-    }
-    split = bi && bi->dtor != NULL;
     if (!ci->dtor || !ci->dtor->b) {
         ir_bug("析构函数缺函数体");
     }
@@ -1109,8 +1164,11 @@ static void ir_emit_dtor_fn(Sema *S, Node *cd, Scope *root, ClassInfo *ci) {
         return;
     }
     /* X_dtor：{ X_dtor_body(this_); Base_dtor((struct Base *)this_); }
-     * 基类实参的 CONV NONE 包裹同构造链（裸 LOCAL 会走 fast 直 ADDI，与 legacy 的 cast-arg
-     * 慢路径 staging 差一序）。 */
+     * 用户体之后逆序析构各带析构的基子对象（镜像 l_emit_dtor 的 sdts 拼接序）：
+     * 位 i>0 基传子对象地址 `&this_->__base<i>`（MEMBER，无 CONV）；位 0 基传 cast 形
+     * `Base_dtor((struct Base *)this_)`——实参的 CONV NONE 包裹同构造链（裸 LOCAL 会走
+     * fast 直 ADDI，与 legacy 的 cast-arg 慢路径 staging 差一序）。
+     * X1-T2-b-1：从「位 0 一个基」泛化到多基。 */
     ir_fn_open(&f, root, lo_printf("%s_dtor", l_flat(ci->key)), ctype_void());
     ir_fn_param(&f, "this_", ctype_ptr(ctype_class(ci->key, 0)));
     f.lc.cls = ci->key;
@@ -1124,10 +1182,27 @@ static void ir_emit_dtor_fn(Sema *S, Node *cd, Scope *root, ClassInfo *ci) {
         args[0] = ir_this(&f);
         callee = ir_sym(&f, lo_printf("%s_dtor_body", l_flat(ci->key)), "ptr(void)");
         rt = ir_node(&f, "EVAL", "-", "-", -1, 0, ir_call_node(&f, "void", callee, args, 1), -1, -1);
-        args[0] = ir_node(&f, "CONV", "NONE",
-            lo_printf("ptr(%s)", ir_type_tok(ctype_class(ci->bases[0], 0))), -1, 0,
-            ir_this(&f), -1, -1);
-        callee = ir_sym(&f, lo_printf("%s_dtor", l_flat(ci->bases[0])), "ptr(void)");
+    }
+    for (int i = ci->nbases - 1; i >= 0; i--) {
+        ClassInfo *bki = sema_find_class(S, ci->bases[i]);
+        int args[1], callee, bthis;
+
+        if (!bki || !bki->dtor) {
+            continue;
+        }
+        if (i == 0) {
+            bthis = ir_node(&f, "CONV", "NONE",
+                lo_printf("ptr(%s)", ir_type_tok(ctype_class(bki->key, 0))), -1, 0,
+                ir_this(&f), -1, -1);
+        } else {
+            bthis = ir_member_base(&f, ir_this(&f), ci->key, bki->key);
+        }
+        if (IR_FAILED || bthis < 0) {
+            ir_fn_abort(&f);
+            return;
+        }
+        args[0] = bthis;
+        callee = ir_sym(&f, lo_printf("%s_dtor", l_flat(bki->key)), "ptr(void)");
         rt = ir_chain(&f, rt, ir_node(&f, "EVAL", "-", "-", -1, 0, ir_call_node(&f, "void", callee, args, 1), -1, -1));
     }
     if (IR_FAILED) {
@@ -1213,10 +1288,14 @@ int ir_ctor_vset(IrFn *f, Sema *S, Node *cd, ClassInfo *ci, int rt) {
              * __vtbl 成员按根视图的字段类型（ptr(R_v)——C 文本
              * `((struct R *)this_)->__vtbl = &X_vt` 把派生表赋进基类字段，
              * 装载器 hirl_member_ok 按 STRUCT 行字段类型比对）。 */
-            mv = ir_member_raw(f, thisn,
+            /* X1-T2-b-1：基址转虚根视图（`((struct R *)this_)`——__vtbl / __owner 只声明在
+             * 虚根类的 STRUCT 行里） */
+            int rthis = ir_root_base(f, thisn, ci->key, r);
+
+            mv = ir_member_raw(f, rthis,
                 ctype_ptr(ctype_class(lo_printf("%s_v", l_flat(r)), 0)), 0);
             rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, lo_printf("%s_vt", cname), lo_printf("ptr(struct(%s_v))", cname))));
-            mv = ir_member_raw(f, thisn, ownty, 9);
+            mv = ir_member_raw(f, rthis, ownty, 9);
             rt = ir_chain(f, rt, ir_store(f, &mv, thisn));
             mv = ir_member_raw(f, ir_sym(f, lo_printf("%s_vt", cname), lo_printf("ptr(struct(%s_v))", cname)), timty, 0);
             rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, lo_printf("%s_ti", cname), "ptr(char)")));
@@ -1387,25 +1466,29 @@ void ir_emit_ctors(Sema *S, Node *cd, Scope *root) {
                 int bargs[IR_MAXARGS];
                 int bn = 0, bcallee;
 
-                if (st->num != 0 || ci->nbases > 1) {
-                    ir_fail("多基或非位 0 基类构造");
-                }
-                if (!ir_gate_call_shape(&f, 1, st->items)) {
+                /* X1-T2-b-1：位 i>0 基 = `&this_->__base<i>`（MEMBER，无 CONV）；
+                 * 位 0 仍是下面的 cast 形（CONV NONE 包裹）。 */
+                if (!ir_gate_ctor_args(&f, st->items, st->sig)) {
                     ir_gate_fail();
                     break;
                 }
                 /* 首实参 = (struct Base*)this_：CONV NONE 包裹（镜像 C 文本显式上转）——
                    裸 LOCAL 会让消费端走 fast 直 ADDI，与 legacy 的 cast-arg 慢路径
                    staging 差一序（test31 红锁实证）；NONE 直通不产生指令。 */
-                bargs[bn++] = ir_node(&f, "CONV", "NONE",
-                    lo_printf("ptr(%s)", ir_type_tok(ctype_class(st->s2, 0))), -1, 0,
-                    ir_this(&f), -1, -1);
-                for (Node *a = st->items; a; a = a->next) {
+                if (st->num == 0) {
+                    bargs[bn++] = ir_node(&f, "CONV", "NONE",
+                        lo_printf("ptr(%s)", ir_type_tok(ctype_class(st->s2, 0))), -1, 0,
+                        ir_this(&f), -1, -1);
+                } else {
+                    bargs[bn++] = ir_subobj(&f, ir_this(&f), ci->key, st->s2);
+                }
+                for (Node *a = st->items, *pp = st->sig ? st->sig->items : NULL; a;
+                    a = a->next, pp = pp ? pp->next : NULL) {
                     if (bn >= IR_MAXARGS) {
                         ir_fail("构造实参数超限");
                         break;
                     }
-                    bargs[bn++] = ir_val(&f, a);
+                    bargs[bn++] = ir_value_arg(&f, a, pp);
                 }
                 if (IR_FAILED) {
                     break;

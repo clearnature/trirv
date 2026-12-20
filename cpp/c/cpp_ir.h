@@ -80,6 +80,14 @@ int ir_type_size(CType *ty); /* tryte 尺寸 */
 int ir_type_align(CType *ty); /* 自然对齐（tryte） */
 CType *ir_member_type(const char *ckey, const char *mem); /* 找不到 = NULL */
 int ir_member_offset(const char *ckey, const char *mem); /* C 结构体布局里的偏移 */
+int ir_base_off(ClassInfo *ci, int i); /* 基 i 子对象在类 ci 的 C 结构体里的偏移 */
+int ir_subobj(IrFn *f, int base, const char *from, const char *to);
+/* 对象地址 → 基类子对象地址节点 */
+int ir_member_base(IrFn *f, int base, const char *from, const char *to); /* 成员访问的基址：非零跳逐跳 MEMBER，零调整包 CONV NONE */
+const char *ir_upcast_to(const char *from, const int *path, int n); /* 上转型注记的目标类键 */
+int ir_addr_arg(IrFn *f, Node *a, IrVal *v); /* 取地址语境：带基路径注记的节点取值不再取地址 */
+int ir_value_arg(IrFn *f, Node *a, Node *pp); /* ctor / new 的值位实参：引用形参收左值对象取地址 */
+int ir_root_base(IrFn *f, int base, const char *cls, const char *root); /* 虚根头字段访问的基址（X1-T2-b-1） */
 void ir_emit_line(const char *fmt, ...); /* 往模块文本追加一行 */
 
 /* ---- cpp_ir_stmt.c ---- */
@@ -131,6 +139,7 @@ int ir_gate_addr(IrFn *f, Node *o); /* 取地址 &(o) */
 int ir_gate_call(IrFn *f, Node *e); /* 调用（hir_call_fast_ok） */
 int ir_gate_args(IrFn *f, Node *items); /* 调用实参链，按 sema 的绑定方式 */
 int ir_gate_call_shape(IrFn *f, int nfixed, Node *items); /* 生产者自拼的调用：实参个数在寄存器窗口内 */
+int ir_gate_ctor_args(IrFn *f, Node *items, Node *sig); /* ctor / new 实参链准入门禁（按形参判取地址语境） */
 int ir_gate_assign(IrFn *f, Node *lhs, Node *rhs, const char *op); /* 赋值语句；op = 复合算符或 NULL */
 int ir_gate_assign_local(IrFn *f, const char *store, CType *lty, Node *rhs); /* 两步声明 / 临时量的 x = expr */
 int ir_gate_assign_member(IrFn *f, CType *mty, Node *rhs); /* 构造函数初始化清单的 this_->m = 实参 */

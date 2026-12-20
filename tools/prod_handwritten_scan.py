@@ -85,6 +85,13 @@ AUDIT = {
     ("cpp_ir_expr.c", "ir_recv", "CONV"):
         ("基类方法的隐式接收者 `(Base *)this_`（l_this_recv 的显式 cast）",
          "CONV NONE 直通，不产生指令；只用于 this 上转"),
+    # X1-T2-b-1（2026-12-20）：STRUCT 行改嵌套镜像后，两类基址要显式转到字段所在的类视图
+    ("cpp_ir_expr.c", "ir_member_base", "CONV"):
+        ("继承成员访问的基址 `((struct A *)this_)->a`（l_member_base_path 全零路径的 cast 形；声明类 ≠ 基址静态类时才发）",
+         "CONV NONE 直通，不产生指令；全零路径零调整，只为让 MEMBER 的基指针类型对上装载器 hirl_member_ok"),
+    ("cpp_ir_expr.c", "ir_root_base", "CONV"):
+        ("虚根头字段访问的基址 `((struct R *)this_)->__vtbl` / `((struct R *)源)->__vtbl`（l_ctor_vset / dynamic_cast / typeid）",
+         "CONV NONE 直通，不产生指令；__vtbl / __owner 只声明在虚根类 STRUCT 行，基址静态类 ≠ 虚根时才发"),
     ("cpp_ir_stmt.c", "ir_emit_ctors", "CONV"):
         ("`Base_ctor((Base *)this_, …)` 的 cast 实参", "CONV NONE 包裹，镜像 C 文本 cast-arg 的慢路径 staging 序"),
     ("cpp_ir_stmt.c", "ir_emit_dtor_fn", "CALL"):

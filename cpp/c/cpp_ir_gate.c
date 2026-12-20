@@ -321,10 +321,10 @@ static CType *g_cond_ty(IrFn *f, Node *e) {
 /* 取地址（hir_expr_tree 的 N_ADDR 分支）：&(x)、&g、&(this_->m)、&(p->m)、&(obj.m)。
  * 比 C 前端严：&引用变量 与 &(*p) 在 C 里是 &*p（HIR 落 BIN sub=-2 的 rwcopy 包装，
  * --hir 装载器不收这种只有一个子节点的 BIN），这里拒收。 */
-int ir_gate_addr(IrFn *f, Node *o) {
+static int ir_gate_addr_plain(IrFn *f, Node *o) {
     CType *ty = NULL;
     const char *st = NULL;
-    int lk, path[16];
+    int lk;
 
     if (!o) {
         return g_no("取地址缺操作数");
@@ -350,7 +350,8 @@ int ir_gate_addr(IrFn *f, Node *o) {
         if (o->ref_kind == RK_STATIC) {
             return 1;
         }
-        G_REQ(l_member_base_path(GS, o, path, 16) <= 0, "继承成员路径");
+        /* X1-T2-b-1：继承成员路径放行——降级文本 `(&p->__base)->m` / `obj.__base.m` 的基址判据
+           与直达成员同（箭头看最终基表达式，点号看局部对象链）。 */
         if (g_member_arrow(f, o)) {
             G_REQ(g_base_ok(f, o->a), "成员基址表达式");
         } else {
@@ -359,6 +360,22 @@ int ir_gate_addr(IrFn *f, Node *o) {
         return 1;
     }
     return g_no("对右值取地址");
+}
+
+/* 带基路径注记的节点在取地址语境（X1-T2-b-1，镜像 l_addr_expr）：降级文本已是基子对象地址
+ * `&(x.__base…)`（对象源）或 `&(p->__base…)`（指针 / 引用 / this / *p 源——沿源指针走，
+ * 不出现 &*p 形态）。对象源按普通取址判据；指针源只看源指针值。 */
+int ir_gate_addr(IrFn *f, Node *o) {
+    if (o && o->up_n > 0) {
+        if (o->k == NK_UN && o->s && !strcmp(o->s, "*")) {
+            return ir_gate_expr(f, o->a);
+        }
+        if (o->k == NK_THIS || (o->sty && g_kind(o->sty) == TY_PTR) ||
+            (o->sty && ctype_is_ref(o->sty))) {
+            return ir_gate_expr(f, o);
+        }
+    }
+    return ir_gate_addr_plain(f, o);
 }
 
 /* hir_expr_mentions：降级文本的右值里是否出现这个存储名（C 前端按名字比，这里同）。
@@ -473,7 +490,7 @@ int ir_gate_expr(IrFn *f, Node *e) {
     const char *st = NULL;
     const char *ck;
     const char *op;
-    int lk, path[16];
+    int lk;
 
     if (!e) {
         return g_no("空表达式");
@@ -497,7 +514,6 @@ int ir_gate_expr(IrFn *f, Node *e) {
             G_REQ(g_scalar(e->sty), "按值使用的聚合体或非字标量");
             return 1;
         }
-        G_REQ(l_member_base_path(GS, e, path, 16) <= 0, "继承成员路径");
         G_REQ(g_scalar(e->sty), "成员不是字标量");
         if (g_member_arrow(f, e)) {
             G_REQ(g_base_ok(f, e->a), "成员基址表达式");
@@ -508,7 +524,7 @@ int ir_gate_expr(IrFn *f, Node *e) {
     case NK_UN:
         G_REQ(e->s, "一元运算符缺注记");
         if (!strcmp(e->s, "&")) {
-            G_REQ(!e->up_n, "上转型取地址"); /* up_base 只是首跳；[0,1] 形首跳为 0 */
+            /* X1-T2-b-1：上转 `&(obj.__base…)` 放行——与 `&obj` 同一可寻址面判据 */
             return ir_gate_addr(f, e->a);
         }
         if (!strcmp(e->s, "*")) {
@@ -719,7 +735,7 @@ int ir_gate_call(IrFn *f, Node *e) {
     has_recv = (e->k == NK_METHODCALL && meth && !FBIT(meth->f1, F_STATIC));
     /* X1-T2-a：虚调用放行（单继承位 0）——接收者/实参/返回面照常查（下文各条款）；
      * 分派机制（LOAD vptr → LOAD 槽 → H_CALL sub=1）在 ir_call 实现，与降级 C
-     * `(*(struct X_v **)recv)->slot(recv, …)` 逐序镜像。多基接收者仍拒（T2-b）。 */
+     * `(*(struct X_v **)recv)->slot(recv, …)` 逐序镜像。 */
     for (Node *a = e->items; a; a = a->next) {
         n++;
     }
@@ -736,7 +752,8 @@ int ir_gate_call(IrFn *f, Node *e) {
         }
     }
     if (has_recv) {
-        G_REQ(!e->recv_base, "多基接收者");
+        /* X1-T2-b-1：位 i>0 接收者 `&(recv->__base…)` 放行——接收者形态判据不变
+           （this / 指针·引用变量本体 / 可寻址对象 / 引用返回的调用 / 指针成员） */
         G_REQ(g_recv(f, e->a), "接收者形态");
     }
     return ir_gate_args(f, e->items);
@@ -744,15 +761,40 @@ int ir_gate_call(IrFn *f, Node *e) {
 
 /* 生产者自己拼出的调用（构造 / 析构 / new / delete）：被调签名固定是字标量，
  * 只需固定实参个数 nfixed 加上实参链在寄存器窗口内。 */
-int ir_gate_call_shape(IrFn *f, int nfixed, Node *items) {
-    int n = nfixed;
+/* ctor / new 的实参链准入门禁（X1-T2-b-1，镜像 l_value_args 按形参判）：引用形参收左值对象
+ * 是取地址语境（降级文本 `&(x)`，带基路径注记的是 `&(x.__base…)`）；引用形参收引用本体直传；
+ * 其余同 ir_gate_args。sig 为空 = 无签名可查（沿用值实参判据）。 */
+int ir_gate_ctor_args(IrFn *f, Node *items, Node *sig) {
+    CType *ty = NULL;
+    const char *st = NULL;
+    Node *pp = sig ? sig->items : NULL;
+    int n = 1;
 
-    (void)f;
-    for (Node *a = items; a; a = a->next) {
+    for (Node *a = items; a; a = a->next, pp = pp ? pp->next : NULL) {
+        int pref = pp && pp->ty && ctype_is_ref(pp->ty);
+        int aref = a->sty && ctype_is_ref(a->sty);
+
         n++;
+        if (pref && !aref) {
+            G_REQ(ir_gate_addr(f, a), "取地址实参");
+        } else if (pref && aref) {
+            if (a->k == NK_ID && !a->call && g_value(f, a, &ty, &st) == LVK_DEREF) {
+                continue; /* 引用变量本体：降级文本就是存储名 */
+            }
+            G_REQ(ir_gate_expr(f, a), "调用实参");
+        } else if (a->k == NK_ID && g_value(f, a, &ty, &st) == LVK_LOCAL && g_aggregate(ty)) {
+            G_REQ(!type_is_volatile(ty), "volatile 聚合体实参");
+        } else {
+            G_REQ(ir_gate_expr(f, a), "调用实参");
+        }
     }
     G_REQ(n <= 8, "实参多于 8 个（寄存器窗口）");
-    return ir_gate_args(f, items);
+    return 1;
+}
+
+int ir_gate_call_shape(IrFn *f, int nfixed, Node *items) {
+    (void)nfixed;
+    return ir_gate_ctor_args(f, items, NULL);
 }
 
 /* hir_assign_stmt_ok。op = NULL 是普通赋值，否则是复合赋值的算符。 */
@@ -850,7 +892,7 @@ int ir_gate_decl(IrFn *f, CType *dty, Node *init) {
 /* 指针 + new 的声明 struct X *p = __tri_new(sizeof(struct X)); [X_ctor(p, …);]：
  * 分配调用的签名固定（int → void *），只需构造调用的实参过门禁 */
 int ir_gate_newdecl(IrFn *f, Node *nw) {
-    return !nw->sig || ir_gate_call_shape(f, 1, nw->items);
+    return ir_gate_ctor_args(f, nw->items, nw->sig);
 }
 
 /* 引用声明 T *r = …：右值是引用本体（降级文本就是存储名）或 &(表达式) */

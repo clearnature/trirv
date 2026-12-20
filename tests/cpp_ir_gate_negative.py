@@ -207,14 +207,11 @@ NEG = {
 
 # ---------------------------------------------------------------- SHADOW：reason → (被谁遮蔽, mode 0 类别, 备注, [源码])
 # 「被谁遮蔽」是直出 stderr 里必须出现的诊断片段；mode 0 类别 = 同一份源码降级路径的结局。
-PRODUCER_INH = "继承成员路径"                       # cpp_ir_expr.c 的生产者越界拒收（非门禁）
+# X1-T2-b-1（2026-12-20）销三条：「继承成员路径」（门禁两处 + cpp_ir_expr.c 的生产者越界拒收）、
+# 「上转型取地址」「多基接收者」——非虚多基已镜像，条款撤除、登记同销（放行形态的锁在
+# tests/cpp_ir_dual.py 的 SYNTH「多基 *」与 MODULES test43）。
 PRODUCER_MULTI = "多基继承（本批只收单基位 0）"      # cpp_ir_emit.c ir_class
 SHADOW = {
-    "继承成员路径": (PRODUCER_INH, "lower", "门禁两处（ir_gate_addr / ir_gate_expr）都排在生产者自己的越界拒收之后", [
-        "class A { public: int a; };\nclass B : public A { public: int b; };\n"
-        "int main() { B x; x.b = 1; x.a = 3; int* p = &x.a; return *p; }\n",
-        "class A { public: int a; int geta() { return a; } };\nclass B : public A { public: int b; };\n"
-        "int main() { B x; x.b = 1; x.a = 3; return x.a; }\n"]),
     "对调用结果取地址": ("& 操作数须为左值", "reject", "sema E0（探过的形态：&(a = b)）", [
         V + "int main() { V a; V b; a.x = 1; b.x = 2; int* p = &(a = b); return *p; }\n"]),
     "对右值取地址": ("& 操作数须为左值", "reject", "sema E0", [
@@ -236,14 +233,6 @@ SHADOW = {
     "成员不是字标量": ("成员或基类子对象初始化", "lower", "生产者越界拒收（类类型成员）排在前面", [
         "class A { public: int x; };\nclass B { public: A a; };\n"
         "int main() { B b; b.a.x = 2; if (b.a) return 1; return 0; }\n"]),
-    "上转型取地址": (PRODUCER_MULTI, "lower", "up_base > 0 只在多基下出现（cpp_sema_op.c），多基先被 ir_class 拒", [
-        "class A { public: int a; };\nclass B { public: int b; };\n"
-        "class D : public A, public B { public: int d; };\n"
-        "int main() { D x; B* p = &x; return p == 0 ? 1 : 0; }\n"]),
-    "多基接收者": (PRODUCER_MULTI, "lower", "多基先被 ir_class 拒（T2-b）", [
-        "class A { public: int a; };\nclass B { public: int b; };\n"
-        "class D : public A, public B { public: int d; int f() { return 3; } };\n"
-        "int main() { D x; return x.f(); }\n"]),
     "返回类型不是字标量、聚合体也不是 void": ("返回类型未定义", "reject", "sema E0（浮点类型名未定义）；数组返回类型 parser 不收", [
         "float f() { return 0; }\nint main() { return 0; }\n"]),
     "形参类型不是字标量也不是聚合体": ("形参类型未定义", "reject", "sema E0（浮点形参）；数组形参 parser 不收", [

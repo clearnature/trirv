@@ -58,6 +58,15 @@ int ir_addr(IrFn *f, IrVal *v) {
     return -1;
 }
 
+/* 取地址语境（引用形参实参 / 引用声明 / 引用返回）：镜像 l_addr_expr——带基路径注记的
+ * 节点经 ir_expr 已是基子对象的指针值（降级 `&(x.__base…)`），取值不再取地址。 */
+int ir_addr_arg(IrFn *f, Node *a, IrVal *v) {
+    if (a && a->up_n > 0) {
+        return ir_value(f, v);
+    }
+    return ir_addr(f, v);
+}
+
 int ir_value(IrFn *f, IrVal *v) {
     if (v->lv == IRV_ADDR || v->lv == IRV_DEREF) {
         return ir_node(f, "LOAD", "-", ir_type_tok(v->ty), -1, 0, v->id, -1, -1);
@@ -121,21 +130,167 @@ static IrVal ir_member(IrFn *f, int base, const char *owner, const char *name, C
         IRV_ADDR, mty);
 }
 
-/* l_this_member 的同族约束：本批收本类成员与单继承链上的祖先类成员
- * （X1-T1：C 文本 = ((Base*)this_)->mem 零调整上转，偏移按 owner 系布局——
- * 多基/无亲缘仍拒）。 */
+/* l_this_member 的同族约束：owner 须是当前类的祖先（X1-T1 只沿位 0 链；
+ * X1-T2-b-1 起任意基路径——位 0 链零调整，偏移按 owner 系布局；位 i>0 见 ir_subobj）。 */
 static void ir_check_owner(LowerCtx *c, const char *owner) {
-    ClassInfo *ci;
+    int path[S_MAX_BASEPATH];
     if (!owner || !c->cls || !strcmp(owner, c->cls)) {
         return;
     }
-    ci = sema_find_class(GS, c->cls);
-    for (; ci && ci->nbases == 1; ci = sema_find_class(GS, ci->bases[0])) {
-        if (!strcmp(ci->bases[0], owner)) {
-            return;
-        }
+    if (l_base_path(GS, c->cls, owner, path, S_MAX_BASEPATH) >= 0) {
+        return;
     }
     ir_fail("跨类成员访问");
+}
+
+/* from 类对象的地址 base → to 类子对象的地址节点（X1-T2-b-1，镜像降级的 recv_hop /
+ * l_upcast_expr / l_this_member 基路径）：沿基路径逐跳发 MEMBER（ty = ptr(基类)，
+ * slot = 该基子对象偏移），与降级 C 的 `x.__base<i>…` / `p->__base<i>…` 在 C 前端
+ * HIR 路径上的 H_MEMBER 链同形。全零路径（位 0 链）零调整，原样返回 base——
+ * 既有输出逐字节不变。 */
+int ir_subobj(IrFn *f, int base, const char *from, const char *to) {
+    int path[S_MAX_BASEPATH];
+    if (!from || !to || !strcmp(from, to)) {
+        return base;
+    }
+    int n = l_base_path(GS, from, to, path, S_MAX_BASEPATH);
+    if (n < 0) {
+        ir_fail("基路径求不出（非祖先或深度超限）");
+        return -1;
+    }
+    if (!l_path_shifted(path, n)) {
+        return base;
+    }
+    const char *cur = from;
+    for (int i = 0; i < n; i++) {
+        ClassInfo *ci = sema_find_class(GS, cur);
+        const char *bkey = ci->bases[path[i]];
+        base = ir_member_raw(f, base, ctype_class(bkey, 0), ir_base_off(ci, path[i])).id;
+        cur = bkey;
+    }
+    return base;
+}
+
+/* 成员访问的基址（X1-T2-b-1）：from 类对象地址 base → 声明类 to 的子对象地址。
+ * 基路径含非零跳：逐跳 MEMBER（同 ir_subobj）；全零路径（位 0 链）零调整，只包一层
+ * CONV NONE(ptr(to))——装载器要求 MEMBER 的基指针所指结构体里有该成员（降级 C 的
+ * `((struct A *)this_)->a` 在 C 前端同为此形：hr_lower 对强转一律落显式节点）；CONV NONE
+ * 发射直通，产物字节与 X1-T1 的裸 MEMBER 相同（当时靠平铺 STRUCT 行让基类成员算本类字段）。 */
+int ir_member_base(IrFn *f, int base, const char *from, const char *to) {
+    int path[S_MAX_BASEPATH];
+    int n;
+
+    if (!from || !to || !strcmp(from, to)) {
+        return base;
+    }
+    n = l_base_path(GS, from, to, path, S_MAX_BASEPATH);
+    if (n < 0) {
+        ir_fail("基路径求不出（非祖先或深度超限）");
+        return -1;
+    }
+    if (l_path_shifted(path, n)) {
+        return ir_subobj(f, base, from, to);
+    }
+    return ir_node(f, "CONV", "NONE", lo_printf("ptr(%s)", ir_type_tok(ctype_class(to, 0))),
+        -1, 0, base, -1, -1);
+}
+
+/* 虚根头字段（__vtbl / __owner）访问的基址（X1-T2-b-1）：头字段只声明在虚根类 R 的
+ * STRUCT 行里（嵌套后派生类不再平铺继承它），所以基址节点必须是 ptr(R)——降级 C 的
+ * `((struct R *)this_)->__vtbl` / `((struct R *)源)->__vtbl` 同形（hr_lower 对强转
+ * 一律落显式节点；X1-T2-a 当时靠平铺 STRUCT 行发裸基址，字节与此相同）。
+ * cls = 基址节点的静态类；已是虚根则原样返回。 */
+int ir_root_base(IrFn *f, int base, const char *cls, const char *root) {
+    if (!cls || !root || !strcmp(cls, root)) {
+        return base;
+    }
+    return ir_node(f, "CONV", "NONE", lo_printf("ptr(%s)", ir_type_tok(ctype_class(root, 0))),
+        -1, 0, base, -1, -1);
+}
+
+/* 表达式的静态类键（类指针 / 类引用 / 类对象；判不出 = NULL）——降级 recv_class 的同族 */
+static const char *ir_cls_of(Node *o) {
+    CType *t = o ? o->sty : NULL;
+    if (!t) {
+        return NULL;
+    }
+    if (ctype_is_ref(t) || type_kind(t) == TY_PTR) {
+        t = ctype_pointee(t);
+    }
+    if (!t || type_kind(t) != TY_STRUCT) {
+        return NULL;
+    }
+    return ctype_name(t);
+}
+
+/* ir_recv 给出的接收者节点的静态类（镜像其分支：隐式 this → recv_owner，其余 → 表达式类） */
+static const char *ir_recv_cls(LowerCtx *c, Node *o) {
+    if (!o || o->k == NK_THIS) {
+        return c->recv_owner ? c->recv_owner : c->cls;
+    }
+    return ir_cls_of(o);
+}
+
+/* 上转型注记的目标类键：沿基路径 path（n 跳）从 from 走到头；越界 = NULL */
+const char *ir_upcast_to(const char *from, const int *path, int n) {
+    const char *to = from;
+
+    for (int hop = 0; hop < n; hop++) {
+        ClassInfo *ci = sema_find_class(GS, to);
+
+        if (!ci || path[hop] < 0 || path[hop] >= ci->nbases) {
+            return NULL;
+        }
+        to = ci->bases[path[hop]];
+    }
+    return to;
+}
+
+/* 派生→基指针转换（sema 注记 up_n>0，必含非零跳）：&obj 是对象形（基址 + MEMBER 链，
+ * 降级 `&(obj.__base…)`）；类指针 / 类引用是指针形（值 + MEMBER 链，降级 `&(p->__base…)`）。
+ * 结果是子对象的指针值（rvalue，ty = ptr(目标类)）。 */
+static Node *ir_upcast_src; /* 正在取子对象的源节点：ir_expr 重入时不再进本分支 */
+
+static IrVal ir_upcast(IrFn *f, Node *e) {
+    CType *ity = ctype_int(0);
+    int is_addr = e->k == NK_UN && e->s && !strcmp(e->s, "&");
+    const char *from = ir_cls_of(is_addr ? e->a : e);
+    const char *to = from;
+    int base;
+
+    if (!from) {
+        ir_fail("上转型的源不是类对象 / 类指针");
+        return ir_make(-1, IRV_RVAL, ity);
+    }
+    if (is_addr) {
+        IrVal o = ir_expr(f, e->a, 0);
+        if (IR_FAILED) {
+            return ir_make(-1, IRV_RVAL, ity);
+        }
+        base = ir_base(f, &o);
+    } else {
+        IrVal o;
+        ir_upcast_src = e;
+        o = ir_expr(f, e, 0);
+        ir_upcast_src = NULL;
+        if (IR_FAILED) {
+            return ir_make(-1, IRV_RVAL, ity);
+        }
+        /* X1-T2-b-1（镜像 l_upcast_expr 的对象左值形，T2-b-0b）：成员对象 / 对象名的
+         * IrVal 是地址（IRV_ADDR，对象类型）——直接作基址（ir_base 会对它发 LOAD）；
+         * this / *p / 类指针·引用仍取指针值节点。 */
+        base = (o.lv == IRV_ADDR && !ir_ptr_like(o.ty)) ? o.id : ir_base(f, &o);
+    }
+    to = ir_upcast_to(from, e->up_path, e->up_n);
+    if (!to) {
+        ir_fail("上转型的目标类求不出");
+        return ir_make(-1, IRV_RVAL, ity);
+    }
+    base = ir_subobj(f, base, from, to);
+    if (IR_FAILED || base < 0) {
+        return ir_make(-1, IRV_RVAL, ity);
+    }
+    return ir_make(base, IRV_RVAL, ctype_ptr(ctype_class(to, 0)));
 }
 
 IrVal ir_member_raw(IrFn *f, int base, CType *mty, int off) {
@@ -367,12 +522,10 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
     if (IR_FAILED) {
         return ir_make(-1, IRV_RVAL, ity);
     }
-    /* T2-b-0：派生→基指针转换的基路径注记（sema 在转换点打在源节点上：初始化 /
-     * 赋值 / 实参 / return / 具名强转 / 指针比较 / ctor 实参）。多基面 X1 未镜像，
-     * 拒收——多基 TU 本就先被 ir_class 拒，这里是深度防御；&obj 形在 NK_UN 分支。 */
-    if (e->up_n > 0 && !(e->k == NK_UN && e->s && !strcmp(e->s, "&"))) {
-        ir_fail("上转型指针值（多基，T2-b）");
-        return ir_make(-1, IRV_RVAL, ity);
+    /* X1-T2-b-1：派生→基指针转换（sema 在转换点给源节点记的基路径：初始化 / 赋值 /
+     * 实参 / return / 具名强转 / 指针比较 / ctor 实参）——取基子对象地址。 */
+    if (e->up_n > 0 && e != ir_upcast_src) {
+        return ir_upcast(f, e);
     }
     switch (e->k) {
     case NK_NUM: /* 降级文本里字面量就是十进制整数：char / bool 字面量在 C 里同为 int 常量 */
@@ -381,6 +534,7 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
         const char *st = l_store_find(c, e->s);
         /* 只认非根作用域里的声明：根作用域登的是全局，查到它不代表有帧槽（全局走 SYM） */
         CType *dty = c->sc ? sema_sc_find_local(c->sc, e->s) : NULL;
+        int base;
         int slot = -1;
 
         if (e->ref_kind == RK_STATIC) {
@@ -391,7 +545,12 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
             if (IR_FAILED) {
                 return ir_make(-1, IRV_RVAL, ity);
             }
-            return ir_member(f, ir_this(f), e->owner, e->s, e->sty);
+            /* X1-T2-b-1：声明类的子对象基址（位 i>0 基 = MEMBER 链；位 0 链 = CONV NONE） */
+            base = ir_member_base(f, ir_this(f), c->cls, e->owner);
+            if (IR_FAILED || base < 0) {
+                return ir_make(-1, IRV_RVAL, ity);
+            }
+            return ir_member(f, base, e->owner, e->s, e->sty);
         }
         if (st) {
             slot = ir_find_slot(f, st);
@@ -420,15 +579,12 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
         return ir_this_val(f);
     case NK_MEMBER: {
         Node *o = e->a;
-        int base, path[16];
+        int base;
 
         if (e->ref_kind == RK_STATIC) {
             return ir_global(f, lo_printf("%s_%s", l_flat(e->owner), e->s), e->sty);
         }
-        if (l_member_base_path(GS, e, path, 16) > 0) {
-            ir_fail("继承成员路径");
-            return ir_make(-1, IRV_RVAL, ity);
-        }
+        /* X1-T2-b-1：继承成员路径放行——基址经 ir_subobj 走到声明类子对象 */
         if (!o) {
             ir_bug("成员访问缺对象");
         }
@@ -440,13 +596,21 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
                 return ir_make(-1, IRV_RVAL, ity);
             }
             if (o->sty && type_kind(o->sty) == TY_PTR) {
-                base = ir_member(f, ir_this(f), o->owner, o->s, o->sty).id;
+                base = ir_member(f, ir_member_base(f, ir_this(f), c->cls, o->owner), o->owner,
+                    o->s, o->sty)
+                           .id;
             } else {
                 base = ir_this(f);
             }
         } else {
             IrVal ov = ir_expr(f, o, o->sty && ir_ptr_like(o->sty));
             base = ir_base(f, &ov);
+        }
+        /* X1-T2-b-1：继承成员——对象静态类 → 声明类的子对象基址（位 i>0 = MEMBER 链，
+         * 降级 `(&p->__base)->m` / `obj.__base.m` 的同形；位 0 链 = CONV NONE） */
+        base = ir_member_base(f, base, ir_cls_of(o), e->owner);
+        if (IR_FAILED || base < 0) {
+            return ir_make(-1, IRV_RVAL, ity);
         }
         return ir_member(f, base, e->owner, e->s, e->sty);
     }
@@ -648,11 +812,7 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
             ir_bug("一元运算缺算符");
         }
         if (!strcmp(e->s, "&")) {
-            if (e->up_n > 0) { /* 基路径含非零跳（up_base 只是首跳，[0,1] 形首跳为 0） */
-                ir_fail("上转型取址");
-                return ir_make(-1, IRV_RVAL, ity);
-            }
-            o = ir_expr(f, e->a, 0);
+            o = ir_expr(f, e->a, 0); /* 上转形（up_n>0）在 ir_expr 入口分支 */
             return ir_make(ir_addr(f, &o), IRV_RVAL, ctype_ptr(o.ty));
         }
         if (!strcmp(e->s, "*")) {
@@ -679,15 +839,46 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
 }
 
 /* l_recv_expr：成员调用的接收者实参 */
+/* 显式接收者的基子对象调整（X1-T2-b-1，镜像降级 recv_hop）：接收者静态类 → 声明类的
+ * 基路径含非零跳时返回 `&(recv->__base…)` / `&(recv.__base…)` 的地址节点（指针 / 引用
+ * 接收者取值节点，对象接收者取基址）；零调整返回 -1，调用方沿用 ir_recv 的原形态。 */
+static int ir_recv_hop(IrFn *f, Node *e) {
+    const char *ocls = ir_cls_of(e->a), *owner = e->sig_owner;
+    int path[S_MAX_BASEPATH];
+    int n, base;
+    IrVal o;
+
+    if (!ocls || !owner || !strcmp(ocls, owner)) {
+        return -1;
+    }
+    n = l_base_path(GS, ocls, owner, path, S_MAX_BASEPATH);
+    if (n <= 0 || !l_path_shifted(path, n)) {
+        return -1;
+    }
+    o = ir_expr(f, e->a, e->a->sty && ctype_is_ref(e->a->sty));
+    if (IR_FAILED) {
+        return -1;
+    }
+    base = ir_base(f, &o);
+    return ir_subobj(f, base, ocls, owner);
+}
+
 static int ir_recv(IrFn *f, Node *o) {
     LowerCtx *c = &f->lc;
     IrVal v;
+    int base;
+    int path[S_MAX_BASEPATH];
 
     if (!o || o->k == NK_THIS) {
         /* X1-T1：基类方法的隐式接收者 = (Base*)this_ 零调上转——C 文本 l_this_recv 对
            recv_owner≠本类发显式 cast；CONV NONE 直通不产生指令，消费端慢路径 staging
-           序与之同（裸 LOCAL 走 fast 直 ADDI，与 legacy 差一序——test09 红锁实证）。 */
+           序与之同（裸 LOCAL 走 fast 直 ADDI，与 legacy 差一序——test09 红锁实证）。
+           X1-T2-b-1：声明类在位 i>0 基 = `&this_->__base<i>`（MEMBER，无 CONV）。 */
         if (c->recv_owner && c->cls && strcmp(c->recv_owner, c->cls)) {
+            int n = l_base_path(GS, c->cls, c->recv_owner, path, S_MAX_BASEPATH);
+            if (n > 0 && l_path_shifted(path, n)) {
+                return ir_subobj(f, ir_this(f), c->cls, c->recv_owner);
+            }
             return ir_node(f, "CONV", "NONE",
                 lo_printf("ptr(%s)", ir_type_tok(ctype_class(c->recv_owner, 0))), -1, 0,
                 ir_this(f), -1, -1);
@@ -698,7 +889,11 @@ static int ir_recv(IrFn *f, Node *o) {
         if (o->ref_kind == RK_MEMBER) {
             ir_check_owner(c, o->owner);
             if (o->sty && type_kind(o->sty) == TY_PTR) {
-                return ir_member(f, ir_this(f), o->owner, o->s, o->sty).id;
+                base = ir_member_base(f, ir_this(f), c->cls, o->owner);
+                if (IR_FAILED || base < 0) {
+                    return -1;
+                }
+                return ir_member(f, base, o->owner, o->s, o->sty).id;
             }
             return ir_this(f);
         }
@@ -770,6 +965,7 @@ static IrVal ir_dyncast(IrFn *f, Node *e, CType *to) {
         return ir_make(-1, IRV_RVAL, to);
     }
     vtty = ctype_ptr(ctype_class(lo_printf("%s_v", root), 0));
+    recv = ir_root_base(f, recv, src_cls, root);
     mv = ir_member_raw(f, recv, vtty, 0);
     dyn = ir_value(f, &mv);
     if (IR_FAILED) {
@@ -804,7 +1000,7 @@ static int ir_args(IrFn *f, Node *args, int *out, int n0) {
         }
         if (a->bind == BIND_ADDR) {
             v = ir_expr(f, a, 0);
-            out[n0++] = ir_addr(f, &v);
+            out[n0++] = ir_addr_arg(f, a, &v);
         } else if (a->bind == BIND_REF) {
             v = ir_expr(f, a, 1);
             out[n0++] = ir_use(f, &v);
@@ -852,6 +1048,7 @@ IrVal ir_call(IrFn *f, Node *e, int want_ref) {
             if (IR_FAILED) {
                 return ir_make(-1, IRV_RVAL, ctype_void());
             }
+            recv = ir_root_base(f, recv, ir_recv_cls(c, e->items), root);
             mv = ir_member_raw(f, recv,
                 ctype_ptr(ctype_class(lo_printf("%s_v", root), 0)), 0);
             vptr = ir_value(f, &mv);
@@ -887,13 +1084,12 @@ IrVal ir_call(IrFn *f, Node *e, int want_ref) {
             ir_fail("虚调用缺虚根或槽注记");
             return ir_make(-1, IRV_RVAL, ctype_void());
         }
-        if (e->recv_base) {
-            ir_fail("多基接收者");
-            return ir_make(-1, IRV_RVAL, ctype_void());
-        }
         saved = c->recv_owner;
         c->recv_owner = e->sig_owner;
-        args[nargs++] = ir_recv(f, e->a);
+        { /* X1-T2-b-1：接收者到声明类的基路径（含间接基）；零调整沿用 ir_recv 原形态 */
+            int hop = ir_recv_hop(f, e);
+            args[nargs++] = hop >= 0 ? hop : ir_recv(f, e->a);
+        }
         nargs = ir_args(f, e->items, args, nargs);
         c->recv_owner = saved;
         if (IR_FAILED) {
@@ -923,13 +1119,12 @@ IrVal ir_call(IrFn *f, Node *e, int want_ref) {
     }
     callee = ir_sym(f, meth->mname ? meth->mname : meth->s, "ptr(void)");
     if (is_mc && !FBIT(meth->f1, F_STATIC)) { /* 普通成员：接收者实参在前 */
-        if (e->recv_base) {
-            ir_fail("多基接收者");
-            return ir_make(-1, IRV_RVAL, ctype_void());
-        }
         saved = c->recv_owner;
         c->recv_owner = e->sig_owner;
-        args[nargs++] = ir_recv(f, e->a);
+        { /* X1-T2-b-1：接收者到声明类的基路径（含间接基）；零调整沿用 ir_recv 原形态 */
+            int hop = ir_recv_hop(f, e);
+            args[nargs++] = hop >= 0 ? hop : ir_recv(f, e->a);
+        }
         nargs = ir_args(f, e->items, args, nargs);
         c->recv_owner = saved;
     } else {

@@ -108,7 +108,7 @@ static ClassInfo *ir_class(const char *ckey) {
     /* X1-T2-a（2026-12-19）：虚表类放行（单继承位 0）——X_v/X_vt/X_ti 模块面 +
      * 类 STRUCT 行首 __vtbl/__owner + ctor 赋槽 + 虚分派，与降级 C
      * （cpp_lower_vtbl.c 的 l_emit_vtbls/l_ctor_vset）逐序镜像；
-     * 多基仍在 ir_struct_fields/ir_member_offset 的 nbases>1 处拒。 */
+     * 带虚的多基（per-base 虚表）仍拒，T2-b-2。 */
     if (ci->nvslots > 0 && ci->nbases > 1) {
         ir_fail("多基继承（本批只收单基位 0）");
     }
@@ -126,15 +126,66 @@ static ClassInfo *ir_class(const char *ckey) {
     return ci;
 }
 
-/* 类在降级 C 里 `struct X` 的 sizeof（DEF-X1-EMPTYBASE-LAYOUT-01）：= sema_class_size，
- * 唯空基类（自身 sizeof = 0）作 `struct A __base;` 成员仍占 9 tryte（trirv_cc 结构体布局的
- * 成员尺寸下限）。此前 new 的分配尺寸、STRUCT 平铺、成员偏移三处都按 0 记——降级 C 轨是 9。 */
-int ir_c_size(ClassInfo *ci) {
-    int sz = sema_class_size(GS, ci->key);
-    if (ci->nbases == 1 && sema_class_size(GS, ci->bases[0]) == 0) {
-        sz += 9;
+static int ir_al9(int x) {
+    return (x + 8) / 9 * 9;
+}
+
+static int ir_struct_size(ClassInfo *ci);
+
+/* 基类（按类键）作 `struct X __base<i>` 成员的占位：完整尺寸；零尺寸（空类）成员按 9 计
+ * （cc/type.c layout_struct：`sz = ft->size ? ft->size : 9`）。
+ * DEF-X1-EMPTYBASE-LAYOUT-01（2026-12-20 机制② 核出）：空类（零字段的非多态类）
+ * 自身 sizeof = 0，但作为成员 `struct A __base;` 仍占 9 tryte；此前平铺把它抹成零字段，
+ * 派生类成员落在偏移 0、对象尺寸少 9——降级 C 轨 b 在偏移 9。与 STRUCT 行的
+ * `__base:struct(A):0` 占位字段同账。
+ * X1-T2-b-1：从「位 0 一个基」泛化到逐基（多基）；空基的占位随嵌套传递
+ * （`class A{}; class B:A{int b;}; class C:B{int c;}` 的 C 结构体 = 9 + 9 + 9 = 27）。 */
+static int ir_key_span(const char *bkey) {
+    int sz = ir_struct_size(ir_class(bkey));
+    return sz > 0 ? sz : 9;
+}
+
+/* 类 ci 的 C 结构体里「自身成员的起点」：虚根头（18）+ 全部基子对象占位。 */
+static int ir_own_start(ClassInfo *ci) {
+    int off = (ci->nvslots > 0 && !ci->base) ? 18 : 0;
+
+    for (int i = 0; i < ci->nbases; i++) {
+        off += ir_key_span(ci->bases[i]);
     }
-    return sz;
+    return off;
+}
+
+/* 基 i 子对象在类 ci 的 C 结构体里的偏移：虚根头（18）+ 前序基完整尺寸累计
+ * （`struct D { struct A __base; struct B __base1; … }`）。 */
+int ir_base_off(ClassInfo *ci, int i) {
+    int off = (ci->nvslots > 0 && !ci->base) ? 18 : 0;
+
+    for (int j = 0; j < i; j++) {
+        off += ir_key_span(ci->bases[j]);
+    }
+    return off;
+}
+
+/* 类在降级 C 里 `struct X` 的 sizeof：cc/type.c layout_struct 施加在降级 C 结构体上的结果，
+ * 逐条镜像——每个成员（含基子对象成员）放到 9 的倍数、按自身尺寸推进（零尺寸按 9）、
+ * 有字段时至少 9、末尾取整到 9。此前 = sema_class_size（每成员一槽的近似值）+ 直接空基
+ * 各 9：嵌套空基（B:A 空基 → C:B）漏计、char 成员后的成员偏移不同。
+ * 与 ir_struct_fields / ir_member_offset 同一套规则（三处共用 ir_own_start / ir_key_span）。 */
+static int ir_struct_size(ClassInfo *ci) {
+    int off = ir_own_start(ci);
+
+    for (int i = 0; i < ci->nmems; i++) {
+        off = ir_al9(off);
+        off += ir_type_size(ci->mems[i].ty);
+    }
+    if (off < 9 && (ci->nmems > 0 || ci->nbases > 0 || (ci->nvslots > 0 && !ci->base))) {
+        off = 9;
+    }
+    return ir_al9(off);
+}
+
+int ir_c_size(ClassInfo *ci) {
+    return ir_struct_size(ci);
 }
 
 int ir_type_size(CType *ty) {
@@ -166,45 +217,42 @@ CType *ir_member_type(const char *ckey, const char *mem) {
     return NULL;
 }
 
-/* 位 0 基类子对象在降级 C 结构体里的占位尺寸。DEF-X1-EMPTYBASE-LAYOUT-01（2026-12-20
- * 机制② 核出）：空类（零字段的非多态类）自身 sizeof = 0，但作为成员 `struct A __base;`
- * 仍占 9 tryte（trirv_cc 结构体布局的成员尺寸下限）；此前平铺把它抹成零字段，派生类成员
- * 落在偏移 0、对象尺寸少 9——降级 C 轨 b 在偏移 9。与 STRUCT 行的 `__base:struct(A):0`
- * 占位字段同账。 */
-static int ir_base_span(ClassInfo *ci) {
-    int sz = ir_c_size(ir_class(ci->bases[0]));
-    return sz > 0 ? sz : 9;
+/* 类自己或任一基子树里声明了成员 mem（sema 已拒二义，命中唯一）。 */
+static int ir_class_has(const char *ckey, const char *mem) {
+    ClassInfo *ci = ir_class(ckey);
+    for (int i = 0; i < ci->nmems; i++) {
+        if (!strcmp(ci->mems[i].name, mem)) {
+            return 1;
+        }
+    }
+    for (int i = 0; i < ci->nbases; i++) {
+        if (ir_class_has(ci->bases[i], mem)) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
-/* 成员在 C 结构体布局里的偏移：降级 C 的声明序，各成员对齐到自己的自然对齐。
- * X1-T1：单继承链——位 0 基类子对象在前（C 文本 `struct D { struct B __base; … }`），
- * 自身成员偏移先累计基类完整尺寸；成员不在自身（继承成员）时递归基类查询
- * （基类在位 0，派生系偏移 = 基类系偏移，零调整）。多基仍拒。 */
+/* 成员在 C 结构体布局里的偏移：降级 C 的声明序，每个成员放到 9 的倍数（layout_struct）。
+ * X1-T1：单继承链——基类子对象在前（C 文本 `struct D { struct B __base; … }`），
+ * 自身成员偏移先累计基类完整尺寸；成员不在自身（继承成员）时递归基类查询。
+ * X1-T2-b-1：多基——基类按声明序逐个在前（`__base` / `__base<i>`），继承成员递归到
+ * 声明它的那个基子树，偏移 = 该基子对象偏移 + 基类系偏移。 */
 int ir_member_offset(const char *ckey, const char *mem) {
     ClassInfo *ci = ir_class(ckey);
-    int off = 0;
-    if (ci->nbases > 1) {
-        ir_fail("多基继承（本批只收单基位 0）");
-        return 0;
-    }
-    if (ci->nvslots > 0 && !ci->base) {
-        /* X1-T2-a：虚根类成员从 18 起（__vtbl@0 + __owner@9——与降级 C 结构体、
-         * sema class_size_r 的 +18 同账）。 */
-        off = 18;
-    }
-    if (ci->nbases == 1) {
-        off = ir_base_span(ci);
-    }
+    int off = ir_own_start(ci); /* 虚根类含 X1-T2-a 的 18 头，与降级 C、sema class_size_r 同账 */
+
     for (int i = 0; i < ci->nmems; i++) {
-        int al = ir_type_align(ci->mems[i].ty);
-        off = (off + al - 1) / al * al;
+        off = ir_al9(off);
         if (!strcmp(ci->mems[i].name, mem)) {
             return off;
         }
         off += ir_type_size(ci->mems[i].ty);
     }
-    if (ci->nbases == 1) {
-        return ir_member_offset(ci->bases[0], mem);
+    for (int i = 0; i < ci->nbases; i++) {
+        if (ir_class_has(ci->bases[i], mem)) {
+            return ir_base_off(ci, i) + ir_member_offset(ci->bases[i], mem);
+        }
     }
     ir_bug("成员不在类里");
     return 0;
@@ -239,46 +287,41 @@ static const char *ir_ckey(Node *cd) {
     return cd->s2 ? cd->s2 : cd->s;
 }
 
-/* X1-T1：STRUCT 行平铺字段收集——基类子对象成员在前（位 0，基类系偏移=派生系偏移），
- * 自身成员接在其后；装载器按平铺列表建完整类型，尺寸/偏移与 C 文本嵌套子对象等价。
- * 返回累计偏移终点；多基拒。 */
+/* X1-T2-b-1：STRUCT 行 = 降级 C 结构体的逐字段镜像——虚根头两字段（X1-T2-a）、每个基一条
+ * `__base` / `__base<i>:struct(<基类>):<偏移>`（嵌套子对象，与 C 文本同名同序）、自身成员
+ * （每个成员放到 9 的倍数，cc/type.c layout_struct）。返回累计偏移终点。
+ * X1-T1 曾把位 0 基类的成员平铺进派生类：装载器 hirl_member_ok 只认「基指针所指结构体在该
+ * 偏移上有类型兼容的字段」——位 i>0 基的子对象 MEMBER（`&(p->__base1)`、`this_->__base1.b`）
+ * 与含零偏移中间跳的路径（`&(p->__base.__base1)`）都要求派生类里真有 `struct(B)` 字段，
+ * 平铺给不出。改为嵌套后，全零路径的继承成员访问由 ir_member_base 包 CONV NONE 到声明类。
+ * 空基照发（零尺寸成员装载端按 9 计，DEF-X1-EMPTYBASE-LAYOUT-01）。 */
 static int ir_struct_fields(ClassInfo *ci, char **fields, int *nf) {
     int off = 0;
-    if (ci->nbases > 1) {
-        ir_fail("多基继承（本批只收单基位 0）");
-        return off;
-    }
+
     if (ci->nvslots > 0 && !ci->base) {
         /* X1-T2-a：虚根类 C 结构体首两字段（与降级 C `struct X { X_v* __vtbl;
          * void* __owner; … }` 一致）——__vtbl 表指针位 0（单继承零 this 调整）、
          * __owner 完整对象回指位 9；成员从 18 起（sema class_size_r 同账）。 */
-        *fields = lo_printf("%s __vtbl:ptr(struct(%s_v)):0", *fields,
-            l_flat(ci->key));
+        *fields = lo_printf("%s __vtbl:ptr(struct(%s_v)):%d", *fields, l_flat(ci->key), off);
         (*nf)++;
-        *fields = lo_printf("%s __owner:ptr(void):9", *fields);
+        off += 9;
+        *fields = lo_printf("%s __owner:ptr(void):%d", *fields, off);
         (*nf)++;
-        off = 18;
+        off += 9;
     }
-    if (ci->nbases == 1) {
-        ClassInfo *bi = ir_class(ci->bases[0]);
-        off = ir_struct_fields(bi, fields, nf);
-        if (off == 0) {
-            /* 空基类占位（DEF-X1-EMPTYBASE-LAYOUT-01，见 ir_base_span）：降级 C
-             * `struct B { struct A __base; … }` 的成员照发，零尺寸类型在装载端按 9 计。 */
-            *fields = lo_printf("%s __base:struct(%s):0", *fields, l_flat(bi->key));
-            (*nf)++;
-            off = ir_base_span(ci);
-        }
+    for (int b = 0; b < ci->nbases; b++) {
+        ClassInfo *bi = ir_class(ci->bases[b]);
+
+        *fields = lo_printf("%s %s:struct(%s):%d", *fields,
+            b == 0 ? "__base" : lo_printf("__base%d", b), l_flat(bi->key), off);
+        (*nf)++;
+        off += ir_key_span(ci->bases[b]);
     }
     for (int i = 0; i < ci->nmems; i++) {
-        int al = ir_type_align(ci->mems[i].ty);
-        int k = ci->mems[i].ty ? type_kind(ci->mems[i].ty) : TY_INT;
-
-        /* X1-T1p（2026-12-19）：char/bool 成员放行——STRUCT 行 tytok=char/bool、
-         * align 1 平铺偏移与 C 文本一致；消费端 load_mem/store_mem 按类型 LB/SB
-         * 窄化既有（F3-a 第十片 CHAR-BOOL 面）。 */
-        (void)k;
-        off = (off + al - 1) / al * al;
+        /* X1-T1p（2026-12-19）：char/bool 成员放行——STRUCT 行 tytok=char/bool；
+         * 消费端 load_mem/store_mem 按类型 LB/SB 窄化既有（F3-a 第十片 CHAR-BOOL 面）。
+         * 成员槽位仍是 9 对齐（layout_struct：char 的自然 1 对齐不用于成员放置）。 */
+        off = ir_al9(off);
         *fields = lo_printf("%s %s:%s:%d", *fields, ci->mems[i].name,
             ir_type_tok(ci->mems[i].ty), off);
         (*nf)++;

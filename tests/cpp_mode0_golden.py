@@ -19,8 +19,9 @@
   ① VM exit == 手算期望（行尾注释是算式；入库前经宿主 clang++ 复核，手算错过的地方以宿主为准更正）；
   ② 外部 oracle：原始 C++ 交宿主 clang++ 编译运行 == 手算期望；
   ③ 降级 C 自身是对的 C：交宿主 clang（带 __tri_new / __tri_delete 桩）编译运行 == 手算期望。
-外加：X1 直出对每一例必须拒收（多基面未镜像；哪一例被放行即红——须迁入 tests/cpp_ir_dual.py 的
-SYNTH 并保证两轨逐字节相同）；止血例必须以指定理由 E0 拒收。
+外加 X1 去向钉（X1-T2-b-1 起分两集，见 X1_REJECT）：非虚多基已镜像——X1 必须放行（两轨逐字节相同
+由 tests/cpp_ir_dual.py 的 SYNTH 钉）；虚多基（per-base 虚表，T2-b-2）与 C 前端 HIR 路径自己回退的形态
+——X1 必须仍拒收。止血例必须以指定理由 E0 拒收。
 
 为什么另起一套而不加进 cpp/tests：cpp/tests 是 Python 冻结 oracle 对 tricpp 的差分语料
 （tests/cpp_cport_e2e.py），Python oracle 带着同样的多基缺陷；tests/cpp_frontend_e2e.py 的 BEHAVIOR
@@ -399,6 +400,17 @@ CASES = [
      61),          # 5 + 6 + 50
 ]
 
+# X1 去向（X1-T2-b-1）：名字 → 必须仍拒收的原因。不在此表的用例 X1 必须放行。
+X1_REJECT = {}
+for _n in ("mb_dyncast_up", "mb_upcast_new", "mb_upcast_call_result", "mb_this_call_base1_virtual",
+           "mb_virt_ptr_upcast_call", "mb_virt_this_call", "mb_virt_obj_call", "mb_virt_dyncast_pos0",
+           "mb_virt_dyncast_base1", "mb_virt_only_base1_virt", "mb_virt_typeid",
+           "mb_dcast_nonleaf_from_base1", "mb_dcast_desc_from_base1", "mb_virt_ptr_member_recv",
+           "mb_virt_call_recv", "mb_virt_ref_recv", "mb_dcast_up_indirect", "mb_nested_this_call",
+           "mb_nested_typeid", "mb_nested_override_call"):
+    X1_REJECT[_n] = "带虚的多基：per-base / 嵌套虚表未镜像（T2-b-2）"
+X1_REJECT["mb_this_member_compound"] = "C 前端 HIR 路径回退（成员左值上的复合赋值）——X1 门禁镜像一致"
+X1_REJECT["mb_ref_addr_upcast"] = "C 前端 HIR 路径回退（&引用变量 &*p 的 rwcopy 形态）——X1 门禁镜像一致"
 
 # 止血例：(名字, 源码, 必须出现的 E0 理由片段)。位 i>0 基的类值切片要连偏移一起拷，未实现。
 REJECTS = [
@@ -539,10 +551,16 @@ def main():
             check("③ %s：降级 C 在宿主 clang == 手算" % name, e_lc == want, tri + "  " + diag)
         else:
             print("SKIP ③ %s：宿主无 C 编译器" % name)
-        if not x1_ok:
-            x1_admitted.append((name, x1_diag))
-    check("X1 直出对 %d 例全部拒收（多基面未镜像；放行的须迁入 cpp_ir_dual SYNTH）" % len(CASES),
-          not x1_admitted, x1_admitted)
+        # X1 去向钉（X1-T2-b-1）：非虚多基已镜像——必须放行（字节恒等由 cpp_ir_dual SYNTH 钉）；
+        # 虚多基与 C 前端自己回退的形态——必须仍拒收。
+        if name in X1_REJECT:
+            check("X1 %s：仍拒收（%s）" % (name, X1_REJECT[name]), x1_ok, x1_diag)
+        else:
+            check("X1 %s：放行（非虚多基已镜像）" % name, not x1_ok, x1_diag)
+            if not x1_ok:
+                x1_admitted.append(name)
+    check("X1 拒收集里的名字都在用例集里（%d 例拒收 / %d 例放行）" % (len(X1_REJECT), len(x1_admitted)),
+          set(X1_REJECT) <= {c[0] for c in CASES}, sorted(set(X1_REJECT) - {c[0] for c in CASES}))
 
     for name, src, needle in REJECTS:
         sp = os.path.join(d, name + ".cpp")

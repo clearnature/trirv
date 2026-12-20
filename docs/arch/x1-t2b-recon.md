@@ -86,12 +86,35 @@
   **布局口径动 ABI，动手前请用户裁决。**
 - **`DEF-DCAST-DOUBLE-EVAL-01`**：模式 0 把右值源表达式写两遍 → 降级器先把源提到临时，X1 镜像同一序后撤从严。
 
+## 六′、T2-b-1 开工前只读盘点（2026-12-20；X1 非虚多基 = 布局 + 上转 + 接收者 + 成员路径）
+
+**镜像目标 = 降级 C 在 C 前端 HIR 路径上的节点形态**（`cc/cc.c` `hir_lvalue_addr` / `hr_lower` 实读）：
+
+| 降级 C | C 前端 HIR | X1 现状 |
+|---|---|---|
+| `&(pd->__base1)` | `H_MEMBER(a=pd 值节点, ty=ptr(B), slot=偏移)`（取成员地址不另发 ADDR） | 拒「上转型指针值」（本批防御） |
+| `&(obj.__base1)` / `&(obj.__base.__base1)` | `H_MEMBER(H_FRAME(obj), …)` / `H_MEMBER(H_MEMBER(H_FRAME(obj), ptr(C), 0), …)` | 拒「上转型取地址」 |
+| `&(this_->__base1)`（接收者 / ctor 位 i 基实参） | `H_MEMBER(LOCAL(this_), ptr(B), 偏移)`——无 CONV | 位 0 发 `CONV NONE`（cast 实参慢路径同序）；位 i>0 拒「多基接收者」/「多基或非位 0 基类构造」 |
+| `this_->__base1.b`（隐式 this 成员） | ~~`H_MEMBER(H_MEMBER(LOCAL(this_), …`~~ **盘点时按读码推断，实现期裁决器实测更正：C 前端 HIR 路径对它回退**（值位的「指针基 + 点号链」混合链不在 `hr_lower` 的 `N_MEMBER` 判据里）。改发单箭头形态 `(&this_->__base1)->b` 才在 HIR 路径上（§六″） | `ir_check_owner` 只沿位 0 链 → 拒「跨类成员访问」 |
+| `(&pd->__base)->a`、`obj.__base1.b`、`(&pd->__base.__base1)->b`（显式对象） | 同上，基址换成 pd 值 / `H_FRAME(obj)`（单箭头 / 点号链均在 HIR 路径上） | 门禁拒「继承成员路径」（已撤，见 §六″） |
+| 构造：`B_ctor(&this_->__base1, y)` | 首实参 = 成员地址节点 | 拒 |
+| 析构：用户体之后逆序 `B_dtor(&this_->__base1); A_dtor((struct A *)this_)` | 成员地址节点 + cast 实参 | 拒「多基析构」 |
+| `struct D *__new_x = __tri_new(…); D_ctor(__new_x); struct B *x = &(__new_x->__base1);` | 两条声明 + 成员地址 | 注记节点拒收 |
+
+布局：`struct D { struct A __base; struct B __base1; int d; }`——基 i 偏移 = 前序基完整尺寸累计（空基占位 9）；
+X1 的 STRUCT 行平铺 = 逐基平铺 + 自身成员；装载器拒绝同名字段，但 sema 对任意同名成员（含单继承遮蔽）一律 E0 二义
+（探针 `probe_shadow.py` 四例两轨同拒）——平铺不会撞同名。`sema_class_size` 已对多基求和。
+**实现期更正**：平铺表示法行不通——装载器 `hirl_member_ok` 要求「MEMBER 的基指针所指结构体在该偏移上有类型兼容的字段」，
+子对象 MEMBER（`&(p->__base1)`、`(&p->__base)->__base1`）要求派生类里真有 `struct(B)` 字段；STRUCT 行改按降级 C 结构体
+**逐字段嵌套镜像**（§六″）。
+
 ## 六、分批（每批 = 生产者 + 门禁 + `tests/cpp_ir_dual.py` 同笔；红锁先行）
 
 | 批 | 内容 | 动 `cc.c`？ | 状态 |
 |---|---|---|---|
 | T2-b-0 | 模式 0 多基：基路径根修（九面）+ 切片 E0 止血 + `cpp_mode0_golden` 红锁 | 否 | **已落**（§四） |
-| T2-b-1 | X1 多基布局（`__base<i>` 平铺 / 位 i 成员偏移）+ 上转镜像（test43）+ 合成正例 | 否 | 待做。须镜像：`up_path` 注记的指针形（`&(p->__base…)`）与 `&obj` 对象形、隐式 this 成员路径 `this_->__base…->m`、非虚接收者路径 |
+| T2-b-0b | 模式 0：`this` / 对象左值 / 引用绑定的上转注记、子对象路径文本改单箭头形态、ctor 引用实参取地址、显式 `this->` 继承成员的括号 | 否 | **已落**（§六″；与 T2-b-1 同日，位置矩阵探针在 X1 镜像期核出，单独成笔） |
+| T2-b-1 | X1 非虚多基直出：嵌套 STRUCT 行 + 子对象路径 + 上转 / 接收者 / 成员路径 + 构造析构 + new 声明上转；门禁三条撤除 | 否 | **已落**（§六″；`cpp_ir_dual` 1484/0，test43 入模块集） |
 | T2-b-2 | X1 per-base / **嵌套**虚表 + thunk + ctor 多槽赋值（test44 / 53）+ 合成正例；手搓点入机制③审计表 | 否 | 待做。须镜像：`X_vt<seq>`（直接基 seq=i、嵌套 ≥ nbases）、`X_th<seq>_<slot>`、`__dc_N` 的 owner 形（`ir_dc_flush` 现只发 `return obj`，已拒收需要 owner 形的站点） |
 | T2-b-3 | 虚根：模式 0 布局（口径待裁决）→ X1 镜像 | 否 | 待裁决 |
 | T2-b-4 | dynamic_cast 右值源：模式 0 提临时 → X1 撤从严 | 否 | 待做 |
@@ -99,3 +122,97 @@
 验收：涉及文件两轨 TRV2 逐字节相同 + VM exit == 手算；`cpp_ir_dual` PIN 顺延实测；E0 文件保持两轨一致拒；
 `prod_handwritten_scan` 对 thunk / ctor 赋槽的新手搓点先红后补审核记录。T2-b-1 放行非虚多基类时，
 `cpp_mode0_golden` 的「X1 全部拒收」钉会红——这是设计：被放行的例须迁入 `cpp_ir_dual` 的 SYNTH。
+
+## 六″、T2-b-0b + T2-b-1 实现实录（2026-12-20）
+
+### 1. X1 的表示法（实测后定，推翻 §六′ 的平铺方案）
+
+- **STRUCT 行 = 降级 C 结构体的逐字段嵌套镜像**：虚根头两字段（T2-a）、每个基一条 `__base` / `__base<i>:struct(<基类>):<偏移>`、
+  自身成员。装载器 `hirl_member_ok` 只认「基指针所指结构体在该偏移上有类型兼容的字段」——X1-T1 把位 0 基成员平铺进派生类，
+  之所以一直成立，只因全零路径从不发子对象 MEMBER。多基的 `&(p->__base1)`、`(&p->__base)->__base1`、`this_->__base1.b`
+  都要求派生类里真有 `struct(B)` 字段，平铺给不出。
+- **布局三处同一套规则**（`ir_struct_size` / `ir_member_offset` / `ir_struct_fields`，共用 `ir_own_start` / `ir_key_span`）=
+  `cc/type.c layout_struct` 施加在降级 C 结构体上的结果：每个成员（含基子对象成员）放到 9 的倍数、按自身尺寸推进、
+  零尺寸成员按 9、有字段时至少 9、末尾取整到 9。此前 `ir_c_size` = `sema_class_size`（每成员一槽的近似值）+ 直接空基各 9：
+  **嵌套空基漏计**（`class E {}; class B : E { int b; }; class C : B { int c; }` 的 C 结构体是 27，X1 按 18 给 `new C` 分配，
+  写 `c` 越过堆块——`DEF-X1-NESTED-EMPTY-01`，静默）、**char 成员后的成员偏移不同**（char-char 成员按 1 对齐平铺，
+  装载器按 9 对齐拒收——`DEF-X1-CHARCHAR-LAYOUT-01`，响亮）。两面单继承即可触发，随布局镜像顺带根修。
+- **子对象路径**：`ir_subobj`（基路径含非零跳：逐跳 MEMBER，`ty = ptr(基类)`、偏移 = 该基子对象偏移；全零路径原样返回）；
+  `ir_member_base`（成员访问的基址：非零跳同上，**全零路径包 `CONV NONE(ptr(声明类))`**——降级 C 的
+  `((struct A *)this_)->a` 在 C 前端同为此形，`hr_lower` 对强转一律落显式节点，CONV NONE 发射直通，产物字节不变）；
+  `ir_root_base`（`__vtbl` / `__owner` 只声明在虚根类，基址静态类 ≠ 虚根时转虚根视图：ctor 赋槽 / dynamic_cast / typeid 三处）。
+- **取地址语境** `ir_addr_arg`（引用形参实参 / 引用声明 / 引用返回：带基路径注记的节点已是子对象地址，取值不再取地址）；
+  **ctor / new 实参** `ir_value_arg` + 门禁 `ir_gate_ctor_args`（按形参判：引用形参收左值对象 = 取地址语境）。
+- **new 声明上转**：`struct D *__new_<var>` 临时槽先于变量槽建（C 前端按声明序配槽），再 `struct B *<var> = &(__new_<var>->__base…)`。
+- **多基析构**：任一基带析构即拆分；用户体之后逆序——位 i>0 传子对象地址（MEMBER），位 0 传 cast 形（CONV NONE）。
+- **门禁**：撤「继承成员路径」（两处 + `cpp_ir_expr.c` 的生产者越界拒收）、「上转型取地址」、「多基接收者」、「多基析构」、
+  「多基或非位 0 基类构造」；`ir_gate_addr` 对带基路径注记的节点改看源指针。带虚的多基仍拒（T2-b-2）。
+
+### 2. 实现期探针抓到的面（探针先于修复；两轨字节相同 ≠ 对）
+
+**X1 自己的错（归 (a)，黄金 47 例之外的位置矩阵才暴露）**：
+
+| 缺陷 | 形态 | 现象 |
+|---|---|---|
+| `DEF-X1-NEWDECL-UPCAST-01` | `B* pb = new D(4);`（new 结果直接上转到位 i>0 基） | X1 放行但 **exit 4（手算 5）**：`__new_<var>` 未镜像，把 `new D` 的结果直接当 `B*`。门禁撤除后才从「拒收」变成「静默错编」 |
+| `DEF-X1-NESTED-EMPTY-01` | 嵌套空基尺寸 | `new C` 少分配 9 tryte（见上） |
+| `DEF-X1-CHARCHAR-LAYOUT-01` | char-char 成员 | 装载器拒收（响亮） |
+
+**门禁漏放（本批最重要的发现）**：X1 放行、两轨字节也相同，但 C 前端 HIR 路径对降级 C **回退**——X1 直出的结构前提
+（降级 C 全函数走 HIR 路径）不成立，字节相同是「X1 HIR ↔ C 旧路径」的巧合一致。把黄金 47 例 + 补充形态逐例过裁决器
+（`HIRFN`），**20 处漏放**，根因一个：T2-b-0 给指针型子对象路径选的文本是混合链 `this_->__base1.b`、`&(p->__base.__base1)`，
+C 前端的 HIR 判据只认每一跳一个 `->`。裁决器实测的形态表：
+
+| 降级 C 形态 | C 前端 HIR 路径 |
+|---|---|
+| `p->__base1.b`（值位）、`&(p->__base.__base1)`、`p->__base.__base1.b = …` | **回退** |
+| `(&p->__base1)->b`、`(&(&p->__base)->__base1)->b`、`f(&(p->__base1))`、`&(&p->__base)->__base1` | 走 |
+| `o.__base.a.b`（值位 / 赋值位，任意深度点号链） | 走 |
+| `&(o.__base.__base1)`（三层及以上点号链**取址**） | **回退**；`&(&(o.__base))->__base1` 走 |
+
+处置选「模式 0 改发 C 前端认的形态」而不是改 C 前端：根因是模式 0 的文本形态选在了 C 前端覆盖面之外，且与既有的
+「`(&m)->f` 单箭头」约定一致；不动 `cc.c`（自举账本 / 堆 / L3 都不在测量面）。新增统一生成器：`l_sub_ptr` / `l_sub_addr` /
+`l_sub_member`（指针：`(&x->h1)`、`(&(&x->h1)->h2)`）、`l_obj_addr`（对象：`&(x.h1)`；n≥2 首跳点号其后箭头），
+六处调用点统一。**漏放 20 → 0**。C 前端缺的 `p->x.y` 值位 / `&(x.a.b)` 取址 / `&*p` 是独立的 M3 覆盖项（见 §5）。
+
+### 3. T2-b-0b：模式 0 的 `this` / 引用面（位置矩阵 + 宿主 oracle 核出，两轨字节相同但都错）
+
+**一个根因**：`this` 的静态类型是对象类型（`ctype_class`），`sema_note_upcast` 只认指针 / 引用源——`this` 出现在任何
+需要上转的位置都不注记。
+
+| 缺陷 | 形态 | 修前模式 0（X1 同错或同拒） |
+|---|---|---|
+| `DEF-MB-THIS-ARG-01` | `takeB(this)` | 实参原样传完整对象，读到位 0 的成员（exit 10，手算 20） |
+| `DEF-MB-THIS-RET-01` | `B* asB() { return this; }` | `struct B *f(struct E *this_) { return this_; }`——指针类型不兼容，编不出 |
+| `DEF-MB-MEMBERINIT-ARG-01` | 成员初始化清单 `pb(this)` | 不调偏移（exit 11，手算 21） |
+| `DEF-MB-REFBIND-01` | 基类引用绑定派生类对象 / `*p` / `*this`、基类引用返回 `return *this;`、ctor 的引用形参 | 绑到完整对象（exit 3，手算 4；exit 10，手算 20） |
+| `DEF-CTOR-REFARG-01`（**单继承即有**） | ctor / new 的引用形参收左值对象：`X(A& r) : s(r.a) {}` 配 `X x(a);` | 降级成 `X_ctor(&x, a)`——传结构体，不是合法 C；trirv_cc 按「struct 实参传地址」碰巧接受，宿主编译器拒收 |
+| `DEF-LOWER-THISARROW-01`（**单继承即有**） | 显式 `this->a` 访问继承成员 | cast 少一层括号：`(struct A *)this_->a`，C 按 `cast(this_->a)` 解析，trirv_cc 报 unknown member |
+
+修法：`sema_note_upcast` 认对象型源 + 引用目标（指针源仍只对指针目标注记——引用左值的赋值是经引用写对象，不是重新绑定）；
+`sema_check_args` 引用分支、return 位（引用返回类型）补注记点；降级 `l_upcast_expr` 增对象左值形、`l_addr_expr`（取地址语境
+对注记节点不重复包 `&`）、`l_value_args` 带签名按形参判。X1 镜像同批（`ir_upcast` 对象左值取地址、`ir_addr_arg`、`ir_value_arg`）。
+
+### 4. 实测
+
+- **红锁**：`tests/cpp_mode0_golden.py` **64 例 258/0**（47 → 64：T2-b-0b 八面 + 显式 `this->` 一例 + 镜像期探针六例；
+  每例 VM / 宿主 clang++ / 宿主 clang 跑降级 C 三面同值；X1 去向钉：42 例放行、22 例拒收——带虚的多基 20 例 + C 前端自己回退的
+  `mb_this_member_compound`（成员左值复合赋值）/ `mb_ref_addr_upcast`（`&引用变量`））。
+- **`tests/cpp_ir_dual.py` 1484/0**（原 1178）：模块集 43 文件 / 227 函数 / 3955 节点（test43 入集：7 函数 / 91 节点；
+  既有模块 +8 节点 = CONV NONE：test28 +1、test24 +1、test27 +1、test32 +3、test33 +2）；SYNTH +50
+  （42 个多基例的源码单源在黄金套件、这边钉两轨字节 + 裁决器全走 HIR + 节点数；8 个单继承布局 / `this->` / ctor 引用实参例）；
+  24 个既有虚函数 SYNTH 例节点数 +1～+16（同一原因）。**逐字节**：语料 130 文件降级 C 对 HEAD 逐字节相同。
+- **门禁负例**：`cpp_ir_gate_negative` 114/0 XFAIL 1（`--red` 145/0、`--holes-red` 116/0；各比此前少 4 = 三条已销理由的 4 个源例）。
+- **手搓点审计**：`prod_handwritten_scan` 28 处全部有审核记录（新增 `ir_member_base` / `ir_root_base` 两处 CONV）。
+- 其余套件见 `docs/PUSH-SEGMENT-37.md`。
+
+### 5. 边界与另案（如实记）
+
+- **C 前端 HIR 路径的覆盖缺口（M3 项，本批用模式 0 文本形态绕开，没修 C 前端）**：`p->x.y` 值位、`&(x.a.b)` 取址
+  （`hir_expr_tree` 的 `N_ADDR` 分支只收 `m->l` 是变量）、`&*p`。判据放宽各一处即可，但动 `cc.c`。
+- **子集外（两轨同拒或 sema E0，与多基无关）**：`for (B* pb = new D(4); …)`、`B* arr[2];`（指针数组）、`B& rb = ob;`
+  （引用变量声明）、`sizeof(类)`、`(B*)pd`（C 风格强转）。
+- **响亮失败（另案）**：`(new D(4))->gb()`——模式 0 降级期不变式违反（`l_bug` abort）；裸 `new` 语句同（#43）。
+- **sema 不拒重复基**：`class D : public C, public B`（`C : B`，C++ 非法）两轨都收，还各取一个 `b`（exit 82 / 122，字节不同）——
+  非法程序上的两轨分歧，`DEF-SEMA-DUPBASE-01`。
+- **`DEF-IMPMEMBER-OBJ-01`**（单继承，§四）仍开放。
