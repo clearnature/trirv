@@ -404,6 +404,51 @@ SYNTH = [
      "int main() { B* p = new B(); p->b = 2; int r = p->a() + p->b; delete p; return r; }\n", 3, 4, 43),
     ("空类对象自身尺寸为零", "class E { public: int f() { return 3; } };\n"
      "int main() { E e; E d; int k = 4; return e.f() + d.f() + k; }\n", 10, 3, 31),
+    # 值位置复合赋值矩阵（2026-12-20，cc.c 发射器小批 ①）：原从严项「解引用变量指针的值位置
+    # 复合赋值（DEF-HIR-CVAL-DEREF-01）」连同同族三处一起根修后迁入——
+    #   消费端 cc.c hr_emit_compound_raw 重写为旧路径 eval_store 的决策树镜像（DEF-HIR-CVAL-DEREF-01
+    #   变量名解引用就地改 p / DEF-HIR-CVAL-CONST-01 -= 常量双重取负 / DEF-HIR-CVAL-PTR-01 指针对象
+    #   不缩放；hir_dual cmpnd 矩阵 39 例钉消费端）；
+    #   生产端 DEF-X1-CADD-TY-01：CADD/CSUB 节点 ty 写成了槽的指针类型（契约 = 左值对象类型），
+    #   char 解引用按整字装载存储、结果被当指针参与外层算术；对象本身是指针（`*pp += 1`）的护栏撤除。
+    # exit 全部手算；fns/nodes 实测。
+    ("值位置复合：解引用变量指针", 'int main() { int x = 1; int* p = &x; int r = (*p += 2); return r + x; }\n', 6, 1, 18),
+    ("值位置复合：解引用变量指针 -=", 'int main() { int x = 9; int* p = &x; int r = (*p -= 3); return r + x; }\n', 12, 1, 18),
+    ("值位置复合：全局 -=", 'int g = 9;\nint main() { int r = (g -= 3); return r + g; }\n', 12, 1, 11),
+    ("值位置复合：全局 -= 越界常量", 'int g = 900;\nint main() { int r = (g -= 5000); return r % 97; }\n', 230, 1, 10),
+    ("值位置复合：解引用 -= 越界常量", 'int main() { int x = 900; int* p = &x; int r = (*p -= 5000); return r % 97; }\n', 230, 1, 18),
+    ("值位置复合：全局 += 越界常量", 'int g = 1;\nint main() { int r = (g += 5000); return g % 100; }\n', 1, 1, 11),
+    ("值位置复合：解引用变量 rhs", 'int main() { int x = 1; int y = 5; int* p = &x; int r = (*p += y); return r + x; }\n', 12, 1, 22),
+    ("值位置复合：解引用嵌套外层加法", 'int main() { int x = 9; int y = 5; int* p = &x; int r = (*p -= 3) + y; return r; }\n', 11, 1, 22),
+    ("值位置复合：形参指针解引用", 'int f(int* r) { int t = (*r -= 3); return t; }\nint main() { int x = 9; return f(&x); }\n', 6, 2, 16),
+    ("值位置复合：char 解引用", "int main() { char c = 'A'; char* p = &c; int r = (*p += 2); return r; }\n", 67, 1, 16),
+    ("值位置复合：char 解引用 -=", "int main() { char c = 'A'; char* p = &c; int r = (*p -= 3); return r; }\n", 62, 1, 16),
+    ("值位置复合：指针左值 += 步长缩放", 'class C { public: int a; int b; };\nint main() { C c; c.a = 1; c.b = 7; int* p = &c.a; int r = *(p += 1); return r; }\n', 7, 2, 32),
+    ("值位置复合：指针左值 -= 步长缩放", 'class C { public: int a; int b; };\nint main() { C c; c.a = 1; c.b = 7; int* p = &c.b; int r = *(p -= 1); return r; }\n', 1, 2, 32),
+    ("值位置复合：指针左值 += 变量步长", 'class C { public: int a; int b; int c; };\nint main() { C c; c.a = 1; c.b = 2; c.c = 9; int k = 2; int* p = &c.a; int r = *(p += k); return r; }\n', 9, 2, 41),
+    ("值位置复合：形参指针左值 -=", 'class C { public: int a; int b; };\nint f(int* p) { p += 1; int r = *(p -= 1); return r; }\nint main() { C c; c.a = 4; c.b = 0; return f(&c.a); }\n', 4, 3, 37),
+    ("值位置复合：二级指针 *pp += 1", 'class C { public: int a; int b; };\nint main() { C c; c.a = 1; c.b = 7; int* q = &c.a; int** pp = &q; int r = *(*pp += 1); return r; }\n', 7, 2, 36),
+    ("值位置复合：局部常驻 += 变量", 'int main() { int x = 1; int y = 5; int r = (x += y); return r + x; }\n', 12, 1, 18),
+    ("值位置复合：局部常驻 -= 变量", 'int main() { int x = 1; int y = 5; int r = (x -= y); return r + x; }\n', 248, 1, 18),
+    ("值位置复合：局部常驻 += 越界常量", 'int main() { int x = 1; int r = (x += 5000); return r % 97; }\n', 54, 1, 14),
+    ("值位置复合：解引用地址被取（p 落栈）", 'int use(int* q) { return *q; }\nint main() { int x = 1; int* p = &x; int t = use(&p); int r = (*p += 2); return r + x; }\n', 6, 2, 29),
+    ("值位置复合：解引用调用结果 -=", 'int x;\nint* getpv() { return &x; }\nint main() { x = 9; int r = (*getpv() -= 3); return r; }\n', 6, 2, 17),
+    # sret 返回矩阵（2026-12-20，cc.c 发射器小批 ②）：原从严项「聚合返回的调用直接 return
+    # （DEF-HIR-RET-SRET-CALL-01）」根修后迁入——消费者 H_S_RETURN 发射器在 sret 函数里按旧路径
+    # 分支序处理（取返回缓冲指针 → 调用 → copy_words(缓冲 ← 被调方缓冲) → a0 = 缓冲；此前直返
+    # 被调方暂存缓冲的 a0，本函数从未往调用方的返回缓冲写）。hir_dual sret 矩阵 16 例钉消费端。
+    # exit 全部手算；fns/nodes 实测。
+    ("聚合返回：直接 return 调用", 'class V { public: int x; };\nclass B { public: V make(int n) { V v; v.x = n; return v; } };\nV h(B& b) { return b.make(5); }\nint main() { B b; V r = h(b); return r.x; }\n', 5, 5, 40),
+    ("聚合返回：return 自由函数调用", 'class V { public: int x; int y; };\nV mk(int a, int b) { V v; v.x = a; v.y = b; return v; }\nV f(int k) { return mk(k, k + 1); }\nint main() { V r = f(5); return r.x * 10 + r.y; }\n', 56, 4, 45),
+    ("聚合返回：return 零参调用", 'class V { public: int x; int y; };\nV z() { V v; v.x = 9; v.y = 1; return v; }\nV f() { return z(); }\nint main() { V r = f(); return r.x * 10 + r.y; }\n', 91, 4, 40),
+    ("聚合返回：实参表达式", 'class V { public: int x; int y; };\nV mk(int a, int b) { V v; v.x = a; v.y = b; return v; }\nV f(int k) { return mk(k * 2, k + 3); }\nint main() { V r = f(5); return r.x * 10 + r.y; }\n', 108, 4, 47),
+    ("聚合返回：return 前有语句", 'class V { public: int x; int y; };\nint g = 0;\nV mk(int a, int b) { V v; v.x = a; v.y = b; return v; }\nV f(int k) { g = g + 1; return mk(k, g); }\nint main() { V r = f(5); return r.x * 10 + r.y; }\n', 51, 4, 51),
+    ("聚合返回：三层字", 'class W { public: int a; int b; int c; };\nW mk3(int k) { W w; w.a = k; w.b = k + 1; w.c = k + 2; return w; }\nW f(int k) { return mk3(k); }\nint main() { W r = f(4); return r.a * 100 + r.b * 10 + r.c; }\n', 200, 4, 57),
+    ("聚合返回：两级转发", 'class V { public: int x; };\nclass B { public: V make(int n) { V v; v.x = n; return v; } };\nV h(B& b) { return b.make(5); }\nV h2(B& b) { return h(b); }\nint main() { B b; V r = h2(b); return r.x; }\n', 5, 6, 44),
+    ("聚合返回：静态方法调用", 'class V { public: int x; int y; };\nclass MK { public: static V mk(int a, int b) { V v; v.x = a; v.y = b; return v; } };\nV f(int k) { return MK::mk(k, k + 2); }\nint main() { V r = f(5); return r.x * 10 + r.y; }\n', 57, 5, 46),
+    ("聚合返回：嵌套实参里的同类调用", 'class V { public: int x; int y; };\nint first(V v) { return v.x; }\nV mk(int a, int b) { V v; v.x = a; v.y = b; return v; }\nV f(int k) { return mk(first(mk(k, 0)) + 1, k); }\nint main() { V r = f(5); return r.x * 10 + r.y; }\n', 65, 5, 60),
+    ("聚合返回：同函数两次调用", 'class V { public: int x; int y; };\nV mk(int a, int b) { V v; v.x = a; v.y = b; return v; }\nV f(int k) { V a = mk(k, 0); return mk(a.x + 1, k); }\nint main() { V r = f(5); return r.x * 10 + r.y; }\n', 65, 4, 56),
+    ("聚合返回：return 局部对象", 'class V { public: int x; int y; };\nV f(int k) { V v; v.x = k; v.y = k + 1; return v; }\nint main() { V r = f(5); return r.x * 10 + r.y; }\n', 56, 3, 40),
 ]
 
 # ---- 生产者越界的三个组（每条都必须是 mode 0 能降级的合法程序）----
@@ -474,26 +519,10 @@ GATE_STRICTER = [
      "class B : public A { public: int f() { return 2; } };\n"
      "A* get() { A* a = new B(); return a; }\n"
      "int main() { B* r = dynamic_cast<B*>(get()); return r == 0 ? 0 : r->f(); }\n"),
-    # DEF-HIR-RET-SRET-CALL-01（X1-T2-a 核出，消费端发射器待修）：`return f();`（f 按值返回类对象）
-    # ——发射器 H_S_RETURN 对 H_CALL 子节点一律直返 a0，sret 调用的 a0 是被调方临时缓冲（已死帧）
-    # 的指针，没往本函数的返回缓冲拷贝（旧路径拷贝）。C 前端自己的 HIR 路径（TRV_HIR_EXPR=1）
-    # 与直出同形、同旧路径字节不同；裁决器对这份降级 C 报 HIRFN 全 1，所以是从严项。
-    ("聚合返回的调用直接 return（DEF-HIR-RET-SRET-CALL-01）", "class V { public: int x; };\n"
-     "class B { public: V make(int n) { V v; v.x = n; return v; } };\n"
-     "V h(B& b) { return b.make(5); }\n"
-     "int main() { B b; V r = h(b); return r.x; }\n"),
-    # DEF-HIR-CVAL-DEREF-01（机制② 判据枚举核出，2026-12-20，消费端发射器待修）：解引用的指针表达式
-    # 就是变量名本身时 `(*p += 2)`（p 是局部指针变量）——CADD 的 a 是 H_LOCAL 值节点，发射器
-    # hr_emit_compound_raw 按 op 分支就地更新指针 p 本身，不经 __cmpd 槽读写 *p；C 前端 HIR 路径
-    # 与直出逐字节同形、同错（VM exit 21），默认旧路径 exit 6。基址不是变量名的形态（test66 的
-    # `*getp() += 5`、多级解引用、成员、三目、赋值）三路实测都对，照旧放行。裁决器对这份降级 C
-    # 报 HIRFN 全 1，所以是从严项。
-    ("解引用变量指针的值位置复合赋值（DEF-HIR-CVAL-DEREF-01）", "int main() { int x = 1; int* p = &x; "
-     "int r = (*p += 2); return r + x; }\n"),
 ]
 # 从严项的拒收理由里的关键词：全语料扫描里以这些理由拒绝的文件，不要求裁决器报回退。
 STRICTER_MARKERS = ("聚合体赋值", "指针比较", "指针作条件", "指针作逻辑", "空 return", "rwcopy 形态",
-                    "点号成员的基址不是局部对象", "源不是左值", "调用直接 return", "DEF-HIR-CVAL-DEREF-01")   # 「成员 / 解引用左值上的复合赋值」不算从严项：绝大多数形态 C 前端确实回退
+                    "点号成员的基址不是局部对象", "源不是左值")   # 「成员 / 解引用左值上的复合赋值」不算从严项：绝大多数形态 C 前端确实回退
 
 
 def run(cmd, env=None, cwd=ROOT, timeout=180):

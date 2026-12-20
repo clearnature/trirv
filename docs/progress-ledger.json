@@ -5597,6 +5597,25 @@
     "scope": "4 笔（65278d2 / d53203f / 1adc5a2 / 80b61a3）+ 段 34 回填笔（docs-only）"
    },
    "decision": "用户 2026-12-20 裁决：X1 字节恒等契约改措辞（逐字节恒等，除显式登记的白名单）；三种不一致 (a) 模式 0 自己错 / (b) 镜像不全 / (c) 两轨都对但字节不同必须分开归类；T2-b 前先建五个「发现未知」机制（语料覆盖矩阵、gate 判据枚举+负例、手搓节点扫描、字节恒等白名单、第三方 oracle 设计）；极简证明内核入蓝图（独立模块、C 实现、M5 探索、不阻塞主线）。队列：cc.c 发射器独立小批 → T2-b → X2 → W4。 开放缺陷：开放缺陷：DEF-HIR-CVAL-DEREF-01 / DEF-HIR-RET-SRET-CALL-01（cc.c 发射器）；DEF-CPP-INT-LIT-01（两轨同错，XFAIL）；DEF-LOWER-UPBASE-DEREF-01（模式 0）；裸 new 语句模式 0 abort；静态成员无定义直出未源头拒；DEF-DCAST-DOUBLE-EVAL-01 / DEF-VROOT-01（T2-b）。"
-  }
+  },
+  {
+  "batch": "段 35（2026-12-20）：cc.c 发射器小批 ①②（X1 机制② 首轮核出的两条消费端缺陷 + 配红锁时矩阵探针再核出的三处同族）。① 值位置复合赋值：hr_emit_compound_raw 此前按 cv0–cv3 四形态手写指令序列——DEF-HIR-CVAL-DEREF-01（`(*p += 2)` p 是指针变量：a 是 H_LOCAL 值节点，被当成变量左值就地更新指针本身，exit 21 对旧路径 6）；铺 45 例矩阵（左值 × 算符 × rhs × 嵌套水位）再核出 DEF-HIR-CVAL-CONST-01（全局 / 解引用左值对 -= 常量先取负再发 SUB，g -= 3 算成 g + 3，exit 24 对 12）、DEF-HIR-CVAL-PTR-01（指针对象左值 p += 1 / *pp += 1 裸加不按 pointee 缩放）、越界常量进临时而非常量池；发射器重写为旧路径 eval_store 决策树镜像（捷径面 = 寄存器常驻变量 × 非指针；其余合成 H_BIN 交给表达式发射器）。② sret 返回：DEF-HIR-RET-SRET-CALL-01（`return b.make(5)` 发射器直返被调方暂存缓冲的 a0，本函数从未往调用方返回缓冲写）——H_S_RETURN 镜像旧分支序（sret 聚合返回先于调用直返），hr_emit_sret_ret 增收 H_CALL 源。X1 生产端 DEF-X1-CADD-TY-01（CADD/CSUB 节点 ty 写成 __cmpd 槽的指针类型，契约 = 左值对象类型；char 对象按整字装载存储、结果被当指针；连带撤「对象类型 == TY_PTR 即拒」护栏）；门禁撤两条从严条款，拒收理由 71 → 69（NEG 32/SHADOW 21/DEAD 6/INTERNAL 10）；cc/hir.h 契约注释更正。锁：hir_dual 976 → 1141/0（cmpd 矩阵 39 例 + sret 矩阵 16 例，两轨 .trvo 逐字节相同）；cpp_ir_dual 934 → 1124/0（合成正例 +32：值位置复合 21、sret 返回 11，exit 全部手算；模块集 PIN 42/220/3856 不变）；cpp_ir_gate_negative 118/0 XFAIL 1（--red 32/32、--holes-red 120/0）；x1_preflight 77 文件全走 IR、两轨不等 0；cpp_frontend_e2e 267/0；routeb_golden 20/0；selfhost_build L1 PASS；l2_tcc 77/53/0；prod_handwritten_scan 全审。本批门禁：gate_fast 499s（diffid 53 例 52/0 + 4/0 + ASan 0；锁 14/34/22；格式 6 文件）、L3 固定点 PASS（29/0 ×2，stage2 ≡ stage1）；cc.c 20,409 行不变（sha16 0f9646be6a4f87db）",
+  "commit": "本笔（cc.c 发射器小批 ①②；随段 35 推送）",
+  "src_sha256_16": "0f9646be6a4f87db",
+  "lines": 20409,
+  "ratchet": {
+   "ty_decl": 15,
+   "bridge": 0,
+   "ty_helper": 8,
+   "ty_strcmp": 0,
+   "ty_strchr": 15
+  },
+  "heap_peak_tryte": 23188977,
+  "heap_note": "本批 gate_fast 堆探针实测 23,188,977 = 46.1%（较账本 226 的 23,193,045 −4,068；行数不变 20,409，发射器重写净零行、无新分配路径——差异在 brk 布局时序量级）。T2-b 落地前仍须实测闸（预估 47.3–48.0% ⚠️）。",
+  "census": [
+   "docs"
+  ],
+  "decision": "承接用户 2026-12-20 裁决（三种不一致归类、五个发现机制）：消费端缺陷归 (a) 家族，cc.c 独立小批根修后撤从严条款 + 补 SYNTH 正例 + 销登记。方法教训：hir_dual 只比字节、不跑 VM——修发射器前先用「手算 exit + 两轨字节 + VM 运行」探针铺形态矩阵；按形态手写的发射器会漂移，修法是镜像旧路径决策树并把算术交给既有表达式发射器；两个生产者共用的节点类型注记契约（hir.h）改消费端读法前要先对两个生产者各验一遍。队列：T2-b（多基 / thunk / 虚根；落地前 heap probe + 矩阵 ❓ 格子探针——#12/#27/#28/#33 已探恒等，#29/#31/#35 子集内不可表达或两轨同拒）→ X2 → W4。开放缺陷：DEF-CPP-INT-LIT-01（两轨同错，XFAIL）；DEF-LOWER-UPBASE-DEREF-01（模式 0）；裸 new 语句模式 0 abort；静态成员无定义直出未源头拒；DEF-DCAST-DOUBLE-EVAL-01 / DEF-VROOT-01（T2-b）。"
+ }
  ]
 }

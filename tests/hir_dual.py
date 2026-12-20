@@ -231,6 +231,187 @@ CASES = [
                         "int *getpv(void) { return &x; }\n"
                         "int f(void){ int r; r = (*(getpv()) += 5); return r; }\n"
                         "int main(void){ return f(); }\n", True),
+    # 值位置复合赋值矩阵（2026-12-20，cc.c 发射器小批 ①；tmp/ 下三方对拍探针跑绿后钉入）：
+    # hr_emit_compound_raw 此前按 cv0–cv3 四形态手写指令序列，红锁核出三处语义错——
+    #   DEF-HIR-CVAL-DEREF-01  `(*p += …)`（p 是指针变量）的 a 是 H_LOCAL 值节点，被当成变量
+    #     左值就地更新指针 p 本身（判据 = u.slot：变量左值 0，非平凡左值 ≥1）；
+    #   DEF-HIR-CVAL-CONST-01  全局 / 解引用左值对 -= 的常量 rhs 先取负再发 SUB（g -= 3 算成 g + 3）；
+    #   DEF-HIR-CVAL-PTR-01    指针对象的左值（p += 1、*pp += 1）裸加不缩放（应按 pointee ×9）。
+    # 发射器改为旧路径 eval_store 的决策树镜像（捷径面 = 寄存器常驻变量 × 非指针；其余走通用
+    # 路径：合成 H_BIN 交给表达式发射器）。判据 = 两轨 .trvo 逐字节相同 + f 是否走 IR 路径；
+    # 行尾 exit = 手算期望（旧路径与 IR 路径的 VM 运行在探针里都核过）。
+    ("loc_reg_sub", "int f(void){ int x = 9; int r; r = (x -= 3); return r + x; }\n"
+                   "int main(void){ return f(); }\n", True),   # exit 12
+    ("loc_spill_sub", "int use(int *q){ return *q; }\n"
+                     "int f(void){ int x = 9; int t = use(&x); int r; r = (x -= 3); return r + x; }\n"
+                     "int main(void){ return f(); }\n", True),   # exit 12
+    ("param_sub", "int f(int x){ int r; r = (x -= 3); return r + x; }\n"
+                 "int main(void){ return f(9); }\n", True),   # exit 12
+    ("glob_sub", "int g = 9;\n"
+                "int f(void){ int r; r = (g -= 3); return r + g; }\n"
+                "int main(void){ return f(); }\n", True),   # exit 12
+    ("glob_sub_big", "int g = 900;\n"
+                    "int f(void){ int r; r = (g -= 5000); return r % 97; }\n"
+                    "int main(void){ return f(); }\n", True),   # exit 230
+    ("glob_sub_neg", "int g = 9;\n"
+                    "int f(void){ int r; r = (g -= -3); return r + g; }\n"
+                    "int main(void){ return f(); }\n", True),   # exit 24
+    ("loc_char_sub", "int f(void){ char c = 65; char *p = &c; int r; r = (*p -= 3); return r; }\n"
+                    "int main(void){ return f(); }\n", True),   # exit 62
+    ("glob_char_sub", "char gc = 65;\n"
+                     "int f(void){ int r; r = (gc -= 3); return r; }\n"
+                     "int main(void){ return f(); }\n", False),   # exit 62（回退对照）
+    ("deref_loc_sub", "int f(void){ int x = 9; int *p = &x; int r; r = (*p -= 3); return r + x; }\n"
+                     "int main(void){ return f(); }\n", True),   # exit 12
+    ("deref_loc_sub_big", "int f(void){ int x = 900; int *p = &x; int r; r = (*p -= 5000); return r % 97; }\n"
+                         "int main(void){ return f(); }\n", True),   # exit 230
+    ("deref_loc_sub_neg", "int f(void){ int x = 9; int *p = &x; int r; r = (*p -= -3); return r + x; }\n"
+                         "int main(void){ return f(); }\n", True),   # exit 24
+    ("deref_spill_sub", "int use(int *q){ return *q; }\n"
+                       "int f(void){ int x = 9; int *p = &x; int t = use(&p); int r; r = (*p -= 3); return r + x; }\n"
+                       "int main(void){ return f(); }\n", True),   # exit 12
+    ("deref_param_sub", "int f(int *r){ int t; t = (*r -= 3); return t; }\n"
+                       "int main(void){ int x = 9; return f(&x); }\n", True),   # exit 6
+    ("deref_glob_sub", "int g1 = 40; int *gp;\n"
+                      "int f(void){ int r; r = (*gp -= 3); return r + g1; }\n"
+                      "int main(void){ int x = 50; gp = &x; return f(); }\n", True),   # exit 87
+    ("deref_call_sub", "int x;\n"
+                      "int *getpv(void) { return &x; }\n"
+                      "int f(void){ int r; x = 9; r = (*getpv() -= 3); return r; }\n"
+                      "int main(void){ return f(); }\n", True),   # exit 6
+    ("glob_add", "int g = 1;\n"
+                "int f(void){ int r; r = (g += 2); return r + g; }\n"
+                "int main(void){ return f(); }\n", True),   # exit 6
+    ("glob_add_big", "int g = 1;\n"
+                    "int f(void){ int r; r = (g += 5000); return g % 100; }\n"
+                    "int main(void){ return f(); }\n", True),   # exit 1
+    ("glob_ptr_add", "int a[4]; int *gp;\n"
+                    "int f(void){ int r; r = (int)(gp += 1); return r - (int)a; }\n"
+                    "int main(void){ gp = a; return f(); }\n", True),   # exit 9
+    ("glob_ptr_sub", "int a[4]; int *gp;\n"
+                    "int f(void){ int r; gp += 2; r = (int)(gp -= 1); return r - (int)a; }\n"
+                    "int main(void){ gp = a; return f(); }\n", True),   # exit 9
+    ("index_add_const", "int f(void){ int a[4]; a[0] = 0; a[1] = 0; a[2] = 0; a[3] = 0; int r; r = (a[1] += 4); return r + a[1]; }\n"
+                       "int main(void){ return f(); }\n", False),   # exit 8（回退对照）
+    ("index_sub_var", "int f(int i){ int a[4]; a[0] = 9; a[1] = 9; a[2] = 9; a[3] = 9; int k = 4; int r; r = (a[i] -= k); return r + a[1]; }\n"
+                     "int main(void){ return f(1); }\n", False),   # exit 10（回退对照）
+    ("member_sub", "struct S { int a; int b; };\n"
+                  "int f(void){ struct S s; s.a = 9; s.b = 9; int r; r = (s.b -= 4); return r + s.b; }\n"
+                  "int main(void){ return f(); }\n", False),   # exit 10（回退对照）
+    ("deref_deref_add", "int f(void){ int x = 1; int *q = &x; int **pp = &q; int r; r = (**pp += 2); return r + x; }\n"
+                       "int main(void){ return f(); }\n", True),   # exit 6
+    ("deref_rhs_sub", "int f(void){ int x = 9; int y = 4; int *p = &x; int r; r = (*p -= y); return r + x; }\n"
+                     "int main(void){ return f(); }\n", True),   # exit 10
+    ("deref_glob_rhs_sub", "int g = 9; int y = 4;\n"
+                          "int f(void){ int r; r = (g -= y); return r + g; }\n"
+                          "int main(void){ return f(); }\n", True),   # exit 10
+    ("loc_reg_add_var", "int f(void){ int x = 1; int y = 5; int r; r = (x += y); return r + x; }\n"
+                       "int main(void){ return f(); }\n", True),   # exit 12
+    ("loc_reg_sub_var", "int f(void){ int x = 1; int y = 5; int r; r = (x -= y); return r + x; }\n"
+                       "int main(void){ return f(); }\n", True),   # exit 248
+    ("loc_reg_add_big", "int f(void){ int x = 1; int r; r = (x += 5000); return r % 97; }\n"
+                       "int main(void){ return f(); }\n", True),   # exit 54
+    ("glob_add_nest", "int g = 1;\n"
+                     "int f(void){ int h = 10; int r; r = (g += 2) + h; return r; }\n"
+                     "int main(void){ return f(); }\n", True),   # exit 13
+    ("glob_sub_nest", "int g = 9;\n"
+                     "int f(void){ int h = 4; int r; r = (g -= h) + h; return r; }\n"
+                     "int main(void){ return f(); }\n", True),   # exit 9
+    ("deref_add_nest", "int f(void){ int x = 1; int y = 5; int *p = &x; int r; r = (*p += 2) + y; return r; }\n"
+                      "int main(void){ return f(); }\n", True),   # exit 8
+    ("deref_sub_nest", "int f(void){ int x = 9; int y = 5; int *p = &x; int r; r = (*p -= 3) + y; return r; }\n"
+                      "int main(void){ return f(); }\n", True),   # exit 11
+    ("glob_add_as_arg", "int id(int v){ return v; }\n"
+                       "int g = 1;\n"
+                       "int f(void){ int r; r = id(g += 2); return r + g; }\n"
+                       "int main(void){ return f(); }\n", True),   # exit 6
+    ("loc_ptr_add", "int f(void){ int a[4]; int *p = a; int r; r = (int)(p += 1); return r - (int)a; }\n"
+                   "int main(void){ return f(); }\n", True),   # exit 9
+    ("loc_ptr_add_var", "int f(int k){ int a[4]; int *p = a; int r; r = (int)(p += k); return r - (int)a; }\n"
+                       "int main(void){ return f(2); }\n", True),   # exit 18
+    ("param_ptr_sub", "int f(int *p){ int a[4]; int r; p = a; r = (int)(p -= 1); return (int)a - r; }\n"
+                     "int main(void){ return f(0); }\n", True),   # exit 9
+    ("glob_ptr_add_var", "int a[4]; int *gp;\n"
+                        "int f(int k){ int r; r = (int)(gp += k); return r - (int)a; }\n"
+                        "int main(void){ gp = a; return f(3); }\n", True),   # exit 27
+    ("deref_ptr_add", "int f(void){ int a[4]; int *q = a; int **pp = &q; int r; r = (int)(*pp += 1); return r - (int)a; }\n"
+                     "int main(void){ return f(); }\n", True),   # exit 9
+    ("glob_char_ptr_add", "char gc; char *gp;\n"
+                         "int f(void){ int r; r = (*gp += 2); return r + gc; }\n"
+                         "int main(void){ gc = 60; gp = &gc; return f(); }\n", True),   # exit 124
+    # sret 函数的聚合返回矩阵（2026-12-20，cc.c 发射器小批 ②）：DEF-HIR-RET-SRET-CALL-01——
+    # `return <按值返回聚合体的调用>;` 此前落进「调用直接 return」分支，直返被调方暂存缓冲（已死帧）
+    # 的 a0，本函数从未往调用方给的返回缓冲（__sretptr）拷贝；旧路径 = 取缓冲指针 → 调用 →
+    # copy_words(缓冲 ← 被调方缓冲) → a0 = 缓冲。H_S_RETURN 发射器改为镜像旧分支序（sret 聚合返回
+    # 先于调用直返），hr_emit_sret_ret 增收 H_CALL 源。判据 = 两轨 .trvo 逐字节相同 + f 走 IR 路径；
+    # 行尾 exit = 手算期望（旧路径与 IR 路径的 VM 运行在探针里都核过）。
+    ("sret_local", "struct V { int x; int y; };\n"
+                  "struct V mk(int a, int b){ struct V v; v.x = a; v.y = b; return v; }\n"
+                  "struct V f(int k){ struct V v; v.x = k; v.y = k + 1; return v; }\n"
+                  "int main(void){ struct V r = f(5); return r.x * 10 + r.y; }\n", True),   # exit 56
+    ("sret_call_chain", "struct V { int x; int y; };\n"
+                       "struct V mk(int a, int b){ struct V v; v.x = a; v.y = b; return v; }\n"
+                       "struct V f(int k){ return mk(k, k + 1); }\n"
+                       "int main(void){ struct V r = f(5); return r.x * 10 + r.y; }\n", True),   # exit 56
+    ("sret_call_passthru", "struct V { int x; int y; };\n"
+                          "struct V mk(int a, int b){ struct V v; v.x = a; v.y = b; return v; }\n"
+                          "struct V id(struct V v){ return v; }\n"
+                          "struct V f(int k){ struct V v; v.x = k; v.y = k + 1; return id(v); }\n"
+                          "int main(void){ struct V r = f(5); return r.x * 10 + r.y; }\n", True),   # exit 56
+    ("sret_call_zero_arg", "struct V { int x; int y; };\n"
+                          "struct V z(void){ struct V v; v.x = 9; v.y = 1; return v; }\n"
+                          "struct V f(void){ return z(); }\n"
+                          "int main(void){ struct V r = f(); return r.x * 10 + r.y; }\n", True),   # exit 91
+    ("sret_call_arg_expr", "struct V { int x; int y; };\n"
+                          "struct V mk(int a, int b){ struct V v; v.x = a; v.y = b; return v; }\n"
+                          "struct V f(int k){ return mk(k * 2, k + 3); }\n"
+                          "int main(void){ struct V r = f(5); return r.x * 10 + r.y; }\n", True),   # exit 108
+    ("sret_call_recv", "struct V { int x; int y; };\n"
+                      "struct B { int n; };\n"
+                      "struct V mk(int a, int b){ struct V v; v.x = a; v.y = b; return v; }\n"
+                      "struct V bmake(struct B *b, int k){ return mk(b->n + k, k); }\n"
+                      "struct V f(struct B *b){ return bmake(b, 5); }\n"
+                      "int main(void){ struct B b; b.n = 2; struct V r = f(&b); return r.x * 10 + r.y; }\n", True),   # exit 75
+    ("sret_call_big", "struct W { int a; int b; int c; };\n"
+                     "struct W mk3(int k){ struct W w; w.a = k; w.b = k + 1; w.c = k + 2; return w; }\n"
+                     "struct W f(int k){ return mk3(k); }\n"
+                     "int main(void){ struct W r = f(4); return r.a * 100 + r.b * 10 + r.c; }\n", True),   # exit 200
+    ("sret_call_after_stmt", "struct V { int x; int y; };\n"
+                            "struct V mk(int a, int b){ struct V v; v.x = a; v.y = b; return v; }\n"
+                            "int g = 0;\n"
+                            "struct V f(int k){ g = g + 1; return mk(k, g); }\n"
+                            "int main(void){ struct V r = f(5); return r.x * 10 + r.y; }\n", True),   # exit 51
+    ("sret_call_nested", "struct V { int x; int y; };\n"
+                        "struct V mk(int a, int b){ struct V v; v.x = a; v.y = b; return v; }\n"
+                        "int first(struct V v){ return v.x; }\n"
+                        "struct V f(int k){ return mk(first(mk(k, 0)) + 1, k); }\n"
+                        "int main(void){ struct V r = f(5); return r.x * 10 + r.y; }\n", True),   # exit 65
+    ("sret_call_twice", "struct V { int x; int y; };\n"
+                       "struct V mk(int a, int b){ struct V v; v.x = a; v.y = b; return v; }\n"
+                       "struct V f(int k){ struct V a; a = mk(k, 0); return mk(a.x + 1, k); }\n"
+                       "int main(void){ struct V r = f(5); return r.x * 10 + r.y; }\n", True),   # exit 65
+    ("sret_global", "struct V { int x; int y; };\n"
+                   "struct V g;\n"
+                   "struct V f(void){ return g; }\n"
+                   "int main(void){ g.x = 7; g.y = 2; struct V r = f(); return r.x * 10 + r.y; }\n", False),   # exit 72（回退对照）
+    ("sret_deref", "struct V { int x; int y; };\n"
+                  "struct V f(struct V *p){ return *p; }\n"
+                  "int main(void){ struct V v; v.x = 7; v.y = 2; struct V r = f(&v); return r.x * 10 + r.y; }\n", False),   # exit 72（回退对照）
+    ("sret_member", "struct V { int x; int y; };\n"
+                   "struct O { struct V v; int z; };\n"
+                   "struct V f(struct O *o){ return o->v; }\n"
+                   "int main(void){ struct O o; o.v.x = 7; o.v.y = 2; o.z = 9; struct V r = f(&o); return r.x * 10 + r.y; }\n", False),   # exit 72（回退对照）
+    ("sret_member_dot", "struct V { int x; int y; };\n"
+                       "struct O { struct V v; int z; };\n"
+                       "struct V f(void){ struct O o; o.v.x = 7; o.v.y = 2; o.z = 9; return o.v; }\n"
+                       "int main(void){ struct V r = f(); return r.x * 10 + r.y; }\n", False),   # exit 72（回退对照）
+    ("sret_compound", "struct V { int x; int y; };\n"
+                     "struct V f(int k){ return (struct V){k, k + 1}; }\n"
+                     "int main(void){ struct V r = f(5); return r.x * 10 + r.y; }\n", False),   # exit 56（回退对照）
+    ("sret_scalar_ret", "struct V { int x; int y; };\n"
+                       "struct V mk(int a, int b){ struct V v; v.x = a; v.y = b; return v; }\n"
+                       "int f(int k){ struct V v = mk(k, k + 1); return v.x * 10 + v.y; }\n"
+                       "int main(void){ return f(5); }\n", True),   # exit 56
     # F3-a 第十片 CHAR-BOOL 改判启用（char 局部声明 + 读 + 运算）
     ("tree_char_decl", "int f(int a){ char c = 1; return c + a; }\n"
                        "int main(void){ return f(1); }\n", True),

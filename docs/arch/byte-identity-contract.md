@@ -26,7 +26,8 @@
 | 缺陷 | 两轨现象 | 归类与依据 | 处置 |
 |---|---|---|---|
 | `DEF-X1-GATE-CVALMEMBER-01` | 字节相同、exit 也对 | 盲区之三「gate 放行但未验证」：裁决器报 HIRFN 0（C 前端对这份降级 C 回退），门禁把成员左值误判成全局。字节相同是巧合，不是结构保证 | 修门禁（`cpp_ir_gate.c`）+ 4 条负例 |
-| `DEF-HIR-CVAL-DEREF-01` | 字节不同（降级 C 轨 6 / 直出轨 21） | **(a) 消费端**：同一份降级 C 上 C 前端 HIR 路径与直出逐字节同形、同错；旧路径对。根因 `cc.c` `hr_emit_compound_raw` | 门禁从严拒；发射器独立小批（与 `DEF-HIR-RET-SRET-CALL-01` 同批口径） |
+| `DEF-HIR-CVAL-DEREF-01` | 字节不同（降级 C 轨 6 / 直出轨 21） | **(a) 消费端**：同一份降级 C 上 C 前端 HIR 路径与直出逐字节同形、同错；旧路径对。根因 `cc.c` `hr_emit_compound_raw` | **已修**（cc.c 发射器小批 ①）：发射器重写为旧路径 `eval_store` 的决策树镜像（捷径面 = 寄存器常驻变量 × 非指针；其余合成 H_BIN 交给表达式发射器）。同轮矩阵探针在同一段手写序列里再核出两处语义错——`DEF-HIR-CVAL-CONST-01`（全局 / 解引用左值对 `-=` 的常量 rhs 先取负再发 SUB，`g -= 3` 算成 `g + 3`）、`DEF-HIR-CVAL-PTR-01`（指针对象左值 `p += 1` / `*pp += 1` 裸加不按 pointee 缩放）；`hir_dual` cmpnd 矩阵 39 例 + 21 条合成正例 |
+| `DEF-X1-CADD-TY-01` | char 对象的值位置复合赋值两轨装载 / 存储指令不同；`(*p += 2) + y` 把结果当指针 | **(b) 生产端注记错**：X1 的 CADD/CSUB 节点 ty 写成了 `__cmpd` 槽的指针类型（契约 = 左值对象类型），与 C 前端 HIR 路径不同形；对象本身是指针（`*pp += 1`）的护栏是这个契约没理清时的产物 | 已修（节点 ty 与值类型 = 左值对象类型；撤护栏）+ 合成正例（char 解引用 ×2、二级指针、嵌套外层加法） |
 | `DEF-X1-BASE-DTOR-01` | 字节不同（12 / 2） | **(b) 镜像不全**：`l_emit_dtor` 的分离形态（`X_dtor_body` + `X_dtor` 调基类析构）没镜像 | 已镜像 + 5 条合成正例 |
 | `DEF-X1-EMPTYBASE-LAYOUT-01` | 字节不同（exit 都对） | **(b)**：不是 (c)——两轨 exit 对只是这个程序读不到那 9 个 tryte；降级 C 的 `struct A __base` 占 9、X1 记 0，是布局事实不同，不是「发射序 / 临时量链」 | 已镜像（STRUCT 占位字段 + `ir_c_size`）+ 5 条合成正例 |
 | `DEF-CPP-INT-LIT-01` | 字节相同、exit 7 ≠ 手算 99 | **(a) 模式 0 自己错**（词法层回绕），直出忠实镜像 | XFAIL 登记（`cpp_ir_gate_negative.py` 的 H2「两轨同错」）；待修 |
@@ -38,7 +39,7 @@
 
 | 形态 | 表面现象 | 归类依据 | 结论 |
 |---|---|---|---|
-| `V h(B& b) { return b.make(5); }`（`return <按值返回类对象的调用>`） | 探针里两轨 exit 都是 5，字节不同 | 同一份降级 C 三方对拍：旧路径「取返回缓冲指针 → 调用 → 把结果拷进返回缓冲 → 返回缓冲指针」；C 前端 HIR 路径（`TRV_HIR_EXPR=1`）与 X1 直出逐字节相同，是「调用 → 直返 a0」——a0 指向**被调方已死帧**里的临时缓冲，本函数从未往调用方提供的返回缓冲写。与旧路径 ABI 不自洽；exit 相同只因调用方返回后第一条指令就去读那块尚未被覆盖的死帧 | **(a)**，`DEF-HIR-RET-SRET-CALL-01`（根因在 `cc.c` 的 `H_S_RETURN` 发射分支：对 `H_CALL` 子节点一律直返）。X1 门禁先按从严项拒（「聚合返回的调用直接 return」），发射器独立小批根修 |
+| `V h(B& b) { return b.make(5); }`（`return <按值返回类对象的调用>`） | 探针里两轨 exit 都是 5，字节不同 | 同一份降级 C 三方对拍：旧路径「取返回缓冲指针 → 调用 → 把结果拷进返回缓冲 → 返回缓冲指针」；C 前端 HIR 路径（`TRV_HIR_EXPR=1`）与 X1 直出逐字节相同，是「调用 → 直返 a0」——a0 指向**被调方已死帧**里的临时缓冲，本函数从未往调用方提供的返回缓冲写。与旧路径 ABI 不自洽；exit 相同只因调用方返回后第一条指令就去读那块尚未被覆盖的死帧 | **(a)**，`DEF-HIR-RET-SRET-CALL-01`（根因在 `cc.c` 的 `H_S_RETURN` 发射分支：对 `H_CALL` 子节点一律直返）。**已修**（cc.c 发射器小批 ②）：`H_S_RETURN` 镜像旧分支序（sret 聚合返回先于调用直返），`hr_emit_sret_ret` 增收 H_CALL 源；`hir_dual` sret 矩阵 16 例（10 种调用形态）+ 11 条合成正例；门禁条款撤除 |
 | 非虚类声明在虚类之前时的全局 / 字符串池序 | 两轨 exit 相同，数据段地址不同 | (c) 的样子，但镜像便宜 | **已镜像**（降级 C 的两段序：全部虚类 `_vt`+`_ti` 先，非虚类 `_ti`+`_tiid` 后），不进白名单 |
 
 ## 三、双轨验证的四方向盲区
@@ -48,7 +49,7 @@
 | 失效方向 | 本轮实例 | 对应机制 |
 |---|---|---|
 | 两轨都拒 → 没测试 | 派生新槽、非叶子类 dynamic_cast（语料没有，两边一致地不工作） | 语料覆盖矩阵（[`cpp-coverage-matrix.md`](cpp-coverage-matrix.md)）的「未覆盖」列 |
-| gate 放行但未验证 | `DEF-X1-AGG-INIT-MCALL-01`；机制② 首轮：`DEF-X1-GATE-CVALMEMBER-01`（裁决器报回退而门禁放行）、`DEF-X1-BASE-DTOR-01` / `DEF-X1-EMPTYBASE-LAYOUT-01`（门禁与裁决器都放行，直出镜像漏了） | gate 判据枚举 + 负例（`tests/cpp_ir_gate_negative.py`：71 条理由逐条登记、摘条款重编的变异自证）+ 手搓扫描 |
+| gate 放行但未验证 | `DEF-X1-AGG-INIT-MCALL-01`；机制② 首轮：`DEF-X1-GATE-CVALMEMBER-01`（裁决器报回退而门禁放行）、`DEF-X1-BASE-DTOR-01` / `DEF-X1-EMPTYBASE-LAYOUT-01`（门禁与裁决器都放行，直出镜像漏了）；发射器小批 ①：`DEF-HIR-CVAL-CONST-01` / `DEF-HIR-CVAL-PTR-01` / `DEF-X1-CADD-TY-01`（门禁放行、裁决器报全走 HIR，发射器 / 生产者注记错） | gate 判据枚举 + 负例（`tests/cpp_ir_gate_negative.py`：69 条理由逐条登记、摘条款重编的变异自证）+ 手搓扫描 |
 | 两轨都错 → 双轨相同 | `DEF-VTBL-OWNSLOT-01`、`DEF-DCAST-TICHAIN-01`；机制② 首轮：`DEF-CPP-INT-LIT-01`（exit 7 ≠ 手算 99，两轨字节相同） | 手算期望值：`cpp_ir_gate_negative.py` 的 H2「两轨同错」XFAIL 登记 + [`oracle-design.md`](oracle-design.md) |
 | 两轨都对但字节不同 | （待确认） | 本契约的白名单 |
 

@@ -14230,95 +14230,90 @@ static HirNode *hr_lower(Node *n, HirCtx *hc);
 static int hr_emit_expr(HirNode *n);
 
 /* test66 小批（值位置复合赋值）：H_BIN sub=-3(+=)/-4(-=) 的发射器。
- * a = 左值（H_LOCAL 值节点 / H_SYM / 解引用的指针表达式节点）；b = rhs。
- * raw 纪律（BIN 操作数与 self-update 捷径用）= 就地更新 + 返回自然寄存器；
- * value 纪律（赋值 RHS/return 用）= raw + dstof。逐形态镜像 legacy 探针
- * cv0/cv1/cv2/cv3（x1-m4-03-recon.md §九）。 */
+ * a = 左值地址节点（变量左值 = H_LOCAL / H_SYM 节点，u.slot==0；非平凡左值 = hir_lvalue_addr
+ * 的地址表达式，u.slot ≥1 = collect_decls 为本站点分配的 __cmpd 槽，1 基）；b = rhs；
+ * ty = 左值对象类型。
+ * 结构 = 旧路径 eval_store(N_ASSIGN) 的决策树镜像（复合赋值在解析期展开成 lv = lv op r）：
+ *   ① 捷径面（legacy「目标驱动求值」）：寄存器常驻的变量左值 × 非指针对象——x ± 小常量 →
+ *      一条 ADDI；x ± y → 右值求值（越界常量走常量池）后就地 ADD/SUB，临时全部释放；
+ *   ② 通用路径：v = eval(lv op r)——读左值与 rhs 合成一个 H_BIN 交给 hr_emit_expr（指针算术
+ *      缩放、大常量常量池、char 装载扩展沿用表达式发射器 = 旧 eval_bin 的同一份镜像），再按
+ *      左值种类存储（落栈 / 常驻寄存器回拷 / 全局）；非平凡左值 = 地址只求一次 → 存 __cmpd 槽 →
+ *      两侧经槽（旧路径的合成 *槽 节点）。
+ * 此前按 cv0–cv3 四形态手写指令序列，三处与旧路径不符（2026-12-20 值位置复合赋值矩阵探针）：
+ *   DEF-HIR-CVAL-DEREF-01  `(*p += …)`（p 是指针变量）的 a 是 H_LOCAL 值节点，被当成变量左值
+ *     就地更新指针 p 本身——判据 = u.slot（变量左值 0，非平凡左值 ≥1），地址落可写临时（rwcopy）；
+ *   DEF-HIR-CVAL-CONST-01  cv1/cv3 对 -= 的常量 rhs 先取负再发 SUB（双重取负：g -= 3 算成 g + 3）；
+ *   DEF-HIR-CVAL-PTR-01    指针对象的左值（p += 1、*pp += 1）裸加不缩放（旧路径的捷径面不含指针，
+ *     走 eval_bin 的缩放分支）；另 cv1 的大常量进临时而非常量池、收口 TDN=0 而非 d1。
+ * raw 纪律 = 就地更新 + 返回自然寄存器；value 纪律 = raw（hr_emit_compound_val）。
+ * 逐形态镜像探针见 x1-m4-03-recon.md §九；矩阵红锁 = hir_dual cmpnd_val_*。 */
 static int hr_emit_compound_raw(HirNode *n){
     HirNode *lv=n->a;
+    Type *oty=n->ty?n->ty:slot_int_t();          /* 左值对象类型 */
     const char *ins=(n->sub==-3)?"ADD":"SUB";
-    if(lv->op==H_LOCAL){
-        LocVar *v=&CG.LOC[lv->u.slot];
-        if(!v->spilled){
-            /* cv0/cv2：寄存器常驻——rhs 先求值（当前水位），就地 ADDI/ADD */
-            if(n->b->op==H_CONST&&n->b->sub!=-1){
+    HirNode ld, bin, sl;                          /* 合成节点：栈上构造，不进 HIR 文本 */
+    int v, d1;
+    /* ① 捷径面：寄存器常驻的变量左值 × 非指针对象（legacy 的 !tg->spilled && !type_is_ptr_t） */
+    if(lv->op==H_LOCAL && n->u.slot==0){
+        LocVar *w=&CG.LOC[lv->u.slot];
+        if(!w->spilled && !(w->adt && type_is_ptr_t(w->adt))){
+            /* cv0/cv2：寄存器常驻——rhs 先求值（当前水位），就地 ADDI/ADD。
+             * 常量 rhs：|c| ≤ 1093 → ADDI（-= 取负后相加）；越界常量与非常量同走 BIN 形。 */
+            if(n->b->op==H_CONST && n->b->sub!=-1){
                 long long c=(long long)hr_wide_of(n->b->u.w);
                 if(n->sub==-4) c=-c;
-                if(c>=-1093&&c<=1093){ emit_ri("ADDI", v->reg, v->reg, (int)c); return v->reg; }
-                { int b=hr_emit_const(hr_wide_of(n->b->u.w));
-                  emit_rr(ins, v->reg, v->reg, b); return v->reg; }
+                if(c>=-1093 && c<=1093){ emit_ri("ADDI", w->reg, w->reg, (int)c); return w->reg; }
             }
-            { int b=hr_emit_expr(n->b);
-              emit_rr(ins, v->reg, v->reg, b);
-              return v->reg; }
-        }
-        /* 落栈：load → rhs → ADD/SUB → store；值 = 更新临时（incdec 落栈同形）。
-         * test66 小批（字节恒等根修）：常量 rhs 与非常量同形——常量经新临时
-         * load_imm（legacy 的 x=x±c 捷径只对寄存器常驻；落栈目标恒走 BIN 路径
-         * [LW; ADDI t1,c; ADD t0,t0,t1; SW]，无就地 ADDI、无 -c 取反——BIN SUB
-         * 的常量不取负）。 */
-        { int t=tacq();
-          load_off(t,8,v->off,v->adt);
-          { int b=(n->b->op==H_CONST&&n->b->sub!=-1)
-                    ? hr_emit_const(hr_wide_of(n->b->u.w))
-                    : hr_emit_expr(n->b);
-            emit_rr(ins, t, t, b); }
-          store_off(t,8,v->off,v->adt);
-          return t;
+            {   /* x = x ± y：右值求值后就地 ADD/SUB，临时全部释放（legacy 的 CG.TDN=0） */
+                int b=hr_emit_expr(n->b);
+                emit_rr(ins, w->reg, w->reg, b);
+                CG.TDN=0;
+                return w->reg;
+            }
         }
     }
-    if(lv->op==H_SYM){
-        /* cv1：全局两段式——取址→载入→rhs→加→再取址→存；值 = 更新临时 */
+    /* ② 通用路径 */
+    memset(&ld,0,sizeof ld);
+    memset(&bin,0,sizeof bin);
+    memset(&sl,0,sizeof sl);
+    ld.op=H_LOAD; ld.ty=oty;
+    bin.op=H_BIN; bin.sub=(n->sub==-3)?H_OP_ADD:H_OP_SUB;
+    bin.a=&ld; bin.b=n->b; bin.ty=oty;
+    if(n->u.slot>=1){
+        /* 非平凡左值：地址恰一次 → 存 __cmpd 槽 → 释放地址临时（CG.TDN=d0）→ 两侧经槽。
+         * 地址序列 = rwcopy(hr_emit_expr(lv))（旧 addr_of 的 N_DEREF 分支：常驻寄存器拷进
+         * 临时；调用结果 / H_INDEX / H_MEMBER / 落栈装载的结果本就在临时池，rwcopy 原样）。 */
+        LocVar *h=&CG.LOC[n->u.slot - 1];   /* 复合节点 u.slot=1 基 strsym（lv 是左值节点：CALL 的 u 是 call 指针） */
+        Type *st=h->adt?h->adt:slot_int_t();
+        int d0=CG.TDN;
+        int pa=rwcopy(hr_emit_expr(lv));
+        store_off(pa, 8, h->off, st);
+        CG.TDN=d0;
+        sl.op=H_LOCAL; sl.u.slot=n->u.slot - 1; sl.ty=st;
+        ld.a=&sl;                              /* 读 = *槽（旧路径的合成 N_DEREF(N_VAR 槽)） */
+    } else if(lv->op==H_LOCAL){
+        ld=*lv;                                /* 变量值节点：寄存器常驻直取 / 落栈装载 */
+    } else {
+        ld.a=lv;                               /* 全局：H_LOAD(H_SYM) = load_glob 镜像 */
+    }
+    v=hr_emit_expr(&bin);
+    d1=CG.TDN;
+    if(n->u.slot>=1){
+        int pa=hr_emit_expr(&sl);              /* 槽重载进 rhs 腾出的临时（LW t1） */
+        store_mem(v, pa, 0, oty);
+    } else if(lv->op==H_LOCAL){
+        LocVar *w=&CG.LOC[lv->u.slot];
+        if(w->spilled) store_off(v, 8, w->off, w->adt);
+        else if(w->reg!=v) emit_ri("ADDI", w->reg, v, 0);
+    } else {
         Global *g=global_find(lv->u.symref->name);
-        Type *ot=lv->ty?type_base(lv->ty):NULL;
-        int t;
         if(!g){ fprintf(stderr,"trirv_cc: internal: HIR 复合赋值全局缺失\n"); exit(1); }
-        t=tacq();
-        emit_ri_sym("ADDI", SCRATCH, ZERO, g->name);
-        load_mem(t, SCRATCH, 0, ot?ot:slot_int_t());
-        {   /* cv1：rhs 恒物化进新临时（常量 = load_imm 的 ADDI 形），再 ADD/SUB——
-               就地捷径是寄存器常驻左值专属（cv0/cv2），全局/解引用不取 */
-            int b;
-            if(n->b->op==H_CONST&&n->b->sub!=-1){
-                long long c=(long long)hr_wide_of(n->b->u.w);
-                if(n->sub==-4) c=-c;
-                b=tacq();
-                load_imm(b, c);
-            } else b=hr_emit_expr(n->b);
-            emit_rr(ins, t, t, b);
-        }
-        emit_ri_sym("ADDI", SCRATCH, ZERO, g->name);
-        store_mem(t, SCRATCH, 0, ot?ot:slot_int_t());
-        CG.TDN=0;
-        return t;
+        store_glob(v, g);
     }
-    /* cv3：解引用左值——__cmpd 槽通道（collect_decls 为本语句站点分配的帧槽，
-     * u.slot=1 基 CG.LOC 下标；镜像 legacy eval_store 的「地址只求一次 → 存槽 →
-     * 两侧经槽」+ 通用路径字节序：SW 一次、两次 LW 重载、TDN 收口 d0+1 使寄存器
-     * 复用精确（p2 复用 rhs 临时）。值 = 更新临时 TPOOL[d0]。 */
-    { int d0=CG.TDN;
-      Type *ty=n->ty;
-      LocVar *h=&CG.LOC[n->u.slot - 1];   /* 复合节点 u.slot=1 基 strsym（lv 是左值节点：CALL 的 u 是 call 指针） */
-      int pa=hr_emit_expr(lv);
-      store_off(pa, 8, h->off, slot_int_t());
-      load_off(pa, 8, h->off, slot_int_t());
-      load_mem(pa, pa, 0, ty?ty:slot_int_t());
-      {   /* cv3：rhs 恒物化进新临时（常量 = load_imm 的 ADDI 形），再 ADD/SUB */
-          int b;
-          if(n->b->op==H_CONST&&n->b->sub!=-1){
-              long long c=(long long)hr_wide_of(n->b->u.w);
-              if(n->sub==-4) c=-c;
-              b=tacq();
-              load_imm(b, c);
-          } else b=hr_emit_expr(n->b);
-          emit_rr(ins, pa, pa, b);
-      }
-      CG.TDN=d0+1;                                   /* eval_bin 同款收口：p2 复用 rhs 临时（cv3 的 LW t1） */
-      { int t2=tacq();
-        load_off(t2, 8, h->off, slot_int_t());
-        store_mem(pa, t2, 0, ty?ty:slot_int_t()); }
-      return pa;
-    }
+    CG.TDN=d1;                                 /* 丢弃地址临时，保留值（legacy 同序） */
+    v=bool_canon_value(oty, v);
+    return v;
 }
 
 static int hr_emit_compound_val(HirNode *n){
@@ -14425,12 +14420,18 @@ static int hr_emit_incdec_val(HirNode *lv, int post, int d){
  * （T-M3-03 函数边界拆分：hr_emit_expr 500 行棘轮，发射顺序不变。） */
 static int hirl_is_rec(Type *adt);
 
-/* 聚合体 ABI 批 A：sret 函数的聚合返回——寄存器序镜像 legacy 12878：tacq#1 =
- * 缓冲（__sretptr 的值），tacq#2 = 源地址，copy_words(缓冲←源)，a0 = 缓冲。
- * 返回 1 = 已处理（聚合返回）；0 = 非聚合（调用方走标量路径）。
+/* 聚合体 ABI 批 A：sret 函数的聚合返回——寄存器序镜像 legacy N_RETURN 第一分支：tacq#1 =
+ * 缓冲（__sretptr 的值），tacq#2 = 源地址（旧路径 addr_of(expr)），copy_words(缓冲←源)，
+ * a0 = 缓冲。源地址两种形态：H_LOCAL（局部聚合槽 = 首地址）；H_CALL（聚合返回的调用 =
+ * 被调方写入的暂存缓冲地址——不开 A0_DIRECT，结果拷进临时；活跃的缓冲指针临时由调用序列
+ * 经跨调用区保存/恢复）。
+ * DEF-HIR-RET-SRET-CALL-01（2026-12-20）：此前调用形态落进「调用直接 return」分支，直返被调方
+ * 缓冲（已死帧）的 a0，本函数从未往调用方给的返回缓冲写——与旧路径 ABI 不自洽、字节不同。
+ * 返回 1 = 已处理（聚合返回）；0 = 非聚合 / 形态未接（调用方走标量路径）。
  * （T-M3-03 边界拆分：hr_emit_expr 500 行棘轮。） */
 static int hr_emit_sret_ret(HirNode *a){
-    if(!(CG.FUNC_SRET && a->ty && hirl_is_rec(a->ty) && a->op == H_LOCAL)) return 0;
+    if(!(CG.FUNC_SRET && a->ty && hirl_is_rec(a->ty))) return 0;
+    if(a->op != H_LOCAL && a->op != H_CALL) return 0;
     {
         int bp = tacq();
         int r;
@@ -14824,18 +14825,18 @@ static int hr_emit_expr(HirNode *n){
     if(n->op==H_S_RETURN){
         int r;
         CG.TDN=0;
-        /* 镜像 gen_stmt 的 N_RETURN：call 分支要求 !ret_narrow_needed()（char/__tbool 返回不走
-         * A0_DIRECT）；非 call 分支做返回窄化（char/__tbool mod 243）与 _Bool 归一。 */
-        if(n->a&&n->a->op==H_CALL&&!ret_narrow_needed()){
+        /* 镜像 gen_stmt 的 N_RETURN 分支序：① sret 函数的聚合返回（局部聚合 / 聚合返回的调用）
+         * 先于「调用直接 return」；② call 分支要求 !ret_narrow_needed()（char/__tbool 返回不走
+         * A0_DIRECT）；③ 非 call 分支做返回窄化（char/__tbool mod 243）与 _Bool 归一。 */
+        if(n->a && hr_emit_sret_ret(n->a)){
+            CG.TDN=0;
+        } else if(n->a&&n->a->op==H_CALL&&!ret_narrow_needed()){
             CG.A0_DIRECT=!CG.FUNC_RET_BOOL;
             hr_emit_expr(n->a);
             CG.A0_DIRECT=0;
         } else if(n->a){
-            if(hr_emit_sret_ret(n->a)){ CG.TDN=0; }
-            else {
-                r = hr_emit_expr(n->a);
-                hr_emit_ret_narrow(r);
-            }
+            r = hr_emit_expr(n->a);
+            hr_emit_ret_narrow(r);
         } else emit_ri("ADDI",10,ZERO,0);       /* 无值返回（void 函数）：镜像旧路径的 else 分支 */
         CG.TDN=0;
         if(CG.FUNC_EPILOGUE) emit_jal(ZERO, CG.FUNC_EPILOGUE);

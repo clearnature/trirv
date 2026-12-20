@@ -49,10 +49,11 @@ typedef enum {
     H_LOAD, /* 取值：*a。a 是指针，结果类型是 ty，宽度由 ty 决定；volatile 记在 quals */
     H_INDEX, /* 数组元素地址：a 基址（指针），b 下标（整数），ty 是指向元素类型的指针 */
     H_MEMBER, /* 成员地址：a 基址（指向聚合体的指针），ty 是指向成员类型的指针，u.slot 是字节偏移 */
-    H_BIN, /* 整数二元：sub 取 HirBinOp；私有编码 sub=-1 三目 / -2 rwcopy / -3 复合-值（CADD，
-             * X1-test66：就地更新 + 结果=更新寄存器，a=左值地址节点 LOCAL/SYM/解引用地址，
-             * ty=左值对象类型，u.slot=__cmpd 槽 1 基（var 左值=0）；发射器按 a->op 分派
-             * hr_emit_compound_raw） / -4 复合-操作数（CSUB，同 -3 而返回左值本体寄存器）。
+    H_BIN, /* 整数二元：sub 取 HirBinOp；私有编码 sub=-1 三目 / -2 rwcopy / -3 值位置复合赋值 +
+             * （CADD）/ -4 值位置复合赋值 -（CSUB）：a=左值地址节点（变量左值 = LOCAL 值节点 /
+             * SYM 地址节点，u.slot=0；非平凡左值 = 地址表达式，u.slot=__cmpd 槽 1 基）、b=右操作数、
+             * ty=左值对象类型（两个生产者同契约：解引用左值也是对象类型，不是指针）；发射器
+             * hr_emit_compound_raw = 旧路径 eval_store 的决策树镜像。
              * 常规整数运算 a、b 同为整数，符号性读 ty */
     H_UN, /* 整数一元：负、按位取反、逻辑非。sub 取 HirBinOp，b 不用 */
     H_FBIN, /* 浮点二元：sub 取 HirBinOp。a、b 同为浮点 */

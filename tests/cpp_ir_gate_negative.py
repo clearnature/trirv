@@ -65,8 +65,6 @@ POS = {
     "ptr_step": ("int main() { int x = 0; int* p = &x; p += 1; p -= 1; return p == &x ? 3 : 1; }\n", 3),
     "logic": ("int main() { return (1 && 0) + (1 || 0); }\n", 1),
     "cval_local": ("int main() { int x = 1; int r = (x += 2); return r + x; }\n", 6),
-    "cval_call_base": ("int g = 1;\nint* getp() { return &g; }\n"
-                       "int main() { int r = (*getp() += 2); return r + g; }\n", 6),
     "new_arg": ("class D { public: D(int v) { m = v; } int m; };\nint use(int v) { return v; }\n"
                 "int main() { return use(new D(4)); }\n", 18),
     "ref_param": ("void inc(int& r) { r = r + 1; }\nint main() { int x = 1; inc(x); return x; }\n", 2),
@@ -85,8 +83,6 @@ POS = {
     "incdec_char": ("int main() { char c = 65; c++; return c; }\n", 66),
     "incdec_arrow": (CN + "int main() { C c; c.n = 1; C* p = &c; p->n++; return c.n; }\n", 2),
     "void_ret": ("void f() { return; }\nint main() { f(); return 6; }\n", 6),
-    "make_call": (V + "V make(int n) { V v; v.x = n; return v; }\n"
-                     "int main() { V r = make(4); return r.x; }\n", 4),
 }
 
 # 用例 = (标签, 源码, 正例名)。第四项可省略：mode 0 对同一份源码的结局类别
@@ -156,11 +152,8 @@ NEG = {
         ("(c.n += 2) 点号", CV_DOT, "cval_local"),
         ("(p->n += 2) 箭头", CV_ARROW, "cval_local"),
         ("(c.n += 2) 引用形参", CV_REF, "cval_local")]),
-    "解引用变量指针的值位置复合赋值（DEF-HIR-CVAL-DEREF-01）": (
-        "从严项：解引用的指针表达式就是变量名——发射器按 H_LOCAL 分支就地更新指针本身，"
-        "C 前端 HIR 路径同错（exit 21 对旧路径 6）；基址不是变量名的形态（*getp() += …）三路实测都对", [
-        ("(*p += 2)", "int main() { int x = 1; int* p = &x; int r = (*p += 2); return r + x; }\n",
-         "cval_call_base")]),
+    # 「解引用变量指针的值位置复合赋值（DEF-HIR-CVAL-DEREF-01）」已销：cc.c 发射器小批 ①（2026-12-20）
+    # 根修后门禁撤条款，形态迁入 tests/cpp_ir_dual.py 的值位置复合赋值矩阵（合成正例 21 条）。
     "值位置的赋值、new 等表达式种类": ("ir_gate_expr NK_ASSIGN（普通赋值）/ default 两处", [
         ("x = (y = 3)", "int main() { int x = 0; int y = 0; x = (y = 3); return x + y; }\n", "cval_local"),
         ("裸 new 语句", "class D { public: int m; };\nint main() { new D(); return 0; }\n", "new_arg",
@@ -204,10 +197,8 @@ NEG = {
          "incdec_arrow")]),
     "非 void 函数的空 return": ("ir_gate_return", [
         ("int main() { return; }", "int main() { return; }\n", "void_ret")]),
-    "聚合返回的调用直接 return": (
-        "从严项：发射器 H_S_RETURN 对 sret 调用直返 a0（DEF-HIR-RET-SRET-CALL-01，cc.c 待修）", [
-        ("return b.make(5)", V + "class B { public: V make(int n) { V v; v.x = n; return v; } };\n"
-         "V h(B& b) { return b.make(5); }\nint main() { B b; V r = h(b); return r.x; }\n", "make_call")]),
+    # 「聚合返回的调用直接 return」已销：cc.c 发射器小批 ②（2026-12-20）根修 DEF-HIR-RET-SRET-CALL-01
+    # 后门禁撤条款，形态迁入 tests/cpp_ir_dual.py 的 sret 返回矩阵（合成正例 11 条）。
     "指针作条件（装载器 T9 要求整数标量）": ("ir_gate_cond", [
         ("if (p)", "int main() { int x = 0; int* p = &x; if (p) return 1; return 0; }\n", "cond_int")]),
     "x ± 的右操作数提到了 x": ("g_self_update 的 op 面", [

@@ -470,8 +470,9 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
              * ty=左值对象类型；u.slot=__cmpd 槽 1 基（判据镜像 collect_decls 的
              * n->l->k!=N_VAR——解引用/成员等非 ID 左值都分配；声明序=源码序）；
              * var 左值 u.slot=0 不使用。
-             * 语句位置复合不进此支（下支 STORE+BIN 形态——指针目标须走 T0c-2
-             * 片 2b 的缩放通路，CADD 的 raw 发射不缩放）。 */
+             * 语句位置复合不进此支（下支 STORE+BIN 形态）。值位置的指针对象（`p += 1`、
+             * `*pp += 1`）由消费者 hr_emit_compound_raw 的通用路径按 pointee 缩放（cc.c 发射器
+             * 小批 ①，DEF-HIR-CVAL-PTR-01；此前 raw 发射不缩放，本处连带拒二级指针）。 */
             CType *cty;
             int a2, slot_id;
             if (o.lv != IRV_LOCAL && o.lv != IRV_ADDR && o.lv != IRV_DEREF) {
@@ -481,8 +482,11 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
             a2 = o.lv == IRV_LOCAL ? ir_use(f, &o) : o.id;
             if (e->a->k != NK_ID) {
                 /* 非平凡左值：__cmpd 槽（地址暂存，镜像 collect_decls）——
-                   槽类型 = ptr(左值对象)；节点 ty = 左值对象类型（镜像 nd->ty） */
-                if (!o.ty || type_kind(o.ty) == TY_PTR) {
+                   槽类型 = ptr(左值对象)；节点 ty = 左值对象类型（镜像 nd->ty）。
+                   o.ty 是解引用后的对象类型；对象本身是指针（`*pp += 1`）也放行——
+                   此前把「对象类型 == TY_PTR」当成缺注记拒掉，是节点 ty 契约没理清时的护栏
+                   （DEF-X1-CADD-TY-01），消费者缩放修好后撤除。 */
+                if (!o.ty) {
                     ir_fail("值位置复合赋值的解引用左值缺对象类型注记");
                     return ir_make(-1, IRV_RVAL, o.ty);
                 }
@@ -498,10 +502,14 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
             if (IR_FAILED) {
                 return ir_make(-1, IRV_RVAL, o.ty);
             }
+            /* DEF-X1-CADD-TY-01（2026-12-20）：节点 ty 与值类型都是左值对象类型（hir.h 契约）——
+             * 此前把槽类型 ptr(对象) 写在节点上：`(*p += 2)` 的 CADD 成了 ptr(int)，`(*cp += 2)`
+             * （char 对象）按整字装载存储而不走 char 的 LB/SB，`(*p += 2) + y` 把结果当指针算；
+             * 消费者改按 ty 判指针算术后直接错编（int 对象被按 9 缩放）。 */
             return ir_make(ir_node(f, strcmp(e->s, "+") == 0 ? "CADD" : "CSUB",
                                strcmp(e->s, "+") == 0 ? "-3" : "-4",
-                               ir_type_tok(cty), slot_id + 1, 0, a2, b, -1),
-                IRV_RVAL, cty);
+                               ir_type_tok(o.ty), slot_id + 1, 0, a2, b, -1),
+                IRV_RVAL, o.ty);
         }
         if (e->s) {
             /* 复合赋值（语句位置，全算子）：降级文本是 (la op= lb)，C 前端按 STORE(左值, BIN(op, 左值的值, 右值)) 降低——
