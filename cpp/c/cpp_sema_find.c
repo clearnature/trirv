@@ -60,22 +60,52 @@ CType *sema_find_member(Sema *S, const char *cname, const char *name) {
     return sema_find_member_owner(S, cname, name, &owner);
 }
 
-/* find_static_owner：沿位 0 链（static 面单链即可） */
+/* fso：类 cname 及其基子树里的静态成员，按名字查找的语义——本类声明即结果（隐藏基类的同名）；否则各直接基
+ * 各自递归查找，结果合并：一处 = 命中，多处 = 二义（中间基类的声明只算它那一处）。返回找到的处数。 */
+static int fso(Sema *S, const char *cname, const char *name,
+               char **owner_out, CType **ty_out, int depth) {
+    ClassInfo *ci;
+    int nhit = 0;
+
+    if (!cname || depth > S_MAX_CLASSES) return 0;
+    ci = find_ci_of(S, cname);
+    if (!ci) return 0;
+    for (int i = 0; i < ci->nstatics; i++) {
+        if (!strcmp(ci->statics[i].name, name)) {
+            *ty_out = ci->statics[i].ty;
+            *owner_out = ci->key;
+            return 1;
+        }
+    }
+    for (int b = 0; b < ci->nbases; b++) {
+        char *bown = NULL;
+        CType *bty = NULL;
+        int h = fso(S, ci->bases[b], name, &bown, &bty, depth + 1);
+
+        if (h == 0) continue;
+        if (nhit == 0) {
+            *owner_out = bown;
+            *ty_out = bty;
+        }
+        nhit += h;
+    }
+    return nhit;
+}
+
+/* find_static_owner：本类声明优先（隐藏基类的同名），再到各基子树里找；基类里多处同名 = E0 二义。
+ * DEF-MB-STATIC-OWNER-01（2026-12-20 段 38 审计）：此前「沿位 0 链（static 面单链即可）」——非位 0 基里
+ * 声明的静态成员，从派生类无限定 / 限定 / 对象访问都被误判成未声明（宿主正常）。单继承下查找序不变。 */
 CType *sema_find_static_owner(Sema *S, const char *cname, const char *name,
                               char **owner_out) {
-    const char *c = cname;
-    while (c) {
-        ClassInfo *ci = find_ci_of(S, c);
-        if (!ci) return NULL;
-        for (int i = 0; i < ci->nstatics; i++) {
-            if (!strcmp(ci->statics[i].name, name)) {
-                *owner_out = ci->key;
-                return ci->statics[i].ty;
-            }
-        }
-        c = ci->base;
-    }
-    return NULL;
+    int nhit;
+    CType *ty = NULL;
+    char *owner = NULL;
+
+    nhit = fso(S, cname, name, &owner, &ty, 0);
+    if (nhit > 1)
+        sema_error("E0", "静态成员二义（多基类同名——子集拒绝）");
+    if (owner_out) *owner_out = nhit ? owner : NULL;
+    return nhit ? ty : NULL;
 }
 
 /* find_method_owner：多基 DFS（声明序先序先得=遮蔽）；同层多参命中=E0 */

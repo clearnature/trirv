@@ -21,6 +21,8 @@
   DEF-EH-CM-DROP-01          catch 匹配 helper 的定长表超限静默丢条（定长表纪律；单继承即有）：匹配集 16 条满了再进
                              第 17 条被丢、该派生类的异常落到后面的臂；单个 try 的类引用臂 32 个满了第 33 个 helper
                              名不登记（降级 C 照写，链接期才报未定义）。两处都改前端硬报错，HARD_ERRORS 钉
+  DEF-MB-STATIC-OWNER-01     sema 静态成员查找只沿位 0 链：非位 0 基的静态成员从派生类访问被误拒（单继承即正常的
+                             无限定名 / 对象成员两种写法）；改按名字查找语义的全基递归，基类里多处同名 = E0 二义
 
 契约：每一例降级 C 必须被 trirv_cc 接受，且三面同值——
   ① VM exit == 手算期望（行尾注释是算式；入库前经宿主 clang++ 复核，手算错过的地方以宿主为准更正）；
@@ -582,6 +584,32 @@ CASES = [
      5),           # T ∪ K0..K14 = 16 条：抛 K14 命中首臂
     # 同族第二张定长表：单个 try 的类引用 catch 臂（cm_names[32]）。恰 32 个的正例；33 个的在 HARD_ERRORS。
     ("mv_catch_arms_exact32", _cm_arms(32), 31),
+    # DEF-MB-STATIC-OWNER-01（sema 误拒；「只沿位 0 链」同族）：sema_find_static_owner 只走 ci->base，非位 0 基里声明的
+    # 静态成员从派生类访问一律 E0（无限定名「未声明标识符」、对象成员「无成员」），宿主都给 7。两种写法各一例；
+    # 两个基类各有一个同名静态成员 = 二义，E0（REJECTS）。限定写法 VB::sb 在成员函数里另有独立缺口
+    # （DEF-SEMA-QUALSTATIC-METHOD-01：成员语境走不到限定静态分支），不在这组锁里。
+    ("mb_static_base1_unqual",
+     "class VA { public: static int sa; };\nclass VB { public: static int sb; };\n"
+     "class D : public VA, public VB { public: int g() { return sb; } };\n"
+     "int VA::sa = 1;\nint VB::sb = 7;\nint main() { D d; return d.g(); }\n",
+     7),
+    ("mb_static_base1_object",
+     "class VA { public: static int sa; };\nclass VB { public: static int sb; };\n"
+     "class D : public VA, public VB { };\n"
+     "int VA::sa = 1;\nint VB::sb = 7;\nint main() { D d; return d.sb; }\n",
+     7),
+    # 派生类自己的同名静态成员隐藏基类的（单继承下修复前后都是 9）：锁住「本类声明优先」不被全基 DFS 破坏。
+    ("mb_static_hides_base_control",
+     "class VB { public: static int sb; };\nclass D : public VB { public: static int sb; };\n"
+     "class E : public D { public: int g() { return sb; } };\n"
+     "int VB::sb = 7;\nint D::sb = 9;\nint main() { E e; return e.g(); }\n",
+     9),
+    # 中间基类隐藏了更深的基类（M : VB 都有 s；D : M, N）：M::s 隐藏 VB::s，只算一处，不二义。宿主 9。
+    ("mb_static_hidden_by_intermediate",
+     "class VB { public: static int s; };\nclass M : public VB { public: static int s; };\nclass N { public: int n; };\n"
+     "class D : public M, public N { public: int g() { return s; } };\n"
+     "int VB::s = 7;\nint M::s = 9;\nint main() { D d; return d.g(); }\n",
+     9),
 ]
 
 # X1 去向（X1-T2-b-1）：名字 → 必须仍拒收的原因。不在此表的用例 X1 必须放行。
@@ -637,6 +665,13 @@ REJECTS = [
      "class D : public VA, public VB { public: int fa() { return 10; } int fb() { return 20; } };\n"
      "int main() { D d; VB* pb = &d; VA* pa = dynamic_cast<VA*>(pb); return pa == 0 ? 0 : pa->fa(); }\n",
      "dynamic_cast 无关类型"),
+    # DEF-MB-STATIC-OWNER-01 的负例：两个基类各有一个同名静态成员、派生类自己不声明——查找结果二义。
+    # 修复前是误拒（「未声明标识符」，理由不对）；修复后必须是二义。宿主 clang++ 也判二义。
+    ("mb_static_base_ambiguous",
+     "class VB { public: static int s; };\nclass VC { public: static int s; };\n"
+     "class D : public VB, public VC { public: int g() { return s; } };\n"
+     "int VB::s = 7;\nint VC::s = 8;\nint main() { D d; return d.g(); }\n",
+     "静态成员二义"),
 ]
 
 # 降级 C 在宿主上运行所需的分配器桩（降级 C 里只有 __tri_new / __tri_delete 两个外部符号）
@@ -805,7 +840,7 @@ def main():
               (r.stderr or "").strip()[-200:])
 
     n_case = len(CASES)
-    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
+    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01 + DEF-MB-STATIC-OWNER-01）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
     return 0 if all(rows) else 1
 
 

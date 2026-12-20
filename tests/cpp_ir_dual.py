@@ -558,6 +558,11 @@ MB_SYNTH = [
     ("mv_typeid_deref", 3, 9, 132),
     ("mv_dcast_from_derived_to_base1", 20, 9, 133),
     ("mv_vroot_base0_nonvirtual", 20, 7, 84),
+    # DEF-MB-STATIC-OWNER-01（sema 误拒修复后的正例 + 两个「本类 / 中间基类隐藏」对照）：sema 层改动，两轨同源
+    ("mb_static_base1_unqual", 7, 5, 27),
+    ("mb_static_base1_object", 7, 4, 23),
+    ("mb_static_hides_base_control", 9, 5, 25),
+    ("mb_static_hidden_by_intermediate", 9, 6, 32),
 ]
 MB_SRC = {c[0]: c[1] for c in cpp_mode0_golden.CASES}
 SYNTH += [("多基 " + n, MB_SRC[n], e, nf, nn) for n, e, nf, nn in MB_SYNTH]
