@@ -50,10 +50,14 @@ typedef enum {
     H_INDEX, /* 数组元素地址：a 基址（指针），b 下标（整数），ty 是指向元素类型的指针 */
     H_MEMBER, /* 成员地址：a 基址（指向聚合体的指针），ty 是指向成员类型的指针，u.slot 是字节偏移 */
     H_BIN, /* 整数二元：sub 取 HirBinOp；私有编码 sub=-1 三目 / -2 rwcopy / -3 值位置复合赋值 +
-             * （CADD）/ -4 值位置复合赋值 -（CSUB）：a=左值地址节点（变量左值 = LOCAL 值节点 /
-             * SYM 地址节点，u.slot=0；非平凡左值 = 地址表达式，u.slot=__cmpd 槽 1 基）、b=右操作数、
-             * ty=左值对象类型（两个生产者同契约：解引用左值也是对象类型，不是指针）；发射器
-             * hr_emit_compound_raw = 旧路径 eval_store 的决策树镜像。
+             * （CADD）/ -4 值位置复合赋值 -（CSUB）/ -5 按位与 TAND / -6 按位或 TOR /
+             * -7 值位置普通赋值（a=左值地址节点、b=右值、ty=左值类型）/ -105..-112 复合赋值
+             * *= /= %%= &= |= ^= <<= >>=（发射器 hr_compound_bin_sub 还原 bin.sub）：
+             * a=左值地址节点（变量左值 = LOCAL 值节点 / SYM 地址节点，u.slot=0；非平凡左值 =
+             * 地址表达式，u.slot=__cmpd 槽 1 基）、b=右操作数、ty=左值对象类型（两个生产者同契约：
+             * 解引用左值也是对象类型，不是指针）；发射器 hr_emit_compound_raw = 旧路径 eval_store
+             * 的决策树镜像。注意 H_OP_AND / H_OP_OR 在 C 前端与 X1 文本（AND/OR）里是逻辑 && / ||
+             * 短路；按位 & / | 用 -5 / -6。
              * 常规整数运算 a、b 同为整数，符号性读 ty */
     H_UN, /* 整数一元：负、按位取反、逻辑非。sub 取 HirBinOp，b 不用 */
     H_FBIN, /* 浮点二元：sub 取 HirBinOp。a、b 同为浮点 */

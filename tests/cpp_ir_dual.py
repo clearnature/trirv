@@ -25,8 +25,8 @@
      - 生产者越界，三组，同一份源码 mode 0 必须能降级（否则负例是假的），mode 1 必须非零失败且不留下
        .c/.hir（禁止静默回退 C 文本）：
        OUT_OF_SCOPE   T0 之外的形态（异常、类类型成员、拷贝构造的初始化……），生产者自己不降；
-       GATE_FALLBACK  C 前端会回退旧路径的形态（成员/解引用上的复合赋值、x *= 2、x = f(x)、字面量乘法、
-                      c.n++、char/bool/指针的 ++、9 个实参、值位置的赋值……）——裁决器必须报出回退函数。
+       GATE_FALLBACK  C 前端会回退旧路径的形态（bool 的 ++、9 个实参、值位置的成员复合赋值……——
+                      W2.2-S9 起成员/解引用/引用的复合赋值与值位置普通赋值已放行迁入正例表）——裁决器必须报出回退函数。
                       这些形态在加门禁之前被生产者接受，其中 9 类两轨字节不同（p++ 还是错编：步长没缩放）；
        GATE_STRICTER  写明的从严项：C 前端不回退，但 --hir 装载器的校验或本批节点集不收——聚合体赋值
                       （H_S_COPY）、指针比较 / 指针作条件 / 指针作逻辑操作数（hir_verify T4/T9/T2）、
@@ -249,6 +249,23 @@ SYNTH = [
     ("bool 三目", "int main() { bool a = true; bool b = false; bool c = 1 ? a : b; return c ? 1 : 0; }", 1, 1, 20),
     ("char 逻辑", "int main() { char a = 1; char b = 0; int r = (a && b) + (a || b); return r; }", 1, 1, 24),
     ("全局复合赋值", "int g = 3; int main() { g += 1; g *= 2; return g; }", 8, 1, 15),
+    # W2.2-S9（2026-12-21）从 GATE_FALLBACK 迁入：语句位置复合赋值的成员 / 解引用 / 引用左值走 __cmpd
+    # 地址一次通道（H_BIN 复合节点 -3/-4/-105..-112 作 H_S_EVAL 子节点；4 例成员/引用复合、2 例解引用/引用、
+    # 1 例成员乘赋值）；值位置普通赋值走 H_BIN sub=-7。exit/fns/nodes 为迁移时实测（两轨逐字节相同）。
+    ("成员上的复合赋值", "class C { public: int n; void bump() { n += 1; } };\n"
+                        "int main() { C c; c.n = 5; c.bump(); return c.n; }", 6, 3, 27),
+    ("基址不是变量名的成员复合赋值", "class N { public: N* next; int v; };\n"
+     "int main() { N a; N b; a.next = &b; b.v = 5; a.next->v += 1; return a.next->v; }", 6, 2, 39),
+    ("指针成员上的复合赋值", "class C { public: int n; };\n"
+                            "int main() { C c; C* p = &c; c.n = 1; p->n += 3; return c.n; }", 4, 2, 27),
+    ("局部对象成员上的复合赋值", "class C { public: int n; };\n"
+                                "int main() { C c; c.n = 1; c.n += 3; return c.n; }", 4, 2, 23),
+    ("解引用左值的复合赋值", "void bump(int* p) { *p += 1; }\nint main() { int x = 1; bump(&x); return x; }",
+     2, 2, 15),
+    ("引用的复合赋值", "void bump(int& r) { r += 2; }\nint main() { int x = 1; bump(x); return x; }", 3, 2, 15),
+    ("成员上的乘赋值", "class C { public: int n; void dbl() { n *= 2; } };\n"
+                      "int main() { C c; c.n = 5; c.dbl(); return c.n; }", 10, 3, 27),
+    ("值位置的赋值", "int main() { int x = 0; int y = 0; x = (y = 3); return x + y; }", 6, 1, 18),
     ("析构循环 break", "class C { public: int v; C(int n) { v = n; } }; int main() { int s = 0; for (int i = 0; i < 4; ++i) { C c(i); if (i == 2) break; s += c.v; } return s; }", 1, 2, 41),
     ("析构 switch 臂", "class C { public: int v; C(int n) { v = n; } }; int main() { int a = 2; int s = 0; switch (a) { case 1: { C c(1); s = c.v; break; } case 2: { C c(5); s = c.v; break; } } return s; }", 5, 2, 52),
     ("循环内 return 带析构", "class C { public: int v; C(int n) { v = n; } }; int find(int t) { for (int i = 0; i < 5; ++i) { C c(i); if (c.v == t) return c.v; } return 0; } int main() { return find(3); }", 3, 3, 39),
@@ -748,23 +765,14 @@ OUT_OF_SCOPE = [
 # 2026-12-18 探针实测：前 11 条里带 ★ 的在加门禁之前被生产者接受且两轨字节不同（指针自增还是错编：步长没缩放）；
 # 其余几条当时碰巧字节相同，但那只是巧合，没有结构保证。
 GATE_FALLBACK = [
-    ("成员上的复合赋值 ★", "class C { public: int n; void bump() { n += 1; } };\n"
-                            "int main() { C c; c.n = 5; c.bump(); return c.n; }"),
-    # DEF-HIR-ASSIGN-HOLE-01（①，2026-12-18）修复后迁入本组：基址不是变量名的成员复合赋值，
-    # 此前 C 前端选件漏判（HIRFN 1 却字节不同）被登记为从严项；选件补上无条件排除后，
-    # C 前端与门禁一致拒绝，从严理由消失。
-    ("基址不是变量名的成员复合赋值（① 修复后两边一致拒绝）", "class N { public: N* next; int v; };\nint main() { N a; N b; "
-     "a.next = &b; b.v = 5; a.next->v += 1; return a.next->v; }"),
-    ("指针成员上的复合赋值 ★", "class C { public: int n; };\nint main() { C c; C* p = &c; c.n = 1; p->n += 3; return c.n; }"),
-    ("局部对象成员上的复合赋值 ★", "class C { public: int n; };\nint main() { C c; c.n = 1; c.n += 3; return c.n; }"),
-    ("解引用左值的复合赋值 ★", "void bump(int* p) { *p += 1; }\nint main() { int x = 1; bump(&x); return x; }"),
-    ("引用的复合赋值 ★", "void bump(int& r) { r += 2; }\nint main() { int x = 1; bump(x); return x; }"),
-    ("成员上的乘赋值 ★", "class C { public: int n; void dbl() { n *= 2; } };\nint main() { C c; c.n = 5; c.dbl(); return c.n; }"),
+    # W2.2-S9 迁出 8 条（成员 / 解引用 / 引用的复合赋值 ×5、成员乘赋值、值位置的赋值、基址不是变量名的
+    # 成员复合赋值）：C 前端放行地址一次通道与 H_BIN sub=-7 之后，门禁镜像同批放行、已在正例表实测。
+    # DEF-HIR-ASSIGN-HOLE-01（①，2026-12-18）：基址不是变量名的成员复合赋值在 S9 前与门禁一致拒绝；
+    # S9 起两边一致放行（已迁入正例表）。
     ("bool 局部的 ++", "int main() { bool b = true; b++; return b; }"),
     ("9 个实参的调用 ★", "int f(int a, int b, int c, int d, int e, int g, int h, int i, int j) {"
                            " return a + b + c + d + e + g + h + i + j; }\n"
                            "int main() { return f(1, 2, 3, 4, 5, 6, 7, 8, 9); }"),
-    ("值位置的赋值 ★", "int main() { int x = 0; int y = 0; x = (y = 3); return x + y; }"),
     # DEF-X1-GATE-CVALMEMBER-01（机制② 判据枚举核出，2026-12-20）：成员左值的值位置复合赋值——门禁此前把
     # NK_MEMBER 交给 g_value，成员名查不到帧槽被当成全局放行，但 C 前端对这种降级 C 回退（HIRFN 0），
     # 两轨字节相同只是巧合。箭头 / 点号 / 引用形参三种接收者写法同一形态。

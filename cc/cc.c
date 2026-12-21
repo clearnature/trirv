@@ -13593,7 +13593,9 @@ static int hir_expr_tree(Node *n){
                  || !strcmp(op,"/")||!strcmp(op,"%");
         int cmp = hir_cmp_op(op)>=0;
         int logic = !strcmp(op,"&&")||!strcmp(op,"||");
-        if(!arith&&!cmp&&!logic) return 0;
+        int bit = !strcmp(op,"&")||!strcmp(op,"|")||!strcmp(op,"^")
+               || !strcmp(op,"<<")||!strcmp(op,">>");
+        if(!arith&&!cmp&&!logic&&!bit) return 0;
         if(logic){
             /* F3-a 第十六片 SMALL-1：&& / || 短路。旧路径 eval_bin 的整数侧发射
              * （SLTU 真值 + 分支 + 落 0/1）逐条镜像；浮点真值（emit_ftruth）与复数
@@ -13752,7 +13754,7 @@ static int hir_assign_stmt_ok(Node *as){
          * 链式成员（p->next->v += 1）与调用基址（getp()->v += 5）此前判走 HIR 却字节不同
          * （X1-T0b-2 审计与本子批探针实测：1351/1355、1089/1109）。与 DEREF/INDEX 两支的
          * 无条件排除同口径；显式自赋值（rhs 左因子是独立解析的节点，指针不等）不受影响。 */
-        if(as->r->k==N_BIN&&as->r->l==as->l) return 0;
+        if(as->r->k==N_BIN&&as->r->l==as->l&&!as->strsym) return 0;   /* W2.2-S9：复合赋值走 __cmpd 地址一次通道（须有槽） */
         if(as->r->k==N_NUM) return hir_leaf_ok(as->r);
         if(as->r->k==N_CALL) return hir_call_fast_ok(as->r);
         return hir_expr_tree(as->r);
@@ -13771,7 +13773,7 @@ static int hir_assign_stmt_ok(Node *as){
         }
         if(!hir_scalar_word(lt)) return 0;
         if(!as->l->e||!hir_expr_tree(as->l->e)) return 0;
-        if(as->r->k==N_BIN&&as->r->l==as->l) return 0;
+        if(as->r->k==N_BIN&&as->r->l==as->l&&!as->strsym) return 0;   /* W2.2-S9：复合赋值走 __cmpd 地址一次通道（须有槽） */
         if(as->r->k==N_NUM) return hir_leaf_ok(as->r);
         if(as->r->k==N_CALL) return hir_call_fast_ok(as->r);
         return hir_expr_tree(as->r);
@@ -13783,7 +13785,7 @@ static int hir_assign_stmt_ok(Node *as){
          * 「地址只求一次」帧槽通道，同 SMALL-2 口径仍回退。 */
         Type *lt=expr_type_adt(as->l);
         if(!lt||!hir_scalar_word(lt)) return 0;
-        if(as->r->k==N_BIN&&as->r->l==as->l) return 0;
+        if(as->r->k==N_BIN&&as->r->l==as->l&&!as->strsym) return 0;   /* W2.2-S9：复合赋值走 __cmpd 地址一次通道（须有槽） */
         if(!hir_expr_tree(as->l)) return 0;
         if(as->r->k==N_NUM) return hir_leaf_ok(as->r);
         if(as->r->k==N_CALL) return hir_call_fast_ok(as->r);
@@ -13927,9 +13929,58 @@ static int hir_expr_tree(Node *n);   /* 前置 */
 /* test66 小批：值位置复合赋值判据——解析器把 a+=b 无条件解糖成 a = a+b 且左值节点
  * 共享指针（parse_assign 的 x->l=l 复用），故形态 = 自引用普通赋值（n->r->l == n->l
  * 指针恒等，覆盖 var 与 deref 两侧）；*= / /= / %= 值位置不在本批（honest scope）。 */
+/* W2.2-S9：值位置普通赋值（`(d[i] = s[i])`、链式 `a = b = 0`）的准入——左值面与语句赋值同口径
+ * （局部/全局标量、解引用、下标、成员；volatile/static/VLA/聚合体拒），右值走一般表达式树。 */
+static int hir_assign_val_ok(Node *as){
+    Type *lt;
+    if(!as||as->k!=N_ASSIGN||!as->l||!as->r) return 0;
+    if(as->l->k==N_MEMBER){
+        Type *mt=expr_type_adt(as->l);
+        if(!mt||!hir_scalar_word(mt)) return 0;
+        if(as->l->arrow){ if(!hir_expr_tree(as->l->l)) return 0; }
+        else if(as->l->l->k==N_MEMBER&&!as->l->l->arrow){
+            if(!hir_dot_chain_ok(as->l->l)) return 0;
+        } else if(as->l->l->k==N_INDEX&&hir_index_addr_ok(as->l->l)){ }
+        else {
+            Global *g;
+            if(as->l->l->k!=N_VAR) return 0;
+            { LocVar *lv=findloc(as->l->l->s);
+              if(lv){
+                  if(!lv->adt||type_kind(lv->adt)!=TY_STRUCT||!lv->spilled) return 0;
+              } else {
+                  g=global_find(as->l->l->s);
+                  if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return 0;
+              } }
+        }
+        return hir_expr_tree(as->r);
+    }
+    if(as->l->k==N_DEREF){
+        lt=expr_type_adt(as->l);
+        if(!lt||!hir_scalar_word(lt)) return 0;
+        if(!as->l->e||!hir_expr_tree(as->l->e)) return 0;
+        return hir_expr_tree(as->r);
+    }
+    if(as->l->k==N_INDEX){
+        lt=expr_type_adt(as->l);
+        if(!lt||!hir_scalar_word(lt)) return 0;
+        if(!hir_expr_tree(as->l)) return 0;
+        return hir_expr_tree(as->r);
+    }
+    if(as->l->k!=N_VAR) return 0;
+    { LocVar *v=findloc(as->l->s);
+      if(v){
+          if(v->is_static||v->is_vla||!v->adt) return 0;
+          if(!hir_scalar_word(v->adt)||type_is_volatile(v->adt)) return 0;
+          return hir_expr_tree(as->r);
+      } }
+    { Global *g=global_find(as->l->s);
+      if(!g||!g->adt) return 0;
+      if(!hir_scalar_word(g->adt)||type_is_volatile(g->adt)) return 0;
+      return hir_expr_tree(as->r); }
+}
 static int hir_compound_val_ok(Node *e){
     if(!e||e->k!=N_ASSIGN||!e->l||!e->r) return 0;
-    if(e->r->k!=N_BIN||e->r->l!=e->l) return 0;
+    if(e->r->k!=N_BIN||e->r->l!=e->l) return hir_assign_val_ok(e);   /* W2.2-S9：值位置普通赋值 */
     if(strcmp(e->r->s,"+")&&strcmp(e->r->s,"-")) return 0;
     if(!hir_compound_lv_ok(e->l)) return 0;
     return hir_expr_tree(e->r->r);
@@ -14169,6 +14220,59 @@ static HirNode *hir_lvalue_addr(Node *lv, HirCtx *hc){
     return NULL;
 }
 
+/* W2.2-S9（含 S7）：二元运算符 → H_BIN 子码（低位深助手：位运算 & / | 用表达式私有码 -5 / -6，
+ * H_OP_AND/OR 保留给短路 && / ||，与 X1 文本 AND/OR 同；^ / << / >> 用既有 H_OP_XOR / SHL / SHR）。 */
+static int hr_bin_sub(const char *s){
+    if(!s) return H_OP_MOD;
+    if(!strcmp(s,"+")) return H_OP_ADD;
+    if(!strcmp(s,"-")) return H_OP_SUB;
+    if(!strcmp(s,"*")) return H_OP_MUL;
+    if(!strcmp(s,"/")) return H_OP_DIV;
+    if(!strcmp(s,"&&")) return H_OP_AND;
+    if(!strcmp(s,"||")) return H_OP_OR;
+    if(!strcmp(s,"&")) return -5;
+    if(!strcmp(s,"|")) return -6;
+    if(!strcmp(s,"^")) return H_OP_XOR;
+    if(!strcmp(s,"<<")) return H_OP_SHL;
+    if(!strcmp(s,">>")) return H_OP_SHR;
+    return H_OP_MOD;
+}
+/* W2.2-S9：复合赋值的 H_BIN 私有编码（-HirBinOp 式）：-3 += / -4 -=（既有），
+ * -105 *= / -106 /= / -107 %%= / -108 &=（TAND）/ -109 |=（TOR）/ -110 ^= / -111 <<= / -112 >>=。
+ * 发射器 hr_emit_compound_raw 按本表还原 bin.sub（位运算 TAND/TOR 的表达式码是 -5/-6）。 */
+static int hr_compound_sub(const char *op){
+    if(!op) return 0;
+    if(!strcmp(op,"+")) return -3;
+    if(!strcmp(op,"-")) return -4;
+    if(!strcmp(op,"*")) return -105;
+    if(!strcmp(op,"/")) return -106;
+    if(!strcmp(op,"%%")) return -107;
+    if(!strcmp(op,"&")) return -108;
+    if(!strcmp(op,"|")) return -109;
+    if(!strcmp(op,"^")) return -110;
+    if(!strcmp(op,"<<")) return -111;
+    if(!strcmp(op,">>")) return -112;
+    return 0;
+}
+/* W2.2-S9：复合赋值值节点（语句位置与值位置共用）。非平凡左值（成员/解引用/下标）用
+ * collect_decls 分配的 __cmpd 槽（strsym 1 基）——发射器地址恰一次 + 两侧经槽，镜像旧
+ * eval_store 的地址一次通道；变量左值 u.slot=0。 */
+static HirNode *hr_compound_node(Node *e, HirCtx *hc){
+    int sub=hr_compound_sub(e->r->s);
+    HirNode *lv, *b, *nd;
+    if(!sub) return NULL;
+    if(e->l->k!=N_VAR&&!e->strsym) return NULL;
+    lv=hir_lvalue_addr(e->l,hc);
+    if(!lv) return NULL;
+    b=hr_lower(e->r->r,hc);
+    if(!b) return NULL;
+    nd=hir_new(hc,H_BIN);
+    if(!nd) return NULL;
+    nd->sub=sub; nd->a=lv; nd->b=b;
+    nd->ty=expr_type_adt(e->l);
+    nd->u.slot=e->strsym;
+    return nd;
+}
 static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
     HirNode *seq=NULL;
     for(;e;e=e->els){
@@ -14208,6 +14312,12 @@ static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
                 } else return NULL;
                 sn=hir_stmt(hc,H_S_COPY,dst,src,NULL);
                 if(!sn) return NULL;
+            } else if(e->l->k!=N_VAR&&e->r&&e->r->k==N_BIN&&e->r->l==e->l){
+                /* W2.2-S9：非平凡左值的语句位置复合赋值——镜像 eval_store 地址一次通道
+                 * （collect_decls 的 __cmpd 槽）；复合节点作值求值、结果丢弃。 */
+                HirNode *cn=hr_compound_node(e,hc);
+                if(!cn) return NULL;
+                sn=hir_stmt(hc,H_S_EVAL,cn,NULL,NULL);
             } else {
                 loc=hir_lvalue_addr(e->l,hc);    /* 局部变量或成员左值（地址） */
                 if(!loc) return NULL;
@@ -14412,6 +14522,44 @@ static int hr_emit_expr(HirNode *n);
  *     走 eval_bin 的缩放分支）；另 cv1 的大常量进临时而非常量池、收口 TDN=0 而非 d1。
  * raw 纪律 = 就地更新 + 返回自然寄存器；value 纪律 = raw（hr_emit_compound_val）。
  * 逐形态镜像探针见 x1-m4-03-recon.md §九；矩阵红锁 = hir_dual cmpnd_val_*。 */
+static int hr_is_compound_sub(int sub){
+    return sub==-3||sub==-4||(sub<=-105&&sub>=-112);
+}
+static int hr_compound_bin_sub(int sub){
+    if(sub==-3) return H_OP_ADD;
+    if(sub==-4) return H_OP_SUB;
+    switch(sub){
+    case -105: return H_OP_MUL;
+    case -106: return H_OP_DIV;
+    case -107: return H_OP_MOD;
+    case -108: return -5;
+    case -109: return -6;
+    case -110: return H_OP_XOR;
+    case -111: return H_OP_SHL;
+    default:   return H_OP_SHR;
+    }
+}
+static int hr_word_to_ll(HirWord w,long long *out){
+    if(w.hi) return 0;
+    if(!w.neg){
+        if(w.lo>9223372036854775807ULL) return 0;
+        *out=(long long)w.lo; return 1;
+    }
+    if(w.lo>9223372036854775808ULL) return 0;
+    if(w.lo==9223372036854775808ULL) *out=(-9223372036854775807LL-1);
+    else *out=-(long long)w.lo;
+    return 1;
+}
+/* HIR 侧的 node_const_int 镜像：H_CONST（非 sizeof 折叠）或 H_UN NEG(H_CONST)。 */
+static int hr_const_int_node(HirNode *n,long long *out){
+    HirNode *a;
+    if(!n) return 0;
+    if(n->op==H_CONST&&n->sub!=-1) return hr_word_to_ll(n->u.w,out);
+    if(n->op!=H_UN||n->sub!=H_OP_NEG) return 0;
+    a=n->a;
+    if(!a||a->op!=H_CONST||a->sub==-1) return 0;
+    { long long v; if(!hr_word_to_ll(a->u.w,&v)) return 0; *out=-v; return 1; }
+}
 static int hr_emit_compound_raw(HirNode *n){
     HirNode *lv=n->a;
     Type *oty=n->ty?n->ty:slot_int_t();          /* 左值对象类型 */
@@ -14419,9 +14567,11 @@ static int hr_emit_compound_raw(HirNode *n){
     HirNode ld, bin, sl;                          /* 合成节点：栈上构造，不进 HIR 文本 */
     int v, d1;
     /* ① 捷径面：寄存器常驻的变量左值 × 非指针对象（legacy 的 !tg->spilled && !type_is_ptr_t） */
-    if(lv->op==H_LOCAL && n->u.slot==0){
+    if((n->sub==-3||n->sub==-4)&&lv->op==H_LOCAL&&n->u.slot==0){
         LocVar *w=&CG.LOC[lv->u.slot];
-        if(!w->spilled && !(w->adt && type_is_ptr_t(w->adt))){
+        int scr=0;
+        if(!w->spilled&&!(w->adt&&type_is_ptr_t(w->adt))) scr=1;
+        if(scr){
             /* cv0/cv2：寄存器常驻——rhs 先求值（当前水位），就地 ADDI/ADD。
              * 常量 rhs：|c| ≤ 1093 → ADDI（-= 取负后相加）；越界常量与非常量同走 BIN 形。 */
             if(n->b->op==H_CONST && n->b->sub!=-1){
@@ -14442,7 +14592,7 @@ static int hr_emit_compound_raw(HirNode *n){
     memset(&bin,0,sizeof bin);
     memset(&sl,0,sizeof sl);
     ld.op=H_LOAD; ld.ty=oty;
-    bin.op=H_BIN; bin.sub=(n->sub==-3)?H_OP_ADD:H_OP_SUB;
+    bin.op=H_BIN; bin.sub=hr_compound_bin_sub(n->sub);
     bin.a=&ld; bin.b=n->b; bin.ty=oty;
     if(n->u.slot>=1){
         /* 非平凡左值：地址恰一次 → 存 __cmpd 槽 → 释放地址临时（CG.TDN=d0）→ 两侧经槽。
@@ -14476,7 +14626,153 @@ static int hr_emit_compound_raw(HirNode *n){
         store_glob(v, g);
     }
     CG.TDN=d1;                                 /* 丢弃地址临时，保留值（legacy 同序） */
+    if(oty&&type_kind(oty)==TY_BITINT){
+        if(!in_tpool(v)){ int c=tacq(); emit_ri("ADDI",c,v,0); v=c; }
+        bitint_canon_t(oty,v);
+    }
     v=bool_canon_value(oty, v);
+    return v;
+}
+
+/* W2.2-S9：值位置普通赋值（H_BIN sub=-7）的发射器——镜像旧 eval_store 的 N_ASSIGN：
+ * 目标驱动捷径（局部常驻寄存器 × 非指针对象：常量 / x=x±c / x=x*c / x=x±y / x=另一常驻 var）→
+ * 通用路径（v=eval(rhs); d1=TDN; 整浮转换; 按左值种类存储; TDN=d1; bitint/bool 归一; return v）。
+ * 左值节点 a：H_LOCAL（局部，含落栈）/ H_SYM（全局）/ 其余为地址表达式（H_MEMBER/H_INDEX/指针值）。 */
+static int hr_assign_rsafe(int op){
+    switch(op){
+    case H_LOCAL: case H_SYM: case H_CONST: case H_BIN: case H_CALL:
+    case H_LOAD: case H_UN: case H_CONV: case H_INDEX: case H_MEMBER:
+        return 1;
+    default: return 0;
+    }
+}
+static int hr_emit_assign_val(HirNode *n){
+    Type *lvty=n->ty?n->ty:slot_int_t();
+    HirNode *lv=n->a, *rhs=n->b, *ra, *rb;
+    int v, d1, direct_local=0, direct_global=0, rop, is_bin;
+    Global *dg=NULL;
+    if(lv->op==H_LOCAL&&lv->ty==lvty) direct_local=1;
+    if(lv->op==H_SYM){
+        dg=global_find(lv->u.symref->name);
+        if(dg&&dg->adt==lvty){
+            if(lv->ty&&type_base(lv->ty)==lvty){
+                if(type_kind(dg->adt)!=TY_ARRAY) direct_global=1;
+            }
+        }
+    }
+    rop=rhs->op;
+    ra=rhs->a; rb=rhs->b;
+    is_bin=0; if(rop==H_BIN) is_bin=1;
+    if(direct_local){
+        LocVar *tg=&CG.LOC[lv->u.slot];
+        int ok=0;
+        if(tg){
+            if(!tg->spilled&&tg->reg>0&&!type_is_ptr_t(lvty)) ok=1;
+        }
+        if(ok){
+            int fast_int_ok=1, rsame=0, bconst=0;
+            if(lvty&&type_is_float_t(lvty)) fast_int_ok=0;
+            if(is_bin&&rb&&type_is_float_t(rb->ty)) fast_int_ok=0;
+            if(is_bin&&ra&&ra->op==H_LOCAL&&ra->u.slot==lv->u.slot) rsame=1;
+            if(is_bin&&rb&&rb->op==H_CONST&&rb->sub!=-1) bconst=1;
+            if(rop==H_CONST&&rhs->sub!=-1){
+                int rf=0, lf=type_is_float_t(lvty);
+                if(rhs->ty) rf=type_is_float_t(rhs->ty);
+                if(rhs->ty&&rf!=lf&&!type_is_complex_t(lvty)){
+                    int d0=CG.TDN, tmp=tacq();
+                    load_imm128(tmp,hr_wide_of(rhs->u.w));
+                    { int cv=emit_fcvt_raw(tmp,lf?1:0,d0);
+                      if(cv!=tg->reg) emit_ri("ADDI",tg->reg,cv,0); }
+                    CG.TDN=0;
+                    return tg->reg;
+                }
+                load_imm128(tg->reg,hr_wide_of(rhs->u.w));
+                return tg->reg;
+            }
+            if(fast_int_ok&&is_bin&&rsame&&bconst){
+                long long c;
+                int sub=rhs->sub;
+                if((sub==H_OP_ADD||sub==H_OP_SUB)&&hr_word_to_ll(rb->u.w,&c)){
+                    if(sub==H_OP_SUB) c=-c;
+                    if(c>=-1093&&c<=1093){
+                        emit_ri("ADDI",tg->reg,tg->reg,(int)c);
+                        return tg->reg;
+                    }
+                }
+                if(sub==H_OP_MUL&&hr_word_to_ll(rb->u.w,&c)){
+                    if(c!=0&&c!=1&&c!=-1&&mul_chain_cost(c)<=12){
+                        int t=tacq();
+                        mul_const_into(t,tg->reg,c<0?-c:c);
+                        if(c<0) emit_rr("SUB",t,ZERO,t);
+                        emit_ri("ADDI",tg->reg,t,0);
+                        CG.TDN=0;
+                        return tg->reg;
+                    }
+                }
+            }
+            if(fast_int_ok&&is_bin&&rsame&&rb){
+                int sub=rhs->sub;
+                if(sub==H_OP_ADD||sub==H_OP_SUB){
+                    int b=hr_emit_expr(rb);
+                    emit_rr(sub==H_OP_ADD?"ADD":"SUB",tg->reg,tg->reg,b);
+                    CG.TDN=0;
+                    return tg->reg;
+                }
+            }
+            if(rop==H_LOCAL){
+                LocVar *sv=&CG.LOC[rhs->u.slot];
+                int tm=0, arr=0;
+                if(sv){
+                    int rf=0, lf=0;
+                    if(rhs->ty) rf=type_is_float_t(rhs->ty);
+                    if(lvty) lf=type_is_float_t(lvty);
+                    if(rf!=lf) tm=1;
+                    if(type_is_complex_t(lvty)||type_is_complex_t(rhs->ty)) tm=0;
+                    if(type_kind(lvty)==TY_PTR||type_kind(lvty)==TY_ARRAY) tm=0;
+                    if(sv->adt&&type_kind(sv->adt)==TY_ARRAY) arr=1;
+                    if(!tm&&!arr&&!sv->spilled&&sv->reg>0){
+                        if(sv->reg!=tg->reg) emit_ri("ADDI",tg->reg,sv->reg,0);
+                        return tg->reg;
+                    }
+                }
+            }
+        }
+    }
+    v=hr_emit_expr(rhs);
+    d1=CG.TDN;
+    {
+        Type *rt=rhs->ty;
+        int rf=0, lf=0, rsafe;
+        if(rt) rf=type_is_float_t(rt);
+        if(lvty) lf=type_is_float_t(lvty);
+        rsafe=hr_assign_rsafe(rop);
+        if(rf!=lf&&lvty&&rsafe){
+            int conv=1;
+            if(type_is_complex_t(lvty)||type_is_complex_t(rt)) conv=0;
+            if(type_kind(lvty)==TY_PTR||type_kind(lvty)==TY_ARRAY) conv=0;
+            if(conv){
+                if(type_kind(lvty)==TY_BOOL) v=emit_ftruth(v,d1);
+                else v=emit_fcvt_raw(v,lf?1:0,d1);
+            }
+        }
+    }
+    if(direct_local){
+        LocVar *l=&CG.LOC[lv->u.slot];
+        if(l->spilled) store_off(v,8,l->off,l->adt);
+        else if(l->reg!=v) emit_ri("ADDI",l->reg,v,0);
+    } else if(direct_global){
+        if(!dg){ fprintf(stderr,"trirv_cc: internal: HIR 赋值全局缺失\n"); exit(1); }
+        store_glob(v,dg);
+    } else {
+        int pa=hr_emit_expr(lv);
+        store_mem(v,pa,0,lvty);
+    }
+    CG.TDN=d1;
+    if(lvty&&type_kind(lvty)==TY_BITINT){
+        if(!in_tpool(v)){ int c=tacq(); emit_ri("ADDI",c,v,0); v=c; }
+        bitint_canon_t(lvty,v);
+    }
+    v=bool_canon_value(lvty,v);
     return v;
 }
 
@@ -14706,7 +15002,7 @@ static int hr_emit_store_stmt(HirNode *n){
            && (n->b->sub==H_OP_ADD||n->b->sub==H_OP_SUB)
            && n->b->a->op==H_LOCAL&&n->b->a->u.slot==n->a->u.slot){
             HirNode *rhs=n->b->b;               /* 镜像 eval_store 的 x=x±c / x=x±y 捷径 */
-            if(rhs->op==H_BIN&&(rhs->sub==-3||rhs->sub==-4)){
+            if(rhs->op==H_BIN&&hr_is_compound_sub(rhs->sub)){
                 /* test66 小批：复合 rhs（s += (k+=10)）——raw 更新内层后就地 ADD 外层（cv2） */
                 int kb=hr_emit_compound_raw(rhs);
                 emit_rr(hr_bin_insn(n->b->sub),v->reg,v->reg,kb);
@@ -15087,9 +15383,13 @@ static int hr_emit_expr(HirNode *n){
     }
     if(n->op==H_BIN||n->op==H_ICMP){
         int d0=CG.TDN;
-        if(n->op==H_BIN&&(n->sub==-3||n->sub==-4)){
-            /* test66 小批：值位置复合赋值——value 纪律（raw + dstof） */
+        if(n->op==H_BIN&&hr_is_compound_sub(n->sub)){
+            /* test66 小批：值位置复合赋值——value 纪律（raw + dstof）；W2.2-S9 扩到其余运算符 */
             return hr_emit_compound_val(n);
+        }
+        if(n->op==H_BIN&&n->sub==-7){
+            /* W2.2-S9：值位置普通赋值（H_BIN sub=-7） */
+            return hr_emit_assign_val(n);
         }
         if(n->op==H_BIN&&n->sub==-2){
             /* F3-a-31 ADDR-DEREF：镜像旧 addr_of N_DEREF 的 rwcopy(eval(e))——常驻寄存器要拷进
@@ -15153,11 +15453,37 @@ static int hr_emit_expr(HirNode *n){
             return d;
         }
         /* test66 小批：复合节点作 BIN 操作数 = raw 纪律（legacy eval 通道，cv2 实证） */
-        int a=(n->a->op==H_BIN&&(n->a->sub==-3||n->a->sub==-4))?hr_emit_compound_raw(n->a):hr_emit_expr(n->a);
-        int b=(n->b->op==H_BIN&&(n->b->sub==-3||n->b->sub==-4))?hr_emit_compound_raw(n->b):hr_emit_expr(n->b);
+        int a=(n->a->op==H_BIN&&hr_is_compound_sub(n->a->sub))?hr_emit_compound_raw(n->a):hr_emit_expr(n->a);
+        int b=(n->b->op==H_BIN&&hr_is_compound_sub(n->b->sub))?hr_emit_compound_raw(n->b):hr_emit_expr(n->b);
         { int pr=hr_emit_ptrarith(n,a,b,d0); if(pr>=0) return pr; }
         int d=in_tpool(a)?a:(in_tpool(b)?b:tacq());
         if(d!=CG.TPOOL[d0]){ emit_ri("ADDI",CG.TPOOL[d0],d,0); d=CG.TPOOL[d0]; }
+        if(n->op==H_BIN&&(n->sub==H_OP_SHL||n->sub==H_OP_SHR)){
+            /* W2.2-S9（S7）：三值本征移位——镜像 eval_bin：常量走 emit_shl_k / emit_shr_k，变量走
+             * SLL / SRA（无符号 SRL）；有符号性只看左操作数（type_is_uint_t(lt)）。 */
+            int uns=type_is_uint_t(n->a?n->a->ty:NULL);
+            int isl=(n->sub==H_OP_SHL);
+            long long k;
+            if(hr_const_int_node(n->b,&k)){
+                if(k<0){ fprintf(stderr,"UNSUPPORTED: 移位量为负 %lld（C 语义未定义）\n",k); exit(2); }
+                if(k>4096){ fprintf(stderr,"UNSUPPORTED: 移位量 %lld 过大\n",k); exit(2); }
+                if(isl) emit_shl_k(d,a,k); else emit_shr_k(d,a,k,uns);
+            } else {
+                if(isl) emit_rr("SLL",d,a,b);
+                else emit_rr(uns?"SRL":"SRA",d,a,b);
+            }
+            bitint_canon_t(n->a?n->a->ty:NULL,d);
+            CG.TDN=d0+1;
+            return d;
+        }
+        if(n->op==H_BIN&&(n->sub==-5||n->sub==-6||n->sub==H_OP_XOR)){
+            /* W2.2-S9（S7）：三值本征位运算 TAND(min)/TOR(max)/XOR(mod-3 加)，单条直发 */
+            emit_rr(n->sub==-5?"TAND":n->sub==-6?"TOR":"XOR",d,a,b);
+            { Type *brt=bitint_result_t(n->a?n->a->ty:NULL,n->b?n->b->ty:NULL);
+              if(brt) bitint_canon_t(brt,d); }
+            CG.TDN=d0+1;
+            return d;
+        }
         {   /* 符号性按两操作数类型（镜像 eval_bin 的 uns = type_is_uint_t(lt)||type_is_uint_t(rt)）：
              * 无符号除法/取模用 DIVU/REMU，比较用 SLTU。 */
             int uns=type_is_uint_t(n->a?n->a->ty:NULL)||type_is_uint_t(n->b?n->b->ty:NULL);
@@ -15325,23 +15651,23 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         nd->u.slot=(int)n->numw;
         return nd;
     }
-    if(n->k==N_ASSIGN&&n->r&&n->r->k==N_BIN&&n->r->l==n->l
-       &&(!strcmp(n->r->s,"+")||!strcmp(n->r->s,"-"))){
-        /* test66 小批：值位置自引用赋值（解析器解糖的复合赋值；n->r->l==n->l 共享
-         * 节点指针）→ H_BIN sub=-3(+)/-4(-)（a=左值节点——hir_lvalue_addr 同
-         * H_INCDEC 取址面；b=只取 BIN 的右操作数；ty=左值对象类型）。
-         * 语句位置自更新由 hir_expr_chain_lower 落 H_S_STORE（BIN 包裹形态），不进此支。 */
-        HirNode *lv=hir_lvalue_addr(n->l,hc), *b, *nd;
+    if(n->k==N_ASSIGN&&n->r&&n->r->k==N_BIN&&n->r->l==n->l){
+        /* W2.2-S9：值位置复合赋值（自引用解糖形态）→ H_BIN 复合节点（运算符私有码见 hr_compound_sub）。 */
+        return hr_compound_node(n,hc);
+    }
+    if(n->k==N_ASSIGN){
+        /* W2.2-S9：值位置普通赋值（`(d[i] = s[i])`、链式 `a = b = 0`）→ H_BIN sub=-7：
+         * a=左值地址节点（H_LOCAL/H_SYM/H_MEMBER/H_INDEX/指针值），b=右值；ty=左值类型。 */
+        Type *lvty=expr_type_adt(n->l);
+        HirNode *lv, *rhs, *nd;
+        if(!lvty||type_is_rec_t(lvty)||!n->r) return NULL;
+        lv=hir_lvalue_addr(n->l,hc);
         if(!lv) return NULL;
-        if(n->l->k!=N_VAR && !n->strsym) return NULL;   /* 非平凡左值须有 __cmpd 槽（collect_decls 分配） */
-        b=hr_lower(n->r->r,hc);
-        if(!b) return NULL;
+        rhs=hr_lower(n->r,hc);
+        if(!rhs) return NULL;
         nd=hir_new(hc,H_BIN);
         if(!nd) return NULL;
-        nd->sub=!strcmp(n->r->s,"+")?-3:-4;
-        nd->a=lv; nd->b=b;
-        nd->ty=expr_type_adt(n->l);
-        nd->u.slot=n->strsym;                    /* 1 基 __cmpd 槽（var 左值 = 0，不使用） */
+        nd->sub=-7; nd->a=lv; nd->b=rhs; nd->ty=lvty; nd->u.slot=0;
         return nd;
     }
     if(n->k==N_UN){
@@ -15593,9 +15919,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
             return cnode;
         }
         {
-            int sub = !strcmp(n->s,"+")?H_OP_ADD:!strcmp(n->s,"-")?H_OP_SUB:
-                      !strcmp(n->s,"*")?H_OP_MUL:!strcmp(n->s,"/")?H_OP_DIV:
-                      !strcmp(n->s,"&&")?H_OP_AND:!strcmp(n->s,"||")?H_OP_OR:H_OP_MOD;
+            int sub=hr_bin_sub(n->s);
             HirNode *bnode=hir_bin(hc,sub,a,b);
             if(bnode) bnode->ty=expr_type_adt(n);   /* 结果类型按常用算术转换（hir_bin 只填 a->ty，混符号时会错） */
             return bnode;
@@ -16570,6 +16894,14 @@ static int hirl_node_sub(int op, const char *s, int *out){
         if(!strcmp(s, "-2")){ *out = -2; return 1; }
         if(!strcmp(s, "CADD") || !strcmp(s, "-3")){ *out = -3; return 1; }   /* test66 小批：值位置复合赋值 */
         if(!strcmp(s, "CSUB") || !strcmp(s, "-4")){ *out = -4; return 1; }
+        /* W2.2-S9：位运算表达式私有码（-5 与 / -6 或）与复合赋值 / 值位置普通赋值子码 */
+        if(!strcmp(s, "TAND") || !strcmp(s, "-5")){ *out = -5; return 1; }
+        if(!strcmp(s, "TOR") || !strcmp(s, "-6")){ *out = -6; return 1; }
+        if(!strcmp(s, "ASSIGN") || !strcmp(s, "-7")){ *out = -7; return 1; }
+        if(!strcmp(s, "XOR")){ *out = H_OP_XOR; return 1; }
+        if(!strcmp(s, "SHL")){ *out = H_OP_SHL; return 1; }
+        if(!strcmp(s, "SHR")){ *out = H_OP_SHR; return 1; }
+        if(hirl_num(s, &v) && ((v <= -105 && v >= -112))){ *out = (int)v; return 1; }
         if(!strcmp(s, "ADD")){ *out = H_OP_ADD; return 1; }
         if(!strcmp(s, "SUB")){ *out = H_OP_SUB; return 1; }
         if(!strcmp(s, "MUL")){ *out = H_OP_MUL; return 1; }
@@ -16594,6 +16926,10 @@ static int hirl_node_sub(int op, const char *s, int *out){
 /* 装载侧的形态检查：语句节点的子节点有无、私有编码的取值域。hir_verify 只管类型（T0a 最小集），
  * 结构在这里把关——越域的 sub、多余的子节点以前被静默接受（EVAL sub=3、DEFAULT 带常量都能编出产物；
  * 2026-12-18 X1-T0b-2 的畸形负例抓到）。取值域见 cc/hir.h「X1 HIR 1 模块文本契约」。 */
+/* W2.2-S9：H_BIN 复合赋值私有子码（-3 += / -4 -= / -105..-112 其余算符）。 */
+static int hirl_cbin_sub(int sub){
+    return sub==-3||sub==-4||(sub<=-105&&sub>=-112);
+}
 static int hirl_shape_ok(const HirNode *n){
     int op = n->op, sub = n->sub;
     if(op < H_STMT_BASE){
@@ -16601,10 +16937,13 @@ static int hirl_shape_ok(const HirNode *n){
         if(op == H_INCDEC)
             return n->a != NULL && n->b == NULL && n->c == NULL
                 && (sub == 1 || sub == 2) && (n->u.slot == 1 || n->u.slot == -1);
-        /* test66 小批：值位置复合赋值（a/b 必有、u.slot=__cmpd 槽 ≥0） */
-        if(op == H_BIN && (sub == -3 || sub == -4))
+        /* test66 小批 + W2.2-S9：复合赋值（a/b 必有、u.slot=__cmpd 槽 ≥0）；值位置普通赋值
+         * （sub=-7：a=左值地址节点、b=右值、ty=左值类型） */
+        if(op == H_BIN && hirl_cbin_sub(sub))
             return n->a != NULL && n->b != NULL && n->c == NULL && n->u.slot >= 0
                 && n->ty != NULL;
+        if(op == H_BIN && sub == -7)
+            return n->a != NULL && n->b != NULL && n->c == NULL && n->ty != NULL;
         return 1;                                    /* 其余值节点由构造器保证 */
     }
     switch(op){
@@ -16701,10 +17040,10 @@ static int hirl_node_line(HirlRec *rec, char *tok[], int n){
     } else if(op == H_BIN){
         if(!ka || !kb) return 0;
         if(sub == -1 && !kc) return 0;
-        if((sub == -3 || sub == -4) && sl < 0) return 0;   /* test66 小批：__cmpd 槽（0=var 左值） */
+        if(hirl_cbin_sub(sub) && sl < 0) return 0;   /* test66 小批 + W2.2-S9：__cmpd 槽（0=var 左值） */
         hx = hir_bin(rec->hc, sub, ka, kb);
         if(hx){ hx->ty = ty0; if(sub == -1) hx->c = kc;
-                if(sub == -3 || sub == -4) hx->u.slot = (int)sl;
+                if(hirl_cbin_sub(sub)) hx->u.slot = (int)sl;
 }
     } else if(op == H_UN){
         if(!ka) return 0;
@@ -17206,7 +17545,7 @@ static void hirl_mark_frames(HirNode *n, int *flag, int nslots){
     /* test66 小批：值位置复合赋值（CADD/CSUB）的 __cmpd 槽（u.slot 1 基）必须落栈——
      * cv3 发射器以 h->off 走帧偏移，寄存器常驻会把地址暂存写进帧首（镜像 M3
      * collect_decls 对这些槽的直接 h->spilled=1）。 */
-    if(n->op == H_BIN && (n->sub == -3 || n->sub == -4)
+    if(n->op == H_BIN && hirl_cbin_sub(n->sub)
        && n->u.slot >= 1 && n->u.slot <= nslots) flag[n->u.slot - 1] = 1;
     hirl_mark_frames(n->a, flag, nslots);
     hirl_mark_frames(n->b, flag, nslots);

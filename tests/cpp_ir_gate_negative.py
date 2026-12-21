@@ -78,7 +78,6 @@ POS = {
                    "int main() { C c; return c.self()->n(); }\n", 3),
     "memberwise": (V + "int main() { V a; V b; a.x = 3; b.x = a.x; return b.x; }\n", 3),
     "global_add": ("int g = 6;\nint main() { g += 1; return g; }\n", 7),
-    "member_assign": (CN + "int main() { C c; c.n = 4; return c.n; }\n", 4),
     "incdec_local": ("int main() { int x = 1; x++; return x; }\n", 2),
     "incdec_char": ("int main() { char c = 65; c++; return c; }\n", 66),
     "incdec_arrow": (CN + "int main() { C c; c.n = 1; C* p = &c; p->n++; return c.n; }\n", 2),
@@ -105,9 +104,17 @@ NEG = {
         ("声明初值 &(*p)", "int main() { int y = 5; int* p = &y; int* q = &(*p); return *q; }\n", "addr_local"),
         ("赋值右值 &(*p)", "int main() { int y = 5; int* p = &y; int* q = 0; q = &(*p); return *q; }\n",
          "addr_local")]),
+    # W2.2-S9：原触发源 (p = p) 已随值位置普通赋值放行；改用「9 实参调用结果作箭头成员基址」
+    # （内层 ir_gate_expr 先拒，外层成员基址条款给最终理由）。
     "成员基址表达式": ("ir_gate_addr / ir_gate_expr 的箭头成员基址 / g_assign_form", [
-        ("取地址 &((p = p)->n)", ARROW_BASE % ("int* q = &((p = p)->n);", "*q"), "arrow_member"),
-        ("值读 (p = p)->n", ARROW_BASE % ("", "(p = p)->n"), "arrow_member")]),
+        ("取地址 &(getp(9 实参)->n)",
+         "class C { public: int n; };\n"
+         "C* getp(int a, int b, int c, int d, int e, int g, int h, int i, int j) { return 0; }\n"
+         "int main() { C c; int* q = &(getp(1, 2, 3, 4, 5, 6, 7, 8, 9)->n); return *q; }\n", "arrow_member"),
+        ("值读 getp(9 实参)->n",
+         "class C { public: int n; };\n"
+         "C* getp(int a, int b, int c, int d, int e, int g, int h, int i, int j) { return 0; }\n"
+         "int main() { C c; return getp(1, 2, 3, 4, 5, 6, 7, 8, 9)->n; }\n", "arrow_member")]),
     "点号成员的基址不是局部对象": ("ir_gate_addr / ir_gate_expr / g_assign_form 三处", [
         ("值读 (*p).n", DOT_DEREF % ("", "(*p).n"), "arrow_member"),
         ("取地址 &(*p).n", DOT_DEREF % ("int* q = &(*p).n;", "*q"), "arrow_member"),
@@ -154,8 +161,8 @@ NEG = {
         ("(c.n += 2) 引用形参", CV_REF, "cval_local")]),
     # 「解引用变量指针的值位置复合赋值（DEF-HIR-CVAL-DEREF-01）」已销：cc.c 发射器小批 ①（2026-12-20）
     # 根修后门禁撤条款，形态迁入 tests/cpp_ir_dual.py 的值位置复合赋值矩阵（合成正例 21 条）。
-    "值位置的赋值、new 等表达式种类": ("ir_gate_expr NK_ASSIGN（普通赋值）/ default 两处", [
-        ("x = (y = 3)", "int main() { int x = 0; int y = 0; x = (y = 3); return x + y; }\n", "cval_local"),
+    "值位置的赋值、new 等表达式种类": ("ir_gate_expr NK_ASSIGN（plain 分支的缺边/坏左值）/ default 两处；"
+                             "W2.2-S9 后 x = (y = 3) 已放行迁入 cpp_ir_dual 正例表", [
         ("裸 new 语句", "class D { public: int m; };\nint main() { new D(); return 0; }\n", "new_arg",
          "abort")]),
     "调用实参": ("ir_gate_args", [
@@ -180,20 +187,20 @@ NEG = {
         ("b = a", V + "int main() { V a; V b; a.x = 3; b = a; return b.x; }\n", "memberwise")]),
     "全局变量的该复合赋值": ("g_assign_form LVK_GLOBAL", [
         ("g &= 3", "int g = 0;\nint main() { g = 6; g &= 3; return g; }\n", "global_add")]),
-    "成员 / 解引用左值上的复合赋值": ("g_assign_form（C 前端走「地址只求一次」旧通道，回退）", [
-        ("c.n += 3", CN + "int main() { C c; c.n = 1; c.n += 3; return c.n; }\n", "member_assign"),
-        ("*p += 1", "void bump(int* p) { *p += 1; }\nint main() { int x = 1; bump(&x); return x; }\n",
-         "assign_deref")]),
+    # W2.2-S9：原触发源 (p = p) 已放行；改用 9 实参调用结果作解引用赋值基址。
     "解引用的指针表达式": ("g_assign_form LVK_DEREF 的基址", [
-        ("(*(p = p)) = 5", "int main() { int x = 1; int* p = &x; (*(p = p)) = 5; return x; }\n",
-         "assign_deref")]),
+        ("*getp(9 实参) = 5",
+         "int* getp(int a, int b, int c, int d, int e, int g, int h, int i, int j) { return 0; }\n"
+         "int main() { *getp(1, 2, 3, 4, 5, 6, 7, 8, 9) = 5; return 0; }\n", "assign_deref")]),
     "++/-- 的左值是解引用": ("ir_gate_incdec", [
         ("(*p)++", "void bump(int* p) { (*p)++; }\nint main() { int x = 1; bump(&x); return x; }\n",
          "incdec_local")]),
     "++/-- 的左值类型不是 int/char/指针": ("ir_gate_incdec（_Bool 自增是真依赖）", [
         ("bool 局部的 ++", "int main() { bool b = true; b++; return b; }\n", "incdec_char")]),
+    # W2.2-S9：原触发源 (p = p) 已放行；改用 9 实参调用结果作箭头成员基址的 ++。
     "++/-- 的成员基址表达式": ("ir_gate_incdec 的箭头基址", [
-        ("(p = p)->n++", CN + "int main() { C c; c.n = 1; C* p = &c; (p = p)->n++; return c.n; }\n",
+        ("getp(9 实参)->n++", CN + "C* getp(int a, int b, int c, int d, int e, int g, int h, int i, int j) { return 0; }\n"
+         "int main() { C c; c.n = 1; getp(1, 2, 3, 4, 5, 6, 7, 8, 9)->n++; return c.n; }\n",
          "incdec_arrow")]),
     "非 void 函数的空 return": ("ir_gate_return", [
         ("int main() { return; }", "int main() { return; }\n", "void_ret")]),

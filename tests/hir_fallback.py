@@ -16,6 +16,9 @@ C 前端 IR 路径（TRV_HIR_EXPR=1）的语句 lowering 失败时返回空指�
 失败源换成值位置的普通赋值 BAD = (kind2 = "x")：把每个形态里的 "x" 原位换成 BAD，值不变（期望退出码
 照旧），准入层照样拒收（hir_expr_tree 对 N_ASSIGN 只收自更新形态），洞开着时 lowering 照样返回空
 （hr_lower 对非自更新赋值没有分支）。BAD 不在 W2.2 任何一片的放行面上。
+换班二（2026-12-21，W2.2-S9）：S9 放行值位置普通赋值之后 BAD = (kind2 = "x") 也能降、改走 IR（HIRFN 1），
+A/C 两段的「准入拒收 + 降不下去」前提失效。失败源再换到仍未放行的数组复合字面量 BAD = (char[]){"x"}
+（COMPLIT 类：hir_expr_tree 在 N_BIN 末尾拒、hr_lower 对 N_COMPOUND 无分支返回空；值仍是 "x"）。
 
 契约：
   lowering 失败 <=> 返回空，空一路回传到函数入口，整函数干净回退模式 0（产物与模式 0 逐字节相同）；
@@ -86,8 +89,10 @@ STR_SHAPES = [
     # 聚合体整块拷贝的右值是调用：判据只核返回类型，不核实参
     ("aggregate_copy_bad_call", None, "char kbuf[16]; struct P r; r = mkp(kbuf, \"x\"); return r.x * 10 + r.y;", 56),
 ]
-BAD = "(kind2 = \"x\")"
-# A 段：失败源 = 值位置的普通赋值（准入拒收；洞开着时 lowering 返回空）。值仍是 "x"，期望退出码不变。
+BAD = "(char[]){\"x\"}"
+# A 段：失败源 = 数组复合字面量 (char[]){"x"}（准入拒收：COMPLIT 类；洞开着时 hr_lower 对 N_COMPOUND 返回空）。
+# 值仍是 "x"（数组退化 = 首地址），期望退出码不变。S3 之后原失败源字符串字面量改走 IR；S9 之后值位置
+# 普通赋值 (kind2 = "x") 也改走 IR，失败源随之换到仍未放行的复合字面量。
 # other_function 的那条语句在额外函数 h 里（extra），main 体里没有字面量——两处都要换。
 FAILING = [(tag, extra.replace("\"x\"", BAD) if extra else None, body.replace("\"x\"", BAD), want)
            for tag, extra, body, want in STR_SHAPES]

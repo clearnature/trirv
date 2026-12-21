@@ -632,30 +632,33 @@ CASES = [
     ("member_self_this", "struct Counter { int val; };\n"
                          "void f(struct Counter *this_){ this_->val = (this_->val + 1); }\n"
                          "int main(void){ return 0; }\n", True),
-    ("member_compound_fallback", "struct S { int x; };\n"
-                                 "int f(struct S *p){ p->x += 1; return 0; }\nint main(void){ return 0; }\n", False),
+    # W2.2-S9 改判启用（语句位置复合赋值走 __cmpd 地址一次通道，H_BIN 复合节点 -3/-4）。
+    ("member_compound", "struct S { int x; };\n"
+                        "int f(struct S *p){ p->x += 1; return 0; }\nint main(void){ return 0; }\n", True),
     # DEF-HIR-ASSIGN-HOLE-01（① 判据洞，2026-12-18 红锁）：成员复合赋值的排除闸此前只对
     # 「基址是变量名」生效——链式成员与调用基址判走 HIR 却字节不同（修复前探针实测：
     # HIRFN f 1 + 两轨 1351/1355、1089/1109）。修复后与 DEREF/INDEX 两支同口径无条件排除。
     # 前两例钉洞面；后两例钉本就安全的两支（点号基址非变量 / 局部点号链）防回归。
-    ("member_chain_compound_fallback",
+    # W2.2-S9：三处排除闸改为「复合形态须有 __cmpd 槽」并接地址一次通道——以上四例全部改判启用；
+    # 仍回退的对照是 member_derefbased_compound_fallback（(*q).v 的点号基址是解引用，基址判据未收）。
+    ("member_chain_compound",
      "struct N { struct N *next; int v; };\n"
      "struct N n2; struct N n1;\n"
      "int f(struct N *p){ p->next->v += 1; return n1.v; }\n"
-     "int main(void){ n1.next = &n2; n2.v = 5; n1.v = 0; return f(&n1) * 10 + n2.v; }\n", False),
-    ("member_callbase_compound_fallback",
+     "int main(void){ n1.next = &n2; n2.v = 5; n1.v = 0; return f(&n1) * 10 + n2.v; }\n", True),
+    ("member_callbase_compound",
      "struct S { int v; };\nstruct S gs;\n"
      "struct S *getp(void){ return &gs; }\n"
      "int f(void){ getp()->v += 5; return gs.v; }\n"
-     "int main(void){ gs.v = 0; return f() * 10 + gs.v; }\n", False),
+     "int main(void){ gs.v = 0; return f() * 10 + gs.v; }\n", True),
     ("member_derefbased_compound_fallback",
      "struct S { int v; };\n"
      "int f(struct S *q){ (*q).v += 2; return q->v; }\n"
      "int main(void){ struct S s; s.v = 0; return f(&s) * 10 + s.v; }\n", False),
-    ("member_localchain_compound_fallback",
+    ("member_localchain_compound",
      "struct I { int v; };\nstruct O { struct I inner; int w; };\n"
      "int f(void){ struct O o; o.inner.v = 1; o.inner.v += 1; return o.inner.v; }\n"
-     "int main(void){ return f(); }\n", False),
+     "int main(void){ return f(); }\n", True),
     # F3-a 第八片：全局标量/指针左值赋值（store_glob 路径）
     ("global_assign_int", "int g;\nint f(void){ g = 1; return g; }\nint main(void){ return 0; }\n", True),
     ("global_assign_var", "int g;\nint f(int x){ g = x; return g; }\nint main(void){ return 0; }\n", True),
@@ -817,8 +820,9 @@ CASES = [
                             "int main(void){ return 0; }\n", True),
     ("deref_write_global_ptr", "int *gp;\nint f(void){ *gp = 3; return *gp; }\n"
                                "int main(void){ return 0; }\n", True),
-    ("deref_write_compound_fallback", "int f(int *p){ *p += 1; return *p; }\n"
-                                      "int main(void){ return 0; }\n", False),
+    # W2.2-S9 改判启用（解引用左值复合赋值走 __cmpd 地址一次通道）
+    ("deref_write_compound", "int f(int *p){ *p += 1; return *p; }\n"
+                             "int main(void){ return 0; }\n", True),
     ("deref_write_double_fallback", "int f(double *p){ *p = 1.0; return 0; }\n"
                                     "int main(void){ return 0; }\n", False),
     # F3-a-24 AGG-ADDR：局部聚合体无初值声明 + 对局部聚合体取地址 &s（H_FRAME）
@@ -877,9 +881,9 @@ CASES = [
     ("index_agg_elem", "struct S { int a; };\nstruct S arr[2];\n"
                        "int f(int i){ return arr[i].a; }\n"
                        "int main(void){ return 0; }\n", True),
-    # 回退对照：复合下标赋值共享节点仍回退
-    ("index_compound_fallback", "int f(int *p, int i){ p[i] += 1; return p[i]; }\n"
-                               "int main(void){ return 0; }\n", False),
+    # W2.2-S9 改判启用（下标左值复合赋值走 __cmpd 地址一次通道）；VLA 基址仍回退
+    ("index_compound", "int f(int *p, int i){ p[i] += 1; return p[i]; }\n"
+                       "int main(void){ return 0; }\n", True),
     ("index_vla_base_fallback", "int f(int n, int i){ int a[n]; a[i] = 1; return a[i]; }\n"
                                "int main(void){ return 0; }\n", False),
     # F3-a-28 PTRINT-CAST：指针↔整数显式强转（同宽搬运，H_CONV_PTRINT）
@@ -956,10 +960,10 @@ CASES = [
     ("member_dot_nested_fallback", "struct I { int id; };\nstruct O { struct I a; int b; };\n"
                                    "int f(void){ struct O o; o.a.id = 7; o.b = 1; return o.a.id + o.b; }\n"
                                    "int main(void){ return 0; }\n", True),
-    # 回退对照：局部结构体成员复合赋值（帧槽地址只求一次的通道）与双精度成员仍回退
-    ("member_dot_compound_fallback", "struct S { int a; };\n"
-                                     "int f(void){ struct S s; s.a = 1; s.a += 2; return s.a; }\n"
-                                     "int main(void){ return 0; }\n", False),
+    # W2.2-S9 改判启用（局部结构体成员复合赋值走 __cmpd 地址一次通道）；双精度成员仍回退
+    ("member_dot_compound", "struct S { int a; };\n"
+                            "int f(void){ struct S s; s.a = 1; s.a += 2; return s.a; }\n"
+                            "int main(void){ return 0; }\n", True),
     ("member_dot_double_fallback", "struct S { double d; };\n"
                                    "int f(void){ struct S s; return (int)s.d; }\n"
                                    "int main(void){ return 0; }\n", False),

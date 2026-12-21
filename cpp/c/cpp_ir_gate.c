@@ -646,6 +646,27 @@ int ir_gate_expr(IrFn *f, Node *e) {
          * 与 M3 的 hir_incdec_val_ok 同批镜像） */
         return ir_gate_incdec(f, e->a);
     case NK_ASSIGN:
+        /* W2.2-S9：值位置普通赋值（`(d[i] = v)` / 链式 `a = b = 0`）——形态面 = hir_assign_val_ok
+         * 同批镜像：局部/全局/解引用/成员左值，字标量、非 volatile，右值一般表达式树。 */
+        if (!e->s) {
+            CType *lty = NULL;
+            const char *st = NULL;
+            Node *base = NULL;
+            int lk;
+            G_REQ(e->a && e->b, "值位置的赋值、new 等表达式种类");
+            lk = g_lvalue(f, e->a, &lty, &st, &base);
+            G_REQ(lk == LVK_LOCAL || lk == LVK_GLOBAL || lk == LVK_DEREF || lk == LVK_MEM_ARROW || lk == LVK_MEM_DOT,
+                "值位置的赋值、new 等表达式种类");
+            G_REQ(g_scalar(lty), "值位置复合赋值的左值类型不是 int/char/指针");
+            G_REQ(!type_is_volatile(lty), "volatile 值位置复合赋值左值");
+            if (lk == LVK_DEREF || lk == LVK_MEM_ARROW) {
+                G_REQ(!base || ir_gate_expr(f, base),
+                    lk == LVK_DEREF ? "解引用的指针表达式" : "成员基址表达式");
+            } else if (lk == LVK_MEM_DOT) {
+                G_REQ(g_dot_base_ok(f, e->a), "点号成员的基址不是局部对象");
+            }
+            return ir_gate_expr(f, e->b);
+        }
         /* test66 小批：值位置复合赋值放行（cpp 解析器保留复合形态 s="+"/"-"）——
          * 形态面 = hir_compound_val_ok 同批镜像：局部/全局 int·char·指针、解引用；
          * volatile 拒；其余复合算符仍拒。 */
@@ -820,9 +841,8 @@ static int g_assign_form(IrFn *f, int lk, CType *lty, const char *store, Node *b
         }
         return ir_gate_expr(f, rhs);
     }
-    /* 成员 / 解引用上的复合赋值：C 前端走「地址只求一次」的旧通道，回退。基址不是变量名的箭头成员
-     * 在 C 前端是放行的，这里不分，一律拒。 */
-    G_REQ(!op, "成员 / 解引用左值上的复合赋值");
+    /* W2.2-S9：成员 / 解引用左值上的复合赋值（任意复合算符）——C 前端走 __cmpd 地址一次通道
+     * （H_BIN 复合节点 -3/-4/-105..-112 作 H_S_EVAL 子节点），门禁镜像放行。 */
     if (lk == LVK_DEREF || lk == LVK_MEM_ARROW) {
         G_REQ(!base || ir_gate_expr(f, base), lk == LVK_DEREF ? "解引用的指针表达式" : "成员基址表达式");
     } else {

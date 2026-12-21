@@ -408,6 +408,41 @@ int ir_store(IrFn *f, IrVal *lhs, int rhs) {
         ir_use(f, lhs), rhs, -1);
 }
 
+/* W2.2-S9：复合赋值 H_BIN 私有子码（镜像 C 前端 hr_compound_sub；无 '=' 的算符 → 文本 sub） */
+static const char *ir_compound_sub(const char *s) {
+    if (!strcmp(s, "+")) {
+        return "-3";
+    }
+    if (!strcmp(s, "-")) {
+        return "-4";
+    }
+    if (!strcmp(s, "*")) {
+        return "-105";
+    }
+    if (!strcmp(s, "/")) {
+        return "-106";
+    }
+    if (!strcmp(s, "%")) {
+        return "-107";
+    }
+    if (!strcmp(s, "&")) {
+        return "-108";
+    }
+    if (!strcmp(s, "|")) {
+        return "-109";
+    }
+    if (!strcmp(s, "^")) {
+        return "-110";
+    }
+    if (!strcmp(s, "<<")) {
+        return "-111";
+    }
+    if (!strcmp(s, ">>")) {
+        return "-112";
+    }
+    return NULL;
+}
+
 static const char *ir_bin_op(const char *s, const char **kind) {
     *kind = "BIN";
     if (!strcmp(s, "&&")) {
@@ -548,7 +583,7 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
     CType *ity = ctype_int(0);
     IrVal v, o;
     const char *kind, *op = NULL;
-    int a, b;
+    int a, b, var_lv;
 
     if (!e) {
         ir_bug("空表达式");
@@ -655,8 +690,13 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
         if (e->call) {
             return ir_expr(f, e->call, want_ref);
         }
+        var_lv = 0;
         o = ir_expr(f, e->a, 0); /* 左值一次求值——值面 CADD/CSUB、语句面复合、普通 STORE 三分支全复用这一份 IrVal（多求一遍必出孤儿节点） */
         ir_use(f, &o);
+        { /* W2.2-S9：降级 C 的左值是普通变量（N_VAR）⇒ 不走 __cmpd 地址一次通道；
+             引用变量（IRV_DEREF）、成员 / 解引用 / 静态成员以外的指针左值都按非 var 处理 */
+            var_lv = (o.lv == IRV_LOCAL) || (o.lv == IRV_ADDR && ((e->a->k == NK_ID && e->a->ref_kind != RK_MEMBER) || (e->a->k == NK_MEMBER && e->a->ref_kind == RK_STATIC)));
+        }
         { /* 赋值的 RHS 恒是值语境（test66 小批：外层语句的 stmt_pos 不得传进 RHS——
                内层复合因此在值语境降级；e->a/e->b 各只求值一次） */
             int sp_old = f->lc.stmt_pos;
@@ -685,7 +725,7 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
                 return ir_make(-1, IRV_RVAL, o.ty);
             }
             a2 = o.lv == IRV_LOCAL ? ir_use(f, &o) : o.id;
-            if (e->a->k != NK_ID) {
+            if (!var_lv) {
                 /* 非平凡左值：__cmpd 槽（地址暂存，镜像 collect_decls）——
                    槽类型 = ptr(左值对象)；节点 ty = 左值对象类型（镜像 nd->ty）。
                    o.ty 是解引用后的对象类型；对象本身是指针（`*pp += 1`）也放行——
@@ -716,8 +756,35 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
                                ir_type_tok(o.ty), slot_id + 1, 0, a2, b, -1),
                 IRV_RVAL, o.ty);
         }
+        if (e->s && !f->lc.stmt_pos) {
+            ir_fail("该复合赋值运算符"); /* 值位置复合赋值只收 + -（C 前端 hir_compound_val_ok#3 同） */
+            return ir_make(-1, IRV_RVAL, o.ty);
+        }
         if (e->s) {
-            /* 复合赋值（语句位置，全算子）：降级文本是 (la op= lb)，C 前端按 STORE(左值, BIN(op, 左值的值, 右值)) 降低——
+            /* W2.2-S9：语句位置复合赋值 × 非平凡左值（成员 / 解引用 / 引用）→ EVAL(BIN 复合节点)，
+             * 镜像 C 前端 hr_compound_node + H_S_EVAL：地址恰一次存 __cmpd 槽，两侧经槽。 */
+            if (!var_lv) {
+                CType *cty;
+                const char *csub = ir_compound_sub(e->s);
+                int slot_id;
+                int a2;
+                if (!csub || !o.ty) {
+                    ir_fail("该复合赋值运算符");
+                    return ir_make(-1, IRV_RVAL, o.ty);
+                }
+                cty = ctype_ptr(o.ty);
+                slot_id = ir_new_slot(f, lo_printf("__cmpd_%d", f->n), cty);
+                if (slot_id < 0) {
+                    return ir_make(-1, IRV_RVAL, o.ty);
+                }
+                a2 = o.lv == IRV_LOCAL ? ir_use(f, &o) : o.id;
+                return ir_make(
+                    ir_node(f, "EVAL", "-", "-", -1, 0,
+                        ir_node(f, "BIN", csub, ir_type_tok(o.ty), slot_id + 1, 0, a2, b, -1),
+                        -1, -1),
+                    IRV_RVAL, o.ty);
+            }
+            /* 复合赋值（语句位置，普通变量左值）：降级文本是 (la op= lb)，C 前端按 STORE(左值, BIN(op, 左值的值, 右值)) 降低——
              * 左值出现两次（存储目标、运算左操作数），与 desugar 的共享节点同型（n->r->l==n->l）；
              * 一次求值：两处出现共用 o 的节点；RHS 复用上面的 v/b（ir_value 已落值节点） */
             CType *ty;
@@ -739,6 +806,18 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
                 ty = ir_arith_ty(o.ty, v.ty);
             }
             return ir_make(ir_store(f, &o, ir_node(f, kind, op, ir_type_tok(ty), -1, 0, a, b, -1)),
+                IRV_RVAL, o.ty);
+        }
+        if (!e->s && !f->lc.stmt_pos) {
+            /* W2.2-S9：值位置普通赋值 → H_BIN sub=-7（a=左值地址节点，b=右值，ty=左值类型）；
+             * C++ 生产者镜像 C 前端 hr_lower 的普通赋值支。 */
+            int a2;
+            if (!(o.lv == IRV_LOCAL || o.lv == IRV_ADDR || o.lv == IRV_DEREF)) {
+                ir_fail("值位置赋值的左值不可寻址");
+                return ir_make(-1, IRV_RVAL, o.ty);
+            }
+            a2 = o.lv == IRV_LOCAL ? ir_use(f, &o) : o.id;
+            return ir_make(ir_node(f, "BIN", "-7", ir_type_tok(o.ty), -1, 0, a2, b, -1),
                 IRV_RVAL, o.ty);
         }
         return ir_make(ir_store(f, &o, b), IRV_RVAL, o.ty);

@@ -328,7 +328,8 @@ static void hv_walk(const HirNode *n, HvCtx *c, int depth) {
                 hv_bad(c, "T1 H_INCDEC sub 越界（1 前置 / 2 后置）");
             if (n->u.slot != 1 && n->u.slot != -1)
                 hv_bad(c, "T1 H_INCDEC 步长越界（±1）");
-        } else if (op == H_BIN && (n->sub == -3 || n->sub == -4)) {
+        } else if (op == H_BIN && (n->sub == -3 || n->sub == -4
+                                     || (n->sub <= -105 && n->sub >= -112))) {
             /* test66 小批：值位置复合赋值——a/b 必有、ty=左值对象类型、
              * u.slot = __cmpd 槽（1 基；var 左值 = 0）越域即拒 */
             if (!n->a || !n->b)
