@@ -42,7 +42,7 @@
 | G-HEAP-BUDGET | Wave 4 并行期堆预算：单线 ≤1.5M（M4-04）/ ≤0.8M（M3-06），50% 硬红线，S3 前 48.5% 暂停带 | Wave 4（2026-12-14） | **进行中**（基线 46.7% = 23,454,531；每条线独立实测入账本；超过预算不合流；**2026-12-17 S3 合流实测 21,499,596 = 42.77%**，≤48.5% 与 ≤49% 暂停带均满足） | `tests/selfhost_heap.py`；不变量 I-39；S3 合流笔 |
 | G-NOT-VACUOUS | 防真空：双轨对比 / 变异对照 / 新增覆盖必须先证明「两边都真的执行过」，否则结论不计入验收 | 持续（2026-12-14 用户裁决） | **已落地**（`hir_dual` 87/0 含 43 条启用断言；本轮实例：06b–06e 双轨因 `N_BLOCK` 谓词空转、按假绿处理，`d3ce8a7` 修复后才有效） | `tests/hir_dual.py`；`TRV_HIR_EXPR_STATS`；本页「持续：防真空」 |
 | G-SCOPE-TIMING | 作用域时机：依赖作用域信息的谓词 / 钩子 / 判定必须与作用域切换同步，否则按假绿处理 | 持续（2026-12-14 用户裁决） | **已落地**（F2-b 第二片 `ir=0` 实例：钩子在 `N_BLOCK` 之前跑，`findloc` 看不见块作用域局部；`1dbf224` 切 `CUR_SCOPE` 后有效） | `tests/hir_dual.py` 的块内局部用例；本页「持续：作用域时机」 |
-| G-ALLOC-CLIFF | 分配悬崖：>64KB 的单次 `malloc`/`calloc`/`realloc` 先评估（请求 vs 最大空闲块、可否分块）；必须整块的由 `heap_phase_probe` 记录首次适配失败事件；禁止依赖「刚好的空洞」 | 持续（2026-12-15 用户裁决） | **已落地**（`tools/heap_phase_probe.py` 增最大空闲块读数与大请求站点表；实例：F3-a 第四片 `write_trv2` 流缓冲请求 917,048 跨过约 913k 的空闲块 → brk +917,073，改 64KB 分块写后 49.93% → 48.11%；HEAD `fc1cfb3` 排查 20 个站点 / 115 次事件 / 66 次 brk 增长） | 本页「持续：分配悬崖」；不变量 I-40；[`arch/f3a-heap-account.md`](arch/f3a-heap-account.md) |
+| G-ALLOC-CLIFF | 分配悬崖：>64KB 的单次 `malloc`/`calloc`/`realloc` 先评估（请求 vs 最大空闲块、可否分块）；必须整块的由 `heap_phase_probe` 记录首次适配失败事件；禁止依赖「刚好的空洞」 | 持续（2026-12-15 用户裁决） | **已落地**（`tools/heap_phase_probe.py` 增最大空闲块读数与大请求站点表；实例：F3-a 第四片 `write_trv2` 流缓冲请求 917,048 跨过约 913k 的空闲块 → brk +917,073，改 64KB 分块写后 49.93% → 48.11%；HEAD `fc1cfb3` 排查 20 个站点 / 115 次事件 / 66 次 brk 增长；实例二 2026-12-21：#107 的标签表倍增请求 294,912 卡在汇编前最大空闲洞两侧，输入字节数差 28 字节即翻转约 30 万，46.5% → 47.1%） | 本页「持续：分配悬崖」；不变量 I-40；[`arch/f3a-heap-account.md`](arch/f3a-heap-account.md)、[`arch/heap-cliff-case-study.md`](arch/heap-cliff-case-study.md) |
 | G-BRK-MONOTONIC | guest `brk` 只增不减：先占后放的优化策略一律无效；降堆必须在「峰值前发生的分配请求」上做——减少请求量或改变请求大小 | 持续（2026-12-15 用户裁决） | **已落地**（`docs/arch/heap-slim-audit.md` §八；A1/A2 两项 A 级尝试实测不降峰值并回滚：24,248,880 / 24,244,803 vs 基线 24,243,282；与 G-ALLOC-CLIFF 的分工见本页「持续：brk 单调」） | 本页「持续：brk 单调」；不变量 I-41；[`arch/heap-slim-audit.md`](arch/heap-slim-audit.md) |
 | G-ASM-FIXPOINT | 汇编布局定点与同坐标判距 | M3.5 | 已落地（DEF-RELAX-01） | [架构页](arch/asm-fixpoint.md)、I-29、账本 116 |
 | G-TRAMPO-LO | 压缩 TRV2 跳板低段可重写 | M3.5 | 已落地（DEF-TRAMPO-LO-01；T6–T8 + M3） | `cc_trampo.py`、I-30、`ARCH-TRAMPO-PREFLIGHT.md`、账本 117 |
@@ -706,6 +706,13 @@ F2-b 增量 ≤500k（峰值 ≤48.85%），49% 暂停带与 50% 硬红线不变
 （输出字节不变），回到 48.11%。同批被实测**否定**的三个归因：AST/HIR 双存、`TypeCtx` intern 重复、
 IR 节点未池化——堆探针不设 `TRV_HIR_EXPR`，运行期 HIR 零分配；parse / lower / concat / assemble
 四段合计只 +253k。报告：[`arch/f3a-heap-account.md`](arch/f3a-heap-account.md)。
+
+**实例二（#107，2026-12-21）**：词法层的解码助手净增 35 行，峰值 23,371,407 → 23,676,183 = 46.5% → 47.1%（+30 万）。
+助手改名不被调用的变体照样 +304,191；同一份代码少 3 行注释（−473 字节）回到 +9,846——开关不是行数而是**输入源码的字节数**
+（测到的 9 个输入里 ≥ 1,130,232 字节的 5 个全抬、≤ 1,130,204 字节的 4 个全不抬，差 28 字节即翻转）。相位探针：汇编开始时
+最大空闲洞分成两簇（38.5–39.8 万对 24.5–24.7 万），正好卡在 `add_label` 标签表倍增到 294,912 的那一级请求两侧。完整读数、
+方法与「单批堆增量越线先做变体二分加相位探针、按行均值只能当量级、并注释规避没有工程意义」的读法见
+[`arch/heap-cliff-case-study.md`](arch/heap-cliff-case-study.md)。
 
 **HEAD（`fc1cfb3`）排查**（阈值 64KB；20 个站点、115 次事件、66 次触发 brk 增长；全表见
 `arch/f3a-heap-account.md` §七）：
