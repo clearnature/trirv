@@ -1180,6 +1180,53 @@ S13 后剩余 265 个回退函数里 OTHER 类最大两块之一（20 个函数�
 PASS（345 秒，stage1 / stage2 电池各 29 / 0）；自举堆 **18,650,322 = 37.1%**（解析完成点 16,357,770 = 32.5%；
 较 S13 的 18,649,494 +828 tryte，净增 3 行）。门禁口径同前。
 
+### S15 静态局部变量（hoist 全局区存储）（2026-12-22；红锁 `caef970`、实现 `585e204`）
+
+S14 后剩余 243 个回退里 STATIC 类 42 个主卡 `hir_decl_stmt_ok#2` 的 `v->is_static`。旧路径解析后立即
+`hoist_static_walk` 把函数内 `static` 局部提升为唯一 `__static_<fn>_<seq>` 全局（初值归 Global、`dinit`
+置空；读写 `load_glob` / `store_glob`、取址 `ADDR symbol`）；HIR 的 `hir_decl_stmt_ok#2` 因 `v->is_static`
+拒收，`hir_expr_tree` N_VAR/N_INDEX/N_ADDR、`hir_assign_stmt_ok`、`hr_index_addr`、`hr_lower` 也按局部槽
+H_LOCAL/H_FRAME 处理，整类回退。
+
+**真变体实测**（`tools/hir_fallback_survey.py --src` 对 S14 基线）：既有函数翻转 **+23**（`cc/*.c` +18：
+`cc/cc.c` 17 + `cc/bin.c` 1；`tests/matrix` +5；corpus/cpp +0），IR 2,052 → 2,075（90.4%），回退
+243 → 220；新翻转两轨按函数逐字节相同（走 IR 的 2,075 个里相同 2,074 / 不同 1 为既有白名单差、新翻转 0
+不同）；STATIC 类 42 → 14、OTHER 73 → 61。**隐藏缺陷**：初版把 static struct/union 局部也放行（+24），
+`hir_fallback` 立即抓出静态 struct helper（`static Tok t;`）走 IR 后用 `H_FRAME` 错误存取——`&t` 把
+static 槽置 `spilled=1`，`N_MEMBER` 原先只查 `spilled`；修法 = `hir_decl_stmt_ok` 拒绝 static 聚合体
+（`struct_of(v->adt)`），最终 +23（`sh_uchar_member` 留回退），并加 `tests/hir_dual.py`
+`local_static_struct_fallback` 回退钉。
+
+实现（C 前端 `cc/cc.c` 21,254 行 / 1,161,454 字节；sha16 `23b34a79645ed8f4`；+68/−21 = 净增 47 行）：
+- `hir_decl_stmt_ok`：static 声明须 `v->g` 非空、hoist 后 `ini` 为空、且非 struct/union，然后跳过
+  （无运行期初值）；static 聚合体显式拒收留回退。
+- 准入：`hir_expr_tree` N_VAR 静态标量/数组退化、N_ADDR/N_INDEX 静态局部、`hir_assign_stmt_ok` 静态左值
+  （并入全局 `store_glob` 路径）、`hir_index_addr_ok` 静态数组基址放行。
+- 降低：`hr_lower N_VAR` 静态标量 → `H_LOAD(H_SYM)`、静态数组 → `H_SYM`（指针到元素）；`hr_lower
+  N_ADDR` / `hir_lvalue_addr` / `hr_index_addr` 静态局部地址 → `H_SYM`；声明节点因 `dinit` 为空自然降为
+  空语句链；写走既有 H_SYM/H_S_STORE 全局通路。
+- 红锁 `tests/hir_static_local.py`（`caef970`）：14 格 = static 标量 6（初值/零初值/写入/负初值写入/取址/
+  指针静态）+ 静态数组 7（int/char/unsigned char/字符串指针表/字符串指针/循环累加/两个声明）+ 普通局部
+  对照 1；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 `.trv` 逐字节 + HIRFN；HEAD 85 PASS / 13 FAIL
+  （B 段 1/14）→ 落地 **98 / 0**；`--red` 两组五变异 **7 / 0**（准入收回 ×3（B）/ 静态标量返址与数组
+  基址用局部名 ×2（A））。
+- `tests/hir_dual.py`：`array_decay_static_fallback` 改判启用 `array_decay_static`，新增
+  `local_static_struct_fallback`（1,144 / 0）；`tools/hir_fallback_survey.py` ANCHOR 六条更新
+  （`assign_stmt_ok#34`、`decl_stmt_ok#2`、`expr_tree#14/#15/#21/#39`）；`tests/hir_survey_tool.py`
+  `MIN_FALLBACK` 140→135、`MIN_SITES` 23→21（小扫掠面 1,323 / 155 / 25，IR 1,168；全片软放行一轮 21）；
+  `tests/run_all_tests.py` 登记 `hir_static_local.py`；账本 **251**。
+
+落地后读数：探针 `--check` **2,295 函数 / IR 2,075（90.4%）/ 回退 220 / 裁决不一致 0**；
+`hir_static_local` 98 / 0 + `--red` 7 / 0；`hir_implicit_call` 112 / 0；`hir_dual` 1,144 / 0；
+`hir_fallback` 439 / 0；`hir_member_chain` 84 / 0；`hir_void_cast` 105 / 0；`hir_incdec_mem` 91 / 0；
+`cpp_ir_dual` 2,057 / 0；`cpp_ir_gate_negative` 110 / 0（XFAIL 1）；`cpp_mode0_golden` 793 / 0；
+`hir_survey_tool` 20 / 0；`hir_general_c` 241 / 0；`hir_arr_2d` 120 / 0；`hir_arrdecay_arith` 1,032 / 0；
+`hir_cmpnd_bitop` 186 / 0；`hir_call_misc` 96 / 0；`hir_char_cast` 106 / 0；`cc_hir_spec_lock` 14 / 0；
+`cc_hir_verify_lock` 34 / 0；`hir_selftest` 4 / 0；`prod_handwritten_scan` 通过；legacy 模式 0 自编译 cc.c
+rc=0（32 秒）；`selfhost_build` PASS；`selfhost_std_lock` 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（170 秒）；
+L3 固定点 PASS（346 秒，stage1 / stage2 电池各 29 / 0）；自举堆 **18,654,984 = 37.1%**（解析完成点
+16,362,432 = 32.6%；较 S14 的 18,650,322 +4,662 tryte，净增 47 行）。门禁口径同前。
+
 ## 十二、W2.2-S5 开工前的只读诊断（2026-12-21；未写红锁、未改 `cc/cc.c`）
 
 > 起因：S5 变体 what-if 只翻 **2** 个函数，§七表的「边际 +52」差了 26 倍。用户裁决：S5 停，交只读诊断（实测覆盖率核实 / S5 成本 /
