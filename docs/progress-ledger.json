@@ -6190,6 +6190,28 @@
   "remote_sha": "（待回填）"
  },
  "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
+},
+ {
+ "batch": "W2.2-S10.5（2026-12-22；五片半开工前诊断的卫生 + 隐藏缺陷根修）：UNKNOWN 无原型调用卫生 + (char) 窄化三列修复，X1 镜像。诊断：cpp/c/port/string.h 缺 strdup 原型（cpp/c/port_tcc/string.h 与 cpp/rt 都有）——cc/*.c / cpp/c/*.c 的 UNKNOWN 类 108 个函数里 98 个体内直接调 strdup，被 hir_call_fast_ok#8 的 is_known_fn 拒收（无原型调用是源码卫生，不放宽 IR 判据）；补 char *strdup(const char *) 原型后探针实测 +79（IR 1,841 → 1,920 = 83.7%，UNKNOWN 108 → 4）；新翻转的 cpp/c/cpp_lexer.c::cpp_lex 暴露既有 IR 隐藏缺陷：legacy eval_cast 对目标 TY_CHAR 无条件 mod 243（即使源已是 char 系等宽窄类型或指针），HIR 对 char→char / unsigned char→char / _Bool→char 分类为 H_CONV_NONE、对指针源为 H_CONV_PTRINT，发射器透传而少 REMU 243（值在 0..242 时退出码碰巧相同、两轨字节不同）。实现：cpp/c/port/string.h 补 strdup 原型；cc/cc.c hr_lower N_CAST 取 nt=expr_type_adt(n)，目标 TY_CHAR 且 kind 为 H_CONV_NONE / H_CONV_PTRINT 时改落 H_CONV_TRUNC（发射器已有目标 char 的 mod_floor_imm(243) 分支；分类器只判表示宽、不变量；T5 只在 sub=NONE 时要求 ck=NONE 故 TRUNC 合法）；X1 镜像 cpp/c/cpp_ir_expr.c ir_conv_kind：目标 TY_CHAR 且源为整型或指针时返回 TRUNC；新增 tests/hir_char_cast.py（红锁 ba73e58：4 窄源类型 char/unsigned char/signed char/_Bool × return/局部初始化/算术 3 形态 + short/int 对照 + strdup 原型格共 15 格；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN；HEAD 上 93 PASS / 13 FAIL（12 格字节差 + strdup 格 HIRFN f=0）→ 落地 106 / 0；--red 撤 N_CAST 改判行 12 格字节红）；tests/hir_survey_tool.py MIN_FALLBACK 250→200（小扫掠面 1,323 / 227 / 34，IR 1,096；全片软放行一轮 20）；tests/run_all_tests.py 登记 hir_char_cast.py（随红锁笔）。",
+ "commit": "本笔（实现笔，本地提交）；红锁在 ba73e58",
+ "src_sha256_16": "0c96e34218d7f073",
+ "lines": 21134,
+ "ratchet": {
+  "ty_decl": 15,
+  "bridge": 0,
+  "ty_helper": 8,
+  "ty_strcmp": 0,
+  "ty_strchr": 15
+ },
+ "heap_peak_tryte": 18530955,
+ "heap_note": "本笔实测 18,530,955 = 36.9%（自举 21,134 行 / 1,155,412 字节；较 S10 的 20,780,991 降 2,250,036 tryte；本笔改动里唯一进入自举输入的改动是 cpp/c/port/string.h 的 strdup 原型，实测值如实入账）。解析完成点 16,166,034（32.2%）。验真：tests/hir_char_cast.py 106 / 0、--red 2 / 0；探针 --check 2,294 函数 / IR 1,920（83.7%）/ 回退 374 / 不一致 0（+79 翻转、新翻转 0 字节不同，既有白名单 1 处；UNKNOWN 108 → 4）；hir_dual 1,141 / 0；hir_fallback 439 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（33 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（185 秒）；L3 固定点 PASS（344 秒，电池 29 / 0 ×2）。",
+ "full_gate": {
+  "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
+ },
+ "push": {
+  "remote_sha": "（待回填）"
+ },
+ "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
 }
  ]
 }

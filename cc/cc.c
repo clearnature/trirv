@@ -15697,13 +15697,17 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
     }
     if(n->k==N_CAST){
         HirNode *a=hr_lower(n->e,hc);
-        int kind=hir_conv_classify(expr_type_adt(n->e),expr_type_adt(n),H_CTX_CAST);
+        Type *nt=expr_type_adt(n);
+        int kind=hir_conv_classify(expr_type_adt(n->e),nt,H_CTX_CAST);
         if(!a) return NULL;
         /* F3-a-29 ARRAY-DECAY：数组源强转按同宽搬运（H_CONV_NONE；数组已降为地址）。 */
         if(kind==H_CONV_ILLEGAL&&n->e&&expr_type_adt(n->e)
            &&type_kind(expr_type_adt(n->e))==TY_ARRAY)
             kind=H_CONV_NONE;
-        return hir_conv(hc,kind,expr_type_adt(n),a);
+        /* W2.2-S10.5：legacy eval_cast 对目标 TY_CHAR 无条件 mod 243（包括 char 系等宽源与指针源）；
+         * 分类器按表示宽只给 NONE/PTRINT，这里改落 H_CONV_TRUNC（发射器已有 mod 分支）。 */
+        if(nt&&type_kind(nt)==TY_CHAR&&(kind==H_CONV_NONE||kind==H_CONV_PTRINT)) kind=H_CONV_TRUNC;
+        return hir_conv(hc,kind,nt,a);
     }
     if(n->k==N_SIZEOF){
         /* F3-a-25 SIZEOF：镜像 eval_leaf 的 N_SIZEOF 折叠（tacq + load_imm，不走常量池缓存）。

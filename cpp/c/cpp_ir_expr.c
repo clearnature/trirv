@@ -557,6 +557,11 @@ const char *ir_conv_kind(CType *from, CType *to) {
     if (kt == TY_BOOL) {
         return "TRUTH";
     }
+    /* W2.2-S10.5：C 前端 hr_lower 的 N_CAST 对目标 TY_CHAR 都把 NONE/PTRINT 改落 TRUNC（legacy
+     * eval_cast 无条件 mod 243）；X1 镜像同形，否则 C++ 直出与降级 C 的 H_CONV 字形不同。 */
+    if (kt == TY_CHAR && (ir_is_intkind(from) || kf == TY_PTR)) {
+        return "TRUNC";
+    }
     if (kf == TY_PTR && kt == TY_PTR) {
         return "NONE";
     }
