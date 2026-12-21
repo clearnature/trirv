@@ -301,7 +301,7 @@ C 前端的 IR 路径本身是**选择启用**的（`cc/cc.c` 的判据是 `gete
 
 | ID | 原子任务（依赖） | 产出 / 验收证据 | 停下条件 | 状态 |
 |---|---|---|---|---|
-| W4.1 | 合流堆墙与流式编译 RFC（W2.2） | 针对「解析点外推约 86%」对比三路径：A 流式 / 分段解析释放、B 双前端保留 + 共享库、C `off[]` 悬崖 / TypeCtx intern / IR 节点池化；实测内存分解；`docs/arch/m5-streaming-heap-rfc.md` + 量化压测表 | **用户裁决卡点**（未定稿禁入 W5） | 未开始 |
+| W4.1 | 合流堆墙与流式编译 RFC（W2.2） | 针对「解析点外推约 86%」对比三路径：A 流式 / 分段解析释放、B 双前端保留 + 共享库、C `off[]` 悬崖 / TypeCtx intern / IR 节点池化；实测内存分解；RFC 落在 [`docs/rfc/rfc-w41-streaming-memory.md`](../rfc/rfc-w41-streaming-memory.md)（用户 2026-12-21 裁决的路径；原拟 `docs/arch/m5-streaming-heap-rfc.md`）+ 量化压测表 | **用户裁决卡点**（未定稿禁入 W5） | **草案已起草**（2026-12-21），待用户评审（范围 / 堆预算 / 验收标准） |
 | W4.2 | `BASE` 工作线（W0.2；可与 W1–W3 并行） | `A1` `silent-miscompile-catalog.md`、`A2` `unsafe-surface.md` + `unsafe_block_lock.py`、`A3` 措辞修正（「语料内已测」）；纯文档 + 只减不增统计锁，0 碰 `cc.c` 与堆 | — | 未开始 |
 | W4.3 | `RF` / `TSP` / `KC` 前期探索（W4.2；可并行） | `RF-1` 布局契约（胖指针、`drop`、ZST、`panic`）、`TSP-1` `_Ptr` / `_Array_ptr` 盘点、`KC` 独立目录 `m5-proof-kernel-spec.md`（遵循 ADR-59 命名隔离）；仅落 `docs/arch/` 或独立模块，明确 TCB 与非阻塞声明 | 任何想往 `cc.c` 加特性的企图 | 未开始 |
 
