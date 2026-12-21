@@ -18,13 +18,27 @@ TRV_HIR_WHY=1 时每个函数打印一行 HIRWHY。不写任何仓库源码。
 锚 = (函数名, 函数体内 return 语句的序号) + 该 return 所在语句的原文。序号在函数内部数，别的函数怎么改
 都不影响；只有该函数自己的 return 增删才漂移，由语句原文兜住。改了准入判据族之后先跑 --check。
 
+不挡路的拒绝点（2026-12-21 修正模型）：判据函数里有的 return 0 不是拒绝，是「快路径不适用、转一般路径」的回答
+（hir_self_update_ok）。它们登记在 NONBLOCKING 里、不计入形态类。登记靠数据核两道：出现在走 IR 路径函数里的拒绝点
+必须都已登记（自检 ⑤；全表扫掠时再核反向——登记了的必须真的在 IR 路径函数里出现过）；把登记的站点放进 --relax 的
+放行表，翻转数必须是 0（tests/hir_survey_tool.py）。修正前 hir_self_update_ok#10 被记成 BITOP，158 个回退函数
+因此带上 BITOP，而真卡位运算（hir_expr_tree#64）的只有 4 个：W2.1 盘点里 BITOP 一类虚高（回退阻塞盘点 §十二 3、§十三）。
+注意不能按「是不是回退函数的最后一个事件」来判：hir_tree_ok 的语句级短路已放开，挡路的语句之后还有通过的语句时，
+不挡路的记录会排在最后（实测 #10 是 58 个回退函数的最后一个事件）。
+
 用法：
   python3 tools/hir_fallback_survey.py                    # 构建 + 扫掠 + 分布 + 贪心排序
   python3 tools/hir_fallback_survey.py --check            # 只做自检，有问题退出码 1
   python3 tools/hir_fallback_survey.py --src DIR          # 换一份源码（what-if 变体：DIR 下有 cc/cc.c 与依赖）
   python3 tools/hir_fallback_survey.py --base A.json --out B.json   # B 对 A：翻转函数数 + 两轨按函数字节比较
   python3 tools/hir_fallback_survey.py --list-sites       # 打印 ANCHOR 表的 Python 字面量（重对锚用）
+  python3 tools/hir_fallback_survey.py --relax "S5,S6|S5,S6,S8"   # 按类软放行逐轮 what-if（准入层上限）：一轮一个规格、一次扫掠
 扫掠面与 tests/hir_general_c.py（G-HIR-DUALTRACK）相同。产物落 tmp/hir_fallback_survey/（gitignore）。
+
+按类软放行（--relax；规格 = 逗号并列的分片名 S5…S10 或「函数#序号[.附记]」，「|」分隔多轮、后一轮在前一轮上累加）：
+放行表里的拒绝点记完事件（深度列记成负）后返回成功，遍历越过它继续走；不在表里的照常拒绝。函数一律按旧路径发，
+所以给出的是「这几类全放行之后有多少函数在准入层不再被卡」的上限，不是落地读数——放行一个站点时它的子表达式
+不再求值，同一实例里排在后面的检查也看不到；每片落地前的目标值仍要用真变体实测。
 """
 import argparse
 import collections
@@ -362,23 +376,53 @@ def gate_cat(x):
 RUNTIME = r'''
 /* ---- 回退阻塞探针（tools/hir_fallback_survey.py 生成的 scratch 副本专用，不入库）---- */
 static int hirp_ev[100000][3], hirp_nev=0, hirp_depth=0, hirp_rec[256], hirp_pending=0, hirp_hbv[5], hirp_rk=-1;
+static int hirp_rs[4096], hirp_re[4096], hirp_nr=-1, hirp_ptr=0, hirp_softv=-1;
 static void hirp_reset(void){ hirp_nev=0; hirp_depth=0; hirp_pending=0; memset(hirp_rec,0,sizeof hirp_rec); }
+/* 按类软放行（TRV_HIR_SOFT=1 + TRV_HIR_SOFT_SITES="站点id[.附记],…"；站点id = 函数号×100000+序号，附记 = 第三列的值，
+ * 不写 = 任意）：判据自己的拒绝落在放行表里时，事件照记（深度列记成 −d−1）但返回成功，遍历越过它继续走；
+ * 不在表里的拒绝照常返回 0。不开 TRV_HIR_SOFT 时返回值与事件都和原来一样。 */
+static int hirp_soft(void){ if(hirp_softv<0) hirp_softv=getenv("TRV_HIR_SOFT")?1:0; return hirp_softv; }
+static void hirp_relax_init(void){
+    const char *e; char buf[16384], *t;
+    if(hirp_nr>=0) return;
+    hirp_nr=0; e=getenv("TRV_HIR_SOFT_SITES");
+    if(!e||strlen(e)>=sizeof buf) return;
+    strcpy(buf,e);
+    for(t=strtok(buf,",");t&&hirp_nr<4096;t=strtok(NULL,",")){
+        char *dot=strchr(t,'.');
+        if(dot){ *dot=0; hirp_re[hirp_nr]=atoi(dot+1); } else hirp_re[hirp_nr]=(-2147483647-1);
+        hirp_rs[hirp_nr++]=atoi(t);
+    }
+}
 /* 值为 0 = 一次拒绝。刚有被调判据返回 0 时，本帧紧接着的 return 0 是传播（不是新理由）；
  * 否则是本实例自己的拒绝——每个实例只记第一笔（非穷尽判据记完即返回）。
  * has 非零时第三列记 EXTRA（类型 kind / 节点种类 / 标志位），否则记 INT_MIN。 */
 static int hirp_x(int fnid, int ord, int extra, int has, int v){
     if(!v){
         if(hirp_pending) hirp_pending=0;
-        else if(hirp_depth<256 && !hirp_rec[hirp_depth]){
-            hirp_rec[hirp_depth]=1;
-            if(hirp_nev<100000){ hirp_ev[hirp_nev][0]=hirp_depth; hirp_ev[hirp_nev][1]=fnid*100000+ord; hirp_ev[hirp_nev][2]=has?extra:(-2147483647-1); hirp_nev++; }
+        else{
+            if(hirp_depth<256 && !hirp_rec[hirp_depth]){
+                hirp_rec[hirp_depth]=1;
+                if(hirp_nev<100000){ hirp_ev[hirp_nev][0]=hirp_depth; hirp_ev[hirp_nev][1]=fnid*100000+ord; hirp_ev[hirp_nev][2]=has?extra:(-2147483647-1); hirp_nev++; }
+            }
+            /* 本实例自己的拒绝落在放行表里 → 事件照记（深度列取负作记号）后返回成功；指针判据（降低族）不放行 */
+            if(hirp_soft()&&!hirp_ptr){
+                int i, hit=0;
+                hirp_relax_init();
+                for(i=0;i<hirp_nr&&!hit;i++)
+                    hit=hirp_rs[i]==fnid*100000+ord&&(hirp_re[i]==(-2147483647-1)||(has&&hirp_re[i]==extra));
+                if(hit){
+                    if(hirp_nev>0) hirp_ev[hirp_nev-1][0]=-hirp_ev[hirp_nev-1][0]-1;
+                    return 1;
+                }
+            }
         }
     }
     return v;
 }
-static int hirp(int fnid, int ord, int v){ return hirp_x(fnid, ord, 0, 0, v); }
+static int hirp(int fnid, int ord, int v){ int r; hirp_ptr=0; r=hirp_x(fnid, ord, 0, 0, v); hirp_ptr=0; return r; }
 static int hirp2(int fnid, int ord, int extra, int v){ return hirp_x(fnid, ord, extra, 1, v); }
-static void *hirpp(int fnid, int ord, void *v){ hirp(fnid, ord, v?1:0); return v; }
+static void *hirpp(int fnid, int ord, void *v){ hirp_ptr=1; hirp_x(fnid, ord, 0, 0, v?1:0); hirp_ptr=0; return v; }
 static void hirp_enter(void){ hirp_pending=0; hirp_depth++; if(hirp_depth<256) hirp_rec[hirp_depth]=0; }
 static int hirp_leave(int v){ hirp_depth--; if(!v) hirp_pending=1; return v; }
 static void *hirpp_leave(void *v){ hirp_depth--; if(!v) hirp_pending=1; return v; }
@@ -647,6 +691,7 @@ def make_probe(text):
     if T.count(a) != 1:
         raise SystemExit("IR 路径入口的锚出现 %d 次" % T.count(a))
     edits.append((T.index(a), 0, "hirp_reset();\n          "))
+    edits.append((T.index(a) + len(a) - 2, 0, "&&!hirp_soft()"))      # 不开 TRV_HIR_SOFT 时恒真
     a = 'if(getenv("TRV_HIR_EXPR_STATS")) fprintf(stderr,"HIRFN %s %d\\n",f->s,hdid);'
     if T.count(a) != 1:
         raise SystemExit("裁决打印的锚出现 %d 次" % T.count(a))
@@ -680,9 +725,18 @@ def stage(src_root):
     rels = set()
     for e in (entry, os.path.join(ROOT, "cc", "cc.c")):
         for p in unity_deps(e):
-            rels.add(os.path.relpath(p, os.path.dirname(os.path.dirname(e))).replace(os.sep, "/"))
+            # 落位的相对路径：依赖在源码根之下的按源码根算（变体自己的），否则按仓库算——unity_deps 对尖括号 include
+            # 一律跟到仓库的转发头，变体树嵌在仓库 tmp/ 下时按入口所在目录算会带 ../、抄入目的地逃出 scratch
+            p = os.path.normpath(p)
+            for base in (os.path.normpath(src_root), ROOT):
+                if p == base or p.startswith(base + os.sep):
+                    rels.add(os.path.relpath(p, base).replace(os.sep, "/"))
+                    break
+            else:
+                raise SystemExit("unity 依赖既不在源码根之下、也不在仓库之下：%s" % p)
     deps = []
     for r in sorted(rels):
+        assert not r.startswith("../"), r
         q = os.path.join(src_root, r)
         if not os.path.isfile(q):
             q = os.path.join(ROOT, r)
@@ -700,7 +754,7 @@ def stage(src_root):
         if not os.path.exists(dst) or os.path.getsize(dst) != os.path.getsize(q):
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(q, dst)
-    return dst_root, [os.path.join(dst_root, "cpp", "port_host"), os.path.join(dst_root, "cc")], key
+    return dst_root, [os.path.join(dst_root, "cpp", "c", "port_host"), os.path.join(dst_root, "cc")], key
 
 
 def build(cc_file, out, inc_dirs):
@@ -723,11 +777,12 @@ def build_pair(src_root):
     """同一份源码的两个构建（探针 / 参考），按内容指纹缓存在 scratch 下。
     → (探针编译器, 参考编译器, sidecar, 指纹)。src_root 下有 cc/cc.c；缺的依赖取仓库源码。"""
     src_root = os.path.abspath(src_root)
-    dst_root, inc_dirs, _ = stage(src_root)
+    dst_root, inc_dirs, deps_key = stage(src_root)
     with open(os.path.join(src_root, "cc", "cc.c"), encoding="utf-8") as fp:
         text = fp.read()
     probe_text, sidecar = make_probe(text)
-    key = hashlib.sha256((text + probe_text + RUNTIME).encode("utf-8")).hexdigest()[:16]
+    # 键覆盖 unity 依赖的全部内容（deps_key）——被包含的模块 / 头文件改了也要重建，不能只看 cc.c
+    key = hashlib.sha256((deps_key + "\0" + probe_text + "\0" + RUNTIME).encode("utf-8")).hexdigest()[:16]
     pdir = os.path.join(SCRATCH, "build", key)
     os.makedirs(pdir, exist_ok=True)
     pf = os.path.join(dst_root, "cc", "cc_probe_%s.c" % key)   # 挨着依赖放：cc.c 用 "type.c" 这样的相对包含
@@ -735,17 +790,49 @@ def build_pair(src_root):
         with open(pf, "w", encoding="utf-8") as fp:
             fp.write(probe_text)
     probe, ref = os.path.join(pdir, "trirv_cc_probe"), os.path.join(pdir, "trirv_cc_ref")
+    if not (os.path.exists(probe) and os.path.exists(ref)):
+        # 宿主构建必须带仓库自带的 <stdckdint.h> 入口（转发头 cpp/c/port_host）：没有这个入口时，自带该头的宿主工具链
+        # （Apple clang 21）会被静默用上（2026-12-21 之前这里写错了目录，一直用的是 SDK 那份），没有该头的宿主则直接编不过
+        got = resolved_includes(inc_dirs, pf, "stdckdint.h")
+        want = os.path.realpath(os.path.join(inc_dirs[0], "stdckdint.h"))
+        if got[:1] != [want]:
+            raise SystemExit("探针构建包含的 <stdckdint.h> 不是仓库自带的入口 %s，而是 %s" % (
+                os.path.relpath(want, ROOT), [os.path.relpath(x, ROOT) if x.startswith(ROOT) else x for x in got] or "（找不到）"))
     build(pf, probe, inc_dirs)
     build(os.path.join(dst_root, "cc", "cc.c"), ref, inc_dirs)
     return probe, ref, sidecar, key
 
 
-def hir_env(mode, why):
+def resolved_includes(inc_dirs, src, name):
+    """用预处理器的 -H 看 src 实际包含了哪些叫 name 的头（去重、保序）。"""
+    inc = []
+    for d in inc_dirs:
+        inc += ["-I", d]
+    r = subprocess.run([HOSTCC, "-std=gnu11", "-H", "-E", "-o", os.devnull] + inc + [src],
+                       cwd=ROOT, capture_output=True, text=True, timeout=600)
+    if r.returncode:
+        raise SystemExit("预处理失败（%s）：%s" % (os.path.basename(src), r.stderr[-2000:]))
+    out = []
+    for l in r.stderr.split("\n"):
+        p = l.lstrip(". ").strip()
+        if os.path.basename(p) == name:
+            q = os.path.realpath(p if os.path.isabs(p) else os.path.join(ROOT, p))
+            if q not in out:
+                out.append(q)
+    return out
+
+
+def hir_env(mode, why, soft=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("TRV_HIR_EXPR")}
     env.pop("TRV_HIR_WHY", None)
+    env.pop("TRV_HIR_SOFT", None)                 # 外层环境里的软放行设置不得漏进普通扫掠
+    env.pop("TRV_HIR_SOFT_SITES", None)
     env.update(TRV_HIR_EXPR=str(mode), TRV_HIR_EXPR_STATS="1")
     if why:
         env["TRV_HIR_WHY"] = "1"
+    if soft is not None:
+        env["TRV_HIR_SOFT"] = "1"
+        env["TRV_HIR_SOFT_SITES"] = ",".join("%d" % sid + ("" if ex is None else ".%d" % ex) for sid, ex in soft)
     return env
 
 
@@ -754,9 +841,9 @@ def stats(stderr):
     return {a: int(b) for a, b in re.findall(r"^HIRFN (\S+) ([01])$", stderr, re.M)}
 
 
-def run_cc(cc, args, mode=1, why=False, timeout=900):
+def run_cc(cc, args, mode=1, why=False, timeout=900, soft=None):
     return subprocess.run([cc] + args, cwd=ROOT, capture_output=True, text=True,
-                          env=hir_env(mode, why), timeout=timeout)
+                          env=hir_env(mode, why, soft), timeout=timeout)
 
 
 def parse_why(lines, sidecar):
@@ -777,10 +864,11 @@ def parse_why(lines, sidecar):
     return info
 
 
-def survey(probe, ref, sidecar, key, files=None):
+def survey(probe, ref, sidecar, key, files=None, soft=None):
     """探针过扫掠面：逐函数记录 IR 与否、闸门位、拒绝点序列；自检①（与参考编译器的裁决逐函数比对）。
     files=None 用 sweep_sets()；否则 files = [(组, 源文件绝对路径, 包含路径)]。
-    两轨对象落 <scratch>/obj-<指纹>/，供按函数切块比较。"""
+    两轨对象落 <scratch>/obj-<指纹>/，供按函数切块比较。
+    soft≠None 是按类软放行的一轮：只跑软放行的探针（判据照跑、函数不进 IR 路径），不比裁决、不出两轨对象。"""
     obj = os.path.join(SCRATCH, "obj-" + key)
     os.makedirs(obj, exist_ok=True)
     sets = sweep_sets() if files is None else files
@@ -789,61 +877,89 @@ def survey(probe, ref, sidecar, key, files=None):
         for src in srcs:
             rs = os.path.relpath(src, ROOT)
             tag = "%s_%s" % (group.replace("/", "_").replace("*", "x"), os.path.basename(src)[:-2])
-            o0, o1 = os.path.join(obj, tag + "_0.trvo"), os.path.join(obj, tag + "_1.trvo")
-            for p in (o0, o1):
-                if os.path.exists(p):
-                    os.remove(p)
-            if run_cc(ref, inc + [rs, os.path.relpath(o0, ROOT)], mode=0).returncode != 0 or not os.path.exists(o0):
-                skipped.append(rs)
-                continue
-            r = run_cc(probe, inc + [rs, os.path.relpath(o1, ROOT)], why=True)
-            fn = stats(r.stderr or "")
-            why = [l for l in (r.stderr or "").split("\n") if l.startswith("HIRWHY ")]
-            rf = stats(run_cc(ref, inc + [rs, os.path.relpath(os.path.join(obj, "ref.trvo"), ROOT)]).stderr or "")
-            if fn != rf:
-                mismatch.append(rs)
+            if soft is not None:
+                r = run_cc(probe, inc + [rs, os.path.relpath(os.path.join(obj, tag + "_s.trvo"), ROOT)], why=True, soft=soft)
+                if r.returncode != 0:
+                    skipped.append(rs)
+                    continue
+                fn = stats(r.stderr or "")
+                why = [l for l in (r.stderr or "").split("\n") if l.startswith("HIRWHY ")]
+            else:
+                o0, o1 = os.path.join(obj, tag + "_0.trvo"), os.path.join(obj, tag + "_1.trvo")
+                for p in (o0, o1):
+                    if os.path.exists(p):
+                        os.remove(p)
+                if run_cc(ref, inc + [rs, os.path.relpath(o0, ROOT)], mode=0).returncode != 0 or not os.path.exists(o0):
+                    skipped.append(rs)
+                    continue
+                r = run_cc(probe, inc + [rs, os.path.relpath(o1, ROOT)], why=True)
+                fn = stats(r.stderr or "")
+                why = [l for l in (r.stderr or "").split("\n") if l.startswith("HIRWHY ")]
+                rf = stats(run_cc(ref, inc + [rs, os.path.relpath(os.path.join(obj, "ref.trvo"), ROOT)]).stderr or "")
+                if fn != rf:
+                    mismatch.append(rs)
             info = parse_why(why, sidecar) if r.returncode == 0 else {}
             for name, ir in fn.items():
                 hb, rk, ev = info.get(name, ("?????", -2, []))
                 recs.append(dict(group=group, file=rs, obj=tag, fn=name, ir=ir, hb=hb, rk=rk, ev=ev))
             say("   %-13s %-52s 函数 %4d  IR %4d  rc %d" % (
                 group, rs, len(fn), sum(1 for v in fn.values() if v == 1), r.returncode))
-    return dict(sidecar=sidecar, key=key, mismatch=mismatch, skipped=skipped, recs=recs)
+    return dict(sidecar=sidecar, key=key, mismatch=mismatch, skipped=skipped, recs=recs,
+                face="full" if files is None else "partial")
+
+
+# 不挡路的拒绝点：hir_self_update_ok 的 return 0 是「快路径不适用」的回答——它唯一的调用点接住之后改走一般表达式判据：
+#   hir_assign_stmt_ok：if(hir_expr_mentions(as->r,as->l->s)&&!hir_self_update_ok(as->r,as->l->s)){ if(!hir_expr_tree(as->r)) return 0; }
+# 序号在该函数体内数，受自检 ② 的锚原文约束。这张表是否还成立由数据核（见 selfcheck ⑤ 与 tests/hir_survey_tool.py）：
+# 判据函数里新增一条「先试快路径、不通再走一般路径」的 return，要登记进来；哪个调用点改成直接 return 0，要把它挪出去。
+NONBLOCKING = {("hir_self_update_ok", 5), ("hir_self_update_ok", 10)}
+
+
+def seen_in_ir(recs):
+    """在走 IR 路径的函数里出现过的拒绝点（记到了它、函数照样走 IR）→ {(函数, 序号)}。"""
+    out = set()
+    for x in recs:
+        if x["ir"]:
+            out |= set((e[1], e[2]) for e in x["ev"])
+    return out
 
 
 def attach(data):
-    """给每条记录补 sites（函数, 序号, 附记）与 cats（形态类, 细分）。"""
+    """给每条记录补 sites（函数, 序号, 附记）与 cats（形态类, 细分）；登记为不挡路的拒绝点（NONBLOCKING）不计入 cats。"""
+    noise = set(NONBLOCKING)
+    data["noise"] = sorted(noise)
     for x in data["recs"]:
         x["sites"] = [(e[1], e[2], (e[3] if len(e) > 3 else None)) for e in x["ev"]]
-        x["cats"] = [classify(f, o, ex) for f, o, ex in x["sites"]]
+        x["cats"] = [classify(f, o, ex) for f, o, ex in x["sites"] if (f, o) not in noise]
     return data
 
 
 def selfcheck(data, anchors=True):
-    """三项自检 → 问题清单（空 = 通过）。① 裁决一致 ② 拒绝点全部登记且锚原文相符 ③ 降低族拒绝为 0。
+    """五项自检 → 问题清单（空 = 通过）。① 裁决一致 ② 拒绝点全部登记且锚原文相符 ③ 降低族拒绝为 0
+    ④ 每个有事件的回退函数都还有真实卡点（不挡路的剔除没有剔过头）
+    ⑤ 出现在走 IR 路径函数里的拒绝点都登记为不挡路；全表扫掠时登记了的也都真的出现过（按数据核 NONBLOCKING）。
     anchors=False 跳过 ②（what-if 变体删了 return、序号漂移时用；这时变体的分类结果不可信，只看翻转与字节）。"""
     problems = []
     for f in data["mismatch"]:
         problems.append("① 探针与参考编译器的裁决不一致：%s" % f)
     if not data["recs"]:
         problems.append("① 扫掠面为空（模式 0 一个文件都编不了？）")
-    if not anchors:
-        return problems
     side = data["sidecar"]
     by = {v["name"]: v for v in side.values()}
-    # ②a 登记表里的每个拒绝点都要在源码里找得到，且语句原文与登记一致
-    for (fn, order), ent in sorted(SITE.items()):
-        v = by.get(fn)
-        r = v["returns"][order - 1] if v and order <= len(v["returns"]) else None
-        if r is None:
-            problems.append("② 登记的拒绝点在源码里找不到：%s#%d（该函数的 return 增删了？重对锚）" % (fn, order))
-        elif (fn, order) in ANCHOR and r["stmt"] != ANCHOR[(fn, order)]:
-            problems.append("② 锚原文不符：%s#%d 登记为 %r，源码里是 %r" % (fn, order, ANCHOR[(fn, order)], r["stmt"]))
-        elif (fn, order) not in ANCHOR:
-            problems.append("② 拒绝点没有登记语句原文（跑 --list-sites 生成 ANCHOR）：%s#%d" % (fn, order))
-    for (fn, order) in sorted(EXTRA):
-        if (fn, order) not in SITE:
-            problems.append("② EXTRA 表里有没登记进 SITE 的拒绝点：%s#%d" % (fn, order))
+    if anchors:                                     # ② 只对当前源码要求；③④⑤ 对任何源码都必须过
+        # ②a 登记表里的每个拒绝点都要在源码里找得到，且语句原文与登记一致
+        for (fn, order), ent in sorted(SITE.items()):
+            v = by.get(fn)
+            r = v["returns"][order - 1] if v and order <= len(v["returns"]) else None
+            if r is None:
+                problems.append("② 登记的拒绝点在源码里找不到：%s#%d（该函数的 return 增删了？重对锚）" % (fn, order))
+            elif (fn, order) in ANCHOR and r["stmt"] != ANCHOR[(fn, order)]:
+                problems.append("② 锚原文不符：%s#%d 登记为 %r，源码里是 %r" % (fn, order, ANCHOR[(fn, order)], r["stmt"]))
+            elif (fn, order) not in ANCHOR:
+                problems.append("② 拒绝点没有登记语句原文（跑 --list-sites 生成 ANCHOR）：%s#%d" % (fn, order))
+        for (fn, order) in sorted(EXTRA):
+            if (fn, order) not in SITE:
+                problems.append("② EXTRA 表里有没登记进 SITE 的拒绝点：%s#%d" % (fn, order))
     seen = set()
     for x in data["recs"]:
         for f, o, _ in x["sites"]:
@@ -852,10 +968,101 @@ def selfcheck(data, anchors=True):
             seen.add((f, o))
             if f in LOW:
                 problems.append("③ 降低族拒绝（准入放行却降不下去）：%s 在 %s:%s" % (f, x["file"], x["fn"]))
-            elif (f, o) not in SITE:
+            elif anchors and (f, o) not in SITE:
                 stmt = by[f]["returns"][o - 1]["stmt"] if f in by and o <= len(by[f]["returns"]) else "?"
                 problems.append("② 未登记的拒绝点：%s#%d（语句 %s）" % (f, o, stmt))
+    # ④ 回退函数必须还有真实卡点：有事件、形态类却为空 = 不挡路的剔除把挡路的拒绝也剔掉了
+    for x in data["recs"]:
+        if not x["ir"] and x["sites"] and not x["cats"]:
+            problems.append("④ 回退函数没有真实卡点（有事件、却全被判成不挡路）：%s:%s" % (x["file"], x["fn"]))
+    # ⑤ 不挡路的登记表按数据核：记到了某个拒绝点、函数照样走 IR ⟹ 它不挡路，必须登记；全表扫掠时登记了的必须出现过
+    seen = seen_in_ir(data["recs"])
+    for f, o in sorted(seen - set(NONBLOCKING)):
+        problems.append("⑤ 不挡路的拒绝点没登记：%s#%d（出现在走 IR 路径的函数里；登记进 NONBLOCKING 之前先核实它的调用点）" % (f, o))
+    if data.get("face") == "full":
+        for f, o in sorted(set(NONBLOCKING) - seen):
+            problems.append("⑤ 登记为不挡路、却没在走 IR 路径的函数里出现过：%s#%d（它变成挡路了？）" % (f, o))
     return problems
+
+
+# W2.2 各片的软放行规格（--relax 用）：站点 = 函数#序号[.附记]，附记 = EXTRA 记到的类型 kind / 节点种类，不写 = 任意。
+# 序号在该函数体内数，受自检 ② 的锚原文约束（判据函数的 return 增删 → 锚原文不符 → 不得下结论）。
+# 来源：S5 只读诊断（回退阻塞盘点 §十二 3、4）。分片的定义随计划调整，改这里。
+RELAX_SLICES = collections.OrderedDict([
+    # &arr[i] 取地址。标量元素与结构体元素是同一条：放行它之后元素类型不再检查（hir_expr_tree#35.19 在诊断的各轮里都没被触发）
+    ("S5", ["hir_expr_tree#31.7"]),
+    ("S6", ["hir_assign_stmt_ok#5.7", "hir_expr_tree#47.7"]),             # 成员基址是下标元素 arr[i].f
+    ("S7", ["hir_expr_tree#64"]),                                          # 位运算与移位
+    ("S8", ["hir_call_fast_ok#14.17", "hir_expr_tree#14.17", "hir_expr_tree#33.17", "hir_expr_tree#35.17",
+            "hir_expr_tree#51.17", "hir_decl_stmt_ok#9.17"]),             # 数组型成员 / 二维下标 / 局部数组初始化
+    ("S9", ["hir_assign_stmt_ok#8", "hir_assign_stmt_ok#18", "hir_assign_stmt_ok#23", "hir_compound_val_ok#2"]),  # 值位置复合赋值
+    ("S10", ["hir_call_fast_ok#7", "hir_call_fast_ok#9", "hir_call_fast_ok#16.2"]),  # 调用杂项（不含无原型被调方 = UNKNOWN）
+])
+
+
+def relax_spec(spec, sidecar):
+    """放行表规格 → [(站点id, 附记或 None)]。规格 = 逗号并列的分片名（RELAX_SLICES）或「函数#序号[.附记]」。
+    站点必须是登记过的拒绝点（没登记的先登记再放行），且在源码里找得到。"""
+    by = {v["name"]: (int(k), v) for k, v in sidecar.items()}
+    out = []
+    for tok in [t.strip() for t in spec.split(",") if t.strip()]:
+        for one in RELAX_SLICES.get(tok, [tok]):
+            m = re.match(r"^([A-Za-z_]\w*)#(\d+)(?:\.(-?\d+))?$", one)
+            if not m:
+                raise SystemExit("放行表规格读不了：%r（应为 分片名 或 函数#序号[.附记]）" % one)
+            fn, order = m.group(1), int(m.group(2))
+            extra = int(m.group(3)) if m.group(3) is not None else None
+            if (fn, order) not in SITE:
+                raise SystemExit("放行表里的拒绝点没登记：%s#%d（先登记进 SITE 再放行）" % (fn, order))
+            if fn not in by or order > len(by[fn][1]["returns"]):
+                raise SystemExit("放行表里的拒绝点在源码里找不到：%s#%d" % (fn, order))
+            out.append((by[fn][0] * 100000 + order, extra))
+    if not out:
+        raise SystemExit("放行表是空的")
+    return out
+
+
+def relax_report(base, cur, title, soft):
+    """按类软放行一轮的读数。cur = 软放行扫掠的采集（放行表里的拒绝点记完事件后返回成功，深度列记成 −d−1；
+    函数一律按旧路径发）；base = 同一份源码的首阻塞采集；soft = 这一轮的放行表。
+    回退函数里不再有真实拒绝（未放行、且不是不挡路的）的，就是这几类全放行之后会在准入层整体翻过去的函数——
+    上限口径。→ (会翻过去的记录, 仍卡的记录)"""
+    noise = set(base["noise"])
+    fb = [x for x in base["recs"] if not x["ir"] and x["sites"]]
+    rm = {(x["file"], x["fn"]): x for x in cur["recs"]}
+    flip, still, rest, hit, miss = [], [], collections.Counter(), collections.Counter(), []
+    for x in fb:
+        y = rm.get((x["file"], x["fn"]))
+        if y is None:
+            miss.append(x["file"] + ":" + x["fn"])
+            continue
+        real = [(e[1], e[2], e[3] if len(e) > 3 else None) for e in y["ev"] if e[0] >= 0 and (e[1], e[2]) not in noise]
+        rel = [e for e in y["ev"] if e[0] < 0]
+        for e in rel:
+            hit[(e[1], e[2])] += 1
+        if not real and rel:
+            flip.append(x)
+        else:
+            still.append(x)
+            for c in sorted(set(classify(f, o, ex)[0] for f, o, ex in real)):
+                rest[c] += 1
+    ir = sum(x["ir"] for x in base["recs"])
+    tot = len(base["recs"])
+    names = {v["name"]: int(k) for k, v in base["sidecar"].items()}
+    tok = ["%s#%d%s" % (fn, sid % 100000, "" if ex is None else ".%d" % ex)
+           for sid, ex in soft for fn, k in names.items() if k * 100000 <= sid < (k + 1) * 100000 and k * 100000 + sid % 100000 == sid]
+    print("\n== 按类软放行（准入层上限）：%s ==" % title)
+    print("   放行表 %d 条：%s" % (len(soft), " ".join(tok)))
+    idle = [t for t in tok if all(hit.get((t.split("#")[0], int(t.split("#")[1].split(".")[0])), 0) == 0 for _ in [0])]
+    print("   真的放行过事件的站点 %d 个；没触发的：%s" % (len(hit), " ".join(idle) if idle else "无"))
+    g = collections.Counter(x["group"] for x in flip)
+    print("   准入层会翻过去 +%d（IR 路径 %d → %d = %.1f%%）；按组 %s" % (
+        len(flip), ir, ir + len(flip), 100.0 * (ir + len(flip)) / max(tot, 1), "，".join("%s %d" % kv for kv in g.most_common())))
+    cc = sum(1 for x in flip if x["file"] == "cc/cc.c")
+    print("   仍卡 %d + 闸门 %d（基线记录缺失 %d）；会翻的里 cc/cc.c %d 个" % (
+        len(still), sum(1 for x in base["recs"] if not x["ir"] and not x["sites"]), len(miss), cc))
+    print("   仍卡的按剩余卡点：" + "，".join("%s %d" % kv for kv in rest.most_common()))
+    return flip, still
 
 
 # ---- ④ 分析 --------------------------------------------------------------------------------------
@@ -864,6 +1071,11 @@ def table(recs, title):
     fb = [x for x in recs if not x["ir"]]
     print("\n== %s ==" % title)
     print("函数 %d，IR 路径 %d，回退 %d" % (len(recs), len(recs) - len(fb), len(fb)))
+    noise = set(NONBLOCKING)
+    if noise:
+        print("   不计入的不挡路拒绝点（登记表 NONBLOCKING）：" + "，".join(
+            "%s#%d（回退函数里出现 %d 个）" % (f, o, sum(1 for x in fb if any(sf == f and so == o for sf, so, _ in x["sites"])))
+            for f, o in sorted(noise)))
     anyc = collections.defaultdict(collections.Counter)
     firstc = collections.defaultdict(collections.Counter)
     alone = collections.Counter()
@@ -949,7 +1161,8 @@ def sites(data):
     for (f, o), n in sorted(anyc.items(), key=lambda kv: -kv[1]):
         dist = " ".join("%s×%d" % (classify(f, o, e)[1], c) for e, c in ex[(f, o)].most_common(6))
         stmt = by[f]["returns"][o - 1]["stmt"] if f in by and o <= len(by[f]["returns"]) else "?"
-        print("%3d / %3d   %-20s#%-3d %-44s %s" % (first[(f, o)], n, f, o, dist[:44], stmt[:60]))
+        print("%3d / %3d   %-20s#%-3d %-44s %s%s" % (first[(f, o)], n, f, o, dist[:44], stmt[:60],
+                                                   "   ← 不挡路，不计入" if (f, o) in NONBLOCKING else ""))
 
 
 def split_object(data):
@@ -1050,6 +1263,9 @@ def main():
     ap.add_argument("--check", action="store_true", help="只做自检，有问题退出码 1")
     ap.add_argument("--sites", action="store_true", help="另打印逐拒绝点明细")
     ap.add_argument("--list-sites", action="store_true", help="打印 ANCHOR 表的 Python 字面量")
+    ap.add_argument("--relax", default=None, metavar="规格[|规格…]",
+                    help="按类软放行的逐轮 what-if（准入层上限）：一轮一个规格、一次扫掠，「|」分隔多轮。规格 = 逗号并列的"
+                         "分片名（%s）或 函数#序号[.附记]。基线 = --base 给的采集，没给就用本次的采集" % " / ".join(RELAX_SLICES))
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
     if a.list_sites:
@@ -1087,6 +1303,11 @@ def main():
     if a.out:
         dump(data, a.out)
         print("采集结果：" + a.out)
+    if a.relax:
+        base = load(a.base) if a.base is not None else data
+        for spec in [t.strip() for t in a.relax.split("|") if t.strip()]:
+            soft = relax_spec(spec, sidecar)
+            relax_report(base, attach(survey(probe, ref, sidecar, key, soft=soft)), spec, soft)
     return 0
 
 
