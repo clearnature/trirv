@@ -279,7 +279,7 @@ ANCHOR = {
     ('hir_expr_tree', 15): 'return lv->adt && hir_scalar_word(lv->adt);',
     ('hir_expr_tree', 19): 'return g->adt&&hir_scalar_word(g->adt);',
     ('hir_expr_tree', 21): 'if(v) return v->spilled&&!v->is_vla&&!v->is_static&&v->adt!=NULL &&type_kind(v->adt)!=TY_ARRAY;',
-    ('hir_expr_tree', 31): 'return 0; } return 0;',
+    ('hir_expr_tree', 31): 'return n->e->k==N_INDEX&&hir_index_addr_ok(n->e);',
     ('hir_expr_tree', 33): 'if(!hir_scalar_word(ty)) return 0;',
     ('hir_expr_tree', 35): 'if(!et||!hir_scalar_word(et)) return 0;',
     ('hir_expr_tree', 39): 'if(lv->adt&&type_kind(lv->adt)==TY_ARRAY) return lv->spilled&&!lv->is_vla&&!lv->is_static &&type_base(lv->adt)',

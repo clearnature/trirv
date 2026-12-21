@@ -872,10 +872,12 @@ CASES = [
     ("index_while_copy", "char src[4];\nchar dst[4];\n"
                          "void f(int n){ int i = 0; while (i < n) { dst[i] = src[i]; i = i + 1; } }\n"
                          "int main(void){ return 0; }\n", True),
-    # 回退对照：聚合体元素数组下标与复合下标赋值共享节点仍回退
-    ("index_agg_elem_fallback", "struct S { int a; };\nstruct S arr[2];\n"
-                                "int f(int i){ return arr[i].a; }\n"
-                                "int main(void){ return 0; }\n", False),
+    # W2.2-S6 改判启用（成员基址是下标元素 arr[i].f：hir_expr_tree 点号基址 / hir_assign_stmt_ok 赋值基址收 N_INDEX）。
+    # 形态矩阵与值的验证在 tests/hir_arr_member.py（16 格 × 三列实跑）；这里只钉「走 IR 路径 + 两轨逐字节相同」。
+    ("index_agg_elem", "struct S { int a; };\nstruct S arr[2];\n"
+                       "int f(int i){ return arr[i].a; }\n"
+                       "int main(void){ return 0; }\n", True),
+    # 回退对照：复合下标赋值共享节点仍回退
     ("index_compound_fallback", "int f(int *p, int i){ p[i] += 1; return p[i]; }\n"
                                "int main(void){ return 0; }\n", False),
     ("index_vla_base_fallback", "int f(int n, int i){ int a[n]; a[i] = 1; return a[i]; }\n"

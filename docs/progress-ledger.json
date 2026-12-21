@@ -6102,6 +6102,28 @@
     "remote_sha": "（待回填）"
    },
    "decision": "用户 2026-12-21 评审拍板：① 范围只做 prog + LABS / PLABS（新判据自锁范围；atom 哈希 / 标签哈希槽表 / 标签序表留 W4.1b）；② 堆预算验收 ≤ 45% / 目标 40.7% ± 0.5；新判据（降低后增长 ≤ 3^13）入 std_lock；合流墙（约 377K token 基线 58% → 细块后 52%）留 W5.1；③ 三条修订接受（main 1.35M 不做、assemble_all 用细块、add_label 倍增 = 标签表细块）+ 四道门（diffid 52/0 + 4/4 + ASan 0、L3 固定点、hir_dual、std_lock 含新锁）+ hir_general_c 241/0 + --red 6/0 + 补充验收（x1_preflight、selfhost_build、selfhost_l2_tcc 77/53/0）；④ 12 原型里 4 个未 VM 验的是整块预留子变体（已否决设计）；⑤ RFC 名称澄清（细块不是真流式）amend 后推 976e325 + 段记录 46 e9f6324；⑥ 维护项并行：tmp/sys_tmp 自动清理、cc/cc_backend.py 钉仓库、悬空符号链接验证后清、复跑材料清理。"
+    },
+  {
+   "batch": "W2.2-S6（2026-12-21 用户裁决：S5 并进 S6）：成员基址是下标元素（arr[i].f 读写）+ S5 &arr[i]——C 前端 IR 路径放行这两类。准入+降低（cc/cc.c +52/−3 行 → 20,712 行；sha16 27351a7af9c08866）：hir_index_addr_ok（取址语境判据：元素字标量或 struct/union；局部数组须落栈非 VLA/static）；hir_expr_tree N_ADDR 末条 return → n->e->k==N_INDEX&&hir_index_addr_ok(n->e)、点号成员基址加 N_INDEX 分支、hir_assign_stmt_ok 成员赋值基址加 N_INDEX 分支（返回序号守恒，探针站点不漂移）；hr_index_addr 收聚合体元素；hr_lower（N_ADDR / N_MEMBER 值读）与 hir_lvalue_addr（N_MEMBER）接 N_INDEX 基址（H_INDEX / H_MEMBER，发射器不动）。红锁 a21d062（tests/hir_arr_member.py：16 格 × 宿主 clang / 模式 0 / IR 三列 + HIRFN 防真空；HEAD 上 80 PASS / 16 FAIL，B 段 0/16）。真变体实测 +108（IR 1,538 → 1,646；cc/*.c +79、cpp/c/*.c +22、corpus +7；两轨按函数逐字节相同 1,645 / 不同 1 为既有白名单差 decl_container_init、新翻转 0 不同；准入层上限 +134）。同笔：tools/hir_fallback_survey.py ANCHOR hir_expr_tree#31 文本更新；tests/hir_dual.py 旧回退钉 index_agg_elem_fallback 改判启用 index_agg_elem；tests/hir_survey_tool.py 防真空下限按实测调低（MIN_FALLBACK 360→340、MIN_RELAX_FLIP 120→90；小扫掠面 1,322 / 946 / 376 / 42、全片软放行一轮 115）；tests/run_all_tests.py 登记 hir_arr_member.py。",
+   "commit": "本笔（实现笔，本地提交）；红锁在 a21d062",
+   "src_sha256_16": "27351a7af9c08866",
+   "lines": 20712,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20550960,
+   "heap_note": "本笔实测 20,550,960 = 40.87%（自举 20,712 行 / 1,136,152 字节；较 W4.1 的 20,542,131 +8,829 tryte：净增 49 行，没有跨台阶）。解析完成点 17,755,911（35.3%）。验真：tests/hir_arr_member.py 落地后 96 / 0、--red 三组六变异 8 / 0；探针 --check 2,279 函数 / IR 1,647（72.3%）/ 回退 632 / 不一致 0（+1 函数 = 新助手 hir_index_addr_ok，自己走 IR 路径）；hir_dual 1,141 / 0；hir_general_c 241 / 0 + --red 6 / 0；hir_survey_tool 20 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（168 秒）；L3 固定点 PASS（337 秒，电池 29 / 0 ×2）。",
+   "full_gate": {
+    "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
+   },
+   "push": {
+    "remote_sha": "（待回填）"
+   },
+   "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；同日第二次门禁裁决：开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
     }
  ]
 }

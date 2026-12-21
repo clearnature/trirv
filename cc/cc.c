@@ -13355,6 +13355,39 @@ static int hir_dot_chain_ok(Node *m){
     return 0;
 }
 
+/* W2.2-S6（含 S5）：下标表达式的**取址**判据（&arr[i] 与 arr[i].f 的基址共用）。
+ * 与值读的 N_INDEX 判据（hir_expr_tree 内，元素须字标量）不同：取地址允许元素是字标量或聚合体
+ * （struct/union）；局部数组须落栈、非 VLA/static；指针基址按值表达式判据。 */
+static int hir_index_addr_ok(Node *n){
+    Type *bt=expr_type_adt(n->l);
+    Type *et=bt?type_base(bt):NULL;
+    if(!et) return 0;
+    if(!(hir_scalar_word(et)||type_kind(et)==TY_STRUCT||type_kind(et)==TY_UNION)) return 0;
+    if(!n->r) return 0;
+    if(n->r->k==N_NUM){ if(n->numw<0) return 0; }
+    else if(!hir_expr_tree(n->r)) return 0;
+    if(n->l->k==N_VAR){
+        LocVar *lv=findloc(n->l->s);
+        if(lv){
+            if(lv->adt&&type_kind(lv->adt)==TY_ARRAY){
+                Type *el=type_base(lv->adt);
+                if(!lv->spilled||lv->is_vla||lv->is_static||!el) return 0;
+                return hir_scalar_word(el)||type_kind(el)==TY_STRUCT||type_kind(el)==TY_UNION;
+            }
+            return hir_expr_tree(n->l);
+        }
+        { Global *g=global_find(n->l->s);
+          if(!g||!g->adt) return 0;
+          if(type_kind(g->adt)==TY_ARRAY){
+              Type *el=type_base(g->adt);
+              if(!el) return 0;
+              return hir_scalar_word(el)||type_kind(el)==TY_STRUCT||type_kind(el)==TY_UNION;
+          }
+          if(type_kind(g->adt)==TY_PTR) return hir_expr_tree(n->l);
+          return 0; }
+    }
+    return hir_expr_tree(n->l);
+}
 static int hir_expr_tree(Node *n){
     if(!n) return 0;
     if(n->k==N_NUM) return hir_leaf_ok(n);
@@ -13449,7 +13482,7 @@ static int hir_expr_tree(Node *n){
                 if(sd->fields[i].name&&!strcmp(sd->fields[i].name,m->s)) return 1;
             return 0;
         }
-        return 0;
+        return n->e->k==N_INDEX&&hir_index_addr_ok(n->e);   /* W2.2-S5：&arr[i]（元素字标量或聚合体） */
     }
     if(n->k==N_DEREF){
         Type *bt=expr_type_adt(n->e);
@@ -13492,6 +13525,7 @@ static int hir_expr_tree(Node *n){
              * T0c-2 片 3：多级点号链（h.a.id）——基址本身是点号成员表达式时按取址语境判据递归。 */
             Global *g;
             if(n->l->k==N_MEMBER&&!((Node*)n->l)->arrow){ if(!hir_dot_chain_ok(n->l)) return 0; }
+            else if(n->l->k==N_INDEX&&hir_index_addr_ok(n->l)){ /* W2.2-S6：arr[i].f 的基址 */ }
             else if(n->l->k!=N_VAR) return 0;
             else { LocVar *lv=findloc(n->l->s);
               if(lv){
@@ -13689,6 +13723,8 @@ static int hir_assign_stmt_ok(Node *as){
         } else if(as->l->l->k==N_MEMBER&&!as->l->l->arrow){
             /* T0c-2 片 3：多级点号链的成员赋值（h.a.id = v）——基址按取址语境判据递归。 */
             if(!hir_dot_chain_ok(as->l->l)) return 0;
+        } else if(as->l->l->k==N_INDEX&&hir_index_addr_ok(as->l->l)){
+            /* W2.2-S6：arr[i].f = v 的基址 —— 下标元素（结构体）取址判据 */
         } else {
             Global *g;
             if(as->l->l->k!=N_VAR) return 0;
@@ -14005,13 +14041,16 @@ static HirNode *hr_index_addr(Node *lv, HirCtx *hc){
     Type *et=bt?type_base(bt):NULL;
     HirNode *base=NULL, *idx, *ix;
     HirWord w;
-    if(!et||!hir_scalar_word(et)||!lv->r) return NULL;
+    if(!et||!(hir_scalar_word(et)||type_kind(et)==TY_STRUCT||type_kind(et)==TY_UNION)||!lv->r) return NULL;
+    /* W2.2-S6：聚合体元素取址（arr[i].f 的基址）也允许 */
     if(lv->l->k==N_VAR){
         LocVar *v=findloc(lv->l->s);
         if(v){
             if(v->is_vla||v->is_static||!v->adt) return NULL;
             if(type_kind(v->adt)==TY_ARRAY){
-                if(!v->spilled||!type_base(v->adt)||!hir_scalar_word(type_base(v->adt))) return NULL;
+                if(!v->spilled||!type_base(v->adt)
+                   ||!(hir_scalar_word(type_base(v->adt))||type_kind(type_base(v->adt))==TY_STRUCT
+                       ||type_kind(type_base(v->adt))==TY_UNION)) return NULL;
                 base=hir_new(hc,H_FRAME);
                 if(!base) return NULL;
                 base->u.slot=(int)(v-CG.LOC); base->ty=type_ptr(CX.types,v->adt,0);
@@ -14078,6 +14117,10 @@ static HirNode *hir_lvalue_addr(Node *lv, HirCtx *hc){
         } else if(lv->l->k==N_MEMBER&&!lv->l->arrow){
             /* T0c-2 片 3：链的中间基址取址（H_MEMBER 的 ty 已是 ptr(成员结构体)）。 */
             base=hir_lvalue_addr(lv->l,hc);
+            if(!base) return NULL;
+        } else if(lv->l->k==N_INDEX){
+            /* W2.2-S6：arr[i].f 的基址 = 下标元素地址（H_INDEX）。 */
+            base=hr_index_addr(lv->l,hc);
             if(!base) return NULL;
         } else {
             LocVar *lvv=findloc(lv->l->s);
@@ -15404,6 +15447,9 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
               m->sub=-2; m->a=a; m->ty=expr_type_adt(n);
               return m; }
         }
+        if(n->e->k==N_INDEX){                              /* W2.2-S5：&arr[i] = 下标元素地址 */
+            return hr_index_addr(n->e,hc);
+        }
         if(n->e->k==N_VAR){
             LocVar *lv=findloc(n->e->s);
             if(lv){
@@ -15469,6 +15515,9 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
             /* T0c-2 片 3：链的中间基址取**地址**（hir_lvalue_addr 不带 load；
              * 值装载只发生在最外层的 hir_load）。 */
             base=hir_lvalue_addr(n->l,hc);
+        } else if(!n->arrow&&n->l->k==N_INDEX){
+            /* W2.2-S6：arr[i].f 的基址 = 下标元素地址（H_INDEX），H_MEMBER 取偏移后装载。 */
+            base=hr_index_addr(n->l,hc);
         } else if(!n->arrow){
             /* F3-a-32 MEMBER-DOT-LOCAL：点号基址=局部/形参结构体（H_FRAME）或全局结构体（H_SYM）。 */
             LocVar *lvv=findloc(n->l->s);
