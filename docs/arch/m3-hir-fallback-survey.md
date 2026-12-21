@@ -1105,6 +1105,43 @@ CAST 类 50 个回退函数里 39 个主卡 `hir_expr_tree#8` 的 `ck=ILLEGAL`�
 自举堆 **18,614,043 = 37.0%**（解析完成点 16,353,261 = 32.5%；较 S11 的 18,594,180 +19,863 tryte，净增 0 行）。
 门禁口径同前。
 
+### S13 非变量左值 ++/--（2026-12-22；红锁 `14769ca`、实现 `75dd451`）
+
+INCDEC 类 32 个回退函数主卡 `hir_incdec_lv_ok` 末条只收 `N_VAR`/`N_MEMBER`：`(*p)++`、`(*n)++`、`p[i]++`、`++a[i]`、
+`(*pp)++`（指针对象缩放）等全回退。legacy `eval_store` 的 `N_POSTINC`/`N_PREINC` 非变量分支：`ty=expr_type_adt(lv)`
+（对象类型）、指针对象按 pointee 大小缩放、`pa=addr_of(lv)`（`N_DEREF`→`rwcopy(eval(ptr))`，`N_INDEX`→下标地址）、
+`load_mem` / `ADDI` / `store_mem`（前置再 `bitint_canon_t` / `bool_canon_value`，后置返回旧值）。
+
+**真变体实测**（`tools/hir_fallback_survey.py --src` 对 S12 基线）：既有函数翻转 **+21**（`cc/*.c` +14、`cpp/c/*.c` +7，
+corpus/matrix +0），另新助手 `hir_incdec_mem_ok` 自身走 IR（+1 函数）：函数 2,294 → 2,295，IR 2,008 → 2,030
+（88.5%），回退 286 → 265；新翻转两轨按函数逐字节相同（走 IR 的 2,030 个里相同 2,029 / 不同 1 为既有白名单差、
+新翻转 0 不同）；INCDEC 类 32 → 11（余 11 卡在 STMT/AGGINIT/STATIC 等类）。
+
+实现（C 前端 `cc/cc.c` 21,204 行 / 1,158,697 字节；sha16 `928bf2839151c7e9`；+49/−2 = 净增 47 行）：
+- 新助手 `hir_incdec_mem_ok`：`N_DEREF`（对象 int/char/指针/`hir_lint_t`、非 volatile，源指针 `hir_expr_tree`）；
+  `N_INDEX`（同类型 + `hir_index_addr_ok`）；`hir_incdec_lv_ok` 末条 return 改调它（返回序号守恒）。
+- 降低侧语句位置（`hir_tree_lower` 的 `N_PREINC`/`N_POSTINC`）与值位置（`hr_lower`）的 `N_DEREF` 左值包
+  `H_BIN sub=-2` rwcopy（`ty=ptr(对象类型)`，镜像 `addr_of(N_DEREF)`）。
+- `hr_emit_incdec_val` 补 `H_INDEX` 与 rwcopy 地址分支（`load_mem`/`ADDI`/`store_mem`，前置再 bitint/bool 归一，
+  后置返旧值）；`H_S_EVAL` 分支条件收 `H_INDEX` 与 `H_BIN sub=-2`。
+- 红锁 `tests/hir_incdec_mem.py`（`14769ca`）：13 格（解引用后置/前置语句与值位置、`--` 两次、下标语句/值位置、
+  char 解引用、指针-指针对象缩放 `(*pp)++`、指针下标 char、变量下标、普通变量对照）；宿主 clang / 模式 0 / IR
+  三列退出码 + 两轨 `.trv` 逐字节 + HIRFN；HEAD 79 PASS / 12 FAIL（B 段 1/13）→ 落地 **91 / 0**；`--red` 三组六变异
+  9 / 0（准入收回 ×3 / H_INDEX 地址分支删除 ×1 / H_S_EVAL 退化与指针对象步长 ×2）。
+- `tools/hir_fallback_survey.py` ANCHOR 一条更新（`incdec_lv_ok#12`）；`tests/hir_survey_tool.py` `MIN_FALLBACK`
+  170→160（小扫掠面 1,323 / 181 / 29，IR 1,142；全片软放行一轮 21）；`tests/run_all_tests.py` 登记
+  `hir_incdec_mem.py`；账本 **249**。
+
+落地后读数：探针 `--check` **2,295 函数 / IR 2,030（88.5%）/ 回退 265 / 裁决不一致 0**；`hir_incdec_mem` 91 / 0 +
+`--red` 9 / 0；`hir_dual` 1,141 / 0；`hir_fallback` 439 / 0；`hir_member_chain` 84 / 0；`hir_void_cast` 105 / 0；
+`cpp_ir_dual` 2,057 / 0；`cpp_ir_gate_negative` 110 / 0（XFAIL 1）；`cpp_mode0_golden` 793 / 0；`hir_survey_tool`
+20 / 0；`hir_general_c` 241 / 0；`hir_arr_2d` 120 / 0；`hir_arrdecay_arith` 1,032 / 0；`hir_cmpnd_bitop` 186 / 0；
+`hir_call_misc` 96 / 0；`hir_char_cast` 106 / 0；`cc_hir_spec_lock` 14 / 0；`cc_hir_verify_lock` 34 / 0；
+`hir_selftest` 4 / 0；`prod_handwritten_scan` 通过；legacy 模式 0 自编译 cc.c rc=0（34 秒）；`selfhost_build`
+PASS；`selfhost_std_lock` 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（184 秒）；L3 固定点 PASS（344 秒，stage1 /
+stage2 电池各 29 / 0）；自举堆 **18,649,494 = 37.1%**（解析完成点 16,356,942 = 32.5%；较 S12 的 18,614,043
++35,451 tryte，净增 47 行）。门禁口径同前。
+
 ## 十二、W2.2-S5 开工前的只读诊断（2026-12-21；未写红锁、未改 `cc/cc.c`）
 
 > 起因：S5 变体 what-if 只翻 **2** 个函数，§七表的「边际 +52」差了 26 倍。用户裁决：S5 停，交只读诊断（实测覆盖率核实 / S5 成本 /
