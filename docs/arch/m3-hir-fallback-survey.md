@@ -1073,6 +1073,38 @@ PASS；`selfhost_std_lock` 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（187 秒）
 stage1 / stage2 电池各 29 / 0）；自举堆 **18,594,180 = 37.0%**（解析完成点 16,353,135 = 32.5%；较 S10.5
 的 18,530,955 +63,225 tryte，净增 23 行，没有跨台阶）。门禁口径同前。
 
+### S12 `(void)` 丢弃强转（2026-12-22；红锁 `d40309c`、实现 `654d6c5`）
+
+CAST 类 50 个回退函数里 39 个主卡 `hir_expr_tree#8` 的 `ck=ILLEGAL`：源码大量用 `(void)expr;` 丢弃返回值/压未用告警
+（`cc/cc.c` 的 `(void)0;`、`(void)fsem(...);`、`(void)parse_type();`，`cpp/c/*.c` 同类）。legacy `eval_cast` 对目标
+`TY_VOID` 走默认分支 `int v=eval(n->e); return v;`（只求值、不转换）；HIR 的 `hir_conv_classify` 对 void 目标判 ILLEGAL 回退。
+
+**真变体实测**（`tools/hir_fallback_survey.py --src` 对 S11 基线）：IR 路径 1,969 → 2,008（87.5%；`cc/*.c` +20、
+`cpp/c/*.c` +19，corpus/matrix +0），反向丢失 0；新翻转两轨按函数逐字节相同（走 IR 的 2,008 个里相同 2,007 / 不同 1
+为既有白名单差、新翻转 0 不同）；CAST 类 50 → 11（余 11 个均卡在其他类）。
+
+实现（C 前端 `cc/cc.c` 21,157 行 / 1,156,858 字节；sha16 `0754e5fae958413e`；+3/−3 = 净增 0 行）：
+- `hir_expr_tree` N_CAST 第一个 return 条件并入 `(to&&type_kind(to)==TY_VOID)`（返回 `hir_expr_tree(n->e)`，
+  保持 `hir_expr_tree` 的 return 条数守恒）。
+- `hr_lower` N_CAST 末 return 改 `(nt&&type_kind(nt)==TY_VOID)?a:hir_conv(...)`（目标 void 直接返回 child
+  节点、不建 `H_CONV`；保持 `hr_lower` 的 return 条数守恒）。
+- 红锁 `tests/hir_void_cast.py`（`d40309c`）：15 格（`(void)0` / 局部变量 / 调用 int 与 void / 二元 / 赋值 / 解引用 /
+  下标 / 三目 / sizeof / 成员 / 嵌套强转 / 指针 / 循环体 14 形态 + 无强转对照）；宿主 clang / 模式 0 / IR 三列退出码
+  + 两轨 `.trv` 逐字节 + HIRFN；HEAD 91 PASS / 14 FAIL（B 段 1/15）→ 落地 **105 / 0**；`--red` 两组两变异 4 / 0
+  （准入收回 ×1 / 降低仍建 ILLEGAL H_CONV ×1）。
+- `tests/hir_survey_tool.py` `MIN_FALLBACK` 180→170（小扫掠面 1,323 / 189 / 30，IR 1,134；全片软放行一轮 21）；
+  `tests/run_all_tests.py` 登记 `hir_void_cast.py`；探针 ANCHOR 无变化；账本 **248**。
+
+落地后读数：探针 `--check` **2,294 函数 / IR 2,008（87.5%）/ 回退 286 / 裁决不一致 0**；`hir_void_cast` 105 / 0 +
+`--red` 4 / 0；`hir_dual` 1,141 / 0；`hir_fallback` 439 / 0；`hir_member_chain` 84 / 0；`cpp_ir_dual` 2,057 / 0；
+`cpp_ir_gate_negative` 110 / 0（XFAIL 1）；`cpp_mode0_golden` 793 / 0；`hir_survey_tool` 20 / 0；`hir_general_c`
+241 / 0；`hir_arr_2d` 120 / 0；`hir_arrdecay_arith` 1,032 / 0；`hir_cmpnd_bitop` 186 / 0；`hir_call_misc` 96 / 0；
+`hir_char_cast` 106 / 0；`cc_hir_spec_lock` 14 / 0；`cc_hir_verify_lock` 34 / 0；`hir_selftest` 4 / 0；
+`prod_handwritten_scan` 通过；legacy 模式 0 自编译 cc.c rc=0（32 秒）；`selfhost_build` PASS；`selfhost_std_lock`
+217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（185 秒）；L3 固定点 PASS（368 秒，stage1 / stage2 电池各 29 / 0）；
+自举堆 **18,614,043 = 37.0%**（解析完成点 16,353,261 = 32.5%；较 S11 的 18,594,180 +19,863 tryte，净增 0 行）。
+门禁口径同前。
+
 ## 十二、W2.2-S5 开工前的只读诊断（2026-12-21；未写红锁、未改 `cc/cc.c`）
 
 > 起因：S5 变体 what-if 只翻 **2** 个函数，§七表的「边际 +52」差了 26 倍。用户裁决：S5 停，交只读诊断（实测覆盖率核实 / S5 成本 /
