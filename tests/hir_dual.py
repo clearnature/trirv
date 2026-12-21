@@ -400,14 +400,16 @@ CASES = [
     ("sret_deref", "struct V { int x; int y; };\n"
                   "struct V f(struct V *p){ return *p; }\n"
                   "int main(void){ struct V v; v.x = 7; v.y = 2; struct V r = f(&v); return r.x * 10 + r.y; }\n", False),   # exit 72（回退对照）
+    # W2.2-S11 改判启用：聚合体成员值（record field）进 IR——sret 返回的聚合成员走 H_MEMBER
+    # 地址（hr_emit_sret_ret 接 H_MEMBER）；两轨逐字节相同。exit 72（7*10+2）
     ("sret_member", "struct V { int x; int y; };\n"
                    "struct O { struct V v; int z; };\n"
                    "struct V f(struct O *o){ return o->v; }\n"
-                   "int main(void){ struct O o; o.v.x = 7; o.v.y = 2; o.z = 9; struct V r = f(&o); return r.x * 10 + r.y; }\n", False),   # exit 72（回退对照）
+                   "int main(void){ struct O o; o.v.x = 7; o.v.y = 2; o.z = 9; struct V r = f(&o); return r.x * 10 + r.y; }\n", True),
     ("sret_member_dot", "struct V { int x; int y; };\n"
                        "struct O { struct V v; int z; };\n"
                        "struct V f(void){ struct O o; o.v.x = 7; o.v.y = 2; o.z = 9; return o.v; }\n"
-                       "int main(void){ struct V r = f(); return r.x * 10 + r.y; }\n", False),   # exit 72（回退对照）
+                       "int main(void){ struct V r = f(); return r.x * 10 + r.y; }\n", True),
     ("sret_compound", "struct V { int x; int y; };\n"
                      "struct V f(int k){ return (struct V){k, k + 1}; }\n"
                      "int main(void){ struct V r = f(5); return r.x * 10 + r.y; }\n", False),   # exit 56（回退对照）
