@@ -993,6 +993,42 @@ diffid 52 / 0 + 4 / 4 + ASan 0（185 秒）；L3 固定点 PASS（350 秒，stag
 **20,780,991 = 41.3%**（解析完成点 17,899,983 = 35.6%；较 S9 的 20,663,784 +117,207 tryte，净增 50 行，没有跨台阶）。
 门禁口径同前：开发期极简/定向、提交 `--no-verify`、累计攒批推送、推送不跑全量、全量留里程碑。
 
+### S10.5 UNKNOWN 卫生 + (char) 窄化（2026-12-22；红锁 `ba73e58`、实现 `f46264a`）
+
+五片半开工前诊断（S10 后全表：2,294 函数 / IR 1,841 / 回退 453，UNKNOWN 108、OTHER 101、AGGINIT 68、ARRDECL 66、
+MEMBER 56、CAST 50、STATIC 42……）：UNKNOWN 类 108 个函数里 98 个体内直接调 `strdup`，而供 `trirv_cc` 自举/扫掠用的
+`cpp/c/port/string.h` 没有 `strdup` 原型（`cpp/c/port_tcc/string.h` 与 `port_rt.c` 都有）——它们被
+`hir_call_fast_ok#8` 的 `is_known_fn` 拒收。这是无原型调用（源码卫生），按 §七 的既定口径不放宽 IR 判据，
+补上 `char *strdup(const char *s);` 原型后探针实测 **+79**（IR 1,841 → 1,920 = 83.7%，UNKNOWN 108 → 4）。
+
+新翻转的 `cpp/c/cpp_lexer.c::cpp_lex` 又暴露既有 IR 隐藏缺陷（两轨字节不同、退出码碰巧相同）：
+legacy `eval_cast` 对目标 `TY_CHAR` 无条件 `mod_floor_imm(d,243)`（即使源已是 char 系等宽窄类型或指针）；
+HIR `hir_conv_classify` 对 char→char / unsigned char→char / `_Bool`→char 给 `H_CONV_NONE`、对指针源给
+`H_CONV_PTRINT`，发射器直接透传，少一条 `REMU 243`。
+
+实现（C 前端 `cc/cc.c` 21,134 行 / 1,155,412 字节；sha16 `0c96e34218d7f073`；+6/−2 = 净增 4 行）：
+- `cpp/c/port/string.h` 补 `char *strdup(const char *s);`。
+- `cc/cc.c` `hr_lower` 的 `N_CAST`：取 `nt=expr_type_adt(n)`，目标 `TY_CHAR` 且 `kind` 为 `H_CONV_NONE` /
+  `H_CONV_PTRINT` 时改落 `H_CONV_TRUNC`（发射器已有目标 char 的 `mod_floor_imm(243)` 分支；`hir_conv_classify`
+  仍只判表示宽，T5 只在 `sub==NONE` 时要求分类为 NONE，故 TRUNC 合法）。
+- X1 镜像 `cpp/c/cpp_ir_expr.c` `ir_conv_kind`：目标 `TY_CHAR` 且源为整型或指针时返回 `TRUNC`。
+- 红锁 `tests/hir_char_cast.py`（`ba73e58`）：4 窄源类型（char / unsigned char / signed char / `_Bool`）×
+  return / 局部初始化 / 算术 3 形态 + short/int 对照 2 格 + `strdup` 原型 1 格 = 15 格；每格宿主 clang /
+  模式 0 / IR 三列退出码 + 两轨 `.trv` 逐字节 + HIRFN；HEAD 上 **93 PASS / 13 FAIL**（12 格字节差 + strdup 格
+  HIRFN f=0）→ 落地 **106 / 0**；`--red` 撤 `N_CAST` 改判行 12 格字节红。
+- `tests/hir_survey_tool.py` `MIN_FALLBACK` 250→200（小扫掠面 1,323 / 227 / 34，IR 1,096；全片软放行一轮 20）；
+  `tests/run_all_tests.py` 登记 `hir_char_cast.py`；账本 **246**。
+
+落地后读数：探针 `--check` **2,294 函数 / IR 1,920（83.7%）/ 回退 374 / 裁决不一致 0**（既有函数 +79、反向丢失 0；
+新翻转 0 字节不同，既有白名单 1 处）；`hir_char_cast` 106 / 0 + `--red` 2 / 0；`hir_dual` 1,141 / 0；
+`hir_fallback` 439 / 0；`cpp_ir_dual` 2,057 / 0；`cpp_ir_gate_negative` 110 / 0（XFAIL 1）；`cpp_mode0_golden`
+793 / 0；`hir_survey_tool` 20 / 0；`hir_general_c` 241 / 0；`hir_arr_2d` 120 / 0；`hir_arrdecay_arith` 1,032 / 0；
+`hir_cmpnd_bitop` 186 / 0；`cc_hir_spec_lock` 14 / 0；`cc_hir_verify_lock` 34 / 0；`hir_selftest` 4 / 0；
+`prod_handwritten_scan` 通过；legacy 模式 0 自编译 cc.c rc=0（33 秒）；`selfhost_build` PASS；`selfhost_std_lock`
+217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（185 秒）；L3 固定点 PASS（344 秒，stage1 / stage2 电池各 29 / 0）；
+自举堆 **18,530,955 = 36.9%**（解析完成点 16,166,034 = 32.2%；较 S10 的 20,780,991 降 2,250,036 tryte——
+本笔唯一进入自举输入的改动是 `port/string.h` 的 strdup 原型，实测如实入账）。门禁口径同前。
+
 ## 十二、W2.2-S5 开工前的只读诊断（2026-12-21；未写红锁、未改 `cc/cc.c`）
 
 > 起因：S5 变体 what-if 只翻 **2** 个函数，§七表的「边际 +52」差了 26 倍。用户裁决：S5 停，交只读诊断（实测覆盖率核实 / S5 成本 /
