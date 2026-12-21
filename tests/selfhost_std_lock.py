@@ -2170,8 +2170,6 @@ int main(int argc, char **argv){
         ("tests/cpp_cport_reject.py", "tempfile.gettempdir()"),
         ("tests/cpp_cport_lexer.py", "tempfile.gettempdir()"),
         ("tests/cpp_cport_parse.py", "tempfile.gettempdir()"),
-        ("tools/probe_selfhost.py", "\"/tmp\""),
-        ("tools/audit_cc.py", "ROOT + \"/tmp\""),
     }
     _tmp_bad, _tmp_ok = [], 0
     _tmp_self = "tests/selfhost_std_lock.py"

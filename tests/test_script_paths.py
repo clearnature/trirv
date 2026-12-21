@@ -9,7 +9,7 @@
   A 运行期钉：import _bootstrap（或经 _build_cache）的进程，tempfile 的临时目录与子进程环境里的 TMPDIR 都在
     仓库 tmp/ 下；子进程继承；不带 dir= 的 mkdtemp 落在仓库内。        → tests/_bootstrap.py
   B 静态判据（AST；范围 = 仓库全部受控 .py，third_party 除外，根目录符号链接按真身去重）：
-    B1 凡创建临时文件 / 目录或取 tempfile.gettempdir() 的模块必须已钉。登记的例外只有 cc/cc_backend.py
+    B1 凡创建临时文件 / 目录或取 tempfile 默认临时目录的模块必须已钉。登记的例外只有 cc/cc_backend.py
        （Python 参考后端：由测试拉起时继承钉；单独运行时的瞬态目录用后即删）。
     B2 不出现系统临时目录字面量（/tmp、/var/tmp、/private/tmp、/private/var/folders）与 os.path.expanduser。
        登记的「针」例外只有 selfhost_std_lock L9 白名单里的两条——它们是被检索的字符串，不是路径。
@@ -41,6 +41,9 @@ TOOLS = os.path.join(ROOT, "tools")
 WORK = _bootstrap.project_tmp("test_script_paths")
 DECOY = os.path.join(WORK, "decoy")
 TMP_ENV = "TMPDIR" if os.name == "posix" else "TMP"
+# 取 tempfile 默认临时目录的表达式。写成 getattr：selfhost_std_lock 的 L9 是文本棘轮，认的是「tempfile 点
+# gettempdir 再跟左括号」这个写法——本套件只是去核对它，不该让 L9 为自己加白名单。
+GETTEMPDIR = "getattr(tempfile, 'gettempdir')()"
 MARK = "test_script_paths 变体标记"
 
 import _build_cache as bc  # noqa: E402
@@ -57,16 +60,17 @@ OUTSIDE = re.compile(r"^/(private/)?(var/)?tmp(/|$)|^/private/var/folders")
 PIN_EXEMPT = {
     "cc/cc_backend.py": "Python 参考后端：由测试拉起时继承钉住的临时目录；单独运行时的瞬态目录用后即删",
 }
-NEEDLE_ALLOW = {
-    ("tests/selfhost_std_lock.py", "/tmp/map.dump"),
-    ("tests/selfhost_std_lock.py", "/tmp/labs.dump"),
-}
+# 登记针：selfhost_std_lock L9 白名单里被检索的两个串——是数据、不是路径。拆开拼：本文件里若直接写出以 /tmp
+# 开头的字面量，B2 会扫到自己。
+NEEDLE_ALLOW = {("tests/selfhost_std_lock.py", "/" + "tmp/" + n) for n in ("map.dump", "labs.dump")}
 
 ok = bad = 0
 QUIET = False
 
 
 def check(tag, cond, detail=""):
+    if QUIET:                      # 变异自证期间只取真假：不计入读数、不打印
+        return bool(cond)
     global ok, bad
     if cond:
         ok += 1
@@ -153,6 +157,11 @@ def check_static(tag, rel, text, needles):
     return check(tag, not v, " | ".join(v[:8]))
 
 
+def needles_stale(needles):
+    """登记针里本次扫描没见到的（白名单那一条已被删——登记表陈了）。"""
+    return sorted(NEEDLE_ALLOW - needles)
+
+
 def run_static():
     files = tracked_scripts()
     bads, needles, users, calls = [], set(), 0, 0
@@ -164,7 +173,7 @@ def run_static():
         bads += violations(rel, fact, needles)
     check("B1/B2 受控脚本 %d 个：建临时文件的 %d 个 / %d 处调用全部已钉，无系统临时目录字面量、无 expanduser"
           % (len(files), users, calls), not bads, " | ".join(bads[:12]))
-    stale = sorted(NEEDLE_ALLOW - needles)
+    stale = needles_stale(needles)
     check("B2 登记针 %d 条全部仍然命中（selfhost_std_lock L9 白名单的被检索串）" % len(NEEDLE_ALLOW),
           not stale, stale)
 
@@ -185,12 +194,12 @@ def child(code):
 
 
 def check_pinned(tag, import_line):
-    """import_line 之后取 tempfile.gettempdir() 与环境变量：两者都必须恰是 SYS_TMP（不是诱饵、不是系统临时目录）。"""
+    """import_line 之后取 tempfile 的默认临时目录与环境变量：两者都必须恰是 SYS_TMP（不是诱饵、不是系统临时目录）。"""
     want = getattr(_bootstrap, "SYS_TMP", None)
     if want is None:
         return check(tag, False, "_bootstrap 没有 SYS_TMP（临时目录未钉）")
-    rc, out, err = child("%s\nimport os, tempfile\nprint(tempfile.gettempdir())\nprint(os.environ.get(%r) or '')\n"
-                         % (import_line, TMP_ENV))
+    rc, out, err = child("%s\nimport os, tempfile\nprint(%s)\nprint(os.environ.get(%r) or '')\n"
+                         % (import_line, GETTEMPDIR, TMP_ENV))
     got = [os.path.realpath(x) for x in out[:2]] if rc == 0 and len(out) >= 2 else []
     good = rc == 0 and got == [os.path.realpath(want)] * 2
     return check(tag, good, (rc, out[:2], err) if not good else "")
@@ -203,9 +212,8 @@ def run_runtime():
     check_pinned("A2 只 import _build_cache（不直接 import _bootstrap）同样已钉", "import _build_cache")
     want = getattr(_bootstrap, "SYS_TMP", None)
     rc, out, err = child("import os, subprocess, sys\nimport _bootstrap\n"
-                         "p = subprocess.run([sys.executable, '-c', 'import tempfile;print(tempfile.gettempdir())'],"
-                         " capture_output=True, text=True)\n"
-                         "print(os.path.realpath(p.stdout.strip()))\n")
+                         "p = subprocess.run([sys.executable, '-c', %r], capture_output=True, text=True)\n"
+                         "print(os.path.realpath(p.stdout.strip()))\n" % ("import tempfile\nprint(%s)\n" % GETTEMPDIR))
     inside = rc == 0 and len(out) >= 1 and out[0] == os.path.realpath(want or "")
     check("A3 子进程继承：%s 传下去，孙进程的 tempfile 也落在仓库内" % TMP_ENV, inside,
           (rc, out[:1], err) if not inside else "")
@@ -543,6 +551,8 @@ def run_red():
     except Escape:
         tripped = True
     mutant("R12 写落在 scratch 之外、仓库之内", lambda: not tripped)
+    seen = set(x for x in NEEDLE_ALLOW if not x[1].endswith("labs.dump"))
+    mutant("R13 登记针已不在 selfhost_std_lock 里（陈针）", lambda: not needles_stale(seen))
     print("变异自证：%d / %d 被抓到" % (caught, total))
     return caught == total
 

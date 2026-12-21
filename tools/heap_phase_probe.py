@@ -13,7 +13,10 @@ G-ALLOC-CLIFF 的读法：grew>0 且 req 大 = 悬崖事件；maxhole − need �
 guest 分配器是地址升序首次适配，maxhole ≥ need 时必有块可用，所以 grew=1 等价于 maxhole < need。
 
 不写任何仓库源码；临时文件在 tmp/ 下。
-用法：python3 tools/heap_phase_probe.py [--input FILE] [--big N] [--raw] [--steps N]
+用法：python3 tools/heap_phase_probe.py [--input FILE] [--big N] [--raw] [--steps N] [--src-root DIR] [--tag NAME]
+  --src-root DIR  被测源码树根（默认仓库根）：插桩并编成 guest 产物的是这棵树的 cc/cc.c，--input 的默认值也是它。
+                  变体树须在仓库内（规则：不在仓库外写文件、路径不带 ../）；草稿落在它自己的 tmp/ 下。
+  --tag NAME      草稿目录后缀：tmp/heap_phase_<NAME>，多个变体并行时互不干扰。
 """
 import argparse
 import os
@@ -105,6 +108,19 @@ def run(cmd, timeout=1200):
                           errors="replace", timeout=timeout)
 
 
+def stage_deps(entry, out_dir):
+    """把入口所在目录的 unity 依赖（cc.c 与它引号 include 的 .c/.h）按文件名平铺抄进 out_dir，返回文件名表。
+    只抄入口目录里的：转发头不抄，两次编译都经 -I cpp/c/port 取仓库的实现头。
+    按「相对仓库根以 cc/ 开头」筛选是修前写法——变体树嵌在仓库 tmp/ 下时依赖一个都抄不到。"""
+    names = []
+    here = os.path.normpath(os.path.dirname(entry))
+    for p in unity_deps(entry):
+        if os.path.normpath(os.path.dirname(p)) == here:
+            shutil.copyfile(p, os.path.join(out_dir, os.path.basename(p)))
+            names.append(os.path.basename(p))
+    return names
+
+
 def enclosing(path, line):
     """源文件里第 line 行所在函数的行首名（K&R：函数头在行首、名字在第一个 '(' 之前）。"""
     try:
@@ -129,20 +145,25 @@ def main():
     ap.add_argument("--big", type=int, default=65536, help="大请求阈值（tryte），默认 64KB")
     ap.add_argument("--raw", action="store_true", help="逐条打印 BIG 行")
     ap.add_argument("--steps", default=os.environ.get("TRV_L3_STAGE2_STEPS", "60000000000"))
+    ap.add_argument("--src-root", default=None, help="被测源码树根（默认仓库根）；变体树须在仓库内")
+    ap.add_argument("--tag", default="", help="草稿目录后缀：tmp/heap_phase_<TAG>")
     a = ap.parse_args()
-    d = _bootstrap.project_tmp("heap_phase")
+    tree = os.path.realpath(a.src_root) if a.src_root else ROOT
+    entry = os.path.join(tree, "cc", "cc.c")
+    if not os.path.isfile(entry):
+        raise SystemExit("源码根下没有 cc/cc.c：%s" % tree)
+    rel0 = os.path.relpath(entry, ROOT)
+    if os.path.isabs(rel0) or rel0 == os.pardir or rel0.startswith(os.pardir + os.sep):
+        raise SystemExit("源码树不在仓库内（命令行里的路径会带 ../）：%s" % tree)
+    d = os.path.join(tree, "tmp", "heap_phase" + (("_" + a.tag) if a.tag else ""))
     os.makedirs(d, exist_ok=True)
     comp_dir = os.path.join(d, "comp")
     in_dir = os.path.join(d, "in")
     for x in (comp_dir, in_dir):
         shutil.rmtree(x, ignore_errors=True)
         os.makedirs(x)
-    entry = os.path.join(ROOT, "cc", "cc.c")
-    for p in unity_deps(entry):
-        rel = os.path.relpath(p, ROOT)
-        if rel.startswith("cc/"):
-            shutil.copyfile(p, os.path.join(comp_dir, os.path.basename(p)))
-            shutil.copyfile(p, os.path.join(in_dir, os.path.basename(p)))
+    stage_deps(entry, comp_dir)
+    stage_deps(entry, in_dir)
     text = open(entry, encoding="utf-8").read()
     if text.count(TOP) != 1:
         raise SystemExit("top anchor count=%d" % text.count(TOP))
@@ -219,7 +240,7 @@ def main():
             path = entry
         else:
             ln = b["line"]
-            path = os.path.join(ROOT, "cc", base)
+            path = os.path.join(os.path.dirname(entry), base)
         key = (b["kind"], base, ln)
         s = sites.setdefault(key, dict(n=0, req_min=b["req"], req_max=0, grew_n=0, grew_sum=0,
                                        margin_min=None, path=path, first=len(sites)))

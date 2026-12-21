@@ -21,6 +21,8 @@ try:
 except ImportError:            # Windows：无 flock；并发构建靠原子 os.replace 兜底
     fcntl = None
 
+import _bootstrap  # noqa: F401  临时目录钉在仓库 tmp/（tests/test_script_paths.py 的静态判据：建临时文件的模块必须已钉）
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CSRC = os.path.join(ROOT, "cpp", "c")
 CCSRC = os.path.join(ROOT, "cc", "cc.c")
@@ -36,14 +38,54 @@ PORT_HOST_DIR = os.path.join(CSRC, "port_host")
 HOST_STDCKDINT_INC = ["-I", PORT_HOST_DIR]
 
 
+def source_tree(entry):
+    """入口文件所在源码树的根：从入口所在目录逐级上溯到第一个带 cc/ 子目录的祖先（主树 = 仓库根；
+    变体树同构——tmp/ 下只抄了 cc/ 的目录也算）。上到文件系统根都没有就当仓库根。"""
+    d = os.path.dirname(os.path.abspath(entry))
+    while True:
+        if os.path.isdir(os.path.join(d, "cc")):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            return ROOT
+        d = parent
+
+
+def port_host_dir(entry):
+    """入口那一列的 <stdckdint.h> 转发头目录：入口的源码树里有 cpp/c/port_host/stdckdint.h 就用树里的
+    （变体树本地化——不必再改本模块的 PORT_HOST_DIR），没有才退回仓库的 PORT_HOST_DIR。"""
+    local = os.path.join(source_tree(entry), "cpp", "c", "port_host")
+    return local if os.path.isfile(os.path.join(local, "stdckdint.h")) else PORT_HOST_DIR
+
+
+def _escapes(rel):
+    return rel == os.pardir or rel.startswith(os.pardir + os.sep)
+
+
+def dep_relpath(p, entry):
+    """依赖落位时的相对路径（正斜杠，保证不带 ../）：
+    入口同目录的依赖按入口目录算（cc.c 与 arena.c 等并排，引号 include 才找得到）；其余按入口所在源码树的根算
+    （转发头 → cpp/c/port_host/stdckdint.h）；树里都没有的按仓库根算。三级都带 ../ 就报错——落位路径带 ../ 会逃出
+    scratch（2026-12-21 变体测量实测在仓库之外建过目录）。"""
+    rel = os.path.relpath(p, os.path.dirname(entry))
+    for base in (source_tree(entry), ROOT):
+        if _escapes(rel):
+            rel = os.path.relpath(p, base)
+    if _escapes(rel):
+        raise SystemExit("依赖不在任何可落位的源码树里（落位路径会带 ../）：%s" % p)
+    return rel.replace(os.sep, "/")
+
+
 def unity_deps(entry):
     """entry 经引号 #include 递归纳入的本地源文件 = unity 单 TU 的全部编译依赖。
 
     cc/cc.c 以 #include "type.c" 单 TU 编译：被包含的模块/头文件改动同样
     改变产物，只看入口文件（的 mtime 或内容）都会漏。条件编译分支里的 include 一并纳入。
-    仓库自带的标准头（<stdckdint.h>：cpp/c/port_host 下有同名文件的尖括号 include）同样跟进——
-    转发头再经引号 include 到实现，两头都在闭包里。"""
+    仓库自带的标准头（<stdckdint.h>：转发头目录下有同名文件的尖括号 include）同样跟进——
+    转发头再经引号 include 到实现，两头都在闭包里。转发头目录取 port_host_dir(entry)：入口在变体树里、
+    树里自带 cpp/c/port_host 时跟树里的那份。"""
     seen = []
+    port = port_host_dir(entry)
 
     def visit(p):
         if p in seen:
@@ -55,8 +97,8 @@ def unity_deps(entry):
         except OSError:
             return
         incs = re.findall(r'^[ \t]*#[ \t]*include[ \t]*"([^"\n]+)"', text, re.M)
-        incs += [os.path.join(PORT_HOST_DIR, a) for a in re.findall(r'^[ \t]*#[ \t]*include[ \t]*<([^>\n]+)>', text, re.M)
-                 if os.path.isfile(os.path.join(PORT_HOST_DIR, a))]
+        incs += [os.path.join(port, a) for a in re.findall(r'^[ \t]*#[ \t]*include[ \t]*<([^>\n]+)>', text, re.M)
+                 if os.path.isfile(os.path.join(port, a))]
         for inc in incs:
             q = os.path.normpath(inc if os.path.isabs(inc) else os.path.join(os.path.dirname(p), inc))
             if os.path.isfile(q):

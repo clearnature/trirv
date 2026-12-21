@@ -19,6 +19,7 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
     _p = _os.path.join(_R, _d)
     if _p not in _sys.path:
         _sys.path.insert(0, _p)
+_os.makedirs(_os.path.join(_R, "tmp"), exist_ok=True)     # 仓库 tmp（项目规则：不放系统 /tmp）
 
 def now():
     return time.perf_counter()
@@ -86,15 +87,17 @@ print(f"             {steps/dt_vm/1e6:.3f} MIPS, {steps/LOOP:.1f} 指令/迭代,
 print(f"             exit_code={c.exit_code & 0xFF} (低8位, 完整值由 s(a0) 不可得-已被exit覆盖)")
 
 # 原生：用 volatile 累加器阻止 gcc 把循环优化成闭式公式，保证真实逐次迭代
-with open("/tmp/native_bench.c", "w") as f:
+NB_C = _os.path.join(_R, "tmp", "native_bench.c")
+NB = _os.path.join(_R, "tmp", "native_bench")
+with open(NB_C, "w") as f:
     f.write("#include <stdio.h>\n#include <stdlib.h>\n"
             "int main(int c,char**v){int n=c>1?atoi(v[1]):20000000;"
             "volatile long long s=0;for(int i=0;i<n;i++)s+=i;"
             "printf(\"%lld\\n\",s);return 0;}\n")
-subprocess.run(["gcc", "-O2", "-o", "/tmp/native_bench", "/tmp/native_bench.c"], check=True)
+subprocess.run(["gcc", "-O2", "-o", NB, NB_C], check=True)
 BN = 20000000
 t = now()
-out = subprocess.run(["/tmp/native_bench", str(BN)], capture_output=True, text=True)
+out = subprocess.run([NB, str(BN)], capture_output=True, text=True)
 dt_nat = now() - t
 nat_ns_iter = dt_nat / BN * 1e9
 print(f"  原生 gcc -O2(volatile): {BN} 次迭代, {dt_nat*1000:.1f} ms, "

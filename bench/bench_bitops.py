@@ -28,6 +28,7 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
     _p = _os.path.join(_R, _d)
     if _p not in _sys.path:
         _sys.path.insert(0, _p)
+_os.makedirs(_os.path.join(_R, "tmp"), exist_ok=True)     # 仓库 tmp（项目规则：不放系统 /tmp）
 
 N = 20_000
 FNV_OFF = 16_777_619
@@ -90,7 +91,7 @@ def main():
     w = T.wrap1(body, [N], nlocals=2)
     asm, segs, _ = wasm.compile_wasm(w.build(), "run")
 
-    trv = "/tmp/bench_bitops.trv"
+    trv = _os.path.join(_R, "tmp", "bench_bitops.trv")
     wasm.build_trv(asm, segs, trv)
     best, steps, ex = 1e9, 0, 0
     for _ in range(3):

@@ -17,6 +17,8 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm"):
     _p = os.path.join(_ROOT, _d)
     if _p not in sys.path:
         sys.path.insert(0, _p)
+sys.path.append(os.path.join(_ROOT, "tests"))
+import _bootstrap  # noqa: E402,F401  临时目录钉在仓库 tmp/（NamedTemporaryFile 不再落系统临时目录；tests/test_script_paths.py）
 import isa as isa
 from vm import VM, s
 

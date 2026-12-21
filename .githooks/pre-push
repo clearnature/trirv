@@ -47,6 +47,7 @@ if is_code "$changed" || [ "${TRV_GATE_FORCE:-0}" = "1" ]; then
   # 门禁可审计性（2026-12-19 用户裁决）：全输出落文件——套数/秒数可回查，不再被外层管道截断丢失。
   # 摘要行（合计 … 套）与失败摘要回显到推送输出；绿=exit 0，红=转发退出码并回显日志尾。
   LOG="tmp/push-full-$(date +%Y%m%d-%H%M%S).log"
+  mkdir -p tmp                                # 隔离 worktree 里 tmp/ 是 gitignore 的、可能还不存在
   if TRV_GATE_FULL=1 sh tools/ci_local.sh > "$LOG" 2>&1; then
     grep -E "^合计" "$LOG" || tail -3 "$LOG"
     echo "[pre-push] 全量日志：$LOG"

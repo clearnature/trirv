@@ -15,6 +15,8 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
         _sys.path.insert(0, _p)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TMP = os.path.join(ROOT, "tmp")            # 仓库 tmp（项目规则：不放系统 /tmp）
+os.makedirs(TMP, exist_ok=True)
 TRIRV_CC = os.path.join(ROOT, "cc", "bin", "trirv_cc")
 TRI_TCC = os.path.join(ROOT, "tinycc", "trirv-tcc")
 
@@ -33,9 +35,9 @@ CASES = {
 def probe(cc, tri):
     out = {}
     for tag, src in CASES.items():
-        f = os.path.join("/tmp", f"probe_{tag}.c")
+        f = os.path.join(TMP, f"probe_{tag}.c")
         open(f, "w").write(src)
-        dst = os.path.join("/tmp", f"p_{tag}.trv")
+        dst = os.path.join(TMP, f"p_{tag}.trv")
         cmd = [cc, "-nostdlib", f, "-o", dst] if tri else [cc, f, dst]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         msg = (r.stdout + r.stderr).strip().splitlines()
@@ -49,7 +51,7 @@ def per_file_matrix():
     srcs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "*.c")))
     srcs.append(os.path.join(ROOT, "cc", "cc.c"))
     for f in srcs:
-        dst = os.path.join("/tmp", "pf.trv")
+        dst = os.path.join(TMP, "pf.trv")
         r = subprocess.run([TRIRV_CC, f, dst], capture_output=True,
                            text=True, timeout=120)
         msg = (r.stdout + r.stderr).strip().splitlines()

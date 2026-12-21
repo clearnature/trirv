@@ -725,8 +725,9 @@ def stage(src_root):
     rels = set()
     for e in (entry, os.path.join(ROOT, "cc", "cc.c")):
         for p in unity_deps(e):
-            # 落位的相对路径：依赖在源码根之下的按源码根算（变体自己的），否则按仓库算——unity_deps 对尖括号 include
-            # 一律跟到仓库的转发头，变体树嵌在仓库 tmp/ 下时按入口所在目录算会带 ../、抄入目的地逃出 scratch
+            # 落位的相对路径：依赖在源码根之下的按源码根算（变体自己的），否则按仓库算——变体树嵌在仓库 tmp/ 下时
+            # 按入口所在目录算会带 ../、抄入目的地逃出 scratch（尖括号 include 由 unity_deps 跟到源码根里的转发头，
+            # 源码根没有 cpp/c/port_host 才跟到仓库的；tests/test_script_paths.py 在写守卫下验这一段）
             p = os.path.normpath(p)
             for base in (os.path.normpath(src_root), ROOT):
                 if p == base or p.startswith(base + os.sep):

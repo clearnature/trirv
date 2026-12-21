@@ -6,6 +6,7 @@
 wcs/wmem=与 str*/mem* 同构（按 9 tryte 全字步进）。
 """
 import os, sys, subprocess, tempfile
+import _bootstrap  # noqa: F401  临时目录钉在仓库 tmp/（tests/test_script_paths.py：建临时文件的模块必须已钉）
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 CC = os.path.join(ROOT, "..", "cc", "bin", "trirv_cc")

@@ -26,6 +26,7 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
     _p = _os.path.join(_R, _d)
     if _p not in _sys.path:
         _sys.path.insert(0, _p)
+_os.makedirs(_os.path.join(_R, "tmp"), exist_ok=True)     # 仓库 tmp（项目规则：不放系统 /tmp）
 
 N = 100_000
 M32 = 2 ** 32
@@ -48,7 +49,7 @@ def wasm_sum(n):
 
 def run_c_vm(asm, segs, times=3):
     """用 C VM 跑（Python VM 单步 ~5µs，测不出真实差距）。"""
-    trv = "/tmp/bench_wasm.trv"
+    trv = _os.path.join(_R, "tmp", "bench_wasm.trv")
     wasm.build_trv(asm, segs, trv)
     best, steps, exitc = 1e9, 0, 0
     for _ in range(times):

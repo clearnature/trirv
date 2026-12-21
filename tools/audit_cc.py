@@ -24,7 +24,7 @@ CC_B = ROOT + "/tinycc/trirv-tcc"
 sys.path.insert(0, ROOT + "/tests")
 sys.path.insert(0, ROOT + "/vm")
 
-TMP = ROOT + "/tmp"
+TMP = os.path.join(ROOT, "tmp")
 
 
 def run_cc(cc, src, tag):

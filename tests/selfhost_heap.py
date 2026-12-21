@@ -11,6 +11,12 @@
 占用 = end − base；容量 = VM 的 mmap_ptr − heap_base，从 vm/vm.c 的常量现读。
 注意「67.0M」是最高的 brk 地址，不是容量——堆起点在 1<<24，容量是 50,266,112 tryte。
 
+用法：python3 tests/selfhost_heap.py [--src-root DIR] [--tag NAME]
+  --src-root DIR  被测源码树根（默认仓库根）。测变体（what-if 改过的 cc/）用：插桩的是变体的 cc.c、VM 里编译的
+                  也是它——变体的自编译。变体树须在仓库内（规则：不在仓库外写文件、路径不带 ../）；草稿落在
+                  变体树自己的 tmp/ 下。变体树只需带 cc/；带 cpp/c/port{,_host}/stdckdint.h 的话转发头取树里的。
+  --tag NAME      草稿目录后缀（tmp/selfhost_heap_<NAME>），多个变体并行时互不干扰。
+
 怎么测：把编译器源码复制到 scratch，在三个位置各插一句打印（插桩不进仓库源码；guest 产物
 与真实 stage1 只差三条语句）；用宿主编译器把它编成 guest 产物，再让它在 VM 里编译真实的
 cc/cc.c；从 VM 输出读三行 TRVHEAP。
@@ -19,6 +25,7 @@ cc/cc.c；从 VM 输出读三行 TRVHEAP。
 用量、稀疏弛豫表、输出行池 + 词法驻留）后实测 74.6%，闸门启用为回归护栏（此前为 False：测量先行，
 达标后再置 True）。余量约 25% ≈ 125 KB 源码当量——编译器源码净增到越线时本套件会红。
 """
+import argparse
 import os
 import re
 import shutil
@@ -26,7 +33,8 @@ import subprocess
 import sys
 import time
 
-import _bootstrap  # noqa: F401
+import _bootstrap
+import _build_cache as _bc
 
 ROOT = _bootstrap._R
 SRC = os.path.join("cc", "cc.c")
@@ -87,7 +95,28 @@ def within_budget(usage, capacity, budget=BUDGET):
     return 0 < usage < capacity * budget
 
 
-def main():
+def stage_sources(entry, srcdir):
+    """把 entry 的 unity 依赖（entry 自己除外）落位到 srcdir，返回它们的相对路径表（正斜杠，保证不带 ../）：
+    入口同目录的依赖与它并排（cc.c 靠引号 include 找 arena.c 等），其余按源码树根的相对路径（转发头 →
+    cpp/c/port{,_host}/stdckdint.h）。调用方先清空 srcdir、把插桩后的入口写进 srcdir/cc.c。
+    落位路径带 ../ 会逃出 scratch——2026-12-21 变体树比 cc/ 深时转发头的落位在仓库之外建过目录（tests/test_script_paths.py）。"""
+    deps = [p for p in _bc.unity_deps(entry) if os.path.normpath(p) != os.path.normpath(entry)]
+    dep_rel = [_bc.dep_relpath(p, entry) for p in deps]
+    for src, rel in zip(deps, dep_rel):
+        dst = os.path.join(srcdir, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(src, dst)
+    return dep_rel
+
+
+def scratch_dir(tree, tag):
+    """测量草稿目录 <源码树根>/tmp/selfhost_heap（带 tag 时加后缀）。主树默认就是 tmp/selfhost_heap——门禁口径不变。"""
+    d = os.path.join(tree, "tmp", "selfhost_heap" + (("_" + tag) if tag else ""))
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def main(argv=None):
     ok = bad = 0
 
     def check(tag, cond, detail=""):
@@ -99,36 +128,43 @@ def main():
             bad += 1
             print("FAIL %s%s" % (tag, (": " + str(detail)[-400:]) if detail else ""))
 
+    ap = argparse.ArgumentParser(description="自举堆峰值测量")
+    ap.add_argument("--src-root", default=None, help="被测源码树根（默认仓库根）；变体树须在仓库内")
+    ap.add_argument("--tag", default="", help="草稿目录后缀：tmp/selfhost_heap_<TAG>，多个变体并行时互不干扰")
+    a = ap.parse_args(argv)
+    tree = os.path.realpath(a.src_root) if a.src_root else ROOT
+    entry = os.path.join(tree, SRC)
+    if not os.path.isfile(entry):
+        raise SystemExit("源码根下没有 cc/cc.c：%s" % tree)
+    src = os.path.relpath(entry, ROOT)                # VM 以仓库根为工作目录编译它（与宿主构建同口径：相对路径）
+    if os.path.isabs(src) or src == os.pardir or src.startswith(os.pardir + os.sep):
+        raise SystemExit("源码树不在仓库内（命令行里的路径会带 ../）：%s" % tree)
+
     heap_base, heap_top = vm_heap_constants()
     capacity = heap_top - heap_base
-    d = _bootstrap.project_tmp("selfhost_heap")
-    os.makedirs(d, exist_ok=True)
+    d = scratch_dir(tree, a.tag)
 
     # 插桩副本（不碰仓库源码）：cc.c + 它经引号 include 纳入的全部模块（unity 依赖闭包）。
     # M1 ③ 起是 trirv_arena.[ch] + trirv_type.[ch]；闭包按源码现算，新增被 include 的模块自动跟入。
-    from _build_cache import unity_deps
-    entry = os.path.join(ROOT, SRC)
-    deps = [p for p in unity_deps(entry) if os.path.normpath(p) != os.path.normpath(entry)]
-    dep_rel = [os.path.relpath(p, os.path.dirname(entry)).replace(os.sep, "/") for p in deps]
-    check("A unity 依赖闭包含 Arena 与类型内核：%s" % " ".join(sorted(dep_rel)),
-          {"arena.c", "arena.h", "type.c", "type.h"} <= set(dep_rel), dep_rel)
     srcdir = os.path.join(d, "src")
     shutil.rmtree(srcdir, ignore_errors=True)
     os.makedirs(srcdir)
-    with open(os.path.join(ROOT, SRC), encoding="utf-8") as fp:
+    with open(entry, encoding="utf-8") as fp:
         text = instrument(fp.read())
     check("D 插桩恰好三处（base / parsed / end），brk 声明一处",
           text.count("TRVHEAP") == 3 and text.count(DECL) == 1 and text.count(MAIN_OPEN) == 1,
           (text.count("TRVHEAP"), text.count(DECL)))
     with open(os.path.join(srcdir, "cc.c"), "w", encoding="utf-8") as fp:
         fp.write(text)
-    for src, rel in zip(deps, dep_rel):
-        dst = os.path.join(srcdir, rel)
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        shutil.copyfile(src, dst)
+    dep_rel = stage_sources(entry, srcdir)
+    top = os.path.realpath(srcdir) + os.sep
+    check("A 依赖落位不带 ../、全在 scratch 里（%d 个）" % len(dep_rel),
+          all(r.split("/")[0] != ".." and os.path.realpath(os.path.join(srcdir, r)).startswith(top) for r in dep_rel),
+          dep_rel)
+    check("A unity 依赖闭包含 Arena 与类型内核：%s" % " ".join(sorted(dep_rel)),
+          {"arena.c", "arena.h", "type.c", "type.h"} <= set(dep_rel), dep_rel)
 
-    from _build_cache import build_host_cc
-    cc = os.path.relpath(build_host_cc(), ROOT)
+    cc = os.path.relpath(_bc.build_host_cc(), ROOT)
     libs = []
     for name, path, extra in LIBS:
         trvo = os.path.join(os.path.relpath(d, ROOT), name + ".trvo")
@@ -144,7 +180,7 @@ def main():
     if os.path.exists(os.path.join(ROOT, out)):
         os.remove(os.path.join(ROOT, out))
     t0 = time.time()
-    v = run([VM, "-m", STEPS, stage, "--", SRC, out, "-I", "cpp/c/port", "-I", "cc"] + libs)
+    v = run([VM, "-m", STEPS, stage, "--", src, out, "-I", "cpp/c/port", "-I", os.path.dirname(src)] + libs)
     dt = time.time() - t0
     check("A 插桩编译器在 VM 里完成自编译（%.0fs）" % dt,
           v.returncode == 0 and "halted=1" in v.stderr and os.path.exists(os.path.join(ROOT, out)),

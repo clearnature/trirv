@@ -30,6 +30,20 @@ import time as _time
 
 _TMP = _os.path.join(_R, "tmp")
 
+# 系统临时目录不上（tests/test_script_paths.py 的判据）：凡 import 本模块的进程，tempfile 的临时目录钉在仓库
+# tmp/sys_tmp/，子进程（宿主编译器、py 参考后端、git …）经环境变量继承——脚本里不带 dir= 的 mkdtemp / mktemp /
+# NamedTemporaryFile 从此都落在仓库内。2026-12-21 盘点：受控脚本里这样的调用 187 处，一处一处补 dir= 不现实、
+# 也拦不住新写的；钉在一处，静态判据要求「建临时文件的模块必须已钉」。
+import tempfile as _tempfile
+
+SYS_TMP = _os.path.join(_TMP, "sys_tmp")
+_os.makedirs(SYS_TMP, exist_ok=True)
+_tempfile.tempdir = SYS_TMP
+if _os.name == "posix":
+    _os.environ["TMPDIR"] = SYS_TMP         # Python 与宿主工具链都认它
+else:
+    _os.environ["TMP"] = _os.environ["TEMP"] = SYS_TMP
+
 
 def project_tmp(*parts):
     """仓库 tmp/ 下的固定路径（不自动清理）：需要跨运行保留的产物与日志用这个。"""

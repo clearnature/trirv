@@ -27,6 +27,8 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
     _p = _os.path.join(_R, _d)
     if _p not in _sys.path:
         _sys.path.insert(0, _p)
+_sys.path.append(_os.path.join(_R, "tests"))
+import _bootstrap  # noqa: E402,F401  临时目录钉在仓库 tmp/（tests/test_script_paths.py：建临时文件的模块必须已钉）
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
