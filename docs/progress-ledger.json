@@ -5696,7 +5696,7 @@
     "miss": 0,
     "seconds": 670.2,
     "log": "tmp/push-full-20261220-230339.log",
-    "verdict": "四笔一起推（段 41，75e6536..b6013f4）：一次 pre-push 全量 248 套 670.2s 248/0（干净检出的隔离 worktree，冷缓存，无环境性 SKIP）；本笔提交钩子快车道 228 套 344.6s 228/0；定向链 hir_dual 1141/0、x1_preflight 513/513、cpp_ir_dual 2006/0、diffid 52/0 + 4/4 + ASan 0、L3 固定点",
+    "verdict": "四笔一起推（段 41，75e6536..b6013f4）：一次 pre-push 全量 248 套 670.2s 248/0（干净检出的隔离 worktree，冷缓存；wasm spec 冒烟在 worktree 里是环境性 SKIP、主树补跑 5 / 0 / 0，见 PUSH-SEGMENT-41.md）；本笔提交钩子快车道 228 套 344.6s 228/0；定向链 hir_dual 1141/0、x1_preflight 513/513、cpp_ir_dual 2006/0、diffid 52/0 + 4/4 + ASan 0、L3 固定点",
     "status": "pass"
    },
    "push": {
@@ -5731,7 +5731,7 @@
     "miss": 0,
     "seconds": 670.2,
     "log": "tmp/push-full-20261220-230339.log",
-    "verdict": "四笔一起推（段 41，75e6536..b6013f4）：一次 pre-push 全量 248 套 670.2s 248/0（干净检出的隔离 worktree，冷缓存，无环境性 SKIP）；本笔提交钩子快车道 228 套 348.1s 228/0；定向链 hir_ptrarith 273/0、hir_dual 1141/0、x1_preflight 513/513、cpp_ir_dual 2006/0、diffid 52/0 + 4/4 + ASan 0、L3 固定点",
+    "verdict": "四笔一起推（段 41，75e6536..b6013f4）：一次 pre-push 全量 248 套 670.2s 248/0（干净检出的隔离 worktree，冷缓存；wasm spec 冒烟在 worktree 里是环境性 SKIP、主树补跑 5 / 0 / 0，见 PUSH-SEGMENT-41.md）；本笔提交钩子快车道 228 套 348.1s 228/0；定向链 hir_ptrarith 273/0、hir_dual 1141/0、x1_preflight 513/513、cpp_ir_dual 2006/0、diffid 52/0 + 4/4 + ASan 0、L3 固定点",
     "status": "pass"
    },
    "push": {
@@ -5743,7 +5743,7 @@
   },
   {
    "batch": "W1.6（2026-12-20）：「一般 C」双轨常态门禁接入默认门禁（硬门禁 G-HIR-DUALTRACK）——tests/hir_general_c.py：tests/corpus、tests/matrix、cc/*.c、cpp/c/*.c 共 128 份按对象文件在 TRV_HIR_EXPR=0 / =1 两轨编译（自举包含路径；模式 0 可编 114 份 / 2,270 函数，不可编 14 份单列打印、不计入判据）：IR 路径编译不崩、无模式 0 没有的诊断、HIRFB 归零；两轨 .trvo 逐字节相同 113 份 + 精确到函数的白名单 1 份（HIR-DUAL-01：cc.c 的 decl_container_init，按函数切块比较 + VM 值探针，回到相同即 XPASS 撤条）；覆盖率棘轮 ≥ 30.3%（实测 690 / 2,270 = 30.4%）。语料组带自举包含路径后模式 0 可编 37 → 45 份 / 311 函数（type_whitebox.c 150、arena_unit.c 58、libc_whitebox.c 45 等），两轨全同、HIRFB 0——门禁全表读数与修复批次口径 (c) 的 106 份 / 2,010 / 607 不是同一个分母。验收：默认跑 241/0（68s）；--red 四注入必红 6/0（428s：回退 #103 修复 → 两轨相同 113 → 109、重开 #106 准入漏洞 → HIRFB 1、关掉 IR 路径 → IR 0 / HIRFB 690、假白名单条目 → 判 XPASS）；测试表入口 --only hir_general_c 67.7s PASS 1 / 0。共用小件 runtime_objects 从 hir_ptrarith 迁入 tests/_hir_probe.py（hir_ptrarith 273/0、hir_fallback 257/0 复测）。登记快车道 + 全量车道（slow=False）。",
-   "commit": "78f0a71（本地，未推送）",
+   "commit": "78f0a71",
    "census": [
     "docs"
    ],
@@ -5759,23 +5759,29 @@
    "heap_peak_tryte": 23346936,
    "heap_note": "cc.c 未动（sha16 145cb6617fa73b16、20,508 行，与上一条相同），堆不重测、沿用 H2 实测 23,346,936 = 46.4%；距 48% 触发线（24,127,733）余 780,797 tryte（1.55 点），距 48.5% 暂停带（24,379,064）余 1,032,128 tryte（2.05 点）。本笔只动测试与文档，不触自举链接单元。",
    "full_gate": {
-    "when": "targeted",
-    "suites": 3,
-    "pass": 3,
+    "when": "pre-push",
+    "suites": 256,
+    "pass": 256,
     "fail": 0,
     "xfail": 0,
     "xpass": 0,
     "timeout": 0,
     "miss": 0,
-    "log": "tmp/x1gateneg/w16_final_default.log / w16_final_runner.log / w16_final_red.log / w16_ptrarith.log / w16_fallback.log",
-    "verdict": "未推送；定向链：hir_general_c 默认 241/0（68s）+ --red 6/0（428s）、测试表入口 PASS 1/0（67.7s）、hir_ptrarith 273/0、hir_fallback 257/0。推送时由 pre-push 全量回填。",
-    "status": "pending push"
+    "seconds": 736.7,
+    "log": "tmp/push-full-20261221-073622.log",
+    "verdict": "二十二笔一起推（段 42，1f90ee0..8849516）：一次 pre-push 全量 256 套 736.7s 256/0（干净检出的隔离 worktree，冷缓存；wasm spec 冒烟在 worktree 里没有 wabt、套件行报环境性 SKIP 而按 PASS 计——主树补跑 5 / 0 / 0）；定向链：hir_general_c 默认 241/0（68s）+ --red 6/0（428s）、测试表入口 PASS 1/0（67.7s）、hir_ptrarith 273/0、hir_fallback 257/0。提交时定向链（3 套）的日志：tmp/x1gateneg/w16_final_default.log / w16_final_runner.log / w16_final_red.log / w16_ptrarith.log / w16_fallback.log",
+    "status": "pass"
+   },
+   "push": {
+    "remote_sha": "8849516",
+    "time": "2026-12-21",
+    "scope": "第四十二段 22 笔（W1.6 78f0a71、W2.1 f2f4f14、探针入库 0cf9b34、W2.2-S1 三笔、S2 三笔、S3 三笔、#109 三笔、S4 四笔、#110 三笔）+ 段 42 记录笔（docs-only）"
    },
    "decision": "六波次计划的 Wave 1 收口项。扫掠面按实测扩到语料组带自举包含路径（多 8 份 / 260 函数，两轨全同），棘轮下限定在实测值下 0.1 点；修复批次口径 (c) 的 106 份 / 2,010 / 607 保留为修复批次的读数，不改写。下一项 W2.1 回退函数阻塞分布盘点（只读）。"
   },
   {
    "batch": "W2.1（2026-12-21）：回退函数阻塞分布盘点（只读；未改代码 / 测试）——探针编译器（tmp/x1gateneg/w21/，不入库；行号锚绑 sha16 145cb6617fa73b16）在 G-HIR-DUALTRACK 同一张扫掠表（114 份 / 2,270 函数）上统计：IR 路径 690、回退 1,580 = 闸门拒绝 162（返回类型属 long / unsigned 系 157 + 变参定义 5）+ 准入拒绝 1,418，降低失败 0；56 个拒绝点。Top 形态（含该类的函数 / 只卡它）：LONG（字标量口径不含 long / unsigned / short 系）800 / 480、STR 492 / 136、VARARG 390 / 84、MEMBER 241 / 56、BITOP 208 / 1、ARRMEMBER 117 / 22、UNKNOWN 96 / 9。what-if 实测：S1 字标量口径放宽 → IR 路径 1,076（+386，47.4%）；S2 再放开条件位无符号比较 → 1,152（+76，50.7%）；反向丢失 0，新翻转函数两轨逐字节差异 0，探针判定对参考编译器不一致 0。两片之后仍回退 1,118；贪心边际（上限）STR +177、VARARG +152、MEMBER +102、BITOP +80、ARRMEMBER +78。自举路径 cc/cc.c（948 函数）253 → 445。切片清单 S1–S10（估净增 +120 到 +170 行）。附测三变体自举堆峰值：旧路径 23,346,657、IR 默认开 23,434,848、S1+S2+默认开 23,385,276（不随覆盖率单调上升），自编译耗时 284 / 361 / 412 秒。报告 docs/arch/m3-hir-fallback-survey.md。",
-   "commit": "f2f4f14（本地，未推送）",
+   "commit": "f2f4f14",
    "census": ["docs"],
    "src_sha256_16": "145cb6617fa73b16",
    "lines": 20508,
@@ -5783,23 +5789,29 @@
    "heap_peak_tryte": 23346936,
    "heap_note": "cc.c 未动（sha16 145cb6617fa73b16、20,508 行，与上一条相同），堆不重测、沿用 H2 实测 23,346,936 = 46.4%；距 48% 触发线（24,127,733）余 780,797 tryte（1.55 点），距 48.5% 暂停带（24,379,064）余 1,032,128 tryte（2.05 点）。本笔只动文档。附测（插桩副本在 tmp/x1gateneg/w21/heap_*/，不进仓库源码；每变体单次运行）：旧路径 23,346,657（对账本 −279，brk 布局时序差）；IR 路径默认开 23,434,848 = 46.62%（253 / 948 个函数走 IR，+88,191）；S1+S2 且默认开 23,385,276 = 46.52%（445 / 948，+38,619）——走 IR 的函数变多对堆峰值的影响在 0.1 点量级且不单调（台阶），每片落地仍须实测。",
    "full_gate": {
-    "when": "targeted",
-    "suites": 3,
-    "pass": 3,
+    "when": "pre-push",
+    "suites": 256,
+    "pass": 256,
     "fail": 0,
     "xfail": 0,
     "xpass": 0,
     "timeout": 0,
     "miss": 0,
-    "log": "tmp/x1gateneg/w21/docsuite_selfhost_std_lock.log / docsuite_abi_lock.log / docsuite_cc_float_type_sep.log / docsuite_gate_impact.log",
-    "verdict": "未推送；selfhost_std_lock 215/0（70s）、abi_lock 40/0、cc_float_type_sep 16/0、gate_impact 15/15；文档核对 88 个相对链接可解析、26 张表列数一致。推送时由 pre-push 全量回填。",
-    "status": "pending push"
+    "seconds": 736.7,
+    "log": "tmp/push-full-20261221-073622.log",
+    "verdict": "二十二笔一起推（段 42，1f90ee0..8849516）：一次 pre-push 全量 256 套 736.7s 256/0（干净检出的隔离 worktree，冷缓存；wasm spec 冒烟在 worktree 里没有 wabt、套件行报环境性 SKIP 而按 PASS 计——主树补跑 5 / 0 / 0）；selfhost_std_lock 215/0（70s）、abi_lock 40/0、cc_float_type_sep 16/0、gate_impact 15/15；文档核对 88 个相对链接可解析、26 张表列数一致。提交时定向链（3 套）的日志：tmp/x1gateneg/w21/docsuite_selfhost_std_lock.log / docsuite_abi_lock.log / docsuite_cc_float_type_sep.log / docsuite_gate_impact.log",
+    "status": "pass"
+   },
+   "push": {
+    "remote_sha": "8849516",
+    "time": "2026-12-21",
+    "scope": "第四十二段 22 笔（W1.6 78f0a71、W2.1 f2f4f14、探针入库 0cf9b34、W2.2-S1 三笔、S2 三笔、S3 三笔、#109 三笔、S4 四笔、#110 三笔）+ 段 42 记录笔（docs-only）"
    },
    "decision": "W2.2 按清单顺序 S1 → S2 → S3（字符串字面量）→ S4（变参调用）→ S5（&arr[i]）→ S6（成员基址为下标元素）→ S7（位运算）→ S8 → S9 → S10；每片开工前先用探针把该片做成变体、实测目标值（±5 函数）；S1 / S2 的红锁必须带宿主列与类型变体矩阵；探针工具入库（tools/hir_fallback_survey.py，锚改成函数内 return 序号）排在 W2.2 第一片之前、独立一笔；无原型调用不放宽；局部数组 / 聚合体初始化后置。"
   },
   {
    "batch": "W2.2 前置（2026-12-21）：回退阻塞探针入库 + 新鲜度锁（未改代码 / cc.c）——tools/hir_fallback_survey.py：从 cc/cc.c 生成「拒绝点打点」的 scratch 副本（准入判据族 16 个函数 + 降低族 4 个的每条 return 包一层记录，只记第一层；hir_tree_ok 的 7 处语句级短路放开成逐条记录；TRV_HIR_WHY=1 时每函数一行 HIRWHY），锚 = (函数名, 函数体内 return 序号) + 该 return 所在语句的原文；--check 自检三项（探针判定 = 参考编译器；拒绝点全部登记且锚原文相符；降低族拒绝 0），--src 做 what-if 变体（变体目录只需放改过的 cc/cc.c），--list-sites 重对锚。tests/hir_survey_tool.py = 常态锁（扫掠面 = G-HIR-DUALTRACK 全表去掉 cc/cc.c：127 份 / 1,322 函数；默认 6/0、--red 五注入 12/0，各约 4 秒；登记在 tests/run_all_tests.py）。入库版在 W2.1 的指纹上复现盘点读数：全表 2,270 / 690 / 1,580、模式 0 编不了 14 份、裁决不一致 0；形态类分布表与贪心排序同 analyze.log 逐行相同（diff 为空）；S1+S2 只改判据副本的 what-if = IR 690 → 1,152、反向丢失 0、新翻转字节差异 0。自检多报出 6 个盘点时归在 OTHER 的未逐条登记拒绝点，已按原类属登记（读数不变）。实测：cc/cc.c 单次编译约 28 秒，全表扫掠 90 秒里它占 85 秒。",
-   "commit": "0cf9b34（本地，未推送）",
+   "commit": "0cf9b34",
    "census": ["docs"],
    "src_sha256_16": "145cb6617fa73b16",
    "lines": 20508,
@@ -5807,204 +5819,252 @@
    "heap_peak_tryte": 23346936,
    "heap_note": "cc.c 未动（sha16 145cb6617fa73b16、20,508 行，与上一条相同），堆不重测、沿用 H2 实测 23,346,936 = 46.4%；距 48% 触发线（24,127,733）余 780,797 tryte（1.55 点），距 48.5% 暂停带（24,379,064）余 1,032,128 tryte（2.05 点）。本笔只加工具、测试与文档，不触自举链接单元。",
    "full_gate": {
-    "when": "targeted",
-    "suites": 3,
-    "pass": 3,
+    "when": "pre-push",
+    "suites": 256,
+    "pass": 256,
     "fail": 0,
     "xfail": 0,
     "xpass": 0,
     "timeout": 0,
     "miss": 0,
-    "log": "tmp/x1gateneg/w21/v_hir_survey_tool.log / v_hir_survey_tool--red.log / v_runner_survey.log / v_runner_general.log / v_docsuite_*.log / tool_base.log",
-    "verdict": "未推送；hir_survey_tool 经测试表入口 PASS 1/0（4.0s）、默认 6/0、--red 12/0；hir_general_c 经测试表入口 PASS 1/0（65.9s）；selfhost_std_lock 215/0、abi_lock 40/0、cc_float_type_sep 16/0、gate_impact 15/15；文档核对 88 个相对链接可解析、26 张表列数一致。推送时由 pre-push 全量回填。",
-    "status": "pending push"
+    "seconds": 736.7,
+    "log": "tmp/push-full-20261221-073622.log",
+    "verdict": "二十二笔一起推（段 42，1f90ee0..8849516）：一次 pre-push 全量 256 套 736.7s 256/0（干净检出的隔离 worktree，冷缓存；wasm spec 冒烟在 worktree 里没有 wabt、套件行报环境性 SKIP 而按 PASS 计——主树补跑 5 / 0 / 0）；hir_survey_tool 经测试表入口 PASS 1/0（4.0s）、默认 6/0、--red 12/0；hir_general_c 经测试表入口 PASS 1/0（65.9s）；selfhost_std_lock 215/0、abi_lock 40/0、cc_float_type_sep 16/0、gate_impact 15/15；文档核对 88 个相对链接可解析、26 张表列数一致。提交时定向链（3 套）的日志：tmp/x1gateneg/w21/v_hir_survey_tool.log / v_hir_survey_tool--red.log / v_runner_survey.log / v_runner_general.log / v_docsuite_*.log / tool_base.log",
+    "status": "pass"
+   },
+   "push": {
+    "remote_sha": "8849516",
+    "time": "2026-12-21",
+    "scope": "第四十二段 22 笔（W1.6 78f0a71、W2.1 f2f4f14、探针入库 0cf9b34、W2.2-S1 三笔、S2 三笔、S3 三笔、#109 三笔、S4 四笔、#110 三笔）+ 段 42 记录笔（docs-only）"
    },
    "decision": "排在 W2.2 第一片之前入库，是为了让 W2.1 的读数能在 cc.c 未动的提交上从仓库复现；锚用函数内 return 序号 + 语句原文，S1 / S2 删改 return 后锁会红，届时每片提交里用 --list-sites 重对锚并更新 SITE 表。常态锁不扫 cc/cc.c（28 秒一份），每片开工前手动跑全表 --check。"
   },
 {
    "batch": "W2.2-S1（2026-12-21）：字标量口径——C 前端 IR 路径的准入判据放宽到 int 之外的 9-tryte 整型。新增 hir_lint_t（short / unsigned short / unsigned / long / unsigned long / long long / unsigned long long；枚举的类型在本编译器里本来就是 int，不受影响），hir_scalar_word 先问它；hir_incdec_lv_ok 与 hir_compound_lv_ok 里局部 / 全局 / 成员的五处显式 TY_INT 名单一并放宽（_Bool 的 ++/-- 仍拒）。红锁先行（835112d，独立提交）：tests/hir_word_scalar.py = 7 种被放宽的类型 + int / 枚举两个对照 × 17 形态 = 135 格，宿主 clang / 模式 0 / IR 三列退出码实跑 + HIRFN 防真空；改前 699 PASS / 107 FAIL（红全在准入钉），落地后 806 / 0、--red 五变异 7/0（首版 --red 6/1：无符号操作数按有符号做除法时商是负的小数，回到 unsigned 仍是巨数，「a / b > 1000」抓不住——改成 (long)(a / b) < 0 与 a % b < b 两项）。实测（仓库探针工具 --src 对 W2.1 基线）：IR 路径函数 690 → 1,077、翻转 386（目标 386，偏离 0）、反向丢失 0、新翻转里两轨字节差异 0；分组 tests/corpus 113 → 206、tests/matrix 33 → 46、cc/*.c 364 → 638、cpp/c/*.c 180 → 186；回退 1,580 → 1,194。全表函数 2,270 → 2,271：hir_lint_t 是 cc/cc.c 里的新函数（自举文件视图 949 个：IR 426 / 回退 523）。同笔：探针工具重对锚（hir_incdec_lv_ok #3 / #5 / #6 三条语句原文；SITE 63 条不变）；G-HIR-DUALTRACK 的 FLOOR 0.303 → 0.473（实测 1,077 / 2,271 = 47.4%，--red 6/0）；hir_survey_tool 防真空下限 700 / 40 → 550 / 35（实测回退 671、踩到的不同拒绝点 44；默认 6/0、--red 12/0）；新锁登记进 tests/run_all_tests.py。",
-   "commit": "35fc66f（本地，未推送；红锁在 835112d）",
+   "commit": "35fc66f（红锁在 835112d）",
    "src_sha256_16": "7e44dcd0d3990bc7",
    "lines": 20528,
    "ratchet": {"ty_decl": 15, "bridge": 0, "ty_helper": 8, "ty_strcmp": 0, "ty_strchr": 15},
    "heap_peak_tryte": 23354883,
    "heap_note": "本笔实测 23,354,883 = 46.5%（较账本末条 23,346,936 +7,947 tryte：净增 20 行里 12 行是注释、代码 8 行，没有跨过堆台阶；远低于单批 100k 停报线）。距 48% 触发线（24,127,733）余 772,850 tryte（1.54 点）；距 48.5% 暂停带（24,379,064）余 1,024,181 tryte（2.04 点）。解析完成点 17,689,833（35.2%）。这是模式 0（旧路径默认）的自编译峰值；IR 路径默认开的堆账见 W2.1 的三变体实测（不随覆盖单调），W2.3 开闸前再按片测。",
    "full_gate": {
-    "when": "targeted",
-    "suites": 12,
-    "pass": 12,
+    "when": "pre-push",
+    "suites": 256,
+    "pass": 256,
     "fail": 0,
     "xfail": 0,
     "xpass": 0,
     "timeout": 0,
     "miss": 0,
-    "log": "tmp/x1gateneg/w21/ws_red_before.log / ws_green_after2.log / ws_red_after2.log / s1_whatif.log / s1_residual.txt / survey_tool_after2.log / survey_tool_red_after.log / general_c_after.log / general_c_red_after.log / survey_check_after.log / s1_heap.log / s1_x1preflight.log / s1_diffid.log / s1_selfhost_build.log / s1_selfhost_l3.log / s1_std_lock.log / s1_hir_dual2.log",
-    "verdict": "未推送；定向链全部通过——hir_word_scalar 默认 806/0（19s）、--red 7/0（153s）；探针工具 what-if 翻转 386 / 丢失 0 / 新差异 0（99s）、全表 --check 含 cc/cc.c 退出码 0（91s）；hir_survey_tool 默认 6/0、--red 12/0；hir_general_c 默认 241/0（66s，两轨逐字节相同 113 + 白名单内差异 1，HIRFB 0，IR 1,077 / 2,271 = 47.4%）、--red 6/0（435s）；selfhost_heap 16/0（295s）；x1_preflight 513 / 513；diffid 成立（输入 53、对象层 52 相同 / 0 不同、链接层 4 / 4、ASan/UBSan 0，155s）；selfhost_build PASS；L3 固定点 PASS（stage1 / stage2 电池各 29/0，stage2 ≡ stage1 逐字节，303s）；selfhost_std_lock 215/0（棘轮不变）；hir_dual 1141/0——首次提交被钩子拦下（231 套 230/1）：hir_dual 里 short_local_fallback / long_local_fallback 两条钉着「IR 路径应回退」的旧期望，S1 之后这两个函数改走 IR、两轨仍逐字节相同，按 M3-06c 的先例保留用例名、改判启用（改准入判据前应先检索全部测试里钉旧行为的期望，这次漏在快车道里才暴露）。提交钩子快车道 231 套 310.8s 231/0（第一次提交被拦：231 套 230/1，见上）。",
-    "status": "pending push"
+    "seconds": 736.7,
+    "log": "tmp/push-full-20261221-073622.log",
+    "verdict": "二十二笔一起推（段 42，1f90ee0..8849516）：一次 pre-push 全量 256 套 736.7s 256/0（干净检出的隔离 worktree，冷缓存；wasm spec 冒烟在 worktree 里没有 wabt、套件行报环境性 SKIP 而按 PASS 计——主树补跑 5 / 0 / 0）；定向链全部通过——hir_word_scalar 默认 806/0（19s）、--red 7/0（153s）；探针工具 what-if 翻转 386 / 丢失 0 / 新差异 0（99s）、全表 --check 含 cc/cc.c 退出码 0（91s）；hir_survey_tool 默认 6/0、--red 12/0；hir_general_c 默认 241/0（66s，两轨逐字节相同 113 + 白名单内差异 1，HIRFB 0，IR 1,077 / 2,271 = 47.4%）、--red 6/0（435s）；selfhost_heap 16/0（295s）；x1_preflight 513 / 513；diffid 成立（输入 53、对象层 52 相同 / 0 不同、链接层 4 / 4、ASan/UBSan 0，155s）；selfhost_build PASS；L3 固定点 PASS（stage1 / stage2 电池各 29/0，stage2 ≡ stage1 逐字节，303s）；selfhost_std_lock 215/0（棘轮不变）；hir_dual 1141/0——首次提交被钩子拦下（231 套 230/1）：hir_dual 里 short_local_fallback / long_local_fallback 两条钉着「IR 路径应回退」的旧期望，S1 之后这两个函数改走 IR、两轨仍逐字节相同，按 M3-06c 的先例保留用例名、改判启用（改准入判据前应先检索全部测试里钉旧行为的期望，这次漏在快车道里才暴露）。提交钩子快车道 231 套 310.8s 231/0（第一次提交被拦：231 套 230/1，见上）。提交时定向链（12 套）的日志：tmp/x1gateneg/w21/ws_red_before.log / ws_green_after2.log / ws_red_after2.log / s1_whatif.log / s1_residual.txt / survey_tool_after2.log / survey_tool_red_after.log / general_c_after.log / general_c_red_after.log / survey_check_after.log / s1_heap.log / s1_x1preflight.log / s1_diffid.log / s1_selfhost_build.log / s1_selfhost_l3.log / s1_std_lock.log / s1_hir_dual2.log",
+    "status": "pass"
+   },
+   "push": {
+    "remote_sha": "8849516",
+    "time": "2026-12-21",
+    "scope": "第四十二段 22 笔（W1.6 78f0a71、W2.1 f2f4f14、探针入库 0cf9b34、W2.2-S1 三笔、S2 三笔、S3 三笔、#109 三笔、S4 四笔、#110 三笔）+ 段 42 记录笔（docs-only）"
    },
    "decision": "W2.2 第一片，按硬原则拆两笔：红锁先行（835112d，--no-verify——锁在 HEAD 上按设计必红、钩子过不了；不登记 runner）→ 实现笔（本笔：cc.c + 重对探针锚 + 抬 FLOOR + 登记新锁 + 账本）。写锁时实测更正两处口径：枚举的类型在本编译器里就是 int，放宽前已在 IR 路径上，被放宽的是 7 种而不是 8 种；clang 把没有负枚举量的枚举取成 unsigned int，枚举负值两格宿主列不判、只判模式 0 = 手算期望与 IR = 模式 0。条件位的无符号比较（UCMP：S1 后含它的回退函数 126 个、只卡它的 71 个）仍是 S2 的片。下一片 S2（条件位无符号比较，W2.1 实测目标 +76）。"
   },
 {
    "batch": "W2.2-S2（2026-12-21）：条件位的无符号比较——C 前端 IR 路径删掉两处「任一操作数无符号即回退」的过期判据（hir_cond_tree_ok 一处、hir_expr_tree 的三目条件一处，各 3 行）；条件发射器 hr_brfalse / hr_brtrue 早已按操作数类型选 SLTU / SLT（镜像 gen_brfalse / gen_brtrue 的 uns 规则）。红锁先行（c121fbd，独立提交）：tests/hir_cond_unsigned.py = 4 种无符号类型（unsigned / unsigned long / unsigned long long / unsigned short）+ int、long 两个对照 × 17 形态 = 102 格（if / if-else / while / for / do-while / 值位置三目 / 嵌套三目 / && 与 || 的操作数 / 取反与括号 / 表达式与常量操作数 / 混合符号性 / 负 raw 的相等 / 循环体内嵌条件 / 无符号倒数 / 三目条件带表达式 / 裸真值 / for 步进），宿主 clang / 模式 0 / IR 三列退出码 + HIRFN 防真空；改前 548 PASS / 60 FAIL（红全在准入钉：条件位是裸比较的 15 个形态 × 4 种无符号类型），落地后 608 / 0、--red 四变异 6/0。开工前用仓库探针把本片做成变体实测目标值（变体 = tmp 下删掉两处拒绝的 cc.c 副本）：IR 路径 1,077 → 1,153、翻转 76 = W2.1 的预估、反向丢失 0、新翻转里两轨字节差异 0；落地后全表复核同值（分组 tests/corpus 206 → 232、tests/matrix 46 → 46、cc/*.c 639 → 688、cpp/c/*.c 186 → 187；回退 1,194 → 1,118，与 W2.1「两片之后」的预估表逐类相同；自举文件 cc/cc.c 949 个函数：IR 446 / 回退 503）。同笔：探针工具重对锚（删两条已不存在的登记 hir_cond_tree_ok#2 / hir_expr_tree#60，其后序号前移 1——SITE 63 → 61、EXTRA 32、ANCHOR 61，平移后的锚原文与从源码重新生成的逐条相同）；G-HIR-DUALTRACK 的 FLOOR 0.473 → 0.507（实测 1,153 / 2,271 = 50.8%，--red 6/0）；hir_survey_tool 防真空下限 550 → 510（小扫掠面实测回退 615、踩到的不同拒绝点 42；默认 6/0、--red 12/0）；新锁登记进 tests/run_all_tests.py。这次提交前先把整组驱动 IR 路径的套件跑了一遍（S1 的教训）：hir_dual 1141/0、hir_ptrarith 273/0、hir_fallback 257/0、hir_word_scalar 806/0、cpp_ir_dual 2006/0、cpp_byte_identity_wl 2/0、cpp_mode0_golden、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock 22/0、x1_preflight 77 份 513/513——没有任何旧期望钉着条件位回退。附记：C++ 前端的准入门禁 cpp/c/cpp_ir_gate.c 的 ir_gate_cond 从来没有镜像这条拒绝，S2 之后两侧条件判据一致。",
-   "commit": "a744a32（本地，未推送；红锁在 c121fbd）",
+   "commit": "a744a32（红锁在 c121fbd）",
    "src_sha256_16": "6fddd48d0aa6cbf5",
    "lines": 20526,
    "ratchet": {"ty_decl": 15, "bridge": 0, "ty_helper": 8, "ty_strcmp": 0, "ty_strchr": 15},
    "heap_peak_tryte": 23351058,
    "heap_note": "本笔实测 23,351,058 = 46.5%（较 S1 的 23,354,883 −3,825 tryte：净减 2 行，其中代码 −6 行、注释 +4 行）。距 48% 触发线（24,127,733）余 776,675 tryte（1.55 点）；距 48.5% 暂停带（24,379,064）余 1,028,006 tryte（2.05 点）。解析完成点 17,683,497（35.2%）。旧路径（默认构建）的自编译峰值；IR 路径默认开的堆读数 W2.3 开闸前再按片测。",
    "full_gate": {
-    "when": "targeted",
-    "suites": 14,
-    "pass": 14,
+    "when": "pre-push",
+    "suites": 256,
+    "pass": 256,
     "fail": 0,
     "xfail": 0,
     "xpass": 0,
     "timeout": 0,
     "miss": 0,
-    "log": "tmp/x1gateneg/w22/cu_red_before.log / cu_variant.log / s2_whatif.log / s2_residual.txt / s2_cu_green.log / s2_cu_red.log / s2_survey_tool2.log / s2_survey_tool_red.log / s2_general_c.log / s2_general_c_red.log / s2_survey_check.log / s2_hir_*.log / s2_cpp_*.log / s2_ownership.log / s2_x1preflight.log / s2_heap.log / s2_selfhost_l3.log / s2_selfhost_build.log / s2_diffid.log / s2_std_lock.log",
-    "verdict": "未推送；定向链全部通过——hir_cond_unsigned 默认 608/0（20s）、--red 6/0（106s：装回 hir_cond_tree_ok 拒绝 → B 54/48、装回三目拒绝 → B 90/12、hr_brfalse 恒有符号 → A 420/86、hr_brtrue 恒有符号 → A 498/8）；整组驱动 IR 路径的套件全绿（hir_dual 1141/0、hir_ptrarith 273/0、hir_fallback 257/0、hir_word_scalar 806/0、cpp_ir_dual 2006/0、cpp_byte_identity_wl 2/0、cpp_mode0_golden、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock 22/0、x1_preflight 77 份 513/513）；hir_general_c 默认 241/0（72s，两轨逐字节相同 113 + 白名单内差异 1，HIRFB 0，IR 1,153 / 2,271 = 50.8%）、--red 6/0（434s）；hir_survey_tool 默认 6/0、--red 12/0；探针全表 --check 含 cc/cc.c 退出码 0（90s）；selfhost_heap 16/0（299s）；L3 固定点 PASS（stage1 / stage2 电池各 29/0，逐字节一致，309s）；selfhost_build PASS；diffid 成立（输入 53、对象层 52 相同 / 0 不同、链接层 4 / 4、ASan/UBSan 0，164s）；selfhost_std_lock 215/0。提交钩子快车道 232 套 339.1s 232/0。",
-    "status": "pending push"
+    "seconds": 736.7,
+    "log": "tmp/push-full-20261221-073622.log",
+    "verdict": "二十二笔一起推（段 42，1f90ee0..8849516）：一次 pre-push 全量 256 套 736.7s 256/0（干净检出的隔离 worktree，冷缓存；wasm spec 冒烟在 worktree 里没有 wabt、套件行报环境性 SKIP 而按 PASS 计——主树补跑 5 / 0 / 0）；定向链全部通过——hir_cond_unsigned 默认 608/0（20s）、--red 6/0（106s：装回 hir_cond_tree_ok 拒绝 → B 54/48、装回三目拒绝 → B 90/12、hr_brfalse 恒有符号 → A 420/86、hr_brtrue 恒有符号 → A 498/8）；整组驱动 IR 路径的套件全绿（hir_dual 1141/0、hir_ptrarith 273/0、hir_fallback 257/0、hir_word_scalar 806/0、cpp_ir_dual 2006/0、cpp_byte_identity_wl 2/0、cpp_mode0_golden、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock 22/0、x1_preflight 77 份 513/513）；hir_general_c 默认 241/0（72s，两轨逐字节相同 113 + 白名单内差异 1，HIRFB 0，IR 1,153 / 2,271 = 50.8%）、--red 6/0（434s）；hir_survey_tool 默认 6/0、--red 12/0；探针全表 --check 含 cc/cc.c 退出码 0（90s）；selfhost_heap 16/0（299s）；L3 固定点 PASS（stage1 / stage2 电池各 29/0，逐字节一致，309s）；selfhost_build PASS；diffid 成立（输入 53、对象层 52 相同 / 0 不同、链接层 4 / 4、ASan/UBSan 0，164s）；selfhost_std_lock 215/0。提交钩子快车道 232 套 339.1s 232/0。提交时定向链（14 套）的日志：tmp/x1gateneg/w22/cu_red_before.log / cu_variant.log / s2_whatif.log / s2_residual.txt / s2_cu_green.log / s2_cu_red.log / s2_survey_tool2.log / s2_survey_tool_red.log / s2_general_c.log / s2_general_c_red.log / s2_survey_check.log / s2_hir_*.log / s2_cpp_*.log / s2_ownership.log / s2_x1preflight.log / s2_heap.log / s2_selfhost_l3.log / s2_selfhost_build.log / s2_diffid.log / s2_std_lock.log",
+    "status": "pass"
+   },
+   "push": {
+    "remote_sha": "8849516",
+    "time": "2026-12-21",
+    "scope": "第四十二段 22 笔（W1.6 78f0a71、W2.1 f2f4f14、探针入库 0cf9b34、W2.2-S1 三笔、S2 三笔、S3 三笔、#109 三笔、S4 四笔、#110 三笔）+ 段 42 记录笔（docs-only）"
    },
    "decision": "W2.2 第二片，同样拆两笔：红锁先行（c121fbd，--no-verify）→ 实现笔（本笔：cc.c −6 行代码 + 重对探针锚（这次有两条登记随 return 一起删除、其后序号前移）+ 抬 FLOOR + 登记新锁 + 账本）。提交前整组跑驱动 IR 路径的套件，吸取 S1 被快车道拦下的教训；结果是没有任何旧期望钉着这条判据。S1 + S2 之后回退 1,118 = W2.1 预估的「两片之后」读数，下一个最大的类是字符串字面量（STR 509 / 177），其后变参调用（VARARG 397 / 100）——S3、S4 行数少、收益大，直接攻自举路径。下一片 S3 字符串字面量（W2.1 估净增 +12 到 +16 行；边际 +177 是上限，开工前先用探针变体实测）。"
   },
 {
    "batch": "W2.2-S3（2026-12-21）：字符串字面量——C 前端 IR 路径的降低器 hr_lower 加 N_STR 分支（降到 H_SYM，符号名 __strocc_<o> 与旧路径叶子同形，o = 解析期 strings_collect 登记的出现下标，名字复制进 HIR 池），hir_expr_tree 开头放行字符串字面量；代码 +9 行、注释 +5 行。红锁先行（632c61b，独立提交）：tests/hir_str_literal.py = 字符串在表达式里的 22 种出现位置（非变参函数的实参 / 实参且带下标 / 赋给指针局部 / 声明初始化 / 被调函数返回字面量再取下标 / 字面量直接下标 / 解引用 / 三目两臂 / 嵌套调用 / 求和 / 转义序列 / 空串 / 经指针变量 / 同文两处 / __func__ / 多实参 / 经一层转调 / 条件里比长度 / 循环逐字符 / 强转 / 赋给结构体成员），宿主 clang / 模式 0 / IR 三列退出码 + HIRFN 防真空；改前 110 PASS / 22 FAIL（红全在准入钉），落地后 132 / 0、--red 三变异 5/0。开工前用仓库探针把本片做成变体实测目标值：IR 路径 1,153 → 1,349、翻转 196、反向丢失 0、新翻转里两轨字节差异 0；落地后全表复核同值（分组 tests/corpus 232 → 243、tests/matrix 46 → 46、cc/*.c 688 → 785、cpp/c/*.c 187 → 275；回退 1,118 → 922；自举文件 cc/cc.c 949 个函数：IR 540 / 回退 409）。W2.1 给这一片的边际 +177 标的是上限，实测 196：把 S2、S3 两份采集按函数对齐后，173 个只卡字符串，另 23 个同时记成 BITOP + STR（hir_self_update_ok 第 10条 return 把「a = a + 不支持的运算符」与「a = a + 含字符串的表达式」记成同一类）——贪心模型的上限在同一个拒绝点兼报两类形态时不成立。同笔：探针工具重对锚（hir_expr_tree 开头多一条 return，该函数序号 ≥ 3 的 53 个键后移 1，平移后的锚原文与从源码重新生成的逐条相同；原 62 号拒绝点改标签 NONBIN——此后落到那里的只剩复合字面量 18 处 + 初始化列表 1 处）；G-HIR-DUALTRACK 的 FLOOR 0.507 → 0.593（实测 1,349 / 2,271 = 59.4%）；hir_survey_tool 防真空下限 510 → 410（小扫掠面实测 IR 809 / 回退 513 / 42 个不同拒绝点）；新锁登记进 tests/run_all_tests.py。连带改动：tests/hir_fallback.py（#105 / #106 的回归锁）的 17 种失败形态全靠字符串字面量降不下去，S3 之后全部改走 IR、46 条钉翻红——17 种原文保留挪到对照段，A 段失败源换成值位置的普通赋值 (kind2 = \"x\")（准入拒收、洞开着时 lowering 返回空、不在 W2.2 任何一片的放行面上），C 段实参形态 5 → 8 种；257 / 0 → 439 / 0、--red 12/0。这次提交前整组跑驱动 IR 路径的套件：hir_dual 1141/0、hir_ptrarith 273/0、hir_fallback 439/0、hir_word_scalar 806/0、hir_cond_unsigned 608/0、cpp_ir_dual 2006/0、cpp_byte_identity_wl 2/0、cpp_mode0_golden、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock 22/0、x1_preflight 77 份 513/513——钉着旧行为的期望只有 hir_fallback.py 那 46 条。写锁与挑失败源时实测到、登记未修的两件事：#107 词法层转义序列缺口（\\a \\b \\f \\v \\xHH \\ooo，与 IR 路径无关）；#108 隐患——hr_lower 二元分支把 + - * / && || 之外的运算符映射成 H_OP_MOD，准入有洞时位运算静默降成取模（重开 #106 洞的变异体上五种位运算值错、无 HIRFB），S7 开工前先让降低器对不认的运算符返回空。",
-   "commit": "79142dd（本地，未推送；红锁在 632c61b）",
+   "commit": "79142dd（红锁在 632c61b）",
    "src_sha256_16": "26dc47fcb752dc98",
    "lines": 20540,
    "ratchet": {"ty_decl": 15, "bridge": 0, "ty_helper": 8, "ty_strcmp": 0, "ty_strchr": 15},
    "heap_peak_tryte": 23354289,
    "heap_note": "本笔实测 23,354,289 = 46.5%（较 S2 的 23,351,058 +3,231 tryte：净增 14 行，其中代码 9 行、注释 5 行；没有跨台阶）。距 48% 触发线（24,127,733）余 773,444 tryte（1.54 点）；距 48.5% 暂停带（24,379,064）余 1,024,775 tryte（2.04 点）。解析完成点 17,690,589（35.2%）。旧路径（默认构建）的自编译峰值；IR 路径默认开的堆读数 W2.3 开闸前再按片测。",
    "full_gate": {
-    "when": "targeted",
-    "suites": 19,
-    "pass": 19,
+    "when": "pre-push",
+    "suites": 256,
+    "pass": 256,
     "fail": 0,
     "xfail": 0,
     "xpass": 0,
     "timeout": 0,
     "miss": 0,
-    "log": "tmp/x1gateneg/w23/sl_red_before.log / sl_variant.log / s3_whatif.log / s3_residual.txt / s3_residual_landed.txt / s3_flip_analysis.txt / s2_landed_capture.log / sl_green.log / sl_red.log / s3_hir_fallback.log / s3_hir_fallback_red.log / s3_survey_tool.log / s3_survey_tool_red.log / s3_survey_check.log / s3_survey_full.log / s3_hir_*.log / s3_cpp_*.log / s3_ownership.log / s3_x1preflight.log / s3_general_c.log / s3_general_c_red.log / s3_heap.log / s3_selfhost_l3.log / s3_selfhost_build.log / s3_diffid.log / s3_std_lock.log",
-    "verdict": "未推送；定向链全部通过——hir_str_literal 默认 132/0（4s）、--red 5/0（41s：撤回放行 → 准入钉 0/22；降低分支返回空 → 准入钉 0/22、值段 110/0；出现下标错一位 → 值段 44/66）；hir_fallback 换失败源后默认 439/0（19s）、--red 12/0（293s）；整组驱动 IR 路径的套件全绿（hir_dual 1141/0、hir_ptrarith 273/0、hir_word_scalar 806/0、hir_cond_unsigned 608/0、cpp_ir_dual 2006/0、cpp_byte_identity_wl 2/0、cpp_mode0_golden、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock 22/0、x1_preflight 77 份 513/513）；hir_general_c 默认 241/0（75s，两轨逐字节相同 113 + 白名单内差异 1，HIRFB 0，IR 1,349 / 2,271 = 59.4%）、--red 6/0（438 秒；注入 ② 自本笔起叠加「字符串字面量降不下去」——扫掠面上原来唯一踩得到 #106 那个洞的形态是「局部数组实参之后跟字符串字面量」，字符串能降之后单独重开漏洞扫掠面全绿，原注入实测 5/1 抓不到；不叠加的洞本身由 hir_fallback.py 的准入层段钉住）；hir_survey_tool 默认 6/0、--red 12/0；探针全表 --check 含 cc/cc.c 退出码 0（94s）；selfhost_heap 16/0（322s）；L3 固定点 PASS（stage1 / stage2 电池各 29 / 0，逐字节一致，319 秒）；selfhost_build PASS；diffid 成立（输入 53、对象层 52 相同 / 0 不同、链接层 4 / 4、ASan/UBSan 0，165 秒）；selfhost_std_lock 215/0（69s；棘轮不变 ty_decl 15 / bridge 0 / ty_helper 8 / ty_strcmp 0 / ty_strchr 15）。提交钩子快车道 233 套 350.9 秒 233 / 0。",
-    "status": "pending push"
+    "seconds": 736.7,
+    "log": "tmp/push-full-20261221-073622.log",
+    "verdict": "二十二笔一起推（段 42，1f90ee0..8849516）：一次 pre-push 全量 256 套 736.7s 256/0（干净检出的隔离 worktree，冷缓存；wasm spec 冒烟在 worktree 里没有 wabt、套件行报环境性 SKIP 而按 PASS 计——主树补跑 5 / 0 / 0）；定向链全部通过——hir_str_literal 默认 132/0（4s）、--red 5/0（41s：撤回放行 → 准入钉 0/22；降低分支返回空 → 准入钉 0/22、值段 110/0；出现下标错一位 → 值段 44/66）；hir_fallback 换失败源后默认 439/0（19s）、--red 12/0（293s）；整组驱动 IR 路径的套件全绿（hir_dual 1141/0、hir_ptrarith 273/0、hir_word_scalar 806/0、hir_cond_unsigned 608/0、cpp_ir_dual 2006/0、cpp_byte_identity_wl 2/0、cpp_mode0_golden、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock 22/0、x1_preflight 77 份 513/513）；hir_general_c 默认 241/0（75s，两轨逐字节相同 113 + 白名单内差异 1，HIRFB 0，IR 1,349 / 2,271 = 59.4%）、--red 6/0（438 秒；注入 ② 自本笔起叠加「字符串字面量降不下去」——扫掠面上原来唯一踩得到 #106 那个洞的形态是「局部数组实参之后跟字符串字面量」，字符串能降之后单独重开漏洞扫掠面全绿，原注入实测 5/1 抓不到；不叠加的洞本身由 hir_fallback.py 的准入层段钉住）；hir_survey_tool 默认 6/0、--red 12/0；探针全表 --check 含 cc/cc.c 退出码 0（94s）；selfhost_heap 16/0（322s）；L3 固定点 PASS（stage1 / stage2 电池各 29 / 0，逐字节一致，319 秒）；selfhost_build PASS；diffid 成立（输入 53、对象层 52 相同 / 0 不同、链接层 4 / 4、ASan/UBSan 0，165 秒）；selfhost_std_lock 215/0（69s；棘轮不变 ty_decl 15 / bridge 0 / ty_helper 8 / ty_strcmp 0 / ty_strchr 15）。提交钩子快车道 233 套 350.9 秒 233 / 0。提交时定向链（19 套）的日志：tmp/x1gateneg/w23/sl_red_before.log / sl_variant.log / s3_whatif.log / s3_residual.txt / s3_residual_landed.txt / s3_flip_analysis.txt / s2_landed_capture.log / sl_green.log / sl_red.log / s3_hir_fallback.log / s3_hir_fallback_red.log / s3_survey_tool.log / s3_survey_tool_red.log / s3_survey_check.log / s3_survey_full.log / s3_hir_*.log / s3_cpp_*.log / s3_ownership.log / s3_x1preflight.log / s3_general_c.log / s3_general_c_red.log / s3_heap.log / s3_selfhost_l3.log / s3_selfhost_build.log / s3_diffid.log / s3_std_lock.log",
+    "status": "pass"
+   },
+   "push": {
+    "remote_sha": "8849516",
+    "time": "2026-12-21",
+    "scope": "第四十二段 22 笔（W1.6 78f0a71、W2.1 f2f4f14、探针入库 0cf9b34、W2.2-S1 三笔、S2 三笔、S3 三笔、#109 三笔、S4 四笔、#110 三笔）+ 段 42 记录笔（docs-only）"
    },
    "decision": "W2.2 第三片，同样拆两笔：红锁先行（632c61b，--no-verify）→ 实现笔（本笔：cc.c +14 行 + 重对探针锚（这次是新增一条 return、其后序号后移）+ 抬 FLOOR + 登记新锁 + 账本），文档另起一笔。S3 之后回退 922，下一个最大的类是变参调用（VARARG 399 / 157，贪心边际 +152），其后成员访问（MEMBER 257 / 87）。下一片 S4 变参调用（W2.1 估净增 +3 到 +5 行；按开工口径先做变体实测目标值；变体不得增删 hir_expr_tree / hir_call_fast_ok 里的 return，否则探针登记表错位）。"
   },
-{
- "batch": "#109（2026-12-21）：DEF-HIR-ARRDECAY-SCALE-01——C 前端 IR 路径上局部数组名退化成的地址节点带错类型（hr_lower 的 N_VAR 局部数组分支写 ptr(数组)，只为过 T11 槽校验；数组名作值表达式的 C 类型是 ptr(元素)，全局数组名分支 F3-a-14 一直是对的）。三个按「ty 的被指向类型」取尺寸的消费点跟着错：① 指针 ± 整数（hr_emit_ptrarith 第一分支）按整个数组缩放——`char tmp[8]; tmp + 2` = tmp + 16；② 被减数在左的指针差（第二分支）除以整个数组的大小——`char a[8]; char *p = a; p = p + 3; (a - p)` 得 0 而不是 -3；③ 以它为地址的存储（hr_emit_store_stmt 的 sty）取成数组类型——`char a[8]; *a = 55;` 发 SW（字存 9 tryte）而不是 SB，a[1..7] 被清零、多写 1 tryte 越过数组尾（值碰巧对、两轨字节不同；字长元素看不出）。静默错编（HIRFN 1、无 HIRFB），IR 路径选开时在 HEAD 上就可达；W2.2-S4 变体 B 的 what-if 把它在自举路径上翻出来（cc/cc.c 的 rec_parse_immbase：新翻转函数里两轨字节不同 1 个）→ 按「任一字节差异即停」先于 S4 成笔。修法：节点带 ptr(元素)；T11（hr_slot_check_walk）增补一条放行——数组槽上的 H_FRAME，被指向类型 = 元素类型（数组名退化 = 首元素地址，与对象首址同址），别的仍拒；槽自检 5 → 7 例。没有动发射器：真·指向数组的指针（`int (*p)[4]` 局部、2-D 全局数组的行指针——HEAD 上已在 IR 路径上且正确）必须仍按整个数组缩放，「缩放时被指物是数组就取元素」那个修法会把它们打破。代码 +6 行（T11 判据 1 行拆 3 行 + 自检 4 行）、注释 +8 行。红锁先行（60f8d1f，独立提交）：tests/hir_arrdecay_arith.py = 11 种元素类型 × 15 形态 + 7 对照 = 172 格，宿主 / 模式 0 / IR 三列 + HIRFN 防真空（对照格也钉）；改前 740 PASS / 292 FAIL（13 形态 × 11 类型全红，`*a = 55` 只有 char 三种看得出；A 568 / 292，B 172 / 0，24 秒），落地后 1032 / 0（28 秒）、--red 四变异 5/0（130 秒：退化类型退回 → A 568 / 292；T11 放行子句删除 → IR 轨编译失败 A 365 / 495；指针 ± 整数不缩放 → A 638 / 222，8 种字长类型的 12 形态 + 反向指针差 + 7 对照 = 111 格；指针差不除 → A 768 / 92，5 个指针差形态 + 数组形参对照 + 5 个行指针对照 = 46 格）。红锁第一稿（12 形态，锚按那个错修法写的）会放过它：反向指针差 `a - p`、存储宽度 `*a = 55`、5 个真·数组指针对照格都是提交前补的（第一稿没有任何形态踩得到第二缩放点）。准入不变：IR 路径函数数不变（1,349 / 2,271 = 59.4%）、残差表与 S3 落地后逐字相同、探针锚不动（hr_lower 里没有增删 return）；FLOOR 不动。`&arr + 1`、局部 2-D 数组名、经局部 2-D 数组退化出的行指针今天在准入层回退（HIRFN 0），锁钉不到——哪一片把它们放进来，就在那一片给本锁补格。本笔提交前整组跑驱动 IR 路径的套件（见 full_gate），钉着旧行为的期望 0 条。tests/cc_hir_verify_lock.py 只改注释（自检例数 5 → 7），新锁登记进 tests/run_all_tests.py。",
- "commit": "e9c5398（本地，未推送；红锁在 60f8d1f）",
- "src_sha256_16": "954876e2811be40e",
- "lines": 20554,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 23360166,
- "heap_note": "本笔实测 23,360,166 = 46.5%（较 S3 的 23,354,289 +5,877 tryte：净增 14 行，其中代码 6 行、注释 8 行；没有跨台阶）。距 48% 触发线（24,127,733）余 767,567 tryte（1.53 点）；距 48.5% 暂停带（24,379,064）余 1,018,898 tryte（2.03 点）。解析完成点 17,701,452（35.2%）。旧路径（默认构建）的自编译峰值；IR 路径默认开的堆读数 W2.3 开闸前再按片测。",
- "full_gate": {
-  "when": "targeted",
-  "suites": 27,
-  "pass": 27,
-  "fail": 0,
-  "xfail": 0,
-  "xpass": 0,
-  "timeout": 0,
-  "miss": 0,
-  "log": "tmp/x1gateneg/w24/ad_red_before3.log / ad_variant_v109.log / ad_109_green.log / ad_109_red.log / ad_109_hir_verify_lock.log / ad_109_survey_tool.log / ad_109_survey_tool_red.log / ad_109_survey_check.log / ad_109_survey_full.log / ad109_residual_landed.txt / ad_109_hir_*.log / ad_109_cpp_*.log / ad_109_ownership.log / ad_109_x1preflight.log / ad_109_general_c.log / ad_109_general_c_red.log / ad_109_heap.log / ad_109_selfhost_l3.log / ad_109_selfhost_build.log / ad_109_diffid.log / ad_109_std_lock.log",
-  "verdict": "未推送；定向链全部通过——hir_arrdecay_arith 默认 1032/0（28s；改前 740/292）、--red 5/0（130s：退化类型退回 → A 568/292；T11 放行子句删除 → IR 轨编译失败 A 365/495、B 7/165；指针 ± 整数不缩放 → A 638/222；指针差不除 → A 768/92）；cc_hir_verify_lock 全绿（HIR_SLOT_SELFTEST 7/7）；hir_survey_tool 默认 6/0、--red 12/0；探针全表 --check 退出码 0（96s；函数 2,271、IR 路径 1,349 = 59.4%、回退 922、裁决不一致 0；残差表与 S3 落地后逐字相同，只有并列计数的一行排序不同）；整组驱动 IR 路径的套件全绿（hir_dual 1141/0、hir_ptrarith 273/0、hir_word_scalar 806/0、hir_cond_unsigned 608/0、hir_str_literal 132/0、hir_fallback 439/0 + --red 12/0（264s）、cpp_ir_dual 2006/0、cpp_byte_identity_wl 2/0、cpp_mode0_golden PASS、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock 22/0、x1_preflight 77 份 513/513 两轨不等 0）；hir_general_c 默认 241/0（68s，两轨逐字节相同 113 + 白名单内差异 1，HIRFB 0）、--red 6/0（424s）；selfhost_heap 16/0（300s）；L3 固定点 PASS（stage1 / stage2 电池各 29 / 0，逐字节一致，314 秒）；selfhost_build PASS；diffid 成立（输入 53、对象层 52 相同 / 0 不同、链接层 4 / 4、ASan/UBSan 0，164 秒）；selfhost_std_lock selfhost_std_lock 215/0（69s；棘轮不变 ty_decl 15 / bridge 0 / ty_helper 8 / ty_strcmp 0 / ty_strchr 15；账本最后一条贴着本笔指纹）。提交钩子快车道 234 套 388.9 秒 234 / 0（新锁登记在册）。",
-  "status": "pending push"
- },
- "decision": "#109 单独成笔，同样拆：红锁先行（60f8d1f，--no-verify）→ 实现笔（本笔：cc.c +14 行 + 槽自检补两例 + 登记新锁 + 账本），文档另起一笔。修在类型上、不修在发射器上：节点类型是 C 表达式类型，消费点（缩放、指针差、存储宽度）自然全对；T11 只多认一种可判定的形态（数组槽 + 被指向类型恰为元素类型），不是放宽。S4 变参调用的实现在本笔之后：先在 #109 修后的源码上重做变体 B 的 what-if（期望新翻转函数里两轨字节差异 0），再落 cc.c。"
-  },
-{
- "batch": "W2.2-S4（2026-12-21）：变参调用——C 前端 IR 路径放行「调用变参函数」。准入 hir_call_fast_ok 去掉变参拒绝；变参位置没有形参类型（call_param_adt 对定参之外返回空——W2.1 切片清单没写到的一层：只去掉拒绝的变体实测只翻 14 个函数，对贪心 +152 差 138），新增两个查表：fn_fixed_nparams（定参个数：FNS 优先、其次 PROTOS）与 hir_call_arg_adt（落位类型：定参位置沿用 call_param_adt，变参位置取实参自身类型经缺省实参提升，数组名退化成指针；准入与降低同口径；无原型调用仍返回空）；降低 hr_lower 的 N_CALL 给函数类型只带定参加变参标志；发射器 hr_emit_expr 的 H_CALL 对变参被调方强制慢路径并布置参数块基址 t6（镜像 eval_call 的 fast / need_block——被调方从参数块读定参、va_start 读 t6）。落位类型不进发射器：慢路径把每个实参按自身求值结果整字暂存，char / short → int 的提升已体现在取值的扩展里（红锁第一稿给它配的变异体实测抓不到，如实拿掉）。代码 +20 行、注释 +11 行；新增两个函数（全表 2,271 → 2,273）。红锁先行（22c2577，独立提交；实现前修正一笔 062c0d4：拿掉抓不到的变异体、补负值 signed char / short 与 char / short 算术表达式两格）：tests/hir_variadic_call.py = 变参调用在调用方函数里的 26 种出现位置，宿主 / 模式 0 / IR 三列 + HIRFN 防真空；改前 131 PASS / 26 FAIL（A 130 / 0，B 0 / 26——每格都红在准入钉上），落地后 157 / 0（5 秒）、--red 三变异 5/0（40 秒：装回变参拒绝 → B 段红；不布置 t6 → A 段红；不强制慢路径 → A 段红）。开工口径：先在 #109 修后的源码上重做变体 B 的 what-if（基线 = #109 落地后的采集）：IR 路径 1,349 → 1,526、翻转 177、反向丢失 0、新翻转里两轨字节差异 0；落地后全表复核：2,273 函数、IR 1,528 = 67.2%（多出的 2 个是本笔新增的两个函数）、回退 745；分组 tests/corpus 243 → 253、tests/matrix 46 → 55、cc/*.c 785 → 862、cpp/c/*.c 275 → 356；自举文件 cc/cc.c 951 个函数 IR 619 / 回退 332（原 949 个：540 → 617）。翻转的 177 个在旧采集里：144 个只卡 VARARG、30 个 BITOP + VARARG、3 个 OTHER + VARARG；只卡 VARARG 的 157 个里 13 个仍回退（5 个是变参定义本身——函数级闸门；其余往深处走到 2-D 下标成员、实参 > 8 等）。§七 的估计：净增 +3 到 +5 行、堆 +0.6 万到 0.9 万 tryte；实测 +31 行、+10,737 tryte——差的就是漏掉的那一层（两个查表 18 行加注释）。残留 745（准入拒绝 740 + 变参定义闸门 5）：MEMBER 262 / 98、BITOP 159 / 1、ARRMEMBER 147 / 60、UNKNOWN 98 / 32、OTHER 101 / 28、CALL 66 / 33、ADDRINDEX 69 / 19、AGGINIT 68 / 25、COMPOUND 68 / 20、ARRDECL 66 / 24、CAST 49 / 21、STATIC 42 / 9、INCDEC 30 / 8、FLOAT 22 / 20、STMT 9 / 1、COMPLIT 8 / 3、VARARG 5 / 5、VOLATILE 4 / 0（「合计 / 只卡它」）；贪心边际按片序 MEMBER +98、ARRMEMBER +70、OTHER +49、BITOP +46、UNKNOWN +64、CALL +51、ADDRINDEX +50、COMPOUND +55。连带：tests/hir_dual.py 的 call_variadic_fallback（变参调用应回退）钉着旧行为，改判启用（1140 / 1 → 1141 / 0——整组里钉旧行为的期望只此一条）；探针工具重对锚（hir_call_fast_ok 第 8 号 return 的语句原文变了，return 本身还在、序号不动；callflags 标注 S4 之后只取 0 / 1）；G-HIR-DUALTRACK 的 FLOOR 0.593 → 0.671；hir_survey_tool 防真空下限 410 → 360（小扫掠面实测 IR 909 / 回退 413 / 42 个不同拒绝点）；新锁登记进 tests/run_all_tests.py。本笔提交前整组跑驱动 IR 路径的套件（见 full_gate）。写负值格时宿主列抓到一条目标模型事实（不是缺陷）：普通 char 在本目标上无符号（1 tryte、mod 243，`char c = -5` 读回 238），负值格改用 signed char，两条路同值。",
- "commit": "4b0dbc4（本地，未推送；红锁在 22c2577、修正 062c0d4）",
- "src_sha256_16": "e6d20896f676fc32",
- "lines": 20585,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 23370903,
- "heap_note": "本笔实测 23,370,903 = 46.5%（较 #109 的 23,360,166 +10,737 tryte：净增 31 行，其中代码 20 行、注释 11 行；没有跨台阶）。距 48% 触发线（24,127,733）余 756,830 tryte（1.51 点）；距 48.5% 暂停带（24,379,064）余 1,008,161 tryte（2.01 点）。解析完成点 17,721,468（35.3%）。旧路径（默认构建）的自编译峰值；IR 路径默认开的堆读数 W2.3 开闸前再按片测。",
- "full_gate": {
-  "when": "targeted",
-  "suites": 29,
-  "pass": 29,
-  "fail": 0,
-  "xfail": 0,
-  "xpass": 0,
-  "timeout": 0,
-  "miss": 0,
-  "log": "tmp/x1gateneg/w24/s4B_whatif109.log / s4_flip_analysis.txt / s4_residual_landed.txt / s4_green.log / s4_red.log（修正前的锁）/ s4v2_green.log / s4v2_red.log（修正后的锁）/ s4_survey_tool.log / s4_survey_tool_red.log / s4_survey_check.log / s4_survey_full.log / s4_hir_*.log / s4_arrdecay.log / s4_cpp_*.log / s4_ownership.log / s4_x1preflight.log / s4_general_c.log / s4_general_c_red.log / s4_heap.log / s4_selfhost_l3.log / s4_selfhost_build.log / s4_diffid.log / s4_std_lock.log",
-  "verdict": "未推送；定向链全部通过——hir_variadic_call 默认 157/0（5s；改前 131/26）、--red 5/0（40s）；hir_survey_tool 默认 6/0、--red 12/0；探针全表 --check 退出码 0（103s；函数 2,273、IR 路径 1,528 = 67.2%、回退 745、裁决不一致 0）；整组驱动 IR 路径的套件全绿（hir_dual 1141/0（call_variadic 改判启用后）、hir_ptrarith 273/0、hir_word_scalar 806/0、hir_cond_unsigned 608/0、hir_str_literal 132/0、hir_arrdecay_arith 1032/0、hir_fallback 439/0 + --red 12/0（269s）、cc_hir_verify_lock 34/0、cpp_ir_dual 2006/0、cpp_byte_identity_wl 2/0、cpp_mode0_golden PASS、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock 22/0、x1_preflight 77 份 513/513）；hir_general_c 默认 241/0（70s，两轨逐字节相同 113 + 白名单内差异 1，HIRFB 0，IR 1,528 / 2,273 = 67.2%）、--red 6/0（430s）；selfhost_heap 16/0（336s）；L3 固定点 PASS（stage1 / stage2 电池各 29 / 0，逐字节一致，333 秒）；selfhost_build PASS；diffid 成立（输入 53、对象层 52 相同 / 0 不同、链接层 4 / 4、ASan/UBSan 0，167 秒）；selfhost_std_lock selfhost_std_lock 215/0（69s；棘轮不变 ty_decl 15 / bridge 0 / ty_helper 8 / ty_strcmp 0 / ty_strchr 15；账本最后一条贴着本笔指纹）。提交钩子快车道 235 套 355.8 秒 235 / 0（新锁登记在册）。",
-  "status": "pending push"
- },
- "decision": "W2.2 第四片，拆四笔：红锁先行（22c2577，--no-verify）→ 红锁修正（062c0d4，--no-verify：拿掉抓不到的变异体、补两格）→ 实现笔（本笔：cc.c +31 行 + 重对探针锚（只换一条语句原文）+ 抬 FLOOR + 防真空下限调低 + hir_dual 一条回退钉改判 + 登记新锁 + 账本），文档另起一笔。S4 之后回退 745；下一片按 §七的顺序是 S5 `&arr[i]`（残留里最大的类是成员访问 MEMBER 262 / 98，贪心边际 +98；其后 ARRMEMBER 147 / 60，+70）。每片同样先做变体实测目标值；S7 位运算开工前先修 #108。"
-  },
-{
- "batch": "插队缺陷 #110 DEF-HIR-ICMP-PTRGT-01（2026-12-21）：C 前端 IR 路径上两个指针的 `p > q` 作值时被按指针差发射。hr_emit_ptrarith（指针 ± 整数缩放、指针差除元素大小）由 hr_emit_expr 对每个 BIN / ICMP 节点调用，只看 n->sub、不看 n->op；sub 在 BIN 节点上是 HirBinOp、在 ICMP 节点上是 HirCmpOp，H_CMP_GT = 4 = H_OP_SUB、H_CMP_LE = 3 = H_OP_ADD。写 W2.2-S5 的形态探针时翻出（变体上 `&a[5] > &a[2]` 得 5），减到不带 & 的形态后在 HEAD 的选开路径上复现：`int a[8]; int *p = a + 5, *q = a + 2; return p > q;` 宿主 / 模式 0 = 1、IR 路径 = 3；`q > p` 0 对 −3——假比较成真（`if(q > p && q == q) return 1;` IR 路径返回 1）。只在比较结果当值用时发生（return / 算术操作数 / 赋值与数组元素的右值 / `!` 的操作数 / `&&` `||` 的操作数 / 包了一层比较的条件）；比较节点本身就是条件时走 hr_brfalse / hr_brtrue 的比较快路径，是对的；其余五个比较运算符的 HirCmpOp 值不与 ADD / SUB 相撞，也是对的；指针与整数比较在严格 C 里不合法，钉不到。定界探针 33 格：13 格真不一致（全是值位置的 >），1 格是期望写错（三列一致）。扫掠面里没有值位置的指针 >（条件位置的有——tests/corpus/libc_whitebox.c 的 `cur + *cur > top`），所以 G-HIR-DUALTRACK 两轨逐字节相同、门禁没报；改判据前检索了 hir / cpp_ir / cc_hir / x1 套件与扫掠面，没有钉旧行为的期望。推送前排雷（用户 2026-12-21 裁决）：同款碰撞——cc/cc.c 与 cc/hir.c 里 ->sub 读取 89 处逐处核过，未守卫的只有 hr_emit_ptrarith 一处，hir.c 的孪生判据 hv_ptr_arith_pair 只在 op == H_BIN 下调用；守卫不误伤——指针的复合赋值 / ++ / -- 18 格三列一致且走 IR；分母 2,271 → 2,273 = S4 新增的两个查表函数，#110 +0 / −0。修法：hr_emit_ptrarith 开头一行 `if(n->op!=H_BIN) return -1;`（到得了这里的只有 BIN 与 ICMP 两种节点；H_ADD / H_SUB 没有生产者）+ 两行注释，+3 行；准入不变，IR 路径函数数不动。红锁先行（212905f，独立提交，--no-verify）：tests/hir_ptr_cmp.py 提交时 68 格（5 种被指向类型 × 10 种值位置 + int 专属 1 + 18 对照；改前 308 PASS / 100 FAIL，红的正好是 50 个值位置格）；实现笔里补 16 个对照格（四个比较运算符的假方向、指针的复合赋值 / ++ / -- 含全局左值）→ 84 格，变异集 3 → 5：同一份修前编译器上 404 / 100（A 320 / 100，B 84 / 0），落地后 504 / 0（12 秒含编译器构建）、--red 五变异 6 / 0（94 秒：守卫删除 → A 320 / 100；守卫连带排除指针差 → A 394 / 26；比较表 GT 发成 < → A 318 / 102；比较表 EQ 发成 != → A 414 / 6；复合赋值合成读节点丢对象类型 → A 416 / 4）。两个试过抓不到的变异体如实拿掉：「值位置复合赋值的裸加减不分加减」（指针对象从不走那条捷径）与「只改 ld.op 那一行的 ty」（局部左值分支 ld=*lv 会覆盖它）。写锁时纠正一格：条件包成 `(p > q) + 0` 钉不住（只看真值，3 与 9 都是真），改成 `(p > q) == 1`。落地前在变体上验证过，落地源码与变体逐字节相同。同笔：新锁登记进 tests/run_all_tests.py；探针表不动（hr_emit_ptrarith 不在被插桩函数里）；FLOOR 不动（准入未变）。排雷顺带定性 #107（词法层转义序列：字符串里的 \\xHH / 八进制 / \\a \\b \\f \\v 两条路同错、无诊断 = 静默错编）→ 按「任一静默错编先修」排在 S5 前，另行成笔。",
- "commit": "b1170af（本地，未推送；红锁在 212905f）",
- "src_sha256_16": "7cc77d249708e190",
- "lines": 20588,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 23371407,
- "heap_note": "本笔实测 23,371,407 = 46.5%（较 S4 的 23,370,903 +504 tryte：净增 3 行，其中代码 1 行、注释 2 行；没有跨台阶）。距 48% 触发线（24,127,733）余 756,326 tryte（1.51 点）；距 48.5% 暂停带（24,379,064）余 1,007,657 tryte（2.01 点）。解析完成点 17,722,152（35.3%）。旧路径（默认构建）的自编译峰值；IR 路径默认开的堆读数 W2.3 开闸前再按片测。",
- "full_gate": {
-  "when": "targeted",
-  "suites": 28,
-  "pass": 28,
-  "fail": 0,
-  "xfail": 0,
-  "xpass": 0,
-  "timeout": 0,
-  "miss": 0,
-  "log": "tmp/x1gateneg/w26/p110_green.log / p110_red.log（提交时 68 格的锁）/ p110_v2_green.log / p110_v2_red.log / p110_v2_prefix.log（补格后 84 格） / p110_survey_tool.log / p110_survey_tool_red.log / p110_survey_check.log / p110_survey_full.log / p110_residual_landed.txt / p110_hir_*.log / p110_variadic.log / p110_arrdecay.log / p110_cpp_*.log / p110_ownership.log / p110_x1preflight.log / p110_general_c.log / p110_general_c_red.log / p110_heap.log / p110_selfhost_l3.log / p110_selfhost_build.log / p110_diffid.log / p110_std_lock.log",
-  "verdict": "未推送；定向链全部通过——hir_ptr_cmp 默认 504/0（12s 含编译器构建；84 格）、--red 五变异 6/0（94s）；hir_survey_tool 默认 6/0、--red 12/0；探针全表 --check 退出码 0（93s；函数 2,273、IR 路径 1,528 = 67.2%、回退 745、裁决不一致 0；残差表与 S4 之后逐项相同，只有一行里计数为 1 的并列条目次序不同）；整组驱动 IR 路径的套件全绿（hir_variadic_call 157/0、hir_dual 1141/0、hir_ptrarith 273/0、hir_word_scalar 806/0、hir_cond_unsigned 608/0、hir_str_literal 132/0、hir_arrdecay_arith 1032/0、hir_fallback 439/0 + --red 12/0（279s）、cc_hir_verify_lock、cpp_ir_dual 2006/0、cpp_byte_identity_wl 2/0、cpp_mode0_golden PASS、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock、x1_preflight 513/513）；hir_general_c 默认 241/0（70s，两轨逐字节相同 113 + 白名单内差异 1，HIRFB 0，IR 1,528 / 2,273 = 67.2%）、--red 6/0（444s）；selfhost_heap 16/0（321s）；L3 固定点 PASS（stage1 / stage2 电池各 29 / 0，逐字节一致，335 秒）；selfhost_build PASS；diffid 成立（输入 53、基线接受 52、对象层 52 相同 / 0 不同、链接层 4 / 4、ASan/UBSan 0，164 秒）；selfhost_std_lock 215/0（71s；棘轮不变 ty_decl 15 / bridge 0 / ty_helper 8 / ty_strcmp 0 / ty_strchr 15；账本最后一条贴着本笔指纹）。提交钩子快车道 236 套 400.0 秒 236 / 0（新锁登记在册）。",
-  "status": "pending push"
- },
- "decision": "插队缺陷（不是分片）：S5 的变体会把 `&a[i] > &a[j]` 一类放进来，按「任一静默错编先修」的停规则先于 S5 成笔；三笔：红锁（212905f）→ 实现（本笔）→ 文档。下一项仍是 S5 `&arr[i]`（实测目标：单独只翻 2 个函数——69 个 ADDRINDEX 函数里 67 个在更深处还有 S6 / S8 / S9 的阻塞；§七的贪心 +52 / +34 是语句级判据「第一条被拒语句」造成的过高估计）。"
-  },
-{
- "batch": "插队缺陷 #107 DEF-LEX-ESCAPE-01（2026-12-21）：trirv_cc 词法层解字符串 / 字符字面量里的转义序列只认 \\n \\t \\r \\0（字符字面量多认 \\\\ \\'），其余一律取反斜杠后那个字符本身、不给诊断——\"\\x41\"[0] 目标 120 对宿主 65、\"\\101\"[0] 49 对 65、\"\\a\" 97 对 7，sizeof 跟着错；字符字面量的 '\\x41' '\\101' 因为多出字符撞上「expect ';'」才是响亮拒收。词法层在模式 0 / IR 路径的上游，两条路同错；C++ 前端（cpp/c/cpp_lexer.c）自己的字符字面量处理完整、字符串原文透传，降级 C 同样中招。写 W2.2-S3 红锁时宿主列抓到，推送前排雷定性为静默错编（用户 2026-12-21 裁决：按「任一静默错编先修」插在 S5 前，先出只读盘点 040648c）。为什么门禁没报：仓库自带 C 源里用到这些转义的字符串只有 3 个文件 5 处（粗筛 cc、cpp/c、tests/corpus、tests/matrix、tests/golden——cc/declit.c:392 的 '\\v' '\\f'、cc/guest_math.c:127、cpp/c/tricpp.c:106，都是只跳前导空白的分类器），自举语义不受影响；L3 固定点比较的两代共用同一个词法层。**但其中 cc/declit.c（在编译器 unity 构建内）与 cpp/c/tricpp.c 都在 diffid 的输入集里，加上助手自身的 7 个字符字面量——修复会改 self 与 tricpp.c 两份产物的字节；盘点 040648c 第 30、61 行写「输入集里没有这类转义、必须原样成立」是错的，文档笔更正。**改规则前检索了 hir / cpp_ir / cc_hir / x1 套件与扫掠面，没有钉旧行为的期望。修法：lex() 之前加解码助手 lex_escape(const char **pp)——简单转义、八进制至多 3 位、\\x 取其后全部十六进制位、反斜杠 / 单引号 / 未知转义取该字符本身（与宿主告警后的取值一致）——字符串与字符字面量两个分支各改成一行调用，值按无符号字节交给原有的落字节路径（≥ 243 的原始字节本来就按 mod 243 落，越界形态不与宿主对拍）；+43 / −8 行（净 +35）。**按字节截断用取模（%256u），不能用 &0xff**：修复的第一版（sha16 2702dcdecdc5357f）写成 &0xff——本征方言里 & 逐 trit 取 min，guest 上的编译器把 「\\x41」 解成 9、「\\101」 「\\x1f」 「\\7」 同错（VM 实测：同一份测试退出码 27 对 121）；而红锁的三列里编译器都在宿主上原生跑、只有被编的小程序在 VM 上，cc.c 自己的源码里又只有简单转义（L3 的两代也不走截断），所以三列 240 / 0 全绿、L3 固定点也过——是 tests/selfhost_std_lock.py 的位运算锁（E.位运算 &）在写本条账本时先报出来的。红锁（独立提交，--no-verify）：831c0f1 是三列版（48 格 = 字符串 21 + 字符字面量 13 + 对照 14；改前 172 PASS / 68 FAIL：34 个形态格里 31 个红——25 个静默错值、6 个响亮拒收；修后 240 / 0、--red 五变异 6 / 0）；随后的锁修正笔补成四列——第四列「自举列」= 当前 cc/cc.c 被宿主编译器编成 guest 产物，由它在 VM 里编每一格再跑、= 模式 0（guest 编译器按内容哈希缓存，构建约 9 秒、每格约 1.8 秒）；--red 增两个变异「按字节截断改回 &0xff」，要求宿主三列仍全绿、自举列必红。四列共 336 条判据：修前 256 / 80（A 段 68 条 = 上面那些；B 段 12 条 = 那 6 个响亮拒收的格在 guest 上同样编不出），第一版修复 315 / 21（A 段全绿，B 段 21 个十六进制 / 八进制格全红），修后 336 / 0（34 秒），--red 七变异 11 / 0（179 秒）。写锁时两处形态错误由宿主列抓出并在提交前改正：全转义串是 15 字节；「ab\\x7fc」 被宿主拒绝。同笔：新锁登记进 tests/run_all_tests.py；探针表不动（词法层不在被插桩函数里）；FLOOR 不动（修正后 lex_escape 自己也走 IR 路径：1,529 / 2,274 = 67.2%）",
- "commit": "92937f5（红锁在 831c0f1，锁修正在 f1619a3，盘点在 040648c）",
- "src_sha256_16": "8b2fc0059f01b890",
- "lines": 20623,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 23676183,
- "heap_note": "本笔实测 23,676,183 = 47.1%（较 #110 的 23,371,407 +304,776 tryte：净增 35 行，其中助手 38 行含注释）。**这 +30 万是台阶、不是行数成本**——归因（变体二分 + 相位探针，在修复的第一版源码 1,130,621 字节上做；脚本与日志 tmp/x1gateneg/w27/heapattr_*、heapvar.py、phase_in.py，不入库）：助手改名不被调用的变体照样 +304,191、助手挪到 lex() 之后 +306,603、只把助手上方 4 行注释并成 1 行（少 3 行、1,130,148 字节）的变体只 +9,846；二分钉到输入字节数——20,622 行 / 1,130,204 字节不抬、20,623 行 / 1,130,232 字节抬（差 28 字节），20,621 行配完整字节数照抬（行数不决定）；修正后的源码 1,130,775 字节，同样少 3 行注释（1,130,302 字节）照样抬到 23,676,048——测到的 9 个输入里，≥ 1,130,232 字节的 5 个全抬、≤ 1,130,204 字节的 4 个全不抬，与「输入字节数过 1,130,204–1,130,232 之间的某个阈值就抬」一致（阈值由落位决定，别的区间不能外推）。机理：两树到汇编前只差 8,001 tryte，但最大空闲洞 397,701（#110）→ 246,771（本笔；不抬的三个输入在 385,209 一簇），add_label 标签表倍增到 294,912 的那一级请求落不进洞、多抬一次 brk（+294,930），汇编结束 +305,037、之后不回落。这类台阶落在哪一笔上取决于输入字节数落在阈值哪一侧（阈值只在已测区间成立，换区间是另一个台阶、另一个方向），对下一笔而言正负都可能（一次 10–30 万 ≈ 0.2–0.6 点），按行均值估堆只能当量级。**47.1% 是 #107 落地后的起点，距 48% 触发线（24,127,733）余 451,550 tryte（0.90 点）、距 48.5% 暂停带（24,379,064）余 702,881 tryte（1.40 点）——后续所有片都在悬崖边**（用户 2026-12-21 裁决：按现写法落地、不并注释规避；W4.1 RFC 立即起草、实现先于 S6）。解析完成点 17,739,135（35.3%）。旧路径（默认构建）的自编译峰值；IR 路径默认开的堆读数 W2.3 开闸前再按片测。",
- "full_gate": {
-  "when": "targeted",
-  "suites": 29,
-  "pass": 29,
-  "fail": 0,
-  "xfail": 0,
-  "xpass": 0,
-  "timeout": 0,
-  "miss": 0,
-  "log": "修正后源码（sha16 8b2fc0059f01b890）：tmp/x1gateneg/w27/p107b_lex_escape.log / p107b_lex_escape_red.log / p107b_survey_check.log / p107b_general_c.log / p107b_heap.log / p107b_selfhost_l3.log / p107b_selfhost_build.log / p107b_diffid.log / p107b_gate_fast.log / p107b_mig_check3.log / p107b_std_lock.log；第一版源码（2702dcdecdc5357f）：p107_survey_tool.log / p107_hir_*.log / p107_variadic.log / p107_arrdecay.log / p107_cpp_*.log / p107_ownership.log / p107_x1preflight.log / p107_c11_c23_cc.log / p107_c_constructs.log / p107_general_c_red.log；归因：heapattr_heap_*.log / heapattr_phase_*.log / phase_cmp_107_vs_head.txt / heapvar.py / phase_in.py / guestlex/*（guest 上的实测与补读数）",
-  "verdict": "未推送；定向链在修正后的源码（sha16 8b2fc0059f01b890）上重跑的部分全部通过——lex_escape 四列默认 336/0（34s；48 格 = A 段 240 + 自举列 96）、--red 七变异 11/0（179s）；探针全表 --check 退出码 0（114s；函数 2,274、IR 路径 1,529 = 67.2%、回退 745、裁决不一致 0；分母 +1 = 新函数 lex_escape，修正后它自己也走 IR 路径）；hir_general_c 默认 241/0（72s，两轨逐字节相同 113 + 白名单内差异 1，HIRFB 0，IR 1,529 / 2,274 = 67.2%，棘轮 ≥ 67.1%）；selfhost_heap 16/0（333s）；L3 固定点 PASS（stage1 / stage2 电池各 29 / 0，364s）；selfhost_build PASS（1s）；在修复的第一版源码（sha16 2702dcdecdc5357f，只差两处截断写法与一行注释）上跑过、修正后没有重跑的部分：hir_survey_tool 默认 6/0 + --red 12/0（不扫 cc.c）；整组驱动 IR 路径的套件（hir_ptr_cmp 504/0、hir_variadic_call 157/0、hir_dual 1141/0、hir_ptrarith 273/0、hir_word_scalar 806/0、hir_cond_unsigned 608/0、hir_str_literal 132/0、hir_arrdecay_arith 1032/0、hir_fallback 439/0 + --red 12/0、cc_hir_verify_lock、cpp_ir_dual、cpp_byte_identity_wl、cpp_mode0_golden、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock、x1_preflight 513/513）；c11_c23_cc 40/0、cc_c_constructs 3/0；hir_general_c --red 6/0（455s，门禁逻辑未变）——这些由提交钩子的 fast 全套在最终源码上再覆盖一遍，读数在文档笔回填；**diffid 对旧基线 494443b 不成立、差异已归因**（179s：输入 53 例、基线接受 52（仍拒 tests/corpus/declit_whitebox.c）、目标文件相同 50 / 不同 2（self、cpp/c/tricpp.c）、最终链接接受 4：相同 3 / 不同 1（self）、ASan/UBSan 0；受影响的是 cc/declit.c:392 的 '\\v' '\\f'、助手自身的 7 个字符字面量、cpp/c/tricpp.c:106 的 \"%s\\x1f…\"；迁移对照 tmp/x1gateneg/w27/mig_check3.py——把这些字面量改写成数值后，旧基线与新编译器的产物逐字节相同（对象 5,825,927 B、链接 1,156,845 B、tricpp.c 41,589 B），新编译器编数值写法 == 编原文；变化面恰为修复面，基线前移在紧随的 tools 笔）；手跑固定快车道 tools/gate_fast.sh（标签 p107b，541s）：cc_type_unit rc=0；type_coverage rc=0；cc_vmt_param rc=0；diffid rc=1；cc_hir_spec_lock rc=0；cc_hir_verify_lock rc=0；cc_ownership_lock rc=0；堆 23,676,183；契约锁 14 PASS / 0 FAIL、34 PASS / 0 FAIL、22 PASS / 0 FAIL；格式门检查 6 个文件——只有 ③ 红，且红在已归因的两份产物上。提交钩子（pre-commit = run_all_tests --fast，不含 diffid）237 套 406.3s：PASS 237 / FAIL 0。selfhost_std_lock 215 PASS / 0 FAIL（71 秒；含 E.位运算锁——第一版修复的 &0xff 就是它报出来的）",
-  "status": "pending push"
- },
- "decision": "插队缺陷（不是分片）：静默错编先修；六笔：只读盘点 040648c → 红锁 831c0f1（三列版）→ 锁修正（四列，补自举列）→ 实现（本笔）→ tools 笔前移 diffid 基线 → 文档。**用户 2026-12-21 裁决（五条处置 + 两条补充约束）**：① #107 按现写法落地（47.1%），账本记台阶与二分证据，并明确「47.1% 是落地后的起点，距 48% 触发线 0.9 点、距 48.5% 暂停带 1.4 点——后续所有片都在悬崖边」；② 实现笔的钩子：原以为 ③ diffid 对旧基线必红、须按先例（a96d2db → be87132）--no-verify——核实后 pre-commit（run_all_tests --fast）与 pre-push 全量都不跑 diffid，diffid 只在手跑的 tools/gate_fast.sh 第 ③ 类里，所以实现笔带钩子正常提交、不 bypass（手跑快车道留证：修正后源码 541 秒，只有 ③ 红）；「先例已用，再次出现应重新设计流程」记在这里，不进 hard-gates.md 作通用条款；③ 盘点 040648c 的错句在文档笔明文更正，不改原文；④ S5 并进 S6，顺序 S6 → S8 → S9 → S10，位运算并入 S9，#108 先修；W4.1 细化为 RFC 立即起草（docs-only）、评审由用户拍板、实现先于 S6（不并行）；⑤ S5 只读诊断稿入库，探针三小修另成 tools 笔。补充约束一：探针模型缺陷（hir_self_update_ok#10 / #5 不挡路却被算进位运算类，S7 的 212 / +80 里真卡位运算只有 4 个函数）优先修，并复核 S1–S4 的实际翻转与估计是否一致，修好前 S6–S10 的收益估计不作数。补充约束二：测试脚本路径（unity_deps 的转发头往仓库外写、selfhost_heap.py 变体树深一层逃出仓库、相位探针 scratch 带 .. 被沙箱拒）必须修，建 tests/test_script_paths.py；纪律入档——测试脚本不能往仓库外写文件（不进一票否决点）。落实中的更正：修复第一版在 guest 上解错 \\x 与八进制（见 batch），由 std_lock 的位运算锁抓出，修法改成 %256u 并给红锁补自举列——教训：编译器的红锁里「编译器列」在宿主原生跑就看不见 guest 专属的缺陷（本征方言的位运算 / 移位），凡改到编译器自身代码的锁都要带一列让 guest 里的编译器自己编。**W2.2 余量（按当前估计 = 修正前的探针口径，探针修好后重算）**：IR 路径 1,529 / 2,274 = 67.2% → S6 → S8 → S9 → S10 之后约 1,875 = 82.5%；到 95%（2,160）还差 285，要连落 UNKNOWN、OTHER、AGGINIT、MEMBER 链、CAST 五片半（正好 94.98%）再加一片——不是 5 片，是 10 片以上。一票否决点：第 3 条已触发并了结；第 4 条（到 95% 撞带，估 48.1%–49.0%）与第 5 条（堆 > 47.5%，现 47.1%）临近；第 7 条本轮通过（编译器自身 HIRFN 对探针逐函数相同、差 0；准入层准确，「准入通过 + 降低成功」的联合准确率另测）。"
-  }
+  {
+   "batch": "#109（2026-12-21）：DEF-HIR-ARRDECAY-SCALE-01——C 前端 IR 路径上局部数组名退化成的地址节点带错类型（hr_lower 的 N_VAR 局部数组分支写 ptr(数组)，只为过 T11 槽校验；数组名作值表达式的 C 类型是 ptr(元素)，全局数组名分支 F3-a-14 一直是对的）。三个按「ty 的被指向类型」取尺寸的消费点跟着错：① 指针 ± 整数（hr_emit_ptrarith 第一分支）按整个数组缩放——`char tmp[8]; tmp + 2` = tmp + 16；② 被减数在左的指针差（第二分支）除以整个数组的大小——`char a[8]; char *p = a; p = p + 3; (a - p)` 得 0 而不是 -3；③ 以它为地址的存储（hr_emit_store_stmt 的 sty）取成数组类型——`char a[8]; *a = 55;` 发 SW（字存 9 tryte）而不是 SB，a[1..7] 被清零、多写 1 tryte 越过数组尾（值碰巧对、两轨字节不同；字长元素看不出）。静默错编（HIRFN 1、无 HIRFB），IR 路径选开时在 HEAD 上就可达；W2.2-S4 变体 B 的 what-if 把它在自举路径上翻出来（cc/cc.c 的 rec_parse_immbase：新翻转函数里两轨字节不同 1 个）→ 按「任一字节差异即停」先于 S4 成笔。修法：节点带 ptr(元素)；T11（hr_slot_check_walk）增补一条放行——数组槽上的 H_FRAME，被指向类型 = 元素类型（数组名退化 = 首元素地址，与对象首址同址），别的仍拒；槽自检 5 → 7 例。没有动发射器：真·指向数组的指针（`int (*p)[4]` 局部、2-D 全局数组的行指针——HEAD 上已在 IR 路径上且正确）必须仍按整个数组缩放，「缩放时被指物是数组就取元素」那个修法会把它们打破。代码 +6 行（T11 判据 1 行拆 3 行 + 自检 4 行）、注释 +8 行。红锁先行（60f8d1f，独立提交）：tests/hir_arrdecay_arith.py = 11 种元素类型 × 15 形态 + 7 对照 = 172 格，宿主 / 模式 0 / IR 三列 + HIRFN 防真空（对照格也钉）；改前 740 PASS / 292 FAIL（13 形态 × 11 类型全红，`*a = 55` 只有 char 三种看得出；A 568 / 292，B 172 / 0，24 秒），落地后 1032 / 0（28 秒）、--red 四变异 5/0（130 秒：退化类型退回 → A 568 / 292；T11 放行子句删除 → IR 轨编译失败 A 365 / 495；指针 ± 整数不缩放 → A 638 / 222，8 种字长类型的 12 形态 + 反向指针差 + 7 对照 = 111 格；指针差不除 → A 768 / 92，5 个指针差形态 + 数组形参对照 + 5 个行指针对照 = 46 格）。红锁第一稿（12 形态，锚按那个错修法写的）会放过它：反向指针差 `a - p`、存储宽度 `*a = 55`、5 个真·数组指针对照格都是提交前补的（第一稿没有任何形态踩得到第二缩放点）。准入不变：IR 路径函数数不变（1,349 / 2,271 = 59.4%）、残差表与 S3 落地后逐字相同、探针锚不动（hr_lower 里没有增删 return）；FLOOR 不动。`&arr + 1`、局部 2-D 数组名、经局部 2-D 数组退化出的行指针今天在准入层回退（HIRFN 0），锁钉不到——哪一片把它们放进来，就在那一片给本锁补格。本笔提交前整组跑驱动 IR 路径的套件（见 full_gate），钉着旧行为的期望 0 条。tests/cc_hir_verify_lock.py 只改注释（自检例数 5 → 7），新锁登记进 tests/run_all_tests.py。",
+   "commit": "e9c5398（红锁在 60f8d1f）",
+   "src_sha256_16": "954876e2811be40e",
+   "lines": 20554,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23360166,
+   "heap_note": "本笔实测 23,360,166 = 46.5%（较 S3 的 23,354,289 +5,877 tryte：净增 14 行，其中代码 6 行、注释 8 行；没有跨台阶）。距 48% 触发线（24,127,733）余 767,567 tryte（1.53 点）；距 48.5% 暂停带（24,379,064）余 1,018,898 tryte（2.03 点）。解析完成点 17,701,452（35.2%）。旧路径（默认构建）的自编译峰值；IR 路径默认开的堆读数 W2.3 开闸前再按片测。",
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 256,
+    "pass": 256,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 736.7,
+    "log": "tmp/push-full-20261221-073622.log",
+    "verdict": "二十二笔一起推（段 42，1f90ee0..8849516）：一次 pre-push 全量 256 套 736.7s 256/0（干净检出的隔离 worktree，冷缓存；wasm spec 冒烟在 worktree 里没有 wabt、套件行报环境性 SKIP 而按 PASS 计——主树补跑 5 / 0 / 0）；定向链全部通过——hir_arrdecay_arith 默认 1032/0（28s；改前 740/292）、--red 5/0（130s：退化类型退回 → A 568/292；T11 放行子句删除 → IR 轨编译失败 A 365/495、B 7/165；指针 ± 整数不缩放 → A 638/222；指针差不除 → A 768/92）；cc_hir_verify_lock 全绿（HIR_SLOT_SELFTEST 7/7）；hir_survey_tool 默认 6/0、--red 12/0；探针全表 --check 退出码 0（96s；函数 2,271、IR 路径 1,349 = 59.4%、回退 922、裁决不一致 0；残差表与 S3 落地后逐字相同，只有并列计数的一行排序不同）；整组驱动 IR 路径的套件全绿（hir_dual 1141/0、hir_ptrarith 273/0、hir_word_scalar 806/0、hir_cond_unsigned 608/0、hir_str_literal 132/0、hir_fallback 439/0 + --red 12/0（264s）、cpp_ir_dual 2006/0、cpp_byte_identity_wl 2/0、cpp_mode0_golden PASS、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock 22/0、x1_preflight 77 份 513/513 两轨不等 0）；hir_general_c 默认 241/0（68s，两轨逐字节相同 113 + 白名单内差异 1，HIRFB 0）、--red 6/0（424s）；selfhost_heap 16/0（300s）；L3 固定点 PASS（stage1 / stage2 电池各 29 / 0，逐字节一致，314 秒）；selfhost_build PASS；diffid 成立（输入 53、对象层 52 相同 / 0 不同、链接层 4 / 4、ASan/UBSan 0，164 秒）；selfhost_std_lock selfhost_std_lock 215/0（69s；棘轮不变 ty_decl 15 / bridge 0 / ty_helper 8 / ty_strcmp 0 / ty_strchr 15；账本最后一条贴着本笔指纹）。提交钩子快车道 234 套 388.9 秒 234 / 0（新锁登记在册）。提交时定向链（27 套）的日志：tmp/x1gateneg/w24/ad_red_before3.log / ad_variant_v109.log / ad_109_green.log / ad_109_red.log / ad_109_hir_verify_lock.log / ad_109_survey_tool.log / ad_109_survey_tool_red.log / ad_109_survey_check.log / ad_109_survey_full.log / ad109_residual_landed.txt / ad_109_hir_*.log / ad_109_cpp_*.log / ad_109_ownership.log / ad_109_x1preflight.log / ad_109_general_c.log / ad_109_general_c_red.log / ad_109_heap.log / ad_109_selfhost_l3.log / ad_109_selfhost_build.log / ad_109_diffid.log / ad_109_std_lock.log",
+    "status": "pass"
+   },
+   "push": {
+    "remote_sha": "8849516",
+    "time": "2026-12-21",
+    "scope": "第四十二段 22 笔（W1.6 78f0a71、W2.1 f2f4f14、探针入库 0cf9b34、W2.2-S1 三笔、S2 三笔、S3 三笔、#109 三笔、S4 四笔、#110 三笔）+ 段 42 记录笔（docs-only）"
+   },
+   "decision": "#109 单独成笔，同样拆：红锁先行（60f8d1f，--no-verify）→ 实现笔（本笔：cc.c +14 行 + 槽自检补两例 + 登记新锁 + 账本），文档另起一笔。修在类型上、不修在发射器上：节点类型是 C 表达式类型，消费点（缩放、指针差、存储宽度）自然全对；T11 只多认一种可判定的形态（数组槽 + 被指向类型恰为元素类型），不是放宽。S4 变参调用的实现在本笔之后：先在 #109 修后的源码上重做变体 B 的 what-if（期望新翻转函数里两轨字节差异 0），再落 cc.c。"
+    },
+  {
+   "batch": "W2.2-S4（2026-12-21）：变参调用——C 前端 IR 路径放行「调用变参函数」。准入 hir_call_fast_ok 去掉变参拒绝；变参位置没有形参类型（call_param_adt 对定参之外返回空——W2.1 切片清单没写到的一层：只去掉拒绝的变体实测只翻 14 个函数，对贪心 +152 差 138），新增两个查表：fn_fixed_nparams（定参个数：FNS 优先、其次 PROTOS）与 hir_call_arg_adt（落位类型：定参位置沿用 call_param_adt，变参位置取实参自身类型经缺省实参提升，数组名退化成指针；准入与降低同口径；无原型调用仍返回空）；降低 hr_lower 的 N_CALL 给函数类型只带定参加变参标志；发射器 hr_emit_expr 的 H_CALL 对变参被调方强制慢路径并布置参数块基址 t6（镜像 eval_call 的 fast / need_block——被调方从参数块读定参、va_start 读 t6）。落位类型不进发射器：慢路径把每个实参按自身求值结果整字暂存，char / short → int 的提升已体现在取值的扩展里（红锁第一稿给它配的变异体实测抓不到，如实拿掉）。代码 +20 行、注释 +11 行；新增两个函数（全表 2,271 → 2,273）。红锁先行（22c2577，独立提交；实现前修正一笔 062c0d4：拿掉抓不到的变异体、补负值 signed char / short 与 char / short 算术表达式两格）：tests/hir_variadic_call.py = 变参调用在调用方函数里的 26 种出现位置，宿主 / 模式 0 / IR 三列 + HIRFN 防真空；改前 131 PASS / 26 FAIL（A 130 / 0，B 0 / 26——每格都红在准入钉上），落地后 157 / 0（5 秒）、--red 三变异 5/0（40 秒：装回变参拒绝 → B 段红；不布置 t6 → A 段红；不强制慢路径 → A 段红）。开工口径：先在 #109 修后的源码上重做变体 B 的 what-if（基线 = #109 落地后的采集）：IR 路径 1,349 → 1,526、翻转 177、反向丢失 0、新翻转里两轨字节差异 0；落地后全表复核：2,273 函数、IR 1,528 = 67.2%（多出的 2 个是本笔新增的两个函数）、回退 745；分组 tests/corpus 243 → 253、tests/matrix 46 → 55、cc/*.c 785 → 862、cpp/c/*.c 275 → 356；自举文件 cc/cc.c 951 个函数 IR 619 / 回退 332（原 949 个：540 → 617）。翻转的 177 个在旧采集里：144 个只卡 VARARG、30 个 BITOP + VARARG、3 个 OTHER + VARARG；只卡 VARARG 的 157 个里 13 个仍回退（5 个是变参定义本身——函数级闸门；其余往深处走到 2-D 下标成员、实参 > 8 等）。§七 的估计：净增 +3 到 +5 行、堆 +0.6 万到 0.9 万 tryte；实测 +31 行、+10,737 tryte——差的就是漏掉的那一层（两个查表 18 行加注释）。残留 745（准入拒绝 740 + 变参定义闸门 5）：MEMBER 262 / 98、BITOP 159 / 1、ARRMEMBER 147 / 60、UNKNOWN 98 / 32、OTHER 101 / 28、CALL 66 / 33、ADDRINDEX 69 / 19、AGGINIT 68 / 25、COMPOUND 68 / 20、ARRDECL 66 / 24、CAST 49 / 21、STATIC 42 / 9、INCDEC 30 / 8、FLOAT 22 / 20、STMT 9 / 1、COMPLIT 8 / 3、VARARG 5 / 5、VOLATILE 4 / 0（「合计 / 只卡它」）；贪心边际按片序 MEMBER +98、ARRMEMBER +70、OTHER +49、BITOP +46、UNKNOWN +64、CALL +51、ADDRINDEX +50、COMPOUND +55。连带：tests/hir_dual.py 的 call_variadic_fallback（变参调用应回退）钉着旧行为，改判启用（1140 / 1 → 1141 / 0——整组里钉旧行为的期望只此一条）；探针工具重对锚（hir_call_fast_ok 第 8 号 return 的语句原文变了，return 本身还在、序号不动；callflags 标注 S4 之后只取 0 / 1）；G-HIR-DUALTRACK 的 FLOOR 0.593 → 0.671；hir_survey_tool 防真空下限 410 → 360（小扫掠面实测 IR 909 / 回退 413 / 42 个不同拒绝点）；新锁登记进 tests/run_all_tests.py。本笔提交前整组跑驱动 IR 路径的套件（见 full_gate）。写负值格时宿主列抓到一条目标模型事实（不是缺陷）：普通 char 在本目标上无符号（1 tryte、mod 243，`char c = -5` 读回 238），负值格改用 signed char，两条路同值。",
+   "commit": "4b0dbc4（红锁在 22c2577、修正 062c0d4）",
+   "src_sha256_16": "e6d20896f676fc32",
+   "lines": 20585,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23370903,
+   "heap_note": "本笔实测 23,370,903 = 46.5%（较 #109 的 23,360,166 +10,737 tryte：净增 31 行，其中代码 20 行、注释 11 行；没有跨台阶）。距 48% 触发线（24,127,733）余 756,830 tryte（1.51 点）；距 48.5% 暂停带（24,379,064）余 1,008,161 tryte（2.01 点）。解析完成点 17,721,468（35.3%）。旧路径（默认构建）的自编译峰值；IR 路径默认开的堆读数 W2.3 开闸前再按片测。",
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 256,
+    "pass": 256,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 736.7,
+    "log": "tmp/push-full-20261221-073622.log",
+    "verdict": "二十二笔一起推（段 42，1f90ee0..8849516）：一次 pre-push 全量 256 套 736.7s 256/0（干净检出的隔离 worktree，冷缓存；wasm spec 冒烟在 worktree 里没有 wabt、套件行报环境性 SKIP 而按 PASS 计——主树补跑 5 / 0 / 0）；定向链全部通过——hir_variadic_call 默认 157/0（5s；改前 131/26）、--red 5/0（40s）；hir_survey_tool 默认 6/0、--red 12/0；探针全表 --check 退出码 0（103s；函数 2,273、IR 路径 1,528 = 67.2%、回退 745、裁决不一致 0）；整组驱动 IR 路径的套件全绿（hir_dual 1141/0（call_variadic 改判启用后）、hir_ptrarith 273/0、hir_word_scalar 806/0、hir_cond_unsigned 608/0、hir_str_literal 132/0、hir_arrdecay_arith 1032/0、hir_fallback 439/0 + --red 12/0（269s）、cc_hir_verify_lock 34/0、cpp_ir_dual 2006/0、cpp_byte_identity_wl 2/0、cpp_mode0_golden PASS、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock 22/0、x1_preflight 77 份 513/513）；hir_general_c 默认 241/0（70s，两轨逐字节相同 113 + 白名单内差异 1，HIRFB 0，IR 1,528 / 2,273 = 67.2%）、--red 6/0（430s）；selfhost_heap 16/0（336s）；L3 固定点 PASS（stage1 / stage2 电池各 29 / 0，逐字节一致，333 秒）；selfhost_build PASS；diffid 成立（输入 53、对象层 52 相同 / 0 不同、链接层 4 / 4、ASan/UBSan 0，167 秒）；selfhost_std_lock selfhost_std_lock 215/0（69s；棘轮不变 ty_decl 15 / bridge 0 / ty_helper 8 / ty_strcmp 0 / ty_strchr 15；账本最后一条贴着本笔指纹）。提交钩子快车道 235 套 355.8 秒 235 / 0（新锁登记在册）。提交时定向链（29 套）的日志：tmp/x1gateneg/w24/s4B_whatif109.log / s4_flip_analysis.txt / s4_residual_landed.txt / s4_green.log / s4_red.log（修正前的锁）/ s4v2_green.log / s4v2_red.log（修正后的锁）/ s4_survey_tool.log / s4_survey_tool_red.log / s4_survey_check.log / s4_survey_full.log / s4_hir_*.log / s4_arrdecay.log / s4_cpp_*.log / s4_ownership.log / s4_x1preflight.log / s4_general_c.log / s4_general_c_red.log / s4_heap.log / s4_selfhost_l3.log / s4_selfhost_build.log / s4_diffid.log / s4_std_lock.log",
+    "status": "pass"
+   },
+   "push": {
+    "remote_sha": "8849516",
+    "time": "2026-12-21",
+    "scope": "第四十二段 22 笔（W1.6 78f0a71、W2.1 f2f4f14、探针入库 0cf9b34、W2.2-S1 三笔、S2 三笔、S3 三笔、#109 三笔、S4 四笔、#110 三笔）+ 段 42 记录笔（docs-only）"
+   },
+   "decision": "W2.2 第四片，拆四笔：红锁先行（22c2577，--no-verify）→ 红锁修正（062c0d4，--no-verify：拿掉抓不到的变异体、补两格）→ 实现笔（本笔：cc.c +31 行 + 重对探针锚（只换一条语句原文）+ 抬 FLOOR + 防真空下限调低 + hir_dual 一条回退钉改判 + 登记新锁 + 账本），文档另起一笔。S4 之后回退 745；下一片按 §七的顺序是 S5 `&arr[i]`（残留里最大的类是成员访问 MEMBER 262 / 98，贪心边际 +98；其后 ARRMEMBER 147 / 60，+70）。每片同样先做变体实测目标值；S7 位运算开工前先修 #108。"
+    },
+  {
+   "batch": "插队缺陷 #110 DEF-HIR-ICMP-PTRGT-01（2026-12-21）：C 前端 IR 路径上两个指针的 `p > q` 作值时被按指针差发射。hr_emit_ptrarith（指针 ± 整数缩放、指针差除元素大小）由 hr_emit_expr 对每个 BIN / ICMP 节点调用，只看 n->sub、不看 n->op；sub 在 BIN 节点上是 HirBinOp、在 ICMP 节点上是 HirCmpOp，H_CMP_GT = 4 = H_OP_SUB、H_CMP_LE = 3 = H_OP_ADD。写 W2.2-S5 的形态探针时翻出（变体上 `&a[5] > &a[2]` 得 5），减到不带 & 的形态后在 HEAD 的选开路径上复现：`int a[8]; int *p = a + 5, *q = a + 2; return p > q;` 宿主 / 模式 0 = 1、IR 路径 = 3；`q > p` 0 对 −3——假比较成真（`if(q > p && q == q) return 1;` IR 路径返回 1）。只在比较结果当值用时发生（return / 算术操作数 / 赋值与数组元素的右值 / `!` 的操作数 / `&&` `||` 的操作数 / 包了一层比较的条件）；比较节点本身就是条件时走 hr_brfalse / hr_brtrue 的比较快路径，是对的；其余五个比较运算符的 HirCmpOp 值不与 ADD / SUB 相撞，也是对的；指针与整数比较在严格 C 里不合法，钉不到。定界探针 33 格：13 格真不一致（全是值位置的 >），1 格是期望写错（三列一致）。扫掠面里没有值位置的指针 >（条件位置的有——tests/corpus/libc_whitebox.c 的 `cur + *cur > top`），所以 G-HIR-DUALTRACK 两轨逐字节相同、门禁没报；改判据前检索了 hir / cpp_ir / cc_hir / x1 套件与扫掠面，没有钉旧行为的期望。推送前排雷（用户 2026-12-21 裁决）：同款碰撞——cc/cc.c 与 cc/hir.c 里 ->sub 读取 89 处逐处核过，未守卫的只有 hr_emit_ptrarith 一处，hir.c 的孪生判据 hv_ptr_arith_pair 只在 op == H_BIN 下调用；守卫不误伤——指针的复合赋值 / ++ / -- 18 格三列一致且走 IR；分母 2,271 → 2,273 = S4 新增的两个查表函数，#110 +0 / −0。修法：hr_emit_ptrarith 开头一行 `if(n->op!=H_BIN) return -1;`（到得了这里的只有 BIN 与 ICMP 两种节点；H_ADD / H_SUB 没有生产者）+ 两行注释，+3 行；准入不变，IR 路径函数数不动。红锁先行（212905f，独立提交，--no-verify）：tests/hir_ptr_cmp.py 提交时 68 格（5 种被指向类型 × 10 种值位置 + int 专属 1 + 18 对照；改前 308 PASS / 100 FAIL，红的正好是 50 个值位置格）；实现笔里补 16 个对照格（四个比较运算符的假方向、指针的复合赋值 / ++ / -- 含全局左值）→ 84 格，变异集 3 → 5：同一份修前编译器上 404 / 100（A 320 / 100，B 84 / 0），落地后 504 / 0（12 秒含编译器构建）、--red 五变异 6 / 0（94 秒：守卫删除 → A 320 / 100；守卫连带排除指针差 → A 394 / 26；比较表 GT 发成 < → A 318 / 102；比较表 EQ 发成 != → A 414 / 6；复合赋值合成读节点丢对象类型 → A 416 / 4）。两个试过抓不到的变异体如实拿掉：「值位置复合赋值的裸加减不分加减」（指针对象从不走那条捷径）与「只改 ld.op 那一行的 ty」（局部左值分支 ld=*lv 会覆盖它）。写锁时纠正一格：条件包成 `(p > q) + 0` 钉不住（只看真值，3 与 9 都是真），改成 `(p > q) == 1`。落地前在变体上验证过，落地源码与变体逐字节相同。同笔：新锁登记进 tests/run_all_tests.py；探针表不动（hr_emit_ptrarith 不在被插桩函数里）；FLOOR 不动（准入未变）。排雷顺带定性 #107（词法层转义序列：字符串里的 \\xHH / 八进制 / \\a \\b \\f \\v 两条路同错、无诊断 = 静默错编）→ 按「任一静默错编先修」排在 S5 前，另行成笔。",
+   "commit": "b1170af（红锁在 212905f）",
+   "src_sha256_16": "7cc77d249708e190",
+   "lines": 20588,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23371407,
+   "heap_note": "本笔实测 23,371,407 = 46.5%（较 S4 的 23,370,903 +504 tryte：净增 3 行，其中代码 1 行、注释 2 行；没有跨台阶）。距 48% 触发线（24,127,733）余 756,326 tryte（1.51 点）；距 48.5% 暂停带（24,379,064）余 1,007,657 tryte（2.01 点）。解析完成点 17,722,152（35.3%）。旧路径（默认构建）的自编译峰值；IR 路径默认开的堆读数 W2.3 开闸前再按片测。",
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 256,
+    "pass": 256,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 736.7,
+    "log": "tmp/push-full-20261221-073622.log",
+    "verdict": "二十二笔一起推（段 42，1f90ee0..8849516）：一次 pre-push 全量 256 套 736.7s 256/0（干净检出的隔离 worktree，冷缓存；wasm spec 冒烟在 worktree 里没有 wabt、套件行报环境性 SKIP 而按 PASS 计——主树补跑 5 / 0 / 0）；定向链全部通过——hir_ptr_cmp 默认 504/0（12s 含编译器构建；84 格）、--red 五变异 6/0（94s）；hir_survey_tool 默认 6/0、--red 12/0；探针全表 --check 退出码 0（93s；函数 2,273、IR 路径 1,528 = 67.2%、回退 745、裁决不一致 0；残差表与 S4 之后逐项相同，只有一行里计数为 1 的并列条目次序不同）；整组驱动 IR 路径的套件全绿（hir_variadic_call 157/0、hir_dual 1141/0、hir_ptrarith 273/0、hir_word_scalar 806/0、hir_cond_unsigned 608/0、hir_str_literal 132/0、hir_arrdecay_arith 1032/0、hir_fallback 439/0 + --red 12/0（279s）、cc_hir_verify_lock、cpp_ir_dual 2006/0、cpp_byte_identity_wl 2/0、cpp_mode0_golden PASS、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock、x1_preflight 513/513）；hir_general_c 默认 241/0（70s，两轨逐字节相同 113 + 白名单内差异 1，HIRFB 0，IR 1,528 / 2,273 = 67.2%）、--red 6/0（444s）；selfhost_heap 16/0（321s）；L3 固定点 PASS（stage1 / stage2 电池各 29 / 0，逐字节一致，335 秒）；selfhost_build PASS；diffid 成立（输入 53、基线接受 52、对象层 52 相同 / 0 不同、链接层 4 / 4、ASan/UBSan 0，164 秒）；selfhost_std_lock 215/0（71s；棘轮不变 ty_decl 15 / bridge 0 / ty_helper 8 / ty_strcmp 0 / ty_strchr 15；账本最后一条贴着本笔指纹）。提交钩子快车道 236 套 400.0 秒 236 / 0（新锁登记在册）。提交时定向链（28 套）的日志：tmp/x1gateneg/w26/p110_green.log / p110_red.log（提交时 68 格的锁）/ p110_v2_green.log / p110_v2_red.log / p110_v2_prefix.log（补格后 84 格） / p110_survey_tool.log / p110_survey_tool_red.log / p110_survey_check.log / p110_survey_full.log / p110_residual_landed.txt / p110_hir_*.log / p110_variadic.log / p110_arrdecay.log / p110_cpp_*.log / p110_ownership.log / p110_x1preflight.log / p110_general_c.log / p110_general_c_red.log / p110_heap.log / p110_selfhost_l3.log / p110_selfhost_build.log / p110_diffid.log / p110_std_lock.log",
+    "status": "pass"
+   },
+   "push": {
+    "remote_sha": "8849516",
+    "time": "2026-12-21",
+    "scope": "第四十二段 22 笔（W1.6 78f0a71、W2.1 f2f4f14、探针入库 0cf9b34、W2.2-S1 三笔、S2 三笔、S3 三笔、#109 三笔、S4 四笔、#110 三笔）+ 段 42 记录笔（docs-only）"
+   },
+   "decision": "插队缺陷（不是分片）：S5 的变体会把 `&a[i] > &a[j]` 一类放进来，按「任一静默错编先修」的停规则先于 S5 成笔；三笔：红锁（212905f）→ 实现（本笔）→ 文档。下一项仍是 S5 `&arr[i]`（实测目标：单独只翻 2 个函数——69 个 ADDRINDEX 函数里 67 个在更深处还有 S6 / S8 / S9 的阻塞；§七的贪心 +52 / +34 是语句级判据「第一条被拒语句」造成的过高估计）。"
+    },
+  {
+   "batch": "插队缺陷 #107 DEF-LEX-ESCAPE-01（2026-12-21）：trirv_cc 词法层解字符串 / 字符字面量里的转义序列只认 \\n \\t \\r \\0（字符字面量多认 \\\\ \\'），其余一律取反斜杠后那个字符本身、不给诊断——\"\\x41\"[0] 目标 120 对宿主 65、\"\\101\"[0] 49 对 65、\"\\a\" 97 对 7，sizeof 跟着错；字符字面量的 '\\x41' '\\101' 因为多出字符撞上「expect ';'」才是响亮拒收。词法层在模式 0 / IR 路径的上游，两条路同错；C++ 前端（cpp/c/cpp_lexer.c）自己的字符字面量处理完整、字符串原文透传，降级 C 同样中招。写 W2.2-S3 红锁时宿主列抓到，推送前排雷定性为静默错编（用户 2026-12-21 裁决：按「任一静默错编先修」插在 S5 前，先出只读盘点 040648c）。为什么门禁没报：仓库自带 C 源里用到这些转义的字符串只有 3 个文件 5 处（粗筛 cc、cpp/c、tests/corpus、tests/matrix、tests/golden——cc/declit.c:392 的 '\\v' '\\f'、cc/guest_math.c:127、cpp/c/tricpp.c:106，都是只跳前导空白的分类器），自举语义不受影响；L3 固定点比较的两代共用同一个词法层。**但其中 cc/declit.c（在编译器 unity 构建内）与 cpp/c/tricpp.c 都在 diffid 的输入集里，加上助手自身的 7 个字符字面量——修复会改 self 与 tricpp.c 两份产物的字节；盘点 040648c 第 30、61 行写「输入集里没有这类转义、必须原样成立」是错的，文档笔更正。**改规则前检索了 hir / cpp_ir / cc_hir / x1 套件与扫掠面，没有钉旧行为的期望。修法：lex() 之前加解码助手 lex_escape(const char **pp)——简单转义、八进制至多 3 位、\\x 取其后全部十六进制位、反斜杠 / 单引号 / 未知转义取该字符本身（与宿主告警后的取值一致）——字符串与字符字面量两个分支各改成一行调用，值按无符号字节交给原有的落字节路径（≥ 243 的原始字节本来就按 mod 243 落，越界形态不与宿主对拍）；+43 / −8 行（净 +35）。**按字节截断用取模（%256u），不能用 &0xff**：修复的第一版（sha16 2702dcdecdc5357f）写成 &0xff——本征方言里 & 逐 trit 取 min，guest 上的编译器把 「\\x41」 解成 9、「\\101」 「\\x1f」 「\\7」 同错（VM 实测：同一份测试退出码 27 对 121）；而红锁的三列里编译器都在宿主上原生跑、只有被编的小程序在 VM 上，cc.c 自己的源码里又只有简单转义（L3 的两代也不走截断），所以三列 240 / 0 全绿、L3 固定点也过——是 tests/selfhost_std_lock.py 的位运算锁（E.位运算 &）在写本条账本时先报出来的。红锁（独立提交，--no-verify）：831c0f1 是三列版（48 格 = 字符串 21 + 字符字面量 13 + 对照 14；改前 172 PASS / 68 FAIL：34 个形态格里 31 个红——25 个静默错值、6 个响亮拒收；修后 240 / 0、--red 五变异 6 / 0）；随后的锁修正笔补成四列——第四列「自举列」= 当前 cc/cc.c 被宿主编译器编成 guest 产物，由它在 VM 里编每一格再跑、= 模式 0（guest 编译器按内容哈希缓存，构建约 9 秒、每格约 1.8 秒）；--red 增两个变异「按字节截断改回 &0xff」，要求宿主三列仍全绿、自举列必红。四列共 336 条判据：修前 256 / 80（A 段 68 条 = 上面那些；B 段 12 条 = 那 6 个响亮拒收的格在 guest 上同样编不出），第一版修复 315 / 21（A 段全绿，B 段 21 个十六进制 / 八进制格全红），修后 336 / 0（34 秒），--red 七变异 11 / 0（179 秒）。写锁时两处形态错误由宿主列抓出并在提交前改正：全转义串是 15 字节；「ab\\x7fc」 被宿主拒绝。同笔：新锁登记进 tests/run_all_tests.py；探针表不动（词法层不在被插桩函数里）；FLOOR 不动（修正后 lex_escape 自己也走 IR 路径：1,529 / 2,274 = 67.2%）",
+   "commit": "92937f5（红锁在 831c0f1，锁修正在 f1619a3，盘点在 040648c）",
+   "src_sha256_16": "8b2fc0059f01b890",
+   "lines": 20623,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23676183,
+   "heap_note": "本笔实测 23,676,183 = 47.1%（较 #110 的 23,371,407 +304,776 tryte：净增 35 行，其中助手 38 行含注释）。**这 +30 万是台阶、不是行数成本**——归因（变体二分 + 相位探针，在修复的第一版源码 1,130,621 字节上做；脚本与日志 tmp/x1gateneg/w27/heapattr_*、heapvar.py、phase_in.py，不入库）：助手改名不被调用的变体照样 +304,191、助手挪到 lex() 之后 +306,603、只把助手上方 4 行注释并成 1 行（少 3 行、1,130,148 字节）的变体只 +9,846；二分钉到输入字节数——20,622 行 / 1,130,204 字节不抬、20,623 行 / 1,130,232 字节抬（差 28 字节），20,621 行配完整字节数照抬（行数不决定）；修正后的源码 1,130,775 字节，同样少 3 行注释（1,130,302 字节）照样抬到 23,676,048——测到的 9 个输入里，≥ 1,130,232 字节的 5 个全抬、≤ 1,130,204 字节的 4 个全不抬，与「输入字节数过 1,130,204–1,130,232 之间的某个阈值就抬」一致（阈值由落位决定，别的区间不能外推）。机理：两树到汇编前只差 8,001 tryte，但最大空闲洞 397,701（#110）→ 246,771（本笔；不抬的三个输入在 385,209 一簇），add_label 标签表倍增到 294,912 的那一级请求落不进洞、多抬一次 brk（+294,930），汇编结束 +305,037、之后不回落。这类台阶落在哪一笔上取决于输入字节数落在阈值哪一侧（阈值只在已测区间成立，换区间是另一个台阶、另一个方向），对下一笔而言正负都可能（一次 10–30 万 ≈ 0.2–0.6 点），按行均值估堆只能当量级。**47.1% 是 #107 落地后的起点，距 48% 触发线（24,127,733）余 451,550 tryte（0.90 点）、距 48.5% 暂停带（24,379,064）余 702,881 tryte（1.40 点）——后续所有片都在悬崖边**（用户 2026-12-21 裁决：按现写法落地、不并注释规避；W4.1 RFC 立即起草、实现先于 S6）。解析完成点 17,739,135（35.3%）。旧路径（默认构建）的自编译峰值；IR 路径默认开的堆读数 W2.3 开闸前再按片测。",
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 257,
+    "pass": 257,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 837.3,
+    "log": "tmp/push-full-20261221-100455.log",
+    "verdict": "四笔一起推（段 43a，8849516..92937f5）：一次 pre-push 全量 257 套 837.3s 257/0（干净检出的隔离 worktree，冷缓存；wasm spec 冒烟在 worktree 里没有 wabt、套件行报环境性 SKIP 而按 PASS 计——主树补跑 5 / 0 / 0）；本笔提交钩子快车道 237 套 406.3s 237/0；定向链在修正后的源码（sha16 8b2fc0059f01b890）上重跑的部分全部通过——lex_escape 四列默认 336/0（34s；48 格 = A 段 240 + 自举列 96）、--red 七变异 11/0（179s）；探针全表 --check 退出码 0（114s；函数 2,274、IR 路径 1,529 = 67.2%、回退 745、裁决不一致 0；分母 +1 = 新函数 lex_escape，修正后它自己也走 IR 路径）；hir_general_c 默认 241/0（72s，两轨逐字节相同 113 + 白名单内差异 1，HIRFB 0，IR 1,529 / 2,274 = 67.2%，棘轮 ≥ 67.1%）；selfhost_heap 16/0（333s）；L3 固定点 PASS（stage1 / stage2 电池各 29 / 0，364s）；selfhost_build PASS（1s）；在修复的第一版源码（sha16 2702dcdecdc5357f，只差两处截断写法与一行注释）上跑过、修正后没有重跑的部分：hir_survey_tool 默认 6/0 + --red 12/0（不扫 cc.c）；整组驱动 IR 路径的套件（hir_ptr_cmp 504/0、hir_variadic_call 157/0、hir_dual 1141/0、hir_ptrarith 273/0、hir_word_scalar 806/0、hir_cond_unsigned 608/0、hir_str_literal 132/0、hir_arrdecay_arith 1032/0、hir_fallback 439/0 + --red 12/0、cc_hir_verify_lock、cpp_ir_dual、cpp_byte_identity_wl、cpp_mode0_golden、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock、x1_preflight 513/513）；c11_c23_cc 40/0、cc_c_constructs 3/0；hir_general_c --red 6/0（455s，门禁逻辑未变）——这些由提交钩子的 fast 全套在最终源码上再覆盖一遍，读数在文档笔回填；**diffid 对旧基线 494443b 不成立、差异已归因**（179s：输入 53 例、基线接受 52（仍拒 tests/corpus/declit_whitebox.c）、目标文件相同 50 / 不同 2（self、cpp/c/tricpp.c）、最终链接接受 4：相同 3 / 不同 1（self）、ASan/UBSan 0；受影响的是 cc/declit.c:392 的 '\\v' '\\f'、助手自身的 7 个字符字面量、cpp/c/tricpp.c:106 的 \"%s\\x1f…\"；迁移对照 tmp/x1gateneg/w27/mig_check3.py——把这些字面量改写成数值后，旧基线与新编译器的产物逐字节相同（对象 5,825,927 B、链接 1,156,845 B、tricpp.c 41,589 B），新编译器编数值写法 == 编原文；变化面恰为修复面，基线前移在紧随的 tools 笔）；手跑固定快车道 tools/gate_fast.sh（标签 p107b，541s）：cc_type_unit rc=0；type_coverage rc=0；cc_vmt_param rc=0；diffid rc=1；cc_hir_spec_lock rc=0；cc_hir_verify_lock rc=0；cc_ownership_lock rc=0；堆 23,676,183；契约锁 14 PASS / 0 FAIL、34 PASS / 0 FAIL、22 PASS / 0 FAIL；格式门检查 6 个文件——只有 ③ 红，且红在已归因的两份产物上。提交钩子（pre-commit = run_all_tests --fast，不含 diffid）237 套 406.3s：PASS 237 / FAIL 0。selfhost_std_lock 215 PASS / 0 FAIL（71 秒；含 E.位运算锁——第一版修复的 &0xff 就是它报出来的）提交时定向链（29 套）的日志：修正后源码（sha16 8b2fc0059f01b890）：tmp/x1gateneg/w27/p107b_lex_escape.log / p107b_lex_escape_red.log / p107b_survey_check.log / p107b_general_c.log / p107b_heap.log / p107b_selfhost_l3.log / p107b_selfhost_build.log / p107b_diffid.log / p107b_gate_fast.log / p107b_mig_check3.log / p107b_std_lock.log；第一版源码（2702dcdecdc5357f）：p107_survey_tool.log / p107_hir_*.log / p107_variadic.log / p107_arrdecay.log / p107_cpp_*.log / p107_ownership.log / p107_x1preflight.log / p107_c11_c23_cc.log / p107_c_constructs.log / p107_general_c_red.log；归因：heapattr_heap_*.log / heapattr_phase_*.log / phase_cmp_107_vs_head.txt / heapvar.py / phase_in.py / guestlex/*（guest 上的实测与补读数）",
+    "status": "pass"
+   },
+   "push": {
+    "remote_sha": "92937f5",
+    "time": "2026-12-21",
+    "scope": "第四十三段 a 四笔（#107：红锁 831c0f1 / 盘点 040648c / 锁修正 f1619a3 / 实现 92937f5）；段 43b = diffid 基线前移 85de545 + 文档三笔，同日推（pre-push 快车道 237 套 380.3s 237/0）"
+   },
+   "decision": "插队缺陷（不是分片）：静默错编先修；六笔：只读盘点 040648c → 红锁 831c0f1（三列版）→ 锁修正（四列，补自举列）→ 实现（本笔）→ tools 笔前移 diffid 基线 → 文档。**用户 2026-12-21 裁决（五条处置 + 两条补充约束）**：① #107 按现写法落地（47.1%），账本记台阶与二分证据，并明确「47.1% 是落地后的起点，距 48% 触发线 0.9 点、距 48.5% 暂停带 1.4 点——后续所有片都在悬崖边」；② 实现笔的钩子：原以为 ③ diffid 对旧基线必红、须按先例（a96d2db → be87132）--no-verify——核实后 pre-commit（run_all_tests --fast）与 pre-push 全量都不跑 diffid，diffid 只在手跑的 tools/gate_fast.sh 第 ③ 类里，所以实现笔带钩子正常提交、不 bypass（手跑快车道留证：修正后源码 541 秒，只有 ③ 红）；「先例已用，再次出现应重新设计流程」记在这里，不进 hard-gates.md 作通用条款；③ 盘点 040648c 的错句在文档笔明文更正，不改原文；④ S5 并进 S6，顺序 S6 → S8 → S9 → S10，位运算并入 S9，#108 先修；W4.1 细化为 RFC 立即起草（docs-only）、评审由用户拍板、实现先于 S6（不并行）；⑤ S5 只读诊断稿入库，探针三小修另成 tools 笔。补充约束一：探针模型缺陷（hir_self_update_ok#10 / #5 不挡路却被算进位运算类，S7 的 212 / +80 里真卡位运算只有 4 个函数）优先修，并复核 S1–S4 的实际翻转与估计是否一致，修好前 S6–S10 的收益估计不作数。补充约束二：测试脚本路径（unity_deps 的转发头往仓库外写、selfhost_heap.py 变体树深一层逃出仓库、相位探针 scratch 带 .. 被沙箱拒）必须修，建 tests/test_script_paths.py；纪律入档——测试脚本不能往仓库外写文件（不进一票否决点）。落实中的更正：修复第一版在 guest 上解错 \\x 与八进制（见 batch），由 std_lock 的位运算锁抓出，修法改成 %256u 并给红锁补自举列——教训：编译器的红锁里「编译器列」在宿主原生跑就看不见 guest 专属的缺陷（本征方言的位运算 / 移位），凡改到编译器自身代码的锁都要带一列让 guest 里的编译器自己编。**W2.2 余量（按当前估计 = 修正前的探针口径，探针修好后重算）**：IR 路径 1,529 / 2,274 = 67.2% → S6 → S8 → S9 → S10 之后约 1,875 = 82.5%；到 95%（2,160）还差 285，要连落 UNKNOWN、OTHER、AGGINIT、MEMBER 链、CAST 五片半（正好 94.98%）再加一片——不是 5 片，是 10 片以上。一票否决点：第 3 条已触发并了结；第 4 条（到 95% 撞带，估 48.1%–49.0%）与第 5 条（堆 > 47.5%，现 47.1%）临近；第 7 条本轮通过（编译器自身 HIRFN 对探针逐函数相同、差 0；准入层准确，「准入通过 + 降低成功」的联合准确率另测）。"
+    }
  ]
 }
