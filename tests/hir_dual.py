@@ -917,11 +917,16 @@ CASES = [
     ("array_decay_global", "char g[4];\nint slen(char *s){ return (int)s[0]; }\n"
                            "int f(void){ g[0] = 66; return slen(g); }\n"
                            "int main(void){ return 0; }\n", True),
-    # 回退对照：VLA 数组退化与静态局部数组仍回退
+    # 回退对照：VLA 数组退化仍回退；W2.2-S15 改判启用静态局部数组退化（hoist 全局 H_SYM）
     ("array_decay_vla_fallback", "int f(int n){ int a[n]; a[0] = 1; return (int)a; }\n"
                                  "int main(void){ return 0; }\n", False),
-    ("array_decay_static_fallback", "int f(void){ static int a[2]; a[0] = 1; return (int)a; }\n"
-                                    "int main(void){ return 0; }\n", False),
+    ("array_decay_static", "int f(void){ static int a[2]; a[0] = 1; return (int)a; }\n"
+                           "int main(void){ return 0; }\n", True),
+    # W2.2-S15：静态聚合体局部（struct/union）暂不在片内——仍回退，不得用局部帧槽错编
+    ("local_static_struct_fallback",
+     "typedef struct { char *val; } Tok;\n"
+     "int f(void){ static Tok t; t.val = (char *)\"x\"; return t.val[0]; }\n"
+     "int main(void){ return 0; }\n", False),
     # F3-a-30 CALL-ARG-GLOBAL：全局标量/指针作实参（慢路径 load_glob）
     ("call_arg_global_int", "int g;\nint take(int x){ return x; }\n"
                             "int f(void){ g = 5; return take(g); }\n"
