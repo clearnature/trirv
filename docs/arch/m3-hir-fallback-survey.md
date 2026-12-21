@@ -1269,6 +1269,54 @@ S15 后剩余 220 个回退里 OTHER 61 的聚合体数组/赋值两块（23 + 2
 stage1 / stage2 电池各 29 / 0）；自举堆 **18,638,091 = 37.1%**（解析完成点 16,364,151 = 32.6%；
 较 S15 的 18,654,984 −16,893 tryte，净增 7 行，台阶噪声）。门禁口径同前。
 
+### S17 本地数组/聚合体初始化引擎（2026-12-22；红锁 `cded05d`、实现 `c283d0a`）
+
+S16 后剩余 195 个回退里 **AGGINIT 82 + ARRDECL 66** 同源初始化块是最大一块：`hir_decl_stmt_ok`
+对带初值的本地数组（`#9` 数组类型）和聚合体花括号声明（`#8` INITLIST）拒收。legacy `gen_stmt N_DECL`
+的 N_INITLIST 路径先按 byte 逐 byte 清零整对象（`store_off(0,...,slot_char_t())`），再由
+`init_list_expand` / `gen_init_at` 按落位步骤写叶子；char 数组字符串走逐字符 LB/SB + 尾零；
+HIR 侧没有对应的 lowering / emission 序列。
+
+**真变体 + 实测终值**：既有函数翻转 **+92**（`tests/matrix` +41、`cc/*.c` +34、`cpp/c/*.c` +10、
+`tests/corpus` +7）；另新增 4 个助手函数（`hr_init_add` / `hr_init_dummy0` 走 IR，
+`hir_init_list_ok` / `hr_init_build` 回退）→ 函数 2,295 → **2,299**，IR 2,100 → **2,194（95.4%）**，
+回退 195 → **105**。走 IR 的 2,194 个函数两轨按函数逐字节**全同**（原有白名单 `decl_container_init`
+的差异也随 `H_CONST sub=-1` sizeof 折叠常量乘法补 `mul_const_into` 削减而消除，白名单条目撤销）；
+裁决不一致 0。
+
+实现（C 前端 `cc/cc.c` 21,444 行 / 1,170,036 字节；sha16 `a8ba759f5e8f1bcf`；+185/−2 = 净增 183 行；
+`cc/hir.h` +4 行私有编码注释）：
+- 准入：`hir_init_list_ok` 对展开步骤逐步校验（排除浮点/复数与受限聚合整值）；`hir_decl_stmt_ok`
+  放行非 volatile spilled 的 N_INITLIST 与 char 数组 N_STR。
+- 降低：`hir_tree_lower N_DECL` 用 `hr_init_build` 镜像 `gen_stmt N_DECL` / `gen_init_at`，以既有
+  `H_S_STORE` 私有 sub 编码直落帧偏移（C 前端内部，X1 生产者不产生）：sub=2 标量偏移存、sub=3
+  整对象逐 byte 零填、sub=4 char 数组字符串逐字符拷入、sub=5 聚合体整块拷贝。
+- 发射：`hr_emit_store_stmt` 按 legacy TDN/寄存器序发射（sub=2/5 用 `INIT_TDN_BASE`，sub=4 逐字符
+  `tacq`）；`H_CONST sub=-1` 作乘数时允许对 sizeof 折叠常量走 `mul_const_into`；`cc/hir.h` 私有编码表
+  补 sub=2..5。L5 AST 类型缓存单写点锁保持 1 处（助手局部变量改名 `hn`，不引入 `n->ty=`）。
+- 红锁 `tests/hir_local_init.py`（`cded05d`）：14 格 = char 数组字符串 / char 数组列表 / int 列表 /
+  指定器零填 / 表达式元素 / 结构体位置 / 嵌套结构体 / union / 结构体内 char 数组 / 字符串指针数组 /
+  二维数组 / 循环累加 / 结构体整体源 + 普通标量对照 1；宿主 clang / 模式 0 / IR 三列退出码 +
+  两轨 `.trv` 逐字节 + HIRFN；HEAD 85 PASS / 13 FAIL（B 段 1/14）→ 落地 **98 / 0**；`--red` 两组
+  五变异 **7 / 0**（准入收回 ×2（B）/ sub2 丢值、sub4 串长置 0、sub5 拷贝长置 0 ×3（A））。
+- `hir_dual`：`agg_array_decl` / `agg_init_decl` 改判启用（1,144 / 0）；`tests/golden/hir-dualtrack-whitelist.yaml`
+  清空（`HIR-DUAL-01` XPASS 撤销）；`hir_general_c` 231 / 0；`tools/hir_fallback_survey.py` ANCHOR
+  重生成；`tests/hir_survey_tool.py` `MIN_FALLBACK` 115→65、`MIN_SITES` 19→18、`MIN_RELAX_FLIP`
+  15→0（旧片全落地，余类未列 `RELAX_SLICES`；小扫掠面 1,323 / 77 / 23，IR 1,246，软放行 0；F/⑦
+  空集逻辑放宽）；`tests/run_all_tests.py` 登记 `hir_local_init.py`；账本 **253**。
+
+落地后读数：探针 `--check` **2,299 函数 / IR 2,194（95.4%）/ 回退 105 / 裁决不一致 0**；
+`hir_local_init` 98 / 0 + `--red` 7 / 0；`hir_survey_tool` 20 / 0、`--red` 32 / 0；`hir_dual` 1,144 / 0；
+`hir_fallback` 439 / 0；`hir_general_c` 231 / 0；`hir_implicit_call` 112 / 0；`hir_static_local` 98 / 0；
+`hir_agg_array` 77 / 0；`hir_member_chain` 84 / 0；`hir_void_cast` 105 / 0；`hir_incdec_mem` 91 / 0；
+`cpp_ir_dual` 2,057 / 0；`cpp_ir_gate_negative` 110 / 0（XFAIL 1）；`cpp_mode0_golden` 793 / 0；
+`hir_arr_2d` 120 / 0；`hir_arrdecay_arith` 1,032 / 0；`hir_cmpnd_bitop` 186 / 0；`hir_call_misc` 96 / 0；
+`hir_char_cast` 106 / 0；`cc_hir_spec_lock` 14 / 0；`cc_hir_verify_lock` 34 / 0；`hir_selftest` 4 / 0；
+`prod_handwritten_scan` 通过；legacy 模式 0 自编译 cc.c rc=0（34 秒）；`selfhost_build` PASS；
+`selfhost_std_lock` 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（172 秒）；L3 固定点 PASS（372 秒，
+stage1 / stage2 电池各 29 / 0）；自举堆 **18,777,834 = 37.4%**（解析完成点 16,380,018 = 32.6%；
+较 S16 的 18,638,091 +139,743 tryte，净增 183 行，低于 42% 预期）。门禁口径同前。
+
 ## 十二、W2.2-S5 开工前的只读诊断（2026-12-21；未写红锁、未改 `cc/cc.c`）
 
 > 起因：S5 变体 what-if 只翻 **2** 个函数，§七表的「边际 +52」差了 26 倍。用户裁决：S5 停，交只读诊断（实测覆盖率核实 / S5 成本 /
