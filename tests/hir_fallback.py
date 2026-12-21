@@ -225,9 +225,9 @@ def run_all(cc, d, emit):
 # 准入漏洞（hir_call_fast_ok 的提前 return）。lowering 一组的每个变异都把它一并重新打开：H2 修好准入之后，
 # 这些输入在准入层就被拒，单回退一处 lowering 守卫够不着 lowering 失败路径（变异体全绿）；H3 的回退是
 # 「准入再放开时」的安全网，红锁必须证明它在那种情况下真的接得住。
-CALL_FAST = ("                    if(!type_base(v->adt)||!hir_scalar_word(type_base(v->adt))) return 0;\n"
+CALL_FAST = ("                    if(!type_base(v->adt)||!hir_arr_val_ok(type_base(v->adt))) return 0;\n"
              "                    continue;")
-CALL_FAST_OLD = "                    return type_base(v->adt)&&hir_scalar_word(type_base(v->adt));"
+CALL_FAST_OLD = "                    return type_base(v->adt)&&hir_arr_val_ok(type_base(v->adt));"
 REOPEN = (CALL_FAST, CALL_FAST_OLD)
 
 # lowering 四处修复各回退一处（连带重开准入漏洞）→ A 段必红。

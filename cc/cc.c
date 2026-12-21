@@ -13207,6 +13207,13 @@ static int hir_scalar_word(Type *t){          /* 字标量：int、其余 9-tryt
         return 0;
     }
 }
+/* W2.2-S8：数组型值/元素的口径——字标量，或元素本身是数组（二维及以上的下标与退化）。
+ * 值语境的数组/数组元素 = 首地址（旧路径 eval_r 对 struct/union/array 一律给 pa；数组值按
+ * 退化为 ptr(元素) 参与指针算术）。取址语境另收 struct/union 元素（hir_index_addr_ok）。 */
+static int hir_arr_val_ok(Type *t){
+    if(!t) return 0;
+    return hir_scalar_word(t)||(type_kind(t)==TY_ARRAY&&type_base(t)!=NULL);
+}
 static int hir_ptr_arith(Type *t){             /* 参与算术要缩放的形态：指针与数组 */
     if(!t) return 0;
     return type_kind(t)==TY_PTR||type_kind(t)==TY_ARRAY;
@@ -13291,7 +13298,7 @@ static int hir_call_fast_ok(Node *n){
                 /* DEF-HIR-ADMIT-EARLYRET-01（2026-12-20）：数组实参合格只是这一项合格，
                  * 后面的实参继续查（此前在这里 return 整个调用的结论，后面的实参没人查）。 */
                 if(type_kind(v->adt)==TY_ARRAY){
-                    if(!type_base(v->adt)||!hir_scalar_word(type_base(v->adt))) return 0;
+                    if(!type_base(v->adt)||!hir_arr_val_ok(type_base(v->adt))) return 0;
                     continue;
                 }
                 /* 聚合体 ABI 批 C：按值传参的局部聚合体实参——地址语义进 arg 块
@@ -13303,7 +13310,7 @@ static int hir_call_fast_ok(Node *n){
             }
             { Global *g=global_find(a->s);
               if(g&&g->adt&&type_kind(g->adt)==TY_ARRAY
-                 &&type_base(g->adt)&&hir_scalar_word(type_base(g->adt))) continue;
+                 &&type_base(g->adt)&&hir_arr_val_ok(type_base(g->adt))) continue;
               /* F3-a-30 CALL-ARG-GLOBAL：全局标量/指针实参（IR 慢路径求值 → H_LOAD(H_SYM) 镜像 load_glob）。 */
               if(g&&g->adt&&hir_scalar_word(g->adt)&&!type_is_volatile(g->adt)) continue; }
             return 0;
@@ -13362,7 +13369,8 @@ static int hir_index_addr_ok(Node *n){
     Type *bt=expr_type_adt(n->l);
     Type *et=bt?type_base(bt):NULL;
     if(!et) return 0;
-    if(!(hir_scalar_word(et)||type_kind(et)==TY_STRUCT||type_kind(et)==TY_UNION)) return 0;
+    if(!(hir_scalar_word(et)||type_kind(et)==TY_STRUCT||type_kind(et)==TY_UNION
+         ||type_kind(et)==TY_ARRAY)) return 0;
     if(!n->r) return 0;
     if(n->r->k==N_NUM){ if(n->numw<0) return 0; }
     else if(!hir_expr_tree(n->r)) return 0;
@@ -13372,7 +13380,8 @@ static int hir_index_addr_ok(Node *n){
             if(lv->adt&&type_kind(lv->adt)==TY_ARRAY){
                 Type *el=type_base(lv->adt);
                 if(!lv->spilled||lv->is_vla||lv->is_static||!el) return 0;
-                return hir_scalar_word(el)||type_kind(el)==TY_STRUCT||type_kind(el)==TY_UNION;
+                return hir_scalar_word(el)||type_kind(el)==TY_STRUCT||type_kind(el)==TY_UNION
+                       ||type_kind(el)==TY_ARRAY;
             }
             return hir_expr_tree(n->l);
         }
@@ -13381,7 +13390,8 @@ static int hir_index_addr_ok(Node *n){
           if(type_kind(g->adt)==TY_ARRAY){
               Type *el=type_base(g->adt);
               if(!el) return 0;
-              return hir_scalar_word(el)||type_kind(el)==TY_STRUCT||type_kind(el)==TY_UNION;
+              return hir_scalar_word(el)||type_kind(el)==TY_STRUCT||type_kind(el)==TY_UNION
+                     ||type_kind(el)==TY_ARRAY;
           }
           if(type_kind(g->adt)==TY_PTR) return hir_expr_tree(n->l);
           return 0; }
@@ -13427,7 +13437,7 @@ static int hir_expr_tree(Node *n){
               /* F3-a-29 ARRAY-DECAY：局部数组名退化为首地址（落栈、非 VLA/static、元素字标量）。 */
               if(lv->adt&&type_kind(lv->adt)==TY_ARRAY)
                   return lv->spilled&&!lv->is_vla&&!lv->is_static
-                         &&type_base(lv->adt)&&hir_scalar_word(type_base(lv->adt));
+                         &&type_base(lv->adt)&&hir_arr_val_ok(type_base(lv->adt));
               return lv->adt && hir_scalar_word(lv->adt);
           } }
         { Global *g=global_find(n->s);
@@ -13488,8 +13498,8 @@ static int hir_expr_tree(Node *n){
         Type *bt=expr_type_adt(n->e);
         Type *ty=bt?type_base(bt):NULL;
         if(!ty) return 0;
-        /* F3-a-21 顺带根修：解引用目标必须是字标量（double / long long 等不接）。 */
-        if(!hir_scalar_word(ty)) return 0;
+        /* F3-a-21 顺带根修：解引用目标须字标量（double / long long 等不接）；W2.2-S8 收数组（值=首地址）。 */
+        if(!hir_arr_val_ok(ty)) return 0;
         return hir_expr_tree(n->e);
     }
     if(n->k==N_INDEX){
@@ -13497,7 +13507,7 @@ static int hir_expr_tree(Node *n){
          * 元素须字标量；下标为非常负常量或可降级表达式；局部数组须已落栈且非 VLA。 */
         Type *bt=expr_type_adt(n->l);
         Type *et=bt?type_base(bt):NULL;
-        if(!et||!hir_scalar_word(et)) return 0;
+        if(!et||!hir_arr_val_ok(et)) return 0;
         if(!n->r) return 0;
         if(n->r->k==N_NUM){ if(n->numw<0) return 0; }
         else if(!hir_expr_tree(n->r)) return 0;
@@ -13506,13 +13516,13 @@ static int hir_expr_tree(Node *n){
             if(lv){
                 if(lv->adt&&type_kind(lv->adt)==TY_ARRAY)
                     return lv->spilled&&!lv->is_vla&&!lv->is_static
-                           &&type_base(lv->adt)&&hir_scalar_word(type_base(lv->adt));
+                           &&type_base(lv->adt)&&hir_arr_val_ok(type_base(lv->adt));
                 return hir_expr_tree(n->l);
             }
             { Global *g=global_find(n->l->s);
               if(!g||!g->adt) return 0;
               if(type_kind(g->adt)==TY_ARRAY)
-                  return type_base(g->adt)&&hir_scalar_word(type_base(g->adt));
+                  return type_base(g->adt)&&hir_arr_val_ok(type_base(g->adt));
               if(type_kind(g->adt)==TY_PTR) return hir_expr_tree(n->l);
               return 0; }
         }
@@ -13541,7 +13551,7 @@ static int hir_expr_tree(Node *n){
           for(i=0;i<sd->nfields;i++)
               if(sd->fields[i].name&&!strcmp(sd->fields[i].name,n->s))
                   /* F3-a-21 顺带根修：成员读入值必须是字标量（double / long / 位域等回退）。 */
-                  return sd->fields[i].type&&hir_scalar_word(sd->fields[i].type)
+                  return sd->fields[i].type&&hir_arr_val_ok(sd->fields[i].type)
                          ?(n->arrow?hir_expr_tree(n->l):1):0;   /* 点号：基址取地址，不再按值校验 */
         }
         return 0;
@@ -14041,7 +14051,8 @@ static HirNode *hr_index_addr(Node *lv, HirCtx *hc){
     Type *et=bt?type_base(bt):NULL;
     HirNode *base=NULL, *idx, *ix;
     HirWord w;
-    if(!et||!(hir_scalar_word(et)||type_kind(et)==TY_STRUCT||type_kind(et)==TY_UNION)||!lv->r) return NULL;
+    if(!et||!(hir_scalar_word(et)||type_kind(et)==TY_STRUCT||type_kind(et)==TY_UNION
+              ||type_kind(et)==TY_ARRAY)||!lv->r) return NULL;
     /* W2.2-S6：聚合体元素取址（arr[i].f 的基址）也允许 */
     if(lv->l->k==N_VAR){
         LocVar *v=findloc(lv->l->s);
@@ -14050,7 +14061,8 @@ static HirNode *hr_index_addr(Node *lv, HirCtx *hc){
             if(type_kind(v->adt)==TY_ARRAY){
                 if(!v->spilled||!type_base(v->adt)
                    ||!(hir_scalar_word(type_base(v->adt))||type_kind(type_base(v->adt))==TY_STRUCT
-                       ||type_kind(type_base(v->adt))==TY_UNION)) return NULL;
+                       ||type_kind(type_base(v->adt))==TY_UNION
+                       ||type_kind(type_base(v->adt))==TY_ARRAY)) return NULL;
                 base=hir_new(hc,H_FRAME);
                 if(!base) return NULL;
                 base->u.slot=(int)(v-CG.LOC); base->ty=type_ptr(CX.types,v->adt,0);
@@ -15495,6 +15507,13 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         Type *ty=bt?type_base(bt):NULL;
         HirNode *a=hr_lower(n->e,hc);
         if(!a||!ty) return NULL;
+        if(type_kind(ty)==TY_ARRAY){
+            /* W2.2-S8：指向数组的指针解引用 = 数组首地址（旧 eval_r 的 addr_of(n)=rwcopy） */
+            HirNode *m=hir_new(hc,H_BIN);
+            if(!m) return NULL;
+            m->sub=-2; m->a=a; m->ty=type_ptr(CX.types,type_base(ty),0);
+            return m;
+        }
         return hir_load(hc,ty,0,a);
     }
     if(n->k==N_INDEX){
@@ -15503,6 +15522,11 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         Type *et=bt?type_base(bt):NULL;
         HirNode *ix=hr_index_addr(n,hc);
         if(!ix||!et) return NULL;
+        if(type_kind(et)==TY_ARRAY){
+            /* W2.2-S8：元素是数组 → 值 = 行首地址（旧 eval_r 的 pa）；类型退化为 ptr(元素) */
+            HirNode *c=hir_conv(hc,H_CONV_NONE,type_ptr(CX.types,type_base(et),0),ix);
+            return c?c:ix;
+        }
         return hir_load(hc,et,0,ix);
     }
     if(n->k==N_MEMBER){
@@ -15548,6 +15572,11 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
             HirNode *m=hir_new(hc,H_MEMBER);
             if(!m) return NULL;
             m->a=base; m->ty=type_ptr(CX.types,mt,0); m->u.slot=off;
+            if(type_kind(mt)==TY_ARRAY){
+                /* W2.2-S8：数组成员的值 = 首地址（旧 eval_r 的 pa）；类型退化为 ptr(元素) */
+                HirNode *c=hir_conv(hc,H_CONV_NONE,type_ptr(CX.types,type_base(mt),0),m);
+                return c?c:m;
+            }
             return hir_load(hc,mt,0,m);
         }
     }

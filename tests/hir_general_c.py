@@ -104,9 +104,9 @@ MISCOMPILE = dict(tag="① 回退 H1 修复（#103：char 系指针加减的下�
 # 5 / 1）；这里叠加 S3 之前的那个降低条件，让洞在扫掠面上重新可观测。不叠加的洞本身由 hir_fallback.py 的准入层段钉住
 # （hir_call_fast_ok 退回提前 return → 准入层段必红）。
 HOLE = dict(tag="② 重开准入漏洞（#106：hir_call_fast_ok 退回提前 return）+ 字符串字面量降不下去（S3 之后扫掠面上需要）",
-            subs=[("                    if(!type_base(v->adt)||!hir_scalar_word(type_base(v->adt))) return 0;\n"
+            subs=[("                    if(!type_base(v->adt)||!hir_arr_val_ok(type_base(v->adt))) return 0;\n"
                    "                    continue;",
-                   "                    return type_base(v->adt)&&hir_scalar_word(type_base(v->adt));"),
+                   "                    return type_base(v->adt)&&hir_arr_val_ok(type_base(v->adt));"),
                   ("        sym=hir_sym(hc,arena_strdup(&hc->pool,sb),w);", "        sym=NULL;")])
 NO_IR = dict(tag="③ 关掉 IR 路径（入口直接回退：覆盖率归零）",
              subs=[("hdid=gen_tree_body_via_hir(f->fx->fbody);", "hdid=0;")])

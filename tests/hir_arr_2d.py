@@ -81,8 +81,8 @@ MUT_ADMIT = [
          subs=[("                  return sd->fields[i].type&&hir_arr_val_ok(sd->fields[i].type)\n",
                 "                  return sd->fields[i].type&&hir_scalar_word(sd->fields[i].type)\n")]),
     dict(tag="退回 S8：N_VAR 局部数组退化重新只认字元素",
-         subs=[("                         &&type_base(lv->adt)&&hir_arr_val_ok(type_base(lv->adt));\n",
-                "                         &&type_base(lv->adt)&&hir_scalar_word(type_base(lv->adt));\n")]),
+         subs=[("\n                         &&type_base(lv->adt)&&hir_arr_val_ok(type_base(lv->adt));\n",
+                "\n                         &&type_base(lv->adt)&&hir_scalar_word(type_base(lv->adt));\n")]),
     dict(tag="退回 S8：取址判据 hir_index_addr_ok 重新拒收行数组元素",
          subs=[("    if(!(hir_scalar_word(et)||type_kind(et)==TY_STRUCT||type_kind(et)==TY_UNION\n"
                 "         ||type_kind(et)==TY_ARRAY)) return 0;\n",

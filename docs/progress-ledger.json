@@ -6124,6 +6124,28 @@
     "remote_sha": "（待回填）"
    },
    "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；同日第二次门禁裁决：开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
-    }
+    },
+ {
+ "batch": "W2.2-S8（2026-12-21 用户裁决：S8 = 数组型成员 / 二维下标；局部数组初始化 ARRDECL 与聚合体花括号初始化后置、不属本片）：C 前端 IR 路径放行值语境的数组型表达式与二维下标。准入+降低（cc/cc.c +43/−14 行 → 20,741 行；sha16 ad3e3590621dcc22）：新助手 hir_arr_val_ok（字标量，或元素本身是数组且 type_base 非空）；hir_call_fast_ok 的局部/全局数组实参元素与 hir_expr_tree 的 N_VAR 局部数组退化 / N_DEREF / N_INDEX 元素 / N_INDEX 局部·全局数组基址 / N_MEMBER 字段类型都改用它（站点 call#14 与 expr_tree #14/#33/#35/#39/#42/#51；返回序号守恒、探针站点不漂移）；取址判据 hir_index_addr_ok 与 hr_index_addr 收 TY_ARRAY 元素（&a[i] 行地址 / 二维缩放）；降低侧 N_DEREF 指向数组 → H_BIN sub=-2（rwcopy 包装，镜像 addr_of 的 N_DEREF）、N_INDEX 行数组 → H_INDEX 地址 + H_CONV NONE 退化类型 ptr(元素)、N_MEMBER 数组字段 → H_MEMBER 地址 + H_CONV NONE 退化类型（发射器不动）。红锁 40a448c（tests/hir_arr_2d.py：20 格 × 宿主 clang / 模式 0 / IR 三列 + HIRFN 防真空；HEAD 上 100 PASS / 20 FAIL，B 段 0/20）。真变体实测 +93（IR 1,647 → 1,740；cc/*.c +55、cpp/c/*.c +37、tests/matrix +1；两轨按函数逐字节相同 1,739 / 不同 1 为既有白名单差 decl_container_init、新翻转 0 不同；与 5 站点软放行上限 +93 一致；含 #39/#42/全局实参分支——relax 表未列站点真变体一并实测）。同笔：tools/hir_fallback_survey.py ANCHOR 六条文本更新（hir_call_fast_ok#14、hir_expr_tree#33/#35/#42/#51）+ RELAX_SLICES 拆分（S8 = 5 站点；hir_decl_stmt_ok#9.17 移入后置的 ARRINIT 规格）；tests/hir_survey_tool.py 防真空下限按实测调低（MIN_FALLBACK 340→300、MIN_RELAX_FLIP 90→60；小扫掠面 1,322 / 985 / 337 / 40、全片软放行一轮 76）；tests/hir_fallback.py CALL_FAST 锚与 tests/hir_general_c.py HOLE 锚随文本更新；tests/run_all_tests.py 登记 hir_arr_2d.py。",
+ "commit": "本笔（实现笔，本地提交）；红锁在 40a448c",
+ "src_sha256_16": "ad3e3590621dcc22",
+ "lines": 20741,
+ "ratchet": {
+  "ty_decl": 15,
+  "bridge": 0,
+  "ty_helper": 8,
+  "ty_strcmp": 0,
+  "ty_strchr": 15
+ },
+ "heap_peak_tryte": 20597787,
+ "heap_note": "本笔实测 20,597,787 = 41.0%（自举 20,741 行 / 1,137,811 字节；较 S6 的 20,550,960 +46,827 tryte：净增 29 行，没有跨台阶）。解析完成点 17,773,569（35.4%）。验真：tests/hir_arr_2d.py 落地后 120 / 0、--red 三组九变异 11 / 0；探针 --check 2,280 函数 / IR 1,741（76.4%）/ 回退 539 / 不一致 0（+1 函数 = 新助手 hir_arr_val_ok，自己走 IR 路径）；hir_dual 1,141 / 0；hir_general_c 241 / 0 + --red 6 / 0（474 秒）；hir_fallback 439 / 0；hir_arrdecay_arith 1,032 / 0；hir_survey_tool 20 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（173 秒）；L3 固定点 PASS（350 秒，电池 29 / 0 ×2）。",
+ "full_gate": {
+  "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
+ },
+ "push": {
+  "remote_sha": "（待回填）"
+ },
+ "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；局部数组初始化 / 聚合体花括号初始化后置（不进 S8）；同日第二次门禁裁决：开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
+}
  ]
 }

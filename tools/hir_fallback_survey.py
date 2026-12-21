@@ -263,7 +263,7 @@ ANCHOR = {
     ('hir_call_fast_ok', 11): 'if(!pa||!(hir_scalar_word(pa)||type_kind(pa)==TY_STRUCT||type_kind(pa)==TY_UNION)) return 0;',
     ('hir_call_fast_ok', 12): 'if(!hir_leaf_ok(a)) return 0;',
     ('hir_call_fast_ok', 13): 'if(v->is_static||v->is_vla||!v->adt) return 0;',
-    ('hir_call_fast_ok', 14): 'if(!type_base(v->adt)||!hir_scalar_word(type_base(v->adt))) return 0;',
+    ('hir_call_fast_ok', 14): 'if(!type_base(v->adt)||!hir_arr_val_ok(type_base(v->adt))) return 0;',
     ('hir_call_fast_ok', 15): 'if(!hir_scalar_word(v->adt)||struct_of(v->adt)) return 0;',
     ('hir_call_fast_ok', 16): 'if(g&&g->adt&&hir_scalar_word(g->adt)&&!type_is_volatile(g->adt)) continue; } return 0;',
     ('hir_compound_val_ok', 2): 'if(e->r->k!=N_BIN||e->r->l!=e->l) return 0;',
@@ -280,14 +280,14 @@ ANCHOR = {
     ('hir_expr_tree', 19): 'return g->adt&&hir_scalar_word(g->adt);',
     ('hir_expr_tree', 21): 'if(v) return v->spilled&&!v->is_vla&&!v->is_static&&v->adt!=NULL &&type_kind(v->adt)!=TY_ARRAY;',
     ('hir_expr_tree', 31): 'return n->e->k==N_INDEX&&hir_index_addr_ok(n->e);',
-    ('hir_expr_tree', 33): 'if(!hir_scalar_word(ty)) return 0;',
-    ('hir_expr_tree', 35): 'if(!et||!hir_scalar_word(et)) return 0;',
+    ('hir_expr_tree', 33): 'if(!hir_arr_val_ok(ty)) return 0;',
+    ('hir_expr_tree', 35): 'if(!et||!hir_arr_val_ok(et)) return 0;',
     ('hir_expr_tree', 39): 'if(lv->adt&&type_kind(lv->adt)==TY_ARRAY) return lv->spilled&&!lv->is_vla&&!lv->is_static &&type_base(lv->adt)',
-    ('hir_expr_tree', 42): 'if(type_kind(g->adt)==TY_ARRAY) return type_base(g->adt)&&hir_scalar_word(type_base(g->adt));',
+    ('hir_expr_tree', 42): 'if(type_kind(g->adt)==TY_ARRAY) return type_base(g->adt)&&hir_arr_val_ok(type_base(g->adt));',
     ('hir_expr_tree', 46): 'if(!hir_dot_chain_ok(n->l)) return 0;',
     ('hir_expr_tree', 47): 'else if(n->l->k!=N_VAR) return 0;',
     ('hir_expr_tree', 48): 'if(!lv->adt||type_kind(lv->adt)!=TY_STRUCT||!lv->spilled) return 0;',
-    ('hir_expr_tree', 51): 'i++) if(sd->fields[i].name&&!strcmp(sd->fields[i].name,n->s)) return sd->fields[i].type&&hir_scalar_word(sd->f',
+    ('hir_expr_tree', 51): 'i++) if(sd->fields[i].name&&!strcmp(sd->fields[i].name,n->s)) return sd->fields[i].type&&hir_arr_val_ok(sd->fi',
     ('hir_expr_tree', 60): 'if(float_truth_ok(NULL,expr_type_adt(n->cond),NULL) ||expr_has_cx_part(n->cond)) return 0;',
     ('hir_expr_tree', 61): 'if(!rt||!hir_scalar_word(rt)) return 0;',
     ('hir_expr_tree', 63): 'if(n->k!=N_BIN||!n->s) return 0;',
@@ -995,7 +995,8 @@ RELAX_SLICES = collections.OrderedDict([
     ("S6", ["hir_assign_stmt_ok#5.7", "hir_expr_tree#47.7"]),             # 成员基址是下标元素 arr[i].f
     ("S7", ["hir_expr_tree#64"]),                                          # 位运算与移位
     ("S8", ["hir_call_fast_ok#14.17", "hir_expr_tree#14.17", "hir_expr_tree#33.17", "hir_expr_tree#35.17",
-            "hir_expr_tree#51.17", "hir_decl_stmt_ok#9.17"]),             # 数组型成员 / 二维下标 / 局部数组初始化
+            "hir_expr_tree#51.17"]),                                       # 数组型成员 / 二维下标（#39/#42 两个数组基址站点 EXTRA 没记类型，真变体实测 +93）
+    ("ARRINIT", ["hir_decl_stmt_ok#9.17"]),                                # 局部数组初始化（ARRDECL）：用户裁决后置，不属于 S8 落地范围
     ("S9", ["hir_assign_stmt_ok#8", "hir_assign_stmt_ok#18", "hir_assign_stmt_ok#23", "hir_compound_val_ok#2"]),  # 值位置复合赋值
     ("S10", ["hir_call_fast_ok#7", "hir_call_fast_ok#9", "hir_call_fast_ok#16.2"]),  # 调用杂项（不含无原型被调方 = UNKNOWN）
 ])
