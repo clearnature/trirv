@@ -122,6 +122,9 @@ READONLY_PARAMS = {
     "hir_l3_width:d",
     "hir_l3_report:what",
     "hir_l3_scan_block:blk",
+    # W2.2-S10 新增两个查表助手（只读 name 入参；随全量门禁补登记）
+    "hir_fn_defined:name",
+    "hir_via_var_ok:name",
 }
 
 # 允许带 `Token *` 成员的结构体白名单：段表是**所有者**（段级 malloc/free），不是借用者。
