@@ -43,11 +43,28 @@
             Apple clang 21.0.0 重建）：输入 50 例，基线接受 49（拒绝 tests/corpus/declit_whitebox.c——旧基线
             编不了该语料，登记数 48 不变）、目标文件 49/49 逐字节相同、最终链接 4/4 相同（self 1,119,632 B）、
             ASan/UBSan 0；日志 tmp/envcheck/diffid_migrate/（不入库）。
+  92937f5   2026-12-21 因 DEF-LEX-ESCAPE-01（#107，词法层解字面量里的转义序列）修复前移。
+            迁移对照（旧基线 494443b 为基线、本笔为候选）：输入 53 例，基线接受 52（仍拒 tests/corpus/declit_whitebox.c），
+            目标文件相同 50 / 不同 2（self、cpp/c/tricpp.c），最终链接接受 4：相同 3 / 不同 1（self），ASan/UBSan 0。
+            两个不同输入的差异恰为修复面：受影响的字面量是 cc/declit.c:392 的 '\v' '\f'（经 unity 构建进 self）、
+            解码助手 lex_escape 自身的 7 个字符字面量、cpp/c/tricpp.c:106 的 "%s\x1f%s\x1f%d\n"——旧词法层把它们读成字母。
+            把这些字面量改写成数值（11 / 12、7 8 12 10 13 9 11、"\037"）后，旧基线与新编译器的产物逐字节相同
+            （对象 5,825,927 B、链接 1,156,845 B；tricpp.c 41,589 B），新编译器编数值写法 == 编原文。正确性由 lex_escape
+            四列锁 336 / 0（含自举列——第一版修复用 &0xff 截断，在 guest 上解错，是这一列钉住的）、L3 stage1 / stage2
+            固定点与电池 29 / 0 交叉验证。盘点 040648c 曾预判「输入集里没有这类转义、必须原样成立」，是错的，文档笔更正。
+            钩子事实：pre-commit（run_all_tests --fast）与 pre-push 全量都不跑 diffid，diffid 只在手跑的 tools/gate_fast.sh 第 ③ 类里；
+            基线只能指向已存在的提交，所以前移在实现笔之后另成一笔（先例 a96d2db → be87132 的顺序；这次没有 bypass 钩子——钩子本来就不跑 diffid；
+            若再出现「钩子被 diffid 挡住」的情形，应重新设计流程而不是 bypass）。
+            前移后实测：成立——输入 53 例、基线接受 52（仍拒 declit_whitebox.c，登记数 52 不动）、目标文件相同 52 / 不同 0、
+            最终链接 4 / 4 相同、ASan/UBSan 0（215 秒；基线从 92937f5 重建，c8e0020d3a29a758）。
+            重建顺带暴露本工具的一处潜伏缺陷：build_base() 原来按手写清单 BASE_FILES（外加可选的 declit.c）取文件，hir.c / hir.h / wide.h
+            并进 unity 之后清单没跟上，全靠 494443b 的缓存二进制才一直绿（2026-12-18 重指时记下的正是这个教训）；现在由 base_files()
+            在基线提交上现算 unity 闭包——对 494443b 与旧的手写清单逐项相同，对 92937f5 得 11 个文件。
 再前移的步骤：① 用旧基线跑一遍，候选 = 新基线提交的编译器，登记接受数下限（旧基线可链接但语义错也可前移）；
 ② 目标文件层「成立」才改 BASE_COMMIT，并把旧版已知链接差异及数字记进 docs/hard-gates.md G-DIFFID。
 
 退出码（用户 2026-12-13 指令：出错必须 RC ≠ 0，不许只在日志里打印一行而返回 0）：
-  0  全部成立：基线接受数 ≥ 登记（--expect，默认 51；2026-12-18 X1-T0b-1 前为 48）、最终链接接受数 ≥ 登记（--expect-link，默认 4）、
+  0  全部成立：基线接受数 ≥ 登记（--expect，默认见 main()；2026-12-18 X1-T0b-1 前为 48）、最终链接接受数 ≥ 登记（--expect-link，默认 4）、
      目标文件不同 0、最终链接不同 0、ASan/UBSan 报错 0；
   1  产物不同，或 ASan/UBSan 报错；
   2  没跑成 / 口径不全：参数缺失、ASan 二进制没传（这一段没实跑，不得记 0）、任一层接受数不足登记
@@ -76,10 +93,7 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
 OUT = _bootstrap.scratch("diffid")               # 进程专属目录：并发的两次 diffid 不互覆 b/n/a.trvo
 os.makedirs(OUT, exist_ok=True)                  # scratch() 只建父目录；产物写不出 = 基线「全拒」的假红（2026-12-13 实测）
 CACHE = os.path.join(ROOT, "tmp", "build_cache")
-BASE_COMMIT = "494443b"                 # 现行基线（基线史见模块说明）；2026-12-18 由孤儿 304ee8e 重指到改名后首个提交（同内容）
-BASE_FILES = ("cc/cc.c", "cc/arena.c", "cc/arena.h", "cc/type.c", "cc/type.h",
-              "cpp/c/port_host/stdckdint.h", "cpp/c/port/stdckdint.h")
-BASE_OPTIONAL_FILES = ("cc/declit.c",)  # 4347419 起 cc/cc.c 把精确字面量内核作为同一翻译单元包含
+BASE_COMMIT = "92937f5"                 # 现行基线（基线史见模块说明）；2026-12-21 因 DEF-LEX-ESCAPE-01（#107）前移；2026-12-18 由孤儿 304ee8e 重指到 494443b
 RUNTIME_UNITS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
                  ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"]))
 SAN_MARK = re.compile(r"AddressSanitizer|UndefinedBehaviorSanitizer|LeakSanitizer|runtime error:")
@@ -93,6 +107,30 @@ def git(*args):
     return subprocess.run(["git"] + list(args), cwd=ROOT, capture_output=True, check=True).stdout
 
 
+def base_files(commit):
+    """基线提交上 cc/cc.c 的 unity 闭包：引号 include 递归 + 仓库自带标准头的尖括号 include（cpp/c/port_host 下有同名文件的），
+    逐个从提交里读。不再手写清单：2026-12-18 重指到 494443b 时清单就与提交对不上过，只因缓存里有旧二进制才一直绿；
+    2026-12-21 前移到 92937f5 时缓存未命中，手写清单里没有后来并进 unity 的 hir.c / hir.h / declit.c / wide.h，重建当场失败。"""
+    files, todo = [], ["cc/cc.c"]
+    while todo:
+        f = todo.pop(0)
+        if f in files:
+            continue
+        r = subprocess.run(["git", "show", "%s:%s" % (commit, f)], cwd=ROOT, capture_output=True)
+        if r.returncode:
+            if f == "cc/cc.c":
+                sys.exit("diffid: 基线提交 %s 里没有 %s" % (commit[:7], f))
+            continue                               # 条件编译分支里不存在的 include
+        files.append(f)
+        text = r.stdout.decode("utf-8", "replace")
+        d = os.path.dirname(f)
+        incs = re.findall(r'^[ \t]*#[ \t]*include[ \t]*"([^"\n]+)"', text, re.M)
+        todo += [os.path.normpath(os.path.join(d, inc)).replace(os.sep, "/") for inc in incs]
+        # 尖括号 include 按仓库根下的 cpp/c/port_host 找（宿主列的入口；转发头再经引号 include 到实现）
+        todo += ["cpp/c/port_host/" + a for a in re.findall(r'^[ \t]*#[ \t]*include[ \t]*<([^>\n]+)>', text, re.M)]
+    return files
+
+
 def build_base():
     """从 BASE_COMMIT 的源码重建基线宿主编译器；内容寻址（完整提交号 + gcc 版本），已存在直接返回。"""
     commit = git("rev-parse", BASE_COMMIT + "^{commit}").decode().strip()
@@ -102,12 +140,7 @@ def build_base():
     if os.path.exists(exe):
         return exe
     src = os.path.join(CACHE, "diffid-base-src-" + commit[:7])
-    files = list(BASE_FILES)
-    for f in BASE_OPTIONAL_FILES:
-        present = subprocess.run(["git", "cat-file", "-e", "%s:%s" % (commit, f)],
-                                 cwd=ROOT, capture_output=True)
-        if present.returncode == 0:
-            files.append(f)
+    files = base_files(commit)
     for f in files:
         data = git("show", "%s:%s" % (commit, f))
         os.makedirs(os.path.dirname(os.path.join(src, f)), exist_ok=True)
