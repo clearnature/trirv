@@ -869,6 +869,42 @@ ASan 0（168 秒）；L3 固定点 PASS（337 秒，stage1 / stage2 电池各 29
 较 W4.1 的 20,542,131 +8,829 tryte，净增 49 行，没有跨台阶）。门禁口径（用户 2026-12-21 晚二次裁决）：开发期极简/定向、提交 `--no-verify`、
 累计攒批推送、推送不跑全量（`git push --no-verify`）、全量留里程碑——本片即按此办理（未跑全量、未跑 fast 钩子）。
 
+### S8 数组型成员 / 二维下标（2026-12-21；红锁 `40a448c`、实现 `48598f4`）
+
+范围按用户 2026-12-21 裁决：S8 = 值语境的数组型表达式与二维下标（§七表行「数组型成员、二维下标」）；**局部数组初始化（ARRDECL）与聚合体花括号初始化后置、不属本片**
+（§七「后置与不放宽」）。§十三 的重算表把 `hir_decl_stmt_ok#9.17` 也算进了 S8 规格（6 站点 +121）——落地时把它移出 S8（拆成后置规格 `ARRINIT`），S8 的落地范围是 5 站点；
+5 站点软放行上限 +93 与真变体 +93 一致。
+
+**真变体实测**（`tools/hir_fallback_survey.py --src` 对当前 HEAD 基线）：IR 路径 1,647 → 1,740，**翻转 +93**、反向丢失 0
+（`cc/*.c` 954 → 1,009、`cpp/c/*.c` 378 → 415、`tests/matrix` 55 → 56）；新翻转的 93 个函数两轨按函数逐字节相同
+（走 IR 的 1,740 个里相同 1,739 / 不同 1——那 1 个是既有白名单内差异 `decl_container_init`，不在新翻转里）。软放行规格里的 5 个站点
+（`hir_call_fast_ok#14.17`、`hir_expr_tree#14/#33/#35/#51.17`）之外，真变体还放行了两个 `EXTRA` 没记类型、软放行看不见的数组基址站点
+（`hir_expr_tree#39` 局部数组基 / `#42` 全局数组基）与 `hir_call_fast_ok` 的全局数组实参分支（`#16` 的 `return 0`），总数仍与 5 站点上限一致。
+
+准入 + 降低（`cc/cc.c` +43 / −14 行 → 20,741 行；sha16 `ad3e3590621dcc22`）：
+- 新助手 `hir_arr_val_ok(Type*)`：字标量，或元素本身是数组且 `type_base` 非空（按旧 `eval_r` 的退化规则：数组值 = 首地址，
+  参与指针算术时退化为 `ptr(元素)`）。它替换 `hir_call_fast_ok` 的局部/全局数组实参元素检查与 `hir_expr_tree` 的 N_VAR 局部数组退化、
+  N_DEREF、N_INDEX 元素、N_INDEX 局部与全局数组基址、N_MEMBER 字段类型检查（站点 call#14 与 expr_tree #14/#33/#35/#39/#42/#51）。
+  **返回个数与顺序守恒**——探针的 SITE / EXTRA 序号不漂移。
+- 取址判据 `hir_index_addr_ok`（S6 助手）与 `hr_index_addr` 收 `TY_ARRAY` 元素（`&a[i]` 行地址、二维行缩放）。
+- 降低侧（发射器不动）：N_DEREF 指向数组 → `H_BIN sub=-2`（rwcopy 包装，镜像 `addr_of` 的 N_DEREF）；N_INDEX 行数组 →
+  `H_INDEX` 地址 + `H_CONV NONE` 退化为 `ptr(元素)`；N_MEMBER 数组字段 → `H_MEMBER` 地址 + `H_CONV NONE` 退化为 `ptr(元素)`。
+- 探针/锁表随实现改：`ANCHOR` 六条文本更新（`hir_call_fast_ok#14`、`hir_expr_tree#33/#35/#42/#51`；#14/#39 的锚截断在 110 字符内未变）；
+  `RELAX_SLICES` 拆出后置的 `ARRINIT`（`hir_decl_stmt_ok#9.17`）；`tests/hir_survey_tool.py` 防真空下限按实测调低
+  （`MIN_FALLBACK` 340 → 300、`MIN_RELAX_FLIP` 90 → 60；小扫掠面 1,322 / 985 / 337 / 40，全片软放行一轮 76）；
+  `tests/hir_fallback.py` 的 `CALL_FAST` 锚与 `tests/hir_general_c.py` 的 `HOLE` 锚随文本更新；`tests/run_all_tests.py` 登记 `hir_arr_2d.py`。
+
+锁 `tests/hir_arr_2d.py`（红锁 `40a448c`；20 格 = 二维下标 8 + 数组型成员 6 + 指向数组的指针 6，宿主 clang / 模式 0 / IR 三列退出码实跑 + HIRFN 防真空）：
+HEAD 上 **100 PASS / 20 FAIL**（B 段 0/20：HIRFN f=0）；落地后 **120 PASS / 0 FAIL**；`--red` 三组九变异 **11 / 0**
+（准入收回 ×5、降低分支返回空 ×3、行退化类型错 ×1）。写锁时一处变异锚修正：`N_VAR` 局部数组退化退回那一条要与 N_INDEX 局部基址行区分
+（两行前缀缩进差 2 格，锚带前导换行）。
+
+落地后读数：探针 `--check` **2,280 函数 / IR 1,741（76.4%）/ 回退 539 / 裁决不一致 0**（+1 函数 = 新助手 `hir_arr_val_ok`，自己走 IR 路径）；
+`hir_dual` 1,141 / 0；`hir_general_c` 241 / 0 + `--red` 6 / 0（474 秒）；`hir_fallback` 439 / 0；`hir_arrdecay_arith` 1,032 / 0；
+`hir_survey_tool` 20 / 0；`selfhost_std_lock` 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（173 秒）；L3 固定点 PASS
+（350 秒，stage1 / stage2 电池各 29 / 0）；自举堆 **20,597,787 = 41.0%**（解析完成点 17,773,569 = 35.4%；较 S6 的 20,550,960 +46,827 tryte，
+净增 29 行，没有跨台阶）。门禁口径同 S6：开发期极简/定向、提交 `--no-verify`、累计攒批推送、推送不跑全量（`git push --no-verify`）、全量留里程碑。
+
 ## 十二、W2.2-S5 开工前的只读诊断（2026-12-21；未写红锁、未改 `cc/cc.c`）
 
 > 起因：S5 变体 what-if 只翻 **2** 个函数，§七表的「边际 +52」差了 26 倍。用户裁决：S5 停，交只读诊断（实测覆盖率核实 / S5 成本 /
