@@ -21,6 +21,14 @@ import struct
 import subprocess
 import sys
 import tempfile
+# 临时目录钉到仓库 tmp/sys_tmp：单独运行时也不往系统临时目录写（用户 2026-12-21 裁决；与 tests/_bootstrap.py 的钉同值）。
+_SYS_TMP = os.path.join(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")), "tmp", "sys_tmp")
+os.makedirs(_SYS_TMP, exist_ok=True)
+tempfile.tempdir = _SYS_TMP
+if os.name == "posix":
+    os.environ["TMPDIR"] = _SYS_TMP
+else:
+    os.environ["TMP"] = os.environ["TEMP"] = _SYS_TMP
 
 _PATH_BOOTSTRAP_ = 1
 import os as _os, sys as _sys

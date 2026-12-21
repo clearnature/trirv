@@ -821,7 +821,7 @@ IR 113 = 36.3%；`tests/matrix` 9 / 148 / 33 = 22.3%；`cc/*.c` 13 / 1,243 / 364
 钉到仓库 `tmp/sys_tmp/`；`tests/_build_cache.py` 跟着 import，所以凡拉起构建的套件都已钉；子进程（宿主编译器、Python 参考后端、git）经
 环境变量继承。187 处调用点一行没动。静态判据只要求「建临时文件的模块必须已钉」——新写的脚本漏了会被抓。
 
-**判据**：`tests/test_script_paths.py`（红锁 `b2757ce`、修复 `9c854c1`；修前 5 PASS / 11 FAIL，修后 16 / 0，`--red` 十二注入 12 / 12）：
+**判据**：`tests/test_script_paths.py`（红锁 `b2757ce`、修复 `9c854c1`；修前 5 PASS / 11 FAIL，修后 16 / 0；2026-12-21 维护项加 A5 / A6 后 **18 / 0**，`--red` 十二注入 12 / 12）：
 - **A 运行期钉**：子进程里环境变量先被指向仓库内的一个诱饵目录，`import _bootstrap`（或只 `import _build_cache`）之后 `tempfile` 的默认
   临时目录与 `TMPDIR` 都必须恰是 `tmp/sys_tmp`——不是诱饵、不是系统临时目录；孙进程继承；不带 `dir=` 的 `mkdtemp` 落在 `tmp/sys_tmp` 里。
 - **B 静态判据**（AST；范围 = 仓库全部受控 `.py`，`third_party` 除外，根目录符号链接按真身去重）：B1 建临时文件 / 目录或取 `tempfile`
@@ -832,6 +832,8 @@ IR 113 = 36.3%；`tests/matrix` 9 / 148 / 33 = 22.3%；`cc/*.c` 13 / 1,243 / 364
   证明确实会拦，拦下的目的地在仓库之外）：`unity_deps` 取变体树自带的转发头、树里没有才退回仓库的，主树闭包不变；
   `selfhost_heap.stage_sources` / `heap_phase_probe.stage_deps` / `hir_fallback_survey.stage` 在「只带 `cc/`、嵌在 `tmp/` 下三层」与
   「自带转发头」两种变体树上都不带 `../`、不逃出 scratch。
+- **A5 / A6（2026-12-21 维护项）**：`cc/cc_backend.py` 单独 import 也自钉（子进程测 `tempfile` 默认目录 == `tmp/sys_tmp`，诱饵不作数）；
+  `run_all_tests.sweep_sys_tmp` 只删 `tmp/sys_tmp` 里超 24h 的条目、留新鲜条目（合成目录实测）。
 - **D 钩子**：`.githooks/pre-push` 写全量日志之前先 `mkdir -p tmp`（干净检出的 worktree 没有 `tmp/`，段 42 因此误报过全量红）。
 
 **变体测量的一等选项**（取代原先的 scratch 包装脚本）：`python3 tests/selfhost_heap.py --src-root <变体树> --tag <名>`、
@@ -840,15 +842,15 @@ IR 113 = 36.3%；`tests/matrix` 9 / 148 / 33 = 22.3%；`cc/*.c` 13 / 1,243 / 364
 相位探针在变体树上 19 站点 / 124 事件 / 73 次 brk 增长，行号对账相符。
 
 **登记例外（不在本纪律内，如实列出）**：
-- `cc/cc_backend.py`（Python 参考后端）的 `mkdtemp(prefix="trvcc_")`：由测试拉起时（进程内 import 或子进程）继承钉；单独运行
-  `python3 cc/cc_backend.py` 时仍在系统临时目录（瞬态目录，用后即删）。要不要让它自己也钉，待用户裁决。
+- `cc/cc_backend.py`（Python 参考后端）：**已自钉**（2026-12-21 用户裁决）——import 时把 `tempfile.tempdir` 与 `TMPDIR` 钉到仓库
+  `tmp/sys_tmp`，单独运行也不再落系统临时目录；静态判据认不出自钉写法，仍登记在 `PIN_EXEMPT` 并注明，行为由 A5 子进程实测。
 - `cc/cc.c` 的 `/tmp/map.dump`、`/tmp/labs.dump`：编译器里的调试转储路径，不是测试脚本（L9 白名单存量）。
 
 **边界与读法**：
 - 这是纪律不是一票否决点：本套件红了按普通门禁红处理，不触发停手条款。
 - `tmp/sys_tmp/` 会积存（系统临时目录有操作系统定期清理，仓库 `tmp/` 没有）：快车道一轮实测从 19 项 / 88 KB 涨到 392 项 / 9.7 MB
-  （+373 项、约 9.6 MB）。自动清理没有做，待用户裁决（建议 `run_all_tests.py` 开跑前清掉超过一天的条目）；手动清：
-  `rm -rf tmp/sys_tmp`（下次 import 自动重建）。
+  （+373 项、约 9.6 MB）。**已做自动清理**（2026-12-21 用户裁决）：`run_all_tests.py` 每次开跑前 `sweep_sys_tmp()` 删超过 24 小时没动过的
+  条目（有删除时打印一行）；手动清：`rm -rf tmp/sys_tmp`（下次 import 自动重建）。
 - 沙箱实测（2026-12-21，手跑、不是门禁；`sandbox-exec` 只在 macOS 有）：拒绝写 `/private/var/folders` 与 `/private/tmp`，原先往系统
   临时目录写文件的 8 个套件（ISA 完整性 86 / 0、mbwc 22 / 0、cport lexer 144 恒等、parse 130 / 0、reject 130 / 0、cli 12 / 0、
   amp 22 / 0、本套件 16 / 0）全部 rc=0。

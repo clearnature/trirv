@@ -23,6 +23,7 @@
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -30,6 +31,39 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 PY = sys.executable or "python3"
+SYS_TMP_SWEEP_S = 86400     # tmp/sys_tmp 里超过 24 小时没动过的条目视为弃件（用户 2026-12-21 裁决：自动清理）
+
+
+def sweep_sys_tmp(base=None, max_age_s=SYS_TMP_SWEEP_S, now=None):
+    """删掉 tmp/sys_tmp 里超过 max_age_s 秒的条目（只动这一个目录；不跟随符号链接）；返回 (删除数, 释放字节, 剩余数)。"""
+    base = base or os.path.join(ROOT, "tmp", "sys_tmp")
+    if not os.path.isdir(base):
+        return 0, 0, 0
+    now = time.time() if now is None else now
+    removed = freed = 0
+    for name in os.listdir(base):
+        p = os.path.join(base, name)
+        try:
+            st = os.lstat(p)
+            if now - st.st_mtime < max_age_s:
+                continue
+            if os.path.isdir(p) and not os.path.islink(p):
+                size = 0
+                for dp, _, fns in os.walk(p):
+                    for fn in fns:
+                        try:
+                            size += os.lstat(os.path.join(dp, fn)).st_size
+                        except OSError:
+                            pass
+                shutil.rmtree(p, ignore_errors=True)
+            else:
+                size = st.st_size
+                os.remove(p)
+            removed += 1
+            freed += size
+        except OSError:
+            continue
+    return removed, freed, len(os.listdir(base))
 
 from _build_cache import sync_cc_bin  # noqa: E402（脚本目录 = tests/）
 
@@ -475,6 +509,9 @@ def main():
                     help="fuzz 套件种子：数字、random（CSPRNG 展开并追加到 "
                          "tmp/fuzz-seeds.log 供精确回放，ADR-29）")
     args = ap.parse_args()
+    sw = sweep_sys_tmp()
+    if sw[0] and not args.list:
+        print(f"  · tmp/sys_tmp 自动清理：删 {sw[0]} 个超 24h 弃件、释放 {sw[1]} 字节（余 {sw[2]} 个）")
     if args.fuzz_seed == "random":
         import secrets
         args.fuzz_seed = str(secrets.randbelow(1000000))

@@ -10,7 +10,8 @@
     仓库 tmp/ 下；子进程继承；不带 dir= 的 mkdtemp 落在仓库内。        → tests/_bootstrap.py
   B 静态判据（AST；范围 = 仓库全部受控 .py，third_party 除外，根目录符号链接按真身去重）：
     B1 凡创建临时文件 / 目录或取 tempfile 默认临时目录的模块必须已钉。登记的例外只有 cc/cc_backend.py
-       （Python 参考后端：由测试拉起时继承钉；单独运行时的瞬态目录用后即删）。
+       （Python 参考后端：**自钉**——import 时把 tempfile.tempdir 与 TMPDIR 钉到仓库 tmp/sys_tmp，用户 2026-12-21 裁决；
+       静态判据认不出自钉写法，登记为例外 + 由 A5 子进程实测钉的位置）。
     B2 不出现系统临时目录字面量（/tmp、/var/tmp、/private/tmp、/private/var/folders）与 os.path.expanduser。
        登记的「针」例外只有 selfhost_std_lock L9 白名单里的两条——它们是被检索的字符串，不是路径。
     两张登记表都对数据校验：条目必须仍然命中，否则本套件红（只减不增）。
@@ -32,6 +33,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 import _bootstrap
 
@@ -58,7 +60,7 @@ CREATORS = {"mkdtemp", "mkstemp", "mktemp", "NamedTemporaryFile", "TemporaryDire
 PIN_MODULES = {"_bootstrap", "_build_cache"}
 OUTSIDE = re.compile(r"^/(private/)?(var/)?tmp(/|$)|^/private/var/folders")
 PIN_EXEMPT = {
-    "cc/cc_backend.py": "Python 参考后端：由测试拉起时继承钉住的临时目录；单独运行时的瞬态目录用后即删",
+    "cc/cc_backend.py": "Python 参考后端：自钉——运行期把 tempfile.tempdir 与 TMPDIR 钉到仓库 tmp/sys_tmp（用户 2026-12-21 裁决）；静态判据认不出自钉写法，登记为例外并由 A5 子进程实测",
 }
 # 登记针：selfhost_std_lock L9 白名单里被检索的两个串——是数据、不是路径。拆开拼：本文件里若直接写出以 /tmp
 # 开头的字面量，B2 会扫到自己。
@@ -224,6 +226,28 @@ def run_runtime():
             and made.startswith(os.path.realpath(ROOT) + os.sep) and not os.path.exists(made))
     check("A4 不带 dir= 的 mkdtemp 落在仓库的 sys_tmp 里（不是诱饵、且已清掉）", good,
           (rc, out[:1], err) if not good else made)
+    rc, out, err = child("import os, sys\nsys.path.insert(0, %r)\nimport cc_backend, tempfile\nprint(%s)\n"
+                         % (os.path.join(ROOT, "cc"), GETTEMPDIR))
+    got = os.path.realpath(out[0]) if rc == 0 and len(out) >= 1 and out[0].strip() else ""
+    ok5 = bool(got) and want is not None and got == os.path.realpath(want)
+    check("A5 cc/cc_backend.py 单独 import 也自钉：tempfile 默认目录落在仓库 sys_tmp（诱饵不作数）", ok5,
+          (rc, out[:1], err) if not ok5 else got)
+    # A6：tmp/sys_tmp 自动清理（run_all_tests.sweep_sys_tmp，用户 2026-12-21 裁决）只删超龄条目、留新鲜条目
+    import run_all_tests as _rat
+    d = os.path.join(ROOT, "tmp", "sys_tmp_sweeptest_%d" % os.getpid())
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    now = time.time()
+    old, new = os.path.join(d, "old.txt"), os.path.join(d, "new.txt")
+    with open(old, "w") as fh:
+        fh.write("old")
+    with open(new, "w") as fh:
+        fh.write("new")
+    os.utime(old, (now - 90000, now - 90000))
+    rm, fr, left = _rat.sweep_sys_tmp(d, 86400, now=now)
+    ok6 = rm == 1 and left == 1 and fr == 3 and not os.path.exists(old) and os.path.exists(new)
+    check("A6 tmp/sys_tmp 自动清理（sweep_sys_tmp）：只删超 24h 的条目、留新鲜条目", ok6, (rm, fr, left))
+    shutil.rmtree(d, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- C. 写守卫
