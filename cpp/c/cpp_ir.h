@@ -18,7 +18,7 @@
 
 enum { IR_MAXPARAMS = 32,
     IR_MAXSLOTS = 96,
-    IR_MAXARGS = 16,
+    IR_MAXARGS = 64,
     IR_MAXFRAMES = 96 };
 
 typedef struct {

@@ -96,6 +96,20 @@ CV_REF = (CN + "int f(C& c) { int r = (c.n += 2); return r; }\n"
           "int main() { C c; c.n = 1; return f(c) + c.n; }\n")
 RECV = "class C { public: int n() { return 3; } };\n"
 
+def _many_free(n):
+    # 只声明不定义：定义会让生产者先在「形参数超限」失败（IR_MAXPARAMS=32），到不了调用门禁。
+    ps = ", ".join("int a%d" % i for i in range(n))
+    args = ", ".join(str(i + 1) for i in range(n))
+    return 'extern "C" int f(%s);\nint main() { return f(%s); }\n' % (ps, args)
+
+
+def _many_ctor(n):
+    ps = ", ".join("int a%d" % i for i in range(n))
+    args = ", ".join(str(i + 1) for i in range(n))
+    return ("class K { public: K(%s); };\n"
+            "int main() { K k(%s); return 0; }\n" % (ps, args))
+
+
 # ---------------------------------------------------------------- NEG：reason → (备注, [用例])
 NEG = {
     "&引用变量（&*p 的 rwcopy 形态，装载器不收）": ("ir_gate_addr", [
@@ -106,15 +120,16 @@ NEG = {
          "addr_local")]),
     # W2.2-S9：原触发源 (p = p) 已随值位置普通赋值放行；改用「9 实参调用结果作箭头成员基址」
     # （内层 ir_gate_expr 先拒，外层成员基址条款给最终理由）。
+    # W2.2-S10：9 实参本身已放行；保留「外层覆盖成成员基址表达式」的负例——第 9 个实参用门禁仍拒的 6 ^ 3。
     "成员基址表达式": ("ir_gate_addr / ir_gate_expr 的箭头成员基址 / g_assign_form", [
         ("取地址 &(getp(9 实参)->n)",
          "class C { public: int n; };\n"
          "C* getp(int a, int b, int c, int d, int e, int g, int h, int i, int j) { return 0; }\n"
-         "int main() { C c; int* q = &(getp(1, 2, 3, 4, 5, 6, 7, 8, 9)->n); return *q; }\n", "arrow_member"),
+         "int main() { C c; int* q = &(getp(1, 2, 3, 4, 5, 6, 7, 8, 6 ^ 3)->n); return *q; }\n", "arrow_member"),
         ("值读 getp(9 实参)->n",
          "class C { public: int n; };\n"
          "C* getp(int a, int b, int c, int d, int e, int g, int h, int i, int j) { return 0; }\n"
-         "int main() { C c; return getp(1, 2, 3, 4, 5, 6, 7, 8, 9)->n; }\n", "arrow_member")]),
+         "int main() { C c; return getp(1, 2, 3, 4, 5, 6, 7, 8, 6 ^ 3)->n; }\n", "arrow_member")]),
     "点号成员的基址不是局部对象": ("ir_gate_addr / ir_gate_expr / g_assign_form 三处", [
         ("值读 (*p).n", DOT_DEREF % ("", "(*p).n"), "arrow_member"),
         ("取地址 &(*p).n", DOT_DEREF % ("int* q = &(*p).n;", "*q"), "arrow_member"),
@@ -170,13 +185,10 @@ NEG = {
     "取地址实参": ("ir_gate_args 的 BIND_ADDR", [
         ("inc(*p)（引用形参）", "void inc(int& r) { r = r + 1; }\n"
          "int main() { int x = 1; int* p = &x; inc(*p); return x; }\n", "ref_param")]),
-    "实参多于 8 个（寄存器窗口）": ("ir_gate_call（函数 + this）/ ir_gate_call_shape（构造）两处", [
-        ("9 实参自由函数", "int f(int a, int b, int c, int d, int e, int g, int h, int i, int j) "
-         "{ return a + b + c + d + e + g + h + i + j; }\n"
-         "int main() { return f(1, 2, 3, 4, 5, 6, 7, 8, 9); }\n", "args8_free"),
-        ("8 实参构造（+ this）", "class K { public: K(int a, int b, int c, int d, int e, int g, int h, int i) "
-         "{ s = a + b + c + d + e + g + h + i; } int s; };\n"
-         "int main() { K k(1, 2, 3, 4, 5, 6, 7, 8); return k.s; }\n", "args8_ctor")]),
+    "实参多于 64 个（本批实参表上限）": ("ir_gate_call（函数 + this）/ ir_gate_call_shape（构造）两处；"
+        "W2.2-S10 沿 IR_MAXARGS / 装载器把上限从 8 放宽到 64", [
+        ("65 实参自由函数", _many_free(65), "args8_free"),
+        ("64 实参构造（+ this）", _many_ctor(64), "args8_ctor")]),
     "接收者形态": ("ir_gate_call → g_recv", [
         ("getp()->n()（自由函数结果）", RECV + "C* getp() { C* p = new C(); return p; }\n"
          "int main() { return getp()->n(); }\n", "recv_chain"),
@@ -191,7 +203,7 @@ NEG = {
     "解引用的指针表达式": ("g_assign_form LVK_DEREF 的基址", [
         ("*getp(9 实参) = 5",
          "int* getp(int a, int b, int c, int d, int e, int g, int h, int i, int j) { return 0; }\n"
-         "int main() { *getp(1, 2, 3, 4, 5, 6, 7, 8, 9) = 5; return 0; }\n", "assign_deref")]),
+         "int main() { *getp(1, 2, 3, 4, 5, 6, 7, 8, 6 ^ 3) = 5; return 0; }\n", "assign_deref")]),
     "++/-- 的左值是解引用": ("ir_gate_incdec", [
         ("(*p)++", "void bump(int* p) { (*p)++; }\nint main() { int x = 1; bump(&x); return x; }\n",
          "incdec_local")]),
@@ -200,7 +212,7 @@ NEG = {
     # W2.2-S9：原触发源 (p = p) 已放行；改用 9 实参调用结果作箭头成员基址的 ++。
     "++/-- 的成员基址表达式": ("ir_gate_incdec 的箭头基址", [
         ("getp(9 实参)->n++", CN + "C* getp(int a, int b, int c, int d, int e, int g, int h, int i, int j) { return 0; }\n"
-         "int main() { C c; c.n = 1; getp(1, 2, 3, 4, 5, 6, 7, 8, 9)->n++; return c.n; }\n",
+         "int main() { C c; c.n = 1; getp(1, 2, 3, 4, 5, 6, 7, 8, 6 ^ 3)->n++; return c.n; }\n",
          "incdec_arrow")]),
     "非 void 函数的空 return": ("ir_gate_return", [
         ("int main() { return; }", "int main() { return; }\n", "void_ret")]),

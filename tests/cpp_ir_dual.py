@@ -25,8 +25,9 @@
      - 生产者越界，三组，同一份源码 mode 0 必须能降级（否则负例是假的），mode 1 必须非零失败且不留下
        .c/.hir（禁止静默回退 C 文本）：
        OUT_OF_SCOPE   T0 之外的形态（异常、类类型成员、拷贝构造的初始化……），生产者自己不降；
-       GATE_FALLBACK  C 前端会回退旧路径的形态（bool 的 ++、9 个实参、值位置的成员复合赋值……——
-                      W2.2-S9 起成员/解引用/引用的复合赋值与值位置普通赋值已放行迁入正例表）——裁决器必须报出回退函数。
+       GATE_FALLBACK  C 前端会回退旧路径的形态（bool 的 ++、值位置的成员复合赋值……——
+                      W2.2-S9 起成员/解引用/引用的复合赋值与值位置普通赋值已放行、W2.2-S10 起 9/32 实参调用
+                      已放行迁入正例表，门禁 / 生产者 / 装载器同步 64）——裁决器必须报出回退函数。
                       这些形态在加门禁之前被生产者接受，其中 9 类两轨字节不同（p++ 还是错编：步长没缩放）；
        GATE_STRICTER  写明的从严项：C 前端不回退，但 --hir 装载器的校验或本批节点集不收——聚合体赋值
                       （H_S_COPY）、指针比较 / 指针作条件 / 指针作逻辑操作数（hir_verify T4/T9/T2）、
@@ -748,6 +749,18 @@ SYNTH += [
      18, 6, 50),
 ]
 
+# W2.2-S10（2026-12-21）：实参与形参上限放宽到 64 后的 X1 正例——9 实参（门禁旧 8 窗口迁移）与 32 实参
+# （IR_MAXARGS / 装载器 H_CALL 数组 64 后的 32 形参 / 32 实参路径）。exit 手算：1+..+9=45；1+..+32=528≡16 (mod 256)。
+# fns/nodes 为实测（两轨逐字节相同）。
+SYNTH += [
+    ("9 个实参的调用（S10）", "int f(int a, int b, int c, int d, int e, int g, int h, int i, int j) {"
+     " return a + b + c + d + e + g + h + i + j; }\n"
+     "int main() { return f(1, 2, 3, 4, 5, 6, 7, 8, 9); }\n", 45, 2, 30),
+    ("32 个实参的调用（S10）", "int f(%s) { return %s; }\nint main() { return f(%s); }\n" % (
+        ", ".join("int a%d" % i for i in range(32)), " + ".join("a%d" % i for i in range(32)),
+        ", ".join(str(i + 1) for i in range(32))), 16, 2, 99),
+]
+
 OUT_OF_SCOPE = [
     ("try/catch", "int main() { try { return 1; } catch (...) { return 2; } }"),
             ("拷贝构造的初始化", "class V { public: int x; };\nint main() { V a; a.x = 3; V b = a; return b.x; }"),
@@ -770,9 +783,8 @@ GATE_FALLBACK = [
     # DEF-HIR-ASSIGN-HOLE-01（①，2026-12-18）：基址不是变量名的成员复合赋值在 S9 前与门禁一致拒绝；
     # S9 起两边一致放行（已迁入正例表）。
     ("bool 局部的 ++", "int main() { bool b = true; b++; return b; }"),
-    ("9 个实参的调用 ★", "int f(int a, int b, int c, int d, int e, int g, int h, int i, int j) {"
-                           " return a + b + c + d + e + g + h + i + j; }\n"
-                           "int main() { return f(1, 2, 3, 4, 5, 6, 7, 8, 9); }"),
+    # W2.2-S10 迁出「9 个实参的调用」：C 前端 hir_call_fast_ok#9 上限 8→64、H_CALL 发射器 nreg/慢路径参数块
+    # 镜像（sret 占 a0 窗口 7）、X1 门禁 / IR_MAXARGS / 装载器同步 64 后，9 实参与 32 实参已入正例表。
     # DEF-X1-GATE-CVALMEMBER-01（机制② 判据枚举核出，2026-12-20）：成员左值的值位置复合赋值——门禁此前把
     # NK_MEMBER 交给 g_value，成员名查不到帧槽被当成全局放行，但 C 前端对这种降级 C 回退（HIRFN 0），
     # 两轨字节相同只是巧合。箭头 / 点号 / 引用形参三种接收者写法同一形态。

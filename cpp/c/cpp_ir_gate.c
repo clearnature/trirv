@@ -8,7 +8,7 @@
  * 判据按降级后的 C 形态表述（左值是局部 / 全局 / 成员 / 解引用，字面量是否非负……），镜像对象是
  * cc/cc.c 的一族准入选件：
  *   ir_gate_expr       hir_expr_tree      值语境的表达式树
- *   ir_gate_call       hir_call_fast_ok   调用：直接命名、实参 ≤ 8、字标量签名
+ *   ir_gate_call       hir_call_fast_ok   调用：直接命名、实参 ≤ 64、字标量签名
  *   ir_gate_assign     hir_assign_stmt_ok + hir_self_update_ok
  *                      赋值语句。复合赋值在 C 里展开成右值 BIN 且左因子与左值是同一节点，
  *                      局部变量上因此走 self-update 判据（收 x ± leaf-ok 字面量与 x ± 不提到 x 的表达式）
@@ -760,7 +760,7 @@ int ir_gate_call(IrFn *f, Node *e) {
     for (Node *a = e->items; a; a = a->next) {
         n++;
     }
-    G_REQ(n + has_recv <= 8, "实参多于 8 个（寄存器窗口）");
+    G_REQ(n + has_recv <= 64, "实参多于 64 个（本批实参表上限）");
     rt = e->sty ? (ctype_is_ref(e->sty) ? ctype_pointee(e->sty) : e->sty) : ctype_void();
     /* 聚合体 ABI 批 C：聚合返回放行（sret——调用方帧内缓冲 + 被调写回 *buf） */
     G_REQ(g_kind(rt) == TY_VOID || g_scalar(rt) || g_aggregate(rt),
@@ -809,7 +809,7 @@ int ir_gate_ctor_args(IrFn *f, Node *items, Node *sig) {
             G_REQ(ir_gate_expr(f, a), "调用实参");
         }
     }
-    G_REQ(n <= 8, "实参多于 8 个（寄存器窗口）");
+    G_REQ(n <= 64, "实参多于 64 个（本批实参表上限）");
     return 1;
 }
 

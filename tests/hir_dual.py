@@ -104,8 +104,9 @@ CASES = [
     # 值的验证在 tests/hir_variadic_call.py（24 种出现位置，VM 实跑三列）；这里只钉「走 IR 路径 + 两轨逐字节相同」。
     ("call_variadic", "int v(int a, ...);\nint f(void){ return v(1, 2); }\n"
                       "int main(void){ return f(); }\n", True),
+    # W2.2-S10 改判启用：函数指针变量裸名调用（via_var）走间接通道（H_CALL sub=1）
     ("call_fptr_fallback", "int (*p)(void);\nint f(void){ return p(); }\n"
-                           "int main(void){ return f(); }\n", False),
+                           "int main(void){ return f(); }\n", True),
     # F3-a 第十片 CHAR-BOOL 改判启用（char 返回走 mod 243，call 不走 A0_DIRECT）
     ("call_char_ret", "char c(void){ return 5; }\nint f(void){ return c(); }\n"
                      "int main(void){ return f(); }\n", True),
@@ -775,9 +776,9 @@ CASES = [
     ("indirect_ptr_call", "int h(int x){ return x + 1; }\n"
                           "int f(void){ int (*p)(int) = h; return (*p)(3); }\n"
                           "int main(void){ return 0; }\n", True),
-    # 回退对照：裸函数指针变量调用 p()（via_var 形态）与目标含调用仍走旧路径
+    # W2.2-S10 改判启用：裸函数指针变量调用 p()（via_var 形态）走间接通道；目标含调用仍走旧路径
     ("indirect_via_var_fallback", "int (*p)(void);\nint f(void){ return p(); }\n"
-                                  "int main(void){ return f(); }\n", False),
+                                  "int main(void){ return f(); }\n", True),
     # F3-a 第二十一片 TERNARY：表达式位置的三目 cond ? a : b（值语境，两臂同整型）
     ("ternary_int", "int f(int c){ return c ? 3 : 7; }\nint main(void){ return 0; }\n", True),
     ("ternary_bool_cond", "int f(bool flag){ return flag ? 1 : 0; }\nint main(void){ return 0; }\n", True),
