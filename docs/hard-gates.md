@@ -48,6 +48,7 @@
 | G-TRAMPO-LO | 压缩 TRV2 跳板低段可重写 | M3.5 | 已落地（DEF-TRAMPO-LO-01；T6–T8 + M3） | `cc_trampo.py`、I-30、`ARCH-TRAMPO-PREFLIGHT.md`、账本 117 |
 | G-DIFFID | 差分恒等（两层 + ASan/UBSan 列，接受数有下限） | M2-3b 起每批 | **已落地**（`tools/diffid.py`：rc 0/1/2；故障注入 9/9；基线 2026-12-13 由 `2e3241b` → `789253c` → `4347419` → `a96d2db` → `bc25c21`；2026-12-14 因窄化收敛（M3-04）前移到 `304ee8e`（对象 43 同/5 异、链接 2/2、ASan 0；5 个变化输入都含窄化站点，无站点者逐字节不变）；2026-12-18 由孤儿 `304ee8e` 重指到同内容提交 `494443b`（迁移对照 49/49 + 4/4 全同、ASan 0）；2026-12-21 因 DEF-LEX-ESCAPE-01（#107）前移到 `92937f5`（对象 50 同 / 2 异、链接 3 同 / 1 异、ASan 0；两个变化输入的差异恰为修复面；前移后 52/52 + 4/4）；基线文件清单同日起由 `base_files()` 在基线提交上现算；迁移证据见本节末） | 本页「持续：差分恒等」 |
 | G-HIR-DUALTRACK | 一般 C 双轨常态门禁：编译器自身源码与语料在 `TRV_HIR_EXPR=0` / `=1` 两轨上 0 崩、0 错编、`HIRFB` 归零、覆盖率棘轮 | 持续（Wave 1 W1.6，2026-12-20 六波次计划） | **已落地**（`tests/hir_general_c.py` 241/0、`--red` 6/0；扫掠 128 份、模式 0 可编 114 份 / 2,273 函数（2026-12-21 W2.2-S4 之后）：两轨逐字节相同 113 + 白名单内差异 1、IR 路径 1,528 = 67.2%、HIRFB 0、棘轮下限 67.1%；快车道 + 全量车道，约 70 秒） | 本页「持续：一般 C 双轨常态门禁」；[审核页](arch/m3-m4-completion-audit.md) §十一 W1.6 |
+| G-SCRIPT-PATHS | 测试脚本路径纪律：仓库内的脚本不往仓库外写文件——草稿落仓库 `tmp/`（变体测量落变体树自己的 `tmp/`）、命令行与落位路径不带 `../` | 持续（2026-12-21 用户裁决）；**纪律，不是一票否决点** | **已落地**（`tests/test_script_paths.py`：修前 5 PASS / 11 FAIL → 修后 16 / 0，`--red` 十二注入 12 / 12；快车道 + 全量车道，约 2 秒；一处钉——`tests/_bootstrap.py` 把 `tempfile` 与 `TMPDIR` 钉到 `tmp/sys_tmp/`，187 处不带 `dir=` 的调用点一行没动） | 本页「持续：测试脚本路径纪律」；[案例页 §五](arch/heap-cliff-case-study.md) |
 
 ## M3
 
@@ -797,3 +798,50 @@ IR 113 = 36.3%；`tests/matrix` 9 / 148 / 33 = 22.3%；`cc/*.c` 13 / 1,243 / 364
 ④ 假条目判 XPASS）；经测试表入口 `python3 tests/run_all_tests.py --only hir_general_c`：合计 1 套 67.7 秒 PASS 1 / FAIL 0。
 首跑 220 / 5 的 5 个红都是诊断判据写宽（不分大小写的 `error|internal|warning` 命中裁决行里的函数名
 `type_error` / `lex_error` / `sema_error`，以及语料自带的 `#warning`），改成第 3 条的差集口径后转绿——不是编译器的缺陷。
+
+## 持续：测试脚本路径纪律（G-SCRIPT-PATHS，2026-12-21 用户裁决；纪律，不是一票否决点）
+
+**规则**：仓库内的脚本不往仓库外写文件。草稿一律落在仓库 `tmp/` 下（变体测量的草稿落在变体树自己的 `tmp/` 里）；命令行与落位路径不带 `../`。
+
+**为什么单列**：2026-12-21 做堆台阶的变体二分（[案例页](arch/heap-cliff-case-study.md)）时，`tests/selfhost_heap.py` 按入口所在目录算依赖的
+相对路径，变体树比 `cc/` 深，`<stdckdint.h>` 转发头的落位路径带出 `../`，在仓库之外建了目录（已清理）。同一次盘点（AST；受控 `.py`
+路径 359 个，含 6 个根目录符号链接，真身 353 个）：64 个脚本建临时文件、219 处调用，其中 **187 处不带 `dir=`——全落系统临时目录**；另有
+显式系统路径 `tools/probe_selfhost.py` 三处、`bench/` 三个脚本六处。`selfhost_std_lock` 的 L9 只查 `/tmp`、`/var/tmp`、`gettempdir(` 三种
+字面量，拦不住不带 `dir=` 的调用。
+
+**做法：一处钉，不逐处补 `dir=`**。`tests/_bootstrap.py` 在 import 时把 `tempfile.tempdir` 与环境变量 `TMPDIR`（非 POSIX 是 `TMP` / `TEMP`）
+钉到仓库 `tmp/sys_tmp/`；`tests/_build_cache.py` 跟着 import，所以凡拉起构建的套件都已钉；子进程（宿主编译器、Python 参考后端、git）经
+环境变量继承。187 处调用点一行没动。静态判据只要求「建临时文件的模块必须已钉」——新写的脚本漏了会被抓。
+
+**判据**：`tests/test_script_paths.py`（红锁 `b2757ce`、修复 `9c854c1`；修前 5 PASS / 11 FAIL，修后 16 / 0，`--red` 十二注入 12 / 12）：
+- **A 运行期钉**：子进程里环境变量先被指向仓库内的一个诱饵目录，`import _bootstrap`（或只 `import _build_cache`）之后 `tempfile` 的默认
+  临时目录与 `TMPDIR` 都必须恰是 `tmp/sys_tmp`——不是诱饵、不是系统临时目录；孙进程继承；不带 `dir=` 的 `mkdtemp` 落在 `tmp/sys_tmp` 里。
+- **B 静态判据**（AST；范围 = 仓库全部受控 `.py`，`third_party` 除外，根目录符号链接按真身去重）：B1 建临时文件 / 目录或取 `tempfile`
+  默认临时目录的模块必须已钉；B2 不出现系统临时目录字面量（`/tmp`、`/var/tmp`、`/private/tmp`、`/private/var/folders`）与
+  `os.path.expanduser`。两张登记表都对数据校验、只减不增：例外表 `PIN_EXEMPT`（条目必须仍有临时文件调用）、登记针 `NEEDLE_ALLOW`
+  （L9 白名单里被检索的两个串，针必须仍在）。
+- **C 落位不逃逸**（写守卫：`sys.addaudithook` 在动作发生之前拦下允许范围之外的写——拦下即什么都没建；守卫自己先用修前的落位写法
+  证明确实会拦，拦下的目的地在仓库之外）：`unity_deps` 取变体树自带的转发头、树里没有才退回仓库的，主树闭包不变；
+  `selfhost_heap.stage_sources` / `heap_phase_probe.stage_deps` / `hir_fallback_survey.stage` 在「只带 `cc/`、嵌在 `tmp/` 下三层」与
+  「自带转发头」两种变体树上都不带 `../`、不逃出 scratch。
+- **D 钩子**：`.githooks/pre-push` 写全量日志之前先 `mkdir -p tmp`（干净检出的 worktree 没有 `tmp/`，段 42 因此误报过全量红）。
+
+**变体测量的一等选项**（取代原先的 scratch 包装脚本）：`python3 tests/selfhost_heap.py --src-root <变体树> --tag <名>`、
+`python3 tools/heap_phase_probe.py --src-root <变体树> --tag <名>`。变体树只需带 `cc/`、须在仓库内；草稿落它自己的 `tmp/`。实测
+（2026-12-21）：同一份源码在主树默认口径与「嵌在 `tmp/` 下三层、只带 `cc/`」的变体树上，自举堆峰值都是 **23,676,183 = 47.1%**；
+相位探针在变体树上 19 站点 / 124 事件 / 73 次 brk 增长，行号对账相符。
+
+**登记例外（不在本纪律内，如实列出）**：
+- `cc/cc_backend.py`（Python 参考后端）的 `mkdtemp(prefix="trvcc_")`：由测试拉起时（进程内 import 或子进程）继承钉；单独运行
+  `python3 cc/cc_backend.py` 时仍在系统临时目录（瞬态目录，用后即删）。要不要让它自己也钉，待用户裁决。
+- `cc/cc.c` 的 `/tmp/map.dump`、`/tmp/labs.dump`：编译器里的调试转储路径，不是测试脚本（L9 白名单存量）。
+
+**边界与读法**：
+- 这是纪律不是一票否决点：本套件红了按普通门禁红处理，不触发停手条款。
+- `tmp/sys_tmp/` 会积存（系统临时目录有操作系统定期清理，仓库 `tmp/` 没有）：快车道一轮实测从 19 项 / 88 KB 涨到 392 项 / 9.7 MB
+  （+373 项、约 9.6 MB）。自动清理没有做，待用户裁决（建议 `run_all_tests.py` 开跑前清掉超过一天的条目）；手动清：
+  `rm -rf tmp/sys_tmp`（下次 import 自动重建）。
+- 沙箱实测（2026-12-21，手跑、不是门禁；`sandbox-exec` 只在 macOS 有）：拒绝写 `/private/var/folders` 与 `/private/tmp`，原先往系统
+  临时目录写文件的 8 个套件（ISA 完整性 86 / 0、mbwc 22 / 0、cport lexer 144 恒等、parse 130 / 0、reject 130 / 0、cli 12 / 0、
+  amp 22 / 0、本套件 16 / 0）全部 rc=0。
+- 修复笔的 pre-commit 快车道：238 套 401.0s：PASS 238 / FAIL 0（套数 237 → 238，新增本套件；日志 `tmp/x1gateneg/w29/commit_fix_hook.log`，gitignore）。

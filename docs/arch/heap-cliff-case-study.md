@@ -76,9 +76,15 @@
 ## 五、方法备忘
 
 - `tools/heap_phase_probe.py --input <cc.c>`：被编译输入换成指定文件，插桩编译器仍是 `cc/cc.c`。
-- 变体树要自带 `cpp/c/port*/stdckdint.h` 并覆盖 `_build_cache.PORT_HOST_DIR`：`tests/selfhost_heap.py` 按入口文件所在目录算依赖的相对路径，
-  变体树比 `cc/` 深时 `<stdckdint.h>` 的转发头会把路径引到仓库之外（2026-12-21 实测在仓库外建过目录，已清理；修法与护栏排在紧随其后的路径健壮性笔）。
-- 变体的 scratch 彼此独立（`selfhost_heap_<名>`），7 个并行约 7.5 分钟；相位探针的 scratch 用 `--input` 时落在主树 `tmp/heap_phase_<标签>/`。
+- 变体测量现在有一等选项（2026-12-21 补充约束二之后）：`python3 tests/selfhost_heap.py --src-root <变体树> --tag <名>`、
+  `python3 tools/heap_phase_probe.py --src-root <变体树> --tag <名>`。变体树只需带 `cc/`，须在仓库内；草稿落在它自己的
+  `tmp/selfhost_heap_<名>/`、`tmp/heap_phase_<名>/`。不必再自带 `cpp/c/port*/stdckdint.h`、也不必覆盖 `_build_cache.PORT_HOST_DIR`
+  ——`unity_deps` 先看变体树里有没有转发头，没有才退回仓库的；落位路径不带 `../`。第二节的表是修之前用 scratch 包装脚本
+  （`tmp/x1gateneg/w27/heapvar.py`：改 `selfhost_heap.SRC` 与 `PORT_HOST_DIR`）驱动的，口径相同——变体的插桩编译器编译变体的 `cc.c`。
+  修前按入口文件所在目录算依赖的相对路径，变体树比 `cc/` 深时转发头的落位在仓库之外建过目录（已清理）；护栏是
+  `tests/test_script_paths.py`，在写守卫下验这一段（[hard-gates「测试脚本路径纪律」](../hard-gates.md)）。
+- 变体的 scratch 彼此独立（`--tag`），7 个并行约 7.5 分钟。同一份源码经 `--src-root`（嵌在 `tmp/` 下三层、只带 `cc/`）与在主树默认口径下
+  测，峰值都是 23,676,183——解析完成那一步差 72 tryte，是输入路径长度不同（与第二节「对比要在同一口径下做」同一件事）。
 - 表先对已知站点再信：`add_label` / `assemble_all` 的行号随源码变，比较时按函数名配对，不按 `文件:行`。
 
 ## 六、对 W4.1 的含义（只列靶子，方案由 RFC 评审定）
