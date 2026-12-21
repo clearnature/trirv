@@ -11,10 +11,5 @@
 #       （回到相同 = XPASS，条目必须撤销）。
 version: 1
 entries: []
-- id: HIR-DUAL-01
-  file: cc/cc.c
-  function: decl_container_init
-  reason: 等价常量物化——sizeof(char*)*64（= 576）：模式 0 发倍增链，IR 路径发 MUL；四条 malloc 的实参值与调用次序两轨一致
-  evidence: 2026-12-20 只读排查（W1.1）按基本块对齐判定等价；本门禁按函数切块比较（cc.c 两轨 948 个函数、前导段逐字节相同，只有这个函数不同）+ VM 值探针（四条数组 × 64 槽全部写入再读回）
-  registered_by: W1.6（2026-12-20）
-  date: 2026-12-20
+# HIR-DUAL-01（cc/cc.c::decl_container_init）已于 W2.2-S17 撤销：H_CONST sub=-1 的 sizeof 折叠常量
+# 作乘数时补 legacy mul_const_into 削减，两轨已逐字节相同（XPASS → 移出白名单）。

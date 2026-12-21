@@ -296,6 +296,10 @@ int hir_selftest(void);
  * （CONST 的值、H_SYM 的加数；HirWord 符号单列，装载时拆符号位）；slot 不适用时写 -1。
  * 私有编码（与 C 前端 hir_tree_lower 一致，仅借用既有字段/枚举，不扩节点）：
  *   H_S_STORE.sub=1   地址来自解引用值（否则按局部/全局/成员地址分支）
+ *   H_S_STORE.sub=2   C 前端本地初始化：直落绝对帧偏移标量存（u.slot=偏移，ty=元素类型）
+ *   H_S_STORE.sub=3   C 前端本地初始化：整对象逐 byte 清零（a=H_FRAME）
+ *   H_S_STORE.sub=4   C 前端本地初始化：char 数组字符串拷入（b=H_SYM 串，ty=数组，u.slot=偏移，quals=串长）
+ *   H_S_STORE.sub=5   C 前端本地初始化：聚合体整块拷贝到帧偏移（u.slot=偏移，ty=聚合类型）
  *   H_S_STORE.c 非空  声明初始化标记（赋值语句为 NULL；非空值取局部节点）
  *   H_S_EVAL.sub=1/2  语句位置前置/后置 ++--；u.slot=±1 步长（弃值求值 sub=0、slot=-1）
  *   H_CONST.sub=-1    sizeof 折叠（发射器不走常量缓存快路径）

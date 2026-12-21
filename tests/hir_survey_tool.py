@@ -38,7 +38,7 @@ import hir_fallback_survey as T  # noqa: E402
 
 HEAVY = "cc.c"                                         # cc/cc.c：单次编译约 28 秒，不进常态锁
 KNOWN_SKIP = 14                                        # 模式 0 就编不了的文件数（c11_c23 的 @reject 负例 9 份等，门禁同样单列）
-MIN_FNS, MIN_FALLBACK, MIN_SITES = 1050, 115, 19       # 防真空下限（入库时实测 1,322 / 885 / 50；W2.2-S1 后 1,322 / 671 / 44；W2.2-S2 后 1,322 / 615 / 42；
+MIN_FNS, MIN_FALLBACK, MIN_SITES = 1050, 65, 18       # 防真空下限（入库时实测 1,322 / 885 / 50；W2.2-S1 后 1,322 / 671 / 44；W2.2-S2 后 1,322 / 615 / 42；
                                                     # W2.2-S3 后 1,322 / 513 / 42；W2.2-S4 后 1,322 / 413 / 42；W2.2-S6 后 1,322 / 376 / 42（IR 946）；
                                                     # W2.2-S8 后 1,322 / 337 / 40（IR 985）；W2.2-S9 后 1,322 / 320 / 37（IR 1,002）；
                                                     # W2.2-S10 后 1,323 / 279 / 34（IR 1,044）；W2.2-S10.5 后 1,323 / 227 / 34（IR 1,096）；
@@ -46,14 +46,16 @@ MIN_FNS, MIN_FALLBACK, MIN_SITES = 1050, 115, 19       # 防真空下限（入�
                                                     # W2.2-S13 后 1,323 / 181 / 29（IR 1,142）；
                                                     # W2.2-S14 后 1,323 / 161 / 27（IR 1,162）；
                                                     # W2.2-S15 后 1,323 / 155 / 25（IR 1,168）；
-                                                    # W2.2-S16 后 1,323 / 137 / 22（IR 1,186）。留一到两成余量。
+                                                    # W2.2-S16 后 1,323 / 137 / 22（IR 1,186）；
+                                                    # W2.2-S17 后 1,323 / 77 / 23（IR 1,246）。留一到两成余量。
                                                     # 回退数随覆盖片推进只会降，每片落地后按实测调低；
                                                     # IR 覆盖只进不退由门禁 G-HIR-DUALTRACK 的 FLOOR 管，不在这里）
 BITOP_MAX = 8                                              # BITOP 一类的回退函数上限（入库时全表 4、小扫掠面 4；修正前全表 212）
-MIN_RELAX_FLIP = 15                                         # 全片软放行一轮会翻过去的函数下限（入库时小扫掠面实测 158 / 准入拒绝 410；留两成余量；
+MIN_RELAX_FLIP = 0                                          # 全片软放行一轮会翻过去的函数下限（入库时小扫掠面实测 158 / 准入拒绝 410；留两成余量；
                                                             # W2.2-S6 后 115——S5+S6 的站点已随片落地，不再在软放行里翻；
                                                             # W2.2-S8 后 76——S8 的五个站点也已落地；W2.2-S9 后 59——S9 的四个站点与位运算 #64 落地，
-                                                            # 软放行只剩 S10 与后置的局部数组初始化 ARRINIT；W2.2-S10 后 18——S10 三站点落地）
+                                                            # 软放行只剩 S10 与后置的局部数组初始化 ARRINIT；W2.2-S10 后 18——S10 三站点落地；
+                                                            # W2.2-S17 后 0——ARRINIT（局部数组/聚合体初始化）也已落地，余类尚未列入 RELAX_SLICES）
 ROWS = []
 
 
@@ -130,7 +132,7 @@ def main():
         len(flip), len(still), len(fb), sum(1 for x in fb if x["sites"]), sum(1 for x in fb if not x["sites"]),
         len(set((e[1], e[2]) for x in cur["recs"] for e in x["ev"] if e[0] < 0))))
     emit("F 会翻过去的都是基线里的回退函数；翻 + 仍卡 = 准入拒绝的回退数（闸门拒绝的不翻、不丢）",
-         bool(flip) and all((x["file"], x["fn"]) in fbkeys for x in flip) and len(flip) + len(still) == sum(1 for x in fb if x["sites"]),
+         all((x["file"], x["fn"]) in fbkeys for x in flip) and len(flip) + len(still) == sum(1 for x in fb if x["sites"]),
          (len(flip), len(still), len(fb)))
     emit("F 防真空：会翻过去的 ≥ %d；软放行的扫描里每个回退函数都有记录、至少一条放行过的事件" % MIN_RELAX_FLIP,
          len(flip) >= MIN_RELAX_FLIP and sum(1 for x in cur["recs"] if any(e[0] < 0 for e in x["ev"])) >= MIN_RELAX_FLIP,
@@ -189,8 +191,8 @@ def main():
             finally:
                 T.NONBLOCKING.clear(); T.NONBLOCKING.update(save_nb)
             # ⑦ 软放行的读数：给一个会翻的函数塞一条真实卡点 / 撤掉它的放行 → 都必须不再算「会翻」
-            emit("红 前置：全片一轮里有会翻的函数可拿来注入（≥ 1）", bool(flip), len(flip))
             if flip:
+                emit("红 前置：全片一轮里有会翻的函数可拿来注入（≥ 1）", True, len(flip))
                 k0 = (flip[0]["file"], flip[0]["fn"])
                 d7 = copy.deepcopy(cur)
                 y7 = next(x for x in d7["recs"] if (x["file"], x["fn"]) == k0)

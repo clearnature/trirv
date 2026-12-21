@@ -269,7 +269,7 @@ ANCHOR = {
     ('hir_decl_stmt_ok', 4): 'if(!hir_scalar_word(v->adt)&&!struct_of(v->adt)&&type_kind(v->adt)!=TY_ARRAY) return 0;',
     ('hir_decl_stmt_ok', 5): 'if(type_is_volatile(v->adt)) return 0;',
     ('hir_decl_stmt_ok', 8): '} else return 0;',
-    ('hir_decl_stmt_ok', 9): 'if(!hir_scalar_word(v->adt)) return 0;',
+    ('hir_decl_stmt_ok', 9): 'if(!hir_scalar_word(v->adt) &&!(type_kind(v->adt)==TY_ARRAY&&ini->k==N_STR&&is_char_array_t(v->adt))) return 0',
     ('hir_decl_stmt_ok', 10): 'if(!hir_leaf_ok(ini)) return 0;',
     ('hir_expr_tree', 8): 'if(ck!=H_CONV_NONE&&ck!=H_CONV_EXT&&ck!=H_CONV_TRUNC&&ck!=H_CONV_TRUTH &&ck!=H_CONV_PTRINT) return 0;',
     ('hir_expr_tree', 14): 'if(lv->adt&&type_kind(lv->adt)==TY_ARRAY) return lv->is_static ? (lv->g&&type_base(lv->adt)&&(hir_arr_val_ok(t',

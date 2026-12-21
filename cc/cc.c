@@ -13866,6 +13866,42 @@ static int hir_assign_stmt_ok(Node *as){
     return hir_expr_tree(as->r);
 }
 
+/* W2.2-S17 初始化列表准入校验：只收 init 引擎能按 legacy 字节序列镜像的形态
+ *（排除浮点/复数初始值、聚合体整体源的受限形态等）；未通过则回落旧路径。 */
+static int hir_init_list_ok(Type *adt, Node *ini){
+    int n0, n, i, ok=1;
+    if(!adt||type_is_volatile(adt)||type_is_float_t(adt)||type_has_complex(adt)) return 0;
+    n0=init_list_expand(adt,0,ini); n=SYM.NISTEP;
+    SYM.ICONSUME_DEPTH++;
+    for(i=n0;i<n&&ok;i++){
+        InitStep st=SYM.ISTEPS[i];
+        if(!st.adt||!st.item||type_is_float_t(st.adt)||type_has_complex(st.adt)){ ok=0; break; }
+        if(st.item->k==N_STR){
+            if(type_kind(st.adt)==TY_ARRAY&&is_char_array_t(st.adt)) continue;
+            if(struct_of(st.adt)){ ok=0; break; }
+            if(!hir_expr_tree(st.item)){ ok=0; break; }
+            continue;
+        }
+        if(expr_has_cx_part(st.item)){ ok=0; break; }
+        { Type *it=expr_type_adt(st.item);
+          if(it&&type_is_float_t(it)){ ok=0; break; }
+        }
+        if(struct_of(st.adt)&&init_item_whole(st.item,st.adt)){
+            if(st.item->k==N_CALL){ if(!hir_call_fast_ok(st.item)){ ok=0; break; } continue; }
+            if(st.item->k==N_VAR){
+                LocVar *rv=findloc(st.item->s);
+                if(!rv||!rv->adt||!rv->spilled||rv->is_static||rv->is_vla
+                   ||!type_is_rec_t(rv->adt)||!type_compatible(st.adt,rv->adt)){ ok=0; break; }
+                continue;
+            }
+            ok=0; break;
+        }
+        if(!hir_expr_tree(st.item)){ ok=0; break; }
+    }
+    SYM.ICONSUME_DEPTH--;
+    return ok;
+}
+
 static int hir_decl_stmt_ok(Node *d){
     int i;
     if(!d||d->k!=N_DECL||!d->dx) return 0;
@@ -13882,6 +13918,7 @@ static int hir_decl_stmt_ok(Node *d){
             continue;
         }
         if(type_is_volatile(v->adt)) return 0;
+        if(ini->k==N_INITLIST&&v->spilled&&hir_init_list_ok(v->adt,ini)) continue;   /* W2.2-S17：本地数组/聚合体初始化（下路 init 引擎） */
         /* 聚合体 ABI 批 B：带初值的聚合声明——初值须是聚合值源（快调用 / 落栈聚合局部）；
            标量口径不变。 */
         if(struct_of(v->adt)){
@@ -13893,7 +13930,8 @@ static int hir_decl_stmt_ok(Node *d){
             else return 0;
             continue;
         }
-        if(!hir_scalar_word(v->adt)) return 0;
+        if(!hir_scalar_word(v->adt)
+           &&!(type_kind(v->adt)==TY_ARRAY&&ini->k==N_STR&&is_char_array_t(v->adt))) return 0;
         if(ini->k==N_NUM){ if(!hir_leaf_ok(ini)) return 0; continue; }
         if(!hir_expr_tree(ini)) return 0;
     }
@@ -14439,6 +14477,88 @@ static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
     return seq?seq:hir_stmt(hc,H_S_SEQ,NULL,NULL,NULL);
 }
 
+/* W2.2-S17：本地数组/聚合体初始化 lowering——镜像 legacy gen_stmt N_DECL / gen_init_at
+ * 的运行期发射序。私有 H_S_STORE sub 编码（C 前端内部，X1 生产者不产生）：
+ *   sub=2 直落帧偏移标量存（u.slot=绝对帧偏移，ty=元素类型；b=值）
+ *   sub=3 整对象零填（a=H_FRAME(v)；按 legacy 逐 byte store_off(0,...,slot_char_t())）
+ *   sub=4 char 数组字符串拷入（b=H_SYM(__strocc_k)，ty=数组类型，u.slot=起始偏移，quals=slen）
+ *   sub=5 聚合体整块拷贝到帧偏移（b=源地址值，ty=聚合类型，u.slot=绝对帧偏移） */
+static HirNode *hr_init_add(HirCtx *hc, HirNode *seq, HirNode *n){
+    if(!n) return seq;
+    return seq?hir_stmt(hc,H_S_SEQ,seq,n,NULL):n;
+}
+static HirNode *hr_init_dummy0(HirCtx *hc){
+    HirWord w;
+    memset(&w,0,sizeof w);
+    return hir_const(hc,type_basic(CX.types,TY_INT),w);
+}
+static void hr_init_build(HirCtx *hc, Type *adt, int off, Node *init, HirNode *base,
+                          HirNode **seq, int *slot, int *ok){
+    if(!*ok) return;
+    if(init&&init->k==N_INITLIST){
+        int n0=init_list_expand(adt,off,init), nd=SYM.NISTEP, i;
+        SYM.ICONSUME_DEPTH++;
+        for(i=n0;i<nd&&*ok;i++){
+            InitStep st=SYM.ISTEPS[i]; int sub=0;
+            hr_init_build(hc,st.adt,st.off,st.item,base,seq,&sub,ok);
+        }
+        SYM.ICONSUME_DEPTH--;
+        return;
+    }
+    if(init&&init->k==N_STR&&init_str_check(adt,init)){ *ok=0; return; }
+    if(adt&&type_kind(adt)==TY_ARRAY){
+        Type *el_t=adt; while(el_t&&type_kind(el_t)==TY_ARRAY) el_t=type_base(el_t);
+        int es=(int)type_size(el_t);
+        int isc=is_char_t(el_t);
+        if(init&&init->k==N_STR&&isc){
+            int dst=off+(*slot)*es;
+            int cap=(es>0?(int)(type_size(adt)/es):0);
+            int ncopy=init->slen; if(ncopy>cap) ncopy=cap;
+            char sb[64]; HirWord w0; HirNode *sym,*nd;
+            snprintf(sb,sizeof sb,"__strocc_%d",init->strsym);
+            memset(&w0,0,sizeof w0);
+            sym=hir_sym(hc,arena_strdup(&hc->pool,sb),w0);
+            if(!sym){ *ok=0; return; }
+            sym->ty=type_ptr(CX.types,type_basic(CX.types,TY_CHAR),0);
+            nd=hir_stmt(hc,H_S_STORE,base,sym,NULL);
+            if(!nd){ *ok=0; return; }
+            nd->sub=4; nd->u.slot=dst; nd->ty=adt; nd->quals=(unsigned)ncopy;
+            *seq=hr_init_add(hc,*seq,nd);
+            return;
+        }
+        if(init&&el_t&&type_is_float_t(el_t)){ *ok=0; return; }
+        { HirNode *val=hr_lower(init,hc), *nd;
+          if(!val){ *ok=0; return; }
+          nd=hir_stmt(hc,H_S_STORE,base,val,NULL);
+          if(!nd){ *ok=0; return; }
+          nd->sub=2; nd->u.slot=off+(*slot)*es; nd->ty=el_t;
+          *seq=hr_init_add(hc,*seq,nd);
+          (*slot)++;
+          return;
+        }
+    }
+    if(adt&&type_is_float_t(adt)){ *ok=0; return; }
+    if(adt&&type_has_complex(adt)){ *ok=0; return; }
+    if(init&&expr_has_cx_part(init)){ *ok=0; return; }
+    if(struct_of(adt)&&init&&init_item_whole(init,adt)){
+        HirNode *val=hr_lower(init,hc), *nd;
+        if(!val){ *ok=0; return; }
+        nd=hir_stmt(hc,H_S_STORE,base,val,NULL);
+        if(!nd){ *ok=0; return; }
+        nd->sub=5; nd->u.slot=off; nd->ty=adt;
+        *seq=hr_init_add(hc,*seq,nd);
+        return;
+    }
+    { HirNode *val=hr_lower(init,hc), *nd;
+      if(!val){ *ok=0; return; }
+      nd=hir_stmt(hc,H_S_STORE,base,val,NULL);
+      if(!nd){ *ok=0; return; }
+      nd->sub=2; nd->u.slot=off; nd->ty=adt;
+      *seq=hr_init_add(hc,*seq,nd);
+      return;
+    }
+}
+
 static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
     if(!st||depth>64) return NULL;
     if(st->k==N_BLOCK){
@@ -14468,6 +14588,25 @@ static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
             if(!ini) continue;
             v=findloc(st->dx->dnames[i]);
             if(!v) return NULL;
+            if(v->spilled&&(ini->k==N_INITLIST
+               ||(type_kind(v->adt)==TY_ARRAY&&ini->k==N_STR&&is_char_array_t(v->adt)))){
+                HirNode *base=hir_new(hc,H_FRAME), *node=NULL;
+                int ok=1, slot=0;
+                if(!base) return NULL;
+                base->u.slot=(int)(v-CG.LOC); base->ty=type_ptr(CX.types,v->adt,0);
+                if(ini->k==N_INITLIST){
+                    HirNode *d=hr_init_dummy0(hc), *z;
+                    if(!d) return NULL;
+                    z=hir_stmt(hc,H_S_STORE,base,d,NULL);
+                    if(!z) return NULL;
+                    z->sub=3; z->ty=NULL;
+                    node=hr_init_add(hc,node,z);
+                }
+                hr_init_build(hc,v->adt,v->off,ini,base,&node,&slot,&ok);
+                if(!ok||!node) return NULL;
+                seq=seq?hir_stmt(hc,H_S_SEQ,seq,node,NULL):node;
+                continue;
+            }
             loc=hir_new(hc,H_LOCAL);
             if(!loc) return NULL;
             loc->u.slot=(int)(v-CG.LOC); loc->ty=v->adt;
@@ -15068,6 +15207,50 @@ static int hr_emit_ptrarith(HirNode *n, int a, int b, int d0){
 /* T-M3-03 函数边界拆分（test66 批）：H_S_STORE 语句发射整体迁出 hr_emit_expr
  * （棘轮 509 → ≤500）；块体逐行原样搬移，发射顺序不变。 */
 static int hr_emit_store_stmt(HirNode *n){
+    if(n->sub==2){
+        int r, tb=CG.INIT_TDN_BASE;
+        CG.TDN=tb; r=hr_emit_expr(n->b);
+        store_off(r,8,n->u.slot,n->ty);
+        CG.TDN=tb;
+        return 0;
+    }
+    if(n->sub==3){
+        LocVar *v=&CG.LOC[n->a->u.slot];
+        int i, sz=(int)type_size(v->adt);
+        CG.TDN=0;
+        for(i=0;i<sz;i++) store_off(0,8,v->off+i,slot_char_t());
+        CG.TDN=0;
+        return 0;
+    }
+    if(n->sub==4){
+        Type *arr=n->ty, *el=arr;
+        int es, cap, ncopy, sa, ch, b;
+        while(el&&type_kind(el)==TY_ARRAY) el=type_base(el);
+        es=el?(int)type_size(el):1; if(es<=0) es=1;
+        cap=arr?(int)type_size(arr)/es:0;
+        ncopy=(int)n->quals; if(ncopy>cap) ncopy=cap;
+        CG.TDN=CG.INIT_TDN_BASE;
+        sa=tacq();
+        emit_ri_sym("ADDI",sa,ZERO,n->b->u.symref->name);
+        for(b=0;b<ncopy;b++){
+            ch=tacq();
+            emit_ldst("LB",ch,b,sa);
+            store_off(ch,8,n->u.slot+b,slot_char_t());
+        }
+        CG.TDN=0;
+        for(b=ncopy;b<cap;b++) store_off(0,8,n->u.slot+b,slot_char_t());
+        return 0;
+    }
+    if(n->sub==5){
+        int r, dst, tb=CG.INIT_TDN_BASE;
+        CG.TDN=tb;
+        r=hr_emit_expr(n->b);
+        dst=tacq();
+        addr_add_off(dst,8,n->u.slot);
+        copy_words(dst,r,(long long)type_size(n->ty));
+        CG.TDN=tb;
+        return 0;
+    }
     if(n->sub!=1&&n->a->op==H_SYM){
         /* 全局左值：镜像 store_glob——ADDI SCRATCH, ZERO, g 后 store_mem（地址用 SCRATCH，
          * 不占临时池，与旧路径逐字节一致）；_Bool 左值镜像 eval_store 末尾的归一。 */
@@ -15536,7 +15719,7 @@ static int hr_emit_expr(HirNode *n){
             HirNode *nm = n->b->op==H_CONST? n->b : n->a;
             HirNode *vr = n->b->op==H_CONST? n->a : n->b;
             long long c=(long long)hr_wide_of(nm->u.w);
-            if(vr->op!=H_CONST&&nm->sub!=-1&&c!=0&&c!=1&&c!=-1&&mul_chain_cost(c)<=12){
+            if((vr->op!=H_CONST||vr->sub==-1)&&nm->sub!=-1&&c!=0&&c!=1&&c!=-1&&mul_chain_cost(c)<=12){
                 int a=hr_emit_expr(vr);
                 int d=tacq();
                 mul_const_into(d,a,c<0?-c:c);

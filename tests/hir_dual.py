@@ -841,13 +841,13 @@ CASES = [
                             "int take(void *p);\n"
                             "int f(void){ union U u; take(&u); return 0; }\n"
                             "int main(void){ return 0; }\n", True),
-    # 回退对照：带初值的聚合体声明仍走旧路径；F3-a-27 INDEX 起无初值数组/聚合体数组声明进 IR
-    ("agg_array_decl_fallback", "struct S { int a; };\n"
-                                "int f(void){ struct S a[2]; return 0; }\n"
-                                "int main(void){ return 0; }\n", True),
-    ("agg_init_decl_fallback", "struct S { int a; };\n"
-                               "int f(void){ struct S s = { 0 }; return 0; }\n"
-                               "int main(void){ return 0; }\n", False),
+    # W2.2-S17 改判启用：带初值的聚合体声明进 IR（本地初始化引擎镜像 gen_init_at）
+    ("agg_array_decl", "struct S { int a; };\n"
+                       "int f(void){ struct S a[2]; return 0; }\n"
+                       "int main(void){ return 0; }\n", True),
+    ("agg_init_decl", "struct S { int a; };\n"
+                      "int f(void){ struct S s = { 0 }; return 0; }\n"
+                      "int main(void){ return 0; }\n", True),
     # F3-a-29 ARRAY-DECAY 改判启用（局部数组名作实参退化为首地址）
     ("addr_array_fallback", "int take(void *p);\n"
                             "int f(void){ int a[2]; take(a); return 0; }\n"
