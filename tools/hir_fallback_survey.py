@@ -297,7 +297,7 @@ ANCHOR = {
     ('hir_incdec_lv_ok', 5): 'return (type_kind(g->adt)==TY_INT||type_kind(g->adt)==TY_PTR||hir_lint_t(g->adt)) && !type_is_volatile(g->adt)',
     ('hir_incdec_lv_ok', 6): 'if(!mt||!(type_kind(mt)==TY_INT||hir_lint_t(mt))||type_is_volatile(mt)) return 0;',
     ('hir_incdec_lv_ok', 8): 'if(lv->l->k!=N_VAR) return 0;',
-    ('hir_incdec_lv_ok', 12): 'return 1; } return 0;',
+    ('hir_incdec_lv_ok', 12): 'return hir_incdec_mem_ok(lv);',
     ('hir_leaf_ok', 2): 'if(n->s&&!strcmp(n->s,TRV_FLT_MARK)) return 0;',
     ('hir_self_update_ok', 5): 'if(rhs->r&&hir_expr_mentions(rhs->r,name)) return 0;',
     ('hir_self_update_ok', 10): 'return rhs->r&&hir_expr_tree(rhs->r); } return 0;',

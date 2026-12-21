@@ -13894,6 +13894,22 @@ static int hir_decl_stmt_ok(Node *d){
  * IR 侧经 H_S_EVAL 的 sub（1=前置 / 2=后置）与 u.slot（±1 步长）标记，发射逐字节镜像。 */
 /* RFC-M4-03：++/-- 左值判据（语句位置与值位置共用——INT/CHAR/PTR 的局部/全局/成员；
  * volatile 拒；_Bool 拒=真依赖）。 */
+static int hir_incdec_mem_ok(Node *lv){
+    Type *t;
+    if(lv->k==N_DEREF){
+        t=expr_type_adt(lv);
+        if(!t||type_is_volatile(t)) return 0;
+        if(!(type_kind(t)==TY_INT||type_kind(t)==TY_CHAR||type_kind(t)==TY_PTR||hir_lint_t(t))) return 0;
+        return lv->e&&hir_expr_tree(lv->e);
+    }
+    if(lv->k==N_INDEX){
+        t=expr_type_adt(lv);
+        if(!t||type_is_volatile(t)) return 0;
+        if(!(type_kind(t)==TY_INT||type_kind(t)==TY_CHAR||type_kind(t)==TY_PTR||hir_lint_t(t))) return 0;
+        return hir_index_addr_ok(lv);
+    }
+    return 0;
+}
 static int hir_incdec_lv_ok(Node *lv){
     if(!lv) return 0;
     if(lv->k==N_VAR){
@@ -13928,7 +13944,7 @@ static int hir_incdec_lv_ok(Node *lv){
         }
         return 1;
     }
-    return 0;
+    return hir_incdec_mem_ok(lv);
 }
 
 static int hir_incdec_stmt_ok(Node *e){
@@ -14369,6 +14385,12 @@ static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
             /* F3-a-18 SMALL-3：语句位置 ++/-- → H_S_EVAL(sub=1 前置/2 后置, u.slot=±1) */
             HirNode *lv=hir_lvalue_addr(e->e,hc);
             if(!lv) return NULL;
+            if(e->e->k==N_DEREF){
+                HirNode *w=hir_new(hc,H_BIN);
+                if(!w) return NULL;
+                w->sub=-2; w->a=lv; w->ty=type_ptr(CX.types,expr_type_adt(e->e),0);
+                lv=w;
+            }
             sn=hir_stmt(hc,H_S_EVAL,lv,NULL,NULL);
             if(sn){ sn->sub=(e->k==N_POSTINC)?2:1; sn->u.slot=(int)e->numw; }
         } else {
@@ -14905,6 +14927,24 @@ static int hr_emit_incdec_val(HirNode *lv, int post, int d){
             return r;
         }
     }
+    if(lv->op==H_INDEX||(lv->op==H_BIN&&lv->sub==-2)){
+        int pa=hr_emit_expr(lv);
+        if(post){
+            int oldv=tacq();
+            if(ty) load_mem(oldv,pa,0,ty); else load_mem(oldv,pa,0,slot_int_t());
+            int r2=tacq();
+            emit_ri("ADDI", r2, oldv, d);
+            if(ty) store_mem(r2,pa,0,ty); else store_mem(r2,pa,0,slot_int_t());
+            return oldv;
+        } else {
+            int r=tacq();
+            if(ty) load_mem(r,pa,0,ty); else load_mem(r,pa,0,slot_int_t());
+            emit_ri("ADDI", r, r, d);
+            if(ty) store_mem(r,pa,0,ty); else store_mem(r,pa,0,slot_int_t());
+            if(ty) bitint_canon_t(ty,r);
+            return bool_canon_value(ty,r);
+        }
+    }
     fprintf(stderr,"trirv_cc: internal: HIR incdec 左值形态未接 op=%d\n",lv->op); exit(1);
     return 0; /* 不可达 */
 }
@@ -15202,7 +15242,8 @@ static int hr_emit_expr(HirNode *n){
     }
     if(n->op==H_S_EVAL){
         CG.TDN=0;
-        if(n->a&&(n->a->op==H_LOCAL||n->a->op==H_SYM||n->a->op==H_MEMBER)
+        if(n->a&&(n->a->op==H_LOCAL||n->a->op==H_SYM||n->a->op==H_MEMBER
+                  ||n->a->op==H_INDEX||(n->a->op==H_BIN&&n->a->sub==-2))
            &&(n->sub==1||n->sub==2)){
             (void)hr_emit_incdec_val(n->a,n->sub==2,n->u.slot);   /* F3-a-18 SMALL-3：语句位置 ++/-- */
             CG.TDN=0;
@@ -15683,6 +15724,12 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
          * u.slot=±1 步长、ty=左值对象类型；与 H_S_EVAL 的左值取址同一函数）。 */
         HirNode *lv=hir_lvalue_addr(n->e,hc), *nd;
         if(!lv) return NULL;
+        if(n->e->k==N_DEREF){
+            HirNode *w=hir_new(hc,H_BIN);
+            if(!w) return NULL;
+            w->sub=-2; w->a=lv; w->ty=type_ptr(CX.types,expr_type_adt(n->e),0);
+            lv=w;
+        }
         nd=hir_new(hc,H_INCDEC);
         if(!nd) return NULL;
         nd->a=lv; nd->ty=expr_type_adt(n->e);
