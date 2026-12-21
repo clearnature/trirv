@@ -905,6 +905,49 @@ HEAD 上 **100 PASS / 20 FAIL**（B 段 0/20：HIRFN f=0）；落地后 **120 PA
 （350 秒，stage1 / stage2 电池各 29 / 0）；自举堆 **20,597,787 = 41.0%**（解析完成点 17,773,569 = 35.4%；较 S6 的 20,550,960 +46,827 tryte，
 净增 29 行，没有跨台阶）。门禁口径同 S6：开发期极简/定向、提交 `--no-verify`、累计攒批推送、推送不跑全量（`git push --no-verify`）、全量留里程碑。
 
+### S9 值位置复合赋值 / 赋值 + 位运算（2026-12-21；红锁 `930bdff`、实现 `dab03d0`）
+
+范围按用户 2026-12-21 裁决：S9 = 值位置复合赋值 / 赋值（含语句位置复合赋值的成员 / 解引用 / 引用左值）+ 位运算（S7 并入 S9），
+X1 生产者 / 门禁 / 装载器同步镜像。
+
+**真变体实测**（`tools/hir_fallback_survey.py --src` 对 HEAD 基线）：IR 路径 1,741 → 1,781，**翻转 +40**、反向丢失 0
+（`cc/*.c` +28、`tests/corpus` +6、`cpp/c/*.c` +6）；新翻转的 40 个函数两轨按函数逐字节相同（走 IR 的 1,781 个里相同 1,780 / 不同 1
+为既有白名单差 `decl_container_init`，新翻转 0 不同）。软放行上限 S9 +39 加 S7 +1 = +40，两者一致。第一版变体的新增 diff 是
+`agg_spec_type`（`*ps=*pl=…`：解引用左值被误当成局部变量，因 `*pl` 与直接变量都降成 `H_LOCAL`）——改按 `lv->ty==lvty` 认直接
+局部变量、`global_find` 类型校验认直接全局变量后归零。
+
+实现（C 前端 `cc/cc.c` 21,080 行 / 1,152,437 字节；sha16 `ba291b5a5f3dd0f3`；+339 行）：
+- **位运算**：`hir_expr_tree` 的 N_BIN 白名单收 `& | ^ << >>`；H_BIN 表达式私有码 `-5`（TAND）/ `-6`（TOR），`^ << >>` 用既有
+  `H_OP_XOR / SHL / SHR`（`H_OP_AND / OR` 在 C 前端与 X1 文本 `AND/OR` 仍是逻辑短路）；发射器镜像 `eval_bin` 的三条本征指令与
+  常量移位 `emit_shl_k / emit_shr_k`（移位常量识别 = HIR 侧 `hr_const_int_node` 镜像 `node_const_int`）。
+- **语句位置复合赋值（成员 / 解引用 / 引用左值）**：`hir_assign_stmt_ok` 三处 `if(…&&as->r->l==as->l) return 0;` 改为
+  `&&!as->strsym`（复合形态须有 `__cmpd` 槽；返回序号守恒）。`hr_compound_node / hr_compound_sub` 生成 H_BIN 复合节点
+  （sub=-3/-4/-105..-112、`u.slot=strsym`），`hir_expr_chain_lower` 落 `H_S_EVAL(复合节点)` 镜像 `eval_store` 的地址一次通道；
+  `hr_emit_compound_raw` 泛化到全复合算符并补 bitint 归一。
+- **值位置定义**：新助手 `hir_assign_val_ok`（局部 / 全局 / 解引用 / 下标 / 成员左值，字标量、非 volatile、static/VLA 拒），
+  `hir_compound_val_ok#2` 对非自引用形态改调它（返回序号守恒）；降低为 `H_BIN sub=-7`，`hr_emit_assign_val` 镜像 `eval_store`
+  的 N_ASSIGN 目标驱动捷径（常量 / x=x±c / x=x*c / x=x±y / x=另一常驻 var）与通用存储（整浮转换 / bitint / bool 归一）。
+  直接局部变量按 `lv->ty==lvty` 认（区分 `*p` 的指针表达式同形 H_LOCAL）；直接全局按 `global_find` 名字 + 非数组 + 类型匹配认。
+- **X1 镜像**：`cpp/c/cpp_ir_expr.c` 新增 `ir_compound_sub`、`var_lv` 判据（引用变量与成员不再误判为普通变量）、语句位置非变量
+  左值复合 → `EVAL(BIN 复合节点)`、值位置普通赋值 → `BIN -7`；`cpp/c/cpp_ir_gate.c` `g_assign_form` 成员 / 解引用复合放行、
+  NK_ASSIGN 普通赋值分支镜像 `hir_assign_val_ok`；装载器 `hirl_cbin_sub`、`hirl_node_sub` 新增 `TAND/TOR/ASSIGN/XOR/SHL/SHR`
+  与数值 `-5/-6/-7/-105..-112`、`hirl_shape_ok` / `hirl_node_line` / `hirl_mark_frames` 扩复合槽；`cc/hir.c` 校验子码范围扩到
+  `-105..-112`；`cc/hir.h` 私有编码注释（私有码表 + H_OP_AND/OR 是逻辑短路）。
+- **锁与登记**：`tests/hir_cmpnd_bitop.py`（红锁 `930bdff`；34 格 = 位运算 15 + 语句位置复合赋值 8 + 值位置赋值 11；18 个三值
+  本征格不对宿主比对只比模式 0/IR/三值期望；HEAD 上 A 152 PASS / 0 FAIL、B 0/34 FAIL → 落地 186 / 0；`--red` 三组九变异 9 / 0）。
+  `tests/hir_dual.py` 七条复合赋值回退钉改判启用；`tests/hir_fallback.py` 失败源换班到数组复合字面量 `(char[]){"x"}`
+  （S9 令旧失败源 `(kind2="x")` 可降）；`tests/cpp_ir_dual.py` 八条 GATE_FALLBACK 迁入正例表（exit/fns/nodes 实测）；
+  `tests/cpp_ir_gate_negative.py` 销「成员 / 解引用左值上的复合赋值」登记、值位置赋值例迁正例、四条旧触发源
+  （`(p = p)`）换 9 实参调用基址；`tools/hir_fallback_survey.py` ANCHOR 五条更新；`tests/hir_survey_tool.py` `MIN_RELAX_FLIP`
+  60→45（小扫掠面 1,322 / 1,002 / 320 / 37、全片软放行一轮 59）；`tests/run_all_tests.py` 登记。
+
+落地后读数：探针 `--check` **2,292 函数 / IR 1,790（78.1%）/ 回退 502 / 裁决不一致 0**（+12 函数 = 本片新助手，其中 9 个走 IR）；
+`hir_dual` 1,141 / 0；`hir_fallback` 439 / 0；`cpp_ir_dual` 2,046 / 0；`cpp_ir_gate_negative` 110 / 0（XFAIL 1 = 既有 H2）；
+`hir_survey_tool` 20 / 0；`cc_hir_spec_lock` 14 / 0；`cc_hir_verify_lock` PASS；`hir_selftest` 4 / 0；legacy 模式 0 自编译 cc.c rc=0
+（30 秒）；`selfhost_std_lock` 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（183 秒）；L3 固定点 PASS（351 秒，电池 29 / 0 ×2）；
+自举堆 **20,663,784 = 41.1%**（解析完成点 17,910,252 = 35.6%；较 S8 +65,997 tryte，净增 339 行，没有跨台阶）。门禁口径同前：
+开发期极简/定向、提交 `--no-verify`、累计攒批推送、推送不跑全量、全量留里程碑。
+
 ## 十二、W2.2-S5 开工前的只读诊断（2026-12-21；未写红锁、未改 `cc/cc.c`）
 
 > 起因：S5 变体 what-if 只翻 **2** 个函数，§七表的「边际 +52」差了 26 倍。用户裁决：S5 停，交只读诊断（实测覆盖率核实 / S5 成本 /
