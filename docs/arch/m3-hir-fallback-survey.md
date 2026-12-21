@@ -1142,6 +1142,44 @@ PASS；`selfhost_std_lock` 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（184 秒）
 stage2 电池各 29 / 0）；自举堆 **18,649,494 = 37.1%**（解析完成点 16,356,942 = 32.5%；较 S12 的 18,614,043
 +35,451 tryte，净增 47 行）。门禁口径同前。
 
+### S14 无原型（隐式声明）调用与未知返回类型缺省 int（2026-12-22；红锁 `daf427b`、实现 `2943d48`）
+
+S13 后剩余 265 个回退函数里 OTHER 类最大两块之一（20 个函数主卡 `hir_call_fast_ok#10`，另有 UNKNOWN 4）：
+`call_ret_adt(n)` 在无原型/无定义的隐式声明调用与直接 syscall 名上返回 NULL。旧路径 `eval_call` 对返回类型不做限制
+（按字标量/缺省 int 发射：sret=0、无 FCVT）；HIR 的 `hir_call_fast_ok` 原第 10 个 return（现 #9）`if(!rt||...) return 0`
+把整类调用拒掉，原第 11 个 return（现 #10）又要求 `pa` 非空（隐式声明没有形参表）；非 syscall 未知被调方在原 #8 被
+`!is_known_fn` 拒收（旧路径 C89 隐式声明落原型登记名/隐式声明分支直发 JAL 符号，跨单元由链接期解析）；
+`hr_lower N_CALL` 把 NULL 返回交给 `type_func` 会造出 fty=NULL 的调用节点。
+
+**真变体实测**（`tools/hir_fallback_survey.py --src` 对 S13 基线）：既有函数翻转 **+22**（`cc/*.c` +17、`tests/corpus` +4、
+`cpp/c/*.c` +1，matrix +0），IR 2,030 → 2,052（89.4%），回退 265 → 243；新翻转两轨按函数逐字节相同（走 IR 的 2,052 个里
+相同 2,051 / 不同 1 为既有白名单差、新翻转 0 不同）；OTHER 93 → 73、UNKNOWN 4 → 0。
+
+实现（C 前端 `cc/cc.c` 21,207 行 / 1,159,114 字节；sha16 `f14f5b0dfe7c3c2b`；+10/−7 = 净增 3 行）：
+- `hir_call_fast_ok` 未知非 syscall 被调方不再在 #8 拒收（删除该条件块；旧路径 C89 符号直发 JAL 同口径）；
+  未知返回类型允许 NULL（只对非空类型做字标量/void/聚合校验）；`pa` 为空时跳过形参类型约束，实参形态由后续
+  数值/变量/表达式分支逐条判定（旧路径同样看不到形参类型，跳过 FCVT 类转换）。
+- `hr_lower N_CALL` 在 `call_ret_adt` 为空时补 `type_basic(CX.types,TY_INT)`（缺省 int 返回类型，节点良性态）。
+- 红锁 `tests/hir_implicit_call.py`（`daf427b`）：16 格 = 跨 TU 隐式声明 11（常量/局部变量/表达式/char 二元/除法/
+  4 实参/char 实参/指针实参/9 实参/条件/嵌套调用）+ syscall 无原型 4（`write` 字面量/局部字符数组/语句丢弃/与隐式调用
+  混算）+ 已知原型对照 1；宿主 clang（`-Wno-error=implicit-function-declaration`）/ 模式 0 / IR 三列退出码 + 两轨
+  `.trvo` 逐字节 + HIRFN；HEAD 97 PASS / 15 FAIL（B 段 1/16）→ 落地 **112 / 0**；`--red` 两组四变异 **6 / 0**
+  （准入收回 ×3（B）/ 降低缺省类型改 `TY_UINT` 致 `DIVU` 字节差 ×1（A））。
+- `tools/hir_fallback_survey.py` 登记表序号顺移（`hir_call_fast_ok` 返回序号 #9..#16 → #8..#15；EXTRA/SITE/TARRAY/
+  ANCHOR/RELAX_SLICES S8/S10 同步）；`tests/hir_survey_tool.py` `MIN_FALLBACK` 160→140、`MIN_SITES` 25→23
+  （小扫掠面 1,323 / 161 / 27，IR 1,162；全片软放行一轮 21）；`tests/run_all_tests.py` 登记 `hir_implicit_call.py`；
+  账本 **250**。
+
+落地后读数：探针 `--check` **2,295 函数 / IR 2,052（89.4%）/ 回退 243 / 裁决不一致 0**；`hir_implicit_call` 112 / 0 +
+`--red` 6 / 0；`hir_dual` 1,141 / 0；`hir_fallback` 439 / 0；`hir_member_chain` 84 / 0；`hir_void_cast` 105 / 0；
+`hir_incdec_mem` 91 / 0；`cpp_ir_dual` 2,057 / 0；`cpp_ir_gate_negative` 110 / 0（XFAIL 1）；`cpp_mode0_golden`
+793 / 0；`hir_survey_tool` 20 / 0；`hir_general_c` 241 / 0；`hir_arr_2d` 120 / 0；`hir_arrdecay_arith` 1,032 / 0；
+`hir_cmpnd_bitop` 186 / 0；`hir_call_misc` 96 / 0；`hir_char_cast` 106 / 0；`cc_hir_spec_lock` 14 / 0；
+`cc_hir_verify_lock` 34 / 0；`hir_selftest` 4 / 0；`prod_handwritten_scan` 通过；legacy 模式 0 自编译 cc.c rc=0
+（31 秒）；`selfhost_build` PASS；`selfhost_std_lock` 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（170 秒）；L3 固定点
+PASS（345 秒，stage1 / stage2 电池各 29 / 0）；自举堆 **18,650,322 = 37.1%**（解析完成点 16,357,770 = 32.5%；
+较 S13 的 18,649,494 +828 tryte，净增 3 行）。门禁口径同前。
+
 ## 十二、W2.2-S5 开工前的只读诊断（2026-12-21；未写红锁、未改 `cc/cc.c`）
 
 > 起因：S5 变体 what-if 只翻 **2** 个函数，§七表的「边际 +52」差了 26 倍。用户裁决：S5 停，交只读诊断（实测覆盖率核实 / S5 成本 /
