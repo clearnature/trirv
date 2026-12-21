@@ -6347,7 +6347,7 @@
  },
  {
  "batch": "W2.2-S17（2026-12-22）：本地数组/聚合体初始化引擎（AGGINIT/ARRDECL 主块）——C 前端 IR 路径放行。诊断（S16 后剩余 195：AGGINIT 82 + ARRDECL 66 同源初始化块）：`hir_decl_stmt_ok` 对带初值本地数组/聚合体花括号声明拒收（`hir_decl_stmt_ok#9` 数组初值 / `#8` INITLIST）；legacy `gen_stmt N_DECL` 的 N_INITLIST 先按 byte 逐 byte 清零整对象，再由 `init_list_expand`/`gen_init_at` 逐步写叶子；char 数组字符串逐字符 LB/SB + 尾零；HIR 无对应 lowering/emission 序列。真变体 + 实测终值：既有函数 +92（tests/matrix +41、cc/*.c +34、cpp/c/*.c +10、tests/corpus +7）；新增 4 个助手函数（hr_init_add/hr_init_dummy0 走 IR，hir_init_list_ok/hr_init_build 回退）→ 函数 2,295 → 2,299，IR 2,100 → 2,194 = 95.4%，回退 195 → 105；2,194 个 IR 函数两轨按函数逐字节全同（既有白名单 decl_container_init 差也随 `H_CONST sub=-1` sizeof 折叠乘法补 legacy mul_const_into 削减而清除，白名单清空）；裁决不一致 0。实现（cc/cc.c 21,444 行 / 1,170,036 字节 / sha16 a8ba759f5e8f1bcf；cc/hir.h +4 行注释；+185/−2 净增 183 行）：hir_init_list_ok 准入校验（展开逐步拒浮点/复数与受限聚合整值）；hir_decl_stmt_ok 放行非 volatile spilled N_INITLIST 与 char 数组 N_STR；hir_tree_lower N_DECL 用 hr_init_build 镜像 gen_stmt N_DECL / gen_init_at；私有 H_S_STORE sub=2 标量帧偏移存 / sub=3 整对象逐 byte 零填 / sub=4 char 数组字符串逐字符拷入 / sub=5 聚合体整块拷贝；hr_emit_store_stmt 按 legacy TDN/寄存器序发射（sub=2/5 用 INIT_TDN_BASE，sub=4 逐字符 tacq）；H_CONST sub=-1 作乘数时允许对 sizeof 折叠常量走 mul_const_into；cc/hir.h 私有编码表补 sub=2..5。红锁 cded05d（tests/hir_local_init.py：14 格 = char 数组字符串 / char 数组列表 / int 列表 / 指定器零填 / 表达式元素 / 结构体位置 / 嵌套结构体 / union / 结构体内 char 数组 / 字符串指针数组 / 二维数组 / 循环累加 / 结构体整体源 + 普通标量对照 1；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN；HEAD 85 PASS / 13 FAIL（B 段 1/14）→ 落地 98 / 0；--red 两组五变异 7 / 0：准入收回 ×2（B）/ sub2 丢值、sub4 串长置 0、sub5 拷贝长置 0 ×3（A））。同笔：hir_dual agg_array_decl / agg_init_decl 改判启用（1,144 / 0）；tests/golden/hir-dualtrack-whitelist.yaml 清空（HIR-DUAL-01 decl_container_init XPASS 撤销）；hir_general_c 231 / 0；tools/hir_fallback_survey.py ANCHOR 重生成（decl_stmt_ok#9 等）；hir_survey_tool MIN_FALLBACK 115→65、MIN_SITES 19→18、MIN_RELAX_FLIP 15→0（旧片全落地，余类未列 RELAX_SLICES；小面 1,323 / 77 / 23，IR 1,246，软放行 0；F/⑦ 空集逻辑放宽）；run_all_tests 登记 hir_local_init.py（随红锁笔）。",
- "commit": "本笔（实现笔，本地提交）；红锁在 cded05d",
+ "commit": "c283d0a（实现）；红锁 cded05d；W4.1 堆修 3789331；推送 3789331",
  "src_sha256_16": "a8ba759f5e8f1bcf",
  "lines": 21444,
  "ratchet": {
@@ -6362,14 +6362,16 @@
  "full_gate": {
   "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
  },
- "push": {
-  "remote_sha": "（待回填）"
+  "push": {
+  "remote_sha": "3789331",
+  "time": "2026-12-22 07:46:48 +0800",
+  "scope": "S17（cded05d..c283d0a）+ W4.1 堆修（3789331）；dde03ac..3789331 origin/cpp-frontend"
  },
  "decision": "用户 2026-12-22 裁决：先完成 S17 并更新审核页口径，然后 W2.3 默认开闸（保留 TRV_HIR_EXPR=0 逃生舱）；W4.1 已破墙；W2.3 后 W2.4；并行 W4.2/W4.3/W3 卡点材料；W2.3 后继续 W2.2 剩余 105（FLOAT 22 走 RFC-M4-0x / STATIC 14 / STMT 9 / COMPLIT 8 / VOLATILE 4 / VARARG 5 / INCDEC 1 / mul-lit-chain 9 重新评估）。"
  },
  {
  "batch": "W2.2-S17 堆修 / W4.1 判据 E 复位（2026-12-22）：S17 后全量门禁暴露 w41_streaming_memory 15/1（降低后增长 2,397,816 > 3^13 = 1,594,323；峰值 37.36% 仍 ≤ 45%）。heap_phase_probe 定位：装配期 lh_build 两次 294,912 分配未进洞合计 +589,860、prog/标签细块遇到 6,534 小洞、标签名每轮 strdup 双份存活；根因是 S10.5 给 cpp/c/port/string.h 加 strdup 原型触发的堆台阶使降低点空闲洞由 8.96M 变为 5.48M，不是 S17 IR 变更。修复（cc/cc.c 21,462 行 / 1,170,963 字节 / sha16 9d8049256bf97dfb；+18 行）：① add_label 借用 atom_name(atom_intern(n))，不再每轮 strdup/free 标签名（atom 字符串活到 cg_out_release）；② LHash 改 3^5=243 槽细块（int **blk/nblk/cap；LHP 访问宏），lh_build 逐块分配清零，lh_get/lh_put 走 LHP；③ 布局定点后、pg_alloc 前归还 PL_H 分块与 CG.ATOM_H（编码轮不再 atom_intern；PLABS 位置与 LABS 逐项相等）。实测 brk：base=16,777,216 lowered=33,159,223 compiled=34,368,490；降低后增长 1,209,267 ≤ 1,594,323（2.41 点），峰值 17,591,274 / 50,266,112 = 35.00% ≤ 45%；W4.1 行为锁 16/0（原 15/1）；cc_relax_fixpoint 80/0、cc_trampo 15/0、trvo_e2e 36/0。",
- "commit": "本笔（实现笔，本地提交）",
+ "commit": "3789331",
  "src_sha256_16": "9d8049256bf97dfb",
  "lines": 21462,
  "ratchet": {
@@ -6382,10 +6384,22 @@
  "heap_peak_tryte": 17591274,
  "heap_note": "本笔实测 17,591,274 = 35.00%（自举 21,462 行 / 1,170,963 字节；较 S17 的 18,777,834 −1,186,569 tryte；W4.1 行为锁三探针插桩自编译：base=16,777,216 lowered=33,159,223 compiled=34,368,490，降低后增长 1,209,267 ≤ 3^13=1,594,323；峰值 35.00% ≤ 45%）。W4.1 行为锁 16 / 0；cc_relax_fixpoint 80 / 0；cc_trampo 15 / 0；trvo_e2e 36 / 0。",
  "full_gate": {
-  "when": "推送前隔离 worktree 全量门禁补跑（见推送记录）"
+  "when": "pre-push（隔离 worktree）",
+  "suites": 271,
+  "pass": 271,
+  "fail": 0,
+  "xfail": 0,
+  "xpass": 0,
+  "timeout": 0,
+  "miss": 0,
+  "seconds": 789.0,
+  "log": "tmp/push-full-s17fix-20261222-073323.log",
+  "note": "隔离 worktree push_s17fix 全量 pre-push 门禁通过；worktree 内日志 tmp/push-full-20261222-073326.log；远端 dde03ac..3789331"
  },
- "push": {
-  "remote_sha": "（待回填）"
+  "push": {
+  "remote_sha": "3789331",
+  "time": "2026-12-22 07:46:48 +0800",
+  "scope": "W4.1 判据 E 堆修 + S17 推送（dde03ac..3789331；origin/cpp-frontend）"
  },
  "decision": "用户 2026-12-22 裁决：先完成 S17 并更新审核页口径，然后推进 W2.3 默认开闸（保留 TRV_HIR_EXPR=0 逃生舱）；W4.1 已破墙；W2.3 后 W2.4；并行 W4.2/W4.3/W3 卡点材料；W2.3 后继续 W2.2 剩余 105。本笔为 S17 推送前全量门禁的 W4.1 判据 E 复位（不改判据阈值，修堆）。"
  }
