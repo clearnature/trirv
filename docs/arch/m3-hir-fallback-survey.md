@@ -1029,6 +1029,50 @@ HIR `hir_conv_classify` 对 char→char / unsigned char→char / `_Bool`→char 
 自举堆 **18,530,955 = 36.9%**（解析完成点 16,166,034 = 32.2%；较 S10 的 20,780,991 降 2,250,036 tryte——
 本笔唯一进入自举输入的改动是 `port/string.h` 的 strdup 原型，实测如实入账）。门禁口径同前。
 
+### S11 MEMBER 链 / union 基址 / 聚合体成员值（2026-12-22；红锁 `e863259`、实现 `6242068`）
+
+五片半第二片：MEMBER 类 56 个回退函数（主卡点 `hir_expr_tree#47` 点号成员基址不是 `N_VAR` 与
+`hir_assign_stmt_ok#5` 成员赋值基线）。只读盘点把形态分成四类：`s->a.x` / `s->a.x = v` / `p->b.a.x`
+（点号基址是箭头成员，旧判据只收 `N_MEMBER && !arrow` 的全点号链）、union 基址（`p->u.i` / `s.u.w.lo` /
+`union U *p` 的 `p->i`，判据处 `==TY_STRUCT` 把 union 全拒）、聚合体成员值（`sum3(p->w)`：legacy `eval_r`
+对 struct/union 成员返回地址 `pa`，HIR 字段检查只收 `hir_arr_val_ok` 拒了 record，且 `hr_load` 会把聚合体
+成员当字读）、调用结果成员（`mk(5).x`：legacy sret 调用返回 a0 缓冲地址，`addr_of(N_CALL)` 落到
+`eval(N_CALL)`；HIR 的 H_CALL 结果同样在临时寄存器）。
+
+**真变体实测**（`tools/hir_fallback_survey.py --src` 对 S10.5 基线）：IR 路径 1,920 → 1,969（85.8%；
+`tests/corpus` +4、`tests/matrix` +0、`cc/*.c` +36、`cpp/c/*.c` +9），反向丢失 0；新翻转两轨按函数
+逐字节相同（走 IR 的 1,969 个里相同 1,968 / 不同 1 为既有白名单差、新翻转 0 不同）；MEMBER 类 56 → 0。
+
+实现（C 前端 `cc/cc.c` 21,157 行 / 1,156,795 字节；sha16 `94f221b7342d61f5`；+47/−24 = 净增 23 行）：
+- `hir_dot_chain_ok` 泛化：箭头成员基址（指针指向 struct/union、`hir_expr_tree(base)`、字段存在）、返回聚合体的
+  `N_CALL` 基址（`hir_call_fast_ok`）、点号基址 local/global struct/union、`N_MEMBER` 递归。
+- `hir_expr_tree N_MEMBER`：点号基址收 `N_MEMBER` 任意箭头或 `N_CALL`（经 `hir_dot_chain_ok`）；基址类型收
+  `TY_STRUCT/TY_UNION`；字段值收 `hir_arr_val_ok || hirl_is_rec`。`hir_assign_stmt_ok` / `hir_assign_val_ok`
+  点号成员基址同样收任意 `N_MEMBER` 与 local/global struct/union。
+- `hir_lvalue_addr` 成员分支：箭头基址收 struct/union，点号链收任意 `N_MEMBER`，local/global 收 struct/union。
+- `hr_lower N_MEMBER`：点号基址收任意 `N_MEMBER` 与 `N_CALL`（`hr_lower(call)`）；聚合体成员值不走 `hir_load`
+  而返回 `H_MEMBER` 地址节点（`ty=` 成员聚合体类型，镜像 legacy `eval_r` 的 `pa`）。
+- `hr_emit_sret_ret` 源形态加 `H_MEMBER`：聚合体成员值作 sret 返回值（`return o->v;` / `return o.v;`）时
+  legacy 拷成员字到返回缓冲，HIR 此前落标量返回路径、两轨字节不同（`tests/hir_dual.py` 的 `sret_member` /
+  `sret_member_dot` 随本片翻正后暴露；修后逐字节相同，两条旧回退钉改判启用，`hir_dual` 1,141 / 0）。
+- 红锁 `tests/hir_member_chain.py`（`e863259`）：12 格（arrow_dot_read / write / compound / nested、union_member、
+  union_ptr_arrow、record_member_arg、union_record_member、call_result_member / chain + 2 对照）；宿主 clang /
+  模式 0 / IR 三列退出码 + 两轨 `.trv` 逐字节 + HIRFN；HEAD `74 PASS / 10 FAIL`（B 段 2/10）→ 落地 `84 / 0`；
+  `--red` 三组四变异 6 / 0（准入收回 ×3 / 成员偏移 +9 ×1）。
+- `tools/hir_fallback_survey.py` ANCHOR 三条更新（`assign_stmt_ok#6`、`expr_tree#48/#51`）；
+  `tests/hir_survey_tool.py` `MIN_FALLBACK` 200→180、`MIN_SITES` 30→25（小扫掠面 1,323 / 209 / 30，IR 1,114；
+  全片软放行一轮 20）；`tests/run_all_tests.py` 登记 `hir_member_chain.py`；账本 **247**。
+
+落地后读数：探针 `--check` **2,294 函数 / IR 1,969（85.8%）/ 回退 325 / 裁决不一致 0**；`hir_member_chain`
+84 / 0 + `--red` 6 / 0；`hir_dual` 1,141 / 0；`hir_fallback` 439 / 0；`cpp_ir_dual` 2,057 / 0；
+`cpp_ir_gate_negative` 110 / 0（XFAIL 1）；`cpp_mode0_golden` 793 / 0；`hir_survey_tool` 20 / 0；
+`hir_general_c` 241 / 0；`hir_arr_2d` 120 / 0；`hir_arrdecay_arith` 1,032 / 0；`hir_cmpnd_bitop` 186 / 0；
+`hir_call_misc` 96 / 0；`hir_char_cast` 106 / 0；`cc_hir_spec_lock` 14 / 0；`cc_hir_verify_lock` 34 / 0；
+`hir_selftest` 4 / 0；`prod_handwritten_scan` 通过；legacy 模式 0 自编译 cc.c rc=0（33 秒）；`selfhost_build`
+PASS；`selfhost_std_lock` 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（187 秒）；L3 固定点 PASS（346 秒，
+stage1 / stage2 电池各 29 / 0）；自举堆 **18,594,180 = 37.0%**（解析完成点 16,353,135 = 32.5%；较 S10.5
+的 18,530,955 +63,225 tryte，净增 23 行，没有跨台阶）。门禁口径同前。
+
 ## 十二、W2.2-S5 开工前的只读诊断（2026-12-21；未写红锁、未改 `cc/cc.c`）
 
 > 起因：S5 变体 what-if 只翻 **2** 个函数，§七表的「边际 +52」差了 26 倍。用户裁决：S5 停，交只读诊断（实测覆盖率核实 / S5 成本 /
