@@ -13449,11 +13449,11 @@ static int hir_expr_tree(Node *n){
          * F3-a-29 ARRAY-DECAY：数组源强转（数组名先退化为首地址，指针/整型目标）同样放行。 */
         Type *to=expr_type_adt(n);
         { Type *from=expr_type_adt(n->e);
-          if(from&&type_kind(from)==TY_ARRAY&&to
+          if((to&&type_kind(to)==TY_VOID)||(from&&type_kind(from)==TY_ARRAY&&to
              &&(type_kind(to)==TY_PTR||hir_int_target(to))
              &&type_kind(to)!=TY_BOOL&&type_kind(to)!=TY_TBOOL&&type_kind(to)!=TY_CHAR
              &&type_kind(to)!=TY_SCHAR&&type_kind(to)!=TY_UCHAR
-             &&type_kind(to)!=TY_BITINT&&type_kind(to)!=TY_TINT2)
+             &&type_kind(to)!=TY_BITINT&&type_kind(to)!=TY_TINT2))
               return hir_expr_tree(n->e);
         }
         int ck=hir_conv_classify(expr_type_adt(n->e),to,H_CTX_CAST);
@@ -15727,7 +15727,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         /* W2.2-S10.5：legacy eval_cast 对目标 TY_CHAR 无条件 mod 243（包括 char 系等宽源与指针源）；
          * 分类器按表示宽只给 NONE/PTRINT，这里改落 H_CONV_TRUNC（发射器已有 mod 分支）。 */
         if(nt&&type_kind(nt)==TY_CHAR&&(kind==H_CONV_NONE||kind==H_CONV_PTRINT)) kind=H_CONV_TRUNC;
-        return hir_conv(hc,kind,nt,a);
+        return (nt&&type_kind(nt)==TY_VOID)?a:hir_conv(hc,kind,nt,a);
     }
     if(n->k==N_SIZEOF){
         /* F3-a-25 SIZEOF：镜像 eval_leaf 的 N_SIZEOF 折叠（tacq + load_imm，不走常量池缓存）。
