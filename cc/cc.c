@@ -1733,6 +1733,46 @@ static void float_guard(int line, const char *kind, const char *name, int namele
             " milestone M3 - see docs/DECISIONS.md ADR-45)\n",line,kind,namelen,name,extra);
 }
 
+/* DEF-LEX-ESCAPE-01（#107，2026-12-21）：字面量里的转义序列。*pp 指向反斜杠；返回解出的字节值（0..255），
+ * *pp 停在转义序列的最后一个字符上（调用方照旧 p++ 越过它）。简单转义 a b f n r t v 与 ?、"、八进制（至多 3 位）、
+ * \x（其后全部十六进制位）；此外一律取该字符本身（反斜杠、单引号，以及宿主会告警的未知转义）。多出的位按字节截断。
+ * 此前字符串字面量只认 n t r 0、字符字面量多认反斜杠与单引号："\x41" 读成 x 4 1、'\a' 读成 a——两条编译路径同错、无诊断。 */
+static int lex_escape(const char **pp){
+    const char *p=*pp+1;
+    int c=(unsigned char)*p, v=0, k, d;
+    *pp=p;
+    switch(c){
+    case 'a': return '\a';
+    case 'b': return '\b';
+    case 'f': return '\f';
+    case 'n': return '\n';
+    case 'r': return '\r';
+    case 't': return '\t';
+    case 'v': return '\v';
+    case '?': return '?';
+    case '"': return '"';
+    case 'x':
+        for(p++;;p++){
+            d=(unsigned char)*p;
+            if(d>='0'&&d<='9') d=d-'0';
+            else if(d>='a'&&d<='f') d=d-'a'+10;
+            else if(d>='A'&&d<='F') d=d-'A'+10;
+            else break;
+            v=(v*16+d)%256u;                 /* 按字节截断用取模不用 &：本征方言里 & 逐 trit 取 min（2026-12-21 实测 &0xff 让 guest 上的 "\x41" 解成 9） */
+        }
+        if(p==*pp+1) return 'x';             /* \x 后没有十六进制位：沿用原行为，取字符 x */
+        *pp=p-1;
+        return v;
+    default:
+        if(c>='0'&&c<='7'){
+            for(k=0;k<3&&*p>='0'&&*p<='7';p++,k++) v=v*8+(*p-'0');
+            *pp=p-1;
+            return v%256u;
+        }
+        return c;                            /* 反斜杠、单引号与未知转义：取该字符本身 */
+    }
+}
+
 static void lex(const char*src){
     const char*p=src;
     tri_uw litlim=1;                         /* 目标整字最大无符号值：3^45-1 */
@@ -1882,11 +1922,8 @@ static void lex(const char*src){
             p++; int scap=1024; char *sbuf=malloc(scap); int sn=0;
             while(*p&&*p!='"'){
                 char c;
-                if(*p=='\\'&&p[1]){ p++; c=*p;
-                    if(c=='n')c='\n'; else if(c=='t')c='\t';
-                    else if(c=='r')c='\r'; else if(c=='0')c='\0';
-                    p++;
-                } else c=*p++;
+                if(*p=='\\'&&p[1]){ c=(char)lex_escape(&p); p++; }   /* DEF-LEX-ESCAPE-01：与字符字面量共用解码 */
+                else c=*p++;
                 if(sn+1>=scap){
                     if(scap>=1048576){ fprintf(stderr,"string literal too long (>1 MiB)\n"); exit(1); }
                     scap*=2; sbuf=realloc(sbuf,(size_t)scap);
@@ -1904,9 +1941,7 @@ static void lex(const char*src){
         }
         if(*p=='\''){
             p++; char c=*p;
-            if(c=='\\'&&p[1]){ p++; c=*p;
-                if(c=='n')c='\n'; else if(c=='t')c='\t'; else if(c=='r')c='\r';
-                else if(c=='0')c='\0'; else if(c=='\\')c='\\'; else if(c=='\'')c='\''; }
+            if(c=='\\'&&p[1]) c=(char)lex_escape(&p);            /* DEF-LEX-ESCAPE-01：与字符串字面量共用解码 */
             t.kind=TK_NUM; t.numw=(tri_wide)(unsigned char)c; tok_push(t);
             p++; if(*p=='\'')p++; continue;
         }
