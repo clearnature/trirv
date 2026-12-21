@@ -1243,6 +1243,90 @@ def recf_view_violations(cc_code, cc_text):
     return bad
 
 
+# ---- L15 W4.1 细块视图：prog / 标签表 LABS / PLABS 只经访问入口（2026-12-21 用户裁决；RFC W4.1）----
+# 峰值期三张大表改成细块视图：固定块长 3^6 = 729（prog 每块 729 槽 = 6,561 tryte，标签表每块 729 项 =
+# 13,122 tryte），逐块分配（prog 逐块 calloc，标签表逐块 malloc）；块表只许在访问入口与分配器体内出现。
+# 五条：① 裸 prog[ 下标 == 0（只许 sym_emit / sym_emit_seg 体内的形参缓冲——它写的是调用方给的连续槽）；
+# ② 裸 LINK.LABS[ / LINK.PLABS[ == 0，退役字段 LINK.CAPLAB / LINK.CAPPLAB 引用 == 0（容量隐含）；
+# ③ 单块分配回潮检查：prog=calloc( / GROW(LINK.LABS / LINK.PLABS=realloc( 各 == 0；
+# ④ 常量：PG_SLOTS == LT_SLOTS == 729（3^6）、PG_MAXC == 729（3^6）、LT_MAXC == 243（3^5），各定义一次；
+# ⑤ 入口唯一：PGW 宏恰一次且取 PG_BLK[(unsigned)(i)/PG_SLOTS][(unsigned)(i)%PG_SLOTS]；lt_at / pg_alloc /
+#    pg_zero / pg_putn 各定义恰一次；PG_BLK / PG_N 只在 PGW 宏行与 pg_* 体内，LT_BLK / LT_N 只在 lt_at 体内；
+#    pg_alloc 按 PG_SLOTS 逐块 calloc、lt_at 按 LT_SLOTS 逐块 malloc，都带硬上限。
+W41_PROG_OWNERS = {"pg_alloc", "pg_zero", "pg_putn"}
+W41_LT_OWNERS = {"lt_at"}
+
+
+def w41_chunk_view_violations(cc_code, cc_text):
+    """返回违规说明列表（空 = 通过）。cc_code = strip_c + blank_directives 后的正文，cc_text = 原文。"""
+    bad = []
+    spans = _fn_spans(cc_code)
+
+    def _owner(pos):
+        return next((nm for nm, a, b in spans if a <= pos <= b), None)
+
+    def _body(name):
+        m = re.search(r"^[A-Za-z_][\w \t\*]*?\b%s[ \t]*\([^;{]*\)\s*\{" % re.escape(name), cc_code, re.M)
+        if not m:
+            return ""
+        i = cc_code.find("{", m.end() - 1)
+        e = _match_fwd(cc_code, i) if i >= 0 else -1
+        return cc_code[i:e + 1] if e >= 0 else ""
+
+    # ① 裸 prog[ 下标只许在 sym_emit / sym_emit_seg 的形参缓冲
+    bare = {}
+    for m in re.finditer(r"(?<![A-Za-z0-9_])prog\s*\[", cc_code):
+        nm = _owner(m.start()) or "<文件作用域>"
+        if nm not in ("sym_emit", "sym_emit_seg"):
+            bare[nm] = bare.get(nm, 0) + 1
+    for nm in sorted(bare):
+        bad.append("裸 prog[ 在 %s 里 %d 处（只许 sym_emit / sym_emit_seg 的形参缓冲）" % (nm, bare[nm]))
+    # ② 标签表裸下标 + 退役字段
+    n = len(re.findall(r"LINK\.(?:LABS|PLABS)\s*\[", cc_code))
+    if n:
+        bad.append("裸 LINK.LABS[ / LINK.PLABS[ 访问 %d 处（标签表只经 lt_at）" % n)
+    n = len(re.findall(r"LINK\.(?:CAPLAB|CAPPLAB)\b", cc_code))
+    if n:
+        bad.append("退役字段 LINK.CAPLAB / LINK.CAPPLAB 引用 %d 处（分块视图容量隐含）" % n)
+    # ③ 单块分配回潮
+    if re.search(r"(?<![A-Za-z0-9_])prog\s*=\s*calloc\s*\(", cc_code):
+        bad.append("单块 prog=calloc( 回潮（应走 pg_alloc 的逐块 calloc）")
+    if re.search(r"GROW\s*\(\s*LINK\.LABS\b", cc_code):
+        bad.append("GROW(LINK.LABS 回潮（标签表应走 lt_at 的逐块 malloc）")
+    if re.search(r"LINK\.PLABS\s*=\s*realloc\s*\(", cc_code):
+        bad.append("LINK.PLABS=realloc( 回潮（PLABS 快照表应走 lt_at）")
+    # ④ 常量
+    for nm, want in (("PG_SLOTS", "729"), ("LT_SLOTS", "729"), ("PG_MAXC", "729"), ("LT_MAXC", "243")):
+        defs = re.findall(r"^#define\s+%s\s+(\d+)\s*(?:$|/\*)" % nm, cc_text, re.M)
+        if defs != [want]:
+            bad.append("#define %s 应为 %s 恰一次（实测 %r）" % (nm, want, defs))
+    # ⑤ 入口唯一与块表符号范围
+    m_pgw = re.findall(r"^#define\s+PGW\s*\(\s*i\s*\)\s*(.+?)\s*$", cc_text, re.M)
+    if len(m_pgw) != 1 or "PG_BLK[(unsigned)(i)/PG_SLOTS][(unsigned)(i)%PG_SLOTS]" not in m_pgw[0]:
+        bad.append("PGW 宏定义应恰一次且为 PG_BLK[(unsigned)(i)/PG_SLOTS][(unsigned)(i)%%PG_SLOTS]（实测 %r）" % m_pgw)
+    for fn in ("lt_at", "pg_alloc", "pg_zero", "pg_putn"):
+        if len(re.findall(r"^[A-Za-z_][\w \t\*]*?\b%s[ \t]*\(" % fn, cc_code, re.M)) != 1:
+            bad.append("%s 定义应恰一次" % fn)
+    for sym, owners in (("PG_BLK", W41_PROG_OWNERS), ("PG_N", W41_PROG_OWNERS),
+                        ("LT_BLK", W41_LT_OWNERS), ("LT_N", W41_LT_OWNERS)):
+        for m in re.finditer(r"(?<![A-Za-z0-9_])%s(?![A-Za-z0-9_])" % sym, cc_code):
+            nm = _owner(m.start())
+            if nm is None or nm in owners:
+                continue                              # 顶层声明 / 允许体内
+            line = cc_code[cc_code.rfind("\n", 0, m.start()) + 1:].split("\n", 1)[0]
+            if sym == "PG_BLK" and nm == "assemble_all" and "(uint32_t*)PG_BLK" in line and "[" not in line:
+                continue                              # 判据返回：块表地址恒非空，不取下标
+            bad.append("%s 在 %s 体内出现（只许 %s 体内）" % (sym, nm, "/".join(sorted(owners))))
+            break
+    _pa = _body("pg_alloc")
+    if "calloc((size_t)PG_SLOTS,sizeof(uint32_t))" not in _pa or "need>PG_MAXC" not in _pa:
+        bad.append("pg_alloc 没有按 PG_SLOTS 逐块 calloc 或没有 PG_MAXC 硬上限")
+    _la = _body("lt_at")
+    if "malloc(sizeof(Label)*LT_SLOTS)" not in _la or "c>=LT_MAXC" not in _la:
+        bad.append("lt_at 没有按 LT_SLOTS 逐块 malloc 或没有 LT_MAXC 硬上限")
+    return bad
+
+
 def ledger_violations(led, src_sha16, counts, capacity, redline):
     """核对账本，返回原因列表（空 = 通过）。capacity 是堆容量（tryte），redline 是红线百分比。"""
     ent = led.get("entries") if isinstance(led, dict) else None
@@ -2289,6 +2373,24 @@ int main(int argc, char **argv){
           _r_bare != cc_code and _red14_a and _r_dup != cc_code and _red14_b
           and _r_slab != cc_code and _red14_c,
           "bare=%s dup=%s slab=%s" % (_red14_a, _red14_b, _red14_c))
+
+    # ---- L15 W4.1 细块视图：prog / 标签表 LABS / PLABS 只经访问入口（RFC W4.1；2026-12-21 用户裁决）----
+    _l15 = w41_chunk_view_violations(cc_code, cc_text)
+    check("L15 W4.1 细块视图：裸 prog[ / LINK.LABS[ / LINK.PLABS[ == 0、退役字段 == 0、"
+          "PG_SLOTS/LT_SLOTS == 729（3^6）、PG_BLK/LT_BLK 只许入口与分配器体内",
+          not _l15, "; ".join(_l15))
+    _w_bare = cc_code.replace("static void rec_reset(void){", "static void rec_reset(void){ prog[0]=0;", 1)
+    _w_lab = cc_code.replace("static void rec_reset(void){", "static void rec_reset(void){ LINK.LABS[0].idx=0;", 1)
+    _w_blk = cc_code.replace("static void rec_reset(void){", "static void rec_reset(void){ PG_BLK[0]=0;", 1)
+    _w_slot = cc_text.replace("#define PG_SLOTS 729", "#define PG_SLOTS 1024", 1)
+    _red15_a = any("裸 prog[" in x for x in w41_chunk_view_violations(_w_bare, cc_text))
+    _red15_b = any("裸 LINK.LABS[" in x for x in w41_chunk_view_violations(_w_lab, cc_text))
+    _red15_c = any("PG_BLK 在 rec_reset 体内出现" in x for x in w41_chunk_view_violations(_w_blk, cc_text))
+    _red15_d = any("PG_SLOTS" in x for x in w41_chunk_view_violations(cc_code, _w_slot))
+    check("L15 能红自证：插裸 prog[ / 插裸 LINK.LABS[ / 在入口外碰 PG_BLK / 改块长常量，各被报出",
+          _w_bare != cc_code and _red15_a and _w_lab != cc_code and _red15_b
+          and _w_blk != cc_code and _red15_c and _w_slot != cc_text and _red15_d,
+          "bare=%s lab=%s blk=%s slot=%s" % (_red15_a, _red15_b, _red15_c, _red15_d))
 
     print("实现标准锁定（STD-TRV-SELFHOST-03 v2）契约：%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1
