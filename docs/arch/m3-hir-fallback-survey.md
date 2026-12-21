@@ -838,6 +838,37 @@ L3 固定点 PASS（364 秒，stage1 / stage2 电池各 29 / 0）；自举构建
 `tools/gate_fast.sh` 第 ③ 类里——所以实现笔带钩子正常提交，没有 bypass（原以为要按先例 `--no-verify`）；基线只能指向已存在的提交，前移在实现笔之后
 另成一笔（先例 `a96d2db` → `be87132` 的顺序）。若再出现「钩子被 diffid 挡住」的情形，应重新设计流程而不是 bypass（记在账本 240，不进 hard-gates 作通用条款）。
 
+### S6 成员基址是下标元素（含 S5 `&arr[i]`）（2026-12-21；红锁 `a21d062`、实现 `bafd14b`）
+
+裁决：S5 不单独成片，标量 `&arr[i]` 的放行并进 S6（§十二 6 第 1 条）。**真变体实测**（`tools/hir_fallback_survey.py --src` 对当前 HEAD 基线）：
+IR 路径 1,538 → 1,646，**翻转 +108**、反向丢失 0（`cc/*.c` 874 → 953、`cpp/c/*.c` 356 → 378、`tests/corpus` 253 → 260、`matrix` 0）；新翻转的 108 个
+函数两轨按函数逐字节相同（走 IR 的 1,646 个里相同 1,645 / 不同 1——那 1 个是既有白名单内差异 `decl_container_init`，不在新翻转里）。准入层上限
+（`--relax S5,S6`）是 +134，真变体 108（偏差 −26，属「上限」口径）。
+
+准入 + 降低（`cc/cc.c` +52 / −3 行 → 20,712 行；sha16 `27351a7af9c08866`）：
+- 新助手 `hir_index_addr_ok(n)`：取址语境的**下标判据**——元素允许字标量或 struct/union；下标非常负常量或可降级表达式；局部数组须落栈、非
+  VLA/static；指针基址按值表达式判据（值读的 N_INDEX 分支不动，仍要求元素字标量）。
+- `hir_expr_tree`：N_ADDR 末条 `return 0;` → `return n->e->k==N_INDEX&&hir_index_addr_ok(n->e);`（S5 `&arr[i]`）；N_MEMBER 点号基址加
+  `else if(n->l->k==N_INDEX&&hir_index_addr_ok(n->l)){ }`（`arr[i].f`）。**返回个数与顺序守恒**——探针的站点序号（SITE/EXTRA）不漂移。
+- `hir_assign_stmt_ok`：N_MEMBER 赋值基址加 `else if(as->l->l->k==N_INDEX&&hir_index_addr_ok(as->l->l)){ }`（`arr[i].f = v`）。
+- 降低：`hr_index_addr` 的元素检查收 struct/union（局部数组基同理）；`hr_lower` 的 N_ADDR 收 N_INDEX（→ H_INDEX）；`hr_lower` 的 N_MEMBER 值读与
+  `hir_lvalue_addr` 的 N_MEMBER 收 N_INDEX 基址（→ H_MEMBER(H_INDEX, off)）。发射器不动（H_INDEX / H_MEMBER 本就镜像旧 `addr_of`）。
+- 探针表随实现改：`ANCHOR[("hir_expr_tree", 31)]` 文本更新为新 return 语句（无序号漂移，SITE / EXTRA 不动）。
+- `tests/hir_dual.py`：旧回退钉 `index_agg_elem_fallback` 改判启用 `index_agg_elem`（同 S4 先例）。
+- `tests/hir_survey_tool.py`：防真空下限按实测调低——`MIN_FALLBACK` 360 → 340、`MIN_RELAX_FLIP` 120 → 90（小扫掠面实测 1,322 / 946 / 376 / 42；
+  全片软放行一轮 115——S5+S6 的站点已随片落地，不再在软放行里翻）。
+
+锁 `tests/hir_arr_member.py`（红锁 `a21d062`；16 格 = `arr[i].f` 读写 10 + S5 `&arr[i]` 6，宿主 clang / 模式 0 / IR 三列退出码实跑 + HIRFN 防真空）：
+HEAD 上 **80 PASS / 16 FAIL**（B 段 0/16：HIRFN f=0）；落地后 **96 PASS / 0 FAIL**；`--red` 三组六变异 **8 / 0**（准入收回 ×3、降低分支返回空 ×2、
+成员偏移 +9 ×1）。写锁时两格改写：`struct P *p = a;`（数组名作指针初始化）与 `g(a)`（结构体数组名作指针实参）是别的未放行形态、不属 S6——
+改为经 `&a[i]`（S5）传指针的 `ptrparam1/2` 两格。
+
+落地后读数：探针 `--check` **2,279 函数 / IR 1,647（72.3%）/ 回退 632 / 裁决不一致 0**（+1 函数 = 新助手 `hir_index_addr_ok`，它自己走 IR 路径）；
+`hir_dual` 1,141 / 0；`hir_general_c` 241 / 0 + `--red` 6 / 0；`hir_survey_tool` 20 / 0；`selfhost_std_lock` 217 / 0；diffid 52 / 0 + 4 / 4 +
+ASan 0（168 秒）；L3 固定点 PASS（337 秒，stage1 / stage2 电池各 29 / 0）；自举堆 **20,550,960 = 40.87%**（解析完成点 17,755,911 = 35.3%；
+较 W4.1 的 20,542,131 +8,829 tryte，净增 49 行，没有跨台阶）。门禁口径（用户 2026-12-21 晚二次裁决）：开发期极简/定向、提交 `--no-verify`、
+累计攒批推送、推送不跑全量（`git push --no-verify`）、全量留里程碑——本片即按此办理（未跑全量、未跑 fast 钩子）。
+
 ## 十二、W2.2-S5 开工前的只读诊断（2026-12-21；未写红锁、未改 `cc/cc.c`）
 
 > 起因：S5 变体 what-if 只翻 **2** 个函数，§七表的「边际 +52」差了 26 倍。用户裁决：S5 停，交只读诊断（实测覆盖率核实 / S5 成本 /
