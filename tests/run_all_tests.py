@@ -315,6 +315,7 @@ SUITES = [
     ("selfhost_l2_tcc.py",  "L1′ tri-tcc 第二列 77+53+ABI", True, None),
     ("selfhost_l3.py",      "L3 自编译 + stage2 固定点（stage2 与 stage1 不逐字节一致即 rc=1；hermetic 默认关，TRV_L3_HERMETIC=1 才跑）",   True, None),
     ("selfhost_heap.py",    "自举堆峰值测量（插桩自编译 ~150s）", True, None),
+    ("w41_streaming_memory.py", "W4.1 细块视图行为锁（判据 E：降低点之后 brk 增长 ≤ 3^13 = 1,594,323 tryte；峰值 ≤ 45.0% 容量；细块常量在位；插桩自编译 ~150s；红锁 d881811）", True, None),
     ("cc_pp.py", "trirv_cc 预处理契约 89 项（宏 # 字符串化 / ## 粘接 16 项、注释先于宏处理删除 10 项、空实参与连带再扫描 3 项、宏调用跨行 15 项；M2-3a B5 预定义名 __LINE__ / __FILE__ / __func__ 与 sizeof 字符串字面量 17 项）",  False, None),
     ("cc_scope.py", "trirv_cc 块作用域契约 14 项", False, None),
     ("cc_topdecl.py", "trirv_cc 文件作用域定义带声明符契约 16 项（DEF-TOPDECL-01 回归）", False, None),

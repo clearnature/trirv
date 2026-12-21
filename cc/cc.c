@@ -17417,7 +17417,6 @@ typedef struct { int *slot; int cap; } LHash;
 typedef struct LinkState {
     Label *LABS;
     int NLAB;
-    int CAPLAB;
     LHash LBL_H;
     LHash PL_H;
     /* 0.1.16：上一轮计数标签（前向 &func 引用在当轮 LABS 尚未出现——
@@ -17425,7 +17424,6 @@ typedef struct LinkState {
      * 跳转落到函数中间。计数期用上一轮位置即可收敛到编码布局。） */
     Label *PLABS;
     int NPLAB;
-    int CAPPLAB;
     /* 弱别名表（2026-11-22 A6 最小弱符号）：ALIAS a → b（#pragma weak a = b）。
      * 语义=名称映射：引用 a 在汇编期解析到 b 的地址；若合并符号空间另有 a 的
      * 强定义（如平台自带 strchr），add_label 先到先得于 a 本名 → 强定义自然
@@ -17479,12 +17477,32 @@ typedef struct LinkState {
 } LinkState;
 static LinkState LINK;          /* 零初始化；非零默认值见 cx_init() */
 
+/* ---- L15 W4.1 细块视图：标签表 LABS / PLABS（表 0 = 本轮，表 1 = 上一轮快照）------------------
+ * 两张表原是 GROW 倍增的整块数组：汇编计数轮里倍增到 589,824 的 realloc 放不进降低点之后最大只剩
+ * 246,510 的空闲洞（W4.1 RFC 实测），把 brk 顶高 884,772 + 589,842。改成固定块长 3^6 = 729 项
+ * （13,122 tryte）逐块 malloc，每块落得进碎洞；每张表块数上限 3^5 = 243（177,147 项），超限硬报错。
+ * 取项只经 lt_at(表号, i)；容量隐含，旧 CAPLAB / CAPPLAB 字段退役。 */
+#define LT_SLOTS 729
+#define LT_MAXC 243
+static Label *LT_BLK[2][LT_MAXC];
+static int LT_N[2];
+static Label*lt_at(int t,int i){
+    int c=(unsigned)(i)/LT_SLOTS;
+    while(c>=LT_N[t]){
+        if(c>=LT_MAXC){ fprintf(stderr,"[asm] 标签表块数超限（表 %d，块 %d）\n",t,c); exit(3); }
+        LT_BLK[t][LT_N[t]]=malloc(sizeof(Label)*LT_SLOTS);
+        if(!LT_BLK[t][LT_N[t]]){ fprintf(stderr,"trirv_cc: out of memory（标签表）\n"); exit(125); }
+        LT_N[t]++;
+    }
+    return LT_BLK[t][c]+(unsigned)(i)%LT_SLOTS;
+}
+
 static unsigned lbl_hash(const char*s){
     unsigned h=5381;
     while(*s) h=h*33u+(unsigned char)*s++;
     return h;
 }
-static void lh_build(LHash*h,Label*arr,int n){
+static void lh_build(LHash*h,int t,int n){
     /* 2026-12-15 降堆：标签哈希负载因子从 ≤0.5 放宽到 ≤0.7。自编译 17,865 个标签 → 表从
      * 65,536 槽降到 32,768 槽（每槽 1 个 int＝9 tryte）：LBL_H + PL_H 两份合计省约 590k
      * tryte（48.66% → 约 47.5%）。开放寻址线性探测在 0.7 负载下探测长度仍可接受
@@ -17498,40 +17516,39 @@ static void lh_build(LHash*h,Label*arr,int n){
     }
     for(int z=0;z<cap;z++) h->slot[z]=0;
     for(int i=0;i<n;i++){
-        unsigned k=lbl_hash(arr[i].name)%(unsigned)cap;
+        unsigned k=lbl_hash(lt_at(t,i)->name)%(unsigned)cap;
         while(h->slot[k]) k=(k+1)%(unsigned)cap;
         h->slot[k]=i+1;
     }
 }
-static int lh_get(LHash*h,Label*arr,const char*n){
+static int lh_get(LHash*h,int t,const char*n){
     if(!h->cap) return -1;
     unsigned cap=(unsigned)h->cap, k=lbl_hash(n)%cap;
     unsigned guard=0;
     while(h->slot[k]){
         if(++guard>cap+2) exit(90);           /* 哈希环：内部错误，诚实停机 */
         int i=h->slot[k]-1;
-        if(!strcmp(arr[i].name,n)) return i;
+        if(!strcmp(lt_at(t,i)->name,n)) return i;
         k=(k+1)%cap;
     }
     return -1;
 }
-static void lh_put(LHash*h,Label*arr,int i){
-    if((long long)(i+1)*10 > (long long)h->cap*7){ lh_build(h,arr,i+1); return; }
-    unsigned cap=(unsigned)h->cap, k=lbl_hash(arr[i].name)%cap;
+static void lh_put(LHash*h,int t,int i){
+    if((long long)(i+1)*10 > (long long)h->cap*7){ lh_build(h,t,i+1); return; }
+    unsigned cap=(unsigned)h->cap, k=lbl_hash(lt_at(t,i)->name)%cap;
     while(h->slot[k]){
-        if(!strcmp(arr[h->slot[k]-1].name,arr[i].name)) return;   /* 先到先得 */
+        if(!strcmp(lt_at(t,h->slot[k]-1)->name,lt_at(t,i)->name)) return;   /* 先到先得 */
         k=(k+1)%cap;
     }
     h->slot[k]=i+1;
 }
 static int prev_label(const char*n){
-    int i=lh_get(&LINK.PL_H,LINK.PLABS,n);
-    return i>=0?LINK.PLABS[i].idx:-1;
+    int i=lh_get(&LINK.PL_H,1,n);
+    return i>=0?lt_at(1,i)->idx:-1;
 }
 static void add_label(const char*n,int idx){
-    GROW(LINK.LABS,LINK.CAPLAB,LINK.NLAB,Label);
-    LINK.LABS[LINK.NLAB].name=strdup(n); LINK.LABS[LINK.NLAB].idx=idx;
-    lh_put(&LINK.LBL_H,LINK.LABS,LINK.NLAB);
+    lt_at(0,LINK.NLAB)->name=strdup(n); lt_at(0,LINK.NLAB)->idx=idx;
+    lh_put(&LINK.LBL_H,0,LINK.NLAB);
     LINK.NLAB++;
 }
 /* DEF-RELAX-01：本轮标签位置与上一轮逐项相同——布局定点的判据。标签位置相同，下一轮的布局
@@ -17539,7 +17556,7 @@ static void add_label(const char*n,int idx){
  * 总槽数不变，标签位置却每轮不同。 */
 static int labels_settled(void){
     if(LINK.NLAB!=LINK.NPLAB) return 0;
-    for(int q=0;q<LINK.NLAB;q++) if(LINK.LABS[q].idx!=LINK.PLABS[q].idx) return 0;
+    for(int q=0;q<LINK.NLAB;q++) if(lt_at(0,q)->idx!=lt_at(1,q)->idx) return 0;
     return 1;
 }
 static void alias_add(const char*a,const char*b){
@@ -17563,10 +17580,10 @@ static void asm_undef(const char*lab){
     if(ASM.NUNDEF_LBLS<32){ snprintf(ASM.UNDEF_LBLS[ASM.NUNDEF_LBLS],32,"%s",lab); ASM.NUNDEF_LBLS++; }
 }
 static int find_label(const char*n){
-    int i=lh_get(&LINK.LBL_H,LINK.LABS,n);
-    if(i>=0) return LINK.LABS[i].idx;
+    int i=lh_get(&LINK.LBL_H,0,n);
+    if(i>=0) return lt_at(0,i)->idx;
     const char*r=alias_follow(n);                       /* 弱别名链式跟随 */
-    if(r){ i=lh_get(&LINK.LBL_H,LINK.LABS,r); if(i>=0) return LINK.LABS[i].idx; }
+    if(r){ i=lh_get(&LINK.LBL_H,0,r); if(i>=0) return lt_at(0,i)->idx; }
     return -1;
 }
 
@@ -18473,6 +18490,30 @@ static void peephole(void){
  * 标签下标保持一致。动机：数据地址（如 qs_tmp_wide@2511）超出 ADDI 的 IMM7
  * （±1093），且烘焙 gen 期常量会被跨单元重排/peephole 弄错位——符号化 +
  * 汇编期展开一次解决。 */
+/* ---- L15 W4.1 细块视图：prog 指令槽表（汇编与 TRV2 发射共用）--------------------------------
+ * 计数轮定出槽数后整块 calloc(progcap) 是一次 2.4M 请求，放不进降低点之后最大只剩 246,510 的空闲洞
+ * （W4.1 RFC 实测）→ 顶高 brk 2,399,382。改成固定块长 3^6 = 729 槽（6,561 tryte）逐块 calloc：
+ * 每块落得进碎洞；块数上限 3^6 = 729（531,441 槽），超限硬报错。取槽只经 PGW(i)（下标实参不得带
+ * 副作用——宏里求值两次）；pg_alloc 失败时返回实际槽数 < cap，由调用方诚实停机。 */
+#define PG_SLOTS 729
+#define PG_MAXC 729
+static uint32_t*PG_BLK[PG_MAXC];
+static int PG_N;
+#define PGW(i) (PG_BLK[(unsigned)(i)/PG_SLOTS][(unsigned)(i)%PG_SLOTS])
+static int pg_alloc(int cap){                 /* 重分配块表，返回容量（槽数）；失败返回 0 */
+    int need=(cap+PG_SLOTS-1)/PG_SLOTS; int c;
+    if(need>PG_MAXC) return 0;
+    for(c=0;c<PG_N;c++){ free(PG_BLK[c]); PG_BLK[c]=0; }
+    PG_N=0;
+    for(c=0;c<need;c++){ PG_BLK[c]=calloc((size_t)PG_SLOTS,sizeof(uint32_t)); if(!PG_BLK[c]) return 0; }
+    PG_N=need;
+    return need*PG_SLOTS;
+}
+static void pg_zero(void){                    /* 复用：全部块清零（与整块 memset 等价） */
+    int c;
+    for(c=0;c<PG_N;c++) memset(PG_BLK[c],0,(size_t)PG_SLOTS*sizeof(uint32_t));
+}
+static void pg_putn(int idx,const uint32_t*w,int used){ int k; for(k=0;k<used;k++) PGW(idx+k)=w[k]; }
 static int sym_emit_seg(uint32_t*prog,int idx,int rd,long long n){
     if(n<0){ idx=sym_emit_seg(prog,idx,rd,-n);
              if(prog) prog[idx]=encR(O_OP,1,rd,0,0,rd);   /* SUB rd, zero, rd */
@@ -19493,8 +19534,7 @@ static uint32_t* assemble_all(int*pn){
      * 1) 编码：LABS 已完整，&行精确展开（条数=计数轮的最终值）。
      * 外层（ADR-16，批次 3.4）：编码轮发现新的越窗 → RELAX_HIT 驱动
      * 再迭代（弛豫标记幂等，新增才算——实测 2 轮收敛）。 */
-    uint32_t*prog=NULL;
-    int progcap_have=0;   /* prog 现有容量（槽数）：外层再迭代时够用就复用，不重新分配 */
+    int progcap_have=0;   /* prog 槽表现有容量（槽数）：外层再迭代时够用就复用，不重新分配 */
     /* TRV_MAP=1 keeps the legacy debug path; tests pass a per-run project-tmp filename. */
     const char*map_path=getenv("TRV_MAP");
     FILE *MAPF=map_path?fopen(!strcmp(map_path,"1")?"/tmp/map.dump":map_path,"w"):NULL;
@@ -19511,16 +19551,15 @@ static uint32_t* assemble_all(int*pn){
         /* 上一轮开始前的那份快照已无人引用：LABS 马上重建，PL_H 只存下标且马上重建。
          * 不归还的话，每轮重新 strdup 的标签串全部留到进程结束（自编译 16,149 个
          * 标签 × 6 轮 = 96,894 个串，见 ADR-47 账单二） */
-        for(int q=0;q<LINK.NPLAB;q++) free(LINK.PLABS[q].name);
+        for(int q=0;q<LINK.NPLAB;q++) free(lt_at(1,q)->name);
         /* 保存上一轮标签位置（前向引用计数用） */
         LINK.NPLAB=0;
         for(int q=0;q<LINK.NLAB;q++){
-            if(LINK.NPLAB>=LINK.CAPPLAB){LINK.CAPPLAB=LINK.CAPPLAB?LINK.CAPPLAB*2:16;LINK.PLABS=realloc(LINK.PLABS,sizeof(Label)*LINK.CAPPLAB);}
-            LINK.PLABS[LINK.NPLAB].name=LINK.LABS[q].name; LINK.PLABS[LINK.NPLAB].idx=LINK.LABS[q].idx; LINK.NPLAB++;
+            lt_at(1,LINK.NPLAB)->name=lt_at(0,q)->name; lt_at(1,LINK.NPLAB)->idx=lt_at(0,q)->idx; LINK.NPLAB++;
         }
-        lh_build(&LINK.PL_H,LINK.PLABS,LINK.NPLAB);
+        lh_build(&LINK.PL_H,1,LINK.NPLAB);
         idx=0; LINK.NLAB=0; rounds++;
-        lh_build(&LINK.LBL_H,LINK.LABS,0);
+        lh_build(&LINK.LBL_H,0,0);
         for(int i=0;i<CG.NREC;i++){
             long long rec=rec_getv(i);
             int kd=rec_kind(rec);
@@ -19552,19 +19591,17 @@ static uint32_t* assemble_all(int*pn){
     *pn=idx;
     if(getenv("TRV_LABEL_DEBUG")){
         FILE*lf=fopen("/tmp/labs.dump","w");
-        for(int i=0;i<LINK.NLAB;i++) fprintf(lf,"%s %d\n",LINK.LABS[i].name,LINK.LABS[i].idx);
+        for(int i=0;i<LINK.NLAB;i++) fprintf(lf,"%s %d\n",lt_at(0,i)->name,lt_at(0,i)->idx);
         fclose(lf);
     }
     /* 按实际所需分配（此前按行数满量 +64，自编译 2.04 倍超额）：计数轮已定点，
      * 编码轮恰好写 idx 槽；&符号行逐条最多十几个槽，写前有越界检查兜底 */
     int progcap=idx+64;
     if(progcap_have<progcap){
-        free(prog);
-        prog=calloc((size_t)progcap,sizeof(uint32_t));
-        if(!prog){ fprintf(stderr,"[asm] prog alloc failed idx=%d cap=%d\n",idx,progcap); exit(3); }
-        progcap_have=progcap;
+        progcap_have=pg_alloc(progcap);                    /* 细块槽表：每块单独 calloc */
+        if(progcap_have<progcap){ fprintf(stderr,"[asm] prog alloc failed idx=%d cap=%d\n",idx,progcap); exit(3); }
     } else {
-        memset(prog,0,(size_t)progcap*sizeof(uint32_t));   /* 复用：与全新 calloc 等价 */
+        pg_zero();                                         /* 复用：与全新 calloc 等价 */
     }
     idx=0;
     ASM.ASM_FINAL=1;                     /* 最终编码轮：未定义标签从这里起是硬错误 */
@@ -19596,10 +19633,10 @@ static uint32_t* assemble_all(int*pn){
                 long long taddr=(long long)ASM.RLX_LV[rlx]*4;
                 long long h=taddr/2187, lo=taddr%2187; const long long HALF7=(2187-1)/2;
                 if(lo>HALF7){ lo-=2187; h++; }
-                prog[idx]=encU(O_LUI,(int)h,28); idx++;               /* LUI t3, hi */
+                PGW(idx)=encU(O_LUI,(int)h,28); idx++;               /* LUI t3, hi */
                 /* 压缩 TRV2 的实际 tryte 偏移可能改变 lo；即使 slot*4 的 lo=0，也要预留可重写槽。 */
                 if(lo || (ASM.OUT_FMT_TRV2&&tc_compact())){
-                    prog[idx]=encI(O_OPIMM,(int)lo,28,0,28); idx++;  /* ADDI t3,t3,lo */
+                    PGW(idx)=encI(O_OPIMM,(int)lo,28,0,28); idx++;  /* ADDI t3,t3,lo */
                 }
                 /* RAW_SYM 登记 hi 槽：write_trv2 既有循环按流偏移重编（v=off[] 新值） */
                 if(LINK.NSYMRAW>=LINK.CAPSYMRAW){
@@ -19611,16 +19648,16 @@ static uint32_t* assemble_all(int*pn){
                 if(ASM.ASM_FINAL){                    /* 仅最终编码轮登记重写表（计数轮 prog=NULL 时不登记） */
                     LINK.SYMRAW_S[LINK.NSYMRAW]=e0; LINK.SYMRAW_L[LINK.NSYMRAW]=ASM.RLX_LV[rlx]; LINK.NSYMRAW++;
                 }
-                prog[idx]=encI(O_JALR,0,28,0,rec_b0(rec)); idx++;     /* JALR rd, 0(t3) */
+                PGW(idx)=encI(O_JALR,0,28,0,rec_b0(rec)); idx++;     /* JALR rd, 0(t3) */
                 idx=e0+TRV_TRAMPO_SLOTS;                              /* 占满 5 槽（与计数轮一致） */
             } else if(rlx>=0){
                 if(idx+2>progcap){ fprintf(stderr,"[asm] prog overflow relax idx=%d cap=%d\n",idx,progcap); exit(3); }
                 ASM.RELAX_MODE=1;
-                prog[idx]=rec_encode(rec,idx); ASM.RELAX_MODE=0; idx++;
-                prog[idx]=encU(O_JAL,ASM.RLX_LV[rlx]-idx,ZERO); idx++;
+                PGW(idx)=rec_encode(rec,idx); ASM.RELAX_MODE=0; idx++;
+                PGW(idx)=encU(O_JAL,ASM.RLX_LV[rlx]-idx,ZERO); idx++;
             } else {
                 if(idx+1>progcap){ fprintf(stderr,"[asm] prog overflow idx=%d cap=%d\n",idx,progcap); exit(3); }
-                prog[idx]=rec_encode(rec,idx); idx++;
+                PGW(idx)=rec_encode(rec,idx); idx++;
             }
             continue;
         }
@@ -19639,19 +19676,21 @@ static uint32_t* assemble_all(int*pn){
             /* 容量按计数轮精确分配，一行 &sym 最多展开十几个槽：写前先验，越界诚实停机 */
             if(idx+32>progcap){ fprintf(stderr,"[asm] prog overflow sym idx=%d cap=%d\n",idx,progcap); exit(3); }
             if(is_lbl){
-                int e0=idx; idx = sym_emit(prog,idx,rd,v);
-                if(idx>progcap){ fprintf(stderr,"[asm] prog overflow sym idx=%d cap=%d\n",idx,progcap); exit(3); }
+                int e0=idx; uint32_t sb[40]; int su=sym_emit(sb,0,rd,v);     /* sym_emit 最坏 16 槽（long long 45 trit → ≤3 段） */
+                if(idx+su>progcap){ fprintf(stderr,"[asm] prog overflow sym idx=%d cap=%d\n",idx+su,progcap); exit(3); }
+                pg_putn(idx,sb,su); idx+=su;
                 if(LINK.NSYM>=LINK.CAPSYM){LINK.CAPSYM=LINK.CAPSYM?LINK.CAPSYM*2:16;LINK.SYM_S=realloc(LINK.SYM_S,sizeof(int)*LINK.CAPSYM);LINK.SYM_E=realloc(LINK.SYM_E,sizeof(int)*LINK.CAPSYM);LINK.SYM_LBL=realloc(LINK.SYM_LBL,sizeof(int)*LINK.CAPSYM);}
                 LINK.SYM_S[LINK.NSYM]=e0; LINK.SYM_E[LINK.NSYM]=idx; LINK.SYM_LBL[LINK.NSYM]=v/4; LINK.NSYM++;
             } else {
-                idx = sym_emit(prog,idx,rd,v);
-                if(idx>progcap){ fprintf(stderr,"[asm] prog overflow sym idx=%d cap=%d\n",idx,progcap); exit(3); }
+                uint32_t sb[40]; int su=sym_emit(sb,0,rd,v);
+                if(idx+su>progcap){ fprintf(stderr,"[asm] prog overflow sym idx=%d cap=%d\n",idx+su,progcap); exit(3); }
+                pg_putn(idx,sb,su); idx+=su;
             }
             continue;
         }
         if(*s){
             if(idx+1>progcap){ fprintf(stderr,"[asm] prog overflow idx=%d cap=%d\n",idx,progcap); exit(3); }
-            prog[idx]=asm_line(s,idx); idx++;
+            PGW(idx)=asm_line(s,idx); idx++;
         }
     }
     ASM.ASM_FINAL=0;
@@ -19700,7 +19739,7 @@ static uint32_t* assemble_all(int*pn){
         exit(3);
     }
     if(MAPF) fclose(MAPF);
-    return prog;
+    return (uint32_t*)PG_BLK;    /* 块表地址恒非空：旧 prog 判据沿用 */
 }
 
 /* ---- TRV2 发射（B1① 正式化）：槽制 prog → tryte delta 重写 → 流写出 ----
@@ -19723,6 +19762,7 @@ static int tc_getf(uint32_t v,int lo,int hi){
  *    缩短以 NOP=ADDI zero,zero,0 填充，槽位稳定——词 0 非法不可用作填充）
  * 4) pack 流 + 写 TRV2 容器（段表与 TRV1 同构——数据地址不受流打包影响） */
 static int write_trv2(const char*path,uint32_t*prog,int n){
+    (void)prog;                         /* W4.1 起槽数据在块表（PGW）：形参保留，调用点与锚不变 */
     /* M3-02 B1-0（allocator 前置）：w 宽度表退役——它只用于累计 off（此后从未再读），
      * 循环内局部 ww 即可，省 1.44M。
      * 2026-12-15 DEF-OFF-CLIFF-01：off[] 原是 n+1 个 long long（每槽 9 tryte），
@@ -19735,7 +19775,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
 #define OFF_CHK 16
 #define OFF_SCAN(chk,prog,idx,acc) do{ int _c=(idx)/OFF_CHK,_b=_c*OFF_CHK; \
         (acc)=(chk)[_c]; \
-        for(int _k=_b;_k<(idx);_k++) (acc)+=(((prog)[_k]%243)%27>=23)?3:4; }while(0)
+        for(int _k=_b;_k<(idx);_k++) (acc)+=((PGW(_k)%243)%27>=23)?3:4; }while(0)
     int nchk=n/OFF_CHK+2;
     long long *chk=malloc(sizeof(long long)*(size_t)nchk);
     if(!chk){                        /* 未检查时 NULL 写会砸穿零页/全局/栈底（实测） */
@@ -19747,7 +19787,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
         long long acc=0;
         chk[0]=0;
         for(int i=0;i<n;i++){
-            acc+=((prog[i]%243)%27>=23)?3:4;
+            acc+=((PGW(i)%243)%27>=23)?3:4;
             if((i+1)%OFF_CHK==0) chk[(i+1)/OFF_CHK]=acc;
         }
         off_total0=acc;
@@ -19755,7 +19795,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
     const uint32_t P8=6561u,P17=129140163u,P7=2187u,P3=27u;   /* 3^8 3^17 3^7 3^3 */
     long long offi=0, offprev=0;     /* 槽 i 的累计偏移（宽度重写前后稳定，按槽累加） */
     for(int i=0;i<n;i++){
-        uint32_t v=prog[i];
+        uint32_t v=PGW(i);
         int wwi=((v%243)%27>=23)?3:4;
         offi=offprev; offprev+=wwi;
         if((v%243)%27>=23){                              /* TC：sf3/4 分支重编 */
@@ -19769,7 +19809,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
                 long long nd,oftgt; OFF_SCAN(chk,prog,tgt,oftgt); nd=oftgt-offi;
                 if(nd<-9841||nd>9841){fprintf(stderr,"TRV2: C-J 超 imm9 slot%d %lld\n",i,nd);return 1;}
                 int nim=(int)((nd%19683+19683)%19683);
-                prog[i]=v+(uint32_t)(nim%9-t6-3*t7)*(uint32_t)729u
+                PGW(i)=v+(uint32_t)(nim%9-t6-3*t7)*(uint32_t)729u
                           +(uint32_t)(nim/9-hi)*(uint32_t)6561u;
             } else if(sf==3||sf==4){
                 int imm=tc_getf(v,8,14);
@@ -19779,7 +19819,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
                 long long nd,oftgt; OFF_SCAN(chk,prog,tgt,oftgt); nd=oftgt-offi;
                 if(nd<-1093||nd>1093){fprintf(stderr,"TRV2: TC 分支超窗 slot%d %lld\n",i,nd);return 1;}
                 int nim=(int)((nd%2187+2187)%2187);
-                prog[i]=v+(uint32_t)(nim-imm)*P8;
+                PGW(i)=v+(uint32_t)(nim-imm)*P8;
             }
             continue;
         }
@@ -19793,7 +19833,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
             long long nd,oftgt; OFF_SCAN(chk,prog,tgt,oftgt); nd=oftgt-offi;
             if(nd<-1093||nd>1093){fprintf(stderr,"TRV2: 分支超 delta7 slot%d %lld\n",i,nd);return 1;}
             int nim=(int)((nd%2187+2187)%2187);
-            prog[i]=v+(uint32_t)(nim/81-hi)*P17+(uint32_t)(nim%81-lo)*P3;
+            PGW(i)=v+(uint32_t)(nim/81-hi)*P17+(uint32_t)(nim%81-lo)*P3;
         } else if(op==5){                                /* JAL：imm13=t7..19 */
             int imm=tc_getf(v,7,19);
             int delta=imm<=797161?imm:imm-1594323;
@@ -19802,7 +19842,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
             long long nd,oftgt; OFF_SCAN(chk,prog,tgt,oftgt); nd=oftgt-offi;
             if(nd<-797161||nd>797161){fprintf(stderr,"TRV2: JAL 超 imm13 slot%d (%lld)\n",i,nd);return 1;}
             int nim=(int)((nd%1594323+1594323)%1594323);
-            prog[i]=v+(uint32_t)(nim-imm)*P7;
+            PGW(i)=v+(uint32_t)(nim-imm)*P7;
         }
     }
     /* 函数地址常量段重编：rd 取自段首词 t3..6；缩短部分填 NOP（词值 1=ADDI zero,zero,0） */
@@ -19810,12 +19850,12 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
     for(int s=0;s<LINK.NSYM;s++){
         long long nv; OFF_SCAN(chk,prog,LINK.SYM_LBL[s],nv);
         int e0=LINK.SYM_S[s],e1=LINK.SYM_E[s];
-        int rd=tc_getf(prog[e0],3,6);
+        int rd=tc_getf(PGW(e0),3,6);
         uint32_t buf[8];
         int used=sym_emit(buf,0,rd,nv);
         if(used>e1-e0){fprintf(stderr,"TRV2: sym 段溢出 slot%d\n",e0);return 1;}
         for(int i=e0;i<e1;i++)
-            prog[i]=(i-e0<used)?buf[i-e0]:NOP;
+            PGW(i)=(i-e0<used)?buf[i-e0]:NOP;
     }
     /* ARCH-TRAMPO：veneer LUI 槽随流重编。SYMRAW 记录为（槽号, 标签槽）：
      * 新地址 = off[标签槽]（write_trv2 的 off[] 已是 tryte 偏移，勿再 ×4——
@@ -19827,10 +19867,10 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
         long long taddr; OFF_SCAN(chk,prog,LINK.SYMRAW_L[s],taddr);
         long long h=taddr/2187, lo=taddr%2187; const long long HALF7=(2187-1)/2;
         if(lo>HALF7){ lo-=2187; h++; }
-        prog[e0]=encU(O_LUI,(int)h,28);
+        PGW(e0)=encU(O_LUI,(int)h,28);
         /* lo 槽（e0+1，若 lo!=0）：与编码轮同判据刷新 */
-        if(prog[e0+1]%27==O_OPIMM && tc_getf(prog[e0+1],9,12)==28 && tc_getf(prog[e0+1],3,6)==28)
-            prog[e0+1]=encI(O_OPIMM,(int)lo,28,0,28);
+        if(PGW(e0+1)%27==O_OPIMM && tc_getf(PGW(e0+1),9,12)==28 && tc_getf(PGW(e0+1),3,6)==28)
+            PGW(e0+1)=encI(O_OPIMM,(int)lo,28,0,28);
     }
     FILE*f=fopen(path,"wb"); if(!f){perror("trv2");return 1;}
     fwrite("TRV2",1,4,f);
@@ -19853,10 +19893,10 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
         long long sp=0;
         if(!stream){ fprintf(stderr,"trirv_cc: out of memory（write_trv2: stream）\n"); return 1; }
         for(int i=0;i<n;i++){
-            int ww=((prog[i]%243)%27>=23)?3:4;               /* 用重编后的最终词取宽 */
+            int ww=((PGW(i)%243)%27>=23)?3:4;               /* 用重编后的最终词取宽 */
             uint32_t p=1;
             for(int j=0;j<ww;j++){
-                uint32_t t=((uint32_t)prog[i]/p)%243u;       /* 每 tryte 5 trit */
+                uint32_t t=((uint32_t)PGW(i)/p)%243u;       /* 每 tryte 5 trit */
                 stream[sp++]=(unsigned char)t;
                 p*=243u;
             }
@@ -19886,7 +19926,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
     {   /* 槽宽不变量自校验：重写只动 trit≥3，宽度（低 3 trit）不该变。
          * 一旦变了，写出的字节数与头部声明的长度就对不上（产物损坏）——当场报错，不写坏文件。 */
         long long tot1=0;
-        for(int i=0;i<n;i++) tot1+=((prog[i]%243)%27>=23)?3:4;
+        for(int i=0;i<n;i++) tot1+=((PGW(i)%243)%27>=23)?3:4;
         if(tot1!=off_total0){
             fprintf(stderr,"trirv_cc: internal: TRV2 槽宽在重写中变化（%lld → %lld）\n",off_total0,tot1);
             return 1;
@@ -20595,7 +20635,7 @@ int main(int argc,char**argv){
             if(nz) nseg++; }
         put_u32(out,nseg);
     }
-    for(int i=0;i<n;i++) put_u32(out,prog[i]);
+    for(int i=0;i<n;i++) put_u32(out,PGW(i));
     /* 字符串段：每个地址一个 segment（起点 = 分配前的 STRBASE，不是当前值） */
     {
         int addr=CG.STRSEG_START;

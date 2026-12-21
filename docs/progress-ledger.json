@@ -6065,6 +6065,43 @@
     "scope": "第四十三段 a 四笔（#107：红锁 831c0f1 / 盘点 040648c / 锁修正 f1619a3 / 实现 92937f5）；段 43b = diffid 基线前移 85de545 + 文档三笔，同日推（pre-push 快车道 237 套 380.3s 237/0）"
    },
    "decision": "插队缺陷（不是分片）：静默错编先修；六笔：只读盘点 040648c → 红锁 831c0f1（三列版）→ 锁修正（四列，补自举列）→ 实现（本笔）→ tools 笔前移 diffid 基线 → 文档。**用户 2026-12-21 裁决（五条处置 + 两条补充约束）**：① #107 按现写法落地（47.1%），账本记台阶与二分证据，并明确「47.1% 是落地后的起点，距 48% 触发线 0.9 点、距 48.5% 暂停带 1.4 点——后续所有片都在悬崖边」；② 实现笔的钩子：原以为 ③ diffid 对旧基线必红、须按先例（a96d2db → be87132）--no-verify——核实后 pre-commit（run_all_tests --fast）与 pre-push 全量都不跑 diffid，diffid 只在手跑的 tools/gate_fast.sh 第 ③ 类里，所以实现笔带钩子正常提交、不 bypass（手跑快车道留证：修正后源码 541 秒，只有 ③ 红）；「先例已用，再次出现应重新设计流程」记在这里，不进 hard-gates.md 作通用条款；③ 盘点 040648c 的错句在文档笔明文更正，不改原文；④ S5 并进 S6，顺序 S6 → S8 → S9 → S10，位运算并入 S9，#108 先修；W4.1 细化为 RFC 立即起草（docs-only）、评审由用户拍板、实现先于 S6（不并行）；⑤ S5 只读诊断稿入库，探针三小修另成 tools 笔。补充约束一：探针模型缺陷（hir_self_update_ok#10 / #5 不挡路却被算进位运算类，S7 的 212 / +80 里真卡位运算只有 4 个函数）优先修，并复核 S1–S4 的实际翻转与估计是否一致，修好前 S6–S10 的收益估计不作数。补充约束二：测试脚本路径（unity_deps 的转发头往仓库外写、selfhost_heap.py 变体树深一层逃出仓库、相位探针 scratch 带 .. 被沙箱拒）必须修，建 tests/test_script_paths.py；纪律入档——测试脚本不能往仓库外写文件（不进一票否决点）。落实中的更正：修复第一版在 guest 上解错 \\x 与八进制（见 batch），由 std_lock 的位运算锁抓出，修法改成 %256u 并给红锁补自举列——教训：编译器的红锁里「编译器列」在宿主原生跑就看不见 guest 专属的缺陷（本征方言的位运算 / 移位），凡改到编译器自身代码的锁都要带一列让 guest 里的编译器自己编。**W2.2 余量（按当前估计 = 修正前的探针口径，探针修好后重算）**：IR 路径 1,529 / 2,274 = 67.2% → S6 → S8 → S9 → S10 之后约 1,875 = 82.5%；到 95%（2,160）还差 285，要连落 UNKNOWN、OTHER、AGGINIT、MEMBER 链、CAST 五片半（正好 94.98%）再加一片——不是 5 片，是 10 片以上。一票否决点：第 3 条已触发并了结；第 4 条（到 95% 撞带，估 48.1%–49.0%）与第 5 条（堆 > 47.5%，现 47.1%）临近；第 7 条本轮通过（编译器自身 HIRFN 对探针逐函数相同、差 0；准入层准确，「准入通过 + 降低成功」的联合准确率另测）。"
+    },
+  {
+   "batch": "W4.1 细块视图（峰值期大表改固定块长 3^6 = 729，逐块分配；用户 2026-12-21 评审拍板）：prog 指令槽表（pg_alloc 逐块 calloc、PGW(i) 取槽；2,399,364 的整块 calloc 没了）+ 标签表 LABS / PLABS（lt_at(表号,i) 逐块 malloc；CAPLAB / CAPPLAB 退役；lh_build / lh_get / lh_put 改收表号）。红锁 d881811（std_lock L15 + tests/w41_streaming_memory.py；HEAD 上 L15 215/2、行为锁 13/3：降低后增长 4,168,926 > 3^13 = 1,594,323、峰值 23,676,183 = 47.10% > 45%）；实现本笔（cc/cc.c +39 行 → 20,663）。范围按 RFC：不做 atom 哈希 / 标签哈希槽表 / 标签序表（留 W4.1b）、不做真流式与 main 缓冲、合流墙留 W5.1。",
+   "commit": "本笔（实现笔，本地提交，哈希在文档笔回填；红锁在 d881811）",
+   "src_sha256_16": "fb2607c0db0ae92e",
+   "lines": 20663,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20542131,
+   "heap_note": "本笔实测 20,542,131 = 40.87%（自举 20,663 行 / 1,133,449 字节；较 #107 的 23,676,183 = 47.1% 降 6.23 点；RFC 原型 40.71%，差 +0.16 点在 ±0.5 内）。**判据 E（新，锚定降低点）**：tests/w41_streaming_memory.py 插桩自编译——降低点 36,322,858 → 终 37,319,347，降低后增长 996,489 ≤ 3^13 = 1,594,323（绿）；基线 4,168,926（红）→ −3,172,437 = −76%；RFC 原型 917,541，差 +78,948；只做 prog 是 1,769,544（仍红——判据自锁范围 = prog + LABS / PLABS）。相位：解析点 17,790,966（35.4%）→ 峰值 40.87%；峰值期最大洞 6,552（中洞被块吃光，剩下 0.92M 主要是标签哈希槽表 589,860 等）。红绿证据：红 4,168,926 / 47.10% → 绿 996,489 / 40.87%。",
+   "verify": {
+    "host_strict_c23": "-std=c23 -pedantic -pedantic-errors -Wall -Wextra -Werror 零诊断（std_lock A 段）",
+    "host_byte_identity": "新版 trirv_cc（cc/cc.c 候选用 gcc -O2 建）编 HEAD cc.c → 1,156,845 字节，与基线编译器产物逐字节相同",
+    "std_lock": "216 PASS / 0 FAIL（含 L15 + L15 能红自证；本笔带账本条目后重跑）",
+    "w41_streaming_memory": "16 PASS / 0 FAIL（判据 E 996,489 ≤ 1,594,323；峰值 40.87% ≤ 45%；C 结构在位）",
+    "gate_fast": "六类全过 503s（sha256 fb2607c0db0ae92e）：① cc_type_unit 16/0（495 项）+ type_coverage 8/0；② cc_vmt_param 36/0；③ diffid rc=0：输入 53 例、基线接受 52（拒绝 1）、目标文件相同 52 / 不同 0、最终链接接受 4 相同 4 / 不同 0、ASan/UBSan 报错 0；④ selfhost_heap 17/0（峰值 20,542,131 = 40.9%）；⑤ cc_hir_spec_lock 14/0 + cc_hir_verify_lock 34/0 + cc_ownership_lock 22/0；⑥ 格式门 6 文件过",
+    "hir_dual": "1,141 PASS / 0 FAIL（2s）",
+    "hir_general_c": "241 PASS / 0 FAIL（69s；两轨逐字节相同 113、白名单内差异 1、HIRFB 0；函数 2,278：IR 路径 1,538 = 67.5% ≥ 棘轮 67.1%——分母 +4 = 本笔新增助手 lt_at / pg_alloc / pg_zero / pg_putn，分子 +9）",
+    "hir_general_c_red": "6 PASS / 0 FAIL（431s）",
+    "cpp_ir_dual": "2,006 PASS / 0 FAIL（16s）",
+    "x1_preflight": "77 个降级 C；函数 513 全 IR（100.0%）；两轨不等 0（工具读数；与 #107 后一致）",
+    "selfhost_build": "PASS（tricpp.trv + --version + types 7/0 + units 15/0）",
+    "selfhost_l2_tcc": "77 正例字节恒等 / 53 反例 / 0 FAIL（8s）",
+    "selfhost_l3": "339s：stage1 电池 29 PASS / 0 FAIL、stage2 电池 29 PASS / 0 FAIL、固定点 stage2≡stage1 逐字节一致 PASS（hermetic 未跑，默认关）"
+   },
+   "full_gate": {
+    "when": "pre-push（待回填）"
+   },
+   "push": {
+    "remote_sha": "（待回填）"
+   },
+   "decision": "用户 2026-12-21 评审拍板：① 范围只做 prog + LABS / PLABS（新判据自锁范围；atom 哈希 / 标签哈希槽表 / 标签序表留 W4.1b）；② 堆预算验收 ≤ 45% / 目标 40.7% ± 0.5；新判据（降低后增长 ≤ 3^13）入 std_lock；合流墙（约 377K token 基线 58% → 细块后 52%）留 W5.1；③ 三条修订接受（main 1.35M 不做、assemble_all 用细块、add_label 倍增 = 标签表细块）+ 四道门（diffid 52/0 + 4/4 + ASan 0、L3 固定点、hir_dual、std_lock 含新锁）+ hir_general_c 241/0 + --red 6/0 + 补充验收（x1_preflight、selfhost_build、selfhost_l2_tcc 77/53/0）；④ 12 原型里 4 个未 VM 验的是整块预留子变体（已否决设计）；⑤ RFC 名称澄清（细块不是真流式）amend 后推 976e325 + 段记录 46 e9f6324；⑥ 维护项并行：tmp/sys_tmp 自动清理、cc/cc_backend.py 钉仓库、悬空符号链接验证后清、复跑材料清理。"
     }
  ]
 }

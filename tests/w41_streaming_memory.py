@@ -67,7 +67,7 @@ def chunk_view_static(cc_text):
     for nm, want in (("PG_SLOTS", "729"), ("LT_SLOTS", "729")):
         if re.findall(r"^#define\s+%s\s+(\d+)\s*(?:$|/\*)" % nm, cc_text, re.M) != [want]:
             miss.append("#define %s %s 不在位" % (nm, want))
-    if len(re.findall(r"^#define\s+PGW\s*\(\s*i\s*\)\s*PG_BLK\[\(unsigned\)\(i\)/PG_SLOTS\]\[\(unsigned\)\(i\)%PG_SLOTS\]\s*$",
+    if len(re.findall(r"^#define\s+PGW\s*\(\s*i\s*\)\s*\(?PG_BLK\[\(unsigned\)\(i\)/PG_SLOTS\]\[\(unsigned\)\(i\)%PG_SLOTS\]\)?\s*$",
                       cc_text, re.M)) != 1:
         miss.append("PGW 宏（PG_BLK 两层下标）不在位")
     if len(re.findall(r"^static Label\s*\*\s*lt_at\(int t,int i\)\s*\{", cc_text, re.M)) != 1:

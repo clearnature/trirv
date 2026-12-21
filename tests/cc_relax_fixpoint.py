@@ -282,7 +282,7 @@ def section_s(text, emit, only):
     once("S02 判定轮只有一处调用", "        rlx_decide_pass();")
     once("S03 判定放在布局定点之后（调用之前先查 labels_settled）",
          "        if(!labels_settled()) break;\n        ASM.RELAX_HIT=0;\n        rlx_decide_pass();")
-    once("S04 定点判据 = 标签位置逐项相同", "for(int q=0;q<LINK.NLAB;q++) if(LINK.LABS[q].idx!=LINK.PLABS[q].idx) return 0;")
+    once("S04 定点判据 = 标签位置逐项相同", "for(int q=0;q<LINK.NLAB;q++) if(lt_at(0,q)->idx!=lt_at(1,q)->idx) return 0;")
     once("S05 计数轮不再编码（旧的边数边判已撤）", "while(idx!=prev && rounds<10){", 0)
     once("S06 已标记的分支固定为反条件短跳、不走 TC 压缩",
          "        if(rp>=0){\n            if(lt>=0) ASM.RLX_LV[rp]=lt;\n            int rev=(d->fu%2)?d->fu-1:d->fu+1;\n            return encS(d->op,2,b1,b0,rev);\n        }")
@@ -338,7 +338,7 @@ MUTATIONS = [
          subs=[("        rlx_decide_pass();                     /* 布局定点后判越窗；有新标记 → 布局要变 → 回去重数 */",
                 "        /* 变异：不判定 */")]),
     dict(tag="M3 每一轮都判定（布局没定点就判）", probe=short_probe, s=("G1", "G2", "G3", "G4"),
-         subs=[("    if(LINK.NLAB!=LINK.NPLAB) return 0;\n    for(int q=0;q<LINK.NLAB;q++) if(LINK.LABS[q].idx!=LINK.PLABS[q].idx) return 0;",
+         subs=[("    if(LINK.NLAB!=LINK.NPLAB) return 0;\n    for(int q=0;q<LINK.NLAB;q++) if(lt_at(0,q)->idx!=lt_at(1,q)->idx) return 0;",
                 "    if(0) return 0;\n    for(int q=0;q<LINK.NLAB;q++) if(0) return 0;")]),
 ]
 

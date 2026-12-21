@@ -242,7 +242,7 @@ def audit_structure(text):
          "缺少压缩 TRV2 的低段占位")
     # V7: 发射器只刷新预留词，不用改变槽数来修复低段。
     emit("V7 SYMRAW 重写更新 veneer 低段词",
-         "prog[e0+1]=encI(O_OPIMM,(int)lo,28,0,28);" in w2,
+         "PGW(e0+1)=encI(O_OPIMM,(int)lo,28,0,28);" in w2,
          "write_trv2 低段重写锚")
 
 
