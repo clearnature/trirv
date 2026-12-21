@@ -111,13 +111,12 @@ K = "(%s?type_kind(%s):-1)"
 KB = "(type_base(%s)?type_kind(type_base(%s)):-1)"
 # (函数, return 序号) → 拒绝时顺带记录的整型表达式（类型 kind / 节点种类 / 标志位）
 EXTRA = {
-    ("hir_call_fast_ok", 8): "(is_known_fn(n->s)?2:0)+(fn_is_variadic(n->s)?1:0)",
-    ("hir_call_fast_ok", 10): K % ("rt", "rt"),
-    ("hir_call_fast_ok", 11): K % ("pa", "pa"),
-    ("hir_call_fast_ok", 12): "a->k",
-    ("hir_call_fast_ok", 14): KB % ("v->adt", "v->adt"),
-    ("hir_call_fast_ok", 15): K % ("v->adt", "v->adt"),
-    ("hir_call_fast_ok", 16): "a?a->k:-1",
+    ("hir_call_fast_ok", 9): K % ("rt", "rt"),
+    ("hir_call_fast_ok", 10): K % ("pa", "pa"),
+    ("hir_call_fast_ok", 11): "a->k",
+    ("hir_call_fast_ok", 13): KB % ("v->adt", "v->adt"),
+    ("hir_call_fast_ok", 14): K % ("v->adt", "v->adt"),
+    ("hir_call_fast_ok", 15): "a?a->k:-1",
     ("hir_expr_tree", 8): "ck",
     ("hir_expr_tree", 14): KB % ("lv->adt", "lv->adt"),
     ("hir_expr_tree", 15): K % ("lv->adt", "lv->adt"),
@@ -172,15 +171,14 @@ for _c in ("MEMBER", "DEREF", "INDEX"):      # 值位置复合赋值的左值形
 SITE = {
     ("hir_leaf_ok", 2): ("FLOAT", "=LIT"),
     ("hir_call_fast_ok", 7): ("CALL", "=SHADOW"),
-    ("hir_call_fast_ok", 8): ("CALL", "callflags"),
-    ("hir_call_fast_ok", 9): ("CALL", "=ARGS>8"),
+    ("hir_call_fast_ok", 8): ("CALL", "=ARGS>8"),
+    ("hir_call_fast_ok", 9): ("LONG", "ty"),
     ("hir_call_fast_ok", 10): ("LONG", "ty"),
-    ("hir_call_fast_ok", 11): ("LONG", "ty"),
-    ("hir_call_fast_ok", 12): ("FLOAT", "=LIT"),
-    ("hir_call_fast_ok", 13): ("STATIC", "=ARG"),
+    ("hir_call_fast_ok", 11): ("FLOAT", "=LIT"),
+    ("hir_call_fast_ok", 12): ("STATIC", "=ARG"),
+    ("hir_call_fast_ok", 13): ("LONG", "ty"),
     ("hir_call_fast_ok", 14): ("LONG", "ty"),
-    ("hir_call_fast_ok", 15): ("LONG", "ty"),
-    ("hir_call_fast_ok", 16): ("CALL", "argk"),
+    ("hir_call_fast_ok", 15): ("CALL", "argk"),
     ("hir_expr_tree", 8): ("CAST", "ck"),
     ("hir_expr_tree", 14): ("LONG", "ty"),
     ("hir_expr_tree", 15): ("LONG", "ty"),
@@ -239,7 +237,7 @@ TARRAY = {
     ("hir_decl_stmt_ok", 9): ("ARRDECL", "INIT"),
     ("hir_expr_tree", 14): ("ARRMEMBER", "DECAY"),
     ("hir_expr_tree", 33): ("ARRMEMBER", "DECAY"),
-    ("hir_call_fast_ok", 14): ("ARRMEMBER", "DECAY"),
+    ("hir_call_fast_ok", 13): ("ARRMEMBER", "DECAY"),
 }
 # (函数, return 序号) → 该 return 所在语句的原文（注释抹平、空白折叠）。--list-sites 生成，重对锚时整表替换。
 ANCHOR = {
@@ -257,15 +255,14 @@ ANCHOR = {
     ('hir_assign_stmt_ok', 34): 'if(v->is_static||v->is_vla||!v->adt) return 0;',
     ('hir_assign_stmt_ok', 37): 'if(!hir_scalar_word(v->adt)||type_is_volatile(v->adt)) return 0;',
     ('hir_call_fast_ok', 7): 'if((findloc(n->s)!=NULL||global_find(n->s)!=NULL)&&!hir_via_var_ok(n->s)) return 0;',
-    ('hir_call_fast_ok', 8): 'if(!is_known_fn(n->s)&&!hir_via_var_ok(n->s)) return 0;',
-    ('hir_call_fast_ok', 9): 'if(n->cx->nargs>64) return 0;',
-    ('hir_call_fast_ok', 10): 'if(!rt||!(hir_scalar_word(rt)||type_kind(rt)==TY_VOID ||type_kind(rt)==TY_STRUCT||type_kind(rt)==TY_UNION)) re',
-    ('hir_call_fast_ok', 11): 'if(!pa||!(hir_scalar_word(pa)||type_kind(pa)==TY_STRUCT||type_kind(pa)==TY_UNION)) return 0;',
-    ('hir_call_fast_ok', 12): 'if(!hir_leaf_ok(a)) return 0;',
-    ('hir_call_fast_ok', 13): 'if(v->is_static||v->is_vla||!v->adt) return 0;',
-    ('hir_call_fast_ok', 14): 'if(!type_base(v->adt)||!hir_arr_val_ok(type_base(v->adt))) return 0;',
-    ('hir_call_fast_ok', 15): 'if(!hir_scalar_word(v->adt)||struct_of(v->adt)) return 0;',
-    ('hir_call_fast_ok', 16): 'if(is_known_fn(a->s)) continue; return 0;',
+    ('hir_call_fast_ok', 8): 'if(n->cx->nargs>64) return 0;',
+    ('hir_call_fast_ok', 9): 'if(rt&&!(hir_scalar_word(rt)||type_kind(rt)==TY_VOID ||type_kind(rt)==TY_STRUCT||type_kind(rt)==TY_UNION)) ret',
+    ('hir_call_fast_ok', 10): 'if(pa&&!(hir_scalar_word(pa)||type_kind(pa)==TY_STRUCT||type_kind(pa)==TY_UNION)) return 0;',
+    ('hir_call_fast_ok', 11): 'if(!hir_leaf_ok(a)) return 0;',
+    ('hir_call_fast_ok', 12): 'if(v->is_static||v->is_vla||!v->adt) return 0;',
+    ('hir_call_fast_ok', 13): 'if(!type_base(v->adt)||!hir_arr_val_ok(type_base(v->adt))) return 0;',
+    ('hir_call_fast_ok', 14): 'if(!hir_scalar_word(v->adt)||struct_of(v->adt)) return 0;',
+    ('hir_call_fast_ok', 15): 'if(is_known_fn(a->s)) continue; return 0;',
     ('hir_compound_val_ok', 2): 'if(e->r->k!=N_BIN||e->r->l!=e->l) return hir_assign_val_ok(e);',
     ('hir_decl_stmt_ok', 2): 'if(!v||v->is_static||v->is_vla||!v->adt) return 0;',
     ('hir_decl_stmt_ok', 3): 'if(type_is_volatile(v->adt)) return 0;',
@@ -994,11 +991,11 @@ RELAX_SLICES = collections.OrderedDict([
     ("S5", ["hir_expr_tree#31.7"]),
     ("S6", ["hir_assign_stmt_ok#5.7", "hir_expr_tree#47.7"]),             # 成员基址是下标元素 arr[i].f
     ("S7", ["hir_expr_tree#64"]),                                          # 位运算与移位
-    ("S8", ["hir_call_fast_ok#14.17", "hir_expr_tree#14.17", "hir_expr_tree#33.17", "hir_expr_tree#35.17",
+    ("S8", ["hir_call_fast_ok#13.17", "hir_expr_tree#14.17", "hir_expr_tree#33.17", "hir_expr_tree#35.17",
             "hir_expr_tree#51.17"]),                                       # 数组型成员 / 二维下标（#39/#42 两个数组基址站点 EXTRA 没记类型，真变体实测 +93）
     ("ARRINIT", ["hir_decl_stmt_ok#9.17"]),                                # 局部数组初始化（ARRDECL）：用户裁决后置，不属于 S8 落地范围
     ("S9", ["hir_assign_stmt_ok#8", "hir_assign_stmt_ok#18", "hir_assign_stmt_ok#23", "hir_compound_val_ok#2"]),  # 值位置复合赋值
-    ("S10", ["hir_call_fast_ok#7", "hir_call_fast_ok#9", "hir_call_fast_ok#16.2"]),  # 调用杂项（不含无原型被调方 = UNKNOWN）
+    ("S10", ["hir_call_fast_ok#7", "hir_call_fast_ok#8", "hir_call_fast_ok#15.2"]),  # 调用杂项（不含无原型被调方 = UNKNOWN）
 ])
 
 

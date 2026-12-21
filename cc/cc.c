@@ -13289,23 +13289,25 @@ static int hir_call_fast_ok(Node *n){
         } else if(!hir_expr_tree(tgt)) return 0;
     } else {
         if((findloc(n->s)!=NULL||global_find(n->s)!=NULL)&&!hir_via_var_ok(n->s)) return 0;   /* W2.2-S10：函数指针变量裸名调用 */
-        if(syscall_no(n->s)<0){                      /* syscall 不经 is_known_fn：按编号直发 ECALL */
-            if(!is_known_fn(n->s)&&!hir_via_var_ok(n->s)) return 0;      /* W2.2-S4：变参被调方放行；W2.2-S10：函数指针变量裸名调用同放行 */
-        }
+        /* W2.2-S14：未知的非 syscall 被调方不再拒收——旧路径把无原型/隐式声明按符号直发 JAL
+         *（c89 跨单元由链接期解析），HIR 降低同样落到 H_SYM 直调。 */
     }
     if(n->cx->nargs>64) return 0;   /* W2.2-S10：>8 实参经参数块（上限 64；超限回退） */
     /* F3-a 第十一片：void 返回的调用也可走快速通道（语句位置的 g(); 与 return g(); 都走它）。
      * 旧路径 eval_call 对返回类型不做限制，按同一套实参/结果协议发码；返回 void 时结果寄存器
-     * 里的值无人消费（语句位置丢弃，或 return g(); 直接留 a0）。 */
+     * 里的值无人消费（语句位置丢弃，或 return g(); 直接留 a0）。
+     * W2.2-S14：无原型/隐式声明的 call_ret_adt 为空，旧路径按字标量（缺省 int）发射，准入同口径放行。 */
     { Type *rt=call_ret_adt(n);
       /* 聚合体 ABI 批 B：聚合返回放行（慢路径 + sret 缓冲）。 */
-      if(!rt||!(hir_scalar_word(rt)||type_kind(rt)==TY_VOID
+      if(rt&&!(hir_scalar_word(rt)||type_kind(rt)==TY_VOID
                 ||type_kind(rt)==TY_STRUCT||type_kind(rt)==TY_UNION)) return 0; }
     for(i=0;i<n->cx->nargs;i++){
         Node *a=n->cx->args[i];
         Type *pa=hir_call_arg_adt(n,i);   /* W2.2-S4：变参位置取实参自身类型经缺省实参提升 */
-        /* 聚合形参放行（地址语义进 arg 块）；标量口径不变。 */
-        if(!pa||!(hir_scalar_word(pa)||type_kind(pa)==TY_STRUCT||type_kind(pa)==TY_UNION)) return 0;
+        /* 聚合形参放行（地址语义进 arg 块）；标量口径不变。
+         * W2.2-S14：无形参表（无原型/隐式声明/变参位置以外）时 pa 为空，落位不设类型约束，靠后面的
+         * 实参形态分支判定（旧路径同样看不到形参类型，跳过 FCVT 类转换）。 */
+        if(pa&&!(hir_scalar_word(pa)||type_kind(pa)==TY_STRUCT||type_kind(pa)==TY_UNION)) return 0;
         if(a&&a->k==N_NUM){ if(!hir_leaf_ok(a)) return 0; continue; }
         if(a&&a->k==N_VAR){
             LocVar *v=findloc(a->s);
@@ -15857,6 +15859,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         }
         if(!callee) return NULL;
         { Type *ptbuf[8], **pt=ptbuf, *rt=call_ret_adt(n), *ft;
+          if(!rt) rt=type_basic(CX.types,TY_INT);   /* W2.2-S14：无原型/隐式声明调用缺省 int */
           /* W2.2-S4：变参被调方的函数类型只带定参、带上变参标志；各实参的落位类型与准入同口径。 */
           if(n->cx->nargs>8){
               pt=arena_alloc_zero(&hc->pool,(size_t)n->cx->nargs*sizeof(Type*));
