@@ -948,6 +948,51 @@ X1 生产者 / 门禁 / 装载器同步镜像。
 自举堆 **20,663,784 = 41.1%**（解析完成点 17,910,252 = 35.6%；较 S8 +65,997 tryte，净增 339 行，没有跨台阶）。门禁口径同前：
 开发期极简/定向、提交 `--no-verify`、累计攒批推送、推送不跑全量、全量留里程碑。
 
+### S10 调用杂项（2026-12-21；红锁 `74ab0aa`、实现 `add1c76`）
+
+范围按用户 2026-12-21 安排：S10 = 调用杂项三处准入拒绝点——`hir_call_fast_ok#7` 函数指针变量裸名调用（via_var）、`#9`
+实参超过 8 个、`#16.2` 函数名作实参（函数指针退化）；X1 生产者 / 门禁 / 装载器同步镜像 64 上限。
+
+**真变体实测**（`tools/hir_fallback_survey.py --src` 对 HEAD 基线）：IR 路径 1,790 → 1,841（80.3%；函数 2,292 → 2,294，
++2 为 `hir_fn_defined` / `hir_via_var_ok` 两新助手且都走 IR）；既有函数翻转 **+49**（`tests/corpus` +3、`tests/matrix` +10、
+`cc/*.c` +10、`cpp/c/*.c` +26），反向丢失 0；两轨按函数逐字节相同 1,840 / 不同 1 为既有白名单差、新翻转 0 不同。
+与软放行上限 S10 +49 一致（首版原型漏了 `syscall_no(n->s)<0` 分支里的 `is_known_fn(n->s)` 再拒，函数指针变量仍被拒，只翻 39；
+补 `hir_via_var_ok` 同判据后到 49）。
+
+实现（C 前端 `cc/cc.c` 21,130 行 / 1,155,066 字节；sha16 `582ed55d3b5b5ada`；+63/−13 = 净增 50 行）：
+- **准入**：新助手 `hir_fn_defined`（`SYM.FNS` 定义名查表）与 `hir_via_var_ok`（名字是已定义函数，或局部 / 全局指针变量：
+  局部非 VLA、非 static 或 static 带 `g`，全局指针）；`#7` 从「同名局部/全局一律拒」改为「仅 `!hir_via_var_ok` 时拒」；
+  `syscall_no<0` 分支的 `!is_known_fn` 对 via_var 同放行；`#9` 上限 8→64（超限回退）；`#16.2` 实参 `N_VAR` 落空后加
+  `is_known_fn(a->s)` 继续分支（函数名作实参）。
+- **降低**：`hr_lower N_CALL` 动态实参 / 形参表（`nargs>8` 在 HIR arena 分配，局部笔影数组 8）；via_var 被调值节点
+  （局部 `H_LOCAL` / 静态局部与全局 `H_LOAD(H_SYM)`）并标 `indirect`，与 `(*target)` 共用 `sub=1` 间接通道。
+- **发射器**：`H_CALL` 的 `nreg=8-(sret_buf?1:0)`（镜像 `eval_call` 的 abase）；`fast` 加 `nargs<=nreg`；慢路径 need_block
+  条件加 `c->nargs>nreg`（含 `sn<0`），参数装载循环只装前 `nreg` 个（其余留参数块由被调方从 `t6+i*9` 取）。顺带修掉既有的
+  sret+8 实参 IR 窗口错编（临时探针：模式 0=27、HEAD IR=19 → 修后 27）。
+- **X1 镜像**：`cpp/c/cpp_ir.h` `IR_MAXARGS` 16→64；`cpp/c/cpp_ir_gate.c` 两处实参上限 8→64（理由「实参多于 64 个
+  （本批实参表上限）」）；`cc/cc.c` 装载器 `hirl_node_line` H_CALL 的 `avids/args` 16→64、边表 `to[19]`→`to[67]`、`na` 上限 16→64。
+- **锁与登记**：`tests/hir_call_misc.py`（红锁 `74ab0aa`；16 格 = >8 实参 9 格〔9 常量 / 9 局部 / 9 含嵌套调用 / 12 / 33 /
+  9+sret / 9 char / 9 指针 / 函数指针变量 9 实参〕+ 函数指针变量·函数名实参 7 格〔局部初始化 / 局部赋值 / 表达式两次调用 /
+  全局变量 / 形参经 apply / apply2 / 函数名作实参且被调不调它〕；HEAD A 80 PASS / 0 FAIL、B 0/16 → 落地 96 / 0；
+  `--red` 三组五变异 9 / 0：准入收回 3 / 降低返回空 2 / 值变异 2（need_block 门、间接 JALR 目标））。`tests/hir_dual.py`
+  两条 via_var 回退钉（`call_fptr_fallback`、`indirect_via_var_fallback`）改判启用（1,141 / 0）；`tests/cpp_ir_dual.py`
+  9 实参从 GATE_FALLBACK 迁入 SYNTH 并新增 32 实参正例（2,057 / 0；实测 exit/fns/nodes：9 实参 45/2/30、32 实参 16/2/99）；
+  `tests/cpp_ir_gate_negative.py` 新拒收理由配 65 实参 `extern "C"` 原型 / 64 实参构造（+this）负例，四条旧 9 实参基址触发源
+  第 9 实参改 `6 ^ 3`（110 / 0，XFAIL 1 = 既有 H2；`--red-reason 实参多于` 两条款变异通过）；`tests/cpp_mode0_golden.py`
+  `tmpl_params_exact16` 与 S9 遗留过期的 `mb_this_member_compound` 从 X1_REJECT 撤出转 X1 放行钉（793 / 0）；
+  `tools/hir_fallback_survey.py` ANCHOR 四条更新（`call_fast_ok#7/#8/#9/#16`）；`tests/hir_survey_tool.py` 下限按实测调低
+  （`MIN_FALLBACK` 300→250、`MIN_SITES` 35→30、`MIN_RELAX_FLIP` 45→15；小扫掠面 1,323 / 279 / 34、全片软放行一轮 18）；
+  `tests/run_all_tests.py` 登记 `hir_call_misc.py`。
+
+落地后读数：探针 `--check` **2,294 函数 / IR 1,841（80.3%）/ 回退 453 / 裁决不一致 0**；`hir_call_misc` 96 / 0 + `--red` 9 / 0；
+`hir_dual` 1,141 / 0；`hir_fallback` 439 / 0；`cpp_ir_dual` 2,057 / 0；`cpp_ir_gate_negative` 110 / 0（XFAIL 1 = 既有 H2）；
+`cpp_mode0_golden` 793 / 0；`hir_survey_tool` 20 / 0；`hir_general_c` 241 / 0；`hir_arr_2d` 120 / 0；`hir_arrdecay_arith`
+1,032 / 0；`hir_cmpnd_bitop` 186 / 0；`cc_hir_spec_lock` 14 / 0；`cc_hir_verify_lock` 34 / 0；`hir_selftest` 4 / 0；
+`prod_handwritten_scan` 全部手搓点有审核记录；legacy 模式 0 自编译 cc.c rc=0（33 秒）；`selfhost_std_lock` 217 / 0；
+diffid 52 / 0 + 4 / 4 + ASan 0（185 秒）；L3 固定点 PASS（350 秒，stage1 / stage2 电池各 29 / 0）；自举堆
+**20,780,991 = 41.3%**（解析完成点 17,899,983 = 35.6%；较 S9 的 20,663,784 +117,207 tryte，净增 50 行，没有跨台阶）。
+门禁口径同前：开发期极简/定向、提交 `--no-verify`、累计攒批推送、推送不跑全量、全量留里程碑。
+
 ## 十二、W2.2-S5 开工前的只读诊断（2026-12-21；未写红锁、未改 `cc/cc.c`）
 
 > 起因：S5 变体 what-if 只翻 **2** 个函数，§七表的「边际 +52」差了 26 倍。用户裁决：S5 停，交只读诊断（实测覆盖率核实 / S5 成本 /
