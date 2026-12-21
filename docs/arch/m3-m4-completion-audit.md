@@ -206,6 +206,9 @@ C 前端的 IR 路径本身是**选择启用**的（`cc/cc.c` 的判据是 `gete
   W4.1（RFC 立即起草 → 评审由用户拍板 → 实现先于 S6、不并行；验收堆 ≤ 45%）排在 S6 之前；探针模型缺陷（`hir_self_update_ok#10 / #5` 不挡路
   却算进位运算类）与测试脚本路径两件先修（各成 tools 笔），**探针修好之前 S6–S10 的收益估计不作数**；到 95% 不是 5 片、是 10 片以上。
   诊断全文与裁决见[同页 §十二](m3-hir-fallback-survey.md)；#107 的台阶归因见 [heap-cliff-case-study.md](heap-cliff-case-study.md)。
+  两件先修都已落地并推送：探针模型修正（BITOP 159 → 4；`--relax` 准入层上限 1,876 = 82.5%，到 95% 还差 284）= 段 44
+  （[`PUSH-SEGMENT-44.md`](../PUSH-SEGMENT-44.md)）；测试脚本路径纪律（`tests/test_script_paths.py`，纪律见
+  [hard-gates](../hard-gates.md) G-SCRIPT-PATHS）= 段 45（[`PUSH-SEGMENT-45.md`](../PUSH-SEGMENT-45.md)）。
 - **门禁设计注记（接一般 C 双轨扫掠门禁 W1.6 时用）——已随 W1.6 落地（2026-12-20，见 §十一 与 `hard-gates.md` 的 G-HIR-DUALTRACK）**：
   - `decl_container_init` 是唯一的两轨差异且已判定等价——门禁要么给它一条**精确到函数签名**的白名单条目（只放行这一处；
     条目必须两轨确实不同且 VM 值对，条目回到恒等即 XPASS，沿用 X1 字节恒等破口白名单的机制），要么另议，不能笼统放行「等价差异」；
