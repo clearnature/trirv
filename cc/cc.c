@@ -13317,7 +13317,8 @@ static int hir_call_fast_ok(Node *n){
                 /* DEF-HIR-ADMIT-EARLYRET-01（2026-12-20）：数组实参合格只是这一项合格，
                  * 后面的实参继续查（此前在这里 return 整个调用的结论，后面的实参没人查）。 */
                 if(type_kind(v->adt)==TY_ARRAY){
-                    if(!type_base(v->adt)||!hir_arr_val_ok(type_base(v->adt))) return 0;
+                    if(!type_base(v->adt)||!(hir_arr_val_ok(type_base(v->adt))
+                       ||type_kind(type_base(v->adt))==TY_STRUCT||type_kind(type_base(v->adt))==TY_UNION)) return 0;
                     continue;
                 }
                 /* 聚合体 ABI 批 C：按值传参的局部聚合体实参——地址语义进 arg 块
@@ -13329,7 +13330,8 @@ static int hir_call_fast_ok(Node *n){
             }
             { Global *g=global_find(a->s);
               if(g&&g->adt&&type_kind(g->adt)==TY_ARRAY
-                 &&type_base(g->adt)&&hir_arr_val_ok(type_base(g->adt))) continue;
+                 &&type_base(g->adt)&&(hir_arr_val_ok(type_base(g->adt))
+                   ||type_kind(type_base(g->adt))==TY_STRUCT||type_kind(type_base(g->adt))==TY_UNION)) continue;
               /* F3-a-30 CALL-ARG-GLOBAL：全局标量/指针实参（IR 慢路径求值 → H_LOAD(H_SYM) 镜像 load_glob）。 */
               if(g&&g->adt&&hir_scalar_word(g->adt)&&!type_is_volatile(g->adt)) continue; }
             if(is_known_fn(a->s)) continue;   /* W2.2-S10：函数名作实参（函数指针退化） */
@@ -13476,8 +13478,10 @@ static int hir_expr_tree(Node *n){
               /* F3-a-29 ARRAY-DECAY：局部数组名退化为首地址；W2.2-S15：static 局部在 hoist 全局区。 */
               if(lv->adt&&type_kind(lv->adt)==TY_ARRAY)
                   return lv->is_static
-                         ? (lv->g&&type_base(lv->adt)&&hir_arr_val_ok(type_base(lv->adt)))
-                         : (lv->spilled&&!lv->is_vla&&type_base(lv->adt)&&hir_arr_val_ok(type_base(lv->adt)));
+                         ? (lv->g&&type_base(lv->adt)&&(hir_arr_val_ok(type_base(lv->adt))
+                            ||type_kind(type_base(lv->adt))==TY_STRUCT||type_kind(type_base(lv->adt))==TY_UNION))
+                         : (lv->spilled&&!lv->is_vla&&type_base(lv->adt)&&(hir_arr_val_ok(type_base(lv->adt))
+                            ||type_kind(type_base(lv->adt))==TY_STRUCT||type_kind(type_base(lv->adt))==TY_UNION));
               return lv->is_static
                      ? (lv->g&&!struct_of(lv->adt)&&hir_scalar_word(lv->adt)&&!type_is_volatile(lv->adt))
                      : (lv->adt&&hir_scalar_word(lv->adt));
@@ -13771,7 +13775,7 @@ static int hir_assign_stmt_ok(Node *as){
          * 右值不得提到基址变量——旧路径的复合赋值（p->x = p->x + 1）有专门通道（地址只求一次），
          * 本片不复制那条通道，遇到即回退。 */
         Type *mt=expr_type_adt(as->l);
-        if(!mt||!hir_scalar_word(mt)) return 0;
+        if(!mt||(!hir_scalar_word(mt)&&!type_is_rec_t(mt))) return 0;
         if(as->l->arrow){
             if(!hir_expr_tree(as->l->l)) return 0;              /* 基址表达式要能降级 */
         } else if(as->l->l->k==N_MEMBER){
@@ -13797,9 +13801,9 @@ static int hir_assign_stmt_ok(Node *as){
          * （X1-T0b-2 审计与本子批探针实测：1351/1355、1089/1109）。与 DEREF/INDEX 两支的
          * 无条件排除同口径；显式自赋值（rhs 左因子是独立解析的节点，指针不等）不受影响。 */
         if(as->r->k==N_BIN&&as->r->l==as->l&&!as->strsym) return 0;   /* W2.2-S9：复合赋值走 __cmpd 地址一次通道（须有槽） */
-        if(as->r->k==N_NUM) return hir_leaf_ok(as->r);
-        if(as->r->k==N_CALL) return hir_call_fast_ok(as->r);
-        return hir_expr_tree(as->r);
+        if(!type_is_rec_t(mt)&&as->r->k==N_NUM) return hir_leaf_ok(as->r);
+        if(!type_is_rec_t(mt)&&as->r->k==N_CALL) return hir_call_fast_ok(as->r);
+        return type_is_rec_t(mt)?hir_agg_copy_rhs_ok(as->r,mt):hir_expr_tree(as->r);
     }
     if(as->l->k==N_DEREF){
         /* F3-a-22 DEREF-WRITE：解引用左值 `*p = v`（显式形态两次求指针值，镜像 eval_store 的
@@ -13826,12 +13830,12 @@ static int hir_assign_stmt_ok(Node *as){
          * 复合赋值（解析期展开成 N_BIN 且左因子与左值同一节点，`p[i] += 1`）走旧路径
          * 「地址只求一次」帧槽通道，同 SMALL-2 口径仍回退。 */
         Type *lt=expr_type_adt(as->l);
-        if(!lt||!hir_scalar_word(lt)) return 0;
+        if(!lt||(!hir_scalar_word(lt)&&!type_is_rec_t(lt))) return 0;
         if(as->r->k==N_BIN&&as->r->l==as->l&&!as->strsym) return 0;   /* W2.2-S9：复合赋值走 __cmpd 地址一次通道（须有槽） */
-        if(!hir_expr_tree(as->l)) return 0;
-        if(as->r->k==N_NUM) return hir_leaf_ok(as->r);
-        if(as->r->k==N_CALL) return hir_call_fast_ok(as->r);
-        return hir_expr_tree(as->r);
+        if(!(type_is_rec_t(lt)?hir_index_addr_ok(as->l):hir_expr_tree(as->l))) return 0;
+        if(!type_is_rec_t(lt)&&as->r->k==N_NUM) return hir_leaf_ok(as->r);
+        if(!type_is_rec_t(lt)&&as->r->k==N_CALL) return hir_call_fast_ok(as->r);
+        return type_is_rec_t(lt)?hir_agg_copy_rhs_ok(as->r,lt):hir_expr_tree(as->r);
     }
     if(as->l->k!=N_VAR) return 0;
     v=findloc(as->l->s);
@@ -14376,6 +14380,9 @@ static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
                     if(!b) return NULL;
                     b->sub=-2; b->a=p; b->ty=type_ptr(CX.types,expr_type_adt(e->l),0);
                     dst=b;
+                } else if(e->l->k==N_INDEX||e->l->k==N_MEMBER){
+                    dst=hir_lvalue_addr(e->l,hc);
+                    if(!dst) return NULL;
                 } else return NULL;
                 if(e->r&&e->r->k==N_VAR){
                     LocVar *rv=findloc(e->r->s);
