@@ -6366,6 +6366,28 @@
   "remote_sha": "（待回填）"
  },
  "decision": "用户 2026-12-22 裁决：先完成 S17 并更新审核页口径，然后 W2.3 默认开闸（保留 TRV_HIR_EXPR=0 逃生舱）；W4.1 已破墙；W2.3 后 W2.4；并行 W4.2/W4.3/W3 卡点材料；W2.3 后继续 W2.2 剩余 105（FLOAT 22 走 RFC-M4-0x / STATIC 14 / STMT 9 / COMPLIT 8 / VOLATILE 4 / VARARG 5 / INCDEC 1 / mul-lit-chain 9 重新评估）。"
+ },
+ {
+ "batch": "W2.2-S17 堆修 / W4.1 判据 E 复位（2026-12-22）：S17 后全量门禁暴露 w41_streaming_memory 15/1（降低后增长 2,397,816 > 3^13 = 1,594,323；峰值 37.36% 仍 ≤ 45%）。heap_phase_probe 定位：装配期 lh_build 两次 294,912 分配未进洞合计 +589,860、prog/标签细块遇到 6,534 小洞、标签名每轮 strdup 双份存活；根因是 S10.5 给 cpp/c/port/string.h 加 strdup 原型触发的堆台阶使降低点空闲洞由 8.96M 变为 5.48M，不是 S17 IR 变更。修复（cc/cc.c 21,462 行 / 1,170,963 字节 / sha16 9d8049256bf97dfb；+18 行）：① add_label 借用 atom_name(atom_intern(n))，不再每轮 strdup/free 标签名（atom 字符串活到 cg_out_release）；② LHash 改 3^5=243 槽细块（int **blk/nblk/cap；LHP 访问宏），lh_build 逐块分配清零，lh_get/lh_put 走 LHP；③ 布局定点后、pg_alloc 前归还 PL_H 分块与 CG.ATOM_H（编码轮不再 atom_intern；PLABS 位置与 LABS 逐项相等）。实测 brk：base=16,777,216 lowered=33,159,223 compiled=34,368,490；降低后增长 1,209,267 ≤ 1,594,323（2.41 点），峰值 17,591,274 / 50,266,112 = 35.00% ≤ 45%；W4.1 行为锁 16/0（原 15/1）；cc_relax_fixpoint 80/0、cc_trampo 15/0、trvo_e2e 36/0。",
+ "commit": "本笔（实现笔，本地提交）",
+ "src_sha256_16": "9d8049256bf97dfb",
+ "lines": 21462,
+ "ratchet": {
+  "ty_decl": 15,
+  "bridge": 0,
+  "ty_helper": 8,
+  "ty_strcmp": 0,
+  "ty_strchr": 15
+ },
+ "heap_peak_tryte": 17591274,
+ "heap_note": "本笔实测 17,591,274 = 35.00%（自举 21,462 行 / 1,170,963 字节；较 S17 的 18,777,834 −1,186,569 tryte；W4.1 行为锁三探针插桩自编译：base=16,777,216 lowered=33,159,223 compiled=34,368,490，降低后增长 1,209,267 ≤ 3^13=1,594,323；峰值 35.00% ≤ 45%）。W4.1 行为锁 16 / 0；cc_relax_fixpoint 80 / 0；cc_trampo 15 / 0；trvo_e2e 36 / 0。",
+ "full_gate": {
+  "when": "推送前隔离 worktree 全量门禁补跑（见推送记录）"
+ },
+ "push": {
+  "remote_sha": "（待回填）"
+ },
+ "decision": "用户 2026-12-22 裁决：先完成 S17 并更新审核页口径，然后推进 W2.3 默认开闸（保留 TRV_HIR_EXPR=0 逃生舱）；W4.1 已破墙；W2.3 后 W2.4；并行 W4.2/W4.3/W3 卡点材料；W2.3 后继续 W2.2 剩余 105。本笔为 S17 推送前全量门禁的 W4.1 判据 E 复位（不改判据阈值，修堆）。"
  }
  ]
 }

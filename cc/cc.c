@@ -18192,7 +18192,9 @@ typedef struct { char*name; int idx; } Label;
 /* 0.1.20：标签名→LABS 下标开放寻址哈希。自举 stage2 的 assemble_all
  * 旧实现每次分支/&符号都线性扫 7 万标签 → O(n²)，guest 5e9 步仍未
  * 汇编完；哈希后每次 O(1)。 */
-typedef struct { int *slot; int cap; } LHash;
+typedef struct { int **blk; int nblk; int cap; } LHash;
+#define LH_SLOTS 243
+#define LHP(h,i) ((h)->blk[(unsigned)(i)/LH_SLOTS]+(unsigned)(i)%LH_SLOTS)
 /* ---- 模块状态 LINK（M2-2/S3）----
  * 原文件级 static 迁入，单层实例：成员名不变，引用写作 LINK.<成员>（不写 CX.xxx->）。 */
 typedef struct LinkState {
@@ -18290,45 +18292,57 @@ static void lh_build(LHash*h,int t,int n){
      * （查表只在汇编期，且结果与表大小无关）。 */
     int cap=16; while((long long)cap*7 < (long long)n*10) cap*=2;
     if(cap!=h->cap){
-        free(h->slot);
-        h->slot=malloc((size_t)cap*sizeof(int));
-        if(!h->slot){ fprintf(stderr,"out of memory: label hash\n"); exit(2); }
-        h->cap=cap;
+        int c;
+        for(c=0;c<h->nblk;c++) free(h->blk[c]);
+        free(h->blk);
+        h->blk=NULL; h->nblk=0; h->cap=0;
+        int nb=(cap+LH_SLOTS-1)/LH_SLOTS;
+        h->blk=malloc((size_t)nb*sizeof(int*));
+        if(!h->blk){ fprintf(stderr,"out of memory: label hash\n"); exit(2); }
+        h->nblk=nb; h->cap=cap;
+        for(c=0;c<nb;c++){
+            int cnt=cap-c*LH_SLOTS; if(cnt>LH_SLOTS) cnt=LH_SLOTS;
+            h->blk[c]=malloc((size_t)cnt*sizeof(int));
+            if(!h->blk[c]){ fprintf(stderr,"out of memory: label hash\n"); exit(2); }
+        }
     }
-    for(int z=0;z<cap;z++) h->slot[z]=0;
+    for(int c=0;c<h->nblk;c++){
+        int cnt=cap-c*LH_SLOTS; if(cnt>LH_SLOTS) cnt=LH_SLOTS;
+        for(int z=0;z<cnt;z++) h->blk[c][z]=0;
+    }
     for(int i=0;i<n;i++){
         unsigned k=lbl_hash(lt_at(t,i)->name)%(unsigned)cap;
-        while(h->slot[k]) k=(k+1)%(unsigned)cap;
-        h->slot[k]=i+1;
+        while(*LHP(h,k)) k=(k+1)%(unsigned)cap;
+        *LHP(h,k)=i+1;
     }
 }
 static int lh_get(LHash*h,int t,const char*n){
     if(!h->cap) return -1;
     unsigned cap=(unsigned)h->cap, k=lbl_hash(n)%cap;
     unsigned guard=0;
-    while(h->slot[k]){
+    while(*LHP(h,k)){
         if(++guard>cap+2) exit(90);           /* 哈希环：内部错误，诚实停机 */
-        int i=h->slot[k]-1;
+        int i=*LHP(h,k)-1;
         if(!strcmp(lt_at(t,i)->name,n)) return i;
-        k=(k+1)%cap;
+        k=(k+1)%(unsigned)cap;
     }
     return -1;
 }
 static void lh_put(LHash*h,int t,int i){
     if((long long)(i+1)*10 > (long long)h->cap*7){ lh_build(h,t,i+1); return; }
-    unsigned cap=(unsigned)h->cap, k=lbl_hash(lt_at(t,i)->name)%cap;
-    while(h->slot[k]){
-        if(!strcmp(lt_at(t,h->slot[k]-1)->name,lt_at(t,i)->name)) return;   /* 先到先得 */
-        k=(k+1)%cap;
+    unsigned cap=(unsigned)h->cap, k=lbl_hash(lt_at(t,i)->name)%(unsigned)cap;
+    while(*LHP(h,k)){
+        if(!strcmp(lt_at(t,*LHP(h,k)-1)->name,lt_at(t,i)->name)) return;   /* 先到先得 */
+        k=(k+1)%(unsigned)cap;
     }
-    h->slot[k]=i+1;
+    *LHP(h,k)=i+1;
 }
 static int prev_label(const char*n){
     int i=lh_get(&LINK.PL_H,1,n);
     return i>=0?lt_at(1,i)->idx:-1;
 }
 static void add_label(const char*n,int idx){
-    lt_at(0,LINK.NLAB)->name=strdup(n); lt_at(0,LINK.NLAB)->idx=idx;
+    lt_at(0,LINK.NLAB)->name=(char*)atom_name(atom_intern(n)); lt_at(0,LINK.NLAB)->idx=idx;
     lh_put(&LINK.LBL_H,0,LINK.NLAB);
     LINK.NLAB++;
 }
@@ -20329,10 +20343,7 @@ static uint32_t* assemble_all(int*pn){
      * 以前是带着没稳定的布局继续编码。 */
     while(!settled&&rounds<24){
         do{
-        /* 上一轮开始前的那份快照已无人引用：LABS 马上重建，PL_H 只存下标且马上重建。
-         * 不归还的话，每轮重新 strdup 的标签串全部留到进程结束（自编译 16,149 个
-         * 标签 × 6 轮 = 96,894 个串，见 ADR-47 账单二） */
-        for(int q=0;q<LINK.NPLAB;q++) free(lt_at(1,q)->name);
+        /* 上一轮标签名借用 atom 字符串（add_label 走 atom_intern），不得在此释放。 */
         /* 保存上一轮标签位置（前向引用计数用） */
         LINK.NPLAB=0;
         for(int q=0;q<LINK.NLAB;q++){
@@ -20369,6 +20380,13 @@ static uint32_t* assemble_all(int*pn){
         fprintf(stderr,"[asm] internal: 汇编定点不收敛——%d 轮计数后布局仍在变化（标签 / &符号 展开 / 弛豫标记）\n",rounds);
         exit(3);
     }
+    /* 布局已定点：上一轮标签快照不再被编码轮读取（当前 LABS 与快照位置逐项相等）；
+     * 归还 PL_H 分块，给 prog 细块腾出连续空洞。 */
+    for(int c=0;c<LINK.PL_H.nblk;c++) free(LINK.PL_H.blk[c]);
+    free(LINK.PL_H.blk);
+    LINK.PL_H.blk=NULL; LINK.PL_H.nblk=0; LINK.PL_H.cap=0; LINK.NPLAB=0;
+    /* 编码轮不再 atom_intern（标签名已建表、文本行只读 atom_name）；归还 atom 哈希槽表。 */
+    free(CG.ATOM_H); CG.ATOM_H=NULL; CG.ATOM_CAP=0;
     *pn=idx;
     if(getenv("TRV_LABEL_DEBUG")){
         FILE*lf=fopen("/tmp/labs.dump","w");
