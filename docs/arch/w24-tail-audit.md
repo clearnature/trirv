@@ -38,7 +38,7 @@ W4.1 堆修 `3789331`）；`cc/hir.c` 含 W2.4-F4。盘点为只读，不改源�
 
 - **已锁**：HIR 发射器族（`hr_emit_const`..`hr_lower` 前，含 `hr_emit_*` / `hirl_sret_walk` / `hirl_mark_frames`）
   0 个 AST `Node*`、0 个 `expr_type_adt`，由 `tests/hir_backend_purity_lock.py` 钉住（`--red` 注入必报）。
-- **①b 已完成（`3b3d0c1`）**：AST 预标注阶段 `ast_annot_stmt`/`ast_annot_expr` 在 `gen_func` 进入 HIR 准入前、
+- **①b 已完成（`3b3d0c1` + 单写点修正 `efd6dfa`）**：AST 预标注阶段 `ast_annot_stmt`/`ast_annot_expr` 在 `gen_func` 进入 HIR 准入前、
   `CG.TY_ANNOT=1` 窗口内按块/switch/for 作用域填充既有 `Node.ty`；HIR 准入/降低 16 函数 61 次 `expr_type_adt`
   全部改为只读 `ast_node_ty`（null/int 毒化边界保持）。不触碰 HIR ABI（无字段/节点/协议变化），故无需 RFC-M4-04。
   锁 `tests/hir_type_annot_lock.py` 6/0（源码 0 残留 + HIR/旧路径样例逐字节 + `--red` 2 例）；回归 `hir_dual`
