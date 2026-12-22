@@ -288,7 +288,7 @@ ANCHOR = {
     ('hir_expr_tree', 47): 'else if(n->l->k!=N_VAR) return 0;',
     ('hir_expr_tree', 48): 'if(!lv->adt||(type_kind(lv->adt)!=TY_STRUCT&&type_kind(lv->adt)!=TY_UNION)||!lv->spilled) return 0;',
     ('hir_expr_tree', 51): 'i++) if(sd->fields[i].name&&!strcmp(sd->fields[i].name,n->s)) return sd->fields[i].type&&(hir_arr_val_ok(sd->f',
-    ('hir_expr_tree', 60): 'if(float_truth_ok(NULL,expr_type_adt(n->cond),NULL) ||expr_has_cx_part(n->cond)) return 0;',
+    ('hir_expr_tree', 60): 'if(float_truth_ok(NULL,ast_node_ty(n->cond),NULL) ||expr_has_cx_part(n->cond)) return 0;',
     ('hir_expr_tree', 61): 'if(!rt||!hir_scalar_word(rt)) return 0;',
     ('hir_expr_tree', 63): 'if(n->k!=N_BIN||!n->s) return 0;',
     ('hir_expr_tree', 64): 'if(!arith&&!cmp&&!logic&&!bit) return 0;',

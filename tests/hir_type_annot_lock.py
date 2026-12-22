@@ -93,7 +93,9 @@ def main():
                  "int f(int n){ struct P p={3,5}; int a[3]={n, n+1, n+2};\n"
                  "  int s=0; for(int i=0;i<3;i++){ int n=i+1; s += a[i] + p.x + n; }\n"
                  "  return (n>0 ? q[2] + p.y : -1) + s; }\n"
-                 "int main(void){ return f(2) == 42 ? 0 : 1; }\n")
+                 "int main(void){ int i=0, j=0, s=0;\n"
+                 "  for(i=0, j=1; i<3; i++, j++){ s += j; }\n"
+                 "  return f(2) == 42 && s == 6 ? 0 : 1; }\n")
     a = os.path.join(d, "annot_hir.trvo")
     b = os.path.join(d, "annot_old.trvo")
     env1 = dict(os.environ); env1.pop("TRV_HIR_EXPR", None)

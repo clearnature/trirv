@@ -10752,6 +10752,9 @@ static void ast_annot_expr(Node *n, int scope){
         ast_annot_expr(n->e,scope); break;
     default: break;
     }
+    /* for-init/step 的逗号链与 N_BIN 逗号链挂 els（不是 N_IF 的 else 臂——那条已在上面）；
+     * 漏走会把链上后续节点的 Node.ty 留空，HIR 成员/运算判据回退。 */
+    if(n->els && n->k!=N_IF) ast_annot_expr(n->els,scope);
     CG.CUR_SCOPE=saved;
 }
 static void ast_annot_stmt(Node *n, int scope){
