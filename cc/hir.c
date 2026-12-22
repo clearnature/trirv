@@ -435,7 +435,13 @@ static void hv_walk(const HirNode *n, HvCtx *c, int depth) {
     if (op < H_STMT_BASE) {
         if (op == H_NONE) hv_bad(c, "T1 值节点 H_NONE");
         else if (!hv_val_ty_ok(n->ty) && !hv_void_call_ok(n)) hv_bad(c, "T1 值节点 ty 缺失或类型非法");
-        if (op == H_BIN && n->sub >= 0) {
+        if (op == H_BIN && n->sub == -2) {
+            if (!n->a || n->b || n->c)
+                hv_bad(c, "T1 H_BIN sub=-2 须只带 a");
+            else if (!n->ty || type_kind(n->ty) != TY_PTR || !n->a->ty
+                     || type_kind(n->a->ty) != TY_PTR)
+                hv_bad(c, "T1 H_BIN sub=-2 源与结果须为指针");
+        } else if (op == H_BIN && n->sub >= 0) {
             if (n->sub == H_OP_SHL || n->sub == H_OP_SHR) {
                 if (!n->a || !n->b || !hv_int_ty(n->a->ty) || !hv_int_ty(n->b->ty))
                     hv_bad(c, "T2 移位两操作数须为整数");

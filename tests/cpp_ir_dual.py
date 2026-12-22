@@ -29,10 +29,10 @@
                       W2.2-S9 起成员/解引用/引用的复合赋值与值位置普通赋值已放行、W2.2-S10 起 9/32 实参调用
                       已放行迁入正例表，门禁 / 生产者 / 装载器同步 64）——裁决器必须报出回退函数。
                       这些形态在加门禁之前被生产者接受，其中 9 类两轨字节不同（p++ 还是错编：步长没缩放）；
-       GATE_STRICTER  写明的从严项：C 前端不回退，但 --hir 装载器的校验或本批节点集不收——聚合体赋值
-                      （H_S_COPY）、指针比较 / 指针作条件 / 指针作逻辑操作数（hir_verify T4/T9/T2）、
-                      非 void 函数的空 return、&引用变量 与 &(*p)（BIN sub=-2 的 rwcopy 装载器不收）、
-                      负的 case 标签（C 前端自己的 HIR 路径对它是错的）。
+       GATE_STRICTER  写明的从严项：C 前端不回退，但 --hir 装载器的校验或本批节点集不收——指针比较 /
+                      指针作条件 / 指针作逻辑操作数（hir_verify T4/T9/T2）、非 void 函数的空 return、
+                      &引用变量 与 &(*p)（BIN sub=-2 的 rwcopy 装载器在 W3.3 已放开；此处仍为 C 前端
+                      自身判据面）、负的 case 标签（C 前端自己的 HIR 路径对它是错的）。
      - 消费侧畸形模块文本：截断 / 坏类型 / 坏结构体 / 坏节点引用 / 重复 / 越界 / 孤儿节点 / RETURN 与返回类型不自洽，
        一律拒收且无 .trv。
   M  变异红：在真实模块文本的副本里改常量 / 换比较 / 换实参序 / 换存储形态 / 改语句序 / 改全局初值，
@@ -143,9 +143,16 @@ MODULES_T2B2A = [
     ("test44_mivirtual.cpp", 33, 9, 175),
     ("test53_mi_virtual.cpp", 33, 9, 175),
 ]
-MODULES = MODULES_T0B1 + MODULES_T0B2 + MODULES_T2B1 + MODULES_T2B2A
+# W3.3（2026-12-22）：非异常最后 3 份语料——聚合体整块拷贝（H_S_COPY，含解引用目标 rwcopy）、
+# 隐式/用户拷贝构造初始化（NK_COPYINIT）、类类型成员构造/析构（init_plan SP_MEMBER + 成员 dtor）。
+MODULES_W3 = [
+    ("test23_ops_ptr.cpp", 118, 7, 120),
+    ("test29_copy.cpp", 161, 8, 130),
+    ("test77_member_init.cpp", 73, 7, 119),
+]
+MODULES = MODULES_T0B1 + MODULES_T0B2 + MODULES_T2B1 + MODULES_T2B2A + MODULES_W3
 LIBC_FILES = {"test15_new", "test19_dtor", "test30_newdel", "test31_casts",
-    "test24_virtual", "test27_purevirtual", "test32_typeid", "test33_dyncast"}
+    "test23_ops_ptr", "test24_virtual", "test27_purevirtual", "test32_typeid", "test33_dyncast"}
 # 降级 C 调 __tri_new / __tri_delete 的程序：两条路径都链运行库（test31：new Box31/delete）；
 # X1-T2-a：虚表四文件同 test31（new/delete 链运行库）。
 # 模块集（含楔子 1 函数 / 8 节点）的合计，钉死：少一个文件、少一批节点都会在这里露出来。
@@ -154,7 +161,8 @@ LIBC_FILES = {"test15_new", "test19_dtor", "test30_newdel", "test31_casts",
 # 3856 → 3955 = X1-T2-b-1：test43（7 函数 / 91 节点）+ 既有模块 +8（继承成员基址 / 虚根头访问的
 # CONV NONE：test28 +1、test24 +1、test27 +1、test32 +3、test33 +2）；函数 220 + 7 = 227。
 # 3955 → 4305 = X1-T2-b-2a：test44 / test53（各 9 函数 / 175 节点）；函数 227 + 18 = 245。
-PIN_FILES, PIN_FNS, PIN_NODES = 45, 245, 4305
+# 4305 → 4674 = W3.3：test23/test29/test77（7/8/7 函数、120/130/119 节点）；文件 45 + 3 = 48，函数 245 + 22 = 267。
+PIN_FILES, PIN_FNS, PIN_NODES = 48, 267, 4674
 
 # 合成正例：模块集没碰到、但属于 T0b 范围的形态，与模块集同一套两轨对拍。期望退出码是手算的。
 # 前两条是 T0a 的越界负例（当时必须拒绝），T0b-1 起转正——转正必须有正例盯着，否则「撤负例」就等于删覆盖。
@@ -764,13 +772,16 @@ SYNTH += [
     ("虚根（非多态基类下新增虚函数）", "class A { public: int a; };\n"
                                        "class B : public A { public: virtual int f() { return 2; } };\n"
                                        "int main() { B b; return b.f(); }\n", 2, 4, 44),
+    # W3.3（2026-12-22）：聚合体赋值 / 隐式拷贝初始化 / 类类型成员——从 OUT_OF_SCOPE /
+    # GATE_STRICTER 迁入（H_S_COPY 与成员构造/析构已镜像；fns/nodes 实测）。
+    ("聚合体赋值（H_S_COPY）", "class V { public: int x; };\nint main() { V a; V b; a.x = 3; b = a; return b.x; }\n", 3, 2, 28),
+    ("隐式拷贝构造的初始化", "class V { public: int x; };\nint main() { V a; a.x = 3; V b = a; return b.x; }\n", 3, 2, 23),
+    ("类类型成员读写", "class A { public: int x; };\nclass B { public: A a; };\n"
+                      "int main() { B b; b.a.x = 2; return b.a.x; }\n", 2, 3, 24),
 ]
 
 OUT_OF_SCOPE = [
     ("try/catch", "int main() { try { return 1; } catch (...) { return 2; } }"),
-            ("拷贝构造的初始化", "class V { public: int x; };\nint main() { V a; a.x = 3; V b = a; return b.x; }"),
-    ("类类型成员", "class A { public: int x; };\nclass B { public: A a; };\n"
-                   "int main() { B b; b.a.x = 2; return b.a.x; }"),
 ]
 
 # C 前端会回退旧路径的形态：没有 oracle，产物可能不同——必须拒，且裁决器必须报出回退函数。
@@ -799,7 +810,6 @@ GATE_FALLBACK = [
 # eval_store 的单次求址通道对任何非变量左值触发——C 前端判它走 HIR（HIRFN 全 1）却与旧路径字节不同。
 # M3 把判据修严之后，这一条要挪到 GATE_FALLBACK。
 GATE_STRICTER = [
-    ("聚合体赋值（H_S_COPY）", "class V { public: int x; };\nint main() { V a; V b; a.x = 3; b = a; return b.x; }"),
     ("指针比较（hir_verify T4）", "int main() { int x = 0; int* p = &x; int* q = &x; if (p < q) return 1; return 0; }"),   # X1-T2-a 后 ptr==0 已放行；ptr<ptr 仍拒
     ("指针作条件（hir_verify T9）", "int main() { int x = 0; int* p = &x; if (p) return 1; return 0; }"),
     ("指针作逻辑操作数（hir_verify T2）", "int main() { int x = 0; int* p = &x; int* q = 0; return (p && q) + (p || q); }"),

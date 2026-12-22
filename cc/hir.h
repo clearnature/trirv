@@ -303,7 +303,8 @@ int hir_selftest(void);
  *   H_S_STORE.c 非空  声明初始化标记（赋值语句为 NULL；非空值取局部节点）
  *   H_S_EVAL.sub=1/2  语句位置前置/后置 ++--；u.slot=±1 步长（弃值求值 sub=0、slot=-1）
  *   H_CONST.sub=-1    sizeof 折叠（发射器不走常量缓存快路径）
- *   H_BIN.sub=-1      三目（a=cond,b=then,c=els）；H_BIN.sub=-2 = rwcopy 包装（&*p）
+ *   H_BIN.sub=-1      三目（a=cond,b=then,c=els）；H_BIN.sub=-2 = rwcopy 包装（&*p：只带 a，
+ *                     b/c 缺省；W3.3 装载器与 T1 校验器已按单子节点规则放行）
  *   H_CALL.sub=1      间接调用；u.call.args 已按形参类型转换
  *   H_CALL 直接调用的 callee 是 H_SYM；H_SYM 的 ty 写所指对象的指针类型（T1 要求值节点
  *   有类型；C 前端降低时留空、发射只看名字）：函数符号 ptr(void)、对象符号 ptr(对象类型)、

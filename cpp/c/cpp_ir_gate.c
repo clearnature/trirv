@@ -818,9 +818,35 @@ int ir_gate_call_shape(IrFn *f, int nfixed, Node *items) {
     return ir_gate_ctor_args(f, items, NULL);
 }
 
+/* W3.3：聚合体赋值右值只收局部聚合体（镜像 hir_agg_copy_rhs_ok 的 N_VAR 支）。 */
+static int g_agg_local_rhs(IrFn *f, CType *lty, Node *rhs) {
+    CType *rt = NULL;
+    const char *rst = NULL;
+
+    if (!rhs || rhs->k != NK_ID || rhs->ref_kind == RK_STATIC || rhs->ref_kind == RK_MEMBER) {
+        return 0;
+    }
+    if (g_value(f, rhs, &rt, &rst) != LVK_LOCAL) {
+        return 0;
+    }
+    return g_aggregate(rt) && !type_is_volatile(rt) && type_compatible(lty, rt);
+}
+
 /* hir_assign_stmt_ok。op = NULL 是普通赋值，否则是复合赋值的算符。 */
 static int g_assign_form(IrFn *f, int lk, CType *lty, const char *store, Node *base, Node *lhs,
     Node *rhs, const char *op) {
+    if (g_aggregate(lty)) {
+        G_REQ(!op, "聚合体赋值（H_S_COPY，本批不收）");
+        G_REQ(g_agg_local_rhs(f, lty, rhs), "聚合体赋值（H_S_COPY，本批不收）");
+        if (lk == LVK_DEREF || lk == LVK_MEM_ARROW) {
+            G_REQ(!base || ir_gate_expr(f, base), lk == LVK_DEREF ? "解引用的指针表达式" : "成员基址表达式");
+        } else if (lk == LVK_MEM_DOT) {
+            G_REQ(g_dot_base_ok(f, lhs), "点号成员的基址不是局部对象");
+        } else {
+            G_REQ(lk == LVK_LOCAL, "聚合体赋值（H_S_COPY，本批不收）");
+        }
+        return 1;
+    }
     G_REQ(g_scalar(lty), "聚合体赋值（H_S_COPY，本批不收）");
     if (lk == LVK_LOCAL) {
         if (op) {

@@ -17649,6 +17649,8 @@ static int hirl_shape_ok(const HirNode *n){
         if(op == H_BIN && hirl_cbin_sub(sub))
             return n->a != NULL && n->b != NULL && n->c == NULL && n->u.slot >= 0
                 && n->ty != NULL;
+        if(op == H_BIN && sub == -2)
+            return n->a != NULL && n->b == NULL && n->c == NULL;  /* rwcopy：a=源指针，b/c 空 */
         if(op == H_BIN && sub == -7)
             return n->a != NULL && n->b != NULL && n->c == NULL && n->ty != NULL;
         return 1;                                    /* 其余值节点由构造器保证 */
@@ -17745,7 +17747,7 @@ static int hirl_node_line(HirlRec *rec, char *tok[], int n){
         hx = hir_stmt(rec->hc, op, ka, NULL, NULL);
         if(hx){ hx->ty = ty0; hx->u.slot = (int)sl; }
     } else if(op == H_BIN){
-        if(!ka || !kb) return 0;
+        if(!ka || (!kb && sub != -2)) return 0;
         if(sub == -1 && !kc) return 0;
         if(hirl_cbin_sub(sub) && sl < 0) return 0;   /* test66 小批 + W2.2-S9：__cmpd 槽（0=var 左值） */
         hx = hir_bin(rec->hc, sub, ka, kb);

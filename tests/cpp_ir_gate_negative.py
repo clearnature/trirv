@@ -195,8 +195,11 @@ NEG = {
         ("(f ? p : p)->n()", RECV + "int main() { C c; C* p = &c; int f = 1; return (f ? p : p)->n(); }\n",
          "recv_chain"),
         ("((p = p))->n()", RECV + "int main() { C c; C* p = &c; return ((p = p))->n(); }\n", "recv_chain")]),
+    # W3.3：聚合体赋值（同型局部右值）已放行；仍拒的是非本批右值（如聚合返回调用）。
     "聚合体赋值（H_S_COPY，本批不收）": ("g_assign_form", [
-        ("b = a", V + "int main() { V a; V b; a.x = 3; b = a; return b.x; }\n", "memberwise")]),
+        ("b = make()（聚合赋值右值调用）",
+         V + "V make() { V v; v.x = 3; return v; }\n"
+             "int main() { V b; b = make(); return b.x; }\n", "memberwise")]),
     "全局变量的该复合赋值": ("g_assign_form LVK_GLOBAL", [
         ("g &= 3", "int g = 0;\nint main() { g = 6; g &= 3; return g; }\n", "global_add")]),
     # W2.2-S9：原触发源 (p = p) 已放行；改用 9 实参调用结果作解引用赋值基址。
@@ -222,6 +225,12 @@ NEG = {
         ("if (p)", "int main() { int x = 0; int* p = &x; if (p) return 1; return 0; }\n", "cond_int")]),
     "x ± 的右操作数提到了 x": ("g_self_update 的 op 面", [
         ("x += x * 2", "int main() { int x = 1; x += x * 2; return x; }\n", "self_add")]),
+    # W3.3：成员初始化/类类型成员构造已镜像；条件位按值使用聚合体成员仍拒（C 前端同）。
+    "成员不是字标量": ("ir_gate_expr NK_MEMBER", [
+        ("if (b.a)", "class A { public: int x; };\nclass B { public: A a; };\n"
+         "int main() { B b; b.a.x = 2; if (b.a) return 1; return 0; }\n", "agg_ptr")]),
+    "带初值的声明不是字标量": ("ir_gate_decl（const 类对象声明走 NK_VARDECL）", [
+        ("const V b = a", V + "int main() { V a; a.x = 3; const V b = a; return b.x; }\n", "memberwise")]),
 }
 
 # ---------------------------------------------------------------- SHADOW：reason → (被谁遮蔽, mode 0 类别, 备注, [源码])
@@ -253,9 +262,6 @@ SHADOW = {
     "常量超出带符号 64 位表示域（HirWord 文本 val）": ("负的字面量节点", "lower",
                                                       "同上（g_self_update / g_mul_literal_ok 两处）；回绕成负数时由「负的字面量节点」先拒",
                                                       ["int main() { int x = 1; x = x + 36472935749198713803; return x; }\n"]),
-    "成员不是字标量": ("成员或基类子对象初始化", "lower", "生产者越界拒收（类类型成员）排在前面", [
-        "class A { public: int x; };\nclass B { public: A a; };\n"
-        "int main() { B b; b.a.x = 2; if (b.a) return 1; return 0; }\n"]),
     "返回类型不是字标量、聚合体也不是 void": ("返回类型未定义", "reject", "sema E0（浮点类型名未定义）；数组返回类型 parser 不收", [
         "float f() { return 0; }\nint main() { return 0; }\n"]),
     "形参类型不是字标量也不是聚合体": ("形参类型未定义", "reject", "sema E0（浮点形参）；数组形参 parser 不收", [
@@ -268,8 +274,6 @@ SHADOW = {
         "int main() { int x = 1; (x + 1)++; return x; }\n"]),
     "无初值声明的类型不是字标量也不是聚合体": ("期望 ;，得 '['", "reject", "parser：数组声明两轨同拒", [
         "int main() { int a[3]; return 0; }\n"]),
-    "带初值的声明不是字标量": ("拷贝构造或结构体赋值的初始化", "lower", "生产者越界拒收（NK_COPYINIT）排在前面", [
-        V + "int main() { V a; a.x = 3; V b = a; return b.x; }\n"]),
     "引用声明的槽不是字标量": ("未声明标识符", "reject", "sema E0：类类型的引用两轨同拒", [
         V + "int main() { V v; v.x = 3; V& r = v; return r.x; }\n"]),
     "赋值目标不是左值": ("赋值目标非左值且非引用", "reject", "sema E0", [

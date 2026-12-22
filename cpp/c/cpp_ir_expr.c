@@ -678,7 +678,9 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
             }
         } else {
             IrVal ov = ir_expr(f, o, o->sty && ir_ptr_like(o->sty));
-            base = ir_base(f, &ov);
+            /* 对象型成员基址（h.a.id）：ov 是成员地址（IRV_ADDR、非指针值），直接作基址；
+             * 指针型成员仍取值（LOAD）。此前一律 ir_base → LOAD 结构体，后续 MEMBER 装载器拒收。 */
+            base = (ov.lv == IRV_ADDR && !ir_ptr_like(ov.ty)) ? ov.id : ir_base(f, &ov);
         }
         /* X1-T2-b-1：继承成员——对象静态类 → 声明类的子对象基址（位 i>0 = MEMBER 链，
          * 降级 `(&p->__base)->m` / `obj.__base.m` 的同形；位 0 链 = CONV NONE） */

@@ -61,9 +61,13 @@ AUDIT = {
         ("`X_ctor(&name, 实参…)` / `X_dtor(&name)`（直接初始化、作用域析构、return 析构）",
          "ctor / dtor 非虚，被调名由类键定；实参经 ir_val / ir_expr"),
     ("cpp_ir_stmt.c", "ir_stmt1", "COPY"):
-        ("`struct X name; name = <调用>;`（NK_COPYINIT 的 init-from-sret-call 两步形）",
+        ("`struct X name; name = <调用>;`（NK_COPYINIT 的 init-from-sret-call 两步形）与隐式拷贝 `struct X q; q = rhs;`",
          "DEF-X1-AGG-INIT-MCALL-01 修复后：源节点来自 ir_expr(s->a) → ir_call（唯一调用入口），"
-         "且先过 ir_gate_call；这里只拼 COPY(FRAME, CALL)"),
+         "且先过 ir_gate_call；这里只拼 COPY(FRAME, CALL/FRAME)"),
+    ("cpp_ir_stmt.c", "ir_expr_stmt", "COPY"):
+        ("语句位聚合体赋值 `*(p) = tmp` / `q = p` / `V b = a`（NK_ASSIGN 的聚合体分支）",
+         "左值地址来自 ir_expr/ir_addr（解引用目标包 BIN -2 rwcopy 镜像 C 前端 addr_of），"
+         "右值为局部聚合体帧地址；不涉及接收者或虚分派"),
     ("cpp_ir_stmt.c", "ir_dtor_call", "FRAME"):
         ("`X_dtor(&name)` 的对象地址", "作用域析构的对象 = 本函数的局部槽，地址由槽号定"),
     ("cpp_ir_stmt.c", "ir_hoist_one", "FRAME"):
