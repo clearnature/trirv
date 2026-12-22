@@ -6504,6 +6504,44 @@
    "scope": "e4f30c5..da97449 origin/cpp-frontend：W2.4-①b AST 预标注迁移 + BASE-A1 清单 + 审计/账本/RFC-M4-04 草案"
   },
   "decision": "用户 2026-12-22 目标：W2.4-①b 迁移剩余 AST 准入/降低族 expr_type_adt（16 函数/61 次；触碰 HIR ABI 先立 RFC）；同时并行启动 W4.2-BASE-A1 文档盘点。本批不改 HIR ABI（Node.ty 既有字段 + 预标注阶段），无需 RFC-M4-04；A1 文档已落 docs/arch/silent-miscompile-catalog.md。"
+ },
+  {
+  "batch": "W5-1 合并规模堆只读实测（2026-12-22）：377K token 撞 50% 硬红线",
+  "commit": "c0e7561（被测固定提交）；4396584（报告）；只读不改 cc.c",
+  "src_sha256_16": "205a00902862e206",
+  "lines": 21714,
+  "ratchet": {
+   "ty_decl": 15,
+   "bridge": 0,
+   "ty_helper": 8,
+   "ty_strcmp": 0,
+   "ty_strchr": 15
+  },
+  "heap_peak_tryte": 25564788,
+  "heap_note": "W5-1 合成合并规模输入（c0e7561 cc.c + 1,667 个整数 filler；376,983 token / 1,528,169 B）：selfhost_heap 17/0（150B steps，613s）峰值 25,564,788 = 50.86%，撞 50% 硬红线（此前 ~46% 估算作废）；正常 cc.c 基线 19,458,837 = 38.71%；root cause tok_push 4,096-token 段 93×184,320、85 次增长、15.67M。W5.1 范围收缩为 token 段内存治理；硬门 token 15.67M→≤5M、峰值≤40%。报告 docs/arch/w5-merge-wall-measurement.md；W5.1 盘点 docs/arch/w5.1-token-segment-recon.md。",
+  "census": [
+   "W5-1 只读实测（合成合并规模输入，非 cc.c 自编译常规口径；常态自编译峰值仍为 19,458,837=38.71%，不改变上一批实现结论）"
+  ],
+  "decision": "2026-12-22 用户裁决：W5-1 结果入档；W5.1 提前启动并收缩为 token 段内存治理（377K 输入 token≤5M、总峰值≤40%；过不了不启动 W5.2/W5.3）；RFC-M4-04 批准；W3.1 选 A、W3.4 选路径 B；BASE-A2/A3 暂行口径批准；G2 tokenizer 代码+tokenizer.json 入库（license 确认后），zip 不入库。"
+ },
+  {
+  "batch": "W2.4-①c（2026-12-22）：RFC-M4-04 符号表 SymFn + 去装载器假 AST",
+  "commit": "本笔（RFC-M4-04 实现；边界允许表逐条理由注释 + hir_ast_boundary_lock）",
+  "src_sha256_16": "5918232343d44572",
+  "lines": 21864,
+  "ratchet": {
+   "ty_decl": 15,
+   "bridge": 0,
+   "ty_helper": 8,
+   "ty_strcmp": 0,
+   "ty_strchr": 15
+  },
+  "heap_peak_tryte": 19458837,
+  "heap_note": "①c 后待全量门禁复测；暂沿用上一常规基线 19,458,837 = 38.71%（红线 60%）。定向：hir_ast_boundary_lock 3/0（--red 6/0）、hir_backend_purity_lock、hir_type_annot_lock 4/0、hir_dual 1144/0、hir_general_c 231/0（2235/2341=95.5%）、cpp_ir_dual 2057/0、x1_preflight 513/513、cpp_ir_gate_negative 110/0 XFAIL1、selfhost_build PASS；不改 HIR ABI/HIR 1 文本/cc/hir.h。",
+  "full_gate": {
+   "when": "待 ①c 全量门禁复测"
+  },
+  "decision": "2026-12-22 用户批准 RFC-M4-04：仅 cc/cc.c 内部统一 SYM.FNS 为 SymFn 表+访问器；hirl_endfunc 不再伪造 N_FUNC/N_BLOCK；gen_func_hir 直接吃 HirlRec；HirlRec.fnode 删除；准入/降低 30 函数/42 次+6 原型保留并逐条注释理由，hir_ast_boundary_lock 只减不增；不改 ABI 是承诺，发现需要改须另立 RFC。"
  }
  ]
 }

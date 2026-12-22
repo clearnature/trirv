@@ -2010,6 +2010,7 @@ typedef enum {
     N_REL_QUEUED,N_REL_KEEP
 } NodeKind;
 typedef struct Node Node;
+typedef struct HirlRec HirlRec;   /* RFC-M4-04：--hir 模块记录（定义在下方） */
 /* M2-1（ADR-46）：Node 低频字段外移。自举输入上创建的 59,122 个节点里约 86% 是表达式
    （N_VAR 26.7% / N_NUM 10.4% / N_CALL 8.7%…），而声明、函数定义、列表、调用四类负载
    占 42 字中的 22 字——每个节点都背着用不到的字段。负载拆进按需挂载的辅助结构后，
@@ -2217,6 +2218,18 @@ typedef struct { const char *gname; int off; int stridx; const char *gsym; long 
  * 标量叶子，填满才前进到下一个子对象。 */
 typedef struct { Type*adt; int off; Node*item; } InitStep;   /* adt（C2-e1）：叶子语义类型——init_encode/gen_init_at 的 kind/尺寸判定走它。
  * M3-3b B2：类型串列退役——展开、静态编码、生成都只按 Type* 走 */
+/* RFC-M4-04：符号表函数条目（W2.4-①c）。C AST 定义 / .trvo 导入条目经 ast 携带既有
+ * N_FUNC；--hir 模块条目经 hr 直接挂 HirlRec，不再伪造 N_FUNC/N_BLOCK 假 AST。
+ * 边界允许表（C 前端 AST 准入/降低 30 函数/42 次 + 6 原型）保留 Node* 输入，理由见
+ * docs/rfc/RFC-M4-04-符号表与Typed-HIR的AST边界.md 与每函数头注释；只减不增棘轮锁。
+ * 「不改 ABI」是承诺：本表只在 cc/cc.c 内部，cc/hir.h / HIR 1 文本 / ABI 不变。 */
+enum { SYMFN_AST=0, SYMFN_IMPORT=1, SYMFN_HIR=2 };
+typedef struct SymFn {
+    int kind;
+    char *name;
+    Node *ast;
+    int hr_ix;   /* kind=SYMFN_HIR：HIR_RECS 下标（不能存指针：GROW 会搬移数组） */
+} SymFn;
 /* ---- 模块状态 SYM（M2-2/S3）----
  * 原文件级 static 迁入，单层实例：成员名不变，引用写作 SYM.<成员>（不写 CX.xxx->）。 */
 typedef struct SymState {
@@ -2309,7 +2322,7 @@ typedef struct SymState {
      * 先放 incomplete 占位，再 complete，支持自引用 struct 指针。 */
     Type **TYPE_STRUCT_CACHE;
     int TYPE_STRUCT_CAP;
-    Node **FNS;
+    SymFn *FNS;
     int NFN;
     int CAPFN;
     char **PROTOS;
@@ -2360,6 +2373,21 @@ typedef struct SymState {
     int STATIC_SEQ;
 } SymState;
 static SymState SYM;          /* 零初始化；非零默认值见 cx_init() */
+/* RFC-M4-04 符号表函数条目访问器（定义在 HirlRec 之后；早用点靠这些原型）。 */
+static char *symfn_name(int i);
+static Node *symfn_ast(int i);
+static HirlRec *symfn_hr(int i);
+static int symfn_nparams(int i);
+static int symfn_variadic(int i);
+static int symfn_is_static(int i);
+static Type *symfn_ret_adt(int i);
+static char *symfn_rettype(int i);
+static Type **symfn_ptypes_adt(int i);
+static char **symfn_ptypes(int i);
+static char **symfn_params(int i);
+static int symfn_has_fbody(int i);
+static int symfn_add_ast(Node *f, int kind);
+static int symfn_add_hir(HirlRec *hr, int hr_ix);
 
 static void *ext_alloc(size_t n){
     /* M3-04-3a-2：函数体解析期间负载归本函数 Arena（随后可整体回收），
@@ -6302,7 +6330,7 @@ static int obj_size(Type *t){
 /* 函数 name 的返回类型串，同一口径；没见过的名字返回 NULL。 */
 static const char *fn_ret_type_now(const char *name){
     int k;
-    for(k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,name)) return SYM.FNS[k]->fx->rettype;
+    for(k=0;k<SYM.NFN;k++) if(!strcmp(symfn_name(k),name)) return symfn_rettype(k);
     for(k=0;k<SYM.NPROT;k++) if(!strcmp(SYM.PROTOS[k],name)) return SYM.PROTRETS[k];
     return NULL;
 }
@@ -6314,7 +6342,7 @@ static const char *fn_ret_type_now(const char *name){
  *    不在其中，所以「一个 TU 的外部 g 与另一个 TU 的 static g 并存」的合法写法不受影响。
  *  - 定义：原型登记过 static 就是内部链接；自带 static 而原型都没带 static，同样报错。 */
 static int fn_defined_external(const char *name){
-    for(int i=0;i<SYM.NFN;i++) if(SYM.FNS[i]->fx->fbody&&!SYM.FNS[i]->fx->is_static&&!strcmp(SYM.FNS[i]->s,name)) return 1;
+    for(int i=0;i<SYM.NFN;i++) if(symfn_has_fbody(i)&&!symfn_is_static(i)&&!strcmp(symfn_name(i),name)) return 1;
     return 0;
 }
 static int fn_link_static(const char *name,int fn_static){
@@ -7208,7 +7236,7 @@ static void hoist_static_walk(Node*n,const char*fn);   /* M3-04-β：函数体�
 static void strings_collect(Node*n);                  /* M3-04-β：函数体字符串 occurrence */
 static int defer_scan(Node*fbody,NodeFuncExt*fx);     /* M3-04-γ：deferred 预扫 */
 static void fnret_add(Node*f);                        /* M3-04-δ：FNRETS 增量 */
-static void lower_function_now(Node*f,int fnsidx);    /* M3-04-δ：parse 期函数级下降 */
+static void lower_function_now(int fnsidx);    /* M3-04-δ：parse 期函数级下降（RFC-M4-04 去 Node* 形参） */
 static int ast_depth_ok(Node *root);                 /* AST 深度单函数检查（定义在后） */
 static void ast_release(Node *n,int keep);            /* AST 释放（定义在后） */
 static void ast_release_flush(void);
@@ -7776,7 +7804,7 @@ top_fn_begin:                           /* DEF-DECL-MIX-01：混写的函数定�
                            noar?NULL:f->fx->ptypes,noar?NULL:f->fx->ptypes_adt,fn_static);
             continue;                          /* 签名不参与代码生成；供调用的 FNRETS 在统一阶段建表 */
         }
-        for(int k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,name)){
+        for(int k=0;k<SYM.NFN;k++) if(!strcmp(symfn_name(k),name)){
                 cx_errorf("link error: duplicate function '%s'\n",name);
             }
             { sym_open();                       /* B7：函数形参作用域——形参进统一表，体解析完截断 */
@@ -7803,14 +7831,14 @@ top_fn_begin:                           /* DEF-DECL-MIX-01：混写的函数定�
             if(getenv("TRV_DEFER_DEBUG")) fprintf(stderr,"[defer] %s\n",name);
         }
         int fnsidx=SYM.NFN;
-        SYM.FNS=grow(SYM.FNS,&SYM.CAPFN,SYM.NFN,sizeof(Node*)); SYM.FNS[SYM.NFN++]=f;
+        symfn_add_ast(f, SYMFN_AST);
         fnret_add(f);                                   /* FNRETS 增量（流式下降期可查前序函数） */
         /* M3-04-δ 根修：已有前端诊断时不做流式下降。多错误恢复契约要求把整个
          * 文件的解析期诊断一次报全（旧流程 parse 全量 → err_gate），流式下降若
          * 在第一个出错的函数后继续 gen，会让 err_gate 提前退出而截断后续诊断。
          * 有错时留 AST 不下降：调用方（main）在 parse_program 后统一 err_gate
          * 退出，不产生任何产物；无错时照常 Parse-Lower-Free。 */
-        if(!need_defer&&!CX.err_cnt) lower_function_now(f,fnsidx);   /* 1.3：可解析函数立即 Parse-Lower-Free */
+        if(!need_defer&&!CX.err_cnt) lower_function_now(fnsidx);   /* 1.3：可解析函数立即 Parse-Lower-Free */
     }
 }
 
@@ -10278,7 +10306,7 @@ static int syscall_no(const char*name){
  * 标签行在 OUT 里不占指令槽，普通指令按顺序计数。 */
 static int fn_label_addr(const char*name){
     int in_fns=0;
-    for(int i=0;i<SYM.NFN;i++) if(!strcmp(SYM.FNS[i]->s,name)){ in_fns=1; break; }
+    for(int i=0;i<SYM.NFN;i++) if(!strcmp(symfn_name(i),name)){ in_fns=1; break; }
     if(!in_fns) return -1;
     int id=atom_lookup(name);
     if(id<0) return -1;
@@ -10322,9 +10350,9 @@ static int fn_label_addr(const char*name){
  * 且 peephole 删指令会前移标签（cmp_char 44 vs 40 实证）——一律符号发射。 */
 static int is_known_fn(const char*name){
     if(fn_label_addr(name)>=0) return 1;
-    for(int k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,name)) return 1;
+    for(int k=0;k<SYM.NFN;k++) if(!strcmp(symfn_name(k),name)) return 1;
     const char*r=alias_follow(name);
-    if(r){ for(int k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,r)) return 1; }
+    if(r){ for(int k=0;k<SYM.NFN;k++) if(!strcmp(symfn_name(k),r)) return 1; }
     /* 原型登记名（批次 6.3a：musl `f->write = __stdio_write;` 面——桥原型
      * 已登记 PROTOS，裸名作值=符号发射 &name；跨单元导入链接期解析） */
     for(int k=0;k<SYM.NPROT;k++) if(!strcmp(SYM.PROTOS[k],name)) return 1;
@@ -10408,7 +10436,7 @@ static int fn_is_variadic(const char*name){
        未给原型的变参调用（stdio.h 曾缺 sprintf）被当定参编译、不建 t6
        变参数块 → 被调方 va_list 读到垃圾且无任何诊断（自举 stage1 的
        type_to_string 经 sprintf 产出乱码类型名的直接根因）。 */
-    for(int i=0;i<SYM.NFN;i++) if(!strcmp(SYM.FNS[i]->s,name)) return SYM.FNS[i]->fx->variadic;
+    for(int i=0;i<SYM.NFN;i++) if(!strcmp(symfn_name(i),name)) return symfn_variadic(i);
     for(int i=0;i<CG.NFNRET;i++) if(!strcmp(CG.FNEYS[i],name)){ if(CG.FNVARGS[i]) return 1; break; }
     for(int i=0;i<SYM.NPROT;i++) if(!strcmp(SYM.PROTOS[i],name)) return SYM.PROTVAR[i];
     return 0;
@@ -10425,8 +10453,8 @@ static int fn_proto_sig(const char*name,int*np,int*var){
    main 豁免"实参不足"（C 标准允许无参调用 main）。 */
 static void call_arity_check(const char*name,int nargs,int line){
     int np=0, var=0;
-    int k; for(k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,name)) break;
-    if(k<SYM.NFN){ np=SYM.FNS[k]->fx->nparams; var=SYM.FNS[k]->fx->variadic; }
+    int k; for(k=0;k<SYM.NFN;k++) if(!strcmp(symfn_name(k),name)) break;
+    if(k<SYM.NFN){ np=symfn_nparams(k); var=symfn_variadic(k); }
     else if(findloc(name)||global_find(name)) return;   /* fn-ptr 变量被调：无签名 */
     else if(!fn_proto_sig(name,&np,&var)) return;       /* 隐式声明：签名未知 */
     if(np<0||var) return;                  /* 个数未知 / 变参：形参数只是下界 */
@@ -10513,14 +10541,14 @@ static void require_lvalue(Node*n,int line){
 /* 定义过的函数的返回类型（语义，M2-3a B2）：返回函数指针且签名已知时是「指向函数的指针」 */
 static Type *fn_ret_adt(const char *name){
     for(int i=0;i<CG.NFNRET;i++) if(!strcmp(CG.FNEYS[i],name)) return CG.FNRET_ADT[i];
-    for(int i=0;i<SYM.NFN;i++) if(!strcmp(SYM.FNS[i]->s,name)&&SYM.FNS[i]->fx->ret_adt) return SYM.FNS[i]->fx->ret_adt;   /* 解析期：定义即可查；TRVO 导入单元的 fx->ret_adt 为空，落到原型表 */
+    for(int i=0;i<SYM.NFN;i++) if(!strcmp(symfn_name(i),name)&&symfn_ret_adt(i)) return symfn_ret_adt(i);   /* 解析期：定义即可查；TRVO 导入单元的 fx->ret_adt 为空，落到原型表 */
     for(int i=0;i<SYM.NPROT;i++) if(!strcmp(SYM.PROTOS[i],name)) return SYM.PROTRET_ADT[i];
     return NULL;
 }
 /* 函数 name 第 i 个形参的语义类型（fsem 传参转换检查用）；定义与原型都查。 */
 static Type *fn_param_adt_now(const char *name,int i){
     int k;
-    for(k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,name)&&SYM.FNS[k]->fx->ptypes_adt) return i<SYM.FNS[k]->fx->nparams?SYM.FNS[k]->fx->ptypes_adt[i]:NULL;   /* 导入单元的 ptypes_adt 为空，落到原型表 */
+    for(k=0;k<SYM.NFN;k++) if(!strcmp(symfn_name(k),name)&&symfn_ptypes_adt(k)) return i<symfn_nparams(k)?symfn_ptypes_adt(k)[i]:NULL;   /* 导入单元的 ptypes_adt 为空，落到原型表 */
     for(k=0;k<SYM.NPROT;k++) if(!strcmp(SYM.PROTOS[k],name))
         return (SYM.PROTNP[k]>=0&&i<SYM.PROTNP[k]&&SYM.PROTPT_ADT[k])?SYM.PROTPT_ADT[k][i]:NULL;
     return NULL;
@@ -12231,7 +12259,7 @@ static int eval_call(Node*n,int d0){
            （解析期无法区分，这里按与下方三级解析相同的判据识别） */
         int via_var = 0;
         if(sn<0&&!indirect){
-            int k; for(k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,n->s)) break;
+            int k; for(k=0;k<SYM.NFN;k++) if(!strcmp(symfn_name(k),n->s)) break;
             via_var = (k==SYM.NFN) && (findloc(n->s)!=NULL || global_find(n->s)!=NULL);
         }
         if(sn<0&&!indirect&&!via_var) call_arity_check(n->s,nargs,(int)n->numw);
@@ -12308,7 +12336,7 @@ static int eval_call(Node*n,int d0){
                  * 勿走 eval(N_VAR)——未声明闸门会 exit(2)，切断 C89 隐式
                  * 声明的跨单元调用（musl_wide 批量 29 失败实证）。 */
                 int known = 0;                 /* 1=FNS 直发 2=符号直发 3=fn-ptr 变量 */
-                { int k; for(k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,n->s)){known=1;break;} }
+                { int k; for(k=0;k<SYM.NFN;k++) if(!strcmp(symfn_name(k),n->s)){known=1;break;} }
                 if(!known && (findloc(n->s)||global_find(n->s))) known=3;
                 if(!known) known=2;
                 if(known==3){
@@ -12380,7 +12408,7 @@ static int eval_call(Node*n,int d0){
                      * 原型-only 调用（qsort_tri 的 memcpy）被编译成消失/跳错
                      * 目标的垃圾码，测试未踩到该分支故长期潜伏。 */
                     int known = 0;                 /* 1=FNS 直发 2=符号直发 3=fn-ptr 变量 */
-                    { int k; for(k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,n->s)){known=1;break;} }
+                    { int k; for(k=0;k<SYM.NFN;k++) if(!strcmp(symfn_name(k),n->s)){known=1;break;} }
                     if(!known && (findloc(n->s)||global_find(n->s))) known=3;
                     if(!known) known=2;            /* 原型登记名 / 隐式声明 */
                     if(known==3){
@@ -13283,6 +13311,7 @@ static long TRV_HIR_FN_TOTAL=0, TRV_HIR_FN_IR=0;   /* X1 预检：本 TU 的函�
  * `*` 的一个操作数是字面量、另一个不是时旧 eval_bin 会走乘法强度削减——本组不复制
  * 那条捷径，遇到即回退；比较的发射直接调用 emit_rel_u，与旧路径共用同一张表。
  * 发射逐步镜像旧 eval / eval_leaf / eval_bin 的整数路径；谓词外的函数走旧路径。 */
+/* RFC-M4-04 boundary: C AST 字面量准入：读 NodeKind/TK 字面量形状；准入层判据，不进 HIR 发射。 */
 static int hir_leaf_ok(Node *n){
     if(!n||n->k!=N_NUM) return 0;
     if(n->s&&!strcmp(n->s,TRV_FLT_MARK)) return 0;   /* 浮点字面量不进 IR（旧路径 emit_fcvt/浮点真值）；0.0 的 raw 也落 long long 范围，此前漏判致两轨不等 */
@@ -13339,8 +13368,11 @@ static int hir_ptr_arith(Type *t){             /* 参与算术要缩放的形态
     return type_kind(t)==TY_PTR||type_kind(t)==TY_ARRAY;
 }
 static int hirl_is_rec(Type *adt);
+/* RFC-M4-04 boundary:前置原型（C AST 表达式准入） */
 static int hir_expr_tree(Node *n);   /* 前置：hir_call_fast_ok 的一般实参形态用 */
+/* RFC-M4-04 boundary:前置原型（C AST 值位置 ++/-- 准入） */
 static int hir_incdec_val_ok(Node *n);   /* 前置：hir_expr_tree 的 RFC-M4-03 值位置 ++/-- 用 */
+/* RFC-M4-04 boundary:前置原型（C AST 值位置复合赋值准入） */
 static int hir_compound_val_ok(Node *n);   /* 前置：hir_expr_tree 的 test66 值位置复合赋值用 */
 /* W2.2-S4：变参调用的两个查表（准入 hir_call_fast_ok 与降低 hr_lower 的 N_CALL 同用，两边口径一致）。
  * fn_fixed_nparams：定参个数——本单元定义 / 导入的函数（FNS）优先，其次原型登记表（PROTOS）；都没有 = -1。
@@ -13353,10 +13385,11 @@ static int hir_compound_val_ok(Node *n);   /* 前置：hir_expr_tree 的 test66 
  * 红锁 tests/hir_variadic_call.py（变参调用在调用函数里的 24 种出现位置，宿主 / 模式 0 / IR 三列）。 */
 static int fn_fixed_nparams(const char*name){
     int k;
-    for(k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,name)) return SYM.FNS[k]->fx->nparams;
+    for(k=0;k<SYM.NFN;k++) if(!strcmp(symfn_name(k),name)) return symfn_nparams(k);
     for(k=0;k<SYM.NPROT;k++) if(!strcmp(SYM.PROTOS[k],name)) return SYM.PROTNP[k];
     return -1;
 }
+/* RFC-M4-04 boundary: C AST 调用实参类型推导：需 N_CALL 子树与形参表；边界类型判定，不进发射器。 */
 static Type *hir_call_arg_adt(Node *n,int i){
     Type *pa=call_param_adt(n,i), *at;
     int nfx;
@@ -13374,7 +13407,7 @@ static Type *hir_call_arg_adt(Node *n,int i){
 static int hir_fn_defined(const char*name){
     int k;
     for(k=0;k<SYM.NFN;k++)
-        if(SYM.FNS[k]&&SYM.FNS[k]->s&&!strcmp(SYM.FNS[k]->s,name)) return 1;
+        if(symfn_name(k)&&!strcmp(symfn_name(k),name)) return 1;
     return 0;
 }
 static int hir_via_var_ok(const char*name){
@@ -13388,8 +13421,8 @@ static int hir_via_var_ok(const char*name){
 }
 static int call_arity_bad_fast(const char*name,int nargs){
     int k, np=0, var=0;
-    for(k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,name)) break;
-    if(k<SYM.NFN){ np=SYM.FNS[k]->fx->nparams; var=SYM.FNS[k]->fx->variadic; }
+    for(k=0;k<SYM.NFN;k++) if(!strcmp(symfn_name(k),name)) break;
+    if(k<SYM.NFN){ np=symfn_nparams(k); var=symfn_variadic(k); }
     else if(findloc(name)||global_find(name)) return 0;
     else if(!fn_proto_sig(name,&np,&var)) return 0;
     if(np<0||var||!strcmp(name,"main")) return 0;
@@ -13398,6 +13431,7 @@ static int call_arity_bad_fast(const char*name,int nargs){
 /* F2-b 第三片：调用只收旧路径「快速实参通道」的形态——直接命名函数（变参被调方自 W2.2-S4 起放行）、
  * 实参不超过寄存器窗口、实参只是非负字面量或 int 标量局部、形参全 int、返回 int。
  * 与 eval_call 的 fast 判据同集但更窄；任何一条不满足都回退旧路径。 */
+/* RFC-M4-04 boundary: C AST 调用形态准入：遍历 N_CALL 节点/实参树；准入拒绝未覆盖形态。 */
 static int hir_call_fast_ok(Node *n){
     int i, indirect;
     if(!n||n->k!=N_CALL||!n->s||!n->cx) return 0;
@@ -13503,6 +13537,7 @@ static int hir_int_target(Type *t){
 /* T0c-2 片 3：多级点号链（h.a.id）的**取址语境**判据——中间层是结构体成员，
  * 值语境的「成员必须字标量」不适用；逐层要求基址可寻址（变量名走 F3-a-32 的
  * 落栈局部/全局结构体口径，成员基址递归）。 */
+/* RFC-M4-04 boundary: C AST 成员链准入：N_MEMBER/N_CALL 链形状；留在 AST 边界。 */
 static int hir_dot_chain_ok(Node *m){
     Type *bt;
     if(!m) return 0;
@@ -13537,6 +13572,7 @@ static int hir_dot_chain_ok(Node *m){
 /* W2.2-S6（含 S5）：下标表达式的**取址**判据（&arr[i] 与 arr[i].f 的基址共用）。
  * 与值读的 N_INDEX 判据（hir_expr_tree 内，元素须字标量）不同：取地址允许元素是字标量或聚合体
  * （struct/union）；局部数组须落栈、非 VLA/static；指针基址按值表达式判据。 */
+/* RFC-M4-04 boundary: C AST 下标取址准入：读 N_INDEX 元素/基址形状；保留 AST 边界判据。 */
 static int hir_index_addr_ok(Node *n){
     Type *bt=ast_node_ty(n->l);
     Type *et=bt?type_base(bt):NULL;
@@ -13570,6 +13606,7 @@ static int hir_index_addr_ok(Node *n){
     }
     return hir_expr_tree(n->l);
 }
+/* RFC-M4-04 boundary: C AST 表达式树准入总入口：需要 NodeKind/子节点遍历；HIR 准入边界，不进发射器。 */
 static int hir_expr_tree(Node *n){
     if(!n) return 0;
     if(n->k==N_NUM) return hir_leaf_ok(n);
@@ -13810,6 +13847,7 @@ static int hir_expr_tree(Node *n){
 }
 
 /* 返回表达式：普通表达式树，或顶层单次调用（调用嵌进二元/一元的形态留下一批）。 */
+/* RFC-M4-04 boundary: C AST return 表达式准入：读 N_RETURN 子表达式；保留 AST 边界。 */
 static int hir_ret_expr_ok(Node *e){
     if(!e) return 0;
     if(e->k==N_CALL) return hir_call_fast_ok(e);
@@ -13822,9 +13860,11 @@ static int hir_ret_expr_ok(Node *e){
 /* F3-a 第三片：通用标量语句树。收无调用体里的多语句块、int 局部声明、
  * 赋值/表达式语句、if 与循环；for / switch / 聚合体 / VLA 仍回退。
  * 叶子表达式判定沿用 hir_expr_tree（无调用）与 hir_call_fast_ok（顶层调用）。 */
+/* RFC-M4-04 boundary:前置原型（AST→HIR 降低入口） */
 static HirNode *hr_lower(Node *n, HirCtx *hc);
 static int hr_sw_walk(HirNode *s, int phase, int cv, char **cl, int k, int cbase, const char *deflbl, int *hasdef);
 
+/* RFC-M4-04 boundary: C AST 名字扫描：在表达式子树查 N_VAR/N_CALL 名；边界扫描。 */
 static int hir_expr_mentions(Node *e, const char *name){
     if(!e) return 0;
     if(e->k==N_NUM||e->k==N_STR||e->k==N_SIZEOF) return 0;
@@ -13849,6 +13889,7 @@ static int hir_expr_mentions(Node *e, const char *name){
 /* 赋值语句：左值必须是普通 int 局部；右值不得提到左值（避开 eval_store 的
  * x=x±y / x=x*k 目标驱动捷径），且只能是字面量、无调用表达式树或顶层快调用。 */
 /* x = x / x = x ± 小常量 / x = x ± y：旧 eval_store 的目标驱动捷径形态。 */
+/* RFC-M4-04 boundary: C AST 自更新右值准入：识别自更新 RHS 形态；边界判据。 */
 static int hir_self_update_ok(Node *rhs, const char *name){
     if(!rhs) return 0;
     if(rhs->k==N_VAR) return rhs->s&&!strcmp(rhs->s,name);
@@ -13879,6 +13920,7 @@ static int hir_self_update_ok(Node *rhs, const char *name){
 
 /* ABI-1a：聚合体整块拷贝右值——局部/形参落栈的 struct/union 局部，类型与左值兼容。
  * 旧路径 eval_store 的 type_is_rec_t 分支取 addr_of(n->r)（局部聚合体=帧槽地址）。 */
+/* RFC-M4-04 boundary: C AST 聚合拷贝右值准入：按 N_ASSIGN/N_INIT 的 Node 形态判定；保留 AST 边界。 */
 static int hir_agg_copy_rhs_ok(Node *rhs, Type *dstty){
     LocVar *rv;
     if(!rhs||!type_is_rec_t(dstty)) return 0;
@@ -13898,6 +13940,7 @@ static int hir_agg_copy_rhs_ok(Node *rhs, Type *dstty){
     return type_compatible(dstty,rv->adt);
 }
 
+/* RFC-M4-04 boundary: C AST 赋值语句准入：读 N_ASSIGN 目标/右侧形状；保留 AST 边界。 */
 static int hir_assign_stmt_ok(Node *as){
     LocVar *v;
     if(!as||as->k!=N_ASSIGN||!as->l||!as->r) return 0;
@@ -13999,6 +14042,7 @@ static int hir_assign_stmt_ok(Node *as){
 
 /* W2.2-S17 初始化列表准入校验：只收 init 引擎能按 legacy 字节序列镜像的形态
  *（排除浮点/复数初始值、聚合体整体源的受限形态等）；未通过则回落旧路径。 */
+/* RFC-M4-04 boundary: C AST 初始化列表准入：读 N_INITLIST 及其项；按类型/节点形状判定，保留 AST 边界。 */
 static int hir_init_list_ok(Type *adt, Node *ini){
     int n0, n, i, ok=1;
     if(!adt||type_is_volatile(adt)||type_is_float_t(adt)||type_has_complex(adt)) return 0;
@@ -14032,6 +14076,7 @@ static int hir_init_list_ok(Type *adt, Node *ini){
     return ok;
 }
 
+/* RFC-M4-04 boundary: C AST 声明语句准入：读 N_DECL/dx->dinit 项；边界。 */
 static int hir_decl_stmt_ok(Node *d){
     int i;
     if(!d||d->k!=N_DECL||!d->dx) return 0;
@@ -14074,6 +14119,7 @@ static int hir_decl_stmt_ok(Node *d){
  * IR 侧经 H_S_EVAL 的 sub（1=前置 / 2=后置）与 u.slot（±1 步长）标记，发射逐字节镜像。 */
 /* RFC-M4-03：++/-- 左值判据（语句位置与值位置共用——INT/CHAR/PTR 的局部/全局/成员；
  * volatile 拒；_Bool 拒=真依赖）。 */
+/* RFC-M4-04 boundary: C AST 非变量左值 ++/-- 准入：读 N_DEREF/N_INDEX 形态；边界判据。 */
 static int hir_incdec_mem_ok(Node *lv){
     Type *t;
     if(lv->k==N_DEREF){
@@ -14090,6 +14136,7 @@ static int hir_incdec_mem_ok(Node *lv){
     }
     return 0;
 }
+/* RFC-M4-04 boundary: C AST ++/-- 左值准入：读 N_VAR/N_MEMBER/N_DEREF 左值形态；边界。 */
 static int hir_incdec_lv_ok(Node *lv){
     if(!lv) return 0;
     if(lv->k==N_VAR){
@@ -14127,6 +14174,7 @@ static int hir_incdec_lv_ok(Node *lv){
     return hir_incdec_mem_ok(lv);
 }
 
+/* RFC-M4-04 boundary: C AST ++/-- 语句准入：按 N_PREINC/N_POSTINC 节点判；边界。 */
 static int hir_incdec_stmt_ok(Node *e){
     if(!e||(e->k!=N_PREINC&&e->k!=N_POSTINC)||!e->e) return 0;
     return hir_incdec_lv_ok(e->e);
@@ -14136,6 +14184,7 @@ static int hir_incdec_stmt_ok(Node *e){
  * （指针表达式可降级，cv3 的地址只求一次通道）；volatile 拒。成员/落栈之外的
  * 形态不在本批（honest scope，x1-m4-03-recon.md §九）。
  * W2.2-S1：局部 / 全局的其余 9-tryte 整型放行（hir_lint_t）。 */
+/* RFC-M4-04 boundary: C AST 复合赋值左值准入：读 N_ASSIGN 形态；边界。 */
 static int hir_compound_lv_ok(Node *lv){
     if(!lv) return 0;
     if(lv->k==N_VAR){
@@ -14157,6 +14206,7 @@ static int hir_compound_lv_ok(Node *lv){
     return 0;
 }
 
+/* RFC-M4-04 boundary:前置原型（C AST 表达式树准入） */
 static int hir_expr_tree(Node *n);   /* 前置 */
 
 /* test66 小批：值位置复合赋值判据——解析器把 a+=b 无条件解糖成 a = a+b 且左值节点
@@ -14164,6 +14214,7 @@ static int hir_expr_tree(Node *n);   /* 前置 */
  * 指针恒等，覆盖 var 与 deref 两侧）；*= / /= / %= 值位置不在本批（honest scope）。 */
 /* W2.2-S9：值位置普通赋值（`(d[i] = s[i])`、链式 `a = b = 0`）的准入——左值面与语句赋值同口径
  * （局部/全局标量、解引用、下标、成员；volatile/static/VLA/聚合体拒），右值走一般表达式树。 */
+/* RFC-M4-04 boundary: C AST 值位置赋值准入：N_ASSIGN 目标/右值形态；边界。 */
 static int hir_assign_val_ok(Node *as){
     Type *lt;
     if(!as||as->k!=N_ASSIGN||!as->l||!as->r) return 0;
@@ -14211,6 +14262,7 @@ static int hir_assign_val_ok(Node *as){
       if(!hir_scalar_word(g->adt)||type_is_volatile(g->adt)) return 0;
       return hir_expr_tree(as->r); }
 }
+/* RFC-M4-04 boundary: C AST 值位置复合赋值准入：N_ASSIGN 形态；边界。 */
 static int hir_compound_val_ok(Node *e){
     if(!e||e->k!=N_ASSIGN||!e->l||!e->r) return 0;
     if(e->r->k!=N_BIN||e->r->l!=e->l) return hir_assign_val_ok(e);   /* W2.2-S9：值位置普通赋值 */
@@ -14221,11 +14273,13 @@ static int hir_compound_val_ok(Node *e){
 
 /* RFC-M4-03：值位置 ++/-- 判据——左值面与语句位置同一套；进 hir_expr_tree 后
  * decl-init/赋值右值/调用实参/条件位的接点全部自动生效。 */
+/* RFC-M4-04 boundary: C AST 值位置 ++/-- 准入：读 N_PREINC/N_POSTINC；边界。 */
 static int hir_incdec_val_ok(Node *e){
     if(!e||(e->k!=N_PREINC&&e->k!=N_POSTINC)||!e->e) return 0;
     return hir_incdec_lv_ok(e->e);
 }
 
+/* RFC-M4-04 boundary: C AST 表达式语句准入：N_EXPR 形状；边界。 */
 static int hir_expr_stmt_ok(Node *e){
     for(;e;e=e->els){
         if(e->k==N_ASSIGN){ if(!hir_assign_stmt_ok(e)) return 0; continue; }
@@ -14239,6 +14293,7 @@ static int hir_expr_stmt_ok(Node *e){
 /* W2.2-S2：条件位的无符号比较放行。原判据另有一条「顶层是无符号比较即回退」，是过期判据——
  * 条件发射器 hr_brfalse / hr_brtrue 早已按操作数类型选 SLTU / SLT（镜像 gen_brfalse / gen_brtrue
  * 的 uns 规则）。红锁 tests/hir_cond_unsigned.py（4 种无符号类型 + 2 个有符号对照 × 17 形态）。 */
+/* RFC-M4-04 boundary: C AST 条件位表达式准入：N_IF/循环条件子树形态；边界。 */
 static int hir_cond_tree_ok(Node *c){
     if(!c||!hir_expr_tree(c)) return 0;
     return 1;
@@ -14248,6 +14303,7 @@ static int hir_cond_tree_ok(Node *c){
  * （start、cont、end，step 在 cont 之后）；带 continue 的 for 体经只读探针验证两轨逐字节相同，
  * 故撤去「循环体内无本层 continue」限制（原 hir_has_own_cont，本片删除）。 */
 
+/* RFC-M4-04 boundary: C AST 语句树准入总入口：递归 NodeKind；边界层（拒绝即整函数回退）。 */
 static int hir_tree_ok(Node *st, int depth){
     if(!st||depth>64) return 0;
     if(st->k==N_BLOCK){
@@ -14330,6 +14386,7 @@ static tri_wide hr_wide_of(HirWord w){
 /* F3-a-27 INDEX：下标地址节点（H_INDEX 发射 = 旧 addr_of 的 N_INDEX 分支）。
  * 数组基址（全局 H_SYM / 局部落栈 H_FRAME）与指针基址（值表达式）；下标可为非常负常量或
  * 可降级表达式。元素大小缩放与水位回退在 H_INDEX 发射里镜像 addr_of（es==1 不乘）。 */
+/* RFC-M4-04 boundary: C AST→HirNode 降低助手：把 N_INDEX 地址节点转为 HIR 节点（需 Node* 输入）。 */
 static HirNode *hr_index_addr(Node *lv, HirCtx *hc){
     Type *bt=ast_node_ty(lv->l);
     Type *et=bt?type_base(bt):NULL;
@@ -14386,6 +14443,7 @@ static HirNode *hr_index_addr(Node *lv, HirCtx *hc){
     return ix;
 }
 
+/* RFC-M4-04 boundary: C AST→HirNode 降低助手：左值地址统一转换（Node* 输入，HIR 输出）。 */
 static HirNode *hir_lvalue_addr(Node *lv, HirCtx *hc){
     if(lv->k==N_INDEX) return hr_index_addr(lv,hc);
     if(lv->k==N_VAR){
@@ -14509,6 +14567,7 @@ static int hr_compound_sub(const char *op){
 /* W2.2-S9：复合赋值值节点（语句位置与值位置共用）。非平凡左值（成员/解引用/下标）用
  * collect_decls 分配的 __cmpd 槽（strsym 1 基）——发射器地址恰一次 + 两侧经槽，镜像旧
  * eval_store 的地址一次通道；变量左值 u.slot=0。 */
+/* RFC-M4-04 boundary: C AST→HirNode 降低助手：复合赋值节点生成（需 Node* 输入）。 */
 static HirNode *hr_compound_node(Node *e, HirCtx *hc){
     int sub=hr_compound_sub(e->r->s);
     HirNode *lv, *b, *nd;
@@ -14525,6 +14584,7 @@ static HirNode *hr_compound_node(Node *e, HirCtx *hc){
     nd->u.slot=e->strsym;
     return nd;
 }
+/* RFC-M4-04 boundary: C AST→HirNode 降低：表达式链/逗号链展开需 AST 形状。 */
 static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
     HirNode *seq=NULL;
     for(;e;e=e->els){
@@ -14623,6 +14683,7 @@ static HirNode *hr_init_dummy0(HirCtx *hc){
     memset(&w,0,sizeof w);
     return hir_const(hc,type_basic(CX.types,TY_INT),w);
 }
+/* RFC-M4-04 boundary: C AST→HirNode 降低助手：初始化列表构建需 Node* 树（按类型/偏移展开）。 */
 static void hr_init_build(HirCtx *hc, Type *adt, int off, Node *init, HirNode *base,
                           HirNode **seq, int *slot, int *ok){
     if(!*ok) return;
@@ -14690,6 +14751,7 @@ static void hr_init_build(HirCtx *hc, Type *adt, int off, Node *init, HirNode *b
     }
 }
 
+/* RFC-M4-04 boundary: C AST→HirNode 降低树根：语句树递归转 HIR；需 AST 输入。 */
 static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
     if(!st||depth>64) return NULL;
     if(st->k==N_BLOCK){
@@ -14888,6 +14950,7 @@ static const char *hr_cmp_insn(int sub){
 
 static void hr_brfalse(HirNode *c, const char *lbl);
 static void hr_brtrue(HirNode *c, const char *lbl);
+/* RFC-M4-04 boundary:前置原型（AST→HIR 降低入口） */
 static HirNode *hr_lower(Node *n, HirCtx *hc);
 static int hr_emit_expr(HirNode *n);
 
@@ -16071,6 +16134,7 @@ static void hr_align_operands(HirCtx *hc, HirNode **pa, HirNode **pb){
     *pb = hr_promote_op(hc, b, ct);
 }
 
+/* RFC-M4-04 boundary: C AST→HirNode 降低主入口：表达式递归转 HIR；AST→HIR 边界核心，保留 Node*。 */
 static HirNode *hr_lower(Node *n, HirCtx *hc){
     /* DEF-HIR-ADMIT-EARLYRET-01（2026-12-20）：入口判空——未支持的节点种类不得落进
      * 末尾的二元分支去对空子节点递归（此前字符串字面量就这样崩）。 */
@@ -16985,10 +17049,9 @@ static int HIR_TOTAL_NODES = 0;
 
 typedef struct HirlStr { int len; char *hex; } HirlStr;
 typedef struct HirlStructEnt { char *tag; Type *ty; int is_union; int complete; } HirlStructEnt;
-typedef struct HirlRec {
+struct HirlRec {
     char *name;
     Type *ret_adt;
-    Node *fnode;
     HirFunction hfn;
     HirCtx *hc;
     char **slot_names;
@@ -17002,14 +17065,102 @@ typedef struct HirlRec {
     int *edge_from;      /* NODE 下标 → 它的子节点号在 child[] 里的区段起点；末尾多一格放哨兵 */
     int *child;          /* 子节点号（a、b、c、CALL 实参），按下标连续存放 */
     int nchild, capchild, capfrom;
-} HirlRec;
+};
 
+/* ---- RFC-M4-04 符号表函数条目访问器（内部，不改 HIR/ABI 契约）---- */
 static HirlRec *HIR_RECS = NULL;
 static int HIR_NREC = 0, HIR_CAPREC = 0;
 static HirlStr *HIR_STRS = NULL;
 static int HIR_NSTR = 0, HIR_CAPSTR = 0;
 static HirlStructEnt *HIR_STRUCTS = NULL;
 static int HIR_NSTRUCT = 0, HIR_CAPSTRUCT = 0;
+
+static char *symfn_name(int i){
+    return (i >= 0 && i < SYM.NFN) ? SYM.FNS[i].name : NULL;
+}
+static Node *symfn_ast(int i){
+    return (i >= 0 && i < SYM.NFN) ? SYM.FNS[i].ast : NULL;
+}
+static HirlRec *symfn_hr(int i){
+    if(i < 0 || i >= SYM.NFN || SYM.FNS[i].kind != SYMFN_HIR) return NULL;
+    if(SYM.FNS[i].hr_ix < 0 || SYM.FNS[i].hr_ix >= HIR_NREC) return NULL;
+    return &HIR_RECS[SYM.FNS[i].hr_ix];
+}
+static int symfn_nparams(int i){
+    HirlRec *hr;
+    if(i < 0 || i >= SYM.NFN) return 0;
+    if(SYM.FNS[i].kind == SYMFN_HIR){ hr = symfn_hr(i); return hr ? hr->nparams : 0; }
+    return SYM.FNS[i].ast && SYM.FNS[i].ast->fx ? SYM.FNS[i].ast->fx->nparams : 0;
+}
+static int symfn_variadic(int i){
+    HirlRec *hr;
+    if(i < 0 || i >= SYM.NFN) return 0;
+    if(SYM.FNS[i].kind == SYMFN_HIR){ hr = symfn_hr(i); return hr ? hr->variadic : 0; }
+    return SYM.FNS[i].ast && SYM.FNS[i].ast->fx ? SYM.FNS[i].ast->fx->variadic : 0;
+}
+static int symfn_is_static(int i){
+    HirlRec *hr;
+    if(i < 0 || i >= SYM.NFN) return 0;
+    if(SYM.FNS[i].kind == SYMFN_HIR){ hr = symfn_hr(i); return hr ? hr->is_static : 0; }
+    return SYM.FNS[i].ast && SYM.FNS[i].ast->fx ? SYM.FNS[i].ast->fx->is_static : 0;
+}
+static Type *symfn_ret_adt(int i){
+    HirlRec *hr;
+    if(i < 0 || i >= SYM.NFN) return NULL;
+    if(SYM.FNS[i].kind == SYMFN_HIR){ hr = symfn_hr(i); return hr ? hr->ret_adt : NULL; }
+    return SYM.FNS[i].ast && SYM.FNS[i].ast->fx ? SYM.FNS[i].ast->fx->ret_adt : NULL;
+}
+static char *symfn_rettype(int i){
+    if(i < 0 || i >= SYM.NFN || SYM.FNS[i].kind == SYMFN_HIR) return NULL;
+    return SYM.FNS[i].ast && SYM.FNS[i].ast->fx ? SYM.FNS[i].ast->fx->rettype : NULL;
+}
+static Type **symfn_ptypes_adt(int i){
+    HirlRec *hr;
+    if(i < 0 || i >= SYM.NFN) return NULL;
+    if(SYM.FNS[i].kind == SYMFN_HIR){ hr = symfn_hr(i); return hr ? hr->ptys : NULL; }
+    return SYM.FNS[i].ast && SYM.FNS[i].ast->fx ? SYM.FNS[i].ast->fx->ptypes_adt : NULL;
+}
+static char **symfn_ptypes(int i){
+    HirlRec *hr;
+    if(i < 0 || i >= SYM.NFN) return NULL;
+    if(SYM.FNS[i].kind == SYMFN_HIR){ hr = symfn_hr(i); return hr ? hr->ptypes : NULL; }
+    return SYM.FNS[i].ast && SYM.FNS[i].ast->fx ? SYM.FNS[i].ast->fx->ptypes : NULL;
+}
+static char **symfn_params(int i){
+    HirlRec *hr;
+    if(i < 0 || i >= SYM.NFN) return NULL;
+    if(SYM.FNS[i].kind == SYMFN_HIR){ hr = symfn_hr(i); return hr ? hr->pnames : NULL; }
+    return SYM.FNS[i].ast && SYM.FNS[i].ast->fx ? SYM.FNS[i].ast->fx->params : NULL;
+}
+static int symfn_has_fbody(int i){
+    HirlRec *hr;
+    if(i < 0 || i >= SYM.NFN) return 0;
+    if(SYM.FNS[i].kind == SYMFN_HIR){ hr = symfn_hr(i); return hr && hr->hfn.body != NULL; }
+    return SYM.FNS[i].ast && SYM.FNS[i].ast->fx && SYM.FNS[i].ast->fx->fbody != NULL;
+}
+static int symfn_add_ast(Node *f, int kind){
+    int i = SYM.NFN;
+    SymFn *e;
+    SYM.FNS = (SymFn *)grow(SYM.FNS, &SYM.CAPFN, SYM.NFN, sizeof(SymFn));
+    e = &SYM.FNS[SYM.NFN++];
+    e->kind = kind;
+    e->name = f->s;
+    e->ast = f;
+    e->hr_ix = -1;
+    return i;
+}
+static int symfn_add_hir(HirlRec *hr, int hr_ix){
+    int i = SYM.NFN;
+    SymFn *e;
+    SYM.FNS = (SymFn *)grow(SYM.FNS, &SYM.CAPFN, SYM.NFN, sizeof(SymFn));
+    e = &SYM.FNS[SYM.NFN++];
+    e->kind = SYMFN_HIR;
+    e->name = hr->name;
+    e->ast = NULL;
+    e->hr_ix = hr_ix;
+    return i;
+}
+
 
 /* 在 argv 里剥掉一个开关（flags 可多处出现），返回是否出现；argc 相应减小。 */
 static int hirl_flag_strip(int *argc, char **argv, const char *flag){
@@ -17713,8 +17864,7 @@ static int hirl_unreached(HirlRec *rec){
     return first;
 }
 
-static int hirl_endfunc(HirlRec *rec){
-    Node *f;
+static int hirl_endfunc(HirlRec *rec, int hr_ix){
     HirDiag dg;
     int i, fi, bad, isvoid;
     if(!rec || !rec->got_root || !rec->hfn.body) return 0;
@@ -17741,24 +17891,11 @@ static int hirl_endfunc(HirlRec *rec){
         return 0;
     }
     for(i = 0; i < SYM.NFN; i++)
-        if(!strcmp(SYM.FNS[i]->s, rec->name)) return 0;
-    f = nnew(N_FUNC);
-    f->s = rec->name;
-    f->fx->rettype = NULL;                        /* 类型串留空：直出路径只带语义类型 */
-    f->fx->ret_adt = rec->ret_adt;
-    f->fx->nparams = rec->nparams;
-    f->fx->variadic = rec->variadic;
-    f->fx->is_static = rec->is_static;
-    f->fx->fbody = nnew(N_BLOCK);
-    f->fx->params = rec->pnames;
-    f->fx->ptypes = rec->ptypes;
-    f->fx->ptypes_adt = rec->ptys;
-    fi = SYM.NFN;
-    SYM.FNS = grow(SYM.FNS, &SYM.CAPFN, SYM.NFN, sizeof(Node*));
-    SYM.FNS[SYM.NFN++] = f;
+        if(!strcmp(symfn_name(i), rec->name)) return 0;
+    /* RFC-M4-04：直接登记 HIR 条目，不造 N_FUNC/N_BLOCK/fx 假 AST。 */
+    fi = symfn_add_hir(rec, hr_ix);
     GROW(SYM.DEFER_FNS, SYM.CAPDEFER, SYM.NDEFER, int);
     SYM.DEFER_FNS[SYM.NDEFER++] = fi;
-    rec->fnode = f;
     HIR_TOTAL_NODES += rec->nnode;
     return 1;
 }
@@ -17850,7 +17987,7 @@ static int hirl_boot(const char *path){
                 fprintf(stderr, "trirv_cc: --hir 多余的 ENDFUNC\n");
                 fclose(fp); return 1;
             }
-            if(!hirl_endfunc(&HIR_RECS[cur_ix])){
+            if(!hirl_endfunc(&HIR_RECS[cur_ix], cur_ix)){
                 fclose(fp); return 1;
             }
             cur = NULL;
@@ -18109,8 +18246,7 @@ static int hirl_is_rec(Type *adt){
 
 /* 通用 gen_func_hir：逐条镜像 gen_func 的帧布局/寄存器/形参装载/序言尾声，函数体走既有的
  * hr_emit_expr（与 C 文本路径的 gen_stmt 由 hir_dual 证明指令序相同）。 */
-static void gen_func_hir(Node *f){
-    HirlRec *rec = NULL;
+static void gen_func_hir(HirlRec *rec){
     HirFunction *hf;
     Type *oren;
     int i, k, pscope, spill = 0, ns = 0, fspill = 0, r;
@@ -18119,13 +18255,11 @@ static void gen_func_hir(Node *f){
     int sregs[16];
     int nslots;
     int *addr_flag = NULL;
-    for(i = 0; i < HIR_NREC; i++)
-        if(HIR_RECS[i].fnode == f){ rec = &HIR_RECS[i]; break; }
-    if(!rec){ fprintf(stderr, "trirv_cc: internal: gen_func_hir 找不到函数 '%s'\n", f->s); exit(1); }
+    if(!rec){ fprintf(stderr, "trirv_cc: internal: gen_func_hir 收到空记录\n"); exit(1); }
     hf = &rec->hfn;
     memset(CG.USEDREG, 0, sizeof(CG.USEDREG));
     CG.NLOC = 0; CG.CMPD_USED = 0; CG.NLOOP = 0;
-    CG.CURFN = f->s; CG.NFIXED = f->fx->nparams;
+    CG.CURFN = rec->name; CG.NFIXED = rec->nparams;
     CG.HIR_CALL_DEPTH = 0; CG.NVMTV = 0;
     for(i = 0; i < 256; i++) CG.VLA_MARK[i] = -1;
     CG.NBLK = 0; CG.NGOTOL = CG.NGOTOG = 0;
@@ -18133,7 +18267,7 @@ static void gen_func_hir(Node *f){
     CG.FUNC_EPILOGUE = newlbl("epi");
     anycall = hirl_has_any_call(hf->body);
     hascall = hirl_has_call(hf->body);
-    oren = f->fx->ret_adt;
+    oren = rec->ret_adt;
     /* 聚合体 ABI 批 A：FUNC_SRET 从 AST 推导（gen_func:15221 同形）；装载路径（批 C）
      * 的合成节点 fx 为空时暂按 0。 */
     CG.FUNC_SRET = (oren && hirl_is_rec(oren)) ? 1 : 0;
@@ -18146,7 +18280,7 @@ static void gen_func_hir(Node *f){
     }
     CG.FUNC_RET_BOOL = oren && type_kind(oren) == TY_BOOL;
     abase = CG.FUNC_SRET ? 1 : 0;                       /* sret 占 a0（gen_func:15228 同形） */
-    pp_set(!anycall && !f->fx->variadic, f->fx->nparams);
+    pp_set(!anycall && !rec->variadic, rec->nparams);
     nslots = hf->nslots;
     addr_flag = calloc((size_t)(nslots ? nslots : 1), sizeof(int));
     if(!addr_flag){ fprintf(stderr, "trirv_cc: out of memory\n"); exit(125); }
@@ -18187,10 +18321,10 @@ static void gen_func_hir(Node *f){
         vb->adt = type_ptr(CX.types, slot_int_t(), 0);
         vb->spilled = 1; vb->scope = pscope;
         svb = *vb;                              /* 后移会覆写 vb 本体，先拷走 */
-        for(i = CG.NLOC - 1; i > f->fx->nparams; i--) CG.LOC[i] = CG.LOC[i - 1];
-        CG.LOC[f->fx->nparams] = svb;
-        CG.FUNC_SRET_LOC = f->fx->nparams;
-        if(hirl_remap_slots(hf->body, f->fx->nparams)){
+        for(i = CG.NLOC - 1; i > rec->nparams; i--) CG.LOC[i] = CG.LOC[i - 1];
+        CG.LOC[rec->nparams] = svb;
+        CG.FUNC_SRET_LOC = rec->nparams;
+        if(hirl_remap_slots(hf->body, rec->nparams)){
             fprintf(stderr, "trirv_cc: out of memory\n"); exit(125);
         }
     }
@@ -18271,7 +18405,7 @@ static void gen_func_hir(Node *f){
     CG.CUR_FRAME = need_frame ? framesize : -1;
     if(getenv("TRV_DUMP_CC"))
         fprintf(stderr, "[cc] %s: CC_N=%d ns=%d spill=%d hascall=%d need_frame=%d\n",
-                f->s, CG.CC_N, ns, spill, hascall, need_frame);
+                rec->name, CG.CC_N, ns, spill, hascall, need_frame);
     if(need_frame){
         emit_ldst("SW", 8, 0, 2);
         if(hascall) emit_ldst("SW", 1, 9, 2);
@@ -18286,7 +18420,7 @@ static void gen_func_hir(Node *f){
         if(CG.LOC[i].spilled && !CG.LOC[i].is_static) CG.LOC[i].off += spillbase;
     CG.TDN = 0;
     if(CG.FUNC_SRET) store_off(10, 8, CG.LOC[CG.FUNC_SRET_LOC].off, slot_int_t());   /* a0→__sretptr（15378 同形） */
-    for(i = 8 - abase; i < f->fx->nparams; i++){
+    for(i = 8 - abase; i < rec->nparams; i++){
         LocVar *v = &CG.LOC[i];
         int rr = tacq();
         load_off(rr, 31, i * 9, slot_int_t());
@@ -18300,7 +18434,7 @@ static void gen_func_hir(Node *f){
     }
     for(i = 0; i < CG.CC_N; i++) load_imm128(CG.CC_R[i], (tri_wide)CG.CC_V[i]);
     CG.TDN = 0;
-    for(i = 0; i < f->fx->nparams && i < 8 - abase; i++){
+    for(i = 0; i < rec->nparams && i < 8 - abase; i++){
         LocVar *v = &CG.LOC[i];
         if(hirl_is_rec(v->adt)){
             int dst = tacq(), src = tacq();
@@ -19197,7 +19331,7 @@ static void tvo_import(const char*path){
                 GROW(LINK.TVO_OUT,LINK.CAPTVO,LINK.NTVO,char*); LINK.TVO_OUT[LINK.NTVO++]=strdup(lab);
             }
             LINK.TVO_SEQ++;                         /* 每个导入单元一个标签命名空间 */
-            for(int k=0;k<SYM.NFN;k++) if(!strcmp(SYM.FNS[k]->s,rname)){
+            for(int k=0;k<SYM.NFN;k++) if(!strcmp(symfn_name(k),rname)){
                 fprintf(stderr,"link error: duplicate function '%s' (%s)\n",rname,path);
                 exit(1);
             }
@@ -19248,7 +19382,7 @@ static void tvo_import(const char*path){
                 }
                 free(prc);
             }
-            SYM.FNS=grow(SYM.FNS,&SYM.CAPFN,SYM.NFN,sizeof(Node*)); SYM.FNS[SYM.NFN++]=f;
+            symfn_add_ast(f, SYMFN_IMPORT);
         } else if(!strncmp(line,"END",3)) break;
     }
     fclose(fp);
@@ -19263,7 +19397,7 @@ static int defer_name_known(const char*n,char**locals,int nloc,NodeFuncExt*fx){
     if(!strcmp(n,"(*target)")||!strcmp(n,"__builtin_tri_lit")) return 1;
     for(int i=0;i<nloc;i++) if(locals[i]&&!strcmp(locals[i],n)) return 1;
     if(fx) for(int p=0;p<fx->nparams;p++) if(fx->params[p]&&!strcmp(fx->params[p],n)) return 1;
-    for(int i=0;i<SYM.NFN;i++) if(SYM.FNS[i]&&!strcmp(SYM.FNS[i]->s,n)) return 1;
+    for(int i=0;i<SYM.NFN;i++) if(symfn_name(i)&&!strcmp(symfn_name(i),n)) return 1;
     /* M3-04-δ 根修：`()` 声明的原型不算「签名已知」——PROTNP<0 表示形参个数未知，
      * 变参标志/返回签名要等 TRVO 导入后才由 FNS 给出（fn_is_variadic 优先查 FNS）。
      * 流式下降发生在导入之前，若按原型表把 `int sprintf();` 当定参，调用点不建
@@ -19328,9 +19462,9 @@ static void scan_undef_node(Node*n,int *nundef,char (*names)[64]){
                tri_patch_symbol/tri_sym_final），漏一点即 undefined reference。 */
             if(!strcmp(n->s,"__builtin_tri_lit")) known=1;
             const char*real=alias_follow(n->s);
-            for(int i=0;i<SYM.NFN;i++) if(!strcmp(SYM.FNS[i]->s,n->s)){known=1;break;}
+            for(int i=0;i<SYM.NFN;i++) if(!strcmp(symfn_name(i),n->s)){known=1;break;}
             if(!known && real){
-                for(int i=0;i<SYM.NFN;i++) if(!strcmp(SYM.FNS[i]->s,real)){known=1;break;}
+                for(int i=0;i<SYM.NFN;i++) if(!strcmp(symfn_name(i),real)){known=1;break;}
             }
             if(!known){
                 for(int i=0;i<LINK.NUNDEF_PARAMS;i++)
@@ -19359,23 +19493,36 @@ static void scan_undef_node(Node*n,int *nundef,char (*names)[64]){
     if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) scan_undef_node(n->dx->dinit[i],nundef,names);
 }
 
-/* M3-04-δ：函数级 Parse→Lower→Emit→Free（parse 期与非 deferred 路径共用）。 */
-static void lower_function_now(Node*f,int fnsidx){
+/* M3-04-δ：函数级 Parse→Lower→Emit→Free（parse 期与非 deferred 路径共用）。
+ * RFC-M4-04：入参改为符号表下标；C 模式经 symfn_ast 取 AST N_FUNC，--hir 模式经
+ * symfn_hr 取 HirlRec，不再伪造 N_FUNC/N_BLOCK 假 AST。 */
+static void lower_function_now(int fnsidx){
     int prev=CG.CUR_LOWER_FN;
+    Node *f = HIR_INPUT_MODE ? NULL : symfn_ast(fnsidx);
+    HirlRec *rec = HIR_INPUT_MODE ? symfn_hr(fnsidx) : NULL;
+    const char *fname = symfn_name(fnsidx);
     CG.CUR_LOWER_FN=fnsidx;
     CG.CUR_FRAME=0;                       /* M3-3c：本函数未算出帧大小前为未知 */
     rec_block_begin();
-    emit_label(f->s);                     /* 函数入口标签（旧主循环在 gen 前发射） */
-    if(!ast_depth_ok(f->fx->fbody)){
-        fprintf(stderr,"AST too deep (>%d) in function '%s'\n",AST_DEPTH_MAX,f->s?f->s:"?");
-        exit(1);
+    emit_label(fname);                    /* 函数入口标签（旧主循环在 gen 前发射） */
+    if(HIR_INPUT_MODE){
+        gen_func_hir(rec);
+    } else {
+        if(!f || !f->fx || !f->fx->fbody){
+            fprintf(stderr,"trirv_cc: internal: lower_function_now 找不到函数 AST '%s'\n", fname?fname:"?");
+            exit(1);
+        }
+        if(!ast_depth_ok(f->fx->fbody)){
+            fprintf(stderr,"AST too deep (>%d) in function '%s'\n",AST_DEPTH_MAX,fname?fname:"?");
+            exit(1);
+        }
+        gen_func(f);
     }
-    if(HIR_INPUT_MODE) gen_func_hir(f); else gen_func(f);
     /* 不在此 err_gate：流式下降把 gen 插进 parse 流，若在第一个 gen 期诊断后
        立刻退出，会截断后续函数的解析期诊断（多错误恢复契约要求一次报全）。
        产物安全由 parse_program 之后的统一 err_gate 保证——它在任何写出之前。 */
     goto_check();
-    if(!CG.IS_TRVO){
+    if(!CG.IS_TRVO && !HIR_INPUT_MODE){
         static char undef_names[64][64];
         int nundef=0;
         const char **pset=malloc(sizeof(char*)*(size_t)(f->fx->nparams?f->fx->nparams:1));
@@ -19400,19 +19547,20 @@ static void lower_function_now(Node*f,int fnsidx){
         }
         free(pset);
     }
-    ast_release(f->fx->fbody,1);          /* Node 先死（记录已生成） */
-    ast_release_flush();
-    /* M3-04-3a-2：函数体负载的 Arena 在这里整体回收。保留的根节点（keep=1）的
-       lx/cx/dx 指针仍指向 Arena 内的负载——Arena 销毁前必须先清（子节点已由
-       ast_release 释放；根节点的 lx 数组也已由 flush 归还）。fbody 本体保留在 heap，
-       "本单元有体"的判据不变。deferred 函数在最终 lower 时走同一路径。 */
-    if(f->fx->fbody){ f->fx->fbody->lx=NULL; f->fx->fbody->cx=NULL; f->fx->fbody->dx=NULL; }
-    if(f->fx->ext_arena){ arena_destroy(f->fx->ext_arena); free(f->fx->ext_arena); f->fx->ext_arena=NULL; }
+    if(!HIR_INPUT_MODE){
+        ast_release(f->fx->fbody,1);          /* Node 先死（记录已生成） */
+        ast_release_flush();
+        /* M3-04-3a-2：函数体负载的 Arena 在这里整体回收。保留的根节点（keep=1）的
+           lx/cx/dx 指针仍指向 Arena 内的负载——Arena 销毁前必须先清（子节点已由
+           ast_release 释放；根节点的 lx 数组也已由 flush 归还）。fbody 本体保留在 heap，
+           "本单元有体"的判据不变。deferred 函数在最终 lower 时走同一路径。 */
+        if(f->fx->fbody){ f->fx->fbody->lx=NULL; f->fx->fbody->cx=NULL; f->fx->fbody->dx=NULL; }
+        if(f->fx->ext_arena){ arena_destroy(f->fx->ext_arena); free(f->fx->ext_arena); f->fx->ext_arena=NULL; }
+    }
     rec_block_end_keep(fnsidx);
     /* M3-04-2a：本函数的 VMT/VOLP 侧表条目随下降结束失效（键是常驻 N_FUNC，
        但条目只有 gen_func 消费）。 */
-    vmt_drop_fn(f);
-    volp_drop_fn(f);
+    if(f){ vmt_drop_fn(f); volp_drop_fn(f); }
     /* M3-04-δ 根修：LOC 只在 gen 期内有效。流式下降把 gen 插进 parse 流，
        不清空则后续函数解析期的 expr_type_calc(N_VAR) 会先命中上一函数残留的
        LocVar（实测：stdckdint.h 的 tri_ckd_put_ull 形参 r 遮蔽 main 的 int r，
@@ -21172,12 +21320,14 @@ static void ast_release_flush(void){
     LINK.REL_N=0;
 }
 static int ast_deep_check(void){
-    for (int i = 0; i < SYM.NFN; i++)
-        if (!ast_depth_ok(SYM.FNS[i])) {
+    for (int i = 0; i < SYM.NFN; i++) {
+        if (!symfn_ast(i)) continue;   /* RFC-M4-04：HIR 条目不挂假 AST */
+        if (!ast_depth_ok(symfn_ast(i))) {
             fprintf(stderr, "AST too deep (>%d) in function '%s'\n",
-                    AST_DEPTH_MAX, SYM.FNS[i]->s ? SYM.FNS[i]->s : "?");
+                    AST_DEPTH_MAX, symfn_name(i) ? symfn_name(i) : "?");
             return 0;
         }
+    }
     for (int i = 0; i < SYM.NGLOB; i++)
         if (!ast_depth_ok(SYM.GLOBS[i].init)) {
             fprintf(stderr, "AST too deep (>%d) in global '%s'\n",
@@ -21392,7 +21542,7 @@ int main(int argc,char**argv){
         if(!strncmp(t,"JAL ra, ",8)){
             const char*fn=t+8;
             int known=0;
-            { int q; for(q=0;q<SYM.NFN;q++) if(!strcmp(SYM.FNS[q]->s,fn)){known=1;break;} }
+            { int q; for(q=0;q<SYM.NFN;q++) if(!strcmp(symfn_name(q),fn)){known=1;break;} }
             if(!known && syscall_no((char*)fn)<0){
                 fprintf(stderr,"link error: undefined reference to '%s' (in imported body)\n",fn);
                 exit(1);
@@ -21405,11 +21555,11 @@ int main(int argc,char**argv){
     for(int i=0;i<SYM.NFN;i++){
         GROW(CG.FNRETS,CG.CAPFNRET,CG.NFNRET,char*); GROW(CG.FNVARGS,CG.CAPFNVARGS,CG.NFNRET,int);
         GROW(CG.FNEYS,CG.CAPFNEYS,CG.NFNRET,char*);
-        CG.FNRETS[CG.NFNRET]=SYM.FNS[i]->fx->rettype; CG.FNVARGS[CG.NFNRET]=SYM.FNS[i]->fx->variadic; CG.FNEYS[CG.NFNRET]=SYM.FNS[i]->s;
+        CG.FNRETS[CG.NFNRET]=symfn_rettype(i); CG.FNVARGS[CG.NFNRET]=symfn_variadic(i); CG.FNEYS[CG.NFNRET]=symfn_name(i);
         { Type **na=(Type**)realloc(CG.FNRET_ADT,sizeof(Type*)*(size_t)CG.CAPFNRET);   /* 与 FNRETS 同步扩容 */
           if(!na){ fprintf(stderr,"trirv_cc: out of memory（函数返回类型表）\n"); exit(125); }
           CG.FNRET_ADT=na; }
-        CG.FNRET_ADT[CG.NFNRET]=SYM.FNS[i]->fx->ret_adt; CG.NFNRET++;
+        CG.FNRET_ADT[CG.NFNRET]=symfn_ret_adt(i); CG.NFNRET++;
     }
     /* TRVO 目标文件导入：FNS/GLOBS/STRSEG 追加（在地址分配之前，
      * 让导入的全局/字符串参与统一布局；函数汇编体在 assemble 前 append）。 */
@@ -21448,7 +21598,7 @@ int main(int argc,char**argv){
                                   在这里再拦一次——同样是出错即止、不留产物，也不导出 .trvo */
     /* 是否有用户定义的 __libc_start_main（决定 crt0 走 musl 链还是直连 main） */
     int have_lsm=0;
-    for(int i=0;i<SYM.NFN;i++) if(!strcmp(SYM.FNS[i]->s,"__libc_start_main")) have_lsm=1;
+    for(int i=0;i<SYM.NFN;i++) if(!strcmp(symfn_name(i),"__libc_start_main")) have_lsm=1;
     /* 第一遍的 _start（占位）；第二遍在上面循环里重新 emit。
      * 进程信息在零页固定地址（本 VM 栈向上生长，sp 惯例会立刻被第一帧覆盖，
      * 这是栈方向决定的必要偏差）：argc@0 argv@9（argv 数组首地址，元素是
@@ -21482,7 +21632,7 @@ int main(int argc,char**argv){
             !strcmp(argv[2]+strlen(argv[2])-5,".trvo");
         if(!is_trvo_out){
             int have_main=0;
-            for(int i=0;i<SYM.NFN;i++) if(!strcmp(SYM.FNS[i]->s,"main")) have_main=1;
+            for(int i=0;i<SYM.NFN;i++) if(!strcmp(symfn_name(i),"main")) have_main=1;
             if(!have_main){ fprintf(stderr,
                 "no 'main' defined (executable output requires main)\n");
                 exit(1); }
@@ -21492,8 +21642,8 @@ int main(int argc,char**argv){
        deferred 函数此刻在完整表（导入/合并/布局）上按 FNS 序后降。 */
     for(int d=0; d<SYM.NDEFER; d++){
         int fi=SYM.DEFER_FNS[d];
-        if(fi>=0&&fi<SYM.NFN&&SYM.FNS[fi]->fx->fbody)
-            lower_function_now(SYM.FNS[fi],fi);
+        if(fi>=0&&fi<SYM.NFN&&symfn_has_fbody(fi))
+            lower_function_now(fi);
     }
     /* M3-04-δ：流式下降期登记的未定义引用，在 deferred 全部后降之后、
        以完整 FNS（含 TRVO 导入）核验——位置必须在此（旧链接期检查也是在
@@ -21501,7 +21651,7 @@ int main(int argc,char**argv){
        未定义引用登记不进这次检查，漏到汇编期才以「undefined label」报出。 */
     for(int u=0;u<CG.NPEND_UNDEF;u++){
         int known=0;
-        for(int q=0;q<SYM.NFN;q++) if(!strcmp(SYM.FNS[q]->s,CG.PEND_UNDEF_NAME[u])){known=1;break;}
+        for(int q=0;q<SYM.NFN;q++) if(!strcmp(symfn_name(q),CG.PEND_UNDEF_NAME[u])){known=1;break;}
         if(!known && !is_syscall_name(CG.PEND_UNDEF_NAME[u])){
             fprintf(stderr,"link error: undefined reference to '%s' (in %s)\n",
                     CG.PEND_UNDEF_NAME[u],CG.PEND_UNDEF_FN[u]);
@@ -21631,12 +21781,12 @@ int main(int argc,char**argv){
              * 本单元函数一并导出——.trvo 链可传递，下游一次 -l 拿到完整闭包。
              * 若下游同时 -l 上游原件 → duplicate function 诚实报错（安全网）。
              * TRV_NO_FORWARD=1 恢复旧行为（平铺半闭包）。 */
-            if(!SYM.FNS[i]->fx->fbody && getenv("TRV_NO_FORWARD")) continue;
-            fprintf(out,"FUNC %s %d%s%s\n",SYM.FNS[i]->s,SYM.FNS[i]->fx->nparams,SYM.FNS[i]->fx->variadic?" v":"",
-                    SYM.FNS[i]->fx->is_static?" static":"");   /* static 函数：导入端改名，不进全局命名空间 */
-            for(int p=0;p<SYM.FNS[i]->fx->nparams;p++)
-                fprintf(out,"PARAM %d %s %d %s\n",p,SYM.FNS[i]->fx->params[p],
-                        (int)strlen(SYM.FNS[i]->fx->ptypes[p]),SYM.FNS[i]->fx->ptypes[p]);   /* 同 GLOB：类型带长度前缀 */
+            if(!symfn_has_fbody(i) && getenv("TRV_NO_FORWARD")) continue;
+            fprintf(out,"FUNC %s %d%s%s\n",symfn_name(i),symfn_nparams(i),symfn_variadic(i)?" v":"",
+                    symfn_is_static(i)?" static":"");   /* static 函数：导入端改名，不进全局命名空间 */
+            for(int p=0;p<symfn_nparams(i);p++)
+                fprintf(out,"PARAM %d %s %d %s\n",p,symfn_params(i)[p],
+                        (int)strlen(symfn_ptypes(i)[p]),symfn_ptypes(i)[p]);   /* 同 GLOB：类型带长度前缀 */
             /* 该函数的汇编行：OUT 里从 "name:" 之后到下一个顶层标签之前 */
             int in_fn=0;
             char ebuf[2048];                 /* LINE 记录归一缓冲（见 tvo_export_line） */
@@ -21649,9 +21799,9 @@ int main(int argc,char**argv){
                     char tmp[128]; snprintf(tmp,sizeof(tmp),"%.*s",(int)(len-1),L);
                     /* 边界只认【函数名】标签；局部标签 _L* 照抄为 LINE */
                     int is_fn_boundary=0;
-                    for(int q=0;q<SYM.NFN;q++) if(!strcmp(SYM.FNS[q]->s,tmp)){is_fn_boundary=1;break;}
+                    for(int q=0;q<SYM.NFN;q++) if(!strcmp(symfn_name(q),tmp)){is_fn_boundary=1;break;}
                     if(in_fn && is_fn_boundary) break;      /* 下一个函数开始 */
-                    if(!in_fn && !strcmp(tmp,SYM.FNS[i]->s)){ in_fn=1; continue; }
+                    if(!in_fn && !strcmp(tmp,symfn_name(i))){ in_fn=1; continue; }
                     if(!in_fn) continue;
                     /* 函数体内局部标签：原样 LINE */
                 }
