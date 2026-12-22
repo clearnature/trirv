@@ -6551,6 +6551,11 @@
    "log": "tmp/push-full-20261222-w24d.log",
    "note": "280 套（新增 tests/unsafe_block_lock.py 与 tests/hir_ast_boundary_lock.py）；selfhost_heap 17/0 峰值 19,745,505=39.28%、W4.1 16/0、L3 固定点 PASS；diffid a943feb 52/52+4/4 ASan 0"
   },
+  "push": {
+   "remote_sha": "39389af",
+   "time": "2026-12-22 13:15:52 +0800",
+   "scope": "7d44d45..39389af origin/cpp-frontend：W2.4-①c 实现/边界锁 + W5-1/W3/BASE 裁决文档 + 终验数据与段 50"
+  },
   "decision": "2026-12-22 用户批准 RFC-M4-04：仅 cc/cc.c 内部统一 SYM.FNS 为 SymFn 表+访问器；hirl_endfunc 不再伪造 N_FUNC/N_BLOCK；gen_func_hir 直接吃 HirlRec；HirlRec.fnode 删除；准入/降低 30 函数/42 次+6 原型保留并逐条注释理由，hir_ast_boundary_lock 只减不增；不改 ABI 是承诺，发现需要改须另立 RFC。"
  }
  ]
