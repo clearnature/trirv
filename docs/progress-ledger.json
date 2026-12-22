@@ -6449,10 +6449,20 @@
    "ty_strcmp": 0,
    "ty_strchr": 15
   },
-  "heap_peak_tryte": 19570050,
-  "heap_note": "全量门禁（7748a06，隔离 worktree push_w24）selfhost_heap 17/0 实测峰值 19,570,050 = 38.94%（容量 50,266,112；<60% 红线）；W4.1 16/0。最终 162477f 因 TRVO 标签修复仅增 ~99 行，待重跑全量确认终值。",
+  "heap_peak_tryte": 19520730,
+  "heap_note": "全量门禁（7fdd65e，隔离 worktree push_w24b，277/277 PASS，865.9s）selfhost_heap 17/0 实测峰值 19,520,730 = 38.84%（容量 50,266,112；<60% 红线）；W4.1 16/0；L3 固定点 PASS（hermetic 默认关）。",
   "full_gate": {
-   "when": "首拍 272/277 PASS（2026-12-22，隔离 worktree push_w24，854.8s）；5 FAIL 已定位：TRVO 局部标签/用户标签迁移（162477f）、std_lock 账本旧（本笔更新），待重跑"
+   "when": "2026-12-22 隔离 worktree push_w24b（@7fdd65e）",
+   "suites": 277,
+   "pass": 277,
+   "fail": 0,
+   "xfail": 0,
+   "xpass": 0,
+   "timeout": 0,
+   "miss": 0,
+   "seconds": 865.9,
+   "log": "tmp/push-full-20261222-w24b.log",
+   "note": "首拍 push_w24 @7748a06 272/277（5 FAIL：TRVO 局部标签重名 4 + 账本 1）；162477f 根修 + 账本补条后复跑全绿"
   },
   "decision": "用户 2026-12-22 裁决：W2.4 尾账清零（F4 类型关口、F5 ABI 记账、G-M3-1 Pass 前置/后置校验、③a/③b 槽 walker 合遍、③c emitf 收口、①b/①c 发射器纯度锁）；全量失败必须根因修复，不以 ignored-return 掩盖。"
  }

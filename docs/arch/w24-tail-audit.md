@@ -90,7 +90,7 @@ W4.1 堆修 `3789331`）；`cc/hir.c` 含 W2.4-F4。盘点为只读，不改源�
 - **①b/①c**：已立 `tests/hir_backend_purity_lock.py`：HIR 发射器本体（`hr_emit_const`..`hr_lower` 前）实测
   0 `expr_type_adt`、0 AST `Node*`，`--red` 注入必报；剩余 AST 准入/降低族（16 函数/61 次 expr、33 函数/50 次 Node）
   与装载/函数容器接口（`hirl_endfunc` / `gen_func_hir` 的 `Node*`）仍待按 RFC 迁移，不全量删 legacy/parser。
-- **⑥ M3 终验**：隔离 worktree 全量 + L3 固定点 + 堆实测 + 文档/账本/推送仍未做。
+- **⑥ 本批终验（2026-12-22）**：隔离 worktree `push_w24b @7fdd65e` 全量 **277/277 PASS（865.9s）**，日志 `tmp/push-full-20261222-w24b.log`；selfhost_heap 17/0 峰值 **19,520,730 = 38.84%**；W4.1 16/0；L3 stage2 固定点 PASS（hermetic 默认关）；账本已补至 256 条。M3 整体仍余 ①b/①c AST 准入/降低边界与符号容器迁移，不宣称 M3 全清。
 
 ## W2.2-B0 实测（`tmp/w24/b0_survey.json`）
 
