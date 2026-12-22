@@ -80,8 +80,30 @@ diffid/L3 或源码审计锚。只看「测试全绿」不等于无静默错编�
   （如 `1<<1=3`、`6^3=0`、`13&7=4`）、TF45 raw、`_Bool`/char 模型、TRVO 链接 ABI、VLA 维度/内存上限；
   对拍必须用目标模型/相应 oracle，不拿宿主二进制结果反推缺陷。
 - **OS/运行时边界**：guest 无 fork/exec/pipe/getdents 等；不在清单的「可执行程序」范围内，属于目标平台约束。
-- **未完成 BASE 子项**：`W4.2-BASE-A2`（unsafe 面 + 只减不增统计锁）、`A3`（「语料内已测」措辞修正）；本文件只做
-  A1 盘点，不替代 A2/A3。
+- **未完成 BASE 子项**：原 A2（unsafe 面 + 只减不增统计锁）、A3（「语料内已测」措辞修正）已于 2026-12-22 落档
+  （[`unsafe-surface.md`](unsafe-surface.md) + `tests/unsafe_block_lock.py`；本页 §6 口径与证据回填）；本文件保持 A1 盘点范围。
+
+## 6. 「语料内已测」口径（BASE-A3，2026-12-22）
+
+**定义**：状态页里的「通过 / 全绿 / 覆盖 100% / 已完成」除特别注明外，均指**所列语料 + 所列套件 + 所列提交**内的实测；
+不得外推为全语言（任意合法 C/C++/Rust 输入）或未列出的优化/平台组合正确。测试全绿是必要证据，不是语言完备性证明。
+
+**证据回填表（可复现口径；数字只在所列语料/提交上成立）**
+
+| 声明 | 语料 / 范围 | 证据命令 / 产物 | 最近实测 |
+|---|---|---|---|
+| 全量门禁 | 仓库登记 278 套 | `python3 tests/run_all_tests.py --jobs 4`；日志 `tmp/push-full-20261222-w24c.log` | 278/278 PASS，917.6s（`push_w24c @ce3325e`）；`selfhost_heap` 17/0 峰值 19,458,837 = 38.71%；W4.1 16/0；L3 固定点 PASS |
+| 差分恒等 | `tools/diffid.py` 目标/链接/ASan | `tmp/check_diffid` 产物（见段 49） | 输入 53 / 接受 52（拒 1），目标 52/52、链接 4/4、ASan/UBSan 0（`e09a60e`） |
+| C 前端 IR 覆盖（一般 C） | `tests/corpus` / `tests/matrix` / `cc/*.c` / `cpp/c/*.c`，128 文件 | `tools/hir_fallback_survey.py --sites`（`tmp/w24/b0_survey.json`）；`tests/hir_general_c.py` | 门禁 W1.6 输出 2,220/2,326；B0 只读盘点 2,318 函数 / IR 2,211 = 95.4% / 回退 107（两处扫掠口径不同，均按各自输出） |
+| C++ 直出 IR | 77 条正例 C++ 语料 | `tests/cpp_ir_dual.py` | 2057/0；按整文件 57/77 = 74.0%（去异常 57/60 = 95.0%；见 [m3-m4-completion-audit](m3-m4-completion-audit.md) §二） |
+| C 前端 IR 消费降级 C | 77 份降级 C / 513 函数 | `tools/x1_preflight.py` | 513/513，两轨不等 0 |
+| 自举固定点 | `cc/cc.c` stage1→stage2 | L3 / 隔离门禁 | stage2 与 stage1 逐字节一致；hermetic 默认关 |
+| C11/C23 目标集 | `tests/c11_c23_cc.py`（trirv_cc 列） | 同上 | 门禁内通过；历史记录 40 PASS / 0 FAIL / 0 XFAIL（2026-12-20；以现跑为准） |
+
+**措辞修正落点**：`docs/arch/m3-m4-completion-audit.md`、`docs/TRIRV-COMPLETE-FUNCTIONALITY.md`、`docs/M4-THREAD.md`、
+`docs/M3-M4-PARALLEL.md`、`docs/M4-pending.md`、`docs/M5-pending.md` 文首统一加「语料内已测」口径声明；
+历史快照（`cac846e` 等）与段记录不改原文，只在文首限定。全量门禁通过 ≠ 全语言正确；未列语料/未列形态仍按
+§4 开放项与本清单登记处理。
 
 ## 5. 维护规则（后续每次改 `cc/cc.c` / 前端锁）
 

@@ -6,6 +6,11 @@
 **口径**：状态取自树 `cac846e` 上的实测，不取文档里的状态行（多份已过时，见 §八）。只读，不改代码；探针在
 `tmp/x1gateneg/`（`audit_ctype.py`、`audit_x1files.py`、`audit_chir_cov.py`、`audit_pydeps.py`、`audit_hd/`）。
 
+> **验证口径（BASE-A3，2026-12-22）**：本页覆盖率与通过数均为**语料内已测**（分母见各行，套件/命令随行）；
+> 不表示全语言或任意输入完备。最新基线：278/278 PASS（隔离 worktree `push_w24c @ce3325e`，917.6s，日志
+> `tmp/push-full-20261222-w24c.log`），`selfhost_heap` 峰值 19,458,837 = 38.71%。口径定义与证据表见
+> [`silent-miscompile-catalog.md`](silent-miscompile-catalog.md) §6。
+
 ## 一、结论
 
 1. **C / C++ 前端合流没有完成。** 蓝图定义的合流是 M5「`tricpp` 直接发射共享 Typed-HIR，删除 C 文本生成管线」：默认路径仍是
@@ -295,7 +300,7 @@ C 前端的 IR 路径本身是**选择启用**的（`cc/cc.c` 的判据是 `gete
 | ID | 原子任务（依赖） | 产出 / 验收证据 | 停下条件 | 状态 |
 |---|---|---|---|---|
 | W4.1 | 合流堆墙与流式编译 RFC（W2.2） | 针对「解析点外推约 86%」对比三路径：A 流式 / 分段解析释放、B 双前端保留 + 共享库、C `off[]` 悬崖 / TypeCtx intern / IR 节点池化；实测内存分解；RFC 落在 [`docs/rfc/rfc-w41-streaming-memory.md`](../rfc/rfc-w41-streaming-memory.md)（用户 2026-12-21 裁决的路径；原拟 `docs/arch/m5-streaming-heap-rfc.md`）+ 量化压测表；**实现 = 细块视图（prog + LABS / PLABS，锁 L15，行为锁 `tests/w41_streaming_memory.py`）** | **用户裁决卡点**（未定稿禁入 W5） | **已评审、已实现并推送**（红锁 `d881811` / 实现 `c469d3a`，段 47；峰值 47.10% → 40.87%，降低后增长 4,168,926 → 996,489 ≤ 3^13，判据通过；W4 路径解锁；2026-12-22 堆修复 `3789331`：增长 1,209,267、峰值 17,591,274 = 35.00%，W4.1 行为锁 16/0） |
-| W4.2 | `BASE` 工作线（W0.2；可与 W1–W3 并行） | `A1` `silent-miscompile-catalog.md`、`A2` `unsafe-surface.md` + `unsafe_block_lock.py`、`A3` 措辞修正（「语料内已测」）；纯文档 + 只减不增统计锁，0 碰 `cc.c` 与堆 | — | **进行中**：A1 名册已落 `docs/arch/silent-miscompile-catalog.md`（1,223 提及/163 文件盘点 + 关闭/开放/口径表）；A2/A3 未开始 |
+| W4.2 | `BASE` 工作线（W0.2；可与 W1–W3 并行） | `A1` `silent-miscompile-catalog.md`、`A2` `unsafe-surface.md` + `unsafe_block_lock.py`、`A3` 措辞修正（「语料内已测」）；纯文档 + 只减不增统计锁，0 碰 `cc.c` 与堆 | — | **已完成（2026-12-22，0 碰 `cc.c`）**：A1 `docs/arch/silent-miscompile-catalog.md`（1,223 提及/163 文件盘点 + 关闭/开放/口径表）；A2 `docs/arch/unsafe-surface.md` + `tests/unsafe_block_lock.py`（模式类 31/182/140=353、登记块 12 行，只减不增，`--red` 33/0）；A3 口径 §6 + 六份状态/线程/待办页文首限定与证据回填 |
 | W4.3 | `RF` / `TSP` / `KC` 前期探索（W4.2；可并行） | `RF-1` 布局契约（胖指针、`drop`、ZST、`panic`）、`TSP-1` `_Ptr` / `_Array_ptr` 盘点、`KC` 独立目录 `m5-proof-kernel-spec.md`（遵循 ADR-59 命名隔离）；仅落 `docs/arch/` 或独立模块，明确 TCB 与非阻塞声明 | 任何想往 `cc.c` 加特性的企图 | **进行中（2026-12-22，只文档）**：TSP-1 盘点 [`tsp-1-ptr-array-ptr-inventory.md`](tsp-1-ptr-array-ptr-inventory.md) 与 KC 阶段 0 规格 [`m5-proof-kernel-spec.md`](m5-proof-kernel-spec.md)（`b82b308`）；RF-1 五篇文档 `type-adt-extensibility.md` / `hir-node-extensibility.md` / `STD-TRV-ABI-01-extensibility.md` / `hir-frontend-interface.md` / `rust-frontend-feasibility.md` 已落（只文档化扩展点，无 Rust 类型/节点/代码）；RF-2/3、KC 内核代码与 TSP-2/3 未开工 |
 
 ### Wave 5 · 真·源码层前端合流（M5 主线；前置：W4.1 方案通过且单跑峰值显著压低于 46.1%）

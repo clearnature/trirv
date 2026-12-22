@@ -1,5 +1,8 @@
 # M4 未完成清单（M4-pending）
 
+> **口径（BASE-A3，2026-12-22）**：本页的覆盖/通过/完成数为**语料内已测**（所列套件与提交），不代表全语言正确；
+> 口径与证据表见 [`arch/silent-miscompile-catalog.md`](arch/silent-miscompile-catalog.md) §6。
+
 规则（用户 2026-12-10 裁决）：M4 的图与不变量**增量建**，每建一块就在这里销一项；**清单清零才算 M4 的图建完**。
 一项算销掉的条件 = 三对应齐了：图里有位置、[`INVARIANTS.md`](INVARIANTS.md) 有条目（含违反检测方式）、
 [`tests/matrix/`](../tests/matrix/README.md) 有对应形状。缺一不算。

@@ -1,5 +1,8 @@
 # M4 线程文档（现场指针 / 只读任务 / 状态校准）
 
+> **口径（BASE-A3，2026-12-22）**：本页的通过/覆盖/完成均为**语料内已测**（所列套件与提交），不代表全语言正确；
+> 口径与证据表见 [`arch/silent-miscompile-catalog.md`](arch/silent-miscompile-catalog.md) §6。
+
 **开工先读**：本页 + [`M3-M4-PARALLEL.md`](M3-M4-PARALLEL.md)（§三 M4 线、§十二看板 M4 行）+ [`M4-pending.md`](M4-pending.md) + [`rfc/RFC-M4-01-异常展开终结节点.md`](rfc/RFC-M4-01-异常展开终结节点.md)。
 **领地纪律**：M4 批只改 `cpp/`、`tests/trirv_cpp_*`、`tests/routeb_golden.py`、`tests/selfhost_l2*.py`、`docs/M4*`；共享契约（`cc/type.[ch]`、`cc/hir.[ch]`、typed-hir.md 节点清单）只有 M3 侧提交能改且必须引用已受理的 RFC；台账铁律：M4 分支永不写 `docs/progress-ledger.json`。
 

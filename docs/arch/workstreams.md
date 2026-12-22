@@ -32,7 +32,7 @@
 
 | 工作线 | 内容 | 阶段 | 落点 | 状态 |
 |---|---|---|---|---|
-| **BASE 线** | 退可守底座（静默降级清单 + unsafe 块 + 措辞修正） | BASE-1 | M5 前段 | 进行中：A1 清单已落（`docs/arch/silent-miscompile-catalog.md`）；A2/A3 待开 |
+| **BASE 线** | 退可守底座（静默降级清单 + unsafe 块 + 措辞修正） | BASE-1 | M5 前段 | 已完成 2026-12-22：A1 [`silent-miscompile-catalog.md`](silent-miscompile-catalog.md)、A2 [`unsafe-surface.md`](unsafe-surface.md)+`tests/unsafe_block_lock.py`、A3 「语料内已测」口径与证据回填；后续维护按锁 |
 | **TSP 线** | TriRV Safe Profile（安全 Profile） | TSP-1 / TSP-2 / TSP-3 | M5 / M6 / M6 | 进行中：TSP-1 盘点已落 [`tsp-1-ptr-array-ptr-inventory.md`](tsp-1-ptr-array-ptr-inventory.md)（2026-12-22，`b82b308`）；TSP-2/3 未开工 |
 | **KC 线** | 证明内核（mini-CIC + 三进制原生归约） | KC-1 探索 / KC-2 最小可行 | M5 / M6 | 进行中：KC 阶段 0 规格已落 [`m5-proof-kernel-spec.md`](m5-proof-kernel-spec.md)（2026-12-22，`b82b308`）；仓内无内核代码，KC-2 未开工 |
 | **RF 线** | Rust 预留（接口文档化 + 契约冻结 + 前端探索） | RF-1 / RF-2 / RF-3 | M5 / M6 / M7+ | 进行中：RF-1 五篇文档已落（2026-12-22，只文档化扩展点；见 §四 RF 线）；RF-2/3 未开工 |
@@ -68,8 +68,8 @@ M5、M6 的进度只按蓝图 §4.2 的对应行量，工作线的进度按各�
 
 内容（决策原文）：静默降级清单 + unsafe 块 + 措辞修正。
 
-- 2026-12-22 起 A1 已落 [`silent-miscompile-catalog.md`](silent-miscompile-catalog.md)；A2（unsafe 面 + 只减不增锁）与 A3（措辞修正）待开。
-- 仓内现状：「退可守底座」「unsafe 块」在落档前的仓内文档里 0 命中——是新术语。
+- 2026-12-22 已落：A1 [`silent-miscompile-catalog.md`](silent-miscompile-catalog.md)；A2 [`unsafe-surface.md`](unsafe-surface.md) + `tests/unsafe_block_lock.py`（模式类 31/182/140、登记块 12 行，只减不增）；A3 §6「语料内已测」口径与证据回填（审计/线程/待办文首加限定）。
+- 仓内现状：「退可守底座」「unsafe 块」在落档前的仓内文档里 0 命中——是新术语；A2 按编译器源码 unsafe 面口径落档（`unsafe 块` 非新语法）。
 
 ### TSP 线：TriRV Safe Profile
 
