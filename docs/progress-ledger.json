@@ -6706,6 +6706,38 @@
    "log": "tmp/w37b-full.log",
    "note": "PASS 284/284；selfhost_heap 17/0 15,959,997=31.75%；W4.1 17/0；L3 固定点 PASS；删后冻结套件全绿"
   }
+ },
+ {
+  "batch": "W3.8（2026-12-23）：M4-pending 14 项清零（C23/浮点/musl/ABI/调试图 + 3 矩阵模块 + 2 新锁）+ 17 份 EH TU 路径 B 登记 + M4 终验",
+  "commit": "c62bfc6（W3.8 实现：图/不变量/矩阵/新锁/survey 登记）；本笔（结果/文档/账本收口）",
+  "src_sha256_16": "b28453f47c9c14ab",
+  "lines": 21915,
+  "ratchet": {
+   "ty_decl": 15,
+   "bridge": 0,
+   "ty_helper": 8,
+   "ty_strcmp": 0,
+   "ty_strchr": 15
+  },
+  "heap_peak_tryte": 15959997,
+  "heap_note": "W3.8（2026-12-23，cc/cc.c 未改：21,915 行 / sha16 b28453f47c9c14ab；仅测试/工具/文档）：M4-pending 仍归 14/14 三对应齐（图 m4-c23.md/m4-float-dataflow.md/m4-musl-boundary.md/abi-boundary.md/m4-debug-pass.md；不变量 INVARIANTS.md §四 N-M4-5/6/7；矩阵 c23.c 12/float.c 10/abi_callconv.c 10 + cc_matrix.py 167/0）；新锁 musl_boundary_lock.py 8/0（--red 5/0）、debug_info_boundary_lock.py 6/0（--red 4/0）；tests/run_all_tests.py 284→286；tools/hir_fallback_survey.py 登记 hir_expr_tree#67（首轮全量 285/286 唯一失败；hir_survey_tool 20/0、--red 32/0）；17 份 EH TU 按 RFC-M4-01 路径 B 登记 M4-pending.md §待做（M5），不算 M4 销项；隔离 worktree tmp/routeb/step9/w38 @ c62bfc6 全量 **286/286 PASS (826.5s, 0 FAIL/TIMEOUT/MISS)**，selfhost_heap 17/0 peak 15,959,997=31.75%、W4.1 17/0、L3 固定点 PASS；diffid 输入53/基线接受52/目标52同0异/链接4/4/ASan0；首轮临时笔 d928653 唯一失败为 hir_survey_tool 新拒绝点未登记，补登后 amend c62bfc6 复跑全绿。",
+  "census": [
+   "docs"
+  ],
+  "decision": "W3.8 清零 M4-pending 仍归 M4 的 14 项（2026-12-14 转 M3 的 11 行与 RFC-M4-01 路径 B 的 17 份 EH TU 不计入），完成 M4 当前子集终验：隔离全量 286/286、L3 固定点、diffid、四账/audit §十二/账本；推送收口后不自行启动 W5.2/W5.3 或后续批次，待用户指示。",
+  "full_gate": {
+   "when": "2026-12-23 隔离 worktree tmp/routeb/step9/w38 @ c62bfc6",
+   "suites": 286,
+   "pass": 286,
+   "fail": 0,
+   "xfail": 0,
+   "xpass": 0,
+   "timeout": 0,
+   "miss": 0,
+   "seconds": 826.5,
+   "log": "tmp/w38-full.log",
+   "note": "PASS 286/286；selfhost_heap 17/0 15,959,997=31.75%；W4.1 17/0；L3 固定点 PASS；新矩阵 167/0 + 两新锁 8/0、6/0；hir_survey_tool 20/0"
+  }
  }
  ]
 }

@@ -3,13 +3,18 @@
 **结论先写**：**「稳定 ABI」不是单一 milestone，是四层累积；当前只完成最底层（C 侧 ABI 表抽取）。**
 本页把四层、依赖链、可先做 / 须等 X1 的工作逐项钉清，避免把「ABI 表已落」误写成「稳定 ABI 已达成」。
 
+> **W3.8 更新（2026-12-23）**：M4-pending 14/14 已清零；C++ 当前子集的 ABI 边界（虚根前缀头/虚表/this/
+> 聚合体/符号约定）与 C/C++ 五条边界统一登记在 [`abi-boundary.md`](abi-boundary.md)（G-M4-4 已落地，C++ 当前子集；
+> **不是** Itanium C++ 二进制 ABI）。异常展开 ABI 仍按 RFC-M4-01 路径 B 豁免到 M5（17 份 EH TU 登记在
+> `M4-pending.md` §待做（M5））；本页 §二依赖链的「C++ 侧 ABI 定义」按 W3.8 更新为「当前子集已定义、EH 待 M5」。
+
 ## 一、四层现状
 
 | 层 | 状态 | 事实 / 证据 |
 |---|---|---|
 | **C 侧 ABI 表抽取** | ✅ 已落地（M3-03 / F5） | [`abi/abi.json`](../../abi/abi.json)（`spec: STD-TRV-ABI-01`，`version: 1`，2026-12-14）+ [`tests/abi_lock.py`](../../tests/abi_lock.py) 三面锁（T 文本 / R 实测 / J 自洽）**40 PASS / 0 FAIL**（`--red` 43/0）；由 M3-03 `f01bc35` 落地（看板 M3-03 行）。表覆盖机器常数、类型度量、聚合体成员偏移、位域黄金例、调用/返回/变参/VLA 约定、诊断码与数组维度上限 |
-| **C 侧 ABI 语义完整** | ❌ 未做 | N-M4-2 调用签名匹配、N-M4-3 `.trvo` 解码一致、N-M4-4 sret 一致——2026-12-14 已收回 M3 F4，**仍待 M3-10**；G-M4-1/2/3 对应随 F4 待做 |
-| **C++ 侧 ABI** | ❌ 未开始 | 名字修饰、虚表布局、`this` 约定、异常展开 ABI——G-M4-4 C++ 侧；异常展开协议已受理未实现（[`rfc/RFC-M4-01-异常展开终结节点.md`](../rfc/RFC-M4-01-异常展开终结节点.md)，条件绑定实现批次） |
+| **C 侧 ABI 语义完整** | ✅ 已转 M3 并落地（W2.4-F4，2026-12-22） | N-M4-2 调用签名 T7 / N-M4-4 sret T8：`tests/cc_hir_f4_lock.py` 25/0；N-M4-3 `.trvo` 类型字段：`tests/cc_trvo_link.py` 57/0 + `trvo_e2e.py` 36/0；N-M4-1/G-M4-1/2/3 转 M3，见 `M4-pending.md` §W3.8 销项证据 |
+| **C++ 侧 ABI** | ◐ 当前子集已定义（W3.8，2026-12-23）；EH 待 M5 | 虚根前缀头 0/9/18、虚表/this/聚合体/符号约定：`docs/arch/abi-boundary.md` §2、`t2b3-vroot-layout.md`、`tests/t2b3_vroot.py` 45/0、`cpp_vcall_agg_ret.py`/`cpp_byvalue_guard.py`；**不是 Itanium 二进制 ABI**；异常展开 ABI 按 RFC-M4-01 路径 B 豁免至 M5（[`rfc/RFC-M4-01-异常展开终结节点.md`](../rfc/RFC-M4-01-异常展开终结节点.md)，17 份 EH TU 登记在 `M4-pending.md` §待做（M5）） |
 | **完整跨编译器规范 `STD-TRV-ABI-01`** | ❌ 未开始 | 机器可读 + 版本化 + 跨编译器验证（GCC/LLVM 后端对接用）；现有 `abi/abi.json` 是抽取片段，不是最终规范全文 |
 
 ## 二、依赖链：稳定 ABI 在哪一步之后

@@ -7,8 +7,8 @@
 `tmp/x1gateneg/`（`audit_ctype.py`、`audit_x1files.py`、`audit_chir_cov.py`、`audit_pydeps.py`、`audit_hd/`）。
 
 > **验证口径（BASE-A3，2026-12-22）**：本页覆盖率与通过数均为**语料内已测**（分母见各行，套件/命令随行）；
-> 不表示全语言或任意输入完备。最新基线：281/281 PASS（隔离 worktree `push_w51b @363556e`，933.9s，日志
-> `tmp/push-full-20261222-w51b.log`），`selfhost_heap` 峰值 19,110,384 = 38.02%。口径定义与证据表见
+> 不表示全语言或任意输入完备。最新基线：**286/286 PASS（隔离 worktree `w38 @ c62bfc6`，826.5s，日志
+> `tmp/w38-full.log`）**，`selfhost_heap` 峰值 **15,959,997 = 31.75%**。口径定义与证据表见
 > [`silent-miscompile-catalog.md`](silent-miscompile-catalog.md) §6。
 
 ## 一、结论
@@ -16,10 +16,14 @@
 1. **C / C++ 前端合流没有完成。** 蓝图定义的合流是 M5「`tricpp` 直接发射共享 Typed-HIR，删除 C 文本生成管线」：默认路径仍是
    降级成 C 文本，C 文本管线一行没删，IR 直出是试验轨（`TRV_CPP_IR=1`）。两个前端仍各自独立（`cpp/c` 47 个 .c 共 14,689 行；
    `cc/cc.c` 20,409 行），共享的只有类型 ADT、arena、HIR 头与校验器、`--hir` 后端入口。
-2. **M4 没有到退出闸门。** 主线 W1a–W3 与蓝图的两条量化闸门（Golden 130 恒等、L1 / L2 自译全绿）成立；但 W4 未做，
+2. **M4 没有到退出闸门（2026-12-20 快照）。** 主线 W1a–W3 与蓝图的两条量化闸门（Golden 130 恒等、L1 / L2 自译全绿）成立；但 W4 未做，
    M4 未完成清单里仍归 M4 的 14 行 0 销项（用户规则：清单清零才算 M4 的图建完）。
-3. **M3 没有到退出闸门。** F0、F1 完成；F2、F3 大半；F4 未开；G-M3-1 未开始；终验未做。蓝图 M3 行的第一条退出闸门
+   **W3.8（2026-12-23）更新**：X2/W4 已落地（W3.7a/b）；M4 仍归的 14 项 **14/14 销项**（§三、§十二），
+   17 份 EH TU 按 RFC-M4-01 路径 B 登记至 M5（`M4-pending.md` §待做（M5）），M4 当前子集终验见 §十二。
+3. **M3 没有到退出闸门（2026-12-20 快照）。** F0、F1 完成；F2、F3 大半；F4 未开；G-M3-1 未开始；终验未做。蓝图 M3 行的第一条退出闸门
    （启用后全量 C 测试集与 L3 固定点逐字节一致）不成立，而且有静默错编（§六）。
+   **2026-12-22 更新**：M3 终验已做（§四）；W2.4-F4 落地 T6/T7/T8/T12，G-M3-1 空链插入点 + 前后校验已落，
+   本页 §六 两缺陷已修，§三/§四相关“未做”为 2026-12-20 审核时点快照（后续事实以 `M3-THREAD.md` / 看板为准）。
 
 ## 二、三个覆盖率口径（禁止再写成单一「100%」）
 
@@ -44,7 +48,7 @@ C 前端的 IR 路径本身是**选择启用**的（`cc/cc.c` 的判据是 `gete
 | 试验轨 X1 | 口径 (a) 60 / 77（非异常 60/60）；T2-b-3 完成；T2-b-4 未做 | 进行中 |
 | X2 分级开闸 | W3.7a 默认直出完成（`tricpp` 缺省 HIR；`tests/x2_default_direct.py` 31/0，隔离全量 284/284）；W3.7b 删目录完成（`cpp/src`+`transpiler.py` 7ab0e54） | 完成 |
 | W4 退役 `cpp/src` | **已删除（W3.7b，`7ab0e54`）**：`cpp/src/` 7 模块 6,292 行 + `cpp/transpiler.py` 58 行移除；冻结套件独立通过（含 `--red`），零活跃引用；归档标签 `archive/pre-w4-python-oracle @ b3723f7` 保留 | 完成 |
-| M4 未完成清单 | [`M4-pending.md`](../M4-pending.md) 25 行里 11 行已转 M3，仍归 M4 的 14 行 0 销项 | 未做 |
+| M4 未完成清单 | **W3.8 已清零（2026-12-23，`c62bfc6`）**：[`M4-pending.md`](../M4-pending.md) 25 行里 11 行已转 M3（保留指针），仍归 M4 的 **14/14 销项**——图 1/2/3/4 + N-M4-5/6/7 + G-M4-4 C++ 当前子集 + 矩阵三项三对应齐；新锁 `musl_boundary_lock.py` 8/0、`debug_info_boundary_lock.py` 6/0，矩阵 167/0；17 份 EH TU 在 §待做（M5）逐份登记、不算销项 | 完成（M4 当前子集；见 §十二） |
 
 仍归 M4 的 14 行：图 1（C23 特性阶段分布、C23 关键字 / 属性语义不变量）、图 2（浮点数据流 Lower 段）、图 3（musl 边界、
 不污染核心）、图 4（ABI 边界独立成页的 C++ 侧、调试信息与优化 Pass 的交互）、N-M4-5 / 6 / 7、G-M4-4 的 C++ 侧、
@@ -234,7 +238,7 @@ C 前端的 IR 路径本身是**选择启用**的（`cc/cc.c` 的判据是 `gete
 > 探针全表 **2,299 函数 / IR 2,194 = 95.4% / 回退 105 / 不一致 0**（S16 后为 2,295 / 2,100 = 91.5% / 195；S17 既有函数 +92，新增 4 助手 2 IR / 2 回退；全 IR 函数两轨逐字节全同，原白名单 `decl_container_init` 已 XPASS 撤销，`hir_general_c` 231 / 0）。
 > **W4.1**：已完成并推送（红锁 `d881811` / 实现 `c469d3a`，段 47）；峰值 47.10% → 40.87%，降低后增长 4,168,926 → 996,489 ≤ 3^13；W4 路径解锁。2026-12-22 S17 推送前堆修复（`3789331`，账本 254）：S10.5 的堆台阶导致判据 E 曾漂移到 2,397,816；修堆后 **1,209,267 ≤ 3^13**、峰值 **17,591,274 = 35.00%**、W4.1 行为锁 16/0（判据未放宽）。
 > **W2.3 / W2.4**：W2.3 已完成并推送（红锁 `2bc5377` / 实现 `e4fa42c`，默认 `TRV_HIR_EXPR` 开启、`=0` 逃生舱；隔离 worktree 全量 **272 / 272 PASS**；默认堆峰值 17,654,850 = 35.1%；L3 固定点 PASS；W4.1 行为锁 16/0；修复 7 套默认兼容缺口）；W2.4 未开始，下一站。
-> **Wave 3–5**：W3.1 与 W3.4 为用户裁决卡点（只读方案 / 成本账）；W3.5 挂起；W3.2/W3.3/W3.6/W3.7/W3.8 未开始；W4.2（BASE）/ W4.3（RF/TSP/KC）未开始、可与 W2.3 并行（只文档/独立目录）；W5.1–W5.3 未开始。
+> **Wave 3–5**：W3.1 与 W3.4 已裁决（方案 A 虚根 / RFC-M4-01 路径 B）；W3.5 挂起；W3.2/W3.3/W3.6/W3.7 已完成并推送（W3.7b `7ab0e54`，隔离全量 284/284）；**W3.8 已完成（2026-12-23，`c62bfc6`，M4-pending 14/14，终验见 §十二）**；W4.2（BASE）/ W4.3（RF/TSP/KC）已部分完成、W4.1 已完成；W5.1a/W5.1b 已完成，W5.2/W5.3 未开始（W5.1 整体不宣称完成）。
 > **用户卡点**：W3.1（`T2-b-3` 虚根布局提案）与 W3.4（`RFC-M4-01` 17 份异常 TU 成本账）；不阻塞 W2.3/W4.2/W4.3，但 W3 其余 6 项依赖其裁决。
 >
 > 下表是指令原文的结构化摘录（任务 / 依赖 / 产出与验收 / 停下条件）；历史逐笔记录见 `docs/PUSH-SEGMENT-*.md`、`docs/arch/m3-hir-fallback-survey.md` 与 `docs/progress-ledger.json`。
@@ -293,7 +297,7 @@ C 前端的 IR 路径本身是**选择启用**的（`cc/cc.c` 的判据是 `gete
 | W3.5 | `EH` 小批（条件解锁） | `DEF-EH-CATCH-POLY-01` / `OFFSET-01`；须先提交宿主 `g++` / `clang++` 对照证明冻结 Python oracle 写错；只读证伪，最小复现 + 精确 diff 边界（仅 matching helper） | 未证伪前永久挂起 | 挂起（需先宿主 g++/clang++ 证伪冻结 Python oracle） |
 | W3.6 | `W4` 活对照依赖解耦（W0.2） | 清点约 20 处引用，迁出 `selfhost_l2.py`、`selfhost_l2_tcc.py`、`cpp_frontend_e2e.py`（并核 `cpp_cport_e2e.py`、`tools/gate_diff.sh`），改为冻结期望或 C 前端自举产物；`git grep transpiler.py` 仅剩说明性历史记录 + 全量套件 PASS | 发现未登记活调用者即停报 | **完成（2026-12-22）**：预审 12 套 + 清单外 4 套（capacity/diagcodes/reject/scale）与 9 工具全部迁到 Golden / C 前端；新增 `tests/_frozen_frontend.py` + `tests/golden/frontend-frozen.json`（95,024 B：lexer 144 / parse 130 / sema 77 / capacity 12 / vcall 7 / audit_cport_fuzz 496）；清单外活调用者已停报并同批迁出（`audit_cport_fuzz`/`coverage_cport`/`cpp_oracle_strict`/`oracle_coverage` 等）；C 前端补模板递归提前入册、模板重检查全局作用域与 vroot 辅助 const 回收（`cpp_sema_tmpl2.c`/`cpp_sema_check.c`/`cpp_sema.h`/`cpp_sema_find.c`）；`cpp_audit` 41/0、`oracle_strict` PASS、`audit_cport_fuzz` 500/0；全量门禁 **283/283 PASS（885.9s，0 FAIL/TIMEOUT/MISS）**、`selfhost_heap` 17/0 31.75%、W4.1 17/0、L3 固定点 PASS；见 [`w3.6-live-oracle-decoupling.md`](w3.6-live-oracle-decoupling.md) |
 | W3.7 | `X2` 分级开闸 + `W4` 删目录（W3.4、W3.6） | 拆两刀：**W3.7a** 仅切 X2 默认直出（红锁 + 改默认 + 逃生舱 + 模式键入内容缓存键，保留 `cpp/src`/`transpiler.py`）；**W3.7b** 零引用扫描 → 删 `cpp/src`（7 模块 6,292 行）与 `transpiler.py` → 冻结套件含 `--red` + 全量 | 任一例字节漂移即回退开关；W3.7b 须 W3.7a 全绿推送后 | **完成（2026-12-22，两刀）**：**W3.7a** `5abf9dc` 默认 X2 HIR（`TRV_CPP_IR=0` / guest `--text` 逃生舱；`x2_default_direct` 10/15 红 → 31/0，`cpp_ir_dual` 2095/0、`cpp_ir_gate_negative` 110/0+XFAIL1、`cpp_mode0_golden` 793/0、`t2b3_vroot` 45/0、`cpp_frontend_e2e` 263/0、`selfhost_l2`/`l2_tcc` 77/53、`hir_dual` 1144/0、`std_lock` 217/0、BASE-A2 351/353、diffid 52/52+4/4+ASan0；W3.7a 隔离全量 **284/284 PASS 925.9s**，heap 31.75%）；**W3.7b** `7ab0e54` 删除 `cpp/src` 7 模块 6,292 行 + `transpiler.py` 58 行；零活跃引用；删后冻结套件全绿（`cpp_cport_lexer` 144/0、parse 130/0、sema 77/0/53、reject 130/0、diagcodes 6/0、capacity 12/0、scale 0.04s、lower 77/0+53、e2e 76/0+54、byvalue 5/5、cross_backend 77/53/0、vcall 14/0、frontend_e2e 263/0、tcc_hermetic PASS、tcc_cpp_fuzz 40/0、selfhost_l2/l2_tcc 77/53、cpp_audit 41/0、x2_default_direct 31/0、routeb_golden 20/0、audit_cport_fuzz 500/0；`cpp_byte_identity_wl --red` 6 PASS/1 XPASS 预期红证；`cpp_ir_gate_negative --red` 142/0+XFAIL1）；W3.7b 隔离全量 **284/284 PASS（924.2s，0 FAIL/TIMEOUT/MISS）**、heap 17/0 15,959,997=31.75%、W4.1 17/0、L3 固定点 PASS；见 [`w3.7a-x2-default-direct.md`](w3.7a-x2-default-direct.md)、[`w3.7b-python-frontend-removal.md`](w3.7b-python-frontend-removal.md)。推送 `origin/cpp-frontend=7ab0e54` |
-| W3.8 | 清零 `M4-pending.md` 14 项（W3.7） | 逐项销项（含补齐 `DEF-CAST-NARROW-STATIC-01` 独立修复注记）+ M4 终验；14 / 14 有提交 / 证据锚点 + 状态行刷新 | 存在未验证销项禁宣称完成 | 未开始 |
+| W3.8 | 清零 `M4-pending.md` 14 项（W3.7） | 逐项销项（含补齐 `DEF-CAST-NARROW-STATIC-01` 独立修复注记）+ M4 终验；14 / 14 有提交 / 证据锚点 + 状态行刷新 | 存在未验证销项禁宣称完成 | **完成（2026-12-23，`c62bfc6`）**：仍归 M4 的 14/14 三对应齐（图 `m4-c23.md`/`m4-float-dataflow.md`/`m4-musl-boundary.md`/`abi-boundary.md`/`m4-debug-pass.md`；不变量 `INVARIANTS.md` §四 N-M4-5/6/7；矩阵 `matrix/c23.c`/`float.c`/`abi_callconv.c` + `cc_matrix.py` 167/0）；新锁 `musl_boundary_lock.py` 8/0（`--red` 5/0）、`debug_info_boundary_lock.py` 6/0（`--red` 4/0）；17 份 EH TU 路径 B 登记 `M4-pending.md` §待做（M5）；四账/账本/终验见 §十二与 [`w3.8-m4-pending-closure.md`](w3.8-m4-pending-closure.md) |
 
 ### Wave 4 · 流式编译破墙与并行只读工作线（硬约束：解掉约 86% 的合流解析点堆墙，否则禁入 Wave 5）
 
@@ -321,3 +325,21 @@ C 前端的 IR 路径本身是**选择启用**的（`cc/cc.c` 的判据是 `gete
 | W5.1b | **postasm 相位内存治理（W5.1 分期之二）** | `CG.RECF_SLABS`（334,134 条）/ `assemble_all` prog / 标签表 / 其他分解；目标将 377K 总峰值从 46.29% 压到 ≤40%（距 48% 触发线仅 1.71 点） | 过不了不启动 W5.2/W5.3 | **完成（2026-12-22）**：T1 PP 早释放 + T2 标签/undef/FBLOCKS 释放 + T3 record slab 回收 / prog 增量；377K 总峰值 **19,404,756 = 38.60% ≤40%**（旧 46.29%，−7.69 点，余量 701,688 tryte）；见 [`w51b-postasm-result.md`](w51b-postasm-result.md) |
 | W5.2 | 统一词法 / 预处理 / 诊断层（W5.1b） | `cpp/c`（47 文件 14,689 行）与 `cc/cc.c` 的共享前端基础设施合流，保持 `TypeKind`（33 值）末尾追加约定；单套词法 / 诊断过双语全量回归 + 堆 ≤ 48% | 堆撞 48.5% 或行为偏移；前置 W5.1b | 未开始（**W5.1b 已完成，待启动**） |
 | W5.3 | 合并 sema / parser 模式分派（W5.2） | 单入口按 C / C++ 模式分派，退役独立 `tricpp` 双份壳，完成自举与 M5 终验；全量 246+ 套 0 FAIL + 自举 L3 固定点 + 堆 ≤ 48.5% | 任一红锁 / 固定点失败即回滚 | 未开始（**阻塞于 W5.2**） |
+
+## 十二、W3.8 / M4 终验（2026-12-23）
+
+**范围**：实现笔 `c62bfc6`（仅测试/工具/文档；`cc/cc.c` 21,915 行 / sha16 `b28453f47c9c14ab` 未改；
+HIR/ABI/`abi/abi.json`/产物格式零改动）；结果、文档与账本随本笔收口。
+
+| 项 | 实测 |
+|---|---|
+| M4-pending 仍归 14 项 | **14/14 销项**（图/不变量/矩阵三对应齐）：逐项证据见 [`M4-pending.md`](../M4-pending.md) §W3.8 销项证据与 [`w3.8-m4-pending-closure.md`](w3.8-m4-pending-closure.md) §1；2026-12-14 转 M3 的 11 行不计入；17 份 EH TU 按 RFC-M4-01 路径 B 豁免至 M5、不计入 |
+| 新矩阵 / 新锁 | `tests/matrix/c23.c` 12 + `float.c` 10 + `abi_callconv.c` 10；`cc_matrix.py` **167 PASS / 0 FAIL**（12 模块）；`musl_boundary_lock.py` **8/0**（`--red` 5/0）；`debug_info_boundary_lock.py` **6/0**（`--red` 4/0） |
+| 隔离全量 | worktree `tmp/routeb/step9/w38 @ c62bfc6`：**286/286 PASS（826.5s；0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS）**，日志 `tmp/w38-full.log`；首轮临时笔 `d928653` 285/286 的唯一失败为 `hir_survey_tool.py` 新拒绝点未登记，补登 `hir_expr_tree#67` 后 amend 为 `c62bfc6` 复跑 |
+| 自举堆 / L3 / W4.1 | `selfhost_heap` 17/0 峰值 **15,959,997 = 31.75%**（容量 50,266,112；cc/cc.c 未改）；`selfhost_l3` 固定点 PASS（stage1≡stage2；hermetic 默认关未跑）；`w41_streaming_memory` 17/0 |
+| diffid | 成立：输入 53 例；基线接受 52（拒 `tests/corpus/declit_whitebox.c`）；目标对象相同 52 / 不同 0；最终链接 4/4；ASan/UBSan 0（日志 `tmp/w38-diffid.log`） |
+| 账本 / 四账 | `docs/progress-ledger.json` 新增 W3.8 条（指纹 `b28453f47c9c14ab` / 21,915 行 / heap 15,959,997 / `census: ["docs"]`）；`selfhost_std_lock.py` 217/0；`M4-pending.md`、`INVARIANTS.md` §四、`hard-gates.md`、`M3-M4-PARALLEL.md`、`M4-THREAD.md`、`abi-stability-status.md` 同步 |
+
+**边界**：`14/14` 只指 2026-12-14 裁决后仍归 M4 的 14 项；17 份 EH TU 与 11 行转 M3 不计入。
+不宣称完整 C23 / 完整 C++ / Itanium C++ 二进制 ABI / 异常展开 ABI；`tools/deepseek_v4_tokenizer/`
+未跟踪保持（等 license 确认）。

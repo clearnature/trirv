@@ -32,7 +32,7 @@ ptr(void) 调用结果作 MEMBER 基址补强转、「虚根」判据收紧；`c
 T2-b-0 把「上转型取地址」条款的判据从 `up_base` 改为 `up_n`，理由文本不变、登记不增；**T2-b-1 销三条**「继承成员路径 / 上转型取地址 / 多基接收者」——现存 NEG / SHADOW / DEAD / INTERNAL 合计 114 + XFAIL 1（`--red` 145/0、`--holes-red` 116/0）；T2-b-1 的教训「两轨字节相同 ≠ 结构前提成立」见契约文档） |
 | X2 | T1/T1p/T2 分级开闸（5+7+6 例）；**W3.7a 默认直出完成（2026-12-22，`5abf9dc`）**：`tricpp` 默认 Typed-HIR（`TRV_CPP_IR=0`/`--text` C 文本逃生舱），`tests/x2_default_direct.py` 31/0、隔离 worktree 全量 284/284（925.9s）、heap 31.75%；**W3.7b 删目录完成（`7ab0e54`）**：`cpp/src`+`transpiler.py` 删除，冻结套件含 `--red` + 全量 284/284（924.2s）全绿 |
 | W4 | oracle 已冻结（`cecf8b4`）；W4a Python 引用已收（`tools/audit_iter.py` 需 `TRV_LEGACY_PY_FRONTEND=1`）；**W3.6 已完成活对照解耦（2026-12-22）**：预审 12 套 + 清单外 4 套与 9 工具切到 Golden 冻结快照/C 前端（详见 [`arch/w3.6-live-oracle-decoupling.md`](arch/w3.6-live-oracle-decoupling.md)）；**W3.7b 已删除 `cpp/src` + `transpiler.py`（2026-12-22，`7ab0e54`）**：归档标签 `archive/pre-w4-python-oracle @ b3723f7` 保留；**机制更正（2026-12-18 晚审计）**：W4 删的是 Python 前端，C 文本路径（cpp/c mode 0）W4 后仍在；聚合体 ABI 进 X1 完成范围（用户裁决推翻「X1 之后」）卡的是 X2 之后的 C 文本路径退役，不是 W4 本身 |
-| M4-pending 真缺口 | 见 §三盘点；`N-M4-1..4` / `G-M4-1..3` / `G-M4-4` C 侧已收回 M3（仍待 M3-10）；**仍归 M4 的 14 行 0 销项**（2026-12-20 实测，[`arch/m3-m4-completion-audit.md`](arch/m3-m4-completion-audit.md) §三） |
+| M4-pending 真缺口 | **W3.8 已清零：仍归 M4 的 14 项 14/14 销项（2026-12-23，`c62bfc6` 实现笔 + 终验收口）**；`N-M4-1..4` / `G-M4-1..3` / `G-M4-4` C 侧按 2026-12-14 裁决转 M3（M4 14 项之外，M3-10 已收官）；17 份 EH TU 按 RFC-M4-01 路径 B 在 `M4-pending.md` §待做（M5）逐份登记；逐项图/不变量/矩阵证据见 [`M4-pending.md`](M4-pending.md) §W3.8 销项证据、[`arch/w3.8-m4-pending-closure.md`](arch/w3.8-m4-pending-closure.md) |
 | 堆 | 发射器小批 ①② 批 gate_fast 实测 **23,188,977 = 46.1%**（cc.c 20,409 行不变，sha16 `0f9646be6a4f87db`；账本 227；T2-b 不动 cc.c——降级 C 已在 HIR 路径上逐字节恒等，
 T2-b-0 实测亦未动 cc.c）；此前 T2-a 批 23,193,045 = 46.1%（cc.c 未动，sha16 `4c267358e86acdd3`；机制② 修复只动 cpp/c，不在测量面）；此前 X1-test66 批 23,192,730 = 46.1%（较账本 224 降 238,248——hr_emit_store_stmt 拆分与单次求值重构改变分配形状；cc.c 20,409 行 sha16 `4c267358e86acdd3`；48% 触发堆优化预案评估——off[] 913k / TypeCtx intern / IR 节点池化，留 T2 期） |
 | **三个覆盖率口径**（2026-12-20 审核定口径；**禁止再写成单一「100%」**） | (a) **C++ 直出 IR**（`TRV_CPP_IR=1`，生产者 `tricpp`）：77 条正例语料整文件直出 **60 / 77 = 77.9%**（不降 17 = 带异常处理的 TU 17；去异常 **60 / 60 = 100%**；2026-12-22 W3.3 收口 test23/29/77）。(b) **C 前端 IR 路径消费降级 C**（`TRV_HIR_EXPR=1`）：**513 / 513 = 100.0%**，两轨不等 0。(c) **C 前端 IR 路径消费一般 C**（`tests/corpus` / `tests/matrix` / `cc/*.c` / `cpp/c/*.c`，按对象文件）：**607 / 2,010 = 30.2%**，开启后 106 份可编文件 105 同 / 1 处等价差异 / 0 崩溃（审核时 606 / 2,006、100 同 / 5 异 / 1 段错误，矩阵 #103–#106；2026-12-20 修复批次 H1 / H3 / H2 之后，见审核页 §十）。C 前端的 IR 路径是选择启用，默认编译与自举不走它。详见 [`arch/m3-m4-completion-audit.md`](arch/m3-m4-completion-audit.md) §二 |
@@ -48,20 +48,20 @@ T2-b-0 实测亦未动 cc.c）；此前 T2-a 批 23,193,045 = 46.1%（cc.c 未�
 | M4-10（后置） | X1 实现（`TRV_CPP_IR=1` IR 直出，T0→T1→T1p→T2 逐字节） | T0a / T0b / T1 / T1p / T2-a / T2-b-0…2b / T2-b-3 已落地；降级 C 在 C 前端 IR 路径上的回退为 0（`x1_preflight` 513/513，2026-12-22 实测）；余 T2-b-4（右值源） | T0：27 文件/124 函数/2195 节点两轨逐字节相同，`cpp_ir_dual` **541/0**（钉死 + 43 合成正例 + 裁决器 + 三组负例 + 变异红 + 130 语料扫描）；准入门禁 `cpp_ir_gate.c`（接受面 = 准入选件镜像）；堆 45.90%；当时读数；现状见 §一「三个覆盖率口径」行 |
 | M4-11（后置） | X2 分级开闸（T1/T1p/T2） | 阻塞 | 阻塞于 X1 余项（T2-b-4 右值源未做） |
 | M4-12（后置） | W4 删 `cpp/src` + `transpiler.py`（独立批） | **已完成（2026-12-22，`7ab0e54`）** | W3.6 对照产线解耦 + W3.7a 默认直出全绿推送后，W3.7b 零引用扫描（活跃引用 0）+ 物理删除 `cpp/src` 7 模块 6,292 行 + `transpiler.py` 58 行；冻结套件含 `--red` + 隔离全量 284/284（924.2s）全绿；归档标签 `archive/pre-w4-python-oracle` @ `b3723f7` 保留 |
-| M4-13（后置） | M4-pending 真缺口（N-M4-5 musl / N-M4-6 C23 / N-M4-7 调试 / G-M4-4 C++ 侧 / 图与矩阵） | 待开 | 逐项按三对应（图 + 不变量 + 矩阵）销项 |
+| M4-13（后置） | M4-pending 真缺口（N-M4-5 musl / N-M4-6 C23 / N-M4-7 调试 / G-M4-4 C++ 侧 / 图与矩阵） | **已完成（W3.8，2026-12-23，`c62bfc6`）** | 14/14 项三对应齐：图 `m4-c23.md`/`m4-float-dataflow.md`/`m4-musl-boundary.md`/`abi-boundary.md`/`m4-debug-pass.md`；不变量 `INVARIANTS.md` §四；矩阵 `matrix/c23.c`/`float.c`/`abi_callconv.c` + `tests/cc_matrix.py` 167/0；新锁 `musl_boundary_lock.py` 8/0（`--red` 5/0）、`debug_info_boundary_lock.py` 6/0（`--red` 4/0）；`M4-pending.md` §W3.8 销项证据逐项锚点 |
 
 ## 三、M4-pending 真缺口（摘要；逐项对照见 [`arch/m4-pending-audit.md`](arch/m4-pending-audit.md)）
 
 | 项 | 状态 |
 |---|---|
-| 图 1 C23 特性阶段分布 / C23 关键字语义不变量（N-M4-6） | 真待做（`c11_c23_cc.py` 32 项部分覆盖） |
-| 图 2 浮点数据流 / 浮点折叠一致（N-M4-1 / G-M4-1） | 收回 M3 F4/F1（待 M3-10） |
-| 图 3 musl 边界 / N-M4-5 不污染核心 | 真待做 |
-| 图 4 ABI 边界独立成页 / 调用签名匹配（N-M4-2 / G-M4-2） | 收回 M3 F4 |
-| 图 4 sret 类型一致（N-M4-4） | 收回 M3 F4 T8 |
-| 图 4 `.trvo` 解码一致（N-M4-3 / G-M4-3） | 收回 M3 F4 |
-| 图 4 调试信息与优化 Pass 交互（N-M4-7） | 真待做 |
-| 形态矩阵（浮点 / C23 / ABI） | 浮点阻塞于 M3.5 TF45 解封；C23/ABI 待建 |
+| 图 1 C23 特性阶段分布 / C23 关键字语义不变量（N-M4-6） | **已销（W3.8）**：`docs/arch/m4-c23.md` §1/§2；`tests/matrix/c23.c` 12 形状；`c11_c23_cc.py` 40/0、`c23_features_diff.py` 63 例 |
+| 图 2 浮点数据流 / 浮点折叠一致（N-M4-1 / G-M4-1） | 数据流 **已销（W3.8）**：`docs/arch/m4-float-dataflow.md` + `matrix/float.c` 10 形状；浮点折叠一致归属 **转 M3 F4/F1**（M4 14 项之外） |
+| 图 3 musl 边界 / N-M4-5 不污染核心 | **已销（W3.8）**：`docs/arch/m4-musl-boundary.md`（`MUSL-IF-1..6`）；`tests/musl_boundary_lock.py` 8/0（`--red` 5/0） |
+| 图 4 ABI 边界独立成页 / 调用签名匹配（N-M4-2 / G-M4-2） | ABI 页 **已销（W3.8）**：`docs/arch/abi-boundary.md`；调用签名匹配转 M3 F4（`cc_hir_f4_lock.py` 25/0） |
+| 图 4 sret 类型一致（N-M4-4） | 转 M3 F4 T8（`cc_hir_f4_lock.py` 25/0）；W3.8 `matrix/abi_callconv.c` 形状补齐 |
+| 图 4 `.trvo` 解码一致（N-M4-3 / G-M4-3） | 转 M3 F4（`cc_trvo_link.py` 57/0 + `trvo_e2e.py` 36/0） |
+| 图 4 调试信息与优化 Pass 交互（N-M4-7） | **已销（W3.8）**：`docs/arch/m4-debug-pass.md`；`tests/debug_info_boundary_lock.py` 6/0（`--red` 4/0） |
+| 形态矩阵（浮点 / C23 / ABI） | **已建（W3.8）**：`tests/matrix/float.c` / `c23.c` / `abi_callconv.c`；`cc_matrix.py` 167/0 |
 | 性能待办（`type_compatible` 结构化回退） | 记档，不预建缓存 |
 
 ### 三之二、RFC-M4-01「条件绑定实现批次」的硬约束（实现前必读）
