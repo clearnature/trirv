@@ -43,7 +43,7 @@ C 前端的 IR 路径本身是**选择启用**的（`cc/cc.c` 的判据是 `gete
 | 退出闸门：L1 / L2 自译全绿 | `selfhost_build` PASS、`selfhost_l2_tcc` 77/53/0 | 成立 |
 | 试验轨 X1 | 口径 (a) 60 / 77（非异常 60/60）；T2-b-3 完成；T2-b-4 未做 | 进行中 |
 | X2 分级开闸 | 未开始 | 未做 |
-| W4 退役 `cpp/src` | 目录仍在（7 个模块 6,292 行）+ `transpiler.py`（58 行）；活依赖清单见 [`M4-W4-PREASSESS.md`](../M4-W4-PREASSESS.md) §六 | 未做 |
+| W4 退役 `cpp/src` | 目录仍在（7 个模块 6,292 行）+ `transpiler.py`（58 行）；活依赖已由 W3.6 解耦（12+4 套件/9 工具切 Golden/C 前端，[`w3.6-live-oracle-decoupling.md`](w3.6-live-oracle-decoupling.md)），待 W3.7 删除 | 未做（仅剩删目录） |
 | M4 未完成清单 | [`M4-pending.md`](../M4-pending.md) 25 行里 11 行已转 M3，仍归 M4 的 14 行 0 销项 | 未做 |
 
 仍归 M4 的 14 行：图 1（C23 特性阶段分布、C23 关键字 / 属性语义不变量）、图 2（浮点数据流 Lower 段）、图 3（musl 边界、
@@ -291,7 +291,7 @@ C 前端的 IR 路径本身是**选择启用**的（`cc/cc.c` 的判据是 `gete
 | W3.3 | 非异常最后 3 份语料收口（W3.2） | 分别补 `test23`（聚合体赋值）、`test29`（拷贝构造初始化）、`test77`（成员 / 基类子对象初始化）；非异常达 60 / 60，整文件直出 57 / 77 → 60 / 77 | 任一例牵涉异常 / 未定布局 | **完成（2026-12-22）**：`cpp_ir_dual` **2095/0**（模块 48 文件 / 267 函数 / 4674 节点，test23/29/77 两轨逐字节 + HIRFN 全 1）；`cpp_ir_gate_negative` 110/0（XFAIL 1，`--red` 142/0）、`cpp_mode0_golden` 793/0、`x1_preflight` 513/513；`--hir` 放开单子节点 `BIN sub=-2` + T1 校验规则；见 [`w3.3-non-eh-corpus-closure.md`](w3.3-non-eh-corpus-closure.md) |
 | W3.4 | `RFC-M4-01`（17 份异常 TU）裁决（W3.3） | 只读成本账：路径 A（本阶段实现异常 IR）对路径 B（`X2` 分级豁免后置，非异常先去 cfront）；堆 / 行 / ABI 影响估算 + 建议 | **用户裁决卡点** | **已裁决路径 B（2026-12-22）**：17 份异常 TU 暂时豁免到 M5（`M4-pending` 保持待做），非异常先推进 W3.3→W3.6→W3.7→W3.8；成本账 [`w3.4-rfc-m4-01-eh-path-ab.md`](w3.4-rfc-m4-01-eh-path-ab.md) |
 | W3.5 | `EH` 小批（条件解锁） | `DEF-EH-CATCH-POLY-01` / `OFFSET-01`；须先提交宿主 `g++` / `clang++` 对照证明冻结 Python oracle 写错；只读证伪，最小复现 + 精确 diff 边界（仅 matching helper） | 未证伪前永久挂起 | 挂起（需先宿主 g++/clang++ 证伪冻结 Python oracle） |
-| W3.6 | `W4` 活对照依赖解耦（W0.2） | 清点约 20 处引用，迁出 `selfhost_l2.py`、`selfhost_l2_tcc.py`、`cpp_frontend_e2e.py`（并核 `cpp_cport_e2e.py`、`tools/gate_diff.sh`），改为冻结期望或 C 前端自举产物；`git grep transpiler.py` 仅剩说明性历史记录 + 全量套件 PASS | 发现未登记活调用者即停报 | 未开始 |
+| W3.6 | `W4` 活对照依赖解耦（W0.2） | 清点约 20 处引用，迁出 `selfhost_l2.py`、`selfhost_l2_tcc.py`、`cpp_frontend_e2e.py`（并核 `cpp_cport_e2e.py`、`tools/gate_diff.sh`），改为冻结期望或 C 前端自举产物；`git grep transpiler.py` 仅剩说明性历史记录 + 全量套件 PASS | 发现未登记活调用者即停报 | **完成（2026-12-22）**：预审 12 套 + 清单外 4 套（capacity/diagcodes/reject/scale）与 9 工具全部迁到 Golden / C 前端；新增 `tests/_frozen_frontend.py` + `tests/golden/frontend-frozen.json`（95,024 B：lexer 144 / parse 130 / sema 77 / capacity 12 / vcall 7 / audit_cport_fuzz 496）；清单外活调用者已停报并同批迁出（`audit_cport_fuzz`/`coverage_cport`/`cpp_oracle_strict`/`oracle_coverage` 等）；C 前端补模板递归提前入册、模板重检查全局作用域与 vroot 辅助 const 回收（`cpp_sema_tmpl2.c`/`cpp_sema_check.c`/`cpp_sema.h`/`cpp_sema_find.c`）；`cpp_audit` 41/0、`oracle_strict` PASS、`audit_cport_fuzz` 500/0；全量门禁 **283/283 PASS（885.9s，0 FAIL/TIMEOUT/MISS）**、`selfhost_heap` 17/0 31.75%、W4.1 17/0、L3 固定点 PASS；见 [`w3.6-live-oracle-decoupling.md`](w3.6-live-oracle-decoupling.md) |
 | W3.7 | `X2` 分级开闸 + `W4` 删目录（W3.4、W3.6） | T1 / T1p / T2 默认直出 `--hir` 逐字节对拍 → 删除 `cpp/src`（7 模块 6,292 行）与 `transpiler.py`；全量门禁 PASS + 零残留引用 + 账本刷新 | 任一例字节漂移即回退开关 | 未开始 |
 | W3.8 | 清零 `M4-pending.md` 14 项（W3.7） | 逐项销项（含补齐 `DEF-CAST-NARROW-STATIC-01` 独立修复注记）+ M4 终验；14 / 14 有提交 / 证据锚点 + 状态行刷新 | 存在未验证销项禁宣称完成 | 未开始 |
 

@@ -1,5 +1,9 @@
 # M4-08 前置评估：`cpp/src` 退役的真实依赖面（2026-12-14）
 
+> **2026-12-22 W3.6 后记**：本页 §六的活依赖（12 个门禁套件 + 清单外 4 套 + 9 工具）已全部解耦为
+> Golden 冻结件 / 前端快照 / C 前端；`cpp/src` 目录与 `transpiler.py` 仍保留待 W3.7 删除。
+> 证据与残余清单见 [`arch/w3.6-live-oracle-decoupling.md`](arch/w3.6-live-oracle-decoupling.md)。
+
 结论先说：**现在不能退役 `cpp/src`。** 可行性报告 §五写的「只有两个文件引用 Python 前端」
 不完整——真正的阻塞是 `cpp/transpiler.py` 作为 C 移植的**字节恒等 oracle** 被门禁使用。
 
