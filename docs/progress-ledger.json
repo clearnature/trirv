@@ -6642,6 +6642,38 @@
    "W3.7": "待启动",
    "W3.8": "待启动"
   }
+ },
+ {
+  "batch": "W3.7a（2026-12-22）：X2 默认直出 + TRV_CPP_IR=0/--text 逃生舱 + 模式键进内容缓存键（保留 cpp/src）",
+  "commit": "5abf9dc（实现/测试/工具适配）；本笔（W3.7a 结果/文档/账本收口）",
+  "src_sha256_16": "b28453f47c9c14ab",
+  "lines": 21915,
+  "ratchet": {
+   "ty_decl": 15,
+   "bridge": 0,
+   "ty_helper": 8,
+   "ty_strcmp": 0,
+   "ty_strchr": 15
+  },
+  "heap_peak_tryte": 15959997,
+  "heap_note": "W3.7a（2026-12-22，cc/cc.c 未改：21,915 行 / sha16 b28453f47c9c14ab；仅 cpp/c + tests/tools）：tricpp 默认 X2 直出 Typed-HIR；TRV_CPP_IR=0（host）/ --text（guest/CLI）C 文本逃生舱；compile_env_key 纳入归一化 TRV_CPP_IR（default/1 同键、=0 另键）且 ensure_trvo 脏缓存负例（默认 rebuilt→hit；=0 rebuilt）通过。新红锁 tests/x2_default_direct.py 改前 10 PASS/15 FAIL → 改后 31 PASS/0 FAIL（T1 test03/test41/T2 test44 默认 .hir + --hir 消费 + VM exit Golden + 与 =0 .trv 逐字节；EH 默认拒/=0 可降级；显式=1 与默认 .hir 相同）。cpp_ir_dual 2095/0（模式1改走默认）、cpp_ir_gate_negative 110/0+XFAIL1、cpp_mode0_golden 793/0、t2b3_vroot 45/0、cpp_byte_identity_wl 2/0、cpp_frontend_e2e 263/0、cpp_cport_lower 77/0+53、cpp_cport_e2e 76/0+54、cpp_cport_capacity 12/0、cpp_cport_scale 0.04s、cpp_byvalue_guard 5/5、cpp_cross_backend 77/53/0、routeb_golden 20/0、cpp_semantics_fuzz 64（0 REAL_DIFF）、selfhost_l2 77/53、selfhost_l2_tcc 77/53+ABI、tcc_hermetic PASS、tcc_cpp_fuzz 40/0、audit_cport_fuzz 500/0、x1_preflight 513/513、hir_dual 1144/0、selfhost_std_lock 217/0、BASE-A2 351/353、diffid 输入53/基线接受52/目标52同0异/链接4/4/ASan0；隔离 worktree tmp/routeb/step9/w37a @5abf9dc 全量 **284/284 PASS (925.9s, 0 FAIL/TIMEOUT/MISS)**，selfhost_heap 17/0 peak 15,959,997=31.75%（无 +1 点异常）、W4.1 17/0、L3 固定点 PASS。",
+  "census": [
+   "docs"
+  ],
+  "decision": "W3.7 拆两刀：W3.7a 仅切 X2 默认直出并保留 cpp/src/transpiler.py；本轮完成并推送（origin/cpp-frontend 5abf9dc，含前置 cf41db2/cc441f3）；W3.7b 在 W3.7a 全绿推送后单独做零引用扫描+删目录+冻结套件含 --red+全量推送；W3.7b 收口后停点再开 W3.8。",
+  "full_gate": {
+   "when": "2026-12-22 隔离 worktree tmp/routeb/step9/w37a @ 5abf9dc",
+   "suites": 284,
+   "pass": 284,
+   "fail": 0,
+   "xfail": 0,
+   "xpass": 0,
+   "timeout": 0,
+   "miss": 0,
+   "seconds": 925.9,
+   "log": "tmp/w37a-full.log",
+   "note": "PASS 284/284；selfhost_heap 17/0 15,959,997=31.75%；W4.1 17/0；L3 固定点 PASS；新 x2_default_direct 31/0"
+  }
  }
  ]
 }
