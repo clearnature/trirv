@@ -18808,10 +18808,85 @@ static char*tvo_relabel(const char*line){
                 i=j; continue;
             }
         }
+        /* 转发闭包再导入：前一跳已改名的 _X<unit>_<rest> 局部标签必须再次换前缀，
+         * 否则与本次另一函数刚生成的 _X<TVO_SEQ>_<n> 撞名（tail S2 拒同一标签定义两次）。 */
+        if(line[i]=='_'&&line[i+1]=='X'&&isdigit((unsigned char)line[i+2])){
+            size_t j=i+2;
+            int prev_id=(i>0)&&(isalnum((unsigned char)line[i-1])||line[i-1]=='_');
+            if(!prev_id){
+                while(isdigit((unsigned char)line[j])) j++;
+                if(line[j]=='_'){
+                    j++;
+                    while(isalnum((unsigned char)line[j])||line[j]=='_') j++;
+                    w+=(size_t)snprintf(out+w,cap-w,"_X%d_%.*s",LINK.TVO_SEQ,
+                                        (int)(j-i-1),line+i+1);
+                    i=j; continue;
+                }
+            }
+        }
         out[w++]=line[i++];
     }
     out[w]=0;
     return out;
+}
+/* 用户源标签（C 的 goto 标签，如 musl memccpy/stpncpy 的 tail:）也须按单元改名：
+ * 旧实现只改 _L<数字>，两个库单元各有 tail: 时 TRVO 导入后同一标签定义两次（tail S2 拒）。
+ * 预扫收集本单元 LINE 里的用户标签，改写定义与分支/JAL zero 目标为 _X<seq>_<name>；
+ * 仅分支/跳转目标改写，不碰 &符号取址与函数调用。 */
+static int tvo_ulabel_gen(const char *s, size_t n){
+    if(n<2||s[0]!='_') return 0;
+    if(s[1]=='L'&&n>2&&isdigit((unsigned char)s[2])) return 1;
+    if(s[1]=='X'&&n>2&&isdigit((unsigned char)s[2])) return 1;
+    return 0;
+}
+static int tvo_ulabel_is_branch(const char *op){
+    return !strcmp(op,"BEQ")||!strcmp(op,"BNE")||!strcmp(op,"BLT")||
+           !strcmp(op,"BGE")||!strcmp(op,"BLTU")||!strcmp(op,"BGEU");
+}
+static char*tvo_ulabel_rename(char *line,char **labs,int nlabs){
+    if(!labs||nlabs<=0) return line;
+    char *p=line; while(*p==' '||*p=='\t') p++;
+    size_t L=strlen(p);
+    while(L&&(p[L-1]=='\n'||p[L-1]=='\r')) L--;
+    if(L&&p[L-1]==':'){                       /* label definition */
+        size_t i=0; while(i+1<L&&(isalnum((unsigned char)p[i])||p[i]=='_')) i++;
+        if(i==L-1&&i>0){
+            for(int k=0;k<nlabs;k++) if(strlen(labs[k])==i&&!strncmp(labs[k],p,i)){
+                char buf[512];
+                snprintf(buf,sizeof buf,"%.*s",(int)(p-line),line);
+                size_t w=strlen(buf);
+                snprintf(buf+w,sizeof(buf)-w,"_X%d_%s:",LINK.TVO_SEQ,labs[k]);
+                return strdup(buf);
+            }
+        }
+        return line;
+    }
+    char op[32]; int n=0;
+    if(sscanf(p,"%31s%n",op,&n)<1) return line;
+    int branch=tvo_ulabel_is_branch(op);
+    int jal0=0;
+    if(!strcmp(op,"JAL")){                     /* JAL zero, label = goto；JAL ra, fn 不改 */
+        const char *q=p+3; while(*q==' '||*q=='\t') q++;
+        if(!strncmp(q,"zero",4)&&(q[4]==','||q[4]==' '||q[4]=='\t')) jal0=1;
+    }
+    if(!branch&&!jal0) return line;
+    /* 目标操作数必在行尾：匹配完整尾 token 是否属于本地标签集 */
+    size_t e=L; while(e>0&&(p[e-1]==' '||p[e-1]=='\t')) e--;
+    size_t b=e; while(b>0&&(isalnum((unsigned char)p[b-1])||p[b-1]=='_')) b--;
+    if(b==e) return line;
+    for(int k=0;k<nlabs;k++){
+        size_t ln=strlen(labs[k]);
+        if(ln==e-b&&!strncmp(labs[k],p+b,ln)){
+            size_t pre=p-line+b;
+            size_t need=pre+strlen("_X_")+ln+4+strlen(labs[k])+8;
+            char *out=malloc(need); if(!out) return line;
+            memcpy(out,line,pre); out[pre]=0;
+            char tail[64]; snprintf(tail,sizeof tail,"_X%d_%s",LINK.TVO_SEQ,labs[k]);
+            snprintf(out+pre,need-pre,"%s%.*s",tail,(int)(L-e),p+e);
+            return out;
+        }
+    }
+    return line;
 }
 /* 读一整行 TRVO 记录，不限长（GLOB 的 hex 初值可以很长；此前 fgets 的 1024 字缓冲把它
    截断，超长全局的初值后半段静默丢失）。返回 0 = EOF。行存 TVO_LINE（含换行）。 */
@@ -18930,15 +19005,30 @@ static void tvo_import(const char*path){
      * （防冲突实际靠 tvo_relabel 的 _X<seq>_ 改写）。格式字段保留兼容旧文件，
      * 导入端不再累加。 */
     LINK.NTVO_ST=0; LINK.TVO_UNIT++;       /* 每个导入单元一个 static 函数命名空间 */
-    /* 预扫一遍，先收齐本单元全部 static 函数名。改名靠「已登记的名字表」逐行匹配，
-     * 单遍流式导入只认得出向后引用——static 函数调用同单元里靠后定义的 static 函数时，
-     * LINE 里的名字原样留下，到主单元成了未定义标签（2026-12-05 实测：37a16c5 引入，
-     * 插桩 libc 的 hs_take→hs_app；汇编端当时把未定义标签静默编成跳转 0 = 死循环，
-     * 现已同时改为硬错误，见 asm_line 的 ASM_FINAL）。 */
+    /* 预扫一遍，先收齐本单元全部 static 函数名与用户源标签（goto label）。
+     * static 改名靠「已登记的名字表」逐行匹配，单遍流式导入只认得出向后引用
+     * （2026-12-05 实测：插桩 libc 的 hs_take→hs_app；现已同时改为硬错误，见 asm_line 的 ASM_FINAL）。
+     * 用户标签（非 _L/_X 生成名）也要按单元改名：musl memccpy/stpncpy 都有 tail:。 */
+    char **ulabs=NULL; int nulabs=0, culabs=0;
     while(tvo_getline(fp)){
         if(!strncmp(LINK.TVO_LINE,"FUNC ",5)){
             char sn[224];
             if(tvo_func_flags(LINK.TVO_LINE,sn,sizeof sn,NULL)==1) tvo_static_add(sn);
+        } else if(!strncmp(LINK.TVO_LINE,"LINE ",5)){
+            char *q=LINK.TVO_LINE+5;
+            size_t L=strlen(q);
+            while(L&&(q[L-1]=='\n'||q[L-1]=='\r')) q[--L]=0;
+            if(L>1&&q[L-1]==':'){
+                size_t i=0; while(i+1<L&&(isalnum((unsigned char)q[i])||q[i]=='_')) i++;
+                if(i==L-1&&i>0&&!tvo_ulabel_gen(q,i)){
+                    int dup=0;
+                    for(int k=0;k<nulabs;k++) if(strlen(ulabs[k])==i&&!strncmp(ulabs[k],q,i)){dup=1;break;}
+                    if(!dup){
+                        if(nulabs>=culabs){ culabs=culabs?culabs*2:16; ulabs=realloc(ulabs,(size_t)culabs*sizeof(char*)); }
+                        char *cp=malloc(i+1); memcpy(cp,q,i); cp[i]=0; ulabs[nulabs++]=cp;
+                    }
+                }
+            }
         }
     }
     fclose(fp); fp=fopen(path,"r"); if(!fp){perror(path);exit(1);}
@@ -19045,7 +19135,8 @@ static void tvo_import(const char*path){
                         size_t L=strlen(src_line);
                         while(L&&(src_line[L-1]=='\n'||src_line[L-1]=='\r')) src_line[--L]=0;
                         GROW(LINK.TVO_OUT,LINK.CAPTVO,LINK.NTVO,char*);
-                        LINK.TVO_OUT[LINK.NTVO++]=tvo_str_rename(tvo_static_rename(tvo_relabel(src_line)),str_base);
+                        { char *rl=tvo_relabel(src_line); rl=tvo_ulabel_rename(rl,ulabs,nulabs);
+                        LINK.TVO_OUT[LINK.NTVO++]=tvo_str_rename(tvo_static_rename(rl),str_base); }
                     } else if(!strncmp(line,"ENDFUNC",7)) break;
                 }
                 if(nprc>0){
@@ -19072,6 +19163,8 @@ static void tvo_import(const char*path){
         } else if(!strncmp(line,"END",3)) break;
     }
     fclose(fp);
+    for(int z=0;z<nulabs;z++) free(ulabs[z]);
+    free(ulabs);
 }
 
 /* M3-04-γ：deferred 预扫。下降时不可解析的名字（非局部/形参/FNS/PROTOS/GLOB/
