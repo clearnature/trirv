@@ -1276,13 +1276,7 @@ static void ir_emit_dtor_fn(Sema *S, Node *cd, Scope *root, ClassInfo *ci) {
         if (!bki || !bki->dtor) {
             continue;
         }
-        if (i == 0) {
-            bthis = ir_node(&f, "CONV", "NONE",
-                lo_printf("ptr(%s)", ir_type_tok(ctype_class(bki->key, 0))), -1, 0,
-                ir_this(&f), -1, -1);
-        } else {
-            bthis = ir_member_base(&f, ir_this(&f), ci->key, bki->key);
-        }
+        bthis = ir_member_base(&f, ir_this(&f), ci->key, bki->key);
         if (IR_FAILED || bthis < 0) {
             ir_fn_abort(&f);
             return;
@@ -1322,7 +1316,7 @@ int ir_ctor_vset(IrFn *f, Sema *S, Node *cd, ClassInfo *ci, int rt) {
     timty = ctype_ptr(ctype_char(0));
     slotmty = ctype_ptr(ctype_void());
     thisn = ir_this(f);
-    if (!ci->nbases) {
+    if (sema_vroot_head(S, ci)) {
         IrVal mv;
         Node *impl;
         int k;
@@ -1673,9 +1667,13 @@ void ir_emit_ctors(Sema *S, Node *cd, Scope *root) {
                    裸 LOCAL 会让消费端走 fast 直 ADDI，与 legacy 的 cast-arg 慢路径
                    staging 差一序（test31 红锁实证）；NONE 直通不产生指令。 */
                 if (st->num == 0) {
-                    bargs[bn++] = ir_node(&f, "CONV", "NONE",
-                        lo_printf("ptr(%s)", ir_type_tok(ctype_class(st->s2, 0))), -1, 0,
-                        ir_this(&f), -1, -1);
+                    if (sema_vroot_head(S, ci)) {
+                        bargs[bn++] = ir_subobj(&f, ir_this(&f), ci->key, st->s2);
+                    } else {
+                        bargs[bn++] = ir_node(&f, "CONV", "NONE",
+                            lo_printf("ptr(%s)", ir_type_tok(ctype_class(st->s2, 0))), -1, 0,
+                            ir_this(&f), -1, -1);
+                    }
                 } else {
                     bargs[bn++] = ir_subobj(&f, ir_this(&f), ci->key, st->s2);
                 }

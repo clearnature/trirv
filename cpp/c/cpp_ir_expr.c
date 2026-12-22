@@ -172,7 +172,7 @@ int ir_subobj(IrFn *f, int base, const char *from, const char *to) {
         ir_fail("基路径求不出（非祖先或深度超限）");
         return -1;
     }
-    if (!l_path_shifted(path, n)) {
+    if (!sema_path_shifted(GS, from, path, n)) {
         return base;
     }
     const char *cur = from;
@@ -222,7 +222,7 @@ int ir_member_base(IrFn *f, int base, const char *from, const char *to) {
         ir_fail("基路径求不出（非祖先或深度超限）");
         return -1;
     }
-    if (l_path_shifted(path, n)) {
+    if (sema_path_shifted(GS, from, path, n)) {
         return ir_subobj(f, base, from, to);
     }
     return ir_node(f, "CONV", "NONE", lo_printf("ptr(%s)", ir_type_tok(ctype_class(to, 0))),
@@ -972,7 +972,7 @@ static int ir_recv_hop_to(IrFn *f, Node *e, const char *owner) {
         return -1;
     }
     n = l_base_path(GS, ocls, owner, path, S_MAX_BASEPATH);
-    if (n <= 0 || !l_path_shifted(path, n)) {
+    if (n <= 0 || !sema_path_shifted(GS, ocls, path, n)) {
         return -1;
     }
     o = ir_expr(f, e->a, e->a->sty && ctype_is_ref(e->a->sty));
@@ -1002,7 +1002,7 @@ static int ir_recv(IrFn *f, Node *o) {
            X1-T2-b-1：声明类在位 i>0 基 = `&this_->__base<i>`（MEMBER，无 CONV）。 */
         if (c->recv_owner && c->cls && strcmp(c->recv_owner, c->cls)) {
             int n = l_base_path(GS, c->cls, c->recv_owner, path, S_MAX_BASEPATH);
-            if (n > 0 && l_path_shifted(path, n)) {
+            if (n > 0 && sema_path_shifted(GS, c->cls, path, n)) {
                 return ir_subobj(f, ir_this(f), c->cls, c->recv_owner);
             }
             return ir_node(f, "CONV", "NONE",

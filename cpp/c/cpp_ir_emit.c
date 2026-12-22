@@ -117,7 +117,7 @@ static ClassInfo *ir_class(const char *ckey) {
      * 附加表里（位 i>0 的多态基，各子对象自带虚根头）就可达——`class A {}; class VB { virtual
      * int fb(); }; class D : public A, public VB` 的 D 没有「不可达的槽」，与降级 C 一致；
      * 有任何一个槽不在附加表里才是虚根。 */
-    if (ci->nvslots > 0 && ci->nbases > 0) {
+    if (ci->nvslots > 0 && ci->nbases > 0 && !sema_vroot_head(GS, ci)) {
         const char *r = l_root_of(GS, ci->bases[0]);
         ClassInfo *ri = r ? sema_find_class(GS, r) : NULL;
 
@@ -169,7 +169,7 @@ static int ir_key_span(const char *bkey) {
 
 /* 类 ci 的 C 结构体里「自身成员的起点」：虚根头（18）+ 全部基子对象占位。 */
 static int ir_own_start(ClassInfo *ci) {
-    int off = (ci->nvslots > 0 && !ci->base) ? 18 : 0;
+    int off = sema_vroot_head(GS, ci) ? 18 : 0;
 
     for (int i = 0; i < ci->nbases; i++) {
         off += ir_key_span(ci->bases[i]);
@@ -180,7 +180,7 @@ static int ir_own_start(ClassInfo *ci) {
 /* 基 i 子对象在类 ci 的 C 结构体里的偏移：虚根头（18）+ 前序基完整尺寸累计
  * （`struct D { struct A __base; struct B __base1; … }`）。 */
 int ir_base_off(ClassInfo *ci, int i) {
-    int off = (ci->nvslots > 0 && !ci->base) ? 18 : 0;
+    int off = sema_vroot_head(GS, ci) ? 18 : 0;
 
     for (int j = 0; j < i; j++) {
         off += ir_key_span(ci->bases[j]);
@@ -200,7 +200,7 @@ static int ir_struct_size(ClassInfo *ci) {
         off = ir_al9(off);
         off += ir_type_size(ci->mems[i].ty);
     }
-    if (off < 9 && (ci->nmems > 0 || ci->nbases > 0 || (ci->nvslots > 0 && !ci->base))) {
+    if (off < 9 && (ci->nmems > 0 || ci->nbases > 0 || sema_vroot_head(GS, ci))) {
         off = 9;
     }
     return ir_al9(off);
@@ -320,7 +320,7 @@ static const char *ir_ckey(Node *cd) {
 static int ir_struct_fields(ClassInfo *ci, char **fields, int *nf) {
     int off = 0;
 
-    if (ci->nvslots > 0 && !ci->base) {
+    if (sema_vroot_head(GS, ci)) {
         /* X1-T2-a：虚根类 C 结构体首两字段（与降级 C `struct X { X_v* __vtbl;
          * void* __owner; … }` 一致）——__vtbl 表指针位 0（单继承零 this 调整）、
          * __owner 完整对象回指位 9；成员从 18 起（sema class_size_r 同账）。 */

@@ -98,8 +98,6 @@ AUDIT = {
         ("`X_dtor_body(this_); Base_dtor((struct Base *)this_);`（l_emit_dtor 的分离形态：用户体单独成函数，"
          "之后逆序析构子对象）",
          "DEF-X1-BASE-DTOR-01：析构在声明子集内非虚，被调名由类键定；两个实参都是 this，无接收者分派"),
-    ("cpp_ir_stmt.c", "ir_emit_dtor_fn", "CONV"):
-        ("`Base_dtor((struct Base *)this_)` 的 cast 实参", "同构造链：CONV NONE 包裹，镜像 C 文本 cast-arg 的慢路径 staging 序"),
     ("cpp_ir_expr.c", "ir_dyncast", "CALL"):
         ("`((struct T *)__dc_N(src, ((struct R *)src)->__vtbl->__ti))`",
          "被调名 = TU 级 helper 符号（固定），两个实参 = 源指针值与动态 ti；不涉及成员分派"),
