@@ -34,7 +34,7 @@ W4.1 堆修 `3789331`）；`cc/hir.c` 含 W2.4-F4。盘点为只读，不改源�
   HIR 前端准入/降低族的迁移设成只降不升棘轮；触碰 HIR ABI/IR 契约的改动单列 RFC。
 
 
-### ①b/①c 边界与迁移结果（2026-12-22 更新：①b 已完成）
+### ①b/①c 边界与迁移结果（2026-12-22 更新：①b/①c 均已完成）
 
 - **已锁**：HIR 发射器族（`hr_emit_const`..`hr_lower` 前，含 `hr_emit_*` / `hirl_sret_walk` / `hirl_mark_frames`）
   0 个 AST `Node*`、0 个 `expr_type_adt`，由 `tests/hir_backend_purity_lock.py` 钉住（`--red` 注入必报）。
@@ -100,7 +100,8 @@ W4.1 堆修 `3789331`）；`cc/hir.c` 含 W2.4-F4。盘点为只读，不改源�
   准入/降低 30 函数/42 次 + 6 原型是 C 前端 AST→HIR 边界允许表（逐条理由 + `hir_ast_boundary_lock.py` 棘轮），
   `LinkState.REL_Q` 属 parser/legacy 释放队列，legacy/parser 仍保留（`TRV_HIR_EXPR=0` 与 107 回退函数使用）。
 - **⑥ 本批终验（2026-12-22）**：隔离 worktree `push_w24b @7fdd65e` 全量 **277/277 PASS（865.9s）**，日志 `tmp/push-full-20261222-w24b.log`；selfhost_heap 17/0 峰值 **19,520,730 = 38.84%**；W4.1 16/0；L3 stage2 固定点 PASS（hermetic 默认关）；账本已补至 256 条。M3 整体仍余 ①b/①c AST 准入/降低边界与符号容器迁移，不宣称 M3 全清。
-- **⑥′ W2.4-①b 终验（2026-12-22）**：隔离 worktree `push_w24c @ce3325e` 全量 **278/278 PASS（917.6s）**，日志 `tmp/push-full-20261222-w24c.log`；selfhost_heap 17/0 峰值 **19,458,837 = 38.71%**；W4.1 16/0；L3 stage2 固定点 PASS（hermetic 默认关）；账本 257 条；diffid（`e09a60e`）自编译输入 1,232,755 B sha256 `ea7f5d4c…`：解析 53 / 基线接受 52（拒绝 1）、目标对象相同 52 / 不同 0、最终链接 4/4、ASan/UBSan 0。M3 仍余 ①c Node* 边界迁移（RFC-M4-04 草案）。
+- **⑥′ W2.4-①b 终验（2026-12-22）**：隔离 worktree `push_w24c @ce3325e` 全量 **278/278 PASS（917.6s）**，日志 `tmp/push-full-20261222-w24c.log`；selfhost_heap 17/0 峰值 **19,458,837 = 38.71%**；W4.1 16/0；L3 stage2 固定点 PASS（hermetic 默认关）；账本 257 条；diffid（`e09a60e`）自编译输入 1,232,755 B sha256 `ea7f5d4c…`：解析 53 / 基线接受 52（拒绝 1）、目标对象相同 52 / 不同 0、最终链接 4/4、ASan/UBSan 0。M3 ①c 已于后续本批完成（RFC-M4-04 批准并实现，见上）。
+- **⑥″ W2.4-①c 终验（2026-12-22）**：隔离 worktree `push_w24d @a943feb` 全量 **280/280 PASS（903.0s）**，日志 `tmp/push-full-20261222-w24d.log`；selfhost_heap 17/0 峰值 **19,745,505 = 39.28%**（较 ①b 19,458,837 +286,668，仍 <60% 红线）；W4.1 16/0；L3 stage2 固定点 PASS（hermetic 默认关）；账本 259 条；diffid（`a943feb`）自编译输入 1,235,247 B sha256 `b1bd3703cf9315fb…`：解析 53 / 基线接受 52（拒绝 1）、目标对象相同 52 / 不同 0、最终链接 4/4、ASan/UBSan 0。M3 尾账 ①a/①b/①c 与门禁锁均已落地。
 
 ## W2.2-B0 实测（`tmp/w24/b0_survey.json`）
 

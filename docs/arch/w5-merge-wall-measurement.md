@@ -68,7 +68,8 @@ python3 tools/heap_phase_probe.py --src-root tmp/w51/variant377 --tag w51_377 --
 
 ## W5-3 字节门槛 / 相位敏感性（基于 W5-1 + 固定提交基线）
 
-- 固定提交正常 `cc.c`（261,960 token / 1,183,100 B）门禁基线：`selfhost_heap` 峰值 **19,458,837 = 38.71%**（`push_w24c`）。
+- 固定提交正常 `cc.c`（261,960 token / 1,183,100 B）门禁基线：`selfhost_heap` 峰值 **19,458,837 = 38.71%**（`push_w24c`）；
+  ①c 后最新常规基线（`push_w24d @a943feb`）为 **19,745,505 = 39.28%**（+286,668），本页 W5-1 数字仍按固定提交 `c0e7561` 口径。
   同提交基线相位探针（`heap_phase_probe --src-root . --tag w51_base`）：`parse` 即 brk **36,236,098**（delta 19,458,882 =
   38.71%，与 `selfhost_heap` 差 45 tryte 仪器口径）、后续所有相位同 brk；maxhole 369,693 / freesum 5,692,104（parse）；
   15 个大请求站点 / 94 事件 / 71 次增长 / 17,230,707 tryte（`tok_push` 64 次 ×184,320、58 次增长、10,691,604）。

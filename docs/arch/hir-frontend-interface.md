@@ -34,7 +34,7 @@ out.trv（可执行）或明确拒绝（非零、无产物）
 - 已知保护：`tests/cpp_ir_dual.py`（生产/消费双轨逐字节）、`tests/cpp_ir_gate_negative.py`（畸形/未知 op/
   类型违规负例）、`tests/x1_preflight.py`（77 降级 C / 513 函数 513/513）、`tests/cc_hir_verify_lock.py` 34/0、
   `tests/cc_hir_f4_lock.py` 25/0、`tests/hir_type_annot_lock.py`（C 前端侧）。
-- 当前实测（2026-12-22，全量门禁 278/278）：`cpp_ir_dual` 2057/0，`x1_preflight` 513/513，`hir_dual` 1144/0；
+- 当前实测（2026-12-22，全量门禁 280/280，隔离 worktree `push_w24d @a943feb`）：`cpp_ir_dual` 2057/0，`x1_preflight` 513/513，`hir_dual` 1144/0；
   `--hir` 路径的 HIR 文本格式与 C 侧 AST→HIR 路径共用同一套 `HirNode`/`hir_verify`/`hr_emit_*`，不另造语义。
 
 ## 三、接入前置清单（未来独立前端）

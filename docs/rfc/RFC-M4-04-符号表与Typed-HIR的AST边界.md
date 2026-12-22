@@ -61,12 +61,12 @@ W2.4-①b 已把 HIR 准入/降低族的 `expr_type_adt` 迁到 AST 预标注（
 
 | 判据 | 结论 | 证据 |
 |---|---|---|
-| 1 C 侧产物不变 | 未测（实现批） | 设计上 HIR 文本格式与节点发射器不改；验收需 `hir_dual` 1144/0、`cpp_ir_dual` 2057/0、`x1_preflight` 513/513、diffid 52/52+4/4（ASan/UBSan 0）、L3 固定点与 278 套全量逐字节相等 |
-| 2 堆不越线 | 预期下降，实测待实现批 | 当前自举峰值 19,520,730 = 38.84%（门禁实测）；删除每函数假 `N_FUNC`/`N_BLOCK`/`fx` 壳只减不增，但条目/访问器可能小幅增加静态/堆；按 `selfhost_heap.py` + `heap_phase_probe.py` 实测入账，红线 60% 不变 |
+| 1 C 侧产物不变 | **实测成立（`a943feb`）** | 仅 `cc/cc.c` 内部函数表迁移；HIR 文本格式与节点发射器不改；`hir_dual` 1144/0、`hir_general_c` 231/0、`cpp_ir_dual` 2057/0、`x1_preflight` 513/513；diffid 输入 53 / 接受 52 / 目标对象 52/52、不同 0 / 最终链接 4/4、ASan/UBSan 0；L3 固定点 PASS；全量 280/280（903.0s） |
+| 2 堆不越线 | **实测在红线内（`a943feb`）** | 全量门禁 `selfhost_heap` 17/0 峰值 **19,745,505 = 39.28%**（隔离 worktree `push_w24d`；较 ①b 19,458,837 +286,668，仍 <60% 红线）；`N_FUNC`/`N_BLOCK` 假 AST 壳删除，SymFn 表/访问器带来的增量入账 |
 | 3 合自举子集 | 设计满足 | 纯 ISO C、无变长数组、无二元位运算、不引自举链接单元外符号、函数 ≤500 行 |
 | 4 有生产者也有消费者 | 不适用（无新节点）；现有双轨已测 | HIR 文本生产者 `cpp/c`、HIR 节点/契约与消费者发射器不改；仅 `cc/cc.c` 内部函数表迁移，现有生产者—消费者双轨锁见判据 1 |
 | 5 不新增第二套语义 | 设计满足 | 不改类型转换、布局、帧槽与发射器；只改函数表容器与分派 |
-| 6 带回归护栏 | 方案绑定，未落地 | 扩 `tests/hir_backend_purity_lock.py` 或新增边界锁：`hirl_endfunc`/`gen_func_hir`/`HirlRec` 0 `Node*`；HIR 准入/降低白名单只降不升；`--red` 注入必红；沿用双轨/负例/变异锁 |
+| 6 带回归护栏 | **已落地** | `tests/hir_ast_boundary_lock.py` 3/0（`--red` 6/0）；30 函数/42 次 + 6 原型允许表逐条 `RFC-M4-04 boundary:` 理由注释、`hirl_endfunc`/`gen_func_hir`/`HirlRec` 0 AST `Node*`、允许表只减不增；双轨/负例/变异锁沿用 |
 
 ## 五、替代路径
 
@@ -86,3 +86,4 @@ W2.4-①b 已把 HIR 准入/降低族的 `expr_type_adt` 迁到 AST 预标注（
 | 2026-12-22 | 草案（待复核） | W2.4-①c 前置：不改 HIR ABI / `cc/hir.h` / HIR 1 文本格式，仅内部符号表边界迁移 | —— |
 | 2026-12-22 | **受理（用户批准）**：按草案推进 ①c；约束 = 30 函数/42 次 + 6 原型边界允许表逐条注释理由；「不改 ABI」是承诺（需要改须另立 RFC） | 不改外部接口、装载器去假 AST、允许表棘轮 | `a943feb` |
 | 2026-12-22 | **实现落地**：`SymFn` 表+访问器（HIR 条目用 `hr_ix` 索引，修 HIR_RECS 扩容搬移指针的 ASan UAF）；`hirl_endfunc` 去 `N_FUNC/N_BLOCK`、`gen_func_hir(HirlRec*)`、删除 `HirlRec.fnode`、`lower_function_now(int)`；30+6 函数逐条 `RFC-M4-04 boundary:` 注释；`tests/hir_ast_boundary_lock.py` 3/0（`--red` 6/0） | 字典式函数表无假 AST；不改 `cc/hir.h`/HIR 1/ABI；准入/降低 AST 边界只减不增 | `a943feb` |
+| 2026-12-22 | **终验通过**：隔离 worktree `push_w24d @a943feb` 全量 **280/280 PASS（903.0s）**、`selfhost_heap` 19,745,505 = 39.28%、L3 固定点 PASS；diffid 52/52+4/4、ASan/UBSan 0；`hir_ast_boundary_lock`/`hir_backend_purity_lock`/`hir_type_annot_lock` 全绿 | 不改 ABI 承诺兑现；堆在红线内 | `a943feb` |

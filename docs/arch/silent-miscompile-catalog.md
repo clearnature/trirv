@@ -56,8 +56,8 @@ diffid/L3 或源码审计锚。只看「测试全绿」不等于无静默错编�
 | `DEF-TRVO-PARAM-01`、`DEF-ALND-01`、`DEF-PARAM-01` | 固定表/导入形参越界静默丢条或编译器越界写 | `cc_trvo_param.py`、`cc_alnd.py`、`cc_param.py`；定长表生命周期页 |
 | TRVO 局部标签（本轮 G-M3-1 暴露） | 转发闭包 `_X<seq>_<n>` 再导入撞名；用户 `goto` 标签（musl `tail:`）跨单元重名 | 修 `162477f`；`tvo_relabel`/`tvo_ulabel_rename` + `trvo_e2e` 36/0、`cc_trvo_link` 57/0、`cc_fn_addr_static` 56/0 |
 
-补充：上述 C 前端/源码缺陷的当前总验收由 **278/278 隔离全量门禁**（`push_w24c @ce3325e`，917.6s）与
-`diffid` 52/52 + 4/4（ASan/UBSan 0，`e09a60e`）、L3 stage2 固定点覆盖；详见 `docs/PUSH-SEGMENT-49.md` 与账本 257。
+补充：上述 C 前端/源码缺陷的当前总验收由 **280/280 隔离全量门禁**（`push_w24d @a943feb`，903.0s；含 W2.4-①c
+与 BASE-A2 锁）与 `diffid` 52/52 + 4/4（ASan/UBSan 0，`a943feb`）、L3 stage2 固定点覆盖；详见 `docs/PUSH-SEGMENT-50.md` 与账本 259。
 （前一段 W2.4 尾账基线 277/277 见 `docs/PUSH-SEGMENT-48.md` 与账本 256。）
 
 ## 4. 仍在册的降级 / 未清项（不误报为「已解决」）
@@ -91,7 +91,7 @@ diffid/L3 或源码审计锚。只看「测试全绿」不等于无静默错编�
 
 | 声明 | 语料 / 范围 | 证据命令 / 产物 | 最近实测 |
 |---|---|---|---|
-| 全量门禁 | 仓库登记 278 套 | `python3 tests/run_all_tests.py --jobs 4`；日志 `tmp/push-full-20261222-w24c.log` | 278/278 PASS，917.6s（`push_w24c @ce3325e`）；`selfhost_heap` 17/0 峰值 19,458,837 = 38.71%；W4.1 16/0；L3 固定点 PASS |
+| 全量门禁 | 仓库登记 280 套 | `python3 tests/run_all_tests.py --jobs 4`；日志 `tmp/push-full-20261222-w24d.log` | 280/280 PASS，903.0s（`push_w24d @a943feb`）；`selfhost_heap` 17/0 峰值 19,745,505 = 39.28%；W4.1 16/0；L3 固定点 PASS |
 | 差分恒等 | `tools/diffid.py` 目标/链接/ASan | `tmp/check_diffid` 产物（见段 49） | 输入 53 / 接受 52（拒 1），目标 52/52、链接 4/4、ASan/UBSan 0（`e09a60e`） |
 | C 前端 IR 覆盖（一般 C） | `tests/corpus` / `tests/matrix` / `cc/*.c` / `cpp/c/*.c`，128 文件 | `tools/hir_fallback_survey.py --sites`（`tmp/w24/b0_survey.json`）；`tests/hir_general_c.py` | 门禁 W1.6 输出 2,220/2,326；B0 只读盘点 2,318 函数 / IR 2,211 = 95.4% / 回退 107（两处扫掠口径不同，均按各自输出） |
 | C++ 直出 IR | 77 条正例 C++ 语料 | `tests/cpp_ir_dual.py` | 2057/0；按整文件 57/77 = 74.0%（去异常 57/60 = 95.0%；见 [m3-m4-completion-audit](m3-m4-completion-audit.md) §二） |
