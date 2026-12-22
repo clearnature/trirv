@@ -7,8 +7,8 @@
 `tmp/x1gateneg/`（`audit_ctype.py`、`audit_x1files.py`、`audit_chir_cov.py`、`audit_pydeps.py`、`audit_hd/`）。
 
 > **验证口径（BASE-A3，2026-12-22）**：本页覆盖率与通过数均为**语料内已测**（分母见各行，套件/命令随行）；
-> 不表示全语言或任意输入完备。最新基线：280/280 PASS（隔离 worktree `push_w24d @a943feb`，903.0s，日志
-> `tmp/push-full-20261222-w24d.log`），`selfhost_heap` 峰值 19,745,505 = 39.28%。口径定义与证据表见
+> 不表示全语言或任意输入完备。最新基线：281/281 PASS（隔离 worktree `push_w51b @363556e`，933.9s，日志
+> `tmp/push-full-20261222-w51b.log`），`selfhost_heap` 峰值 19,110,384 = 38.02%。口径定义与证据表见
 > [`silent-miscompile-catalog.md`](silent-miscompile-catalog.md) §6。
 
 ## 一、结论
@@ -308,12 +308,15 @@ C 前端的 IR 路径本身是**选择启用**的（`cc/cc.c` 的判据是 `gete
 > **2026-12-22 用户裁决 W5.1 范围收缩为 token 段内存治理**——硬门 token 15.67M→≤5M、峰值≤40%，过不了不启动
 > W5.2/W5.3。W5-2 host `tricpp`/`trirv_cc` RSS 基线 max 2,179,072 / 2,883,584 B、最大降级 C guest 峰值 3.04%。
 > 只读、未改代码、未跑全量；详见 [`w5-merge-wall-measurement.md`](w5-merge-wall-measurement.md) 与 RFC W4.1 §十二。
+> **W5.1 实现+终验（2026-12-22，`fd9325a` + W4.1 探针适配 `363556e`）**：token 段 **2 段=368,640 tryte ≤5M PASS**；
+> 总峰值 **23,269,869 = 46.29% >40% FAIL**（旧 50.86%，−4.57 点）；全量 **281/281 PASS（933.9s）**、diffid
+> 52/52+4/4 ASan0、L3 固定点 PASS；正常自编译峰值 19,110,384=38.02%；**不宣称 W5.1 完成、不启动 W5.2/W5.3**，待裁决。
 > **不等于 Wave 5 已开工。**
 
 ### Wave 5 · 真·源码层前端合流（M5 主线；前置：W4.1 方案通过且单跑峰值显著压低于 46.1%）
 
 | ID | 原子任务（依赖） | 产出 / 验收证据 | 停下条件 | 状态 |
 |---|---|---|---|---|
-| W5.1 | **token 段内存治理（范围按 W5-1 实测收缩；用户 2026-12-22 裁决）** | 377K 输入 token 段 15.67M → **≤5M**、总峰值 → **≤40%**；只读盘点 [`w5.1-token-segment-recon.md`](w5.1-token-segment-recon.md) + 实现/实测（lazy lex：`tok_at`→`lex_more`、`SEG_LIVE_PEAK` 2 段=368,640 tryte **PASS**；总峰值 23,269,869=**46.29%**，旧 50.86% −4.57 点 **FAIL ≤40%**）；`w51_token_stream.py` 8/0（`--red` 11/0） | 过不了不启动 W5.2/W5.3 | **部分达标（2026-12-22，待裁决）**：token 判据过；总峰值未达（postasm 记录/prog 主导，`seg=0`），W5.2/W5.3 未启动 |
+| W5.1 | **token 段内存治理（范围按 W5-1 实测收缩；用户 2026-12-22 裁决）** | 377K 输入 token 段 15.67M → **≤5M**、总峰值 → **≤40%**；只读盘点 [`w5.1-token-segment-recon.md`](w5.1-token-segment-recon.md) + 实现/实测（lazy lex：`tok_at`→`lex_more`、`SEG_LIVE_PEAK` 2 段=368,640 tryte **PASS**；总峰值 23,269,869=**46.29%**，旧 50.86% −4.57 点 **FAIL ≤40%**）；`w51_token_stream.py` 8/0（`--red` 11/0） | 过不了不启动 W5.2/W5.3 | **部分达标（2026-12-22，待裁决）**：token 判据过；总峰值未达（postasm 记录/prog 主导，`seg=0`）；全量 281/281（933.9s，W4.1 探针适配后）、diffid 52/52+4/4 ASan0；W5.2/W5.3 未启动 |
 | W5.2 | 统一词法 / 预处理 / 诊断层（W5.1） | `cpp/c`（47 文件 14,689 行）与 `cc/cc.c` 的共享前端基础设施合流，保持 `TypeKind`（33 值）末尾追加约定；单套词法 / 诊断过双语全量回归 + 堆 ≤ 48% | 堆撞 48.5% 或行为偏移 | 未开始 |
 | W5.3 | 合并 sema / parser 模式分派（W5.2） | 单入口按 C / C++ 模式分派，退役独立 `tricpp` 双份壳，完成自举与 M5 终验；全量 246+ 套 0 FAIL + 自举 L3 固定点 + 堆 ≤ 48.5% | 任一红锁 / 固定点失败即回滚 | 未开始 |

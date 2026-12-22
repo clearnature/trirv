@@ -1,6 +1,6 @@
 # W5-1～W5-4 合并规模堆只读实测（2026-12-22）
 
-状态：**只读实测报告**（隔离 worktree `tmp/routeb/step9/w51 @ c0e7561`；不改 `cc/cc.c`、不跑全量门禁、不把实测值当已修）。
+状态：**W5-1～W5-4 只读实测（固定提交 `c0e7561`）+ 末尾 W5.1 实现后重测（2026-12-22，当前 lazy-lex 编译器）**。原只读口径不改 `cc/cc.c`、不跑全量门禁；W5.1 重测结论：token 段 **368,640 tryte PASS（≤5M）**、总峰值 **23,269,869 = 46.29% FAIL（≤40%，旧 50.86%，−4.57 点）**，W5.2/W5.3 未启动。
 口径：`docs/arch/silent-miscompile-catalog.md` §6「语料内已测」；单位 tryte，容量 `50,266,112`（VM 常量现读）。
 
 > **2026-12-22 用户裁决（W5-1 发现入档）**：377K token 实测 **50.86% 撞 50% 硬红线**（此前 ~46% 的估算作废）；
@@ -121,3 +121,5 @@ python3 tools/heap_phase_probe.py --src-root tmp/w51/variant377 --tag w51_377 --
   `assemble_all` 的 prog/标签表等（W4.1 未覆盖的 postasm 增量为：parse 19.65M → concat 21.20M → postasm 23.27M）。
 - **结论**：token 段判据过，总峰值判据不过；按用户 2026-12-22 硬门**不启动 W5.2/W5.3**、不宣称 W5.1 完成；
   是否把 postasm/记录/prog 内存纳入下一小批待用户裁决。
+- 终验：隔离 worktree `push_w51b @363556e` 全量 **281/281 PASS（933.9s）**、正常自编译 `selfhost_heap` 17/0 峰值
+  **19,110,384 = 38.02%**、L3 固定点 PASS、`selfhost_std_lock` 217/0；W4.1 探针适配后 16/0（见 recon §5）。

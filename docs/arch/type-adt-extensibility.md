@@ -21,7 +21,7 @@
 - C/C++ 共享 / 对外的字符串桥只有声明期使用：`type_from_string` / `type_to_string` 是桥，不是值语义来源；
   HIR 侧的值类型、转换、布局由 `cc/hir.h` 的 `HirConv`/`hir_conv_classify` 与 `typed-hir.md` 规定。
 - 验证基线：`cc/type` 白盒与三列锁（`tests/type_coverage.py`）、`tests/cc_hir_verify_lock.py`、
-  `tests/abi_lock.py` 40/0；当前 `trirv_cc` 全量门禁 280 套（2026-12-22 隔离 worktree `push_w24d @a943feb`，`tmp/push-full-20261222-w24d.log`）。
+  `tests/abi_lock.py` 40/0；当前 `trirv_cc` 全量门禁 281 套（2026-12-22 隔离 worktree `push_w51b @363556e`，`tmp/push-full-20261222-w51b.log`）。
 
 ## 三、未来扩种类的程序（若 RF-3/TSP 需要时）
 
