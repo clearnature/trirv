@@ -94,7 +94,7 @@ W4.1 探针适配与 W2.4-①c/BASE-A2 锁）与 `diffid` 52/52 + 4/4（ASan/UBS
 | 全量门禁 | 仓库登记 281 套 | `python3 tests/run_all_tests.py --jobs 4`；日志 `tmp/push-full-20261222-w51b.log` | 281/281 PASS，933.9s（`push_w51b @363556e`）；`selfhost_heap` 17/0 峰值 19,110,384 = 38.02%；W4.1 16/0；L3 固定点 PASS |
 | 差分恒等 | `tools/diffid.py` 目标/链接/ASan | `tmp/check_diffid` 产物（见段 49） | 输入 53 / 接受 52（拒 1），目标 52/52、链接 4/4、ASan/UBSan 0（`e09a60e`） |
 | C 前端 IR 覆盖（一般 C） | `tests/corpus` / `tests/matrix` / `cc/*.c` / `cpp/c/*.c`，128 文件 | `tools/hir_fallback_survey.py --sites`（`tmp/w24/b0_survey.json`）；`tests/hir_general_c.py` | 门禁 W1.6 输出 2,220/2,326；B0 只读盘点 2,318 函数 / IR 2,211 = 95.4% / 回退 107（两处扫掠口径不同，均按各自输出） |
-| C++ 直出 IR | 77 条正例 C++ 语料 | `tests/cpp_ir_dual.py` | 2057/0；按整文件 57/77 = 74.0%（去异常 57/60 = 95.0%；见 [m3-m4-completion-audit](m3-m4-completion-audit.md) §二） |
+| C++ 直出 IR | 77 条正例 C++ 语料 | `tests/cpp_ir_dual.py` | 2095/0（2026-12-22 W3.3）；按整文件 60/77 = 77.9%（去异常 60/60 = 100%；见 [m3-m4-completion-audit](m3-m4-completion-audit.md) §二、[w3.3-non-eh-corpus-closure](w3.3-non-eh-corpus-closure.md)） |
 | C 前端 IR 消费降级 C | 77 份降级 C / 513 函数 | `tools/x1_preflight.py` | 513/513，两轨不等 0 |
 | 自举固定点 | `cc/cc.c` stage1→stage2 | L3 / 隔离门禁 | stage2 与 stage1 逐字节一致；hermetic 默认关 |
 | C11/C23 目标集 | `tests/c11_c23_cc.py`（trirv_cc 列） | 同上 | 门禁内通过；历史记录 40 PASS / 0 FAIL / 0 XFAIL（2026-12-20；以现跑为准） |

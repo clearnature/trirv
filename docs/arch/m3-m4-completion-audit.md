@@ -25,7 +25,7 @@
 
 | 口径 | 分母 | 读数（`cac846e`） | 说明 |
 |---|---|---|---|
-| **(a) C++ 直出 IR**（`TRV_CPP_IR=1`，生产者 `tricpp`） | 77 条正例 C++ 语料，按整文件 | **57 / 77 = 74.0%**（去异常 57 / 60 = 95.0%） | 不降 20 份 = 带异常处理的 TU 17 份（RFC-M4-01 已受理未实现）+ `test23`（从严门禁：聚合体赋值）+ `test29`（拷贝构造初始化）+ `test77`（成员 / 基类子对象初始化）。来源：`tests/cpp_ir_dual.py` 全语料扫描（模块集 44 + 楔子 1 + 扫描 12）与逐文件探针一致 |
+| **(a) C++ 直出 IR**（`TRV_CPP_IR=1`，生产者 `tricpp`） | 77 条正例 C++ 语料，按整文件 | **60 / 77 = 77.9%**（去异常 **60 / 60 = 100%**；2026-12-22 W3.3 后） | 不降 17 份 = 带异常处理的 TU 17 份（RFC-M4-01 已受理未实现，路径 B 豁免到 M5）。`test23`/`test29`/`test77` 已由 W3.3 迁入模块集（见 [`w3.3-non-eh-corpus-closure.md`](w3.3-non-eh-corpus-closure.md)）；来源：`tests/cpp_ir_dual.py` 全语料扫描（模块集 47 + 楔子 1 + 扫描 12）与逐文件探针一致 |
 | **(b) C 前端 IR 路径消费降级 C**（`TRV_HIR_EXPR=1`） | 77 份 C++ 降级出来的 C，共 513 个函数 | **513 / 513 = 100.0%** | 两轨不等 0；回退分类各切片余量 0。来源：`tools/x1_preflight.py`、`tools/x1_fallback_classify.py`。测的是合成出来的降级 C，代表不了一般 C 程序 |
 | **(c) C 前端 IR 路径消费一般 C**（`TRV_HIR_EXPR=1`） | `tests/corpus` / `tests/matrix` / `cc/*.c` / `cpp/c/*.c`，按对象文件、自举包含路径 | **606 / 2,006 = 30.2%** | 开启后 106 份可编文件：100 份两轨逐字节相同、**5 份不同、1 份段错误**（§六） |
 
@@ -41,7 +41,7 @@ C 前端的 IR 路径本身是**选择启用**的（`cc/cc.c` 的判据是 `gete
 | X0 覆盖率 | 已合流（`8b35678`） | 完成 |
 | 退出闸门：130 条语料降级 C 与 Golden 字节恒等 | `routeb_golden` 20/0、cport lower 77/0（`1ba5d33` 的定向链） | 成立 |
 | 退出闸门：L1 / L2 自译全绿 | `selfhost_build` PASS、`selfhost_l2_tcc` 77/53/0 | 成立 |
-| 试验轨 X1 | 口径 (a) 57 / 77；T2-b-3、T2-b-4 未做 | 进行中 |
+| 试验轨 X1 | 口径 (a) 60 / 77（非异常 60/60）；T2-b-3 完成；T2-b-4 未做 | 进行中 |
 | X2 分级开闸 | 未开始 | 未做 |
 | W4 退役 `cpp/src` | 目录仍在（7 个模块 6,292 行）+ `transpiler.py`（58 行）；活依赖清单见 [`M4-W4-PREASSESS.md`](../M4-W4-PREASSESS.md) §六 | 未做 |
 | M4 未完成清单 | [`M4-pending.md`](../M4-pending.md) 25 行里 11 行已转 M3，仍归 M4 的 14 行 0 销项 | 未做 |
@@ -288,7 +288,7 @@ C 前端的 IR 路径本身是**选择启用**的（`cc/cc.c` 的判据是 `gete
 |---|---|---|---|---|
 | W3.1 | `T2-b-3` 虚根布局提案（W1.6） | 只读 ≤ 1 页：对比 vbptr / vbtable 放法、9-tryte 对齐、VTT 切表序、预计净增行与堆增量；方案 A / B 对比 + 堆预算表 | **用户裁决卡点**（拍板后才开工） | **已裁决方案 A（2026-12-22）**：cfront 式前缀虚根（偏移 18）；详细设计 [`t2b3-vroot-layout.md`](t2b3-vroot-layout.md)；实现待 W3.2（红锁先行） |
 | W3.2 | `T2-b-3` 与 `T2-b-4` 实施（W3.1） | 模式 0 定布局 → 红锁（未修 `ir=0` 必红）→ X1″ 逐字节镜像，独立分批；黄金 + `cpp_ir_dual` 全绿、diffid / L3 / 堆 ≤ 100k 每片 | 需 RFC-M4-04 或堆撞 48% | **T2-b-3（虚根）完成（2026-12-22）**：方案 A 前缀头 0/9/18；红锁 `tests/t2b3_vroot.py` 基线 18/27 → **45/0**（6 例三面同值 + X1″ 逐字节 + test28/31 兼容 + 布局断言）；`cpp_mode0_golden` 793/0、`cpp_ir_dual` 2062/0、`x1_preflight` 513/513、`selfhost_build`/`l2` PASS；`cpp/c` 净 +85 行，不改 cc.c/ABI/HIR 节点；见 [`t2b3-vroot-layout.md`](t2b3-vroot-layout.md) §6。**T2-b-4（右值源）未做** |
-| W3.3 | 非异常最后 3 份语料收口（W3.2） | 分别补 `test23`（聚合体赋值）、`test29`（拷贝构造初始化）、`test77`（成员 / 基类子对象初始化）；非异常达 60 / 60，整文件直出 57 / 77 → 60 / 77 | 任一例牵涉异常 / 未定布局 | 未开始 |
+| W3.3 | 非异常最后 3 份语料收口（W3.2） | 分别补 `test23`（聚合体赋值）、`test29`（拷贝构造初始化）、`test77`（成员 / 基类子对象初始化）；非异常达 60 / 60，整文件直出 57 / 77 → 60 / 77 | 任一例牵涉异常 / 未定布局 | **完成（2026-12-22）**：`cpp_ir_dual` **2095/0**（模块 48 文件 / 267 函数 / 4674 节点，test23/29/77 两轨逐字节 + HIRFN 全 1）；`cpp_ir_gate_negative` 110/0（XFAIL 1，`--red` 142/0）、`cpp_mode0_golden` 793/0、`x1_preflight` 513/513；`--hir` 放开单子节点 `BIN sub=-2` + T1 校验规则；见 [`w3.3-non-eh-corpus-closure.md`](w3.3-non-eh-corpus-closure.md) |
 | W3.4 | `RFC-M4-01`（17 份异常 TU）裁决（W3.3） | 只读成本账：路径 A（本阶段实现异常 IR）对路径 B（`X2` 分级豁免后置，非异常先去 cfront）；堆 / 行 / ABI 影响估算 + 建议 | **用户裁决卡点** | **已裁决路径 B（2026-12-22）**：17 份异常 TU 暂时豁免到 M5（`M4-pending` 保持待做），非异常先推进 W3.3→W3.6→W3.7→W3.8；成本账 [`w3.4-rfc-m4-01-eh-path-ab.md`](w3.4-rfc-m4-01-eh-path-ab.md) |
 | W3.5 | `EH` 小批（条件解锁） | `DEF-EH-CATCH-POLY-01` / `OFFSET-01`；须先提交宿主 `g++` / `clang++` 对照证明冻结 Python oracle 写错；只读证伪，最小复现 + 精确 diff 边界（仅 matching helper） | 未证伪前永久挂起 | 挂起（需先宿主 g++/clang++ 证伪冻结 Python oracle） |
 | W3.6 | `W4` 活对照依赖解耦（W0.2） | 清点约 20 处引用，迁出 `selfhost_l2.py`、`selfhost_l2_tcc.py`、`cpp_frontend_e2e.py`（并核 `cpp_cport_e2e.py`、`tools/gate_diff.sh`），改为冻结期望或 C 前端自举产物；`git grep transpiler.py` 仅剩说明性历史记录 + 全量套件 PASS | 发现未登记活调用者即停报 | 未开始 |
