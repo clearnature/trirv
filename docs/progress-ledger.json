@@ -6464,6 +6464,11 @@
    "log": "tmp/push-full-20261222-w24b.log",
    "note": "首拍 push_w24 @7748a06 272/277（5 FAIL：TRVO 局部标签重名 4 + 账本 1）；162477f 根修 + 账本补条后复跑全绿"
   },
+  "push": {
+   "remote_sha": "a6aeeae",
+   "time": "2026-12-22 10:49:22 +0800",
+   "scope": "2fe0435..a6aeeae origin/cpp-frontend：W2.4 尾账批（F4/F5、G-M3-1、③a/③b/③c、①a/①b/①c 锁与审计、TRVO 标签修复、KC/TSP 文档）"
+  },
   "decision": "用户 2026-12-22 裁决：W2.4 尾账清零（F4 类型关口、F5 ABI 记账、G-M3-1 Pass 前置/后置校验、③a/③b 槽 walker 合遍、③c emitf 收口、①b/①c 发射器纯度锁）；全量失败必须根因修复，不以 ignored-return 掩盖。"
  }
  ]
