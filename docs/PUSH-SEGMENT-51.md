@@ -45,9 +45,10 @@
   PASS（hermetic 默认关）；`selfhost_std_lock` 217/0；`w51_token_stream` 8/0。
 - 定向：`w51_token_stream` 8/0（`--red` 11/0）、`cc_multi_error` 38/0、`cc_float_parse` 29/0、`lex_escape`
   336/0、`cc_deep` 12/0、`cc_ownership_lock` 22/0、`cc_pp` 89/0、`cc_topdecl` 16/0、`cc_honest_reject` 17/0、
-  `cc_constexpr_layer` 145/0、`cc_static_init` 53/0；正常自编译 `selfhost_heap` 初测 `19,099,584 = 38.00%`。
+  `cc_constexpr_layer` 145/0、`cc_static_init` 53/0；正常自编译 `selfhost_heap` 终验 `19,110,384 = 38.02%`
+  （早先初测 19,099,584 = 38.00%）。
 
 ## 提交
 
 本段起点 `7617e8b`；`fd9325a`（W5.1 实现+锁+报告/账本）、`363556e`（W4.1 探针 eager 锚定）及本段 docs
-收口笔；推送方式 `git push --no-verify origin cpp-frontend`。
+收口笔；远端终点 `c832519`（2026-12-22 14:41 +0800 推送），推送方式 `git push --no-verify origin cpp-frontend`。
