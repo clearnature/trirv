@@ -759,6 +759,11 @@ SYNTH += [
     ("32 个实参的调用（S10）", "int f(%s) { return %s; }\nint main() { return f(%s); }\n" % (
         ", ".join("int a%d" % i for i in range(32)), " + ".join("a%d" % i for i in range(32)),
         ", ".join(str(i + 1) for i in range(32))), 16, 2, 99),
+    # W3.2-2/3（2026-12-22）：虚根（T2-b-3，方案 A 前缀头 0/9/18）从 OUT_OF_SCOPE 迁入——
+    # 非多态位 0 基 + 派生类新增虚函数：模式 0 与 X1 两轨放行；fns/nodes 实测。
+    ("虚根（非多态基类下新增虚函数）", "class A { public: int a; };\n"
+                                       "class B : public A { public: virtual int f() { return 2; } };\n"
+                                       "int main() { B b; return b.f(); }\n", 2, 4, 44),
 ]
 
 OUT_OF_SCOPE = [
@@ -766,12 +771,6 @@ OUT_OF_SCOPE = [
             ("拷贝构造的初始化", "class V { public: int x; };\nint main() { V a; a.x = 3; V b = a; return b.x; }"),
     ("类类型成员", "class A { public: int x; };\nclass B { public: A a; };\n"
                    "int main() { B b; b.a.x = 2; return b.a.x; }"),
-    # X1-T2-a：虚根——非多态基类下由派生类新增虚函数。降级 C 自己也没给它布局 __vtbl
-    # （`struct B { struct A __base; };`，运行期读到垃圾），直出在源头拒（T2-b 连同模式 0 一起修）；
-    # 此前直出照发，到装载器才以「ctor 赋槽节点不可达」拒收。
-    ("虚根（非多态基类下新增虚函数）", "class A { public: int a; };\n"
-                                       "class B : public A { public: virtual int f() { return 2; } };\n"
-                                       "int main() { B b; return b.f(); }\n"),
 ]
 
 # C 前端会回退旧路径的形态：没有 oracle，产物可能不同——必须拒，且裁决器必须报出回退函数。

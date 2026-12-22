@@ -1,6 +1,6 @@
 # T2-b-3 虚根布局详细设计（方案 A：cfront 式前缀虚根）
 
-状态：**2026-12-22 用户批准方案 A 后的详细设计（只读设计稿；未改代码）** ｜ 范围：`DEF-VROOT-01` / 覆盖矩阵 #10
+状态：**2026-12-22 方案 A 已落地并验证（W3.2-1 红锁 → W3.2-2 模式 0 → W3.2-3 X1 镜像 → W3.2-4 门禁）** ｜ 范围：`DEF-VROOT-01` / 覆盖矩阵 #10
 ｜ 关联：[`w3.1-t2b3-vroot-layout-proposal.md`](w3.1-t2b3-vroot-layout-proposal.md)、[`x1-t2b-recon.md`](x1-t2b-recon.md) §五
 
 ## 1. 布局契约（写死）
@@ -64,4 +64,28 @@ struct B {
 
 - 不做多基/嵌套组合虚根的额外新布局（仅单链位 0 基首批；触发则另盘）。
 - 不做 Itanium 兼容、不改 `abi/abi.json`、不加 HIR 节点；若需通知 M4 侧另立 RFC。
-- 本页只读设计，不实现、不宣称 T2-b-3 已修；实现需按 §4 红锁先行，由 `cpp/c` 批落地。
+- 本页 §1–4 为 2026-12-22 方案 A 设计；实现已完成，结果见 §6（不改 `abi/abi.json`、不加 HIR 节点）。
+
+## 6. W3.2 实现结果（2026-12-22）
+
+- **红锁**：`tests/t2b3_vroot.py` 动代码前基线 **18 PASS / 27 FAIL**（mode 0 读垃圾 + X1 源头拒）；
+  实现后 **45 PASS / 0 FAIL**：6 个虚根例 ×（mode 0 VM / X1 VM / 宿主 clang++ / 宿主降级 C / X1″ 两轨 `.trv` 逐字节）
+  + 偏移 18 字段序/偏移/尺寸与 X1 `STRUCT B` 断言 + test28/test31 既有降级 C SHA-256 逐字节兼容与两轨 VM。
+  额外手测（不进套件）：虚根下行 `dynamic_cast<C*>`、基类带参构造链，两轨均 exit 正确且逐字节相同。
+- **代码面**：13 个 `cpp/c` 文件，净 **+85 行**（+140/−55；无新 HIR 节点/ABI/`abi/abi.json`/`cc/cc.c` 改动）。
+  - 共享判定：`sema_vroot_of`（位 0 单链上首个多态类；多基链保持旧 `l_root_of` 口径）、`sema_vroot_head`
+    （仅在 `nvslots>0` 且无多态基的单链类加 18 头）、`sema_path_shifted`（下标全 0 但跨虚根头也判定为有偏移）。
+  - 模式 0：`class_size_r` / `decl_class` / `l_ctor_vset` 用同一 `sema_vroot_head`；`class_size_r` 与
+    `l_ctor_vset` 给虚根加 `__vtbl`@0 / `__owner`@9；基接收者（构造、析构、继承成员/方法、`this`、上转、dynamic_cast owner）
+    改走带起点的偏移判定与 `__base` 字段（基 0 在 18，仍生成 `&this_->__base`）。`sema_note_upcast` 对虚根路径记 up 注记。
+  - X1：`ir_struct_fields` / `ir_own_start` / `ir_base_off` / `ir_struct_size` 与 `sema_vroot_head` 同账；
+    `ir_subobj` / `ir_member_base` / `ir_recv_hop_to` / `ir_recv` 改 `sema_path_shifted`；`ir_ctor_vset` 虚根块、
+    基构造实参、`ir_emit_dtor_fn` 基析构实参按偏移镜像；`ir_class` 撤虚根拒收（保留位 0 非虚多基的附加表覆盖判据）。
+  - 测试：`tests/cpp_ir_dual.py` 虚根例由 `OUT_OF_SCOPE` 迁入 `SYNTH`（fns=4/nodes=44）；`tests/run_all_tests.py`
+    登记 `t2b3_vroot.py`；`tools/prod_handwritten_scan.py` 同步审核表（删除已由 `ir_member_base` 取代的 CONV 条目）。
+- **门禁实测**：`t2b3_vroot` 45/0；`cpp_mode0_golden` 793/0（134 例）；`cpp_ir_dual` 2062/0；
+  `x1_preflight` 77 文件 513/513（两轨不等 0、回退 0）；`cpp_cport_lower` 77/0 + 53 反例、`cpp_cport_e2e` 76/0；
+  `cpp_ir_gate_negative` 110/0（XFAIL 1）；`prod_handwritten_scan` 全部手搓点有审核；`selfhost_build` PASS；
+  `selfhost_l2` 77 正例/53 反例 0 FAIL；`selfhost_std_lock` 217/0；`script_paths` 18/0。
+  `cc/cc.c` 未改，`selfhost_heap` 保持 W5.1b-3 的 15,945,453 = 31.72%（不重跑该项）。
+- **边界**：仅兑现单链位 0 基；多基/嵌套组合虚根另盘。T2-b-4（dynamic_cast 右值源）仍未做，不宣称 W3.2 全项完成。
