@@ -10719,6 +10719,92 @@ static Type *expr_type_adt(Node*n){
     if(CG.TY_ANNOT) n->ty=t;
     return t;
 }
+/* W2.4-①b：AST 类型预标注阶段（HIR 前端准入/降低的显式输入契约）。
+ * 在 gen_func 进入 IR 路径前、CG.TY_ANNOT=1 的窗口内走一遍语句/表达式树，按词法作用域把每个
+ * 表达式节点的权威类型写进已有 Node.ty 槽；此后 HIR 准入/降低族只读 ast_node_ty，不再各自
+ * 调 expr_type_adt。作用域切换与 gen_stmt/collect_decls 同律（块/switch/for），故结果与原惰性
+ * 计算同源；HIR/发射器 ABI 不变（不增字段、不改 HirNode）。 */
+static void ast_annot_stmt(Node *n, int scope);
+static void ast_annot_expr(Node *n, int scope){
+    int saved;
+    if(!n) return;
+    saved=CG.CUR_SCOPE; CG.CUR_SCOPE=scope;
+    if(n->k==N_ERR) n->ty=kTypeError;
+    else if(!n->ty) n->ty=expr_type_adt(n);
+    switch(n->k){
+    case N_NUM: case N_STR: case N_VAR: case N_ERR: break;
+    case N_BIN: case N_ASSIGN: case N_INDEX:
+        ast_annot_expr(n->l,scope); ast_annot_expr(n->r,scope); break;
+    case N_UN: case N_CAST: case N_DEREF: case N_ADDR: case N_SIZEOF:
+    case N_PREINC: case N_POSTINC: case N_VAARG: case N_VASTART: case N_VAEND:
+        ast_annot_expr(n->e,scope); break;
+    case N_CALL:
+        ast_annot_expr(n->e,scope);
+        if(n->cx) for(int i=0;i<n->cx->nargs;i++) ast_annot_expr(n->cx->args[i],scope);
+        break;
+    case N_MEMBER:
+        ast_annot_expr(n->l,scope); break;
+    case N_IF:
+        ast_annot_expr(n->cond,scope); ast_annot_expr(n->then,scope); ast_annot_expr(n->els,scope); break;
+    case N_INITLIST:
+        if(n->lx) for(int i=0;i<n->lx->nitems;i++) ast_annot_expr(n->lx->items[i],scope);
+        break;
+    case N_COMPOUND:
+        ast_annot_expr(n->e,scope); break;
+    default: break;
+    }
+    CG.CUR_SCOPE=saved;
+}
+static void ast_annot_stmt(Node *n, int scope){
+    int saved;
+    if(!n) return;
+    saved=CG.CUR_SCOPE;
+    if(n->k==N_BLOCK){
+        if(n->scope) scope=n->scope;
+        CG.CUR_SCOPE=scope;
+        if(n->lx) for(int i=0;i<n->lx->nitems;i++) ast_annot_stmt(n->lx->items[i],scope);
+        CG.CUR_SCOPE=saved;
+        return;
+    }
+    CG.CUR_SCOPE=scope;
+    switch(n->k){
+    case N_DECL:
+        if(n->dx){
+            for(int i=0;i<n->dx->ndecls;i++){
+                ast_annot_expr(n->dx->dinit?n->dx->dinit[i]:NULL,scope);
+                if(n->dx->dvla_dims) for(int d=0;d<n->dx->dvla_ndims[i];d++)
+                    ast_annot_expr(n->dx->dvla_dims[i][d],scope);
+            }
+        }
+        break;
+    case N_EXPR: ast_annot_expr(n->expr,scope); break;
+    case N_RETURN: ast_annot_expr(n->expr,scope); break;
+    case N_IF:
+        ast_annot_expr(n->cond,scope); ast_annot_stmt(n->then,scope); ast_annot_stmt(n->els,scope); break;
+    case N_WHILE: case N_DOWHILE:
+        ast_annot_expr(n->cond,scope); ast_annot_stmt(n->stmt,scope); break;
+    case N_FOR: {
+        int fs=n->scope?n->scope:scope;
+        CG.CUR_SCOPE=fs;
+        if(n->init){ if(n->init->k==N_DECL) ast_annot_stmt(n->init,fs); else ast_annot_expr(n->init,fs); }
+        ast_annot_expr(n->cond,fs); ast_annot_expr(n->step,fs); ast_annot_stmt(n->stmt,fs);
+        break; }
+    case N_SWITCH: {
+        int ss=n->scope?n->scope:scope;
+        ast_annot_expr(n->cond,scope);
+        if(n->lx) for(int i=0;i<n->lx->nitems;i++) ast_annot_stmt(n->lx->items[i],ss);
+        break; }
+    default: break;
+    }
+    CG.CUR_SCOPE=saved;
+}
+/* HIR 准入/降低只读缓存；annotation 阶段保证 HIR 路径看到的节点均已填 Node.ty。
+ * NULL / N_ERR 保留 expr_type_adt 的既有边界语义（NULL 操作数落 int，毒化节点返回错误类型）。 */
+static Type *ast_node_ty(Node *n){
+    if(!n) return type_basic(CX.types,TY_INT);
+    if(n->k==N_ERR) return kTypeError;
+    return n->ty;
+}
 /* U2：复数 re/im 分量是「类型视图 double、存储实为 9-tryte 整数载荷」的既有 ABI
  * （_Complex 逐分量加减走 complex_bin_into 的整数 ADD/SUB，已由 P5 契约钉死）。
  * 若把含分量的表达式当 TF45 raw 接进 F 算术，便会静默错编——复数正例实测
@@ -13276,7 +13362,7 @@ static Type *hir_call_arg_adt(Node *n,int i){
     if(!fn_is_variadic(n->s)) return NULL;
     nfx=fn_fixed_nparams(n->s);
     if(nfx<0||i<nfx) return NULL;
-    at=expr_type_adt(n->cx->args[i]);
+    at=ast_node_ty(n->cx->args[i]);
     if(!at) return NULL;
     if(type_kind(at)==TY_ARRAY) at=type_ptr(CX.types,type_base(at),0);
     return cond_arm_type(at);
@@ -13324,7 +13410,7 @@ static int hir_call_fast_ok(Node *n){
         Type *tt;
         if(strcmp(n->s,"(*target)")) return 0;
         if(!tgt||has_any_call(tgt)) return 0;
-        tt=expr_type_adt(tgt);
+        tt=ast_node_ty(tgt);
         if(tgt->k==N_DEREF&&!(tt&&type_kind(tt)==TY_PTR)){
             if(!tgt->e||!hir_expr_tree(tgt->e)) return 0;
         } else if(!hir_expr_tree(tgt)) return 0;
@@ -13419,12 +13505,12 @@ static int hir_dot_chain_ok(Node *m){
     Type *bt;
     if(!m) return 0;
     if(m->k==N_CALL){
-        Type *ct=expr_type_adt(m);
+        Type *ct=ast_node_ty(m);
         return ct&&(type_kind(ct)==TY_STRUCT||type_kind(ct)==TY_UNION)&&hir_call_fast_ok(m);
     }
     if(m->k!=N_MEMBER) return 0;
     if(m->arrow){
-        Type *BT=expr_type_adt(m->l);
+        Type *BT=ast_node_ty(m->l);
         TypeStruct *sd;
         int i;
         if(!BT||type_kind(BT)!=TY_PTR) return 0;
@@ -13450,7 +13536,7 @@ static int hir_dot_chain_ok(Node *m){
  * 与值读的 N_INDEX 判据（hir_expr_tree 内，元素须字标量）不同：取地址允许元素是字标量或聚合体
  * （struct/union）；局部数组须落栈、非 VLA/static；指针基址按值表达式判据。 */
 static int hir_index_addr_ok(Node *n){
-    Type *bt=expr_type_adt(n->l);
+    Type *bt=ast_node_ty(n->l);
     Type *et=bt?type_base(bt):NULL;
     if(!et) return 0;
     if(!(hir_scalar_word(et)||type_kind(et)==TY_STRUCT||type_kind(et)==TY_UNION
@@ -13494,8 +13580,8 @@ static int hir_expr_tree(Node *n){
          * F3-a-28 PTRINT-CAST：指针↔整数显式强转（H_CONV_PTRINT，同宽搬运——旧路径
          * eval_cast 默认分支 `int v=eval(n->e); return v;`）。F2I/I2F 仍回退。
          * F3-a-29 ARRAY-DECAY：数组源强转（数组名先退化为首地址，指针/整型目标）同样放行。 */
-        Type *to=expr_type_adt(n);
-        { Type *from=expr_type_adt(n->e);
+        Type *to=ast_node_ty(n);
+        { Type *from=ast_node_ty(n->e);
           if((to&&type_kind(to)==TY_VOID)||(from&&type_kind(from)==TY_ARRAY&&to
              &&(type_kind(to)==TY_PTR||hir_int_target(to))
              &&type_kind(to)!=TY_BOOL&&type_kind(to)!=TY_TBOOL&&type_kind(to)!=TY_CHAR
@@ -13503,15 +13589,15 @@ static int hir_expr_tree(Node *n){
              &&type_kind(to)!=TY_BITINT&&type_kind(to)!=TY_TINT2))
               return hir_expr_tree(n->e);
         }
-        int ck=hir_conv_classify(expr_type_adt(n->e),to,H_CTX_CAST);
+        int ck=hir_conv_classify(ast_node_ty(n->e),to,H_CTX_CAST);
         if((to&&type_kind(to)==TY_TINT2)||(ck!=H_CONV_NONE&&ck!=H_CONV_EXT&&ck!=H_CONV_TRUNC&&ck!=H_CONV_TRUTH
            &&ck!=H_CONV_PTRINT)) return 0;   /* W2.3：__tint2 3^20 窄化 HIR 未实现，整函数回退 */
         if(to&&type_kind(to)==TY_PTR){
             if(ck==H_CONV_NONE) return hir_expr_tree(n->e);
-            if(ck==H_CONV_PTRINT) return hir_int_target(expr_type_adt(n->e))&&hir_expr_tree(n->e);
+            if(ck==H_CONV_PTRINT) return hir_int_target(ast_node_ty(n->e))&&hir_expr_tree(n->e);
             return 0;
         }
-        if(ck==H_CONV_PTRINT) return type_kind(expr_type_adt(n->e))==TY_PTR
+        if(ck==H_CONV_PTRINT) return type_kind(ast_node_ty(n->e))==TY_PTR
                                      &&hir_int_target(to)&&hir_expr_tree(n->e);
         return hir_int_target(to)&&hir_expr_tree(n->e);
     }
@@ -13556,7 +13642,7 @@ static int hir_expr_tree(Node *n){
         if(n->e->k==N_DEREF&&n->e->e&&hir_expr_tree(n->e->e)) return 1;
         if(n->e->k==N_MEMBER){
             Node *m=n->e;
-            Type *bt=expr_type_adt(m->l);
+            Type *bt=ast_node_ty(m->l);
             TypeStruct *sd;
             int i;
             if(!m->arrow){
@@ -13584,7 +13670,7 @@ static int hir_expr_tree(Node *n){
         return n->e->k==N_INDEX&&hir_index_addr_ok(n->e);   /* W2.2-S5：&arr[i]（元素字标量或聚合体） */
     }
     if(n->k==N_DEREF){
-        Type *bt=expr_type_adt(n->e);
+        Type *bt=ast_node_ty(n->e);
         Type *ty=bt?type_base(bt):NULL;
         if(!ty) return 0;
         /* F3-a-21 顺带根修：解引用目标须字标量（double / long long 等不接）；W2.2-S8 收数组（值=首地址）。 */
@@ -13594,7 +13680,7 @@ static int hir_expr_tree(Node *n){
     if(n->k==N_INDEX){
         /* F3-a-27 INDEX：运行期下标（局部/全局数组与指针基址）读写进双轨。
          * 元素须字标量；下标为非常负常量或可降级表达式；局部数组须已落栈且非 VLA。 */
-        Type *bt=expr_type_adt(n->l);
+        Type *bt=ast_node_ty(n->l);
         Type *et=bt?type_base(bt):NULL;
         if(!et||!hir_arr_val_ok(et)) return 0;
         if(!n->r) return 0;
@@ -13618,7 +13704,7 @@ static int hir_expr_tree(Node *n){
         return hir_expr_tree(n->l);
     }
     if(n->k==N_MEMBER){
-        Type *bt=expr_type_adt(n->l);
+        Type *bt=ast_node_ty(n->l);
         if(!n->arrow){
             /* F3-a-32 MEMBER-DOT-LOCAL：点号基址是结构体对象（全局 H_SYM 或落栈局部/形参 H_FRAME）。
              * T0c-2 片 3：多级点号链（h.a.id）——基址本身是点号成员表达式时按取址语境判据递归。 */
@@ -13669,9 +13755,9 @@ static int hir_expr_tree(Node *n){
          * 按操作数类型选 SLTU / SLT（镜像 gen_brfalse），原先那条「任一操作数无符号即回退」是过期判据。 */
         Type *rt;
         if(!n->cond||!n->then||!n->els) return 0;
-        if(float_truth_ok(NULL,expr_type_adt(n->cond),NULL)
+        if(float_truth_ok(NULL,ast_node_ty(n->cond),NULL)
            ||expr_has_cx_part(n->cond)) return 0;      /* 浮点真值走 emit_ftruth，本片不镜像 */
-        rt=expr_type_adt(n);
+        rt=ast_node_ty(n);
         if(!rt||!hir_scalar_word(rt)) return 0;
         return hir_expr_tree(n->cond)&&hir_expr_tree(n->then)&&hir_expr_tree(n->els);
     }
@@ -13689,8 +13775,8 @@ static int hir_expr_tree(Node *n){
             /* F3-a 第十六片 SMALL-1：&& / || 短路。旧路径 eval_bin 的整数侧发射
              * （SLTU 真值 + 分支 + 落 0/1）逐条镜像；浮点真值（emit_ftruth）与复数
              * 本片不接，仍回退。 */
-            if(float_truth_ok(NULL,expr_type_adt(n->l),NULL)
-               ||float_truth_ok(NULL,expr_type_adt(n->r),NULL)) return 0;
+            if(float_truth_ok(NULL,ast_node_ty(n->l),NULL)
+               ||float_truth_ok(NULL,ast_node_ty(n->r),NULL)) return 0;
             if(expr_has_cx_part(n->l)||expr_has_cx_part(n->r)) return 0;
         }
         if(!strcmp(op,"*")){
@@ -13712,7 +13798,7 @@ static int hir_expr_tree(Node *n){
         if(!strcmp(op,"+")||!strcmp(op,"-")){
             /* 指针/数组参与加减：T0c-2 片 2b 起收「恰一侧指针的 ±」与「ptr-ptr 的 -」
              * （发射器三分支镜像 eval_bin）；其余组合仍拒——不静默错编。 */
-            { int lp=hir_ptr_arith(expr_type_adt(n->l)), rp=hir_ptr_arith(expr_type_adt(n->r));
+            { int lp=hir_ptr_arith(ast_node_ty(n->l)), rp=hir_ptr_arith(ast_node_ty(n->r));
               if(lp&&rp){ if(strcmp(op,"-")) return 0; }
               else if(lp!=rp){ ; }
               else { ; } }
@@ -13817,7 +13903,7 @@ static int hir_assign_stmt_ok(Node *as){
         /* F3-a 第七片：成员左值（p->x / g.x）。类型必须是 int 标量（char/bool 归 CHAR-BOOL 片）；
          * 右值不得提到基址变量——旧路径的复合赋值（p->x = p->x + 1）有专门通道（地址只求一次），
          * 本片不复制那条通道，遇到即回退。 */
-        Type *mt=expr_type_adt(as->l);
+        Type *mt=ast_node_ty(as->l);
         if(!mt||(!hir_scalar_word(mt)&&!type_is_rec_t(mt))) return 0;
         if(as->l->arrow){
             if(!hir_expr_tree(as->l->l)) return 0;              /* 基址表达式要能降级 */
@@ -13853,7 +13939,7 @@ static int hir_assign_stmt_ok(Node *as){
          * N_DEREF 分支：先求 RHS，再求地址、存）；复合赋值（解析期展开成 N_BIN 且左因子与左值
          * 同一节点，`*p += 1`）走旧路径「地址只求一次」帧槽通道，同 SMALL-2 口径仍回退。
          * ABI-1a：解引用聚合体左值 = 局部聚合体右值走整块拷贝（H_S_COPY）。 */
-        Type *lt=expr_type_adt(as->l);
+        Type *lt=ast_node_ty(as->l);
         if(!lt) return 0;
         if(type_is_rec_t(lt)){
             if(!as->l->e||!hir_expr_tree(as->l->e)) return 0;
@@ -13872,7 +13958,7 @@ static int hir_assign_stmt_ok(Node *as){
          * 镜像 eval_store 的 N_INDEX 分支：先求 RHS，再 addr_of 求下标地址、store_mem）；
          * 复合赋值（解析期展开成 N_BIN 且左因子与左值同一节点，`p[i] += 1`）走旧路径
          * 「地址只求一次」帧槽通道，同 SMALL-2 口径仍回退。 */
-        Type *lt=expr_type_adt(as->l);
+        Type *lt=ast_node_ty(as->l);
         if(!lt||(!hir_scalar_word(lt)&&!type_is_rec_t(lt))) return 0;
         if(as->r->k==N_BIN&&as->r->l==as->l&&!as->strsym) return 0;   /* W2.2-S9：复合赋值走 __cmpd 地址一次通道（须有槽） */
         if(!(type_is_rec_t(lt)?hir_index_addr_ok(as->l):hir_expr_tree(as->l))) return 0;
@@ -13925,7 +14011,7 @@ static int hir_init_list_ok(Type *adt, Node *ini){
             ok=0; break;    /* W2.3：串→标量/非指针叶子回退旧路径，让 init_str_check 报诊断 */
         }
         if(expr_has_cx_part(st.item)){ ok=0; break; }
-        { Type *it=expr_type_adt(st.item);
+        { Type *it=ast_node_ty(st.item);
           if(it&&type_is_float_t(it)){ ok=0; break; }
         }
         if(struct_of(st.adt)&&init_item_whole(st.item,st.adt)){
@@ -13989,13 +14075,13 @@ static int hir_decl_stmt_ok(Node *d){
 static int hir_incdec_mem_ok(Node *lv){
     Type *t;
     if(lv->k==N_DEREF){
-        t=expr_type_adt(lv);
+        t=ast_node_ty(lv);
         if(!t||type_is_volatile(t)) return 0;
         if(!(type_kind(t)==TY_INT||type_kind(t)==TY_CHAR||type_kind(t)==TY_PTR||hir_lint_t(t))) return 0;
         return lv->e&&hir_expr_tree(lv->e);
     }
     if(lv->k==N_INDEX){
-        t=expr_type_adt(lv);
+        t=ast_node_ty(lv);
         if(!t||type_is_volatile(t)) return 0;
         if(!(type_kind(t)==TY_INT||type_kind(t)==TY_CHAR||type_kind(t)==TY_PTR||hir_lint_t(t))) return 0;
         return hir_index_addr_ok(lv);
@@ -14022,7 +14108,7 @@ static int hir_incdec_lv_ok(Node *lv){
                  && !type_is_volatile(g->adt); }
     }
     if(lv->k==N_MEMBER){
-        Type *mt=expr_type_adt(lv);
+        Type *mt=ast_node_ty(lv);
         if(!mt||!(type_kind(mt)==TY_INT||hir_lint_t(mt))||type_is_volatile(mt)) return 0;
         if(lv->arrow){ if(!hir_expr_tree(lv->l)) return 0; }
         else {
@@ -14080,7 +14166,7 @@ static int hir_assign_val_ok(Node *as){
     Type *lt;
     if(!as||as->k!=N_ASSIGN||!as->l||!as->r) return 0;
     if(as->l->k==N_MEMBER){
-        Type *mt=expr_type_adt(as->l);
+        Type *mt=ast_node_ty(as->l);
         if(!mt||!hir_scalar_word(mt)) return 0;
         if(as->l->arrow){ if(!hir_expr_tree(as->l->l)) return 0; }
         else if(as->l->l->k==N_MEMBER){
@@ -14100,13 +14186,13 @@ static int hir_assign_val_ok(Node *as){
         return hir_expr_tree(as->r);
     }
     if(as->l->k==N_DEREF){
-        lt=expr_type_adt(as->l);
+        lt=ast_node_ty(as->l);
         if(!lt||!hir_scalar_word(lt)) return 0;
         if(!as->l->e||!hir_expr_tree(as->l->e)) return 0;
         return hir_expr_tree(as->r);
     }
     if(as->l->k==N_INDEX){
-        lt=expr_type_adt(as->l);
+        lt=ast_node_ty(as->l);
         if(!lt||!hir_scalar_word(lt)) return 0;
         if(!hir_expr_tree(as->l)) return 0;
         return hir_expr_tree(as->r);
@@ -14243,7 +14329,7 @@ static tri_wide hr_wide_of(HirWord w){
  * 数组基址（全局 H_SYM / 局部落栈 H_FRAME）与指针基址（值表达式）；下标可为非常负常量或
  * 可降级表达式。元素大小缩放与水位回退在 H_INDEX 发射里镜像 addr_of（es==1 不乘）。 */
 static HirNode *hr_index_addr(Node *lv, HirCtx *hc){
-    Type *bt=expr_type_adt(lv->l);
+    Type *bt=ast_node_ty(lv->l);
     Type *et=bt?type_base(bt):NULL;
     HirNode *base=NULL, *idx, *ix;
     HirWord w;
@@ -14289,7 +14375,7 @@ static HirNode *hr_index_addr(Node *lv, HirCtx *hc){
     if(!base) return NULL;
     if(lv->r->k==N_NUM){
         w=hr_word_of(lv->r->numw);
-        idx=hir_const(hc,expr_type_adt(lv->r),w);
+        idx=hir_const(hc,ast_node_ty(lv->r),w);
     } else idx=hr_lower(lv->r,hc);
     if(!idx) return NULL;
     ix=hir_new(hc,H_INDEX);
@@ -14327,7 +14413,7 @@ static HirNode *hir_lvalue_addr(Node *lv, HirCtx *hc){
         return loc;
     }
     if(lv->k==N_MEMBER){
-        Type *bt=expr_type_adt(lv->l), *mt=expr_type_adt(lv);
+        Type *bt=ast_node_ty(lv->l), *mt=ast_node_ty(lv);
         HirNode *base, *m, *sym;
         TypeStruct *sd;
         int off=-1,i;
@@ -14433,7 +14519,7 @@ static HirNode *hr_compound_node(Node *e, HirCtx *hc){
     nd=hir_new(hc,H_BIN);
     if(!nd) return NULL;
     nd->sub=sub; nd->a=lv; nd->b=b;
-    nd->ty=expr_type_adt(e->l);
+    nd->ty=ast_node_ty(e->l);
     nd->u.slot=e->strsym;
     return nd;
 }
@@ -14443,7 +14529,7 @@ static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
         HirNode *sn, *val; HirWord w;
         if(e->k==N_ASSIGN){
             HirNode *loc;
-            if(type_is_rec_t(expr_type_adt(e->l))){
+            if(type_is_rec_t(ast_node_ty(e->l))){
                 /* ABI-1a：聚合体拷贝赋值 → H_S_COPY(dst 地址, src 地址, ty=聚合体类型)。
                  * 镜像 eval_store 的 type_is_rec_t 分支：dst=addr_of(lv)（N_DEREF 经 rwcopy），
                  * src=addr_of(rhs)（局部聚合体 → H_FRAME 帧槽地址）。 */
@@ -14459,7 +14545,7 @@ static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
                     if(!p) return NULL;
                     b=hir_new(hc,H_BIN);
                     if(!b) return NULL;
-                    b->sub=-2; b->a=p; b->ty=type_ptr(CX.types,expr_type_adt(e->l),0);
+                    b->sub=-2; b->a=p; b->ty=type_ptr(CX.types,ast_node_ty(e->l),0);
                     dst=b;
                 } else if(e->l->k==N_INDEX||e->l->k==N_MEMBER){
                     dst=hir_lvalue_addr(e->l,hc);
@@ -14489,7 +14575,7 @@ static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
                 loc=hir_lvalue_addr(e->l,hc);    /* 局部变量或成员左值（地址） */
                 if(!loc) return NULL;
                 if(e->r->k==N_NUM){ w=hr_word_of(e->r->numw);
-                    val=hir_const(hc,expr_type_adt(e->r),w); }
+                    val=hir_const(hc,ast_node_ty(e->r),w); }
                 else val=hr_lower(e->r,hc);
                 if(!val) return NULL;             /* DEF-HIR-DROP-NULLSTMT-01：赋值右值降不下去 = 整条失败 */
                 sn=hir_stmt(hc,H_S_STORE,loc,val,NULL);
@@ -14502,7 +14588,7 @@ static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
             if(e->e->k==N_DEREF){
                 HirNode *w=hir_new(hc,H_BIN);
                 if(!w) return NULL;
-                w->sub=-2; w->a=lv; w->ty=type_ptr(CX.types,expr_type_adt(e->e),0);
+                w->sub=-2; w->a=lv; w->ty=type_ptr(CX.types,ast_node_ty(e->e),0);
                 lv=w;
             }
             sn=hir_stmt(hc,H_S_EVAL,lv,NULL,NULL);
@@ -14668,7 +14754,7 @@ static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
                 loc->u.slot=(int)(v-CG.LOC); loc->ty=v->adt;
                 if(ini->k==N_NUM){
                     w=hr_word_of(ini->numw);
-                    val=hir_const(hc,expr_type_adt(ini),w);
+                    val=hir_const(hc,ast_node_ty(ini),w);
                 } else val=hr_lower(ini,hc);
                 sn=hir_stmt(hc,H_S_STORE,loc,val,NULL);
                 if(!val||!sn) return NULL;
@@ -15997,12 +16083,12 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         snprintf(sb,sizeof(sb),"__strocc_%d",n->strsym);
         sym=hir_sym(hc,arena_strdup(&hc->pool,sb),w);
         if(!sym||!sym->u.symref||!sym->u.symref->name) return NULL;
-        sym->ty=expr_type_adt(n);
+        sym->ty=ast_node_ty(n);
         return sym;
     }
     if(n->k==N_NUM){
         HirWord w=hr_word_of(n->numw);
-        return hir_const(hc,expr_type_adt(n),w);
+        return hir_const(hc,ast_node_ty(n),w);
     }
     if(n->k==N_PREINC||n->k==N_POSTINC){
         /* RFC-M4-03：值位置 ++/-- → H_INCDEC（a=左值地址、sub=1 前置/2 后置、
@@ -16012,12 +16098,12 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         if(n->e->k==N_DEREF){
             HirNode *w=hir_new(hc,H_BIN);
             if(!w) return NULL;
-            w->sub=-2; w->a=lv; w->ty=type_ptr(CX.types,expr_type_adt(n->e),0);
+            w->sub=-2; w->a=lv; w->ty=type_ptr(CX.types,ast_node_ty(n->e),0);
             lv=w;
         }
         nd=hir_new(hc,H_INCDEC);
         if(!nd) return NULL;
-        nd->a=lv; nd->ty=expr_type_adt(n->e);
+        nd->a=lv; nd->ty=ast_node_ty(n->e);
         nd->sub=(n->k==N_POSTINC)?2:1;
         nd->u.slot=(int)n->numw;
         return nd;
@@ -16029,7 +16115,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
     if(n->k==N_ASSIGN){
         /* W2.2-S9：值位置普通赋值（`(d[i] = s[i])`、链式 `a = b = 0`）→ H_BIN sub=-7：
          * a=左值地址节点（H_LOCAL/H_SYM/H_MEMBER/H_INDEX/指针值），b=右值；ty=左值类型。 */
-        Type *lvty=expr_type_adt(n->l);
+        Type *lvty=ast_node_ty(n->l);
         HirNode *lv, *rhs, *nd;
         if(!lvty||type_is_rec_t(lvty)||!n->r) return NULL;
         lv=hir_lvalue_addr(n->l,hc);
@@ -16049,12 +16135,12 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
     }
     if(n->k==N_CAST){
         HirNode *a=hr_lower(n->e,hc);
-        Type *nt=expr_type_adt(n);
-        int kind=hir_conv_classify(expr_type_adt(n->e),nt,H_CTX_CAST);
+        Type *nt=ast_node_ty(n);
+        int kind=hir_conv_classify(ast_node_ty(n->e),nt,H_CTX_CAST);
         if(!a) return NULL;
         /* F3-a-29 ARRAY-DECAY：数组源强转按同宽搬运（H_CONV_NONE；数组已降为地址）。 */
-        if(kind==H_CONV_ILLEGAL&&n->e&&expr_type_adt(n->e)
-           &&type_kind(expr_type_adt(n->e))==TY_ARRAY)
+        if(kind==H_CONV_ILLEGAL&&n->e&&ast_node_ty(n->e)
+           &&type_kind(ast_node_ty(n->e))==TY_ARRAY)
             kind=H_CONV_NONE;
         /* W2.2-S10.5：legacy eval_cast 对目标 TY_CHAR 无条件 mod 243（包括 char 系等宽源与指针源）；
          * 分类器按表示宽只给 NONE/PTRINT，这里改落 H_CONV_TRUNC（发射器已有 mod 分支）。 */
@@ -16067,9 +16153,9 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         Type *sof=n->cx?n->cx->fty:NULL;
         int sz = sof ? (int)type_size(sof)
              : (n->e&&n->e->k==N_STR) ? n->e->slen
-             : (n->e ? (int)type_size(expr_type_adt(n->e)) : 9);
+             : (n->e ? (int)type_size(ast_node_ty(n->e)) : 9);
         HirWord w=hr_word_of(sz); HirNode *m;
-        m=hir_const(hc,expr_type_adt(n),w);
+        m=hir_const(hc,ast_node_ty(n),w);
         if(m) m->sub=-1;
         return m;
     }
@@ -16081,7 +16167,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         if(!c||!t||!e) return NULL;
         m=hir_new(hc,H_BIN);
         if(!m) return NULL;
-        m->sub=-1; m->a=c; m->b=t; m->c=e; m->ty=expr_type_adt(n);
+        m->sub=-1; m->a=c; m->b=t; m->c=e; m->ty=ast_node_ty(n);
         return m;
     }
     if(n->k==N_CALL){
@@ -16099,7 +16185,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
             Node *a=n->cx->args[i];
             if(a->k==N_NUM){
                 w=hr_word_of(a->numw);
-                args[i]=hir_const(hc,expr_type_adt(a),w);
+                args[i]=hir_const(hc,ast_node_ty(a),w);
             } else if(a->k==N_VAR){
                 args[i]=hr_lower(a,hc);          /* F3-a-29 ARRAY-DECAY：局部数组实参经 H_FRAME 首地址 */
             } else {
@@ -16133,7 +16219,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         } else if(indirect){
             /* F3-a-19 SMALL-4：目标表达式（镜像 call_target_reg 的解引用跳过规则） */
             Node *t=n->e;
-            Type *tt=expr_type_adt(t);
+            Type *tt=ast_node_ty(t);
             if(t->k==N_DEREF&&!(tt&&type_kind(tt)==TY_PTR)) callee=hr_lower(t->e,hc);
             else callee=hr_lower(t,hc);
         } else {
@@ -16203,7 +16289,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
             if(!a) return NULL;
             { HirNode *m=hir_new(hc,H_BIN);
               if(!m) return NULL;
-              m->sub=-2; m->a=a; m->ty=expr_type_adt(n);
+              m->sub=-2; m->a=a; m->ty=ast_node_ty(n);
               return m; }
         }
         if(n->e->k==N_INDEX){                              /* W2.2-S5：&arr[i] = 下标元素地址 */
@@ -16245,7 +16331,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
             memset(&w,0,sizeof w);
             sym=hir_sym(hc,v->s,w);
             if(!sym) return NULL;
-            sym->ty=expr_type_adt(n);
+            sym->ty=ast_node_ty(n);
             return sym;
         }
         memset(&w,0,sizeof w);
@@ -16259,7 +16345,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         return hir_load(hc,g->adt,0,sym);                 /* 标量/指针全局：按值取 */
     }
     if(n->k==N_DEREF){
-        Type *bt=expr_type_adt(n->e);
+        Type *bt=ast_node_ty(n->e);
         Type *ty=bt?type_base(bt):NULL;
         HirNode *a=hr_lower(n->e,hc);
         if(!a||!ty) return NULL;
@@ -16274,7 +16360,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
     }
     if(n->k==N_INDEX){
         /* F3-a-27 INDEX：下标值 = hir_load(et, H_INDEX 地址)；地址构造见 hr_index_addr。 */
-        Type *bt=expr_type_adt(n->l);
+        Type *bt=ast_node_ty(n->l);
         Type *et=bt?type_base(bt):NULL;
         HirNode *ix=hr_index_addr(n,hc);
         if(!ix||!et) return NULL;
@@ -16286,8 +16372,8 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         return hir_load(hc,et,0,ix);
     }
     if(n->k==N_MEMBER){
-        Type *bt=expr_type_adt(n->l);
-        Type *mt=expr_type_adt(n);
+        Type *bt=ast_node_ty(n->l);
+        Type *mt=ast_node_ty(n);
         HirNode *base;
         TypeStruct *sd;
         int off=-1,i;
@@ -16354,7 +16440,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         {
             int sub=hr_bin_sub(n->s);
             HirNode *bnode=hir_bin(hc,sub,a,b);
-            if(bnode) bnode->ty=expr_type_adt(n);   /* 结果类型按常用算术转换（hir_bin 只填 a->ty，混符号时会错） */
+            if(bnode) bnode->ty=ast_node_ty(n);   /* 结果类型按常用算术转换（hir_bin 只填 a->ty，混符号时会错） */
             return bnode;
         }
     }
@@ -16840,6 +16926,7 @@ static void gen_func(Node*f){
                   && !CG.FUNC_RET_BITW;
       int hsc=CG.CUR_SCOPE;                 /* 与 gen_stmt 的 N_BLOCK 切换同步：局部变量在块作用域里 */
       int hdid=0;                           /* 本函数是否走 IR（按函数计数，防整文件口径掩盖回退） */
+      if(hbase&&f->fx->fbody) ast_annot_stmt(f->fx->fbody,CG.CUR_SCOPE);   /* W2.4-①b：显式类型预标注 */
       if(hbase&&f->fx->fbody&&f->fx->fbody->k==N_BLOCK&&f->fx->fbody->scope)
           CG.CUR_SCOPE=f->fx->fbody->scope;
       if(hbase&&hir_tree_ok(f->fx->fbody,0)){

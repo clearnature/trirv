@@ -381,6 +381,7 @@ SUITES = [
     ("hir_pass_gate_lock.py", "W2.4 G-M3-1 Pass 自噬校验锁 7 项（rec_concat_blocks 后 pre→空 Pass 链→post 两遍独立校验；无 Pass 字节不变；假 Pass 弄坏记录流必被 post 拒绝且不写产物；--red 删 post 源码锁必报）", False, None),
     ("emitf_text_lock.py", "W2.4-③c emitf 文本发射收口锁 5 项（JALR/LIT 转录 typed record 显式 NA；emitf 调用点与定义归零；rec_from_line 仅异常回退/导入/窥孔白名单）", False, None),
     ("hir_backend_purity_lock.py", "W2.4-①b/①c HIR 发射器纯度锁（hr_emit_*..hr_lower 前区间 0 个 AST Node* / 0 个 expr_type_adt；--red 注入必报）", False, None),
+    ("hir_type_annot_lock.py", "W2.4-①b AST 类型预标注锁（HIR 准入/降低族 0 expr_type_adt；ast_annot_stmt 在 hir_tree_ok 前；作用域/块遮蔽/成员/三目 HIR 与旧路径逐字节相同；--red 2 例）", False, None),
     ("slot_walk_merge_lock.py", "W2.4-③a/③b slot walker 合遍锁（farith_slot_walk/sret_slot_walk 函数撤除；float_slot_node_need 并入 collect_fn_consts、sret 缓冲编号并入 untyped_agg_walk；--red 恢复旧名必报）", False, None),
     ("cc_hir_l3.py", "HIR 层 3 冲突访问报告器锁 21 项（O-1c / G-MEM-4：**永不 REJECT**——返回值在封块点被显式 (void) 丢弃、扫描体内无 HIR_REJECT/HIR_PARTIAL；只查 store→store / store→load 同 base 同静态偏移同宽度、跨宽度只计数；动态基址（base 非 s0/sp）与 TEMP 记录跳过、调用/屏障/原子/陷阱/结构记录打断配对；白盒矩阵 12 例含 `*p = *p + 1` 必须不报；端到端验证开关默认关、开/关产物逐字节一致；--red 6 例变异体含宽度表错位与「返回值并入 bad 用 bad_hir 别名」）", False, None),
     ("cc_decl_mix.py", "声明符混用锁 39 项（--red 47；DEF-DECL-MIX-01 / I-14 / G-PARSE-1，按 PARTIAL：合法 C 不再明拒）——形态矩阵 10 例（结构体/指针/数组、函数在中/在后、函数定义、带形参名、块作用域、三函数）全部编译成功且 Python VM 实跑返回值正确；对象声明符先提交、返回类型取声明符自己的 type_ret(fty)、提交后重建容器；块作用域混写不打印诊断只计数 declmix；--red 4 例变异体全是旧编译器真实行为（关识别 / 丢声明 / 不重建容器 / 不接回函数定义），每例先验「变异真生效」", False, None),
