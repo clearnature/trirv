@@ -1,0 +1,72 @@
+# 编译器源码 unsafe 面清单（BASE-A2）
+
+状态：**BASE-A2 只读登记（2026-12-22；纯文档 + 只减不增统计锁，0 碰 `cc/cc.c`、不改堆）** ｜ 来源：[`workstreams.md`](workstreams.md) BASE 线、ADR-59  ｜ 锁：`tests/unsafe_block_lock.py`
+
+## 一、口径（「unsafe 块」在本仓的定义）
+
+本仓的「unsafe 块」不是新的 C/C++/TriRV 语法，也不是要改编译器的安全检查；它指**编译器源码里依赖调用方不变式、
+类型系统不能证明安全的代码面**，分两层登记：
+
+1. **模式类（可机检计数）**：编译器源码中的三类原始 unsafe 面——无界字符串/格式化调用、
+   定长字符缓冲、C 风格指针强转；`tests/unsafe_block_lock.py` 按固定扫描面统计，**只减不增**。
+2. **已登记的高风险块（allowlist 表）**：按 `ID / 文件 / 锚点符号 / 状态 / 说明` 登记；锁核对每行文件存在、
+   锚点符号在文件中出现、总行数不超过基线（只减不增）。
+
+范围为编译器实现源码（不含 guest 运行库 `cc/libc.c` / `cc/musl.c`、不含测试、不含 `cpp/src` Python 归档）：
+`cc/cc.c`、`cc/type.c`、`cc/hir.c`、`cc/arena.c`、`cc/declit.c`、`cpp/c/*.c`（当前 52 个文件）。
+
+**这不是「缺陷清单」**（缺陷见 [`silent-miscompile-catalog.md`](silent-miscompile-catalog.md)）；下列模式是 C 编译器实现
+不可避免的底层面，登记与只减不增锁用于防止面继续扩大、并给后续安全改写提供基线。**不把「有 unsafe 面」说成
+「必然静默错编」，也不把「门禁全绿」说成「unsafe 面清零」。**
+
+## 二、模式类基线（2026-12-22，固定 commit `c0e7561`，去注释/字符串后计数）
+
+| 模式类 | 正则口径（`tests/unsafe_block_lock.py` 实现） | 基线计数 |
+|---|---|---:|
+| `unbounded_strfmt` | `strcpy / strcat / sprintf / vsprintf / sscanf / fscanf` 调用 | **31** |
+| `fixed_char_buf` | `char <name>[<整数字面量>]` 定长字符数组声明 | **182** |
+| `raw_ptr_cast` | C 风格任意类型指针强转 `(<type>*...)` | **140** |
+| **合计** | 上三类之和 | **353** |
+
+分文件/组（同口径）：
+
+| 扫描面 | unbounded_strfmt | fixed_char_buf | raw_ptr_cast |
+|---|---:|---:|---:|
+| `cc/cc.c` | 14 | 127 | 84 |
+| `cc/type.c` | 10 | 1 | 9 |
+| `cc/hir.c` | 0 | 0 | 2 |
+| `cc/arena.c` | 0 | 0 | 4 |
+| `cc/declit.c` | 0 | 0 | 0 |
+| `cpp/c/*.c`（47 文件） | 7 | 54 | 41 |
+
+扫描面先去掉 `/*...*/`、`//` 注释以及字符串/字符字面量（字面量内不算源码调用）。行号会漂移，故锁只锁
+**计数与锚点符号**，不锁行号；`--red` 自证对三类各注入一个假源码片段，必须报出。
+
+## 三、已登记 unsafe 块（allowlist，基线 12 行；只减不增）
+
+| ID | 文件 | 锚点符号 | 状态 | 说明 |
+|---|---|---|---|---|
+| UB-01 | `cc/cc.c` | `parse_program` | 已加固 | 解析期定长声明符/宏形参表历史；超限改硬报错/动态扩容 |
+| UB-02 | `cc/cc.c` | `alnd_add` | 已加固 | `_Alignas` 局部 static 侧表（原 256 定长，DEF-ALND-01 改堆上按需翻容） |
+| UB-03 | `cc/cc.c` | `tvo_param_parse` | 已加固 | `.trvo` 导入形参表（原定长，DEF-TRVO-PARAM-01 改动态 + 坏记录硬错） |
+| UB-04 | `cc/cc.c` | `parse_decl` | 有面 | 声明符/数组初始化路径仍有手写长度与指针搬运 |
+| UB-05 | `cc/cc.c` | `gen_func` | 有面 | 帧布局/标签/记录输出仍依赖手写上限与缓冲 |
+| UB-06 | `cc/cc.c` | `lex` | 有面 | 词法/转义/字面量路径有定长缓冲与手写扫描（词法转义缺陷 #107 已修，面仍在） |
+| UB-07 | `cc/cc.c` | `hirl_boot` | 有面 | `--hir` 文本装载器用固定行缓冲/记号数组并解析类型 token |
+| UB-08 | `cpp/c/cpp_sema_build.c` | `phase_b` | 已加固 | 类基表定长 64，超限硬报错（DEF-SEMA-BASES-OVF-01 已修） |
+| UB-09 | `cpp/c/cpp_sema_op.c` | `sema_is_derived_from` | 已加固 | 基遍历显式栈/已访问表改动态（DEF-SEMA-DERIVEDSTACK-01 已修） |
+| UB-10 | `cpp/c/cpp_sema_find.c` | `sema_find_method_owner` | 已加固 | 查找遍历 `seen[64]` 越界改动态（DEF-SEMA-METHODSEEN-OVF-01 已修） |
+| UB-11 | `cpp/c/cpp_lexer.c` | `cpp_lex` | 有面 | C++ 词法字面量/转义与定长缓冲 |
+| UB-12 | `cpp/c/cpp_mangle.c` | `mangle_method` | 有面 | 修饰名拼装使用定长字符缓冲与字符串拼接 |
+
+说明：「已加固」只表示已知定长表缺陷已修（有红锁/回归证据，见 [`silent-miscompile-catalog.md`](silent-miscompile-catalog.md) §3）；
+不表示该块不含其他 unsafe 面。新增高危块须先登记并同步基线（按「只减不增」规则，增加登记需先消除同等数量或
+经用户裁决，锁才会过）。
+
+## 四、维护规则
+
+1. **只减不增**：`tests/unsafe_block_lock.py` 的 `BASELINE` 与上表基线逐项相等；任何计数上升即红。
+2. **只减时的更新**：消除一个模式类调用/缓冲/强转就同步把对应基线下调（同笔提交），可加 `--red` 自证仍能抓增量。
+3. **新增允许项**：不得靠调高基线绕过；走 RFC/用户裁决，先登记本表与理由。
+4. **不替代其他锁**：定长表生命周期锁、覆盖率锁、静默错编清单、ASan/UBSan 与 `diffid` 各自职责不变；本锁 0 碰 `cc.c`
+   运行行为、0 碰堆，纯只读源码统计。
