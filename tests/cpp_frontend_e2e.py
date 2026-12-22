@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """cpp_frontend_e2e —— C++ 前端 sema 管线契约（五层架构，v0.0.8 起）。
 
-管线：cpp/transpiler.py（lexer→parser→sema→lower→emit）→ trirv_cc → 双 VM。
-行为断言 7 + N8 拒绝 2；双 VM 一致 + N8 精确匹配（要么对、要么报错）。
-
+W3.6：管线改为 C 前端（build_cport 的 tricpp）→ trirv_cc → 双 VM；
+行为期望来自本条冻结表/运行期 exit，不再调用 Python 原型。
 sema 验收标准（用户拍板）：Type{kind: VALUE|REF, is_const} 驱动全部
 引用/const/mangling 决策；_ZNK/RK 喂点逐文件核对（test09 产物即样张）。
 """
@@ -14,10 +13,11 @@ import sys
 import _bootstrap  # noqa: F401
 import _trvio
 import vm as vm
+from _build_cache import build_cport
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-CPP = os.path.join(ROOT, "cpp", "transpiler.py")
+TRICPP = build_cport()
 CC = os.path.join(ROOT, "cc", "bin", "trirv_cc")
 CVM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 TMP = os.path.join(ROOT, "tmp")
@@ -203,7 +203,7 @@ for fn, want in BEHAVIOR:
     src = os.path.join(ROOT, "cpp", "tests", fn)
     c_out = os.path.join(TMP, fn.replace(".cpp", ".c"))
     trv = os.path.join(TMP, fn.replace(".cpp", ".trv"))
-    r = subprocess.run([sys.executable, CPP, src, c_out],
+    r = subprocess.run([TRICPP, src, c_out],
                        capture_output=True, text=True)
     if r.returncode != 0:
         check(f"{fn} 降级", f"exit={r.returncode} {r.stderr[:80]}", "exit=0")
@@ -227,41 +227,12 @@ for fn, want in BEHAVIOR:
 for fn, code in REJECT:
     src = os.path.join(ROOT, "cpp", "tests", fn)
     c_out = os.path.join(TMP, fn.replace(".cpp", ".c"))
-    r = subprocess.run([sys.executable, CPP, src, c_out],
+    r = subprocess.run([TRICPP, src, c_out],
                        capture_output=True, text=True)
     check(f"{fn} 拒绝退出", r.returncode != 0, True)
-    check(f"{fn} 错误码含 {code}", code in r.stderr, True)
+    check(f"{fn} 错误码含 {code}", code in (r.stdout + r.stderr), True)
 
-# ---- 类型层 ADT 不变式（sov-math 强类型纪律：非法状态不可表达） ----
-sys.path.insert(0, os.path.join(ROOT, "cpp", "src"))
-from cpp_types import (TInt, TVoid, TClass, TRef, tint, tvoid, tcls, tref,
-                       TypeError_, type_name)   # noqa: E402
-
-try:
-    tref(tref(tint()))
-    check("ADT: ref-of-ref 拒绝", False, True)
-except TypeError_:
-    check("ADT: ref-of-ref 拒绝", True, True)
-try:
-    TVoid(True)                                # TVoid 无 is_const 形参
-    check("ADT: const void 不可表达", False, True)
-except TypeError:
-    check("ADT: const void 不可表达", True, True)
-r = tref(tint(True))
-try:
-    r.is_const = False
-    check("ADT: ref 顶层 const 不可赋值", False, True)
-except TypeError_:
-    check("ADT: ref 顶层 const 不可赋值", True, True)
-check("ADT: ref const 派生自 pointee", r.is_const, True)
-try:
-    tcls("")
-    check("ADT: 匿名类拒绝", False, True)
-except TypeError_:
-    check("ADT: 匿名类拒绝", True, True)
-check("ADT: kind 投影（边界层）", type_name(tref(tcls("Box"))), "Box")
-check("ADT: 相等性（结构）", tint(True) == tint(True)
-      and tint(True) != tint(False) and tref(tint()) == tref(tint()), True)
-
+# Python 类型层 ADT 不变式随 Python 前端退役（W3.6）；C 类型层由
+# cc_hir_* / cpp_cport types/parse 等套件守。
 print(f"\ncpp 前端 sema 管线契约：{passed} PASS / {failed} FAIL")
 sys.exit(1 if failed else 0)

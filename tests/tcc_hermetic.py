@@ -5,7 +5,7 @@
   - 只用 tri-tcc（host 种子）+ cpp/c/*.c + guest 运行库源码；
   - 不链接任何 trirv_cc 产物（无 .trvo / 无 cc/bin/trirv_cc）；
   - 两次独立构建逐字节一致（确定性）；
-  - --version / types / units + 一个 L2 样例与 Python 原型逐字节一致。
+  - --version / types / units + 一个 L2 样例产物 SHA 命中 Golden（W3.6）。
 
 T6b（guest tri-tcc 自举后重建 tricpp）不在本套件：tri-tcc 自身 C 源码
 尚未能在 TriRV 上自编译（见 docs/TCC-BACKEND-PLAN.md T6 分析）。
@@ -18,8 +18,7 @@ import _bootstrap  # noqa: F401
 from selfhost_l2_tcc import (CFLAGS, LIBS, ROOT, TCC, VM, run,
                                    tcc_fresh)
 from selfhost_l2_tcc import build_tricpp as build_tcc_tricpp
-
-PY = os.path.join(ROOT, "cpp", "transpiler.py")
+from _frozen_frontend import golden_entries, sha256_file
 
 
 def build_in(outdir):
@@ -67,20 +66,16 @@ def main():
                   f"tail={tail[-1][:120] if tail else '(无输出)'}")
             return 1
 
-    # 一个 L2 样例：Python 原型 vs tri-tcc 构建的 guest tricpp 逐字节
+    # 一个 L2 样例：tri-tcc 构建的 guest tricpp 产物 SHA 命中 Golden
     src = os.path.join("cpp", "tests", "test01_counter.cpp")
-    pyc = os.path.join(a, "py.c")
     gc = os.path.join(a, "guest.c")
-    p = run([sys.executable, PY, src, pyc], timeout=120)
-    if p.returncode != 0:
-        print(f"  FAIL [py-sample] {(p.stdout + p.stderr).strip()[-160:]}")
-        return 1
+    want = golden_entries().get("test01_counter.cpp", {}).get("lowered_sha256")
     g = guest(ta, [src, os.path.relpath(gc, ROOT)])
     if g.returncode != 0:
         print(f"  FAIL [guest-sample] rc={g.returncode}")
         return 1
-    if open(pyc, "rb").read() != open(gc, "rb").read():
-        print("  FAIL [sample] byte diff")
+    if want is None or sha256_file(gc) != want:
+        print("  FAIL [sample] sha != Golden")
         return 1
 
     print(f"L1′ hermetic H1：两次构建逐字节一致（{len(ba)} B）"

@@ -10,7 +10,8 @@ ADR-48 先把这类降级 C 改成报错（止血）；M2-3a B1 的声明符文�
 契约：这些程序降级后必须被 trirv_cc 接受，产物在 VM 上的退出码等于 clang++ 编译运行的退出码
 （期望值每次现跑 clang++ 取）。非虚的成员函数直接调用返回类对象照常。
 
-管线：cpp/transpiler.py（降级 C）→ 宿主 gcc 构建的 trirv_cc → C VM。TRV_CC_BIN 可换编译器二进制。
+管线（W3.6）：冻结的降级 C（W3.6 一次性快照）→ 宿主 gcc 构建的 trirv_cc → C VM。
+TRV_CC_BIN 可换编译器二进制。
 """
 import os
 import subprocess
@@ -18,9 +19,9 @@ import sys
 
 import _bootstrap
 from _build_cache import build_host_cc, ensure_trvo
+from _frozen_frontend import snapshot
 
 ROOT = _bootstrap._R
-CPP = os.path.join(ROOT, "cpp", "transpiler.py")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 LIBC_SRC = os.path.join(ROOT, "cc", "libc.c")
 
@@ -103,6 +104,7 @@ def main():
             link = ["-l", libc]
         return cppf, cf, trv, link
 
+    frozen_c = snapshot().get("vcall_agg_ret_c", {})
     for name, want, body, need_libc in CASES:
         src = body if name in NO_PRELUDE else PRELUDE + body
         cppf, cf, trv, link = build(name, src + "\n", need_libc)
@@ -112,11 +114,18 @@ def main():
             hv = subprocess.run([exe], cwd=d, capture_output=True, timeout=60).returncode & 0xff if rc == 0 else None
             check("正例 %s：clang++ oracle = %d" % (name, want), hv == want,
                   "clang++ %r %s" % (hv, msg.strip()[-160:]))
-        rc, msg = run([sys.executable, CPP, cppf, cf])
-        rc2, msg2 = run([cc, cf, trv] + link) if rc == 0 else (1, msg)
+        ctext = frozen_c.get(name)
+        if ctext is None:
+            check("正例 %s：冻结降级 C 存在" % name, False, "frontend-frozen 缺条目")
+            continue
+        with open(cf, "w") as fp:
+            fp.write(ctext)
+        rc, msg = 0, ""
+        rc2, msg2 = run([cc, cf, trv] + link)
         got = vm_exit(trv) if rc2 == 0 else None
-        check("正例 %s：降级 + trirv_cc 编译并在 VM 里得 %d" % (name, want), rc == 0 and rc2 == 0 and got == want,
-              "降级 rc=%r 编译 rc=%r vm=%r %s" % (rc, rc2, got, (msg + msg2).strip()[-200:]))
+        check("正例 %s：冻结降级 C + trirv_cc 编译并在 VM 里得 %d" % (name, want),
+              rc2 == 0 and got == want,
+              "编译 rc=%r vm=%r %s" % (rc2, got, (msg + msg2).strip()[-200:]))
 
     print("C++ 前端 × trirv_cc：虚函数经基类指针按值返回类对象（根治）：%d 例，共 %d PASS / %d FAIL"
           % (len(CASES), ok, bad))

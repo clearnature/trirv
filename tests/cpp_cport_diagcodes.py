@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""cpp cport 诊断码覆盖矩阵（0.1.10）。
-六个 SemaError 码 E0/N8/K1/K2/K3/R1 各至少一例：Python 与 C 的
-异常类 + 码逐条一致（文案不计）。"""
+"""cpp cport 诊断码覆盖矩阵（0.1.10；W3.6 冻结口径）。
+六个 SemaError 码 E0/N8/K1/K2/K3/R1 各至少一例：C 前端按预期码拒绝
+（文案不计；不再调用 Python 原型）。"""
 import glob
 import os
 import re
@@ -39,21 +39,15 @@ def main():
     for code, src in CASES.items():
         f = os.path.join(tmp, code + ".cpp")
         open(f, "w").write(src)
-        p = subprocess.run([sys.executable, os.path.join(ROOT, "cpp", "transpiler.py"),
-                            f, os.path.join(tmp, code + ".c")],
-                           capture_output=True, text=True, timeout=180)
         c = subprocess.run([binp, "selftest-check", f], capture_output=True,
                            text=True, timeout=180, errors="replace")
-        pc = CODE_RE.search(p.stderr) if p.returncode else None
         cc = CODE_RE.search(c.stderr) if c.returncode else None
-        good = (p.returncode != 0 and c.returncode != 0 and
-                pc and cc and pc.group(1) == code and cc.group(1) == code)
+        good = (c.returncode != 0 and cc and cc.group(1) == code)
         if good:
             ok += 1
         else:
             fail += 1
-            print(f"  FAIL [{code}] py_rc={p.returncode} c_rc={c.returncode} "
-                  f"py=[{pc.group(1) if pc else '-'}] "
+            print(f"  FAIL [{code}] c_rc={c.returncode} "
                   f"c=[{cc.group(1) if cc else '-'}] "
                   f"cmsg={c.stderr.strip()[:60]}")
     print(f"cpp cport 诊断码矩阵：{ok} PASS / {fail} FAIL")

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""cpp cport 端到端差分套件（0.1.6 L1 硬闸）。
-每语料四路：transpiler.py→.c→trirv_cc→.trv→VM
-             tricpp→.c→trirv_cc→.trv→VM
-产物语义恒等 = 双 VM exit 相等。
-验收标准：63 语料 0 分歧（smoke≠全量——行为闸）。"""
+"""cpp cport 端到端套件（0.1.6 L1 硬闸；W3.6 冻结 Golden 版）。
+
+语料经 C 前端 tricpp → trirv_cc → VM：正例 exit == Golden `exit`；反例须拒绝。
+不再运行 Python 原型；行为闸判据来自 Golden 冻结件。"""
 import glob
 import os
 import subprocess
@@ -11,6 +10,7 @@ import sys
 import tempfile
 
 from _build_cache import build_cport
+from _frozen_frontend import golden_entries
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)                # trirv_isa（tests/_trvio 依赖）
@@ -34,30 +34,6 @@ def libc_args(tag, tmpdir):
     if r is not None and r.returncode != 0:
         return []
     return ["-l", trvo]
-
-
-def run_py_pipeline(cfile, tag, tmpdir):
-    """Python transpiler 通路 → exit code"""
-    c_out = os.path.join(tmpdir, f"{tag}_py.c")
-    t_out = os.path.join(tmpdir, f"{tag}_py.trv")
-    r1 = subprocess.run([sys.executable, "cpp/transpiler.py", cfile, c_out],
-                        capture_output=True, text=True, timeout=60,
-                        errors="replace", cwd=ROOT)
-    if r1.returncode != 0:
-        return ("skip", None)
-    cc = os.path.join(ROOT, "cc", "bin", "trirv_cc")
-    r2 = subprocess.run([cc, c_out, t_out] + libc_args(tag, tmpdir),
-                        capture_output=True,
-                        text=True, timeout=30, errors="replace")
-    if r2.returncode != 0:
-        return ("skip", None)
-    sys.path.insert(0, os.path.join(ROOT, "tests"))
-    sys.path.insert(0, os.path.join(ROOT, "vm"))
-    import _trvio
-    import vm as vm
-    prog, mem, _ = _trvio.load_bytes(open(t_out, "rb").read())
-    c = vm.VM(prog, mem_init=mem).run(max_steps=100000)
-    return ("ok", c.exit_code)
 
 
 def run_c_pipeline(tricpp_bin, cfile, tag, tmpdir):
@@ -93,35 +69,37 @@ def main():
     tmpdir = tempfile.mkdtemp(prefix="gate_diff_")
     tricpp = build_tricpp(tmpdir)
 
+    entries = golden_entries()
     pass_n = fail_n = skip_n = 0
     fails = []
     for cf in corpus:
-        tag = os.path.basename(cf).replace(".cpp", "")
+        fn = os.path.basename(cf)
+        tag = fn.replace(".cpp", "")
         cf_path = os.path.join(tmpdir, tag + ".cpp")
         with open(cf_path, "w") as f:
             f.write(open(cf).read())
-
-        # Python transpiler 通路
-        py_status, py_exit = run_py_pipeline(cf_path, tag + "_py", tmpdir)
-        # tricpp 通路
+        e = entries.get(fn)
+        if e is None:
+            fail_n += 1
+            fails.append((tag, "Golden 缺条目"))
+            continue
         c_status, c_exit = run_c_pipeline(tricpp, cf_path, tag, tmpdir)
-
-        if py_status == "skip" and c_status == "skip":
-            skip_n += 1
-        elif py_status == "ok" and c_status == "ok" and py_exit == c_exit:
-            pass_n += 1
-        elif py_status == "ok" and c_status == "skip":
-            skip_n += 1   # tricpp 尚未覆盖（正常——S4 逐步扩展）
-        elif py_status == "skip" and c_status == "ok":
-            fail_n += 1
-            fails.append((tag, f"py skip 但 c ok: py_exit={py_exit} c_exit={c_exit}"))
-        elif py_status == "ok" and c_status == "ok" and py_exit != c_exit:
-            fail_n += 1
-            fails.append((tag, f"exit 分歧: py={py_exit} c={c_exit}"))
+        if e.get("kind") == "positive":
+            if c_status == "ok" and c_exit == e.get("exit"):
+                pass_n += 1
+            elif c_status == "skip":
+                skip_n += 1   # C 前端尚未覆盖（正常）
+            else:
+                fail_n += 1
+                fails.append((tag, f"exit 分歧: Golden={e.get('exit')} c={c_exit}"))
         else:
-            skip_n += 1
+            if c_status == "skip":
+                skip_n += 1   # 反例按 Golden 预期拒绝
+            else:
+                fail_n += 1
+                fails.append((tag, f"反例被接受 exit={c_exit}"))
 
-    print(f"cpp cport 端到端差分：{pass_n} PASS / {fail_n} FAIL / {skip_n} SKIP")
+    print(f"cpp cport 端到端（Golden 冻结）：{pass_n} PASS / {fail_n} FAIL / {skip_n} SKIP")
     for (tag, msg) in fails[:8]:
         print(f"  FAIL [{tag}] {msg}")
     sys.exit(1 if fail_n > 0 else 0)

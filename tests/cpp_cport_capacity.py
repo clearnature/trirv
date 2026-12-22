@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """cpp C 移植容量边界套件（0.1.8 D1 动态容器验收）。
 合成语料：64/65 成员、64/65 局部、65 形参、256/257 类、64/65 静态、
-64/65 虚槽、300 自由函数。期望：Python 接受且 tricpp 产物逐字节恒等
-（容量不得静默截断/越界/崩溃）。"""
+64/65 虚槽、300 自由函数。期望：tricpp 接受且产物 SHA-256 命中冻结快照
+（W3.6；容量不得静默截断/越界/崩溃）。"""
 import os
 import subprocess
 import sys
 import tempfile
 
 from _build_cache import build_cport
+from _frozen_frontend import sha256_file, snapshot
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CSRC = os.path.join(ROOT, "cpp", "c")
@@ -57,24 +58,23 @@ def main():
     binp = build()
     tmp = tempfile.mkdtemp(prefix="cap_")
     ok = fail = 0
+    frozen = snapshot().get("capacity_sha256", {})
     for tag, src in cases():
         cf = os.path.join(tmp, tag + ".cpp")
-        pyc = os.path.join(tmp, tag + "_py.c")
         cc_c = os.path.join(tmp, tag + "_c.c")
         open(cf, "w").write(src)
-        p = subprocess.run([sys.executable, os.path.join(ROOT, "cpp", "transpiler.py"),
-                            cf, pyc], capture_output=True, text=True, timeout=120)
         c = subprocess.run([binp, cf, cc_c], capture_output=True, text=True,
                            timeout=120, errors="replace")
-        if p.returncode != 0:
-            print(f"  FAIL [{tag}] 原型拒绝: {p.stderr.strip()[:80]}")
+        want = frozen.get(tag)
+        if want is None:
+            print(f"  FAIL [{tag}] 冻结快照缺条目")
             fail += 1
         elif c.returncode != 0:
             print(f"  FAIL [{tag}] tricpp rc={c.returncode}: "
                   f"{c.stderr.strip()[:80]}")
             fail += 1
-        elif open(pyc, "rb").read() != open(cc_c, "rb").read():
-            print(f"  FAIL [{tag}] 字节差异")
+        elif sha256_file(cc_c) != want:
+            print(f"  FAIL [{tag}] 产物与冻结快照不同")
             fail += 1
         else:
             ok += 1

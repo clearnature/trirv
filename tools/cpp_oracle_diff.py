@@ -36,6 +36,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import _bootstrap  # noqa: E402
+from _build_cache import build_cport  # noqa: E402
 
 _PATH_BOOTSTRAP_ = 1
 import os as _os, sys as _sys
@@ -45,11 +46,19 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
     if _p not in _sys.path:
         _sys.path.insert(0, _p)
 
-PY = os.path.join(ROOT, "cpp", "transpiler.py")
 CC = os.path.join(ROOT, "cc", "bin", "trirv_cc")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 OUT = _bootstrap.project_tmp("cpp_oracle")
 LIBS = []
+_FRONT = None
+
+
+def frontend_bin():
+    """W3.6：C 前端（host build_cport）替代 Python 原型产出降级 C。"""
+    global _FRONT
+    if _FRONT is None:
+        _FRONT = build_cport()
+    return _FRONT
 
 
 def run(cmd, timeout=180):
@@ -88,7 +97,7 @@ def main():
         csrc = os.path.join(OUT, fn + ".c")
         trv = os.path.join(OUT, fn + ".trv")
         exe = os.path.join(OUT, fn + ".oracle")
-        p = run([sys.executable, PY, src, os.path.relpath(csrc, ROOT)])
+        p = run([frontend_bin(), src, os.path.relpath(csrc, ROOT)])
         if p.returncode != 0:
             neg += 1
             continue

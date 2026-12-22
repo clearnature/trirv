@@ -2,8 +2,8 @@
 """T5 第二列 C++ 语料变异模糊。
 
 取 T5 新增的 10 个 C++ 用例，随机替换整数字面量，生成变体；
-同一变体交 Python 原型与 **tri-tcc 构建的 tricpp** 各产一份 C，
-逐字节比较；反例则比较 [类]+码。验证第二列在新语料形态上的稳定性。
+同一变体交 host C 前端（build_cport）与 **tri-tcc 构建的 tricpp** 各产一份 C，
+逐字节比较；反例则比较 [类]+码（W3.6：Python 原型不参与）。验证第二列在新语料形态上的稳定性。
 
 用法：python3 tests/tcc_cpp_fuzz.py [N] [seed]
 默认 N=40, seed=0（门禁确定性）。
@@ -15,10 +15,10 @@ import sys
 
 import _bootstrap  # noqa: F401
 
+from _build_cache import build_cport
 from selfhost_l2_tcc import (ROOT, VM, build_tricpp, cat_code, guest,
                                    run, tcc_fresh)
 
-PY = os.path.join(ROOT, "cpp", "transpiler.py")
 NUM = re.compile(r"(?<![\w.])\d+(?![\w.])")
 
 
@@ -55,6 +55,7 @@ def main():
     if err:
         print(f"  FAIL [build] {err}")
         return 1
+    ref = build_cport()
 
     same = rej = bad = 0
     for i in range(n):
@@ -71,7 +72,7 @@ def main():
         with open(cpp, "w") as fp:
             fp.write(src)
 
-        p = run([sys.executable, PY, os.path.relpath(cpp, ROOT),
+        p = run([ref, os.path.relpath(cpp, ROOT),
                  os.path.relpath(pyc, ROOT)], timeout=120)
         g = guest(trv, [os.path.relpath(cpp, ROOT), os.path.relpath(gc, ROOT)])
         good = True

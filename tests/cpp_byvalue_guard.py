@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
-"""0.1.42 类值形参语义守卫：用户拷贝构造/析构类不得静默 C 结构复制。
-
+"""0.1.42 类值形参语义守卫（W3.6：C 前端单列）。
 背景：C 签名 struct T p 的按值复制不会调用用户 copy ctor，也没有参数
 作用域 dtor（探针 5 vs clang 50）。在 ABI 级 pointer-arg + 局部
 copy ctor + 参数 dtor 实现前，前端必须明确拒绝，而不是静默错值。
@@ -20,7 +19,6 @@ import sys
 import _bootstrap
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PY = os.path.join(ROOT, "cpp", "transpiler.py")
 CC = os.path.join(ROOT, "cc", "bin", "trirv_cc")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 
@@ -81,24 +79,18 @@ def main():
         trv = os.path.join(out, name + ".trv")
         with open(cpp, "w") as fp:
             fp.write(src)
-        p = subprocess.run([sys.executable, PY, cpp, cfile],
-                           capture_output=True, text=True, cwd=ROOT,
-                           timeout=60)
+        pc = subprocess.run([cport, cpp, cfile],
+                            capture_output=True, text=True, cwd=ROOT,
+                            timeout=60)
         if want == "REJECT":
-            ok = p.returncode != 0 and "E0" in (p.stderr or "") and \
-                 "按值" in (p.stderr or "")
-            pc = subprocess.run([cport, cpp, cfile],
-                                capture_output=True, text=True, cwd=ROOT,
-                                timeout=60)
-            ok = ok and pc.returncode != 0 and "E0" in (pc.stderr or "") \
-                and "按值" in (pc.stderr or "")
+            ok = (pc.returncode != 0 and "E0" in (pc.stderr or "")
+                  and "按值" in (pc.stderr or ""))
             print(f"  [{'PASS' if ok else 'FAIL'}] {name}: "
-                  f"py={'rej' if p.returncode else 'acc'} "
                   f"c={'rej' if pc.returncode else 'acc'}")
             passed += 1 if ok else 0
             continue
-        if p.returncode != 0:
-            print(f"  [FAIL] {name}: {(p.stderr or '').strip()[:120]}")
+        if pc.returncode != 0:
+            print(f"  [FAIL] {name}: {(pc.stderr or '').strip()[:120]}")
             continue
         c = subprocess.run([CC, cfile, trv], capture_output=True, text=True,
                            cwd=ROOT, timeout=60)

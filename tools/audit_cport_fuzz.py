@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""audit_cport_fuzz —— C 移植端变异模糊审计（0.1.7）。
-语料 74 文件确定性变异（种子固定）→ Python 原型 vs tricpp(ASAN)：
-  ① 接受/拒绝一致  ② 双侧接受时产物逐字节一致
+"""audit_cport_fuzz —— C 移植端变异模糊审计（0.1.7；W3.6 冻结 Golden 版）。
+语料 130 文件确定性变异（seed=20261129，默认 n=500）→ 冻结期望（原 Python
+原型产物的一次性快照）vs tricpp(ASAN)：
+  ① 接受/拒绝一致  ② 双侧接受时产物 SHA-256 与冻结件一致
   ③ ASAN 0 崩溃  ④ 0 挂死（超时）
-用法：python3 tools/audit_cport_fuzz.py [--n 300]
+冻结快照只覆盖默认 --n 500 / --seed 20261129；改 --n/--seed 须重生成快照。
+用法：python3 tools/audit_cport_fuzz.py
 退出码：0=全绿；1=出现分歧/崩溃/挂死。
 """
 import argparse
 import glob
+import hashlib
 import os
 import random
 import re
@@ -19,6 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 from _build_cache import build_cport  # noqa: E402
+from _frozen_frontend import sha256_file, snapshot  # noqa: E402
 
 _PATH_BOOTSTRAP_ = 1
 import os as _os, sys as _sys
@@ -88,8 +92,7 @@ def main():
              "crash": 0, "byte_diff": 0, "timeout": 0}
     diffs = []
 
-    # 变异体在主线程按固定 seed 生成（确定性），每个变体独立目录/文件名，
-    # 4 路并行 tricpp(ASAN) + Python 原型。
+    frozen = snapshot().get("audit_cport_fuzz", {})
     tasks = []
     for i in range(args.n):
         tag = rng.choice(tags)
@@ -100,12 +103,12 @@ def main():
         d = os.path.join(tmp, "m%d" % i)
         os.makedirs(d, exist_ok=True)
         cf = os.path.join(d, "m.cpp")
-        pyc = os.path.join(d, "m_py.c")
         cc_c = os.path.join(d, "m_c.c")
         open(cf, "w").write(text)
+        exp = frozen.get(hashlib.sha256(text.encode()).hexdigest())
+        if exp is None:
+            return ("mismatch", tag, "冻结快照缺条目")
         try:
-            p = subprocess.run([sys.executable, os.path.join(ROOT, "cpp", "transpiler.py"),
-                                cf, pyc], capture_output=True, text=True, timeout=180)
             c = subprocess.run([binp, cf, cc_c], capture_output=True,
                                text=True, timeout=120)
         except subprocess.TimeoutExpired:
@@ -113,15 +116,15 @@ def main():
         if ("AddressSanitizer" in c.stderr or
                 "runtime error:" in c.stderr) or c.returncode in (134, 139):
             return ("crash", tag, f"rc={c.returncode}")
-        pok, cok = p.returncode == 0, c.returncode == 0
+        pok, cok = bool(exp.get("ok")), c.returncode == 0
         if pok and cok:
-            if open(pyc, "rb").read() != open(cc_c, "rb").read():
+            if sha256_file(cc_c) != exp.get("sha256"):
                 return ("byte_diff", tag)
             return ("both_ok", tag)
         if not pok and not cok:
             return ("both_rej", tag)
-        return ("mismatch", tag, f"py={pok} c={cok}",
-                (p.stderr or c.stderr)[:90])
+        return ("mismatch", tag, f"golden_ok={pok} c_ok={cok}",
+                (c.stderr or "")[:90])
 
     with ThreadPoolExecutor(max_workers=inner_jobs(4)) as ex:
         results = list(ex.map(one, tasks))

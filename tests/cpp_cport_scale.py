@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""cpp cport 规模基准套件（0.1.11）。
-合成大 TU（500 类 + 2000 函数 ≈ 2500 行）：Python 原型与 tricpp
-产物逐字节恒等；tricpp 墙钟 < 5s（回归 O(n²)/挂死）。"""
+"""cpp cport 规模基准套件（0.1.11；W3.6 冻结口径）。
+合成大 TU（500 类 + 2000 函数 ≈ 2500 行）：tricpp 产物 SHA-256 命中
+冻结快照；tricpp 墙钟 < 5s（回归 O(n²)/挂死）。"""
 import os
 import subprocess
 import sys
 import tempfile
 
 from _build_cache import build_cport
+from _frozen_frontend import sha256_file, snapshot
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,21 +38,20 @@ def main():
     src = gen(500, 2000)
     cf = os.path.join(tmp, "big.cpp")
     open(cf, "w").write(src)
-    pyc = os.path.join(tmp, "py.c")
     cc_c = os.path.join(tmp, "c.c")
-    p = subprocess.run([sys.executable, os.path.join(ROOT, "cpp", "transpiler.py"),
-                        cf, pyc], capture_output=True, text=True, timeout=180)
     t0 = time.time()
     c = subprocess.run([out, cf, cc_c], capture_output=True, text=True,
                        timeout=180, errors="replace")
     dt = time.time() - t0
-    ok = (p.returncode == 0 and c.returncode == 0 and
-          open(pyc, "rb").read() == open(cc_c, "rb").read() and dt < 5.0)
+    want = snapshot().get("scale_sha256")
+    ok = (c.returncode == 0 and want is not None and
+          os.path.exists(cc_c) and sha256_file(cc_c) == want and dt < 5.0)
     if not ok:
-        print(f"  FAIL scale rc py={p.returncode} c={c.returncode} "
-              f"time={dt:.2f}s byte={'equal' if open(pyc,'rb').read()==open(cc_c,'rb').read() else 'diff'}")
+        got = sha256_file(cc_c) if os.path.exists(cc_c) else "-"
+        print(f"  FAIL scale rc={c.returncode} time={dt:.2f}s "
+              f"sha={got[:16]} want={str(want)[:16]}")
         sys.exit(1)
-    print(f"scale: 500 classes/2000 funcs byte-identical, tricpp {dt:.2f}s")
+    print(f"scale: 500 classes/2000 funcs match frozen, tricpp {dt:.2f}s")
     sys.exit(0)
 
 

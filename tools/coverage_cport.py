@@ -33,10 +33,15 @@ def build():
     obj = os.path.join(COV, "obj")
     os.makedirs(obj)
     srcs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "*.c")))
-    for s in srcs:
+    shared = ["cc/type.c", "cc/arena.c", "cc/hir.c"]
+    inc = ["-I", os.path.join(ROOT, "cpp", "c"),
+           "-I", os.path.join(ROOT, "cc"),
+           "-I", os.path.join(ROOT, "cpp", "c", "port_host")]
+    for rel in [os.path.relpath(s, ROOT) for s in srcs] + shared:
+        s = os.path.join(ROOT, rel)
         o = os.path.join(obj, os.path.basename(s)[:-2] + ".o")
-        r = sh(["gcc", "-std=gnu11", "-O0", "--coverage", "-I",
-                os.path.join(ROOT, "cpp", "c"), "-c", s, "-o", o])
+        r = sh(["gcc", "-std=gnu11", "-O0", "--coverage"] + inc
+               + ["-c", s, "-o", o])
         if r.returncode != 0:
             sys.stderr.write(r.stderr[:500])
             sys.exit(1)
@@ -59,9 +64,8 @@ def exercise(binp):
         sh([binp, "selftest-parse", f])
         sh([binp, "selftest-build", f])
         sh([binp, "selftest-check-dump", f])
-        r = sh([sys.executable, os.path.join(ROOT, "cpp", "transpiler.py"), f, out])
+        r = sh([binp, f, out])
         if r.returncode == 0:
-            sh([binp, f, out])
             ok += 1
         else:
             sh([binp, "selftest-check", f])

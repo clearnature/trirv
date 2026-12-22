@@ -1,33 +1,20 @@
 #!/usr/bin/env python3
-"""audit_probe —— 0.0.x 冻结前回审：error-path 崩溃狩猎 + 极限边界探测。
+"""audit_probe —— error-path 崩溃狩猎 + 极限边界探测（W3.6 C 前端版）。
 
-诚实报错 = LexError/ParseError/SemaError/TypeError_（四种）。
+诚实报错 = C 前端诊断前缀 [LexError]/[ParseError]/[SemaError]（退出码 2）。
 其余异常 = 健壮性 bug（crash 而非诚实拒绝）。
 静默成功可疑输入 = 误收（subset 泄漏）。
 """
-import sys
 import os
+import subprocess
+import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "cpp"))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "cpp", "src"))
+_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(_ROOT, "tests"))
+import _bootstrap  # noqa: E402,F401
+from _build_cache import build_cport  # noqa: E402
 
-from transpiler import transpile  # noqa: E402
-from cpp_lexer import LexError    # noqa: E402
-from cpp_parser import ParseError  # noqa: E402
-from cpp_sema import SemaError    # noqa: E402
-from cpp_types import TypeError_  # noqa: E402
-
-_PATH_BOOTSTRAP_ = 1
-import os as _os, sys as _sys
-_R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
-for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
-    _p = _os.path.join(_R, _d)
-    if _p not in _sys.path:
-        _sys.path.insert(0, _p)
-
-HONEST = (LexError, ParseError, SemaError, TypeError_)
+HONEST_PREFIX = ("[LexError]", "[ParseError]", "[SemaError]")
 
 CASES = [
     # ---- 名单：(标签, 源码, 期望) 期望: honest/crash/ok ----
@@ -142,37 +129,36 @@ CASES = [
 ]
 
 
-def run_one(tag, src, expect):
-    """单用例带 10s 信号超时——挂死=HANG 独立发现类。"""
-    import signal
-
-    def handler(signum, frame):
-        raise TimeoutError()
-
-    signal.signal(signal.SIGALRM, handler)
-    signal.alarm(10)
+def run_one(binp, outdir, idx, tag, src, expect):
+    """单用例带 10s 超时——挂死=HANG 独立发现类。"""
+    cf = os.path.join(outdir, "%02d_%s.cpp" % (idx, tag))
+    with open(cf, "w", encoding="utf-8") as fp:
+        fp.write(src)
     try:
-        transpile(src)
-        signal.alarm(0)
-        return ("ok", "", "")
-    except HONEST as ex:
-        signal.alarm(0)
-        return ("honest", type(ex).__name__, str(ex)[:90])
-    except TimeoutError:
+        r = subprocess.run([binp, "selftest-check", cf],
+                           capture_output=True, text=True, timeout=10,
+                           errors="replace")
+    except subprocess.TimeoutExpired:
         return ("hang", "HANG>10s", "")
-    except RecursionError:
-        return ("crash", "RecursionError", "")
-    except Exception as ex:
-        return ("crash", type(ex).__name__, str(ex)[:90])
+    err = (r.stderr or "").strip()
+    first = err.splitlines()[0] if err else ""
+    if r.returncode == 0:
+        return ("ok", "", "")
+    if r.returncode == 2 and first.startswith(HONEST_PREFIX):
+        return ("honest", first.split("]")[0].lstrip("["), first[:90])
+    return ("crash", "rc=%d" % r.returncode, first[:90])
 
 
 def main():
+    binp = build_cport()
+    outdir = _bootstrap.scratch("audit_probe")
+    os.makedirs(outdir, exist_ok=True)
     honest_n = crash_n = ok_n = hang_n = 0
     crashes = []
     hangs = []
     suspicious_ok = []
-    for (tag, src, expect) in CASES:
-        kind, kname, msg = run_one(tag, src, expect)
+    for idx, (tag, src, expect) in enumerate(CASES):
+        kind, kname, msg = run_one(binp, outdir, idx, tag, src, expect)
         if kind == "ok":
             ok_n += 1
             if expect == "honest":
@@ -185,7 +171,8 @@ def main():
         else:
             crash_n += 1
             crashes.append((tag, kname, msg))
-    print(f"诚实拒绝={honest_n}  正常通过={ok_n}  崩溃={crash_n}  挂死={hang_n}")
+    print(f"用例={len(CASES)}  诚实拒绝={honest_n}  正常通过={ok_n}  "
+          f"崩溃={crash_n}  挂死={hang_n}")
     if hangs:
         print("\n== 挂死清单（>10s——无限循环/二次方爆炸）==")
         for t in hangs:
@@ -198,7 +185,8 @@ def main():
         print("\n== 误收清单（子集泄漏）==")
         for (t, m) in suspicious_ok:
             print(f"  [{t}] {m}")
+    return 1 if (crash_n or hang_n or suspicious_ok) else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

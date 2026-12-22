@@ -70,6 +70,7 @@ typedef struct {
     Node *main_dtors;                      /* 0.1.6 P0：main 的 RAII 清单 */
     int tmpn;                              /* 0.1.6 P1：__tmpN 计数 */
     int loop_depth, switch_depth;          /* 2026-12-05 第一档：break/continue 合法性 */
+    Scope *gscope;                         /* W3.6：全局作用域（模板重 check 用） */
 } Sema;
 
 void sema_init(Sema *S);

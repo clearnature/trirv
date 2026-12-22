@@ -247,13 +247,13 @@ void sema_check_defaults(Sema *S, Node *decl) {
  * 多基链保持旧口径（位 0 链底）；本批只承诺单链位 0 基。 */
 static const char *vroot_legacy(Sema *S, const char *cname) {
     const char *c = cname;
-    char *seen[64]; int ns = 0;
+    const char *seen[64]; int ns = 0;
     while (c) {
         int dup = 0;
         for (int i = 0; i < ns; i++)
             if (!strcmp(seen[i], c)) { dup = 1; break; }
         if (dup) return c;
-        if (ns < 64) seen[ns++] = (char *)c;
+        if (ns < 64) seen[ns++] = c;
         ClassInfo *ci = sema_find_class(S, c);
         if (!ci || !ci->base) return c;
         c = ci->base;
@@ -264,13 +264,13 @@ static const char *vroot_legacy(Sema *S, const char *cname) {
 const char *sema_vroot_of(Sema *S, const char *cname) {
     {   /* 多基链：保持旧 l_root_of 口径 */
         const char *x = cname;
-        char *seen[64]; int ns = 0;
+        const char *seen[64]; int ns = 0;
         while (x) {
             int dup = 0;
             for (int i = 0; i < ns; i++)
                 if (!strcmp(seen[i], x)) { dup = 1; break; }
             if (dup) break;
-            if (ns < 64) seen[ns++] = (char *)x;
+            if (ns < 64) seen[ns++] = x;
             ClassInfo *ci = sema_find_class(S, x);
             if (!ci) break;
             if (ci->nbases > 1) return vroot_legacy(S, cname);
@@ -281,13 +281,13 @@ const char *sema_vroot_of(Sema *S, const char *cname) {
     {
         const char *c = cname;
         const char *root = NULL, *bottom = cname;
-        char *seen[64]; int ns = 0;
+        const char *seen[64]; int ns = 0;
         while (c) {
             int dup = 0;
             for (int i = 0; i < ns; i++)
                 if (!strcmp(seen[i], c)) { dup = 1; break; }
             if (dup) return root ? root : c;
-            if (ns < 64) seen[ns++] = (char *)c;
+            if (ns < 64) seen[ns++] = c;
             ClassInfo *ci = sema_find_class(S, c);
             if (!ci) return root ? root : c;
             if (ci->nvslots > 0) root = c;

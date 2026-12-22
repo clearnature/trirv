@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""L7 跨后端运行时差分：Python 前端 → C，trirv_cc 与 tri-tcc 各编一份，
-同一 VM 运行，比较 exit + stdout。
+"""L7 跨后端运行时差分（W3.6）：C 前端（host tricpp）→ C，trirv_cc 与
+tri-tcc 各编一份，同一 VM 运行，比较 exit + stdout。
 
-L0 已由 selfhost_l2_tcc.py 做产物逐字节恒等；本套件补运行期证据，
-并为 L7 的「Python / trirv_cc / tri-tcc 三路运行输出」提供入口。
-慢套件（57 正例 × 两套后端 + tri-tcc 重新编运行库）。
+L0 已由 selfhost_l2_tcc.py 做产物恒等；本套件补运行期证据，
+并为 L7 的「tricpp / trirv_cc / tri-tcc 三路运行输出」提供入口。
+慢套件（77 正例 × 两套后端 + tri-tcc 重新编运行库）。
 """
 import os
 import subprocess
@@ -12,9 +12,9 @@ import sys
 import time
 
 import _bootstrap
+from _build_cache import build_cport
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PY = os.path.join(ROOT, "cpp", "transpiler.py")
 CC = os.path.join(ROOT, "cc", "bin", "trirv_cc")
 TCC = os.path.join(ROOT, "tinycc", "trirv-tcc")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
@@ -58,6 +58,7 @@ def main():
         print(f"FAIL tri-tcc 不存在：{TCC}")
         return 1
     cc_libs = build_cc_libs(out)
+    tricpp = build_cport()
     tests = sorted(f for f in os.listdir(os.path.join(ROOT, "cpp", "tests"))
                    if f.endswith(".cpp"))
     same = neg = diff = fail = 0
@@ -65,7 +66,7 @@ def main():
     for fn in tests:
         src = os.path.join("cpp", "tests", fn)
         csrc = os.path.join(out, fn + ".c")
-        p = run([sys.executable, PY, src, os.path.relpath(csrc, ROOT)])
+        p = run([tricpp, src, os.path.relpath(csrc, ROOT)])
         if p.returncode != 0:
             neg += 1
             continue

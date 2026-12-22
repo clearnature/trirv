@@ -46,6 +46,7 @@ void sema_check_all(Sema *S, Node *tu) {
     Scope *root = sema_scope_new(NULL);
     for (Node *g = gdecls; g; g = g->next)
         if (g->k == NK_VARDECL) sema_sc_declare(root, g->s, g->ty);
+    S->gscope = root;
     S->gdecls = gdecls;
     /* 静态成员定义：类已定义 + 类内确有该静态声明 */
     for (Node *sd = sdefs; sd; sd = sd->next) {

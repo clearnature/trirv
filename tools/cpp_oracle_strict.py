@@ -42,7 +42,6 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
     if _p not in _sys.path:
         _sys.path.insert(0, _p)
 
-PY = od.PY
 CC = od.CC
 VM = od.VM
 OUT = _bootstrap.project_tmp("oracle_strict")
@@ -277,7 +276,7 @@ def mutate_literals(src, rng):
 
 
 def transpile(src_path, c_path):
-    return run([sys.executable, PY, os.path.relpath(src_path, ROOT),
+    return run([od.frontend_bin(), os.path.relpath(src_path, ROOT),
                 os.path.relpath(c_path, ROOT)], timeout=120)
 
 

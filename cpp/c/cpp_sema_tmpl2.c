@@ -158,11 +158,15 @@ Node *sema_instantiate_func(Sema *S, Node *tmpl, CType **concs, int nconcs,
     for (int i = 0; i < nconcs && tv; i++, tv = tv->next)
         sema_subst_decl(S, clone, tv->s, concs[i], fname, inst_name);
     clone->mname = strdup(inst_name);          /* 约定名（单态化） */
+    /* 递归模板（f(x) 体内再调 f）：先入册再 check 本体，镜像 Python
+     * `self.instantiated[inst_name] = clone` 的提前缓存，避免无限实例化。 */
+    sema_ptrs_push((void ***)&S->funcs, &S->nfuncs, &S->funcs_cap,
+                   clone);
     /* 重 check（cur_method=实例，scope 声明 params） */
     Node *saved_cls = S->cur_cls, *saved_meth = S->cur_method;
     const char *saved_ns = S->cur_ns;
     S->cur_cls = NULL; S->cur_ns = NULL; S->cur_method = clone;
-    Scope *sc = sema_scope_new(NULL);
+    Scope *sc = sema_scope_new(S->gscope);
     for (Node *p = clone->items; p; p = p->next)
         sema_sc_declare(sc, p->s, p->ty);
     S->fn_dtors = NULL;
@@ -170,7 +174,5 @@ Node *sema_instantiate_func(Sema *S, Node *tmpl, CType **concs, int nconcs,
     clone->fn_dtors = S->fn_dtors;
     S->cur_cls = saved_cls; S->cur_ns = saved_ns;
     S->cur_method = saved_meth;
-    sema_ptrs_push((void ***)&S->funcs, &S->nfuncs, &S->funcs_cap,
-                   clone);
     return clone;
 }

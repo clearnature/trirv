@@ -1,37 +1,25 @@
 #!/usr/bin/env python3
-"""cpp C 移植 lexer 差分套件（0.1.3）。
-验收=L1 差分恒等：63 语料 + 手工探针（PUNCTS 最长前缀/字符串转义/
-块注释跨行/错误行号）——Python cpp_lexer.py 与 C cpp_lexer.c 的
-token 流逐行恒等（TSV：KIND\\x1fVAL\\x1fLINE；错误=LEXERROR\\x1fline）。
-"""
+"""cpp C 移植 lexer 契约套件（0.1.3；W3.6 冻结快照版）。
+130 语料 + 14 手工探针（PUNCTS 最长前缀/字符串转义/块注释跨行/错误行号）：
+C lexer 的 TSV dump SHA-256 命中冻结快照（KIND\\x1fVAL\\x1fLINE；
+错误=LEXERROR\\x1fline）；不再 import Python lexer。"""
 import glob
+import hashlib
 import os
-import glob
+import re
 import subprocess
 import sys
 import tempfile
 
 from _build_cache import build_cport
+from _frozen_frontend import snapshot
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CSRC = os.path.join(ROOT, "cpp", "c")
-sys.path.insert(0, os.path.join(ROOT, "cpp", "src"))
-from cpp_lexer import lex, LexError  # noqa: E402
 
 
 def build_tricpp():
     return build_cport()
-
-
-def py_dump(src):
-    """Python lex → TSV 形（与 C 侧 dump 格式同一）。"""
-    lines = []
-    try:
-        for (k, v, ln) in lex(src):
-            lines.append(f"{k}\x1f{v}\x1f{ln}")
-    except LexError as ex:
-        lines.append(f"LEXERROR\x1f{str(ex).split(':')[0].lstrip('L')}")
-    return "\n".join(lines)
 
 
 PROBES = [
@@ -57,6 +45,7 @@ def main():
     corpus = sorted(glob.glob(os.path.join(ROOT, "cpp", "tests", "*.cpp")))
     cases = [(f"corpus:{os.path.basename(f)}", open(f).read()) for f in corpus]
     cases += PROBES
+    frozen = snapshot().get("lexer_sha256", {})
     fails = []
     for (tag, src) in cases:
         # C 侧
@@ -65,17 +54,19 @@ def main():
         r = subprocess.run([binp, "selftest-lex", cfile],
                            capture_output=True, text=True, timeout=180,
                            errors="replace")
-        import re
         if r.returncode == 2:
             m = re.search(r"L(\d+):", r.stderr)
             c_dump = f"LEXERROR\x1f{m.group(1) if m else 0}"
         else:
             c_dump = r.stdout.rstrip("\n")
-        p_dump = py_dump(src)
+        got = hashlib.sha256(c_dump.encode()).hexdigest()
+        want = frozen.get(tag)
         if r.returncode not in (0, 2):
             fails.append((tag, f"tricpp exit={r.returncode} {r.stderr[:80]}"))
-        elif c_dump != p_dump:
-            fails.append((tag, f"diverge:\n  py={p_dump[:200]}\n  c ={c_dump[:200]}"))
+        elif want is None:
+            fails.append((tag, "冻结快照缺条目"))
+        elif got != want:
+            fails.append((tag, f"dump sha {got[:16]} != 冻结 {want[:16]}"))
     print(f"lexer 差分：{len(cases)} 语料，恒等 {len(cases) - len(fails)}，"
           f"分歧 {len(fails)}")
     for (tag, msg) in fails[:10]:

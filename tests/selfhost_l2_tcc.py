@@ -9,7 +9,8 @@
      units 15 PASS / 0 FAIL。
   4. ABI 探针：sizeof(int/long/long long/short/char/ptr) = 9/9/9/9/1/9；
      short ≡ int（short s=70000 不窄化）——方言 ABI §4 char=1，其余=9。
-  5. L2：57 正例与 Python 原型逐字节恒等；33 反例 [类]+码 一致。
+  5. L2：77 正例产物 SHA-256 == Golden `lowered_sha256`；53 反例 [类]+码一致
+     （W3.6：Python 原型不再参与门禁）。
 """
 import os
 import re
@@ -17,11 +18,11 @@ import subprocess
 import sys
 
 import _bootstrap  # noqa: F401
+from _frozen_frontend import golden_entries, sha256_file
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TCC = os.path.join(ROOT, "tinycc", "trirv-tcc")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
-PY = os.path.join(ROOT, "cpp", "transpiler.py")
 CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
           "-Dtrue=1", "-Dfalse=0", "-D__TRIRV__=1",
           "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "cc", "-I", "tinycc/include"]
@@ -143,31 +144,35 @@ def main(verbose=True):
 
     tests = sorted(f for f in os.listdir(os.path.join(ROOT, "cpp", "tests"))
                    if f.endswith(".cpp"))
-    pyc = os.path.join(out, "py.c")
+    entries = golden_entries()
     gc = os.path.join(out, "guest.c")
     gc_rel = os.path.relpath(gc, ROOT)
     pos = neg = 0
     bad = []
     for fn in tests:
         src = os.path.join("cpp", "tests", fn)
-        p = run([sys.executable, PY, src, pyc], timeout=120)
-        if p.returncode == 0:
-            g = guest(trv, [src, gc_rel])
-            if g.returncode != 0:
+        if os.path.exists(gc):
+            os.remove(gc)
+        e = entries.get(fn)
+        if e is None:
+            bad.append((fn, "Golden 缺条目"))
+            continue
+        g = guest(trv, [src, gc_rel])
+        if e.get("kind") == "positive":
+            if g.returncode != 0 or not os.path.exists(gc):
                 bad.append((fn, f"guest reject rc={g.returncode}"))
                 continue
-            if open(pyc, "rb").read() != open(gc, "rb").read():
+            if sha256_file(gc) != e.get("lowered_sha256"):
                 bad.append((fn, "byte diff"))
                 continue
             pos += 1
         else:
-            pc, pcode = cat_code((p.stdout or "") + (p.stderr or ""))
-            g = guest(trv, [src, gc_rel])
+            want_cls, want_code = e.get("error"), e.get("code")
             gc_cat, gc_code = cat_code(g.stdout + g.stderr)
             if g.returncode == 0:
                 bad.append((fn, "guest accepted"))
-            elif pc != gc_cat or (pc == "SemaError" and pcode != gc_code):
-                bad.append((fn, f"class/code py={pc}:{pcode} guest={gc_cat}:{gc_code}"))
+            elif gc_cat != want_cls or (want_cls == "SemaError" and gc_code != want_code):
+                bad.append((fn, f"class/code golden={want_cls}:{want_code} guest={gc_cat}:{gc_code}"))
             else:
                 neg += 1
 

@@ -14,6 +14,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import _bootstrap  # noqa: E402
+from _build_cache import build_cport  # noqa: E402
 
 _PATH_BOOTSTRAP_ = 1
 import os as _os, sys as _sys
@@ -23,7 +24,6 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
     if _p not in _sys.path:
         _sys.path.insert(0, _p)
 
-PY = os.path.join(ROOT, "cpp", "transpiler.py")
 CASES = {
     "switch": "int main(){int x=1; switch(x){case 1:return 7; default:return 0;}}",
     "enum": "enum E{A=1,B=2}; int main(){return (int)B;}",
@@ -56,13 +56,14 @@ CASES = {
 def main():
     out = _bootstrap.project_tmp("audit_cpp_subset")
     os.makedirs(out, exist_ok=True)
+    tricpp = build_cport()
     accepted = 0
     for name, src in CASES.items():
         cf = os.path.join(out, name + ".cpp")
         with open(cf, "w") as fp:
             fp.write(src + "\n")
         p = subprocess.run(
-            [sys.executable, PY, os.path.relpath(cf, ROOT),
+            [tricpp, os.path.relpath(cf, ROOT),
              os.path.relpath(os.path.join(out, name + ".c"), ROOT)],
             capture_output=True, text=True, cwd=ROOT, timeout=120)
         if p.returncode == 0:

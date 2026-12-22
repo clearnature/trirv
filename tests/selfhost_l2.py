@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""0.1.19 L2 自译校验：VM 上的 tricpp（trirv_cc 构建）与 Python 原型逐字节对照。
+"""0.1.19 L2 自译校验：VM 上的 tricpp（trirv_cc 构建）对照 Golden 冻结期望。
 
-口径：
-  - 正例：guest tricpp 产物 == cpp/transpiler.py 产物（逐字节）
-  - 反例：guest tricpp 拒绝（exit!=0）且 [类] + 码 与 Python 一致
+口径（W3.6：Python 原型不再参与门禁）：
+  - 正例：guest tricpp 产物 SHA-256 == Golden `lowered_sha256`
+  - 反例：guest tricpp 拒绝（exit!=0）且 error 类 / SemaError 码与 Golden 一致
 不依赖宿主 gcc 的 tricpp，只依赖 trirv_cc 构建的 TRV。
 """
 import os
@@ -12,10 +12,10 @@ import subprocess
 import sys
 
 import _bootstrap  # noqa: F401
+from _frozen_frontend import golden_entries, sha256_file
 from selfhost_build import build_tricpp
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PY = os.path.join(ROOT, "cpp", "transpiler.py")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 
 
@@ -38,32 +38,35 @@ def main():
 
     tests = sorted(f for f in os.listdir(os.path.join(ROOT, "cpp", "tests"))
                    if f.endswith(".cpp"))
+    entries = golden_entries()
     pos = neg = 0
     bad = []
     for fn in tests:
         src = os.path.join("cpp", "tests", fn)
-        pyc = os.path.join(out, "py.c")
         gc = os.path.join(out, "guest.c")
         gc_rel = os.path.relpath(gc, ROOT)   # guest vdisk 只接受沙箱相对路径
-        p = run([sys.executable, PY, src, pyc])
-        if p.returncode == 0:
-            g = run([VM, trv, "--", src, gc_rel])
-            if g.returncode != 0:
+        if os.path.exists(gc):
+            os.remove(gc)
+        e = entries.get(fn)
+        if e is None:
+            bad.append((fn, "Golden 缺条目"))
+            continue
+        g = run([VM, trv, "--", src, gc_rel])
+        if e.get("kind") == "positive":
+            if g.returncode != 0 or not os.path.exists(gc):
                 bad.append((fn, f"guest reject rc={g.returncode}"))
                 continue
-            if open(pyc, "rb").read() != open(gc, "rb").read():
+            if sha256_file(gc) != e.get("lowered_sha256"):
                 bad.append((fn, "byte diff"))
                 continue
             pos += 1
         else:
-            pc, pcode = cat_code((p.stdout or "") + (p.stderr or ""))
-            g = run([VM, trv, "--", src, gc_rel])
+            want_cls, want_code = e.get("error"), e.get("code")
             gc_cat, gc_code = cat_code(g.stdout + g.stderr)
-            # 诊断口径：类必须一致；SemaError 比码，Parse/Lex 的 L 行号不逐字对齐
             if g.returncode == 0:
                 bad.append((fn, "guest accepted"))
-            elif pc != gc_cat or (pc == "SemaError" and pcode != gc_code):
-                bad.append((fn, f"class/code py={pc}:{pcode} guest={gc_cat}:{gc_code}"))
+            elif gc_cat != want_cls or (want_cls == "SemaError" and gc_code != want_code):
+                bad.append((fn, f"class/code golden={want_cls}:{want_code} guest={gc_cat}:{gc_code}"))
             else:
                 neg += 1
 

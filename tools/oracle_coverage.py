@@ -29,7 +29,6 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
     if _p not in _sys.path:
         _sys.path.insert(0, _p)
 
-PY = od.PY
 CC = od.CC
 VM = od.VM
 OUT = _bootstrap.project_tmp("oracle_coverage")
@@ -68,7 +67,7 @@ def main():
     for fn in test_files():
         src = os.path.join("cpp", "tests", fn)
         csrc = os.path.join(OUT, fn + ".c")
-        p = run([sys.executable, PY, src, os.path.relpath(csrc, ROOT)])
+        p = run([od.frontend_bin(), src, os.path.relpath(csrc, ROOT)])
         cl0 = run(["clang++", "-std=c++17", "-O0", "-include", "typeinfo",
                    "-include", "stddef.h", src, "-fsyntax-only"])
         if p.returncode != 0:
