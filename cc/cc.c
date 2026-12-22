@@ -8559,7 +8559,8 @@ typedef struct { const char *who; int stage_bad; const char *last; } RecDiag;
 static RecDiag HIRV_DG_DROP  = {"drop_jump_to_next",0,NULL};
 static RecDiag HIRV_DG_RELBL = {"relabel_fns_order",0,NULL};
 static RecDiag HIRV_DG_PEEP  = {"peephole",0,NULL};
-static RecDiag HIRV_DG_TAIL  = {"tail(concat)",0,NULL};   /* A13 尾段整程序校验（不是 mutator，只校不改） */
+static RecDiag HIRV_DG_PASS_PRE  = {"pass-chain/pre",0,NULL};   /* G-M3-1：Pass 链前独立校验 */
+static RecDiag HIRV_DG_PASS_POST = {"pass-chain/post",0,NULL};  /* G-M3-1：Pass 链后独立校验 */
 
 static const char* hir_stage_name(int s){
     switch(s){
@@ -9234,6 +9235,30 @@ static void hir_verify_report(void){
             hir_l3_ss,hir_l3_sl,hir_l3_wide,hir_l3_skip_tmp,hir_l3_skip_dyn,hir_l3_skip_w,
             declmix_partial,gcl_lowered);
 }
+/* G-M3-1：优化 Pass 插入点（rec_concat_blocks 之后、rec_finalize 之前）。
+ * M3 当前无启用的优化 Pass，链为空；但空链也必须显式存在，且前后各过一遍独立校验：
+ *   pre  = 整程序 S2-CONCAT 记录流（层 1 + 跨块层 2）必须 CLOSED，否则不进入 Pass；
+ *   pass = 未来的记录级 Pass 在此串联（不得经 rec_text；新增 Pass 前先过 G-M3-1 自噬）；
+ *   post = Pass 后同阶段再校一遍，非 CLOSED 即拒绝并中止编译（非 strict 也返回 1，不写产物）。
+ * 空链时两次校验都只读不改，产物与无插入点逐字节相同。 */
+static void hir_pass_chain(void){
+    /* G-M3-1 PASS-CHAIN（M3 无启用优化 Pass；首个 Pass 接入时保持前后独立校验） */
+}
+static int hir_pass_gate(void){
+    int pre = hir_verify_stage(NULL, HIR_S2_CONCAT, &HIRV_DG_PASS_PRE);
+    if(pre != HIR_CLOSED){
+        fprintf(stderr, "trirv_cc: HIR pass-chain pre-check failed（S2-CONCAT 记录流不合法）\n");
+        return 0;
+    }
+    hir_pass_chain();
+    int post = hir_verify_stage(NULL, HIR_S2_CONCAT, &HIRV_DG_PASS_POST);
+    if(post != HIR_CLOSED){
+        fprintf(stderr, "trirv_cc: HIR pass-chain post-check failed（优化 Pass 弄坏了记录流）\n");
+        return 0;
+    }
+    return 1;
+}
+
 
 /* A15 白盒自检：阶段判定的**四类负例**（H-9「违反检测」列要求的三种 + S3 一种）。
  * 做法是伪造 CG 状态（自检在 cx_init 之后、编译开始之前跑，CG 尚空），验完复原。
@@ -9552,14 +9577,6 @@ static void rec_from_line(const char*line){
     rec_push(rec_at(rec_pack(REC_KIND_RAW,raw_add(line),0,0),TY_SRC_NA));
 }
 
-static void emitf(const char*fmt,...){
-    char buf[512];
-    va_list ap;
-    va_start(ap,fmt);
-    vsnprintf(buf,sizeof(buf),fmt,ap);
-    va_end(ap);
-    rec_from_line(buf);
-}
 /* M3-04 B2b-1：R/I 指令的 typed 发射。成功路径与 rec_try 的 fmt0/fmt1 分支
  * 逐字段同构，直接按字段打包 rec_push（不再 format 成文本再 sscanf/atoi）；
  * fmt/操作数/寄存器或立即数范围不符时回退到同形规整文本走 rec_from_line
@@ -9706,6 +9723,33 @@ static void emit_lui(int rd,long long imm){
     }
     char buf[512];
     snprintf(buf,sizeof(buf),"LUI %s, %lld",regname(rd),imm);
+    rec_from_line(buf);
+}
+/* W2.4-③c：原 emitf("JALR ...") / emitf("LIT%d ...") 调用点转录为 typed record。
+ * 与文本路 rec_try 逐字段同构，显式 TY_SRC_NA（文本路无值类型），产物逐字节不变。 */
+static void emit_jalr0(int rd,int rs1){
+    const InstDef*d=find_inst("JALR");
+    if(d&&d->fmt==1&&rd>=0&&rd<32&&rs1>=0&&rs1<32){
+        rec_push(rec_pack_ts((int)(d-ITAB)+REC_KIND_INS,(int)REC_BIAS,
+                             rec_bpack(rd,rs1),0,TY_SRC_NA));
+        return;
+    }
+    char buf[512];
+    snprintf(buf,sizeof(buf),"JALR %s, 0(%s)",regname(rd),regname(rs1));
+    rec_from_line(buf);
+}
+static void emit_tlit(int k,int rd,int rs1){
+    char op[8];
+    const InstDef*d;
+    snprintf(op,sizeof(op),"LIT%d",k);
+    d=find_inst(op);
+    if(d&&d->fmt==0&&rd>=0&&rd<32&&rs1>=0&&rs1<32){
+        rec_push(rec_pack_ts((int)(d-ITAB)+REC_KIND_INS,0,
+                             rec_bpack(rd,rs1),rec_cpack(0,0,0),TY_SRC_NA));
+        return;
+    }
+    char buf[512];
+    snprintf(buf,sizeof(buf),"%s %s, %s, zero",op,regname(rd),regname(rs1));
     rec_from_line(buf);
 }
 static void emit0(const char*op){
@@ -12097,7 +12141,7 @@ static int eval_call(Node*n,int d0){
             {
                 int r=eval(n->cx->args[0]);
                 int d=tacq();
-                emitf("LIT%d %s, %s, zero",(int)xa->numw,regname(d),regname(r));
+                emit_tlit((int)xa->numw,d,r);
                 /* 结果在临时寄存器而非 a0——return 语境的 A0_DIRECT 必须清零，
                    否则 return-gen 跳过 a0 拷贝（return 直返 0 实证）。 */
                 CG.A0_DIRECT = 0;
@@ -12179,7 +12223,7 @@ static int eval_call(Node*n,int d0){
             if(indirect){
                 /* 间接调用：目标表达式装临时寄存器再 JALR */
                 int tr=call_target_reg(n->e);
-                emitf("JALR ra, 0(%s)",regname(tr));
+                emit_jalr0(RA,tr);
             } else {
                 /* 被调名三级解析（同慢路径）：
                  * 1) FNS 有体 → 直发 JAL；
@@ -12194,7 +12238,7 @@ static int eval_call(Node*n,int d0){
                 if(known==3){
                     Node*fnv=nnew(N_VAR); fnv->s=n->s; fnv->synth=1;
                     int tr=eval(fnv);
-                    emitf("JALR ra, 0(%s)",regname(tr));
+                    emit_jalr0(RA,tr);
                 } else emit_jal(RA, n->s);
             }
         } else {
@@ -12247,7 +12291,7 @@ static int eval_call(Node*n,int d0){
                     /* 目标寄存器若恰是 t6，会冲掉刚布置的参数块基址——先挪走再重建 */
                     if(!tfirst&&need_block&&tr==T6){ int t2=tacq(); emit_ri("ADDI", t2, T6, 0);
                         addr_add_off(T6, 8, arg_stage); tr=t2; }
-                    emitf("JALR ra, 0(%s)",regname(tr));
+                    emit_jalr0(RA,tr);
                 } else {
                     /* 被调名三级解析（2026-11-22 未声明标识符专项重构）：
                      * 1) FNS 有体 → 直发 JAL（本编译单元可见定义）；
@@ -12266,7 +12310,7 @@ static int eval_call(Node*n,int d0){
                     if(known==3){
                         Node*fnv=nnew(N_VAR); fnv->s=n->s; fnv->synth=1;
                         int tr=eval(fnv);
-                        emitf("JALR ra, 0(%s)",regname(tr));
+                        emit_jalr0(RA,tr);
                     } else emit_jal(RA, n->s);
                 }
             }
@@ -12949,7 +12993,7 @@ static void gen_stmt_r(Node*n){
         else emit_ri("ADDI", 10, ZERO, 0);
         CG.TDN=0;
         if(CG.FUNC_EPILOGUE) emit_jal(ZERO, CG.FUNC_EPILOGUE);
-        else emitf("JALR zero, 0(ra)");
+        else emit_jalr0(ZERO,RA);
         break;
     case N_BREAK: case N_CONT: {
         int isbr=(n->k==N_BREAK);
@@ -15476,7 +15520,7 @@ static int hr_emit_expr(HirNode *n){
                  * 块基址占用时先挪走再重建（与 eval_call 同序）。 */
                 int tr=hr_emit_expr(n->a);
                 if(tr==T6){ int t2=tacq(); emit_ri("ADDI",t2,T6,0); addr_add_off(T6,8,arg_stage); tr=t2; }
-                emitf("JALR ra, 0(%s)",regname(tr));
+                emit_jalr0(RA,tr);
             } else if(sn>=0){ load_imm(A7,sn); emit0("ECALL"); }   /* 镜像 eval_call：syscall 固定慢路径 + ECALL */
             else emit_jal(RA,name);
         }
@@ -15640,7 +15684,7 @@ static int hr_emit_expr(HirNode *n){
         } else emit_ri("ADDI",10,ZERO,0);       /* 无值返回（void 函数）：镜像旧路径的 else 分支 */
         CG.TDN=0;
         if(CG.FUNC_EPILOGUE) emit_jal(ZERO, CG.FUNC_EPILOGUE);
-        else emitf("JALR zero, 0(ra)");
+        else emit_jalr0(ZERO,RA);
         return 0;
     }
     if(n->op==H_SYM){
@@ -16836,7 +16880,7 @@ static void gen_func(Node*f){
         emit_ri("ADDI", SP, FP, -18);
         emit_ldst("LW", 8, 0, 2);
     }
-    emitf("JALR zero, 0(ra)");
+    emit_jalr0(ZERO,RA);
 }
 
 
@@ -18220,7 +18264,7 @@ static void gen_func_hir(Node *f){
         emit_ri("ADDI", SP, FP, -18);
         emit_ldst("LW", 8, 0, 2);
     }
-    emitf("JALR zero, 0(ra)");
+    emit_jalr0(ZERO,RA);
     free(hf->slots);
     hf->slots = NULL;
     if(rec->hc){ hir_ctx_free(rec->hc); rec->hc = NULL; }
@@ -21328,9 +21372,8 @@ int main(int argc,char**argv){
     for(int i=0;i<LINK.NTVO;i++) out_emit_line(LINK.TVO_OUT[i]);
     rec_block_end();
     rec_concat_blocks();                 /* M3-04：块按序拼成扁平 RECF（消费端不变） */
-    /* A13 尾段整程序校验：拼接后 RECF 持整程序，标签唯一性与本地标签可解析只能在这一刻判
-     * （块内视角看不到跨块引用）。不是 mutator——只校不改，故不进 MUTATOR_REGISTRY。 */
-    hir_verify_stage(NULL,HIR_S2_CONCAT,&HIRV_DG_TAIL);
+    /* G-M3-1：拼接后、Pass 链前后各做一次独立整程序校验；空 Link 时零产物影响。 */
+    if(!hir_pass_gate()) return 1;
     /* M3-3c 标记分布探针（TRV_TSRC_STAT=1，只报不写产物）：A09 覆盖率的机检口径 */
     if(getenv("TRV_TSRC_STAT")){
         int c[9];

@@ -162,7 +162,8 @@ SUB = {
 for _c in ("BINOP", "LIT", "LOCALARR", "ARG", "DECL", "INCDEC", "BASE", "LV", "VAL", "SELFX", "COND", "TERN", "KIND",
            "NULL/DEPTH", "EMPTYBLOCK", "SHADOW", "ARGS>8", "ASSIGN",
            # 以下六个在 W2.1 盘点里落在 OTHER（旧标签是「函数:行」）；类属待各片落地时再细分，这里保持读数不变
-           "MEMBER-BASE-LOCAL", "LOCAL-STATIC-VLA", "MENTIONS-LV", "ADDR-LOCAL-ARRAY", "DOT-CHAIN", "TERN-FLOAT-COND"):
+           "MEMBER-BASE-LOCAL", "LOCAL-STATIC-VLA", "MENTIONS-LV", "ADDR-LOCAL-ARRAY", "DOT-CHAIN", "TERN-FLOAT-COND",
+           "ADDR-MEMBER-BASE"):
     SUB["=" + _c] = (lambda c: lambda x: c)(_c)
 for _c in ("MEMBER", "DEREF", "INDEX"):      # 值位置复合赋值的左值形态：标签不带前缀
     SUB["=" + _c] = (lambda c: lambda x: c)(_c)
@@ -227,6 +228,7 @@ SITE = {
     ("hir_assign_stmt_ok", 34): ("OTHER", "=LOCAL-STATIC-VLA"),
     ("hir_self_update_ok", 5): ("OTHER", "=MENTIONS-LV"),
     ("hir_expr_tree", 21): ("OTHER", "=ADDR-LOCAL-ARRAY"),
+    ("hir_expr_tree", 24): ("OTHER", "=ADDR-MEMBER-BASE"),
     ("hir_expr_tree", 46): ("OTHER", "=DOT-CHAIN"),
     ("hir_expr_tree", 60): ("OTHER", "=TERN-FLOAT-COND"),
 }
@@ -276,6 +278,7 @@ ANCHOR = {
     ('hir_expr_tree', 15): 'return lv->is_static ? (lv->g&&!struct_of(lv->adt)&&hir_scalar_word(lv->adt)&&!type_is_volatile(lv->adt)) : (l',
     ('hir_expr_tree', 19): 'return g->adt&&hir_scalar_word(g->adt);',
     ('hir_expr_tree', 21): 'if(v) return ((v->spilled&&!v->is_vla)||(v->is_static&&v->g))&&v->adt!=NULL &&type_kind(v->adt)!=TY_ARRAY;',
+    ('hir_expr_tree', 24): 'if(m->l->k!=N_VAR) return 0;',
     ('hir_expr_tree', 31): 'return n->e->k==N_INDEX&&hir_index_addr_ok(n->e);',
     ('hir_expr_tree', 33): 'if(!hir_arr_val_ok(ty)) return 0;',
     ('hir_expr_tree', 35): 'if(!et||!hir_arr_val_ok(et)) return 0;',

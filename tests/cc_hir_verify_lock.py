@@ -269,8 +269,10 @@ def main():
     check("E 层 2 覆盖三类判据（帧下界 / 标签定义唯一 / 本地标签可解析）",
           all(k in open(CC_SRC).read() for k in
               ("s0 相对偏移低于帧底", "同一标签被定义两次", "本地标签被引用但未定义")))
-    check("E 尾段整程序校验有独立调用点（拼接后 S2，非 mutator）",
-          "hir_verify_stage(NULL,HIR_S2_CONCAT,&HIRV_DG_TAIL)" in open(CC_SRC).read())
+    check("E 尾段整程序校验有独立调用点（G-M3-1：拼接后 S2、Pass 链前后 pre/post 两遍，非 mutator）",
+          "hir_verify_stage(NULL, HIR_S2_CONCAT, &HIRV_DG_PASS_PRE)" in open(CC_SRC).read()
+          and "hir_verify_stage(NULL, HIR_S2_CONCAT, &HIRV_DG_PASS_POST)" in open(CC_SRC).read()
+          and "if(!hir_pass_gate()) return 1;" in open(CC_SRC).read())
     # F3-b 第二片（T11 帧槽）：范围/类型自检 7 例（原 5 例 + DEF-HIR-ARRDECAY-SCALE-01 的数组槽退化两面）+ 发射前调用点
     env_slot = dict(os.environ)
     env_slot["TRV_HIR_SLOT_SELFTEST"] = "1"

@@ -1,0 +1,93 @@
+# W2.4 M3 尾账盘点（2026-12-22）
+
+基线：`cc/cc.c` 21,501 行 / 1,173,094 字节 / sha16 `b984d2260397f650`（W2.3 默认开闸 `e4fa42c` +
+W4.1 堆修 `3789331`）；`cc/hir.c` 含 W2.4-F4。盘点为只读，不改源码。
+
+## 已完成子项
+
+- **F4 类型关口**：`cc/hir.c` 实现 T6/T7/T8/T12；红锁 `tests/cc_hir_f4_lock.py` 25/0（`a919c89` /
+  `b9e4c92`）；`cpp_ir_dual` 2057/0、`cpp_ir_gate_negative` 110/0（XFAIL 1）、`cc_hir_verify_lock` 34/0、
+  `selfhost_std_lock` 217/0。
+- **F5 ABI 验收记账**：`tests/abi_lock.py` 2026-12-22 实测 40/0；表与三方对照锁已在 `abi/abi.json`。
+
+## ① `expr_type_adt` / `Node*` 盘点
+
+对去注释后的代码统计（`cc/cc.c` 当前源码；函数归属取最近前置函数，结构体字段与原型计入非 HIR 列）：
+
+| 项 | 原始 grep | 去注释代码计数 | HIR 族（`hir_*`/`hr_*`/`hirl_*`） | 其余（parser / legacy / 声明） |
+|---|---:|---:|---:|---:|
+| `expr_type_adt(` | 226 | **225 次**（65 个归属函数） | **16 函数 / 61 次**（`hr_lower` 21、`hir_expr_tree` 15、`hir_expr_chain_lower` 4、`hir_assign_stmt_ok` 3、`hir_assign_val_ok` 3、其余 15） | **49 函数 / 164 次** |
+| AST `Node *`（排除 `HirNode *`） | 476（含注释） | **474 次**（`HirNode*` 另 128 次） | **33 函数 / 50 次** | **424 次**（含结构体字段 / 原型） |
+
+更正前版口径：`expr_type_adt` 的「61」是次数不是函数数；`Node *` 前次只记了 266/359，漏计了大部分声明/字段。
+结论方向不变：
+
+- **HIR 家族**（`hir_*`/`hr_*`/`hirl_*`）里的 `expr_type_adt` 是 61 次、AST `Node*` 50 次，集中在
+  `hr_lower`（21 次）、`hir_expr_tree`（15 次）、`hir_expr_chain_lower`、`hir_assign_stmt_ok`、`hir_assign_val_ok`
+  与准入/降低助手；这些是「AST 准入 + AST→HirNode 降低」的边界，不是 HIR 发射器本体。
+- **HIR 发射器本体**（`hr_emit_const` 至 `hr_lower` 之前，约 14765–15978 行；含 `hr_emit_*` / `hirl_sret_walk` /
+  `hirl_mark_frames`）实测 **0 次 `expr_type_adt`、0 个 AST `Node *`**；HIR 装载/函数生成只剩两处
+  `Node*` 容器接口（`hirl_endfunc` 的 `HirlRec.fnode`/`SYM.FNS`、`gen_func_hir(Node *f)`），不是表达式 AST 语义。
+- 不能直接删 legacy/parser 的 164 次 `expr_type_adt` / 424 次 `Node*`：legacy fallback 仍被
+  `TRV_HIR_EXPR=0` 与 107 个回退函数使用。W2.4-1b/1c 的机检锁应固定「HIR 发射器族 0 残留」，并把
+  HIR 前端准入/降低族的迁移设成只降不升棘轮；触碰 HIR ABI/IR 契约的改动单列 RFC。
+
+## `CG.TY_ANNOT` memo 审计
+
+全仓 6 处文本命中（`cc/cc.c`）：
+
+| 行（基线） | 内容 | 作用 |
+|---:|---|---|
+| 10659 | 注释 | B6 设计说明：只在代码生成期缓存；解析期不缓存 |
+| 10669 | `if(CG.TY_ANNOT) n->ty=t;` | 唯一读/写缓存点（`expr_type_adt`） |
+| 16793 / 16830 | `gen_func` 置 1 / 清 0 | 函数体生成窗口；包住 legacy 与 HIR 两路 |
+| 18210 / 18214 | `gen_func_hir` 置 1 / 清 0 | X1 `--hir` 模块生成窗口 |
+
+审计结论：缓存值是 AST 节点的 `n->ty`（节点生命周期到 `cg_out_release`/函数结束），作用域在生成窗口内固定，
+跨块时 `CG.CUR_SCOPE` 已由调用方同步，未发现跨函数复用；`gen_func_hir` 窗口内 `hr_emit_expr` 不调用
+`expr_type_adt`，该对置/清疑为残留（W2.4 候选清理项，需用双轨字节恒等与 `TRV_HIR_EXPR=0/1` 对拍证明）。
+
+## ③ / ⑤ / ⑥ 更新
+
+- **⑤ G-M3-1 已落地（2026-12-22）**：`rec_concat_blocks` 后 `hir_pass_gate` pre→空 `hir_pass_chain`→post，
+  两遍独立 S2-CONCAT 校验，非 CLOSED 中止不写产物；`tests/hir_pass_gate_lock.py` 7/0（`--red` 8/0，假 Pass
+  改坏首记录被 post 拒绝且无产物）；`cc_hir_verify_lock.py` 34/0；diffid 52/52 + 最终链接 4/4、ASan/UBSan 0；
+  L3 固定点 PASS（stage2≡stage1）。记录待随推送入账本。
+- **③c 0.4% emitf 已收口**：10 处 `emitf("JALR ...")` / `emitf("LIT%d ...")` 全转 `emit_jalr0`/`emit_tlit`
+  直发 typed record（显式 `TY_SRC_NA`，与文本路逐字段同构），`emitf` 函数退役；`tests/emitf_text_lock.py` 5/0；
+  旧/新编译器对 `__builtin_tri_lit` + 间接调用样例 `.trvo`/`.trv` 逐字节相同。
+- **③a/③b 仍开放**：`farith_slot_walk`（86 行、7 引用）与 `sret_slot_walk`（28 行、7 引用）仍由 legacy/AST 帧布局调用；
+  不能以改名伪装「槽表化」。需要把浮点搬运槽与 sret/复合字面量缓冲需求迁入降级期显式槽表，且必须保持 legacy/模式 0
+  帧字节恒等；本批未动（不以锁代替根因修复的诚实口径）。
+- **①b/①c**：已立 `tests/hir_backend_purity_lock.py`：HIR 发射器本体（`hr_emit_const`..`hr_lower` 前）实测
+  0 `expr_type_adt`、0 AST `Node*`，`--red` 注入必报；剩余 AST 准入/降低族（16 函数/61 次 expr、33 函数/50 次 Node）
+  与装载/函数容器接口（`hirl_endfunc` / `gen_func_hir` 的 `Node*`）仍待按 RFC 迁移，不全量删 legacy/parser。
+- **⑥ M3 终验**：隔离 worktree 全量 + L3 固定点 + 堆实测 + 文档/账本/推送仍未做。
+
+## W2.2-B0 实测（`tmp/w24/b0_survey.json`）
+
+全表（含 `cc/cc.c`）：函数 **2,318**，IR 路径 **2,211（95.4%）**，回退 **107**（准入拒绝 102 + 函数级闸门 5），
+模式 0 编不了文件 14，裁决不一致文件 0，源码指纹 `b9b9d36fb44088f3`。回退按组：tests/corpus 18、tests/matrix 35、
+cc/*.c 35、cpp/c/*.c 19。
+
+| 形态类 | 合计 | 单独卡住 | 单独% |
+|---|---:|---:|---:|
+| AGGINIT | 43 | 37 | 86.0% |
+| FLOAT | 22 | 21 | 95.5% |
+| STATIC | 14 | 11 | 78.6% |
+| OTHER | 12 | 8 | 66.7% |
+| STMT | 9 | 9 | 100.0% |
+| COMPLIT | 8 | 3 | 37.5% |
+| VARARG（闸门） | 5 | 5 | 100.0% |
+| VOLATILE | 4 | 2 | 50.0% |
+| INCDEC | 1 | 1 | 100.0% |
+
+贪心排序：AGGINIT +37 → FLOAT +21 → STATIC +13 → OTHER +9 → STMT +9 → COMPLIT +8 → VOLATILE +4 → INCDEC +1
+（累计覆盖准入拒绝 102）。用户清单里的「FLOAT 22」是单类上限而非当前首阻塞数；AGGINIT 才是最大首阻塞类；
+「mul-lit-chain 9」在 B0 的 107 里没有独立类，需在 OTHER/FLOAT/STATIC 细分中重评（W2.2-S25 前置）。
+工具登记表补上了此前只在 `cc.c` 全表触发的 `hir_expr_tree#24`（`&非变量.成员` 的拒绝点）；全表已自检通过。
+
+## 并行只读探针（同日）
+
+- `tools/x1_preflight.py`：77 个降级 C / 513 函数 / **IR 513 = 100.0%**，两轨不等 0。
+- `tools/hir_fallback_survey.py --sites`：成功落 `tmp/w24/b0_survey.json`（见上节）。

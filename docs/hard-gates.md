@@ -10,7 +10,7 @@
 
 | 编号 | 名称 | 里程碑 | 状态 | 验收记录 |
 |---|---|---|---|---|
-| G-M3-1 | 优化 Pass 自噬校验 | M3 | 未开始（插入点图已画定，Pass 链为空） | —— |
+| G-M3-1 | 优化 Pass 自噬校验 | M3 | **空链插入点 + 前后独立校验已落地（W2.4，2026-12-22）**：`rec_concat_blocks` 后 `hir_pass_gate` 先跑 `HIRV_DG_PASS_PRE`、再进空 `hir_pass_chain`、再跑 `HIRV_DG_PASS_POST`（两遍 S2-CONCAT 层 1+层 2；非 CLOSED 打印 pre/post-check failed 并中止、不写产物；`TRV_VERIFY=strict` 照旧 exit 4）；`tests/hir_pass_gate_lock.py` 7/0（`--red` 8/0，注入假 Pass 把首记录写成 type_src=NONE → post 必拒且无产物）；`cc_hir_verify_lock.py` 34/0；无 Pass 产物恒等：diffid 52/52 + 最终链接 4/4、ASan/UBSan 0，L3 固定点 PASS | `tests/hir_pass_gate_lock.py`；`tests/cc_hir_verify_lock.py` E 组；`docs/arch/m3-optimization-pass.md` |
 | G-M3-2 | HIR 校验器层 1 + 层 2 | M3 | **两层 + 阶段分流已落地（A12 + A13 + A15，2026-12-11）**：层 1 五类判据、层 2 三类判据（帧下界 / 标签定义唯一 / 本地标签可解析）+ 尾段整程序校验调用点；**`RecBlock` 五档阶段 + 层 2 按常量分流（1d 达标：`frame=0` 不作违规判据、普通块不跑层 2、S0 块级、S2 给块、S3 校验四类负例各一）**；`TRV_HIR_SELFTEST=1` 自检 9+12+16 项；**A16 已把层 1 改表驱动（`REC_SPEC[]` 6 行 + 用例由表生成 + 条数独立重算）** | `tests/cc_hir_verify_lock.py` E/F 组；`tests/cc_hir_spec_lock.py`；架构页 §二 §四 |
 | G-M3-3 | 定长表 | M3 | **已收口**（形参三张表 + VOLP + TRVO 导入形参表 + ALND 四张逐表机检齐；ALND 2026-12-11 由 `if(NALND<256)` 静默丢条改堆上翻容 + 峰值探针） | [`INVARIANTS.md`](INVARIANTS.md) G-1 表；`tests/cc_alnd.py`；ADR-55 |
 | G-M3-4 | 叶子字段视图 | M3 | 已落地（`6df1b58`；批 2 `6d34fee` 重过一遍）；位置决策已合成一处（锁 L12） | ADR-52 §七（含验收后的更正）、§八 |
@@ -63,8 +63,8 @@ M3 完成前必须补齐的四样（用户 2026-12-10 裁决）：HIR 校验器�
   2. 不启用 Pass 时产物逐字节不变：差分恒等 + L3 固定点。
   3. 启用 Pass 后：新编译器自编译产物 == 宿主编译器编同一输入的产物；L3 三阶段固定点成立；语料对拍全绿。
   4. 能红自证：注入一个会弄坏记录流的假 Pass，前 / 后校验必须报出。
-- **负责批次**：待排。前置 = 插入点图（[`arch/m3-optimization-pass.md`](arch/m3-optimization-pass.md)，已画定）+ G-M3-2。
-- **状态**：未开始。不变量 H-6。
+- **负责批次**：W2.4（2026-12-22）；前置 = 插入点图（[`arch/m3-optimization-pass.md`](arch/m3-optimization-pass.md)）+ G-M3-2。
+- **状态**：空 Pass 链的插入点与前后两道独立校验已落地；首个真实优化 Pass 落地/启用时仍须补本门的第 3 条（自编译产物 / L3 三阶段 / 语料对拍）。不变量 H-6。
 
 ### G-M3-2 HIR 校验器层 1 + 层 2
 
