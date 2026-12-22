@@ -1,4 +1,4 @@
-/* cpp_lexer.h —— C 移植词法层（0.1.3）。对齐 cpp/src/cpp_lexer.py。
+/* cpp_lexer.h —— C 移植词法层（0.1.3）。对齐原 Python 原型词法层（已退役）。
  * token=(kind,val,line)，kind ∈ ID/NUM/STR/PUNCT/KW/EOF；
  * 注释/空白剥离；错误=lex_error（exit(2)，L{n} 同类别文案）。
  * 差分口径：与 Python 侧逐 token 恒等（显式长度遍历——NUL 不终止；

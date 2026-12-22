@@ -1,5 +1,5 @@
 /* cpp_types.h —— C 移植类型层（0.1.2；W1b 换底：CType 就是共享 Type ADT）。
- * 对齐 cpp/src/cpp_types.py：非法组合在构造层不可表达——
+ * 对齐原 Python 类型模型（已退役）：非法组合在构造层不可表达——
  * TypeError_ 对应 C 侧 ctype_fail()（编译器不变式违反=abort）。
  * L7：常量集中 cpp_c_constants.h。
  *

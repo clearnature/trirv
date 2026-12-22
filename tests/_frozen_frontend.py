@@ -4,7 +4,7 @@
 数据来源：
   - `tests/golden/routeb-449962d.json`：77 正例 lowered_sha256/exit + 53 反例 error/code
   - `tests/golden/frontend-frozen.json`：lexer/parse/sema/capacity/scale 的一次冻结快照
-所有门禁只读这些冻结件，与 `cpp/src` 无运行期依赖。
+所有门禁只读这些冻结件，与已退役 Python 前端无运行期依赖。
 """
 import hashlib
 import json

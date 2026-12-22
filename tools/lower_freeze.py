@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """lower 字节恒等的冻结 oracle（M4-08 / W4 第 1 步）。
 
-原判据是「Python 原型 transpiler.py 的降级 C vs C 移植 tricpp 的降级 C 逐字节相同」。
-退役 cpp/src 前先把 oracle 输出冻结：Golden 冻结物里每条正例已存 lowered_sha256，
-本工具改为与它比对——transpiler.py 与 cpp/src 不再参与门禁。
+原判据是「Python 原型的降级 C vs C 移植 tricpp 的降级 C 逐字节相同」。
+退役 Python 前端前先把 oracle 输出冻结：Golden 冻结物里每条正例已存 lowered_sha256，
+本工具改为与它比对——Python 原型不再参与门禁。
 
 用法：python3 tools/lower_freeze.py [tag …]
 退出码 0 = 全部命中；1 = 有差异或拒绝面不符。
