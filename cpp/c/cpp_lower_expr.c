@@ -76,9 +76,14 @@ char *l_expr_core(Node *e, LowerCtx *c, int want_ref) {
         int path[16];
         int np = l_member_base_path(GS, e, path, 16);
         if (np > 0) {
-            int all0 = 1;
-            for (int i = 0; i < np; i++) if (path[i]) all0 = 0;
-            if (!strcmp(form, "this_") && all0 && owner && c->cls) {
+            const char *ocls = NULL;
+            if (e->a && e->a->sty) {
+                CType *ot = e->a->sty;
+                if (ctype_is_ref(ot) || type_kind(ot) == TY_PTR) ot = ctype_pointee(ot);
+                if (ot && type_kind(ot) == TY_STRUCT) ocls = ctype_name(ot);
+            }
+            int shifted = ocls ? l_path_shifted_from(GS, ocls, path, np) : l_path_shifted(path, np);
+            if (!strcmp(form, "this_") && !shifted && owner && c->cls) {
                 /* this->跨类成员 cast 一致（Python 用 raw owner——逐字对齐）。
                  * DEF-LOWER-THISARROW-01（T2-b-0b）：cast 须整体括起——此前发 `(struct A *)this_`，
                  * 拼上 `->m` 成了 `(struct A *)this_->m`（C 里按 `cast(this_->m)` 解析，派生类没有该

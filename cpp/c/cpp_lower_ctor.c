@@ -97,6 +97,11 @@ int l_path_shifted(const int *path, int n) {
     return 0;
 }
 
+/* 带起点的偏移判定（W3.2 虚根头）：下标全 0 但跨过虚根头时基位 0 偏移 18。 */
+int l_path_shifted_from(Sema *S, const char *from, const int *path, int n) {
+    return sema_path_shifted(S, from, path, n);
+}
+
 /* 基路径 → C 成员访问链（T2-b-0）：x 是指针 / 引用（is_ptr）时首跳 ->，其后
  * 子对象是结构成员一律 .；x 是对象时全用 .。例：path=[0,1] →
  * x.__base.__base1 / x->__base.__base1。 */
@@ -170,11 +175,20 @@ int l_member_base_path(Sema *S, Node *e, int *out, int cap) {
 /* ---- 子对象表：基类声明序，其后类类型成员声明序（析构=逆序）---- */
 typedef struct { const char *recv; const char *key; } SubObj;
 
-static int sub_objs(ClassInfo *ci, SubObj *out, int cap) {
+/* 基子对象接收者：非虚根头类的位 0 基在偏移 0；虚根类（W3.2 方案 A）位 0 基在头后，
+ * 必须取 &this_->__base；位 i>0 基总在 __base<i>。 */
+static const char *base_recv_text(Sema *S, ClassInfo *ci, int i, const char *bkey) {
+    if (i == 0) {
+        if (sema_vroot_head(S, ci)) return lo_strdup("&this_->__base");
+        return lo_printf("(struct %s *)this_", l_flat(bkey));
+    }
+    return lo_printf("&this_->__base%d", i);
+}
+
+static int sub_objs(Sema *S, ClassInfo *ci, SubObj *out, int cap) {
     int n = 0;
     for (int i = 0; i < ci->nbases && n < cap; i++) {
-        out[n].recv = i == 0 ? lo_printf("(struct %s *)this_", l_flat(ci->bases[i]))
-                            : lo_printf("&this_->__base%d", i);
+        out[n].recv = base_recv_text(S, ci, i, ci->bases[i]);
         out[n].key = ci->bases[i];
         n++;
     }
@@ -274,8 +288,7 @@ void l_emit_ctors(Sema *S, Node *cd, Scope *root) {
         for (Node *st = ct->init_plan; st; st = st->next)
             if (st->f1 != SP_SCALAR && has_dtor(st->s2) && nstaged < S_MAX_MEMBERS) {
                 staged[nstaged].recv = st->f1 == SP_BASE
-                    ? (st->num == 0 ? lo_printf("(struct %s *)this_", l_flat(st->s2))
-                                    : lo_printf("&this_->__base%d", (int)st->num))
+                    ? base_recv_text(S, ci, (int)st->num, st->s2)
                     : lo_printf("&this_->%s", st->s);
                 staged[nstaged].key = st->s2;
                 nstaged++;
@@ -291,8 +304,7 @@ void l_emit_ctors(Sema *S, Node *cd, Scope *root) {
             int stage = 0;
             if (st->f1 != SP_SCALAR) {
                 recv = st->f1 == SP_BASE
-                    ? (st->num == 0 ? lo_printf("(struct %s *)this_", l_flat(st->s2))
-                                    : lo_printf("&this_->__base%d", (int)st->num))
+                    ? base_recv_text(S, ci, (int)st->num, st->s2)
                     : lo_printf("&this_->%s", st->s);
                 fname = l_ctor_fname(st->s2, st->sig);
                 stage = has_dtor(st->s2) ? ++n_stg : 0;
@@ -357,7 +369,7 @@ void l_emit_dtor(Sema *S, Node *cd, Scope *root) {
     if (pre[0]) body = lo_printf("%s%s", pre, body);
     /* 用户体之后逆序析构类类型成员与基类；有子对象析构时用户体单独成函数 */
     SubObj subs[S_MAX_MEMBERS];
-    int nsubs = sub_objs(ci, subs, S_MAX_MEMBERS);
+    int nsubs = sub_objs(S, ci, subs, S_MAX_MEMBERS);
     char *sdts = lo_strdup("");
     for (int i = nsubs - 1; i >= 0; i--)
         if (has_dtor(subs[i].key))

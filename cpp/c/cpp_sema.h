@@ -101,6 +101,9 @@ Node *sema_find_method_owner(Sema *S, const char *cname, const char *name,
 void sema_rewrite_this(Sema *S, Node *body, const char *cls_key);
 Scope *sema_scope_new(Scope *parent);
 int sema_class_size(Sema *S, const char *ckey);            /* tryte 单位（G2） */
+const char *sema_vroot_of(Sema *S, const char *ckey);      /* 虚根：位 0 链首个多态类 */
+int sema_vroot_head(Sema *S, ClassInfo *ci);               /* 虚根头 18 布局判定 */
+int sema_path_shifted(Sema *S, const char *from, const int *path, int n);
 int sema_is_copy_ctor(Node *ctor, const char *ckey);       /* 单参 const Own& */
 void sema_guard_value_class_param(Sema *S, CType *pty, const char *pn);
 /* 0.1.8 动态容器 */

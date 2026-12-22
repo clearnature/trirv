@@ -62,18 +62,7 @@ char *l_alloc_expr(const char *cf) {
 
 /* ---- 虚根/槽族（Python 383-507）---- */
 const char *l_root_of(Sema *S, const char *cname) {
-    const char *c = cname;
-    char *seen[64]; int ns = 0;
-    while (c) {
-        int dup = 0;
-        for (int i = 0; i < ns; i++)
-            if (!strcmp(seen[i], c)) return c;
-        if (ns < 64) seen[ns++] = (char *)c;
-        ClassInfo *ci = sema_find_class(S, c);
-        if (!ci || !ci->base) return c;
-        c = ci->base;
-    }
-    return c;
+    return sema_vroot_of(S, cname);
 }
 
 /* anc 是不是 cur 的基类：本类 → 各基子树深度优先（声明序）。DEF-MB-ISANCESTOR-01（T2-b-2 盘点核出）：
@@ -165,7 +154,7 @@ int l_dc_needs_owner(Sema *S, const char *src, const char *tgt, const char *kc) 
     int ns = l_base_path(GS, kc, src, ps, S_MAX_BASEPATH);
     int nt = l_base_path(GS, kc, tgt, pt, S_MAX_BASEPATH);
     if (ns < 0 || nt < 0) l_bug("dynamic_cast 的基路径求不出（深度超限或非祖先）");
-    return l_path_shifted(ps, ns) || l_path_shifted(pt, nt);
+    return sema_path_shifted(S, kc, ps, ns) || sema_path_shifted(S, kc, pt, nt);
 }
 
 /* 命中 ti 类 kc 时 helper 的返回值：目标类在动态类型 kc 对象里的子对象地址。

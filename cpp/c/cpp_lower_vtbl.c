@@ -91,7 +91,7 @@ void l_emit_vtbls(Sema *S, Node **order, int n) {
 char *l_ctor_vset(Sema *S, Node *cd, ClassInfo *ci) {
     char *cname = l_flat(ci->key);
     char *vset = lo_strdup("");
-    if (!ci->nbases) {
+    if (sema_vroot_head(S, ci)) {
         vset = vappend(vset, lo_printf("((struct %s *)this_)->__vtbl = &%s_vt;",
                                        cname, cname));
         vset = vappend(vset, lo_printf("((struct %s *)this_)->__owner = this_;",

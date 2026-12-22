@@ -147,6 +147,7 @@ void l_emit_dtor(Sema *S, Node *cd, Scope *root);
 int l_base_path(Sema *S, const char *cls, const char *owner, int *out, int cap);
 const char *l_base_hop(int i);
 int l_path_shifted(const int *path, int n);
+int l_path_shifted_from(Sema *S, const char *from, const int *path, int n);
 int l_dc_needs_owner(Sema *S, const char *src, const char *tgt, const char *kc);
 char *l_hop_text(const char *x, const int *path, int n, int is_ptr);
 char *l_sub_ptr(const char *x, const int *path, int n);      /* 指针沿基路径的子对象指针表达式（单箭头） */

@@ -115,7 +115,7 @@ static char *decl_class(Sema *S, Node *cd) {
     if (!ci) return lo_strdup("");
     char *cname = l_flat(ci->key);
     char *parts = lo_strdup("");
-    if (ci->nvslots && !ci->base) {
+    if (sema_vroot_head(S, ci)) {
         parts = lo_printf("struct %s_v *__vtbl;", cname);
         parts = lo_printf("%s void *__owner;", parts);
     }

@@ -149,7 +149,8 @@ void sema_const_obj_guard(Sema *S, Node *lhs) {
 }
 
 /* 基路径求值 + 注记落点（T2-b-0）：from ≠ to 时求路径；二义 / 过深 = E0；
- * 含非零跳 → 节点记 up_path / up_n（up_base = 首跳，旧读者与 dump 兼容）。 */
+ * 含非零跳或跨虚根头（W3.2 方案 A，基位 0 偏移 18）→ 节点记 up_path / up_n
+ * （up_base = 首跳，旧读者与 dump 兼容）。 */
 static int note_path(Sema *S, Node *rhs, const char *from, const char *to,
                      int *path) {
     if (!rhs || !from || !to || !strcmp(from, to)) return 0;
@@ -159,10 +160,7 @@ static int note_path(Sema *S, Node *rhs, const char *from, const char *to,
     if (n == -3)
         sema_error("E0", "继承路径过深（基路径上限 S_MAX_BASEPATH）");
     if (n <= 0) return 0;
-    int shifted = 0;
-    for (int i = 0; i < n; i++)
-        if (path[i]) shifted = 1;
-    return shifted ? n : 0;
+    return sema_path_shifted(S, from, path, n) ? n : 0;
 }
 
 /* from 类的指针值（rhs）用作 to* 时：路径含非零跳 → 节点记 up_path / up_n

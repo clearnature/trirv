@@ -243,6 +243,85 @@ void sema_check_defaults(Sema *S, Node *decl) {
     }
 }
 
+/* 虚根（W3.2/T2-b-3 方案 A）：位 0 链上从基到派生第一个多态类（nvslots>0）。
+ * 多基链保持旧口径（位 0 链底）；本批只承诺单链位 0 基。 */
+static const char *vroot_legacy(Sema *S, const char *cname) {
+    const char *c = cname;
+    char *seen[64]; int ns = 0;
+    while (c) {
+        int dup = 0;
+        for (int i = 0; i < ns; i++)
+            if (!strcmp(seen[i], c)) { dup = 1; break; }
+        if (dup) return c;
+        if (ns < 64) seen[ns++] = (char *)c;
+        ClassInfo *ci = sema_find_class(S, c);
+        if (!ci || !ci->base) return c;
+        c = ci->base;
+    }
+    return c;
+}
+
+const char *sema_vroot_of(Sema *S, const char *cname) {
+    {   /* 多基链：保持旧 l_root_of 口径 */
+        const char *x = cname;
+        char *seen[64]; int ns = 0;
+        while (x) {
+            int dup = 0;
+            for (int i = 0; i < ns; i++)
+                if (!strcmp(seen[i], x)) { dup = 1; break; }
+            if (dup) break;
+            if (ns < 64) seen[ns++] = (char *)x;
+            ClassInfo *ci = sema_find_class(S, x);
+            if (!ci) break;
+            if (ci->nbases > 1) return vroot_legacy(S, cname);
+            if (!ci->base) break;
+            x = ci->base;
+        }
+    }
+    {
+        const char *c = cname;
+        const char *root = NULL, *bottom = cname;
+        char *seen[64]; int ns = 0;
+        while (c) {
+            int dup = 0;
+            for (int i = 0; i < ns; i++)
+                if (!strcmp(seen[i], c)) { dup = 1; break; }
+            if (dup) return root ? root : c;
+            if (ns < 64) seen[ns++] = (char *)c;
+            ClassInfo *ci = sema_find_class(S, c);
+            if (!ci) return root ? root : c;
+            if (ci->nvslots > 0) root = c;
+            bottom = c;
+            if (!ci->base) break;
+            c = ci->base;
+        }
+        return root ? root : bottom;
+    }
+}
+
+int sema_vroot_head(Sema *S, ClassInfo *ci) {
+    if (!ci || ci->nvslots <= 0) return 0;
+    if (ci->nbases == 0) return 1;
+    if (ci->nbases != 1) return 0;
+    const char *r = sema_vroot_of(S, ci->key);
+    return r && !strcmp(r, ci->key);
+}
+
+/* 基路径是否产生非零调整：任一跳下标非 0，或跨过虚根头（基位 0 在头后）。 */
+int sema_path_shifted(Sema *S, const char *from, const int *path, int n) {
+    const char *cur = from;
+    if (!cur || !path || n <= 0) return 0;
+    for (int i = 0; i < n; i++) {
+        if (path[i] != 0) return 1;
+        ClassInfo *ci = sema_find_class(S, cur);
+        if (!ci) return 0;
+        if (sema_vroot_head(S, ci)) return 1;
+        if (path[i] < 0 || path[i] >= ci->nbases) return 0;
+        cur = ci->bases[path[i]];
+    }
+    return 0;
+}
+
 /* 类尺寸（tryte）：每成员一槽 9；嵌套类/基子对象递归；虚根头 +18。
  * 与 trirv_cc sizeof 逐项对齐（0.1.1 G2）——throw 容量检查用。 */
 static int class_size_r(Sema *S, const char *ckey, char **seen, int nseen) {
@@ -252,7 +331,7 @@ static int class_size_r(Sema *S, const char *ckey, char **seen, int nseen) {
     ClassInfo *ci = sema_find_class(S, ckey);
     if (!ci) return 0;
     int sz = 0;
-    if (ci->nvslots && !ci->base) sz += 18;
+    if (sema_vroot_head(S, ci)) sz += 18;
     for (int b = 0; b < ci->nbases; b++)
         sz += class_size_r(S, ci->bases[b], seen, nseen);
     for (int m = 0; m < ci->nmems; m++) {

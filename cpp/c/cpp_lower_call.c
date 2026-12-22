@@ -25,7 +25,7 @@ char *l_this_member(const char *name, const char *owner, LowerCtx *c) {
     int n = cls_path(c->cls, owner, path);
     /* 位 i>0 基的数据成员：子对象路径（DEF-MB-MEMBER-OFFSET-01）；单箭头形态
      * `(&this_->__base1)->m`（T2-b-0b：此前发 `this_->__base1.m` 混合链，C 前端 HIR 路径回退） */
-    if (l_path_shifted(path, n))
+    if (l_path_shifted_from(GS, c->cls, path, n))
         return l_sub_member("this_", path, n, name);
     return lo_printf("((%sstruct %s *)this_)->%s",
                      c->is_const ? "const " : "", l_flat(owner), name);
@@ -38,7 +38,7 @@ char *l_this_recv(const char *owner, LowerCtx *c) {
     int n = cls_path(c->cls, owner, path);
     /* 位 i>0 基子对象取址（DEF-MB-PTR-PATH-01 的隐式 this 面：此前发
      * &(this_.__base1)，对指针用了点号） */
-    if (l_path_shifted(path, n))
+    if (l_path_shifted_from(GS, c->cls, path, n))
         return l_sub_addr("this_", path, n);
     /* P2 单基 / 位 0 链：零调整 */
     return lo_printf("(%sstruct %s *)this_",
@@ -67,7 +67,7 @@ static char *recv_hop(Node *o, LowerCtx *c, const char *ocls, const char *owner)
     if (!ocls || !owner || !strcmp(ocls, owner)) return NULL;
     int path[S_MAX_BASEPATH];
     int n = l_base_path(GS, ocls, owner, path, S_MAX_BASEPATH);
-    if (n <= 0 || !l_path_shifted(path, n)) return NULL;
+    if (n <= 0 || !l_path_shifted_from(GS, ocls, path, n)) return NULL;
     if (!o || o->k == NK_THIS) return l_this_recv(owner, c);
     int ptr = obj_is_ptr(o);
     if (ptr) return l_sub_addr(l_expr(o, c, ptr), path, n);   /* T2-b-0b：单箭头形态 */
