@@ -6473,9 +6473,9 @@
  },
   {
   "batch": "W2.4-①b（2026-12-22）：HIR 准入/降低族 expr_type_adt 迁移到 AST 预标注",
-  "commit": "3b3d0c1 + efd6dfa（单写点修正）；4c4ce7d（审计/BASE-A1 文档）",
-  "src_sha256_16": "374fdf0220396c39",
-  "lines": 21711,
+  "commit": "3b3d0c1 + efd6dfa + e09a60e（单写点/逗号链修正）；4c4ce7d（审计/BASE-A1 文档）",
+  "src_sha256_16": "205a00902862e206",
+  "lines": 21714,
   "ratchet": {
    "ty_decl": 15,
    "bridge": 0,
@@ -6484,7 +6484,7 @@
    "ty_strchr": 15
   },
   "heap_peak_tryte": 19520730,
-  "heap_note": "①b 后新源待下个里程碑/全量门禁复测；暂沿用上一里程碑 19,520,730 = 38.84%（红线 60%）。定向：hir_type_annot_lock 6/0、hir_dual 1144/0、hir_general_c 231/0（IR 2,210/2,326=95.0%）、cpp_ir_dual 2057/0、x1_preflight 513/513、trvo_e2e 36/0；diffid 3b3d0c1 实测 52/52+4/4 ASan 0（单写点修正后复跑）。",
+  "heap_note": "①b 后新源待下个里程碑/全量门禁复测；暂沿用上一里程碑 19,520,730 = 38.84%（红线 60%）。定向：hir_type_annot_lock 6/0、hir_dual 1144/0、hir_general_c 231/0（IR 2,210/2,326=95.0%）、cpp_ir_dual 2057/0、x1_preflight 513/513、trvo_e2e 36/0；diffid 3b3d0c1 实测 52/52+4/4 ASan 0（最终 e09a60e 待复跑）；hir_survey_tool 20/0。",
   "full_gate": {
    "when": "待下一次里程碑全量门禁（预计 278 套）"
   },
