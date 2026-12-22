@@ -115,7 +115,7 @@ def audit_text(text):
          bool(ft) and 'emit_fcmp_v("FEQ", d, fa, fz)' in ft
          and 'emit_fcvt_v("FCVT.F", fz, ZERO)' in ft
          and 'emit_rr("SLTU", d, ZERO, v)' not in ft, "ft=%d" % len(ft))
-    walk = fn_block(text, "static int farith_slot_walk(")
+    walk = fn_block(text, "static int float_slot_node_need(")
     emit("S5 walker 恢复裸真值搬运槽（FEQ 借 freg）",
          bool(walk) and "node_truth_ok(n)" in walk and "float_conv_slot_seen=1" in walk,
          "walk=%d" % len(walk))

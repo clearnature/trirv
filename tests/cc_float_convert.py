@@ -87,7 +87,7 @@ def audit_text(text):
     fsem = fn_block(text, "static int fsem(")
     ecast = fn_block(text, "static int eval_cast(")
     fcvt = fn_block(text, "static int emit_fcvt_v(")
-    walk = fn_block(text, "static int farith_slot_walk(")
+    walk = fn_block(text, "static int float_slot_node_need(")
     ebin = fn_block(text, "static int eval_bin(")
 
     # 1. fsem N_CAST / N_ASSIGN 放行整浮转换（经新的转换判据，不再一律 float_conv）
@@ -137,7 +137,7 @@ def audit_u4a(text):
     fsem = fn_block(text, "static int fsem(")
     isnear = fn_block(text, "static int is_narrow_int_type(")
     convok = fn_block(text, "static int float_conv_ok(")
-    walk = fn_block(text, "static int farith_slot_walk(")
+    walk = fn_block(text, "static int float_slot_node_need(")
 
     # A1 五支窄化分支仍在（TY_CHAR/BOOL/TBOOL/BITINT/TINT2）
     for k in ("TY_CHAR", "TY_BOOL", "TY_TBOOL", "TY_BITINT", "TY_TINT2"):

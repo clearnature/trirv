@@ -9989,22 +9989,40 @@ static void emit_shr_k(int dst,int aR,long long k,int uns){
  * 不写死平台字节数（实现标准锁的规则 F 会拦后者）。trirv_cc 的常量求值不认带 sizeof 的条件表达式
  * （`ARENA_ALIGN % sizeof(void *) == 0` 被拒，2026-12-05 实测）——断言写法以三列都编得过为准。 */
 _Static_assert(sizeof CG.CC_V / sizeof CG.CC_V[0] == sizeof CG.CC_R / sizeof CG.CC_R[0], "45-trit 常量值表与残数表等长");
-static void collect_fn_consts(Node*n){
-    if(!n||CG.CC_N>=CC_MAX) return;
+static int float_slot_node_need(Node*n);
+/* 常量收集与显式槽需求共用一遍 AST（W2.4-③a：替代独立 farith_slot_walk）。
+ * collect_consts=0 仅用于 VLA 维度表达式（旧实现不收集其中的常量，但槽需求要扫到）。
+ * 返回 1 = 本子树需要 F raw 搬运槽。 */
+static int collect_fn_consts(Node*n,int collect_consts){
+    int saved, need=0;
+    if(!n) return 0;
+    saved=CG.CUR_SCOPE;
+    if((n->k==N_BLOCK||n->k==N_SWITCH||n->k==N_FOR)&&n->scope) CG.CUR_SCOPE=n->scope;
+    need=float_slot_node_need(n);
     if(n->k==N_NUM){
-        tri_wide v=n->numw;                    /* 必须用全精度：3^40 已超 long long */
-        tri_wide av=v<0?-v:v;
-        if(av>1093){
-            for(int i=0;i<CG.CC_N;i++) if(CG.CC_V[i]==v) return;
-            CG.CC_V[CG.CC_N++]=v;
+        if(collect_consts&&CG.CC_N<CC_MAX){
+            tri_wide v=n->numw;                    /* 必须用全精度：3^40 已超 long long */
+            tri_wide av=v<0?-v:v;
+            if(av>1093){
+                int dup=0;
+                for(int i=0;i<CG.CC_N;i++) if(CG.CC_V[i]==v){ dup=1; break; }
+                if(!dup) CG.CC_V[CG.CC_N++]=v;
+            }
         }
-        return;
+        CG.CUR_SCOPE=saved;
+        return need;
     }
-    Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
-    for(int i=0;i<10;i++) collect_fn_consts(all[i]);
-    if(n->lx) for(int i=0;i<n->lx->nitems;i++) collect_fn_consts(n->lx->items[i]);
-    if(n->cx) for(int i=0;i<n->cx->nargs;i++) collect_fn_consts(n->cx->args[i]);
-    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) collect_fn_consts(n->dx->dinit[i]);
+    {
+        Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
+        for(int i=0;i<10;i++) if(collect_fn_consts(all[i],collect_consts)) need=1;
+    }
+    if(n->lx) for(int i=0;i<n->lx->nitems;i++) if(collect_fn_consts(n->lx->items[i],collect_consts)) need=1;
+    if(n->cx) for(int i=0;i<n->cx->nargs;i++) if(collect_fn_consts(n->cx->args[i],collect_consts)) need=1;
+    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) if(collect_fn_consts(n->dx->dinit[i],collect_consts)) need=1;
+    if(n->dx&&n->dx->dvla_dims) for(int i=0;i<n->dx->ndecls;i++)
+        for(int d=0;d<n->dx->dvla_ndims[i];d++) if(collect_fn_consts(n->dx->dvla_dims[i][d],0)) need=1;
+    CG.CUR_SCOPE=saved;
+    return need;
 }
 
 static int has_call(Node*n);   /* forward */
@@ -10098,6 +10116,7 @@ static void call_argblk_walk(Node*n,int depth,int *maxd){
 static int loc_or_glob_exists(const char *name);  /* 代码生成期：名字是不是本函数的局部 / 形参，或全局对象 */
 static int call_untyped_fnptr(Node *n){
     if(!n||n->k!=N_CALL) return 0;
+    if(!n->cx->fty) n->cx->fty=call_fn_type(n);        /* 合并遍先做验证时也要先建签名缓存 */
     if(n->cx->fty) return 0;                            /* 签名已知：调用点已按它处理 */
     if(n->s[0]=='(') return 1;                          /* (*fp)(…) / o.f(…) / tab[i](…) / pick(0)(…) */
     return loc_or_glob_exists(n->s);                    /* 裸名字：函数指针变量被调 */
@@ -10151,12 +10170,36 @@ static void untyped_agg_init(Node *init, Type *adt, int line){
     }
 }
 /* fnret = 当前函数返回类型的语义类型（return 语句的语境）。line = 声明 / 语句所在行，调用自己带行时用调用行。 */
-static void untyped_agg_walk(Node *n, Type *fnret, int line){
+static void untyped_agg_walk(Node *n, Type *fnret, int line, int *sret_cur, int validate){
     Type *lt; TypeKind lk; int i, cl, saved;
-    if(!n||n->k==N_INITLIST) return;
-    saved=CG.CUR_SCOPE;                     /* 与 gen_stmt 同步切换作用域（见 sret_slot_walk） */
+    if(!n) return;
+    if(n->k==N_INITLIST){
+        /* 旧实现只在聚合体目标语境走 untyped_agg_init；sret 编号仍需进入 items，但不重复验证。 */
+        if(n->lx) for(i=0;i<n->lx->nitems;i++) untyped_agg_walk(n->lx->items[i],fnret,line,sret_cur,0);
+        return;
+    }
+    saved=CG.CUR_SCOPE;                     /* 与 gen_stmt 同步切换作用域 */
     if((n->k==N_BLOCK||n->k==N_SWITCH||n->k==N_FOR)&&n->scope) CG.CUR_SCOPE=n->scope;
-    switch(n->k){
+    if(n->k==N_CALL){
+        n->cx->sret_off=-1;
+        /* M2-3a B2：经函数指针的调用按被调的函数类型建立返回缓冲区（此前只有按名字的直接调用认得出）。
+           这一趟在 collect_decls 之后，局部变量 / 形参 / 全局的语义类型都已就位；定下即缓存在节点上。 */
+        n->cx->fty=call_fn_type(n);
+        { Type*rtt=call_ret_adt(n);                      /* M3-3b B2：直接调用也取语义返回类型，串层兜底退役 */
+          if(struct_of(rtt)){ n->cx->sret_off=*sret_cur;
+            *sret_cur += (int)type_size(rtt); } }
+        if(validate&&!call_untyped_fnptr(n))
+            for(i=0;i<n->cx->nargs;i++){
+                cl=(int)n->numw;
+                if(agg_src_is_untyped_call(n->cx->args[i],&cl)&&struct_of(fn_param_adt_now(n->s,i))) untyped_agg_error(cl);
+            }
+    }
+    if(n->k==N_COMPOUND){
+        /* 复合字面量的匿名临时缓冲（帧内，与 sret 缓冲同区）；偏移借调用负载存放 */
+        if(!n->cx) n->cx=ext_alloc(sizeof(NodeCallExt));
+        n->cx->sret_off=*sret_cur; *sret_cur+=(int)type_size(n->cx->fty);   /* C2-c：目标语义类型随节点 */
+    }
+    if(validate) switch(n->k){
     case N_DECL:
         for(i=0;i<n->dx->ndecls;i++) untyped_agg_init(n->dx->dinit[i],n->dx->dtypes_adt?n->dx->dtypes_adt[i]:NULL,line);
         break;
@@ -10169,13 +10212,6 @@ static void untyped_agg_walk(Node *n, Type *fnret, int line){
         cl=line;
         if((lk==TY_STRUCT||lk==TY_UNION)&&agg_src_is_untyped_call(n->r,&cl)) untyped_agg_error(cl);
         break;
-    case N_CALL:
-        if(!call_untyped_fnptr(n))
-            for(i=0;i<n->cx->nargs;i++){
-                cl=(int)n->numw;
-                if(agg_src_is_untyped_call(n->cx->args[i],&cl)&&struct_of(fn_param_adt_now(n->s,i))) untyped_agg_error(cl);
-            }
-        break;
     case N_MEMBER: case N_INDEX:
         cl=line;
         if(agg_src_is_untyped_call(n->l,&cl)) untyped_agg_error(cl);
@@ -10183,45 +10219,15 @@ static void untyped_agg_walk(Node *n, Type *fnret, int line){
     default: break;
     }
     /* 全部子节点：块语句、分支、循环体、实参、初始化式都走到底 */
-    untyped_agg_walk(n->l,fnret,line); untyped_agg_walk(n->r,fnret,line); untyped_agg_walk(n->e,fnret,line);
-    untyped_agg_walk(n->cond,fnret,line); untyped_agg_walk(n->then,fnret,line); untyped_agg_walk(n->els,fnret,line);
-    untyped_agg_walk(n->init,fnret,line); untyped_agg_walk(n->step,fnret,line);
-    untyped_agg_walk(n->expr,fnret,line); untyped_agg_walk(n->stmt,fnret,line);
-    if(n->lx) for(i=0;i<n->lx->nitems;i++) untyped_agg_walk(n->lx->items[i],fnret,line);
-    if(n->cx) for(i=0;i<n->cx->nargs;i++) untyped_agg_walk(n->cx->args[i],fnret,line);
-    if(n->dx&&n->dx->dinit) for(i=0;i<n->dx->ndecls;i++) untyped_agg_walk(n->dx->dinit[i],fnret,line);
+    untyped_agg_walk(n->l,fnret,line,sret_cur,validate); untyped_agg_walk(n->r,fnret,line,sret_cur,validate); untyped_agg_walk(n->e,fnret,line,sret_cur,validate);
+    untyped_agg_walk(n->cond,fnret,line,sret_cur,validate); untyped_agg_walk(n->then,fnret,line,sret_cur,validate); untyped_agg_walk(n->els,fnret,line,sret_cur,validate);
+    untyped_agg_walk(n->init,fnret,line,sret_cur,validate); untyped_agg_walk(n->step,fnret,line,sret_cur,validate);
+    untyped_agg_walk(n->expr,fnret,line,sret_cur,validate); untyped_agg_walk(n->stmt,fnret,line,sret_cur,validate);
+    if(n->lx) for(i=0;i<n->lx->nitems;i++) untyped_agg_walk(n->lx->items[i],fnret,line,sret_cur,validate);
+    if(n->cx) for(i=0;i<n->cx->nargs;i++) untyped_agg_walk(n->cx->args[i],fnret,line,sret_cur,validate);
+    if(n->dx&&n->dx->dinit) for(i=0;i<n->dx->ndecls;i++) untyped_agg_walk(n->dx->dinit[i],fnret,line,sret_cur,validate);
     if(n->dx&&n->dx->dvla_dims) for(i=0;i<n->dx->ndecls;i++)
-        for(int d=0;d<n->dx->dvla_ndims[i];d++) untyped_agg_walk(n->dx->dvla_dims[i][d],fnret,line);
-    CG.CUR_SCOPE=saved;
-}
-static void sret_slot_walk(Node*n,int*cur){
-    int saved;
-    if(!n) return;
-    /* 名字按词法作用域解析（与 gen_stmt 同步切换）：局部变量 / 形参的语义类型 collect_decls 已建好，
-       但 findloc 只认「当前作用域的祖先链」上可见的名字——不切作用域，块里声明的函数指针查不到 */
-    saved=CG.CUR_SCOPE;
-    if((n->k==N_BLOCK||n->k==N_SWITCH||n->k==N_FOR)&&n->scope) CG.CUR_SCOPE=n->scope;
-    if(n->k==N_CALL){
-        n->cx->sret_off=-1;
-        /* M2-3a B2：经函数指针的调用按被调的函数类型建立返回缓冲区（此前只有按名字的直接调用认得出）。
-           这一趟在 collect_decls 之后，局部变量 / 形参 / 全局的语义类型都已就位；定下即缓存在节点上。 */
-        n->cx->fty=call_fn_type(n);
-        { Type*rtt=call_ret_adt(n);                      /* M3-3b B2：直接调用也取语义返回类型，串层兜底退役 */
-          if(struct_of(rtt)){ n->cx->sret_off=*cur;
-            *cur += (int)type_size(rtt); } }
-    }
-    if(n->k==N_COMPOUND){
-        /* 复合字面量的匿名临时缓冲（帧内，与 sret 缓冲同区）；偏移借调用负载存放 */
-        if(!n->cx) n->cx=ext_alloc(sizeof(NodeCallExt));
-        n->cx->sret_off=*cur; *cur+=(int)type_size(n->cx->fty);   /* C2-c：目标语义类型随节点 */
-    }
-    Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
-    for(int i=0;i<10;i++) sret_slot_walk(all[i],cur);
-    if(n->lx) for(int i=0;i<n->lx->nitems;i++) sret_slot_walk(n->lx->items[i],cur);
-    if(n->cx) for(int i=0;i<n->cx->nargs;i++) sret_slot_walk(n->cx->args[i],cur);
-    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) sret_slot_walk(n->dx->dinit[i],cur);
-    if(n->dx&&n->dx->dvla_dims) for(int i=0;i<n->dx->ndecls;i++)
-        for(int d=0;d<n->dx->dvla_ndims[i];d++) sret_slot_walk(n->dx->dvla_dims[i][d],cur);
+        for(int d=0;d<n->dx->dvla_ndims[i];d++) untyped_agg_walk(n->dx->dvla_dims[i][d],fnret,line,sret_cur,validate);
     CG.CUR_SCOPE=saved;
 }
 
@@ -10763,18 +10769,13 @@ static int float_truth_ok(const char*opt,Type*lt,Type*rt){
     return type_is_float_t(lt);
 }
 static int node_truth_ok(Node*n){ return float_truth_ok(NULL, expr_type_adt(n), NULL); }
-static int farith_slot_walk(Node*n){
-    int saved, hit=0;
+static int float_slot_node_need(Node*n){
+    int float_conv_slot_seen=0;
     if(!n) return 0;
-    /* 与 gen_stmt / sret_slot_walk 同步切换词法作用域：帧布局阶段 CUR_SCOPE
-     * 停在函数层，块内局部变量的 expr_type_adt 会误判成 int，漏分搬运槽写出帧外。 */
-    saved=CG.CUR_SCOPE;
-    if((n->k==N_BLOCK||n->k==N_SWITCH||n->k==N_FOR)&&n->scope) CG.CUR_SCOPE=n->scope;
     if(n->k==N_BIN && is_float_arith_op(n->s) && !expr_has_cx_part(n)
        && type_is_float_t(expr_type_adt(n->l))
-       && type_is_float_t(expr_type_adt(n->r))) hit=1;
+       && type_is_float_t(expr_type_adt(n->r))) float_conv_slot_seen=1;
     /* U3：混合类型算术（一侧 float 一侧 int）也需搬运槽；锚点名供锁判据定位。 */
-    int float_conv_slot_seen = 0;
     if(n->k==N_BIN && is_float_arith_op(n->s) && !expr_has_cx_part(n)){
         int lf=type_is_float_t(expr_type_adt(n->l)), rf=type_is_float_t(expr_type_adt(n->r));
         if(lf!=rf) float_conv_slot_seen=1;
@@ -10849,20 +10850,7 @@ static int farith_slot_walk(Node*n){
             int ef=type_is_float_t(expr_type_adt(ini)), tf=type_is_float_t(tt);
             if(ef!=tf){ float_conv_slot_seen=1; break; }
         }
-    if(float_conv_slot_seen) hit=1;
-    if(!hit){
-        Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
-        for(int i=0;i<10;i++) if(farith_slot_walk(all[i])){ hit=1; break; }
-    }
-    if(!hit&&n->lx) for(int i=0;i<n->lx->nitems;i++) if(farith_slot_walk(n->lx->items[i])){ hit=1; break; }
-    if(!hit&&n->cx) for(int i=0;i<n->cx->nargs;i++) if(farith_slot_walk(n->cx->args[i])){ hit=1; break; }
-    if(!hit&&n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++)
-        if(farith_slot_walk(n->dx->dinit[i])){ hit=1; break; }
-    if(!hit&&n->dx&&n->dx->dvla_dims) for(int i=0;i<n->dx->ndecls;i++)
-        for(int d=0;d<n->dx->dvla_ndims[i];d++)
-            if(farith_slot_walk(n->dx->dvla_dims[i][d])){ hit=1; break; }
-    CG.CUR_SCOPE=saved;
-    return hit;
+    return float_conv_slot_seen;
 }
 /* ---- _BitInt(N) 运行期回绕（2026-12-05）----
  * d 里是任意 45-trit 整数。常数不得走 SCRATCH（load_imm128 多段自覆写），用双临时。 */
@@ -16696,7 +16684,7 @@ static void gen_func(Node*f){
        方案 A 的 s7-s11 + s2-s6/s1 抢占机制退役）——工作寄存器需求归零。 */
     /* 大常量预装到空闲的 callee-saved 寄存器（仅叶子函数：那里 s 系是空的） */
     CG.CC_N=0;
-    collect_fn_consts(f->fx->fbody);
+    int fslot=collect_fn_consts(f->fx->fbody,1);
     if(!CG.PP_SAVED&&CG.CC_N>0){
         static int scout[6]={9,22,23,24,25,26};
         int got=0;
@@ -16715,7 +16703,7 @@ static void gen_func(Node*f){
      * 逐字节不变（沿用 U1-0 的零漂移纪律）。每槽 9 tryte，TRV_FVAL_CAP 槽对应
      * facq 的 8 个 freg 虚拟号；槽号按分配深度递增，嵌套算术互不覆盖。
      * fspill>0 也算 need_frame：叶子函数原本无帧，但 F 搬运必须有 s0 相对槽。 */
-    int fspill = farith_slot_walk(f->fx->fbody) ? TRV_FVAL_CAP*9 : 0;
+    int fspill = fslot ? TRV_FVAL_CAP*9 : 0;
     int need_frame = hascall || spill>0 || ns>0 || fspill>0;
     if(getenv("TRV_DUMP_CC")) fprintf(stderr,"[cc] %s: CC_N=%d ns=%d spill=%d hascall=%d need_frame=%d\n",f->s,CG.CC_N,ns,spill,hascall,need_frame);
     /* 帧布局: s0 = 原sp+18; 原sp[0]=old fp, [9]=ra; saved s 寄存器从 s0+0 起;
@@ -16731,10 +16719,10 @@ static void gen_func(Node*f){
     int arg_maxd=0; call_argblk_walk(f->fx->fbody,0,&arg_maxd);
     int argsz=narg_slots*9; CG.ARG_SZ=argsz;
     /* sret 缓冲跟在实参暂存区之后：每个返回 struct 的调用点各占一块。 */
-    /* sret_slot_walk 无条件走：除调用返回缓冲外，复合字面量
-     * (TYPE){...} 的匿名临时缓冲也在此分配（与调用无关）。 */
-    int sret_bytes=0; sret_slot_walk(f->fx->fbody,&sret_bytes);
-    untyped_agg_walk(f->fx->fbody,f->fx->ret_adt,0);   /* 无签名的函数指针调用出现在聚合体语境 → 报错（M2-3a B2） */
+    /* 无签名的函数指针调用检查与 sret 缓冲编号共用一遍 AST（W2.4-③b，替代独立 sret_slot_walk）；
+     * 除调用返回缓冲外，复合字面量 (TYPE){...} 的匿名临时缓冲也在此分配。 */
+    int sret_bytes=0;
+    untyped_agg_walk(f->fx->fbody,f->fx->ret_adt,0,&sret_bytes,1);
     /* 无调用的叶子函数：实参暂存区/跨调用区不存在，sret/compound
      * 缓冲直接从 CSAVE_OFF 起（不必留 ARG 区） */
     CG.SRET_BASE = hascall ? (CG.ARG_OFF + (arg_maxd+1)*argsz) : CG.CSAVE_OFF;

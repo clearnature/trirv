@@ -321,7 +321,7 @@ def audit_text(text):
     emit("S3b fsem 的 ++/-- 结果按浮点计（外层表达式据此判类型）",
          re.search(r"case N_PREINC: case N_POSTINC:.*?return \(n->e&&type_is_float_t\(expr_type_adt\(n->e\)\)&&!expr_has_cx_part\(n->e\)\)\?1:0;",
                    fsem, re.S) is not None, "fsem inc/dec 返回值")
-    walk = fn_block(text, "static int farith_slot_walk(")
+    walk = fn_block(text, "static int float_slot_node_need(")
     emit("S4 walker 对浮点 ++/-- 预留搬运槽（带浮点类型判据）；没有只按运算符置位的复合赋值捷径"
          "——整数 += 也占 F 槽会改帧布局（差分恒等实测 5 个目标文件变不同）",
          bool(walk) and "n->k==N_PREINC||n->k==N_POSTINC" in walk and "B4-d" in walk

@@ -175,7 +175,7 @@ def audit_text(text):
     emit("S8 fsem 比较放行判据（比较结果落整数 return 0）",
          bool(fs) and FSEM_CMP_MARK in fs and 'float_cmp_ok' in fs,
          "fsem=%d" % len(fs))
-    walk = fn_block(text, "static int farith_slot_walk(")
+    walk = fn_block(text, "static int float_slot_node_need(")
     emit("S9 walker 对浮点比较预留搬运槽",
          bool(walk) and re.search(r'N_BIN.*cmp|cmp.*N_BIN|is_float_cmp_op', walk, re.S) is not None,
          "walk=%d" % len(walk))

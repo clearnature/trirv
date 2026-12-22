@@ -126,7 +126,7 @@ def audit_text(text):
     emit("S5 N_NUM 快路径整数字面量→浮点也走 FCVT（a='c' 不 XPASS）",
          bool(estore) and "emit_fcvt_raw(tmp,lf?1:0,d0)" in estore,
          "N_NUM i2f 路径")
-    walk = fn_block(text, "static int farith_slot_walk(")
+    walk = fn_block(text, "static int float_slot_node_need(")
     emit("S6 walker 对 N_ASSIGN 整浮转换预留搬运槽（不帧外写）",
          bool(walk) and "n->k==N_ASSIGN" in walk and "float_conv_slot_seen=1" in walk,
          "walk=%d" % len(walk))

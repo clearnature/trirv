@@ -40,11 +40,6 @@ def scan(text):
         bad.append("HIR 发射器出现 expr_type_adt（%d 次）" % len(re.findall(r"\bexpr_type_adt\s*\(", reg)))
     if re.search(r"(?<![A-Za-z0-9_])Node\s*\*", reg):
         bad.append("HIR 发射器出现 AST Node*（%d 次）" % len(re.findall(r"(?<![A-Za-z0-9_])Node\s*\*", reg)))
-    # 装载器/函数容器的 Node* 只允许在函数表接口内，锁住不得增加到表达式实现
-    loader_a = text.find("typedef struct HirlRec {")
-    loader_b = text.find("static void gen_func_hir(", text.find("static int hirl_synth"))
-    if loader_a >= 0 and loader_b > loader_a:
-        pass
     return bad
 
 

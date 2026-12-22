@@ -32,6 +32,21 @@ W4.1 堆修 `3789331`）；`cc/hir.c` 含 W2.4-F4。盘点为只读，不改源�
   `TRV_HIR_EXPR=0` 与 107 个回退函数使用。W2.4-1b/1c 的机检锁应固定「HIR 发射器族 0 残留」，并把
   HIR 前端准入/降低族的迁移设成只降不升棘轮；触碰 HIR ABI/IR 契约的改动单列 RFC。
 
+
+### ①b/①c 边界与后续迁移（不冒充完成）
+
+- **已锁**：HIR 发射器族（`hr_emit_const`..`hr_lower` 前，含 `hr_emit_*` / `hirl_sret_walk` / `hirl_mark_frames`）
+  0 个 AST `Node*`、0 个 `expr_type_adt`，由 `tests/hir_backend_purity_lock.py` 钉住（`--red` 注入必报）。
+- **待迁移（AST→HIR 准入/降低边界，不属 legacy fallback）**：`expr_type_adt` 16 函数 / 61 次
+  （`hr_lower` 21、`hir_expr_tree` 15、`hir_expr_chain_lower` 4、`hir_assign_stmt_ok` 3、`hir_assign_val_ok` 3
+  及准入助手）；AST `Node*` 33 函数 / 50 次（`hr_lower` 4、`hir_tree_lower` 3、`hir_expr_tree` 4、
+  `hir_call_fast_ok` 3 等）。迁移前需把 AST 输入侧的类型推导改成显式 `Type*` 输入并做双轨逐字节对拍；
+  触碰 HIR ABI 的改动另立 RFC。
+- **剩余声明/legacy/parser**：`expr_type_adt` 49 函数 / 164 次、AST `Node*` 160 函数 / 424 次（含结构体字段/原型）；
+  legacy fallback 仍被 `TRV_HIR_EXPR=0` 与 107 个回退函数使用，不能先删。
+- **装载/函数容器**：`hirl_endfunc` / `gen_func_hir` 仍以 `Node*` 作为 `SYM.FNS` 函数容器接口（`hirl_endfunc`
+  2 处、`gen_func_hir` 签名 1 处、`LinkState` 队列 1 处）；不是表达式 AST 语义，待符号表 RFC 处理。
+
 ## `CG.TY_ANNOT` memo 审计
 
 全仓 6 处文本命中（`cc/cc.c`）：
@@ -56,9 +71,16 @@ W4.1 堆修 `3789331`）；`cc/hir.c` 含 W2.4-F4。盘点为只读，不改源�
 - **③c 0.4% emitf 已收口**：10 处 `emitf("JALR ...")` / `emitf("LIT%d ...")` 全转 `emit_jalr0`/`emit_tlit`
   直发 typed record（显式 `TY_SRC_NA`，与文本路逐字段同构），`emitf` 函数退役；`tests/emitf_text_lock.py` 5/0；
   旧/新编译器对 `__builtin_tri_lit` + 间接调用样例 `.trvo`/`.trv` 逐字节相同。
-- **③a/③b 仍开放**：`farith_slot_walk`（86 行、7 引用）与 `sret_slot_walk`（28 行、7 引用）仍由 legacy/AST 帧布局调用；
-  不能以改名伪装「槽表化」。需要把浮点搬运槽与 sret/复合字面量缓冲需求迁入降级期显式槽表，且必须保持 legacy/模式 0
-  帧字节恒等；本批未动（不以锁代替根因修复的诚实口径）。
+- **③a/③b 已收口（2026-12-22 后批）**：两个独立函数 `farith_slot_walk` / `sret_slot_walk` 撤除，未改名保留：
+  - ③a：节点判据搬进 `float_slot_node_need`，由既有 `collect_fn_consts` 唯一 AST 遍调用（VLA 维度以
+    `collect_consts=0` 只扫槽需求、不收集常量），`gen_func` 的 `fspill` 由该遍返回值决定；`fslot` 与常量收集
+    同序，帧布局/常量池逐字节不变。
+  - ③b：sret 缓冲编号并入既有 `untyped_agg_walk` 同一遍历（顺序与原 walker 一致），`N_CALL`/`N_COMPOUND`
+    分配 `sret_off` 并累计 `sret_bytes`；`call_untyped_fnptr` 对 `cx->fty` 惰性补算以保持原「先建签名缓存再验证」
+    语义（修复合并顺序下 cast typedef 正例的 25 个假拒收，`cc_fnptr_agg_ret` 94/0）。
+  - 锁：`tests/slot_walk_merge_lock.py`（含 `--red` 恢复旧名必报）；`cc_f2i_contract` 16/0、`cc_fcmp_emit` 39/0、
+    `cc_fcompound` 116/0、`cc_fneg` 24/0、`cc_float_convert` 58/0、`cc_float_guard` 60/60、`cc_b4e_contract` 43/0、
+    `cc_fnptr_agg_ret` 94/0、`cc_compound_agg` 19/0、`cc_compound_lit` 23/0。
 - **①b/①c**：已立 `tests/hir_backend_purity_lock.py`：HIR 发射器本体（`hr_emit_const`..`hr_lower` 前）实测
   0 `expr_type_adt`、0 AST `Node*`，`--red` 注入必报；剩余 AST 准入/降低族（16 函数/61 次 expr、33 函数/50 次 Node）
   与装载/函数容器接口（`hirl_endfunc` / `gen_func_hir` 的 `Node*`）仍待按 RFC 迁移，不全量删 legacy/parser。
