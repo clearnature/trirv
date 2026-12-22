@@ -232,6 +232,38 @@ for fn, code in REJECT:
     check(f"{fn} 拒绝退出", r.returncode != 0, True)
     check(f"{fn} 错误码含 {code}", code in (r.stdout + r.stderr), True)
 
+# Pre-C：Sema.gscope 回归锁——模板重检查必须同时解析未遮蔽全局与
+# 局部同名遮蔽（局部优先）；错误绑定全局时退出码会从 109 变成 202。
+GSCOPE_SRC = (
+    "int g = 100;\n"
+    "template<typename T>\n"
+    "int shadow(T x) {\n"
+    "    int g = 7;\n"
+    "    return g + x;\n"
+    "}\n"
+    "template<typename T>\n"
+    "int glob(T x) {\n"
+    "    return g + x;\n"
+    "}\n"
+    "int main() {\n"
+    "    return shadow(1) + glob(1);\n"
+    "}\n"
+)
+g_cpp = os.path.join(TMP, "_prec_gscope.cpp")
+g_c = os.path.join(TMP, "_prec_gscope.c")
+g_trv = os.path.join(TMP, "_prec_gscope.trv")
+with open(g_cpp, "w", encoding="utf-8") as fp:
+    fp.write(GSCOPE_SRC)
+r = subprocess.run([TRICPP, g_cpp, g_c], capture_output=True, text=True)
+check("gscope 模板重检查降级", r.returncode, 0)
+if r.returncode == 0:
+    r = subprocess.run([CC, g_c, g_trv], capture_output=True, text=True)
+    check("gscope 模板重检查 trirv_cc", r.returncode, 0)
+    if r.returncode == 0:
+        prog, mem, _ = _trvio.load_bytes(open(g_trv, "rb").read())
+        c = vm.VM(prog, mem_init=mem).run(max_steps=50000)
+        check("gscope 局部遮蔽/全局解析 exit", c.exit_code, 109)
+
 # Python 类型层 ADT 不变式随 Python 前端退役（W3.6）；C 类型层由
 # cc_hir_* / cpp_cport types/parse 等套件守。
 print(f"\ncpp 前端 sema 管线契约：{passed} PASS / {failed} FAIL")

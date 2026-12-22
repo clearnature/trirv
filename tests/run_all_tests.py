@@ -335,7 +335,7 @@ SUITES = [
     ("compound_e2e.py",     "复合字面量契约 6 项",      False, None),
     ("qsort_rewrite_e2e.py",    "qsort 三进制重写 4 项",    False, None),
     ("strtol_rewrite_e2e.py",   "strtol 三进制重写 4 项",   False, None),
-    ("cpp_frontend_e2e.py", "cpp 前端契约 260 项（130 条语料全登记）",  False, None),
+    ("cpp_frontend_e2e.py", "cpp 前端契约 263 项（130 条语料 + gscope 回归锁）",  False, None),
     ("cpp_audit.py", "cpp 回审模糊 41 项（C 前端）",  False, None),
     ("cc_audit.py", "cc 双编译器回审 68 项",  False, None),
     ("cpp_cport_types.py", "cpp cport types 7 项",  False, None),
