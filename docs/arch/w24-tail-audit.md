@@ -18,7 +18,7 @@ W4.1 堆修 `3789331`）；`cc/hir.c` 含 W2.4-F4。盘点为只读，不改源�
 |---|---:|---:|---:|---:|
 | `expr_type_adt(`（基线 `7748a06`） | 226 | **225 次**（65 个归属函数） | **16 函数 / 61 次**（`hr_lower` 21、`hir_expr_tree` 15、`hir_expr_chain_lower` 4、`hir_assign_stmt_ok` 3、`hir_assign_val_ok` 3、其余 15） | **49 函数 / 164 次** |
 | `expr_type_adt(`（①b 后 `3b3d0c1`） | — | **165 次** | **0 函数 / 0 次**（只读 `ast_node_ty`） | **164 次 + 预标注 `ast_annot_expr` 1 次** |
-| AST `Node *`（排除 `HirNode *`，基线） | 476（含注释） | **474 次**（`HirNode*` 另 128 次） | **33 函数 / 50 次** | **424 次**（含结构体字段 / 原型）；①b 新助手签名 +2 → 476 |
+| AST `Node *`（排除 `HirNode *`，基线） | 476（含注释） | **474 次**（`HirNode*` 另 128 次） | **31 函数定义 / 44 次 + 6 原型 = 50 次**（复核见下） | **424 次**（含结构体字段 / 原型）；①b 新助手签名 +2 → 476 |
 
 更正前版口径：`expr_type_adt` 的「61」是次数不是函数数；`Node *` 前次只记了 266/359，漏计了大部分声明/字段。
 结论方向不变：
@@ -41,12 +41,17 @@ W4.1 堆修 `3789331`）；`cc/hir.c` 含 W2.4-F4。盘点为只读，不改源�
 - **①b 已完成（`3b3d0c1` + 单写点修正 `efd6dfa` + 逗号链修正 `e09a60e`）**：AST 预标注阶段 `ast_annot_stmt`/`ast_annot_expr` 在 `gen_func` 进入 HIR 准入前、
   `CG.TY_ANNOT=1` 窗口内按块/switch/for 作用域填充既有 `Node.ty`；HIR 准入/降低 16 函数 61 次 `expr_type_adt`
   全部改为只读 `ast_node_ty`（null/int 毒化边界保持）。不触碰 HIR ABI（无字段/节点/协议变化），故无需 RFC-M4-04。
-  锁 `tests/hir_type_annot_lock.py` 6/0（源码 0 残留 + HIR/旧路径样例逐字节 + `--red` 2 例）；回归 `hir_dual`
+  锁 `tests/hir_type_annot_lock.py` 4/0（`--red` 6/0：源码 0 残留 + HIR/旧路径样例逐字节 + 2 例红自证）；回归 `hir_dual`
   1144/0、`hir_general_c` 231/0（IR 2,210/2,326 = 95.0%）、`cpp_ir_dual` 2057/0、`x1_preflight` 513/513。
   当前全文件代码 `expr_type_adt` 计数 225 → **165**（HIR 族 0；其余 legacy/parser 164 + 预标注阶段 1 个调用点）。
-- **①c 仍待迁移（不冒充完成）**：HIR 准入/降低边界 AST `Node*` 33 函数 / 50 次（`hr_lower` 4、`hir_tree_lower` 3、
-  `hir_expr_tree` 4、`hir_call_fast_ok` 3 等）；另 `hirl_endfunc` / `gen_func_hir` / `LinkState` 4 处 `Node*`
-  符号表容器接口。触碰 HIR ABI 或符号表需先立 RFC；legacy fallback 仍被 `TRV_HIR_EXPR=0` 与 107 回退函数使用。
+- **①c 仍待迁移（不冒充完成）**：按定义体/前置原型的复核口径（2026-12-22）：`hir_/hr_/hirl_` 定义体 31 函数 /
+  44 次 `Node*`（其中 HIR 准入/降低 30 函数 / 42 次，含 `hr_lower` 4、`hir_tree_lower` 3、`hir_expr_tree` 4、
+  `hir_call_fast_ok` 3，loader `hirl_endfunc` 2 次）；另有 6 处前置原型（`hir_expr_tree`×2、`hir_incdec_val_ok`、
+  `hir_compound_val_ok`、`hr_lower`×2），合计 50 次——旧「33 函数」是裸 grep 按最近前置函数归属把原型误记为
+  `hir_ptr_arith`/`hr_cmp_insn` 两函数，复核不改总数 50、函数数更正为 31 定义（准入/降低 30）。
+  另装载/函数容器：`HirlRec.fnode` 1、`hirl_endfunc` 2、`gen_func_hir(Node *f)` 1、`LinkState.REL_Q` 1。
+  触碰 HIR ABI 或符号表需先立 RFC（草案见 [`RFC-M4-04`](../rfc/RFC-M4-04-符号表与Typed-HIR的AST边界.md)）；
+  legacy fallback 仍被 `TRV_HIR_EXPR=0` 与 107 回退函数使用。
 - **剩余声明/legacy/parser**：`expr_type_adt` 164 次（49 函数）+ 预标注 1 次；AST `Node*` 含新助手签名后 476 次
   （基线 474；新增 2 个预标注签名参数），不能先删 legacy/parser。
 
@@ -91,9 +96,11 @@ W4.1 堆修 `3789331`）；`cc/hir.c` 含 W2.4-F4。盘点为只读，不改源�
     `cc_fcompound` 116/0、`cc_fneg` 24/0、`cc_float_convert` 58/0、`cc_float_guard` 60/60、`cc_b4e_contract` 43/0、
     `cc_fnptr_agg_ret` 94/0、`cc_compound_agg` 19/0、`cc_compound_lit` 23/0。
 - **①b/①c**：已立 `tests/hir_backend_purity_lock.py`：HIR 发射器本体（`hr_emit_const`..`hr_lower` 前）实测
-  0 `expr_type_adt`、0 AST `Node*`，`--red` 注入必报；剩余 AST 准入/降低族（16 函数/61 次 expr、33 函数/50 次 Node）
-  与装载/函数容器接口（`hirl_endfunc` / `gen_func_hir` 的 `Node*`）仍待按 RFC 迁移，不全量删 legacy/parser。
+  0 `expr_type_adt`、0 AST `Node*`，`--red` 注入必报；①b 已迁 AST 预标注后，HIR 准入/降低仍有 30 函数/42 次
+  AST `Node*` + 6 原型（48 次），含 loader `hirl_endfunc` 2 次合计 50 次；装载/函数容器 `HirlRec.fnode` / `hirl_endfunc` /
+  `gen_func_hir` / `LinkState.REL_Q` 另计；前者待 RFC-M4-04 的符号表/Node 边界方案复核，不全量删 legacy/parser。
 - **⑥ 本批终验（2026-12-22）**：隔离 worktree `push_w24b @7fdd65e` 全量 **277/277 PASS（865.9s）**，日志 `tmp/push-full-20261222-w24b.log`；selfhost_heap 17/0 峰值 **19,520,730 = 38.84%**；W4.1 16/0；L3 stage2 固定点 PASS（hermetic 默认关）；账本已补至 256 条。M3 整体仍余 ①b/①c AST 准入/降低边界与符号容器迁移，不宣称 M3 全清。
+- **⑥′ W2.4-①b 终验（2026-12-22）**：隔离 worktree `push_w24c @ce3325e` 全量 **278/278 PASS（917.6s）**，日志 `tmp/push-full-20261222-w24c.log`；selfhost_heap 17/0 峰值 **19,458,837 = 38.71%**；W4.1 16/0；L3 stage2 固定点 PASS（hermetic 默认关）；账本 257 条；diffid（`e09a60e`）自编译输入 1,232,755 B sha256 `ea7f5d4c…`：解析 53 / 基线接受 52（拒绝 1）、目标对象相同 52 / 不同 0、最终链接 4/4、ASan/UBSan 0。M3 仍余 ①c Node* 边界迁移（RFC-M4-04 草案）。
 
 ## W2.2-B0 实测（`tmp/w24/b0_survey.json`）
 

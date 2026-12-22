@@ -6483,10 +6483,20 @@
    "ty_strcmp": 0,
    "ty_strchr": 15
   },
-  "heap_peak_tryte": 19520730,
-  "heap_note": "①b 后新源待下个里程碑/全量门禁复测；暂沿用上一里程碑 19,520,730 = 38.84%（红线 60%）。定向：hir_type_annot_lock 6/0、hir_dual 1144/0、hir_general_c 231/0（IR 2,210/2,326=95.0%）、cpp_ir_dual 2057/0、x1_preflight 513/513、trvo_e2e 36/0；diffid 3b3d0c1 实测 52/52+4/4 ASan 0（最终 e09a60e 待复跑）；hir_survey_tool 20/0。",
+  "heap_peak_tryte": 19458837,
+  "heap_note": "全量门禁（2026-12-22 隔离 worktree push_w24c @ce3325e，278/278 PASS，917.6s）selfhost_heap 17/0 实测峰值 19,458,837 = 38.71%（容量 50,266,112；<60% 红线）；W4.1 16/0；L3 stage2 固定点 PASS（hermetic 默认关）；diffid（e09a60e）自编译输入 1,232,755 B sha256 ea7f5d4c…：解析 53 / 基线接受 52（拒绝 1）、目标对象相同 52 / 不同 0、最终链接 4/4、ASan/UBSan 0；定向 hir_type_annot_lock 4/0（--red 6/0）、hir_dual 1144/0、hir_general_c 231/0（IR 2,210/2,326=95.0%）、cpp_ir_dual 2057/0、x1_preflight 513/513、trvo_e2e 36/0、hir_survey_tool 20/0。",
   "full_gate": {
-   "when": "待下一次里程碑全量门禁（预计 278 套）"
+   "when": "2026-12-22 隔离 worktree push_w24c（@ce3325e）",
+   "suites": 278,
+   "pass": 278,
+   "fail": 0,
+   "xfail": 0,
+   "xpass": 0,
+   "timeout": 0,
+   "miss": 0,
+   "seconds": 917.6,
+   "log": "tmp/push-full-20261222-w24c.log",
+   "note": "278 套（新增 tests/hir_type_annot_lock.py）；selfhost_heap 17/0 峰值 19,458,837=38.71%、W4.1 16/0、L3 固定点 PASS；diffid e09a60e 52/52+4/4 ASan 0"
   },
   "decision": "用户 2026-12-22 目标：W2.4-①b 迁移剩余 AST 准入/降低族 expr_type_adt（16 函数/61 次；触碰 HIR ABI 先立 RFC）；同时并行启动 W4.2-BASE-A1 文档盘点。本批不改 HIR ABI（Node.ty 既有字段 + 预标注阶段），无需 RFC-M4-04；A1 文档已落 docs/arch/silent-miscompile-catalog.md。"
  }

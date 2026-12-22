@@ -56,16 +56,18 @@ diffid/L3 或源码审计锚。只看「测试全绿」不等于无静默错编�
 | `DEF-TRVO-PARAM-01`、`DEF-ALND-01`、`DEF-PARAM-01` | 固定表/导入形参越界静默丢条或编译器越界写 | `cc_trvo_param.py`、`cc_alnd.py`、`cc_param.py`；定长表生命周期页 |
 | TRVO 局部标签（本轮 G-M3-1 暴露） | 转发闭包 `_X<seq>_<n>` 再导入撞名；用户 `goto` 标签（musl `tail:`）跨单元重名 | 修 `162477f`；`tvo_relabel`/`tvo_ulabel_rename` + `trvo_e2e` 36/0、`cc_trvo_link` 57/0、`cc_fn_addr_static` 56/0 |
 
-补充：上述 C 前端/源码缺陷的当前总验收由 **277/277 隔离全量门禁**（`push_w24b @7fdd65e`，865.9s）与
-`diffid` 52/52 + 4/4（ASan/UBSan 0）、L3 stage2 固定点覆盖；详见 `docs/PUSH-SEGMENT-48.md` 与账本 256。
+补充：上述 C 前端/源码缺陷的当前总验收由 **278/278 隔离全量门禁**（`push_w24c @ce3325e`，917.6s）与
+`diffid` 52/52 + 4/4（ASan/UBSan 0，`e09a60e`）、L3 stage2 固定点覆盖；详见 `docs/PUSH-SEGMENT-49.md` 与账本 257。
+（前一段 W2.4 尾账基线 277/277 见 `docs/PUSH-SEGMENT-48.md` 与账本 256。）
 
 ## 4. 仍在册的降级 / 未清项（不误报为「已解决」）
 
 这些项不等于都已触发静默错编，但属于「退可守」必须持续登记的面；改动时按对应锁/审核页复核：
 
-- **M3 架构债（非静默错编）**：`W2.4-①c` 剩余 AST `Node*` 准入/降低边界与符号表/装载容器接口仍在；`W2.4-①b`
-  的 HIR 准入/降低 `expr_type_adt` 已迁到 AST 预标注 + `ast_node_ty`（HIR 族 0 次；`ast_annot_expr` 是唯一
-  预标注调用点，见 `docs/arch/w24-tail-audit.md` 与 `tests/hir_type_annot_lock.py`）。C++ T2-b 的
+- **M3 架构债（非静默错编）**：`W2.4-①c` 剩余 AST `Node*` 准入/降低边界与符号表/装载容器接口仍在；
+  `W2.4-①b` 的 HIR 准入/降低 `expr_type_adt` 已迁到 AST 预标注 + `ast_node_ty`（HIR 族 0 次；`ast_annot_expr` 是唯一
+  预标注调用点，见 `docs/arch/w24-tail-audit.md` 与 `tests/hir_type_annot_lock.py`）；①c 草案见
+  [`../rfc/RFC-M4-04-符号表与Typed-HIR的AST边界.md`](../rfc/RFC-M4-04-符号表与Typed-HIR的AST边界.md)。C++ T2-b 的
   `DEF-VROOT-01`、`DEF-DCAST-DOUBLE-EVAL-01`、`DEF-IMPMEMBER-OBJ-01`（单继承）、`DEF-DCAST-NULLSRC-01`、
   `DEF-EH-CATCH-OFFSET-01`、`DEF-EH-CATCH-POLY-01`、`DEF-MB-SLICE-01`（E0 止血）、`DEF-MB-THIS-CAST-01`
   （误拒）等按 `x1-t2b-recon.md` 状态保留；不在本批冒充关闭。
