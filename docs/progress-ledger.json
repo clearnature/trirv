@@ -6404,8 +6404,8 @@
  "decision": "用户 2026-12-22 裁决：先完成 S17 并更新审核页口径，然后推进 W2.3 默认开闸（保留 TRV_HIR_EXPR=0 逃生舱）；W4.1 已破墙；W2.3 后 W2.4；并行 W4.2/W4.3/W3 卡点材料；W2.3 后继续 W2.2 剩余 105。本笔为 S17 推送前全量门禁的 W4.1 判据 E 复位（不改判据阈值，修堆）。"
  },
  {
- "batch": "W2.3 默认开闸（2026-12-22）：C 前端 IR 路径从 opt-in 改为默认 on，TRV_HIR_EXPR=0 保留显式逃生舱（旧 eval 路径）。改动（cc/cc.c 21,501 行 / 1,173,094 字节 / sha16 b984d2260397f650）：① gen_func 的 hbase 从 hx&&hx[0]=='1' 改为 !(hx && !strcmp(hx,\"0\"))——未设/空串/1 走 IR，仅显式 \"0\" 走旧路（DEF-HIR-SWITCH-01 的真 mode 0 保持）；② 修默认开闸暴露的长块 H_S_SEQ 左深链栈溢出：hir_tree_lower 的 N_BLOCK 与 N_DECL 改为 24 槽二进制合并平衡 H_S_SEQ（发射/校验递归深度 O(log n)，200k 语句 far 源不再崩，发射顺序不变）；③ tests/_build_cache.py 新增 compile_env_key（默认/显式 1 同键、0 另键）并纳入 ensure_trvo 内容键（跨 TRV_HIR_EXPR 模式不复用 .trvo 缓存）；④ tools/hir_fallback_survey.py HBASE_OLD/NEW 锚随默认开闸更新。红锁 tests/hir_default_gate.py（2bc5377）：13 格 = 默认模式 HIRSTATS ir>0/HIRFN f=1/无 HIRFB、=0 逃生舱 ir=0、=1 与默认逐字节相同、回退形态双轨一致且无 HIRFB、坏输入拒绝一致、VM exit=8、compile_env_key 三态区分；HEAD 上 10/3（默认未走 IR、VM 预期、缓存 key 缺失）→ 落地 13/0。首版默认开闸全量门禁暴露 7 套红（VMT/VLA 2 套、varargs 实参个数诊断、__tint2 cast 截断、串叶子诊断、声明符/形状预言机）：VMT 函数整函数回退旧路径（SYM.VMT fn==f）；call_arity_bad_fast 镜像 call_arity_check 拒绝并回退诊断；hir_expr_tree 对 __tint2 目标强转回退；hir_decl_stmt_ok/hir_init_list_ok 对非法串叶子回退；tools 锚同步。修后 7 套全绿：vla_dual 18/0、cc_vmt_param 36/0、cc_varargs 16/0、cc_e2e 通过、cc_trvo_param 26/0、cc_declarator 208/0、cc_shape_oracle 24/0；hir_general_c 231/0（2,300 函数 / IR 2,195 = 95.4% / HIRFB 0）；hir_dual 1,144/0；hir_fallback 439/0；hir_survey_tool 20/0；hir_default_gate 13/0；cc_trampo 15/0；trvo_e2e 36/0；selfhost_heap 17/0 峰值 17,654,850 = 35.1%（解析点 16,570,584 = 33.0%）；首版（6163443）另测 L3 固定点 PASS（stage2≡stage1，电池 29/0 ×2）与 w41_streaming_memory 16/0（growth 998,739）；最终全量门禁待跑。",
- "commit": "本笔（实现笔，本地提交）；红锁在 2bc5377",
+ "batch": "W2.3 默认开闸（2026-12-22）：C 前端 IR 路径从 opt-in 改为默认 on，TRV_HIR_EXPR=0 保留显式逃生舱（旧 eval 路径）。改动（cc/cc.c 21,501 行 / 1,173,094 字节 / sha16 b984d2260397f650）：① gen_func 的 hbase 从 hx&&hx[0]=='1' 改为 !(hx && !strcmp(hx,\"0\"))——未设/空串/1 走 IR，仅显式 \"0\" 走旧路（DEF-HIR-SWITCH-01 的真 mode 0 保持）；② 修默认开闸暴露的长块 H_S_SEQ 左深链栈溢出：hir_tree_lower 的 N_BLOCK 与 N_DECL 改为 24 槽二进制合并平衡 H_S_SEQ（发射/校验递归深度 O(log n)，200k 语句 far 源不再崩，发射顺序不变）；③ tests/_build_cache.py 新增 compile_env_key（默认/显式 1 同键、0 另键）并纳入 ensure_trvo 内容键（跨 TRV_HIR_EXPR 模式不复用 .trvo 缓存）；④ tools/hir_fallback_survey.py HBASE_OLD/NEW 锚随默认开闸更新。红锁 tests/hir_default_gate.py（2bc5377）：13 格 = 默认模式 HIRSTATS ir>0/HIRFN f=1/无 HIRFB、=0 逃生舱 ir=0、=1 与默认逐字节相同、回退形态双轨一致且无 HIRFB、坏输入拒绝一致、VM exit=8、compile_env_key 三态区分；HEAD 上 10/3（默认未走 IR、VM 预期、缓存 key 缺失）→ 落地 13/0。首版默认开闸全量门禁暴露 7 套红（VMT/VLA 2 套、varargs 实参个数诊断、__tint2 cast 截断、串叶子诊断、声明符/形状预言机）：VMT 函数整函数回退旧路径（SYM.VMT fn==f）；call_arity_bad_fast 镜像 call_arity_check 拒绝并回退诊断；hir_expr_tree 对 __tint2 目标强转回退；hir_decl_stmt_ok/hir_init_list_ok 对非法串叶子回退；tools 锚同步。修后 7 套全绿：vla_dual 18/0、cc_vmt_param 36/0、cc_varargs 16/0、cc_e2e 通过、cc_trvo_param 26/0、cc_declarator 208/0、cc_shape_oracle 24/0；hir_general_c 231/0（2,300 函数 / IR 2,195 = 95.4% / HIRFB 0）；hir_dual 1,144/0；hir_fallback 439/0；hir_survey_tool 20/0；hir_default_gate 13/0；cc_trampo 15/0；trvo_e2e 36/0；selfhost_heap 17/0 峰值 17,654,850 = 35.1%（解析点 16,570,584 = 33.0%）；首版（6163443）另测 L3 固定点 PASS（stage2≡stage1，电池 29/0 ×2）与 w41_streaming_memory 16/0（growth 998,739）；最终源码（e4fa42c）全量门禁 272/272 PASS（821.6s；外日志 tmp/push-full-w23b-20261222-083957.log，worktree 内日志 tmp/push-full-20261222-084003.log）：含 selfhost_heap 17/0（峰值 17,654,850）、w41_streaming_memory 16/0、L3 stage2 固定点 PASS。",
+ "commit": "e4fa42c（实现）；红锁 2bc5377；推送 e4fa42c",
  "src_sha256_16": "b984d2260397f650",
  "lines": 21501,
  "ratchet": {
@@ -6416,12 +6416,24 @@
   "ty_strchr": 15
  },
  "heap_peak_tryte": 17654850,
- "heap_note": "本笔实测 17,654,850 = 35.1%（自举 21,501 行 / 1,173,094 字节；解析完成点 16,570,584 = 33.0%）。默认开闸口径 selfhost_heap 17/0（base=16,777,216 parsed=33,347,800 compiled=34,432,066）。修复默认开闸 7 类兼容缺口后重测；首版 6163443 时另测 w41_streaming_memory 16/0（growth 998,739 ≤ 3^13，峰值 34.95%）与 L3 固定点 PASS（stage1==stage2，电池 29/0 ×2）；最终源码全量门禁复核。",
+ "heap_note": "本笔实测 17,654,850 = 35.1%（自举 21,501 行 / 1,173,094 字节；解析完成点 16,570,584 = 33.0%）。默认开闸口径 selfhost_heap 17/0（base=16,777,216 parsed=33,347,800 compiled=34,432,066）。修复默认开闸 7 类兼容缺口后重测；首版 6163443 时另测 w41_streaming_memory 16/0（growth 998,739 ≤ 3^13，峰值 34.95%）与 L3 固定点 PASS（stage1==stage2，电池 29/0 ×2）；最终源码全量门禁 272/272 PASS（821.6s）：selfhost_heap 17/0 峰值 17,654,850；w41_streaming_memory 16/0；L3 stage2 固定点 PASS。",
  "full_gate": {
-  "when": "待推送前隔离 worktree 全量门禁补跑"
+  "when": "pre-push（隔离 worktree）",
+  "suites": 272,
+  "pass": 272,
+  "fail": 0,
+  "xfail": 0,
+  "xpass": 0,
+  "timeout": 0,
+  "miss": 0,
+  "seconds": 821.6,
+  "log": "tmp/push-full-w23b-20261222-083957.log",
+  "note": "隔离 worktree push_w23b 全量 pre-push 门禁通过；worktree 内日志 tmp/push-full-20261222-084003.log；远端 3865748..e4fa42c"
  },
  "push": {
-  "remote_sha": "（待回填）"
+  "remote_sha": "e4fa42c",
+  "time": "2026-12-22 08:53:53 +0800",
+  "scope": "W2.3 默认开闸 + 7 类兼容回退；3865748..e4fa42c origin/cpp-frontend"
  },
  "decision": "用户 2026-12-22 裁决：S17 完成后推进 W2.3 默认开闸（默认 on，保留 TRV_HIR_EXPR=0 逃生舱）；全量 C 246+ 套 0 FAIL + cc.c S0→S3 固定点 + 堆实测 + 账本/文档/推送；W2.3 后 W2.4；并行 W4.2/W4.3/W3 卡点材料；W2.3 后继续 W2.2 剩余 105。"
  }

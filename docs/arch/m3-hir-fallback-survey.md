@@ -1326,6 +1326,34 @@ stage1 / stage2 电池各 29 / 0）；自举堆 **18,777,834 = 37.4%**（解析�
 不改判据阈值。修复后 `w41_streaming_memory` **16 / 0**：lowered 33,159,223 → compiled 34,368,490，
 降低后增长 **1,209,267** ≤ 1,594,323；峰值 **17,591,274 = 35.00%**；`selfhost_std_lock` 217 / 0。
 
+### W2.3 默认开闸（2026-12-22；红锁 `2bc5377`、实现 `e4fa42c`）
+
+- 闸门：`cc/cc.c` 的 `hbase` 从 `hx && hx[0]=='1'` 改为 `!hvmt && !(hx && !strcmp(hx,"0"))`——未设 / 空串 / `1`
+  默认走 C 前端 IR 路径，仅 `TRV_HIR_EXPR=0` 显式回退旧路径（`DEF-HIR-SWITCH-01` 的 mode 0 真对真保持）；
+  `tools/hir_fallback_survey.py` 的 `HBASE_OLD/NEW` 与锚同步。
+- 长块修复：默认开闸后 `cc_trampo.py` 的 far 源（200k 语句）在 HIR 递归校验/发射时栈溢出（rc=-11）；
+  `hir_tree_lower` 的 `N_BLOCK` / `N_DECL` 改 24 槽二进制合并生成平衡 `H_S_SEQ`（递归深度 O(log n)，
+  发射顺序不变）→ `cc_trampo` **15 / 0**。
+- 默认开闸暴露 7 套兼容缺口（首版全量门禁 265 PASS / 7 FAIL）并补回退：
+  VMT/VLA 2 套（`SYM.VMT` 命中函数整函数回退——VMT 步长发射未实现）；`cc_varargs` 4 例（`call_arity_bad_fast`
+  镜像 `call_arity_check`，实参个数不符回退旧路径发诊断）；`cc_e2e` `__tint2` 强转截断（`hir_expr_tree` 对目标
+  `TY_TINT2` 回退）；`cc_trvo_param` 串叶子标量（`hir_decl_stmt_ok` / `hir_init_list_ok` 对非法串目标回退）；
+  `cc_declarator` / `cc_shape_oracle` 随 VMT 回退一并复位。
+- 缓存：`tests/_build_cache.py` 增加 `compile_env_key()`（默认 / 显式 `1` 同键、`=0` 另键）并纳入
+  `ensure_trvo` 内容键；跨 `TRV_HIR_EXPR` 模式不复用 `.trvo` 缓存。
+- 红锁 `tests/hir_default_gate.py`：13 格 = 默认模式 HIRSTATS/HIRFN 非空转、无 HIRFB、`=0` 逃生舱 ir=0、
+  `=1` 与默认逐字节相同、回退形态双轨一致且无 HIRFB、坏输入拒绝一致、VM exit=8、`compile_env_key` 三态区分；
+  HEAD 上 10 PASS / 3 FAIL → 落地 **13 / 0**；登记 `tests/run_all_tests.py`（全量套件 271 → 272）。
+- 验证：`hir_dual` 1,144 / 0；`hir_general_c` 231 / 0（2,300 函数 / IR 2,195 = 95.4% / HIRFB 0）；
+  `hir_fallback` 439 / 0；`hir_survey_tool` 20 / 0；`cc_relax_fixpoint` 80 / 0；`cc_trampo` 15 / 0；
+  `trvo_e2e` 36 / 0；`vla_dual` 18 / 0；`cc_vmt_param` 36 / 0；`cc_varargs` 16 / 0；`cc_e2e` 通过；
+  `cc_trvo_param` 26 / 0；`cc_declarator` 208 / 0；`cc_shape_oracle` 24 / 0；`selfhost_build` PASS；
+  `selfhost_heap` 17 / 0 峰值 **17,654,850 = 35.1%**（解析 16,570,584 = 33.0%）；`selfhost_std_lock` 217 / 0；
+  首版（`6163443`）另测 `selfhost_l3` 固定点 PASS（stage1 ≡ stage2，电池 29 / 0 ×2）、
+  `w41_streaming_memory` 16 / 0（growth 998,739 ≤ 3^13，峰值 34.95%）；最终源码（`e4fa42c`）隔离 worktree
+  全量门禁 **272 / 272 PASS**（821.6s，含 selfhost_heap 17/0 峰值 17,654,850、w41 16/0、L3 固定点 PASS；
+  日志 `tmp/push-full-w23b-20261222-083957.log`）。
+
 ## 十二、W2.2-S5 开工前的只读诊断（2026-12-21；未写红锁、未改 `cc/cc.c`）
 
 > 起因：S5 变体 what-if 只翻 **2** 个函数，§七表的「边际 +52」差了 26 倍。用户裁决：S5 停，交只读诊断（实测覆盖率核实 / S5 成本 /
