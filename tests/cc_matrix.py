@@ -25,7 +25,9 @@ import _bootstrap
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 MATRIX_DIR = os.path.join(ROOT, "tests", "matrix")
-MODULES = ("aggregate_init", "string_init", "declarator", "type_qualifier", "boundary", "asm_layout", "cond_expr", "cmp_expr", "bool_conv")
+MODULES = ("aggregate_init", "string_init", "declarator", "type_qualifier", "boundary", "asm_layout", "cond_expr", "cmp_expr", "bool_conv", "c23", "float", "abi_callconv")
+# 宿主 clang 的标准档位：C23 模块必须用 -std=c23；其余保持既有 c11 口径。
+HOST_STD = {"c23": "c23"}
 
 SHAPE_RE = re.compile(r"\bX\((\w+),\s*(\w+)\)")
 MARK_RE = re.compile(r"/\* @(reject|limit) ([^|\n]*)\|([^\n]*)\n(.*?)\*/", re.S)
@@ -54,9 +56,9 @@ def build():
     return os.environ.get("TRV_CC_BIN") or build_host_cc()
 
 
-def host_table(src, exe):
+def host_table(src, exe, std="c11"):
     """宿主编译整个模块文件并运行，返回 {形状名: 读数}；编不过或行数不对返回 None 并报 FAIL。"""
-    r = subprocess.run(["clang", "-std=c11", "-O0", "-o", exe, src], capture_output=True, timeout=300)
+    r = subprocess.run(["clang", "-std=" + std, "-O0", "-o", exe, src], capture_output=True, timeout=300)
     if r.returncode:
         say("  FAIL [宿主 oracle] %s 编不过：%s" % (os.path.basename(src), r.stderr.decode("utf-8", "replace")[-300:]))
         return None
@@ -69,9 +71,9 @@ def host_table(src, exe):
     return table
 
 
-def host_accepts(cf):
+def host_accepts(cf, std="c11"):
     """clang -fsyntax-only 是否接受（合法性检查不喂 -w：默认按错误报的诊断不能被吞）。"""
-    r = subprocess.run(["clang", "-std=c11", "-fsyntax-only", cf], capture_output=True, timeout=120)
+    r = subprocess.run(["clang", "-std=" + std, "-fsyntax-only", cf], capture_output=True, timeout=120)
     return r.returncode == 0
 
 
@@ -123,8 +125,10 @@ def main():
             texts[m] = f.read()
     # 宿主：每个模块编一次、跑一次（macOS 对新可执行文件首次启动有安全评估，别一形状一个程序）
     with ThreadPoolExecutor(max_workers=_bootstrap.inner_jobs(4)) as ex:
-        tables = dict(zip(MODULES, ex.map(lambda m: host_table(os.path.join(MATRIX_DIR, m + ".c"),
-                                                              _bootstrap.scratch("matrix", "host_" + m)), MODULES)))
+        tables = dict(zip(MODULES, ex.map(lambda m: host_table(
+            os.path.join(MATRIX_DIR, m + ".c"),
+            _bootstrap.scratch("matrix", "host_" + m),
+            HOST_STD.get(m, "c11")), MODULES)))
     jobs = []                                     # (模块, 形状名, 函数名)
     for m in MODULES:
         tab = tables[m]
@@ -148,7 +152,7 @@ def main():
         cf = _bootstrap.scratch("matrix", "%s_%s" % (kind, re.sub(r"\W+", "_", title))[:60] + ".c")
         with open(cf, "w", encoding="utf-8") as f:
             f.write(code)
-        acc = host_accepts(cf)
+        acc = host_accepts(cf, HOST_STD.get(m, "c11"))
         label = "错误形态" if kind == "reject" else "能力上限"
         check(acc == (kind == "limit"), "%s｜%s｜%s｜标签" % (m, label, title),
               "" if acc == (kind == "limit") else "标签不对：宿主%s，而它是 @%s" % ("也接受" if acc else "也拒绝", kind))

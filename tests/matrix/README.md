@@ -30,8 +30,12 @@
 | 条件表达式结果类型 | [`cond_expr.c`](cond_expr.c) | 3 / 3 | —— | —— | `cc_cond_type.py` 12（`--red` 16） | `INVARIANTS.md` I-33、G-COND-TYPE |
 | 比较 / 逻辑结果类型 | [`cmp_expr.c`](cmp_expr.c) | 3 / 3 | —— | —— | `cc_cmp_type.py` 14（`--red` 18） | `INVARIANTS.md` I-34、G-CMP-TYPE |
 | 浮点转 `_Bool` | [`bool_conv.c`](bool_conv.c) | 3 / 3 | —— | —— | `cc_f2bool.py` 17（`--red` 21） | `INVARIANTS.md` I-35、G-F2BOOL |
+| C23 关键字 / 属性（W3.8） | [`c23.c`](c23.c) | 6 / 6 | —— | —— | `c11_c23_cc.py` 40、`c23_features_diff.py` 63、`matrix/c23.c` | `INVARIANTS.md` N-M4-6；`docs/arch/m4-c23.md` |
+| TF45 浮点数据流（W3.8） | [`float.c`](float.c) | 5 / 5 | —— | —— | `cc_float_*.py`、`float_grid.py`、`matrix/float.c` | `INVARIANTS.md` N-M4-1（转 M3）；`docs/arch/m4-float-dataflow.md` |
+| ABI / 调用约定（W3.8） | [`abi_callconv.c`](abi_callconv.c) | 6 / 4 | —— | —— | `abi_lock.py` 40、`cc_hir_f4_lock.py` 25、`matrix/abi_callconv.c` | `INVARIANTS.md` N-M4-2/4（转 M3）；`docs/arch/abi-boundary.md`、G-M4-4 |
 
-运行器：[`tests/cc_matrix.py`](../cc_matrix.py)（已登记进全量清单，135 项；`TRV_CC_BIN=<二进制>` 可指定别的编译器）。
+运行器：[`tests/cc_matrix.py`](../cc_matrix.py)（已登记进全量清单，167 项；`TRV_CC_BIN=<二进制>` 可指定别的编译器）。
+宿主列默认 `clang -std=c11`；`c23` 模块在 `HOST_STD` 中用 `-std=c23`（与服务端 C23 目标一致）。
 在旧编译器（`6e9a685`）上 62 PASS / 9 FAIL，新编译器（`6df1b58`）71 / 0。
 2026-12-10 六项缺陷批 2：加 18 个形状（`aggregate_init` 9 个、新建的 `string_init` 9 个）→ 89 项；在批 2 之前的编译器（`6a23ac7`）上 71 PASS / 18 FAIL，新编译器 89 / 0。
 

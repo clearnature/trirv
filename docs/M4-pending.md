@@ -6,6 +6,11 @@
 规则（用户 2026-12-10 裁决）：M4 的图与不变量**增量建**，每建一块就在这里销一项；**清单清零才算 M4 的图建完**。
 一项算销掉的条件 = 三对应齐了：图里有位置、[`INVARIANTS.md`](INVARIANTS.md) 有条目（含违反检测方式）、
 [`tests/matrix/`](../tests/matrix/README.md) 有对应形状。缺一不算。
+
+**W3.8 状态（2026-12-23）**：仍归 M4 的 **14 项全部销项（14/14）**（证据见 §W3.8 销项证据）；
+2026-12-14 裁决转 M3 的 11 行保留指针、不计入 14/14；**17 份 EH TU 按 RFC-M4-01 路径 B 在
+§待做（M5）逐份登记**。状态图例：`[x]`＝M4 已销（三对应齐）；`[x]`（转 M3）＝迁出 M4、
+验收归属 M3；本页不再有未销的 M4 项。
 骨架在 [`docs/arch/m4-skeleton.md`](arch/m4-skeleton.md)，硬门禁在 [`docs/hard-gates.md`](hard-gates.md) §M4。
 
 **2026-12-17 状态（S3 + X1-T0a）**：X1 三前置（F3 已合并 / `hir_dual` 覆盖 491/513 = 95.7% / 堆 42.81% ≤ 49%）已满足；**X1-T0a 首批已落地并推送**（`4eb4f94`，RFC-M4-02 条件绑定实现批次：生产者 `cpp/c/cpp_ir_emit.c` + 消费者 `cc/cc.c --hir` / `cc/hir.c hir_verify` 最小真实现 T1–T5/T9/T10 + `tests/cpp_ir_dual.py` 19/0；堆 22,162,347 = 44.09%；远端 `2eded27`）；X1 后续 T0b→T2 待开；`RFC-M4-01` 已受理未实现；C 侧 ABI 语义（N-M4-2/3/4）待 M3-10；C++ 侧 ABI 与完整规范 `STD-TRV-ABI-01` 见 [`arch/abi-stability-status.md`](arch/abi-stability-status.md)。
@@ -28,46 +33,101 @@
 
 | 状态 | 项 | 完成条件 |
 |---|---|---|
-| [ ] | 图 1 C23 特性处理阶段分布：逐特性填「落在哪一段」 | 每个已支持的 C23 特性有阶段标注（读代码得出，不是猜的）；其余 C23 关键字 / 属性盘出完整清单 |
-| [ ] | 图 1：C23 关键字 / 属性的语义不变量（N-M4-6）逐条写 | 每个关键字 / 属性一条：陈述 / 证据 / 检测 |
-| [ ] | 图 2 浮点数据流：Lower 段补全 | M3.5 TF45 双轨解封后：F 指令选择、舍入、调用约定画进图 |
-| [ ] | 图 2：浮点折叠一致（N-M4-1 / G-M4-1）建多列差分 | 折叠路径有对拍；期望值按目标编码现算 |
-| [ ] | 图 3 musl 边界：盘点接口 | 核心与兼容层之间的全部接口点列全（现在是「C 源文本 + ABI + .trvo」一句概括） |
-| [ ] | 图 3：musl 不污染核心（N-M4-5）的检测 | 锁里有「`cc/` 不出现 musl 内部符号名」一类检查，或等价的机检 |
-| [ ] | 图 4 ABI 边界：独立成页 | 五条边界各自的代码位置与守着它的校验 / 套件填全；与 STD-TRV-ABI-01 逐条对得上（G-M4-4） |
-| [ ] | 图 4：调用签名匹配（N-M4-2 / G-M4-2） | HIR 校验器的调用类检查落地，负例被报出 |
-| [ ] | 图 4：sret 类型一致（N-M4-4） | 隐藏指针类型与返回类型一致有直接机检 |
-| [ ] | 图 4：`.trvo` 解码一致（N-M4-3 / G-M4-3） | 导出 → 导入 → 比较的往返测试落地 |
-| [ ] | 图 4：调试信息与优化 Pass 的交互（N-M4-7） | 先核清 `debugger/` 与产物的关系，再写约定 |
+| [x] | 图 1 C23 特性处理阶段分布：逐特性填「落在哪一段」 | 每个已支持的 C23 特性有阶段标注（读代码得出，不是猜的）；其余 C23 关键字 / 属性盘出完整清单。**W3.8 销**：`docs/arch/m4-c23.md` §1/§2 |
+| [x] | 图 1：C23 关键字 / 属性的语义不变量（N-M4-6）逐条写 | 每个关键字 / 属性一条：陈述 / 证据 / 检测。**W3.8 销**：`docs/arch/m4-c23.md` §2（14 行陈述/证据/检测） |
+| [x] | 图 2 浮点数据流：Lower 段补全 | M3.5 TF45 双轨解封后：F 指令选择、舍入、调用约定画进图。**W3.8 销**：`docs/arch/m4-float-dataflow.md` |
+| [x]（转 M3） | 图 2：浮点折叠一致（N-M4-1 / G-M4-1）建多列差分 | 2026-12-14 裁决转 M3 F4/F1；M4 不再销项（M3 侧见 `M3-M4-PARALLEL.md`） |
+| [x] | 图 3 musl 边界：盘点接口 | 核心与兼容层之间的全部接口点列全（现在是「C 源文本 + ABI + .trvo」一句概括）。**W3.8 销**：`docs/arch/m4-musl-boundary.md` §2 `MUSL-IF-1..6` |
+| [x] | 图 3：musl 不污染核心（N-M4-5）的检测 | 锁里有「`cc/` 不出现 musl 内部符号名」一类检查，或等价的机检。**W3.8 销**：`tests/musl_boundary_lock.py`（`--red` 5/0） |
+| [x] | 图 4 ABI 边界：独立成页 | 五条边界各自的代码位置与守着它的校验 / 套件填全；与 STD-TRV-ABI-01 逐条对得上（G-M4-4）。**W3.8 销**：`docs/arch/abi-boundary.md` |
+| [x]（转 M3） | 图 4：调用签名匹配（N-M4-2 / G-M4-2） | 2026-12-14 裁决转 M3 F4 T7（M3-10/W2.4-F4 已落，见 `M3-M4-PARALLEL.md`） |
+| [x]（转 M3） | 图 4：sret 类型一致（N-M4-4） | 2026-12-14 裁决转 M3 F4 T8（`tests/cc_hir_f4_lock.py` 25/0） |
+| [x]（转 M3） | 图 4：`.trvo` 解码一致（N-M4-3 / G-M4-3） | 2026-12-14 裁决转 M3 F4；`tests/cc_trvo_link.py` H 组 + `tests/trvo_e2e.py` T9b |
+| [x] | 图 4：调试信息与优化 Pass 的交互（N-M4-7） | 先核清 `debugger/` 与产物的关系，再写约定。**W3.8 销**：`docs/arch/m4-debug-pass.md` + `tests/debug_info_boundary_lock.py` |
 
 ## 不变量
 
 | 状态 | 编号 | 陈述（规划） | 检测 |
 |---|---|---|---|
-| [ ] | N-M4-1 | 浮点折叠宿主 / guest 一致 | 待补（**2026-12-14 收回 M3 F4/F1**） |
-| [ ] | N-M4-2 | 调用点实参类型 / 个数与签名一致 | 待补（**2026-12-14 收回 M3 F4 T7**） |
-| [ ] | N-M4-3 | `.trvo` 导入的类型串与本地 Type 解码一致 | 待补（**2026-12-14 收回 M3 F4**；现有 `cc_trvo_link` H 组是间接的） |
-| [ ] | N-M4-4 | sret 隐藏指针类型与返回类型一致 | 待补（**2026-12-14 收回 M3 F4 T8**） |
-| [ ] | N-M4-5 | musl 兼容层不污染核心 | 待补 |
-| [ ] | N-M4-6 | C23 关键字 / 属性语义 | 部分已有（`c11_c23_cc.py` 32 项） |
-| [ ] | N-M4-7 | 调试信息与优化 Pass 的交互 | 待补 |
+| [x]（转 M3） | N-M4-1 | 浮点折叠宿主 / guest 一致 | 2026-12-14 裁决转 M3 F4/F1；M3 侧证据见 `M3-M4-PARALLEL.md`；浮点运行期数据流见 `docs/arch/m4-float-dataflow.md` §2 |
+| [x]（转 M3） | N-M4-2 | 调用点实参类型 / 个数与签名一致 | 2026-12-14 裁决转 M3 F4 T7：`tests/cc_hir_f4_lock.py`（T7 负例）25/0 |
+| [x]（转 M3） | N-M4-3 | `.trvo` 导入的类型串与本地 Type 解码一致 | 2026-12-14 裁决转 M3 F4：`tests/cc_trvo_link.py` 57/0 H 组 + `tests/trvo_e2e.py` 36/0 T9b + `cc_trvo_param.py` 26/0 |
+| [x]（转 M3） | N-M4-4 | sret 隐藏指针类型与返回类型一致 | 2026-12-14 裁决转 M3 F4 T8：`tests/cc_hir_f4_lock.py`（T8 负例）25/0 |
+| [x] | N-M4-5 | musl 兼容层不污染核心 | **W3.8 落地**：`tests/musl_boundary_lock.py` 8/0（`--red` 5/0）；`docs/arch/m4-musl-boundary.md` §3 |
+| [x] | N-M4-6 | C23 关键字 / 属性语义 | **W3.8 落地**：`docs/arch/m4-c23.md` §2（每项陈述/证据/检测）；`tests/matrix/c23.c` 12 形状；`tests/c11_c23_cc.py` 40/0、`c23_features_diff.py` 63 例 |
+| [x] | N-M4-7 | 调试信息与优化 Pass 的交互 | **W3.8 落地**：`tests/debug_info_boundary_lock.py` 6/0（`--red` 4/0）；`docs/arch/m4-debug-pass.md` |
 
 ## 硬门禁
 
 | 状态 | 编号 | 名称 |
 |---|---|---|
-| [ ] | G-M4-1 | 浮点折叠一致（**2026-12-14 收回 M3 F1/F4**） |
-| [ ] | G-M4-2 | 调用签名匹配（**2026-12-14 收回 M3 F4**） |
-| [ ] | G-M4-3 | `.trvo` 解码一致（**2026-12-14 收回 M3 F4**） |
-| [ ] | G-M4-4 | ABI 边界图 + 校验（**2026-12-14：C 侧收回 M3 F5，C++ 侧留 M4**） |
+| [x]（转 M3） | G-M4-1 | 浮点折叠一致（**2026-12-14 收回 M3 F1/F4**；验收归属 M3，见 `docs/M3-M4-PARALLEL.md`） |
+| [x]（转 M3） | G-M4-2 | 调用签名匹配（**2026-12-14 收回 M3 F4**；`tests/cc_hir_f4_lock.py` T7） |
+| [x]（转 M3） | G-M4-3 | `.trvo` 解码一致（**2026-12-14 收回 M3 F4**；`cc_trvo_link` + `trvo_e2e`） |
+| [x] | G-M4-4 | ABI 边界图 + 校验（**2026-12-14：C 侧收回 M3 F5；C++ 侧留 M4**）。**W3.8 销（C++ 当前子集）**：`docs/arch/abi-boundary.md` + `tests/abi_lock.py` 40/0 + `tests/cc_hir_f4_lock.py` 25/0 + `tests/matrix/abi_callconv.c` 10 形状 + `tests/t2b3_vroot.py` 45/0 等；EH 展开 ABI 按 RFC-M4-01 路径 B 在 §待做（M5） |
 
 ## 形态矩阵
 
 | 状态 | 模块 | 完成条件 |
 |---|---|---|
-| [ ] | 浮点 | 解封后建 `tests/matrix/` 下的浮点模块矩阵（≥ 3 正例 + 3 边界例） |
-| [ ] | C23 关键字 / 属性 | `tests/corpus/c11_c23/` 的语料接入模块矩阵索引 |
-| [ ] | ABI / 调用约定 | `tests/matrix/` 下的调用约定模块矩阵 |
+| [x] | 浮点 | **W3.8 建**：`tests/matrix/float.c`（5 正例 + 5 边界，10 形状；`cc_matrix.py` 167/0） |
+| [x] | C23 关键字 / 属性 | **W3.8 建**：`tests/matrix/c23.c`（6 正例 + 6 边界，12 形状；宿主 `-std=c23`；索引见 `tests/matrix/README.md`） |
+| [x] | ABI / 调用约定 | **W3.8 建**：`tests/matrix/abi_callconv.c`（6 正例 + 4 边界，10 形状） |
+
+## W3.8 销项证据（M4 仍归 14 / 14）
+
+| # | 项 | 图 / 不变量 / 门禁 | 可复现证据（提交与套件） |
+|---|---|---|---|
+| 1 | 图 1 C23 特性处理阶段分布 | 图 1；本页第 1 行 | `docs/arch/m4-c23.md` §1；`tests/cc_matrix.py` c23 模块 12 形状；`tests/c11_c23_cc.py` 40/0；`tests/c23_features_diff.py` 63 例 |
+| 2 | 图 1 C23 关键字 / 属性语义（N-M4-6） | 图 1；N-M4-6 | `docs/arch/m4-c23.md` §2（14 行陈述/证据/检测）；`tests/matrix/c23.c`；`tests/corpus/c11_c23/expectations.json` |
+| 3 | 图 2 浮点数据流 Lower 段 | 图 2；N-M4-1（转 M3） | `docs/arch/m4-float-dataflow.md` §1/§2；`tests/matrix/float.c` 10 形状；`cc_float_*` / `cc_fcmp_emit.py` / `cc_ftruth.py` / `cc_fneg.py` / `cc_fcompound.py` / `cc_fstatic_init.py` / `float_grid.py` |
+| 4 | 图 3 musl 边界接口盘点 | 图 3；N-M4-5 | `docs/arch/m4-musl-boundary.md` §2（`MUSL-IF-1..6`）；`tests/musl_boundary_lock.py` D1–D5 8/0 |
+| 5 | 图 3 musl 不污染核心检测（N-M4-5） | 图 3；N-M4-5 | `docs/arch/m4-musl-boundary.md` §3；`tests/musl_boundary_lock.py` A–D 8/0 + `--red` 5/0 |
+| 6 | 图 4 ABI 边界独立成页（G-M4-4） | 图 4；G-M4-4 | `docs/arch/abi-boundary.md` §1–§2；`tests/abi_lock.py` 40/0；`tests/matrix/abi_callconv.c` 10 形状；`tests/cc_hir_f4_lock.py` 25/0；`tests/t2b3_vroot.py` 45/0 |
+| 7 | 图 4 调试信息与优化 Pass 交互（N-M4-7） | 图 4；N-M4-7 | `docs/arch/m4-debug-pass.md` §1–§3；`tests/debug_info_boundary_lock.py` 6/0 + `--red` 4/0；`tests/hir_pass_gate_lock.py` 7/0；`debugger/test_dbg.py` 18/0 |
+| 8 | N-M4-5 musl 不污染核心 | N-M4-5 | `docs/INVARIANTS.md` §四 N-M4-5；`tests/musl_boundary_lock.py`；`cc/cc.c`/`type.c`/`arena.c`/`hir.c`/`declit.c` 扫描面 |
+| 9 | N-M4-6 C23 关键字 / 属性语义 | N-M4-6 | `docs/INVARIANTS.md` §四 N-M4-6；`docs/arch/m4-c23.md` §2；`tests/matrix/c23.c` |
+| 10 | N-M4-7 调试信息与优化 Pass 交互 | N-M4-7 | `docs/INVARIANTS.md` §四 N-M4-7；`docs/arch/m4-debug-pass.md`；`tests/debug_info_boundary_lock.py` |
+| 11 | G-M4-4 ABI 边界图 + 校验（C++ 当前子集） | G-M4-4 | `docs/hard-gates.md` G-M4-4；`docs/arch/abi-boundary.md` §2；`tests/abi_lock.py` 40/0；`tests/cc_hir_f4_lock.py` 25/0；`tests/t2b3_vroot.py` 45/0；`tests/cpp_vcall_agg_ret.py` / `tests/cpp_byvalue_guard.py` / `tests/cpp_ir_gate_negative.py` |
+| 12 | 形态矩阵 浮点 | 形态矩阵 | `tests/matrix/float.c`（5+5）；`tests/matrix/README.md` 索引；`tests/cc_matrix.py` 167/0 |
+| 13 | 形态矩阵 C23 关键字 / 属性 | 形态矩阵 | `tests/matrix/c23.c`（6+6）；宿主 `HOST_STD` `-std=c23`；`tests/corpus/c11_c23/` 索引见 README |
+| 14 | 形态矩阵 ABI / 调用约定 | 形态矩阵 | `tests/matrix/abi_callconv.c`（6+4）；`tests/cc_matrix.py` 167/0 |
+
+> 上述 14 行的图/不变量/矩阵三对应与 11 行「转 M3」指针均在本页同批刷新；`DEF-CAST-NARROW-STATIC-01`
+> 的独立修复注记保留在下方既有缺陷表（M3-04 `02c01cd`，同 `DEF-CAST-NARROW-CONST-01`；2026-12-19
+> 审计补齐）。“14 / 14”仅指 2026-12-14 裁决后仍归 M4 的 14 项，不含转 M3 的 11 行、不含 M5 的 EH 17 份。
+
+## 待做（M5）：RFC-M4-01 17 份 EH TU 豁免记录
+
+**裁决（2026-12-22，W3.4/路径 B）**：77 条 C++ 正例语料中 17 份带异常处理（`try`/`catch`/`throw`）的
+TU 暂时豁免（不进 X2 验收、不删 RFC-M4-01 受理状态，M5 实现 RFC-M4-01）；本节保留清单、不隐没、
+**不算 M4 销项**。`tests/x2_default_direct.py` 钉住：默认 X2 对 `test35_eh.cpp` 明确拒绝且不留产物，
+`TRV_CPP_IR=0`（host）/`--text`（guest）C 文本逃生舱可降级（不是静默降级）。
+
+| # | 文件（`cpp/tests/`） | 语料类别（异常面） | 当前路径 / 检测 |
+|---|---|---|---|
+| 1 | `test35_eh.cpp` | throw/catch 基础 | 默认 X2 拒绝（`x2_default_direct.py`）；`--text`/`=0` C 文本可降级 |
+| 2 | `test36_multicatch.cpp` | 多 catch / rethrow / `catch(...)` / 函数级上浮 | 同上（Golden 正例；X1 越界拒收） |
+| 3 | `test36c_terminate.cpp` | main 未捕获 = terminate | 同上（Golden exit 134；C 文本列） |
+| 4 | `test37_raii.cpp` | RAII + 块级析构（与异常交互） | 同上（Golden 正例；X1 越界拒收） |
+| 5 | `test38_exinherit.cpp` | 异常 × 继承 | 同上 |
+| 6 | `test45_integration.cpp` | 综合（含 try/catch，EH 轨拒收） | 同上（`cpp_ir_dual` 明确不纳入 X1 模块集） |
+| 7 | `test47e_eh_eightint.cpp` | 8 int 槽异常对象边界 | 同上 |
+| 8 | `test54_eh_rethrow.cpp` | catch 内再抛 `__ex_new` | 同上 |
+| 9 | `test76_try_loop_ctrl.cpp` | try 块内 continue/break；switch 臂 try/catch | 同上 |
+| 10 | `test78_ctor_unwind_base.cpp` | 构造/基类展开 | 同上（Golden 正例；C 文本列） |
+| 11 | `test79_ctor_unwind_member.cpp` | 构造/成员展开 | 同上 |
+| 12 | `test80_ctor_body_throw.cpp` | 构造体内抛出（不执行 `~T()` 体） | 同上 |
+| 13 | `test81_implicit_dtor.cpp` | 隐式析构（展开路径） | 同上 |
+| 14 | `test82_dtor_call_unwind.cpp` | 成员/基类析构调用展开 | 同上 |
+| 15 | `test83_dtor_throw_normal.cpp` | 析构抛异常 = terminate | 同上（Golden exit 134；C 文本列） |
+| 16 | `test84_dtor_throw_member.cpp` | 成员析构抛异常 = terminate | 同上（Golden exit 134；C 文本列） |
+| 17 | `test85_dtor_throw_unwind.cpp` | 展开中析构再抛 = terminate | 同上（Golden exit 134；C 文本列） |
+
+> 同族的负例/边界（`test35b_rethrow.cpp`、`test36b_rethrow_scope.cpp`、`test46d_try_nocatch.cpp`、
+> `test47b_eh_nineint.cpp`）在 `tests/golden/routeb-449962d.json` 负例集，由 `cpp_frontend_e2e` /
+> Golden 继续钉住；它们不是正例 TU 豁免表成员。17 份清单由 77 正例源码中 `try|catch|throw|rethrow`
+> 扫描复得（W3.8 实测 17 / 77），本表逐份列出，M5 按 RFC-M4-01 实现后逐项转正。
 
 ## 内存安全（M4 口径，不在本清单销项）
 

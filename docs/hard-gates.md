@@ -14,10 +14,10 @@
 | G-M3-2 | HIR 校验器层 1 + 层 2 | M3 | **两层 + 阶段分流已落地（A12 + A13 + A15，2026-12-11）**：层 1 五类判据、层 2 三类判据（帧下界 / 标签定义唯一 / 本地标签可解析）+ 尾段整程序校验调用点；**`RecBlock` 五档阶段 + 层 2 按常量分流（1d 达标：`frame=0` 不作违规判据、普通块不跑层 2、S0 块级、S2 给块、S3 校验四类负例各一）**；`TRV_HIR_SELFTEST=1` 自检 9+12+16 项；**A16 已把层 1 改表驱动（`REC_SPEC[]` 6 行 + 用例由表生成 + 条数独立重算）** | `tests/cc_hir_verify_lock.py` E/F 组；`tests/cc_hir_spec_lock.py`；架构页 §二 §四 |
 | G-M3-3 | 定长表 | M3 | **已收口**（形参三张表 + VOLP + TRVO 导入形参表 + ALND 四张逐表机检齐；ALND 2026-12-11 由 `if(NALND<256)` 静默丢条改堆上翻容 + 峰值探针） | [`INVARIANTS.md`](INVARIANTS.md) G-1 表；`tests/cc_alnd.py`；ADR-55 |
 | G-M3-4 | 叶子字段视图 | M3 | 已落地（`6df1b58`；批 2 `6d34fee` 重过一遍）；位置决策已合成一处（锁 L12） | ADR-52 §七（含验收后的更正）、§八 |
-| G-M4-1 | 浮点折叠一致 | M4 | 未开始 | —— |
-| G-M4-2 | 调用签名匹配 | M4 | 未开始 | —— |
-| G-M4-3 | `.trvo` 解码一致 | M4 | 未开始 | —— |
-| G-M4-4 | ABI 边界图 + 校验 | M4 | 未开始（骨架已搭） | —— |
+| G-M4-1 | 浮点折叠一致 | M4 | **已转 M3（2026-12-14 裁决；M4 14 项之外）**：验收归属 M3 F1/F4（见 `M3-M4-PARALLEL.md`）；M4 侧浮点数据流/多列证据见 `docs/arch/m4-float-dataflow.md` | ——（M4 不销项；转 M3） |
+| G-M4-2 | 调用签名匹配 | M4 | **已转 M3（2026-12-14 裁决；M4 14 项之外）**：T7 `tests/cc_hir_f4_lock.py` 25/0 | 转 M3；W3.8 `tests/matrix/abi_callconv.c` 10 形状补代表 |
+| G-M4-3 | `.trvo` 解码一致 | M4 | **已转 M3（2026-12-14 裁决；M4 14 项之外）**：M3 F4；`tests/cc_trvo_link.py` 57/0 + `tests/trvo_e2e.py` 36/0 | 转 M3 |
+| G-M4-4 | ABI 边界图 + 校验 | M4 | **已落地（W3.8，2026-12-23；C++ 当前子集）**：独立页 `docs/arch/abi-boundary.md` 五条边界与 STD-TRV-ABI-01/`abi.json` 对齐；`tests/abi_lock.py` 40/0、`tests/cc_hir_f4_lock.py` 25/0、`tests/matrix/abi_callconv.c` 10 形状、`tests/t2b3_vroot.py` 45/0、`tests/debug_info_boundary_lock.py` 6/0；EH 展开 ABI 按 RFC-M4-01 路径 B 在 `M4-pending.md` §待做（M5） | `tests/abi_lock.py`；`tests/matrix/`；`docs/arch/abi-boundary.md` |
 | G-M5-1 | 模板实例化后 HIR 合法性 | M5 | 未开始 | —— |
 | G-M5-2 | 模板实例化内存上限 | M5 | 未开始 | —— |
 | G-M5-3 | 异常安全校验 | M5 | 未开始 | —— |
@@ -164,32 +164,39 @@ M4 的图与不变量是骨架（[`arch/m4-skeleton.md`](arch/m4-skeleton.md)、
 - **触发条件**：TF45 浮点接入后，任何编译期浮点求值（常量折叠、字面量转换）。
 - **验收标准**：编译期折叠出的浮点结果与 guest 运行期算出的逐位相同；多列差分（宿主 clang / tri-tcc / trirv_cc）一致；
   期望值按本目标编码现算，不拿宿主值当期望。
-- **负责批次**：M4 浮点批（排在 M3.5 TF45 双轨解封之后；排期见 `M4-pending.md`）。
-- **状态**：未开始。不变量 N-M4-1。
+- **负责批次**：2026-12-14 裁决转 M3 F1/F4（与 N-M4-1…4 同批；M4 14 项之外，见 `M3-M4-PARALLEL.md`）。
+- **状态**：**已转 M3**。不变量 N-M4-1（转 M3）；M4 侧浮点数据流/舍入/调用约定图见
+  [`arch/m4-float-dataflow.md`](arch/m4-float-dataflow.md)（W3.8）。
 
 ### G-M4-2 调用签名匹配
 
 - **触发条件**：改调用约定、改 `N_CALL` 的发射、改 sret 判定。
 - **验收标准**：调用点实参的类型与个数与被调函数签名一致（HIR 校验器的调用类检查）；sret 隐藏指针的类型与返回类型一致；
   负例（个数不符、类型不符、sret 指针类型不符）都被报出。
-- **负责批次**：M4；依赖 G-M3-2 的校验器骨架。
-- **状态**：未开始。不变量 N-M4-2、N-M4-4。
+- **负责批次**：2026-12-14 裁决转 M3 F4（M4 14 项之外）；T7/T8 由 `tests/cc_hir_f4_lock.py` 25/0 落地。
+- **状态**：**已转 M3**。不变量 N-M4-2、N-M4-4（转 M3）。W3.8 补运行期调用约定代表
+  `tests/matrix/abi_callconv.c` 10 形状与 `docs/arch/abi-boundary.md` 边界 2。
 
 ### G-M4-3 `.trvo` 解码一致
 
 - **触发条件**：改 TRVO 线格式，或改类型串的编解码。
 - **验收标准**：`.trvo` 导入时解码出的类型与导出单元本地的 `Type` 逐字段一致（往返测试：导出 → 导入 → 比较）；
   `cc_trvo_link` 的类型字段各组保持全绿。
-- **负责批次**：M4。
-- **状态**：未开始。不变量 N-M4-3。
+- **负责批次**：2026-12-14 裁决转 M3 F4（M4 14 项之外）；`tests/cc_trvo_link.py` 57/0（含 H 组）+ `tests/trvo_e2e.py` 36/0（T9b）。
+- **状态**：**已转 M3**。不变量 N-M4-3（转 M3）。
 
 ### G-M4-4 ABI 边界图 + 校验
 
 - **触发条件**：动数据模型、调用约定、对象格式或链接规则中的任何一条。
-- **验收标准**：ABI 边界图（[`arch/m4-skeleton.md`](arch/m4-skeleton.md) 图 4 补全为独立页）与 STD-TRV-ABI-01 一致；
-  图上每条边界有一个校验器或套件守着，并在图上标明是哪个。
-- **负责批次**：M4。
-- **状态**：未开始。
+- **验收标准**：ABI 边界图（[`arch/abi-boundary.md`](arch/abi-boundary.md) 独立页）与 STD-TRV-ABI-01 一致；
+  图上每条边界有一个校验器或套件守着，并在图上标明是哪个；C 侧机读表 `abi/abi.json` 与
+  `tests/abi_lock.py` 三面一致；C++ 当前子集（虚根/虚表/this/聚合体/符号约定）由
+  `tests/t2b3_vroot.py` 45/0、`tests/cpp_vcall_agg_ret.py`、`tests/cpp_byvalue_guard.py`、`tests/cpp_mode0_golden.py`、
+  `tests/cpp_ir_dual.py` 守着；EH 展开 ABI 按 RFC-M4-01 路径 B 在 `docs/M4-pending.md` §待做（M5）。
+- **负责批次**：C 侧收回 M3 F5；C++ 侧 M4（W3.8）。
+- **状态**：**已落地（W3.8，2026-12-23；C++ 当前子集）**。图 `docs/arch/abi-boundary.md`；机检
+  `tests/abi_lock.py` 40/0、`tests/cc_hir_f4_lock.py` 25/0、`tests/matrix/abi_callconv.c` 10 形状、
+  `tests/debug_info_boundary_lock.py` 6/0 等。**不宣称** Itanium C++ 二进制兼容或 EH 展开 ABI 已实现。
 
 ## M5
 

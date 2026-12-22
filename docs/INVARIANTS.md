@@ -95,7 +95,8 @@
 | H-10 | 变更后验证不可绕过（mutator 返回前必调唯一入口；开关只能加严） | **已落地**（`A14`，2026-12-11）：`G-M3-5a/b/c` 三条锁 = `tests/cc_hir_verify_lock.py`（A15 后 30 项 + `--red` 38 项）；层 1（A12）/层 2（A13）已实现，`unimpl=0` 由锁断言 | 实现（架构页 §三） |
 | O-1 | 所有权登记完备：每个跨函数存活的堆对象 / 定长表在 `OWNERSHIP.md` 有登记行 | **已机检**（O-1a/O-1b：`cc_ownership_lock.py` 22 项；O-1c：`cc_hir_l3.py` 21 项，永不 REJECT） | 已落地（11 组对账 + 层 3 报告器） |
 | S-1 | guest 侧 sanitizer 缺口：M3 / M4 不给 guest 提供通用检测能力 | 无检测（能力缺口本身）；替代 = 形态矩阵 + 定向探针 + diffid + L3 + 堆探针 | 规划（M5 前评估，见 `M5-pending.md`） |
-| N-M4-1…7 | M4 规划 | —— | **待补检测**（随特性落地） |
+| N-M4-1…4 | M4（2026-12-14 转 M3 F1/F4） | T7/T8/T12/浮点三列见 §四 | 已转 M3（M4 14 项之外；见 §四） |
+| N-M4-5…7 | M4（W3.8 已落地） | musl 锁 / C23 矩阵 / 调试-优化锁 | **已落地（W3.8）**：见 §四 |
 | N-M5-1…8 | M5 规划 | —— | **待补检测**（随特性落地） |
 
 ## 一、通用
@@ -1188,20 +1189,25 @@ TriPhase hir_verify_record(const Rec *r, const TypeCtx *tc, DiagSink *d);
 **变更条件**：只有 M5 路线明确放弃 C++ 前端时才整批删除；删时连带白盒用例（`cc_type_unit`）一并处理。
 新增预留函数：同一笔写进上表与锁的 `M5_RESERVE`。
 
-## 四、M4（规划，未落地）
+## 四、M4（W3.8 收官）
 
-条目随特性落地逐条补「证据 / 违反检测 / 变更条件」；现在只有陈述，检测方式一律**待补检测**。
-未完成清单在 [`M4-pending.md`](M4-pending.md)，骨架图在 [`docs/arch/m4-skeleton.md`](arch/m4-skeleton.md)。
+状态：**14 / 14 M4 项已销（W3.8，2026-12-23）**；2026-12-14 裁决把 N-M4-1…4、G-M4-1…3 与
+G-M4-4 的 C 侧转给 M3 F1/F4/F5（M4 14 项之外，验收归属 M3）。图见 `docs/arch/m4-c23.md`、
+`m4-float-dataflow.md`、`m4-musl-boundary.md`、`abi-boundary.md`、`m4-debug-pass.md`；
+清单与逐项证据见 [`M4-pending.md`](M4-pending.md) §W3.8 销项证据。口径：语料内已测。
 
-| 编号 | 陈述 | 落地时要有 |
-|---|---|---|
-| N-M4-1 | 浮点折叠宿主 / guest 一致 | 多列差分；期望值按目标编码现算（`G-M4-1`） |
-| N-M4-2 | 调用点实参的类型 / 个数与被调函数签名一致 | HIR 校验器的调用类检查 + 负例（`G-M4-2`） |
-| N-M4-3 | `.trvo` 导入的类型串与本地 Type 解码一致 | 导出 → 导入 → 比较的往返测试（`G-M4-3`） |
-| N-M4-4 | sret 隐藏指针的类型与返回类型一致 | 直接机检 |
-| N-M4-5 | musl 兼容层不污染核心 | 核心里出现 musl 专有分支即 FAIL |
-| N-M4-6 | C23 关键字 / 属性语义 | 每个关键字 / 属性一条：陈述 / 证据 / 检测 |
-| N-M4-7 | 调试信息与优化 Pass 的交互 | 先核清现状，再写约定 |
+| 编号 | 陈述 | 证据 / 违反检测 | 状态 |
+|---|---|---|---|
+| N-M4-1 | 浮点折叠宿主 / guest 一致 | 2026-12-14 转 M3 F1/F4；M3 侧多列差分见 `M3-M4-PARALLEL.md`。M4 侧当前浮点数据流与不可折叠诊断：`docs/arch/m4-float-dataflow.md`、`tests/cc_float_threeway.py`、`tests/float_grid.py`、`tests/cc_fstatic_init.py`（不能折叠的浮点算术/比较按 N-M4-1 响亮拒绝，D01–D16） | **转 M3**（不计 M4 14 项） |
+| N-M4-2 | 调用点实参的类型 / 个数与被调函数签名一致 | 转 M3 F4 T7：`tests/cc_hir_f4_lock.py` 25/0（T7 正例 + 数量/类型/变参提升负例）；W3.8 `tests/matrix/abi_callconv.c` 10 形状补运行期调用约定代表 | **转 M3**（不计 M4 14 项） |
+| N-M4-3 | `.trvo` 导入的类型串与本地 Type 解码一致 | 转 M3 F4：`tests/cc_trvo_link.py` 57/0（H 类型字段/超长记录）、`tests/cc_trvo_param.py` 26/0、`tests/trvo_e2e.py` 36/0（T9b double 形参） | **转 M3**（不计 M4 14 项） |
+| N-M4-4 | sret 隐藏指针的类型与返回类型一致 | 转 M3 F4 T8：`tests/cc_hir_f4_lock.py` 25/0（sret_buf 形态/槽类型/装载器空值放行）；`tests/matrix/abi_callconv.c` 的 sret 代表形状 | **转 M3**（不计 M4 14 项） |
+| N-M4-5 | musl 兼容层不污染核心 | **W3.8 已落地**：核心 9 文件无 musl/port include、无 musl 内部符号、共享 `cc/declit.c` 仅兼容层反向 include、接口锚点齐；`tests/musl_boundary_lock.py` 8/0（`--red` 5/0）；边界图 `docs/arch/m4-musl-boundary.md`（`MUSL-IF-1..6`） | **已落地（W3.8）** |
+| N-M4-6 | C23 关键字 / 属性语义 | **W3.8 已落地**：`docs/arch/m4-c23.md` §2 每个关键字/属性一条「陈述/证据/检测」；`tests/matrix/c23.c` 12 形状（宿主 `-std=c23`）；`tests/c11_c23_cc.py` 40/0、`tests/c23_features_diff.py` 63 例、`tests/c11_c23.py` 列 | **已落地（W3.8）** |
+| N-M4-7 | 调试信息与优化 Pass 的交互 | **W3.8 已落地**：`docs/arch/m4-debug-pass.md`（产物无调试段、调试器读最终产物、转储只写 stderr/sidecar、Pass 约定）；`tests/debug_info_boundary_lock.py` 6/0（`--red` 4/0）；Pass 前/后校验 `tests/hir_pass_gate_lock.py` 7/0 | **已落地（W3.8）** |
+
+**变更条件**：N-M4-5/6/7 的扫描面/语料/约定变更必须同步改本表与对应锁；转 M3 的 4 条不在 M4 验收内，
+如 M3 口径变化以 `M3-M4-PARALLEL.md` / `docs/hard-gates.md` 为准。
 
 ## 五、M5（规划，未落地）
 
