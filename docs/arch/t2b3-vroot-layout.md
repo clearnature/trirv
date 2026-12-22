@@ -88,4 +88,4 @@ struct B {
   `cpp_ir_gate_negative` 110/0（XFAIL 1）；`prod_handwritten_scan` 全部手搓点有审核；`selfhost_build` PASS；
   `selfhost_l2` 77 正例/53 反例 0 FAIL；`selfhost_std_lock` 217/0；`script_paths` 18/0。
   `cc/cc.c` 未改，`selfhost_heap` 保持 W5.1b-3 的 15,945,453 = 31.72%（不重跑该项）。
-- **边界**：仅兑现单链位 0 基；多基/嵌套组合虚根另盘。T2-b-4（dynamic_cast 右值源）仍未做，不宣称 W3.2 全项完成。
+- **边界**：仅兑现单链位 0 基；多基/嵌套组合虚根另盘。T2-b-4（dynamic_cast 右值源）**未做 = 当前子集外开放项（M5/M6 追踪，不进 W3.8 14/14、M4 当前子集不含）**，不宣称 W3.2 全项完成。

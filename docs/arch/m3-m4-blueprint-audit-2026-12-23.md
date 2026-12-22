@@ -26,7 +26,7 @@
 | IR 直出/X2 与 W4 | W3.7a 默认 X2 直出（`TRV_CPP_IR=0` / `--text` 逃生舱，`x2_default_direct.py` 31/0）；W3.7b 删旧 Python；`cpp_ir_dual` 48 文件/267 函数/4674 节点、两轨逐字节；`cpp_mode0_golden` 793/0 | 成立 |
 | C23 完整（用户口径 = 目标集） | `c11_c23_cc.py` **40 PASS / 0 FAIL / 0 XFAIL**；`c23_features_diff.py` 63 例 178 PASS / 0 FAIL；`cc_matrix.py` 167/0；[`m4-c23.md`](m4-c23.md) 列出未实现/非目标（`_Decimal*`、`_Atomic`、`#embed`、`_BitInt>64`、`_Imaginary`、hex float） | 目标集成立；不宣称完整 C23 语言 |
 | M4 未完成清单 | W3.8 `c62bfc6` 仍归 M4 的 **14/14** 销项（四表零）；2026-12-14 转 M3 的 11 行不计；`M4-pending` §待做（M5）登记 **17 份 EH TU**、不算 M4 销项 | 成立（M4 当前子集） |
-| M4 边界/残余 | 17 份 EH TU 按 RFC-M4-01 路径 B 延迟 M5（EH 展开 ABI 未定义）；`M4-THREAD.md` / `cpp-coverage-matrix.md` 仍列 T2-b-4（dynamic_cast 右值源）与若干非语料开放缺陷（#19/#63/#75/#83/#84 等），不属 W3.8 的 14/14，不在 M4「当前子集」内 | 边界已明示；不宣称完整 C++ |
+| M4 边界/残余 | 17 份 EH TU 按 RFC-M4-01 路径 B 延迟 M5（EH 展开 ABI 未定义）；`M4-THREAD.md` / `cpp-coverage-matrix.md` 仍列 T2-b-4（dynamic_cast 右值源）：**T2-b-4 未做，已登记为当前子集外开放项（M5/M6 追踪，不进 W3.8 的 14/14、M4 当前子集不含）**；#83 等非语料开放缺陷也不属 14/14 | 边界已明示；不宣称完整 C++ |
 
 **M4 判断**：蓝图两条量化闸门（Golden 恒等、L1/L2 自译）与用户 2026-12-20 的「C23 目标集 + C++ 前端统一」均成立；
 W3.7a/W3.7b/W3.8 的 284/284、284/284、286/286 全量、31.75% 堆与 diffid 52/52+4/4+ASan0 支持「M4 收官」。
@@ -58,10 +58,14 @@ W3.7a/W3.7b/W3.8 的 284/284、284/284、286/286 全量、31.75% 堆与 diffid 5
 1. **M4 可宣布收官**：W3.7a（X2 默认直出）+ W3.7b（删 `cpp/src`/`transpiler.py`）+ W3.8（M4-pending 14/14）
    全部完成并由隔离全量 286/286、diffid、L3 固定点、堆 31.75% 支撑；保留 17 份 EH TU（RFC-M4-01 → M5）与
    已登记的非语料开放项/边界，不把它们写成已完成。
-2. **M3 蓝图退出闸门可宣布成立**（默认 HIR 开启 + HIR 后端纯度 + 全量/L3/流式实测），但 **legacy/parser 164/424
-   残余、W2.4 的 RFC 化清理、FMT-01 / SPLIT-CC 尾项**仍需按新 M5 计划并行处理；不得把「HIR 后端 0」写成「全文件 0」。
-3. **进入 M5 前段**：B0 只读重排 + S18 FLOAT RFC-M4-05 + W2.4 残余 RFC-M4-06 并行（见
-   [`w22-remaining-reorder.md`](w22-remaining-reorder.md) 与 `docs/rfc/`）；W5.2/W5.3 按用户决策排在 W2.2 剩余之后。
+2. **M3 蓝图退出闸门可宣布成立**（默认 HIR 开启 + HIR 后端纯度 + 全量/L3/流式实测），但边界必须原样保留：
+   自编译路径的「不经汇编文本」判据成立（`emitf` 退役、记录化发射为主），**RAW/SYM 仍走 `rec_text` 文本 tail，
+   且没有单独的「文本堆占用归零」读数**，因此不能写成「全部文本堆归零 / 全文件 0 `Node*`/`expr_type_adt`」。
+   **legacy/parser 的 164/424 残余、W2.4 的 RFC 化清理、FMT-01 / SPLIT-CC 尾项**仍需按新 M5 计划并行处理；
+   不得把「HIR 后端 0」写成「全文件 0」。
+3. **进入 M5 前段**：B0 只读重排 + `RFC-M4-05`（2026-12-23 已受理，条件绑定；三处澄清落 RFC §七，S18 可开工，
+   FLOAT 目标 28 = 34−6 `_Complex`，S18 后余 119−28=91）+ `RFC-M4-06`（受理暂缓删除，改为 Phase 1/2/3 阶段计划）；
+   见 [`w22-remaining-reorder.md`](w22-remaining-reorder.md) 与 `docs/rfc/`；W5.2/W5.3 按用户决策排在 W2.2 剩余之后。
 4. **过时台账提醒**：旧 [`m3-m4-completion-audit.md`](m3-m4-completion-audit.md) §四 的「G-M3-1 未开 / 三方退出闸门
    不成立」与 `M3-M4-PARALLEL.md` 看板个别 M3-10/M4-08 行仍是 2026-12-20 前快照，后续状态以本页、W2.4 记录、
    W3.7/W3.8 收口页与 `hard-gates.md` 为准。

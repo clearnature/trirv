@@ -42,6 +42,10 @@ OTHER 13/12；多类可重叠，故合计大于 119。）闸门拒绝细分：`V
 `hir_decl_stmt_ok#2` 9、`hir_expr_tree#63` 8、`hir_leaf_ok#2` 6、`hir_expr_tree#39` 6。
 FLOAT 34 = 旧 22 + 新 `float.c` 12（含 2 gate）；旧 22 里 6 个是 `tests/matrix/aggregate_init.c`
 的 `_Complex` 分量转 int（`expr_has_cx_part` 排除，不能在 S18 当作 TF45 直接放行）。
+**W3.8 13 回退归属**：`tests/matrix/float.c` 的 12 个全部在 FLOAT 34 内（10 形状 + `half`/`mix_args`
+两个 gate，其中 28 目标含这 12 个）；`tests/matrix/c23.c:sh_bitint_small` 1 个归 **OTHER**，不归 FLOAT。
+因此 S18 的 **FLOAT 目标 = 34 − 6 complex = 28**（不是 34）；S18 全翻转后的理论回退余数是
+**119 − 28 = 91**（不是 79；6 complex 仍留在回退内，另见 §3 的 OTHER/S26）。
 
 **贪心边际（上限，来自当前采集）**：AGGINIT +37 → FLOAT +31 → STATIC +13 → OTHER +10 → STMT +9 →
 COMPLIT +8 → VOLATILE +4 → INCDEC +1（累计 113 = 准入拒绝总数；闸门 6 另计）。
@@ -61,19 +65,47 @@ S2 76/76、S3/S4 模型偏低（+2%/+7%），因为首阻塞会掩盖同表达�
 
 原计划只列 FLOAT/STATIC/STMT/COMPLIT/VOLATILE/VARARG/INCDEC/MULLIT，**漏了 AGGINIT 43（37 单独）
 与 OTHER 13（9 单独）**；且 FLOAT 34 是当前全表数（旧 22 口径已过时），其中 6 个 `_Complex` 分量函数
-应明确排除在 S18 外（保留回退/另案）。重排建议（顺序按“可独立成片 + 边际/成本”）：
+应明确排除在 S18 外（保留回退/另案）。**用户 2026-12-23 确认顺序**：
+`S18 FLOAT 28 → S19 AGGINIT 43 → S20 STATIC 14 → S21 STMT 9 → S22 COMPLIT 8 → S23 VOLATILE 4 →
+S24 VARARG(gate) 4 → S25 INCDEC 1 → S26/并入 OTHER 13`；S25 mul-lit-chain 取消。
+
+**五处澄清（2026-12-23 用户要求，S18 启动前落盘）**：
+
+1. **FLOAT 净目标 = 28**：FLOAT 34 − 6 `_Complex` 分量（`sh_static_complex_scalar/nested/array`、
+   `sh_bnd_static_complex_sibling/union`、`sh_bnd_local_static_complex`）= **28**；不是 34。
+   W3.8 新增的 13 个回退中，`tests/matrix/float.c` 的 12 个（10 形状 + `half`/`mix_args` 两 gate）
+   都计入 28 目标；`tests/matrix/c23.c:sh_bitint_small` 1 个归 OTHER，归 S26/并入。S18 后理论剩余
+   **119 − 28 = 91**（不是 79）；以全表复测为准。见 §1 归属段与 RFC-M4-05。
+2. **AGGINIT 43 排在 FLOAT 之后的理由**：FLOAT 单独卡住 **33/34 = 97.1%**（仅 1 个非单独），且
+   `float.c` 12 个是 W3.8 新形状、RFC-M4-05 已定稿（复用既有节点、0 新节点、硬边界清晰）；
+   AGGINIT 虽总数最大 43（单独 37/43 = 86.0%），但与初始化落位引擎、聚合体拷贝/声明/参数等形态
+   重叠，前置探针与逐数改造成本更高。所以先做完可独立验收的 FLOAT 28，再攻最大项 AGGINIT 43。
+3. **OTHER 13 不是孤儿**：13 个 = 9 个单独卡住 + 4 个与其他类重叠；逐项为 `27_compound_scalar:main`
+   （`MENTIONS-LV`/`ADDR:N_COMPOUND`）、`33_bool:main`（bool `++/--`）、`93_bitint:main` 与
+   `c23.c:sh_bitint_small`（`_BitInt`）、`aggregate_init:sh_compound_literal`（`ADDR:N_COMPOUND`）、
+   `aggregate_init:sh_static_designated`（`BASE:struct`）、`aggregate_init:sh_bnd_static_negative_zero`
+   （`TERN-FLOAT-COND`）、`declarator:sh_multi_declarators`（`ADDR-LOCAL-ARRAY`）、
+   `type_qualifier` 3 个（`volatile` 赋值 `T:int@hir_assign_stmt_ok#37`）、`cc/cc.c:hv_const_ok` 与
+   `cc/hir.c:hv_const_ok`（`ADDR-MEMBER-BASE`）。处理：按形态并入相邻片（`_BitInt`/bool/复合字面量等）
+   或单列 **S26**，在 **Stop B 之前**完成，不得留作无主尾项；每项同样红锁先行、四道门、堆实测。
+4. **S19 AGGINIT 43 单列**：最大单项（37 单独，`hir_agg_copy_rhs_ok#3` 24 + `hir_decl_stmt_ok#8` 20）；
+   本片只处理聚合体初始化/拷贝形态，不混 FLOAT；依赖 S18 后重算的 B0（届时回退 91）。
+5. **S25 mul-lit-chain 已取消，不重新打开**：B0-2 实测当前 119 回退中 `bin:mul-lit-chain` **0 个**；
+   `mul_chain_cost<=12` 在 legacy `eval_bin`/`eval_store` 与 HIR `hr_emit_expr` 同条件选路，
+   `x*100` / `x*1000+x*4097` 实测 `HIRFN=1` 且 `TRV_HIR_EXPR=0/1` 的 `.trvo` 逐字节相同（624 B）。
+   它是 codegen 选路策略，不是回退阻塞；原 S25 让位给 INCDEC（现 S25 只剩 INCDEC 1 个）。
 
 | 新序号 | 片 | 当前函数数 | 说明 / 前置 | 估净增行 | 估堆 (+行×1,940) |
 |---|---|---:|---|---:|---:|
-| S18 | FLOAT（RFC-M4-05 批准后） | 34（32 准入 + 2 gate；非 complex 目标 28，complex 6 留回退） | 需先批 `docs/rfc/rfc-m4-05-float-ir.md`；可拆 S18a 准入/降低、S18b 发射/搬运槽；先红锁 `tests/hir_float.py` | +180–260 | +0.35–0.50M |
-| S19 | AGGINIT（新增，原表漏列） | 43（37 单独） | 最大单项；`hir_agg_copy_rhs_ok#3` 24 + `hir_decl_stmt_ok#8` 20；镜像初始化落位引擎，含 `H_S_COPY`/`H_S_STORE` 既有节点 | +80–150 | +0.16–0.29M |
+| S18 | FLOAT（RFC-M4-05 已受理，条件绑定） | **28**（34 − 6 complex；26 准入 + 2 gate；6 complex 留回退） | 需先落地 RFC-M4-05 §七三处澄清（已落）；复用 `H_CONST/H_FBIN/H_FUN/H_FCMP/H_CONV`，0 新节点；红锁 `tests/hir_float.py` 改前必红 | +180–260 | +0.35–0.50M（目标 ≤33%） |
+| S19 | AGGINIT（单列，最大项） | 43（37 单独） | `hir_agg_copy_rhs_ok#3` 24 + `hir_decl_stmt_ok#8` 20；镜像初始化落位引擎，含 `H_S_COPY`/`H_S_STORE` 既有节点；排在 FLOAT 后（§3 澄清 2） | +80–150 | +0.16–0.29M |
 | S20 | STATIC（原 S19 顺延） | 14（11 单独） | static 聚合体/带初值/在实参位置等；注意与 AGGINIT/COMPLIT 重叠 | +40–80 | +0.08–0.16M |
 | S21 | STMT（原 S20 顺延） | 9（9 单独） | goto/具名标签；`H_S_GOTO`/`H_S_TAG` 节点已有，补准入/降低/发射 | +25–35 | +0.05–0.07M |
 | S22 | COMPLIT（原 S21 顺延） | 8（3 单独） | 复合字面量表达式、声明/实参/下标等；与 AGGINIT 重叠 4 | +20–40 | +0.04–0.08M |
 | S23 | VOLATILE（原 S22 顺延） | 4（2 单独） | volatile 局部/聚合体读取；`H_LOAD.quals` 已有 | +20–40 | +0.04–0.08M |
 | S24 | VARARG（原 S23 顺延） | 4（全为 gate） | `cx_errorf`/`printf`/`ir_emit_line`/`lo_printf` 变参定义；需 hbase 放开变参定义 + 变参序言/va 节点镜像；不阻塞别的片 | +60–120 | +0.12–0.23M |
-| S25 | INCDEC（原 S24 顺延） | 1（1 单独） | `hirl_remap_slots` 成员基址 `++/--`（`hir_incdec_lv_ok#8`） | +5–15 | +0.01–0.03M |
-| S26/并入 | OTHER 残余 | 13（9 单独） | bitint 4、`ADDR:N_COMPOUND` 2、`ADDR-MEMBER-BASE` 2、volatile/复合字面量残项等；建议与相邻片合并或单列小批 | +30–60 | +0.06–0.12M |
+| S25 | INCDEC（原 S24 顺延） | 1（1 单独） | `hirl_remap_slots` 成员基址 `++/--`（`hir_incdec_lv_ok#8`）；MULLIT 取消后此序号归 INCDEC | +5–15 | +0.01–0.03M |
+| S26/并入 | OTHER 残余 | 13（9 单独） | 见 §3 澄清 3；不设孤儿；Stop B 前完成，可与相邻片合并 | +30–60 | +0.06–0.12M |
 
 **估计合计：净增约 460–800 行（中位约 630 行），按 1,940 tryte/行约 +0.89–1.55M tryte，
 相对当前 15,959,997 = 31.75% 峰值约升至 33.5%–34.9%，距 48% 线余量仍 >13 点。**
@@ -82,6 +114,10 @@ S2 76/76、S3/S4 模型偏低（+2%/+7%），因为首阻塞会掩盖同表达�
 
 ## 4. 停点与不做
 
-- **停点 A**：B0-1/2/3 与 RFC-M4-05 起草完成；S18 实现须等用户批准 RFC 后再开，不先动 `cc/cc.c`。
-- S25 mul-lit-chain 已取消；17 份 EH TU、W5.2/W5.3 不在本批（按 M5 决策排后）。
-- 105/22 等旧口径只作历史；当前工作口径以本页 119 / 34（及去除 W3.8 矩阵增量后的 106 / 22）为准。
+- **停点 A（历史）**：B0-1/2/3 与 RFC-M4-05 起草已完成；2026-12-23 用户已批复 RFC-M4-05（§七三处澄清）并
+  放行 S18，RFC-M4-06 转为阶段性计划（Phase 1/2/3）。
+- **停点 B**：S18–S25 + S26/并入 OTHER 13 全部在 Stop B 前收口（含 6 个 gate）；之后按用户裁决再排
+  W5.2/W5.3，不提前。
+- S25 mul-lit-chain 已取消（现 S25 = INCDEC）；17 份 EH TU、W5.2/W5.3 不在本批（按 M5 决策排后）。
+- 105/22 等旧口径只作历史；当前工作口径以本页 119 / 34（S18 目标 28、其余 6 complex 留回退；
+  去除 W3.8 矩阵增量后的历史 106 / 22）为准。
