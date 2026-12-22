@@ -1182,9 +1182,9 @@ def place_caller_violations(cc_code):
 # ---- L14 RECF slab 视图唯一访问（P2；2026-12-15 用户裁决）--------------------------------------
 # RECF 去单块后是「记录值数组」的 slab 视图：第 i 条在 RECF_SLABS[i/REC_SLAB][i%REC_SLAB]。
 # 三条：① 裸 CG.RECF[ 访问点 == 0（单块时代的直接下标不许回潮；CG.RECF_SLABS[ 只许出现在
-# rec_getv / rec_setv / rec_view_free 与 rec_concat_blocks 体内）；② rec_getv / rec_setv 定义各恰一次；
+# rec_getv / rec_setv / rec_view_free / rec_view_drop 与 rec_concat_blocks 体内）；② rec_getv / rec_setv 定义各恰一次；
 # ③ 视图 slab 大小与 rec_concat_blocks 一致——都按 REC_SLAB 常量分片，不允许另写一个数字。
-RECF_VIEW_OWNERS = {"rec_getv", "rec_setv", "rec_view_free", "rec_concat_blocks", "rec_finalize"}
+RECF_VIEW_OWNERS = {"rec_getv", "rec_setv", "rec_view_free", "rec_view_drop", "rec_concat_blocks", "rec_finalize"}
 
 
 def recf_view_violations(cc_code, cc_text):

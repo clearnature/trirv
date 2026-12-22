@@ -1659,6 +1659,15 @@ static void pp_reset(void){
         for(int k=0;k<PP.PMACROS[i].nparams;k++) free(PP.PMACROS[i].params[k]); }
     PP.NPMAC=0;
 }
+/* W5.1b-3 T1：预处理完成、源文本已拼成 src 后，宏状态不再被词法/语法/代码生成读取。
+ * 提前释放宏体（每宏 4,096 初容）/宏表/宏名与 -I 目录，给 parse 期复用。 */
+static void pp_free_state(void){
+    pp_reset();
+    free(PP.PMACROS); PP.PMACROS=NULL; PP.CAPPMAC=0;
+    for(int i=0;i<PP.NPPINC;i++){ free(PP.PP_INC[i]); PP.PP_INC[i]=NULL; }
+    PP.NPPINC=0;
+    PP.PP_OUT=NULL; PP.out_n=0; PP.PP_CAP=0;
+}
 
 /* 2026-12-05 省堆：标识符/运算符文本驻留。词法器原先每出一个 token 就 malloc 一份
    文本，且从不释放（AST 节点、符号表按指针引用名字，没有任何 free(n->s)）——
@@ -8428,6 +8437,15 @@ static void rec_view_free(void){
     for(int s=0;s<CG.NRECF_SLABS;s++) free(CG.RECF_SLABS[s]);
     free(CG.RECF_SLABS);
     CG.RECF_SLABS=NULL; CG.NRECF_SLABS=0;
+}
+/* W5.1b-3 T3：最终编码逐片消费记录后归还 slab，供同尺寸的 PG 块复用。 */
+static void rec_view_drop(int s){
+    if(CG.RECF_SLABS&&s>=0&&s<CG.NRECF_SLABS&&CG.RECF_SLABS[s]){
+        free(CG.RECF_SLABS[s]); CG.RECF_SLABS[s]=NULL;
+    }
+}
+static void rec_view_drop_step(int *s,int *n){
+    if(++*n==REC_SLAB){ rec_view_drop(*s); (*s)++; *n=0; }
 }
 static long long rec_getv(int i){ return CG.RECF_SLABS?CG.RECF_SLABS[i/REC_SLAB][i%REC_SLAB]:*rec_slot(i); }
 static void rec_setv(int i,long long v){ if(CG.RECF_SLABS) CG.RECF_SLABS[i/REC_SLAB][i%REC_SLAB]=v; else *rec_slot(i)=v; }
@@ -19710,14 +19728,15 @@ static void peephole(void){
 static uint32_t*PG_BLK[PG_MAXC];
 static int PG_N;
 #define PGW(i) (PG_BLK[(unsigned)(i)/PG_SLOTS][(unsigned)(i)%PG_SLOTS])
-static int pg_alloc(int cap){                 /* 重分配块表，返回容量（槽数）；失败返回 0 */
+static int pg_alloc(int cap){                 /* 增量分配块表，返回累计容量（槽数）；失败返回已分配容量 */
     int need=(cap+PG_SLOTS-1)/PG_SLOTS; int c;
     if(need>PG_MAXC) return 0;
-    for(c=0;c<PG_N;c++){ free(PG_BLK[c]); PG_BLK[c]=0; }
-    PG_N=0;
-    for(c=0;c<need;c++){ PG_BLK[c]=calloc((size_t)PG_SLOTS,sizeof(uint32_t)); if(!PG_BLK[c]) return 0; }
-    PG_N=need;
-    return need*PG_SLOTS;
+    for(c=PG_N;c<need;c++){
+        PG_BLK[c]=calloc((size_t)PG_SLOTS,sizeof(uint32_t));
+        if(!PG_BLK[c]) return PG_N*PG_SLOTS;
+        PG_N=c+1;
+    }
+    return PG_N*PG_SLOTS;
 }
 static void pg_zero(void){                    /* 复用：全部块清零（与整块 memset 等价） */
     int c;
@@ -20809,20 +20828,23 @@ static uint32_t* assemble_all(int*pn){
         fclose(lf);
     }
     /* 按实际所需分配（此前按行数满量 +64，自编译 2.04 倍超额）：计数轮已定点，
-     * 编码轮恰好写 idx 槽；&符号行逐条最多十几个槽，写前有越界检查兜底 */
+     * 编码轮恰好写 idx 槽；&符号行逐条最多十几个槽，写前有越界检查兜底。
+     * W5.1b-3 T3：prog 块按需增量分配；编码逐片消费记录后归还同尺寸记录 slab，
+     * 让后续 PG 块直接复用（不再在 RECF 459 块 + prog 437 块同时驻留时顶高 brk）。 */
     int progcap=idx+64;
-    if(progcap_have<progcap){
-        progcap_have=pg_alloc(progcap);                    /* 细块槽表：每块单独 calloc */
-        if(progcap_have<progcap){ fprintf(stderr,"[asm] prog alloc failed idx=%d cap=%d\n",idx,progcap); exit(3); }
-    } else {
-        pg_zero();                                         /* 复用：与全新 calloc 等价 */
-    }
+    if(progcap_have>0) pg_zero();       /* 外层重跑复用旧块：与全新 calloc 等价 */
     idx=0;
     ASM.ASM_FINAL=1;                     /* 最终编码轮：未定义标签从这里起是硬错误 */
     ASM.NBADREG=0;                       /* 最终轮重算（弛豫可能重入多轮，防同一行记两次） */
     ASM.RELAX_HIT=0;                     /* DEF-RELAX-01：外层是否再迭代只看编码轮有没有新增标记
                                             （内层定点轮打过的标记已经算进这份布局，不必因此再编一遍） */
-    for(int i=0;i<CG.NREC;i++){
+    { int drop_s=0, drop_n=0;
+    for(int i=0;i<CG.NREC;i++, rec_view_drop_step(&drop_s,&drop_n)){
+        if(idx+64>progcap_have){
+            int got=pg_alloc(idx+64);
+            if(got<idx+64){ fprintf(stderr,"[asm] prog alloc failed idx=%d cap=%d\n",idx,progcap); exit(3); }
+            progcap_have=got;
+        }
         ASM.RELAX_CUR=i;
         long long rec=rec_getv(i);
         int kd=rec_kind(rec);
@@ -20907,7 +20929,12 @@ static uint32_t* assemble_all(int*pn){
             PGW(idx)=asm_line(s,idx); idx++;
         }
     }
+    }
     ASM.ASM_FINAL=0;
+    if(ASM.RELAX_HIT){
+        fprintf(stderr,"[asm] internal: 编码轮新增弛豫标记（记录 slab 已按 T3 回收，不能重读）\n");
+        exit(3);
+    }
     if(idx!=*pn){                        /* DEF-RELAX-01：编码布局必须与计数布局逐槽一致，否则标签表全是陈旧坐标 */
         fprintf(stderr,"[asm] internal: 编码布局与计数布局不一致（编码 %d 槽，计数 %d 槽）\n",idx,*pn);
         exit(3);
@@ -21523,6 +21550,7 @@ int main(int argc,char**argv){
         if(getenv("TRV_LEX_EAGER")) lex_more(-1);   /* 测试/兜底：强制一次性 lex（默认关） */
         if(getenv("TRV_TOK_SELFTEST")){ lex_more(-1); tok_selftest(); }
         { for(int i=0;i<nf;i++) free(bufs[i]); }
+        pp_free_state();               /* W5.1b-3 T1：parse 前释放宏状态 */
         CG.IS_TRVO = strlen(argv[2])>5 && !strcmp(argv[2]+strlen(argv[2])-5,".trvo");
         parse_program();
         LEX.P=NULL; LEX.LEX_DONE=1; free(src);
@@ -21674,6 +21702,8 @@ int main(int argc,char**argv){
             exit(1);
         }
     }
+    free(CG.PEND_UNDEF_NAME); free(CG.PEND_UNDEF_FN);
+    CG.PEND_UNDEF_NAME=NULL; CG.PEND_UNDEF_FN=NULL; CG.NPEND_UNDEF=0; CG.CAPPEND_UNDEF=0;
     for(int i=0;i<SYM.NGLOB;i++) ast_release(SYM.GLOBS[i].init,0);
     ast_release_flush();
     for(int i=0;i<SYM.NGLOB;i++) SYM.GLOBS[i].init=NULL;
@@ -21695,7 +21725,9 @@ int main(int argc,char**argv){
     }
     rec_block_end();
     relabel_fns_order(SYM.NFN);          /* _L 按 FNS 序重编号（TRVO 字节恒等） */
+    free(CG.LBL_SEQ_FN); free(CG.LBL_SEQ_ATOM); CG.LBL_SEQ_FN=NULL; CG.LBL_SEQ_ATOM=NULL; CG.NLBL_SEQ=0; CG.CAPLBL_SEQ=0;
     rec_block_append_fblocks(SYM.NFN);   /* _start 块之后按 FNS 序平移函数块 */
+    free(CG.FBLOCKS); CG.FBLOCKS=NULL; CG.NFBLOCKS=0;   /* W5.1b-3 T2：已平移完，数组不再读 */
     drop_jump_to_next();
     /* T10d TC 压缩发射：编码期选取在 asm_line（fmt==1/2 的 tc_compact()
      * 检查点），此处不再做文本层改写——OUT 文本保持规范全宽助记符，
@@ -21706,6 +21738,7 @@ int main(int argc,char**argv){
      * 必须在 asm dump / peephole / assemble_all 之前。 */
     rec_block_begin();
     for(int i=0;i<LINK.NTVO;i++) out_emit_line(LINK.TVO_OUT[i]);
+    free(LINK.TVO_OUT); LINK.TVO_OUT=NULL; LINK.NTVO=0; LINK.CAPTVO=0;
     rec_block_end();
     rec_concat_blocks();                 /* M3-04：块按序拼成扁平 RECF（消费端不变） */
     /* G-M3-1：拼接后、Pass 链前后各做一次独立整程序校验；空 Link 时零产物影响。 */
