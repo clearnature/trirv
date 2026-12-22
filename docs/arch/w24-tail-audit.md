@@ -75,7 +75,7 @@ W4.1 堆修 `3789331`）；`cc/hir.c` 含 W2.4-F4。盘点为只读，不改源�
   (a) 转发闭包再导入时 `_X<n>_<m>` 局部标签未再次换前缀，与本次函数的 `_X<seq>_<n>` 撞名；
   (b) 用户源 `goto` 标签（musl memccpy/stpncpy 的 `tail:`）按单元链接时未改名，tail S2 报同一标签定义两次。
   修在 `tvo_relabel` 增加 `_X` 重前缀与 `tvo_ulabel_rename`（预扫本单元 LINE 用户标签，只改定义与分支/JAL zero 目标，
-  不碰 `&` 取址与 `rak` 调用）；1 个为账本过期（补 ledger 后 std_lock 217/0）。这些是 gate 强制前被 ignored-return
+  不碰 `&` 取址与函数调用）；1 个为账本过期（补 ledger 后 std_lock 217/0）。这些是 gate 强制前被 ignored-return
   掩盖的既有缺陷，不是本轮语义回归。
 - **③a/③b 已收口（2026-12-22 后批）**：两个独立函数 `farith_slot_walk` / `sret_slot_walk` 撤除，未改名保留：
   - ③a：节点判据搬进 `float_slot_node_need`，由既有 `collect_fn_consts` 唯一 AST 遍调用（VLA 维度以
