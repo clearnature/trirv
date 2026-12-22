@@ -173,6 +173,7 @@ SUITES = [
     ("bitview_e2e.py",      "C 位运算/移位 三值本征",  False, None),
     ("cc_py_bitop_e2e.py",  "py 后端位运算差分 15 项",  False, None),
     ("hir_dual.py",         "M3-06b 双轨恒等（TRV_HIR_EXPR 0/1 逐字节相同 + corpus 扫掠）", False, None),
+    ("hir_default_gate.py", "W2.3 默认开闸锁（未设 TRV_HIR_EXPR 走 IR 路径、=0 逃生舱、=1 与默认字节一致、回退形态仍回退且无 HIRFB、坏输入拒绝一致、_build_cache.compile_env_key 模式隔离）", False, None),
     ("hir_ptrarith.py",     "DEF-HIR-LOOPIDX-SUM-01 指针算术回归锁（矩阵 #103：char 系指针加减下标的 34 例形态矩阵 + 五份实害文件的 VM 实跑；宿主 / 模式 0 / IR 路径三列退出码 + 两轨 .trvo 逐字节 + HIRFN 防真空；--red 回退修复必红；基线 26/34 错值）", False, None),
     ("hir_fallback.py",     "DEF-HIR-DROP-NULLSTMT-01 / DEF-HIR-ADMIT-EARLYRET-01 回归锁（矩阵 #105 / #106：C 前端 IR 路径 lowering 失败必须整函数回退模式 0、回退只发生在准入层——17 例失败形态（后续实参是值位置的普通赋值；W2.2-S3 之前靠字符串字面量）+ 22 例对照（含 S3 之后可降的 17 种字符串形态）+ 准入层 71 例（四种语句去向 × 八种实参形态）；VM 对宿主 + HIRFN 回退钉 + 与模式 0 逐字节相同 + HIRFB 归零；发射前结构校验；--red 十变异必红；基线 #105 114 PASS / 42 FAIL、#106 211 PASS / 46 FAIL）", False, None),
     ("hir_general_c.py",    "W1.6「一般 C」双轨常态门禁（编译器自身源码 + 语料：tests/corpus、tests/matrix、cc/*.c、cpp/c/*.c 共 128 份、模式 0 可编 114 份 / 2,270 函数，自举包含路径按对象文件两轨编译——0 崩 / 无模式 0 没有的诊断 / HIRFB 归零 / 两轨 .trvo 逐字节相同；唯一例外走精确到函数的白名单 + VM 值探针（回到相同 = XPASS 即撤条）；IR 路径函数占比棘轮 ≥ 67.1%（W1.6 首测 30.3%，W2.2 每片落地后抬到实测值）；模式 0 不可编的 14 份单列不计入；--red 四注入必红：回退 #103 修复 / 重开 #106 准入漏洞（叠加「字符串字面量降不下去」——W2.2-S3 之后扫掠面上单独重开不再产生 HIRFB） / 关掉 IR 路径 / 假白名单条目）", False, None),

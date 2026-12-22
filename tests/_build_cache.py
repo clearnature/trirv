@@ -217,6 +217,13 @@ def cc_build_key(extra=None):
     return h.hexdigest()[:20]
 
 
+def compile_env_key():
+    """编译期输出相关环境开关的规范键（W2.3：TRV_HIR_EXPR 默认开与显式 =1 同键，=0 逃生舱另键）。"""
+    h = hashlib.sha256()
+    h.update(b"TRV_HIR_EXPR=" + (b"0" if os.environ.get("TRV_HIR_EXPR") == "0" else b"1") + b"\n")
+    return h.hexdigest()[:16]
+
+
 def build_host_cc(extra=None, timeout=300):
     """返回内容寻址的宿主 gcc trirv_cc 二进制（不存在则构建）。
 
@@ -314,6 +321,7 @@ def ensure_trvo(out, src, extra=None, cc=None, timeout=300):
     sync_cc_bin()
     h = hashlib.sha256()
     h.update(cc_build_key().encode())
+    h.update(compile_env_key().encode())
     with open(src, "rb") as fp:
         h.update(fp.read())
     for i, a in enumerate(extra):

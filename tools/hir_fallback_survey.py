@@ -255,7 +255,7 @@ ANCHOR = {
     ('hir_assign_stmt_ok', 34): 'if(v->is_vla||!v->adt) return 0;',
     ('hir_assign_stmt_ok', 37): 'if(!hir_scalar_word(v->adt)||type_is_volatile(v->adt)) return 0;',
     ('hir_call_fast_ok', 7): 'if((findloc(n->s)!=NULL||global_find(n->s)!=NULL)&&!hir_via_var_ok(n->s)) return 0;',
-    ('hir_call_fast_ok', 8): 'if(n->cx->nargs>64) return 0;',
+    ('hir_call_fast_ok', 8): 'if(n->cx->nargs>64 ||(!indirect&&call_arity_bad_fast(n->s,n->cx->nargs))) return 0;',
     ('hir_call_fast_ok', 9): 'if(rt&&!(hir_scalar_word(rt)||type_kind(rt)==TY_VOID ||type_kind(rt)==TY_STRUCT||type_kind(rt)==TY_UNION)) ret',
     ('hir_call_fast_ok', 10): 'if(pa&&!(hir_scalar_word(pa)||type_kind(pa)==TY_STRUCT||type_kind(pa)==TY_UNION)) return 0;',
     ('hir_call_fast_ok', 11): 'if(!hir_leaf_ok(a)) return 0;',
@@ -269,9 +269,9 @@ ANCHOR = {
     ('hir_decl_stmt_ok', 4): 'if(!hir_scalar_word(v->adt)&&!struct_of(v->adt)&&type_kind(v->adt)!=TY_ARRAY) return 0;',
     ('hir_decl_stmt_ok', 5): 'if(type_is_volatile(v->adt)) return 0;',
     ('hir_decl_stmt_ok', 8): '} else return 0;',
-    ('hir_decl_stmt_ok', 9): 'if(!hir_scalar_word(v->adt) &&!(type_kind(v->adt)==TY_ARRAY&&ini->k==N_STR&&is_char_array_t(v->adt))) return 0',
+    ('hir_decl_stmt_ok', 9): 'if((!hir_scalar_word(v->adt) &&!(type_kind(v->adt)==TY_ARRAY&&ini->k==N_STR&&is_char_array_t(v->adt))) ||(ini-',
     ('hir_decl_stmt_ok', 10): 'if(!hir_leaf_ok(ini)) return 0;',
-    ('hir_expr_tree', 8): 'if(ck!=H_CONV_NONE&&ck!=H_CONV_EXT&&ck!=H_CONV_TRUNC&&ck!=H_CONV_TRUTH &&ck!=H_CONV_PTRINT) return 0;',
+    ('hir_expr_tree', 8): 'if((to&&type_kind(to)==TY_TINT2)||(ck!=H_CONV_NONE&&ck!=H_CONV_EXT&&ck!=H_CONV_TRUNC&&ck!=H_CONV_TRUTH &&ck!=H',
     ('hir_expr_tree', 14): 'if(lv->adt&&type_kind(lv->adt)==TY_ARRAY) return lv->is_static ? (lv->g&&type_base(lv->adt)&&(hir_arr_val_ok(t',
     ('hir_expr_tree', 15): 'return lv->is_static ? (lv->g&&!struct_of(lv->adt)&&hir_scalar_word(lv->adt)&&!type_is_volatile(lv->adt)) : (l',
     ('hir_expr_tree', 19): 'return g->adt&&hir_scalar_word(g->adt);',
@@ -439,13 +439,13 @@ static void hirp_end(const char *name, int ir){
 }
 '''
 
-HBASE_OLD = '''      int hbase = hx && hx[0]=='1' && !f->fx->variadic
+HBASE_OLD = '''      int hbase = !hvmt && !(hx && !strcmp(hx,"0")) && !f->fx->variadic
                   && CG.FUNC_RET_ADT
                   && (hir_scalar_word(CG.FUNC_RET_ADT)||type_kind(CG.FUNC_RET_ADT)==TY_VOID
                       ||hirl_is_rec(CG.FUNC_RET_ADT))
                   && !CG.FUNC_RET_BITW;
 '''
-HBASE_NEW = '''      int hb1 = hx && hx[0]=='1', hb2 = !f->fx->variadic, hb3 = CG.FUNC_RET_ADT!=NULL, hb5 = !CG.FUNC_RET_BITW;
+HBASE_NEW = '''      int hb1 = !hvmt && !(hx && !strcmp(hx,"0")), hb2 = !f->fx->variadic, hb3 = CG.FUNC_RET_ADT!=NULL, hb5 = !CG.FUNC_RET_BITW;
       int hb4 = CG.FUNC_RET_ADT && (hir_scalar_word(CG.FUNC_RET_ADT)||type_kind(CG.FUNC_RET_ADT)==TY_VOID
                       ||hirl_is_rec(CG.FUNC_RET_ADT));
       int hbase = hb1&&hb2&&hb3&&hb4&&hb5;
