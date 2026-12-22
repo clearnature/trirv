@@ -6674,6 +6674,38 @@
    "log": "tmp/w37a-full.log",
    "note": "PASS 284/284；selfhost_heap 17/0 15,959,997=31.75%；W4.1 17/0；L3 固定点 PASS；新 x2_default_direct 31/0"
   }
+ },
+ {
+  "batch": "W3.7b（2026-12-22）：删除 Python 前端（cpp/src 7 模块 6,292 行 + cpp/transpiler.py 58 行）；零活跃引用 + 冻结套件--red + 全量",
+  "commit": "7ab0e54（W3.7b 删除/清理实现）；本笔（结果/文档/账本收口）",
+  "src_sha256_16": "b28453f47c9c14ab",
+  "lines": 21915,
+  "ratchet": {
+   "ty_decl": 15,
+   "bridge": 0,
+   "ty_helper": 8,
+   "ty_strcmp": 0,
+   "ty_strchr": 15
+  },
+  "heap_peak_tryte": 15959997,
+  "heap_note": "W3.7b（2026-12-22，cc/cc.c 未改：21,915 行 / sha16 b28453f47c9c14ab；删除 cpp/src 7 模块 6,292 行 + cpp/transpiler.py 58 行；仅 cpp/c 注释/tests/tools/frozen metadata 清理）：零活跃引用扫描（cpp/src/transpiler/import cpp_/from cpp_/Makefile/CI/shell/活跃命令）0 命中（仅历史文档文字、test08a 语料注释词与本地工具 import 假阳性）；删后冻结套件全绿：cpp_cport_lexer 144/0、parse 130/0、sema 77/0/53、reject 130/0、diagcodes 6/0、capacity 12/0、scale 0.04s、lower 77/0+53、e2e 76/0+54、byvalue 5/5、cross_backend 77/53/0、vcall 14/0、frontend_e2e 263/0、tcc_hermetic PASS、tcc_cpp_fuzz 40/0、selfhost_l2 77/53、selfhost_l2_tcc 77/53+ABI、cpp_audit 41/0、x2_default_direct 31/0、routeb_golden 20/0、audit_cport_fuzz 500/0（122 双接受/378 双拒绝/0 差异/0 崩/0 字节差/0 挂死）；cpp_byte_identity_wl --red 6 PASS/1 XPASS（假条目预期红自证）；cpp_ir_gate_negative --red 142/0+XFAIL1；隔离 worktree tmp/routeb/step9/w37b @7ab0e54 全量 **284/284 PASS (924.2s, 0 FAIL/TIMEOUT/MISS)**，selfhost_heap 17/0 peak 15,959,997=31.75%、W4.1 17/0、L3 固定点 PASS。归档标签 archive/pre-w4-python-oracle @ b3723f7 保留。",
+  "census": [
+   "docs"
+  ],
+  "decision": "W3.7b 仅在 W3.7a 全绿推送（origin 2218859）后执行；物理删除 Python 前端并完成冻结套件含 --red 与隔离全量；W3.7b 推送后按停点等待确认，再开 W3.8（M4-pending 14 项 + EH 17 豁免记录 + M4 终验）。",
+  "full_gate": {
+   "when": "2026-12-22 隔离 worktree tmp/routeb/step9/w37b @ 7ab0e54",
+   "suites": 284,
+   "pass": 284,
+   "fail": 0,
+   "xfail": 0,
+   "xpass": 0,
+   "timeout": 0,
+   "miss": 0,
+   "seconds": 924.2,
+   "log": "tmp/w37b-full.log",
+   "note": "PASS 284/284；selfhost_heap 17/0 15,959,997=31.75%；W4.1 17/0；L3 固定点 PASS；删后冻结套件全绿"
+  }
  }
  ]
 }
