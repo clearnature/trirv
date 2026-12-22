@@ -6498,6 +6498,11 @@
    "log": "tmp/push-full-20261222-w24c.log",
    "note": "278 套（新增 tests/hir_type_annot_lock.py）；selfhost_heap 17/0 峰值 19,458,837=38.71%、W4.1 16/0、L3 固定点 PASS；diffid e09a60e 52/52+4/4 ASan 0"
   },
+  "push": {
+   "remote_sha": "da97449",
+   "time": "2026-12-22 11:35:51 +0800",
+   "scope": "e4f30c5..da97449 origin/cpp-frontend：W2.4-①b AST 预标注迁移 + BASE-A1 清单 + 审计/账本/RFC-M4-04 草案"
+  },
   "decision": "用户 2026-12-22 目标：W2.4-①b 迁移剩余 AST 准入/降低族 expr_type_adt（16 函数/61 次；触碰 HIR ABI 先立 RFC）；同时并行启动 W4.2-BASE-A1 文档盘点。本批不改 HIR ABI（Node.ty 既有字段 + 预标注阶段），无需 RFC-M4-04；A1 文档已落 docs/arch/silent-miscompile-catalog.md。"
  }
  ]
