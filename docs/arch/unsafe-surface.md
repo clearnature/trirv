@@ -2,6 +2,9 @@
 
 状态：**BASE-A2 只读登记（2026-12-22；纯文档 + 只减不增统计锁，0 碰 `cc/cc.c`、不改堆）** ｜ 来源：[`workstreams.md`](workstreams.md) BASE 线、ADR-59  ｜ 锁：`tests/unsafe_block_lock.py`
 
+> **2026-12-22 用户裁决：批准暂行口径** —— 本页是「现有 unsafe 面的统计 + 只减不增锁」，**不是引入 unsafe 块语法**；
+> TSP-1 的 `unsafe` 块语法属于 M5，别混淆。
+
 ## 一、口径（「unsafe 块」在本仓的定义）
 
 本仓的「unsafe 块」不是新的 C/C++/TriRV 语法，也不是要改编译器的安全检查；它指**编译器源码里依赖调用方不变式、

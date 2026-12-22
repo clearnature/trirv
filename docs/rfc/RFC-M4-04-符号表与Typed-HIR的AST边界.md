@@ -1,6 +1,6 @@
 # RFC-M4-04：符号表函数条目与 Typed-HIR 的 AST 边界（去装载器 `Node*`）
 
-状态：**草案（2026-12-22，W2.4-①c 前置；待 M3 侧/用户复核）** ｜ 提交：2026-12-22 ｜ 来源线：M3（内部符号表边界）｜
+状态：**已受理（2026-12-22 用户批准；按草案推进 W2.4-①c；约束：30 函数/42 次 + 6 原型边界允许表逐条注释理由；「不改 ABI」是承诺，发现需要改须另立 RFC）** ｜ 提交：2026-12-22 ｜ 来源线：M3（内部符号表边界）｜
 相关：W2.4-①c、[`w24-tail-audit.md`](../arch/w24-tail-audit.md)、[`RFC-M4-02`](RFC-M4-02-Typed-HIR输入边界.md)、
 `tests/hir_backend_purity_lock.py`
 
@@ -84,3 +84,5 @@ W2.4-①b 已把 HIR 准入/降低族的 `expr_type_adt` 迁到 AST 预标注（
 | 日期 | 裁决 | 理由 | 落地提交 |
 |---|---|---|---|
 | 2026-12-22 | 草案（待复核） | W2.4-①c 前置：不改 HIR ABI / `cc/hir.h` / HIR 1 文本格式，仅内部符号表边界迁移 | —— |
+| 2026-12-22 | **受理（用户批准）**：按草案推进 ①c；约束 = 30 函数/42 次 + 6 原型边界允许表逐条注释理由；「不改 ABI」是承诺（需要改须另立 RFC） | 不改外部接口、装载器去假 AST、允许表棘轮 | `a943feb` |
+| 2026-12-22 | **实现落地**：`SymFn` 表+访问器（HIR 条目用 `hr_ix` 索引，修 HIR_RECS 扩容搬移指针的 ASan UAF）；`hirl_endfunc` 去 `N_FUNC/N_BLOCK`、`gen_func_hir(HirlRec*)`、删除 `HirlRec.fnode`、`lower_function_now(int)`；30+6 函数逐条 `RFC-M4-04 boundary:` 注释；`tests/hir_ast_boundary_lock.py` 3/0（`--red` 6/0） | 字典式函数表无假 AST；不改 `cc/hir.h`/HIR 1/ABI；准入/降低 AST 边界只减不增 | `a943feb` |

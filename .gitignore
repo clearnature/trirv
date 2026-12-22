@@ -28,6 +28,8 @@ __pycache__/
 /tmp/
 *.tmp
 .zcode/
+# G2：下载原始包不入库（展开后的 tools/deepseek_v4_tokenizer/ 待 license 确认后入库）
+deepseek_v4_tokenizer.zip
 # 规范二进制路径（防 git add -A 误跟踪/往返损坏）
 vm/bin/
 cc/bin/

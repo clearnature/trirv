@@ -64,13 +64,12 @@ diffid/L3 或源码审计锚。只看「测试全绿」不等于无静默错编�
 
 这些项不等于都已触发静默错编，但属于「退可守」必须持续登记的面；改动时按对应锁/审核页复核：
 
-- **M3 架构债（非静默错编）**：`W2.4-①c` 剩余 AST `Node*` 准入/降低边界与符号表/装载容器接口仍在；
-  `W2.4-①b` 的 HIR 准入/降低 `expr_type_adt` 已迁到 AST 预标注 + `ast_node_ty`（HIR 族 0 次；`ast_annot_expr` 是唯一
-  预标注调用点，见 `docs/arch/w24-tail-audit.md` 与 `tests/hir_type_annot_lock.py`）；①c 草案见
-  [`../rfc/RFC-M4-04-符号表与Typed-HIR的AST边界.md`](../rfc/RFC-M4-04-符号表与Typed-HIR的AST边界.md)。C++ T2-b 的
-  `DEF-VROOT-01`、`DEF-DCAST-DOUBLE-EVAL-01`、`DEF-IMPMEMBER-OBJ-01`（单继承）、`DEF-DCAST-NULLSRC-01`、
-  `DEF-EH-CATCH-OFFSET-01`、`DEF-EH-CATCH-POLY-01`、`DEF-MB-SLICE-01`（E0 止血）、`DEF-MB-THIS-CAST-01`
-  （误拒）等按 `x1-t2b-recon.md` 状态保留；不在本批冒充关闭。
+- **M3 架构债（非静默错编；①b/①c 已完成，仅留边界允许表）**：`W2.4-①b` 已迁 AST 预标注 + `ast_node_ty`（HIR 族
+  0 `expr_type_adt`）；`W2.4-①c` 已按 RFC-M4-04（用户 2026-12-22 批准，`a943feb`）把 `SYM.FNS` 统一为 `SymFn` 表 +
+  访问器，`hirl_endfunc`/`gen_func_hir` 去假 `N_FUNC/N_BLOCK`、`HirlRec.fnode` 删除，不改 HIR ABI/文本；准入/降低
+  30 函数/42 次 + 6 原型 AST `Node*` 留作边界允许表（逐条理由 + `tests/hir_ast_boundary_lock.py` 只减不增）；
+  legacy/parser 164 次 `expr_type_adt`/424 次 `Node*` 保留给 `TRV_HIR_EXPR=0` 与 107 回退函数；详见
+  [`w24-tail-audit.md`](w24-tail-audit.md)、[`RFC-M4-04`](../rfc/RFC-M4-04-符号表与Typed-HIR的AST边界.md)。C++ T2-b 的
 - **C++ 已知静默/两轨同错**：`DEF-CPP-INT-LIT-01`（>64 位整数字面量按宿主 long long 回绕；XFAIL 1，直出/降级
   契约待修）；新的 `c-testsuite`/C++ 语料若落入未支持降级，按其分类器+红锁处理，不按「全绿」推断全语言正确。
 - **显式回退不是静默正确**：`TRV_HIR_EXPR=0`（旧路径）、`TRV_HIR_EXPR_STATS` 的 `HIRFB` 回退、`TRV_PEEP`
@@ -83,7 +82,7 @@ diffid/L3 或源码审计锚。只看「测试全绿」不等于无静默错编�
 - **未完成 BASE 子项**：原 A2（unsafe 面 + 只减不增统计锁）、A3（「语料内已测」措辞修正）已于 2026-12-22 落档
   （[`unsafe-surface.md`](unsafe-surface.md) + `tests/unsafe_block_lock.py`；本页 §6 口径与证据回填）；本文件保持 A1 盘点范围。
 
-## 6. 「语料内已测」口径（BASE-A3，2026-12-22）
+## 6. 「语料内已测」口径（BASE-A3，2026-12-22；用户已批准，5 个状态页文首限定）
 
 **定义**：状态页里的「通过 / 全绿 / 覆盖 100% / 已完成」除特别注明外，均指**所列语料 + 所列套件 + 所列提交**内的实测；
 不得外推为全语言（任意合法 C/C++/Rust 输入）或未列出的优化/平台组合正确。测试全绿是必要证据，不是语言完备性证明。
