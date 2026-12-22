@@ -303,6 +303,11 @@ C 前端的 IR 路径本身是**选择启用**的（`cc/cc.c` 的判据是 `gete
 | W4.2 | `BASE` 工作线（W0.2；可与 W1–W3 并行） | `A1` `silent-miscompile-catalog.md`、`A2` `unsafe-surface.md` + `unsafe_block_lock.py`、`A3` 措辞修正（「语料内已测」）；纯文档 + 只减不增统计锁，0 碰 `cc.c` 与堆 | — | **已完成（2026-12-22，0 碰 `cc.c`）**：A1 `docs/arch/silent-miscompile-catalog.md`（1,223 提及/163 文件盘点 + 关闭/开放/口径表）；A2 `docs/arch/unsafe-surface.md` + `tests/unsafe_block_lock.py`（模式类 31/182/140=353、登记块 12 行，只减不增，`--red` 33/0）；A3 口径 §6 + 六份状态/线程/待办页文首限定与证据回填 |
 | W4.3 | `RF` / `TSP` / `KC` 前期探索（W4.2；可并行） | `RF-1` 布局契约（胖指针、`drop`、ZST、`panic`）、`TSP-1` `_Ptr` / `_Array_ptr` 盘点、`KC` 独立目录 `m5-proof-kernel-spec.md`（遵循 ADR-59 命名隔离）；仅落 `docs/arch/` 或独立模块，明确 TCB 与非阻塞声明 | 任何想往 `cc.c` 加特性的企图 | **进行中（2026-12-22，只文档）**：TSP-1 盘点 [`tsp-1-ptr-array-ptr-inventory.md`](tsp-1-ptr-array-ptr-inventory.md) 与 KC 阶段 0 规格 [`m5-proof-kernel-spec.md`](m5-proof-kernel-spec.md)（`b82b308`）；RF-1 五篇文档 `type-adt-extensibility.md` / `hir-node-extensibility.md` / `STD-TRV-ABI-01-extensibility.md` / `hir-frontend-interface.md` / `rust-frontend-feasibility.md` 已落（只文档化扩展点，无 Rust 类型/节点/代码）；RF-2/3、KC 内核代码与 TSP-2/3 未开工 |
 
+> **W5-1～W5-4 只读实测（2026-12-22，固定提交 `c0e7561`）**：合成合并规模 376,983 token 自举峰值 **25,564,788 = 50.86%**
+> （基线 261,960 token = 38.71%；parse 即峰值；`tok_push` 184,320×93 次主导 15.67M tryte）；48% 线性门槛约 349,912 token /
+> 1.58 MB；W5-2 host `tricpp`/`trirv_cc` RSS 基线 max 2,179,072 / 2,883,584 B、最大降级 C guest 峰值 3.04%。只读、未改代码、
+> 未跑全量；详见 [`w5-merge-wall-measurement.md`](w5-merge-wall-measurement.md) 与 RFC W4.1 §十二。**不等于 Wave 5 已开工**。
+
 ### Wave 5 · 真·源码层前端合流（M5 主线；前置：W4.1 方案通过且单跑峰值显著压低于 46.1%）
 
 | ID | 原子任务（依赖） | 产出 / 验收证据 | 停下条件 | 状态 |
