@@ -11,6 +11,11 @@ VM 自编译；不碰仓库源码）：
   C 结构：细块视图在位——PG_SLOTS / LT_SLOTS 各定义 1 次且 = 729（3^6），PGW 宏与 lt_at 各定义 1 次。
     （访问入口的逐点锁在 tests/selfhost_std_lock.py L15。）
 
+W5.1 口径（2026-12-22）：默认按需 lex 使「降低点」的 brk 高水位下移（token 段不再预分配），
+判据 E 的 3^13 锚定按原 W4.1 eager 基线表达。本锁只在插桩 scratch 的 lex 初始化后强制
+`lex_more(-1)`（不改仓库源码、不改默认路径），保持「降低点之后增长」对 prog/标签细块视图的
+回归敏感；默认 lazy 路径由 selfhost_heap（峰值）+ w51_token_stream 守。
+
 用法：python3 tests/w41_streaming_memory.py [--src-root DIR] [--tag NAME]
   --src-root DIR  被测源码树根（默认仓库根）。变体树须在仓库内；草稿落变体树自己的 tmp/。
   --tag NAME      草稿目录后缀：tmp/w41_streaming_<NAME>，多个变体并行时互不干扰。
@@ -58,6 +63,11 @@ def instrument(src):
     s = s.replace(MAIN_OPEN, DECL + MAIN_OPEN + '    fprintf(stderr,"TRVHEAP base %d\\n",brk(0));\n')
     s = s.replace(LOWER_MARK, LOWER_MARK + '    fprintf(stderr,"TRVHEAP lowered %d\\n",brk(0));\n')
     s = s.replace(END_MARK, END_MARK + '        fprintf(stderr,"TRVHEAP compiled %d\\n",brk(0));\n')
+    # W5.1 隔离：判据 E 保持原 eager 基线锚定；scratch 中先 eager 再进入 parse。
+    eager_anchor = "        LEX.IPOS=0;\n"
+    if s.count(eager_anchor) != 1:
+        raise SystemExit("W4.1 eager 锚点失效（LEX.IPOS=0 命中 %d）" % s.count(eager_anchor))
+    s = s.replace(eager_anchor, eager_anchor + "        lex_more(-1);   /* W4.1 探针 W5.1 eager 基线 */\n", 1)
     return s
 
 
