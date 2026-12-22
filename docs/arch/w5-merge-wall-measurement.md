@@ -1,6 +1,6 @@
 # W5-1～W5-4 合并规模堆只读实测（2026-12-22）
 
-状态：**W5-1～W5-4 只读实测（固定提交 `c0e7561`）+ 末尾 W5.1 实现后重测（2026-12-22，当前 lazy-lex 编译器）**。**2026-12-22 用户分期裁决：W5.1a（token 段治理）完成（368,640 tryte ≤5M，全量 281/281）；W5.1 整体不宣称完成；W5.1b（postasm 相位内存治理：`CG.RECF_SLABS` / prog / 标签表）为新批待做；W5.2/W5.3 阻塞于 W5.1b。**当前 377K 总峰值 23,269,869 = **46.29%**（旧 50.86%，−4.57 点；距 48% 触发线 1.71 点 / 48.5% 暂停带 2.21 点 / 50% 红线 3.71 点）。
+状态：**W5-1～W5-4 只读实测（固定提交 `c0e7561`）+ W5.1 实现后重测（2026-12-22，当前 lazy-lex 编译器）+ W5.1b-3 后重测（2026-12-22）**。**W5.1a 完成（368,640 tryte ≤5M）；W5.1b-3 完成：377K 总峰值 19,404,756 = 38.60% ≤40%（旧 46.29%，−7.69 点；parse/lower 37.26%、concat/postasm 38.60%）**；W5.2/W5.3 已解除阻塞待启动。见 [`w51b-postasm-result.md`](w51b-postasm-result.md)。
 口径：`docs/arch/silent-miscompile-catalog.md` §6「语料内已测」；单位 tryte，容量 `50,266,112`（VM 常量现读）。
 
 > **2026-12-22 用户裁决（W5-1 发现入档）**：377K token 实测 **50.86% 撞 50% 硬红线**（此前 ~46% 的估算作废）；
@@ -125,3 +125,23 @@ python3 tools/heap_phase_probe.py --src-root tmp/w51/variant377 --tag w51_377 --
 - W5.1b 只读前置：postasm 相位分解（`CG.RECF_SLABS` / `prog` / 标签表 / 其他）见 [`w5.1b-postasm-inventory.md`](w5.1b-postasm-inventory.md)。
 - 终验：隔离 worktree `push_w51b @363556e` 全量 **281/281 PASS（933.9s）**、正常自编译 `selfhost_heap` 17/0 峰值
   **19,110,384 = 38.02%**、L3 固定点 PASS、`selfhost_std_lock` 217/0；W4.1 探针适配后 16/0（后续加 eager `--red` 5/0 与锚定自检，单跑 17/0，见 recon §5）。
+
+## W5.1b-3 postasm 内存治理后重测（2026-12-22）
+
+**口径**：同输入 variant377（376,983 token / 1,528,169 B / 93 段）；
+`tools/heap_phase_probe.py --src-root . --input tmp/routeb/step9/w51/tmp/w51/variant377/cc/cc.c
+--tag w51b_final2 --steps 150000000000`；源码 `cc/cc.c` 21,913 行 / 1,194,058 B / sha16 `817661d9974ab45a`；
+实现见 [`w51b-postasm-result.md`](w51b-postasm-result.md) / [`w51b-postasm-design.md`](w51b-postasm-design.md)。
+
+| 相位 | 旧 W5.1a brk delta | **W5.1b-3 brk delta** | 变化 |
+|---|---:|---:|---:|
+| parse / lower | 19,655,253 / 39.10% | **18,727,119 / 37.26%** | −928,134 |
+| concat | 21,201,318 / 42.18% | **19,404,756 / 38.60%** | −1,796,562 |
+| **postasm 峰值** | **23,269,860 / 46.29%** | **19,404,756 / 38.60%** | **−3,865,104 / −7.69 点（≤40% PASS，余量 701,688 / 1.40 点）** |
+
+- 输出 `.trv` SHA-256 `cb57862eaa761bc0fc8eee7e4e44f8a788a55e5bc8be8f1108401d0403c9d2be` 与治理前逐字节相同；
+  VM 步数 73,826,926,871（较旧 74,260,402,608 −433,475,737），exit=0。
+- 归因：T1 PP 宏状态在 parse 前释放（parse/lower −928k）；T2 `LBL_SEQ`/`PEND_UNDEF`/`FBLOCKS`/`TVO_OUT` 数组释放
+  使 concat 增量由 1.55M 降至 678k；T3 记录 slab 编码逐片回收 + `pg_alloc` 增量分配使 postasm 增量为 **0**。
+  T2 实测校正：TVO 行串逐行 free 会触发 guest 分配器空闲链表 O(n²)（+2.29B 步），改为释放两个 294,930 的
+  `LBL_SEQ` 块 + 两个 36,882 的 undef 数组；TVO 行串保留（仍被空闲表外的活块统计）。

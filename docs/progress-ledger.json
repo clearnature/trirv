@@ -6597,6 +6597,28 @@
    "W5.2": "阻塞于 W5.1b",
    "W5.3": "阻塞于 W5.2"
   }
+ },
+ {
+  "batch": "W5.1b（2026-12-22）：postasm 相位内存治理——T1 PP 早释放 + T2 标签/undef/FBLOCKS/TVO 容器释放 + T3 记录 slab 回收/prog 增量",
+  "commit": "00f6c34（W5.1b-3 实现）；本笔（结果/账本收口）",
+  "src_sha256_16": "817661d9974ab45a",
+  "lines": 21913,
+  "ratchet": {
+   "ty_decl": 15,
+   "bridge": 0,
+   "ty_helper": 8,
+   "ty_strcmp": 0,
+   "ty_strchr": 15
+  },
+  "heap_peak_tryte": 15945453,
+  "heap_note": "W5.1b-3 实现（2026-12-22，cc/cc.c 21,913 行 / 1,194,058 B / sha16 817661d9974ab45a）：variant377 同输入（376,983 token / 1,528,169 B / 93 段，heap_phase_probe --tag w51b_final2）parse/lower 35,504,335−16,777,216=18,727,119=37.26%，concat/postasm 36,181,972−16,777,216=19,404,756=**38.60%**（旧 W5.1a 23,269,860=46.29%，−3,865,104 / −7.69 点；同口径旧值 23,269,869，差 9）≤40% PASS，余量 701,688 / 1.40 点；postasm 增量 0；输出 .trv 逐字节一致 sha256 cb57862eaa761bc0fc8eee7e4e44f8a788a55e5bc8be8f1108401d0403c9d2be，VM 73,826,926,871 步 exit=0。T1 pp_free_state 在 parse 前释放 PP 宏状态（parse −928,134）；T2 释放 LBL_SEQ/PEND_UNDEF/FBLOCKS/TVO_OUT 容器（concat 增量 1.55M→677,637；TVO 行串逐行 free 因 guest 分配器 O(n²) 回退为保留行串）；T3 rec_view_drop_step 逐片回收 RECF slab + pg_alloc 增量/编码按需（postasm 增量 0），编码轮新增 RELAX_HIT 硬报错 exit(3)；T4 未启用。正常自编译 selfhost_heap 17/0 峰值 **15,945,453 = 31.72%**（旧 W5.1a 19,110,384=38.02%，−3,164,931 / −6.30 点；parsed 15,115,554=30.07%；483s）；W4.1 17/0（eager 锚定，peak 19,704,798=39.20%）；新增 w51b_postasm_reclaim 6/0（--red 12/0）；diffid 输入 53 / 基线接受 52 / 目标相同 52 不同 0 / 链接 4/4 / ASan+UBSan 0，自编译输入 1,237,910 B sha256 9c54643f0914321a…；hir_dual 1144/0、cpp_ir_dual 2057/0、cc_pp 89/0、trvo 36/0、hir_general 231/0、trampo 15/0、token_stream 8/0、pass_gate 7/0、selfhost_build PASS、selfhost_std_lock 217/0、L3 固定点 PASS（stage1/2 电池各 29/0，stage2 与 stage1 逐字节一致）。不改 HIR/ABI/产物格式/W4.1 常量；无新 RFC；开发期按极简门禁未重跑全量。",
+  "decision": "2026-12-22 用户 W5.1b 分期裁决：W5.1b-1 只读分解其他 14.7M→W5.1b-2 选靶设计→W5.1b-3 实现目标 ≤40%（分解证明不可达时记录理由采用 ≤44%）；T1–T3 实测 38.60% 达标，未用退路；不启动 W5.2/W5.3 直到 W5.1b 完成（现已解除阻塞）。",
+  "stage_status": {
+   "W5.1a": "完成（token 段 2 段=368,640 tryte ≤5M；全量 281/281 PASS）",
+   "W5.1b": "完成（T1/T2/T3；377K 峰值 19,404,756=38.60% ≤40%，余量 1.40 点；正常自编译 selfhost_heap 15,945,453=31.72%；产物逐字节一致）",
+   "W5.2": "解除阻塞待启动（W5.1b 已完成；顺序 W5.2→W5.3）",
+   "W5.3": "待 W5.2 后启动"
+  }
  }
  ]
 }

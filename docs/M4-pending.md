@@ -17,7 +17,7 @@
 **2026-12-22 用户裁决（W3.1/W3.4/W5.1 更新）**：
 - **W3.1 虚根 = 方案 A（cfront 式前缀虚根，A 子对象偏移 18）**；详细设计 `docs/arch/t2b3-vroot-layout.md`（红锁先行：test28/31 兼容；偏移 18 写死；与现有 TriRV C++ lowering ABI 对齐说明；不宣称为 Itanium C++ ABI）。
 - **W3.4 / RFC-M4-01 = 路径 B（延迟到 M5）**：**17 份带异常处理 TU 暂时豁免**（不在 X2 验收内、不删 RFC-M4-01 受理状态）；非异常先推进，顺序 **W3.3 → W3.6 → W3.7 → W3.8**；**M5 阶段实现 RFC-M4-01**。17 份异常 TU 仍保留在本清单「待做（M5）」栏，不隐没、不算销项。
-- **W5.1 范围收缩（W5-1 实测 50.86% 撞 50% 硬红线）**：不再「流式/池化底座」泛目标，而是 **token 段内存治理**；硬门 **377K 输入 token 段 15.67M → ≤5M、总峰值 ≤40%**；过不了不启动 W5.2/W5.3。W5.1 实现+实测（2026-12-22）：**W5.1a（token 段治理）完成**——token 段 **2 段=368,640 tryte ≤5M**、全量 281/281；**W5.1 整体不宣称完成**；**W5.1b（postasm 相位内存治理：`CG.RECF_SLABS` / prog / 标签表）为新批待做**——当前总峰值 **46.29%**（旧 50.86%，−4.57 点；距 48% 触发线 1.71 点），**W5.2/W5.3 阻塞于 W5.1b**。见 [`arch/w5.1-token-segment-recon.md`](arch/w5.1-token-segment-recon.md)、[`arch/w5.1b-postasm-inventory.md`](arch/w5.1b-postasm-inventory.md)。
+- **W5.1 范围收缩（W5-1 实测 50.86% 撞 50% 硬红线）**：W5.1 实现+实测（2026-12-22）：**W5.1a（token 段治理）完成**——token 段 **2 段=368,640 tryte ≤5M**、全量 281/281；**W5.1b-3（postasm 相位内存治理：`CG.RECF_SLABS` / prog / 标签表）完成**——T1/T2/T3 将 377K 总峰值从 46.29% 降至 **38.60% = 19,404,756 tryte ≤40%**（余量 1.40 点 / 701,688 tryte）；W5.2/W5.3 解除阻塞待启动。见 [`arch/w51b-postasm-result.md`](arch/w51b-postasm-result.md)、[`arch/w5.1-token-segment-recon.md`](arch/w5.1-token-segment-recon.md)、[`arch/w5.1b-postasm-inventory.md`](arch/w5.1b-postasm-inventory.md)。
 
 ## 图
 
