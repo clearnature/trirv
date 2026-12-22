@@ -16,8 +16,9 @@ W4.1 堆修 `3789331`）；`cc/hir.c` 含 W2.4-F4。盘点为只读，不改源�
 
 | 项 | 原始 grep | 去注释代码计数 | HIR 族（`hir_*`/`hr_*`/`hirl_*`） | 其余（parser / legacy / 声明） |
 |---|---:|---:|---:|---:|
-| `expr_type_adt(` | 226 | **225 次**（65 个归属函数） | **16 函数 / 61 次**（`hr_lower` 21、`hir_expr_tree` 15、`hir_expr_chain_lower` 4、`hir_assign_stmt_ok` 3、`hir_assign_val_ok` 3、其余 15） | **49 函数 / 164 次** |
-| AST `Node *`（排除 `HirNode *`） | 476（含注释） | **474 次**（`HirNode*` 另 128 次） | **33 函数 / 50 次** | **424 次**（含结构体字段 / 原型） |
+| `expr_type_adt(`（基线 `7748a06`） | 226 | **225 次**（65 个归属函数） | **16 函数 / 61 次**（`hr_lower` 21、`hir_expr_tree` 15、`hir_expr_chain_lower` 4、`hir_assign_stmt_ok` 3、`hir_assign_val_ok` 3、其余 15） | **49 函数 / 164 次** |
+| `expr_type_adt(`（①b 后 `3b3d0c1`） | — | **165 次** | **0 函数 / 0 次**（只读 `ast_node_ty`） | **164 次 + 预标注 `ast_annot_expr` 1 次** |
+| AST `Node *`（排除 `HirNode *`，基线） | 476（含注释） | **474 次**（`HirNode*` 另 128 次） | **33 函数 / 50 次** | **424 次**（含结构体字段 / 原型）；①b 新助手签名 +2 → 476 |
 
 更正前版口径：`expr_type_adt` 的「61」是次数不是函数数；`Node *` 前次只记了 266/359，漏计了大部分声明/字段。
 结论方向不变：
@@ -33,19 +34,21 @@ W4.1 堆修 `3789331`）；`cc/hir.c` 含 W2.4-F4。盘点为只读，不改源�
   HIR 前端准入/降低族的迁移设成只降不升棘轮；触碰 HIR ABI/IR 契约的改动单列 RFC。
 
 
-### ①b/①c 边界与后续迁移（不冒充完成）
+### ①b/①c 边界与迁移结果（2026-12-22 更新：①b 已完成）
 
 - **已锁**：HIR 发射器族（`hr_emit_const`..`hr_lower` 前，含 `hr_emit_*` / `hirl_sret_walk` / `hirl_mark_frames`）
   0 个 AST `Node*`、0 个 `expr_type_adt`，由 `tests/hir_backend_purity_lock.py` 钉住（`--red` 注入必报）。
-- **待迁移（AST→HIR 准入/降低边界，不属 legacy fallback）**：`expr_type_adt` 16 函数 / 61 次
-  （`hr_lower` 21、`hir_expr_tree` 15、`hir_expr_chain_lower` 4、`hir_assign_stmt_ok` 3、`hir_assign_val_ok` 3
-  及准入助手）；AST `Node*` 33 函数 / 50 次（`hr_lower` 4、`hir_tree_lower` 3、`hir_expr_tree` 4、
-  `hir_call_fast_ok` 3 等）。迁移前需把 AST 输入侧的类型推导改成显式 `Type*` 输入并做双轨逐字节对拍；
-  触碰 HIR ABI 的改动另立 RFC。
-- **剩余声明/legacy/parser**：`expr_type_adt` 49 函数 / 164 次、AST `Node*` 160 函数 / 424 次（含结构体字段/原型）；
-  legacy fallback 仍被 `TRV_HIR_EXPR=0` 与 107 个回退函数使用，不能先删。
-- **装载/函数容器**：`hirl_endfunc` / `gen_func_hir` 仍以 `Node*` 作为 `SYM.FNS` 函数容器接口（`hirl_endfunc`
-  2 处、`gen_func_hir` 签名 1 处、`LinkState` 队列 1 处）；不是表达式 AST 语义，待符号表 RFC 处理。
+- **①b 已完成（`3b3d0c1`）**：AST 预标注阶段 `ast_annot_stmt`/`ast_annot_expr` 在 `gen_func` 进入 HIR 准入前、
+  `CG.TY_ANNOT=1` 窗口内按块/switch/for 作用域填充既有 `Node.ty`；HIR 准入/降低 16 函数 61 次 `expr_type_adt`
+  全部改为只读 `ast_node_ty`（null/int 毒化边界保持）。不触碰 HIR ABI（无字段/节点/协议变化），故无需 RFC-M4-04。
+  锁 `tests/hir_type_annot_lock.py` 6/0（源码 0 残留 + HIR/旧路径样例逐字节 + `--red` 2 例）；回归 `hir_dual`
+  1144/0、`hir_general_c` 231/0（IR 2,210/2,326 = 95.0%）、`cpp_ir_dual` 2057/0、`x1_preflight` 513/513。
+  当前全文件代码 `expr_type_adt` 计数 225 → **165**（HIR 族 0；其余 legacy/parser 164 + 预标注阶段 1 个调用点）。
+- **①c 仍待迁移（不冒充完成）**：HIR 准入/降低边界 AST `Node*` 33 函数 / 50 次（`hr_lower` 4、`hir_tree_lower` 3、
+  `hir_expr_tree` 4、`hir_call_fast_ok` 3 等）；另 `hirl_endfunc` / `gen_func_hir` / `LinkState` 4 处 `Node*`
+  符号表容器接口。触碰 HIR ABI 或符号表需先立 RFC；legacy fallback 仍被 `TRV_HIR_EXPR=0` 与 107 回退函数使用。
+- **剩余声明/legacy/parser**：`expr_type_adt` 164 次（49 函数）+ 预标注 1 次；AST `Node*` 含新助手签名后 476 次
+  （基线 474；新增 2 个预标注签名参数），不能先删 legacy/parser。
 
 ## `CG.TY_ANNOT` memo 审计
 

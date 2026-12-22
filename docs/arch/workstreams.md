@@ -32,7 +32,7 @@
 
 | 工作线 | 内容 | 阶段 | 落点 | 状态 |
 |---|---|---|---|---|
-| **BASE 线** | 退可守底座（静默降级清单 + unsafe 块 + 措辞修正） | BASE-1 | M5 前段 | 未开工 |
+| **BASE 线** | 退可守底座（静默降级清单 + unsafe 块 + 措辞修正） | BASE-1 | M5 前段 | 进行中：A1 清单已落（`docs/arch/silent-miscompile-catalog.md`） |
 | **TSP 线** | TriRV Safe Profile（安全 Profile） | TSP-1 / TSP-2 / TSP-3 | M5 / M6 / M6 | 未开工 |
 | **KC 线** | 证明内核（mini-CIC + 三进制原生归约） | KC-1 探索 / KC-2 最小可行 | M5 / M6 | 未开工（仓内无内核代码，规格未写） |
 | **RF 线** | Rust 预留（接口文档化 + 契约冻结 + 前端探索） | RF-1 / RF-2 / RF-3 | M5 / M6 / M7+ | 未开工（五篇文档未写） |
@@ -68,7 +68,7 @@ M5、M6 的进度只按蓝图 §4.2 的对应行量，工作线的进度按各�
 
 内容（决策原文）：静默降级清单 + unsafe 块 + 措辞修正。
 
-- 细则未落文：三件事各自的清单、验收方式与「措辞修正」的范围在开工时定，本页不预支内容。
+- 2026-12-22 起 A1 已落 [`silent-miscompile-catalog.md`](silent-miscompile-catalog.md)；A2（unsafe 面 + 只减不增锁）与 A3（措辞修正）待开。
 - 仓内现状：「退可守底座」「unsafe 块」在落档前的仓内文档里 0 命中——是新术语。
 
 ### TSP 线：TriRV Safe Profile
