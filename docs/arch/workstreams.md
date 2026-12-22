@@ -32,10 +32,10 @@
 
 | 工作线 | 内容 | 阶段 | 落点 | 状态 |
 |---|---|---|---|---|
-| **BASE 线** | 退可守底座（静默降级清单 + unsafe 块 + 措辞修正） | BASE-1 | M5 前段 | 进行中：A1 清单已落（`docs/arch/silent-miscompile-catalog.md`） |
-| **TSP 线** | TriRV Safe Profile（安全 Profile） | TSP-1 / TSP-2 / TSP-3 | M5 / M6 / M6 | 未开工 |
-| **KC 线** | 证明内核（mini-CIC + 三进制原生归约） | KC-1 探索 / KC-2 最小可行 | M5 / M6 | 未开工（仓内无内核代码，规格未写） |
-| **RF 线** | Rust 预留（接口文档化 + 契约冻结 + 前端探索） | RF-1 / RF-2 / RF-3 | M5 / M6 / M7+ | 未开工（五篇文档未写） |
+| **BASE 线** | 退可守底座（静默降级清单 + unsafe 块 + 措辞修正） | BASE-1 | M5 前段 | 进行中：A1 清单已落（`docs/arch/silent-miscompile-catalog.md`）；A2/A3 待开 |
+| **TSP 线** | TriRV Safe Profile（安全 Profile） | TSP-1 / TSP-2 / TSP-3 | M5 / M6 / M6 | 进行中：TSP-1 盘点已落 [`tsp-1-ptr-array-ptr-inventory.md`](tsp-1-ptr-array-ptr-inventory.md)（2026-12-22，`b82b308`）；TSP-2/3 未开工 |
+| **KC 线** | 证明内核（mini-CIC + 三进制原生归约） | KC-1 探索 / KC-2 最小可行 | M5 / M6 | 进行中：KC 阶段 0 规格已落 [`m5-proof-kernel-spec.md`](m5-proof-kernel-spec.md)（2026-12-22，`b82b308`）；仓内无内核代码，KC-2 未开工 |
+| **RF 线** | Rust 预留（接口文档化 + 契约冻结 + 前端探索） | RF-1 / RF-2 / RF-3 | M5 / M6 / M7+ | 进行中：RF-1 五篇文档已落（2026-12-22，只文档化扩展点；见 §四 RF 线）；RF-2/3 未开工 |
 | **LLVM 线** | LLVM 调研 / 移植 | LLVM-1 调研 / LLVM-2 子集尝试 / LLVM-3 移植 | M5 / M6 / M7+ | 未启动（ADR-18：现在不启动） |
 
 决策原文：
@@ -82,6 +82,7 @@ M5、M6 的进度只按蓝图 §4.2 的对应行量，工作线的进度按各�
 分层（决策一的架构图）：L1 词法锁 ✅ │ L2 类型锁 ⏳ │ L3 运行时锁 ⏳——TSP 层 ← M5–M6 建。
 「TriRV Safe Profile / TSP」在落档前的仓内文档里 0 命中；三层锁各自所指的仓内实物在开工时对表
 （仓内已有的是实现标准词法锁 `tests/selfhost_std_lock.py`）。
+2026-12-22：阶段 1 盘点已落 [`tsp-1-ptr-array-ptr-inventory.md`](tsp-1-ptr-array-ptr-inventory.md)（`b82b308`，只读）；TSP-2/3 未开工。
 
 ### KC 线：证明内核
 
@@ -93,6 +94,7 @@ M5、M6 的进度只按蓝图 §4.2 的对应行量，工作线的进度按各�
 设计、五阶段路线（0 规格 → 1 极小可行 kernel → 2 三进制原语 → 3 编译期 pass → 4 可计算见证）、明确不做与落笔时核对过的
 仓内事实，见 [`../M5-pending.md`](../M5-pending.md) 的「极简证明内核」一节与蓝图 §4.2.1。**仓内没有内核代码**；
 主线（T2 虚表 / RTTI → X2 → W4 → M4 收官）优先，阶段 0（规格）排在 M4 之后。KC 线阶段与五阶段路线的对应在开工时对齐。
+2026-12-22：阶段 0 规格已落 [`m5-proof-kernel-spec.md`](m5-proof-kernel-spec.md)（`b82b308`，81 行）；仓内仍无内核代码。
 
 ### RF 线：Rust 预留（接口文档化 + 契约冻结 + 前端探索）
 
@@ -100,7 +102,7 @@ M5、M6 的进度只按蓝图 §4.2 的对应行量，工作线的进度按各�
 
 | 阶段 | 落点 | 内容 | 状态 |
 |---|---|---|---|
-| RF-1 接口预留 | M5 | 五篇文档（下表）；**只文档化扩展点**——不加任何 Rust 类型 / 节点 / 语法 | 未开工 |
+| RF-1 接口预留 | M5 | 五篇文档（下表）；**只文档化扩展点**——不加任何 Rust 类型 / 节点 / 语法 | **已落（2026-12-22）**：五篇文档见下表；无 Rust 代码/类型/节点；契约冻结仍归 RF-2 |
 | RF-2 契约冻结 | M6 | 契约表（下）；**契约冻结不是实现** | 未开工 |
 | RF-3 前端探索 | M7+ | Rust 前端：mrustc 移植，或自研子集（5–10 万行 C）；降级产物走 `--hir` 接入 | 未开工 |
 
@@ -109,19 +111,19 @@ M5、M6 的进度只按蓝图 §4.2 的对应行量，工作线的进度按各�
 | 预留位置 | 现状 | 对应 |
 |---|---|---|
 | Type ADT 扩展槽 | `cc/type.h` 的 `TypeKind` 33 个取值（`TY_VOID` … `TY_OPAQUE`）；既有约定 = 新种类接在末尾、既有数值不变；没有预留区间。`TY_REF` / `TY_GENERIC` / `TY_TRAIT`、生命周期标注槽位是**示意名，未加入** | 预留 1 |
-| HIR 节点扩展槽 | `cc/hir.h` 41 个节点枚举名（`HirOp` 20 含 `H_NONE` + `HirStmtOp` 21）；新节点走 RFC 流程（下一个空号 RFC-M4-04） | 预留 2 |
+| HIR 节点扩展槽 | `cc/hir.h` 41 个节点枚举名（`HirOp` 20 含 `H_NONE` + `HirStmtOp` 21）；新节点走 RFC 流程（`docs/rfc/README.md` 下一个空号，现登记到 RFC-M4-04 草案） | 预留 2 |
 | ABI 扩展条款 | STD-TRV-ABI-01 现有条款不变；胖指针 / enum 布局 / `dyn Trait` / panic 出口 M7+ 才加 | 预留 3 |
 | `--hir` 接入点 | `trirv_cc --hir` 读 HIR 1 文本格式（RFC-M4-02 输入边界）——独立前端的降级产物从这里接进共享后端 | 预留 4 |
 
-**RF-1 的五篇文档（提纲待写；每篇写明「不做 / 要做（文档）」）**
+**RF-1 的五篇文档（2026-12-22 已落；每篇写明「不做 / 要做（文档）」，均为只文档化）**
 
 | # | 文档 | 要文档化的东西 |
 |---|---|---|
-| 预留 1 | `docs/arch/type-adt-extensibility.md` | Type ADT 扩展点：新种类怎么加（接在末尾、既有数值不变）；预留的类型种类与生命周期标注槽位将落在哪里 |
-| 预留 2 | `docs/arch/hir-node-extensibility.md` | HIR 节点扩展点：新节点走 RFC-M4-0x 的流程、校验器各层的改动面 |
-| 预留 3 | `docs/arch/STD-TRV-ABI-01-extensibility.md` | ABI 扩展条款：怎么加、走什么程序（条款本身 M7+ 才加） |
-| 预留 4 | `docs/arch/hir-frontend-interface.md` | `--hir` 接入点：独立前端怎么把降级产物接进共享后端 |
-| 预留 5 | `docs/arch/rust-frontend-feasibility.md` | `HirModule` 接口文档化（`HirModule` / `HirFunction` / `HirObject` / `HirNode`——仓内没有 `HirExpr` / `HirStmt`）+ 只读调研（≤200 行）：mrustc 移植可行性、Aeneas / Charon 借鉴、自研工作量估算 |
+| 预留 1 | [`type-adt-extensibility.md`](type-adt-extensibility.md) | Type ADT 扩展点：新种类怎么加（接在末尾、既有数值不变）；预留的类型种类与生命周期标注槽位将落在哪里 |
+| 预留 2 | [`hir-node-extensibility.md`](hir-node-extensibility.md) | HIR 节点扩展点：新节点走 RFC-M4-0x 的流程、校验器各层的改动面 |
+| 预留 3 | [`STD-TRV-ABI-01-extensibility.md`](STD-TRV-ABI-01-extensibility.md) | ABI 扩展条款：怎么加、走什么程序（条款本身 M7+ 才加） |
+| 预留 4 | [`hir-frontend-interface.md`](hir-frontend-interface.md) | `--hir` 接入点：独立前端怎么把降级产物接进共享后端 |
+| 预留 5 | [`rust-frontend-feasibility.md`](rust-frontend-feasibility.md) | `HirModule` 接口文档化（`HirModule` / `HirFunction` / `HirObject` / `HirNode`——仓内没有 `HirExpr` / `HirStmt`）+ 只读调研（≤200 行）：mrustc 移植可行性、Aeneas / Charon 借鉴、自研工作量估算 |
 
 提纲里点名的验收要求（各自的执行时机在提纲里写明）：独立前端锁（如 `tests/rust_ir_dual.py`）、三面锁、三列链接探针、
 Golden 130 条降级 C 逐字节不变。
