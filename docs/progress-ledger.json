@@ -6436,6 +6436,25 @@
   "scope": "W2.3 默认开闸 + 7 类兼容回退；3865748..e4fa42c origin/cpp-frontend"
  },
  "decision": "用户 2026-12-22 裁决：S17 完成后推进 W2.3 默认开闸（默认 on，保留 TRV_HIR_EXPR=0 逃生舱）；全量 C 246+ 套 0 FAIL + cc.c S0→S3 固定点 + 堆实测 + 账本/文档/推送；W2.3 后 W2.4；并行 W4.2/W4.3/W3 卡点材料；W2.3 后继续 W2.2 剩余 105。"
+ },
+  {
+  "batch": "W2.4 M3 尾账批（2026-12-22）：F4/F5 + G-M3-1 + ③a/③b/③c + TRVO 局部标签（转发 _X/用户 goto 标签）修复",
+  "commit": "162477f（当前修复）；前序 4c7e45b / 7748a06 / b82b308 / d9050cd / a919c89 / b9e4c92",
+  "src_sha256_16": "c0ab6df37d14e97e",
+  "lines": 21625,
+  "ratchet": {
+   "ty_decl": 15,
+   "bridge": 0,
+   "ty_helper": 8,
+   "ty_strcmp": 0,
+   "ty_strchr": 15
+  },
+  "heap_peak_tryte": 19570050,
+  "heap_note": "全量门禁（7748a06，隔离 worktree push_w24）selfhost_heap 17/0 实测峰值 19,570,050 = 38.94%（容量 50,266,112；<60% 红线）；W4.1 16/0。最终 162477f 因 TRVO 标签修复仅增 ~99 行，待重跑全量确认终值。",
+  "full_gate": {
+   "when": "首拍 272/277 PASS（2026-12-22，隔离 worktree push_w24，854.8s）；5 FAIL 已定位：TRVO 局部标签/用户标签迁移（162477f）、std_lock 账本旧（本笔更新），待重跑"
+  },
+  "decision": "用户 2026-12-22 裁决：W2.4 尾账清零（F4 类型关口、F5 ABI 记账、G-M3-1 Pass 前置/后置校验、③a/③b 槽 walker 合遍、③c emitf 收口、①b/①c 发射器纯度锁）；全量失败必须根因修复，不以 ignored-return 掩盖。"
  }
  ]
 }

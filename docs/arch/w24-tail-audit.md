@@ -71,6 +71,12 @@ W4.1 堆修 `3789331`）；`cc/hir.c` 含 W2.4-F4。盘点为只读，不改源�
 - **③c 0.4% emitf 已收口**：10 处 `emitf("JALR ...")` / `emitf("LIT%d ...")` 全转 `emit_jalr0`/`emit_tlit`
   直发 typed record（显式 `TY_SRC_NA`，与文本路逐字段同构），`emitf` 函数退役；`tests/emitf_text_lock.py` 5/0；
   旧/新编译器对 `__builtin_tri_lit` + 间接调用样例 `.trvo`/`.trv` 逐字节相同。
+- **G-M3-1 首拍全量暴露的 TRVO 标签缺陷（162477f 根修）**：全量门禁 272/277，5 FAIL 中 4 个为 TRVO 链接类：
+  (a) 转发闭包再导入时 `_X<n>_<m>` 局部标签未再次换前缀，与本次函数的 `_X<seq>_<n>` 撞名；
+  (b) 用户源 `goto` 标签（musl memccpy/stpncpy 的 `tail:`）按单元链接时未改名，tail S2 报同一标签定义两次。
+  修在 `tvo_relabel` 增加 `_X` 重前缀与 `tvo_ulabel_rename`（预扫本单元 LINE 用户标签，只改定义与分支/JAL zero 目标，
+  不碰 `&` 取址与 `rak` 调用）；1 个为账本过期（补 ledger 后 std_lock 217/0）。这些是 gate 强制前被 ignored-return
+  掩盖的既有缺陷，不是本轮语义回归。
 - **③a/③b 已收口（2026-12-22 后批）**：两个独立函数 `farith_slot_walk` / `sret_slot_walk` 撤除，未改名保留：
   - ③a：节点判据搬进 `float_slot_node_need`，由既有 `collect_fn_consts` 唯一 AST 遍调用（VLA 维度以
     `collect_consts=0` 只扫槽需求、不收集常量），`gen_func` 的 `fspill` 由该遍返回值决定；`fslot` 与常量收集
