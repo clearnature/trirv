@@ -204,17 +204,20 @@ int hir_conv_classify(Type *from, Type *to, int ctx) {
     return H_CONV_NONE;
 }
 
-/* ---- 类型关口：T0a 最小真实现（RFC-M4-02 首批；T1–T5/T9/T10）。
- * 良型返回 0；有违规返回违规条数（>0），诊断经回调写出。完整 T6–T8/T11/T12 归 M3-10 F4。
- * 判据（typed-hir.md §五 最小集）：
+/* ---- 类型关口：T1–T12（W2.4-F4 补齐 T6/T7/T8/T12；T11 帧槽校验在 cc/cc.c 独立实现）。
+ * 判据（typed-hir.md §五）：
  *   T1 值节点 ty 非空且不是 TY_ERROR/TY_ARRAY/TY_FUNC（不完整聚合体拒绝）；void 只许是
- *      H_CALL 的结果类型（弃值调用，C 前端把它放在 H_S_EVAL 之下），其余值节点带 void 仍违规；
+ *      H_CALL 的结果类型（C 前端把它放在 H_S_EVAL 之下），其余值节点带 void 仍违规；
  *   T2 H_BIN 两操作数同为整数且同 kind（移位右操作数只需是整数；sub<0 是发射器私下标记不查）；
  *   T3 H_FBIN/H_FCMP 两操作数同为浮点；
  *   T4 H_ICMP 两操作数同型（整数或指针），结果类型为 int；
  *   T5 H_CONV 经 hir_conv_classify 判合法；sub==NONE 时分类结果必须是 NONE；
- *   T9 H_S_IF/H_S_LOOP/H_S_BRANCH/H_S_SWITCH 条件为整数标量；H_S_RETURN 与返回类型兼容；
- *   T10 H_S_LABEL 定义唯一、H_S_JUMP/H_S_BRANCH 引用可解析。 */
+ *   T6 H_LOAD/H_S_STORE 地址为指针（H_S_STORE 的 H_LOCAL 槽左值按对象类型），对象取值类型与宽度合法；
+ *   T7 H_CALL 签名已知时实参个数/类型逐项相符，变参额外实参须已做缺省实参提升；
+ *   T8 H_CALL 聚合返回的 sret_buf 非空时须为 H_FRAME 且槽类型等于返回类型（装载器在 verify 后填缓冲）；
+ *   T9 H_S_IF/H_S_LOOP/H_S_BRANCH 条件为整数标量；H_S_RETURN 与返回类型兼容；
+ *   T10 标签定义唯一、引用可解析；
+ *   T12 H_CONST 在 ty 值域内（整数 45-trit/char/tint2 边界，浮点为合法 TF45 raw）。 */
 typedef struct HvCtx {
     const HirFunction *fn;
     HirDiag *dg;
@@ -284,6 +287,143 @@ static int hv_same_any_pair(Type *a, Type *b) {
         && (hir_is_int_kind(type_kind(a)) || type_kind(a) == TY_PTR);
 }
 
+/* F4（W2.4）：T6/T7/T8/T12 判据助手。常量值以 HirWord 的 hi/lo（2^64 拆分）表示；
+ * 目标字域：无符号 45-trit = 3^45-1，有符号 ±(3^45-1)/2；char 1 tryte = 243，__tint2 = 3^20。 */
+static int hv_word_abs_le(const HirWord *w, unsigned long long hi, unsigned long long lo) {
+    if (!w) return 0;
+    if (w->hi < hi) return 1;
+    return w->hi == hi && w->lo <= lo;
+}
+static int hv_word_u45_ok(const HirWord *w) {
+    return w && !w->neg && hv_word_abs_le(w, 160ULL, 2833654757305440082ULL);
+}
+static int hv_word_s45_ok(const HirWord *w) {
+    return w && hv_word_abs_le(w, 80ULL, 1416827378652720041ULL);
+}
+static int hv_const_ok(const HirNode *n) {
+    Type *t = n->ty;
+    const HirWord *w = &n->u.w;
+    if (!t || !w) return 0;
+    switch (type_kind(t)) {
+    case TY_BOOL:
+        return !w->neg && w->hi == 0 && w->lo <= 1;
+    case TY_CHAR: case TY_UCHAR: case TY_TBOOL:
+        return !w->neg && w->hi == 0 && w->lo <= 242;
+    case TY_SCHAR:
+        return hv_word_abs_le(w, 0, 121);
+    case TY_TINT2:
+        return hv_word_abs_le(w, 0, 1743392200ULL);
+    case TY_TINT:
+        return !w->neg && w->hi == 0 && w->lo <= 2;
+    case TY_SHORT: case TY_USHORT: case TY_INT: case TY_UINT:
+    case TY_LONG: case TY_ULONG: case TY_LLONG: case TY_ULLONG:
+    case TY_ENUM:
+        return (type_kind(t) == TY_USHORT || type_kind(t) == TY_UINT
+                || type_kind(t) == TY_ULONG || type_kind(t) == TY_ULLONG)
+            ? hv_word_u45_ok(w) : hv_word_s45_ok(w);
+    case TY_FLOAT: case TY_DOUBLE: case TY_LDOUBLE:
+        return hv_word_u45_ok(w);   /* 浮点常量存 TF45 raw（非负 45-trit 位型） */
+    case TY_PTR:
+        return !w->neg && w->hi == 0 && w->lo == 0;   /* HIR 指针常量只允许空指针 0 */
+    case TY_BITINT:
+        return hv_word_u45_ok(w) || hv_word_s45_ok(w);
+    default:
+        return 0;
+    }
+}
+static int hv_ptr_to_ty_ok(Type *pt, Type *want) {
+    Type *base;
+    if (!pt || type_kind(pt) != TY_PTR) return 0;
+    base = type_base(pt);
+    if (!base || !hv_val_ty_ok(base)) return 0;
+    if (!want || !hv_val_ty_ok(want)) return 0;
+    /* H_LOAD 读取的是标量/字宽对象；聚合体整体搬运走 H_S_COPY。地址基类型允许
+     * 指针 pun/基类首字段视图（X1 的 vptr 访问用 ptr(B) 载 ptr(A_v)），宽度由 ty 决定。 */
+    if (type_kind(want) == TY_STRUCT || type_kind(want) == TY_UNION) return 0;
+    return type_size(want) > 0;
+}
+static Type *hv_store_addr_ty(const HirNode *n) {
+    if (!n || !n->a || !n->a->ty) return NULL;
+    if (n->sub == 1)   /* sub=1：地址是解引用后的指针值（对象=Pointee） */
+        return type_kind(n->a->ty) == TY_PTR ? type_base(n->a->ty) : NULL;
+    if (n->a->op == H_LOCAL) return n->a->ty;   /* H_LOCAL 槽左值按对象类型记 */
+    if (type_kind(n->a->ty) == TY_PTR) return type_base(n->a->ty);
+    return NULL;
+}
+static int hv_store_value_ok(Type *obj, const HirNode *b) {
+    TypeKind ok, bk;
+    if (!obj || !b || !b->ty || !hv_val_ty_ok(b->ty)) return 0;
+    ok = type_kind(obj);
+    bk = type_kind(b->ty);
+    if (ok == TY_PTR) {
+        if (bk == TY_PTR) return 1;   /* 指针同宽；void* 与对象指针隐式互换 */
+        /* HIR 生产者不物化 int 0 → 指针的空指针转换；零整数常量放行 */
+        return b->op == H_CONST && hir_is_int_kind(bk)
+            && !b->u.w.neg && b->u.w.hi == 0 && b->u.w.lo == 0;
+    }
+    if (bk == TY_PTR)
+        return hir_is_int_kind(ok) && type_size(obj) == type_size(b->ty);   /* 逻辑结果/指针字存进整型槽（同宽） */
+    if (hir_is_int_kind(ok) && hir_is_int_kind(bk)) return 1;       /* char/short/int 存储按槽宽窄化 */
+    if (hir_is_float_kind(ok) && hir_is_float_kind(bk)) return 1;
+    return type_compatible(obj, b->ty);
+}
+static int hv_promoted_ty(Type *t) {
+    if (!t) return 0;
+    switch (type_kind(t)) {
+    case TY_BOOL: case TY_TBOOL: case TY_CHAR: case TY_SCHAR: case TY_UCHAR:
+    case TY_SHORT: case TY_USHORT: case TY_ENUM:
+        return 0;   /* 变参额外实参须已做缺省实参提升 */
+    default:
+        return 1;
+    }
+}
+static void hv_call_check(const HirNode *n, HvCtx *c) {
+    HirCall *call = n->u.call;
+    Type *rt;
+    int i, np, va;
+    if (!call) {
+        hv_bad(c, "T7 H_CALL 缺 call 信息");
+        return;
+    }
+    rt = call->fty ? type_ret(call->fty) : n->ty;
+    if (call->fty) {
+        if (type_kind(call->fty) != TY_FUNC) {
+            hv_bad(c, "T7 H_CALL fty 不是函数类型");
+        } else {
+            np = type_nparams(call->fty);
+            va = type_variadic(call->fty);
+            if (call->nargs < 0 || call->nargs < np || (!va && call->nargs != np))
+                hv_bad(c, "T7 H_CALL 实参个数与签名不符");
+            else {
+                for (i = 0; i < call->nargs; i++) {
+                    Type *at = (call->args && call->args[i]) ? call->args[i]->ty : NULL;
+                    if (i < np) {
+                        Type *pt = type_param(call->fty, i);
+                        if (!at || !pt || !type_compatible(at, pt))
+                            hv_bad(c, "T7 H_CALL 实参类型与形参不符");
+                    } else if (!hv_promoted_ty(at)) {
+                        hv_bad(c, "T7 H_CALL 变参额外实参未做缺省提升");
+                    }
+                }
+            }
+        }
+    }
+    if (call->sret_buf) {
+        int isrec = rt && (type_kind(rt) == TY_STRUCT || type_kind(rt) == TY_UNION);
+        HirNode *sb = call->sret_buf;
+        if (!isrec) {
+            hv_bad(c, "T8 H_CALL 非聚合返回不得带 sret_buf");
+        } else if (sb->op != H_FRAME) {
+            hv_bad(c, "T8 H_CALL sret_buf 须为 H_FRAME");
+        } else if (!c->fn || sb->u.slot < 0 || sb->u.slot >= c->fn->nslots) {
+            hv_bad(c, "T8 H_CALL sret_buf 槽号越界");
+        } else if (!c->fn->slots[sb->u.slot].ty
+                   || !type_compatible(c->fn->slots[sb->u.slot].ty, rt)) {
+            hv_bad(c, "T8 H_CALL sret_buf 槽类型与返回类型不符");
+        }
+    }
+}
+
 static void hv_walk(const HirNode *n, HvCtx *c, int depth) {
     int op;
     if (!n) return;
@@ -320,6 +460,13 @@ static void hv_walk(const HirNode *n, HvCtx *c, int depth) {
                 hv_bad(c, "T5 H_CONV 转换对不合法");
             else if (n->sub == H_CONV_NONE && ck != H_CONV_NONE)
                 hv_bad(c, "T5 H_CONV sub=NONE 但表示不同");
+        } else if (op == H_LOAD) {
+            if (!n->a || !hv_ptr_to_ty_ok(n->a->ty, n->ty))
+                hv_bad(c, "T6 H_LOAD 地址须为指针且指向类型/宽度合法");
+        } else if (op == H_CALL) {
+            hv_call_check(n, c);
+        } else if (op == H_CONST) {
+            if (!hv_const_ok(n)) hv_bad(c, "T12 常量不在 ty 值域内");
         } else if (op == H_INCDEC) {
             /* RFC-M4-03：值位置 ++/--——左值须为可寻址地址形态，前/后置与步长越域即拒 */
             if (!n->a || (n->a->op != H_LOCAL && n->a->op != H_SYM && n->a->op != H_MEMBER))
@@ -375,6 +522,18 @@ static void hv_walk(const HirNode *n, HvCtx *c, int depth) {
             }
         }
         break;
+    case H_S_STORE: {
+        Type *obj = hv_store_addr_ty(n);
+        if (!obj || !hv_val_ty_ok(obj) || type_size(obj) == 0)
+            hv_bad(c, "T6 H_S_STORE 地址须为指针且对象类型可取值");
+        else {
+            if (!hv_store_value_ok(obj, n->b))
+                hv_bad(c, "T6 H_S_STORE 值类型与地址对象类型不符");
+            if (n->ty && !type_compatible(n->ty, obj))
+                hv_bad(c, "T6 H_S_STORE ty 与地址对象类型不符");
+        }
+        break;
+    }
     case H_S_LABEL: {
         int i, dup = 0;
         for (i = 0; i < c->nlab; i++)

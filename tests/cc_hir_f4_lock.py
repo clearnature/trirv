@@ -72,10 +72,16 @@ int main(void) {
     ld = hir_load(hc, it, 0, badaddr);
     fn.body = hir_stmt(hc, H_S_EVAL, ld, NULL, NULL);
     ok &= has("T6_load_bad_addr", hir_verify(&fn, NULL), 1);
-    /* T6: load width/type mismatch (ptr(double) -> int) */
-    ld = hir_load(hc, it, 0, frame_d);
-    fn.body = hir_stmt(hc, H_S_EVAL, ld, NULL, NULL);
-    ok &= has("T6_load_bad_ty", hir_verify(&fn, NULL), 1);
+    /* T6: load width/type mismatch (aggregate load is H_S_COPY territory) */
+    {
+        TypeField bf[1];
+        Type *bst;
+        bf[0].name = "x"; bf[0].type = it; bf[0].offset = 0; bf[0].bit_pos = 0; bf[0].bit_size = 0;
+        bst = type_struct(ty, "BX", 0, bf, 1, 1);
+        ld = hir_load(hc, bst, 0, frame);
+        fn.body = hir_stmt(hc, H_S_EVAL, ld, NULL, NULL);
+        ok &= has("T6_load_bad_ty", hir_verify(&fn, NULL), 1);
+    }
 
     /* T6: valid store via pointer */
     stn = hir_stmt(hc, H_S_STORE, frame, val, NULL);
