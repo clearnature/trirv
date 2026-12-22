@@ -1,5 +1,7 @@
 # W2.4 M3 尾账盘点（2026-12-22）
 
+> 用户 2026-12-22 点名的 `w24-removal-inventory.md` 确认版见 [`w24-removal-inventory.md`](w24-removal-inventory.md)（以本页为源，含 1b/1c/3a/3b/3c/⑤/⑥ 已完成状态核对）。
+
 基线：`cc/cc.c` 21,501 行 / 1,173,094 字节 / sha16 `b984d2260397f650`（W2.3 默认开闸 `e4fa42c` +
 W4.1 堆修 `3789331`）；`cc/hir.c` 含 W2.4-F4。盘点为只读，不改源码。
 

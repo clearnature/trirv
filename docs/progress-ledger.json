@@ -6559,7 +6559,7 @@
   "decision": "2026-12-22 用户批准 RFC-M4-04：仅 cc/cc.c 内部统一 SYM.FNS 为 SymFn 表+访问器；hirl_endfunc 不再伪造 N_FUNC/N_BLOCK；gen_func_hir 直接吃 HirlRec；HirlRec.fnode 删除；准入/降低 30 函数/42 次+6 原型保留并逐条注释理由，hir_ast_boundary_lock 只减不增；不改 ABI 是承诺，发现需要改须另立 RFC。"
  },
  {
-  "batch": "W5.1（2026-12-22）：token 段内存治理——按需/流式 lex（lazy lex_more + tok_at）",
+  "batch": "W5.1a（2026-12-22）：token 段内存治理——按需/流式 lex（lazy lex_more + tok_at）；W5.1b 待做",
   "commit": "fd9325a（W5.1 实现）；363556e（W4.1 探针 eager 锚定）；本笔（终验/文档收口）",
   "src_sha256_16": "9aaa59760007124b",
   "lines": 21880,
@@ -6590,7 +6590,13 @@
    "time": "2026-12-22 14:41:36 +0800",
    "scope": "7617e8b..c832519 origin/cpp-frontend：W5.1 lazy lex 实现 + W4.1 探针适配 + token/总峰值实测与段 51"
   },
-  "decision": "2026-12-22 用户裁决 W5.1 范围收缩为 token 段内存治理；硬门 token 15.67M→≤5M、总峰值→≤40%；过不了不启动 W5.2/W5.3。本批 token 判据达标（2 段=368,640 tryte），总峰值未达标（46.29% > 40%），不宣称 W5.1 完成、不启动 W5.2/W5.3，待用户裁决是否扩围（postasm/记录/prog）或调整验收口径。"
+  "decision": "2026-12-22 用户分期裁决：W5.1 原硬门拆两层——token 段 ≤5M 是 W5.1a 判据（已达成：2 段=368,640 tryte，全量 281/281、diffid 52/52+4/4 ASan0）；W5.1 整体不宣称完成（原「流式/池化底座」目标未实现）；W5.1b 新批待做 = postasm 相位内存治理（CG.RECF_SLABS 334,134 条 / assemble_all prog / 标签表；当前 377K 总峰值 23,269,869=46.29%，距 48% 触发线 1.71 点、48.5% 暂停带 2.21 点、50% 红线 3.71 点）；W5.2/W5.3 阻塞于 W5.1b，先后置顺序 W5.1b→W5.2→W5.3。",
+  "stage_status": {
+   "W5.1a": "完成（token 段 2 段=368,640 tryte ≤5M；全量 281/281 PASS；diffid 52/52+4/4 ASan0）",
+   "W5.1b": "待做（postasm 相位内存治理；当前总峰值 46.29% 距 48% 触发线 1.71 点）",
+   "W5.2": "阻塞于 W5.1b",
+   "W5.3": "阻塞于 W5.2"
+  }
  }
  ]
 }

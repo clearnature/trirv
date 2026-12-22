@@ -12,13 +12,15 @@ VM 自编译；不碰仓库源码）：
     （访问入口的逐点锁在 tests/selfhost_std_lock.py L15。）
 
 W5.1 口径（2026-12-22）：默认按需 lex 使「降低点」的 brk 高水位下移（token 段不再预分配），
-判据 E 的 3^13 锚定按原 W4.1 eager 基线表达。本锁只在插桩 scratch 的 lex 初始化后强制
-`lex_more(-1)`（不改仓库源码、不改默认路径），保持「降低点之后增长」对 prog/标签细块视图的
-回归敏感；默认 lazy 路径由 selfhost_heap（峰值）+ w51_token_stream 守。
+判据 E 的 3^13 锚定按原 W4.1 eager 基线表达。**强制 eager 是为了保持 W4.1 判据 E 的原锚定口径（不是 lazy lex 没生效）**：
+本锁只在插桩 scratch 的 `lex(src); LEX.IPOS=0;` 后注入一次 `lex_more(-1)`（不改仓库源码、不改默认路径），
+使「降低点之后增长」继续对 prog/标签细块视图的回归敏感；默认 lazy 路径的堆峰值由 `selfhost_heap` 守，
+token 段由 `w51_token_stream` 守。
 
-用法：python3 tests/w41_streaming_memory.py [--src-root DIR] [--tag NAME]
+用法：python3 tests/w41_streaming_memory.py [--src-root DIR] [--tag NAME] [--red]
   --src-root DIR  被测源码树根（默认仓库根）。变体树须在仓库内；草稿落变体树自己的 tmp/。
   --tag NAME      草稿目录后缀：tmp/w41_streaming_<NAME>，多个变体并行时互不干扰。
+  --red           只跑探针红自证（不跑 VM）：锚点缺失、注入被删/移位、理由注释缺失都必须报出。
 """
 import argparse
 import os
@@ -42,6 +44,9 @@ END_MARK = _sh.END_MARK
 LOWER_MARK = "    for(int i=0;i<SYM.NGLOB;i++) SYM.GLOBS[i].init=NULL;\n"
 GROWTH_MAX = 3 ** 13              # 1,594,323 tryte（约 3.2 点）
 PEAK_PCT = 45.0                   # W4.1 验收线（%）
+EAGER_ANCHOR = "        LEX.IPOS=0;\n"
+EAGER_INJECT = "        lex_more(-1);   /* W4.1 探针 W5.1 eager 基线 */\n"
+EAGER_REASON = "强制 eager 是为了保持 W4.1 判据 E 的原锚定口径（不是 lazy lex 没生效）"
 
 
 def within_growth(growth):
@@ -63,12 +68,33 @@ def instrument(src):
     s = s.replace(MAIN_OPEN, DECL + MAIN_OPEN + '    fprintf(stderr,"TRVHEAP base %d\\n",brk(0));\n')
     s = s.replace(LOWER_MARK, LOWER_MARK + '    fprintf(stderr,"TRVHEAP lowered %d\\n",brk(0));\n')
     s = s.replace(END_MARK, END_MARK + '        fprintf(stderr,"TRVHEAP compiled %d\\n",brk(0));\n')
-    # W5.1 隔离：判据 E 保持原 eager 基线锚定；scratch 中先 eager 再进入 parse。
-    eager_anchor = "        LEX.IPOS=0;\n"
-    if s.count(eager_anchor) != 1:
-        raise SystemExit("W4.1 eager 锚点失效（LEX.IPOS=0 命中 %d）" % s.count(eager_anchor))
-    s = s.replace(eager_anchor, eager_anchor + "        lex_more(-1);   /* W4.1 探针 W5.1 eager 基线 */\n", 1)
+    # W5.1 隔离：强制 eager 是为了保持 W4.1 判据 E 的原锚定口径（不是 lazy lex 没生效）；
+    # scratch 中先 eager 再进入 parse；默认路径不受此注入影响（见 w51_token_stream）。
+    if s.count(EAGER_ANCHOR) != 1:
+        raise SystemExit("W4.1 eager 锚点失效（LEX.IPOS=0 命中 %d）" % s.count(EAGER_ANCHOR))
+    s = s.replace(EAGER_ANCHOR, EAGER_ANCHOR + EAGER_INJECT, 1)
     return s
+
+
+def eager_probe_problems(src, text):
+    """红自证/常态共用的探针口径检查：必须唯一注入在 lex(src) 与 parse_program() 之间。"""
+    probs = []
+    if src.count(EAGER_ANCHOR) != 1:
+        probs.append("源里 LEX.IPOS=0 锚点不唯一（%d）" % src.count(EAGER_ANCHOR))
+    if text.count(EAGER_INJECT) != 1:
+        probs.append("instrumented 文本 eager 注入数=%d（应 1）" % text.count(EAGER_INJECT))
+    i = text.find(EAGER_INJECT)
+    a = text.find("        lex(src);")
+    p = text.find("        parse_program();\n")
+    if i < 0 or a < 0 or p < 0 or not (a < i < p):
+        probs.append("eager 注入不在 lex(src) 与 parse_program() 之间（i=%d a=%d p=%d）" % (i, a, p))
+    if EAGER_ANCHOR + EAGER_INJECT not in text:
+        probs.append("eager 注入未紧跟 LEX.IPOS=0 锚点")
+    return probs
+
+
+def eager_rationale_ok(doc_text):
+    return EAGER_REASON in (doc_text or "")
 
 
 def chunk_view_static(cc_text):
@@ -106,6 +132,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="W4.1 细块视图行为锁（判据 E + 峰值验收 + 结构）")
     ap.add_argument("--src-root", default=None, help="被测源码树根（默认仓库根）；变体树须在仓库内")
     ap.add_argument("--tag", default="", help="草稿目录后缀：tmp/w41_streaming_<TAG>")
+    ap.add_argument("--red", action="store_true", help="只跑 eager 探针红自证（不跑 VM）")
     a = ap.parse_args(argv)
     tree = os.path.realpath(a.src_root) if a.src_root else ROOT
     entry = os.path.join(tree, "cc", "cc.c")
@@ -121,13 +148,43 @@ def main(argv=None):
     check("C 细块视图在位：PG_SLOTS / LT_SLOTS == 729（3^6）各定义一次、PGW 宏与 lt_at 各定义一次",
           not miss, "; ".join(miss))
 
+    text = instrument(cc_text)
+    eprobs = eager_probe_problems(cc_text, text)
+    check("C W5.1 eager 探针锚定：注入唯一且在 lex(src)/parse_program 之间、理由注释在位（强制 eager 为原锚定口径，不是 lazy 未生效）",
+          not eprobs and eager_rationale_ok(__doc__), "; ".join(eprobs) or "理由注释缺失")
+
+    if a.red:
+        r_ok = r_bad = 0
+        def rcheck(tag, cond, detail=""):
+            nonlocal r_ok, r_bad
+            if cond:
+                r_ok += 1; print("PASS R %s" % tag)
+            else:
+                r_bad += 1; print("FAIL R %s: %s" % (tag, str(detail)[-300:]))
+        mut_anchor = cc_text.replace(EAGER_ANCHOR, "", 1)
+        caught = False
+        try:
+            instrument(mut_anchor)
+        except SystemExit:
+            caught = True
+        rcheck("删 LEX.IPOS=0 锚点 → instrument 必硬失败", caught)
+        mut_del = text.replace(EAGER_INJECT, "", 1)
+        p_del = eager_probe_problems(cc_text, mut_del)
+        rcheck("删 scratch eager 注入 → 注入检查必报", any("注入数" in x or "不在" in x for x in p_del), p_del)
+        mut_move = text.replace(EAGER_INJECT, "", 1).replace("        lex(src);", EAGER_INJECT + "        lex(src);", 1)
+        p_move = eager_probe_problems(cc_text, mut_move)
+        rcheck("把 eager 注入移到 lex(src) 之前 → 注入检查必报", any("不在" in x for x in p_move), p_move)
+        rcheck("删理由注释 → 口径检查必报", not eager_rationale_ok(__doc__.replace(EAGER_REASON, "")))
+        rcheck("正样本零误报（原样通过）", not eprobs and eager_rationale_ok(__doc__), eprobs)
+        print("W4.1 eager red 自证：%d PASS / %d FAIL" % (r_ok, r_bad))
+        return 0 if r_bad == 0 else 1
+
     heap_base, heap_top = _sh.vm_heap_constants()
     capacity = heap_top - heap_base
     d = scratch_dir(tree, a.tag)
     srcdir = os.path.join(d, "src")
     shutil.rmtree(srcdir, ignore_errors=True)
     os.makedirs(srcdir)
-    text = instrument(cc_text)
     check("D 插桩恰好三处（base / lowered / compiled），brk 声明一处",
           text.count("TRVHEAP") == 3 and text.count(DECL) == 1 and text.count(MAIN_OPEN) == 1,
           (text.count("TRVHEAP"), text.count(DECL)))

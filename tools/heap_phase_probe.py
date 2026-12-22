@@ -94,10 +94,16 @@ ANCHORS = [
     ("end", "        int rc=write_trv2(argv[2],prog,n);\n", "after"),
 ]
 CNT = ('fprintf(stderr,"[PH] __NAME__ line=%d brk=%d fn=%d glob=%d str=%d rec=%d blk=%d ext=%d/%d'
-       ' seg=%d/%d maxhole=%lld freesum=%lld\\n",'
+       ' seg=%d/%d recf=%d/%d/%d pg=%d lab=%d/%d/%d/%d lh=%d/%d/%d/%d atom=%d/%d/%d raw=%d/%d'
+       ' lblseq=%d/%d sym=%d/%d/%d/%d occ=%d/%d maxhole=%lld freesum=%lld\\n",'
        '__LINE__,brk(0),SYM.NFN,SYM.NGLOB,CG.NSTR,CG.NREC,CG.NBLOCKS,'
        '(int)SYM.EXT_POOL.live,(int)SYM.EXT_POOL.peak,LEX.SEG_LIVE,LEX.SEG_LIVE_PEAK,'
-       'ph_maxhole(),ph_freesum());\n')
+       'CG.NRECF_SLABS,CG.NREC,CG.NREC_SLABS,PG_N,'
+       'LINK.NLAB,LINK.NPLAB,LT_N[0],LT_N[1],'
+       'LINK.LBL_H.cap,LINK.LBL_H.nblk,LINK.PL_H.cap,LINK.PL_H.nblk,'
+       'CG.NATOM,CG.CAPATOM,CG.ATOM_CAP,CG.NRAW,CG.CAPRAW,'
+       'CG.NLBL_SEQ,CG.CAPLBL_SEQ,LINK.NSYM,LINK.CAPSYM,LINK.NSYMRAW,LINK.CAPSYMRAW,'
+       'CG.NOCC,CG.CAPOCC,ph_maxhole(),ph_freesum());\n')
 BIG_RE = re.compile(r"\[PH\] BIG kind=(\w) file=(\S+) line=(\d+) req=(-?\d+) need=(-?\d+) "
                     r"maxhole=(-?\d+) freesum=(-?\d+) grew=(-?\d+)")
 FN_RE = re.compile(r"^([A-Za-z_][\w\s\*]*?)([A-Za-z_]\w*)\s*\([^;]*$")

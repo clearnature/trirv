@@ -3,10 +3,14 @@
 > **口径（BASE-A3，2026-12-22）**：本页的覆盖/通过/完成数为**语料内已测**（所列套件与提交），不代表全语言正确；
 > 口径与证据表见 [`arch/silent-miscompile-catalog.md`](arch/silent-miscompile-catalog.md) §6。
 
-> **2026-12-22 用户裁决**：W5-1 在 377K token 实测 **50.86% 撞 50% 硬红线**；**W5.1 范围收缩为「token 段内存治理」**
-> （硬门 token 段 15.67M→≤5M、峰值≤40%，过不了不启动 W5.2/W5.3），只读盘点见
-> [`arch/w5.1-token-segment-recon.md`](arch/w5.1-token-segment-recon.md)。**W5.1 实测结果：token 段 2 段=368,640 tryte（≤5M 过）；
-> 总峰值 46.29%（>40% 未达，旧 50.86% −4.57 点）；W5.2/W5.3 未启动，待用户裁决。**
+> **2026-12-22 用户裁决**：W5-1 在 377K token 实测 **50.86% 撞 50% 硬红线**；**W5.1 范围收缩为「token 段内存治理」**。
+> **分期裁决（2026-12-22）**：**W5.1a（token 段治理）完成**——2 段=368,640 tryte ≤5M、全量 281/281 PASS；
+> **W5.1 整体不宣称完成**（原「流式/池化底座」目标未实现）；**W5.1b（postasm 相位内存治理：`CG.RECF_SLABS` /
+> `assemble_all` prog / 标签表）为新批待做**。当前 377K 总峰值 **46.29%**（旧 50.86%，−4.57 点），距 48% 触发线
+> 仅 **1.71 点** / 48.5% 暂停带 2.21 点 / 50% 红线 3.71 点；**W5.2/W5.3 阻塞于 W5.1b**（先后置顺序：W5.1b → W5.2 → W5.3）。
+> 见 [`arch/w5.1-token-segment-recon.md`](arch/w5.1-token-segment-recon.md)、[`arch/w5.1b-postasm-inventory.md`](arch/w5.1b-postasm-inventory.md)、
+> [`arch/w5-merge-wall-measurement.md`](arch/w5-merge-wall-measurement.md)。G2 tokenizer license 未确认前保持未跟踪，见
+> [`arch/g2-tokenizer-license.md`](arch/g2-tokenizer-license.md)。
 > W3.4 路径 B：**17 份异常 TU 暂时豁免到 M5**；
 > **M5 阶段实现 RFC-M4-01**（受理状态保持，X2 验收不含异常）；W3.1 虚根选方案 A（`docs/arch/t2b3-vroot-layout.md`）。
 
