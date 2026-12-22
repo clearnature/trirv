@@ -56,6 +56,8 @@ M3 线收到 RFC 后逐条核对，**全部满足才受理**。任一条不满�
 | [RFC-M4-01](RFC-M4-01-异常展开终结节点.md) | M4 → M3 | 异常展开的非局部退出终结节点 | **受理**（2026-12-14 重提：判据 1/2/3/5 实测通过，4/6 方案绑定；实现待 F3 后同批落地） | —— |
 | [RFC-M4-02](RFC-M4-02-Typed-HIR输入边界.md) | M4 → M3 | Typed-HIR 外部输入边界（`tricpp → .hir → trirv_cc --hir`） | **受理**（2026-12-17 M3 侧复核通过；条件绑定实现批次；首批 = T0a 楔子 `test48_div_zero`）；**T0a 已落地**（`4eb4f94`，`cpp_ir_dual` 19/0） | `4eb4f94` |
 | [RFC-M4-04](RFC-M4-04-符号表与Typed-HIR的AST边界.md) | M3 内部（通知 M4） | 符号表函数条目与 Typed-HIR 的 AST 边界（去装载器/函数容器 `Node*`） | **受理**（2026-12-22 用户批准；约束：边界允许表逐条理由 + 不改 ABI 承诺）；**已实现**（`a943feb`，`SymFn`+装载器去假 AST，`hir_ast_boundary_lock` 3/0） | `a943feb` |
+| [RFC-M4-05](rfc-m4-05-float-ir.md) | M4 → M3 | 浮点数据面接入 Typed-HIR（S18 FLOAT 34 回退；复用既有 H_FBIN/H_FUN/H_FCMP/H_CONV） | **草案（2026-12-23，待用户批准；批准前不动 `cc/cc.c`）** | —— |
+| [RFC-M4-06](rfc-m4-06-legacy-removal.md) | M3（内部；通知 M4） | W2.4 残余 `expr_type_adt` / `Node*` 的 legacy 退役评估（只读；建议暂缓 + 只减不增三锁） | **草案（2026-12-23，待用户裁决）** | —— |
 
 不属于 M3 / M4 契约变更、但按用户裁决放在本目录的设计稿（不走上面的受理判据；状态在各自文首）：
 

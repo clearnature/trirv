@@ -46,6 +46,10 @@
 | [`def-107-lex-escape-recon.md`](def-107-lex-escape-recon.md) | DEF-LEX-ESCAPE-01（矩阵 #107）只读盘点：字面量转义序列在两条编译路径上同错的范围表与修前实测、为什么门禁没报、仓库内影响面、修法 / 红锁 / 门禁设计；文末更正段（diffid 预判有误） | M3（Wave 2 插队） | 已建（2026-12-21）；修复已落地（红锁 `831c0f1` / 锁修正 `f1619a3` / 实现 `92937f5` / 基线前移 `85de545`） |
 | [`heap-cliff-case-study.md`](heap-cliff-case-study.md) | 自举堆台阶案例（G-ALLOC-CLIFF 实例二，2026-12-21）：#107 净增 35 行抬约 30 万的归因——变体二分排除逻辑 / 位置 / 行数，字节级二分钉到输入字节数差 28 字节即翻转，相位探针定位到标签表倍增请求 294,912 卡在汇编前最大空闲洞两侧；读法与方法备忘（§五：变体测量的一等选项 `--src-root` / `--tag`）；对 W4.1 的含义 | M3（自举堆） | 已建（2026-12-21） |
 
+| [`m3-m4-blueprint-audit-2026-12-23.md`](m3-m4-blueprint-audit-2026-12-23.md) | M3 / M4 蓝图完成审核（2026-12-23，HEAD `3d4cb58`）：M4 收官用户口径成立（M4-pending 14/14、Golden 130/130、L1/L2、X2/W4、全量 286/286、堆 31.75%、diffid 52/52+4/4+ASan0）；M3 三条退出闸门按默认 HIR + HIR 后端纯度成立；legacy/parser 164/424 残余另列 RFC-M4-06；旧审核页 §四 过时项已标注 | M3 / M4 | 已建（2026-12-23）；只读复核 + 既有门禁证据 |
+| [`w22-remaining-reorder.md`](w22-remaining-reorder.md) | W2.2 剩余回退 B0：当前全表 2401 函数/IR 2282（95.0%）/回退 119（旧 106 + W3.8 新矩阵 13；旧口径 105 过时）；非早退逐函数全部事件（113 准入 / 358 事件 / 179 去重对 / 45 函数多点）、贪心边际、S18–S25 重排 + 估行/估堆；MULLIT 取消 | M5 前段（W2.2） | 已建（2026-12-23）；只读，不改 `cc/cc.c` |
+| [`mul-lit-chain-reassessment.md`](mul-lit-chain-reassessment.md) | W2.2-B0-2：mul-lit-chain 重评（当前树 119 回退 0 个该类；`mul_chain_cost<=12` 只是 legacy/HIR 同条件代码生成策略；`x*100` 实测 HIRFN=1 且两轨 `.trvo` 逐字节相同）；结论 MULLIT 关闭、S25 取消 | M5 前段（W2.2） | 已建（2026-12-23）；只读，≤50 行 |
+
 硬门禁的总索引在 [`docs/hard-gates.md`](../hard-gates.md)；图与门禁互相引用，改一处两处同步。
 
 ## 建图口径（M4 / M5）

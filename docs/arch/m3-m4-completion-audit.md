@@ -10,6 +10,10 @@
 > 不表示全语言或任意输入完备。最新基线：**286/286 PASS（隔离 worktree `w38 @ c62bfc6`，826.5s，日志
 > `tmp/w38-full.log`）**，`selfhost_heap` 峰值 **15,959,997 = 31.75%**。口径定义与证据表见
 > [`silent-miscompile-catalog.md`](silent-miscompile-catalog.md) §6。
+>
+> **2026-12-23 现行审核指针**：见 [`m3-m4-blueprint-audit-2026-12-23.md`](m3-m4-blueprint-audit-2026-12-23.md)。本页 §四
+> 的「G-M3-1 未开 / M3 退出闸门不成立」与部分看板行是 2026-12-20 快照；W2.3/W2.4 后 M3 三条退出闸门按
+> 默认 HIR + HIR 后端纯度口径成立，legacy/parser 164/424 残余另列 RFC-M4-06。
 
 ## 一、结论
 

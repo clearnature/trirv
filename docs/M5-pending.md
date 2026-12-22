@@ -9,8 +9,8 @@
 > 将 377K 总峰值从 46.29% 降至 **19,404,756 = 38.60% ≤40%**（余量 1.40 点 / 701,688 tryte）；W5.2/W5.3 解除阻塞待启动。
 > 见 [`arch/w5.1-token-segment-recon.md`](arch/w5.1-token-segment-recon.md)、[`arch/w51b-postasm-result.md`](arch/w51b-postasm-result.md)、
 > [`arch/w51b-postasm-other-breakdown.md`](arch/w51b-postasm-other-breakdown.md)、[`arch/w5.1b-postasm-inventory.md`](arch/w5.1b-postasm-inventory.md)、
-> [`arch/w5-merge-wall-measurement.md`](arch/w5-merge-wall-measurement.md)。G2 tokenizer license 未确认前保持未跟踪，见
-> [`arch/g2-tokenizer-license.md`](arch/g2-tokenizer-license.md)。
+> [`arch/w5-merge-wall-measurement.md`](arch/w5-merge-wall-measurement.md)。**G2 tokenizer 已按 2026-12-23 用户指示移除**
+> （目录与 zip 已删除，不再做 license 确认、不再作为待办；记录见 [`arch/g2-tokenizer-license.md`](arch/g2-tokenizer-license.md)）。
 > W3.4 路径 B：**17 份异常 TU 暂时豁免到 M5**；
 > **M5 阶段实现 RFC-M4-01**（受理状态保持，X2 验收不含异常）；W3.1 虚根选方案 A（`docs/arch/t2b3-vroot-layout.md`）。
 
