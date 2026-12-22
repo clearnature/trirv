@@ -87,10 +87,10 @@
 
 | 栏 | 内容 |
 |---|---|
-| 所有者 | 分配：`tok_push` 按段 `malloc(TOK_SEG_SIZE * sizeof(Token))`（612）；释放：`tok_release`（589）只 free 已消费的**整段**，下界 = `IPOS-12`（诊断回看窗口），保存栈非空或有前端诊断时不回收 |
-| 借用者 | `tok_at`（578）统一访问器（越界返回 `&TOK_NIL`，不裸下标）；**保存栈只存 `int` 下标**（`TOK_SAVE` / `TOK_SAVE_AT`，573–574），不存 `Token*` |
-| 生命周期 | **段级**：段的存活期不短于「当前段之前的 12 个 token + 保存栈里的任何锚点」 |
-| 违反检测 | `TRV_TOK_SELFTEST`（段边界 4095/4096、8191/8192、保存栈往返、越界哨兵）；ASan UAF |
+| 所有者 | 分配：`tok_push` 按段 `malloc(TOK_SEG_SIZE * sizeof(Token))`；释放：`tok_release` 只 free 已消费的**整段**，下界 = `IPOS-12`（诊断回看窗口），保存栈非空或有前端诊断时不回收；W5.1 起 `tok_at` 触发 `lex_more` 按需词法，段在 parse 边界增量分配/回收，`LEX.SEG_LIVE_PEAK` 记存活峰值 |
+| 借用者 | `tok_at` 统一访问器（越界返回 `&TOK_NIL`，不裸下标；i 超出已产生 token 时按需推进 `lex_more`）；**保存栈只存 `int` 下标**（`TOK_SAVE` / `TOK_SAVE_AT`），不存 `Token*` |
+| 生命周期 | **段级**：W5.1 按需词法下只驻留当前窗口（正常自编译实测峰值 2 段 = 368,640 tryte）；段的存活期不短于「当前段之前的 12 个 token + 保存栈里的任何锚点」 |
+| 违反检测 | `TRV_TOK_SELFTEST`（段边界 4095/4096、8191/8192、保存栈往返、越界哨兵）；`TRV_TABLE_DEBUG` 的 `seg_live_peak` 与 `tests/w51_token_stream.py`（锁 2 万 token 输入 ≤4 段）；ASan UAF |
 | 备注 | 「保存栈不存 `Token*`」是借用纪律的样板：**存下标 = 借用不越界**（段被回收也不会悬垂）。这条纪律现在由 **O-1b** 机检守着：「`static Token*` 缓存变量 0 处」「带 `Token*` 成员的结构体只有段表本身」「`TOK_SAVE` 宏体不含 `Token`」。新增回溯点必须用 `TOK_SAVE_AT`，不得缓存指针 |
 
 ### 8. 类型对象与 `TypeCtx`（`CX.types`）

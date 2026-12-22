@@ -99,3 +99,25 @@ python3 tools/heap_phase_probe.py --src-root tmp/w51/variant377 --tag w51_377 --
   当前字节）与 synthetic filler 的 token/AST 分布不同，需真实合并源重测。
 - 跨页：回写 [`rfc-w41-streaming-memory.md`](../rfc/rfc-w41-streaming-memory.md) §十二（后续 W5-1 实测）与
   [`m3-m4-completion-audit.md`](m3-m4-completion-audit.md) 指针；M4/M5 待办页记录 W5.1 范围收缩；口径遵守 §6「语料内已测」。
+
+
+## W5.1 实现后重测（2026-12-22，当前编译器 + 同 variant377 输入）
+
+**口径**：`tools/heap_phase_probe.py --src-root . --input tmp/routeb/step9/w51/tmp/w51/variant377/cc/cc.c
+--tag w51lazy377 --steps 150000000000`（当前 lazy-lex `cc/cc.c` 插桩编译为 guest 编译器，消费 W5-1 同一
+376,983 token / 1,528,169 B / 93 段合成源）；所以与上表 W5-1 固定提交 c0e7561 的 25,564,788 同输入可比。
+实现见 [`w5.1-token-segment-recon.md`](w5.1-token-segment-recon.md) §5。
+
+| 项 | 实测 | 结论 |
+|---|---:|---|
+| token 段存活峰值 | **2 段 = 368,640 tryte**（`seg=1/2` parse、`seg=0/2` lower 后；主机 `seg_live_peak=2`） | **≤5M，过**（旧 93 段 / 15.67M 增长） |
+| 解析点 / 降低点 brk delta | 19,655,262 = **39.10%**（两相位同值） | <40%（余 0.90 点） |
+| concat 后 brk delta | 21,201,327 = **42.18%** | 超 40% |
+| **postasm 峰值 brk delta** | **23,269,869 = 46.29%** | **FAIL ≤40%（超 6.29 点）** |
+| 相对 W5-1 旧峰值 | 50.86% → 46.29%（−2,294,919 tryte / −4.57 点） | 改善，未过门 |
+
+- 大请求合计 16,603,650 tryte（旧 23,016,105）；`tok_push` 仍列最大站点（93×184,320、48 次 grew、8,848,224），
+  但 postasm 峰值相位 `seg=0`；未达 40% 的余量不在 token 段驻留，而归 `CG.RECF_SLABS`（334,134 条记录）/
+  `assemble_all` 的 prog/标签表等（W4.1 未覆盖的 postasm 增量为：parse 19.65M → concat 21.20M → postasm 23.27M）。
+- **结论**：token 段判据过，总峰值判据不过；按用户 2026-12-22 硬门**不启动 W5.2/W5.3**、不宣称 W5.1 完成；
+  是否把 postasm/记录/prog 内存纳入下一小批待用户裁决。

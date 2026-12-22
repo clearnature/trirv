@@ -531,8 +531,8 @@ typedef struct {
     int slen;           /* TK_STR 长度 */
     int line;           /* 源行号（0=未记，tok_push 用 LEXLINE 补） */
 } Token;
-/* ---- token 分段表（3a-1b-1）----
- * 4096 token/段（设计稿 §二）；段只在词法期分配，本批不做增量段释放（1b-1-release）。 */
+/* ---- token 分段表（3a-1b-1；W5.1 按需流式）----
+ * 4096 token/段；tok_at 按需触发 lex_more，tok_release 在 parse 边界回收已消费整段。 */
 #define TOK_SEG_SIZE 4096                    /* 4096 token/段（设计稿 §二）。显式十进制：TriRV 的 << 是×3^k（三值移位），1<<12=3^12 会把段放大 129.7 倍 */
 #define TOK_SEG_MAX   512                    /* 512×4096=2,097,152 token；超帽硬报错 */
 typedef struct { Token *tok; int cap; int base; } TokSeg;
@@ -549,6 +549,12 @@ typedef struct LexState {
     unsigned STABC;
     unsigned STABN;
     int FLOAT_SEEN;   /* 本文件出现过浮点类型名（parse_type 置位）：语义走查 fsem 的总开关 */
+    const char *P;    /* W5.1：流式 lex 当前扫描位置（源文本在 parse 期保活） */
+    int LEX_DONE;     /* W5.1：EOF token 已入流 */
+    int LEX_BAD;      /* W5.1：词法当前逻辑行已报错（与 parser 的 CX.err_bad 隔离） */
+    int SEG_LIVE;     /* W5.1：当前存活 token 段数 */
+    int SEG_LIVE_PEAK;/* W5.1：存活 token 段数峰值（×184,320 = token 段内存峰值） */
+    tri_uw LITLIM;    /* 字面量上界（host 3^45-1 / guest TRI_UMAX） */
 } LexState;
 static LexState LEX;          /* 零初始化；非零默认值见 cx_init() */
 static Token TOK_NIL;         /* 越界读哨兵：零初始化即 kind=TK_EOF、s=NULL、slen=0、line=0 */
@@ -575,9 +581,12 @@ static void tok_drop(void){
 #define TOK_SAVE_AT(p) tok_save_at(p)
 #define TOK_RESTORE()  tok_restore()
 #define TOK_DROP()     tok_drop()
-/* 段表访问器：越界/空洞一致地返回 &TOK_NIL（TK_EOF、s=NULL）——旧实现的越界读是 UB */
+static void lex_more(int need);   /* W5.1：按需推进词法，直到已有 need 个 token 或 EOF */
+/* 段表访问器：越界/空洞一致地返回 &TOK_NIL（TK_EOF、s=NULL）——旧实现的越界读是 UB。
+ * W5.1：i 超出已产生 token 时按需推进 lexer（不再在 parse 前一次性分配全部段）。 */
 static Token *tok_at(int i){
     int s, off;
+    if(i>=0&&i>=LEX.NTOK&&!LEX.LEX_DONE) lex_more(i+1);
     if(i<0||i>=LEX.NTOK) return &TOK_NIL;
     s=i/TOK_SEG_SIZE; off=i%TOK_SEG_SIZE;
     if(s>=LEX.NSEG||!LEX.SEG[s].tok||off>=LEX.SEG[s].cap) return &TOK_NIL;
@@ -597,7 +606,7 @@ static void tok_release(void){
     for(i=0;i<s;i++){
         if(LEX.SEG[i].tok&&LEX.SEG[i].base+LEX.SEG[i].cap<=limit){
             free(LEX.SEG[i].tok); LEX.SEG[i].tok=NULL; LEX.SEG[i].cap=0; LEX.SEG[i].base=0;
-            TOK_SEG_FREED++;
+            LEX.SEG_LIVE--; TOK_SEG_FREED++;
         }
     }
 }
@@ -614,6 +623,8 @@ static void tok_push(Token t){
         if(!LEX.SEG[s].tok) tok_internal_fatal("out of memory (token segment)");
         LEX.SEG[s].cap=TOK_SEG_SIZE;
         LEX.SEG[s].base=s*TOK_SEG_SIZE;
+        LEX.SEG_LIVE++;
+        if(LEX.SEG_LIVE>LEX.SEG_LIVE_PEAK) LEX.SEG_LIVE_PEAK=LEX.SEG_LIVE;
         if(LEX.NSEG<=s) LEX.NSEG=s+1;
     }
     LEX.SEG[s].tok[off]=t;
@@ -1774,17 +1785,21 @@ static int lex_escape(const char **pp){
 }
 
 static void lex(const char*src){
-    const char*p=src;
-    tri_uw litlim=1;                         /* 目标整字最大无符号值：3^45-1 */
-    LEX.LEXLINE=1; CX.err_bad=0;             /* 词法层按行记账：预处理层的错误不带到词法 */
+    LEX.P=src; LEX.LEX_DONE=0; LEX.LEXLINE=1; LEX.LEX_BAD=0; CX.err_bad=0;   /* 词法层按行记账：预处理层的错误不带到词法 */
 #ifdef __TRIRV__
-    litlim=TRI_UMAX;                         /* guest 的 3^45 会回绕，直接取全 trit 2 */
+    LEX.LITLIM=TRI_UMAX;                     /* guest 的 3^45 会回绕，直接取全 trit 2 */
 #else
-    for(int i=0;i<45;i++) litlim*=3;         /* 宿主 tri_uw 精确容纳 3^45 */
-    litlim--;
+    { tri_uw litlim=1; for(int i=0;i<45;i++) litlim*=3; LEX.LITLIM=litlim-1; }   /* 宿主精确容纳 3^45 */
 #endif
-    while(*p){
-        if(*p=='\n'){ LEX.LEXLINE++; CX.err_bad=0; p++; continue; }   /* 每行报第一条，其余视为级联 */
+}
+static void lex_more(int need){
+    const char*p=LEX.P;
+    tri_uw litlim=LEX.LITLIM;
+    int saved_bad;
+    if(LEX.LEX_DONE) return;
+    saved_bad=CX.err_bad; CX.err_bad=LEX.LEX_BAD;   /* W5.1：lexer 与 parser 共用 cx_errorf，但错误行状态各管各 */
+    while((need<0||LEX.NTOK<need)&&*p){
+        if(*p=='\n'){ LEX.LEXLINE++; LEX.LEX_BAD=0; CX.err_bad=0; p++; continue; }   /* 每行报第一条，其余视为级联 */
         if(isspace((unsigned char)*p)){p++;continue;}
         if(p[0]=='/'&&p[1]=='/'){ while(*p&&*p!='\n')p++; continue; }
         if(p[0]=='/'&&p[1]=='*'){ p+=2; while(*p&&!(p[0]=='*'&&p[1]=='/')){ if(*p=='\n')LEX.LEXLINE++; p++; }
@@ -1983,19 +1998,11 @@ static void lex(const char*src){
         if(matched) continue;
         { t.kind=TK_OP; t.s=str_intern(p,1); tok_push(t); p++; }
     }
-    Token e={0}; e.kind=TK_EOF; e.s=""; tok_push(e);
-    /* token 按 4096/段分配（TokSeg 段表，设计稿 §二）。只有最后一段可能不满，收尾按
-     * 实际用量 realloc 原地收缩（ADR-47）。Token 45 tryte（3a-1a 删死字段 straddr 后；
-     * 原 54）：自编译约 15.2 万记号 = 6.85M tryte，解析后按段
-     * 释放（见 main）。guest 堆容量 50,266,112 tryte；自举堆峰值的构成见 ADR-47。 */
-    { int last=LEX.NSEG-1;
-      if(last>=0){
-          int used=LEX.NTOK-last*TOK_SEG_SIZE;
-          if(used>0&&used<LEX.SEG[last].cap){
-              Token *nt=realloc(LEX.SEG[last].tok,(size_t)used*sizeof(Token));
-              if(nt){ LEX.SEG[last].tok=nt; LEX.SEG[last].cap=used; }
-          }
-      } }
+    LEX.P=p; LEX.LEX_BAD=CX.err_bad; CX.err_bad=saved_bad;
+    if(!*p){
+        Token e={0}; e.kind=TK_EOF; e.s=""; tok_push(e);
+        LEX.LEX_DONE=1;
+    }
 }
 
 /* ===================== AST ===================== */
@@ -3271,7 +3278,7 @@ static Node* parse_primary(void){
                    parse_type 里丢弃），带限定符的一支会与无限定的一支被当成同一类型、静默选错
                    （`_Generic(p, const char *: 2, char *: 1)` 对 char *p 选了 2）。诚实拒绝。 */
                 int q=LEX.IPOS, dep=0, qhit=0;
-                for(;q<LEX.NTOK&&tok_at(q)->kind!=TK_EOF;q++){
+                for(;tok_at(q)->kind!=TK_EOF;q++){
                     const char*qt=tok_at(q)->s;
                     if(!qt) continue;
                     if(!strcmp(qt,"(")||!strcmp(qt,"[")) dep++;
@@ -3938,15 +3945,16 @@ static char *parse_type_name(Type **fnptr, Type **adtout){
  * 文法；没有 = 指向数组的指针 (*p)[m][k]，运行期维度留给原来的 VMT 循环。扫到本形参表的 ',' 或 ')' 为止。 */
 static int param_fn_suffix(void){
     int i, depth=1;                      /* 开头的 '(' 已算在内 */
-    for(i=LEX.IPOS+1;i<LEX.NTOK;i++){
-        const char *s=tok_at(i)->s;
+    for(i=LEX.IPOS+1;;i++){
         if(tok_at(i)->kind==TK_EOF) return 0;
+        { const char *s=tok_at(i)->s;
         if(!s) continue;                 /* TK_NUM / TK_STR 的 s 为空 */
         if(!strcmp(s,"(")){ if(depth==0) return 1; depth++; }
         else if(!strcmp(s,"[")) depth++;
         else if(!strcmp(s,"]")){ if(depth>0) depth--; }
         else if(!strcmp(s,")")){ if(depth==0) return 0; depth--; }
         else if(!strcmp(s,",")&&depth==0) return 0;
+        }
     }
     return 0;
 }
@@ -3956,14 +3964,15 @@ static int tok_kind(int i){ return tok_at(i)->kind; }
 /* tok[lp] 是形参表开头的 '('：扫到配对的 ')'，看后面是不是函数体的 '{' */
 static int params_then_body(int lp){
     int i, d=0;
-    for(i=lp;i<LEX.NTOK;i++){
-        const char *s=tok_at(i)->s;
+    for(i=lp;;i++){
         if(tok_at(i)->kind==TK_EOF) return 0;
+        { const char *s=tok_at(i)->s;
         if(!s) continue;
         if(!strcmp(s,"(")||!strcmp(s,"[")) d++;
         else if(!strcmp(s,")")||!strcmp(s,"]")){
             d--;
             if(d==0){ const char *nx=tok_s(i+1); return nx&&!strcmp(nx,"{"); }
+        }
         }
     }
     return 0;
@@ -4959,16 +4968,20 @@ static int is_decl_start(void);
 static int is_vla_decl_ahead(void){
     if(!is_decl_start()) return 0;
     int q=LEX.IPOS;
-    while(q<LEX.NTOK){
-        const char*s=tok_at(q)->s;
+    for(;;q++){
+        Token*tq=tok_at(q);
+        const char*s=tq->s;
+        if(tq->kind==TK_EOF) break;
         if(!s||!strcmp(s,";")||!strcmp(s,"=")||!strcmp(s,",")
            ||!strcmp(s,")")||!strcmp(s,"{")) break;
         if(!strcmp(s,"[")&&tok_at(q+1)->s&&!strcmp(tok_at(q+1)->s,"[")){
             /* C23 属性 [[…]] 不是数组维度（2026-12-05）：扫到配对的 ]]，不计运行期维度——
                否则 `int x [[maybe_unused]];` 被当成 VLA，进 parse_vla_decl 后在 '[' 上炸 */
             int ad=0;
-            for(; q<LEX.NTOK; q++){
-                const char*t=tok_at(q)->s;
+            for(;; q++){
+                Token*tq2=tok_at(q);
+                if(tq2->kind==TK_EOF) break;
+                const char*t=tq2->s;
                 if(t&&!strcmp(t,"[")) ad++;
                 else if(t&&!strcmp(t,"]")){ ad--; if(ad==0) break; }
             }
@@ -4980,18 +4993,19 @@ static int is_vla_decl_ahead(void){
              * 2026-12-05：旧判定只看 `[` 后第一个 token 是否数字——`int v[2 * n]`
              * 被当成定长数组，随后在 parse_decl 里报 expect ']'（诚实但错拒）。 */
             int depth=0, runtime=0;
-            for(q++; q<LEX.NTOK; q++){
-                const char*t=tok_at(q)->s;     /* 数字/字符串 token 的 s 为 NULL */
+            for(q++;;q++){
+                Token*tq2=tok_at(q);
+                if(tq2->kind==TK_EOF) break;
+                const char*t=tq2->s;           /* 数字/字符串 token 的 s 为 NULL */
                 if(!t) continue;
                 if(!strcmp(t,"[")||!strcmp(t,"(")) depth++;
                 else if(!strcmp(t,"]")){ if(depth==0) break; depth--; }
                 else if(!strcmp(t,")")) depth--;
                 /* sizeof 是关键字（TK_KW）：定长路径只认整数字面量，仍归运行期维度 */
-                else if(tok_at(q)->kind==TK_ID||(tok_at(q)->kind==TK_KW&&!strcmp(t,"sizeof"))) runtime=1;
+                else if(tq2->kind==TK_ID||(tq2->kind==TK_KW&&!strcmp(t,"sizeof"))) runtime=1;
             }
             if(runtime) return 1;
         }
-        q++;
     }
     return 0;
 }
@@ -21504,29 +21518,31 @@ int main(int argc,char**argv){
         char*src=malloc((size_t)total+1); long off=0;
         for(int i=0;i<nf;i++){ memcpy(src+off,bufs[i],(size_t)sizes[i]); off+=sizes[i]; }
         src[total]=0;
-        lex(src);
+        lex(src);                      /* W5.1：初始化流式 lex；token 由 tok_at 按需推进（parse 期保活 src） */
         LEX.IPOS=0;
-        if(getenv("TRV_TOK_SELFTEST")) tok_selftest();   /* 只在环境变量置位时执行：正常产物零影响 */
-        /* 预处理文本在 lex 返回后即无读者（AST 只借用 token 字符串指针，字符串各自分配）：
-         * 此前留到解析结束才释放——解析期白占 ~1M tryte。 */
-        { for(int i=0;i<nf;i++) free(bufs[i]); free(src); }
+        if(getenv("TRV_LEX_EAGER")) lex_more(-1);   /* 测试/兜底：强制一次性 lex（默认关） */
+        if(getenv("TRV_TOK_SELFTEST")){ lex_more(-1); tok_selftest(); }
+        { for(int i=0;i<nf;i++) free(bufs[i]); }
         CG.IS_TRVO = strlen(argv[2])>5 && !strcmp(argv[2]+strlen(argv[2])-5,".trvo");
         parse_program();
+        LEX.P=NULL; LEX.LEX_DONE=1; free(src);
         if(getenv("TRV_TABLE_DEBUG"))
             fprintf(stderr,"[tables] parse-end VMT=%d/%d VOLP=%d/%d ALND=%d/%d DESG=%d/%d NDEFER=%d EXT live=%d peak=%d VOLP peak=%d ALND peak=%d\n",
                     SYM.NVMT,SYM.CAPVMT,SYM.NVOLP,SYM.CAPVOLP,SYM.NALND,SYM.CAPALND,SYM.NDESG,SYM.CAPDESG,SYM.NDEFER,
                     (int)SYM.EXT_POOL.live,(int)SYM.EXT_POOL.peak,SYM.VOLP_PEAK,SYM.ALND_PEAK);
-        if(getenv("TRV_TABLE_DEBUG")) fprintf(stderr,"[tables] seg_freed=%d nseg=%d ntok=%d\n",TOK_SEG_FREED,LEX.NSEG,LEX.NTOK);
+        if(getenv("TRV_TABLE_DEBUG")) fprintf(stderr,"[tables] seg_freed=%d nseg=%d ntok=%d seg_live=%d seg_live_peak=%d\n",
+                TOK_SEG_FREED,LEX.NSEG,LEX.NTOK,LEX.SEG_LIVE,LEX.SEG_LIVE_PEAK);
         err_gate();                /* S4：前端出过错——不进代码生成、不留产物 */
         if (!ast_deep_check()) exit(1);   /* 0.1.21：递归遍历前的总闸 */
-        /* 此后不再读 token（lex 只在此处调用一次；AST 只借用 token 的字符串
-           指针，字符串各自独立分配，不随段释放）。预处理文本同理。
-           token 分段表在自编译里 6.85M tryte（152,183×45，4096/段）——逐段
-           释放后的空洞随后在代码生成期被输出行池、OUT、标签表占用；汇编映像生成后
-           行池与 OUT 再整体归还（cg_out_release）。堆峰值的构成见 ADR-47。
-           （3a-1b-1：这里的逐段 free 是 3a-1a「解析后整表释放」的等价改写，
-           不是 1b-1-release 的增量回收——本批没有语句/声明边界的段释放、计数或复用。） */
-        { int si; for(si=0;si<LEX.NSEG;si++){ free(LEX.SEG[si].tok); LEX.SEG[si].tok=NULL; LEX.SEG[si].cap=0; LEX.SEG[si].base=0; } }
+        /* 此后不再读 token（AST 只借用 token 的字符串指针，字符串各自独立分配，不随段释放）；
+           预处理文本同理。W5.1 按需词法下 token 段在 parse 期已随语句/顶层边界回收，
+           这里只清理 EOF 前未到回收线的尾段并复位段计数（free 不降 brk，峰值以历史高水位为准）。
+           token 段峰值由 LEX.SEG_LIVE_PEAK 记录（TRV_TABLE_DEBUG 输出 seg_live_peak）；
+           正常自编译热点不再由 4,096-token 段预分配主导；
+           W5.1 验收与实测口径见 docs/arch/w5.1-token-segment-recon.md 与
+           docs/arch/w5-merge-wall-measurement.md。 */
+        { int si; for(si=0;si<LEX.NSEG;si++) if(LEX.SEG[si].tok){
+              free(LEX.SEG[si].tok); LEX.SEG[si].tok=NULL; LEX.SEG[si].cap=0; LEX.SEG[si].base=0; LEX.SEG_LIVE--; } }
         LEX.NSEG=0; LEX.NTOK=0;
     }
     }

@@ -2,7 +2,7 @@
 """只读堆账探针：分阶段 brk / 表计数 / 最大空闲块，以及每一次大分配请求的悬崖读数。
 
 编译一份 cc.c（默认当前 cc/cc.c），插桩后在 VM 里编译 --input（默认同一份源码）。两类输出：
-  [PH] <phase> line=… brk=… fn=… maxhole=… freesum=…
+  [PH] <phase> line=… brk=… fn=… … seg=live/peak maxhole=… freesum=…
       各阶段（parse / lower / concat / preasm / postasm / release / prewrite / end）的堆顶、
       表计数、空闲链表最大块与总和（tryte）。
   [PH] BIG kind=m|r|c file=… line=… req=… need=… maxhole=… grew=…
@@ -94,9 +94,10 @@ ANCHORS = [
     ("end", "        int rc=write_trv2(argv[2],prog,n);\n", "after"),
 ]
 CNT = ('fprintf(stderr,"[PH] __NAME__ line=%d brk=%d fn=%d glob=%d str=%d rec=%d blk=%d ext=%d/%d'
-       ' maxhole=%lld freesum=%lld\\n",'
+       ' seg=%d/%d maxhole=%lld freesum=%lld\\n",'
        '__LINE__,brk(0),SYM.NFN,SYM.NGLOB,CG.NSTR,CG.NREC,CG.NBLOCKS,'
-       '(int)SYM.EXT_POOL.live,(int)SYM.EXT_POOL.peak,ph_maxhole(),ph_freesum());\n')
+       '(int)SYM.EXT_POOL.live,(int)SYM.EXT_POOL.peak,LEX.SEG_LIVE,LEX.SEG_LIVE_PEAK,'
+       'ph_maxhole(),ph_freesum());\n')
 BIG_RE = re.compile(r"\[PH\] BIG kind=(\w) file=(\S+) line=(\d+) req=(-?\d+) need=(-?\d+) "
                     r"maxhole=(-?\d+) freesum=(-?\d+) grew=(-?\d+)")
 FN_RE = re.compile(r"^([A-Za-z_][\w\s\*]*?)([A-Za-z_]\w*)\s*\([^;]*$")

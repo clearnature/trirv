@@ -6557,6 +6557,25 @@
    "scope": "7d44d45..39389af origin/cpp-frontend：W2.4-①c 实现/边界锁 + W5-1/W3/BASE 裁决文档 + 终验数据与段 50"
   },
   "decision": "2026-12-22 用户批准 RFC-M4-04：仅 cc/cc.c 内部统一 SYM.FNS 为 SymFn 表+访问器；hirl_endfunc 不再伪造 N_FUNC/N_BLOCK；gen_func_hir 直接吃 HirlRec；HirlRec.fnode 删除；准入/降低 30 函数/42 次+6 原型保留并逐条注释理由，hir_ast_boundary_lock 只减不增；不改 ABI 是承诺，发现需要改须另立 RFC。"
+ },
+ {
+  "batch": "W5.1（2026-12-22）：token 段内存治理——按需/流式 lex（lazy lex_more + tok_at）",
+  "commit": "本笔（W5.1 实现：cc/cc.c 流式 lex、w51_token_stream 锁、heap_phase_probe seg 输出、OWNERSHIP 同步）",
+  "src_sha256_16": "9aaa59760007124b",
+  "lines": 21880,
+  "ratchet": {
+   "ty_decl": 15,
+   "bridge": 0,
+   "ty_helper": 8,
+   "ty_strcmp": 0,
+   "ty_strchr": 15
+  },
+  "heap_peak_tryte": 19099584,
+  "heap_note": "正常自编译（lazy 按需 lex，W5.1 候选初测）：selfhost_heap 17/0 峰值 19,099,584 = 38.00%（容量 50,266,112，旧 39.28%）；377K 同输入（variant377 376,983 token / 93 段，heap_phase_probe 当前编译器）：token 段存活峰值 **2 段 = 368,640 tryte ≤5M（PASS）**；总峰值 **23,269,869 = 46.29%（FAIL ≤40%）**（parse 19,655,262=39.10%、concat 21,201,327=42.18%、postasm 40,047,085−base 16,777,216=23,269,869=46.29%；旧 W5-1 25,564,788=50.86%，−2,294,919 tryte / −4.57 点）；峰值相位 seg=0，余量转至记录/prog/assembly，不启动 W5.2/W5.3，待裁决。定向：w51_token_stream 8/0（--red 11/0）、cc_multi_error 38/0、cc_float_parse 29/0、lex_escape 336/0、cc_deep 12/0、cc_ownership_lock 22/0、cc_pp 89/0、cc_topdecl 16/0、cc_honest_reject 17/0、cc_constexpr_layer 145/0、cc_static_init 53/0。",
+  "full_gate": {
+   "when": "待 W5.1 全量门禁复测"
+  },
+  "decision": "2026-12-22 用户裁决 W5.1 范围收缩为 token 段内存治理；硬门 token 15.67M→≤5M、总峰值→≤40%；过不了不启动 W5.2/W5.3。本批 token 判据达标（2 段=368,640 tryte），总峰值未达标（46.29% > 40%），不宣称 W5.1 完成、不启动 W5.2/W5.3，待用户裁决是否扩围（postasm/记录/prog）或调整验收口径。"
  }
  ]
 }
