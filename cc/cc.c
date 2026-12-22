@@ -10729,8 +10729,7 @@ static void ast_annot_expr(Node *n, int scope){
     int saved;
     if(!n) return;
     saved=CG.CUR_SCOPE; CG.CUR_SCOPE=scope;
-    if(n->k==N_ERR) n->ty=kTypeError;
-    else if(!n->ty) n->ty=expr_type_adt(n);
+    if(n->k!=N_ERR) (void)expr_type_adt(n);   /* 唯一写点仍是 expr_type_adt 的 TY_ANNOT 缓存 */
     switch(n->k){
     case N_NUM: case N_STR: case N_VAR: case N_ERR: break;
     case N_BIN: case N_ASSIGN: case N_INDEX:

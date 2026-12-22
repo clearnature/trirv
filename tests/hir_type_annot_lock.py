@@ -58,6 +58,9 @@ def source_problems(text):
         bad.append("缺 ast_node_ty HIR 只读类型入口")
     if "if(hbase&&f->fx->fbody) ast_annot_stmt(f->fx->fbody,CG.CUR_SCOPE);" not in code:
         bad.append("gen_func 未在 HIR 准入前调用 ast_annot_stmt")
+    ann = fn_body(code, "static void ast_annot_expr(Node *n, int scope){")
+    if not ann or "n->ty=" in ann.replace(" ", "").replace("\n", ""):
+        bad.append("ast_annot_expr 不得直接写 n->ty（缓存单写点仍是 expr_type_adt）")
     # annotation call must precede hir_tree_ok in gen_func
     gi = code.find("if(hbase&&f->fx->fbody) ast_annot_stmt(f->fx->fbody,CG.CUR_SCOPE);")
     hi = code.find("if(hbase&&hir_tree_ok(f->fx->fbody,0))", gi if gi >= 0 else 0)
