@@ -50,7 +50,7 @@
 （tests/cpp_cport_e2e.py），Python oracle 带着同样的多基缺陷；tests/cpp_frontend_e2e.py 的 BEHAVIOR
 表跑的也是 Python。这里的用例只测 tricpp 的模式 0。
 
-管线：tricpp（TRV_CPP_IR 未设）→ 宿主构建的 trirv_cc → C VM。TRV_CPP_IR_TRICPP / TRV_CPP_IR_CC 可换
+管线：tricpp（TRV_CPP_IR=0 逃生舱）→ 宿主构建的 trirv_cc → C VM。TRV_CPP_IR_TRICPP / TRV_CPP_IR_CC 可换
 二进制（对基线二进制跑红用）。
 """
 import os
@@ -1028,7 +1028,7 @@ def main():
     d = _bootstrap.run_dir()
     os.makedirs(d, exist_ok=True)
     env0 = dict(os.environ)
-    env0.pop("TRV_CPP_IR", None)
+    env0["TRV_CPP_IR"] = "0"
     env1 = dict(os.environ, TRV_CPP_IR="1")
     cxx = which("clang++", "c++")
     chost = which("clang", "gcc")

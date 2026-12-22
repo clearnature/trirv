@@ -47,9 +47,9 @@ CODE_RE = re.compile(r"^\[([A-Za-z]+Error)\]\s*([A-Z]+\d*)\s*:\s*(.*)$")
 EXPECTED = {"positive": 77, "negative": 53}
 
 
-def _run(cmd, cwd, timeout=300):
+def _run(cmd, cwd, timeout=300, env=None):
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
-                          errors="replace", timeout=timeout)
+                          errors="replace", timeout=timeout, env=env)
 
 
 def _git(args, cwd=ROOT):
@@ -111,7 +111,7 @@ def collect(tree, tc):
     for name in names:
         tag = name[:-4]
         c_rel, trv_rel = os.path.join(WORK, tag + ".c"), os.path.join(WORK, tag + ".trv")
-        r = _run([tc["tricpp"], os.path.join(CORPUS, name), c_rel], tree)
+        r = _run([tc["tricpp"], os.path.join(CORPUS, name), c_rel], tree, env=dict(os.environ, TRV_CPP_IR="0"))
         if r.returncode != 0:
             actual[name] = _negative(r.returncode, r.stderr, r.stdout)
             continue

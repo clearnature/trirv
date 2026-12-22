@@ -42,7 +42,7 @@ def run_c_pipeline(tricpp_bin, cfile, tag, tmpdir):
     t_out = os.path.join(tmpdir, f"{tag}_c.trv")
     r1 = subprocess.run([tricpp_bin, cfile, c_out],
                         capture_output=True, text=True, timeout=60,
-                        errors="replace", cwd=ROOT)
+                        errors="replace", cwd=ROOT, env=dict(os.environ, TRV_CPP_IR="0"))
     if r1.returncode != 0:
         return ("skip", None)
     cc = os.path.join(ROOT, "cc", "bin", "trirv_cc")

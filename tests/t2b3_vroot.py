@@ -237,7 +237,7 @@ def compile_modes(tricpp, cc, d, name, src):
     with open(sp, "w", encoding="utf-8") as fp:
         fp.write(src)
     env0 = dict(os.environ)
-    env0.pop("TRV_CPP_IR", None)
+    env0["TRV_CPP_IR"] = "0"
     env1 = dict(os.environ, TRV_CPP_IR="1")
     r0 = run([tricpp, rel(sp), rel(c0)], env=env0)
     if r0.returncode != 0 or not os.path.exists(c0):
@@ -296,7 +296,7 @@ def main():
         t1 = os.path.join(d, name + ".m1.trv")
         rm(c0, h1, t0, t1)
         env0 = dict(os.environ)
-        env0.pop("TRV_CPP_IR", None)
+        env0["TRV_CPP_IR"] = "0"
         env1 = dict(os.environ, TRV_CPP_IR="1")
         r0 = run([tricpp, rel(sp), rel(c0)], env=env0)
         ok0 = r0.returncode == 0 and os.path.exists(c0)

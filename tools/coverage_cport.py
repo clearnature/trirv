@@ -64,7 +64,7 @@ def exercise(binp):
         sh([binp, "selftest-parse", f])
         sh([binp, "selftest-build", f])
         sh([binp, "selftest-check-dump", f])
-        r = sh([binp, f, out])
+        r = sh([binp, f, out], env=dict(os.environ, TRV_CPP_IR="0"))
         if r.returncode == 0:
             ok += 1
         else:

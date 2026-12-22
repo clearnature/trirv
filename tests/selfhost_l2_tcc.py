@@ -31,9 +31,10 @@ LIBS = ["cpp/c/port/port_rt.c", "cc/libc.c", "cc/musl.c",
 ABI_WANT = "int=9 long=9 ll=9 short=9 char=1 ptr=9; short-int=1"
 
 
-def run(cmd, timeout=300, cwd=ROOT):
+def run(cmd, timeout=300, cwd=ROOT, env=None):
     return subprocess.run(cmd, capture_output=True, text=True,
-                          errors="replace", cwd=cwd, timeout=timeout)
+                          errors="replace", cwd=cwd, timeout=timeout,
+                          env=env)
 
 
 def tcc_fresh():
@@ -157,7 +158,7 @@ def main(verbose=True):
         if e is None:
             bad.append((fn, "Golden 缺条目"))
             continue
-        g = guest(trv, [src, gc_rel])
+        g = guest(trv, ["--text", src, gc_rel])
         if e.get("kind") == "positive":
             if g.returncode != 0 or not os.path.exists(gc):
                 bad.append((fn, f"guest reject rc={g.returncode}"))

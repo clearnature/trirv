@@ -1,6 +1,7 @@
 /* cpp_ir_emit.c —— X1 的 C++ 前端 → Typed-HIR 模块文本生产者：模块级与入口（M4 领地，RFC-M4-02）。
  *
- * 只在 TRV_CPP_IR=1 时由 tricpp.c 调（缺省 0 仍走 C 文本路径 lower_tu_run）。
+ * W3.7a X2 默认直出：tricpp.c 未设 TRV_CPP_IR（或显式 =1）时调本模块；仅 TRV_CPP_IR=0 走
+ * C 文本逃生舱 lower_tu_run。
  * 把 TU 直接写成 HIR 1 模块文本（消费者 trirv_cc --hir，契约见 cc/hir.h），不再经降级 C
  * 的解析。模块级顺序与 lower_tu_run 的输出序一致：类序（l_class_order）的 STRUCT →
  * 每类 _ti/_tiid → 用户全局 → 各类方法 → 各类 ctor/dtor → 自由函数 → main。
@@ -35,7 +36,8 @@ void ir_fail(const char *what) {
 }
 
 static int ir_fail_exit(void) {
-    fprintf(stderr, "tricpp: TRV_CPP_IR=1：形状不在本批直出范围（%s）；未写任何产物\n",
+    fprintf(stderr,
+        "tricpp: X2 默认直出：形状不在本批直出范围（%s）；未写任何产物\n",
         IR_FAIL_WHY ? IR_FAIL_WHY : "?");
     return 1;
 }

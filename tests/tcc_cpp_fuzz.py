@@ -73,8 +73,9 @@ def main():
             fp.write(src)
 
         p = run([ref, os.path.relpath(cpp, ROOT),
-                 os.path.relpath(pyc, ROOT)], timeout=120)
-        g = guest(trv, [os.path.relpath(cpp, ROOT), os.path.relpath(gc, ROOT)])
+                 os.path.relpath(pyc, ROOT)], timeout=120,
+                env=dict(os.environ, TRV_CPP_IR="0"))
+        g = guest(trv, ["--text", os.path.relpath(cpp, ROOT), os.path.relpath(gc, ROOT)])
         good = True
         detail = ""
         if p.returncode == 0:

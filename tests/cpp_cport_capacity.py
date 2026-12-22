@@ -64,7 +64,8 @@ def main():
         cc_c = os.path.join(tmp, tag + "_c.c")
         open(cf, "w").write(src)
         c = subprocess.run([binp, cf, cc_c], capture_output=True, text=True,
-                           timeout=120, errors="replace")
+                           timeout=120, errors="replace",
+                           env=dict(os.environ, TRV_CPP_IR="0"))
         want = frozen.get(tag)
         if want is None:
             print(f"  FAIL [{tag}] 冻结快照缺条目")

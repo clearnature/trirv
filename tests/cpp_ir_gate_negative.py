@@ -436,7 +436,7 @@ class Tools:
                     raise RuntimeError("运行库 %s 编不出来：%s" % (name, (r.stderr or "")[-200:]))
             self.libs += ["-l", os.path.relpath(out, ROOT)]
         env0 = dict(os.environ)
-        env0.pop("TRV_CPP_IR", None)
+        env0["TRV_CPP_IR"] = "0"
         self.env0 = env0
         self.env1 = dict(os.environ, TRV_CPP_IR="1")
         self._mut = {}

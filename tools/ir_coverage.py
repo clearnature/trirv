@@ -83,7 +83,7 @@ def main():
     for name in pos:
         src = os.path.join(ROOT, "cpp", "tests", name)
         dst = os.path.join(cdir, name.replace(".cpp", ".c"))
-        r = subprocess.run([tricpp, src, dst], cwd=ROOT, capture_output=True, text=True)
+        r = subprocess.run([tricpp, src, dst], cwd=ROOT, capture_output=True, text=True, env=dict(os.environ, TRV_CPP_IR="0"))
         if r.returncode == 0 and os.path.exists(dst):
             lowered[name] = dst
     print("降级 C：%d / %d 条正例" % (len(lowered), len(pos)))

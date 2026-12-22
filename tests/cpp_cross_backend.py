@@ -25,9 +25,10 @@ TCC_LIBS = ["cpp/c/port/port_rt.c", "cc/libc.c",
             "cc/musl.c", "cpp/c/port_tcc/syscall_shim.c"]
 
 
-def run(cmd, timeout=180):
+def run(cmd, timeout=180, env=None):
     return subprocess.run(cmd, capture_output=True, text=True,
-                          errors="replace", cwd=ROOT, timeout=timeout)
+                          errors="replace", cwd=ROOT, timeout=timeout,
+                          env=env)
 
 
 def vm_exit(path):
@@ -66,7 +67,7 @@ def main():
     for fn in tests:
         src = os.path.join("cpp", "tests", fn)
         csrc = os.path.join(out, fn + ".c")
-        p = run([tricpp, src, os.path.relpath(csrc, ROOT)])
+        p = run([tricpp, src, os.path.relpath(csrc, ROOT)], env=dict(os.environ, TRV_CPP_IR="0"))
         if p.returncode != 0:
             neg += 1
             continue

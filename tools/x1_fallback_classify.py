@@ -638,7 +638,7 @@ def main():
     for name in pos:
         src = os.path.join(ROOT, "cpp", "tests", name)
         low = os.path.join(scratch, name.replace(".cpp", ".c"))
-        r = subprocess.run([tricpp, src, low], cwd=ROOT, capture_output=True, text=True)
+        r = subprocess.run([tricpp, src, low], cwd=ROOT, capture_output=True, text=True, env=dict(os.environ, TRV_CPP_IR="0"))
         if r.returncode != 0:
             continue
         tf = os.path.join(scratch, "%s.trvo" % name.replace(".cpp", ""))

@@ -61,9 +61,9 @@ def frontend_bin():
     return _FRONT
 
 
-def run(cmd, timeout=180):
+def run(cmd, timeout=180, env=None):
     return subprocess.run(cmd, capture_output=True, text=True, errors="replace",
-                          cwd=ROOT, timeout=timeout)
+                          cwd=ROOT, timeout=timeout, env=env)
 
 
 def build_libs():
@@ -97,7 +97,7 @@ def main():
         csrc = os.path.join(OUT, fn + ".c")
         trv = os.path.join(OUT, fn + ".trv")
         exe = os.path.join(OUT, fn + ".oracle")
-        p = run([frontend_bin(), src, os.path.relpath(csrc, ROOT)])
+        p = run([frontend_bin(), src, os.path.relpath(csrc, ROOT)], env=dict(os.environ, TRV_CPP_IR="0"))
         if p.returncode != 0:
             neg += 1
             continue

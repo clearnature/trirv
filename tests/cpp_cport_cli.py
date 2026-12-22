@@ -24,6 +24,7 @@ def check(tag, cond, detail=""):
 
 
 def run(binp, args, **kw):
+    kw.setdefault("env", dict(os.environ, TRV_CPP_IR="0"))
     return subprocess.run([binp] + args, capture_output=True, text=True,
                           timeout=120, errors="replace", **kw)
 

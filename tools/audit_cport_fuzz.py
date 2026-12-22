@@ -110,7 +110,7 @@ def main():
             return ("mismatch", tag, "冻结快照缺条目")
         try:
             c = subprocess.run([binp, cf, cc_c], capture_output=True,
-                               text=True, timeout=120)
+                               text=True, timeout=120, env=dict(os.environ, TRV_CPP_IR="0"))
         except subprocess.TimeoutExpired:
             return ("timeout", tag)
         if ("AddressSanitizer" in c.stderr or

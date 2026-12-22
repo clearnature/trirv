@@ -70,7 +70,7 @@ def main():
     src = os.path.join("cpp", "tests", "test01_counter.cpp")
     gc = os.path.join(a, "guest.c")
     want = golden_entries().get("test01_counter.cpp", {}).get("lowered_sha256")
-    g = guest(ta, [src, os.path.relpath(gc, ROOT)])
+    g = guest(ta, ["--text", src, os.path.relpath(gc, ROOT)])
     if g.returncode != 0:
         print(f"  FAIL [guest-sample] rc={g.returncode}")
         return 1

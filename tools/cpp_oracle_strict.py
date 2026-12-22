@@ -88,11 +88,11 @@ TESTDIR = os.path.join(ROOT, "cpp", "tests")
 SHIM = os.path.join(ROOT, "tools", "oracle_host_shim.c")
 
 
-def run(cmd, timeout=180):
+def run(cmd, timeout=180, env=None):
     import time
     t0 = time.time()
     r = subprocess.run(cmd, capture_output=True, text=True,
-                       errors="replace", cwd=ROOT, timeout=timeout)
+                       errors="replace", cwd=ROOT, timeout=timeout, env=env)
     dt = time.time() - t0
     if os.environ.get("TRV_ORACLE_PROF") and dt >= 0.2:
         print(f"[prof] {dt:6.2f}s rc={r.returncode} {' '.join(cmd)}",
@@ -277,7 +277,8 @@ def mutate_literals(src, rng):
 
 def transpile(src_path, c_path):
     return run([od.frontend_bin(), os.path.relpath(src_path, ROOT),
-                os.path.relpath(c_path, ROOT)], timeout=120)
+                os.path.relpath(c_path, ROOT)], timeout=120,
+               env=dict(os.environ, TRV_CPP_IR="0"))
 
 
 def _guest_run_uncached(c_path, trv_path):

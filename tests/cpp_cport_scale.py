@@ -34,14 +34,16 @@ def main():
     warm_c = os.path.join(tmp, "warm.c")
     subprocess.run([out, os.path.join(ROOT, "cpp", "tests",
                                       "test01_counter.cpp"), warm_c],
-                   capture_output=True, text=True, timeout=300)
+                   capture_output=True, text=True, timeout=300,
+                   env=dict(os.environ, TRV_CPP_IR="0"))
     src = gen(500, 2000)
     cf = os.path.join(tmp, "big.cpp")
     open(cf, "w").write(src)
     cc_c = os.path.join(tmp, "c.c")
     t0 = time.time()
     c = subprocess.run([out, cf, cc_c], capture_output=True, text=True,
-                       timeout=180, errors="replace")
+                       timeout=180, errors="replace",
+                       env=dict(os.environ, TRV_CPP_IR="0"))
     dt = time.time() - t0
     want = snapshot().get("scale_sha256")
     ok = (c.returncode == 0 and want is not None and

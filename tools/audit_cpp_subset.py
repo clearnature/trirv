@@ -65,7 +65,8 @@ def main():
         p = subprocess.run(
             [tricpp, os.path.relpath(cf, ROOT),
              os.path.relpath(os.path.join(out, name + ".c"), ROOT)],
-            capture_output=True, text=True, cwd=ROOT, timeout=120)
+            capture_output=True, text=True, cwd=ROOT, timeout=120,
+            env=dict(os.environ, TRV_CPP_IR="0"))
         if p.returncode == 0:
             accepted += 1
             tag = "ACCEPT"

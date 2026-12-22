@@ -34,9 +34,9 @@ VM = od.VM
 OUT = _bootstrap.project_tmp("oracle_coverage")
 
 
-def run(cmd, timeout=180):
+def run(cmd, timeout=180, env=None):
     return subprocess.run(cmd, capture_output=True, text=True, errors="replace",
-                          cwd=ROOT, timeout=timeout)
+                          cwd=ROOT, timeout=timeout, env=env)
 
 
 def norm_rc(rc):
@@ -67,7 +67,7 @@ def main():
     for fn in test_files():
         src = os.path.join("cpp", "tests", fn)
         csrc = os.path.join(OUT, fn + ".c")
-        p = run([od.frontend_bin(), src, os.path.relpath(csrc, ROOT)])
+        p = run([od.frontend_bin(), src, os.path.relpath(csrc, ROOT)], env=dict(os.environ, TRV_CPP_IR="0"))
         cl0 = run(["clang++", "-std=c++17", "-O0", "-include", "typeinfo",
                    "-include", "stddef.h", src, "-fsyntax-only"])
         if p.returncode != 0:

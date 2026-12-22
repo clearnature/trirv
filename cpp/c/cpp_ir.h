@@ -1,6 +1,7 @@
 /* cpp_ir.h —— X1 的 C++ 前端 → Typed-HIR 模块文本生产者：内部接口（M4 领地，RFC-M4-02）。
  *
- * 只在 TRV_CPP_IR=1 时由 tricpp.c 调用（入口 cpp_ir_emit，缺省仍走降级 C 文本）。四个文件：
+ * W3.7a X2 默认直出：tricpp.c 未设 TRV_CPP_IR（或显式 =1）时调用 cpp_ir_emit；
+ * 仅 TRV_CPP_IR=0（host）或 --text（guest/CLI）走降级 C 文本逃生舱。四个文件：
  *   cpp_ir_emit.c   模块级：类型 token、STRUCT/STR/GLOB、函数序、文本输出、入口
  *   cpp_ir_stmt.c   函数帧（形参/槽）与语句
  *   cpp_ir_expr.c   表达式与调用

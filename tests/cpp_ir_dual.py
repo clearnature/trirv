@@ -901,8 +901,9 @@ def main():
     d = _bootstrap.run_dir()
     os.makedirs(d, exist_ok=True)
     env0 = dict(os.environ)
-    env0.pop("TRV_CPP_IR", None)
-    env1 = dict(os.environ, TRV_CPP_IR="1")
+    env0["TRV_CPP_IR"] = "0"
+    env1 = dict(os.environ)
+    env1.pop("TRV_CPP_IR", None)   # W3.7a：模式 1 走默认直出（TRV_CPP_IR 未设）
 
     def rel(p):
         return os.path.relpath(p, ROOT)

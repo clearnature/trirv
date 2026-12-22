@@ -51,7 +51,7 @@ def main():
         if e is None:
             bad.append((fn, "Golden 缺条目"))
             continue
-        g = run([VM, trv, "--", src, gc_rel])
+        g = run([VM, trv, "--", "--text", src, gc_rel])
         if e.get("kind") == "positive":
             if g.returncode != 0 or not os.path.exists(gc):
                 bad.append((fn, f"guest reject rc={g.returncode}"))

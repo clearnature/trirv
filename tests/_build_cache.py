@@ -218,9 +218,11 @@ def cc_build_key(extra=None):
 
 
 def compile_env_key():
-    """编译期输出相关环境开关的规范键（W2.3：TRV_HIR_EXPR 默认开与显式 =1 同键，=0 逃生舱另键）。"""
+    """编译期输出相关环境开关的规范键（W2.3 TRV_HIR_EXPR + W3.7a TRV_CPP_IR：
+    默认/1 同键，=0 逃生舱另键）。"""
     h = hashlib.sha256()
     h.update(b"TRV_HIR_EXPR=" + (b"0" if os.environ.get("TRV_HIR_EXPR") == "0" else b"1") + b"\n")
+    h.update(b"TRV_CPP_IR=" + (b"0" if os.environ.get("TRV_CPP_IR") == "0" else b"1") + b"\n")
     return h.hexdigest()[:16]
 
 

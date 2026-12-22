@@ -21,6 +21,7 @@ TRICPP = build_cport()
 CC = os.path.join(ROOT, "cc", "bin", "trirv_cc")
 CVM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 TMP = os.path.join(ROOT, "tmp")
+ENV_C = dict(os.environ, TRV_CPP_IR="0")
 
 passed = 0
 failed = 0
@@ -204,7 +205,7 @@ for fn, want in BEHAVIOR:
     c_out = os.path.join(TMP, fn.replace(".cpp", ".c"))
     trv = os.path.join(TMP, fn.replace(".cpp", ".trv"))
     r = subprocess.run([TRICPP, src, c_out],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, env=ENV_C)
     if r.returncode != 0:
         check(f"{fn} 降级", f"exit={r.returncode} {r.stderr[:80]}", "exit=0")
         continue
@@ -228,7 +229,7 @@ for fn, code in REJECT:
     src = os.path.join(ROOT, "cpp", "tests", fn)
     c_out = os.path.join(TMP, fn.replace(".cpp", ".c"))
     r = subprocess.run([TRICPP, src, c_out],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, env=ENV_C)
     check(f"{fn} 拒绝退出", r.returncode != 0, True)
     check(f"{fn} 错误码含 {code}", code in (r.stdout + r.stderr), True)
 
@@ -254,7 +255,7 @@ g_c = os.path.join(TMP, "_prec_gscope.c")
 g_trv = os.path.join(TMP, "_prec_gscope.trv")
 with open(g_cpp, "w", encoding="utf-8") as fp:
     fp.write(GSCOPE_SRC)
-r = subprocess.run([TRICPP, g_cpp, g_c], capture_output=True, text=True)
+r = subprocess.run([TRICPP, g_cpp, g_c], capture_output=True, text=True, env=ENV_C)
 check("gscope 模板重检查降级", r.returncode, 0)
 if r.returncode == 0:
     r = subprocess.run([CC, g_c, g_trv], capture_output=True, text=True)

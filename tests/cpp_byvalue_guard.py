@@ -81,7 +81,7 @@ def main():
             fp.write(src)
         pc = subprocess.run([cport, cpp, cfile],
                             capture_output=True, text=True, cwd=ROOT,
-                            timeout=60)
+                            timeout=60, env=dict(os.environ, TRV_CPP_IR="0"))
         if want == "REJECT":
             ok = (pc.returncode != 0 and "E0" in (pc.stderr or "")
                   and "按值" in (pc.stderr or ""))

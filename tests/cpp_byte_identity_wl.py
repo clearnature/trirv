@@ -90,7 +90,7 @@ def main():
         d = _bootstrap.run_dir()
         os.makedirs(d, exist_ok=True)
         env0 = dict(os.environ)
-        env0.pop("TRV_CPP_IR", None)
+        env0["TRV_CPP_IR"] = "0"
         env1 = dict(os.environ, TRV_CPP_IR="1")
         for k, e in enumerate(entries):
             missing = [f for f in FIELDS if not e.get(f)]

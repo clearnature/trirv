@@ -44,7 +44,8 @@ def main():
         if os.path.exists(dst):
             os.remove(dst)
         r = __import__("subprocess").run([tricpp, src, dst], cwd=ROOT,
-                                         capture_output=True, text=True)
+                                         capture_output=True, text=True,
+                                         env=dict(os.environ, TRV_CPP_IR="0"))
         if e.get("kind") != "positive":
             want = e.get("rc", 2)
             if r.returncode != want:

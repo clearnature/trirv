@@ -1,6 +1,7 @@
 /* tricpp.c —— C++ 前端 C 移植 driver（0.1.2 骨架→0.1.3 lex）。
  * 子命令形态：selftest-* 为各层自检/差分入口（TDD）；
- * input.cpp output.c 为转译主形态（0.1.12 集成）。
+ * input.cpp output(.c|.hir) 为转译主形态（0.1.12 集成）；W3.7a 起默认 X2 直出 Typed-HIR，
+ * TRV_CPP_IR=0（host）或 --text（guest）走 C 文本逃生舱。
  * L8：产物落套件 tmp/，无 bin 缓存。 */
 #include "cpp_types.h"
 #include "cpp_lexer.h"
@@ -33,10 +34,11 @@ static void usage(FILE *fp) {
     fprintf(fp,
             "usage: tricpp --version | --help | selftest-types | "
             "selftest-lex file.cpp | selftest-check[-dump] file.cpp | "
-            "input.cpp output.c\n");
+            "tricpp [--text] input.cpp output(.c|.hir)\n");
 }
 
 int main(int argc, char **argv) {
+    int force_c = 0;
     if (argc == 2 && (!strcmp(argv[1], "--version") ||
                       !strcmp(argv[1], "-v"))) {
         printf("tricpp %s\n", TRICPP_VERSION);
@@ -46,6 +48,13 @@ int main(int argc, char **argv) {
                       !strcmp(argv[1], "-h"))) {
         usage(stdout);
         return 0;
+    }
+    if (argc == 4 && !strcmp(argv[1], "--text")) {
+        /* W3.7a 逃生舱的 guest 可用形态：自举 port_rt 的 getenv 恒 NULL，
+         * VM 自译/自举测试用 --text 显式走 C 文本路径（host 仍可用 TRV_CPP_IR=0）。 */
+        force_c = 1;
+        argc--;
+        argv++;
     }
     if (argc == 2 && !strcmp(argv[1], "selftest-units")) {
         extern int cpp_selftest_units(void);
@@ -145,7 +154,9 @@ int main(int argc, char **argv) {
         sema_init(&S);
         sema_check_all(&S, tu);
         { const char *ir = getenv("TRV_CPP_IR");
-          if (ir && ir[0] == '1') return cpp_ir_emit(&S, tu, argv[2]); }
+          /* W3.7a X2 默认直出：未设/显式 1 走 Typed-HIR；仅显式 "0" 为 C 文本逃生舱。 */
+          if (!force_c && !(ir && !strcmp(ir, "0")))
+              return cpp_ir_emit(&S, tu, argv[2]); }
         return lower_tu_run(&S, tu, argv[2]);
     }
     usage(stderr);
