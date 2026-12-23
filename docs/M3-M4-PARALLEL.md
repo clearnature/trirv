@@ -1076,3 +1076,17 @@ S22-5 隔离全量（worktree `tmp/routeb/step10/s22 @ 02df835`，`--jobs 4`）*
 S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。
 
 **S24-5 隔离全量**：`tmp/routeb/step10/s24 @ d3804cf`（`--jobs 4`）**293/293 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，955.0 s**（`tmp/w24/s24_full.log`；含新增 `hir_variadic_def.py` 27/0；worktree 内 L3 540.91 s / 自举堆 518.07 s / W4.1 511.52 s）。首轮仅 ownership 登记锁 1 FAIL（`READONLY_PARAMS` 漏登记 S24 两个只读入参），`d3804cf` 补登记后重跑绿；无源码变化。
+
+**W2.2-S25 落地记录（2026-12-23；红锁 `24734d0`+`1f0cadd` / 实现 `3698a4b`）**：INCDEC 1（`cc/cc.c:hirl_remap_slots`
+的 `n->u.slot++`）翻；阻塞仅 `hir_incdec_lv_ok` 点号成员基址只认 N_VAR（site #10），改为 N_MEMBER 走
+`hir_dot_chain_ok`；0 新节点/0 新私有编码/0 新函数/不改 `cc/hir.h`/`cc/hir.c`；`cc/cc.c` 22,419→22,421 行
+（+2 行；bytes 1,218,947），sha16 `2a6602a232b5ef73`；`tests/hir_incdec_member.py` 改前 8/9 → 17/0，
+`--red` 4/0。全表 **2,412 函数 / IR 2,392 = 99.2% / 回退 20**（21−1）；`hir_general_c` 237/0（2392/2412、HIRFB 0）、
+`hir_dual` 1144/0（0 改判）、`hir_survey_tool` 20/0（小扫掠 1,389 / IR 1,370 / 回退 19 / 13；MIN 15/11；
+锚仅 `hir_incdec_lv_ok#10` 更新）、purity PASS、boundary 3/0、ownership 22/0、script_paths 18/0。门禁：
+`diffid` 53/52/0 + 链接 4/4 + ASan·UBSan 0（自编译输入 1,277,032 B sha256 `ad83219866d0217f…`）；`L3`
+固定点 PASS；`selfhost_heap --tag s25` 17/0 峰值 **16,219,107 / 50,266,112 = 32.27%**（较 S24 −44,226 tryte /
+−0.09 点；≤33% 余 368,709 / 0.73 点；解析 15,646,734 = 31.1%）；`heap_phase_probe --steps 75000000000 --tag s25`
+**61,192,054,849 步 / 532.70 s / 114.87 MIPS**，75e9 余 13,807,945,151 步（18.41%），较 S24 +7,910,229 步
+（+0.01%），未触 100e9；阶段 brk 峰值 32,996,287 − 16,777,216 = 16,219,071（32.27%），大请求站点
+16/98/grew 44/合计 12,340,386 / maxhole 572,481。下一步 S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。

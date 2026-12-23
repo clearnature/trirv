@@ -59,3 +59,26 @@ IR 2,391 = 99.1% / 回退 21**）。S23-5 已推 `9d476d1`，S24 待全量后推
   2,392/2,412 = 99.17%；`hir_dual` 1144/0、0 改判。
 - **红锁**：`tests/hir_incdec_member.py`（1 目标 + 8 形态）改前 8 PASS / 9 FAIL → 落地 17/0；
   `--red` 准入退回 B 红 + H_MEMBER 偏移 +1 A 红。
+
+## 五、S25 落地结果（2026-12-23；红锁 `24734d0`+`1f0cadd` / 实现 `3698a4b`）
+
+- **1/1 翻转**：`cc/cc.c:hirl_remap_slots` HIRFN=1；`tests/hir_incdec_member.py` 改前
+  **8 PASS / 9 FAIL** → 落地 **17 / 0**；`--red` **4 / 0**（准入退回 B 红 + H_MEMBER 偏移恒 +9
+  值变异 A 红 + 2 原样重编参照）。`cc/cc.c` 22,419→**22,421 行**（+2 行，仅准入条件与基址校验块
+  包裹），bytes 1,218,947，sha16 `2a6602a232b5ef73`；0 新节点/0 新私有编码/0 新函数/不改
+  `cc/hir.h`/`cc/hir.c`（复用 `hir_dot_chain_ok` + 既有 `H_MEMBER`/`H_INCDEC`/`H_S_EVAL` 发射）。
+- **覆盖/回归**：全表 **2,412 函数 / IR 2,392 = 99.2% / 回退 20**（21−1）；`hir_general_c` **237/0**
+  （2392/2412 IR，HIRFB 0）、`hir_dual` **1144/0**（0 改判）、`hir_survey_tool` **20/0**（小扫掠
+  1,389 / IR 1,370 / 回退 19 / 13；MIN 15/11 不变；锚仅 `hir_incdec_lv_ok#10` 更新）、
+  `hir_backend_purity_lock` PASS、`hir_ast_boundary_lock` 3/0、`cc_ownership_lock` 22/0、
+  `test_script_paths` 18/0。
+- **门禁/实测**：`diffid` 输入 53 / 基线接受 52（拒 `declit_whitebox.c`）/ 目标文件相同 52 / 不同 0 /
+  最终链接 4/4 / ASan·UBSan 0（自编译输入 **1,277,032 B** sha256 `ad83219866d0217f…`）；
+  `selfhost_l3.py` 固定点 PASS（stage2≡stage1 + 电池 29/0×2；hermetic 未跑）；`selfhost_heap --tag s25`
+  17/0 峰值 **16,219,107 / 50,266,112 = 32.27%**（较 S24 −44,226 tryte / −0.09 点；≤33% 余
+  **368,709 tryte / 0.73 点**；解析完成 15,646,734 = 31.1%）；`heap_phase_probe --steps 75000000000
+  --tag s25` **61,192,054,849 步 / 532.70 s / 114.87 MIPS** / halted=1，75e9 余 **13,807,945,151 步
+  （18.41%）**，较 S24 +7,910,229 步（+0.01%），未触 100e9；阶段 brk 峰值 32,996,287 − base
+  16,777,216 = 16,219,071（32.27%），大请求站点 16 / 事件 98 / grew 44 / 合计 12,340,386 tryte /
+  maxhole 572,481。
+- **隔离全量（S25-5）**：待运行（worktree `tmp/routeb/step10/s25`；应带预置 `tinycc/trirv-tcc`）。
