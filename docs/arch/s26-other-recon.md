@@ -46,3 +46,30 @@ IR 2,392 = 99.2% / 回退 20**）。S24-5 已推 `2c6bc8e`。
   定向核，需 byte/值一致；若有差即回收窄口径或补镜像。heap 在 S24 32.35% 已接近 33% 线，S26
   须实测不复越线（否则停步）。
 - **停点**：本页落盘后按 S26-1 确认继续；不在本页改码。
+
+## 四、S26-1：7/7 无设计性回退确认（2026-12-23）
+
+判据：7 个目标都是合法 C11/C23 形态（C23 `_BitInt(N)` 是目标模型已支持的位精度整数，宿主
+`clang -std=c11` 以扩展接受，`93_bitint.c`/`c23.c` 为例行语料；`_Bool` ++/-- 为 C11 6.5.2.4；
+浮点真值三目为 C11 6.5.15；`&局部数组`/`&嵌套成员`/union 成员取址为 6.5.3.2 合法左值地址），
+阻塞在 HIR 准入/发射镜像缺口，不是设计性禁止；无新语义、无新节点。
+1. **`33_bool.c:main`**：`_Bool` 局部自增/自减；阻塞 `hir_incdec_lv_ok#5` 拒 TY_BOOL + 前缀
+               `bool_canon_value` 缺失；改本地准入 + 镜像 legacy N_PREINC 末尾归一，非新语义。
+2. **`93_bitint.c:main`**：`_BitInt(5)/(4)` 与 `unsigned _BitInt(4)` 局部初始化、成员 `s.v=7`、
+               `(int)` 强制与 `sizeof(_BitInt(5))`；阻塞 `hir_scalar_word` 未收 TY_BITINT 与成员赋值
+               表达式值缺 `bitint_canon_t`；复用既有 `load_mem`/`store_mem` bitint 规范化与 `H_CONV`。
+3. **`sh_bitint_small`（`c23.c`）**：`_BitInt(8) v=9; return (int)v;` 同上，仅需标量面准入。
+4. **`sh_bnd_static_negative_zero`（`aggregate_init.c`）**：`*q ? 1 : 0`（`volatile double *q`）；
+               阻塞 N_IF 三元浮点真值拒绝 + `hr_brfalse/brtrue` 无 `emit_ftruth` 分支；镜像 legacy
+               `gen_brfalse/gen_brtrue` 的浮点真值路径（-0.0 假）。
+5. **`sh_multi_declarators`（`declarator.c`）**：`&arr`（局部 `int arr[2]`）与 `(*pa)[1]`；
+               阻塞 N_ADDR N_VAR 的 `type_kind!=TY_ARRAY` 排除；去除后 H_FRAME 指向数组槽与
+               既有指针到数组/下标路径已能逐字节镜像 legacy。
+6/7. **`cc/cc.c:hv_const_ok` / `cc/hir.c:hv_const_ok`**：`const HirWord *w = &n->u.w;`；
+               阻塞 N_ADDR 点号成员基址只认 N_VAR（`n->u` 是 N_MEMBER 且为 union）与 `bt!=TY_STRUCT`；
+               允许 N_MEMBER 基址走 `hir_dot_chain_ok`、允许 union 成员取址。
+- **零新节点/零新私有编码/零新函数**：复用 H_INCDEC/H_S_EVAL/H_MEMBER/H_S_STORE/H_FRAME/H_LOAD/
+  H_BIN/H_CONV；不改 `cc/hir.h`/`cc/hir.c`；AST 边界 30 函数/42 次/6 原型不变；发射器无 AST；
+  `hir_*` 只读入参集合不变（ownership 22/0 预期无需登记）。
+- **预期**：7/7 翻转、回退 **20→13**、IR **2,399/2,412 = 99.46%**；`cc/cc.c` 约 22,435 行（+14 净；
+  sha/bytes 以落地为准）；`hir_dual` 1144/0。红锁 `tests/hir_other.py` 改前预计 **23 PASS/22 FAIL**。
