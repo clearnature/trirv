@@ -78,3 +78,23 @@ IR 2,381 = 99.0% / 回退 25**（30−5）：enum-VLA 6 + **S24 VARARG 4** + S25
   峰值 ≤33% 红线、`heap_phase_probe --steps 75000000000 --tag s24`（≤100e9 红线；75e9 余量）；
   `selfhost_std_lock`/`hir_ast_boundary_lock`/`hir_backend_purity_lock`/`test_script_paths`。
 - **停点**：本页落盘后不进入 S24-1/2/3；按 S24-1 确认口径继续。
+
+## 五、S24-1：4/4 无设计性回退确认（2026-12-23）
+
+判据：4 个目标均为编译器/前端真实使用的 C 变参函数定义（C99/C11 6.5.2.2 变参原型 + 内建
+`va_start`/`va_arg`/`va_end`），阻塞在准入/降低/发射未接线，不是设计性禁止，也不引入新语言语义。
+1. **`cc/cc.c:cx_errorf`**：统一诊断出口；`va_list ap; va_start(ap,fmt); vfprintf(stderr,fmt,ap);
+   va_end(ap);`。合法变参定义；阻塞 = `hbase` 变参闸门 + va_list 声明/va_start/va_end 准入 +
+   `va_list` 实参/形参准入 + 无降低/发射路径。
+2. **`cc/stdio.c:printf`**：guest libc 格式化输出；`va_start(ap)` 为编译器内建既有的单参形式，
+   `va_arg(ap,int/unsigned/char*)` 与 `va_end(ap)` 均为既有解析/旧路径语义。阻塞同上；无新语义。
+3. **`cpp/c/cpp_ir_emit.c:ir_emit_line`**：HIR 文本行输出；`va_start(ap,fmt)`/`va_end(ap)` 各两次、
+   `vsnprintf(NULL,0,fmt,ap)` 与 `IR_LINES[IR_NLINE++] = buf;`。阻塞 = 变参闸门 + va 内建路径 +
+   `va_list` 实参准入；其余形态已是既有 HIR 面。
+4. **`cpp/c/cpp_lower_emit.c:lo_printf`**：lower 诊断/字符串格式化；`va_list ap;` 两次
+   `va_start`/`vsnprintf`/`va_end` 与 `lo_alloc`。阻塞同上。
+- **零新节点/零新私有编码**：`cc/hir.h` 既有 `H_VAARG`/`H_S_VASTART`/`H_S_VAEND` 三个节点
+  （L69/L185/L186）即覆盖；`cc/hir.c` 不改；不改 `H_S_STORE`/`H_BIN` 私有 sub；不改 legacy 路径。
+- **验收口径**：`tests/hir_variadic_def.py` 4 目标 HIRFN=1 + 10 个变参定义形态三列（宿主 clang /
+  模式 0 / IR 退出码、两轨 .trv 逐字节、f HIRFN=1），改前基线预计 13 PASS / 14 FAIL；落地后
+  27/0，`--red` 5 变异。全表预期回退 25→21、IR 2,385/2,406 = 99.13%；其余门禁与红线同 S23。
