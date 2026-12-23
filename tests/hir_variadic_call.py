@@ -18,7 +18,7 @@
 整字暂存进参数块，char / short → int 的提升已经体现在取值的扩展里（与模式 0 同一条 load）。所以「值对不对」靠下面
 promoted / promoted_neg / promoted_exprs / char_local 四格实跑钉，不靠类型。负值格用 signed char：本目标上普通 char 是
 无符号的（1 tryte、mod 243，`char c = -5` 读回 238），宿主上普通 char 有符号——两种写法在数值上本来就不同。
-被调的变参函数定义本身不走 IR 路径（函数级闸门：变参定义），两条路上都由旧路径编——这份锁只管「调用方走 IR 路径时
+S24 起被调的变参函数定义本身也走 IR 路径（hbase 放行变参定义，既有 H_VAARG/H_S_VASTART/H_S_VAEND；定义侧由 tests/hir_variadic_def.py 钉住），这份锁只管「调用方走 IR 路径时
 调用变参函数」。
 
 三列退出码：宿主 clang / TRV_HIR_EXPR=0 / TRV_HIR_EXPR=1（VM 实跑）；外加「被测的调用方确实走 IR 路径」（HIRFN，防真空）——

@@ -10763,6 +10763,7 @@ static Type *expr_type_calc(Node*n){
         }
         return lt?lt:(rt?rt:type_basic(CX.types,TY_INT));
     }
+    case N_VAARG: return (n->cx&&n->cx->fty)?n->cx->fty:type_basic(CX.types,TY_INT);
     default: return type_basic(CX.types,TY_INT);
     }
 }
@@ -13392,6 +13393,15 @@ static int hir_scalar_word(Type *t){          /* 字标量：int、其余 9-tryt
         return 0;
     }
 }
+static int hir_va_state_ok(const char *name){
+    LocVar *lv;
+    if(!name) return 0;
+    lv=findloc(name);
+    return lv&&is_va_list_t(lv->adt)&&lv->spilled&&!lv->is_vla&&!lv->is_static;
+}
+static int hir_vaarg_ok(Type *ft, const char *name){
+    return ft&&hir_scalar_word(ft)&&!type_is_float_t(ft)&&hir_va_state_ok(name);
+}
 /* W2.2-S8：数组型值/元素的口径——字标量，或元素本身是数组（二维及以上的下标与退化）。
  * 值语境的数组/数组元素 = 首地址（旧路径 eval_r 对 struct/union/array 一律给 pa；数组值按
  * 退化为 ptr(元素) 参与指针算术）。取址语境另收 struct/union 元素（hir_index_addr_ok）。 */
@@ -13508,7 +13518,8 @@ static int hir_call_fast_ok(Node *n){
         /* 聚合形参放行（地址语义进 arg 块）；标量口径不变。
          * W2.2-S14：无形参表（无原型/隐式声明/变参位置以外）时 pa 为空，落位不设类型约束，靠后面的
          * 实参形态分支判定（旧路径同样看不到形参类型，跳过 FCVT 类转换）。 */
-        if(pa&&!(hir_scalar_word(pa)||type_kind(pa)==TY_STRUCT||type_kind(pa)==TY_UNION)) return 0;
+        if(pa&&!(hir_scalar_word(pa)||type_kind(pa)==TY_STRUCT||type_kind(pa)==TY_UNION
+                 ||is_va_list_t(pa))) return 0;
         if(a&&a->k==N_NUM){ if(!hir_leaf_ok(a)) return 0; continue; }
         if(a&&a->k==N_VAR){
             LocVar *v=findloc(a->s);
@@ -13536,7 +13547,7 @@ static int hir_call_fast_ok(Node *n){
                  *（H_CALL 慢路径对聚合槽取址，镜像 legacy eval_call「struct 实参必须
                  * 传地址」12105；cpp_ir_dual 的 test59 钉住）。 */
                 if(struct_of(v->adt)&&!type_is_volatile(v->adt)) continue;
-                if(!hir_scalar_word(v->adt)||struct_of(v->adt)) return 0;
+                if((!hir_scalar_word(v->adt)&&!is_va_list_t(v->adt))||struct_of(v->adt)) return 0;
                 continue;
             }
             { Global *g=global_find(a->s);
@@ -13855,7 +13866,10 @@ static int hir_expr_tree(Node *n){
         if(!rt||!hir_scalar_word(rt)||type_is_float_t(rt)) return 0;
         return hir_expr_tree(n->cond)&&hir_expr_tree(n->then)&&hir_expr_tree(n->els);
     }
-    if(n->k!=N_BIN||!n->s) return n->k==N_COMPOUND&&hir_compound_val_ok(n);
+    if(n->k!=N_BIN||!n->s)
+        return (n->k==N_COMPOUND&&hir_compound_val_ok(n))
+               ||(n->k==N_VAARG&&hir_vaarg_ok(n->cx?n->cx->fty:NULL,
+                                              n->e&&n->e->k==N_VAR?n->e->s:NULL));
     {
         const char *op=n->s;
         int arith = !strcmp(op,"+")||!strcmp(op,"-")||!strcmp(op,"*")
@@ -14162,7 +14176,8 @@ static int hir_decl_stmt_ok(Node *d){
             /* F3-a-24 AGG-ADDR / F3-a-27 INDEX：无初值的局部聚合体 / 数组声明只占栈槽、不发码
              * （旧路径 gen_stmt N_DECL 的 `if(!dinit) continue`），与字标量无初值声明同样可进 IR。 */
             if(type_is_volatile(v->adt)&&type_kind(v->adt)==TY_ARRAY) return 0;
-            if(!hir_scalar_word(v->adt)&&!struct_of(v->adt)&&type_kind(v->adt)!=TY_ARRAY) return 0;
+            if(!hir_scalar_word(v->adt)&&!struct_of(v->adt)&&type_kind(v->adt)!=TY_ARRAY
+               &&!is_va_list_t(v->adt)) return 0;
             continue;
         }
         if(type_is_volatile(v->adt)&&!hir_scalar_word(v->adt)) return 0;
@@ -14392,6 +14407,9 @@ static int hir_expr_stmt_ok(Node *e){
         if(e->k==N_ASSIGN){ if(!hir_assign_stmt_ok(e)) return 0; continue; }
         if(e->k==N_PREINC||e->k==N_POSTINC){ if(!hir_incdec_stmt_ok(e)) return 0; continue; }
         if(e->k==N_CALL){ if(!hir_call_fast_ok(e)) return 0; continue; }
+        if(e->k==N_VASTART||e->k==N_VAEND){
+            if(hir_va_state_ok(e->e&&e->e->k==N_VAR?e->e->s:NULL)) continue;
+        }
         if(!hir_expr_tree(e)) return 0;
     }
     return 1;
@@ -14701,6 +14719,35 @@ static HirNode *hr_compound_node(Node *e, HirCtx *hc){
     nd->u.slot=e->strsym;
     return nd;
 }
+static HirNode *hr_va_stmt_node(HirCtx *hc, int is_start, const char *name){
+    LocVar *lv;
+    HirNode *a, *sn;
+    if(!name) return NULL;
+    lv=findloc(name);
+    if(!lv||!is_va_list_t(lv->adt)||!lv->spilled||lv->is_vla||lv->is_static) return NULL;
+    a=hir_new(hc,H_FRAME);
+    if(!a) return NULL;
+    a->u.slot=(int)(lv-CG.LOC);
+    a->ty=type_ptr(CX.types,lv->adt,0);
+    sn=hir_stmt(hc,is_start?H_S_VASTART:H_S_VAEND,a,NULL,NULL);
+    return sn;
+}
+static HirNode *hr_vaarg_node(HirCtx *hc, Type *ft, const char *name){
+    LocVar *lv;
+    HirNode *a, *nd;
+    if(!name||!ft) return NULL;
+    lv=findloc(name);
+    if(!lv||!is_va_list_t(lv->adt)||!lv->spilled||lv->is_vla||lv->is_static) return NULL;
+    a=hir_new(hc,H_FRAME);
+    if(!a) return NULL;
+    a->u.slot=(int)(lv-CG.LOC);
+    a->ty=type_ptr(CX.types,lv->adt,0);
+    nd=hir_new(hc,H_VAARG);
+    if(!nd) return NULL;
+    nd->a=a;
+    nd->ty=ft;
+    return nd;
+}
 /* RFC-M4-04 boundary: C AST→HirNode 降低：表达式链/逗号链展开需 AST 形状。 */
 static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
     HirNode *seq=NULL;
@@ -14784,6 +14831,9 @@ static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
             }
             sn=hir_stmt(hc,H_S_EVAL,lv,NULL,NULL);
             if(sn){ sn->sub=(e->k==N_POSTINC)?2:1; sn->u.slot=(int)e->numw; }
+        } else if(e->k==N_VASTART||e->k==N_VAEND){
+            if(!e->e||e->e->k!=N_VAR) return NULL;
+            sn=hr_va_stmt_node(hc,e->k==N_VASTART,e->e->s);
         } else {
             /* DEF-HIR-DROP-NULLSTMT-01（2026-12-20）：语句位置的表达式降不下去同样回传——
              * 此前把空节点塞进 H_S_EVAL，发射器报 internal: HIR null expr。 */
@@ -15843,8 +15893,42 @@ static int hr_emit_store_stmt(HirNode *n){
     }
 }
 
+static int hr_emit_vaarg(HirNode *n){
+    int d0=CG.TDN, pa, c, v;
+    pa=hr_emit_expr(n->a);
+    c=tacq(); v=tacq();
+    emit_ldst("LW", c, 0, pa);
+    load_mem(v, c, 0, n->ty);
+    emit_ri("ADDI", c, c, 9);
+    emit_ldst("SW", c, 0, pa);
+    emit_ri("ADDI", CG.TPOOL[d0], v, 0);
+    CG.TDN=d0+1;
+    return CG.TPOOL[d0];
+}
+static int hr_emit_vastmt(HirNode *n){
+    if(n->op==H_S_VASTART){
+        LocVar *ab=findloc("__argbase");
+        int pa, r;
+        if(!ab){ fprintf(stderr,"trirv_cc: internal: va_start outside variadic function\n"); exit(1); }
+        CG.TDN=0;
+        pa=hr_emit_expr(n->a);
+        r=tacq();
+        load_off(r, 8, ab->off, slot_int_t());
+        if(CG.NFIXED) emit_ri("ADDI", r, r, CG.NFIXED*9);
+        emit_ldst("SW", r, 0, pa);
+        emit_ri("ADDI", r, ZERO, 0);
+        CG.TDN=0;
+    } else {
+        CG.TDN=0;
+        { int r=tacq(); emit_ri("ADDI", r, ZERO, 0); }
+        CG.TDN=0;
+    }
+    return 0;
+}
 static int hr_emit_expr(HirNode *n){
     if(!n){ fprintf(stderr,"trirv_cc: internal: HIR null expr\n"); exit(1); }
+    if(n->op==H_VAARG) return hr_emit_vaarg(n);
+    if(n->op==H_S_VASTART||n->op==H_S_VAEND) return hr_emit_vastmt(n);
     if(n->op==H_CONST){
         if(n->sub==-1){ int r=tacq(); load_imm128(r,hr_wide_of(n->u.w)); return r; }  /* sizeof 折叠：不走常量缓存 */
         return hr_emit_const(hr_wide_of(n->u.w));
@@ -16514,6 +16598,10 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         sym->ty=ast_node_ty(n);
         return sym;
     }
+    if(n->k==N_VAARG){
+        if(!n->e||n->e->k!=N_VAR) return NULL;
+        return hr_vaarg_node(hc,n->cx?n->cx->fty:NULL,n->e->s);
+    }
     if(n->k==N_NUM){
         HirWord w=hr_word_of(n->numw);
         return hir_const(hc,ast_node_ty(n),w);
@@ -17149,6 +17237,10 @@ static int hr_tree_struct_bad(HirNode *n){
         return !n->a||!n->b||hr_val_struct_bad(n->a)||hr_val_struct_bad(n->b);
     if(n->op==H_S_EVAL)
         return !n->a||hr_val_struct_bad(n->a)||n->b!=NULL||n->c!=NULL;
+    if(n->op==H_S_VASTART)
+        return !n->a||hr_val_struct_bad(n->a)||(n->b?hr_val_struct_bad(n->b):0)||n->c!=NULL;
+    if(n->op==H_S_VAEND)
+        return (n->a?hr_val_struct_bad(n->a):0)||n->b!=NULL||n->c!=NULL;
     return 1;                             /* 树内 lowering 不产出的语句种类，或值节点站在语句位 */
 }
 
@@ -17429,7 +17521,7 @@ static void gen_func(Node*f){
       /* 返回类型：int / 指针按字标量走（见 hir_scalar_word）；void 函数本片也进双轨——
        * 旧路径对无值 return 发的是「ADDI 10,ZERO,0 + 尾声跳转」，IR 侧逐条镜像。
        * sret / 位宽返回 / _Bool 返回仍回退（各自的返回协议不同）。 */
-      int hbase = !hvmt && !(hx && !strcmp(hx,"0")) && !f->fx->variadic
+      int hbase = !hvmt && !(hx && !strcmp(hx,"0"))
                   && CG.FUNC_RET_ADT
                   && (hir_scalar_word(CG.FUNC_RET_ADT)||type_kind(CG.FUNC_RET_ADT)==TY_VOID
                       ||hirl_is_rec(CG.FUNC_RET_ADT))
