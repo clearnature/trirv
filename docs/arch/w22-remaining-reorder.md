@@ -112,6 +112,12 @@ S20 **15**（STATIC 14 + `cc/cc.c:main`）、S22 **13**（COMPLIT 8 + 5 复合�
 S27 = 函数级闸门 6（4 变参定义 + 2 double 返回，需在 S24 或 S26 后专门批次处理；不混称形态类）。
 S19 后预期回退 **91→55**，覆盖 **2351/2406 = 97.7%**（以实测为准）。
 
+**S22 收口挂条（2026-12-23 用户确认）**：`tests/hir_default_gate.py` 的 C 回退探针在 S22 落地后会再次失效
+（当前 S20 探针用 S22 复合字面量 `(int){7}`；S19 全量首跑曾因旧探针仍绑 S18 已改判形态而 287/288，修复见
+`eecd282`）。**S22 收口时同步更新 `tests/hir_default_gate.py` 探针**：改绑永久边界
+`tests/corpus/c11_c23/90_reject_complex.c:main`（`_Complex` 边界，永久回退），或换下一个未落形态；不得再选
+会被后续切片翻转的形态。同时复核 `docs/arch/hir-private-conventions.md` 的永久边界说明。
+
 **估计合计：净增约 460–800 行（中位约 630 行），按 1,940 tryte/行约 +0.89–1.55M tryte，
 相对当前 15,959,997 = 31.75% 峰值约升至 33.5%–34.9%，距 48% 线余量仍 >13 点。**
 （以上是估算，不是实测；每片仍按 S16 相同流程：只读盘点 → 红锁 → 实现 → 四道门 + 堆实测 → 账本 → 推送；
@@ -187,3 +193,29 @@ S19 后预期回退 **91→55**，覆盖 **2351/2406 = 97.7%**（以实测为准
   `W4.1` 17/0、`L3` 固定点 PASS。
 - **下一步**：按队列 S20 STATIC 15 → S21 STMT 9 → S22 COMPLIT 13 → S23 VOLATILE 4 → S24 VARARG 4 →
   S25 INCDEC 1 → S26/OTHER 13 → S27 gate 6；Stop B 前收口；不启动 W5.2/W5.3；`RFC-M4-07` 未触发。
+
+### 6.1 S20-0 复核：55 互斥去重表（2026-12-23；`tmp/w24/s20_survey.json`）
+
+S19 后全表 2,406 函数 / IR 2,351（97.7%）/ 回退 **55**（准入 51 + 闸门 4）。按「每个函数只登记
+一个归属桶」拆开（**合计 55**；不再用任何事件可重叠的 14/13 类计数）：
+
+| 归属桶 | 互斥函数数 | 代表函数（完整清单见 `s20-static-recon.md` §一） |
+|---|---:|---|
+| S20 真 static（含 `cc/cc.c:main`） | **7** | `sh_static_designated`、`sh_uchar_member`、`regname`、`tok_desc`、`lower_function_now`、`tfparse_selftest`、`main` |
+| STATIC 桶内 enum-VLA（非 static，待定） | **6** | cpp/c：`ir_call`、`ir_ctor_after_new`、`ir_hoist_one`、`ir_stmt1`、`ir_emit_thunks`、`ir_emit_ctors`（`args[IR_MAXARGS]`） |
+| S21 STMT | **9** | `parse_suffixes`×3、`rl_fc`、`pp_process`、`parse_decl`、`parse_decl_simple_adt`、`struct_def_semi`、`parse_program` |
+| S22 COMPLIT | **9** | 6 个 corpus 复合字面量函数 + `sh_compound_literal` + `sh_static_param` + `sh_qualified_array_param` |
+| S23 VOLATILE | **5** | `type_qualifier` 的 4 个 VOLATILE 事件函数 + `addv`（同一 `hir_assign_stmt_ok#37` 耦合） |
+| S24 VARARG（gate） | **4** | `cx_errorf`、`printf`、`ir_emit_line`、`lo_printf` |
+| S25 INCDEC | **1** | `cc/cc.c:hirl_remap_slots` |
+| S26 OTHER | **7** | `33_bool`、`93_bitint`、`sh_bnd_static_negative_zero`、`sh_bitint_small`、`sh_multi_declarators`、`cc/cc.c:hv_const_ok`、`cc/hir.c:hv_const_ok` |
+| S27 gate | **0** | S18 已清 2 个 double 返回 gate；现存 4 个 gate 全在 S24 |
+| `_Complex` 边界 | **7** | 5 个 FLOAT complex + `sh_bnd_local_static_complex` + `90_reject_complex.c:main` |
+
+**口径更正值**：`STATIC 14` 是 survey 形态桶，不是 14 个可独立目标——它已含 `main`（不是额外第 15
+个）、含 1 个 complex 边界、含 6 个 enum 维度 VLA 误归；`COMPLIT 13` 的 5 个 AGGINIT 重叠已在 8 内，
+互斥为 **9**；`VOLATILE 4` 与 `addv` 同点耦合，互斥为 **5**；`mul-lit-chain 9` 属旧 `x1_preflight`
+513 函数口径（6 mul-only + test66/67/73），当前 55 里 **0** 个 `bin:mul-lit-chain` 事件，MULLIT 已
+关闭、S25 取消，不计入本表。故 S20 若只做真 static（含 main）为 **7 目标（55→48，98.00%）**；若
+另外立项 enum-VLA 6 才是 **13（55→42，98.25%）**——后者需单独的 parser/VLA 决策，不与 S20 混。详见
+[`s20-static-recon.md`](s20-static-recon.md)（S20-0 停点）。
