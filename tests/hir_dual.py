@@ -61,7 +61,7 @@ CASES = [
     ("cast_of_arith", "int f(void){ return (int)(1+2); }\nint main(void){ return f(); }\n", True),
     ("cast_of_cmp", "int f(void){ return (char)(1<2); }\nint main(void){ return f(); }\n", True),
     ("cast_nested", "int f(void){ return (int)(char)300 + 1; }\nint main(void){ return f(); }\n", True),
-    ("cast_double_fallback", "int f(void){ return (int)(double)5; }\nint main(void){ return f(); }\n", False),
+    ("cast_double_fallback", "int f(void){ return (int)(double)5; }\nint main(void){ return f(); }\n", True),
     # M3-06c 访存组
     ("mem_global_scalar", "int g;\nint f(void){ return g; }\nint main(void){ return f(); }\n", True),
     ("mem_deref_ptr", "int *p;\nint f(void){ return *p; }\nint main(void){ return f(); }\n", True),
@@ -789,23 +789,23 @@ CASES = [
     ("ternary_member_arms", "struct C { int n; };\n"
                             "int f(const struct C *this_, bool hi){ return hi ? (this_->n + 1) : (this_->n - 1); }\n"
                             "int main(void){ return 0; }\n", True),
-    # 回退对照：浮点臂的三目（整浮转换不在本片）仍走旧路径
+    # S18 改判启用：整浮转换/浮点字面量进 IR（两轨逐字节对拍已过）；浮点条件的三目仍回退
     ("ternary_double_fallback", "int f(int c){ return c ? (int)(double)1 : 2; }\n"
-                                "int main(void){ return 0; }\n", False),
+                                "int main(void){ return 0; }\n", True),
     # 回退对照：浮点条件下三目（cond 为浮点比较/浮点真值时走旧路径）
     ("ternary_float_cond_fallback", "int f(int c){ return 0.0 ? 1 : 2; }\n"
                                     "int main(void){ return 0; }\n", False),
     ("ternary_float_arm_cast_fallback", "int f(int c){ return c ? (int)0.0 : 1; }\n"
-                                        "int main(void){ return 0; }\n", False),
+                                        "int main(void){ return 0; }\n", True),
     ("float_literal_zero_fallback", "int f(void){ return 0.0; }\n"
-                                    "int main(void){ return 0; }\n", False),
+                                    "int main(void){ return 0; }\n", True),
     # F3-a-21 谓词闭合：全局 double / 成员 double / 指针转整数强转 / 非字标量值回退；
     # 无符号整数运算走 IR（H_BIN/H_ICMP 按操作数符号性发 DIVU/REMU/SLTU，与旧路径同码）
     ("global_double_fallback", "double g;\nint f(void){ return (int)g; }\n"
-                               "int main(void){ return 0; }\n", False),
+                               "int main(void){ return 0; }\n", True),
     ("member_double_fallback", "struct S { double d; };\n"
                                "int f(struct S *p){ return (int)p->d; }\n"
-                               "int main(void){ return 0; }\n", False),
+                               "int main(void){ return 0; }\n", True),
     # F3-a-28 PTRINT-CAST 改判启用（指针↔整数显式强转走 H_CONV_PTRINT 同宽搬运）
     ("ptr_to_int_cast_fallback", "int *p;\nint f(void){ return (int)p; }\n"
                                  "int main(void){ return 0; }\n", True),
@@ -900,9 +900,9 @@ CASES = [
                         "int main(void){ return 0; }\n", True),
     ("ptrint_self_global_array", "int g;\nint f(void){ int *d = (int *)&g; return (int)d; }\n"
                                  "int main(void){ return 0; }\n", True),
-    # 回退对照：整浮强转（H_CONV_F2I/I2F）仍走旧路径
+    # S18 改判启用：整浮强转（H_CONV_F2I/I2F）走 IR；两轨逐字节对拍已过
     ("ptrint_double_fallback", "int f(double d){ return (int)d; }\n"
-                               "int main(void){ return 0; }\n", False),
+                               "int main(void){ return 0; }\n", True),
     # F3-a-29 ARRAY-DECAY：局部数组名退化为首地址（实参 / 强转 / 赋值）
     ("array_decay_call", "int sum(int *p){ return p[0]; }\n"
                          "int f(void){ int a[2]; a[0] = 7; return sum(a); }\n"
@@ -974,7 +974,7 @@ CASES = [
                             "int main(void){ return 0; }\n", True),
     ("member_dot_double_fallback", "struct S { double d; };\n"
                                    "int f(void){ struct S s; return (int)s.d; }\n"
-                                   "int main(void){ return 0; }\n", False),
+                                   "int main(void){ return 0; }\n", True),
     # ABI-1a：显式聚合体（struct/union）拷贝赋值——局部结构体 = 局部结构体、
     # 解引用结构体左值 = 局部结构体（镜像 eval_store 的 type_is_rec_t 整块拷贝）。
     ("agg_assign_local_copy", "struct S { int a; int b; };\n"

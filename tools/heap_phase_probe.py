@@ -151,7 +151,7 @@ def main():
     ap.add_argument("--input", default=None)
     ap.add_argument("--big", type=int, default=65536, help="大请求阈值（tryte），默认 64KB")
     ap.add_argument("--raw", action="store_true", help="逐条打印 BIG 行")
-    ap.add_argument("--steps", default=os.environ.get("TRV_L3_STAGE2_STEPS", "60000000000"))
+    ap.add_argument("--steps", default=os.environ.get("TRV_L3_STAGE2_STEPS", "75000000000"))   # S18：同 selfhost_l3，60e9 源增长后不足
     ap.add_argument("--src-root", default=None, help="被测源码树根（默认仓库根）；变体树须在仓库内")
     ap.add_argument("--tag", default="", help="草稿目录后缀：tmp/heap_phase_<TAG>")
     a = ap.parse_args()

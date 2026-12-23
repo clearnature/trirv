@@ -41,7 +41,7 @@ SRC = os.path.join("cc", "cc.c")
 VM = os.path.join("vm", "bin", "trirv_vm")
 LIBS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
         ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"]))
-STEPS = os.environ.get("TRV_L3_STAGE2_STEPS", "60000000000")
+STEPS = os.environ.get("TRV_L3_STAGE2_STEPS", "75000000000")   # S18：同 selfhost_l3，60e9 源增长后不足（75e9 实测）
 ENFORCE_BUDGET = True
 BUDGET = 0.80
 DECL = "int brk(int addr);\n"
