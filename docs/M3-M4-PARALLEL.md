@@ -1090,3 +1090,5 @@ S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。
 **61,192,054,849 步 / 532.70 s / 114.87 MIPS**，75e9 余 13,807,945,151 步（18.41%），较 S24 +7,910,229 步
 （+0.01%），未触 100e9；阶段 brk 峰值 32,996,287 − 16,777,216 = 16,219,071（32.27%），大请求站点
 16/98/grew 44/合计 12,340,386 / maxhole 572,481。下一步 S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。
+
+**S25-5 隔离全量**：`tmp/routeb/step10/s25 @ a17663f`（`--jobs 4`）**294/294 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，962.2 s**（`tmp/w24/s25_full.log`；含新增 `hir_incdec_member.py` 17/0；worktree 内 L3 541.31 s / 自举堆峰值 517.96 s / W4.1 512.33 s；无源码变化）。

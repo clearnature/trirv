@@ -6960,7 +6960,17 @@
    "s25_reclassified_incdec_fallbacks": "1 个 INCDEC 目标（hirl_remap_slots）翻转且属 S25 支持面内（非设计性回退；hir_dual 1144/0，0 改判）。剩余 20 = enum-VLA 6 + S26 OTHER 7 + _Complex 7。",
    "decision": "S25 按既有节点收口：1/1 无设计性回退、0 新节点/0 新私有编码/0 新函数、仅准入 hir_incdec_lv_ok 点号成员基址改走 hir_dot_chain_ok；回退 21→20（2,392/2,412=99.2%）；堆 32.27%（距 33% 余 0.73 点），phase 61.19e9 步（未触 100e9）。下一步 S26 OTHER 7（33_bool/93_bitint/sh_bitint_small/sh_bnd_static_negative_zero/sh_multi_declarators/hv_const_ok×2；干跑联合补丁 7/7 预验）→ S27 gate 0 → S28 enum-VLA 6。",
    "full_gate": {
-    "status": "pending S25-5 isolated full gate"
+    "when": "2026-12-23 隔离 worktree tmp/routeb/step10/s25 @ a17663f（--jobs 4）",
+    "suites": 294,
+    "pass": 294,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 962.2,
+    "log": "tmp/w24/s25_full.log",
+    "note": "PASS 294/294；0 FAIL / XFAIL / XPASS / TIMEOUT / MISS；含新增 tests/hir_incdec_member.py 17/0；worktree 内 L3 固定点 541.31s、自举堆峰值 517.96s、W4.1 512.33s；third_party 子模块与 tinycc 预置 trirv-tcc 本地拷入、vm/bin 与 cc/bin 已建；无源码变化。"
    }
   }
  ]

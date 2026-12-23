@@ -81,4 +81,4 @@ IR 2,391 = 99.1% / 回退 21**）。S23-5 已推 `9d476d1`，S24 待全量后推
   （18.41%）**，较 S24 +7,910,229 步（+0.01%），未触 100e9；阶段 brk 峰值 32,996,287 − base
   16,777,216 = 16,219,071（32.27%），大请求站点 16 / 事件 98 / grew 44 / 合计 12,340,386 tryte /
   maxhole 572,481。
-- **隔离全量（S25-5）**：待运行（worktree `tmp/routeb/step10/s25`；应带预置 `tinycc/trirv-tcc`）。
+- **隔离全量（S25-5）**：`tmp/routeb/step10/s25 @ a17663f`（`--jobs 4`）**294/294 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，962.2 s**（日志 `tmp/w24/s25_full.log`；含新增 `hir_incdec_member.py` 17/0；worktree 内 L3 固定点 541.31 s / 自举堆峰值 517.96 s / W4.1 512.33 s；无源码变化）。
