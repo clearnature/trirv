@@ -97,3 +97,23 @@ AGGINIT 事件是 `N_COMPOUND` 作声明初始化器（如 `struct P p = (struct
   **(推荐) S19 目标 = 36 个 solo 真 AGGINIT**（5 compound 归 S22/COMPLIT、`cc/cc.c:main` 归 S20/STATIC、
   `90_reject_complex` 保留 `_Complex` 边界）；确认后按红锁先行（`tests/hir_agginit.py`）→ 实现 →
   四道门 + 堆实测推进。若要求 S19 同时处理 5 个复合字面量表达式，则先走 RFC-M4-07。
+
+## 六、S19-1：36 solo 非设计性回退确认（2026-12-23，只读；36/36 通过）
+
+判据：逐函数核对唯一/全部 AGGINIT 站点均是**合法 C11 聚合体赋值或初始化**（C99 6.7.8 / C11 6.5.16.1）；
+无 `_Complex`、无位域、无 mul-lit-chain 类 codegen 策略、无未支持节点设计边界；不是「设计上不该支持」。
+**类 1 · 聚合体拷贝赋值（RHS `N_INDEX`，14 函数）**：`cc/cc.c`：`type_struct`（`sd->fields[i]=fields[i]`）、
+`type_struct_complete`（同）、`pp_undef`（`PP.PMACROS[i]=PP.PMACROS[--PP.NPMAC]`）、`vmt_drop_fn`（`SYM.VMT[w++]=SYM.VMT[i]`）、
+`volp_drop_fn`（同 VOLP）、`rec_block_append_fblocks`（`CG.BLOCKS[...] = CG.FBLOCKS[i]`）、`gen_func_hir`（兼 `N_DEREF`：`svb=*vb` / `CG.LOC[i]=CG.LOC[i-1]`）；
+`cc/type.c`：`type_struct`、`type_struct_complete`；`tests/corpus/type_whitebox.c`：`type_struct`、`type_struct_complete`（含于 type.c）、`t_m1_memptr`（`f2[0]=fld[0]`）、`t_m1_class`（`fld[1]=fld[0]`）、`t_arena_ctx`（同 `fld[1]=fld[0]`）。
+**类 2 · 聚合体拷贝赋值（RHS `N_DEREF`，9 函数）**：`cc/cc.c:type_qualified`（`*c=*t`）、`hr_emit_compound_raw`（`ld=*lv`）；
+`cc/type.c:type_qualified`；`tests/corpus/type_whitebox.c:type_qualified`；`cpp/c/cpp_ast.c:ast_deep_copy`（`*c=*n`）、
+`cpp/c/cpp_parser_class.c:p_class_body`（`*head=*m`）、`cpp/c/cpp_sema_build.c:link_wrap`（`*n=*src`）、
+`cpp/c/cpp_sema_clcheck.c:wrap_append`（`*n=*src`）、`cpp/c/cpp_sema_special.c:arg_wrap`（`*n=*src`）。
+**类 3 · 声明拷贝（`N_DEREF`，6 函数）**：`cpp/c/cpp_lower_eh_stmt.c:eh_try`/`l_eh_stmt`、`cpp/c/cpp_lower_stmt.c:l_body_scope`/`l_stmt`/`l_stmt1`、
+`cpp/c/cpp_lower_switch.c:l_switch_stmt`——均 `LowerCtx x = *c;`（C 聚合体拷贝初始化）。
+**类 3′ · 声明拷贝（`N_INDEX`，5 函数）**：`cc/cc.c:gen_init_list_node`、`hir_init_list_ok`、`ast_depth_ok`、`init_encode`、`hr_init_build`——均 `InitStep st = SYM.ISTEPS[i];`。
+**类 4 · 初始化列表 + 浮点→`_Bool`（1 函数）**：`tests/matrix/bool_conv.c:sh_member_half`（`struct S { _Bool b; } s = { 0.5 }`；C 标量转换合法）。
+**类 4′ · 聚合体三目声明初始化（1 函数）**：`tests/matrix/cond_expr.c:sh_struct_value`（`struct S z = c ? x : y;`；C11 6.5.15 同型聚合体条件表达式合法）。
+**逐个核对结论**：36 个函数全部为上述合法 C 形态，36/36 无设计性回退；`90_reject_complex`（`_Complex` 边界）、
+5 个复合字面量函数（另 COMPLIT，S22）、`cc/cc.c:main`（另 STATIC，S20）按批准范围排除。S19 目标保持 **36**。
