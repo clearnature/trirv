@@ -21,7 +21,18 @@
 7 个唯一源码函数；全部是 C11 6.8.1/6.8.6 的合法 `goto`/标签语句。排除的 39 个（S20 后）中没有
 其他 STMT 形态；`hir_tree_ok` 的 switch/for/while/do/break/continue/if/块/声明均已覆盖。
 
-## 二、只读 what-if 探针（`tmp/w24/s21_probe`，临时副本，不改主树）
+## 二、无设计性回退确认（S21-1）
+
+- `cc/hir.h:178-179` 已有 `H_S_GOTO`（`u.sym`）与 `H_S_TAG`（`u.sym`，`b` 其后语句链）两节点；
+  旧路径 `cc/cc.c:12850-12851` 已按 `lbl(n->s)+ngtlbl(GOTOL)` / `emit_jal(ZERO,n->s)+ngtlbl(GOTOG)`
+  发射；缺少的只是 HIR 判据、降低、树结构校验与发射器分支。
+- **0 新 HIR 节点、0 新 sub、0 `cc/hir.h`/`cc/hir.c` 改动**（`hir_verify` 默认分支不拒绝这两节点；
+  `goto_check()` 在 `lower_function_now` 第 19874 行统一调用，`gen_func_hir` 第 17094 行逐函数清零
+  标签集；旧路径按 `u.sym` 原名建 atom，HIR 发射同一标签名保持逐字节恒等）。
+- 9/9 目标均为合法 C 静态语义/控制流形态，无 `_Complex`/位域/不可表达节点等设计边界；不触发
+  RFC-M4-07。唯一既有边界：不同函数内同名标签会被全局 atom 预检拒绝（`mode0` 同样拒绝，非本片范围）。
+
+## 三、只读 what-if 探针（`tmp/w24/s21_probe`，临时副本，不改主树）
 
 在临时 `cc/cc.c` 副本加 24 行（`hir_tree_ok` 联合条件、`hir_tree_lower` N_LABEL/N_GOTO 两分支、
 `hr_tree_struct_bad` 两分支、`hr_emit_expr` 两分支），用宿主 `gcc -O2` 建探针编译器：
@@ -36,7 +47,7 @@
 - 预期落地后：回退 **48 → 39**、IR **2,358 → 2,367 / 2,406 = 98.38%**；小扫掠面回退 39→30
   （阈值在 S21-3 实测后下调，不预写）。
 
-## 三、实现面与风险（预计 +24 行，0 新节点/sub）
+## 四、实现面与风险（预计 +24 行，0 新节点/sub）
 
 1. `hir_tree_ok`（`cc/cc.c:14421`）：把 `st->k==N_LABEL||st->k==N_GOTO` 并入 `N_BREAK||N_CONT`
    的 `return 1`（不新增 return 序号，survey `hir_tree_ok#13` 锚不漂）。
@@ -52,7 +63,7 @@
   测抓到并补）；`goto_check` 依赖两条 `ngtlbl` 登记，漏登记会误报未定义标签；标签名沿用 atom 原名，
   无 `newlbl` 重编号。无需改 `cc/hir.c`（不放松验证）。
 
-## 四、下一步（S21-2 → S21-5）
+## 五、下一步（S21-2 → S21-5）
 
 S21-2 红锁 `tests/hir_stmt.py`（9 目标 HIRFN 钉 + 形态矩阵 8 格 + `--red` 准入/降低/值变异），基线应
 9 目标 + 8 形态全红、A 段绿；S21-3 实现并复测全表（预期回退 39）、survey 锚点/阈值、`hir_dual`/
