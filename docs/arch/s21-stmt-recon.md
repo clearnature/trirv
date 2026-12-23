@@ -89,3 +89,6 @@ S21-2 红锁 `tests/hir_stmt.py`（9 目标 HIRFN 钉 + 形态矩阵 8 格 + `--
   32,932,252 − 16,777,216 = 16,155,036（32.14%），大请求 15 站点 / 96 事件 / grew 43 / 合计 12,140,955 /
   maxhole 519,849，无新增悬崖；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0、`test_script_paths`
   18/0、`hir_default_gate` 13/0。
+- **隔离全量（S21-5）**：worktree `tmp/routeb/step10/s21 @ d2062c2`（`--jobs 4`）**290/290 PASS**，966.1 s，
+  0 FAIL/XFAIL/XPASS/TIMEOUT/MISS（日志 `tmp/w24/s21_full.log`；worktree 自举堆峰值 16,155,045；主树
+  `--tag s21` 实测 16,155,072 = 32.14%）。

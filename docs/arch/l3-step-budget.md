@@ -82,3 +82,6 @@
   +747,310,999 步（+1.22%），未触 100e9 评审线。
 - `selfhost_l3.py` 固定点 PASS（stage2≡stage1 + 电池 29/0×2，hermetic 未跑）；`selfhost_heap --tag s21`
   17/0 峰值 **16,155,072 / 50,266,112 = 32.14%**（解析 15,635,331 = 31.11%，距 33% 线余 432,744 tryte）。
+- S21-5 隔离全量（worktree `tmp/routeb/step10/s21 @ d2062c2`，`--jobs 4`）：**290/290 PASS**，966.1 s
+  （L3 548.04 s、selfhost_heap 524.11 s、W4.1 518.34 s），0 FAIL/XFAIL/XPASS/TIMEOUT/MISS；日志
+  `tmp/w24/s21_full.log`。

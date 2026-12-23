@@ -6836,7 +6836,17 @@
    "s21_reclassified_statement_fallbacks": "9 个 STMT 目标全部翻转且均属 S21 支持面内（非设计性回退；hir_dual 1144/0，0 改判）。剩余 39 = enum-VLA 6 + S22 COMPLIT 9 + S23 VOLATILE 5 + S24 VARARG 4 + S25 INCDEC 1 + S26 OTHER 7 + _Complex 7。",
    "decision": "S21 按用户确认口径 STMT 9 收口：9/9 无设计性回退、0 新节点/0 新 sub/0 cc/hir.c 改动；回退 48→39（2,367/2,406 = 98.4%）；下一步 S22 COMPLIT 9（先 S22-0 只读盘点；若任意表达式级聚合体临时物化确需新 HIR 节点，按 RFC-M4-07 硬停机评估/回滚）→ S23 VOLATILE 5 → S24 VARARG 4 → S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。",
    "full_gate": {
-    "status": "pending S21-5 isolated full gate"
+    "when": "2026-12-23 隔离 worktree tmp/routeb/step10/s21 @ d2062c2（--jobs 4）",
+    "suites": 290,
+    "pass": 290,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 966.1,
+    "log": "tmp/w24/s21_full.log",
+    "note": "PASS 290/290；0 FAIL / XFAIL / XPASS / TIMEOUT / MISS；worktree 内 selfhost_heap 峰值 16,155,045 / 50,266,112（worktree 默认路径读数；主树 --tag s21 实测 16,155,072 = 32.14%）；L3 548.04s、selfhost_heap 524.11s、W4.1 518.34s；third_party 与 tinycc 本地拷入、vm/bin 与 cc/bin 目录已建；无源码变化。"
    }
   }
  ]

@@ -269,4 +269,7 @@ S19 后全表 2,406 函数 / IR 2,351（97.7%）/ 回退 **55**（准入 51 + �
   base 16,777,216 = 16,155,036（32.14%），大请求 15 / 96 / grew 43 / 合计 12,140,955 / maxhole 519,849，
   无新增悬崖；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0、`test_script_paths` 18/0、
   `hir_default_gate` 13/0。
+- **隔离全量（S21-5）**：worktree `tmp/routeb/step10/s21 @ d2062c2`（`--jobs 4`）**290/290 PASS**，966.1 s，
+  0 FAIL/XFAIL/XPASS/TIMEOUT/MISS（日志 `tmp/w24/s21_full.log`；worktree 自举堆峰值 16,155,045；主树
+  `--tag s21` 实测 16,155,072 = 32.14%）。
 - **下一步**：S22 COMPLIT 9（先 S22-0 盘点；若表达式级临时物化需新 HIR 节点，按 RFC-M4-07 硬停机评估/回滚）。

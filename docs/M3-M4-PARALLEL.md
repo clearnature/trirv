@@ -1024,3 +1024,4 @@ L3 固定点 PASS（75e9）；`selfhost_heap --tag s21` 17/0 峰值 **16,155,072
 maxhole 519,849，无新增悬崖；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0、`test_script_paths`
 18/0、`hir_default_gate` 13/0。下一步 S22 COMPLIT 9（先 S22-0 盘点；若需新 HIR 节点按 RFC-M4-07 硬停机评估/回滚）
 → S23 5 → S24 4 → S25 1 → S26 7 → S28 enum-VLA 6。
+S21-5 隔离全量（worktree `tmp/routeb/step10/s21 @ d2062c2`，`--jobs 4`）**290/290 PASS**，966.1 s，0 FAIL/XFAIL/XPASS/TIMEOUT/MISS（日志 `tmp/w24/s21_full.log`）。
