@@ -6975,7 +6975,7 @@
   },
   {
    "batch": "W2.2-S26（2026-12-23）：OTHER 7 残余回退（bool incdec / bitint / 浮点真值三目 / 局部数组与嵌套成员取址）接入既有 Typed-HIR（0 新节点/0 新私有编码/0 新函数/不改 cc/hir.c；+14 净行）",
-   "commit": "c7c514c（S26-0 盘点）；cd03aa4（S26-1 确认）；8706d0c（S26-2 红锁）+ae4f1d3（S26-2b 浮点值变异修正）；1b9bbd4（S26-3 实现 + survey 锚点/阈值 + hir_dual 1 例改判）；本笔（S26-4 文档/账本）",
+   "commit": "c7c514c（S26-0 盘点）；cd03aa4（S26-1 确认）；8706d0c（S26-2 红锁）+ae4f1d3（S26-2b 浮点值变异修正）；1b9bbd4（S26-3 实现 + survey 锚点/阈值 + hir_dual 1 例改判）；7119c8c（S26-4 文档/账本）；21c6da4（S26-5 C++ 门禁镜像修正：ir_gate_incdec 放行 _Bool ++，cpp_ir_dual 2100/0、cpp_ir_gate_negative 109/0）；本笔（S26-5 全量收口文档）",
    "src_sha256_16": "da11ffff46764cdb",
    "lines": 22435,
    "ratchet": {
@@ -6990,8 +6990,19 @@
    "s26_step_count": "59,196,966,996 步（S25 61,192,054,849；−1,995,087,853 = −3.26%）；75e9 余 15,803,033,004（21.07%），未触 100e9。",
    "s26_reclassified_other_fallbacks": "7 个 OTHER 目标全部翻转且属 S26 支持面内（非设计性回退）；hir_dual 1 例改判启用（ternary_float_cond_fallback，1/5 允许）；剩余 13 = _Complex 7 + enum-VLA 6。",
    "decision": "S26 按既有节点收口：7/7 无设计性回退、0 新节点/0 新编码/0 新函数、不改 cc/hir.c；回退 20→13（2,399/2,412=99.5%）；堆 32.44%（距 33% 余 0.56 点，后续先复核再动码），phase 59.20e9 步（未触 100e9）。下一步 S27 gate 0（确认无残余 gate 目标）→ S28 enum-VLA 6（先评估低风险/diffid0，否则停/草案 RFC，不硬闯红线）。",
+   "s27_s28_closure": "S27 gate 0 收口无代码改动（残余 13 = _Complex 7 + enum-VLA 6，gate 桶 0）；S28 enum-VLA 6 按红线停手不改码（A 触 diffid 冻结基线 / B VLA-HIR 超低风险/需专项），RFC-M4-07 草案未受理；最终边界 13 诚实保留。",
    "full_gate": {
-    "status": "pending S26-5 isolated full gate"
+    "when": "2026-12-23 隔离 worktree tmp/routeb/step10/s26 @ 21c6da4（--jobs 4；首跑 @7119c8c 1 FAIL 修正后重跑）",
+    "suites": 295,
+    "pass": 295,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 869.5,
+    "log": "tmp/w24/s26_full.log",
+    "note": "PASS 295/295；0 FAIL / XFAIL / XPASS / TIMEOUT / MISS；首跑 @7119c8c 1 FAIL（cpp_ir_dual.py：C++ 门禁未镜像 _Bool ++）；修正 21c6da4（ir_gate_incdec g_scalar 放行 _Bool、旧类型条款归 DEAD；正例迁入 SYNTH；cpp_ir_dual 2100/0、cpp_ir_gate_negative 109/0 XFAIL 1）后重跑全绿；含新增 tests/hir_other.py 45/0；worktree 内 L3 固定点 523.30s、自举堆峰值 502.37s、W4.1 494.35s；cc/cc.c 无变化。"
    }
   }
  ]

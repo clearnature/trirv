@@ -99,4 +99,4 @@ IR 2,392 = 99.2% / 回退 20**）。S24-5 已推 `2c6bc8e`。
   halted=1，75e9 余 **15,803,033,004 步（21.07%）**，较 S25 −1,995,087,853 步（−3.26%，S26 源码路径
   变化），未触 100e9；阶段 brk 峰值 33,082,894 − base 16,777,216 = 16,305,678（32.44%），大请求站点 16 /
   事件 98 / grew 43 / 合计 12,157,803 tryte / maxhole 651,429。
-- **隔离全量（S26-5）**：待运行（worktree `tmp/routeb/step10/s26`；应带预置 `tinycc/trirv-tcc`）。
+- **隔离全量（S26-5）**：首跑 `tmp/routeb/step10/s26 @ 7119c8c` 出现 1 FAIL（`tests/cpp_ir_dual.py`：C++ 准入门禁仍按 S26 前口径拒 `_Bool` 局部 `++`，而 C 前端已放行），按红线停下修正 `cpp/c/cpp_ir_gate.c:ir_gate_incdec`（`g_scalar` 判定同批放行，旧类型条款归 `DEAD`）及 `tests/cpp_ir_dual.py`/`tests/cpp_ir_gate_negative.py` 登记，提交 **`21c6da4`**；`cpp_ir_dual` **2100/0**、`cpp_ir_gate_negative` **109/0（XFAIL 1）**。重跑隔离全量（`tmp/routeb/step10/s26 @ 21c6da4`，`--jobs 4`）**295/295 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，869.5 s**（`tmp/w24/s26_full.log`；含新增 `tests/hir_other.py` 45/0；worktree 内 L3 固定点 523.30 s / 自举堆峰值 502.37 s / W4.1 494.35 s；`cc/cc.c` 无变化）。

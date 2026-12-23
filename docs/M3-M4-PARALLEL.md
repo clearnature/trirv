@@ -1107,3 +1107,5 @@ cc/hir.c:hv_const_ok）；0 新 HIR 节点/0 新私有编码/0 新函数/不改 
 109.04 MIPS**，75e9 余 15,803,033,004 步（21.07%），较 S25 −1,995,087,853 步（−3.26%），未触 100e9；阶段 brk 峰值
 33,082,894 − 16,777,216 = 16,305,678（32.44%），大请求站点 16/98/grew 43/合计 12,157,803 / maxhole 651,429。
 下一步 S27 gate 0 → S28 enum-VLA 6（低风险/diffid0 才做，否则停/草案）。
+
+**S26-5 隔离全量 + S27/S28 收口（2026-12-23）**：`tmp/routeb/step10/s26 @ 21c6da4`（`--jobs 4`）**295/295 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，869.5 s**（`tmp/w24/s26_full.log`；worktree 内 L3 523.30 s / 自举堆峰值 502.37 s / W4.1 494.35 s）。首跑 @7119c8c 1 FAIL（`tests/cpp_ir_dual.py`：C++ 门禁未镜像 C 前端 S26 的 `_Bool` ++），`21c6da4` 修正 `cpp/c/cpp_ir_gate.c:ir_gate_incdec`（`g_scalar` 放行）与正例/DEAD 登记（`cpp_ir_dual` 2100/0、`cpp_ir_gate_negative` 109/0、XFAIL 1）后全量重跑通过；`cc/cc.c` 无变化。**S27 gate 0**：残余 13 = `_Complex` 7 + enum-VLA 6，gate 桶 0，无代码改动（[`arch/s27-gate-closure.md`](arch/s27-gate-closure.md)）。**S28 enum-VLA 6**：按用户红线停手不改码——A parser 定长化触 diffid 冻结基线、B VLA-HIR 超低风险/需专项；出 [`rfc/RFC-M4-07-VLA与枚举常量数组边界.md`](rfc/RFC-M4-07-VLA与枚举常量数组边界.md) 草案未受理，待产品裁决；最终边界 13 诚实保留。

@@ -394,3 +394,10 @@ S19 后全表 2,406 函数 / IR 2,351（97.7%）/ 回退 **55**（准入 51 + �
   100e9；阶段 brk 峰值 33,082,894 − 16,777,216 = 16,305,678（32.44%），大请求站点 16/98/grew 43 /
   合计 12,157,803 / maxhole 651,429。
 - **下一步**：S27 gate 0 → S28 enum-VLA 6（先低风险/diffid0 评估，否则停/草案）。
+- **隔离全量（S26-5）**：`tmp/routeb/step10/s26 @ 21c6da4`（`--jobs 4`）**295/295 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，869.5 s**（`tmp/w24/s26_full.log`；首跑 `7119c8c` 1 FAIL：C++ 门禁未镜像 `_Bool` ++，`21c6da4` 修正并迁正例/DEAD 登记后重跑；worktree 内 L3 固定点 523.30 s / 自举堆峰值 502.37 s / W4.1 494.35 s；`cc/cc.c` 无变化）。
+
+## 14. S27 gate 0 收口与 S28 enum-VLA 6 停点（2026-12-23）
+
+- **S27（gate 0）**：残余 13 逐条核对 = `_Complex` 7 + enum-VLA 6；`gate` 桶 0（S18 清 2 个 double 返回、S24 清 4 个变参定义）；无代码改动、无新增测试，只读收口见 [`s27-gate-closure.md`](s27-gate-closure.md)。
+- **S28（enum-VLA 6）**：`int args[IR_MAXARGS]`（`cpp/c/cpp_ir.h:22` 枚举常量 64）的 6 个函数被 `is_vla_decl_ahead`/`parse_vla_decl` 误标 VLA；方案 A parser 定长化会改模式 0 输出 → diffid 差异 ≠0（触冻结基线红线）；方案 B 补 VLA-HIR（`H_S_ALLOCA` 接线/块 mark/T11 校验）体量超低风险口径。按红线停手不改码，出 [`RFC-M4-07`](../rfc/RFC-M4-07-VLA与枚举常量数组边界.md) 草案（未受理，待产品裁决）。
+- **最终边界**：全表 **2,412 函数 / IR 2,399 = 99.5% / 回退 13**（`_Complex` 7 + enum-VLA 6）；S28 未进入 S28-1/2/3，不以“完成”粉饰。
