@@ -121,3 +121,25 @@ S24 VARARG(gate) 4 → S25 INCDEC 1 → S26/并入 OTHER 13`；S25 mul-lit-chain
 - S25 mul-lit-chain 已取消（现 S25 = INCDEC）；17 份 EH TU、W5.2/W5.3 不在本批（按 M5 决策排后）。
 - 105/22 等旧口径只作历史；当前工作口径以本页 119 / 34（S18 目标 28、其余 6 complex 留回退；
   去除 W3.8 矩阵增量后的历史 106 / 22）为准。
+
+## 5. S18 落地记录（2026-12-23；红锁与实现 `6c4ff1d`）
+
+- **范围与结果**：RFC-M4-05 三处澄清落盘后按 28 目标实现（0 新节点；复用 `H_CONST` TF45 raw /
+  `H_FBIN` / `H_FUN` / `H_FCMP` / `H_CONV`；6 个 `_Complex` 分量函数继续 HIRFN=0 留回退）。
+  `tests/hir_float.py` 改前基线 **32 PASS / 28 FAIL**（B 段 28 个目标全 HIRFN=0、complex 6 个排除钉已绿），
+  实现后 **60 PASS / 0 FAIL**；`--red` 两组变异 4/0（准入退回 → B 红；`H_FBIN` FMUL→FADD 值变异 → A 红）。
+- **覆盖复测**：B0 旧 2401 函数中原 119 回退 → **91**（28 个目标全翻转；6 complex 留回退）；另有 5 个新编译器
+  助手函数进全表扫掠（分母 2406），全表 IR **2315 / 2406 = 96.2% / 回退 91**。`hir_dual` 1144/0（8 个旧浮点回退
+  对照改判启用、两轨字节相同），`hir_general_c` 237/0，`cc_matrix` 167/0，浮点专项套件（含 `cc_f2bool` 17/0、
+  `cc_fcmp_emit` 39/0、`cc_float_*`/`float_*`/`guest_float_const`/`cc_fstatic_init`）全绿；`x1_preflight` 513/513、
+  `routeb_golden` 20/0、`cpp_ir_dual` 2095/0、`cpp_byte_identity_wl` 2/0。
+- **四道门**：`diffid` 输入 53 / 基线接受 52（拒 `declit_whitebox.c`）/ 目标对象 52 同 0 异 / 链接 4/4 / ASan·UBSan 0；
+  `L3` 固定点 PASS（stage2≡stage1、电池 29/0 ×2）；`hir_dual` 1144/0；`selfhost_std_lock` 217/0（含账本）。
+  L3 阶段二因源码 21,915→22,122 行（+207 行）在旧默认 60e9 步耗尽（rc=124，非固定点差异），
+  实测 75e9 步固定点通过；`selfhost_l3.py`/`selfhost_heap.py`/`tools/heap_phase_probe.py` 默认步数同步为 75e9
+  （运行预算调整，不是正确性门槛放宽；固定点仍要求逐字节相同）。
+- **堆实测**：`selfhost_heap` 17/0 峰值 **15,969,069 / 50,266,112 = 31.77%**（较 W3.8 的 15,959,997 **+9,072 tryte**，
+  +0.02 点；远低于估算 +0.35–0.50M，也低于 S18 ≤33% 硬约束与 48% 停线）；`heap_phase_probe`（`--steps 75000000000 --tag s18`）
+  base 16,777,216 → 峰值 brk 32,746,240 = 15,969,024（31.77%）；parse/lower 后已到顶、release 后 maxhole 824,679；
+  大请求 15 个站点 / 95 次（48 次 grow，合计 12,859,335 tryte），无新增悬崖事件；日志 `tmp/s18/phase_probe.log`。
+- **下一步**：按确认顺序进入 S19 AGGINIT 43；Stop B 前完成 S18–S25 + S26/并入 OTHER 13；未启动 W5.2/W5.3。

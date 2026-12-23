@@ -6738,6 +6738,22 @@
    "log": "tmp/w38-full.log",
    "note": "PASS 286/286；selfhost_heap 17/0 15,959,997=31.75%；W4.1 17/0；L3 固定点 PASS；新矩阵 167/0 + 两新锁 8/0、6/0；hir_survey_tool 20/0"
   }
+ },
+ {
+  "batch": "W2.2-S18（2026-12-23）：FLOAT 28 接入既有 Typed-HIR（H_CONST TF45 raw / H_FBIN / H_FUN / H_FCMP / H_CONV；0 新节点；6 个 _Complex 保持回退）",
+  "commit": "6c4ff1d（实现、tests/hir_float.py 红锁、dual/survey 工具与测试步数预算）；本笔（结果/文档/账本收口）",
+  "src_sha256_16": "d620d3aaec65c2ca",
+  "lines": 22122,
+  "ratchet": {
+   "ty_decl": 15,
+   "bridge": 0,
+   "ty_helper": 8,
+   "ty_strcmp": 0,
+   "ty_strchr": 15
+  },
+  "heap_peak_tryte": 15969069,
+  "heap_note": "W2.2-S18（2026-12-23，cc/cc.c 21,915→22,122 行 / sha16 d620d3aaec65c2ca；RFC-M4-05 条件绑定批复后）：28 个 FLOAT 目标（34−6 complex）全走既有 HIR 节点（0 新节点；H_CONST/H_FBIN/H_FUN/H_FCMP/H_CONV；6 complex 保持回退）；tests/hir_float.py 改前 32 PASS / 28 FAIL → 60/0，--red 4/0；B0 回退 119→91（旧 2401 函数内 28 翻转；全表含 5 个新助手 2406 函数 / IR 2315 = 96.2% / 回退 91）；hir_dual 1144/0、hir_general_c 237/0、cc_matrix 167/0、x1_preflight 513/513、routeb_golden 20/0、cpp_ir_dual 2095/0；diffid 输入53/基线接受52/目标52同0异/链接4/4/ASan·UBSan 0；L3 固定点 PASS（stage2≡stage1、电池 29/0×2；源码增长后旧默认 60e9 步在 stage2 耗尽 rc=124，实测 75e9 通过，tests/selfhost_l3.py、tests/selfhost_heap.py、tools/heap_phase_probe.py 默认步数调 75e9）；selfhost_heap 17/0 峰值 15,969,069 / 50,266,112 = 31.77%（+9,072 tryte；≤33% 硬约束通过）；unsafe_block_lock BASE-A2 PASS；selfhost_std_lock 217/0。",
+  "decision": "S18 按 RFC-M4-05 收口：28 目标全 IR 且两轨逐字节相同、6 complex 未误收；L3/hermetic 默认关未跑（按既有口径），未启动 W5.2/W5.3 或 S19；下一步 S19 AGGINIT 43。"
  }
  ]
 }
