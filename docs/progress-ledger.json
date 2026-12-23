@@ -6879,6 +6879,27 @@
     "log": "tmp/w24/s22_full.log",
     "note": "PASS 291/291；0 FAIL / XFAIL / XPASS / TIMEOUT / MISS；worktree 内 selfhost_heap 峰值 16,219,548 / 50,266,112（worktree 默认路径读数；主树 --tag s22c 实测 16,219,575 = 32.27%）；L3 533.70s、selfhost_heap 510.40s、W4.1 504.02s；third_party 与 tinycc 本地拷入、vm/bin 与 cc/bin 目录已建；无源码变化。"
    }
+  },
+  {
+   "batch": "W2.2-S23（2026-12-23）：VOLATILE 5（tests/matrix/type_qualifier.c）接入既有 Typed-HIR（0 新节点/0 新私有编码/不改 hir.c；三处准入放开 volatile；22,327 行不变）",
+   "commit": "37f4574（S23-0 盘点）；a5a9e2b（S23-1 确认）；408def5（S23-2 红锁）；4b40ecf（S23-3 实现 + survey 锚点/阈值）；本笔（S23-4 文档/账本收口）",
+   "src_sha256_16": "eca353ad230a7e9c",
+   "lines": 22327,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 16166781,
+   "heap_note": "W2.2-S23（2026-12-23，cc/cc.c 22,327 行（不变；+29 B）、sha16 eca353ad230a7e9c）：VOLATILE 5 目标全翻（HIRFN=1；0 新 HIR 节点、0 新私有编码、不改 cc/hir.h/cc/hir.c/HIR 文本/legacy/发射器；仅三处准入判据放开 volatile：hir_decl_stmt_ok 无初值声明（允许 volatile 标量/聚合体）、带初值标量声明、hir_assign_stmt_ok 局部/形参赋值；collect_decls 既有 volatile 强制 spilled，H_LOAD.quals 既有字段/常规 LW/LB/SW/SB 即 legacy 语义）；tests/hir_volatile.py 改前 10 PASS / 14 FAIL → 落地 24/0，--red 6/0（三处准入退回 B 红 + 落栈局部装载清零值变异 A 红）；全表 2,406 函数 / IR 2,381 = 99.0% / 回退 25（30−5）；hir_general_c 237/0（文件 131 / 模式0可编 117 / 两轨逐字节相同 117 / HIRFB 0）、hir_dual 1144/0（0 改判）、hir_survey_tool 20/0（小扫掠 1,389 / IR 1,367 / 回退 22 / 13 拒绝点；MIN 18/11；锚 hir_decl_stmt_ok#3/#5 与 hir_assign_stmt_ok#37 更新）、hir_complit 36/0、hir_stmt 28/0、hir_static 25/0、hir_agginit 67/0、hir_default_gate 13/0、hir_float 60/0、hir_local_init 98/0、hir_fallback 439/0、cc_matrix 167/0、cc_type_unit 16/0、cc_vmt_param 36/0、hir_word_scalar 806/0、hir_cond_unsigned 608/0；diffid 输入 53 / 基线接受 52（拒 declit_whitebox.c）/ 目标文件相同 52 不同 0 / 最终链接 4/4 / ASan·UBSan 0（自编译输入 1,271,898 B sha256 a2fc29bc8088ac94…）；L3 固定点 PASS（stage2≡stage1 + 电池 29/0×2；默认 75e9，hermetic 未跑）；selfhost_heap --tag s23 17/0 峰值 16,166,781 / 50,266,112 = 32.16%（较 S22 −52,794 tryte / −0.11 点；≤33% 余 421,035 tryte / 0.84 点；解析完成 15,614,145 = 31.06%）；heap_phase_probe --steps 75000000000 --tag s23：60,753,092,342 步 / 543.48 s / 111.79 MIPS（并行 VM 时测）/ halted=1，75e9 余量 14,246,907,658 步（19.00%），较 S22 +1,693,288 步（+0.003%），未触 100e9；阶段 brk 峰值 32,943,961 − base 16,777,216 = 16,166,745 = 32.16%，大请求站点 15 / 事件 97 / grew 43 / 合计 12,149,298 tryte / maxhole 552,744，无新增悬崖；selfhost_std_lock 217/0、hir_backend_purity_lock PASS、hir_ast_boundary_lock 3/0、unsafe_block_lock 31/0、test_script_paths 18/0。",
+   "s23_step_count": "60,753,092,342 步（S22 60,751,399,054；+1,693,288 = +0.003%）；75e9 余 14,246,907,658（19.00%），未触 100e9。",
+   "s23_reclassified_volatile_fallbacks": "5 个 VOLATILE 目标全部翻转且均属 S23 支持面内（非设计性回退；hir_dual 1144/0，0 改判）。剩余 25 = enum-VLA 6 + S24 VARARG 4 + S25 INCDEC 1 + S26 OTHER 7 + _Complex 7。",
+   "decision": "S23 按用户确认口径 VOLATILE 5 收口：5/5 无设计性回退、0 新节点/0 新私有编码/不改 cc/hir.c、仅三处准入判据放开 volatile；回退 30→25（2,381/2,406=99.0%）；下一步 S24 VARARG 4（先 S24-0 只读盘点；变参定义涉及 hbase/va 节点与序言，需评估既有节点与私有边界）→ S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。",
+   "full_gate": {
+    "status": "pending S23-5 isolated full gate"
+   }
   }
  ]
 }

@@ -1042,3 +1042,17 @@ S21-5 隔离全量（worktree `tmp/routeb/step10/s21 @ d2062c2`，`--jobs 4`）*
 VARARG 4 → S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。
 
 S22-5 隔离全量（worktree `tmp/routeb/step10/s22 @ 02df835`，`--jobs 4`）**291/291 PASS**，943.9 s，0 FAIL/XFAIL/XPASS/TIMEOUT/MISS（日志 `tmp/w24/s22_full.log`）。
+
+**W2.2-S23 落地记录（2026-12-23；红锁 `408def5` / 实现 `4b40ecf`）**：VOLATILE 5（`tests/matrix/type_qualifier.c`
+的 `sh_volatile_local`/`sh_volatile_struct`/`addv`/`sh_const_volatile_ptr`/`sh_volatile_agg_read`）全翻；0 新节点/
+0 新私有编码/不改 `cc/hir.h`/`cc/hir.c`/发射器；仅放开 decl 无初值/带初值与局部赋值三处 volatile 准入。
+`cc/cc.c` 22,327 行（不变，+29 B），sha16 `eca353ad230a7e9c`；`tests/hir_volatile.py` 改前 10 PASS / 14 FAIL →
+落地 24/0，`--red` 6/0；全表 **2,406 函数 / IR 2,381 = 99.0% / 回退 25**（30−5）；`hir_general_c` 237/0、
+`hir_dual` 1144/0、`hir_survey_tool` 20/0（小扫掠 1,389 / IR 1,367 / 回退 22 / 13；MIN 18/11；锚 #3/#5/#37
+更新）、`hir_complit` 36/0、`hir_stmt` 28/0、`cc_matrix` 167/0。门禁：diffid 53/52/0+4/4/ASan 0（自编译
+1,271,898 B sha256 `a2fc29bc8088ac94…`）；L3 固定点 PASS（75e9）；`selfhost_heap --tag s23` 17/0 峰值
+**16,166,781 = 32.16%**（−52,794 tryte / −0.11 点；≤33% 余 421,035 / 0.84 点；解析 15,614,145 = 31.06%）；
+`heap_phase_probe --steps 75000000000 --tag s23` **60,753,092,342 步 / 543.48 s / 111.79 MIPS**（75e9 余
+14,246,907,658 = 19.00%，未触 100e9）；大请求 15/97/grew 43/合计 12,149,298 / maxhole 552,744，无新增悬崖；
+`selfhost_std_lock` 217/0、`hir_backend_purity_lock` PASS、`hir_ast_boundary_lock` 3/0、`unsafe_block_lock`
+31/0、`test_script_paths` 18/0。下一步 S24 VARARG 4 → S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。

@@ -302,3 +302,26 @@ S19 后全表 2,406 函数 / IR 2,351（97.7%）/ 回退 **55**（准入 51 + �
   0 FAIL/XFAIL/XPASS/TIMEOUT/MISS（日志 `tmp/w24/s22_full.log`；worktree 自举堆峰值 16,219,548；主树
   `--tag s22c` 实测 16,219,575 = 32.27%）。
 - **下一步**：S23 VOLATILE 5 → S24 VARARG 4 → S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。
+
+## 10. S23 落地记录（2026-12-23；红锁 `408def5` / 实现 `4b40ecf`）
+
+- **范围与结果**：VOLATILE 5（全部在 `tests/matrix/type_qualifier.c`：`sh_volatile_local`/
+  `sh_volatile_struct`/`addv`/`sh_const_volatile_ptr`/`sh_volatile_agg_read`）全翻；0 新节点/0 新私有
+  编码/不改 `cc/hir.h`/`cc/hir.c`/发射器；仅三处准入判据放开 volatile（decl 无初值/带初值、局部赋值），
+  `cc/cc.c` 22,327 行（不变，+29 B），sha16 `eca353ad230a7e9c`。`tests/hir_volatile.py` 改前 10/14 →
+  落地 24/0，`--red` 6/0。
+- **覆盖/回归**：全表 **2,406 函数 / IR 2,381 = 99.0% / 回退 25**（30−5）；`hir_general_c` 237/0、
+  `hir_dual` 1144/0、`hir_survey_tool` 20/0（小扫掠 1,389 / IR 1,367 / 回退 22 / 13；MIN 18/11；
+  锚 #3/#5/#37 更新）、`hir_complit` 36/0、`hir_stmt` 28/0、`hir_static` 25/0、`hir_agginit` 67/0、
+  `hir_default_gate` 13/0、`hir_float` 60/0、`hir_local_init` 98/0、`hir_fallback` 439/0、`cc_matrix`
+  167/0、`cc_type_unit` 16/0、`cc_vmt_param` 36/0。
+- **门禁/实测**：`diffid` 53/基线 52（拒 `declit_whitebox.c`）/目标 52 同 0 异/链接 4/4/ASan·UBSan 0
+  （自编译输入 1,271,898 B sha256 `a2fc29bc8088ac94…`）；`L3` 固定点 PASS；`selfhost_heap --tag s23`
+  17/0 峰值 **16,166,781 / 50,266,112 = 32.16%**（较 S22 −52,794 tryte / −0.11 点；≤33% 余 421,035 /
+  0.84 点；解析 15,614,145 = 31.06%）；`heap_phase_probe --steps 75000000000 --tag s23`
+  **60,753,092,342 步 / 543.48 s / 111.79 MIPS** / halted=1，75e9 余 14,246,907,658 步（19.00%），
+  较 S22 +1,693,288 步（+0.003%），未触 100e9；阶段 brk 峰值 32,943,961 − 16,777,216 = 16,166,745
+  （32.16%），大请求 15/97/grew 43/合计 12,149,298 / maxhole 552,744，无新增悬崖；`selfhost_std_lock`
+  217/0、`hir_backend_purity_lock` PASS、`hir_ast_boundary_lock` 3/0、`unsafe_block_lock` 31/0、
+  `test_script_paths` 18/0。
+- **下一步**：S24 VARARG 4 → S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。

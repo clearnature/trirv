@@ -46,3 +46,27 @@
 - 记录：`diffid` 53/52/0+4/4/ASan0、`L3`、`heap`（≤33%）、`phase`（<100e9）、`std_lock` 217/0、
   survey 全表/小扫掠阈值、账本新条、隔离全量 292 套后推送。若实测越硬红线（新节点 / `cc/hir.c`
   改动 / 堆 >33.00% / L3 ≥100e9 / diffid 差异 / full gate FAIL）立即停并按既有纪律处置。
+
+## 四、S23 落地结果（2026-12-23；红锁 `408def5` / 实现 `4b40ecf`）
+
+- **5/5 翻转**：`tests/hir_volatile.py` 改前 **10 PASS / 14 FAIL** → 落地 **24 / 0**；`--red` **6 / 0**
+  （三处准入退回 B 红 + 落栈局部装载清零值变异 A 红）。`cc/cc.c` 22,327 行（不变；三处判据改长，
+  +29 B），sha16 `eca353ad230a7e9c`；0 新 HIR 节点/0 新私有编码/不改 `cc/hir.h`/`cc/hir.c`/发射器。
+- **覆盖/回归**：全表 **2,406 函数 / IR 2,381 = 99.0% / 回退 25**（30−5；剩余 25 = enum-VLA 6 +
+  S24 VARARG 4 + S25 INCDEC 1 + S26 OTHER 7 + `_Complex` 7）；`hir_general_c` **237/0**（131 文件 /
+  模式0可编 117 / 两轨逐字节相同 117 / HIRFB 0）、`hir_dual` **1144/0**（0 改判）、`hir_survey_tool`
+  **20/0**（小扫掠 1,389 / IR 1,367 / 回退 22 / 13 拒绝点；MIN 18/11；锚 `hir_decl_stmt_ok#3/#5` /
+  `hir_assign_stmt_ok#37` 更新）、`hir_complit` 36/0、`hir_stmt` 28/0、`hir_static` 25/0、`hir_agginit`
+  67/0、`hir_default_gate` 13/0、`hir_float` 60/0、`hir_local_init` 98/0、`hir_fallback` 439/0、
+  `cc_matrix` 167/0、`cc_type_unit` 16/0、`cc_vmt_param` 36/0。
+- **门禁/实测**：`diffid` 输入 53 / 基线接受 52（拒 `declit_whitebox.c`）/ 目标文件相同 52 不同 0 /
+  最终链接 4/4 / ASan·UBSan 0（自编译输入 1,271,898 B sha256 `a2fc29bc8088ac94…`）；`L3` 固定点 PASS
+  （stage2≡stage1 + 电池 29/0×2；hermetic 未跑）；`selfhost_heap --tag s23` 17/0 峰值 **16,166,781 /
+  50,266,112 = 32.16%**（较 S22 −52,794 tryte / −0.11 点；≤33% 余 421,035 tryte / 0.84 点；解析
+  15,614,145 = 31.06%）；`heap_phase_probe --steps 75000000000 --tag s23` **60,753,092,342 步 /
+  543.48 s / 111.79 MIPS** / halted=1，75e9 余量 14,246,907,658 步（19.00%），较 S22 +1,693,288 步
+  （+0.003%），未触 100e9；阶段 brk 峰值 32,943,961 − 16,777,216 = 16,166,745（32.16%），大请求
+  15 / 97 / grew 43 / 合计 12,149,298 / maxhole 552,744，无新增悬崖；`selfhost_std_lock` 217/0、
+  `hir_backend_purity_lock` PASS、`hir_ast_boundary_lock` 3/0、`unsafe_block_lock` 31/0、`test_script_paths`
+  18/0。`sret_compound` 等既有改判不变。
+- **隔离全量（S23-5）**：待运行（worktree `tmp/routeb/step10/s23`）。
