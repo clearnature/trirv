@@ -6867,7 +6867,17 @@
    "s22_reclassified_complit_fallbacks": "9 个 COMPLIT 目标全部翻转且属 S22 支持面内（非设计性回退）；hir_dual 1 例 sret_compound 改判启用（sret 返回复合字面量；hr_emit_sret_ret 收 H_BIN sub=-9，两轨逐字节相同；1/5 上限内）。剩余 30 = enum-VLA 6 + S23 VOLATILE 5 + S24 VARARG 4 + S25 INCDEC 1 + S26 OTHER 7 + _Complex 7。",
    "decision": "S22 按用户确认口径 COMPLIT 9 收口：9/9 无设计性回退、0 新 HIR 节点/不改 cc/hir.h/cc/hir.c、2 个 C 前端私有编码登记（H_BIN sub=-9、H_S_STORE sub=6）、实现内联既有边界函数（purity/边界锁 3/0）；sret_compound 扩为 1 例 hir_dual 改判（≤5）；TDN 传递镜像修正使 30_char_array_str_init 两轨字节恒等；回退 39→30（2,376/2,406=98.8%）；S22 收口挂条已更新 hir_default_gate 为永久 _Complex 边界。下一步 S23 VOLATILE 5 → S24 VARARG 4 → S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。",
    "full_gate": {
-    "status": "pending S22-5 isolated full gate"
+    "when": "2026-12-23 隔离 worktree tmp/routeb/step10/s22 @ 02df835（--jobs 4）",
+    "suites": 291,
+    "pass": 291,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 943.9,
+    "log": "tmp/w24/s22_full.log",
+    "note": "PASS 291/291；0 FAIL / XFAIL / XPASS / TIMEOUT / MISS；worktree 内 selfhost_heap 峰值 16,219,548 / 50,266,112（worktree 默认路径读数；主树 --tag s22c 实测 16,219,575 = 32.27%）；L3 533.70s、selfhost_heap 510.40s、W4.1 504.02s；third_party 与 tinycc 本地拷入、vm/bin 与 cc/bin 目录已建；无源码变化。"
    }
   }
  ]

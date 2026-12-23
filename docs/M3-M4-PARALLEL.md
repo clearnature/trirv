@@ -1040,3 +1040,5 @@ S21-5 隔离全量（worktree `tmp/routeb/step10/s21 @ d2062c2`，`--jobs 4`）*
 14,248,600,946 = 19.00%，未触 100e9）；大请求 15/97/grew 43/合计 12,149,226 / maxhole 605,376，无新增悬崖；
 `selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0、`test_script_paths` 18/0。下一步 S23 VOLATILE 5 → S24
 VARARG 4 → S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。
+
+S22-5 隔离全量（worktree `tmp/routeb/step10/s22 @ 02df835`，`--jobs 4`）**291/291 PASS**，943.9 s，0 FAIL/XFAIL/XPASS/TIMEOUT/MISS（日志 `tmp/w24/s22_full.log`）。

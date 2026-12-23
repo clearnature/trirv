@@ -298,4 +298,7 @@ S19 后全表 2,406 函数 / IR 2,351（97.7%）/ 回退 **55**（准入 51 + �
   14,248,600,946 步（19.00%），较 S21 −1,036,835,389（−1.68%），未触 100e9；阶段 brk 峰值 32,996,755 −
   16,777,216 = 16,219,539（32.27%），大请求 15/97/grew 43/合计 12,149,226 / maxhole 605,376，无新增
   悬崖；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0、`test_script_paths` 18/0。
+- **隔离全量（S22-5）**：worktree `tmp/routeb/step10/s22 @ 02df835`（`--jobs 4`）**291/291 PASS**，943.9 s，
+  0 FAIL/XFAIL/XPASS/TIMEOUT/MISS（日志 `tmp/w24/s22_full.log`；worktree 自举堆峰值 16,219,548；主树
+  `--tag s22c` 实测 16,219,575 = 32.27%）。
 - **下一步**：S23 VOLATILE 5 → S24 VARARG 4 → S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。
