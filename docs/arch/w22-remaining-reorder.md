@@ -143,3 +143,6 @@ S24 VARARG(gate) 4 → S25 INCDEC 1 → S26/并入 OTHER 13`；S25 mul-lit-chain
   base 16,777,216 → 峰值 brk 32,746,240 = 15,969,024（31.77%）；parse/lower 后已到顶、release 后 maxhole 824,679；
   大请求 15 个站点 / 95 次（48 次 grow，合计 12,859,335 tryte），无新增悬崖事件；日志 `tmp/s18/phase_probe.log`。
 - **下一步**：按确认顺序进入 S19 AGGINIT 43；Stop B 前完成 S18–S25 + S26/并入 OTHER 13；未启动 W5.2/W5.3。
+  S18 的 `hir_dual` 8 个旧浮点回退对照改判启用均属 S18 支持面（非设计性回退），逐例判据已记入账本
+  `s18_reclassified_float_fallbacks`；S19-0 只读盘点见 [`s19-agginit-recon.md`](s19-agginit-recon.md)
+  （36 solo 真 AGGINIT + 5 COMPLIT 重叠 + 1 STATIC 重叠 + 1 `_Complex` 边界；等确认口径后开红锁）。

@@ -51,6 +51,8 @@
 | [`mul-lit-chain-reassessment.md`](mul-lit-chain-reassessment.md) | W2.2-B0-2：mul-lit-chain 重评（当前树 119 回退 0 个该类；`mul_chain_cost<=12` 只是 legacy/HIR 同条件代码生成策略；`x*100` 实测 HIRFN=1 且两轨 `.trvo` 逐字节相同）；结论 MULLIT 关闭、S25 取消 | M5 前段（W2.2） | 已建（2026-12-23）；只读，≤50 行 |
 | [`language-onboarding-contract.md`](language-onboarding-contract.md) | 多语言接入契约层与前端 SDK（Layer 1）：不建超级 IR/LIR、不改 HIR 41 节点；四层接入视角、I1–I5 契约、SDK 模块、HIR 方言标记、BASIC 参考前端、逐语言接入成本与执行顺序（150 行） | M6 / M7 规划（2026-12-23 用户决策） | 已建（2026-12-23，设计文档）；当前无 SDK/参考前端/方言代码，不改 HIR/ABI |
 | [`hir-dialect.md`](hir-dialect.md) | HIR 方言标记契约（M6 规划）：`dialect` 字段、C/C++/Rust/未来方言编号、`hir_verify_dialect_*()` 附加校验、基础 T1–T12 不弱化、41 节点不变与验收锁 | M6 规划 | 已建（2026-12-23，设计文档）；当前 0 代码改动、无新节点 |
+| [`l3-step-budget.md`](l3-step-budget.md) | L3 步数预算记录：60e9→75e9（S18 源码 +207 行）、实测 62.34e9 / 余量 12.66e9（16.9%）、VM 无固定硬上限但 900s 超时约 110e9、未来 100e9 评审线与 120e9 分段自举硬停线 | M5（持续） | 已建（2026-12-23）；当前预算 75e9 |
+| [`s19-agginit-recon.md`](s19-agginit-recon.md) | S19-0 AGGINIT 43 只读盘点：36 solo 真 AGGINIT（既有节点可做、无需新节点/RFC）+ 5 compound literal（另 COMPLIT，归 S22）+ `cc/cc.c:main`（另 STATIC，归 S20）+ 1 `_Complex` 边界；停在 S19 启动前确认口径 | M5 前段（W2.2） | 已建（2026-12-23）；只读，不改 `cc/cc.c` |
 
 硬门禁的总索引在 [`docs/hard-gates.md`](../hard-gates.md)；图与门禁互相引用，改一处两处同步。
 

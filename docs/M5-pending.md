@@ -275,6 +275,12 @@ Sovereign = Rust，独立内核 + Agda 导出重放，元验证走 Charon + Aene
 - （审计更正时追加）`H_PAIR` / `H_PAIR3` / `H_PROJ` / `H_IF` 是审计文稿里的示意名：仓内 Typed-HIR（`cc/hir.h`）有语句
   `H_S_IF`，没有 pair / 投影节点；pair 返回对应聚合体 ABI 的结构体返回路径。对应关系由阶段 0 定（缺节点走 RFC-M4-03）。
 
+## 后续里程碑预留（不属 M5 清单；防遗忘）
+
+| 状态 | 项 | 说明 |
+|---|---|---|
+| [ ] | **Layer 1 语言接入契约层——M6 建** | 2026-12-23 用户决策，文档见蓝图 §十、[`arch/language-onboarding-contract.md`](arch/language-onboarding-contract.md)、[`arch/hir-dialect.md`](arch/hir-dialect.md)。M5 保持 C/C++ 定位，不建 SDK / `dialect` 字段 / 合规测试 / BASIC 参考前端；**M6 入口条件 = W5.3 完成并获用户放行**；M6 建契约层 + SDK + 方言校验 + 合规测试 + 参考前端接口设计，M7 建 BASIC 参考前端 |
+
 ## 批次排期
 
 未排。M5 依赖 M3、M4（M3.5 排在 M5 之前）。排期时在本节列出批次、每批销哪几项。

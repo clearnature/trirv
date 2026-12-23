@@ -142,6 +142,7 @@ LEX_REJECTS = [
 # stage2 = 在 VM 里用 stage1 编译 cc/cc.c（不是宿主 stage0）。
 # 工作量随编译器源码增长；-m 默认 5e7 远远不够。S18（2026-12-23，cc/cc.c 21,915 → 22,122 行）
 # 实测默认 60e9 在 stage2 步数耗尽（rc=124，VM 报 60e9 步；不是固定点差异）；75e9 实测固定点 PASS。
+# 阈值/余量/分段自举触发线见 docs/arch/l3-step-budget.md（100e9 评审 / 120e9 硬停）。
 STAGE2_STEPS = int(os.environ.get("TRV_L3_STAGE2_STEPS", "75000000000"))
 STAGE2_TIMEOUT = int(os.environ.get("TRV_L3_STAGE2_TIMEOUT", "900"))
 
