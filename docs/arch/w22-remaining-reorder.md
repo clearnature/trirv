@@ -219,3 +219,27 @@ S19 后全表 2,406 函数 / IR 2,351（97.7%）/ 回退 **55**（准入 51 + �
 关闭、S25 取消，不计入本表。故 S20 若只做真 static（含 main）为 **7 目标（55→48，98.00%）**；若
 另外立项 enum-VLA 6 才是 **13（55→42，98.25%）**——后者需单独的 parser/VLA 决策，不与 S20 混。详见
 [`s20-static-recon.md`](s20-static-recon.md)（S20-0 停点）。
+
+## 7. S20 落地记录（2026-12-23；确认 `36c8db8` / 红锁 `50a343a` / 实现 `b440153`）
+
+- **目标口径（用户确认）**：S20 = **7 个真 static（含 `cc/cc.c:main`）**；`_Complex` 边界 1
+  （`sh_bnd_local_static_complex`）永久保留；enum-VLA 6 另立 **S28** 专项；`mul-lit-chain 9` 已关闭
+  不计入。7/7 全翻（HIRFN=1），无设计性回退；**0 新节点、0 新 sub、0 `cc/hir.c` 改动**。`cc/cc.c`
+  22,199→22,231 行（+32），sha16 `201eca4fb54ce5f7`。`tests/hir_static.py` 改前 **13 PASS / 12 FAIL**
+  → **25/0**；`--red` **6/0**（3 准入退回 + 成员偏移值变异）。
+- **覆盖与回归**：全表 **2,406 函数 / IR 2,358 = 98.00% / 回退 48**（55−7；S20 桶已清零；剩余 48 =
+  enum-VLA 6 + S21 9 + S22 9 + S23 5 + S24 4 + S25 1 + S26 7 + `_Complex` 7 = 48）。`hir_general_c`
+  237/0（117 文件两轨字节相同 / HIRFB 0）、`hir_dual` 1144/0（0 改判）、`hir_survey_tool` 20/0
+  （小扫掠 1,389 / IR 1,350 / 回退 39 / 拒绝点 20）、`hir_agginit` 72/0（`main` 排除钉移交 S20）、
+  `hir_float` 60/0、`hir_local_init` 98/0、`hir_fallback` 439/0、`cc_matrix` 167/0。
+- **门禁 / 实测**：`diffid` 53/基线接受 52（拒 `declit_whitebox.c`）/目标 52 同 0 异/链接 4/4/
+  ASan·UBSan 0（自编译输入 1,261,837 B sha256 `b946e51a922438b6…`）；`L3` 固定点 PASS（stage2≡stage1 +
+  电池 29/0×2；75e9）；`selfhost_heap --tag s20` 17/0 峰值 **16,092,270 / 50,266,112 = 32.01%**
+  （+85,176 tryte / +0.17 点；≤33% 余 495,546 / 0.99 点；解析 15,605,424 = 31.05%）；`heap_phase_probe
+  --steps 75000000000 --tag s20` **61,040,923,444 步 / 554.85 s / 110.01 MIPS**（并行时测）/ halted=1，
+  75e9 余 13,959,076,556 步（18.61%，+1.20% vs S19），未触 100e9；阶段 brk 峰值 32,868,406 − base
+  16,777,216 = 16,091,190（32.01%），大请求站点 15 / 事件 96 / grew 46 / 合计 12,558,987 tryte /
+  maxhole 486,954，无新增悬崖；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0。
+  `main` 纳入成功，无 `add_label` 台阶，未回滚。
+- **下一步**：S21 STMT 9（B0 9 个 `hir_tree_ok#13`；S21-0 先盘点是否更少/复合类）；S22 9；S23 5；S24 4；
+  S25 1；S26 7；S28 enum-VLA 6；`_Complex` 7 永久边界；不启动 W5.2/W5.3。

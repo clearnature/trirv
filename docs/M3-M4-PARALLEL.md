@@ -999,3 +999,14 @@ L3 固定点 PASS（stage2≡stage1 + 电池 29/0×2；75e9）；selfhost_heap 1
 14.68e9 = 19.57%，未触 100e9）；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0。下一步
 S20 STATIC 15；S22 COMPLIT 13；W5.2/W5.3 排后。隔离全量 worktree `tmp/routeb/step10/s19 @ eecd282` **288/288 PASS**
 （818.5 s；首跑 287/288 唯一失败为 `hir_default_gate` 旧回退探针仍用 S18 已改判形态，换 S22 复合字面量探针后重跑全绿）。
+
+**W2.2-S20 落地记录（2026-12-23；确认 `36c8db8` / 红锁 `50a343a` / 实现 `b440153`）**：按用户确认
+S20 = **7 个真 static（含 `cc/cc.c:main`）**；`_Complex` 1 永久边界、enum-VLA 6 另立 S28。7/7 翻转
+（0 新节点/0 新 sub/0 `cc/hir.c`；`cc/cc.c` 22,199→22,231 行，sha16 `201eca4fb54ce5f7`）；
+`tests/hir_static.py` 改前 13 PASS/12 FAIL → 25/0，`--red` 6/0；全表 **2,406 函数 / IR 2,358 = 98.00% /
+回退 48**（55−7）；`hir_general_c` 237/0、`hir_dual` 1144/0、`hir_survey_tool` 20/0、`hir_agginit` 72/0。
+门禁：diffid 53/52/52同0异/4/4/ASan·UBSan 0；L3 固定点 PASS（75e9）；selfhost_heap 17/0 峰值
+**16,092,270 = 32.01%**（+85,176 tryte；≤33%）；heap_phase_probe **61,040,923,444 步 / 554.85 s /
+110.01 MIPS**（75e9 余 13.96e9 = 18.61%，未触 100e9）；`selfhost_std_lock` 217/0、BASE-A2 31/0。
+`main` 纳入成功、无 add_label 台阶。下一步 S21 STMT 9（先 S21-0 盘点）→ S22 9 → S23 5 → S24 4 →
+S25 1 → S26 7 → S28 enum-VLA 6。

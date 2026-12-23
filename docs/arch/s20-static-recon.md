@@ -127,3 +127,24 @@ enum-VLA 6**——不是 14 个可独立静态目标。
 
 **结论**：7/7 合法 C 静态对象/取值形态，无设计性回退；需求 = 通用 static 实参准入 + 静态标量自增准入
 + 静态聚合体声明/成员基址（现有 `H_SYM`/`H_FRAME`/`H_MEMBER`，0 新节点/0 新 sub/不改 `cc/hir.c`）。
+## 七、S20 落地结果（2026-12-23；确认 `36c8db8` / 红锁 `50a343a` / 实现 `b440153`）
+
+- **7/7 翻转**：7 个真 static（含 `cc/cc.c:main`）全部 HIRFN=1；`tests/hir_static.py` 改前
+  **13 PASS / 12 FAIL** → 落地 **25 / 0**；`--red` **6 / 0**（3 条准入退回 + 1 条成员偏移值变异）。
+- **实现**：`cc/cc.c` 22,199 → **22,231 行**（+32 行），sha16 `201eca4fb54ce5f7`；**0 新节点、0 新
+  私有 sub、0 `cc/hir.c` 改动**（复用既有 `H_SYM`/`H_LOAD`/`H_MEMBER`/`H_FRAME`/`H_INDEX`/
+  `H_INCDEC`/`H_S_EVAL`/`H_CALL`）。`main` 纳入成功，未触发 `add_label` 台阶、无需回滚；6 个 enum-VLA
+  留 S28，`sh_bnd_local_static_complex` 留 `_Complex` 边界（7 合成 6+1）。
+- **覆盖复测**：全表 **2,406 函数 / IR 2,358 = 98.00% / 回退 48**（S19 55 − 7）；`hir_general_c`
+  **237/0**（117 文件两轨逐字节相同 / HIRFB 0）、`hir_dual` **1144/0**（0 改判）、`hir_survey_tool`
+  **20/0**（小扫掠 1,389 / IR 1,350 / 回退 39 / 拒绝点 20）、`hir_agginit` 72/0（S19 排除 `main` 钉
+  移交 S20）、`cc_matrix` 167/0、`hir_float` 60/0、`hir_local_init` 98/0、`hir_fallback` 439/0。
+- **四道门 / 实测**：`diffid` 输入 53 / 基线接受 52（拒 `declit_whitebox.c`）/ 目标相同 52 / 不同 0 /
+  最终链接 4/4 / ASan·UBSan 0（自编译输入 1,261,837 B sha256 `b946e51a922438b6…`）；`L3` 固定点
+  PASS（stage2≡stage1 + 电池 29/0×2）；`selfhost_heap --tag s20` 17/0 峰值 **16,092,270 /
+  50,266,112 = 32.01%**（较 S19 +85,176 tryte / +0.17 点；≤33% 余 495,546 tryte / 0.99 点；解析
+  15,605,424 = 31.05%）；`heap_phase_probe --steps 75000000000 --tag s20` **61,040,923,444 步 /
+  554.85 s / 110.01 MIPS**（并行时测）/ halted=1，75e9 余量 13,959,076,556 步（18.61%），较 S19
+  +721,089,346 步（+1.20%），未触 100e9；阶段 brk 峰值 32,868,406 − 16,777,216 = 16,091,190
+  （32.01%），大请求站点 15 / 事件 96 / grew 46 / 合计 12,558,987 tryte / maxhole 486,954，无新增
+  悬崖；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0。
