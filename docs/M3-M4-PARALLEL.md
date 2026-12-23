@@ -1020,8 +1020,23 @@ IR 2,367 = 98.4% / 回退 39**（48−9）；`hir_general_c` 237/0、`hir_dual` 
 （小扫掠 1,389 / IR 1,353 / 回退 36 / 19；MIN 31/16）。门禁：diffid 53/52/52 同 0 异/4/4/ASan·UBSan 0；
 L3 固定点 PASS（75e9）；`selfhost_heap --tag s21` 17/0 峰值 **16,155,072 = 32.14%**（+62,802 tryte / +0.12 点；
 ≤33% 余 432,744 / 0.86 点）；`heap_phase_probe --steps 75000000000 --tag s21` **61,788,234,443 步 / 564.47 s /
-109.46 MIPS**（75e9 余 13,211,765,557 = 17.62%，未触 100e9）；大请求 15/96/grew 43/合计 12,140,955 /
+109.46 MIPS**（75e9 余 13,211,765,557 = 17.62%，未触 100e9）；大请求 15/97/grew 43/合计 12,140,955 /
 maxhole 519,849，无新增悬崖；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0、`test_script_paths`
 18/0、`hir_default_gate` 13/0。下一步 S22 COMPLIT 9（先 S22-0 盘点；若需新 HIR 节点按 RFC-M4-07 硬停机评估/回滚）
 → S23 5 → S24 4 → S25 1 → S26 7 → S28 enum-VLA 6。
 S21-5 隔离全量（worktree `tmp/routeb/step10/s21 @ d2062c2`，`--jobs 4`）**290/290 PASS**，966.1 s，0 FAIL/XFAIL/XPASS/TIMEOUT/MISS（日志 `tmp/w24/s21_full.log`）。
+
+**W2.2-S22 落地记录（2026-12-23；红锁 `b017a05` / 实现 `16a5960`）**：COMPLIT 9 目标全翻（0 新 HIR 节点、不改
+`cc/hir.h`/`cc/hir.c`；2 个私有编码 `H_BIN sub=-9`/`H_S_STORE sub=6` 登记；TDN 水位传递修正镜像 legacy
+`N_BLOCK`/`N_IF`/`gen_init_at` 串分支）。`cc/cc.c` 22,254→22,327 行（+73），sha16 `f812e2b4491ac620`。
+`tests/hir_complit.py` 改前 17 PASS / 19 FAIL → 落地 36/0，`--red` 6/0；全表 **2,406 函数 / IR 2,376 =
+98.8% / 回退 30**（原 39−9；边界内联重构不新增边界外函数）；`hir_dual` 1144/0（`sret_compound` 1 例改判启用，1/5 上限内）、
+`hir_general_c` 237/0、`hir_survey_tool` 20/0（小扫掠 1,389 / IR 1,362 / 回退 27 / 16；MIN 23/13）、
+`hir_agginit` 67/0、`hir_default_gate` 13/0（回退探针改永久 `_Complex` 边界）、`hir_stmt` 28/0、`cc_matrix`
+167/0、`hir_fallback` 439/0、`hir_static` 25/0、`hir_float` 60/0、`hir_local_init` 98/0。门禁：diffid
+53/52/0+4/4/ASan 0（自编译 1,271,822 B sha256 `316789d733b0592d…`）；L3 固定点 PASS（75e9）；`selfhost_heap
+--tag s22c` 17/0 峰值 **16,219,575 = 32.27%**（+64,503 tryte / +0.13 点；≤33% 余 368,241 / 0.73 点）；
+`heap_phase_probe --steps 75000000000 --tag s22c` **60,751,399,054 步 / 533.49 s / 113.88 MIPS**（75e9 余
+14,248,600,946 = 19.00%，未触 100e9）；大请求 15/97/grew 43/合计 12,149,226 / maxhole 605,376，无新增悬崖；
+`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0、`test_script_paths` 18/0。下一步 S23 VOLATILE 5 → S24
+VARARG 4 → S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。

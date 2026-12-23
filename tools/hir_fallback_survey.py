@@ -227,7 +227,7 @@ SITE = {
     ("hir_incdec_lv_ok", 8): ("LONG", "ty"),
     ("hir_incdec_lv_ok", 10): ("INCDEC", "=BASE"),
     ("hir_incdec_lv_ok", 14): ("INCDEC", "=LV"),
-    ("hir_compound_val_ok", 2): ("COMPOUND", "=VAL"),
+    ("hir_compound_val_ok", 7): ("COMPOUND", "=VAL"),
     ("hir_self_update_ok", 10): ("BITOP", "=SELFX"),
     ("hir_agg_copy_rhs_ok", 6): ("AGGINIT", "=ASSIGN"),
     ("hir_tree_ok", 1): ("STMT", "=NULL/DEPTH"),
@@ -278,7 +278,7 @@ ANCHOR = {
     ('hir_call_fast_ok', 16): 'if(!type_base(v->adt)||!(hir_arr_val_ok(type_base(v->adt)) ||type_kind(type_base(v->adt))==TY_STRUCT||type_kin',
     ('hir_call_fast_ok', 17): 'if(!hir_scalar_word(v->adt)||struct_of(v->adt)) return 0;',
     ('hir_call_fast_ok', 18): 'if(is_known_fn(a->s)) continue; return 0;',
-    ('hir_compound_val_ok', 2): 'if(e->r->k!=N_BIN||e->r->l!=e->l) return hir_assign_val_ok(e);',
+    ('hir_compound_val_ok', 7): 'if(e->r->k!=N_BIN||e->r->l!=e->l) return hir_assign_val_ok(e);',
     ('hir_decl_stmt_ok', 2): 'if(!v||v->is_vla||!v->adt||(v->is_static&&(!v->g||ini))) return 0;',
     ('hir_decl_stmt_ok', 3): 'if(type_is_volatile(v->adt)) return 0;',
     ('hir_decl_stmt_ok', 4): 'if(!hir_scalar_word(v->adt)&&!struct_of(v->adt)&&type_kind(v->adt)!=TY_ARRAY) return 0;',
@@ -292,7 +292,7 @@ ANCHOR = {
     ('hir_expr_tree', 19): 'return g->adt&&hir_scalar_word(g->adt);',
     ('hir_expr_tree', 21): 'if(v) return ((v->spilled&&!v->is_vla)||(v->is_static&&v->g))&&v->adt!=NULL &&type_kind(v->adt)!=TY_ARRAY;',
     ('hir_expr_tree', 24): 'if(m->l->k!=N_VAR) return 0;',
-    ('hir_expr_tree', 31): 'return (n->e->k==N_COMPOUND&&hir_compound_ok(n->e)) ||(n->e->k==N_INDEX&&hir_index_addr_ok(n->e));',
+    ('hir_expr_tree', 31): 'return (n->e->k==N_COMPOUND&&hir_compound_val_ok(n->e)) ||(n->e->k==N_INDEX&&hir_index_addr_ok(n->e));',
     ('hir_expr_tree', 33): 'if(!hir_arr_val_ok(ty)) return 0;',
     ('hir_expr_tree', 35): 'if(!et||!hir_arr_val_ok(et)) return 0;',
     ('hir_expr_tree', 39): 'if(lv->adt&&type_kind(lv->adt)==TY_ARRAY) return ((lv->spilled&&!lv->is_vla&&!lv->is_static)||(lv->is_static&&',
@@ -303,7 +303,7 @@ ANCHOR = {
     ('hir_expr_tree', 51): 'i++) if(sd->fields[i].name&&!strcmp(sd->fields[i].name,n->s)) return !is_cx_part(n)&&sd->fields[i].type &&(hir',
     ('hir_expr_tree', 60): 'if(float_truth_ok(NULL,ast_node_ty(n->cond),NULL) ||expr_has_cx_part(n->cond)) return 0;',
     ('hir_expr_tree', 61): 'if(!rt||!hir_scalar_word(rt)||type_is_float_t(rt)) return 0;',
-    ('hir_expr_tree', 63): 'if(n->k!=N_BIN||!n->s) return n->k==N_COMPOUND&&hir_compound_ok(n);',
+    ('hir_expr_tree', 63): 'if(n->k!=N_BIN||!n->s) return n->k==N_COMPOUND&&hir_compound_val_ok(n);',
     ('hir_expr_tree', 64): 'if((!arith&&!cmp&&!logic&&!bit) ||((lf||rf)&&(!(arith||cmp)||(arith&&!strcmp(op, )) ||(lf&&!rf&&!(rt&&hir_int_',
     ('hir_expr_tree', 67): 'if(!nm||!num_fits_ll(nm)) return 0;',
     ('hir_incdec_lv_ok', 2): 'if(!v->g) return 0;',
@@ -1013,7 +1013,7 @@ RELAX_SLICES = collections.OrderedDict([
     ("S8", ["hir_call_fast_ok#16.17", "hir_expr_tree#14.17", "hir_expr_tree#33.17", "hir_expr_tree#35.17",
             "hir_expr_tree#51.17"]),                                       # 数组型成员 / 二维下标（#39/#42 两个数组基址站点 EXTRA 没记类型，真变体实测 +93）
     ("ARRINIT", ["hir_decl_stmt_ok#17.17"]),                                # 局部数组初始化（ARRDECL）：用户裁决后置，不属于 S8 落地范围
-    ("S9", ["hir_assign_stmt_ok#8", "hir_assign_stmt_ok#18", "hir_assign_stmt_ok#23", "hir_compound_val_ok#2"]),  # 值位置复合赋值
+    ("S9", ["hir_assign_stmt_ok#8", "hir_assign_stmt_ok#18", "hir_assign_stmt_ok#23", "hir_compound_val_ok#7"]),  # 值位置复合赋值
     ("S10", ["hir_call_fast_ok#7", "hir_call_fast_ok#8", "hir_call_fast_ok#18.2"]),  # 调用杂项（不含无原型被调方 = UNKNOWN）
 ])
 

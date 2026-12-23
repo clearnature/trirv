@@ -273,3 +273,29 @@ S19 后全表 2,406 函数 / IR 2,351（97.7%）/ 回退 **55**（准入 51 + �
   0 FAIL/XFAIL/XPASS/TIMEOUT/MISS（日志 `tmp/w24/s21_full.log`；worktree 自举堆峰值 16,155,045；主树
   `--tag s21` 实测 16,155,072 = 32.14%）。
 - **下一步**：S22 COMPLIT 9（先 S22-0 盘点；若表达式级临时物化需新 HIR 节点，按 RFC-M4-07 硬停机评估/回滚）。
+
+## 9. S22 落地记录（2026-12-23；红锁 `b017a05` / 实现 `16a5960`）
+
+- **范围与结果**：COMPLIT 9 目标全翻（6 corpus 复合字面量函数 + `sh_compound_literal`/`sh_static_param`/
+  `sh_qualified_array_param`）；0 新 HIR 节点、不改 `cc/hir.h`/`cc/hir.c`；2 个私有编码登记
+  （`H_BIN sub=-9` 复合字面量值包装、`H_S_STORE sub=6` 直接 char 数组串声明）；修复 HIR 语句间 TDN
+  水位传递（嵌套串 `gen_init_at` 泄漏 vs 直接串归零的分叉）。`cc/cc.c` 22,254→22,327 行（+73），
+  sha16 `f812e2b4491ac620`。`tests/hir_complit.py` 改前 **17 PASS / 19 FAIL** → 落地 **36/0**，
+  `--red` **6/0**。
+- **覆盖/改判**：全表 **2,406 函数 / IR 2,376 = 98.8% / 回退 30**（原 39−9；边界内联重构不新增边界外函数）；
+  `hir_dual` **1144/0**，`sret_compound` 1 例改判启用（sret 返回复合字面量；1/5 上限内）；
+  `hir_general_c` 237/0（131 文件 / 模式0可编 117 / 两轨逐字节相同 117 / HIRFB 0）；`hir_survey_tool`
+  20/0（小扫掠 1,389 / IR 1,362 / 回退 27 / 16 拒绝点；MIN 23/13）；`hir_agginit` 67/0；`hir_default_gate`
+  13/0（永久 `_Complex` 边界）；`hir_stmt` 28/0、`cc_matrix` 167/0、`hir_fallback` 439/0、`hir_static`
+  25/0、`hir_float` 60/0、`hir_local_init` 98/0、`cc_type_unit` 16/0、`cc_vmt_param` 36/0、
+  `hir_word_scalar` 806/0、`hir_cond_unsigned` 608/0、`hir_arr_2d` 120/0、`hir_str_literal` 132/0、
+  `hir_cmpnd_bitop` 186/0。
+- **门禁/实测**：`diffid` 53/基线 52（拒 `declit_whitebox.c`）/目标 52 同 0 异/链接 4/4/ASan·UBSan 0
+  （自编译输入 1,271,822 B sha256 `316789d733b0592d…`）；`L3` 固定点 PASS（stage2≡stage1 + 电池
+  29/0×2）；`selfhost_heap --tag s22c` 17/0 峰值 **16,219,575 / 50,266,112 = 32.27%**（较 S21 +64,503
+  tryte / +0.13 点；≤33% 余 368,241 / 0.73 点；解析 15,614,307 = 31.06%）；`heap_phase_probe
+  --steps 75000000000 --tag s22c` **60,751,399,054 步 / 533.49 s / 113.88 MIPS** / halted=1，75e9 余
+  14,248,600,946 步（19.00%），较 S21 −1,036,835,389（−1.68%），未触 100e9；阶段 brk 峰值 32,996,755 −
+  16,777,216 = 16,219,539（32.27%），大请求 15/97/grew 43/合计 12,149,226 / maxhole 605,376，无新增
+  悬崖；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0、`test_script_paths` 18/0。
+- **下一步**：S23 VOLATILE 5 → S24 VARARG 4 → S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。

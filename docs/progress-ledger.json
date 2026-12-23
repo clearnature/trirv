@@ -6848,6 +6848,27 @@
     "log": "tmp/w24/s21_full.log",
     "note": "PASS 290/290；0 FAIL / XFAIL / XPASS / TIMEOUT / MISS；worktree 内 selfhost_heap 峰值 16,155,045 / 50,266,112（worktree 默认路径读数；主树 --tag s21 实测 16,155,072 = 32.14%）；L3 548.04s、selfhost_heap 524.11s、W4.1 518.34s；third_party 与 tinycc 本地拷入、vm/bin 与 cc/bin 目录已建；无源码变化。"
    }
+  },
+  {
+   "batch": "W2.2-S22（2026-12-23）：COMPLIT 9（复合字面量）接入既有 Typed-HIR（0 新节点/不改 hir.c；H_BIN sub=-9 私有值包装 + H_S_STORE sub=6 直接串 + TDN 水位镜像；cc/cc.c 22,254→22,327 行 +73）",
+   "commit": "250c928（S22-0 盘点）；73ecb5c（S22-1 确认）；b017a05（S22-2 红锁）；16a5960（S22-3 实现 + survey 锚点/阈值）；本笔（S22-4 边界内联重构 + 账本/文档 + 默认闸门永久边界/handoff 测试收口）",
+   "src_sha256_16": "f812e2b4491ac620",
+   "lines": 22327,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 16219575,
+   "heap_note": "W2.2-S22（2026-12-23，cc/cc.c 22,254→22,327 行（+73）、sha16 f812e2b4491ac620）：COMPLIT 9 目标全翻（HIRFN=1；0 新 HIR 节点、0 新 HIR 枚举/字段、不改 cc/hir.h/cc/hir.c/HIR 文本/legacy 语义；2 个私有编码登记 docs/arch/hir-private-conventions.md：H_BIN sub=-9 复合字面量值包装（a=H_FRAME 合成槽地址、b=零填/初始化语句链；标量值直走 (T)v、标量取址物化）、H_S_STORE sub=6 直接 char 数组串声明；同时修 HIR 语句间 TDN 水位传递：H_S_SEQ 不再强制归零、H_S_IF 分支体不再强制归零、generic H_S_STORE 赋值起止归零、嵌套串 sub=4 保留 INIT_TDN_BASE+1+ncopy 泄漏、直接串 sub=6 复制后归零，镜像 legacy N_BLOCK/N_DECL 两分支）；tests/hir_complit.py 改前 17 PASS / 19 FAIL → 落地 36/0，--red 6/0（准入/降低 B 红 + 包装丢初始化/初始化序列不发 A 红）；hir_dual 1144/0；sret_compound 1 例改判启用（`struct V f(int k){ return (struct V){k,k+1}; }`，hr_emit_sret_ret 收 H_BIN sub=-9，两轨逐字节相同）；全表 2,406 函数 / IR 2,376 = 98.8% / 回退 30（原 39−9=30；边界内联重构不新增边界外函数；hir_backend_purity_lock PASS / hir_ast_boundary_lock 3/0；30 函数/42 Node*/6 原型不增；survey 锚 hir_compound_val_ok#7）；hir_general_c 237/0（文件 131 / 模式0可编 117 / 两轨逐字节相同 117 / HIRFB 0；cc/cc.c 两轨字节同）、hir_survey_tool 20/0（小扫掠 1,389 / IR 1,362 / 回退 27 / 16 拒绝点；MIN_FALLBACK 23/MIN_SITES 13；锚 hir_expr_tree#31/#63 更新）、hir_agginit 67/0（5 复合字面量排除钉移交 S22，仅留 90_reject_complex）、hir_default_gate 13/0（S22 挂条已落：回退探针改永久 _Complex 边界）、hir_stmt 28/0、cc_matrix 167/0、hir_fallback 439/0、hir_static 25/0、hir_float 60/0、hir_local_init 98/0、cc_type_unit 16/0、cc_vmt_param 36/0、hir_word_scalar 806/0、hir_cond_unsigned 608/0、hir_member_chain 84/0、hir_incdec_mem 91/0、hir_arr_member 96/0、hir_implicit_call 112/0、hir_ptrarith 273/0、hir_char_cast 106/0、hir_variadic_call 157/0、hir_arr_2d 120/0、hir_str_literal 132/0、hir_cmpnd_bitop 186/0；diffid 输入 53 / 基线接受 52（拒 declit_whitebox.c）/ 目标文件相同 52 不同 0 / 最终链接 4/4 / ASan·UBSan 0（自编译输入 1,271,822 B sha256 316789d733b0592d…）；L3 固定点 PASS（stage2≡stage1 + 电池 29/0×2；默认 75e9，hermetic 未跑）；selfhost_heap --tag s22c 17/0 峰值 16,219,575 / 50,266,112 = 32.27%（较 S21 +64,503 tryte / +0.13 点；≤33% 余 368,241 tryte / 0.73 点；解析完成 15,614,307 = 31.06%）；heap_phase_probe --steps 75000000000 --tag s22c：60,751,399,054 步 / 533.49 s / 113.88 MIPS（并行 VM 时测）/ halted=1，75e9 余量 14,248,600,946 步（19.00%），较 S21 −1,036,835,389 步（−1.68%），未触 100e9；阶段 brk 峰值 32,996,755 − base 16,777,216 = 16,219,539 = 32.27%，大请求站点 15 / 事件 97 / grew 43 / 合计 12,149,226 tryte / maxhole 605,376，无新增悬崖；selfhost_std_lock 217/0、unsafe_block_lock BASE-A2 31/0、test_script_paths 18/0。",
+   "s22_step_count": "60,751,399,054 步（S21 61,788,234,443；−1,036,835,389 = −1.68%）；75e9 余 14,248,600,946（19.00%），未触 100e9。",
+   "s22_reclassified_complit_fallbacks": "9 个 COMPLIT 目标全部翻转且属 S22 支持面内（非设计性回退）；hir_dual 1 例 sret_compound 改判启用（sret 返回复合字面量；hr_emit_sret_ret 收 H_BIN sub=-9，两轨逐字节相同；1/5 上限内）。剩余 30 = enum-VLA 6 + S23 VOLATILE 5 + S24 VARARG 4 + S25 INCDEC 1 + S26 OTHER 7 + _Complex 7。",
+   "decision": "S22 按用户确认口径 COMPLIT 9 收口：9/9 无设计性回退、0 新 HIR 节点/不改 cc/hir.h/cc/hir.c、2 个 C 前端私有编码登记（H_BIN sub=-9、H_S_STORE sub=6）、实现内联既有边界函数（purity/边界锁 3/0）；sret_compound 扩为 1 例 hir_dual 改判（≤5）；TDN 传递镜像修正使 30_char_array_str_init 两轨字节恒等；回退 39→30（2,376/2,406=98.8%）；S22 收口挂条已更新 hir_default_gate 为永久 _Complex 边界。下一步 S23 VOLATILE 5 → S24 VARARG 4 → S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。",
+   "full_gate": {
+    "status": "pending S22-5 isolated full gate"
+   }
   }
  ]
 }

@@ -13410,7 +13410,6 @@ static int hir_expr_tree(Node *n);   /* 前置：hir_call_fast_ok 的一般实�
 static int hir_incdec_val_ok(Node *n);   /* 前置：hir_expr_tree 的 RFC-M4-03 值位置 ++/-- 用 */
 /* RFC-M4-04 boundary:前置原型（C AST 值位置复合赋值准入） */
 static int hir_compound_val_ok(Node *n);   /* 前置：hir_expr_tree 的 test66 值位置复合赋值用 */
-static int hir_compound_ok(Node *n);      /* S22：复合字面量准入（C99/C11 6.5.2.5） */
 /* W2.2-S4：变参调用的两个查表（准入 hir_call_fast_ok 与降低 hr_lower 的 N_CALL 同用，两边口径一致）。
  * fn_fixed_nparams：定参个数——本单元定义 / 导入的函数（FNS）优先，其次原型登记表（PROTOS）；都没有 = -1。
  *   与 fn_is_variadic 的查表同层（FNEYS 是 FNS 的派生表，不必再查）。
@@ -13757,7 +13756,7 @@ static int hir_expr_tree(Node *n){
                 if(sd->fields[i].name&&!strcmp(sd->fields[i].name,m->s)) return 1;
             return 0;
         }
-        return (n->e->k==N_COMPOUND&&hir_compound_ok(n->e))
+        return (n->e->k==N_COMPOUND&&hir_compound_val_ok(n->e))
                ||(n->e->k==N_INDEX&&hir_index_addr_ok(n->e));   /* W2.2-S5：&arr[i]（元素字标量或聚合体） */
     }
     if(n->k==N_DEREF){
@@ -13856,7 +13855,7 @@ static int hir_expr_tree(Node *n){
         if(!rt||!hir_scalar_word(rt)||type_is_float_t(rt)) return 0;
         return hir_expr_tree(n->cond)&&hir_expr_tree(n->then)&&hir_expr_tree(n->els);
     }
-    if(n->k!=N_BIN||!n->s) return n->k==N_COMPOUND&&hir_compound_ok(n);
+    if(n->k!=N_BIN||!n->s) return n->k==N_COMPOUND&&hir_compound_val_ok(n);
     {
         const char *op=n->s;
         int arith = !strcmp(op,"+")||!strcmp(op,"-")||!strcmp(op,"*")
@@ -14139,7 +14138,7 @@ static int hir_init_list_ok(Type *adt, Node *ini){
                 continue;
             }
             if(st.item->k==N_COMPOUND){
-                if(!hir_compound_ok(st.item)||!type_compatible(st.adt,ast_node_ty(st.item))){ ok=0; break; }
+                if(!hir_compound_val_ok(st.item)||!type_compatible(st.adt,ast_node_ty(st.item))){ ok=0; break; }
                 continue;
             }
             ok=0; break;
@@ -14148,22 +14147,6 @@ static int hir_init_list_ok(Type *adt, Node *ini){
     }
     SYM.ICONSUME_DEPTH--;
     return ok;
-}
-
-/* S22：复合字面量准入（C99/C11 6.5.2.5）。标量走 (T)v 转换判据；聚合体/数组走初始化引擎判据；
- * 浮点/复数/volatile 不在本片。 */
-static int hir_compound_ok(Node *n){
-    Type *t=ast_node_ty(n);
-    Node *it;
-    if(!n||n->k!=N_COMPOUND||!t||type_is_float_t(t)||type_has_complex(t)||type_is_volatile(t)) return 0;
-    if(!struct_of(t)&&type_kind(t)!=TY_ARRAY){
-        it=n->e?scalar_init_item(n->e):NULL;
-        if(!it||it->k==N_INITLIST) return 1;
-        { Node cv; memset(&cv,0,sizeof cv); cv.k=N_CAST; cv.s=n->s; cv.e=it; cv.ty=t;
-          return hir_expr_tree(&cv); }
-    }
-    if(!n->e||n->e->k!=N_INITLIST) return 0;
-    return hir_init_list_ok(t,n->e);
 }
 
 /* RFC-M4-04 boundary: C AST 声明语句准入：读 N_DECL/dx->dinit 项；边界。 */
@@ -14185,7 +14168,7 @@ static int hir_decl_stmt_ok(Node *d){
         if(type_is_volatile(v->adt)) return 0;
         if(ini->k==N_INITLIST&&v->spilled&&hir_init_list_ok(v->adt,ini)) continue;   /* W2.2-S17：本地数组/聚合体初始化（下路 init 引擎） */
         if(ini->k==N_COMPOUND&&v->spilled&&struct_of(v->adt)
-           &&hir_compound_ok(ini)&&type_compatible(v->adt,ast_node_ty(ini))) continue;   /* S22：聚合体复合字面量初值 */
+           &&hir_compound_val_ok(ini)&&type_compatible(v->adt,ast_node_ty(ini))) continue;   /* S22：聚合体复合字面量初值 */
         /* 聚合体 ABI 批 B：带初值的聚合声明——初值须是聚合值源（快调用 / 落栈聚合局部）；
            标量口径不变。 */
         if(struct_of(v->adt)){
@@ -14376,6 +14359,18 @@ static int hir_assign_val_ok(Node *as){
 }
 /* RFC-M4-04 boundary: C AST 值位置复合赋值准入：N_ASSIGN 形态；边界。 */
 static int hir_compound_val_ok(Node *e){
+    /* S22：复合字面量准入（C99/C11 6.5.2.5）——值位置与 init 列表共用；浮点/复数/volatile 不纳入本片。 */
+    if(e&&e->k==N_COMPOUND){
+        Type *t=ast_node_ty(e);
+        if(!t||type_is_float_t(t)||type_has_complex(t)||type_is_volatile(t)) return 0;
+        if(!struct_of(t)&&type_kind(t)!=TY_ARRAY){
+            if(!e->e||scalar_init_item(e->e)==NULL||scalar_init_item(e->e)->k==N_INITLIST) return 1;
+            { Node cv; memset(&cv,0,sizeof cv); cv.k=N_CAST; cv.s=e->s; cv.e=scalar_init_item(e->e); cv.ty=t;
+              return hir_expr_tree(&cv); }
+        }
+        if(!e->e||e->e->k!=N_INITLIST) return 0;
+        return hir_init_list_ok(t,e->e);
+    }
     if(!e||e->k!=N_ASSIGN||!e->l||!e->r) return 0;
     if(e->r->k!=N_BIN||e->r->l!=e->l) return hir_assign_val_ok(e);   /* W2.2-S9：值位置普通赋值 */
     if(strcmp(e->r->s,"+")&&strcmp(e->r->s,"-")) return 0;
@@ -15733,7 +15728,7 @@ static int hr_emit_store_stmt(HirNode *n){
         es=el?(int)type_size(el):1; if(es<=0) es=1;
         cap=arr?(int)type_size(arr)/es:0;
         ncopy=(int)n->quals; if(ncopy>cap) ncopy=cap;
-        if(n->sub==4) CG.TDN=CG.INIT_TDN_BASE;   /* gen_init_at 串项：从 INIT_TDN_BASE 起并保留水位泄漏 */
+        if(n->sub==4) CG.TDN=CG.INIT_TDN_BASE;   /* gen_init_at 串项：从 CG.INIT_TDN_BASE 起保留水位泄漏 */
         sa=tacq();
         emit_ri_sym("ADDI",sa,ZERO,n->b->u.symref->name);
         for(b=0;b<ncopy;b++){
@@ -16459,63 +16454,53 @@ static void hr_align_operands(HirCtx *hc, HirNode **pa, HirNode **pb){
     *pb = hr_promote_op(hc, b, ct);
 }
 
-/* S22：复合字面量降低（私有值包装 H_BIN sub=-9，C 前端内部约定；0 新 HIR 节点）。
- * 标量值语境直接按 (T)init 求值；聚合/数组及取址用合成帧槽（off=SRET_BASE+cx->sret_off），
- * b=初始化语句链（零填 H_S_STORE sub=3 + hr_init_build），a=H_FRAME 地址；发射先 b 后 a。 */
-static HirNode *hr_compound_lower(Node *n, HirCtx *hc, int want_addr){
-    Type *t=ast_node_ty(n);
-    HirNode *base, *seq, *w, *d, *v=NULL;
-    int sl, off, ok=1, okslot=0;
-    Type *ty;
-    if(!n||n->k!=N_COMPOUND||!t) return NULL;
-    if(!struct_of(t)&&type_kind(t)!=TY_ARRAY){
-        Node *it=n->e?scalar_init_item(n->e):NULL;
-        if(!it||it->k==N_INITLIST){
-            HirWord w0; memset(&w0,0,sizeof w0);
-            v=hir_const(hc,t,w0);
-        } else {
-            Node cv; memset(&cv,0,sizeof cv); cv.k=N_CAST; cv.s=n->s; cv.e=it; cv.ty=t;
-            v=hr_lower(&cv,hc);
-        }
-        if(!v||!want_addr) return v;
-    } else if(!n->e||n->e->k!=N_INITLIST) return NULL;
-    if(!n->cx) return NULL;
-    { LocVar *lv=loc_new();
-      if(!lv) return NULL;
-      lv->name="__compl"; lv->ty=NULL; lv->adt=t; lv->spilled=1; lv->is_static=1;
-      lv->scope=CG.CUR_SCOPE; lv->off=CG.SRET_BASE+n->cx->sret_off;
-      sl=(int)(lv-CG.LOC); off=lv->off;
-    }
-    base=hir_new(hc,H_FRAME);
-    if(!base) return NULL;
-    base->u.slot=sl; base->ty=type_ptr(CX.types,t,0);
-    if(v){
-        seq=hir_stmt(hc,H_S_STORE,base,v,NULL);
-        if(!seq) return NULL;
-        seq->sub=2; seq->ty=t; seq->u.slot=off;
-        ty=type_ptr(CX.types,t,0);
-    } else {
-        d=hr_init_dummy0(hc);
-        seq=hir_stmt(hc,H_S_STORE,base,d,NULL);
-        if(!seq) return NULL;
-        seq->sub=3; seq->ty=NULL;
-        hr_init_build(hc,t,off,n->e,base,&seq,&okslot,&ok);
-        if(!ok||!seq) return NULL;
-        ty=want_addr?type_ptr(CX.types,t,0)
-          :(type_kind(t)==TY_ARRAY?type_ptr(CX.types,type_base(t),0):t);
-    }
-    w=hir_new(hc,H_BIN);
-    if(!w) return NULL;
-    w->sub=-9; w->a=base; w->b=seq; w->ty=ty;
-    return w;
-}
-
 /* RFC-M4-04 boundary: C AST→HirNode 降低主入口：表达式递归转 HIR；AST→HIR 边界核心，保留 Node*。 */
 static HirNode *hr_lower(Node *n, HirCtx *hc){
     /* DEF-HIR-ADMIT-EARLYRET-01（2026-12-20）：入口判空——未支持的节点种类不得落进
      * 末尾的二元分支去对空子节点递归（此前字符串字面量就这样崩）。 */
+    int comp_addr=0;
+    if(n&&n->k==N_ADDR&&n->e&&n->e->k==N_COMPOUND){ n=n->e; comp_addr=1; }
     if(!n) return NULL;
-    if(n->k==N_COMPOUND) return hr_compound_lower(n,hc,0);
+    if(n->k==N_COMPOUND){
+        /* S22：复合字面量降低（私有值包装 H_BIN sub=-9，C 前端内部约定；0 新 HIR 节点）。
+         * 标量值语境直接按 (T)init 求值；聚合/数组及取址用合成帧槽（off=SRET_BASE+cx->sret_off），
+         * b=初始化语句链（零填 H_S_STORE sub=3 + hr_init_build），a=H_FRAME 地址；发射先 b 后 a。 */
+        Type *t=ast_node_ty(n), *ty;
+        HirNode *base,*seq,*w,*d,*v=NULL;
+        int sl,off,ok=1,okslot=0;
+        if(!t) return NULL;
+        if(!struct_of(t)&&type_kind(t)!=TY_ARRAY){
+            if(!n->e||scalar_init_item(n->e)==NULL||scalar_init_item(n->e)->k==N_INITLIST){
+                HirWord w0; memset(&w0,0,sizeof w0); v=hir_const(hc,t,w0);
+            } else {
+                Node cv; memset(&cv,0,sizeof cv);
+                cv.k=N_CAST; cv.s=n->s; cv.e=scalar_init_item(n->e); cv.ty=t; v=hr_lower(&cv,hc);
+            }
+            if(!v||!comp_addr) return v;
+        } else if(!n->e||n->e->k!=N_INITLIST) return NULL;
+        if(!n->cx) return NULL;
+        { LocVar *lv=loc_new();
+          if(!lv) return NULL;
+          lv->name="__compl"; lv->ty=NULL; lv->adt=t; lv->spilled=1; lv->is_static=1;
+          lv->scope=CG.CUR_SCOPE; lv->off=CG.SRET_BASE+n->cx->sret_off;
+          sl=(int)(lv-CG.LOC); off=lv->off; }
+        base=hir_new(hc,H_FRAME);
+        if(!base) return NULL;
+        base->u.slot=sl; base->ty=type_ptr(CX.types,t,0);
+        if(v){
+            seq=hir_stmt(hc,H_S_STORE,base,v,NULL); if(!seq) return NULL;
+            seq->sub=2; seq->ty=t; seq->u.slot=off; ty=type_ptr(CX.types,t,0);
+        } else {
+            d=hr_init_dummy0(hc); seq=hir_stmt(hc,H_S_STORE,base,d,NULL); if(!seq) return NULL;
+            seq->sub=3; seq->ty=NULL;
+            hr_init_build(hc,t,off,n->e,base,&seq,&okslot,&ok);
+            if(!ok||!seq) return NULL;
+            ty=comp_addr?type_ptr(CX.types,t,0):(type_kind(t)==TY_ARRAY?type_ptr(CX.types,type_base(t),0):t);
+        }
+        w=hir_new(hc,H_BIN); if(!w) return NULL;
+        w->sub=-9; w->a=base; w->b=seq; w->ty=ty;
+        return w;
+    }
     if(n->k==N_STR){
         /* W2.2-S3：字符串字面量 → H_SYM。符号名与旧路径叶子同形（__strocc_<o>，o = 解析期
          * strings_collect 登记的 occurrence 下标，最终布局时同样改名映射）；ty = char *。
@@ -16742,7 +16727,6 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         }
     }
     if(n->k==N_ADDR&&n->e){
-        if(n->e->k==N_COMPOUND) return hr_compound_lower(n->e,hc,1);
         if(n->e->k==N_DEREF){
             /* F3-a-31 ADDR-DEREF：&*p 的地址 = p 的值（旧 addr_of：rwcopy(eval(e))）。
              * H_BIN 节点 sub=-2 标记 rwcopy 包装：发射器入口按 sub==-2 产 rwcopy(子值)。 */

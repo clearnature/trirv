@@ -4,8 +4,8 @@
 口径（S22-0/1 已确认）：9 个目标函数卡 N_COMPOUND / N_ADDR（C99/C11 6.5.2.5 合法形态）；
 0 新 HIR 节点、不改 cc/hir.h/cc/hir.c（复用既有 H_FRAME/H_S_STORE sub=2..5 + 2 个私有编码：
 私有值包装 H_BIN sub=-9 与直接 char 数组串声明 H_S_STORE sub=6，均登记
-docs/arch/hir-private-conventions.md）。S22 后实测回退 39→30（2378/2408 = 98.75%，含 2 个新
-助手函数进入全表）。
+docs/arch/hir-private-conventions.md）。兼容路径内联进既有准入/降低函数（RFC-M4-04 边界 30 函数/
+42 Node*/6 原型不增）。S22 后实测回退 39→30（2376/2406 = 98.75%）。
 
 目标文件 HIRFN 钉（7 文件 9 函数）：
   tests/corpus/c11_c23/08_compound_literal.c:main
@@ -156,12 +156,12 @@ def run_all(cc, d, emit):
 
 
 MUT_ADMIT = [
-    dict(tag="退回 S22：hir_compound_ok 拒绝复合字面量",
-         subs=[("    if(!n||n->k!=N_COMPOUND||!t||type_is_float_t(t)||type_has_complex(t)||type_is_volatile(t)) return 0;\n",
-                "    if(!n||n->k!=N_COMPOUND||!t||type_is_float_t(t)||type_has_complex(t)||type_is_volatile(t)||1) return 0;\n")]),
+    dict(tag="退回 S22：hir_compound_val_ok 拒绝复合字面量",
+         subs=[("    if(e&&e->k==N_COMPOUND){\n        Type *t=ast_node_ty(e);\n",
+                "    if(e&&e->k==N_COMPOUND){\n        return 0;\n        Type *t=ast_node_ty(e);\n")]),
     dict(tag="退回 S22：hr_lower 对 N_COMPOUND 返回空（整函数回退）",
-         subs=[("    if(n->k==N_COMPOUND) return hr_compound_lower(n,hc,0);\n",
-                "    if(n->k==N_COMPOUND) return NULL;\n")]),
+         subs=[("    if(n->k==N_COMPOUND){\n        /* S22：复合字面量降低",
+                "    if(n->k==N_COMPOUND){ return NULL;\n        /* S22：复合字面量降低")]),
 ]
 MUT_VALUE = [
     dict(tag="复合字面量包装丢失初始化（sub=-9 → sub=-2）",

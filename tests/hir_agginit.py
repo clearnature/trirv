@@ -12,8 +12,9 @@
       D 聚合体三目声明（then / else）2 格
   · 目标文件 HIRFN 钉：36 个目标函数（清单见 TARGET_FNS；cc/cc.c 单编译约 35s，故该文件只测
     mode1 的 HIRFN 钉——两轨字节恒等由 G-HIR-DUALTRACK 全表门禁覆盖）。
-  · 排除钉：5 个复合字面量函数（另 COMPLIT，归 S22）、90_reject_complex.c:main（P5 _Complex 边界）
-    保持 HIRFN=0；cc/cc.c:main 原为 STATIC 重叠，S20 落地后已由 S20 锁接管（不再排除）。
+  · 排除钉：90_reject_complex.c:main（P5 _Complex 边界）保持 HIRFN=0；5 个复合字面量函数
+    已由 S22 COMPLIT 锁接管（`tests/hir_complit.py`）；cc/cc.c:main 原为 STATIC 重叠，S20 落地后
+    已由 S20 锁接管（不再排除）。
 
 判据：
   A 语义：形态矩阵两轨 .trv 逐字节相同，VM 退出码 = 宿主 clang = 手算期望；非 cc.c 目标文件
@@ -61,14 +62,9 @@ TARGET_FNS = {
     "tests/matrix/cond_expr.c": ["sh_struct_value"],
 }
 
-# 6 个明确排除在 S19 之外的控制钉（HIRFN=0；各自有另案/另一阻塞类；cc/cc.c:main 归 S20）。
+# S22 后仅剩 `_Complex` 永久边界排除钉（HIRFN=0；5 个复合字面量归 S22 锁）。
 EXCLUDED_FNS = {
     "tests/corpus/c11_c23/90_reject_complex.c": ["main"],
-    "tests/corpus/c11_c23/08_compound_literal.c": ["main"],
-    "tests/corpus/c11_c23/27_compound_scalar.c": ["main"],
-    "tests/corpus/c11_c23/28_braces_addr.c": ["main"],
-    "tests/corpus/c11_c23/29_struct_subobj_copy.c": ["main"],
-    "tests/corpus/c11_c23/30_char_array_str_init.c": ["main"],
 }
 
 # cc/cc.c 单次 host 编译约 35s：red lock 只测 mode1 的 HIRFN 钉；其余文件两轨都编，逐字节对比。

@@ -56,3 +56,35 @@
   `--red` 至少：准入/降低回收 B 红 + 值/指针/初始化变异 A 红。改前须红（9 目标 + 形态 B 段）。
 - 记录：`diffid` 53/52/0+4/4/ASan0、`L3`、`heap`（≤33%）、`phase`（<100e9）、`std_lock`、survey
   全表（2367→2376）与小扫掠阈值、账本新条、隔离全量 291 套后推送。
+
+## 四、S22 落地结果（2026-12-23；红锁 `b017a05` / 实现 `16a5960`）
+
+- **9/9 翻转**：`tests/hir_complit.py` 改前 **17 PASS / 19 FAIL** → 落地 **36 / 0**；`--red` **6 / 0**
+  （准入/降低 B 红 + 包装丢初始化/初始化序列不发 A 红）。`cc/cc.c` 22,254→22,327 行（+73），
+  sha16 `f812e2b4491ac620`（S22-4 边界内联重构后重测）；0 新 HIR 节点、不改 `cc/hir.h`/`cc/hir.c`。
+- **实现/私有编码**：`H_BIN sub=-9` 复合字面量值包装（`a=H_FRAME` 合成槽，`b=零填+hr_init_build
+  初始化链`；标量值直走 `(T)v`，标量取址物化）；`H_S_STORE sub=6` 直接 char 数组串声明（镜像
+  legacy N_DECL 直接串分支复制后归零；嵌套串仍 sub=4 保留 `gen_init_at` 的 TDN 水位泄漏）。两者
+  均登记 `docs/arch/hir-private-conventions.md`（≤2 个私有 sub；S22/M6 方言层不复用）。准入/降低
+  内联进既有 `hir_compound_val_ok`/`hr_lower`（不新增边界外 HIR 函数；`hir_backend_purity_lock`
+  PASS、`hir_ast_boundary_lock` 3/0，30 函数/42 Node*/6 原型基线不增；survey 锚 `hir_compound_val_ok#7`）。
+- **TDN 传递修正（根因）**：`H_S_SEQ` 移除语句间强制 `CG.TDN=0`、`H_S_IF` 分支体不强制归零、
+  generic `H_S_STORE` 赋值起止归零，镜像 legacy `N_BLOCK`/`N_IF`/`N_EXPR`；修复 `30_char_array_str_init.c`
+  两轨逐字节差（此前 HIR 把嵌套串初始化后水位泄漏清零，导致后续表达式寄存器分配不同）。
+- **覆盖/回归**：全表 **2,406 函数 / IR 2,376 = 98.8% / 回退 30**（原 39−9；边界内联重构不新增边界外函数）；
+  `hir_general_c` **237/0**（131 文件 / 模式0可编 117 / 两轨逐字节相同 117 / HIRFB 0）、`hir_dual`
+  **1144/0**（`sret_compound` 1 例改判启用，1/5 上限内）、`hir_survey_tool` **20/0**（小扫掠 1,389 /
+  IR 1,362 / 回退 27 / 16 拒绝点；MIN 23/13；锚 `hir_expr_tree#31/#63` 更新）、`hir_agginit` **67/0**
+  （5 复合字面量排除钉移交 S22，仅留 `90_reject_complex`）、`hir_default_gate` **13/0**（回退探针改永久
+  `_Complex` 边界）、`hir_stmt` 28/0、`cc_matrix` 167/0、`hir_fallback` 439/0、`hir_static` 25/0、
+  `hir_float` 60/0、`hir_local_init` 98/0、`cc_type_unit` 16/0、`cc_vmt_param` 36/0、`hir_word_scalar`
+  806/0、`hir_cond_unsigned` 608/0、`hir_arr_2d` 120/0、`hir_str_literal` 132/0、`hir_cmpnd_bitop` 186/0。
+- **门禁/实测**：`diffid` 53 / 基线接受 52（拒 `declit_whitebox.c`）/ 目标 52 同 0 异 / 最终链接 4/4 /
+  ASan·UBSan 0（自编译输入 1,271,822 B sha256 `316789d733b0592d…`）；`L3` 固定点 PASS（stage2≡stage1 +
+  电池 29/0×2）；`selfhost_heap --tag s22c` 17/0 峰值 **16,219,575 / 50,266,112 = 32.27%**（较 S21
+  +64,503 tryte / +0.13 点；≤33% 余 368,241 tryte / 0.73 点；解析 15,614,307 = 31.06%）；`heap_phase_probe
+  --steps 75000000000 --tag s22c` **60,751,399,054 步 / 533.49 s / 113.88 MIPS** / halted=1，75e9 余量
+  14,248,600,946 步（19.00%），较 S21 −1,036,835,389（−1.68%），未触 100e9；阶段 brk 峰值 32,996,755 −
+  16,777,216 = 16,219,539（32.27%），大请求 15 / 97 / grew 43 / 合计 12,149,226 / maxhole 605,376，
+  无新增悬崖；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0、`test_script_paths` 18/0。
+- **隔离全量（S22-5）**：待运行（worktree `tmp/routeb/step10/s22`）。
