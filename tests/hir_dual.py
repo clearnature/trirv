@@ -792,9 +792,9 @@ CASES = [
     # S18 改判启用：整浮转换/浮点字面量进 IR（两轨逐字节对拍已过）；浮点条件的三目仍回退
     ("ternary_double_fallback", "int f(int c){ return c ? (int)(double)1 : 2; }\n"
                                 "int main(void){ return 0; }\n", True),
-    # 回退对照：浮点条件下三目（cond 为浮点比较/浮点真值时走旧路径）
+    # W2.2-S26 改判启用（浮点真值条件三目：H_BIN sub=-1 + hr_brfalse/brtrue 镜像 emit_ftruth）
     ("ternary_float_cond_fallback", "int f(int c){ return 0.0 ? 1 : 2; }\n"
-                                    "int main(void){ return 0; }\n", False),
+                                    "int main(void){ return 0; }\n", True),
     ("ternary_float_arm_cast_fallback", "int f(int c){ return c ? (int)0.0 : 1; }\n"
                                         "int main(void){ return 0; }\n", True),
     ("float_literal_zero_fallback", "int f(void){ return 0.0; }\n"

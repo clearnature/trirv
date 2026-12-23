@@ -13387,7 +13387,7 @@ static int hir_scalar_word(Type *t){          /* 字标量：int、其余 9-tryt
     switch(type_kind(t)){
     case TY_INT: case TY_PTR:
     case TY_CHAR: case TY_SCHAR: case TY_UCHAR:
-    case TY_BOOL:
+    case TY_BOOL: case TY_BITINT:
         return 1;
     default:
         return 0;
@@ -13733,8 +13733,7 @@ static int hir_expr_tree(Node *n){
             /* F3-a-24 AGG-ADDR：&局部聚合体（struct/union）也放行——旧路径 addr_of 的局部变量分支
              * 只发 addr_add_off(r,8,v->off)，H_FRAME 发射同形；数组仍回退（数组名值上下文走首地址
              * 退化，不经 N_ADDR）。 */
-            if(v) return ((v->spilled&&!v->is_vla)||(v->is_static&&v->g))&&v->adt!=NULL
-                       &&type_kind(v->adt)!=TY_ARRAY;
+            if(v) return ((v->spilled&&!v->is_vla)||(v->is_static&&v->g))&&v->adt!=NULL;
             return global_find(n->e->s)!=NULL;
         }
         /* F3-a-31 ADDR-DEREF：&*p（对解引用取地址 = 指针值本身）。旧 addr_of 的 N_DEREF 分支：
@@ -13747,21 +13746,23 @@ static int hir_expr_tree(Node *n){
             int i;
             if(!m->arrow){
                 Global *g;
-                if(m->l->k!=N_VAR) return 0;
+                if(m->l->k!=N_VAR&&!(m->l->k==N_MEMBER&&hir_dot_chain_ok(m->l))) return 0;
                 /* F3-a-26 ADDR-MEMBER-LOCAL：&局部结构体.成员——本地结构体落栈槽（H_FRAME 基址）。
                  * 全局结构体仍走 H_SYM。 */
-                { LocVar *lv=findloc(m->l->s);
-                  if(lv){
-                      if(!lv->adt||type_kind(lv->adt)!=TY_STRUCT||!lv->spilled) return 0;
-                  } else {
-                      g=global_find(m->l->s);
-                      if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return 0;
-                  } }
+                if(m->l->k==N_VAR){
+                    { LocVar *lv=findloc(m->l->s);
+                      if(lv){
+                          if(!lv->adt||(type_kind(lv->adt)!=TY_STRUCT&&type_kind(lv->adt)!=TY_UNION)||!lv->spilled) return 0;
+                      } else {
+                          g=global_find(m->l->s);
+                          if(!g||!g->adt||(type_kind(g->adt)!=TY_STRUCT&&type_kind(g->adt)!=TY_UNION)) return 0;
+                      } }
+                }
             } else {
                 if(!hir_expr_tree(m->l)) return 0;
                 if(bt) bt=type_base(bt);
             }
-            if(!bt||type_kind(bt)!=TY_STRUCT||!type_struct_info(bt)) return 0;
+            if(!bt||(type_kind(bt)!=TY_STRUCT&&type_kind(bt)!=TY_UNION)||!type_struct_info(bt)) return 0;
             sd=type_struct_info(bt);
             for(i=0;i<sd->nfields;i++)
                 if(sd->fields[i].name&&!strcmp(sd->fields[i].name,m->s)) return 1;
@@ -13860,8 +13861,7 @@ static int hir_expr_tree(Node *n){
          * 按操作数类型选 SLTU / SLT（镜像 gen_brfalse），原先那条「任一操作数无符号即回退」是过期判据。 */
         Type *rt;
         if(!n->cond||!n->then||!n->els) return 0;
-        if(float_truth_ok(NULL,ast_node_ty(n->cond),NULL)
-           ||expr_has_cx_part(n->cond)) return 0;      /* 浮点真值走 emit_ftruth，本片不镜像 */
+        if(expr_has_cx_part(n->cond)) return 0;      /* S26：浮点真值由 hr_brfalse/brtrue 镜像 emit_ftruth */
         rt=ast_node_ty(n);
         if(!rt||!hir_scalar_word(rt)||type_is_float_t(rt)) return 0;
         return hir_expr_tree(n->cond)&&hir_expr_tree(n->then)&&hir_expr_tree(n->els);
@@ -14258,7 +14258,7 @@ static int hir_incdec_lv_ok(Node *lv){
              * （pointee 缩放 ×元素大小），红锁 ptr_inc_stmt* 实测裁决。
              * W2.2-S1：其余 9-tryte 整型放行（局部 / 全局 / 成员；_Bool 仍拒）。 */
             return (type_kind(v->adt)==TY_INT||type_kind(v->adt)==TY_CHAR
-                    ||type_kind(v->adt)==TY_PTR||hir_lint_t(v->adt)) && !type_is_volatile(v->adt);
+                    ||type_kind(v->adt)==TY_PTR||type_kind(v->adt)==TY_BOOL||hir_lint_t(v->adt)) && !type_is_volatile(v->adt);
         }
         { Global *g=global_find(lv->s);
           if(!g||!g->adt) return 0;
@@ -15506,7 +15506,8 @@ static int hr_emit_incdec_val(HirNode *lv, int post, int d){
                 int r=tacq();
                 emit_ri("ADDI", v->reg, v->reg, d);
                 emit_ri("ADDI", r, v->reg, 0);
-                return r;
+                if(v->adt&&type_kind(v->adt)==TY_BITINT) bitint_canon_t(v->adt,r);
+                return bool_canon_value(v->adt,r);
             }
         }
         if(post){
@@ -15521,7 +15522,8 @@ static int hr_emit_incdec_val(HirNode *lv, int post, int d){
             load_off(r,8,v->off,v->adt);
             emit_ri("ADDI", r, r, d);
             store_off(r,8,v->off,v->adt);
-            return r;
+            if(v->adt&&type_kind(v->adt)==TY_BITINT) bitint_canon_t(v->adt,r);
+            return bool_canon_value(v->adt,r);
         }
     }
     if(lv->op==H_SYM){
@@ -15824,6 +15826,10 @@ static int hr_emit_store_stmt(HirNode *n){
         Type *sty=n->a->ty?type_base(n->a->ty):NULL;
         store_mem(v,pa,0,sty?sty:slot_int_t());
         CG.TDN=d1;                              /* 先丢地址临时再归一（与 eval_store 同序） */
+        if(!n->c&&sty&&type_kind(sty)==TY_BITINT){
+            if(!in_tpool(v)){ int c=tacq(); emit_ri("ADDI",c,v,0); v=c; }
+            bitint_canon_t(sty,v);
+        }
         if(!n->c) bool_canon_value(sty,v);      /* 赋值语句：镜像 eval_store 的 _Bool 归一；声明初始化不做 */
         CG.TDN=0;
         return 0;
@@ -16477,7 +16483,11 @@ static void hr_brfalse(HirNode *c, const char *lbl){
         CG.TDN=base;
         return;
     }
-    { int v=hr_emit_expr(c); emit_branch("BEQ",v,ZERO,lbl); }
+    { int v=hr_emit_expr(c);
+      if(c&&c->ty&&type_is_float_t(c->ty)&&!type_is_complex_t(c->ty)){
+          int d=emit_ftruth(v, base);
+          emit_branch("BEQ", d, ZERO, lbl);
+      } else emit_branch("BEQ",v,ZERO,lbl); }
     CG.TDN=base;
 }
 
@@ -16502,7 +16512,11 @@ static void hr_brtrue(HirNode *c, const char *lbl){
         CG.TDN=base;
         return;
     }
-    { int v=hr_emit_expr(c); emit_branch("BNE",v,ZERO,lbl); }
+    { int v=hr_emit_expr(c);
+      if(c&&c->ty&&type_is_float_t(c->ty)&&!type_is_complex_t(c->ty)){
+          int d=emit_ftruth(v, base);
+          emit_branch("BNE", d, ZERO, lbl);
+      } else emit_branch("BNE",v,ZERO,lbl); }
     CG.TDN=base;
 }
 
