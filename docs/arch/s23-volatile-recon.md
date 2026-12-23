@@ -17,3 +17,32 @@
   形态）已在既有双轨内；本轮只收上表 5 个回退函数。
 - S23 后预期回退 **30 → 25**、IR **2,376 → 2,381 / 2,406 = 98.96%**；小扫掠面 27→22 左右，S23-3 实测后
   调阈值（S23 目标为 `tests/matrix/type_qualifier.c` 单独 5 函数，红锁改前必红）。
+
+## 二、无设计性回退与节点/编码边界（S23-1）
+
+- 5 个都是 C11 6.7.3/6.2.4 合法的 volatile 对象/访问（求值副作用、每次访问落内存）；无位域/复数/
+  VLA/浮点等设计边界。`collect_decls`（`cc/cc.c:13206`）已把 `type_is_volatile(v->adt)` 的局部强制
+  `spilled`；老路径 load/store 发射 (`load_mem`/`store_mem`) 对 volatile 就是普通落栈访存（VM 无缓存，
+  不产生额外指令）。
+- **0 新 HIR 节点、0 新私有 sub、不改 `cc/hir.h`/`cc/hir.c`、无需改发射器**（`H_LOAD.quals` 既有字段，
+  emitter 读 `ty` 照常发 LW/LB/SW/SB）；缺的只是三处准入判据把 volatile 当成设计性回退：
+  1. `hir_decl_stmt_ok` 无初值分支：`if(type_is_volatile(v->adt)) return 0;` → 允许 volatile 标量/聚合体；
+  2. `hir_decl_stmt_ok` 带初值分支：`if(type_is_volatile(v->adt)) return 0;` → 允许 volatile 标量初始化；
+  3. `hir_assign_stmt_ok` 局部变量分支：`if(!hir_scalar_word(v->adt)||type_is_volatile(v->adt)) return 0;`
+     → 去掉 volatile 拒绝，允许 volatile 标量/形参左值赋值（全局 volatile 左值仍留回退，不在目标）。
+- 风险：`hir_expr_tree` 非 static 局部 N_VAR 读已允许 volatile；N_MEMBER/N_INDEX/`N_ADDR` 对 volatile
+  聚合体基址现有判据只看 struct/union 与 spilled（`s.b[0]` 走成员→下标分支）；`*p` 读只判字标量。
+  若实测出现 lowering 失败或两轨字节差，先按 `hir_fallback`/`hir_dual` 查准再决定是否收紧；不新增节点。
+- 不改 `hir.c` T1–T12；`H_S_STORE` 不新增 sub；survey 仅需更新 `hir_decl_stmt_ok#3/#5` 与
+  `hir_assign_stmt_ok#37` 锚原文（同序号，常量 `hir_compound_val_ok#7` 等不动）。
+
+## 三、落地前的红锁与验证口径（S23-2 → S23-5）
+
+- 红锁 `tests/hir_volatile.py`：`tests/matrix/type_qualifier.c` 5 个目标 HIRFN 钉=1，非 cc.c 文件两轨
+  `.trvo` 逐字节相同；形态矩阵 9 格（volatile 标量读写/`volatile struct` 成员与下标/volatile 形参/
+  `const volatile *` 读取/聚合体经指针读/多初始化/复合赋值/负值成员/volatile 指针写）宿主 clang /
+  模式 0 / IR 三列退出码 + 两轨 `.trv` 逐字节 + f HIRFN=1。改前须 10 PASS / 14 FAIL。
+- `--red`：准入退回（volatile 无初值/带初值/赋值三处）B 红 + 值变异 A 红（≥4 变异）。
+- 记录：`diffid` 53/52/0+4/4/ASan0、`L3`、`heap`（≤33%）、`phase`（<100e9）、`std_lock` 217/0、
+  survey 全表/小扫掠阈值、账本新条、隔离全量 292 套后推送。若实测越硬红线（新节点 / `cc/hir.c`
+  改动 / 堆 >33.00% / L3 ≥100e9 / diffid 差异 / full gate FAIL）立即停并按既有纪律处置。
