@@ -21,3 +21,38 @@
   IR **2,376/2,406 = 98.75%**；小扫掠 36→27 左右，S22-3 实测后调阈值）。
 - 09–39 中 S23 VOLATILE 5、S24 VARARG 4、S25 INCDEC 1、S26 OTHER 7、S28 enum-VLA 6、S27 gate 0、
   `_Complex` 7；不在 S22 范围。
+
+## 二、无设计性回退与节点边界（S22-1）
+
+- 复合字面量在旧路径是**表达式级匿名临时对象**：`eval_compound`（`cc/cc.c:11589`）对标量直接求
+  `(T)v`；对数组/聚合体在帧内 `SRET_BASE+cx->sret_off` 匿名缓冲先清零、`gen_init_at` 初始化后返回
+  首地址；`addr_of`（`cc/cc.c:11202`）对 `&(标量复合字面量)` 额外落缓冲再取址。`untyped_agg_walk`
+  （`cc/cc.c:10260`）已为每个 N_COMPOUND 预留缓冲偏移/尺寸（与 sret 同一帧区）。
+- S22 目标全是合法 C 形式（标量/指针/结构体/联合体/数组、嵌套、设计器、字符串、取址），无
+  `_Complex`/位域/VLA/浮点等设计边界；**不触发“新增 HIR 节点”红线**。
+- **编码边界**：既有 HIR 没有复合字面量节点；本片拟复用既有 `H_FRAME` + `H_S_STORE sub=2..5`
+  （S17 初始化引擎）+ 一个**新私有值包装 `H_BIN sub=-9`**（`cc/cc.c` 内部约定，不入 HIR 规范）：
+  - `sub=-9`：`a=H_FRAME(synthetic slot)`（临时缓冲地址），`b=H_S_SEQ`（零填 + 初始化语句链），
+    `ty=表达式类型`；发射顺序镜像 legacy：先保存/设置 TDN/`INIT_TDN_BASE`，发 `b` 初始化序列，
+    恢复 TDN 后发 `a` 取地址，返回地址寄存器；`b` 为空时等价于只发地址。
+  - 标量值语境（`(int){7}`、`(char){300}`、`(int*){0}`、嵌套）**不建缓冲**：复用 `N_CAST` 的
+    lowering/转换判据，返回标量值；仅 `&(标量复合字面量)`（`hir_expr_tree#31`）用 `sub=-9` +
+    `H_S_STORE sub=2` 物化后取地址，镜像 `addr_of`。
+  - 聚合/数组复合字面量：`sub=-9` + 零填 `H_S_STORE sub=3` + `hr_init_build`（与 S17 本地初始化
+    同引擎，支持设计器/嵌套/字符串/聚合体整项拷贝）。
+  - 每个 N_COMPOUND 在 lowering 时向 `CG.LOC` 追加合成 `LocVar`（`off=CG.SRET_BASE+cx->sret_off`、
+    `adt=目标类型`、`spilled=1`、`is_static=1`），位于 `hr_build_slots` 之前；不引入新节点、不改
+    `cc/hir.h`/`cc/hir.c`（`H_BIN sub<0` 在 T1–T12 走既有通用遍历）。私有编码需登记
+    `docs/arch/hir-private-conventions.md`；不新增 HIR 节点/子码。
+- 风险：表达式求值序与 TDN/`INIT_TDN_BASE` 必须逐字节镜像 legacy（`eval_compound`/`addr_of`）；
+  `hir_decl_stmt_ok#16`、`hir_expr_tree#63/#31`、`hir_self_update_ok#5`、`hir_init_list_ok` 的复合体
+  分支要同时接；`H_S_STORE sub=3` 需要合成槽的绝对 `off`；`hr_init_build` 初值字符串 `__strocc_k`
+  符号已由解析期 strings_layout 登记。若实测出现新节点需求，按硬红线停机评估 RFC-M4-07。
+
+## 三、落地前红锁与验证口径（S22-2 → S22-5）
+
+- 红锁 `tests/hir_complit.py`：9 个目标 HIRFN 钉 + 复合字面量形态矩阵（标量值/嵌套/花括号/转换/
+  取址/结构体/数组/字符串/设计器/实参/返回/循环重估/指针 null）三列退出码 + 两轨 `.trv` 逐字节；
+  `--red` 至少：准入/降低回收 B 红 + 值/指针/初始化变异 A 红。改前须红（9 目标 + 形态 B 段）。
+- 记录：`diffid` 53/52/0+4/4/ASan0、`L3`、`heap`（≤33%）、`phase`（<100e9）、`std_lock`、survey
+  全表（2367→2376）与小扫掠阈值、账本新条、隔离全量 291 套后推送。
