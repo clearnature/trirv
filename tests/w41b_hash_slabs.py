@@ -51,6 +51,16 @@ def problems(text):
         bad.append("assemble_all 定点后 atom_hash_clear 不在位")
     if LBL_LINE not in text:
         bad.append("main 标签序释放行不在位")
+    # W4.1b Day1：atom_hash_clear() 的拼接期语义断言（默认汇编期首次 atom_intern 按 NATOM 重建）
+    if "if(!CG.ATOM_CAP) atom_rehash(CG.NATOM?CG.NATOM*4/3+1:6561);" not in text:
+        bad.append("atom_intern 清空后未按当前 NATOM 重建（退回固定 6561）")
+    if "    atom_hash_clear();\n    rec_concat_blocks();" not in text:
+        bad.append("atom_hash_clear 不在 rec_concat_blocks 紧前（拼接峰前释放时序破坏）")
+    a=text.find("static void rec_concat_blocks(")
+    b=text.find("static void rec_finalize(", a)
+    seg=text[a:b] if a>=0 and b>a else ""
+    if "atom_intern" in seg or "atom_lookup" in seg or "atom_h_get" in seg:
+        bad.append("rec_concat_blocks 拼接期出现 atom 哈希查找（时序假设破坏）")
     return bad
 
 
@@ -75,6 +85,12 @@ def main(argv=None):
             ("删 main LBL_SEQ 释放行", text.replace(LBL_LINE, "", 1)),
             ("删 lblseq_grow 调用", text.replace("if(CG.NLBL_SEQ>=CG.CAPLBL_SEQ) lblseq_grow();",
                                                   "/* MUT */", 1)),
+            ("atom 重建退回固定 6561", text.replace("if(!CG.ATOM_CAP) atom_rehash(CG.NATOM?CG.NATOM*4/3+1:6561);",
+                                                  "if(!CG.ATOM_CAP) atom_rehash(6561);", 1)),
+            ("拼接期插入 atom 查找", text.replace("static void rec_concat_blocks(void){\n",
+                                                  "static void rec_concat_blocks(void){\n    (void)atom_intern(\"x\");\n", 1)),
+            ("atom clear 挪到拼接后", text.replace("    atom_hash_clear();\n    rec_concat_blocks();",
+                                                  "    rec_concat_blocks();\n    atom_hash_clear();", 1)),
         ]
         for tag, mut in muts:
             caught = (mut != text) and bool(problems(mut))

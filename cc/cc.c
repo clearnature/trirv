@@ -22326,8 +22326,8 @@ int main(int argc,char**argv){
     for(int i=0;i<LINK.NTVO;i++) out_emit_line(LINK.TVO_OUT[i]);
     free(LINK.TVO_OUT); LINK.TVO_OUT=NULL; LINK.NTVO=0; LINK.CAPTVO=0;
     rec_block_end();
-    /* W4.1b：所有函数/导入体记录与 relabel 完成后，拼接峰前归还 atom 哈希槽块；
-     * 之后汇编期 add_label 首次 atom_intern 会按当前 NATOM 重建（见 atom_intern）。 */
+    /* W4.1b：函数/导入体/relabel 完成后拼接峰前释放 atom 哈希；拼接期无 atom 查找
+     * （TRV_PEEP 重建在拼接后）；汇编期 add_label 首次 atom_intern 按 NATOM 重建。 */
     atom_hash_clear();
     rec_concat_blocks();                 /* M3-04：块按序拼成扁平 RECF（消费端不变） */
     /* G-M3-1：拼接后、Pass 链前后各做一次独立整程序校验；空 Link 时零产物影响。 */

@@ -462,11 +462,34 @@ S19 后全表 2,406 函数 / IR 2,351（97.7%）/ 回退 **55**（准入 51 + �
   分母 **2,412→2,420（+8 helper，非语料扩充/非新目标）**；`hir_general_c` 237/0：
   2,407 / 2,420 = **99.5% / 回退 13**（`_Complex` 7 + enum-VLA 6，0 新增回退）。
 - **验证**：`diffid` 53/52/0 + 链接 4/4 + ASan·UBSan 0；`hir_dual` 1144/0（0 改判）、
-  `hir_general_c` 237/0、`cpp_ir_dual` 2100/0；`w41b_hash_slabs --red` 7/0、
+  `hir_general_c` 237/0、`cpp_ir_dual` 2100/0；`w41b_hash_slabs --red` 10/0、
   `w41_streaming_memory --red` 5/0、`w51b_postasm_reclaim` 6/0、`cc_trvo_link` 57/0、
   `cc_relax_fixpoint` 80/0、`unsafe_block_lock --red` 33/0；L3 固定点 PASS（`tmp/w24/s29f_l3.log`）；
   `diffid` 自编译输入 1,280,467 B sha `2b9798265eb5ce64…`（`tmp/w24/s29f_diffid.log`）；明细与最终
   全量读数见 [`s29-w41b-heap-result.md`](s29-w41b-heap-result.md)。
-- **下一步**：W5.2/W5.3 的堆启动门槛已达（≤30%，精确 29.81%，距 33% 余 3.19 点、距 30% 余
-  0.19 点），W5.2 每片必须重新跑 `selfhost_heap` 并把单批增量压在余量内；Phase 2/3 删 legacy
-  仍按裁决不执行，13 边界维持。
+- **下一步（2026-12-24 更新）**：字面 ≤30% 达标（29.81%），但用户裁定 W5.2 实质启动线 = **≤28%**
+  （0.19 点不够）；不执行 Phase 2/3 删 legacy（Day1 只读 0.96 点且被 13 边界/oracle 阻断）；
+  首选 W4.1c 分步实现（已测 OFF_CHK32+标签哈希0.75 −0.36 点；待做 atom 名块池/3-tryte 索引/
+  token 段，组合估 1.76–1.96 点），每片重跑 `selfhost_heap`，达标 ≤28% 后再启动 W5.2；
+  13 边界维持。
+
+## 17. Day1 三核对补正 + 双路径只读评估（2026-12-24）
+
+- **核对 1（atom 时序）**：`cc/cc.c` 调用点注释同字节/同行补正（sha16 `460d40a053938c44`）；
+  拼接期 `rec_concat_blocks`/`hir_pass_gate`/`rec_finalize` 无 atom 查找，默认汇编期
+  `add_label` 首次 `atom_intern` 按 NATOM 重建；可选 `TRV_PEEP=1` 的 peephole 重建在拼接后、
+  走同一重建路径。`tests/w41b_hash_slabs.py` 增 3 条静态断言/红变异（重建公式/clear 紧邻
+  concat/concat 体无 atom 哈希查找）→ `--red` 10/0。
+- **核对 2（分母）**：旧 `2,399/2,412 = 99.5%` → `2,407/2,420 = 99.5%`（+8 实现 helper，
+  分子分母同增，非覆盖下降；非语料扩充/新目标）。
+- **核对 3（atom 1.5×/0.8）**：阈值触发放大 1.5× 后负载 <0.533 无边界抖动；自举序列
+  6561→9841→14761→22141→33211，NATOM=26,372 负载 79.4%（距阈值 196 atom）。
+- **只读评估**：[`s29-day1-phase23-eval.md`](s29-day1-phase23-eval.md)（Phase2/3 变体
+  14,499,873 = 28.85%，−0.96 点，<2 且 13 边界/oracle 阻断→不删 legacy）；
+  [`s29-day1-w41c-eval.md`](s29-day1-w41c-eval.md)（峰值在 end `write_trv2` / parse-lower
+  14.766M；OFF_CHK32+标签哈希 0.75 实测 14,803,263=29.45%，−0.36 点；机会清单原子块池/
+  3-tryte 索引/token 段等组合估 1.76–1.96 点；TypeCtx 早释放仅 −0.093 点；目标 ≤28% 需
+  W4.1c 分步实测）。
+- **验证**：`selfhost_heap --tag s29_day1_comment` 17/0 峰值 14,984,136=29.81%（+27 tryte）；
+  diffid 53/52/0 + 链接 4/4 + ASan·UBSan 0；unsafe_block_lock --red 33/0；std_lock 217/0；
+  L3 固定点 PASS（Day1 注释后复跑 `tmp/w24/s29_day1_l3.log`）；full_gate 前序 `ffc3be3` 296/296 PASS。
