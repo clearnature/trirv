@@ -191,11 +191,11 @@ MUT_ADMIT = [
                 "        if(lv->l->k!=N_VAR) return 0;\n")]),
 ]
 MUT_VALUE = [
-    dict(tag="H_MEMBER 偏移 +1（值变异/地址错位）",
+    dict(tag="H_MEMBER 偏移恒 +9（值变异/地址错位）",
          subs=[("        int off=n->u.slot;\n"
                 "        if(off) addr_add_off(base,base,off);\n",
                 "        int off=n->u.slot;\n"
-                "        if(off) addr_add_off(base,base,off+1);\n")]),
+                "        addr_add_off(base,base,off+9);\n")]),
 ]
 
 
