@@ -1,0 +1,80 @@
+# S24-0 只读盘点：VARARG 4 个变参函数定义（2026-12-23）
+
+状态：**S24-0 只读盘点完成，停在 S24-1 前**（不改 `cc/cc.c`；基线 HEAD `9d476d1`，`cc/cc.c`
+22,327 行 / sha16 `eca353ad230a7e9c`）。全表基线 `tmp/w24/s23_survey_after.json`：**2,406 函数 /
+IR 2,381 = 99.0% / 回退 25**（30−5）：enum-VLA 6 + **S24 VARARG 4** + S25 INCDEC 1 + S26 OTHER 7 +
+`_Complex` 7。
+
+## 一、目标清单（4 个变参函数定义）
+
+| 目标 | 位置 | 函数体形态 |
+|---|---|---|
+| `cx_errorf` | `cc/cc.c:59`（void，`const char *fmt, ...`） | `va_list ap;`、`va_start(ap,fmt); vfprintf(stderr,fmt,ap); va_end(ap);`、`if(!CX.err_bad){...}`、`if(++CX.err_cnt>=CX.err_cap) ...`、`CX.err_bad=1;` |
+| `printf` | `cc/stdio.c:93`（int，`char *fmt, ...`） | `va_list ap;`、`va_start(ap);`（单参形式）、while/if、`va_arg(ap,int/unsigned/char*)`、`va_end(ap);` |
+| `ir_emit_line` | `cpp/c/cpp_ir_emit.c:51`（void，`const char *fmt, ...`） | `va_list ap;`、两次 `va_start(ap,fmt)`/`va_end(ap)`、`vsnprintf(NULL,0,fmt,ap)`、`lo_alloc`/`realloc`、`IR_LINES[IR_NLINE++] = buf;` |
+| `lo_printf` | `cpp/c/cpp_lower_emit.c:23`（char*，`const char *fmt, ...`） | `va_list ap;`、`va_start(ap,fmt); vsnprintf(NULL,0,fmt,ap); va_end(ap);`、第二次 `va_start`/`vsnprintf`/`va_end` |
+
+基线探针记录 4/4：`ir=0`、**`hb=10111`（第二位 = `hbase` 的 `!f->fx->variadic` 为 0）**、`ev=[]`——
+函数级闸门先短路，函数体尚未进入准入遍历，所以没有拒绝事件。
+
+## 二、阻塞点（源码核对）
+
+1. **函数级闸门**：`gen_func` 的 `hbase = ... && !f->fx->variadic && ...` 一行拒绝所有变参函数定义
+   （`cc/cc.c:17432`）；4 个目标均卡在这里。
+2. **va_list 声明准入**：`hir_decl_stmt_ok` 无初值局部声明要求 `hir_scalar_word || struct_of || array`；
+   `va_list` 是申请的不透明 `TY_OPAQUE(va_list)`（`is_va_list_t`），被拒。
+3. **va_start / va_end 语句**：`hir_expr_stmt_ok` 对 `N_VASTART`/`N_VAEND` 无分支，落入
+   `hir_expr_tree` 拒绝。
+4. **va_arg 表达式**：`hir_expr_tree` 无 `N_VAARG` 分支（`hir_expr_tree#24` 等非二元兜底拒绝）；
+   `expr_type_calc` 亦无 `N_VAARG` 分支，默认按 `int` 标注（`char*`/`unsigned` 结果类型会失真）。
+5. **调用实参/形参**：`hir_call_fast_ok` 的形参类型判据与局部实参判据只认 `hir_scalar_word`，
+   拒绝 `va_list` 形参（`vfprintf`/`vsnprintf` 第三/四参）和 `va_list` 局部实参（`ap`）。
+6. **降低缺路径**：`hr_lower` 无 `N_VAARG`；`hir_expr_chain_lower` 无 `N_VASTART`/`N_VAEND`。
+7. **发射缺路径**：`hr_emit_expr` 无 `H_VAARG`/`H_S_VASTART`/`H_S_VAEND`；`hr_tree_struct_bad` 只认
+   树内 lowering 现有的 12 种语句，会拒绝 `H_S_VASTART`/`H_S_VAEND`（`H_VAARG` 已在值表 `need=1`）。
+
+## 三、既有 HIR 资产与实现边界（0 新节点 / 0 新私有编码）
+
+- `cc/hir.h` **已声明** 3 个节点：`H_VAARG`（L69，`a`=va_list 地址，`ty`=结果类型）、
+  `H_S_VASTART`（L185，`a`=va_list 地址，`b`=最后具名形参地址）、`H_S_VAEND`（L186，`a`=va_list
+  地址）。**不改 `cc/hir.h`、不改 `cc/hir.c`**（`hir_verify` 现有通用规则接受这 3 个节点；不属
+  私有 sub 复用，不增私有编码）。
+- **帧/序言不需要改**：legacy `gen_func` 已对 `f->fx->variadic` 创建 `__argbase` 隐藏槽（`pscope`，
+  `spilled=1`）并在序言把 `t6` 存入该槽；`collect_decls` 已令 `va_list` 局部强制落栈
+  （`is_va_list_t`）；`va_list` 槽布局与 legacy 相同。HIR 路径发生在 `gen_func` 建立 `CG.LOC` 之后。
+- **降低**：`N_VAARG -> H_VAARG`（`a` 为 va_list 局部的 `H_FRAME`，`ty=cx->fty`）；`N_VASTART/N_VAEND
+  -> H_S_VASTART/H_S_VAEND`（`a` 为 `H_FRAME`）。新增的 lowering 辅助仅接收 `HirCtx*`/`Type*`/
+  `const char*`，不引入 AST `Node*`（AST 边界锁 30 函数/42 次不变）；降低函数长度：`hr_lower`
+  493→497、`hir_expr_chain_lower` 94→97，均 ≤500。
+- **发射**：镜像 legacy `eval` 的 `N_VASTART`/`N_VAARG`/`N_VAEND`（`cc/cc.c:12468-12490` 附近）：
+  - `H_VAARG`：`pa=喂地址` → `c=tacq(); v=tacq()` → `LW c,0(pa)` → `load_mem(v,c,0,ty)` →
+    `ADDI c,c,9` → `SW c,0(pa)` → `ADDI TPOOL[d0],v,0`，`TDN=d0+1`，返回 `TPOOL[d0]`；
+  - `H_S_VASTART`：`pa=H_FRAME` → `r=tacq()` → `load_off(r,8,__argbase.off,int)` →
+    `if(CG.NFIXED) ADDI r,r,NFIXED*9` → `SW r,0(pa)` → `ADDI r,ZERO,0`（语句前后 `TDN=0`）；
+  - `H_S_VAEND`：`TDN=0` → `r=tacq(); ADDI r,ZERO,0`。
+  发射辅助拆成 `hr_emit_vaarg` / `hr_emit_vastmt`（HirNode*，无 AST），`hr_emit_expr` 只加 2 行
+  dispatch（494→496 ≤500）；纯发射区仍 0 AST `Node*`/0 `expr_type_adt`。
+- **准入**：`hbase` 去掉 `!f->fx->variadic`（不新增 return 站点，保持 survey 序号）；
+  `hir_decl_stmt_ok` 无初值声明加 `is_va_list_t`；`hir_call_fast_ok` 形参/局部实参加 `is_va_list_t`；
+  `hir_expr_stmt_ok` 在既有循环中放行 `N_VASTART/N_VAEND`（须为落栈 va_list 局部，失败仍落原返回）；
+  `hir_expr_tree` 将 `N_VAARG` 合入既有非二元返回式（`is_va_list_t` 局部 + 结果类型字标量且非浮点）；
+  `expr_type_calc` 增 `N_VAARG -> cx->fty`。
+
+## 四、覆盖/验收口径与风险
+
+- **预期**：4/4 变参定义翻转为 IR（`HIRFN=1`），全表回退 **25 → 21**，IR **2,385/2,406 = 99.13%**；
+  剩余 21 = enum-VLA 6 + S25 INCDEC 1 + S26 OTHER 7 + `_Complex` 7。`hir_dual` 改动 0 判据；
+  `cc/cc.c` 行数 22,327 → 约 22,418（+91 行），仍 0 新节点/0 新私有编码/不改 `cc/hir.h`/`cc/hir.c`。
+- **语义风险**：`va_start` 用 `CG.NFIXED`（定参个数）加 `__argbase`；`ap` 须为落栈局部；`va_arg`
+  结果仅收非浮点字标量（目标函数只用 `int`/`unsigned`/`char*`/`int*`）；`va_arg` 步长 9 与 guest ABI
+  等宽一致。`printf` 中的 `va_start(ap)`（单参形式）、`ir_emit_line`/`lo_printf` 的重复
+  `va_start`/`va_end` 与嵌套调用由三列逐字节+VM 验证。
+- **红锁计划**：`tests/hir_variadic_def.py`（4 目标 HIRFN=1 + 跨文件两轨 .trvo 字节；10 形态
+  变参定义 `va_sum_loop`/`va_types`/`va_ptr_deref`/`va_reinit`/`va_str_len`/`va_call_arg`/`va_expr`/
+  `va_cond_break`/`va_return_direct`/`va_ternary` 宿主/模式0/IR 三列退出码 + 两轨 .trv 逐字节 + f
+  HIRFN=1；改前基线预计 **13 PASS / 14 FAIL**；`--red` 3 准入退回（hbase/va_start 语句/va_arg 准入）
+  + 2 值变异（H_VAARG 步长 9→18、H_VAARG 结果置 0））。
+- **长门禁**：`diffid`（53/52/0 + 4/4/ASan 0）、`selfhost_l3` 固定点、`selfhost_heap --tag s24`
+  峰值 ≤33% 红线、`heap_phase_probe --steps 75000000000 --tag s24`（≤100e9 红线；75e9 余量）；
+  `selfhost_std_lock`/`hir_ast_boundary_lock`/`hir_backend_purity_lock`/`test_script_paths`。
+- **停点**：本页落盘后不进入 S24-1/2/3；按 S24-1 确认口径继续。
