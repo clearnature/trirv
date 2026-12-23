@@ -1092,3 +1092,18 @@ S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。
 16/98/grew 44/合计 12,340,386 / maxhole 572,481。下一步 S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。
 
 **S25-5 隔离全量**：`tmp/routeb/step10/s25 @ a17663f`（`--jobs 4`）**294/294 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，962.2 s**（`tmp/w24/s25_full.log`；含新增 `hir_incdec_member.py` 17/0；worktree 内 L3 541.31 s / 自举堆峰值 517.96 s / W4.1 512.33 s；无源码变化）。
+
+**W2.2-S26 落地记录（2026-12-23；红锁 `8706d0c`+`ae4f1d3` / 实现 `1b9bbd4`）**：OTHER 7 全翻（33_bool.c main / 93_bitint.c main /
+aggregate_init:sh_bnd_static_negative_zero / c23:sh_bitint_small / declarator:sh_multi_declarators / cc/cc.c:hv_const_ok /
+cc/hir.c:hv_const_ok）；0 新 HIR 节点/0 新私有编码/0 新函数/不改 `cc/hir.h`/`cc/hir.c`；`cc/cc.c` 22,421→22,435 行
+（+14 净；bytes 1,219,823），sha16 `da11ffff46764cdb`；`tests/hir_other.py` 改前 23/22 → 45/0，`--red` 10/0。
+全表 **2,412 函数 / IR 2,399 = 99.5% / 回退 13**（20−7；剩余 `_Complex` 7 + enum-VLA 6）；`hir_general_c` 237/0
+（2399/2412、HIRFB 0）、`hir_dual` 1144/0（1 例改判：`ternary_float_cond_fallback` 改启用）、`hir_survey_tool` 20/0
+（小扫掠 1,389 / IR 1,376 / 回退 13 / 6；MIN 15/11→9/4；锚 `hir_expr_tree#21/#24/#60`、`hir_incdec_lv_ok#5` 更新）；
+定向 `abi_lock`/`cc_float_convert`/`cc_compound_lit`/`cc_type_matrix` 0 FAIL；purity PASS、boundary 3/0、ownership 22/0。
+门禁：`diffid` 53/52/0 + 链接 4/4 + ASan·UBSan 0（自编译输入 1,278,404 B sha256 `77368f57907ca8c7…`）；`L3` 固定点 PASS；
+`selfhost_heap --tag s26` 17/0 峰值 **16,305,714 / 50,266,112 = 32.44%**（较 S25 +86,607 / +0.17 点；≤33% 余 282,103 /
+0.56 点；解析 15,654,393 = 31.1%）；`heap_phase_probe --steps 75000000000 --tag s26` **59,196,966,996 步 / 542.90 s /
+109.04 MIPS**，75e9 余 15,803,033,004 步（21.07%），较 S25 −1,995,087,853 步（−3.26%），未触 100e9；阶段 brk 峰值
+33,082,894 − 16,777,216 = 16,305,678（32.44%），大请求站点 16/98/grew 43/合计 12,157,803 / maxhole 651,429。
+下一步 S27 gate 0 → S28 enum-VLA 6（低风险/diffid0 才做，否则停/草案）。

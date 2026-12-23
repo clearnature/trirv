@@ -6972,6 +6972,27 @@
     "log": "tmp/w24/s25_full.log",
     "note": "PASS 294/294；0 FAIL / XFAIL / XPASS / TIMEOUT / MISS；含新增 tests/hir_incdec_member.py 17/0；worktree 内 L3 固定点 541.31s、自举堆峰值 517.96s、W4.1 512.33s；third_party 子模块与 tinycc 预置 trirv-tcc 本地拷入、vm/bin 与 cc/bin 已建；无源码变化。"
    }
+  },
+  {
+   "batch": "W2.2-S26（2026-12-23）：OTHER 7 残余回退（bool incdec / bitint / 浮点真值三目 / 局部数组与嵌套成员取址）接入既有 Typed-HIR（0 新节点/0 新私有编码/0 新函数/不改 cc/hir.c；+14 净行）",
+   "commit": "c7c514c（S26-0 盘点）；cd03aa4（S26-1 确认）；8706d0c（S26-2 红锁）+ae4f1d3（S26-2b 浮点值变异修正）；1b9bbd4（S26-3 实现 + survey 锚点/阈值 + hir_dual 1 例改判）；本笔（S26-4 文档/账本）",
+   "src_sha256_16": "da11ffff46764cdb",
+   "lines": 22435,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 16305714,
+   "heap_note": "W2.2-S26（2026-12-23，cc/cc.c 22,435 行（+14 净；bytes 1,219,823）、sha16 da11ffff46764cdb）：OTHER 7 全翻（33_bool.c:main、93_bitint.c:main、aggregate_init:sh_bnd_static_negative_zero、c23.c:sh_bitint_small、declarator.c:sh_multi_declarators、cc/cc.c:hv_const_ok、cc/hir.c:hv_const_ok）；0 新 HIR 节点/0 新私有编码/0 新函数/不改 cc/hir.h/cc/hir.c；改动：_Bool ++/-- 准入 + H_LOCAL 前缀补 bitint_canon_t/bool_canon_value（镜像 legacy N_PREINC）；_BitInt 入 hir_scalar_word + 成员赋值表达式值 bitint_canon_t；N_IF 三元浮点真值准入 + hr_brfalse/brtrue 镜像 emit_ftruth；N_ADDR 允许局部数组取址与 N_MEMBER/union 嵌套成员基址；hr_emit_expr 496≤500、hr_lower 497≤500；AST 边界 30/42/6 不变、发射区 0 AST；tests/hir_other.py 改前 23 PASS / 22 FAIL → 落地 45/0，--red 10/0（5 准入退回 B 红 + 3 值变异 A 红 + 2 参照；首轮浮点值变异 9/1 改为分支方向反转为 BNE 后全绿）；全表 2,412 函数 / IR 2,399 = 99.5% / 回退 13（20−7；剩余 _Complex 7 + enum-VLA 6）；hir_general_c 237/0（2412/2399 IR、HIRFB 0）、hir_dual 1144/0（1 例改判：ternary_float_cond_fallback 改启用，1/5 允许）、hir_survey_tool 20/0（小扫掠 1,389 / IR 1,376 / 回退 13 / 6 拒绝点；MIN 15/11→9/4；锚 hir_expr_tree#21/#24/#60 与 hir_incdec_lv_ok#5 更新）；定向 abi_lock / cc_float_convert / cc_compound_lit / cc_type_matrix 0 FAIL；hir_backend_purity_lock PASS、hir_ast_boundary_lock 3/0、cc_ownership_lock 22/0；diffid 输入 53 / 基线接受 52（拒 declit_whitebox.c）/ 目标文件相同 52 不同 0 / 最终链接 4/4 / ASan·UBSan 0（自编译输入 1,278,404 B sha256 77368f57907ca8c7…）；L3 固定点 PASS（stage2≡stage1 + 电池 29/0×2；hermetic 未跑）；selfhost_heap --tag s26 17/0 峰值 16,305,714 / 50,266,112 = 32.44%（较 S25 +86,607 tryte / +0.17 点；≤33% 余 282,103 tryte / 0.56 点；解析完成 15,654,393 = 31.1%）；heap_phase_probe --steps 75000000000 --tag s26：59,196,966,996 步 / 542.90 s / 109.04 MIPS（并行 VM 时测）/ halted=1，75e9 余量 15,803,033,004 步（21.07%），较 S25 −1,995,087,853 步（−3.26%），未触 100e9；阶段 brk 峰值 33,082,894 − base 16,777,216 = 16,305,678 = 32.44%，大请求站点 16 / 事件 98 / grew 43 / 合计 12,157,803 tryte / maxhole 651,429。",
+   "s26_step_count": "59,196,966,996 步（S25 61,192,054,849；−1,995,087,853 = −3.26%）；75e9 余 15,803,033,004（21.07%），未触 100e9。",
+   "s26_reclassified_other_fallbacks": "7 个 OTHER 目标全部翻转且属 S26 支持面内（非设计性回退）；hir_dual 1 例改判启用（ternary_float_cond_fallback，1/5 允许）；剩余 13 = _Complex 7 + enum-VLA 6。",
+   "decision": "S26 按既有节点收口：7/7 无设计性回退、0 新节点/0 新编码/0 新函数、不改 cc/hir.c；回退 20→13（2,399/2,412=99.5%）；堆 32.44%（距 33% 余 0.56 点，后续先复核再动码），phase 59.20e9 步（未触 100e9）。下一步 S27 gate 0（确认无残余 gate 目标）→ S28 enum-VLA 6（先评估低风险/diffid0，否则停/草案 RFC，不硬闯红线）。",
+   "full_gate": {
+    "status": "pending S26-5 isolated full gate"
+   }
   }
  ]
 }
