@@ -2,9 +2,10 @@
 """W2.2-S22 COMPLIT 复合字面量三列红锁（2026-12-23，S22-2）。
 
 口径（S22-0/1 已确认）：9 个目标函数卡 N_COMPOUND / N_ADDR（C99/C11 6.5.2.5 合法形态）；
-0 新 HIR 节点、0 新 sub（复用既有 H_FRAME/H_S_STORE sub=2..5 + 1 个私有值包装 H_BIN sub=-9，
-登记 docs/arch/hir-private-conventions.md；不改 cc/hir.h/cc/hir.c）。S22 后预期回退 39→30
-（2376/2406 = 98.75%）。
+0 新 HIR 节点、不改 cc/hir.h/cc/hir.c（复用既有 H_FRAME/H_S_STORE sub=2..5 + 2 个私有编码：
+私有值包装 H_BIN sub=-9 与直接 char 数组串声明 H_S_STORE sub=6，均登记
+docs/arch/hir-private-conventions.md）。S22 后实测回退 39→30（2378/2408 = 98.75%，含 2 个新
+助手函数进入全表）。
 
 目标文件 HIRFN 钉（7 文件 9 函数）：
   tests/corpus/c11_c23/08_compound_literal.c:main
@@ -159,7 +160,7 @@ MUT_ADMIT = [
          subs=[("    if(!n||n->k!=N_COMPOUND||!t||type_is_float_t(t)||type_has_complex(t)||type_is_volatile(t)) return 0;\n",
                 "    if(!n||n->k!=N_COMPOUND||!t||type_is_float_t(t)||type_has_complex(t)||type_is_volatile(t)||1) return 0;\n")]),
     dict(tag="退回 S22：hr_lower 对 N_COMPOUND 返回空（整函数回退）",
-         subs=[("    if(n->k==N_COMPOUND) return hr_compound_lower(n,hc);\n",
+         subs=[("    if(n->k==N_COMPOUND) return hr_compound_lower(n,hc,0);\n",
                 "    if(n->k==N_COMPOUND) return NULL;\n")]),
 ]
 MUT_VALUE = [
@@ -167,8 +168,8 @@ MUT_VALUE = [
          subs=[("    w->sub=-9; w->a=base; w->b=seq; w->ty=ty;\n",
                 "    w->sub=-2; w->a=base; w->b=seq; w->ty=ty;\n")]),
     dict(tag="复合字面量初始化序列不发射（H_S_EVAL/emit b skip）",
-         subs=[("        if(n->b) hr_emit_expr(n->b);\n",
-                "        if(0) hr_emit_expr(n->b);\n")]),
+         subs=[("            CG.INIT_TDN_BASE=d0;\n            if(n->b) hr_emit_expr(n->b);\n",
+                "            CG.INIT_TDN_BASE=d0;\n            if(0) hr_emit_expr(n->b);\n")]),
 ]
 
 

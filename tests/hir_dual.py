@@ -412,7 +412,7 @@ CASES = [
                        "int main(void){ struct V r = f(); return r.x * 10 + r.y; }\n", True),
     ("sret_compound", "struct V { int x; int y; };\n"
                      "struct V f(int k){ return (struct V){k, k + 1}; }\n"
-                     "int main(void){ struct V r = f(5); return r.x * 10 + r.y; }\n", False),   # exit 56（回退对照）
+                     "int main(void){ struct V r = f(5); return r.x * 10 + r.y; }\n", True),    # exit 56（S22 复合字面量 sret 返回改判启用）
     ("sret_scalar_ret", "struct V { int x; int y; };\n"
                        "struct V mk(int a, int b){ struct V v; v.x = a; v.y = b; return v; }\n"
                        "int f(int k){ struct V v = mk(k, k + 1); return v.x * 10 + v.y; }\n"

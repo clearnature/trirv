@@ -24,6 +24,7 @@
 | `H_S_STORE` | `sub=3` | 初始化引擎：整对象逐 byte 清零（`a=H_FRAME`） | S17 |
 | `H_S_STORE` | `sub=4` | 初始化引擎：char 数组串逐字符拷入（`b=H_SYM(__strocc_k)`，`ty=数组`，`u.slot=off`，`quals=串长`） | S17 |
 | `H_S_STORE` | `sub=5` | 初始化引擎：聚合体整块拷贝到帧偏移（`b=源地址值`，`ty=聚合类型`，`u.slot=off`） | S17 |
+| `H_S_STORE` | `sub=6` | 直接 char 数组串声明（`N_DECL` 的 `char a[N]="..."`）：同 sub=4 拷贝但起始 TDN 为当前水位、复制后 `CG.TDN=0`（镜像 legacy N_DECL 直接串分支；嵌套初始化列表里的串仍走 sub=4，保留 `gen_init_at` 的 TDN 水位泄漏以逐字节同旧路径） | S22 |
 | `H_S_STORE` | `c!=NULL` | 声明初始化标记（赋值语句为 NULL；非空值取局部节点） | S17 |
 | `H_BIN` | `sub=-1` | 值语境三目（`a=cond,b=then,c=els`，结果按地址/标量选择） | F3-a-21 |
 | `H_BIN` | `sub=-2` | `rwcopy` 包装（`&*p` / 解引用地址规范化：只带 `a`，发射 `rwcopy(eval(a))`） | F3-a-31 |
@@ -31,6 +32,7 @@
 | `H_BIN` | `sub=-5/-6` | 位运算 `TAND`/`TOR` 表达式子码 | S9 |
 | `H_BIN` | `sub=-7` | 值位置普通赋值（`a=左值地址,b=右值,ty=左值对象`） | S9 |
 | `H_CONST` | `sub=-1` | `sizeof` 折叠常量（不走常量缓存快路径） | F3-a-25 |
+| `H_BIN` | `sub=-9` | 复合字面量私有值包装：`a=H_FRAME` 合成临时槽地址（`off=SRET_BASE+cx->sret_off`），`b=H_S_SEQ` 零填+初始化语句链（`H_S_STORE sub=2..5`），`ty`=表达式类型（数组退化为 `ptr(元素)`）；发射先 `b` 后 `a` 返回地址。仅 `cc/cc.c` C 前端产生。 | S22 |
 | `H_CONV` | `u.slot=1/2` | TDN 水位计时标记：1=求值后水位（声明/调用转换）、2=浮点混合隐式 I2F | S18 |
 | `H_S_EVAL` | `sub=1/2` | 语句位置前置/后置 `++/--`（`u.slot=±1` 步长） | F3-a-18 |
 | `H_S_RETURN` / `H_S_COPY` | 私有结果/顺序规则 | 见 `cc.cc` 发射器注释；不作为公共 ABI 承诺 | — |
