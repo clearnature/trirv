@@ -38,6 +38,7 @@ import _build_cache as bc
 
 GATE_SRC = os.path.join(ROOT, "cpp", "c", "cpp_ir_gate.c")
 EXPR_SRC = os.path.join(ROOT, "cpp", "c", "cpp_ir_expr.c")
+SEMA_SRC = os.path.join(ROOT, "cpp", "c", "cpp_sema_expr2.c")
 PREFIX = "C 前端对降级 C 回退旧路径——"
 GATE_RE = re.compile(r"回退旧路径——(.*)）；未写任何产物\s*$")
 
@@ -79,7 +80,6 @@ POS = {
     "memberwise": (V + "int main() { V a; V b; a.x = 3; b.x = a.x; return b.x; }\n", 3),
     "global_add": ("int g = 6;\nint main() { g += 1; return g; }\n", 7),
     "incdec_local": ("int main() { int x = 1; x++; return x; }\n", 2),
-    "incdec_char": ("int main() { char c = 65; c++; return c; }\n", 66),
     "incdec_arrow": (CN + "int main() { C c; c.n = 1; C* p = &c; p->n++; return c.n; }\n", 2),
     "void_ret": ("void f() { return; }\nint main() { f(); return 6; }\n", 6),
 }
@@ -210,8 +210,8 @@ NEG = {
     "++/-- 的左值是解引用": ("ir_gate_incdec", [
         ("(*p)++", "void bump(int* p) { (*p)++; }\nint main() { int x = 1; bump(&x); return x; }\n",
          "incdec_local")]),
-    "++/-- 的左值类型不是 int/char/指针": ("ir_gate_incdec（_Bool 自增是真依赖）", [
-        ("bool 局部的 ++", "int main() { bool b = true; b++; return b; }\n", "incdec_char")]),
+    # W2.2-S26：原 _Bool 局部 ++ 负例已放行迁入 tests/cpp_ir_dual.py 合成正例表；本面
+    # 类型条款（g_scalar = int/char/bool/指针）由 C++ sema 的算术型/指针判据遮蔽，归 DEAD。
     # W2.2-S9：原触发源 (p = p) 已放行；改用 9 实参调用结果作箭头成员基址的 ++。
     "++/-- 的成员基址表达式": ("ir_gate_incdec 的箭头基址", [
         ("getp(9 实参)->n++", CN + "C* getp(int a, int b, int c, int d, int e, int g, int h, int i, int j) { return 0; }\n"
@@ -285,6 +285,13 @@ SHADOW = {
 # ---------------------------------------------------------------- DEAD：reason → (守卫片段, 证据文件, 证据片段…, 说明)
 IR_CONV_PTR_RULE = 'return (kf == TY_PTR ? ir_is_intkind(to) : ir_is_intkind(from)) ? "PTRINT" : NULL;'
 DEAD = {
+    "++/-- 的左值类型不是 int/char/指针/bool": (
+        'G_REQ(g_scalar(lty), "++/-- 的左值类型不是 int/char/指针/bool");', SEMA_SRC,
+        ('return t && (type_kind(t) == TY_INT || type_kind(t) == TY_CHAR || type_kind(t) == TY_BOOL);',
+         'if (!is_num(ob) && type_kind(ob) != TY_PTR)',
+         'sema_error("E0", "++/-- 操作数须为算术型/指针");'),
+        "C++ sema_check_incdec 只放行算术型（int/char/bool）与指针，与 g_scalar 同集合；"
+        "S26 放行 _Bool 后该条款不可达（负例 bool 局部的 ++ 已迁入正例表）"),
     "dynamic_cast 缺源": ('return o ? g_recv(f, o) : g_no("dynamic_cast 缺源");', GATE_SRC,
                           ('G_REQ(e->ty && e->a && g_kind(ir_decl_ty(e->ty)) == TY_PTR,',),
                           "同函数前一条已要求 e->a 非空"),

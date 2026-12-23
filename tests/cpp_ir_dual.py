@@ -25,9 +25,10 @@
      - 生产者越界，三组，同一份源码 mode 0 必须能降级（否则负例是假的），mode 1 必须非零失败且不留下
        .c/.hir（禁止静默回退 C 文本）：
        OUT_OF_SCOPE   T0 之外的形态（异常、类类型成员、拷贝构造的初始化……），生产者自己不降；
-       GATE_FALLBACK  C 前端会回退旧路径的形态（bool 的 ++、值位置的成员复合赋值……——
+       GATE_FALLBACK  C 前端会回退旧路径的形态（值位置的成员复合赋值……——
                       W2.2-S9 起成员/解引用/引用的复合赋值与值位置普通赋值已放行、W2.2-S10 起 9/32 实参调用
-                      已放行迁入正例表，门禁 / 生产者 / 装载器同步 64）——裁决器必须报出回退函数。
+                      已放行迁入正例表，门禁 / 生产者 / 装载器同步 64；W2.2-S26 起 bool 的 ++ 由 C 前端
+                      放行并迁入正例表）——裁决器必须报出回退函数。
                       这些形态在加门禁之前被生产者接受，其中 9 类两轨字节不同（p++ 还是错编：步长没缩放）；
        GATE_STRICTER  写明的从严项：C 前端不回退，但 --hir 装载器的校验或本批节点集不收——指针比较 /
                       指针作条件 / 指针作逻辑操作数（hir_verify T4/T9/T2）、非 void 函数的空 return、
@@ -778,6 +779,10 @@ SYNTH += [
     ("隐式拷贝构造的初始化", "class V { public: int x; };\nint main() { V a; a.x = 3; V b = a; return b.x; }\n", 3, 2, 23),
     ("类类型成员读写", "class A { public: int x; };\nclass B { public: A a; };\n"
                       "int main() { B b; b.a.x = 2; return b.a.x; }\n", 2, 3, 24),
+    # W2.2-S26（2026-12-23）：_Bool 自增由 C 前端放行（hir_incdec_lv_ok 收 TY_BOOL；H_LOCAL 前缀
+    # bool_canon_value 镜像 legacy），C++ 门禁 g_scalar 同批放行——从 GATE_FALLBACK 迁入；
+    # exit/fns/nodes 为迁移时实测（两轨逐字节相同，exit=1）。
+    ("bool 局部的 ++", "int main() { bool b = true; b++; return b; }\n", 1, 1, 9),
 ]
 
 OUT_OF_SCOPE = [
@@ -792,7 +797,7 @@ GATE_FALLBACK = [
     # 成员复合赋值）：C 前端放行地址一次通道与 H_BIN sub=-7 之后，门禁镜像同批放行、已在正例表实测。
     # DEF-HIR-ASSIGN-HOLE-01（①，2026-12-18）：基址不是变量名的成员复合赋值在 S9 前与门禁一致拒绝；
     # S9 起两边一致放行（已迁入正例表）。
-    ("bool 局部的 ++", "int main() { bool b = true; b++; return b; }"),
+    # W2.2-S26 迁出「bool 局部的 ++」：C 前端放行 + C++ 门禁镜像放行（已迁入 SYNTH 正例表）。
     # W2.2-S10 迁出「9 个实参的调用」：C 前端 hir_call_fast_ok#9 上限 8→64、H_CALL 发射器 nreg/慢路径参数块
     # 镜像（sret 占 a0 窗口 7）、X1 门禁 / IR_MAXARGS / 装载器同步 64 后，9 实参与 32 实参已入正例表。
     # DEF-X1-GATE-CVALMEMBER-01（机制② 判据枚举核出，2026-12-20）：成员左值的值位置复合赋值——门禁此前把

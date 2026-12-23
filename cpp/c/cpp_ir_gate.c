@@ -908,15 +908,15 @@ int ir_gate_incdec(IrFn *f, Node *lhs) {
     int lk = g_lvalue(f, lhs, &lty, &st, &base);
 
     /* DEF-HIR-STALE-01（④）镜像同步：点号局部基址放行（C 前端 incdec 判据的 else 支
-     * 已收局部结构体，H_FRAME 同形）；char 收入（LB/SB 窄化按槽类型；_Bool 自增是
-     * 真依赖仍拒——与 hir_incdec_stmt_ok 的 TY_INT/TY_CHAR 口径一致）。 */
+     * 已收局部结构体，H_FRAME 同形）；char/bool 收入（LB/SB 窄化按槽类型；W2.2-S26
+     * 后 hir_incdec_lv_ok 与发射器均收 TY_BOOL，本面 g_scalar 同批放行）。 */
     G_REQ(lk == LVK_LOCAL || lk == LVK_GLOBAL || lk == LVK_MEM_ARROW || lk == LVK_MEM_DOT,
         lk == LVK_DEREF ? "++/-- 的左值是解引用"
                         : "++/-- 的左值不是可寻址存储");
     /* T0c-2 片 2a 镜像同步：指针左值放行——步长缩放由消费者 hr_emit_incdec 按对象
-     * 类型处理（NODE 行的 ty 带指针类型即可），门禁只放行。 */
-    G_REQ(g_kind(lty) == TY_INT || g_kind(lty) == TY_CHAR || g_kind(lty) == TY_PTR,
-        "++/-- 的左值类型不是 int/char/指针");
+     * 类型处理（NODE 行的 ty 带指针类型即可），门禁只放行 g_scalar（int/char/bool/指针）。
+     * C++ 语义层 sema_check_incdec 仅放行算术型与指针，故本条款为结构守卫（DEAD）。 */
+    G_REQ(g_scalar(lty), "++/-- 的左值类型不是 int/char/指针/bool");
     if (lk == LVK_MEM_ARROW) {
         G_REQ(!base || ir_gate_expr(f, base), "++/-- 的成员基址表达式"); /* 空基址 = this_ */
     }
