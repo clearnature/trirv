@@ -193,7 +193,7 @@ MUT_ADMIT = [
                 "            }\n",
                 "            if(v->is_static) return 0;\n")]),
     dict(tag="退回 S20：hir_decl_stmt_ok 拒绝 static aggregate",
-         subs=[("        if(!v||v->is_vla||!v->adt||(v->is_static&&(!v->g||struct_of(v->adt)))) return 0;\n",
+         subs=[("        if(!v||v->is_vla||!v->adt||(v->is_static&&(!v->g||ini))) return 0;\n",
                 "        if(!v||v->is_vla||!v->adt||(v->is_static&&(!v->g||ini||struct_of(v->adt)))) return 0;\n")]),
 ]
 MUT_VALUE = [

@@ -13513,7 +13513,17 @@ static int hir_call_fast_ok(Node *n){
         if(a&&a->k==N_VAR){
             LocVar *v=findloc(a->s);
             if(v){
-                if(v->is_static||v->is_vla||!v->adt) return 0;
+                if(v->is_static){
+                    if(!v->g||!v->adt) return 0;
+                    if(type_kind(v->adt)==TY_ARRAY){
+                        if(!type_base(v->adt)||!(hir_arr_val_ok(type_base(v->adt))
+                           ||type_kind(type_base(v->adt))==TY_STRUCT||type_kind(type_base(v->adt))==TY_UNION)) return 0;
+                        continue;
+                    }
+                    if(!hir_scalar_word(v->adt)||struct_of(v->adt)||type_is_volatile(v->adt)) return 0;
+                    continue;
+                }
+                if(v->is_vla||!v->adt) return 0;
                 /* F3-a-29 ARRAY-DECAY：数组实参（局部/全局数组名退化为首地址）走慢路径装载。 */
                 /* DEF-HIR-ADMIT-EARLYRET-01（2026-12-20）：数组实参合格只是这一项合格，
                  * 后面的实参继续查（此前在这里 return 整个调用的结论，后面的实参没人查）。 */
@@ -13793,7 +13803,8 @@ static int hir_expr_tree(Node *n){
             else if(n->l->k!=N_VAR) return 0;
             else { LocVar *lv=findloc(n->l->s);
               if(lv){
-                  if(!lv->adt||(type_kind(lv->adt)!=TY_STRUCT&&type_kind(lv->adt)!=TY_UNION)||!lv->spilled) return 0;
+                  if(!lv->adt||(type_kind(lv->adt)!=TY_STRUCT&&type_kind(lv->adt)!=TY_UNION)
+                     ||(!lv->spilled&&!(lv->is_static&&lv->g))) return 0;
               } else {
                   g=global_find(n->l->s);
                   if(!g||!g->adt||(type_kind(g->adt)!=TY_STRUCT&&type_kind(g->adt)!=TY_UNION)) return 0;
@@ -14140,8 +14151,8 @@ static int hir_decl_stmt_ok(Node *d){
     for(i=0;i<d->dx->ndecls;i++){
         LocVar *v=findloc(d->dx->dnames[i]);
         Node *ini=d->dx->dinit?d->dx->dinit[i]:NULL;
-        if(!v||v->is_vla||!v->adt||(v->is_static&&(!v->g||ini||struct_of(v->adt)))) return 0;
-        if(v->is_static) continue;   /* W2.2-S15：hoist 后的 static 声明无运行期初值（全局区初始化）；聚合体 static 后置回退 */
+        if(!v||v->is_vla||!v->adt||(v->is_static&&(!v->g||ini))) return 0;
+        if(v->is_static) continue;   /* W2.2-S15/S20：hoist 后的 static 声明无运行期初值（全局区初始化）；聚合体 static 已由 hoist 接管 */
         if(!ini){
             /* F3-a-24 AGG-ADDR / F3-a-27 INDEX：无初值的局部聚合体 / 数组声明只占栈槽、不发码
              * （旧路径 gen_stmt N_DECL 的 `if(!dinit) continue`），与字标量无初值声明同样可进 IR。 */
@@ -14213,7 +14224,12 @@ static int hir_incdec_lv_ok(Node *lv){
     if(lv->k==N_VAR){
         LocVar *v=findloc(lv->s);
         if(v){
-            if(v->is_static||v->is_vla||!v->adt) return 0;
+            if(v->is_static){
+                if(!v->g) return 0;
+                return (type_kind(v->adt)==TY_INT||type_kind(v->adt)==TY_CHAR
+                        ||type_kind(v->adt)==TY_PTR||hir_lint_t(v->adt)) && !type_is_volatile(v->adt);
+            }
+            if(v->is_vla||!v->adt) return 0;
             /* DEF-HIR-STALE-01（④）：char 局部放行（LB/SB 窄化按槽类型，审计 5 变体
              * 含回绕实测同形）；_Bool 自增是真依赖（++b; b++ 字节不同）仍拒。
              * T0c-2 片 2a：指针局部放行——H_S_EVAL 发射器的 inc 镜像 inc_step_add
@@ -14577,10 +14593,18 @@ static HirNode *hir_lvalue_addr(Node *lv, HirCtx *hc){
             /* F3-a-26 ADDR-MEMBER-LOCAL：点号基址可以是落栈局部结构体（H_FRAME）或全局结构体（H_SYM）；
              * 同名局部遮蔽全局——局部存在但不合条件即回退，不改查全局。 */
             if(lvv){
-                if(!lvv->spilled||!lvv->adt||(type_kind(lvv->adt)!=TY_STRUCT&&type_kind(lvv->adt)!=TY_UNION)) return NULL;
-                base=hir_new(hc,H_FRAME);
-                if(!base) return NULL;
-                base->u.slot=(int)(lvv-CG.LOC); base->ty=type_ptr(CX.types,lvv->adt,0);
+                if(!lvv->adt||(type_kind(lvv->adt)!=TY_STRUCT&&type_kind(lvv->adt)!=TY_UNION)) return NULL;
+                if(lvv->is_static&&lvv->g){
+                    memset(&w,0,sizeof w);
+                    base=hir_sym(hc,lvv->g->name,w);
+                    if(!base) return NULL;
+                    base->ty=type_ptr(CX.types,lvv->adt,0);
+                } else {
+                    if(!lvv->spilled) return NULL;
+                    base=hir_new(hc,H_FRAME);
+                    if(!base) return NULL;
+                    base->u.slot=(int)(lvv-CG.LOC); base->ty=type_ptr(CX.types,lvv->adt,0);
+                }
             } else {
                 g=global_find(lv->l->s);
                 if(!g||!g->adt||(type_kind(g->adt)!=TY_STRUCT&&type_kind(g->adt)!=TY_UNION)) return NULL;
@@ -16727,10 +16751,18 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
             HirWord w;
             if(n->l->k!=N_VAR) return NULL;
             if(lvv){
-                if(!lvv->adt||(type_kind(lvv->adt)!=TY_STRUCT&&type_kind(lvv->adt)!=TY_UNION)||!lvv->spilled) return NULL;
-                base=hir_new(hc,H_FRAME);
-                if(!base) return NULL;
-                base->u.slot=(int)(lvv-CG.LOC); base->ty=type_ptr(CX.types,lvv->adt,0);
+                if(!lvv->adt||(type_kind(lvv->adt)!=TY_STRUCT&&type_kind(lvv->adt)!=TY_UNION)) return NULL;
+                if(lvv->is_static&&lvv->g){
+                    memset(&w,0,sizeof w);
+                    base=hir_sym(hc,lvv->g->name,w);
+                    if(!base) return NULL;
+                    base->ty=type_ptr(CX.types,lvv->adt,0);
+                } else {
+                    if(!lvv->spilled) return NULL;
+                    base=hir_new(hc,H_FRAME);
+                    if(!base) return NULL;
+                    base->u.slot=(int)(lvv-CG.LOC); base->ty=type_ptr(CX.types,lvv->adt,0);
+                }
             } else {
                 g=global_find(n->l->s);
                 if(!g||!g->adt||(type_kind(g->adt)!=TY_STRUCT&&type_kind(g->adt)!=TY_UNION)) return NULL;
