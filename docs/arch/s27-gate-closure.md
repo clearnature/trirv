@@ -10,7 +10,7 @@
 
 | 组 | 函数数 | `hb` | `rk` | 类别 |
 |---|---:|---|---|---|
-| `_Complex` 边界 | 7（`90_reject_complex:main` + matrix 5 个 `sh_static_complex_*`/`sh_bnd_static_complex_sibling`/`sh_bnd_static_complex_union` + `sh_bnd_local_static_complex`） | 全 `11111` | 7 | 非 gate：FLOAT/COMPLEX 准入边界（永久） |
+| `_Complex` 边界 | 7（`90_reject_complex:main` + `aggregate_init.c` 的 `sh_static_complex_scalar`/`sh_static_complex_nested`/`sh_static_complex_array`/`sh_bnd_static_complex_sibling`/`sh_bnd_static_complex_union`/`sh_bnd_local_static_complex`） | 全 `11111` | 7 | 非 gate：FLOAT/COMPLEX 准入边界（当前永久保留） |
 | enum-VLA 6（`cpp/c`：`ir_call`/`ir_ctor_after_new`/`ir_hoist_one`/`ir_stmt1`/`ir_emit_thunks`/`ir_emit_ctors`） | 6 | 全 `11111` | 19/7/0 | 非 gate：VLA 准入边界（S28） |
 
 `hb=10111` / `11011` / `11101` 等函数级闸门拒绝在下表中为 **0**：
@@ -27,3 +27,6 @@
 - 下一步仅剩 **S28 enum-VLA 6**：按用户自治红线先做低风险/diffid 0 评估；若需改
   legacy parser（会改 `cpp/c/*.c` 模式 0 输出、触发 diffid 差异）或引入 VLA HIR 实现
   （超出低风险），按硬红线停手并出 RFC，不硬闯。
+- **2026-12-23 用户裁决**：RFC-M4-07 方案 B 否决、方案 A 暂缓至 RFC-M4-06 Phase 2 裁决后；
+  当前维持 13 边界（`_Complex` 7 + enum-VLA 6），不宣称 100%。堆 32.44% 已临界（余量 0.56 点
+  < 单次 `add_label` 294,912 tryte），W5.2 前必须先腾堆（见 `w22-remaining-reorder.md` §15）。

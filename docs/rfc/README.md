@@ -58,7 +58,7 @@ M3 线收到 RFC 后逐条核对，**全部满足才受理**。任一条不满�
 | [RFC-M4-04](RFC-M4-04-符号表与Typed-HIR的AST边界.md) | M3 内部（通知 M4） | 符号表函数条目与 Typed-HIR 的 AST 边界（去装载器/函数容器 `Node*`） | **受理**（2026-12-22 用户批准；约束：边界允许表逐条理由 + 不改 ABI 承诺）；**已实现**（`a943feb`，`SymFn`+装载器去假 AST，`hir_ast_boundary_lock` 3/0） | `a943feb` |
 | [RFC-M4-05](rfc-m4-05-float-ir.md) | M4 → M3 | 浮点数据面接入 Typed-HIR（S18 FLOAT 28 目标；复用既有 H_FBIN/H_FUN/H_FCMP/H_CONV；6 个 `_Complex` 排除） | **受理（条件绑定，2026-12-23 用户批复；三处澄清已落 §七，S18 可开工）** | 文档提交；实现随 S18 |
 | [RFC-M4-06](rfc-m4-06-legacy-removal.md) | M3（内部；通知 M4） | W2.4 残余 `expr_type_adt` / `Node*` 的 legacy 退役阶段性计划（Phase 1 清 119 → Phase 2 开关裁决 → Phase 3 删除） | **受理（暂缓删除，2026-12-23 用户裁决；Phase 1/2/3 计划已落盘）** | 文档提交；Phase 1 随 S18 |
-| [RFC-M4-07](RFC-M4-07-VLA与枚举常量数组边界.md) | M4 → M3 | VLA 与枚举常量数组维度的 HIR 边界（6 个 `cpp/c` 函数的 `int args[IR_MAXARGS]` 被解析期误判为运行期 VLA；候选 A parser 定长化 + diffid 基线迁移 / B 复用 `H_S_ALLOCA` 的 VLA-HIR 专项） | **草案（未受理；2026-12-23 S28-0 停点，待产品裁决；S28 不改码）** | 文档提交；未实现 |
+| [RFC-M4-07](RFC-M4-07-VLA与枚举常量数组边界.md) | M4 → M3 | VLA 与枚举常量数组维度的 HIR 边界（6 个 `cpp/c` 函数的 `int args[IR_MAXARGS]` 被解析期误判为运行期 VLA；候选 A parser 定长化 + diffid 基线迁移 / B 复用 `H_S_ALLOCA` 的 VLA-HIR 专项） | **草案（未受理；2026-12-23 裁决：方案 B 否决；方案 A 暂缓至 RFC-M4-06 Phase 2 后；维持 13 边界）** | 文档提交；未实现 |
 
 不属于 M3 / M4 契约变更、但按用户裁决放在本目录的设计稿（不走上面的受理判据；状态在各自文首）：
 

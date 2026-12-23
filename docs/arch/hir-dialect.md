@@ -83,3 +83,19 @@ int hir_verify_dialect_rust(const HirFunction *fn, HirDiag *dg);
 本页只定义 M6 的契约与设计边界：**当前没有 `dialect` 字段、没有 `hir_verify_dialect_*()` 代码、
 没有新节点、没有改 `cc/hir.h` / `cc/hir.c` / 现有 ABI/HIR 文本**。M6 开工时按 RFC 流程落字段、
 校验器与锁；M5 保持 C/C++ 主线（S18–S25、W5.2/W5.3），不因本页改变现有产物与里程碑闸门。
+
+## 七、W5.2/W5.3 施工前置：C 前端私有编码冻结清单（防碰撞）
+
+> 依据 2026-12-23 用户核账修正：以下均为 `cc/cc.c` 内部借用既有 `HirNode` 字段/枚举的私有编码，
+> **不是**本页的方言字段（`dialect`）或 HIR 公共节点语义；完整表见
+> [`hir-private-conventions.md`](hir-private-conventions.md)。W5.2 统一词法/预处理/诊断层与
+> W5.3 合并 sema/parser 模式分派**不得复用**这些值；需要同类语义必须走规范扩展/RFC，不得把私有
+> 编码当公共契约。本次只补文档登记，不改 `cc/hir.h`/`cc/hir.c`/`cc/cc.c`（避免影响堆与自举）。
+
+| 位置 | 私有值 | 含义 / 现状 | 引入 |
+|---|---|---|---|
+| `H_S_COPY` | `u.slot=1` | 声明聚合体拷贝标记（legacy `N_DECL` 顺序：源地址→目标槽、无结果临时；`0` 为赋值拷贝） | S19（`4e0910f`） |
+| `H_BIN` | `sub=-1` | 值语境三目（`a=cond,b=then,c=els`） | F3-a-21（S19 前既有） |
+| `H_BIN` | `sub=-2` | `rwcopy` 包装（`&*p` / 解引用地址规范化，只带 `a`） | F3-a-31（S19 前既有） |
+| `H_BIN` | `sub=-9` | 复合字面量私有值包装（`a=H_FRAME` 临时槽地址，`b=H_S_SEQ` 零填+初始化链，`ty`=表达式类型） | S22 |
+| `H_S_STORE` | `sub=6` | 直接 char 数组串声明（同 sub=4 拷贝但起始 TDN 当前水位、拷后 `CG.TDN=0`；镜像 legacy `N_DECL` 直接串分支） | S22 |
