@@ -104,3 +104,26 @@ enum-VLA 6**——不是 14 个可独立静态目标。
   **不能直接作为 S20-1 目标数**；请确认采用 **7（含 main）** 还是调整口径（例如分 S20a static 7 +
   S20b VLA 6，或 main 推迟）。
 - **停点**：本页落盘后停手，不写 S20-1/S20-2/S20-3；等用户确认目标/边界（尤其 enum-VLA 与 main）再继续。
+
+## 六、S20-1：7 目标无设计性回退逐函数确认（2026-12-23；7/7 通过）
+
+判据：每个目标都是合法 C11 静态存储期对象/取值形态（C11 6.2.4/6.7.8），阻塞是「准入/发射未接」
+而非设计性禁止；不含 `_Complex`、位域、不可表达节点或已知设计边界。
+1. **`tests/matrix/aggregate_init.c:sh_static_designated`**：`static struct P g = { .b[0]=3 }`——合法静态
+   聚合体局部 + 指定初始化器；阻塞 = `hir_decl_stmt_ok#2`（static aggregate）+ `hir_expr_tree#48`
+   （静态结构体成员基址）；legacy hoist 已把初值移入全局数据，IR 缺静态基址/声明准入，非设计禁止。
+2. **`tests/matrix/string_init.c:sh_uchar_member`**：`static struct SU s = { "pq", 1 }`——合法静态结构体
+   局部；`&s` 已走既有 `N_ADDR`；仅声明准入拒 static aggregate，非设计边界。
+3. **`cc/cc.c:regname`**：`static char buf[8]` 作为 `snprintf` 实参——合法静态数组作实参（数组退化首地址）；
+   仅 `hir_call_fast_ok#12` 未接 static，非设计禁止。
+4. **`cc/cc.c:tok_desc`**：`static char nb[48]` 作为 `tri_wide_dec` 实参——同上，静态数组实参。
+5. **`cc/cc.c:lower_function_now`**：`static char undef_names[64][64]` 作 `scan_undef_node` 实参——
+   合法静态二维数组退化指向行数组，仍只卡 static 实参准入。
+6. **`cc/cc.c:tfparse_selftest`**：`static const struct {...} C[]` 读成员 + `static char big[1600]` 作
+   实参——合法静态常量表/缓冲；读成员已可降级，只卡静态数组实参准入。
+7. **`cc/cc.c:main`**：3 个 local static（`char **TRVO_PATHS`、`int NTVOP`、`int CAPTVOP`，零初始化）；
+   仅 `hir_call_fast_ok#12`（`grow(TRVO_PATHS,&CAPTVOP,NTVOP,...)` 类静态实参）与
+   `hir_incdec_lv_ok#2`（`NTVOP++`）；均经既有 `hoist_static_walk` 提升全局，非静态数据布局/设计边界。
+
+**结论**：7/7 合法 C 静态对象/取值形态，无设计性回退；需求 = 通用 static 实参准入 + 静态标量自增准入
++ 静态聚合体声明/成员基址（现有 `H_SYM`/`H_FRAME`/`H_MEMBER`，0 新节点/0 新 sub/不改 `cc/hir.c`）。
