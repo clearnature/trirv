@@ -1183,7 +1183,8 @@ def place_caller_violations(cc_code):
 # RECF 去单块后是「记录值数组」的 slab 视图：第 i 条在 RECF_SLABS[i/REC_SLAB][i%REC_SLAB]。
 # 三条：① 裸 CG.RECF[ 访问点 == 0（单块时代的直接下标不许回潮；CG.RECF_SLABS[ 只许出现在
 # rec_getv / rec_setv / rec_view_free / rec_view_drop 与 rec_concat_blocks 体内）；② rec_getv / rec_setv 定义各恰一次；
-# ③ 视图 slab 大小与 rec_concat_blocks 一致——都按 REC_SLAB 常量分片，不允许另写一个数字。
+# ③ 视图 slab 大小与 rec_concat_blocks 一致——都按 REC_SLAB 常量分片，不允许另写一个数字；
+# ④ W4.1b：视图壳 rec_view_new 只分配指针表，slab 由 rec_view_slab 惰性分配，拼接边拷边释放旧块。
 RECF_VIEW_OWNERS = {"rec_getv", "rec_setv", "rec_view_free", "rec_view_drop", "rec_concat_blocks", "rec_finalize"}
 
 
@@ -1219,24 +1220,28 @@ def recf_view_violations(cc_code, cc_text):
     if not m_slab:
         bad.append("REC_SLAB 常量未定义")
     _rvn = _body("rec_view_new")
-    if "sizeof(long long)*REC_SLAB" not in _rvn:
-        bad.append("rec_view_new 没有按 REC_SLAB 条分片（视图 slab 大小与 REC_SLAB 不一致）")
     if "(n+REC_SLAB-1)/REC_SLAB" not in _rvn:
         bad.append("rec_view_new 的片数算法不是 ceil(n/REC_SLAB)")
+    if "sizeof(long long)*REC_SLAB" not in _body("rec_view_slab"):
+        bad.append("rec_view_slab 没有按 REC_SLAB 条分片（视图 slab 大小与 REC_SLAB 不一致）")
     if "CG.RECF_SLABS[i/REC_SLAB][i%REC_SLAB]" not in _body("rec_getv"):
         bad.append("rec_getv 不是 [i/REC_SLAB][i%REC_SLAB] 两层索引")
     if "CG.RECF_SLABS[i/REC_SLAB][i%REC_SLAB]=v" not in _body("rec_setv"):
         bad.append("rec_setv 不是 [i/REC_SLAB][i%REC_SLAB] 两层索引")
     _ccb = _body("rec_concat_blocks")
-    if "rec_view_new(total,&ns)" not in _ccb or "v[k/REC_SLAB][k%REC_SLAB]" not in _ccb:
-        bad.append("rec_concat_blocks 没有用 rec_view_new + [k/REC_SLAB][k%REC_SLAB] 写视图")
+    if ("rec_view_new(total,&ns)" not in _ccb or "rec_view_slab(v,k/REC_SLAB)" not in _ccb
+            or "v[k/REC_SLAB][k%REC_SLAB]" not in _ccb):
+        bad.append("rec_concat_blocks 没有用 rec_view_new + rec_view_slab(v,k/REC_SLAB) + [k/REC_SLAB][k%REC_SLAB] 写视图")
     if "malloc(sizeof(long long)*(size_t)total)" in _ccb:
         bad.append("rec_concat_blocks 仍有单块 total 记录大请求（P2 回退）")
-    if "rec_view_new(total,&ns)" not in _body("rec_finalize"):
-        bad.append("rec_finalize 没有走 rec_view_new")
+    if "        free(CG.BLOCKS[b].recs);\n        CG.BLOCKS[b].recs=NULL;\n" not in _ccb:
+        bad.append("rec_concat_blocks 没有边拷贝边释放旧块（W4.1b 流式拼接回退）")
+    _cf = _body("rec_finalize")
+    if "rec_view_new(total,&ns)" not in _cf or "rec_view_slab(v,i/REC_SLAB)" not in _cf:
+        bad.append("rec_finalize 没有走 rec_view_new + rec_view_slab")
     if m_slab:
         sz = m_slab.group(1)
-        for fn in ("rec_view_new", "rec_getv", "rec_setv", "rec_concat_blocks", "rec_finalize"):
+        for fn in ("rec_view_new", "rec_view_slab", "rec_getv", "rec_setv", "rec_concat_blocks", "rec_finalize"):
             _b = _body(fn)
             if re.search(r"\b%s\b" % sz, _b):
                 bad.append("%s 出现硬编码 slab 尺寸字面量 %s（应通过 REC_SLAB 常量）" % (fn, sz))
@@ -2358,7 +2363,7 @@ int main(int argc, char **argv){
     # ---- L14 RECF slab 视图唯一访问（P2）：裸 CG.RECF[ == 0、rec_getv 定义 1 次、片大小一致 ----
     _l14 = recf_view_violations(cc_code, cc_text)
     check("L14 RECF slab 视图唯一访问：裸 CG.RECF[ == 0、rec_getv/rec_setv 各定义 1 次、"
-          "视图片大小 == REC_SLAB（%s 条/片）且 rec_concat_blocks 走 rec_view_new"
+          "视图片大小 == REC_SLAB（%s 条/片）且 rec_concat_blocks 走 rec_view_new + rec_view_slab"
           % ((re.search(r"#define\s+REC_SLAB\s+(\d+)", cc_text) or [None, "?"])[1]),
           not _l14, "; ".join(_l14))
     _r_bare = cc_code.replace("static void rec_reset(void){",
@@ -2366,13 +2371,16 @@ int main(int argc, char **argv){
     _r_dup = cc_code.replace("static void rec_push(long long r){",
                              "static long long rec_getv(int i){ return 0; }\nstatic void rec_push(long long r){", 1)
     _r_slab = cc_code.replace("sizeof(long long)*REC_SLAB", "sizeof(long long)*1024", 1)
+    _r_free = cc_code.replace("        free(CG.BLOCKS[b].recs);\n        CG.BLOCKS[b].recs=NULL;\n",
+                              "        /* MUT */\n", 1)
     _red14_a = any("裸 CG.RECF[" in x for x in recf_view_violations(_r_bare, cc_text))
     _red14_b = any("rec_getv 定义" in x for x in recf_view_violations(_r_dup, cc_text))
     _red14_c = any("REC_SLAB" in x for x in recf_view_violations(_r_slab, cc_text))
-    check("L14 能红自证：插一处直接 CG.RECF[i] 访问 / 复制 rec_getv 定义 / 改视图片大小，各被报出",
+    _red14_d = any("流式拼接" in x for x in recf_view_violations(_r_free, cc_text))
+    check("L14 能红自证：插一处直接 CG.RECF[i] 访问 / 复制 rec_getv 定义 / 改视图片大小 / 删边拷边释放，各被报出",
           _r_bare != cc_code and _red14_a and _r_dup != cc_code and _red14_b
-          and _r_slab != cc_code and _red14_c,
-          "bare=%s dup=%s slab=%s" % (_red14_a, _red14_b, _red14_c))
+          and _r_slab != cc_code and _red14_c and _r_free != cc_code and _red14_d,
+          "bare=%s dup=%s slab=%s free=%s" % (_red14_a, _red14_b, _red14_c, _red14_d))
 
     # ---- L15 W4.1 细块视图：prog / 标签表 LABS / PLABS 只经访问入口（RFC W4.1；2026-12-21 用户裁决）----
     _l15 = w41_chunk_view_violations(cc_code, cc_text)

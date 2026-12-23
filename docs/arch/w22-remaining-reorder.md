@@ -431,3 +431,36 @@ S19 后全表 2,406 函数 / IR 2,351（97.7%）/ 回退 **55**（准入 51 + �
   **13 边界**的唯一后端实现，生产删除会导致 13 边界/双轨 oracle/全量门禁失败，且完整 Phase 3
   还要 parser→Typed-AST 重写（165 `expr_type_adt`/476 `Node*`）——**按硬红线不执行 Phase 2/3**。
   决定转 **W4.1b**（atom 哈希/名字表、标签序表细块；保 13 边界与 mode 0 oracle，目标 ≤31%）。
+
+## 16. W4.1b 堆治理落地（2026-12-23）
+
+- **实现**（`cc/cc.c` 22,435→22,499 行 / +64；bytes 1,219,823→1,222,782；sha16
+  `5ef3701f3f909e58`）：① atom 哈希槽表与名字表固定块视图（块长 3^6=729），`atom_rehash`
+  增长倍数 2→1.5、负载阈值 0.7→0.8（自举 52,488→33,211 槽）；② 标签序表
+  `LBL_SEQ_FN/ATOM` 固定块视图（729/块，惰性扩块），`newlbl` 已 intern 时直接复用
+  `atom_name(id)` 指针（不再 `strdup` 双份）；③ RECF 视图改壳/片分离（`rec_view_new` 只分配
+  指针表，`rec_view_slab` 写入时惰性分配），`rec_concat_blocks` 边拷贝边释放旧函数块，消除
+  拼接期“全部新 slab 先分配、旧块后释放”的双重驻留；未改 `cc/hir.h`/`cc/hir.c`/HIR 节点/
+  私有编码/产物格式/13 边界。
+- **实测（`tests/selfhost_heap.py --tag s29c`，日志 `tmp/w24/s29c_heap.log`）**：17/0 PASS；
+  峰值 **15,061,905 / 50,266,112 = 29.96%**（解析 14,766,201 = 29.4%；自编译 453 s）。
+  较 S26 基线 16,305,714（32.44%）释放 **1,243,809 tryte / 2.47 点**；33% 线余 1,525,912 /
+  3.04 点；距 30% 线余 17,929 tryte / **0.04 点**（≤30% 达标，余量很窄，W5.2 须带预算护栏）。
+  中途相位（`tmp/w24/s29_w41b_phase.log`，streaming/atom 增长前）峰值在 **concat**
+  （parse/lower 14,938,560 → concat 15,655,671，assembly 增量 0），故优化点在拼接双驻留与
+  atom 哈希，而非 assembly 期标签哈希/表释放。
+- **被否变体（G-ALLOC-CLIFF 实证）**：在 `rec_concat_blocks` 开头提前释放空的 `CG.REC_SLABS`
+  （14 块，约 9.2 万 tryte）后 `--tag s29d` 峰值反升到 **15,118,155 = 30.08%**（碎片形状改变
+  使后续分配更多次顶高）；按实测撤回，保留 29.96% 版本。
+- **分母与覆盖率**：W4.1b 新增 8 个实现 helper（`atom_h_get`/`atom_h_put`/`atom_name_cell`/
+  `atom_hash_clear`/`atom_table_free`/`atom_name_grow`/`lblseq_grow`/`rec_view_slab`）使全表
+  分母 **2,412→2,420（+8 helper，非语料扩充/非新目标）**；`hir_general_c` 237/0：
+  2,407 / 2,420 = **99.5% / 回退 13**（`_Complex` 7 + enum-VLA 6，0 新增回退）。
+- **验证**：`diffid` 53/52/0 + 链接 4/4 + ASan·UBSan 0；`hir_dual` 1144/0（0 改判）、
+  `hir_general_c` 237/0、`cpp_ir_dual` 2100/0；`w41b_hash_slabs --red` 7/0、
+  `w41_streaming_memory --red` 5/0、`w51b_postasm_reclaim` 6/0、`cc_trvo_link` 57/0、
+  `cc_relax_fixpoint` 80/0；明细与最终 L3/全量读数见
+  [`s29-w41b-heap-result.md`](s29-w41b-heap-result.md)。
+- **下一步**：W5.2/W5.3 的堆启动门槛已达（≤30%，距 33% 余 3.04 点），但 30% 线余量仅
+  0.04 点，W5.2 每片必须重新跑 `selfhost_heap` 并把单批增量压在余量内；Phase 2/3 删 legacy
+  仍按裁决不执行，13 边界维持。
