@@ -1,0 +1,59 @@
+# S21-0 只读盘点：STMT 9（goto / 具名标签）+ what-if 探针（2026-12-23）
+
+状态：**S21-0 只读盘点完成**（不改主树 `cc/cc.c`）；基线 HEAD `0925590`（S20 收口，`cc/cc.c`
+22,231 行 / sha16 `201eca4fb54ce5f7`；全表 2,406 函数 / IR 2,358 = 98.00% / 回退 48）。
+
+## 一、目标盘点：9 个函数全部落 `hir_tree_ok#13`
+
+| # | TU : 函数 | 函数内语法 | 阻塞点 |
+|---:|---|---|---|
+| 1 | `tests/corpus/type_whitebox.c:parse_suffixes` | `goto bad` ×4 + `bad:` | `hir_tree_ok#13`（返回 0，最终 `return 0`） |
+| 2 | `cc/type.c:parse_suffixes` | 同上（`type.c` 独立 TU） | 同一实现，同上 |
+| 3 | `cc/cc.c:parse_suffixes` | 同上（`type.c` 经 `#include` 进 `cc/cc.c` TU） | 同一实现，同上 |
+| 4 | `tests/matrix/asm_layout.c:rl_fc` | `if(n<0) goto rl_cskip;` + `rl_cskip:` | `hir_tree_ok#13` |
+| 5 | `cc/cc.c:pp_process` | `goto skip` ×7 + `skip:` | `hir_tree_ok#13` |
+| 6 | `cc/cc.c:parse_decl` | `goto next_declarator` + `next_declarator:` | `hir_tree_ok#13` |
+| 7 | `cc/cc.c:parse_decl_simple_adt` | `goto fail` ×14 + `fail:` | `hir_tree_ok#13` |
+| 8 | `cc/cc.c:struct_def_semi` | `goto member_reg` + `member_reg:` | `hir_tree_ok#13` |
+| 9 | `cc/cc.c:parse_program` | `goto top_fn_begin` + `top_fn_begin:` | `hir_tree_ok#13` |
+
+**口径**：`parse_suffixes` 在 3 个 TU 各编译一次（同一份 `cc/type.c` 源码），合计 9 个被扫掠函数、
+7 个唯一源码函数；全部是 C11 6.8.1/6.8.6 的合法 `goto`/标签语句。排除的 39 个（S20 后）中没有
+其他 STMT 形态；`hir_tree_ok` 的 switch/for/while/do/break/continue/if/块/声明均已覆盖。
+
+## 二、只读 what-if 探针（`tmp/w24/s21_probe`，临时副本，不改主树）
+
+在临时 `cc/cc.c` 副本加 24 行（`hir_tree_ok` 联合条件、`hir_tree_lower` N_LABEL/N_GOTO 两分支、
+`hr_tree_struct_bad` 两分支、`hr_emit_expr` 两分支），用宿主 `gcc -O2` 建探针编译器：
+- 目标 TU 全部通过且目标函数 HIRFN=1：`type_whitebox.c` **150/150** IR、`cc/type.c` **85/85**、
+  `asm_layout.c` **23/23**、`cc/cc.c` **1014/1017**（剩余 3 个为 `hv_const_ok`/`cx_errorf`/
+  `hirl_remap_slots`，分属 S26/S24/S25）。
+- 4 个目标 TU 的 `TRV_HIR_EXPR=0/1` 产物逐字节相同（`tw`/`ty`/`al`/`cc.trvo` 全 cmp 相同）。
+- 8 个形态（`goto_forward=4`、`goto_loop=10`、`label_nested=3`、`goto_block=10`、
+  `goto_two_sources=4`、`label_at_end=5`、`goto_inside_if=10`、`goto_switch=4`）：宿主 clang /
+  模式 0 / IR 三列退出码一致且两轨 `.trv` 逐字节相同；未定义标签在两轨均报同一诊断并非零退出。
+- 反例：不同函数同名标签在模式 0/1 都被既有全局 atom 预检拒绝，不纳入 S21 支持面。
+- 预期落地后：回退 **48 → 39**、IR **2,358 → 2,367 / 2,406 = 98.38%**；小扫掠面回退 39→30
+  （阈值在 S21-3 实测后下调，不预写）。
+
+## 三、实现面与风险（预计 +24 行，0 新节点/sub）
+
+1. `hir_tree_ok`（`cc/cc.c:14421`）：把 `st->k==N_LABEL||st->k==N_GOTO` 并入 `N_BREAK||N_CONT`
+   的 `return 1`（不新增 return 序号，survey `hir_tree_ok#13` 锚不漂）。
+2. `hir_tree_lower`（`cc/cc.c:15075`）：`N_LABEL→H_S_TAG`、`N_GOTO→H_S_GOTO`，`u.sym` 用
+   `arena_strdup(&hc->pool,st->s)`；C 前端把标签作为 `H_S_SEQ` 链中的叶节点（`H_S_TAG.b=NULL`，
+   后续语句留在外层链；发射/结构校验支持可选 `b` 链）。
+3. `hr_tree_struct_bad`（`cc/cc.c:17034`）：新增 `H_S_GOTO`（只带 `u.sym`，无 a/b/c）与 `H_S_TAG`
+   （`u.sym` 非空、a/c 空、可选递归 `b`）合法分支；否则发射前内部校验必失败。
+4. `hr_emit_expr`（`cc/cc.c:16036`）：`H_S_GOTO` 镜像 `emit_jal(ZERO,SYM)+ngtlbl(GOTOG,SYM)`；
+   `H_S_TAG` 镜像 `lbl(SYM)+ngtlbl(GOTOL,SYM)`（有 `b` 时递归发射）；不改 `CG.TDN`（与旧路径
+   N_LABEL/N_GOTO 一致）。
+- 风险：`H_S_TAG` 漏结构校验 → 现仓库出口为 `internal: HIR 树结构校验失败（发射前）`（探针已实
+  测抓到并补）；`goto_check` 依赖两条 `ngtlbl` 登记，漏登记会误报未定义标签；标签名沿用 atom 原名，
+  无 `newlbl` 重编号。无需改 `cc/hir.c`（不放松验证）。
+
+## 四、下一步（S21-2 → S21-5）
+
+S21-2 红锁 `tests/hir_stmt.py`（9 目标 HIRFN 钉 + 形态矩阵 8 格 + `--red` 准入/降低/值变异），基线应
+9 目标 + 8 形态全红、A 段绿；S21-3 实现并复测全表（预期回退 39）、survey 锚点/阈值、`hir_dual`/
+`hir_general_c`；S21-4 diffid/L3/heap/phase/std_lock + 账本；S21-5 隔离全量 289 套 + 推送。
