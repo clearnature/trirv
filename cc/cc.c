@@ -8399,7 +8399,7 @@ static void atom_table_free(void){
 static void atom_rehash(int cap){
     int nb=(cap+ATOM_BLK_SLOTS-1)/ATOM_BLK_SLOTS;
     atom_hash_clear();
-    CG.ATOM_H=malloc((size_t)nb*sizeof(int*));
+    CG.ATOM_H=malloc((size_t)nb*sizeof(*CG.ATOM_H));
     if(!CG.ATOM_H){ fprintf(stderr,"trirv_cc: out of memory（atom 表）\n"); exit(125); }
     for(int b=0;b<nb;b++){
         int cnt=cap-b*ATOM_BLK_SLOTS;
@@ -8416,15 +8416,15 @@ static void atom_rehash(int cap){
 }
 static void atom_name_grow(void){
     int nb=CG.CAPATOM/ATOM_BLK_SLOTS;
-    char ***na=realloc(CG.ATOM_NAME,(size_t)(nb+1)*sizeof(char**));
+    char ***na=realloc(CG.ATOM_NAME,(size_t)(nb+1)*sizeof(*CG.ATOM_NAME));
     if(!na){ fprintf(stderr,"trirv_cc: out of memory（atom 名）\n"); exit(125); }
     CG.ATOM_NAME=na;
-    CG.ATOM_NAME[nb]=calloc(ATOM_BLK_SLOTS,sizeof(char*));
+    CG.ATOM_NAME[nb]=calloc(ATOM_BLK_SLOTS,sizeof(**CG.ATOM_NAME));
     if(!CG.ATOM_NAME[nb]){ fprintf(stderr,"trirv_cc: out of memory（atom 名）\n"); exit(125); }
     CG.CAPATOM+=ATOM_BLK_SLOTS;
 }
 static int atom_intern(const char*s){
-    if(!CG.ATOM_CAP) atom_rehash(6561);
+    if(!CG.ATOM_CAP) atom_rehash(CG.NATOM?CG.NATOM*4/3+1:6561);
     else if((CG.NATOM+1)*10>CG.ATOM_CAP*8) atom_rehash(CG.ATOM_CAP*3/2);
     unsigned cap=(unsigned)CG.ATOM_CAP, k=atom_hash(s)%cap;
     while(atom_h_get((int)k)){
@@ -9902,8 +9902,8 @@ static void cg_out_release(void){
 }
 static void lblseq_grow(void){
     int nb=CG.CAPLBL_SEQ/LBLSEQ_BLK_SLOTS;
-    int **nf=realloc(CG.LBL_SEQ_FN,(size_t)(nb+1)*sizeof(int*));
-    int **na=realloc(CG.LBL_SEQ_ATOM,(size_t)(nb+1)*sizeof(int*));
+    int **nf=realloc(CG.LBL_SEQ_FN,(size_t)(nb+1)*sizeof(*CG.LBL_SEQ_FN));
+    int **na=realloc(CG.LBL_SEQ_ATOM,(size_t)(nb+1)*sizeof(*CG.LBL_SEQ_ATOM));
     if(!nf||!na){ fprintf(stderr,"trirv_cc: out of memory（标签序）\n"); exit(125); }
     CG.LBL_SEQ_FN=nf; CG.LBL_SEQ_ATOM=na;
     CG.LBL_SEQ_FN[nb]=calloc(LBLSEQ_BLK_SLOTS,sizeof(int));
@@ -22326,6 +22326,9 @@ int main(int argc,char**argv){
     for(int i=0;i<LINK.NTVO;i++) out_emit_line(LINK.TVO_OUT[i]);
     free(LINK.TVO_OUT); LINK.TVO_OUT=NULL; LINK.NTVO=0; LINK.CAPTVO=0;
     rec_block_end();
+    /* W4.1b：所有函数/导入体记录与 relabel 完成后，拼接峰前归还 atom 哈希槽块；
+     * 之后汇编期 add_label 首次 atom_intern 会按当前 NATOM 重建（见 atom_intern）。 */
+    atom_hash_clear();
     rec_concat_blocks();                 /* M3-04：块按序拼成扁平 RECF（消费端不变） */
     /* G-M3-1：拼接后、Pass 链前后各做一次独立整程序校验；空 Link 时零产物影响。 */
     if(!hir_pass_gate()) return 1;

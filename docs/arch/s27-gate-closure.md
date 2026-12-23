@@ -29,4 +29,5 @@
   （超出低风险），按硬红线停手并出 RFC，不硬闯。
 - **2026-12-23 用户裁决**：RFC-M4-07 方案 B 否决、方案 A 暂缓至 RFC-M4-06 Phase 2 裁决后；
   当前维持 13 边界（`_Complex` 7 + enum-VLA 6），不宣称 100%。堆 32.44% 已临界（余量 0.56 点
-  < 单次 `add_label` 294,912 tryte），W5.2 前必须先腾堆（见 `w22-remaining-reorder.md` §15）。
+  < 单次 `add_label` 294,912 tryte），W5.2 前必须先腾堆（见 `w22-remaining-reorder.md` §15）；
+  **2026-12-23 W4.1b 后堆已降至 14,984,109 = 29.81%**（见 `s29-w41b-heap-result.md`）。
