@@ -125,6 +125,9 @@ READONLY_PARAMS = {
     # W2.2-S10 新增两个查表助手（只读 name 入参；随全量门禁补登记）
     "hir_fn_defined:name",
     "hir_via_var_ok:name",
+    # W2.2-S24 新增两个 va_list 准入谓词（只读 name 入参；随全量门禁补登记）
+    "hir_va_state_ok:name",
+    "hir_vaarg_ok:name",
 }
 
 # 允许带 `Token *` 成员的结构体白名单：段表是**所有者**（段级 malloc/free），不是借用者。
