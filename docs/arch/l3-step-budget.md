@@ -149,4 +149,4 @@
 - `selfhost_l3.py` 固定点 PASS（stage1 自编译 + 样例逐字节恒等 + stage2 与 stage1 逐字节一致 + 电池 29/0×2；hermetic 未跑；stage2 在 75e9 步预算内完成，未触 100e9；`tmp/w24/s29f_l3.log`）。
 - W4.1b 中途（streaming/atom 增长前，22,484 行源码）`heap_phase_probe --steps 75000000000 --tag s29_w41b`（`tmp/heap_phase_s29_w41b/probe.log`）：实测 **59,037,551,714 步**，450.52 s，131.04 MIPS，`halted=1`；75e9 余量 15,962,448,286 步（21.29%），未触 100e9；峰相位为 concat（14,938,560 → 15,655,671），assembly 无增长。
 - 最终 `selfhost_heap --tag s29f`：17/0 峰值 **14,984,109 / 50,266,112 = 29.81%**（解析 14,767,236 = 29.4%；自编译 531 s），较 S26 32.44% −1,321,605 tryte / −2.63 点；33% 余 3.19 点、30% 余 0.19 点；被否早释放变体 15,118,155 = 30.08% 已撤回。
-- 隔离全量（S29/W4.1b）：待回填（296 套）。
+- 隔离全量（S29/W4.1b）：`tmp/routeb/step10/s29b @ ffc3be3`（`--jobs 4`）**296/296 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，1085.6 s**（`tmp/w24/s29_full_final.log`）；worktree 内 L3 599.21 s / 自举堆峰值 577.91 s（14,984,082 = 29.81%；与主树 `--tag s29f` 14,984,109 差 27 tryte 同百分比）/ W4.1 570.15 s；首跑 @4774957 1 FAIL（BASE-A2）经 `ffc3be3` 根修后重跑全绿。

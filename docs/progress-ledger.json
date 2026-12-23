@@ -7007,7 +7007,7 @@
   },
   {
    "batch": "W4.1b（2026-12-23）：堆治理——atom 哈希/名字表与标签序表细块视图 + newlbl 复用 atom 名 + RECF 拼接流式 slab（32.44%→29.81%，≤30%；13 边界不变）",
-   "commit": "4774957（W4.1b 初版）；本笔（unsafe 面修正/峰前 atom 哈希释放/文档/账本）",
+   "commit": "4774957（W4.1b 初版）+ ffc3be3（unsafe 面修正/峰前 atom 哈希释放）；本笔（全量收口文档）",
    "src_sha256_16": "e3f2c4e01c54d462",
    "lines": 22499,
    "ratchet": {
@@ -7018,7 +7018,20 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 14984109,
-   "heap_note": "W4.1b（2026-12-23，cc/cc.c 22,502 行（+67；bytes 1,223,085）、sha16 e3f2c4e01c54d462）：0 新 HIR 节点/0 新私有编码/不改 cc/hir.c/产物格式/13 边界；+8 实现 helper（atom_h_get/atom_h_put/atom_name_cell/atom_hash_clear/atom_table_free/atom_name_grow/lblseq_grow/rec_view_slab）入分母。改动：① atom 哈希槽/名字表 729 槽固定块视图，atom_intern 增长 2×/0.7→1.5×/0.8（自举 52,488→33,211 槽）；② LBL_SEQ_FN/ATOM 729/块视图（lblseq_grow），newlbl 复用 atom_name(id) 去重复 strdup；③ RECF 视图 rec_view_new 壳 + rec_view_slab 惰性 slab，rec_concat_blocks 边拷边释放旧块；④ 拼接峰前 atom_hash_clear()（atom_intern 按 NATOM*4/3+1 重建）；⑤ 5 处 sizeof 改 sizeof(*p)（unsafe_block_lock --red 33/0，raw_ptr_cast 138/140、合计 351/353；首轮隔离全量 1 FAIL 已根修）；新增 tests/w41b_hash_slabs.py（7/0，--red 6 变异）并登记全量清单（295→296）；selfhost_std_lock L14 扩为 rec_view_new/rec_view_slab/边拷边释放锁（217/0）。实测：selfhost_heap --tag s29f 17/0 峰值 14,984,109 / 50,266,112 = 29.81%（S26 16,305,714=32.44%，−1,321,605 tryte / −2.63 点；33% 线余 1,603,708 / 3.19 点；30% 线余 95,725 / 0.19 点；解析 14,767,236=29.4%；自编译 531s）。相位探针（改动前，tmp/w24/s29_w41b_phase.log）：parse/lower 14,938,560 → concat 15,655,671（+716,111）→ postasm 持平，峰在 concat。否定变体：concat 开头先释放 14 块 CG.REC_SLABS 实测反升 15,118,155=30.08%（G-ALLOC-CLIFF 碎片形状），按实测撤回。覆盖率分母 2,412→2,420（+8 helper，非语料扩充）；hir_general_c 237/0 = 2,407/2,420 = 99.5% / 回退 13（_Complex 7 + enum-VLA 6）；hir_dual 1144/0（0 改判）、cpp_ir_dual 2100/0；diffid 53/52/0 + 链接 4/4 + ASan·UBSan 0（自编译输入 1,280,467 B sha256 2b9798265eb5ce64…）；w41b_hash_slabs --red 7/0、w41_streaming_memory --red 5/0、w51b_postasm_reclaim 6/0、cc_trvo_link 57/0、cc_relax_fixpoint 80/0；L3 固定点 PASS（stage1 自编译+电池 29/0×2+stage2≡stage1；75e9 预算内完成 <100e9；tmp/w24/s29f_l3.log）；296 套隔离全量待回填。",
+   "heap_note": "W4.1b（2026-12-23，cc/cc.c 22,502 行（+67；bytes 1,223,085）、sha16 e3f2c4e01c54d462）：0 新 HIR 节点/0 新私有编码/不改 cc/hir.c/产物格式/13 边界；+8 实现 helper（atom_h_get/atom_h_put/atom_name_cell/atom_hash_clear/atom_table_free/atom_name_grow/lblseq_grow/rec_view_slab）入分母。改动：① atom 哈希槽/名字表 729 槽固定块视图，atom_intern 增长 2×/0.7→1.5×/0.8（自举 52,488→33,211 槽）；② LBL_SEQ_FN/ATOM 729/块视图（lblseq_grow），newlbl 复用 atom_name(id) 去重复 strdup；③ RECF 视图 rec_view_new 壳 + rec_view_slab 惰性 slab，rec_concat_blocks 边拷边释放旧块；④ 拼接峰前 atom_hash_clear()（atom_intern 按 NATOM*4/3+1 重建）；⑤ 5 处 sizeof 改 sizeof(*p)（unsafe_block_lock --red 33/0，raw_ptr_cast 138/140、合计 351/353；首轮隔离全量 1 FAIL 已根修）；新增 tests/w41b_hash_slabs.py（7/0，--red 6 变异）并登记全量清单（295→296）；selfhost_std_lock L14 扩为 rec_view_new/rec_view_slab/边拷边释放锁（217/0）。实测：selfhost_heap --tag s29f 17/0 峰值 14,984,109 / 50,266,112 = 29.81%（S26 16,305,714=32.44%，−1,321,605 tryte / −2.63 点；33% 线余 1,603,708 / 3.19 点；30% 线余 95,725 / 0.19 点；解析 14,767,236=29.4%；自编译 531s）。相位探针（改动前，tmp/w24/s29_w41b_phase.log）：parse/lower 14,938,560 → concat 15,655,671（+716,111）→ postasm 持平，峰在 concat。否定变体：concat 开头先释放 14 块 CG.REC_SLABS 实测反升 15,118,155=30.08%（G-ALLOC-CLIFF 碎片形状），按实测撤回。覆盖率分母 2,412→2,420（+8 helper，非语料扩充）；hir_general_c 237/0 = 2,407/2,420 = 99.5% / 回退 13（_Complex 7 + enum-VLA 6）；hir_dual 1144/0（0 改判）、cpp_ir_dual 2100/0；diffid 53/52/0 + 链接 4/4 + ASan·UBSan 0（自编译输入 1,280,467 B sha256 2b9798265eb5ce64…）；w41b_hash_slabs --red 7/0、w41_streaming_memory --red 5/0、w51b_postasm_reclaim 6/0、cc_trvo_link 57/0、cc_relax_fixpoint 80/0；L3 固定点 PASS（stage1 自编译+电池 29/0×2+stage2≡stage1；75e9 预算内完成 <100e9；tmp/w24/s29f_l3.log）；296 套隔离全量 PASS（tmp/routeb/step10/s29b @ ffc3be3，--jobs 4，296/296 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，1085.6s，tmp/w24/s29_full_final.log；首跑 @4774957 BASE-A2 1 FAIL 已根修；worktree 峰值 14,984,082=29.81%，L3 599.21s，W4.1 570.15s）。",
+   "full_gate": {
+    "when": "2026-12-23 隔离 worktree tmp/routeb/step10/s29b @ ffc3be3（--jobs 4）",
+    "suites": 296,
+    "pass": 296,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 1085.6,
+    "log": "tmp/w24/s29_full_final.log",
+    "note": "PASS 296/296；0 FAIL / XFAIL / XPASS / TIMEOUT / MISS；含新增 tests/w41b_hash_slabs.py 7/0；首跑 @4774957 唯一 1 FAIL（BASE-A2 unsafe 面 raw_ptr_cast 143/140、合计 356/353）→ 5 处 sizeof(*p) 改写 + 峰前 atom_hash_clear 修复（ffc3be3；unsafe 351/353、heap 29.81%）后重跑全绿；worktree 内 L3 599.21s / 自举堆峰值 577.91s（14,984,082=29.81%）/ W4.1 570.15s。"
+   },
    "decision": "Phase 2/3 不删 legacy（13 边界与 TRV_HIR_EXPR=0 双轨 oracle 阻断）；按 W4.1b 安全路径治理堆：14,984,109 = 29.81%（≤30% 达标，33% 余 3.19 点；30% 余 0.19 点，W5.2 需单批堆预算护栏）。"
   }
  ]

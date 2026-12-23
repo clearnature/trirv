@@ -95,7 +95,7 @@ W5.2 每片仍须重跑 `selfhost_heap` 并把单批增量压在余量内（33% 
 | `w51b_postasm_reclaim.py` | 6 PASS / 0 FAIL |
 | `cc_trvo_link.py` / `cc_relax_fixpoint.py` | 57/0、80/0 |
 | `selfhost_l3.py` | PASS：stage1 自编译 + 样例逐字节恒等 + stage2≡stage1 固定点 + 电池 29/0×2（hermetic 未跑；stage2 在 75e9 步预算内完成 <100e9；`tmp/w24/s29f_l3.log`） |
-| 隔离全量（`run_all_tests.py`，296 套） | **待回填**（修复提交后重跑中） |
+| 隔离全量（`run_all_tests.py`，296 套） | **PASS**：`tmp/routeb/step10/s29b @ ffc3be3`（`--jobs 4`）**296/296 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，1085.6 s**（`tmp/w24/s29_full_final.log`）；首跑 @4774957 唯一 1 FAIL（BASE-A2）已根修并复跑全绿；worktree 内 L3 599.21 s / 自举堆 577.91 s（峰值 14,984,082 = 29.81%，与直接 `--tag s29f` 差 27 tryte 同百分比）/ W4.1 570.15 s |
 
 ## 六、下一步
 
