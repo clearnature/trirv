@@ -94,6 +94,12 @@
 | L3 → L4 | Typed-HIR（Lowered-IR）：结构化语句树（if / 循环 / switch）经控制流降级成标签与跳转；每个值节点带 `Type*`，隐式转换全部显式化；不含任何语言级抽象（类/引用/异常）。**2026-12-14 更正**：原文写「CFG 基本块 + 显式类型三地址码」，按用户裁决改为结构化语句树，不建基本块 CFG；契约见 [`cc/hir.h`](../cc/hir.h) 与 [`arch/typed-hir.md`](arch/typed-hir.md) |
 | L4 → 产物 | TRV2：每个 tryte 字节 `0..242`，写侧断言 |
 
+> **多语言接入视角（2026-12-23 用户裁决）**：上表是 C/C++ 当前实现分层；面向未来语言的
+> Layer 0–4、语言接入契约层（Layer 1）与前端 SDK 见 §十及
+> [`arch/language-onboarding-contract.md`](arch/language-onboarding-contract.md) 与
+> [`arch/hir-dialect.md`](arch/hir-dialect.md)。它不建超级 IR / LIR、不改 HIR 41 节点语义；
+> 相关 SDK / 方言标记 / 参考前端在 M6/M7 才建，当前只文档化设计边界。
+
 ### 2.2 单体解耦：拆解 7,133 行 `cc.c`
 
 现状结构性债务（实测，`449962d`，M1 之前的历史快照）：7,133 行单文件；`eval_r` 单函数 797 行；
@@ -226,6 +232,11 @@ B7（带作用域符号表）、B8（`DataLayout`）因堆线顺延进 M2-3b（B
 
 注：图中「L1 词法锁 ✅」所指的仓内实物未核对——仓内同名的是实现标准词法锁 `tests/selfhost_std_lock.py`，是不是决策所指
 在 TSP 线开工时对表；L2 / L3 未建。
+
+> **语言接入契约层（2026-12-23 用户裁决）**：§十新增面向多语言移植的 Layer 1「语言接入契约层」+
+> 前端 SDK 设计。它是在 C/C++ 主线之外的接入契约，不建超级 IR / LIR、不改现有 HIR 41 节点与
+> 当前 ABI；SDK / 方言标记 / 合规测试套件在 M6 建，BASIC 参考前端在 M7 建。Rust 预留（§2.4）是
+> 该契约层未来可用的一个接入实例，不因此新增 Rust 类型或节点。
 
 ## 三、技术标准体系
 
@@ -493,6 +504,8 @@ Step 5 = M4；Step 6 = M5。M6 是 ADR-44 之后的特性扩充阶段。**M3 与
 **并行细则（2026-12-14 用户裁决）**：M3 筑路（C 侧 Typed 地基 F0–F5），M4 探路（类型统一 W1a–W4 + IR 直出试验轨 X0–X3，按「无模板无异常 → 继承 → 模板 → 虚函数 → 异常」分级开闸）；目录领地隔离；共享契约（`cc/type.[ch]`、`cc/hir.[ch]`）只经已受理的 RFC 由 M3 侧修改——M4 遇到 IR 缺口必须停下起草 RFC，不得直接改 `cc/`。全文见 [`M3-M4-PARALLEL.md`](M3-M4-PARALLEL.md)，RFC 规则见 [`rfc/`](rfc/README.md)。
 
 **里程碑语义不改写；工作线另立命名空间（2026-12-20 用户裁决，[`ADR-59`](ADR-59-MILESTONE-AND-WORKSTREAMS.md)）**：上表 M5 = 前端合流去 cfront、M6 = 语言特性完备化，语义不变。退可守底座 / 安全 Profile（TSP）/ 证明内核 / Rust 预留 / LLVM 是**工作线**（功能维度，跨里程碑并行推进的专项），不是里程碑——定义、阶段与交叉表见 [`arch/workstreams.md`](arch/workstreams.md)。M5 期间主线仍是前端合流，工作线并行推进；下方 §4.2.1 标题里的「M5 探索项」读作「KC 线在 M5 期间的探索段」。完整架构图与 Rust 预留位置见 §2.4。**M4 的完整口径（用户 2026-12-20）= C23 完整 + C++ 前端统一**：C23 目标集已于 2026-12-05 `c410127` 落地主线（现 40 PASS / 0 FAIL / 0 XFAIL），早于 M3 / M4 架构工作的展开；上表 M6 行里的「C23 目标集」是「已提前做到」的备注与「XFAIL 归零」闸门（已满足），不是待办（[`ADR-59`](ADR-59-MILESTONE-AND-WORKSTREAMS.md) §六）。
+
+**多语言接入路线（2026-12-23 用户裁决，不改写 M5/M6 既有里程碑定义）**：M5 保持 C/C++ 定位（S18–S25 清回退、W5.2/W5.3 前端合流、TSP/KC/RF 预留并行）；M6 建语言接入契约层（Layer 1）、前端 SDK、HIR 方言标记与合规测试套件、参考前端接口设计（不实现 BASIC 参考前端）；M7 建 BASIC 参考前端验证契约；M7+ 按需接入更多语言，不做全语言承诺。不建超级 IR、不建 LIR、不改现有 HIR 41 节点。完整契约见 §十与 [`arch/language-onboarding-contract.md`](arch/language-onboarding-contract.md)、[`arch/hir-dialect.md`](arch/hir-dialect.md)。
 
 **M0 状态（2026-12-05，逐项对照交付物与退出闸门）**
 
@@ -1348,3 +1361,120 @@ C（自举专用）= 0；`type_ctx_free` 是白盒夹具专用（`cc_type_unit` 
 | 8 | TF45「34+10+1」 | ✔（`float.h:14-15`） | 保留 |
 | 9 | `TRV_AUDIT_CANONICAL` 违规码 125 | ✔（`vm/vm.c:543,1166`）；但**写侧断言不存在** | 保留并注明须在 M5 前实现 |
 | 10 | M0 闸门「`cc/bin/trirv_cc` 与源码哈希自动校验」 | 该校验**目前不存在**，是 M0 要建的制度 | 保留为闸门，注明是交付物 |
+
+## 十、语言接入契约层（Layer 1）——多语言移植（2026-12-23 用户决策；M6/M7）
+
+> 本节是**面向未来语言的接入契约**，不是新 IR，也不改变现有 C/C++ 主线。当前只文档化设计；
+> SDK / 方言校验 / 合规测试套件 M6 才建，BASIC 参考前端 M7 才建；M5 仍保持 C/C++ 定位
+> （S18–S25 清回退、W5.2/W5.3 源码层前端合流、TSP/KC/RF 预留并行）。详细设计见
+> [`arch/language-onboarding-contract.md`](arch/language-onboarding-contract.md) 与
+> [`arch/hir-dialect.md`](arch/hir-dialect.md)。
+
+### 10.1 目标与判断
+
+**降低多语言移植成本 ≠ 建「全语言超级 IR」**。LLVM / MLIR 十五年教训：单一 IR 无法覆盖全部语言抽象层，
+强行做大 IR 会变复杂、失去语义清晰度，最终每种语言仍要写自己的前端。正确做法是把「每种语言必须自己写的」
+与「可以共享的」分开：**共享部分做成语义契约层（Layer 1）+ 前端 SDK**，每种新语言只写前端特有部分
+（lexer/parser、类型系统扩展、语言特有语义分析）。
+
+### 10.2 四层接入架构（语言接入视角）
+
+```text
+Layer 0 · 语言前端（每语言一份，必须自己写）
+  lexer / parser · 类型系统（Type ADT 扩展）· 语义分析（语言特有检查）
+        ↓ 降级
+Layer 1 · 语言接入契约层（SDK 提供；M6 建）
+  ├── IR 构造 SDK（HirModule/HirFunction/HirExpr/HirStmt 构造 API）
+  ├── 类型系统 SDK（Type ADT 基类 + 类型互操作）
+  ├── 运行时接口 SDK（GC / 异常 / 并发 hook——可选）
+  └── 合规测试套件（语言接入验收标准）
+        ↓
+Layer 2 · Typed-HIR（现有 41 节点 + 方言标记；方言仅附加约束，不增节点）
+  C-dialect / C++-dialect / Rust-dialect / 未来语言 dialect
+        ↓
+Layer 3 · RecBlock / 后端（完全共享）
+        ↓
+Layer 4 · VM / 运行时（共享 + 可插拔 hook）
+  trirv_vm + 可插拔运行时组件
+```
+
+本节 Layer 0–4 是「语言接入视角」的表示，不替换 §2.1 / §2.4 的现有 C/C++ 实现分层；图中 M6/M7 标注的
+环节当前不存在，不得画成已落地。
+
+### 10.3 语言接入契约（5 接口）
+
+| 接口 | 内容 | 负责方 / 复杂度 |
+|---|---|---|
+| **I1 · 词法/语法** | 自己写 lexer/parser；语法各不相同 | 语言前端（语言特有） |
+| **I2 · Type ADT 扩展** | 通过 `TypeCtx` 的 `intern()` 接口注册类型；**只允许复用现有 `TypeKind` 或按 RFC 在末尾新增**，既有数值不变；不得另起第二套类型系统 | 前端 + Type SDK（小） |
+| **I3 · 语义分析** | 语言特有检查（Rust 借用检查、Java 泛型擦除、模式穷尽等）——必须在 IR 之前完成 | 语言前端（特有） |
+| **I4 · HIR 构造** | 调用 SDK 的 `hir_*` 构造 API，**不手搓 `ir_node()` / 内部节点**；产物过 `hir_verify` | 前端调用 SDK（小） |
+| **I5 · 运行时接口** | 有运行时的语言实现 `Hook` 接口（`alloc` / `free` / `throw` / `spawn` 等）；静态语言可不实现 | 可选（小） |
+
+契约核心：前端只做 I1–I3；I4 是 SDK 调用；I5 是可选的运行时 hook。每个新语言接入必须通过
+`tests/language_onboarding_compliance.py`（M6 建；当前不创建空壳测试）。
+
+### 10.4 前端 SDK（M6 建；当前不存在）
+
+规划落点 `cc/frontend_sdk/`（默认；若并入 `cc/hir.c` 公开 API 层，M6 开工前按 RFC 决定）：
+
+| SDK 模块 | 规划内容 | 使用者 |
+|---|---|---|
+| **IR 构造 SDK** | `hir_module_new()` / `hir_function_new()` / `hir_expr_const()` / `hir_stmt_if()` 等；统一入口，防止手搓 | 所有语言前端 |
+| **类型系统 SDK** | `type_ctx_new()` / `type_intern()` / `type_compatible()` / `type_size()` 等公开接口；类型语义唯一 | 所有语言前端 |
+| **IR 校验 SDK** | `hir_verify_stage()` / `hir_verify_record()` / `hir_verify()` 复用；接入方言校验钩子 | 所有语言前端 |
+| **运行时 hook SDK** | `Hook` 接口：`rt_alloc` / `rt_free` / `rt_throw` / `rt_spawn` 等，可插拔 | 有运行时的语言 |
+| **合规测试套件** | `tests/language_onboarding_compliance.py`（M6 建）；每个新语言必过 | 所有语言前端 |
+
+**硬约束**：SDK API 稳定，变更走 RFC；SDK 与手搓 IR 必须等价（同语义/同字节），防止「SDK 是二等公民」；
+SDK 测试覆盖 ≥ 现有 C/C++ 前端路径；不得改变现有 C/C++ 产物或 ABI。
+
+### 10.5 HIR 方言标记（不增节点；M6 建校验）
+
+采用 **方案 A：每个 HIR 节点带 `dialect` 标记**（`DIALECT_C` / `DIALECT_CPP` / `DIALECT_RUST`；未来方言按契约分配，
+未知方言硬错）。不采用独立 HIR 变体（方案 B）或通用 LIR（方案 C）。
+
+- **不改变 HIR 41 节点语义**；方言是额外约束，不是新操作、不新增节点。
+- 基础 `hir_verify`（T1–T12）先过，再按方言调专属 `hir_verify_dialect_*()`；方言不得放宽基础规则。
+- 后端只按方言附加约束/元数据分派，不建第二套 codegen；方言所需的额外元数据由 M6 RFC 定义落点。
+- 详细规则见 [`arch/hir-dialect.md`](arch/hir-dialect.md)。当前 `cc/hir.h`/`cc/hir.c` 不改；
+  `dialect` 字段、HIR 文本编码及校验器在 M6 走 RFC 后落地，并重测字节恒等与堆。
+
+### 10.6 参考前端（M7 建）
+
+选择 **BASIC** 子集作为参考前端：特性覆盖足够（goto / 字符串 / 数组 / 过程）、复杂度低，适合验证契约完整性
+并作为未来前端作者模板；不选 Lua（动态类型/GC 先引入额外 hook 面）、不选 Brainfuck（过简单，无法验证契约）。
+M7 产出三件套：**语言接入文档 + 参考实现 + 合规测试通过记录**。验证通过后才承诺「语言接入契约稳定」。
+
+### 10.7 逐语言接入成本估算（规划估算，不是实测/承诺）
+
+| 语言 | 前端必须写 | SDK 复用 | 估算工作量 |
+|---|---|---|---|
+| **BASIC** | lexer/parser + 简单类型系统 | 全 SDK | 2–4 周 |
+| **Ada（部分）** | lexer/parser + 范围类型 + 异常语义 | 全 SDK + 异常 hook | 2–3 月 |
+| **D（部分）** | lexer/parser + 模板 + RAII | 全 SDK + Drop hook | 3–6 月 |
+| **Rust** | lexer/parser + 借用检查 + MIR 降级 | 全 SDK + Drop/panic hook | 6–12 月（借用检查是大头） |
+| **Go** | lexer/parser + goroutine 降级 + channel | 全 SDK + 并发 hook | 6–12 月 |
+| **仓颉** | lexer/parser + async 降级 + type class | 全 SDK + async hook | 6–12 月 |
+| **Java** | 不接入（需独立 JVM 模型） | — | — |
+| **JS / TS** | 不接入（需独立 JS 引擎） | — | — |
+| **asm** | 不是语言前端（ISA 层内联汇编边界） | — | — |
+
+对比无 SDK：每种语言自写 IR 构造 + 校验 + 后端对接，成本约 ×3–5；按契约复用 SDK 只写前端特有部分，成本约 ×1。
+上表是规划量级，不构成「全语言」承诺。
+
+### 10.8 明确不做
+
+- 不做「超级 IR」；不建 LIR 层；不改现有 HIR 41 节点语义；不承诺「全语言」。
+- 不在 M5 / S18–S25 现在建 SDK 或参考前端；SDK 是 M6 的事，参考前端是 M7 的事。
+- Java / JS / TS 不接入（需独立 VM/JS 引擎）；asm 不是语言前端（是 ISA 层边界）。
+- 不要求每种语言写完整前端；不得为新语言建平行的 HIR/后端/ABI。
+
+### 10.9 执行顺序
+
+| 阶段 | 内容 |
+|---|---|
+| **M5（当前）** | 保持 C/C++ 定位：S18–S25 清回退、W5.2/W5.3 源码层前端合流；TSP/KC/RF 预留按工作线推进；不实现 SDK/方言/参考前端 |
+| **M6** | 建「语言接入契约层」（Layer 1）+ 前端 SDK + HIR `dialect` 标记与方言校验 + 合规测试套件 + 参考前端的接口设计（不实现 BASIC 参考前端） |
+| **M7** | 建 BASIC 参考前端，验证契约完整性；通过后才承诺契约稳定 |
+| **M7+** | 按需接入第二个/更多语言（Ada/D 等候选）；不做全语言承诺 |

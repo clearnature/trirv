@@ -49,6 +49,8 @@
 | [`m3-m4-blueprint-audit-2026-12-23.md`](m3-m4-blueprint-audit-2026-12-23.md) | M3 / M4 蓝图完成审核（2026-12-23，HEAD `3d4cb58`）：M4 收官用户口径成立（M4-pending 14/14、Golden 130/130、L1/L2、X2/W4、全量 286/286、堆 31.75%、diffid 52/52+4/4+ASan0）；M3 三条退出闸门按默认 HIR + HIR 后端纯度成立；legacy/parser 164/424 残余另列 RFC-M4-06；旧审核页 §四 过时项已标注 | M3 / M4 | 已建（2026-12-23）；只读复核 + 既有门禁证据 |
 | [`w22-remaining-reorder.md`](w22-remaining-reorder.md) | W2.2 剩余回退 B0：当前全表 2401 函数/IR 2282（95.0%）/回退 119（旧 106 + W3.8 新矩阵 13；旧口径 105 过时）；非早退逐函数全部事件（113 准入 / 358 事件 / 179 去重对 / 45 函数多点）、贪心边际、S18–S25 重排 + 估行/估堆；MULLIT 取消 | M5 前段（W2.2） | 已建（2026-12-23）；只读，不改 `cc/cc.c` |
 | [`mul-lit-chain-reassessment.md`](mul-lit-chain-reassessment.md) | W2.2-B0-2：mul-lit-chain 重评（当前树 119 回退 0 个该类；`mul_chain_cost<=12` 只是 legacy/HIR 同条件代码生成策略；`x*100` 实测 HIRFN=1 且两轨 `.trvo` 逐字节相同）；结论 MULLIT 关闭、S25 取消 | M5 前段（W2.2） | 已建（2026-12-23）；只读，≤50 行 |
+| [`language-onboarding-contract.md`](language-onboarding-contract.md) | 多语言接入契约层与前端 SDK（Layer 1）：不建超级 IR/LIR、不改 HIR 41 节点；四层接入视角、I1–I5 契约、SDK 模块、HIR 方言标记、BASIC 参考前端、逐语言接入成本与执行顺序（150 行） | M6 / M7 规划（2026-12-23 用户决策） | 已建（2026-12-23，设计文档）；当前无 SDK/参考前端/方言代码，不改 HIR/ABI |
+| [`hir-dialect.md`](hir-dialect.md) | HIR 方言标记契约（M6 规划）：`dialect` 字段、C/C++/Rust/未来方言编号、`hir_verify_dialect_*()` 附加校验、基础 T1–T12 不弱化、41 节点不变与验收锁 | M6 规划 | 已建（2026-12-23，设计文档）；当前 0 代码改动、无新节点 |
 
 硬门禁的总索引在 [`docs/hard-gates.md`](../hard-gates.md)；图与门禁互相引用，改一处两处同步。
 
