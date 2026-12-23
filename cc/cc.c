@@ -14098,7 +14098,7 @@ static int hir_assign_stmt_ok(Node *as){
         if(!v->spilled||type_is_volatile(v->adt)) return 0;
         return hir_agg_copy_rhs_ok(as->r,v->adt);
     }
-    if(!hir_scalar_word(v->adt)||type_is_volatile(v->adt)) return 0;
+    if(!hir_scalar_word(v->adt)) return 0;
     if(hir_expr_mentions(as->r,as->l->s)&&!hir_self_update_ok(as->r,as->l->s)){
         /* DEF-HIR-STALE-01（④）：提到左值但非捷径形态（x = f(x)、x = -x、x = y + x……）
          * 旧路径走通用存储（x=g(); 的调用发射与通用 BIN 已镜像）——按一般表达式判据放行。 */
@@ -14161,11 +14161,11 @@ static int hir_decl_stmt_ok(Node *d){
         if(!ini){
             /* F3-a-24 AGG-ADDR / F3-a-27 INDEX：无初值的局部聚合体 / 数组声明只占栈槽、不发码
              * （旧路径 gen_stmt N_DECL 的 `if(!dinit) continue`），与字标量无初值声明同样可进 IR。 */
-            if(type_is_volatile(v->adt)) return 0;
+            if(type_is_volatile(v->adt)&&type_kind(v->adt)==TY_ARRAY) return 0;
             if(!hir_scalar_word(v->adt)&&!struct_of(v->adt)&&type_kind(v->adt)!=TY_ARRAY) return 0;
             continue;
         }
-        if(type_is_volatile(v->adt)) return 0;
+        if(type_is_volatile(v->adt)&&!hir_scalar_word(v->adt)) return 0;
         if(ini->k==N_INITLIST&&v->spilled&&hir_init_list_ok(v->adt,ini)) continue;   /* W2.2-S17：本地数组/聚合体初始化（下路 init 引擎） */
         if(ini->k==N_COMPOUND&&v->spilled&&struct_of(v->adt)
            &&hir_compound_val_ok(ini)&&type_compatible(v->adt,ast_node_ty(ini))) continue;   /* S22：聚合体复合字面量初值 */
