@@ -1074,3 +1074,5 @@ S22-5 隔离全量（worktree `tmp/routeb/step10/s22 @ 02df835`，`--jobs 4`）*
 13,815,855,380 步（18.42%），较 S23 +431,052,278 步（+0.71%），未触 100e9；阶段 brk 峰值 33,040,513 −
 16,777,216 = 16,263,297（32.35%），大请求站点 16/98/grew 44/合计 12,340,170 / maxhole 618,534。下一步
 S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。
+
+**S24-5 隔离全量**：`tmp/routeb/step10/s24 @ d3804cf`（`--jobs 4`）**293/293 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，955.0 s**（`tmp/w24/s24_full.log`；含新增 `hir_variadic_def.py` 27/0；worktree 内 L3 540.91 s / 自举堆 518.07 s / W4.1 511.52 s）。首轮仅 ownership 登记锁 1 FAIL（`READONLY_PARAMS` 漏登记 S24 两个只读入参），`d3804cf` 补登记后重跑绿；无源码变化。

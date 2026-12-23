@@ -347,3 +347,4 @@ S19 后全表 2,406 函数 / IR 2,351（97.7%）/ 回退 **55**（准入 51 + �
   brk 峰值 33,040,513 − 16,777,216 = 16,263,297（32.35%），大请求站点 16/98/grew 44/合计 12,340,170 /
   maxhole 618,534。
 - **下一步**：S25 INCDEC 1（`hirl_remap_slots`）→ S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。
+- **隔离全量（S24-5）**：`tmp/routeb/step10/s24 @ d3804cf`（`--jobs 4`）**293/293 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，955.0 s**（`tmp/w24/s24_full.log`；含 ownership 登记修复 `d3804cf`；worktree 内 L3 540.91 s / 自举堆 518.07 s / W4.1 511.52 s；无源码变化）。

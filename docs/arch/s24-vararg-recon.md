@@ -127,4 +127,4 @@ IR 2,381 = 99.0% / 回退 25**（30−5）：enum-VLA 6 + **S24 VARARG 4** + S25
   事件 98 / grew 44 / 合计 12,340,170 tryte / maxhole 618,534（较 S23 maxhole 552,744 增，但仍距
   33% 红线 324,483 tryte，重点盯下一篇）。**余量提醒**：峰值 32.35% 已高于 S23 的 32.16%，后续片须每次复测，
   超过 33.00% 即停下排查（当前未越线）。
-- **隔离全量（S24-5）**：待运行（worktree `tmp/routeb/step10/s24`；应带预置 `tinycc/trirv-tcc`）。
+- **隔离全量（S24-5）**：`tmp/routeb/step10/s24 @ d3804cf`（`--jobs 4`；含 ownership 登记修复 `d3804cf`）**293/293 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，955.0 s**（日志 `tmp/w24/s24_full.log`；含新增 `tests/hir_variadic_def.py` 27/0；worktree 内 L3 固定点 540.91 s / 自举堆峰值 518.07 s / W4.1 511.52 s；首轮仅 ownership 登记锁 1 FAIL（`READONLY_PARAMS` 漏登记 `hir_va_state_ok:name`/`hir_vaarg_ok:name`），补登记并重跑 293/293；无源码变化）。
