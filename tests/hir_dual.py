@@ -983,10 +983,11 @@ CASES = [
     ("agg_assign_deref_copy", "struct S { int a; int b; };\n"
                               "int f(struct S *p){ struct S s; s.a = 1; s.b = 2; *p = s; return p->a + p->b; }\n"
                               "int main(void){ return 0; }\n", True),
-    # 回退对照：右值是解引用结构体（非局部变量），本片只收局部结构体右值
+    # S19 改判启用：右值是解引用聚合体（`q = *p`）走 IR——H_S_COPY 源地址镜像 addr_of(N_DEREF)
+    # （rwcopy(指针值)），两轨 .trv 逐字节相同；红锁 tests/hir_agginit.py 覆盖。
     ("agg_assign_deref_rhs_fallback", "struct S { int a; };\nstruct S *p;\n"
                                       "int f(void){ struct S q; q = *p; return q.a; }\n"
-                                      "int main(void){ return 0; }\n", False),
+                                      "int main(void){ return 0; }\n", True),
 ]
 
 

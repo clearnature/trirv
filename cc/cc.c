@@ -13983,6 +13983,12 @@ static int hir_agg_copy_rhs_ok(Node *rhs, Type *dstty){
         /* DEF-HIR-ADMIT-EARLYRET-01：实参也要过调用判据，否则放行了也降不下去。 */
         return rt&&type_is_rec_t(rt)&&type_compatible(dstty,rt)&&hir_call_fast_ok(rhs);
     }
+    if(rhs->k==N_DEREF||rhs->k==N_INDEX){
+        Type *rt=ast_node_ty(rhs);
+        if(!rt||!type_is_rec_t(rt)||!type_compatible(dstty,rt)||type_is_volatile(rt)) return 0;
+        if(rhs->k==N_DEREF) return rhs->e!=NULL&&hir_expr_tree(rhs->e);
+        return hir_index_addr_ok(rhs);
+    }
     if(rhs->k!=N_VAR||!rhs->s) return 0;
     rv=findloc(rhs->s);
     if(!rv||rv->is_static||rv->is_vla||!rv->adt||!rv->spilled) return 0;
@@ -14109,7 +14115,7 @@ static int hir_init_list_ok(Type *adt, Node *ini){
         }
         if(expr_has_cx_part(st.item)){ ok=0; break; }
         { Type *it=ast_node_ty(st.item);
-          if(it&&type_is_float_t(it)){ ok=0; break; }
+          if(it&&type_is_float_t(it)&&type_kind(st.adt)!=TY_BOOL){ ok=0; break; }
         }
         if(struct_of(st.adt)&&init_item_whole(st.item,st.adt)){
             if(st.item->k==N_CALL){ if(!hir_call_fast_ok(st.item)){ ok=0; break; } continue; }
@@ -14153,6 +14159,20 @@ static int hir_decl_stmt_ok(Node *d){
             if(ini->k==N_CALL){ if(!hir_call_fast_ok(ini)) return 0; }
             else if(ini->k==N_VAR){ LocVar *sv=findloc(ini->s);
                 if(!(sv&&sv->adt&&hirl_is_rec(sv->adt)&&sv->spilled)) return 0; }
+            else if(v->spilled&&(ini->k==N_DEREF||ini->k==N_INDEX)){
+                Type *it=ast_node_ty(ini);
+                if(!it||!type_is_rec_t(it)||!type_compatible(v->adt,it)||type_is_volatile(it)) return 0;
+                if(ini->k==N_DEREF){ if(!ini->e||!hir_expr_tree(ini->e)) return 0; }
+                else if(!hir_index_addr_ok(ini)) return 0;
+            }
+            else if(v->spilled&&ini->k==N_IF){
+                Type *it=ast_node_ty(ini);
+                if(!it||!type_is_rec_t(it)||!type_compatible(v->adt,it)||type_is_volatile(it)) return 0;
+                if(!ini->cond||!ini->then||!ini->els) return 0;
+                if(float_truth_ok(NULL,ast_node_ty(ini->cond),NULL)||expr_has_cx_part(ini->cond)) return 0;
+                if(!hir_expr_tree(ini->cond)) return 0;
+                if(!hir_agg_copy_rhs_ok(ini->then,it)||!hir_agg_copy_rhs_ok(ini->els,it)) return 0;
+            }
             else return 0;
             continue;
         }
@@ -14678,6 +14698,18 @@ static HirNode *hir_expr_chain_lower(Node *e, HirCtx *hc){
                        地址（hir_sret_buf_walk 配槽），H_S_COPY 发射序与 legacy 两步同。 */
                     src=hr_lower(e->r,hc);
                     if(!src) return NULL;
+                } else if(e->r&&e->r->k==N_INDEX){
+                    /* S19：下标聚合体右值 = 元素地址（镜像 addr_of(N_INDEX)）。 */
+                    src=hir_lvalue_addr(e->r,hc);
+                    if(!src) return NULL;
+                } else if(e->r&&e->r->k==N_DEREF){
+                    /* S19：解引用聚合体右值 = rwcopy(指针值)（镜像 addr_of(N_DEREF)）。 */
+                    HirNode *p=hr_lower(e->r->e,hc), *w;
+                    if(!p) return NULL;
+                    w=hir_new(hc,H_BIN);
+                    if(!w) return NULL;
+                    w->sub=-2; w->a=p; w->ty=type_ptr(CX.types,ast_node_ty(e->r),0);
+                    src=w;
                 } else return NULL;
                 sn=hir_stmt(hc,H_S_COPY,dst,src,NULL);
                 if(!sn) return NULL;
@@ -14797,6 +14829,17 @@ static void hr_init_build(HirCtx *hc, Type *adt, int off, Node *init, HirNode *b
     }
     { HirNode *val=hr_lower(init,hc), *nd;
       if(!val){ *ok=0; return; }
+      /* S19：初始化列表标量叶子的浮点→_Bool 转换（镜像 legacy gen_init_at 在 eval(init)
+       * 之后按当前 TDN 做 emit_ftruth；marker=1 = 后置水位）。 */
+      if(adt&&type_kind(adt)==TY_BOOL&&init&&ast_node_ty(init)
+         &&type_is_float_t(ast_node_ty(init))&&!expr_has_cx_part(init)){
+          int ck=hir_conv_classify(ast_node_ty(init),adt,H_CTX_INIT);
+          if(ck!=H_CONV_ILLEGAL){
+              HirNode *cv=hir_conv(hc,ck,adt,val);
+              if(!cv){ *ok=0; return; }
+              cv->u.slot=1; val=cv;
+          }
+      }
       nd=hir_stmt(hc,H_S_STORE,base,val,NULL);
       if(!nd){ *ok=0; return; }
       nd->sub=2; nd->u.slot=off; nd->ty=adt;
@@ -14866,6 +14909,28 @@ static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
                 hr_init_build(hc,v->adt,v->off,ini,base,&node,&slot,&ok);
                 if(!ok||!node) return NULL;
                 sn=node;
+            } else if(v->spilled&&struct_of(v->adt)
+                      &&(ini->k==N_DEREF||ini->k==N_INDEX)){
+                /* S19：聚合体声明拷贝源（N_DEREF/N_INDEX）——镜像 legacy N_DECL 通用路径
+                 * 先 eval(init) 得源地址、再 tacq 目标槽地址并 copy_words；H_S_COPY 用
+                 * u.slot=1 私有标记走「先源后目标」且无结果临时的声明拷贝序。 */
+                HirNode *base=hir_new(hc,H_FRAME), *src;
+                if(!base) return NULL;
+                base->u.slot=(int)(v-CG.LOC); base->ty=type_ptr(CX.types,v->adt,0);
+                if(ini->k==N_INDEX){
+                    src=hir_lvalue_addr(ini,hc);
+                } else {
+                    HirNode *p=hr_lower(ini->e,hc), *w;
+                    if(!p) return NULL;
+                    w=hir_new(hc,H_BIN);
+                    if(!w) return NULL;
+                    w->sub=-2; w->a=p; w->ty=type_ptr(CX.types,ast_node_ty(ini),0);
+                    src=w;
+                }
+                if(!src) return NULL;
+                sn=hir_stmt(hc,H_S_COPY,base,src,NULL);
+                if(!sn) return NULL;
+                sn->u.slot=1;
             } else {
                 loc=hir_new(hc,H_LOCAL);
                 if(!loc) return NULL;
@@ -15957,14 +16022,26 @@ static int hr_emit_expr(HirNode *n){
     if(n->op==H_S_COPY){
         /* ABI-1a：聚合体整块拷贝——镜像 eval_store 的 type_is_rec_t 分支：
          * dst=addr_of(lv)、src=addr_of(rhs)、逐字 LW/SCRATCH/SW/SCRATCH、tacq 结果位
-         * 并（dst!=r 时）ADDI r,dst,0（语句结果丢弃，但指令序列必须一致）。 */
-        int dst=hr_emit_expr(n->a);
-        int src=hr_emit_expr(n->b);
+         * 并（dst!=r 时）ADDI r,dst,0（语句结果丢弃，但指令序列必须一致）。
+         * S19：u.slot=1 = 私有声明拷贝标记（镜像 legacy N_DECL 通用路径：先源值后目标槽、
+         * 无结果临时；与赋值 H_S_COPY 的「先目标后源」不同）。 */
+        int dst, src;
+        int decl=(n->u.slot==1);
         Type *ct=n->a&&n->a->ty?type_base(n->a->ty):NULL;
         int sz=ct?(int)type_size(ct):0; if(sz<0) sz=0;
+        if(decl){
+            CG.TDN=0;
+            src=hr_emit_expr(n->b);
+            dst=hr_emit_expr(n->a);
+        } else {
+            dst=hr_emit_expr(n->a);
+            src=hr_emit_expr(n->b);
+        }
         copy_words(dst,src,sz);
-        { int r=tacq();
-          if(dst!=r) emit_ri("ADDI",r,dst,0); }
+        if(!decl){
+            int r=tacq();
+            if(dst!=r) emit_ri("ADDI",r,dst,0);
+        }
         CG.TDN=0;
         return 0;
     }

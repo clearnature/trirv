@@ -137,8 +137,8 @@ EXTRA = {
     ("hir_assign_stmt_ok", 30): K % ("g->adt", "g->adt"),
     ("hir_assign_stmt_ok", 37): K % ("v->adt", "v->adt"),
     ("hir_decl_stmt_ok", 4): K % ("v->adt", "v->adt"),
-    ("hir_decl_stmt_ok", 8): "ini->k",
-    ("hir_decl_stmt_ok", 9): K % ("v->adt", "v->adt"),
+    ("hir_decl_stmt_ok", 16): "ini->k",
+    ("hir_decl_stmt_ok", 17): K % ("v->adt", "v->adt"),
     ("hir_incdec_lv_ok", 3): K % ("v->adt", "v->adt"),
     ("hir_incdec_lv_ok", 5): K % ("g->adt", "g->adt"),
     ("hir_incdec_lv_ok", 6): K % ("mt", "mt"),
@@ -210,9 +210,9 @@ SITE = {
     ("hir_decl_stmt_ok", 3): ("VOLATILE", "=DECL"),
     ("hir_decl_stmt_ok", 4): ("LONG", "ty"),
     ("hir_decl_stmt_ok", 5): ("VOLATILE", "=DECL"),
-    ("hir_decl_stmt_ok", 8): ("AGGINIT", "init_kind"),
-    ("hir_decl_stmt_ok", 9): ("LONG", "ty"),
-    ("hir_decl_stmt_ok", 10): ("FLOAT", "=LIT"),
+    ("hir_decl_stmt_ok", 16): ("AGGINIT", "init_kind"),
+    ("hir_decl_stmt_ok", 17): ("LONG", "ty"),
+    ("hir_decl_stmt_ok", 18): ("FLOAT", "=LIT"),
     ("hir_incdec_lv_ok", 2): ("STATIC", "=INCDEC"),
     ("hir_incdec_lv_ok", 3): ("LONG", "ty"),
     ("hir_incdec_lv_ok", 5): ("LONG", "ty"),
@@ -221,7 +221,7 @@ SITE = {
     ("hir_incdec_lv_ok", 12): ("INCDEC", "=LV"),
     ("hir_compound_val_ok", 2): ("COMPOUND", "=VAL"),
     ("hir_self_update_ok", 10): ("BITOP", "=SELFX"),
-    ("hir_agg_copy_rhs_ok", 3): ("AGGINIT", "=ASSIGN"),
+    ("hir_agg_copy_rhs_ok", 6): ("AGGINIT", "=ASSIGN"),
     ("hir_tree_ok", 1): ("STMT", "=NULL/DEPTH"),
     ("hir_tree_ok", 2): ("STMT", "=EMPTYBLOCK"),
     ("hir_tree_ok", 13): ("STMT", "=KIND"),
@@ -237,14 +237,14 @@ SITE = {
 TARRAY = {
     ("hir_expr_tree", 51): ("ARRMEMBER", "MEMBER"),
     ("hir_expr_tree", 35): ("ARRMEMBER", "INDEX2D"),
-    ("hir_decl_stmt_ok", 9): ("ARRDECL", "INIT"),
+    ("hir_decl_stmt_ok", 17): ("ARRDECL", "INIT"),
     ("hir_expr_tree", 14): ("ARRMEMBER", "DECAY"),
     ("hir_expr_tree", 33): ("ARRMEMBER", "DECAY"),
     ("hir_call_fast_ok", 13): ("ARRMEMBER", "DECAY"),
 }
 # (函数, return 序号) → 该 return 所在语句的原文（注释抹平、空白折叠）。--list-sites 生成，重对锚时整表替换。
 ANCHOR = {
-    ('hir_agg_copy_rhs_ok', 3): 'if(rhs->k!=N_VAR||!rhs->s) return 0;',
+    ('hir_agg_copy_rhs_ok', 6): 'if(rhs->k!=N_VAR||!rhs->s) return 0;',
     ('hir_assign_stmt_ok', 2): 'if(!mt||(!hir_scalar_word(mt)&&!type_is_rec_t(mt))) return 0;',
     ('hir_assign_stmt_ok', 5): 'if(as->l->l->k!=N_VAR) return 0;',
     ('hir_assign_stmt_ok', 6): 'if(!lv->adt||(type_kind(lv->adt)!=TY_STRUCT&&type_kind(lv->adt)!=TY_UNION)||!lv->spilled) return 0;',
@@ -271,9 +271,9 @@ ANCHOR = {
     ('hir_decl_stmt_ok', 3): 'if(type_is_volatile(v->adt)) return 0;',
     ('hir_decl_stmt_ok', 4): 'if(!hir_scalar_word(v->adt)&&!struct_of(v->adt)&&type_kind(v->adt)!=TY_ARRAY) return 0;',
     ('hir_decl_stmt_ok', 5): 'if(type_is_volatile(v->adt)) return 0;',
-    ('hir_decl_stmt_ok', 8): '} else return 0;',
-    ('hir_decl_stmt_ok', 9): 'if((!hir_scalar_word(v->adt) &&!(type_kind(v->adt)==TY_ARRAY&&ini->k==N_STR&&is_char_array_t(v->adt))) ||(ini-',
-    ('hir_decl_stmt_ok', 10): 'if(!hir_leaf_ok(ini)) return 0;',
+    ('hir_decl_stmt_ok', 16): '} else return 0;',
+    ('hir_decl_stmt_ok', 17): 'if((!hir_scalar_word(v->adt) &&!(type_kind(v->adt)==TY_ARRAY&&ini->k==N_STR&&is_char_array_t(v->adt))) ||(ini-',
+    ('hir_decl_stmt_ok', 18): 'if(!hir_leaf_ok(ini)) return 0;',
     ('hir_expr_tree', 8): 'if(type_is_complex_t(to)||(n->e&&type_is_complex_t(ast_node_ty(n->e))) ||(to&&type_kind(to)==TY_TINT2)||(ck!=H',
     ('hir_expr_tree', 14): 'if(lv->adt&&type_kind(lv->adt)==TY_ARRAY) return lv->is_static ? (lv->g&&type_base(lv->adt)&&(hir_arr_val_ok(t',
     ('hir_expr_tree', 15): 'return lv->is_static ? (lv->g&&!struct_of(lv->adt)&&hir_scalar_word(lv->adt)&&!type_is_volatile(lv->adt)) : (l',
@@ -998,7 +998,7 @@ RELAX_SLICES = collections.OrderedDict([
     ("S7", ["hir_expr_tree#64"]),                                          # 位运算与移位
     ("S8", ["hir_call_fast_ok#13.17", "hir_expr_tree#14.17", "hir_expr_tree#33.17", "hir_expr_tree#35.17",
             "hir_expr_tree#51.17"]),                                       # 数组型成员 / 二维下标（#39/#42 两个数组基址站点 EXTRA 没记类型，真变体实测 +93）
-    ("ARRINIT", ["hir_decl_stmt_ok#9.17"]),                                # 局部数组初始化（ARRDECL）：用户裁决后置，不属于 S8 落地范围
+    ("ARRINIT", ["hir_decl_stmt_ok#17.17"]),                                # 局部数组初始化（ARRDECL）：用户裁决后置，不属于 S8 落地范围
     ("S9", ["hir_assign_stmt_ok#8", "hir_assign_stmt_ok#18", "hir_assign_stmt_ok#23", "hir_compound_val_ok#2"]),  # 值位置复合赋值
     ("S10", ["hir_call_fast_ok#7", "hir_call_fast_ok#8", "hir_call_fast_ok#15.2"]),  # 调用杂项（不含无原型被调方 = UNKNOWN）
 ])
