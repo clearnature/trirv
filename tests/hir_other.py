@@ -200,9 +200,9 @@ MUT_VALUE = [
                 "            return bool_canon_value(v->adt,r);\n",
                 "            if(v->adt&&type_kind(v->adt)==TY_BITINT) bitint_canon_t(v->adt,r);\n"
                 "            return r;\n")]),
-    dict(tag="浮点真值分支丢弃 emit_ftruth（值变异）",
+    dict(tag="浮点真值条件分支方向反转（值变异）",
          subs=[("          int d=emit_ftruth(v, base);\n          emit_branch(\"BEQ\", d, ZERO, lbl);\n",
-                "          int d=emit_ftruth(v, base);\n          emit_branch(\"BEQ\", v, ZERO, lbl);\n")]),
+                "          int d=emit_ftruth(v, base);\n          emit_branch(\"BNE\", d, ZERO, lbl);\n")]),
     dict(tag="N_ADDR 嵌套成员地址偏移 +1（值变异）",
          subs=[("        int base=rwcopy(hr_emit_expr(n->a));\n        int off=n->u.slot;\n        if(off) addr_add_off(base,base,off);\n",
                 "        int base=rwcopy(hr_emit_expr(n->a));\n        int off=n->u.slot;\n        if(off) addr_add_off(base,base,off+1);\n")]),
