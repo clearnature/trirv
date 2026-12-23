@@ -14272,11 +14272,13 @@ static int hir_incdec_lv_ok(Node *lv){
         else {
             /* DEF-HIR-STALE-01（④）：局部结构体基址放行（H_FRAME 同形——addr_of 的
              * 局部结构体分支已镜像；全局基址口径不变）。 */
-            if(lv->l->k!=N_VAR) return 0;
-            { LocVar *b=findloc(lv->l->s);
-              if(b){ if(!b->adt||type_kind(b->adt)!=TY_STRUCT||!b->spilled) return 0; }
-              else { Global *g=global_find(lv->l->s);
-                     if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return 0; } }
+            if(lv->l->k!=N_VAR&&!(lv->l->k==N_MEMBER&&hir_dot_chain_ok(lv->l))) return 0;
+            if(lv->l->k==N_VAR){
+                { LocVar *b=findloc(lv->l->s);
+                  if(b){ if(!b->adt||type_kind(b->adt)!=TY_STRUCT||!b->spilled) return 0; }
+                  else { Global *g=global_find(lv->l->s);
+                         if(!g||!g->adt||type_kind(g->adt)!=TY_STRUCT) return 0; } }
+            }
         }
         return 1;
     }
