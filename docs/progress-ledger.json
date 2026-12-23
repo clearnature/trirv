@@ -6755,6 +6755,23 @@
   "heap_note": "W2.2-S18（2026-12-23，cc/cc.c 21,915→22,122 行 / sha16 d620d3aaec65c2ca；RFC-M4-05 条件绑定批复后）：28 个 FLOAT 目标（34−6 complex）全走既有 HIR 节点（0 新节点；H_CONST/H_FBIN/H_FUN/H_FCMP/H_CONV；6 complex 保持回退）；tests/hir_float.py 改前 32 PASS / 28 FAIL → 60/0，--red 4/0；B0 回退 119→91（旧 2401 函数内 28 翻转；全表含 5 个新助手 2406 函数 / IR 2315 = 96.2% / 回退 91）；hir_dual 1144/0、hir_general_c 237/0、cc_matrix 167/0、x1_preflight 513/513、routeb_golden 20/0、cpp_ir_dual 2095/0；diffid 输入53/基线接受52/目标52同0异/链接4/4/ASan·UBSan 0；L3 固定点 PASS（stage2≡stage1、电池 29/0×2；源码增长后旧默认 60e9 步在 stage2 耗尽 rc=124，实测 75e9 通过，tests/selfhost_l3.py、tests/selfhost_heap.py、tools/heap_phase_probe.py 默认步数调 75e9）；selfhost_heap 17/0 峰值 15,969,069 / 50,266,112 = 31.77%（+9,072 tryte；≤33% 硬约束通过）；unsafe_block_lock BASE-A2 PASS；selfhost_std_lock 217/0。",
   "s18_reclassified_float_fallbacks": "hir_dual 8 个旧浮点回退对照改判启用的判据（非设计性回退，S18 后由既有 HIR 支持）：cast_double_fallback=显式 (int)(double)5（H_CONV I2F/F2I）；ternary_double_fallback=三目结果仍为 int、仅臂内有显式 (int)(double)1（非浮点结果三目）；ternary_float_arm_cast_fallback=仅臂内显式 (int)0.0、结果 int；float_literal_zero_fallback=int 函数 return 0.0（return 路径 F2I）；global_double_fallback=全局 double 读 + 显式 (int)；member_double_fallback=指针成员 double 读 + 显式 (int)；ptrint_double_fallback=double 形参显式 (int)；member_dot_double_fallback=局部结构体点号 double 成员读 + 显式 (int)。共同判据：均为 S18 目标面（FLOAT 28）内的合法 C 浮点字面量/对象/显式整浮转换；S18 前回退是准入/发射未接浮点缺口，不是设计上禁止；6 个 _Complex 与裸浮点条件、浮点结果三目、浮点赋值等仍保持回退。改判证据：tests/hir_dual.py 8 例两轨 .trvo 逐字节相同且 VM/host 语义对拍通过（全组 1144/0）、tests/hir_float.py 60/0、--red 4/0。",
   "decision": "S18 按 RFC-M4-05 收口：28 目标全 IR 且两轨逐字节相同、6 complex 未误收；L3/hermetic 默认关未跑（按既有口径），未启动 W5.2/W5.3 或 S19；下一步 S19 AGGINIT 43。"
+ },
+ {
+  "batch": "W2.2-S19（2026-12-23）：AGGINIT 36 solo 接入既有 Typed-HIR（0 新节点/0 新辅助；声明拷贝 N_DEREF/N_INDEX、拷贝赋值 RHS N_DEREF/N_INDEX、初始化列表浮点→_Bool、聚合体三目声明；排除 5 个复合字面量 + cc/cc.c:main + 90_reject_complex）",
+  "commit": "765fdf0（红锁 tests/hir_agginit.py）；4e0910f（实现、tests/hir_dual.py 改判、tests/hir_survey_tool.py 阈值、tools/hir_fallback_survey.py 锚点）；本笔（结果/文档/账本收口）",
+  "src_sha256_16": "ff2b7096ce4e3ad0",
+  "lines": 22199,
+  "ratchet": {
+   "ty_decl": 15,
+   "bridge": 0,
+   "ty_helper": 8,
+   "ty_strcmp": 0,
+   "ty_strchr": 15
+  },
+  "heap_peak_tryte": 16007094,
+  "heap_note": "W2.2-S19（2026-12-23，cc/cc.c 22,122→22,199 行（+77）、sha16 ff2b7096ce4e3ad0）：36 个 solo 真 AGGINIT 全翻转（HIRFN=1；0 新节点、0 新辅助函数；不改 cc/hir.h、cc/hir.c、HIR 文本/ABI、legacy 语义）；tests/hir_agginit.py 改前 28 PASS / 45 FAIL → 落地 73/0，--red 4/0（准入退回 B 红 + H_S_COPY 整块长度置 0 A 红）；全表 probe 2,406 函数 / IR 2,351 = 97.7% / 回退 55（S18 91 − 36）；排除钉 7/7 保持 HIRFN=0（5 复合字面量、cc/cc.c:main、90_reject_complex）；hir_dual 1144/0（agg_assign_deref_rhs_fallback 1 例由回退改判启用，两轨 .trvo 逐字节相同）、hir_general_c 237/0（文件 131 / 模式0可编 117 / 两轨逐字节相同 117 / HIRFB 0；cc/cc.c 两轨字节同）、hir_survey_tool 20/0（小扫掠 1,389 函数 / IR 1,348 / 回退 41 / 21 拒绝点；锚点已更新）、hir_float 60/0、hir_local_init 98/0、hir_agg_array 77/0、hir_fallback 439/0、cc_matrix 167/0、cc_type_unit 16/0（495 项）、cc_vmt_param 36/0、hir_member_chain 84/0、hir_arr_member 96/0、hir_arr_2d 120/0、hir_static_local 98/0、hir_incdec_mem 91/0、hir_cmpnd_bitop 186/0、hir_str_literal 132/0、hir_word_scalar 806/0、hir_variadic_call 157/0；diffid 输入 53 / 基线接受 52（拒 declit_whitebox.c）/ 目标文件相同 52 不同 0 / 最终链接 4/4 / ASan·UBSan 0（自编译输入 1,260,137 B sha256 7fb5bdd11f604ab8…）；L3 固定点 PASS（stage2≡stage1 + 电池 29/0×2；默认 75e9，hermetic 未跑）；selfhost_heap --tag s19 17/0 峰值 16,007,094 / 50,266,112 = 31.84%（较 S18 +38,025 tryte / +0.08 点；≤33% 硬约束、距 48% 停线余 16.16 点；解析完成 15,298,308 = 30.43%）；heap_phase_probe --steps 75000000000 --tag s19：60,319,834,098 步 / 547.14 s / 110.25 MIPS（并行三 VM 时测）/ halted=1，75e9 余量 14,680,165,902 步（19.57%），未触 100e9 评审线；阶段 brk 峰值 32,784,310 − base 16,777,216 = 16,007,094 = 31.84%，大请求站点 15 / 事件 96 / grew 47 / 合计 12,784,527 tryte / maxhole 710,694，无新增悬崖站点；selfhost_std_lock 217/0、unsafe_block_lock BASE-A2 31/0。",
+  "s19_reclassified_agginit_fallbacks": "hir_dual 1 个聚合体回退对照改判启用的判据（非设计性回退，S19 支持面内）：agg_assign_deref_rhs_fallback = `struct S q; q = *p;`（解引用聚合体右值，不是局部结构体变量）。S19 前回退属准入限制；S19 后 hir_agg_copy_rhs_ok 收 N_DEREF/N_INDEX，H_S_COPY 源地址镜像 addr_of(N_DEREF)（rwcopy(指针值)），两轨 .trvo 逐字节相同且 VM/host 语义通过（hir_dual 全组 1144/0，tests/hir_agginit.py 73/0）。5 个复合字面量函数仍归 COMPLIT/S22，不在此改判。",
+  "decision": "S19 按用户批准 36 solo 收口：36/36 无设计性回退；0 新节点/0 新辅助函数、不改 cc/hir.h/cc/hir.c；5 复合字面量归 S22（COMPLIT 13）、cc/cc.c:main 归 S20（STATIC 15）、90_reject_complex 留 _Complex 边界；不启动 W5.2/W5.3 或 S20；下一步 S20 STATIC 15、S21 STMT 9、S22 COMPLIT 13、S23 VOLATILE 4、S24 VARARG 4、S25 INCDEC 1、S26 OTHER 13、S27 gate 6。"
  }
  ]
 }

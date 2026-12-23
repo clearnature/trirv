@@ -117,3 +117,11 @@ AGGINIT 事件是 `N_COMPOUND` 作声明初始化器（如 `struct P p = (struct
 **类 4′ · 聚合体三目声明初始化（1 函数）**：`tests/matrix/cond_expr.c:sh_struct_value`（`struct S z = c ? x : y;`；C11 6.5.15 同型聚合体条件表达式合法）。
 **逐个核对结论**：36 个函数全部为上述合法 C 形态，36/36 无设计性回退；`90_reject_complex`（`_Complex` 边界）、
 5 个复合字面量函数（另 COMPLIT，S22）、`cc/cc.c:main`（另 STATIC，S20）按批准范围排除。S19 目标保持 **36**。
+
+## 七、S19 落地结果（2026-12-23；红锁 `765fdf0` / 实现 `4e0910f`）
+
+36 个 solo 目标全部 HIRFN=1；`tests/hir_agginit.py` 改前 **28 PASS / 45 FAIL** → 落地 **73 / 0**，
+`--red` 4/0。全表 **2406 函数 / IR 2351 = 97.7% / 回退 55**（S18 91 − 36）；7 个排除钉全保持
+HIRFN=0。**0 新节点 / 0 新辅助函数**，不改 `cc/hir.h`/`cc/hir.c`、不触发 RFC-M4-07。实测门禁、
+堆峰值与 L3 步数见 [`w22-remaining-reorder.md`](w22-remaining-reorder.md) §6 与
+`docs/progress-ledger.json` 末条。

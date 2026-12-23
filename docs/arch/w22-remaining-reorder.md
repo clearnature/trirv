@@ -151,3 +151,34 @@ S19 后预期回退 **91→55**，覆盖 **2351/2406 = 97.7%**（以实测为准
   S18 的 `hir_dual` 8 个旧浮点回退对照改判启用均属 S18 支持面（非设计性回退），逐例判据已记入账本
   `s18_reclassified_float_fallbacks`；S19-0 只读盘点见 [`s19-agginit-recon.md`](s19-agginit-recon.md)
   （36 solo 真 AGGINIT + 5 COMPLIT 重叠 + 1 STATIC 重叠 + 1 `_Complex` 边界；等确认口径后开红锁）。
+
+## 6. S19 落地记录（2026-12-23；红锁 `765fdf0` / 实现 `4e0910f`）
+
+- **范围与结果**：按用户批准只做 36 个 solo 真 AGGINIT（0 新节点、0 新辅助函数；不改
+  `cc/hir.h`/`cc/hir.c`、不改 HIR 文本/ABI/legacy 语义）：
+  · 聚合体拷贝赋值 RHS `N_INDEX`/`N_DEREF`（`H_S_COPY` + `H_INDEX`/`H_BIN -2` 地址镜像 `addr_of`）；
+  · 聚合体声明拷贝源 `N_DEREF`/`N_INDEX`（`H_S_COPY` 的 `u.slot=1` 私有声明标记：镜像 legacy
+    `N_DECL` 先源后目标、无结果临时）；
+  · 初始化列表叶子浮点→`_Bool`（`H_CONV TRUTH` marker=1，镜像 `gen_init_at` 后置水位）；
+  · 聚合体三目声明（复用 `N_IF`/`H_BIN -1`）。
+  排除保持 HIRFN=0：5 个复合字面量（另 COMPLIT，S22）、`cc/cc.c:main`（另 STATIC，S20）、
+  `90_reject_complex.c:main`（`_Complex` 边界）。`tests/hir_agginit.py` 改前 **28 PASS / 45 FAIL**
+  （36 目标 + 9 形态 B 段必红）→ 落地 **73 / 0**；`--red` 4/0（准入退回 B 红；`H_S_COPY` 整块长度
+  置 0 A 红）。
+- **覆盖复测**：全表 **2406 函数 / IR 2351 = 97.7% / 回退 55**（S18 91 − 36；36 目标全翻，0 新
+  助手、分母不变）；`hir_dual` **1144/0**（`agg_assign_deref_rhs_fallback` 1 例改判启用，两轨逐字节
+  相同；≤5 停止线内）、`hir_general_c` **237/0**（文件 131 / 模式0可编 117 / 两轨逐字节相同 117 /
+  HIRFB 0；`cc/cc.c` 两轨字节同）、`hir_survey_tool` **20/0**（小扫掠 1389 函数 / IR 1348 / 回退 41 /
+  拒绝点 21；锚点与 MIN 阈值同步）、`hir_float` 60/0、`hir_local_init` 98/0、`hir_agg_array` 77/0、
+  `hir_fallback` 439/0、`cc_matrix` 167/0、`cc_type_unit` 16/0（495 项）。
+- **四道门 / 实测**：`diffid` 输入 53 / 基线接受 52（拒 `declit_whitebox.c`）/ 目标文件相同 52 /
+  不同 0 / 最终链接接受 4，相同 4 / 不同 0 / ASan·UBSan 0（自编译输入 1,260,137 B sha256
+  `7fb5bdd11f604ab8…`）；`L3` 固定点 PASS（stage2≡stage1 + 电池 29/0×2；默认 75e9；hermetic 默认关
+  未跑）；`selfhost_heap --tag s19` 17/0 峰值 **16,007,094 / 50,266,112 = 31.84%**（较 S18 +38,025 tryte /
+  +0.08 点；≤33% 硬约束；解析完成 15,298,308 = 30.43%）；`heap_phase_probe --steps 75000000000 --tag s19`
+  完成：**60,319,834,098 步 / 547.14 s / 110.25 MIPS**（并行三 VM 时测）/ halted=1，75e9 余量
+  14,680,165,902 步（19.57%），未触 100e9 评审线；阶段 brk 峰值 32,784,310 − base 16,777,216 =
+  16,007,094 = 31.84%，大请求站点 15 / 事件 96 / grew 47 / 合计 12,784,527 tryte / maxhole 710,694，
+  无新增悬崖站点；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0。
+- **下一步**：按队列 S20 STATIC 15 → S21 STMT 9 → S22 COMPLIT 13 → S23 VOLATILE 4 → S24 VARARG 4 →
+  S25 INCDEC 1 → S26/OTHER 13 → S27 gate 6；Stop B 前收口；不启动 W5.2/W5.3；`RFC-M4-07` 未触发。
