@@ -1703,6 +1703,13 @@ def main():
           "mode0 rc=%r %s | mode1 rc=%r %s" % (r0.returncode, (r0.stderr or "")[-80:],
                                               rb.returncode, (rb.stderr or "")[-80:]))
 
+    # 私有编码唯一权威表约束锁（不计入历史 PASS 行数；见 tests/_hir_private_lock.py）
+    from _hir_private_lock import problems as _hir_private_problems
+    _hp = _hir_private_problems()
+    if _hp:
+        print("FAIL 私有编码唯一权威表约束锁：" + "; ".join(_hp))
+        return 1
+
     passed = sum(rows)
     print("cpp_ir_dual lock (X1-T0b RFC-M4-02): RESULT PASS %d / FAIL %d" % (passed, len(rows) - passed))
     return 0 if passed == len(rows) else 1

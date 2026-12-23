@@ -493,3 +493,20 @@ S19 后全表 2,406 函数 / IR 2,351（97.7%）/ 回退 **55**（准入 51 + �
 - **验证**：`selfhost_heap --tag s29_day1_comment` 17/0 峰值 14,984,136=29.81%（+27 tryte）；
   diffid 53/52/0 + 链接 4/4 + ASan·UBSan 0；unsafe_block_lock --red 33/0；std_lock 217/0；
   L3 固定点 PASS（Day1 注释后复跑 `tmp/w24/s29_day1_l3.log`）；full_gate 前序 `ffc3be3` 296/296 PASS。
+
+## 18. W4.1c-1/2/3 已落与统一视图只读盘点（2026-12-24）
+
+- **已落**：W4.1c-1 `caa4442`（OFF_CHK 16→32 + 标签哈希 0.7→0.75，heap 29.81%→29.45%）；
+  W4.1c-2/3 `ddb1548`（atom 名块池 8192 + 3-tryte base-243 索引，heap →**28.33%**，
+  14,240,493；距 ≤28% 差 165,982/0.33 点；隔离全量 298/298 PASS 2782.6s；分母 2,420→2,423）。
+  W4.1c-4 试验按统一视图决策撤回，未落盘。
+- **Day1–2 只读统一视图**：[`memory-table-registry.md`](memory-table-registry.md)（表/生命周期/
+  T_peak 同时 live/空洞窗口/第6行 legacy0.96；固定 W4.1b 代码哈希 **`ffc3be3`**，初版 `4774957`，
+  `f4f62d7` 为文档收口非代码）、[`heap-phase-probe-trace-design.md`](heap-phase-probe-trace-design.md)
+  （Phase Arena 分阶段非统一物理 arena；`(live, high_water, frag_gap)` 三元组 + 轻量 trace +
+  离线重放器设计，实现在 W4.1c 后/W4.1d）、[`hir-private-conventions.md`](hir-private-conventions.md)
+  原地升级为唯一权威表（生产者/消费者/边界/断言列；`cc/hir.h` 单行指向；hir_dual/cpp_ir_dual
+  约束锁）。
+- **归属**：S28 enum-VLA = `parser × sema` 符号表视图不一致，归 **W5.3 / Phase2 后**，不塞 W5.2。
+- **决策预置**：**硬卡 28.00%**；不含 token 备选的主项不达 28%（当前 28.33%，token T_peak=0）；
+  W4.1d Phase Arena/离线重放先找 0.33 点；legacy 0.963 不标「不做」，留 W5.3 清理批保险。

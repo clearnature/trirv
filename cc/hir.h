@@ -294,6 +294,7 @@ int hir_selftest(void);
  * ICMP 取 EQ/NE/LT/LE/GT/GE；UN 取 NEG/NOT/LNOT；CONV 取 NONE/EXT/TRUNC/I2F/F2I/TRUTH/
  * PTRINT；LOOP 取 WHILE/DO；其余为整数（0/1/2/-1/-2）。val 是带符号 64 位十进制
  * （CONST 的值、H_SYM 的加数；HirWord 符号单列，装载时拆符号位）；slot 不适用时写 -1。
+ * 私有编码唯一权威表：docs/arch/hir-private-conventions.md（冻结值/生产者/消费者/边界/断言）。
  * 私有编码（与 C 前端 hir_tree_lower 一致，仅借用既有字段/枚举，不扩节点）：
  *   H_S_STORE.sub=1   地址来自解引用值（否则按局部/全局/成员地址分支）
  *   H_S_STORE.sub=2   C 前端本地初始化：直落绝对帧偏移标量存（u.slot=偏移，ty=元素类型）

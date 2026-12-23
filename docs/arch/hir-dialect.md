@@ -88,7 +88,7 @@ int hir_verify_dialect_rust(const HirFunction *fn, HirDiag *dg);
 
 > 依据 2026-12-23 用户核账修正：以下均为 `cc/cc.c` 内部借用既有 `HirNode` 字段/枚举的私有编码，
 > **不是**本页的方言字段（`dialect`）或 HIR 公共节点语义；完整表见
-> [`hir-private-conventions.md`](hir-private-conventions.md)。W5.2 统一词法/预处理/诊断层与
+> [`hir-private-conventions.md`](hir-private-conventions.md)（2026-12-24 原地升级为**唯一权威表**，含生产者/消费者/边界/断言列）。W5.2 统一词法/预处理/诊断层与
 > W5.3 合并 sema/parser 模式分派**不得复用**这些值；需要同类语义必须走规范扩展/RFC，不得把私有
 > 编码当公共契约。本次只补文档登记，不改 `cc/hir.h`/`cc/hir.c`/`cc/cc.c`（避免影响堆与自举）。
 

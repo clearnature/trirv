@@ -1056,6 +1056,13 @@ def main():
             check("S corpus %s 两轨一致" % os.path.basename(f), False, rcs)
     check("S corpus 扫掠 %d 个输入、两轨 0 差异" % nfiles, ndiff == 0, "%d 差异" % ndiff)
 
+    # 私有编码唯一权威表约束锁（不计入历史 PASS 行数；见 tests/_hir_private_lock.py）
+    from _hir_private_lock import problems as _hir_private_problems
+    _hp = _hir_private_problems()
+    if _hp:
+        print("FAIL 私有编码唯一权威表约束锁：" + "; ".join(_hp))
+        return 1
+
     passed = sum(rows)
     print("hir dual-track lock: RESULT PASS %d / FAIL %d" % (passed, len(rows) - passed))
     return 0 if passed == len(rows) else 1

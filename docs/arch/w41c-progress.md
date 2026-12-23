@@ -1,6 +1,6 @@
 # W4.1c 分步实现记录（2026-12-24）
 
-状态：**进行中（主路径）**。目标：从 29.81%（14,984,136）压到 **≤28%**（14,074,511）
+状态：**W4.1c-2/3 已落（28.33%）；W4.1c 后续暂停待统一视图裁决**。目标：从 29.81%（14,984,136）压到 **≤28%**（14,074,511）
 （需再释放 909,625 tryte / 1.81 点）。W4.1c 每步：红锁先 → 实现 → 实测 heap 入账 →
 diffid 0 → L3 固定点 → 定向锁（hir_dual/hir_general_c/std_lock/BASE-A2/unsafe/selfhost_build）；
 隔离全量每 2–3 步跑一次。Phase 2/3 不单独执行（0.96 点且阻断），留待 W5.3 后清理批。
@@ -60,4 +60,17 @@ diffid 0 → L3 固定点 → 定向锁（hir_dual/hir_general_c/std_lock/BASE-A
   （`tmp/w24/s31_w41c23_l3.log`）；`hir_dual` 1144/0、`hir_general_c` 237/0、`selfhost_build` PASS；
   `unsafe_block_lock --red` 33/0（351/353）；`w41c_atom_names --red` 5/0、`w41b --red` 10/0、
   `w41red` 5/0、`w51b` 6/0、`cc_relax` 80/0、`selfhost_std_lock` 217/0。隔离全量按 2 步节点
-  本轮补跑（298 套，worktree 结果待回填）。
+  本轮补跑（298 套，结果见下）。
+- **隔离全量 @ddb1548**：**298/298 PASS**，2782.6 s（`tmp/w24/s31_w41c23_full.log`）。
+  并发压测下 W4.1 首跑 TIMEOUT（套件本身受并行负载），harness 串行重试 548.98s PASS；
+  末表 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS。已推 `origin/cpp-frontend`。
+
+## W4.1c-4 试验与统一视图停点（2026-12-24 Day1–2）
+
+- W4.1c-4（哈希槽 3-tryte 压缩）曾实现并本地测试后，按用户「统一视图」决策**撤回**
+  （`cc/cc.c` 回到 `ddb1548` 干净态，无未提交改动）；不落盘、不推送。
+- Day1–2 只读盘点：见 [`memory-table-registry.md`](memory-table-registry.md)、
+  [`heap-phase-probe-trace-design.md`](heap-phase-probe-trace-design.md)、
+  [`hir-private-conventions.md`](hir-private-conventions.md) 原地升级；当前 **28.33%**（距
+  ≤28% 差 165,982 tryte / 0.33 点），W4.1c 后续**暂停待裁决**。
+
