@@ -73,3 +73,12 @@
 - S20-5 隔离全量（worktree `tmp/routeb/step10/s20 @ c21edeb`，`--jobs 4`）：**289/289 PASS**，990.3 s
   （L3 573.75 s、selfhost_heap 551.34 s、W4.1 544.73 s），0 FAIL/XFAIL/XPASS/TIMEOUT/MISS；日志
   `tmp/w24/s20_full.log`。
+
+## 七、S21 实测记录（2026-12-23）
+
+- 源码：`cc/cc.c` 22,231 → **22,254 行**（+23 行，+0.10%）；sha16 `b939a66cbc9d2b8e`；默认 `-m` 保持 **75e9**。
+- `heap_phase_probe --steps 75000000000 --tag s21`（`tmp/heap_phase_s21/probe.log`）：实测 **61,788,234,443 步**，
+  564.47 s，109.46 MIPS（并行 VM 时测），`halted=1`；75e9 余量 **13,211,765,557 步（17.62%）**，较 S20
+  +747,310,999 步（+1.22%），未触 100e9 评审线。
+- `selfhost_l3.py` 固定点 PASS（stage2≡stage1 + 电池 29/0×2，hermetic 未跑）；`selfhost_heap --tag s21`
+  17/0 峰值 **16,155,072 / 50,266,112 = 32.14%**（解析 15,635,331 = 31.11%，距 33% 线余 432,744 tryte）。

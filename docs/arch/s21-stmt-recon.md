@@ -68,3 +68,24 @@
 S21-2 红锁 `tests/hir_stmt.py`（9 目标 HIRFN 钉 + 形态矩阵 8 格 + `--red` 准入/降低/值变异），基线应
 9 目标 + 8 形态全红、A 段绿；S21-3 实现并复测全表（预期回退 39）、survey 锚点/阈值、`hir_dual`/
 `hir_general_c`；S21-4 diffid/L3/heap/phase/std_lock + 账本；S21-5 隔离全量 289 套 + 推送。
+
+## 六、S21 落地结果（2026-12-23；红锁 `c4a4b82` / 实现 `c874254`）
+
+- **9/9 翻转**：`tests/hir_stmt.py` 改前 **11 PASS / 17 FAIL** → 落地 **28 / 0**；`--red` **6 / 0**（准入/降低 B 红 +
+  跳转漏发/重复发 A 红）。`cc/cc.c` 22,231→22,254 行（+23），sha16 `b939a66cbc9d2b8e`；0 新节点/0 新 sub/
+  0 `cc/hir.c` 改动（复用既有 `H_S_GOTO`/`H_S_TAG`；标签为 `H_S_SEQ` 链叶节点 `b=NULL`，发射/结构校验
+  支持可选 `b` 链）。
+- **覆盖复测**：全表 **2,406 函数 / IR 2,367 = 98.4% / 回退 39**（48−9）；`hir_general_c` **237/0**（131 文件 /
+  模式0可编 117 / 两轨逐字节相同 117 / HIRFB 0）、`hir_dual` **1144/0**（0 改判）、`hir_survey_tool` **20/0**
+  （小扫掠 1,389 / IR 1,353 / 回退 36 / 19 拒绝点；MIN_FALLBACK 31 / MIN_SITES 16）、`hir_agginit` 72/0、
+  `hir_static` 25/0、`hir_float` 60/0、`hir_local_init` 98/0、`hir_fallback` 439/0、`cc_matrix` 167/0、
+  `cc_type_unit` 16/0、`hir_word_scalar` 806/0、`hir_cond_unsigned` 608/0、`hir_arr_2d` 120/0、`hir_str_literal` 132/0。
+- **四道门 / 实测**：`diffid` 输入 53 / 基线接受 52（拒 `declit_whitebox.c`）/ 目标相同 52 不同 0 / 最终链接
+  4/4 / ASan·UBSan 0（自编译输入 1,263,629 B sha256 `9fb9676277b0f23a…`）；`L3` 固定点 PASS（stage2≡stage1 +
+  电池 29/0×2；hermetic 未跑）；`selfhost_heap --tag s21` 17/0 峰值 **16,155,072 / 50,266,112 = 32.14%**
+  （较 S20 +62,802 tryte / +0.12 点；≤33% 余 432,744 tryte / 0.86 点；解析完成 15,635,331 = 31.11%）；
+  `heap_phase_probe --steps 75000000000 --tag s21` **61,788,234,443 步 / 564.47 s / 109.46 MIPS** / halted=1，
+  75e9 余量 13,211,765,557 步（17.62%），较 S20 +747,310,999 步（+1.22%），未触 100e9；阶段 brk 峰值
+  32,932,252 − 16,777,216 = 16,155,036（32.14%），大请求 15 站点 / 96 事件 / grew 43 / 合计 12,140,955 /
+  maxhole 519,849，无新增悬崖；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0、`test_script_paths`
+  18/0、`hir_default_gate` 13/0。

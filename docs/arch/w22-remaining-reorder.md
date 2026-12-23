@@ -244,3 +244,29 @@ S19 后全表 2,406 函数 / IR 2,351（97.7%）/ 回退 **55**（准入 51 + �
 - **隔离全量（S20-5）**：worktree `tmp/routeb/step10/s20 @ c21edeb`（`--jobs 4`）**289/289 PASS**，990.3 s，0 FAIL/XFAIL/XPASS/TIMEOUT/MISS（日志 `tmp/w24/s20_full.log`；worktree 自举堆峰值 16,052,733 = 31.94%；主树 `--tag s20` 实测 16,092,270 = 32.01%）。
 - **下一步**：S21 STMT 9（B0 9 个 `hir_tree_ok#13`；S21-0 先盘点是否更少/复合类）；S22 9；S23 5；S24 4；
   S25 1；S26 7；S28 enum-VLA 6；`_Complex` 7 永久边界；不启动 W5.2/W5.3。
+
+## 8. S21 落地记录（2026-12-23；红锁 `c4a4b82` / 实现 `c874254`）
+
+- **范围与结果**：STMT 9 目标（3 个 `parse_suffixes` TU 副本 + `rl_fc`/`pp_process`/`parse_decl`/
+  `parse_decl_simple_adt`/`struct_def_semi`/`parse_program`）全翻（HIRFN=1）；0 新节点/0 新私有 sub/
+  0 `cc/hir.c` 改动；复用既有 `H_S_GOTO`/`H_S_TAG`（标签为 `H_S_SEQ` 链叶节点 `b=NULL`，发射/结构校验
+  支持可选 `b` 链）。`cc/cc.c` 22,231→22,254 行（+23），sha16 `b939a66cbc9d2b8e`。`tests/hir_stmt.py`
+  改前 **11 PASS / 17 FAIL** → 落地 **28/0**；`--red` **6/0**（准入/降低 B 红 + 跳转漏发/重发 A 红）。
+- **覆盖复测**：全表 **2,406 函数 / IR 2,367 = 98.4% / 回退 39**（剩余 = enum-VLA 6 + S22 COMPLIT 9 +
+  S23 VOLATILE 5 + S24 VARARG 4 + S25 INCDEC 1 + S26 OTHER 7 + `_Complex` 7）；`hir_general_c` 237/0
+  （131 文件 / 模式0可编 117 / 两轨逐字节相同 117 / HIRFB 0）、`hir_dual` 1144/0（0 改判）、`hir_survey_tool`
+  20/0（小扫掠 1,389 / IR 1,353 / 回退 36 / 19 拒绝点；MIN 31/16）、`hir_agginit` 72/0、`hir_static` 25/0、
+  `hir_float` 60/0、`hir_local_init` 98/0、`hir_agg_array` 77/0、`hir_fallback` 439/0、`cc_matrix` 167/0、
+  `cc_type_unit` 16/0、`cc_vmt_param` 36/0、`hir_word_scalar` 806/0、`hir_cond_unsigned` 608/0、
+  `hir_arr_2d` 120/0、`hir_str_literal` 132/0、`hir_cmpnd_bitop` 186/0、`hir_variadic_call` 157/0、
+  `hir_implicit_call` 112/0、`hir_ptrarith` 273/0、`hir_char_cast` 106/0、`hir_arr_member` 96/0。
+- **门禁 / 实测**：`diffid` 53/基线 52（拒 `declit_whitebox.c`）/目标 52 同 0 异/链接 4 同 4/ASan·UBSan 0
+  （自编译输入 1,263,629 B sha256 `9fb9676277b0f23a…`）；`L3` 固定点 PASS（stage2≡stage1 + 电池 29/0×2；
+  hermetic 未跑）；`selfhost_heap --tag s21` 17/0 峰值 **16,155,072 / 50,266,112 = 32.14%**（较 S20
+  +62,802 tryte / +0.12 点；≤33% 余 432,744 / 0.86 点；解析 15,635,331 = 31.11%）；`heap_phase_probe
+  --steps 75000000000 --tag s21` **61,788,234,443 步 / 564.47 s / 109.46 MIPS** / halted=1，75e9 余
+  13,211,765,557 步（17.62%），较 S20 +747,310,999（+1.22%），未触 100e9；阶段 brk 峰值 32,932,252 −
+  base 16,777,216 = 16,155,036（32.14%），大请求 15 / 96 / grew 43 / 合计 12,140,955 / maxhole 519,849，
+  无新增悬崖；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0、`test_script_paths` 18/0、
+  `hir_default_gate` 13/0。
+- **下一步**：S22 COMPLIT 9（先 S22-0 盘点；若表达式级临时物化需新 HIR 节点，按 RFC-M4-07 硬停机评估/回滚）。

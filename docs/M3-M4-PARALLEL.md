@@ -1011,3 +1011,16 @@ S20 = **7 个真 static（含 `cc/cc.c:main`）**；`_Complex` 1 永久边界、
 `main` 纳入成功、无 add_label 台阶。S20-5 隔离全量（worktree `tmp/routeb/step10/s20 @ c21edeb`，`--jobs 4`）
 **289/289 PASS**，990.3 s，0 FAIL/XFAIL/XPASS/TIMEOUT/MISS（日志 `tmp/w24/s20_full.log`）。下一步 S21 STMT 9（先 S21-0 盘点）→ S22 9 → S23 5 → S24 4 →
 S25 1 → S26 7 → S28 enum-VLA 6。
+
+
+**W2.2-S21 落地记录（2026-12-23；红锁 `c4a4b82` / 实现 `c874254`）**：STMT 9（goto/具名标签）全翻（HIRFN=1；
+0 新节点/0 新私有 sub/0 `cc/hir.c`；复用既有 `H_S_GOTO`/`H_S_TAG`；`cc/cc.c` 22,231→22,254 行，sha16
+`b939a66cbc9d2b8e`）。`tests/hir_stmt.py` 改前 11 PASS / 17 FAIL → 落地 28/0，`--red` 6/0；全表 **2,406 函数 /
+IR 2,367 = 98.4% / 回退 39**（48−9）；`hir_general_c` 237/0、`hir_dual` 1144/0、`hir_survey_tool` 20/0
+（小扫掠 1,389 / IR 1,353 / 回退 36 / 19；MIN 31/16）。门禁：diffid 53/52/52 同 0 异/4/4/ASan·UBSan 0；
+L3 固定点 PASS（75e9）；`selfhost_heap --tag s21` 17/0 峰值 **16,155,072 = 32.14%**（+62,802 tryte / +0.12 点；
+≤33% 余 432,744 / 0.86 点）；`heap_phase_probe --steps 75000000000 --tag s21` **61,788,234,443 步 / 564.47 s /
+109.46 MIPS**（75e9 余 13,211,765,557 = 17.62%，未触 100e9）；大请求 15/96/grew 43/合计 12,140,955 /
+maxhole 519,849，无新增悬崖；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0、`test_script_paths`
+18/0、`hir_default_gate` 13/0。下一步 S22 COMPLIT 9（先 S22-0 盘点；若需新 HIR 节点按 RFC-M4-07 硬停机评估/回滚）
+→ S23 5 → S24 4 → S25 1 → S26 7 → S28 enum-VLA 6。
