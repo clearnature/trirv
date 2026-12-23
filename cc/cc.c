@@ -14418,7 +14418,7 @@ static int hir_tree_ok(Node *st, int depth){
         if(!hir_cond_tree_ok(st->cond)) return 0;
         return hir_tree_ok(st->stmt,depth+1);
     }
-    if(st->k==N_BREAK||st->k==N_CONT) return 1;
+    if(st->k==N_BREAK||st->k==N_CONT||st->k==N_LABEL||st->k==N_GOTO) return 1;
     if(st->k==N_FOR){
         int save=CG.CUR_SCOPE, ok=1;
         if(st->scope) CG.CUR_SCOPE=st->scope;
@@ -15073,6 +15073,16 @@ static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
     }
     if(st->k==N_BREAK) return hir_stmt(hc,H_S_BREAK,NULL,NULL,NULL);
     if(st->k==N_CONT) return hir_stmt(hc,H_S_CONTINUE,NULL,NULL,NULL);
+    if(st->k==N_LABEL){
+        HirNode *g=hir_stmt(hc,H_S_TAG,NULL,NULL,NULL);
+        if(g) g->u.sym=arena_strdup(&hc->pool,st->s);
+        return g;
+    }
+    if(st->k==N_GOTO){
+        HirNode *g=hir_stmt(hc,H_S_GOTO,NULL,NULL,NULL);
+        if(g) g->u.sym=arena_strdup(&hc->pool,st->s);
+        return g;
+    }
     return NULL;
 }
 
@@ -16031,6 +16041,15 @@ static int hr_emit_expr(HirNode *n){
             hr_brtrue(n->a,start);
             lbl(end);
         }
+        return 0;
+    }
+    if(n->op==H_S_GOTO){
+        emit_jal(ZERO,n->u.sym); ngtlbl(CG.GOTOG,n->u.sym);
+        return 0;
+    }
+    if(n->op==H_S_TAG){
+        lbl(n->u.sym); ngtlbl(CG.GOTOL,n->u.sym);
+        if(n->b){ CG.TDN=0; hr_emit_expr(n->b); CG.TDN=0; }
         return 0;
     }
     if(n->op==H_S_BREAK||n->op==H_S_CONTINUE){
@@ -17047,6 +17066,10 @@ static int hr_tree_struct_bad(HirNode *n){
         return n->a!=NULL||(n->b?hr_tree_struct_bad(n->b):0);
     if(n->op==H_S_BREAK||n->op==H_S_CONTINUE)
         return n->a!=NULL||n->b!=NULL||n->c!=NULL;
+    if(n->op==H_S_GOTO)
+        return !n->u.sym||!*n->u.sym||n->a!=NULL||n->b!=NULL||n->c!=NULL;
+    if(n->op==H_S_TAG)
+        return !n->u.sym||!*n->u.sym||n->a!=NULL||n->c!=NULL||(n->b?hr_tree_struct_bad(n->b):0);
     if(n->op==H_S_RETURN)
         return (n->a?hr_val_struct_bad(n->a):0)||n->b!=NULL||n->c!=NULL;
     if(n->op==H_S_STORE||n->op==H_S_COPY)
