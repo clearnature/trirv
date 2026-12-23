@@ -7065,6 +7065,22 @@
    "heap_peak_tryte": 14803911,
    "heap_note": "W4.1c-1（2026-12-24，cc/cc.c 22,507 行（+5；bytes 1,223,591）、sha16 5206cb3e519a4846）：0 新函数/0 新 HIR 节点/0 私编码/不改 cc/hir.c；① OFF_CHK 16→32（write_trv2 chk 166,815→~83.4k，消 end +166,833）；② 标签哈希阈值 lh_build/lh_put 0.7→0.75（NLAB=23,150 保持 32,768 槽不扩 65,536）；红锁 tests/w41c_offchk_lh.py（常态 4/0，--red 3 变异；改前 --red 0/4 红），登记全量清单 296→297。实测：selfhost_heap --tag w41c1 17/0 峰值 14,803,911=29.45%（parsed 14,767,011；相对 Day1 基线 14,984,136 释放 180,225 tryte/0.359 点；距≤28% 还差 729,400/1.45 点）。门禁：diffid 53/52/0+链接4/4+ASan0（自编译 1,280,455 B sha bf4c3acc…；tmp/w24/s30_w41c1_diffid.log）；selfhost_l3 固定点 PASS（tmp/w24/s30_w41c1_l3.log）；hir_dual 1144/0、hir_general_c 237/0、selfhost_build PASS、unsafe_block_lock --red 33/0（351/353）、w41b 10/0、w41red 5/0、w51b 6/0、cc_relax 80/0、std_lock 217/0。隔离全量按每2–3步计划留待 W4.1c-2/3 后统一跑；未宣称全量。",
    "decision": "W4.1c-1 达成 ≤29.5% 目标（29.45%）；继续 W4.1c-2/3（3-tryte 索引 + atom 名块池，组合预计再 1.2–1.4 点）至 ≤28%；Phase2/3 不单独执行。"
+  },
+  {
+   "batch": "W4.1c-2/3（2026-12-24）：atom 名块池（ATOM_TXT_BLK=8192）+ 3-tryte base-243 索引（ATOM_NAME 改 3-tryte 块视图；heap 29.45%→28.33%，−1.121 点；分母 2,420→2,423）",
+   "commit": "本笔（W4.1c-2/3 实现+红锁+文档/账本）",
+   "src_sha256_16": "dc706e54ffc2dacb",
+   "lines": 22558,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14240493,
+   "heap_note": "W4.1c-2/3（2026-12-24，cc/cc.c 22,558 行（+51；bytes 1,225,745）、sha16 dc706e54ffc2dacb）：0 新 HIR 节点/私编码/不改 cc/hir.c；合并因依赖（3-tryte 偏移索引须先有名字池）。改动：ATOM_TXT_BLK=8192 字符块池 + ATOM_REF_MAX=14,348,906（3-tryte 上限硬拒）；atom_name_add/atom_ref_get/atom_ref_put/atom_name_of；ATOM_NAME 从 9-tryte 指针块表改 unsigned char ** 3-tryte base-243 索引块表；atom_intern 不再 strdup；atom_table_free 逐块释放 ATOM_TXT。净函数 +3（删 atom_name_cell，增 4 helper）：分母 2,420→2,423；hir_general_c 237/0 = 2,410/2,423=99.5% / 回退 13（旧 2,399/2,412=99.5% 同增口径）。红锁 tests/w41c_atom_names.py 5/0（--red 4 变异；改前 0/5 红）；w41b 锁更新后 10/0；登记全量清单 297→298。heap：selfhost_heap --tag w41c23 17/0 峰值 14,240,493 / 50,266,112 = 28.33%（parsed 14,151,033；较 W4.1c-1 14,803,911 释放 563,418 tryte/1.121 点；距≤28% 还差 165,982/0.33 点）。门禁：diffid 53/52/0+链接4/4+ASan0（自编译 1,282,419 B sha 5456ec25748e396b…；tmp/w24/s31_w41c23_diffid.log）；L3 固定点 PASS（tmp/w24/s31_w41c23_l3.log）；hir_dual 1144/0；hir_general_c 237/0；selfhost_build PASS；unsafe_block_lock --red 33/0（351/353）；w41red 5/0、w51b 6/0、cc_relax 80/0、std_lock 217/0；隔离全量 2 步节点 298 套待补跑回填。",
+   "decision": "W4.1c-2/3 达 28.33%（距 ≤28% 仅 0.33 点/165,982 tryte）；继续 W4.1c-4 或其他细块至 ≤28%（优先相位探针定位后选 token 段/哈希槽等），W5.2 暂不启动。"
   }
  ]
 }

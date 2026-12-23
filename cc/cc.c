@@ -7974,6 +7974,10 @@ typedef struct { int var_idx; int ndims; int stride_off[9]; } VmtVar;
  * 避免倍增的整块 realloc/malloc 卡在降低点之后的碎洞两侧。 */
 #define ATOM_BLK_SLOTS    729
 #define LBLSEQ_BLK_SLOTS  729
+/* W4.1c-2/3：atom 名字符块池（8192 tryte/块）与 3-tryte base-243 偏移索引
+ * （243^3-1 = 14,348,906；超限硬报错，不静默截断）。 */
+#define ATOM_TXT_BLK      8192
+#define ATOM_REF_MAX      14348906
 /* ---- 模块状态 CG（M2-2/S3）----
  * 原文件级 static 迁入，单层实例：成员名不变，引用写作 CG.<成员>（不写 CX.xxx->）。 */
 typedef struct { long long *recs; int nrec; int frame; int isfn; } RecBlock;   /* M3-04：函数级记录块；
@@ -8026,9 +8030,13 @@ typedef struct CgState {
     int NRAW;
     int CAPRAW;
     int REC_LIMIT;        /* 记录数硬上限（0=首次使用时取 env TRV_REC_MAX 或默认 4,000,000） */
-    char ***ATOM_NAME;    /* 名字 -> atom id（W4.1b 固定块视图；进程内临时编号，不落盘） */
+    unsigned char **ATOM_NAME; /* 名字 -> atom name 池偏移（W4.1c-2/3：3-tryte base-243 索引块视图；729 槽/块） */
     int NATOM;
     int CAPATOM;
+    char **ATOM_TXT;      /* W4.1c-3：atom 名字符块池（ATOM_TXT_BLK 字符/块） */
+    int ATOM_TXT_N;
+    int ATOM_TXT_CAP;
+    int ATOM_TXT_POS;
     int **ATOM_H;         /* 哈希槽表（W4.1b 固定块视图） */
     int ATOM_CAP;
     int LBL;
@@ -8375,8 +8383,47 @@ static int atom_h_get(int k){
 static void atom_h_put(int k,int v){
     CG.ATOM_H[k/ATOM_BLK_SLOTS][k%ATOM_BLK_SLOTS]=v;
 }
-static char **atom_name_cell(int id){
-    return &CG.ATOM_NAME[id/ATOM_BLK_SLOTS][id%ATOM_BLK_SLOTS];
+static int atom_ref_get(int id){
+    unsigned char *p=CG.ATOM_NAME[id/ATOM_BLK_SLOTS]+(id%ATOM_BLK_SLOTS)*3;
+    return (int)p[0]+243*(int)p[1]+59049*(int)p[2];
+}
+static void atom_ref_put(int id,int off){
+    unsigned char *p=CG.ATOM_NAME[id/ATOM_BLK_SLOTS]+(id%ATOM_BLK_SLOTS)*3;
+    p[0]=(unsigned char)(off%243);
+    p[1]=(unsigned char)((off/243)%243);
+    p[2]=(unsigned char)(off/59049);
+}
+static int atom_name_add(const char*s,int len){
+    if(len<0) len=0;
+    if(len+1>ATOM_TXT_BLK){
+        fprintf(stderr,"trirv_cc: atom name too long（%d）\n",len);
+        exit(125);
+    }
+    if(CG.ATOM_TXT_N==0||CG.ATOM_TXT_POS+len+1>ATOM_TXT_BLK){
+        if(CG.ATOM_TXT_N>=CG.ATOM_TXT_CAP){
+            int nc=CG.ATOM_TXT_CAP?CG.ATOM_TXT_CAP*2:16;
+            char **nb=realloc(CG.ATOM_TXT,(size_t)nc*sizeof(*CG.ATOM_TXT));
+            if(!nb){ fprintf(stderr,"trirv_cc: out of memory（atom 名池）\n"); exit(125); }
+            CG.ATOM_TXT=nb; CG.ATOM_TXT_CAP=nc;
+        }
+        CG.ATOM_TXT[CG.ATOM_TXT_N]=malloc(ATOM_TXT_BLK);
+        if(!CG.ATOM_TXT[CG.ATOM_TXT_N]){ fprintf(stderr,"trirv_cc: out of memory（atom 名池块）\n"); exit(125); }
+        CG.ATOM_TXT_N++;
+        CG.ATOM_TXT_POS=0;
+    }
+    int off=(CG.ATOM_TXT_N-1)*ATOM_TXT_BLK+CG.ATOM_TXT_POS;
+    if(off+len>ATOM_REF_MAX){
+        fprintf(stderr,"trirv_cc: atom 名池超 3-tryte 索引上限（%d）\n",off+len);
+        exit(125);
+    }
+    int b=CG.ATOM_TXT_N-1, pos=CG.ATOM_TXT_POS;
+    memcpy(CG.ATOM_TXT[b]+pos,s,(size_t)len+1);
+    CG.ATOM_TXT_POS+=len+1;
+    return off;
+}
+static const char* atom_name_of(int id){
+    int off=atom_ref_get(id);
+    return CG.ATOM_TXT[off/ATOM_TXT_BLK]+off%ATOM_TXT_BLK;
 }
 static void atom_hash_clear(void){
     if(CG.ATOM_H){
@@ -8387,7 +8434,11 @@ static void atom_hash_clear(void){
     CG.ATOM_H=NULL; CG.ATOM_CAP=0;
 }
 static void atom_table_free(void){
-    for(int i=0;i<CG.NATOM;i++) free(*atom_name_cell(i));
+    if(CG.ATOM_TXT){
+        for(int b=0;b<CG.ATOM_TXT_N;b++) free(CG.ATOM_TXT[b]);
+        free(CG.ATOM_TXT);
+    }
+    CG.ATOM_TXT=NULL; CG.ATOM_TXT_N=0; CG.ATOM_TXT_CAP=0; CG.ATOM_TXT_POS=0;
     if(CG.ATOM_NAME){
         int nb=(CG.CAPATOM+ATOM_BLK_SLOTS-1)/ATOM_BLK_SLOTS;
         for(int b=0;b<nb;b++) free(CG.ATOM_NAME[b]);
@@ -8409,17 +8460,17 @@ static void atom_rehash(int cap){
     }
     CG.ATOM_CAP=cap;
     for(int i=0;i<CG.NATOM;i++){
-        unsigned k=atom_hash(*atom_name_cell(i))%(unsigned)cap;
+        unsigned k=atom_hash(atom_name_of(i))%(unsigned)cap;
         while(atom_h_get((int)k)) k=(k+1)%(unsigned)cap;
         atom_h_put((int)k,i+1);
     }
 }
 static void atom_name_grow(void){
     int nb=CG.CAPATOM/ATOM_BLK_SLOTS;
-    char ***na=realloc(CG.ATOM_NAME,(size_t)(nb+1)*sizeof(*CG.ATOM_NAME));
+    unsigned char **na=realloc(CG.ATOM_NAME,(size_t)(nb+1)*sizeof(*CG.ATOM_NAME));
     if(!na){ fprintf(stderr,"trirv_cc: out of memory（atom 名）\n"); exit(125); }
     CG.ATOM_NAME=na;
-    CG.ATOM_NAME[nb]=calloc(ATOM_BLK_SLOTS,sizeof(**CG.ATOM_NAME));
+    CG.ATOM_NAME[nb]=calloc((size_t)ATOM_BLK_SLOTS*3,sizeof(unsigned char));
     if(!CG.ATOM_NAME[nb]){ fprintf(stderr,"trirv_cc: out of memory（atom 名）\n"); exit(125); }
     CG.CAPATOM+=ATOM_BLK_SLOTS;
 }
@@ -8429,11 +8480,11 @@ static int atom_intern(const char*s){
     unsigned cap=(unsigned)CG.ATOM_CAP, k=atom_hash(s)%cap;
     while(atom_h_get((int)k)){
         int id=atom_h_get((int)k)-1;
-        if(!strcmp(*atom_name_cell(id),s)) return id;
+        if(!strcmp(atom_name_of(id),s)) return id;
         k=(k+1)%cap;
     }
     if(CG.NATOM>=CG.CAPATOM) atom_name_grow();
-    *atom_name_cell(CG.NATOM)=strdup(s);
+    atom_ref_put(CG.NATOM, atom_name_add(s, (int)strlen(s)));
     atom_h_put((int)k,CG.NATOM+1);
     return CG.NATOM++;
 }
@@ -8442,14 +8493,14 @@ static int atom_lookup(const char*s){
     unsigned cap=(unsigned)CG.ATOM_CAP, k=atom_hash(s)%cap;
     while(atom_h_get((int)k)){
         int id=atom_h_get((int)k)-1;
-        if(!strcmp(*atom_name_cell(id),s)) return id;
+        if(!strcmp(atom_name_of(id),s)) return id;
         k=(k+1)%cap;
     }
     return -1;
 }
 static const char* atom_name(int id){
     if(id<0||id>=CG.NATOM) return "";
-    return *atom_name_cell(id);
+    return atom_name_of(id);
 }
 
 /* ---- RAW 原文池 ---- */

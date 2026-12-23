@@ -378,6 +378,7 @@ SUITES = [
     ("w51b_postasm_reclaim.py", "W5.1b-3 postasm 内存治理锁（T1 PP 早释放 / T2 TVO 行+FBLOCKS 释放 / T3 slab 逐片归还 + pg_alloc 增量；多 slab 记录源与 -l TVO 导入行为；--red 5 变异）", False, None),
     ("w41b_hash_slabs.py", "W4.1b atom 哈希/名字表与标签序表细块视图锁（块长 729；helper/块下标/清理点/newlbl 复用 atom 名在位；拼接期无 atom 查找/重建公式/NATOM 重建；--red 9 变异）", False, None),
     ("w41c_offchk_lh.py", "W4.1c-1 只读安全细块锁：write_trv2 OFF_CHK 32 + 标签哈希负载 0.75（3/4）；--red 3 变异", False, None),
+    ("w41c_atom_names.py", "W4.1c-2/3 atom 名块池 + 3-tryte base-243 索引锁（池块/编码/解码/上限/逐块释放；--red 4 变异）", False, None),
     ("cc_pp.py", "trirv_cc 预处理契约 89 项（宏 # 字符串化 / ## 粘接 16 项、注释先于宏处理删除 10 项、空实参与连带再扫描 3 项、宏调用跨行 15 项；M2-3a B5 预定义名 __LINE__ / __FILE__ / __func__ 与 sizeof 字符串字面量 17 项）",  False, None),
     ("cc_scope.py", "trirv_cc 块作用域契约 14 项", False, None),
     ("cc_topdecl.py", "trirv_cc 文件作用域定义带声明符契约 16 项（DEF-TOPDECL-01 回归）", False, None),

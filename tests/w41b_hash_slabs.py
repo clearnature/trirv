@@ -4,7 +4,7 @@
 锁什么（只读源码 + 静态结构，不跑 VM）：
   1. `ATOM_BLK_SLOTS` / `LBLSEQ_BLK_SLOTS` == 729（3^6）各定义一次；
   2. atom 哈希/名字表与标签序表都走固定块表（helper 与块下标在位：`atom_h_get`/`atom_h_put`、
-     `atom_name_cell`、`atom_hash_clear`、`atom_table_free`、`atom_name_grow`、`lblseq_grow`）；
+     `atom_ref_get`/`atom_ref_put`/`atom_name_add`/`atom_name_of`、`atom_hash_clear`、`atom_table_free`、`atom_name_grow`、`lblseq_grow`）；
   3. 清理点：`cg_out_release` 用 `atom_table_free()`；`assemble_all` 定点后 `atom_hash_clear()`；
      main 保留 `free(CG.LBL_SEQ_FN); free(CG.LBL_SEQ_ATOM);` 释放行且其前逐块释放；
   4. `newlbl` 在已 intern 时复用 atom 名指针（不再 `strdup` 双份）。
@@ -31,13 +31,13 @@ def problems(text):
     for nm in ("ATOM_BLK_SLOTS", "LBLSEQ_BLK_SLOTS"):
         if re.findall(r"^#define\s+%s\s+(\d+)\s*$" % nm, text, re.M) != ["729"]:
             bad.append("#define %s 729 不在位/不唯一" % nm)
-    for fn in ("atom_h_get", "atom_h_put", "atom_name_cell", "atom_hash_clear",
-               "atom_table_free", "atom_name_grow", "lblseq_grow"):
+    for fn in ("atom_h_get", "atom_h_put", "atom_ref_get", "atom_ref_put", "atom_name_add",
+               "atom_name_of", "atom_hash_clear", "atom_table_free", "atom_name_grow", "lblseq_grow"):
         if len(re.findall(r"^static\s+[^\n]*\b%s\s*\(" % fn, text, re.M)) != 1:
             bad.append("helper %s 不在位/不唯一" % fn)
     for pat, why in (
         ("CG.ATOM_H[k/ATOM_BLK_SLOTS][k%ATOM_BLK_SLOTS]", "atom 哈希块下标"),
-        ("CG.ATOM_NAME[id/ATOM_BLK_SLOTS][id%ATOM_BLK_SLOTS]", "atom 名块下标"),
+        ("CG.ATOM_NAME[id/ATOM_BLK_SLOTS]+(id%ATOM_BLK_SLOTS)*3", "atom 名块下标"),
         ("CG.LBL_SEQ_FN[CG.NLBL_SEQ/LBLSEQ_BLK_SLOTS][CG.NLBL_SEQ%LBLSEQ_BLK_SLOTS]", "标签序函数块下标"),
         ("if(CG.NLBL_SEQ>=CG.CAPLBL_SEQ) lblseq_grow();", "标签序惰性扩块"),
         ("return (char*)atom_name(id);", "newlbl 复用 atom 名"),

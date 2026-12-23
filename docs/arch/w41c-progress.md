@@ -34,3 +34,30 @@ diffid 0 → L3 固定点 → 定向锁（hir_dual/hir_general_c/std_lock/BASE-A
 - 累计从 29.81% → 29.45%；剩余到 ≤28% 的 1.45 点由 W4.1c-2/3/#4 继续：
   3-tryte 索引 + atom 名块池（预计 1.2–1.4 点）+ token 段备选（0.18 点）；若仍不够再评估
   `src` 流式/记录压缩。
+
+## W4.1c-2/3：atom 名块池 + 3-tryte base-243 索引（P0/P1 合并落地）
+
+- **依赖裁决**：3-tryte 偏移索引必须先把名字移入字符池，故本批把 W4.1c-2（索引）与
+  W4.1c-3（名块池）合并实现（0 新 HIR 节点/私编码/不改 `cc/hir.c`）。
+- **红锁**：新增 `tests/w41c_atom_names.py`（常态 5/0、`--red` 4 变异；改前 `--red` 0/5 红）；
+  `tests/w41b_hash_slabs.py` 更新 atom 名视图锁（helper/3-tryte 块下标），`--red` 10/0；
+  套件清单 297→298。
+- **实现**（`cc/cc.c` 22,507→**22,558 行 / 1,225,745 B / sha16 `dc706e54ffc2dacb`**，
+  +51 行 +2,154 B）：
+  - `ATOM_TXT_BLK=8192` 字符块池 + `ATOM_REF_MAX=243^3-1=14,348,906`；
+    `atom_name_add` 按块存入并硬限超界；`atom_ref_get`/`atom_ref_put` 3 个 unsigned char
+    存 base-243 偏移；`atom_name_of` 按线性偏移取名字；
+  - `CG.ATOM_NAME` 从 9-tryte 指针块表改为每项 3-tryte 的 `unsigned char **` 块表；
+    `atom_table_free` 逐块释放 `ATOM_TXT`（不再逐名 free）；`atom_intern` 不再 `strdup(s)`；
+  - 净函数计数 +3（删 `atom_name_cell`、增 `atom_ref_get`/`atom_ref_put`/`atom_name_add`/
+    `atom_name_of`），分母 **2,420→2,423**；`hir_general_c` 2,410/2,423 = **99.5% / 回退 13**
+    （旧 `2,399/2,412=99.5%` 口径同增，不是覆盖下降）。
+- **heap 实测**（`--tag w41c23`，`tmp/w24/s31_w41c23_heap.log`）：17/0；parsed 14,151,033（28.2%）
+  → **峰值 14,240,493 / 50,266,112 = 28.33%**；较 W4.1c-1（14,803,911 = 29.45%）释放
+  **563,418 tryte / 1.121 点**；距 ≤28% 还差 **165,982 tryte / 0.33 点**。
+- **门禁**：`diffid` exit0 53/52/0 + 链接 4/4 + ASan·UBSan 0（自编译 1,282,419 B
+  sha256 `5456ec25748e396b…`；`tmp/w24/s31_w41c23_diffid.log`）；`selfhost_l3` 固定点 PASS
+  （`tmp/w24/s31_w41c23_l3.log`）；`hir_dual` 1144/0、`hir_general_c` 237/0、`selfhost_build` PASS；
+  `unsafe_block_lock --red` 33/0（351/353）；`w41c_atom_names --red` 5/0、`w41b --red` 10/0、
+  `w41red` 5/0、`w51b` 6/0、`cc_relax` 80/0、`selfhost_std_lock` 217/0。隔离全量按 2 步节点
+  本轮补跑（298 套，worktree 结果待回填）。
