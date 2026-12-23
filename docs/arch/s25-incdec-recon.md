@@ -44,3 +44,18 @@ IR 2,391 = 99.1% / 回退 21**）。S23-5 已推 `9d476d1`，S24 待全量后推
   100e9）；std_lock 217/0、purity、AST boundary、script paths。
 - **停点**：本页落盘后进 S25-1 确认与红锁；本片只收这 1 个目标，不把 `arr[i].u.slot++` 等
   其他链形态扩进本片（honest scope）。
+## 四、S25-1：目标确认（2026-12-23）
+
+- **`hirl_remap_slots` 的 `n->u.slot++` 是合法 C 左值自增**（C11 6.5.2.4：后缀 ++ 操作数为可修改
+  左值；`n` 为 `HirNode *` 形参，`u` 为联合体成员，`slot` 为其中 int 成员），无设计性禁止。
+- **阻塞只在准入**：`hir_incdec_lv_ok` 的点号成员基址条件 `lv->l->k!=N_VAR`（site #10）拒绝
+  `n->u` 这类 `N_MEMBER` 基址；改判据为 `N_MEMBER 且 hir_dot_chain_ok(lv->l)`（与成员值读/赋值
+  同一 `hir_dot_chain_ok`），既有原 `N_VAR` 局部/全局结构体校验块保持原样。
+- **0 新 HIR 节点 / 0 新私有编码 / 不改 `cc/hir.h`、`cc/hir.c`、发射器**：`hir_lvalue_addr` 的
+  `N_MEMBER` 递归分支、`hr_lower` 的 `H_INCDEC`/`H_S_EVAL`、`hr_emit_expr` 的 `H_MEMBER`
+  递归发射和 `hr_emit_incdec_val` 的 `H_MEMBER` 分支均已存在并覆盖嵌套链。
+- **改动面**：`cc/cc.c` 22,419→约 22,421 行（+2 行，仅准入条件与基址校验块缩进；不新增 return
+  站点，survey 锚只改 `hir_incdec_lv_ok#10` 原文；无新 helper）。预期回退 21→20、IR
+  2,392/2,412 = 99.17%；`hir_dual` 1144/0、0 改判。
+- **红锁**：`tests/hir_incdec_member.py`（1 目标 + 8 形态）改前 8 PASS / 9 FAIL → 落地 17/0；
+  `--red` 准入退回 B 红 + H_MEMBER 偏移 +1 A 红。
