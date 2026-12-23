@@ -1008,5 +1008,6 @@ S20 = **7 个真 static（含 `cc/cc.c:main`）**；`_Complex` 1 永久边界、
 门禁：diffid 53/52/52同0异/4/4/ASan·UBSan 0；L3 固定点 PASS（75e9）；selfhost_heap 17/0 峰值
 **16,092,270 = 32.01%**（+85,176 tryte；≤33%）；heap_phase_probe **61,040,923,444 步 / 554.85 s /
 110.01 MIPS**（75e9 余 13.96e9 = 18.61%，未触 100e9）；`selfhost_std_lock` 217/0、BASE-A2 31/0。
-`main` 纳入成功、无 add_label 台阶。下一步 S21 STMT 9（先 S21-0 盘点）→ S22 9 → S23 5 → S24 4 →
+`main` 纳入成功、无 add_label 台阶。S20-5 隔离全量（worktree `tmp/routeb/step10/s20 @ c21edeb`，`--jobs 4`）
+**289/289 PASS**，990.3 s，0 FAIL/XFAIL/XPASS/TIMEOUT/MISS（日志 `tmp/w24/s20_full.log`）。下一步 S21 STMT 9（先 S21-0 盘点）→ S22 9 → S23 5 → S24 4 →
 S25 1 → S26 7 → S28 enum-VLA 6。

@@ -6805,7 +6805,17 @@
    "s20_reclassified_static_fallbacks": "7 个真 static（含 cc/cc.c:main）全部翻转且均属 S20 支持面内（非设计性回退）；无回退形态改判/漏放（hir_dual 1144/0，0 改判）。enum-VLA 6（cpp/c/cpp_ir_expr.c:ir_call、cpp_ir_stmt.c:ir_ctor_after_new/ir_hoist_one/ir_stmt1/ir_emit_thunks/ir_emit_ctors，因 int args[IR_MAXARGS] 的 enum 常量维度被 is_vla_decl_ahead/parse_decl_simple_adt 误判为 VLA）另立 S28；sh_bnd_local_static_complex 留 _Complex 边界，不纳入 S20。",
    "decision": "S20 按用户确认口径 7 个真 static（含 main）收口：7/7 无设计性回退、0 新节点/0 新 sub/0 cc/hir.c 改动、main 纳入成功无 add_label 台阶未回滚；55→48（2,358/2,406 = 98.00%）；_Complex 边界 1 永久保留、enum-VLA 6 另立 S28；mul-lit-chain 9 已关闭不计入。下一步 S21 STMT 9 → S22 COMPLIT 9 → S23 VOLATILE 5 → S24 VARARG 4 → S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。",
    "full_gate": {
-    "status": "pending S20-5 isolated full gate"
+    "when": "2026-12-23 隔离 worktree tmp/routeb/step10/s20 @ c21edeb（--jobs 4）",
+    "suites": 289,
+    "pass": 289,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 990.3,
+    "log": "tmp/w24/s20_full.log",
+    "note": "PASS 289/289；0 FAIL / XFAIL / XPASS / TIMEOUT / MISS；worktree 内 selfhost_heap 峰值 16,052,733 / 50,266,112（worktree 默认路径读数；主树 --tag s20 实测 16,092,270 = 32.01%）；L3 573.75s、selfhost_heap 551.34s、W4.1 544.73s；third_party 与 tinycc 本地拷入、vm/bin 与 cc/bin 目录已建；无源码变化。"
    }
   }
  ]

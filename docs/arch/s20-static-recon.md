@@ -147,4 +147,4 @@ enum-VLA 6**——不是 14 个可独立静态目标。
   554.85 s / 110.01 MIPS**（并行时测）/ halted=1，75e9 余量 13,959,076,556 步（18.61%），较 S19
   +721,089,346 步（+1.20%），未触 100e9；阶段 brk 峰值 32,868,406 − 16,777,216 = 16,091,190
   （32.01%），大请求站点 15 / 事件 96 / grew 46 / 合计 12,558,987 tryte / maxhole 486,954，无新增
-  悬崖；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0。
+  悬崖；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0；隔离全量 **289/289 PASS**（990.3 s，worktree `tmp/routeb/step10/s20 @ c21edeb`，日志 `tmp/w24/s20_full.log`；0 FAIL/XFAIL/XPASS/TIMEOUT/MISS）。

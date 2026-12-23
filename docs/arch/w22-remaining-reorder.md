@@ -241,5 +241,6 @@ S19 后全表 2,406 函数 / IR 2,351（97.7%）/ 回退 **55**（准入 51 + �
   16,777,216 = 16,091,190（32.01%），大请求站点 15 / 事件 96 / grew 46 / 合计 12,558,987 tryte /
   maxhole 486,954，无新增悬崖；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0。
   `main` 纳入成功，无 `add_label` 台阶，未回滚。
+- **隔离全量（S20-5）**：worktree `tmp/routeb/step10/s20 @ c21edeb`（`--jobs 4`）**289/289 PASS**，990.3 s，0 FAIL/XFAIL/XPASS/TIMEOUT/MISS（日志 `tmp/w24/s20_full.log`；worktree 自举堆峰值 16,052,733 = 31.94%；主树 `--tag s20` 实测 16,092,270 = 32.01%）。
 - **下一步**：S21 STMT 9（B0 9 个 `hir_tree_ok#13`；S21-0 先盘点是否更少/复合类）；S22 9；S23 5；S24 4；
   S25 1；S26 7；S28 enum-VLA 6；`_Complex` 7 永久边界；不启动 W5.2/W5.3。

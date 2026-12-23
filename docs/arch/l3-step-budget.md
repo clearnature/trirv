@@ -70,3 +70,6 @@
 - `selfhost_l3.py` 固定点 PASS（stage2≡stage1 + 电池 29/0×2，hermetic 默认未跑）；`selfhost_heap.py
   --tag s20` 17/0 峰值 **16,092,270 / 50,266,112 = 32.01%**（解析完成 15,605,424 = 31.05%，
   距 33% 线余 495,546 tryte）。
+- S20-5 隔离全量（worktree `tmp/routeb/step10/s20 @ c21edeb`，`--jobs 4`）：**289/289 PASS**，990.3 s
+  （L3 573.75 s、selfhost_heap 551.34 s、W4.1 544.73 s），0 FAIL/XFAIL/XPASS/TIMEOUT/MISS；日志
+  `tmp/w24/s20_full.log`。
