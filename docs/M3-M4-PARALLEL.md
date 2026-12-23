@@ -997,4 +997,5 @@ IR 2351 = 97.7% / 回退 55**（S18 91 − 36）；5 个复合字面量归 S22�
 L3 固定点 PASS（stage2≡stage1 + 电池 29/0×2；75e9）；selfhost_heap 17/0 峰值 **16,007,094 = 31.84%**
 （+38,025 tryte；≤33%）；heap_phase_probe **60,319,834,098 步 / 547.14 s / 110.25 MIPS**（75e9 余
 14.68e9 = 19.57%，未触 100e9）；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0。下一步
-S20 STATIC 15；S22 COMPLIT 13；W5.2/W5.3 排后。
+S20 STATIC 15；S22 COMPLIT 13；W5.2/W5.3 排后。隔离全量 worktree `tmp/routeb/step10/s19 @ eecd282` **288/288 PASS**
+（818.5 s；首跑 287/288 唯一失败为 `hir_default_gate` 旧回退探针仍用 S18 已改判形态，换 S22 复合字面量探针后重跑全绿）。

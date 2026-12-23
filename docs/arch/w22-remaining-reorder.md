@@ -180,5 +180,10 @@ S19 后预期回退 **91→55**，覆盖 **2351/2406 = 97.7%**（以实测为准
   14,680,165,902 步（19.57%），未触 100e9 评审线；阶段 brk 峰值 32,784,310 − base 16,777,216 =
   16,007,094 = 31.84%，大请求站点 15 / 事件 96 / grew 47 / 合计 12,784,527 tryte / maxhole 710,694，
   无新增悬崖站点；`selfhost_std_lock` 217/0、`unsafe_block_lock` BASE-A2 31/0。
+- **隔离全量**：worktree `tmp/routeb/step10/s19 @ eecd282`（`--jobs 4`）**288 / 288 PASS**，818.5 s，
+  0 FAIL / XFAIL / XPASS / TIMEOUT / MISS（日志 `tmp/w24/s19_full2.log`；首跑 287/288 唯一失败为
+  `tests/hir_default_gate.py` 的旧回退探针仍用 S18 已改判的 `member_dot_double` 形态，换为仍属 S22 边界的
+  复合字面量 `(int){7}` 后重跑全绿）。全量内 `hir_agginit` 73/0、`selfhost_heap` 17/0（16,007,067）、
+  `W4.1` 17/0、`L3` 固定点 PASS。
 - **下一步**：按队列 S20 STATIC 15 → S21 STMT 9 → S22 COMPLIT 13 → S23 VOLATILE 4 → S24 VARARG 4 →
   S25 INCDEC 1 → S26/OTHER 13 → S27 gate 6；Stop B 前收口；不启动 W5.2/W5.3；`RFC-M4-07` 未触发。
