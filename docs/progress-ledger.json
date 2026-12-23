@@ -7049,6 +7049,22 @@
    "heap_peak_tryte": 14984136,
    "heap_note": "Day1（2026-12-24，cc/cc.c 22,502 行/1,223,085 B、sha16 460d40a053938c44；相对 W4.1b 实测源码 e3f2 仅 atom_hash_clear 调用点注释同字节/同行改写）：① atom 语义断言：调用点注释写明拼接期无 atom 查找（TRV_PEEP 重建在拼接后）、默认汇编期 add_label 首次 atom_intern 按 NATOM 重建；tests/w41b_hash_slabs.py 增 3 条静态断言/红变异（重建公式/NATOM、clear 紧邻 concat、concat 体无 atom 哈希查找）→ --red 10/0；② 分母并记：旧 2,399/2,412=99.5% → 2,407/2,420=99.5%（+8 helper 分子分母同增，非覆盖下降）；③ atom 哈希 1.5×/0.8 边界：扩容后负载 <0.8/1.5=0.533 无抖动；自举 6561→9841→14761→22141→33211，NATOM=26,372 负载 79.4%（距阈值 196 atom）。只读评估：Phase2/3 当前变体 tmp/s29_day1_phase3_probe 峰值 14,499,873=28.85%（−484,236/0.963 点，<2；生产仍被 13 边界/双轨 oracle 阻断）不删 legacy；W4.1c tmp/s29_day1_w41c_probe（OFF_CHK32+标签哈希0.75）峰值 14,803,263=29.45%（−180,873/0.360 点，距≤28%还差 728,752/1.45 点）；TypeCtx 早释放变体仅 −46,611/0.093 点；W4.1c 组合预估 1.76–1.96 点（atom 块池 0.45–0.55M + 3-tryte 索引 0.162M + token 段 0.092M），需分步实测。验证：selfhost_heap --tag s29_day1_comment 17/0 峰值 14,984,136=29.81%（较 e3f2 W4.1b +27 tryte 同百分比）；diffid 53/52/0 + 链接4/4 + ASan·UBSan0（自编译 1,280,467 B sha 2b979826…；tmp/w24/s29_day1_diffid.log）；unsafe_block_lock --red 33/0（351/353）；selfhost_std_lock 217/0；L3 固定点 PASS（Day1 注释后复跑 tmp/w24/s29_day1_l3.log：电池 29/0×2 + stage2≡stage1）；full_gate 前序 ffc3be3 296/296 PASS（Day1 仅注释/锁/文档，未重跑全量）。",
    "decision": "W5.2 实质启动线 ≤28% 未达（当前 29.81%）；不执行 Phase2/3（0.96 点且被 13 边界/oracle 阻断）；首选 W4.1c 分步实现（已测 #3/#4 0.36 点 + 待做 #1 名字块池/#2 3-tryte 索引/#5 token 段，组合估算 1.76–1.96 点，逐片 heap 实测后再定 W5.2）。"
+  },
+  {
+   "batch": "W4.1c-1（2026-12-24）：write_trv2 OFF_CHK 16→32 + 标签哈希负载 0.7→0.75（红锁先行；heap 29.81%→29.45%，−0.359 点；x3 单测 4/0）",
+   "commit": "本笔（W4.1c-1 实现+红锁+文档/账本）",
+   "src_sha256_16": "5206cb3e519a4846",
+   "lines": 22507,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14803911,
+   "heap_note": "W4.1c-1（2026-12-24，cc/cc.c 22,507 行（+5；bytes 1,223,591）、sha16 5206cb3e519a4846）：0 新函数/0 新 HIR 节点/0 私编码/不改 cc/hir.c；① OFF_CHK 16→32（write_trv2 chk 166,815→~83.4k，消 end +166,833）；② 标签哈希阈值 lh_build/lh_put 0.7→0.75（NLAB=23,150 保持 32,768 槽不扩 65,536）；红锁 tests/w41c_offchk_lh.py（常态 4/0，--red 3 变异；改前 --red 0/4 红），登记全量清单 296→297。实测：selfhost_heap --tag w41c1 17/0 峰值 14,803,911=29.45%（parsed 14,767,011；相对 Day1 基线 14,984,136 释放 180,225 tryte/0.359 点；距≤28% 还差 729,400/1.45 点）。门禁：diffid 53/52/0+链接4/4+ASan0（自编译 1,280,455 B sha bf4c3acc…；tmp/w24/s30_w41c1_diffid.log）；selfhost_l3 固定点 PASS（tmp/w24/s30_w41c1_l3.log）；hir_dual 1144/0、hir_general_c 237/0、selfhost_build PASS、unsafe_block_lock --red 33/0（351/353）、w41b 10/0、w41red 5/0、w51b 6/0、cc_relax 80/0、std_lock 217/0。隔离全量按每2–3步计划留待 W4.1c-2/3 后统一跑；未宣称全量。",
+   "decision": "W4.1c-1 达成 ≤29.5% 目标（29.45%）；继续 W4.1c-2/3（3-tryte 索引 + atom 名块池，组合预计再 1.2–1.4 点）至 ≤28%；Phase2/3 不单独执行。"
   }
  ]
 }

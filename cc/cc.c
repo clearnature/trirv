@@ -19200,8 +19200,11 @@ static void lh_build(LHash*h,int t,int n){
     /* 2026-12-15 降堆：标签哈希负载因子从 ≤0.5 放宽到 ≤0.7。自编译 17,865 个标签 → 表从
      * 65,536 槽降到 32,768 槽（每槽 1 个 int＝9 tryte）：LBL_H + PL_H 两份合计省约 590k
      * tryte（48.66% → 约 47.5%）。开放寻址线性探测在 0.7 负载下探测长度仍可接受
-     * （查表只在汇编期，且结果与表大小无关）。 */
-    int cap=16; while((long long)cap*7 < (long long)n*10) cap*=2;
+     * （查表只在汇编期，且结果与表大小无关）。
+     * 2026-12-24 W4.1c-1：负载阈值放宽到 0.75（3/4）——自举 NLAB=23,150 刚过
+     * 0.7×32,768=22,937 被迫扩到 65,536 槽；0.75 保持 32,768 槽（省 294,912 live），
+     * 同阈值下一档扩容仍为 1.5× 空间，无边界抖动（查表探针均值可接受）。 */
+    int cap=16; while((long long)cap*3 < (long long)n*4) cap*=2;
     if(cap!=h->cap){
         int c;
         for(c=0;c<h->nblk;c++) free(h->blk[c]);
@@ -19240,7 +19243,7 @@ static int lh_get(LHash*h,int t,const char*n){
     return -1;
 }
 static void lh_put(LHash*h,int t,int i){
-    if((long long)(i+1)*10 > (long long)h->cap*7){ lh_build(h,t,i+1); return; }
+    if((long long)(i+1)*4 > (long long)h->cap*3){ lh_build(h,t,i+1); return; }
     unsigned cap=(unsigned)h->cap, k=lbl_hash(lt_at(t,i)->name)%(unsigned)cap;
     while(*LHP(h,k)){
         if(!strcmp(lt_at(t,*LHP(h,k)-1)->name,lt_at(t,i)->name)) return;   /* 先到先得 */
@@ -21597,8 +21600,10 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
      * 改成**检查点表**：每 OFF_CHK 槽存一个累计偏移，槽内偏移按当前槽宽就地重算。
      * 槽宽在指令重写前后稳定（实测 n=229,918 变化 0 次），故就地重算与原表逐槽等价，
      * 输出字节不变；单次请求降到 n/OFF_CHK 项（自举 129k tryte，余量近乎无穷）。
+     * W4.1c-1（2026-12-24）：OFF_CHK 16→32——自举 chk 请求 166,815→~83.4k，落进 postasm
+     * maxhole 118,422，消掉 write_trv2 末尾 brk +166,833（2×OFF_SCAN 扫描量可接受）。
      * 用宏而不是新函数：自举堆对「新增函数符号」敏感（RFC-M4-01 §七-1 实测 840k 台阶）。 */
-#define OFF_CHK 16
+#define OFF_CHK 32
 #define OFF_SCAN(chk,prog,idx,acc) do{ int _c=(idx)/OFF_CHK,_b=_c*OFF_CHK; \
         (acc)=(chk)[_c]; \
         for(int _k=_b;_k<(idx);_k++) (acc)+=((PGW(_k)%243)%27>=23)?3:4; }while(0)
