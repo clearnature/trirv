@@ -69,4 +69,4 @@
   15 / 97 / grew 43 / 合计 12,149,298 / maxhole 552,744，无新增悬崖；`selfhost_std_lock` 217/0、
   `hir_backend_purity_lock` PASS、`hir_ast_boundary_lock` 3/0、`unsafe_block_lock` 31/0、`test_script_paths`
   18/0。`sret_compound` 等既有改判不变。
-- **隔离全量（S23-5）**：待运行（worktree `tmp/routeb/step10/s23`）。
+- **隔离全量（S23-5）**：`tmp/routeb/step10/s23 @ 439053f`（`--jobs 4`）**292/292 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，978.4 s**（日志 `tmp/w24/s23_full.log`；含新增 `hir_volatile.py` 24/0；worktree 内 L3 固定点 547.06 s / 自举堆峰值测试 522.16 s / W4.1 516.00 s；无源码变化）。

@@ -6898,7 +6898,17 @@
    "s23_reclassified_volatile_fallbacks": "5 个 VOLATILE 目标全部翻转且均属 S23 支持面内（非设计性回退；hir_dual 1144/0，0 改判）。剩余 25 = enum-VLA 6 + S24 VARARG 4 + S25 INCDEC 1 + S26 OTHER 7 + _Complex 7。",
    "decision": "S23 按用户确认口径 VOLATILE 5 收口：5/5 无设计性回退、0 新节点/0 新私有编码/不改 cc/hir.c、仅三处准入判据放开 volatile；回退 30→25（2,381/2,406=99.0%）；下一步 S24 VARARG 4（先 S24-0 只读盘点；变参定义涉及 hbase/va 节点与序言，需评估既有节点与私有边界）→ S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。",
    "full_gate": {
-    "status": "pending S23-5 isolated full gate"
+    "when": "2026-12-23 隔离 worktree tmp/routeb/step10/s23 @ 439053f（--jobs 4）",
+    "suites": 292,
+    "pass": 292,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 978.4,
+    "log": "tmp/w24/s23_full.log",
+    "note": "PASS 292/292；0 FAIL / XFAIL / XPASS / TIMEOUT / MISS；含新增 tests/hir_volatile.py 24/0；worktree 内 L3 固定点 547.06s、自举堆峰值 522.16s、W4.1 516.00s；third_party 子模块与 tinycc 预置 trirv-tcc 本地拷入、vm/bin 与 cc/bin 已建；无源码变化。首轮因漏拷 tinycc/trirv-tcc 有 24 个环境失败，补入后清缓存重跑。"
    }
   }
  ]

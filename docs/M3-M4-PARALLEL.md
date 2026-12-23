@@ -1056,3 +1056,4 @@ S22-5 隔离全量（worktree `tmp/routeb/step10/s22 @ 02df835`，`--jobs 4`）*
 14,246,907,658 = 19.00%，未触 100e9）；大请求 15/97/grew 43/合计 12,149,298 / maxhole 552,744，无新增悬崖；
 `selfhost_std_lock` 217/0、`hir_backend_purity_lock` PASS、`hir_ast_boundary_lock` 3/0、`unsafe_block_lock`
 31/0、`test_script_paths` 18/0。下一步 S24 VARARG 4 → S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。
+- **隔离全量（S23-5）**：`tmp/routeb/step10/s23 @ 439053f`（`--jobs 4`）**292/292 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，978.4 s**（`tmp/w24/s23_full.log`；含新增 `tests/hir_volatile.py` 24/0；worktree 内 L3 547.06 s / 自举堆峰值 522.16 s / W4.1 516.00 s；无源码变化）。前一轮首跑因 worktree 漏拷预置 `tinycc/trirv-tcc` 出现 24 个环境失败，补入后清缓存重跑得本轮 292/292。
