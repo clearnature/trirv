@@ -326,3 +326,24 @@ S19 后全表 2,406 函数 / IR 2,351（97.7%）/ 回退 **55**（准入 51 + �
   `test_script_paths` 18/0。
 - **下一步**：S24 VARARG 4 → S25 INCDEC 1 → S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。
 - **隔离全量（S23-5）**：`tmp/routeb/step10/s23 @ 439053f`（`--jobs 4`）**292/292 PASS / 0 FAIL / 0 XFAIL / 0 XPASS / 0 TIMEOUT / 0 MISS，978.4 s**（日志 `tmp/w24/s23_full.log`；worktree 内 L3 547.06 s / 自举堆峰值 522.16 s / W4.1 516.00 s；无源码变化）。
+
+## 11. S24 落地记录（2026-12-23；红锁 `a022a16` / 实现 `76a95bd`）
+
+- **范围与结果**：VARARG 变参定义 4（`cc/cc.c:cx_errorf`、`cc/stdio.c:printf`、
+  `cpp/c/cpp_ir_emit.c:ir_emit_line`、`cpp/c/cpp_lower_emit.c:lo_printf`）全翻；0 新 HIR 节点/0 新私有编码，
+  复用既有 `H_VAARG`/`H_S_VASTART`/`H_S_VAEND`，不改 `cc/hir.h`/`cc/hir.c`；`cc/cc.c` 22,327→22,419 行
+  （+92 净；+3,296 B），sha16 `299b15ff687cb650`；6 个内部辅助函数（2 准入谓词 / 2 降低 / 2 发射）；
+  `tests/hir_variadic_def.py` 改前 13/14 → 落地 27/0，`--red` 7/0。
+- **覆盖/回归**：全表 **2,412 函数 / IR 2,391 = 99.1% / 回退 21**（25−4；总数含 6 新 helper）；
+  `hir_general_c` 237/0（HIRFB 0）、`hir_dual` 1144/0（0 改判）、`hir_survey_tool` 20/0（小扫掠
+  1,389 / IR 1,370 / 回退 19 / 13；MIN 15/11；锚 #4/#10/#17/#63 更新）、`hir_variadic_call` 157/0、
+  `hir_complit` 36/0、`hir_stmt` 28/0、`hir_static` 25/0、`hir_agginit` 67/0、`hir_default_gate` 13/0、
+  `hir_float` 60/0、`hir_local_init` 98/0、`hir_fallback` 439/0、purity PASS、boundary 3/0。
+- **门禁/实测**：`diffid` 53/52/0 + 链接 4/4 + ASan·UBSan 0（自编译输入 1,276,860 B sha256
+  `251df24e0b1e4e98…`）；`L3` 固定点 PASS；`selfhost_heap --tag s24` 17/0 峰值 **16,263,333 / 50,266,112 =
+  32.35%**（较 S23 +96,552 tryte / +0.19 点；≤33% 余 324,483 / 0.65 点；解析 15,644,907 = 31.1%）；
+  `heap_phase_probe --steps 75000000000 --tag s24` **61,184,144,620 步 / 548.03 s / 111.64 MIPS** /
+  halted=1，75e9 余 13,815,855,380 步（18.42%），较 S23 +431,052,278 步（+0.71%），未触 100e9；阶段
+  brk 峰值 33,040,513 − 16,777,216 = 16,263,297（32.35%），大请求站点 16/98/grew 44/合计 12,340,170 /
+  maxhole 618,534。
+- **下一步**：S25 INCDEC 1（`hirl_remap_slots`）→ S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。

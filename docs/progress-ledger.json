@@ -6910,6 +6910,27 @@
     "log": "tmp/w24/s23_full.log",
     "note": "PASS 292/292；0 FAIL / XFAIL / XPASS / TIMEOUT / MISS；含新增 tests/hir_volatile.py 24/0；worktree 内 L3 固定点 547.06s、自举堆峰值 522.16s、W4.1 516.00s；third_party 子模块与 tinycc 预置 trirv-tcc 本地拷入、vm/bin 与 cc/bin 已建；无源码变化。首轮因漏拷 tinycc/trirv-tcc 有 24 个环境失败，补入后清缓存重跑。"
    }
+  },
+  {
+   "batch": "W2.2-S24（2026-12-23）：VARARG 变参定义 4（cx_errorf/printf/ir_emit_line/lo_printf）接入既有 Typed-HIR（复用 H_VAARG/H_S_VASTART/H_S_VAEND；0 新节点/0 新私有编码/不改 cc/hir.c；+92 源行含 6 helper）",
+   "commit": "031aaf4（S24-0 盘点）；13bcab9（S24-1 确认）；a022a16（S24-2 红锁）；76a95bd（S24-3 实现 + survey 锚点/阈值）；本笔（S24-4 文档/账本收口）",
+   "src_sha256_16": "299b15ff687cb650",
+   "lines": 22419,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 16263333,
+   "heap_note": "W2.2-S24（2026-12-23，cc/cc.c 22,419 行（+92 净；+3,296 B）、sha16 299b15ff687cb650）：VARARG 变参定义 4 全翻（HIRFN=1：cc/cc.c:cx_errorf、cc/stdio.c:printf、cpp/c/cpp_ir_emit.c:ir_emit_line、cpp/c/cpp_lower_emit.c:lo_printf；0 新 HIR 节点、0 新私有编码，复用既有 H_VAARG/H_S_VASTART/H_S_VAEND，不改 cc/hir.h/cc/hir.c/发射器契约；新增 6 个 C 前端内部辅助函数：hir_va_state_ok/hir_vaarg_ok（准入谓词）、hr_va_stmt_node/hr_vaarg_node（降低）、hr_emit_vaarg/hr_emit_vastmt（发射）；hr_emit_expr 494→496、hr_lower 493→497 ≤500；AST 边界 30 函数/42 次/6 原型不变；发射区 0 AST Node*/0 expr_type_adt）；tests/hir_variadic_def.py 改前 13 PASS / 14 FAIL → 落地 27/0，--red 7/0（3 准入退回 B 红 + 2 值变异 A 红 + 2 原样重编参照）；全表 2,412 函数 / IR 2,391 = 99.1% / 回退 21（总数较 S23 +6 helper、IR +10 = +6 helper +4 目标；回退 25→21）；hir_general_c 237/0（文件 131 / 模式0可编 117 / 两轨逐字节相同 117 / HIRFB 0；2,391/2,412 IR）、hir_dual 1144/0（0 改判）、hir_survey_tool 20/0（小扫掠 1,389 / IR 1,370 / 回退 19 / 13 拒绝点；MIN 15/11；锚 hir_decl_stmt_ok#4、hir_call_fast_ok#10/#17、hir_expr_tree#63 更新）、hir_variadic_call 157/0（既有变参调用 helper 定义同步走 IR）、hir_complit 36/0、hir_stmt 28/0、hir_static 25/0、hir_agginit 67/0、hir_default_gate 13/0、hir_float 60/0、hir_local_init 98/0、hir_fallback 439/0、hir_backend_purity_lock PASS、hir_ast_boundary_lock 3/0；diffid 输入 53 / 基线接受 52（拒 declit_whitebox.c）/ 目标文件相同 52 不同 0 / 最终链接 4/4 / ASan·UBSan 0（自编译输入 1,276,860 B sha256 251df24e0b1e4e98…）；selfhost_l3 固定点 PASS（stage2≡stage1 + 电池 29/0×2；hermetic 未跑）；selfhost_heap --tag s24 17/0 峰值 16,263,333 / 50,266,112 = 32.35%（较 S23 +96,552 tryte / +0.19 点；≤33% 余 324,483 tryte / 0.65 点；解析完成 15,644,907 = 31.1%）；heap_phase_probe --steps 75000000000 --tag s24：61,184,144,620 步 / 548.03 s / 111.64 MIPS（并行 VM 时测）/ halted=1，75e9 余量 13,815,855,380 步（18.42%），较 S23 +431,052,278 步（+0.71%），未触 100e9；阶段 brk 峰值 33,040,513 − base 16,777,216 = 16,263,297 = 32.35%，大请求站点 16 / 事件 98 / grew 44 / 合计 12,340,170 tryte / maxhole 618,534（较 S23 maxhole 552,744 增，余量收窄至 0.65 点，后续片每次复测）。",
+   "s24_step_count": "61,184,144,620 步（S23 60,753,092,342；+431,052,278 = +0.71%）；75e9 余 13,815,855,380（18.42%），未触 100e9。",
+   "s24_reclassified_vararg_fallbacks": "4 个 VARARG 定义目标全部翻转且均属 S24 支持面内（非设计性回退；hir_dual 1144/0，0 改判）。剩余 21 = enum-VLA 6 + S25 INCDEC 1 + S26 OTHER 7 + _Complex 7。",
+   "decision": "S24 按既有 va 节点收口：4/4 变参定义无设计性回退、0 新节点/0 新私有编码、不改 cc/hir.h/cc/hir.c；回退 25→21（全表 2412 函数含 6 新 helper，IR 2391=99.1%）；堆 32.35%（距 33% 余 0.65 点），phase 61.18e9 步（未触 100e9）。下一步 S25 INCDEC 1（hirl_remap_slots 嵌套成员左值 ++）→ S26 OTHER 7 → S27 gate 0 → S28 enum-VLA 6。",
+   "full_gate": {
+    "status": "pending S24-5 isolated full gate"
+   }
   }
  ]
 }

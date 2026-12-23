@@ -98,3 +98,33 @@ IR 2,381 = 99.0% / 回退 25**（30−5）：enum-VLA 6 + **S24 VARARG 4** + S25
 - **验收口径**：`tests/hir_variadic_def.py` 4 目标 HIRFN=1 + 10 个变参定义形态三列（宿主 clang /
   模式 0 / IR 退出码、两轨 .trv 逐字节、f HIRFN=1），改前基线预计 13 PASS / 14 FAIL；落地后
   27/0，`--red` 5 变异。全表预期回退 25→21、IR 2,385/2,406 = 99.13%；其余门禁与红线同 S23。
+
+## 六、S24 落地结果（2026-12-23；红锁 `a022a16` / 实现 `76a95bd`）
+
+- **4/4 翻转**：`tests/hir_variadic_def.py` 改前 **13 PASS / 14 FAIL** → 落地 **27 / 0**；`--red` **7 / 0**
+  （3 条准入退回 B 红 + 2 条值变异 A 红，另 2 条原样重编参照通过）。4 个变参定义
+  `cc/cc.c:cx_errorf`、`cc/stdio.c:printf`、`cpp/c/cpp_ir_emit.c:ir_emit_line`、`cpp/c/cpp_lower_emit.c:lo_printf`
+  全部 `HIRFN=1`；**0 新 HIR 节点 / 0 新私有编码**，复用既有 `H_VAARG`/`H_S_VASTART`/`H_S_VAEND`，
+  **不改 `cc/hir.h`/`cc/hir.c`**；`cc/cc.c` 22,327→**22,419 行**（+92 净；+3,296 B），sha16
+  `299b15ff687cb650`（新增 6 个 C 前端内部辅助：`hir_va_state_ok`/`hir_vaarg_ok`/`hr_va_stmt_node`/
+  `hr_vaarg_node`/`hr_emit_vaarg`/`hr_emit_vastmt`；`hr_emit_expr` 494→496、`hr_lower` 493→497 均 ≤500；
+  AST 边界 30 函数/42 次/6 原型不变；发射区 0 AST `Node*`/0 `expr_type_adt`）。
+- **覆盖/回归**：全表 **2,412 函数 / IR 2,391 = 99.1% / 回退 21**（总数比 S23 多 6 个新 helper 函数；
+  IR +10 = +6 helper +4 目标；回退 25→21）；`hir_general_c` **237/0**（文件 131 / 模式0可编 117 / 两轨逐字节相同 117 /
+  HIRFB 0；2412 函数中 2391 走 IR）；`hir_dual` **1144/0**（0 改判）；`hir_survey_tool` **20/0**（小扫掠
+  1,389 / IR 1,370 / 回退 19 / 13 拒绝点；MIN 15/11；锚 `hir_decl_stmt_ok#4`、`hir_call_fast_ok#10/#17`、
+  `hir_expr_tree#63` 更新）；`hir_variadic_call` 157/0（既有变参调用锁的 helper 变参定义同步走 IR 验证通过）、
+  `hir_complit` 36/0、`hir_stmt` 28/0、`hir_static` 25/0、`hir_agginit` 67/0、`hir_default_gate` 13/0、
+  `hir_float` 60/0、`hir_local_init` 98/0、`hir_fallback` 439/0、`hir_backend_purity_lock` PASS、
+  `hir_ast_boundary_lock` 3/0。
+- **门禁/实测**：`diffid` 输入 53 / 基线接受 52（拒 `declit_whitebox.c`）/ 目标文件相同 52 / 不同 0 / 最终链接
+  4/4 / ASan·UBSan 0（自编译输入 **1,276,860 B** sha256 `251df24e0b1e4e98…`）；`selfhost_l3.py` 固定点 PASS
+  （stage2≡stage1 + 电池 29/0×2；hermetic 未跑）；`selfhost_heap --tag s24` 17/0 峰值 **16,263,333 /
+  50,266,112 = 32.35%**（较 S23 +96,552 tryte / +0.19 点；≤33% 余 **324,483 tryte / 0.65 点**；解析完成
+  15,644,907 = 31.1%）；`heap_phase_probe --steps 75000000000 --tag s24` **61,184,144,620 步 / 548.03 s /
+  111.64 MIPS** / halted=1，75e9 余 **13,815,855,380 步（18.42%）**，较 S23 +431,052,278 步（+0.71%），
+  未触 100e9；阶段 brk 峰值 33,040,513 − base 16,777,216 = 16,263,297（32.35%），大请求站点 16 /
+  事件 98 / grew 44 / 合计 12,340,170 tryte / maxhole 618,534（较 S23 maxhole 552,744 增，但仍距
+  33% 红线 324,483 tryte，重点盯下一篇）。**余量提醒**：峰值 32.35% 已高于 S23 的 32.16%，后续片须每次复测，
+  超过 33.00% 即停下排查（当前未越线）。
+- **隔离全量（S24-5）**：待运行（worktree `tmp/routeb/step10/s24`；应带预置 `tinycc/trirv-tcc`）。
