@@ -5013,18 +5013,24 @@ static int is_vla_decl_ahead(void){
             /* 扫到配对的 ]：维度里出现标识符（sizeof 亦然）即运行期维度。
              * 2026-12-05：旧判定只看 `[` 后第一个 token 是否数字——`int v[2 * n]`
              * 被当成定长数组，随后在 parse_decl 里报 expect ']'（诚实但错拒）。 */
-            int depth=0, runtime=0;
+            /* W4.1d A-2（enum-VLA）：整个维度恰好是一个「当前可见的枚举常量」→ 整数常量表达式（C11 6.6p6），
+               定长数组、不算运行期维度；其余带标识符的维度（N+1、被同名变量遮蔽、混有变量、sizeof）照旧走 VLA。
+               what-if：6/6 目标翻 HIRFN=1、易 2 个单元产物（diffid 基线迁移笔）；红锁 tests/hir_enum_vla.py。 */
+            int depth=0, runtime=0, nid=0, nother=0; const char*only=NULL;
             for(q++;;q++){
                 Token*tq2=tok_at(q);
                 if(tq2->kind==TK_EOF) break;
-                const char*t=tq2->s;           /* 数字/字符串 token 的 s 为 NULL */
-                if(!t) continue;
+                const char*t=tq2->s;
+                if(!t){ nother++; continue; }
                 if(!strcmp(t,"[")||!strcmp(t,"(")) depth++;
                 else if(!strcmp(t,"]")){ if(depth==0) break; depth--; }
                 else if(!strcmp(t,")")) depth--;
-                /* sizeof 是关键字（TK_KW）：定长路径只认整数字面量，仍归运行期维度 */
-                else if(tq2->kind==TK_ID||(tq2->kind==TK_KW&&!strcmp(t,"sizeof"))) runtime=1;
+                else if(tq2->kind==TK_KW&&!strcmp(t,"sizeof")) runtime=1;
+                else if(tq2->kind==TK_ID){ nid++; only=t; }
+                else nother++;
             }
+            if(nid&&!runtime&&nother==0&&depth==0&&is_enum_const_visible(only)) runtime=0;
+            else if(nid) runtime=1;
             if(runtime) return 1;
         }
     }

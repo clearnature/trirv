@@ -97,8 +97,8 @@ def run_all(cc, d, emit):
              not err and host == expect and exits == [expect, expect] and same,
              err or herr or "host=%r exits=%r bytes=%s" % (host, exits, "same" if same else "DIFF"))
     s = rd(os.path.join(ROOT, CC_SRC)).decode("utf-8")
-    need = [HELPER,
-            'sym_find_top(name,SK_ENUMC):NULL;   /* DEF-ENUM-SHADOW-01']
+    # A-2 enum-VLA 落地后 is_enum_const_visible 多一处消费（is_vla_decl_ahead 的 is_enum_const_visible(only)）——
+    # 助手定义仍恰一次、两处枚举常量查找仍都过可见性；is_vla 那处由 tests/hir_enum_vla.py 的 D 锚点钉。
     n_anchor = s.count("is_enum_const_visible(name)?sym_find_top(name,SK_ENUMC):NULL;")
     emit("D 修复点锚点：可见性助手恰一次 + 两处查找都过可见性",
          s.count(HELPER) == 1 and n_anchor == 2 and "for(i=SYM.NSE-1;i>=0;i--){\n        int k=SYM.SE[i].kind;" in s,

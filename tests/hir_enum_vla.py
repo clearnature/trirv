@@ -148,7 +148,7 @@ def run_all(cc, d, emit):
     emit("D 修复点锚点恰一次：%s" % ANCHOR, n == 1, "出现 %d 次" % n)
 
 
-MUT_LINE = "        if(k!=SK_TAG&&strcmp(SYM.SE[i].name,name)==0) return k==SK_ENUMC;\n"
+MUT_LINE = "        if(k!=SK_TAG&&!strcmp(SYM.SE[i].name,name)) return k==SK_ENUMC;\n"
 MUT_ADMIT = [dict(tag="is_enum_const_visible 恒 0（退回 S28：枚举常量维度仍判运行期）",
                   subs=[(MUT_LINE, MUT_LINE.replace("return k==SK_ENUMC;", "return 0; /* MUT */"))])]
 MUT_SHADOW = [dict(tag="命中即算枚举常量（忽略同名变量遮蔽）",
