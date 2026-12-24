@@ -105,3 +105,11 @@ golden 改绑三套件 → `_Complex` 裁决落地（A1 或 A2）→ 撤 `TRV_HI
 - **DEF-ENUM-SHADOW-01 修复（`274e050`，diffid 中性）**：`is_enum_const_visible(name)`（普通标识符命名空间栈顶首个同名非标签条目须为 `SK_ENUMC`）+ `parse_primary`/`named_const` 两处查找过可见性。新红锁 `tests/hir_enum_shadow.py`（8 形态三列）：旧编译器 2 PASS / 7 FAIL → 9/0；`--red` 两变异 4/0。门禁：`hir_dual` 1144/0、`cpp_ir_dual` 2100/0、diffid 成立、heap 14,184,675 = 28.22%、L3 固定点 PASS、`std_lock` 208/0。
 - **A-2 enum-VLA（`72c1bc1`）**：`is_vla_decl_ahead` 最窄规则——整个维度恰是一个当前可见的枚举常量 → 定长（C11 6.6p6）；其余带标识符维度照旧 VLA。`tests/hir_enum_vla.py` 注册：改前 15/16 红 → **31/0**，`--red` 两变异 4/0。门禁：`hir_dual` 1144/0、`cpp_ir_dual` 2100/0、`cpp_ir_gate_negative` 109/0（XFAIL 1）、`hir_default_gate` 13/0、`hir_general_c` 237/0、`hir_enum_shadow` 9/0、`hir_survey_tool` 20/0（小扫掠面 1,399 / 回退 **13→7** / 拒绝点 6→2，IR 1,392；下限 1050/5/2）、heap **14,185,791 = 28.22%**、L3 固定点 PASS、`std_lock` 208/0。diffid 对旧基线 92937f5：对象 50 同 / **不同 2**（`cpp_ir_expr.c`、`cpp_ir_stmt.c` = 修复面）、链接 4/4 同、ASan 0 → **基线前移到 `72c1bc1`**（`tools/diffid.py` + G-DIFFID 登记），前移后复测 52/52 + 4/4 + ASan 0。
 - **残余回退 7 = `_Complex` 边界**：按 §3 建议**不选 A1**（不撤销已交付 P5 特性）；7 例保留为登记在册的边界（「真语义进 HIR」留 Month 4–6 按需）。不删 `eval_*`/`gen_*` 主体（共享设施；legacy-only 5 函数 / 406 行的删除是 A-6，须先做 golden 改绑）。
+
+## 7. oracle 改绑冻结 golden（2026-12-24，`tests/_golden_dual.py`）
+
+- 实现：`tests/_golden_dual.py`（`Golden`）；在「mode0 ≡ mode1 对全部输入成立」的最后一笔冻结每个 dual 输入的 mode1 产物 sha256 →
+  `tests/golden/hir_dual_sha.json`（386 条）、`cpp_ir_dual_sha.json`（348 条）、`hir_general_c_sha.json`（117 条）；条目 = {src: 输入源 sha16, out: mode1 产物 sha256, rc: 退出码}。
+- 判据改绑：三个双轨锁新增 `G golden <file>：N 条全匹配`（缺条目 / 源 sha 变 / 退出码变 / 产物 sha 变即红）+ `G golden 能红自证（改一个 nibble 必红）`；legacy 删除后仍可逐字节对照。
+- 重新冻结只在两轨相同成立时：`TRV_GOLDEN_RECORD=1 python3 tests/<suite>.py`（正常运行绝不写文件）。
+- 覆盖：`hir_dual` 1146/0（原 1144）、`cpp_ir_dual` 2438/0（原 2100）、`hir_general_c` 239/0（原 237）；三套新增的 `G` 行均为独立检查。

@@ -47,6 +47,7 @@ import sys
 
 import _bootstrap
 from _build_cache import build_cport, build_host_cc
+from _golden_dual import Golden
 
 import cpp_mode0_golden  # X1-T2-b-1：多基 SYNTH 的源码单源
 
@@ -901,6 +902,7 @@ def main():
         rows.append(bool(cond))
         print(("PASS " if cond else "FAIL ") + tag + (("  " + str(detail)[:260]) if not cond else ""))
 
+    G = Golden("cpp_ir_dual_sha.json")     # W4.1d A 轨：冻结 golden（对象层）oracle 改绑
     tricpp = os.environ.get("TRV_CPP_IR_TRICPP") or build_cport()
     cc = os.environ.get("TRV_CPP_IR_CC") or build_host_cc()
     d = _bootstrap.run_dir()
@@ -988,6 +990,9 @@ def main():
                   "size=%d/%d" % (os.path.getsize(w_trv0), os.path.getsize(w_trv1)))
         e1 = vm_exit(w_trv1) if os.path.exists(w_trv1) else None
         check("C mode 1 VM exit == Golden（%d）" % WEDGE_EXIT, e1 == WEDGE_EXIT, "got=%r" % e1)
+        gok, gwhy = G.check("C:test48_div_zero", open(WEDGE, "rb").read(),
+                            open(w_trv1, "rb").read() if os.path.exists(w_trv1) else None, r.returncode)
+        check("G C:test48_div_zero 产物 == 冻结 golden", gok, gwhy)
     if os.path.exists(w_hir) and os.path.exists(w_trv1):
         texts["test48_div_zero"] = open(w_hir, encoding="utf-8", errors="replace").read().split("\n")
         trv1_of["test48_div_zero"] = w_trv1
@@ -1036,6 +1041,9 @@ def main():
                               os.path.getsize(trv1) if os.path.exists(trv1) else "-"))
         e1 = vm_exit(trv1) if os.path.exists(trv1) else None
         check("%s C mode 1 VM exit == Golden（%d）" % (tag, golden), e1 == golden, "got=%r" % e1)
+        gok, gwhy = G.check("M:" + stem, open(srcp, "rb").read(),
+                            open(trv1, "rb").read() if os.path.exists(trv1) else None, r.returncode)
+        check("G M:%s 产物 == 冻结 golden" % stem, gok, gwhy)
         all_hir, fb, compiled = hirfn(cc, c_rel, libs)
         check("%s G C 前端对降级 C 全走 HIR 路径（HIRFN 全 1）" % tag, compiled and all_hir, "回退函数=%s" % fb)
         if os.path.exists(trv1):
@@ -1082,6 +1090,9 @@ def main():
                               os.path.getsize(trv1) if os.path.exists(trv1) else "-"))
         e1 = vm_exit(trv1) if os.path.exists(trv1) else None
         check("%s C mode 1 VM exit == 期望（%d）" % (tag, golden), e1 == golden, "got=%r" % e1)
+        gok, gwhy = G.check("Y:" + label, srctext,
+                            open(trv1, "rb").read() if os.path.exists(trv1) else None, r.returncode)
+        check("G Y:%s 产物 == 冻结 golden" % label, gok, gwhy)
         all_hir, fb, compiled = hirfn(cc, c_rel, libs if libs is not None else LIBS)
         check("%s G C 前端对降级 C 全走 HIR 路径（HIRFN 全 1）" % tag, compiled and all_hir, "回退函数=%s" % fb)
         if os.path.exists(hir_rel) and os.path.exists(trv1):
@@ -1118,6 +1129,10 @@ def main():
                 sweep_bad.append((name, "两轨产物不同或 --hir 失败", (rc1.stderr or "")[-100:]))
             else:
                 sweep["same"] += 1
+                gok, gwhy = G.check("S:" + name, open(srcp, "rb").read(),
+                                    open(sw_t1, "rb").read() if os.path.exists(sw_t1) else None, rc1.returncode)
+                if not gok:
+                    sweep_bad.append((name, "golden 不一致", gwhy[:80]))
                 all_hir, fb, compiled = hirfn(cc, sw_c, libs)
                 if not (compiled and all_hir):
                     sweep_bad.append((name, "C 前端对降级 C 有回退函数，门禁却接受了", "回退=%s" % fb[:4]))
@@ -1702,6 +1717,9 @@ def main():
           m0_hard and m1_hard,
           "mode0 rc=%r %s | mode1 rc=%r %s" % (r0.returncode, (r0.stderr or "")[-80:],
                                               rb.returncode, (rb.stderr or "")[-80:]))
+
+    G.report(check)
+    G.save()                          # 只在 TRV_GOLDEN_RECORD=1 时写文件
 
     # 私有编码唯一权威表约束锁（不计入历史 PASS 行数；见 tests/_hir_private_lock.py）
     from _hir_private_lock import problems as _hir_private_problems

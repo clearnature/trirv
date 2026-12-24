@@ -14,6 +14,7 @@ import sys
 
 import _bootstrap
 from _build_cache import build_host_cc
+from _golden_dual import Golden
 
 ROOT = _bootstrap._R
 CASES = [
@@ -1012,6 +1013,7 @@ def compile_artifact(cc, scratch, tag, src, mode):
 def main():
     cc = os.environ.get("TRV_HIRDUAL_CC") or build_host_cc()
     scratch = _bootstrap.run_dir()
+    G = Golden("hir_dual_sha.json")     # W4.1d A 轨：冻结 golden（对象层）oracle 改绑
     rows = []
 
     def check(tag, ok, detail=""):
@@ -1028,6 +1030,10 @@ def main():
                 and open(fa, "rb").read() == open(fb, "rb").read())
         check("C %s 两轨产物逐字节相同" % tag, same,
               "rc=%r/%r exists=%r/%r" % (ra, rb, os.path.exists(fa), os.path.exists(fb)))
+        m1 = open(fb, "rb").read() if (rb == 0 and os.path.exists(fb)) else None
+        gok, gwhy = G.check("C:" + tag, src, m1, rb)
+        if not gok:
+            check("G C:%s 产物 == 冻结 golden" % tag, False, gwhy)
         # 启用断言按被测函数 f 计（整文件 ir 会被 main/辅助函数的合法调用掩盖）
         if want_ir:
             ok = ir > 0 and (("f" not in fn) or fn["f"] == 1)
@@ -1051,10 +1057,16 @@ def main():
             rcs.append(r.returncode)
             outs.append(open(tf, "rb").read() if os.path.exists(tf) else None)
         nfiles += 1
+        gok, gwhy = G.check("S:" + rel, open(f, "rb").read(), outs[1] if rcs[1] == 0 else None, rcs[1])
+        if not gok:
+            check("G S:%s 产物 == 冻结 golden" % rel, False, gwhy)
         if rcs[0] != rcs[1] or (rcs[0] == 0 and outs[0] != outs[1]):
             ndiff += 1
             check("S corpus %s 两轨一致" % os.path.basename(f), False, rcs)
     check("S corpus 扫掠 %d 个输入、两轨 0 差异" % nfiles, ndiff == 0, "%d 差异" % ndiff)
+
+    G.report(check)
+    G.save()                          # 只在 TRV_GOLDEN_RECORD=1 时写文件
 
     # 私有编码唯一权威表约束锁（不计入历史 PASS 行数；见 tests/_hir_private_lock.py）
     from _hir_private_lock import problems as _hir_private_problems

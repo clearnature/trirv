@@ -34,6 +34,7 @@ import _bootstrap  # noqa: F401
 from _build_cache import HOST_STDCKDINT_INC, build_host_cc
 from _hir_probe import (CC_SRC, collector, gcompile, hcompile, one_line, rd, red_with_mutations, rel,
                         runtime_objects, run_suite, stats, vm_exit)
+from _golden_dual import Golden
 
 ROOT = _bootstrap._R
 WL = os.path.join(ROOT, "tests", "golden", "hir-dualtrack-whitelist.yaml")
@@ -195,7 +196,7 @@ def scoped_diff(d0, d1, function):
     return True, ""
 
 
-def sweep(cc, d, emit, entries):
+def sweep(cc, d, emit, entries, G):
     """逐文件两轨编译。判据行以 S（扫掠）/ W（白名单）/ P（覆盖率棘轮）开头；分组全表直接打印。"""
     by_file = {}
     for e in entries:
@@ -236,6 +237,9 @@ def sweep(cc, d, emit, entries):
             if not os.path.exists(d1p):
                 continue
             d0, d1 = rd(d0p), rd(d1p)
+            gok, gwhy = G.check("S:" + rsrc, rd(src), d1, r1.returncode)
+            if not gok:
+                emit("G S:%s 产物 == 冻结 golden" % rsrc, False, gwhy)
             wl = by_file.get(rsrc, [])
             if d0 == d1:
                 s["same"] += 1
@@ -313,11 +317,14 @@ def run_all(cc, d, emit, extra_entries=()):
         if missing:
             continue
         emit(tag + "：点名的函数有 VM 值探针", e["function"] in PROBES, "PROBES 里没有 %s" % e["function"])
-    seen = sweep(cc, d, emit, entries)
+    G = Golden("hir_general_c_sha.json")     # W4.1d A 轨：冻结 golden（对象层）oracle 改绑
+    seen = sweep(cc, d, emit, entries, G)
     for e in entries:
         if not [f for f in FIELDS if not e.get(f)]:
             emit("W 条目 %s：指向的文件在扫掠面里且模式 0 可编" % e.get("id", "?"), e["file"] in seen,
                  "陈旧条目：%s 不在扫掠面，或模式 0 编不了" % e["file"])
+    G.report(emit)
+    G.save()                                   # 只在 TRV_GOLDEN_RECORD=1 时写文件
     need = sorted(set(e["function"] for e in entries
                       if e.get("function") in PROBES and not [f for f in FIELDS if not e.get(f)]))
     if need:

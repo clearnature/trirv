@@ -1,0 +1,1742 @@
+{
+"C:test48_div_zero": {
+"out": "24e4c5d40efb559637ecaafcf0f00026e19689e2db4d5d75bd0e9d4df0004805",
+"rc": 0,
+"src": "00cad04bb962e995"
+},
+"M:test01_counter": {
+"out": "1d374d5e450f9789e4f54123ad46ded3eab003dba5f18a5fef7bebc6d5237a9a",
+"rc": 0,
+"src": "c020fb8a6a7c3640"
+},
+"M:test03_inherit": {
+"out": "9a09a1ce75b38fa9b5e4bf4294111abebc5131843c7ec776551fc4ca15dcc015",
+"rc": 0,
+"src": "595d2d45731e53d1"
+},
+"M:test04_ref": {
+"out": "566852cec152a20ece6054c2f1a98c2078d5c56426037c0d0d3b68d3599597e8",
+"rc": 0,
+"src": "8b11d4b0ffc78853"
+},
+"M:test05_refparam": {
+"out": "b07f89581fefeaea0ac9c7f48b16f07999e14aaa6769fb2f63683c6b22240168",
+"rc": 0,
+"src": "6f0a728c9a17ef67"
+},
+"M:test06_const": {
+"out": "0ffd5def6aa56763fa2abd9cb12308044d93c9e4b98ea994579ac57842099162",
+"rc": 0,
+"src": "17b8f2b197007307"
+},
+"M:test08b_lifetime": {
+"out": "958281f22110b0d5490d446856d34de723bee856cc4e7efb8207afb3031fc3a4",
+"rc": 0,
+"src": "8ee0a783937942e9"
+},
+"M:test09_sema": {
+"out": "7dd03296d069f15309c501dc32f493d456cc3b5a383949066e89a166b7f362a9",
+"rc": 0,
+"src": "e874d466ccebf97f"
+},
+"M:test10_lifetime": {
+"out": "35b9f262845c974331c368d10c046ac71db4da7dac89b2dff15c04a4c6cdae07",
+"rc": 0,
+"src": "e91127a5a63bc573"
+},
+"M:test11_default": {
+"out": "7a2b788e963b5d99f926830ee9031453929de4d69414e7e42315ce854e422e0c",
+"rc": 0,
+"src": "bebeb2f5b108e427"
+},
+"M:test12_freefunc": {
+"out": "2b93be95f267ccdfdf05ae444600a6826eaaab93b5d6397db6b0c387fcbadb70",
+"rc": 0,
+"src": "88e8167a365e5381"
+},
+"M:test13_namespaces": {
+"out": "94f93ed9938fc4a27955a67c7d40d3c29d46f5ac390e0f427bb43d25e41c858f",
+"rc": 0,
+"src": "c41925de12d21c94"
+},
+"M:test14_externc": {
+"out": "31435f59fda95df56ea1c8e970b7468eefdb7a1301abe848ce0822685a8d0d4b",
+"rc": 0,
+"src": "a98b47accc6ec1a2"
+},
+"M:test15_new": {
+"out": "1c937c4a4dba906d89d86f21fcf4eb266195469a6799396d252496df7abfe633",
+"rc": 0,
+"src": "2488380e23eb3ece"
+},
+"M:test17_ctor_expr": {
+"out": "3da110edcd0fa84f6d9bcf54b6010577e6f0deae99a695536a8638bfab2c2961",
+"rc": 0,
+"src": "50e16cb74f65780a"
+},
+"M:test18_struct_assign": {
+"out": "00e423bcd87e48a47e71f1fcc895321245bf92a2d281ce73923dd2017bca4e5f",
+"rc": 0,
+"src": "c5a2bc01f7aee407"
+},
+"M:test19_dtor": {
+"out": "e65efa8cb4a04d6902a298e810132ab41fa7b39afc14c931bdea7522dfa30e2e",
+"rc": 0,
+"src": "0104de40e20f4787"
+},
+"M:test20_static": {
+"out": "1c82f6382f63888590b10150286df1fe09382228e8314dee4e93daaf98b77348",
+"rc": 0,
+"src": "a77ce753b73939a2"
+},
+"M:test22_nested": {
+"out": "35352d8283c398f824b68f644d87fb4e6ae5d883059f27cd5b0b83b88d440990",
+"rc": 0,
+"src": "e4c5bc66525402d6"
+},
+"M:test23_ops_ptr": {
+"out": "7a04b9b7030d75103bb44865e571d8b2155c9dffe7bb47e979f6fe3ad41d465c",
+"rc": 0,
+"src": "d88b3d3009d3784c"
+},
+"M:test24_virtual": {
+"out": "a1c1b54c7817a1f0f1a8f6b3923003aa14e8514118ceef62fba59af8d6081803",
+"rc": 0,
+"src": "c70032dfb35b8ffc"
+},
+"M:test27_purevirtual": {
+"out": "989b9e2efe3de64dda8818e7fec21eb124661589030dabb7712f4fbdabc187fe",
+"rc": 0,
+"src": "cd4f3a36d8c9c435"
+},
+"M:test28_access": {
+"out": "457c83dc896dd88211bfd78c701635d8735949141b3e89e7da2c335101f8d0e5",
+"rc": 0,
+"src": "4baba7972184facd"
+},
+"M:test29_copy": {
+"out": "da1fc5374fdb598952936daf06ee8b2e0b41517fb7795879a194c0c71e7cade9",
+"rc": 0,
+"src": "e3f42f7a50ad0568"
+},
+"M:test30_newdel": {
+"out": "2febdcb6d74420a1e050074e3c079b32ed4afd70329fdae3ed82857be1c90427",
+"rc": 0,
+"src": "4cc9117f2e2cab7b"
+},
+"M:test31_casts": {
+"out": "f768f35c56f161c6833598bd9746156af058f4fa67720273fc06801e01234e7d",
+"rc": 0,
+"src": "7b109a47b4954a5b"
+},
+"M:test31c_dynamic": {
+"out": "b33bb123c795ef14243b1f1cc2d187717dd75d65284d394692a7e19a5d2aba2a",
+"rc": 0,
+"src": "31e3a96888419581"
+},
+"M:test32_typeid": {
+"out": "b80fca5677694fcf0151cd5ee3be04badce1483b263e7d8ebc91ff328d523527",
+"rc": 0,
+"src": "5c2efa8899e7246d"
+},
+"M:test33_dyncast": {
+"out": "cea5a3024642dbd8671efbae0150c02cae3284e4bcf63f57d5db4b7213827f97",
+"rc": 0,
+"src": "2713029e95bb3168"
+},
+"M:test41_ctemplate": {
+"out": "0bb3ec878f29d3daab379e742ac7cb9e2f522bdba8fec0d6959e68c52811a81e",
+"rc": 0,
+"src": "13dc9dd65ca15161"
+},
+"M:test42_ctemplate2": {
+"out": "3b93391e2eb5b4288f8efdb62030490d479292b0b5f16c5c7e797f5825d06f48",
+"rc": 0,
+"src": "e0882aef3eeb52ec"
+},
+"M:test43_multiinherit": {
+"out": "15adeff634afd74bdc4724561793e7f4de9e0fc1af9c85ad756b1816aac8e73a",
+"rc": 0,
+"src": "6e01bc0ba3e476cd"
+},
+"M:test44_mivirtual": {
+"out": "6fc095d0e0c6131e7e1531ad74a51dc5b23500b8d4fd1fdbe74a81728aa79a88",
+"rc": 0,
+"src": "a9af2b140f40e939"
+},
+"M:test50_default_methods": {
+"out": "52c0cbc8d20e501cad4f94d080b0e3ee76ac95f3bafd12f73b31b02c55461bc5",
+"rc": 0,
+"src": "28e9ee6b44ee9122"
+},
+"M:test51_operator_more": {
+"out": "c066b7e66f8d67fdf8355bb6332a7eeb6905ec0966ea0b36c22fd682e2d82a3c",
+"rc": 0,
+"src": "4b362acbb0da6423"
+},
+"M:test53_mi_virtual": {
+"out": "6fc095d0e0c6131e7e1531ad74a51dc5b23500b8d4fd1fdbe74a81728aa79a88",
+"rc": 0,
+"src": "52f47c8f5bad495f"
+},
+"M:test56_namespace_free": {
+"out": "5ca377c423a30906ecc345f75f610719038397b6eaa2c994c7e0721de704c906",
+"rc": 0,
+"src": "733ca8b39d06e116"
+},
+"M:test57_fwd_method": {
+"out": "4e877a96c2fa5a7ec110bfe1af984947e4650d89f926c4212aa59dea6171e757",
+"rc": 0,
+"src": "3e009a569e09d985"
+},
+"M:test58_ctor_dtor_log": {
+"out": "f78a2c6bddd72c457f9a25d8bd9cbbbe11303a662b90044181f91543473672b1",
+"rc": 0,
+"src": "157e4e65debc71c1"
+},
+"M:test59_class_byvalue": {
+"out": "010ee9aafdd87f7b7cf9623623cd66fb736bae488628ec8212159d086091c2b3",
+"rc": 0,
+"src": "dee693e6cb46f463"
+},
+"M:test60_raii_dup": {
+"out": "4a76bc1cd5a066a917478effa230ffa9ee60d1de66de059df8cc5c0e8f6ca0ba",
+"rc": 0,
+"src": "dc8f1b97dfd36ec6"
+},
+"M:test61_block_dtor": {
+"out": "2f450e97732ee69502636714880d1aa9cd0d0358f0fdce333261890893135c0f",
+"rc": 0,
+"src": "e3a18d1ad2e58e1f"
+},
+"M:test66_compound_assign": {
+"out": "ea7a7ee984174d755de2f78de1f74fe21dfb7d4901f95723e796377826f2bfbd",
+"rc": 0,
+"src": "f7e082af3dc2dc47"
+},
+"M:test69_switch": {
+"out": "8d140c54c0adfff7812380f5dbaba2dc99fe0601538ee27621b3c079ff167748",
+"rc": 0,
+"src": "3beb3aef133059c1"
+},
+"M:test70_char_literal": {
+"out": "4cae9cb62407ac210675e55cd26ca5e802243d67daf2bd7d9d29cfd173d0e6ef",
+"rc": 0,
+"src": "71adbc53ee53a485"
+},
+"M:test71_bool_literal": {
+"out": "8284752d46a5860bbdded77e5a812a09834cb14a757326670a504bad00a3a4ba",
+"rc": 0,
+"src": "d195f4d697f80ecd"
+},
+"M:test74_nonblock_body": {
+"out": "9a017abf3b8e68fda7ca11a60252bd2eb055c66cf82315bf60fff5f6a48302f1",
+"rc": 0,
+"src": "efed97299d455101"
+},
+"M:test77_member_init": {
+"out": "2f715e4c90c01941207ed0bdd771a6909961fae4355b764f1d8156855fc4becf",
+"rc": 0,
+"src": "f3040f827df0a680"
+},
+"S:test02_vector.cpp": {
+"out": "bb2ea3961bb01062ff92b4bc4baaf55cd18bc45a95ba17d2d0aa559627fb4c56",
+"rc": 0,
+"src": "513c659181d0f912"
+},
+"S:test07_overload.cpp": {
+"out": "0b44cef1cc246519610e12a970a0a3a9a6750fd39b863ff96f16c74603f771a1",
+"rc": 0,
+"src": "3774bd79992a5fd7"
+},
+"S:test16_operators.cpp": {
+"out": "8e59f687b85a7d28baf14c9a73658f54025809e52437009870da4dc998259b30",
+"rc": 0,
+"src": "ecb36408896dba97"
+},
+"S:test39_template.cpp": {
+"out": "be28dfbe1e88f6253ef984c1023c0528b2192a61a17f4d4eb535a3eab7bc47f3",
+"rc": 0,
+"src": "3b6211af90891345"
+},
+"S:test40_template.cpp": {
+"out": "7a7d1aefc24905437e440a916ba093afd007fcd915fe149bda3434f0c060146a",
+"rc": 0,
+"src": "fd60c17eb398fed1"
+},
+"S:test52_fn_template_two.cpp": {
+"out": "c467e96116de68cbb3cd5c0a9501993af1184522f44dacd10a83d5f84fe36db2",
+"rc": 0,
+"src": "95e26954e4167eb8"
+},
+"S:test55_ctemplate_spec2.cpp": {
+"out": "952be4b51f23c21aa5f08c174a7add52a84002d3c5a31582e8a64009ac94e250",
+"rc": 0,
+"src": "53da1d5b59bae25f"
+},
+"S:test67_incdec.cpp": {
+"out": "6ae87b875730fc9f7ec98eec807ca9e2601f56f4d0f5c64e3946211505edb054",
+"rc": 0,
+"src": "25edb67e65ea0b1d"
+},
+"S:test68_ternary.cpp": {
+"out": "2c9b58575846c9855fe388134f316680800f42c85286cdb9224fe0d88de854b8",
+"rc": 0,
+"src": "ca01c9959359c7ec"
+},
+"S:test72_tmpl_class_kw.cpp": {
+"out": "6dd1add34bce4ecdd31441b5c913e5daa3712434a4dbf64fc55b9d9727aaec6c",
+"rc": 0,
+"src": "3ba7c2ef7b513608"
+},
+"S:test73_loop_ctrl.cpp": {
+"out": "ffe042ab620e78690a07179b7da9cda85c423567f51c3e063a3a46dc32d0640f",
+"rc": 0,
+"src": "1711ed033a318943"
+},
+"S:test75_switch_raii.cpp": {
+"out": "88952e0b4eeb74a844b81fb354f92cf3d8480fe1991d5f6422354cebea16c501",
+"rc": 0,
+"src": "22b2590960c331e6"
+},
+"Y:#12 const 成员函数的虚分派": {
+"out": "df575ea71c2b73246d06695567eb63528ea8b29ff5f76152fd54409b0d89f61c",
+"rc": 0,
+"src": "2a7b7cb843862df2"
+},
+"Y:#12 const 虚函数与非 const 虚函数并存": {
+"out": "4fee5dec9183fffa76604735fe34e080dc36e170f653c354c90aa17055483df6",
+"rc": 0,
+"src": "acd2a6f575f50e55"
+},
+"Y:#27 两个虚类：后声明的先实例化": {
+"out": "7bf02bcb79f1aceaba8c42ce59a7d7ea2bc5d1273d699134224193ed1bcb93a7",
+"rc": 0,
+"src": "82985641849bcecf"
+},
+"Y:#27 另一虚类声明在基类之前": {
+"out": "134aa078e86355faeca36647762e8b60641e912c396df9a1f47a30d6f281bd45",
+"rc": 0,
+"src": "d60f2dba7fdb66d2"
+},
+"Y:#27 非虚类夹在虚基类与虚派生类之间": {
+"out": "ef8653131070dbafd50be9228492c60c71765f78b8031643ec330eeaa4a8df8e",
+"rc": 0,
+"src": "e8c239cf14472470"
+},
+"Y:#28 return 时的局部对象析构": {
+"out": "d30351d38c150f8035877fd3b1e1f27a7578ab0ce6b93dc9893ce3265b247331",
+"rc": 0,
+"src": "cf63bc7d9c61c163"
+},
+"Y:#28 同作用域两个对象的构造 / 析构序": {
+"out": "e0c2f71a9ff7cceb28ca89cb1b96ad56c6367f44c1ae8043a84b4baeacf9f0d0",
+"rc": 0,
+"src": "3aa08d92ff6c9812"
+},
+"Y:#33 protected 成员经派生类访问": {
+"out": "257ee5d807f0ed3ca6851872837dc1db2cdc4eb3b0856b3d785bb4f3473dd92b",
+"rc": 0,
+"src": "4e7869ba5e761e83"
+},
+"Y:#33 私有成员经基类公开接口访问": {
+"out": "18529606d9ef9b458bc9a5f22c723bada70762757baa28d35f225c74a7cd995a",
+"rc": 0,
+"src": "79e22cc7af41222d"
+},
+"Y:32 个实参的调用（S10）": {
+"out": "5edf787323ddfdc5f1bed6a701c5368b51c5d2ba8a8a17f46dfa94208be3af5a",
+"rc": 0,
+"src": "60e952734ccf30b1"
+},
+"Y:9 个实参的调用（S10）": {
+"out": "36c3b4707f1b428625a2cc0a29884ad1bddec3c358c71cca43b6aee4ddfb04cc",
+"rc": 0,
+"src": "1a77f6380d1613b5"
+},
+"Y:bool 三目": {
+"out": "b043cb39154283b6f7880a64dcf1ae59e5055d341956cb1d56267e1fc4b8bdac",
+"rc": 0,
+"src": "48ec2351063cfe6e"
+},
+"Y:bool 字面量": {
+"out": "b4409711fb9108ae187f0c5097ecdc01988ffd26dacc39eac8b886c2f993d964",
+"rc": 0,
+"src": "242a9adce5caa0e8"
+},
+"Y:bool 局部的 ++": {
+"out": "d4f9cb9d5103a2c7a243b784c173429ba48522c7b2cb8300d42cdb102fc88722",
+"rc": 0,
+"src": "837579715614d9b2"
+},
+"Y:bool 形参与返回": {
+"out": "ab49dc2a342a723dddffe5a55f4ac308913751cabe2793a53ad34dbe7cb93459",
+"rc": 0,
+"src": "c54aa0ae6e8d5b1c"
+},
+"Y:break": {
+"out": "28ae9eb3d693aa358192872679ea46afcbd1e37111b58908afa4fdd554f6aa05",
+"rc": 0,
+"src": "e2d134e8f2e25a39"
+},
+"Y:char 三目": {
+"out": "42459b46c919c4ce6687d3e0aecfbc22e56f8590a9c26378101d8a4c03efa79e",
+"rc": 0,
+"src": "954442bf5efbfcdd"
+},
+"Y:char 字面量": {
+"out": "4140d889b3e36ba85180c392ffb6eb1e95c8e05736edf13d6ab925e5f14f7065",
+"rc": 0,
+"src": "47650f045b48136b"
+},
+"Y:char 自增": {
+"out": "78dd4e6aa89f9e38e89c5373b67e3105f7bbb477bbc921af3eeb8841782f9b0c",
+"rc": 0,
+"src": "becfff14c7110758"
+},
+"Y:char 逻辑": {
+"out": "7e08a153c6290feb67f895c83c9884b4e7548874b1bba9c173be9583984d2fdf",
+"rc": 0,
+"src": "b41a29793d19feef"
+},
+"Y:char-char 成员": {
+"out": "65cf30c973d9b34f4ef29bc1aa0ad45ec74d6e3f9313047708ac4ffa63376fdf",
+"rc": 0,
+"src": "f694afa218ac2448"
+},
+"Y:char-int 成员": {
+"out": "1f62b181d82c477caf23c602edc9c6092582b99543081a871dfb55cd1d7ef300",
+"rc": 0,
+"src": "2516083aefd96e65"
+},
+"Y:continue": {
+"out": "2c0c2a88dd5b39f4d78c5546ac20183c849e7ed7bf2616f337e9d2f0e8b17ea6",
+"rc": 0,
+"src": "95927e9480716d45"
+},
+"Y:ctor 引用形参收左值": {
+"out": "7fb44129543f8d58bdfdf979df57d880810f29fc81a292cc5f231f0cfe14c7d2",
+"rc": 0,
+"src": "dac93caa786ab7b4"
+},
+"Y:ctor 引用形参收引用本体": {
+"out": "3a930733b3910f67881b9fe09c6b587d1e58854c3d0af55fb98f3964bef99462",
+"rc": 0,
+"src": "b159234741b885fe"
+},
+"Y:delete 无析构 + new 重赋值": {
+"out": "a24e944e4d2e14fb3d93fb1150df1cc83e64ad0fa565209337cd21c562c82a76",
+"rc": 0,
+"src": "46de170e5c13274f"
+},
+"Y:dynamic_cast 可接受集恰好装满 16 条": {
+"out": "43095ca80e66da9354925a5a729de9139c0ba6f4a13ee5c1ca381861b85778fb",
+"rc": 0,
+"src": "43988b9fd12cfc5e"
+},
+"Y:dynamic_cast 的成员指针源": {
+"out": "7cb8aa5fa7bcb90d2920ccd48d24e4571b329ddae1799dd4d21a46ed069127b7",
+"rc": 0,
+"src": "cdec6cfb85462083"
+},
+"Y:dynamic_cast 的解引用源": {
+"out": "fc034900f87799bbc5410fa9541e1a0e23d0f4e35d476bc7e298fef4dde797bf",
+"rc": 0,
+"src": "3951f51ba3bb1aa5"
+},
+"Y:for 循环": {
+"out": "4ba8f05496501cb10117669f28c49ca187829d437321e368a477d0e899378e21",
+"rc": 0,
+"src": "8c37dc08d2040f64"
+},
+"Y:for 无步长": {
+"out": "3e2858f2d2775dd2b7dffe956a6bf4278e16199b17fbfa98770b139432d692a1",
+"rc": 0,
+"src": "5ed68fe542999b4a"
+},
+"Y:new 声明上转实参": {
+"out": "042fdc33b4c2d7f7991291915ef40c7cd174d3c14ae18ab469bfecf879560633",
+"rc": 0,
+"src": "587d10687395951e"
+},
+"Y:new/delete": {
+"out": "a385fda187506d5848b2bf32d500e9321e5bac69de70c4157eca4974cd719380",
+"rc": 0,
+"src": "06f92b4670a10daf"
+},
+"Y:switch": {
+"out": "6036c85e52b1050609287214ece2beeca8146468d4a5529ce08f0e5b844e0c5f",
+"rc": 0,
+"src": "374665e9e183c606"
+},
+"Y:this 上的虚分派（派生覆盖）": {
+"out": "e2fc634d9571541c57dae25f686f546e9a44fe6d89e77a35d9ba130ff6aa24dc",
+"rc": 0,
+"src": "3724ecb15612b267"
+},
+"Y:this 成员自增": {
+"out": "ec15c16eecf96b6bf9185eec383d84f61b2cde8daf96aa25cc0fe809fe7e4f12",
+"rc": 0,
+"src": "46eec2f1b277c8f4"
+},
+"Y:typeid(*this)": {
+"out": "afa8843e37a20d7f698feb9c48f2f5a6b6f3df108781e1550ad981bf243707e0",
+"rc": 0,
+"src": "9264cf0bba9f51dc"
+},
+"Y:while 循环": {
+"out": "64bc793a2c31d4de83f9c8742a04b75121ed717bd461da5fbd393fd8db78b4d5",
+"rc": 0,
+"src": "b9a487911dda6aa8"
+},
+"Y:三目": {
+"out": "bbe4682274fd424461914010c8fd9105fd033c70aa20ef26de8ec3af6006911c",
+"rc": 0,
+"src": "33aa4f0421556af8"
+},
+"Y:三目指针臂": {
+"out": "640579dabbec9d0fb3e5cdc085b80d84a8da80f739566946402feacedff995de",
+"rc": 0,
+"src": "a0ba9065ef2ba7d7"
+},
+"Y:中间层声明的虚槽被更派生类覆盖": {
+"out": "49a08a5be385dd5b7b71f76f84315dbe31fcf97e83c328ba36201eb094c29b00",
+"rc": 0,
+"src": "433282493d8d3172"
+},
+"Y:中间层纯虚槽由更派生类实现": {
+"out": "eaf41af09e64eff29f9bdee804dd0636658952ce6a46cd65faaa9fb95058fb55",
+"rc": 0,
+"src": "f257d355a3c22c09"
+},
+"Y:乘法 1024": {
+"out": "3ab3af292e415f026fb709da01a016d1ec1275f2813e71fa9819c650e389ab14",
+"rc": 0,
+"src": "0a21a427b84fc710"
+},
+"Y:乘法强度削减边界": {
+"out": "e1b628549a9ba556230809fb371c318a4bd18ebdeab7c4a10967f364d9360f60",
+"rc": 0,
+"src": "6611d3b6f9540677"
+},
+"Y:值位置复合：char 解引用": {
+"out": "52cc89dee7b6b4dcd35b0c2902d0eb8119d2b796c1a39f6e7cafaa2a805a6228",
+"rc": 0,
+"src": "2e901bed5c517a8e"
+},
+"Y:值位置复合：char 解引用 -=": {
+"out": "2d29811255b75ab984699a097bb183fea1785d01d8adeb83cfecc8ac5351ca2e",
+"rc": 0,
+"src": "cb0d72e4217bd244"
+},
+"Y:值位置复合：二级指针 *pp += 1": {
+"out": "527641791883330c992136caaad6d65b2f7e3b824cccdb3d32200aa5a359fc98",
+"rc": 0,
+"src": "e0cb324e899249f9"
+},
+"Y:值位置复合：全局 += 越界常量": {
+"out": "3a37d2eb984e24abc927276973b67b88efadb03689ade1a8fb0f4a03bf2ec9cd",
+"rc": 0,
+"src": "f0dbd4760c2f8a1a"
+},
+"Y:值位置复合：全局 -=": {
+"out": "b5f90214192d6a63e31058fce51684f95a2ac9f967ebee4bcbdca16565e8e315",
+"rc": 0,
+"src": "1cfd05127af60a78"
+},
+"Y:值位置复合：全局 -= 越界常量": {
+"out": "adb98e8023a38bf55e9fb9c098d0a1f76f43d2d9ce6f359da22f9ad340f8f573",
+"rc": 0,
+"src": "d223016dd7761051"
+},
+"Y:值位置复合：局部常驻 += 变量": {
+"out": "97cf539c0ccc4a8ddbd83f571eb881e7b70b2958041340307778de6c656d74ef",
+"rc": 0,
+"src": "18a1dec63e6a01de"
+},
+"Y:值位置复合：局部常驻 += 越界常量": {
+"out": "cba08f4828744ca663640a090253981762e1f907e72bc9e5748b37b88e065c85",
+"rc": 0,
+"src": "28f95ba15b1eb84a"
+},
+"Y:值位置复合：局部常驻 -= 变量": {
+"out": "282aded7d651b26f532829a80c5a2c1ce972e8eadd1ecbfce5dfb5b1625d0857",
+"rc": 0,
+"src": "7b551094eee30322"
+},
+"Y:值位置复合：形参指针左值 -=": {
+"out": "59930cd814207f79520c1dac44f7f0d22014ab9ebbc5a7f7fcc4ba426f86b464",
+"rc": 0,
+"src": "397dfb386934a288"
+},
+"Y:值位置复合：形参指针解引用": {
+"out": "dd974ce8c738dc0e4c49641815751ebbff7229e80e04d59a5c3dce2789f486a5",
+"rc": 0,
+"src": "67a8b3c94f6d6ffa"
+},
+"Y:值位置复合：指针左值 += 变量步长": {
+"out": "e03f06dbada7e22550b8cd8d0dbfa9f6fdc45ecd41355145275115edd4006ceb",
+"rc": 0,
+"src": "7726091a3a93bd5b"
+},
+"Y:值位置复合：指针左值 += 步长缩放": {
+"out": "0045b4ec4b1e471371e38f7a9bd48a9ad53481530d765aceaf759b9761f5f45c",
+"rc": 0,
+"src": "3ca21d647c23884e"
+},
+"Y:值位置复合：指针左值 -= 步长缩放": {
+"out": "cbf3a5c72cc2fc793c13790b87017635634a7134a22db1c1a4fd1e7aff3025c0",
+"rc": 0,
+"src": "62d6d1f910b0c543"
+},
+"Y:值位置复合：解引用 -= 越界常量": {
+"out": "810a6c8d5232f20183752b4166cbdf37c5057b9a1960d16a24e0ace40a7eb59b",
+"rc": 0,
+"src": "33d175096c5bcb76"
+},
+"Y:值位置复合：解引用变量 rhs": {
+"out": "6f2c963357c7350b112ec9e6bd00e6bbfb70d232761e7be8d109b309f46907d9",
+"rc": 0,
+"src": "2e956cb261ec8050"
+},
+"Y:值位置复合：解引用变量指针": {
+"out": "98e3dafb58ac8d01cecfced8f113d8f15f0d1700dd02d7de4d76b027f48ad0c7",
+"rc": 0,
+"src": "da233199baa75194"
+},
+"Y:值位置复合：解引用变量指针 -=": {
+"out": "2896a74696c86ae5929654c7987d5b5c427935321d9663ccc00278316afa52ac",
+"rc": 0,
+"src": "b89e0eaa82f6b4cd"
+},
+"Y:值位置复合：解引用地址被取（p 落栈）": {
+"out": "3e79e30fbe1c9ae467c11744ceb45fa1f4a1521813b3c6c301fe8533c86915df",
+"rc": 0,
+"src": "09f3900010aa792a"
+},
+"Y:值位置复合：解引用嵌套外层加法": {
+"out": "ad86004f8eb1062e667e714be2262327f26bd55338969435ed261383f56ba8dd",
+"rc": 0,
+"src": "0a83cf5cbe778f57"
+},
+"Y:值位置复合：解引用调用结果 -=": {
+"out": "16d07b153428d1dcde7031c682c363709356355c6628d430008d5faccbb73b2a",
+"rc": 0,
+"src": "5978299d9412e38b"
+},
+"Y:值位置的赋值": {
+"out": "8ad3ef16bd322443c87f2b6386936fc0cf584e04907b10ab194bc7df488a1d14",
+"rc": 0,
+"src": "2a7a5747e618ef3d"
+},
+"Y:值位置自减与条件位": {
+"out": "36673adf0faeabeb96317a4f26a1f2dc9df2075c55a291686b08863bc7c52ab2",
+"rc": 0,
+"src": "c101b214581b3cbc"
+},
+"Y:值位置自增": {
+"out": "d4c47dc9da1b308c1d508429434f788a38fce8d3bea4b153242e9b8291f274a4",
+"rc": 0,
+"src": "c8ec9598415c974d"
+},
+"Y:值位置自增赋值": {
+"out": "ffd6621c8972c0ae1704639f47ecd2f0886f008a745dcf51fce750ebc42939d3",
+"rc": 0,
+"src": "92efb8149600f3e6"
+},
+"Y:全局复合赋值": {
+"out": "355d8314fb4662356cf8aab880577e7dec47c0331040b654d04c63a05e6d301e",
+"rc": 0,
+"src": "b1479b01950a033c"
+},
+"Y:全局序：非虚类声明在虚类之前": {
+"out": "2ee29b9cf263c70536c3d8007cdc262284b26500664582db34f29d3f9b53171c",
+"rc": 0,
+"src": "c9b6178a65b90456"
+},
+"Y:全局读写": {
+"out": "ea9784df0ff18f7ef949c06fe52ac51a883d3dba2387b0eb13cc4a8090b7ad65",
+"rc": 0,
+"src": "8c63374b190eff25"
+},
+"Y:减赋值": {
+"out": "e12f0e89768b9f08503276ad1f0830c2d47230a092aac38b9d56a98883452789",
+"rc": 0,
+"src": "b6730cffe08dde68"
+},
+"Y:前置 --": {
+"out": "0162163a19525202f683236e6121b8b85a2f47ad6db4205a5a8412fffea62818",
+"rc": 0,
+"src": "6317ec67edbe2a2e"
+},
+"Y:单继承": {
+"out": "74b92b0ebcc8ab7bc7b20c823c722171cfcf868fdaa04e1a30ad868ef9e9b410",
+"rc": 0,
+"src": "658000008b33d9d6"
+},
+"Y:取反指针": {
+"out": "39f12f6abc751572e00df0c17e5b8b623d32a2f3ce3f5330d37c925b13296c12",
+"rc": 0,
+"src": "498f679aed1cba0f"
+},
+"Y:受保护成员 mb_protected_base0_control": {
+"out": "a4fb7f9cb34ae9c329b635dd7eb05aee0b68c916ae035528e106f6bba6a9364d",
+"rc": 0,
+"src": "d0baa3fd255f27ad"
+},
+"Y:受保护成员 mb_protected_base1_data": {
+"out": "336319484725c802ab24a5baf18a829284e99523b8ddbfad6e3ddfbb8ab71f40",
+"rc": 0,
+"src": "85ff60557270427c"
+},
+"Y:受保护成员 mb_protected_base1_method": {
+"out": "67accadb641c7c3ef1ed17b8c9d6d7c98d45f6dada8ff3c1107cdbbbb61a4402",
+"rc": 0,
+"src": "1c35a1c8e1912af6"
+},
+"Y:右值取负提到左值": {
+"out": "e04867a0a954d58e7f6623836e784b71b413047cf370ffdb51e46bfe3d5c8228",
+"rc": 0,
+"src": "2156d2439e2b4859"
+},
+"Y:右值调用提到左值": {
+"out": "8ffbcaa771df6c93c34cdfaebe0677be3f909f943593575c4413f91ab8195877",
+"rc": 0,
+"src": "3b013064b151d35f"
+},
+"Y:后置 ++": {
+"out": "2a83d39acbf2c81ec8576d779a727daef2dd6206c39d5c7bbffcf1d125b51c19",
+"rc": 0,
+"src": "edf84d518ac7a50b"
+},
+"Y:向带派生类的类下行 dynamic_cast": {
+"out": "d338b82123e928923156d262c341dac51fa578c57216678b4f48cbe1a214cfc1",
+"rc": 0,
+"src": "49277602977f9d42"
+},
+"Y:基址不是变量名的成员复合赋值": {
+"out": "e227e7172640808ade9ec723b249ea05980e145a218064525b266923842359ae",
+"rc": 0,
+"src": "2c7fe694d3104280"
+},
+"Y:基类析构：delete": {
+"out": "90df8b15a168730f21d5d40f8ce7ac225a444e8d6b863dbb48d7eac7d4e71224",
+"rc": 0,
+"src": "e3bedf63a4edee6f"
+},
+"Y:基类析构：三层链": {
+"out": "9bec56f36773b02b584326ab5c4f9814a4a60be1d5ffb15bbe1409d52cebebf5",
+"rc": 0,
+"src": "8175580e571a5ea8"
+},
+"Y:基类析构：两层都有用户体": {
+"out": "2763743a23a7091f382c79d66e2a4e2c4b2313f23e994484455bb1e36ddffdbd",
+"rc": 0,
+"src": "c41e573d854dfe9d"
+},
+"Y:基类析构：中间层无用户体": {
+"out": "d5c03a6094f54b2decb296be427a5c4ad6038990699773d10b3d4d8481d6d001",
+"rc": 0,
+"src": "4b63abeaa2e8b6d4"
+},
+"Y:基类析构：派生类无用户析构": {
+"out": "1841b3361d4fb3cc50d9cb7965764ccd3d5d4ca59077a836ea9fafe5d359e461",
+"rc": 0,
+"src": "fcc095d636ddc589"
+},
+"Y:复合乘除赋值": {
+"out": "5154b7aaf59c8138747c672dd8ed27b6c504f382050bedfdcb33feef8e07f46b",
+"rc": 0,
+"src": "2eac7ab536d33a43"
+},
+"Y:复合赋值": {
+"out": "7b5f0f20d27158f231f4ff4a752de48e64a7caa275814cbc2ce2009c556f366b",
+"rc": 0,
+"src": "1a40f92984b432bc"
+},
+"Y:多基 mb_arg_upcast": {
+"out": "00522bbd2ef960889754504e3e034a65118014383d0563a14577a26e53871f42",
+"rc": 0,
+"src": "a6d8526948d4f735"
+},
+"Y:多基 mb_cmp_in_if": {
+"out": "4155d5697d35410d68bf18053251f180bde36698675188a770b55a9617d2d357",
+"rc": 0,
+"src": "143bd80ae38c2d6e"
+},
+"Y:多基 mb_cmp_upcast": {
+"out": "1c014f6b8d56d26b0076365c3012f7148974a982f611094fa5521d3d5284e279",
+"rc": 0,
+"src": "c5ada608043fdf2b"
+},
+"Y:多基 mb_ctor_arg_upcast_addr": {
+"out": "6e61036e92e89746dabf16e09df12b383bfb9960ebe3388eeceac9f8c7b919b1",
+"rc": 0,
+"src": "d7eb30bb015e1ec5"
+},
+"Y:多基 mb_ctor_arg_upcast_ptr": {
+"out": "5e8d7a8c23c02c6517549cfa5314b93d686f80a7fd1639f23e69c4b82f765409",
+"rc": 0,
+"src": "efe0bee1ad372391"
+},
+"Y:多基 mb_ctor_chain": {
+"out": "7483030a3e5af9b9021c9f9eadd65490c6c42a73c1a4d30adbe0606cf22f1e0a",
+"rc": 0,
+"src": "a75893945aae0029"
+},
+"Y:多基 mb_ctor_ref_params": {
+"out": "f3d979998153a0ca97634f8fb6ecfe230587e9e920186388e4c47fe817d91b5e",
+"rc": 0,
+"src": "821621a2987fcd26"
+},
+"Y:多基 mb_derived_method_uses_bases": {
+"out": "85899ab25f6abf99925e0ce4f6de48100e0dac8e98824dd53005e62f020712b5",
+"rc": 0,
+"src": "97ebe62bb4f9cc86"
+},
+"Y:多基 mb_dtor_base1_only": {
+"out": "de9ee325943fd545b6bef61786bbafef5bb62d7285f5bf3ede94de8d25841566",
+"rc": 0,
+"src": "bedd447783f995fd"
+},
+"Y:多基 mb_dtor_chain": {
+"out": "82f938d081737afb648df9e9afd0fd0c630b487794fd7e75a2e502003aa7757e",
+"rc": 0,
+"src": "eba2ba8293e6f2aa"
+},
+"Y:多基 mb_dtor_three": {
+"out": "e989720d70e1f97eb1d217378ca179d2e9acdc35bca7b84c53bfdae11cbd38d3",
+"rc": 0,
+"src": "71884d5848d34736"
+},
+"Y:多基 mb_dyncast_up": {
+"out": "1356527b5471352611f098b92b2baf6315060e87e6bda3bffbd4368d38d64bf9",
+"rc": 0,
+"src": "4bb8b649fb1c69ad"
+},
+"Y:多基 mb_explicit_cast": {
+"out": "69e687859bc8331197b370e41c3bfc984a38843092d3f7d822c75b9e026f9193",
+"rc": 0,
+"src": "9ec6bd1932f2aef2"
+},
+"Y:多基 mb_indirect_base_addr": {
+"out": "0facd24167bc2608c0ef3b745e1b24098af494ffbbf27268be7d5ea19a9fd1e3",
+"rc": 0,
+"src": "2229d30b620fb390"
+},
+"Y:多基 mb_indirect_base_member": {
+"out": "039384c48b0e303cd9bb8a0aa11a7000965926b97d854916915d0768766f2c12",
+"rc": 0,
+"src": "3260d72a09ea12cf"
+},
+"Y:多基 mb_indirect_ptr_method": {
+"out": "f6f994664d794c5acd0c58f52e4be3dc646681ed04a4f02b00fbd59ad6217035",
+"rc": 0,
+"src": "ec66bf1319d66ae3"
+},
+"Y:多基 mb_indirect_ptr_upcast": {
+"out": "9794057d8c8cd1ee357b1de5ee8010858215e5562805dd847d843dcdf0f6b51b",
+"rc": 0,
+"src": "0fd8baef291aa868"
+},
+"Y:多基 mb_indirect_this_call": {
+"out": "38aae15964637318483661ac2eb41e864dbdfe3a8d6c782cd037c8d3bdb2aa96",
+"rc": 0,
+"src": "866521978784c83b"
+},
+"Y:多基 mb_member_init_this": {
+"out": "cd9e79d375ee6ce3f734312f8bc0694bc28ad111eac2fde6ef6282022ca97983",
+"rc": 0,
+"src": "f56535509e5fe5db"
+},
+"Y:多基 mb_member_via_base": {
+"out": "211437a1a81d39d3f1d8515f34413f13c599ccee056eb2dcf06ef0e27b7b5d52",
+"rc": 0,
+"src": "746e9f4f212ee3c1"
+},
+"Y:多基 mb_new_ctor_this": {
+"out": "2546f1bd05fcfbedfa1e8d18d1164e4f0884d1c1027cd59da721f021c54aeceb",
+"rc": 0,
+"src": "59ac398698963323"
+},
+"Y:多基 mb_new_decl_upcast": {
+"out": "28ae1a4077f4ebd9cad6be565a636708609e109990d97827c66c5e09876ee217",
+"rc": 0,
+"src": "aa1566f28fe55e20"
+},
+"Y:多基 mb_new_delete": {
+"out": "cf771a8ff3bb7d58438409af847e36ac483cccd70b2a496d16a3501a614e3d6b",
+"rc": 0,
+"src": "78ed213cb8f821a8"
+},
+"Y:多基 mb_new_paren_member": {
+"out": "858e528cf1658ff05a63d0e9ad54f339dec4b884f7c456d40fd2da966cb90521",
+"rc": 0,
+"src": "b56fd4f19c3e9802"
+},
+"Y:多基 mb_ptr_member": {
+"out": "d01fab2299a776364ca1af345c4ccbc7dc8748ab1e2c2470b0deb5e592973796",
+"rc": 0,
+"src": "69c3d9c26ed81d28"
+},
+"Y:多基 mb_ptr_method": {
+"out": "3d1508a1eb31c31684f89a11a7e18c9eaa7be28cbcf33d89acf8f539113c5441",
+"rc": 0,
+"src": "0a0f8f3cac58b481"
+},
+"Y:多基 mb_ptr_param_addr": {
+"out": "43198b9b5b9b685702a6265d011f9c14024d8ee6922635a4e36b80938525f8f6",
+"rc": 0,
+"src": "b13815c4a72be861"
+},
+"Y:多基 mb_ptr_upcast": {
+"out": "90a0c22580d9435ad28b17adbbe6e2ee2b815a1a7cc95a991737acdaab038b15",
+"rc": 0,
+"src": "e82d0cb7258d34a6"
+},
+"Y:多基 mb_ptr_upcast_assign": {
+"out": "9d381accd2d3b0543274deabf620d055e8219cf8aba340e5015d9f38c4b9231b",
+"rc": 0,
+"src": "084ce43402cfe6ef"
+},
+"Y:多基 mb_ref_bind_deref": {
+"out": "1ff305aaa795d627339d1f84e9a2949449beb05bf10e71941fdae4c1668584eb",
+"rc": 0,
+"src": "a9019df6f46077d8"
+},
+"Y:多基 mb_ref_bind_obj": {
+"out": "43198b9b5b9b685702a6265d011f9c14024d8ee6922635a4e36b80938525f8f6",
+"rc": 0,
+"src": "f8cf7e54271327da"
+},
+"Y:多基 mb_ref_bind_this": {
+"out": "8abdcefe979ffd49a1496918839a0cc45a838a2af849cdf0c470a7143432a09c",
+"rc": 0,
+"src": "4507c149b32d01dc"
+},
+"Y:多基 mb_ref_return_this": {
+"out": "eac41054c524f36fecb9132d8fda69bc448757f59d020ac39942add28682469c",
+"rc": 0,
+"src": "8115c574d8ee92ee"
+},
+"Y:多基 mb_return_this": {
+"out": "eac41054c524f36fecb9132d8fda69bc448757f59d020ac39942add28682469c",
+"rc": 0,
+"src": "6fb8405e197d35e1"
+},
+"Y:多基 mb_return_upcast": {
+"out": "f8def99de0e087af26ac9d53104406e038e0b640e6763fd888f74c476e0a1009",
+"rc": 0,
+"src": "02ed40189033a568"
+},
+"Y:多基 mb_static_base1_object": {
+"out": "22f16760edc1386847d81c6ad9ab3cfbc39937ea63d7bc410fd95fe89eb9a1ba",
+"rc": 0,
+"src": "a6460cf7fc11320e"
+},
+"Y:多基 mb_static_base1_unqual": {
+"out": "7b2632925b54f4d253c0421226a40a4fbd55b96590205799bbb25fb6b2581d8a",
+"rc": 0,
+"src": "97e05f6272293802"
+},
+"Y:多基 mb_static_hidden_by_intermediate": {
+"out": "969c10ed5e6f7b662476648951a385a20d8fb6002f15bb07c8cc9e0254cd494b",
+"rc": 0,
+"src": "a33406d5fd084e2d"
+},
+"Y:多基 mb_static_hides_base_control": {
+"out": "5ed63a29a7bfd9cbddc041a88f63e4f482c2c34980d2769d3efe11581473138c",
+"rc": 0,
+"src": "ecc0bea45ba2b8dc"
+},
+"Y:多基 mb_this_arg": {
+"out": "8abdcefe979ffd49a1496918839a0cc45a838a2af849cdf0c470a7143432a09c",
+"rc": 0,
+"src": "dff278c6101ad3e6"
+},
+"Y:多基 mb_this_arrow_member": {
+"out": "7b69d48b4afc06b12031ffb6d8c6c310ef524dcc5abe9a600086ae1fe861bc24",
+"rc": 0,
+"src": "8eddd33df7fe32f1"
+},
+"Y:多基 mb_this_call_base0": {
+"out": "3b3c93dc11a68ff16fccd928b5c2bcb0cae8eac59d8e5d5bc49e7e59c2178e88",
+"rc": 0,
+"src": "9010390c887e7bbb"
+},
+"Y:多基 mb_this_call_base1": {
+"out": "af71f6d5eb5d29e23c65d25b6f706e44b554309b6f93ec4169d85fcd01dc7ca3",
+"rc": 0,
+"src": "568926a87e858ed2"
+},
+"Y:多基 mb_this_call_base1_virtual": {
+"out": "98f1511ac47539ae0bf40d43ea128a5f01adceaeeaa365fa29f6122f4f5ca518",
+"rc": 0,
+"src": "d935a330e2f35a80"
+},
+"Y:多基 mb_this_member_base1_write": {
+"out": "b3d1d95a2b51d498ea558e585a613f972851350d37fbcb7fc4b4fa66007ce542",
+"rc": 0,
+"src": "23b1077f1798f4fa"
+},
+"Y:多基 mb_three_bases": {
+"out": "5dd3aae2e0cc36290b80502e3d0db33cfa00a71c738a59d5774dd8205e2486ee",
+"rc": 0,
+"src": "d98b93b67a5bde3f"
+},
+"Y:多基 mb_three_levels": {
+"out": "75688705dc1af27f90941ea86aa6158e0e55045a8edf9ea529a55c79733cc91c",
+"rc": 0,
+"src": "ab25ae8468b2eaad"
+},
+"Y:多基 mb_upcast_call_result": {
+"out": "acc0a03f74a08a9ab19611457b5bd7a31ebad72e958f70b3b99887814fe94d8f",
+"rc": 0,
+"src": "9009ac8f06bbaecf"
+},
+"Y:多基 mb_upcast_new": {
+"out": "574e3ee9fb91f0bcfc23764e2d517cf28d74e42f9479d19183ca385714f9a2ef",
+"rc": 0,
+"src": "9288766372c6b92a"
+},
+"Y:多基 mb_virt_base_method_via_this": {
+"out": "af71f6d5eb5d29e23c65d25b6f706e44b554309b6f93ec4169d85fcd01dc7ca3",
+"rc": 0,
+"src": "568926a87e858ed2"
+},
+"Y:多基 mb_virt_dyncast_base1": {
+"out": "b9d524ef02740b3da9ec53aa8d8167db122dc5fcf28219d22ba593dc0f8616af",
+"rc": 0,
+"src": "f849e61a1f6b566d"
+},
+"Y:多基 mb_virt_dyncast_pos0": {
+"out": "3b42ecd82a0e4433a98f38dec6e419d5eac8cbd0c4d884ef6765a257829ed623",
+"rc": 0,
+"src": "4f2647df9ae00210"
+},
+"Y:多基 mb_virt_obj_call": {
+"out": "1eb63aab27b2c187868869d892f48155dfec6cbe45ecf1665552132b30b39150",
+"rc": 0,
+"src": "f0e2a60738c7347f"
+},
+"Y:多基 mb_virt_only_base1_virt": {
+"out": "8d9518f64e0c62069bc441b86a8b6ded5f23906be6342f8b09008ef43d6d80cc",
+"rc": 0,
+"src": "7ccb7f043864410f"
+},
+"Y:多基 mb_virt_ptr_member_recv": {
+"out": "e5b22077d50d1a56f40fbb43ee3dc35c9bbc6dcc567ec2a35c2c9421d33a09f2",
+"rc": 0,
+"src": "cf1ede6a197b3f38"
+},
+"Y:多基 mb_virt_ptr_upcast_call": {
+"out": "1356527b5471352611f098b92b2baf6315060e87e6bda3bffbd4368d38d64bf9",
+"rc": 0,
+"src": "e45e1fef64ff2ee8"
+},
+"Y:多基 mb_virt_ref_recv": {
+"out": "732e689a6df3a067d4c11595e3c1d549b71ed9ba501b49b75f8d7e28de7d4a53",
+"rc": 0,
+"src": "5e554974a5ef91be"
+},
+"Y:多基 mb_virt_this_call": {
+"out": "691839f0bf00d8ba65bfbd393ed54110d48ecfbd0d69ed91a0a1069cc3847807",
+"rc": 0,
+"src": "3df90046122a99de"
+},
+"Y:多基 mb_virt_typeid": {
+"out": "ce71ccfe6ae2a091694b33831f72393751fa634954ef66acb24d549f984523a4",
+"rc": 0,
+"src": "9267269656762e4b"
+},
+"Y:多基 mv_dcast_from_derived_to_base1": {
+"out": "8deb1cb2c5c9e1998c2b0d3000b00150c8d427a6b97d48bb97011c9617b4eeb7",
+"rc": 0,
+"src": "ff9b384f6a956a0b"
+},
+"Y:多基 mv_no_override": {
+"out": "223a981b1d148399ef178ce4f01770f5097363f00693eb5860b15d50d8932b12",
+"rc": 0,
+"src": "e42920c4e268d66c"
+},
+"Y:多基 mv_thunk_param": {
+"out": "02adba64f15d4aa1e63fbfea14dbb85cd06953c8b13ae5337505952b5aae8328",
+"rc": 0,
+"src": "40a19f19d4fba8a2"
+},
+"Y:多基 mv_thunk_two_params": {
+"out": "5d5d7d36549f5dd0e0a27e2c4e525863c860980776e501272484c630916e07bf",
+"rc": 0,
+"src": "d9f2416438d81884"
+},
+"Y:多基 mv_thunk_void": {
+"out": "568b82c6bea959553bbacdb74bf871284f37f19334797d0b85e19b98bcbcf5bd",
+"rc": 0,
+"src": "57f9cffbbcff13ed"
+},
+"Y:多基 mv_two_extra": {
+"out": "3db8668c1619b62eb7aa4b75fe85100af356590b38057f5cadb1ed689cd77578",
+"rc": 0,
+"src": "3e13d265423e6b4c"
+},
+"Y:多基 mv_typeid_deref": {
+"out": "69f36ca6a7fad6be0a1f61adf60b753567d93c7e1a9bf01151468231d25bbf84",
+"rc": 0,
+"src": "c8cade540dafe5d9"
+},
+"Y:多基 mv_typeid_object": {
+"out": "21980e1945c0bcf50d141276bc7a588d85cf6a89d745f16f61fe29da941b2824",
+"rc": 0,
+"src": "1324efc46fa336b4"
+},
+"Y:多基 mv_vroot_base0_nonvirtual": {
+"out": "8d9518f64e0c62069bc441b86a8b6ded5f23906be6342f8b09008ef43d6d80cc",
+"rc": 0,
+"src": "7ccb7f043864410f"
+},
+"Y:多态对象的数据成员": {
+"out": "fd70501d12ff58960a7cf7c8a4a55b8220135b50a1e54cc2f8c69e16965dcdeb",
+"rc": 0,
+"src": "ed375b070d1b0308"
+},
+"Y:大常量": {
+"out": "646b7757311dceab8eb95e2987293d78e3e63d75bdcd119c1880b87ecc142847",
+"rc": 0,
+"src": "9bc844f15888de8f"
+},
+"Y:字面量乘 1": {
+"out": "2c86b57df78b491f5cbb56810ee5d5226c09af5196f2d129a30acfc0e4d5bb35",
+"rc": 0,
+"src": "0caee4559524fcaa"
+},
+"Y:字面量乘 1000": {
+"out": "75e16b5b407bcb340278bba4d850b99db36f87a5bcfe214688c800b3f1c4c8fa",
+"rc": 0,
+"src": "2c4fa8f7c2aa5db7"
+},
+"Y:宽基 mb_wide_exact64": {
+"out": "f64f78c051067aa45dbfd014baaf6f539a9082eee69afe4bb3252bf33c972e16",
+"rc": 0,
+"src": "f1b8ff06c98e37a7"
+},
+"Y:宽基 mb_wide_method_first": {
+"out": "1834b3a502da1a1b1160a096ef89370428a46ed9d3e6a09749811481962926bd",
+"rc": 0,
+"src": "25a158c1d113e4ac"
+},
+"Y:宽基派生判定 mb_wide_dcast59_control": {
+"out": "66b6b8ef98c89090c4e3ca3e405b5b01d187fc2720171091cc4286d341a68bd6",
+"rc": 0,
+"src": "424c7032af259cbe"
+},
+"Y:宽基派生判定 mb_wide_dcast60": {
+"out": "4083bc869f8a5f7616b501d7b1aafbd8220a35f8a2aa12dc77df328dd6dc12f8",
+"rc": 0,
+"src": "aa6851d9c9a14e25"
+},
+"Y:宽基派生判定 mb_wide_protected59_control": {
+"out": "c2b3bbf074b4d50d373a109178f3b5fa5b003f20200fdbeef80e19cc9553302b",
+"rc": 0,
+"src": "51eed1950f397d37"
+},
+"Y:宽基派生判定 mb_wide_protected60": {
+"out": "0dfa58b8f35ebd8855e184d24c9ba8b7e253e0959c83ba7c57bd6d3b63e67986",
+"rc": 0,
+"src": "f4f5e1f1d7e6c6c1"
+},
+"Y:宽基派生判定 mb_wide_scast59_control": {
+"out": "831f40377e6e5b2e93b1dbbb5a8ce199c4efd996f6ebb320cd06c618151e0c3e",
+"rc": 0,
+"src": "6f325a71897d2c27"
+},
+"Y:宽基派生判定 mb_wide_scast60": {
+"out": "8e056a0f721e08875a189e553a89ed7f98e801f72a207eea87c783a289c865af",
+"rc": 0,
+"src": "3d55fb98dfe02b5c"
+},
+"Y:对象地址的上下行 dynamic_cast": {
+"out": "4111833a8df2d20a6c510b72e8031cd9f3052bbb8e191518556239d2c8266e5e",
+"rc": 0,
+"src": "53608af6b7fdf65f"
+},
+"Y:对象调用的虚分派": {
+"out": "0ddc6ede6682ba3789cc02dd8fecfa23b36c0b1a7c158fda15fff9ee2bd24d49",
+"rc": 0,
+"src": "f88995523b5b9496"
+},
+"Y:局部对象成员上的复合赋值": {
+"out": "64ba2ec0e7a099d07aa9b3e2c7c8d8d568275f86a5cf64e68c3549bedeac0b44",
+"rc": 0,
+"src": "5e347d7a3409b5f3"
+},
+"Y:局部自更新带调用": {
+"out": "642fa18a1a777877ed874aba96a529c80f99ef8e5cad26eac61728ae85fa6e1d",
+"rc": 0,
+"src": "ac7bff9c3efb77e9"
+},
+"Y:嵌套 switch": {
+"out": "e7041bcfb1de82d753f1f99bc2d1a6558e2b6bc1f34f79266da0a1b469b96ce9",
+"rc": 0,
+"src": "4b7089b9174d59a8"
+},
+"Y:嵌套空基 new 尺寸": {
+"out": "44f8a6b60f3d3984505b25517ca44a62ef4356c6bf562375a14bec66f7a5b7e9",
+"rc": 0,
+"src": "1bcd113a15f8dc71"
+},
+"Y:嵌套虚根 mb_dcast_desc_from_base1": {
+"out": "e32d05b75d42764cd7d982376f9afcf6560d79bf04dcf12fa8bd90d274302023",
+"rc": 0,
+"src": "8a20e4d0d8b8734a"
+},
+"Y:嵌套虚根 mb_dcast_nonleaf_from_base1": {
+"out": "63dc3394688cb4186d367e4a0840eef7e8c0c9c89a0f33effc537da27e61ea2d",
+"rc": 0,
+"src": "ff66f05e1b1b65f2"
+},
+"Y:嵌套虚根 mb_dcast_up_indirect": {
+"out": "af10ade58f745fb5d7f2232a9345f9531cd3262a17572d71cd96082bf9f8ce4a",
+"rc": 0,
+"src": "d374f8f5c88dce14"
+},
+"Y:嵌套虚根 mb_nested_override_call": {
+"out": "194ed76ace2565a15b2a5c22ed2e1ab0016fca23a27b28dd4f6bf484fd31757e",
+"rc": 0,
+"src": "762b052081868f1d"
+},
+"Y:嵌套虚根 mb_nested_this_call": {
+"out": "21179d7d00eeccde05bbcb192c7b464085357a510e9fbaa9c030a9321d17d15f",
+"rc": 0,
+"src": "37b4c55298bf1c81"
+},
+"Y:嵌套虚根 mb_nested_typeid": {
+"out": "be7659799d1198339954dc98cf1b83028013b192584999ce00942447433e1407",
+"rc": 0,
+"src": "ae32bd5d65ce87c9"
+},
+"Y:嵌套虚根 mv_dcast_indirect_base": {
+"out": "d98cde29f4c382726bc2f8f62c77f5c235ba2510b2f09d5b969509f5b25efc65",
+"rc": 0,
+"src": "d08ad82a9ef10f26"
+},
+"Y:嵌套虚根 mv_dcast_indirect_three_hops": {
+"out": "4a8a24e4969552cd731f41ca2e9e4aa02ec9ac047404f0bff4e78087f5495819",
+"rc": 0,
+"src": "43c7ed05e7eecf64"
+},
+"Y:嵌套虚根 mv_dcast_miss": {
+"out": "4c7cf00d995169fe858122a96d9185404a17f6fcc5e5f01014ed7c27c78e0698",
+"rc": 0,
+"src": "767b545ff6e46d34"
+},
+"Y:嵌套虚根 mv_dcast_same_helper_two": {
+"out": "2a3056305fcc3169e5e7c63db517e913535373d88cc119e77b4d8e5ab2b1bef7",
+"rc": 0,
+"src": "260bc182b65a3a14"
+},
+"Y:嵌套虚根 mv_this_call_not_overridden": {
+"out": "230a62432c4bcb8b9f24e8f7d3c73b82f115e2f61926dc38e6f2163ec8f2cb22",
+"rc": 0,
+"src": "4fb6b45195467e20"
+},
+"Y:嵌套虚根 mv_this_call_overridden": {
+"out": "21179d7d00eeccde05bbcb192c7b464085357a510e9fbaa9c030a9321d17d15f",
+"rc": 0,
+"src": "37b4c55298bf1c81"
+},
+"Y:嵌套虚根 n2_thunk_param_nested": {
+"out": "4db3faa43467f16434d79040203299749112df260572e9bfb65d6dd93baf7f32",
+"rc": 0,
+"src": "1e9c817556993cbe"
+},
+"Y:嵌套虚根 n2_two_nested_tables": {
+"out": "389f333b754a203e0e010c653fd6a46770a8a2579158fba37bd52f7ac3d12f06",
+"rc": 0,
+"src": "79818aca2248be86"
+},
+"Y:嵌套虚根 n2_typeid_this_nested": {
+"out": "817f9fe6207aabd605bf0c40c3ee53e7161bc5df93056cd582948d539072db1b",
+"rc": 0,
+"src": "3772ce17e400ca85"
+},
+"Y:嵌套虚根 n2_vcall_three_hops": {
+"out": "c11e0c3b991247ee56926e7208768258fb81e5703df0ca785779ec683d43da8a",
+"rc": 0,
+"src": "e5262bb0ca4602a5"
+},
+"Y:嵌套虚根 n2s_dcast_owner_member": {
+"out": "273feb9966a541cfc984c3e47655151e9e585c0e34a883df3c3bfc0e015c9d96",
+"rc": 0,
+"src": "d905b454272bd075"
+},
+"Y:嵌套虚根 n2s_dcast_target_two_hops": {
+"out": "f040a69a21139dba80ddfbb692b35bab37f1cbcafdfac6035013be023a30cde1",
+"rc": 0,
+"src": "56bbb52159ce1ff0"
+},
+"Y:嵌套虚根 n2s_nested_subobj_vcall": {
+"out": "b7a58b7d5d794ce0c75b72f669328d1262c95fd8c514e71327a4d3a1ece9c20e",
+"rc": 0,
+"src": "7f4c82a15d73c7be"
+},
+"Y:嵌套虚根 n2s_this_calls_three_hops": {
+"out": "f976c1d096de1f5fcd4b562613700aa116e749edc56186dfb2065f59ab903db5",
+"rc": 0,
+"src": "254b3e7feafa6066"
+},
+"Y:嵌套虚根 n2s_thunk_param_member": {
+"out": "c82a169158ad5677f744adf04dbc4221adb88259efa146a0736dccebee100348",
+"rc": 0,
+"src": "afb1ae66fce98dd3"
+},
+"Y:嵌套虚根 n2s_thunk_reads_owner_member": {
+"out": "fd299be6072e9e09dc1fb9a9c4a94872e6cacf05045955e570ef0e3c7b9e828d",
+"rc": 0,
+"src": "076e0a02d46a60cd"
+},
+"Y:嵌套虚根 n2s_two_tables_member_read": {
+"out": "03b404ec7264a918fefb69176d0691898a7f236ba24aae9c5c2d5af6bac22597",
+"rc": 0,
+"src": "85cf22331a057060"
+},
+"Y:嵌套虚根 n2s_typeid_three_positions": {
+"out": "4504d1ba821353ec37ea9b5b14bd1326cc41118dd27d8c915237a752aa051bc9",
+"rc": 0,
+"src": "8fae82d4d105104a"
+},
+"Y:嵌套虚根 n2x_dcast_target_three_hops": {
+"out": "fba5cf4ea90253d7b9a1cf55516242ee74e3f8b3fcae17f6251b8cc2e9e48f70",
+"rc": 0,
+"src": "30370e4ee82a53df"
+},
+"Y:嵌套虚根 n2x_free_fn_param": {
+"out": "10fbe95c80467a825a3958e6122b4fa3ee9c40e0e6310fb4b15d16cd0d2b43ed",
+"rc": 0,
+"src": "842b5fd3dcb2c995"
+},
+"Y:嵌套虚根 n2x_member_via_nested": {
+"out": "432f9788a47476ddf4f5af4c19900aae9b75686ab5ccf020ae091338dc346cce",
+"rc": 0,
+"src": "5ebdf5bcb40c524f"
+},
+"Y:嵌套虚根 n2x_new_object": {
+"out": "23dce15af08d476dc46432426ff27038e8d8598f9be9b1b346685a7aac0b5d70",
+"rc": 0,
+"src": "a14c85927f1a849b"
+},
+"Y:嵌套虚根 n2x_three_hop_table": {
+"out": "b7a58b7d5d794ce0c75b72f669328d1262c95fd8c514e71327a4d3a1ece9c20e",
+"rc": 0,
+"src": "f01086c1a04569c0"
+},
+"Y:嵌套虚根 n2x_thunk_two_params": {
+"out": "afce0af331db00134a0023cb3378999780fed5e15bc88434d607427fce3b9d3d",
+"rc": 0,
+"src": "7c99cdf02d109d6a"
+},
+"Y:嵌套虚根 n2x_two_levels_two_roots": {
+"out": "cdde9c73f5b651a3b6c619eb72726214bea2015ad1c219910bdaddad0b3e4935",
+"rc": 0,
+"src": "71bdd1ebb6c1063a"
+},
+"Y:嵌套虚根 n2x_typeid_member_nested": {
+"out": "52621dd9bd3da68625617d127fdb22a12e431ab25ea99065f38649939583891d",
+"rc": 0,
+"src": "53096cfcfc804e13"
+},
+"Y:带实参的虚函数": {
+"out": "e7215cae8c15fe747b2e4197481035bc03b9be771e56e44e21f4d719058fcc33",
+"rc": 0,
+"src": "8e866786b714b5dc"
+},
+"Y:引用接收者的虚分派": {
+"out": "01bb27da21ee840dabca50e1e298d236658e7a805d88205908a1b8b18013e0d4",
+"rc": 0,
+"src": "07efab680deee434"
+},
+"Y:引用的复合赋值": {
+"out": "5faee775d0dcbad5ee60c3d764fb52b2876bcd913f9bf51e4d1b9df0fdbf18d1",
+"rc": 0,
+"src": "826e7bb630f4183e"
+},
+"Y:引用返回赋值": {
+"out": "00b2cbff9ea989b4c2f1419c57181a0e9fdef02f78e78b6696081f914bc2b1ec",
+"rc": 0,
+"src": "3f196a65688577d2"
+},
+"Y:强制转换": {
+"out": "4e2f18afa67697df2994614764f9f23fa40beec4b01963f0e94e1cb180a4a3ca",
+"rc": 0,
+"src": "4254935d49171016"
+},
+"Y:循环内 return 带析构": {
+"out": "eac0dabe9b4181f469daebb01f6f2fc7ffd841c1f92d04436a981cb72b2ca8c2",
+"rc": 0,
+"src": "92cde9792b6473f0"
+},
+"Y:循环内 switch 带 continue": {
+"out": "dae8ac1f26dc2f0f6ee00f8452867061002d7d5f5c41a52a41907a6a4b3c5af5",
+"rc": 0,
+"src": "68220c53341f10fd"
+},
+"Y:成员上的乘赋值": {
+"out": "ed6bc79b4d5c23c3df4df02b733fc38f62d7ad4e1fbf7d8aad39b72b717bcd41",
+"rc": 0,
+"src": "75c8a6ed75fb51ff"
+},
+"Y:成员上的复合赋值": {
+"out": "9018b0c4d449782ae9a235b821d4072e14c429e0685130478d15957c150bf44e",
+"rc": 0,
+"src": "1b90fb011cd5f4c0"
+},
+"Y:成员指针 new": {
+"out": "ac4092e73598a1e70f0873a794d3ee789618f8fcf373417ca559d0a1661a044a",
+"rc": 0,
+"src": "3e3def448e620224"
+},
+"Y:成员显式自赋值": {
+"out": "71bc8b64216f404643a26b45ea800cc00f3a333b7ff6c8d92f1f73e1b97e9bac",
+"rc": 0,
+"src": "2f1c730201d6ddad"
+},
+"Y:指针局部 + 解引用存储": {
+"out": "4311d754f51fea11f0234b32f93234b1479a8374457415e4c9709fd3d77cc33d",
+"rc": 0,
+"src": "4ed71fe9a6771a3b"
+},
+"Y:指针成员上的复合赋值": {
+"out": "5e229088da176d450945d82ee7f48d6782bde5e7b1fb79d8967205e7c0acad2d",
+"rc": 0,
+"src": "fe65d5906b9a89b5"
+},
+"Y:指针成员作虚调用接收者": {
+"out": "b9e5685a3db99062ef813095bfdce24fab94aaa25c3623285e8084f9aaf6ee5f",
+"rc": 0,
+"src": "5240d8f0aac1c365"
+},
+"Y:指针成员作非虚接收者（被调写成员）": {
+"out": "1f42feb096e4050194c024522185a962d532ced839944c48b98acd48fe268b4d",
+"rc": 0,
+"src": "5b59e7b3a693ab61"
+},
+"Y:指针成员作非虚接收者（被调读成员）": {
+"out": "26c0b5393b2af75f6683f8b806a993a7163f5e09c410455cc524f22f573d9dc6",
+"rc": 0,
+"src": "c98f5ffd4c6c02eb"
+},
+"Y:指针步长自增": {
+"out": "fb90f355d3de58a98aa9306e7ab30a888a78e56b31d24ba132fbd4187adc1dbd",
+"rc": 0,
+"src": "fe3bec299da98c5b"
+},
+"Y:指针的 ++": {
+"out": "618f857f23cfdc937fb0426c2b2c8f59d9236f8594d17e67d064874b43c4bec2",
+"rc": 0,
+"src": "0974c6df03c94859"
+},
+"Y:按值类类型形参": {
+"out": "ea7e3a6199527a61b7e106cfa0f1ddc380f5d1e9c6b335244679cd2c386ee9ec",
+"rc": 0,
+"src": "de39f3aef46b4eae"
+},
+"Y:按值返回的成员调用作实参": {
+"out": "afd495b66589f251df6327c0a75a9c3f9d22ed1241d9d70285758fd6c86285d4",
+"rc": 0,
+"src": "a5ca41df9a1adf00"
+},
+"Y:按值返回的成员调用初始化对象": {
+"out": "87376a55d27bf480d58f1d5b1fad24b3d513af1e2f9ea182f4f29ae90326045d",
+"rc": 0,
+"src": "22b8eb0a2a710b99"
+},
+"Y:按值返回的指针成员调用初始化对象": {
+"out": "7b13c6b9e3f59fbfd6215ccdfc0662910dbd0147482a59d3cbe443696f3a0139",
+"rc": 0,
+"src": "9aab9941bd589736"
+},
+"Y:按值返回的虚调用初始化对象": {
+"out": "3648dd74f60d4a8d9c131295b309c9f2cb08dabcbd0636d3a9d6803ad64a4731",
+"rc": 0,
+"src": "b0b6ed351bcdf5d8"
+},
+"Y:按值返回的虚调用的两种消费形态": {
+"out": "8048bee61ddc9f9238a8a9940c6bd3980cc049ed59699be29a21df3029777e53",
+"rc": 0,
+"src": "347d2a77ade193dd"
+},
+"Y:按值返回类类型": {
+"out": "8e44450959e60045484a91f10f80cf06509aed0659c4c35707743c7d09f24b60",
+"rc": 0,
+"src": "e4d2d6c428fb1b28"
+},
+"Y:显式 this-> 继承成员": {
+"out": "598c8d3312ac45e6ddc04ac7bf59ed16df3943123a15e153bc0ac4e44966b2d0",
+"rc": 0,
+"src": "96a8415def9b542e"
+},
+"Y:显式 this-> 继承指针成员": {
+"out": "c5188fdd146985fcbd99fa678df0ae6e856473abcdc3e217db241bdb7a31791a",
+"rc": 0,
+"src": "b68acff502cb8bd0"
+},
+"Y:构造期内经 this 的虚调用": {
+"out": "f51a0504d6c81cde04fd92ca3e2323623b178ce8deca3539dbe29d2a07ec39fa",
+"rc": 0,
+"src": "c196f96fb396bb08"
+},
+"Y:析构 switch 臂": {
+"out": "eed611bfd7d8190270a9740fdb1b37775a1ee5d73cffdd4ce0557b212d48e3dd",
+"rc": 0,
+"src": "dd973e57017b2e78"
+},
+"Y:析构函数": {
+"out": "57463e15e39bedc136324bc579eb3815e8eca2ed79f08597143aaa25be514b30",
+"rc": 0,
+"src": "c85e9f9782888b6d"
+},
+"Y:析构循环 break": {
+"out": "9acc291352db79be453246d0f6f747eb9e632be06d5583bdac5858f0b4a97447",
+"rc": 0,
+"src": "bced4a7a2e46c54d"
+},
+"Y:模板参数恰满 tmpl_params_cls_exact16": {
+"out": "028fc4c6d21687daa4ee202a8bb6bb6d8f6b07fa8c6deb0ce538d8f849a49b3f",
+"rc": 0,
+"src": "13cab41223975cc5"
+},
+"Y:派生类新增的虚槽（经派生指针）": {
+"out": "f3de98c93fbd64be84a0a72680cdbdf123f140e7988dc1da30f362a297e1695f",
+"rc": 0,
+"src": "a21f56a3082034a0"
+},
+"Y:点号成员自增": {
+"out": "308355421f9eebb7b28ac95a28b0b4f623ae0b114ff6d0a5cbbcd828e130febc",
+"rc": 0,
+"src": "fa25873225c0edee"
+},
+"Y:空基类布局：两层皆空": {
+"out": "978abd054276ac58f8bbe43899a3479c5b7fe24b839b007b64eec4fac7482af3",
+"rc": 0,
+"src": "7daa55a20c063001"
+},
+"Y:空基类布局：堆对象的分配尺寸": {
+"out": "8ff1abd63778b61b5cefb9291bc64d8668a2b2acce17992f619dc52f85f3930b",
+"rc": 0,
+"src": "fba02b84f8d9d03b"
+},
+"Y:空基类布局：派生类带数据成员": {
+"out": "9193f2176ae836ad1454f434d623de119107e84ac2682ec6bd1fc3c3dfd03486",
+"rc": 0,
+"src": "c732722175ee7bd4"
+},
+"Y:空基类布局：空基类再派生": {
+"out": "c91e6ccd59727642d54a2bf995901b97891b05b4095a1eb9b10fcf5211e1f443",
+"rc": 0,
+"src": "e21672e52c950c68"
+},
+"Y:空指针比较（p == 0 / p != 0）": {
+"out": "c43b6a11229c27707c3064be19e2ead4461933ead6e354ba6ff5e4a355845a3d",
+"rc": 0,
+"src": "0f0a8c827ef444ee"
+},
+"Y:空类对象": {
+"out": "8052e0efee95711835cb3c2b68ceae3228c4f8bdf282e035da9d01e2a1aaf914",
+"rc": 0,
+"src": "d8dd39638296389d"
+},
+"Y:空类对象自身尺寸为零": {
+"out": "e7eb5dbc231568271f76b0ea82e777ee66998565447fe5b8a5a395d1eb1d4053",
+"rc": 0,
+"src": "eab75d5f172bf6f4"
+},
+"Y:箭头成员自增": {
+"out": "a2f20bcedeba886c62f9bae71aa00e68da822bd0a1a75c6985f30754106a6a86",
+"rc": 0,
+"src": "b22583521ecf1960"
+},
+"Y:类类型成员读写": {
+"out": "220ad155092e3d6df670cfda1322eefd8d3354186914dc4ef3ec9d2bf9349c06",
+"rc": 0,
+"src": "14e6d0f32221b825"
+},
+"Y:经基指针调用写自身成员的虚方法": {
+"out": "dc9139dd0bf09ecf79084f61f4d5a2524ee1d08c40300420ffd53e074334cae1",
+"rc": 0,
+"src": "1030aca6d1be3d27"
+},
+"Y:聚合体赋值（H_S_COPY）": {
+"out": "e41b9d6756009c52d5e9fce2aa2eba60bcff384c66edc133537ce191629f1619",
+"rc": 0,
+"src": "8dd5a335de153279"
+},
+"Y:聚合返回：return 前有语句": {
+"out": "4529616aaf48b4d54bf5acd9405b0126d59861ab4cf73678a855a52d0add2a86",
+"rc": 0,
+"src": "097f0da4d512d570"
+},
+"Y:聚合返回：return 局部对象": {
+"out": "082a67cc9d73820c1102680d07525b3db6dffc038e2239878fe52b8155409b77",
+"rc": 0,
+"src": "99282d6568f96704"
+},
+"Y:聚合返回：return 自由函数调用": {
+"out": "4320ed7f1d7bfd6ffef2d5c86925147f7df81b463309a27f97f42178c0bfc106",
+"rc": 0,
+"src": "83c4df9822549a2d"
+},
+"Y:聚合返回：return 零参调用": {
+"out": "38809cb947c3e9f83169cc5e62fd9c96ef5236a9574c7d599ec88445586156e6",
+"rc": 0,
+"src": "5f8e9af9033aaa25"
+},
+"Y:聚合返回：三层字": {
+"out": "eafa0f9b2d4cf0cde900016d0d2504f845d1971d91f26c78486754deea18c503",
+"rc": 0,
+"src": "7795df7c28200ffd"
+},
+"Y:聚合返回：两级转发": {
+"out": "e59ac3c7b97a85caa23c6848450450f7cd73ed8dc82ac9ba78b5bc402740d218",
+"rc": 0,
+"src": "a0ee6c603573da39"
+},
+"Y:聚合返回：同函数两次调用": {
+"out": "a7d312d645621dd6e726e08c23c27e64313c9bb69b21c2f8d8dfa4456f93873f",
+"rc": 0,
+"src": "ee2f44eb85afb2a6"
+},
+"Y:聚合返回：实参表达式": {
+"out": "6854169e85c76880fd80ab496f0d6a687770e85fccdf27d93bd648131c856bb4",
+"rc": 0,
+"src": "6f082be2d8ada048"
+},
+"Y:聚合返回：嵌套实参里的同类调用": {
+"out": "59eec733a17ed179e8119e5c7ac5554b5024a9b38fb89f3dbc4ec90cc073ca66",
+"rc": 0,
+"src": "18499bf1c9f04119"
+},
+"Y:聚合返回：直接 return 调用": {
+"out": "ac0c3eb20e11c3ccdd0c0b33d4f1539da88c9d24a9d2609e7626e7cc8161b284",
+"rc": 0,
+"src": "e8cc2c2cb3263ba9"
+},
+"Y:聚合返回：静态方法调用": {
+"out": "acc8739dc4449f3e9f4f35c43c07f9886e8f15a837bc4e8da6af115dab685bb9",
+"rc": 0,
+"src": "46e2cbe8b032b86d"
+},
+"Y:自更新大常量": {
+"out": "3b6df1bcc12a6da40cfca0adec9992f221ad3d73d3a2f5064231ec9d8cbcae58",
+"rc": 0,
+"src": "bba27fc575636919"
+},
+"Y:自由函数与方法里的 dynamic_cast": {
+"out": "ade2186b1e31dc842e8b2c6b6a4752351946e6fe4b9eb1975a9f4f6198d59a45",
+"rc": 0,
+"src": "3c796b5888338e66"
+},
+"Y:自由函数与方法里的 typeid": {
+"out": "978752dbb948d53a0f5c94f0a0dc1c14b648583e0ea1fd09b4d24bf6ed772b7e",
+"rc": 0,
+"src": "e60c1a32562fc261"
+},
+"Y:虚根（非多态基类下新增虚函数）": {
+"out": "cdf26b4a37fa2aee950edfc8cf7b435a2925031f9f2117bf668f4a9064084fdb",
+"rc": 0,
+"src": "b4b06d1af2c906da"
+},
+"Y:解引用写": {
+"out": "1a435fa3d63c07652d69780cb6bd973ccf1bb317d806bde993598651d796b4fb",
+"rc": 0,
+"src": "48eb858b0459fea2"
+},
+"Y:解引用左值的复合赋值": {
+"out": "bf768a6ee3b7cdbf27d8b9b2bcc453d2067dd74b3ca6bb0df9c6beafca6aea32",
+"rc": 0,
+"src": "983b8909624fb0e4"
+},
+"Y:负实参": {
+"out": "406cec00befa81f50b8cfdb020c126277f84955304d353e4d0a59a26bea76001",
+"rc": 0,
+"src": "54c2c5623578f651"
+},
+"Y:负的 case 标签": {
+"out": "9c39427c9c38b7c845b04a303f6a988859e2d48685aa964817b74ad969a9b4ab",
+"rc": 0,
+"src": "cdf3ad128ad4d196"
+},
+"Y:逻辑与": {
+"out": "8e68d87d68aee85357a7f98a30b913c68c7e07fe30cdb0e5768dab4172ece19b",
+"rc": 0,
+"src": "b70b92017807b482"
+},
+"Y:逻辑或": {
+"out": "96535178a30f0ccbe5325f37078b9a15b860193e14ccf837e0d992129cd44e4c",
+"rc": 0,
+"src": "380872bc5881c413"
+},
+"Y:遮蔽 sh_after_block": {
+"out": "7e826a78f3b58ce41b0bb7d1c9ce459698184bcedaa005220e860c8155708823",
+"rc": 0,
+"src": "1e33dc70af5e0a49"
+},
+"Y:遮蔽 sh_for": {
+"out": "e56dcd95f64b05ea5c9a7b474ff2c235f9980dbc7325991512ee69b692c7aa05",
+"rc": 0,
+"src": "d1f4953095a59051"
+},
+"Y:遮蔽 sh_in_method": {
+"out": "c00580a660695977f8ba51b3babe8806356b89e04d0eff93af2be06dde5ed8b7",
+"rc": 0,
+"src": "af08d1a53c03c57c"
+},
+"Y:遮蔽 sh_ptr": {
+"out": "5fb168c24b2bc2fde6a1397345245151a6f45d61bae2a98a8d7d7c6719b43b27",
+"rc": 0,
+"src": "5d35c82c01b520a6"
+},
+"Y:遮蔽 sh_ref": {
+"out": "5fb168c24b2bc2fde6a1397345245151a6f45d61bae2a98a8d7d7c6719b43b27",
+"rc": 0,
+"src": "9df7eaa45f29a7e2"
+},
+"Y:遮蔽 sh_scalar": {
+"out": "f19bf468fa569b637105319498b52a8ecebb0a1544ea7b63d42d0027c6730faf",
+"rc": 0,
+"src": "197f617f3d12aab3"
+},
+"Y:遮蔽 sh_write_then_read": {
+"out": "2f4f54d106ccf27d0d8488296841252c59de05dd9030a50b19a9c36482d9dce3",
+"rc": 0,
+"src": "524fc3f147dc16ed"
+},
+"Y:限定静态成员 mq_derived_base0": {
+"out": "16c4af498add0a5e59895db67e0473b0367b67414d772c420926c3aa81a7d530",
+"rc": 0,
+"src": "4149a7b5cce069b8"
+},
+"Y:限定静态成员 mq_derived_base1": {
+"out": "42d1ebe5245eae5efeddc7fd86291ab6219fef3b89a613ae7f6f332beb7843c9",
+"rc": 0,
+"src": "d3e395748a08445c"
+},
+"Y:限定静态成员 mq_free_control": {
+"out": "a06793309886e02bed87a1d14bcb8bebbcb4247e0217147b74768bc85a2b60e7",
+"rc": 0,
+"src": "0a9ae31c1ad04881"
+},
+"Y:限定静态成员 mq_own_method": {
+"out": "733e219833282ac95e1b4b011d8762b1a621ff98f252c182cb7e69bb5930bc8a",
+"rc": 0,
+"src": "5b5dba6dfa1ca5a5"
+},
+"Y:限定静态成员 mq_static_method_control": {
+"out": "b28a57805cbca6eecc73e7594baba59d6c651cf4793b618a27892e7afaf79ccb",
+"rc": 0,
+"src": "045e78fd9f028c97"
+},
+"Y:隐式拷贝构造的初始化": {
+"out": "4ca75ac87c5b9e3c03ff1fe387080d2a50141ba3fcdb6ef9c9cf35cf3c22651f",
+"rc": 0,
+"src": "965ffbf960dbb0ab"
+}
+}
