@@ -7494,7 +7494,8 @@
     "golden": "hir_general_c 重冻 116（仅 S:cc/cc.c 源+产物、S:cpp/c/cpp_lexer.c 源+产物变）；237/0",
     "new_lock": "w52_lex_kernel.py 2/0（--red 7/0）",
     "base_a2": "350/353（fixed_char_buf 182）",
-    "fast_pending": true
+    "pre_commit_fast": "通过：284 套 481.1s（PASS 284 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），代码提交 59e912f（非 --no-verify）；日志 tmp/w52_probe/b4_commit.log",
+    "commit_hash": "59e912f"
    }
   }
  ]
