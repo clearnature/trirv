@@ -7297,7 +7297,8 @@
      "__real__/__imag__ parse",
      "at_complex_declarator (declarator grammar, not P5)"
     ],
-    "pre_commit_fast": "通过：279 套 525.0s（PASS 279 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），提交 3dff8b5（未用 --no-verify）"
+    "pre_commit_fast": "通过：279 套 525.0s（PASS 279 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），提交 3dff8b5（未用 --no-verify）",
+    "a7_full_gate": "通过：301 套 1474.0s（PASS 301 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0；TRV_GATE_FULL=1 sh tools/ci_local.sh；日志 tmp/a7-full-20261224-153853.log；rc=0）；selfhost_heap 491.97s 峰值 14,127,696=28.11%，L3 固定点 515.72s PASS，W4.1 细块 457.31s 17/0，W4.1d phase arena 80.92s 23/0（C2 未跑：需 TRV_PA_SELF_COMPILE=1）"
    }
   }
  ]

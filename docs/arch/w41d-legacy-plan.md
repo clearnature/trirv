@@ -189,3 +189,10 @@ golden 改绑三套件 → `_Complex` 裁决落地（A1 或 A2）→ 撤 `TRV_HI
   - **`TRV_HIR_EXPR=0` 已撤但 fallback 仍在**：保留 A-6 降级登记（§9）；不声称「单一真值已达成」。
   - `.githooks/pre-commit --fast`：**通过**——279 套，用时 525.0s，PASS 279 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0（提交 `3dff8b5`，未用 `--no-verify`）。
 - 本笔 `cc/cc.c` 22,525 行 / sha16 `dfb568786ef35a67`；棘轮 `ty_decl 15 / bridge 0 / ty_helper 8 / ty_strcmp 0 / ty_strchr 15`。
+
+## 12. A-7 里程碑全量门禁（2026-12-24）
+
+- 入口：`TRV_GATE_FULL=1 sh tools/ci_local.sh`（`run_all_tests.py --jobs 4`，含独占串行 `EXCLUSIVE` 通道；非 `--fast`、非 `--san`）。
+- 结果：**合计 301 套，用时 1474.0s：PASS 301 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0**，`全部通过`，后台命令 rc=0；日志 `tmp/a7-full-20261224-153853.log`（本地不入库）。
+- 关键重套件读数：`selfhost_heap` 17/0（491.97s；峰值 14,127,696 = 28.11%）；`selfhost_l3` 固定点 PASS（515.72s；默认 hermetic 未跑）；`W4.1 细块视图行为锁` 17/0（457.31s）；`W4.1d Phase Arena 锁` 23/0（80.92s；C2 全量自编译未跑，需 `TRV_PA_SELF_COMPILE=1`）；矩阵/契约/差分相关套件均 PASS。
+- 状态：A-7 里程碑全量**通过**；仍**未推送**（本地提交停在 A1/A1-b 系列 + 回填笔）；`W5.2` 仍不满足（堆 28.11% 高于 ≤28.00% 线 0.106 点 / 53,185 tryte），且 A-6 fallback 边界（15 形态 + VLA/VMT）与 P5 保留判据按 §9/§11 登记，**不宣告「单一真值已达成」**。
