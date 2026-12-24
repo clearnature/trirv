@@ -6,7 +6,7 @@
 > **2026-12-22 用户裁决**：W5-1 在 377K token 实测 **50.86% 撞 50% 硬红线**；**W5.1 范围收缩为「token 段内存治理」**。
 > **分期裁决（2026-12-22）**：**W5.1a（token 段治理）完成**——2 段=368,640 tryte ≤5M、全量 281/281 PASS；
 > **W5.1b-3（postasm 相位内存治理：`CG.RECF_SLABS` / `assemble_all` prog / 标签表）完成**——T1/T2/T3
-> 将 377K 总峰值从 46.29% 降至 **19,404,756 = 38.60% ≤40%**（余量 1.40 点 / 701,688 tryte）；W5.2/W5.3 解除阻塞待启动。
+> 将 377K 总峰值从 46.29% 降至 **19,404,756 = 38.60% ≤40%**（余量 1.40 点 / 701,688 tryte）。**2026-12-24 进度**：W4.1d 已收口（heap 27.976% ≤28.00% 入口达成）；W5.2 首片 `701cb39`/`05c0d91` 已落地并推送（heap 27.950%，全量 302/302 1524.2s）；W5.2 余片进行中、W5.3 仍阻塞于 W5.2；旧 ≤48%/≤48.5% 口径已撤销，统一每片 `diffid` 0 + 堆实测、撞 **33% 硬停**（见 [`arch/w52-execution-plan.md`](arch/w52-execution-plan.md)）。
 > 见 [`arch/w5.1-token-segment-recon.md`](arch/w5.1-token-segment-recon.md)、[`arch/w51b-postasm-result.md`](arch/w51b-postasm-result.md)、
 > [`arch/w51b-postasm-other-breakdown.md`](arch/w51b-postasm-other-breakdown.md)、[`arch/w5.1b-postasm-inventory.md`](arch/w5.1b-postasm-inventory.md)、
 > [`arch/w5-merge-wall-measurement.md`](arch/w5-merge-wall-measurement.md)。**G2 tokenizer 已按 2026-12-23 用户指示移除**

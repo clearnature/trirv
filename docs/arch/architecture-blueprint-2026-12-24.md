@@ -1,6 +1,6 @@
 # 架构蓝图 2026-12-24：逐函数流式 + Phase Arena + 单一真值 + 三态工具链
 
-状态：**方向定稿，W4.1d 修正版执行中**。本页是 2026-12-24 用户综合决策的仓库落点；
+状态：**方向定稿；W4.1d 已收口（`a5156f1` heap 27.976% ≤28.00%，`ec887b5` A-7 全量 301/301），W5.2 首片已落地并推送（`701cb39`/`05c0d91`，heap 27.950%）；W5.2 余片按 [`w52-execution-plan.md`](w52-execution-plan.md) 推进**。本页是 2026-12-24 用户综合决策的仓库落点；
 里程碑语义不改写（M5 = 前端合流去 cfront、M6 = 语言特性完备化，ADR-59），新专项进工作线。
 配套证据：[`w41d-hole-match-recon.md`](w41d-hole-match-recon.md)、
 [`memory-table-registry.md`](memory-table-registry.md)、[`heap-phase-probe-trace-design.md`](heap-phase-probe-trace-design.md)。
@@ -104,6 +104,8 @@ A-5 rebase → A-6 分批删 → A-7 全量 → 推送
 | **SPLIT-CC**（Week 5–10） | `lex/pp` → `be_trirv` → `hir` → `fe_c/fe_cpp` → `opt` → `driver`；`cc/main.c` <100 行（6 模块估算合计 21,500 行，比 22,558 少约 1,058 行 ≈ legacy 退役规模，估算） | 每模块 `diffid` 0 + `L3` + dual 锁 + `std_lock` + `BASE-A2` + 堆不升 + 全量 |
 | **逐函数真流式 + IR 句柄化**（Week 9–12） | 解析一个函数→降低→发射→reset；`P_LONG` 只留全局声明/类型/字符串/导出符号；裸指针→整数 ID；`-emit-hir` 无损往返 | 50 万行 TU（**合成/常规头文件级**）峰值 ≤35%；`--arena-poison` 0 崩溃；`diffid` 0。真实 GCC/LLVM 宏展开级 TU 的「可编」是 **Week 52** 口径（见 §6） |
 | **三态工具链 + Tier 门禁**（Week 5–12 并行） | 宿主 `cc_host`（M4-1：难点是 64 位宿主 `sizeof(long)` / 字节序 / 有符号移位与 VM 三进制算术的逐字节对齐，不是把 C 源编过）、Tier 0 ≤30s、Tier 1 2–5min、Tier 2 独占串行、内容寻址 `.o` 缓存/PCH | `cc_host` 与 VM **输出字节一致（含跨位宽/符号边界用例）**；Tier 0 内容可机检（**待建，前置 M4-1 `cc_host`**）；Tier 2 298+ 套 0 FAIL/TIMEOUT（里程碑） |
+
+> **执行口径（2026-12-24 用户裁决）**：W5.2/W5.3 的历史「堆 ≤48% / ≤48.5%」验收线已撤销；统一按本页 §5/§7「每片 `diffid` 0 + 堆实测、撞 33% 硬停」执行；W5.2 出口仍以双语全量回归为准。执行片序与阶段 A–D 见 [`w52-execution-plan.md`](w52-execution-plan.md)。
 
 **Week 12 目标（目标，不是事实）**：`cc/cc.c` 6 模块 / 22.5K 行堆 ≤24% / 50 万行合成 TU ≤35% /
 日常门禁 ≤30 秒 / 崩溃复现单函数 / IR 无损双向 / legacy 单一真值。

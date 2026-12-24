@@ -1,0 +1,59 @@
+# W5.2 执行计划与检查点收口（2026-12-24）
+
+状态：**W5.2 首片已落地并推送（`701cb39` / 回填 `05c0d91`，heap 27.950%）；阶段 A 检查点收口完成（9 笔已推、全量 302/302、C2 已补）；W5.2 余片进行中，W5.3 未开始**。
+依据：[架构蓝图 §5/§7](architecture-blueprint-2026-12-24.md)、[`w52-srcloc-slice1.md`](w52-srcloc-slice1.md)、[`docs/hard-gates.md`](../hard-gates.md) 与用户 2026-12-24 执行计划。
+
+## 0. 蓝图与口径核对
+
+- 蓝图 §5：W5.2 入口条件 = W4.1d 堆实测 **≤28.00%**；首片 ≤50 行 `cc/cc.c`，`SourceLoc` 行列表示；**每片 `diffid` 0 + 堆实测；撞 33% 硬停**。§7 硬红线同列 **堆 >33%**。
+- 入口实测：`a5156f1` 堆 14,062,635 / 50,266,112 = **27.976%**；首片 `701cb39` 14,049,270 = **27.950%**（距 28.00% 余 25,241 tryte / 0.0502 点；距 33% 停线 5.0502 点）。余量很薄，但**不再为死守 28.00% 微调**；后续按实测 + 台阶（±33K 级）监控，撞 33% 才停。
+- **口径订正（2026-12-24 用户裁决）**：旧审计页 W5.2/W5.3 行里的「堆 ≤48% / ≤48.5%」是 2026-12-22 历史口径，已被蓝图 §5/§7 的「每片实测 + 33% 硬停」取代；活跃计划不再以 48%/48.5% 作为验收线。历史归档页（`docs/PUSH-SEGMENT-*`、Wave 2/3 记录、`docs/hard-gates.md` G-HEAP-BUDGET 的 Wave 4 段）保留原历史数字，不篡改。
+- 约束：不改 `cc/hir.h`、`cc/hir.c`、HIR 私有编码、`TypeKind` 33 值末尾追加约定、`cc/cc.c` 单步净增 >300 行红线、A-6 fallback 边界（15 形态 + VLA/VMT）；`BASE-A2` ≤353（当前 **350/353**，余 3 格）。
+
+## 阶段 A：检查点收口（不改 C 源码）
+
+| ID | 任务 | 状态/证据 |
+|---|---|---|
+| A1 | 补跑 Phase Arena C2（`TRV_PA_SELF_COMPILE=1 python3 tests/w41d_phase_arena.py`），毒化开/关两遍全量自编译 `cc/cc.c` | **已完成（26/0 PASS）**：毒化关 57,781,015,856 步 / 毒化开 58,194,356,291 步（比 **1.00715×** ≤1.25；75e9 帽用 77.6%，余 17,218,984,144 步）；两遍产物逐字节相同；日志 `tmp/w52_probe/phase_arena_c2.log` |
+| A2 | 核对工作树/未跟踪项 | 实际 **clean**；`tools/deepseek_v4_tokenizer/` 已按 2026-12-23 用户指示删除（G2 不再待确认）；无未跟踪项 |
+| A3 | 推送 9 笔（`2518538..05c0d91`）到 `origin/cpp-frontend`，以 `TRV_GATE_FULL=1 git push` 触发 pre-push 全量覆盖 `a5156f1 + 701cb39` | **已完成**：9 笔 `2518538..05c0d91` 推送 `origin/cpp-frontend`（remote = `05c0d91`）；`TRV_GATE_FULL=1` pre-push 全量 **302/302 PASS，1524.2s**（PASS 302 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0；日志 `tmp/push-full-20261224-193653.log`） |
+| A4a | 文档纠偏：活跃计划/审计状态统一 33% 硬停；记录 W5.2 首片、C2、推送全量结果 | 本页 + 蓝图/审计/M5-pending/workstreams 同步（docs-only 提交） |
+| A4b | `cc_ftruth.py --red` S1 盲区处置：标为结构变异锁（legacy `gen_brfalse` 默认 IR 路径不执行，结构判据保留）；Token 死槽审计；`BASE-A2` 复核 | **已处理**：`cc_ftruth.py --red` **6/6 PASS**（S1 标为 legacy 路径结构变异锁；正常 34/0）；Token 死槽审计通过；`unsafe_block_lock` 31/0（`BASE-A2` 350/353）；Token 死槽审计：`Token.slen` 仅 `TK_STR`/`tok_srcloc`/`TokSnap` 读，`Token.numw` 仅 `TK_NUM`/`tok_srcloc`/`TokSnap` 读（无冲突）；`unsafe_block_lock` 31/0（350/353） |
+
+## 阶段 B：W5.2 逐片（小步，每片必测）
+
+总目标：`cpp/c`（47 文件 / 14,689 行）与 `cc/cc.c` 共享前端基础设施合流；`TypeKind` 33 值末尾追加；单套词法/诊断过双语全量回归；`diffid` 0 + 堆实测；撞 33% 停。蓝图只定首片，B0–B6 为执行切法，逐片按实测预算调整。
+
+| 片 | 内容 | 验收/预算 |
+|---|---|---|
+| B0 | 只读盘点 `docs/arch/w52-unified-lex-recon.md`（≤150 行）：列出 `cpp/c` 与 `cc/cc.c` Token/关键字/转义/诊断/`#line` 差异与 W5.2-1 列号缺口 | 报告落盘；不改代码 |
+| B1 / W5.2-2a | `cc/cc.c` 诊断点 `cur()->line` 等迁到 `tok_srcloc()` 行列；`cx_errorf`/`float_guard`/`fparse_diag` 统一 `SourceLoc` 入口；默认诊断格式用开关隔离 | ≤50 行；默认文本/产物不偏移；`fast` + `selfhost_heap` + `diffid` + `BASE-A2` |
+| B2 / W5.2-2b | `cpp/c` 的 `Tok{kind,val,line}` 补列（或旁路位置表）与 `lex_error` 行列接口 | 双语诊断锁 + 变异自证；`cpp_ir_dual`/`cc_*` 回归 |
+| B3 / W5.2-3 | 预处理源位置：宏展开前后映射、include 栈、`#line`/`__LINE__`/`__FILE__`、pp 错误位置；cc pp 与 `cpp/c` 输入路径共用表示 | 预处理契约；`#line` 后行为一致；默认产物不变 |
+| B4 / W5.2-4 | 共享词法内核：关键字/运算符表、数字后缀、字符/字符串转义（`lex_escape` 口径）、EOF/非法字符/宽字符拒绝；`cc` 45-tryte Token 段与 `cpp/c/cpp_lexer` 经适配层共享内核 | **不破 W5.1 Token 布局（45 tryte/5 槽）、4,096 段锁**；不新增 Token 字段致堆跳变 |
+| B5 / W5.2-5 | 统一诊断层：级别/诊断码/类别、错误上限与级联抑制、可选源码片段；C 与 C++ 共用输出核心；宿主/VM 一致 | 诊断文本快照锁；`cc_multi_error` 等回归；默认输出变更须单独裁决 |
+| B6 / W5.2-6 | 收口去重：双语 parity 成立后退役重复旧词法/诊断路径；全量双语回归 + `hir_dual`/`cpp_ir_dual` + `diffid` + L3 + `std_lock` + 全量门禁 | 不改 HIR；不宣称 W5.2 完成直到 B6 过 |
+
+每片最小门禁：`diffid` 0 + `selfhost_heap` 实测 + `BASE-A2` ≤353 + 相关锁；每 2–3 片或里程碑跑隔离全量一次。堆管控：正常片记录实测，出现异常台阶立即停查；绝对峰值 33% 硬停。
+
+## 阶段 C：提速评估（B2 后）
+
+- 评估提前做 **M4-1 最小 `cc_host`**：宿主原生交叉编译器 + 字节恒等矩阵（64 位宿主 `sizeof(long)` / 字节序 / 有符号移位与 45-trit VM 算术对齐）。
+- 目标：把日常 `fast` 501s 压到 Tier 0 ≤30s；可机检、内容寻址缓存。若可行，与 W5.2-3/4 并行推进；不可行则记录阻塞项继续现有门禁。
+
+## 阶段 D：W5.2 收口后主线
+
+1. **W5.3 / M5**：单入口 C/C++ 模式分派、合并 sema/parser、退役独立 `tricpp` 双份壳、删除 `cfront` C 文本生成管线；RFC-M4-01 17 份 EH TU（路径 B）；自举 + M5 终验（全量 0 FAIL + L3 固定点 + 堆实测，33% 停）。
+2. **SPLIT-CC 6 模块**：`lex/pp` → `be_trirv` → `hir` → `fe_c/fe_cpp` → `opt` → `driver`；`cc/main.c` <100 行；每模块 `diffid` 0 + L3 + dual 锁 + `std_lock` + `BASE-A2` + 堆不升 + 里程碑全量。
+3. **逐函数真流式 + IR 句柄化**：W4.1d 已落 `P_WRITE_TEMP`/`P_LABEL` + 毒化默认开；B-6 `P_PARSE_TEMP` 未启动（实测收益低，按纪律未切）；后续按生命周期表扩展 `P_HIR`/`P_LONG`、裸指针→整数句柄、`-emit-hir` 无损往返；验收 50 万行合成 TU 峰值 ≤35%、`--arena-poison` 0 崩溃、`diffid` 0。
+4. **三态工具链 + 三层门禁**：`cc_host`、Tier 0/1/2、内容寻址 `.o` 缓存/PCH；Tier 0 ≤30s、Tier 1 2–5min、Tier 2 独占串行。
+5. **M6/M7 与远期**：C23/C++23 完备化、`_Complex` 真语义、模板/异常/GNU 扩展/调试信息；M6 语言接入契约层/SDK/方言标记（入口 = W5.3 完成并获放行）；M7 BASIC 参考前端；C 接力与自举阶梯（GCC 4.7.4 → 过渡 8/10/11 → GCC 16 / LLVM 23，sysroot/链接契约，LLVM Support/ADT 与 `llc` TriRV Target；`shl x,1` 是 ×2 不可映射 trit 移位）。
+
+## 挂账与停点
+
+- 全量已补：2026-12-24 19:36–20:02 `TRV_GATE_FULL=1` 全量 **302/302 PASS 1524.2s**（覆盖 `a5156f1` + `701cb39`）；随后已推送 `2518538..05c0d91` 到 `origin/cpp-frontend`（remote `05c0d91`）。fast 当前 280/0 501.1s。
+- 9 笔本地提交未推送；推送在阶段 A3 由用户计划授权执行一次，后续 W5.2 片默认先本地提交不推送（除非里程碑/用户指示）。
+- A-6 fallback 边界（15 个 `want_ir=False` 形态 + VLA/VMT + `gen_stmt` 族）保留；不得删或改硬拒；后续清零须独立 RFC 验收表。
+- 慢验证未跑：L3 hermetic（默认关，`TRV_L3_HERMETIC=1`）；Phase Arena C2（A1 本轮补跑）；B-6 未启动。
+- `cc_ftruth.py --red` S1（legacy `gen_brfalse`）在默认 IR 路径不触发 e2e 红，已按结构变异锁登记；`BASE-A2` 350/353 余 3 格，新代码禁增原始指针强转。
+- 不推送点：除阶段 A3 明确授权的 9 笔外，任何新提交要推送须再获用户指示。
