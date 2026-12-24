@@ -10,7 +10,9 @@
 
 本套件锁定：
   1) 20KB 字符串字面量 stage0/stage1 逐字节恒等（旧实现堆溢出）
-  2) 1500 项链式表达式 stage0/stage1 恒等（旧栈必红）
+  2) 1500 项链式表达式：fast 侧只锁 host 编译成功；guest stage1 逐字节
+     恒等是唯一重子例（单次 ~190s），移入 slow/full `tests/cc_deep_heavy.py`，
+     不是删除（T1，2026-12-24）
   3) 400 层括号 stage0/stage1 恒等（旧栈必红）
   4) 10000 链 / 10000 括号：双侧诚实拒绝（同一「too deep」消息，
      exit≠135——不是栈溢出踩堆）
@@ -87,6 +89,18 @@ def ident(cc, stage1, src, tag, d, results):
         results.append((True, f"{tag}: 恒等 {len(ba)} B"))
     else:
         results.append((False, f"{tag}: {len(ba)} B vs {len(bb)} B"))
+
+
+def chain_host_only(cc, src, tag, d, results):
+    out = os.path.join(d, tag + "_host.trvo")
+    if os.path.exists(out):
+        os.remove(out)
+    r = host_build(cc, src, out)
+    if r.returncode != 0:
+        results.append((False, f"{tag}: host rc={r.returncode} {r.stderr[-160:]}"))
+        return
+    results.append((True, f"{tag}: host 编译 {os.path.getsize(out)} B"
+                           f"（guest 恒等归 slow cc_deep_heavy）"))
 
 
 def reject_both(cc, stage1, src, tag, d, results):
@@ -176,7 +190,7 @@ def main():
 
     work = [
         lambda: ident(cc, stage1, longstr, "longstr-20k", d, results),
-        lambda: ident(cc, stage1, chain, "chain-1500", d, results),
+        lambda: chain_host_only(cc, chain, "chain-1500", d, results),
         lambda: ident(cc, stage1, paren, "paren-400", d, results),
         lambda: reject_both(cc, stage1, bigchain, "chain-10000", d, results),
         lambda: reject_both(cc, stage1, bigparen, "paren-10000", d, results),

@@ -463,7 +463,8 @@ SUITES = [
     ("cc_static.py", "trirv_cc 局部 static 契约 8 项", False, None),
     ("cc_binout.py", "trirv_cc octet 输出契约 4 项", False, None),
     ("cc_binread.py", "guest 二进制读 read8/fread8", False, None),
-    ("cc_deep.py", "trirv_cc 深度/栈安全契约 12 项", False, None),
+    ("cc_deep.py", "trirv_cc 深度/栈安全契约 12 项（fast：chain-1500 只 host 编译，guest 恒等移 slow）", False, None),
+    ("cc_deep_heavy.py", "cc_deep 重子例（slow/full：chain-1500 guest stage1 字节恒等）", True, None),
     ("trit_algebra.py", "三值代数对齐契约 27 项", False, None),
     ("mdiff.py",            "M 扩展差分 700 项",        True,  None),
     ("wasm_e2e.py",         "Wasm 三路差分 112 例(含 P3 浮点 19)", True, None),
@@ -605,7 +606,7 @@ def main():
     HEAVY = {"float_libc_e2e.py", "cpp_semantics_fuzz.py",
              "audit_cport_fuzz.py", "adiff.py",
              "oracle_strict.py", "cpp_cport_scale.py",
-             "cc_deep.py", "dual_fuzz.py"}
+             "cc_deep_heavy.py", "cc_deep.py", "dual_fuzz.py"}
     # 独占套件：VM 自编译类（W4.1 细块视图锁）在 --jobs > 1 时不能与其他套件抢 CPU。
     # 2026-12-24 隔离全量 @ddb1548 的 W4.1 首跑 TIMEOUT 即并发压测所致（串行重试 PASS）。
     # 这些套件在并行批全部结束后再逐个串行跑；列表按需增补，不改变套件注册顺序。
