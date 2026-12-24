@@ -450,7 +450,9 @@ static int g_self_update(IrFn *f, Node *rhs, const char *store, const char *op) 
     if (op) {
         /* DEF-HIR-STALE-01（④）镜像同步：复合算符收 * / %——旧路径目标驱动只对 + - 与
          * 乘法链，其余通用 eval_bin 两列同形；乘法 cost 的选路判据两侧发射器各自同判。 */
-        G_REQ(!strcmp(op, "+") || !strcmp(op, "-") || !strcmp(op, "*") || !strcmp(op, "/") || !strcmp(op, "%"), "局部变量的该复合赋值（只收 += -= *= /= %=）");
+        G_REQ(!strcmp(op, "+") || !strcmp(op, "-") || !strcmp(op, "*") || !strcmp(op, "/") || !strcmp(op, "%") ||
+                !strcmp(op, "<<") || !strcmp(op, ">>"),
+            "局部变量的该复合赋值（只收 += -= *= /= %= <<= >>=）");
         r = rhs;
     } else {
         if (g_is_bare_var(f, rhs, store)) {

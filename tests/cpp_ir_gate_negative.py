@@ -134,7 +134,7 @@ NEG = {
         ("值读 (*p).n", DOT_DEREF % ("", "(*p).n"), "arrow_member"),
         ("取地址 &(*p).n", DOT_DEREF % ("int* q = &(*p).n;", "*q"), "arrow_member"),
         ("赋值 (*p).n = 7", DOT_DEREF % ("(*p).n = 7;", "c.n"), "arrow_member")]),
-    "局部变量的该复合赋值（只收 += -= *= /= %=）": ("g_self_update 的 op 面", [
+    "局部变量的该复合赋值（只收 += -= *= /= %= <<= >>=）": ("g_self_update 的 op 面", [
         ("x &= 3", "int main() { int x = 6; x &= 3; return x; }\n", "self_div")]),
     "负的字面量节点": ("ir_gate_expr NK_NUM", [
         ("x = x + 0xFFFFFFFFFFFFFFFF", "int main() { int x = 1; x = x + 0xFFFFFFFFFFFFFFFF; return x; }\n",

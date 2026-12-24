@@ -1,6 +1,6 @@
 /* cpp_lexer.c —— 词法层实现（0.1.3）。逐条镜像 cpp_lexer.py 语义：
  * - 显式长度遍历（NUL 字节=普通非法字符，非终止符——Python len(src) 同口径）
- * - PUNCTS 最长前缀（&& 先于 &，<<= 先于 <<）
+ * - PUNCT 最长前缀（&& 先于 &，<<= / >>= 先于 << / >>）
  * - 块注释跨行计 line；未终止=lex_error
  * - 字符串保引号，\ 跳下一字符；未终止=lex_error
  * - bytes>=0x80 视作字母（unicode alpha 近似——已文档化边界） */

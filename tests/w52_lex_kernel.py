@@ -6,7 +6,7 @@
     cpp/c/cpp_lexer.c 均只经适配层调用内核，旧的重复关键字/运算符表已撤除；
     C++ raw-lex 与冻结快照的承载仍留在 cpp_lexer.c。
   B 内核行为：keywording 方言（C typeof / C++ class/nullptr）、标识符高位规则、
-    运算符表（C 方言 <<= 最长前缀；C++ 保持冻结顺序 << 先于 <<=；:: 仅 C++）、
+    运算符表（C / C++ 均最长前缀：<<= / >>= 先于 << / >>；:: 仅 C++）、
     转义（简单/十六进制/八进制/未知/无十六进制位/字节饱和）。
   R 变异：删除任一侧适配调用 / 改坏共享表必被结构判据报出；把八进制基 8 改成
     10 后内核行为驱动必失败。
@@ -64,7 +64,11 @@ int main(void) {
     p = lex_match_punct("<<=x", 4, LEX_DIALECT_C);
     ck(7, p != NULL && strcmp(p, "<<=") == 0);
     p = lex_match_punct("<<=x", 4, LEX_DIALECT_CPP);
-    ck(8, p != NULL && strcmp(p, "<<") == 0);
+    ck(8, p != NULL && strcmp(p, "<<=") == 0);
+    p = lex_match_punct(">>=x", 4, LEX_DIALECT_CPP);
+    ck(19, p != NULL && strcmp(p, ">>=") == 0);
+    p = lex_match_punct(">>=x", 4, LEX_DIALECT_C);
+    ck(20, p != NULL && strcmp(p, ">>=") == 0);
     p = lex_match_punct("::x", 3, LEX_DIALECT_C);
     ck(9, p == NULL);
     p = lex_match_punct("::x", 3, LEX_DIALECT_CPP);
@@ -130,6 +134,10 @@ def source_problems(hdr, cc, lex):
                    "static const char *PUNCTS[]", "static const char*ops[]"):
         if banned in cc or banned in lex:
             bad.append("前端仍保留重复词法表：" + banned)
+    cpp_tbl = hdr.split("LEX_PUNCT_CPP[]")[1].split("};")[0] if "LEX_PUNCT_CPP[]" in hdr else ""
+    if not (cpp_tbl.find('"<<="') >= 0 and cpp_tbl.find('"<<="') < cpp_tbl.find('"<<"')
+            and cpp_tbl.find('">>="') >= 0 and cpp_tbl.find('">>="') < cpp_tbl.find('">>"')):
+        bad.append("C++ 运算符表不是最长前缀（<<=/>>= 须先于 <</>>）")
     rows = re.findall(r'\{"([^"]+)", ([01]), ([01])\}', hdr)
     if len(rows) != 82:
         bad.append("关键字表条目数 != 82（实测 %d）" % len(rows))

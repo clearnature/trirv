@@ -466,6 +466,12 @@ static const char *ir_bin_op(const char *s, const char **kind) {
     if (!strcmp(s, "%")) {
         return "REM";
     }
+    if (!strcmp(s, "<<")) {
+        return "SHL";
+    }
+    if (!strcmp(s, ">>")) {
+        return "SHR";
+    }
     *kind = "ICMP";
     if (!strcmp(s, "==")) {
         return "EQ";
