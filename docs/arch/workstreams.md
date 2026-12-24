@@ -13,6 +13,17 @@
 [`w22-remaining-reorder.md`](w22-remaining-reorder.md) §15。历史 2026-12-20 的“五条线都没有开工”快照已过时。
 改动触发：新增工作线、某线的阶段或落点变了、某线开工 / 收官。
 
+## 〇、2026-12-24 架构方向（W4.1d 修正版）
+
+**方向定稿**（详见 [`architecture-blueprint-2026-12-24.md`](architecture-blueprint-2026-12-24.md)）：
+逐函数流式 + Phase Arena（按生命周期分池，非统一物理 arena）+ 句柄 ID；SPLIT-CC 6 模块；
+单一真值（legacy 退役、私有编码转正）；三态工具链 + 三层门禁；移植走 GCC 4.7.4 接力链 + 宿主交叉 LLVM。
+**三件拍板**：有条件重开 RFC-M4-07 方案 A（修 `cpp/c`，不动 `cc/cc.c` 的 `parse_vla_decl`）；
+`_Complex` 7 选 A1 显式拒绝；B 第一刀 `P_WRITE_TEMP + P_LABEL`（不碰 parse 阶段的 `rec_block_end_keep`）。
+**W4.1d 修正版**：B 轨 3 天（对象生命周期表 → 复用 `cc/arena.c` 原语/毒化 → `P_WRITE_TEMP` → `P_LABEL` →
+`P_PARSE` scratch → 全验收，实测不预设 ≤28%）；A 轨 2 天（`cpp/c` enum-VLA 6 红锁 → 逐符号分类 + oracle 替换 → A-4 停点）；
+B 先合、A rebase 后分批删 legacy。当前堆 28.33%，W5.2 仍条件绑定堆实测 ≤28.00%。
+
 ## 一、里程碑定义（不变）
 
 决策原文（落档时必须明确写）：
@@ -27,7 +38,7 @@
 | 里程碑 | 蓝图 §4.2 的定义 | 当前进度（2026-12-23 刷新） |
 |---|---|---|
 | **M4** | **C23 完整 + C++ 前端统一**（决策原文）。蓝图 §4.2 的 M4 行只列当时剩余的工作：C++ 前端类型统一（`CType` → 统一 `Type*`）；`cpp/src` 正式退役；并行期增设 IR 直出试验轨（X1） | **已按当前子集收官（2026-12-23）**：C23 目标集 40 PASS / 0 FAIL / 0 XFAIL；M4-pending 14/14 清零；X2 默认直出、`cpp/src` 7 模块 + `transpiler.py` 已删；Golden/L1/L2/L3/diffid 成立；17 份 EH TU 按 RFC-M4-01 延至 M5；T2-b-4 等开放项与完整 C++23/C23 不在此声明内 |
-| **M5** | 前端合流去 cfront：`tricpp` 直接发射共享 Typed-HIR，删除 C 文本生成管线；接入写侧规范审计。前置 = 流式编译评估通过（ADR-48） | **未结束，主线未开始**：已完成 M5 前段准备——W5.1a/b 内存治理（token 段 368,640 tryte ≤5M；377K 总峰值 38.60% ≤40%）、S18–S28 回退清理 119→13（99.5%）、BASE-1 与 TSP-1/KC-0/RF-1 文档；**W5.2/W5.3 未启动**、RFC-M4-01 17 EH TU 未实现、RFC-M4-06 Phase 1 余 13（Phase 2/3 只读评估完成，被 13 边界/mode 0 oracle 阻断）；W4.1b 堆治理落地：29.81%；W4.1c-1 `caa4442`（OFF_CHK32+标签哈希0.75）+ W4.1c-2/3 `ddb1548`（atom 名块池+3-tryte 索引）已落 → **14,240,493 / 50,266,112 = 28.33%**（距 ≤28% 还差 165,982/0.33 点；隔离全量 298/298 PASS）；Day1–2（2026-12-24）统一视图只读盘点完成（`memory-table-registry.md` + probe trace 设计 + 私有编码原地升级），W4.1c 后续暂缓待裁决；Phase2/3 只读 −0.96 点且阻断→不删（留 W5.3/Phase2 后）；S28 enum-VLA 归 W5.3/Phase2 后（parser×sema，不塞 W5.2） |
+| **M5** | 前端合流去 cfront：`tricpp` 直接发射共享 Typed-HIR，删除 C 文本生成管线；接入写侧规范审计。前置 = 流式编译评估通过（ADR-48） | **未结束，主线未开始**：已完成 M5 前段准备——W5.1a/b 内存治理（token 段 368,640 tryte ≤5M；377K 总峰值 38.60% ≤40%）、S18–S28 回退清理 119→13（99.5%）、BASE-1 与 TSP-1/KC-0/RF-1 文档；**W5.2/W5.3 未启动**、RFC-M4-01 17 EH TU 未实现、RFC-M4-06 Phase 1 余 13（Phase 2/3 只读评估完成，被 13 边界/mode 0 oracle 阻断）；W4.1b 堆治理落地：29.81%；W4.1c-1 `caa4442`（OFF_CHK32+标签哈希0.75）+ W4.1c-2/3 `ddb1548`（atom 名块池+3-tryte 索引）已落 → **14,240,493 / 50,266,112 = 28.33%**（距 ≤28% 还差 165,982/0.33 点；隔离全量 298/298 PASS）；Day1–2（2026-12-24）统一视图只读盘点完成（`memory-table-registry.md` + probe trace 设计 + 私有编码原地升级）；**2026-12-24 架构蓝图定稿**（`architecture-blueprint-2026-12-24.md`）：W4.1d 修正版 B 轨 `P_WRITE_TEMP+P_LABEL` + A 轨 `cpp/c` enum-VLA/legacy 逐符号分类，B 先合、A rebase；W4.1c 后续暂停待 W4.1d；Phase2/3 只读 −0.96 点且阻断→不删（留 W5.3/Phase2 后）；S28 enum-VLA 有条件重开方案 A（修 `cpp/c`，不动 `cc/cc.c`） |
 | **M6** | 语言特性完备化：C++23 现代特性（蓝图 M6 行里的「C23 目标集」是「已提前做到」的备注与「XFAIL 归零」闸门——已满足，不是待办） | 未开始：概念约束、协程未做（函数 / 类模板、实参推导已在 `cpp/c` 子集内实现）；Layer 1 语言接入契约层入口 = W5.3 完成并获用户放行 |
 
 **C23 的位置（2026-12-20 用户更正后核对）**：C23 支持早已实现——2026-12-05 `c410127` 落地主线（31 PASS / 0 FAIL / 1 XFAIL，

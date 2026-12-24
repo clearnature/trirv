@@ -24,6 +24,7 @@
 
 | 文件 | 图 | 里程碑 | 状态 |
 |---|---|---|---|
+| [`architecture-blueprint-2026-12-24.md`](architecture-blueprint-2026-12-24.md) | **2026-12-24 架构蓝图定稿**：六项变更（逐函数流式+Phase Arena+句柄ID、SPLIT-CC 6 模块、单一真值、三态工具链、三层门禁、移植规范+GCC 4.7.4 接力）+ 两墙/移植墙 + 三件拍板（有条件重开 RFC-M4-07 方案 A、`_Complex` A1、B 第一刀 `P_WRITE_TEMP+P_LABEL`）+ W4.1d 修正版 B/A 轨任务与红线；目标数值标为估算，实测为准 | 跨 M5–M7+ | 已建（2026-12-24）；方向定稿，W4.1d 执行中 |
 | [`m3-pipeline.md`](m3-pipeline.md) | 流水线总图（Parse → Lower → HIR → Emit → Free） | M3 | 已建；HIR 校验关口标 **待建**（M3-3c）。图上注明 Free 是函数级的，不在 Emit 之后 |
 | [`m3-record-buffer.md`](m3-record-buffer.md) | 记录缓冲与 typed API 数据流（96.4% typed / 0.4% `emitf`，RAW 回退） | M3 | 已建；比例数字取自 M3.5 预检探针（`f4bcfe7` 源码） |
 | [`m3-fixed-table-lifecycle.md`](m3-fixed-table-lifecycle.md) | 定长表生命周期（形参三张表 / VOLP / ALND / `.trvo` 导入形参表） | M3 | 已建；`ALND[256]` 未修（DEF-ALND-01），`.trvo` 导入形参表不对称（DEF-TRVO-PARAM-01） |
