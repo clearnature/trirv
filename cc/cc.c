@@ -680,6 +680,21 @@ typedef struct { char *name; char *body; int funclike;
                } PMacro;
 /* ---- 模块状态 PP（M2-2/S3）----
  * 原文件级 static 迁入，单层实例：成员名不变，引用写作 PP.<成员>（不写 CX.xxx->）。 */
+/* W5.2-3 / B3-1：SourceMap 旁路表（不进入 Token；默认关、零分配；仅 TRV_DIAG_COL/TRV_CTX 可见）。 */
+typedef struct { int key; int file_id; int parent; int src_line; int depth; int flags; } SrcMapEnt;
+typedef struct { const char *name; } SmFile;
+static SrcMapEnt *SMAP;
+static int NSM, CAPSM;
+static SmFile *SMF;
+static int NSMF, CAPSMF;
+static int SM_ON, SM_KEY, SM_FRAME[65];
+static int sm_wanted(void);
+static int sm_file_id(const char *path);
+static void sm_mark(int src_line, int depth, int flags);
+static int sm_lookup(int line, int *file_id, int *src_line, int *depth, int *flags, int *parent);
+static const char *sm_file_name(int id);
+static void sm_show(int line);
+static void sm_free(void);
 typedef struct PpState {
     PMacro *PMACROS;
     int NPMAC;
@@ -1333,6 +1348,7 @@ static void pp_do_include(const char*q,const char*dir,int depth){
         char*sub=pp_readfile(full);
         if(sub){ char*idir=pp_dirname(full);
             const char*sf=PP.PP_FILE; int sl=PP.PP_LINE; const char*sd=PP.PP_DIR;
+            if(SM_ON) SM_FRAME[depth<64?depth:64]=sm_file_id(sf);
             PP.PP_FILE=full; PP.PP_LINE=0;
             pp_process(sub,idir,depth+1);
             PP.PP_FILE=sf; PP.PP_LINE=sl; PP.PP_DIR=sd;
@@ -1502,9 +1518,11 @@ static void pp_process(char *src, const char *dir, int depth){
                     }
                 }
                 /* 保留给词法器（#pragma weak 等） */
+                sm_mark(PP.PP_LINE,depth,0);
                 pp_puts(&PP.PP_OUT,&PP.out_n,&PP.PP_CAP,"#pragma ");
                 pp_puts(&PP.PP_OUT,&PP.out_n,&PP.PP_CAP,q);
                 pp_putc(&PP.PP_OUT,&PP.out_n,&PP.PP_CAP,'\n');
+                SM_KEY+=1;
             } else if(!strcmp(d,"error")){
                 /* C89 起 #error 必须使翻译失败。此前被当未知指令**静默忽略**——libc 头里的
                  * "#error unsupported platform" 守卫形同虚设（2026-12-05 覆盖面探针挖出）。
@@ -1528,7 +1546,7 @@ static void pp_process(char *src, const char *dir, int depth){
                       if(nl>0&&nl<=2000000000){
                           PP.PP_LINE=(int)nl-1;                        /* 下一行读入时 +1 */
                           { char mk[48]; snprintf(mk,sizeof(mk),"# %lld\n",nl);   /* 转写给词法器的行标记 */
-                            pp_puts(&PP.PP_OUT,&PP.out_n,&PP.PP_CAP,mk); }
+                            pp_puts(&PP.PP_OUT,&PP.out_n,&PP.PP_CAP,mk); SM_KEY=(int)nl; }
                       }
                       while(*e==' '||*e=='\t')e++;
                       if(*e=='"'){
@@ -1604,11 +1622,14 @@ skip:       /* S4：出错的指令到此，按行尾收场 */
                 free(l2);
             }
         }
+        { int src_start=PP.PP_LINE-phys-extra+1;
+          sm_mark(src_start,depth,extra>0?1:0); }
         if(active){
             pp_expand(line,0,&PP.PP_OUT,&PP.out_n,&PP.PP_CAP);
         }
         pp_putc(&PP.PP_OUT,&PP.out_n,&PP.PP_CAP,'\n');
         while(extra>0){ pp_putc(&PP.PP_OUT,&PP.out_n,&PP.PP_CAP,'\n'); extra--; }
+        SM_KEY+=1+extra;
         if(!*p&&!ln) break;
     }
     free(line);
@@ -1651,11 +1672,14 @@ static void pp_builtin(void){
 }
 static char* pp_file(const char*path){
     char*src=pp_readfile(path);
+    if(!SM_KEY) SM_KEY=1;
+    SM_ON=sm_wanted();
     if(!src){ fprintf(stderr,"cannot read %s\n",path); exit(1); }
     char*dir=pp_dirname(path);
     PP.PP_OUT=NULL; PP.out_n=0; PP.PP_CAP=0; pp_putc(&PP.PP_OUT,&PP.out_n,&PP.PP_CAP,0); PP.out_n=0;
     pp_builtin();
     PP.PP_FILE=path; PP.PP_LINE=0;
+    if(SM_ON&&path) SM_FRAME[0]=sm_file_id(path);
     pp_process(src,dir,0);
     if(getenv("TRV_PP_DUMP")) fprintf(stderr,"[PP]%s[/PP]\n",PP.PP_OUT);
     free(src); free(dir);
@@ -1717,6 +1741,76 @@ static char*str_intern(const char*s,int len){
 }
 /* 驻留池只查不插：s 已在池里就返回池里那份，否则 NULL（不往池里添临时串）。
  * 布局表整数键的查找用：调用方传来的类型串多半是标量/指针/数组，查不到即罢。 */
+static int sm_wanted(void){
+    const char *a=getenv("TRV_DIAG_COL"), *b=getenv("TRV_CTX");
+    return (a&&a[0]=='1'&&a[1]==0)||(b&&b[0]=='1'&&b[1]==0);
+}
+static void sm_grow_map(void){
+    int nc=CAPSM?CAPSM*3/2:64; if(nc<=NSM) nc=NSM+1;
+    SrcMapEnt *ns=realloc(SMAP,(size_t)nc*sizeof(SrcMapEnt));
+    if(!ns){ fprintf(stderr,"trirv_cc: out of memory（source map）\n"); exit(125); }
+    SMAP=ns; CAPSM=nc;
+}
+static void sm_grow_files(void){
+    int nc=CAPSMF?CAPSMF*3/2:8; if(nc<=NSMF) nc=NSMF+1;
+    SmFile *ns=realloc(SMF,(size_t)nc*sizeof(SmFile));
+    if(!ns){ fprintf(stderr,"trirv_cc: out of memory（source map）\n"); exit(125); }
+    SMF=ns; CAPSMF=nc;
+}
+static int sm_file_id(const char *path){
+    if(!path) return -1;
+    for(int i=0;i<NSMF;i++) if(!strcmp(SMF[i].name,path)) return i;
+    if(NSMF>=CAPSMF) sm_grow_files();
+    SMF[NSMF].name=str_intern(path,(int)strlen(path));
+    return NSMF++;
+}
+static const char *sm_file_name(int id){
+    return (id>=0&&id<NSMF)?SMF[id].name:"<input>";
+}
+static void sm_mark(int src_line,int depth,int flags){
+    if(!SM_ON) return;
+    int fid=sm_file_id(PP.PP_FILE?PP.PP_FILE:"<input>");
+    if(depth<0) depth=0;
+    if(depth>64) depth=64;
+    int parent=depth>0?SM_FRAME[depth-1]:-1;
+    SM_FRAME[depth]=fid;
+    if(NSM>0){
+        SrcMapEnt *e=&SMAP[NSM-1];
+        if(e->file_id==fid&&e->parent==parent&&e->depth==depth&&e->flags==flags&&
+           e->src_line+(SM_KEY-e->key)==src_line) return;
+    }
+    if(NSM>=CAPSM) sm_grow_map();
+    SMAP[NSM].key=SM_KEY; SMAP[NSM].file_id=fid; SMAP[NSM].parent=parent;
+    SMAP[NSM].src_line=src_line; SMAP[NSM].depth=depth; SMAP[NSM].flags=flags;
+    NSM++;
+}
+static int sm_lookup(int line,int *file_id,int *src_line,int *depth,int *flags,int *parent){
+    if(!SM_ON||NSM<=0) return 0;
+    for(int i=NSM-1;i>=0;i--){
+        SrcMapEnt *e=&SMAP[i];
+        if(e->key<=line){
+            if(file_id) *file_id=e->file_id;
+            if(src_line) *src_line=e->src_line+(line-e->key);
+            if(depth) *depth=e->depth;
+            if(flags) *flags=e->flags;
+            if(parent) *parent=e->parent;
+            return 1;
+        }
+    }
+    return 0;
+}
+static void sm_show(int line){
+    int fid,sl,dep,fl,par;
+    if(!sm_lookup(line,&fid,&sl,&dep,&fl,&par)) return;
+    fprintf(stderr,"    src=%s:%d d=%d m=%d",sm_file_name(fid),sl,dep,fl);
+    if(par>=0) fprintf(stderr," parent=%s",sm_file_name(par));
+    fprintf(stderr,"\n");
+}
+static void sm_free(void){
+    free(SMAP); SMAP=NULL; NSM=0; CAPSM=0;
+    free(SMF); SMF=NULL; NSMF=0; CAPSMF=0;
+    SM_ON=0; memset(SM_FRAME,0,sizeof(SM_FRAME));
+}
 static char*str_pool_find(const char*s,int len){
     unsigned h, i;
     if(!LEX.STAB||!s||len<0) return NULL;
@@ -1771,6 +1865,7 @@ static void float_guard(SourceLoc loc, const char *kind, const char *name, int n
         cx_errorf("L%d: error: floating-point %s '%.*s'%s is not supported yet: trirv_cc has no"
                 " floating-point backend (TRV-TEMP-FLOAT-GUARD; the TF45 backend is scheduled after"
                 " milestone M3 - see docs/DECISIONS.md ADR-45)\n",loc.line,kind,namelen,name,extra);
+    if(loc_has_col(loc)) sm_show(loc.line);
 }
 
 /* DEF-LEX-ESCAPE-01（#107，2026-12-21）：字面量里的转义序列。*pp 指向反斜杠；返回解出的字节值（0..255），
@@ -2519,7 +2614,8 @@ static void tok_context(void){
         if(i>=0&&t->s){ SourceLoc loc; tok_srcloc(t,&loc); fprintf(stderr,"    tok[%d]=L%d:%d '%s'\n",i,loc.line,loc.col,t->s); }
     }
     { Token*t=cur(); SourceLoc loc; tok_srcloc(t,&loc);
-      fprintf(stderr,"    tok[%d]=L%d:%d '%s'  <- here\n",LEX.IPOS,loc.line,loc.col,tok_desc()); }
+      fprintf(stderr,"    tok[%d]=L%d:%d '%s'  <- here\n",LEX.IPOS,loc.line,loc.col,tok_desc());
+      sm_show(loc.line); }
 }
 static Token* expect(const char*v){ if(!at(v)){ cx_errorf("L%d: expect '%s' got '%s'\n",cur_line(),v,tok_desc()); if(getenv("TRV_CTX")) tok_context(); return cur();} return take(); }
 static int accept(const char*v){
@@ -21973,6 +22069,7 @@ static void cx_init(void){
     /* 非零默认值（原声明初值，共 11 项）*/
     ASM.COMPACT_MODE = -1;
     LEX.LEXLINE = 1;
+    SM_KEY = 1;
     SYM.SVAL_STRSYM = -1;
     CG.STRBASE = 100;
     CG.GLOB_END = 200;
@@ -22135,6 +22232,7 @@ int main(int argc,char**argv){
         CG.IS_TRVO = strlen(argv[2])>5 && !strcmp(argv[2]+strlen(argv[2])-5,".trvo");
         parse_program();
         LEX.P=NULL; LEX.LEX_DONE=1; free(src);
+        sm_free();
         if(getenv("TRV_TABLE_DEBUG"))
             fprintf(stderr,"[tables] parse-end VMT=%d/%d VOLP=%d/%d ALND=%d/%d DESG=%d/%d NDEFER=%d EXT live=%d peak=%d VOLP peak=%d ALND peak=%d\n",
                     SYM.NVMT,SYM.CAPVMT,SYM.NVOLP,SYM.CAPVOLP,SYM.NALND,SYM.CAPALND,SYM.NDESG,SYM.CAPDESG,SYM.NDEFER,

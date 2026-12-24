@@ -7438,6 +7438,36 @@
     "pre_commit_fast": "通过：281 套 509.8s（PASS 281 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），代码提交 13d2b7f（非 --no-verify）；日志 tmp/w52_probe/b2_commit.log",
     "commit_hash": "13d2b7f"
    }
+  },
+  {
+   "batch": "W5.2-3 / B3-1（2026-12-24）：cc 侧紧凑 SourceMap 旁路表（include 栈/#line/宏跨行；TRV_DIAG_COL/TRV_CTX；默认零分配）→ heap 28.064%",
+   "commit": "本笔（cc/cc.c SourceMap + tests/w52_sourcemap.py 注册 + run_all_tests + hir_general_c golden 仅 S:cc/cc.c 重冻 + docs/w52-sourcemap-slice4.md/执行计划/README + 账本）；提交由 .githooks/pre-commit --fast 把关",
+   "src_sha256_16": "5a4e237699e47fd1",
+   "lines": 22598,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14106636,
+   "heap_note": "实测 selfhost_heap 17/0：峰值 14,106,636 / 50,266,112 = 28.064%（解析=编译 30,883,852−16,777,216；较 B1 14,094,153 +12,483 / +0.025 点；超 28.00% 线 32,125 tryte；距 33% 硬停 4.9361 点；VM 插桩自编译 490s；默认 guest getenv NULL→SM_ON off 零分配，fixed_char_buf 182）。diffid 成立（基线 72c1bc1 未前移；53 输入/接受52/对象52同0异/链接4/4/ASan0；自编译 1,276,033 B sha b1b58e1987104e54…）。hir_general_c 重冻 237/0（116 条；仅 S:cc/cc.c 源 b3ccfc65…→5a4e2376…；其余 115 不变）。定向：w52_sourcemap 7/0（--red 10/0）；w52_srcloc 8/0；w52_cpp_loc 7/0；cc_pp 89/0；cc_multi_error 38/0；cc_complex_nested 24/0；cc_float_parse 29/0；cc_float_threeway 17/0；cc_fparse_edge 69/0；cc_float_guard 59/59；unsafe_block_lock 31/0（BASE-A2 350/353）。",
+   "decision": "① 按用户拍板保持 C++ cpp_lexer raw-lex 与 144 例冻结快照不动；B3-1 只落 cc 侧 SourceMap：SrcMapEnt{key,file_id,parent,src_line,depth,flags} 稀疏段表 + SmFile 文件表（str_intern 文件名、1.5× realloc、无 char[]）+ SM_FRAME[65] include 栈；SM_ON=sm_wanted()（TRV_DIAG_COL=1 或 TRV_CTX=1；guest getenv NULL→默认关零分配）；pp_process 维护 SM_KEY（与 LEXLINE 对齐，#line N 后 SM_KEY=nl、普通行 +1+extra、#pragma +1）、src_start=PP_LINE-phys-extra+1、宏跨行 flags=1、#include 保存父帧；tok_context/float_guard/fparse_diag 输出 src=<file>:<src_line> d=<depth> m=<flags> [parent]；parse 后 sm_free。② 默认诊断/产物零偏移（SM_ON off 不建表；fast/diffid 验）；Token 45 tryte 不动；未碰 HIR/Arena/cpp/c。③ 实测 heap 28.064%（+0.025 点，不微调；33% 停）、diffid 成立、golden 仅 cc.c 重冻、BASE-A2 350/353（fixed_char_buf 182 无新增）。④ 边界：line 粒度旁路表，宏实参 token 级展开栈未做（留后续）；#line 回退 epoch 用逆向段查询；不推送；B3 其余/B4 待续。",
+   "w52_sourcemap_slice4": {
+    "files": "cc/cc.c, tests/w52_sourcemap.py, tests/run_all_tests.py",
+    "lines_delta": "+100/-2 net +98",
+    "src_sha256_16": "5a4e237699e47fd1",
+    "lines": 22598,
+    "heap_peak_tryte": 14106636,
+    "heap_pct": "28.064%",
+    "diffid": "成立：53/接受52/对象52同0异/链接4/4/ASan0；self 1,276,033 B sha b1b58e1987104e54…",
+    "golden": "hir_general_c 重冻 116（仅 S:cc/cc.c）；237/0",
+    "new_lock": "w52_sourcemap.py 7/0（--red 10/0）",
+    "base_a2": "350/353（fixed_char_buf 182）",
+    "pre_commit_fast": "待回填",
+    "commit_hash": ""
+   }
   }
  ]
 }
