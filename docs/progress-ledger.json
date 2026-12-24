@@ -7435,8 +7435,8 @@
     "golden": "hir_general_c 重冻 116（S:cpp/c/cpp_lexer.c 源+产物；10 个 cpp/c/*.c 头布局产物变）；237/0",
     "new_lock": "w52_cpp_loc.py 7/0（--red 10/0）",
     "base_a2": "350/353",
-    "pre_commit_fast": "待回填",
-    "commit_hash": ""
+    "pre_commit_fast": "通过：281 套 509.8s（PASS 281 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），代码提交 13d2b7f（非 --no-verify）；日志 tmp/w52_probe/b2_commit.log",
+    "commit_hash": "13d2b7f"
    }
   }
  ]

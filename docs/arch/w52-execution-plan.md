@@ -1,6 +1,6 @@
 # W5.2 执行计划与检查点收口（2026-12-24）
 
-状态：**W5.2 首片已落地并推送（`701cb39` / 回填 `05c0d91`，heap 27.950%）；阶段 A 检查点收口完成（9 笔已推、全量 302/302、C2 已补）；B0 + B1/W5.2-2a + B2/W5.2-2b 已落地（B1 `5a0d928`，fast 280/0 519.6s；B2 本地提交待回填）；B3 下一步，W5.3 未开始**。
+状态：**W5.2 首片已落地并推送（`701cb39` / 回填 `05c0d91`，heap 27.950%）；阶段 A 检查点收口完成（9 笔已推、全量 302/302、C2 已补）；B0 + B1/W5.2-2a + B2/W5.2-2b 已落地（B1 `5a0d928`，fast 280/0 519.6s；B2 `13d2b7f`，fast 281/0 509.8s）；B3 下一步，W5.3 未开始**。
 依据：[架构蓝图 §5/§7](architecture-blueprint-2026-12-24.md)、[`w52-srcloc-slice1.md`](w52-srcloc-slice1.md)、[`docs/hard-gates.md`](../hard-gates.md) 与用户 2026-12-24 执行计划。
 
 ## 0. 蓝图与口径核对
@@ -28,7 +28,7 @@
 |---|---|---|
 | B0 | 只读盘点 `docs/arch/w52-unified-lex-recon.md`（≤150 行）：列出 `cpp/c` 与 `cc/cc.c` Token/关键字/转义/诊断/`#line` 差异与 W5.2-1 列号缺口 | 报告落盘；不改代码 |
 | B1 / W5.2-2a | `cc/cc.c` 诊断点 `cur()->line` 等迁到 `tok_srcloc()` 行列；`cx_errorf`/`float_guard`/`fparse_diag` 统一 `SourceLoc` 入口；默认诊断格式用开关隔离 | **已落地**（[`w52-diag-loc-slice2.md`](w52-diag-loc-slice2.md)）：净 +19 行（≤50）；`w52_srcloc` 8/0（--red 11/0）；`diffid` 成立；heap **14,094,153 = 28.039%**（+0.089 点，<33）；BASE-A2 350/353；fast 280/0 519.6s（提交 5a0d928）。`lex_error` 归 B2（C++ `Tok` 补列后） |
-| B2 / W5.2-2b | `cpp/c` 的 `Tok{kind,val,line}` 补列（或旁路位置表）与 `lex_error` 行列接口 | **已落地**（[`w52-cpp-loc-slice3.md`](w52-cpp-loc-slice3.md)）：`Tok`/`PTok` 补 col、`line_start`/tcol、`lex_error` (line,col) 与 TRV_DIAG_COL；冻结 snapshot 144/0 不变；新锁 `w52_cpp_loc` 7/0（--red 10/0）；`diffid` 成立；heap 28.039% 同 B1（cc.c 未变）；`hir_general_c` 重冻 237/0（1 源 + 10 头布局产物变）；fast 待回填 |
+| B2 / W5.2-2b | `cpp/c` 的 `Tok{kind,val,line}` 补列（或旁路位置表）与 `lex_error` 行列接口 | **已落地**（[`w52-cpp-loc-slice3.md`](w52-cpp-loc-slice3.md)）：`Tok`/`PTok` 补 col、`line_start`/tcol、`lex_error` (line,col) 与 TRV_DIAG_COL；冻结 snapshot 144/0 不变；新锁 `w52_cpp_loc` 7/0（--red 10/0）；`diffid` 成立；heap 28.039% 同 B1（cc.c 未变）；`hir_general_c` 重冻 237/0（1 源 + 10 头布局产物变）；fast 281/0 509.8s（提交 13d2b7f） |
 | B3 / W5.2-3 | 预处理源位置：宏展开前后映射、include 栈、`#line`/`__LINE__`/`__FILE__`、pp 错误位置；cc pp 与 `cpp/c` 输入路径共用表示 | 预处理契约；`#line` 后行为一致；默认产物不变 |
 | B4 / W5.2-4 | 共享词法内核：关键字/运算符表、数字后缀、字符/字符串转义（`lex_escape` 口径）、EOF/非法字符/宽字符拒绝；`cc` 45-tryte Token 段与 `cpp/c/cpp_lexer` 经适配层共享内核 | **不破 W5.1 Token 布局（45 tryte/5 槽）、4,096 段锁**；不新增 Token 字段致堆跳变 |
 | B5 / W5.2-5 | 统一诊断层：级别/诊断码/类别、错误上限与级联抑制、可选源码片段；C 与 C++ 共用输出核心；宿主/VM 一致 | 诊断文本快照锁；`cc_multi_error` 等回归；默认输出变更须单独裁决 |

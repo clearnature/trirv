@@ -1,6 +1,6 @@
 # W5.2-2b：C++ 词法列与 lex_error 行列接口（B2，2026-12-24）
 
-状态：**已落地（本地提交待回填，未推送）**。上一检查点：`5a0d928`（B1/W5.2-2a）；本片范围：`cpp/c` 的 `Tok`/`PTok` 补列、`cpp_lex` 维护行列、`lex_error` 接 `(line,col)`、默认输出不变与 `TRV_DIAG_COL` 开关、冻结 dump 口径不变。改动面：`cpp/c/cpp_lexer.h`、`cpp/c/cpp_parser.h`、`cpp/c/cpp_lexer.c` + 新锁 `tests/w52_cpp_loc.py`（注册 fast）。
+状态：**已落地（本地提交 `13d2b7f`，未推送）**。上一检查点：`5a0d928`（B1/W5.2-2a）；本片范围：`cpp/c` 的 `Tok`/`PTok` 补列、`cpp_lex` 维护行列、`lex_error` 接 `(line,col)`、默认输出不变与 `TRV_DIAG_COL` 开关、冻结 dump 口径不变。改动面：`cpp/c/cpp_lexer.h`、`cpp/c/cpp_parser.h`、`cpp/c/cpp_lexer.c` + 新锁 `tests/w52_cpp_loc.py`（注册 fast）。
 
 ## 一、改动
 
@@ -16,7 +16,7 @@
 - `hir_general_c` golden 重冻 **237/0**（116 条）：`S:cpp/c/cpp_lexer.c` 源/产物变；另 10 个 `S:cpp/c/*.c`（`cpp_ast.c`、`cpp_parser*.c` 8 文件、`tricpp.c`）产物变——因包含改布局的 `cpp_lexer.h`/`cpp_parser.h`（`Tok` 加 col、`PTok` 别名）；其余 105 条不变，非白名单静默变更。
 - **`diffid`：成立** — 基线 72c1bc1 未前移；53 输入 / 接受 52 / 对象 52 同 0 异 / 链接 4/4 / ASan 0；自编译 1,271,344 B sha `f1f1f7416f29d6f5…`（与 B1 同，`cc/cc.c` 未变）。
 - **`selfhost_heap`**：17/0，峰值 **14,094,153 / 50,266,112 = 28.039%**（与 B1 完全相同；`cc/cc.c` 未变，VM 插桩自编译 480s；距 33% 硬停 4.9609 点）。
-- **提交钩子**：`.githooks/pre-commit --fast` **待回填**（非 `--no-verify`；预计 281 套）。
+- **提交门禁**：`.githooks/pre-commit --fast` **通过** — 281 套 509.8s（PASS 281 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），提交 `13d2b7f`（非 `--no-verify`）；日志 `tmp/w52_probe/b2_commit.log`。全量门禁生成物 `cpp/c/SELFHOST-GAP-MATRIX.md` 同步：`cpp_lexer.c` 仍 LINK 缺口，首个未解析符号由旧 `fprintf` 变 `getenv`（`diag_col_on`），缺口分类未变。
 
 ## 三、边界
 
