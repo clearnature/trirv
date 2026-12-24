@@ -20,7 +20,10 @@
   - switch(浮点)/x[浮点] 是 C 约束违规（控制表达式/下标必须整型），保持拒绝，
     属永久豁免，不在本笔放行。
   - 对拍 ≥20 例，含负值条件比较（假绿陷阱）、0.0/非0 真值、&&/|| 短路、三目。
-  - --red 变异真红（变异源码可编译，探针真失败）。
+  - --red 变异真红（变异源码可编译，探针真失败）；但 S1/S3/S4/S5 为**结构变异锁**：
+    S1 gen_brfalse 浮点 rel 是 legacy 路径，默认 IR 唯一路径下不执行（2026-12-24
+    W5.2 A4b 登记，端到端不红不是漏检而是路径不可达，结构判据保留实现锚点）；
+    S3 端到端不敏感（减法构造负值，一元负拒绝红在 cc_fneg --red）；
   - **语义等价实证**：TF45 raw=0 唯一对应 +0.0，故整数 SLTU 对非零 raw 与
     `(a!=0.0)` 同值——裸真值分支/if(a)/while(a)/!/&&/||/?:/for/do 的
     emit_ftruth 删除后端到端不红是正确现象，只有 `-0.0`（属 B4-c）区分。
@@ -28,7 +31,8 @@
     防御性判据同口径。
 
 --red：六变异（删 gen_brfalse/gen_brtrue 浮点 rel / 删 fsem truth 放行 /
-删 gen_brfalse/gen_brtrue 裸真值转换 / 删 fsem &&|| 真值放行）真生效。
+删 gen_brfalse/gen_brtrue 裸真值转换 / 删 fsem &&|| 真值放行）；S1 为结构锁，
+其余按结构/端到端判据生效。
 """
 import os
 import re
@@ -296,11 +300,15 @@ def mutation_selfcheck():
         # S4/S5 是语义等价（SLTU 与 FEQ 在无 -0.0 输入时同值）；S3 的 fsem 放行
         # 在本锁 CASES（减法构造负值，无一元负直接形态）下端到端不敏感——
         # 一元负拒绝的端到端红由 tests/cc_fneg.py --red 承担（16/16 红）。
-        semantic_equiv = want_re in ("S3", "S4", "S5")
-        caught = struct_hit and (semantic_equiv or e2e_red > 0)
+        # S1（gen_brfalse 浮点 rel）是 legacy 路径：撤 TRV_HIR_EXPR=0 逃生舱后
+        # 默认 IR 唯一路径不执行 gen_brfalse，端到端不可能红；保留结构判据锁实现锚点
+        # （2026-12-24 W5.2 A4b 登记；已知盲区不再悬空）。
+        structural_only = want_re in ("S1", "S3", "S4", "S5")
+        caught = struct_hit and (structural_only or e2e_red > 0)
+        note = (" (S1 legacy 路径默认 IR 不执行，结构锁定)" if want_re == "S1"
+                else " (语义等价，结构判据)" if structural_only else "")
         results.append((tag, caught,
-                        "struct=%s e2e_red=%d%s" % (struct_hit, e2e_red,
-                                                    " (语义等价，结构判据)" if semantic_equiv else "")))
+                        "struct=%s e2e_red=%d%s" % (struct_hit, e2e_red, note)))
     return results
 
 
