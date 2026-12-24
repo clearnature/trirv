@@ -97,3 +97,11 @@ golden 改绑三套件 → `_Complex` 裁决落地（A1 或 A2）→ 撤 `TRV_HI
 2. **DEF-ENUM-SHADOW-01**：既有静默错编，修复 diffid 中性——是否作为独立缺陷子批立即修（先于 A-2）？
 3. **`_Complex`**：A1（撤特性 + 改 14 套件）还是 A2（HIR 真语义）/ 暂留例外？
 4. **A-6 预期**：legacy-only 仅 5 函数 / 406 行，「−0.963 点」未实测——是否仍把 ≤28% 的主杠杆押在 A-6？
+
+## 6. A-5 执行记录（2026-12-24；rebase + A-1 重测 + 两笔修复）
+
+- **rebase**：`feat/rfc-m406-legacy-retire` 从 `50d9ea2` 迁到 `cpp-frontend` `8c6194c`（含 B 轨合并 `9789b19` + 推送回填；全量 299/299 PASS 1601.3s）。冲突 1 处（`docs/arch/README.md` 两行并列，已保留双方）。rebase 后两笔：`ebb8e1f`（A-2 红锁）→ `bb80ca7`（A-3 本计划）。
+- **A-1 重测（弃）**：`lh` 负载阈值 0.75→0.70 变体（同树、同源仅此一处）官方堆 **14,245,542**（28.34%）vs 当前树 **14,206,347**（28.26%）→ **+39,195 更差** → 按「不降就弃」不落地。
+- **DEF-ENUM-SHADOW-01 修复（`274e050`，diffid 中性）**：`is_enum_const_visible(name)`（普通标识符命名空间栈顶首个同名非标签条目须为 `SK_ENUMC`）+ `parse_primary`/`named_const` 两处查找过可见性。新红锁 `tests/hir_enum_shadow.py`（8 形态三列）：旧编译器 2 PASS / 7 FAIL → 9/0；`--red` 两变异 4/0。门禁：`hir_dual` 1144/0、`cpp_ir_dual` 2100/0、diffid 成立、heap 14,184,675 = 28.22%、L3 固定点 PASS、`std_lock` 208/0。
+- **A-2 enum-VLA（`72c1bc1`）**：`is_vla_decl_ahead` 最窄规则——整个维度恰是一个当前可见的枚举常量 → 定长（C11 6.6p6）；其余带标识符维度照旧 VLA。`tests/hir_enum_vla.py` 注册：改前 15/16 红 → **31/0**，`--red` 两变异 4/0。门禁：`hir_dual` 1144/0、`cpp_ir_dual` 2100/0、`cpp_ir_gate_negative` 109/0（XFAIL 1）、`hir_default_gate` 13/0、`hir_general_c` 237/0、`hir_enum_shadow` 9/0、`hir_survey_tool` 20/0（小扫掠面 1,399 / 回退 **13→7** / 拒绝点 6→2，IR 1,392；下限 1050/5/2）、heap **14,185,791 = 28.22%**、L3 固定点 PASS、`std_lock` 208/0。diffid 对旧基线 92937f5：对象 50 同 / **不同 2**（`cpp_ir_expr.c`、`cpp_ir_stmt.c` = 修复面）、链接 4/4 同、ASan 0 → **基线前移到 `72c1bc1`**（`tools/diffid.py` + G-DIFFID 登记），前移后复测 52/52 + 4/4 + ASan 0。
+- **残余回退 7 = `_Complex` 边界**：按 §3 建议**不选 A1**（不撤销已交付 P5 特性）；7 例保留为登记在册的边界（「真语义进 HIR」留 Month 4–6 按需）。不删 `eval_*`/`gen_*` 主体（共享设施；legacy-only 5 函数 / 406 行的删除是 A-6，须先做 golden 改绑）。

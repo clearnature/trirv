@@ -60,6 +60,14 @@
             重建顺带暴露本工具的一处潜伏缺陷：build_base() 原来按手写清单 BASE_FILES（外加可选的 declit.c）取文件，hir.c / hir.h / wide.h
             并进 unity 之后清单没跟上，全靠 494443b 的缓存二进制才一直绿（2026-12-18 重指时记下的正是这个教训）；现在由 base_files()
             在基线提交上现算 unity 闭包——对 494443b 与旧的手写清单逐项相同，对 92937f5 得 11 个文件。
+  72c1bc1   2026-12-24 因 W4.1d A 轨 A-2（enum-VLA 6：维度恰是一个当前可见的枚举常量 → 定长，C11 6.6p6）前移。
+            迁移对照（旧基线 92937f5 为基线、本笔为候选）：输入 53 例，基线接受 52（仍拒 declit_whitebox.c，登记数 52 不动），
+            目标文件相同 50 / 不同 2（cpp/c/cpp_ir_expr.c、cpp/c/cpp_ir_stmt.c），最终链接接受 4：相同 4 / 不同 0，ASan/UBSan 0。
+            两个不同输入的差异恰为修复面：两文件各有 `IR_MAXARGS` 枚举常量作数组维度（cpp_ir.h:22；ir_call 等 6 函数），
+            旧前端把维度里的 TK_ID 判成 VLA → 走 legacy VLA 路径；新前端按定长数组编（6 函数 HIRFN 0→1）。其余 50 例逐字节不变。
+            正确性由 tests/hir_enum_vla.py 31/0（--red 两变异 4/0；11 形态 × 宿主/模式 0/IR 三列）、hir_dual 1144/0、
+            cpp_ir_dual 2100/0、L3 固定点与电池 29/0 交叉验证；diffid 只看字节差、不判对错，本笔差异面 = 修复面。
+            前移后实测：成立——输入 53 例、基线接受 52、目标文件相同 52 / 不同 0、最终链接 4 / 4 相同、ASan/UBSan 0（基线从 72c1bc1 重建）。
 再前移的步骤：① 用旧基线跑一遍，候选 = 新基线提交的编译器，登记接受数下限（旧基线可链接但语义错也可前移）；
 ② 目标文件层「成立」才改 BASE_COMMIT，并把旧版已知链接差异及数字记进 docs/hard-gates.md G-DIFFID。
 
@@ -93,7 +101,7 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
 OUT = _bootstrap.scratch("diffid")               # 进程专属目录：并发的两次 diffid 不互覆 b/n/a.trvo
 os.makedirs(OUT, exist_ok=True)                  # scratch() 只建父目录；产物写不出 = 基线「全拒」的假红（2026-12-13 实测）
 CACHE = os.path.join(ROOT, "tmp", "build_cache")
-BASE_COMMIT = "92937f5"                 # 现行基线（基线史见模块说明）；2026-12-21 因 DEF-LEX-ESCAPE-01（#107）前移；2026-12-18 由孤儿 304ee8e 重指到 494443b
+BASE_COMMIT = "72c1bc1"                 # 现行基线（基线史见模块说明）；2026-12-24 因 W4.1d A-2 enum-VLA 前移（92937f5 → 72c1bc1）；2026-12-21 因 DEF-LEX-ESCAPE-01 前移到 92937f5
 RUNTIME_UNITS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
                  ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"]))
 SAN_MARK = re.compile(r"AddressSanitizer|UndefinedBehaviorSanitizer|LeakSanitizer|runtime error:")
