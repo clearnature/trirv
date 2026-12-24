@@ -600,6 +600,10 @@ def main():
              "audit_cport_fuzz.py", "adiff.py",
              "oracle_strict.py", "cpp_cport_scale.py",
              "cc_deep.py", "dual_fuzz.py"}
+    # 独占套件：VM 自编译类（W4.1 细块视图锁）在 --jobs > 1 时不能与其他套件抢 CPU。
+    # 2026-12-24 隔离全量 @ddb1548 的 W4.1 首跑 TIMEOUT 即并发压测所致（串行重试 PASS）。
+    # 这些套件在并行批全部结束后再逐个串行跑；列表按需增补，不改变套件注册顺序。
+    EXCLUSIVE = {"w41_streaming_memory.py"}
     suites.sort(key=lambda s: 0 if os.path.basename(s[0]) in HEAVY else 1)
     # 内外层并行协调：套件内部并行度 × 外层 jobs 不超过逻辑核数。
     # 串行门禁时允许单个套件内部 4 路，避免浪费空闲核。
@@ -619,13 +623,24 @@ def main():
             script, name, slow, gap = item
             return item, run_one(script, name, gap, not args.no_strict,
                                  args.timeout, fuzz_seed=args.fuzz_seed)
+        par = [s for s in suites if os.path.basename(s[0]) not in EXCLUSIVE]
+        exc = [s for s in suites if os.path.basename(s[0]) in EXCLUSIVE]
         with ThreadPoolExecutor(max_workers=jobs) as ex:
-            futs = [ex.submit(work, s) for s in suites]
+            futs = [ex.submit(work, s) for s in par]
             for fut in as_completed(futs):
                 (script, name, slow, gap), (status, dt, summary) = fut.result()
                 done[script] = (status, dt, summary)
                 print(f"  {status:7s} {name:26s} {dt:6.2f}s  {summary}")
                 sys.stdout.flush()
+        # 独占串行段：此时并行 worker 已全部收工，VM 自编译类套件独占机器。
+        for script, name, slow, gap in exc:
+            print(f"  EXCL    {name:26s} （独占串行）")
+            sys.stdout.flush()
+            status, dt, summary = run_one(script, name, gap, not args.no_strict,
+                                          args.timeout, fuzz_seed=args.fuzz_seed)
+            done[script] = (status, dt, summary)
+            print(f"  {status:7s} {name:26s} {dt:6.2f}s  {summary}")
+            sys.stdout.flush()
         rows = [(script, name, done[script][0], done[script][1], done[script][2])
                 for script, name, slow, gap in suites]
 
