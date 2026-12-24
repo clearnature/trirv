@@ -1,6 +1,6 @@
 # W5.2-3 / B3-1：cc 侧紧凑 SourceMap 旁路表（2026-12-24）
 
-状态：**已落地（本地提交待回填，未推送）**。设计：`docs/arch/w52-sourcemap-design.md`（已冻结）；上一检查点 `0caac96`（B2 后）；本片仅改 `cc/cc.c` + 新锁 `tests/w52_sourcemap.py` + `run_all_tests` 注册；`cpp/c` 与 144 例冻结快照不动。
+状态：**已落地（本地提交 `5d6152a`，未推送）**。设计：`docs/arch/w52-sourcemap-design.md`（已冻结）；上一检查点 `0caac96`（B2 后）；本片仅改 `cc/cc.c` + 新锁 `tests/w52_sourcemap.py` + `run_all_tests` 注册；`cpp/c` 与 144 例冻结快照不动。
 
 ## 一、实现
 
@@ -23,7 +23,7 @@
 - `hir_general_c` golden 重冻 **237/0**（116 条；仅 `S:cc/cc.c` 源 `b3ccfc65…`→`5a4e2376…` 变化，其余 115 条不变）。
 - **`diffid`：成立** — 基线 `72c1bc1` 未前移；53 输入 / 接受 52 / 对象 52 同 0 异 / 链接 4/4 / ASan 0；自编译 1,276,033 B sha256 `b1b58e1987104e54…`。
 - **`selfhost_heap`**：17/0，峰值 **14,106,636 / 50,266,112 = 28.064%**（解析=编译 30,883,852 − 16,777,216；较 B1 14,094,153 +12,483 / +0.025 点；超 28.00% 线 32,125 tryte；距 33% 硬停 4.9361 点；VM 插桩自编译 490s；`fixed_char_buf` 182 无新增）。
-- **提交钩子**：FAST_PENDING（`.githooks/pre-commit --fast`，非 `--no-verify`；预计 282 套）
+- **提交门禁**：`.githooks/pre-commit --fast` **通过** — 282 套 531.9s（PASS 282 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），提交 `5d6152a`（非 `--no-verify`）；日志 `tmp/w52_probe/b3_commit2.log`。
 
 ## 三、边界
 

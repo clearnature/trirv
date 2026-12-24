@@ -7465,8 +7465,8 @@
     "golden": "hir_general_c 重冻 116（仅 S:cc/cc.c）；237/0",
     "new_lock": "w52_sourcemap.py 7/0（--red 10/0）",
     "base_a2": "350/353（fixed_char_buf 182）",
-    "pre_commit_fast": "待回填",
-    "commit_hash": ""
+    "pre_commit_fast": "通过：282 套 531.9s（PASS 282 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），代码提交 5d6152a（非 --no-verify）；日志 tmp/w52_probe/b3_commit2.log",
+    "commit_hash": "5d6152a"
    }
   }
  ]
