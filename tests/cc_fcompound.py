@@ -307,7 +307,7 @@ def audit_text(text):
          bool(finc) and 'emit_farith_v("FADD"' in finc and 'emit_farith_v("FSUB"' in finc and "facq(" in finc,
          "emit_fincdec helper")
     fsem = fn_block(text, "static int fsem(Node *n, int line){")
-    m = re.search(r"b4d_ok\s*=\s*(\(.*?\))\s*&&\s*!expr_has_cx_part\(n\)", fsem, re.S)
+    m = re.search(r"b4d_ok\s*=\s*(\(.*?\))\s*\n\s*\n\s*&&\s*type_is_arith_scalar\(lt\)", fsem, re.S)
     emit("S3 fsem 复合赋值放行恰为 + - * / 四则（不含 %）且排除复数分量",
          m is not None and all(('"%s"' % op) in m.group(1) for op in ("+", "-", "*", "/")) and '"%"' not in m.group(1),
          "b4d_ok 表达式")
@@ -319,7 +319,7 @@ def audit_text(text):
          and all(w not in arith for w in ("TY_PTR", "TY_ARRAY", "TY_STRUCT", "TY_UNION", "TY_FUNC", "TY_COMPLEX")),
          "fsem ×%d" % fsem.count("type_is_arith_scalar("))
     emit("S3b fsem 的 ++/-- 结果按浮点计（外层表达式据此判类型）",
-         re.search(r"case N_PREINC: case N_POSTINC:.*?return \(n->e&&type_is_float_t\(expr_type_adt\(n->e\)\)&&!expr_has_cx_part\(n->e\)\)\?1:0;",
+         re.search(r"case N_PREINC: case N_POSTINC:.*?return \(n->e&&type_is_float_t\(expr_type_adt\(n->e\)\)\)\?1:0;",
                    fsem, re.S) is not None, "fsem inc/dec 返回值")
     walk = fn_block(text, "static int float_slot_node_need(")
     emit("S4 walker 对浮点 ++/-- 预留搬运槽（带浮点类型判据）；没有只按运算符置位的复合赋值捷径"
@@ -376,7 +376,7 @@ def mutation_selfcheck(cc, d, want):
             src[:a] + "static int emit_fincdec(int oldv,int d0,int dec){ CG.TDN=d0+1; return oldv; }\n" + src[b:])
     swap("fsem 重拦 ++/--",
          'if(fsem(n->e,line)>0\n'
-         '           && !(type_is_float_t(expr_type_adt(n->e)) && !expr_has_cx_part(n->e)))',
+         '           && !(type_is_float_t(expr_type_adt(n->e))))',
          'if(fsem(n->e,line)>0)  /* mutation: re-block */')
     swap("fsem 重拦复合赋值",
          'int b4d_ok = (!strcmp(n->r->s,"+")||!strcmp(n->r->s,"-")',
@@ -395,7 +395,7 @@ def mutation_selfcheck(cc, d, want):
     else:
         add("-- 不取负（恒 FADD）", src, "锚出现 %d 次（须恰 1 处）" % len(dec_hits))
     swap("fsem 的 ++/-- 结果又按整数计",
-         "return (n->e&&type_is_float_t(expr_type_adt(n->e))&&!expr_has_cx_part(n->e))?1:0;", "return 0;")
+         "return (n->e&&type_is_float_t(expr_type_adt(n->e)))?1:0;", "return 0;")
     # 只把条件换成恒假，三目的冒号与另一支原样保留（第一版把冒号吃掉了，变异体自己编不过）。
     # 锚带换行与缩进：裸 "v=(type_kind…" 是 "int cv=(type_kind…" 的尾部子串，会打重。
     swap("通用路径浮点 → _Bool 退回向零截断",

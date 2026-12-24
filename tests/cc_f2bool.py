@@ -23,7 +23,7 @@ from _build_cache import HOSTCC, HOST_STDCKDINT_INC, build_host_cc, unity_deps
 ROOT = _bootstrap._R
 CC_SRC = os.environ.get("TRV_F2BOOL_CC_SRC") or os.path.join(ROOT, "cc", "cc.c")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
-ANCHOR = "if(et&&type_is_float_t(et)&&!expr_has_cx_part(n->e)){"
+ANCHOR = "if(et&&type_is_float_t(et)){"
 
 CASES = [
     ("B1 声明 _Bool b=0.5 得 1",

@@ -139,9 +139,9 @@ def mutation_selfcheck():
          src.replace("return emit_fcvt_raw(v,0,d0);            /* f2i：向零截断 */", "return v;"),
          "S1 eval_narrow_src"),
         ("窄化恢复无条件拒",
-         src.replace("    if((fn&&expr_has_cx_part(fn))||(tn&&expr_has_cx_part(tn))) return 0;",
-                     "    if(!t && is_narrow_int_type(tt)) return 0;\n"
-                     "    if((fn&&expr_has_cx_part(fn))||(tn&&expr_has_cx_part(tn))) return 0;"),
+         src.replace("    if(k==CONV_TRUTH && !type_is_float_t(fs)) return 0;\n",
+                     "    if(k==CONV_TRUTH && !type_is_float_t(fs)) return 0;\n"
+                     "    if(tt && is_narrow_int_type(tt)) return 0;\n"),
          "S2 float_conv_ok"),
     ]
     global _EMIT_SINK

@@ -83,17 +83,17 @@ HOST_BLIND = {("uint", "mixed"), ("ushort", "mixed")}
 # 修复回退成变异体：锚必须恰一次（锚是 S2 落地后的文本）。
 MUT_ADMIT = [
     dict(tag="退回 S2：hir_cond_tree_ok 重新拒收条件位的无符号比较",
-         subs=[("    if(!c||!hir_expr_tree(c)) return 0;\n    return 1;\n}\n\n/* F3-a-23 FOR-CONT",
-                "    if(!c||!hir_expr_tree(c)) return 0;\n"
+         subs=[("    if(!c||!hir_expr_tree(c)||float_truth_ok(NULL,ast_node_ty(c),NULL)) return 0;\n    return 1;\n}\n\n/* F3-a-23 FOR-CONT",
+                "    if(!c||!hir_expr_tree(c)||float_truth_ok(NULL,ast_node_ty(c),NULL)) return 0;\n"
                 "    if(c->k==N_BIN&&hir_cmp_op(c->s)>=0\n"
                 "       &&(type_is_uint_t(expr_type_adt(c->l))||type_is_uint_t(expr_type_adt(c->r))))\n"
                 "        return 0;\n    return 1;\n}\n\n/* F3-a-23 FOR-CONT")]),
     dict(tag="退回 S2：三目条件重新拒收无符号比较",
-         subs=[("           ||expr_has_cx_part(n->cond)) return 0;      /* 浮点真值走 emit_ftruth，本片不镜像 */\n        rt=expr_type_adt(n);",
-                "           ||expr_has_cx_part(n->cond)) return 0;      /* 浮点真值走 emit_ftruth，本片不镜像 */\n"
+         subs=[("        if(!n->cond||!n->then||!n->els) return 0;\n        rt=ast_node_ty(n);",
+                "        if(!n->cond||!n->then||!n->els) return 0;\n"
                 "        if(n->cond->k==N_BIN&&hir_cmp_op(n->cond->s)>=0\n"
                 "           &&(type_is_uint_t(expr_type_adt(n->cond->l))||type_is_uint_t(expr_type_adt(n->cond->r))))\n"
-                "            return 0;\n        rt=expr_type_adt(n);")]),
+                "            return 0;\n        rt=ast_node_ty(n);")]),
 ]
 MUT_VALUE = [
     dict(tag="hr_brfalse 恒按有符号比较（SLTU 不选）",

@@ -189,7 +189,7 @@ static int rlx_mark2(int i,int lt,int trampo){ /* 返回 1 = 新增标记；已�
     int p=rlx_pos(i);
     if(p<ASM.NRLX&&ASM.RLX_IDX[p]==i){ ASM.RLX_LV[p]=lt; ASM.RLX_TRAMPO[p]=(unsigned char)trampo; return 0; }
     if(ASM.NRLX>=ASM.CAPRLX){
-        int nc=ASM.CAPRLX?ASM.CAPRLX*2:256; int *ni=realloc(ASM.RLX_IDX,(size_t)nc*sizeof(int));
+        int nc=ASM.CAPRLX?ASM.CAPRLX*3/2:256; int *ni=realloc(ASM.RLX_IDX,(size_t)nc*sizeof(int));
         int *nl; unsigned char *nt;
         if(!ni){ fprintf(stderr,"trirv_cc: out of memory（弛豫表）\n"); exit(125); }
         ASM.RLX_IDX=ni;
@@ -633,7 +633,7 @@ static void tok_push(Token t){
 static int is_kw(const char*s){
     static const char*kw[]={"int","char","void","unsigned","signed","struct","union","va_list","__tint2","__tint","__tbool",
         "if","else","while","do","for","return","break","continue","typedef","const","goto","switch","case","default","else","extern",
-        "_Complex","__real__","__imag__",
+        "_Complex",
         "sizeof","enum","static","inline","register","auto","long","short","double","float",
         "__attribute__","volatile",
         "_Alignof",          /* C11；C23 的 alignof 由 <stdalign.h> 等价内建宏给出 */
@@ -2452,6 +2452,10 @@ static void *grow(void*p,int*cap,int need,int sz){
     if(need>=*cap){ *cap=(*cap?*cap*2:8); while(need>=*cap)*cap*=2; p=realloc(p,*cap*sz); }
     return p;
 }
+static void *grow15(void*p,int*cap,int need,int sz){
+    if(need>=*cap){ int nc=*cap?*cap*3/2:8; if(nc<=need) nc=need+1; *cap=nc; p=realloc(p,(size_t)nc*sz); }
+    return p;
+}
 
 /* ===================== 递归下降 Parser ===================== */
 static Token* cur(void){ return tok_at(LEX.IPOS); }
@@ -3355,7 +3359,7 @@ static Node* parse_primary(void){
         /* 以"能开头表达式的关键字"起始的括号不是 cast：sizeof / _Alignof / _Generic
            （它们不可能是类型名）。此前 `(sizeof(x) == 9)` 被当 cast 解析——
            `(int)(sizeof …)` 一类写法因此编不过（2026-12-05）。 */
-        if((atk(TK_KW) && !at("(") && !at("__real__") && !at("__imag__")
+        if((atk(TK_KW) && !at("(")
             && !at("sizeof") && !at("_Alignof") && !at("_Generic")
             && !is_cast_ambiguous()) ||
            (atk(TK_ID) && typedef_find(cur()->s))){
@@ -3474,7 +3478,6 @@ static Node* parse_primary(void){
     return nnew(N_ERR);
 }
 static int ty_has_ptr(Type *t);   /* 前置：类型图里任一层是指针（定义在指针初始化检查之前） */
-static int type_is_complex_t(Type *t);   /* 前置：_Complex 载体（struct __trv_complex）判定 */
 static int type_is_float_t(Type *t);     /* 前置：常量窄化的源浮点判定（conv_narrow_const） */
 static Node* parse_postfix(void){
     Node*n=parse_primary();
@@ -4080,11 +4083,6 @@ static Node* parse_unary(void){
         out->e=parse_unary();                        /* sizeof *f / sizeof x */
         return out;
     }
-    if(atk(TK_KW)&&(!strcmp(cur()->s,"__real__")||!strcmp(cur()->s,"__imag__"))){
-        int im=!strcmp(cur()->s,"__imag__"); take();
-        Node*x=nnew(N_MEMBER); x->s=im?"im":"re"; x->l=parse_unary();
-        return x;
-    }
     if(accept("++")){ int ln=cur()->line; Node*x=nnew(N_PREINC); x->numw=1; x->e=parse_unary(); x->slen=ln; return x; }
     if(accept("--")){ int ln=cur()->line; Node*x=nnew(N_PREINC); x->numw=-1; x->e=parse_unary(); x->slen=ln; return x; }
     if(accept("-")){ Node*x=nnew(N_UN); x->s="-"; x->e=parse_unary(); return x; }
@@ -4141,7 +4139,7 @@ static Node* parse_assign(void){
         { Type*clt=expr_type_adt(l);
           /* P5 `_Complex` 在载体层是 struct __trv_complex，但语义上是算术类型
            * （C23 6.2.5p11），复合赋值合法；不排除会把 `z1 += z2` 误拒。 */
-          if(clt&&!type_is_complex_t(clt)
+          if(clt
              &&(type_kind(clt)==TY_STRUCT||type_kind(clt)==TY_UNION))
               cx_errorf("L%d: error: compound assignment '%s=' to aggregate type is not allowed"
                         " (C23 6.5.16.2 requires an arithmetic type)\n",(int)x->numw,op); }
@@ -5259,7 +5257,6 @@ static Type *call_fn_type(Node *n);       /* B4-e：调用点签名（定义在�
 static Type *call_param_adt(Node *n,int i);   /* B4-e：第 i 个形参语义类型（含间接调用签名） */
 static const char *fn_ret_type_now(const char *name);
 static int fsem_via_fnptr(const char *name);
-static int type_is_complex_t(Type *t);
 static int type_is_arith_scalar(Type *t);   /* B4-d：复合赋值两操作数的类型判据 */
 static int type_is_float_t(Type *t){
     TypeKind k=t?type_kind(t):TY_INT;
@@ -5270,19 +5267,6 @@ static const char *float_name_of(Type *t){
     return k==TY_FLOAT?"float":k==TY_LDOUBLE?"long double":"double";
 }
 /* tystr_is_float 已删（桥接清零批）：fsem 全部走语义类型（type_is_float_t）。 */
-/* U3：纯结构判据——任何 .re/.im 成员访问都视为复数分量上下文。
- * is_cx_part 依赖 expr_type_adt(n->l) 的类型视图，某些降级路径（如全局 complex
- * 经 __real__ 初始化标量）视图会丢；整浮转换入口宁可漏放（留给 U4）也不能
- * 把"类型视图 double、载荷整数"的分量当 TF45 raw 走 FCVT。 */
-static int is_cx_member_node(Node*n){
-    return n && n->k==N_MEMBER && n->s && (!strcmp(n->s,"re")||!strcmp(n->s,"im"));
-}
-static int is_cx_part(Node *n){
-    Type *bt;
-    if(n->k!=N_MEMBER||!n->l||!n->s||(strcmp(n->s,"re")&&strcmp(n->s,"im"))) return 0;
-    bt=expr_type_adt(n->l);
-    return type_is_complex_t(n->arrow&&bt?type_base(bt):bt) || is_cx_member_node(n);
-}
 static Type*slot_adt(StructDef*sd,int mi);   /* 前置：匿名槽的语义类型（定义在初始化展开区） */
 /* 诊断里的类型名：给了语义类型就打印它，其次取表达式的类型（M3-3b B3-a：入参由类型串换成 Type*，
  * 文本经打印唯一出口 ty_print——与原先直接打印类型串逐次相同，探针 5 S1/S10 共 1,242 次）。 */
@@ -5300,7 +5284,6 @@ static void float_conv(int line, Node *fn, Type *fty, Node *tn, Type *tty){
     snprintf(msg,sizeof(msg),"%s -> %s",fsem_tyname(fn,fty,a,sizeof a),fsem_tyname(tn,tty,b,sizeof b));
     float_guard(line,"conversion",msg,-1,NULL);                   /* TRV-TEMP-FLOAT-GUARD */
 }
-static int expr_has_cx_part(Node*n);           /* U2/U3：复数分量子树判据，定义在下游类型层 */
 /* U3：窄化整数类型——eval_cast 对这些目标先做 mod 取模再返回，无法直接承载 FCVT，
  * "转换+窄化"组合留 U4。fsem 放行判据与 gen_init_at/eval_store 发射判据共用此口径。 */
 static int is_narrow_int_type(Type*t){
@@ -5330,7 +5313,6 @@ static int conv_classify(Type *from, Type *to){
     int fk=type_kind(from), tk=type_kind(to);
     if(fk==TY_PTR||fk==TY_ARRAY||tk==TY_PTR||tk==TY_ARRAY) return CONV_ILLEGAL;
     if(fk==TY_STRUCT||fk==TY_UNION||tk==TY_STRUCT||tk==TY_UNION) return CONV_ILLEGAL;
-    if(type_is_complex_t(from)||type_is_complex_t(to)) return CONV_ILLEGAL;
     if(tk==TY_BOOL||tk==TY_TBOOL) return CONV_TRUTH;
     int f=type_is_float_t(from), t=type_is_float_t(to);
     if(f==t) return CONV_NONE;
@@ -5344,7 +5326,6 @@ static int float_conv_ok(Node *fn, Type *fty, Node *tn, Type *tty){
     /* 旧口径：整数 → _Bool 不在这里放行（由 Bool 的专门判据管），只放行浮点 → _Bool */
     if(k==CONV_TRUTH && !type_is_float_t(fs)) return 0;
     /* 复数分量是「类型视图 double、载荷整数」，不属于整浮转换（U4-b 范围） */
-    if((fn&&expr_has_cx_part(fn))||(tn&&expr_has_cx_part(tn))) return 0;
     return 1;
 }
 static void float_on(int line, const char *kind, const char *what, Type *t){
@@ -5361,7 +5342,6 @@ static int float_truth_ok(const char*opt,Type*lt,Type*rt);
  * 数组（求值为首地址）走 SLTU(x != 0)。复数载体（P5，结构体表示）与聚合体不在内。 */
 static int truth_scalar_ok(Type *t){
     if(!t) return 1;                        /* 类型未知：按整数口径，行为与放行前一致 */
-    if(type_is_complex_t(t)) return 0;
     int k=type_kind(t);
     return k!=TY_STRUCT&&k!=TY_UNION;
 }
@@ -5424,7 +5404,7 @@ static int fsem_call(Node *n, int line){
                 /* B4-e：签名已知——标量整浮转换与直接调用同一条判据（代码生成
                  * eval_call 慢路径按同一入口转换）。 */
                 if(af>=0&&af!=type_is_float_t(pa)
-                   && !(type_kind(pa)==TY_BOOL&&!expr_has_cx_part(arg))
+                   && !(type_kind(pa)==TY_BOOL)
                    && !float_conv_ok(arg,NULL,NULL,pa))
                     float_conv(line,arg,NULL,NULL,pa);
             } else if(!ft&&af>0){
@@ -5443,7 +5423,7 @@ static int fsem_call(Node *n, int line){
          * 不属被拦截的数值整浮转换；复数分量仍拒。
          * B4-e：标量整浮实参转换放行（eval_call 慢路径发射 FCVT）。 */
         if(pa&&af>=0&&af!=type_is_float_t(pa)
-           && !(type_kind(pa)==TY_BOOL&&!expr_has_cx_part(arg))
+           && !(type_kind(pa)==TY_BOOL)
            && !float_conv_ok(arg,NULL,NULL,pa))
             float_conv(line,arg,NULL,NULL,pa);
     }
@@ -5463,8 +5443,8 @@ static int fsem(Node *n, int line){
         (void)fsem(n->l,line);
         return type_is_float_t(expr_type_adt(n));
     case N_MEMBER:
-        f=is_cx_part(n); (void)fsem(n->l,line);
-        return f?-1:type_is_float_t(expr_type_adt(n));
+        (void)fsem(n->l,line);
+        return type_is_float_t(expr_type_adt(n));
     case N_DEREF: (void)fsem(n->e,line); return type_is_float_t(expr_type_adt(n));
     case N_ADDR: (void)fsem(n->e,line); return 0;
     case N_UN:
@@ -5472,9 +5452,9 @@ static int fsem(Node *n, int line){
         /* B4-c: `!`（emit_ftruth FEQ）与一元负 `-`（emit_fneg_raw 符号 trit
          * 翻转）按已接通能力放行；复数分量（视图 double、载荷整数）仍拒；
          * `~` 对浮点是 C 约束违规，永久拒。 */
-        int float_neg_ok = !strcmp(n->s,"-") && !expr_has_cx_part(n)
+        int float_neg_ok = !strcmp(n->s,"-")
             && float_truth_ok(NULL,expr_type_adt(n->e),NULL);
-        if(f>0 && !((!strcmp(n->s,"!")||!strcmp(n->s,"-")) && !expr_has_cx_part(n)
+        if(f>0 && !((!strcmp(n->s,"!")||!strcmp(n->s,"-"))
                     && float_truth_ok(NULL,expr_type_adt(n->e),NULL))
                 && !float_neg_ok)
             float_on(line, !strcmp(n->s,"-")?"negation":!strcmp(n->s,"!")?"truth":"operation", n->s,
@@ -5509,9 +5489,9 @@ static int fsem(Node *n, int line){
         /* B4-a: 比较放行判据：关系比较由 eval_bin 的 emit_fcmp_v 真实发射，
          * 结果落整数域（0/1）——返回 0 而非 1。复数分量、指针 mix、非比较
          * 形态仍走下方 float_on 拒绝。 */
-        int float_cmp_ok = is_float_cmp_op(op) && !expr_has_cx_part(n)
+        int float_cmp_ok = is_float_cmp_op(op)
             && (f>0||g>0) && lt && rt
-            && !type_is_complex_t(lt) && !type_is_complex_t(rt)
+
             && type_kind(lt)!=TY_PTR && type_kind(lt)!=TY_ARRAY
             && type_kind(rt)!=TY_PTR && type_kind(rt)!=TY_ARRAY
             && (type_is_float_t(lt)||type_is_float_t(rt));
@@ -5521,7 +5501,7 @@ static int fsem(Node *n, int line){
          * B4-e：不再要求两侧都是浮点——每侧只需是标量真值（浮点侧 FEQ、整数/指针侧
          * SLTU，eval_bin 按每侧类型分派）；复数载体与聚合体仍拒。 */
         int float_logic_ok = (!strcmp(op,"&&")||!strcmp(op,"||"))
-            && !expr_has_cx_part(n) && (f>0||g>0)
+ && (f>0||g>0)
             && truth_scalar_ok(expr_type_adt(n->l))
             && truth_scalar_ok(expr_type_adt(n->r));
         if(float_logic_ok) return 0;
@@ -5544,7 +5524,7 @@ static int fsem(Node *n, int line){
                      * 放行会让它们编译通过并静默算错（XPASS 扫掠实测 10 个形态）。 */
                     int b4d_ok = (!strcmp(n->r->s,"+")||!strcmp(n->r->s,"-")
                                   ||!strcmp(n->r->s,"*")||!strcmp(n->r->s,"/"))
-                        && !expr_has_cx_part(n)
+
                         && type_is_arith_scalar(lt)
                         && type_is_arith_scalar(expr_type_adt(n->r->r));
                     if(!b4d_ok){
@@ -5569,11 +5549,11 @@ static int fsem(Node *n, int line){
         /* B4-d: 浮点标量 ++/-- 由 emit_fincdec（FADD/FSUB ±1.0，B4-d 新发射器）
          * 真实实现，放行；复数分量（视图 double、载荷整数）仍拒。 */
         if(fsem(n->e,line)>0
-           && !(type_is_float_t(expr_type_adt(n->e)) && !expr_has_cx_part(n->e)))
+           && !(type_is_float_t(expr_type_adt(n->e))))
             float_on(line,"arithmetic",n->numw>0?"++":"--",expr_type_adt(n->e));
         /* 结果仍是浮点值：外层表达式（b=a++、a++ 参与算术、return x++）据此判类型。
          * 此前一律返回 0，a++ 作操作数时外层按「一侧整数」错拒（floating-point arithmetic '+'）。 */
-        return (n->e&&type_is_float_t(expr_type_adt(n->e))&&!expr_has_cx_part(n->e))?1:0;
+        return (n->e&&type_is_float_t(expr_type_adt(n->e)))?1:0;
     case N_IF:                                             /* 表达式位置的三目 */
         /* B4-c: 真值放行——三目 cond 是浮点标量时由 gen_brfalse 的
          * emit_ftruth（FEQ(a,+0.0)）实现，不再拦截。 */
@@ -5627,7 +5607,7 @@ static void fsem_stmt(Node *n, int line){
             i=fsem(n->expr,line);
             /* DEF-F2BOOL-CAST-01：浮点表达式 return 给 _Bool 函数是真值转换，放行 */
             if(SYM.CUR_FN_RET_ADT&&i>=0&&i!=type_is_float_t(SYM.CUR_FN_RET_ADT)
-               && !(type_kind(SYM.CUR_FN_RET_ADT)==TY_BOOL&&!expr_has_cx_part(n->expr))
+               && !(type_kind(SYM.CUR_FN_RET_ADT)==TY_BOOL)
                && !float_conv_ok(n->expr,NULL,NULL,SYM.CUR_FN_RET_ADT))   /* B4-e：标量整浮转换放行（N_RETURN 接 FCVT） */
                 float_conv(line, n->expr,NULL,NULL,SYM.CUR_FN_RET_ADT);
         }
@@ -10844,7 +10824,7 @@ static Type *expr_type_calc(Node*n){
          * 的 eval_cast 判 ef=0 走整→整直通，raw 未 f2i（t04 实证）。 */
         if(n->e && !strcmp(n->s,"-")){
             Type *bt=expr_type_adt(n->e);
-            if(bt&&type_is_float_t(bt)&&!type_is_complex_t(bt)) return bt;
+            if(bt&&type_is_float_t(bt)) return bt;
         }
         return type_basic(CX.types,TY_INT);
     case N_BIN: {
@@ -10879,8 +10859,6 @@ static Type *expr_type_calc(Node*n){
          * 复数两臂保留复数载体；其余按整数提升后的常用算术转换。 */
         Type *lt=cond_arm_type(expr_type_adt(n->then));
         Type *rt=cond_arm_type(expr_type_adt(n->els));
-        if(lt&&type_is_complex_t(lt)) return lt;
-        if(rt&&type_is_complex_t(rt)) return rt;
         if(lt&&type_kind(lt)==TY_ARRAY) lt=type_ptr(CX.types,type_base(lt),0);
         if(rt&&type_kind(rt)==TY_ARRAY) rt=type_ptr(CX.types,type_base(rt),0);
         if(lt&&rt){
@@ -10996,22 +10974,6 @@ static Type *ast_node_ty(Node *n){
     if(n->k==N_ERR) return kTypeError;
     return n->ty;
 }
-/* U2：复数 re/im 分量是「类型视图 double、存储实为 9-tryte 整数载荷」的既有 ABI
- * （_Complex 逐分量加减走 complex_bin_into 的整数 ADD/SUB，已由 P5 契约钉死）。
- * 若把含分量的表达式当 TF45 raw 接进 F 算术，便会静默错编——复数正例实测
- * `(int)(__real__ c*10 + __imag__ c)` 从 46 塌成 0。这里在 F 分派入口整棵子树排除。 */
-static int expr_has_cx_part(Node*n){
-    if(!n) return 0;
-    if(n->k==N_MEMBER && is_cx_part(n)) return 1;
-    Node*all[]={n->l,n->r,n->e,n->cond,n->then,n->els,n->init,n->step,n->stmt,n->expr};
-    for(int i=0;i<10;i++) if(expr_has_cx_part(all[i])) return 1;
-    if(n->lx) for(int i=0;i<n->lx->nitems;i++) if(expr_has_cx_part(n->lx->items[i])) return 1;
-    if(n->cx) for(int i=0;i<n->cx->nargs;i++) if(expr_has_cx_part(n->cx->args[i])) return 1;
-    if(n->dx&&n->dx->dinit) for(int i=0;i<n->dx->ndecls;i++) if(expr_has_cx_part(n->dx->dinit[i])) return 1;
-    if(n->dx&&n->dx->dvla_dims) for(int i=0;i<n->dx->ndecls;i++)
-        for(int d=0;d<n->dx->dvla_ndims[i];d++) if(expr_has_cx_part(n->dx->dvla_dims[i][d])) return 1;
-    return 0;
-}
 /* U2：本函数是否含「同类型浮点四则」——决定 gen_func 是否为 raw↔freg 搬运预留
  * TRV_FVAL_CAP 个 9-tryte 栈槽。判据与 eval_bin 的 F 分派同源（左右操作数都是
  * float、op ∈ + - * /）：漏判会让搬运写出帧外，误判只多占帧、不改语义。
@@ -11035,12 +10997,11 @@ static int float_truth_ok(const char*opt,Type*lt,Type*rt){
     if(opt){
         if(!is_float_cmp_op(opt)) return 0;
         if(!lt||!rt) return 0;
-        if(type_is_complex_t(lt)||type_is_complex_t(rt)) return 0;
         int lk=type_kind(lt),rk=type_kind(rt);
         if(lk==TY_PTR||lk==TY_ARRAY||rk==TY_PTR||rk==TY_ARRAY) return 0;
         return type_is_float_t(lt)||type_is_float_t(rt);
     }
-    if(!lt||type_is_complex_t(lt)) return 0;
+    if(!lt) return 0;
     int k=type_kind(lt);
     if(k==TY_PTR||k==TY_ARRAY) return 0;
     return type_is_float_t(lt);
@@ -11049,17 +11010,17 @@ static int node_truth_ok(Node*n){ return float_truth_ok(NULL, expr_type_adt(n), 
 static int float_slot_node_need(Node*n){
     int float_conv_slot_seen=0;
     if(!n) return 0;
-    if(n->k==N_BIN && is_float_arith_op(n->s) && !expr_has_cx_part(n)
+    if(n->k==N_BIN && is_float_arith_op(n->s)
        && type_is_float_t(expr_type_adt(n->l))
        && type_is_float_t(expr_type_adt(n->r))) float_conv_slot_seen=1;
     /* U3：混合类型算术（一侧 float 一侧 int）也需搬运槽；锚点名供锁判据定位。 */
-    if(n->k==N_BIN && is_float_arith_op(n->s) && !expr_has_cx_part(n)){
+    if(n->k==N_BIN && is_float_arith_op(n->s)){
         int lf=type_is_float_t(expr_type_adt(n->l)), rf=type_is_float_t(expr_type_adt(n->r));
         if(lf!=rf) float_conv_slot_seen=1;
     }
     /* B4-a：浮点关系比较需 FLW 把两个 TF45 raw 搬进 freg（同算术），漏判则
      * FSPILL_OFF=-1 帧外写。混合类型（一侧整数）还要 FCVT.F 的搬运槽。 */
-    if(n->k==N_BIN && is_float_cmp_op(n->s) && !expr_has_cx_part(n)){
+    if(n->k==N_BIN && is_float_cmp_op(n->s)){
         int lf=type_is_float_t(expr_type_adt(n->l)), rf=type_is_float_t(expr_type_adt(n->r));
         if(lf||rf) float_conv_slot_seen=1;
     }
@@ -11067,34 +11028,34 @@ static int float_slot_node_need(Node*n){
      * 与 B4-a 比较判据同口径，带浮点类型判据。复合赋值不另设捷径：同类型浮点由下方递归进
      * N_BIN 的算术判据覆盖、整浮混合由 B4-0 的赋值判据覆盖；曾按运算符置位的捷径让每个
      * 含整数 += 的函数都多占一个 F 槽、帧布局变化，差分恒等实测 5 个目标文件变不同。 */
-    if((n->k==N_PREINC||n->k==N_POSTINC) && !expr_has_cx_part(n->e)
+    if((n->k==N_PREINC||n->k==N_POSTINC)
        && n->e && type_is_float_t(expr_type_adt(n->e))) float_conv_slot_seen=1;
     /* B4-c：裸真值/`!`/一元负走 emit_ftruth（FEQ 借 freg 搬 raw）/emit_fneg_raw
      *（BGEU 分支读 raw），漏判则 FSPILL_OFF=-1 帧外写。与 B4-a 比较判据同口径。 */
-    if(n->k==N_UN && (!strcmp(n->s,"!")||!strcmp(n->s,"-")) && !expr_has_cx_part(n)
+    if(n->k==N_UN && (!strcmp(n->s,"!")||!strcmp(n->s,"-"))
        && node_truth_ok(n->e)) float_conv_slot_seen=1;
     /* B4-c：裸真值节点本身（if/while/for/do/三目的浮点 cond 经 gen_brfalse 的
      * emit_ftruth FEQ 借 freg 搬 raw）——节点本身浮点即占槽。 */
-    if(node_truth_ok(n) && !expr_has_cx_part(n)) float_conv_slot_seen=1;
-    if(n->k==N_BIN && (!strcmp(n->s,"&&")||!strcmp(n->s,"||")) && !expr_has_cx_part(n)){
+    if(node_truth_ok(n)) float_conv_slot_seen=1;
+    if(n->k==N_BIN && (!strcmp(n->s,"&&")||!strcmp(n->s,"||"))){
         if(node_truth_ok(n->l) && node_truth_ok(n->r)) float_conv_slot_seen=1;
     }
     /* U3：显式整浮强转 / 标量转换目标也需搬运槽（如只有 (int)1.5、无算术的函数）。 */
-    if(n->k==N_CAST && !expr_has_cx_part(n)){
+    if(n->k==N_CAST){
         Type*ce=expr_type_adt(n->e); Type*ct=expr_type_adt(n);
         int ef=ce?type_is_float_t(ce):0, tf=ct?type_is_float_t(ct):0;
         if(ef!=tf) float_conv_slot_seen=1;
     }
     /* B4-0 bug B：赋值语句整浮转换（i=a / a=i）需 F 搬运槽——变量快路径也在
      * eval_store 存前调 emit_fcvt_raw。漏判则 FSPILL_OFF=-1、写出帧外（U2 同类硬错）。 */
-    if(n->k==N_ASSIGN && n->l && n->r && !expr_has_cx_part(n)){
+    if(n->k==N_ASSIGN && n->l && n->r){
         int lf=type_is_float_t(expr_type_adt(n->l)), rf=type_is_float_t(expr_type_adt(n->r));
         if(lf!=rf) float_conv_slot_seen=1;
     }
     /* B4-e：return 的整浮转换（N_RETURN 发射 emit_fcvt_raw）需 F 搬运槽。
      * 返回类型在 gen_func 里于本 walk 之前设定（CG.FUNC_RET_ADT）。 */
     if(n->k==N_RETURN && n->expr && CG.FUNC_RET_ADT && !CG.FUNC_RET_BOOL
-       && !expr_has_cx_part(n->expr)
+
        && type_is_float_t(expr_type_adt(n->expr))!=type_is_float_t(CG.FUNC_RET_ADT))
         float_conv_slot_seen=1;
     /* B4-e：调用实参的整浮转换（eval_call 慢路径 emit_fcvt_raw）需 F 搬运槽。
@@ -11102,7 +11063,7 @@ static int float_slot_node_need(Node*n){
     if(n->k==N_CALL && n->cx)
         for(int i=0;i<n->cx->nargs;i++){
             Node*arg=n->cx->args[i]; Type*pa=call_param_adt(n,i);
-            if(pa&&arg&&!expr_has_cx_part(arg)&&float_conv_ok(arg,NULL,NULL,pa)){
+            if(pa&&arg&&float_conv_ok(arg,NULL,NULL,pa)){
                 float_conv_slot_seen=1; break;
             }
         }
@@ -11441,10 +11402,6 @@ static int eval(Node*n){
     SYM.GDEPTH--;
     return r;
 }
-static int type_is_complex_t(Type*t){
-    TypeStruct *sd=type_struct_info(t);
-    return sd&&sd->tag&&!strcmp(sd->tag,"__trv_complex");
-}
 static LocVar *vmt_of(Node*n, int *depth){
     LocVar *v=NULL; int d=-1;
     if(vmt_index_depth(n,&v,&d)){ *depth=d; return v; }
@@ -11558,7 +11515,7 @@ static int eval_leaf(Node*n){
                 fprintf(stderr,"UNSUPPORTED: __tint has no unary '-' (Kleene system)\n");
                 exit(2);
             }
-            if(float_truth_ok(NULL,expr_type_adt(n->e),NULL) && !expr_has_cx_part(n)){
+            if(float_truth_ok(NULL,expr_type_adt(n->e),NULL)){
                 d=emit_fneg_raw(a,CG.TDN);              /* B4-c: TF45 符号 trit 翻转 */
             } else {
                 emit_rr("SUB", d, ZERO, a);
@@ -11566,7 +11523,7 @@ static int eval_leaf(Node*n){
             }
         }
         else if(!strcmp(n->s,"!")){
-            if(float_truth_ok(NULL,expr_type_adt(n->e),NULL) && !expr_has_cx_part(n)){
+            if(float_truth_ok(NULL,expr_type_adt(n->e),NULL)){
                 int tv=emit_ftruth(a,CG.TDN);
                 d=tv; emit_ri("SLTIU", d, d, 1);        /* !a = !(a!=+0.0)，-0.0 也假 */
             } else emit_ri("SLTIU", d, a, 1);
@@ -11617,7 +11574,7 @@ static int eval_narrow_src(Node*src,int d0){
     Type*ett=expr_type_adt(src);
     /* 窄化整数源（char/bool/tbool/tint2/bitint）本就是整数载荷，不做 f2i；
      * 复数分量是"类型视图 double、载荷整数"，同样排除（既有 ABI）。 */
-    if(is_narrow_int_type(ett)||expr_has_cx_part(src)) return v;
+    if(is_narrow_int_type(ett)) return v;
     if(ett&&type_is_float_t(ett))
         return emit_fcvt_raw(v,0,d0);            /* f2i：向零截断 */
     return v;
@@ -11644,7 +11601,7 @@ static int eval_cast(Node*n,int d0){
              * 真值转换（FEQ(a,+0.0)）——先 f2i 向零截断会把 0.5 / 1e-10 变成 0，
              * 而 -0.0 的 raw 非零，raw != 0 又会把它判真。 */
             Type*et=expr_type_adt(n->e);
-            if(et&&type_is_float_t(et)&&!expr_has_cx_part(n->e)){
+            if(et&&type_is_float_t(et)){
                 int v=eval(n->e);
                 return emit_ftruth(v,d0);
             }
@@ -11693,7 +11650,7 @@ static int eval_cast(Node*n,int d0){
             int v=eval(n->e);
             int kind=conv_classify(expr_type_adt(n->e),expr_type_adt(n));
             if(kind==CONV_I2F) return emit_fcvt_raw(v,1,d0);   /* i2f：目标浮点 ← 源整数 */
-            if(kind==CONV_F2I && !expr_has_cx_part(n)) return emit_fcvt_raw(v,0,d0); /* f2i */
+            if(kind==CONV_F2I) return emit_fcvt_raw(v,0,d0); /* f2i */
             return v;
         }
     default: break;
@@ -11774,9 +11731,9 @@ static int eval_bin(Node*n,int d0){
              * 混合形态被 fsem 整体拒；放行后若仍按整侧口径会把 -0.0 判真。
              * 整数 / 指针 / 数组侧仍 SLTU(x != 0)。 */
             int ltf=float_truth_ok(NULL,expr_type_adt(n->l),NULL)
-                  && !expr_has_cx_part(n->l);
+;
             int rtf=float_truth_ok(NULL,expr_type_adt(n->r),NULL)
-                  && !expr_has_cx_part(n->r);
+;
             int a=eval(n->l);
             int d=dstof(a);
             if(ltf){
@@ -11818,15 +11775,6 @@ static int eval_bin(Node*n,int d0){
             }
         }
         Type *lt=expr_type_adt(n->l), *rt=expr_type_adt(n->r);
-        if(type_is_complex_t(lt)||type_is_complex_t(rt)){
-            /* P5 _Complex：逐分量加减只在三处拦截——`c = a ± b`（N_ASSIGN）、
-               `c ±= …`、sret 函数 `return a ± b`。落到这里的复数 Bin（声明初始化式
-               `s = a + b`、实参、__real__ (a+b)…）此前走通用数值路径：两个"值=首地址"
-               的操作数被 ADD 成一个悬空地址再整块拷贝——静默错编（2026-12-05 探针
-               实测 0,0）。诚实拒绝。 */
-            fprintf(stderr,"UNSUPPORTED: _Complex 表达式仅支持 `c = a ± b`、`c ±= …`、`return a ± b`（其余上下文子集外）\n");
-            exit(2);
-        }
         {   /* __tint/__tbool Kleene 门控（批B，2026-11-23）：与 tri-tcc C1 同口径。
                允许 & |（本征直发即 TAND/TOR）与 ==/!=（位型全等）；拒绝
                ^ < > <= >= + - * / % << >>；混 int 报错（==0/!=0 常量豁免）。
@@ -11857,7 +11805,7 @@ static int eval_bin(Node*n,int d0){
         {
             int lf=type_is_float_t(lt), rf=type_is_float_t(rt);
             int same_f=lf&&rf, mixed=(lf!=rf);
-            if((same_f||mixed) && is_float_arith_op(op) && !expr_has_cx_part(n)){
+            if((same_f||mixed) && is_float_arith_op(op)){
                 if(CG.FSPILL_OFF<0){ fprintf(stderr,"internal: F arithmetic without raw-move slot\n"); exit(2); }
                 int ra=a, rb=b;
                 /* 整数侧 → TF45 raw，落到独立槽（避免覆盖另一操作数） */
@@ -11890,7 +11838,7 @@ static int eval_bin(Node*n,int d0){
          *   >= → FLE(b,a) 交换；== → FEQ(a,b)；!= → FEQ(a,b)+SLTIU 取反。
          * 前置方案 §2.1 曾把 <=/>= 的交换写反，此处以语义为准（锁用不对称值钉死）。
          * 混合类型（一侧整数）先把整数侧 FCVT.F 成 raw，与 U3 算术同构。 */
-        if(is_float_cmp_op(op) && !expr_has_cx_part(n)
+        if(is_float_cmp_op(op)
            && (type_is_float_t(lt)||type_is_float_t(rt))){
             if(CG.FSPILL_OFF<0){ fprintf(stderr,"internal: F comparison without raw-move slot\n"); exit(2); }
             int ra=a, rb=b;
@@ -12036,7 +11984,7 @@ static int eval_bin(Node*n,int d0){
  * 左值不是浮点标量（或是复数分量：视图 double、载荷整数）时返回 0，调用方走整数路径。 */
 static int float_incdec(Node*lv,int dec,int postfix,int*res){
     Type*ft=expr_type_adt(lv);
-    if(!(ft&&type_is_float_t(ft)&&!expr_has_cx_part(lv))) return 0;
+    if(!(ft&&type_is_float_t(ft))) return 0;
     int base=CG.TDN, pa=0; Global*gg=NULL; LocVar*l=NULL;
     if(lv->k==N_VAR){
         l=findloc(lv->s);
@@ -12121,8 +12069,8 @@ static int eval_store(Node*n){
                  * 左值是浮点：a+=b 展开成 a=a+b，命中 ADDI 会拿整数加 raw（实测 a=-3+=2 得 0）；
                  * 右操作数是浮点：i=i+a 命中 x=x±y，做成整数加 raw（HEAD 5da4258 实测 i=5 得 4+raw(1.0)；
                  * 小指数字面量的 raw 是个小整数，i=i+1e-10 同样中招）。复合赋值放行后 i+=1.5 也走这里。 */
-                int fast_int_ok = !(lvty&&type_is_float_t(lvty)&&!expr_has_cx_part(lv))
-                    && !(rhs->k==N_BIN&&rhs->r&&!expr_has_cx_part(rhs->r)
+                int fast_int_ok = !(lvty&&type_is_float_t(lvty))
+                    && !(rhs->k==N_BIN&&rhs->r
                         &&type_is_float_t(expr_type_adt(rhs->r)));
                 if(rhs->k==N_NUM){
                     /* U3：浮点字面量（FLT_MARK）赋给整数变量须经 FCVT.W.T，不能
@@ -12132,7 +12080,7 @@ static int eval_store(Node*n){
                     Type*rt=expr_type_adt(rhs);
                     int rf=rt?type_is_float_t(rt):0;
                     int lf=type_is_float_t(lvty);
-                    if(rt&&rf!=lf && !type_is_complex_t(lvty) && !expr_has_cx_part(lv)){
+                    if(rt&&rf!=lf){
                         int d0=CG.TDN;
                         int tmp=tacq();
                         load_imm128(tmp,rhs->numw);
@@ -12184,10 +12132,10 @@ static int eval_store(Node*n){
                     Type*svt=expr_type_adt(rhs);
                     int rf=svt?type_is_float_t(svt):0;
                     int lf=lvty?type_is_float_t(lvty):0;
-                    int tmismatch=rf!=lf && !type_is_complex_t(lvty)
-                                  && !type_is_complex_t(svt)
+                    int tmismatch=rf!=lf
+
                                   && type_kind(lvty)!=TY_PTR && type_kind(lvty)!=TY_ARRAY
-                                  && !expr_has_cx_part(rhs);
+;
                     if(!tmismatch && sv&&!sv->spilled&&sv->reg>0&&!(sv->adt&&type_kind(sv->adt)==TY_ARRAY)){   /* C2-b */
                         if(sv->reg!=tg->reg) emit_ri("ADDI", tg->reg, sv->reg, 0);
                         return tg->reg;
@@ -12210,9 +12158,9 @@ static int eval_store(Node*n){
             int rk=n->r?n->r->k:-1;
             int rsafe=(rk==N_VAR||rk==N_BIN||rk==N_NUM||rk==N_CALL
                        ||rk==N_DEREF||rk==N_INDEX||rk==N_MEMBER||rk==N_UN||rk==N_CAST);
-            if(rf!=lf && lvty && rsafe && !type_is_complex_t(lvty) && !type_is_complex_t(rt)
+            if(rf!=lf && lvty && rsafe
                && type_kind(lvty)!=TY_PTR && type_kind(lvty)!=TY_ARRAY
-               && !expr_has_cx_part(n->r) && !expr_has_cx_part(lv)){
+){
                 /* B4-d：目标是 _Bool 时用真值（非零即真，C 6.3.1.2），不向零截断——0.5 截成 0 会把真值丢掉
                  * （基线实测 b=0.5 得 0）。_Bool 局部变量恒走帧槽（collect_decls 的 spilled 判据），
                  * 上面的变量快路径见不到 _Bool 左值，所以浮点 → _Bool 只有这一处；复数分量已在上面的条件里排除 */
@@ -12435,7 +12383,7 @@ static int eval_call(Node*n,int d0){
             Node*arg=n->cx->args[i];
             if(type_kind(pa)==TY_BOOL){
                 Type*at=expr_type_adt(arg);
-                if(at&&type_is_float_t(at)&&!expr_has_cx_part(arg)) fast=0;
+                if(at&&type_is_float_t(at)) fast=0;
             } else if(float_conv_ok(arg,NULL,NULL,pa))
                 fast=0;
         }
@@ -12511,7 +12459,7 @@ static int eval_call(Node*n,int d0){
                   if(pa){
                       Type*at=expr_type_adt(arg);
                       if(type_kind(pa)==TY_BOOL){
-                          if(at&&type_is_float_t(at)&&!expr_has_cx_part(arg))
+                          if(at&&type_is_float_t(at))
                               r=emit_ftruth(r,CG.TDN);
                       } else if(float_conv_ok(arg,NULL,NULL,pa))
                           r=emit_fcvt_raw(r,type_is_float_t(pa),CG.TDN);
@@ -12701,9 +12649,9 @@ static void gen_init_at(Type*adt,int off,Node*init,int*slot){
     {
         Type*ivt=expr_type_adt(init);
         int ivf=ivt?type_is_float_t(ivt):0, taf=adt?type_is_float_t(adt):0;
-        if(ivf!=taf && !type_is_complex_t(adt)
+        if(ivf!=taf
            && !(adt&&(type_kind(adt)==TY_PTR||type_kind(adt)==TY_ARRAY))
-           && !expr_has_cx_part(init)){
+){
             int d0=CG.TDN;
             /* DEF-F2BOOL-CAST-01：_Bool 目标 ← 浮点标量按真值（FEQ），不先截断 */
             if(ivf&&adt&&type_kind(adt)==TY_BOOL)
@@ -12767,7 +12715,7 @@ static void gen_brfalse(Node*c,const char*lbl){
     /* B4-c：裸浮点真值（if(a) 等非 rel 形态）——emit_ftruth 走 FEQ(a,+0.0)，
      * -0.0 正确为假。复数分量（视图 double、载荷整数）排除——fsem 真值放行
      * 同口径，漏排会在无搬运槽时帧外写（复数正例实证）。 */
-    if(float_truth_ok(NULL, expr_type_adt(c), NULL) && !expr_has_cx_part(c)){
+    if(float_truth_ok(NULL, expr_type_adt(c), NULL)){
         int d=emit_ftruth(v, base);
         emit_branch("BEQ", d, ZERO, lbl);
         CG.TDN=base;
@@ -12812,7 +12760,7 @@ static void gen_brtrue(Node*c,const char*lbl){
         }
     }
     int v=eval(c);
-    if(float_truth_ok(NULL, expr_type_adt(c), NULL) && !expr_has_cx_part(c)){
+    if(float_truth_ok(NULL, expr_type_adt(c), NULL)){
         int d=emit_ftruth(v, base);
         emit_branch("BNE", d, ZERO, lbl);
         CG.TDN=base;
@@ -12889,7 +12837,6 @@ static int ret_narrow_needed(void){
 static int ret_conv_needed(Node *expr){
     Type *re;
     if(!expr||!CG.FUNC_RET_ADT||CG.FUNC_RET_BOOL) return 0;
-    if(expr_has_cx_part(expr)) return 0;
     re=expr_type_adt(expr);
     if(!re) return 0;
     return type_is_float_t(re)!=type_is_float_t(CG.FUNC_RET_ADT);
@@ -13022,7 +12969,7 @@ static void gen_stmt_r(Node*n){
                     load_imm128(tmp,ini->numw);
                     int cv;
                     /* DEF-F2BOOL-CAST-01：_Bool ← 浮点字面量按真值，不先截断 */
-                    if(ivf&&v->adt&&type_kind(v->adt)==TY_BOOL&&!expr_has_cx_part(ini))
+                    if(ivf&&v->adt&&type_kind(v->adt)==TY_BOOL)
                         cv=emit_ftruth(tmp,d0);
                     else cv=emit_fcvt_raw(tmp,vtf?1:0,d0);   /* i2f / f2i */
                     if(cv!=v->reg) emit_ri("ADDI",v->reg,cv,0);
@@ -13067,9 +13014,9 @@ static void gen_stmt_r(Node*n){
                 Type*ivt=expr_type_adt(n->dx->dinit[i]);
                 int ivf=ivt?type_is_float_t(ivt):0;
                 int vtf=v->adt?type_is_float_t(v->adt):0;
-                if(ivf!=vtf && !type_is_complex_t(v->adt)
+                if(ivf!=vtf
                    && !(v->adt&&(type_kind(v->adt)==TY_PTR||type_kind(v->adt)==TY_ARRAY))
-                   && !expr_has_cx_part(n->dx->dinit[i])){
+){
                     int d0=CG.TDN;
                     /* DEF-F2BOOL-CAST-01：_Bool 目标 ← 浮点表达式按真值（FEQ） */
                     if(ivf&&v->adt&&type_kind(v->adt)==TY_BOOL)
@@ -13188,7 +13135,7 @@ static void gen_stmt_r(Node*n){
             /* DEF-F2BOOL-CAST-01：返回 _Bool 且表达式是浮点标量 → 真值（FEQ），不先截断 */
             if(CG.FUNC_RET_BOOL&&n->expr){
                 Type*rte=expr_type_adt(n->expr);
-                if(rte&&type_is_float_t(rte)&&!expr_has_cx_part(n->expr))
+                if(rte&&type_is_float_t(rte))
                     r=emit_ftruth(r,CG.TDN);
             }
             /* 返回类型是 _Bool：`return 5;` 交给调用方的必须是 1（转换在被调方做） */
@@ -13417,7 +13364,7 @@ static int hir_leaf_ok(Node *n){
     /* S18：浮点字面量（词法层挂 TRV_FLT_MARK，numw 是 TF45 raw）目标类型为浮点时准入；
      * 不经过宿主 double/host 转换，raw 由 hr_lower 原样进 H_CONST。 */
     if(n->s&&!strcmp(n->s,TRV_FLT_MARK))
-        return ast_node_ty(n)&&type_is_float_t(ast_node_ty(n))&&!type_is_complex_t(ast_node_ty(n));
+        return ast_node_ty(n)&&type_is_float_t(ast_node_ty(n));
     /* DEF-HIR-LEAFOK-01（② 后续微批，2026-12-18）：撤负常量与 >2^63-1 两道回避闸——
      * hr_word_of/hr_wide_of（DEF-HIR-NEGCASE-01）后发射器对任意 tri_wide 常量两轨同形
      * （枚举负常量、超 64 位常量的红锁在 hir_dual：enum_neg_*、huge_const_ret）。 */
@@ -13753,8 +13700,7 @@ static int hir_expr_tree(Node *n){
               return hir_expr_tree(n->e);
         }
         int ck=hir_conv_classify(ast_node_ty(n->e),to,H_CTX_CAST);
-        if(type_is_complex_t(to)||(n->e&&type_is_complex_t(ast_node_ty(n->e)))
-           ||(to&&type_kind(to)==TY_TINT2)||(ck!=H_CONV_NONE&&ck!=H_CONV_EXT&&ck!=H_CONV_TRUNC&&ck!=H_CONV_TRUTH
+        if((to&&type_kind(to)==TY_TINT2)||(ck!=H_CONV_NONE&&ck!=H_CONV_EXT&&ck!=H_CONV_TRUNC&&ck!=H_CONV_TRUTH
            &&ck!=H_CONV_PTRINT&&ck!=H_CONV_I2F&&ck!=H_CONV_F2I))
             return 0;   /* W2.3：__tint2 3^20 窄化 HIR 未实现，整函数回退 */
         if(to&&type_kind(to)==TY_PTR){
@@ -13895,9 +13841,8 @@ static int hir_expr_tree(Node *n){
         { TypeStruct *sd=type_struct_info(bt); int i;
           for(i=0;i<sd->nfields;i++)
               if(sd->fields[i].name&&!strcmp(sd->fields[i].name,n->s))
-                  /* F3-a-21 顺带根修：成员读入值必须是字标量（double / long / 位域等回退）。
-                   * S18：_Complex 的 re/im 分量视图是 double、载荷是整数，硬排除（is_cx_part）。 */
-                  return !is_cx_part(n)&&sd->fields[i].type
+                  /* F3-a-21 顺带根修：成员读入值必须是字标量（double / long / 位域等回退）。 */
+                  return sd->fields[i].type
                          &&(hir_arr_val_ok(sd->fields[i].type)||hirl_is_rec(sd->fields[i].type))
                          ?(n->arrow?hir_expr_tree(n->l):1):0;   /* 点号：基址取地址，不再按值校验 */
         }
@@ -13928,7 +13873,6 @@ static int hir_expr_tree(Node *n){
          * 按操作数类型选 SLTU / SLT（镜像 gen_brfalse），原先那条「任一操作数无符号即回退」是过期判据。 */
         Type *rt;
         if(!n->cond||!n->then||!n->els) return 0;
-        if(expr_has_cx_part(n->cond)) return 0;      /* S26：浮点真值由 hr_brfalse/brtrue 镜像 emit_ftruth */
         rt=ast_node_ty(n);
         if(!rt||!hir_scalar_word(rt)||type_is_float_t(rt)) return 0;
         return hir_expr_tree(n->cond)&&hir_expr_tree(n->then)&&hir_expr_tree(n->els);
@@ -13959,7 +13903,6 @@ static int hir_expr_tree(Node *n){
              * 本片不接，仍回退。 */
             if(float_truth_ok(NULL,ast_node_ty(n->l),NULL)
                ||float_truth_ok(NULL,ast_node_ty(n->r),NULL)) return 0;
-            if(expr_has_cx_part(n->l)||expr_has_cx_part(n->r)) return 0;
         }
         if(!strcmp(op,"*")){
             int l=n->l&&n->l->k==N_NUM, r=n->r&&n->r->k==N_NUM;
@@ -14206,7 +14149,6 @@ static int hir_init_list_ok(Type *adt, Node *ini){
             if(type_kind(st.adt)==TY_PTR) continue;
             ok=0; break;    /* W2.3：串→标量/非指针叶子回退旧路径，让 init_str_check 报诊断 */
         }
-        if(expr_has_cx_part(st.item)){ ok=0; break; }
         { Type *it=ast_node_ty(st.item);
           if(it&&type_is_float_t(it)&&type_kind(st.adt)!=TY_BOOL){ ok=0; break; }
         }
@@ -14269,7 +14211,7 @@ static int hir_decl_stmt_ok(Node *d){
                 Type *it=ast_node_ty(ini);
                 if(!it||!type_is_rec_t(it)||!type_compatible(v->adt,it)||type_is_volatile(it)) return 0;
                 if(!ini->cond||!ini->then||!ini->els) return 0;
-                if(float_truth_ok(NULL,ast_node_ty(ini->cond),NULL)||expr_has_cx_part(ini->cond)) return 0;
+                if(float_truth_ok(NULL,ast_node_ty(ini->cond),NULL)) return 0;
                 if(!hir_expr_tree(ini->cond)) return 0;
                 if(!hir_agg_copy_rhs_ok(ini->then,it)||!hir_agg_copy_rhs_ok(ini->els,it)) return 0;
             }
@@ -14978,7 +14920,6 @@ static void hr_init_build(HirCtx *hc, Type *adt, int off, Node *init, HirNode *b
         }
     }
     if(adt&&type_is_float_t(adt)){ *ok=0; return; }
-    if(init&&expr_has_cx_part(init)){ *ok=0; return; }
     if(struct_of(adt)&&init&&init_item_whole(init,adt)){
         HirNode *val=hr_lower(init,hc), *nd;
         if(!val){ *ok=0; return; }
@@ -14993,7 +14934,7 @@ static void hr_init_build(HirCtx *hc, Type *adt, int off, Node *init, HirNode *b
       /* S19：初始化列表标量叶子的浮点→_Bool 转换（镜像 legacy gen_init_at 在 eval(init)
        * 之后按当前 TDN 做 emit_ftruth；marker=1 = 后置水位）。 */
       if(adt&&type_kind(adt)==TY_BOOL&&init&&ast_node_ty(init)
-         &&type_is_float_t(ast_node_ty(init))&&!expr_has_cx_part(init)){
+         &&type_is_float_t(ast_node_ty(init))){
           int ck=hir_conv_classify(ast_node_ty(init),adt,H_CTX_INIT);
           if(ck!=H_CONV_ILLEGAL){
               HirNode *cv=hir_conv(hc,ck,adt,val);
@@ -15105,8 +15046,8 @@ static HirNode *hir_tree_lower(Node *st, HirCtx *hc, int depth){
                  * 初始化 d0 入口捕获 / 显式 cast 入口；u.slot=1 = 求值后按当前 TDN 转换，镜像
                  * gen_init_at / legacy N_DECL 通用路径在 eval(init) 之后取 d0 的次序）。 */
                 {   Type *adt=v->adt, *ivt=ini?ast_node_ty(ini):NULL;
-                    if(val&&adt&&ivt&&!expr_has_cx_part(ini)
-                       &&!type_is_complex_t(adt)&&!type_is_complex_t(ivt)
+                    if(val&&adt&&ivt
+
                        &&type_kind(adt)!=TY_PTR&&type_kind(adt)!=TY_ARRAY
                        &&!struct_of(adt)&&!hirl_is_rec(adt)
                        &&type_is_float_t(ivt)!=type_is_float_t(adt)){
@@ -15435,7 +15376,7 @@ static int hr_emit_assign_val(HirNode *n){
             if(rop==H_CONST&&rhs->sub!=-1){
                 int rf=0, lf=type_is_float_t(lvty);
                 if(rhs->ty) rf=type_is_float_t(rhs->ty);
-                if(rhs->ty&&rf!=lf&&!type_is_complex_t(lvty)){
+                if(rhs->ty&&rf!=lf){
                     int d0=CG.TDN, tmp=tacq();
                     load_imm128(tmp,hr_wide_of(rhs->u.w));
                     { int cv=emit_fcvt_raw(tmp,lf?1:0,d0);
@@ -15484,7 +15425,6 @@ static int hr_emit_assign_val(HirNode *n){
                     if(rhs->ty) rf=type_is_float_t(rhs->ty);
                     if(lvty) lf=type_is_float_t(lvty);
                     if(rf!=lf) tm=1;
-                    if(type_is_complex_t(lvty)||type_is_complex_t(rhs->ty)) tm=0;
                     if(type_kind(lvty)==TY_PTR||type_kind(lvty)==TY_ARRAY) tm=0;
                     if(sv->adt&&type_kind(sv->adt)==TY_ARRAY) arr=1;
                     if(!tm&&!arr&&!sv->spilled&&sv->reg>0){
@@ -15505,7 +15445,6 @@ static int hr_emit_assign_val(HirNode *n){
         rsafe=hr_assign_rsafe(rop);
         if(rf!=lf&&lvty&&rsafe){
             int conv=1;
-            if(type_is_complex_t(lvty)||type_is_complex_t(rt)) conv=0;
             if(type_kind(lvty)==TY_PTR||type_kind(lvty)==TY_ARRAY) conv=0;
             if(conv){
                 if(type_kind(lvty)==TY_BOOL) v=emit_ftruth(v,d1);
@@ -16550,7 +16489,7 @@ static void hr_brfalse(HirNode *c, const char *lbl){
         return;
     }
     { int v=hr_emit_expr(c);
-      if(c&&c->ty&&type_is_float_t(c->ty)&&!type_is_complex_t(c->ty)){
+      if(c&&c->ty&&type_is_float_t(c->ty)){
           int d=emit_ftruth(v, base);
           emit_branch("BEQ", d, ZERO, lbl);
       } else emit_branch("BEQ",v,ZERO,lbl); }
@@ -16579,7 +16518,7 @@ static void hr_brtrue(HirNode *c, const char *lbl){
         return;
     }
     { int v=hr_emit_expr(c);
-      if(c&&c->ty&&type_is_float_t(c->ty)&&!type_is_complex_t(c->ty)){
+      if(c&&c->ty&&type_is_float_t(c->ty)){
           int d=emit_ftruth(v, base);
           emit_branch("BNE", d, ZERO, lbl);
       } else emit_branch("BNE",v,ZERO,lbl); }
@@ -16730,7 +16669,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         int op = !strcmp(n->s,"-")?H_OP_NEG:!strcmp(n->s,"!")?H_OP_LNOT:H_OP_NOT;
         if(!a) return NULL;
         if(strcmp(n->s,"-")==0 && ast_node_ty(n->e) && type_is_float_t(ast_node_ty(n->e))
-           && !expr_has_cx_part(n->e)){
+){
             HirNode *m=hir_new(hc,H_FUN);
             if(!m) return NULL;
             m->sub=H_OP_NEG; m->a=a; m->ty=ast_node_ty(n);
@@ -16801,7 +16740,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
             /* S18：实参整浮转换显式化（H_CONV；u.slot=1 记号 = 求值后按当前 TDN 转换，
              * 镜像 eval_call 慢路径在 eval(arg) 之后调 emit_ftruth/emit_fcvt_raw 的次序）。 */
             { Type *at=ast_node_ty(a), *pa=hir_call_arg_adt(n,i);
-              if(pa&&at&&!expr_has_cx_part(a)&&!type_is_complex_t(at)&&!type_is_complex_t(pa)){
+              if(pa&&at){
                   int ck=hir_conv_classify(at,pa,H_CTX_ARG);
                   if((ck==H_CONV_TRUTH&&type_is_float_t(at))||ck==H_CONV_I2F||ck==H_CONV_F2I){
                       HirNode *cv=hir_conv(hc,ck,pa,args[i]);
@@ -17758,7 +17697,7 @@ static int symfn_has_fbody(int i){
 static int symfn_add_ast(Node *f, int kind){
     int i = SYM.NFN;
     SymFn *e;
-    SYM.FNS = (SymFn *)grow(SYM.FNS, &SYM.CAPFN, SYM.NFN, sizeof(SymFn));
+    SYM.FNS = (SymFn *)grow15(SYM.FNS, &SYM.CAPFN, SYM.NFN, sizeof(SymFn));
     e = &SYM.FNS[SYM.NFN++];
     e->kind = kind;
     e->name = f->s;
@@ -17769,7 +17708,7 @@ static int symfn_add_ast(Node *f, int kind){
 static int symfn_add_hir(HirlRec *hr, int hr_ix){
     int i = SYM.NFN;
     SymFn *e;
-    SYM.FNS = (SymFn *)grow(SYM.FNS, &SYM.CAPFN, SYM.NFN, sizeof(SymFn));
+    SYM.FNS = (SymFn *)grow15(SYM.FNS, &SYM.CAPFN, SYM.NFN, sizeof(SymFn));
     e = &SYM.FNS[SYM.NFN++];
     e->kind = SYMFN_HIR;
     e->name = hr->name;
@@ -21735,7 +21674,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
      * 恰好顶过释放空洞（switch/for 后 n=229,262 时 off[n]=917,048），首次适配
      * 失败会把 brk 再抬 917k（49.9% 台阶的根因）；分块后输出字节不变。 */
     {
-        unsigned char *stream=arena_alloc(&PA_WRITE,65536);
+        unsigned char *stream=arena_alloc(&PA_WRITE,32768);
         long long sp=0;
         if(!stream){ fprintf(stderr,"trirv_cc: out of memory（write_trv2: stream）\n"); return 1; }
         for(int i=0;i<n;i++){
@@ -21746,7 +21685,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
                 stream[sp++]=(unsigned char)t;
                 p*=243u;
             }
-            if(sp>65536-4){ fwrite(stream,1,(size_t)sp,f); sp=0; }
+            if(sp>32768-4){ fwrite(stream,1,(size_t)sp,f); sp=0; }
         }
         if(sp) fwrite(stream,1,(size_t)sp,f);
     }

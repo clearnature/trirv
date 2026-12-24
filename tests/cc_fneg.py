@@ -104,7 +104,7 @@ def audit_text(text):
          and 'emit_rr("SUB"' in neg, "neg=%d" % len(neg))
     fs = fn_block(text, "static int fsem(")
     emit("S2 fsem 放行 N_UN -（复数分量仍拒）",
-         bool(fs) and "float_neg_ok" in fs and "expr_has_cx_part" in fs,
+         bool(fs) and "float_neg_ok" in fs and 'int float_neg_ok = !strcmp(n->s,"-")' in fs,
          "fsem=%d" % len(fs))
     ev = fn_block(text, "static int eval_leaf(")
     emit("S3 eval_leaf 浮点 - 接 emit_fneg_raw",
@@ -179,9 +179,9 @@ def mutation_selfcheck():
         b = src.find("\n}\n", a) + 3
         mutants.append(("取负变异为恒等", src[:a] + "static int emit_fneg_raw(int v,int d0){ CG.TDN=d0+1; return v; }\n" + src[b:], "S1"))
     # 双通道全摘：外层 "- " 与 float_neg_ok 定义（二者互为冗余，单摘无语义变化）
-    old = 'if(f>0 && !((!strcmp(n->s,"!")||!strcmp(n->s,"-")) && !expr_has_cx_part(n)'
-    m = src.replace(old, 'if(f>0 && !((!strcmp(n->s,"!")) && !expr_has_cx_part(n)', 1)
-    old2 = 'int float_neg_ok = !strcmp(n->s,"-") && !expr_has_cx_part(n)\n            && float_truth_ok(NULL,expr_type_adt(n->e),NULL);'
+    old = 'if(f>0 && !((!strcmp(n->s,"!")||!strcmp(n->s,"-"))\n                    && float_truth_ok'
+    m = src.replace(old, 'if(f>0 && !((!strcmp(n->s,"!"))\n                    && float_truth_ok', 1)
+    old2 = 'int float_neg_ok = !strcmp(n->s,"-")\n            && float_truth_ok(NULL,expr_type_adt(n->e),NULL);'
     m = m.replace(old2, 'int float_neg_ok = 0;', 1)
     if m != src:
         mutants.append(("fsem 拒绝浮点负", m, "S2"))

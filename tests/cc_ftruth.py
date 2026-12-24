@@ -151,15 +151,15 @@ def audit_text(text):
     fs = fn_block(text, "static int fsem(")
     fss = fn_block(text, "static void fsem_stmt(")
     emit("S3 fsem/fsem_stmt truth 放行判据（非 switch/下标；B4-c 扩 `-` 放行）",
-         bool(fs) and 'if(f>0 && !((!strcmp(n->s,"!")||!strcmp(n->s,"-")) && !expr_has_cx_part(n)' in fs
+         bool(fs) and 'if(f>0 && !((!strcmp(n->s,"!")||!strcmp(n->s,"-"))' in fs
          and bool(fss) and MARK_STMT in fss,
          "fsem=%d fsem_stmt=%d" % (len(fs), len(fss)))
     emit("S4 gen_brfalse 裸浮点真值转换（FEQ 口径 + 复数排除 → BEQ 假跳）",
          bool(brf) and MARK_NAKED in brf
-         and 'if(float_truth_ok(NULL, expr_type_adt(c), NULL) && !expr_has_cx_part(c)){\n        int d=emit_ftruth(v, base);\n        emit_branch("BEQ", d, ZERO, lbl);' in brf,
+         and 'if(float_truth_ok(NULL, expr_type_adt(c), NULL)){\n        int d=emit_ftruth(v, base);\n        emit_branch("BEQ", d, ZERO, lbl);' in brf,
          "gen_brfalse=%d" % len(brf))
     emit("S5 gen_brtrue 裸浮点真值转换（FEQ 口径 + 复数排除 → BNE 真跳）",
-         bool(brt) and 'if(float_truth_ok(NULL, expr_type_adt(c), NULL) && !expr_has_cx_part(c)){\n        int d=emit_ftruth(v, base);\n        emit_branch("BNE", d, ZERO, lbl);' in brt,
+         bool(brt) and 'if(float_truth_ok(NULL, expr_type_adt(c), NULL)){\n        int d=emit_ftruth(v, base);\n        emit_branch("BNE", d, ZERO, lbl);' in brt,
          "gen_brtrue=%d" % len(brt))
     emit("S6 fsem &&/|| 真值放行（结果落整数域）",
          bool(fs) and MARK_LOGIC in fs and "if(float_logic_ok) return 0;" in fs,
@@ -243,14 +243,14 @@ def mutation_selfcheck():
     brf_new = "if(0){\n                int d=eval(c);\n                emit_branch(\"BEQ\", d, ZERO, lbl);"
     brt_old = "if(float_truth_ok(op, expr_type_adt(c->l), expr_type_adt(c->r))){\n                int d=eval(c);                              /* 0/1 */\n                emit_branch(\"BNE\", d, ZERO, lbl);"
     brt_new = "if(0){\n                int d=eval(c);\n                emit_branch(\"BNE\", d, ZERO, lbl);"
-    fsem_old = ('if(f>0 && !((!strcmp(n->s,"!")||!strcmp(n->s,"-")) && !expr_has_cx_part(n)\n'
+    fsem_old = ('if(f>0 && !((!strcmp(n->s,"!")||!strcmp(n->s,"-"))\n'
                 '                    && float_truth_ok(NULL,expr_type_adt(n->e),NULL))\n'
                 '                && !float_neg_ok)')
-    fsem_new = ('if(f>0 && !(!strcmp(n->s,"!") && !expr_has_cx_part(n)\n'
+    fsem_new = ('if(f>0 && !(!strcmp(n->s,"!")\n'
                 '                    && float_truth_ok(NULL,expr_type_adt(n->e),NULL)))'
                 '  /* mutation: negative release removed */')
-    naked_false = 'if(float_truth_ok(NULL, expr_type_adt(c), NULL) && !expr_has_cx_part(c)){\n        int d=emit_ftruth(v, base);\n        emit_branch("BEQ", d, ZERO, lbl);'
-    naked_true = 'if(float_truth_ok(NULL, expr_type_adt(c), NULL) && !expr_has_cx_part(c)){\n        int d=emit_ftruth(v, base);\n        emit_branch("BNE", d, ZERO, lbl);'
+    naked_false = 'if(float_truth_ok(NULL, expr_type_adt(c), NULL)){\n        int d=emit_ftruth(v, base);\n        emit_branch("BEQ", d, ZERO, lbl);'
+    naked_true = 'if(float_truth_ok(NULL, expr_type_adt(c), NULL)){\n        int d=emit_ftruth(v, base);\n        emit_branch("BNE", d, ZERO, lbl);'
     logic_old = "if(float_logic_ok) return 0;"
     mutants = [
         ("删 gen_brfalse 浮点 rel", src.replace(brf_old, brf_new, 1), "S1"),

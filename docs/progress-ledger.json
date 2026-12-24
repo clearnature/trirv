@@ -7300,6 +7300,49 @@
     "pre_commit_fast": "通过：279 套 525.0s（PASS 279 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），提交 3dff8b5（未用 --no-verify）",
     "a7_full_gate": "通过：301 套 1474.0s（PASS 301 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0；TRV_GATE_FULL=1 sh tools/ci_local.sh；日志 tmp/a7-full-20261224-153853.log；rc=0）；selfhost_heap 491.97s 峰值 14,127,696=28.11%，L3 固定点 515.72s PASS，W4.1 细块 457.31s 17/0，W4.1d phase arena 80.92s 23/0（C2 未跑：需 TRV_PA_SELF_COMPILE=1）"
    }
+  },
+  {
+   "batch": "W4.1d 堆收口（2026-12-24）：A1-c 剩余 P5 判据/__real__+容量策略（FNS/RLX 1.5×、write_trv2 stream 32K）→ 自举堆 14,062,635 = 27.976%（首次 ≤28.00%）",
+   "commit": "本笔（cc/cc.c P5 判据清理 + 容量策略 + tests 锚点/survey SITE-ANCHOR/golden 重冻 + docs §13 + 账本）；提交由 .githooks/pre-commit --fast 钩子把关",
+   "src_sha256_16": "592d788c8c9f3365",
+   "lines": 22464,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14062635,
+   "heap_note": "实测 selfhost_heap 17/0：峰值 14,062,635 / 50,266,112 = 27.976%（≤28.00%，余量 11,876 tryte / 0.0236 点；较 A1-b 14,127,696 −65,061，较 A-2 14,185,791 −123,156）；余量薄、堆对源码形状台阶响应，W5.2 启动前须按实际代码复测。L3 固定点 PASS（8:12，75e9 帽、毒化默认开，电池 29/0×2）；diffid 成立（53 输入/接受 52/对象 52 同 0 异/链接 4/4/ASan 0；self 1,269,972 B sha 234f46d5…；基线 72c1bc1 未前移）；定向回归：hir_dual 765/0（golden 386）、cpp_ir_dual 2438/0（golden 348）、hir_general_c 237/0（golden 116 仅 cc.c 变）、cc_type_unit 16/0、type_coverage 8/0、cc_matrix 161/0、cc_float_guard 59/59、cc_fstatic_init 142/0、cc_complex 16/0、cc_complex_nested 24/0、hir_float 54/0、hir_other 45/0、hir_cond_unsigned 608/0（--red 6/0）、hir_fallback 439/0、cc_ftruth 34/0、cc_fneg 24/0、cc_fcompound 116/0、cc_float_narrow_threeway 23/0、cc_float_convert 58/0、cc_f2bool 17/0、cc_gcl 48/0、cc_decl_mix 39/0、w41d_phase_arena 23/0、unsafe_block_lock 31/0（BASE-A2 350/353）、hir_survey_tool 20/0（--red 32/0）。",
+   "decision": "① 堆收口：删剩余 P5 判据（type_is_complex_t/is_cx_part/is_cx_member_node/expr_has_cx_part 及守卫；__real__/__imag__ 关键字与解析支）——_Complex 已 A1 拒、__trv_complex 哨兵已删，守卫恒死；保留 _Complex 关键字与 at_complex_declarator；② 叠加 B 容量候选：FNS grow15 1.5×、RLX 1.5×、write_trv2 stream 64K→32K（输出字节不变，golden/diffid 复核）；③ 未达/边界：堆 27.976% 首次达 ≤28.00% 但余量仅 11,876 tryte；A-7 全量 301/301 是上一批（本批后按口径留里程碑/pre-push 复验，不重复跑）；cc_ftruth --red S1 legacy gen_brfalse 变异在默认 IR 路径不红（已知盲区）；W5.2 是否启动待用户裁决；不推送。",
+   "w41d_heap_close": {
+    "heap_peak_tryte": 14062635,
+    "heap_pct": "27.976%",
+    "margin_to_28_tryte": 11876,
+    "vs_a1b_delta": -65061,
+    "vs_a2_delta": -123156,
+    "p5_guards_removed": [
+     "type_is_complex_t",
+     "is_cx_part",
+     "is_cx_member_node",
+     "expr_has_cx_part",
+     "__real__/__imag__ keyword+parse"
+    ],
+    "capacity_changes": [
+     "grow15 FNS 1.5x",
+     "RLX 1.5x",
+     "write_trv2 stream 65536->32768"
+    ],
+    "l3_fixed_point": "PASS 8:12 (75e9 cap; poison default on; 29/0 x2)",
+    "diffid": "成立：53/接受52/对象52同0异/链接4/4/ASan0；self 1,269,972 B sha 234f46d5…",
+    "base_a2": "350/353",
+    "known_blind": [
+     "cc_ftruth --red S1 (legacy gen_brfalse) not red under default IR path",
+     "A-7 full 301/301 was before this batch; not rerun"
+    ],
+    "w52_start": "待用户裁决"
+   }
   }
  ]
 }

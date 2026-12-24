@@ -206,7 +206,7 @@ def run_all(cc, d, emit):
 MUT_ADMIT = [
     dict(tag="退回 S18 准入：hir_leaf_ok 不再收浮点字面量",
          subs=[("    if(n->s&&!strcmp(n->s,TRV_FLT_MARK))\n"
-                "        return ast_node_ty(n)&&type_is_float_t(ast_node_ty(n))&&!type_is_complex_t(ast_node_ty(n));",
+                "        return ast_node_ty(n)&&type_is_float_t(ast_node_ty(n));",
                 "    if(n->s&&!strcmp(n->s,TRV_FLT_MARK))\n"
                 "        return 0;")]),
 ]

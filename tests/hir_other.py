@@ -185,8 +185,10 @@ MUT_ADMIT = [
          subs=[("    case TY_BOOL: case TY_BITINT:\n",
                 "    case TY_BOOL:\n")]),
     dict(tag="退回 S26：hir_expr_tree N_IF 拒绝浮点真值条件",
-         subs=[("        if(expr_has_cx_part(n->cond)) return 0;      /* S26：浮点真值由 hr_brfalse/brtrue 镜像 emit_ftruth */\n",
-                "        if(float_truth_ok(NULL,ast_node_ty(n->cond),NULL)||expr_has_cx_part(n->cond)) return 0;\n")]),
+         subs=[("        if(!n->cond||!n->then||!n->els) return 0;\n        rt=ast_node_ty(n);\n",
+                "        if(!n->cond||!n->then||!n->els) return 0;\n"
+                "        if(float_truth_ok(NULL,ast_node_ty(n->cond),NULL)) return 0;\n"
+                "        rt=ast_node_ty(n);\n")]),
     dict(tag="退回 S26：hir_expr_tree N_ADDR 不允许 N_MEMBER 基址/union",
          subs=[("                if(m->l->k!=N_VAR&&!(m->l->k==N_MEMBER&&hir_dot_chain_ok(m->l))) return 0;\n",
                 "                if(m->l->k!=N_VAR) return 0;\n")]),

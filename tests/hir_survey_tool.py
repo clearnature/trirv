@@ -103,10 +103,10 @@ def main():
     emit("E 每个有事件的回退函数都还有真实卡点（不挡路的剔除没有剔过头）", all(x["cats"] for x in fb if x["sites"]),
          [(x["file"], x["fn"]) for x in fb if x["sites"] and not x["cats"]][:5])
     bitop = [x for x in fb if any(c == "BITOP" for c, _ in x["cats"])]
-    print("  · 不挡路拒绝点 %s；BITOP 一类 %d 个函数（都带 hir_expr_tree#64：%s）" % (
-        " ".join("%s#%d" % k for k in sorted(nb)), len(bitop), all(any(f == "hir_expr_tree" and o == 64 for f, o, _ in x["sites"]) for x in bitop)))
+    print("  · 不挡路拒绝点 %s；BITOP 一类 %d 个函数（都带 hir_expr_tree#63：%s）" % (
+        " ".join("%s#%d" % k for k in sorted(nb)), len(bitop), all(any(f == "hir_expr_tree" and o == 63 for f, o, _ in x["sites"]) for x in bitop)))
     emit("E BITOP 一类只剩真位运算（≤ %d 个函数）" % BITOP_MAX, len(bitop) <= BITOP_MAX and all(
-        any(f == "hir_expr_tree" and o == 64 for f, o, _ in x["sites"]) for x in bitop), len(bitop))
+        any(f == "hir_expr_tree" and o == 63 for f, o, _ in x["sites"]) for x in bitop), len(bitop))
     syn = [dict(file="f.c", fn="ir_fn", ir=1, hb="11111", rk=3, ev=[[5, "hir_self_update_ok", 10]]),
            dict(file="f.c", fn="mixed", ir=0, hb="11111", rk=3, ev=[[10, "hir_assign_stmt_ok", 8], [7, "hir_self_update_ok", 10]]),
            dict(file="f.c", fn="only_nb", ir=0, hb="11111", rk=3, ev=[[7, "hir_self_update_ok", 10]])]
@@ -115,9 +115,9 @@ def main():
     emit("E 合成记录：不挡路的记录不进形态类（只剩真实卡点）", [c for c, _ in dsyn["recs"][1]["cats"]] == ["COMPOUND"], dsyn["recs"][1]["cats"])
     emit("E 合成记录：回退函数只剩不挡路的记录 → 自检 ④ 必须报、别的函数不报",
          any("没有真实卡点" in x and x.endswith(":only_nb") for x in p) and not any(x.endswith(":mixed") for x in p), p[:4])
-    dsyn["recs"][0]["ev"].append([6, "hir_expr_tree", 64])
+    dsyn["recs"][0]["ev"].append([6, "hir_expr_tree", 63])
     p = T.selfcheck(T.attach(dsyn), anchors=False)
-    emit("E 合成记录：走 IR 路径的函数带着没登记的拒绝点 → 自检 ⑤ 必须报", any("不挡路的拒绝点没登记：hir_expr_tree#64" in x for x in p), p[:4])
+    emit("E 合成记录：走 IR 路径的函数带着没登记的拒绝点 → 自检 ⑤ 必须报", any("不挡路的拒绝点没登记：hir_expr_tree#63" in x for x in p), p[:4])
 
     # F --relax 按类软放行：各片规格的站点都是登记在案、带锚原文的拒绝点；全片放行一轮的读数自洽
     toks = [t for name in T.RELAX_SLICES for t in T.RELAX_SLICES[name]]

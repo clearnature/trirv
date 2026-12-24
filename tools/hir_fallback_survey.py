@@ -22,7 +22,7 @@ TRV_HIR_WHY=1 时每个函数打印一行 HIRWHY。不写任何仓库源码。
 （hir_self_update_ok）。它们登记在 NONBLOCKING 里、不计入形态类。登记靠数据核两道：出现在走 IR 路径函数里的拒绝点
 必须都已登记（自检 ⑤；全表扫掠时再核反向——登记了的必须真的在 IR 路径函数里出现过）；把登记的站点放进 --relax 的
 放行表，翻转数必须是 0（tests/hir_survey_tool.py）。修正前 hir_self_update_ok#10 被记成 BITOP，158 个回退函数
-因此带上 BITOP，而真卡位运算（hir_expr_tree#64）的只有 4 个：W2.1 盘点里 BITOP 一类虚高（回退阻塞盘点 §十二 3、§十三）。
+因此带上 BITOP，而真卡位运算（hir_expr_tree#63）的只有 4 个：W2.1 盘点里 BITOP 一类虚高（回退阻塞盘点 §十二 3、§十三）。
 注意不能按「是不是回退函数的最后一个事件」来判：hir_tree_ok 的语句级短路已放开，挡路的语句之后还有通过的语句时，
 不挡路的记录会排在最后（实测 #10 是 58 个回退函数的最后一个事件）。
 
@@ -130,8 +130,8 @@ EXTRA = {
     ("hir_expr_tree", 47): "n->l->k",
     ("hir_expr_tree", 48): K % ("lv->adt", "lv->adt"),
     ("hir_expr_tree", 51): K % ("sd->fields[i].type", "sd->fields[i].type"),
-    ("hir_expr_tree", 61): K % ("rt", "rt"),
-    ("hir_expr_tree", 63): "n->k",
+    ("hir_expr_tree", 60): K % ("rt", "rt"),
+    ("hir_expr_tree", 62): "n->k",
     ("hir_assign_stmt_ok", 2): K % ("mt", "mt"),
     ("hir_assign_stmt_ok", 5): "as->l->l->k",
     ("hir_assign_stmt_ok", 16): K % ("lt", "lt"),
@@ -198,10 +198,10 @@ SITE = {
     ("hir_expr_tree", 47): ("MEMBER", "dot"),
     ("hir_expr_tree", 48): ("OTHER", "basek"),
     ("hir_expr_tree", 51): ("LONG", "ty"),
-    ("hir_expr_tree", 61): ("LONG", "ty"),
-    ("hir_expr_tree", 63): ("NONBIN", "nonbin"),
-    ("hir_expr_tree", 64): ("BITOP", "=BINOP"),
-    ("hir_expr_tree", 67): ("FLOAT", "=LIT"),
+    ("hir_expr_tree", 60): ("LONG", "ty"),
+    ("hir_expr_tree", 62): ("NONBIN", "nonbin"),
+    ("hir_expr_tree", 63): ("BITOP", "=BINOP"),
+    ("hir_expr_tree", 65): ("FLOAT", "=LIT"),
     ("hir_assign_stmt_ok", 2): ("LONG", "ty"),
     ("hir_assign_stmt_ok", 5): ("MEMBER", "assign_base"),
     ("hir_assign_stmt_ok", 8): ("COMPOUND", "=MEMBER"),
@@ -239,7 +239,6 @@ SITE = {
     ("hir_expr_tree", 21): ("OTHER", "=ADDR-LOCAL-ARRAY"),
     ("hir_expr_tree", 24): ("OTHER", "=ADDR-MEMBER-BASE"),
     ("hir_expr_tree", 46): ("OTHER", "=DOT-CHAIN"),
-    ("hir_expr_tree", 60): ("OTHER", "=TERN-FLOAT-COND"),
 }
 # 数组类型的拒绝点再分（形态类, 细分）
 TARRAY = {
@@ -286,7 +285,7 @@ ANCHOR = {
     ('hir_decl_stmt_ok', 16): '} else return 0;',
     ('hir_decl_stmt_ok', 17): 'if((!hir_scalar_word(v->adt) &&!(type_kind(v->adt)==TY_ARRAY&&ini->k==N_STR&&is_char_array_t(v->adt))) ||(ini-',
     ('hir_decl_stmt_ok', 18): 'if(!hir_leaf_ok(ini)) return 0;',
-    ('hir_expr_tree', 8): 'if(type_is_complex_t(to)||(n->e&&type_is_complex_t(ast_node_ty(n->e))) ||(to&&type_kind(to)==TY_TINT2)||(ck!=H',
+    ('hir_expr_tree', 8): 'if((to&&type_kind(to)==TY_TINT2)||(ck!=H_CONV_NONE&&ck!=H_CONV_EXT&&ck!=H_CONV_TRUNC&&ck!=H_CONV_TRUTH &&ck!=H',
     ('hir_expr_tree', 14): 'if(lv->adt&&type_kind(lv->adt)==TY_ARRAY) return lv->is_static ? (lv->g&&type_base(lv->adt)&&(hir_arr_val_ok(t',
     ('hir_expr_tree', 15): 'return lv->is_static ? (lv->g&&!struct_of(lv->adt)&&hir_scalar_word(lv->adt)&&!type_is_volatile(lv->adt)) : (l',
     ('hir_expr_tree', 19): 'return g->adt&&hir_scalar_word(g->adt);',
@@ -300,12 +299,11 @@ ANCHOR = {
     ('hir_expr_tree', 46): 'if(!hir_dot_chain_ok(n->l)) return 0;',
     ('hir_expr_tree', 47): 'else if(n->l->k!=N_VAR) return 0;',
     ('hir_expr_tree', 48): 'if(!lv->adt||(type_kind(lv->adt)!=TY_STRUCT&&type_kind(lv->adt)!=TY_UNION) ||(!lv->spilled&&!(lv->is_static&&l',
-    ('hir_expr_tree', 51): 'i++) if(sd->fields[i].name&&!strcmp(sd->fields[i].name,n->s)) return !is_cx_part(n)&&sd->fields[i].type &&(hir',
-    ('hir_expr_tree', 60): 'if(expr_has_cx_part(n->cond)) return 0;',
-    ('hir_expr_tree', 61): 'if(!rt||!hir_scalar_word(rt)||type_is_float_t(rt)) return 0;',
-    ('hir_expr_tree', 63): 'if(n->k!=N_BIN||!n->s) return (n->k==N_COMPOUND&&hir_compound_val_ok(n)) ||(n->k==N_VAARG&&hir_vaarg_ok(n->cx?',
-    ('hir_expr_tree', 64): 'if((!arith&&!cmp&&!logic&&!bit) ||((lf||rf)&&(!(arith||cmp)||(arith&&!strcmp(op, )) ||(lf&&!rf&&!(rt&&hir_int_',
-    ('hir_expr_tree', 67): 'if(!nm||!num_fits_ll(nm)) return 0;',
+    ('hir_expr_tree', 51): 'i++) if(sd->fields[i].name&&!strcmp(sd->fields[i].name,n->s)) return sd->fields[i].type &&(hir_arr_val_ok(sd->',
+    ('hir_expr_tree', 60): 'if(!rt||!hir_scalar_word(rt)||type_is_float_t(rt)) return 0;',
+    ('hir_expr_tree', 62): 'if(n->k!=N_BIN||!n->s) return (n->k==N_COMPOUND&&hir_compound_val_ok(n)) ||(n->k==N_VAARG&&hir_vaarg_ok(n->cx?',
+    ('hir_expr_tree', 63): 'if((!arith&&!cmp&&!logic&&!bit) ||((lf||rf)&&(!(arith||cmp)||(arith&&!strcmp(op, )) ||(lf&&!rf&&!(rt&&hir_int_',
+    ('hir_expr_tree', 65): 'if(!nm||!num_fits_ll(nm)) return 0;',
     ('hir_incdec_lv_ok', 2): 'if(!v->g) return 0;',
     ('hir_incdec_lv_ok', 3): 'return (type_kind(v->adt)==TY_INT||type_kind(v->adt)==TY_CHAR ||type_kind(v->adt)==TY_PTR||hir_lint_t(v->adt))',
     ('hir_incdec_lv_ok', 4): 'if(v->is_vla||!v->adt) return 0;',
@@ -314,7 +312,7 @@ ANCHOR = {
     ('hir_incdec_lv_ok', 8): 'if(!mt||!(type_kind(mt)==TY_INT||hir_lint_t(mt))||type_is_volatile(mt)) return 0;',
     ('hir_incdec_lv_ok', 10): 'if(lv->l->k!=N_VAR&&!(lv->l->k==N_MEMBER&&hir_dot_chain_ok(lv->l))) return 0;',
     ('hir_incdec_lv_ok', 14): 'return hir_incdec_mem_ok(lv);',
-    ('hir_leaf_ok', 2): 'if(n->s&&!strcmp(n->s,TRV_FLT_MARK)) return ast_node_ty(n)&&type_is_float_t(ast_node_ty(n))&&!type_is_complex_',
+    ('hir_leaf_ok', 2): 'if(n->s&&!strcmp(n->s,TRV_FLT_MARK)) return ast_node_ty(n)&&type_is_float_t(ast_node_ty(n));',
     ('hir_self_update_ok', 5): 'if(rhs->r&&hir_expr_mentions(rhs->r,name)) return 0;',
     ('hir_self_update_ok', 10): 'return rhs->r&&hir_expr_tree(rhs->r); } return 0;',
     ('hir_tree_ok', 1): 'if(!st||depth>64) return 0;',
@@ -1009,7 +1007,7 @@ RELAX_SLICES = collections.OrderedDict([
     # &arr[i] 取地址。标量元素与结构体元素是同一条：放行它之后元素类型不再检查（hir_expr_tree#35.19 在诊断的各轮里都没被触发）
     ("S5", ["hir_expr_tree#31.7"]),
     ("S6", ["hir_assign_stmt_ok#5.7", "hir_expr_tree#47.7"]),             # 成员基址是下标元素 arr[i].f
-    ("S7", ["hir_expr_tree#64"]),                                          # 位运算与移位
+    ("S7", ["hir_expr_tree#63"]),                                          # 位运算与移位
     ("S8", ["hir_call_fast_ok#16.17", "hir_expr_tree#14.17", "hir_expr_tree#33.17", "hir_expr_tree#35.17",
             "hir_expr_tree#51.17"]),                                       # 数组型成员 / 二维下标（#39/#42 两个数组基址站点 EXTRA 没记类型，真变体实测 +93）
     ("ARRINIT", ["hir_decl_stmt_ok#17.17"]),                                # 局部数组初始化（ARRDECL）：用户裁决后置，不属于 S8 落地范围

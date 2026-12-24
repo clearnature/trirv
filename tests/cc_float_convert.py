@@ -153,7 +153,7 @@ def audit_u4a(text):
     emit2("A3 float_conv_ok 窄化拒绝改成形态化（非无条件 return 0）",
           bool(convok) and "is_narrow_int_type(tt)) return 0" not in convok
           and "is_narrow_int_type(fs)) return 0" not in convok
-          and "expr_has_cx_part" in convok)
+          and "if(k==CONV_TRUTH && !type_is_float_t(fs)) return 0;" in convok)
     # A4 帧槽 walker 覆盖窄化 cast：除 U3 的 float_conv_slot_seen 外，
     #    还需能识别 N_CAST 的窄化目标（否则窄化 f2i 写出帧外）
     emit2("A4 farith_slot_walk 覆盖窄化 cast（N_CAST 判据）",
@@ -291,10 +291,10 @@ def mutation_selfcheck():
                      "return v; /* f2i gone */"),
          "A2 eval_cast 五支"),
         ("U4-a fsem 窄化无条件拒绝（退回收缩令）",
-         src.replace("    if((fn&&expr_has_cx_part(fn))||(tn&&expr_has_cx_part(tn))) return 0;",
-                     "    if(!t && is_narrow_int_type(tt)) return 0;\n"
-                     "    if(!f && is_narrow_int_type(fs)) return 0;\n"
-                     "    if((fn&&expr_has_cx_part(fn))||(tn&&expr_has_cx_part(tn))) return 0;"),
+         src.replace("    if(k==CONV_TRUTH && !type_is_float_t(fs)) return 0;\n",
+                     "    if(k==CONV_TRUTH && !type_is_float_t(fs)) return 0;\n"
+                     "    if(tt && is_narrow_int_type(tt)) return 0;\n"
+                     "    if(fs && is_narrow_int_type(fs)) return 0;\n"),
          "A3 float_conv_ok 窄化"),
     ]
     results = []

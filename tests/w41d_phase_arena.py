@@ -94,7 +94,7 @@ def struct_checks(emit, cc_path, arena_path=None):
     i_w = s.find("arena_reset(&PA_WRITE);")
     emit("A P_WRITE_TEMP：chk/stream 从 PA_WRITE 取，stream 不再提前 free，write_trv2 返回后 reset",
          once("static Arena PA_WRITE;") and once("long long *chk=arena_alloc(&PA_WRITE,sizeof(long long)*(size_t)nchk);")
-         and once("unsigned char *stream=arena_alloc(&PA_WRITE,65536);") and "free(stream);" not in s
+         and once("unsigned char *stream=arena_alloc(&PA_WRITE,32768);") and "free(stream);" not in s
          and once("arena_reset(&PA_WRITE);") and i_w > i_wr)
     ex = ((body(s, "rec_block_end_keep"), "realloc(CG.FBLOCKS"), (body(s, "tok_push"), "malloc((size_t)TOK_SEG_SIZE*sizeof(Token))"),
           (body(s, "tok_release"), "free(LEX.SEG[i].tok)"), (body(s, "rlx_mark2"), "realloc(ASM.RLX_IDX"),
