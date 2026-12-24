@@ -7296,7 +7296,8 @@
      "expr_has_cx_part",
      "__real__/__imag__ parse",
      "at_complex_declarator (declarator grammar, not P5)"
-    ]
+    ],
+    "pre_commit_fast": "通过：279 套 525.0s（PASS 279 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），提交 3dff8b5（未用 --no-verify）"
    }
   }
  ]

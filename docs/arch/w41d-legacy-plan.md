@@ -187,5 +187,5 @@ golden 改绑三套件 → `_Complex` 裁决落地（A1 或 A2）→ 撤 `TRV_HI
   - `selfhost_l3.py`（默认 75e9 帽、毒化默认开）：**固定点 PASS**（stage1 自编译 + 样例/电池 29/0 + stage2 电池 29/0 + stage2 ≡ stage1 逐字节一致；hermetic 默认未跑）。
   - `tools/diffid.py`（候选 `tmp/a1b_fast/cc_fast` + ASan `cc_fast_asan`；基线 72c1bc1 重建 f9a578eaa764c354）：**成立** — 输入 53 例、基线接受 52（拒 `tests/corpus/declit_whitebox.c`）、目标文件相同 52 / 不同 0、最终链接接受 4 相同 4 / 不同 0、ASan/UBSan 0；自编译链接产物 1,278,597 B sha256 `2ed1a53104925463…`（基线 = 候选）→ 不需前移基线。
   - **`TRV_HIR_EXPR=0` 已撤但 fallback 仍在**：保留 A-6 降级登记（§9）；不声称「单一真值已达成」。
-  - `.githooks/pre-commit --fast`：本笔提交时由钩子执行（不绕过；结果见提交是否生成）。
+  - `.githooks/pre-commit --fast`：**通过**——279 套，用时 525.0s，PASS 279 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0（提交 `3dff8b5`，未用 `--no-verify`）。
 - 本笔 `cc/cc.c` 22,525 行 / sha16 `dfb568786ef35a67`；棘轮 `ty_decl 15 / bridge 0 / ty_helper 8 / ty_strcmp 0 / ty_strchr 15`。
