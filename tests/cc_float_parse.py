@@ -131,7 +131,7 @@ def audit_text(src, kernel=None, sink=None):
     # 十进制主路径解封；hex-float（base==16）保留拒绝（语义不同，防静默错编，U3 再实现）
     emit("1 十进制浮点字面量主路径解封（hex-float 保留拒绝）",
          't.s=TRV_FLT_MARK; t.kind=TK_NUM' in nc
-         and 'if(base==16){ float_guard(LEX.LEXLINE,"literal"' in nc)
+         and 'if(base==16){ float_guard(lex_loc(),"literal"' in nc)
     etb = case_block(fn_block(nc, "static Type *expr_type_calc("), "case N_NUM:")
     emit("1 expr_type_calc 的 N_NUM 块识别浮点标记（块内 FLT_MARK/float 判据）",
          bool(etb) and re.search(r'FLT_MARK|FLT|is_float|float', etb) is not None)

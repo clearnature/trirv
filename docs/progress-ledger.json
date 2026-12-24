@@ -7376,6 +7376,37 @@
     "pre_commit_fast": "通过：280 套 501.1s（PASS 280 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），代码提交 701cb39（非 --no-verify）；日志 tmp/w52_probe/commit.log",
         "commit_hash": "701cb39"
    }
+  },
+  {
+   "batch": "W5.2-2a（B1，2026-12-24）：SourceLoc 诊断入口 + TRV_DIAG_COL 开关（cc/cc.c 净 +19；heap 28.039%；diffid 0；golden 重冻）",
+   "commit": "本笔（cc/cc.c B1 + 5 个测试锚点 + w52_srcloc 扩展 + hir_general_c golden 重冻 S:cc/cc.c + docs/w52-diag-loc-slice2.md、执行计划/README + 账本）；提交由 .githooks/pre-commit --fast 把关",
+   "src_sha256_16": "b3ccfc652c9408d6",
+   "lines": 22500,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14094153,
+   "heap_note": "实测 selfhost_heap 17/0：峰值 14,094,153 / 50,266,112 = 28.039%（brk base=16,777,216 parsed=30,836,341 compiled=30,871,369；VM 插桩自编译 481s；较首片 14,049,270 +44,883 / +0.089 点，超 28.00% 线 19,642 tryte，距 33% 硬停 4.9609 点；堆形状台阶响应，按用户决策不微调死守）。diffid 成立（基线 72c1bc1 未前移；53 输入 / 接受 52 / 对象 52 同 0 异 / 链接 4/4 / ASan 0；自编译 1,271,344 B sha256 f1f1f7416f29d6f5…）。hir_general_c 重冻 237/0（116 条；仅 S:cc/cc.c 源 aef28b0d…→b3ccfc65… / 产物 f3daa3fc…→040a03d6… 变；IR 2,423/2,423=100%，HIRFB 0）。定向：w52_srcloc 8/0（--red 11/0，含默认 L%d 与 TRV_DIAG_COL=1 L3:16 锁）；cc_complex_nested 24/0；cc_float_parse 29/0；cc_float_threeway 17/0；cc_float_guard 59/59；cc_fparse_edge 69/0；cc_multi_error 38/0；unsafe_block_lock 31/0（BASE-A2 350/353，fixed_char_buf 182）。",
+   "decision": "① W5.2-2a 按 B0 盘点落地：cc/cc.c 64 处 cur()->line、3 处 tok_at(LEX.IPOS-1)->line、2 处 Token t->line 迁到 tok_line/cur_line → tok_srcloc()（SourceLoc 统一读取）；float_guard/fparse_diag 参数改 SourceLoc，词法 lex_loc() 带 LEXLINE/LEXCOL，语义 loc_line() 保旧行号；TRV_DIAG_COL=1 列开关隔离，默认 L%d 文本/产物不变；未改 cx_errorf varargs 汇聚点与诊断码（留 W5.2-5）；cpp/c lex_error 留 B2。② 初始实现两处局部 char lb[32] 触发 BASE-A2 fixed_char_buf 184>182，已根修为分支格式、不新增 char 缓冲，恢复 350/353（fixed_char_buf 182）。③ 实测：diffid 成立；golden 仅 S:cc/cc.c 重冻；heap 28.039%（+0.089 点，超 28 线但不微调；33% 硬停未近）；net +19 行（≤50）；测试锚点同步 5 套 + w52 扩展。④ 边界：未改 Token 45 tryte/token 段/HIR/Arena；未宣称 W5.2 完成；B2 起按片实测；不推送。",
+   "w52_diag_loc_slice2": {
+    "lines_delta": "+103/-84 net +19 (<=50)",
+    "src_sha256_16": "b3ccfc652c9408d6",
+    "lines": 22500,
+    "heap_peak_tryte": 14094153,
+    "heap_pct": "28.039%",
+    "heap_vs_first_delta_tryte": 44883,
+    "heap_over_28_tryte": 19642,
+    "diffid": "成立：53/接受52/对象52同0异/链接4/4/ASan0；self 1,271,344 B sha f1f1f7416f29d6f5…；基线 72c1bc1 未前移",
+    "golden": "hir_general_c 重冻 116 条（仅 S:cc/cc.c 源/产物变）；237/0",
+    "new_lock": "w52_srcloc.py 8/0（--red 11/0，B1 结构 + TRV_DIAG_COL 行为锁）",
+    "base_a2": "350/353（fixed_char_buf 182；初版 184 已根修）",
+    "pre_commit_fast": "待回填",
+    "commit_hash": ""
+   }
   }
  ]
 }

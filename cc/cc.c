@@ -1746,18 +1746,31 @@ static tri_uw trv_dec_to_tf45(const char *s,int len);
  * 词法层两处调用点据此报错并压 TK_ERR。内核 trv_declit.c 只有内部错（容量 / 循环上限 /
  * 除法不变量——按定容推导正常输入到不了），没有位数上限，不再有任何静默形态。 */
 static int trv_fparse_err;
-static void fparse_diag(int line,const char *lit,int len);
+static void fparse_diag(SourceLoc loc,const char *lit,int len);
+/* W5.2-2a：诊断位置统一走 SourceLoc；默认文本保持 L%d，TRV_DIAG_COL=1 时附列。 */
+static int diag_col_on(void){
+    const char*e=getenv("TRV_DIAG_COL");
+    return e&&e[0]=='1'&&e[1]==0;
+}
+static int loc_has_col(SourceLoc loc){ return diag_col_on()&&loc.col>0; }
+static SourceLoc loc_line(int line){ SourceLoc l; l.line=line; l.col=0; return l; }
+static SourceLoc lex_loc(void){ SourceLoc l; l.line=LEX.LEXLINE; l.col=LEX.LEXCOL; return l; }
 /* U1-1：浮点字面量标记——写入 Token/Node.s（原存整型后缀），供 expr_type_calc/fsem 识别。
  * 用 "F" 单字符；整型后缀 L/LL/U 不与此冲突（大小写敏感，只有字面量为浮点时写此标记）。 */
 #define TRV_FLT_MARK "F"
 
 /* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3（函数定义；U1-1 后仅 hex 字面量与语义层调用） */
-static void float_guard(int line, const char *kind, const char *name, int namelen, const char *extra){
+static void float_guard(SourceLoc loc, const char *kind, const char *name, int namelen, const char *extra){
     if(namelen<0) namelen=(int)strlen(name);
     if(!extra) extra="";
-    cx_errorf("L%d: error: floating-point %s '%.*s'%s is not supported yet: trirv_cc has no"
-            " floating-point backend (TRV-TEMP-FLOAT-GUARD; the TF45 backend is scheduled after"
-            " milestone M3 - see docs/DECISIONS.md ADR-45)\n",line,kind,namelen,name,extra);
+    if(loc_has_col(loc))
+        cx_errorf("L%d:%d: error: floating-point %s '%.*s'%s is not supported yet: trirv_cc has no"
+                " floating-point backend (TRV-TEMP-FLOAT-GUARD; the TF45 backend is scheduled after"
+                " milestone M3 - see docs/DECISIONS.md ADR-45)\n",loc.line,loc.col,kind,namelen,name,extra);
+    else
+        cx_errorf("L%d: error: floating-point %s '%.*s'%s is not supported yet: trirv_cc has no"
+                " floating-point backend (TRV-TEMP-FLOAT-GUARD; the TF45 backend is scheduled after"
+                " milestone M3 - see docs/DECISIONS.md ADR-45)\n",loc.line,kind,namelen,name,extra);
 }
 
 /* DEF-LEX-ESCAPE-01（#107，2026-12-21）：字面量里的转义序列。*pp 指向反斜杠；返回解出的字节值（0..255），
@@ -1915,14 +1928,14 @@ static void lex_more(int need){
                      * 走位会静默错编（格式相同≠字段语义相同）——保持 float_guard 拒绝，留给 U3 按
                      * C23 hex-float 语义单独实现。 */
                     /* TRV-TEMP-FLOAT-GUARD: hex 浮点字面量（0x1p3）暂拒，留给 U3 */
-                    if(base==16){ float_guard(LEX.LEXLINE,"literal",num_start,(int)(g-num_start),NULL);
+                    if(base==16){ float_guard(lex_loc(),"literal",num_start,(int)(g-num_start),NULL);
                         t.kind=TK_ERR; t.s="<error>"; tok_push(t); p=g; continue; }
                     /* U1-1：字面量本身携带浮点类型，必须置 FLOAT_SEEN 让 fsem 语义走查覆盖
                      * 「只有浮点字面量、无浮点类型名」的程序（如 int x = 1.5 的整浮转换拦截）。 */
                     LEX.FLOAT_SEEN=1;
                     { char*ff=malloc((size_t)(g-num_start)+1); memcpy(ff,num_start,(size_t)(g-num_start)); ff[g-num_start]=0;
                       t.numw=trv_dec_to_tf45(ff,(int)(g-num_start)); free(ff); }
-                    if(trv_fparse_err){ fparse_diag(LEX.LEXLINE,num_start,(int)(g-num_start));
+                    if(trv_fparse_err){ fparse_diag(lex_loc(),num_start,(int)(g-num_start));
                         t.kind=TK_ERR; t.s="<error>"; tok_push(t); p=g; continue; }
                     t.s=TRV_FLT_MARK; t.kind=TK_NUM; tok_push(t); p=g; continue;
                 }
@@ -2001,7 +2014,7 @@ static void lex_more(int need){
             LEX.FLOAT_SEEN=1;   /* U1-1：同上，字面量浮点类型触发 fsem 语义走查 */
             { char*ff=malloc((size_t)(g-p)+1); memcpy(ff,p,(size_t)(g-p)); ff[g-p]=0;
               t.numw=trv_dec_to_tf45(ff,(int)(g-p)); free(ff); }
-            if(trv_fparse_err){ fparse_diag(LEX.LEXLINE,p,(int)(g-p));
+            if(trv_fparse_err){ fparse_diag(lex_loc(),p,(int)(g-p));
                 t.kind=TK_ERR; t.s="<error>"; tok_push(t); p=g; continue; }
             t.s=TRV_FLT_MARK; t.kind=TK_NUM; tok_push(t); p=g; continue;
         }
@@ -2495,6 +2508,8 @@ static void tok_srcloc(Token*t, SourceLoc*out){
     out->line=t->line;
     out->col=t->kind==TK_STR?(int)t->numw:t->slen;
 }
+static int tok_line(Token*t){ SourceLoc l; tok_srcloc(t,&l); return l.line; }
+static int cur_line(void){ return tok_line(cur()); }
 /* 报错时的 token 上下文（TRV_CTX=1 开启，默认关——不改变任何现有输出）：
  * "expect … got …" 只给一个 token，定位嵌套声明/表达式里的出错点全靠猜。 */
 static void tok_context(void){
@@ -2506,7 +2521,7 @@ static void tok_context(void){
     { Token*t=cur(); SourceLoc loc; tok_srcloc(t,&loc);
       fprintf(stderr,"    tok[%d]=L%d:%d '%s'  <- here\n",LEX.IPOS,loc.line,loc.col,tok_desc()); }
 }
-static Token* expect(const char*v){ if(!at(v)){ cx_errorf("L%d: expect '%s' got '%s'\n",cur()->line,v,tok_desc()); if(getenv("TRV_CTX")) tok_context(); return cur();} return take(); }
+static Token* expect(const char*v){ if(!at(v)){ cx_errorf("L%d: expect '%s' got '%s'\n",cur_line(),v,tok_desc()); if(getenv("TRV_CTX")) tok_context(); return cur();} return take(); }
 static int accept(const char*v){
     if(!at(v)) return 0;
     LEX.IPOS++;
@@ -2597,7 +2612,7 @@ static void array_dim_text(char*out,size_t cap){
            `constexpr int K=3; int b[K+1];`、`int c[sizeof(int)]`——C89 起就合法，
            此前只认数字字面量（"must be a positive integer literal"）。
            运行期维度（VLA）不走这里：调用方先判 TK_NUM / 标识符再分流。 */
-        int dln=t->line;
+        int dln=tok_line(t);
         Node*de=parse_expr(); tri_wide dv=0;
         if(!const_eval(de,&dv)){
             cx_errorf("L%d: array size must be a constant expression\n",dln); strcpy(out,"1"); return;
@@ -2614,7 +2629,7 @@ static void array_dim_text(char*out,size_t cap){
     if(v<=0 || v>TRI_MAX_OBJ_BYTES){
         char vs[64]; tri_wide_dec(v,vs,sizeof(vs));
         cx_errorf("L%d: array size %s outside [1, %d]\n",
-                t->line,vs,TRI_MAX_OBJ_BYTES); strcpy(out,"1"); return;
+                tok_line(t),vs,TRI_MAX_OBJ_BYTES); strcpy(out,"1"); return;
     }
     tri_wide_dec(v,out,cap);
 }
@@ -2654,7 +2669,7 @@ static void skip_attr(void){
        影响布局的属性诚实拒绝：packed（TriRV 成员是 9-tryte 槽，做不了紧排）、
        aligned（请用 _Alignas——它有完整的 lcm 对齐语义）、vector_size。 */
     while(at("[")&&tok_at(LEX.IPOS+1)->s&&!strcmp(tok_at(LEX.IPOS+1)->s,"[")){
-        int aln=cur()->line;
+        int aln=cur_line();
         take(); take();
         int depth=2;
         while(depth>0&&!atk(TK_EOF)){
@@ -2684,7 +2699,7 @@ static void skip_attr(void){
                     /* TriRV 结构体成员一律占 9-tryte 槽，做不了紧排；静默忽略会把
                      * 偏移错位带到运行期——诚实拒绝（2026-12-04）。 */
                     cx_errorf("L%d: fatal error: __attribute__((packed)) is not supported"
-                            " on TriRV (struct members are 9-tryte slots)\n",cur()->line);
+                            " on TriRV (struct members are 9-tryte slots)\n",cur_line());
                 }
                 if(atk(TK_EOF)) break; take(); }while(d>0); }
     }
@@ -2845,7 +2860,7 @@ static void enum_body(void){
         char*em_name;
         tri_wide em_val=next;
         if(!atk(TK_ID)) break;
-        eln=cur()->line;
+        eln=cur_line();
         em_name=take()->s;
         if(accept("=")){
             Node*ee=parse_expr();           /* C11 6.7.2.2：枚举值是 constant-expression = 条件表达式（含 ?:） */
@@ -2958,7 +2973,7 @@ static void spec_abstract_arrays(Type **pt, Type **plt){
 /* W4.1d A1（2026-12-24 蓝图定稿）：_Complex 显式拒绝——P5 复数子集撤销（真语义留 Month 4–6 tricpp 轨）。
    解析期拒绝、exit(2)、不出产物；不静默回退。原 complex_type() 无调用点，随之删除。 */
 static void cx_reject_complex(void){
-    fprintf(stderr,"L%d: UNSUPPORTED: _Complex 不支持（W4.1d A1 显式拒绝；P5 复数子集已撤）\n",cur()->line);
+    fprintf(stderr,"L%d: UNSUPPORTED: _Complex 不支持（W4.1d A1 显式拒绝；P5 复数子集已撤）\n",cur_line());
     exit(2);
 }
 /* 说明符解析本体（M2-3b C1：按构造给类型）。padt 带出说明符的语义类型 S，pldt 带出布局类型 L，返回的类型串
@@ -2991,7 +3006,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
             /* C11 原子类型：VM 单线程、无内存序模型——全语义是路线 B 的非目标（蓝图「C23 完整口径」）。
              * 此前落到表达式路径报 "expect ';' got …"，位置错、不说原因。 */
             cx_errorf("L%d: error: '_Atomic' is not supported by trirv_cc (single-threaded VM; no memory model)\n",
-                    cur()->line); take(); continue;
+                    cur_line()); take(); continue;
         }
         if(accept("constexpr")){ SYM.LAST_TYPE_CONSTEXPR=1; continue; }   /* C23 */
         if(accept("_Alignas")){ SYM.LAST_TYPE_ALIGN=alignas_arg(); continue; }   /* 说明符首位 */
@@ -3007,7 +3022,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
         }
         break;
     }
-    if(!(atk(TK_KW)||atk(TK_ID))){ cx_errorf("L%d: parse_type: bad token '%s'\n",cur()->line,cur()->s); return strdup(""); }
+    if(!(atk(TK_KW)||atk(TK_ID))){ cx_errorf("L%d: parse_type: bad token '%s'\n",cur_line(),cur()->s); return strdup(""); }
     while(accept_qual()){ }               /* 限定符：const 丢弃；volatile 记入 quals */
     while(accept("extern")){ }              /* 存储类说明符：纯引用语义（2026-11-22 A3）——
                                                不分配存储，绑定到定义单元的符号 */
@@ -3018,7 +3033,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
      * type_to_string 对函数类型打 "?"，这串按一个指针字用，语义类型是带签名的那份。 */
     if(at("typeof")||at("typeof_unqual")||at("__typeof")||at("__typeof__")){
         int unqual=!strcmp(cur()->s,"typeof_unqual");
-        int ln=cur()->line;
+        int ln=cur_line();
         take();
         expect("(");
         TOK_SAVE();
@@ -3156,7 +3171,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
          * 为编译期常量。标签进标签命名空间（与 struct/union 同名即冲突）。 */
         SYM.LAST_TYPE_TAGGED=1;
         if(atk(TK_ID)){
-            int eln=cur()->line; const char*en=cur()->s; take();
+            int eln=cur_line(); const char*en=cur()->s; take();
             tag_declare(en,2,eln,at("{")?1:0);
         }
         if(at("{")) enum_body();
@@ -3167,7 +3182,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
         /* union（2026-12-05）：此前全文无 union——连关键字都不是。类型串 "union X"，
          * 与 "struct X" 按双键（标签, 种类）区分；布局见 struct_def_semi。 */
         int isu=!strcmp(cur()->s,"union");
-        int sln=cur()->line;
+        int sln=cur_line();
         SYM.LAST_TYPE_TAGGED=1;
         take();
         skip_attr();                     /* struct __attribute__((…)) T：合法位置 */
@@ -3183,7 +3198,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
             /* 带标签的 struct T / union T。独立的 `struct T;` 是声明（当前作用域没有则新建）；
              * 其余是类型引用（绑定可见的同名标签，不新建）。类型名用 uname（块作用域唯一）。
              * 定义体由 struct_def_semi 登记（它自己再调 tag_declare(defining=1)）。 */
-            char*nm=take_name(cur()->line);
+            char*nm=take_name(cur_line());
             int ti=-1;
             skip_attr();                 /* struct T __attribute__((…)) {…} */
             if(nm&&*nm&&!at("{")) ti=at(";")?tag_declare(nm,isu?1:0,sln,0):tag_ref(nm,isu?1:0,sln);
@@ -3208,7 +3223,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
     spec_abstract_arrays(&t,&lt);
     skip_attr();
     {   char *s=spec_out(padt,pldt,t,lt,nst,pnstars);
-        if(s&&(int)strlen(s)>=252){ fprintf(stderr,"L%d: type name too long\n",cur()->line); exit(1); }
+        if(s&&(int)strlen(s)>=252){ fprintf(stderr,"L%d: type name too long\n",cur_line()); exit(1); }
         return s; }
 }
 static char* parse_type(void){ return parse_type_adt(NULL,NULL,NULL,NULL); }
@@ -3275,7 +3290,7 @@ static Node* parse_primary(void){
     if(atk(TK_NUM)){ Token*tk=take(); Node*n=nnew(N_NUM); n->numw=tk->numw; n->s=tk->s; return n; }
     if(atk(TK_STR)){
         Token*t=take(); Node*n=nnew(N_STR); n->s=t->s; n->slen=t->slen;
-        n->numw=t->line;                        /* 借 numw 放源行（同赋值 / 调用）：落位期的诊断要指向这一行（DEF-DIAG-STRLEAF-01） */
+        n->numw=tok_line(t);                        /* 借 numw 放源行（同赋值 / 调用）：落位期的诊断要指向这一行（DEF-DIAG-STRLEAF-01） */
         while(atk(TK_STR)){                        /* 相邻字符串字面量拼接 */
             Token*s2=take();
             int l1=n->slen>0?n->slen-1:0;          /* 前段去掉结尾 NUL */
@@ -3294,7 +3309,7 @@ static Node* parse_primary(void){
      * 2026-12-05 起保留 short/long/long long 及无符号变体的独立类型串），
      * 故 `_Generic(1L, long: 2)` 命中 long 支、`_Generic(1, long: 2)` 不命中。 */
     if(at("_Generic")){
-        int ln=cur()->line;
+        int ln=cur_line();
         take(); expect("(");
         Node*ctrl=parse_expr();
         Type*ct=expr_type_adt(ctrl);
@@ -3453,7 +3468,7 @@ static Node* parse_primary(void){
         if(accept("(")){
             /* 被调名所在源行借用 num（N_CALL 不用它；Node 每多一个字段，
                自编译多耗 ~1.4MB 堆——已贴着 guest 内存上限，见 ast_release） */
-            Node*n=nnew(N_CALL); n->s=name; n->numw=tok_at(LEX.IPOS-1)->line;
+            Node*n=nnew(N_CALL); n->s=name; n->numw=tok_line(tok_at(LEX.IPOS-1));
             int cap=0;
             if(!at(")")){
                 do { n->cx->args=grow(n->cx->args,&cap,n->cx->nargs,sizeof(Node*));
@@ -3488,7 +3503,7 @@ static Node* parse_primary(void){
         Node*n=nnew(N_VAR); n->s=name; return n;
     }
     int fresh=!CX.err_bad;
-    cx_errorf("L%d: parse_primary: bad '%s' (prev='%s')\n",cur()->line,cur()->s,
+    cx_errorf("L%d: parse_primary: bad '%s' (prev='%s')\n",cur_line(),cur()->s,
             LEX.IPOS>0&&tok_at(LEX.IPOS-1)->s?tok_at(LEX.IPOS-1)->s:"?");
     if(fresh){ int k; for(k=LEX.IPOS-3;k<LEX.IPOS+3;k++)
         if(k>=0&&k<LEX.NTOK&&tok_at(k)->s) fprintf(stderr,"   tok[%d]='%s'\n",k,tok_at(k)->s); }
@@ -3511,7 +3526,7 @@ static Node* parse_postfix(void){
             take();                               /* ( */
             Node*call=nnew(N_CALL);
             call->s=strdup("(*target)");
-            call->numw=tok_at(LEX.IPOS-1)->line;   /* 调用所在行（诊断用；N_CALL 的数值槽不放数值，只放行号） */
+            call->numw=tok_line(tok_at(LEX.IPOS-1));   /* 调用所在行（诊断用；N_CALL 的数值槽不放数值，只放行号） */
             call->e=n;
             int cap=0;
             if(!at(")")){
@@ -3523,11 +3538,11 @@ static Node* parse_postfix(void){
         }
         else if(at(".")||at("->")){
             int arrow = at("->"); take();
-            char*mt=take_name(cur()->line);
+            char*mt=take_name(cur_line());
             Node*x=nnew(N_MEMBER); x->l=n; x->s=mt; x->arrow=arrow; n=x;
         }
-        else if(accept("++")){ Node*x=nnew(N_POSTINC); x->e=n; x->numw=1; x->slen=cur()->line; n=x; }
-        else if(accept("--")){ Node*x=nnew(N_POSTINC); x->e=n; x->numw=-1; x->slen=cur()->line; n=x; }
+        else if(accept("++")){ Node*x=nnew(N_POSTINC); x->e=n; x->numw=1; x->slen=cur_line(); n=x; }
+        else if(accept("--")){ Node*x=nnew(N_POSTINC); x->e=n; x->numw=-1; x->slen=cur_line(); n=x; }
         else break;
     }
     return n;
@@ -3710,7 +3725,7 @@ static void parse_static_assert(int ln){
         take();
         if(atk(TK_STR)) take();
         else if(!at(")")){
-            cx_errorf("L%d: _Static_assert: expected string literal message\n",cur()->line);
+            cx_errorf("L%d: _Static_assert: expected string literal message\n",cur_line());
         }
     }
     expect(")");
@@ -3823,7 +3838,7 @@ static int decl_param_list(DOp *f){
         while(at("[")){
             if(tok_at(LEX.IPOS+1)->s&&!strcmp(tok_at(LEX.IPOS+1)->s,"[")){ skip_attr(); continue; }
             take(); decl_array_quals();
-            if(ndim>=8){ cx_errorf("L%d: error: too many array dimensions in a parameter\n",cur()->line); return 0; }
+            if(ndim>=8){ cx_errorf("L%d: error: too many array dimensions in a parameter\n",cur_line()); return 0; }
             empty[ndim]=at("]")?1:0;
             dims[ndim][0]=0;
             if(!empty[ndim]) array_dim_text(dims[ndim],sizeof(dims[ndim]));
@@ -3844,7 +3859,7 @@ static int decl_param_list(DOp *f){
         f->params[f->nparams++]=padt;
         if(!accept(",")) break;
     }
-    if(!at(")")){ cx_errorf("L%d: error: expected ')' after the parameter list\n",cur()->line); return 0; }
+    if(!at(")")){ cx_errorf("L%d: error: expected ')' after the parameter list\n",cur_line()); return 0; }
     take();
     return 1;
 }
@@ -3860,7 +3875,7 @@ static int decl_declarator(DOpList *L, int abstract){
     if(at("(")&&(!abstract||at_complex_declarator())){
         take();
         if(!decl_declarator(L,abstract)) return 0;
-        if(!at(")")){ cx_errorf("L%d: error: expected ')' to close the declarator\n",cur()->line); return 0; }
+        if(!at(")")){ cx_errorf("L%d: error: expected ')' to close the declarator\n",cur_line()); return 0; }
         take();
         if(!decl_suffixes(L)) return 0;
     } else if(atk(TK_ID)){
@@ -3868,7 +3883,7 @@ static int decl_declarator(DOpList *L, int abstract){
         dop_add(L,op);
         if(!decl_suffixes(L)) return 0;
     } else {
-        if(!abstract){ cx_errorf("L%d: error: expected identifier, got '%s'\n",cur()->line,tok_desc()); return 0; }   /* 与 take_name 同措辞 */
+        if(!abstract){ cx_errorf("L%d: error: expected identifier, got '%s'\n",cur_line(),tok_desc()); return 0; }   /* 与 take_name 同措辞 */
         memset(&op,0,sizeof op); op.kind=DOP_NAME;
         dop_add(L,op);
         if(!decl_suffixes(L)) return 0;
@@ -3922,13 +3937,13 @@ static int decl_fold(DOpList *L, Type *base, Type *base_ladt, int ret_spelling, 
             else lt=type_ptr(CX.types,lt,0);
             t=type_ptr(CX.types,t,0);
         } else if(op->kind==DOP_ARR){
-            if(isfunc||fnbase){ cx_errorf("L%d: error: an array of functions is not a valid type\n",cur()->line); ok=0; break; }
+            if(isfunc||fnbase){ cx_errorf("L%d: error: an array of functions is not a valid type\n",cur_line()); ok=0; break; }
             if(op->len<0) out->had_empty=1;
             /* 与语义类型同序外套：折叠从最里层的后缀写起，后写的后缀是外维——int (*q)[2][3] → int[2][3]* */
             lt=type_array(CX.types,lt,op->len,0);
             t=type_array(CX.types,t,op->len,0);
         } else {
-            if(isfunc||fnbase){ cx_errorf("L%d: error: a function returning a function is not a valid type\n",cur()->line); ok=0; break; }
+            if(isfunc||fnbase){ cx_errorf("L%d: error: a function returning a function is not a valid type\n",cur_line()); ok=0; break; }
             rlt=lt; isfunc=1;
             if(t) t=type_func(CX.types,t,op->params,op->nparams,op->variadic);
             free(op->params); op->params=NULL;
@@ -4044,7 +4059,7 @@ static Node* parse_unary(void){
     /* C11 _Alignof(T) / C23 alignof(T)（2026-12-05）：解析期折叠为 N_NUM。
      * 只接受类型形态（标准亦只定义 _Alignof(type-name)）；表达式形态诚实拒绝。 */
     if(at("_Alignof")||at("alignof")){
-        int ln=cur()->line;
+        int ln=cur_line();
         take();
         if(!at("(")){ cx_errorf("L%d: %s requires a parenthesized type name\n",ln,tok_at(LEX.IPOS-1)->s);return nnew(N_ERR); }
         take();
@@ -4086,7 +4101,7 @@ static Node* parse_unary(void){
                   if(ibad){
                     char *ibn=ty_print(ibad);
                     cx_errorf("L%d: error: invalid application of 'sizeof' to an incomplete type '%s'\n",
-                            tok_at(LEX.IPOS-1)->line,ibn?ibn:"?"); free(ibn); return nnew(N_ERR);
+                            tok_line(tok_at(LEX.IPOS-1)),ibn?ibn:"?"); free(ibn); return nnew(N_ERR);
                   } }
                 out->s=strdup(ty);
                 out->cx->fty=sadt; }   /* C2-c：操作数语义类型随节点（三处消费点 type_size 直取） */                   /* gen 期折叠（局部类型
@@ -4100,8 +4115,8 @@ static Node* parse_unary(void){
         out->e=parse_unary();                        /* sizeof *f / sizeof x */
         return out;
     }
-    if(accept("++")){ int ln=cur()->line; Node*x=nnew(N_PREINC); x->numw=1; x->e=parse_unary(); x->slen=ln; return x; }
-    if(accept("--")){ int ln=cur()->line; Node*x=nnew(N_PREINC); x->numw=-1; x->e=parse_unary(); x->slen=ln; return x; }
+    if(accept("++")){ int ln=cur_line(); Node*x=nnew(N_PREINC); x->numw=1; x->e=parse_unary(); x->slen=ln; return x; }
+    if(accept("--")){ int ln=cur_line(); Node*x=nnew(N_PREINC); x->numw=-1; x->e=parse_unary(); x->slen=ln; return x; }
     if(accept("-")){ Node*x=nnew(N_UN); x->s="-"; x->e=parse_unary(); return x; }
     if(accept("+")){ return parse_unary(); }
     if(accept("!")){ Node*x=nnew(N_UN); x->s="!"; x->e=parse_unary(); return x; }
@@ -4139,7 +4154,7 @@ static Node* parse_assign(void){
     Node*l=parse_bin(1);
     if(at("=")){
         take(); Node*r=parse_expr_r();
-        Node*x=nnew(N_ASSIGN); x->l=l; x->r=r; x->numw=cur()->line; return x;   /* 数值槽放行号（左值诊断用） */
+        Node*x=nnew(N_ASSIGN); x->l=l; x->r=r; x->numw=cur_line(); return x;   /* 数值槽放行号（左值诊断用） */
     }
     /* 复合赋值 a+=b -> a = a+b */
     static const char*cs[]={"*=","/=","%=","+=","-=","<<=",">>=","&=","^=","|=",NULL};
@@ -4147,7 +4162,7 @@ static Node* parse_assign(void){
         take(); Node*r=parse_expr_r();
         char op[4]; strncpy(op,cs[i],strlen(cs[i])-1); op[strlen(cs[i])-1]=0;
         Node*bin=nnew(N_BIN); bin->s=strdup(op); bin->l=l; bin->r=r;
-        Node*x=nnew(N_ASSIGN); x->l=l; x->r=bin; x->numw=cur()->line;
+        Node*x=nnew(N_ASSIGN); x->l=l; x->r=bin; x->numw=cur_line();
         /* DEF-COMPOUND-AGG-01：C23 6.5.16.2 要求左操作数是可修改的算术类型左值
          * （指针仅 += / -=）。聚合体左值此前只在任一侧浮点时才被检查，且那套检查
          * 受 FLOAT_SEEN 门控——`struct S s; s *= 1;` 两侧都非浮点，语义走查整体跳过，
@@ -4376,7 +4391,7 @@ static void init_desugar_h(Type*adt,Node*n,int skip){
             if(selfi>=0&&!(adt&&type_kind(adt)==TY_ARRAY)&&!sd){
                 char*tn=ty_print(adt);
                 cx_errorf("L%d: error: braces around scalar initializer of '%s' contain a designator\n",
-                        cur()->line,tn?tn:"?");
+                        cur_line(),tn?tn:"?");
                 free(tn); free(vals); free(slot); free(ovr); return;
             }
             val=item; k=ck;
@@ -4496,7 +4511,7 @@ static void init_desugar(Type*adt,Node*n){ init_desugar_h(adt,n,0); }
 typedef struct { Node *list; Type *adt; int k; int p; } InitFr;
 typedef struct { int kind; const char*name; int idx; Type *lt; int slot; Node *wrap; } InitLv;
 static Node* parse_init_item(Type*adt,int*ck,int*cp,InitFr*fr,int*nfr){
-    int ln=cur()->line;
+    int ln=cur_line();
     Node*val,*raw;
     InitLv*lv; int nl=0,nst=0; Type*cadt;
     if(!at(".")&&!at("[")){
@@ -4750,7 +4765,7 @@ static Node* parse_decl(void){
             Type *db=ltb_first?tadt:ltbase_adt, *db_l=ltb_first?tldt:ltbase_ldt;
             if(!decl_parse_dcl(db,db_l,0,0,&ltdi)) return nnew(N_ERR);
             if(!strcmp(ltb_first?real:ltbase,"auto")){
-                cx_errorf("L%d: error: 'auto' cannot be used in a typedef\n",cur()->line);
+                cx_errorf("L%d: error: 'auto' cannot be used in a typedef\n",cur_line());
             }
             ltypedef_add(ltdi.name,ltdi.fty?ltdi.fty:ltdi.type,ltdi.ltype);
             if(!accept(",")){
@@ -4838,7 +4853,7 @@ next_declarator:                    /* DEF-DECL-MIX-01：混写的函数声明�
             if(!decl_parse_dcl(gb,gl,0,0,&di)) return nnew(N_ERR);
             if(di.fty){
                 cx_errorf("L%d: error: '%s' is declared as a function type; declare a pointer (*name) or use a typedef\n",
-                          cur()->line,di.name?di.name:"?");
+                          cur_line(),di.name?di.name:"?");
                 return nnew(N_ERR);
             }
             name=(char*)di.name; dty=di.lty;
@@ -4846,7 +4861,7 @@ next_declarator:                    /* DEF-DECL-MIX-01：混写的函数声明�
             via_gram=1;
         }
         if(!via_gram){
-        name=take_name(cur()->line);
+        name=take_name(cur_line());
         if(at("(")){                       /* 块内函数原型：extern T f(...); */
             int dp=0;
             do{ if(at("("))dp++; else if(at(")"))dp--;
@@ -4887,18 +4902,18 @@ next_declarator:                    /* DEF-DECL-MIX-01：混写的函数声明�
         { Type *ibad=incomplete_agg(dadt);              /* 对象类型必须完整（C11 6.7p7）；按语义类型判（M3-3b B3-a） */
           if(ibad){
             char *ib=ty_print(ibad);
-            cx_errorf("L%d: error: variable '%s' has incomplete type '%s'\n",cur()->line,name?name:"?",ib?ib:"?"); free(ib);
+            cx_errorf("L%d: error: variable '%s' has incomplete type '%s'\n",cur_line(),name?name:"?",ib?ib:"?"); free(ib);
           } }
         Node*init=NULL;
         if(accept("=")){ SYM.INIT_TY_ADT=dadt; init=parse_initval(); SYM.INIT_TY_ADT=NULL; }
         if(init) init=unwrap_char_str(init,dadt?type_is_char_array(dadt)      /* char s[] = {"abc"} */
                      :spec_is_char_array(n->dx->ndecls==0?ty_adt:base_adt0,
                                          n->dx->ndecls==0?ty_nstars:nst,ndim));
-        ptr_init_check(dadt,init,cur()->line);
+        ptr_init_check(dadt,init,cur_line());
         if(dis_auto){
             /* C23 10.37：auto 的类型 = 初始化式的类型（去掉顶层限定；数组/函数类型不可）。
              * 每个声明符各自推导：`auto a = 1, b = &a;`。 */
-            int aln=cur()->line;
+            int aln=cur_line();
             if(!init){
                 cx_errorf("L%d: error: 'auto' requires an initializer\n",aln); break;
             }
@@ -4931,7 +4946,7 @@ next_declarator:                    /* DEF-DECL-MIX-01：混写的函数声明�
         }
         if(dconstexpr){
             /* C23 constexpr 对象：初始化式必须是整型/地址常量表达式（浮点常量本编译器不支持） */
-            int cln=cur()->line;
+            int cln=cur_line();
             if(!init){
                 cx_errorf("L%d: error: constexpr variable '%s' requires an initializer\n",
                         cln,name?name:"?"); break;
@@ -4979,7 +4994,7 @@ next_declarator:                    /* DEF-DECL-MIX-01：混写的函数声明�
             /* C11 _Alignas 局部对象：降对齐即报；局部 static 提升为全局后按对齐落址；
              * 非 static 局部依赖运行期栈重对齐——未实现，诚实拒绝（绝不静默忽略：
              * 被忽略的 _Alignas 会让对齐假设在运行期才崩）。 */
-            int dln=cur()->line;
+            int dln=cur_line();
             (void)align_effective(name,dalign,ty_align_of(n->dx->dtypes_adt[n->dx->ndecls]),dln);   /* C3：语义对齐 */
             if(is_static){ alnd_add(n,n->dx->ndecls,dalign); algn_add(name); }
             else {
@@ -5060,7 +5075,7 @@ static Node* parse_vla_decl(void){
     n->dx->dinit=calloc(1,sizeof(Node*));
     n->dx->dvla_dims=malloc(sizeof(Node**));
     n->dx->dvla_ndims=calloc(1,sizeof(int));
-    char*name=take_name(cur()->line);
+    char*name=take_name(cur_line());
     Node**dims=NULL; int nd=0;
     while(at("[")){
         take();
@@ -5125,7 +5140,7 @@ static Node* parse_stmt(void){
  *   while (c) lab: x;  → 体=空标签，x 变无条件语句（静默错编）
  * 2026-12-05：诚实拒绝。 */
 static Node* parse_body_stmt(void){
-    int ln=cur()->line;
+    int ln=cur_line();
     Node*n=parse_stmt();
     if(n->k==N_DECL){
         cx_errorf("L%d: declaration is not a statement（声明须置于块中）\n",ln); }
@@ -5152,7 +5167,7 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
     /* C23 属性出现在语句首：[[maybe_unused]] int x; / [[fallthrough]]; */
     if(at("[")&&tok_at(LEX.IPOS+1)->s&&!strcmp(tok_at(LEX.IPOS+1)->s,"[")) skip_attr();
     /* C11 _Static_assert（块作用域，2026-12-05）：不生成代码——消费并求值后返回空语句 */
-    if(at("_Static_assert")){ int ln=cur()->line; take(); parse_static_assert(ln); return nnew(N_EXPR); }
+    if(at("_Static_assert")){ int ln=cur_line(); take(); parse_static_assert(ln); return nnew(N_EXPR); }
     /* C 标签语句 name:（musl strlcpy 的 finish: 惯用法）——
        TK_ID + ":" 且非 case/default 形态 */
     if(atk(TK_ID)&&tok_at(LEX.IPOS+1)->s&&!strcmp(tok_at(LEX.IPOS+1)->s,":")
@@ -5218,7 +5233,7 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
             if(accept("case")){
                 /* case 常量表达式:（M2-3a B3：C11 6.8.1 constant-expression = 条件表达式，解析期 const_eval。
                  * 此前只收（可带负号的）字面量，其余报「must be an integer literal」） */
-                int cln=cur()->line;
+                int cln=cur_line();
                 tri_wide cv=0;
                 if(!const_eval(parse_expr(),&cv))
                     cx_errorf("L%d: error: case label is not an integer constant expression\n",cln);
@@ -5240,7 +5255,7 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
         return n;
     }
     if(accept("goto")){
-        Node*n=nnew(N_GOTO); n->s=take_name(cur()->line); expect(";"); return n;
+        Node*n=nnew(N_GOTO); n->s=take_name(cur_line()); expect(";"); return n;
     }
     if(accept("return")){
         Node*n=nnew(N_RETURN);
@@ -5263,7 +5278,7 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
          * 此前报 "expect ';' got 'q'"，指向错误的位置。C 里"标识符 标识符"不可能是
          * 表达式语句，所以这里一定是把未知类型名当了表达式。 */
         cx_errorf("L%d: error: unknown type name '%s' (not a typedef name visible here;\n"
-                "  block-scope typedefs are not visible outside their block)\n",cur()->line,n->expr->s);
+                "  block-scope typedefs are not visible outside their block)\n",cur_line(),n->expr->s);
     }
     expect(";"); return n;
 }
@@ -5299,7 +5314,7 @@ static const char *fsem_tyname(Node *n, Type *tt, char *buf, int bsz){
 static void float_conv(int line, Node *fn, Type *fty, Node *tn, Type *tty){
     char a[40], b[40], msg[96];
     snprintf(msg,sizeof(msg),"%s -> %s",fsem_tyname(fn,fty,a,sizeof a),fsem_tyname(tn,tty,b,sizeof b));
-    float_guard(line,"conversion",msg,-1,NULL);                   /* TRV-TEMP-FLOAT-GUARD */
+    float_guard(loc_line(line),"conversion",msg,-1,NULL);                   /* TRV-TEMP-FLOAT-GUARD */
 }
 /* U3：窄化整数类型——eval_cast 对这些目标先做 mod 取模再返回，无法直接承载 FCVT，
  * "转换+窄化"组合留 U4。fsem 放行判据与 gen_init_at/eval_store 发射判据共用此口径。 */
@@ -5347,7 +5362,7 @@ static int float_conv_ok(Node *fn, Type *fty, Node *tn, Type *tty){
 }
 static void float_on(int line, const char *kind, const char *what, Type *t){
     char ex[48]; snprintf(ex,sizeof(ex)," on '%s'",float_name_of(t));
-    float_guard(line,kind,what,-1,ex);                            /* TRV-TEMP-FLOAT-GUARD */
+    float_guard(loc_line(line),kind,what,-1,ex);                            /* TRV-TEMP-FLOAT-GUARD */
 }
 static int is_float_arith_op(const char*op);   /* U2：定义在下游类型层，fsem 先行引用 */
 static int is_float_cmp_op(const char*op);     /* B4-a：关系比较算子，fsem 先行引用 */
@@ -5426,7 +5441,7 @@ static int fsem_call(Node *n, int line){
                     float_conv(line,arg,NULL,NULL,pa);
             } else if(!ft&&af>0){
                 /* 签名缺失：保留 ABI 守卫（C 要求原型一致，无法判定形参载体）。 */
-                float_guard(line,"argument","indirect call",-1," (function-pointer signatures are not modelled)");   /* TRV-TEMP-FLOAT-GUARD */
+                float_guard(loc_line(line),"argument","indirect call",-1," (function-pointer signatures are not modelled)");   /* TRV-TEMP-FLOAT-GUARD */
             }
             /* ft 已知但 pa=NULL：变参多出的实参，按 9-tryte 载体传递（与直接调用同口径） */
         }
@@ -5698,7 +5713,7 @@ static Node* parse_block(void){
     expect("{"); Node*n=nnew(N_BLOCK); int cap=0;
     sym_open();                                    /* 解析期作用域：块内声明出块即不可见（B7：统一表本层基线） */
     while(!at("}")&&!atk(TK_EOF)){
-        int ln=cur()->line;
+        int ln=cur_line();
         int e0=CX.err_cnt;
         n->lx->items=grow(n->lx->items,&cap,n->lx->nitems,sizeof(Node*));
         n->lx->items[n->lx->nitems++]=parse_stmt_rc();
@@ -5871,7 +5886,7 @@ static int align_effective(const char*name,int align,int natural,int line){
  * 宽度上限 64——与 tri-tcc 第二列同口径（>64 的 _BitInt/_BinBig 出主线，ADR-43）。
  * 类型由 type_bitint 按宽度构造，类型串（"_BitInt(N)" / "unsigned _BitInt(N)"）由它打印。 */
 static int bitint_spec(int uns){
-    int ln=cur()->line;
+    int ln=cur_line();
     expect("(");
     Node*e=parse_expr(); tri_wide v=0;
     if(!const_eval(e,&v)){
@@ -5913,7 +5928,7 @@ static int ty_align_of(Type *adt){
  * 常量表达式（它们也是关键字），必须排除。值须为正（否则诚实拒绝）。 */
 static int const_eval(Node*n, tri_wide*out);
 static int alignas_arg(void){
-    int ln=cur()->line;
+    int ln=cur_line();
     int a=0;
     expect("(");
     if(((atk(TK_KW)&&!at("sizeof")&&!at("_Alignof"))
@@ -6038,12 +6053,12 @@ static void struct_def_semi(const char*name){
     /* 标签先登记（体内自引用指针可见）；布局挂在唯一名 uname 上：块作用域的
      * `struct S { … }` 遮蔽文件作用域的 struct S，两者类型串不同（"struct S@n"） */
     if(name&&*name&&strncmp(name,"__anon",6)){
-        tg=tag_declare(name,isu?1:0,cur()->line,1); sd.name=strdup(tag_uname(tg)); }
+        tg=tag_declare(name,isu?1:0,cur_line(),1); sd.name=strdup(tag_uname(tg)); }
     else sd.name=strdup(name);              /* 匿名：__anonN 本身已唯一，不进标签表 */
     expect("{");
     int pos=0, maxaln=9;                                /* 成员对齐最大值（__tint2=4 档时 4） */
     while(!at("}")){
-        int mln=cur()->line, m0=LEX.IPOS;   /* S4：整轮没吃记号（文件尾/失步）即停 */
+        int mln=cur_line(), m0=LEX.IPOS;   /* S4：整轮没吃记号（文件尾/失步）即停 */
         Type *mty_adt=NULL, *mty_ldt=NULL;   /* 成员说明符的语义类型 / 布局类型（M2-3a B1 / M2-3b C1） */
         int mty_nstars=0;                /* 类型名之后吸收的星号个数（首声明符的 '*' 已并入 mty） */
         char mbase[256];
@@ -6147,7 +6162,7 @@ static void struct_def_semi(const char*name){
                 }
                 mbl=dcl_arr_base(mbase_ldt,stars);
             }
-            mn=take_name(cur()->line);
+            mn=take_name(cur_line());
             if(at(":")){                    /* 位域：命名成员形态 */
                 cx_errorf("L%d: error: bit-fields are not supported on TriRV (struct members are 9-tryte slots;"
                         " ADR-43) — use an int or _BitInt(N) member\n",mln); take(); (void)parse_assign();
@@ -6175,7 +6190,7 @@ member_reg:
                （malloc(sizeof(struct F)+n*elem)）。此前 ty_bytes("int[]") 直接炸在
                "object size exceeds limit"。 */
             if(is_flex_array(gadt)){                 /* M3-3b B4-a：语义判定（原：首维 [] 且尾非 '*'） */
-                int fln=cur()->line;
+                int fln=cur_line();
                 if(isu){
                     cx_errorf("L%d: error: flexible array member '%s' in a union\n",fln,mn?mn:"?");
                 }
@@ -7370,7 +7385,7 @@ static void top_obj_commit(Node *decl,int decl_ln,int galign,int gconstexpr,int 
           if(ibad){
             char *ib=ty_print(ibad);
             cx_errorf("L%d: error: variable '%s' has incomplete type '%s'\n",
-                    cur()->line,decl->dx->dnames[i],ib?ib:"?"); free(ib);
+                    cur_line(),decl->dx->dnames[i],ib?ib:"?"); free(ib);
           } }
         int gfill=0;                              /* 回填后的首维元素数（0 = 没有回填） */
         if(gadt&&type_kind(gadt)==TY_ARRAY){
@@ -7434,7 +7449,7 @@ static void parse_program(void){
         tok_release();                           /* 1b-1-release：上一顶层声明已消费的段可回收 */
         if(getenv("TRV_TOP")) fprintf(stderr,"[top] '%s' kind=%d\n",cur()->s,cur()->kind);
         skip_attr();                         /* [[noreturn]] void f(…) / [[deprecated]] int x; */
-        if(at("_Static_assert")||at("static_assert")){ int ln=cur()->line; take(); parse_static_assert(ln); continue; }
+        if(at("_Static_assert")||at("static_assert")){ int ln=cur_line(); take(); parse_static_assert(ln); continue; }
         if(at("typedef")){
             take();
             if(getenv("TRV_TOP")) fprintf(stderr,"[typedef] cur='%s' IPOS=%d\n",cur()->s,LEX.IPOS);
@@ -7455,7 +7470,7 @@ static void parse_program(void){
                 /* 出错即离开：错误已报，记号停在出错处，交给 parse_program 循环头同步到声明边界 */
                 if(!decl_parse_dcl(db,db_l,0,0,&tddi)) break;
                 if(!strcmp(tdfirst?tdreal:tdbase,"auto")){
-                    cx_errorf("L%d: error: 'auto' cannot be used in a typedef\n",cur()->line);
+                    cx_errorf("L%d: error: 'auto' cannot be used in a typedef\n",cur_line());
                 }
                 if(!accept(",")){
                     expect(";");
@@ -7489,7 +7504,7 @@ static void parse_program(void){
         int galign=SYM.LAST_TYPE_ALIGN;
         int gconstexpr=SYM.LAST_TYPE_CONSTEXPR;   /* C23 constexpr（文件作用域对象） */
         if(is_auto_t(ret_adt)){
-            cx_errorf("L%d: error: 'auto' is not allowed at file scope (C23 6.9.2p1)\n",cur()->line);
+            cx_errorf("L%d: error: 'auto' is not allowed at file scope (C23 6.9.2p1)\n",cur_line());
         }
         if(at(";")&&SYM.LAST_TYPE_TAGGED&&!ty_has_ptr(ret_adt)&&!(ret_adt&&type_kind(ret_adt)==TY_ARRAY)){   /* M3-3b B4-a：语义判定 */
             /* 纯类型声明（无声明符）：struct S; / union U;——此前落进对象声明路径，
@@ -7513,7 +7528,7 @@ static void parse_program(void){
                形参表交给下面的常规路径登记——此前整个声明符靠字面匹配，参数表被跳过、f 成了无形参函数
                （函数体用到形参即报未声明）。__libc_start_main 即此形态。 */
             take(); expect("*");
-            gname_gram=take_name(cur()->line);
+            gname_gram=take_name(cur_line());
             expect(")");
             gvia=1;
         } else if(at_complex_declarator()||(ret_adt&&type_kind(ret_adt)==TY_FUNC&&!fn_alias_direct())){
@@ -7534,7 +7549,7 @@ static void parse_program(void){
             gobj_adt=gdi.type;                  /* 空首维的回填在收尾处（只换最外层的长度） */
             gvia=1;
         }
-        char*name=gvia?gname_gram:take_name(cur()->line);
+        char*name=gvia?gname_gram:take_name(cur_line());
         skip_attr();
         /* 全局声明：type name ; / type name = init ; / type name[N] ... ;
          * type name, name2 ;   （函数则下一个 token 是 "("） */
@@ -7544,7 +7559,7 @@ static void parse_program(void){
             char*base_ty=strdup(ret);
             char gbase[256]; memcpy(gbase,ret_spec_base,sizeof(gbase));
             int gfirst=1, gpend=0;
-            int decl_ln=cur()->line;         /* 声明首行（全局初值的语义诊断用） */
+            int decl_ln=cur_line();         /* 声明首行（全局初值的语义诊断用） */
             /* 栈上的临时声明容器（k 为 0 即 N_NUM，只借 dx 的平行数组用）：负载也在栈上 */
             NodeDeclExt dext={0}; Node dmy={0}; Node*decl=&dmy; decl->dx=&dext;
             decl_container_init(decl);
@@ -7634,7 +7649,7 @@ static void parse_program(void){
                     if(!decl_parse_dcl(gbase_adt,gbase_ldt,0,0,&gdi2)) break;  /* 已报错：停在原地，由 expect(";") 收尾 */
                     if(gdi2.fty){
                         cx_errorf("L%d: error: function '%s' has no parameter list written after its name\n",
-                                  cur()->line,gdi2.name?gdi2.name:"?");
+                                  cur_line(),gdi2.name?gdi2.name:"?");
                         break;
                     }
                     gty_gram=gdi2.lty; gn=(char*)gdi2.name;
@@ -7642,7 +7657,7 @@ static void parse_program(void){
                 } else {
                     gpend=0; while(accept("*")) gpend++;
                     while(accept_qual()){ }               /* int a, * restrict b; */
-                    gn=take_name(cur()->line);                   /* 下一声明的名字 */
+                    gn=take_name(cur_line());                   /* 下一声明的名字 */
                     gadt_cur=NULL;
                 }
             }
@@ -7707,7 +7722,7 @@ top_fn_begin:                           /* DEF-DECL-MIX-01：混写的函数定�
                         if(!decl_parse_dcl(padt,pldt,pabs,1,&pdi)){ decl_skip_param(); continue; }
                         if(pdi.fty){
                             cx_errorf("L%d: error: parameter '%s' is declared as a function type\n",
-                                      cur()->line,pdi.name?pdi.name:"?");
+                                      cur_line(),pdi.name?pdi.name:"?");
                             decl_skip_param(); continue;
                         }
                         if(pabs){
@@ -7731,7 +7746,7 @@ top_fn_begin:                           /* DEF-DECL-MIX-01：混写的函数定�
                         /* 指向数组的指针形参 (*p)[m][k]：括号后没有函数后缀，运行期维度走 VMT（P3）。 */
                         take();                          /* ( */
                         expect("*");
-                        char*pn=take_name(cur()->line);               /* 名字 */
+                        char*pn=take_name(cur_line());               /* 名字 */
                         expect(")");                     /* ) */
                         char pdims[128]="";
                         char *pbase=strdup(pt);
@@ -7787,7 +7802,7 @@ top_fn_begin:                           /* DEF-DECL-MIX-01：混写的函数定�
                         snprintf(anbuf,sizeof(anbuf),"_p%d",f->fx->nparams);
                         pn=strdup(anbuf);
                     } else {
-                        pn=take_name(cur()->line);
+                        pn=take_name(cur_line());
                     }
                     /* 数组形参退化指针 */
                     pt=param_array_decay(f,pt,padt,pldt,&psem);
@@ -20727,9 +20742,13 @@ static tri_uw trv_dec_to_tf45(const char *s,int len){
     return (tri_uw)out.hi*trv_pow2w(64)+(tri_uw)out.lo;
 }
 /* B4.5-0′：字面量转换出内部错——响亮失败。正常输入到不了；到了就是内核缺陷，不得静默。 */
-static void fparse_diag(int line,const char *lit,int len){
-    cx_errorf("L%d: error: floating constant '%.*s' cannot be converted to TF45"
-              " (trirv_declit internal error %d)\n",line,len,lit,trv_fparse_err);
+static void fparse_diag(SourceLoc loc,const char *lit,int len){
+    if(loc_has_col(loc))
+        cx_errorf("L%d:%d: error: floating constant '%.*s' cannot be converted to TF45"
+                  " (trirv_declit internal error %d)\n",loc.line,loc.col,len,lit,trv_fparse_err);
+    else
+        cx_errorf("L%d: error: floating constant '%.*s' cannot be converted to TF45"
+                  " (trirv_declit internal error %d)\n",loc.line,len,lit,trv_fparse_err);
 }
 
 /* TRV_FPARSE_SELFTEST=1：十进制文本经 trv_dec_to_tf45 与精确判据 tests/_tf45_dec.py 的固化期望

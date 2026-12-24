@@ -508,7 +508,7 @@ def main():
     # ---- D 能红自证 ----
     # D1 关掉语义检查（字面量拦截保留）：负例泄漏，用户两例重新「编得过 + 静默 exit 0」。
     m1 = build_mutant(d, "nosem", [
-        (r'(static void float_guard\(int line, const char \*kind, const char \*name, int namelen, const char \*extra\)\{)',
+        (r'(static void float_guard\(SourceLoc loc, const char \*kind, const char \*name, int namelen, const char \*extra\)\{)',
          r'\1 if(strcmp(kind,"literal")) return;'),
     ])
     if m1:

@@ -228,7 +228,7 @@ def main():
 
     # --red 变异自证：抽掉解析期显式拒绝 → 21 个形态必须全部转红
     if "--red" in sys.argv:
-        diag_line = r'fprintf(stderr,"L%d: UNSUPPORTED: _Complex 不支持（W4.1d A1 显式拒绝；P5 复数子集已撤）\n",cur()->line);'
+        diag_line = r'fprintf(stderr,"L%d: UNSUPPORTED: _Complex 不支持（W4.1d A1 显式拒绝；P5 复数子集已撤）\n",cur_line());'
         mutants = [
             ("M1 删掉拒绝诊断（只剩 exit(2)、无标记）", text.replace(diag_line, "(void)cur;")),
             ("M2 抽掉三处 cx_reject_complex() 调用点", text.replace("cx_reject_complex();", "")),

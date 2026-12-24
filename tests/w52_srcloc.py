@@ -47,6 +47,17 @@ def source_problems(text):
         bad.append("tok_push 未写紧凑列槽（TK_STR/其余两分支）")
     if 'tok[%d]=L%d:%d' not in text:
         bad.append("tok_context 未输出行列")
+    # W5.2-2a（B1）：诊断点改走 tok_srcloc()+cur_line()；float_guard/fparse_diag 接 SourceLoc；
+    if "cur()->line" in text:
+        bad.append("仍有 cur()->line 直读（应走 tok_srcloc/cur_line）")
+    if "static int tok_line(Token*t){ SourceLoc l; tok_srcloc(t,&l); return l.line; }" not in text:
+        bad.append("缺 tok_line SourceLoc 桥")
+    if "static int cur_line(void){ return tok_line(cur()); }" not in text:
+        bad.append("缺 cur_line SourceLoc 桥")
+    if "static void float_guard(SourceLoc loc," not in text or "static void fparse_diag(SourceLoc loc," not in text:
+        bad.append("float_guard/fparse_diag 未接 SourceLoc")
+    if "static int diag_col_on(void){" not in text or "static int loc_has_col(SourceLoc loc){" not in text:
+        bad.append("缺 SourceLoc 默认/列开关 loc_has_col")
     return bad
 
 
@@ -140,6 +151,19 @@ def main():
     rc, err = run_shape(cc, d, "default", SHAPES[0][1], [], False)
     check("B 默认无 TRV_CTX 不输出 tok 上下文（诊断文本不变）",
           rc != 0 and "L4: expect ')'" in err and "tok[" not in err and "=L" not in err, err[-300:])
+
+    # W5.2-2a：SourceLoc 统一诊断入口 + 默认/列开关隔离（float_guard 词法 hex 字面量）
+    hexsrc = ("int main(void)\n{\n    double x = 0x1p3;\n    return 0;\n}\n")
+    rc0, err0 = run_shape(cc, d, "diagcol_off", hexsrc, [], False)
+    check("B W5.2-2a 默认诊断保持 L%d（不加列）",
+          rc0 != 0 and "L3: error: floating-point literal '0x1p3'" in err0 and "L3:16:" not in err0, err0[-300:])
+    os.environ["TRV_DIAG_COL"] = "1"
+    try:
+        rc1, err1 = run_shape(cc, d, "diagcol_on", hexsrc, [], False)
+    finally:
+        os.environ.pop("TRV_DIAG_COL", None)
+    check("B W5.2-2a TRV_DIAG_COL=1 输出精确 L3:16",
+          rc1 != 0 and "L3:16: error: floating-point literal '0x1p3'" in err1, err1[-300:])
 
     if "--red" in sys.argv:
         m1 = text.replace("        LEX.LEXCOL=(int)(p-LEX.LINESTART)+1;\n", "", 1)

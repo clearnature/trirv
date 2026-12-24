@@ -381,7 +381,7 @@ def audit(T):
         q = cc.find("t.s=TRV_FLT_MARK", p)
         if 0 < q < p + 400 and "if(trv_fparse_err){" in cc[p:q] and "fparse_diag(" in cc[p:q] and "TK_ERR" in cc[p:q]:
             guarded += 1
-    diag = block(cck, "staticvoidfparse_diag(intline,constchar*lit,intlen){")
+    diag = block(cck, "staticvoidfparse_diag(SourceLocloc,constchar*lit,intlen){")
     add("S8", "S8d 内部错响亮：词法两处调用点失败即报错并压 TK_ERR；诊断走 cx_errorf；白盒钩子 TRV_FPARSE_IN 在 main",
         len(calls) == 2 and guarded == 2 and "cx_errorf(" in diag and 'getenv("TRV_FPARSE_IN")' in (T.get("cc") or ""),
         "调用点 %d 处、带失败分支 %d 处" % (len(calls), guarded))

@@ -151,7 +151,7 @@ def audit_text(src):
     emit("1 两处解封点均置 LEX.FLOAT_SEEN=1", nc.count("LEX.FLOAT_SEEN=1") >= 2)
     # 3. D4 拦截点：hex 仍拒（词法 float_guard literal 一处）
     emit("1 hex 字面量仍走词法拒绝（U3 前）",
-         'float_guard(LEX.LEXLINE,"literal"' in nc)
+         'float_guard(lex_loc(),"literal"' in nc)
 
 
 def red_selfcheck(base):
@@ -168,7 +168,7 @@ def red_selfcheck(base):
         ("删一处 FLOAT_SEEN", "LEX.FLOAT_SEEN=1;", "LEX.FLOAT_SEEN=0;", "两处解封点均置 LEX.FLOAT_SEEN", "cc"),
         ("引入 binary64 标识符", "static tri_uw trv_dec_to_tf45(const char *s,int len){",
          "static tri_uw trv_dec_to_tf45(const char *s,int len){ int binary64_bridge=0;", "无 binary64", "cc"),
-        ("恢复 hex 字面量放行", 'if(base==16){ float_guard(LEX.LEXLINE,"literal",num_start,(int)(g-num_start),NULL);',
+        ("恢复 hex 字面量放行", 'if(base==16){ float_guard(lex_loc(),"literal",num_start,(int)(g-num_start),NULL);',
          'if(0){', "hex 字面量仍走词法拒绝", "cc"),
     ]
     for spec in specs:
