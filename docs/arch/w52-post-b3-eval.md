@@ -17,6 +17,11 @@
 - **能否拆**：**能，且建议拆**。`chain-1500` 的 host 编译（0.14s）、`chain10000`/`paren10000` 双侧拒绝（~2s）、cap 边界、栈陷阱、blocks 已覆盖 fast 的浅层判定；guest `chain-1500` 字节恒等是唯一重子例，可移入 slow/full（或独立 `cc_deep_heavy.py`，由 Tier 2/里程碑跑）。
   - 预期：`cc_deep` 套件 192s→约 6s；fast 总墙钟节省约 **80–100s**（4 worker 下不是 190s 全墙，因其余套件并行填位；需实测确认）；fast 套件数不变或 +1（移出脚本登记 slow）。
   - 风险：guest 端 1500 深链栈安全字节恒等不再是 fast 每提交覆盖，只在里程碑/pre-push 全量覆盖；在 `cc_deep.py` 注释/登记中写清，禁止静默丢（列入 `run_all_tests.py` slow=True 而非删除）。
+- **T1 落地实测（2026-12-24，提交 `917b51f`，未改 `cc/cc.c`）**：
+  - `tests/cc_deep.py`：fast 侧 `chain-1500` 改 `chain_host_only`（只验 host 编译 63,073 B）；仍 12 项，**12/0，4.31s**（原 192.26s）。
+  - 新增 `tests/cc_deep_heavy.py`（`run_all_tests.py` 登记 `slow=True`；full 282→**305** 套，fast 仍 **282** 套）：S 保留检查 + B guest stage1 恒等 63,073 B，**2/0，197.03s**（`--red` 3/0）。
+  - 提交钩子 `.githooks/pre-commit --fast`：**282 套 466.1s 全绿**（PASS 282 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0；日志 `tmp/w52_probe/t1_commit.log`）；较 B3-1 `531.9s` **省 65.8s（−12.4%）**。低于 80–100s 预估：重子例移出后墙钟由其他并行 VM/宿主套件长尾决定。
+  - 门禁面照旧：`cc/cc.c` sha16 `5a4e237699e47fd1`、heap **14,106,636 = 28.064%**、`diffid`、golden、`BASE-A2` 350/353 均沿用 B3-1；全量 305 套留里程碑/pre-push。
 
 ## 2. M4-1a（host/guest 字节恒等矩阵，0.5–1.5 天）何时插队
 

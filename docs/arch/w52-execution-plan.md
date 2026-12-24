@@ -1,6 +1,6 @@
 # W5.2 执行计划与检查点收口（2026-12-24）
 
-状态：**W5.2 首片已落地并推送（`701cb39` / 回填 `05c0d91`，heap 27.950%）；阶段 A 检查点收口完成（9 笔已推、全量 302/302、C2 已补）；B0 + B1/W5.2-2a + B2/W5.2-2b 已落地（B1 `5a0d928`，fast 280/0 519.6s；B2 `13d2b7f`，fast 281/0 509.8s）；C1 M4-1 cc_host 只读评估完成（见 m4-1-cc-host-eval.md）；B3 源映射设计冻结（w52-sourcemap-design.md），B3-1 cc 侧 SourceMap 已落地（`5d6152a`，fast 282/0 531.9s）；B3 后两项评估已交（w52-post-b3-eval.md）；B4 待做，W5.3 未开始**。
+状态：**W5.2 首片已落地并推送（`701cb39` / 回填 `05c0d91`，heap 27.950%）；阶段 A 检查点收口完成（9 笔已推、全量 302/302、C2 已补）；B0 + B1/W5.2-2a + B2/W5.2-2b + B3-1 已落地（B3-1 `5d6152a`；B3 后评估 `w52-post-b3-eval.md`）；T1 cc_deep 拆分已落地（`917b51f`，fast 282/0 **466.1s**，slow `cc_deep_heavy` 2/0 197.0s，full **305** 套；未改 cc.c）；T2 M4-1a host/guest 矩阵待做；B4 待做，W5.3 未开始**。
 依据：[架构蓝图 §5/§7](architecture-blueprint-2026-12-24.md)、[`w52-srcloc-slice1.md`](w52-srcloc-slice1.md)、[`docs/hard-gates.md`](../hard-gates.md) 与用户 2026-12-24 执行计划。
 
 ## 0. 蓝图与口径核对
@@ -30,6 +30,7 @@
 | B1 / W5.2-2a | `cc/cc.c` 诊断点 `cur()->line` 等迁到 `tok_srcloc()` 行列；`cx_errorf`/`float_guard`/`fparse_diag` 统一 `SourceLoc` 入口；默认诊断格式用开关隔离 | **已落地**（[`w52-diag-loc-slice2.md`](w52-diag-loc-slice2.md)）：净 +19 行（≤50）；`w52_srcloc` 8/0（--red 11/0）；`diffid` 成立；heap **14,094,153 = 28.039%**（+0.089 点，<33）；BASE-A2 350/353；fast 280/0 519.6s（提交 5a0d928）。`lex_error` 归 B2（C++ `Tok` 补列后） |
 | B2 / W5.2-2b | `cpp/c` 的 `Tok{kind,val,line}` 补列（或旁路位置表）与 `lex_error` 行列接口 | **已落地**（[`w52-cpp-loc-slice3.md`](w52-cpp-loc-slice3.md)）：`Tok`/`PTok` 补 col、`line_start`/tcol、`lex_error` (line,col) 与 TRV_DIAG_COL；冻结 snapshot 144/0 不变；新锁 `w52_cpp_loc` 7/0（--red 10/0）；`diffid` 成立；heap 28.039% 同 B1（cc.c 未变）；`hir_general_c` 重冻 237/0（1 源 + 10 头布局产物变）；fast 281/0 509.8s（提交 13d2b7f） |
 | B3 / W5.2-3 | 预处理源位置：宏展开前后映射、include 栈、`#line`/`__LINE__`/`__FILE__`、pp 错误位置；cc pp 与 `cpp/c` 输入路径共用表示 | 设计冻结：[`w52-sourcemap-design.md`](w52-sourcemap-design.md)；**B3-1 已落地**（[`w52-sourcemap-slice4.md`](w52-sourcemap-slice4.md)）：cc 侧紧凑 SourceMap（include/parent/depth、#line、宏跨行起始行、TRV_DIAG_COL/TRV_CTX 可见、默认零分配）；`w52_sourcemap` 7/0（--red 10/0）；diffid 成立；heap 14,106,636=28.064%；golden 仅 cc.c 重冻；fast 282/0 531.9s（提交 5d6152a）；Token/cpp 未动 |
+| T1（门禁提速，非 B 片） | `cc_deep` 重子例拆分：`chain-1500` fast 只 host 编译；guest stage1 字节恒等移 slow/full `cc_deep_heavy.py`（不删除） | **已落地**（提交 `917b51f`；[`w52-post-b3-eval.md`](w52-post-b3-eval.md) §1）：`cc_deep` 12/0 **4.31s**（原 192.26s）；`cc_deep_heavy` 2/0 **197.03s**（`--red` 3/0）；fast 282/0 **466.1s**（较 531.9s **−65.8s / −12.4%**）；full 305 套；未改 cc.c/heap/diffid/BASE-A2 |
 | B4 / W5.2-4 | 共享词法内核：关键字/运算符表、数字后缀、字符/字符串转义（`lex_escape` 口径）、EOF/非法字符/宽字符拒绝；`cc` 45-tryte Token 段与 `cpp/c/cpp_lexer` 经适配层共享内核 | **不破 W5.1 Token 布局（45 tryte/5 槽）、4,096 段锁**；不新增 Token 字段致堆跳变 |
 | B5 / W5.2-5 | 统一诊断层：级别/诊断码/类别、错误上限与级联抑制、可选源码片段；C 与 C++ 共用输出核心；宿主/VM 一致 | 诊断文本快照锁；`cc_multi_error` 等回归；默认输出变更须单独裁决 |
 | B6 / W5.2-6 | 收口去重：双语 parity 成立后退役重复旧词法/诊断路径；全量双语回归 + `hir_dual`/`cpp_ir_dual` + `diffid` + L3 + `std_lock` + 全量门禁 | 不改 HIR；不宣称 W5.2 完成直到 B6 过 |
@@ -58,5 +59,5 @@
 - 慢验证未跑：L3 hermetic（默认关，`TRV_L3_HERMETIC=1`）；Phase Arena C2（A1 本轮补跑）；B-6 未启动。
 - `cc_ftruth.py --red` S1（legacy `gen_brfalse`）在默认 IR 路径不触发 e2e 红，已按结构变异锁登记；`BASE-A2` 350/353 余 3 格，新代码禁增原始指针强转。
 - 不推送点：除阶段 A3 明确授权的 9 笔外，任何新提交要推送须再获用户指示。
-- **B3 后两项评估已交**（[`w52-post-b3-eval.md`](w52-post-b3-eval.md)）：① `cc_deep` 192.26s 剖面中 190.39s 是单个 guest `stage1` 编译 `chain1500.c`（其余 19 个子进程 ~5.8s）→ 建议 `chain-1500` guest 恒等移入 slow/full（套件 192s→~6s，fast 墙钟约省 80–100s，需实测）；② M4-1a host/guest 字节矩阵（0.5–1.5 天）建议在 `cc_deep` 拆分后、B4/B5 前插队。
-- **待办备忘**：W5.2-5 统一诊断层把 `cpp/c/cpp_lexer.c` 的 `getenv("TRV_DIAG_COL")` 上移为 driver 传入标志，消除词法内核对 libc getenv 的直接依赖；B3 推送前复跑 `selfhost_l3`（上次通过停在 05c0d91）+ 全量 303/304 套一次。
+- **B3 后两项评估已交**（[`w52-post-b3-eval.md`](w52-post-b3-eval.md)）：① `cc_deep` 192.26s 剖面中 190.39s 是单个 guest `stage1` 编译 `chain1500.c`（其余 19 个子进程 ~5.8s）→ 已由 T1 拆移 slow/full（提交 `917b51f`；实测 fast 282/0 466.1s，较 531.9s 省 65.8s；slow 2/0 197.0s；见该页 §1 落地段）；② M4-1a host/guest 字节恒等矩阵（0.5–1.5 天）为下一步 T2，在 B4/B5 前插队。
+- **待办备忘**：W5.2-5 统一诊断层把 `cpp/c/cpp_lexer.c` 的 `getenv("TRV_DIAG_COL")` 上移为 driver 传入标志，消除词法内核对 libc getenv 的直接依赖；B3 推送前复跑 `selfhost_l3`（上次通过停在 05c0d91）+ 全量 305 套一次。
