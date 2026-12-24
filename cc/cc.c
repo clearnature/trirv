@@ -521,14 +521,18 @@ static const char* regname(int r){
 #include "wide.h"
 
 typedef enum { TK_EOF,TK_ID,TK_NUM,TK_STR,TK_KW,TK_OP,TK_ERR } TokKind;   /* TK_ERR：词法层已报错的字面量（S4） */
+/* W5.2 首片：诊断/词法统一用 SourceLoc（1 起始行、物理行内字节列）。Token 仍锁
+ * 45 tryte（5×9 槽，W5.1 token 段锁）：行号留 Token.line，列号复用该 kind 的死槽
+ * （TK_STR 用 numw，其余用 slen），只经 tok_srcloc() 读取。 */
+typedef struct { int line; int col; } SourceLoc;
 /* 枚举常量（B7-e）：enum 成员 → 编译期值，迁入统一表 SK_ENUMC——parse_type 注册、
  * parse_primary / named_const 查找；获得真块作用域（出块 sym_close 截断，反向扫描 =
  * 内层遮蔽外层）。原 LEX.ENUMC 平表（256 定容硬上限）退役。 */
 typedef struct {
     TokKind kind;
-    tri_wide numw;      /* TK_NUM 全 45-trit 精度 */
+    tri_wide numw;      /* TK_NUM 全 45-trit 精度；TK_STR 时存列号（SourceLoc 紧凑槽） */
     char *s;            /* TK_ID/TK_KW/TK_OP 文本, TK_STR 解码字节 */
-    int slen;           /* TK_STR 长度 */
+    int slen;           /* TK_STR 长度；其余 kind 存列号（SourceLoc 紧凑槽） */
     int line;           /* 源行号（0=未记，tok_push 用 LEXLINE 补） */
 } Token;
 /* ---- token 分段表（3a-1b-1；W5.1 按需流式）----
@@ -544,6 +548,8 @@ typedef struct LexState {
     int NTOK;
     int IPOS;
     int LEXLINE;
+    int LEXCOL;       /* W5.2 首片：当前 token 的 1 起始列号 */
+    const char *LINESTART; /* W5.2 首片：当前物理行首（列号=指针差+1） */
     int ANON_SEQ;
     char **STAB;
     unsigned STABC;
@@ -616,6 +622,7 @@ static int isidc(int c){ return isalnum(c)||c=='_'; }
 static void tok_push(Token t){
     int s, off;
     if(!t.line) t.line=LEX.LEXLINE;
+    if(t.kind==TK_STR) t.numw=(tri_wide)LEX.LEXCOL; else t.slen=LEX.LEXCOL;
     s=LEX.NTOK/TOK_SEG_SIZE; off=LEX.NTOK%TOK_SEG_SIZE;
     if(s>=TOK_SEG_MAX) tok_internal_fatal("token segment table exhausted");
     if(!LEX.SEG[s].tok){
@@ -1794,7 +1801,7 @@ static int lex_escape(const char **pp){
 }
 
 static void lex(const char*src){
-    LEX.P=src; LEX.LEX_DONE=0; LEX.LEXLINE=1; LEX.LEX_BAD=0; CX.err_bad=0;   /* 词法层按行记账：预处理层的错误不带到词法 */
+    LEX.P=src; LEX.LINESTART=src; LEX.LEXCOL=1; LEX.LEX_DONE=0; LEX.LEXLINE=1; LEX.LEX_BAD=0; CX.err_bad=0;   /* 词法层按行记账：预处理层的错误不带到词法 */
 #ifdef __TRIRV__
     LEX.LITLIM=TRI_UMAX;                     /* guest 的 3^45 会回绕，直接取全 trit 2 */
 #else
@@ -1808,10 +1815,10 @@ static void lex_more(int need){
     if(LEX.LEX_DONE) return;
     saved_bad=CX.err_bad; CX.err_bad=LEX.LEX_BAD;   /* W5.1：lexer 与 parser 共用 cx_errorf，但错误行状态各管各 */
     while((need<0||LEX.NTOK<need)&&*p){
-        if(*p=='\n'){ LEX.LEXLINE++; LEX.LEX_BAD=0; CX.err_bad=0; p++; continue; }   /* 每行报第一条，其余视为级联 */
+        if(*p=='\n'){ LEX.LEXLINE++; LEX.LEX_BAD=0; CX.err_bad=0; p++; LEX.LINESTART=p; continue; }   /* 每行报第一条，其余视为级联 */
         if(isspace((unsigned char)*p)){p++;continue;}
         if(p[0]=='/'&&p[1]=='/'){ while(*p&&*p!='\n')p++; continue; }
-        if(p[0]=='/'&&p[1]=='*'){ p+=2; while(*p&&!(p[0]=='*'&&p[1]=='/')){ if(*p=='\n')LEX.LEXLINE++; p++; }
+        if(p[0]=='/'&&p[1]=='*'){ p+=2; while(*p&&!(p[0]=='*'&&p[1]=='/')){ if(*p=='\n'){LEX.LEXLINE++; LEX.LINESTART=p+1;} p++; }
             if(!*p){ fprintf(stderr,"unterminated block comment\n"); exit(1); }  /* 0.1.1c F8b */
             p+=2; continue; }
         if(*p=='#'){                                        /* 行指令（2026-11-22 A6）：
@@ -1849,6 +1856,7 @@ static void lex_more(int need){
             while(*p&&*p!='\n')p++;
             continue;
         }
+        LEX.LEXCOL=(int)(p-LEX.LINESTART)+1;
         Token t={0};
         if(isdigit((unsigned char)*p)){
             /* 45-trit 字面量用 tri_wide 暂存，但每次乘加先按目标字值域做预检。
@@ -2009,7 +2017,8 @@ static void lex_more(int need){
     }
     LEX.P=p; LEX.LEX_BAD=CX.err_bad; CX.err_bad=saved_bad;
     if(!*p){
-        Token e={0}; e.kind=TK_EOF; e.s=""; tok_push(e);
+        Token e={0}; LEX.LEXCOL=(int)(p-LEX.LINESTART)+1;
+        e.kind=TK_EOF; e.s=""; tok_push(e);
         LEX.LEX_DONE=1;
     }
 }
@@ -2481,13 +2490,21 @@ static const char*tok_desc(void){
     if(t->kind==TK_EOF) return "end of file";
     return t->s?t->s:"?";
 }
+/* SourceLoc 读取口：行号取 Token.line，列号取该 kind 的紧凑槽（见 Token 注释）。 */
+static void tok_srcloc(Token*t, SourceLoc*out){
+    out->line=t->line;
+    out->col=t->kind==TK_STR?(int)t->numw:t->slen;
+}
 /* 报错时的 token 上下文（TRV_CTX=1 开启，默认关——不改变任何现有输出）：
  * "expect … got …" 只给一个 token，定位嵌套声明/表达式里的出错点全靠猜。 */
 static void tok_context(void){
     int i;
-    for(i=LEX.IPOS-12;i<LEX.IPOS;i++)
-        if(i>=0&&tok_at(i)->s) fprintf(stderr,"    tok[%d]=L%d '%s'\n",i,tok_at(i)->line,tok_at(i)->s);
-    fprintf(stderr,"    tok[%d]=L%d '%s'  <- here\n",LEX.IPOS,cur()->line,tok_desc());
+    for(i=LEX.IPOS-12;i<LEX.IPOS;i++){
+        Token*t=tok_at(i);
+        if(i>=0&&t->s){ SourceLoc loc; tok_srcloc(t,&loc); fprintf(stderr,"    tok[%d]=L%d:%d '%s'\n",i,loc.line,loc.col,t->s); }
+    }
+    { Token*t=cur(); SourceLoc loc; tok_srcloc(t,&loc);
+      fprintf(stderr,"    tok[%d]=L%d:%d '%s'  <- here\n",LEX.IPOS,loc.line,loc.col,tok_desc()); }
 }
 static Token* expect(const char*v){ if(!at(v)){ cx_errorf("L%d: expect '%s' got '%s'\n",cur()->line,v,tok_desc()); if(getenv("TRV_CTX")) tok_context(); return cur();} return take(); }
 static int accept(const char*v){

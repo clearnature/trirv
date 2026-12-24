@@ -377,6 +377,7 @@ SUITES = [
     ("selfhost_heap.py",    "自举堆峰值测量（插桩自编译 ~150s）", True, None),
     ("w41_streaming_memory.py", "W4.1 细块视图行为锁（判据 E：降低点之后 brk 增长 ≤ 3^13 = 1,594,323 tryte；峰值 ≤ 45.0% 容量；细块常量在位；插桩自编译 ~150s；红锁 d881811）", True, None),
     ("w51_token_stream.py", "W5.1 token 段内存治理锁（默认按需 lex：主机 2 万 token 输入 seg_live_peak ≤4 且 ≤5M tryte、与 TRV_LEX_EAGER 逐字节相同、TOK_SELFTEST 通过；--red 3 例）", False, None),
+    ("w52_srcloc.py", "W5.2 首片 SourceLoc 行列表示锁（Token 仍 45 tryte 紧凑列槽、lex 列追踪、TRV_CTX 行列精确输出、默认诊断不变；--red 3 变异）", False, None),
     ("w51b_postasm_reclaim.py", "W5.1b-3 postasm 内存治理锁（T1 PP 早释放 / T2 TVO 行+FBLOCKS 释放 / T3 slab 逐片归还 + pg_alloc 增量；多 slab 记录源与 -l TVO 导入行为；--red 5 变异）", False, None),
     ("w41b_hash_slabs.py", "W4.1b atom 哈希/名字表与标签序表细块视图锁（块长 729；helper/块下标/清理点/newlbl 复用 atom 名在位；拼接期无 atom 查找/重建公式/NATOM 重建；--red 9 变异）", False, None),
     ("w41c_offchk_lh.py", "W4.1c-1 只读安全细块锁：write_trv2 OFF_CHK 32 + 标签哈希负载 0.75（3/4）；--red 3 变异", False, None),
