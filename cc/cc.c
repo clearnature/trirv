@@ -8371,7 +8371,12 @@ static int rec_tsrc_selftest(void){
     return bad;
 }
 
-/* ---- atom 表：名字 <-> 稳定 id（W4.1b：哈希槽/名字表固定块视图，块长 729） ---- */
+/* ---- atom 表：名字 <-> 稳定 id（W4.1b：哈希槽/名字表固定块视图，块长 729） ----
+ * W4.1d（2026-12-24）步数悬崖修复：原 DJB2 + 线性探测在 80% 负载下形成主聚类，源码形状微变就让探测从
+ * 45.8 跳/次涨到 995 跳/次（自编译步数 V1 62.4 → de9b447 76.8 → PA-02 树 117.5e9；hops 11.3M→246.3M）。
+ * 改为 DJB2 + 双散列：步长 st = 1 + (h/cap)%(cap−1)，cap 一律取 ≤ 请求值的素数（atom_prev_prime）→
+ * st ∈ [1, cap−1] 与素数 cap 必互素、遍历全表，主聚类消失。id 仍按插入序分配、产物逐字节不变。
+ * 不用 ^ / & / | 做混合（本征逐 trit、标准锁 E 禁止）；块数不增、堆不多一字节。 */
 static unsigned atom_hash(const char*s){
     unsigned h=5381;
     while(*s) h=h*33u+(unsigned char)*s++;
@@ -8447,8 +8452,20 @@ static void atom_table_free(void){
     CG.ATOM_NAME=NULL; CG.NATOM=0; CG.CAPATOM=0;
     atom_hash_clear();
 }
+static int atom_is_prime(int n){
+    int d;
+    if(n<2) return 0;
+    for(d=2;d*d<=n;d++) if(n%d==0) return 0;
+    return 1;
+}
+static int atom_prev_prime(int n){
+    while(n>2&&!atom_is_prime(n)) n--;
+    return n<2?2:n;
+}
 static void atom_rehash(int cap){
-    int nb=(cap+ATOM_BLK_SLOTS-1)/ATOM_BLK_SLOTS;
+    int nb;
+    cap=atom_prev_prime(cap);            /* 素数容量：双散列步长 st∈[1,cap−1] 与之必互素（遍历全表） */
+    nb=(cap+ATOM_BLK_SLOTS-1)/ATOM_BLK_SLOTS;
     atom_hash_clear();
     CG.ATOM_H=malloc((size_t)nb*sizeof(*CG.ATOM_H));
     if(!CG.ATOM_H){ fprintf(stderr,"trirv_cc: out of memory（atom 表）\n"); exit(125); }
@@ -8460,8 +8477,8 @@ static void atom_rehash(int cap){
     }
     CG.ATOM_CAP=cap;
     for(int i=0;i<CG.NATOM;i++){
-        unsigned k=atom_hash(atom_name_of(i))%(unsigned)cap;
-        while(atom_h_get((int)k)) k=(k+1)%(unsigned)cap;
+        unsigned hh=atom_hash(atom_name_of(i)), st=1u+(hh/(unsigned)cap)%((unsigned)cap-1u), k=hh%(unsigned)cap;
+        while(atom_h_get((int)k)) k=(k+st)%(unsigned)cap;
         atom_h_put((int)k,i+1);
     }
 }
@@ -8477,11 +8494,11 @@ static void atom_name_grow(void){
 static int atom_intern(const char*s){
     if(!CG.ATOM_CAP) atom_rehash(CG.NATOM?CG.NATOM*4/3+1:6561);
     else if((CG.NATOM+1)*10>CG.ATOM_CAP*8) atom_rehash(CG.ATOM_CAP*3/2);
-    unsigned cap=(unsigned)CG.ATOM_CAP, k=atom_hash(s)%cap;
+    unsigned cap=(unsigned)CG.ATOM_CAP, hh=atom_hash(s), st=1u+(hh/cap)%(cap-1u), k=hh%cap;
     while(atom_h_get((int)k)){
         int id=atom_h_get((int)k)-1;
         if(!strcmp(atom_name_of(id),s)) return id;
-        k=(k+1)%cap;
+        k=(k+st)%cap;
     }
     if(CG.NATOM>=CG.CAPATOM) atom_name_grow();
     atom_ref_put(CG.NATOM, atom_name_add(s, (int)strlen(s)));
@@ -8490,11 +8507,11 @@ static int atom_intern(const char*s){
 }
 static int atom_lookup(const char*s){
     if(!CG.ATOM_CAP) return -1;
-    unsigned cap=(unsigned)CG.ATOM_CAP, k=atom_hash(s)%cap;
+    unsigned cap=(unsigned)CG.ATOM_CAP, hh=atom_hash(s), st=1u+(hh/cap)%(cap-1u), k=hh%cap;
     while(atom_h_get((int)k)){
         int id=atom_h_get((int)k)-1;
         if(!strcmp(atom_name_of(id),s)) return id;
-        k=(k+1)%cap;
+        k=(k+st)%cap;
     }
     return -1;
 }
@@ -22076,13 +22093,9 @@ int main(int argc,char**argv){
     cx_init();
     { int hm0 = hirl_flag_strip(&argc, argv, "--hir"); if(hm0) HIR_INPUT_MODE = 2; }
     { int hm = hirl_flag_strip(&argc, argv, "--hir"); (void)hm; }
-    /* W4.1d B-3 策略（2026-12-24 用户裁决）：Arena 毒化**默认开**（arena.c 模式变量初值 1；DEF-W41D-PA-02
-     * 修后开销 ~1.04×）。显式关只给开销比锁 / 排错二分 / 纯基准：宿主 TRV_ARENA_POISON=0，guest（VM 无环境
-     * 变量）--no-arena-poison；--arena-poison 仍接受（幂等，旧脚本兼容）。开了之后「池 reset 之后仍读旧指针」
-     * 一律读到 0xDD 而不是旧值。 */
+    /* W4.1d B-3：毒化默认开（arena.c 初值 1）；显式关 = TRV_ARENA_POISON=0（宿主）/ --no-arena-poison（guest）；--arena-poison 幂等 */
     { const char*ap=getenv("TRV_ARENA_POISON"); if(ap&&ap[0]=='0'&&ap[1]==0) arena_poison_enable(0); }
-    if(hirl_flag_strip(&argc, argv, "--no-arena-poison")) arena_poison_enable(0);
-    { int apf = hirl_flag_strip(&argc, argv, "--arena-poison"); (void)apf; }
+    { if(hirl_flag_strip(&argc, argv, "--no-arena-poison")) arena_poison_enable(0); (void)hirl_flag_strip(&argc, argv, "--arena-poison"); }
     { const char*st=getenv("TRV_REC_SELFTEST");          /* M3-3c A08 白盒探针 */
       if(st&&*st) return rec_tsrc_selftest()?90:0; }
     { const char*st=getenv("TRV_HIR_SELFTEST");          /* M3-3c A12/A13/A15 白盒探针：层 1 + 层 2 + 阶段判定 */
