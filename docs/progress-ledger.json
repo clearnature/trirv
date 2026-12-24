@@ -7140,6 +7140,29 @@
    ,
    "full_gate": {"when": "2026-12-24 12:23-12:49", "suites": 299, "pass": 299, "fail": 0, "xfail": 0, "xpass": 0, "timeout": 0, "miss": 0, "seconds": 1601.3, "log": "tmp/push-full-20261224-122356.log", "note": "pre-push 独占串行全量（B-1 EXCLUSIVE 通道）；合入前未另跑"},
    "push": {"remote": "origin/cpp-frontend", "from": "a470dd1", "to": "9789b19", "note": "pre-push 钩子唯一一次全量；W4.1d B 轨 + 门禁口径落文"}}
+  },
+  {
+   "batch": "W4.1d A 轨 DEF-ENUM-SHADOW-01（2026-12-24）：枚举常量被内层同名变量/形参遮蔽时静默错编 → is_enum_const_visible 过滤 parse_primary/named_const 两处查找（A-2 enum-VLA 的公共前置；diffid 中性）",
+   "commit": "本笔（cc/cc.c 可见性助手 + 两处查找 + tests/hir_enum_shadow.py + run_all_tests.py 注册 + 账本；A-2 红锁与计划沿 rebase 后 ebb8e1f/bb80ca7）",
+   "src_sha256_16": "5cefe7f7fad80c09",
+   "lines": 22604,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14184675,
+   "heap_note": "官方堆 14,184,675（28.22%）；上一树（5b45663@9789b19）14,206,347 → −21,672（源码 +12 行的形状台阶）。新红锁 tests/hir_enum_shadow.py 8 形态三列：旧编译器 2 PASS / 7 FAIL（local 3→4、param 6→8、plus 13→14、nested 2→4、after_block 13→8、数组维 4→5、mixed 6→9）→ 9/0，--red 两变异 4/0。diffid 成立（53 输入，对象 52 同/0 异，链接 4 同/0 异，ASan 0）；hir_dual 1144/0、cpp_ir_dual 2100/0；L3 固定点 PASS（~570s）。A-1 重测（lh 0.75→0.70 what-if，同树）：14,245,542 vs 14,206,347（+39,195）→ 不降就弃，不改。",
+   "decision": "① DEF-ENUM-SHADOW-01 独立缺陷批先行（标准依据：枚举常量是普通标识符 C11 6.2.3 p441；内层遮蔽外层 6.2.1 p8–9）；② A-1 重测不降（+39,195）按裁决弃；③ 下一步 A-2 enum-VLA（is_vla_decl_ahead 最窄规则 + diffid 基线迁移 2 输入）。",
+   "a1_remeasure": {
+    "variant_lh070_peak": 14245542,
+    "current_peak": 14206347,
+    "delta": 39195,
+    "decision": "discard"
+   },
+   "shadow_lock": "9/0 (red 2/7), --red 4/0"
   }
  ]
 }

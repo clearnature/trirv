@@ -2712,6 +2712,17 @@ static SymEnt *sym_put(const char *name,int kind){
         return e; }
 }
 /* 时间序反向扫描：最内层/最新登记先命中（与各原平表的反向扫描同序）。 */
+/* DEF-ENUM-SHADOW-01 修复（W4.1d A 轨）：名字在当前作用域栈里是不是可见的枚举常量。
+   普通标识符命名空间从栈顶往下（SE 时间序，sym_close 已截断封闭作用域）第一个同名的非标签条目即
+   可见者：它是 SK_ENUMC 才算枚举常量——被内层同名变量/形参/typedef/constexpr 遮蔽时返回 0。 */
+static int is_enum_const_visible(const char *name){
+    int i;
+    for(i=SYM.NSE-1;i>=0;i--){
+        int k=SYM.SE[i].kind;
+        if(k!=SK_TAG&&!strcmp(SYM.SE[i].name,name)) return k==SK_ENUMC;
+    }
+    return 0;
+}
 static SymEnt *sym_find_top(const char *name,int kind){
     int i;
     for(i=SYM.NSE-1;i>=0;i--) if(SYM.SE[i].kind==kind&&!strcmp(SYM.SE[i].name,name)) return &SYM.SE[i];
@@ -2745,7 +2756,8 @@ static int cexpr_find(const char*name, tri_wide*out){
 static int named_const(const char*name, tri_wide*out){
     if(!name) return 0;
     if(cexpr_find(name,out)) return 1;
-    { SymEnt*e=sym_find_top(name,SK_ENUMC); if(e){ *out=e->val; return 1; } }
+    { SymEnt*e=is_enum_const_visible(name)?sym_find_top(name,SK_ENUMC):NULL;   /* DEF-ENUM-SHADOW-01：被内层同名变量遮蔽时不可见 */
+      if(e){ *out=e->val; return 1; } }
     return 0;
 }
 static const char* tag_kind_str(int k){ return k==1?"union":k==2?"enum":"struct"; }
@@ -3402,7 +3414,7 @@ static Node* parse_primary(void){
             return n;
         }
         /* 枚举常量查找：TK_ID → N_NUM（编译期值替换；B7-e 起块作用域，内层遮蔽外层） */
-        { SymEnt*ee = sym_find_top(name,SK_ENUMC);
+        { SymEnt*ee = is_enum_const_visible(name)?sym_find_top(name,SK_ENUMC):NULL;   /* DEF-ENUM-SHADOW-01：被内层同名变量遮蔽时不可见 */
           if (ee) {
               Node*n = nnew(N_NUM);
               n->numw = ee->val;
