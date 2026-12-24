@@ -5,7 +5,7 @@
 #include "cpp_ast.h"
 #include "cpp_lexer.h"
 
-typedef struct { const char *kind; char *val; int line; } PTok;
+typedef Tok PTok;      /* W5.2-2b：与 lexer 同布局（含 col），不再重复声明结构体 */
 
 extern PTok *P_toks;
 extern int P_i, P_n;

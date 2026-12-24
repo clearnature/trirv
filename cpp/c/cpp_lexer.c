@@ -27,8 +27,13 @@ static const char *PUNCTS[] = {
     "<<=", ">>=", NULL,
 };
 
-static void lex_error(int line, const char *what) {
-    fprintf(stderr, "[LexError] L%d: %s\n", line, what);
+static int diag_col_on(void) {
+    const char *e = getenv("TRV_DIAG_COL");
+    return e && e[0] == '1' && e[1] == 0;
+}
+static void lex_error(int line, int col, const char *what) {
+    if (diag_col_on()) fprintf(stderr, "[LexError] L%d:%d: %s\n", line, col, what);
+    else fprintf(stderr, "[LexError] L%d: %s\n", line, what);
     exit(2);
 }
 
@@ -59,11 +64,12 @@ static char *substr_dup(const char *s, int i, int j) {
 }
 
 Tok *cpp_lex(const char *src, int srclen, int *n_out) {
-    int cap = 64, n = 0, i = 0, line = 1;
+    int cap = 64, n = 0, i = 0, line = 1, line_start = 0;
     Tok *toks = malloc(sizeof(Tok) * (size_t)cap);
     while (i < srclen) {
         unsigned char c = (unsigned char)src[i];
-        if (c == '\n') { line++; i++; continue; }
+        int tcol = i - line_start + 1;
+        if (c == '\n') { line++; line_start = i + 1; i++; continue; }
         if (c == ' ' || c == '\t' || c == '\r') { i++; continue; }
         if (c == '/' && i + 1 < srclen && src[i + 1] == '/') {
             while (i < srclen && src[i] != '\n') i++;
@@ -72,10 +78,10 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
         if (c == '/' && i + 1 < srclen && src[i + 1] == '*') {
             int j = i + 2;
             while (j + 1 < srclen && !(src[j] == '*' && src[j + 1] == '/')) {
-                if (src[j] == '\n') line++;
+                if (src[j] == '\n') { line++; line_start = j + 1; }
                 j++;
             }
-            if (j + 1 >= srclen) lex_error(line, "未闭合块注释");
+            if (j + 1 >= srclen) lex_error(line, j - line_start + 1, "未闭合块注释");
             i = j + 2;
             continue;
         }
@@ -85,10 +91,10 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
                 if (src[j] == '\\') j++;
                 j++;
             }
-            if (j >= srclen) lex_error(line, "未闭合字符串");
+            if (j >= srclen) lex_error(line, tcol, "未闭合字符串");
             if (n == cap) { cap *= 2; toks = realloc(toks, sizeof(Tok) * (size_t)cap); }
             toks[n].kind = "STR"; toks[n].val = substr_dup(src, i, j + 1);
-            toks[n].line = line; n++;
+            toks[n].line = line; toks[n].col = tcol; n++;
             i = j + 1;
             continue;
         }
@@ -98,10 +104,10 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
              * 八进制 ≤3 位 / x 十六进制；多字符、值 >242（char 值域 0..242）=lex_error。 */
             int j = i + 1, val = 0;
             char msg[96];
-            if (j >= srclen) lex_error(line, "未闭合字符字面量");
+            if (j >= srclen) lex_error(line, tcol, "未闭合字符字面量");
             if (src[j] == '\\') {
                 j++;
-                if (j >= srclen) lex_error(line, "未闭合字符字面量");
+                if (j >= srclen) lex_error(line, tcol, "未闭合字符字面量");
                 char esc = src[j];
                 if      (esc == 'n') { val = 10; j++; }
                 else if (esc == 't') { val = 9;  j++; }
@@ -123,7 +129,7 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
                 } else if (esc == 'x') {
                     int k = j + 1;
                     while (k < srclen && lex_isxdigit((unsigned char)src[k])) k++;
-                    if (k == j + 1) lex_error(line, "字符字面量 \\x 无十六进制位");
+                    if (k == j + 1) lex_error(line, tcol, "字符字面量 \\x 无十六进制位");
                     for (int q = j + 1; q < k; q++) {
                         int d = isdigit((unsigned char)src[q])
                                 ? src[q] - '0'
@@ -133,20 +139,20 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
                     j = k;
                 } else {
                     snprintf(msg, sizeof msg, "未知转义 \\%c", esc);
-                    lex_error(line, msg);
+                    lex_error(line, tcol, msg);
                 }
             } else {
                 val = (unsigned char)src[j];
                 j++;
             }
             if (j >= srclen || src[j] == '\n' || src[j] == '\r')   /* 行尾未闭合≠多字符 */
-                lex_error(line, "未闭合字符字面量");
+                lex_error(line, tcol, "未闭合字符字面量");
             if (src[j] != '\'')
-                lex_error(line, "字符字面量须为单字符（多字符=子集外）");
+                lex_error(line, tcol, "字符字面量须为单字符（多字符=子集外）");
             if (val > 242) {         /* char 在两后端均 0..242 回绕（2026-12-05 实测） */
                 snprintf(msg, sizeof msg,
                          "字符字面量 %d 超出 char 值域（0..242）——子集外", val);
-                lex_error(line, msg);
+                lex_error(line, tcol, msg);
             }
             if (n == cap) { cap *= 2; toks = realloc(toks, sizeof(Tok) * (size_t)cap); }
             {
@@ -154,7 +160,7 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
                 snprintf(vb, sizeof vb, "%d", val);
                 toks[n].kind = "CHAR"; toks[n].val = strdup(vb);
             }
-            toks[n].line = line; n++;
+            toks[n].line = line; toks[n].col = tcol; n++;
             i = j + 1;
             continue;
         }
@@ -164,7 +170,7 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
                                   || src[j] == '.')) j++;
             if (n == cap) { cap *= 2; toks = realloc(toks, sizeof(Tok) * (size_t)cap); }
             toks[n].kind = "NUM"; toks[n].val = substr_dup(src, i, j);
-            toks[n].line = line; n++;
+            toks[n].line = line; toks[n].col = tcol; n++;
             i = j;
             continue;
         }
@@ -174,7 +180,7 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
             char *w = substr_dup(src, i, j);
             if (n == cap) { cap *= 2; toks = realloc(toks, sizeof(Tok) * (size_t)cap); }
             toks[n].kind = is_kw(w) ? "KW" : "ID";
-            toks[n].val = w; toks[n].line = line; n++;
+            toks[n].val = w; toks[n].line = line; toks[n].col = tcol; n++;
             i = j;
             continue;
         }
@@ -184,7 +190,7 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
             if (i + (int)pl <= srclen && !strncmp(src + i, PUNCTS[pi], pl)) {
                 if (n == cap) { cap *= 2; toks = realloc(toks, sizeof(Tok) * (size_t)cap); }
                 toks[n].kind = "PUNCT"; toks[n].val = strdup(PUNCTS[pi]);
-                toks[n].line = line; n++;
+                toks[n].line = line; toks[n].col = tcol; n++;
                 i += (int)pl;
                 matched = 1;
                 break;
@@ -195,14 +201,15 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
             if (n == cap) { cap *= 2; toks = realloc(toks, sizeof(Tok) * (size_t)cap); }
             toks[n].kind = "PUNCT";
             toks[n].val = malloc(2); toks[n].val[0] = (char)c; toks[n].val[1] = 0;
-            toks[n].line = line; n++;
+            toks[n].line = line; toks[n].col = tcol; n++;
             i++;
             continue;
         }
-        lex_error(line, "非法字符");
+        lex_error(line, tcol, "非法字符");
     }
     if (n == cap) { cap++; toks = realloc(toks, sizeof(Tok) * (size_t)cap); }
-    toks[n].kind = "EOF"; toks[n].val = strdup(""); toks[n].line = line; n++;
+    int ecol = i - line_start + 1;
+    toks[n].kind = "EOF"; toks[n].val = strdup(""); toks[n].line = line; toks[n].col = ecol; n++;
     *n_out = n;
     return toks;
 }

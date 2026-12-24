@@ -10,6 +10,7 @@ typedef struct {
     const char *kind;
     char *val;          /* owned */
     int line;
+    int col;            /* W5.2-2b：1 起始字节列 */
 } Tok;
 
 Tok *cpp_lex(const char *src, int srclen, int *n_out);

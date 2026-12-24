@@ -7407,6 +7407,37 @@
     "pre_commit_fast": "通过：280 套 519.6s（PASS 280 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），代码提交 5a0d928（非 --no-verify）；日志 tmp/w52_probe/b1_commit.log",
     "commit_hash": "5a0d928"
    }
+  },
+  {
+   "batch": "W5.2-2b（B2，2026-12-24）：C++ Tok/PTok 补列 + lex_error line:col + TRV_DIAG_COL（冻结快照不变；heap 28.039%；diffid 0）",
+   "commit": "本笔（cpp/c/cpp_lexer.h/.c、cpp_parser.h B2 + tests/w52_cpp_loc.py 注册 + run_all_tests + golden S:cpp/c/cpp_lexer.c 与 10 头布局产物重冻 + docs/w52-cpp-loc-slice3.md/执行计划/README + 账本）；提交由 .githooks/pre-commit --fast 把关",
+   "src_sha256_16": "b3ccfc652c9408d6",
+   "lines": 22500,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14094153,
+   "census": ["cpp/c"],
+   "heap_note": "实测 selfhost_heap 17/0：峰值 14,094,153 / 50,266,112 = 28.039%（与 B1 完全相同；cc/cc.c 未变，VM 插桩自编译 480s；距 33% 硬停 4.9609 点）。diffid 成立（基线 72c1bc1 未前移；53 输入/接受 52/对象 52 同 0 异/链接 4/4/ASan 0；自编译 1,271,344 B sha f1f1f7416f29d6f5…）。hir_general_c 重冻 237/0（116 条；S:cpp/c/cpp_lexer.c 源/产物变，另 10 个 S:cpp/c/*.c 因包含改布局的 cpp_lexer.h/cpp_parser.h 产物变，其余 105 不变；IR 2,423/2,423=100%，HIRFB 0）。定向：w52_cpp_loc 7/0（--red 10/0）；cpp_cport_lexer 144/0（冻结 TSV SHA 全等）；cpp_cport_reject 130/0；cpp_cport_cli 12/0；cpp_cport_diagcodes 6/0；hir_ptrarith 273/0；hir_char_cast 106/0；unsafe_block_lock 31/0（BASE-A2 350/353，fixed_char_buf 182）。",
+   "decision": "① W5.2-2b 落地：cpp_lexer.h Tok 增 int col；cpp_parser.h 的 PTok 改 typedef Tok PTok（消除两份布局漂移）；cpp_lexer.c 维护 line_start（主循环换行/块注释换行复位）与 tcol，6 类 token 写 col、EOF 写 ecol；lex_error(int line,int col,const char*) 默认仍 [LexError] L%d: %s，TRV_DIAG_COL=1 输出 L%d:%d: %s（guest getenv 恒 NULL → 默认）；tricpp selftest-lex dump 保持 kind/val/line 不改冻结快照口径。② 未改 cc/cc.c（sha b3ccfc65 同 B1）、Token 45-tryte 布局、HIR/Arena；parse_err/sema_error 仍旧行/码口径（留 W5.2-5）；cpp 前端无预处理，宏展开位置留 W5.2-3/4。③ 锁：新 w52_cpp_loc.py 7/0（--red 10/0）；cpp_cport_lexer 144/0 冻结快照未变；diffid 成立；heap 28.039%；golden 重冻仅源/头包含面变化。④ 不宣称 W5.2 完成；不推送。",
+   "w52_cpp_loc_slice3": {
+    "files": "cpp/c/cpp_lexer.h, cpp/c/cpp_lexer.c, cpp/c/cpp_parser.h",
+    "cpp_lexer_lines": 220,
+    "src_sha256_16": "b3ccfc652c9408d6",
+    "lines": 22500,
+    "heap_peak_tryte": 14094153,
+    "heap_pct": "28.039%",
+    "diffid": "成立：53/接受52/对象52同0异/链接4/4/ASan0；self 1,271,344 B sha f1f1f7416f29d6f5…；基线 72c1bc1 未前移",
+    "golden": "hir_general_c 重冻 116（S:cpp/c/cpp_lexer.c 源+产物；10 个 cpp/c/*.c 头布局产物变）；237/0",
+    "new_lock": "w52_cpp_loc.py 7/0（--red 10/0）",
+    "base_a2": "350/353",
+    "pre_commit_fast": "待回填",
+    "commit_hash": ""
+   }
   }
  ]
 }
