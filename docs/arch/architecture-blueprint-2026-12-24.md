@@ -10,7 +10,7 @@
 | # | 拍板 | 决策 | 边界 |
 |---|---|---|---|
 | 1 | RFC-M4-07 方案 A（enum-VLA 6） | **有条件重开** | 修 `cpp/c` 的 parser/sema，**不动 `cc/cc.c` 的 `parse_vla_decl`**；先红锁复现 6 例；逐函数 `diffid` 审计差异仅限 `__vla_mark` 帧 |
-| 2 | `_Complex` 7 的 A1/A2 | **A1（显式拒绝）** | `_Complex` 在 HIR 路径本就不支持；`90_reject_complex.c:main` 改绑永久边界探针；吃满 0.963 点；**语义边界变化需用户批准** |
+| 2 | `_Complex` 7 的 A1/A2 | **A1（显式拒绝）** | `_Complex` 在 HIR 路径本就不支持；A1 = legacy 退役后编译器对 `_Complex` 出诊断并非零退出。`90_reject_complex.c:main` **已是** `hir_default_gate.py` / `hir_agginit.py` 的永久边界探针（保持，不改绑）；`aggregate_init.c` 的 6 个 `_Complex` 函数（`sh_static_complex_*` / `sh_bnd_*_complex_*`）由「legacy 编译通过」改为**显式拒绝断言**，同步改 `hir_agginit.py` 与 `trirv_cc_complex.py` 的预期；**删 legacy 前先 grep 全仓与 libc 头文件确认零真实 `_Complex` 依赖**；吃满 0.963 点（估算，须重测）；**语义边界变化需用户批准（A-4 停点确认）** |
 | 3 | B 第一刀 | **`P_WRITE_TEMP + P_LABEL`** | `write_trv2` stream/chk 在 write 后 reset；`lt_at` 块在 `reloc_resolve(1)` 后 reset；**不碰 `rec_block_end_keep`** |
 
 ## 1. 两堵硬墙 + 第三堵移植墙
@@ -54,25 +54,27 @@
 | 5 | `lt_at` 在 `assemble_all` 后 reset；token 段进 bump arena；`write_trv2` 当 P_POSTASM | `reloc_resolve(1)` 仍用 `find_label→lt_at`，reset 点在 **reloc 之后**；token 段 `tok_release` 逐段 free，**不进 bump arena**；stream/chk 是 **P_WRITE**；`rlx_mark2` 是 realloc 增长，先精确容量或单独区域 |
 | 6 | 目标数值当事实 | 请求时刻 `maxhole=70,614`；**27,450 是测量偏差**；4.46M Top-N 口径 = 未归因 4.46M 的 ≥90%；**B-6 ≤28% 不预设**（已测 B=28.17%、B2=28.07%、B3=28.05%）；A-6 ≤26.5% 是估算必须重测 |
 
-### 4.2 轨道 B · `wt-arena`（3 天）
+### 4.2 轨道 B · `wt-arena`（约 3.5 天 = B-1…B-7 各约 0.5 天）
 
-基线 `ee313b7`（代码仍 `ddb1548`，22,558 行，`selfhost_heap=14,240,493=28.33%`，`BASE-A2` 140/353）。
+基线 `ee313b7`（代码仍 `ddb1548`，22,558 行，sha16 `dc706e54ffc2dacb`，`selfhost_heap=14,240,493=28.33%`）。
+`BASE-A2` = `unbounded_strfmt` 31 / `fixed_char_buf` 182 / `raw_ptr_cast` 140，合计 353，**只减不增**
+（新代码不得引入新的指针强转文本）。对象级生命周期表见 [`w41d-object-lifecycle.md`](w41d-object-lifecycle.md)。
 
 | ID | 任务 | 验收 |
 |---|---|---|
 | B-0 | 建 worktree `feat/w41d-phase-arena` @ `ee313b7`，核对基线 | 只读确认 |
 | B-1 | W4.1 测试调度独占/串行（`w41_streaming_memory.py` 等） | 298 套 0 TIMEOUT（并发压测下首跑 TIMEOUT 已有先例） |
 | B-2 | 对象级生命周期表 `docs/arch/w41d-object-lifecycle.md` ≤150 行：allocation site / owner / first-last use / reset 点 / 是否早释放 / 是否 realloc 增长；分类 `P_WRITE_TEMP`/`P_LABEL`/`P_RLX`/`P_PARSE_TEMP`/`P_HIR_LONG`；27,450 标测量偏差；Top-N 口径明确 | 报告落盘 |
-| B-3 | Arena 原语：**优先复用 `cc/arena.c` 的 `Arena`/`arena_alloc`/`arena_reset`**，只补 `TRV_ARENA_POISON=1` 毒化包装；`void*` 返回守 `BASE-A2`；先在固定大小、无早释放、无 realloc 的对象上验证 | 原语可编译 + 毒化测试 |
+| B-3 | Arena 原语：**复用 `cc/arena.c`**——已核实 `cc/cc.c:23` 是 `#include "arena.c"`，原语（`void*` 返回、块链 + 复用链、`arena_reset` 留首块）**已在自举单元内**，不新写第二套；只补 `TRV_ARENA_POISON=1` 毒化包装；先在固定大小、无早释放、无 realloc 的对象上验证 | `arena_unit` 三列 + 毒化测试 |
 | B-4 | 第一刀 `P_WRITE_TEMP`：`write_trv2` stream/chk，**write 后 reset**；不碰 `rec_block_end_keep` | `diffid` 0 + 毒化通过 |
 | B-5 | 第二刀 `P_LABEL`：`lt_at` 块，**`reloc_resolve(1)` 后 reset**（不是 `assemble_all` 后） | `diffid` 0 + 毒化通过 |
-| B-6 | `P_PARSE` 只收 PP/宏 scratch；明确排除 token 段（逐段 free）、AST（函数级 Arena）、FBLOCKS（realloc→concat）、`rlx_mark2`（realloc） | `diffid` 0 + 毒化通过 |
-| B-7 | 全验收：毒化 + `diffid` + `L3` + `hir_dual` 1144/0 + `cpp_ir_dual` 2100/0 + `std_lock` 217/0 + `BASE-A2` 31/0 + `selfhost_heap` 实测 + `L3` <100e9 + 隔离全量 298/298 | **实测为准，不预设达标** |
+| B-6 | `P_PARSE` 只收 PP/宏 scratch；明确排除 token 段（逐段 free）、AST（函数级 Arena）、FBLOCKS（realloc→concat）、`rlx_mark2`（realloc）；**自主追加 `P_HIR` 时同样禁止碰 FBLOCKS 及一切 realloc 增长对象**（`PP_OUT`/`PMACROS`/`SYM.FNS`） | `diffid` 0 + 毒化通过 |
+| B-7 | 全验收：毒化 + `diffid` + `L3` + `hir_dual` 1144/0 + `cpp_ir_dual` 2100/0 + `std_lock` 217/0 + `BASE-A2` 31/182/140（合计 353，只减不增）+ `selfhost_heap` 实测 + `L3` <100e9 + 隔离全量 298/298 | **实测为准，不预设达标**（B 轨堆收益上限估计 ≈ 0.105 点，见生命周期表 §5） |
 
 **B 停手红线**：`diffid` 差异 / 毒化崩溃 / `BASE-A2` 越线 / 堆 >33% 或反升高于 28.33% /
-`L3` 失败 / 新 HIR 节点 / 放宽 `cc/hir.c` / `cc/cc.c` 净增 >300 行。
+`L3` 失败 / 新 HIR 节点 / 放宽 `cc/hir.c` / `cc/cc.c` 净增 >300 行 / 自主追加池时碰 `FBLOCKS` 或任何 realloc 增长对象。
 
-### 4.3 轨道 A · `wt-legacy`（2 天 + 停点）
+### 4.3 轨道 A · `wt-legacy`（约 1–1.5 天 + 停点）
 
 | ID | 任务 | 验收 |
 |---|---|---|
@@ -99,20 +101,24 @@ A-5 rebase → A-6 分批删 → A-7 全量 → 推送
 | 阶段 | 内容 | 硬验收 |
 |---|---|---|
 | **W5.2 首片**（Week 3–4） | 统一词法/预处理/诊断层；首片 ≤50 行 `cc/cc.c`；`SourceLoc` 行列表示 | **条件绑定：W4.1d 堆实测 ≤28.00% 才启**；每片 `diffid` 0 + 堆实测；撞 33% 停 |
-| **SPLIT-CC**（Week 5–10） | `lex/pp` → `be_trirv` → `hir` → `fe_c/fe_cpp` → `opt` → `driver`；`cc/main.c` <100 行 | 每模块 `diffid` 0 + `L3` + dual 锁 + `std_lock` + `BASE-A2` + 堆不升 + 全量 |
-| **逐函数真流式 + IR 句柄化**（Week 9–12） | 解析一个函数→降低→发射→reset；`P_LONG` 只留全局声明/类型/字符串/导出符号；裸指针→整数 ID；`-emit-hir` 无损往返 | 50 万行 TU 峰值 ≤35%；`TRV_ARENA_POISON=1` 0 崩溃；`diffid` 0 |
-| **三态工具链 + Tier 门禁**（Week 5–12 并行） | 宿主 `cc_host`、Tier 0 ≤30s、Tier 1 2–5min、Tier 2 独占串行、内容寻址 `.o` 缓存/PCH | Tier 0 内容可机检；Tier 2 298+ 套 0 FAIL/TIMEOUT |
+| **SPLIT-CC**（Week 5–10） | `lex/pp` → `be_trirv` → `hir` → `fe_c/fe_cpp` → `opt` → `driver`；`cc/main.c` <100 行（6 模块估算合计 21,500 行，比 22,558 少约 1,058 行 ≈ legacy 退役规模，估算） | 每模块 `diffid` 0 + `L3` + dual 锁 + `std_lock` + `BASE-A2` + 堆不升 + 全量 |
+| **逐函数真流式 + IR 句柄化**（Week 9–12） | 解析一个函数→降低→发射→reset；`P_LONG` 只留全局声明/类型/字符串/导出符号；裸指针→整数 ID；`-emit-hir` 无损往返 | 50 万行 TU（**合成/常规头文件级**）峰值 ≤35%；`TRV_ARENA_POISON=1` 0 崩溃；`diffid` 0。真实 GCC/LLVM 宏展开级 TU 的「可编」是 **Week 52** 口径（见 §6） |
+| **三态工具链 + Tier 门禁**（Week 5–12 并行） | 宿主 `cc_host`（M4-1：难点是 64 位宿主 `sizeof(long)` / 字节序 / 有符号移位与 VM 三进制算术的逐字节对齐，不是把 C 源编过）、Tier 0 ≤30s、Tier 1 2–5min、Tier 2 独占串行、内容寻址 `.o` 缓存/PCH | `cc_host` 与 VM **输出字节一致（含跨位宽/符号边界用例）**；Tier 0 内容可机检；Tier 2 298+ 套 0 FAIL/TIMEOUT |
 
-**Week 12 目标（目标，不是事实）**：`cc/cc.c` 6 模块 / 22.5K 行堆 ≤24% / 50 万行 TU ≤35% /
+**Week 12 目标（目标，不是事实）**：`cc/cc.c` 6 模块 / 22.5K 行堆 ≤24% / 50 万行合成 TU ≤35% /
 日常门禁 ≤30 秒 / 崩溃复现单函数 / IR 无损双向 / legacy 单一真值。
 
 ## 6. 远期（Week 13–52）
 
 | 阶段 | 内容 |
 |---|---|
-| Month 4–6 | `_Complex` 真语义（A1 后 7 例转真支持）、17 份 EH TU（RFC-M4-01 路径 B）、模板深度/内存、GNU 扩展、调试信息 |
-| Month 6–8 | sysroot/链接契约、multilib、libc/POSIX 工具交叉、GCC 4.7.4 过渡编译器 |
-| Month 8–12 | LLVM Support/ADT 移植、`llc` TriRV Target（三进制语义绑定：`x<<1` 是 ×3）、过渡编译器拉现代 GCC 16/LLVM 23 |
+| Month 4–6 · **C 接力关键路径** | 最小 GNU 子集 + sysroot 骨架 + 自举阶梯 **GCC 4.7.4 → 过渡 C++11/14 GCC（8/10/11）→ GCC 16（需 C++14）/ LLVM 23（需 C++17）**；4.7.4 不能直接编后两者；此轨不等 17 EH TU |
+| Month 4–6 · **tricpp 完备轨**（与上并行，允许顺延到 Month 7） | `_Complex` 真语义（A1 后 7 例转真支持，约 1 月）、17 份 EH TU（RFC-M4-01 路径 B，约 1.5 月）、模板深度/内存（约 3 周）、GNU 扩展（约 1 月）、调试信息（约 1 月）——串行合计约 5.25 月，装不进 3 个月窗口，故分轨 |
+| Month 6–8 | sysroot/链接契约、multilib、libc/POSIX 工具交叉（14 周 ≈ 3.2 月） |
+| Month 8–12 | LLVM Support/ADT 移植（4 周）；`llc` TriRV Target：**最小冒烟 Target 2 周，完整 ABI + ISel + FrameLowering 另计 2–3 个月**；过渡编译器拉现代 GCC 16 / LLVM 23。**`llc` 陷阱：LLVM IR `shl x, 1` 按 LangRef 是 ×2，必须 lower 成乘 2/加法，严禁映射到 TriRV trit 移位（×3）；三进制移位只能走自定义 intrinsic** |
+
+**口径区分**：Week 12 的「50 万行 TU ≤35%」指合成/常规头文件级输入；**Week 52** 的验收是真实 GCC 16 / LLVM 23
+源码级 TU（宏展开、模板膨胀后）可编——两者不是同一把尺，不得互相引用。
 
 **战略**：走 **A（C 接力链）+ B（宿主交叉）并行**，不硬造第二个 GCC；`tricpp` 保持精悍可验证。
 
