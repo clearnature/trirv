@@ -49,6 +49,7 @@ B-6 未启动（实测远低于估计，按纪律不切）；未达 28.00%（14,
 | `arena_unit`（默认开） | 24/0（71 项）；`--red` 25/0（恰 5 条毒化断言红） | PASS |
 | 锁 `--red` | 7/0（原样参照全绿；①③④⑥ 结构红、②⑤ 行为红） | PASS |
 | 宿主等价（修复前后同输入） | 4/4 逐字节相同（含 `cc/cc.c`） | PASS |
+| 隔离全量（pre-push 钩子，`9789b19`，独占串行） | **合计 299 套：PASS 299 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0，1601.3s**（`tmp/push-full-20261224-122356.log`）；合入前未另跑，由 `.githooks/pre-push` 在推 `origin/cpp-frontend` 时跑唯一一次 | PASS |
 | 实现标准锁 `selfhost_std_lock` | **217 PASS / 0 FAIL**（默认开毒化；含账本贴当前源码 sha16 `fb1ffd1142c11b61` / 22,592 行 / 五项棘轮） | PASS |
 
 ### 3.1 步数悬崖：根因与修复（详表见 `l3-step-budget.md` §十四）

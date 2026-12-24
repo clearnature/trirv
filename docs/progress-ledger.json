@@ -7137,7 +7137,9 @@
     "heap_seconds": 509,
     "lock_seconds": 92,
     "diffid": "输入 53；接受 52（拒 1）；对象 52 同 / 0 异；链接 4 同 / 0 异；ASan/UBSan 0"
-   }
+   ,
+   "full_gate": {"when": "2026-12-24 12:23-12:49", "suites": 299, "pass": 299, "fail": 0, "xfail": 0, "xpass": 0, "timeout": 0, "miss": 0, "seconds": 1601.3, "log": "tmp/push-full-20261224-122356.log", "note": "pre-push 独占串行全量（B-1 EXCLUSIVE 通道）；合入前未另跑"},
+   "push": {"remote": "origin/cpp-frontend", "from": "a470dd1", "to": "9789b19", "note": "pre-push 钩子唯一一次全量；W4.1d B 轨 + 门禁口径落文"}}
   }
  ]
 }
