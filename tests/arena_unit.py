@@ -15,9 +15,10 @@
 验收：全部运行的输出与列 1 gcc 逐字节相同且 0 FAIL；ASan/UBSan 零报告；三列编译
 stderr 无 warning。tri-tcc 未构建时列 3 显式报 SKIP（不计入 PASS）。
 
-W4.1d B-3（2026-12-24）毒化开关：每个可执行文件在「关 / 开（argv 带 --poison）」两种模式下各跑一遍
-（guest 无环境变量，三列统一经 argv），同一模式下三列输出必须逐字节相同，且关/开两遍的断言结果必须
-一致（开关只改作废区的内容）。--red：把毒化字节 -D 成 0x00 重编，三条毒化断言必须恰好转红（证明断言不是空转）。
+W4.1d B-3（2026-12-24）毒化开关：**默认开**（用户裁决；DEF-W41D-PA-02 修后开销 ~1.04×）。每个可执行文件在
+「开（默认，无参数）/ 关（argv 带 --no-poison）」两种模式下各跑一遍（guest 无环境变量，三列统一经 argv），
+同一模式下三列输出必须逐字节相同，且关/开两遍的断言结果必须一致（开关只改作废区的内容）。
+--red：把毒化字节 -D 成 0x00 重编，五条毒化断言必须恰好转红（证明断言不是空转）。
 """
 import os
 import subprocess
@@ -44,7 +45,7 @@ GUEST_LIBS = (("stdio", "cc/stdio.c"), ("libc", "cc/libc.c"),
 STRICT = ["-std=c23", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror"]
 ASAN = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
 MODE = {False: "关", True: "开"}   # W4.1d B-3：每个可执行文件在关/开两种模式下各跑一遍
-POISON = {False: [], True: ["--poison"]}   # guest 无环境变量，三列统一经 argv 开毒化
+POISON = {False: ["--no-poison"], True: []}   # 默认开（2026-12-24 用户裁决）；关 = --no-poison
 
 
 def run(cmd, timeout=300):
@@ -89,8 +90,8 @@ def main():
 
     d = _bootstrap.run_dir()
     os.makedirs(d, exist_ok=True)
-    out = {}      # 毒化关（产线口径）
-    outp = {}     # 毒化开（TRV_ARENA_POISON=1，W4.1d B-3）
+    out = {}      # 毒化关（--no-poison，开销比基线口径）
+    outp = {}     # 毒化开（默认，W4.1d B-3 / 2026-12-24 用户裁决默认开）
 
     # ---------- 列 1：宿主标准（关/开两种环境各跑一遍） ----------
     for name, cc, extra in (("gcc", "gcc", ["-O2"]), ("clang", "clang", ["-O2"]),
@@ -122,19 +123,21 @@ def main():
     check("列 1 gcc 输出以汇总行收尾（%d PASS）" % n_pass,
           ref.endswith("Arena unit: %d PASS / 0 FAIL\n" % n_pass), ref[-200:])
 
-    # ---------- --red 自证：毒化断言必须能红（字节改成 0x00，三条毒化断言恰好转红） ----------
+    # ---------- --red 自证：毒化断言必须能红（字节改成 0x00，五条毒化断言恰好转红） ----------
     if "--red" in sys.argv:
         red = os.path.join(d, "arena_red")
         r = run(["gcc"] + STRICT + ["-O2", "-DARENA_POISON_BYTE=0x00", "-I", "cc"]
                 + HOST_STDCKDINT_INC + [UNIT, "-o", red])
         fails = []
         if r.returncode == 0:
-            v = run([red, "--poison"])
+            v = run([red])
             fails = [ln for ln in v.stdout.splitlines() if ln.startswith("FAIL ")]
         want = ["FAIL t10 poison: in-block voided region follows the switch",
                 "FAIL t10 poison: blocks after the mark are voided whole",
-                "FAIL t10 poison: reset voids the retained first block"]
-        check("--red 毒化字节改成 0x00：恰好三条毒化断言转红", sorted(fails) == sorted(want),
+                "FAIL t10 poison: reset voids the retained first block",
+                "FAIL t11 poison: nested rewind to the inner mark leaves the outer region intact",
+                "FAIL t11 poison: rewind to the outer mark voids inner allocations, their reuse and blocks opened since"]
+        check("--red 毒化字节改成 0x00：恰好五条毒化断言转红（t10 三条 + t11 嵌套两条）", sorted(fails) == sorted(want),
               "rc=%d fails=%r" % (r.returncode, fails))
 
     # ---------- 列 2：trirv_cc ----------

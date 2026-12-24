@@ -127,20 +127,21 @@ ArenaMark arena_mark(Arena *a)
     return m;
 }
 
-/* ---- W4.1d B-3：作废区毒化（默认关）--------------------------------------------------
- * arena_poison_enable(1) 之后 arena_rewind / arena_reset 把作废区刷成 0xDD（221，一个 tryte 装得下）。
- * 目的：把「reset 之后仍读旧指针」从「读到旧值、碰巧正确」变成「读到 0xDD、立刻错」——Phase Arena
- * （docs/arch/w41d-object-lifecycle.md）的验收靠它：tests/arena_unit.py 在关/开两种模式下各跑一遍三列。
- * 只刷作废区：标记所在块的 [off, size) 与其后各块；复用链上的块被再次取用前不再刷。
- * 开关是显式 setter 而不是 getenv：基础库不依赖环境，且 guest（VM）本就没有环境变量
- * （vm.c envp=NULL、port_rt.c getenv 恒 NULL）——编译器侧由 --arena-poison 接线，宿主列另认
- * TRV_ARENA_POISON。关着时每次 rewind 只多一次分支。
+/* ---- W4.1d B-3：作废区毒化（默认开；2026-12-24 用户裁决反转：修掉 DEF-W41D-PA-02 后开销 ~1.04×）----
+ * 默认开：arena_rewind / arena_reset 把作废区刷成 0xDD（221，一个 tryte 装得下），arena_compact 释放
+ * 溢出块前也先刷整块——把「reset 之后仍读旧指针 / 读已释放块」从「读到旧值、碰巧正确」变成「读到 0xDD」
+ * （Phase Arena 验收靠它：tests/arena_unit.py 在关/开两种模式下各跑一遍三列）。
+ * 只刷作废区里真正分配过的部分：标记所在块的 [off, 本块水位) 与其后各块（末块到 a->off）；
+ * 复用链上的块被再次取用前不再刷。
+ * 显式关闭只给三件事：开销比锁、排错二分、纯基准。库用户直接 arena_poison_enable(0)；编译器侧宿主认
+ * TRV_ARENA_POISON=0，guest（VM 无环境变量，vm.c envp=NULL、port_rt.c getenv 恒 NULL）认
+ * --no-arena-poison。基础库不读 getenv。
  * ARENA_POISON_BYTE 可被 -D 覆写，只给单测的 --red 自证用（改成 0x00 让毒化断言必须红）。 */
 #ifndef ARENA_POISON_BYTE
 #define ARENA_POISON_BYTE 0xDD
 #endif
 
-static int arena_poison_mode;            /* 0 = 关（零初始化即默认关）；arena_poison_enable 置 1 */
+static int arena_poison_mode = 1;        /* 1 = 开（默认）；arena_poison_enable(0) 显式关 */
 
 void arena_poison_enable(int on)
 {
@@ -152,11 +153,25 @@ static int arena_poison_on(void)
     return arena_poison_mode;
 }
 
-static void arena_poison(ArenaBlock *cur, size_t off, ArenaBlock *rest)
+static void arena_poison_since(Arena *a, ArenaMark m, ArenaBlock *first)
 {
     ArenaBlock *p;
-    if (cur != NULL) memset(ARENA_DATA(cur) + off, ARENA_POISON_BYTE, cur->size - off);
-    for (p = rest; p != NULL; p = p->next) memset(ARENA_DATA(p), ARENA_POISON_BYTE, p->size);
+    size_t end;
+    /* 只刷标记之后真正交出去过的区段：标记所在块 [m.off, 本块水位)——同块 rewind 就是当前的 a->off，
+     * 跨块时该块已弃用、刷到块尾；其后各块整块，末块 [0, a->off)。从未分配的块余量不刷（没有指针能指进去）。
+     * DEF-W41D-PA-02（2026-12-24）：初版刷到块尾（cur->size - off），把块余量也刷了——3,003 行探针源的
+     * 毒化开销 9.0×（3.72e9 → 33.35e9 步），整份 cc/cc.c 的毒化自编译（锁 C2）因此跑不完。 */
+    if (m.block != NULL) {
+        end = a->cur == m.block ? a->off : m.block->size;
+        if (end > m.off) memset(ARENA_DATA(m.block) + m.off, ARENA_POISON_BYTE, end - m.off);
+    }
+    for (p = first; p != NULL; p = p->next) {
+        if (p == a->cur) {
+            if (a->off > 0) memset(ARENA_DATA(p), ARENA_POISON_BYTE, a->off);
+            break;
+        }
+        memset(ARENA_DATA(p), ARENA_POISON_BYTE, p->size);
+    }
 }
 
 void arena_rewind(Arena *a, ArenaMark m)
@@ -168,7 +183,7 @@ void arena_rewind(Arena *a, ArenaMark m)
      * chain 上而不是某个块的 next 里。2026-12-05：初版直接读 m.block->next，空池标记即
      * 空指针解引用（宿主 SEGV；guest 读零页后静默带着坏链继续）。 */
     first = m.block != NULL ? m.block->next : a->chain;
-    if (arena_poison_on()) arena_poison(m.block, m.off, first);   /* 先刷再挂复用链：整块作废区一次刷完 */
+    if (arena_poison_on()) arena_poison_since(a, m, first);   /* 先刷再挂复用链：整块作废区一次刷完 */
     if (first != NULL) {
         for (p = first; p != NULL; p = p->next) n++;
         if (a->spare == NULL) a->spare = first;
@@ -208,6 +223,8 @@ void arena_compact(Arena *a, size_t keep)
             *pp = NULL;
             while (b != NULL) {
                 ArenaBlock *next = b->next;
+                /* 溢出块释放前先刷整块（块在复用链上，高水位不单记；毒化开时才付这份代价） */
+                if (arena_poison_on()) memset(ARENA_DATA(b), ARENA_POISON_BYTE, b->size);
                 a->held -= b->size;
                 a->nspare--;
                 free(b);

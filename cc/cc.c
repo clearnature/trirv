@@ -22076,9 +22076,13 @@ int main(int argc,char**argv){
     cx_init();
     { int hm0 = hirl_flag_strip(&argc, argv, "--hir"); if(hm0) HIR_INPUT_MODE = 2; }
     { int hm = hirl_flag_strip(&argc, argv, "--hir"); (void)hm; }
-    /* W4.1d B-3：Phase Arena 毒化开关（默认关，产物不变）。guest（VM）无环境变量，只能走 --arena-poison；
-     * 宿主列另认 TRV_ARENA_POISON。开了之后任何「池 reset 之后仍读旧指针」都会读到 0xDD。 */
-    if(hirl_flag_strip(&argc, argv, "--arena-poison")||getenv("TRV_ARENA_POISON")) arena_poison_enable(1);
+    /* W4.1d B-3 策略（2026-12-24 用户裁决）：Arena 毒化**默认开**（arena.c 模式变量初值 1；DEF-W41D-PA-02
+     * 修后开销 ~1.04×）。显式关只给开销比锁 / 排错二分 / 纯基准：宿主 TRV_ARENA_POISON=0，guest（VM 无环境
+     * 变量）--no-arena-poison；--arena-poison 仍接受（幂等，旧脚本兼容）。开了之后「池 reset 之后仍读旧指针」
+     * 一律读到 0xDD 而不是旧值。 */
+    { const char*ap=getenv("TRV_ARENA_POISON"); if(ap&&ap[0]=='0'&&ap[1]==0) arena_poison_enable(0); }
+    if(hirl_flag_strip(&argc, argv, "--no-arena-poison")) arena_poison_enable(0);
+    { int apf = hirl_flag_strip(&argc, argv, "--arena-poison"); (void)apf; }
     { const char*st=getenv("TRV_REC_SELFTEST");          /* M3-3c A08 白盒探针 */
       if(st&&*st) return rec_tsrc_selftest()?90:0; }
     { const char*st=getenv("TRV_HIR_SELFTEST");          /* M3-3c A12/A13/A15 白盒探针：层 1 + 层 2 + 阶段判定 */
