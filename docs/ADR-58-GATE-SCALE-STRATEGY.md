@@ -78,6 +78,12 @@
 - **VM 内编译 musl**：规划第 2 条与项目现状一致，本来就是宿主编译；`libc-musl/musl/` 的移植走宿主 S0 交叉编译，
   这条不需要新决策，只需在 musl 专项里继续执行。
 
+## 增补（2026-12-24 用户裁决）：门禁使用口径以 `docs/hard-gates.md` 为唯一真值
+
+- 三档钉在 `docs/hard-gates.md`「门禁使用口径」：日常 `pre-commit` → `--fast`（纯文档跳过）；**功能分支推送 / 中间合入 → 不跑全量**（凭定向门禁 + 锁）；**`origin/cpp-frontend` 含 `cc/` 变更推送与里程碑收口 → 独占串行全量 298/298 跑唯一一次**。`.githooks/pre-push` 已同步改（只对集成分支的代码面推送跑全量；`TRV_GATE_FORCE=1` 强制）。
+- **只认仓内文件**：未写入仓库的口头 / 记忆规则（含无落文的 2026-12-21「极简口径」）一律无效；变更门禁口径必须随提交改文档与钩子。
+- 本 ADR 的 impact 分流（`tests/gate_impact.py`，测试脚本级）保留，作为 pre-commit 档的下沉。`Tier 0 / 1 / 2` 的运行器与成员表**待建**（Tier 0 前置 M4-1 `cc_host`）；工具层扩 `tests/gate_impact.py` + `run_all_tests.py --tier` 留作轨道 B 推完后的工具面小批，不另建第二套成员表。
+
 ## 相关文件
 
 - `docs/GATE-PERF-AUDIT.md`：性能优化实测账本（本 ADR 的数字来源）
