@@ -7404,8 +7404,8 @@
     "golden": "hir_general_c 重冻 116 条（仅 S:cc/cc.c 源/产物变）；237/0",
     "new_lock": "w52_srcloc.py 8/0（--red 11/0，B1 结构 + TRV_DIAG_COL 行为锁）",
     "base_a2": "350/353（fixed_char_buf 182；初版 184 已根修）",
-    "pre_commit_fast": "待回填",
-    "commit_hash": ""
+    "pre_commit_fast": "通过：280 套 519.6s（PASS 280 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），代码提交 5a0d928（非 --no-verify）；日志 tmp/w52_probe/b1_commit.log",
+    "commit_hash": "5a0d928"
    }
   }
  ]
