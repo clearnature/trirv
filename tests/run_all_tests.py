@@ -465,6 +465,7 @@ SUITES = [
     ("cc_binread.py", "guest 二进制读 read8/fread8", False, None),
     ("cc_deep.py", "trirv_cc 深度/栈安全契约 12 项（fast：chain-1500 只 host 编译，guest 恒等移 slow）", False, None),
     ("cc_deep_heavy.py", "cc_deep 重子例（slow/full：chain-1500 guest stage1 字节恒等）", True, None),
+    ("cc_host_matrix.py", "M4-1a host/guest 字节恒等矩阵 15 项（sizeof/边界/char/移位/常量折叠/TF45/布局/重定位/控制流/负例诊断；--red 8 变异）", False, None),
     ("trit_algebra.py", "三值代数对齐契约 27 项", False, None),
     ("mdiff.py",            "M 扩展差分 700 项",        True,  None),
     ("wasm_e2e.py",         "Wasm 三路差分 112 例(含 P3 浮点 19)", True, None),
