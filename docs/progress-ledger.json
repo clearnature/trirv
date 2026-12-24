@@ -7341,7 +7341,8 @@
      "cc_ftruth --red S1 (legacy gen_brfalse) not red under default IR path",
      "A-7 full 301/301 was before this batch; not rerun"
     ],
-    "w52_start": "待用户裁决"
+    "w52_start": "待用户裁决",
+   "pre_commit_fast": "通过：279 套 498.0s（PASS 279 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），提交 a5156f1（非 --no-verify）"
    }
   }
  ]
