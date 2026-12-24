@@ -1,6 +1,6 @@
 # W5.2-6 / B6 收口与里程碑定向（2026-12-25）
 
-状态：**B6 定向收口（未推送；全量 308 留 pre-push/里程碑）**。前序 B4（`59e912f`/`b3cd7eb`）、B5（`5f58f96`/`9a0fdde`）；基线 `origin/cpp-frontend=05c0d91`，本地 24 笔未推（含本 B6 收口 docs 提交）。
+状态：**B6 收口完成并已推送；S0 里程碑全量门禁 308/308 PASS（用时 1562.5 s；0 FAIL/XFAIL/XPASS/TIMEOUT/MISS）**。前序 B4（`59e912f`/`b3cd7eb`）、B5（`5f58f96`/`9a0fdde`）；`origin/cpp-frontend=c063bf0`（S0 推送 24 笔 `05c0d91..c063bf0`），本回填为独立 docs-only 提交（plain push；不触发第二轮全量）。
 
 ## B6.1 代码收口（无新增代码改动）
 
@@ -41,5 +41,25 @@
 | `unsafe_block_lock` / BASE-A2 | **31/0**，**350/353**（fixed_char_buf 182） | `tmp/w52_probe/b6_unsafe_block_lock.log` |
 | `fast`（HEAD 代码同 B5） | **285/0，463.2s**（14 个 slow 排除；full 预计 308） | `tmp/w52_probe/b5_commit.log` |
 
-- 全量 308 套/推送**未执行**：按 `docs/hard-gates.md`「门禁使用口径」与 `.githooks/pre-push`仅在里程碑/pre-push 跑一次；当前停在 `git push` 前，待用户批准。
-- 本地状态：工作树 clean（本条 docs 提交后），`origin/cpp-frontend=05c0d91`，本地 **24 笔未推**（含 B6 收口 docs 提交）。
+- S0 全量门禁/推送**已执行并通过**：`TRV_GATE_FULL=1 git push origin cpp-frontend` 由 `.githooks/pre-push` 独占串行跑完 **308/308 PASS**（`合计 308 套，用时 1562.5s：PASS 308，FAIL 0，XFAIL 0，XPASS 0，TIMEOUT 0，MISS 0`；日志 `tmp/push-full-20261225-053036.log`），随后推送 `05c0d91..c063bf0` 到 `origin/cpp-frontend`（remote `c063bf0`）；本页回填再作为独立 docs-only 提交 plain push。对应组 A/B 前置已完成（A1/A2/A3/B1/B2/B3 见另行报告；不扩大推送授权）。
+- 本地状态：S0 推送后工作树 clean，`origin/cpp-frontend=c063bf0`；docs 回填提交后与其对齐。
+
+
+## S0 全量门禁与推送（2026-12-25）
+
+- 命令：`TRV_GATE_FULL=1 git push origin cpp-frontend`（唯一一次里程碑全量；`tmp/w52_probe/b6_push.log`、`tmp/w52_probe/b6_push.rc`=0；全量日志 `tmp/push-full-20261225-053036.log`）。
+- 汇总：`合计 308 套，用时 1562.5s：PASS 308，FAIL 0，XFAIL 0，XPASS 0，TIMEOUT 0，MISS 0`。
+- 推送范围：`05c0d91..c063bf0`（24 笔；S0 推送后 remote `origin/cpp-frontend=c063bf0`）；随后 docs-only 回填 plain push（pre-push 日常口径放行，不触发第二轮全量）。
+- 重套件实测（来自全量日志）：
+
+| 套件 | 用时 | 结果行 |
+|---|---:|---|
+| `cc_deep_heavy` | 254.29 s | `cc_deep 重子例：2 PASS / 0 FAIL` |
+| `selfhost_heap` | 538.39 s | `自举堆峰值测量：17 PASS / 0 FAIL（峰值 14277951 / 容量 5026` |
+| `selfhost_l3` | 560.51 s | `L3 hermetic：未跑（默认关，TRV_L3_HERMETIC=1 才跑）` |
+| `w41_streaming_memory` | 476.65 s | `W4.1 细块视图行为锁：17 PASS / 0 FAIL` |
+| `w41d_phase_arena` | 79.24 s | `RESULT PASS 23 / FAIL 0（C2 全量自编译未跑：需 TRV_PA_SE` |
+| `cpp_strict_oracle` | 116.71 s | `strict oracle L1–L5：PASS（4 分片，0 未分类差异）` |
+| `hir_general_c` | 109.36 s | `2472/2472` |
+
+- 说明：C2（`TRV_PA_SELF_COMPILE=1`，两遍自编译 60,242,296,038 / 60,661,127,924 步）仍为 B6 定向单独实测（全量门禁默认不跑 C2；见上表），全量中 `w41d_phase_arena` 为默认 23/0。
