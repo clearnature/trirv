@@ -19,6 +19,7 @@
 
 /* W5.2-4 / B4：与 cpp/c/cpp_lexer.c 共享的词法内核（字符类/关键字/运算符/转义）。 */
 #include "lex_kernel.h"
+#include "diag_kernel.h"
 
 /* P1.4b：Type ADT 以 unity include 进入 trirv_cc，保持自举单 TU。
  * 生产布局逐步改走 Type ADT；字符串路径仅作迁移 shim。
@@ -48,27 +49,31 @@ typedef struct {
     Arena *perm;              /* 持久 Arena（Node 负载等全文件存活的对象） */
     Arena *fn_tmp;            /* 函数级临时 Arena（尚未引入：恒 0） */
     TypeCtx *types;           /* 类型上下文（原 TYPE_CTX；main 里 type_ctx_new 赋值） */
-    int err_cnt, err_cap;     /* 错误计数与上限：cx_errorf 计数，到上限温和中止 */
-    int err_bad;              /* 本条语句/声明已出过错——其后的诊断视为级联，不再打印 */
+    DiagState diag;           /* W5.2-5/B5：共享诊断状态（错误计数/上限/级联抑制） */
     char *diag_buf;           /* 诊断缓冲：S4 不分配（cx_errorf 直接打印） */
 } CompileCtx;
 static CompileCtx CX;
 static void cx_init(void);    /* 定义在 main 之前：那时各模块状态都已定义完 */
 
 /* S4（M2-2）：统一诊断出口。消息原样打印（调用方的格式串自带 "L%d: error: " 等前缀，与此前逐一
- * fprintf 时逐字节相同）；计入 CX.err_cnt，到上限温和中止。同一条语句/声明只报第一条：出错后
- * CX.err_bad 置位，其后的诊断视为级联丢弃，由语句循环 / 顶层循环丢弃本条（没自然收尾才同步到边界）。
+ * fprintf 时逐字节相同）；计入 CX.diag.count，到上限温和中止。同一条语句/声明只报第一条：出错后
+ * CX.diag.bad 置位，其后的诊断视为级联丢弃，由语句循环 / 顶层循环丢弃本条（没自然收尾才同步到边界）。
  * 不分配诊断缓冲，不用 setjmp。 */
 static void cx_errorf(const char *fmt, ...){
     va_list ap;
-    if(!CX.err_bad){
-        va_start(ap,fmt); vfprintf(stderr,fmt,ap); va_end(ap);
-        if(++CX.err_cnt>=CX.err_cap){ fprintf(stderr,"trirv_cc: too many errors, stopping\n"); exit(1); }
+    if(!CX.diag.bad){
+        va_start(ap,fmt);
+        diag_emitv(&CX.diag,DIAG_SEVERITY_ERROR,DIAG_CODE_GENERIC,fmt,ap);
+        va_end(ap);
+        if(diag_limit_hit(&CX.diag)){
+            diag_emit(NULL,DIAG_SEVERITY_ERROR,DIAG_CODE_LIMIT,"trirv_cc: too many errors, stopping\n");
+            exit(1);
+        }
     }
-    CX.err_bad=1;
+    CX.diag.bad=1;
 }
 /* 出过诊断的编译到此为止：不进下一阶段、不留产物。前端结束（S4）与代码生成期（M2-3a B2）同一个闸门。 */
-static void err_gate(void){ if(CX.err_cnt) exit(1); }
+static void err_gate(void){ if(CX.diag.count) exit(1); }
 
 /* ===================== ISA 常量（对齐 isa.py）===================== */
 
@@ -560,7 +565,7 @@ typedef struct LexState {
     int FLOAT_SEEN;   /* 本文件出现过浮点类型名（parse_type 置位）：语义走查 fsem 的总开关 */
     const char *P;    /* W5.1：流式 lex 当前扫描位置（源文本在 parse 期保活） */
     int LEX_DONE;     /* W5.1：EOF token 已入流 */
-    int LEX_BAD;      /* W5.1：词法当前逻辑行已报错（与 parser 的 CX.err_bad 隔离） */
+    int LEX_BAD;      /* W5.1：词法当前逻辑行已报错（与 parser 的 CX.diag.bad 隔离） */
     int SEG_LIVE;     /* W5.1：当前存活 token 段数 */
     int SEG_LIVE_PEAK;/* W5.1：存活 token 段数峰值（×184,320 = token 段内存峰值） */
     tri_uw LITLIM;    /* 字面量上界（host 3^45-1 / guest TRI_UMAX） */
@@ -607,7 +612,7 @@ static Token *tok_at(int i){
 static int TOK_SEG_FREED;
 static void tok_release(void){
     int limit, s, i;
-    if(TOK_SP!=0||CX.err_cnt!=0) return;
+    if(TOK_SP!=0||CX.diag.count!=0) return;
     limit=LEX.IPOS-12;
     if(limit<=0) return;
     s=limit/TOK_SEG_SIZE;
@@ -1405,7 +1410,7 @@ static void pp_process(char *src, const char *dir, int depth){
     while(*p||ln){
         /* 逻辑行（续行 \\ + \n 合并） */
         int phys=pp_read_line(&p,&line,&lcap); ln=(int)strlen(line);
-        PP.PP_LINE+=phys; CX.err_bad=0;   /* S4：每个逻辑行重新记账 */
+        PP.PP_LINE+=phys; CX.diag.bad=0;   /* S4：每个逻辑行重新记账 */
         if(getenv("PP_TRACE")) fprintf(stderr,"[ppt] %d %.*s\n",PP.out_n,ln<50?ln:50,line);
         const char *q=line; while(*q==' '||*q=='\t')q++;
         int active=st[sp].active;
@@ -1863,7 +1868,7 @@ static int lex_escape(const char **pp){
 }
 
 static void lex(const char*src){
-    LEX.P=src; LEX.LINESTART=src; LEX.LEXCOL=1; LEX.LEX_DONE=0; LEX.LEXLINE=1; LEX.LEX_BAD=0; CX.err_bad=0;   /* 词法层按行记账：预处理层的错误不带到词法 */
+    LEX.P=src; LEX.LINESTART=src; LEX.LEXCOL=1; LEX.LEX_DONE=0; LEX.LEXLINE=1; LEX.LEX_BAD=0; CX.diag.bad=0;   /* 词法层按行记账：预处理层的错误不带到词法 */
 #ifdef __TRIRV__
     LEX.LITLIM=TRI_UMAX;                     /* guest 的 3^45 会回绕，直接取全 trit 2 */
 #else
@@ -1875,9 +1880,9 @@ static void lex_more(int need){
     tri_uw litlim=LEX.LITLIM;
     int saved_bad;
     if(LEX.LEX_DONE) return;
-    saved_bad=CX.err_bad; CX.err_bad=LEX.LEX_BAD;   /* W5.1：lexer 与 parser 共用 cx_errorf，但错误行状态各管各 */
+    saved_bad=CX.diag.bad; CX.diag.bad=LEX.LEX_BAD;   /* W5.1：lexer 与 parser 共用 cx_errorf，但错误行状态各管各 */
     while((need<0||LEX.NTOK<need)&&*p){
-        if(*p=='\n'){ LEX.LEXLINE++; LEX.LEX_BAD=0; CX.err_bad=0; p++; LEX.LINESTART=p; continue; }   /* 每行报第一条，其余视为级联 */
+        if(*p=='\n'){ LEX.LEXLINE++; LEX.LEX_BAD=0; CX.diag.bad=0; p++; LEX.LINESTART=p; continue; }   /* 每行报第一条，其余视为级联 */
         if(isspace((unsigned char)*p)){p++;continue;}
         if(p[0]=='/'&&p[1]=='/'){ while(*p&&*p!='\n')p++; continue; }
         if(p[0]=='/'&&p[1]=='*'){ p+=2; while(*p&&!(p[0]=='*'&&p[1]=='/')){ if(*p=='\n'){LEX.LEXLINE++; LEX.LINESTART=p+1;} p++; }
@@ -2068,7 +2073,7 @@ static void lex_more(int need){
           if(op){ t.kind=TK_OP; t.s=(char*)op; tok_push(t); p+=strlen(op); continue; } }
         { t.kind=TK_OP; t.s=str_intern(p,1); tok_push(t); p++; }
     }
-    LEX.P=p; LEX.LEX_BAD=CX.err_bad; CX.err_bad=saved_bad;
+    LEX.P=p; LEX.LEX_BAD=CX.diag.bad; CX.diag.bad=saved_bad;
     if(!*p){
         Token e={0}; LEX.LEXCOL=(int)(p-LEX.LINESTART)+1;
         e.kind=TK_EOF; e.s=""; tok_push(e);
@@ -3327,7 +3332,7 @@ static char *compound_fill_dim(char *ty, Node *init){
     return strdup(buf);
 }
 static Node* parse_primary(void){
-    if(atk(TK_ERR)){ take(); CX.err_bad=1; return nnew(N_ERR); }   /* S4：词法层已报错的字面量——毒化并丢弃所在语句 */
+    if(atk(TK_ERR)){ take(); CX.diag.bad=1; return nnew(N_ERR); }   /* S4：词法层已报错的字面量——毒化并丢弃所在语句 */
     if(atk(TK_NUM)){ Token*tk=take(); Node*n=nnew(N_NUM); n->numw=tk->numw; n->s=tk->s; return n; }
     if(atk(TK_STR)){
         Token*t=take(); Node*n=nnew(N_STR); n->s=t->s; n->slen=t->slen;
@@ -3543,7 +3548,7 @@ static Node* parse_primary(void){
         }
         Node*n=nnew(N_VAR); n->s=name; return n;
     }
-    int fresh=!CX.err_bad;
+    int fresh=!CX.diag.bad;
     cx_errorf("L%d: parse_primary: bad '%s' (prev='%s')\n",cur_line(),cur()->s,
             LEX.IPOS>0&&tok_at(LEX.IPOS-1)->s?tok_at(LEX.IPOS-1)->s:"?");
     if(fresh){ int k; for(k=LEX.IPOS-3;k<LEX.IPOS+3;k++)
@@ -5723,9 +5728,9 @@ static void fsem_stmt(Node *n, int line){
  * 起点数配平（`int v[3] = {[9] = 1};` 的初始化列表括号在此之前已吃掉，从出错处起数会把它当成块尾）。
  * 进入前就带着错的（外层构造的头出了错）原样带出去：由外层语句循环丢弃外层整条。不用 setjmp。 */
 static Node* parse_stmt_rc(void){
-    int p0=LEX.IPOS, e0=CX.err_cnt, b0=CX.err_bad, d=0, i;
+    int p0=LEX.IPOS, e0=CX.diag.count, b0=CX.diag.bad, d=0, i;
     Node*n=parse_stmt();
-    if(CX.err_cnt!=e0||CX.err_bad!=b0||p0==LEX.IPOS){
+    if(CX.diag.count!=e0||CX.diag.bad!=b0||p0==LEX.IPOS){
         Token*pv=LEX.IPOS>p0?tok_at(LEX.IPOS-1):NULL;
         for(i=p0;i<LEX.IPOS;i++){ Token*t=tok_at(i); if(t->s&&!strcmp(t->s,"{")) d++; else if(t->s&&!strcmp(t->s,"}")) d--; }
         if(p0==LEX.IPOS||d>0||!(pv->s&&(!strcmp(pv->s,";")||!strcmp(pv->s,"}")))){
@@ -5747,7 +5752,7 @@ static Node* parse_stmt_rc(void){
         }
         n=nnew(N_EXPR);
     }
-    CX.err_bad=b0;
+    CX.diag.bad=b0;
     return n;
 }
 static Node* parse_block(void){
@@ -5755,10 +5760,10 @@ static Node* parse_block(void){
     sym_open();                                    /* 解析期作用域：块内声明出块即不可见（B7：统一表本层基线） */
     while(!at("}")&&!atk(TK_EOF)){
         int ln=cur_line();
-        int e0=CX.err_cnt;
+        int e0=CX.diag.count;
         n->lx->items=grow(n->lx->items,&cap,n->lx->nitems,sizeof(Node*));
         n->lx->items[n->lx->nitems++]=parse_stmt_rc();
-        if(LEX.FLOAT_SEEN&&CX.err_cnt==e0) fsem_stmt(n->lx->items[n->lx->nitems-1],ln);   /* TRV-TEMP-FLOAT-GUARD：语句解析完即查；出过错的语句已丢弃，不走查 */
+        if(LEX.FLOAT_SEEN&&CX.diag.count==e0) fsem_stmt(n->lx->items[n->lx->nitems-1],ln);   /* TRV-TEMP-FLOAT-GUARD：语句解析完即查；出过错的语句已丢弃，不走查 */
         tok_release();                             /* 1b-1-release：本语句已消费的段可回收 */
     }
     sym_close();
@@ -7470,7 +7475,7 @@ static void top_obj_commit(Node *decl,int decl_ln,int galign,int gconstexpr,int 
             }
             gg->weak = is_weakg(decl->dx->dnames[i]);
             if(getenv("TRV_ASM_DEBUG")&&gg->weak) fprintf(stderr,"[weakg] parse 标记 %s\n",decl->dx->dnames[i]); }
-        if(LEX.FLOAT_SEEN&&!CX.err_bad) fsem_init(decl->dx->dinit[i],
+        if(LEX.FLOAT_SEEN&&!CX.diag.bad) fsem_init(decl->dx->dinit[i],
             decl->dx->dtypes_adt?decl->dx->dtypes_adt[i]:NULL,decl_ln);   /* TRV-TEMP-FLOAT-GUARD：全局初值；出过错的声明不走查 */
     }
     decl_container_free(decl);
@@ -7480,10 +7485,10 @@ static void parse_program(void){
     int PARAM_VOL = 0;   /* 原文件级 static，仅本函数先写后读：下放为局部（M2-2/S3）*/
     int top_start=0;
     while(!atk(TK_EOF)){
-        if(CX.err_bad){                      /* S4：上一个顶层声明出过错——没在 ; 或 } 上收尾才同步到声明边界 */
+        if(CX.diag.bad){                      /* S4：上一个顶层声明出过错——没在 ; 或 } 上收尾才同步到声明边界 */
             Token*pv=LEX.IPOS>top_start?tok_at(LEX.IPOS-1):NULL;
             if(top_start==LEX.IPOS||!(pv->s&&(!strcmp(pv->s,";")||!strcmp(pv->s,"}")))) top_resync(top_start);
-            CX.err_bad=0;
+            CX.diag.bad=0;
             if(atk(TK_EOF)) break;         /* 同步恰落在文件尾：不再多走一轮 */
         }
         top_start=LEX.IPOS;
@@ -7912,7 +7917,7 @@ top_fn_begin:                           /* DEF-DECL-MIX-01：混写的函数定�
          * 在第一个出错的函数后继续 gen，会让 err_gate 提前退出而截断后续诊断。
          * 有错时留 AST 不下降：调用方（main）在 parse_program 后统一 err_gate
          * 退出，不产生任何产物；无错时照常 Parse-Lower-Free。 */
-        if(!need_defer&&!CX.err_cnt) lower_function_now(fnsidx);   /* 1.3：可解析函数立即 Parse-Lower-Free */
+        if(!need_defer&&!CX.diag.count) lower_function_now(fnsidx);   /* 1.3：可解析函数立即 Parse-Lower-Free */
     }
 }
 
@@ -22010,7 +22015,7 @@ static void cx_init(void){
     CX.perm=&SYM.EXT_POOL;
     CX.fn_tmp=0;
     CX.types=0;
-    CX.err_cnt=0; CX.err_bad=0; CX.err_cap=20; CX.diag_buf=0;   /* 错误上限 20：到即温和中止 */
+    diag_init(&CX.diag,DIAG_CAP_DEFAULT); CX.diag_buf=0;   /* 错误上限 20：到即温和中止 */
     /* 非零默认值（原声明初值，共 11 项）*/
     ASM.COMPACT_MODE = -1;
     LEX.LEXLINE = 1;

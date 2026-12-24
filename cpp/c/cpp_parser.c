@@ -2,6 +2,7 @@
  * funcdef/maindef（0.1.4）。对齐 cpp_parser.py；错误=exit(2)。 */
 #include "cpp_parser.h"
 #include "cpp_lexer.h"
+#include "diag_kernel.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -39,15 +40,16 @@ PTok *P_accept(const char *kind, const char *val) {
  * 改为 p_scan_targs 纯 token 预扫描：形态不成立时不消费任何 token，
  * 成立时才提交解析；解析错误一律是真实错误（不再静默回退）。 */
 void parse_err(int line, const char *msg) {
-    fprintf(stderr, "[ParseError] L%d: %s\n", line, msg);
+    diag_emit(NULL, DIAG_SEVERITY_ERROR, DIAG_CODE_PARSE, "[ParseError] L%d: %s\n", line, msg);
     exit(2);
 }
 
 PTok *P_expect(const char *kind, const char *val) {
     PTok *t = P_next();
     if (strcmp(t->kind, kind) || (val && strcmp(t->val, val))) {
-        fprintf(stderr, "[ParseError] L%d: 期望 %s，得 '%s'\n", t->line,
-                val ? val : kind, t->val);
+        diag_emit(NULL, DIAG_SEVERITY_ERROR, DIAG_CODE_PARSE,
+                  "[ParseError] L%d: 期望 %s，得 '%s'\n", t->line,
+                  val ? val : kind, t->val);
         exit(2);
     }
     return t;

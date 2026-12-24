@@ -7497,6 +7497,34 @@
     "pre_commit_fast": "通过：284 套 481.1s（PASS 284 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），代码提交 59e912f（非 --no-verify）；日志 tmp/w52_probe/b4_commit.log",
     "commit_hash": "59e912f"
    }
+  },
+  {
+   "batch": "W5.2-5 / B5（2026-12-25）：共享诊断内核 cc/diag_kernel.h + C++ 四诊断入口改 diag_emit + cpp_lexer TRV_DIAG_COL getenv 上移 tricpp driver（heap 28.4%）",
+   "commit": "本笔（cc/diag_kernel.h + cc/cc.c + cpp/c/cpp_lexer.c/.h + cpp/c/cpp_parser.c + cpp/c/cpp_sema_build.c + cpp/c/tricpp.c + tests/w52_diag_kernel.py + w52_cpp_loc/selfhost_std_lock/run_all_tests + tests/golden/hir_general_c_sha.json 5 项 + 账本）；提交由 .githooks/pre-commit --fast 把关",
+   "src_sha256_16": "c29e8b4885ca6d25",
+   "lines": 22548,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14277951,
+   "heap_note": "实测 selfhost_heap 17/0：峰值 14,277,951 / 50,266,112 = 28.405%（parsed=14,229,747，brk base 16,777,216；较 B4 14,236,326 +41,625 / +0.083 点；距 33% 硬停 4.6 点；VM 插桩自编译 484s；diag_kernel.h 68 行无 char 缓冲）。diffid 成立（基线 72c1bc1 未前移；53 输入/接受 52/对象 52 同 0 异/链接 4/4/ASan 0；自编译 1,283,319 B sha f9706c125d62e5a3…）。hir_general_c golden 重冻 237/0（116 条；5 源条目变：cc/cc.c、cpp_lexer.c、cpp_parser.c、cpp_sema_build.c、tricpp.c；其余 111 不变）。定向：w52_diag_kernel 3/0（--red 7/0）；w52_cpp_loc 7/0（--red 10/0）；w52_sourcemap 7/0；w52_srcloc 8/0；cc_multi_error 38/0；cc_host_matrix 15/0；lex_escape 336/0；cpp_cport_lexer 144/0；cpp_cport_reject 130/0；cpp_cport_cli 12/0；cpp_cport_diagcodes 6/0；cpp_cport_parse 130/0；cpp_cport_sema 77/0；cpp_cport_lower 77/0；cpp_cport_capacity 12/0；cpp_cport_units 15/0；w52_lex_kernel 2/0；w51_token_stream 8/0；selfhost_build PASS；unsafe_block_lock 31/0（BASE-A2 350/353）；test_script_paths 18/0。cpp/c/SELFHOST-GAP-MATRIX.md 重生成：cpp_parser/cpp_sema_build 首个未解析→vfprintf(diag_emitv)；cpp_lexer 仍 strcmp。",
+   "decision": "① B5 落地：新增 cc/diag_kernel.h（68 行）定义 DIAG_SEVERITY/DIAG_CODE/DIAG_CAP_DEFAULT=20、DiagState{count,limit,bad}、diag_init/diag_emitv/diag_emit/diag_limit_hit；C 侧 CompileCtx 三字段并成 DiagState diag，cx_errorf 走 diag_emitv+diag_limit_hit（默认文案/上限20/每行每声明首错抑制不变），cx_init 用 diag_init；C++ lex_error/parse_err/P_expect/sema_error 四入口改 diag_emit（默认/列/解析/语义文案逐字不变）；cpp_lexer.c 删 diag_col_on/getenv，改 lex_diag_col+cpp_lex_set_col，tricpp.c main 读 TRV_DIAG_COL 传入 driver 标志；cpp_lexer.h 加 setter 原型。② 边界：可选源码片段未做（留后续）；C++ 仍首错 exit(2) 非多错恢复；C cx_errorf 统一 DIAG_CODE_GENERIC；不改 Token 45-tryte/4096 段、C++ raw-lex/144 冻结 TSV、HIR/Arena、默认诊断文本。③ 锁/回归：新锁 w52_diag_kernel 3/0（--red 7/0）；w52_cpp_loc 7/0（--red 10/0）；cc_multi_error 38/0；lex_escape 336/0；cpp_cport_lexer 144/0；golden 重冻 5 条 237/0；diffid 成立；heap 28.4%；BASE-A2 350/353；selfhost_build PASS。④ 不宣称 W5.2 完成；B6 待做；不推送。",
+   "w52_diag_kernel_slice6": {
+    "files": "cc/diag_kernel.h, cc/cc.c, cpp/c/cpp_lexer.c, cpp/c/cpp_lexer.h, cpp/c/cpp_parser.c, cpp/c/cpp_sema_build.c, cpp/c/tricpp.c, tests/w52_diag_kernel.py, tests/w52_cpp_loc.py, tests/selfhost_std_lock.py, tests/run_all_tests.py, tests/golden/hir_general_c_sha.json",
+    "src_sha256_16": "c29e8b4885ca6d25",
+    "lines": 22548,
+    "heap_peak_tryte": 14277951,
+    "heap_pct": "28.405%",
+    "diffid": "成立：53/接受52/对象52同0异/链接4/4/ASan0；self 1,283,319 B sha f9706c125d62e5a3…；基线 72c1bc1 未前移",
+    "golden": "hir_general_c 重冻 116（5 源条目变：cc.c/cpp_lexer.c/cpp_parser.c/cpp_sema_build.c/tricpp.c）；237/0",
+    "new_lock": "w52_diag_kernel.py 3/0（--red 7/0）；w52_cpp_loc 7/0（--red 10/0）",
+    "base_a2": "350/353（fixed_char_buf 182）",
+    "fast_pending": true
+   }
   }
  ]
 }

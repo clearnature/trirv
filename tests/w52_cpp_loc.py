@@ -27,6 +27,10 @@ DRIVER = r'''#include "cpp_lexer.h"
 #include <stdio.h>
 #include <stdlib.h>
 int main(int argc, char **argv) {
+    {
+        const char *dc = getenv("TRV_DIAG_COL");
+        cpp_lex_set_col((dc != NULL && dc[0] == '1' && dc[1] == 0) ? 1 : 0);
+    }
     if (argc < 2) return 9;
     FILE *f = fopen(argv[1], "rb");
     if (!f) return 8;
@@ -48,11 +52,15 @@ def source_problems(hdr, phdr, lex, tricpp):
         bad.append("cpp_lexer.h Tok 未增 col")
     if "typedef Tok PTok;" not in phdr:
         bad.append("cpp_parser.h 未把 PTok 统一为 Tok 布局")
-    if "static int diag_col_on(void)" not in lex or 'getenv("TRV_DIAG_COL")' not in lex:
-        bad.append("缺 TRV_DIAG_COL 开关")
-    if 'fprintf(stderr, "[LexError] L%d: %s\\n", line, what);' not in lex:
+    if "static int lex_diag_col;" not in lex or "void cpp_lex_set_col(int on)" not in lex:
+        bad.append("缺 driver 传入的列开关")
+    if 'getenv("TRV_DIAG_COL")' in lex:
+        bad.append("词法层仍直接 getenv")
+    if 'getenv("TRV_DIAG_COL")' not in tricpp or "cpp_lex_set_col(" not in tricpp:
+        bad.append("driver 未读取/传入列开关")
+    if '"[LexError] L%d: %s\\n", line, what' not in lex:
         bad.append("默认 lex_error 文本被改")
-    if 'fprintf(stderr, "[LexError] L%d:%d: %s\\n", line, col, what);' not in lex:
+    if '"[LexError] L%d:%d: %s\\n", line, col, what' not in lex:
         bad.append("列模式 lex_error 文本缺失")
     if "static void lex_error(int line, int col, const char *what)" not in lex:
         bad.append("lex_error 未接 (line,col)")
@@ -159,9 +167,9 @@ def main():
         m2 = lex.replace("        int tcol = i - line_start + 1;\n", "        int tcol = 1;\n", 1)
         p2 = source_problems(hdr, phdr, m2, tricpp)
         check("R 删 tcol 列计算必被报出", any("缺 tcol" in x for x in p2), p2)
-        m3 = lex.replace("static int diag_col_on(void) {", "static int diag_col_on_off(void) {", 1)
+        m3 = lex.replace("void cpp_lex_set_col(int on) {", "void cpp_lex_set_col_off(int on) {", 1)
         p3 = source_problems(hdr, phdr, m3, tricpp)
-        check("R 删 diag_col_on 开关必被报出", any("TRV_DIAG_COL" in x for x in p3), p3)
+        check("R 删 cpp_lex_set_col 开关必被报出", any("列开关" in x for x in p3), p3)
 
     print("W5.2_CPP_LOC_LOCK %d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1

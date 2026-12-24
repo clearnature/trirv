@@ -20,9 +20,9 @@
 "src": "4bac438ca1ef3eae"
 },
 "S:cc/cc.c": {
-"out": "199a80195377f756ac74421b615e4561f609504cfee82383aa4f2d7d2004df4b",
+"out": "52ec9ab3cb1005fdf7b684db855609457533d57b553a3e17726ad31307eded81",
 "rc": 0,
-"src": "c14d483086ab8f4f"
+"src": "c29e8b4885ca6d25"
 },
 "S:cc/crt.c": {
 "out": "34d6b90b06d38a6aa2dbf57a98f8f3ecdafc0759e4206f6869771a440aadfc35",
@@ -90,9 +90,9 @@
 "src": "d7e393e16f36e4b2"
 },
 "S:cpp/c/cpp_lexer.c": {
-"out": "1d48a2705089344d4c8a5a0025a870444d8006aa4752ccbd78a5cc2bef608cc8",
+"out": "e481e7ccce1c92151d0180762e37cc9dfdcc91c00ffc6c22025682d1e6d8fb3e",
 "rc": 0,
-"src": "e80203d17808d91e"
+"src": "bf9246cc9762c54a"
 },
 "S:cpp/c/cpp_lower_call.c": {
 "out": "7519a7857c73ae75b12b496003c062dee7a4ab969b540b296c838c6bdc5a6fa6",
@@ -160,9 +160,9 @@
 "src": "52841340f345bd9f"
 },
 "S:cpp/c/cpp_parser.c": {
-"out": "4fb24c37ccf9956a9db19e3298fda1eb8ab1e3e771d7bc3b434657afec10e4d2",
+"out": "85589b179f961c711c7336b3baa5f27ce071d0ac33cbd2c13e0827f618666d34",
 "rc": 0,
-"src": "5a338f0440b0c14f"
+"src": "a27c8fb358aa7aae"
 },
 "S:cpp/c/cpp_parser_class.c": {
 "out": "a2afe19369b6d661003e448d1cd05e4692f0512398ddec1df5788f6ab96045b2",
@@ -205,9 +205,9 @@
 "src": "3c20bd1af223a76a"
 },
 "S:cpp/c/cpp_sema_build.c": {
-"out": "fd77b335fcbeee06e57121a8228b174ed67f049157ae99d20195159cd3347792",
+"out": "09bb59c08416ad15d7fc8f4817d635bc87cd9b179bd7cd16914cb2641744df93",
 "rc": 0,
-"src": "34a7ec9f564288db"
+"src": "2351c9d2ff49af30"
 },
 "S:cpp/c/cpp_sema_call.c": {
 "out": "113bb82eb727110e97d04e0ae598f1ca46f51f9389616a6e0ab2d57df06a2ee9",
@@ -295,9 +295,9 @@
 "src": "342cee9d2b030b06"
 },
 "S:cpp/c/tricpp.c": {
-"out": "c0871733669b6334f8afc205d3a25807bb23e50abd2364261d5b3337ece9c8e8",
+"out": "dd3f82cb8b5b7cc6cbc76eaa3a10e3cc5d13da5f7b63a39251be2b2fa19a385c",
 "rc": 0,
-"src": "9ece1c3a251cfb11"
+"src": "17d5dabdf27cd149"
 },
 "S:tests/corpus/arena_unit.c": {
 "out": "85b0bda47c457b4c7441473d6154ac09abc34a0bea1b2e31db19358ebe313518",

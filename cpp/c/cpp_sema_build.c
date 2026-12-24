@@ -1,12 +1,13 @@
 /* cpp_sema_build.c —— S1：build_classes 三 Phase + build_funcs（0.1.5）。
  * 诊断码与 Python 版恒等（E0...）；错误=stderr+exit(2)。 */
 #include "cpp_sema.h"
+#include "diag_kernel.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 
 void sema_error(const char *code, const char *msg) {
-    fprintf(stderr, "[SemaError] %s: %s\n", code, msg);
+    diag_emit(NULL, DIAG_SEVERITY_ERROR, DIAG_CODE_SEMA, "[SemaError] %s: %s\n", code, msg);
     exit(2);
 }
 

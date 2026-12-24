@@ -39,6 +39,10 @@ static void usage(FILE *fp) {
 
 int main(int argc, char **argv) {
     int force_c = 0;
+    {
+        const char *dc = getenv("TRV_DIAG_COL");
+        cpp_lex_set_col((dc != NULL && dc[0] == '1' && dc[1] == 0) ? 1 : 0);
+    }
     if (argc == 2 && (!strcmp(argv[1], "--version") ||
                       !strcmp(argv[1], "-v"))) {
         printf("tricpp %s\n", TRICPP_VERSION);

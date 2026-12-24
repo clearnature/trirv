@@ -14,6 +14,7 @@ typedef struct {
 } Tok;
 
 Tok *cpp_lex(const char *src, int srclen, int *n_out);
+void cpp_lex_set_col(int on);
 void free_tokens(Tok *toks, int n);
 
 #endif /* CPP_LEXER_H */

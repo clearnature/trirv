@@ -24,7 +24,7 @@
 | `cpp_lower_tu.c` | LINK | link error: undefined reference to 'lo_strdup' (in join_params) |
 | `cpp_lower_vtbl.c` | LINK | link error: undefined reference to 'lo_printf' (in vappend) |
 | `cpp_mangle.c` | LINK | link error: undefined reference to 'strncmp' (in name_enc) |
-| `cpp_parser.c` | LINK | link error: undefined reference to 'strcmp' (in P_at) |
+| `cpp_parser.c` | LINK | link error: undefined reference to 'vfprintf' (in diag_emitv) |
 | `cpp_parser_class.c` | LINK | link error: undefined reference to 'strcmp' (in p_class_body) |
 | `cpp_parser_expr.c` | LINK | link error: undefined reference to 'strcmp' (in p_exprlist_chain) |
 | `cpp_parser_method.c` | LINK | link error: undefined reference to 'P_expect' (in p_op_name) |
@@ -33,7 +33,7 @@
 | `cpp_parser_tmpl.c` | LINK | link error: undefined reference to 'P_expect' (in p_templatedef) |
 | `cpp_parser_type.c` | LINK | link error: undefined reference to 'strdup' (in p_qual_name) |
 | `cpp_selftest.c` | LINK | link error: undefined reference to 'strcmp' (in eq) |
-| `cpp_sema_build.c` | LINK | link error: undefined reference to 'fprintf' (in sema_error) |
+| `cpp_sema_build.c` | LINK | link error: undefined reference to 'vfprintf' (in diag_emitv) |
 | `cpp_sema_call.c` | LINK | link error: undefined reference to 'sema_resolve_class' (in sema_check_freecall) |
 | `cpp_sema_canon.c` | LINK | link error: undefined reference to 'sema_resolve_class' (in sema_canon_expr) |
 | `cpp_sema_check.c` | LINK | link error: undefined reference to 'sema_find_class' (in check_ci_of) |

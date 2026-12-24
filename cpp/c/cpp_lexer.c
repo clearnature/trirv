@@ -6,6 +6,7 @@
  * - bytes>=0x80 视作字母（unicode alpha 近似——已文档化边界） */
 #include "cpp_lexer.h"
 #include "lex_kernel.h"
+#include "diag_kernel.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -13,13 +14,18 @@
 /* W5.2-4 / B4：关键字表、运算符表、字符类与字符字面量转义解码统一走共享内核
  * cc/lex_kernel.h；本文件只保留 C++ raw-lex 载体、位置/错误与 num 形态。 */
 
-static int diag_col_on(void) {
-    const char *e = getenv("TRV_DIAG_COL");
-    return e && e[0] == '1' && e[1] == 0;
+static int lex_diag_col;
+
+void cpp_lex_set_col(int on) {
+    lex_diag_col = on;
 }
+
 static void lex_error(int line, int col, const char *what) {
-    if (diag_col_on()) fprintf(stderr, "[LexError] L%d:%d: %s\n", line, col, what);
-    else fprintf(stderr, "[LexError] L%d: %s\n", line, what);
+    if (lex_diag_col) {
+        diag_emit(NULL, DIAG_SEVERITY_ERROR, DIAG_CODE_LEX, "[LexError] L%d:%d: %s\n", line, col, what);
+    } else {
+        diag_emit(NULL, DIAG_SEVERITY_ERROR, DIAG_CODE_LEX, "[LexError] L%d: %s\n", line, what);
+    }
     exit(2);
 }
 
