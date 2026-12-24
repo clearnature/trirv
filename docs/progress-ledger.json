@@ -7229,6 +7229,31 @@
     "heap": "未重测；沿用 A-2 14,185,791 = 28.22%",
     "p5_residual": "complex_struct_init/type_is_complex_t/complex_bin_into/type_has_complex_r/type_has_complex/is_cx_part/is_cx_member_node/type.c:type_complex（死路径，A1-b）"
    }
+  },
+  {
+   "batch": "W4.1d A 轨（2026-12-24）：撤 TRV_HIR_EXPR=0 逃生舱（IR 唯一代码生成路径）+ compile_env_key 去项 + hir_dual/default_gate 单轨化；A-6 前置核查：残余回退非零 → 不删 gen_stmt 族",
+   "commit": "本笔（cc/cc.c gen_func 去 TRV_HIR_EXPR=0 分派 + tests/_build_cache/hir_default_gate/hir_dual/run_all_tests/golden + docs §9 + 账本）；A-6 阻塞待裁决",
+   "src_sha256_16": "b438e80ffc1626d5",
+   "lines": 22606,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14185791,
+   "heap_note": "未重测（按 2026-12-24 门禁口径：默认不跑全量/堆探针；本批 cc/cc.c 净 −1 行、无新堆分配路径）——沿用 A-2 实测 14,185,791 tryte = 28.22% 作为上界。定向实测：hir_default_gate 12/0、hir_dual 765/0（golden 386 条全匹配；15 个 want_ir=False 回退钉仍在）、hir_fallback 439/0、hir_type_annot_lock 4/0、lex_escape 336/0、hir_arr_2d 120/0、hir_call_misc 96/0、x2_default_direct 31/0、hir_general_c 237/0（golden 116 条重冻，仅 S:cc/cc.c 变化；2,432/2,432 IR = 100%，HIRFB 0）。",
+   "decision": "① 撤 TRV_HIR_EXPR=0 逃生舱：gen_func 的 hbase 不再读该环境变量（TRV_HIR_EXPR_STATS 保留为统计开关）；compile_env_key 去掉 TRV_HIR_EXPR（三态同键）；② hir_dual 改单轨 IR + 冻结 golden（去掉 mode 0 的 ir=0 防空转钉，CASES 的 want_ir 回退钉保留）；③ A-6 阻塞：扫掠面回退 0 不等于全语言回退 0—— hir_dual 15 个 want_ir=False 回退形态 + VLA 冒烟两档均 HIRFN f=0 + hvmt 回退仍在，gen_func 仍两处调 gen_stmt；此时按 A-6 删 5 个 legacy-only 会打断 VLA/VMT 已交付语义，待用户裁决（保留 fallback 边界 / 先补 HIR 或改硬拒 / 只做 A1-b 后转 A-7）。",
+   "w41d_exit_hatch": {
+    "trv_hir_expr_in_compiler": false,
+    "stats_switch_kept": "TRV_HIR_EXPR_STATS",
+    "hir_dual": "765/0 (golden 386/386; 15 fallback pins still want_ir=False)",
+    "hir_default_gate": "12/0 (0/1/default same IR path, compile_env_key three states same)",
+    "hir_general_c": "237/0 (golden 116 re-recorded; only S:cc/cc.c changed; 2432/2432 IR)",
+    "fallback_face": "surveyed 1392/0/0; 语言面仍非零（hir_dual 15 回退形态 + VLA/VMT 冒烟 HIRFN 0）",
+    "a6_blocked": true
+   }
   }
  ]
 }

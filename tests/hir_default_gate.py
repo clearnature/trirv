@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""W2.3 默认开闸锁：未设 TRV_HIR_EXPR 时走 C 前端 IR 路径；TRV_HIR_EXPR=0 显式回退旧路径。
+"""W2.3 默认开闸锁（W4.1d A 轨：TRV_HIR_EXPR=0 逃生舱已撤——IR 路径是唯一代码生成路径）。
 
 判据：
 A 默认闸门：未设 TRV_HIR_EXPR 时，可走 IR 的函数必须 HIRFN=1、HIRSTATS ir>0（非空转）；
-  产物与 TRV_HIR_EXPR=0 旧路径逐字节相同；无 HIRFB。
-B 逃生舱：TRV_HIR_EXPR=0 时 ir=0（F 函数 HIRFN=0），产物仍成功；=1 与未设一致。
+  =1 与默认逐字节相同；无 HIRFB。
+B 逃生舱已撤（W4.1d A 轨）：TRV_HIR_EXPR=0 不再切旧路径——仍走 IR（ir>0、f HIRFN=1），
+  产物与默认逐字节相同；=1 与未设一致。
 C `_Complex` 边界：W4.1d A1 起 `_Complex` 显式拒绝——默认与 TRV_HIR_EXPR=0 两档都必须非零退出、
   不产出产物、诊断含 `UNSUPPORTED: _Complex`（同 tests/corpus/c11_c23/90_reject_complex.c 的形态）。
   注：原浮点成员形态已随 S18 FLOAT 改判、复合字面量探针已随 S22 COMPLIT 改判走 IR。
 D 拒绝语义：语法错误输入在默认与 =0 两组均非零退出且不产出文件。
-E 缓存键：构建/编译缓存键必须区分 TRV_HIR_EXPR 模式（_build_cache.compile_env_key）。
+E 缓存键：TRV_HIR_EXPR 已退出 compile_env_key（三态同键；TRV_CPP_IR 仍区分，见 x2_default_direct）。
 """
 import os
 import re
@@ -81,11 +82,12 @@ def main():
     check("A 默认模式走 IR 路径：HIRSTATS ir>0 且 f HIRFN=1",
           ir_def > 0 and fn_def.get("f") == 1, (ir_def, fn_def))
     check("A 默认模式无 HIRFB（准入/降低不静默失败）", fb_def == [], fb_def)
-    check("B 逃生舱：TRV_HIR_EXPR=0 时 ir=0 且 f HIRFN=0",
-          r_0 == 0 and ir_0 == 0 and fn_0.get("f") == 0, (r_0, ir_0, fn_0))
+    check("B 逃生舱已撤：TRV_HIR_EXPR=0 仍走 IR（ir>0 且 f HIRFN=1，与默认同）",
+          r_0 == 0 and ir_0 > 0 and fn_0.get("f") == 1 and ir_0 == ir_def and fn_0 == fn_def,
+          (r_0, ir_0, fn_0, ir_def, fn_def))
     check("B 显式 =1 仍走 IR：ir>0 且 f HIRFN=1",
           r_1 == 0 and ir_1 > 0 and fn_1.get("f") == 1, (r_1, ir_1, fn_1))
-    check("A 默认与 =0 旧路径产物逐字节相同", b_def is not None and b_def == b_0)
+    check("A 默认与 =0 产物逐字节相同（逃生舱已撤：两档同走 IR）", b_def is not None and b_def == b_0)
     check("B 默认与 =1 产物逐字节相同", b_def is not None and b_def == b_1)
     r_run, b_run, _, _, _, e_run = compile_mode(cc, d, "basic_run", BASIC, None, ".trv")
     out_run = os.path.join(d, "basic_run_default.trv")
@@ -128,8 +130,8 @@ def main():
             os.environ.pop("TRV_HIR_EXPR", None)
         else:
             os.environ["TRV_HIR_EXPR"] = saved
-    check("E 缓存键区分 TRV_HIR_EXPR 模式（compile_env_key）",
-          bool(fn_key and k_unset and k_0 and k_1 and k_0 != k_unset and k_0 != k_1 and k_unset == k_1),
+    check("E 缓存键不再区分已撤的 TRV_HIR_EXPR（三态同键）",
+          bool(fn_key and k_unset and k_0 and k_1 and k_unset == k_0 == k_1),
           (fn_key is not None, k_unset, k_0, k_1))
 
     print("W2.3 默认开闸锁：%d PASS / %d FAIL" % (ok, bad))

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""M3-06b 双轨恒等锁：TRV_HIR_EXPR=0（旧 eval 路径）与 =1（IR 路径）产物逐字节相同。
+"""M3-06b 双轨恒等锁（W4.1d A 轨改绑后：单轨 = IR 唯一代码生成路径；TRV_HIR_EXPR=0 逃生舱已撤，object oracle = 冻结 golden）。
+
 
 覆盖：
   C  构造形态：字面量返回函数（int / 无参 / 带参 / 多函数互调）——这些函数真的走 IR 路径；
@@ -992,14 +993,11 @@ CASES = [
 ]
 
 
-def compile_artifact(cc, scratch, tag, src, mode):
+def compile_artifact(cc, scratch, tag, src):
     cf = os.path.join(scratch, tag + ".c")
-    tf = os.path.join(scratch, tag + "_%d.trvo" % mode)
+    tf = os.path.join(scratch, tag + ".trvo")
     open(cf, "w").write(src)
-    env = dict(os.environ, TRV_HIR_EXPR=str(mode))
-    # 两轨都要计数：mode 0 的文件级 ir 必须是 0（证明旧路径真的在跑）。
-    # DEF-HIR-SWITCH-01（2026-12-15）：此前 mode 0 也走 IR 路径（开关把 "0" 当真），
-    # 于是「两轨逐字节相同」一直是 IR 对 IR——G-NOT-VACUOUS 说的「两侧各走各的路」没被证明。
+    env = {k: v for k, v in os.environ.items() if k != "TRV_HIR_EXPR"}
     env["TRV_HIR_EXPR_STATS"] = "1"
     r = subprocess.run([cc, os.path.relpath(cf, ROOT), os.path.relpath(tf, ROOT),
                         "-I", "cpp/c/port"], cwd=ROOT, capture_output=True, text=True,
@@ -1022,14 +1020,8 @@ def main():
                            (": " + str(detail)[-240:]) if not ok else ""))
 
     for tag, src, want_ir in CASES:
-        ra, fa, ir0, _ = compile_artifact(cc, scratch, tag, src, 0)
-        rb, fb, ir, fn = compile_artifact(cc, scratch, tag, src, 1)
-        # 防真空：mode 0 必须一个函数都没走 IR 路径（否则「两轨相同」是同一条路自比）
-        check("C %s 旧路径确实在跑（mode 0 的 ir=0）" % tag, ir0 == 0, "ir0=%r" % ir0)
-        same = (ra == rb == 0 and os.path.exists(fa) and os.path.exists(fb)
-                and open(fa, "rb").read() == open(fb, "rb").read())
-        check("C %s 两轨产物逐字节相同" % tag, same,
-              "rc=%r/%r exists=%r/%r" % (ra, rb, os.path.exists(fa), os.path.exists(fb)))
+        rb, fb, ir, fn = compile_artifact(cc, scratch, tag, src)
+        check("C %s IR 路径编译成功" % tag, rb == 0 and os.path.exists(fb), "rc=%r" % rb)
         m1 = open(fb, "rb").read() if (rb == 0 and os.path.exists(fb)) else None
         gok, gwhy = G.check("C:" + tag, src, m1, rb)
         if not gok:
@@ -1042,28 +1034,23 @@ def main():
         check("C %s IR 路径%s" % (tag, "已启用" if want_ir else "应回退"),
               ok, "ir=%r fn=%r" % (ir, fn))
 
-    nfiles = ndiff = 0
+    nfiles = 0
     for f in sorted(glob.glob(os.path.join(ROOT, "tests", "corpus", "*.c"))):
         rel = os.path.relpath(f, ROOT)
-        outs, rcs = [], []
-        for mode in (0, 1):
-            tf = os.path.join(scratch, "corpus_%d.trvo" % mode)
-            if os.path.exists(tf):
-                os.remove(tf)
-            env = dict(os.environ, TRV_HIR_EXPR=str(mode))
-            r = subprocess.run([cc, rel, os.path.relpath(tf, ROOT), "-I", "cpp/c/port",
-                                "-I", ".", "-I", "cc"], cwd=ROOT, capture_output=True,
-                               text=True, env=env, timeout=180)
-            rcs.append(r.returncode)
-            outs.append(open(tf, "rb").read() if os.path.exists(tf) else None)
+        tf = os.path.join(scratch, "corpus.trvo")
+        if os.path.exists(tf):
+            os.remove(tf)
+        env = {k: v for k, v in os.environ.items() if k != "TRV_HIR_EXPR"}
+        env["TRV_HIR_EXPR_STATS"] = "1"
+        r = subprocess.run([cc, rel, os.path.relpath(tf, ROOT), "-I", "cpp/c/port",
+                            "-I", ".", "-I", "cc"], cwd=ROOT, capture_output=True,
+                           text=True, env=env, timeout=180)
+        out = open(tf, "rb").read() if r.returncode == 0 and os.path.exists(tf) else None
         nfiles += 1
-        gok, gwhy = G.check("S:" + rel, open(f, "rb").read(), outs[1] if rcs[1] == 0 else None, rcs[1])
+        gok, gwhy = G.check("S:" + rel, open(f, "rb").read(), out if r.returncode == 0 else None, r.returncode)
         if not gok:
             check("G S:%s 产物 == 冻结 golden" % rel, False, gwhy)
-        if rcs[0] != rcs[1] or (rcs[0] == 0 and outs[0] != outs[1]):
-            ndiff += 1
-            check("S corpus %s 两轨一致" % os.path.basename(f), False, rcs)
-    check("S corpus 扫掠 %d 个输入、两轨 0 差异" % nfiles, ndiff == 0, "%d 差异" % ndiff)
+    check("S corpus 扫掠 %d 个输入（单轨 = IR 唯一路径；产物 == golden）" % nfiles, nfiles > 0, nfiles)
 
     G.report(check)
     G.save()                          # 只在 TRV_GOLDEN_RECORD=1 时写文件

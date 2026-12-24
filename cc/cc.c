@@ -17673,17 +17673,16 @@ static void gen_func(Node*f){
         }
     }
     CG.TY_ANNOT=1;                          /* B6：本函数体生成期间记忆化表达式类型 */
-    { const char *hx=getenv("TRV_HIR_EXPR");
-      /* W2.3（2026-12-22）：默认启用 C 前端 IR 路径；TRV_HIR_EXPR=0 显式回退旧路径（逃生舱）。
-       * DEF-HIR-SWITCH-01 保留：显式 "0" 必须真的走旧路径（双轨对比的 mode 0 不能与 IR 同路）。
-       * W2.3 默认开闸暴露 VMT（运行期数组形参步长表）HIR 发射未实现（tests/cc_vmt_param /
-       * vla_dual 静默错值）：有 VMT 元数据的函数整函数回退旧路径。 */
+    {   /* W4.1d A 轨：撤 TRV_HIR_EXPR=0 逃生舱——IR 路径是唯一代码生成路径（环境变量不再改变分派）。
+         * 仅保留准入层（VMT / 返回类型 / 形状）与 hir_tree_ok 失败时的整函数回退；
+         * W2.3 默认开闸暴露 VMT（运行期数组形参步长表）HIR 发射未实现：
+         * 有 VMT 元数据的函数整函数回退旧路径。 */
       int hvmt=0;
       for(int vmi=0;vmi<SYM.NVMT;vmi++) if(SYM.VMT[vmi].fn==f){ hvmt=1; break; }
       /* 返回类型：int / 指针按字标量走（见 hir_scalar_word）；void 函数本片也进双轨——
        * 旧路径对无值 return 发的是「ADDI 10,ZERO,0 + 尾声跳转」，IR 侧逐条镜像。
        * sret / 位宽返回 / _Bool 返回仍回退（各自的返回协议不同）。 */
-      int hbase = !hvmt && !(hx && !strcmp(hx,"0"))
+      int hbase = !hvmt
                   && CG.FUNC_RET_ADT
                   && (hir_scalar_word(CG.FUNC_RET_ADT)||type_kind(CG.FUNC_RET_ADT)==TY_VOID
                       ||hirl_is_rec(CG.FUNC_RET_ADT))
