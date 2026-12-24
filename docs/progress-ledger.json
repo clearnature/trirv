@@ -7526,6 +7526,23 @@
     "pre_commit_fast": "通过：285 套 463.2s（PASS 285 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），代码提交 5f58f96（非 --no-verify）；日志 tmp/w52_probe/b5_commit.log",
     "commit_hash": "5f58f96"
    }
+  },
+  {
+   "batch": "W5.2-6 / B6（2026-12-25）：定向收口（B6.1 无残留旧路径可删/无源码改动；B6.2 W5.3 quirk；B6.3 堆正常增量；B6.4 符号核查；B6.5 里程碑定向全绿）",
+   "commit": "docs 回填笔（w52-b6-closeout.md + 执行计划 W5.3 待迁移项/挂账 + README + 账本；本笔 docs-only 提交）",
+   "src_sha256_16": "c29e8b4885ca6d25",
+   "lines": 22548,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14277951,
+   "census": ["docs"],
+   "heap_note": "未改 cc.c（沿用 B5 17/0：14,277,951 / 50,266,112 = 28.405%）。B6 定向读数：selfhost_l3 固定点 PASS（stage1/stage2 电池 29/0×2、stage2≡stage1 逐字节、probe oracle 23/0；hermetic 默认关未跑）；C2（TRV_PA_SELF_COMPILE=1）毒化关 60,242,296,038 步 / 毒化开 60,661,127,924 步，两遍逐字节相同，W4.1d Phase Arena 锁：26 PASS / 0 FAIL；hir_dual 765/0（golden 386 条全匹配）；cpp_ir_dual 2438/0（golden 348 条全匹配）；hir_general_c 237/0（golden 116 条匹配）；diffid 成立（53 输入/接受52/对象52同0异/链接4/4/ASan0；self 1,283,319 B f9706c12…）；selfhost_std_lock 219/0（B4/B5 两新头各 +1 文件 lint：217→218→219）；unsafe_block_lock 31/0（350/353）；fast 285/0 463.2s（full 308 套待 pre-push/里程碑）。",
+   "decision": "B6.1：B4/B5 已删除重复关键字/运算符表、内联转义链、lex_isxdigit 与 cpp_lexer getenv/diag_col_on；其余均为有意适配层，无可安全删除旧路径，本批无源码改动（不凑数）。B6.2：C++ `LEX_PUNCT_CPP[]` 保持原 `<<` 先于 `<<=` 顺序的冻结快照 quirk（实测 `<<=`→`<<`+`=`、`>>=`→`>>`+`=`；cpp_lexer.c 顶部旧注释不一致）已登记执行计划 W5.3 待迁移项，修正须单独裁决并迁移 144 例快照，不得静默重冻。B6.3：堆 B3 14,106,636→B4 +129,690（有效源码 +278 行，~466 tryte/行）→B5 +41,625（+73 行，~570 tryte/行）；新头仅静态表/无状态函数，diff 无新 malloc/calloc/realloc/free 调用点；B4 parsed 14,218,812→compiled 14,236,326，B5 parsed 14,229,747→compiled 14,277,951；属源体量/AST/记录正常增量非泄漏，不做 28% 微调。B6.4：std_lock +2 = CORE_SOURCES 新增 lex_kernel.h/diag_kernel.h 各 1 条逐文件 lint PASS，断言未减；matrix 已无 getenv 行（cpp_lexer 首个未解析 strcmp，cpp_parser/sema_build vfprintf，tricpp fopen）。B6.5：L3/C2/dual/golden/diffid/heap/std_lock/unsafe/fast 全部定向读数入账；全量 308 套与推送按 docs/hard-gates.md 与 .githooks/pre-push 仅在用户批准后跑一次；不宣称 W5.2 完成，等批准推送。"
   }
  ]
 }
