@@ -9,7 +9,7 @@
 
 | # | 拍板 | 决策 | 边界 |
 |---|---|---|---|
-| 1 | RFC-M4-07 方案 A（enum-VLA 6） | **有条件重开** | 修 `cpp/c` 的 parser/sema，**不动 `cc/cc.c` 的 `parse_vla_decl`**；先红锁复现 6 例；逐函数 `diffid` 审计差异仅限 `__vla_mark` 帧 |
+| 1 | RFC-M4-07 方案 A（enum-VLA 6） | **有条件重开（修复点待放行）** | 修复点在 **`cc/cc.c` 的 `is_vla_decl_ahead`**（`:4977`，判别行 `:5014`）——6 个函数只是住在 `cpp/c`，解析它们的是 C 前端（§8-3）；红锁 `tests/hir_enum_vla.py` 已写（基线 15 PASS / 16 FAIL）；what-if：6/6 翻转、恰 2 个 diffid 输入变化，须走基线前移 |
 | 2 | `_Complex` 7 的 A1/A2 | **A1（显式拒绝）** | `_Complex` 在 HIR 路径本就不支持；A1 = legacy 退役后编译器对 `_Complex` 出诊断并非零退出。`90_reject_complex.c:main` **已是** `hir_default_gate.py` / `hir_agginit.py` 的永久边界探针（保持，不改绑）；`aggregate_init.c` 的 6 个 `_Complex` 函数（`sh_static_complex_*` / `sh_bnd_*_complex_*`）由「legacy 编译通过」改为**显式拒绝断言**，同步改 `hir_agginit.py` 与 `trirv_cc_complex.py` 的预期；**删 legacy 前先 grep 全仓与 libc 头文件确认零真实 `_Complex` 依赖**；吃满 0.963 点（估算，须重测）；**语义边界变化需用户批准（A-4 停点确认）** |
 | 3 | B 第一刀 | **`P_WRITE_TEMP + P_LABEL`** | `write_trv2` stream/chk 在 write 后 reset；`lt_at` 块在 `reloc_resolve(1)` 后 reset；**不碰 `rec_block_end_keep`** |
 
@@ -48,7 +48,7 @@
 | # | 原稿错误 | 修正 |
 |---|---|---|
 | 1 | `rec_block_end_keep` 当 postasm | 它在 **parse 阶段**（`cc/cc.c:8611`），`FBLOCKS` 活到 concat；归 **P_HIR/P_LONG**，第一刀不碰；请求时刻 `maxhole=70,614`（不是 125,001） |
-| 2 | enum-VLA 6 当 `cc/cc.c` parser | 在 **`cpp/c`**（`cpp_ir_expr.c:1152`、`cpp_ir_stmt.c:333/367/729/1232/1769/1812`）；`IR_MAXARGS` 是 `cpp_ir.h:22` 枚举常量；修 `cpp/c` 的 parser/sema，不动 `cc/cc.c` 的 `parse_vla_decl` |
+| 2 | enum-VLA 6 的位置 | 6 个函数**住在** `cpp/c`（`cpp_ir_expr.c:1152`、`cpp_ir_stmt.c:333/367/729/1232/1769/1812`；`IR_MAXARGS` 是 `cpp_ir.h:22` 枚举常量），但**修复点在 `cc/cc.c`**（`is_vla_decl_ahead`；`cpp/c` 没有自己的 C parser。初稿把修复点写成了 `cpp/c`，§8-3 订正） |
 | 3 | A-1 `lh 0.75→0.70` 当独立收益 | 单独 −8,190，但 **B+A0 比 B +1,485**；移出 legacy 轨，B 后重测，不降就弃 |
 | 4 | 按行数整体删 `Node*` 473 / `expr_type_adt` 165 | 混有 C 前端 AST/HIR 边界合法代码；改为**逐符号分类**（legacy-only / HIR 边界 / 共享）+ `hir_dual` 先改绑冻结 oracle 再删 |
 | 5 | `lt_at` 在 `assemble_all` 后 reset；token 段进 bump arena；`write_trv2` 当 P_POSTASM | `reloc_resolve(1)` 仍用 `find_label→lt_at`，reset 点在 **reloc 之后**；token 段 `tok_release` 逐段 free，**不进 bump arena**；stream/chk 是 **P_WRITE**；`rlx_mark2` 是 realloc 增长，先精确容量或单独区域 |
@@ -57,7 +57,7 @@
 ### 4.2 轨道 B · `wt-arena`（约 3.5 天 = B-1…B-7 各约 0.5 天）
 
 基线 `ee313b7`（代码仍 `ddb1548`，22,558 行，sha16 `dc706e54ffc2dacb`，`selfhost_heap=14,240,493=28.33%`）。
-`BASE-A2` = `unbounded_strfmt` 31 / `fixed_char_buf` 182 / `raw_ptr_cast` 140，合计 353，**只减不增**
+`BASE-A2` = `unbounded_strfmt` 31 / `fixed_char_buf` 182 / `raw_ptr_cast` 138，合计 351（锁上限 31/182/140 = 353），**只减不增**
 （新代码不得引入新的指针强转文本）。对象级生命周期表见 [`w41d-object-lifecycle.md`](w41d-object-lifecycle.md)。
 
 | ID | 任务 | 验收 |
@@ -65,11 +65,11 @@
 | B-0 | 建 worktree `feat/w41d-phase-arena` @ `ee313b7`，核对基线 | 只读确认 |
 | B-1 | W4.1 测试调度独占/串行（`w41_streaming_memory.py` 等） | 298 套 0 TIMEOUT（并发压测下首跑 TIMEOUT 已有先例） |
 | B-2 | 对象级生命周期表 `docs/arch/w41d-object-lifecycle.md` ≤150 行：allocation site / owner / first-last use / reset 点 / 是否早释放 / 是否 realloc 增长；分类 `P_WRITE_TEMP`/`P_LABEL`/`P_RLX`/`P_PARSE_TEMP`/`P_HIR_LONG`；27,450 标测量偏差；Top-N 口径明确 | 报告落盘 |
-| B-3 | Arena 原语：**复用 `cc/arena.c`**——已核实 `cc/cc.c:23` 是 `#include "arena.c"`，原语（`void*` 返回、块链 + 复用链、`arena_reset` 留首块）**已在自举单元内**，不新写第二套；只补 `TRV_ARENA_POISON=1` 毒化包装；先在固定大小、无早释放、无 realloc 的对象上验证 | `arena_unit` 三列 + 毒化测试 |
+| B-3 | Arena 原语：**复用 `cc/arena.c`**——已核实 `cc/cc.c:23` 是 `#include "arena.c"`，原语（`void*` 返回、块链 + 复用链、`arena_reset` 留首块）**已在自举单元内**，不新写第二套；只补毒化开关（`arena_poison_enable` setter + 编译器 `--arena-poison`；guest 无环境变量，宿主列另认 `TRV_ARENA_POISON`）；先在固定大小、无早释放、无 realloc 的对象上验证 | `arena_unit` 三列关/开两种模式 + `--red` |
 | B-4 | 第一刀 `P_WRITE_TEMP`：`write_trv2` stream/chk，**write 后 reset**；不碰 `rec_block_end_keep` | `diffid` 0 + 毒化通过 |
 | B-5 | 第二刀 `P_LABEL`：`lt_at` 块，**`reloc_resolve(1)` 后 reset**（不是 `assemble_all` 后） | `diffid` 0 + 毒化通过 |
 | B-6 | `P_PARSE` 只收 PP/宏 scratch；明确排除 token 段（逐段 free）、AST（函数级 Arena）、FBLOCKS（realloc→concat）、`rlx_mark2`（realloc）；**自主追加 `P_HIR` 时同样禁止碰 FBLOCKS 及一切 realloc 增长对象**（`PP_OUT`/`PMACROS`/`SYM.FNS`） | `diffid` 0 + 毒化通过 |
-| B-7 | 全验收：毒化 + `diffid` + `L3` + `hir_dual` 1144/0 + `cpp_ir_dual` 2100/0 + `std_lock` 217/0 + `BASE-A2` 31/182/140（合计 353，只减不增）+ `selfhost_heap` 实测 + `L3` <100e9 + 隔离全量 298/298 | **实测为准，不预设达标**（B 轨堆收益上限估计 ≈ 0.105 点，见生命周期表 §5） |
+| B-7 | 全验收：毒化 + `diffid` + `L3` + `hir_dual` 1144/0 + `cpp_ir_dual` 2100/0 + `std_lock` 217/0 + `BASE-A2` 31/182/138（合计 351；上限 353，只减不增）+ `selfhost_heap` 实测 + `L3` <100e9 + 隔离全量 298/298 | **实测为准，不预设达标**（B 轨堆收益上限估计 ≈ 0.105 点，见生命周期表 §5） |
 
 **B 停手红线**：`diffid` 差异 / 毒化崩溃 / `BASE-A2` 越线 / 堆 >33% 或反升高于 28.33% /
 `L3` 失败 / 新 HIR 节点 / 放宽 `cc/hir.c` / `cc/cc.c` 净增 >300 行 / 自主追加池时碰 `FBLOCKS` 或任何 realloc 增长对象。
@@ -80,7 +80,7 @@
 |---|---|---|
 | A-0 | 建 worktree `feat/rfc-m406-legacy-retire` @ `ee313b7` | 只读确认 |
 | A-1 | **移出**：`lh 0.75→0.70` B 后重测，不降就弃 | — |
-| A-2 | enum-VLA 6 修复（`cpp/c`）：先红锁复现 6 例；改 parser/sema 的枚举常量视图；不动 `cc/cc.c` 的 `parse_vla_decl`；逐函数 `diffid` 审计仅消 `__vla_mark` 帧 | 改前红 + 改后绿 + 审计 |
+| A-2 | enum-VLA 6：红锁已写（基线 15/16 红）；修复 = `cc/cc.c` `is_vla_decl_ahead` 最窄规则（维度恰为一个当前可见的枚举常量）+ 可见性助手，同批修 DEF-ENUM-SHADOW-01；**须放行改 `cc/cc.c` + 迁移 2 个 diffid 输入基线**（A-4 停点裁决项） | 改前红 ✓ + 改后绿（what-if 30/1）+ 审计（恰 2 输入） |
 | A-3 | 逐符号分类 + oracle 替换设计 `docs/arch/w41d-legacy-plan.md` ≤150 行：legacy-only / HIR 边界 / 共享；`diffid`/`hir_dual` 活旧路径 → 冻结 golden SHA + 对象契约；删除顺序；`_Complex` 7 的 A1/A2 对比 | 报告落盘 |
 | A-4 | **停点**：等用户确认重开方案 A + 等 B 合入；**严禁删 `eval_*`/`gen_*` 主体** | — |
 
@@ -102,7 +102,7 @@ A-5 rebase → A-6 分批删 → A-7 全量 → 推送
 |---|---|---|
 | **W5.2 首片**（Week 3–4） | 统一词法/预处理/诊断层；首片 ≤50 行 `cc/cc.c`；`SourceLoc` 行列表示 | **条件绑定：W4.1d 堆实测 ≤28.00% 才启**；每片 `diffid` 0 + 堆实测；撞 33% 停 |
 | **SPLIT-CC**（Week 5–10） | `lex/pp` → `be_trirv` → `hir` → `fe_c/fe_cpp` → `opt` → `driver`；`cc/main.c` <100 行（6 模块估算合计 21,500 行，比 22,558 少约 1,058 行 ≈ legacy 退役规模，估算） | 每模块 `diffid` 0 + `L3` + dual 锁 + `std_lock` + `BASE-A2` + 堆不升 + 全量 |
-| **逐函数真流式 + IR 句柄化**（Week 9–12） | 解析一个函数→降低→发射→reset；`P_LONG` 只留全局声明/类型/字符串/导出符号；裸指针→整数 ID；`-emit-hir` 无损往返 | 50 万行 TU（**合成/常规头文件级**）峰值 ≤35%；`TRV_ARENA_POISON=1` 0 崩溃；`diffid` 0。真实 GCC/LLVM 宏展开级 TU 的「可编」是 **Week 52** 口径（见 §6） |
+| **逐函数真流式 + IR 句柄化**（Week 9–12） | 解析一个函数→降低→发射→reset；`P_LONG` 只留全局声明/类型/字符串/导出符号；裸指针→整数 ID；`-emit-hir` 无损往返 | 50 万行 TU（**合成/常规头文件级**）峰值 ≤35%；`--arena-poison` 0 崩溃；`diffid` 0。真实 GCC/LLVM 宏展开级 TU 的「可编」是 **Week 52** 口径（见 §6） |
 | **三态工具链 + Tier 门禁**（Week 5–12 并行） | 宿主 `cc_host`（M4-1：难点是 64 位宿主 `sizeof(long)` / 字节序 / 有符号移位与 VM 三进制算术的逐字节对齐，不是把 C 源编过）、Tier 0 ≤30s、Tier 1 2–5min、Tier 2 独占串行、内容寻址 `.o` 缓存/PCH | `cc_host` 与 VM **输出字节一致（含跨位宽/符号边界用例）**；Tier 0 内容可机检；Tier 2 298+ 套 0 FAIL/TIMEOUT |
 
 **Week 12 目标（目标，不是事实）**：`cc/cc.c` 6 模块 / 22.5K 行堆 ≤24% / 50 万行合成 TU ≤35% /
@@ -128,8 +128,20 @@ A-5 rebase → A-6 分批删 → A-7 全量 → 推送
 W4.1d → W5.2 → SPLIT-CC → 逐函数流式 → 三态工具链 → C/C++ 硬边界 → 自举阶梯
 ```
 
-**硬红线**：`diffid` 任一差异 / `TRV_ARENA_POISON=1` 崩溃 / `BASE-A2` >140 或 >353 /
+**硬红线**：`diffid` 任一差异 / `--arena-poison` 毒化崩溃 / `BASE-A2` >140 或 >353 /
 堆 >33% 或反升 / `L3` 失败或 ≥100e9 / 新 HIR 节点 / 放宽 `cc/hir.c` / `cc/cc.c` 净增 >300 行/步 /
 隔离全量 FAIL / `_Complex` A1/A2 未决前删 `eval_*`/`gen_*` / `hir/` 含 `Node*`/`expr_type_adt` /
 `rec_block_end_keep` 进 P_POSTASM / `lt_at` 在 `assemble_all` 后 reset / token 段进 bump arena /
 A-1 在 B 前合 / 整体删 473/165 / 无限磨 3,132 tryte / `git add -A`。
+
+## 8. 执行期订正（2026-12-24，W4.1d 进行中；以对码与实测为准，覆盖上文相反表述）
+
+| # | 上文原表述 | 对码 / 实测 | 证据 |
+|---|---|---|---|
+| 1 | `BASE-A2` 140/353 | 现值 `raw_ptr_cast` 138、合计 **351**；锁上限 140/353 | `tests/unsafe_block_lock.py`（31 PASS） |
+| 2 | `TRV_ARENA_POISON=1` | **guest 无环境变量**（`vm/vm.c:2379` `envp=NULL`；`port_rt.c:553` `getenv` 恒 NULL）→ 开关 = `arena.c` 的 `arena_poison_enable` setter + 编译器 `--arena-poison`；宿主列另认 env | `tests/arena_unit.py`（21/0，`--red` 3 红）、`tests/w41d_phase_arena.py` |
+| 3 | A-2 修 `cpp/c` | 修复点在 `cc/cc.c:5014`（`is_vla_decl_ahead`）；what-if 6/6 翻转、`cc.c` 自身 1,034 函数 HIRFN 分布逐行不变、恰 2 个 diffid 输入变化 | A 轨 `docs/arch/w41d-legacy-plan.md` §2 |
+| 4 | （未登记） | **DEF-ENUM-SHADOW-01**：枚举常量被局部变量/形参遮蔽时静默错编（两轨皆错），与 S28 同根因（`parse_primary:3405` / `named_const:2748`）；what-if 修复对 59 个可编单元 0 波及 | 同上 §2 |
+| 5 | A-6 是 ≤28% 的主杠杆（−0.963 点） | 调用图分类：legacy-only 仅 **5 函数 / 406 行**，`eval_*` 8 个全部共享；−0.963 点未实测 → **≤28.00% 目前没有已证实的杠杆** | 同上 §0 #2/#4、§1 |
+| 6 | `_Complex` A1 = 改绑 1 探针 + 6 例 | `_Complex` 是已交付的 P5 子集：`cc.c` 8 函数 + `type.c`；**14 个套件**引用 → A1 = 撤特性 + 改写 14 套件 | 同上 §3 |
+| 7 | B 轨首刀可回收 ≤0.105 点 | 配对实测 ≈0（V0 14,180,922 / V1 14,171,931）；V0 官方布局 postasm 只涨一次 RLX realloc 18,450；B-3 单独即 −59,571（源码体量的堆台阶位移）→ **B-6 未启动** | B 轨 `docs/arch/w41d-object-lifecycle.md` §0/§5.1 |
