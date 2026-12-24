@@ -1402,6 +1402,7 @@ static int pp_paren_delta(const char *s){
 }
 static void pp_process(char *src, const char *dir, int depth){
     PCond st[64]; int sp=0;
+    char name[256];
     PP.PP_DIR=dir;
     pp_strip_comments(src);
     st[0].active=1; st[0].taken=0; st[0].parent=1;
@@ -1421,7 +1422,7 @@ static void pp_process(char *src, const char *dir, int depth){
             d[dn]=0;
             if(!strcmp(d,"define")&&active){
                 while(*q==' ')q++;
-                char name[256]; int nn=0;
+                int nn=0;
                 while(*q&&(pp_isidc((unsigned char)*q))&&nn<255) name[nn++]=*q++;
                 name[nn]=0;
                 if(!nn||pp_isidc((unsigned char)*q)){
@@ -1467,13 +1468,13 @@ static void pp_process(char *src, const char *dir, int depth){
                 memcpy(m->vaname,vaname,sizeof(vaname));
                 for(int i=0;i<np;i++) m->params[i]=params[i];
             } else if(!strcmp(d,"undef")&&active){
-                while(*q==' ')q++; char name[256]; int nn=0;
+                while(*q==' ')q++; int nn=0;
                 while(*q&&pp_isidc((unsigned char)*q)&&nn<255) name[nn++]=*q++;
                 name[nn]=0; pp_undef(name);
             } else if(!strcmp(d,"include")&&active){
                 pp_do_include(q,dir,depth);
             } else if(!strcmp(d,"ifdef")||!strcmp(d,"ifndef")){
-                while(*q==' ')q++; char name[256]; int nn=0;
+                while(*q==' ')q++; int nn=0;
                 while(*q&&pp_isidc((unsigned char)*q)&&nn<255) name[nn++]=*q++;
                 name[nn]=0;
                 int cond=pp_find(name)!=NULL;
@@ -1548,7 +1549,7 @@ static void pp_process(char *src, const char *dir, int depth){
                 if(sp>0){
                     int cond=0;
                     if(st[sp].parent&&!st[sp].taken){
-                        char name[256]; int nn=0;
+                        int nn=0;
                         while(*q==' '||*q=='\t')q++;
                         while(*q&&pp_isidc((unsigned char)*q)&&nn<255) name[nn++]=*q++;
                         name[nn]=0;
@@ -4864,6 +4865,7 @@ next_declarator:                    /* DEF-DECL-MIX-01：混写的函数声明�
         int had_empty=0, adt_ok=0, nst=0, ndim=0;
         Type *dadt=NULL;                     /* 声明符的语义类型（函数指针带签名）；没有就是 NULL */
         Type *base_adt=n->dx->ndecls==0?ty_adt:base_adt0;
+        char buf[256];
         /* 说明符是函数类型别名时不交给简单声明符解析器：它认不出「函数的数组」是非法类型
            （typedef int F(int); F a[2]; 曾被静默收成数组），交给下面的文法报错。 */
         if(CX.types && base_adt && type_kind(base_adt)!=TY_FUNC)
@@ -4881,7 +4883,7 @@ next_declarator:                    /* DEF-DECL-MIX-01：混写的函数声明�
                修复 = strdup；首声明符 ty 已是 parse_type 的堆串无需处理。 */
             dty=strdup(base);
             while(at("*")){ take(); nst++;
-                char buf[256]; snprintf(buf,sizeof(buf),"%s*",dty);
+                snprintf(buf,sizeof(buf),"%s*",dty);
                 dty=strdup(buf);
                 if(dadt) dadt=type_ptr(CX.types,dadt,0);
             }
@@ -4936,7 +4938,7 @@ next_declarator:                    /* DEF-DECL-MIX-01：混写的函数声明�
             if(!strcmp(cnt,"0")){ if(!had_empty){ cx_errorf(  /* 0.1.1c F8e */
                 "zero-size array\n"); } }
             dims_push(&dd,*cnt?(long long)atoi(cnt):-1);
-            char buf[256]; snprintf(buf,sizeof(buf),"%s[%s]",dty,cnt);
+            snprintf(buf,sizeof(buf),"%s[%s]",dty,cnt);
             dty=strdup(buf);                 /* 按实际长度分配（此前 malloc(256)） */
         }
         if(dadt&&dd.n) dadt=dims_fold(dadt,dd.v,dd.n);
@@ -7728,6 +7730,7 @@ top_fn_begin:                           /* DEF-DECL-MIX-01：混写的函数定�
             if(void_only) take();              /* 吃掉 void，留给 expect(")") */
             if(!void_only){
                 do{
+                    char anbuf[32];
                     if(accept("...")){ f->fx->variadic=1; break; }
                     if(at("void") && tok_at(LEX.IPOS+1)->s && !strcmp(tok_at(LEX.IPOS+1)->s,")")) {
                         take(); break;                     /* (void) 形参表：lookahead 再吃 */ 
@@ -7772,7 +7775,6 @@ top_fn_begin:                           /* DEF-DECL-MIX-01：混写的函数定�
                             decl_skip_param(); continue;
                         }
                         if(pabs){
-                            char anbuf[32];
                             snprintf(anbuf,sizeof(anbuf),"_p%d",f->fx->nparams);
                             pn=strdup(anbuf);
                         } else pn=(char*)pdi.name;
@@ -7812,16 +7814,17 @@ top_fn_begin:                           /* DEF-DECL-MIX-01：混写的函数定�
                             char dtmp[160]; snprintf(dtmp,sizeof(dtmp),"[%s]",cnt);
                             strncat(pdims,dtmp,sizeof(pdims)-strlen(pdims)-1);
                         }
+                        char pbuf[256];
                         if(prt){
                             vmt_add_multi(f,f->fx->nparams,pndim,ty_bytes(pbase),vd,vs); /* TRV-TY-EXEMPT: vmt VMT 参数块尺寸（ABI 边界；已批豁免维持） C4 */
-                            char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s*",pbase); pt=strdup(pbuf);
+                            snprintf(pbuf,sizeof(pbuf),"%s*",pbase); pt=strdup(pbuf);
                         } else {
                             /* 说明符是数组别名（typedef int G[2][3]; int f(G (*p)[2])）：p 指向「2 个 G」，
                                维度套在它的外层——int[2][2][3]*；按串接尾会得到 int[2][3][2]* */
                             Type *pab=dcl_arr_base(pldt,0);
                             char *ps=pab?dims_print(pab,vs,pndim):NULL;
-                            if(ps){ char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s*",ps); free(ps); pt=strdup(pbuf); }
-                            else { char pbuf[256]; snprintf(pbuf,sizeof(pbuf),"%s%s*",pbase,pdims); pt=strdup(pbuf); }
+                            if(ps){ snprintf(pbuf,sizeof(pbuf),"%s*",ps); free(ps); pt=strdup(pbuf); }
+                            else { snprintf(pbuf,sizeof(pbuf),"%s%s*",pbase,pdims); pt=strdup(pbuf); }
                         }
                         {   /* 语义类型：说明符类型套上维度（运行期维度记成 VLA）再取指针 */
                             Type *S=padt; int i;
@@ -7843,8 +7846,7 @@ top_fn_begin:                           /* DEF-DECL-MIX-01：混写的函数定�
                      * 即无名形参，合成占位名；有名字（含定义）走原路径 */
                     char*pn;
                     if(at(",")||at(")")){
-                        char anbuf[32];                    /* 必须逐参 strdup——static 缓冲
-                                                              会被下一个匿名形参覆写（悬垂） */
+                        /* 必须逐参 strdup——static 缓冲会被下一个匿名形参覆写（悬垂） */
                         snprintf(anbuf,sizeof(anbuf),"_p%d",f->fx->nparams);
                         pn=strdup(anbuf);
                     } else {
@@ -19329,6 +19331,7 @@ static uint32_t asm_line(const char*line,int idx){
     /* 去前导空格 */
     while(*line==' '||*line=='\t') line++;
     char op[32];
+    char rr[32];
     char b1[64],b2[64],b3[64];
     memset(b1,0,sizeof(b1));memset(b2,0,sizeof(b2));memset(b3,0,sizeof(b3));
     int nf=sscanf(line,"%31s",op); if(nf<1) return 0;
@@ -19511,7 +19514,7 @@ static uint32_t asm_line(const char*line,int idx){
         if(!strcmp(op,"LW")||!strcmp(op,"LH")||!strcmp(op,"LB")||!strcmp(op,"LBU")||!strcmp(op,"LHU")||!strcmp(op,"LW4")||!strcmp(op,"JALR")){
             /* imm(rs1) */
             char*par=strchr(ops[1],'('); long imm=0; int rs1=0; int rpar=0;
-            if(par){ *par=0; imm=atol(ops[1]); char rr[32]; snprintf(rr,sizeof(rr),"%s",par+1);
+            if(par){ *par=0; imm=atol(ops[1]); snprintf(rr,sizeof(rr),"%s",par+1);
                      char*rp=strchr(rr,')'); if(rp)*rp=0; rs1=reg_ck(rr,op); *par='('; rpar=1; }
             if(rd<0 || (rpar && rs1<0)) return 0;
             /* T10d/TC v2：LW r, off(s0)（帧相对）→ C-LWs。偏移门 ±1093 与
@@ -19538,7 +19541,7 @@ static uint32_t asm_line(const char*line,int idx){
         if(!strcmp(op,"SW")||!strcmp(op,"SH")||!strcmp(op,"SB")||!strcmp(op,"SW4")){
             int rs2=reg_ck(ops[0],op);
             char*par=strchr(ops[1],'('); long imm=0; int rs1=0; int rpar=0;
-            if(par){ *par=0; imm=atol(ops[1]); char rr[32]; snprintf(rr,sizeof(rr),"%s",par+1);
+            if(par){ *par=0; imm=atol(ops[1]); snprintf(rr,sizeof(rr),"%s",par+1);
                      char*rp=strchr(rr,')'); if(rp)*rp=0; rs1=reg_ck(rr,op); *par='('; rpar=1; }
             if(rs2<0 || (rpar && rs1<0)) return 0;
             /* TC v2：SW r, off(s0)（帧相对）→ C-SWs */
@@ -22046,7 +22049,7 @@ static void cx_init(void){
 }
 
 int main(int argc,char**argv){
-    cx_init();
+    char b[2048]; cx_init();
     { int hm0 = hirl_flag_strip(&argc, argv, "--hir"); if(hm0) HIR_INPUT_MODE = 2; }
     { int hm = hirl_flag_strip(&argc, argv, "--hir"); (void)hm; }
     /* W4.1d B-3：毒化默认开（arena.c 初值 1）；显式关 = TRV_ARENA_POISON=0（宿主）/ --no-arena-poison（guest）；--arena-poison 幂等 */
@@ -22384,13 +22387,13 @@ int main(int argc,char**argv){
         fprintf(stderr,"TSRC_STAT records=%d none=%d adt=%d temp=%d na=%d other=%d\n",
                 CG.NREC,c[0],c[1],c[2],c[3],c[4]+c[5]+c[6]+c[7]+c[8]);
     }
-    if(getenv("TRV_DUMP_ASM")){ for(int i=0;i<CG.NREC;i++){ char b[2048]; rec_text(rec_getv(i),b,sizeof(b)); fprintf(stderr,"%s\n",b); } }
+    if(getenv("TRV_DUMP_ASM")){ for(int i=0;i<CG.NREC;i++){ rec_text(rec_getv(i),b,sizeof(b)); fprintf(stderr,"%s\n",b); } }
     /* 第三个位置参数（可选）：把汇编文本写入文件。必须确认 argv[3] 不是
      * 选项——`-I cpp/c/port` 会把 "-I" 放在 argv[3]，旧实现遂在 cwd
      * 生成名为 "-I" 的 asm 垃圾文件（全量门禁多套件踩到）。 */
     if(argc>=4 && argv[3][0]!='-'){
         FILE*af=fopen(argv[3],"w");
-        if(af){ for(int i=0;i<CG.NREC;i++){ char b[2048]; rec_text(rec_getv(i),b,sizeof(b)); fprintf(af,"%s\n",b); } fclose(af); }
+        if(af){ for(int i=0;i<CG.NREC;i++){ rec_text(rec_getv(i),b,sizeof(b)); fprintf(af,"%s\n",b); } fclose(af); }
     }
     /* 窥孔 copy-propagation 原型：目前正确性未达交付标准（跨指令寄存器状态维护
        不完整，个别程序会破坏循环终止），默认关闭。仅在 TRV_PEEP=1 时启用供研究。

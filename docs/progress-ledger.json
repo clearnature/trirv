@@ -7552,6 +7552,22 @@
     "note": "S0 唯一一次里程碑全量（pre-push 独占串行；TRV_GATE_FULL=1 git push origin cpp-frontend）；C2 为 B6 单独实测，不在默认全量"
    },
    "push": {"remote": "origin/cpp-frontend", "from": "05c0d91", "to": "c063bf0", "commits": 24, "note": "S0 全量通过后由同一 git push 推送；随后本 S0 docs 回填 plain push（pre-push 日常口径放行）"}
+  },
+  {
+   "batch": "W5.3 / S1.1：fixed_char_buf 17 项复用/删除（实际 182→165；硬上限 182/353 不变）",
+   "commit": "本笔（S1.1）；提交由 pre-commit --fast 把关",
+   "src_sha256_16": "f13b9a921aa335e6",
+   "lines": 22551,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14296383,
+   "heap_note": "S1.1 实测 selfhost_heap 17/0：峰值 14296383 / 50,266,112 = 28.441%（S1.0 14,271,363；无跳变）。unsafe_block_lock 31/0：fixed_char_buf 165/182、unbounded 30/31、raw_cast 138/140，合计 333/353（硬上限未改；实际水位降至 165 供 W5.3 使用，S1.7 再评估 BASELINE）。定向：cpp_cport_lexer 144/0、cpp_cport_reject 130/0、cpp_cport_lower 77/0、cpp_cport_sema 77/0、cpp_cport_parse 130/0、cc_pp 89/0、cc_multi_error 38/0、cpp_ir_dual 2438/0、hir_general_c 重冻 237/0、selfhost_std_lock 219/0。",
+   "decision": "17 项+1 项替代：cpp_mangle 删未使用 M_BUF / 两处 piece 直写 out（−3）；cpp_sema_tmpl2 want 合并（−1）；cpp_sema_special sema_build_init_plan msg 合并 + plan_bind 去 msg2 保持文案逐字相同（−2）；cpp_parser_tmpl tmp/cls_short 合并 + eb 复用 flat_tvars（−2）；cpp_sema_dump ty_s in 合并（−1）；cc.c pp_process name 合并（−3）、parse_program anbuf/pbuf 合并（−3）、parse_decl buf 合并（−1）、asm_line rr 合并（−1）、main b 合并（−1）。实际 182→165；硬上限 182/353 与 unsafe_block_lock.py/unsafe-surface.md 不改；无行为/诊断文本变化。" 
   }
  ]
 }

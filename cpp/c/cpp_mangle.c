@@ -14,7 +14,6 @@ static const struct { const char *op, *enc; } OP_ENC[] = {
     {"!=", "ne"}, {NULL, NULL},
 };
 
-static char M_BUF[512];
 static char NAME_BUF[280];
 
 static void enc_type_r(char *out, size_t cap, CType *ty) {
@@ -34,9 +33,10 @@ static void enc_type_r(char *out, size_t cap, CType *ty) {
         snprintf(tmp, sizeof(tmp), "%s", ctype_name(ty));
         char *seg = strtok(tmp, "::");
         while (seg) {
-            char piece[280];
-            snprintf(piece, sizeof(piece), "%zu%s", strlen(seg), seg);
-            strncat(out, piece, cap - strlen(out));
+            if (strlen(out) < cap) {
+                snprintf(out + strlen(out), cap - strlen(out),
+                         "%zu%s", strlen(seg), seg);
+            }
             seg = strtok(NULL, "::");
         }
         return;
@@ -63,9 +63,10 @@ static void enc_components(char *out, size_t cap, const char *qname) {
     snprintf(tmp, sizeof(tmp), "%s", qname);
     char *seg = strtok(tmp, "::");
     while (seg) {
-        char piece[280];
-        snprintf(piece, sizeof(piece), "%zu%s", strlen(seg), seg);
-        strncat(out, piece, cap - strlen(out));
+        if (strlen(out) < cap) {
+            snprintf(out + strlen(out), cap - strlen(out),
+                     "%zu%s", strlen(seg), seg);
+        }
         seg = strtok(NULL, "::");
     }
 }

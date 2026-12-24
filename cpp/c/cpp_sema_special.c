@@ -140,11 +140,12 @@ static Node *plan_bind(Sema *S, Node *cd, ClassInfo *ci, int kind,
             sig = NULL;
         } else {
             char msg[512];
-            char msg2[64];
-            snprintf(msg2, sizeof(msg2), "无 %d 参构造", given);
-            snprintf(msg, sizeof(msg), "%s 构造初始化%s %s：%s %s", ci->name,
-                     kind == SP_BASE ? "基类" : "成员", name, ckey,
-                     res == 2 ? "构造歧义" : msg2);
+            if (res == 2)
+                snprintf(msg, sizeof(msg), "%s 构造初始化%s %s：构造歧义 无 %d 参构造",
+                         ci->name, kind == SP_BASE ? "基类" : "成员", name, ckey, given);
+            else
+                snprintf(msg, sizeof(msg), "%s 构造初始化%s %s：无 %d 参构造",
+                         ci->name, kind == SP_BASE ? "基类" : "成员", name, ckey, given);
             sema_error("E0", msg);
         }
     }
@@ -184,10 +185,10 @@ void sema_build_init_plan(Sema *S, Node *cd, ClassInfo *ci, Node *ctor,
     int implicit = ctor->implicit;
     int deleted = 0;
     Node *inits = ctor->c;
+    char msg[512];
     for (Node *in = inits; in; in = in->next) {
         int isbase = init_is_base(S, cd, ci, in);
         if (!isbase && !member_type(ci, in->s)) {
-            char msg[512];
             snprintf(msg, sizeof(msg), "构造初始化目标 %s 不是 %s 成员/基类",
                      in->s, ci->name);
             sema_error("E0", msg);
@@ -218,7 +219,6 @@ void sema_build_init_plan(Sema *S, Node *cd, ClassInfo *ci, Node *ctor,
                                 &deleted));
         } else if (in) {
             if (chain_len(in->items) != 1) {
-                char msg[512];
                 snprintf(msg, sizeof(msg),
                          "%s 构造初始化成员 %s：标量成员初始化器限单值",
                          ci->name, mn);

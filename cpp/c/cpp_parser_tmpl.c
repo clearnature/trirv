@@ -14,6 +14,7 @@ Node *p_templatedef(void) {
     char *tvars[16];
     CType *dfls[16];
     int ntvars = 0;
+    char tmp[256];
     for (;;) {
         if (!strcmp(P_peek(0)->kind, "PUNCT") &&
             !strcmp(P_peek(0)->val, ">"))
@@ -52,7 +53,6 @@ Node *p_templatedef(void) {
             int first = 1;
             for (;;) {
                 CType *a = p_parse_type();
-                char tmp[256];
                 snprintf(tmp, sizeof(tmp), "%s", type_name(a));
                 for (char *q = tmp; *q; q++) if (*q == ':') *q = '_';
                 if (!first) strncat(flat, "__", sizeof(flat) - strlen(flat) - 1);
@@ -94,12 +94,11 @@ Node *p_templatedef(void) {
     if (!strcmp(t2->kind, "PUNCT") && !strcmp(t2->val, "::")) {
         /* 0.0.41 ctor 外联：Box<T>::Box(...)（ty=parse_type 吃的 Box<T>） */
         P_next();
-        char cls_short[256];
-        snprintf(cls_short, sizeof(cls_short), "%s", ctype_name(ty));
-        char *dd = strstr(cls_short, "__");
+        snprintf(tmp, sizeof(tmp), "%s", ctype_name(ty));
+        char *dd = strstr(tmp, "__");
         if (dd) *dd = 0;
         PTok *t3 = P_peek(0);
-        if (strcmp(t3->kind, "ID") || strcmp(t3->val, cls_short))
+        if (strcmp(t3->kind, "ID") || strcmp(t3->val, tmp))
             parse_err(t->line, "外联 ctor 形态限 类名::类名(...)");
         Node *ct = p_ctordef(t3->val, 0);         /* ctordef 自行消费 ID+体 */
         return p_ext_class_member(tvars, ntvars, ctype_name(ty), 0, ct);
@@ -158,10 +157,9 @@ Node *p_ext_class_member(char **tvars, int ntvars, const char *cls_flat,
         strncat(flat_tvars, tv->s, sizeof(flat_tvars) - strlen(flat_tvars) - 1);
     if (strcmp(cls_flat, flat_tvars))
     {
-        char eb[512];
-        snprintf(eb, sizeof(eb),
+        snprintf(flat_tvars, sizeof(flat_tvars),
                  "外联定义限模板参数形态 %s（具体实参外联=E0）", cls_flat);
-        parse_err(0, eb);
+        parse_err(0, flat_tvars);
     }
     Node *wrap = ast_new(NK_BASE, 0);
     wrap->s = strdup(cls_flat); wrap->a = member;

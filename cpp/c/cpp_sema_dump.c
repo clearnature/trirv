@@ -13,6 +13,7 @@ static const char *ty_s(CType *t) {
     char *b = TY_S_BUFS[TY_S_K = (TY_S_K + 1) % 8];
     if (!t) { snprintf(b, 256, "-"); return b; }
     const char *pre = ctype_is_const(t) ? "k" : "";
+    char in[220];
     switch (type_kind(t)) {
     case TY_INT: snprintf(b, 256, "%si", pre); break;
     case TY_CHAR: snprintf(b, 256, "%sc", pre); break;
@@ -21,11 +22,11 @@ static const char *ty_s(CType *t) {
     case TY_STRUCT: case TY_UNION:
         snprintf(b, 256, "%sC(%s)", pre, ctype_name(t) ? ctype_name(t) : "?"); break;
     case TY_LVAL_REF: case TY_RVAL_REF: {
-        char in[220]; snprintf(in, sizeof(in), "%s", ty_s(ctype_pointee(t)));
+        snprintf(in, sizeof(in), "%s", ty_s(ctype_pointee(t)));
         snprintf(b, 256, "%sR(%s)", pre, in); break;
     }
     case TY_PTR: {
-        char in[220]; snprintf(in, sizeof(in), "%s", ty_s(ctype_pointee(t)));
+        snprintf(in, sizeof(in), "%s", ty_s(ctype_pointee(t)));
         snprintf(b, 256, "%sP(%s)", pre, in); break;
     }
     default: snprintf(b, 256, "%s?", pre); break;

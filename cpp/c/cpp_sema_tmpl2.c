@@ -38,13 +38,13 @@ void sema_subst_stmt(Sema *S, Node *s, const char *tvar, CType *conc,
 
 static void subst_expr_r(Sema *S, Node *e, const char *tvar, CType *conc,
                          const char *prefix, const char *inst_flat) {
+    char want[256];
     if (!e) return;
     if (e->k == NK_NEW && prefix && !strcmp(e->s, prefix) &&
         !strcmp(e->s, prefix)) {
         /* New 类名替换：cls == "{prefix}__{tvar}" → inst_flat */
     }
     if (e->k == NK_NEW && prefix) {
-        char want[256];
         snprintf(want, sizeof(want), "%s__%s", prefix, tvar);
         if (!strcmp(e->s, want)) e->s = strdup(inst_flat);
     }
@@ -63,7 +63,6 @@ static void subst_expr_r(Sema *S, Node *e, const char *tvar, CType *conc,
     if (e->k == NK_METHODCALL) { subst_expr_r(S, e->a, tvar, conc, prefix, inst_flat);
         for (Node *a = e->items; a; a = a->next) subst_expr_r(S, a, tvar, conc, prefix, inst_flat); }
     if (e->k == NK_FREECALL) {
-        char want[256];
         snprintf(want, sizeof(want), "%s__%s", prefix, tvar);
         if (prefix && !strcmp(e->s, want)) e->s = strdup(inst_flat);
         for (Node *a = e->items; a; a = a->next) subst_expr_r(S, a, tvar, conc, prefix, inst_flat);
