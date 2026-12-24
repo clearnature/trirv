@@ -279,7 +279,7 @@ SUITES = [
     ("stdckdint_diff.py",   "<stdckdint.h> 三列差分——宿主对 __builtin_*_overflow + 45-trit 模型 clang/trirv_cc/tri-tcc（三列各 18,020 例 + 负例 + 变异自检）", False, None),
     ("cc_const_eval.py",    "常量表达式折叠——宿主 + guest 两列对运行期 VM（29 式）", False, None),
     ("cc_bin_binding.py", "制品一致性 cc/bin/trirv_cc 与源码内容绑定（蓝图 §4.3-1）", False, None),
-    ("arena_unit.py", "Arena 基础库单元——三列编译 + 运行 + 宿主 ASan（55 项；含 ckd_add 尺寸回绕加固）", False, None),
+    ("arena_unit.py", "Arena 基础库单元——三列编译 + 运行 + 宿主 ASan（66 项；含 ckd_add 尺寸回绕加固 + W4.1d B-3 作废区毒化开关：关/开两种模式各跑一遍、--red 3 红）", False, None),
     ("routeb_golden.py", "路线 B Golden 回归——冻结点 449962d，130 条降级 C 哈希/退出码/诊断码", False, None),
     ("cc_trvo_link.py", "TRVO 跨单元链接 57 项——字符串引用/地址初值重定位/static 函数与 static 原型内部链接/混用链接拒绝/类型字段/超长记录/未定义标签硬错误/负长度", False, None),
     ("selfhost_std_lock.py", "实现标准锁定 STD-TRV-SELFHOST-03 v2（宿主 -std=c23 严格 + 词法锁（含编译器源码禁移位）+ 禁用语法 + 位运算锁 + 断言锁 + 过渡期浮点锁 + _Generic 限定符锁 + _Static_assert/放行特性三列自证 + <stdckdint.h> 放行自证与依赖闭包词法锁 + 类型串五棘轮 15/0/8/0/15 与语义锚 + 地板机检（ADR-51 8.2）+ 函数行数棘轮：500 行硬上限、存量超线只降不升（现最长 parse_program 477）+ 进度账本贴着源码与棘轮）", False, None),
@@ -379,6 +379,7 @@ SUITES = [
     ("w41b_hash_slabs.py", "W4.1b atom 哈希/名字表与标签序表细块视图锁（块长 729；helper/块下标/清理点/newlbl 复用 atom 名在位；拼接期无 atom 查找/重建公式/NATOM 重建；--red 9 变异）", False, None),
     ("w41c_offchk_lh.py", "W4.1c-1 只读安全细块锁：write_trv2 OFF_CHK 32 + 标签哈希负载 0.75（3/4）；--red 3 变异", False, None),
     ("w41c_atom_names.py", "W4.1c-2/3 atom 名块池 + 3-tryte base-243 索引锁（池块/编码/解码/上限/逐块释放；--red 4 变异）", False, None),
+    ("w41d_phase_arena.py", "W4.1d Phase Arena 锁（B-3 毒化开关 / B-4 P_WRITE_TEMP / B-5 P_LABEL：结构 + 排除对象未池化 + VM 上毒化开/关编译探针源与自编译 cc.c 产物逐字节相同；--red 3 变异；自编译 2×~150s）", True, None),
     ("cc_pp.py", "trirv_cc 预处理契约 89 项（宏 # 字符串化 / ## 粘接 16 项、注释先于宏处理删除 10 项、空实参与连带再扫描 3 项、宏调用跨行 15 项；M2-3a B5 预定义名 __LINE__ / __FILE__ / __func__ 与 sizeof 字符串字面量 17 项）",  False, None),
     ("cc_scope.py", "trirv_cc 块作用域契约 14 项", False, None),
     ("cc_topdecl.py", "trirv_cc 文件作用域定义带声明符契约 16 项（DEF-TOPDECL-01 回归）", False, None),
@@ -600,6 +601,10 @@ def main():
              "audit_cport_fuzz.py", "adiff.py",
              "oracle_strict.py", "cpp_cport_scale.py",
              "cc_deep.py", "dual_fuzz.py"}
+    # 独占套件：VM 自编译类（W4.1 细块视图锁）在 --jobs > 1 时不能与其他套件抢 CPU。
+    # 2026-12-24 隔离全量 @ddb1548 的 W4.1 首跑 TIMEOUT 即并发压测所致（串行重试 PASS）。
+    # 这些套件在并行批全部结束后再逐个串行跑；列表按需增补，不改变套件注册顺序。
+    EXCLUSIVE = {"w41_streaming_memory.py", "w41d_phase_arena.py"}
     suites.sort(key=lambda s: 0 if os.path.basename(s[0]) in HEAVY else 1)
     # 内外层并行协调：套件内部并行度 × 外层 jobs 不超过逻辑核数。
     # 串行门禁时允许单个套件内部 4 路，避免浪费空闲核。
@@ -619,13 +624,24 @@ def main():
             script, name, slow, gap = item
             return item, run_one(script, name, gap, not args.no_strict,
                                  args.timeout, fuzz_seed=args.fuzz_seed)
+        par = [s for s in suites if os.path.basename(s[0]) not in EXCLUSIVE]
+        exc = [s for s in suites if os.path.basename(s[0]) in EXCLUSIVE]
         with ThreadPoolExecutor(max_workers=jobs) as ex:
-            futs = [ex.submit(work, s) for s in suites]
+            futs = [ex.submit(work, s) for s in par]
             for fut in as_completed(futs):
                 (script, name, slow, gap), (status, dt, summary) = fut.result()
                 done[script] = (status, dt, summary)
                 print(f"  {status:7s} {name:26s} {dt:6.2f}s  {summary}")
                 sys.stdout.flush()
+        # 独占串行段：此时并行 worker 已全部收工，VM 自编译类套件独占机器。
+        for script, name, slow, gap in exc:
+            print(f"  EXCL    {name:26s} （独占串行）")
+            sys.stdout.flush()
+            status, dt, summary = run_one(script, name, gap, not args.no_strict,
+                                          args.timeout, fuzz_seed=args.fuzz_seed)
+            done[script] = (status, dt, summary)
+            print(f"  {status:7s} {name:26s} {dt:6.2f}s  {summary}")
+            sys.stdout.flush()
         rows = [(script, name, done[script][0], done[script][1], done[script][2])
                 for script, name, slow, gap in suites]
 

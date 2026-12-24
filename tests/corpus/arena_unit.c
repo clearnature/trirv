@@ -365,8 +365,93 @@ static void test_set(void)
     check(s.persistent.held == 0 && s.scoped.held == 0, "t09 set_destroy releases both pools");
 }
 
-int main(void)
+/* W4.1d B-3：作废区毒化开关。三列统一经 argv 开关（guest 无环境变量：VM envp=NULL、getenv 恒 NULL）：
+ * 可执行文件带 --poison 即开；宿主与两列 guest 各在「关 / 开」两种模式下跑一遍（python 驱动），同一模式下
+ * 三列输出必须逐字节相同。读作废区是白盒的故意行为：开关关着读到旧值，开着必须是 0xDD。 */
+static void test_poison(int on)
 {
+    Arena a;
+    ArenaMark mark;
+    unsigned char *keep, *tail, *big;
+
+    /* 1) 块内回退：标记在同一块里，作废区 = 标记之后的字节 */
+    arena_init(&a, 144);
+    keep = (unsigned char *)arena_alloc(&a, 32);
+    memset(keep, 7, 32);
+    mark = arena_mark(&a);
+    tail = (unsigned char *)arena_alloc(&a, 40);
+    check(keep != NULL && tail != NULL, "t10 poison: in-block allocation after the mark");
+    memset(tail, 9, 40);
+    arena_rewind(&a, mark);
+    check(filled(keep, 32, 7), "t10 poison: live region before the mark is never touched");
+    check(on ? filled(tail, 40, 0xDD) : filled(tail, 40, 9), "t10 poison: in-block voided region follows the switch");
+    check(a.live == up(32) && arena_check(&a) == 0, "t10 poison: rewind bookkeeping independent of the switch");
+    memset(tail, 9, 40);                    /* 复用同一区域，内容重新有效 */
+
+    /* 2) 跨块回退：标记之后开的块整块作废，挂到复用链 */
+    big = (unsigned char *)arena_alloc(&a, 300);
+    check(big != NULL && a.nblocks == 2, "t10 poison: a large allocation after the mark opens a block");
+    memset(big, 5, 300);
+    arena_rewind(&a, mark);
+    check(on ? filled(big, 300, 0xDD) : filled(big, 300, 5), "t10 poison: blocks after the mark are voided whole");
+    check(a.nspare == 1 && arena_check(&a) == 0, "t10 poison: voided block is on the spare list");
+
+    /* 3) reset：首块整块作废（live 归 0），块留在链上 */
+    arena_reset(&a);
+    check(on ? filled(keep, 32, 0xDD) && filled(tail, 40, 0xDD) : filled(keep, 32, 7),
+          "t10 poison: reset voids the retained first block");
+    check(a.live == 0 && a.nblocks == 1 && a.nspare == 1 && arena_check(&a) == 0,
+          "t10 poison: reset keeps the first block");
+
+    /* 4) 毒化之后的分配照常可写：开关不影响复用，零新 malloc */
+    keep = (unsigned char *)arena_alloc_zero(&a, 32);
+    big = (unsigned char *)arena_alloc_zero(&a, 300);
+    check(keep != NULL && big != NULL && filled(keep, 32, 0) && filled(big, 300, 0)
+          && a.sys_allocs <= 2 && arena_check(&a) == 0, "t10 poison: allocations after reset reuse voided memory");
+    arena_destroy(&a);
+    check(a.held == 0, "t10 poison: destroy releases everything");
+
+    /* 5) 嵌套回退（DEF-W41D-PA-02 收口）：m1 → 分配 → m2 → 分配 → 回退 m2 → 复用改分配 → 回退 m1。
+     *    凡 m1 之后交出去过的字节（含回退 m2 后又被重新分配的那段）都必须回到 0xDD（开）/保留最后一次写入（关）。 */
+    {
+        Arena b;
+        ArenaMark m1, m2;
+        unsigned char *p1, *p2, *p3, *pb;
+        arena_init(&b, 1440);
+        p1 = (unsigned char *)arena_alloc(&b, 24);
+        memset(p1, 1, 24);
+        m1 = arena_mark(&b);
+        p2 = (unsigned char *)arena_alloc(&b, 30);
+        memset(p2, 2, 30);
+        m2 = arena_mark(&b);
+        p3 = (unsigned char *)arena_alloc(&b, 36);
+        memset(p3, 3, 36);
+        arena_rewind(&b, m2);
+        check(on ? filled(p3, 36, 0xDD) && filled(p2, 30, 2) : filled(p3, 36, 3),
+              "t11 poison: nested rewind to the inner mark leaves the outer region intact");
+        p3 = (unsigned char *)arena_alloc(&b, 36);
+        memset(p3, 4, 36);
+        pb = (unsigned char *)arena_alloc(&b, 3000);
+        memset(pb, 7, 3000);
+        check(pb != NULL && b.nblocks == 2, "t11 poison: an allocation after the nested reuse opens a block");
+        arena_rewind(&b, m1);
+        check(on ? filled(p2, 30, 0xDD) && filled(p3, 36, 0xDD) && filled(pb, 3000, 0xDD)
+                 : filled(p2, 30, 2) && filled(p3, 36, 4) && filled(pb, 3000, 7),
+              "t11 poison: rewind to the outer mark voids inner allocations, their reuse and blocks opened since");
+        check(filled(p1, 24, 1) && b.nblocks == 1 && b.nspare == 1 && arena_check(&b) == 0,
+              "t11 poison: bytes before the outer mark stay live; voided block is on the spare list");
+        arena_destroy(&b);
+        check(b.held == 0, "t11 poison: destroy releases everything");
+    }
+}
+
+int main(int argc, char **argv)
+{
+    /* W4.1d 策略（2026-12-24 用户裁决）：毒化默认开；--no-poison 显式关（只给开销比对比 / 排错二分） */
+    int on = !(argc > 1 && strcmp(argv[1], "--no-poison") == 0);
+
+    arena_poison_enable(on);
+    test_poison(on);
     test_basics();
     test_blocks();
     test_rewind();

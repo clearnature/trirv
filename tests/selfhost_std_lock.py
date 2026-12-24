@@ -1250,14 +1250,15 @@ def recf_view_violations(cc_code, cc_text):
 
 # ---- L15 W4.1 细块视图：prog / 标签表 LABS / PLABS 只经访问入口（2026-12-21 用户裁决；RFC W4.1）----
 # 峰值期三张大表改成细块视图：固定块长 3^6 = 729（prog 每块 729 槽 = 6,561 tryte，标签表每块 729 项 =
-# 13,122 tryte），逐块分配（prog 逐块 calloc，标签表逐块 malloc）；块表只许在访问入口与分配器体内出现。
+# 13,122 tryte），逐块分配（prog 逐块 calloc，标签表逐块从 P_LABEL 池取——W4.1d B-5）；块表只许在访问入口与分配器体内出现。
 # 五条：① 裸 prog[ 下标 == 0（只许 sym_emit / sym_emit_seg 体内的形参缓冲——它写的是调用方给的连续槽）；
 # ② 裸 LINK.LABS[ / LINK.PLABS[ == 0，退役字段 LINK.CAPLAB / LINK.CAPPLAB 引用 == 0（容量隐含）；
 # ③ 单块分配回潮检查：prog=calloc( / GROW(LINK.LABS / LINK.PLABS=realloc( 各 == 0；
 # ④ 常量：PG_SLOTS == LT_SLOTS == 729（3^6）、PG_MAXC == 729（3^6）、LT_MAXC == 243（3^5），各定义一次；
 # ⑤ 入口唯一：PGW 宏恰一次且取 PG_BLK[(unsigned)(i)/PG_SLOTS][(unsigned)(i)%PG_SLOTS]；lt_at / pg_alloc /
 #    pg_zero / pg_putn 各定义恰一次；PG_BLK / PG_N 只在 PGW 宏行与 pg_* 体内，LT_BLK / LT_N 只在 lt_at 体内；
-#    pg_alloc 按 PG_SLOTS 逐块 calloc、lt_at 按 LT_SLOTS 逐块 malloc，都带硬上限。
+#    pg_alloc 按 PG_SLOTS 逐块 calloc、lt_at 按 LT_SLOTS 逐块从 P_LABEL 池取（W4.1d B-5 Phase Arena；
+#    此前是逐块 malloc），都带硬上限。
 W41_PROG_OWNERS = {"pg_alloc", "pg_zero", "pg_putn"}
 W41_LT_OWNERS = {"lt_at"}
 
@@ -1297,7 +1298,7 @@ def w41_chunk_view_violations(cc_code, cc_text):
     if re.search(r"(?<![A-Za-z0-9_])prog\s*=\s*calloc\s*\(", cc_code):
         bad.append("单块 prog=calloc( 回潮（应走 pg_alloc 的逐块 calloc）")
     if re.search(r"GROW\s*\(\s*LINK\.LABS\b", cc_code):
-        bad.append("GROW(LINK.LABS 回潮（标签表应走 lt_at 的逐块 malloc）")
+        bad.append("GROW(LINK.LABS 回潮（标签表应走 lt_at 的逐块池分配）")
     if re.search(r"LINK\.PLABS\s*=\s*realloc\s*\(", cc_code):
         bad.append("LINK.PLABS=realloc( 回潮（PLABS 快照表应走 lt_at）")
     # ④ 常量
@@ -1327,8 +1328,13 @@ def w41_chunk_view_violations(cc_code, cc_text):
     if "calloc((size_t)PG_SLOTS,sizeof(uint32_t))" not in _pa or "need>PG_MAXC" not in _pa:
         bad.append("pg_alloc 没有按 PG_SLOTS 逐块 calloc 或没有 PG_MAXC 硬上限")
     _la = _body("lt_at")
-    if "malloc(sizeof(Label)*LT_SLOTS)" not in _la or "c>=LT_MAXC" not in _la:
-        bad.append("lt_at 没有按 LT_SLOTS 逐块 malloc 或没有 LT_MAXC 硬上限")
+    # W4.1d B-5（2026-12-24）：标签表块改从 Phase Arena 池 P_LABEL 取（arena_alloc(&PA_LABEL,sizeof(Label)*LT_SLOTS)）。
+    # 不变量不变：按 LT_SLOTS 逐块、LT_MAXC 硬上限、块表只在 lt_at 体内。malloc 形式不得回潮——回潮 = 绕过池，
+    # 「reloc_resolve(1) 之后才 reset」的生命周期约束随之失效（见 tests/w41d_phase_arena.py）。
+    if "arena_alloc(&PA_LABEL,sizeof(Label)*LT_SLOTS)" not in _la or "c>=LT_MAXC" not in _la:
+        bad.append("lt_at 没有按 LT_SLOTS 逐块从 P_LABEL 池取或没有 LT_MAXC 硬上限")
+    if re.search(r"(?<![A-Za-z0-9_])malloc\s*\(", _la):
+        bad.append("lt_at 体内 malloc 回潮（W4.1d B-5：标签表块只经 arena_alloc(&PA_LABEL,…)）")
     return bad
 
 

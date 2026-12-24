@@ -29,7 +29,7 @@
 | **2** | **SPLIT-CC 6 模块** | `lex/pp` · `fe_c/fe_cpp` · `hir` · `opt` · `be_trirv` · `driver`；`cc/main.c` <100 行 | Week 5–10，每模块 `diffid` 0 差异 |
 | **3** | **单一真值** | legacy 退役 + 私有编码转正 + 语义单点查询 | W4.1d A 轨：逐符号分类 + 冻结 oracle；A1/A2 后分批删 |
 | **4** | **三态工具链** | M1 宿主原生交叉（主力）+ M2 VM 自举（里程碑）+ M3 增量缓存 | Week 5–12 并行 |
-| **5** | **三层门禁** | Tier 0 ≤30 秒（宿主）+ Tier 1 2–5 分钟 + Tier 2 独占串行（里程碑/夜间） | B-1 先修 W4.1 并发 TIMEOUT |
+| **5** | **三层门禁** | Tier 0 ≤30 秒（宿主，**待建：前置 M4-1 `cc_host`**）+ Tier 1 2–5 分钟 + Tier 2 独占串行（里程碑/夜间）；现行三档以 `docs/hard-gates.md`「门禁使用口径」为唯一真值 | B-1 先修 W4.1 并发 TIMEOUT |
 | **6** | **移植规范 + 自举阶梯** | `_Complex` 真语义 + 17 EH TU + GNU 扩展 + 调试信息 + sysroot + GCC 4.7.4 接力 | Month 4–12 |
 
 ## 3. 四根支柱与明确不做
@@ -69,7 +69,7 @@
 | B-4 | 第一刀 `P_WRITE_TEMP`：`write_trv2` stream/chk，**write 后 reset**；不碰 `rec_block_end_keep` | `diffid` 0 + 毒化通过 |
 | B-5 | 第二刀 `P_LABEL`：`lt_at` 块，**`reloc_resolve(1)` 后 reset**（不是 `assemble_all` 后） | `diffid` 0 + 毒化通过 |
 | B-6 | `P_PARSE` 只收 PP/宏 scratch；明确排除 token 段（逐段 free）、AST（函数级 Arena）、FBLOCKS（realloc→concat）、`rlx_mark2`（realloc）；**自主追加 `P_HIR` 时同样禁止碰 FBLOCKS 及一切 realloc 增长对象**（`PP_OUT`/`PMACROS`/`SYM.FNS`） | `diffid` 0 + 毒化通过 |
-| B-7 | 全验收：毒化 + `diffid` + `L3` + `hir_dual` 1144/0 + `cpp_ir_dual` 2100/0 + `std_lock` 217/0 + `BASE-A2` 31/182/138（合计 351；上限 353，只减不增）+ `selfhost_heap` 实测 + `L3` <100e9 + 隔离全量 298/298 | **实测为准，不预设达标**（B 轨堆收益上限估计 ≈ 0.105 点，见生命周期表 §5） |
+| B-7 | 全验收：毒化 + `diffid` + `L3` + `hir_dual` 1144/0 + `cpp_ir_dual` 2100/0 + `std_lock` 217/0 + `BASE-A2` 31/182/138（合计 351；上限 353，只减不增）+ `selfhost_heap` 实测 + `L3` <100e9 + 隔离全量 298/298 由 `.githooks/pre-push` 在推送段跑唯一一次（不在合入前另跑；口径见 `docs/hard-gates.md`「门禁使用口径」） | **实测为准，不预设达标**（B 轨堆收益上限估计 ≈ 0.105 点，见生命周期表 §5） |
 
 **B 停手红线**：`diffid` 差异 / 毒化崩溃 / `BASE-A2` 越线 / 堆 >33% 或反升高于 28.33% /
 `L3` 失败 / 新 HIR 节点 / 放宽 `cc/hir.c` / `cc/cc.c` 净增 >300 行 / 自主追加池时碰 `FBLOCKS` 或任何 realloc 增长对象。
@@ -103,7 +103,7 @@ A-5 rebase → A-6 分批删 → A-7 全量 → 推送
 | **W5.2 首片**（Week 3–4） | 统一词法/预处理/诊断层；首片 ≤50 行 `cc/cc.c`；`SourceLoc` 行列表示 | **条件绑定：W4.1d 堆实测 ≤28.00% 才启**；每片 `diffid` 0 + 堆实测；撞 33% 停 |
 | **SPLIT-CC**（Week 5–10） | `lex/pp` → `be_trirv` → `hir` → `fe_c/fe_cpp` → `opt` → `driver`；`cc/main.c` <100 行（6 模块估算合计 21,500 行，比 22,558 少约 1,058 行 ≈ legacy 退役规模，估算） | 每模块 `diffid` 0 + `L3` + dual 锁 + `std_lock` + `BASE-A2` + 堆不升 + 全量 |
 | **逐函数真流式 + IR 句柄化**（Week 9–12） | 解析一个函数→降低→发射→reset；`P_LONG` 只留全局声明/类型/字符串/导出符号；裸指针→整数 ID；`-emit-hir` 无损往返 | 50 万行 TU（**合成/常规头文件级**）峰值 ≤35%；`--arena-poison` 0 崩溃；`diffid` 0。真实 GCC/LLVM 宏展开级 TU 的「可编」是 **Week 52** 口径（见 §6） |
-| **三态工具链 + Tier 门禁**（Week 5–12 并行） | 宿主 `cc_host`（M4-1：难点是 64 位宿主 `sizeof(long)` / 字节序 / 有符号移位与 VM 三进制算术的逐字节对齐，不是把 C 源编过）、Tier 0 ≤30s、Tier 1 2–5min、Tier 2 独占串行、内容寻址 `.o` 缓存/PCH | `cc_host` 与 VM **输出字节一致（含跨位宽/符号边界用例）**；Tier 0 内容可机检；Tier 2 298+ 套 0 FAIL/TIMEOUT |
+| **三态工具链 + Tier 门禁**（Week 5–12 并行） | 宿主 `cc_host`（M4-1：难点是 64 位宿主 `sizeof(long)` / 字节序 / 有符号移位与 VM 三进制算术的逐字节对齐，不是把 C 源编过）、Tier 0 ≤30s、Tier 1 2–5min、Tier 2 独占串行、内容寻址 `.o` 缓存/PCH | `cc_host` 与 VM **输出字节一致（含跨位宽/符号边界用例）**；Tier 0 内容可机检（**待建，前置 M4-1 `cc_host`**）；Tier 2 298+ 套 0 FAIL/TIMEOUT（里程碑） |
 
 **Week 12 目标（目标，不是事实）**：`cc/cc.c` 6 模块 / 22.5K 行堆 ≤24% / 50 万行合成 TU ≤35% /
 日常门禁 ≤30 秒 / 崩溃复现单函数 / IR 无损双向 / legacy 单一真值。

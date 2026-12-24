@@ -13,6 +13,13 @@
  * 内存来源只有 malloc/free。块用完不还给系统，进复用链留给下一代（函数）用；
  * arena_compact 按上限把复用链里超出的整块真正释放。
  *
+ * 毒化开关（W4.1d B-3，**默认开**；2026-12-24 用户裁决）：rewind/reset/compact 释放前把作废区刷成 0xDD——
+ * 违反上面所有权规则（reset 之后仍读旧指针）的代码会读到 0xDD 而不是旧值。DEF-W41D-PA-02 修后开销 ~1.04×。
+ * 显式关（开销比锁 / 排错二分 / 纯基准）：库用户 arena_poison_enable(0)；编译器侧宿主认 TRV_ARENA_POISON=0，
+ * guest（VM 无环境变量）认 --no-arena-poison。
+ * 按生命周期分段的 Phase Arena（P_LABEL / P_WRITE_TEMP / …）只收「固定大小或块式增长、无单个早释放、
+ * 无 realloc」的对象；reset 点 = 该池最后一个读者之后（见 docs/arch/w41d-object-lifecycle.md）。
+ *
  * M2 之前与 trirv_type 同置 cc/ 顶层，归属蓝图 §二 的 ctx/ 子系统。
  * 实现标准：STD-TRV-SELFHOST-03 v2（C23 精选工程子集，ADR-45 v2）。
  */
@@ -96,6 +103,7 @@ void arena_rewind(Arena *a, ArenaMark m);        /* 其后分配的字节全部�
 void arena_reset(Arena *a);                      /* 代际重置：块转入复用链，peak 保留 */
 void arena_compact(Arena *a, size_t keep);       /* 复用链累计超过 keep 字节的整块起全部释放 */
 void arena_destroy(Arena *a);
+void arena_poison_enable(int on);                /* W4.1d B-3：作废区毒化开关（默认开；传 0 显式关） */
 int arena_check(const Arena *a);                 /* 不变量自检：0 = 一致；否则返回首个被违反的编号
                                                    * 1 cur 非链尾 / 2 nblocks 不符 / 4 nspare 不符 / 8 held 不符 /
                                                    * 16 off 越界 / 32 live 越界 / 64 链上有环。
