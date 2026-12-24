@@ -7373,7 +7373,8 @@
     "golden": "hir_general_c 重冻 116 条（仅 S:cc/cc.c 变）；237/0",
     "new_lock": "tests/w52_srcloc.py 6/0（--red 9/0）；fast 套件第 280 套",
     "l3_fixed_point": "PASS：stage1 冒烟+电池 29/0、stage2 电池 29/0、stage2≡stage1 逐字节；75e9 帽、毒化默认开；hermetic 默认关未跑",
-    "pre_commit_fast": "待回填"
+    "pre_commit_fast": "通过：280 套 501.1s（PASS 280 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），代码提交 701cb39（非 --no-verify）；日志 tmp/w52_probe/commit.log",
+        "commit_hash": "701cb39"
    }
   }
  ]
