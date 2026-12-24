@@ -69,7 +69,7 @@
 | B-4 | 第一刀 `P_WRITE_TEMP`：`write_trv2` stream/chk，**write 后 reset**；不碰 `rec_block_end_keep` | `diffid` 0 + 毒化通过 |
 | B-5 | 第二刀 `P_LABEL`：`lt_at` 块，**`reloc_resolve(1)` 后 reset**（不是 `assemble_all` 后） | `diffid` 0 + 毒化通过 |
 | B-6 | `P_PARSE` 只收 PP/宏 scratch；明确排除 token 段（逐段 free）、AST（函数级 Arena）、FBLOCKS（realloc→concat）、`rlx_mark2`（realloc）；**自主追加 `P_HIR` 时同样禁止碰 FBLOCKS 及一切 realloc 增长对象**（`PP_OUT`/`PMACROS`/`SYM.FNS`） | `diffid` 0 + 毒化通过 |
-| B-7 | 全验收：毒化 + `diffid` + `L3` + `hir_dual` 1144/0 + `cpp_ir_dual` 2100/0 + `std_lock` 217/0 + `BASE-A2` 31/182/138（合计 351；上限 353，只减不增）+ `selfhost_heap` 实测 + `L3` <100e9 + 隔离全量 298/298 由 `.githooks/pre-push` 在推送段跑唯一一次（不在合入前另跑；口径见 `docs/hard-gates.md`「门禁使用口径」） | **实测为准，不预设达标**（B 轨堆收益上限估计 ≈ 0.105 点，见生命周期表 §5） |
+| B-7 | 全验收：毒化 + `diffid` + `L3` + `hir_dual` 1144/0 + `cpp_ir_dual` 2100/0 + `std_lock` 217/0 + `BASE-A2` 31/182/138（合计 351；上限 353，只减不增）+ `selfhost_heap` 实测 + `L3` <100e9 + 全量由里程碑手跑唯一一次（`TRV_GATE_FULL=1 sh tools/ci_local.sh`；日常推送不跑；口径见 `docs/hard-gates.md`「门禁使用口径」2026-12-24 二次修订） | **实测为准，不预设达标**（B 轨堆收益上限估计 ≈ 0.105 点，见生命周期表 §5） |
 
 **B 停手红线**：`diffid` 差异 / 毒化崩溃 / `BASE-A2` 越线 / 堆 >33% 或反升高于 28.33% /
 `L3` 失败 / 新 HIR 节点 / 放宽 `cc/hir.c` / `cc/cc.c` 净增 >300 行 / 自主追加池时碰 `FBLOCKS` 或任何 realloc 增长对象。

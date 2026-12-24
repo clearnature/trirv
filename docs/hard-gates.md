@@ -6,16 +6,17 @@
 
 状态取值：**未开始 / 进行中 / 已落地 / 待裁决**。「已落地」的意思是验收标准每一条都有实测记录，不是「代码写了」。
 
-## 门禁使用口径（唯一真值；2026-12-24 用户裁决）
+## 门禁使用口径（唯一真值；2026-12-24 用户裁决，当日二次修订：**全量只在里程碑跑**）
 
 **只认仓内文件**：口头 / 记忆里的裁决（包括**无落文的 2026-12-21「极简口径」**）一律无效；以后变更门禁口径，必须随提交改本表与 `.githooks/`（文档与钩子同步改，不允许继续打架）。
 
 | 档 | 何时 | 跑什么 | 入口 |
 |---|---|---|---|
-| 日常提交 | 每笔 commit | `cc/` 或工具面变动 → `--fast`（定向 + 锁）；纯文档 → 跳过 | `.githooks/pre-commit` |
-| 功能分支推送 / 中间合入 | 推功能分支、中间合入 | **不跑全量**（凭定向门禁 + 锁）；工具面至多 fast | `.githooks/pre-push`（非集成分支的代码面推送：放行并提示） |
-| 集成分支推送 / 里程碑收口 | 推 `origin/cpp-frontend` 且含 `cc/` 等代码面变更；或里程碑收口 | **独占串行全量 298/298 跑 1 次**（`run_all_tests.py --jobs 4`，`EXCLUSIVE` 独占通道：`w41_streaming_memory.py`、`w41d_phase_arena.py`）；合入前不另跑、推送不双跑 | `.githooks/pre-push`；`TRV_GATE_FORCE=1` 强制全量 |
+| 日常提交 | 每笔 commit | `cc/` 或工具面变动 → `--fast`（定向 + 锁）；纯文档 → 跳过；赶进度 `git commit --no-verify`，代码放本地 / 暂存区 | `.githooks/pre-commit`（可 `--no-verify`） |
+| 推送（含 `origin/cpp-frontend`） | 日常推送 / 中间合入 | **不跑全量**（钩子只打提示后放行；编译检查即可） | `.githooks/pre-push` |
+| 里程碑收口 | 里程碑验收时手跑 | **独占串行全量 299 套跑 1 次**（`run_all_tests.py --jobs 4`，`EXCLUSIVE` 独占通道：`w41_streaming_memory.py`、`w41d_phase_arena.py`） | `TRV_GATE_FULL=1 sh tools/ci_local.sh`（或 `TRV_GATE_FULL=1 git push` 让钩子代跑） |
 
+- **二次修订（2026-12-24，用户裁决）**：原「推 `origin/cpp-frontend` 含 `cc/` 变更 → pre-push 全量」取消。实测热缓存全量 **299 套 1601.3s**——热缓存只省构建（`_build_cache` 内容哈希），省不了 VM 执行：L3 自编译 573s + 自举堆 551s + W4.1 插桩自编译 499s（各 63.6e9 VM 步 @ ~115 MIPS）；每次推送都付 27 分钟严重拖慢进度。
 - `ADR-58` 的 impact 分流（`tests/gate_impact.py`：纯测试脚本单文件变更 → `--only` 该脚本）保留，属于 pre-commit 档的下沉。
 - **Tier 状态如实标注**：蓝图的 `Tier 0（宿主原生 ≤30s）` = **待建**（前置：M4-1 `cc_host`）；`Tier 1（2–5 分钟）` / `Tier 2（独占串行，里程碑 / 夜间）` 的成员表与 `--tier` 运行器也**待建**。工具层留给轨道 B 推完后的**工具面小批**（扩 `tests/gate_impact.py` + `run_all_tests.py --tier`，不另建第二套成员表）；在此之前以本表三档为准。
 - 全量可审计：全输出落 `tmp/push-full-<时间>.log`，套数 / 秒数可回查（2026-12-19 用户裁决）。

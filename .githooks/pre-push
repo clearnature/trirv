@@ -1,39 +1,17 @@
 #!/bin/sh
-# TriRV push 门禁：按「目标分支 + 变更面」分流（2026-12-11 用户裁决「不许滥用门禁」；2026-12-24 用户裁决对齐成三档）。
-# 唯一真值：docs/hard-gates.md「门禁使用口径」（文档与钩子同步改，不允许打架）。
+# TriRV push 门禁（2026-12-24 用户裁决，当日二次修订）：**全量只在里程碑跑**。
+# 日常推送（含推 origin/cpp-frontend）不跑全量——钩子只打提示后放行；代码先放本地 / 暂存区。
+# 里程碑验收时手跑唯一一次全量：TRV_GATE_FULL=1 sh tools/ci_local.sh（或 TRV_GATE_FORCE=1 git push 让本钩子代跑）。
+# 唯一真值：docs/hard-gates.md「门禁使用口径」（文档与钩子同步改）。
 #
-# 三档：
-#   - 集成分支（remote 的 refs/heads/cpp-frontend）收到代码面变更（cc/ vm/ isa/ tinycc/ cpp/ libc/ tests/ … 的
-#     .c/.h/.py/.S）→ **全量**（独占串行 298 套，含 strict oracle 与 slow 套件）。这是唯一该跑全量的场合；
-#     合入前不另跑、推送不双跑。
-#   - 功能分支推送 / 中间合入（非 cpp-frontend）的代码面变更 → 不跑全量（凭 pre-commit 的 fast 定向 + 锁）。
-#   - 工具面（tools/、.githooks/、.github/、*.sh/*.yml/*.json/Makefile）→ fast（不跑全量）。
-#   - 文档面（docs/**、*.md、其余非源码）→ 放行。
-#   - 要强制全量：TRV_GATE_FORCE=1 git push ...
-#
-# 全量入口 = TRV_GATE_FULL=1 sh tools/ci_local.sh → tests/run_all_tests.py --jobs 4（含 EXCLUSIVE 独占通道：
-# w41_streaming_memory.py、w41d_phase_arena.py，见 B-1 2263327）；热缓存 ~65s，冷缓存数分钟，TRV_GATE_JOBS=1 串行。
+# 背景：2026-12-24 实测热缓存全量 299 套 1601.3s——热缓存只省构建（_build_cache 内容哈希），
+# 省不了 VM 执行：L3 自编译 573s + 自举堆 551s + W4.1 插桩自编译 499s（各 63.6e9 VM 步 @ ~115 MIPS）。
+# 原「推 cpp-frontend 含 cc/ 变更 → pre-push 全量」会让每次推送都付这 27 分钟，严重拖慢进度，故取消。
 set -e
 cd "$(dirname "$0")/.."
 
-zero=0000000000000000000000000000000000000000
-range=""
-integ=0
-while read -r _local_ref local_sha remote_ref remote_sha; do
-  [ "$local_sha" = "$zero" ] && continue          # 删分支：无内容可验
-  [ "$remote_ref" = "refs/heads/cpp-frontend" ] && integ=1   # 集成分支：唯一允许跑全量的目标
-  if [ "$remote_sha" = "$zero" ]; then            # 新分支：与 origin/HEAD 的合并基点比
-    base=$(git merge-base "$local_sha" origin/HEAD 2>/dev/null || true)
-    if [ -n "$base" ]; then range="${base}..${local_sha}"; fi
-  else
-    range="${remote_sha}..${local_sha}"
-  fi
-done
-
-run_full() {
-  echo "[pre-push] 集成分支代码面变更（${range}），跑全量（独占串行）"
-  # 门禁可审计性（2026-12-19 用户裁决）：全输出落文件——套数/秒数可回查，不再被外层管道截断丢失。
-  # 摘要行（合计 … 套）与失败摘要回显到推送输出；绿=exit 0，红=转发退出码并回显日志尾。
+if [ "${TRV_GATE_FULL:-0}" = "1" ] || [ "${TRV_GATE_FORCE:-0}" = "1" ]; then
+  echo "[pre-push] 里程碑全量（手动触发：TRV_GATE_FULL/FORCE=1），独占串行"
   LOG="tmp/push-full-$(date +%Y%m%d-%H%M%S).log"
   mkdir -p tmp                                # 隔离 worktree 里 tmp/ 是 gitignore 的、可能还不存在
   if TRV_GATE_FULL=1 sh tools/ci_local.sh > "$LOG" 2>&1; then
@@ -47,46 +25,7 @@ run_full() {
     echo "[pre-push] 全量门禁红（rc=$rc，日志 $LOG）"
     exit $rc
   fi
-}
-
-if [ -z "$range" ]; then
-  if [ "${TRV_GATE_FORCE:-0}" = "1" ] || [ "$integ" = "1" ]; then
-    echo "[pre-push] 范围未知且目标为集成分支（或强制），保守起见跑全量"
-    run_full
-  fi
-  echo "[pre-push] 范围未知（非集成分支），不跑全量；要强制：TRV_GATE_FORCE=1 git push ..."
-  exit 0
 fi
 
-changed=$(git diff --name-only "$range" 2>/dev/null || true)
-[ -z "$changed" ] && { echo "[pre-push] 范围内无文件变更（${range}），放行"; exit 0; }
-
-is_code() {
-  printf '%s\n' "$1" | grep -qE '^(cc|vm|isa|tinycc|cpp|libc|tests|kernel|firmware)/.*\.(c|h|py|S|inc)$|^[^/]*\.(c|h)$'
-}
-is_tool() {
-  printf '%s\n' "$1" | grep -v '^docs/' | grep -v '^\.workbuddy/' \
-    | grep -qE '^(tools|\.githooks|\.github)/|\.(sh|yml|yaml|json|mk)$|(^|/)(Makefile|CMakeLists\.txt)$'
-}
-
-if [ "${TRV_GATE_FORCE:-0}" = "1" ]; then
-  echo "[pre-push] TRV_GATE_FORCE=1：强制跑全量"
-  run_full
-fi
-
-if is_code "$changed"; then
-  if [ "$integ" = "1" ]; then
-    run_full
-  fi
-  echo "[pre-push] 功能分支代码面变更（${range}，非 cpp-frontend）：不跑全量（凭 pre-commit fast + 锁）"
-  exit 0
-fi
-
-if is_tool "$changed"; then
-  echo "[pre-push] 仅工具面变更（${range}），跑 fast（不跑全量）"
-  exec sh tools/ci_local.sh --fast
-fi
-
-n=$(printf '%s\n' "$changed" | grep -c . || true)
-echo "[pre-push] 纯文档变更（${n} 个文件，范围 ${range}），跳过门禁；要强制：TRV_GATE_FORCE=1 git push ..."
+echo "[pre-push] 日常推送不跑全量（2026-12-24 裁决：全量只在里程碑跑）；要跑全量：TRV_GATE_FULL=1 git push ..."
 exit 0

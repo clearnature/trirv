@@ -80,7 +80,7 @@
 
 ## 增补（2026-12-24 用户裁决）：门禁使用口径以 `docs/hard-gates.md` 为唯一真值
 
-- 三档钉在 `docs/hard-gates.md`「门禁使用口径」：日常 `pre-commit` → `--fast`（纯文档跳过）；**功能分支推送 / 中间合入 → 不跑全量**（凭定向门禁 + 锁）；**`origin/cpp-frontend` 含 `cc/` 变更推送与里程碑收口 → 独占串行全量 298/298 跑唯一一次**。`.githooks/pre-push` 已同步改（只对集成分支的代码面推送跑全量；`TRV_GATE_FORCE=1` 强制）。
+- 三档钉在 `docs/hard-gates.md`「门禁使用口径」：日常 `pre-commit` → `--fast`（纯文档跳过）；**功能分支推送 / 中间合入 → 不跑全量**（凭定向门禁 + 锁）；**`origin/cpp-frontend` 含 `cc/` 变更推送与里程碑收口 → 独占串行全量 298/298 跑唯一一次**。**2026-12-24 当日二次修订（用户裁决）**：全量只在里程碑手跑（`TRV_GATE_FULL=1 sh tools/ci_local.sh` / `TRV_GATE_FULL=1 git push`），日常推送（含 `cpp-frontend`）pre-push 不再跑全量（钩子只打提示放行）——热缓存全量实测 299 套 1601.3s 全在 VM 执行（三次 63.6e9 步自编译），不能付在每次推送。`.githooks/pre-push` 已按二次修订重写。
 - **只认仓内文件**：未写入仓库的口头 / 记忆规则（含无落文的 2026-12-21「极简口径」）一律无效；变更门禁口径必须随提交改文档与钩子。
 - 本 ADR 的 impact 分流（`tests/gate_impact.py`，测试脚本级）保留，作为 pre-commit 档的下沉。`Tier 0 / 1 / 2` 的运行器与成员表**待建**（Tier 0 前置 M4-1 `cc_host`）；工具层扩 `tests/gate_impact.py` + `run_all_tests.py --tier` 留作轨道 B 推完后的工具面小批，不另建第二套成员表。
 
