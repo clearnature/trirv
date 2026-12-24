@@ -127,6 +127,38 @@ ArenaMark arena_mark(Arena *a)
     return m;
 }
 
+/* ---- W4.1d B-3：作废区毒化（默认关）--------------------------------------------------
+ * arena_poison_enable(1) 之后 arena_rewind / arena_reset 把作废区刷成 0xDD（221，一个 tryte 装得下）。
+ * 目的：把「reset 之后仍读旧指针」从「读到旧值、碰巧正确」变成「读到 0xDD、立刻错」——Phase Arena
+ * （docs/arch/w41d-object-lifecycle.md）的验收靠它：tests/arena_unit.py 在关/开两种模式下各跑一遍三列。
+ * 只刷作废区：标记所在块的 [off, size) 与其后各块；复用链上的块被再次取用前不再刷。
+ * 开关是显式 setter 而不是 getenv：基础库不依赖环境，且 guest（VM）本就没有环境变量
+ * （vm.c envp=NULL、port_rt.c getenv 恒 NULL）——编译器侧由 --arena-poison 接线，宿主列另认
+ * TRV_ARENA_POISON。关着时每次 rewind 只多一次分支。
+ * ARENA_POISON_BYTE 可被 -D 覆写，只给单测的 --red 自证用（改成 0x00 让毒化断言必须红）。 */
+#ifndef ARENA_POISON_BYTE
+#define ARENA_POISON_BYTE 0xDD
+#endif
+
+static int arena_poison_mode;            /* 0 = 关（零初始化即默认关）；arena_poison_enable 置 1 */
+
+void arena_poison_enable(int on)
+{
+    arena_poison_mode = on != 0;
+}
+
+static int arena_poison_on(void)
+{
+    return arena_poison_mode;
+}
+
+static void arena_poison(ArenaBlock *cur, size_t off, ArenaBlock *rest)
+{
+    ArenaBlock *p;
+    if (cur != NULL) memset(ARENA_DATA(cur) + off, ARENA_POISON_BYTE, cur->size - off);
+    for (p = rest; p != NULL; p = p->next) memset(ARENA_DATA(p), ARENA_POISON_BYTE, p->size);
+}
+
 void arena_rewind(Arena *a, ArenaMark m)
 {
     ArenaBlock *first;
@@ -136,6 +168,7 @@ void arena_rewind(Arena *a, ArenaMark m)
      * chain 上而不是某个块的 next 里。2026-12-05：初版直接读 m.block->next，空池标记即
      * 空指针解引用（宿主 SEGV；guest 读零页后静默带着坏链继续）。 */
     first = m.block != NULL ? m.block->next : a->chain;
+    if (arena_poison_on()) arena_poison(m.block, m.off, first);   /* 先刷再挂复用链：整块作废区一次刷完 */
     if (first != NULL) {
         for (p = first; p != NULL; p = p->next) n++;
         if (a->spare == NULL) a->spare = first;

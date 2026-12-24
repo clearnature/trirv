@@ -19231,11 +19231,20 @@ static LinkState LINK;          /* 零初始化；非零默认值见 cx_init() *
 #define LT_MAXC 243
 static Label *LT_BLK[2][LT_MAXC];
 static int LT_N[2];
+/* W4.1d B-5 Phase Arena · P_LABEL（2026-12-24）：标签表块从池里取。合格对象 = 固定大小（729 项/块）、
+ * 无单个早释放、无 realloc（docs/arch/w41d-object-lifecycle.md §1）。池在 reloc_resolve(1) 之后、
+ * write 之前 reset（main 里内联调用，不新增函数符号——自举堆对新增函数符号敏感）：find_label 是
+ * lt_at 的最后一个读者，write_trv2 不引用标签表。arena_reset 留首块、其余块进复用链，不归还 libc
+ * （基线下这些块本就活到进程尾，驻留量不变）。块长 = 恰一个标签块：请求尺寸与原 malloc 同级，
+ * 不制造更大的整块请求（G-ALLOC-CLIFF）。 */
+static Arena PA_LABEL;
+#define LT_PA_CHUNK (sizeof(Label)*LT_SLOTS)
 static Label*lt_at(int t,int i){
     int c=(unsigned)(i)/LT_SLOTS;
     while(c>=LT_N[t]){
         if(c>=LT_MAXC){ fprintf(stderr,"[asm] 标签表块数超限（表 %d，块 %d）\n",t,c); exit(3); }
-        LT_BLK[t][LT_N[t]]=malloc(sizeof(Label)*LT_SLOTS);
+        if(PA_LABEL.chunk==0) arena_init(&PA_LABEL,LT_PA_CHUNK);   /* 全零 Arena 首次使用时定块长 */
+        LT_BLK[t][LT_N[t]]=arena_alloc(&PA_LABEL,sizeof(Label)*LT_SLOTS);
         if(!LT_BLK[t][LT_N[t]]){ fprintf(stderr,"trirv_cc: out of memory（标签表）\n"); exit(125); }
         LT_N[t]++;
     }
@@ -21641,6 +21650,10 @@ static int tc_getf(uint32_t v,int lo,int hi){
  * 3) 函数地址常量段：sym_emit 展开值 slot*4 → 新流偏移（值变小 → 序列
  *    缩短以 NOP=ADDI zero,zero,0 填充，槽位稳定——词 0 非法不可用作填充）
  * 4) pack 流 + 写 TRV2 容器（段表与 TRV1 同构——数据地址不受流打包影响） */
+/* W4.1d B-4 Phase Arena · P_WRITE_TEMP（2026-12-24）：write_trv2 的检查点表 chk 与流缓冲 stream 从池里取
+ * （固定大小、无 realloc；stream 原先「流写完即 free」的提前释放取消——整池在 write_trv2 返回后 reset）。
+ * 最后读者是 write_trv2 自身；main 在调用之后内联 arena_reset（同样不新增函数符号）。 */
+static Arena PA_WRITE;
 static int write_trv2(const char*path,uint32_t*prog,int n){
     (void)prog;                         /* W4.1 起槽数据在块表（PGW）：形参保留，调用点与锚不变 */
     /* M3-02 B1-0（allocator 前置）：w 宽度表退役——它只用于累计 off（此后从未再读），
@@ -21659,7 +21672,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
         (acc)=(chk)[_c]; \
         for(int _k=_b;_k<(idx);_k++) (acc)+=((PGW(_k)%243)%27>=23)?3:4; }while(0)
     int nchk=n/OFF_CHK+2;
-    long long *chk=malloc(sizeof(long long)*(size_t)nchk);
+    long long *chk=arena_alloc(&PA_WRITE,sizeof(long long)*(size_t)nchk);
     if(!chk){                        /* 未检查时 NULL 写会砸穿零页/全局/栈底（实测） */
         fprintf(stderr,"trirv_cc: out of memory（write_trv2: n=%d）\n",n);
         return 1;
@@ -21771,7 +21784,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
      * 恰好顶过释放空洞（switch/for 后 n=229,262 时 off[n]=917,048），首次适配
      * 失败会把 brk 再抬 917k（49.9% 台阶的根因）；分块后输出字节不变。 */
     {
-        unsigned char *stream=malloc(65536);
+        unsigned char *stream=arena_alloc(&PA_WRITE,65536);
         long long sp=0;
         if(!stream){ fprintf(stderr,"trirv_cc: out of memory（write_trv2: stream）\n"); return 1; }
         for(int i=0;i<n;i++){
@@ -21785,7 +21798,6 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
             if(sp>65536-4){ fwrite(stream,1,(size_t)sp,f); sp=0; }
         }
         if(sp) fwrite(stream,1,(size_t)sp,f);
-        free(stream);
     }
     /* 段表（与 TRV1 同构）：字符串段 + 非零初始化全局段 */
     {
@@ -22064,6 +22076,9 @@ int main(int argc,char**argv){
     cx_init();
     { int hm0 = hirl_flag_strip(&argc, argv, "--hir"); if(hm0) HIR_INPUT_MODE = 2; }
     { int hm = hirl_flag_strip(&argc, argv, "--hir"); (void)hm; }
+    /* W4.1d B-3：Phase Arena 毒化开关（默认关，产物不变）。guest（VM）无环境变量，只能走 --arena-poison；
+     * 宿主列另认 TRV_ARENA_POISON。开了之后任何「池 reset 之后仍读旧指针」都会读到 0xDD。 */
+    if(hirl_flag_strip(&argc, argv, "--arena-poison")||getenv("TRV_ARENA_POISON")) arena_poison_enable(1);
     { const char*st=getenv("TRV_REC_SELFTEST");          /* M3-3c A08 白盒探针 */
       if(st&&*st) return rec_tsrc_selftest()?90:0; }
     { const char*st=getenv("TRV_HIR_SELFTEST");          /* M3-3c A12/A13/A15 白盒探针：层 1 + 层 2 + 阶段判定 */
@@ -22430,6 +22445,7 @@ int main(int argc,char**argv){
     if(!is_trvo){
         prog=assemble_all(&n);
         reloc_resolve(1);            /* 函数地址初值：标签地址此刻才最终确定（M2-3a B4） */
+        arena_reset(&PA_LABEL);      /* W4.1d B-5 P_LABEL：lt_at 的最后一个读者已过。严禁挪到 reloc_resolve 之前 */
         if(prog) cg_out_release();   /* 映像已生成：行池与 OUT 让位给 write_trv2 的 w/off/stream */
     }
 
@@ -22514,6 +22530,7 @@ int main(int argc,char**argv){
     if(ASM.OUT_FMT_TRV2){
         if(!prog){return 1;}
         int rc=write_trv2(argv[2],prog,n);
+        arena_reset(&PA_WRITE);     /* W4.1d B-4 P_WRITE_TEMP：chk/stream 的最后读者是 write_trv2 */
         if(rc==0)
             fprintf(stderr,"[cc.c] compiled %s: %d instructions -> %s (TRV2)\n",
                     argv[1],n,argv[2]);
