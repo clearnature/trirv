@@ -289,7 +289,7 @@ int main(void){ struct P q = { 3 }; struct S v = { &q, 5 }; return v.p->x + v.k;
 struct S { double _Complex z; int k; };
 int main(void){ struct S v = { { 4, 5 }, 6 }; return __real__ v.z + __imag__ v.z + v.k; }
 """,
-     15, False),
+     0, True),
     # 宿主编不过：TriRV 专有类型 / _Alignas(18)，期望值手写
     ("member_alignas",
      """

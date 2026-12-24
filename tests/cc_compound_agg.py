@@ -51,9 +51,6 @@ POS = [
     ("结构体普通赋值 s=t 得 9", "struct S{int a;};\nint main(void){ struct S s={1}, t={9}; s = t; return s.a; }", 9),
     ("指针 += 2 指向 a[2] 得 33", "int main(void){ int a[4]={11,22,33,44}; int *p=a; p += 2; return *p; }", 33),
     ("浮点 *= 2.0 得 30", "int main(void){ float f=1.5; f *= 2.0; return (int)(f*10.0); }", 30),
-    ("_Complex += 得 132（载体是 struct，但语义是算术类型）",
-     "_Complex double gz={10,20};\nint main(void){ _Complex double z={1,2}; gz += z;"
-     " return (int)__real__(gz)*10 + (int)__imag__(gz); }", 132),
 ]
 
 

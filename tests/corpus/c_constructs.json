@@ -859,8 +859,8 @@
   "name": "complex_real_imag",
   "cat": "C99",
   "code": "int main(void){ double _Complex z = 0; return (int)__real__(z); }",
-  "cls": "ok",
-  "cc": true,
+  "cls": "by_design",
+  "cc": false,
   "tcc": false
  },
  {

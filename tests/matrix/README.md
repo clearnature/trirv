@@ -21,7 +21,7 @@
 
 | 模块 | 文件 | 正例 / 边界 | 错误形态 | 能力上限 | 穷举版套件 | 不变量 |
 |---|---|---|---|---|---|---|
-| 聚合体初始化（初始化落位引擎） | [`aggregate_init.c`](aggregate_init.c) | 28 / 16 | 5 | ——（见 `boundary.c`） | `cc_init_designator.py` 529、`cc_init_matrix.py` 632、`cc_zero_contract.py` 19、`cc_fstatic_init.py` A/B/C/E（A 含 P5 `_Complex` 载荷对拍） | `INVARIANTS.md` I-1…I-11、I-31、H-7 |
+| 聚合体初始化（初始化落位引擎） | [`aggregate_init.c`](aggregate_init.c) | 25 / 13 | 5 | ——（见 `boundary.c`） | `cc_init_designator.py` 529、`cc_init_matrix.py` 632、`cc_zero_contract.py` 19、`cc_fstatic_init.py` A/B/C/E（A 含 P5 `_Complex` 载荷对拍；W4.1d A1 后 6 个 `_Complex` 形态移出，拒绝锁在 `tests/cc_complex.py`） | `INVARIANTS.md` I-1…I-11、I-31、H-7 |
 | 字符串初始化（char 系数组 × 字符串字面量） | [`string_init.c`](string_init.c) | 6 / 3 | —— | —— | `cc_init_matrix.py` 的 S02 组 36 项 | `INVARIANTS.md` I-11 |
 | 声明符文法 | [`declarator.c`](declarator.c) | 12 / 3 | —— | ——（形参个数见 `boundary.c`） | `cc_declarator.py`、`cc_c_constructs.py`、`cc_param_count.py` | G-1、H-2 |
 | 类型限定词 | [`type_qualifier.c`](type_qualifier.c) | 8 / 3 | —— | —— | `cc_volatile_agg.py` 28、`cc_type_matrix.py` 57 | G-1、H-2 |
@@ -41,7 +41,7 @@
 
 2026-12-13 汇编布局模块新增 7 项：旧编译器 `4795732` 为 89/7，修复后 96/0。整份模块共同布局，单一错跳可能令该模块所有入口都被拒；独立程序的静默错跳由定点专锁 B 段验证。
 
-2026-12-13 B4.5-a 静态浮点代表形态增加 4 正例 + 3 边界，矩阵从 96 增至 103；P5 `_Complex` 静态载荷修复再加 3 正例 + 3 边界，矩阵 109/0，`aggregate_init` 为 28/16。复数聚合体同级 double 的既有 raw 载荷语义与 Clang 数值语义不同，留在 `cc_fstatic_init.py` 与自动初始化逐 tryte 对拍，不拿宿主作 oracle。DEF-INT-LIT-01 再在 `boundary.c` 加 1 个 @reject，模块矩阵增加两项拒绝检查，总计 111 项。
+2026-12-13 B4.5-a 静态浮点代表形态增加 4 正例 + 3 边界，矩阵从 96 增至 103；P5 `_Complex` 静态载荷修复再加 3 正例 + 3 边界，矩阵 109/0，`aggregate_init` 为 28/16。复数聚合体同级 double 的既有 raw 载荷语义与 Clang 数值语义不同，留在 `cc_fstatic_init.py` 与自动初始化逐 tryte 对拍，不拿宿主作 oracle。W4.1d A1（2026-12-24）撤销 P5 复数子集后，6 个 `_Complex` 形态移出矩阵（25/13），拒绝断言在 `tests/cc_complex.py`。DEF-INT-LIT-01 再在 `boundary.c` 加 1 个 @reject，模块矩阵增加两项拒绝检查，总计 111 项。
 
 2026-12-13 DEF-COND-TYPE-01 新建 `cond_expr` 模块（3 正例 + 3 边界），登记条件表达式结果类型的 _Generic / 值拷贝回归；DEF-FCMP-TYPE-01 再建 `cmp_expr` 模块（3 正例 + 3 边界），登记比较/逻辑结果类型；DEF-F2BOOL-CAST-01 再建 `bool_conv` 模块（3 正例 + 3 边界）；矩阵增至 129 项。DEF-COMPOUND-AGG-01 在 `boundary.c` 加 3 个聚合体复合赋值 @reject，矩阵增至 135 项。
 

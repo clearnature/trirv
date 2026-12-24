@@ -3,7 +3,8 @@
 
 现象（S28-0）：`enum { IR_MAXARGS = 64 }; int args[IR_MAXARGS];` 这种「维度恰好是一个枚举常量」的局部
 数组，被 C 前端的前瞻 is_vla_decl_ahead（cc/cc.c，函数起于 :4977，判别在 :5014）当成运行期 VLA，
-于是走 legacy VLA 路径、被 HIR 准入拒绝而回退。残余回退 13 = `_Complex` 7 + enum-VLA 6。
+于是走 legacy VLA 路径、被 HIR 准入拒绝而回退。A-2 落地前残余回退 13 = `_Complex` 7 + enum-VLA 6；
+W4.1d A1 后 `_Complex` 转解析期显式拒绝，残余回退清零。
 同族症状：`int a[N], b[M];` 在基线上直接 `expect ';' got ','`（VLA 入口只收一个声明符）。
 
 修复点事实（对码，订正蓝图 §4.1 #2 的位置笔误）：6 个目标函数**住在** cpp/c，但**解析它们的是

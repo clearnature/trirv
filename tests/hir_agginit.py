@@ -12,14 +12,15 @@
       D 聚合体三目声明（then / else）2 格
   · 目标文件 HIRFN 钉：36 个目标函数（清单见 TARGET_FNS；cc/cc.c 单编译约 35s，故该文件只测
     mode1 的 HIRFN 钉——两轨字节恒等由 G-HIR-DUALTRACK 全表门禁覆盖）。
-  · 排除钉：90_reject_complex.c:main（P5 _Complex 边界）保持 HIRFN=0；5 个复合字面量函数
+  · 拒绝钉：90_reject_complex.c（`_Complex` 边界；W4.1d A1 起改为显式拒绝）两轨都必须非零退出、
+    诊断含 `UNSUPPORTED: _Complex`、不产出产物——原 HIRFN=0 排除钉随之改写；5 个复合字面量函数
     已由 S22 COMPLIT 锁接管（`tests/hir_complit.py`）；cc/cc.c:main 原为 STATIC 重叠，S20 落地后
     已由 S20 锁接管（不再排除）。
 
 判据：
   A 语义：形态矩阵两轨 .trv 逐字节相同，VM 退出码 = 宿主 clang = 手算期望；非 cc.c 目标文件
     两轨 .trv 逐字节相同。
-  B 准入防真空：36 个目标函数 HIRFN=1；排除函数 HIRFN=0。
+  B 准入防真空：36 个目标函数 HIRFN=1；`_Complex` 边界文件两轨显式拒绝。
 
 改前必红：基线 36 个目标函数全是 HIRFN=0，B 段必红（形态矩阵 A 段仍应全绿，证锁不是靠错误
 期望或旧路径差异造成假红）。--red 变异体证明锁能抓住回退/错编。
@@ -62,16 +63,14 @@ TARGET_FNS = {
     "tests/matrix/cond_expr.c": ["sh_struct_value"],
 }
 
-# S22 后仅剩 `_Complex` 永久边界排除钉（HIRFN=0；5 个复合字面量归 S22 锁）。
-EXCLUDED_FNS = {
-    "tests/corpus/c11_c23/90_reject_complex.c": ["main"],
-}
+# `_Complex` 边界：W4.1d A1 显式拒绝（两轨都拒、无产物）。
+REJECT_FILES = ["tests/corpus/c11_c23/90_reject_complex.c"]
 
 # cc/cc.c 单次 host 编译约 35s：red lock 只测 mode1 的 HIRFN 钉；其余文件两轨都编，逐字节对比。
 CC_BIG = "cc/cc.c"
 
 FLAGS = {}
-for _p in list(TARGET_FNS) + list(EXCLUDED_FNS):
+for _p in list(TARGET_FNS):
     FLAGS[_p] = CPPINC if _p.startswith("cpp/c/") else PINC
 
 # 4 类形态矩阵；期望退出码手算，宿主 clang 必须同值。
@@ -214,7 +213,7 @@ def _shape(cc, d, shape):
 
 def run_all(cc, d, emit):
     os.makedirs(d, exist_ok=True)
-    files = list(TARGET_FNS) + list(EXCLUDED_FNS)
+    files = list(TARGET_FNS)
     uniq_files = sorted(set(files))
     with ThreadPoolExecutor(max_workers=_bootstrap.inner_jobs(4)) as ex:
         file_res = list(ex.map(lambda p: _file_pin(cc, d, p), uniq_files))
@@ -230,12 +229,18 @@ def run_all(cc, d, emit):
             emit("B %s:%s HIRFN=1（S19 目标）" % (path, fn), st.get(fn) == 1,
                  "实际 HIRFN=%r%s" % (st.get(fn), (" " + err) if err else ""))
 
-    # 排除钉（HIRFN=0）
-    for path in sorted(EXCLUDED_FNS):
-        st, same, err, modes = by_file.get(path, ({}, False, "未编译", ()))
-        for fn in EXCLUDED_FNS[path]:
-            emit("B %s:%s 排除（HIRFN=0）" % (path, fn), st.get(fn) == 0,
-                 "实际 HIRFN=%r%s" % (st.get(fn), (" " + err) if err else ""))
+    # A1 拒绝钉：`_Complex` 边界两轨显式拒绝、不产物
+    for path in REJECT_FILES:
+        src = rel(os.path.join(ROOT, path))
+        for mode in (0, 1):
+            trv = os.path.join(d, "rej_%s_%d.trvo" % (os.path.basename(path).replace(".", "_"), mode))
+            if os.path.exists(trv):
+                os.remove(trv)
+            r = gcompile(cc, PINC + [src, rel(trv)], mode)
+            err = (r.stderr or "") + (r.stdout or "")
+            ok = r.returncode != 0 and "UNSUPPORTED: _Complex" in err and not os.path.exists(trv)
+            emit("B %s A1 _Complex 显式拒绝（mode%d）" % (path, mode), ok,
+                 "rc=%d 产物=%s %s" % (r.returncode, os.path.exists(trv), one_line(err, 200)))
 
     # 4 类形态矩阵：A 两轨值/字节；B 目标函数 f 真走 IR。
     for tag, host, herr, exits, st, same, err, expect in shape_res:

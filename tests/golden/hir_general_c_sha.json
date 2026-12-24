@@ -20,9 +20,9 @@
 "src": "4bac438ca1ef3eae"
 },
 "S:cc/cc.c": {
-"out": "03f1bb4c1928a7c3c8af7f8c91d3d9f8728e43b651c2d26bbcb146810221c241",
+"out": "dc7564444b4be8f8b76e72cd82527ff4fc0fa877837b73252b22d2711ecf59e5",
 "rc": 0,
-"src": "d2c52a41062cf2e4"
+"src": "50ae0eadf5104c92"
 },
 "S:cc/crt.c": {
 "out": "34d6b90b06d38a6aa2dbf57a98f8f3ecdafc0759e4206f6869771a440aadfc35",
@@ -444,11 +444,6 @@
 "rc": 0,
 "src": "55852a1dc4d482bd"
 },
-"S:tests/corpus/c11_c23/90_reject_complex.c": {
-"out": "7601109b4a1e9353ff93d989873b81b25971e9b1069d3f293a9e93ed47315282",
-"rc": 0,
-"src": "f8a5689b52bd0eb5"
-},
 "S:tests/corpus/c11_c23/93_bitint.c": {
 "out": "733ce229e541b6dc69d68950c7fc62d42e6986fc84ff6e965680f9566a0f9053",
 "rc": 0,
@@ -530,9 +525,9 @@
 "src": "7bba1a5034d5c9e4"
 },
 "S:tests/matrix/aggregate_init.c": {
-"out": "0cf0ee0450e1598e668564cded6a61a32893c23626b401b2c1b433ab300fc5d4",
+"out": "ca3c232162009d8e025bce1ea6759fb598099a96c52a4789f28803b3f6da7e20",
 "rc": 0,
-"src": "b7a586c8edff8793"
+"src": "b0ed8f42cfab0f7a"
 },
 "S:tests/matrix/asm_layout.c": {
 "out": "8ed9b76b76b5f450e6748c1eb7d9cc6fa00ef2ea7d8f6e977d4331c0ca6af144",

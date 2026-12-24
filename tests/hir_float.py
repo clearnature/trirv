@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""W2.2-S18 FLOAT 双轨锁（28 个目标函数 + 6 个 _Complex 排除钉，2026-12-23）。
+"""W2.2-S18 FLOAT 双轨锁（28 个目标函数，2026-12-23；W4.1d A1 后 6 个 _Complex 排除钉随矩阵清理移除）。
 
 RFC-M4-05 受理（条件绑定）后的 S18 红锁：把 C 前端 IR 路径的浮点数据面钉在现行
 Typed-HIR 既有节点上（H_CONST 的 TF45 raw / H_FBIN / H_FUN / H_FCMP / H_CONV，0 新节点）。
@@ -16,10 +16,9 @@ Typed-HIR 既有节点上（H_CONST 的 TF45 raw / H_FBIN / H_FUN / H_FCMP / H_C
 判据：
   A 语义 + 字节：每个形态/整文件在模式 0 与 IR 路径各编一次，`.trv` 逐字节相同，
     VM 退出码 = 宿主 clang（外部 oracle）读数；有的形状经矩阵 MATRIX_ONLY 单独跑。
-  B 准入防真空：被编译文件里 28 个目标函数的 HIRFN 必须全为 1；6 个 _Complex 分量函数
-    （aggregate_init.c 的 sh_static_complex_scalar / sh_static_complex_nested /
-    sh_static_complex_array / sh_bnd_static_complex_sibling / sh_bnd_static_complex_union /
-    sh_bnd_local_static_complex）必须仍为 0（硬排除，不以 TF45 误编整数载荷）。
+  B 准入防真空：被编译文件里 28 个目标函数的 HIRFN 必须全为 1。
+    （W4.1d A1 后，原 aggregate_init.c 的 6 个 _Complex 分量函数已迁到 tests/cc_complex.py
+    作显式拒绝断言并从矩阵文件移除，不再需要 HIRFN=0 排除钉。）
 
 改前必红：基线 28 个目标函数全是 HIRFN=0，B 段 28 个准入钉必红（A 段仍应全绿，证锁不是
 靠错误期望或旧路径差异造成的假红）。--red：变异体证明锁能抓住回退/错编，见 MUTATIONS。
@@ -86,12 +85,6 @@ TARGET_FNS = {
     "tests/corpus/guest_float_consts.c": ["main"],
     "tests/corpus/c11_c23/14_c23_keywords.c": ["main"],
 }
-
-# 6 个 _Complex 分量函数：S18 硬排除，HIRFN 必须保持 0。
-COMPLEX_FNS = [
-    "sh_static_complex_scalar", "sh_static_complex_nested", "sh_static_complex_array",
-    "sh_bnd_static_complex_sibling", "sh_bnd_static_complex_union", "sh_bnd_local_static_complex",
-]
 
 CORPUS_FILES = [
     ("tests/corpus/guest_float_consts.c", "c11", 0, True),
@@ -207,10 +200,6 @@ def run_all(cc, d, emit):
         for fn in fns:
             emit("B %s:%s HIRFN=1（28 目标之一）" % (path, fn), st.get(fn) == 1,
                  "实际 HIRFN=%r" % st.get(fn))
-    ast = seen_stats.get("tests/matrix/aggregate_init.c") or {}
-    for fn in COMPLEX_FNS:
-        emit("B %s:%s _Complex 排除（HIRFN=0）" % ("tests/matrix/aggregate_init.c", fn),
-             ast.get(fn) == 0, "实际 HIRFN=%r" % ast.get(fn))
 
 
 # 变异自证：准入退回 → B 段必红；二进制发射错算 → A 段必红。
@@ -236,4 +225,4 @@ def red(d, emit):
 
 
 if __name__ == "__main__":
-    raise SystemExit(run_suite("W2.2-S18 FLOAT 双轨锁（28 目标 + 6 复杂排除）", run_all, red))
+    raise SystemExit(run_suite("W2.2-S18 FLOAT 双轨锁（28 目标；W4.1d A1 后 6 复杂排除钉已移除）", run_all, red))

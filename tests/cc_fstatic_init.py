@@ -200,14 +200,6 @@ A_CASES = [
     A("A50 函数内 static double s=-3.5", "", [("s", 1)], [J("-3.5")], local="    static double s=-3.5;\n"),
     A("A51 函数内 static double t[2]={-1.0,-2.0}", "", [("t", 2)], [J("-1.0"), J("-2.0")],
       local="    static double t[2]={-1.0,-2.0};\n"),
-    A("A52 P5 _Complex double g={1,2} 保留整数载荷", "_Complex double g={1,2};\n", [("g", 2)], [1, 2]),
-    A("A53 嵌套 P5 _Complex 复合字面量保留整数载荷",
-      "struct H{_Complex double z;}; struct H g=(struct H){{3,4}};\n", [("g.z", 2)], [3, 4]),
-    A("A54 函数内 static P5 _Complex 分量保留整数载荷", "", [("z", 2)], [5, 6],
-      local="    static _Complex double z={5,6};\n"),
-    A("A55 含 P5 _Complex 的聚合体同级 double 与运行期保持整数载荷",
-      "struct H{_Complex double z; double tail;}; struct H g={{1,2},3};\n",
-      [("g", 3), ("x", 3)], [1, 2, 3, 1, 2, 3], local="    struct H x={{1,2},3};\n"),
 ]
 
 
@@ -321,6 +313,14 @@ D_CASES = [
     ("D14 double a[2]={1.0,3.0/1.5}（聚合体里的元素，诊断须报出数据偏移 9）", "double a[2]={1.0,3.0/1.5};\n", MARK_FOLD),
     ("D15 double g=-(1.0-4.0)", "double g=-(1.0-4.0);\n", MARK_FOLD),
     ("D16 struct S{double x;} s={1.0+2.0};", "struct S{double x;} s={1.0+2.0};\n", MARK_FOLD),
+    # W4.1d A1：原 A52–A55 的 P5 `_Complex` 静态初始化形态改为显式拒绝（解析期、不产物）
+    ("D17 _Complex double g={1,2}（A1 显式拒绝）", "_Complex double g={1,2};\n", "_Complex"),
+    ("D18 struct H{_Complex double z;} g=(struct H){{3,4}}（A1 显式拒绝）",
+     "struct H{_Complex double z;}; struct H g=(struct H){{3,4}};\n", "_Complex"),
+    ("D19 函数内 static _Complex double z={5,6}（A1 显式拒绝）",
+     "int f(void){ static _Complex double z={5,6}; return (int)z; }\n", "_Complex"),
+    ("D20 含 _Complex 聚合体与同级 double（A1 显式拒绝）",
+     "struct H{_Complex double z; double tail;}; struct H g={{1,2},3};\n", "_Complex"),
 ]
 
 

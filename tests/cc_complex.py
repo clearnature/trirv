@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-"""P5：trirv_cc _Complex（TF45 pair）契约（RED 先行）。
+"""W4.1d A1：`_Complex` 显式拒绝锁（2026-12-24；取代原 P5 `_Complex` 10 项成功契约）。
 
-覆盖 pair ABI（sizeof=18/9 对齐）、花括号虚实初始化、__real__/__imag__
-读写、复数和加减、按值参数/返回、复数数组/指针、拷贝语义。
-不覆盖乘除与 _Complex 标量初始化（后续批次）。
+蓝图 A-4 裁决 A1：撤销 P5 复数子集（真语义留 Month 4–6 tricpp 轨）。编译器在解析类型说明符时
+遇到 `_Complex`（`_Complex double` / `double _Complex` / `_Complex float` / `float _Complex` /
+`_Complex long double` / `long double _Complex`）必须响亮拒绝：非零退出、诊断含
+`UNSUPPORTED: _Complex`、不产出产物。
+
+用例 = 原 P5 10 项（now 反例）+ 从 `tests/matrix/aggregate_init.c` 迁出的 6 个 `_Complex`
+聚合体初始化形态（A-3 对码：这 6 个函数原为 legacy 编译通过，A1 后改为显式拒绝断言）。
 """
 import os
 import subprocess
@@ -13,8 +17,10 @@ import _bootstrap
 
 ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm/bin/trirv_vm")
+NEEDLE = "UNSUPPORTED: _Complex"
 
-CASES = [
+REJECT_CASES = [
+
     ("sizeof/对齐", r'''
 int main(void){
   _Complex double z;
@@ -105,6 +111,37 @@ int main(void){
   return 8;
 }
 ''', 8),
+
+    # ---- 从 tests/matrix/aggregate_init.c 迁出的 6 个 _Complex 聚合体初始化形态（A1 显式拒绝）----
+    ("agg static_complex_scalar", r'''
+_Complex double mat_static_cx = { 1, 2 };
+int main(void){ return (int)__real__ mat_static_cx * 10 + (int)__imag__ mat_static_cx; }
+'''),
+    ("agg static_complex_nested", r'''
+struct CXH { _Complex double z; };
+static struct CXH mat_static_cx_nested = (struct CXH){ { 3, 4 } };
+int main(void){ return (int)__real__ mat_static_cx_nested.z * 10 + (int)__imag__ mat_static_cx_nested.z; }
+'''),
+    ("agg static_complex_array", r'''
+static _Complex double mat_static_cx_array[2] = { { 1, 2 }, { 3, 4 } };
+int main(void){ return (int)__real__ mat_static_cx_array[0] * 10 + (int)__imag__ mat_static_cx_array[0]
+         + (int)__real__ mat_static_cx_array[1] * 10 + (int)__imag__ mat_static_cx_array[1]; }
+'''),
+    ("agg bnd static_complex_sibling", r'''
+struct CXD { _Complex double z; int tail; };
+static struct CXD mat_static_cx_sibling = { { 1, 2 }, 3 };
+int main(void){ return (int)__real__ mat_static_cx_sibling.z * 100 + (int)__imag__ mat_static_cx_sibling.z * 10
+         + (int)mat_static_cx_sibling.tail; }
+'''),
+    ("agg bnd static_complex_union", r'''
+union CXU { _Complex double z; int tag; };
+static union CXU mat_static_cx_union = { .z = { 2, 5 } };
+int main(void){ return (int)__real__ mat_static_cx_union.z * 10 + (int)__imag__ mat_static_cx_union.z; }
+'''),
+    ("agg bnd local_static_complex", r'''
+int main(void){ static _Complex double z = { 5, 6 };
+    return (int)__real__ z * 10 + (int)__imag__ z; }
+'''),
 ]
 
 
@@ -113,27 +150,22 @@ def main():
     cc = build_host_cc()
     d = _bootstrap.run_dir()
     bad = 0
-    for i, (tag, src, want) in enumerate(CASES):
+    for i, item in enumerate(REJECT_CASES):
+        tag, src = item[0], item[1]
         cf = os.path.join(d, "cx_%d.c" % i)
         trv = os.path.join(d, "cx_%d.trv" % i)
-        open(cf, "w").write(src)
-        r = subprocess.run([cc, os.path.relpath(cf, ROOT),
-                            os.path.relpath(trv, ROOT)],
-                           cwd=ROOT, capture_output=True, text=True,
-                           timeout=180)
-        got = None
-        if r.returncode == 0 and os.path.exists(trv):
-            got = subprocess.run([VM, "-m", "100000000", trv], cwd=ROOT,
-                                 capture_output=True, text=True,
-                                 timeout=60).returncode
-        ok = got == want
+        if os.path.exists(trv):
+            os.remove(trv)
+        with open(cf, "w", encoding="utf-8") as fp:
+            fp.write(src)
+        r = subprocess.run([cc, os.path.relpath(cf, ROOT), os.path.relpath(trv, ROOT)],
+                           cwd=ROOT, capture_output=True, text=True, timeout=180)
+        err = (r.stdout or "") + (r.stderr or "")
+        ok = r.returncode != 0 and NEEDLE in err and not os.path.exists(trv)
         bad += 0 if ok else 1
-        print("PASS %s: exit=%d" % (tag, want) if ok else
-              "FAIL %s: got=%r want=%d rc=%d %s" %
-              (tag, got, want, r.returncode,
-               ((r.stdout or "") + (r.stderr or ""))[-160:]))
-    print("trirv_cc _Complex: %d PASS / %d FAIL" %
-          (len(CASES) - bad, bad))
+        print("PASS %s: 显式拒绝 rc=%d「%s」无产物" % (tag, r.returncode, NEEDLE) if ok else
+              "FAIL %s: rc=%d artifact=%s diag=%s" % (tag, r.returncode, os.path.exists(trv), err.strip()[-180:]))
+    print("trirv_cc _Complex 显式拒绝（W4.1d A1）：%d PASS / %d FAIL" % (len(REJECT_CASES) - bad, bad))
     return 0 if bad == 0 else 1
 
 

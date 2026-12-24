@@ -5,10 +5,9 @@
 A 默认闸门：未设 TRV_HIR_EXPR 时，可走 IR 的函数必须 HIRFN=1、HIRSTATS ir>0（非空转）；
   产物与 TRV_HIR_EXPR=0 旧路径逐字节相同；无 HIRFB。
 B 逃生舱：TRV_HIR_EXPR=0 时 ir=0（F 函数 HIRFN=0），产物仍成功；=1 与未设一致。
-C 回退形态：永久 `_Complex` 边界回退函数在默认模式仍回退（HIRFN f=0）且产物与旧路径一致。
-  注：原浮点成员形态已随 S18 FLOAT 改判、复合字面量探针已随 S22 COMPLIT 改判走 IR；
-  这里固定绑定永久边界 `_Complex`（tests/corpus/c11_c23/90_reject_complex.c 同形），不再选会
-  被后续切片翻转的形态。
+C `_Complex` 边界：W4.1d A1 起 `_Complex` 显式拒绝——默认与 TRV_HIR_EXPR=0 两档都必须非零退出、
+  不产出产物、诊断含 `UNSUPPORTED: _Complex`（同 tests/corpus/c11_c23/90_reject_complex.c 的形态）。
+  注：原浮点成员形态已随 S18 FLOAT 改判、复合字面量探针已随 S22 COMPLIT 改判走 IR。
 D 拒绝语义：语法错误输入在默认与 =0 两组均非零退出且不产出文件。
 E 缓存键：构建/编译缓存键必须区分 TRV_HIR_EXPR 模式（_build_cache.compile_env_key）。
 """
@@ -97,14 +96,15 @@ def main():
           r_run == 0 and b_run is not None and m is not None and int(m.group(1)) == 8,
           (r_run, e_run[-120:], v.stderr[-120:]))
 
-    # C: 回退形态在默认模式下仍回退且与旧路径相同
+    # C: `_Complex` 边界（W4.1d A1）默认与 =0 都显式拒绝、不产物
     r_fd, b_fd, ir_fd, fn_fd, fb_fd, e_fd = compile_mode(cc, d, "fallback", FALLBACK, None)
     r_f0, b_f0, ir_f0, fn_f0, fb_f0, e_f0 = compile_mode(cc, d, "fallback", FALLBACK, "0")
-    check("C 回退形态默认与 =0 均编译成功且 f HIRFN=0",
-          r_fd == 0 and r_f0 == 0 and fn_fd.get("f") == 0 and fn_f0.get("f") == 0,
-          (r_fd, r_f0, fn_fd, fn_f0))
-    check("C 回退形态默认与 =0 产物逐字节相同", b_fd is not None and b_fd == b_f0)
-    check("C 回退形态默认无 HIRFB", fb_fd == [], fb_fd)
+    check("C `_Complex` 边界默认与 =0 均显式拒绝且不产物",
+          r_fd != 0 and r_f0 != 0 and b_fd is None and b_f0 is None
+          and "UNSUPPORTED: _Complex" in e_fd and "UNSUPPORTED: _Complex" in e_f0,
+          (r_fd, r_f0, b_fd is not None, b_f0 is not None, e_fd[-140:], e_f0[-140:]))
+    check("C `_Complex` 边界两档诊断一致（不因 IR 闸门不同而分叉）",
+          e_fd.strip() == e_f0.strip(), (e_fd[-180:], e_f0[-180:]))
 
     # D: 语法错误拒绝语义不被默认切换改变
     r_bd, b_bd, ir_bd, fn_bd, fb_bd, e_bd = compile_mode(cc, d, "bad", BAD, None)

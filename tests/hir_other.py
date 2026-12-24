@@ -14,7 +14,7 @@ declarator:sh_multi_declarators / cc/cc.c:hv_const_ok / cc/hir.c:hv_const_ok）�
   - 嵌套成员取址：hir_expr_tree N_ADDR 成员分支允许 N_MEMBER 基址（hir_dot_chain_ok）、
     允许 union 基址，像既有地址发射；
   - `&局部数组`：N_ADDR N_VAR 允许数组槽（H_FRAME 指向数组）。
-预期回退 21（S25 后 20）→13：剩余 enum-VLA 6 + `_Complex` 7；IR 2,399/2,412 = 99.46%。
+预期回退 21（S25 后 20）→13（enum-VLA 6 + `_Complex` 7）；W4.1d A-2 后 7 = `_Complex`；A1 后 `_Complex` 转显式拒绝，本锁目标与形态不受影响。
 
 形态矩阵（宿主 clang / 模式 0 / IR 退出码 + 两轨 .trv 逐字节 + f HIRFN=1，16 格）：
   bool_post_inc / bool_pre_inc / bool_pre_dec / bool_post_dec / bool_loop_inc /

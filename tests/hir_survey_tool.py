@@ -37,8 +37,8 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import hir_fallback_survey as T  # noqa: E402
 
 HEAVY = "cc.c"                                         # cc/cc.c：单次编译约 28 秒，不进常态锁
-KNOWN_SKIP = 14                                        # 模式 0 就编不了的文件数（c11_c23 的 @reject 负例 9 份等，门禁同样单列）
-MIN_FNS, MIN_FALLBACK, MIN_SITES = 1050, 5, 2        # 防真空下限（入库时实测 1,322 / 885 / 50；W2.2-S1 后 1,322 / 671 / 44；W2.2-S2 后 1,322 / 615 / 42；
+KNOWN_SKIP = 15                                        # 模式 0 就编不了的文件数（c11_c23 的 @reject 负例 9 份等 + W4.1d A1 后的 90_reject_complex.c；门禁同样单列）
+MIN_FNS, MIN_FALLBACK, MIN_SITES = 1050, 0, 0        # 防真空下限（W4.1d A1 后 1,392 / 0 / 0——回退清零；入库时实测 1,322 / 885 / 50；W2.2-S1 后 1,322 / 671 / 44；W2.2-S2 后 1,322 / 615 / 42；
                                                     # W2.2-S3 后 1,322 / 513 / 42；W2.2-S4 后 1,322 / 413 / 42；W2.2-S6 后 1,322 / 376 / 42（IR 946）；
                                                     # W2.2-S8 后 1,322 / 337 / 40（IR 985）；W2.2-S9 后 1,322 / 320 / 37（IR 1,002）；
                                                     # W2.2-S10 后 1,323 / 279 / 34（IR 1,044）；W2.2-S10.5 后 1,323 / 227 / 34（IR 1,096）；
@@ -48,7 +48,7 @@ MIN_FNS, MIN_FALLBACK, MIN_SITES = 1050, 5, 2        # 防真空下限（入库�
                                                     # W2.2-S15 后 1,323 / 155 / 25（IR 1,168）；
                                                     # W2.2-S16 后 1,323 / 137 / 22（IR 1,186）；
                                                     # W2.2-S17 后 1,323 / 77 / 23（IR 1,246）；S18（2026-12-23）小扫掠面实测 1,389 / 63 / 22（IR 1,326）；
-                                                    # S19（2026-12-23）小扫掠面实测 1,389 / 41 / 21（IR 1,348）；S20 后 1,389 / 39 / 20（IR 1,350）；S21 后 1,389 / 36 / 19（IR 1,353）；S22 后 1,389 / 27 / 16（IR 1,362）；S23 后 1,389 / 22 / 13（IR 1,367）；S24 后 1,389 / 19 / 13（IR 1,370）；S25 后同（IR 1,370）；S26 后 1,389 / 13 / 6（IR 1,376）；W4.1d A-2 后 1,399 / 7 / 2（IR 1,392；残余 = `_Complex` 7；下限按实测约七成取 1050 / 5 / 2）。
+                                                    # S19（2026-12-23）小扫掠面实测 1,389 / 41 / 21（IR 1,348）；S20 后 1,389 / 39 / 20（IR 1,350）；S21 后 1,389 / 36 / 19（IR 1,353）；S22 后 1,389 / 27 / 16（IR 1,362）；S23 后 1,389 / 22 / 13（IR 1,367）；S24 后 1,389 / 19 / 13（IR 1,370）；S25 后同（IR 1,370）；S26 后 1,389 / 13 / 6（IR 1,376）；W4.1d A-2 后 1,399 / 7 / 2（IR 1,392；残余 = `_Complex` 7）；W4.1d A1 后 1,392 / 0 / 0（IR 1,392；`_Complex` 7 转显式拒绝、矩阵移除）；下限取 1050 / 0 / 0）。
                                                     # 回退数随覆盖片推进只会降，每片落地后按实测调低；
                                                     # IR 覆盖只进不退由门禁 G-HIR-DUALTRACK 的 FLOOR 管，不在这里）
 BITOP_MAX = 8                                              # BITOP 一类的回退函数上限（入库时全表 4、小扫掠面 4；修正前全表 212）
@@ -93,7 +93,7 @@ def main():
     emit("D 防真空：函数 ≥ %d、回退 ≥ %d、不同拒绝点 ≥ %d" % (MIN_FNS, MIN_FALLBACK, MIN_SITES),
          len(recs) >= MIN_FNS and len(fb) >= MIN_FALLBACK and len(sites) >= MIN_SITES,
          (len(recs), len(fb), len(sites)))
-    emit("D 模式 0 编不了的文件 = 门禁登记的那 14 份（单列、不计入判据）", len(data["skipped"]) == KNOWN_SKIP,
+    emit("D 模式 0 编不了的文件 = 门禁登记的那 %d 份（单列、不计入判据）" % KNOWN_SKIP, len(data["skipped"]) == KNOWN_SKIP,
          (len(data["skipped"]), data["skipped"][:5]))
 
     # E 不挡路的拒绝点：登记表不计入形态类，并由数据核两个方向
@@ -151,30 +151,43 @@ def main():
 
     if red:
         hit = [k for k in sorted(T.SITE) if k in sites]
-        emit("红 前置：小扫掠面上有登记过的拒绝点可拿来注入（≥ 2）", len(hit) >= 2, len(hit))
-        if len(hit) < 2:
-            return finish()
+        if len(hit) >= 2:
+            base_red = data
+            emit("红 前置：小扫掠面上有登记过的拒绝点可拿来注入（≥ 2）", True, len(hit))
+        else:
+            # A1 后真实扫掠面回退 0（清零）：合成回退记录继续自证注入检出（不依赖真实回退函数）
+            anchors = [k for k in sorted(T.SITE) if k not in T.NONBLOCKING and k in T.ANCHOR]
+            hit = anchors[:2]
+            recs = list(data["recs"])
+            for i in range(12):
+                ev = [[1, "hir_self_update_ok", 10], [1, hit[0][0], hit[0][1]]]
+                if i == 1:
+                    ev.append([1, hit[1][0], hit[1][1]])
+                recs.append(dict(file="synthetic%d.c" % i, fn="syn_%d" % i, ir=0, hb="11111", rk=3, ev=ev))
+            base_red = T.attach(dict(copy.deepcopy(data), recs=recs))
+            emit("红 前置：真实扫掠面回退 0（W4.1d A1 后）→ 合成回退记录做注入自证（命中 %d 个登记点）" % len(hit),
+                 len(hit) >= 2 and len(recs) > len(data["recs"]), (len(hit), len(recs)))
         save_site, save_anchor = dict(T.SITE), dict(T.ANCHOR)
         key1, key2 = hit[len(hit) // 2], hit[len(hit) // 3]
         try:
             # ① 删一条登记：该拒绝点再被记到就是「未登记」
             del T.SITE[key1]
-            p = T.selfcheck(copy.deepcopy(data))
+            p = T.selfcheck(copy.deepcopy(base_red))
             emit("红 ① 删一条登记（%s#%d）→ 必须报未登记的拒绝点" % key1,
                  any("未登记的拒绝点" in x and ("%s#%d" % key1) in x for x in p), p[:3])
             T.SITE.clear(); T.SITE.update(save_site)
             # ② 改一条锚原文：登记与源码对不上
             T.ANCHOR[key2] = T.ANCHOR[key2] + " /* 改过了 */"
-            p = T.selfcheck(copy.deepcopy(data))
+            p = T.selfcheck(copy.deepcopy(base_red))
             emit("红 ② 改一条锚原文（%s#%d）→ 必须报锚原文不符" % key2, any("锚原文不符" in x for x in p), p[:3])
             T.ANCHOR.clear(); T.ANCHOR.update(save_anchor)
             # ③ 塞一条降低族拒绝
-            d3 = copy.deepcopy(data)
+            d3 = copy.deepcopy(base_red)
             d3["recs"][next(i for i, x in enumerate(d3["recs"]) if not x["ir"])]["ev"].append([0, "hr_lower", 1])
             p = T.selfcheck(T.attach(d3))
             emit("红 ③ 塞一条降低族拒绝 → 必须报降低族拒绝", any("降低族拒绝" in x for x in p), p[:3])
             # ④ 塞一个裁决不一致文件
-            d4 = copy.deepcopy(data)
+            d4 = copy.deepcopy(base_red)
             d4["mismatch"].append("cc/guest_mem.c")
             p = T.selfcheck(d4)
             emit("红 ④ 塞一个裁决不一致文件 → 必须报裁决不一致", any("裁决不一致" in x for x in p), p[:3])
@@ -186,7 +199,7 @@ def main():
             save_nb = set(T.NONBLOCKING)
             try:
                 T.NONBLOCKING.clear(); T.NONBLOCKING.add(("hir_self_update_ok", 5))
-                d6 = T.attach(copy.deepcopy(data))
+                d6 = T.attach(copy.deepcopy(base_red))
                 b6 = sum(1 for x in d6["recs"] if not x["ir"] and any(c == "BITOP" for c, _ in x["cats"]))
                 emit("红 ⑥ 不挡路的登记退回 #10（修正前的模型）→ BITOP 一类 %d 个 > %d，判据 E 必须红" % (b6, BITOP_MAX), b6 > BITOP_MAX)
             finally:

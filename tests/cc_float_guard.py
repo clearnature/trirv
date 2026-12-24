@@ -10,18 +10,19 @@ ADR-45 配套。2026-12-06 用户拍板（取代同日步骤 3 初版「解析�
   拒绝——浮点字面量（词法层）；浮点算术、一元负号、关系/相等比较；整数↔浮点数值转换（显式强转与隐式，
         含初始化、赋值、传参、返回）。这些一旦编过就是静默的 9-tryte 整数语义错编（宿主 5、guest 0）。
   附加——真值判断（if/while/for/do/三目条件、!、&&、||、switch、下标）即与 0.0 比较，同样拒绝。
-  豁免——P5 `_Complex` 及其分量（__real__/__imag__）：既有 P5 套件对分量做整数语义运算，保持零回归。
+  `_Complex`——W4.1d A1 显式拒绝（不再有 P5 复数豁免；`_Complex` 在解析期非零退出、诊断含
+  `UNSUPPORTED: _Complex`、不产物）。原 P5 放行正例全部转成 NEG_CX 拒绝用例。
 
 这是**目标语言的临时缺口**，不是能力口径；TF45 落地后 grep 标记一次性拆除（本套件随之删除）。
 
 五段：
   A 正例：整型程序不受影响；载体搬运与声明（位型逐 trit 自检：原样进、原样出）；guest libc 浮点接口
-          单元原生编出 .trvo（不再经 long long 载体副本）；P5 _Complex 各拼写。
+          单元原生编出 .trvo（不再经 long long 载体副本）。
   B 负例：浮点字面量；算术/复合赋值/++/--/一元负号；比较与真值；显式与隐式整浮转换；经函数指针的浮点实参。
           必须编译失败、诊断带统一标记与类别、不产出 .trv。
   C 宿主对照：被拦下的程序在宿主上的真实答案——拦截所防的静默错值是可观测的。
-  D 能红自证：关掉语义检查 → 负例泄漏、用户两例重新「编得过 + 静默 exit 0」；拆 _Complex 豁免、
-     拆 P5 分量豁免 → 正例转红；标记齐全（编译器的拦截点与放行分支、guest libc 浮点接口单元）。
+  D 能红自证：关掉语义检查 → 负例泄漏、用户两例重新「编得过 + 静默 exit 0」；抽掉 `_Complex`
+     显式拒绝 → NEG_CX 全表转红；标记齐全（编译器的拦截点与放行分支、guest libc 浮点接口单元）。
 """
 import os
 import re
@@ -205,11 +206,12 @@ float g;
 union U { int i; float f; };
 int main(void){ union U u; u.f = g; if (sizeof u.f != 9) return 1; return 0; }
 """, 0),
-    ("double 接住 __real__（P5 分量豁免）",
-     "int main(void){ _Complex double z = {3, 4}; double r = __real__ z; return *(long long *)&r == 3 ? 0 : 1; }", 0),
 ]
 
-POS_CX = [
+# W4.1d A1：原 P5 `_Complex` 正例（第三列是原 P5 成功期望，现已失效，仅供对照）——现在必须被显式拒绝。
+NEG_CX = [
+    ("double 接住 __real__（原 P5 分量豁免）",
+     "int main(void){ _Complex double z = {3, 4}; double r = __real__ z; return *(long long *)&r == 3 ? 0 : 1; }", 0),
     ("_Complex double 加法", """
 int main(void){
   _Complex double a = {1, 2}; _Complex double b = {3, 4}; _Complex double c; c = a + b;
@@ -420,6 +422,18 @@ def run_neg(cc, d, src, needle, i):
     return None
 
 
+def run_reject(cc, d, src, needle, i):
+    """W4.1d A1 显式拒绝：非零退出 + 指定诊断 + 不产物（不要求 TRV-TEMP-FLOAT-GUARD 标记）。"""
+    rc, err, produced, _ = compile_c(cc, d, "fg_cx%d" % i, src)
+    if rc == 0:
+        return "编译通过（rc=0）——本该显式拒绝"
+    if needle not in err:
+        return "诊断缺 %r：%s" % (needle, err.strip().split("\n")[0][:160])
+    if produced:
+        return "拒绝了却仍产出 .trv"
+    return None
+
+
 def build_mutant(d, tag, repls):
     """从 cc/cc.c 的临时副本构建变异编译器。每个 (正则, 替换) 必须恰好命中 1 处——锚点失效时
     报失败而不是静默跳过（逼着本套件随源码演进）。"""
@@ -445,7 +459,7 @@ def build_mutant(d, tag, repls):
 def main():
     cc = build_host_cc()
     d = _bootstrap.run_dir()
-    pos = POS_INT + POS_CARRIER + POS_CX
+    pos = POS_INT + POS_CARRIER
 
     # ---- A 正例 ----
     for i, (tag, src, want) in enumerate(pos):
@@ -471,6 +485,9 @@ def main():
     for i, (tag, src, needle) in enumerate(NEG_SEM):
         why = run_neg(cc, d, src, needle, 100 + i)
         check("B 负例·语义 %s" % tag, why is None, why)
+    for i, (tag, src, _old) in enumerate(NEG_CX):
+        why = run_reject(cc, d, src, "UNSUPPORTED: _Complex", 300 + i)
+        check("B 负例·A1 _Complex 拒绝 %s" % tag, why is None, why)
 
     # ---- C 宿主对照：被拦下的程序在宿主上的真实答案 ----
     host_cases = [
@@ -534,23 +551,18 @@ def main():
                   if run_pos(m1, d, src, want, i) is None)
         check("D1 载体正例在变异体上照常通过 %d/%d" % (okc, len(POS_CARRIER)), okc == len(POS_CARRIER))
 
-    # D2 拆掉 parse_type 的 _Complex 后缀豁免：`double _Complex` / `float _Complex` 拼写的正例必红
-    # （M2-3b C1 起说明符按构造给类型：这一支是 `if(accept("_Complex")) t=complex_type(); else t=type_basic(…)`）
-    m2 = build_mutant(d, "nocx", [
-        (r'if\(accept\("_Complex"\)\) t=complex_type\(\);(\s+)else t=type_basic\(CX\.types,!strcmp\(kw,"double"\)\?TY_DOUBLE:TY_FLOAT\);',
-         r'if(0) t=complex_type();\1else t=type_basic(CX.types,!strcmp(kw,"double")?TY_DOUBLE:TY_FLOAT);'),
+    # D2 抽掉 `_Complex` 解析期显式拒绝（A1）：NEG_CX 全表必须转红（诊断/退出/产物任一失守）
+    m2 = build_mutant(d, "nocxrej", [
+        (r'static void cx_reject_complex\(void\)\{\n'
+         r'    fprintf\(stderr,"L%d: UNSUPPORTED: _Complex[^\n]*\n'
+         r'    exit\(2\);\n\}',
+         r'static void cx_reject_complex(void){ }'),
     ])
     if m2:
-        red = [tag for i, (tag, src, want) in enumerate(POS_CX) if run_pos(m2, d, src, want, i) is not None]
-        check("D2 能红：拆掉 _Complex 豁免后复数正例转红（后缀拼写，实际 %d）" % len(red), len(red) >= 2, red)
-
-    # D3 拆掉语义检查里的 P5 分量豁免：对分量做整数语义运算的复数正例必红
-    m3 = build_mutant(d, "nocxpart", [
-        (r'f=is_cx_part\(n\);', r'f=0;'),
-    ])
-    if m3:
-        red = [tag for i, (tag, src, want) in enumerate(POS_CX) if run_pos(m3, d, src, want, i) is not None]
-        check("D3 能红：拆掉 P5 分量豁免后复数正例转红（实际 %d）" % len(red), len(red) >= 8, red)
+        red = [tag for i, (tag, src, _old) in enumerate(NEG_CX)
+               if run_reject(m2, d, src, "UNSUPPORTED: _Complex", 400 + i) is not None]
+        check("D2 能红：抽掉 _Complex 显式拒绝后 NEG_CX 全表转红（实际 %d/%d）" % (len(red), len(NEG_CX)),
+              len(red) == len(NEG_CX), red)
 
     # D4 标记齐全：编译器里每个拦截点（float_guard 调用）与放行分支附近都带 TRV-TEMP-FLOAT-GUARD；
     #    guest libc 的浮点接口单元（代码段出现 double 的）逐个文件带标记。
@@ -560,8 +572,8 @@ def main():
     unmarked = [i + 1 for i in sites if not any(MARK in lines[j] for j in range(max(0, i - 12), i + 1))]
     # 放行分支（M2-3b C1 起按构造给类型）：独立的 double / float 那一支，与 long double 那一支
     allow = [i for i, l in enumerate(lines)
-             if 'else t=type_basic(CX.types,!strcmp(kw,"double")?TY_DOUBLE:TY_FLOAT);' in l
-             or 'else t=type_basic(CX.types,TY_LDOUBLE);' in l]
+             if 't=type_basic(CX.types,!strcmp(kw,"double")?TY_DOUBLE:TY_FLOAT);' in l
+             or 't=type_basic(CX.types,TY_LDOUBLE);' in l]
     allow_unmarked = [i + 1 for i in allow if not any(MARK in lines[j] for j in range(max(0, i - 4), i + 2))]
     # 语义层三个调用点：float_conv（转换）/ float_on（算术、比较、真值…）/ fsem_call（经函数指针的浮点实参）
     # U1-1 契约演进：十进制字面量两处解封，词法层只剩 hex 一处 guard；原题「定义1+字面量2+语义3=6」

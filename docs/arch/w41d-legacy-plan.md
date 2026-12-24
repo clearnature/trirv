@@ -104,7 +104,7 @@ golden 改绑三套件 → `_Complex` 裁决落地（A1 或 A2）→ 撤 `TRV_HI
 - **A-1 重测（弃）**：`lh` 负载阈值 0.75→0.70 变体（同树、同源仅此一处）官方堆 **14,245,542**（28.34%）vs 当前树 **14,206,347**（28.26%）→ **+39,195 更差** → 按「不降就弃」不落地。
 - **DEF-ENUM-SHADOW-01 修复（`274e050`，diffid 中性）**：`is_enum_const_visible(name)`（普通标识符命名空间栈顶首个同名非标签条目须为 `SK_ENUMC`）+ `parse_primary`/`named_const` 两处查找过可见性。新红锁 `tests/hir_enum_shadow.py`（8 形态三列）：旧编译器 2 PASS / 7 FAIL → 9/0；`--red` 两变异 4/0。门禁：`hir_dual` 1144/0、`cpp_ir_dual` 2100/0、diffid 成立、heap 14,184,675 = 28.22%、L3 固定点 PASS、`std_lock` 208/0。
 - **A-2 enum-VLA（`72c1bc1`）**：`is_vla_decl_ahead` 最窄规则——整个维度恰是一个当前可见的枚举常量 → 定长（C11 6.6p6）；其余带标识符维度照旧 VLA。`tests/hir_enum_vla.py` 注册：改前 15/16 红 → **31/0**，`--red` 两变异 4/0。门禁：`hir_dual` 1144/0、`cpp_ir_dual` 2100/0、`cpp_ir_gate_negative` 109/0（XFAIL 1）、`hir_default_gate` 13/0、`hir_general_c` 237/0、`hir_enum_shadow` 9/0、`hir_survey_tool` 20/0（小扫掠面 1,399 / 回退 **13→7** / 拒绝点 6→2，IR 1,392；下限 1050/5/2）、heap **14,185,791 = 28.22%**、L3 固定点 PASS、`std_lock` 208/0。diffid 对旧基线 92937f5：对象 50 同 / **不同 2**（`cpp_ir_expr.c`、`cpp_ir_stmt.c` = 修复面）、链接 4/4 同、ASan 0 → **基线前移到 `72c1bc1`**（`tools/diffid.py` + G-DIFFID 登记），前移后复测 52/52 + 4/4 + ASan 0。
-- **残余回退 7 = `_Complex` 边界**：按 §3 建议**不选 A1**（不撤销已交付 P5 特性）；7 例保留为登记在册的边界（「真语义进 HIR」留 Month 4–6 按需）。不删 `eval_*`/`gen_*` 主体（共享设施；legacy-only 5 函数 / 406 行的删除是 A-6，须先做 golden 改绑）。
+- **残余回退 7 = `_Complex` 边界**（A-5 时点记录：当时按 §3 建议不选 A1；**已被 §8 的 A1 落地取代**——2026-12-24 按蓝图 A-4/A-7 定稿改为 A1 显式拒绝，解析期即拒、残余回退清零）。不删 `eval_*`/`gen_*` 主体（共享设施；legacy-only 5 函数 / 406 行的删除是 A-6）。
 
 ## 7. oracle 改绑冻结 golden（2026-12-24，`tests/_golden_dual.py`）
 
@@ -113,3 +113,20 @@ golden 改绑三套件 → `_Complex` 裁决落地（A1 或 A2）→ 撤 `TRV_HI
 - 判据改绑：三个双轨锁新增 `G golden <file>：N 条全匹配`（缺条目 / 源 sha 变 / 退出码变 / 产物 sha 变即红）+ `G golden 能红自证（改一个 nibble 必红）`；legacy 删除后仍可逐字节对照。
 - 重新冻结只在两轨相同成立时：`TRV_GOLDEN_RECORD=1 python3 tests/<suite>.py`（正常运行绝不写文件）。
 - 覆盖：`hir_dual` 1146/0（原 1144）、`cpp_ir_dual` 2438/0（原 2100）、`hir_general_c` 239/0（原 237）；三套新增的 `G` 行均为独立检查。
+
+## 8. A1 `_Complex` 显式拒绝（2026-12-24 落地）
+
+- **决策**：按蓝图 A-4/A-7 的 A1 定稿执行（撤销 P5 复数子集；真语义留 Month 4–6 tricpp 轨）。§3 的建议与 §6 的「不选 A1」为 A-5 时点记录，已被本批取代。
+- **编译器**：`cc/cc.c` `parse_type_adt` 三处类型说明符入口（`long double _Complex`、`_Complex [float|double|long double]`、`double/float _Complex`）统一调 `cx_reject_complex()`：`L%d: UNSUPPORTED: _Complex 不支持（W4.1d A1 显式拒绝；P5 复数子集已撤）` → `exit(2)`、不产出产物；原 `complex_type()` 无调用点随之删除。净 −3 行（+11/−14），**无新增堆分配路径**。
+- **测试面改判（全部实测）**：
+  - `tests/cc_complex.py`：原 P5 10 项成功契约 → 10 拒绝断言 + 6 个 `aggregate_init` 迁出形态 = **16/0**（非零 + `UNSUPPORTED: _Complex` + 不产物）。
+  - `tests/cc_complex_nested.py`：原 22 个嵌套/匿名/数组/写回/传参/union `_Complex` 形态 → 22 拒绝断言 + tri-tcc 同拒（两编译器一致）+ mx455 40 层匿名 struct <5s = **24/0**；`--red` 两变异（删诊断/删调用点）全红 **2/0**。
+  - `tests/cc_float_guard.py`：移除 `_Complex` 正例豁免；`NEG_CX` 12 拒绝断言（含原 11 P5 拼写 + 原 `double r = __real__ z`）；D2 抽掉拒绝体变异全表红；D4 放行分支锚点更新；**59/59**（`--red` 59/59）。
+  - `tests/cc_compound_lvalue.py`：原 2 个 `_Complex` 成功 OUT_CASE 迁入 NEG 拒绝表（现有 4 条 `_Complex` 拒绝），**27/0**；`tests/cc_compound_agg.py` 移除 `_Complex +=` 正例 **18/0**。
+  - `tests/cc_b4e_contract.py`：R09 改判解析期拒绝（`UNSUPPORTED: _Complex`）**43/0**；`tests/cc_type_matrix.py` `member_complex` → `want_reject` **57/0**；`tests/cc_fstatic_init.py` A52–A55 → D17–D20 拒绝 **142/0**。
+  - `tests/matrix/aggregate_init.c`：移除 `_Complex` 结构体/静态对象/6 个形状（3 正例 + 3 边界），矩阵 28/16 → **25/13**，`tests/cc_matrix.py` **161/0**（aggregate_init 38 形状）；`tests/matrix/README.md` 同步。
+  - `tests/hir_float.py`：移除 6 个 `_Complex` HIRFN=0 排除钉（28 目标不动）**54/0**；`tests/hir_agginit.py`：90_reject_complex 改两轨拒绝钉 **68/0**；`tests/hir_default_gate.py`：`_Complex` 边界默认与 `TRV_HIR_EXPR=0` 两档显式拒绝 **12/0**。
+  - `tests/corpus/c11_c23/expectations.json`：90_reject_complex 的 `trirv_cc` 覆盖改为 `reject / UNSUPPORTED: _Complex`（`c11_c23_cc` **40/0**）；`tests/corpus/c_constructs.json`：`complex_real_imag` 改 `by_design / cc=false`（`cc_c_constructs` **3/0**，收 107/127，M2-3a 缺口仍 0/12）。
+  - `tests/hir_survey_tool.py`：小扫掠面 **1,392 函数 / 回退 0 / 拒绝点 0（IR 1,392 = 100%）**，`KNOWN_SKIP` 14→15（90_reject_complex 进模式 0 不可编清单），下限调 1050/0/0；`--red` 改为合成回退记录自证（零回退世界）**32/0**。
+  - `tests/hir_general_c.py`：扫掠 **131 文件 / 模式 0 可编 116 / 2,432 函数 / IR 2,432 = 100.0% / HIRFB 0**；golden 重冻 116 条（`TRV_GOLDEN_RECORD=1`；删 `S:90_reject_complex.c`，变更 2 条 = `S:cc/cc.c`、`S:tests/matrix/aggregate_init.c`，均源 sha 变）；正常复核 **237/0**（116 条全匹配）。
+- **未做/边界**：P5 内部残留 `complex_struct_init` / `type_is_complex_t` / `complex_bin_into` / `type_has_complex_r` / `type_has_complex` / `is_cx_part` / `is_cx_member_node` / `cc/type.c:type_complex` 仍为不可达死路径（`at_complex_declarator` 是 C 声明符文法助手，不是 P5，**不得按名删除**）；清理归 A1-b 单列，不混入 A-6。堆未重测（按 2026-12-24 门禁口径默认不跑门禁；无新分配路径），账本沿用 A-2 实测 14,185,791 = 28.22% 并注明。diffid 输入面（`tests/corpus/*.c`、`cpp/c/*.c`、`cc/cc.c`）无 `_Complex` 关键字，未重跑；里程碑/推送前按基线协议复测。

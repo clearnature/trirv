@@ -2934,10 +2934,11 @@ static void spec_abstract_arrays(Type **pt, Type **plt){
     if(dl!=dlbuf) free(dl);
     *pt=t; *plt=lt;
 }
-/* _Complex 的载体类型：re / im 两个 TF45 字的结构体 __trv_complex（main 里的 complex_struct_init 登记）。 */
-static Type *complex_type(void){
-    Type *t=struct_type_cb("struct __trv_complex");
-    return t?t:type_struct_incomplete(CX.types,"__trv_complex",0);
+/* W4.1d A1（2026-12-24 蓝图定稿）：_Complex 显式拒绝——P5 复数子集撤销（真语义留 Month 4–6 tricpp 轨）。
+   解析期拒绝、exit(2)、不出产物；不静默回退。原 complex_type() 无调用点，随之删除。 */
+static void cx_reject_complex(void){
+    fprintf(stderr,"L%d: UNSUPPORTED: _Complex 不支持（W4.1d A1 显式拒绝；P5 复数子集已撤）\n",cur()->line);
+    exit(2);
 }
 /* 说明符解析本体（M2-3b C1：按构造给类型）。padt 带出说明符的语义类型 S，pldt 带出布局类型 L，返回的类型串
  * 由 L 打印——说明符自己不再拼串。S 与 L 只在别名说明符上不同：别名登记时函数指针记 "int*"、函数类型别名记
@@ -3081,11 +3082,11 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
             take();
             /* P5 豁免：long double _Complex 与 _Complex long double 是同一类型（本目标浮点同宽）。
              * 此前这个拼写落到下面的 else、把 `_Complex` 留在原地，报的是 expect ';' got …。 */
-            if(accept("_Complex")) t=complex_type();
+            if(at("_Complex")) cx_reject_complex();   /* W4.1d A1：long double _Complex 同拒绝 */
             /* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
             /* TRV-TEMP-FLOAT-GUARD: 放行——long double 是与 double 同宽的载体类型（9 tryte；声明、原型、
              * 指针、同类型搬运）；算术、比较、整浮转换在语义层拦（fsem）。此前这一支是解析期硬拒。 */
-            else t=type_basic(CX.types,TY_LDOUBLE);
+            t=type_basic(CX.types,TY_LDOUBLE);
             LEX.FLOAT_SEEN=1;
         }
         else { int nl=0; while(accept("long")) nl++; accept("int");
@@ -3106,20 +3107,16 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
         /* __tbool（批B）：1-tryte Kleene 布尔（值域 0/1/2，与 __tint 同编码）——
            有符号 LB 容器（与 tri-tcc VT_DEFSIGN 口径一致，精确往返） */
         t=type_basic(CX.types,TY_TBOOL);
-    } else if(accept("_Complex")){
-        /* P5：_Complex [float|double] → 两个 TF45 字的结构体 ABI
-         * （re/im 各 9 tryte，总 18）。float/double 在本目标同宽。 */
-        accept("long"); accept("double"); accept("float");
-        t=complex_type();
-        LEX.FLOAT_SEEN=1;                 /* 同是浮点类型名：分量豁免（is_cx_part）是它唯一的保护，须被走查覆盖 */
+    } else if(at("_Complex")){
+        cx_reject_complex();              /* W4.1d A1：_Complex float/double/long double 一律显式拒绝 */
     } else if(at("double")||at("float")){
         /* 放行——独立的 double / float 是 9-tryte 载体类型（变量、形参、返回类型、指针、强转、成员、
          * typedef、sizeof(类型)…都经这里）；同类型搬运是原样拷贝，算术、比较、真值与整浮转换在语义层
          * 拦（fsem）。此前这一支是解析期硬拒（同日步骤 3 初版）。 */
         /* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
         const char*kw=cur()->s; take();
-        if(accept("_Complex")) t=complex_type();
-        else t=type_basic(CX.types,!strcmp(kw,"double")?TY_DOUBLE:TY_FLOAT);
+        if(at("_Complex")) cx_reject_complex();   /* W4.1d A1：double _Complex / float _Complex 同拒绝 */
+        t=type_basic(CX.types,!strcmp(kw,"double")?TY_DOUBLE:TY_FLOAT);
         LEX.FLOAT_SEEN=1;
     } else if(accept("bool")||accept("_Bool")){
         /* _Bool / bool（C99/C23）：1-tryte 对象（与 tri-tcc 同 ABI：sizeof 1、数组步长 1），

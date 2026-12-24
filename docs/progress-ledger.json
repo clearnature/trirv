@@ -7187,6 +7187,48 @@
     "small_sweep": "1399/7/2",
     "diffid_vs_92937f5": "对象 50 同 / 2 异（cpp_ir_expr.c、cpp_ir_stmt.c）；链接 4/4；ASan 0"
    }
+  },
+  {
+   "batch": "W4.1d A 轨 A1（2026-12-24）：_Complex 显式拒绝（parse_type_adt 三入口 UNSUPPORTED + exit 2；删 complex_type）+ 测试面改拒（16 套件/语料）+ aggregate_init 25/13 + golden 重冻（116 条：删 90_reject_complex、改 self/aggregate_init）+ 回退清零（2,432/2,432 = 100% IR）",
+   "commit": "本笔（cc/cc.c cx_reject_complex 解析期显式拒绝 + tests 16 套件/aggregate_init/expectations/c_constructs/hir_survey_tool 改写 + docs 计划 §8 + 账本）；A1-b P5 死代码清理另议",
+   "src_sha256_16": "50ae0eadf5104c92",
+   "lines": 22607,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14185791,
+   "heap_note": "未重测（按 2026-12-24 门禁口径：默认不跑门禁、只在里程碑手跑；本批无新增堆分配路径、cc/cc.c 净 −3 行=+11/−14）——沿用 A-2 实测 14,185,791 tryte = 28.22% 作为上界，不声称收益。定向实测：cc_complex 16/0、cc_complex_nested 24/0（--red 2/0）、cc_float_guard 59/59（--red 59/59）、cc_compound_lvalue 27/0、cc_compound_agg 18/0、cc_b4e_contract 43/0、cc_type_matrix 57/0、cc_fstatic_init 142/0、cc_matrix 161/0（aggregate_init 25/13）、hir_float 54/0、hir_agginit 68/0、hir_default_gate 12/0、hir_survey_tool 20/0（--red 32/0；小扫掠 1,392/0/0）、hir_general_c 237/0（golden 116 条；131 文件/可编 116/2,432 函数 IR 100%/HIRFB 0）、c11_c23_cc 40/0、cc_c_constructs 3/0；selfhost_std_lock 216/1（唯一 FAIL = 账本未更新，补账后由 ledger_violations 复核为空）。",
+   "decision": "① A1 按蓝图 A-4/A-7 定稿落地（取代 A-5 时点「不选 A1」记录）：_Complex 三入口解析期显式拒绝、exit 2、不产物；② 6 个 aggregate_init _Complex 形态迁 tests/cc_complex.py 拒绝断言并从矩阵移除（aggregate_init 25/13）；③ 回退清零（小扫掠 1,392/0/0；hir_general_c IR 2,432/2,432 = 100%）；④ 堆未重测、diffid 未重跑（默认口径）；P5 内部死代码留 A1-b（at_complex_declarator 是 C 声明符文法助手，不删）。",
+   "w41d_a1": {
+    "reject_message": "L%d: UNSUPPORTED: _Complex 不支持（W4.1d A1 显式拒绝；P5 复数子集已撤）",
+    "reject_sites": [
+     "long double _Complex",
+     "_Complex [float|double|long double]",
+     "double/float _Complex"
+    ],
+    "complex_type_removed": true,
+    "complex_lock": "tests/cc_complex.py 16/0（原 P5 10 + aggregate_init 6 形态）",
+    "nested_lock": "tests/cc_complex_nested.py 24/0；--red 2/0",
+    "fallbacks_after": 0,
+    "ir_functions": 2432,
+    "small_sweep": "1392/0/0",
+    "golden_hir_general_c": {
+     "keys": 116,
+     "removed": [
+      "S:tests/corpus/c11_c23/90_reject_complex.c"
+     ],
+     "changed": [
+      "S:cc/cc.c",
+      "S:tests/matrix/aggregate_init.c"
+     ]
+    },
+    "heap": "未重测；沿用 A-2 14,185,791 = 28.22%",
+    "p5_residual": "complex_struct_init/type_is_complex_t/complex_bin_into/type_has_complex_r/type_has_complex/is_cx_part/is_cx_member_node/type.c:type_complex（死路径，A1-b）"
+   }
   }
  ]
 }

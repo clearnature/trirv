@@ -2,7 +2,7 @@
 """W2.2-S20 STATIC 真 static 7 目标三列红锁（2026-12-23，S20-2）。
 
 口径（S20-0/1 已确认）：S20 目标 = 7 个真 static（含 `cc/cc.c:main`；不含 `_Complex` 边界
-`sh_bnd_local_static_complex`、不含 enum-VLA 6 个 cpp/c 函数）。S20 后预期回退 55→48
+`sh_bnd_local_static_complex`——W4.1d A1 后已迁 tests/cc_complex.py 显式拒绝并移出矩阵、不含 enum-VLA 6 个 cpp/c 函数）。S20 后预期回退 55→48
 （2358/2406 = 98.00%）。
 
 目标文件 HIRFN 钉（7 个）：

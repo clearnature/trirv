@@ -137,8 +137,9 @@ CASES_R = [
      "conversion", False),
     ("R08 聚合体复合赋值", "double g; int main(void){ struct S{double v;} s; s /= 2.0; return 0; }",
      "compound assignment", False),
-    ("R09 复数→实数转换", "_Complex double c = {1,2}; int main(void){ double x = c; return (int)x; }",
-     "conversion", True),
+    ("R09 复数→实数转换（W4.1d A1：解析期显式拒绝）",
+     "_Complex double c = {1,2}; int main(void){ double x = c; return (int)x; }",
+     "UNSUPPORTED: _Complex", True),
     ("R10 十六进制浮点字面量", "int main(void){ double a = 0x1p3; return (int)a; }",
      "0x1p3", True),
 ]
@@ -201,7 +202,7 @@ def run_r(cc, d):
     for i, (tag, src, needle, host_ok) in enumerate(CASES_R):
         gs, gmsg = guest_run(cc, src, "b4e_r%d" % i, d)
         ok = (gs == "reject" and needle in gmsg
-              and (MARK in gmsg or needle == "compound assignment"))
+              and (MARK in gmsg or needle == "compound assignment" or needle == "UNSUPPORTED: _Complex"))
         emit(tag + " 拒绝且带诊断", ok, "guest=%s %r" % (gs, str(gmsg)[:180]))
         hs, hmsg = host_run(src, "b4e_rh%d" % i, d)
         emit(tag + " 宿主类别（%s）" % ("合法" if host_ok else "约束违规"),

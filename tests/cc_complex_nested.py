@@ -1,18 +1,13 @@
 #!/usr/bin/env python3
-"""B3-4/U4-b 复数载体 ABI 对齐 + type_has_complex 环检测性能回归锁。
+"""W4.1d A1 显式拒绝锁（2026-12-24）：嵌套 `_Complex` 形态全部在解析期被拒绝 + mx455 深嵌套性能回归。
 
-U3 收缩令把复数载体整体跳过 FCVT（回退 U2 整数载荷 ABI），但 type_has_complex
-只查"目标 + 直接成员一层"：嵌套 struct / 匿名 struct 内的复数载体漏报，叶子
-double 走 FCVT 又无 raw-move 槽 → `internal: F conversion without raw-move slot`。
+背景：原 B3-4/U4-b 套件锁 P5 复数载体的嵌套 ABI 与 type_has_complex 环检测。W4.1d A-4 裁决 A1
+撤销 P5 复数子集后，`_Complex` 在解析类型说明符时即显式拒绝；原 21 个嵌套/匿名/数组/写回/
+传参/union 形态全部转为拒绝断言：非零退出、诊断含 `UNSUPPORTED: _Complex`、不产出产物。
+mx455（40 层匿名 struct 嵌套，无 `_Complex`）保留为编译性能回归锁（< 5s）。
+tri-tcc 同步拒绝 `_Complex`（两编译器一致，无豁免）。
 
-U4-b 按 docs/U4-PREFLIGHT.md §2 的 A+B 方案：visited 指针集判环（A）+ 深度上限
-32 兜底（B），把一层查扩为递归查，让嵌套复数载体整体跳过 FCVT；同时锁住
-mx455（40 层匿名 struct 嵌套）编译 < 5s，防环检测退化成无界递归（mx455 教训）。
-
-对拍列：tri-tcc 明确报 `_Complex is not yet supported`，按 ADR-17 登记 tri-tcc
-列豁免（有实证、不藏 XFAIL），用 trirv_cc + VM 两列端到端退出码对拍。
-
---red：源码文本变异自证（删 visited / 删深度兜底 / 删递归成员查）须真红。
+--red：抽掉解析期显式拒绝（清空 cx_reject_complex 体 / 删调用点）→ 21 个形态须全部转红。
 """
 import os
 import subprocess
@@ -24,7 +19,7 @@ import _bootstrap  # noqa: F401
 
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
-from _build_cache import build_host_cc  # noqa: E402
+from _build_cache import HOSTCC, HOST_STDCKDINT_INC, build_host_cc  # noqa: E402
 
 CCSRC = os.path.join(R, "cc/cc.c")
 VM = os.path.join(R, "vm/bin/trirv_vm")
@@ -48,67 +43,6 @@ def emit(name, ok, detail=""):
     else:
         FAIL += 1
         print("FAIL %-58s %s" % (name, detail))
-
-
-def fn_block(text, signature):
-    """找到带函数体的定义（跳过前向声明），与 U3/U4-a 同构。"""
-    pos = 0
-    while True:
-        i = text.find(signature, pos)
-        if i < 0:
-            return ""
-        j = text.find("{", i)
-        k = text.find(";", i)
-        if j >= 0 and (k < 0 or j < k):
-            depth = 0
-            for p in range(j, len(text)):
-                if text[p] == "{":
-                    depth += 1
-                elif text[p] == "}":
-                    depth -= 1
-                    if depth == 0:
-                        return text[i:p + 1]
-        pos = i + len(signature)
-    return ""
-
-
-def compact(s):
-    return s.replace(" ", "").replace("\n", "").replace("\t", "")
-
-
-def audit_text(text):
-    """环检测结构判据：A+B 方案各要件必须在场。"""
-    checks = []
-
-    def e(name, ok, detail=""):
-        checks.append((name, bool(ok), detail))
-
-    thc = fn_block(text, "static int type_has_complex(")
-    thcr = fn_block(text, "static int type_has_complex_r(")
-
-    # A1 递归辅助函数存在（带 seen / depth 参数）
-    e("A1 type_has_complex_r 递归辅助（seen+depth 参数）",
-      "seen" in thcr and "depth" in thcr, "r-len=%d" % len(thcr))
-    # A2 visited 指针集判环
-    e("A2 visited 指针集判环（seen[i]==t 命中停分支）",
-      "seen[i]==t" in compact(thcr), "r=%s" % compact(thcr)[:120])
-    # A3 深度上限兜底 16（实证：32 会让 mx455 指数爆炸 167s，16 回 0.5s）
-    e("A3 深度上限兜底（depth>16，实证值）",
-      "depth>16" in compact(thcr))
-    # A4 栈上 seen[32]，不进堆峰值
-    e("A4 栈上 seen[32]（不 malloc）",
-      "seen[32]" in compact(thc) and "malloc" not in compact(thc))
-    # A5 递归查 struct 成员（slot_adt 递归调用，非一层 type_is_complex_t）
-    e("A5 递归查 struct 成员 slot_adt",
-      "type_has_complex_r(slot_adt" in compact(thcr))
-    # A6 包装层调用递归辅助且从 depth=0 起
-    e("A6 包装层调 type_has_complex_r(t,seen,0,0)",
-      "type_has_complex_r(t,seen,0,0)" in compact(thc))
-    # A7 复数整体跳过 FCVT 的语义入口仍在（gen_init_at 置 CG.IN_CX_INIT）
-    gi = fn_block(text, "static void gen_init_at(")
-    e("A7 gen_init_at 复数入口整体跳过 FCVT 保留",
-      "type_has_complex(adt)" in gi and "CG.IN_CX_INIT=1" in compact(gi))
-    return checks
 
 
 def cases():
@@ -227,48 +161,62 @@ def compile_cc(cc, src, d, name, timeout=180):
     return r, o, time.time() - t0
 
 
-def tcc_waiver_probe(d):
-    """实证 tri-tcc 对 _Complex 无能力——豁免必须有证据，不藏 XFAIL。"""
-    s = os.path.join(d, "waiver.c")
-    o = os.path.join(d, "waiver.out")
-    open(s, "w").write("int main(void){ double _Complex z={2,3}; "
-                       "return (int)(__real__ z + __imag__ z); }")
+def compile_reject(cc, src, d, name, timeout=180):
+    s = os.path.join(d, name + ".c")
+    o = os.path.join(d, name + ".trv")
+    if os.path.exists(o):
+        os.remove(o)
+    with open(s, "w", encoding="utf-8") as fp:
+        fp.write(src)
+    r = subprocess.run([cc, os.path.relpath(s, R), os.path.relpath(o, R)],
+                       cwd=R, capture_output=True, text=True, timeout=timeout)
+    err = (r.stdout or "") + (r.stderr or "")
+    ok = r.returncode != 0 and "UNSUPPORTED: _Complex" in err and not os.path.exists(o)
+    return ok, "rc=%d artifact=%s diag=%s" % (r.returncode, os.path.exists(o), err.strip()[-160:])
+
+
+def tcc_reject_probe(d):
+    """tri-tcc 对 _Complex 同样拒绝（证据：covers `_Complex is not yet supported`）。"""
+    if not os.path.exists(TCC):
+        return True, "tri-tcc 二进制不存在，跳过第二列"
+    s = os.path.join(d, "tcc_cx.c")
+    o = os.path.join(d, "tcc_cx.out")
+    with open(s, "w", encoding="utf-8") as fp:
+        fp.write("int main(void){ double _Complex z={2,3}; "
+                 "return (int)(__real__ z + __imag__ z); }")
     r = subprocess.run([TCC] + DEFS + [os.path.relpath(s, R), "-o",
                                        os.path.relpath(o, R)] + LIBS,
                        cwd=R, capture_output=True, text=True, timeout=60)
-    return r.returncode != 0 and CX_TCC_WAIVER in (r.stderr or "")
+    return (r.returncode != 0 and CX_TCC_WAIVER in (r.stderr or "")), (r.stderr or "")[-120:]
+
+
+def build_mutant(d, text, tag):
+    """从当前 cc/cc.c 构造变异体二进制（锚必须实际改变了文本；编译失败返回 None）。"""
+    mf = os.path.join(d, "mut_%s.c" % tag)
+    exe = os.path.join(d, "mut_%s" % tag)
+    with open(mf, "w", encoding="utf-8") as fp:
+        fp.write(text)
+    r = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", "cc"] + HOST_STDCKDINT_INC
+                       + ["-o", exe, mf], cwd=R, capture_output=True, text=True, timeout=300)
+    return exe if r.returncode == 0 and os.path.exists(exe) else None
 
 
 def main():
-    global _EMIT_SINK
     cc = build_host_cc()
     d = tempfile.mkdtemp(dir=os.path.join(R, "tmp"))
     text = open(CCSRC, encoding="utf-8", errors="replace").read()
 
     if "--red" not in sys.argv:
-        # 1) 环检测结构判据
-        for name, ok, detail in audit_text(text):
-            emit("S " + name, ok, detail)
+        # 1) 21 个嵌套/深层 `_Complex` 形态：解析期显式拒绝（非零、诊断、不产物）
+        for i, (tag, src, _old) in enumerate(cases()):
+            ok, detail = compile_reject(cc, src, d, "cx_%d" % i)
+            emit("E %s → 显式拒绝（UNSUPPORTED: _Complex）" % tag, ok, detail)
 
-        # 2) 嵌套复数端到端对拍（trirv_cc + VM 两列；tri-tcc 列 ADR-17 豁免）
-        for tag, src, want in cases():
-            r, o, _ = compile_cc(cc, src, d, "cx_" + tag.replace(" ", "_")[:18])
-            got = None
-            err = ""
-            if r.returncode == 0 and os.path.exists(o):
-                v = subprocess.run([VM, "-m", "100000000", o], cwd=R,
-                                   capture_output=True, text=True, timeout=60)
-                got = v.returncode
-            else:
-                err = ((r.stderr or "") + (r.stdout or ""))[-160:]
-            emit("E %s → %d (cc+VM 两列)" % (tag, want),
-                 got == want, "got=%r want=%d %s" % (got, want, err))
+        # 2) tri-tcc 第二列：同样拒绝
+        ok, detail = tcc_reject_probe(d)
+        emit("W tri-tcc _Complex 同样拒绝（两编译器一致）", ok, detail)
 
-        # 3) tri-tcc 豁免实证（有证据才登记豁免）
-        emit("W tri-tcc _Complex 豁免实证（%s）" % CX_TCC_WAIVER,
-             tcc_waiver_probe(d))
-
-        # 4) mx455 性能回归锁（真计时，非只看 returncode——depth=32 曾 167s 假绿）
+        # 3) mx455 性能回归锁（真计时）
         try:
             r, o, secs = compile_cc(cc, make_mx455(), d, "mx455", timeout=12)
             ok = r.returncode == 0 and secs < 5.0
@@ -276,33 +224,29 @@ def main():
                  "rc=%d %.3fs %s" % (r.returncode, secs, (r.stderr or "")[-120:]))
         except subprocess.TimeoutExpired:
             emit("P mx455（40 层匿名 struct）编译 < 5s", False,
-                 "TIMEOUT>12s（环检测退化成指数展开）")
+                 "TIMEOUT>12s（嵌套 struct 查找退化）")
 
-    # --red 变异自证：删环检测要件须被结构判据抓到
+    # --red 变异自证：抽掉解析期显式拒绝 → 21 个形态必须全部转红
     if "--red" in sys.argv:
+        diag_line = r'fprintf(stderr,"L%d: UNSUPPORTED: _Complex 不支持（W4.1d A1 显式拒绝；P5 复数子集已撤）\n",cur()->line);'
         mutants = [
-            ("删 visited 判环",
-             text.replace("if(seen[i]==t) return 0;", "/* visited gone */"),
-             "A2 visited"),
-            ("删深度上限兜底",
-             text.replace("if(!t||depth>16) return 0;", "if(!t) return 0;"),
-             "A3 深度上限"),
-            ("删递归成员查（退一层）",
-             text.replace("type_has_complex_r(slot_adt(sd,i),seen,nseen+1,depth+1)",
-                          "type_is_complex_t(slot_adt(sd,i))"),
-             "A5 递归查 struct"),
-            ("包装层不起步递归",
-             text.replace("type_has_complex_r(t,seen,0,0)",
-                          "type_is_complex_t(t)"),
-             "A6 包装层调"),
+            ("M1 删掉拒绝诊断（只剩 exit(2)、无标记）", text.replace(diag_line, "(void)cur;")),
+            ("M2 抽掉三处 cx_reject_complex() 调用点", text.replace("cx_reject_complex();", "")),
         ]
-        for tag, mutated, want in mutants:
-            _EMIT_SINK = []
-            for name, ok, _ in audit_text(mutated):
-                emit(name, ok)
-            caught = any((not ok) and want in name for name, ok in _EMIT_SINK)
-            _EMIT_SINK = None
-            emit("R %s" % tag, caught, "want check prefix=%s" % want)
+        for tag, mutated in mutants:
+            if mutated == text:
+                emit("R %s" % tag, False, "变异锚未命中（源码里找不到锚）")
+                continue
+            exe = build_mutant(d, mutated, tag.split()[0])
+            if not exe:
+                emit("R %s" % tag, False, "变异体构建失败")
+                continue
+            red = 0
+            for i, (ctag, src, _old) in enumerate(cases()):
+                ok, _ = compile_reject(exe, src, d, "m_%d_%d" % (len(tag), i))
+                if not ok:
+                    red += 1
+            emit("R %s：21 形态须全红（实际 %d/21）" % (tag, red), red == len(cases()), "red=%d" % red)
 
     print("cc_complex_nested: %d PASS / %d FAIL" % (PASS, FAIL))
     return 0 if FAIL == 0 else 1

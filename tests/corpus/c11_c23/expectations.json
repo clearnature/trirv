@@ -192,9 +192,9 @@
       "kind": "reject",
       "error": "_Complex is not yet supported",
       "trirv_cc": {
-        "kind": "positive",
-        "exit": 18,
-        "note": "trirv_cc 主线已交付 _Complex（P5：float/double complex = re/im 对，sizeof 18）；90 的拒绝是 tri-tcc 专属"
+        "kind": "reject",
+        "error": "UNSUPPORTED: _Complex",
+        "note": "W4.1d A1（2026-12-24）：P5 复数子集撤销，trirv_cc 与 tri-tcc 同样显式拒绝"
       }
     },
     {

@@ -9,7 +9,8 @@ eval(n->r) 与存储路径各走一遍 lv，`*getp() += 5`、`p[i++] += 1`、`ge
 修法：collect_decls 为每个"复合赋值 × 非平凡左值"语句站点分配帧内地址槽
 （右值可含调用，t/a 寄存器会被踩）；eval 时地址求一次入槽，两侧左值换成 *槽。
 同批：_Complex 的 Bin 落到通用数值路径（声明初始化式 `s = a + b` 等）由静默错编
-改诚实拒绝。
+改诚实拒绝。W4.1d A1 起 `_Complex` 在解析期显式拒绝（`UNSUPPORTED: _Complex`），
+原 `_Complex` 复合赋值成功形态全部迁入 C 组拒绝表。
 
 契约：
   A. 运行正确：宿主 gcc 跑同一 C 源取 stdout+exit（8 位），VM 须一致
@@ -289,45 +290,6 @@ int main(void) {
     return 0;
 }
 '''),
-    ("_Complex 复合赋值 `*getpc() += z1` / `-= mkc()` / `ca[f()] += mkc()`", r'''
-_Complex double gz = {10, 20};
-_Complex double ca[3] = {{1,1},{2,2},{3,3}};
-int n = 0; int k = 0;
-_Complex double *getpc(void) { n++; return &gz; }
-int f(void) { n++; return k; }
-_Complex double mkc(int re, int im) { _Complex double z; __real__ z = re; __imag__ z = im; return z; }
-int main(void) {
-    _Complex double z1 = {1, 2};
-    _Complex double r = *getpc() += z1;
-    wt((int)__real__ r); wt((int)__imag__ r); wt(n); w("\n");
-    _Complex double q = *getpc() -= mkc(3, 4);
-    wt((int)__real__ q); wt((int)__imag__ q); wt((int)__real__ gz); wt((int)__imag__ gz); wt(n); w("\n");
-    k = 1;
-    _Complex double wv = ca[f()] += mkc(10, 10);
-    wt((int)__real__ wv); wt((int)__imag__ wv); wt((int)__real__ ca[1]); wt((int)__imag__ ca[1]); wt(n); w("\n");
-    return 0;
-}
-'''),
-    ("_Complex 受支持形态不回归：`c = a ± b` / `c = mkc() + mkc()` / `c = f(a, b)` / `d[0] = a + b`", r'''
-_Complex double mkc(int re, int im) { _Complex double z; __real__ z = re; __imag__ z = im; return z; }
-_Complex double cadd(_Complex double a, _Complex double b) { return a + b; }
-int main(void) {
-    _Complex double a = {1, 2};
-    _Complex double b = {3, 4};
-    _Complex double c;
-    c = a + b;
-    wt((int)__real__ c); wt((int)__imag__ c); w("\n");
-    c = mkc(5, 6) + mkc(7, 8);
-    wt((int)__real__ c); wt((int)__imag__ c); w("\n");
-    c = cadd(mkc(1, 1), mkc(2, 2));
-    c = c - b;
-    wt((int)__real__ c); wt((int)__imag__ c); w("\n");
-    _Complex double d[2];
-    d[1] = a + b;
-    wt((int)__real__ d[1]); wt((int)__imag__ d[1]); w("\n");
-    return 0;
-}
-'''),
 ]
 
 
@@ -367,6 +329,46 @@ NEG = [
      "int id(_Complex double z) { return (int)__real__ z; }\n"
      "int main(void){ _Complex double a = {1, 2}; _Complex double b = {3, 4}; return id(a + b); }\n",
      "UNSUPPORTED: _Complex"),
+    # W4.1d A1：原 OUT_CASES 的 _Complex 复合赋值成功形态改判显式拒绝
+    ("_Complex 复合赋值 `*getpc() += z1` / `-= mkc()` / `ca[f()] += mkc()`（W4.1d A1 显式拒绝）", r'''
+_Complex double gz = {10, 20};
+_Complex double ca[3] = {{1,1},{2,2},{3,3}};
+int n = 0; int k = 0;
+_Complex double *getpc(void) { n++; return &gz; }
+int f(void) { n++; return k; }
+_Complex double mkc(int re, int im) { _Complex double z; __real__ z = re; __imag__ z = im; return z; }
+int main(void) {
+    _Complex double z1 = {1, 2};
+    _Complex double r = *getpc() += z1;
+    wt((int)__real__ r); wt((int)__imag__ r); wt(n); w("\n");
+    _Complex double q = *getpc() -= mkc(3, 4);
+    wt((int)__real__ q); wt((int)__imag__ q); wt((int)__real__ gz); wt((int)__imag__ gz); wt(n); w("\n");
+    k = 1;
+    _Complex double wv = ca[f()] += mkc(10, 10);
+    wt((int)__real__ wv); wt((int)__imag__ wv); wt((int)__real__ ca[1]); wt((int)__imag__ ca[1]); wt(n); w("\n");
+    return 0;
+}
+''', "UNSUPPORTED: _Complex"),
+    ("_Complex 受支持形态不回归：`c = a ± b` / `c = mkc() + mkc()` / `c = f(a, b)` / `d[0] = a + b`（W4.1d A1 显式拒绝）", r'''
+_Complex double mkc(int re, int im) { _Complex double z; __real__ z = re; __imag__ z = im; return z; }
+_Complex double cadd(_Complex double a, _Complex double b) { return a + b; }
+int main(void) {
+    _Complex double a = {1, 2};
+    _Complex double b = {3, 4};
+    _Complex double c;
+    c = a + b;
+    wt((int)__real__ c); wt((int)__imag__ c); w("\n");
+    c = mkc(5, 6) + mkc(7, 8);
+    wt((int)__real__ c); wt((int)__imag__ c); w("\n");
+    c = cadd(mkc(1, 1), mkc(2, 2));
+    c = c - b;
+    wt((int)__real__ c); wt((int)__imag__ c); w("\n");
+    _Complex double d[2];
+    d[1] = a + b;
+    wt((int)__real__ d[1]); wt((int)__imag__ d[1]); w("\n");
+    return 0;
+}
+''', "UNSUPPORTED: _Complex"),
 ]
 
 
