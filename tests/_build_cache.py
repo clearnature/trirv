@@ -139,7 +139,8 @@ def _toolline(cmd):
 
 
 SHARED_SRCS = ["cc/type.c", "cc/type.h", "cc/arena.c",
-               "cc/arena.h", "cc/hir.h", "cc/hir.c"]   # W1b：tricpp 链接共享类型层，进缓存键；RFC-M4-02 起含 hir.c（hir_conv_classify 唯一入口）
+               "cc/arena.h", "cc/hir.h", "cc/hir.c",
+               "cc/lex_kernel.h", "cc/diag_kernel.h"]   # W1b：tricpp 链接共享类型层，进缓存键；RFC-M4-02 起含 hir.c（hir_conv_classify 唯一入口）；W5.3/S1.0 补共享词法/诊断头（漏进缓存键会让 lex_kernel.h 改动命中旧 tricpp）
 
 
 def _key(extra):

@@ -20,7 +20,7 @@
 "src": "4bac438ca1ef3eae"
 },
 "S:cc/cc.c": {
-"out": "52ec9ab3cb1005fdf7b684db855609457533d57b553a3e17726ad31307eded81",
+"out": "b45ac7fb6b736932211f2f6671257ed4d131e30a3792b19e259477e6bcdd9a5c",
 "rc": 0,
 "src": "c29e8b4885ca6d25"
 },
@@ -90,7 +90,7 @@
 "src": "d7e393e16f36e4b2"
 },
 "S:cpp/c/cpp_lexer.c": {
-"out": "e481e7ccce1c92151d0180762e37cc9dfdcc91c00ffc6c22025682d1e6d8fb3e",
+"out": "84ec375c0630bc962325981c018770e8e7415e817dbd398c4c919d3085219841",
 "rc": 0,
 "src": "bf9246cc9762c54a"
 },

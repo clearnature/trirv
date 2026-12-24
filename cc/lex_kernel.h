@@ -196,7 +196,32 @@ static int lex_keyword_hit(int idx, int dialect) {
 
 static int lex_is_keyword(const char *s, int dialect) {
     int i;
-    for (i = 0; LEX_KEYWORDS[i].word != NULL; i++) {
+    int end;
+    /* A2 快赢：82 词按 strcmp 排序，首字符分 19 桶（桶内连续），
+     * 只对首字符命中的桶做 strcmp；语义与全表线性查相同。 */
+    switch (s[0]) {
+    case '_': i = 0; end = 19; break;
+    case 'a': i = 19; end = 20; break;
+    case 'b': i = 20; end = 22; break;
+    case 'c': i = 22; end = 30; break;
+    case 'd': i = 30; end = 35; break;
+    case 'e': i = 35; end = 39; break;
+    case 'f': i = 39; end = 43; break;
+    case 'g': i = 43; end = 44; break;
+    case 'i': i = 44; end = 47; break;
+    case 'l': i = 47; end = 48; break;
+    case 'n': i = 48; end = 51; break;
+    case 'o': i = 51; end = 52; break;
+    case 'p': i = 52; end = 55; break;
+    case 'r': i = 55; end = 59; break;
+    case 's': i = 59; end = 66; break;
+    case 't': i = 66; end = 75; break;
+    case 'u': i = 75; end = 77; break;
+    case 'v': i = 77; end = 81; break;
+    case 'w': i = 81; end = 82; break;
+    default: return 0;
+    }
+    for (; i < end; i++) {
         if (strcmp(s, LEX_KEYWORDS[i].word) == 0) {
             return lex_keyword_hit(i, dialect);
         }

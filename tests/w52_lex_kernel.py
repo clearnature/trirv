@@ -47,6 +47,16 @@ int main(void) {
            && lex_is_keyword("class", LEX_DIALECT_CPP) == 1);
     ck(4, lex_is_keyword("nullptr", LEX_DIALECT_C) == 0
            && lex_is_keyword("nullptr", LEX_DIALECT_CPP) == 1);
+    {
+        int i, badk = 0;
+        for (i = 0; LEX_KEYWORDS[i].word != NULL; i++) {
+            if (lex_is_keyword(LEX_KEYWORDS[i].word, LEX_DIALECT_C) != LEX_KEYWORDS[i].in_c) badk++;
+            if (lex_is_keyword(LEX_KEYWORDS[i].word, LEX_DIALECT_CPP) != LEX_KEYWORDS[i].in_cpp) badk++;
+        }
+        ck(18, badk == 0
+               && lex_is_keyword("not_a_keyword", LEX_DIALECT_C) == 0
+               && lex_is_keyword("", LEX_DIALECT_CPP) == 0);
+    }
     ck(5, lex_id_start('a', LEX_DIALECT_C) == 1
            && lex_id_start((unsigned char)200, LEX_DIALECT_C) == 0);
     ck(6, lex_id_start((unsigned char)200, LEX_DIALECT_CPP) == 1
@@ -126,10 +136,12 @@ def source_problems(hdr, cc, lex):
     words = [r[0] for r in rows]
     if words != sorted(words, key=lambda w: w.encode("utf-8")):
         bad.append("关键字表未按 strcmp 序排序")
-    for needle in ("for (i = 0; LEX_KEYWORDS[i].word != NULL; i++)",
+    for needle in ("switch (s[0]) {",
+                   "case '_': i = 0; end = 19; break;",
+                   "for (; i < end; i++) {",
                    "return lex_keyword_hit(i, dialect);"):
         if needle not in hdr:
-            bad.append("关键字查表不是共享线性表（自举步数回归风险）")
+            bad.append("关键字查表不是共享首字符 19 桶分派（A2 快赢/回归风险）")
     if "if (avail < 0)" not in hdr or "LEX_PUNCT_UNBOUNDED" not in cc:
         bad.append("C 运算符匹配缺少无界（避免逐 token strlen）路径")
     return bad
@@ -194,8 +206,8 @@ def main():
         check("R 八进制基改 10 内核行为必红",
               rm.returncode == 0 and run_m is not None and run_m.returncode != 0,
               (rm.stderr or "")[-260:])
-        m4 = hdr.replace("for (i = 0; LEX_KEYWORDS[i].word != NULL; i++)",
-                         "for (i = 0; i < 0; i++)", 1)
+        m4 = hdr.replace("for (; i < end; i++) {",
+                         "for (; i < 0; i++) {", 1)
         p4 = source_problems(m4, cc, lex)
         check("R 关键字查表条件改坏必被报出", any("查表" in x for x in p4), p4)
         print("W5.2_LEX_KERNEL_LOCK %d PASS / %d FAIL" % (ok, bad))
