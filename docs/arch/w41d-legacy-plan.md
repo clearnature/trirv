@@ -138,4 +138,54 @@ golden 改绑三套件 → `_Complex` 裁决落地（A1 或 A2）→ 撤 `TRV_HI
 - **测试改判（定向实测）**：`hir_default_gate.py` 12/0（B 改为「逃生舱已撤：=0 仍走 IR，ir/HIRFN 与默认相同」；E 改为三态同键；A/C/D 不变）；`hir_dual.py` 765/0（去掉 mode 0 编译与「mode 0 ir=0」钉；单轨 IR + 冻结 golden 386 条全匹配；`CASES` 的 15 个 `want_ir=False` 回退钉仍照旧）；`hir_fallback.py` 439/0；`hir_type_annot_lock.py` 4/0；`lex_escape.py` 336/0（含自举列）；`hir_arr_2d.py` 120/0；`hir_call_misc.py` 96/0；`hir_general_c.py` 237/0（golden 重冻 116 条；仅 `S:cc/cc.c` 的 src/out 变，`S:tests/matrix/aggregate_init.c` 不变；131 文件/可编 116/2,432 函数 IR 100%/HIRFB 0）；冒烟：简单函数两档 HIRFN 1/1、`HIRSTATS ir=2 total=2`。
 - **A-6 前置核查（未删任何 `eval_*`/`gen_*` 主体；阻塞项）**：
   - `TRV_HIR_EXPR=0` 已撤且扫掠面回退为 0（小扫掠 1,392/0/0；`hir_general_c` 2,432/2,432 IR），但**这不是全语言回退 0**：`hir_dual` 仍有 15 个 `want_ir=False` 回退形态（VLA、全局 char 复合赋值、下标复合赋值、`(*q).v +=`、VLA sizeof、double 指针写、聚合体数组成员取址、VLA 下标基址、VLA 退化、静态局部 struct、volatile 全局实参等）；VLA 冒烟（`int f(int n){ int a[n]; ... }`）两档均 `HIRFN f 0`、`ir=1 total=2`；VMT（运行期数组形参）在 `hbase` 里仍 `hvmt` 回退。
-  - `gen_func` 仍在两处调用 `gen_stmt`（`if(!hdid) gen_stmt(...)` 与 `else gen_stmt(...)`），因此 A-3 列出的 legacy-only 5 函数（`gen_stmt`/`gen_stmt_r`/`gen_brtrue`/`gen_vla_decl`/`ret_conv_needed`）**不是死代码**；此时按 A-6 删除会直接打断 VLA/VMT 等已交付语义（`hir_enum_vla`、`hir_dual` 回退钉会红）。A-6 阻塞，待用户裁决：① 暂不删、保留 legacy fallback 为已登记边界；② 先把剩余回退形态在 HIR 落地（或改硬拒）再删；③ 只做 A1-b P5 死代码清理后转 A-7。
+  - `gen_func` 仍在两处调用 `gen_stmt`（`if(!hdid) gen_stmt(...)` 与 `else gen_stmt(...)`，见 `cc/cc.c` `gen_func` 的 HIR 分派块），因此 A-3 列出的 legacy-only 5 函数（`gen_stmt`/`gen_stmt_r`/`gen_brtrue`/`gen_vla_decl`/`ret_conv_needed`）**不是死代码**；此时按 A-6 删除会直接打断 VLA/VMT 等已交付语义（`hir_enum_vla`、`hir_dual` 回退钉会红）。
+  - **A-6 裁决（用户 2026-12-24，选 1）**：A-6 **降级登记**，保留 5 个 legacy-only 函数作为已登记 fallback 边界；**严禁**为删函数而把 VLA/VMT、静态局部 `struct`、`volatile` 全局实参改成硬拒绝。**不声称「单一真值已达成」**：本批只撤了外部手动开关并做了 A1 显式拒绝，legacy fallback 仍在；后续另立独立 RFC「补 HIR 清零回退」，验收表 = 下列 15 个 `hir_dual` `want_ir=False` 形态 + VLA/VMT `HIRFN=0` + `gen_func` 两处 `gen_stmt` 调用点：
+    `glob_char_sub`、`index_add_const`、`index_sub_var`、`member_sub`、`sret_global`、`sret_deref`、`switch_lead_stmt_fallback`、`member_derefbased_compound_fallback`、`sizeof_vla_fallback`、`deref_write_double_fallback`、`addr_member_array_fallback`、`index_vla_base_fallback`、`array_decay_vla_fallback`、`local_static_struct_fallback`、`call_arg_global_vol_fallback`。
+  - **撤逃生舱核清（约束 3）**：撤的是 `cc/cc.c` `gen_func` 的 `hbase` 条件里读取 `TRV_HIR_EXPR` 的强制旧路径分支（`!strcmp(hx,"0")`；该 env 已不再被编译器读取；`TRV_HIR_EXPR_STATS` 仅留作 HIRFN/HIRSTATS/HIRFB 诊断输出）。对比 oracle：`hir_dual`（386 条冻结 golden + 15 回退形态 `HIRFN=0` 钉）、`cpp_ir_dual`（348 条 golden，`TRV_CPP_IR` 两轨未动）、`hir_general_c`（116 条 golden；模式 0/1 现在同走 IR，`S` 两轨字节相校退化为自比，真 oracle = golden + host/VM 值列）、`diffid`（基线 72c1bc1 对象/链接字节对照）仍完整；盲区 = `hir_general_c` 的 `S` mode0/mode1 字节自比已无独立旧路径信号（由 golden 承担），`TRV_HIR_EXPR=0` 不再构成旧路径对照——`hir_dual` 改单轨后保留 golden 与回退钉，真回归靠 golden/diffid，不能再拿 mode0 当活 oracle。
+
+## 10. A1 测试面分类表（约束 2；2026-12-24 收口核查）
+
+改断言前的分类（均在 `2518538` 落地并逐套定向实测；无 `_Complex` 之外语义改变）：
+
+| 类 | 测试套件 / 语料 | 原始角色 | A1 处置 | 实测 |
+|---|---|---|---|---|
+| A 正向 `_Complex` 契约 | `tests/cc_complex.py` | P5 10 项成功契约 | 10 拒绝断言 + 6 个 `aggregate_init` 迁出形态 = 16 拒绝 | 16/0 |
+| A | `tests/cc_complex_nested.py` | 22 个嵌套/匿名/数组/写回/传参/union ABI 形态 | 22 拒绝 + tri-tcc 同拒 + mx455 <5s 性能回归 | 24/0（--red 2/0） |
+| A | `tests/cc_float_guard.py` | P5 分量豁免 `POS_CX` 11 + `__real__` 载体 1 | 移入 `NEG_CX` 12 拒绝；D2 抽拒绝体变异；D4 锚点更新 | 59/59 |
+| A | `tests/cc_compound_lvalue.py` | 2 个 `_Complex` 复合赋值 OUT_CASE 成功形态 | 迁入 `NEG`（现 4 条 `_Complex` 拒绝） | 27/0 |
+| A | `tests/cc_compound_agg.py` | `_Complex +=` 正例 1 | 移除（由 `cc_complex` 拒绝锁覆盖） | 18/0 |
+| A | `tests/cc_b4e_contract.py` | R09 复数→实数转换 | 改解析期拒绝 `UNSUPPORTED: _Complex` | 43/0 |
+| A | `tests/cc_type_matrix.py` | `member_complex` 正例 | `want_reject=True` | 57/0 |
+| A | `tests/cc_fstatic_init.py` | A52–A55 静态 `_Complex` 载荷正例 | 改 D17–D20 拒绝 | 142/0 |
+| A | `tests/matrix/aggregate_init.c` | 6 个 `_Complex` 形状 + 4 个类型/5 个静态对象 | 移除（矩阵 28/16 → 25/13；拒绝断言迁 `cc_complex.py`） | `cc_matrix` 161/0 |
+| B 旧边界/白名单探针 | `tests/corpus/c11_c23/expectations.json` | 90_reject_complex `trirv_cc` 覆盖 positive exit 18 | 改 `reject / UNSUPPORTED: _Complex` | `c11_c23_cc` 40/0 |
+| B | `tests/hir_agginit.py` | 90_reject_complex:main 排除钉 HIRFN=0 | 改两轨拒绝钉（非零 + 诊断 + 无产物） | 68/0 |
+| B | `tests/hir_default_gate.py` | FALLBACK `_Complex` 边界回退 HIRFN=0 | 改默认/=0 两档显式拒绝（后随逃生舱撤再改 B/E） | 12/0 |
+| B | `tests/corpus/c_constructs.json` | `complex_real_imag` baseline cc=true cls=ok | 改 `by_design / cc=false` | `cc_c_constructs` 3/0（收 107/127，M2-3a 0/12） |
+| C 连带非 `_Complex` 夹具/计数 | `tests/hir_float.py` | 28 FLOAT 目标 + 6 complex HIRFN=0 排除钉 | 只删 6 排除钉；28 目标不动 | 54/0 |
+| C | `tests/hir_survey_tool.py` | 小扫掠阈值 1050/5/2、KNOWN_SKIP=14 | 实测 1,392/0/0、KNOWN_SKIP=15；下限 1050/0/0；--red 合成记录 | 20/0（--red 32/0） |
+| C | `tests/golden/hir_general_c_sha.json` | 117 条 golden（含 90_reject_complex、aggregate_init、self） | 重冻 116 条（删 90；改 aggregate_init/self） | `hir_general_c` 237/0 |
+| C | `tests/hir_enum_vla.py`、`hir_other.py`、`hir_static.py` | 文档串提及残余 7/13 | 仅更新说明文字，断言不变 | 31/0 / 45/0 / 25/0 |
+| C | `tests/run_all_tests.py`、`tests/matrix/README.md`、`docs/arch/README.md` | 套件说明与计数 | 描述同步（无运行断言变化） | 编译通过 |
+
+**零真实依赖核查**：grep `_Complex` 全仓非测试源只有 `cc/cc.c`/`cc/type.c` 的 P5 内部死代码与注释/字面量（源码本身不被 C 解析为 `_Complex` 类型）、`cpp/ARCHITECTURE.md` 文档、`tinycc/` 工具链自身（不在自举单元/guest libc）；`cc/libc.c`、`cc/musl.c`、`cpp/c/port/*.c` 无命中 → 无真实编译器/运行库依赖被误伤。
+
+## 11. A1-b P5 死代码清理 + A1/A1-b 后实测门禁（2026-12-24）
+
+- **清理范围（独立提交；不碰 `cc/hir.c`、不碰 Arena）**：
+  - `cc/cc.c`：删 `complex_struct_init()` 及其 `main` 调用（P5 `__trv_complex` 哨兵注册）；删 `complex_bin_into()` 及 `eval_store`/`gen_stmt_r` 两处 P5 调用分支；删 `type_has_complex_r()`/`type_has_complex()` 及全部调用点（`init_encode` 传 `cxinit`、`global_init_data` 传 0、`gen_init_at`/`gen_stmt_r` 的 `IN_CX_INIT` 保存/置位块删除、`hir_init_list_ok`/`hir_compound_val_ok`/`hr_init_build` 的 `type_has_complex` 条件删除）；删 `CgState.IN_CX_INIT` 字段。
+  - `cc/type.c` / `cc/type.h`：删 `type_complex()` 定义与声明、`TY_COMPLEX` 分支（`type_same`/`type_compatible`/`type_usual_arith`/`type_to_string`）；`TY_COMPLEX` 枚举保留（`cc/hir.c:183` 引用，未碰 `hir.c`）。
+  - `tests/corpus/type_whitebox.c`：移除 `type_complex` 相关 8 处检查（486 项检查仍全过）；`tests/cc_gcl.py` 锚点同步 `init_encode(ca,init->e,d,size,strinit,cxinit)`；`tools/hir_fallback_survey.py` 的 `HBASE_OLD/NEW` 锚随撤逃生舱后的 `hbase` 更新（`hb2=1` 保留原探针形状）。
+  - **保留项与理由（不是零调用点/零回退依赖）**：`type_is_complex_t`、`is_cx_part`、`is_cx_member_node`、`expr_has_cx_part` 与 `__real__`/`__imag__` 解析支仍被 HIR 准入/legacy 判据的活条件引用；其中 `hir_expr_tree#8/#51/#60` 等站点被 `tools/hir_fallback_survey.py` 的 SITE/ANCHOR 表钉住（删 return 会移位序号），故不满足 A1-b 的「确认零调用点」约束而保留（parser 已拒 `_Complex`、哨兵已撤，运行期无 `_Complex` 类型可产出）；`at_complex_declarator()` 是 C 函数指针声明符文法助手，不是 P5，保留。
+- **A1-b 定向验证**：`cc_type_unit.py` 16/0（486 检查，gcc/clang/ASan/trirv_cc/tri-tcc 三列）；`type_coverage.py` 8/0（`cc/type.c` 行 96.5% / 分支 86.5% / 函数 84/84）；`cc_gcl.py` 48/0；`cc_complex.py` 16/0；`cc_float_guard.py` 59/59；`cc_fstatic_init.py` 142/0；`cc_matrix.py` 161/0；`hir_survey_tool.py` 20/0；`cc_decl_mix.py` 39/0。
+- **A1+A1-b 后实测门禁（2026-12-24；默认口径：不重跑 298/298 全量，留给里程碑/pre-push；以下为仓内规则要求项）**：
+  - `hir_dual.py` **765/0**（冻结 golden 386/386；15 个 `want_ir=False` 回退钉仍在；golden 重冻仅 `S:tests/corpus/type_whitebox.c` 变）。
+  - `cpp_ir_dual.py` **2438/0**（golden 348/348 全匹配；不受 A1/A1-b 影响）。
+  - `hir_general_c.py` 237/0（golden 重冻 116 条；本次 A1-b 变 3 条：`S:cc/cc.c`、`S:cc/type.c`、`S:tests/corpus/type_whitebox.c`；扫掠 131 文件 / 可编 116 / 2,432 函数 IR 2,432 = 100% / HIRFB 0）。
+  - `unsafe_block_lock.py`（**BASE-A2**）**31/0**：unbounded_strfmt **30/31**、fixed_char_buf **182/182**、raw_ptr_cast **138/140**，合计 **350/353**（余量 3 格；`TOTAL_BASELINE` 未上调，只减不增）。
+  - `selfhost_heap.py` **17/0**：峰值 **14,127,696 / 50,266,112 = 28.11%**（较 A-2 14,185,791 = 28.22% **−58,095 tryte / −0.116 点**；距 W5.2 的 ≤28.00% 线 14,074,511 仍高 **53,185 tryte = 0.106 点 → 未达 ≤28.00%，W5.2 不得放行**）。
+  - `selfhost_l3.py`（默认 75e9 帽、毒化默认开）：**固定点 PASS**（stage1 自编译 + 样例/电池 29/0 + stage2 电池 29/0 + stage2 ≡ stage1 逐字节一致；hermetic 默认未跑）。
+  - `tools/diffid.py`（候选 `tmp/a1b_fast/cc_fast` + ASan `cc_fast_asan`；基线 72c1bc1 重建 f9a578eaa764c354）：**成立** — 输入 53 例、基线接受 52（拒 `tests/corpus/declit_whitebox.c`）、目标文件相同 52 / 不同 0、最终链接接受 4 相同 4 / 不同 0、ASan/UBSan 0；自编译链接产物 1,278,597 B sha256 `2ed1a53104925463…`（基线 = 候选）→ 不需前移基线。
+  - **`TRV_HIR_EXPR=0` 已撤但 fallback 仍在**：保留 A-6 降级登记（§9）；不声称「单一真值已达成」。
+  - `.githooks/pre-commit --fast`：本笔提交时由钩子执行（不绕过；结果见提交是否生成）。
+- 本笔 `cc/cc.c` 22,525 行 / sha16 `dfb568786ef35a67`；棘轮 `ty_decl 15 / bridge 0 / ty_helper 8 / ty_strcmp 0 / ty_strchr 15`。

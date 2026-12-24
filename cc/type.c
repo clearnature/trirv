@@ -586,27 +586,6 @@ Type *type_bitint(TypeCtx *ctx, int width, int is_signed)
     return intern(ctx, t, m);
 }
 
-Type *type_complex(TypeCtx *ctx, Type *base)
-{
-    ArenaMark m;
-    Type *t;
-    if (!ctx || !base)
-        return NULL;
-    if (type_is_error(base))
-        return kTypeError;
-    if (!is_float_kind(base->kind))
-        return NULL;
-    m = arena_mark(ctx->pool);
-    t = talloc(ctx, sizeof(*t));
-    if (!t)
-        return NULL;
-    t->kind = TY_COMPLEX;
-    t->base = base;
-    t->size = base->size * 2;
-    t->align = base->align;
-    return intern(ctx, t, m);
-}
-
 /* ---- M2-3b C1：按名引用的类型（不透明）----
  * 说明符里有三种只认得名字的类型：关键字类型 va_list、C23 auto 的推断标记、被回落支接受的
  * 未知类型名。它们的共同点是没有可拆解的结构——布局按一个字（与指针同宽），名字就是类型串。
@@ -746,7 +725,7 @@ static int type_same(Type *a, Type *b)
         return 1;
     if (!a || !b || a->kind != b->kind || a->quals != b->quals)
         return 0;
-    if (a->kind == TY_PTR || a->kind == TY_COMPLEX)
+    if (a->kind == TY_PTR)
         return type_same(a->base, b->base);
     if (a->kind == TY_ARRAY)
         return a->array_len == b->array_len && a->is_vla == b->is_vla
@@ -808,7 +787,7 @@ int type_compatible(Type *a, Type *b)
         return 1;
     if (!a || !b || a->kind != b->kind)
         return 0;
-    if (a->kind == TY_PTR || a->kind == TY_COMPLEX)
+    if (a->kind == TY_PTR)
         return type_compatible(a->base, b->base);
     if (a->kind == TY_ARRAY)
         return a->array_len == b->array_len && a->is_vla == b->is_vla
@@ -871,11 +850,6 @@ Type *type_usual_arith(TypeCtx *ctx, Type *a, Type *b)
         return kTypeError;
     ka = a->kind;
     kb = b->kind;
-    if (ka == TY_COMPLEX || kb == TY_COMPLEX) {
-        Type *base = type_usual_arith(ctx,
-            ka == TY_COMPLEX ? a->base : a, kb == TY_COMPLEX ? b->base : b);
-        return type_complex(ctx, base);
-    }
     if (is_float_kind(ka) || is_float_kind(kb)) {
         if (ka == TY_LDOUBLE || kb == TY_LDOUBLE) k = TY_LDOUBLE;
         else if (ka == TY_DOUBLE || kb == TY_DOUBLE) k = TY_DOUBLE;
@@ -1372,14 +1346,6 @@ char *type_to_string(Type *t)
         /* unsigned 必须打印出来：否则 unsigned _BitInt(4) 经 typeof/_Generic/canon_type
            往返后丢符号性（2026-12-05） */
         sprintf(r, "%s_BitInt(%d)", t->bit_signed ? "" : "unsigned ", t->bit_width);
-        return r;
-    }
-    if (t->kind == TY_COMPLEX) {
-        b = type_to_string(t->base);
-        if (!b) return NULL;
-        r = malloc(strlen(b) + 12);
-        sprintf(r, "_Complex %s", b);
-        free(b);
         return r;
     }
     if (t->kind == TY_OPAQUE) {

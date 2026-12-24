@@ -458,13 +458,13 @@ static void hirp_end(const char *name, int ir){
 }
 '''
 
-HBASE_OLD = '''      int hbase = !hvmt && !(hx && !strcmp(hx,"0"))
+HBASE_OLD = '''      int hbase = !hvmt
                   && CG.FUNC_RET_ADT
                   && (hir_scalar_word(CG.FUNC_RET_ADT)||type_kind(CG.FUNC_RET_ADT)==TY_VOID
                       ||hirl_is_rec(CG.FUNC_RET_ADT))
                   && !CG.FUNC_RET_BITW;
 '''
-HBASE_NEW = '''      int hb1 = !hvmt && !(hx && !strcmp(hx,"0")), hb2 = 1, hb3 = CG.FUNC_RET_ADT!=NULL, hb5 = !CG.FUNC_RET_BITW;
+HBASE_NEW = '''      int hb1 = !hvmt, hb2 = 1, hb3 = CG.FUNC_RET_ADT!=NULL, hb5 = !CG.FUNC_RET_BITW;
       int hb4 = CG.FUNC_RET_ADT && (hir_scalar_word(CG.FUNC_RET_ADT)||type_kind(CG.FUNC_RET_ADT)==TY_VOID
                       ||hirl_is_rec(CG.FUNC_RET_ADT));
       int hbase = hb1&&hb2&&hb3&&hb4&&hb5;

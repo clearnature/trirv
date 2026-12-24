@@ -5790,22 +5790,6 @@ static Type* incomplete_agg(Type *adt){
     if(type_kind(adt)!=TY_STRUCT&&type_kind(adt)!=TY_UNION) return NULL;
     return struct_of(adt)?NULL:adt;
 }
-/* P5：_Complex 的 pair ABI 复用结构体布局：re@0、im@9、size 18、align 9。 */
-static void complex_struct_init(void){
-    { int ci; for(ci=0;ci<SYM.NSTRUCT;ci++)   /* C2-a：幂等探针改按名扫布局表（哨兵不进 Type ADT，struct_of 不可用） */
-        if(!strcmp(SYM.STRUCTS[ci].name,"__trv_complex")) return; }
-    StructDef sd={0};
-    sd.name=strdup("__trv_complex");
-    sd.ikey=struct_key(0,"__trv_complex");   /* M3-3b B1：哨兵同样挂整数键（struct_type_cb("struct __trv_complex") 按键查） */
-    sd.m=malloc(sizeof(Member)*2);
-    sd.m[0].name=strdup("re"); sd.m[0].ty=strdup("double"); sd.m[0].off=0;
-    sd.m[1].name=strdup("im"); sd.m[1].ty=strdup("double"); sd.m[1].off=9;
-    sd.m[0].adt=type_basic(CX.types,TY_DOUBLE);
-    sd.m[1].adt=type_basic(CX.types,TY_DOUBLE);
-    sd.nm=2; sd.cap=2; sd.size=18; sd.aln=9;
-    GROW(SYM.STRUCTS,SYM.CAPSTRUCT,SYM.NSTRUCT,StructDef);
-    SYM.STRUCTS[SYM.NSTRUCT++]=sd;
-}
 
 static Type *struct_type_cb(const char *ty){
     StructDef *sd;
@@ -7049,7 +7033,6 @@ static int is_char_array_t(Type*t){
 static int fnum_in(Node*n);
 static int s_fval(Node*n,tri_wide*out,const char**why);
 static int s_ival(Node*n,Type*tgt,tri_wide*out,const char**why);
-static int type_has_complex(Type*t);
 static void init_encode(Type*adt,Node*init,unsigned char*d,int size,
                         int *strinit,int cxinit){   /* C2-e1/B2：只按 Type*（声明处按构造）；cxinit 镜像运行期 P5 豁免 */
     if(!init) return;
@@ -7077,7 +7060,7 @@ static void init_encode(Type*adt,Node*init,unsigned char*d,int size,
          * （该条自 C99 6.5.2.5 起未变）判；宿主参考列也必须用 -std=c23，不用 c11。 */
         Type *ct=expr_type_adt(init);
         Type *ca=ct?ct:adt;
-        init_encode(ca,init->e,d,size,strinit,cxinit||type_has_complex(ca));
+        init_encode(ca,init->e,d,size,strinit,cxinit);
         return;
     }
     if(init->k==N_STR){
@@ -7173,7 +7156,7 @@ static void global_init_data(Type*adt,Node*init,unsigned char**out_data,
                                 SYM.current_glob_name?SYM.current_glob_name:"?"); exit(2); }
     SYM.RELOC_CUR=SYM.current_glob_name; SYM.RELOC_BASE=d;   /* init_encode 的重定位按它算偏移 */
     *strinit=0;
-    init_encode(adt,init,d,size,strinit,type_has_complex(adt));   /* C2-e1；静态 P5 豁免与运行期同源 */
+    init_encode(adt,init,d,size,strinit,0);   /* C2-e1；静态 P5 豁免已撤（W4.1d A1-b） */
     *out_data=d;
 }
 /* 地址分配与数据生成挪到 STRBASE 定义之后（见 "全局变量（续）"）。 */
@@ -8026,7 +8009,6 @@ typedef struct CgState {
     int TSRC_CUR;           /* M3-3c：当前发射点的类型来源标记（eval 进出时压栈式保存） */
     int CUR_FRAME;          /* M3-3c：gen_func 算出的本函数帧大小（封块时写进 RecBlock.frame） */
     int FSPILL_OFF;         /* U2：F 算术 raw↔freg 搬运槽基址（相对 s0）；-1 = 本函数无 F 算术、不占帧 */
-    int IN_CX_INIT;         /* U3：正在初始化复数载体 struct（re/im 整数载荷不得走 FCVT） */
     int HIR_FREED;          /* A15：记录已整体归还（cg_out_release）= 阶段 S3。单调置位、不复位：
                                释放之后 NREC/BLOCKS/RECF 全为 0，与「还没开始编」的 S0 同形，
                                只能靠这个标记区分——否则 S3 会被误读成 S0（对已释放对象跑校验）。 */
@@ -11463,21 +11445,6 @@ static int type_is_complex_t(Type*t){
     TypeStruct *sd=type_struct_info(t);
     return sd&&sd->tag&&!strcmp(sd->tag,"__trv_complex");
 }
-/* 复数加减：re/im 两个 9-tryte 字逐分量运算，结果写入 dst 地址。 */
-static void complex_bin_into(int dst,Node*bin){
-    int l=addr_of(bin->l), r=addr_of(bin->r);
-    int save=CG.TDN;
-    int sub=!strcmp(bin->s,"-");
-    for(int off=0;off<18;off+=9){
-        CG.TDN=save;
-        int a=tacq(), b=tacq();
-        load_mem(a,l,off,slot_int_t());
-        load_mem(b,r,off,slot_int_t());
-        emit_rr(sub?"SUB":"ADD", a, a, b);
-        store_mem(a,dst,off,slot_int_t());
-    }
-    CG.TDN=save;
-}
 static LocVar *vmt_of(Node*n, int *depth){
     LocVar *v=NULL; int d=-1;
     if(vmt_index_depth(n,&v,&d)){ *depth=d; return v; }
@@ -12130,15 +12097,6 @@ static int eval_store(Node*n){
             Node*b2=nnew(N_BIN); b2->s=n->r->s; b2->l=dr; b2->r=n->r->r; b2->synth=1;
             n->r=b2; n->l=dr; lv=dr;
         }
-        if(type_is_complex_t(lvty) && n->r && n->r->k==N_BIN
-           && (!strcmp(n->r->s,"+")||!strcmp(n->r->s,"-"))
-           && type_is_complex_t(expr_type_adt(n->r->l))
-           && type_is_complex_t(expr_type_adt(n->r->r))){
-            int dst=addr_of(lv);
-            complex_bin_into(dst,n->r);
-            int res=tacq(); emit_ri("ADDI", res, dst, 0);
-            return res;
-        }
         if(type_is_rec_t(lvty)){                         /* 结构体/联合体整块拷贝 */
             int dst=addr_of(lv);
             int src=addr_of(n->r);
@@ -12692,32 +12650,6 @@ static int eval_r(Node*n){
    M3-3b B2：只按 Type*（展开步 InitStep 不再带类型串）。 */
 static void gen_init_at(Type*adt,int off,Node*init,int*slot);
 
-/* U4-b：目标类型是否含复数载体（递归 + 环检测，见 docs/U4-PREFLIGHT.md §2）。
- * 复数在内存层是 re/im 整数载荷，含复数的初始化整体跳过 FCVT、回退 U2 行为。
- * 判据放在展开入口（叶子 adt 已是标量 double、看不到复数来源）。
- * A+B 方案：visited 指针集判环（Type 经 intern 驻留、指针即身份；环命中只停该分支，
- * 兄弟继续）+ 深度上限 16 兜底。depth=16 是实证值：mx455 的 40 层匿名 struct 每层是
- * 不同 Type 指针、visited 判不住同构环，depth=32 实测指数爆炸 167s（16→0.5s、20→1.0s、
- * 24→1.6s、32→167s）；16 覆盖全部嵌套复数形态（≤4 层）留 4× 余量，mx455 回 0.5s。
- * seen 放栈上不进堆峰值；复数命中优先于环判（先验真再判环）。 */
-static int type_has_complex_r(Type*t,Type**seen,int nseen,int depth){
-    if(!t||depth>16) return 0;                          /* B 兜底：深链截断（实证 16） */
-    if(type_is_complex_t(t)) return 1;                  /* 命中即真，先于环判 */
-    for(int i=0;i<nseen;i++) if(seen[i]==t) return 0;   /* A 判环：停该分支，兄弟继续 */
-    if(nseen>=32) return 0;                             /* 容量保护 */
-    seen[nseen]=t;
-    int k=type_kind(t);
-    if(k==TY_ARRAY) return type_has_complex_r(type_base(t),seen,nseen+1,depth+1);
-    StructDef*sd=struct_of(t);
-    if(sd) for(int i=0;i<sd->nm;i++)
-        if(type_has_complex_r(slot_adt(sd,i),seen,nseen+1,depth+1)) return 1;
-    return 0;
-}
-static int type_has_complex(Type*t){
-    Type*seen[32];                                      /* 栈上，不改堆峰值 */
-    return type_has_complex_r(t,seen,0,0);
-}
-
 static void gen_init_list_node(Type*adt,int off,Node*init){
     /* 展开（与静态期 init_encode 同一份）后逐步生成；ISTEPS 在生成期间可能被嵌套的
        复合字面量再追加（realloc 会搬家），所以按值取步、只走到本次的终点。 */
@@ -12732,11 +12664,7 @@ static void gen_init_list_node(Type*adt,int off,Node*init){
 
 static void gen_init_at(Type*adt,int off,Node*init,int*slot){
     if(init&&init->k==N_INITLIST){
-        /* U3 收缩令：复数载体整体跳过 FCVT，re/im 仍按整数载荷搬运（U2 既有行为）。 */
-        int cx_save=CG.IN_CX_INIT;
-        if(type_has_complex(adt)) CG.IN_CX_INIT=1;
         gen_init_list_node(adt,off,init);
-        CG.IN_CX_INIT=cx_save;
         return;
     }
     if(init&&init->k==N_STR&&init_str_check(adt,init)) return;   /* DEF-DIAG-STRLEAF-01：与静态期同一道检查；出过错的编译不落位 */
@@ -12773,7 +12701,7 @@ static void gen_init_at(Type*adt,int off,Node*init,int*slot){
     {
         Type*ivt=expr_type_adt(init);
         int ivf=ivt?type_is_float_t(ivt):0, taf=adt?type_is_float_t(adt):0;
-        if(ivf!=taf && !type_is_complex_t(adt) && !CG.IN_CX_INIT
+        if(ivf!=taf && !type_is_complex_t(adt)
            && !(adt&&(type_kind(adt)==TY_PTR||type_kind(adt)==TY_ARRAY))
            && !expr_has_cx_part(init)){
             int d0=CG.TDN;
@@ -13073,10 +13001,7 @@ static void gen_stmt_r(Node*n){
                     for(int zb=0; zb<sz; zb++)
                         store_off(0, 8, v->off+zb, slot_char_t());
                     int slot=0;
-                    int cx_save=CG.IN_CX_INIT;
-                    if(type_is_complex_t(v->adt)) CG.IN_CX_INIT=1;   /* U3：复数载体 re/im 是整数载荷 */
                     gen_init_at(v->adt, v->off, n->dx->dinit[i], &slot);   /* C2-e1 */
-                    CG.IN_CX_INIT=cx_save;
                 }
                 else {                                   /* 标量 {x}：取第一个元素 */
                     Node*first=n->dx->dinit[i];
@@ -13142,7 +13067,7 @@ static void gen_stmt_r(Node*n){
                 Type*ivt=expr_type_adt(n->dx->dinit[i]);
                 int ivf=ivt?type_is_float_t(ivt):0;
                 int vtf=v->adt?type_is_float_t(v->adt):0;
-                if(ivf!=vtf && !type_is_complex_t(v->adt) && !CG.IN_CX_INIT
+                if(ivf!=vtf && !type_is_complex_t(v->adt)
                    && !(v->adt&&(type_kind(v->adt)==TY_PTR||type_kind(v->adt)==TY_ARRAY))
                    && !expr_has_cx_part(n->dx->dinit[i])){
                     int d0=CG.TDN;
@@ -13231,11 +13156,7 @@ static void gen_stmt_r(Node*n){
              * struct 类型表达式求值 = 首地址，直接 addr_of 即可覆盖变量/成员/调用三种形态。 */
             int dst=tacq();
             load_off(dst, 8, CG.LOC[CG.FUNC_SRET_LOC].off, slot_int_t());
-            if(n->expr->k==N_BIN && (!strcmp(n->expr->s,"+")||!strcmp(n->expr->s,"-"))
-               && type_is_complex_t(expr_type_adt(n->expr->l))
-               && type_is_complex_t(expr_type_adt(n->expr->r))){
-                complex_bin_into(dst,n->expr);
-            } else {
+            {
                 int src=addr_of(n->expr);
                 copy_words(dst,src,CG.FUNC_RET_BYTES);
             }
@@ -14274,12 +14195,12 @@ static int hir_assign_stmt_ok(Node *as){
 /* RFC-M4-04 boundary: C AST 初始化列表准入：读 N_INITLIST 及其项；按类型/节点形状判定，保留 AST 边界。 */
 static int hir_init_list_ok(Type *adt, Node *ini){
     int n0, n, i, ok=1;
-    if(!adt||type_is_volatile(adt)||type_is_float_t(adt)||type_has_complex(adt)) return 0;
+    if(!adt||type_is_volatile(adt)||type_is_float_t(adt)) return 0;
     n0=init_list_expand(adt,0,ini); n=SYM.NISTEP;
     SYM.ICONSUME_DEPTH++;
     for(i=n0;i<n&&ok;i++){
         InitStep st=SYM.ISTEPS[i];
-        if(!st.adt||!st.item||type_is_float_t(st.adt)||type_has_complex(st.adt)){ ok=0; break; }
+        if(!st.adt||!st.item||type_is_float_t(st.adt)){ ok=0; break; }
         if(st.item->k==N_STR){
             if(type_kind(st.adt)==TY_ARRAY&&is_char_array_t(st.adt)) continue;
             if(type_kind(st.adt)==TY_PTR) continue;
@@ -14525,7 +14446,7 @@ static int hir_compound_val_ok(Node *e){
     /* S22：复合字面量准入（C99/C11 6.5.2.5）——值位置与 init 列表共用；浮点/复数/volatile 不纳入本片。 */
     if(e&&e->k==N_COMPOUND){
         Type *t=ast_node_ty(e);
-        if(!t||type_is_float_t(t)||type_has_complex(t)||type_is_volatile(t)) return 0;
+        if(!t||type_is_float_t(t)||type_is_volatile(t)) return 0;
         if(!struct_of(t)&&type_kind(t)!=TY_ARRAY){
             if(!e->e||scalar_init_item(e->e)==NULL||scalar_init_item(e->e)->k==N_INITLIST) return 1;
             { Node cv; memset(&cv,0,sizeof cv); cv.k=N_CAST; cv.s=e->s; cv.e=scalar_init_item(e->e); cv.ty=t;
@@ -15057,7 +14978,6 @@ static void hr_init_build(HirCtx *hc, Type *adt, int off, Node *init, HirNode *b
         }
     }
     if(adt&&type_is_float_t(adt)){ *ok=0; return; }
-    if(adt&&type_has_complex(adt)){ *ok=0; return; }
     if(init&&expr_has_cx_part(init)){ *ok=0; return; }
     if(struct_of(adt)&&init&&init_item_whole(init,adt)){
         HirNode *val=hr_lower(init,hc), *nd;
@@ -22156,7 +22076,6 @@ int main(int argc,char**argv){
     { const char*st=getenv("TRV_HIR_L3_SELFTEST");   /* M3-3d-2（O-1c）：层 3 冲突访问矩阵 12 例 */
       if(st&&*st) return hir_l3_selftest()?93:0; }
     CX.types=type_ctx_new(NULL);
-    complex_struct_init();
     if(argc<3){ fprintf(stderr,"usage: %s <src.c> <out.trv> [out.asm] [-l lib.c ...]\n",argv[0]); return 1; }
     /* 0.1.16：位置参数与选项顺序无关——把前两个非选项挪到 argv[1]/[2]，
      * 第三个（可选汇编 dump）挪到 argv[3]。-l/-I 及其值不参与定位。 */

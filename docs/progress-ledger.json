@@ -7254,6 +7254,50 @@
     "fallback_face": "surveyed 1392/0/0; 语言面仍非零（hir_dual 15 回退形态 + VLA/VMT 冒烟 HIRFN 0）",
     "a6_blocked": true
    }
+  },
+  {
+   "batch": "W4.1d A 轨 A1-b（2026-12-24）：P5 死代码清理（complex_struct_init / complex_bin_into / type_has_complex(_r) / IN_CX_INIT / type.c:type_complex + TY_COMPLEX 分支）+ A1/A1-b 后实测门禁（heap 14,127,696=28.11% 未达 ≤28.00%；L3 固定点 PASS；diffid 成立；BASE-A2 350/353）",
+   "commit": "本笔（cc/cc.c/type.c/type.h 清理 + type_whitebox/cc_gcl/tools 锚点 + golden 重冻 + docs §9–§11 + 账本）；提交钩子 .githooks/pre-commit --fast 运行通过才生成",
+   "src_sha256_16": "dfb568786ef35a67",
+   "lines": 22525,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14127696,
+   "heap_note": "实测 selfhost_heap 17/0：峰值 14,127,696 / 50,266,112 = 28.11%（较 A-2 14,185,791=28.22% −58,095 tryte / −0.116 点；距 W5.2 ≤28.00% 线 14,074,511 仍高 53,185 tryte / 0.106 点 → 未达，W5.2 不得放行）。L3 固定点 PASS（75e9 帽、毒化默认开；stage1/电池 29/0、stage2 电池 29/0、stage2≡stage1）。diffid 成立（基线 72c1bc1 重建 f9a578eaa764c354；输入 53、基线接受 52、对象相同 52/不同 0、最终链接 4/4 相同、ASan/UBSan 0；self 1,278,597 B sha 2ed1a53104925463）。定向：cc_type_unit 16/0（486 检查）、type_coverage 8/0（type.c 行 96.5%/分支 86.5%/函数 84/84）、cc_gcl 48/0、cc_complex 16/0、cc_float_guard 59/59、cc_fstatic_init 142/0、cc_matrix 161/0、hir_survey_tool 20/0、cc_decl_mix 39/0、hir_dual 765/0（golden 386；15 个 want_ir=False 回退钉仍在）、cpp_ir_dual 2438/0（golden 348）、hir_general_c 237/0（golden 116 重冻 3 条：cc/cc.c、cc/type.c、type_whitebox.c；2,432/2,432 IR=100%，HIRFB 0）、unsafe_block_lock 31/0（strfmt 30/31、fixed 182/182、raw_cast 138/140，合计 350/353，余量 3）。",
+   "decision": "① A-6 按用户裁决选 1：降级登记，保留 gen_stmt/gen_stmt_r 等 5 个 legacy-only 为 fallback 边界（VLA/VMT 等 15 个 hir_dual want_ir=False 形态列作后续独立 RFC 的验收表）；不声称单一真值已达成。② A1-b 仅删确认无活调用点/无回退依赖的 P5 死代码：complex_struct_init（含 main 调用）、complex_bin_into（含 eval_store/gen_stmt_r 两分支）、type_has_complex_r/type_has_complex（含各调用点与 IN_CX_INIT 字段）、type.c:type_complex + TY_COMPLEX 分支 + 声明；保留 type_is_complex_t/is_cx_part/is_cx_member_node/expr_has_cx_part/__real__/__imag__ 与 at_complex_declarator（仍被活条件或 survey SITE/ANCHOR 钉住，非零调用点；at_complex_declarator 是声明符文法助手非 P5）。③ 不碰 cc/hir.c（TY_COMPLEX 枚举保留）、不碰 Arena。④ 全量 298/298 未重跑（按门禁口径留里程碑/pre-push）；A-7 待续。",
+   "w41d_a1b": {
+    "heap_peak_tryte": 14127696,
+    "heap_pct": "28.11%",
+    "heap_vs_28_line": "超出 53,185 tryte / 0.106 点（未达 ≤28.00%）",
+    "l3_fixed_point": "PASS (75e9 cap; poison default on; stage1/stage2 29/0 each)",
+    "diffid": "成立：输入 53；接受 52；对象同 52/异 0；链接 4/4；ASan 0；基线 72c1bc1（未前移）",
+    "base_a2": "350/353（strfmt 30/31、fixed 182/182、raw_cast 138/140；余量 3）",
+    "hir_dual": "765/0 (golden 386; 15 fallback pins)",
+    "cpp_ir_dual": "2438/0 (golden 348)",
+    "hir_general_c": "237/0 (golden 116; 2432/2432 IR)",
+    "removed": [
+     "complex_struct_init",
+     "complex_bin_into",
+     "type_has_complex_r",
+     "type_has_complex",
+     "CgState.IN_CX_INIT",
+     "cc/type.c:type_complex",
+     "TY_COMPLEX branches (type.c)"
+    ],
+    "kept_p5_with_reason": [
+     "type_is_complex_t",
+     "is_cx_part",
+     "is_cx_member_node",
+     "expr_has_cx_part",
+     "__real__/__imag__ parse",
+     "at_complex_declarator (declarator grammar, not P5)"
+    ]
+   }
   }
  ]
 }

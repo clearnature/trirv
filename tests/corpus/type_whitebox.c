@@ -93,7 +93,6 @@ static void t_guards(void)
     CK(type_bitfield(c, i, -1, 1) == NULL);
     CK(type_bitfield(c, i, 0, 0) == NULL);
     CK(type_bitint(c, 0, 1) == NULL && type_bitint(c, 4097, 0) == NULL);
-    CK(type_complex(c, i) == NULL && type_complex(c, NULL) == NULL);
     CK(type_struct_info(NULL) == NULL && type_struct_info(i) == NULL);
     CK(type_struct_info(st) != NULL && type_struct_info(st)->nfields == 0);
     CK(type_field_offset(NULL, 0) == 0 && type_field_offset(i, 0) == 0 && type_field_offset(st, 0) == 0);
@@ -125,13 +124,9 @@ static void t_cross(void)
     Type *s1, *s2;
     Type *b1 = type_bitfield(c1, a, 1, 3), *b2 = type_bitfield(c2, b, 1, 3), *b3 = type_bitfield(c2, b, 1, 4);
     Type *w1 = type_bitint(c1, 9, 1), *w2 = type_bitint(c2, 9, 1), *w3 = type_bitint(c2, 9, 0);
-    Type *cf = type_basic(c2, TY_FLOAT);
-    Type *x1 = type_complex(c1, type_basic(c1, TY_FLOAT)), *x2 = type_complex(c2, cf);
-    Type *x3 = type_complex(c2, type_basic(c2, TY_DOUBLE));
     sec("cross");
     CK(type_compatible(a, b) == 1 && type_compatible(a, ca) == 0 && type_compatible(a, NULL) == 0);
     CK(type_compatible(p1, p2) == 1 && type_compatible(p1, p3) == 0);
-    CK(type_compatible(x1, x2) == 1 && type_compatible(x1, x3) == 0);
     CK(type_compatible(a1, a2) == 1 && type_compatible(a1, a3) == 0);
     CK(type_compatible(v1, v2) == 1 && type_compatible(v1, v3) == 0 && type_compatible(v3, v1) == 0);
     pa[0] = a; pa[1] = type_basic(c1, TY_CHAR);
@@ -222,7 +217,6 @@ static void t_names(void)
     CK(eqs(type_struct(c, NULL, 0, NULL, 0, 1), "struct ?"));
     CK(eqs(type_bitint(c, 40, 1), "_BitInt(40)"));
     CK(eqs(type_bitint(c, 4, 0), "unsigned _BitInt(4)"));
-    CK(eqs(type_complex(c, type_basic(c, TY_DOUBLE)), "_Complex double"));
     type_ctx_free(c);
 }
 
@@ -433,7 +427,6 @@ static void t_intern(void)
     CK(type_array(c, i, 3, 0) != type_array(c, i, 3, 1));
     CK(type_array(c, i, 3, 0) != type_array(c, ch, 3, 0));
     CK(type_bitint(c, 7, 1) == type_bitint(c, 7, 1) && type_bitint(c, 7, 1) != type_bitint(c, 7, 0));
-    CK(type_complex(c, type_basic(c, TY_FLOAT)) == type_complex(c, type_basic(c, TY_FLOAT)));
     type_ctx_free(c);
 }
 
@@ -445,7 +438,6 @@ static void t_arith(void)
     Type *i = type_basic(c, TY_INT), *u = type_basic(c, TY_UINT), *l = type_basic(c, TY_LONG);
     Type *ul = type_basic(c, TY_ULONG), *ll = type_basic(c, TY_LLONG), *ull = type_basic(c, TY_ULLONG);
     Type *fl = type_basic(c, TY_FLOAT), *db = type_basic(c, TY_DOUBLE), *ld = type_basic(c, TY_LDOUBLE);
-    Type *cx = type_complex(c, fl);
     Type *p = type_ptr(c, i, 0), *v = type_basic(c, TY_VOID);
     sec("arith");
     CK(type_usual_arith(c, NULL, i) == NULL && type_usual_arith(NULL, i, i) == NULL);
@@ -465,7 +457,6 @@ static void t_arith(void)
     CK(type_kind(type_usual_arith(c, db, ld)) == TY_LDOUBLE);
     CK(type_usual_arith(c, p, i) == NULL);
     CK(type_usual_arith(c, i, v) == NULL);
-    CK(type_kind(type_usual_arith(c, cx, db)) == TY_COMPLEX && type_base(type_usual_arith(c, cx, db)) == db);
     type_ctx_free(c);
 }
 
@@ -771,7 +762,6 @@ static void t_m1_error(void)
     CK(type_ptr(c, e, 0) == e);
     CK(type_array(c, e, 3, 0) == e && type_array(c, i, 3, 0) != e);
     CK(type_ref(c, e, 0) == e && type_ref(c, e, 1) == e);
-    CK(type_complex(c, e) == e);
     CK(type_bitfield(c, e, 0, 1) == e);
     CK(type_func(c, e, NULL, 0, 0) == e);                /* 返回类型毒化 */
     pa[0] = i;
@@ -1102,11 +1092,6 @@ int main(void)
     CK(type_size(b4096) == 576);
     CK(type_align(b512) == 9);
     CK(b512 != type_bitint(ctx, 512, 1));
-
-    Type *cx = type_complex(ctx, d);
-    CK(type_kind(cx) == TY_COMPLEX);
-    CK(type_base(cx) == d);
-    CK(type_size(cx) == 18 && type_align(cx) == 9);
 
     Type *params[2] = { i, ch };
     Type *fn = type_func(ctx, i, params, 2, 1);

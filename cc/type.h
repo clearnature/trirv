@@ -86,7 +86,6 @@ Type *type_struct(TypeCtx *ctx, const char *tag, int is_union,
                   TypeField *fields, int nfields, int complete);
 Type *type_bitfield(TypeCtx *ctx, Type *base, int bit_pos, int bit_size);
 Type *type_bitint(TypeCtx *ctx, int width, int is_signed);
-Type *type_complex(TypeCtx *ctx, Type *base);
 /* ---- M2-3b C1：按名引用的不透明类型 ----
  * 只知道名字的类型：关键字类型 va_list、C23 auto 的推断标记、被说明符回落支接受的未知类型名。
  * 布局按一个字（与指针同宽）；同名驻留为同一个类型；type_to_string 打印名字本身。
