@@ -7523,7 +7523,8 @@
     "golden": "hir_general_c 重冻 116（5 源条目变：cc.c/cpp_lexer.c/cpp_parser.c/cpp_sema_build.c/tricpp.c）；237/0",
     "new_lock": "w52_diag_kernel.py 3/0（--red 7/0）；w52_cpp_loc 7/0（--red 10/0）",
     "base_a2": "350/353（fixed_char_buf 182）",
-    "fast_pending": true
+    "pre_commit_fast": "通过：285 套 463.2s（PASS 285 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），代码提交 5f58f96（非 --no-verify）；日志 tmp/w52_probe/b5_commit.log",
+    "commit_hash": "5f58f96"
    }
   }
  ]
