@@ -1,6 +1,6 @@
 # W5.2 执行计划与检查点收口（2026-12-24）
 
-状态：**W5.2 首片已落地并推送（`701cb39` / 回填 `05c0d91`，heap 27.950%）；阶段 A 检查点收口完成（9 笔已推、全量 302/302、C2 已补）；B0 + B1/W5.2-2a + B2/W5.2-2b 已落地（B1 `5a0d928`，fast 280/0 519.6s；B2 `13d2b7f`，fast 281/0 509.8s）；C1 M4-1 cc_host 只读评估完成（见 m4-1-cc-host-eval.md）；B3 源映射设计冻结（w52-sourcemap-design.md），B3-1 cc 侧 SourceMap 已落地（`5d6152a`，fast 282/0 531.9s）；B4 待做，W5.3 未开始**。
+状态：**W5.2 首片已落地并推送（`701cb39` / 回填 `05c0d91`，heap 27.950%）；阶段 A 检查点收口完成（9 笔已推、全量 302/302、C2 已补）；B0 + B1/W5.2-2a + B2/W5.2-2b 已落地（B1 `5a0d928`，fast 280/0 519.6s；B2 `13d2b7f`，fast 281/0 509.8s）；C1 M4-1 cc_host 只读评估完成（见 m4-1-cc-host-eval.md）；B3 源映射设计冻结（w52-sourcemap-design.md），B3-1 cc 侧 SourceMap 已落地（`5d6152a`，fast 282/0 531.9s）；B3 后两项评估已交（w52-post-b3-eval.md）；B4 待做，W5.3 未开始**。
 依据：[架构蓝图 §5/§7](architecture-blueprint-2026-12-24.md)、[`w52-srcloc-slice1.md`](w52-srcloc-slice1.md)、[`docs/hard-gates.md`](../hard-gates.md) 与用户 2026-12-24 执行计划。
 
 ## 0. 蓝图与口径核对
@@ -58,3 +58,5 @@
 - 慢验证未跑：L3 hermetic（默认关，`TRV_L3_HERMETIC=1`）；Phase Arena C2（A1 本轮补跑）；B-6 未启动。
 - `cc_ftruth.py --red` S1（legacy `gen_brfalse`）在默认 IR 路径不触发 e2e 红，已按结构变异锁登记；`BASE-A2` 350/353 余 3 格，新代码禁增原始指针强转。
 - 不推送点：除阶段 A3 明确授权的 9 笔外，任何新提交要推送须再获用户指示。
+- **B3 后两项评估已交**（[`w52-post-b3-eval.md`](w52-post-b3-eval.md)）：① `cc_deep` 192.26s 剖面中 190.39s 是单个 guest `stage1` 编译 `chain1500.c`（其余 19 个子进程 ~5.8s）→ 建议 `chain-1500` guest 恒等移入 slow/full（套件 192s→~6s，fast 墙钟约省 80–100s，需实测）；② M4-1a host/guest 字节矩阵（0.5–1.5 天）建议在 `cc_deep` 拆分后、B4/B5 前插队。
+- **待办备忘**：W5.2-5 统一诊断层把 `cpp/c/cpp_lexer.c` 的 `getenv("TRV_DIAG_COL")` 上移为 driver 传入标志，消除词法内核对 libc getenv 的直接依赖；B3 推送前复跑 `selfhost_l3`（上次通过停在 05c0d91）+ 全量 303/304 套一次。
