@@ -75,7 +75,8 @@ def compile_driver(d, tag="drv"):
     with open(csrc, "w", encoding="utf-8") as fp:
         fp.write(DRIVER)
     r = subprocess.run(["clang", "-std=gnu11", "-O2", "-I", os.path.join(ROOT, "cpp/c"),
-                        "-I", d, csrc, os.path.join(ROOT, "cpp/c/cpp_lexer.c"), "-o", exe],
+                        "-I", os.path.join(ROOT, "cc"), "-I", d, csrc,
+                        os.path.join(ROOT, "cpp/c/cpp_lexer.c"), "-o", exe],
                        cwd=ROOT, capture_output=True, text=True, timeout=120)
     return exe, r
 

@@ -126,28 +126,38 @@ def red_with_mutations(d, emit, run_all, mutations, sections, src=CC_SRC, sub="r
          all(got.get(s, False) for s in sections),
          "红段：%s" % " ".join(s for s in sections if not got.get(s, False)))
     for M in mutations:
-        miss = ["锚出现 %d 次：%r" % (text.count(old), old[:44]) for old, _ in M["subs"] if text.count(old) != 1]
+        target_rel = M.get("target")
+        if target_rel:
+            target = os.path.join(dd, target_rel.replace("/", os.sep))
+            base_text = rd(target).decode("utf-8")
+        else:
+            target, base_text = mut_src, text
+        miss = ["锚出现 %d 次：%r" % (base_text.count(old), old[:44]) for old, _ in M["subs"] if base_text.count(old) != 1]
         if miss:
             emit(M["tag"], False, "；".join(miss))
             continue
-        text_m = text
+        text_m = base_text
         for old, new in M["subs"]:
             text_m = text_m.replace(old, new)
-        with open(mut_src, "w") as fp:
+        with open(target, "w") as fp:
             fp.write(text_m)
-        out_mut = os.path.join(dd, "stage0_" + re.sub(r"\W", "_", M["tag"])[:24])
-        rc, err = build_from(mut_src, out_mut, inc)
-        if rc:
-            emit(M["tag"], False, "变异体编译失败（记未命中）：" + err)
-            continue
-        if rd(out_mut) == rd(out_ref):
-            emit(M["tag"], False, "变异体产物与原样二进制逐字节相同（死代码，未真正生效）")
-            continue
-        got = {}
-        run_all(out_mut, os.path.join(dd, "run_mut"), collector(got))
-        reds = [s for s in sections if got.get(s) is False]
-        emit(M["tag"], len(reds) == len(sections),
-             ("红 %d 段：%s" % (len(reds), " ".join(reds))) if reds else "指定段全绿——没抓到")
+        try:
+            out_mut = os.path.join(dd, "stage0_" + re.sub(r"\W", "_", M["tag"])[:24])
+            rc, err = build_from(mut_src, out_mut, inc)
+            if rc:
+                emit(M["tag"], False, "变异体编译失败（记未命中）：" + err)
+                continue
+            if rd(out_mut) == rd(out_ref):
+                emit(M["tag"], False, "变异体产物与原样二进制逐字节相同（死代码，未真正生效）")
+                continue
+            got = {}
+            run_all(out_mut, os.path.join(dd, "run_mut"), collector(got))
+            reds = [s for s in sections if got.get(s) is False]
+            emit(M["tag"], len(reds) == len(sections),
+                 ("红 %d 段：%s" % (len(reds), " ".join(reds))) if reds else "指定段全绿——没抓到")
+        finally:
+            with open(target, "w") as fp:
+                fp.write(base_text)
     with open(mut_src, "w") as fp:
         fp.write(text)
 

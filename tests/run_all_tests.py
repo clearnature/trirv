@@ -380,6 +380,7 @@ SUITES = [
     ("w52_srcloc.py", "W5.2-1/2a SourceLoc 与诊断入口锁（Token 仍 45 tryte 紧凑列槽、lex 列追踪、TRV_CTX 行列、默认 L%d 与 TRV_DIAG_COL 开关；--red 3 变异）", False, None),
     ("w52_cpp_loc.py", "W5.2-2b C++ 词法列与诊断锁（Tok/PTok 补 col、line_start/tcol、跨行注释/字符串/长列、lex_error 默认 L%d 与 TRV_DIAG_COL=1；--red 3 变异）", False, None),
     ("w52_sourcemap.py", "W5.2-3/B3 SourceMap 锁（include 栈/#line/宏跨行原位置；TRV_DIAG_COL/TRV_CTX 可见；默认无 src=；--red 3 变异）", False, None),
+    ("w52_lex_kernel.py", "W5.2-4/B4 共享词法内核锁（cc/lex_kernel.h：关键字/运算符/转义/字符类双侧适配；C++ 冻结顺序；--red 4 变异）", False, None),
     ("w51b_postasm_reclaim.py", "W5.1b-3 postasm 内存治理锁（T1 PP 早释放 / T2 TVO 行+FBLOCKS 释放 / T3 slab 逐片归还 + pg_alloc 增量；多 slab 记录源与 -l TVO 导入行为；--red 5 变异）", False, None),
     ("w41b_hash_slabs.py", "W4.1b atom 哈希/名字表与标签序表细块视图锁（块长 729；helper/块下标/清理点/newlbl 复用 atom 名在位；拼接期无 atom 查找/重建公式/NATOM 重建；--red 9 变异）", False, None),
     ("w41c_offchk_lh.py", "W4.1c-1 只读安全细块锁：write_trv2 OFF_CHK 32 + 标签哈希负载 0.75（3/4）；--red 3 变异", False, None),

@@ -17,6 +17,9 @@
 #include <ctype.h>
 #include <stdarg.h>
 
+/* W5.2-4 / B4：与 cpp/c/cpp_lexer.c 共享的词法内核（字符类/关键字/运算符/转义）。 */
+#include "lex_kernel.h"
+
 /* P1.4b：Type ADT 以 unity include 进入 trirv_cc，保持自举单 TU。
  * 生产布局逐步改走 Type ADT；字符串路径仅作迁移 shim。
  * M1 ③（2026-12-05）：TypeCtx 接 Arena——Arena 先于类型内核并入自举单元。 */
@@ -616,8 +619,8 @@ static void tok_release(void){
         }
     }
 }
-static int isid0(int c){ return isalpha(c)||c=='_'; }
-static int isidc(int c){ return isalnum(c)||c=='_'; }
+static int isid0(int c){ return lex_id_start((unsigned char)c,LEX_DIALECT_C); }
+static int isidc(int c){ return lex_id_cont((unsigned char)c,LEX_DIALECT_C); }
 
 static void tok_push(Token t){
     int s, off;
@@ -637,29 +640,7 @@ static void tok_push(Token t){
     LEX.SEG[s].tok[off]=t;
     LEX.NTOK++;
 }
-static int is_kw(const char*s){
-    static const char*kw[]={"int","char","void","unsigned","signed","struct","union","va_list","__tint2","__tint","__tbool",
-        "if","else","while","do","for","return","break","continue","typedef","const","goto","switch","case","default","else","extern",
-        "_Complex",
-        "sizeof","enum","static","inline","register","auto","long","short","double","float",
-        "__attribute__","volatile",
-        "_Alignof",          /* C11；C23 的 alignof 由 <stdalign.h> 等价内建宏给出 */
-        "_Static_assert",    /* C11；C23 的 static_assert 同为关键字 */
-        "typeof","typeof_unqual",   /* C11 / C23 */
-        "__typeof","__typeof__",     /* GNU 拼写，等同 typeof */
-        "restrict","__restrict","__restrict__",   /* C99 限定符及 GNU 拼写（at()/accept() 只认 KW/OP 词性） */
-        "bool","_Bool",                 /* C99 _Bool / C23 bool（2026-12-05：此前 bool 是预处理宏 → int，无 0/1 归一）*/
-        "_Noreturn","__noreturn__",                /* C11 */
-        "_Atomic",                                 /* C11：见 parse_type（诚实拒绝） */
-        "constexpr",                 /* C23（auto 已在表内作存储类）*/
-        "_Generic",                   /* C11 */
-        "_Alignas",                   /* C11（2026-12-05：声明说明符任意位置） */
-        "_Thread_local",              /* C11；单线程 VM 上等价 static 存储 */
-        "_BitInt",                    /* C23 位精度整数（N=1..64；>64 出主线，ADR-43） */
-        NULL};   /* 批次 6.3a/0.1.16：sizeof/存储类入 KW */
-    for(int i=0;kw[i];i++) if(!strcmp(s,kw[i])) return 1;
-    return 0;
-}
+static int is_kw(const char*s){ return lex_is_keyword(s,LEX_DIALECT_C); }
 static void alias_add(const char*a,const char*b);
 static void weakg_add(const char*n);   /* 弱别名注册（定义见 find_label 区）*/
 static const char*alias_follow(const char*n);       /* 弱别名跟随：a → b 的体（find_label 区）*/
@@ -1868,44 +1849,17 @@ static void float_guard(SourceLoc loc, const char *kind, const char *name, int n
     if(loc_has_col(loc)) sm_show(loc.line);
 }
 
-/* DEF-LEX-ESCAPE-01（#107，2026-12-21）：字面量里的转义序列。*pp 指向反斜杠；返回解出的字节值（0..255），
- * *pp 停在转义序列的最后一个字符上（调用方照旧 p++ 越过它）。简单转义 a b f n r t v 与 ?、"、八进制（至多 3 位）、
- * \x（其后全部十六进制位）；此外一律取该字符本身（反斜杠、单引号，以及宿主会告警的未知转义）。多出的位按字节截断。
- * 此前字符串字面量只认 n t r 0、字符字面量多认反斜杠与单引号："\x41" 读成 x 4 1、'\a' 读成 a——两条编译路径同错、无诊断。 */
+/* DEF-LEX-ESCAPE-01：转义解码规则在共享内核 cc/lex_kernel.h（W5.2-4/B4）；
+ * 本适配层保留原指针约定：*pp 指向反斜杠，返回后停在最后一个已消费字符上，
+ * 未知转义/反斜杠后无非十六进制位取字符本身。 */
 static int lex_escape(const char **pp){
-    const char *p=*pp+1;
-    int c=(unsigned char)*p, v=0, k, d;
-    *pp=p;
-    switch(c){
-    case 'a': return '\a';
-    case 'b': return '\b';
-    case 'f': return '\f';
-    case 'n': return '\n';
-    case 'r': return '\r';
-    case 't': return '\t';
-    case 'v': return '\v';
-    case '?': return '?';
-    case '"': return '"';
-    case 'x':
-        for(p++;;p++){
-            d=(unsigned char)*p;
-            if(d>='0'&&d<='9') d=d-'0';
-            else if(d>='a'&&d<='f') d=d-'a'+10;
-            else if(d>='A'&&d<='F') d=d-'A'+10;
-            else break;
-            v=(v*16+d)%256u;                 /* 按字节截断用取模不用 &：本征方言里 & 逐 trit 取 min（2026-12-21 实测 &0xff 让 guest 上的 "\x41" 解成 9） */
-        }
-        if(p==*pp+1) return 'x';             /* \x 后没有十六进制位：沿用原行为，取字符 x */
-        *pp=p-1;
-        return v;
-    default:
-        if(c>='0'&&c<='7'){
-            for(k=0;k<3&&*p>='0'&&*p<='7';p++,k++) v=v*8+(*p-'0');
-            *pp=p-1;
-            return v%256u;
-        }
-        return c;                            /* 反斜杠、单引号与未知转义：取该字符本身 */
+    LexEscape e = lex_parse_escape(*pp + 1);
+    if (e.kind == LEX_ESCAPE_NO_HEX) {
+        *pp += 1;
+        return 'x';
     }
+    *pp += e.consumed;
+    return e.val_mod;
 }
 
 static void lex(const char*src){
@@ -1966,7 +1920,7 @@ static void lex_more(int need){
         }
         LEX.LEXCOL=(int)(p-LEX.LINESTART)+1;
         Token t={0};
-        if(isdigit((unsigned char)*p)){
+        if(lex_is_digit((unsigned char)*p)){
             /* 45-trit 字面量用 tri_wide 暂存，但每次乘加先按目标字值域做预检。
              * host 的 __int128 在 39 位十进制数处也会回绕；guest 的 3^45 在 long 里回绕成 0，
              * 两边都不能先累加再比较。litlim 在 lex 入口精确算为 3^45-1。 */
@@ -1987,11 +1941,7 @@ static void lex_more(int need){
                     const char*pre=end-1;
                     if(pre>=lit_start && isalnum((unsigned char)*pre)){ end++; continue; }
                 }
-                int d=-1;
-                char ch=*end;
-                if(ch>='0'&&ch<='9') d=ch-'0';
-                else if(ch>='a'&&ch<='f') d=ch-'a'+10;
-                else if(ch>='A'&&ch<='F') d=ch-'A'+10;
+                int d=lex_digit_val((unsigned char)*end);
                 if(d<0||d>=base) break;
                 {   tri_uw uv=(tri_uw)v, ud=(tri_uw)d, ub=(tri_uw)base;
                     if(uv > (litlim-ud)/ub){ ovf=1; }
@@ -2113,14 +2063,9 @@ static void lex_more(int need){
                 t.kind=TK_ERR; t.s="<error>"; tok_push(t); p=g; continue; }
             t.s=TRV_FLT_MARK; t.kind=TK_NUM; tok_push(t); p=g; continue;
         }
-        /* 多字符运算符 */
-        static const char*ops[]={"...","<<=",">>=","==","!=","<=",">=","&&","||","<<",">>","++","--","->",
-            "*=","/=","%=","+=","-=","&=","^=","|=",NULL};
-        int matched=0;
-        for(int i=0;ops[i];i++){ int L=strlen(ops[i]);
-            if(!strncmp(p,ops[i],L)){ t.kind=TK_OP; t.s=(char*)ops[i]; tok_push(t); p+=L; matched=1; break; }
-        }
-        if(matched) continue;
+        /* 多字符运算符（共享表 cc/lex_kernel.h；C 方言顺序） */
+        { const char*op=lex_match_punct(p,LEX_PUNCT_UNBOUNDED,LEX_DIALECT_C);
+          if(op){ t.kind=TK_OP; t.s=(char*)op; tok_push(t); p+=strlen(op); continue; } }
         { t.kind=TK_OP; t.s=str_intern(p,1); tok_push(t); p++; }
     }
     LEX.P=p; LEX.LEX_BAD=CX.err_bad; CX.err_bad=saved_bad;

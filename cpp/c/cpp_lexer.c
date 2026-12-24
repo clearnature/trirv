@@ -5,27 +5,13 @@
  * - 字符串保引号，\ 跳下一字符；未终止=lex_error
  * - bytes>=0x80 视作字母（unicode alpha 近似——已文档化边界） */
 #include "cpp_lexer.h"
+#include "lex_kernel.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
-#include <ctype.h>
 
-static const char *KEYWORDS[] = {
-    "class", "struct", "public", "private", "protected", "virtual",
-    "int", "char", "void", "bool", "const", "unsigned", "static",
-    "return", "if", "else", "while", "for", "new", "delete", "this",
-    "namespace", "template", "typename", "try", "catch", "throw", "extern",
-    "explicit", "static_cast", "dynamic_cast", "reinterpret_cast",
-    "const_cast", "true", "false", "nullptr", "enum", "operator", "friend",
-    "switch", "case", "default", "break", "continue",
-    NULL,
-};
-
-static const char *PUNCTS[] = {
-    "...", "::", "->", "++", "--", "<<", ">>", "<=", ">=", "==", "!=",
-    "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=",
-    "<<=", ">>=", NULL,
-};
+/* W5.2-4 / B4：关键字表、运算符表、字符类与字符字面量转义解码统一走共享内核
+ * cc/lex_kernel.h；本文件只保留 C++ raw-lex 载体、位置/错误与 num 形态。 */
 
 static int diag_col_on(void) {
     const char *e = getenv("TRV_DIAG_COL");
@@ -38,22 +24,15 @@ static void lex_error(int line, int col, const char *what) {
 }
 
 static int is_id_start(unsigned char c) {
-    return isalpha(c) || c == '_' || c >= 0x80;
+    return lex_id_start(c, LEX_DIALECT_CPP);
 }
 
 static int is_id_cont(unsigned char c) {
-    return isalnum(c) || c == '_' || c >= 0x80;
-}
-/* 十六进制位判定不依赖 libc isxdigit：guest 运行库（cpp/c/port/ctype.h）没有它，
- * VM 自译链接会 unresolved（2026-12-05 全量门禁 L1/L2/L1′ 五套同根因实证）。 */
-static int lex_isxdigit(int c) {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+    return lex_id_cont(c, LEX_DIALECT_CPP);
 }
 
 static int is_kw(const char *w) {
-    for (int i = 0; KEYWORDS[i]; i++)
-        if (!strcmp(w, KEYWORDS[i])) return 1;
-    return 0;
+    return lex_is_keyword(w, LEX_DIALECT_CPP);
 }
 
 static char *substr_dup(const char *s, int i, int j) {
@@ -100,46 +79,25 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
         }
         if (c == '\'') {
             /* 2026-12-05 第一档：字符字面量 → CHAR token（VAL=十进制码）。
-             * 语义逐条对齐 cpp_lexer.py：单字符；转义 n t r \ ' " a b f v ? /
-             * 八进制 ≤3 位 / x 十六进制；多字符、值 >242（char 值域 0..242）=lex_error。 */
+             * 转义规则走共享内核 cc/lex_kernel.h（W5.2-4/B4）；多字符、
+             * 值 >242（char 值域 0..242）=lex_error。 */
             int j = i + 1, val = 0;
             char msg[96];
             if (j >= srclen) lex_error(line, tcol, "未闭合字符字面量");
             if (src[j] == '\\') {
                 j++;
                 if (j >= srclen) lex_error(line, tcol, "未闭合字符字面量");
-                char esc = src[j];
-                if      (esc == 'n') { val = 10; j++; }
-                else if (esc == 't') { val = 9;  j++; }
-                else if (esc == 'r') { val = 13; j++; }
-                else if (esc == '\\') { val = 92; j++; }
-                else if (esc == '\'') { val = 39; j++; }
-                else if (esc == '"')  { val = 34; j++; }
-                else if (esc == 'a') { val = 7;  j++; }
-                else if (esc == 'b') { val = 8;  j++; }
-                else if (esc == 'f') { val = 12; j++; }
-                else if (esc == 'v') { val = 11; j++; }
-                else if (esc == '?') { val = 63; j++; }
-                else if (esc >= '0' && esc <= '7') {
-                    int k = j;
-                    while (k < srclen && src[k] >= '0' && src[k] <= '7' && k - j < 3)
-                        k++;
-                    for (int q = j; q < k; q++) val = val * 8 + (src[q] - '0');
-                    j = k;
-                } else if (esc == 'x') {
-                    int k = j + 1;
-                    while (k < srclen && lex_isxdigit((unsigned char)src[k])) k++;
-                    if (k == j + 1) lex_error(line, tcol, "字符字面量 \\x 无十六进制位");
-                    for (int q = j + 1; q < k; q++) {
-                        int d = isdigit((unsigned char)src[q])
-                                ? src[q] - '0'
-                                : tolower((unsigned char)src[q]) - 'a' + 10;
-                        val = val * 16 + d;
+                {
+                    LexEscape e = lex_parse_escape(src + j);
+                    if (e.kind == LEX_ESCAPE_UNKNOWN) {
+                        snprintf(msg, sizeof msg, "未知转义 \\%c", (char)e.escaped);
+                        lex_error(line, tcol, msg);
                     }
-                    j = k;
-                } else {
-                    snprintf(msg, sizeof msg, "未知转义 \\%c", esc);
-                    lex_error(line, tcol, msg);
+                    if (e.kind == LEX_ESCAPE_NO_HEX) {
+                        lex_error(line, tcol, "字符字面量 \\x 无十六进制位");
+                    }
+                    val = e.val_raw;
+                    j += e.consumed;
                 }
             } else {
                 val = (unsigned char)src[j];
@@ -155,16 +113,13 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
                 lex_error(line, tcol, msg);
             }
             if (n == cap) { cap *= 2; toks = realloc(toks, sizeof(Tok) * (size_t)cap); }
-            {
-                char vb[16];
-                snprintf(vb, sizeof vb, "%d", val);
-                toks[n].kind = "CHAR"; toks[n].val = strdup(vb);
-            }
+            snprintf(msg, sizeof msg, "%d", val);
+            toks[n].kind = "CHAR"; toks[n].val = strdup(msg);
             toks[n].line = line; toks[n].col = tcol; n++;
             i = j + 1;
             continue;
         }
-        if (isdigit(c)) {
+        if (lex_is_digit(c)) {
             int j = i;
             while (j < srclen && (is_id_cont((unsigned char)src[j])
                                   || src[j] == '.')) j++;
@@ -184,19 +139,17 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
             i = j;
             continue;
         }
-        int matched = 0;
-        for (int pi = 0; PUNCTS[pi]; pi++) {
-            size_t pl = strlen(PUNCTS[pi]);
-            if (i + (int)pl <= srclen && !strncmp(src + i, PUNCTS[pi], pl)) {
+        {
+            const char *pm = lex_match_punct(src + i, srclen - i, LEX_DIALECT_CPP);
+            if (pm != NULL) {
+                int pl = (int)strlen(pm);
                 if (n == cap) { cap *= 2; toks = realloc(toks, sizeof(Tok) * (size_t)cap); }
-                toks[n].kind = "PUNCT"; toks[n].val = strdup(PUNCTS[pi]);
+                toks[n].kind = "PUNCT"; toks[n].val = strdup(pm);
                 toks[n].line = line; toks[n].col = tcol; n++;
-                i += (int)pl;
-                matched = 1;
-                break;
+                i += pl;
+                continue;
             }
         }
-        if (matched) continue;
         if (c != 0 && strchr("+-*/%<>=!&|^~?:.,;()[]{}", c)) {   /* strchr(NUL)=终符陷阱 */
             if (n == cap) { cap *= 2; toks = realloc(toks, sizeof(Tok) * (size_t)cap); }
             toks[n].kind = "PUNCT";

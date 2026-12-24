@@ -208,7 +208,7 @@ def section_real(cc, d, emit):
         elif drv == "LEX":
             text = DRV_LEX.replace("@LEXSRC@", os.path.join(ROOT, "cpp/c/cpp_lexer.c"))
             ginc = ["-I", rel(d), "-I", "cpp/c", "-I", "cpp/c/port", "-I", "cc"]
-            hinc = ["-I", rel(d)]
+            hinc = ["-I", rel(d), "-I", "cc"]
             libs = list(extra)
         else:
             text = drv

@@ -7468,6 +7468,34 @@
     "pre_commit_fast": "通过：282 套 531.9s（PASS 282 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），代码提交 5d6152a（非 --no-verify）；日志 tmp/w52_probe/b3_commit2.log",
     "commit_hash": "5d6152a"
    }
+  },
+  {
+   "batch": "W5.2-4 / B4（2026-12-24）：C/C++ 共享词法内核 cc/lex_kernel.h（82 词表/双方言运算符表/转义解析/字符类）+ cc.c 与 cpp_lexer.c 适配去重（C 无界运算符匹配修正逐 token strlen 二次方；heap 28.322%）",
+   "commit": "本笔（cc/lex_kernel.h + cc/cc.c + cpp/c/cpp_lexer.c + tests/w52_lex_kernel.py + lex_escape/_hir_probe/位点锁更新 + tests/golden/hir_general_c_sha.json 2 项 + 账本）；提交由 .githooks/pre-commit --fast 把关",
+   "src_sha256_16": "c14d483086ab8f4f",
+   "lines": 22543,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14236326,
+   "heap_note": "实测 selfhost_heap 17/0：峰值 14,236,326 / 50,266,112 = 28.322%（parsed=14,218,812，brk base 16,777,216；较 B3-1 14,106,636 +129,690 / +0.258 点；距 33% 硬停 4.678 点；VM 插桩自编译 532s；header 333 行经 unity include，固定 char 缓冲 0 新增）。首两轮 75e9 步帽失败（295s/303s，halted=0）根因=初版 C lex_match_punct 逐 token 对整段剩余源调用 strlen 导致 O(n²)（type.c guest 步数 B3 0.491e9 vs B4 1.52e9）；修为 LEX_PUNCT_UNBOUNDED 走 NUL 终止 strncmp 后 type.c 0.501e9（+2.1%），堆复测通过。diffid 成立（基线 72c1bc1 未前移；53 输入/接受 52/对象 52 同 0 异/链接 4/4/ASan 0；自编译 1,282,639 B sha 4a029a8ce3207bd0…）。hir_general_c golden 重冻 237/0（116 条；仅 S:cc/cc.c 源 5a4e2376→c14d4830 与产物、S:cpp/c/cpp_lexer.c 源 37da0252→e80203d1 与产物变；其余 114 条不变）。定向：w52_lex_kernel 2/0（--red 7/0）；lex_escape 336/0（--red 11/0）；w52_cpp_loc 7/0；cpp_cport_lexer 144/0；w52_sourcemap 7/0；w52_srcloc 8/0；cc_host_matrix 15/0；cc_pp 89/0；cc_multi_error 38/0；cc_complex_nested 24/0；hir_char_cast 106/0；hir_ptrarith 273/0；w51_token_stream 8/0；cc_bin_binding 16/0；selfhost_build PASS；unsafe_block_lock 31/0（BASE-A2 350/353：fixed_char_buf 182）。",
+   "decision": "① B4 落地：新共享头 cc/lex_kernel.h（333 行）统一 C/C++ 关键字表（82 词，in_c/in_cpp）、运算符表（C 22 项原顺序；C++ 23 项逐项保留 << 先于 <<= 的冻结快照顺序、:: 仅 C++）、转义解析（简单/八进制≤3/十六进制转义全部位；val_mod/val_raw/consumed/kind/escaped；未知/无位策略由适配层决定）、字符类（C 仅 ASCII，C++ 保留 bytes>=0x80）；cc.c 净 −55 行，cpp_lexer.c 净 −45 行，删除重复 KW/ops/PUNCTS 表与内联转义链；C++ 复用既有 msg[96] 删除被旧注释遮蔽的 vb[16]，fixed_char_buf 保持 182。② 不改 Token 45-tryte/4096 段锁、C++ raw-lex/144 冻结 TSV、默认诊断文案、HIR/Arena；无新增固定 char 缓冲。③ 性能根因：初版 C lex_match_punct 传 strlen(p) 引入二次方（75e9 步帽失败）；改 LEX_PUNCT_UNBOUNDED 后修正；保留紧凑线性关键字表（未采用/保留展开树），type.c 步数 +2.1% 可接受。④ 锁/回归全绿：新锁 w52_lex_kernel 2/0（--red 7/0），lex_escape 336/0（--red 11/0），golden 237/0，diffid 成立，heap 28.322%，BASE-A2 350/353；不宣称 W5.2 完成；B5 诊断层待做；不推送。",
+   "w52_lex_kernel_slice5": {
+    "files": "cc/lex_kernel.h, cc/cc.c, cpp/c/cpp_lexer.c, tests/w52_lex_kernel.py, tests/lex_escape.py, tests/_hir_probe.py, tests/w52_cpp_loc.py, tests/hir_ptrarith.py, tests/selfhost_std_lock.py, tests/golden/hir_general_c_sha.json",
+    "src_sha256_16": "c14d483086ab8f4f",
+    "lines": 22543,
+    "heap_peak_tryte": 14236326,
+    "heap_pct": "28.322%",
+    "diffid": "成立：53/接受52/对象52同0异/链接4/4/ASan0；self 1,282,639 B sha 4a029a8ce3207bd0…；基线 72c1bc1 未前移",
+    "golden": "hir_general_c 重冻 116（仅 S:cc/cc.c 源+产物、S:cpp/c/cpp_lexer.c 源+产物变）；237/0",
+    "new_lock": "w52_lex_kernel.py 2/0（--red 7/0）",
+    "base_a2": "350/353（fixed_char_buf 182）",
+    "fast_pending": true
+   }
   }
  ]
 }

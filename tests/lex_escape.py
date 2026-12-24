@@ -115,15 +115,21 @@ CONTROL = [
     ("ctl_unknown", r'const char *s = "\d"; return s[0];', 100),
 ]
 
-# 修复回退成变异体：锚必须恰一次（锚是修复落地后的文本）。
+# 修复回退成变异体：锚必须恰一次（锚是修复落地后的文本；W5.2-4/B4 起解码规则在
+# 共享头 cc/lex_kernel.h，两个调用点仍在 cc/cc.c）。
 MUT_VALUE = [
     dict(tag="简单转义表丢掉 \\v（字符 v 本身当成值）",
-         subs=[("    case 'v': return '\\v';\n", "")]),
+         target="cc/lex_kernel.h",
+         subs=[("        r.val_mod = '\\v';\n        r.val_raw = '\\v';\n",
+                "        r.val_mod = 'v';\n        r.val_raw = 'v';\n")]),
     dict(tag="八进制按十进制累积",
-         subs=[("            for(k=0;k<3&&*p>='0'&&*p<='7';p++,k++) v=v*8+(*p-'0');",
-                "            for(k=0;k<3&&*p>='0'&&*p<='7';p++,k++) v=v*10+(*p-'0');")]),
+         target="cc/lex_kernel.h",
+         subs=[("                v = v * LEX_OCTAL_BASE + (*q - '0');",
+                "                v = v * LEX_HEX_LETTER_BASE + (*q - '0');")]),
     dict(tag="十六进制只取一位就停",
-         subs=[("            v=(v*16+d)%256u;", "            v=(v*16+d)%256u; break;")]),
+         target="cc/lex_kernel.h",
+         subs=[("            q++;\n            n++;\n        }\n        if (n == 0) {",
+                "            q++;\n            n++;\n            break;\n        }\n        if (n == 0) {")]),
     dict(tag="字符串字面量分支不走共用助手（退回旧的只看下一个字符）",
          subs=[("                if(*p=='\\\\'&&p[1]){ c=(char)lex_escape(&p); p++; }",
                 "                if(*p=='\\\\'&&p[1]){ p++; c=*p; p++; }")]),
@@ -134,9 +140,13 @@ MUT_VALUE = [
 # 自举列的能红自证：按字节截断改回 &0xff（宿主三列看不见、自举列必红）
 MUT_GUEST = [
     dict(tag="十六进制的按字节截断改回 &0xff（本征方言里逐 trit 取 min）",
-         subs=[("            v=(v*16+d)%256u;", "            v=(v*16+d)&0xff;")]),
+         target="cc/lex_kernel.h",
+         subs=[("            v = (v * LEX_HEX_BASE + d) % LEX_ESCAPE_MOD;",
+                "            v = (v * LEX_HEX_BASE + d) & 0xff;")]),
     dict(tag="八进制的按字节截断改回 &0xff（本征方言里逐 trit 取 min）",
-         subs=[("            return v%256u;", "            return v&0xff;")]),
+         target="cc/lex_kernel.h",
+         subs=[("            r.val_mod = v % LEX_ESCAPE_MOD;",
+                "            r.val_mod = v & 0xff;")]),
 ]
 
 
@@ -271,6 +281,8 @@ def red_guest(d, emit):
         shutil.copyfile(p, os.path.join(dd, r))
     mut_src = os.path.join(dd, os.path.relpath(CC_SRC, _bootstrap._R).replace(os.sep, "/"))
     text = rd(mut_src).decode("utf-8")
+    hdr_path = os.path.join(dd, "cc", "lex_kernel.h")
+    hdr_text = rd(hdr_path).decode("utf-8") if os.path.exists(hdr_path) else ""
     inc = ("-I", os.path.join(dd, "cpp/c/port_host"), "-I", "cc")
     GUEST_SRC = mut_src
     try:
@@ -284,24 +296,32 @@ def red_guest(d, emit):
         emit("⑥⑦ 原样源码：A 段与自举列全绿（变异的红以此为参照）", got.get("A") is True and got.get("B") is True,
              "A=%r B=%r" % (got.get("A"), got.get("B")))
         for M in MUT_GUEST:
-            miss = [old[:44] for old, _ in M["subs"] if text.count(old) != 1]
+            if M.get("target"):
+                target, base = hdr_path, hdr_text
+            else:
+                target, base = mut_src, text
+            miss = [old[:44] for old, _ in M["subs"] if base.count(old) != 1]
             if miss:
                 emit(M["tag"], False, "锚不是恰一次：" + "；".join(miss))
                 continue
-            with open(mut_src, "w") as fp:
-                fp.write(text.replace(*M["subs"][0]))
-            out_mut = os.path.join(dd, "stage0_" + re.sub(r"\W", "_", M["tag"])[:24])
-            rc, err = build_from(mut_src, out_mut, inc)
-            if rc:
-                emit(M["tag"], False, "变异体编译失败（记未命中）：" + err)
-                continue
-            if rd(out_mut) == rd(out_ref):
-                emit(M["tag"], False, "变异体产物与原样二进制逐字节相同（死代码，未真正生效）")
-                continue
-            got = {}
-            run_all(out_mut, os.path.join(dd, "run_mut"), collector(got))
-            emit(M["tag"] + "：宿主三列仍全绿", got.get("A") is True, "A=%r" % got.get("A"))
-            emit(M["tag"] + "：自举列抓红", got.get("B") is False, "B=%r" % got.get("B"))
+            with open(target, "w") as fp:
+                fp.write(base.replace(*M["subs"][0]))
+            try:
+                out_mut = os.path.join(dd, "stage0_" + re.sub(r"\W", "_", M["tag"])[:24])
+                rc, err = build_from(mut_src, out_mut, inc)
+                if rc:
+                    emit(M["tag"], False, "变异体编译失败（记未命中）：" + err)
+                    continue
+                if rd(out_mut) == rd(out_ref):
+                    emit(M["tag"], False, "变异体产物与原样二进制逐字节相同（死代码，未真正生效）")
+                    continue
+                got = {}
+                run_all(out_mut, os.path.join(dd, "run_mut"), collector(got))
+                emit(M["tag"] + "：宿主三列仍全绿", got.get("A") is True, "A=%r" % got.get("A"))
+                emit(M["tag"] + "：自举列抓红", got.get("B") is False, "B=%r" % got.get("B"))
+            finally:
+                with open(target, "w") as fp:
+                    fp.write(base)
     finally:
         GUEST_SRC = CC_SRC
         with open(mut_src, "w") as fp:
