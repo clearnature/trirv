@@ -7112,6 +7112,32 @@
    "heap_peak_tryte": 14240493,
    "heap_note": "Day1–2 只读盘点（cc/cc.c 无改动，同 ddb1548 sha16 dc706e54ffc2dacb/22,558 行/1,225,745 B；heap 沿用 14,240,493=28.33%，全量沿用 298/298 PASS）：① docs/arch/memory-table-registry.md（103 行）——基线钉死 W4.1b 代码哈希 ffc3be3（初版 4774957；f4f62d7 为文档收口非代码），逐表生命周期/分配释放/增长/T_peak 同时 live/空洞窗口；T_peak postasm 占用 14,213,043、freesum 5,235,390、估算 live 8,977,653、maxhole 125,001、frag_gap≈5.24M；第 6 行 legacy 同台比较 484,236 tryte/0.963 点（不标不做，留 W5.3/Phase2 后）；token 0.18 非充分（T_peak=0）；② docs/arch/heap-phase-probe-trace-design.md（67 行）——Phase Arena 按生命周期（非统一物理 arena）、(live_bytes,high_water_bytes,frag_gap) 三元组+轻量 trace（默认关）+离线 Python 重放器设计（实现在 W4.1c 后/W4.1d，本轮不改工具）；③ docs/arch/hir-private-conventions.md 原地升级为唯一权威表（52 行，生产者/消费者/语义边界/断言列；冻结 H_S_COPY.u.slot=1、H_BIN.sub=-1/-2/-9、H_S_STORE.sub=6），cc/hir.h 单行指向，tests/_hir_private_lock.py 约束锁挂 hir_dual/cpp_ir_dual（1144/0、2100/0 保持；std_lock 217/0）；④ S28 enum-VLA 归属澄清=parser×sema 符号表视图不一致，归 W5.3/Phase2 后，不塞 W5.2；⑤ 标签哈希 0.75 isolated 实测：对照 0.7 变体（tmp/s29_label07_probe，--tag w41c_lh07）峰值 14,232,303=28.3%，当前 0.75 为 14,240,493 → 0.75 单独 +8,190 tryte / +0.016 点（收益为负 −8,190 / −0.016 点，已回填 registry §4）；W4.1c-1 合计 −180,225 主要来自 OFF_CHK32（约 −188,415）。",
    "decision": "三个必答：① 五表强耦合/碎片主导（T_peak live≈8.98M vs 高水位14.21M，frag_gap≈5.24M，释放时机敏感）；② W4.1c 不含 token 0.18 不能达 ≤28%（已落主项 1.48 点→28.33%，差 0.33 点，token T_peak=0；标签0.75 isolated 为 −8,190 负收益）；③ 预置硬卡 28.00%；若不能则优先 W4.1d Phase Arena/离线重放找不触语义的 0.33 点，legacy 0.963 保留 W5.3 清理批保险、不作 W5.2 前置（13 边界/双轨 oracle/parser 重写与 diffid 冻结）。"
+  },
+  {
+   "batch": "W4.1d B-3/4/5 + DEF-W41D-PA-02 + atom 表探测修复（2026-12-24）：Arena 毒化默认开（只刷已分配区段 9.0×→1.04×）+ Phase Arena 首两刀（P_LABEL / P_WRITE_TEMP，验证切片，堆收益 ≈0）+ atom 表 DJB2 + 双散列（素数容量；步数悬崖根因收口，PA-02 树 117.47e9 → 落地 63.56e9 毒化关 / 63.98e9 毒化开；堆 14,206,347 = 28.26%）",
+   "commit": "de9b447（B-3/4/5 切片）；6f03e3e（PA-02 + 毒化默认开 + 嵌套回退单测/开销比锁/变异 ⑤⑥）；5b45663（atom 探测修复：DJB2 + 双散列 + 素数容量）；本笔（文档/账本）",
+   "src_sha256_16": "fb1ffd1142c11b61",
+   "lines": 22592,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14206347,
+   "heap_note": "配对实测（变体树 + 官方 selfhost_heap --src-root）：ddb1548 基线 14,240,493（28.33%）→ V0（B-3 毒化关）14,180,922（−59,571：全是源码 +40 行的堆台阶位移）→ V1（+P_LABEL）14,171,931（−8,991）→ de9b447 落地 14,174,334（28.20%）→ 本笔 5b45663 落地（默认开毒化；毒化不分配、不改堆）14,206,347（28.26%，509s）。V0 相位探针 postasm brk 增量 50,040 = 2×18,450(rlx_mark2) + 13,140(lt_at)；官方布局 postasm 仅余一次 RLX realloc → P_LABEL/P_WRITE_TEMP 可回收量 0，B-6 未启动（实测远低于估计，按纪律停手）。三变体堆（各自源码，形状噪声 ±33K）：FNV+线性 14,201,163 / DJB2+双散列 14,217,237 / FNV+双散列 14,183,829。距 28.00%（14,074,511）仍差 131,836 tryte / 0.26 点。",
+   "decision": "① DEF-W41D-PA-02：毒化刷到块尾（9.0×）→ 只刷标记之后真正分配过的区段（探针 1.04×；全规模毒化开/关 = 63,977,796,360 / 63,561,773,703 = 1.0065×）；用户裁决毒化默认开（显式关 = 宿主 TRV_ARENA_POISON=0 / guest --no-arena-poison）；② 步数悬崖根因 = atom 表 DJB2 + 线性探测 80% 负载主聚类：guest 探针 hops V1 11.34M → de9b447 71.64M → PA-02 树 246.35M（avg 45.8 → 289.4 → 995.0 跳/次；最长单探 5,826 → 10,686 → 21,524；最大簇 5,439 → 9,212 → 14,969 / 35,229）；全景覆盖画像 100%：+14.396e9 = atom 五函数 +8.89e9 + strcmp +5.51e9（strcmp 占落地编译 28.1%；前版 66% 覆盖漏的正是它）；③ 同命令步数总账（毒化关）：ddb1548 70.40e9 / V1 62.40e9 / de9b447 76.80e9 / PA-02 树 117.47e9；旧 59.20e9 是 S26 源码+插桩口径不可比；W4.1b 收口与 W4.1c 三批缺步数记录；④ 修复 5b45663：DJB2 保持 + 双散列 st = 1 + (h/cap)%(cap−1)，容量取 <= 请求值的素数（atom_prev_prime；修 9841/14761/22141 合数容量短循环隐患；块数不增；FNV-1a 先试被 std_lock E 位运算 ^= 拒，退回 DJB2，差 0.014%；main 压回 500 行）；三变体同树同输入 63.97/63.92/63.91e9；默认口径：锁 23/0（92s）、C2 26/0（1122s）、L3 固定点 PASS（575s）、官方堆 17/0（509s）、diffid 成立（52/52 + 4/4 + ASan 0）、BASE-A2 351/353、hir_dual 1144/0、cpp_ir_dual 2100/0；⑤ 未达 28.00%，本轮不硬抠；隔离全量 298/298 按 2026-12-24 门禁使用口径（docs/hard-gates.md）由 .githooks/pre-push 在推送段跑唯一一次，本笔未跑（无 full_gate 字段）；收口后放行合入 B 并转轨道 A（legacy 退役）兜后续 atom 表自然扩容（26,421/35,229 = 74.9%）。",
+   "w41d_selfhost": {
+    "steps_poison_off_default_cap": 63561773703,
+    "steps_poison_on_default_cap": 63977796360,
+    "poison_overhead_ratio": 1.006545,
+    "c2_wall_seconds": 1122,
+    "l3_fixedpoint_seconds": 575,
+    "heap_seconds": 509,
+    "lock_seconds": 92,
+    "diffid": "输入 53；接受 52（拒 1）；对象 52 同 / 0 异；链接 4 同 / 0 异；ASan/UBSan 0"
+   }
   }
  ]
 }

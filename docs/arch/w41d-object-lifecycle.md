@@ -15,7 +15,11 @@
 - **73,746 请求时刻** `maxhole=70,614`（125,001 是更晚的 postasm 读数）；前邻 `SYM.FNS` 73,746 活块，
   后邻 atom 名块 2,205，再后 44,730 洞；差 3,132。
 - **官方 postasm 增量 89,460 = 2×18,450（`rlx_mark2` 两个 realloc）+ 4×13,140（`lt_at` 四个块）**，逐项相加
-  分毫不差（推论：由读数恒等式反推，未经逐请求官方插桩证实；B-5 落地时用探针复核）。
+  分毫不差（ddb1548 基线的读数恒等式推论，未经逐请求官方插桩证实）。
+- **V0（仅 B-3）低阈值相位探针复核**（`--big 4000`）：探针布局下 postasm brk 增量 50,040 = 2×18,450 + 1×13,140
+  （`rlx_mark2` ×2、`lt_at` ×1）；`lab=23182/…/32/32` 两表各 32 块，`NRLX=1,220 / CAPRLX=2,048`，`pg=408` 块。
+  **V0 官方布局下 postasm 只涨 18,450**（一次 RLX realloc），64 个 `lt_at` 块、`chk`(83,583)、`stream`(65,536)
+  全部落洞 → **P_LABEL / P_WRITE_TEMP 在 V0 官方布局里的可回收量是 0**。
 
 ## 1. 对象生命周期表
 
@@ -34,7 +38,7 @@
 | token 段（`tok_push` 616/622） | malloc 4096×45=184,320 | lex/parse | **是**（`tok_release` 599 逐段） | — | **不进 bump** | 早释放是降堆关键 |
 | AST `Node` 负载（`ext_alloc` 2412） | 函数级 `Arena`（`FN_EXT_CHUNK` 7274） | parse→函数 lower | **是**（20229 destroy） | 函数结束 | **P_FN_ARENA（已有）** | 不并入单一 P_PARSE |
 | `PP.PMACROS`（677/1612）+ 宏串（`pp_strdup` 695） | 数组 realloc；串 malloc | 预处理→parse | `#undef` 逐个（711） | `pp_reset`（1658） | **P_PARSE_TEMP 候选** | 只有「宏串」合格；数组是 realloc |
-| `PP.PP_OUT`（683/698） | realloc 2×（4096 起） | 预处理→parse 全程（`LEX.P` 指入） | 否 | pp_reset | **P_LONG（parse 期）** | realloc 增长，不进首刀 |
+| `PP.PP_OUT`（683/698/1649） | realloc 2×（4096 起，主文件终态 2,097,152） | 预处理→`main` 拼接（**22196 `free(bufs[i])`**） | **是**（拼接后立即释放） | 拼接后 | **P_PP_TEMP（已释放）** | realloc 增长，不进 bump；`LEX.P` 指入的是拼接副本 `src`（1,454,161，parse 期保活），**不是** PP_OUT |
 | `OCC_TXT/LEN/K`(8082)、`STRSEG/STRLEN`(8075)、`FNRETS/FNEYS`(8067) | GROW/realloc | parse→postasm/write | 否 | 进程尾 | **P_LONG** | 跨 write |
 | `CX.types`（`type_ctx_new` 22112） | Arena 块 | 全程 | 否 | 进程尾 | **P_LONG** | 早释放仅 −0.093 点，不动 |
 | `LINK.TVO_OUT`(19187)/`PEND_UNDEF_*`(8025) | GROW | link→concat | 部分（22383） | concat 前 | P_LINK_TEMP | 已有释放 |
@@ -67,7 +71,7 @@ AST 并入单一 P_PARSE；`rlx_mark2`/`PP_OUT`/`PMACROS`/`FBLOCKS`/`SYM.FNS` �
 
 - `cc/cc.c:23` 是 `#include "arena.c"`：**Arena 原语已在自举单元内**，不新写第二套。
   `arena_reset` 留首块（`cur=chain, off=0`）、其余块进复用链、不归还 libc——正合「Phase Arena」语义。
-- 只补 **`TRV_ARENA_POISON=1`** 毒化包装（默认关）：`arena_rewind`/`arena_reset` 把作废区刷 `0xDD`
+- 只补 **毒化** 包装（B-3 初版默认关；**2026-12-24 用户裁决改为默认开**，显式关 = `TRV_ARENA_POISON=0` / `--no-arena-poison`；DEF-W41D-PA-02 后开销 1.04×）：`arena_rewind`/`arena_reset` 把作废区刷 `0xDD`
   （221 < 243，tryte 可表示）。测试开、产线关；`0 崩溃` 才算过。
 - 约束：新代码 **0 个新指针强转**（`BASE-A2`：`raw_ptr_cast` 140 / 合计 353，只减不增）；
   `void *` 返回直接赋值即可。
@@ -84,12 +88,25 @@ AST 并入单一 P_PARSE；`rlx_mark2`/`PP_OUT`/`PMACROS`/`FBLOCKS`/`SYM.FNS` �
 噪声带取 **±3,000 tryte**（此前实测账本与里程碑门禁读数有 ~1,773 的 brk 布局时序差）。
 **停手线**：任一刀实测使 `selfhost_heap` 高于 14,243,493（基线 +3,000）即判反升，回滚该刀并交只读诊断。
 
+### 5.1 配对实测（2026-12-24，`tmp/w41d/`，变体树 + 官方 `selfhost_heap.py --src-root`）
+
+| 变体 | 内容 | 官方堆峰值 | 对上一行 | 说明 |
+|---|---|---:|---:|---|
+| ddb1548 | 基线 | 14,240,493 | — | 28.33% |
+| V0 | 仅 B-3（毒化 setter + `--arena-poison`，毒化关） | **14,180,922** | **−59,571** | 毒化关时不改任何分配行为——这 −0.118 点**全是源码 +40 行引起的堆台阶位移**。±3,000 噪声带对改源码体量的刀不成立，只有「同代码减这一刀」的配对测量算数 |
+| V1 | V0 + P_LABEL（块长 = 1 个标签块） | **14,171,931** | −8,991 | postasm 增量 18,450→**0**（原落不了洞的那次 RLX realloc 有洞可落），解析完成点 +9,459；台阶噪声量级，与「≈0」估计一致 |
+| V4 | V1 + P_WRITE_TEMP | 无读数 | — | VM 自编译在 75e9 步帽耗尽（`halted=0`、无产物）。当时记为「疑似并发截断」，**判错**：B-7 复核（结果文档 §3.1）表明自编译步数由被编译源码的形状决定，V4 / 落地源码需 76.79e9 步 > 75e9 默认帽；与并发无关，也不是 P_WRITE_TEMP 的缺陷 |
+
+**判定**：B-4/B-5 实测 ≈0，对照估计上限 −52,560 属「实测远低于估计」→ **按纪律不切 B-6**，先交只读诊断
+（见 [`w41d-phase-arena-result.md`](w41d-phase-arena-result.md)）。两刀作为 Phase Arena 原语在真实对象上的
+**验证切片**保留：结构锁 + VM 毒化开/关行为锁 + 自编译逐字节相同（`tests/w41d_phase_arena.py`）。
+
 ## 6. 待补测（不阻塞首刀）
 
 1. 未归因 4.46M 的 Top-N（Type/SYM/字符串/分配器头），至少覆盖未归因的 90%。
-2. `rlx_decide_pass` 时点的 `maxhole` 与 RLX 三表终态 `NRLX`（决定 P_RLX 是否值得单开）。
-3. `PP` 宏串总量与 `#undef` 实际命中数（B-6 的池初值）。
-4. 官方布局下逐请求复核 §0 的 89,460 恒等式（现有证据是读数相加，不是逐请求插桩）。
+2. `rlx_decide_pass` 时点的 `maxhole` 与 RLX 三表终态（V0 探针：`NRLX=1,220 / CAPRLX=2,048`；精确容量可省约一半）。
+3. `PP` 宏串总量与 `#undef` 实际命中数（B-6 的池初值；B-6 未启动）。
+4. ddb1548 旧基线布局下逐请求复核 §0 的 89,460 恒等式（V0 布局已复核为 2×18,450 + 1×13,140 = 50,040）。
 
 ## 7. 结论
 
@@ -97,4 +114,5 @@ AST 并入单一 P_PARSE；`rlx_mark2`/`PP_OUT`/`PMACROS`/`FBLOCKS`/`SYM.FNS` �
   读者是 `write_trv2`；两处 reset 点之后主流程无引用。
 - `rec_block_end_keep`/FBLOCKS 留在 P_HIR_LONG，首刀不碰；token 段/AST/RECF 明确排除。
 - `P_RLX`、`PP_OUT`、`PMACROS`、`SYM.FNS` 都是 realloc 增长，不进 bump；要做先改增长模型。
-- B 轨的堆收益上限 ≈ 0.105 点；≤28.00% 的主杠杆在 A-6（legacy 退役，估 −0.963 点，须重测）。
+- B 轨首刀堆收益**实测 ≈0**（见 §5.1）；A-6 的可删面经调用图分类只有 **5 函数 / 406 行**、`eval_*` 全部共享，
+  「−0.963 点」未实测（见 A 轨 `w41d-legacy-plan.md`）→ **≤28.00% 目前没有已证实的杠杆**，需裁决。
