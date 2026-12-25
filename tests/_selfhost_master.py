@@ -92,6 +92,20 @@ def instrument_source(text, tree_root, variant):
     return s
 
 
+def instrument_owner(entry, variant="lazy"):
+    """SPLIT-CC：定位包含全部 master 插桩锚点的 unity 模块并返回 (owner_path, 插桩后文本)。
+    5-4 后 main/锚点在 cc/driver/cc_driver.c，不再是 cc.c 本体；只在该模块上插桩。"""
+    deps = [p for p in _bc.unity_deps(entry) if os.path.normpath(p) != os.path.normpath(entry)]
+    for p in [entry] + deps:
+        try:
+            text = open(p, encoding="utf-8").read()
+        except OSError:
+            continue
+        if all(m in text for m in (MAIN_OPEN, PARSE_END_MARK, LOWER_MARK, END_MARK, EAGER_ANCHOR)):
+            return p, instrument_source(text, None, variant)
+    raise RuntimeError("找不到含 master 插桩锚点的 unity 模块：%s" % entry)
+
+
 def _copy_deps(entry, srcdir):
     deps = _bc.unity_deps(entry)
     for p in deps:
@@ -272,13 +286,20 @@ def get_master(variant="lazy", src_root=None):
         if r.returncode != 0 or not os.path.exists(stage1):
             raise RuntimeError("master stage1 构建失败: %s" % r.stderr[-200:])
         src_text = open(entry, encoding="utf-8").read()
-        instr_text = instrument_source(src_text, tree, variant)
+        owner, owner_instr = instrument_owner(entry, variant)
         srcdir = os.path.join(d, "src")
         shutil.rmtree(srcdir, ignore_errors=True)
         os.makedirs(srcdir)
         _copy_deps(entry, srcdir)
         src_path = os.path.join(srcdir, "cc.c")
-        open(src_path, "w", encoding="utf-8").write(instr_text)
+        open(src_path, "w", encoding="utf-8").write(src_text)
+        if os.path.normpath(owner) == os.path.normpath(entry):
+            open(src_path, "w", encoding="utf-8").write(owner_instr)
+        else:
+            rel_owner = _bc.dep_relpath(owner, entry)
+            dst = os.path.join(srcdir, rel_owner)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            open(dst, "w", encoding="utf-8").write(owner_instr)
         stage_instr = os.path.join(d, "stage_instr.trv")
         r = run([cc, rel(src_path), rel(stage_instr), "-I", "cpp/c/port",
              "-I", rel(srcdir)] + lib_args, timeout=300)

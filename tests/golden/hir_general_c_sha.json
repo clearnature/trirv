@@ -22,7 +22,7 @@
 "S:cc/cc.c": {
 "out": "a77de651e8e4805ed7d2c5dfe4ee4376876c5d5bd8aea9e91dc3771f28ca9c24",
 "rc": 0,
-"src": "7966d80d6ac8ebd4"
+"src": "e8379b12cd3f0030"
 },
 "S:cc/crt.c": {
 "out": "34d6b90b06d38a6aa2dbf57a98f8f3ecdafc0759e4206f6869771a440aadfc35",
@@ -53,6 +53,11 @@
 "out": "8e885bc2841248ba2c8d26fe029bc82393d9d2cfcac1812735d3415779f6c153",
 "rc": 0,
 "src": "9cb28bfbcd3520e8"
+},
+"S:cc/main.c": {
+"out": "a77de651e8e4805ed7d2c5dfe4ee4376876c5d5bd8aea9e91dc3771f28ca9c24",
+"rc": 0,
+"src": "b93d30c5b9176299"
 },
 "S:cc/musl.c": {
 "out": "bd8e42f2f8b4941d492d25d5207354750eaf2596708009f3bee89a5d0b3221c4",

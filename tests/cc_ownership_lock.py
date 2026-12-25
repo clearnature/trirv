@@ -336,6 +336,9 @@ def main():
     cgdir = os.path.join(ROOT, "cc", "cg")
     if os.path.isdir(cgdir):
         srcs += [os.path.join(cgdir, n) for n in sorted(os.listdir(cgdir)) if n.endswith(".c")]
+    drvdir = os.path.join(ROOT, "cc", "driver")
+    if os.path.isdir(drvdir):
+        srcs += [os.path.join(drvdir, n) for n in sorted(os.listdir(drvdir)) if n.endswith(".c")]
     cc = "\n".join(open(p, encoding="utf-8").read() for p in srcs if os.path.isfile(p))
     doc = open(DOC_SRC, encoding="utf-8").read()
     hdr_texts = [open(p, encoding="utf-8").read() for p in HDRS if os.path.exists(p)]

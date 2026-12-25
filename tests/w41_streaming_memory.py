@@ -33,6 +33,7 @@ import sys
 
 import _bootstrap  # noqa: F401  —— 临时目录钉在仓库 tmp/sys_tmp（tests/_bootstrap.py）
 import _selfhost_master as _master
+import _ccsrc
 import selfhost_heap as _sh
 
 ROOT = _bootstrap._R
@@ -132,7 +133,7 @@ def main(argv=None):
         cc_text = fp.read()
     # SPLIT-CC：PG/LT 细块视图分散在 cc/cg/be_obj.c / cc/cg/be_asm.c，结构锁按模块清单拼接。
     cc_struct = cc_text
-    for relp in ("lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_tvo.c", "cg/be_obj.c", "cg/be_float.c", "cg/be_obj_write.c", "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h", "cg/be_cg_state.c", "cg/be_cg_record_emit.c", "cg/be_cg_eval.c", "cg/be_cg_hir.c", "hir/hir_loader.h", "hir/hir_loader.c", "hir/hir_gen.c", "opt/opt_pass.c", "opt/peephole.c", "fe_c/fe_c.c"):
+    for relp in ("lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_tvo.c", "cg/be_obj.c", "cg/be_float.c", "cg/be_obj_write.c", "driver/be_runtime.c", "driver/cc_driver.c", "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h", "cg/be_cg_state.c", "cg/be_cg_record_emit.c", "cg/be_cg_eval.c", "cg/be_cg_hir.c", "hir/hir_loader.h", "hir/hir_loader.c", "hir/hir_gen.c", "opt/opt_pass.c", "opt/peephole.c", "fe_c/fe_c.c"):
         p = os.path.join(os.path.dirname(entry), relp)
         if os.path.isfile(p):
             cc_struct += "\n" + open(p, encoding="utf-8").read()
@@ -141,8 +142,9 @@ def main(argv=None):
           not miss, "; ".join(miss))
 
     variant = _master.variant_from_env()
-    ip = _master.instrument_problems(cc_text, variant)
-    text = _master.instrument_source(cc_text, tree, variant)
+    inst_text = _ccsrc.read_unity(entry)                 # 5-4：main/锚点在 driver 模块，按 unity 视图判
+    ip = _master.instrument_problems(inst_text, variant)
+    text = _master.instrument_source(inst_text, tree, variant)
     eprobs = eager_probe_problems(text, variant)
     check("C master 相位哨兵锚定（variant=%s）：parsed/lowered/compiled 各一次、brk 声明一次；eager 注入口径与理由注释在位" %
           (variant,),
@@ -161,20 +163,20 @@ def main(argv=None):
                 r_bad += 1
                 print("FAIL R %s: %s" % (tag, str(detail)[-300:]))
 
-        mut_anchor = cc_text.replace(_master.PARSE_END_MARK, "", 1)
+        mut_anchor = inst_text.replace(_master.PARSE_END_MARK, "", 1)
         rcheck("删 parsed 锚点 → instrument 必硬失败",
               bool(_master.instrument_problems(mut_anchor, "lazy")))
-        mut_dup = _master.DECL + cc_text.replace(_master.DECL, "", 1)
+        mut_dup = _master.DECL + inst_text.replace(_master.DECL, "", 1)
         rcheck("源码已有 brk 声明 → instrument 必硬失败",
               bool(_master.instrument_problems(mut_dup, "lazy")))
-        mut_eager = cc_text.replace(_master.EAGER_ANCHOR, "", 1)
+        mut_eager = inst_text.replace(_master.EAGER_ANCHOR, "", 1)
         rcheck("删 eager 注入锚点 → eager instrument 必硬失败",
               bool(_master.instrument_problems(mut_eager, "eager")))
-        mt_lazy = _master.instrument_source(cc_text, tree, "lazy")
-        mt_eager = _master.instrument_source(cc_text, tree, "eager")
+        mt_lazy = _master.instrument_source(inst_text, tree, "lazy")
+        mt_eager = _master.instrument_source(inst_text, tree, "eager")
         rcheck("lazy 正样本无 eager 注入 + eager 正样本注入唯一",
-              not _master.instrument_problems(cc_text, "lazy")
-              and not _master.instrument_problems(cc_text, "eager")
+              not _master.instrument_problems(inst_text, "lazy")
+              and not _master.instrument_problems(inst_text, "eager")
               and mt_lazy.count(EAGER_INJECT) == 0 and mt_eager.count(EAGER_INJECT) == 1
               and EAGER_ANCHOR + EAGER_INJECT in mt_eager)
         mut_del = mt_lazy.replace("brk(-1);", "", 1)

@@ -22,7 +22,7 @@ SCAN_CC = ["cc/cc.c", "cc/type.c", "cc/hir.c", "cc/arena.c", "cc/declit.c", "cc/
             "cc/cg/be_obj_write.c", "cc/cg/be_shared.h", "cc/cg/be_cg_types.h",
             "cc/cg/be_link_types.h", "cc/cg/be_standalone.h", "cc/cg/be_cg_state.c", "cc/cg/be_cg_record_emit.c", "cc/cg/be_cg_eval.c", "cc/cg/be_cg_hir.c",
             "cc/hir/hir_loader.h", "cc/hir/hir_loader.c", "cc/hir/hir_gen.c", "cc/opt/opt_pass.c", "cc/opt/peephole.c",
-            "cc/fe_c/fe_c.c"]
+            "cc/fe_c/fe_c.c", "cc/driver/be_runtime.c", "cc/driver/cc_driver.c", "cc/main.c"]
 SCAN_CPP_GLOB = "cpp/c"
 
 # v2 基线（零余量，实测 35/198/175=408；旧 353=31/182/140 是 legacy_strip_source 误匹配遮蔽前的历史基线，
@@ -249,7 +249,7 @@ def main():
     # SPLIT-2c 2c-1 把 be_cg_state.c 纳入 = 52 文件；
     # SPLIT-2c 2c-2 把 be_cg_record_emit.c 纳入 = 53 文件；
     # SPLIT-2c 2c-3 把 be_cg_eval.c 纳入 = 54 文件；
-    # SPLIT-4 把 fe_c.c 纳入 = 60 文件；SPLIT-5 5-1 把 hir_gen.c 纳入 = 61 文件；5-2 把 be_tvo.c 纳入 = 62 文件；5-3 把 be_float.c 纳入 = 63 文件。
+    # SPLIT-4 把 fe_c.c 纳入 = 60 文件；SPLIT-5 5-1 把 hir_gen.c 纳入 = 61 文件；5-2 把 be_tvo.c 纳入 = 62 文件；5-3 把 be_float.c 纳入 = 63 文件；5-4 把 driver 两文件与 main.c 纳入 = 66 文件。
     check("A 扫描面覆盖 cc 二十四单元 + cpp/c/*.c（%d 文件）" % nfiles, nfiles >= 60, nfiles)
 
     doc = open(DOC, encoding="utf-8").read()

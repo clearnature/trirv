@@ -152,15 +152,25 @@ def main(argv=None):
     os.makedirs(srcdir)
     with open(entry, encoding="utf-8") as fp:
         cc_text = fp.read()
-    text = _master.instrument_source(cc_text, tree, "lazy")
-    ip = _master.instrument_problems(cc_text, "lazy")
+    owner, text = _master.instrument_owner(entry, "lazy")
+    owner_raw = open(owner, encoding="utf-8").read()
+    ip = _master.instrument_problems(owner_raw, "lazy")
     check("D master 插桩恰好三哨兵（parsed/lowered/compiled）+ brk 声明一处",
           not ip and text.count("brk(-1);") == 1 and text.count("brk(-2);") == 1
           and text.count("brk(-3);") == 1 and text.count(DECL) == 1,
           ip or (text.count("brk(-1);"), text.count("brk(-2);"), text.count("brk(-3);"), text.count(DECL)))
-    with open(os.path.join(srcdir, "cc.c"), "w", encoding="utf-8") as fp:
-        fp.write(text)
     dep_rel = stage_sources(entry, srcdir)
+    with open(os.path.join(srcdir, "cc.c"), "w", encoding="utf-8") as fp:
+        fp.write(cc_text)
+    if os.path.normpath(owner) == os.path.normpath(entry):
+        with open(os.path.join(srcdir, "cc.c"), "w", encoding="utf-8") as fp:
+            fp.write(text)
+    else:
+        rel_owner = _bc.dep_relpath(owner, entry)
+        dst = os.path.join(srcdir, rel_owner)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        with open(dst, "w", encoding="utf-8") as fp:
+            fp.write(text)
     top = os.path.realpath(srcdir) + os.sep
     check("A 依赖落位不带 ../、全在 scratch 里（%d 个）" % len(dep_rel),
           all(r.split("/")[0] != ".." and os.path.realpath(os.path.join(srcdir, r)).startswith(top) for r in dep_rel),

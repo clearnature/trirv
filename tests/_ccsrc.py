@@ -36,6 +36,8 @@ MODS = (
     "cg/be_obj.c",
     "cg/be_float.c",
     "cg/be_obj_write.c",
+    "driver/be_runtime.c",
+    "driver/cc_driver.c",
     "cg/be_link_types.h",
 )
 EXPAND = set(MODS)

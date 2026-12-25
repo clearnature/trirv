@@ -20,6 +20,7 @@ import sys
 import _bootstrap
 import _build_cache as _bc
 import _selfhost_master as _master
+import _ccsrc
 
 ROOT = _bootstrap._R
 SRC = os.path.join(ROOT, "cc", "cc.c")
@@ -41,7 +42,7 @@ def within_peak(usage, capacity, pct=45.0):
 
 def mutation_checks(rcheck):
     """纯函数变异自证：每个变异必须被抓到。"""
-    src = open(SRC, encoding="utf-8").read()
+    src = _ccsrc.read_unity(SRC)
     rcheck("源码锚点正样本：lazy/eager instrument 均零问题",
            not _master.instrument_problems(src, "lazy")
            and not _master.instrument_problems(src, "eager"))
@@ -165,7 +166,7 @@ def main(argv=None):
         print("S2.1 master 锁 red 自证：%d PASS / %d FAIL" % (rok, rbad))
         return 0 if rbad == 0 else 1
 
-    src = open(SRC, encoding="utf-8").read()
+    src = _ccsrc.read_unity(SRC)
     check("C master 锚点正样本（lazy/eager）+ 三哨兵 + eager 理由注释",
           not _master.instrument_problems(src, "lazy")
           and not _master.instrument_problems(src, "eager")

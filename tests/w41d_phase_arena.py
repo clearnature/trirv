@@ -54,6 +54,8 @@ CC_MODS = (os.path.join(ROOT, "cc", "lex", "lex_pp.c"),
            os.path.join(ROOT, "cc", "cg", "be_obj.c"),
            os.path.join(ROOT, "cc", "cg", "be_float.c"),
            os.path.join(ROOT, "cc", "cg", "be_obj_write.c"),
+           os.path.join(ROOT, "cc", "driver", "be_runtime.c"),
+           os.path.join(ROOT, "cc", "driver", "cc_driver.c"),
            os.path.join(ROOT, "cc", "cg", "be_shared.h"),
            os.path.join(ROOT, "cc", "cg", "be_cg_types.h"),
            os.path.join(ROOT, "cc", "cg", "be_link_types.h"),
@@ -97,7 +99,7 @@ def body(s, name):
 def struct_checks(emit, cc_path, arena_path=None):
     base = os.path.dirname(cc_path)
     s = rd(cc_path).decode("utf-8")
-    for relp in ("lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_tvo.c", "cg/be_obj.c", "cg/be_float.c", "cg/be_obj_write.c", "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h", "cg/be_cg_state.c", "cg/be_cg_record_emit.c", "cg/be_cg_eval.c", "cg/be_cg_hir.c", "hir/hir_loader.h", "hir/hir_loader.c", "hir/hir_gen.c", "opt/opt_pass.c", "opt/peephole.c", "fe_c/fe_c.c"):
+    for relp in ("lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_tvo.c", "cg/be_obj.c", "cg/be_float.c", "cg/be_obj_write.c", "driver/be_runtime.c", "driver/cc_driver.c", "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h", "cg/be_cg_state.c", "cg/be_cg_record_emit.c", "cg/be_cg_eval.c", "cg/be_cg_hir.c", "hir/hir_loader.h", "hir/hir_loader.c", "hir/hir_gen.c", "opt/opt_pass.c", "opt/peephole.c", "fe_c/fe_c.c"):
         q = os.path.join(base, relp)
         if os.path.isfile(q):
             s += "\n" + rd(q).decode("utf-8")
@@ -109,14 +111,14 @@ def struct_checks(emit, cc_path, arena_path=None):
     emit("A P_LABEL：static Arena PA_LABEL 恰一次，lt_at 按 LT_SLOTS 逐块 arena_alloc 且带 LT_MAXC 硬上限",
          once("static Arena PA_LABEL;") and once("LT_BLK[t][LT_N[t]]=arena_alloc(&PA_LABEL,sizeof(Label)*LT_SLOTS);")
          and "c>=LT_MAXC" in body(s, "lt_at") and "malloc(" not in body(s, "lt_at"))
-    i_asm = s.find("prog=assemble_all(&n);")
-    i_rel = s.find("reloc_resolve(1);", i_asm)
-    i_rst = s.find("arena_reset(&PA_LABEL);")
-    i_wr = s.find("int rc=write_trv2(argv[2],prog,n);")
-    i_main = s.find("int main(int argc,char**argv){")
+    mb = body(s, "main")
+    i_asm = mb.find("prog=assemble_all(&n);")
+    i_rel = mb.find("reloc_resolve(1);", i_asm)
+    i_rst = mb.find("arena_reset(&PA_LABEL);")
+    i_wr = mb.find("int rc=write_trv2(argv[2],prog,n);")
     emit("A P_LABEL reset 点：恰一次，在 main 内、reloc_resolve(1) 之后、write_trv2 之前",
-         once("arena_reset(&PA_LABEL);") and 0 <= i_main < i_asm < i_rel < i_rst < i_wr)
-    i_w = s.find("arena_reset(&PA_WRITE);")
+         once("arena_reset(&PA_LABEL);") and bool(mb) and 0 <= i_asm < i_rel < i_rst < i_wr)
+    i_w = mb.find("arena_reset(&PA_WRITE);")
     emit("A P_WRITE_TEMP：chk/stream 从 PA_WRITE 取，stream 不再提前 free，write_trv2 返回后 reset",
          once("static Arena PA_WRITE;") and once("long long *chk=arena_alloc(&PA_WRITE,sizeof(long long)*(size_t)nchk);")
          and once("unsigned char *stream=arena_alloc(&PA_WRITE,32768);") and "free(stream);" not in s
@@ -263,7 +265,7 @@ MUTS = [
     dict(tag="① lt_at 退回 malloc（绕过 P_LABEL 池）", sec="A", file="cc/cg/be_asm.c",
          subs=[("LT_BLK[t][LT_N[t]]=arena_alloc(&PA_LABEL,sizeof(Label)*LT_SLOTS);",
                 "LT_BLK[t][LT_N[t]]=malloc(sizeof(Label)*LT_SLOTS);")]),
-    dict(tag="② P_LABEL reset 挪到 reloc_resolve(1) 之前（use-after-reset：毒化下必红）", sec="B",
+    dict(tag="② P_LABEL reset 挪到 reloc_resolve(1) 之前（use-after-reset：毒化下必红）", sec="B", file="cc/driver/cc_driver.c",
          subs=[(REL + RST, RST + "\n" + REL + "        ;")]),
     # ③/④ 是结构段变异（只跑 A）。P_WRITE_TEMP 没有可被 B 段抓到的行为变异：2026-12-24 实测
     # 「stream 块 65,536→4,096 而刷新阈值不变」在 VM 上抓不到——越界写落在 arena 块的余量与其后的空闲堆里，

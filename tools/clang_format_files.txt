@@ -31,3 +31,6 @@ cc/hir/hir_gen.c
 cc/opt/opt_pass.c
 cc/opt/peephole.c
 cc/fe_c/fe_c.c
+cc/driver/be_runtime.c
+cc/driver/cc_driver.c
+cc/main.c
