@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""W2.2-S19 AGGINIT 三列红锁（36 个 solo 真 AGGINIT，RFC 边界内复用既有 HIR 节点）。
+"""W2.2-S19 AGGINIT 三列红锁（30 个 solo 真 AGGINIT，RFC 边界内复用既有 HIR 节点；原 36 中 6 个 legacy cpp_lower 函数随 G3 T1.2 退役）。
 
 目标面（S19-0/1 只读核对通过，2026-12-23）：
-  · 36 个 solo 函数：聚合体拷贝赋值（RHS N_INDEX/N_DEREF）+ 聚合体声明拷贝（N_DEREF/N_INDEX）
+  · 30 个 solo 函数（原 36；6 个 legacy cpp_lower 目标退役，HIR 形态覆盖未缩水）：聚合体拷贝赋值（RHS N_INDEX/N_DEREF）+ 聚合体声明拷贝（N_DEREF/N_INDEX）
     + 声明初始化列表浮点→_Bool + 聚壳三目声明。0 新节点（H_S_COPY / H_S_STORE / H_FRAME /
     H_INDEX / H_BIN -1 / H_CONV 既有形态），不触发 RFC-M4-07。
   · 4 类形态矩阵（宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN=1）：
@@ -10,7 +10,7 @@
       B 聚合体声明拷贝（下标 / 解引用）2 格
       C 初始化列表浮点→_Bool（0.5 / -0.0）2 格
       D 聚合体三目声明（then / else）2 格
-  · 目标文件 HIRFN 钉：36 个目标函数（清单见 TARGET_FNS；cc/cc.c 单编译约 35s，故该文件只测
+  · 目标文件 HIRFN 钉：30 个目标函数（清单见 TARGET_FNS；cc/cc.c 单编译约 35s，故该文件只测
     mode1 的 HIRFN 钉——两轨字节恒等由 G-HIR-DUALTRACK 全表门禁覆盖）。
   · 拒绝钉：90_reject_complex.c（`_Complex` 边界；W4.1d A1 起改为显式拒绝）两轨都必须非零退出、
     诊断含 `UNSUPPORTED: _Complex`、不产出产物——原 HIRFN=0 排除钉随之改写；5 个复合字面量函数
@@ -20,9 +20,9 @@
 判据：
   A 语义：形态矩阵两轨 .trv 逐字节相同，VM 退出码 = 宿主 clang = 手算期望；非 cc.c 目标文件
     两轨 .trv 逐字节相同。
-  B 准入防真空：36 个目标函数 HIRFN=1；`_Complex` 边界文件两轨显式拒绝。
+  B 准入防真空：30 个目标函数 HIRFN=1；`_Complex` 边界文件两轨显式拒绝。
 
-改前必红：基线 36 个目标函数全是 HIRFN=0，B 段必红（形态矩阵 A 段仍应全绿，证锁不是靠错误
+改前必红：基线 30 个目标函数全是 HIRFN=0，B 段必红（形态矩阵 A 段仍应全绿，证锁不是靠错误
 期望或旧路径差异造成假红）。--red 变异体证明锁能抓住回退/错编。
 用法：python3 tests/hir_agginit.py [--red]
 """
@@ -37,8 +37,9 @@ ROOT = _bootstrap._R
 PINC = ["-I", "cpp/c/port", "-I", "cc"]
 CPPINC = PINC + ["-I", "cpp/c"]
 
-# 36 个 solo 真 AGGINIT 目标（S19-1 逐函数确认无设计性回退）。
-# (文件, [目标函数名...]) —— 36 个目标全在 B 段逐名钉 HIRFN=1。
+# 30 个 solo 真 AGGINIT 目标（S19-1 逐函数确认无设计性回退；G3 T1.2 起 6 个 legacy
+# cpp_lower 目标退役——它们不是 HIR 路径函数，删文件前先把源文件引用移出测试）。
+# (文件, [目标函数名...]) —— 30 个目标全在 B 段逐名钉 HIRFN=1。
 TARGET_FNS = {
     "cc/cc.c": [
         "type_struct", "type_struct_complete", "type_qualified", "pp_undef",
@@ -52,9 +53,6 @@ TARGET_FNS = {
         "t_m1_memptr", "t_m1_class", "t_arena_ctx",
     ],
     "cpp/c/cpp_ast.c": ["ast_deep_copy"],
-    "cpp/c/cpp_lower_eh_stmt.c": ["eh_try", "l_eh_stmt"],
-    "cpp/c/cpp_lower_stmt.c": ["l_body_scope", "l_stmt", "l_stmt1"],
-    "cpp/c/cpp_lower_switch.c": ["l_switch_stmt"],
     "cpp/c/cpp_parser_class.c": ["p_class_body"],
     "cpp/c/cpp_sema_build.c": ["link_wrap"],
     "cpp/c/cpp_sema_clcheck.c": ["wrap_append"],
@@ -278,4 +276,4 @@ def red(d, emit):
 
 
 if __name__ == "__main__":
-    raise SystemExit(run_suite("W2.2-S19 AGGINIT 三列红锁（36 solo）", run_all, red))
+    raise SystemExit(run_suite("W2.2-S19 AGGINIT 三列红锁（30 solo；6 legacy 退役）", run_all, red))
