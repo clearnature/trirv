@@ -326,8 +326,11 @@ def make_variant(name, with_port):
     entry0 = os.path.join(ROOT, "cc", "cc.c")
     os.makedirs(os.path.join(root, "cc"))
     for p in bc.unity_deps(entry0):
-        if os.path.normpath(os.path.dirname(p)) == os.path.normpath(os.path.join(ROOT, "cc")):
-            shutil.copyfile(p, os.path.join(root, "cc", os.path.basename(p)))
+        rel = os.path.relpath(p, os.path.dirname(entry0))
+        if not rel.startswith(os.pardir + os.sep):
+            dst = os.path.join(root, "cc", rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copyfile(p, dst)
     if with_port:
         for rel in ("cpp/c/port_host/stdckdint.h", "cpp/c/port/stdckdint.h"):
             dst = os.path.join(root, rel)
@@ -399,7 +402,7 @@ def check_survey(tag, src_root, marker):
 
 
 def check_phase(tag, entry, out_dir):
-    """C4：heap_phase_probe.stage_deps——入口目录的 unity 依赖按文件名平铺抄入，一个不少、一个不出 out_dir。"""
+    """C4：heap_phase_probe.stage_deps——unity 依赖按相对路径落位（保留 cc/lex、cc/cg 子目录），不漏不逃。"""
     if not hasattr(hp, "stage_deps"):
         return check(tag, False, "heap_phase_probe 没有 stage_deps（落位逻辑还在 main() 里，无法单独验证）")
     shutil.rmtree(out_dir, ignore_errors=True)
@@ -409,9 +412,11 @@ def check_phase(tag, entry, out_dir):
             names = hp.stage_deps(entry, out_dir)
     except Escape as e:
         return check(tag, False, "写守卫拦下：%s" % e)
-    want = sorted(os.path.basename(p) for p in bc.unity_deps(entry)
-                  if os.path.normpath(os.path.dirname(p)) == os.path.normpath(os.path.dirname(entry)))
-    good = sorted(names) == want and all(os.path.isfile(os.path.join(out_dir, n)) for n in want)
+    want = sorted(bc.dep_relpath(p, entry) for p in bc.unity_deps(entry)
+                  if os.path.normpath(p) != os.path.normpath(entry))
+    good = sorted(names) == want and all(
+        os.path.isfile(os.path.join(out_dir, n)) and not n.startswith("../") and not os.path.isabs(n)
+        for n in want)
     return check(tag, good, "" if good else (sorted(names), want))
 
 
@@ -456,7 +461,7 @@ def run_staging():
         check_survey("C3 hir_fallback_survey.stage：自带转发头的变体，抄进来的是变体自己那一份",
                      tree_of(v_full), True)
 
-        check_phase("C4 heap_phase_probe.stage_deps：入口目录的 unity 依赖平铺抄入，不漏不逃",
+        check_phase("C4 heap_phase_probe.stage_deps：unity 依赖按相对路径落位（保留子目录），不漏不逃",
                     v_bare, os.path.join(WORK, "ph"))
     finally:
         sv.SCRATCH = keep_scratch

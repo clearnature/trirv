@@ -27,7 +27,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests"))
 import _bootstrap  # noqa: E402
-from _build_cache import build_host_cc, unity_deps  # noqa: E402
+from _build_cache import build_host_cc, unity_deps, dep_relpath  # noqa: E402
 
 ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
@@ -116,15 +116,18 @@ def run(cmd, timeout=1200):
 
 
 def stage_deps(entry, out_dir):
-    """把入口所在目录的 unity 依赖（cc.c 与它引号 include 的 .c/.h）按文件名平铺抄进 out_dir，返回文件名表。
-    只抄入口目录里的：转发头不抄，两次编译都经 -I cpp/c/port 取仓库的实现头。
-    按「相对仓库根以 cc/ 开头」筛选是修前写法——变体树嵌在仓库 tmp/ 下时依赖一个都抄不到。"""
+    """把 unity 依赖按相对路径落位到 out_dir，保留 cc/lex、cc/cg 等子目录层级，返回相对路径表。
+    子目录模块（如 lex/lex_pp.c）里的引号 include（ctx.h 等）靠编译命令的 -I <out_dir> 解析；
+    只拷入口目录的平铺写法在 SPLIT-1b 后会让子目录文件找不到（2026-12-25 实测）。"""
     names = []
-    here = os.path.normpath(os.path.dirname(entry))
     for p in unity_deps(entry):
-        if os.path.normpath(os.path.dirname(p)) == here:
-            shutil.copyfile(p, os.path.join(out_dir, os.path.basename(p)))
-            names.append(os.path.basename(p))
+        if os.path.normpath(p) == os.path.normpath(entry):
+            continue
+        rel = dep_relpath(p, entry)
+        dst = os.path.join(out_dir, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(p, dst)
+        names.append(rel)
     return names
 
 
@@ -202,7 +205,7 @@ def main():
         libs += ["-l", trvo]
     stage = os.path.relpath(os.path.join(d, "stage.trv"), ROOT)
     r = run([cc, os.path.relpath(os.path.join(comp_dir, "cc.c"), ROOT), stage,
-             "-I", "cpp/c/port"] + libs)
+             "-I", "cpp/c/port", "-I", os.path.relpath(comp_dir, ROOT)] + libs)
     if r.returncode:
         raise SystemExit("build stage failed: %s" % r.stderr[-500:])
     out = os.path.relpath(os.path.join(d, "out.trv"), ROOT)
@@ -241,13 +244,17 @@ def main():
     # 同一站点归并：kind + 源文件 + 原始行号（scratch 主文件的行号要减去插入块）
     sites = {}
     for b in bigs:
-        base = os.path.basename(b["file"])
-        if base == "cc.c" and os.path.dirname(b["file"]) != "cc":
+        raw_file = b["file"]
+        abs_file = raw_file if os.path.isabs(raw_file) else os.path.join(ROOT, raw_file)
+        rel_comp = os.path.relpath(abs_file, comp_dir)
+        base = os.path.basename(raw_file)
+        if rel_comp == "cc.c":
             ln = b["line"] - shift
             path = entry
         else:
             ln = b["line"]
-            path = os.path.join(os.path.dirname(entry), base)
+            cand = os.path.join(os.path.dirname(entry), rel_comp)
+            path = cand if os.path.isfile(cand) else os.path.join(ROOT, rel_comp)
         key = (b["kind"], base, ln)
         s = sites.setdefault(key, dict(n=0, req_min=b["req"], req_max=0, grew_n=0, grew_sum=0,
                                        margin_min=None, path=path, first=len(sites)))

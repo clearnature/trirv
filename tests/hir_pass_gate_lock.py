@@ -62,7 +62,7 @@ def build_mutated(mut_src, dirname):
         fp.write(mut_src)
     exe = os.path.join(d, "trirv_cc_bad")
     cmd = [HOSTCC, "-std=gnu11", "-O2"] + list(HOST_STDCKDINT_INC) + [
-        "-o", exe, os.path.join(ccdir, "cc.c")]
+        "-I", ccdir, "-o", exe, os.path.join(ccdir, "cc.c")]
     r = run(cmd)
     if r.returncode != 0:
         return None, r.stderr[-500:]

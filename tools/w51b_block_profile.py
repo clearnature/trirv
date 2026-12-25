@@ -18,7 +18,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests"))
 import _bootstrap
-from _build_cache import build_host_cc, unity_deps
+from _build_cache import build_host_cc, unity_deps, dep_relpath
 import selfhost_heap as _sh
 
 ROOT = _bootstrap._R
@@ -53,12 +53,15 @@ static int ph_file_id(const char*fl){
     if(b[0]=='h'&&b[1]=='i') return 3;
     if(b[0]=='d'&&b[1]=='e') return 4;
     if(b[0]=='w'&&b[1]=='i') return 5;
-    return 6;
+    if(b[0]=='l'&&b[1]=='e') return 6;    /* lex/lex_pp.c */
+    if(b[0]=='b'&&b[1]=='e') return 7;    /* cg/be_asm_obj.c */
+    if(b[0]=='c'&&b[1]=='t') return 8;    /* ctx.c */
+    return 9;
 }
-static int ph_mk_tag(int ln,const char*fl){ return ln*8+ph_file_id(fl); }
+static int ph_mk_tag(int ln,const char*fl){ return ln*16+ph_file_id(fl); }
 static void ph_add_site(int tag,int total){
     int i;
-    if(tag<8||tag>300000){ ph_un_cnt++; ph_un_bytes+=total; return; }
+    if(tag<16||tag>800000){ ph_un_cnt++; ph_un_bytes+=total; return; }
     for(i=0;i<ph_s_n;i++){
         if(ph_s_tag[i]==tag){ ph_s_cnt[i]++; ph_s_bytes[i]+=total; if(total>ph_s_max[i])ph_s_max[i]=total; return; }
     }
@@ -178,12 +181,16 @@ def main():
     for x in (comp_dir, in_dir):
         shutil.rmtree(x, ignore_errors=True); os.makedirs(x)
     def stage_deps(out_dir):
-        here = os.path.normpath(os.path.dirname(entry))
+        """按相对路径落位 unity 依赖（保留 cc/lex、cc/cg 子目录）；入口由调用方单独写入。"""
         names = []
         for p in unity_deps(entry):
-            if os.path.normpath(os.path.dirname(p)) == here:
-                shutil.copyfile(p, os.path.join(out_dir, os.path.basename(p)))
-                names.append(os.path.basename(p))
+            if os.path.normpath(p) == os.path.normpath(entry):
+                continue
+            rel = dep_relpath(p, entry)
+            dst = os.path.join(out_dir, rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copyfile(p, dst)
+            names.append(rel)
         return names
     stage_deps(comp_dir); stage_deps(in_dir)
     text = open(entry, encoding="utf-8").read()
@@ -207,7 +214,8 @@ def main():
             raise SystemExit("lib %s failed: %s" % (name, r.stderr[-300:]))
         libs += ["-l", trvo]
     stage = os.path.relpath(os.path.join(d, "stage.trv"), ROOT)
-    r = run([cc, os.path.relpath(os.path.join(comp_dir, "cc.c"), ROOT), stage, "-I", "cpp/c/port"] + libs)
+    r = run([cc, os.path.relpath(os.path.join(comp_dir, "cc.c"), ROOT), stage,
+             "-I", "cpp/c/port", "-I", os.path.relpath(comp_dir, ROOT)] + libs)
     if r.returncode:
         raise SystemExit("build stage failed: %s" % r.stderr[-800:])
     out = os.path.relpath(os.path.join(d, "out.trv"), ROOT)
@@ -235,8 +243,10 @@ def main():
     print("SUMMARY", summ)
     rows = []
     for s in sorted(sites, key=lambda x: -x["bytes"]):
-        tag = s["tag"]; fid = tag % 8; ln = tag // 8
-        base_file = "cc.c" if fid == 0 else {1: "type.c", 2: "arena.c", 3: "hir.c", 4: "declit.c", 5: "wide.h"}.get(fid)
+        tag = s["tag"]; fid = tag % 16; ln = tag // 16
+        base_file = "cc.c" if fid == 0 else {
+            1: "type.c", 2: "arena.c", 3: "hir.c", 4: "declit.c", 5: "wide.h",
+            6: "lex/lex_pp.c", 7: "cg/be_asm_obj.c", 8: "ctx.c"}.get(fid)
         if fid == 0:
             orig = ln - shift
             path = entry

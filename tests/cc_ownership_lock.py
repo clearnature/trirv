@@ -330,7 +330,12 @@ def o1b_report(cc, docs_texts, gate_text, runner_text):
 
 
 def main():
-    cc = open(CC_SRC, encoding="utf-8").read()
+    # SPLIT-CC：词法段已迁到 cc/lex/lex_pp.c，所有权形态按模块清单拼接核对。
+    srcs = [CC_SRC, os.path.join(ROOT, "cc", "lex", "lex_pp.c")]
+    cgdir = os.path.join(ROOT, "cc", "cg")
+    if os.path.isdir(cgdir):
+        srcs += [os.path.join(cgdir, n) for n in sorted(os.listdir(cgdir)) if n.endswith(".c")]
+    cc = "\n".join(open(p, encoding="utf-8").read() for p in srcs if os.path.isfile(p))
     doc = open(DOC_SRC, encoding="utf-8").read()
     hdr_texts = [open(p, encoding="utf-8").read() for p in HDRS if os.path.exists(p)]
     gate = open(os.path.join(ROOT, "tools", "gate_fast.sh"), encoding="utf-8").read()
