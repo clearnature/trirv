@@ -1,8 +1,8 @@
 # W5.3 RFC：SPLIT-CC 六模块拆分首片（草案，docs-only）
 
-状态：**已批准（2026-12-25 用户「批准继续」）；SPLIT-1a 依赖盘点与 ctx 前置片已落
-（`docs/arch/split-cc-lex-pp-boundary.md`、`docs/arch/split-cc-ctx-slice.md`；`cc/cc.c` 22,507 行）；
-SPLIT-1b lex/pp 实施预检被 `unsafe_block_lock` 扫描器/BASE-A2 口径阻塞（见边界页 §六，试验已回滚、待裁决）** ｜ 提交：2026-12-25 ｜
+状态：**已批准（2026-12-25 用户「批准继续」）；SPLIT-1a 依赖盘点、ctx 前置片（`bec9aff`）与
+SPLIT-1b lex/pp 迁移（`cc/lex/lex_pp.c`；见 `docs/arch/split-cc-lex-pp-result.md`）已完成；
+扫描器 v2/BASE-A2 重锚见 Commit 1 `4b13371`；SPLIT-2 待做** ｜ 提交：2026-12-25 ｜
 来源线：M5 / W5.3（`cc` 自举编译器） ｜
 相关：[架构蓝图 §2/§5](../arch/architecture-blueprint-2026-12-24.md)、
 [`w53-t14-trirv-cxx-splitcc.md`](../arch/w53-t14-trirv-cxx-splitcc.md) §二、
@@ -47,7 +47,7 @@ T1.4 后 C++ 前端已是单轨 HIR；T5 冷缓存并发全量在 `81d7c11` 实�
 |---|---|---|
 | **SPLIT-0（本 RFC）** | 冻结模块目标、约束、验收门；不改代码 | **已批准**（2026-12-25）；本页 |
 | **SPLIT-1a（只读）** | 盘点 `cc/cc.c` 的 lex/pp 段依赖闭包：状态变量、跨段函数、黄金/测试锚点；产出边界表（≤150 行） | **已完成**：[`split-cc-lex-pp-boundary.md`](../arch/split-cc-lex-pp-boundary.md)（1,559 行/78 函数头；跨段 4 符号组） |
-| **SPLIT-1b（lex/pp）** | 按盘点表把 lexer/pp 段迁入 `cc/lex/`（unity include 保持 guest 单 TU；状态经最小头暴露、每文件可独立 lint） | **待实施**；`diffid` 0（对象/链接/ASan）；L3 固定点；`std_lock`；`unsafe_block_lock` 不升；heap <33%；C2 ≤70e9 且 ≤1.25×；`DIAG_ASM rounds` 6 或解释；golden 重冻清单 |
+| **SPLIT-1b（lex/pp）** | 按盘点表把 lexer/pp 段迁入 `cc/lex/`（unity include 保持 guest 单 TU；状态经最小头暴露、每文件可独立 lint） | **已实现并定向验收**（[`split-cc-lex-pp-result.md`](../arch/split-cc-lex-pp-result.md)：cc.c 20,955 行 / lex_pp.c 1,589 行；diffid rc0、L3 PASS、std_lock 226/0、unsafe 408、heap 28.4097%、golden 仅 cc.c src 变；C2/全量留里程碑） |
 | **SPLIT-1-pre（ctx）** | 抽 `CompileCtx`/`CX`/`cx_errorf`/`err_gate` 到 `cc/ctx.{c,h}`（lex/pp 独立 lint 的前置） | **已实现并定向验收**：[`split-cc-ctx-slice.md`](../arch/split-cc-ctx-slice.md)（diffid 0、L3 PASS、std_lock 222/0、unsafe 31/0、heap 14,258,079=28.3652%、golden 106 条；C2 未跑） |
 | **SPLIT-2** | `be_trirv`（记录/汇编/发射/TRV writer 段）按同法迁出 | 同上 |
 | **SPLIT-3** | `hir` / `opt` 接口边界（`--hir` 装载与空 pass 链；不改 HIR 格式/校验语义） | 同上 + `hir_dual`/`cpp_ir_dual` |

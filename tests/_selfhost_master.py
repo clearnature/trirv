@@ -280,7 +280,8 @@ def get_master(variant="lazy", src_root=None):
         src_path = os.path.join(srcdir, "cc.c")
         open(src_path, "w", encoding="utf-8").write(instr_text)
         stage_instr = os.path.join(d, "stage_instr.trv")
-        r = run([cc, rel(src_path), rel(stage_instr), "-I", "cpp/c/port"] + lib_args, timeout=300)
+        r = run([cc, rel(src_path), rel(stage_instr), "-I", "cpp/c/port",
+             "-I", rel(srcdir)] + lib_args, timeout=300)
         if r.returncode != 0 or not os.path.exists(stage_instr):
             raise RuntimeError("master stage_instr 构建失败: %s" % r.stderr[-200:])
         out = os.path.join(d, "out.trv")

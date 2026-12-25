@@ -1650,11 +1650,13 @@ int main(int argc, char **argv){
     tmp_cc = os.path.join(tmp, "cc")
     for rel in ("cc.c", "type.c", "type.h", "arena.c", "arena.h",
                 "hir.c", "wide.h", "libc.c", "guest_math.c", "cc.py", "notes.md",
-                "ctx/trirv_ctx.c", "hir/pass_layout.c", "tools/trirv_tool.c", "cc/__pycache__/x.c"):
+                "ctx/trirv_ctx.c", "hir/pass_layout.c", "lex/lex_pp.c",
+                "tools/trirv_tool.c", "cc/__pycache__/x.c"):
         p = os.path.join(tmp_cc, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         open(p, "w").close()
-    must = {"arena.c", "arena.h", "hir.c", "wide.h", "ctx/trirv_ctx.c", "hir/pass_layout.c"}
+    must = {"arena.c", "arena.h", "hir.c", "wide.h", "ctx/trirv_ctx.c", "hir/pass_layout.c",
+            "lex/lex_pp.c"}
     must_not = {"libc.c", "guest_math.c", "cc.py", "notes.md",
                 "tools/trirv_tool.c", "cc/__pycache__/x.c"}
     found = set(compiler_sources(tmp_cc))
@@ -1895,7 +1897,14 @@ int main(int argc, char **argv){
 
     # ---------- L. 类型字符串单调棘轮（ADR-48，M2-3）----------
     with open(os.path.join(ROOT, "cc", "cc.c"), encoding="utf-8") as fp:
-        cc_text = fp.read()
+        cc_src_text = fp.read()
+    # SPLIT-CC SPLIT-1b：L 段代码面按模块清单拼接（cc/cc.c + cc/lex/lex_pp.c；口径不因搬迁漂移）；
+    # 账本源码指纹仍贴 cc/cc.c 本体（src_sha16），不把被包含模块混进单文件指纹。
+    _cc_lex = os.path.join(ROOT, "cc", "lex", "lex_pp.c")
+    cc_text = cc_src_text
+    if os.path.isfile(_cc_lex):
+        with open(_cc_lex, encoding="utf-8") as fp:
+            cc_text += "\n" + fp.read()
     cc_code = blank_directives(strip_c(cc_text))
     raw_lines = cc_text.split("\n")
     _line_eq = len(raw_lines) == len(cc_code.split("\n"))
@@ -2032,7 +2041,7 @@ int main(int argc, char **argv){
                                   [("fl_b", FUNC_LEN_CAP + 1)], FUNC_LEN_CAP))
 
     # ---------- L3. 进度账本（2026-12-07 用户批准）----------
-    src_sha16 = hashlib.sha256(cc_text.encode("utf-8")).hexdigest()[:16]
+    src_sha16 = hashlib.sha256(cc_src_text.encode("utf-8")).hexdigest()[:16]
     led, lerr = None, ""
     try:
         with open(LEDGER_PATH, encoding="utf-8") as fp:

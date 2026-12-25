@@ -36,6 +36,12 @@ ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm/bin/trirv_vm")
 MARK = "TRV-TEMP-FLOAT-GUARD"
 MUSL_TRI = os.path.join(ROOT, "libc-musl", "musl")
+CC_LEX_SRC = os.path.join(ROOT, "cc", "lex", "lex_pp.c")
+
+
+def cc_source_paths():
+    """SPLIT-CC SPLIT-1b：编译器源码锚点按模块清单（cc/cc.c + cc/lex/lex_pp.c）扫描。"""
+    return [p for p in (CCSRC, CC_LEX_SRC) if os.path.isfile(p)]
 
 # (标签, 源码, VM 期望退出码)
 POS_INT = [
@@ -435,19 +441,29 @@ def run_reject(cc, d, src, needle, i):
 
 
 def build_mutant(d, tag, repls):
-    """从 cc/cc.c 的临时副本构建变异编译器。每个 (正则, 替换) 必须恰好命中 1 处——锚点失效时
-    报失败而不是静默跳过（逼着本套件随源码演进）。"""
-    with open(CCSRC) as f:
-        src = f.read()
+    """从模块源码清单（cc/cc.c + cc/lex/lex_pp.c）的临时副本构建变异编译器。每个 (正则, 替换)
+    必须在模块清单里恰好命中 1 处——锚点失效时报失败而不是静默跳过（逼着本套件随源码演进）。"""
+    paths = cc_source_paths()
+    srcs = {p: open(p).read() for p in paths}
     for pat, rep in repls:
-        src, n = re.subn(pat, rep, src, flags=re.S)
-        if n != 1:
-            check("D 变异 %s 锚点唯一命中" % tag, False, "正则 %r 命中 %d 处（应为 1）" % (pat, n))
+        hits = []
+        for p in paths:
+            s2, n = re.subn(pat, rep, srcs[p], flags=re.S)
+            if n:
+                hits.append((p, s2, n))
+        total = sum(n for _, _, n in hits)
+        if total != 1:
+            check("D 变异 %s 锚点唯一命中" % tag, False, "正则 %r 命中 %d 处（应为 1）" % (pat, total))
             return None
-    mf = os.path.join(d, "fg_mut_%s.c" % tag)
+        srcs[hits[0][0]] = hits[0][1]
+    md = os.path.join(d, "fg_mut_%s_src" % tag)
+    os.makedirs(os.path.join(md, "lex"), exist_ok=True)
+    for p, src in srcs.items():
+        dst = os.path.join(md, "cc.c") if p == CCSRC else os.path.join(md, "lex", "lex_pp.c")
+        with open(dst, "w") as f:
+            f.write(src)
+    mf = os.path.join(md, "cc.c")
     exe = os.path.join(d, "fg_mut_%s" % tag)
-    with open(mf, "w") as f:
-        f.write(src)
     r = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", "cc"] + HOST_STDCKDINT_INC + ["-o", exe, mf],
                        cwd=ROOT, capture_output=True, text=True, timeout=300)
     if r.returncode != 0:
@@ -566,15 +582,21 @@ def main():
 
     # D4 标记齐全：编译器里每个拦截点（float_guard 调用）与放行分支附近都带 TRV-TEMP-FLOAT-GUARD；
     #    guest libc 的浮点接口单元（代码段出现 double 的）逐个文件带标记。
-    with open(CCSRC) as f:
-        lines = f.read().split("\n")
-    sites = [i for i, l in enumerate(lines) if "float_guard(" in l]
-    unmarked = [i + 1 for i in sites if not any(MARK in lines[j] for j in range(max(0, i - 12), i + 1))]
-    # 放行分支（M2-3b C1 起按构造给类型）：独立的 double / float 那一支，与 long double 那一支
-    allow = [i for i, l in enumerate(lines)
-             if 't=type_basic(CX.types,!strcmp(kw,"double")?TY_DOUBLE:TY_FLOAT);' in l
-             or 't=type_basic(CX.types,TY_LDOUBLE);' in l]
-    allow_unmarked = [i + 1 for i in allow if not any(MARK in lines[j] for j in range(max(0, i - 4), i + 2))]
+    sites, unmarked, allow, allow_unmarked = [], [], [], []
+    for path in cc_source_paths():
+        lines = open(path).read().split("\n")
+        tag = os.path.relpath(path, ROOT)
+        s0 = [i for i, l in enumerate(lines) if "float_guard(" in l]
+        sites += [(tag, i) for i in s0]
+        unmarked += ["%s:%d" % (tag, i + 1) for i in s0
+                     if not any(MARK in lines[j] for j in range(max(0, i - 12), i + 1))]
+        # 放行分支（M2-3b C1 起按构造给类型）：独立的 double / float 那一支，与 long double 那一支
+        a0 = [i for i, l in enumerate(lines)
+              if 't=type_basic(CX.types,!strcmp(kw,"double")?TY_DOUBLE:TY_FLOAT);' in l
+              or 't=type_basic(CX.types,TY_LDOUBLE);' in l]
+        allow += [(tag, i) for i in a0]
+        allow_unmarked += ["%s:%d" % (tag, i + 1) for i in a0
+                           if not any(MARK in lines[j] for j in range(max(0, i - 4), i + 2))]
     # 语义层三个调用点：float_conv（转换）/ float_on（算术、比较、真值…）/ fsem_call（经函数指针的浮点实参）
     # U1-1 契约演进：十进制字面量两处解封，词法层只剩 hex 一处 guard；原题「定义1+字面量2+语义3=6」
     #   变为「定义1+hex字面量1+语义3=5」。语义调用点 3 处（conv/on/arg）仍全在。

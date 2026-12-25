@@ -17,9 +17,9 @@ cd $R || exit 9
 echo "== 源码 sha256 $(shasum -a 256 cc/cc.c | cut -c1-16)，$(wc -l < cc/cc.c | tr -d ' ') 行"
 t0=$(date +%s)
 bad=0
-gcc -std=gnu11 -O2 -I cpp/c/port_host -o $D/cc_$T cc/cc.c || { echo "构建失败"; exit 6; }
+gcc -std=gnu11 -O2 -I cpp/c/port_host -I cc -o $D/cc_$T cc/cc.c || { echo "构建失败"; exit 6; }
 clang -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wno-deprecated-declarations \
-      -I cpp/c/port_host -o $D/cc_${T}_asan cc/cc.c 2> $D/build_${T}_asan.txt || { tail -n 12 $D/build_${T}_asan.txt; exit 5; }
+      -I cpp/c/port_host -I cc -o $D/cc_${T}_asan cc/cc.c 2> $D/build_${T}_asan.txt || { tail -n 12 $D/build_${T}_asan.txt; exit 5; }
 echo "== ① 类型探针"
 for s in cc_type_unit type_coverage; do
   python3 tests/$s.py > $D/${T}_$s.txt 2>&1; rc=$?

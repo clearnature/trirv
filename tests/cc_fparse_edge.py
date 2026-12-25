@@ -36,6 +36,7 @@ from _build_cache import HOSTCC, build_host_cc, unity_deps
 R = _bootstrap._R
 VM = os.path.join(R, "vm/bin/trirv_vm")
 CC_SRC = os.environ.get("TRV_FPARSE_CC_SRC") or os.path.join(R, "cc/cc.c")
+CC_LEX_SRC = os.path.join(os.path.dirname(CC_SRC), "lex", "lex_pp.c")
 KERNEL = os.environ.get("TRV_FPARSE_KERNEL") or os.path.join(R, "cc/declit.c")
 LIBC_SRC = os.environ.get("TRV_FPARSE_LIBC") or os.path.join(R, "libc-musl/musl/strtod.c")
 INC_CC = "declit.c"                              # cc/cc.c 里那行 #include 的文件名
@@ -869,7 +870,10 @@ def mutation_selfcheck(T, C, d):
         mut = text
         for old, new in M["subs"]:
             mut = mut.replace(old, new)
-        s_red = set(sid[:2] for sid, _, ok, _ in audit(dict(T, **{key: mut})) if not ok)
+        audit_src = mut
+        if key == "cc" and os.path.isfile(CC_LEX_SRC):
+            audit_src += "\n" + rd(CC_LEX_SRC)
+        s_red = set(sid[:2] for sid, _, ok, _ in audit(dict(T, **{key: audit_src})) if not ok)
         with open(path(key), "w") as f:
             f.write(mut)
         if key == "libc":                                  # 比产物 .trvo：同一个编译器，只换 libc 源
@@ -916,7 +920,10 @@ def main():
     only = set(next((a[7:] for a in argv if a.startswith("--only=")), "S,W,E,L").split(","))
     d = os.path.dirname(_bootstrap.scratch("fparse_edge", "placeholder"))     # 进程专属草稿目录
     T = dict(cc_path=CC_SRC, kernel_path=KERNEL, libc_path=LIBC_SRC)
-    T.update(cc=rd(CC_SRC), kernel=rd(KERNEL), libc=rd(LIBC_SRC))
+    cc_text = rd(CC_SRC)
+    if os.path.isfile(CC_LEX_SRC):
+        cc_text += "\n" + rd(CC_LEX_SRC)
+    T.update(cc=cc_text, kernel=rd(KERNEL), libc=rd(LIBC_SRC))
     rows = []
 
     def emit(sec, name, ok, detail=""):

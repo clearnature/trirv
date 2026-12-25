@@ -63,6 +63,8 @@
 `cc/arena.c` 0/0/4、`cc/declit.c` 0/0/0、`cc/ctx.c` 0/0/0、`cpp/c/*.c` 7/45/38（=90）；合计 35/198/175=408。
 新增 78 处均为 `legacy_strip_source` 误匹配遮盖的历史存量（非 SPLIT-1b 新债），逐处见
 [`../tech-debt/base-a2-v2-exposure.md`](../tech-debt/base-a2-v2-exposure.md)。
+SPLIT-1b 将 `pp_expand` 等函数迁入 `cc/lex/lex_pp.c` 后，按 `(category, normalized_line, count)`
+对账 362 行清单 diff=0、总数仍 408（见 `split-cc-lex-pp-result.md` §2）；分文件表以迁前快照为准。
 
 ## 三、已登记 unsafe 块（allowlist，基线 12 行；只减不增）
 

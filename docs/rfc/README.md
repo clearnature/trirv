@@ -65,7 +65,7 @@ M3 线收到 RFC 后逐条核对，**全部满足才受理**。任一条不满�
 | 文件 | 主题 | 状态 |
 |---|---|---|
 | [rfc-w41-streaming-memory.md](rfc-w41-streaming-memory.md) | W4.1 合流堆墙与「流式编译」：峰值期大缓冲改细块视图（含量化压测表） | **已评审、已实现并推送**（红锁 `d881811`、实现 `c469d3a`，段 47；峰值 47.10% → 40.87%） |
-| [rfc-w53-split-cc.md](rfc-w53-split-cc.md) | W5.3 SPLIT-CC 六模块拆分首片：现状盘点、单 TU 自举约束、SPLIT-1a 只读依赖盘点 → lex/pp → be_trirv → hir/opt → fe_c/fe_cpp → driver 切片与每片验收门 | **已批准（2026-12-25 用户「批准继续」）；SPLIT-1a 边界盘点与 ctx 前置片已落（见 `arch/split-cc-lex-pp-boundary.md` / `arch/split-cc-ctx-slice.md`）；SPLIT-1b lex/pp 预检被 unsafe 扫描器/BASE-A2 口径阻塞（试验回滚，待裁决）** |
+| [rfc-w53-split-cc.md](rfc-w53-split-cc.md) | W5.3 SPLIT-CC 六模块拆分首片：现状盘点、单 TU 自举约束、SPLIT-1a 只读依赖盘点 → lex/pp → be_trirv → hir/opt → fe_c/fe_cpp → driver 切片与每片验收门 | **已批准（2026-12-25 用户「批准继续」）；SPLIT-1a 边界盘点、ctx 前置片、扫描器 v2 重锚（`4b13371`）与 SPLIT-1b lex/pp（`split-cc-lex-pp-result.md`）已落；SPLIT-2 待做** |
 
 可以预见的头几份（都还没写，写的时候再立编号）：
 

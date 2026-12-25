@@ -79,7 +79,7 @@ def audit(src, counts=None):
 
 def warning_count():
     """用与构建一致的 gnu11 严格档做语法检查，统计告警行（不看错误：错误另有门禁）。"""
-    r = subprocess.run(["cc", "-std=gnu11", "-O1", "-fsyntax-only", CCSRC],
+    r = subprocess.run(["cc", "-std=gnu11", "-O1", "-fsyntax-only", "-I", os.path.join(R, "cc"), CCSRC],
                        cwd=R, capture_output=True, text=True, timeout=180)
     return len([l for l in r.stderr.splitlines() if "warning:" in l])
 

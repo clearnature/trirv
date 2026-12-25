@@ -5,6 +5,7 @@
 cc/hir.h
 cc/ctx.h
 cc/ctx.c
+cc/lex/lex_pp.c
 cpp/c/cpp_ir_emit.c
 cpp/c/cpp_ir.h
 cpp/c/cpp_ir_expr.c

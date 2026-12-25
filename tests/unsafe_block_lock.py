@@ -17,7 +17,8 @@ import _bootstrap
 
 ROOT = _bootstrap._R
 DOC = os.path.join(ROOT, "docs", "arch", "unsafe-surface.md")
-SCAN_CC = ["cc/cc.c", "cc/type.c", "cc/hir.c", "cc/arena.c", "cc/declit.c", "cc/ctx.c"]
+SCAN_CC = ["cc/cc.c", "cc/type.c", "cc/hir.c", "cc/arena.c", "cc/declit.c", "cc/ctx.c",
+            "cc/lex/lex_pp.c"]
 SCAN_CPP_GLOB = "cpp/c"
 
 # v2 基线（零余量，实测 35/198/175=408；旧 353=31/182/140 是 legacy_strip_source 误匹配遮蔽前的历史基线，
@@ -168,6 +169,27 @@ def scan_files():
     return totals, len(files)
 
 
+def scan_paths():
+    cpp_dir = os.path.join(ROOT, SCAN_CPP_GLOB)
+    return list(SCAN_CC) + [os.path.join(SCAN_CPP_GLOB, n) for n in sorted(os.listdir(cpp_dir))
+                            if n.endswith(".c")]
+
+
+def inventory_records():
+    """迁移对账清单：按 (category, normalized_line, count) 聚合；去除路径/行号后比较。"""
+    rec = {}
+    for rel in scan_paths():
+        text = open(os.path.join(ROOT, rel), encoding="utf-8", errors="replace").read()
+        code = strip_source(text)
+        lines = text.splitlines()
+        for k, p in PATTERNS.items():
+            for m in p.finditer(code):
+                line = text.count("\n", 0, m.start()) + 1
+                norm = " ".join(lines[line - 1].split()) if 0 < line <= len(lines) else ""
+                rec[(k, norm)] = rec.get((k, norm), 0) + 1
+    return rec
+
+
 def parse_blocks(doc_text):
     """解析 §三 的登记表：| UB-01 | `file` | `anchor` | status | note |"""
     rows = []
@@ -209,8 +231,8 @@ def main():
     check("A v2 模式类合计 == 基线 %d（实测 %d，零余量）" % (TOTAL_BASELINE, sum(totals.values())),
           sum(totals.values()) == TOTAL_BASELINE, totals)
     # T1.4 删除 12 个 legacy cpp_lower_*.c 后扫描面 = cc 五单元 + 36 个 cpp/c/*.c = 41 文件；
-    # SPLIT-CC Spl-1 把 cc/ctx.c 纳入 = 42 文件（cc 六单元 + 36 cpp/c）。
-    check("A 扫描面覆盖 cc 六单元 + cpp/c/*.c（%d 文件）" % nfiles, nfiles >= 42, nfiles)
+    # SPLIT-CC Spl-1 把 cc/ctx.c 纳入 = 42 文件；SPLIT-1b 把 cc/lex/lex_pp.c 纳入 = 43 文件。
+    check("A 扫描面覆盖 cc 七单元 + cpp/c/*.c（%d 文件）" % nfiles, nfiles >= 43, nfiles)
 
     doc = open(DOC, encoding="utf-8").read()
     rows = parse_blocks(doc)
@@ -257,4 +279,8 @@ def main():
 
 
 if __name__ == "__main__":
+    if "--inventory" in sys.argv:
+        for (k, norm), n in sorted(inventory_records().items()):
+            print("%s\t%d\t%s" % (k, n, norm))
+        sys.exit(0)
     sys.exit(main())

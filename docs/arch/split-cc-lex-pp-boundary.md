@@ -1,6 +1,6 @@
 # SPLIT-CC SPLIT-1a：lex/pp 段只读依赖盘点（2026-12-25）
 
-状态：**只读盘点完成（docs-only；未移动 lex/pp 代码）**。对象：`cc/cc.c` 中 `lex/pp` 段
+状态：**只读盘点完成；SPLIT-1b 已按本表完成（见[`split-cc-lex-pp-result.md`](split-cc-lex-pp-result.md)）；§六保留最初阻塞记录**。对象：`cc/cc.c` 中 `lex/pp` 段
 （当前 `cc/cc.c` **22,507 行**，ctx 前置片抽出后行号）；前置：SPLIT-CC RFC 草案
 [`rfc-w53-split-cc.md`](../rfc/rfc-w53-split-cc.md)。本文只报边界/依赖/风险，不含实现。
 
@@ -80,7 +80,7 @@
 不在本片重命名 `cpp/c`、不改 `cpp_ir_*`、不改 HIR 节点/私有编码/ABI；不重开 legacy C 文本路径；
 不将 `cpp_frontend_core.c` 纳入 `CORE_SOURCES`（另项评估）；不动 M4-1b `cc_host`/Tier 0–2。
 
-## 六、SPLIT-1b 实施预检阻塞（2026-12-25，未提交、已回滚）
+## 六、SPLIT-1b 实施预检阻塞（2026-12-25；已由方案 A + SPLIT-1b 解决，保留记录）
 
 - 按本表试迁 `cc/cc.c:483-2041` → `cc/lex/lex_pp.c`（unity include；补 `-I cc` 到直接编译点；跨段
   符号改 extern）：宿主构建、`diffid`、`w53_driver_*` 等可跑，自编译 stage1 sha 仍为 `064dc0ce…`。

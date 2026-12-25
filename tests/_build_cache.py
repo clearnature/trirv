@@ -340,7 +340,7 @@ def build_host_cc(extra=None, timeout=300):
         base = target[:-len(EXE)] if EXE else target
         tmp = base + f".tmp.{os.getpid()}" + EXE
         cmd = ([HOSTCC, "-std=gnu11", "-O2"] + host_extra(extra) + HOST_STDCKDINT_INC
-               + ["-o", tmp, CCSRC])
+               + ["-I", os.path.join(ROOT, "cc"), "-o", tmp, CCSRC])
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         if r.returncode != 0:
             try:

@@ -157,6 +157,7 @@ def build_base():
     os.makedirs(CACHE, exist_ok=True)
     tmp = exe + ".tmp.%d" % os.getpid()
     r = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", os.path.join(src, "cpp/c/port_host"),
+                        "-I", os.path.join(src, "cc"),
                         "-o", tmp, os.path.join(src, "cc/cc.c")], capture_output=True, text=True, timeout=600)
     if r.returncode:
         sys.exit("diffid: 基线源码 %s 编译失败：%s" % (commit[:7], r.stderr.strip()[-300:]))
@@ -229,7 +230,7 @@ def main():
             print("差分恒等：没跑成——二进制不存在：%s" % p, file=sys.stderr)
             return 2
     self_src = os.environ.get("TRV_DIFFID_SELF") or os.path.join(ROOT, "cc", "cc.c")
-    inputs = [("self", self_src, ["-I", "cpp/c/port"])]
+    inputs = [("self", self_src, ["-I", "cpp/c/port", "-I", "cc"])]
     for pat in ("tests/corpus/*.c", "cpp/c/*.c"):
         for f in sorted(glob.glob(os.path.join(ROOT, pat))):
             # tests/corpus 的白盒语料 `#include "arena.c"` 这类要仓库根与 cc/ 在搜索路径上
