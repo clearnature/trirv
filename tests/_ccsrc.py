@@ -24,7 +24,7 @@ MODS = (
     "cg/be_cg_state.c",
     "cg/be_cg_record_emit.c",
     "cg/be_cg_eval.c",
-    "cg/be_cg_eval.c",
+    "cg/be_cg_hir.c",
     "cg/be_asm.c",
     "cg/be_obj.c",
     "cg/be_obj_write.c",

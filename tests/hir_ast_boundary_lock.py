@@ -16,6 +16,7 @@ import re
 import sys
 
 import _bootstrap
+import _ccsrc
 
 ROOT = _bootstrap._R
 CC = os.path.join(ROOT, "cc", "cc.c")
@@ -158,7 +159,7 @@ def main():
         badn += not bool(cond)
         print(("PASS " if cond else "FAIL ") + tag + (("  " + str(detail)[:300]) if detail and not cond else ""))
 
-    text = open(CC, encoding="utf-8").read()
+    text = _ccsrc.read_unity(CC)
     bad, seen, protos = scan(text)
     check("A HIR 边界允许表：30 函数/42 次、6 原型、逐条理由注释", not bad, bad)
     check("B 实测边界计数 ≤ 基线（函数 %d/%d，Node* %d/%d，原型 %d/%d）"

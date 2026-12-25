@@ -22,3 +22,4 @@ cc/cg/be_standalone.h
 cc/cg/be_cg_state.c
 cc/cg/be_cg_record_emit.c
 cc/cg/be_cg_eval.c
+cc/cg/be_cg_hir.c

@@ -1,6 +1,6 @@
 # SPLIT-CC SPLIT-2c 只读设计：`be_codegen` 分片与共享声明头（2026-12-25）
 
-状态：**SPLIT-2c 实施中：2c-0 共享声明头、2c-1 `be_cg_state`、2c-2 `be_cg_record_emit`、2c-3 `be_cg_eval` 已落地（本地提交，未推送）；2c-4 待做；未改 HIR/.trvo 语义**。
+状态：**SPLIT-2c 2c-0..2c-4 已全部落地（本地提交，未推送）；SPLIT-2c 待最终收口/推送；未改 HIR/.trvo 语义**。
 基线：`HEAD == origin/cpp-frontend == fc98343`（SPLIT-2b 方案 A 已推送）；`cc/cc.c`
 **19,313 行**，sha256_16 `ff2d811214bba6e1`；`cc/cg/` 已有 `trirv_isa.h`、`be_asm.c`、
 `be_obj.c`、`be_obj_write.c` 与仅独立 lint 的 `be_asm_obj_view.h`。前置：
@@ -65,6 +65,11 @@
 **2c-3 后当前行号重锚（`cc/cc.c` 13,521 行，src `e47ef2d8d4fe739d`）**：
 2c-4 `5602–9830`（87 函数，起 `M3-06c` 形状组，止 `gen_func` 闭括号；`X1-T0b` 模块消费者从
 9831 起）。
+
+**2c-4 后当前行号重锚（`cc/cc.c` 9,295 行，src `edcf997a23b914e3`）**：
+2c 代码区（`be_cg_state`/`be_cg_record_emit`/`be_cg_eval`/`be_cg_hir`）已全部迁出；
+`X1-T0b` 模块消费者（HIR loader 等）从 5605 起，后段 TVO/defer/peephole/float/strings/driver
+按 SPLIT-3/4/5 留待后续。
 
 ### 2.1 每片范围与 marker（实现时重跑 grep，防止 2c-0 行号再漂移）
 
@@ -387,3 +392,36 @@ sys.exit(1 if bad else 0)
 - 额外抽查：`cc_b4e_contract`/`cc_f2bool`/`cc_fcmp_emit` 的 `--red` 仍有既有红（未改其
   判据，留待独立处理）。
 - 未跑：C2 / 308 全量 / hermetic（仍后置）；未推送 2c-3 本地提交。
+
+## 十一、2c-4 实施记录（2026-12-26）
+
+- `cc/cg/be_cg_hir.c`（4,264 行）从 `cc/cc.c:5602–9830` 逐字迁出 HIR 形状/树检查、`hr_*`
+  降低/发射、`gen_func` 段（87 函数）；`cc/cc.c` 13,521→9,295 行，src
+  `edcf997a23b914e3`；五项棘轮不变（15/0/8/0/15）。模块含 `be_shared.h`/`be_cg_types.h`/
+  `trirv_isa.h`/`hir.h`/`ctx.h`（均已有 include guard，不改解析序），不含 `be_link_types.h`；
+  standalone 条件包含 `type.c` + `hir.c` 取得完整 `Type`/`HirCtx` 定义，`EVAL`+`HIR` 两组
+  extern 补齐跨片依赖，`hirl_is_rec` 前向声明留待后段定义；clang/gcc c23 通过。
+- 测试同步：`_ccsrc.py` 展开加 `be_cg_hir.c`；`hir_ast_boundary_lock`/`hir_backend_purity_lock`
+  改读 unity 视图；`unsafe_block_lock` 55 文件、`selfhost_std_lock` D/L、`safety_rails`、
+  `coverage_gate`、`clang_format_files`、`field_audit` 与各锚点模块清单同步。
+- 迁移对账：`unsafe_block_lock` 362 行清单 diff=0，模式 35/198/175=408；正 31/0、`--red` 46/0。
+- 门禁：golden 217/0（record+normal；仅 `S:cc/cc.c` src `e47ef2d8…→edcf997a…`，out
+  `a77de651…` 不变）；diffid rc0（42/41/41 同 0 异；链接 4/4/0；ASan 0；自编译 1,284,919 B/
+  `064dc0ce…`）；L3 固定点 PASS + stage1/stage2 29/0 + oracle 23/0；heap 17/0 峰值
+  14,388,372=28.6244%（+73,872）；master key `3179be92e00021e04953c699`，steps
+  60,370,417,969（+10,268,295/+0.0170%），walls 551.84s；**降低后增长 87,732 tryte
+  （0.17 点）**，门禁 E 阈值 1,594,323 内；相位 probe：parse brk 31,079,242、ext
+  135,648→142,668（+7,020）、postasm maxhole 95,814、大请求 11 站点/90 事件/grew 40/
+  11,174,994、行号对账全过；`DIAG_ASM` rounds=6/idx=296,942/NRLX=1517/NLAB=23,039/
+  NREC=307,203；`selfhost_std_lock` 245/0；tier0 14/0；w41d 23/0+red7/0、w41_streaming
+  18/0+red12/0、cc_gcl 48/0+red56/0、safety 4/0+red7/0、cc_itab 84/0+red102/0、cc_relax
+  80/0+red3/3、cc_trampo 15/0+red3/3、HIR 锁正/红（verify 34/51、spec 14/18、pass_gate
+  7/8、l3 23/35）、emitf 5/0、slot_walk PASS、w41b/w41c_off/w51b/w41c_atom、hir_dual
+  765/0、cpp_ir_dual 1061/0、fparse 69/0+red13/13、float_guard 59/59、cc_host_matrix 15/0、
+  c11_c23 40/0、w53_driver p0/p1/oracle、hir_ast/hir_purity/hir_type_annot/ownership/
+  selfhost_build/test_script_paths 均通过；float 源扫描测试正/红（arith 13/13、convert
+  58/6、type_sep 16/22、fmem 35/45、freg 22/30、fval 52/62、f2i 16/3、fcompound 116/9、
+  ftruth 34/6、fneg 24/3、literal 13/21、narrow 23/2）通过。
+- 额外抽查：`cc_b4e_contract`/`cc_f2bool`/`cc_fcmp_emit` 的 `--red` 仍有既有红（未改其
+  判据，留待独立处理）。
+- 未跑：C2 / 308 全量 / hermetic（仍后置）；SPLIT-2c 四子片迁移完成但最终收口/推送未做。

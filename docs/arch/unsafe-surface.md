@@ -16,7 +16,7 @@
    锚点符号在文件中出现、总行数不超过基线（只减不增）。
 
 范围为编译器实现源码（不含 guest 运行库 `cc/libc.c` / `cc/musl.c`、不含测试、不含 `cpp/src` Python 归档）：
-`cc/cc.c`、`cc/type.c`、`cc/hir.c`、`cc/arena.c`、`cc/declit.c`、`cc/ctx.c`、`cc/lex/lex_pp.c`、`cc/cg/trirv_isa.h`、`cc/cg/be_asm.c`、`cc/cg/be_obj.c`、`cc/cg/be_obj_write.c`、`cc/cg/be_shared.h`、`cc/cg/be_cg_types.h`、`cc/cg/be_link_types.h`、`cc/cg/be_cg_state.c`、`cc/cg/be_cg_record_emit.c`、`cc/cg/be_cg_eval.c`、`cc/cg/be_standalone.h`、`cpp/c/*.c`（当前 **54** 个扫描文件；2c-0 已删除 `be_asm_obj_view.h`，四共享头为真实单一声明源，standalone 头无模式行；2c-1 纳入 `be_cg_state.c`，2c-2 纳入 `be_cg_record_emit.c`，2c-3 纳入 `be_cg_eval.c`）。
+`cc/cc.c`、`cc/type.c`、`cc/hir.c`、`cc/arena.c`、`cc/declit.c`、`cc/ctx.c`、`cc/lex/lex_pp.c`、`cc/cg/trirv_isa.h`、`cc/cg/be_asm.c`、`cc/cg/be_obj.c`、`cc/cg/be_obj_write.c`、`cc/cg/be_shared.h`、`cc/cg/be_cg_types.h`、`cc/cg/be_link_types.h`、`cc/cg/be_cg_state.c`、`cc/cg/be_cg_record_emit.c`、`cc/cg/be_cg_eval.c`、`cc/cg/be_cg_hir.c`、`cc/cg/be_standalone.h`、`cpp/c/*.c`（当前 **55** 个扫描文件；2c-0 已删除 `be_asm_obj_view.h`，四共享头为真实单一声明源，standalone 头无模式行；2c-1 纳入 `be_cg_state.c`，2c-2 纳入 `be_cg_record_emit.c`，2c-3 纳入 `be_cg_eval.c`，2c-4 纳入 `be_cg_hir.c`）。
 
 **这不是「缺陷清单」**（缺陷见 [`silent-miscompile-catalog.md`](silent-miscompile-catalog.md)）；下列模式是 C 编译器实现
 不可避免的底层面，登记与只减不增锁用于防止面继续扩大、并给后续安全改写提供基线。**不把「有 unsafe 面」说成
@@ -71,6 +71,7 @@ SPLIT-2b 将 ISA/编码前缀与汇编/对象/writer 段迁至 `cc/cg/trirv_isa.
 SPLIT-2c 2c-1 将 `CG` 状态与全局布局 6 函数迁至 `be_cg_state.c` 后扫描面 **52 文件**；
 SPLIT-2c 2c-2 将记录/原子/校验/发射段迁至 `be_cg_record_emit.c` 后扫描面 **53 文件**；
 SPLIT-2c 2c-3 将类型/左值/eval/gen_stmt 段迁至 `be_cg_eval.c` 后扫描面 **54 文件**；
+SPLIT-2c 2c-4 将 HIR 形状/发射/gen_func 段迁至 `be_cg_hir.c` 后扫描面 **55 文件**；
 同一 `(category, normalized_line, count)` 362 行清单与迁前 diff=0、总数仍 **35/198/175=408**。
 
 ## 三、已登记 unsafe 块（allowlist，基线 12 行；只减不增）

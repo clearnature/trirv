@@ -43,7 +43,8 @@ CC_MODS = [os.path.join(ROOT, "cc", "cg", "trirv_isa.h"),
            os.path.join(ROOT, "cc", "cg", "be_obj_write.c"),
            os.path.join(ROOT, "cc", "cg", "be_cg_state.c"),
            os.path.join(ROOT, "cc", "cg", "be_cg_record_emit.c"),
-           os.path.join(ROOT, "cc", "cg", "be_cg_eval.c")]
+           os.path.join(ROOT, "cc", "cg", "be_cg_eval.c"),
+           os.path.join(ROOT, "cc", "cg", "be_cg_hir.c")]
 CC_MAIN = os.path.join(ROOT, "cc", "cc.c")
 VM_SRC = os.path.join(ROOT, "vm", "vm.c")
 

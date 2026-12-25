@@ -202,5 +202,62 @@ extern const int SCRATCH;
 #endif
 #endif
 
+#ifdef TRV_BE_VIEW_PROTOS_HIR
+extern void addr_add_off(int dst,int base,int off);
+extern void ast_annot_stmt(Node *n,int scope);
+extern Type *ast_node_ty(Node *n);
+extern void bitint_canon_t(Type *ty,int d);
+extern Type *bitint_result_t(Type *a,Type *b);
+extern int bool_canon_value(Type *ty,int v);
+extern void call_argblk_walk(Node *n,int depth,int *maxd);
+extern Type *call_param_adt(Node *n,int i);
+extern Type *call_ret_adt(Node *n);
+extern void collect_decls(Node *n,int scope);
+extern int collect_fn_consts(Node *n,int collect_consts);
+extern Type *cond_arm_type(Type *t);
+extern int ends_with_return(Node *n);
+extern int eval(Node *n);
+extern int float_truth_ok(const char *opt,Type *lt,Type *rt);
+extern int fn_is_variadic(const char *name);
+extern int fn_proto_sig(const char *name,int *np,int *var);
+extern void gen_stmt(Node *n);
+extern int has_call(Node *n);
+extern int has_any_call(Node *n);
+extern int is_char_array_t(Type *t);
+extern int is_va_list_t(Type *t);
+extern void load_glob(int dst,Global *g);
+extern void load_mem(int dst,int base,int off,Type *ty);
+extern void load_off(int dst,int base,int off,Type *ty);
+extern int max_args(Node *n);
+extern void mod_floor_imm(int d,long long m);
+extern int mul_chain_cost(long long c);
+extern void mul_const_into(int dst,int src,long long c);
+extern int num_fits_ll(Node *n);
+extern void ngtlbl(char tab[][64],const char *s);
+extern void pp_set(int leaf,int nparams);
+extern int reg_alloc_persistent(void);
+extern void reg_take(int r);
+extern int ret_narrow_needed(void);
+extern int rt_stride_off(LocVar *v,int depth);
+extern Node *scalar_init_item(Node *init);
+extern Type *slot_char_t(void);
+extern Type *slot_int_t(void);
+extern void store_glob(int src,Global *g);
+extern void store_mem(int src,int base,int off,Type *ty);
+extern void store_off(int src,int base,int off,Type *ty);
+extern Type *type_apply_volatile(Type *t);
+extern int type_is_ptr_t(Type *t);
+extern int type_is_rec_t(Type *t);
+extern int type_is_uint_t(Type *t);
+extern void untyped_agg_walk(Node *n,Type *fnret,int line,int *sret_cur,int validate);
+extern int vmt_index_depth(Node *l,LocVar **out,int *depth);
+extern int vol_param_of(Node *fn,int idx);
+extern long TRV_HIR_FN_TOTAL, TRV_HIR_FN_IR;
+extern const int SCRATCH;
+#ifndef TRV_FLT_MARK
+#define TRV_FLT_MARK "F"
+#endif
+#endif
+
 #endif /* TRV_BE_STANDALONE_H */
 // clang-format on

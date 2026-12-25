@@ -5,7 +5,7 @@ SPLIT-1b lex/pp 迁移（`cc/lex/lex_pp.c`，`868a26f`；扫描器 v2/BASE-A2 �
 加固 `88e586f`）、SPLIT-2a `be_trirv` 只读盘点（`docs/arch/split-cc-be-trirv-boundary.md`）与
 SPLIT-2b 方案 A 迁移（`cc/cg/trirv_isa.h` + `be_asm.c` + `be_obj.c` + `be_obj_write.c`，
 见 `docs/arch/split-cc-be-trirv-result.md`，已推送 `fc98343`）、SPLIT-2c 只读设计
-（`docs/arch/split-cc-be-codegen-design.md`）已完成；SPLIT-2c 2c-0 共享声明头、2c-1 `be_cg_state`、2c-2 `be_cg_record_emit`、2c-3 `be_cg_eval` 已落地（本地未推），2c-4 迁移进行中** ｜ 提交：2026-12-25 ｜
+（`docs/arch/split-cc-be-codegen-design.md`）已完成；SPLIT-2c 2c-0 共享声明头、2c-1 `be_cg_state`、2c-2 `be_cg_record_emit`、2c-3 `be_cg_eval`、2c-4 `be_cg_hir` 已全部落地（本地未推），SPLIT-2c 待最终收口/推送** ｜ 提交：2026-12-25 ｜
 来源线：M5 / W5.3（`cc` 自举编译器） ｜
 相关：[架构蓝图 §2/§5](../arch/architecture-blueprint-2026-12-24.md)、
 [`w53-t14-trirv-cxx-splitcc.md`](../arch/w53-t14-trirv-cxx-splitcc.md) §二、
@@ -54,7 +54,7 @@ T1.4 后 C++ 前端已是单轨 HIR；T5 冷缓存并发全量在 `81d7c11` 实�
 | **SPLIT-1-pre（ctx）** | 抽 `CompileCtx`/`CX`/`cx_errorf`/`err_gate` 到 `cc/ctx.{c,h}`（lex/pp 独立 lint 的前置） | **已实现并定向验收**：[`split-cc-ctx-slice.md`](../arch/split-cc-ctx-slice.md)（diffid 0、L3 PASS、std_lock 222/0、unsafe 31/0、heap 14,258,079=28.3652%、golden 106 条；C2 未跑） |
 | **SPLIT-2a（只读）** | 盘点 `be_trirv` 边界：行号/函数职责、跨段符号、锚点门禁、源码形状悬崖与推荐切法 | **已完成**：[`split-cc-be-trirv-boundary.md`](../arch/split-cc-be-trirv-boundary.md)（候选带 `6418–20274` 13,857 行/484 函数 + ISA 前缀 448 行/28 函数；建议拆 2 子片；无代码改动） |
 | **SPLIT-2b（be_triv）** | 按物理连续区间原位迁 ISA/编码前缀、标签/asm_line、prog/sym/编码/弛豫、assemble_all/write_trv2 到 `cc/cg/`（TVO 不迁，未迁段留 cc/cc.c；unity 单 TU/static 不变） | **已实现并定向验收**（[`split-cc-be-trirv-result.md`](../arch/split-cc-be-trirv-result.md)：4 文件 1,653 源行/57 函数；cc.c 19,313 行；golden out a77de… 不变；diffid 0；L3 PASS；heap 28.3794%；unsafe 408/408；std_lock 234/0；C2/全量留里程碑） |
-| **SPLIT-2c（只读设计完成，代码待批）** | 2c 迁 `be_codegen`：当前树重核对 `5972–15620`（9,649 行/324 函数，旧号 `6418–16068` 已随 2b 偏移 −446），拆 2c-1 state / 2c-2 record_emit / 2c-3 eval / 2c-4 HIR；前置共享头 `be_shared.h` 替代并删除视图头 | **2c-0/2c-1/2c-2/2c-3 已落地**：[`split-cc-be-codegen-design.md`](../arch/split-cc-be-codegen-design.md)（be_shared/be_cg_types/be_link_types/be_standalone，view 已删；2c-1 `be_cg_state.c` 6 函数、2c-2 `be_cg_record_emit.c` 148 函数、2c-3 `be_cg_eval.c` 83 函数迁出，out 保持 a77de…）；2c-4 迁移按零新增对账推进；不改 HIR 节点/私有编码/ABI |
+| **SPLIT-2c（只读设计完成，代码待批）** | 2c 迁 `be_codegen`：当前树重核对 `5972–15620`（9,649 行/324 函数，旧号 `6418–16068` 已随 2b 偏移 −446），拆 2c-1 state / 2c-2 record_emit / 2c-3 eval / 2c-4 HIR；前置共享头 `be_shared.h` 替代并删除视图头 | **2c-0..2c-4 已全部落地**：[`split-cc-be-codegen-design.md`](../arch/split-cc-be-codegen-design.md)（be_shared/be_cg_types/be_link_types/be_standalone，view 已删；2c-1 `be_cg_state.c` 6 函数、2c-2 `be_cg_record_emit.c` 148 函数、2c-3 `be_cg_eval.c` 83 函数、2c-4 `be_cg_hir.c` 87 函数迁出，out 保持 a77de…）；SPLIT-2c 待最终收口/推送；不改 HIR 节点/私有编码/ABI |
 | **SPLIT-3** | `hir` / `opt` 接口边界（`--hir` 装载与空 pass 链；不改 HIR 格式/校验语义） | 同上 + `hir_dual`/`cpp_ir_dual` |
 | **SPLIT-4** | `fe_c` 段；`fe_cpp` 已在 `cpp/c`（本片只做 `cpp_ir_*` 与 `cpp_lower.h` 历史命名/残余注释的边界整理，不引入 C 文本路径） | 同上 + C++ 行为锁 |
 | **SPLIT-5** | `driver` / `cc/main.c <100 行`；宿主/guest 路由薄化，不改入口契约/退出码 | 同上 + `w53_driver_p0/p1`、`w53_hir_oracle`、`w53_g3_entry_lock` |
