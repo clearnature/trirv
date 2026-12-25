@@ -19,6 +19,7 @@ import sys
 import tempfile
 
 import _bootstrap  # noqa: F401
+import _ccsrc
 
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
@@ -116,7 +117,7 @@ def audit_text(text):
 def run_checks():
     cc = build_host_cc()
     d = tempfile.mkdtemp(prefix="u4a3_", dir=os.path.join(R, "tmp"))
-    audit_text(open(CCSRC, encoding="utf-8", errors="replace").read())
+    audit_text(_ccsrc.read_unity(CCSRC))
     for row in CASES:
         tag, src, want = row[0], row[1], row[2]
         waive = row[3] if len(row) > 3 else None
@@ -133,7 +134,7 @@ def run_checks():
 
 
 def mutation_selfcheck():
-    src = open(CCSRC, encoding="utf-8", errors="replace").read()
+    src = _ccsrc.read_unity(CCSRC)
     mutants = [
         ("拆 eval_narrow_src 的 f2i",
          src.replace("return emit_fcvt_raw(v,0,d0);            /* f2i：向零截断 */", "return v;"),

@@ -53,6 +53,7 @@ import sys
 import zlib
 
 import _bootstrap  # noqa: F401
+import _ccsrc
 
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
@@ -350,7 +351,7 @@ def run_checks(cc, d, want):
 
 
 def mutation_selfcheck(cc, d, want):
-    src = open(CCSRC, encoding="utf-8", errors="replace").read()
+    src = _ccsrc.read_unity(CCSRC)
     mutants = []                                   # (标题, 变异后源码, 构造失败原因)
 
     def add(tag, mutated, why=""):
@@ -413,14 +414,12 @@ def mutation_selfcheck(cc, d, want):
             results.append((tag, False, why))
             continue
         safe = re.sub(r"\W", "_", tag)[:22]
-        mf = os.path.join(dd, safe + ".c")
         exe = os.path.join(dd, safe)
-        with open(mf, "w") as f:
-            f.write(mutated)
-        # unity 里 include 的 arena.c / type.c 经 -I cc 解析；变异体编译失败记未命中，不算红
-        rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", "cc",
+        entry = _ccsrc.build_mutated_tree(exe + "_src", mutated, original=src, entry=CCSRC)
+        # unity 里 include 的 arena.c / type.c 经 -I 副本目录解析；变异体编译失败记未命中，不算红
+        rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", exe + "_src",
                              "-I", os.path.join(R, "cpp/c/port_host"),
-                             "-o", exe, mf], cwd=R, capture_output=True, text=True, timeout=300)
+                             "-o", exe, entry], cwd=R, capture_output=True, text=True, timeout=300)
         if rb.returncode:
             results.append((tag, False, "变异体编译失败（记未命中）: " + rb.stderr.strip()[-160:]))
             continue
@@ -466,7 +465,7 @@ def main():
         print("RESULT PASS %d/%d" % (sum(1 for _, o, _ in results if o), len(results)))
         return 0 if all_ok and results else 1
 
-    audit_text(open(CCSRC, encoding="utf-8", errors="replace").read())
+    audit_text(_ccsrc.read_unity(CCSRC))
     run_checks(cc, d, want)
     print("RESULT %d/%d" % (PASS, FAIL))
     return 0 if FAIL == 0 else 1

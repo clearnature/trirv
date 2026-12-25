@@ -22,7 +22,8 @@ ROOT = _bootstrap._R
 CC = os.path.join(ROOT, "cc", "cc.c")
 CC_EXTRA = [os.path.join(ROOT, "cc", "cg", "be_cg_types.h"),
             os.path.join(ROOT, "cc", "cg", "be_cg_state.c"),
-            os.path.join(ROOT, "cc", "cg", "be_cg_record_emit.c")]
+            os.path.join(ROOT, "cc", "cg", "be_cg_record_emit.c"),
+            os.path.join(ROOT, "cc", "cg", "be_cg_eval.c")]
 
 
 def body(text, name):

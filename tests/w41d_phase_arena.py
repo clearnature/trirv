@@ -56,7 +56,8 @@ CC_MODS = (os.path.join(ROOT, "cc", "lex", "lex_pp.c"),
            os.path.join(ROOT, "cc", "cg", "be_cg_types.h"),
            os.path.join(ROOT, "cc", "cg", "be_link_types.h"),
            os.path.join(ROOT, "cc", "cg", "be_cg_state.c"),
-           os.path.join(ROOT, "cc", "cg", "be_cg_record_emit.c"))
+           os.path.join(ROOT, "cc", "cg", "be_cg_record_emit.c"),
+           os.path.join(ROOT, "cc", "cg", "be_cg_eval.c"))
 STEPS = os.environ.get("TRV_L3_STAGE2_STEPS", "75000000000")
 LIBS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
         ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"]))
@@ -87,7 +88,7 @@ def body(s, name):
 def struct_checks(emit, cc_path, arena_path=None):
     base = os.path.dirname(cc_path)
     s = rd(cc_path).decode("utf-8")
-    for relp in ("lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_obj.c", "cg/be_obj_write.c", "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h", "cg/be_cg_state.c", "cg/be_cg_record_emit.c"):
+    for relp in ("lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_obj.c", "cg/be_obj_write.c", "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h", "cg/be_cg_state.c", "cg/be_cg_record_emit.c", "cg/be_cg_eval.c"):
         q = os.path.join(base, relp)
         if os.path.isfile(q):
             s += "\n" + rd(q).decode("utf-8")

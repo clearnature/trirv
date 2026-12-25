@@ -38,7 +38,7 @@ ROOT = os.path.abspath(subprocess.check_output(
     ['git', '-C', os.path.dirname(os.path.abspath(__file__)), 'rev-parse', '--show-toplevel'], text=True).strip())
 FLAGS = ['-O0', '-g', '-fprofile-instr-generate', '-fcoverage-mapping']
 ENV_FLAGS = 'TRV_CC_HOST_FLAGS'
-SOURCES = ['cc/cc.c', 'cc/type.c', 'cc/arena.c', 'cc/cg/trirv_isa.h', 'cc/cg/be_asm.c', 'cc/cg/be_obj.c', 'cc/cg/be_obj_write.c', 'cc/cg/be_shared.h', 'cc/cg/be_cg_types.h', 'cc/cg/be_link_types.h', 'cc/cg/be_cg_state.c', 'cc/cg/be_cg_record_emit.c']
+SOURCES = ['cc/cc.c', 'cc/type.c', 'cc/arena.c', 'cc/cg/trirv_isa.h', 'cc/cg/be_asm.c', 'cc/cg/be_obj.c', 'cc/cg/be_obj_write.c', 'cc/cg/be_shared.h', 'cc/cg/be_cg_types.h', 'cc/cg/be_link_types.h', 'cc/cg/be_cg_state.c', 'cc/cg/be_cg_record_emit.c', 'cc/cg/be_cg_eval.c']
 SELF_PREFIX = 'self_'
 
 

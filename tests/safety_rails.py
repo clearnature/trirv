@@ -28,7 +28,8 @@ CC_MODS = [os.path.join(R, "cc", "lex", "lex_pp.c"),
            os.path.join(R, "cc", "cg", "be_cg_types.h"),
            os.path.join(R, "cc", "cg", "be_link_types.h"),
            os.path.join(R, "cc", "cg", "be_cg_state.c"),
-           os.path.join(R, "cc", "cg", "be_cg_record_emit.c")]
+           os.path.join(R, "cc", "cg", "be_cg_record_emit.c"),
+           os.path.join(R, "cc", "cg", "be_cg_eval.c")]
 
 
 def cc_source():

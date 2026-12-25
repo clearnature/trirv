@@ -26,6 +26,7 @@ import sys
 import tempfile
 
 import _bootstrap  # noqa: F401
+import _ccsrc
 
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
@@ -176,7 +177,7 @@ def run_checks(cc):
 
 def mutation_selfcheck():
     """三变异：bug A 判据回退 / bug B 通用路径回退 / 两者组合。变异源码可编译。"""
-    src = open(CCSRC, encoding="utf-8", errors="replace").read()
+    src = _ccsrc.read_unity(CCSRC)
     b_no, changed_b = strip_store_fix(src)
     mutants = [
         ("bug A 判据回退（f?n->l:n->r）",
@@ -199,12 +200,10 @@ def mutation_selfcheck():
         if mutated == src:
             results.append((tag, False, "变异未改动源码"))
             continue
-        mf = os.path.join(d, re.sub(r"\W", "_", tag)[:24] + ".c")
         exe = os.path.join(d, re.sub(r"\W", "_", tag)[:24])
-        with open(mf, "w") as f:
-            f.write(mutated)
-        rb = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", "cc"]
-                            + HOST_STDCKDINT_INC + ["-o", exe, mf],
+        entry = _ccsrc.build_mutated_tree(exe + "_src", mutated, original=src, entry=CCSRC)
+        rb = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", exe + "_src"]
+                            + HOST_STDCKDINT_INC + ["-o", exe, entry],
                             cwd=R, capture_output=True, text=True, timeout=300)
         if rb.returncode:
             results.append((tag, False, "变异体编译失败（不算红）: " + rb.stderr[:100]))
@@ -238,7 +237,7 @@ def main():
                                    sum(1 for _, c, _ in muts if c), len(muts)))
         return 0 if ok else 1
 
-    audit_text(open(CCSRC, encoding="utf-8", errors="replace").read())
+    audit_text(_ccsrc.read_unity(CCSRC))
     run_checks(cc)
     print("RESULT %d/%d" % (PASS, FAIL))
     return 0 if FAIL == 0 else 1

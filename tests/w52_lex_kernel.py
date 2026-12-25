@@ -17,6 +17,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 from _build_cache import HOSTCC
 
 ROOT = _bootstrap._R
@@ -181,7 +182,7 @@ def main():
             print("FAIL " + tag + (("  " + str(detail)[-400:]) if detail else ""))
 
     hdr = open(HDR, encoding="utf-8").read()
-    cc = open(CC, encoding="utf-8").read()
+    cc = _ccsrc.read_unity(CC)
     lex = open(LEX, encoding="utf-8").read()
     sp = source_problems(hdr, cc, lex)
     check("S 共享内核结构与双侧适配锚完整、旧重复表撤除", not sp, "; ".join(sp))

@@ -21,6 +21,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
@@ -138,7 +139,7 @@ def main():
           "seg_size=4096" in r_ts.stdout, (r_ts.stdout + r_ts.stderr)[-200:])
 
     # 结构锚
-    text = open(CCSRC, encoding="utf-8").read()
+    text = _ccsrc.read_unity(CCSRC)
     sp = source_problems(text)
     check("D 按需 lex 结构锚（tok_at→lex_more、src parse 后释放、四前瞻不定界 NTOK）",
           not sp, "; ".join(sp))

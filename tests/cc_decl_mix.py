@@ -28,6 +28,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 import _trvio
 from _build_cache import build_host_cc, HOST_STDCKDINT_INC
 
@@ -96,7 +97,7 @@ MATRIX = [
 
 def main():
     cc = build_host_cc()
-    src_text = open(CC_SRC, encoding="utf-8").read()
+    src_text = _ccsrc.read_unity(CC_SRC)
     rd = os.path.join(ROOT, "tmp", "decl_mix")
     shutil.rmtree(rd, ignore_errors=True)
     os.makedirs(rd, exist_ok=True)

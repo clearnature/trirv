@@ -32,6 +32,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
@@ -145,7 +146,7 @@ def red_selfcheck(base):
 
 
 def main():
-    cc = open(CC_SRC, encoding="utf-8").read()
+    cc = _ccsrc.read_unity(CC_SRC)
     audit(cc)
     ccbin = build_host_cc()
     why = probe_int(ccbin)

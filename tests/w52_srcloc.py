@@ -18,6 +18,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
@@ -135,7 +136,7 @@ def main():
             bad += 1
             print("FAIL %s%s" % (tag, (": " + str(detail)[-400:]) if detail else ""))
 
-    text = open(CCSRC, encoding="utf-8").read()
+    text = _ccsrc.read_unity(CCSRC)
     sp = source_problems(text)
     check("S SourceLoc 行列表示 + Token 45-tryte 紧凑槽 + 词法列追踪", not sp, "; ".join(sp))
 

@@ -22,6 +22,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 from _build_cache import HOSTCC, HOST_STDCKDINT_INC, build_host_cc
 
 ROOT = _bootstrap._R
@@ -247,18 +248,16 @@ ANCHORS = [
 
 
 def mutant_builds(tag, repls, d):
-    src = open(CCSRC, encoding="utf-8", errors="replace").read()
+    src = _ccsrc.read_unity(CCSRC)
     for old, new in repls:
         n = src.count(old)
         if n < 1:
             return None, "变异锚点未命中：%r" % old[:60]
         src = src.replace(old, new)
-    mf = os.path.join(d, "b4e_mut_%s.c" % re.sub(r"\W", "_", tag)[:20])
     exe = os.path.join(d, "b4e_mut_%s" % re.sub(r"\W", "_", tag)[:20])
-    with open(mf, "w") as f:
-        f.write(src)
-    r = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", "cpp/c/port_host", "-I", "cc"]
-                       + HOST_STDCKDINT_INC + ["-o", exe, mf],
+    entry = _ccsrc.build_mutated_tree(exe + "_src", src, original=_ccsrc.read_unity(CCSRC), entry=CCSRC)
+    r = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", "cpp/c/port_host", "-I", exe + "_src"]
+                       + HOST_STDCKDINT_INC + ["-o", exe, entry],
                        cwd=ROOT, capture_output=True, text=True, timeout=300)
     if r.returncode:
         return None, "变异体编译失败（不算红）：" + r.stderr.strip().splitlines()[-1][:160]
@@ -293,7 +292,7 @@ def mutation_selfcheck(d):
 
 
 def audit_anchors():
-    src = open(CCSRC, encoding="utf-8", errors="replace").read()
+    src = _ccsrc.read_unity(CCSRC)
     for tag, anchor in ANCHORS:
         emit("锚点 " + tag, anchor in src, "缺少 %r" % anchor[:60])
 

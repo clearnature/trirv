@@ -9,24 +9,13 @@ read_unity() 按 cc.c 里的引号 include 位置把已迁出的模块原位展�
 import difflib
 import os
 import re
+import shutil
 
 import _bootstrap
 
 ROOT = _bootstrap._R
 CC_SRC = os.path.join(ROOT, "cc", "cc.c")
 # 只展开 SPLIT-CC 从 cc.c 迁出的模块/类型头；standalone 头不在 unity 编译面，不展开。
-EXPAND = {
-    "lex/lex_pp.c",
-    "cg/trirv_isa.h",
-    "cg/be_shared.h",
-    "cg/be_cg_types.h",
-    "cg/be_cg_state.c",
-    "cg/be_cg_record_emit.c",
-    "cg/be_asm.c",
-    "cg/be_obj.c",
-    "cg/be_obj_write.c",
-    "cg/be_link_types.h",
-}
 MODS = (
     "lex/lex_pp.c",
     "cg/trirv_isa.h",
@@ -34,6 +23,8 @@ MODS = (
     "cg/be_cg_types.h",
     "cg/be_cg_state.c",
     "cg/be_cg_record_emit.c",
+    "cg/be_cg_eval.c",
+    "cg/be_cg_eval.c",
     "cg/be_asm.c",
     "cg/be_obj.c",
     "cg/be_obj_write.c",
@@ -160,3 +151,12 @@ def write_mutation(dstdir, mutated, entry=None, original=None):
         with open(dst, "w", encoding="utf-8") as fp:
             fp.write(ftext)
     return list(edits)
+
+
+def build_mutated_tree(dstdir, mutated, original=None, entry=None):
+    """把原 cc/ 树复制到 dstdir 并写入单处/多处变异；返回可编译的入口路径。"""
+    entry = entry or CC_SRC
+    shutil.rmtree(dstdir, ignore_errors=True)
+    shutil.copytree(os.path.dirname(entry), dstdir)
+    write_mutation(dstdir, mutated, entry, original)
+    return os.path.join(dstdir, os.path.basename(entry))

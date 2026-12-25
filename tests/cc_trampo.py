@@ -68,7 +68,8 @@ CC_MODS = [os.path.join(R, "cc/cg/trirv_isa.h"),
            os.path.join(R, "cc/cg/be_obj.c"),
            os.path.join(R, "cc/cg/be_obj_write.c"),
            os.path.join(R, "cc/cg/be_cg_state.c"),
-           os.path.join(R, "cc/cg/be_cg_record_emit.c")]
+           os.path.join(R, "cc/cg/be_cg_record_emit.c"),
+           os.path.join(R, "cc/cg/be_cg_eval.c")]
 CC_LEX = os.path.join(R, "cc/lex/lex_pp.c")
 VM = os.path.join(R, "vm/bin/trirv_vm")
 IMM13_LIM = 797161

@@ -118,5 +118,89 @@ extern StructDef *struct_of(Type *t);
 extern char *symfn_name(int i);
 #endif
 
+#ifdef TRV_BE_VIEW_PROTOS_EVAL
+extern tri_wide bitint_pow2(int n);
+extern const char *binop_insn(const char *op);
+extern int cexpr_find(const char *name,tri_wide *out);
+extern void chk_off(int off);
+extern int conv_classify(Type *from,Type *to);
+extern void copy_words(int dstReg,int srcReg,int bytes);
+extern int dstof(int src);
+extern void emit0(const char *op);
+extern void emit_branch(const char *op,int rs1,int rs2,const char *label);
+extern void emit_ri(const char *op,int rd,int rs1,long long imm);
+extern void emit_ri_sym(const char *op,int rd,int rs1,const char *nm);
+extern void emit_rr(const char *op,int rd,int rs1,int rs2);
+extern void emit_rr1(const char *op,int rd,int rs1);
+extern void emit_jal(int rd,const char *label);
+extern void emit_jalr0(int rd,int rs1);
+extern void emit_ldst(const char *op,int r,int imm,int base);
+extern void emit_rel_u(const char *op,int dst,int a,int b,int uns);
+extern void emit_shl_k(int dst,int aR,long long k);
+extern void emit_shr_k(int dst,int aR,long long k,int uns);
+extern void emit_tlit(int k,int rd,int rs1);
+extern int emit_farith_v(const char *op,int fd,int fs1,int fs2);
+extern int emit_fcmp_v(const char *op,int rd,int fs1,int fs2);
+extern int emit_fcvt_raw(int v,int to_float,int d0);
+extern int emit_fincdec(int oldv,int d0,int dec);
+extern int emit_flw_v(const char *op,int fd,int base,int imm);
+extern int emit_fneg_raw(int v,int d0);
+extern int emit_fsw_v(const char *op,int fs,int base,int imm);
+extern int emit_ftruth(int v,int d0);
+extern int facq(void);
+extern void frel(void);
+extern LocVar *findloc(const char *name);
+extern LocVar *findloc_at(const char *name,int scope);
+extern LocVar *findloc_exact(const char *name,int scope);
+extern int float_conv_ok(Node *fn,Type *fty,Node *tn,Type *tty);
+extern Global *global_find(const char *name);
+extern int init_item_whole(Node *it,Type *subadt);
+extern int init_list_expand(Type *adt,int off,Node *list);
+extern int init_str_check(Type *tgt,Node *str);
+extern int in_tpool(int r);
+extern int is_char_t(Type *t);
+extern int is_known_fn(const char *name);
+extern int is_narrow_int_type(Type *t);
+extern int is_ptr(const char *ty);
+extern void lbl(const char *s);
+extern void load_imm(int reg,long long n);
+extern void load_imm128(int reg,tri_wide n);
+extern LocVar *loc_new(void);
+extern char *newlbl(const char *tag);
+extern Node *nnew(NodeKind k);
+extern void pointee(const char *ty,char *buf,size_t cap);
+extern Type *ptype_find_adt(const char *name);
+extern int rwcopy(int src);
+extern int scope_new(int parent);
+extern StructDef *struct_of(Type *t);
+extern char *symfn_name(int i);
+extern int symfn_nparams(int i);
+extern Type **symfn_ptypes_adt(int i);
+extern Type *symfn_ret_adt(int i);
+extern int symfn_variadic(int i);
+extern int syscall_no(const char *name);
+extern int tacq(void);
+extern void too_deep(int off);
+extern int ty_bytes(const char *ty);
+extern int type_is_float_t(Type *t);
+extern VmtVar *vmt_var_of(LocVar *v);
+extern const int SCRATCH;
+#ifndef AST_DEPTH_MAX
+#define AST_DEPTH_MAX 4320
+#endif
+#ifndef CMPD_MAX_SITES
+#define CMPD_MAX_SITES 1020
+#endif
+#ifndef CONV_I2F
+#define CONV_I2F 1
+#endif
+#ifndef CONV_F2I
+#define CONV_F2I 2
+#endif
+#ifndef TRV_FLT_MARK
+#define TRV_FLT_MARK "F"
+#endif
+#endif
+
 #endif /* TRV_BE_STANDALONE_H */
 // clang-format on

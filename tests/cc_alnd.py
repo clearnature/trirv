@@ -21,6 +21,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 from _build_cache import build_host_cc, HOST_STDCKDINT_INC
 
 ROOT = _bootstrap._R
@@ -77,7 +78,7 @@ import _trvio  # noqa: E402  (VM 容器加载；_bootstrap 先导入以便 sys.p
 
 def main():
     global ok, bad
-    src_text = open(CC_SRC, encoding="utf-8").read()
+    src_text = _ccsrc.read_unity(CC_SRC)
     binp = build_host_cc()
 
     # ---------- A 组：静态判据（按形态，不核行号） ----------

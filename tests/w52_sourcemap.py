@@ -18,6 +18,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
@@ -79,7 +80,7 @@ def main():
             bad += 1
             print("FAIL " + tag + (("  " + str(detail)[-400:]) if detail else ""))
 
-    text = open(CCSRC, encoding="utf-8").read()
+    text = _ccsrc.read_unity(CCSRC)
     sp = source_problems(text)
     check("S SourceMap 旁路表/开关/include 父帧/#line/宏跨行/释放结构锚", not sp, "; ".join(sp))
 

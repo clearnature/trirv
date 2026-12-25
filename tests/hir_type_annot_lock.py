@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
@@ -80,7 +81,7 @@ def main():
         bad += not bool(cond)
         print(("PASS " if cond else "FAIL ") + tag + (("  " + str(detail)[:300]) if not cond else ""))
 
-    text = open(CC_SRC, encoding="utf-8").read()
+    text = _ccsrc.read_unity(CC_SRC)
     probs = source_problems(text)
     check("A 源码锁：HIR 准入/降低族 0 expr_type_adt；ast_annot_stmt 在 hir_tree_ok 前", not probs, probs)
 
