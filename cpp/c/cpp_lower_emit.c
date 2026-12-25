@@ -1,6 +1,6 @@
 /* cpp_lower_emit.c —— 0.1.6 P2：arena/类型渲染/输出装配基座。
  * 对齐 cpp_lower.py 27-62 / 559-568 + cpp_emit.py 装配规则。 */
-#include "cpp_lower.h"
+#include "cpp_lower_legacy.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>

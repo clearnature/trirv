@@ -1,7 +1,7 @@
 /* cpp_lower_expr.c —— 0.1.6 P2：表达式降级（对齐 cpp_lower.py expr
  * 826-909 的子集：Num/StrLit/Id/This/Member/Bin/Un/Assign/NamedCast 静态；
  * 虚分派=P5、dynamic_cast/typeid=P6、New=物化断言）。 */
-#include "cpp_lower.h"
+#include "cpp_lower_legacy.h"
 #include <stdlib.h>
 #include <string.h>
 

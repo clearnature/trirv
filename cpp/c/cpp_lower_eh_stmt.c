@@ -5,7 +5,7 @@
  * · 函数级（守卫区外）：每条可抛语句之后是传播检查点（析构活跃对象并返回）。
  * · 进入 handler：快照被处理异常并清全局态；bare rethrow = 重新抛出快照。
  * · 守卫区内构造的对象带运行时构造标志（构造调用与置标志分属两个守卫）。 */
-#include "cpp_lower.h"
+#include "cpp_lower_legacy.h"
 #include <stdlib.h>
 #include <string.h>
 

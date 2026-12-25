@@ -8,6 +8,7 @@
 #include "cpp_parser.h"
 #include "cpp_sema.h"
 #include "cpp_lower.h"
+#include "cpp_lower_legacy.h"
 #include "cpp_constants.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -157,11 +158,11 @@ int main(int argc, char **argv) {
         Sema S;
         sema_init(&S);
         sema_check_all(&S, tu);
-        { const char *ir = getenv("TRV_CPP_IR");
-          /* W3.7a X2 默认直出：未设/显式 1 走 Typed-HIR；仅显式 "0" 为 C 文本逃生舱。 */
-          if (!force_c && !(ir && !strcmp(ir, "0")))
+        /* G3 T1.1：默认路径只走 Typed-HIR；mode0 仅 --text / TRV_CPP_IR=0 显式 legacy 入口。 */
+        { int legacy_text = force_c || (getenv("TRV_CPP_IR") && !strcmp(getenv("TRV_CPP_IR"), "0"));
+          if (!legacy_text)
               return cpp_ir_emit(&S, tu, argv[2]); }
-        return lower_tu_run(&S, tu, argv[2]);
+        return trirv_cpp_legacy_text_run(&S, tu, argv[2]);
     }
     usage(stderr);
     return 2;

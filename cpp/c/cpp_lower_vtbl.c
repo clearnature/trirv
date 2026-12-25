@@ -1,6 +1,6 @@
 /* cpp_lower_vtbl.c —— 0.1.6 P5：vtable/TI/ctor vset/thunk
  * （对齐 cpp_lower.py 118-147 / 292-342 / 458-488）。 */
-#include "cpp_lower.h"
+#include "cpp_lower_legacy.h"
 #include <stdlib.h>
 #include <string.h>
 

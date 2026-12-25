@@ -6,7 +6,7 @@
  * 位 i>0 基的数据成员 / 间接基 / 指针值上转全部静默算错，指针接收者的跳转还
  * 发成点号（编不出）。路径全零（位 0 链）= 零调整，沿用原文本——既有降级输出
  * 逐字节不变。 */
-#include "cpp_lower.h"
+#include "cpp_lower_legacy.h"
 #include <stdlib.h>
 #include <string.h>
 

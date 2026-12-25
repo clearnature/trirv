@@ -9,7 +9,7 @@
  * · 析构：用户体之后逆序析构类类型成员与基类（体单独成函数：体内 return
  *   含循环/switch 内——照常回到这里执行子对象析构）。
  * · ctor 重载命名：首个非拷贝 ctor 沿用 <T>_ctor，其余 <T>_ctor<n>。 */
-#include "cpp_lower.h"
+#include "cpp_lower_legacy.h"
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>

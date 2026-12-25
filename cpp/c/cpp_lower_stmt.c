@@ -4,7 +4,7 @@
  * 2026-12-05 EH 两段式重做：l_stmt 在 EH TU 走语句帧（l_eh_hoist_pre +
  * l_eh_stmt，对齐 Python stmt()/eh_stmt），函数级检查点/守卫全部由
  * cpp_lower_eh*.c 发射；本文件的 l_stmt1=非 EH 路径与 EH 回退路径。 */
-#include "cpp_lower.h"
+#include "cpp_lower_legacy.h"
 #include <stdlib.h>
 #include <string.h>
 

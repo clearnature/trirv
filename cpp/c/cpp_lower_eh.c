@@ -8,7 +8,7 @@
  * 当前帧起点，l_stmt 压栈弹栈。本文件=帧 + 表达式求值核心；语句降级在
  * cpp_lower_eh_stmt.c。注意：lo_printf 实参里不得调用有编号副作用的函数
  * （C 实参求值序未定义——与 Python 求值序逐字对齐须先落局部变量）。 */
-#include "cpp_lower.h"
+#include "cpp_lower_legacy.h"
 #include <stdlib.h>
 #include <string.h>
 

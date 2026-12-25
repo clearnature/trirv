@@ -1,6 +1,6 @@
 /* cpp_lower_meta.c —— 0.1.6 P2：类序 DFS/拷贝 ctor 判定。
  * 对齐 cpp_lower.py visit 104-117 / _ctor_is_copy 266-272。 */
-#include "cpp_lower.h"
+#include "cpp_lower_legacy.h"
 #include <stdlib.h>
 #include <string.h>
 

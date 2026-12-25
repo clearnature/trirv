@@ -2,7 +2,7 @@
  * _stmt 的 Switch 分支。透传 C switch；每臂包 C 块（标签后不得直跟声明；
  * 块内 break 仍跳出 switch）；不自动 break——fallthrough 由源码决定。
  * 臂作用域=break 边界（LowerCtx.break_at），析构串由 l_exit_dtors 取。 */
-#include "cpp_lower.h"
+#include "cpp_lower_legacy.h"
 #include <stdlib.h>
 #include <string.h>
 

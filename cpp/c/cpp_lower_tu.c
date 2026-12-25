@@ -1,7 +1,7 @@
 /* cpp_lower_tu.c —— 0.1.6 P2：TU 装配 + 类/方法/ctor/自由函数/main
  * （对齐 cpp_lower.py 64-219 / 275-374 / 510-556 / 1130-1137）。
  * 虚表=P5、EH 序言=P7、模板实例体=P8（命中即 l_bug，不静默错编）。 */
-#include "cpp_lower.h"
+#include "cpp_lower_legacy.h"
 #include "cpp_mangle.h"
 #include <stdlib.h>
 #include <string.h>
@@ -144,6 +144,11 @@ static char *build_main(Sema *S, Node *tu, Scope *root) {
     }
     if (pre[0]) body = lo_printf("%s%s", pre, body);
     return lo_printf("int main(void) { %s }", body);
+}
+
+/* G3 T1.1 legacy 单一入口：仅 --text / TRV_CPP_IR=0 调用；默认 HIR 路径不经过。 */
+int trirv_cpp_legacy_text_run(Sema *S, Node *tu, const char *out_path) {
+    return lower_tu_run(S, tu, out_path);
 }
 
 int lower_tu_run(Sema *S, Node *tu, const char *out_path) {

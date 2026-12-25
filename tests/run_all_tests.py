@@ -387,6 +387,7 @@ SUITES = [
     ("w53_driver_p0.py", "W5.3/S1.4 B3 P0 宿主单入口门面边界锁（trirv_driver.c 语言分派/--hir 优先/后缀/选项值跳过/tricpp 兼容名/退出码与环境透传；真实 C/C++ 链）", False, None),
     ("w53_driver_p1.py", "W5.3/S1.5 B3 P1 宿主 in-process 单入口合流锁（unified 二进制 C/C++/mode0/--hir 产物逐字节等于独立 trirv_cc/tricpp；负例同 rc；guest 双镜像不合并）", False, None),
     ("w53_hir_oracle.py", "W5.3/S1.6 B2-b oracle 改绑过渡锁（HIR-only：仅 tricpp 默认 .hir → trirv_cc --hir，不经模式 0；348 条冻结 golden 逐条匹配 + 宿主 tricpp 薄别名 unified 路由检查）", False, None),
+    ("w53_g3_entry_lock.py", "W5.3/G3-T1.1 入口收口锁（默认路径只走 cpp_ir_emit、--text/TRV_CPP_IR=0 唯一 legacy 入口 trirv_cpp_legacy_text_run；cpp_lower.h 无 12 文件声明、legacy 头隔离；行为默认/显式=1 写 .hir 无 .c；legacy 兼容保留至 T1.4）", False, None),
     ("w51b_postasm_reclaim.py", "W5.1b-3 postasm 内存治理锁（T1 PP 早释放 / T2 TVO 行+FBLOCKS 释放 / T3 slab 逐片归还 + pg_alloc 增量；多 slab 记录源与 -l TVO 导入行为；--red 5 变异）", False, None),
     ("w41b_hash_slabs.py", "W4.1b atom 哈希/名字表与标签序表细块视图锁（块长 729；helper/块下标/清理点/newlbl 复用 atom 名在位；拼接期无 atom 查找/重建公式/NATOM 重建；--red 9 变异）", False, None),
     ("w41c_offchk_lh.py", "W4.1c-1 只读安全细块锁：write_trv2 OFF_CHK 32 + 标签哈希负载 0.75（3/4）；--red 3 变异", False, None),
