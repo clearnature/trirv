@@ -36,6 +36,9 @@ v2 单遍 C 词法扫描器；基线快照 `5fe9dfe`（未迁 SPLIT-1b，42 个�
   `hir_backend_purity_lock`/`emitf_text_lock`/`slot_walk_merge_lock`/`hir_type_annot_lock` 为仅剥注释的简化
   辅助，未发现本类顺序错误，未改。
 - 若后续修复上述简化辅助引入更多暴露，另立技术债条目，不回写本 v2 基线。
+- 单遍状态机加固（2026-12-25 后续小批）：无 `\\` 续行的跨行字符串/字符字面量直接 `ValueError`
+  硬报错（不再带着错误状态吞后文）；输出强制等长且换行数不变量（`len==len`、`\n` 数相等），
+  `unsafe_block_lock --red` **46/0**（含两项新增自证），实测仍 `35/198/175=408`。
 
 ## 3. P0：unbounded_strfmt（+5，30→35，优先压降）
 

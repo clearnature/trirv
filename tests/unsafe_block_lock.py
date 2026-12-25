@@ -114,7 +114,8 @@ def strip_source(text):
             out.append("\n" if c == "\n" else " ")
             i += 1
             continue
-        # str / chr：转义吞下一个字符（含引号/反斜杠）；字面量内换行原样保留行号。
+        # str / chr：转义吞下一个字符（含引号/反斜杠）；无续行跨到物理换行即未闭合字面量，
+        # 硬报错而不是带着错误状态吞掉后续代码（含 \\+换行的合法续行已在循环顶部处理）。
         if c == "\\" and i + 1 < n:
             out.append("  ")
             i += 2
@@ -124,9 +125,16 @@ def strip_source(text):
             out.append(" ")
             i += 1
             continue
-        out.append("\n" if c == "\n" else " ")
+        if c == "\n":
+            raise ValueError("unterminated %s literal before line %d (raw newline; use continuation)"
+                             % ("string" if state == "str" else "character", text.count("\n", 0, i) + 1))
+        out.append(" ")
         i += 1
-    return "".join(out)
+    res = "".join(out)
+    if len(res) != len(text) or res.count("\n") != text.count("\n"):
+        raise RuntimeError("strip_source span invariant broken: chars %d/%d lines %d/%d"
+                           % (len(res), len(text), res.count("\n"), text.count("\n")))
+    return res
 
 
 def baseline_violations(totals, baseline=None, total_base=None):
@@ -265,6 +273,17 @@ def main():
             got = scan_text(snip)
             check("C 词法边界红自证：%s 之后三类命中仍保留" % tag,
                   all(got[k] >= 1 for k in PATTERNS), got)
+        try:
+            strip_source('char *s="a\nb";\n')
+            cross_bad = False
+        except ValueError:
+            cross_bad = True
+        check("C 未闭合跨行字符串硬报错（无续行）", cross_bad)
+        sample = 'char *s="a\\\nb"; /* " */ strcpy(a,b);\n'
+        stripped = strip_source(sample)
+        check("C strip_source 等长/行数不变量", len(stripped) == len(sample)
+              and stripped.count("\n") == sample.count("\n"),
+              (len(stripped), len(sample), stripped.count("\n"), sample.count("\n")))
         plus = dict(totals)
         plus["unbounded_strfmt"] += 1
         check("C 零余量棘轮能红：unbounded_strfmt +1 必报", bool(baseline_violations(plus)), plus)
