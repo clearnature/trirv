@@ -7568,6 +7568,23 @@
    "heap_peak_tryte": 14296383,
    "heap_note": "S1.1 实测 selfhost_heap 17/0：峰值 14296383 / 50,266,112 = 28.441%（S1.0 14,271,363；无跳变）。unsafe_block_lock 31/0：fixed_char_buf 165/182、unbounded 30/31、raw_cast 138/140，合计 333/353（硬上限未改；实际水位降至 165 供 W5.3 使用，S1.7 再评估 BASELINE）。定向：cpp_cport_lexer 144/0、cpp_cport_reject 130/0、cpp_cport_lower 77/0、cpp_cport_sema 77/0、cpp_cport_parse 130/0、cc_pp 89/0、cc_multi_error 38/0、cpp_ir_dual 2438/0、hir_general_c 重冻 237/0、selfhost_std_lock 219/0。",
    "decision": "17 项+1 项替代：cpp_mangle 删未使用 M_BUF / 两处 piece 直写 out（−3）；cpp_sema_tmpl2 want 合并（−1）；cpp_sema_special sema_build_init_plan msg 合并 + plan_bind 去 msg2 保持文案逐字相同（−2）；cpp_parser_tmpl tmp/cls_short 合并 + eb 复用 flat_tvars（−2）；cpp_sema_dump ty_s in 合并（−1）；cc.c pp_process name 合并（−3）、parse_program anbuf/pbuf 合并（−3）、parse_decl buf 合并（−1）、asm_line rr 合并（−1）、main b 合并（−1）。实际 182→165；硬上限 182/353 与 unsafe_block_lock.py/unsafe-surface.md 不改；无行为/诊断文本变化。" 
+  },
+  {
+   "batch": "W5.3 / S1.7：W5.3 收口与里程碑定向核验（docs 回填；S1.0–S1.6 本地七笔未推送）",
+   "commit": "本笔（S1.7 docs 回填）；S1.0–S1.6 由 pre-commit --fast 把关",
+   "src_sha256_16": "f13b9a921aa335e6",
+   "lines": 22551,
+   "census": ["docs"],
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14296383,
+   "heap_note": "S1.7 实测 selfhost_heap 17/0：峰值 14,296,383 / 50,266,112 = 28.441%（rc=0；解析完成 14,236,497 → 编译峰值 14,296,383；余量 35,969,729 tryte；33% 硬停未触发）。定向：fast 289/0 413.5s；unsafe_block_lock 31/0、--red 33/0（fixed_char_buf 165/182、unbounded 30/31、raw_ptr_cast 138/140、合计 333/353）；selfhost_std_lock 219/0；hir_dual 765/0；cpp_ir_dual 2438/0（golden 348 条全匹配）；w53_hir_oracle 8/0（HIR-only 348 条）；w53_shift_assign 11/0；w53_driver_p0 15/0、w53_driver_p1 12/0；diffid 成立 rc=0（输入 54、基线接受 53 拒 declit_whitebox.c、对象相同 53/不同 0、链接 4/4 相同 0 不同、ASan/UBSan 0；自编译输入 1,285,803 B sha256 944c5840dc4d2f30…）；selfhost_l3 固定点 PASS rc=0（stage1/stage2 电池 29/0×2、stage2≡stage1、probe oracle 23/0；hermetic 默认关未跑）；C2 毒化关 63,415,154,160 步 / 开 63,834,174,470 步（delta +419,020,310 / +0.661% / 1.00661× ≤1.25；70e9 帽内余 6,165,825,530；两遍产物逐字节相同；W4.1d Phase Arena 26/0）。",
+   "decision": "S1.7 W5.3 收口（本地未推送）：S1.0–S1.6 七笔 ee02d7b..d06d8f3 + 本 docs 回填；origin/cpp-frontend 仍 e5723b4。A3 唯一快照变更 shift-assign 已迁移；B1 实际 fixed_char_buf 165/182 → 评估后保持 BASELINE 182/353 不下调（实际 333/353，是否最终收紧留用户专项裁决）；B2 抽出 32+3 助手至 cpp_frontend_core.c（921 行）、HIR-only oracle 348 条改绑锁、宿主 tricpp 退为 unified 薄别名；cfront 12 文件（2,514 行）因 mode0/--text/selftest 门禁与工具依赖按允许条款保留，删除挂起并在 docs/arch/w53-closeout.md 列明；B3 宿主 P0/P1 in-process 合流保持、guest 双镜像按 ≤33% 决策延后；6 条硬熔断线均未触发；未改 cc/hir.h、cc/hir.c、未增 HIR 节点；不宣称全量门禁通过或已推送，停 git push 前待批准。"
   }
  ]
 }
