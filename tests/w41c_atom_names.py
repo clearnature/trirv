@@ -24,7 +24,11 @@ CC_EXTRA = [os.path.join(ROOT, "cc", "cg", "be_cg_types.h"),
             os.path.join(ROOT, "cc", "cg", "be_cg_state.c"),
             os.path.join(ROOT, "cc", "cg", "be_cg_record_emit.c"),
             os.path.join(ROOT, "cc", "cg", "be_cg_eval.c"),
-            os.path.join(ROOT, "cc", "cg", "be_cg_hir.c")]
+            os.path.join(ROOT, "cc", "cg", "be_cg_hir.c"),
+           os.path.join(ROOT, "cc", "hir", "hir_loader.h"),
+           os.path.join(ROOT, "cc", "hir", "hir_loader.c"),
+           os.path.join(ROOT, "cc", "opt", "opt_pass.c"),
+           os.path.join(ROOT, "cc", "opt", "peephole.c")]
 
 
 def body(text, name):

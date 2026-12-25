@@ -25,6 +25,10 @@ MODS = (
     "cg/be_cg_record_emit.c",
     "cg/be_cg_eval.c",
     "cg/be_cg_hir.c",
+    "hir/hir_loader.h",
+    "hir/hir_loader.c",
+    "opt/opt_pass.c",
+    "opt/peephole.c",
     "cg/be_asm.c",
     "cg/be_obj.c",
     "cg/be_obj_write.c",
@@ -58,7 +62,9 @@ def _expand(entry=None):
             im = _INC_RE.match(line)
             if im:
                 inc = im.group(1)
-                if inc in EXPAND:
+                # 归一化相对路径：模块文件用 "../opt/..." 或 "be_shared.h" 引项目内文件。
+                inc_norm = os.path.normpath(os.path.join(os.path.dirname(rel), inc)).replace(os.sep, "/")
+                if inc_norm in EXPAND:
                     q = os.path.normpath(os.path.join(os.path.dirname(path), inc))
                     if os.path.isfile(q):
                         visit(q, os.path.relpath(q, base).replace(os.sep, "/"))

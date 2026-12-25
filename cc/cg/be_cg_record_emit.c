@@ -1139,30 +1139,9 @@ static void hir_verify_report(void){
             hir_l3_ss,hir_l3_sl,hir_l3_wide,hir_l3_skip_tmp,hir_l3_skip_dyn,hir_l3_skip_w,
             declmix_partial,gcl_lowered);
 }
-/* G-M3-1：优化 Pass 插入点（rec_concat_blocks 之后、rec_finalize 之前）。
- * M3 当前无启用的优化 Pass，链为空；但空链也必须显式存在，且前后各过一遍独立校验：
- *   pre  = 整程序 S2-CONCAT 记录流（层 1 + 跨块层 2）必须 CLOSED，否则不进入 Pass；
- *   pass = 未来的记录级 Pass 在此串联（不得经 rec_text；新增 Pass 前先过 G-M3-1 自噬）；
- *   post = Pass 后同阶段再校一遍，非 CLOSED 即拒绝并中止编译（非 strict 也返回 1，不写产物）。
- * 空链时两次校验都只读不改，产物与无插入点逐字节相同。 */
-static void hir_pass_chain(void){
-    /* G-M3-1 PASS-CHAIN（M3 无启用优化 Pass；首个 Pass 接入时保持前后独立校验） */
-}
-static int hir_pass_gate(void){
-    int pre = hir_verify_stage(NULL, HIR_S2_CONCAT, &HIRV_DG_PASS_PRE);
-    if(pre != HIR_CLOSED){
-        fprintf(stderr, "trirv_cc: HIR pass-chain pre-check failed（S2-CONCAT 记录流不合法）\n");
-        return 0;
-    }
-    hir_pass_chain();
-    int post = hir_verify_stage(NULL, HIR_S2_CONCAT, &HIRV_DG_PASS_POST);
-    if(post != HIR_CLOSED){
-        fprintf(stderr, "trirv_cc: HIR pass-chain post-check failed（优化 Pass 弄坏了记录流）\n");
-        return 0;
-    }
-    return 1;
-}
-
+#define TRV_OPT_PASS_UNITY 1
+#include "../opt/opt_pass.c"
+#undef TRV_OPT_PASS_UNITY
 
 /* A15 白盒自检：阶段判定的**四类负例**（H-9「违反检测」列要求的三种 + S3 一种）。
  * 做法是伪造 CG 状态（自检在 cx_init 之后、编译开始之前跑，CG 尚空），验完复原。

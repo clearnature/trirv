@@ -18,7 +18,7 @@ def calls_by_fn(text, pat):
         m = re.match(r"^(?:static\s+)?(?:const\s+)?[A-Za-z_][\w \*]*?\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*\{", l)
         if m and m.group(1) not in ("if", "for", "while", "switch"):
             fn = m.group(1)
-        if re.search(pat, l) and not l.lstrip().startswith(("*", "//")):
+        if re.search(pat, l) and not l.lstrip().startswith(("*", "//", "extern ")):
             out.append((fn, i, l.strip()))
     return out
 

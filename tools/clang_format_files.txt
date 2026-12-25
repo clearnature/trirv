@@ -23,3 +23,7 @@ cc/cg/be_cg_state.c
 cc/cg/be_cg_record_emit.c
 cc/cg/be_cg_eval.c
 cc/cg/be_cg_hir.c
+cc/hir/hir_loader.h
+cc/hir/hir_loader.c
+cc/opt/opt_pass.c
+cc/opt/peephole.c
