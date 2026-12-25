@@ -20,6 +20,7 @@ import _bootstrap
 
 ROOT = _bootstrap._R
 CC = os.path.join(ROOT, "cc", "cc.c")
+CC_EXTRA = [os.path.join(ROOT, "cc", "cg", "be_cg_types.h")]
 
 
 def body(text, name):
@@ -100,7 +101,7 @@ def problems(text):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    text = open(CC, encoding="utf-8").read()
+    text = "\n".join(open(p, encoding="utf-8").read() for p in [CC] + CC_EXTRA if os.path.isfile(p))
     bad = problems(text)
     ok = fail = 0
     if bad:

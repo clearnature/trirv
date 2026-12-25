@@ -10,11 +10,14 @@
 #include "arena.h"
 #include "type.h"
 #include "trirv_isa.h"
+#include "be_shared.h"
+#include "be_cg_types.h"
+#include "be_link_types.h"
 #ifdef TRV_BE_ASM_OBJ_UNITY
 #else
 #define TRV_BE_VIEW_NO_PG 1
 #define TRV_BE_VIEW_PROTOS_COMMON 1
-#include "be_asm_obj_view.h"
+#include "be_standalone.h"
 static const int SCRATCH=4;
 #endif
 #pragma GCC diagnostic push
@@ -31,11 +34,8 @@ static const int SCRATCH=4;
  * （W4.1 RFC 实测）→ 顶高 brk 2,399,382。改成固定块长 3^6 = 729 槽（6,561 tryte）逐块 calloc：
  * 每块落得进碎洞；块数上限 3^6 = 729（531,441 槽），超限硬报错。取槽只经 PGW(i)（下标实参不得带
  * 副作用——宏里求值两次）；pg_alloc 失败时返回实际槽数 < cap，由调用方诚实停机。 */
-#define PG_SLOTS 729
-#define PG_MAXC 729
 static uint32_t*PG_BLK[PG_MAXC];
 static int PG_N;
-#define PGW(i) (PG_BLK[(unsigned)(i)/PG_SLOTS][(unsigned)(i)%PG_SLOTS])
 static int pg_alloc(int cap){                 /* 增量分配块表，返回累计容量（槽数）；失败返回已分配容量 */
     int need=(cap+PG_SLOTS-1)/PG_SLOTS; int c;
     if(need>PG_MAXC) return 0;
@@ -246,7 +246,6 @@ static uint32_t rec_encode(long long r,int idx){
  * JALR ra 链接=下一条，与原 JAL ra 返回地址逐位一致；JALR zero 纯跳。
  * t3(=28) 是 caller-clobbered 临时，调用点活跃临时在 JAL 前已压 CSAVE，
  * veneer 执行窗口内无人持有跨 JAL 存活的 t3 值。 */
-#define TRV_TRAMPO_SLOTS 5
 
 /* DEF-RELAX-01：判距对象 = 条件分支 + JAL（其余指令的编码与标签无关）。 */
 static int rec_is_jump(const InstDef*d){

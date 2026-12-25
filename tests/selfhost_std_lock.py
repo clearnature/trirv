@@ -1652,14 +1652,16 @@ int main(int argc, char **argv){
                 "hir.c", "wide.h", "libc.c", "guest_math.c", "cc.py", "notes.md",
                 "ctx/trirv_ctx.c", "hir/pass_layout.c", "lex/lex_pp.c",
                 "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_obj.c", "cg/be_obj_write.c",
-                "cg/be_asm_obj_view.h",
+                "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h",
+                "cg/be_standalone.h",
                 "tools/trirv_tool.c", "cc/__pycache__/x.c"):
         p = os.path.join(tmp_cc, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         open(p, "w").close()
     must = {"arena.c", "arena.h", "hir.c", "wide.h", "ctx/trirv_ctx.c", "hir/pass_layout.c",
             "lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_obj.c", "cg/be_obj_write.c",
-            "cg/be_asm_obj_view.h"}
+            "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h",
+            "cg/be_standalone.h"}
     must_not = {"libc.c", "guest_math.c", "cc.py", "notes.md",
                 "tools/trirv_tool.c", "cc/__pycache__/x.c"}
     found = set(compiler_sources(tmp_cc))
@@ -1907,7 +1909,10 @@ int main(int argc, char **argv){
                 os.path.join(ROOT, "cc", "cg", "trirv_isa.h"),
                 os.path.join(ROOT, "cc", "cg", "be_asm.c"),
                 os.path.join(ROOT, "cc", "cg", "be_obj.c"),
-                os.path.join(ROOT, "cc", "cg", "be_obj_write.c"))
+                os.path.join(ROOT, "cc", "cg", "be_obj_write.c"),
+                os.path.join(ROOT, "cc", "cg", "be_shared.h"),
+                os.path.join(ROOT, "cc", "cg", "be_cg_types.h"),
+                os.path.join(ROOT, "cc", "cg", "be_link_types.h"))
     cc_text = cc_src_text
     for _p in _cc_mods:
         if os.path.isfile(_p):

@@ -10,10 +10,13 @@
 #include "arena.h"
 #include "type.h"
 #include "trirv_isa.h"
+#include "be_shared.h"
+#include "be_cg_types.h"
+#include "be_link_types.h"
 #ifdef TRV_BE_ASM_OBJ_UNITY
 #else
 #define TRV_BE_VIEW_PROTOS_WRITE 1
-#include "be_asm_obj_view.h"
+#include "be_standalone.h"
 #endif
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"

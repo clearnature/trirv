@@ -48,6 +48,11 @@
 | **2c-4** | 11394–15620 | 4,227 | 87 | `cc/cg/be_cg_hir.c` | HIR 形状检查/`hr_*` 发射/HIR 树 lowering/`gen_func`；末行 `gen_func` 闭括号 |
 | **合计** | **5972–15620** | **9,649** | **324** | | 与 2a 预估 9,651/324 差 2 空行（15621–22，保留在 `cc.c`） |
 
+**2c-0 后当前行号重锚（`cc/cc.c` 18,719 行，src `9d690c62c5efbd62`）**：
+2c-1 `5592–5733`（6 函数；`be_cg_types.h` 在 5591 原位）、2c-2 `5735–7968`（148）、
+2c-3 `7970–10798`（83）、2c-4 `10800–15026`（87）；HIR loader 从 15029 起。
+后续每片实施前仍需按 marker 重跑 grep，勿沿用旧号。
+
 ### 2.1 每片范围与 marker（实现时重跑 grep，防止 2c-0 行号再漂移）
 
 - **2c-1**：起点 marker `/* ===================== 寄存器式代码生成`；终点 marker
@@ -98,43 +103,39 @@
 
 ## 三、共享声明/状态头方案（消除 `be_asm_obj_view.h` 双份定义）
 
-### 3.1 新头 `cc/cg/be_shared.h`（唯一类型/宏来源）
+### 3.1 共享声明头（2c-0 实际落地：3 个位置锚定头 + 1 个 standalone 头）
 
-在 `cc/cg/be_shared.h` 内放**真实单一定义**（不再是“只读副本”），统一从当前
-`cc/cc.c`/`be_asm.c`/`be_obj.c` 逐字迁出类型定义与宏常量，**不迁任何 `static` 状态实例**：
+**实现期发现的匿名结构体序号悬崖**：`.trvo` 里匿名 typedef 的名字 `struct __anonN`
+由解析顺序分配；单头 `be_shared.h` 若把 `LocVar/VmtVar/RecBlock` 等匿名 typedef 从
+原位置提前到文件顶部，会把后续 `__anonN` 整体偏移，实测 `S:cc/cc.c` out 从
+`a77de651…` 变为 `993c8f30…`（必须保住 out，不能重冻）。因此 2c-0 采用**位置锚定的
+共享声明头**（无重复定义、无 static 实例，各自原位 include）：
 
-1. `cc/cc.c:44–417` 的类型块：`NodeKind`、`NodePreSlim`、`NodeDeclExt/NodeFuncExt/
-   NodeListExt/NodeCallExt`、`struct Node`、`_Static_assert`、`VmtEntry`、`SymEnt`、
-   `Member`、`StructDef`、`Desg`、`VolParam`、`AlignDecl`、`Global`、`SVal`、`TReloc`、
-   `InitStep`、`SymFn`、`SymState`（止于 `} SymState;` 417；**`static SymState SYM`@418
-   留在 cc.c**）。
-2. `cc/cc.c:5972–6164` 的 codegen 类型/宏：`LocVar`、`VmtVar`、`CMPD_ARENA_BYTES`、
-   `TPOOL_CAP`、`CC_MAX`、`TRV_FVAL_BASE/CAP`、`ATOM_BLK_SLOTS`、`LBLSEQ_BLK_SLOTS`、
-   `ATOM_TXT_BLK`、`ATOM_REF_MAX`、`RecBlock`、`CgState`（止于 `} CgState;` 6164；
-   **`static CgState CG`@6165 留在 cc.c**）。`CMPD_MAX_SITES` 等纯常量按使用方随迁。
-3. `cc/cg/be_asm.c:24–93` 的链路类型：`Label`、`LHash`、`LH_SLOTS`/`LHP`、`LinkState`
-   （**`static LinkState LINK`@94 及 `PA_LABEL/LT_BLK/LT_N` 留 `be_asm.c`**）；
-   `be_obj.c` 的 `PG_SLOTS/PG_MAXC/PGW` 宏与 `TRV_TRAMPO_SLOTS` 宏可移入头（`PG_BLK/PG_N`
-   静态数组仍留 `be_obj.c`）。
-- 头文件自带必要 include（`wide.h`/`arena.h`/`type.h`；顺序按原 cc.c 已包含头），
-  加 include guard；所有 `cc/cg/*.c` 与 `cc/cc.c` 都包含同一份。
-- `cc/cc.c` 在 **44 位置**单次包含 `be_shared.h`（原 Node/SymState 定义处）；原 CgState
-  类型定义段在 5972 处替换为 include 或由顶部包含后原位置只保留 `static CgState CG`；
-  **必须实测 `S:cc/cc.c` golden out 仍为 `a77de651…`**（类型/宏无输出，但若结构布局/静态
-  assert/解析顺序意外改变必须停手，不重冻 out）。
-- 独立编译声明：新增 `cc/cg/be_standalone.h`（**只有 `extern` 状态/函数原型与编译期
-  开关，不含任何 struct/typedef 定义**）；仅在 `#ifndef TRV_BE_ASM_OBJ_UNITY` 包含，
-  供 `be_asm.c`/`be_obj.c`/`be_obj_write.c` 与后续 2c `.c` 独立 lint 使用。跨模块静态
-  前向声明（如 `put_u32`、`hirl_is_rec`、float 发射接口）在 standalone 分支改 `extern`
-  （条件只限声明，不改变 unity 文本序/输出）。
+1. `cc/cg/be_shared.h`（`cc/cc.c:44` 原位，替代原 AST 块）：`NodeKind`、`NodePreSlim`、
+   `NodeDeclExt/NodeFuncExt/NodeListExt/NodeCallExt`、`struct Node`、`_Static_assert`、
+   `VmtEntry`、`SymEnt`、`Member`、`StructDef`、`Desg`、`VolParam`、`AlignDecl`、`Global`、
+   `SVal`、`TReloc`、`InitStep`、`SymFn`、`SymState` + `GROW` 宏；**`static SymState SYM`@418
+   留在 cc.c**。
+2. `cc/cg/be_cg_types.h`（`cc/cc.c:5972` 原位，替代原 CgState 块 + 常量宏）：
+   `LocVar`、`VmtVar`、`CMPD_ARENA_BYTES/TPOOL_CAP/CC_MAX/TRV_FVAL_*/ATOM_*/LBLSEQ_*`、
+   `RecBlock`、`CgState`、`REC_*`/`TY_SRC_*`/`PG_SLOTS/PG_MAXC/PGW/TRV_TRAMPO_SLOTS` 宏；
+   **`static CgState CG`@6165 留在 cc.c**。
+3. `cc/cg/be_link_types.h`（`be_asm.c` 原 Label 位置；be_asm.c 于 cc.c:17081 原位 include）：
+   `Label`、`LHash`、`LH_SLOTS/LHP`、`LinkState`；**`static LinkState LINK` 留 `be_asm.c`**。
+4. `cc/cg/be_standalone.h`（仅 `#ifndef TRV_BE_ASM_OBJ_UNITY`）：只有 `extern` 状态/函数
+   原型与宏开关（无任何 struct/typedef）；`be_asm.c` 用 `TRV_BE_VIEW_NO_LINK`、`be_obj.c`
+   用 `TRV_BE_VIEW_NO_PG` 避免与各自 static 实例冲突；`be_shared/cg_types/link_types`
+   在 standalone 分支被三模块按依赖顺序包含。
+5. 原 `be_asm_obj_view.h` 的字段副本已全部删除；独立 lint 由 `be_standalone.h` + 三个
+   真实类型头提供，`selfhost_std_lock` A 三模块独立编译通过（clang/gcc c23）。
 
 ### 3.2 删除 `be_asm_obj_view.h` 的时序
 
-1. 2c-0（2c 代码第一小步）：加 `be_shared.h` + `be_standalone.h`；`cc/cc.c` 与已有
-   `be_asm.c`/`be_obj.c`/`be_obj_write.c` 改为 include 新头；
-2. 在**删除前**先加临时门禁 `tests/w53_view_drift_lock.py`（见 §3.3），确认当前视图与
-   真实定义逐项一致；然后删除 `cc/cg/be_asm_obj_view.h`，移除其 `tools/clang_format_files.txt`
-   条目与 `selfhost_std_lock` D fixture 登记，保持新两头的清单注册；
+1. 2c-0（2c 代码第一小步）：加 `be_shared.h` + `be_cg_types.h` + `be_link_types.h` +
+   `be_standalone.h`；`cc/cc.c` 与已有 `be_asm.c`/`be_obj.c`/`be_obj_write.c` 改为 include 新头；
+2. 在**删除前**先加临时门禁 `tests/w53_view_drift_lock.py`（已先落 `79af95e`，正/红通过），
+   确认当前视图与真实定义逐项一致；然后删除 `cc/cg/be_asm_obj_view.h`（并移除临时锁），
+   移除其 `tools/clang_format_files.txt` 条目与 `selfhost_std_lock` D fixture 登记，保持新四头的清单注册；
 3. 删除后该临时锁随之退役（或改成 `be_shared.h` 单一定义的总线锁）；`selfhost_std_lock`
    A 独立编译全部新 `.c`、`unsafe_block_lock` 扫描面加 `be_shared.h`（不加
   `be_standalone.h`，其不在 unity 编译面）并保持 408 清单 diff=0；`L` 拼接加入
@@ -252,3 +253,20 @@ sys.exit(1 if bad else 0)
   diff 非 0（尤其 `unbounded` 增加）、heap/rounds 无法解释漂移、或 `safety_rails`
   真实护栏变弱 → **立即停手汇报，等待批准**。
 - 本设计仅为只读方案；**下一步停在改动 `cc/cc.c` 之前等待用户批准 SPLIT-2c**。
+
+## 七、2c-0 实施记录（2026-12-26）
+
+- 实际落地头：`be_shared.h`（`cc.c:44`）、`be_cg_types.h`（`cc.c:5591`）、`be_link_types.h`
+  （`be_asm.c` 原位）、`be_standalone.h`（仅 standalone extern）；**原因**：匿名 typedef
+  `__anonN` 按解析序编号，单头提前 CgState/LinkState 会把 `S:cc/cc.c` golden out 从
+  `a77de651…` 改成 `993c8f30…`；位置锚定后 out 保持 `a77de651…`。
+- 先落 `79af95e`（`tests/w53_view_drift_lock.py`，字段序列 Global/SymState/CgState/LinkState
+  全等 + `--red` 注入必红），随后删除 `be_asm_obj_view.h` 与临时锁。
+- 迁移对账：`unsafe_block_lock` 扫描面 51 文件，`(category, normalized_line, count)` 362 行
+  diff=0，模式 35/198/175=408；`--red` 46/0。
+- 门禁：golden 217/0（仅 `S:cc/cc.c` src `ff2d8112…→9d690c62…`，out 同）；diffid rc0
+  （41/41、4/4、ASan0、自编译 1,284,919 B/`064dc0ce…`）；L3 固定点 PASS 29/29+oracle23；
+  heap 17/0 峰值 14,276,961=28.4028%（+11,745，growth 0）；master key `c1c6135d…`，
+  steps 60,340,931,195；`DIAG_ASM` rounds=6/NRLX=1517；`selfhost_std_lock` 237/0；
+  tier0 14/0；三新 `.c` clang/gcc c23 + clang-format 通过；其余锚点门禁已复跑。
+- 未跑：C2 / 308 全量 / hermetic（仍后置）；未推送 2c-0 本地提交。

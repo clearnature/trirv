@@ -25,7 +25,10 @@ CC_MODS = [os.path.join(ROOT, "cc", "lex", "lex_pp.c"),
            os.path.join(ROOT, "cc", "cg", "trirv_isa.h"),
            os.path.join(ROOT, "cc", "cg", "be_asm.c"),
            os.path.join(ROOT, "cc", "cg", "be_obj.c"),
-           os.path.join(ROOT, "cc", "cg", "be_obj_write.c")]
+           os.path.join(ROOT, "cc", "cg", "be_obj_write.c"),
+           os.path.join(ROOT, "cc", "cg", "be_shared.h"),
+           os.path.join(ROOT, "cc", "cg", "be_cg_types.h"),
+           os.path.join(ROOT, "cc", "cg", "be_link_types.h")]
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 
 

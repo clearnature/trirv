@@ -15,4 +15,7 @@ cc/cg/trirv_isa.h
 cc/cg/be_asm.c
 cc/cg/be_obj.c
 cc/cg/be_obj_write.c
-cc/cg/be_asm_obj_view.h
+cc/cg/be_shared.h
+cc/cg/be_cg_types.h
+cc/cg/be_link_types.h
+cc/cg/be_standalone.h

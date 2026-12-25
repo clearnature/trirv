@@ -286,7 +286,7 @@ def main():
               ("槽号越界：", "H_LOCAL 指向数组槽", "H_FRAME 槽对象未落栈")))   # 聚合体 ABI 批 A：聚合体槽的 H_LOCAL 已合法，T11 判据面改为数组槽
 
     # ---------- F. 阶段方言（A15）：五个常量 + S1a/S1b 不合并 + frame=0 不是违规判据 ----------
-    src_now = open(CC_SRC).read()
+    src_now = open(CC_SRC).read() + "\n" + open(os.path.join(ROOT, "cc", "cg", "be_cg_types.h")).read()
     stage_vals = dict(re.findall(r"(HIR_S[0-3]_[A-Z]+)\s*=\s*(\d+)", src_now))
     check("F 阶段常量五档齐全（%s）" % ",".join(sorted(stage_vals)),
           set(stage_vals) == {"HIR_S0_OPEN", "HIR_S1_FN", "HIR_S1_ORD",
