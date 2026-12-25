@@ -1,16 +1,17 @@
 # T1.4 后续规划：`trirv-cxx` 命名与 SPLIT-CC 入口设计（文档，2026-12-25）
 
-状态：**规划草案（docs-only，未改代码）**。T1.4 已把 C++ v1 收口为单轨 Typed-HIR +
-`-fno-exceptions`（见 `adr-no-exceptions-single-hir.md`）；本页固定后续对外命令面与
-SPLIT-CC 入口的分层边界，供下一批实施。
+状态：**`trirv-cxx` 为对外推荐名，argv[0] 薄别名已落地（本地待验：driver 路由 + `build_cxx_driver()` + p0/p1 锁，三入口 HIR 逐字节一致，旧开关明确拒绝）；SPLIT-CC 仍为规划草案**。
+T1.4 已把 C++ v1 收口为单轨 Typed-HIR + `-fno-exceptions`（见
+`adr-no-exceptions-single-hir.md`）；本页固定对外命令面与 SPLIT-CC 入口的分层边界，
+其中命名迁移第 1–2 步已实现，SPLIT-CC 供后续切片。
 
 ## 一、现状（T1.4 后）
 
 | 名称/入口 | 现状 | 归属 |
 |---|---|---|
 | `cc/bin/trirv_cc` | C 编译器宿主入口（未改 `cc/cc.c`；`--hir` 可消费 Typed-HIR） | C 后端/统一 HIR 消费者 |
-| `tmp/build_cache/tricpp-unified-<key>` | `build_cport()` 生成的宿主薄别名（argv[0] 以 `tricpp` 开头 → C++ 主入口） | 宿主 unified 驱动 |
-| `tools/trirv_driver.c` | 宿主单入口路由：`--lang=c/c++`、`--hir`、后缀、argv[0] 兼容名（当前只认 `tricpp*`） | driver 模块雏形 |
+| `tmp/build_cache/tricpp-unified-<key>` / `trirv-cxx-unified-<key>` | `build_cport()` / `build_cxx_driver()` 生成的宿主薄别名（argv[0] 以 `tricpp` 或 `trirv-cxx` 开头 → C++ 主入口） | 宿主 unified 驱动 |
+| `tools/trirv_driver.c` | 宿主单入口路由：`--lang=c/c++`、`--hir`、后缀、argv[0] 兼容名（`tricpp*` + `trirv-cxx*`） | driver 模块雏形 |
 | guest `tricpp.trv` | tri-tcc / trirv_cc 构建的独立 guest 二元镜像；guest `--text` 已删 | guest 自举/测试 |
 | `cpp/c/cpp_ir_emit` + `cpp_ir_stmt/expr/gate` | 唯一 C++ 前端 lowering（产出 HIR 1 模块文本） | 未来 `fe_cpp` 模块 |
 
@@ -40,10 +41,11 @@ trirv-cxx [--version | --help] input.cpp output.hir
 
 ### 1.2 命名迁移步骤（后续批）
 
-1. 在 `tools/trirv_driver.c` 增加 `trirv-cxx*` argv[0] 识别（与 `tricpp*` 同路由），加锁测试
-   覆盖两类别名与 `--lang=c++` 三入口逐字节一致。
-2. `tests/_build_cache.py` 增设 `build_cxx_driver()`（复用 `build_unified_driver` 内容键），
-   文档/README 将 `trirv-cxx` 标为推荐名；旧测试继续用 `build_cport()` 兼容。
+1. ✅ 已实现：在 `tools/trirv_driver.c` 增加 `trirv-cxx*` argv[0] 识别（与 `tricpp*` 同路由），
+   p0/p1 锁覆盖两类别名与 `--lang=c++` 三入口逐字节一致。
+2. ✅ 已实现：`tests/_build_cache.py` 增设 `build_cxx_driver()`（复用
+   `build_unified_driver` 内容键）；README 将 `trirv-cxx` 标为推荐名，旧测试继续用
+   `build_cport()` 兼容。
 3. 所有新用户文档/示例改用 `trirv-cxx`；`tricpp` 保留至少一个发布周期为薄别名；不做
    任何 legacy 语义回退。
 

@@ -186,6 +186,29 @@ def build_cport(extra=None, timeout=600):
     return target
 
 
+def build_cxx_driver(extra=None, timeout=600):
+    """返回内容寻址的 trirv-cxx 薄别名路径（与 build_cport 同内容，argv[0] 路由 C++ 主入口）。
+
+    不引入第二编译器路径：复制同一 build_unified_driver 产物，仅基名改为 trirv-cxx-unified-<key>，
+    tools/trirv_driver.c 按 argv[0] 前缀 trirv-cxx 与 tricpp 等价路由到 C++ 主入口。"""
+    extra = list(extra or [])
+    os.makedirs(CACHE, exist_ok=True)
+    unified = build_unified_driver(extra, timeout=timeout)
+    key = unified_build_key(extra)
+    target = os.path.join(CACHE, "trirv-cxx-unified-" + key) + EXE
+    if os.path.exists(target):
+        return target
+    lock = target + ".lock"
+    with open(lock, "w") as lf:
+        _lock(lf)
+        if os.path.exists(target):
+            return target
+        tmp = target + f".tmp.{os.getpid()}"
+        shutil.copy2(unified, tmp)
+        os.replace(tmp, target)
+    return target
+
+
 def host_extra(extra=None):
     """宿主 trirv_cc 的全部额外构建选项：调用方给的 + 环境变量 TRV_CC_HOST_FLAGS 注入的。
 

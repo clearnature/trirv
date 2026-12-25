@@ -3,7 +3,7 @@
 
 验证：unified 二进制（cc.c(main 改名) + cpp/c 全量(tricpp main 改名) + driver）在**同一进程**分派：
   · C 后缀/--lang=c 产出与独立 trirv_cc 逐字节相同的 .trv；VM exit 对拍；
-  · C++ 后缀/--lang=c++ 产出与 tricpp 薄别名（同一 unified 驱动，argv[0] 路由）逐字节相同的 .hir；
+  · C++ 后缀/--lang=c++ 产出与 tricpp / trirv-cxx 薄别名（同一 unified 驱动，argv[0] 路由）逐字节相同的 .hir；
   · 旧 --text / TRV_CPP_IR=0 在 unified 与独立别名均明确报错退出、无产物；
   · unified --hir 产出与 trirv_cc --hir 相同的 .trv（C++ HIR → C 后端）；
   · 负例退出码透传、无产物；独立 guest 双镜像路径（trirv_cc 仍为 cc-only、tricpp.trv 仍独立）不受影响。
@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 import _bootstrap
-from _build_cache import build_cport, build_host_cc, build_unified_driver
+from _build_cache import build_cport, build_cxx_driver, build_host_cc, build_unified_driver
 
 ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
@@ -41,6 +41,7 @@ def main():
     uni = build_unified_driver()
     cc = build_host_cc()
     cp = build_cport()
+    cxx = build_cxx_driver()
     d = _bootstrap.run_dir()
     os.makedirs(d, exist_ok=True)
 
@@ -74,6 +75,40 @@ def main():
     if os.path.exists(u_hir) and os.path.exists(s_hir):
         check("B C++ 模式 .hir 逐字节相同", open(u_hir, "rb").read() == open(s_hir, "rb").read())
     check("B C++ 模式 stderr 带 CPPIR", "CPPIR" in (ru.stderr or ""), (ru.stderr or "")[-160:])
+
+    check("S trirv-cxx 为 unified 薄别名（trirv-cxx-unified-* 且内容等于 unified 驱动）",
+          os.path.basename(cxx).startswith("trirv-cxx-unified-")
+          and open(cxx, "rb").read() == open(uni, "rb").read(),
+          "cxx=%s uni=%s" % (os.path.basename(cxx), os.path.basename(uni)))
+
+    # trirv-cxx 新名：默认 .cpp 后缀与显式 --lang=c++ 均与 unified / tricpp 三入口逐字节一致
+    cxx_def = os.path.join(d, "cxx_default.hir")
+    cxx_lang = os.path.join(d, "cxx_lang.hir")
+    rcxx_def = run([cxx, cpp, cxx_def], env=env1)
+    rcxx_lang = run([cxx, "--lang=c++", cpp, cxx_lang], env=env1)
+    check("B trirv-cxx 默认与 --lang=c++ 三入口（unified/tricpp/trirv-cxx）.hir 逐字节相同",
+          rcxx_def.returncode == 0 and rcxx_lang.returncode == 0
+          and os.path.exists(cxx_def) and os.path.exists(cxx_lang)
+          and os.path.exists(u_hir) and os.path.exists(s_hir)
+          and open(cxx_def, "rb").read() == open(u_hir, "rb").read()
+          and open(cxx_lang, "rb").read() == open(u_hir, "rb").read()
+          and open(u_hir, "rb").read() == open(s_hir, "rb").read(),
+          (rcxx_def.returncode, rcxx_lang.returncode, (rcxx_def.stderr or "")[-120:]))
+    rv_cxx = run([cxx, "--version"], env=env1)
+    check("B trirv-cxx --version 保持兼容输出（tricpp 版本字面）",
+          rv_cxx.returncode == 0 and (rv_cxx.stdout or "").startswith("tricpp "),
+          (rv_cxx.returncode, (rv_cxx.stdout or "")[:80]))
+    cxx_leg = os.path.join(d, "cxx_legacy.hir")
+    for p in (cxx_leg,):
+        if os.path.exists(p):
+            os.remove(p)
+    rl1 = run([cxx, "--text", cpp, cxx_leg], env=env1)
+    rl2 = run([cxx, cpp, cxx_leg], env=env0)
+    check("B trirv-cxx 旧 --text / TRV_CPP_IR=0 明确报错无产物",
+          rl1.returncode != 0 and rl2.returncode != 0
+          and REMOVED in (rl1.stderr or "") and REMOVED in (rl2.stderr or "")
+          and not os.path.exists(cxx_leg),
+          (rl1.returncode, rl2.returncode, (rl1.stderr or "")[-100:], (rl2.stderr or "")[-100:]))
 
     # unified --hir -> .trv vs cc --hir; VM exit 5
     u_trv = os.path.join(d, "u.trv")

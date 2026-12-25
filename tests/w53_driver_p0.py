@@ -80,6 +80,11 @@ def main():
     os.chmod(alias, 0o755)
     rc, so, se = out(["--version"], env, name="tricpp")
     check("B argv[0]=tricpp 走 C++ 兼容名（--version 透传）", rc == 0 and so == "CPP:--version", (rc, so, se))
+    alias_cxx = os.path.join(d, "trirv-cxx")
+    shutil.copyfile(drv, alias_cxx)
+    os.chmod(alias_cxx, 0o755)
+    rc, so, se = out(["--version"], env, name="trirv-cxx")
+    check("B argv[0]=trirv-cxx 走 C++ 新名（--version 透传）", rc == 0 and so == "CPP:--version", (rc, so, se))
 
     # real chain
     cpp = os.path.join(d, "p0.cpp")

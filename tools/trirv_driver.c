@@ -1,7 +1,7 @@
 /* trirv_driver.c —— W5.3/S1.4 B3 P0：宿主单入口 C/C++ 模式分派门面（只做路由，不改前端语义）。
  *
  * 语言选择优先级：显式 --lang=c / --lang=c++ > --hir（HIR 消费，走 C 后端 > 输入后缀
- * （.c/.hir→C；.cpp/.cc/.cxx/.C→C++）> argv[0] 兼容名（tricpp* 默认 C++）。
+ * （.c/.hir→C；.cpp/.cc/.cxx/.C→C++）> argv[0] 兼容名（trirv-cxx* / tricpp* 默认 C++）。
  * 后端二进制可经 TRV_DRIVER_C_BIN / TRV_DRIVER_CPP_BIN 指定，默认 ./cc/bin/trirv_cc / ./tricpp。
  * 透传其余 argv 与环境；返回子进程退出码。 */
 #include <stdio.h>
@@ -130,7 +130,7 @@ int main(int argc, char **argv) {
         {
             const char *bn = base_name(argv[0]);
             const char *inp = NULL;
-            if (!strncmp(bn, "tricpp", 6)) {
+            if (!strncmp(bn, "tricpp", 6) || !strncmp(bn, "trirv-cxx", 9)) {
                 lang = LANG_CPP;
             } else {
                 for (i = 1; i < na; i++) {
