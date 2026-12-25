@@ -477,6 +477,28 @@ SUITES = [
     ("fuzz_csr.py",         "随机 CSR fuzz 800",        True,  None),
 ]
 
+# M4-1b Tier 0 成员表（2026-12-25 预审，宿主可判定的静态/契约锁；不调用 guest VM）。
+# 入表纪律：每项必须在 SUITES 注册且 slow=False；目标墙钟 ≤30s；Tier 1/2 尚未建表。
+TIER0_SCRIPTS = (
+    "gate_impact.py",
+    "cc_hir_spec_lock.py",
+    "cc_hir_verify_lock.py",
+    "cc_hir_f4_lock.py",
+    "hir_backend_purity_lock.py",
+    "slot_walk_merge_lock.py",
+    "unsafe_block_lock.py",
+    "hir_ast_boundary_lock.py",
+    "musl_boundary_lock.py",
+    "cc_ownership_lock.py",
+    "test_script_paths.py",
+    "w53_g3_entry_lock.py",
+    "emitf_text_lock.py",
+    "hir_pass_gate_lock.py",
+)
+_missing_t0 = set(TIER0_SCRIPTS) - {s[0] for s in SUITES if s[1] is not None}
+if _missing_t0:
+    raise RuntimeError("TIER0_SCRIPTS 含未注册套件: %s" % sorted(_missing_t0))
+
 FAIL_PAT = re.compile(r"(\[FAIL\]|^\s*FAIL\b|Traceback)"
                       r"|AddressSanitizer|UndefinedBehaviorSanitizer|LeakSanitizer"
                       r"|runtime error:", re.M)   # 末三段=sanitizer 门禁（--san）
@@ -547,6 +569,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--fast", action="store_true", help="跳过慢套件")
     ap.add_argument("--only", default=None, help="只跑名字/脚本名含该子串的套件")
+    ap.add_argument("--tier", type=int, choices=(0,), default=None,
+                    help="只跑 Tier 0 宿主可判定静态/契约锁成员表（≤30s；Tier 1/2 尚未建表）")
     ap.add_argument("--list", action="store_true", help="只列套件")
     ap.add_argument("--no-strict", action="store_true", help="不设 TRV_CC_STRICT")
     ap.add_argument("--timeout", type=int, default=600)
@@ -585,6 +609,8 @@ def main():
     if args.only:
         k = args.only.lower()
         suites = [s for s in suites if k in s[0].lower() or k in s[1].lower()]
+    if args.tier == 0:
+        suites = [s for s in suites if s[0] in TIER0_SCRIPTS]
     if args.list:
         for script, name, slow, gap in suites:
             print(f"{'慢' if slow else '  '}  {script:26s} {name}"

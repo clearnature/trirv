@@ -1,6 +1,6 @@
 # M4-1b Tier 0 时间分解与成员表预审（只读，2026-12-25）
 
-状态：**只读预审（未改代码、未建 `--tier` 运行器）**。依据：`m4-1-cc-host-eval.md` §3
+状态：**预审完成；最小 `--tier 0` 入口已落地（Tier 1/2 仍未建，成员表需继续评审）**。依据：`m4-1-cc-host-eval.md` §3
 （Tier 0 前必须先做时间分解与成员表评审）、`m4-1a-matrix.md`、`docs/hard-gates.md`
 （Tier 0/1/2 运行器待建，工具层留给 `gate_impact.py` + `run_all_tests.py` 扩展）。
 输入数据：`tmp/t5_cold_full.log`（隔离 worktree @`81d7c11`，308 套，冷缓存，全量 1017.2s）。
@@ -54,7 +54,7 @@
 
 ## 3. 建议的最小切片（待实施/待批准）
 
-1. **成员表先评审**：在 `tests/run_all_tests.py` 的 `SUITES` 旁增加显式 `TIER0` 名单（或独立
+1. **成员表先评审（已落首版 14 项）**：在 `tests/run_all_tests.py` 的 `SUITES` 旁增加显式 `TIER0` 名单（或独立
    `tests/tier_members.py` 单一真源）；入表判据：不调用 `vm/bin/trirv_vm` 的宿主机静态/契约锁，
    或将 `cc_host` 缓存调用限制在只读编译；禁止纳入 L3/heap/cc_deep/golden 全量/多形态 VM 矩阵。
    优先从上表 14 套 + 其它 ≤0.5s 纯静态锁选 20–30 套，逐套标注 `host-only` 依据与实测时间。
@@ -63,5 +63,17 @@
 3. **验收**：冷缓存单次 `--tier 0` 实测 wall **≤30s**、0 FAIL/TIMEOUT；`--tier 2` 与现有
    308 套全量等价（只换入口不换成员/口径）；Tier 0 成员漏纳入一项需由门禁自证抓出。
 4. **前置未决**：`SPLIT-1b` 的 `unsafe_block_lock` 扫描器/BASE-A2 口径问题（见
-   `split-cc-lex-pp-boundary.md` §六）不影响 Tier 0 设计，但影响后续 `cc/cc.c` 重组；本页不改
-   `cc/cc.c`、不新增 `cc_host` 编译器、不提前宣称 Tier 0/1/2 已建成。
+   `split-cc-lex-pp-boundary.md` §六）不影响 Tier 0 设计，但影响后续 `cc/cc.c` 重组；不改
+   `cc/cc.c`、不新增 `cc_host` 编译器、不提前宣称 Tier 1/2 已建成。
+
+## 4. 已落最小实现（2026-12-25）
+
+- `tests/run_all_tests.py` 新增 `TIER0_SCRIPTS`（14 项：`gate_impact`/`cc_hir_spec_lock`/
+  `cc_hir_verify_lock`/`cc_hir_f4_lock`/`hir_backend_purity_lock`/`slot_walk_merge_lock`/
+  `unsafe_block_lock`/`hir_ast_boundary_lock`/`musl_boundary_lock`/`cc_ownership_lock`/
+  `test_script_paths`/`w53_g3_entry_lock`/`emitf_text_lock`/`hir_pass_gate_lock`）及
+  `--tier 0` 过滤；import 时校验全部成员已在 `SUITES` 注册。
+- 实测：`python3 tests/run_all_tests.py --tier 0 --jobs 4` → **14/0 PASS，6.4s**（wall 6.58s，≤30s）；
+  `--list` 仍 308、`--list --fast` 286、`--list --tier 0` 14；`test_script_paths.py` 18/0。
+- 未做：Tier 1/2 成员表与 `--tier 1/2`、内容寻址结果缓存、Tier 0 成员全覆盖自证（需后续评审）；
+  上表 14 项为最小可用首版。
