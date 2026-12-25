@@ -1,6 +1,6 @@
 # W5.3 / S2 收口：S1.1 形状悬崖改形 + 共享自编译 master（2026-12-25）
 
-状态：**S2.0c 本地提交 `4abe692`（4 文件，pre-commit fast 289/0，501.3s）；S2.1 实现已本地提交 `0934606`（7 文件，pre-commit fast 290/0，525.1s）；本页与 docs/ledger 为 S2.2 docs-only 收口（不 push，全量门禁待用户批准后跑一次）**。
+状态：**S2.0c `4abe692`（fast 289/0，501.3s）与 S2.1 `0934606`（fast 290/0，525.1s）已随 4 笔 `0c31635..53bb3f3` 推送至 `origin/cpp-frontend`（全量 313/0，664.5s warm cache，日志 `tmp/push-full-20261225-124010.log`）；本页与 docs/ledger 为推送后 S2.2 docs-only 回填（plain push，不触发第二轮全量）**。
 本页汇总 S2.0 归因/诊断/改形、S2.1 eager 约束核查、共享 master + 宿侧 telemetry 实现、影子校准与验收读数；
 下一步建议见 §七。前置：G1–G4 只读报告在 `docs/arch/w53-g{1,2,3,4}-*.md`，S1 收口在 [`w53-closeout.md`](w53-closeout.md)。
 
@@ -16,10 +16,10 @@
 | 1A | `pp_process` `name[256]` hoist | 64,344,753,203 | −9,471,186 | 0.26% |
 | 1B | `parse_decl` `buf[256]` hoist | 64,346,642,554 | −7,581,835 | 0.21% |
 | 1C | `top_fn_begin` `anbuf/pbuf` hoist | 64,349,903,042 | −4,321,347 | 0.12% |
-| **1D** | **`asm_line` `rr[32]` hoist** | **60,789,159,373** | **−3,565,065,016** | **99.54%** |
+| **1D** | **`asm_line` `rr[32]` hoist** | **60,789,159,373** | **−3,565,065,016** | **99.49%**（3,565,065,016 / 3,583,274,416 = 99.4918%） |
 | 1E | `main` `b[2048]` hoist | 64,347,613,830 | −6,610,559 | 0.18% |
 
-结论：单 hunk 1D 独占 S1.1 源效应 99.54%，不是多处叠加。
+结论：单 hunk 1D 独占 S1.1 源效应 **99.49%**（3,565,065,016 / 3,583,274,416 = 99.4918%；其余 4 hunks 合计 18,209,400 = 0.51%），不是多处叠加。
 
 ### 1.2 机制：汇编弛豫定点轮数 6→8
 
@@ -48,6 +48,10 @@
   - `diffid`：输入 54 / 基线接受 53（拒 `declit_whitebox.c`）/ 目标文件相同 53、不同 0 / 最终链接 4/4 / ASan/UBSan 0；自编译输入 1,284,919 B sha256 `064dc0cece639094…`。
   - `unsafe_block_lock`：**31/0**（`unbounded_strfmt` 30/31、`fixed_char_buf` 164/182、`raw_ptr_cast` 138/140、合计 332/353；`--red` 33/0）。
   - pre-commit fast：**289/0，501.3s**。
+
+### 2.4 长期观察项：`DIAG_ASM rounds` 纳入后续验收
+
+S1.1 悬崖（`asm_line` `rr[32]` hoist 使 RELAX 标记 +4 → `assemble_all` 计数轮 6→8）证明编译步数存在源码形状阈值；后续 **G4-0 / SPLIT-CC / 任何前端重构**的验收除 heap、C2、diffid 外，必须顺手记录 `DIAG_ASM rounds`（当前 cand1/lazy/S2.0c 基线为 6）。出现无法解释的轮数增多（如 6→8）按硬熔断 #6 停手定位，不得仅以 heap/C2 未越线视为通过。
 
 ## 二、S2.1a：eager 约束只读核查
 
@@ -99,8 +103,13 @@
 - 默认 lazy 峰值 14,248,737 = **28.3466%**：较 S1.7 14,296,383（28.4414%）**−47,646 / −0.333% / −0.0948 点**；
   较 S2.0c 旧探针 14,307,777（28.4641%）**−59,040 / −0.413% / −0.1175 点**；较 proto 长路径 14,267,079（28.3831%）**−18,342**。
   三次同源测量差异均来自路径形状（§4.1–4.2），不是探针/telemetry 行为变化；无 +0.8% 跳升，远低于 33% 硬停。
-- Eager 峰值 37.8841% < 45%：eager 在解析前预读 token 段，峰值已在 parsed 点到达，lowering/写产物不再抬 brk
-  （compiled−lowered=0 ≤3^13）；输出仍与 lazy 完全相同。旧 eager 锚定口径得以保留，由 opt-in 使用。
+- **eager 口径与红线（D4）**：eager 峰值 **37.8841%**（19,042,848）**超过 33% 硬停 4.88 点 / 2,339,080 tryte**、较 lazy +4,794,111（+33.65% / +9.54 点）；但 eager 仅由 `TRV_W41_EAGER=1` 显式 opt-in 进入观测模式，**不参与生产/默认/全量门禁路径**（生产默认 lazy 28.3466% <33%）。这是一项显式观测值，不违反红线；文档明确禁止将其当作生产安全读数。
+- **判据 E 改锚 lazy 的正式证据**：lazy 28.3466% vs eager 37.8841%；输出同 sha `064dc0ce…`（语义等价）；步数 eager **60,027,737,599** vs lazy **60,252,405,964**（**−224,668,365 / −0.37%**）；eager 在解析前预读 token 段，峰值已在 parsed 点到达，lowering/写产物不再抬 brk（compiled−lowered=0 ≤3^13）。旧 eager 锚定口径仅由 opt-in 保留。
+
+### 4.4 D3 缓存键与哨兵边界确认（只读）
+
+- **缓存键**（`tests/_selfhost_master.py::key_of`）覆盖：`INSTRUMENT_VERSION`、`variant`（`TRV_W41_EAGER` 经 `variant_from_env` 映射，默认 lazy、`=1` eager）、`STEPS`（`TRV_L3_STAGE2_STEPS`）、入口相对路径、`_bc.unity_deps(entry)` 全部依赖的路径+内容（含 `cc/cc.c` 与头/arena/type/hir/lex/diag）、三个运行库源与 extra flags 内容、宿主 `_bc.build_host_cc()` 二进制字节（含 `TRV_CC_HOST_FLAGS` 构建结果）、`vm/bin/trirv_vm` 二进制字节（VM 源码/构建变化即换键）。确认：VM 二进制 / cc 源及依赖 / 编译旗标 / `TRV_W41_EAGER` 均在键内。
+- **哨兵边界**：`brk(-1/-2/-3)` 仅由 `_selfhost_master.instrument_source` 插入 scratch stage 源码（`tmp/selfhost_master/<key>/src/cc.c`）；仓库 `cc/`、`cpp/`、`vm/` 无哨兵调用。`vm/vm.c` 只在宿主环境 `TRV_VM_TELEMETRY` 非空（`trv_tele_on=1`）时识别负 `a0` 相位哨兵；默认 VM 下负 `a0` 仍走原 `else ret=brk_ptr` 语义。宿主机 `trirv_cc`/libc/`cc_host` 从不执行 guest 代码，故绝不触达该路径。确认通过。
 
 ## 五、S2.1 验收读数
 
@@ -119,7 +128,7 @@
 | `diffid.py`（`s2c_cc_host` / `s2c_cc_asan`） | **rc=0**：输入 54 / 基线接受 53（拒 `declit_whitebox.c`）/ 目标文件相同 53、不同 0 / 最终链接 4/4 / ASan+UBSan 0 | `tmp/shadow/diffid.log` |
 | C2（毒化关/开） | **沿用 S2.0c 实测 26/0**：59,824,995,006 / 60,244,002,746 步（delta +419,007,740 / 1.00700×；cc.c 未变，本轮未重跑 19 分钟 C2） | `tmp/s17_attr/s2c_c2.log` |
 | pre-commit fast（代码提交） | **290/0，525.1s**（新增 `w53_master_lock.py` **16/0**，0.23s；`C 三向差分` 254.91s 为最长套件） | `tmp/shadow/s21_commit.log` |
-| 全量门禁（313 套） | **未跑**（按指令停在 push/全量审批前）；估计 **~830–910s**（推导见 §七） | — |
+| 全量门禁（313 套，D2） | **313/0 PASS，664.5s**（0 FAIL/XFAIL/XPASS/TIMEOUT/MISS）；并行批 ~584.2s + EXCLUSIVE 尾 streaming 0.16s + w41d 80.11s；warm cache（master 触发 0 次、三套缓存命中等待 0） | `tmp/push-full-20261225-124010.log` |
 
 ## 六、硬熔断线核对
 
@@ -141,22 +150,23 @@
   3161.3 − 562.45 − 537.43 + 535.35 + 17.67 + 0.16 ≈ **2614.6s**；4 路并行理论下界 ~654s（master 占 1 路
   535s，其余 3 路处理 ~2061s 至少 ~687s）；按 S1.7 并行效率 ~1.26 折算并行段约 **830s**（估 750–850s），
   再加 EXCLUSIVE 尾 streaming 缓存命中 ~1s + w41d ~80s ≈ **81s** → 合计约 **830–910s**（313 套；较 S1.7
-  1560s 级约降 40–45%）。**这是估计，不是全量实测**；全量门禁留在 push 前按批准跑一次。
-- 注意新增 `w53_master_lock.py` 使全量 313 套、fast 290 套；fast 实际耗时见代码提交 pre-commit 日志。
+  1560s 级约降 40–45%）。**这是冷缓存估计，不是全量实测**。
+- **D2 实跑（2026-12-25 12:40:10）**：`TRV_GATE_FULL=1 git push origin cpp-frontend` 的 pre-push 全量 **313/0，664.5s**（0 FAIL/XFAIL/XPASS/TIMEOUT/MISS；日志 `tmp/push-full-20261225-124010.log`）；并行批约 **584.2s**（664.5 − streaming 0.16 − w41d 80.11），EXCLUSIVE 尾 streaming **0.16s**（缓存命中）+ w41d **80.11s**。重套件：cc_deep 重子例 **239.65s**、cpp strict oracle **128.41s**、W1.6 一般C **103.77s**、L3 **23.73s**、自举堆峰值 **0.19s**、S2.1 master 锁 **0.19s**。共享 master 实际触发 **0 次**（`tmp/selfhost_master/*/result.json` mtime 保持 12:09；三套均缓存命中、等待 0s）——因此实测比冷缓存估计 830–910s 快，差值即热缓存省下的 master 构建+自编译（535.35s 工作量的一部分）；fresh worktree 冷缓存首次全量仍预计 830–910s。推送成功：`8420037..53bb3f3`（4 笔 `0c31635/4abe692/0934606/53bb3f3`）。
+- 注意新增 `w53_master_lock.py` 使全量 313 套、fast 290 套；fast 实际耗时 525.1s（代码提交 pre-commit）。
 
 ### 7.2 下一步建议（G4-0 / G3 两条独立工作线）
 
 1. **G4-0（优先，只读/scratch 原型的 go/no-go）**：按 `docs/arch/w53-g4-arena-rfc-draft.md` §5，在 scratch 变体树
    实现 token slab（先对齐 `TOK_SLAB_TOKS=729` 或逻辑段映射方案）与 `PpSink` 阶段 1，只做配对变体实测：
    `selfhost_heap`（同源配对，目标不升且记录下降）、`w41_streaming_memory`（lazy 默认 + eager opt-in 双口径）、
-   `diffid` 0、C2 步数增量（当前 60.244e9，70e9 仅余 9.756e9；G4 新增源码每行会抬 C2，须在 G4-0 就记录斜率与上限）。
+   `diffid` 0、C2 步数增量（当前 60.244e9，70e9 仅余 9.756e9；G4 新增源码每行会抬 C2，须在 G4-0 就记录斜率与上限）以及 **`DIAG_ASM rounds`**（不得增多）。
    不先动主线源码；G4-0 通过后再按独立 RFC 分 G4-1/G4-2。注意本 RFC 的 `fixed_char_buf`/`& | ^`/毒化开/关比红线
    与 33% 硬停仍适用，收益未被实测前不承诺 28% 以下。
 2. **G3（cfront `cpp_lower_*.c` 退役，先文档/测试冻结，不删文件）**：按 `w53-g3-cpp-lower-unblock.md` §3，
    先执行序 1–2：保留 `w53_hir_oracle` 348 条 HIR-only 冻结真值面；把 `--text`/`TRV_CPP_IR=0`/`lower_tu_run`
    入口文档明确为 legacy，不再扩功能；随后逐项迁移 `cpp_cport_*`/`cpp_ir_dual`/`cpp_byvalue_guard`/`selfhost_l2*`
    的 mode0 对照臂后再删 12 文件。G3 不计入 C2（C++ 前端文件非 C 自举源码），可与 G4-0 只读原型并行评审，
-   但删除动作必须等测试改绑/批准。
-3. **S2.2 收口状态**：S2.1 代码提交 `0934606`；本页与 `docs/progress-ledger.json`、`hard-gates.md`、RFC、
-   `w5.1-token-segment-recon.md` 改动为本轮 docs-only 收口；**不 push**，等用户批准后再决定是否执行一次全量门禁
-   （预计 ~830–910s / 313 套）与推送。
+   但删除动作必须等测试改绑/批准；每步验收同样记录 `DIAG_ASM rounds`（不得无法解释增多）。
+3. **S2.2 收口状态**：S2.0c/S2.1（`4abe692`/`0934606`）与 S2.2 初版 docs（`53bb3f3`）共 4 笔已按 D2 通过全量 313/0（664.5s）并推送
+   `origin/cpp-frontend=53bb3f3`；本页 D3/D4 补充、`docs/progress-ledger.json`、`hard-gates.md`、RFC、`w5.1-token-segment-recon.md`
+   为推送后的 docs-only 回填（plain push，不触发第二轮全量）。下一波按 D5（G4-0）与 D6（G3）在本次回填后启动。

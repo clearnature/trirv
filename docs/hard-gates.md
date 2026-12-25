@@ -749,7 +749,7 @@ L15）：`prog` 细块原型 42.40%，加标签表细块 **40.71%（−6.39 点�
 的共享 lazy 自编译（与 `selfhost_l3` / `selfhost_heap` 共用一次 stage1/stage2 + 宿侧 `TRV_VM_TELEMETRY`
 telemetry）；判据 E 仍 ≤ 3^13、B 峰值验收仍 ≤ 45%。`TRV_W41_EAGER=1` 为 opt-in，保留原 eager 锚定口径
 （强制 eager 是保持 W4.1 判据 E 原锚定，不是 lazy 未生效）。判据/阈值未放宽，实现与影子校准见
-[`arch/w53-s2-closeout.md`](arch/w53-s2-closeout.md)。
+[`arch/w53-s2-closeout.md`](arch/w53-s2-closeout.md)。**注意**：eager 实测峰值 37.8841%（19,042,848）超过 33% 硬停，仅属 `TRV_W41_EAGER=1` 显式 opt-in 观测模式，**不参与生产/全量门禁**；生产默认 lazy 为 28.3466%。后续 G4-0 / SPLIT-CC / 任何前端重构验收除 heap、C2、diffid 外还必须记录 `DIAG_ASM rounds`（S1.1 悬崖 6→8 教训；无法解释增多按熔断 #6 停手）。
 
 **HEAD（`fc1cfb3`）排查**（阈值 64KB；20 个站点、115 次事件、66 次触发 brk 增长；全表见
 `arch/f3a-heap-account.md` §七）：
