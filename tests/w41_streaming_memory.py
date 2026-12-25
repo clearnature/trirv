@@ -132,7 +132,7 @@ def main(argv=None):
         cc_text = fp.read()
     # SPLIT-CC：PG/LT 细块视图分散在 cc/cg/be_obj.c / cc/cg/be_asm.c，结构锁按模块清单拼接。
     cc_struct = cc_text
-    for relp in ("lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_obj.c", "cg/be_obj_write.c", "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h", "cg/be_cg_state.c", "cg/be_cg_record_emit.c", "cg/be_cg_eval.c", "cg/be_cg_hir.c", "hir/hir_loader.h", "hir/hir_loader.c", "opt/opt_pass.c", "opt/peephole.c"):
+    for relp in ("lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_obj.c", "cg/be_obj_write.c", "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h", "cg/be_cg_state.c", "cg/be_cg_record_emit.c", "cg/be_cg_eval.c", "cg/be_cg_hir.c", "hir/hir_loader.h", "hir/hir_loader.c", "opt/opt_pass.c", "opt/peephole.c", "fe_c/fe_c.c"):
         p = os.path.join(os.path.dirname(entry), relp)
         if os.path.isfile(p):
             cc_struct += "\n" + open(p, encoding="utf-8").read()

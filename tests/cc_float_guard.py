@@ -37,11 +37,12 @@ VM = os.path.join(ROOT, "vm/bin/trirv_vm")
 MARK = "TRV-TEMP-FLOAT-GUARD"
 MUSL_TRI = os.path.join(ROOT, "libc-musl", "musl")
 CC_LEX_SRC = os.path.join(ROOT, "cc", "lex", "lex_pp.c")
+CC_FE_SRC = os.path.join(ROOT, "cc", "fe_c", "fe_c.c")
 
 
 def cc_source_paths():
-    """SPLIT-CC SPLIT-1b：编译器源码锚点按模块清单（cc/cc.c + cc/lex/lex_pp.c）扫描。"""
-    return [p for p in (CCSRC, CC_LEX_SRC) if os.path.isfile(p)]
+    """SPLIT-CC：编译器源码锚点按模块清单（cc/cc.c + cc/lex/lex_pp.c + cc/fe_c/fe_c.c）扫描。"""
+    return [p for p in (CCSRC, CC_LEX_SRC, CC_FE_SRC) if os.path.isfile(p)]
 
 # (标签, 源码, VM 期望退出码)
 POS_INT = [
@@ -458,8 +459,14 @@ def build_mutant(d, tag, repls):
         srcs[hits[0][0]] = hits[0][1]
     md = os.path.join(d, "fg_mut_%s_src" % tag)
     os.makedirs(os.path.join(md, "lex"), exist_ok=True)
+    os.makedirs(os.path.join(md, "fe_c"), exist_ok=True)
     for p, src in srcs.items():
-        dst = os.path.join(md, "cc.c") if p == CCSRC else os.path.join(md, "lex", "lex_pp.c")
+        if p == CCSRC:
+            dst = os.path.join(md, "cc.c")
+        elif p == CC_LEX_SRC:
+            dst = os.path.join(md, "lex", "lex_pp.c")
+        else:
+            dst = os.path.join(md, "fe_c", "fe_c.c")
         with open(dst, "w") as f:
             f.write(src)
     mf = os.path.join(md, "cc.c")

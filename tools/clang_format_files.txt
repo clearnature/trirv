@@ -27,3 +27,4 @@ cc/hir/hir_loader.h
 cc/hir/hir_loader.c
 cc/opt/opt_pass.c
 cc/opt/peephole.c
+cc/fe_c/fe_c.c

@@ -16,7 +16,7 @@
    锚点符号在文件中出现、总行数不超过基线（只减不增）。
 
 范围为编译器实现源码（不含 guest 运行库 `cc/libc.c` / `cc/musl.c`、不含测试、不含 `cpp/src` Python 归档）：
-`cc/cc.c`、`cc/type.c`、`cc/hir.c`、`cc/arena.c`、`cc/declit.c`、`cc/ctx.c`、`cc/lex/lex_pp.c`、`cc/cg/trirv_isa.h`、`cc/cg/be_asm.c`、`cc/cg/be_obj.c`、`cc/cg/be_obj_write.c`、`cc/cg/be_shared.h`、`cc/cg/be_cg_types.h`、`cc/cg/be_link_types.h`、`cc/cg/be_cg_state.c`、`cc/cg/be_cg_record_emit.c`、`cc/cg/be_cg_eval.c`、`cc/cg/be_cg_hir.c`、`cc/cg/be_standalone.h`、`cc/hir/hir_loader.h`、`cc/hir/hir_loader.c`、`cc/opt/opt_pass.c`、`cc/opt/peephole.c`、`cpp/c/*.c`（当前 **59** 个扫描文件；2c-0 已删除 `be_asm_obj_view.h`，四共享头为真实单一声明源，standalone 头无模式行；2c-1 纳入 `be_cg_state.c`，2c-2 纳入 `be_cg_record_emit.c`，2c-3 纳入 `be_cg_eval.c`，2c-4 纳入 `be_cg_hir.c`，SPLIT-3 纳入 `hir_loader.{h,c}`、`opt_pass.c`、`peephole.c`）。
+`cc/cc.c`、`cc/type.c`、`cc/hir.c`、`cc/arena.c`、`cc/declit.c`、`cc/ctx.c`、`cc/lex/lex_pp.c`、`cc/cg/trirv_isa.h`、`cc/cg/be_asm.c`、`cc/cg/be_obj.c`、`cc/cg/be_obj_write.c`、`cc/cg/be_shared.h`、`cc/cg/be_cg_types.h`、`cc/cg/be_link_types.h`、`cc/cg/be_cg_state.c`、`cc/cg/be_cg_record_emit.c`、`cc/cg/be_cg_eval.c`、`cc/cg/be_cg_hir.c`、`cc/cg/be_standalone.h`、`cc/hir/hir_loader.h`、`cc/hir/hir_loader.c`、`cc/opt/opt_pass.c`、`cc/opt/peephole.c`、`cc/fe_c/fe_c.c`、`cpp/c/*.c`（当前 **60** 个扫描文件；2c-0 已删除 `be_asm_obj_view.h`，四共享头为真实单一声明源，standalone 头无模式行；2c-1 纳入 `be_cg_state.c`，2c-2 纳入 `be_cg_record_emit.c`，2c-3 纳入 `be_cg_eval.c`，2c-4 纳入 `be_cg_hir.c`，SPLIT-3 纳入 `hir_loader.{h,c}`、`opt_pass.c`、`peephole.c`）。
 
 **这不是「缺陷清单」**（缺陷见 [`silent-miscompile-catalog.md`](silent-miscompile-catalog.md)）；下列模式是 C 编译器实现
 不可避免的底层面，登记与只减不增锁用于防止面继续扩大、并给后续安全改写提供基线。**不把「有 unsafe 面」说成
@@ -73,18 +73,19 @@ SPLIT-2c 2c-2 将记录/原子/校验/发射段迁至 `be_cg_record_emit.c` 后�
 SPLIT-2c 2c-3 将类型/左值/eval/gen_stmt 段迁至 `be_cg_eval.c` 后扫描面 **54 文件**；
 SPLIT-2c 2c-4 将 HIR 形状/发射/gen_func 段迁至 `be_cg_hir.c` 后扫描面 **55 文件**；
 SPLIT-3 将 HIR 装载器与 opt 空链/peephole 迁至 `cc/hir/hir_loader.{h,c}`、`cc/opt/opt_pass.c`、`cc/opt/peephole.c` 后扫描面 **59 文件**；
+SPLIT-4 将 C 前端段迁至 `cc/fe_c/fe_c.c` 后扫描面 **60 文件**；
 同一 `(category, normalized_line, count)` 362 行清单与迁前 diff=0、总数仍 **35/198/175=408**。
 
 ## 三、已登记 unsafe 块（allowlist，基线 12 行；只减不增）
 
 | ID | 文件 | 锚点符号 | 状态 | 说明 |
 |---|---|---|---|---|
-| UB-01 | `cc/cc.c` | `parse_program` | 已加固 | 解析期定长声明符/宏形参表历史；超限改硬报错/动态扩容 |
-| UB-02 | `cc/cc.c` | `alnd_add` | 已加固 | `_Alignas` 局部 static 侧表（原 256 定长，DEF-ALND-01 改堆上按需翻容） |
+| UB-01 | `cc/fe_c/fe_c.c` | `parse_program` | 已加固 | 解析期定长声明符/宏形参表历史；超限改硬报错/动态扩容 |
+| UB-02 | `cc/fe_c/fe_c.c` | `alnd_add` | 已加固 | `_Alignas` 局部 static 侧表（原 256 定长，DEF-ALND-01 改堆上按需翻容） |
 | UB-03 | `cc/cc.c` | `tvo_param_parse` | 已加固 | `.trvo` 导入形参表（原定长，DEF-TRVO-PARAM-01 改动态 + 坏记录硬错） |
-| UB-04 | `cc/cc.c` | `parse_decl` | 有面 | 声明符/数组初始化路径仍有手写长度与指针搬运 |
-| UB-05 | `cc/cc.c` | `gen_func` | 有面 | 帧布局/标签/记录输出仍依赖手写上限与缓冲 |
-| UB-06 | `cc/cc.c` | `lex` | 有面 | 词法/转义/字面量路径有定长缓冲与手写扫描（词法转义缺陷 #107 已修，面仍在） |
+| UB-04 | `cc/fe_c/fe_c.c` | `parse_decl` | 有面 | 声明符/数组初始化路径仍有手写长度与指针搬运 |
+| UB-05 | `cc/cg/be_cg_hir.c` | `gen_func` | 有面 | 帧布局/标签/记录输出仍依赖手写上限与缓冲 |
+| UB-06 | `cc/lex/lex_pp.c` | `lex` | 有面 | 词法/转义/字面量路径有定长缓冲与手写扫描（词法转义缺陷 #107 已修，面仍在） |
 | UB-07 | `cc/hir/hir_loader.c` | `hirl_boot` | 有面 | `--hir` 文本装载器用固定行缓冲/记号数组并解析类型 token（SPLIT-3 自 `cc/cc.c` 迁出） |
 | UB-08 | `cpp/c/cpp_sema_build.c` | `phase_b` | 已加固 | 类基表定长 64，超限硬报错（DEF-SEMA-BASES-OVF-01 已修） |
 | UB-09 | `cpp/c/cpp_sema_op.c` | `sema_is_derived_from` | 已加固 | 基遍历显式栈/已访问表改动态（DEF-SEMA-DERIVEDSTACK-01 已修） |

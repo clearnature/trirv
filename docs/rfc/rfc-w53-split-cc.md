@@ -5,7 +5,7 @@ SPLIT-1b lex/pp 迁移（`cc/lex/lex_pp.c`，`868a26f`；扫描器 v2/BASE-A2 �
 加固 `88e586f`）、SPLIT-2a `be_trirv` 只读盘点（`docs/arch/split-cc-be-trirv-boundary.md`）与
 SPLIT-2b 方案 A 迁移（`cc/cg/trirv_isa.h` + `be_asm.c` + `be_obj.c` + `be_obj_write.c`，
 见 `docs/arch/split-cc-be-trirv-result.md`，已推送 `fc98343`）、SPLIT-2c 只读设计
-（`docs/arch/split-cc-be-codegen-design.md`）已完成；SPLIT-2c 2c-0 共享声明头、2c-1 `be_cg_state`、2c-2 `be_cg_record_emit`、2c-3 `be_cg_eval`、2c-4 `be_cg_hir` 已全部落地并最终收口（C2 26/0、hermetic PASS、全量 308/0 537.6s），已推送 `origin/cpp-frontend`；SPLIT-3 `hir` 装载器与 `opt` 空 pass/peephole 边界已实现并收口（全量 308/0 531.3s、C2 26/0、diffid rc0、L3 固定点 PASS）** ｜ 提交：2026-12-26 ｜
+（`docs/arch/split-cc-be-codegen-design.md`）已完成；SPLIT-2c 2c-0 共享声明头、2c-1 `be_cg_state`、2c-2 `be_cg_record_emit`、2c-3 `be_cg_eval`、2c-4 `be_cg_hir` 已全部落地并最终收口（C2 26/0、hermetic PASS、全量 308/0 537.6s），已推送 `origin/cpp-frontend`；SPLIT-3 `hir` 装载器与 `opt` 空 pass/peephole 边界已实现并收口（全量 308/0 531.3s、C2 26/0、diffid rc0、L3 固定点 PASS）；SPLIT-4 `fe_c` 段迁至 `cc/fe_c/fe_c.c` 与 `fe_cpp` 历史注释边界整理已实现并收口（全量 308/0 530.0s、diffid rc0、L3 固定点 PASS）** ｜ 提交：2026-12-26 ｜
 来源线：M5 / W5.3（`cc` 自举编译器） ｜
 相关：[架构蓝图 §2/§5](../arch/architecture-blueprint-2026-12-24.md)、
 [`w53-t14-trirv-cxx-splitcc.md`](../arch/w53-t14-trirv-cxx-splitcc.md) §二、
@@ -56,7 +56,7 @@ T1.4 后 C++ 前端已是单轨 HIR；T5 冷缓存并发全量在 `81d7c11` 实�
 | **SPLIT-2b（be_triv）** | 按物理连续区间原位迁 ISA/编码前缀、标签/asm_line、prog/sym/编码/弛豫、assemble_all/write_trv2 到 `cc/cg/`（TVO 不迁，未迁段留 cc/cc.c；unity 单 TU/static 不变） | **已实现并定向验收**（[`split-cc-be-trirv-result.md`](../arch/split-cc-be-trirv-result.md)：4 文件 1,653 源行/57 函数；cc.c 19,313 行；golden out a77de… 不变；diffid 0；L3 PASS；heap 28.3794%；unsafe 408/408；std_lock 234/0；C2/全量留里程碑） |
 | **SPLIT-2c（只读设计完成，代码待批）** | 2c 迁 `be_codegen`：当前树重核对 `5972–15620`（9,649 行/324 函数，旧号 `6418–16068` 已随 2b 偏移 −446），拆 2c-1 state / 2c-2 record_emit / 2c-3 eval / 2c-4 HIR；前置共享头 `be_shared.h` 替代并删除视图头 | **2c-0..2c-4 已全部落地**：[`split-cc-be-codegen-design.md`](../arch/split-cc-be-codegen-design.md)（be_shared/be_cg_types/be_link_types/be_standalone，view 已删；2c-1 `be_cg_state.c` 6 函数、2c-2 `be_cg_record_emit.c` 148 函数、2c-3 `be_cg_eval.c` 83 函数、2c-4 `be_cg_hir.c` 87 函数迁出，out 保持 a77de…）；SPLIT-2c 已最终收口并推送（C2 26/0、hermetic PASS、full 308/0 537.6s）；不改 HIR 节点/私有编码/ABI |
 | **SPLIT-3** | `hir` / `opt` 接口边界（`--hir` 装载与空 pass 链；不改 HIR 格式/校验语义） | **已实现并收口**：[`split-cc-hir-opt-design.md`](../arch/split-cc-hir-opt-design.md)（`hir_loader.c` 34 函数/899 行、`hir_loader.h` 记录类型、`opt_pass.c` 2 函数、`peephole.c` 2 函数；unity token diff=0；golden out a77de… 不变；diffid rc0；L3 固定点 PASS；heap 28.5253%；std_lock 252/0；全量 308/0 531.3s；C2 26/0；`hir_dual 765/0`、`cpp_ir_dual 1061/0`） |
-| **SPLIT-4** | `fe_c` 段；`fe_cpp` 已在 `cpp/c`（本片只做 `cpp_ir_*` 与 `cpp_lower.h` 历史命名/残余注释的边界整理，不引入 C 文本路径） | 同上 + C++ 行为锁 |
+| **SPLIT-4** | `fe_c` 段；`fe_cpp` 已在 `cpp/c`（本片只做 `cpp_ir_*` 与 `cpp_lower.h` 历史命名/残余注释的边界整理，不引入 C 文本路径） | **已实现并收口**：[`split-cc-fe-c-design.md`](../arch/split-cc-fe-c-design.md)（`cc/fe_c/fe_c.c` 5,560 行/5,529 源行；`cc/cc.c` 2,791 行 `115fb89b85edfb06`；unity token diff=0；`cpp_lower.h`/`cpp_ir_*` 仅历史注释整理；golden out a77de… 不变；diffid rc0；L3 固定点 PASS；heap 28.5260%；std_lock 254/0；unsafe 408/408；全量 308/0 530.0s；C2 26/0（比 1.006990744）） |
 | **SPLIT-5** | `driver` / `cc/main.c <100 行`；宿主/guest 路由薄化，不改入口契约/退出码 | 同上 + `w53_driver_p0/p1`、`w53_hir_oracle`、`w53_g3_entry_lock` |
 
 每片实现前另附「改动文件 + 预计净行 + 红锁；实现后逐项读数」；不满足即停，不把多片混在一笔。
@@ -87,3 +87,4 @@ T1.4 后 C++ 前端已是单轨 HIR；T5 冷缓存并发全量在 `81d7c11` 实�
 | 2026-12-25 | SPLIT-2a 只读盘点完成；推荐 `be_trirv` 拆 2 子片（先 asm/obj 后 codegen），暂不动 `cc/cc.c` | 后端带 14.3k 行含 HIR/TF45/驱动混合块、52–89 跨段符号与状态耦合；单文件风险过高 | 本页、`split-cc-be-trirv-boundary.md`（docs-only） |
 | 2026-12-26 | SPLIT-2c 最终收口并推送 | C2 26/0、hermetic PASS、full 308/0（537.6s）；补齐 SPLIT-1b/2c 暴露的构建/测试路径漂移（`beab850`、`d4b9b5b`） | `1fca332` 等 2c-0..2c-4 + `beab850` + `d4b9b5b` + 收口 docs |
 | 2026-12-26 | SPLIT-3 `hir`/`opt` 边界实现并收口 | HIR 装载器与 opt 空链/peephole 原位迁出，token diff=0、golden out 不变；全量 308/0（531.3s）、C2 26/0、diffid rc0、L3 固定点 PASS、std_lock 252/0、unsafe 408/408 | 本笔（`split-cc-hir-opt-design.md` + `cc/hir/` + `cc/opt/`） |
+| 2026-12-26 | SPLIT-4 `fe_c` 与 `fe_cpp` 注释边界实现并收口 | `fe_c` 段原位迁至 `cc/fe_c/fe_c.c`，token diff=0、golden out 不变；`cpp_lower.h`/`cpp_ir_*` 清理历史 legacy 注释；全量 308/0（530.0s）、diffid rc0、L3 固定点 PASS、std_lock 254/0、unsafe 408/408 | 本笔（`split-cc-fe-c-design.md` + `cc/fe_c/`） |

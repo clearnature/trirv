@@ -36,7 +36,8 @@ CC_MODS = [os.path.join(ROOT, "cc", "lex", "lex_pp.c"),
            os.path.join(ROOT, "cc", "hir", "hir_loader.h"),
            os.path.join(ROOT, "cc", "hir", "hir_loader.c"),
            os.path.join(ROOT, "cc", "opt", "opt_pass.c"),
-           os.path.join(ROOT, "cc", "opt", "peephole.c")]
+           os.path.join(ROOT, "cc", "opt", "peephole.c"),
+           os.path.join(ROOT, "cc", "fe_c", "fe_c.c")]
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 
 

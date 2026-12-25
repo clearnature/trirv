@@ -29,6 +29,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import _bootstrap  # noqa: F401
+import _ccsrc
 from _build_cache import build_host_cc
 from _hir_probe import CC_SRC, collector, gcompile, hcompile, make_emit, one_line, rd, red_with_mutations, rel, stats, vm_exit
 
@@ -145,14 +146,15 @@ def run_all(cc, d, emit):
              err or herr or "host=%r exits=%r bytes=%s" % (host, exits, "same" if same else "DIFF"))
         emit("C %s 被测函数 %s HIRFN=%d" % (tag, pin, want), st.get(pin) == want,
              "实际 HIRFN=%r%s" % (st.get(pin), (" " + err) if err else ""))
-    n = rd(os.path.join(ROOT, "cc/cc.c")).decode("utf-8").count(ANCHOR)
+    n = _ccsrc.read_unity(CC_SRC).count(ANCHOR)
     emit("D 修复点锚点恰一次：%s" % ANCHOR, n == 1, "出现 %d 次" % n)
 
 
 MUT_LINE = "        if(k!=SK_TAG&&!strcmp(SYM.SE[i].name,name)) return k==SK_ENUMC;\n"
-MUT_ADMIT = [dict(tag="is_enum_const_visible 恒 0（退回 S28：枚举常量维度仍判运行期）",
+MUT_TARGET = "cc/fe_c/fe_c.c"
+MUT_ADMIT = [dict(tag="is_enum_const_visible 恒 0（退回 S28：枚举常量维度仍判运行期）", target=MUT_TARGET,
                   subs=[(MUT_LINE, MUT_LINE.replace("return k==SK_ENUMC;", "return 0; /* MUT */"))])]
-MUT_SHADOW = [dict(tag="命中即算枚举常量（忽略同名变量遮蔽）",
+MUT_SHADOW = [dict(tag="命中即算枚举常量（忽略同名变量遮蔽）", target=MUT_TARGET,
                    subs=[(MUT_LINE, MUT_LINE.replace("return k==SK_ENUMC;", "return 1; /* MUT */"))])]
 
 

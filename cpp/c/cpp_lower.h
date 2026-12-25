@@ -1,6 +1,6 @@
-/* cpp_lower.h —— C++ 前端共享 core 公共接口（单轨 Typed-HIR；ADR adr-no-exceptions-single-hir.md）。
- * 仅供 cpp_frontend_core / cpp_ir_* / sema 共享层使用；C 文本 legacy lowering（12 个
- * cpp_lower_*.c）与 --text / TRV_CPP_IR=0 路径已退役，不再有对应声明。 */
+/* cpp_lower.h —— C++ 前端共享 core 公共接口（历史文件名保留；单轨 Typed-HIR，ADR adr-no-exceptions-single-hir.md）。
+ * 仅供 cpp_frontend_core / cpp_ir_* / sema 共享层使用；历史 C 文本 lowering 与 --text /
+ * TRV_CPP_IR=0 路径已退役，不再有对应声明。 */
 #ifndef CPP_LOWER_H
 #define CPP_LOWER_H
 
@@ -75,7 +75,7 @@ LDtor *l_dtor_child(LDtor *parent);
 void l_dtor_add(LowerCtx *c, const char *store, const char *ckey);
 void l_dtor_add_flag(LowerCtx *c, const char *store, const char *ckey, const char *flag);
 int l_raii_seq_next(void);                 /* RAII_SEQ+1（守卫区 CopyInit 构造标志名） */
-/* X1-T0b-2：析构序列的结构化读取（见 cpp_lower_stmt.c）。 */
+/* X1-T0b-2：析构序列的结构化读取（共享 core 实现）。 */
 typedef struct { const char *store, *ckey, *flag; } LDtorEnt;
 enum { L_DTOR_SCOPE, L_DTOR_LIVE, L_DTOR_EXIT };
 int l_dtor_list(LowerCtx *c, int mode, LDtor *boundary, const LDtorEnt **out);
@@ -105,10 +105,10 @@ void l_dc_flush(void);
 void l_dc_reset(void);
 void l_cm_add(const char *hname, const char *tiid_sym);
 void l_cm_flush(void);
-/* ---- EH 两段式（cpp_lower_eh.c / cpp_lower_eh_stmt.c，2026-12-05 重做）---- */
+/* ---- EH 两段式（历史 EH 路径已随 T1.4 退役；保留序号/重置接口供共享 core 使用）---- */
 int l_ret_seq_next(void);
 void l_eh_reset_tu(void);
-/* ---- 子对象模型 / ctor 重载命名（cpp_lower_ctor.c，2026-12-05）---- */
+/* ---- 子对象模型 / ctor 重载命名（共享 core 实现）---- */
 char *l_ctor_fname(const char *key, Node *ctor);
 void l_ctor_names_build(Sema *S, Node *classes);
 int l_base_path(Sema *S, const char *cls, const char *owner, int *out, int cap);

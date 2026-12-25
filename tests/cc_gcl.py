@@ -21,6 +21,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 import _trvio
 from _build_cache import build_host_cc, HOST_STDCKDINT_INC
 
@@ -28,6 +29,7 @@ ROOT = _bootstrap._R
 CC_SRC = os.path.join(ROOT, "cc", "cc.c")
 CC_STATE = os.path.join(ROOT, "cc", "cg", "be_cg_state.c")
 CC_RECORD = os.path.join(ROOT, "cc", "cg", "be_cg_record_emit.c")
+CC_FE = os.path.join(ROOT, "cc", "fe_c", "fe_c.c")
 
 ok = 0
 bad = 0
@@ -129,9 +131,9 @@ def report_of(cc, sp, tp):
 def main():
     cc = build_host_cc()
     cc_text = open(CC_SRC, encoding="utf-8").read()
+    fe_text = open(CC_FE, encoding="utf-8").read()
     state_text = open(CC_STATE, encoding="utf-8").read()
-    record_text = open(CC_RECORD, encoding="utf-8").read()
-    src_text = cc_text + "\n" + state_text + "\n" + record_text
+    src_text = _ccsrc.read_unity(CC_SRC)
     rd = os.path.join(ROOT, "tmp", "gcl")
     shutil.rmtree(rd, ignore_errors=True)
     os.makedirs(rd, exist_ok=True)
@@ -251,7 +253,8 @@ def main():
         d2 = os.path.join(rd, "red_" + re.sub(r"\W+", "_", tag))
         shutil.rmtree(d2, ignore_errors=True)
         shutil.copytree(os.path.join(ROOT, "cc"), d2)     # unity 构建：整个 cc/ 一起复制
-        relp = "cc.c" if target == "cc" else os.path.join("cg", "be_cg_state.c")
+        relp = {"cc": "cc.c", "state": os.path.join("cg", "be_cg_state.c"),
+                "fe": os.path.join("fe_c", "fe_c.c")}[target]
         sp2 = os.path.join(d2, relp)
         with open(sp2, "w") as fp:
             fp.write(mutated)
@@ -263,7 +266,8 @@ def main():
         return (b2 if rb.returncode == 0 else None), rb
 
     def red_case(tag, mutated, target, src_name, want_bad, expect_reject=True):
-        check("E 变异生效：%s" % tag, mutated != (cc_text if target == "cc" else state_text))
+        base_text = {"cc": cc_text, "state": state_text, "fe": fe_text}[target]
+        check("E 变异生效：%s" % tag, mutated != base_text)
         b2, rb = build_mut(tag, mutated, target)
         if not b2:
             check("E 变异体构建：%s" % tag, False, rb.stderr[-220:])
@@ -294,9 +298,9 @@ def main():
 
     # 2) 删掉按值剥开：struct_cl 退回旧明拒
     red_case("删掉 init_encode 的 N_COMPOUND 分支",
-             re.sub(r"    if\(init->k==N_COMPOUND\)\{.*?\n    \}\n", "", cc_text,
+             re.sub(r"    if\(init->k==N_COMPOUND\)\{.*?\n    \}\n", "", fe_text,
                     count=1, flags=re.S),
-             "cc", "struct_cl", "UNSUPPORTED")
+             "fe", "struct_cl", "UNSUPPORTED")
 
     # 3) 匿名对象不接初值：编译仍成功但值全零——旧「去掉报错就写零」的错误形态
     red_case("匿名对象丢掉初始化列表",

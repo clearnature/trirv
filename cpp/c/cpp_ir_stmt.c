@@ -1,9 +1,8 @@
 /* cpp_ir_stmt.c —— X1 生产者：函数帧与语句（M4 领地，RFC-M4-02）。
  *
- * 上下文搭法镜像 emit_methods / l_emit_ctors / l_emit_dtor / emit_free_funcs / build_main
- * （cpp_lower_tu.c、cpp_lower_ctor.c），语句形态镜像 l_stmt / l_stmt1 / l_body_scope /
- * l_ret_stmt / hoist_pre（cpp_lower_stmt.c）与 l_switch_stmt（cpp_lower_switch.c）——也就是
- * C 前端解析降级 C 之后得到的 HIR：
+ * 上下文搭法镜像历史降级 C 路径的 emit_methods / l_emit_ctors / l_emit_dtor /
+ * emit_free_funcs / build_main，语句形态镜像 l_stmt / l_stmt1 / l_body_scope /
+ * l_ret_stmt / hoist_pre 与 l_switch_stmt——也就是历史降级 C 路径（已退役）的 HIR 形态：
  *   声明无初值   → 空 SEQ（声明在 C 路径里是空语句）
  *   声明带初值   → STORE(a=LOCAL, b=初值, c=同一个 LOCAL)；初值含调用时拆两步（空 SEQ + 赋值）；
  *                  指针 + new → 单条带标记的 STORE，其后是构造调用语句
@@ -1344,7 +1343,7 @@ static void ir_emit_dtor_fn(Sema *S, Node *cd, Scope *root, ClassInfo *ci) {
      * 用户体之后逆序析构各带析构的基子对象（镜像 l_emit_dtor 的 sdts 拼接序）：
      * 位 i>0 基传子对象地址 `&this_->__base<i>`（MEMBER，无 CONV）；位 0 基传 cast 形
      * `Base_dtor((struct Base *)this_)`——实参的 CONV NONE 包裹同构造链（裸 LOCAL 会走
-     * fast 直 ADDI，与 legacy 的 cast-arg 慢路径 staging 差一序）。
+     * fast 直 ADDI，与历史降级 C 路径的 cast-arg 慢路径 staging 差一序）。
      * X1-T2-b-1：从「位 0 一个基」泛化到多基。 */
     ir_fn_open(&f, root, lo_printf("%s_dtor", l_flat(ci->key)), ctype_void());
     ir_fn_param(&f, "this_", ctype_ptr(ctype_class(ci->key, 0)));
@@ -1407,7 +1406,7 @@ static void ir_emit_dtor_fn(Sema *S, Node *cd, Scope *root, ClassInfo *ci) {
     ir_fn_close(&f);
 }
 
-/* X1-T2-a：ctor 虚表赋槽（镜像 cpp_lower_vtbl.c l_ctor_vset 的单继承位 0 路径，
+/* X1-T2-a：ctor 虚表赋槽（镜像历史降级 C 路径 l_ctor_vset 的单继承位 0 路径，
  * 在初始化清单之后、用户体之前——与降级 C 的 body 拼接序一致）。
  * 降级 C 序：
  *   无基类根：this_->__vtbl=&X_vt → this_->__owner=this_ → X_vt.__ti=X_ti →
@@ -1778,7 +1777,7 @@ void ir_emit_ctors(Sema *S, Node *cd, Scope *root) {
                     break;
                 }
                 /* 首实参 = (struct Base*)this_：CONV NONE 包裹（镜像 C 文本显式上转）——
-                   裸 LOCAL 会让消费端走 fast 直 ADDI，与 legacy 的 cast-arg 慢路径
+                   裸 LOCAL 会让消费端走 fast 直 ADDI，与历史降级 C 路径的 cast-arg 慢路径
                    staging 差一序（test31 红锁实证）；NONE 直通不产生指令。 */
                 if (st->num == 0) {
                     if (sema_vroot_head(S, ci)) {

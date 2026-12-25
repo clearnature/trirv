@@ -1,7 +1,7 @@
 /* cpp_ir_expr.c —— X1 生产者：表达式与调用（M4 领地，RFC-M4-02）。
  *
- * 逐条镜像 cpp_lower_expr.c 的 l_expr 与 cpp_lower_call.c 的 l_call / l_args / l_recv_expr
- * 的决策与求值序，产出 C 前端解析降级 C 之后会得到的同一棵 HIR。左值/右值形态见 cpp_ir.h：
+ * 逐条镜像历史降级 C 路径的 l_expr / l_call / l_args / l_recv_expr 的决策与求值序，
+ * 产出历史降级 C 路径（已退役）会得到的同一棵 HIR。左值/右值形态见 cpp_ir.h：
  *   标量局部/形参            LOCAL（值就是它本身；&x = FRAME(槽)，不建 LOCAL——节点惰性创建，
  *                             取值那一刻才建；C 前端对 &x 只出 FRAME）
  *   this_->m / p->m / obj.m  MEMBER(基, 偏移)（值 = LOAD）；&member 就是 MEMBER 本身
@@ -336,7 +336,7 @@ IrVal ir_member_raw(IrFn *f, int base, CType *mty, int off) {
         IRV_ADDR, mty);
 }
 
-/* 虚根与槽序（X1-T2-a）：镜像 cpp_lower_call.c virtual_call 的根搜索序——
+/* 虚根与槽序（X1-T2-a）：镜像历史降级 C 路径 virtual_call 的根搜索序——
  * ① 接收者类的各基的虚根（l_root_of(base)）里槽命中即用之（派生接收者用根的表，
  *    与降级 C `(*(struct X_v **)recv)` 的 X=根一致）；①′ 派生类自己新增的槽 =
  *    接收者静态类自己的表（struct X_v 含 X 的全部槽；DEF-VTBL-OWNSLOT-01）；
@@ -563,7 +563,7 @@ const char *ir_conv_kind(CType *from, CType *to) {
     if (kt == TY_BOOL) {
         return "TRUTH";
     }
-    /* W2.2-S10.5：C 前端 hr_lower 的 N_CAST 对目标 TY_CHAR 都把 NONE/PTRINT 改落 TRUNC（legacy
+    /* W2.2-S10.5：C 前端 hr_lower 的 N_CAST 对目标 TY_CHAR 都把 NONE/PTRINT 改落 TRUNC（历史降级路径
      * eval_cast 无条件 mod 243）；X1 镜像同形，否则 C++ 直出与降级 C 的 H_CONV 字形不同。 */
     if (kt == TY_CHAR && (ir_is_intkind(from) || kf == TY_PTR)) {
         return "TRUNC";
@@ -1006,7 +1006,7 @@ static int ir_recv(IrFn *f, Node *o) {
     if (!o || o->k == NK_THIS) {
         /* X1-T1：基类方法的隐式接收者 = (Base*)this_ 零调上转——C 文本 l_this_recv 对
            recv_owner≠本类发显式 cast；CONV NONE 直通不产生指令，消费端慢路径 staging
-           序与之同（裸 LOCAL 走 fast 直 ADDI，与 legacy 差一序——test09 红锁实证）。
+           序与之同（裸 LOCAL 走 fast 直 ADDI，与历史降级路径差一序——test09 红锁实证）。
            X1-T2-b-1：声明类在位 i>0 基 = `&this_->__base<i>`（MEMBER，无 CONV）。 */
         if (c->recv_owner && c->cls && strcmp(c->recv_owner, c->cls)) {
             int n = l_base_path(GS, c->cls, c->recv_owner, path, S_MAX_BASEPATH);
@@ -1165,7 +1165,7 @@ IrVal ir_call(IrFn *f, Node *e, int want_ref) {
          * recv 的 vptr→__ti 装载（镜像降级 C `X_ti` /
          * `((struct R *)recv)->__vtbl->__ti`，比较面 = 指针 ICMP）。
          * 动态的 vptr 走 MEMBER 形态（带 rwcopy）：降级 C 的基是 cast
-         * 表达式，legacy 对表达式基先物化再 LW——虚调用才用直取形态。 */
+         * 表达式，历史降级路径对表达式基先物化再 LW——虚调用才用直取形态。 */
         if (!e->ti_kind) {
             int tsym = ir_sym(f, lo_printf("%s_ti", l_flat(e->ti_class)),
                 "ptr(char)");

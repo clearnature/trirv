@@ -147,7 +147,7 @@ UNITY_SRC = os.path.join("cc", "cc.c")
 KNOWN_SEED_SOURCES = {UNITY_SRC, os.path.join("cc", "arena.c"), os.path.join("cc", "arena.h"),
                       os.path.join("cc", "type.c"), os.path.join("cc", "type.h")}
 # 蓝图 §二 的六个子系统落地目录（ctx/ lex/ type/ sema/ hir/ cg/），出现即纳入
-SUBSYSTEM_DIRS = ("ctx", "lex", "type", "sema", "hir", "opt", "cg")
+SUBSYSTEM_DIRS = ("ctx", "lex", "type", "sema", "hir", "opt", "fe_c", "cg")
 # cc/ 下的目标侧代码（guest 运行库/固件/工具）：归 LANG-02 与 L3 管，不是编译器实现
 # 去前缀后的编译器核心源码（2026-12-14 命名规范化；不再靠 trirv_ 前缀识别）。
 CORE_SOURCES = {"cc.c", "cc.h", "type.c", "type.h", "arena.c", "arena.h",
@@ -1654,7 +1654,7 @@ int main(int argc, char **argv){
                 "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_obj.c", "cg/be_obj_write.c",
                 "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h",
                 "cg/be_cg_state.c", "cg/be_cg_record_emit.c", "cg/be_cg_eval.c", "cg/be_cg_hir.c", "cg/be_standalone.h",
-                "hir/hir_loader.h", "hir/hir_loader.c", "opt/opt_pass.c", "opt/peephole.c",
+                "hir/hir_loader.h", "hir/hir_loader.c", "opt/opt_pass.c", "opt/peephole.c", "fe_c/fe_c.c",
                 "tools/trirv_tool.c", "cc/__pycache__/x.c"):
         p = os.path.join(tmp_cc, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -1663,7 +1663,7 @@ int main(int argc, char **argv){
             "lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_obj.c", "cg/be_obj_write.c",
             "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h",
             "cg/be_cg_state.c", "cg/be_cg_record_emit.c", "cg/be_cg_eval.c", "cg/be_cg_hir.c", "cg/be_standalone.h",
-            "hir/hir_loader.h", "hir/hir_loader.c", "opt/opt_pass.c", "opt/peephole.c"}
+            "hir/hir_loader.h", "hir/hir_loader.c", "opt/opt_pass.c", "opt/peephole.c", "fe_c/fe_c.c"}
     must_not = {"libc.c", "guest_math.c", "cc.py", "notes.md",
                 "tools/trirv_tool.c", "cc/__pycache__/x.c"}
     found = set(compiler_sources(tmp_cc))
@@ -1922,7 +1922,8 @@ int main(int argc, char **argv){
                 os.path.join(ROOT, "cc", "hir", "hir_loader.h"),
                 os.path.join(ROOT, "cc", "hir", "hir_loader.c"),
                 os.path.join(ROOT, "cc", "opt", "opt_pass.c"),
-                os.path.join(ROOT, "cc", "opt", "peephole.c"))
+                os.path.join(ROOT, "cc", "opt", "peephole.c"),
+                os.path.join(ROOT, "cc", "fe_c", "fe_c.c"))
     cc_text = cc_src_text
     for _p in _cc_mods:
         if os.path.isfile(_p):

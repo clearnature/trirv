@@ -22,6 +22,7 @@ import subprocess
 import sys
 
 import _bootstrap  # noqa: F401
+import _ccsrc
 from _build_cache import build_host_cc
 from _hir_probe import CC_SRC, hcompile, gcompile, make_emit, one_line, rd, red_with_mutations, rel, vm_exit
 
@@ -96,7 +97,7 @@ def run_all(cc, d, emit):
         emit("S %s 宿主/模式0/IR 三列退出码 = 手算 %d 且两轨逐字节相同" % (tag, expect),
              not err and host == expect and exits == [expect, expect] and same,
              err or herr or "host=%r exits=%r bytes=%s" % (host, exits, "same" if same else "DIFF"))
-    s = rd(os.path.join(ROOT, CC_SRC)).decode("utf-8")
+    s = _ccsrc.read_unity(CC_SRC)
     # A-2 enum-VLA 落地后 is_enum_const_visible 多一处消费（is_vla_decl_ahead 的 is_enum_const_visible(only)）——
     # 助手定义仍恰一次、两处枚举常量查找仍都过可见性；is_vla 那处由 tests/hir_enum_vla.py 的 D 锚点钉。
     n_anchor = s.count("is_enum_const_visible(name)?sym_find_top(name,SK_ENUMC):NULL;")
@@ -106,9 +107,10 @@ def run_all(cc, d, emit):
 
 
 MUT_LINE = "        if(k!=SK_TAG&&!strcmp(SYM.SE[i].name,name)) return k==SK_ENUMC;\n"
-MUT_NEVER = [dict(tag="is_enum_const_visible 恒 0（正向枚举常量也不再展开）",
+MUT_TARGET = "cc/fe_c/fe_c.c"
+MUT_NEVER = [dict(tag="is_enum_const_visible 恒 0（正向枚举常量也不再展开）", target=MUT_TARGET,
                   subs=[(MUT_LINE, MUT_LINE.replace("return k==SK_ENUMC;", "return 0; /* MUT */"))])]
-MUT_ALWAYS = [dict(tag="is_enum_const_visible 恒 1（忽略同名变量遮蔽）",
+MUT_ALWAYS = [dict(tag="is_enum_const_visible 恒 1（忽略同名变量遮蔽）", target=MUT_TARGET,
                    subs=[(MUT_LINE, MUT_LINE.replace("return k==SK_ENUMC;", "return 1; /* MUT */"))])]
 
 

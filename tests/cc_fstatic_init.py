@@ -42,6 +42,7 @@ import subprocess
 import sys
 
 import _bootstrap  # noqa: F401
+import _ccsrc
 
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
@@ -474,7 +475,8 @@ def mutation_selfcheck(text, d):
         exe = os.path.join(dd, "cc_mut")
         if os.path.exists(exe):
             os.remove(exe)
-        r = subprocess.run([HOSTCC, "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC + ["-o", exe, os.path.join(dd, rel)],
+        r = subprocess.run([HOSTCC, "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC
+                           + ["-I", os.path.join(dd, "cc"), "-o", exe, os.path.join(dd, rel)],
                            cwd=R, capture_output=True, text=True, timeout=600)
         return (_sha(exe), exe) if r.returncode == 0 and os.path.exists(exe) else (None, " ".join(r.stderr.split())[-200:])
 
@@ -510,8 +512,8 @@ def mutation_selfcheck(text, d):
         mut = text
         for old, nw in M["subs"]:
             mut = mut.replace(old, nw)
-        with open(os.path.join(dd, rel), "w") as f:
-            f.write(mut)
+        restore()
+        _ccsrc.write_mutation(dd, mut, entry=os.path.join(dd, "cc", "cc.c"), original=text)
         sha_mut, exe = build()
         if sha_mut is None:
             res.append((M["tag"], False, "变异体编译失败（记未命中）：" + exe))
@@ -545,7 +547,7 @@ def main():
 
     if "--red" in argv:
         cc = os.environ.get("TRV_FSTATIC_CC") or build_host_cc()
-        text = open(CC_SRC, encoding="utf-8", errors="replace").read()
+        text = _ccsrc.read_unity(CC_SRC)
         print("== 变异自证（被测源码：%s）==" % CC_SRC)
         res = mutation_selfcheck(text, d)
         for name, hit, detail in res:
@@ -568,7 +570,7 @@ def main():
     if "D" in only:
         section_d(cc, d, emit)
     if "E" in only:
-        section_e(open(CC_SRC, encoding="utf-8", errors="replace").read(), emit)
+        section_e(_ccsrc.read_unity(CC_SRC), emit)
     npass, nfail = sum(1 for _, ok in rows if ok), sum(1 for _, ok in rows if not ok)
     print("fstatic init：PASS %d / FAIL %d（被测：编译器 %s / 源码 %s）" % (npass, nfail,
           os.environ.get("TRV_FSTATIC_CC") or "工作树", CC_SRC))

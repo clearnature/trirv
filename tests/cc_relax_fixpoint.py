@@ -65,7 +65,8 @@ CC_MODS = [os.path.join(R, "cc/cg/trirv_isa.h"),
            os.path.join(R, "cc/hir/hir_loader.h"),
            os.path.join(R, "cc/hir/hir_loader.c"),
            os.path.join(R, "cc/opt/opt_pass.c"),
-           os.path.join(R, "cc/opt/peephole.c")]
+           os.path.join(R, "cc/opt/peephole.c"),
+           os.path.join(R, "cc/fe_c/fe_c.c")]
 CC_LEX = os.path.join(R, "cc/lex/lex_pp.c")
 
 

@@ -44,6 +44,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 import _trvio
 from _build_cache import build_host_cc, HOST_STDCKDINT_INC
 
@@ -90,7 +91,7 @@ def bytes_of(binp, name, decl):
 
 def main():
     global ok, bad
-    src_text = open(CC_SRC, encoding="utf-8").read()
+    src_text = _ccsrc.read_unity(CC_SRC)
     binp = build_host_cc()
 
     # ---------- A 组：静态判据（按形态锚定，不核行号） ----------
@@ -145,13 +146,10 @@ def main():
 
         def build_mut(tag, mutated):
             d2 = os.path.join(rd, "d2str_red_" + re.sub(r"\W+", "_", tag))
-            shutil.rmtree(d2, ignore_errors=True)
-            shutil.copytree(os.path.join(ROOT, "cc"), d2)
-            sp2 = os.path.join(d2, "cc.c")
-            with open(sp2, "w") as fp:
-                fp.write(mutated)
+            sp2 = _ccsrc.build_mutated_tree(d2, mutated, original=src_text)
             b2 = os.path.join(d2, "cc")
-            rb = subprocess.run(["gcc", "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC + ["-o", b2, sp2],
+            rb = subprocess.run(["gcc", "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC
+                                + ["-I", d2, "-o", b2, sp2],
                                 capture_output=True, text=True, timeout=300)
             return (b2 if rb.returncode == 0 else None), rb
 

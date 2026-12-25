@@ -18,6 +18,7 @@ CC_SRC = os.path.join(ROOT, "cc", "cc.c")
 # 只展开 SPLIT-CC 从 cc.c 迁出的模块/类型头；standalone 头不在 unity 编译面，不展开。
 MODS = (
     "lex/lex_pp.c",
+    "fe_c/fe_c.c",
     "cg/trirv_isa.h",
     "cg/be_shared.h",
     "cg/be_cg_types.h",

@@ -331,7 +331,8 @@ def o1b_report(cc, docs_texts, gate_text, runner_text):
 
 def main():
     # SPLIT-CC：词法段已迁到 cc/lex/lex_pp.c，所有权形态按模块清单拼接核对。
-    srcs = [CC_SRC, os.path.join(ROOT, "cc", "lex", "lex_pp.c")]
+    srcs = [CC_SRC, os.path.join(ROOT, "cc", "lex", "lex_pp.c"),
+            os.path.join(ROOT, "cc", "fe_c", "fe_c.c")]
     cgdir = os.path.join(ROOT, "cc", "cg")
     if os.path.isdir(cgdir):
         srcs += [os.path.join(cgdir, n) for n in sorted(os.listdir(cgdir)) if n.endswith(".c")]

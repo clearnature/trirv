@@ -1,14 +1,14 @@
 /* cpp_ir.h —— X1 的 C++ 前端 → Typed-HIR 模块文本生产者：内部接口（M4 领地，RFC-M4-02）。
  *
- * W3.7a X2 默认直出：tricpp.c 未设 TRV_CPP_IR（或显式 =1）时调用 cpp_ir_emit；
- * 仅 TRV_CPP_IR=0（host）或 --text（guest/CLI）走降级 C 文本逃生舱。四个文件：
+ * W3.7a X2 默认直出：tricpp.c 默认（及显式 TRV_CPP_IR=1）调用 cpp_ir_emit；
+ * 旧 TRV_CPP_IR=0 / --text 已退役并明确报错（ADR adr-no-exceptions-single-hir.md）。四个文件：
  *   cpp_ir_emit.c   模块级：类型 token、STRUCT/STR/GLOB、函数序、文本输出、入口
  *   cpp_ir_stmt.c   函数帧（形参/槽）与语句
  *   cpp_ir_expr.c   表达式与调用
  *   cpp_ir_gate.c   准入门禁：C 前端 HIR 路径准入选件（hir_tree_ok 一族）的镜像，只判定不建节点；
  *                   每条会产出 C 语句的位置先过门禁——C 前端会回退旧路径的形状在这里拒收
  * 与共享 Node/Sema 注记/作用域机制相连，按单轨 Typed-HIR 生产模块文本；
- * 文本契约见 cc/hir.h「X1 HIR 1 模块文本契约」。legacy C 文本路径已退役
+ * 文本契约见 cc/hir.h「X1 HIR 1 模块文本契约」。历史 C 文本路径已退役
  * （ADR adr-no-exceptions-single-hir.md）。越界形态一律 ir_fail
  * （非零退出、不写任何产物），不静默回退（G-NOT-VACUOUS）。
  * 节点号 = 树的后序（子节点先于父节点建立）：每个节点都在它的子树之后建。 */

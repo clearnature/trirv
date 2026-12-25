@@ -35,7 +35,8 @@ CC_MODS = [os.path.join(ROOT, "cc", "lex", "lex_pp.c"),
            os.path.join(ROOT, "cc", "hir", "hir_loader.h"),
            os.path.join(ROOT, "cc", "hir", "hir_loader.c"),
            os.path.join(ROOT, "cc", "opt", "opt_pass.c"),
-           os.path.join(ROOT, "cc", "opt", "peephole.c")]
+           os.path.join(ROOT, "cc", "opt", "peephole.c"),
+           os.path.join(ROOT, "cc", "fe_c", "fe_c.c")]
 LBL_LINE = ("    free(CG.LBL_SEQ_FN); free(CG.LBL_SEQ_ATOM); CG.LBL_SEQ_FN=NULL; "
             "CG.LBL_SEQ_ATOM=NULL; CG.NLBL_SEQ=0; CG.CAPLBL_SEQ=0;\n")
 ASSEMBLE_CLEAR = ("    /* 编码轮不再 atom_intern（标签名已建表、文本行只读 atom_name）；归还 atom 哈希槽表。 */\n"

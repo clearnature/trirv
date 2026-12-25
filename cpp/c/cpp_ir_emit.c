@@ -1,9 +1,8 @@
 /* cpp_ir_emit.c —— X1 的 C++ 前端 → Typed-HIR 模块文本生产者：模块级与入口（M4 领地，RFC-M4-02）。
  *
- * W3.7a X2 默认直出：tricpp.c 未设 TRV_CPP_IR（或显式 =1）时调本模块；仅 TRV_CPP_IR=0 走
- * C 文本逃生舱 lower_tu_run。
+ * W3.7a X2 默认直出：tricpp.c 默认（及显式 TRV_CPP_IR=1）调本模块；旧 TRV_CPP_IR=0 / --text 已退役并明确报错。
  * 把 TU 直接写成 HIR 1 模块文本（消费者 trirv_cc --hir，契约见 cc/hir.h），不再经降级 C
- * 的解析。模块级顺序与 lower_tu_run 的输出序一致：类序（l_class_order）的 STRUCT →
+ * 的解析。模块级顺序与历史降级 C 路径（已退役）的输出序一致：类序（l_class_order）的 STRUCT →
  * 每类 _ti/_tiid → 用户全局 → 各类方法 → 各类 ctor/dtor → 自由函数 → main。
  * 两轨的最终 .trv 必须逐字节相同（tests/cpp_ir_dual.py）。
  * 本批（T0b-1）只收 T0 面：无基类/虚表/模板/异常/析构/字符串字面量/循环/switch/三目/new；
@@ -109,12 +108,12 @@ static ClassInfo *ir_class(const char *ckey) {
     }
     /* X1-T2-a（2026-12-19）：虚表类放行（单继承位 0）——X_v/X_vt/X_ti 模块面 +
      * 类 STRUCT 行首 __vtbl/__owner + ctor 赋槽 + 虚分派，与降级 C
-     * （cpp_lower_vtbl.c 的 l_emit_vtbls/l_ctor_vset）逐序镜像。
+     * （历史降级 C 路径的 l_emit_vtbls/l_ctor_vset，已退役）逐序镜像。
      * X1-T2-b-2a：带虚的多基放行——附加虚表 X_vt<seq>、thunk、ctor 附加表块、
      * __dc_N owner 形同批镜像（带虚多基此前拒「多基继承（本批只收单基位 0）」）。 */
     /* 虚根（非多态基类下由派生类新增虚函数）不在本批：降级 C 也没给它布局 __vtbl
-     * （`struct B { struct A __base; };`，模式 0 运行期读到的是垃圾），直出照发只会得到
-     * 装载器拒收的模块（ctor 赋槽节点从 ROOT 不可达）。在源头拒，T2-b 连同模式 0 一起修。
+     * （`struct B { struct A __base; };`，历史降级 C 路径运行期读到的是垃圾），直出照发只会得到
+     * 装载器拒收的模块（ctor 赋槽节点从 ROOT 不可达）。在源头拒，T2-b 连同历史路径一起修。
      * X1-T2-b-2a（判据收紧到真正的缺口）：位 0 基链根不多态时，类的槽只要**全部**落在
      * 附加表里（位 i>0 的多态基，各子对象自带虚根头）就可达——`class A {}; class VB { virtual
      * int fb(); }; class D : public A, public VB` 的 D 没有「不可达的槽」，与降级 C 一致；
@@ -145,7 +144,7 @@ static ClassInfo *ir_class(const char *ckey) {
         }
     }
     /* X1-T2-b-2b：基子树里的嵌套虚根（附加表挂点路径 ≥2 跳，E : D、D : VA, VB 的 `E_vt2`）已镜像——
-     * 模式 0 的附加表接收者换成单箭头的子对象指针表达式（`l_sub_ptr`），C 前端 HIR 路径对降级 C 不再回退；
+     * 历史降级 C 路径的附加表接收者换成单箭头的子对象指针表达式（`l_sub_ptr`），C 前端 HIR 路径对降级 C 不再回退；
      * ctor 附加表块 `ir_xvt_store` 本就经 `ir_path_subobj` 逐跳 MEMBER（不省略零偏移跳）。此处不再拒收。 */
     return ci;
 }
@@ -409,7 +408,7 @@ int cpp_ir_emit(Sema *S, Node *tu, const char *out_path) {
     l_dc_reset();
     ir_dc_reset(); /* X1-T2-a：本 TU 的 __dc 注册序号从 1 起（与降级 C 的 l_dc_reset 并列） */
     l_eh_reset_tu();
-    l_ctor_names_build(S, tu->a); /* 与 lower_tu_run 同：ctor 重载命名表 + mname 兜底 */
+    l_ctor_names_build(S, tu->a); /* 历史降级 C 路径同序：ctor 重载命名表 + mname 兜底 */
     for (Node *cd = tu->a; cd; cd = cd->next) {
         if (cd->forward) {
             continue;
@@ -526,7 +525,7 @@ int cpp_ir_emit(Sema *S, Node *tu, const char *out_path) {
             continue;
         }
         ir_emit_methods(S, cd, root);
-        ir_emit_thunks(S, cd, root); /* X1-T2-b-2a：附加虚表的 thunk 紧跟本类方法（同 lower_tu_run） */
+        ir_emit_thunks(S, cd, root); /* X1-T2-b-2a：附加虚表的 thunk 紧跟本类方法（历史降级 C 路径同序） */
     }
     for (Node *cd = tu->a; cd && !IR_FAILED; cd = cd->next) {
         if (cd->forward) {
