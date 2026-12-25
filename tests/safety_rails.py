@@ -22,6 +22,7 @@ CCSRC = os.path.join(R, "cc/cc.c")
 CC_MODS = [os.path.join(R, "cc", "lex", "lex_pp.c"),
            os.path.join(R, "cc", "cg", "trirv_isa.h"),
            os.path.join(R, "cc", "cg", "be_asm.c"),
+           os.path.join(R, "cc", "cg", "be_tvo.c"),
            os.path.join(R, "cc", "cg", "be_obj.c"),
            os.path.join(R, "cc", "cg", "be_obj_write.c"),
            os.path.join(R, "cc", "cg", "be_shared.h"),

@@ -39,6 +39,7 @@ CC_ISA = os.path.join(ROOT, "cc", "cg", "trirv_isa.h")
 CC_ASM = os.path.join(ROOT, "cc", "cg", "be_asm.c")
 CC_MODS = [os.path.join(ROOT, "cc", "cg", "trirv_isa.h"),
            os.path.join(ROOT, "cc", "cg", "be_asm.c"),
+           os.path.join(ROOT, "cc", "cg", "be_tvo.c"),
            os.path.join(ROOT, "cc", "cg", "be_obj.c"),
            os.path.join(ROOT, "cc", "cg", "be_obj_write.c"),
            os.path.join(ROOT, "cc", "cg", "be_cg_state.c"),

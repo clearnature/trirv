@@ -18,7 +18,7 @@ import _bootstrap
 ROOT = _bootstrap._R
 DOC = os.path.join(ROOT, "docs", "arch", "unsafe-surface.md")
 SCAN_CC = ["cc/cc.c", "cc/type.c", "cc/hir.c", "cc/arena.c", "cc/declit.c", "cc/ctx.c",
-            "cc/lex/lex_pp.c", "cc/cg/trirv_isa.h", "cc/cg/be_asm.c", "cc/cg/be_obj.c",
+            "cc/lex/lex_pp.c", "cc/cg/trirv_isa.h", "cc/cg/be_asm.c", "cc/cg/be_tvo.c", "cc/cg/be_obj.c",
             "cc/cg/be_obj_write.c", "cc/cg/be_shared.h", "cc/cg/be_cg_types.h",
             "cc/cg/be_link_types.h", "cc/cg/be_standalone.h", "cc/cg/be_cg_state.c", "cc/cg/be_cg_record_emit.c", "cc/cg/be_cg_eval.c", "cc/cg/be_cg_hir.c",
             "cc/hir/hir_loader.h", "cc/hir/hir_loader.c", "cc/hir/hir_gen.c", "cc/opt/opt_pass.c", "cc/opt/peephole.c",
@@ -249,7 +249,7 @@ def main():
     # SPLIT-2c 2c-1 把 be_cg_state.c 纳入 = 52 文件；
     # SPLIT-2c 2c-2 把 be_cg_record_emit.c 纳入 = 53 文件；
     # SPLIT-2c 2c-3 把 be_cg_eval.c 纳入 = 54 文件；
-    # SPLIT-4 把 fe_c.c 纳入 = 60 文件；SPLIT-5 5-1 把 hir_gen.c 纳入 = 61 文件。
+    # SPLIT-4 把 fe_c.c 纳入 = 60 文件；SPLIT-5 5-1 把 hir_gen.c 纳入 = 61 文件；5-2 把 be_tvo.c 纳入 = 62 文件。
     check("A 扫描面覆盖 cc 二十四单元 + cpp/c/*.c（%d 文件）" % nfiles, nfiles >= 60, nfiles)
 
     doc = open(DOC, encoding="utf-8").read()

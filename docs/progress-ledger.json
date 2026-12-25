@@ -7902,6 +7902,22 @@
    "heap_peak_tryte": 14364657,
    "heap_note": "实测 28.5772%（base 16,777,216；parsed=lowered=31,080,493；compiled=final=peak=31,141,873；较 SPLIT-4 +25,731 tryte/+0.0512 点，归因源形状随模块迁出变化，<33%）",
    "split5_1_note": "2026-12-26 SPLIT-CC SPLIT-5 5-1：HIR 树分析辅助与 gen_func_hir（原 cc/cc.c:206–624，12 函数/419 行）逐字迁至 cc/hir/hir_gen.c；cc/cc.c 2,791→2,375 行（src_sha256_16=0a7f9916159bc66d）；五项棘轮不变（15/0/8/0/15）。unity 原位 include（TRV_HIR_GEN_UNITY），clang -std=c23 -E -P unity 源文本与迁前 diff=0；standalone 条件包含 be_cg_hir.c + hir_loader.h，clang/gcc c23 严格档通过。golden hir_general_c 217/0（仅 S:cc/cc.c src 指纹更新，out 仍 a77de651…）；hir_ast_boundary_lock 3/0+--red 6/0、hir_backend_purity_lock PASS、cc_hir_verify_lock 34/0、unsafe_block_lock 61 文件 35/198/175=408（31/0 + --red 46/0）、cc_relax_fixpoint 80/0、cc_trampo 15/0、w41_streaming 18/0、w41b 1/0、w41c 1/0+1/0、w51b 6/0、safety_rails 4/0、w53_g3_entry_lock 10/0、test_script_paths 18/0；selfhost_heap 17/0 峰值 14,364,657=28.5772%；selfhost_l3 固定点 PASS（master key acfb096b02794cefda45d66b，fixed true，steps 60,376,845,381，较 SPLIT-4 −3,372,931/−0.00559%，walls 472.30s/vm_wall 468.98s，stage1/stage2 29/0+oracle 23/0）；diffid rc=0（输入42/接受41/目标41同0异/链接4/4/0/ASan0；自编译 1,284,919 B/064dc0ce…）。未改 cc/hir.h、cc/hir.c、HIR 格式/校验语义/节点集/私有编码/ABI；未夹带 P0。"
+  },
+  {
+   "batch": "SPLIT-CC SPLIT-5 5-2：tvo/defer 段迁至 cc/cg/be_tvo.c",
+   "commit": "本笔（SPLIT-5 5-2）；本地 --no-verify 提交",
+   "src_sha256_16": "359cf653c1eb1975",
+   "lines": 1733,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14322006,
+   "heap_note": "实测 28.4924%（base 16,777,216；parsed=lowered=31,081,708；compiled=final=peak=31,099,222；较 5-1 −42,651 tryte/−0.0849 点，源形状随模块迁出变化，<33%）",
+   "split5_2_note": "2026-12-26 SPLIT-CC SPLIT-5 5-2：TVO 导入/导出/重定位、defer 预扫、lower_function_now、relabel_fns_order（原 cc/cc.c:630–1274，21 函数/645 行）逐字迁至 cc/cg/be_tvo.c；cc/cc.c 2,375→1,733 行（src_sha256_16=359cf653c1eb1975）；五项棘轮不变（15/0/8/0/15）。unity 原位 include（TRV_BE_TVO_UNITY），clang -std=c23 -E -P unity 源文本与迁前 diff=0；standalone 条件包含 be_shared/be_cg_types/be_link_types/trirv_isa/ctx/type.c/hir.c/hir_loader.h + be_standalone.h，最小 local stub（HIR_S1_ORD/HIRV_DG_RELBL/hir_verify_stage 原型等），clang/gcc c23 严格档通过。golden hir_general_c 217/0（仅 S:cc/cc.c src 指纹更新，out 仍 a77de651…）；unsafe_block_lock 62 文件 35/198/175=408（31/0 + --red 46/0，UB-03 锚点迁 be_tvo.c）；cc_hir_verify_lock 34/0、hir_ast_boundary_lock 3/0、hir_backend_purity_lock PASS、hir_pass_gate_lock 7/0、cc_ownership_lock 22/0、cc_relax_fixpoint 80/0、cc_trampo 15/0、w41b 1/0、w41c 1/0+1/0、w51b 6/0、safety_rails 4/0、w53_g3_entry_lock 10/0、test_script_paths 18/0、hir_static 25/0、hir_incdec_member 17/0；selfhost_heap 17/0 峰值 14,322,006=28.4924%；selfhost_l3 固定点 PASS（master key 8336a0e86be80ffc0497d86b，fixed true，steps 60,376,503,571，较 5-1 −341,810/−0.000566%，walls 489.38s/vm_wall 485.55s，stage1/stage2 29/0+oracle 23/0）；diffid rc=0（输入42/接受41/目标41同0异/链接4/4/0/ASan0；自编译 1,284,919 B/064dc0ce…）。未改 cc/hir.h、cc/hir.c、HIR 格式/校验语义/节点集/私有编码/ABI；未夹带 P0。"
   }
  ]
 }

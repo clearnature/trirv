@@ -32,6 +32,7 @@ MODS = (
     "opt/opt_pass.c",
     "opt/peephole.c",
     "cg/be_asm.c",
+    "cg/be_tvo.c",
     "cg/be_obj.c",
     "cg/be_obj_write.c",
     "cg/be_link_types.h",

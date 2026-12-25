@@ -28,7 +28,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 随工具
 SRC = [ROOT + "/cc/cc.c", ROOT + "/cc/arena.c",
        ROOT + "/cc/arena.h", ROOT + "/cc/type.c", ROOT + "/cc/type.h",
        ROOT + "/cc/lex/lex_pp.c", ROOT + "/cc/cg/trirv_isa.h",
-       ROOT + "/cc/cg/be_asm.c", ROOT + "/cc/cg/be_obj.c",
+       ROOT + "/cc/cg/be_asm.c", ROOT + "/cc/cg/be_tvo.c", ROOT + "/cc/cg/be_obj.c",
        ROOT + "/cc/cg/be_obj_write.c", ROOT + "/cc/cg/be_shared.h",
        ROOT + "/cc/cg/be_cg_types.h", ROOT + "/cc/cg/be_link_types.h",
        ROOT + "/cc/cg/be_cg_state.c", ROOT + "/cc/cg/be_cg_record_emit.c",

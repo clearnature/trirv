@@ -13,6 +13,7 @@ cpp/c/cpp_ir_stmt.c
 cpp/c/cpp_ir_gate.c
 cc/cg/trirv_isa.h
 cc/cg/be_asm.c
+cc/cg/be_tvo.c
 cc/cg/be_obj.c
 cc/cg/be_obj_write.c
 cc/cg/be_shared.h
