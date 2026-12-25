@@ -12,18 +12,6 @@
 | `cpp_ir_gate.c` | LINK | link error: undefined reference to 'ir_fail' (in ir_gate_fail) |
 | `cpp_ir_stmt.c` | LINK | link error: undefined reference to 'ir_expr' (in ir_val) |
 | `cpp_lexer.c` | LINK | link error: undefined reference to 'strcmp' (in lex_is_keyword) |
-| `cpp_lower_call.c` | LINK | link error: undefined reference to 'l_base_path' (in cls_path) |
-| `cpp_lower_ctor.c` | LINK | link error: undefined reference to 'lo_strdup' (in ctor_join_params) |
-| `cpp_lower_eh.c` | LINK | link error: undefined reference to 'l_bug' (in l_eh_frame_end) |
-| `cpp_lower_eh_stmt.c` | LINK | link error: undefined reference to 'sema_find_class' (in l_eh_new_cleanup) |
-| `cpp_lower_emit.c` | OTHER | [cc.c] compiled /Users/zesheng/ai-lab/trirv/tmp/sys_tmp/selfhost_compile_mnhnl54 |
-| `cpp_lower_expr.c` | LINK | link error: undefined reference to 'strcmp' (in l_upcast_expr) |
-| `cpp_lower_globals.c` | LINK | link error: undefined reference to 'memset' (in emit_globals) |
-| `cpp_lower_meta.c` | LINK | link error: undefined reference to 'sema_find_class' (in l_alloc_expr) |
-| `cpp_lower_stmt.c` | LINK | link error: undefined reference to 'lo_strdup' (in l_exit_dtors) |
-| `cpp_lower_switch.c` | LINK | link error: undefined reference to 'lo_strdup' (in l_switch_stmt) |
-| `cpp_lower_tu.c` | LINK | link error: undefined reference to 'lo_strdup' (in join_params) |
-| `cpp_lower_vtbl.c` | LINK | link error: undefined reference to 'lo_printf' (in vappend) |
 | `cpp_mangle.c` | LINK | link error: undefined reference to 'strncmp' (in name_enc) |
 | `cpp_parser.c` | LINK | link error: undefined reference to 'vfprintf' (in diag_emitv) |
 | `cpp_parser_class.c` | LINK | link error: undefined reference to 'strcmp' (in p_class_body) |
@@ -55,4 +43,4 @@
 | `tricpp.c` | LINK | link error: undefined reference to 'fopen' (in read_file) |
 | `cc.c` | LINK | link error: undefined reference to 'strcmp' (in lex_is_keyword) |
 
-合计：语法/代码面 48 / RED 1
+合计：语法/代码面 37 / RED 0

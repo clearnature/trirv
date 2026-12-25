@@ -91,7 +91,7 @@ def main():
         check("A 构建 guest %s.trvo" % name, r.returncode == 0, r.stderr[-200:])
         libs += ["-l", rel(trvo)]
     stage1 = os.path.join(d, "stage1_const.trv")
-    r = run([cc, SRC, rel(stage1), "-I", "cpp/c/port"] + libs)
+    r = run([cc, SRC, rel(stage1), "-I", "cpp/c/port", "-I", "cc"] + libs)
     check("A 构建 guest stage1（trirv_cc 编译自身）", r.returncode == 0, r.stderr[-300:])
 
     for name, expr in CASES:

@@ -570,6 +570,8 @@ def mask(lines):
                     state = 0; res.append(" "); k += 1
                 else:
                     res.append(" "); k += 1
+        if state == 1:          # 行注释到行尾结束（SPLIT-CC 模块文件首行有 // clang-format off）
+            state = 0
         out.append("".join(res))
     return out
 
@@ -788,13 +790,47 @@ def build(cc_file, out, inc_dirs):
     os.replace(tmp, out)
 
 
+def unity_text(entry, root):
+    """把 entry 的引号 include 递归展开成一份单文件文本（SPLIT-CC 后 cc.c 的判据族在
+    cc/lex、cc/cg 等模块里；探针插桩需要看到与 unity 编译相同的函数/锚顺序）。
+    只展开 root 之下存在的本地文件；已展开过的文件保留原 include 行（头文件有 guard，
+    重复包含由预处理器处理；模块只出现一次）。"""
+    seen = set()
+    base_dir = os.path.dirname(os.path.abspath(entry))
+
+    def visit(path):
+        if path in seen:
+            return ""
+        seen.add(path)
+        with open(path, encoding="utf-8", errors="replace") as fp:
+            lines = fp.readlines()
+        out = []
+        for line in lines:
+            m = re.match(r'^([ \t]*#[ \t]*include[ \t]*)"([^"\n]+)"', line)
+            if m:
+                inc = m.group(2)
+                q = os.path.normpath(os.path.join(os.path.dirname(path), inc))
+                if not os.path.isfile(q):
+                    q = os.path.normpath(os.path.join(root, "cc", inc))
+                if os.path.isfile(q) and q.startswith(root + os.sep):
+                    if q not in seen:
+                        out.append(visit(q))
+                        continue
+                    rel = os.path.relpath(q, base_dir).replace(os.sep, "/")
+                    out.append(m.group(1) + '"' + rel + '"\n')
+                    continue
+            out.append(line)
+        return "".join(out)
+
+    return visit(os.path.abspath(entry))
+
+
 def build_pair(src_root):
     """同一份源码的两个构建（探针 / 参考），按内容指纹缓存在 scratch 下。
     → (探针编译器, 参考编译器, sidecar, 指纹)。src_root 下有 cc/cc.c；缺的依赖取仓库源码。"""
     src_root = os.path.abspath(src_root)
     dst_root, inc_dirs, deps_key = stage(src_root)
-    with open(os.path.join(src_root, "cc", "cc.c"), encoding="utf-8") as fp:
-        text = fp.read()
+    text = unity_text(os.path.join(dst_root, "cc", "cc.c"), dst_root)
     probe_text, sidecar = make_probe(text)
     # 键覆盖 unity 依赖的全部内容（deps_key）——被包含的模块 / 头文件改了也要重建，不能只看 cc.c
     key = hashlib.sha256((deps_key + "\0" + probe_text + "\0" + RUNTIME).encode("utf-8")).hexdigest()[:16]

@@ -177,7 +177,7 @@ def guest_compiler(cc, d):
         shutil.rmtree(tmp, ignore_errors=True)
         return None, None, "运行库单元：" + err
     out = os.path.join(tmp, "guest_cc.trv")
-    r = gcompile(cc, [rel(GUEST_SRC), rel(out), "-I", "cpp/c/port"] + sum([["-l", objs[n]] for n in ("libc", "musl", "rt")], []), 0)
+    r = gcompile(cc, [rel(GUEST_SRC), rel(out), "-I", "cpp/c/port", "-I", "cc"] + sum([["-l", objs[n]] for n in ("libc", "musl", "rt")], []), 0)
     if r.returncode or not os.path.exists(out):
         shutil.rmtree(tmp, ignore_errors=True)
         return None, None, "guest 编译器：" + (r.stderr or "").strip().replace("\n", " | ")[:200]
@@ -283,7 +283,7 @@ def red_guest(d, emit):
     text = rd(mut_src).decode("utf-8")
     hdr_path = os.path.join(dd, "cc", "lex_kernel.h")
     hdr_text = rd(hdr_path).decode("utf-8") if os.path.exists(hdr_path) else ""
-    inc = ("-I", os.path.join(dd, "cpp/c/port_host"), "-I", "cc")
+    inc = ("-I", os.path.join(dd, "cpp/c/port_host"), "-I", os.path.join(dd, "cc"))
     GUEST_SRC = mut_src
     try:
         out_ref = os.path.join(dd, "stage0_ref")

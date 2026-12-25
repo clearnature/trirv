@@ -26,6 +26,7 @@ import sys
 import tempfile
 
 import _bootstrap  # noqa: F401（模块路径引导）
+import _ccsrc
 import _tf45_dec as D               # 共享判据（十进制文本 → TF45 raw 的精确有理数舍入）
 import cc_fparse_edge as L    # G-FLOAT-PARSE 同构锁：内核路径与剥注释工具复用
 
@@ -202,7 +203,7 @@ def red_selfcheck(base):
 def main():
     global _RED
     _RED = "--red" in sys.argv
-    src = open(CCSRC, encoding="utf-8", errors="replace").read()
+    src = _ccsrc.read_unity(CCSRC)
     if _RED:
         red_selfcheck(src)
         print("\n--red 变异自证：%d PASS / %d FAIL" % (_RPASS, _RFAIL))

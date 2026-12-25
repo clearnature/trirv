@@ -19,7 +19,7 @@ SRC = os.path.join(ROOT, "cc", "cc.c")
 def build(with_macro):
     out = _bootstrap.run_dir()
     exe = os.path.join(out, "cc_hirsel" + ("_on" if with_macro else "_off"))
-    cmd = [HOSTCC, "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC
+    cmd = [HOSTCC, "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC + ["-I", os.path.join(ROOT, "cc")]
     if with_macro:
         cmd.append("-DTRV_HIR_SELFTEST=1")
     cmd += ["-o", exe, SRC]

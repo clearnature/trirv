@@ -37,7 +37,7 @@ def classify(msg):
 
 def build_cc(tmp):
     out = os.path.join(tmp, "trirv_cc")
-    r = subprocess.run(["gcc", "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC + ["-o", out, CC_SRC],
+    r = subprocess.run(["gcc", "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC + ["-I", os.path.join(ROOT, "cc"), "-o", out, CC_SRC],
                        capture_output=True, text=True, timeout=300)
     if r.returncode != 0:
         print(f"trirv_cc 构建失败: {r.stderr[:300]}")

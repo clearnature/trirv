@@ -26,6 +26,7 @@ import sys
 from fractions import Fraction
 
 import _bootstrap
+import _ccsrc
 import _tf45_dec as D                    # 共享判据：十进制文本 → TF45 raw 的精确有理数舍入，只做数学
 import cc_fparse_edge as L         # G-FLOAT-PARSE 同构锁：S1–S8 的源码结构判据在这里复用
 from _build_cache import HOSTCC, CCSRC, build_host_cc
@@ -205,7 +206,7 @@ def red_selfcheck(base):
 def main():
     global PASS, FAIL
     red = '--red' in sys.argv
-    src = open(C_SRC, encoding='utf-8', errors='replace').read()
+    src = _ccsrc.read_unity(C_SRC)
 
     if red:
         return red_selfcheck(src)

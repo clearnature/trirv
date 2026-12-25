@@ -28,6 +28,7 @@ import subprocess
 import sys
 
 import _bootstrap  # noqa: F401
+import _ccsrc
 from _build_cache import HOST_STDCKDINT_INC, unity_deps
 
 ROOT = _bootstrap._R
@@ -228,6 +229,8 @@ def audit(src):
 
 
 def build_stage0(src, out, inc=()):
+    if not inc:
+        inc = ("-I", os.path.join(ROOT, "cc"))
     r = run(["gcc", "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC + list(inc) + ["-o", out, src])
     return (None, one_line(r.stderr, 200)) if r.returncode else (sha(out), "")
 
@@ -247,7 +250,7 @@ def red_selfcheck(d, emit):
         shutil.copyfile(p, os.path.join(dd, r))
     mut_src = os.path.join(dd, os.path.relpath(SRC, ROOT).replace(os.sep, "/"))
     text = rd(mut_src)
-    inc = ("-I", os.path.join(dd, "cpp/c/port_host"), "-I", "cc")
+    inc = ("-I", os.path.join(dd, "cpp/c/port_host"), "-I", os.path.join(dd, "cc"))
     def run_sections(cc, tag):
         """建工具链、跑三段；→ {段: 是否全绿}。"""
         T = Toolchain(os.path.join(d, tag), cc, mut_src)
@@ -319,9 +322,10 @@ def main():
         section_synthetic(T, d, emit)
         section_real(T, d, emit)
         section_sandbox(T, d, emit)
-        for name, ok, detail in audit(rd(SRC)):
+        unity = _ccsrc.read_unity(SRC)
+        for name, ok, detail in audit(unity):
             emit(name, ok, detail)
-        lexnorm_unit(d, rd(SRC), emit)
+        lexnorm_unit(d, unity, emit)
         print("include dotdot：%d PASS / %d FAIL（被测源码 %s）" % (sum(rows), len(rows) - sum(rows), SRC))
     print("RESULT PASS %d / FAIL %d" % (sum(rows), len(rows) - sum(rows)))
     return 0 if all(rows) and rows else 1

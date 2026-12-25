@@ -114,7 +114,7 @@ def red_with_mutations(d, emit, run_all, mutations, sections, src=CC_SRC, sub="r
         shutil.copyfile(p, os.path.join(dd, r))
     mut_src = os.path.join(dd, os.path.relpath(src, ROOT).replace(os.sep, "/"))
     text = rd(mut_src).decode("utf-8")
-    inc = ("-I", os.path.join(dd, "cpp/c/port_host"), "-I", "cc")
+    inc = ("-I", os.path.join(dd, "cpp/c/port_host"), "-I", os.path.join(dd, "cc"))
     out_ref = os.path.join(dd, "stage0_ref")
     rc, err = build_from(mut_src, out_ref, inc)
     if rc:
