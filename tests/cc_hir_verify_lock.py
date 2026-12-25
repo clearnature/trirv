@@ -37,6 +37,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
@@ -183,7 +184,7 @@ def main():
         bad += not bool(cond)
         print(("PASS " if cond else "FAIL ") + tag + (("  " + str(detail)[:260]) if not cond else ""))
 
-    text = open(CC_SRC).read()
+    text = _ccsrc.read_unity(CC_SRC)
     registry = parse_registry(text)
     check("A 登记表非空（mutator=%d）" % len(registry), bool(registry), registry)
     check("A 登记表覆盖当前三个 mutator",
@@ -263,16 +264,16 @@ def main():
     check("E 层 2 自检全通过（%s）" % (m2n.group(0) if m2n else m4[-60:]),
           r4.returncode == 0 and bool(m2n), m4[-260:])
     check("E 层 1 覆盖五类判据（NONE 漏标 / type_src 域 / kind 空洞 / 指令索引越界 / 打包不可逆）",
-          all(k in open(CC_SRC).read() for k in
+          all(k in _ccsrc.read_unity(CC_SRC) for k in
               ("type_src 未设置（NONE）", "type_src 越界", "kind 落在保留空洞",
                "指令 kind 索引超出 ITAB", "打包不可逆")))
     check("E 层 2 覆盖三类判据（帧下界 / 标签定义唯一 / 本地标签可解析）",
-          all(k in open(CC_SRC).read() for k in
+          all(k in _ccsrc.read_unity(CC_SRC) for k in
               ("s0 相对偏移低于帧底", "同一标签被定义两次", "本地标签被引用但未定义")))
     check("E 尾段整程序校验有独立调用点（G-M3-1：拼接后 S2、Pass 链前后 pre/post 两遍，非 mutator）",
-          "hir_verify_stage(NULL, HIR_S2_CONCAT, &HIRV_DG_PASS_PRE)" in open(CC_SRC).read()
-          and "hir_verify_stage(NULL, HIR_S2_CONCAT, &HIRV_DG_PASS_POST)" in open(CC_SRC).read()
-          and "if(!hir_pass_gate()) return 1;" in open(CC_SRC).read())
+          "hir_verify_stage(NULL, HIR_S2_CONCAT, &HIRV_DG_PASS_PRE)" in _ccsrc.read_unity(CC_SRC)
+          and "hir_verify_stage(NULL, HIR_S2_CONCAT, &HIRV_DG_PASS_POST)" in _ccsrc.read_unity(CC_SRC)
+          and "if(!hir_pass_gate()) return 1;" in _ccsrc.read_unity(CC_SRC))
     # F3-b 第二片（T11 帧槽）：范围/类型自检 7 例（原 5 例 + DEF-HIR-ARRDECAY-SCALE-01 的数组槽退化两面）+ 发射前调用点
     env_slot = dict(os.environ)
     env_slot["TRV_HIR_SLOT_SELFTEST"] = "1"
@@ -282,11 +283,11 @@ def main():
     check("E T11 帧槽自检全通过（%s）" % (mslot.group(0) if mslot else m_slot[-60:]),
           r_slot.returncode == 0 and bool(mslot), m_slot[-260:])
     check("E T11 判据含槽号越界/数组槽/未落栈三面",
-          all(k in open(CC_SRC).read() for k in
+          all(k in _ccsrc.read_unity(CC_SRC) for k in
               ("槽号越界：", "H_LOCAL 指向数组槽", "H_FRAME 槽对象未落栈")))   # 聚合体 ABI 批 A：聚合体槽的 H_LOCAL 已合法，T11 判据面改为数组槽
 
     # ---------- F. 阶段方言（A15）：五个常量 + S1a/S1b 不合并 + frame=0 不是违规判据 ----------
-    src_now = open(CC_SRC).read() + "\n" + open(os.path.join(ROOT, "cc", "cg", "be_cg_types.h")).read()
+    src_now = _ccsrc.read_unity(CC_SRC) + "\n" + open(os.path.join(ROOT, "cc", "cg", "be_cg_types.h")).read()
     stage_vals = dict(re.findall(r"(HIR_S[0-3]_[A-Z]+)\s*=\s*(\d+)", src_now))
     check("F 阶段常量五档齐全（%s）" % ",".join(sorted(stage_vals)),
           set(stage_vals) == {"HIR_S0_OPEN", "HIR_S1_FN", "HIR_S1_ORD",
@@ -428,9 +429,8 @@ def main():
             d3 = os.path.join(_bootstrap.run_dir(), "stage_red")
             shutil.rmtree(d3, ignore_errors=True)
             shutil.copytree(os.path.join(ROOT, "cc"), d3)
+            _ccsrc.write_mutation(d3, mutated, CC_SRC, original=text)
             sp = os.path.join(d3, "cc.c")
-            with open(sp, "w") as fp:
-                fp.write(mutated)
             bin3 = os.path.join(d3, "cc_stage_red")
             rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", d3, "-I",
                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-o", bin3, sp],
@@ -476,8 +476,7 @@ def main():
         l1_mut = (base.replace("if(ts==TY_SRC_NONE) why=", "if(0) why=")
                       .replace("#define TS_OK_LO TY_SRC_ADT", "#define TS_OK_LO TY_SRC_NONE"))
         check("D 红自证：NONE 漏标变异体真生效（与工作树不同，两道守卫都关）", l1_mut != base)
-        with open(src2, "w") as fp:
-            fp.write(l1_mut)
+        _ccsrc.write_mutation(d2, l1_mut, CC_SRC, original=text)
         bin2 = os.path.join(d2, "cc_l1red")
         rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", d2, "-I",
                              os.path.join(ROOT, "cpp", "c", "port_host"), "-o", bin2, src2],
@@ -494,8 +493,7 @@ def main():
             check("D 红自证：帧下界变异锚在当前源码恰 1 处（实测 %d）" % n_l2_anchors, n_l2_anchors == 1)
             l2_mut = base.replace("if(imm < -18)", "if(0 && imm < -18)")
             check("D 红自证：帧下界变异体真生效（与工作树不同）", l2_mut != base)
-            with open(src2, "w") as fp:
-                fp.write(l2_mut)
+            _ccsrc.write_mutation(d2, l2_mut, CC_SRC, original=text)
             rb2 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", d2, "-I",
                                   os.path.join(ROOT, "cpp", "c", "port_host"), "-o", bin2, src2],
                                  capture_output=True, text=True)

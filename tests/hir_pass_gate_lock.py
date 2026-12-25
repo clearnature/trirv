@@ -16,6 +16,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 from _build_cache import HOSTCC, HOST_STDCKDINT_INC, build_host_cc
 
 ROOT = _bootstrap._R
@@ -58,8 +59,7 @@ def build_mutated(mut_src, dirname):
     os.makedirs(d, exist_ok=True)
     ccdir = os.path.join(d, "cc")
     shutil.copytree(os.path.join(ROOT, "cc"), ccdir)
-    with open(os.path.join(ccdir, "cc.c"), "w", encoding="utf-8") as fp:
-        fp.write(mut_src)
+    _ccsrc.write_mutation(ccdir, mut_src, CC_SRC)
     exe = os.path.join(d, "trirv_cc_bad")
     cmd = [HOSTCC, "-std=gnu11", "-O2"] + list(HOST_STDCKDINT_INC) + [
         "-I", ccdir, "-o", exe, os.path.join(ccdir, "cc.c")]
@@ -79,7 +79,7 @@ def main():
         bad += not bool(cond)
         print(("PASS " if cond else "FAIL ") + tag + (("  " + str(detail)[:300]) if not cond else ""))
 
-    src = open(CC_SRC, encoding="utf-8").read()
+    src = _ccsrc.read_unity(CC_SRC)
     probs = source_ok(src)
     check("A 源码锁：rec_concat_blocks 后 pre→空 Pass 链→post 独立校验", not probs, probs)
 

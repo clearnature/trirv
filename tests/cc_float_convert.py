@@ -30,7 +30,8 @@ import subprocess
 import sys
 import tempfile
 
-import _bootstrap  # noqa: F401
+import _bootstrap
+import _ccsrc  # noqa: F401
 
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
@@ -247,7 +248,7 @@ def run_checks():
     cc = build_host_cc()
     d = tempfile.mkdtemp(prefix="u3_", dir=os.path.join(R, "tmp"))
 
-    src_text = open(CCSRC, encoding="utf-8", errors="replace").read()
+    src_text = _ccsrc.read_unity(CCSRC)
     audit_text(src_text)
     audit_u4a(src_text)
 
@@ -270,7 +271,7 @@ def run_checks():
 # ---------------- 变异自证 ----------------
 
 def mutation_selfcheck():
-    src = open(CCSRC, encoding="utf-8", errors="replace").read()
+    src = _ccsrc.read_unity(CCSRC)
     mutants = [
         ("删 eval_cast FCVT 接入",
          src.replace("return emit_fcvt_raw(v,1,d0);   /* i2f", "return v; /* i2f gone")

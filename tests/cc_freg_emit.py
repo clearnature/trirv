@@ -29,6 +29,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 import isa as isa
 from _build_cache import build_host_cc
 
@@ -132,10 +133,9 @@ def red_selfcheck(base):
             continue
         shutil.rmtree(work, ignore_errors=True)
         shutil.copytree(os.path.join(ROOT, "cc"), work)
-        with open(os.path.join(work, "cc.c"), "w", encoding="utf-8") as f:
-            f.write(mutated)
+        _ccsrc.write_mutation(work, mutated, CC_SRC, original=base)
         outbin = os.path.join(work, "cc_red")
-        rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
+        rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", work, "-I",
                              os.path.join(ROOT, "cpp", "c", "port_host"),
                              "-o", outbin, os.path.join(work, "cc.c")],
                             capture_output=True, text=True)
@@ -153,7 +153,7 @@ def red_selfcheck(base):
 
 
 def main():
-    cc = open(CC_SRC, encoding="utf-8").read()
+    cc = _ccsrc.read_unity(CC_SRC)
     sb = audit(cc)
     check_expected(sb)
     ccbin = build_host_cc()

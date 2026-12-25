@@ -31,7 +31,7 @@ SRC = [ROOT + "/cc/cc.c", ROOT + "/cc/arena.c",
        ROOT + "/cc/cg/be_asm.c", ROOT + "/cc/cg/be_obj.c",
        ROOT + "/cc/cg/be_obj_write.c", ROOT + "/cc/cg/be_shared.h",
        ROOT + "/cc/cg/be_cg_types.h", ROOT + "/cc/cg/be_link_types.h",
-       ROOT + "/cc/cg/be_cg_state.c"]
+       ROOT + "/cc/cg/be_cg_state.c", ROOT + "/cc/cg/be_cg_record_emit.c"]
 
 TARGETS = {          # 结构体名 -> 字段清单（手工从定义抄录；结构体演进时同步）
     "Token": ["kind", "numw", "s", "slen", "straddr", "line"],

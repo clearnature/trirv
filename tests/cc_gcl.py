@@ -27,6 +27,7 @@ from _build_cache import build_host_cc, HOST_STDCKDINT_INC
 ROOT = _bootstrap._R
 CC_SRC = os.path.join(ROOT, "cc", "cc.c")
 CC_STATE = os.path.join(ROOT, "cc", "cg", "be_cg_state.c")
+CC_RECORD = os.path.join(ROOT, "cc", "cg", "be_cg_record_emit.c")
 
 ok = 0
 bad = 0
@@ -129,7 +130,8 @@ def main():
     cc = build_host_cc()
     cc_text = open(CC_SRC, encoding="utf-8").read()
     state_text = open(CC_STATE, encoding="utf-8").read()
-    src_text = cc_text + "\n" + state_text
+    record_text = open(CC_RECORD, encoding="utf-8").read()
+    src_text = cc_text + "\n" + state_text + "\n" + record_text
     rd = os.path.join(ROOT, "tmp", "gcl")
     shutil.rmtree(rd, ignore_errors=True)
     os.makedirs(rd, exist_ok=True)

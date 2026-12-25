@@ -35,6 +35,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
@@ -84,7 +85,7 @@ def main():
         bad += not bool(cond)
         print(("PASS " if cond else "FAIL ") + tag + (("  " + str(detail)[:280]) if not cond else ""))
 
-    text = open(CC_SRC).read()
+    text = _ccsrc.read_unity(CC_SRC)
     rows = parse_spec(text)
 
     # ---------- A. 表结构 ----------
@@ -144,9 +145,8 @@ def main():
             d = os.path.join(_bootstrap.run_dir(), "spec_red")
             shutil.rmtree(d, ignore_errors=True)
             shutil.copytree(os.path.join(ROOT, "cc"), d)
+            _ccsrc.write_mutation(d, mutated, CC_SRC, original=text)
             sp = os.path.join(d, "cc.c")
-            with open(sp, "w") as fp:
-                fp.write(mutated)
             binp = os.path.join(d, "cc_spec_red")
             rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", d, "-I",
                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-o", binp, sp],

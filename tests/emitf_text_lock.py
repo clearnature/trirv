@@ -5,6 +5,7 @@ import re
 import sys
 
 import _bootstrap
+import _ccsrc
 ROOT = _bootstrap._R
 CC = os.path.join(ROOT, "cc", "cc.c")
 
@@ -31,7 +32,7 @@ def main():
         bad += not bool(cond)
         print(("PASS " if cond else "FAIL ") + tag + (("  " + str(detail)[:300]) if not cond else ""))
 
-    text = open(CC, encoding="utf-8").read()
+    text = _ccsrc.read_unity(CC)
     code = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
     code = re.sub(r"//[^\n]*", "", code)
     emitf = [x for x in calls_by_fn(code, r"\bemitf\s*\(") if x[0] != "emitf"]

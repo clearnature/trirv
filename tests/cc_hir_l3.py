@@ -32,6 +32,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 from _build_cache import build_host_cc, HOST_STDCKDINT_INC
 
 ROOT = _bootstrap._R
@@ -100,7 +101,7 @@ def l3_fields(text):
 
 def main():
     cc = build_host_cc()
-    src_text = open(CC_SRC, encoding="utf-8").read()
+    src_text = _ccsrc.read_unity(CC_SRC)
     rd = _bootstrap.run_dir()
     os.makedirs(rd, exist_ok=True)
 
@@ -201,11 +202,10 @@ def main():
             shutil.rmtree(d2, ignore_errors=True)
             # 整个 cc/ 复制过去：cc.c 是 unity 构建（引号 #include "arena.c" 等同目录文件）
             shutil.copytree(os.path.join(ROOT, "cc"), d2)
+            _ccsrc.write_mutation(d2, mutated, CC_SRC, original=src_text)
             sp2 = os.path.join(d2, "cc.c")
-            with open(sp2, "w") as fp:
-                fp.write(mutated)
             b2 = os.path.join(d2, "cc")
-            rb = subprocess.run(["gcc", "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC + ["-o", b2, sp2],
+            rb = subprocess.run(["gcc", "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC + ["-I", d2, "-o", b2, sp2],
                                 capture_output=True, text=True, timeout=300)
             return (b2 if rb.returncode == 0 else None), rb
 

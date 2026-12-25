@@ -35,6 +35,7 @@ import os
 import sys
 
 import _bootstrap
+import _ccsrc
 
 ROOT = _bootstrap._R
 F_TY_H = os.path.join(ROOT, "cc", "type.h")
@@ -133,6 +134,7 @@ def audit(T):
 
 def main():
     T = {n: open(p, encoding="utf-8", errors="replace").read() for n, p in FILES.items()}
+    T["cc"] = _ccsrc.read_unity(F_CC)
     base_bad = audit(T)
     checked = 16  # 绿态 ck 断言条数：契约1=4、契约2=6、契约3=2、契约4=4
     assert checked == 16

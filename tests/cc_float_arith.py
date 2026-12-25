@@ -20,7 +20,8 @@ import subprocess
 import sys
 import tempfile
 
-import _bootstrap  # noqa: F401
+import _bootstrap
+import _ccsrc  # noqa: F401
 
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
@@ -244,11 +245,11 @@ def red_selfcheck(base):
 def main():
     global _EMIT_SINK
     if "--red" in sys.argv:
-        red_selfcheck(open(CCSRC, encoding="utf-8", errors="replace").read())
+        red_selfcheck(_ccsrc.read_unity(CCSRC))
         print("\n--red 变异自证：%d PASS / %d FAIL" % (PASS, FAIL))
         return 1 if FAIL else 0
 
-    audit_text(open(CCSRC, encoding="utf-8", errors="replace").read())
+    audit_text(_ccsrc.read_unity(CCSRC))
 
     # 固化期望自证：4 组均由独立精确有理数 → TF45 raw 算术复算得出（禁 struct.pack）
     emit("2 期望表由独立 TF45 raw 精确算术复算确认（非十进制再编码）",

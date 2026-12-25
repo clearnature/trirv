@@ -11,6 +11,7 @@ import re
 import sys
 
 import _bootstrap
+import _ccsrc
 ROOT = _bootstrap._R
 CC = os.path.join(ROOT, "cc", "cc.c")
 
@@ -47,7 +48,7 @@ def scan(text):
 
 
 def main():
-    src = open(CC, encoding="utf-8").read()
+    src = _ccsrc.read_unity(CC)
     bad = scan(src)
     ok = not bad
     for b in bad:

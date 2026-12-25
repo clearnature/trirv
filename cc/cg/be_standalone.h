@@ -19,9 +19,11 @@ extern uint32_t *PG_BLK[PG_MAXC];
 extern int PG_N;
 #endif
 
+#ifndef TRV_BE_VIEW_NO_ATOM
 extern void atom_hash_clear(void);
 extern int atom_intern(const char*s);
 extern const char* atom_name(int id);
+#endif
 
 #ifdef TRV_BE_VIEW_PROTOS_COMMON
 extern Global *global_find(const char*s);
@@ -100,6 +102,20 @@ extern int find_label(const char*n);
 #ifndef AMP_SHARED_SZ
 #define AMP_SHARED_SZ 64
 #endif
+#endif
+
+#ifdef TRV_BE_VIEW_PROTOS_RECORD
+extern const char *alias_follow(const char *n);
+extern void cx_errorf(const char *fmt, ...);
+extern int declmix_partial;
+extern Type *expr_type_adt(Node *n);
+extern void *ext_alloc(size_t n);
+extern Type *fn_param_adt_now(const char *name,int i);
+extern int gcl_lowered;
+extern Global *global_find(const char *s);
+extern Type *slot_adt(StructDef *sd,int mi);
+extern StructDef *struct_of(Type *t);
+extern char *symfn_name(int i);
 #endif
 
 #endif /* TRV_BE_STANDALONE_H */

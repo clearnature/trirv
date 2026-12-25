@@ -28,7 +28,8 @@ CC_MODS = [os.path.join(ROOT, "cc", "lex", "lex_pp.c"),
            os.path.join(ROOT, "cc", "cg", "be_shared.h"),
            os.path.join(ROOT, "cc", "cg", "be_cg_types.h"),
            os.path.join(ROOT, "cc", "cg", "be_link_types.h"),
-           os.path.join(ROOT, "cc", "cg", "be_cg_state.c")]
+           os.path.join(ROOT, "cc", "cg", "be_cg_state.c"),
+           os.path.join(ROOT, "cc", "cg", "be_cg_record_emit.c")]
 LBL_LINE = ("    free(CG.LBL_SEQ_FN); free(CG.LBL_SEQ_ATOM); CG.LBL_SEQ_FN=NULL; "
             "CG.LBL_SEQ_ATOM=NULL; CG.NLBL_SEQ=0; CG.CAPLBL_SEQ=0;\n")
 ASSEMBLE_CLEAR = ("    /* 编码轮不再 atom_intern（标签名已建表、文本行只读 atom_name）；归还 atom 哈希槽表。 */\n"
