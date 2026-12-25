@@ -185,6 +185,11 @@ def compiler_sources(cc_dir):
 
 
 LINT_SOURCES = [os.path.join("cc", s) for s in compiler_sources(CC_DIR)]
+# 2026-12-25 范围扩展（W5.3/SPLIT-CC 评估项）：C++ 前端共享核心不属于 cc/ 自举种子，
+# 但按同一标准锁做 A 独立编译与 B/C/E/F/H/I 逐文件 lint；路径是 ROOT 相对的显式清单，
+# 不改 CORE_SOURCES（其语义仍是 cc/ 基名集合；加名字到 CORE_SOURCES 对 cc/ 外文件无效）。
+CPP_FRONTEND_STD_SOURCES = ("cpp/c/cpp_frontend_core.c",)
+LINT_SOURCES += list(CPP_FRONTEND_STD_SOURCES)
 # 编译器源码依赖闭包里 cc/ 之外的文件：现为仓库自带的标准头 cpp/c/port/stdckdint.h 及其宿主转发头。
 # 词法锁覆盖整个闭包——它们被编进编译器，与 cc/ 里的源码同等对待（规则 K ②）。
 CLOSURE_SOURCES = sorted(p for p in (os.path.relpath(x, ROOT).replace(os.sep, "/") for x in unity_deps(_UNITY_ENTRY))
