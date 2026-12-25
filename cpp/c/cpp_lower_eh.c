@@ -12,49 +12,50 @@
 #include <stdlib.h>
 #include <string.h>
 
-static EhSub *SUBS; static int NSUBS, CAPSUBS;
-static char **DECLS; static int NDECLS, CAPDECLS;
-static int EH_SEQ, TRY_SEQ;
+extern EhSub *L_EH_SUBS;
+extern int L_EH_NSUBS, L_EH_CAPSUBS;
+extern char **L_EH_DECLS;
+extern int L_EH_NDECLS, L_EH_CAPDECLS;
+extern int L_EH_SEQ, L_EH_TRY_SEQ;
 
-void l_eh_reset_tu(void) { NSUBS = NDECLS = EH_SEQ = TRY_SEQ = 0; }
-int l_eh_try_site(void) { return ++TRY_SEQ; }
-int l_eh_seq_next(void) { return ++EH_SEQ; }
+int l_eh_try_site(void) { return ++L_EH_TRY_SEQ; }
+int l_eh_seq_next(void) { return ++L_EH_SEQ; }
 
 static void decl_add(char *d);
 
 void l_eh_decl_add(char *d) { decl_add(d); }
 
-void l_eh_frame_begin(LowerCtx *fc) { fc->sub_lo = NSUBS; fc->decl_lo = NDECLS; }
+void l_eh_frame_begin(LowerCtx *fc) { fc->sub_lo = L_EH_NSUBS; fc->decl_lo = L_EH_NDECLS; }
 
 void l_eh_frame_end(LowerCtx *fc) {
-    if (NDECLS != fc->decl_lo) l_bug("EH 临时量声明泄漏");
-    NSUBS = fc->sub_lo;
-    NDECLS = fc->decl_lo;
+    if (L_EH_NDECLS != fc->decl_lo) l_bug("EH 临时量声明泄漏");
+    L_EH_NSUBS = fc->sub_lo;
+    L_EH_NDECLS = fc->decl_lo;
 }
 
 EhSub *l_eh_sub_find(LowerCtx *c, Node *e) {
-    for (int i = NSUBS - 1; i >= c->sub_lo; i--)
-        if (SUBS[i].e == e) return &SUBS[i];
+    for (int i = L_EH_NSUBS - 1; i >= c->sub_lo; i--)
+        if (L_EH_SUBS[i].e == e) return &L_EH_SUBS[i];
     return NULL;
 }
 
 static void sub_add(Node *e, char *name, int is_ref) {
-    if (NSUBS >= CAPSUBS) {
-        CAPSUBS = CAPSUBS ? CAPSUBS * 2 : 16;
-        SUBS = realloc(SUBS, sizeof(EhSub) * (size_t)CAPSUBS);
+    if (L_EH_NSUBS >= L_EH_CAPSUBS) {
+        L_EH_CAPSUBS = L_EH_CAPSUBS ? L_EH_CAPSUBS * 2 : 16;
+        L_EH_SUBS = realloc(L_EH_SUBS, sizeof(EhSub) * (size_t)L_EH_CAPSUBS);
     }
-    SUBS[NSUBS].e = e;
-    SUBS[NSUBS].name = name;
-    SUBS[NSUBS].is_ref = is_ref;
-    NSUBS++;
+    L_EH_SUBS[L_EH_NSUBS].e = e;
+    L_EH_SUBS[L_EH_NSUBS].name = name;
+    L_EH_SUBS[L_EH_NSUBS].is_ref = is_ref;
+    L_EH_NSUBS++;
 }
 
 static void decl_add(char *d) {
-    if (NDECLS >= CAPDECLS) {
-        CAPDECLS = CAPDECLS ? CAPDECLS * 2 : 16;
-        DECLS = realloc(DECLS, sizeof(char *) * (size_t)CAPDECLS);
+    if (L_EH_NDECLS >= L_EH_CAPDECLS) {
+        L_EH_CAPDECLS = L_EH_CAPDECLS ? L_EH_CAPDECLS * 2 : 16;
+        L_EH_DECLS = realloc(L_EH_DECLS, sizeof(char *) * (size_t)L_EH_CAPDECLS);
     }
-    DECLS[NDECLS++] = d;
+    L_EH_DECLS[L_EH_NDECLS++] = d;
 }
 
 /* typeid 伪调用（静态/动态皆是——Python 以 ti_kind is None 判真调用） */
@@ -98,30 +99,30 @@ char *l_eh_ckpt(LowerCtx *c) {
 }
 
 char *l_eh_tmp(const char *ty_c) {
-    EH_SEQ++;
-    char *n = lo_printf("__eh_t%d", EH_SEQ);
+    L_EH_SEQ++;
+    char *n = lo_printf("__eh_t%d", L_EH_SEQ);
     decl_add(lo_printf("%s %s;", ty_c, n));
     return n;
 }
 
 char *l_eh_cond(void) {
-    EH_SEQ++;
-    char *n = lo_printf("__eh_c%d", EH_SEQ);
+    L_EH_SEQ++;
+    char *n = lo_printf("__eh_c%d", L_EH_SEQ);
     decl_add(lo_printf("int %s;", n));
     return n;
 }
 
 /* eh_block：取走本帧临时量声明，与语句拼成 C 块（无声明=语句本体） */
 static char *eh_block_take(LowerCtx *c, const char *inner) {
-    int nd = NDECLS - c->decl_lo;
+    int nd = L_EH_NDECLS - c->decl_lo;
     if (nd <= 0) {
-        NDECLS = c->decl_lo;
+        L_EH_NDECLS = c->decl_lo;
         return lo_strdup(inner);
     }
     char *out = lo_strdup("{ ");
-    for (int i = c->decl_lo; i < NDECLS; i++)
-        out = lo_printf("%s%s ", out, DECLS[i]);
-    NDECLS = c->decl_lo;
+    for (int i = c->decl_lo; i < L_EH_NDECLS; i++)
+        out = lo_printf("%s%s ", out, L_EH_DECLS[i]);
+    L_EH_NDECLS = c->decl_lo;
     return lo_printf("%s%s }", out, inner);
 }
 
@@ -131,9 +132,9 @@ char *l_eh_block_decls(LowerCtx *c, const char *inner) {
 
 /* 取走本帧临时量声明串（调用方自行发射；数组指针在下次加声明前有效） */
 char **l_eh_take_decls(LowerCtx *c, int *n_out) {
-    *n_out = NDECLS - c->decl_lo;
-    char **d = DECLS ? DECLS + c->decl_lo : NULL;
-    NDECLS = c->decl_lo;
+    *n_out = L_EH_NDECLS - c->decl_lo;
+    char **d = L_EH_DECLS ? L_EH_DECLS + c->decl_lo : NULL;
+    L_EH_NDECLS = c->decl_lo;
     return d;
 }
 
@@ -222,8 +223,8 @@ char *l_eh_eval(Node *e, LowerCtx *c, char **val_out) {
                 pre = l_eh_cat(pre, l_eh_eval(k, c, &v));
             }
         }
-        EH_SEQ++;
-        char *n = lo_printf("__eh_t%d", EH_SEQ);
+        L_EH_SEQ++;
+        char *n = lo_printf("__eh_t%d", L_EH_SEQ);
         char *ctext;
         if (e->sty && ctype_is_ref(e->sty)) {
             /* 引用返回：指针临时（转发本体；值语境=(*t)，引用实参=t） */

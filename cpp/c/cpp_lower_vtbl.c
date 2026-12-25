@@ -18,42 +18,7 @@ static char *vappend(char *acc, char *one) {
  * 看到的是中间类 D 的 ti，派生类的覆写也要靠 D 的 thunk 间接到达。（ExtraVt 的定义在
  * cpp_lower.h——X1 直出共用这张挂点表。） */
 
-static int vt_collect(Sema *S, const char *ckey, const char *mainroot,
-                      const int *path, int n, int direct, ExtraVt *out,
-                      int cnt, int cap, int nbases, int *nested) {
-    ClassInfo *ci = sema_find_class(S, ckey);
-    if (!ci) return cnt;
-    for (int i = 0; i < ci->nbases; i++) {
-        int sub[S_MAX_BASEPATH];
-        if (n + 1 > S_MAX_BASEPATH) l_bug("附加虚表的基路径超深");
-        for (int j = 0; j < n; j++) sub[j] = path[j];
-        sub[n] = i;
-        const char *r = l_root_of(S, ci->bases[i]);
-        ClassInfo *ri = r ? sema_find_class(S, r) : NULL;
-        if (ri && ri->nvslots && strcmp(r, mainroot) && direct == (n == 0 && i > 0)) {
-            if (cnt >= cap) l_bug("附加虚表超限（基子树里的多态虚根过多）");
-            out[cnt].seq = direct ? i : nbases + ++*nested;
-            out[cnt].root = r;
-            out[cnt].n = n + 1;
-            for (int j = 0; j <= n; j++) out[cnt].path[j] = sub[j];
-            cnt++;
-        }
-        if (direct) continue;                /* 直接基一遍即可；嵌套留给第二遍 */
-        cnt = vt_collect(S, ci->bases[i], mainroot, sub, n + 1, direct, out,
-                         cnt, cap, nbases, nested);
-    }
-    return cnt;
-}
-
 /* 直接基 i>0 的链根在前，嵌套虚根在后（表实例 / ctor 赋槽 / thunk 同序） */
-int l_extra_vts(Sema *S, ClassInfo *ci, ExtraVt *out, int cap) {
-    const char *mainroot = l_root_of(S, ci->key);
-    int nested = 0;
-    int cnt = vt_collect(S, ci->key, mainroot, NULL, 0, 1, out, 0, cap,
-                         ci->nbases, &nested);
-    return vt_collect(S, ci->key, mainroot, NULL, 0, 0, out, cnt, cap,
-                      ci->nbases, &nested);
-}
 
 /* vtbl_c（Python 118-147）：表结构/表实例/附加基表/ti 串 */
 void l_emit_vtbls(Sema *S, Node **order, int n) {

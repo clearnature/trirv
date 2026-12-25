@@ -29,7 +29,7 @@ TARGET_FNS = {
     "cc/cc.c": ["cx_errorf"],
     "cc/stdio.c": ["printf"],
     "cpp/c/cpp_ir_emit.c": ["ir_emit_line"],
-    "cpp/c/cpp_lower_emit.c": ["lo_printf"],
+    "cpp/c/cpp_frontend_core.c": ["lo_printf"],
 }
 CC_BIG = "cc/cc.c"
 FLAGS = {}

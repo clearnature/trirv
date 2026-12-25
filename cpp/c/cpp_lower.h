@@ -9,6 +9,15 @@
 
 typedef struct LStore LStore;
 typedef struct LDtor LDtor;
+struct LStore {
+    LStore *parent;
+    struct { char *name, *store; } *v;
+    int n, cap;
+};
+struct LDtor {
+    LDtor *parent;
+    Node *head, *tail;      /* 本作用域对象，构造序 */
+};
 
 /* 2026-12-05 EH 两段式：语句帧替换表条目（调用节点 → 临时量名；is_ref=引用
  * 返回的指针临时：值语境读 (*t)，引用实参传 t 本体）。 */

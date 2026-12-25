@@ -8,41 +8,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* RAII 唯一存储名作用域链（对齐 Python __store__）。 */
-struct LStore {
-    LStore *parent;
-    struct { char *name, *store; } *v;
-    int n, cap;
-};
-
-struct LDtor {
-    LDtor *parent;
-    Node *head, *tail;      /* 本作用域对象，构造序 */
-};
-
-LDtor *l_dtor_child(LDtor *parent) {
-    LDtor *d = calloc(1, sizeof(LDtor));
-    d->parent = parent;
-    return d;
-}
 
 /* RAII 条目：s=存储名 s2=类键 mname=构造标志名（NULL=无条件析构）。
  * 带标志=条件析构并清零（守卫区内对象可能因异常而未构造完成）。 */
-void l_dtor_add_flag(LowerCtx *c, const char *store, const char *ckey,
-                     const char *flag) {
-    if (!c->dtors) c->dtors = l_dtor_child(NULL);
-    Node *n = ast_new(NK_INIT, 0);
-    n->s = lo_strdup(store);
-    n->s2 = lo_strdup(ckey);
-    n->mname = flag ? lo_strdup(flag) : NULL;
-    if (c->dtors->tail) c->dtors->tail->next = n;
-    else c->dtors->head = n;
-    c->dtors->tail = n;
-}
 
-void l_dtor_add(LowerCtx *c, const char *store, const char *ckey) {
-    l_dtor_add_flag(c, store, ckey, NULL);
-}
 
 static char *dtor_rev(Node *n) {
     if (!n) return lo_strdup("");
@@ -106,75 +75,15 @@ char *l_body_scope(Node *s, LowerCtx *c, int is_const, int brk, int cont) {
  * l_exit_dtors 相同）。mode 取 L_DTOR_SCOPE（只取 c->dtors 一层）、L_DTOR_LIVE（向上取到根）、
  * L_DTOR_EXIT（向上取到 boundary 层，含）。返回条数；*out 指向按析构序排好的条目表
  * （各层内逆构造序、内层先），下一次调用前有效。EXIT 找不到 boundary 时 l_bug。 */
-static LDtorEnt *DT_ENT;
-static int DT_N, DT_CAP;
 
-int l_dtor_list(LowerCtx *c, int mode, LDtor *boundary, const LDtorEnt **out) {
-    int hit = 0;
-    DT_N = 0;
-    for (LDtor *s = c ? c->dtors : NULL; s; s = s->parent) {
-        int m = 0, base, k;
-        Node *n;
-        for (n = s->head; n; n = n->next) m++;
-        if (DT_N + m > DT_CAP) {
-            int nc = DT_CAP ? DT_CAP * 2 : 16;
-            while (nc < DT_N + m) nc *= 2;
-            DT_ENT = realloc(DT_ENT, sizeof(LDtorEnt) * (size_t)nc);
-            if (!DT_ENT) l_bug("析构序列表内存");
-            DT_CAP = nc;
-        }
-        base = DT_N;
-        k = base + m - 1;                   /* 逆构造序：整层留位后从尾往前填 */
-        for (n = s->head; n; n = n->next, k--) {
-            DT_ENT[k].store = n->s;
-            DT_ENT[k].ckey = n->s2;
-            DT_ENT[k].flag = n->mname;
-        }
-        DT_N += m;
-        if (mode == L_DTOR_SCOPE) break;
-        if (mode == L_DTOR_EXIT && s == boundary) { hit = 1; break; }
-    }
-    if (mode == L_DTOR_EXIT && !hit) l_bug("break/continue 无循环/switch 边界");
-    *out = DT_ENT;
-    return DT_N;
-}
 
-LStore *l_store_child(LStore *parent) {
-    LStore *s = calloc(1, sizeof(LStore));
-    s->parent = parent;
-    return s;
-}
 
-void l_store_declare(LowerCtx *c, const char *name, const char *store) {
-    if (!c->store) c->store = l_store_child(NULL);
-    LStore *s = c->store;
-    if (s->n >= s->cap) {
-        s->cap = s->cap ? s->cap * 2 : 8;
-        s->v = realloc(s->v, sizeof(*s->v) * (size_t)s->cap);
-    }
-    s->v[s->n].name = lo_strdup(name);
-    s->v[s->n].store = lo_strdup(store);
-    s->n++;
-}
-
-const char *l_store_find(LowerCtx *c, const char *name) {
-    for (LStore *s = c ? c->store : NULL; s; s = s->parent)
-        for (int i = 0; i < s->n; i++)
-            if (!strcmp(s->v[i].name, name)) return s->v[i].store;
-    return NULL;
-}
 
 /* 局部声明的名字同时登记 sema 作用域与存储表（存储名 = 源码名）。DEF-LOWER-STORE-SHADOW-01
  * （X1-T2-b-2 实现期核出，单继承即有）：存储表此前只登记 RAII 对象（存储名 __raii_N_<name>），
  * 普通声明与 catch 形参只在作用域里——内层同名声明挡不住 l_store_find 向外找到外层 RAII 存储，
  * 文本指向外层对象（`T k(5); { int k = 7; return k; }` 发成 return __raii_1_k：VM 27 对宿主 7）。
  * X1 的名字查找用同一张表，两轨字节相同、一起错。 */
-void l_decl_local(LowerCtx *c, const char *name, CType *ty) {
-    sema_sc_declare(c->sc, name, ty);
-    l_store_declare(c, name, name);
-}
-
-static int LRET_SEQ;
 
 /* 拷贝初始化对象纳入 RAII 析构序列（2026-12-05：曾从不登记——`X b = a;` 退出
  * 作用域不析构）。非 EH 路径；EH 路径在 l_eh_stmt 内带构造标志登记。 */
@@ -216,7 +125,6 @@ char *l_value_args(Node *args, Node *sig, LowerCtx *c) {
 
 static char *dtor_prefix(LowerCtx *c) { return l_live_dtors(c); }
 
-int l_ret_seq_next(void) { return ++LRET_SEQ; }
 
 /* 函数级上浮返回面：main=terminate 134 / 非 main 按签名；return 前析构活跃对象 */
 char *l_eh_ret(LowerCtx *c) {

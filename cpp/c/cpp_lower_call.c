@@ -118,19 +118,6 @@ char *l_member_obj(Node *o, LowerCtx *c) {
     return l_expr(o, c, ref);
 }
 
-int l_form_is_ptr(const char *form, Node *o, LowerCtx *c) {
-    (void)form;
-    if (!o) return 0;
-    if (o->k == NK_THIS) return 1;
-    if (o->k == NK_ID) {
-        CType *ty = c->sc ? sema_sc_find(c->sc, o->s) : NULL;
-        return o->ref_kind == RK_MEMBER ||
-               (ty && (ctype_is_ref(ty) || type_kind(ty) == TY_PTR)) ||
-               (o->sty && type_kind(o->sty) == TY_PTR);
-    }
-    /* 2026-12-05：引用/指针返回的接收者=指针本体（曾只认 ref） */
-    return o->sty && (ctype_is_ref(o->sty) || type_kind(o->sty) == TY_PTR);
-}
 
 char *l_args(Node *args, LowerCtx *c) {
     char *out = lo_strdup("");
