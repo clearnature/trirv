@@ -99,66 +99,6 @@
 "rc": 0,
 "src": "ad850e4f9aff0ebb"
 },
-"S:cpp/c/cpp_lower_call.c": {
-"out": "2f08ae03d1d4bd55767a14121f821f33c3792cfcdd79802c573989d06e06a510",
-"rc": 0,
-"src": "46163da7ec489d35"
-},
-"S:cpp/c/cpp_lower_ctor.c": {
-"out": "bce2f577db65c1132ae762d1779350c3eaa6efe83df653e8582e06be9826584d",
-"rc": 0,
-"src": "2ced836fc1446626"
-},
-"S:cpp/c/cpp_lower_eh.c": {
-"out": "f8e55b49153cc9a35201b66b5cc9c8db37294655fa58fdc9aa5448ea4e3774d6",
-"rc": 0,
-"src": "e5a788b307890f01"
-},
-"S:cpp/c/cpp_lower_eh_stmt.c": {
-"out": "3afe43500b10604f6002c37f6b485662ac212563efb671c2cd44ab4052d4acb8",
-"rc": 0,
-"src": "8fb078aad8b035e0"
-},
-"S:cpp/c/cpp_lower_emit.c": {
-"out": "e8128e4f0317fb8014a24463927c759e093478abcf404d82a926709b32cab586",
-"rc": 0,
-"src": "810e82dd540d4ce4"
-},
-"S:cpp/c/cpp_lower_expr.c": {
-"out": "eef95158389ad3238a4b52a7ccae33980ee31ab01bdd0944ee1ed881e632fca1",
-"rc": 0,
-"src": "04587a3e029d65d4"
-},
-"S:cpp/c/cpp_lower_globals.c": {
-"out": "61e93072103bf502273df2a14487f27e0b82e893d75f03d067ebdf24577fb2e9",
-"rc": 0,
-"src": "71a42c0a0d5365ff"
-},
-"S:cpp/c/cpp_lower_meta.c": {
-"out": "a581c3b40d0cc6a302211e49ab0b6be0d16b1b9fcc2a134a158a00d015f0a47f",
-"rc": 0,
-"src": "794bb20b74f01baf"
-},
-"S:cpp/c/cpp_lower_stmt.c": {
-"out": "066a7639dc055c041af07e9bfce3984db323a4aae65ab804dfa8e0cfc91a9d54",
-"rc": 0,
-"src": "5ddb5611a96a54da"
-},
-"S:cpp/c/cpp_lower_switch.c": {
-"out": "ef5d365715b66f76e98bd7f7ad4851df5d49b5bf9968f69a54c85d7d3d66b62a",
-"rc": 0,
-"src": "c76f9d324a8c85e8"
-},
-"S:cpp/c/cpp_lower_tu.c": {
-"out": "a1b3896c66e24894aacec01399a2af06c88e50215ec70012cbea5a74bb31338c",
-"rc": 0,
-"src": "7011fc3f9d61bb3f"
-},
-"S:cpp/c/cpp_lower_vtbl.c": {
-"out": "6eb08b77a6611579042ae56bbbe934f57a95cbfefa568227f4cc812d4e48d5f8",
-"rc": 0,
-"src": "c04bdf6e6871821f"
-},
 "S:cpp/c/cpp_mangle.c": {
 "out": "4809b0814b4e6be1300c2a8f7aba72a1a62fd26b0a913f970919fccb382726ca",
 "rc": 0,
@@ -300,9 +240,9 @@
 "src": "342cee9d2b030b06"
 },
 "S:cpp/c/tricpp.c": {
-"out": "dd3f82cb8b5b7cc6cbc76eaa3a10e3cc5d13da5f7b63a39251be2b2fa19a385c",
+"out": "fa8bbf36ad731e785766b35e85ae649bab4d52edf27ae147218e1decd6cad0b9",
 "rc": 0,
-"src": "17d5dabdf27cd149"
+"src": "6c9b3a7f4ae3f4c6"
 },
 "S:tests/corpus/arena_unit.c": {
 "out": "85b0bda47c457b4c7441473d6154ac09abc34a0bea1b2e31db19358ebe313518",

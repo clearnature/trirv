@@ -2,7 +2,7 @@
 """W1.6「一般 C」双轨常态门禁（六波次计划 Wave 1 的收口项，2026-12-20）。
 
 编译器自身源码与语料在 TRV_HIR_EXPR=0（旧路径）/ =1（IR 路径）两轨上的扫掠，按对象文件编译（自举包含路径）：
-tests/corpus/**/*.c、tests/matrix/*.c、cc/*.c、cpp/c/*.c（2026-12-20：128 份，模式 0 可编 114 份、2,270 个函数）。
+tests/corpus/**/*.c、tests/matrix/*.c、cc/*.c、cpp/c/*.c（原 128 份；G3 T1.3 起 cpp/c/*.c 排除 12 个 legacy cpp_lower_*.c，当前 120 份、模式 0 可编 105 份、2,373 函数；金标重冻 105 条）。
 审核查出的 #103–#106 都只在 IR 路径上出问题，而此前的双轨扫掠只到 tests/corpus（hir_dual）与 77 份降级 C
 （x1_preflight），不含编译器自身源码——本门禁补上这个盲区。
 
@@ -35,12 +35,13 @@ from _build_cache import HOST_STDCKDINT_INC, build_host_cc
 from _hir_probe import (CC_SRC, collector, gcompile, hcompile, one_line, rd, red_with_mutations, rel,
                         runtime_objects, run_suite, stats, vm_exit)
 from _golden_dual import Golden
+from _g3_legacy import is_legacy_lower
 
 ROOT = _bootstrap._R
 WL = os.path.join(ROOT, "tests", "golden", "hir-dualtrack-whitelist.yaml")
 PINC = ["-I", "cpp/c/port", "-I", "cc"]
 FLOOR = 0.671                     # 覆盖率棘轮下限：IR 路径函数占比（2026-12-21 W2.2-S4 实测 1,528 / 2,273 = 67.2%，留 0.1 点舍入余量——多出的 2 个函数是 S4 新增的 fn_fixed_nparams / hir_call_arg_adt；S3 后 1,349 / 2,271 = 59.4%；S2 后 1,153 / 2,271 = 50.8%；S1 后 1,077 / 2,271 = 47.4%；W1.6 首测 690 / 2,270 = 30.4%）
-MIN_FILES, MIN_FNS = 110, 2200    # 防真空：扫掠面塌了（路径变了、全编不了）不许静默全绿（实 114 份 / 2,270 函数）
+MIN_FILES, MIN_FNS = 100, 2250    # 防真空：扫掠面塌了（路径变了、全编不了）不许静默全绿（G3 T1.3 实 105 份 / 2,373 函数）
 FIELDS = ("id", "file", "function", "reason", "evidence", "registered_by", "date")
 VERBOSE = [True]                  # --red 的内部跑不重复打印「模式 0 不可编」清单与分组表，只留一行合计
 
@@ -120,7 +121,7 @@ def sweep_sets():
         ("tests/corpus", sorted(glob.glob(os.path.join(ROOT, "tests/corpus/**/*.c"), recursive=True)), PINC),
         ("tests/matrix", sorted(glob.glob(os.path.join(ROOT, "tests/matrix/*.c"))), ["-I", "cpp/c/port"]),
         ("cc/*.c", sorted(glob.glob(os.path.join(ROOT, "cc/*.c"))), PINC),
-        ("cpp/c/*.c", sorted(glob.glob(os.path.join(ROOT, "cpp/c/*.c"))), PINC + ["-I", "cpp/c"]),
+        ("cpp/c/*.c", sorted(f for f in glob.glob(os.path.join(ROOT, "cpp/c/*.c")) if not is_legacy_lower(f)), PINC + ["-I", "cpp/c"]),
     ]
 
 

@@ -89,6 +89,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import _bootstrap  # noqa: E402
 from _build_cache import HOSTCC  # noqa: E402
+from _g3_legacy import is_legacy_lower  # noqa: E402
 
 _PATH_BOOTSTRAP_ = 1
 import os as _os, sys as _sys
@@ -197,7 +198,8 @@ def same(a, b):
 
 def main():
     base_opt = None
-    expect, expect_link = 52, 4                 # 登记数（2026-12-13 基线 4347419 实测 48：self + 4 个语料 + 43 个 cpp/c；
+    expect, expect_link = 41, 4                 # G3 T1.3 重冻：输入 42 例（self + 5 语料 + 36 非 legacy cpp/c），基线接受 41（拒 declit_whitebox.c）；原登记 52→41（legacy 12 文件移出，预期 T1.4 删除后仍成立）
+    #                                           # 历史：2026-12-13 基线 4347419 实测 48：self + 4 个语料 + 43 个 cpp/c；
     #                                           # 2026-12-18 X1-T0b-1 抬到 51：cpp/c 新增 cpp_ir_expr.c / cpp_ir_stmt.c，且三个
     #                                           # cpp_ir_*.c 改用现行基线编得了的写法——输入集变了，下限跟着走，不给静默缩水留余量；
     #                                           # 2026-12-18 X1-T0b-2 抬到 52：cpp/c 新增 cpp_ir_gate.c，同口径）
@@ -231,6 +233,8 @@ def main():
     inputs = [("self", self_src, ["-I", "cpp/c/port"])]
     for pat in ("tests/corpus/*.c", "cpp/c/*.c"):
         for f in sorted(glob.glob(os.path.join(ROOT, pat))):
+            if pat == "cpp/c/*.c" and is_legacy_lower(f):
+                continue                   # G3 T1.3：legacy cpp_lower_*.c 移出输入面
             # tests/corpus 的白盒语料 `#include "arena.c"` 这类要仓库根与 cc/ 在搜索路径上
             extra = ["-I", "cpp/c/port"] + (["-I", ".", "-I", "cc"] if "/tests/corpus/" in f else
                                             (["-I", "cpp/c", "-I", "cc"] if "/cpp/c/" in f else []))
