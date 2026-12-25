@@ -139,4 +139,5 @@ v2 单遍 C 词法扫描器；基线快照 `5fe9dfe`（未迁 SPLIT-1b，42 个�
   不允许只删不减基线留余量）。
 - 压降优先级：unbounded +5 **P0** → fixed +34 **P1** → raw +39 **P2**；每项修复须保留/新增行为锁。
 - 行号/函数以 `5fe9dfe`/`4b13371` 的 `cc/cc.c` 未迁快照为准；SPLIT-1b 后 lex/pp 段已迁至
-  `cc/lex/lex_pp.c`，总数与清单仍 408（对账 0 diff），迁移条目的新路径在下一次清理时同步。
+  `cc/lex/lex_pp.c`，SPLIT-2b 后 ISA/编码与 asm/obj/writer 段已迁至 `cc/cg/`（4 个 unity 片段文件，扫描面 47）；
+  总数与清单仍 408（对账 0 diff），迁移条目的新路径在下一次清理时同步。

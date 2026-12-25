@@ -16,6 +16,11 @@ import _bootstrap
 
 ROOT = _bootstrap._R
 CC = os.path.join(ROOT, "cc", "cc.c")
+CC_MODS = [os.path.join(ROOT, "cc", "lex", "lex_pp.c"),
+           os.path.join(ROOT, "cc", "cg", "trirv_isa.h"),
+           os.path.join(ROOT, "cc", "cg", "be_asm.c"),
+           os.path.join(ROOT, "cc", "cg", "be_obj.c"),
+           os.path.join(ROOT, "cc", "cg", "be_obj_write.c")]
 
 
 def problems(text):
@@ -35,7 +40,7 @@ def problems(text):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    text = open(CC, encoding="utf-8").read()
+    text = open(CC, encoding="utf-8").read() + "\n" + "\n".join(open(x, encoding="utf-8").read() for x in CC_MODS if os.path.isfile(x))
     bad = problems(text)
     ok = fail = 0
     if bad:

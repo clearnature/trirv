@@ -16,7 +16,7 @@
    锚点符号在文件中出现、总行数不超过基线（只减不增）。
 
 范围为编译器实现源码（不含 guest 运行库 `cc/libc.c` / `cc/musl.c`、不含测试、不含 `cpp/src` Python 归档）：
-`cc/cc.c`、`cc/type.c`、`cc/hir.c`、`cc/arena.c`、`cc/declit.c`、`cc/ctx.c`、`cpp/c/*.c`（当前 42 个扫描文件）。
+`cc/cc.c`、`cc/type.c`、`cc/hir.c`、`cc/arena.c`、`cc/declit.c`、`cc/ctx.c`、`cc/lex/lex_pp.c`、`cc/cg/trirv_isa.h`、`cc/cg/be_asm.c`、`cc/cg/be_obj.c`、`cc/cg/be_obj_write.c`、`cpp/c/*.c`（当前 47 个扫描文件；`cc/cg/be_asm_obj_view.h` 是独立 lint 只读视图、不入 unity/扫描面）。
 
 **这不是「缺陷清单」**（缺陷见 [`silent-miscompile-catalog.md`](silent-miscompile-catalog.md)）；下列模式是 C 编译器实现
 不可避免的底层面，登记与只减不增锁用于防止面继续扩大、并给后续安全改写提供基线。**不把「有 unsafe 面」说成
@@ -65,6 +65,9 @@
 [`../tech-debt/base-a2-v2-exposure.md`](../tech-debt/base-a2-v2-exposure.md)。
 SPLIT-1b 将 `pp_expand` 等函数迁入 `cc/lex/lex_pp.c` 后，按 `(category, normalized_line, count)`
 对账 362 行清单 diff=0、总数仍 408（见 `split-cc-lex-pp-result.md` §2）；分文件表以迁前快照为准。
+SPLIT-2b 将 ISA/编码前缀与汇编/对象/writer 段迁至 `cc/cg/trirv_isa.h`、`be_asm.c`、
+`be_obj.c`、`be_obj_write.c` 后，v2 扫描面 **47 文件**；同一 `(category, normalized_line, count)`
+362 行清单与迁前 diff=0、总数仍 **35/198/175=408**（见 `split-cc-be-trirv-result.md`）。
 
 ## 三、已登记 unsafe 块（allowlist，基线 12 行；只减不增）
 

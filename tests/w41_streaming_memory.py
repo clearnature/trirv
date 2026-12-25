@@ -130,7 +130,13 @@ def main(argv=None):
 
     with open(entry, encoding="utf-8") as fp:
         cc_text = fp.read()
-    miss = chunk_view_static(cc_text)
+    # SPLIT-CC：PG/LT 细块视图分散在 cc/cg/be_obj.c / cc/cg/be_asm.c，结构锁按模块清单拼接。
+    cc_struct = cc_text
+    for relp in ("lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_obj.c", "cg/be_obj_write.c"):
+        p = os.path.join(os.path.dirname(entry), relp)
+        if os.path.isfile(p):
+            cc_struct += "\n" + open(p, encoding="utf-8").read()
+    miss = chunk_view_static(cc_struct)
     check("C 细块视图在位：PG_SLOTS / LT_SLOTS == 729（3^6）各定义一次、PGW 宏与 lt_at 各定义一次",
           not miss, "; ".join(miss))
 

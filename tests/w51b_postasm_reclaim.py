@@ -21,6 +21,11 @@ from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
 CCSRC = os.path.join(ROOT, "cc", "cc.c")
+CC_MODS = [os.path.join(ROOT, "cc", "lex", "lex_pp.c"),
+           os.path.join(ROOT, "cc", "cg", "trirv_isa.h"),
+           os.path.join(ROOT, "cc", "cg", "be_asm.c"),
+           os.path.join(ROOT, "cc", "cg", "be_obj.c"),
+           os.path.join(ROOT, "cc", "cg", "be_obj_write.c")]
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 
 
@@ -132,7 +137,7 @@ def main():
             bad += 1
             print("FAIL " + tag + (("  " + str(detail)[-320:]) if detail else ""))
 
-    text = open(CCSRC, encoding="utf-8").read()
+    text = open(CCSRC, encoding="utf-8").read() + "\n" + "\n".join(open(x, encoding="utf-8").read() for x in CC_MODS if os.path.isfile(x))
     sp = source_problems(text)
     check("S W5.1b-3 结构锚：T1/T2/T3 均在位", not sp, "; ".join(sp))
 

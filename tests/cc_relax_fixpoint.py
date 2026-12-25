@@ -54,6 +54,19 @@ from _build_cache import HOSTCC, HOST_STDCKDINT_INC, build_host_cc, unity_deps  
 
 VM = os.path.join(R, "vm/bin/trirv_vm")
 CC_SRC = os.environ.get("TRV_RELAX_CC_SRC") or os.path.join(R, "cc/cc.c")
+CC_MODS = [os.path.join(R, "cc/cg/trirv_isa.h"),
+           os.path.join(R, "cc/cg/be_asm.c"),
+           os.path.join(R, "cc/cg/be_obj.c"),
+           os.path.join(R, "cc/cg/be_obj_write.c")]
+CC_LEX = os.path.join(R, "cc/lex/lex_pp.c")
+
+
+def read_source():
+    parts = [open(CC_SRC, encoding="utf-8", errors="replace").read()]
+    for p in [CC_LEX] + CC_MODS:
+        if os.path.isfile(p):
+            parts.append(open(p, encoding="utf-8", errors="replace").read())
+    return "\n".join(parts)
 WANT = 28
 
 # ---------------------------------------------------------------- 程序生成
@@ -335,9 +348,11 @@ def long_probe(exe, d, tag):
 
 MUTATIONS = [
     dict(tag="M1 判定轮不跑（长分支再没人打标记）", probe=long_probe, s=("E1", "E2", "E3", "E4", "E5", "E6"),
+         rel="cc/cg/be_obj_write.c",
          subs=[("        rlx_decide_pass();                     /* 布局定点后判越窗；有新标记 → 布局要变 → 回去重数 */",
                 "        /* 变异：不判定 */")]),
     dict(tag="M3 每一轮都判定（布局没定点就判）", probe=short_probe, s=("G1", "G2", "G3", "G4"),
+         rel="cc/cg/be_asm.c",
          subs=[("    if(LINK.NLAB!=LINK.NPLAB) return 0;\n    for(int q=0;q<LINK.NLAB;q++) if(lt_at(0,q)->idx!=lt_at(1,q)->idx) return 0;",
                 "    if(0) return 0;\n    for(int q=0;q<LINK.NLAB;q++) if(0) return 0;")]),
 ]
@@ -348,11 +363,11 @@ def _sha(path):
         return hashlib.sha256(f.read()).hexdigest()
 
 
-def mutation_selfcheck(text, d):
+def mutation_selfcheck(texts, d):
     """把被测源码的编译闭包拷进草稿目录，逐条变异。返回 [(名, 抓到没, 细节)]。"""
     dd = os.path.join(d, "mut")
-    rel = os.path.relpath(CC_SRC, R).replace(os.sep, "/")
-    if rel.startswith(".."):
+    rel_cc = os.path.relpath(CC_SRC, R).replace(os.sep, "/")
+    if rel_cc.startswith(".."):
         return [("变异自证", False, "被测源码不在仓库内——变异自证只对工作树跑")]
     files = [(p, os.path.relpath(p, R).replace(os.sep, "/")) for p in unity_deps(CC_SRC)]
     if any(r.startswith("..") for _, r in files):
@@ -367,7 +382,8 @@ def mutation_selfcheck(text, d):
         exe = os.path.join(dd, "cc_mut")
         if os.path.exists(exe):
             os.remove(exe)
-        r = subprocess.run([HOSTCC, "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC + ["-o", exe, os.path.join(dd, rel)],
+        r = subprocess.run([HOSTCC, "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC
+                           + ["-I", os.path.join(dd, "cc"), "-o", exe, os.path.join(dd, rel_cc)],
                            cwd=R, capture_output=True, text=True, timeout=600)
         return (_sha(exe), exe) if r.returncode == 0 and os.path.exists(exe) else (None, " ".join(r.stderr.split())[-200:])
 
@@ -399,14 +415,17 @@ def mutation_selfcheck(text, d):
            "E 红 %d%s；G 红 %d%s；探针 %s" % (n_e, ("：" + f_e) if f_e else "", n_g, ("：" + f_g) if f_g else "",
                                           [rc for _, rc in ref_probe.values()]))]
     for M in MUTATIONS:
-        miss = ["锚出现 %d 次：%r" % (text.count(old), old[:48]) for old, _ in M["subs"] if text.count(old) != 1]
+        restore()
+        target_rel = M.get("rel", rel_cc)
+        target_text = texts.get(target_rel, "")
+        miss = ["锚出现 %d 次：%r" % (target_text.count(old), old[:48]) for old, _ in M["subs"] if target_text.count(old) != 1]
         if miss:
             res.append((M["tag"], False, "；".join(miss)))
             continue
-        mut = text
+        mut = target_text
         for old, nw in M["subs"]:
             mut = mut.replace(old, nw)
-        with open(os.path.join(dd, rel), "w", encoding="utf-8") as f:
+        with open(os.path.join(dd, target_rel), "w", encoding="utf-8") as f:
             f.write(mut)
         sha_mut, exe = build()
         if sha_mut is None:
@@ -442,9 +461,12 @@ def main():
 
     if "--red" in argv:
         cc = os.environ.get("TRV_RELAX_CC") or build_host_cc()
-        text = open(CC_SRC, encoding="utf-8", errors="replace").read()
-        print("== 变异自证（被测源码：%s）==" % CC_SRC)
-        res = mutation_selfcheck(text, d)
+        texts = {}
+        for p in [CC_SRC] + CC_MODS:
+            if os.path.isfile(p):
+                texts[os.path.relpath(p, R).replace(os.sep, "/")] = open(p, encoding="utf-8", errors="replace").read()
+        print("== 变异自证（被测源码：%s）==" % ", ".join(sorted(M["rel"] for M in MUTATIONS)))
+        res = mutation_selfcheck(texts, d)
         for name, hit, detail in res:
             print("%-4s %s%s" % ("通过" if hit else "不通过", name, (": " + detail) if detail else ""))
         n = sum(1 for _, hit, _ in res if hit)
@@ -457,7 +479,7 @@ def main():
             ids = {o for o in only if o.startswith(sec) and o != sec}
             fn = section_s if sec == "S" else FUNCS[sec]
             if sec == "S":
-                section_s(open(CC_SRC, encoding="utf-8", errors="replace").read(), emit, ids)
+                section_s(read_source(), emit, ids)
             else:
                 fn(cc, d, emit, ids)
     npass, nfail = sum(1 for _, ok in rows if ok), sum(1 for _, ok in rows if not ok)

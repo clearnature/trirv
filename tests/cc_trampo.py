@@ -63,6 +63,11 @@ from _build_cache import (HOSTCC, HOST_STDCKDINT_INC, build_host_cc, ensure_trvo
 import isa as isa  # noqa: E402
 
 CCSRC = os.path.join(R, "cc/cc.c")
+CC_MODS = [os.path.join(R, "cc/cg/trirv_isa.h"),
+           os.path.join(R, "cc/cg/be_asm.c"),
+           os.path.join(R, "cc/cg/be_obj.c"),
+           os.path.join(R, "cc/cg/be_obj_write.c")]
+CC_LEX = os.path.join(R, "cc/lex/lex_pp.c")
 VM = os.path.join(R, "vm/bin/trirv_vm")
 IMM13_LIM = 797161
 RUNTIME_UNITS = (("libc", "cc/libc.c", None), ("musl", "cc/musl.c", None),
@@ -322,11 +327,48 @@ def audit_e2e(cc, d):
         emit("T8 非压缩 veneer 控制组编译成功", False, (rp.stderr or "")[-180:])
 
 
+def read_source():
+    parts = [open(CCSRC, encoding="utf-8", errors="replace").read()]
+    for p in [CC_LEX] + CC_MODS:
+        if os.path.isfile(p):
+            parts.append(open(p, encoding="utf-8", errors="replace").read())
+    return "\n".join(parts)
+
+
 def mutations(cc, d):
     """--red：删除 veneer 判据 → far 编译必须红（TRV2: JAL 超 imm13）。
     变异体必须可编译（改判据不是删结构），且近距正常编译不受影响。"""
-    text = open(CCSRC, encoding="utf-8", errors="replace").read()
+    text = read_source()
     results = []
+    import re as _re
+
+    def build_mut(tag, old, new):
+        md = os.path.join(d, "mut_" + _re.sub(r"\W+", "_", tag))
+        shutil.rmtree(md, ignore_errors=True)
+        for dep in unity_deps(CCSRC):
+            dep_rel = os.path.relpath(dep, R)
+            dst = os.path.join(md, dep_rel)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copyfile(dep, dst)
+        hits = []
+        for dep in unity_deps(CCSRC):
+            dep_rel = os.path.relpath(dep, R)
+            if open(os.path.join(md, dep_rel), encoding="utf-8", errors="replace").read().count(old) == 1:
+                hits.append(dep_rel)
+        if len(hits) != 1:
+            return None, "锚点在 %d 个文件各出现 1 次" % len(hits)
+        mf = os.path.join(md, hits[0])
+        mt = open(mf, encoding="utf-8").read()
+        with open(mf, "w", encoding="utf-8") as fp:
+            fp.write(mt.replace(old, new, 1))
+        exe = os.path.join(md, "mut_bin")
+        rb = subprocess.run([HOSTCC, "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC
+                            + ["-I", os.path.join(md, "cc"), "-o", exe, os.path.join(md, "cc", "cc.c")],
+                            cwd=R, capture_output=True, text=True, timeout=600)
+        if rb.returncode or not os.path.exists(exe):
+            return None, "变异体编译失败: " + (rb.stderr or "")[-180:]
+        return exe, ""
+
     # M1: 判据常量改大到不可能触发（veneiture 失效，等价于删除生成逻辑）
     for tag, old, new in [
         ("窗常量改大（判据失效）", "#define TRV_TRAMPO_SLOTWIN 199290",
@@ -334,21 +376,9 @@ def mutations(cc, d):
         ("TRV2 条件摘除（判据永不触发）", "if(lt>=0&&ASM.OUT_FMT_TRV2&&(jimm>TRV_TRAMPO_SLOTWIN",
          "if(0&&(jimm>TRV_TRAMPO_SLOTWIN"),
     ]:
-        if old not in text:
-            results.append((tag, False, "锚点缺失"))
-            continue
-        mutated = text.replace(old, new, 1)
-        mf = os.path.join(d, "mut.c")
-        with open(mf, "w", encoding="utf-8") as fp:
-            fp.write(mutated)
-        exe = os.path.join(d, "mut_bin")
-        # 用 HOSTCC 现编变异体
-        from _build_cache import HOSTCC, HOST_STDCKDINT_INC
-        rb = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", "cc"]
-                            + HOST_STDCKDINT_INC + ["-o", exe, mf],
-                            cwd=R, capture_output=True, text=True, timeout=300)
-        if rb.returncode:
-            results.append((tag, False, "变异体编译失败: " + rb.stderr[:120]))
+        exe, err = build_mut(tag, old, new)
+        if exe is None:
+            results.append((tag, False, err))
             continue
         far_c = os.path.join(d, "far.c")
         gen_case(far_c, 200000)
@@ -374,28 +404,9 @@ def mutations(cc, d):
     if text.count(old) != 1:
         results.append((tag, False, "锚出现 %d 次（应为 1）" % text.count(old)))
         return results
-    from _build_cache import HOSTCC, HOST_STDCKDINT_INC, unity_deps
-    rel = os.path.relpath(CCSRC, R)
-    md = os.path.join(d, "mut_low_slot")
-    if rel.startswith(".."):
-        results.append((tag, False, "源码不在仓库内，无法建独立变异闭包"))
-        return results
-    for dep in unity_deps(CCSRC):
-        dep_rel = os.path.relpath(dep, R)
-        dst = os.path.join(md, dep_rel)
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        shutil.copyfile(dep, dst)
-    mut_src = os.path.join(md, rel)
-    mt = open(mut_src, encoding="utf-8").read()
-    mt = mt.replace(old, "if(lo){", 1)
-    with open(mut_src, "w", encoding="utf-8") as fp:
-        fp.write(mt)
-    mut_cc = os.path.join(md, "cc_mut")
-    rb = subprocess.run([HOSTCC, "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC
-                        + ["-I", "cc", "-o", mut_cc, mut_src],
-                        cwd=R, capture_output=True, text=True, timeout=600)
-    if rb.returncode or not os.path.exists(mut_cc):
-        results.append((tag, False, "变异体编译失败（不算红）: " + (rb.stderr or "")[-180:]))
+    mut_cc, err = build_mut(tag, old, "if(lo){")
+    if mut_cc is None:
+        results.append((tag, False, "变异体编译失败（不算红）: " + err))
         return results
     def sha(path):
         h = hashlib.sha256()
@@ -454,7 +465,7 @@ def main():
         print("RESULT PASS %d/%d" % (sum(1 for _, o, _ in results), len(results)))
         return 0 if all_ok else 1
 
-    text = open(CCSRC, encoding="utf-8", errors="replace").read()
+    text = read_source()
     audit_structure(text)
     audit_e2e(cc, d)
     print("RESULT %d/%d" % (PASS, FAIL))

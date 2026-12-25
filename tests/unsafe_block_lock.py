@@ -18,7 +18,8 @@ import _bootstrap
 ROOT = _bootstrap._R
 DOC = os.path.join(ROOT, "docs", "arch", "unsafe-surface.md")
 SCAN_CC = ["cc/cc.c", "cc/type.c", "cc/hir.c", "cc/arena.c", "cc/declit.c", "cc/ctx.c",
-            "cc/lex/lex_pp.c"]
+            "cc/lex/lex_pp.c", "cc/cg/trirv_isa.h", "cc/cg/be_asm.c", "cc/cg/be_obj.c",
+            "cc/cg/be_obj_write.c"]
 SCAN_CPP_GLOB = "cpp/c"
 
 # v2 基线（零余量，实测 35/198/175=408；旧 353=31/182/140 是 legacy_strip_source 误匹配遮蔽前的历史基线，
@@ -239,8 +240,9 @@ def main():
     check("A v2 模式类合计 == 基线 %d（实测 %d，零余量）" % (TOTAL_BASELINE, sum(totals.values())),
           sum(totals.values()) == TOTAL_BASELINE, totals)
     # T1.4 删除 12 个 legacy cpp_lower_*.c 后扫描面 = cc 五单元 + 36 个 cpp/c/*.c = 41 文件；
-    # SPLIT-CC Spl-1 把 cc/ctx.c 纳入 = 42 文件；SPLIT-1b 把 cc/lex/lex_pp.c 纳入 = 43 文件。
-    check("A 扫描面覆盖 cc 七单元 + cpp/c/*.c（%d 文件）" % nfiles, nfiles >= 43, nfiles)
+    # SPLIT-CC Spl-1 把 cc/ctx.c 纳入 = 42 文件；SPLIT-1b 把 cc/lex/lex_pp.c 纳入 = 43 文件；
+    # SPLIT-2b 把 cc/cg/trirv_isa.h + be_asm.c + be_obj.c + be_obj_write.c 纳入 = 47 文件。
+    check("A 扫描面覆盖 cc 十一单元 + cpp/c/*.c（%d 文件）" % nfiles, nfiles >= 47, nfiles)
 
     doc = open(DOC, encoding="utf-8").read()
     rows = parse_blocks(doc)

@@ -54,9 +54,12 @@ static int ph_file_id(const char*fl){
     if(b[0]=='d'&&b[1]=='e') return 4;
     if(b[0]=='w'&&b[1]=='i') return 5;
     if(b[0]=='l'&&b[1]=='e') return 6;    /* lex/lex_pp.c */
-    if(b[0]=='b'&&b[1]=='e') return 7;    /* cg/be_asm_obj.c */
+    if(b[0]=='b'&&b[1]=='e'&&b[2]=='_'&&b[3]=='a') return 7;  /* cg/be_asm.c */
     if(b[0]=='c'&&b[1]=='t') return 8;    /* ctx.c */
-    return 9;
+    if(b[0]=='t'&&b[1]=='r'&&b[2]=='i'&&b[3]=='r') return 9;  /* cg/trirv_isa.h */
+    if(b[0]=='b'&&b[1]=='e'&&b[2]=='_'&&b[3]=='o'&&b[6]=='_') return 11; /* cg/be_obj_write.c */
+    if(b[0]=='b'&&b[1]=='e'&&b[2]=='_'&&b[3]=='o') return 10; /* cg/be_obj.c */
+    return 15;
 }
 static int ph_mk_tag(int ln,const char*fl){ return ln*16+ph_file_id(fl); }
 static void ph_add_site(int tag,int total){
@@ -246,7 +249,8 @@ def main():
         tag = s["tag"]; fid = tag % 16; ln = tag // 16
         base_file = "cc.c" if fid == 0 else {
             1: "type.c", 2: "arena.c", 3: "hir.c", 4: "declit.c", 5: "wide.h",
-            6: "lex/lex_pp.c", 7: "cg/be_asm_obj.c", 8: "ctx.c"}.get(fid)
+            6: "lex/lex_pp.c", 7: "cg/be_asm.c", 8: "ctx.c", 9: "cg/trirv_isa.h",
+            10: "cg/be_obj.c", 11: "cg/be_obj_write.c"}.get(fid)
         if fid == 0:
             orig = ln - shift
             path = entry

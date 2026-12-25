@@ -20,6 +20,11 @@ import _bootstrap
 
 ROOT = _bootstrap._R
 CC = os.path.join(ROOT, "cc", "cc.c")
+CC_MODS = [os.path.join(ROOT, "cc", "lex", "lex_pp.c"),
+           os.path.join(ROOT, "cc", "cg", "trirv_isa.h"),
+           os.path.join(ROOT, "cc", "cg", "be_asm.c"),
+           os.path.join(ROOT, "cc", "cg", "be_obj.c"),
+           os.path.join(ROOT, "cc", "cg", "be_obj_write.c")]
 LBL_LINE = ("    free(CG.LBL_SEQ_FN); free(CG.LBL_SEQ_ATOM); CG.LBL_SEQ_FN=NULL; "
             "CG.LBL_SEQ_ATOM=NULL; CG.NLBL_SEQ=0; CG.CAPLBL_SEQ=0;\n")
 ASSEMBLE_CLEAR = ("    /* 编码轮不再 atom_intern（标签名已建表、文本行只读 atom_name）；归还 atom 哈希槽表。 */\n"
@@ -33,7 +38,7 @@ def problems(text):
             bad.append("#define %s 729 不在位/不唯一" % nm)
     for fn in ("atom_h_get", "atom_h_put", "atom_ref_get", "atom_ref_put", "atom_name_add",
                "atom_name_of", "atom_hash_clear", "atom_table_free", "atom_name_grow", "lblseq_grow"):
-        if len(re.findall(r"^static\s+[^\n]*\b%s\s*\(" % fn, text, re.M)) != 1:
+        if len(re.findall(r"^static\s+[^\n]*\b%s\s*\([^\n;]*\{" % fn, text, re.M)) != 1:
             bad.append("helper %s 不在位/不唯一" % fn)
     for pat, why in (
         ("CG.ATOM_H[k/ATOM_BLK_SLOTS][k%ATOM_BLK_SLOTS]", "atom 哈希块下标"),
@@ -66,7 +71,7 @@ def problems(text):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    text = open(CC, encoding="utf-8").read()
+    text = open(CC, encoding="utf-8").read() + "\n" + "\n".join(open(x, encoding="utf-8").read() for x in CC_MODS if os.path.isfile(x))
     bad = problems(text)
     ok, fail = 0, 0
     if bad:

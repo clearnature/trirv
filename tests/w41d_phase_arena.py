@@ -47,6 +47,11 @@ from _hir_probe import CC_SRC, build_from, collector, make_emit, one_line, rd, r
 ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 ARENA = os.path.join(ROOT, "cc", "arena.c")
+CC_MODS = (os.path.join(ROOT, "cc", "lex", "lex_pp.c"),
+           os.path.join(ROOT, "cc", "cg", "trirv_isa.h"),
+           os.path.join(ROOT, "cc", "cg", "be_asm.c"),
+           os.path.join(ROOT, "cc", "cg", "be_obj.c"),
+           os.path.join(ROOT, "cc", "cg", "be_obj_write.c"))
 STEPS = os.environ.get("TRV_L3_STAGE2_STEPS", "75000000000")
 LIBS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
         ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"]))
@@ -75,7 +80,12 @@ def body(s, name):
 
 
 def struct_checks(emit, cc_path, arena_path=None):
+    base = os.path.dirname(cc_path)
     s = rd(cc_path).decode("utf-8")
+    for relp in ("lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_obj.c", "cg/be_obj_write.c"):
+        q = os.path.join(base, relp)
+        if os.path.isfile(q):
+            s += "\n" + rd(q).decode("utf-8")
     a = rd(arena_path or ARENA).decode("utf-8")
 
     def once(x):
@@ -154,7 +164,7 @@ def guest_compile(stage, libs, src, out, poison, timeout=1800, extra=()):
     return ok and os.path.exists(os.path.join(ROOT, out)), err[-240:], int(m.group(1)) if m else 0
 
 
-def run_all(cc, d, emit, full=True, cc_src="cc/cc.c", cc_inc=("-I", "cpp/c/port"), cc_path=None):
+def run_all(cc, d, emit, full=True, cc_src="cc/cc.c", cc_inc=("-I", "cpp/c/port", "-I", "cc"), cc_path=None):
     os.makedirs(d, exist_ok=True)
     struct_checks(emit, cc_path or os.path.join(ROOT, cc_src))
     stage, libs, err = build_stage(cc, d, cc_src, cc_inc)
@@ -235,7 +245,7 @@ def run_all(cc, d, emit, full=True, cc_src="cc/cc.c", cc_inc=("-I", "cpp/c/port"
 REL = "        reloc_resolve(1);            /* 函数地址初值：标签地址此刻才最终确定（M2-3a B4） */\n"
 RST = "        arena_reset(&PA_LABEL);"
 MUTS = [
-    dict(tag="① lt_at 退回 malloc（绕过 P_LABEL 池）", sec="A",
+    dict(tag="① lt_at 退回 malloc（绕过 P_LABEL 池）", sec="A", file="cc/cg/be_asm.c",
          subs=[("LT_BLK[t][LT_N[t]]=arena_alloc(&PA_LABEL,sizeof(Label)*LT_SLOTS);",
                 "LT_BLK[t][LT_N[t]]=malloc(sizeof(Label)*LT_SLOTS);")]),
     dict(tag="② P_LABEL reset 挪到 reloc_resolve(1) 之前（use-after-reset：毒化下必红）", sec="B",
@@ -243,10 +253,10 @@ MUTS = [
     # ③/④ 是结构段变异（只跑 A）。P_WRITE_TEMP 没有可被 B 段抓到的行为变异：2026-12-24 实测
     # 「stream 块 65,536→4,096 而刷新阈值不变」在 VM 上抓不到——越界写落在 arena 块的余量与其后的空闲堆里，
     # 产物照常逐字节相同。小于块长的池对象越界，毒化与崩溃都抓不到（已知盲区）。
-    dict(tag="③ chk 退回 malloc（绕过 PA_WRITE 池）", sec="A",
+    dict(tag="③ chk 退回 malloc（绕过 PA_WRITE 池）", sec="A", file="cc/cg/be_obj_write.c",
          subs=[("long long *chk=arena_alloc(&PA_WRITE,sizeof(long long)*(size_t)nchk);",
                 "long long *chk=malloc(sizeof(long long)*(size_t)nchk);")]),
-    dict(tag="④ write_trv2 里 free(stream) 回潮（stream 提前释放）", sec="A",
+    dict(tag="④ write_trv2 里 free(stream) 回潮（stream 提前释放）", sec="A", file="cc/cg/be_obj_write.c",
          subs=[("        if(sp) fwrite(stream,1,(size_t)sp,f);\n    }",
                 "        if(sp) fwrite(stream,1,(size_t)sp,f);\n        free(stream);\n    }")]),
     dict(tag="⑤ 毒化刷到块尾而非本块水位（DEF-W41D-PA-02 回潮：毒化开销 9×）", sec="B", file="cc/arena.c",
@@ -264,11 +274,11 @@ def red(d, emit):
         os.makedirs(os.path.dirname(os.path.join(dd, r)), exist_ok=True)
         shutil.copyfile(p, os.path.join(dd, r))
     mut_src = os.path.join(dd, os.path.relpath(CC_SRC, ROOT).replace(os.sep, "/"))
-    inc = ("-I", os.path.join(dd, "cpp/c/port_host"), "-I", "cc")
+    inc = ("-I", os.path.join(dd, "cpp/c/port_host"), "-I", "cc", "-I", os.path.join(dd, "cc"))
     # guest 侧头文件路径：引号 include（arena.c / type.c / hir.c …）已在 dd/cc 的闭包副本里；尖括号系统头
     # （stdio.h 等）不在 unity 闭包里，须指回仓库的 cpp/c/port。2026-12-24 实测：只给 dd/cpp/c/port 时
     # stage0 建不出来（'stdio.h' file not found）→ 参照与变异体一起红，② 成假红。
-    ginc = ["-I", "cpp/c/port", "-I", "cc"]
+    ginc = ["-I", "cpp/c/port", "-I", "cc", "-I", os.path.join(dd, "cc")]
     out_ref = os.path.join(dd, "stage0_ref")
     rc, err = build_from(mut_src, out_ref, inc)
     if rc:

@@ -35,8 +35,18 @@ import isa as isa
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
-CC_SRC = os.path.join(ROOT, "cc", "cc.c")
+CC_ISA = os.path.join(ROOT, "cc", "cg", "trirv_isa.h")
+CC_ASM = os.path.join(ROOT, "cc", "cg", "be_asm.c")
+CC_MODS = [os.path.join(ROOT, "cc", "cg", "trirv_isa.h"),
+           os.path.join(ROOT, "cc", "cg", "be_asm.c"),
+           os.path.join(ROOT, "cc", "cg", "be_obj.c"),
+           os.path.join(ROOT, "cc", "cg", "be_obj_write.c")]
+CC_MAIN = os.path.join(ROOT, "cc", "cc.c")
 VM_SRC = os.path.join(ROOT, "vm", "vm.c")
+
+
+def read_cc_all():
+    return "\n".join(open(p).read() for p in [CC_MAIN] + CC_MODS if os.path.isfile(p))
 
 # ---- asm_line 特判集（不在 ITAB，由编码入口的 if 分支直接出编码；审计 §0 已计入覆盖）----
 # EBREAK `(9,1,0)` 与 FENCE `(10,0,0)`：ITAB 里只有 ECALL / FENCE.I，这两条走特判。
@@ -91,7 +101,7 @@ def parse_vm_table(text=None):
 
 def parse_itab(text=None):
     if text is None:
-        text = open(CC_SRC).read()
+        text = open(CC_ISA).read()
     body = _block(text, "static const InstDef ITAB[] = {")
     mac = {m.group(1): int(m.group(2)) for m in re.finditer(r"^#define (O_\w+) (\d+)$", text, re.M)}
     rows = re.findall(
@@ -107,7 +117,7 @@ def parse_itab(text=None):
 def parse_frtab(text=None):
     """F 寄存器表（02b-0）：与 REGTAB 同形的独立表，锁按表核对覆盖而不是按「f+数字」猜。"""
     if text is None:
-        text = open(CC_SRC).read()
+        text = open(CC_ISA).read()
     body = _block(text, "static const FRegDef FRTAB[] = {")
     return [(m.group(1), int(m.group(2)))
             for m in re.finditer(r'\{"([^"]+)",\s*(\d+)\}', body)]
@@ -115,7 +125,7 @@ def parse_frtab(text=None):
 
 def parse_regtab(text=None):
     if text is None:
-        text = open(CC_SRC).read()
+        text = open(CC_ISA).read()
     body = _block(text, "static const RegDef REGTAB[] = {")
     return {m.group(1) for m in re.finditer(r'\{"([^"]+)",', body)}, body
 
@@ -143,7 +153,7 @@ def main():
     check("A VM 解码集 ⊆ ITAB ∪ 豁免 ∪ 特判（vm=%d itab=%d 豁免=%d 特判=%d 缺=%d）"
           % (len(vm_set), len(itab_set), len(ex_keys), len(SPECIAL), len(missing)),
           not missing, sorted(missing))
-    cc_text = open(CC_SRC).read()
+    cc_text = read_cc_all()
     lack = [k for k, ev in SPECIAL_EVIDENCE.items() if ev not in cc_text]
     check("A 特判集在 asm_line 里真有分支（缺 %s）" % (lack or "无"), not lack, lack)
     check("A 特判集都在 VM 解码表里", SPECIAL <= vm_set, sorted(SPECIAL - vm_set))
@@ -566,7 +576,8 @@ def main():
 
     # ---------- F. 能红自证（`--red`）：把三种违规注入源码文本副本，锁必须各自报出 ----------
     if "--red" in sys.argv:
-        base = open(CC_SRC).read()
+        base = open(CC_ISA).read()
+        asm_base = open(CC_ASM).read()
 
         def red(tag, mut, probe):
             itab_rows = parse_itab(mut)
@@ -597,16 +608,17 @@ def main():
 
         # 编码级红自证：**集合对不等于字段对**。这两条变异都仍在 VM 解码集内
         # （A 组不会红），只有 G 组按字段核对才抓得住——这正是「编得出」与「编得对」的差。
-        def enc_red(tag, mutated):
+        def enc_red(tag, mutated, src="be_asm.c"):
             d4 = os.path.join(_bootstrap.run_dir(), "isa_red_" + re.sub(r"\W+", "_", tag))
             shutil.rmtree(d4, ignore_errors=True)
             shutil.copytree(os.path.join(ROOT, "cc"), d4)
-            sp4 = os.path.join(d4, "cc.c")
+            sp4 = os.path.join(d4, "cg", src)
             with open(sp4, "w") as fp:
                 fp.write(mutated)
             b4 = os.path.join(d4, "cc_isa_red")
             rb4 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
-                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-o", b4, sp4],
+                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-I", d4,
+                                  "-o", b4, os.path.join(d4, "cc.c")],
                                  capture_output=True, text=True)
             if rb4.returncode != 0:
                 check("G 红自证：%s 变异体构建成功" % tag, False, rb4.stderr[-200:])
@@ -618,17 +630,18 @@ def main():
             check("G 红自证：%s 被字段核对抓出（字段错 %s，AUIPC 错 %s，rc=%d）"
                   % (tag, wrong, au_bad, rc4), bool(wrong) or au_bad, (m4 or "")[-220:])
 
-        def f_red(tag, mutated):
+        def f_red(tag, mutated, src="be_asm.c"):
             """编译级红自证：改完还能编过，但字段/类别不对——只有按字段核对才抓得住。"""
             d6 = os.path.join(_bootstrap.run_dir(), "f_red_" + re.sub(r"\W+", "_", tag))
             shutil.rmtree(d6, ignore_errors=True)
             shutil.copytree(os.path.join(ROOT, "cc"), d6)
-            sp6 = os.path.join(d6, "cc.c")
+            sp6 = os.path.join(d6, "cg", src)
             with open(sp6, "w") as fp:
                 fp.write(mutated)
             b6 = os.path.join(d6, "cc_f_red")
             rb6 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
-                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-o", b6, sp6],
+                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-I", d6,
+                                  "-o", b6, os.path.join(d6, "cc.c")],
                                  capture_output=True, text=True)
             if rb6.returncode != 0:
                 check("I 红自证：%s 变异体构建成功" % tag, False, rb6.stderr[-200:])
@@ -646,16 +659,17 @@ def main():
             base.replace(',{"FCVT.W.T",20,8,0,0}', ''),
             lambda iset, vmset, t: vmset - iset - {(o, f, f2) for o, f, f2, _r in EXEMPT} - SPECIAL)
 
-        def m_red(tag, mutated):
+        def m_red(tag, mutated, src="be_asm.c"):
             d7 = os.path.join(_bootstrap.run_dir(), "m_red_" + re.sub(r"\W+", "_", tag))
             shutil.rmtree(d7, ignore_errors=True)
             shutil.copytree(os.path.join(ROOT, "cc"), d7)
-            sp7 = os.path.join(d7, "cc.c")
+            sp7 = os.path.join(d7, "cg", src)
             with open(sp7, "w") as fp:
                 fp.write(mutated)
             b7 = os.path.join(d7, "cc_m_red")
             rb7 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
-                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-o", b7, sp7],
+                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-I", d7,
+                                  "-o", b7, os.path.join(d7, "cc.c")],
                                  capture_output=True, text=True)
             if rb7.returncode != 0:
                 check("J 红自证：%s 变异体构建成功" % tag, False, rb7.stderr[-200:])
@@ -671,10 +685,10 @@ def main():
                   rc7 != 0 or bool(wrong), (m7 or "")[-240:])
 
         m_red("把 FCVT.F 的方向写反（当 freg→整数处理）",
-              base.replace('int f2i = (!strcmp(op,"FCVT.W")||!strcmp(op,"FCVT.W.T"));',
-                           'int f2i = 1;'))
+              asm_base.replace('int f2i = (!strcmp(op,"FCVT.W")||!strcmp(op,"FCVT.W.T"));',
+                               'int f2i = 1;'))
         m_red("FLW 的目标寄存器改用 reg_ck（整数名被放行）",
-              base.replace(
+              asm_base.replace(
                   "            int rd=freg_ck(ops[0],op);\n"
                   "            long imm=0; int rs1=asm_imm_reg(ops[1],&imm,op);",
                   "            int rd=reg_ck(ops[0],op);\n"
@@ -687,24 +701,25 @@ def main():
             base.replace(',{"FLE.S",21,2,0,0}', ''),
             lambda iset, vmset, t: vmset - iset - {(o, f, f2) for o, f, f2, _r in EXEMPT} - SPECIAL)
         f_red("把 FMUL 的 funct 写成 4（与 FSQRT 撞码）",
-              base.replace('{"FMUL",19,2,1,0}', '{"FMUL",19,4,1,0}'))
+              base.replace('{"FMUL",19,2,1,0}', '{"FMUL",19,4,1,0}'), src="trirv_isa.h")
         f_red("把 op 19 的 freg_ck 全换成 reg_ck（整数名被放行）",
-              base.replace(
+              asm_base.replace(
                   "        int rd=freg_ck(ops[0],op), rs1=freg_ck(ops[1],op);\n"
                   "        int rs2= two? 0 : freg_ck(ops[2],op);",
                   "        int rd=reg_ck(ops[0],op), rs1=reg_ck(ops[1],op);\n"
-                  "        int rs2= two? 0 : reg_ck(ops[2],op);"))
+                  "        int rs2= two? 0 : reg_ck(ops[2],op);"), src="be_asm.c")
 
-        def freg_red(tag, mutated):
+        def freg_red(tag, mutated, src="trirv_isa.h"):
             d5 = os.path.join(_bootstrap.run_dir(), "freg_red_" + re.sub(r"\W+", "_", tag))
             shutil.rmtree(d5, ignore_errors=True)
             shutil.copytree(os.path.join(ROOT, "cc"), d5)
-            sp5 = os.path.join(d5, "cc.c")
+            sp5 = os.path.join(d5, "cg", src)
             with open(sp5, "w") as fp:
                 fp.write(mutated)
             b5 = os.path.join(d5, "cc_freg_red")
             rb5 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
-                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-o", b5, sp5],
+                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-I", d5,
+                                  "-o", b5, os.path.join(d5, "cc.c")],
                                  capture_output=True, text=True)
             if rb5.returncode != 0:
                 check("H 红自证：%s 变异体构建成功" % tag, False, rb5.stderr[-200:])
@@ -722,11 +737,11 @@ def main():
 
         ENC_TAIL = ("        if(rd<0||rs1<0||(wants==3&&rs2<0)) return 0;\n"
                     "        return encR(d->op,d->f2,rs2,rs1,d->fu,rd);")
-        assert ENC_TAIL in base
+        assert ENC_TAIL in asm_base
         enc_red("A 扩展把 rs1/rs2 换位（套通用 R 型路径的典型事故）",
-                base.replace(ENC_TAIL, ENC_TAIL.replace("d->f2,rs2,rs1", "d->f2,rs1,rs2")))
+                asm_base.replace(ENC_TAIL, ENC_TAIL.replace("d->f2,rs2,rs1", "d->f2,rs1,rs2")), src="be_asm.c")
         enc_red("AUIPC 表项写成 LUI 的 opcode（把 AUIPC 当 LUI 别名）",
-                base.replace('{"AUIPC",8,0,0,3},', '{"AUIPC",O_LUI,0,0,3},'))
+                base.replace('{"AUIPC",8,0,0,3},', '{"AUIPC",O_LUI,0,0,3},'), src="trirv_isa.h")
 
     print("ITAB_LOCK_REGNAME %s  %d PASS / %d FAIL" % ("OK" if not bad else "FAIL", ok, bad))
     raise SystemExit(1 if bad else 0)

@@ -1,7 +1,7 @@
 # SPLIT-CC SPLIT-2a：be_trirv 只读边界盘点（2026-12-25）
 
-状态：**只读盘点完成；未改 `cc/`、`cpp/c/`、`tests/` 实现代码与 golden，未动
-`cc/hir.h` / `cc/hir.c` / HIR 私有编码 / ABI，未跑 C2/全量**。快照：
+状态：**只读盘点完成（2026-12-25 SPLIT-2a 快照）；后续 SPLIT-2b 已按方案 A 落地，见
+[`split-cc-be-trirv-result.md`](split-cc-be-trirv-result.md)**。盘点快照：
 `origin/cpp-frontend == HEAD == 88e586f`（备份已推）；`cc/cc.c` **20,955 行**，
 sha256_16 `e98fbe4ab03b0bcc`；`cc/lex/lex_pp.c` 1,589 行（SPLIT-1b，`868a26f`；
 扫描器加固 `88e586f`）。依据：[`rfc-w53-split-cc.md`](../rfc/rfc-w53-split-cc.md)、
@@ -55,6 +55,13 @@ sha256_16 `e98fbe4ab03b0bcc`；`cc/lex/lex_pp.c` 1,589 行（SPLIT-1b，`868a26f
 ## 三、推荐切法与理由
 
 ### 3.1 SPLIT-2b `be_asm_obj`（先做）
+
+> **落地校正（2026-12-25）**：实际按用户裁决的方案 A 执行——为保 `.trvo` 解析序（golden out
+> `a77de…` 不变）且禁用单文件多段 `#ifdef`，按物理连续区间拆为 `cc/cg/trirv_isa.h`（35–482）、
+> `be_asm.c`（17527–18019）、`be_obj.c`（18737–19009）、`be_obj_write.c`（19774–20212），
+> 四处原位单次 `#include`，**TVO（18030–18446）与中间未迁段原地留 `cc/cc.c`**。
+> 详见 [`split-cc-be-trirv-result.md`](split-cc-be-trirv-result.md)；下面候选表/含 TVO 的 2,053 行
+> 数字保留为 SPLIT-2a 快照与后续 `opt` 切片参考。
 
 建议迁出以下函数级区段（路径 `cc/cg/be_asm.c`，配套内部头）：
 

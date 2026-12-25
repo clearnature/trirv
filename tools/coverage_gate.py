@@ -38,7 +38,7 @@ ROOT = os.path.abspath(subprocess.check_output(
     ['git', '-C', os.path.dirname(os.path.abspath(__file__)), 'rev-parse', '--show-toplevel'], text=True).strip())
 FLAGS = ['-O0', '-g', '-fprofile-instr-generate', '-fcoverage-mapping']
 ENV_FLAGS = 'TRV_CC_HOST_FLAGS'
-SOURCES = ['cc/cc.c', 'cc/type.c', 'cc/arena.c']
+SOURCES = ['cc/cc.c', 'cc/type.c', 'cc/arena.c', 'cc/cg/trirv_isa.h', 'cc/cg/be_asm.c', 'cc/cg/be_obj.c', 'cc/cg/be_obj_write.c']
 SELF_PREFIX = 'self_'
 
 
@@ -95,7 +95,7 @@ def run_self(binp, out):
     o = os.path.join(out, 'self.trvo')
     if os.path.exists(o):
         os.remove(o)
-    r = subprocess.run([binp, 'cc/cc.c', o, '-I', 'cpp/c/port'], cwd=ROOT, env=env,
+    r = subprocess.run([binp, 'cc/cc.c', o, '-I', 'cpp/c/port', '-I', 'cc'], cwd=ROOT, env=env,
                        capture_output=True, timeout=900)
     if r.returncode:
         sys.exit('插桩版编自举输入失败 rc=%d：%s' % (r.returncode, r.stderr.decode('utf-8', 'replace')[-400:]))

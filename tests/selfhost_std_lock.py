@@ -1651,12 +1651,15 @@ int main(int argc, char **argv){
     for rel in ("cc.c", "type.c", "type.h", "arena.c", "arena.h",
                 "hir.c", "wide.h", "libc.c", "guest_math.c", "cc.py", "notes.md",
                 "ctx/trirv_ctx.c", "hir/pass_layout.c", "lex/lex_pp.c",
+                "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_obj.c", "cg/be_obj_write.c",
+                "cg/be_asm_obj_view.h",
                 "tools/trirv_tool.c", "cc/__pycache__/x.c"):
         p = os.path.join(tmp_cc, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
         open(p, "w").close()
     must = {"arena.c", "arena.h", "hir.c", "wide.h", "ctx/trirv_ctx.c", "hir/pass_layout.c",
-            "lex/lex_pp.c"}
+            "lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_obj.c", "cg/be_obj_write.c",
+            "cg/be_asm_obj_view.h"}
     must_not = {"libc.c", "guest_math.c", "cc.py", "notes.md",
                 "tools/trirv_tool.c", "cc/__pycache__/x.c"}
     found = set(compiler_sources(tmp_cc))
@@ -1898,13 +1901,18 @@ int main(int argc, char **argv){
     # ---------- L. 类型字符串单调棘轮（ADR-48，M2-3）----------
     with open(os.path.join(ROOT, "cc", "cc.c"), encoding="utf-8") as fp:
         cc_src_text = fp.read()
-    # SPLIT-CC SPLIT-1b：L 段代码面按模块清单拼接（cc/cc.c + cc/lex/lex_pp.c；口径不因搬迁漂移）；
+    # SPLIT-CC：L 段代码面按模块清单拼接（unity 实际包含的全部 cc/cg 连续片段；口径不因搬迁漂移）；
     # 账本源码指纹仍贴 cc/cc.c 本体（src_sha16），不把被包含模块混进单文件指纹。
-    _cc_lex = os.path.join(ROOT, "cc", "lex", "lex_pp.c")
+    _cc_mods = (os.path.join(ROOT, "cc", "lex", "lex_pp.c"),
+                os.path.join(ROOT, "cc", "cg", "trirv_isa.h"),
+                os.path.join(ROOT, "cc", "cg", "be_asm.c"),
+                os.path.join(ROOT, "cc", "cg", "be_obj.c"),
+                os.path.join(ROOT, "cc", "cg", "be_obj_write.c"))
     cc_text = cc_src_text
-    if os.path.isfile(_cc_lex):
-        with open(_cc_lex, encoding="utf-8") as fp:
-            cc_text += "\n" + fp.read()
+    for _p in _cc_mods:
+        if os.path.isfile(_p):
+            with open(_p, encoding="utf-8") as fp:
+                cc_text += "\n" + fp.read()
     cc_code = blank_directives(strip_c(cc_text))
     raw_lines = cc_text.split("\n")
     _line_eq = len(raw_lines) == len(cc_code.split("\n"))

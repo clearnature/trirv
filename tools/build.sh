@@ -21,7 +21,7 @@ PROFDATA="tmp/trirv_train.profdata"
 PROFTOOL=${PROFTOOL:-llvm-profdata}   # gcc 用户可改为: PROFTOOL=gcov 变体见文末
 
 echo "=== [0/5] 构建 C 编译器（默认编译后端，零 Python 依赖）==="
-$CC -std=gnu11 -O2 -I "$ROOT/cpp/c/port_host" -o trirv_cc "$ROOT/cc/cc.c" -lm
+$CC -std=gnu11 -O2 -I "$ROOT/cpp/c/port_host" -I "$ROOT/cc" -o trirv_cc "$ROOT/cc/cc.c" -lm
 echo "  trirv_cc 就绪"
 
 echo "=== [1/5] 生成 PGO 训练程序（覆盖 算术/乘除/访存/控制流）==="
