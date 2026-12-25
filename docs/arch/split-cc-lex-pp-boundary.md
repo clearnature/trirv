@@ -79,3 +79,18 @@
 
 不在本片重命名 `cpp/c`、不改 `cpp_ir_*`、不改 HIR 节点/私有编码/ABI；不重开 legacy C 文本路径；
 不将 `cpp_frontend_core.c` 纳入 `CORE_SOURCES`（另项评估）；不动 M4-1b `cc_host`/Tier 0–2。
+
+## 六、SPLIT-1b 实施预检阻塞（2026-12-25，未提交、已回滚）
+
+- 按本表试迁 `cc/cc.c:483-2041` → `cc/lex/lex_pp.c`（unity include；补 `-I cc` 到直接编译点；跨段
+  符号改 extern）：宿主构建、`diffid`、`w53_driver_*` 等可跑，自编译 stage1 sha 仍为 `064dc0ce…`。
+- **阻塞 1（硬门禁 `unsafe_block_lock`）**：`tests/unsafe_block_lock.py::strip_source` 先删字符串再删
+  字符字面量，遇到含引号的 char 字面量（`'\''`、`'"'` 等）会误开跨行字符串匹配并吞掉后续代码；原
+  `cc/cc.c` 把 lex/pp 与后续段放在同一文件，误匹配恰好遮住大量模式。迁出后扫描计数由
+  **30/164/136 = 330** 变为 **33/187/174 = 394**（未修扫描器口径）；用稳健去注释/去字符串口径实测
+  为 **35/198/175 = 408**，超过 `BASE-A2` 硬上限 **353** 与 `TOTAL_BASELINE=353`。**不能靠抬基线或
+  保留假遮蔽绕过**；需先裁决扫描器/基线口径（修扫描器并重定基线，或采用其他经批准口径）。
+- **阻塞 2（源码锚点）**：`cc_fparse_edge`（67/2）、`cc_float_guard`（51/53 通过）等按源文本/行号
+  锚定 lex 段的测试需随迁同步更新。
+- 处置：试验改动全部回滚，工作树保持 `bec9aff`（ctx 切片已提交）；SPLIT-1b 暂停待裁决。
+  `cc/lex/lex_pp.c` 未入库；`tools/clang_format_files.txt` / `SCAN_CC` / `CORE_SOURCES` 均未改。

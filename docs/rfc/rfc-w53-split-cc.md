@@ -2,7 +2,7 @@
 
 状态：**已批准（2026-12-25 用户「批准继续」）；SPLIT-1a 依赖盘点与 ctx 前置片已落
 （`docs/arch/split-cc-lex-pp-boundary.md`、`docs/arch/split-cc-ctx-slice.md`；`cc/cc.c` 22,507 行）；
-SPLIT-1b lex/pp 待实施** ｜ 提交：2026-12-25 ｜
+SPLIT-1b lex/pp 实施预检被 `unsafe_block_lock` 扫描器/BASE-A2 口径阻塞（见边界页 §六，试验已回滚、待裁决）** ｜ 提交：2026-12-25 ｜
 来源线：M5 / W5.3（`cc` 自举编译器） ｜
 相关：[架构蓝图 §2/§5](../arch/architecture-blueprint-2026-12-24.md)、
 [`w53-t14-trirv-cxx-splitcc.md`](../arch/w53-t14-trirv-cxx-splitcc.md) §二、
