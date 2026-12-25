@@ -52,6 +52,7 @@ CC_MODS = (os.path.join(ROOT, "cc", "lex", "lex_pp.c"),
            os.path.join(ROOT, "cc", "cg", "be_asm.c"),
            os.path.join(ROOT, "cc", "cg", "be_tvo.c"),
            os.path.join(ROOT, "cc", "cg", "be_obj.c"),
+           os.path.join(ROOT, "cc", "cg", "be_float.c"),
            os.path.join(ROOT, "cc", "cg", "be_obj_write.c"),
            os.path.join(ROOT, "cc", "cg", "be_shared.h"),
            os.path.join(ROOT, "cc", "cg", "be_cg_types.h"),
@@ -96,7 +97,7 @@ def body(s, name):
 def struct_checks(emit, cc_path, arena_path=None):
     base = os.path.dirname(cc_path)
     s = rd(cc_path).decode("utf-8")
-    for relp in ("lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_tvo.c", "cg/be_obj.c", "cg/be_obj_write.c", "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h", "cg/be_cg_state.c", "cg/be_cg_record_emit.c", "cg/be_cg_eval.c", "cg/be_cg_hir.c", "hir/hir_loader.h", "hir/hir_loader.c", "hir/hir_gen.c", "opt/opt_pass.c", "opt/peephole.c", "fe_c/fe_c.c"):
+    for relp in ("lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_tvo.c", "cg/be_obj.c", "cg/be_float.c", "cg/be_obj_write.c", "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h", "cg/be_cg_state.c", "cg/be_cg_record_emit.c", "cg/be_cg_eval.c", "cg/be_cg_hir.c", "hir/hir_loader.h", "hir/hir_loader.c", "hir/hir_gen.c", "opt/opt_pass.c", "opt/peephole.c", "fe_c/fe_c.c"):
         q = os.path.join(base, relp)
         if os.path.isfile(q):
             s += "\n" + rd(q).decode("utf-8")

@@ -2,7 +2,7 @@
 """G-FLOAT-PARSE 同构锁（B4.5-0′，DEF-FPARSE-01；2026-12-13 用户裁决：由「修补」升级为架构级重写）。
 
 被测：cc/declit.c——「十进制文本 → TF45 raw」的唯一实现，两处 #include（host/guest 同一份源码）：
-    cc/cc.c                    编译器的浮点字面量（trv_dec_to_tf45 薄封装）
+    cc/cg/be_float.c           编译器的浮点字面量（trv_dec_to_tf45 薄封装）
     libc-musl/musl/strtod.c  guest 的 strtod / atof
 判据：tests/_tf45_dec.py——精确有理数正确舍入（半升），只做数学、不看任何被测实现。
     此前三份 Fraction「oracle」是被测实现的转写，与实现同错（进位方向 x += 1、只取前 20 位有效数字）。
@@ -40,7 +40,8 @@ CC_SRC = os.environ.get("TRV_FPARSE_CC_SRC") or os.path.join(R, "cc/cc.c")
 CC_LEX_SRC = os.path.join(os.path.dirname(CC_SRC), "lex", "lex_pp.c")
 KERNEL = os.environ.get("TRV_FPARSE_KERNEL") or os.path.join(R, "cc/declit.c")
 LIBC_SRC = os.environ.get("TRV_FPARSE_LIBC") or os.path.join(R, "libc-musl/musl/strtod.c")
-INC_CC = "declit.c"                              # cc/cc.c 里那行 #include 的文件名
+INC_CC = "../declit.c"                           # cc/cg/be_float.c 里那行 #include 的文件名
+INC_CC_BASE = os.path.join(R, "cc", "cg")
 INC_LIBC = "../../cc/declit.c"                   # strtod.c 里那行 #include 的文件名
 BASE_LIBS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
              ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"]))     # 基础运行库单元（printf 等）
@@ -320,7 +321,7 @@ def audit(T):
     inc_cc, inc_lc = cc.count('#include "%s"' % INC_CC), lc.count('#include "%s"' % INC_LIBC)
     defs = kc.count("inttrv_declit(constchar*s,intlen,intallow_sep,TrvDlOut*out){")
     ext = defs == 1 and "staticinttrv_declit(" not in kc        # 外部链接：模块能被单独 -Werror 编译（实现标准锁 A 第 1 列）
-    same = (os.path.normpath(os.path.join(os.path.dirname(T.get("cc_path") or ""), INC_CC))
+    same = (os.path.normpath(os.path.join(INC_CC_BASE, INC_CC))
             == os.path.normpath(os.path.join(os.path.dirname(T.get("libc_path") or ""), INC_LIBC))
             == os.path.normpath(T.get("kernel_path") or ""))
     add("S5", "S5a host/guest 同一份源码：编译器与 libc 各 #include 一次内核，内核只有一处定义、入口是外部链接，两条 include 解析到同一个文件",
@@ -851,6 +852,8 @@ def mutation_selfcheck(T, C, d):
         return out if r.returncode == 0 and os.path.exists(out) else None
 
     txt = dict((key, rd(T[key + "_path"])) for key in ("cc", "kernel", "libc"))
+    txt["cc"] = _ccsrc.read_unity(CC_SRC)                  # SPLIT-CC：编译器侧按 unity 视图变异
+    cc_orig = txt["cc"]
     restore()
     sha_ref, cc_ref = build_host()
     if sha_ref is None:
@@ -863,6 +866,7 @@ def mutation_selfcheck(T, C, d):
             "S 红 %d 条；E 红 %s %s" % (sum(1 for _, _, ok, _ in audit(T) if not ok), " ".join(e_bad[:6]), err))]
     tie_lits = [t for c, t in C if c in ("贴平局", "平局·两侧", "进位邻域")]
     for M in MUTATIONS:
+        restore()                                          # 每条变异前重置闭包，避免上一条残留在别的文件
         key, text = M["file"], txt[M["file"]]
         miss = ["锚出现 %d 次：%r" % (text.count(old), old[:40]) for old, _ in M["subs"] if text.count(old) != 1]
         if miss:
@@ -872,11 +876,12 @@ def mutation_selfcheck(T, C, d):
         for old, new in M["subs"]:
             mut = mut.replace(old, new)
         audit_src = mut
-        if key == "cc" and os.path.isfile(CC_LEX_SRC):
-            audit_src += "\n" + rd(CC_LEX_SRC)
         s_red = set(sid[:2] for sid, _, ok, _ in audit(dict(T, **{key: audit_src})) if not ok)
-        with open(path(key), "w") as f:
-            f.write(mut)
+        if key == "cc":
+            _ccsrc.write_mutation(os.path.join(dd, "cc"), mut, entry=path("cc"), original=cc_orig)
+        else:
+            with open(path(key), "w") as f:
+                f.write(mut)
         if key == "libc":                                  # 比产物 .trvo：同一个编译器，只换 libc 源
             if strtod is None:
                 res.append((M["tag"], False, "原样 libc 单元编不出来，无从比较产物"))

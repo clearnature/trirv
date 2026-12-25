@@ -15,6 +15,7 @@ cc/cg/trirv_isa.h
 cc/cg/be_asm.c
 cc/cg/be_tvo.c
 cc/cg/be_obj.c
+cc/cg/be_float.c
 cc/cg/be_obj_write.c
 cc/cg/be_shared.h
 cc/cg/be_cg_types.h

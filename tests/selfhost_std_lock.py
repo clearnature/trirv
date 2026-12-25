@@ -1651,7 +1651,7 @@ int main(int argc, char **argv){
     for rel in ("cc.c", "type.c", "type.h", "arena.c", "arena.h",
                 "hir.c", "wide.h", "libc.c", "guest_math.c", "cc.py", "notes.md",
                 "ctx/trirv_ctx.c", "hir/pass_layout.c", "lex/lex_pp.c",
-                "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_tvo.c", "cg/be_obj.c", "cg/be_obj_write.c",
+                "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_tvo.c", "cg/be_obj.c", "cg/be_float.c", "cg/be_obj_write.c",
                 "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h",
                 "cg/be_cg_state.c", "cg/be_cg_record_emit.c", "cg/be_cg_eval.c", "cg/be_cg_hir.c", "cg/be_standalone.h",
                 "hir/hir_loader.h", "hir/hir_loader.c", "hir/hir_gen.c", "opt/opt_pass.c", "opt/peephole.c", "fe_c/fe_c.c",
@@ -1660,7 +1660,7 @@ int main(int argc, char **argv){
         os.makedirs(os.path.dirname(p), exist_ok=True)
         open(p, "w").close()
     must = {"arena.c", "arena.h", "hir.c", "wide.h", "ctx/trirv_ctx.c", "hir/pass_layout.c",
-            "lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_tvo.c", "cg/be_obj.c", "cg/be_obj_write.c",
+            "lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_tvo.c", "cg/be_obj.c", "cg/be_float.c", "cg/be_obj_write.c",
             "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h",
             "cg/be_cg_state.c", "cg/be_cg_record_emit.c", "cg/be_cg_eval.c", "cg/be_cg_hir.c", "cg/be_standalone.h",
             "hir/hir_loader.h", "hir/hir_loader.c", "hir/hir_gen.c", "opt/opt_pass.c", "opt/peephole.c", "fe_c/fe_c.c"}
@@ -1912,6 +1912,7 @@ int main(int argc, char **argv){
                 os.path.join(ROOT, "cc", "cg", "be_asm.c"),
                 os.path.join(ROOT, "cc", "cg", "be_tvo.c"),
                 os.path.join(ROOT, "cc", "cg", "be_obj.c"),
+                os.path.join(ROOT, "cc", "cg", "be_float.c"),
                 os.path.join(ROOT, "cc", "cg", "be_obj_write.c"),
                 os.path.join(ROOT, "cc", "cg", "be_shared.h"),
                 os.path.join(ROOT, "cc", "cg", "be_cg_types.h"),

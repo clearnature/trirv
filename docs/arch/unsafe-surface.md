@@ -16,7 +16,7 @@
    锚点符号在文件中出现、总行数不超过基线（只减不增）。
 
 范围为编译器实现源码（不含 guest 运行库 `cc/libc.c` / `cc/musl.c`、不含测试、不含 `cpp/src` Python 归档）：
-`cc/cc.c`、`cc/type.c`、`cc/hir.c`、`cc/arena.c`、`cc/declit.c`、`cc/ctx.c`、`cc/lex/lex_pp.c`、`cc/cg/trirv_isa.h`、`cc/cg/be_asm.c`、`cc/cg/be_tvo.c`、`cc/cg/be_obj.c`、`cc/cg/be_obj_write.c`、`cc/cg/be_shared.h`、`cc/cg/be_cg_types.h`、`cc/cg/be_link_types.h`、`cc/cg/be_cg_state.c`、`cc/cg/be_cg_record_emit.c`、`cc/cg/be_cg_eval.c`、`cc/cg/be_cg_hir.c`、`cc/cg/be_standalone.h`、`cc/hir/hir_loader.h`、`cc/hir/hir_loader.c`、`cc/hir/hir_gen.c`、`cc/opt/opt_pass.c`、`cc/opt/peephole.c`、`cc/fe_c/fe_c.c`、`cpp/c/*.c`（当前 **62** 个扫描文件；2c-0 已删除 `be_asm_obj_view.h`，四共享头为真实单一声明源，standalone 头无模式行；2c-1 纳入 `be_cg_state.c`，2c-2 纳入 `be_cg_record_emit.c`，2c-3 纳入 `be_cg_eval.c`，2c-4 纳入 `be_cg_hir.c`，SPLIT-3 纳入 `hir_loader.{h,c}`、`opt_pass.c`、`peephole.c`）。
+`cc/cc.c`、`cc/type.c`、`cc/hir.c`、`cc/arena.c`、`cc/declit.c`、`cc/ctx.c`、`cc/lex/lex_pp.c`、`cc/cg/trirv_isa.h`、`cc/cg/be_asm.c`、`cc/cg/be_tvo.c`、`cc/cg/be_obj.c`、`cc/cg/be_float.c`、`cc/cg/be_obj_write.c`、`cc/cg/be_shared.h`、`cc/cg/be_cg_types.h`、`cc/cg/be_link_types.h`、`cc/cg/be_cg_state.c`、`cc/cg/be_cg_record_emit.c`、`cc/cg/be_cg_eval.c`、`cc/cg/be_cg_hir.c`、`cc/cg/be_standalone.h`、`cc/hir/hir_loader.h`、`cc/hir/hir_loader.c`、`cc/hir/hir_gen.c`、`cc/opt/opt_pass.c`、`cc/opt/peephole.c`、`cc/fe_c/fe_c.c`、`cpp/c/*.c`（当前 **63** 个扫描文件；2c-0 已删除 `be_asm_obj_view.h`，四共享头为真实单一声明源，standalone 头无模式行；2c-1 纳入 `be_cg_state.c`，2c-2 纳入 `be_cg_record_emit.c`，2c-3 纳入 `be_cg_eval.c`，2c-4 纳入 `be_cg_hir.c`，SPLIT-3 纳入 `hir_loader.{h,c}`、`opt_pass.c`、`peephole.c`）。
 
 **这不是「缺陷清单」**（缺陷见 [`silent-miscompile-catalog.md`](silent-miscompile-catalog.md)）；下列模式是 C 编译器实现
 不可避免的底层面，登记与只减不增锁用于防止面继续扩大、并给后续安全改写提供基线。**不把「有 unsafe 面」说成
@@ -76,6 +76,7 @@ SPLIT-3 将 HIR 装载器与 opt 空链/peephole 迁至 `cc/hir/hir_loader.{h,c}
 SPLIT-4 将 C 前端段迁至 `cc/fe_c/fe_c.c` 后扫描面 **60 文件**；
 SPLIT-5 5-1 将 HIR 生成段迁至 `cc/hir/hir_gen.c` 后扫描面 **61 文件**；
 SPLIT-5 5-2 将 TVO/defer 段迁至 `cc/cg/be_tvo.c` 后扫描面 **62 文件**；
+SPLIT-5 5-3 将浮点/declit 薄封装段迁至 `cc/cg/be_float.c` 后扫描面 **63 文件**；
 同一 `(category, normalized_line, count)` 362 行清单与迁前 diff=0、总数仍 **35/198/175=408**。
 
 ## 三、已登记 unsafe 块（allowlist，基线 12 行；只减不增）
