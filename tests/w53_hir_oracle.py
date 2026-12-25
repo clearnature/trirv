@@ -2,7 +2,7 @@
 """W5.3/S1.6 B2-b：HIR-only oracle 改绑过渡锁（不经过模式 0 / C 文本路径）。
 
 判据：只用 tricpp 默认模式（TRV_CPP_IR 未设，写 .hir）→ trirv_cc --hir（写 .trv），
-全部 348 条冻结 golden（tests/golden/cpp_ir_dual_sha.json：C 1 + M 47 + S 12 + Y 288）的
+全部 348 条冻结 golden（tests/golden/cpp_hir_only_sha.json：C 1 + M 47 + S 12 + Y 288；G3 Step 1 独立冻结面，不再随 cpp_ir_dual_sha.json 改动）的
 产物 SHA-256 / 退出码 / 输入源 SHA 必须逐条相等；全程不设 TRV_CPP_IR=0、不写 .c。
 这是 legacy cfront 退场前把 oracle 从「两轨相同」改绑到「mode1 冻结 golden」的过渡锁定：
 即使模式 0 文本路径将来删除，本套件仍能独立校验 C++ 前端 HIR 直出。
@@ -22,7 +22,7 @@ import cpp_ir_dual as D
 
 ROOT = _bootstrap._R
 CPP_DIR = os.path.join("cpp", "tests")
-GOLDEN = os.path.join(ROOT, "tests", "golden", "cpp_ir_dual_sha.json")
+GOLDEN = os.path.join(ROOT, "tests", "golden", "cpp_hir_only_sha.json")
 
 
 def run(cmd, env=None, timeout=180):
@@ -85,7 +85,7 @@ def main():
         libs_ok = False
         check("运行库 .trvo 构建（libc / musl / port_rt）", False, ex)
 
-    G = Golden("cpp_ir_dual_sha.json")
+    G = Golden("cpp_hir_only_sha.json")
     seen = {"C": 0, "M": 0, "S": 0, "Y": 0}
     bad = []
     for key in sorted(keys):
