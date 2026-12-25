@@ -59,6 +59,7 @@ while not os.path.isfile(os.path.join(_ROOT, "tests", "_bootstrap.py")):
 sys.path.insert(0, os.path.join(_ROOT, "tests"))
 import _bootstrap  # noqa: E402
 from _build_cache import HOSTCC, HOST_STDCKDINT_INC, unity_deps  # noqa: E402
+from _g3_legacy import is_legacy_lower  # noqa: E402
 
 ROOT = _bootstrap._R
 SCRATCH = _bootstrap.project_tmp("hir_fallback_survey")
@@ -724,7 +725,7 @@ def sweep_sets():
         ("tests/corpus", sorted(glob.glob(os.path.join(ROOT, "tests/corpus/**/*.c"), recursive=True)), PINC),
         ("tests/matrix", sorted(glob.glob(os.path.join(ROOT, "tests/matrix/*.c"))), ["-I", "cpp/c/port"]),
         ("cc/*.c", sorted(glob.glob(os.path.join(ROOT, "cc/*.c"))), PINC),
-        ("cpp/c/*.c", sorted(glob.glob(os.path.join(ROOT, "cpp/c/*.c"))), PINC + ["-I", "cpp/c"]),
+        ("cpp/c/*.c", sorted(f for f in glob.glob(os.path.join(ROOT, "cpp/c/*.c")) if not is_legacy_lower(f)), PINC + ["-I", "cpp/c"]),
     ]
 
 
