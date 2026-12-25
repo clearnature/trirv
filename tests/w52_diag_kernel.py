@@ -27,6 +27,8 @@ LEXH = os.path.join(ROOT, "cpp", "c", "cpp_lexer.h")
 PAR = os.path.join(ROOT, "cpp", "c", "cpp_parser.c")
 SEM = os.path.join(ROOT, "cpp", "c", "cpp_sema_build.c")
 DRV = os.path.join(ROOT, "cpp", "c", "tricpp.c")
+CTX_H = os.path.join(ROOT, "cc", "ctx.h")
+CTX_C = os.path.join(ROOT, "cc", "ctx.c")
 
 DRIVER = r'''#include "diag_kernel.h"
 #include <stdio.h>
@@ -67,7 +69,7 @@ def source_problems(hdr, cc, lex, lexh, par, sem, drv):
         ('#include "diag_kernel.h"', "cc.c 未 include 诊断内核"),
         ("DiagState diag;", "CompileCtx 未使用 DiagState"),
         ("diag_init(&CX.diag,DIAG_CAP_DEFAULT)", "cx_init 未初始化 DiagState"),
-        ("diag_emitv(&CX.diag,DIAG_SEVERITY_ERROR,DIAG_CODE_GENERIC,fmt,ap)", "cx_errorf 未走共享输出"),
+        ("diag_emitv(&CX.diag, DIAG_SEVERITY_ERROR, DIAG_CODE_GENERIC, fmt, ap)", "cx_errorf 未走共享输出"),
         ("diag_limit_hit(&CX.diag)", "cx_errorf 未走共享上限判定"),
     ):
         if needle not in cc:
@@ -122,7 +124,8 @@ def main():
             print("FAIL " + tag + (("  " + str(detail)[-400:]) if detail else ""))
 
     hdr = open(HDR, encoding="utf-8").read()
-    cc = open(CC, encoding="utf-8").read()
+    # SPLIT-CC ctx 前置片：CompileCtx/cx_errorf 在 cc/ctx.{h,c}；cc 锚点按模块清单拼接
+    cc = "\n".join(open(p, encoding="utf-8").read() for p in (CC, CTX_H, CTX_C) if os.path.isfile(p))
     lex = open(LEX, encoding="utf-8").read()
     lexh = open(LEXH, encoding="utf-8").read()
     par = open(PAR, encoding="utf-8").read()
@@ -157,7 +160,7 @@ def main():
           "default=%r col=%r" % (r0.stderr[-160:], r1.stderr[-160:]))
 
     if "--red" in sys.argv:
-        m1 = cc.replace("diag_emitv(&CX.diag,DIAG_SEVERITY_ERROR,DIAG_CODE_GENERIC,fmt,ap);",
+        m1 = cc.replace("diag_emitv(&CX.diag, DIAG_SEVERITY_ERROR, DIAG_CODE_GENERIC, fmt, ap);",
                         "(void)ap;", 1)
         p1 = source_problems(hdr, m1, lex, lexh, par, sem, drv)
         check("R 删 cx_errorf 共享输出调用必被报出", any("cx_errorf" in x for x in p1), p1)

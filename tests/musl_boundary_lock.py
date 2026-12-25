@@ -65,12 +65,12 @@ def check(name, ok, detail=""):
 
 
 def strip_c_literals(src):
-    """去注释、字符串、字符字面量；保留标识符与代码结构。"""
-    t = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
-    t = re.sub(r"//[^\n]*", "", t)
-    t = re.sub(r'"(?:\\.|[^"\\])*"', '""', t)
-    t = re.sub(r"'(?:\\.|[^'\\])*'", "''", t)
-    return t
+    """去注释、字符串、字符字面量；复用 unsafe_block_lock 的单遍 C 词法器。
+
+    旧版正则顺序先删注释/字符串、再删字符字面量，会被字面量内的 `/*`、`//` 或字符字面量
+    引号打乱配对（与 unsafe_block_lock 旧 strip_source 同源缺陷，2026-12-25 对账一并修）。"""
+    from unsafe_block_lock import strip_source
+    return strip_source(src)
 
 
 def audit_core_map(sources):

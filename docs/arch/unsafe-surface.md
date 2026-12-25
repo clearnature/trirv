@@ -1,6 +1,6 @@
 # 编译器源码 unsafe 面清单（BASE-A2）
 
-状态：**BASE-A2 只读登记（2026-12-22；纯文档 + 只减不增统计锁，0 碰 `cc/cc.c`、不改堆）** ｜ 来源：[`workstreams.md`](workstreams.md) BASE 线、ADR-59  ｜ 锁：`tests/unsafe_block_lock.py`
+状态：**BASE-A2 登记（2026-12-22 初版；2026-12-25 v2 扫描器重锚）** ｜ 来源：[`workstreams.md`](workstreams.md) BASE 线、ADR-59 ｜ 锁：`tests/unsafe_block_lock.py`
 
 > **2026-12-22 用户裁决：批准暂行口径** —— 本页是「现有 unsafe 面的统计 + 只减不增锁」，**不是引入 unsafe 块语法**；
 > TSP-1 的 `unsafe` 块语法属于 M5，别混淆。
@@ -16,7 +16,7 @@
    锚点符号在文件中出现、总行数不超过基线（只减不增）。
 
 范围为编译器实现源码（不含 guest 运行库 `cc/libc.c` / `cc/musl.c`、不含测试、不含 `cpp/src` Python 归档）：
-`cc/cc.c`、`cc/type.c`、`cc/hir.c`、`cc/arena.c`、`cc/declit.c`、`cpp/c/*.c`（当前 52 个文件）。
+`cc/cc.c`、`cc/type.c`、`cc/hir.c`、`cc/arena.c`、`cc/declit.c`、`cc/ctx.c`、`cpp/c/*.c`（当前 42 个扫描文件）。
 
 **这不是「缺陷清单」**（缺陷见 [`silent-miscompile-catalog.md`](silent-miscompile-catalog.md)）；下列模式是 C 编译器实现
 不可避免的底层面，登记与只减不增锁用于防止面继续扩大、并给后续安全改写提供基线。**不把「有 unsafe 面」说成
@@ -45,6 +45,25 @@
 扫描面先去掉 `/*...*/`、`//` 注释以及字符串/字符字面量（字面量内不算源码调用）。行号会漂移，故锁只锁
 **计数与锚点符号**，不锁行号；`--red` 自证对三类各注入一个假源码片段，必须报出。
 
+### 2.1 v2 基线（2026-12-25，单遍 C 词法状态机；**当前锁口径**）
+
+**旧扫描器缺陷留痕**：旧 `strip_source` 先删字符串再删字符字面量，遇到 `'\''`/`'"'` 等会把后续代码误吞；
+`c0e7561` 的 353 与旧表是 `legacy_strip_source` 遮蔽下的历史前基线（不涂改）。2026-12-25 SPLIT-CC
+阻塞修复将 `strip_source` 换成单遍 C 词法状态机（行续行 / `//` / `/* */` / 字符串 / 字符字面量，等长空白保留行号），
+在未迁快照 `5fe9dfe` 实测新口径：
+
+| 模式类 | v2 基线计数 | 相对旧 330 差 | P 级 |
+|---|---:|---:|---|
+| `unbounded_strfmt` | **35** | +5 | P0 |
+| `fixed_char_buf` | **198** | +34 | P1 |
+| `raw_ptr_cast` | **175** | +39 | P2 |
+| **合计** | **408** | **+78** | — |
+
+分文件（v2，实测）：`cc/cc.c` 19/152/122（=293）、`cc/type.c` 9/1/9（=19）、`cc/hir.c` 0/0/2、
+`cc/arena.c` 0/0/4、`cc/declit.c` 0/0/0、`cc/ctx.c` 0/0/0、`cpp/c/*.c` 7/45/38（=90）；合计 35/198/175=408。
+新增 78 处均为 `legacy_strip_source` 误匹配遮盖的历史存量（非 SPLIT-1b 新债），逐处见
+[`../tech-debt/base-a2-v2-exposure.md`](../tech-debt/base-a2-v2-exposure.md)。
+
 ## 三、已登记 unsafe 块（allowlist，基线 12 行；只减不增）
 
 | ID | 文件 | 锚点符号 | 状态 | 说明 |
@@ -68,7 +87,8 @@
 
 ## 四、维护规则
 
-1. **只减不增**：`tests/unsafe_block_lock.py` 的 `BASELINE` 与上表基线逐项相等；任何计数上升即红。
+1. **零余量棘轮（2026-12-25 v2）**：`tests/unsafe_block_lock.py` 的 `BASELINE` 与上表 v2 基线逐项、合计均**严格相等**；
+   任何上升或下降未同批重锚都红（不保留余量）。
 2. **只减时的更新**：消除一个模式类调用/缓冲/强转就同步把对应基线下调（同笔提交），可加 `--red` 自证仍能抓增量。
 3. **新增允许项**：不得靠调高基线绕过；走 RFC/用户裁决，先登记本表与理由。
 4. **不替代其他锁**：定长表生命周期锁、覆盖率锁、静默错编清单、ASan/UBSan 与 `diffid` 各自职责不变；本锁 0 碰 `cc.c`

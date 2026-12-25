@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""BASE-A2 编译器源码 unsafe 面只减不增锁（0 碰 cc.c、0 碰堆）。
+"""BASE-A2 编译器源码 unsafe 面棘轮锁（0 碰 cc.c、0 碰堆）。
 
-口径：docs/arch/unsafe-surface.md。
-  1) 模式类计数（去注释/字符串后）：unbounded_strfmt / fixed_char_buf / raw_ptr_cast 各自及合计不得超过基线；
+口径：docs/arch/unsafe-surface.md；v2 单遍 C 词法扫描器（2026-12-25 SPLIT-CC 阻塞修复）：
+  1) 模式类计数（去注释/字符串/字符字面量后）：unbounded_strfmt / fixed_char_buf / raw_ptr_cast
+     各自与合计必须严格等于核实后的 v2 基线（零余量；增减都要同批重锚）；
   2) allowlist 块表：从 unsafe-surface.md 的「已登记 unsafe 块」表解析，行数 <= MAX_BLOCKS，
      每行文件存在且锚点符号在文件中出现，ID 不重复。
 
---red 自证：对三类模式各注入一个假片段、并验证缺锚点检测能报红。
+--red 自证：对三类模式各注入一个假片段、缺锚点检测、词法边界（引号/注释/续行）与 +1 棘轮变红。
 """
 import os
 import re
@@ -19,13 +20,16 @@ DOC = os.path.join(ROOT, "docs", "arch", "unsafe-surface.md")
 SCAN_CC = ["cc/cc.c", "cc/type.c", "cc/hir.c", "cc/arena.c", "cc/declit.c", "cc/ctx.c"]
 SCAN_CPP_GLOB = "cpp/c"
 
+# v2 基线（零余量，实测 35/198/175=408；旧 353=31/182/140 是 legacy_strip_source 误匹配遮蔽前的历史基线，
+# 双口径留痕见 docs/tech-debt/base-a2-v2-exposure.md 与 docs/arch/unsafe-surface.md）。
 BASELINE = {
-    "unbounded_strfmt": 31,
-    "fixed_char_buf": 182,
-    "raw_ptr_cast": 140,
+    "unbounded_strfmt": 35,
+    "fixed_char_buf": 198,
+    "raw_ptr_cast": 175,
 }
 TOTAL_BASELINE = sum(BASELINE.values())
 MAX_BLOCKS = 12
+CATS = ("unbounded_strfmt", "fixed_char_buf", "raw_ptr_cast")
 
 PATTERNS = {
     "unbounded_strfmt": re.compile(r"\b(?:strcpy|strcat|sprintf|vsprintf|sscanf|fscanf)\s*\("),
@@ -34,12 +38,113 @@ PATTERNS = {
 }
 
 
+def _is_char_prefix(text, i):
+    """i 指向单引号；若紧邻的前缀是 L/u/U/u8 且前面不是标识符字符，则它是字符字面量而非数字分隔符。"""
+    j = i - 1
+    while j >= 0 and (text[j].isalnum() or text[j] == "_"):
+        j -= 1
+    pref = text[j + 1:i]
+    return pref in ("L", "u", "U", "u8")
+
+
 def strip_source(text):
-    text = re.sub(r"/\*.*?\*/", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
-    text = re.sub(r"//[^\n]*", "", text)
-    text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
-    text = re.sub(r"'(?:\\.|[^'\\])*'", "''", text)
-    return text
+    """单遍 C 词法状态机：行续行 / // / * */ / 字符串 / 字符字面量（含转义）；输出等长空白，行号不变。"""
+    out = []
+    i = 0
+    n = len(text)
+    state = "code"
+    while i < n:
+        c = text[i]
+        # C 物理行续行先于注释/字面量拼接；保留换行以维持行号。
+        if c == "\\" and i + 1 < n and text[i + 1] == "\n":
+            out.append(" ")
+            out.append("\n")
+            i += 2
+            continue
+        if c == "\\" and i + 2 < n and text[i + 1] == "\r" and text[i + 2] == "\n":
+            out.append(" ")
+            out.append("\r")
+            out.append("\n")
+            i += 3
+            continue
+        d = text[i + 1] if i + 1 < n else ""
+        if state == "code":
+            if c == "/" and d == "/":
+                state = "line"
+                out.append("  ")
+                i += 2
+                continue
+            if c == "/" and d == "*":
+                state = "block"
+                out.append("  ")
+                i += 2
+                continue
+            if c == '"':
+                state = "str"
+                out.append(" ")
+                i += 1
+                continue
+            if c == "'":
+                if i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_") and not _is_char_prefix(text, i):
+                    out.append(c)
+                    i += 1
+                    continue
+                state = "chr"
+                out.append(" ")
+                i += 1
+                continue
+            out.append(c)
+            i += 1
+            continue
+        if state == "line":
+            if c == "\n":
+                state = "code"
+                out.append("\n")
+            else:
+                out.append(" ")
+            i += 1
+            continue
+        if state == "block":
+            if c == "*" and d == "/":
+                state = "code"
+                out.append("  ")
+                i += 2
+                continue
+            out.append("\n" if c == "\n" else " ")
+            i += 1
+            continue
+        # str / chr：转义吞下一个字符（含引号/反斜杠）；字面量内换行原样保留行号。
+        if c == "\\" and i + 1 < n:
+            out.append("  ")
+            i += 2
+            continue
+        if (state == "str" and c == '"') or (state == "chr" and c == "'"):
+            state = "code"
+            out.append(" ")
+            i += 1
+            continue
+        out.append("\n" if c == "\n" else " ")
+        i += 1
+    return "".join(out)
+
+
+def baseline_violations(totals, baseline=None, total_base=None):
+    """零余量棘轮：分项与合计都必须严格等于基线；增减均报（增减要同批重锚，不许留余量）。"""
+    base = BASELINE if baseline is None else baseline
+    tb = TOTAL_BASELINE if total_base is None else total_base
+    bad = []
+    for k in CATS:
+        got = totals[k]
+        if got > base[k]:
+            bad.append("%s 超基线 %d（实测 %d）" % (k, base[k], got))
+        elif got < base[k]:
+            bad.append("%s 低于基线 %d（实测 %d）：请同批下调基线（零余量）" % (k, base[k], got))
+    s = sum(totals.values())
+    if s > tb:
+        bad.append("合计超基线 %d（实测 %d）" % (tb, s))
+    elif s < tb:
+        bad.append("合计低于基线 %d（实测 %d）：请同批下调基线" % (tb, s))
+    return bad
 
 
 def scan_text(text):
@@ -98,11 +203,11 @@ def main():
         print(("PASS " if cond else "FAIL ") + tag + (("  " + str(detail)[:300]) if detail and not cond else ""))
 
     totals, nfiles = scan_files()
-    for k in ("unbounded_strfmt", "fixed_char_buf", "raw_ptr_cast"):
-        check("A 模式类 %s <= 基线 %d（实测 %d）" % (k, BASELINE[k], totals[k]),
-              totals[k] <= BASELINE[k], totals)
-    check("A 模式类合计 <= 基线 %d（实测 %d）" % (TOTAL_BASELINE, sum(totals.values())),
-          sum(totals.values()) <= TOTAL_BASELINE, totals)
+    for k in CATS:
+        check("A v2 模式类 %s == 基线 %d（实测 %d，零余量）" % (k, BASELINE[k], totals[k]),
+              totals[k] == BASELINE[k], totals)
+    check("A v2 模式类合计 == 基线 %d（实测 %d，零余量）" % (TOTAL_BASELINE, sum(totals.values())),
+          sum(totals.values()) == TOTAL_BASELINE, totals)
     # T1.4 删除 12 个 legacy cpp_lower_*.c 后扫描面 = cc 五单元 + 36 个 cpp/c/*.c = 41 文件；
     # SPLIT-CC Spl-1 把 cc/ctx.c 纳入 = 42 文件（cc 六单元 + 36 cpp/c）。
     check("A 扫描面覆盖 cc 六单元 + cpp/c/*.c（%d 文件）" % nfiles, nfiles >= 42, nfiles)
@@ -123,6 +228,28 @@ def main():
         check("C 红自证：注入 unbounded_strfmt/fixed_char_buf/raw_ptr_cast 三类必被数出",
               all(dc[k] >= 1 for k in PATTERNS), dc)
         check("C 红自证：缺锚点符号必被判不存在", not anchor_exists("cc/cc.c", "__unsafe_block_not_a_symbol__"))
+        # 单遍词法边界：引号/转义/注释内含定界符/行续行都不能吞掉其后的真实命中。
+        lex_cases = [
+            ("双引号字符字面量", "char q='\"'; strcpy(a,b); char buf[8]; (Node*)p;\n"),
+            ("单引号字符字面量", "char q='\\''; strcpy(a,b); char buf[8]; (Node*)p;\n"),
+            ("反斜杠字符字面量", "char q='\\\\'; strcpy(a,b); char buf[8]; (Node*)p;\n"),
+            ("字符串内块注释符", 'char *s="/* x */"; strcpy(a,b); char buf[8]; (Node*)p;\n'),
+            ("字符串内行注释符", 'char *s="// x"; strcpy(a,b); char buf[8]; (Node*)p;\n'),
+            ("块注释内引号", '/* " \' */ strcpy(a,b); char buf[8]; (Node*)p;\n'),
+            ("行注释内引号", '// " \'\nstrcpy(a,b); char buf[8]; (Node*)p;\n'),
+            ("续行尾反斜杠后引号", 'char *s="a\\\nb"; strcpy(a,b); char buf[8]; (Node*)p;\n'),
+        ]
+        for tag, snip in lex_cases:
+            got = scan_text(snip)
+            check("C 词法边界红自证：%s 之后三类命中仍保留" % tag,
+                  all(got[k] >= 1 for k in PATTERNS), got)
+        plus = dict(totals)
+        plus["unbounded_strfmt"] += 1
+        check("C 零余量棘轮能红：unbounded_strfmt +1 必报", bool(baseline_violations(plus)), plus)
+        minus = dict(totals)
+        minus["fixed_char_buf"] -= 1
+        check("C 零余量棘轮能红：固定基线下调不重锚也必报", bool(baseline_violations(minus)), minus)
+        check("C 零余量棘轮能绿：当前实测零违规", not baseline_violations(totals), totals)
 
     print("UNSAFE_BLOCK_LOCK %d PASS / %d FAIL（模式类 %s，合计 %d/%d）"
           % (ok, bad, totals, sum(totals.values()), TOTAL_BASELINE))
