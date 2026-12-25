@@ -1,6 +1,6 @@
 # S0 后组 A/B 只读分析与 W5.3 前置设计（2026-12-25）
 
-状态：**组 A/B 只读分析与前置设计归档（2026-12-25）**；归档时未改 `cc/cc.c` 或任何仓库源码（S1.0 起按用户拍板执行）。S0 已完成：全量 308/308 PASS（1562.5s，日志 `tmp/push-full-20261225-053036.log`），`origin/cpp-frontend=e5723b4`。**S1 执行结果**：S1.0–S1.6 已本地提交 `ee02d7b..d06d8f3`（7 笔，未推送）；S1.7 定向核验完成，收口页见 [`w53-closeout.md`](w53-closeout.md)。探针日志与 scratch 产物在 `tmp/w52_probe/`。用户已拍板 4 项：A3 立即修（仅迁 1 条快照 + `cpp_ir_expr.c` ≤20 行能补则补否则诚实拒收）；B1 硬上限 182/353 不动、实际压到 ≤165、S1.7 再评估下调 BASELINE；B3 宿主先行（P0 门面→P1 in-process）、guest 维持双镜像流式后实测 ≤33% 再合；B2 先抽助手→双轨验证→改绑 oracle→删 cfront、打恢复 tag、保留薄 `tricpp` 别名。
+状态：**组 A/B 只读分析与前置设计归档（2026-12-25）**；归档时未改 `cc/cc.c` 或任何仓库源码（S1.0 起按用户拍板执行）。S0 已完成：全量 308/308 PASS（1562.5s，日志 `tmp/push-full-20261225-053036.log`），`origin/cpp-frontend=e5723b4`。**S1 执行结果**：S1.0–S1.7 已提交并推送（`ee02d7b..5233721`，8 笔；全量 312/0、1576.1s），收口页见 [`w53-closeout.md`](w53-closeout.md)。探针日志与 scratch 产物在 `tmp/w52_probe/`。用户已拍板 4 项：A3 立即修（仅迁 1 条快照 + `cpp_ir_expr.c` ≤20 行能补则补否则诚实拒收）；B1 硬上限 182/353 不动、实际压到 ≤165、S1.7 再评估下调 BASELINE；B3 宿主先行（P0 门面→P1 in-process）、guest 维持双镜像流式后实测 ≤33% 再合；B2 先抽助手→双轨验证→改绑 oracle→删 cfront、打恢复 tag、保留薄 `tricpp` 别名。
 
 ## A1 postasm 碎片剖面（只读探针）
 

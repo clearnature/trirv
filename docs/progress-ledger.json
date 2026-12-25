@@ -7584,7 +7584,38 @@
    },
    "heap_peak_tryte": 14296383,
    "heap_note": "S1.7 实测 selfhost_heap 17/0：峰值 14,296,383 / 50,266,112 = 28.441%（rc=0；解析完成 14,236,497 → 编译峰值 14,296,383；余量 35,969,729 tryte；33% 硬停未触发）。定向：fast 289/0 413.5s；unsafe_block_lock 31/0、--red 33/0（fixed_char_buf 165/182、unbounded 30/31、raw_ptr_cast 138/140、合计 333/353）；selfhost_std_lock 219/0；hir_dual 765/0；cpp_ir_dual 2438/0（golden 348 条全匹配）；w53_hir_oracle 8/0（HIR-only 348 条）；w53_shift_assign 11/0；w53_driver_p0 15/0、w53_driver_p1 12/0；diffid 成立 rc=0（输入 54、基线接受 53 拒 declit_whitebox.c、对象相同 53/不同 0、链接 4/4 相同 0 不同、ASan/UBSan 0；自编译输入 1,285,803 B sha256 944c5840dc4d2f30…）；selfhost_l3 固定点 PASS rc=0（stage1/stage2 电池 29/0×2、stage2≡stage1、probe oracle 23/0；hermetic 默认关未跑）；C2 毒化关 63,415,154,160 步 / 开 63,834,174,470 步（delta +419,020,310 / +0.661% / 1.00661× ≤1.25；70e9 帽内余 6,165,825,530；两遍产物逐字节相同；W4.1d Phase Arena 26/0）。",
-   "decision": "S1.7 W5.3 收口（本地未推送）：S1.0–S1.6 七笔 ee02d7b..d06d8f3 + 本 docs 回填；origin/cpp-frontend 仍 e5723b4。A3 唯一快照变更 shift-assign 已迁移；B1 实际 fixed_char_buf 165/182 → 评估后保持 BASELINE 182/353 不下调（实际 333/353，是否最终收紧留用户专项裁决）；B2 抽出 32+3 助手至 cpp_frontend_core.c（921 行）、HIR-only oracle 348 条改绑锁、宿主 tricpp 退为 unified 薄别名；cfront 12 文件（2,514 行）因 mode0/--text/selftest 门禁与工具依赖按允许条款保留，删除挂起并在 docs/arch/w53-closeout.md 列明；B3 宿主 P0/P1 in-process 合流保持、guest 双镜像按 ≤33% 决策延后；6 条硬熔断线均未触发；未改 cc/hir.h、cc/hir.c、未增 HIR 节点；不宣称全量门禁通过或已推送，停 git push 前待批准。"
+   "decision": "S1.7 W5.3 收口（本地未推送）：S1.0–S1.6 七笔 ee02d7b..d06d8f3 + 本 docs 回填；origin/cpp-frontend 仍 e5723b4。A3 唯一快照变更 shift-assign 已迁移；B1 实际 fixed_char_buf 165/182 → 评估后保持 BASELINE 182/353 不下调（实际 333/353，是否最终收紧留用户专项裁决）；B2 抽出 32+3 助手至 cpp_frontend_core.c（921 行）、HIR-only oracle 348 条改绑锁、宿主 tricpp 退为 unified 薄别名；cfront 12 文件（2,514 行）因 mode0/--text/selftest 门禁与工具依赖按允许条款保留，删除挂起并在 docs/arch/w53-closeout.md 列明；B3 宿主 P0/P1 in-process 合流保持、guest 双镜像按 ≤33% 决策延后；6 条硬熔断线均未触发；未改 cc/hir.h、cc/hir.c、未增 HIR 节点；推送后已通过唯一一次全量（312/0、1576.1s，日志 tmp/push-full-20261225-093158.log）并推 origin/cpp-frontend=5233721；本回填 docs-only plain push；D2 补记见 docs/arch/w53-closeout.md §七。"
+  ,
+   "full_gate": {
+    "when": "2026-12-25 09:31:58+08:00",
+    "suites": 312,
+    "pass": 312,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 1576.1,
+    "log": "tmp/push-full-20261225-093158.log",
+    "summary": "合计 312 套，用时 1576.1s：PASS 312，FAIL 0，XFAIL 0，XPASS 0，TIMEOUT 0，MISS 0",
+    "heavy": {
+     "cc_deep_heavy": "261.93s",
+     "selfhost_heap": "537.43s (17/0, peak 14,296,383=28.441%)",
+     "selfhost_l3": "562.45s",
+     "w41_streaming_memory": "496.97s",
+     "w41d_phase_arena": "80.15s (default 23/0)",
+     "cpp_strict_oracle": "126.77s",
+     "hir_general_c": "112.89s"
+    }
+   },
+   "push": {
+    "remote": "origin/cpp-frontend",
+    "from": "e5723b4",
+    "to": "5233721",
+    "commits": 8,
+    "note": "TRV_GATE_FULL=1 git push origin cpp-frontend pre-push 全量通过后推 ee02d7b..5233721；本回填为独立 docs-only plain push"
+   },
+   "d2_note": "S1.2 shift-assign：cpp_ir_expr.c 补 << >> → SHL/SHR lowering，cpp_ir_gate.c g_self_update 放行局部变量语句位置 += -= *= /= %= <<= >>=；值位置 (x >>= 1) 诚实拒收（非零+无 .hir）；w53_shift_assign 两轨 .trv 逐字节相同、VM exit=6。diffid 输入 53→54：新增输入为 cpp/c/cpp_frontend_core.c（基线接受 52→53；declit_whitebox.c 为既有唯一拒收，非新增）；selfhost_std_lock 219/0 的 CORE_SOURCES 只扫 cc/ 自举核心，不含 cpp_frontend_core.c（非漏加；如需纳入 C++ 前端须另立扫描范围扩展）。cpp_lower_*.c 12 文件/2,514 行逐文件阻塞见 closeout §7.3（全部 12 个由 mode0/--text/lower_tu_run 阻塞，另 hir_agginit.py 显式引用 eh_stmt/stmt/switch 三文件；cpp_selftest 仅引用 cpp_frontend_core.c 共享助手）。"
   }
  ]
 }

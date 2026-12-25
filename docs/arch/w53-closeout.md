@@ -1,8 +1,8 @@
 # W5.3 / S1 收口与里程碑定向核验（2026-12-25）
 
-状态：**S1.0–S1.6 已本地提交（`ee02d7b..d06d8f3`，7 笔）；S1.7 定向核验完成；本页为 S1.7 docs-only 回填；全部本地，未 `git push`**。远端 `origin/cpp-frontend` 仍为 `e5723b4`（S0 收口态）。前置设计与决策见 [`w53-pre-design.md`](w53-pre-design.md)。日志目录：`tmp/s17/`。
+状态：**S1.0–S1.7（`ee02d7b..5233721`，8 笔）已通过唯一一次全量门禁并推送至 `origin/cpp-frontend`（312/0 PASS，1576.1s，日志 `tmp/push-full-20261225-093158.log`）；本页为推送后的独立 docs-only 回填（plain push，不触发第二轮全量）**。前置设计与决策见 [`w53-pre-design.md`](w53-pre-design.md)。日志目录：`tmp/s17/` 与全量日志。
 
-## 一、提交序列（本地，未推送）
+## 一、提交序列（已推送 `ee02d7b..5233721`）
 
 | 片 | commit | 内容 | fast 门禁 |
 |---|---|---|---:|
@@ -33,6 +33,13 @@
 | S1 专项锁 | `w53_shift_assign` **11/0**、`w53_driver_p0` **15/0**、`w53_driver_p1` **12/0** | `tmp/s17/w53_*.log` |
 | `selfhost_std_lock` | **219/0** | `tmp/s17/std_lock.log` |
 | `unsafe_block_lock` / `--red` | **31/0 / 33/0**；实测 `unbounded_strfmt` 30/31、`fixed_char_buf` 165/182、`raw_ptr_cast` 138/140，合计 **333/353** | `tmp/s17/unsafe.log` / `unsafe_red.log` |
+
+### 全量门禁与推送（2026-12-25）
+
+- 命令：`TRV_GATE_FULL=1 git push origin cpp-frontend`（pre-push 里程碑全量，独占串行）。
+- 汇总：**合计 312 套，用时 1576.1s：PASS 312，FAIL 0，XFAIL 0，XPASS 0，TIMEOUT 0，MISS 0**；日志 `tmp/push-full-20261225-093158.log`。
+- 推送：`ee02d7b..5233721`（8 笔）至 `origin/cpp-frontend`（remote `5233721`）；随后本 docs-only 回填 plain push（`.githooks/pre-push` 日常放行，不触发第二轮全量）。
+- 重套件实测：`cc_deep_heavy` 261.93s、`selfhost_heap` 537.43s（17/0，峰值 14,296,383）、`selfhost_l3` 562.45s、`w41_streaming_memory` 496.97s、`w41d_phase_arena` 80.15s（默认 23/0）、`cpp strict oracle` 126.77s、`hir_general_c` 112.89s。
 
 - `diffid` 较 B6 多 1 个输入与 1 个被接受输入（新增 `cpp/c/cpp_frontend_core.c` 进入 `cpp/c/*.c` 输入面；旧基线拒绝项仍为 `tests/corpus/declit_whitebox.c`）。
 - C2 相对 B6（`tmp/w52_probe/b6_phase_arena_c2.log`：60,242,296,038 / 60,661,127,924）分别上升约 +5.27% / +5.23%；未触发硬熔断线，本轮未定位该步数变化原因，登记为后续性能观察项（A2 预估 19 桶为降，本轮未复测变体归因，不把推测写成结论）。
@@ -68,7 +75,39 @@
 
 未触发任何熔断线；未改 `cc/hir.h` / `cc/hir.c`、未新增 HIR 节点。
 
-## 六、停点
+## 六、推送与停点
 
-- 本地提交：`ee02d7b..d06d8f3`（7 笔代码/测试）+ 本 S1.7 docs-only 回填提交；**未执行 `git push`**，远端 `origin/cpp-frontend=e5723b4`。
-- 待用户批准后再决定是否推送；全量门禁由 pre-push 钩子在获准推送时执行，本页不宣称已全量通过或已推送。
+- 已执行唯一一次全量并推送：`ee02d7b..5233721`（8 笔）至 `origin/cpp-frontend`（pre-push 全量 312/0、1576.1s，日志 `tmp/push-full-20261225-093158.log`）；本页及其 D2 补记为推送后的独立 docs-only 回填提交（plain push，不触发第二轮全量）。
+- 全量通过后未再改源码；C2 斜率归因等后续只读分析落在 `tmp/s17_attr/`，不混入本批提交。
+
+## 七、D2 三处记账补记（推送后核实）
+
+### 7.1 S1.2 shift-assign 实际路径（lowering 支持 + 值位置诚实拒收）
+
+- `cpp/c/cpp_ir_expr.c` 的 `ir_bin_op` 新增 `<<`→`SHL`、`>>`→`SHR` 两条移位 lowering；`cpp/c/cpp_ir_gate.c` 的 `g_self_update` 放行局部变量语句位置复合赋值 `+ - * / % << >>`（即 `+= -= *= /= %= <<= >>=`）；`&=`/`|=`/`^=` 未放行（诚实拒收）。
+- `tests/w53_shift_assign.py` 锁定：mode0/mode1 `.trv` 逐字节相同、VM 退出码 6（`18 >>= 2` → 2，再 `<<= 1` → 6，按目标三值 `×3^k/÷3^k`）；值位置 `(x >>= 1)` 明确报 `形状不在本批直出范围`、非零退出且不生成 `.hir`。结论：**语句位置已补 lowering 支持，值位置保留诚实拒收**（不是整条路径纯拒收）。
+
+### 7.2 两处计数核实（含前提订正）
+
+- `diffid` 输入 53→54：新增输入是 **`cpp/c/cpp_frontend_core.c`**（S1.3 抽出的共享助手文件；当前 `1 cc/cc.c + 5 tests/corpus + 48 cpp/c = 54`），基线接受数 52→53、对象层 53 相同 / 0 不同；`tests/corpus/declit_whitebox.c` 是此前 53 输入时已存在的唯一拒收项，**不是新增拒收**。
+- `selfhost_std_lock` 仍 **219/0**；共享助手文件**不在 `CORE_SOURCES` 扫描清单**：`selfhost_std_lock.py` 范围是 Stage0 种子 `cc/` 核心（`compiler_sources(CC_DIR)` 只遍历 `cc/`；`CORE_SOURCES` 仅列 `cc.c/cc.h/type/arena/hir/wide/declit/lex_kernel/diag_kernel`）。`cpp/c/cpp_frontend_core.c` 属 C++ 前端，不是 guest `trirv_cc` 自举源码，没有“漏加 `CORE_SOURCES`”这一动作；219/0 与该文件无覆盖关系。它当前由 `unsafe_block_lock`（扫描 `cpp/c/*.c`，计入 165/182）、`cpp_ir_dual`/`w53_hir_oracle`/`cpp_cport_*`、`_build_cache` 缓存键、`selfhost_build`/`selfhost_compile`（guest `tricpp.trv` 全量 amalgam）、`diffid`（`cpp/c/*.c` 输入）覆盖。若要把 C++ 前端纳入同款实现标准锁，须另立范围扩展（新增 `cpp/c` 扫描面与断言基线），不在本次 docs 回填内。
+
+### 7.3 `cpp_lower_*.c` 12 文件 / 2,514 行阻塞矩阵
+
+| 文件 | 行数 | 保留函数/角色 | 文件特有直接阻塞 |
+|---|---:|---|---|
+| `cpp_lower_call.c` | 224 | `l_call/l_args/l_recv_expr/l_this_member/l_this_recv/l_member_obj` 等 C 文本调用/接收者 lowering | mode0/`--text`（`lower_tu_run`→`l_expr`→`l_call`） |
+| `cpp_lower_ctor.c` | 302 | `l_emit_ctor_protos/l_emit_ctors/l_emit_dtor` 及辅助 | mode0/`--text` C 文本 ctor/dtor 发射 |
+| `cpp_lower_eh.c` | 335 | `l_eh_guard/ckpt/tmp/cond/group/take_decls/...` C 文本 EH 辅助 | mode0/`--text` EH 路径 |
+| `cpp_lower_eh_stmt.c` | 510 | `l_eh_new_cleanup/l_eh_hoist_pre/eh_try/l_eh_stmt` | mode0/`--text` EH；`tests/hir_agginit.py` TARGET_FNS 显式列本文件 `eh_try/l_eh_stmt` |
+| `cpp_lower_emit.c` | 27 | `l_obj_as_ref`（对象值参→指针形） | mode0/`--text`（`cpp_lower_ctor.c:30`、`cpp_lower_tu.c:24` 调用） |
+| `cpp_lower_expr.c` | 191 | `l_expr/l_expr_core/l_addr_expr/l_upcast_expr` | mode0/`--text` 表达式 lowering |
+| `cpp_lower_globals.c` | 55 | `l_emit_globals/l_emit_eh_prologue` | mode0/`--text` 全局/EH prologue 发射 |
+| `cpp_lower_meta.c` | 57 | `l_alloc_expr/l_slot_decl/l_slot_impl` | mode0/`--text` 类/slot 辅助 |
+| `cpp_lower_stmt.c` | 373 | `l_stmt/l_stmt1/l_stmts/l_body_scope/l_scope_dtors/l_exit_dtors/l_live_dtors/l_value_args/l_eh_ret/l_ret_stmt/hoist_pre/...` | mode0/`--text`；`tests/hir_agginit.py` TARGET_FNS 显式列 `l_body_scope/l_stmt/l_stmt1` |
+| `cpp_lower_switch.c` | 34 | `l_switch_stmt` | mode0/`--text`；`tests/hir_agginit.py` TARGET_FNS 显式列 `l_switch_stmt` |
+| `cpp_lower_tu.c` | 220 | `lower_tu_run` + `emit_methods/emit_free_funcs/decl_class/build_main` | `tricpp.c` 的 `TRV_CPP_IR=0`/`--text` 主入口；全部 mode0/`--text` 套件与 guest `--text` 路径 |
+| `cpp_lower_vtbl.c` | 186 | `vappend/l_emit_vtbls/l_ctor_vset/l_emit_thunks` | mode0/`--text` 虚表/RTTI/thunk C 文本发射（HIR 侧另有 `ir_*` 镜像，不直接调用） |
+
+- **共同阻塞（12 文件）**：`cpp_lower_tu.c::lower_tu_run` 通过 `cpp/c/tricpp.c` 的 `TRV_CPP_IR=0`/`--text` 入口走 C 文本路径；宿主统一驱动别名与 guest `tricpp.trv` 都按 `cpp/c/*.c` glob 编入这些文件。`cpp_selftest.c` 的 `selftest-units` 仅引用已抽到 `cpp_frontend_core.c` 的共享助手（`l_flat/l_type_c/l_render_ret/l_decl_param`），**不再直接阻塞这 12 个文件**（它阻塞的是核心文件必须保留）。
+- **显式 mode0/`--text`/`lower_tu_run` 测试与工具（本轮检索）**：`tests/cpp_ir_dual.py`、`cpp_mode0_golden.py`、`x2_default_direct.py`、`cpp_cross_backend.py`、`cpp_frontend_e2e.py`、`cpp_byte_identity_wl.py`、`t2b3_vroot.py`、`cpp_ir_gate_negative.py`、`tcc_cpp_fuzz.py`、`cpp_byvalue_guard.py`、`cpp_cport_capacity.py`、`cpp_cport_cli.py`、`cpp_cport_e2e.py`、`cpp_cport_scale.py`、`selfhost_l2.py`、`selfhost_l2_tcc.py`、`tcc_hermetic.py`、`w53_shift_assign.py`、`w53_driver_p1.py`；工具 `tools/audit_cport_fuzz.py`、`audit_cpp_subset.py`、`coverage_cport.py`、`cpp_oracle_diff.py`、`cpp_oracle_strict.py`、`ir_coverage.py`、`lower_freeze.py`、`oracle_coverage.py`、`routeb_golden.py`、`x1_fallback_classify.py`、`x1_preflight.py`；`tests/cpp_cport_lower.py` 经 `tools/lower_diff.sh` 走 C 文本 golden；`selfhost_l2*`/`tcc_hermetic` 的 guest `--text` 路径同样依赖。
