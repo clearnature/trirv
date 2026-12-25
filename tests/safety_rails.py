@@ -17,6 +17,18 @@ import _bootstrap  # noqa: F401
 
 R = _bootstrap._R
 CCSRC = os.path.join(R, "cc/cc.c")
+# SPLIT-CC：R-2/R-1/R-3 需覆盖 unity 内已从 cc/cc.c 迁出的连续片段（保持原 cc.c 扫描面的基线 5：
+# cc.c 4 + lex/lex_pp.c 的 skip；不引入从未在 cc.c 文本内的 arena.c/type.c/hir.c 等独立文件）。
+CC_MODS = [os.path.join(R, "cc", "lex", "lex_pp.c"),
+           os.path.join(R, "cc", "cg", "trirv_isa.h"),
+           os.path.join(R, "cc", "cg", "be_asm.c"),
+           os.path.join(R, "cc", "cg", "be_obj.c"),
+           os.path.join(R, "cc", "cg", "be_obj_write.c")]
+
+
+def cc_source():
+    return "\n".join(open(p, encoding="utf-8", errors="replace").read()
+                      for p in [CCSRC] + CC_MODS if os.path.isfile(p))
 PASS = FAIL = 0
 _SINK = None
 
@@ -114,7 +126,7 @@ def red_selfcheck(base):
 
 def main():
     global _SINK
-    base = open(CCSRC, encoding="utf-8", errors="replace").read()
+    base = cc_source()
     if "--red" in sys.argv:
         red_selfcheck(base)
         print("\n--red 变异自证：%d PASS / %d FAIL" % (PASS, FAIL))
