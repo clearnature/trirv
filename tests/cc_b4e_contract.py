@@ -224,13 +224,13 @@ MUTS = [
      [("r=emit_fcvt_raw(r,type_is_float_t(CG.FUNC_RET_ADT),CG.TDN);", "r=r;")],
      ["T06", "T07", "T20"]),
     ("M4 实参转换删除",
-     [("r=emit_fcvt_raw(r,type_is_float_t(pa),CG.TDN);", "r=r;")],
+     [("if((ck==H_CONV_TRUTH&&type_is_float_t(at))||ck==H_CONV_I2F||ck==H_CONV_F2I){", "if(0){")],
      ["T08", "T09", "T19", "T21"]),
     ("M5 三目两臂转换删除",
      [("d=emit_fcvt_raw(d,type_is_float_t(trt),d0);", "d=d;")],
      ["T15", "T16"]),
     ("M6 快路径让路删除",
-     [("} else if(float_conv_ok(arg,NULL,NULL,pa))\n                fast=0;", "}")],
+     [("if(c->args[i]->op!=H_LOCAL) fast=0;", "if(0) fast=0;")],
      ["T08", "T09"]),
 ]
 

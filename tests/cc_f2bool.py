@@ -90,13 +90,15 @@ def sha(path):
 
 
 def build_mutant(text, scratch):
-    if text.count(ANCHOR) != 1:
-        return None, "BOOL 强转真值分支锚命中 %d 次" % text.count(ANCHOR)
-    # 变异：强转分支退回「先 f2i 再归一」——只有它被打中，声明路径保持修复后行为。
-    old = ANCHOR + "\n                int v=eval(n->e);\n                return emit_ftruth(v,d0);"
-    new = ANCHOR + "\n                int v=eval(n->e);\n                return emit_fcvt_raw(v,0,d0);"
+    # 单轨 HIR：显式 (_Bool) 强转走 hr_lower N_CAST → H_CONV_TRUTH；声明初始化走
+    # hr_init_scalar 的独立 H_CONV_TRUTH（marker=1）。只改 N_CAST 的浮点→_Bool 分类，
+    # 让强转退回截断（F2I），声明路径保持修复后行为。
+    old = "return (nt&&type_kind(nt)==TY_VOID)?a:hir_conv(hc,kind,nt,a);"
+    new = ("if(kind==H_CONV_TRUTH&&n->e&&ast_node_ty(n->e)"
+           "&&type_is_float_t(ast_node_ty(n->e))) kind=H_CONV_F2I;\n"
+           "        return (nt&&type_kind(nt)==TY_VOID)?a:hir_conv(hc,kind,nt,a);")
     if text.count(old) != 1:
-        return None, "强转真值语句锚命中 %d 次" % text.count(old)
+        return None, "N_CAST 浮点→_Bool 分类锚命中 %d 次" % text.count(old)
     mutated = text.replace(old, new, 1)
     if mutated == text:
         return None, "变异未改变源码"

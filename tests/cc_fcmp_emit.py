@@ -169,9 +169,13 @@ def audit_text(text):
              "isa.encode(%s,%d,%d,%d)=%u" % (op, rd, f1, f2, want))
     # 生产接入
     eb = fn_block(text, "static int eval_bin(Node*n,int d0){")
-    emit("S7 eval_bin 比较接 emit_fcmp_v（生产面）",
+    emit("S7 eval_bin 比较接 emit_fcmp_v（历史路径保留）",
          bool(eb) and EVALBIN_CMP_MARK in eb and 'emit_fcmp_v(' in eb,
          "eval_bin=%d" % len(eb))
+    hr = fn_block(text, "static int hr_emit_fcmp(HirNode *n){")
+    emit("S7b hr_emit_fcmp 比较接 emit_fcmp_v（单轨 HIR 生产面）",
+         bool(hr) and 'emit_fcmp_v(' in hr,
+         "hr_emit_fcmp=%d" % len(hr))
     fs = fn_block(text, "static int fsem(")
     emit("S8 fsem 比较放行判据（比较结果落整数 return 0）",
          bool(fs) and FSEM_CMP_MARK in fs and 'float_cmp_ok' in fs,
@@ -277,7 +281,9 @@ def mutation_selfcheck():
             .replace('if(strcmp(op,"FEQ")&&strcmp(op,"FLT")&&strcmp(op,"FLE")) return -1;', ''), "S2"),
         ("isa 固化机器码改错", src.replace(str(isa.encode(*ORACLE[0][:1], ORACLE[0][1], ORACLE[0][2], ORACLE[0][3])) + "u",
                                     str(isa.encode(*ORACLE[0][:1], ORACLE[0][1], ORACLE[0][2], ORACLE[0][3]) + 1) + "u"), "S6"),
-        ("删 eval_bin 比较接入", nb_eval, "S7"),
+        ("删 HIR 比较接入（hr_emit_fcmp）",
+         src.replace('if(emit_fcmp_v(fop,d,swap?fb:fa,swap?fa:fb)!=0){ fprintf(stderr,"internal: F compare emit failed\\n"); exit(2); }',
+                     'd=0; (void)fop;'), "S7b"),
         ("删 fsem 比较放行", nb_fsem, "S8"),
     ]
     for tag, m, _ in mutants:
