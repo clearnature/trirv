@@ -7,6 +7,7 @@
 > **分期裁决（2026-12-22）**：**W5.1a（token 段治理）完成**——2 段=368,640 tryte ≤5M、全量 281/281 PASS；
 > **W5.1b-3（postasm 相位内存治理：`CG.RECF_SLABS` / `assemble_all` prog / 标签表）完成**——T1/T2/T3
 > 将 377K 总峰值从 46.29% 降至 **19,404,756 = 38.60% ≤40%**（余量 1.40 点 / 701,688 tryte）。**2026-12-24 进度**：W4.1d 已收口（heap 27.976% ≤28.00% 入口达成）；W5.2 首片 `701cb39`/`05c0d91` 已落地并推送（heap 27.950%，全量 302/302 1524.2s）；W5.2 余片进行中、W5.3 仍阻塞于 W5.2；旧 ≤48%/≤48.5% 口径已撤销，统一每片 `diffid` 0 + 堆实测、撞 **33% 硬停**（见 [`arch/w52-execution-plan.md`](arch/w52-execution-plan.md)）。
+> **2026-12-25 更新**：W5.3 收口与 T1.4（单轨 HIR + cfront 退役）已推送（`f297d4c`/`f68c537`，全量 308/0 593.9s）；`trirv-cxx` argv[0] 薄别名已落 `81d7c11`；T5 冷缓存并发全量 308/0 1017.2s（见 [`arch/w53-t5-cold-cache-result.md`](arch/w53-t5-cold-cache-result.md)）。本页其余未销项仍按 M5 清单推进；SPLIT-CC / M4-1b `cc_host` / Tier 0–2 未做，不提前宣称完成。
 > 见 [`arch/w5.1-token-segment-recon.md`](arch/w5.1-token-segment-recon.md)、[`arch/w51b-postasm-result.md`](arch/w51b-postasm-result.md)、
 > [`arch/w51b-postasm-other-breakdown.md`](arch/w51b-postasm-other-breakdown.md)、[`arch/w5.1b-postasm-inventory.md`](arch/w5.1b-postasm-inventory.md)、
 > [`arch/w5-merge-wall-measurement.md`](arch/w5-merge-wall-measurement.md)。**G2 tokenizer 已按 2026-12-23 用户指示移除**

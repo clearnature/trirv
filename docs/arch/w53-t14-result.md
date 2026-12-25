@@ -1,6 +1,9 @@
 # W5.3 / G3 T1.4 结果：单轨 Typed-HIR + `-fno-exceptions`，legacy 全退役（2026-12-25）
 
-状态：**T1.4 已执行完成，停在 `git push` 前等待批准唯一一次全量门禁**。决策/边界 #4 显式豁免见
+状态：**T1.4 已执行完成并推送**：`f297d4c`（实现）+ `f68c537`（收尾清理），唯一一次全量
+**308/0 PASS，593.9s**（日志 `tmp/t14_full_gate_308.log`），已 `git push` 至 `origin/cpp-frontend`
+（`27dfacb..f68c537`，`HEAD==origin=f68c537`）；冷缓存 T5 实测另见
+[`w53-t5-cold-cache-result.md`](w53-t5-cold-cache-result.md)。决策/边界 #4 显式豁免见
 [`adr-no-exceptions-single-hir.md`](adr-no-exceptions-single-hir.md)；前置只读矩阵见
 [`w53-g3-t14-prematrix.md`](w53-g3-t14-prematrix.md)；后续 `trirv-cxx`/SPLIT-CC 规划见
 [`w53-t14-trirv-cxx-splitcc.md`](w53-t14-trirv-cxx-splitcc.md)。
@@ -53,7 +56,7 @@
 | `cpp_byvalue_guard.py` | **5/5 PASS** |
 | `w53_shift_assign.py` | 单轨 HIR exit 6 + 值位置诚实拒收；**8 PASS / 0 FAIL** |
 | `x2_default_direct.py` | 默认/`=1` .hir 相同 + EH 拒收 + 旧 flag 报错 + 单值缓存键；**20 PASS / 0 FAIL** |
-| `w53_driver_p1.py` | unified/alias C/C++/`--hir` 逐字节 + legacy 报错无产物；**13 PASS / 0 FAIL** |
+| `w53_driver_p1.py` | unified/alias C/C++/`--hir` 逐字节 + legacy 报错无产物；T1.4 时 **13 PASS / 0 FAIL**，`81d7c11` 增加 `trirv-cxx` 别名锁后 **17 PASS / 0 FAIL** |
 | `cpp_cport_cli.py` | .hir 契约 + 旧 flag 报错；**15 PASS / 0 FAIL** |
 | `cpp_cport_capacity.py` | 11 组 HIR golden + `params_65` 拒收；**12 PASS / 0 FAIL** |
 | `cpp_cport_scale.py` | HIR golden `268224f7…`；0.07s < 5s |
@@ -88,8 +91,10 @@ REAL_DIFF 0）；新增 HIR frozen goldens `tests/golden/cpp_corpus_hir_sha.json
 - 边界 #3/5：未改 `cc/cc.c`、`cc/hir.h`、`cc/hir.c`、HIR 私有编码；不重跑 C2。BASE-A2 各限值
   均在（fixed 164 ≤ 182、合计 330 ≤ 353）；O2/ASan 候选二进制由当前源规范构建。
 - 收尾：用户 2026-12-25 批准 T1.4 工程结果与三个缺口落点；按「最小收尾清理 commit → 唯一一次
-  308 套全量门禁 → 一次 `git push origin cpp-frontend`」执行（推送前 HEAD 为收尾 commit；全量日志与
-  SHA 回执见交付记录）。
+  308 套全量门禁 → 一次 `git push origin cpp-frontend`」执行完成：实现 `f297d4c` + 收尾 `f68c537`，
+  全量 **308/0，593.9s**（日志 `tmp/t14_full_gate_308.log`），推送 `27dfacb..f68c537`，`HEAD==origin`。
+  之后 `81d7c11` 落 `trirv-cxx` argv[0] 薄别名锁；冷缓存并发全量 T5 在隔离 worktree @ `81d7c11`
+  实测 **308/0，1017.2s**（见 `w53-t5-cold-cache-result.md`）。
 
 ## 5. 归档资产与后续
 
@@ -97,6 +102,8 @@ REAL_DIFF 0）；新增 HIR frozen goldens `tests/golden/cpp_corpus_hir_sha.json
   `README.md`（EH-in-HIR 回归包说明）。
 - `tests/archive/capacity/params_65.cpp` + `README.md`。
 - `tests/archive/legacy/README.md` + `tests/`/`tools/` 子目录（历史 C 文本/双轨工具）。
-- 后续规划：`w53-t14-trirv-cxx-splitcc.md` 已出 `trirv-cxx` 命令面协议与 SPLIT-CC 6 模块入口设计
-  （docs-only，未改代码）。建议本轮全量门禁 + 推送通过后，先落 `trirv-cxx` argv[0] 薄别名锁，
-  再按蓝图为 SPLIT-CC 切片（每片 diffid/L3/std_lock/堆/DIAG_ASM rounds 验收）。
+- 后续规划：`w53-t14-trirv-cxx-splitcc.md` 固定 `trirv-cxx` 命令面协议与 SPLIT-CC 6 模块入口设计。
+  `trirv-cxx` argv[0] 薄别名已落地（`81d7c11`：`trirv_driver.c` 路由 + `_build_cache.build_cxx_driver()`
+  + `w53_driver_p0` 16/0、`w53_driver_p1` 17/0、`w53_hir_oracle` 8/0）；必做 T5 冷缓存并发实测已补
+  （`w53-t5-cold-cache-result.md`）。SPLIT-CC 物理拆分仍按设计待做（需动 `cc/cc.c` 的步骤先另立
+  RFC，每片 diffid/L3/std_lock/堆/DIAG_ASM rounds 验收）。

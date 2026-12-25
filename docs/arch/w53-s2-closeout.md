@@ -175,12 +175,12 @@ S1.1 悬崖（`asm_line` `rr[32]` hoist 使 RELAX 标记 +4 → `assemble_all` �
 
 - 推送范围：本地 7 笔 `0c2a05b..3196924`（G3-S1、G4-0 报告、G3-S2/S3/S4/S4b、T1-T3 文档）；`TRV_GATE_FULL=1 git push origin cpp-frontend` 成功：`0c91f74..3196924`，推送时 `HEAD==origin=3196924`。
 - 全量：**314/0 PASS，658.9s**（0 FAIL/XFAIL/XPASS/TIMEOUT/MISS；日志 `tmp/push-full-20261225-145944.log`）；并行批约 **578.0s** + EXCLUSIVE streaming **0.18s** + w41d **80.74s**。
-- 共享 master：**触发 0 次**（`tmp/selfhost_master/406c491253427cc4081f80ba/result.json` mtime 仍 12:09:58，三套均缓存命中、等待 0）——热缓存实测 658.9s 与冷缓存估计 830–910s 的差值仍由 master 构建缺失解释；冷缓存仍待 fresh worktree 触发（T5 非阻塞）。
+- 共享 master：**触发 0 次**（`tmp/selfhost_master/406c491253427cc4081f80ba/result.json` mtime 仍 12:09:58，三套均缓存命中、等待 0）——热缓存实测 658.9s 与冷缓存估计 830–910s 的差值仍由 master 构建缺失解释；冷缓存当时仍待 fresh worktree 触发（T5 非阻塞；**后于 2026-12-25 实测完成：308/0，1017.2s，见 [`w53-t5-cold-cache-result.md`](w53-t5-cold-cache-result.md)**）。
 - 重套件：`cc_deep` 重子例 **247.70s**、`cpp strict oracle` **148.50s**、W1.6 `hir_general_c` **106.18s**、w41d **80.74s**、`selfhost_l3` **21.68s**、`w53_hir_oracle` 4.15s、`selfhost_heap` **0.15s**、`w53_master_lock` **0.19s**、`w53_g3_entry_lock` **0.18s**。
 - 同批验收：T1.3 `hir_general_c` **215/0**（105 条 golden，实际 239−12×2=215，非 237）；`diffid` 输入 42/接受 41/相同 41/不同 0/链接 4/4/ASan 0；fast 291/0 438.5s；T2 G4-0b 判定 deferred（a/b 均未达门槛）；T3 三处口径修正已随 `3196924` 推入并在 G4-0b 页补 D4 脚注；T1.4 仅输出分类矩阵 `w53-g3-t14-prematrix.md`，删除待批准。
 - 本页与 `docs/progress-ledger.json` 后续由推送后的 docs-only 回填提交 plain push（不触发第二轮全量）。
 
-## 九、T1.4 单轨 HIR 与 legacy 退役（2026-12-25，本地未完推送）
+## 九、T1.4 单轨 HIR 与 legacy 退役（2026-12-25，已推送）
 
 - 决策：用户批准全范围 T1.4 并显式豁免边界 #4；C++ v1 收口为单轨 Typed-HIR + `-fno-exceptions`，
   ADR 见 [`adr-no-exceptions-single-hir.md`](adr-no-exceptions-single-hir.md)，完整结果见
@@ -196,4 +196,17 @@ S1.1 悬崖（`asm_line` `rr[32]` hoist 使 RELAX 标记 +4 → `assemble_all` �
 - 验证：删除前 fast 287/0 452.2s（含临时纳入的 selfhost_l2）；删除后定向
   `selfhost_build`/`selfhost_l2`/`selfhost_l2_tcc`/`w53_hir_oracle`/`hir_survey_tool`/`std_lock`
   /`unsafe_block_lock`（31/0）/`diffid`（rc0：42/41/41同0异/4-4/ASan0）通过；删除后 fast **286/0，445.6s**（日志
-  `tmp/t14_postdelete_fast.log`；完整结果见 `w53-t14-result.md`）。停在 `git push` 前等待唯一一次全量门禁批准。
+  `tmp/t14_postdelete_fast.log`；完整结果见 `w53-t14-result.md`）。收尾后在 `f68c537` 上跑唯一一次全量
+  **308/0，593.9s**（日志 `tmp/t14_full_gate_308.log`；`selfhost_l3` 21.80s）并 `git push` `27dfacb..f68c537`，
+  `HEAD==origin/cpp-frontend=f68c537`。
+
+## 十、T5 冷缓存并发实测回填（2026-12-25）
+
+- 在隔离 detached worktree（`81d7c11`：T1.4 已推 + `trirv-cxx` argv[0] 薄别名）空缓存执行全量：
+  **308/0 PASS，1017.2s**（0 FAIL/XFAIL/XPASS/TIMEOUT/MISS；日志 `tmp/t5_cold_full.log`）；worktree 已移除。
+- 并发证据：`selfhost_l3` 与 `selfhost_heap` 同秒启动、共享唯一 master key `f3fa125c…`；
+  `selfhost_heap` 485.26s、`selfhost_l3` 508.05s（master `walls=485.39s`、`vm_wall=481.65s`），
+  `w41_streaming_memory` 随后 0.18s、`w41d_phase_arena` 80.30s；master 固定点 `064dc0ce…`（1,284,919 B）、
+  峰值 14,248,737 = 28.3466%、步数 60,252,405,964 与 S2.1 一致。
+- 完整报告见 [`w53-t5-cold-cache-result.md`](w53-t5-cold-cache-result.md)；暖缓存全量 593.9s 不替代此冷缓存读数。
+  T5 缺口关闭；SPLIT-CC / M4-1b `cc_host` / Tier 0–2 仍待后续实现。

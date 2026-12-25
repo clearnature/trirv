@@ -1,6 +1,6 @@
 # T1.4 后续规划：`trirv-cxx` 命名与 SPLIT-CC 入口设计（文档，2026-12-25）
 
-状态：**`trirv-cxx` 为对外推荐名，argv[0] 薄别名已落地（本地待验：driver 路由 + `build_cxx_driver()` + p0/p1 锁，三入口 HIR 逐字节一致，旧开关明确拒绝）；SPLIT-CC 仍为规划草案**。
+状态：**`trirv-cxx` 为对外推荐名，argv[0] 薄别名已落地并随冷缓存全量验证（`81d7c11`：driver 路由 + `build_cxx_driver()` + p0 16/0、p1 17/0、`w53_hir_oracle` 8/0，全量 308/0 1017.2s，见 [`w53-t5-cold-cache-result.md`](w53-t5-cold-cache-result.md)）；SPLIT-CC 仍为规划草案**。
 T1.4 已把 C++ v1 收口为单轨 Typed-HIR + `-fno-exceptions`（见
 `adr-no-exceptions-single-hir.md`）；本页固定对外命令面与 SPLIT-CC 入口的分层边界，
 其中命名迁移第 1–2 步已实现，SPLIT-CC 供后续切片。
