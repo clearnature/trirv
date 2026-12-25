@@ -170,3 +170,12 @@ S1.1 悬崖（`asm_line` `rr[32]` hoist 使 RELAX 标记 +4 → `assemble_all` �
 3. **S2.2 收口状态**：S2.0c/S2.1（`4abe692`/`0934606`）与 S2.2 初版 docs（`53bb3f3`）共 4 笔已按 D2 通过全量 313/0（664.5s）并推送
    `origin/cpp-frontend=53bb3f3`；本页 D3/D4 补充、`docs/progress-ledger.json`、`hard-gates.md`、RFC、`w5.1-token-segment-recon.md`
    为推送后的 docs-only 回填（plain push，不触发第二轮全量）。下一波按 D5（G4-0）与 D6（G3）在本次回填后启动。
+
+## 八、T4 全量推送回填（2026-12-25）
+
+- 推送范围：本地 7 笔 `0c2a05b..3196924`（G3-S1、G4-0 报告、G3-S2/S3/S4/S4b、T1-T3 文档）；`TRV_GATE_FULL=1 git push origin cpp-frontend` 成功：`0c91f74..3196924`，推送时 `HEAD==origin=3196924`。
+- 全量：**314/0 PASS，658.9s**（0 FAIL/XFAIL/XPASS/TIMEOUT/MISS；日志 `tmp/push-full-20261225-145944.log`）；并行批约 **578.0s** + EXCLUSIVE streaming **0.18s** + w41d **80.74s**。
+- 共享 master：**触发 0 次**（`tmp/selfhost_master/406c491253427cc4081f80ba/result.json` mtime 仍 12:09:58，三套均缓存命中、等待 0）——热缓存实测 658.9s 与冷缓存估计 830–910s 的差值仍由 master 构建缺失解释；冷缓存仍待 fresh worktree 触发（T5 非阻塞）。
+- 重套件：`cc_deep` 重子例 **247.70s**、`cpp strict oracle` **148.50s**、W1.6 `hir_general_c` **106.18s**、w41d **80.74s**、`selfhost_l3` **21.68s**、`w53_hir_oracle` 4.15s、`selfhost_heap` **0.15s**、`w53_master_lock` **0.19s**、`w53_g3_entry_lock` **0.18s**。
+- 同批验收：T1.3 `hir_general_c` **215/0**（105 条 golden，实际 239−12×2=215，非 237）；`diffid` 输入 42/接受 41/相同 41/不同 0/链接 4/4/ASan 0；fast 291/0 438.5s；T2 G4-0b 判定 deferred（a/b 均未达门槛）；T3 三处口径修正已随 `3196924` 推入并在 G4-0b 页补 D4 脚注；T1.4 仅输出分类矩阵 `w53-g3-t14-prematrix.md`，删除待批准。
+- 本页与 `docs/progress-ledger.json` 后续由推送后的 docs-only 回填提交 plain push（不触发第二轮全量）。
