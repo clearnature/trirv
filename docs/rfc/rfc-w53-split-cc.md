@@ -1,0 +1,77 @@
+# W5.3 RFC：SPLIT-CC 六模块拆分首片（草案，docs-only）
+
+状态：**草案（2026-12-25；未改代码；待批准后才能动 `cc/cc.c`）** ｜ 提交：2026-12-25 ｜
+来源线：M5 / W5.3（`cc` 自举编译器） ｜
+相关：[架构蓝图 §2/§5](../arch/architecture-blueprint-2026-12-24.md)、
+[`w53-t14-trirv-cxx-splitcc.md`](../arch/w53-t14-trirv-cxx-splitcc.md) §二、
+[`w53-t5-cold-cache-result.md`](../arch/w53-t5-cold-cache-result.md)、
+[`M3-M4-PARALLEL.md`](../M3-M4-PARALLEL.md)
+
+## 一、依据与现状（2026-12-25 实测）
+
+架构蓝图 §2/§5 要求 `lex/pp → fe_c/fe_cpp → hir → opt → be_trirv → driver` 六模块，
+`cc/main.c <100 行`；每模块 `diffid` 0 + L3 固定点 + dual 锁 + `std_lock` + `BASE-A2` + 堆不升 + 里程碑全量。
+T1.4 后 C++ 前端已是单轨 HIR；T5 冷缓存并发全量在 `81d7c11` 实测 **308/0，1017.2s**。
+现状是**规划与盘点**，尚未改任何源码：
+
+| 对象 | 实测（当前树） | 备注 |
+|---|---:|---|
+| `cc/cc.c` | **22,550 行** | 仍是单 TU 主体；`cc/cc.c:27-29` unity include `arena.c/type.c/hir.c`，`:529` `wide.h`，`:20786` `declit.c`，`:22050` `main()` |
+| `cc/` 已拆出文件 | `arena.c` 326、`type.c` 1,416、`hir.c` 651、`declit.c` 689、`lex_kernel.h` 358、`diag_kernel.h` 68 行等 | `cc/arena.c`、`type.c`、`hir.c`、`declit.c` 物理独立但仍被 `cc/cc.c` include |
+| `cpp/c/` | **45 个文件 / 12,787 行** | `cpp_ir_emit.c` 560、`cpp_ir_stmt.c` 1,926、`cpp_ir_expr.c` 1,287、`cpp_ir_gate.c` 1,018、`cpp_frontend_core.c` 921 行 |
+| `tools/trirv_driver.c` | **186 行** | 宿主统一驱动：语言分派/后缀/`--lang`/`--hir`/argv[0] 兼容名（`tricpp*` + `trirv-cxx*`）；不改前端语义 |
+| 宿主 unified | `_build_cache.build_unified_driver()` | `cc/cc.c` 以 `-Dmain=trirv_cc_main` 编译，`cpp/c/*.c` 全量分别编译（`tricpp.c` 例外 `-Dmain=trirv_cpp_main`），`tools/trirv_driver.c` `-DTRV_UNIFIED_INPROCESS` 链接 |
+| guest 自举 | `cc/cc.c` / `cpp/c/*.c` 各自镜像 | guest `trirv_cc` 与 `tricpp.trv` 仍双镜像；`cc/cc.c` 是自举单 TU 入口 |
+| 标准锁发现 | `tests/selfhost_std_lock.py:140-188` | 已预留 `cc/{ctx,lex,type,sema,hir,cg}/` 子目录自动发现；新模块放这些目录**免改** `CORE_SOURCES`，但须各自可独立编译通过 A/B/C lint；顶层新文件须入 `CORE_SOURCES` |
+
+当前约束（本 RFC 不改变）：`cc/hir.h`、`cc/hir.c`、HIR 私有编码与节点集不动（需要动时另立 RFC）；
+`BASE-A2 ≤353`、`fixed_char_buf ≤182`、`unsafe_block_lock` 不新增；堆 33% 硬停；
+自举固定点/L3 必须保持；每片独立提交；任何改 `cc/cc.c` 的切片必须先过本 RFC 的审批门槛。
+
+## 二、为什么不能直接切
+
+1. **单 TU 自举是硬约束**：`_bc.CCSRC` 与 guest 自举都以 `cc/cc.c` 为入口，`arena.c/type.c/hir.c/declit.c` 靠
+   `#include` 进入同一 TU；改造若直接拆成多个独立对象，会先破坏 `selfhost_build` / `selfhost_l3` 的单源路径。
+2. **共享静态状态**：`cc/cc.c` 内 `LEX/PP/SYM/CG/ASM/LINK` 等状态与跨段辅助函数仍是文件级可见；把某段搬出前必须
+   给出「状态头 + 单一访问接口」，否则 `selfhost_std_lock` 的逐文件独立编译会先红。
+3. **黄金输出面大**：改 `cc/cc.c` 会改变 `hir_general_c_sha.json` 中 `S:cc/cc.c` 等条目与 `selfhost_master` 缓存键；
+   每片需按规则重冻并列明改动条目，不能静默重冻。
+
+## 三、建议切片（待批）
+
+按蓝图顺序；每片**只搬代码，不改语义、不改 HIR 节点/私有编码**。首片必须先做 1 个只读边界盘点，避免在 22.5K 行里盲切：
+
+| 片 | 内容 | 交付/验收 |
+|---|---|---|
+| **SPLIT-0（本 RFC）** | 冻结模块目标、约束、验收门；不改代码 | 本页（docs-only）；批准后才开 SPLIT-1 |
+| **SPLIT-1a（只读）** | 盘点 `cc/cc.c` 的 lex/pp 段依赖闭包：状态变量、跨段函数、黄金/测试锚点；产出边界表（≤150 行） | 只读报告；不改代码 |
+| **SPLIT-1b（lex/pp）** | 按盘点表把 lexer/pp 段迁入 `cc/lex/`（unity include 保持 guest 单 TU；状态经最小头暴露、每文件可独立 lint） | `diffid` 0（对象/链接/ASan）；L3 固定点；`std_lock`；`unsafe_block_lock` 不升；heap <33%；C2 ≤70e9 且 ≤1.25×；`DIAG_ASM rounds` 6 或解释；golden 重冻清单 |
+| **SPLIT-2** | `be_trirv`（记录/汇编/发射/TRV writer 段）按同法迁出 | 同上 |
+| **SPLIT-3** | `hir` / `opt` 接口边界（`--hir` 装载与空 pass 链；不改 HIR 格式/校验语义） | 同上 + `hir_dual`/`cpp_ir_dual` |
+| **SPLIT-4** | `fe_c` 段；`fe_cpp` 已在 `cpp/c`（本片只做 `cpp_ir_*` 与 `cpp_lower.h` 历史命名/残余注释的边界整理，不引入 C 文本路径） | 同上 + C++ 行为锁 |
+| **SPLIT-5** | `driver` / `cc/main.c <100 行`；宿主/guest 路由薄化，不改入口契约/退出码 | 同上 + `w53_driver_p0/p1`、`w53_hir_oracle`、`w53_g3_entry_lock` |
+
+每片实现前另附「改动文件 + 预计净行 + 红锁；实现后逐项读数」；不满足即停，不把多片混在一笔。
+
+## 四、验收门（每片固定）
+
+- `diffid`：目标文件与最终链接均 0 差异、ASan/UBSan 0（输入面按当前口径 42 份，含 `cpp/c` 与 `cc/cc.c`）。
+- 自举：`selfhost_build` / L3 固定点；`selfhost_std_lock` 全绿；`unsafe_block_lock` 不超基线。
+- 堆/性能：`selfhost_heap` <33%（写实测）；改 `cc/cc.c` 时 C2 ≤70e9 且开销比 ≤1.25×；`DIAG_ASM rounds` 不得无法解释增多。
+- 契约：不改 `cc/hir.h`/`cc/hir.c`/HIR 私有编码（若要动，先另立 RFC）；保留 `-fno-exceptions` 单轨 HIR；
+  `TRV_CPP_IR=0`/`--text` 继续明确拒绝；`trirv-cxx`/`tricpp` argv[0] 路由不变。
+- 门禁口径按仓库 `docs/hard-gates.md`：中间片按定向/必要锁，里程碑全量由用户/推送门禁统一跑。
+
+## 五、未决与不做
+
+- **未决**：SPLIT-1a 只读盘点后再定哪些段可在不新增头文件依赖的前提下先搬；若单 TU include 与逐文件 lint
+  冲突不可调和，先出补充设计，不硬改构建列。
+- **不做**：本 RFC 不动 `cc/cc.c` / `cpp/c` / `tests/`；不重开 legacy C 文本路径；不新增 HIR 节点；
+  不混入 `cpp_frontend_core.c` 入 `CORE_SOURCES` 的评估（该评估在 `fe_cpp` 模块边界定稿后单独做）；
+  不做 M4-1b `cc_host` / Tier 0–2 / M6。
+
+## 六、裁决记录
+
+| 日期 | 裁决 | 理由 | 落地提交 |
+|---|---|---|---|
+| 2026-12-25 | 草案提交，待用户批准 | 需触碰 `cc/cc.c` 的 SPLIT-CC 实现前先冻结边界与验收门 | 本页（docs-only） |
