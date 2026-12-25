@@ -383,6 +383,7 @@ SUITES = [
     ("w52_lex_kernel.py", "W5.2-4/B4 共享词法内核锁（cc/lex_kernel.h：关键字/运算符/转义/字符类双侧适配；C++ 冻结顺序；--red 4 变异）", False, None),
     ("w52_diag_kernel.py", "W5.2-5/B5 统一诊断内核锁（cc/diag_kernel.h；C/C++ 共享输出/级联/上限；cpp_lexer getenv 上移 driver；默认文案；--red 4 变异）", False, None),
     ("w53_shift_assign.py", "W5.3/S1.2 shift-assign quirk 修正锁（C++ <<=/>>= 最长前缀 + 144 快照仅 shift-assign 迁移 + 两轨语义 18>>=2,<<=1→6 + 值位置 IR 诚实拒收）", False, None),
+    ("w53_driver_p0.py", "W5.3/S1.4 B3 P0 宿主单入口门面边界锁（trirv_driver.c 语言分派/--hir 优先/后缀/选项值跳过/tricpp 兼容名/退出码与环境透传；真实 C/C++ 链）", False, None),
     ("w51b_postasm_reclaim.py", "W5.1b-3 postasm 内存治理锁（T1 PP 早释放 / T2 TVO 行+FBLOCKS 释放 / T3 slab 逐片归还 + pg_alloc 增量；多 slab 记录源与 -l TVO 导入行为；--red 5 变异）", False, None),
     ("w41b_hash_slabs.py", "W4.1b atom 哈希/名字表与标签序表细块视图锁（块长 729；helper/块下标/清理点/newlbl 复用 atom 名在位；拼接期无 atom 查找/重建公式/NATOM 重建；--red 9 变异）", False, None),
     ("w41c_offchk_lh.py", "W4.1c-1 只读安全细块锁：write_trv2 OFF_CHK 32 + 标签哈希负载 0.75（3/4）；--red 3 变异", False, None),
