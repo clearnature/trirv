@@ -171,7 +171,7 @@ int main(int argc, char **argv) {
         child[0] = (char *)backend;
     }
     child[na] = NULL;
-    if (na == 1) {
+    if (na == 1 && lang != LANG_CPP) {
         fprintf(stderr, "trirv driver: no arguments\n");
         return 2;
     }

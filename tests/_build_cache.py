@@ -163,12 +163,16 @@ def _key(extra):
     return h.hexdigest()[:20]
 
 
-def build_cport(extra=None, timeout=300):
-    """返回内容寻址的 cport 二进制路径（不存在则构建）。"""
+def build_cport(extra=None, timeout=600):
+    """返回内容寻址的 cport 二进制路径（W5.3/S1.6：宿主 tricpp 退为 unified 单入口驱动的薄别名）。
+
+    独立 cpp-only tricpp 二进制退役；别名内容 = build_unified_driver 的 in-process 单入口，
+    argv[0] 基名以 tricpp 开头即路由 C++ 主入口（tools/trirv_driver.c）。guest tricpp.trv 双镜像不受影响。"""
     extra = list(extra or [])
-    key = _key(extra)
     os.makedirs(CACHE, exist_ok=True)
-    target = os.path.join(CACHE, "tricpp-" + key) + EXE
+    unified = build_unified_driver(extra, timeout=timeout)
+    key = unified_build_key(extra)
+    target = os.path.join(CACHE, "tricpp-unified-" + key) + EXE
     if os.path.exists(target):
         return target
     lock = target + ".lock"
@@ -176,21 +180,8 @@ def build_cport(extra=None, timeout=300):
         _lock(lf)
         if os.path.exists(target):
             return target
-        srcs = sorted(glob.glob(os.path.join(CSRC, "*.c")))
-        base = target[:-len(EXE)] if EXE else target
-        tmp = base + f".tmp.{os.getpid()}" + EXE
-        cmd = ([HOSTCC, "-std=gnu11", "-O2"] + extra
-               + ["-I", CSRC, "-I", os.path.join(ROOT, "cc"), "-o", tmp] + srcs
-               + [os.path.join(ROOT, f) for f in SHARED_SRCS if f.endswith(".c")])
-        r = subprocess.run(cmd, capture_output=True, text=True,
-                           timeout=timeout)
-        if r.returncode != 0:
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
-            print(f"tricpp 构建失败: {r.stderr[:300]}")
-            sys.exit(1)
+        tmp = target + f".tmp.{os.getpid()}"
+        shutil.copy2(unified, tmp)
         os.replace(tmp, target)
     return target
 
@@ -261,7 +252,7 @@ def build_unified_driver(extra=None, timeout=600):
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(d)
         cc_obj = os.path.join(d, "cc.o")
-        cmd = ([HOSTCC, "-std=gnu11", "-O2", "-Dmain=trirv_cc_main"]
+        cmd = ([HOSTCC, "-std=gnu11", "-O2"] + extra + ["-Dmain=trirv_cc_main"]
                + HOST_STDCKDINT_INC + ["-I", os.path.join(ROOT, "cc"), "-I", CSRC,
                                        "-I", os.path.join(CSRC, "port_host"),
                                        "-c", CCSRC, "-o", cc_obj])
@@ -273,7 +264,7 @@ def build_unified_driver(extra=None, timeout=600):
         for src in sorted(glob.glob(os.path.join(CSRC, "*.c"))):
             name = os.path.basename(src)
             obj = os.path.join(d, name + ".o")
-            cmd = [HOSTCC, "-std=gnu11", "-O2"]
+            cmd = [HOSTCC, "-std=gnu11", "-O2"] + extra
             if name == "tricpp.c":
                 cmd += ["-Dmain=trirv_cpp_main"]
             cmd += ["-I", CSRC, "-I", os.path.join(ROOT, "cc"),
@@ -285,8 +276,9 @@ def build_unified_driver(extra=None, timeout=600):
                 sys.exit(1)
             objs.append(obj)
         drv_obj = os.path.join(d, "trirv_driver.o")
-        cmd = ([HOSTCC, "-std=gnu11", "-O2", "-DTRV_UNIFIED_INPROCESS",
-                "-c", os.path.join(ROOT, "tools", "trirv_driver.c"), "-o", drv_obj])
+        cmd = ([HOSTCC, "-std=gnu11", "-O2"] + extra
+               + ["-DTRV_UNIFIED_INPROCESS",
+                  "-c", os.path.join(ROOT, "tools", "trirv_driver.c"), "-o", drv_obj])
         rr = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         if rr.returncode != 0:
             print("unified driver 构建失败: " + (rr.stderr or "")[-400:])

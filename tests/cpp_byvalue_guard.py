@@ -11,7 +11,6 @@ copy ctor + 参数 dtor 实现前，前端必须明确拒绝，而不是静默�
   - 普通拷贝初始化 T b = a（非形参）：仍接受，copy ctor 生效；
   - 局部构造 W w(a) 的 CtorStmt 路径：同样拒绝（不可绕过）。
 """
-import glob
 import os
 import subprocess
 import sys
@@ -56,16 +55,8 @@ int main() { T a(5); W w(a); return 0; }
 
 
 def build_cport(out):
-    binp = os.path.join(out, "tricpp")
-    srcs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "*.c")))
-    srcs += [os.path.join(ROOT, "cc", "type.c"), os.path.join(ROOT, "cc", "arena.c"),
-             os.path.join(ROOT, "cc", "hir.c")]
-    r = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
-                        os.path.join(ROOT, "cpp", "c"), "-I", os.path.join(ROOT, "cc"), "-o", binp] + srcs,
-                       capture_output=True, text=True, timeout=120)
-    if r.returncode != 0:
-        raise SystemExit(f"cport 构建失败: {r.stderr[:300]}")
-    return binp
+    from _build_cache import build_cport as shared_cport
+    return shared_cport()
 
 
 def main():
