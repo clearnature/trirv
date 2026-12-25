@@ -19331,7 +19331,6 @@ static uint32_t asm_line(const char*line,int idx){
     /* 去前导空格 */
     while(*line==' '||*line=='\t') line++;
     char op[32];
-    char rr[32];
     char b1[64],b2[64],b3[64];
     memset(b1,0,sizeof(b1));memset(b2,0,sizeof(b2));memset(b3,0,sizeof(b3));
     int nf=sscanf(line,"%31s",op); if(nf<1) return 0;
@@ -19514,8 +19513,8 @@ static uint32_t asm_line(const char*line,int idx){
         if(!strcmp(op,"LW")||!strcmp(op,"LH")||!strcmp(op,"LB")||!strcmp(op,"LBU")||!strcmp(op,"LHU")||!strcmp(op,"LW4")||!strcmp(op,"JALR")){
             /* imm(rs1) */
             char*par=strchr(ops[1],'('); long imm=0; int rs1=0; int rpar=0;
-            if(par){ *par=0; imm=atol(ops[1]); snprintf(rr,sizeof(rr),"%s",par+1);
-                     char*rp=strchr(rr,')'); if(rp)*rp=0; rs1=reg_ck(rr,op); *par='('; rpar=1; }
+            if(par){ char*rp=strchr(par+1,')'); *par=0; imm=atol(ops[1]);
+                     if(rp)*rp=0; rs1=reg_ck(par+1,op); if(rp)*rp=')'; *par='('; rpar=1; }
             if(rd<0 || (rpar && rs1<0)) return 0;
             /* T10d/TC v2：LW r, off(s0)（帧相对）→ C-LWs。偏移门 ±1093 与
                全宽 imm7ok 一致：两宽度 imm 语义同为 7-trit 3 补码（VM
@@ -19541,8 +19540,8 @@ static uint32_t asm_line(const char*line,int idx){
         if(!strcmp(op,"SW")||!strcmp(op,"SH")||!strcmp(op,"SB")||!strcmp(op,"SW4")){
             int rs2=reg_ck(ops[0],op);
             char*par=strchr(ops[1],'('); long imm=0; int rs1=0; int rpar=0;
-            if(par){ *par=0; imm=atol(ops[1]); snprintf(rr,sizeof(rr),"%s",par+1);
-                     char*rp=strchr(rr,')'); if(rp)*rp=0; rs1=reg_ck(rr,op); *par='('; rpar=1; }
+            if(par){ char*rp=strchr(par+1,')'); *par=0; imm=atol(ops[1]);
+                     if(rp)*rp=0; rs1=reg_ck(par+1,op); if(rp)*rp=')'; *par='('; rpar=1; }
             if(rs2<0 || (rpar && rs1<0)) return 0;
             /* TC v2：SW r, off(s0)（帧相对）→ C-SWs */
             if(tc_compact() && !strcmp(op,"SW") && rs1==TC_FP && tc_reg(rs2)>=0
