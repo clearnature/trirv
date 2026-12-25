@@ -745,6 +745,12 @@ L15）：`prog` 细块原型 42.40%，加标签表细块 **40.71%（−6.39 点�
 「整块预留」是错的工具（+0.70 点，比不做还差）、token 段粒度 / 关回收 / `main` 缓冲都不是出路——读数与压测表见
 [`rfc/rfc-w41-streaming-memory.md`](rfc/rfc-w41-streaming-memory.md)；`uint32_t` 在 guest 是 9 tryte（prog = 266,596 槽 × 9）。
 
+**S2.1 共享 master 改锚（2026-12-25）**：`tests/w41_streaming_memory.py` 默认改吃 `tests/_selfhost_master.py`
+的共享 lazy 自编译（与 `selfhost_l3` / `selfhost_heap` 共用一次 stage1/stage2 + 宿侧 `TRV_VM_TELEMETRY`
+telemetry）；判据 E 仍 ≤ 3^13、B 峰值验收仍 ≤ 45%。`TRV_W41_EAGER=1` 为 opt-in，保留原 eager 锚定口径
+（强制 eager 是保持 W4.1 判据 E 原锚定，不是 lazy 未生效）。判据/阈值未放宽，实现与影子校准见
+[`arch/w53-s2-closeout.md`](arch/w53-s2-closeout.md)。
+
 **HEAD（`fc1cfb3`）排查**（阈值 64KB；20 个站点、115 次事件、66 次触发 brk 增长；全表见
 `arch/f3a-heap-account.md` §七）：
 
