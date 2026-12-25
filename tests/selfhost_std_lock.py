@@ -152,7 +152,7 @@ SUBSYSTEM_DIRS = ("ctx", "lex", "type", "sema", "hir", "cg")
 # 去前缀后的编译器核心源码（2026-12-14 命名规范化；不再靠 trirv_ 前缀识别）。
 CORE_SOURCES = {"cc.c", "cc.h", "type.c", "type.h", "arena.c", "arena.h",
                 "hir.c", "hir.h", "wide.h", "declit.c", "declit.h", "lex_kernel.h",
-                "diag_kernel.h"}
+                "diag_kernel.h", "ctx.c", "ctx.h"}
 
 NON_COMPILER_SOURCES = {
     "bchar_libc.c", "bin.c", "binmem.c", "busybox.c", "crt.c",

@@ -1,6 +1,8 @@
 # W5.3 RFC：SPLIT-CC 六模块拆分首片（草案，docs-only）
 
-状态：**草案（2026-12-25；未改代码；待批准后才能动 `cc/cc.c`）** ｜ 提交：2026-12-25 ｜
+状态：**已批准（2026-12-25 用户「批准继续」）；SPLIT-1a 依赖盘点与 ctx 前置片已落
+（`docs/arch/split-cc-lex-pp-boundary.md`、`docs/arch/split-cc-ctx-slice.md`；`cc/cc.c` 22,507 行）；
+SPLIT-1b lex/pp 待实施** ｜ 提交：2026-12-25 ｜
 来源线：M5 / W5.3（`cc` 自举编译器） ｜
 相关：[架构蓝图 §2/§5](../arch/architecture-blueprint-2026-12-24.md)、
 [`w53-t14-trirv-cxx-splitcc.md`](../arch/w53-t14-trirv-cxx-splitcc.md) §二、
@@ -43,9 +45,10 @@ T1.4 后 C++ 前端已是单轨 HIR；T5 冷缓存并发全量在 `81d7c11` 实�
 
 | 片 | 内容 | 交付/验收 |
 |---|---|---|
-| **SPLIT-0（本 RFC）** | 冻结模块目标、约束、验收门；不改代码 | 本页（docs-only）；批准后才开 SPLIT-1 |
-| **SPLIT-1a（只读）** | 盘点 `cc/cc.c` 的 lex/pp 段依赖闭包：状态变量、跨段函数、黄金/测试锚点；产出边界表（≤150 行） | 只读报告；不改代码 |
-| **SPLIT-1b（lex/pp）** | 按盘点表把 lexer/pp 段迁入 `cc/lex/`（unity include 保持 guest 单 TU；状态经最小头暴露、每文件可独立 lint） | `diffid` 0（对象/链接/ASan）；L3 固定点；`std_lock`；`unsafe_block_lock` 不升；heap <33%；C2 ≤70e9 且 ≤1.25×；`DIAG_ASM rounds` 6 或解释；golden 重冻清单 |
+| **SPLIT-0（本 RFC）** | 冻结模块目标、约束、验收门；不改代码 | **已批准**（2026-12-25）；本页 |
+| **SPLIT-1a（只读）** | 盘点 `cc/cc.c` 的 lex/pp 段依赖闭包：状态变量、跨段函数、黄金/测试锚点；产出边界表（≤150 行） | **已完成**：[`split-cc-lex-pp-boundary.md`](../arch/split-cc-lex-pp-boundary.md)（1,559 行/78 函数头；跨段 4 符号组） |
+| **SPLIT-1b（lex/pp）** | 按盘点表把 lexer/pp 段迁入 `cc/lex/`（unity include 保持 guest 单 TU；状态经最小头暴露、每文件可独立 lint） | **待实施**；`diffid` 0（对象/链接/ASan）；L3 固定点；`std_lock`；`unsafe_block_lock` 不升；heap <33%；C2 ≤70e9 且 ≤1.25×；`DIAG_ASM rounds` 6 或解释；golden 重冻清单 |
+| **SPLIT-1-pre（ctx）** | 抽 `CompileCtx`/`CX`/`cx_errorf`/`err_gate` 到 `cc/ctx.{c,h}`（lex/pp 独立 lint 的前置） | **已实现并定向验收**：[`split-cc-ctx-slice.md`](../arch/split-cc-ctx-slice.md)（diffid 0、L3 PASS、std_lock 222/0、unsafe 31/0、heap 14,258,079=28.3652%、golden 106 条；C2 未跑） |
 | **SPLIT-2** | `be_trirv`（记录/汇编/发射/TRV writer 段）按同法迁出 | 同上 |
 | **SPLIT-3** | `hir` / `opt` 接口边界（`--hir` 装载与空 pass 链；不改 HIR 格式/校验语义） | 同上 + `hir_dual`/`cpp_ir_dual` |
 | **SPLIT-4** | `fe_c` 段；`fe_cpp` 已在 `cpp/c`（本片只做 `cpp_ir_*` 与 `cpp_lower.h` 历史命名/残余注释的边界整理，不引入 C 文本路径） | 同上 + C++ 行为锁 |
@@ -75,3 +78,4 @@ T1.4 后 C++ 前端已是单轨 HIR；T5 冷缓存并发全量在 `81d7c11` 实�
 | 日期 | 裁决 | 理由 | 落地提交 |
 |---|---|---|---|
 | 2026-12-25 | 草案提交，待用户批准 | 需触碰 `cc/cc.c` 的 SPLIT-CC 实现前先冻结边界与验收门 | 本页（docs-only） |
+| 2026-12-25 | 用户批准继续；SPLIT-1a 盘点与 ctx 前置片落地 | 盘点发现 lex/pp 依赖 `CX`/`cx_errorf`，先抽 ctx 作为独立 lint 地基 | `split-cc-lex-pp-boundary.md`、`split-cc-ctx-slice.md` |

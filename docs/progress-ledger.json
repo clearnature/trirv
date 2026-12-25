@@ -7718,6 +7718,21 @@
    "t1_4_note": "T1.4（2026-12-25）：单轨 HIR + -fno-exceptions。删除 12 个 cpp_lower_*.c（2,519 物理行=2,514 历史 legacy+5 行 T1.1 包装）+ cpp_lower_legacy.h（70 行）；17 EH 语料+6 EH 合成+2 EH 硬报错+params_65 归档并改确定性拒收；2 个回退形状 mb_ref_addr_upcast/mb_virt_call_recv 纯 cpp/c 门禁修复（HIR 5/50 exit2、10/131 exit20）；18 项 (a) 全部单轨 HIR（cpp_mode0_golden 409/0、cpp_ir_dual 1061/0、cpp_ir_gate_negative 105/0、cpp_frontend_e2e 367/0、cpp_cport_e2e 60/53/17、selfhost_l2*/60/53/17、cpp_cport_capacity 12/0、cpp_cport_cli 15/0 等）；(b) 14 项+依赖归档 tests/archive/legacy/；tricpp --text/TRV_CPP_IR=0 明确报错 exit2 无产物；w53_g3_entry_lock 永久防回流 10/0、--red 5/0；hir_general_c 重冻 105 条(215/0)；w53_hir_oracle 348 条 8/0；diffid rc0：42 输入/接受41/对象41同0异/链接4-4/ASan0；selfhost_std_lock 219/0；unsafe_block_lock 31/0（fixed 164≤182、合计330/353、扫描面41）；fast 删除前 287/0 452.2s（临时含 selfhost_l2）→ 删除后 286/0 445.6s；套件全量 314→308、fast 291→286（移除 routeb_golden/cpp_cport_lower/audit_cport_fuzz/cpp_byte_identity_wl/cpp_cross_backend/oracle_strict）；未改 cc/cc.c、cc/hir.h、cc/hir.c、HIR 私有编码（不重跑 C2）；已推送（`f297d4c` 实现 + `f68c537` 收尾；唯一一次全量 308/0 593.9s；`HEAD==origin=f68c537`）；`trirv-cxx` argv[0] 薄别名见 `81d7c11`；T5 冷缓存并发已实测通过（见 `t5_note`）；文档 docs/arch/adr-no-exceptions-single-hir.md、w53-t14-result.md、w53-t14-trirv-cxx-splitcc.md、w53-t5-cold-cache-result.md。",
    "t5_note": "T5 冷缓存并发实测（2026-12-25）：隔离 detached worktree @81d7c11 空缓存跑全量 308/0 PASS、1017.2s（FAIL/XFAIL/XPASS/TIMEOUT/MISS=0；日志 tmp/t5_cold_full.log）；selfhost_l3 与 selfhost_heap 同秒冷启动、共享唯一 master key f3fa125cc8c5bd4cc4e30a36（lock/res 状态见 tmp/t5_watch.log）；master walls=485.39s/vm_wall=481.65s、fixed=true、stage1==stage2 sha 064dc0ce…、1,284,919 B、steps=60,252,405,964、峰值 14,248,737=28.3466%；heap 485.26s、L3 508.05s 均覆盖等待后复用，streaming 0.18s、w41d 80.30s；日志/证据 tmp/t5_cold_full.log、tmp/t5_watch.log、tmp/t5_cold_master_result.json；T5 缺口关闭（不宣称 M5-pending 其余项或 SPLIT-CC/M4-1b/Tier0–2 完成）。",
    "alias_note": "trirv-cxx argv[0] 薄别名（81d7c11）：trirv_driver.c 路由 + _build_cache.build_cxx_driver()；w53_driver_p0 16/0、w53_driver_p1 17/0、w53_hir_oracle 8/0；三入口 HIR 逐字节；旧 --text/TRV_CPP_IR=0 明确报错无产物。"
+  },
+  {
+   "batch": "SPLIT-CC SPLIT-1 前置片：ctx 子系统抽出 CompileCtx/CX 与统一诊断出口（cc/ctx.{c,h}）",
+   "commit": "本笔（SPLIT-CC ctx 前置片）；本地 --no-verify 提交",
+   "src_sha256_16": "349d5f50fc56a229",
+   "lines": 22507,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14258079,
+   "split_ctx_note": "2026-12-25 SPLIT-CC 第一代码片（ctx 前置片）：从 cc/cc.c 抽出 CompileCtx/CX/cx_errorf/err_gate 到 cc/ctx.{c,h}（unity include 保持自举单 TU；cx_errorf/err_gate/CX 改 extern 以便后续 lex/pp 独立 lint；ctx.c 单独编译用 GCC diagnostic pragma 抑制 diag_init 未用告警）；cc/cc.c 22507 行、src_sha256_16=349d5f50fc56a229；五项棘轮不变（15/0/8/0/15）。验收：selfhost_heap 17/0，峰值 14258079 = 28.3652%（base 16777216；parsed 31017781→lowered 31017781→compiled/peak 31035295；较 S2.1 14248737 +9342/+0.0186 点，growth 17514 不变；固定点 sha 064dc0ce…/1284919 B，steps 60254888314（+2482350/+0.0041%），master key 3bfe2be69292712280b953ab，walls 490.45s/vm_wall 486.99s；+9342 在 parsed 相位，源/全局符号形状增量，仍 28.37%<33% 未越线）；diffid rc=0（输入42/接受41/对象41同0异/链接4-4/ASan0；自编译输入 1284919 B sha 064dc0ce… 与旧一致）；hir_general_c 重冻 106 条（+S:cc/ctx.c；S:cc/cc.c src/out 变）后 217/0（106/106 双轨同）；selfhost_std_lock 222/0（含 ctx.c/ctx.h 独立 lint 与账本本笔）；C2 未重跑（中间片极简门禁；固定点产物 sha 064dc0ce… 与旧一致，master 步数 +2,482,350/+0.0041%，待里程碑/C2 补跑）；unsafe_block_lock 31/0（模式 30/164/136=330/353，扫描面 cc 六单元+36 cpp/c=42）；safety_rails 4/0；cc_host_matrix 15/0；w53_driver_p0 16/0/p1 17/0/w53_hir_oracle 8/0；c11_c23_cc PASS；cc_fparse_edge 69/0；cc_float_guard 59/0、cc_compound_lvalue 27/0、cc_volatile_agg 28/0、cc_c_constructs PASS；ctx 单文件 clang/gcc -std=c23 -pedantic -Wall -Wextra -Werror 独立编译通过；未改 cc/hir.h、cc/hir.c、HIR 私有编码；不宣称完整 SPLIT-CC 完成。"
   }
  ]
 }

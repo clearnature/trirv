@@ -16,7 +16,7 @@ import _bootstrap
 
 ROOT = _bootstrap._R
 DOC = os.path.join(ROOT, "docs", "arch", "unsafe-surface.md")
-SCAN_CC = ["cc/cc.c", "cc/type.c", "cc/hir.c", "cc/arena.c", "cc/declit.c"]
+SCAN_CC = ["cc/cc.c", "cc/type.c", "cc/hir.c", "cc/arena.c", "cc/declit.c", "cc/ctx.c"]
 SCAN_CPP_GLOB = "cpp/c"
 
 BASELINE = {
@@ -103,8 +103,9 @@ def main():
               totals[k] <= BASELINE[k], totals)
     check("A 模式类合计 <= 基线 %d（实测 %d）" % (TOTAL_BASELINE, sum(totals.values())),
           sum(totals.values()) <= TOTAL_BASELINE, totals)
-    # T1.4 删除 12 个 legacy cpp_lower_*.c 后扫描面 = cc 五单元 + 36 个 cpp/c/*.c = 41 文件
-    check("A 扫描面覆盖 cc 五单元 + cpp/c/*.c（%d 文件）" % nfiles, nfiles >= 41, nfiles)
+    # T1.4 删除 12 个 legacy cpp_lower_*.c 后扫描面 = cc 五单元 + 36 个 cpp/c/*.c = 41 文件；
+    # SPLIT-CC Spl-1 把 cc/ctx.c 纳入 = 42 文件（cc 六单元 + 36 cpp/c）。
+    check("A 扫描面覆盖 cc 六单元 + cpp/c/*.c（%d 文件）" % nfiles, nfiles >= 42, nfiles)
 
     doc = open(DOC, encoding="utf-8").read()
     rows = parse_blocks(doc)
