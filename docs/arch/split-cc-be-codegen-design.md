@@ -1,6 +1,6 @@
 # SPLIT-CC SPLIT-2c 只读设计：`be_codegen` 分片与共享声明头（2026-12-25）
 
-状态：**SPLIT-2c 2c-0..2c-4 已全部落地（本地提交，未推送）；SPLIT-2c 待最终收口/推送；未改 HIR/.trvo 语义**。
+状态：**SPLIT-2c 2c-0..2c-4 已全部落地并最终收口；C2 26/0、hermetic PASS、全量 308/0（537.6s）已确认并推送；未改 HIR/.trvo 语义**。
 基线：`HEAD == origin/cpp-frontend == fc98343`（SPLIT-2b 方案 A 已推送）；`cc/cc.c`
 **19,313 行**，sha256_16 `ff2d811214bba6e1`；`cc/cg/` 已有 `trirv_isa.h`、`be_asm.c`、
 `be_obj.c`、`be_obj_write.c` 与仅独立 lint 的 `be_asm_obj_view.h`。前置：
@@ -425,3 +425,30 @@ sys.exit(1 if bad else 0)
 - 额外抽查：`cc_b4e_contract`/`cc_f2bool`/`cc_fcmp_emit` 的 `--red` 仍有既有红（未改其
   判据，留待独立处理）。
 - 未跑：C2 / 308 全量 / hermetic（仍后置）；SPLIT-2c 四子片迁移完成但最终收口/推送未做。
+
+## 十二、SPLIT-2c 最终收口（2026-12-26）
+
+- **收口门禁实测**：
+  - **C2 全量自编译**（`TRV_PA_SELF_COMPILE=1 python3 tests/w41d_phase_arena.py`，日志 `tmp/c2_2c_final.log`）：
+    `W4.1d Phase Arena 锁：26 PASS / 0 FAIL`；毒化关 59,951,558,676 步、毒化开
+    60,370,767,821 步，开销比 1.006992464，两次自编译 `.trv` 逐字节一致。
+  - **hermetic 自举**（`TRV_L3_HERMETIC=1 python3 tests/selfhost_l3.py`，日志
+    `tmp/hermetic_2c_final.log`）：`L3 hermetic：运行库 stage0≡stage1≡stage2h；
+    self2h≡self3h 逐字节一致（1284919 B）+ 样例/拒绝 PASS`。
+  - **全量门禁**（`TRV_GATE_FULL=1 sh tools/ci_local.sh`，日志 `tmp/full_gate_2c_final.log`）：
+    `合计 308 套，用时 537.6s：PASS 308，FAIL 0，XFAIL 0，XPASS 0，TIMEOUT 0，MISS 0`；
+    其中 `W4.1 细块视图行为锁 18/0`、`W4.1d Phase Arena 锁（默认口径）23/0`、`hir_dual 765/0`、
+    `cpp_ir_dual 1061/0`、`selfhost_std_lock 245/0`、`unsafe_block_lock 31/0`。
+- **全量首次运行暴露并修复的构建/测试路径漂移**（均与 SPLIT-1b/2c 搬迁相关，非语义回归）：
+  - `beab850`：`cc/cc_backend.py` 补 `-I cc` 与宿主 `<stdckdint.h>` 转发头，并把 `DEPS`
+    改为递归展开 unity include 闭包（旧列表只盯 `cc.c/type.c/type.h`，陈旧 `cc/trirv_cc`
+    掩盖了 `cc/lex/lex_pp.c` 找不到 `wide.h` 的缺口）。
+  - `d4b9b5b`：9 个套件的直接构建/源码扫描同步——`hir_selftest`、`cc_include_dotdot`、
+    `cc_float_parse`、`cc_float_threeway`、`cc_const_eval`、`selfhost_compile`、
+    `tcc_case_biglit`、`lex_escape`（guest 编译器补 `-I cc`）；`cc_float_parse`/
+    `cc_float_threeway`/`cc_include_dotdot` 改读 `_ccsrc.read_unity`；
+    `tools/hir_fallback_survey.py` 插桩前展开 unity 源并修复 `mask()` 行注释跨行状态；
+    重生成 `cpp/c/SELFHOST-GAP-MATRIX.md`（37 行 / 0 RED）。
+- **收口状态**：2c-0..2c-4 迁移提交 + 上述两笔修复 + 本笔账本/文档提交随
+  `origin/cpp-frontend` 推送；golden out `a77de651…` 未变，`S:cc/cc.c` src
+  `edcf997a23b914e3`、9,295 行；未改 `cc/hir.h`/`cc/hir.c`/HIR 私有编码/ABI；未夹带 P0。

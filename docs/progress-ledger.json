@@ -7838,6 +7838,24 @@
    },
    "heap_peak_tryte": 14388372,
    "split2c4_note": "2026-12-26 SPLIT-CC SPLIT-2c 2c-4：HIR 形状/树检查、hr_* HIR 降低/发射与 gen_func 段（原 cc/cc.c:5602–9830，87 函数）迁至 cc/cg/be_cg_hir.c（4,264 行；cc/cc.c 13,521→9,295 行，src_sha256_16=edcf997a23b914e3）；五项棘轮不变（15/0/8/0/15）。模块含 be_shared/be_cg_types/trirv_isa/hir.h/ctx（均已有 include guard，不改解析序），不含 be_link_types；standalone 条件包含 type.c + hir.c 取得完整 Type/HirCtx 定义，EVAL+HIR 两组 extern；hirl_is_rec 前向声明留待后段定义；clang/gcc c23 通过。测试同步：_ccsrc.py 展开加 be_cg_hir.c；hir_ast_boundary_lock/hir_backend_purity_lock 改读 unity 视图；unsafe 扫描面 55 文件、selfhost_std_lock D/L、safety、coverage、clang-format、field_audit 与各锚点模块清单同步。golden：hir_general_c 217/0（record+normal），仅 S:cc/cc.c src e47ef2d8…→edcf997a…，out a77de651…逐字节不变（106/106）。diffid rc=0（输入42/接受41/目标41同0异/链接4同0异/ASan0；自编译 1,284,919 B sha 064dc0ce…）。L3 固定点 PASS + stage1 29/0 + stage2 29/0 + oracle 23/0；master key 3179be92e00021e04953c699，fixed true，steps 60,370,417,969（较 2c-3 +10,268,295/+0.0170%），walls 551.84s/vm_wall 548.18s。selfhost_heap 17/0：峰值 14,388,372=28.6244%（base 16,777,216；parsed=lowered=31,077,856，compiled=final=peak=31,165,588；降低后增长 87,732 tryte（0.17 点，门禁 E 阈值 1,594,323 内）；较 2c-3 +73,872）；相位 probe：parse brk 31,079,242、ext 135,648/135,648→lower 142,668/142,668（+7,020）、postasm maxhole 95,814、大请求 11 站点/90 事件/brk grew 40/11,174,994、行号对账全过；DIAG_ASM rounds=6 idx=296,942 NRLX=1517 NLAB=23,039 NREC=307,203（不变）。unsafe_block_lock 31/0 --red 46/0：35/198/175=408，迁移清单 362 行 diff=0。selfhost_std_lock 245/0；tier0 14/0；锚点：w41d 23/0+red7/0、w41_streaming 18/0+red12/0、cc_gcl 48/0+red56/0、safety 4/0+red7/0、cc_itab 84/0+red102/0、cc_relax 80/0+red3/3、cc_trampo 15/0+red3/3、HIR 锁正/红（verify 34/51、spec 14/18、pass_gate 7/8、l3 23/35）、emitf 5/0、slot_walk PASS、w41b 1/0+red10/0、w41c_off 1/0+red4/0、w51b 6/0+red12/0、w41c_atom 5/0、hir_dual 765/0、cpp_ir_dual 1061/0、cc_float_arith 13/0+red13/0、convert 58/0+red6/6、type_sep 16/0+red22/0、fmem 35/0+red45/0、freg 22/0+red30/0、fval 52/0+red62/0、f2i 16/0+red3/3、fcompound 116/0+red9/9、ftruth 34/0+red6/6、fneg 24/0+red3/3、float_literal 13/0+red21/0、float_narrow 23/0+red2/2、float_guard 59/59、fparse 69/0+red13/13、hir_ast 3/0、hir_purity PASS、hir_type_annot 4/0、ownership red44/0、cc_host_matrix 15/0、c11_c23 40/0、w53_driver p0 16/0 p1 17/0 oracle 8/0、test_script_paths 18/0、selfhost_build PASS、clang-format 通过。额外抽查 cc_b4e_contract/cc_f2bool/cc_fcmp_emit --red 仍有既有红（锚点重复/HIR 默认路径，未改其判据，留待独立处理）。C2/308 全量/hermetic 未跑（按排期后置）；未改 cc/hir.h、cc/hir.c、HIR 私有编码/ABI；未夹带 P0；SPLIT-2c 四子片迁移完成但最终收口/推送未做。"
+  },
+  {
+   "batch": "SPLIT-CC SPLIT-2c 最终收口：C2 26/0、hermetic PASS、全量 308/0 537.6s（源码未变）",
+   "commit": "beab850 + d4b9b5b + 本笔 docs/ledger（随 2c-0..2c-4 推送）",
+   "src_sha256_16": "edcf997a23b914e3",
+   "lines": 9295,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 14388372,
+   "census": [
+    "docs"
+   ],
+   "split2c_final_note": "2026-12-26 SPLIT-CC SPLIT-2c 最终收口（源码未变，src edcf997a23b914e3 / 9,295 行；docs/ledger 收口）：C2 全量自编译 TRV_PA_SELF_COMPILE=1 tests/w41d_phase_arena.py 26 PASS / 0 FAIL（毒化关 59,951,558,676 步、毒化开 60,370,767,821 步、开销比 1.006992464、两次自编译 .trv 逐字节一致）；hermetic TRV_L3_HERMETIC=1 tests/selfhost_l3.py PASS（stage0≡stage1≡stage2h；self2h≡self3h 1,284,919 B）；全量 TRV_GATE_FULL=1 sh tools/ci_local.sh 308/0，用时 537.6s（PASS 308 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0；含 W4.1 细块 18/0、Phase Arena 默认口径 23/0、hir_dual 765/0、cpp_ir_dual 1061/0、selfhost_std_lock 245/0、unsafe 31/0）。全量首次运行暴露 SPLIT-1b/2c 构建/测试路径漂移并修复：beab850（cc_backend 补 -I cc/宿主 stdckdint 转发头 + 递归 unity 依赖闭包）；d4b9b5b（hir_selftest/cc_include_dotdot/cc_float_parse/cc_float_threeway/cc_const_eval/selfhost_compile/tcc_case_biglit/lex_escape 补 -I cc 或改读 _ccsrc.read_unity；hir_fallback_survey 插桩前展开 unity 源并修复 mask 行注释状态；重生成 SELFHOST-GAP-MATRIX 37 行/0 RED）。golden out a77de651… 未变；未改 cc/hir.h、cc/hir.c、HIR 私有编码/ABI；未夹带 P0；2c-0..2c-4 + 两笔修复 + 本笔 docs/ledger 推送 origin/cpp-frontend。"
   }
  ]
 }
