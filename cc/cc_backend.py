@@ -16,6 +16,7 @@
       strings : dict[int, bytes]  字符串常量段 {地址: 数据}
 """
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -41,8 +42,39 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORD_TRYTES = 9          # 与 ISA 一致：一个字 = 9 tryte（int/指针同宽）
 SRC = os.path.join(HERE, "cc.c")
-DEPS = [SRC, os.path.join(HERE, "type.c"),
-        os.path.join(HERE, "type.h")]
+_PORT_HOST = os.path.normpath(os.path.join(HERE, "..", "cpp", "c", "port_host"))
+
+
+def _unity_deps(entry):
+    """cc/cc.c 经引号/转发头 #include 递归纳入的全部依赖（SPLIT-CC 后 cc.c 仍单 TU）。
+
+    旧列表只盯 cc.c/type.c/type.h，SPLIT-1b/2c 把代码迁入 cc/lex、cc/cg 后
+    改模块不会触发重建，陈旧二进制掩盖过 include 路径缺口。"""
+    seen = []
+
+    def visit(p):
+        if p in seen:
+            return
+        seen.append(p)
+        try:
+            with open(p, encoding="utf-8", errors="replace") as fp:
+                text = fp.read()
+        except OSError:
+            return
+        incs = re.findall(r'^[ \t]*#[ \t]*include[ \t]*"([^"\n]+)"', text, re.M)
+        incs += [os.path.join(_PORT_HOST, a)
+                 for a in re.findall(r'^[ \t]*#[ \t]*include[ \t]*<([^>\n]+)>', text, re.M)
+                 if os.path.isfile(os.path.join(_PORT_HOST, a))]
+        for inc in incs:
+            q = os.path.normpath(inc if os.path.isabs(inc) else os.path.join(os.path.dirname(p), inc))
+            if os.path.isfile(q):
+                visit(q)
+
+    visit(entry)
+    return seen
+
+
+DEPS = _unity_deps(SRC)
 BIN = os.path.join(HERE, "trirv_cc")
 
 
@@ -64,7 +96,10 @@ def _ensure_binary():
         # 再写；4 路并行门禁里另一个套件恰在窗口内 exec BIN → FileNotFoundError。
         # 先写进程私有临时文件，再 os.replace 原子替换。
         tmp = "%s.tmp%d" % (BIN, os.getpid())
-        cmd = [cc, "-std=gnu11", "-O2", "-o", tmp, SRC, "-lm"]
+        # cc/lex/lex_pp.c 与 cc/cg/*.c 以引号 include 根头（wide.h/ctx.h/type.c 等）：
+        # 需 -I cc；<stdckdint.h> 统一走宿主转发头（与 tests/_build_cache 同口径）。
+        cmd = [cc, "-std=gnu11", "-O2", "-I", _PORT_HOST, "-I", HERE,
+               "-o", tmp, SRC, "-lm"]
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode == 0:
             os.replace(tmp, BIN)
