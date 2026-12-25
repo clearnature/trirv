@@ -1311,7 +1311,8 @@ static void ir_emit_dtor_fn(Sema *S, Node *cd, Scope *root, ClassInfo *ci) {
     for (int i = 0; i < ci->nmems; i++) {
         CType *mt = ci->mems[i].ty;
         ClassInfo *mc = (mt && type_kind(mt) == TY_STRUCT)
-            ? sema_find_class(GS, ctype_name(mt)) : NULL;
+            ? sema_find_class(GS, ctype_name(mt))
+            : NULL;
         if (mc && mc->dtor) {
             split = 1;
         }
@@ -1363,7 +1364,8 @@ static void ir_emit_dtor_fn(Sema *S, Node *cd, Scope *root, ClassInfo *ci) {
     for (int i = ci->nmems - 1; i >= 0; i--) {
         CType *mt = ci->mems[i].ty;
         ClassInfo *mc = (mt && type_kind(mt) == TY_STRUCT)
-            ? sema_find_class(GS, ctype_name(mt)) : NULL;
+            ? sema_find_class(GS, ctype_name(mt))
+            : NULL;
         IrVal mv;
         int args[1], callee, mthis;
 
@@ -1808,7 +1810,8 @@ void ir_emit_ctors(Sema *S, Node *cd, Scope *root) {
                 /* W3.3：类类型成员构造（声明序）——M_ctor(&this_->m, 实参…); */
                 CType *mty = ir_member_type(ci->key, st->s);
                 ClassInfo *mi = (mty && type_kind(mty) == TY_STRUCT)
-                    ? sema_find_class(GS, ctype_name(mty)) : NULL;
+                    ? sema_find_class(GS, ctype_name(mty))
+                    : NULL;
                 int margs[IR_MAXARGS];
                 int mn = 0, mcallee, moff, mid;
 
