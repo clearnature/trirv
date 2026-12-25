@@ -276,7 +276,7 @@ SUITES = [
     ("tcc_abi_e2e.py",      "tri-tcc ABI T1/T2/T3/T4 29 项", False, None),
     ("guest_abi_subset.py", "guest ABI 子集 setjmp/变参/qsort/malloc/include 11 项", False, None),
     ("c11_c23.py",          "C11/C23 目标集 39 例（tri-tcc 列）", False, None),
-    ("c11_c23_cc.py",       "C11/C23 目标集 39 例（trirv_cc 主线，含 XFAIL 分列）", False, None),
+    ("c11_c23_cc.py",       "C11/C23 目标集 40 例（trirv_cc 主线，含 XFAIL 分列）", False, None),
     ("c23_features_diff.py", "C23 精选特性三列差分 clang/trirv_cc/tri-tcc（bool/_Bool、nullptr、typeof、_Generic、_Static_assert、初始化语义；63 例）", False, None),
     ("stdckdint_diff.py",   "<stdckdint.h> 三列差分——宿主对 __builtin_*_overflow + 45-trit 模型 clang/trirv_cc/tri-tcc（三列各 18,020 例 + 负例 + 变异自检）", False, None),
     ("cc_const_eval.py",    "常量表达式折叠——宿主 + guest 两列对运行期 VM（29 式）", False, None),

@@ -87,9 +87,9 @@ REAL_DIFF 0）；新增 HIR frozen goldens `tests/golden/cpp_corpus_hir_sha.json
   原为 slow）**。未新增独立套件，新增断言均并入既有 18 项套件。
 - 边界 #3/5：未改 `cc/cc.c`、`cc/hir.h`、`cc/hir.c`、HIR 私有编码；不重跑 C2。BASE-A2 各限值
   均在（fixed 164 ≤ 182、合计 330 ≤ 353）；O2/ASan 候选二进制由当前源规范构建。
-- 边界残留：全部改动尚未 `git push`；等待批准唯一一次全量门禁（预计全量 308 套；warm master
-  触发 0；之后 plain push 或按批准方式推送并回填 `docs/arch/README.md`/`w53-s2-closeout.md`/
-  `docs/progress-ledger.json`）。
+- 收尾：用户 2026-12-25 批准 T1.4 工程结果与三个缺口落点；按「最小收尾清理 commit → 唯一一次
+  308 套全量门禁 → 一次 `git push origin cpp-frontend`」执行（推送前 HEAD 为收尾 commit；全量日志与
+  SHA 回执见交付记录）。
 
 ## 5. 归档资产与后续
 

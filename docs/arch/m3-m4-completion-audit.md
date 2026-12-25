@@ -68,7 +68,7 @@ C 前端的 IR 路径本身是**选择启用**的（`cc/cc.c` 的判据是 `gete
 | F3 语句 / 函数 / 模块 IR 与帧槽表 | F3-a 33 片 + ABI-1a、F3-b 三片已落；第二生产者（X1 生产者，模块集 45 文件 / 245 函数）成立；W2.4 后 `farith_slot_walk` 并入 `collect_fn_consts`（`float_slot_node_need`）、`sret_slot_walk` 并入 `untyped_agg_walk`，两独立 walker 撤除（`slot_walk_merge_lock.py`）；`untyped_agg_walk` 本身保留为合并后的验证/编号遍 | 槽表化目标达成（合并入既有遍）；后续可继续向显式 HIR 槽表演进 |
 | F4 类型关口 T1–T12 | W2.4-F4 已落地：`cc/hir.c` 补 T6/T7/T8/T12，锁 `tests/cc_hir_f4_lock.py` 25/0（红锁 `a919c89` / 实现 `b9e4c92`）；X1 回归 `cpp_ir_dual` 2057/0、`cpp_ir_gate_negative` 110/0（XFAIL 1）、`cc_hir_verify_lock` 34/0；T11 帧槽校验在 `cc/cc.c` 独立实现 | 完成（F4 子项） |
 | F5 ABI 机器可读契约 | 表与三方对照锁已合流（`abi/abi.json`，`tests/abi_lock.py` 2026-12-22 实测 **40/0**） | 表完成；验收记录已回填 |
-| G-M3-1 优化 Pass 自噬校验 | 硬门禁总索引标「未开始」；Pass 链为空（`TRV_PEEP` 原型默认关闭） | 未开 |
+| G-M3-1 优化 Pass 自噬校验 | **已落地（W2.4，2026-12-22）**：`rec_concat_blocks` 后 `hir_pass_gate` 前后独立校验（`tests/hir_pass_gate_lock.py` 7/0、`--red` 8/0；diffid 52/52 + 4/4、ASan 0、L3 固定点 PASS）；完成依据 `push_w24d @a943feb` 280/280 PASS（2026-12-22） | 完成（历史 2026-12-20 快照行已按页首 2026-12-22 口径同步） |
 | M3 终验 | **已做（2026-12-22，隔离 worktree `push_w24d @a943feb`）**：全量 **280/280 PASS（903.0s）**；`selfhost_heap` 17/0 峰值 **19,745,505 = 39.28%**（<60%）；W4.1 16/0；L3 stage2 固定点 PASS（hermetic 默认关）；diffid `a943feb` 输入 53 / 接受 52 / 目标对象 52/52、不同 0 / 链接 4/4 / ASan/UBSan 0；日志 `tmp/push-full-20261222-w24d.log`；账本 259 条 | 完成（M3 退出闸门；语料内已测） |
 | 蓝图 §2.2 六子系统拆分 | 改名完成；`cc/cc.c` 仍是 20,409 行单文件 | 未做 |
 
