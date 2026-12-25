@@ -28,6 +28,7 @@ MODS = (
     "cg/be_cg_hir.c",
     "hir/hir_loader.h",
     "hir/hir_loader.c",
+    "hir/hir_gen.c",
     "opt/opt_pass.c",
     "opt/peephole.c",
     "cg/be_asm.c",

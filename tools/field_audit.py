@@ -34,6 +34,7 @@ SRC = [ROOT + "/cc/cc.c", ROOT + "/cc/arena.c",
        ROOT + "/cc/cg/be_cg_state.c", ROOT + "/cc/cg/be_cg_record_emit.c",
        ROOT + "/cc/cg/be_cg_eval.c", ROOT + "/cc/cg/be_cg_hir.c",
        ROOT + "/cc/hir/hir_loader.h", ROOT + "/cc/hir/hir_loader.c",
+       ROOT + "/cc/hir/hir_gen.c",
        ROOT + "/cc/opt/opt_pass.c", ROOT + "/cc/opt/peephole.c",
        ROOT + "/cc/fe_c/fe_c.c"]
 

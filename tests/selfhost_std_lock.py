@@ -1654,7 +1654,7 @@ int main(int argc, char **argv){
                 "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_obj.c", "cg/be_obj_write.c",
                 "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h",
                 "cg/be_cg_state.c", "cg/be_cg_record_emit.c", "cg/be_cg_eval.c", "cg/be_cg_hir.c", "cg/be_standalone.h",
-                "hir/hir_loader.h", "hir/hir_loader.c", "opt/opt_pass.c", "opt/peephole.c", "fe_c/fe_c.c",
+                "hir/hir_loader.h", "hir/hir_loader.c", "hir/hir_gen.c", "opt/opt_pass.c", "opt/peephole.c", "fe_c/fe_c.c",
                 "tools/trirv_tool.c", "cc/__pycache__/x.c"):
         p = os.path.join(tmp_cc, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -1663,7 +1663,7 @@ int main(int argc, char **argv){
             "lex/lex_pp.c", "cg/trirv_isa.h", "cg/be_asm.c", "cg/be_obj.c", "cg/be_obj_write.c",
             "cg/be_shared.h", "cg/be_cg_types.h", "cg/be_link_types.h",
             "cg/be_cg_state.c", "cg/be_cg_record_emit.c", "cg/be_cg_eval.c", "cg/be_cg_hir.c", "cg/be_standalone.h",
-            "hir/hir_loader.h", "hir/hir_loader.c", "opt/opt_pass.c", "opt/peephole.c", "fe_c/fe_c.c"}
+            "hir/hir_loader.h", "hir/hir_loader.c", "hir/hir_gen.c", "opt/opt_pass.c", "opt/peephole.c", "fe_c/fe_c.c"}
     must_not = {"libc.c", "guest_math.c", "cc.py", "notes.md",
                 "tools/trirv_tool.c", "cc/__pycache__/x.c"}
     found = set(compiler_sources(tmp_cc))
@@ -1921,6 +1921,7 @@ int main(int argc, char **argv){
                 os.path.join(ROOT, "cc", "cg", "be_cg_hir.c"),
                 os.path.join(ROOT, "cc", "hir", "hir_loader.h"),
                 os.path.join(ROOT, "cc", "hir", "hir_loader.c"),
+                os.path.join(ROOT, "cc", "hir", "hir_gen.c"),
                 os.path.join(ROOT, "cc", "opt", "opt_pass.c"),
                 os.path.join(ROOT, "cc", "opt", "peephole.c"),
                 os.path.join(ROOT, "cc", "fe_c", "fe_c.c"))
