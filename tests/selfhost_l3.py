@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
 """0.1.20 L3 自举冒烟：trirv_cc 编译自身 → VM 上的自举编译器再编译样例。
 
+S2.1 起 stage0/stage1/stage2 取自 `_selfhost_master` 共享自编译 master（与 selfhost_heap /
+w41_streaming_memory 共用一次 stage1/stage2 + 宿侧 telemetry；不重复跑 VM 自编译）：
+
 默认口径（门禁可跑）：
-  1. 宿主 gcc 构建 stage0 编译器；
-  2. stage0 编 cc/cc.c → self.trv（stage1）；
-  3. VM 跑 self.trv 编译样例 + 电池（18 例聚合初值/变参/函数指针 + 1 例导入变参），
+  1. 宿主 gcc 构建/命中缓存的 stage0 编译器与三个 guest 运行库；
+  2. stage0 编 cc/cc.c → stage1（共享 master 的 stage1.trv）；
+  3. VM 跑 stage1 编译样例 + 电池（26 例聚合初值/变参/函数指针 + 2 例字面量超宽拒绝 + 1 例导入变参），
      产物与宿主 trirv_cc 产物**逐字节一致**；
   4. 产物在 VM 上运行，退出码符合预期；
   5. 自举编译器对缺文件/语法错误诚实拒绝。
 
-固定点（默认开启，TRV_L3_STAGE2=0 关闭）：
-  6. self.trv 再编译 cc/cc.c → self2.trv；
-  7. self2.trv 与 self.trv 逐字节一致；self2 编译样例与电池仍与宿主一致。
+固定点（默认开启，TRV_L3_STAGE2=0 只跳过 stage2 行为断言；共享 master 仍会产出固定点结果）：
+  6. 共享 master 的 stage2 = VM 内 stage1 再编译 cc/cc.c → out.trv；
+  7. stage2 与 stage1 逐字节一致；stage2 编译样例与电池仍与宿主一致。
    ——2026-12-04 起 VM 提速后本机 ~10s，纳入门禁默认口径：只有自举编译器
    自己编译自己，才查得出「依赖 guest 运行库能力」的宿主/guest 分叉。
 
 Hermetic 自举（可选，TRV_L3_HERMETIC=1）：
-  8. stage1（自举编译器）重建三个运行库 .trvo，与 stage0 产物逐字节比较；
+  8. stage1（自举编译器）重建三个运行库 .trvo，与共享 master 宿主产物逐字节比较；
   9. stage1 + 自建运行库 编出 stage2h；stage2h 再重建运行库并编出 stage3h；
  10. stage2h≡stage3h（自建运行库下的固定点）+ 样例/拒绝仍正确。
    ——证明「运行库也由自举编译器重建」；约 2×stage2 时间（本机 ~7 分钟）。
@@ -31,6 +34,7 @@ import sys
 
 import _bootstrap
 from _build_cache import HOST_STDCKDINT_INC    # 编译器源码里的 <stdckdint.h>：仓库自带，经 port_host 转发头与 guest 两列同源
+import _selfhost_master as _master
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "cc", "cc.c")
@@ -243,14 +247,17 @@ def vm_exit(trv, steps=50000000):
 
 def main():
     out = _bootstrap.run_dir()
-    cc, libs, err = build_stage0(out)
-    if err:
-        print(f"  FAIL [stage0] {err}")
+    try:
+        m = _master.get_master("lazy")
+    except Exception as ex:
+        print(f"  FAIL [master] {ex}")
         return 1
-
-    self_trv, err = build_self(cc, libs, out, "self")
-    if err:
-        print(f"  FAIL [stage1] {err}")
+    cc = m["host_cc"]
+    libs = m["libs"]
+    self_trv = m["stage1"]
+    self2 = m["stage2"]
+    if not (os.path.isfile(cc) and os.path.isfile(self_trv) and os.path.isfile(self2)):
+        print("  FAIL [master] 共享 master 产物缺失")
         return 1
 
     # 样例源/输出都放仓库 tmp/，guest vdisk 只接受相对路径
@@ -403,10 +410,6 @@ def main():
         return 1
 
     if os.environ.get("TRV_L3_STAGE2", "1") == "1":
-        self2, err = build_self_guest(self_trv, libs, out, "self2")
-        if err:
-            print(f"  FAIL [stage2] {err}")
-            return 1
         fixed = open(self2, "rb").read() == open(self_trv, "rb").read()
         s2 = _bootstrap.project_tmp("l3", "sample_self2.trv")
         if os.path.exists(s2):
@@ -421,14 +424,14 @@ def main():
         if battery(self2, "stage2"):
             return 1
         if fixed:
-            print("L3 固定点：stage2 与 stage1 逐字节一致 + 样例/电池一致 PASS")
+            print("L3 固定点：stage2 与 stage1 逐字节一致 + 样例/电池一致 PASS（共享 master）")
         else:
             # 2026-12-13：此前这里只打印「容器非逐字节固定点」然后照常返回 0——固定点破了门禁仍绿。
             # 第 7 条是默认口径的一部分，M2-3b 起每批实测逐字节一致，没有豁免的口径。
             print("  FAIL [fixed-point] stage2 与 stage1 不逐字节一致（自编译器编出的自己 ≠ 自己）")
             return 1
     else:
-        print("L3 stage2：未跑（TRV_L3_STAGE2=0）——本次结果不含固定点结论")
+        print("L3 stage2 行为：未跑（TRV_L3_STAGE2=0）——本次结果不含固定点行为结论（共享 master 已校验 stage2≡stage1）")
 
     if os.environ.get("TRV_L3_HERMETIC") == "1":
         # 8) stage1 自建运行库，与 stage0 产物逐字节比较

@@ -27,6 +27,14 @@
 #include <signal.h>
 #include "../float/float.h"  /* F 扩展：TF 三进制浮点（P2） */
 
+/* S2.1 宿侧 out-of-band telemetry（默认关；env TRV_VM_TELEMETRY=<path> 时启用）。
+ * 只读 v->brk_ptr / SYS_BRK；负 a0 相位哨兵 -1/-2/-3 不改变 guest 状态
+ * （原语义走 else 返回 brk_ptr）。不带 TRV_VM_TELEMETRY 时行为逐字节不变。 */
+static int trv_tele_on = 0;
+static long long trv_tele_phase[3];
+static int trv_tele_seen[3];
+static long long trv_tele_peak = 0;
+
 /* ---------------- ISA 常量 ---------------- */
 #define XLEN 45
 #define NREG 32   /* 4-trit 寄存器字段 (0..31)，对齐 RISC-V x0-x31 */
@@ -1675,9 +1683,18 @@ static int syscall_vm(VM *v,__int128_t oldpc){
         }
     } else if(num==SYS_EXIT||num==SYS_EXIT_GROUP){v->exit_code=a0&0xFF;v->halted=1;ret=a0;}
     else if(num==SYS_BRK){
-        if(a0==0)ret=v->brk_ptr;
-        else if(a0>=v->heap_base&&a0<v->mmap_ptr){v->brk_ptr=a0;ret=a0;}
-        else ret=v->brk_ptr;
+        if(trv_tele_on && (a0==-1 || a0==-2 || a0==-3)){
+            int pi=(int)(0-a0)-1;
+            if(pi>=0 && pi<3){ trv_tele_phase[pi]=(long long)v->brk_ptr; trv_tele_seen[pi]=1; }
+            ret=v->brk_ptr;
+        } else {
+            if(a0==0)ret=v->brk_ptr;
+            else if(a0>=v->heap_base&&a0<v->mmap_ptr){
+                v->brk_ptr=a0;ret=a0;
+                if(trv_tele_on && (long long)v->brk_ptr>trv_tele_peak) trv_tele_peak=(long long)v->brk_ptr;
+            }
+            else ret=v->brk_ptr;
+        }
     } else if(num==SYS_GETPID)ret=1;
     else if(num==SYS_GETTID||num==SYS_SET_TID)ret=1;
     else if(num==SYS_CLOCK){
@@ -2426,11 +2443,34 @@ static void usage(const char *p){fprintf(stderr,"用法: %s [-n 次数] [-t 线�
     "  -m  最大执行步数（默认 50000000）\n"
     "  -o  运行后把该 tryte 地址的 8-tryte word 以 9 字节写到 stdout\n"
     "  --  之后的参数作为 guest 程序的 argv（argv[0]=.trv 路径）\n",p);}
+static void trv_tele_dump(VM *v, long total_steps)
+{
+    const char *tp;
+    FILE *tf;
+    long long base, fin, peak;
+    int pi;
+    if(!trv_tele_on) return;
+    tp = getenv("TRV_VM_TELEMETRY");
+    if(!tp || !tp[0]) return;
+    tf = fopen(tp, "w");
+    if(!tf) return;
+    base = (long long)v->heap_base;
+    fin = (long long)v->brk_ptr;
+    peak = trv_tele_peak;
+    if(peak < base) peak = base;
+    if(peak < fin) peak = fin;
+    fprintf(tf, "base %lld\npeak %lld\nfinal %lld\nsteps %ld\nhalted %d\nexit %lld\n",
+            base, peak, fin, total_steps, v->halted, (long long)v->exit_code);
+    for(pi = 0; pi < 3; pi++)
+        if(trv_tele_seen[pi]) fprintf(tf, "phase%d %lld\n", pi + 1, trv_tele_phase[pi]);
+    fclose(tf);
+}
 int main(int argc,char**argv){
 #ifdef TRV_AUDIT_CANONICAL
     { const char *ae = getenv("TRV_AUDIT_CANONICAL"); g_audit_canonical = ae && *ae && *ae != '0'; }
 #endif
     init_consts();init_trit_tab();dbg_init();snap_init_env();
+    { const char *tp0 = getenv("TRV_VM_TELEMETRY"); trv_tele_on = (tp0 && tp0[0]) ? 1 : 0; }
     int repeat=1,nthreads=0,argi=1,shared=0,amp_mode=0,outaddr=-1;
     long max_steps=50000000;
     while(argi<argc&&argv[argi][0]=='-'){
@@ -2592,6 +2632,7 @@ int main(int argc,char**argv){
     long total_steps=0;for(int r=0;r<repeat;r++)total_steps+=vms[r].steps;
     fprintf(stderr,"\n[TriRV C VM] 实例=%d 指令=%d 步数=%ld 时间=%.4fs 吞吐=%.2f MIPS exit=%lld halted=%d shared=%d\n",
             repeat,nprog,total_steps,sec,sec>0?total_steps/sec/1e6:0,(long long)vms[0].exit_code,vms[0].halted,shared);
+    trv_tele_dump(&vms[0], total_steps);
 #ifdef TRV_PROFILE
     trv_prof_dump(total_steps);
 #endif

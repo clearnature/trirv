@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
-"""自举堆峰值测量（M0：蓝图 §九-5「堆峰值的测量方法目前不存在，M0 须先建测量」）。
+"""自举堆峰值测量（M0；S2.1 起改吃 `_selfhost_master` 共享自编译 + 宿侧 telemetry）。
 
-测什么：guest 里的编译器自编译一份 cc/cc.c，堆用到多高。三个探针：
-  base      main 开头的 brk(0)   = guest 堆起点（应等于 VM 的 heap_base）
-  parsed    解析完成、进入代码生成之前
-  compiled  TRV2 写出之后的 brk(0) = 峰值，成功编译的真实终点（main 末尾那条带「%d strings」的
-           compiled 打印属于 TRV1 回退分支，默认不走——探针挂在那里不会执行，实测踩过）。
-           guest libc 的 brk 只增不减：cc/libc.c 里 brk 只在 malloc 中查询/扩展，free
-           不把内存还给系统，所以终点的 brk 就是峰值。
-占用 = end − base；容量 = VM 的 mmap_ptr − heap_base，从 vm/vm.c 的常量现读。
+测什么：guest 里的编译器自编译一份 cc/cc.c，堆用到多高。探针来自共享 master 的
+宿侧 out-of-band telemetry（不向 guest 打印/分配）：
+  base      VM 的 heap_base（1<<24）
+  parsed    解析完成、进入代码生成之前（brk(-1) 相位哨兵）
+  lowered   降低完成、汇编之前（brk(-2) 相位哨兵）
+  compiled  TRV2 写出之后（brk(-3) 相位哨兵）
+  peak      VM 侧跟踪的 brk 高水位；final 退出时的 brk
+guest libc 的 brk 只增不减：free 不把内存还给系统，所以终点的 brk 就是峰值。
+占用 = peak − base；容量 = VM 的 mmap_ptr − heap_base，从 vm/vm.c 的常量现读。
 注意「67.0M」是最高的 brk 地址，不是容量——堆起点在 1<<24，容量是 50,266,112 tryte。
 
 用法：python3 tests/selfhost_heap.py [--src-root DIR] [--tag NAME]
   --src-root DIR  被测源码树根（默认仓库根）。测变体（what-if 改过的 cc/）用：插桩的是变体的 cc.c、VM 里编译的
-                  也是它——变体的自编译。变体树须在仓库内（规则：不在仓库外写文件、路径不带 ../）；草稿落在
-                  变体树自己的 tmp/ 下。变体树只需带 cc/；带 cpp/c/port{,_host}/stdckdint.h 的话转发头取树里的。
-  --tag NAME      草稿目录后缀（tmp/selfhost_heap_<NAME>），多个变体并行时互不干扰。
+                  也是它——变体的自编译。变体树须在仓库内（规则：不在仓库外写文件、路径不带 ../）。
+  --tag NAME      本套件本地落位草稿目录后缀（tmp/selfhost_heap_<NAME>）；共享 master 缓存按内容寻址。
 
-怎么测：把编译器源码复制到 scratch，在三个位置各插一句打印（插桩不进仓库源码；guest 产物
-与真实 stage1 只差三条语句）；用宿主编译器把它编成 guest 产物，再让它在 VM 里编译真实的
-cc/cc.c；从 VM 输出读三行 TRVHEAP。
+怎么测：共享 master 把编译器源码复制到 tmp/selfhost_master/<key>/src，插入三条无分配相位哨兵
+brk(-1/-2/-3)（不写仓库源码），宿主 `build_host_cc` 编成 guest 产物，再在 VM 里编译真实的
+cc/cc.c；宿侧 VM 以 TRV_VM_TELEMETRY 输出 base/parsed/lowered/compiled/peak/final。
 
 余量闸门：蓝图 §九-5 的口径是堆峰值 < 80%。2026-12-05 省堆三刀（声明符数组/字面量缓冲按实际
 用量、稀疏弛豫表、输出行池 + 词法驻留）后实测 74.6%，闸门启用为回归护栏（此前为 False：测量先行，
@@ -35,6 +35,7 @@ import time
 
 import _bootstrap
 import _build_cache as _bc
+import _selfhost_master as _master
 
 ROOT = _bootstrap._R
 SRC = os.path.join("cc", "cc.c")
@@ -144,16 +145,19 @@ def main(argv=None):
     capacity = heap_top - heap_base
     d = scratch_dir(tree, a.tag)
 
-    # 插桩副本（不碰仓库源码）：cc.c + 它经引号 include 纳入的全部模块（unity 依赖闭包）。
-    # M1 ③ 起是 trirv_arena.[ch] + trirv_type.[ch]；闭包按源码现算，新增被 include 的模块自动跟入。
+    # 插桩副本（不碰仓库源码）：与共享 master 同一份源码哨兵；本套件仍独立落位一次，
+    # 保留 test_script_paths 的 stage_sources 契约与 unity 闭包断言。
     srcdir = os.path.join(d, "src")
     shutil.rmtree(srcdir, ignore_errors=True)
     os.makedirs(srcdir)
     with open(entry, encoding="utf-8") as fp:
-        text = instrument(fp.read())
-    check("D 插桩恰好三处（base / parsed / end），brk 声明一处",
-          text.count("TRVHEAP") == 3 and text.count(DECL) == 1 and text.count(MAIN_OPEN) == 1,
-          (text.count("TRVHEAP"), text.count(DECL)))
+        cc_text = fp.read()
+    text = _master.instrument_source(cc_text, tree, "lazy")
+    ip = _master.instrument_problems(cc_text, "lazy")
+    check("D master 插桩恰好三哨兵（parsed/lowered/compiled）+ brk 声明一处",
+          not ip and text.count("brk(-1);") == 1 and text.count("brk(-2);") == 1
+          and text.count("brk(-3);") == 1 and text.count(DECL) == 1,
+          ip or (text.count("brk(-1);"), text.count("brk(-2);"), text.count("brk(-3);"), text.count(DECL)))
     with open(os.path.join(srcdir, "cc.c"), "w", encoding="utf-8") as fp:
         fp.write(text)
     dep_rel = stage_sources(entry, srcdir)
@@ -164,44 +168,37 @@ def main(argv=None):
     check("A unity 依赖闭包含 Arena 与类型内核：%s" % " ".join(sorted(dep_rel)),
           {"arena.c", "arena.h", "type.c", "type.h"} <= set(dep_rel), dep_rel)
 
-    cc = os.path.relpath(_bc.build_host_cc(), ROOT)
-    libs = []
-    for name, path, extra in LIBS:
-        trvo = os.path.join(os.path.relpath(d, ROOT), name + ".trvo")
-        r = run([cc, path, trvo] + extra, timeout=300)
-        check("A 构建 guest %s.trvo" % name, r.returncode == 0, r.stderr[-200:])
-        libs += ["-l", trvo]
+    try:
+        m = _master.get_master("lazy", a.src_root)
+    except Exception as ex:
+        check("A 共享 master 自编译运行", False, str(ex))
+        print("自举堆峰值测量：%d PASS / %d FAIL（测量未成立）" % (ok, bad))
+        return 1
 
-    stage = os.path.join(os.path.relpath(d, ROOT), "stage1_heap.trv")
-    r = run([cc, os.path.relpath(os.path.join(srcdir, "cc.c"), ROOT), stage, "-I", "cpp/c/port"] + libs)
-    check("A 插桩后的编译器被当前编译器编成 guest 产物", r.returncode == 0, r.stderr[-300:])
-
-    out = os.path.join(os.path.relpath(d, ROOT), "selfheap.trv")
-    if os.path.exists(os.path.join(ROOT, out)):
-        os.remove(os.path.join(ROOT, out))
-    t0 = time.time()
-    v = run([VM, "-m", STEPS, stage, "--", src, out, "-I", "cpp/c/port", "-I", os.path.dirname(src)] + libs)
-    dt = time.time() - t0
-    check("A 插桩编译器在 VM 里完成自编译（%.0fs）" % dt,
-          v.returncode == 0 and "halted=1" in v.stderr and os.path.exists(os.path.join(ROOT, out)),
-          (v.stderr or "")[-200:])
-    with open(os.path.join(ROOT, out), "rb") as fp:
+    for i, (name, _path, _extra) in enumerate(LIBS):
+        check("A 构建 guest %s.trvo" % name,
+              i < len(m["libs"]) and os.path.isfile(m["libs"][i]), m.get("libs"))
+    check("A 插桩后的编译器被当前编译器编成 guest 产物",
+          os.path.isfile(m.get("stage_instr") or ""), m.get("stage_instr"))
+    check("A 插桩编译器在 VM 里完成自编译（%.0fs）" % m["vm_wall"],
+          m.get("fixed") and os.path.isfile(m.get("stage2") or ""), m.get("fixed"))
+    with open(m["stage2"], "rb") as fp:
         head = fp.read(4)
     check("A 自编译产物是 TRV2", head == b"TRV2", head)
 
-    text = (v.stdout or "") + "\n" + (v.stderr or "")
-    probes = {k: int(m) for k, m in re.findall(r"TRVHEAP (base|parsed|compiled) (-?\d+)", text)}
+    tele = m["telemetry"]
+    probes = {"base": tele["base"], "parsed": tele["parsed"], "compiled": tele["compiled"]}
     check("A 三个探针齐全（base / parsed / compiled）", set(probes) == {"base", "parsed", "compiled"}, probes)
-    if set(probes) != {"base", "parsed", "compiled"}:
-        print("自举堆峰值测量：%d PASS / %d FAIL（测量未成立）" % (ok, bad))
-        return 1
     base, parsed, compiled = probes["base"], probes["parsed"], probes["compiled"]
-    print("  · brk：base=%d  parsed=%d  compiled=%d" % (base, parsed, compiled))
+    lowered, final, peak = tele["lowered"], tele["final"], tele["peak"]
+    print("  · brk：base=%d  parsed=%d  lowered=%d  compiled=%d  final=%d  peak=%d"
+          % (base, parsed, lowered, compiled, final, peak))
     check("A base 等于 VM 的 heap_base（%d）" % heap_base, base == heap_base, base)
-    check("A brk 单调不减：base ≤ parsed ≤ compiled", base <= parsed <= compiled, probes)
-    usage, mid = compiled - base, parsed - base
+    check("A brk 单调不减：base ≤ parsed ≤ lowered ≤ compiled ≤ final ≤ peak",
+          base <= parsed <= lowered <= compiled <= final <= peak, tele)
+    usage, mid = peak - base, parsed - base
     check("A 占用为正且在容量之内（容量 %d tryte）" % capacity, 0 < usage < capacity, usage)
-    print("  · 堆占用：解析完成 %d tryte（%.1f%%）→ 编译完成（峰值）%d tryte（%.1f%%），余量 %d tryte（%.1f%%）"
+    print("  · 堆占用：解析完成 %d tryte（%.1f%%）→ 编译完成/峰值 %d tryte（%.1f%%），余量 %d tryte（%.1f%%）"
           % (mid, 100.0 * mid / capacity, usage, 100.0 * usage / capacity,
              capacity - usage, 100.0 * (capacity - usage) / capacity))
 
