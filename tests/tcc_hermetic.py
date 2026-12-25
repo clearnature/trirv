@@ -5,11 +5,13 @@
   - 只用 tri-tcc（host 种子）+ cpp/c/*.c + guest 运行库源码；
   - 不链接任何 trirv_cc 产物（无 .trvo / 无 cc/bin/trirv_cc）；
   - 两次独立构建逐字节一致（确定性）；
-  - --version / types / units + 一个 L2 样例产物 SHA 命中 Golden（W3.6）。
+  - --version / types / units + 一个 L2 样例 HIR 产物 SHA 命中
+    `tests/golden/cpp_corpus_hir_sha.json`（单轨 HIR）。
 
 T6b（guest tri-tcc 自举后重建 tricpp）不在本套件：tri-tcc 自身 C 源码
 尚未能在 TriRV 上自编译（见 docs/TCC-BACKEND-PLAN.md T6 分析）。
 """
+import json
 import os
 import sys
 
@@ -68,9 +70,10 @@ def main():
 
     # 一个 L2 样例：tri-tcc 构建的 guest tricpp 产物 SHA 命中 Golden
     src = os.path.join("cpp", "tests", "test01_counter.cpp")
-    gc = os.path.join(a, "guest.c")
-    want = golden_entries().get("test01_counter.cpp", {}).get("lowered_sha256")
-    g = guest(ta, ["--text", src, os.path.relpath(gc, ROOT)])
+    gc = os.path.join(a, "guest.hir")
+    want = json.load(open(os.path.join(ROOT, "tests", "golden",
+                                       "cpp_corpus_hir_sha.json"), encoding="utf-8")).get("test01_counter.cpp")
+    g = guest(ta, [src, os.path.relpath(gc, ROOT)])
     if g.returncode != 0:
         print(f"  FAIL [guest-sample] rc={g.returncode}")
         return 1

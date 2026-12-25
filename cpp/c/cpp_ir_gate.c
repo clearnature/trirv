@@ -337,14 +337,11 @@ static int ir_gate_addr_plain(IrFn *f, Node *o) {
     }
     if (o->k == NK_ID) {
         lk = g_value(f, o, &ty, &st);
-        if (lk == LVK_DEREF) {
-            return g_no("&引用变量（&*p 的 rwcopy 形态，装载器不收）");
-        }
-        G_REQ(lk == LVK_LOCAL || lk == LVK_GLOBAL || lk == LVK_MEM_ARROW, "取地址的不是可寻址对象");
+        G_REQ(lk == LVK_LOCAL || lk == LVK_GLOBAL || lk == LVK_MEM_ARROW || lk == LVK_DEREF, "取地址的不是可寻址对象");
         return 1;
     }
     if (o->k == NK_UN && o->s && !strcmp(o->s, "*")) {
-        return g_no("&*p（rwcopy 形态，装载器不收）");
+        return ir_gate_expr(f, o->a);
     }
     if (o->k == NK_MEMBER) {
         if (o->ref_kind == RK_STATIC) {
@@ -721,6 +718,9 @@ static int g_recv(IrFn *f, Node *o) {
     if (o->k == NK_METHODCALL) {
         return ir_gate_call(f, o);
     }
+    if (o->k == NK_FREECALL && o->sty && ctype_is_ref(o->sty)) {
+        return ir_gate_call(f, o); /* 引用返回的自由调用作接收者（如 D& get()） */
+    }
     if (o->k == NK_MEMBER && o->sty && (ctype_is_ref(o->sty) || g_kind(o->sty) == TY_PTR)) {
         return ir_gate_expr(f, o);
     }
@@ -950,6 +950,17 @@ int ir_gate_refdecl(IrFn *f, CType *dty, Node *init) {
         return ir_gate_expr(f, init);
     }
     return ir_gate_addr(f, init);
+}
+
+/* 引用返回的源：引用变量本体降级为指针值（return d; -> return d），不经值语境
+ * 聚合体判据；其余沿用值语境判据（引用返回的调用 / 强转等）。 */
+int ir_gate_ref_value(IrFn *f, Node *e) {
+    CType *ty = NULL;
+    const char *st = NULL;
+    if (e && e->k == NK_ID && g_value(f, e, &ty, &st) == LVK_DEREF) {
+        return 1;
+    }
+    return ir_gate_expr(f, e);
 }
 
 /* return：by_addr = 降级文本是 return &(表达式)（引用返回的非引用操作数） */

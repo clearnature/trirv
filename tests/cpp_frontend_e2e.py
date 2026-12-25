@@ -1,27 +1,42 @@
 #!/usr/bin/env python3
 """cpp_frontend_e2e —— C++ 前端 sema 管线契约（五层架构，v0.0.8 起）。
 
-W3.6：管线改为 C 前端（build_cport 的 tricpp）→ trirv_cc → 双 VM；
-行为期望来自本条冻结表/运行期 exit，不再调用 Python 原型。
+W3.6/单轨 HIR：管线为 tricpp（默认 Typed-HIR 直出）→ trirv_cc --hir → 双 VM；
+行为期望来自冻结表/运行期 exit。EH 正例源码按 ADR adr-no-exceptions-single-hir.md
+归档到 tests/archive/eh/，活跃断言改为确定性拒收（带异常处理的 TU）。
 sema 验收标准（用户拍板）：Type{kind: VALUE|REF, is_const} 驱动全部
 引用/const/mangling 决策；_ZNK/RK 喂点逐文件核对（test09 产物即样张）。
 """
 import os
+import re
 import subprocess
 import sys
 
-import _bootstrap  # noqa: F401
+import _bootstrap
 import _trvio
 import vm as vm
-from _build_cache import build_cport
+from _build_cache import build_cport, build_host_cc, ensure_trvo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-TRICPP = build_cport()
-CC = os.path.join(ROOT, "cc", "bin", "trirv_cc")
-CVM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
-TMP = os.path.join(ROOT, "tmp")
-ENV_C = dict(os.environ, TRV_CPP_IR="0")
+EH_DIR = os.path.join(ROOT, "tests", "archive", "eh")
+EH_ARCHIVED = {
+    "test35_eh.cpp", "test36_multicatch.cpp", "test36c_terminate.cpp",
+    "test37_raii.cpp", "test38_exinherit.cpp", "test45_integration.cpp",
+    "test47e_eh_eightint.cpp", "test54_eh_rethrow.cpp",
+    "test76_try_loop_ctrl.cpp", "test78_ctor_unwind_base.cpp",
+    "test79_ctor_unwind_member.cpp", "test80_ctor_body_throw.cpp",
+    "test81_implicit_dtor.cpp", "test82_dtor_call_unwind.cpp",
+    "test83_dtor_throw_normal.cpp", "test84_dtor_throw_member.cpp",
+    "test85_dtor_throw_unwind.cpp",
+}
+REMOVED = "--text / TRV_CPP_IR=0 removed; use default HIR path"
+LIBC_FILES = {
+    "test15_new.cpp", "test19_dtor.cpp", "test23_ops_ptr.cpp",
+    "test24_virtual.cpp", "test27_purevirtual.cpp", "test30_newdel.cpp",
+    "test31_casts.cpp", "test32_typeid.cpp", "test31c_dynamic.cpp",
+    "test33_dyncast.cpp",
+}
 
 passed = 0
 failed = 0
@@ -182,90 +197,145 @@ REJECT = [
     ("test65_incomplete_member.cpp", "不完整类型"),  # 0.1.37：不完整类型成员调用
 ]
 
-os.makedirs(TMP, exist_ok=True)
+def run(cmd, env=None, timeout=180):
+    return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
+                          errors="replace", timeout=timeout, env=env)
 
-# libc trvo（malloc/free——new/delete 依赖；只对 LIBC_FILES 内用例链接）
-LIBC_Tinyin = None
-LIBC_SRC = os.path.join(ROOT, "cc", "libc.c")
-LIBC_TVO = os.path.join(TMP, "trirv_libc.trvo")
-LIBC_FILES = ("test15_new.cpp", "test19_dtor.cpp", "test23_ops_ptr.cpp",
-              "test24_virtual.cpp", "test27_purevirtual.cpp", "test30_newdel.cpp",
-              "test31_casts.cpp", "test32_typeid.cpp", "test31c_dynamic.cpp",
-              "test33_dyncast.cpp", "test37_raii.cpp", "test82_dtor_call_unwind.cpp")
-_needs_libc = any(f in LIBC_FILES for f, _w in BEHAVIOR)
-if _needs_libc:
-    # 按内容键重编（编译器 + 库源）：只看源文件 mtime 会在编译器升级后复用旧 .trvo
-    from _build_cache import ensure_trvo
-    _act, r = ensure_trvo(LIBC_TVO, LIBC_SRC)
-    assert r is None or r.returncode == 0, f"libc trvo 构建失败: {(r.stderr if r else '')[:120]}"
-LIBC_LINK = ["-l", LIBC_TVO] if _needs_libc else []
 
-for fn, want in BEHAVIOR:
-    src = os.path.join(ROOT, "cpp", "tests", fn)
-    c_out = os.path.join(TMP, fn.replace(".cpp", ".c"))
-    trv = os.path.join(TMP, fn.replace(".cpp", ".trv"))
-    r = subprocess.run([TRICPP, src, c_out],
-                       capture_output=True, text=True, env=ENV_C)
-    if r.returncode != 0:
-        check(f"{fn} 降级", f"exit={r.returncode} {r.stderr[:80]}", "exit=0")
-        continue
-    r = subprocess.run([CC, c_out, trv] + (LIBC_LINK if fn in LIBC_FILES else []),
-                       capture_output=True, text=True)
-    if r.returncode != 0:
-        check(f"{fn} trirv_cc", r.stderr[:80], "exit=0")
-        continue
+def rel(p):
+    return os.path.relpath(p, ROOT)
+
+
+def vm_exit_py(trv):
     prog, mem, _ = _trvio.load_bytes(open(trv, "rb").read())
-    c = vm.VM(prog, mem_init=mem).run(max_steps=50000)
-    check(f"{fn} PyVM", c.exit_code, want)
-    if os.path.exists(CVM):
-        r = subprocess.run([CVM, trv], capture_output=True)
-        ex = None
-        for ln in r.stderr.decode("utf-8", "replace").splitlines():
-            if "exit=" in ln:
-                ex = int(ln.split("exit=")[1].split()[0])
-        check(f"{fn} CVM", ex, want)
+    return vm.VM(prog, mem_init=mem).run(max_steps=50000).exit_code
 
-for fn, code in REJECT:
-    src = os.path.join(ROOT, "cpp", "tests", fn)
-    c_out = os.path.join(TMP, fn.replace(".cpp", ".c"))
-    r = subprocess.run([TRICPP, src, c_out],
-                       capture_output=True, text=True, env=ENV_C)
-    check(f"{fn} 拒绝退出", r.returncode != 0, True)
-    check(f"{fn} 错误码含 {code}", code in (r.stdout + r.stderr), True)
 
-# Pre-C：Sema.gscope 回归锁——模板重检查必须同时解析未遮蔽全局与
-# 局部同名遮蔽（局部优先）；错误绑定全局时退出码会从 109 变成 202。
-GSCOPE_SRC = (
-    "int g = 100;\n"
-    "template<typename T>\n"
-    "int shadow(T x) {\n"
-    "    int g = 7;\n"
-    "    return g + x;\n"
-    "}\n"
-    "template<typename T>\n"
-    "int glob(T x) {\n"
-    "    return g + x;\n"
-    "}\n"
-    "int main() {\n"
-    "    return shadow(1) + glob(1);\n"
-    "}\n"
-)
-g_cpp = os.path.join(TMP, "_prec_gscope.cpp")
-g_c = os.path.join(TMP, "_prec_gscope.c")
-g_trv = os.path.join(TMP, "_prec_gscope.trv")
-with open(g_cpp, "w", encoding="utf-8") as fp:
-    fp.write(GSCOPE_SRC)
-r = subprocess.run([TRICPP, g_cpp, g_c], capture_output=True, text=True, env=ENV_C)
-check("gscope 模板重检查降级", r.returncode, 0)
-if r.returncode == 0:
-    r = subprocess.run([CC, g_c, g_trv], capture_output=True, text=True)
-    check("gscope 模板重检查 trirv_cc", r.returncode, 0)
-    if r.returncode == 0:
-        prog, mem, _ = _trvio.load_bytes(open(g_trv, "rb").read())
-        c = vm.VM(prog, mem_init=mem).run(max_steps=50000)
-        check("gscope 局部遮蔽/全局解析 exit", c.exit_code, 109)
+def vm_exit_c(trv, cvm):
+    if not os.path.exists(cvm):
+        return None
+    r = subprocess.run([cvm, rel(trv)], capture_output=True)
+    for ln in r.stderr.decode("utf-8", "replace").splitlines():
+        if "exit=" in ln:
+            return int(ln.split("exit=")[1].split()[0]) & 0xFF
+    return None
 
-# Python 类型层 ADT 不变式随 Python 前端退役（W3.6）；C 类型层由
-# cc_hir_* / cpp_cport types/parse 等套件守。
-print(f"\ncpp 前端 sema 管线契约：{passed} PASS / {failed} FAIL")
-sys.exit(1 if failed else 0)
+
+def main():
+    passed = 0
+    failed = 0
+    tricpp = build_cport()
+    cc = build_host_cc()
+    cvm = os.path.join(ROOT, "vm", "bin", "trirv_vm")
+    out = _bootstrap.project_tmp("cpp_frontend_e2e")
+    os.makedirs(out, exist_ok=True)
+    env = dict(os.environ)
+    env.pop("TRV_CPP_IR", None)
+
+    def check(name, got, want):
+        nonlocal passed, failed
+        if got == want:
+            passed += 1
+        else:
+            failed += 1
+            print(f"FAIL {name}: got={got!r} want={want!r}")
+
+    libc_tvo = os.path.join(out, "trirv_libc.trvo")
+    _act, lr = ensure_trvo(libc_tvo, os.path.join(ROOT, "cc", "libc.c"), cc=cc)
+    if lr is not None and lr.returncode != 0:
+        print(f"FAIL libc trvo 构建失败: {(lr.stderr or '')[:120]}")
+        return 1
+    libc_link = ["-l", rel(libc_tvo)]
+
+    # 17 EH 归档源码必须确定性拒收（ADR 取代旧运行值断言）
+    eh_files = sorted(f for f in os.listdir(EH_DIR) if f.endswith(".cpp"))
+    check("EH 归档目录文件数", len(eh_files), 17)
+    for fn in eh_files:
+        src = os.path.join(EH_DIR, fn)
+        hout = os.path.join(out, fn + ".hir")
+        if os.path.exists(hout):
+            os.remove(hout)
+        r = run([tricpp, rel(src), rel(hout)], env=env)
+        check(f"EH 归档 {fn} 确定性拒收（带异常处理的 TU、无产物）",
+              (r.returncode != 0 and not os.path.exists(hout)
+               and "带异常处理的 TU" in (r.stderr or "")), True)
+
+    # 60 条非 EH 正例：默认 HIR -> --hir -> PyVM/CVM exit == 冻结期望
+    for fn, want in BEHAVIOR:
+        if fn in EH_ARCHIVED:
+            continue
+        src = os.path.join(ROOT, "cpp", "tests", fn)
+        hir = os.path.join(out, fn.replace(".cpp", ".hir"))
+        trv = os.path.join(out, fn.replace(".cpp", ".trv"))
+        c_side = os.path.join(out, fn.replace(".cpp", ".c"))
+        for p in (hir, trv, c_side):
+            if os.path.exists(p):
+                os.remove(p)
+        r = run([tricpp, rel(src), rel(hir)], env=env)
+        cp = re.search(r"^CPPIR fns=(\d+) nodes=(\d+)$", r.stderr or "", re.M)
+        check(f"{fn} HIR 直出（CPPIR、无 .c）",
+              (r.returncode == 0 and os.path.exists(hir) and not os.path.exists(c_side)
+               and cp is not None and int(cp.group(1)) > 0 and int(cp.group(2)) > 0), True)
+        if not os.path.exists(hir):
+            failed += 1
+            print(f"FAIL {fn}: 无 .hir")
+            continue
+        cmd = [cc, "--hir", rel(hir), rel(trv)] + (libc_link if fn in LIBC_FILES else [])
+        r = run(cmd)
+        check(f"{fn} --hir 消费（HIRCONS）",
+              (r.returncode == 0 and os.path.exists(trv)
+               and re.search(r"^HIRCONS fns=\d+ nodes=\d+$", r.stderr or "", re.M) is not None), True)
+        if not os.path.exists(trv):
+            failed += 1
+            print(f"FAIL {fn}: 无 .trv")
+            continue
+        check(f"{fn} PyVM", vm_exit_py(trv), want)
+        check(f"{fn} CVM", vm_exit_c(trv, cvm), want)
+
+    # 53 条负例：默认 HIR 明确拒绝（非零、无产物、诊断码含期望片段）
+    for fn, code in REJECT:
+        src = os.path.join(ROOT, "cpp", "tests", fn)
+        hout = os.path.join(out, fn.replace(".cpp", ".hir"))
+        if os.path.exists(hout):
+            os.remove(hout)
+        r = run([tricpp, rel(src), rel(hout)], env=env)
+        check(f"{fn} 拒绝退出且无产物", r.returncode != 0 and not os.path.exists(hout), True)
+        check(f"{fn} 诊断含 {code}", code in ((r.stdout or "") + (r.stderr or "")), True)
+
+    # gscope 回归锁：HIR 直出 + 双 VM/target exit == 109
+    gscope_src = (
+        "int g = 100;\n"
+        "template<typename T>\n"
+        "int shadow(T x) {\n"
+        "    int g = 7;\n"
+        "    return g + x;\n"
+        "}\n"
+        "template<typename T>\n"
+        "int glob(T x) {\n"
+        "    return g + x;\n"
+        "}\n"
+        "int main() {\n"
+        "    return shadow(1) + glob(1);\n"
+        "}\n"
+    )
+    g_cpp = os.path.join(out, "_prec_gscope.cpp")
+    g_hir = os.path.join(out, "_prec_gscope.hir")
+    g_trv = os.path.join(out, "_prec_gscope.trv")
+    open(g_cpp, "w", encoding="utf-8").write(gscope_src)
+    for p in (g_hir, g_trv):
+        if os.path.exists(p):
+            os.remove(p)
+    r = run([tricpp, rel(g_cpp), rel(g_hir)], env=env)
+    check("gscope HIR 直出", r.returncode == 0 and os.path.exists(g_hir), True)
+    if os.path.exists(g_hir):
+        r = run([cc, "--hir", rel(g_hir), rel(g_trv)])
+        check("gscope --hir 编译", r.returncode == 0 and os.path.exists(g_trv), True)
+        if os.path.exists(g_trv):
+            check("gscope exit", vm_exit_py(g_trv), 109)
+
+    print(f"\ncpp 前端 HIR sema 管线契约（单轨）：{passed} PASS / {failed} FAIL")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

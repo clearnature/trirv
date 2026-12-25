@@ -2,8 +2,8 @@
 """T5 第二列 C++ 语料变异模糊。
 
 取 T5 新增的 10 个 C++ 用例，随机替换整数字面量，生成变体；
-同一变体交 host C 前端（build_cport）与 **tri-tcc 构建的 tricpp** 各产一份 C，
-逐字节比较；反例则比较 [类]+码（W3.6：Python 原型不参与）。验证第二列在新语料形态上的稳定性。
+单轨 HIR：同一变体交 host C 前端（build_cport）与 **tri-tcc 构建的 tricpp**
+各产一份 .hir，逐字节比较；反例则比较 [类]+码。验证第二列在新语料形态上的稳定性。
 
 用法：python3 tests/tcc_cpp_fuzz.py [N] [seed]
 默认 N=40, seed=0（门禁确定性）。
@@ -64,18 +64,18 @@ def main():
         src = mutate(src, rng)
         tag = "fz%03d" % i
         cpp = os.path.join(outdir, tag + ".cpp")
-        pyc = os.path.join(outdir, tag + ".py.c")
-        gc = os.path.join(outdir, tag + ".tcc.c")
+        pyc = os.path.join(outdir, tag + ".py.hir")
+        gc = os.path.join(outdir, tag + ".tcc.hir")
         for p in (pyc, gc):
             if os.path.exists(p):
                 os.remove(p)
         with open(cpp, "w") as fp:
             fp.write(src)
 
-        p = run([ref, os.path.relpath(cpp, ROOT),
-                 os.path.relpath(pyc, ROOT)], timeout=120,
-                env=dict(os.environ, TRV_CPP_IR="0"))
-        g = guest(trv, ["--text", os.path.relpath(cpp, ROOT), os.path.relpath(gc, ROOT)])
+        env = {k: v for k, v in os.environ.items() if k != "TRV_CPP_IR"}
+        p = run([ref, os.path.relpath(cpp, ROOT), os.path.relpath(pyc, ROOT)],
+                timeout=120, env=env)
+        g = guest(trv, [os.path.relpath(cpp, ROOT), os.path.relpath(gc, ROOT)])
         good = True
         detail = ""
         if p.returncode == 0:

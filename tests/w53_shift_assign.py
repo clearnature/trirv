@@ -4,9 +4,10 @@
 锁定：
   S 词法：C++ `>>=`/`<<=` 为单 token（`>> =`/`<< =` 回潮必红）；`<<<=` 仍按 `<<` + `<=`；
     `frontend-frozen.json` 144 条 `lexer_sha256` 的 shift-assign 匹配实测 dump（只迁 1 条）。
-  B 语义：`x >>= k` / `x <<= k` 经 C 文本路径与 Typed-HIR 直出路径的 .trv 逐字节相同，
-    VM 退出码按三值语义计算（18 >> 2 → 2，<< 1 → 6）；IR 直出普通变量语句位置支持移位复合赋值，
-    值位置仍诚实拒绝（非零 + 无产物），不静默错编。
+  B 语义：`x >>= k` / `x <<= k` 仅经单轨 Typed-HIR 直出（旧 C 文本路径已退役，ADR
+    adr-no-exceptions-single-hir.md）：.hir → trirv_cc --hir → VM 退出码按三值语义计算
+    （18 >> 2 → 2，<< 1 → 6）；IR 直出普通变量语句位置支持移位复合赋值，值位置仍诚实拒绝
+    （非零 + 无产物），不静默错编。
 """
 import hashlib
 import json
@@ -87,33 +88,25 @@ def main():
           len(lx) == 144 and lx.get("shift-assign") == got,
           "entries=%d want=%s got=%s" % (len(lx), lx.get("shift-assign"), got))
 
-    # B semantics: mode0 vs mode1 byte identity + target ternary semantics
+    # B semantics: single-track HIR direct + target ternary semantics
     sem_src = "int main() { int x = 18; x >>= 2; x <<= 1; return x; }\n"
     sp = os.path.join(d, "sem.cpp")
     open(sp, "w", encoding="utf-8").write(sem_src)
-    c0, h1, t0, t1 = (os.path.join(d, n) for n in ("sem0.c", "sem1.hir", "sem0.trv", "sem1.trv"))
-    for p in (c0, h1, t0, t1):
+    h1, t1 = os.path.join(d, "sem1.hir"), os.path.join(d, "sem1.trv")
+    for p in (h1, t1):
         if os.path.exists(p):
             os.remove(p)
-    env0 = dict(os.environ, TRV_CPP_IR="0")
-    env1 = dict(os.environ)
-    env1.pop("TRV_CPP_IR", None)
-    r0 = run([tricpp, sp, c0], env=env0)
+    env1 = {k: v for k, v in os.environ.items() if k != "TRV_CPP_IR"}
     r1 = run([tricpp, sp, h1], env=env1)
-    check("B mode0 tricpp 写 .c rc=0", r0.returncode == 0 and os.path.exists(c0), (r0.stderr or "")[-200:])
-    check("B mode1 tricpp 写 .hir rc=0", r1.returncode == 0 and os.path.exists(h1), (r1.stderr or "")[-200:])
-    if os.path.exists(c0):
-        rc0 = run([cc, "-I", "cpp/c/port", c0, t0])
-        check("B mode0 trirv_cc 编译 rc=0", rc0.returncode == 0 and os.path.exists(t0), (rc0.stderr or "")[-200:])
+    check("B tricpp 写 .hir rc=0（无 .c）", r1.returncode == 0 and os.path.exists(h1)
+          and not os.path.exists(os.path.join(d, "sem1.c")),
+          (r1.stderr or "")[-200:])
     if os.path.exists(h1):
         rc1 = run([cc, "--hir", h1, t1])
-        check("B mode1 trirv_cc --hir 编译 rc=0", rc1.returncode == 0 and os.path.exists(t1), (rc1.stderr or "")[-200:])
-    if os.path.exists(t0) and os.path.exists(t1):
-        b0, b1 = open(t0, "rb").read(), open(t1, "rb").read()
-        check("B 两轨 .trv 逐字节相同", b0 == b1, "size=%d/%d" % (len(b0), len(b1)))
-    e0 = vm_exit(t0) if os.path.exists(t0) else None
+        check("B trirv_cc --hir 编译 rc=0", rc1.returncode == 0 and os.path.exists(t1),
+              (rc1.stderr or "")[-200:])
     e1 = vm_exit(t1) if os.path.exists(t1) else None
-    check("B VM 退出码 = 6（18 >>= 2 → 2；<<= 1 → 6）", e0 == 6 and e1 == 6, "mode0=%r mode1=%r" % (e0, e1))
+    check("B VM 退出码 = 6（18 >>= 2 → 2；<<= 1 → 6）", e1 == 6, "got=%r" % (e1,))
 
     # B value-position compound shift: IR direct honest reject (no artifact)
     vp = os.path.join(d, "valpos.cpp")

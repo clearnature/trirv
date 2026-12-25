@@ -85,14 +85,14 @@
 "src": "21cfd01f739a5d7b"
 },
 "S:cpp/c/cpp_ir_gate.c": {
-"out": "a68c959339aff2fc3717443d183ae3406bf4e251d709fb5607dd9742fe4f5d29",
+"out": "3641d6933958d08f64423833a48c8c4199cf3b83720283a956630892521f9949",
 "rc": 0,
-"src": "2229805137cf49b2"
+"src": "6a1e572a5c8b3333"
 },
 "S:cpp/c/cpp_ir_stmt.c": {
-"out": "21ff0fa4e72ffb0ab3edeb5d3e77e19af61ef7043c89797b3c95f87b1efc251b",
+"out": "1c2e5ec8133280e5cdc54730b32b816170db29455f50372546f04700f59571c0",
 "rc": 0,
-"src": "d7e393e16f36e4b2"
+"src": "e2973ec8a06f166f"
 },
 "S:cpp/c/cpp_lexer.c": {
 "out": "436c756abba1e02a259f3a09b4505947def2b88897d980ddf0105dd3026e0f00",
@@ -240,9 +240,9 @@
 "src": "342cee9d2b030b06"
 },
 "S:cpp/c/tricpp.c": {
-"out": "fa8bbf36ad731e785766b35e85ae649bab4d52edf27ae147218e1decd6cad0b9",
+"out": "e148ee02bde55b1dad81feb17bcdc82aa199cb10a88df70c4db232c1afcb3dbf",
 "rc": 0,
-"src": "6c9b3a7f4ae3f4c6"
+"src": "87f051811cc272fc"
 },
 "S:tests/corpus/arena_unit.c": {
 "out": "85b0bda47c457b4c7441473d6154ac09abc34a0bea1b2e31db19358ebe313518",

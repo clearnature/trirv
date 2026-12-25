@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""G3 T1.1 入口收口锁：默认路径只走 Typed-HIR；mode0 仅为 --text / TRV_CPP_IR=0 legacy。
+"""G3 T1.4 入口收口永久防回流锁（单轨 Typed-HIR，ADR adr-no-exceptions-single-hir.md）。
 
 判据：
-  C 结构：tricpp.c 默认分支返回 cpp_ir_emit；legacy 分支经唯一 trirv_cpp_legacy_text_run；
-    legacy 判定只认 force_c(--text) 或 TRV_CPP_IR=0；cpp_lower.h 不再声明 12 文件 legacy 函数
-    （声明只在 cpp_lower_legacy.h）；cpp_lower_*.c 只含 legacy 头。
-  B 行为：默认（TRV_CPP_IR 未设）与显式 TRV_CPP_IR=1 写 .hir、不写 .c、stderr 有 CPPIR 计数；
-    TRV_CPP_IR=0 与 --text 显式 legacy 写 .c（保留至 T1.4 删除前）；两组产物/计数自洽。
-用法：python3 tests/w53_g3_entry_lock.py
+  C 结构：tricpp.c 默认只走 cpp_ir_emit；无 cpp_lower_legacy.h / trirv_cpp_legacy_text_run /
+    force_c / lower_tu_run；cp/cpp_lower_*.c 与 cpp_lower_legacy.h 必须不存在；cpp/tools 活跃源
+    不得出现 trirv_cpp_legacy_text_run；cpp_lower.h 不再声明 12 文件 legacy 原型。
+  B 行为：默认与显式 TRV_CPP_IR=1 写 .hir、不写 .c、CPPIR 计数；旧 TRV_CPP_IR=0 与 --text
+    必须明确报错 `--text / TRV_CPP_IR=0 removed; use default HIR path` 且非零、无产物；
+    --help 不含 --text。
+  R --red：向 tricpp.c 副本塞回一条 legacy 调用，源码锁必须报出（必红自证）。
+用法：python3 tests/w53_g3_entry_lock.py [--red]
 """
+import glob
 import os
 import re
 import subprocess
@@ -18,6 +21,7 @@ import _bootstrap
 from _build_cache import build_cport
 
 ROOT = _bootstrap._R
+REMOVED = "--text / TRV_CPP_IR=0 removed; use default HIR path"
 
 
 def run(cmd, env=None, timeout=120):
@@ -25,7 +29,37 @@ def run(cmd, env=None, timeout=120):
                           errors="replace", timeout=timeout, env=env)
 
 
+def source_problems(text):
+    probs = []
+    for needle, what in (
+            ("trirv_cpp_legacy_text_run", "legacy 符号 trirv_cpp_legacy_text_run"),
+            ("cpp_lower_legacy.h", "legacy 头 cpp_lower_legacy.h"),
+            ("force_c", "force_c legacy 分支"),
+            ("lower_tu_run", "lower_tu_run legacy 入口"),
+            ("legacy_text", "legacy_text 回退判定")):
+        if needle in text:
+            probs.append("tricpp.c 仍含 " + what)
+    if "returncpp_ir_emit(&S,tu,argv[2]);" not in text.replace(" ", ""):
+        probs.append("tricpp.c 默认分支未返回 cpp_ir_emit")
+    if "--text" in text and "removed" not in text:
+        probs.append("tricpp.c 仍接受 --text（无明确 removed 报错）")
+    legs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "cpp_lower_*.c")))
+    if legs:
+        probs.append("仍有 cpp_lower_*.c：%s" % ",".join(os.path.basename(x) for x in legs[:4]))
+    if os.path.exists(os.path.join(ROOT, "cpp", "c", "cpp_lower_legacy.h")):
+        probs.append("仍有 cpp_lower_legacy.h")
+    scan = (glob.glob(os.path.join(ROOT, "cpp", "c", "*.[ch]"))
+            + glob.glob(os.path.join(ROOT, "tools", "*.[ch]")))
+    for f in scan:
+        if os.path.isfile(f):
+            t = open(f, encoding="utf-8", errors="replace").read()
+            if "trirv_cpp_legacy_text_run" in t:
+                probs.append("活跃源码仍含 trirv_cpp_legacy_text_run：%s" % os.path.relpath(f, ROOT))
+    return probs
+
+
 def main():
+    red = "--red" in sys.argv[1:]
     ok = bad = 0
 
     def check(tag, cond, detail=""):
@@ -37,32 +71,29 @@ def main():
             bad += 1
             print("FAIL %s%s" % (tag, (": " + str(detail)[-400:]) if detail else ""))
 
-    tricpp_src = os.path.join(ROOT, "cpp", "c", "tricpp.c")
-    t = open(tricpp_src, encoding="utf-8").read()
-    words = t.replace(" ", "")
-    check("C tricpp.c 默认路径只返回 cpp_ir_emit 且不直接调用 lower_tu_run",
-          "returncpp_ir_emit(&S,tu,argv[2]);" in words
-          and "lower_tu_run(" not in t
-          and "returntrirv_cpp_legacy_text_run(&S,tu,argv[2]);" in words
-          and "legacy_text=" in words
-          and 'getenv("TRV_CPP_IR")' in t and '!strcmp(getenv("TRV_CPP_IR"),"0")' in words
-          and "force_c" in words)
-    lh = open(os.path.join(ROOT, "cpp", "c", "cpp_lower_legacy.h"), encoding="utf-8").read()
+    src_path = os.path.join(ROOT, "cpp", "c", "tricpp.c")
+    text = open(src_path, encoding="utf-8", errors="replace").read()
+    probs = source_problems(text)
+    check("C 入口源码单轨约束（默认 cpp_ir_emit、无 legacy 调用/头/回退）", not probs, "; ".join(probs))
+    lh = os.path.join(ROOT, "cpp", "c", "cpp_lower_legacy.h")
+    check("C 无 cpp_lower_legacy.h", not os.path.exists(lh))
+    legs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "cpp_lower_*.c")))
+    check("C 无 cpp_lower_*.c（12 文件已删）", not legs, legs)
     ch = open(os.path.join(ROOT, "cpp", "c", "cpp_lower.h"), encoding="utf-8").read()
     ch_nc = re.sub(r"/\*.*?\*/", "", ch, flags=re.S)
     legacy_sample = ["l_expr", "l_stmt", "l_call", "l_switch_stmt", "lower_tu_run"]
-    check("C cpp_lower.h 已无 12 文件 legacy 原型；cpp_lower_legacy.h 持有它们",
-          all(re.search(r"\b%s\s*\(" % f, lh) for f in legacy_sample)
-          and all(not re.search(r"\b%s\s*\(" % f, ch_nc) for f in legacy_sample))
-    # 12 个 legacy .c 都改用 legacy 头
-    import glob
-    legs = sorted(glob.glob(os.path.join(ROOT, "cpp", "c", "cpp_lower_*.c")))
-    check("C 12 个 cpp_lower_*.c 全部包含 cpp_lower_legacy.h",
-          len(legs) == 12 and all('#include "cpp_lower_legacy.h"' in open(f, encoding="utf-8").read() for f in legs),
-          len(legs))
+    check("C cpp_lower.h 无 12 文件 legacy 原型", all(not re.search(r"\b%s\s*\(" % f, ch_nc) for f in legacy_sample))
+
+    if red:
+        mutated = text + "\nint trirv_cpp_legacy_text_run(Sema *S, Node *tu, const char *out_path);\n"
+        rp = source_problems(mutated)
+        check("R --red：塞回一条 legacy 调用/声明必被源码锁报出", any("trirv_cpp_legacy_text_run" in p for p in rp), rp)
+        print("W53_G3_ENTRY_LOCK --red: %d PASS / %d FAIL" % (ok, bad))
+        return 0 if bad == 0 else 1
 
     tricpp = build_cport()
     d = _bootstrap.run_dir()
+    os.makedirs(d, exist_ok=True)
     src = os.path.join(d, "entry.cpp")
     with open(src, "w", encoding="utf-8") as fp:
         fp.write("int main() { return 0; }\n")
@@ -70,38 +101,35 @@ def main():
     env1 = dict(env0, TRV_CPP_IR="1")
     envleg = dict(env0, TRV_CPP_IR="0")
 
-    def run_mode(tag, args, env):
-        hir = os.path.join(d, tag + ".hir")
-        cfile = os.path.join(d, tag + ".c")
-        for p in (hir, cfile):
-            if os.path.exists(p):
-                os.remove(p)
-        r = run([tricpp] + args + [src, os.path.join(d, tag + ".out")], env=env)
-        return r, os.path.exists(hir), os.path.exists(cfile)
-
-    # 默认输出路径按 argv[2] 后缀；默认模式要求 .hir 扩展
     r_def = run([tricpp, src, os.path.join(d, "default.hir")], env=env0)
-    check("B 默认路径 rc=0、写 .hir、不写 .c、stderr 有 CPPIR（不经 mode0）",
+    check("B 默认路径 rc=0、写 .hir、不写 .c、stderr 有 CPPIR",
           r_def.returncode == 0 and os.path.exists(os.path.join(d, "default.hir"))
           and not os.path.exists(os.path.join(d, "default.c"))
-          and re.search(r"^CPPIR fns=1 nodes=", r_def.stderr or "", re.M),
-          (r_def.returncode, r_def.stderr[-200:]))
+          and re.search(r"^CPPIR fns=1 nodes=", r_def.stderr or "", re.M) is not None,
+          (r_def.returncode, (r_def.stderr or "")[-200:]))
     r_one = run([tricpp, src, os.path.join(d, "one.hir")], env=env1)
     check("B 显式 TRV_CPP_IR=1 同默认：CPPIR、仅 .hir、无 .c",
           r_one.returncode == 0 and os.path.exists(os.path.join(d, "one.hir"))
           and not os.path.exists(os.path.join(d, "one.c"))
-          and re.search(r"^CPPIR fns=1 nodes=", r_one.stderr or "", re.M),
-          (r_one.returncode, r_one.stderr[-200:]))
-    r_leg = run([tricpp, src, os.path.join(d, "leg.c")], env=envleg)
-    check("B legacy TRV_CPP_IR=0 仍走 mode0 写 .c（无 CPPIR；T1.4 删除前兼容）",
-          r_leg.returncode == 0 and os.path.exists(os.path.join(d, "leg.c"))
-          and "CPPIR" not in (r_leg.stderr or ""), (r_leg.returncode, r_leg.stderr[-200:]))
-    r_txt = run([tricpp, "--text", src, os.path.join(d, "txt.c")], env=env0)
-    check("B legacy --text 显式写 .c（无 CPPIR；T1.4 删除前兼容）",
-          r_txt.returncode == 0 and os.path.exists(os.path.join(d, "txt.c"))
-          and "CPPIR" not in (r_txt.stderr or ""), (r_txt.returncode, r_txt.stderr[-200:]))
+          and re.search(r"^CPPIR fns=1 nodes=", r_one.stderr or "", re.M) is not None,
+          (r_one.returncode, (r_one.stderr or "")[-200:]))
     check("B 默认与 TRV_CPP_IR=1 的 .hir 逐字节相同",
-          open(os.path.join(d, "default.hir"), "rb").read() == open(os.path.join(d, "one.hir"), "rb").read())
+          os.path.exists(os.path.join(d, "default.hir")) and os.path.exists(os.path.join(d, "one.hir"))
+          and open(os.path.join(d, "default.hir"), "rb").read() == open(os.path.join(d, "one.hir"), "rb").read())
+    for tag, args, env in (
+            ("B legacy TRV_CPP_IR=0 明确报错、非零、无产物", [src, os.path.join(d, "leg_env.hir")], envleg),
+            ("B legacy --text 明确报错、非零、无产物", ["--text", src, os.path.join(d, "leg_txt.hir")], env0)):
+        out = args[-1]
+        if os.path.exists(out):
+            os.remove(out)
+        r = run([tricpp] + args, env=env)
+        check(tag, r.returncode != 0 and REMOVED in (r.stderr or "")
+              and not os.path.exists(out), (r.returncode, (r.stderr or "")[-180:]))
+    r_help = run([tricpp, "--help"], env=env0)
+    check("B --help 不含 --text 且列出 output.hir",
+          r_help.returncode == 0 and "--text" not in (r_help.stdout or "")
+          and "output.hir" in (r_help.stdout or ""), (r_help.stdout or "")[:160])
+
     print("W53_G3_ENTRY_LOCK %d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1
 

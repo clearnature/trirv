@@ -3,7 +3,8 @@
 
 验证：unified 二进制（cc.c(main 改名) + cpp/c 全量(tricpp main 改名) + driver）在**同一进程**分派：
   · C 后缀/--lang=c 产出与独立 trirv_cc 逐字节相同的 .trv；VM exit 对拍；
-  · C++ 后缀/--lang=c++ 产出与 tricpp 薄别名（同一 unified 驱动，argv[0] 路由）逐字节相同的 .hir（以及 TRV_CPP_IR=0 的 .c）；
+  · C++ 后缀/--lang=c++ 产出与 tricpp 薄别名（同一 unified 驱动，argv[0] 路由）逐字节相同的 .hir；
+  · 旧 --text / TRV_CPP_IR=0 在 unified 与独立别名均明确报错退出、无产物；
   · unified --hir 产出与 trirv_cc --hir 相同的 .trv（C++ HIR → C 后端）；
   · 负例退出码透传、无产物；独立 guest 双镜像路径（trirv_cc 仍为 cc-only、tricpp.trv 仍独立）不受影响。
 """
@@ -47,9 +48,10 @@ def main():
     open(csrc, "w", encoding="utf-8").write("int main(void) { return 7; }\n")
     cpp = os.path.join(d, "p1.cpp")
     open(cpp, "w", encoding="utf-8").write("int main() { return 5; }\n")
-    env0 = dict(os.environ, TRV_CPP_IR="0")
     env1 = dict(os.environ)
     env1.pop("TRV_CPP_IR", None)
+    env0 = dict(env1, TRV_CPP_IR="0")
+    REMOVED = "--text / TRV_CPP_IR=0 removed; use default HIR path"
 
     # C mode: unified vs standalone, bytes + VM exit
     u_c = os.path.join(d, "u_c.trv")
@@ -86,15 +88,29 @@ def main():
         check("B --hir 模式 .trv 逐字节相同", open(u_trv, "rb").read() == open(s_trv, "rb").read())
     check("B --hir 模式 VM exit==5", vm_exit(u_trv) == 5 if os.path.exists(u_trv) else False, vm_exit(u_trv) if os.path.exists(u_trv) else None)
 
-    # C++ mode0 (.c) through unified vs standalone
-    u_cpp_c = os.path.join(d, "u0.c")
-    s_cpp_c = os.path.join(d, "s0.c")
-    ru = run([uni, cpp, u_cpp_c], env=env0)
-    rs = run([cp, cpp, s_cpp_c], env=env0)
-    check("B C++ mode0 unified/alias 均写 .c 且逐字节相同",
-          ru.returncode == 0 and rs.returncode == 0 and os.path.exists(u_cpp_c) and os.path.exists(s_cpp_c)
-          and open(u_cpp_c, "rb").read() == open(s_cpp_c, "rb").read(),
-          (ru.returncode, rs.returncode, (ru.stderr or "")[-160:]))
+    # legacy path: --text / TRV_CPP_IR=0 must fail explicitly through unified and alias
+    leg_u = os.path.join(d, "legacy_u.hir")
+    leg_s = os.path.join(d, "legacy_s.hir")
+    for p in (leg_u, leg_s):
+        if os.path.exists(p):
+            os.remove(p)
+    ru = run([uni, "--lang=c++", cpp, leg_u], env=env0)
+    rs = run([cp, cpp, leg_s], env=env0)
+    check("B C++ legacy env=0 unified/alias 明确报错且无产物",
+          ru.returncode != 0 and rs.returncode != 0
+          and REMOVED in (ru.stderr or "") and REMOVED in (rs.stderr or "")
+          and not os.path.exists(leg_u) and not os.path.exists(leg_s),
+          (ru.returncode, rs.returncode, (ru.stderr or "")[-120:], (rs.stderr or "")[-120:]))
+    leg_t = os.path.join(d, "legacy_t.hir")
+    if os.path.exists(leg_t):
+        os.remove(leg_t)
+    ru = run([uni, "--lang=c++", "--text", cpp, leg_t], env=env1)
+    rs = run([cp, "--text", cpp, leg_t], env=env1)
+    check("B C++ legacy --text unified/alias 明确报错且无产物",
+          ru.returncode != 0 and rs.returncode != 0
+          and REMOVED in (ru.stderr or "") and REMOVED in (rs.stderr or "")
+          and not os.path.exists(leg_t),
+          (ru.returncode, rs.returncode, (ru.stderr or "")[-120:], (rs.stderr or "")[-120:]))
 
     # negative: C++ syntax error exit code same as standalone, no artifact
     bad = os.path.join(d, "bad.cpp")

@@ -765,7 +765,7 @@ static int ir_stmt1(IrFn *f, int root, Node *s, int is_const) {
 
         /* return &(表达式)：准入门禁在建 __ret_tmp 的槽之前 */
         if (c->method && c->method->ty && ctype_is_ref(c->method->ty)) {
-            gok = !s->a || (s->a->sty && ctype_is_ref(s->a->sty) ? ir_gate_expr(f, s->a) : ir_gate_addr(f, s->a));
+            gok = !s->a || (s->a->sty && ctype_is_ref(s->a->sty) ? ir_gate_ref_value(f, s->a) : ir_gate_addr(f, s->a));
         } else {
             gok = ir_gate_return(f, s->a, 0);
         }

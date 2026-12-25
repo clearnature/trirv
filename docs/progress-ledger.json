@@ -5599,43 +5599,43 @@
    "decision": "用户 2026-12-20 裁决：X1 字节恒等契约改措辞（逐字节恒等，除显式登记的白名单）；三种不一致 (a) 模式 0 自己错 / (b) 镜像不全 / (c) 两轨都对但字节不同必须分开归类；T2-b 前先建五个「发现未知」机制（语料覆盖矩阵、gate 判据枚举+负例、手搓节点扫描、字节恒等白名单、第三方 oracle 设计）；极简证明内核入蓝图（独立模块、C 实现、M5 探索、不阻塞主线）。队列：cc.c 发射器独立小批 → T2-b → X2 → W4。 开放缺陷：开放缺陷：DEF-HIR-CVAL-DEREF-01 / DEF-HIR-RET-SRET-CALL-01（cc.c 发射器）；DEF-CPP-INT-LIT-01（两轨同错，XFAIL）；DEF-LOWER-UPBASE-DEREF-01（模式 0）；裸 new 语句模式 0 abort；静态成员无定义直出未源头拒；DEF-DCAST-DOUBLE-EVAL-01 / DEF-VROOT-01（T2-b）。"
   },
   {
-  "batch": "段 35（2026-12-20）：cc.c 发射器小批 ①②（X1 机制② 首轮核出的两条消费端缺陷 + 配红锁时矩阵探针再核出的三处同族）。① 值位置复合赋值：hr_emit_compound_raw 此前按 cv0–cv3 四形态手写指令序列——DEF-HIR-CVAL-DEREF-01（`(*p += 2)` p 是指针变量：a 是 H_LOCAL 值节点，被当成变量左值就地更新指针本身，exit 21 对旧路径 6）；铺 45 例矩阵（左值 × 算符 × rhs × 嵌套水位）再核出 DEF-HIR-CVAL-CONST-01（全局 / 解引用左值对 -= 常量先取负再发 SUB，g -= 3 算成 g + 3，exit 24 对 12）、DEF-HIR-CVAL-PTR-01（指针对象左值 p += 1 / *pp += 1 裸加不按 pointee 缩放）、越界常量进临时而非常量池；发射器重写为旧路径 eval_store 决策树镜像（捷径面 = 寄存器常驻变量 × 非指针；其余合成 H_BIN 交给表达式发射器）。② sret 返回：DEF-HIR-RET-SRET-CALL-01（`return b.make(5)` 发射器直返被调方暂存缓冲的 a0，本函数从未往调用方返回缓冲写）——H_S_RETURN 镜像旧分支序（sret 聚合返回先于调用直返），hr_emit_sret_ret 增收 H_CALL 源。X1 生产端 DEF-X1-CADD-TY-01（CADD/CSUB 节点 ty 写成 __cmpd 槽的指针类型，契约 = 左值对象类型；char 对象按整字装载存储、结果被当指针；连带撤「对象类型 == TY_PTR 即拒」护栏）；门禁撤两条从严条款，拒收理由 71 → 69（NEG 32/SHADOW 21/DEAD 6/INTERNAL 10）；cc/hir.h 契约注释更正。锁：hir_dual 976 → 1141/0（cmpd 矩阵 39 例 + sret 矩阵 16 例，两轨 .trvo 逐字节相同）；cpp_ir_dual 934 → 1124/0（合成正例 +32：值位置复合 21、sret 返回 11，exit 全部手算；模块集 PIN 42/220/3856 不变）；cpp_ir_gate_negative 118/0 XFAIL 1（--red 32/32、--holes-red 120/0）；x1_preflight 77 文件全走 IR、两轨不等 0；cpp_frontend_e2e 267/0；routeb_golden 20/0；selfhost_build L1 PASS；l2_tcc 77/53/0；prod_handwritten_scan 全审。本批门禁：gate_fast 499s（diffid 53 例 52/0 + 4/0 + ASan 0；锁 14/34/22；格式 6 文件）、L3 固定点 PASS（29/0 ×2，stage2 ≡ stage1）；cc.c 20,409 行不变（sha16 0f9646be6a4f87db）",
-  "commit": "0992224（cc.c 发射器小批 ①②）/ f336c7a（覆盖矩阵 ❓ 格子探针回填）/ 本笔回填",
-  "src_sha256_16": "0f9646be6a4f87db",
-  "lines": 20409,
-  "ratchet": {
-   "ty_decl": 15,
-   "bridge": 0,
-   "ty_helper": 8,
-   "ty_strcmp": 0,
-   "ty_strchr": 15
+   "batch": "段 35（2026-12-20）：cc.c 发射器小批 ①②（X1 机制② 首轮核出的两条消费端缺陷 + 配红锁时矩阵探针再核出的三处同族）。① 值位置复合赋值：hr_emit_compound_raw 此前按 cv0–cv3 四形态手写指令序列——DEF-HIR-CVAL-DEREF-01（`(*p += 2)` p 是指针变量：a 是 H_LOCAL 值节点，被当成变量左值就地更新指针本身，exit 21 对旧路径 6）；铺 45 例矩阵（左值 × 算符 × rhs × 嵌套水位）再核出 DEF-HIR-CVAL-CONST-01（全局 / 解引用左值对 -= 常量先取负再发 SUB，g -= 3 算成 g + 3，exit 24 对 12）、DEF-HIR-CVAL-PTR-01（指针对象左值 p += 1 / *pp += 1 裸加不按 pointee 缩放）、越界常量进临时而非常量池；发射器重写为旧路径 eval_store 决策树镜像（捷径面 = 寄存器常驻变量 × 非指针；其余合成 H_BIN 交给表达式发射器）。② sret 返回：DEF-HIR-RET-SRET-CALL-01（`return b.make(5)` 发射器直返被调方暂存缓冲的 a0，本函数从未往调用方返回缓冲写）——H_S_RETURN 镜像旧分支序（sret 聚合返回先于调用直返），hr_emit_sret_ret 增收 H_CALL 源。X1 生产端 DEF-X1-CADD-TY-01（CADD/CSUB 节点 ty 写成 __cmpd 槽的指针类型，契约 = 左值对象类型；char 对象按整字装载存储、结果被当指针；连带撤「对象类型 == TY_PTR 即拒」护栏）；门禁撤两条从严条款，拒收理由 71 → 69（NEG 32/SHADOW 21/DEAD 6/INTERNAL 10）；cc/hir.h 契约注释更正。锁：hir_dual 976 → 1141/0（cmpd 矩阵 39 例 + sret 矩阵 16 例，两轨 .trvo 逐字节相同）；cpp_ir_dual 934 → 1124/0（合成正例 +32：值位置复合 21、sret 返回 11，exit 全部手算；模块集 PIN 42/220/3856 不变）；cpp_ir_gate_negative 118/0 XFAIL 1（--red 32/32、--holes-red 120/0）；x1_preflight 77 文件全走 IR、两轨不等 0；cpp_frontend_e2e 267/0；routeb_golden 20/0；selfhost_build L1 PASS；l2_tcc 77/53/0；prod_handwritten_scan 全审。本批门禁：gate_fast 499s（diffid 53 例 52/0 + 4/0 + ASan 0；锁 14/34/22；格式 6 文件）、L3 固定点 PASS（29/0 ×2，stage2 ≡ stage1）；cc.c 20,409 行不变（sha16 0f9646be6a4f87db）",
+   "commit": "0992224（cc.c 发射器小批 ①②）/ f336c7a（覆盖矩阵 ❓ 格子探针回填）/ 本笔回填",
+   "src_sha256_16": "0f9646be6a4f87db",
+   "lines": 20409,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 23188977,
+   "heap_note": "本批 gate_fast 堆探针实测 23,188,977 = 46.1%（较账本 226 的 23,193,045 −4,068；行数不变 20,409，发射器重写净零行、无新分配路径——差异在 brk 布局时序量级）。T2-b 落地前仍须实测闸（预估 47.3–48.0% ⚠️）。",
+   "census": [
+    "docs"
+   ],
+   "full_gate": {
+    "when": "pre-push",
+    "suites": 245,
+    "pass": 245,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 619.0,
+    "log": "tmp/push-full-20261220-092820.log",
+    "verdict": "两次全量均通过：0992224 推送 245 套 619.0s；f336c7a（矩阵 ❓ 格子探针回填）推送 245 套 591.0s（tmp/push-full-20261220-094440.log）；pre-commit fast 两笔 225 套 303.3s / 280.8s",
+    "status": "pass"
+   },
+   "push": {
+    "remote_sha": "f336c7a",
+    "time": "2026-12-20",
+    "scope": "2 笔（0992224 / f336c7a）+ 段 35 回填笔（docs-only）"
+   },
+   "decision": "承接用户 2026-12-20 裁决（三种不一致归类、五个发现机制）：消费端缺陷归 (a) 家族，cc.c 独立小批根修后撤从严条款 + 补 SYNTH 正例 + 销登记。方法教训：hir_dual 只比字节、不跑 VM——修发射器前先用「手算 exit + 两轨字节 + VM 运行」探针铺形态矩阵；按形态手写的发射器会漂移，修法是镜像旧路径决策树并把算术交给既有表达式发射器；两个生产者共用的节点类型注记契约（hir.h）改消费端读法前要先对两个生产者各验一遍。队列：T2-b（多基 / thunk / 虚根；矩阵 ❓ 格子已探——#12/#27/#28/#33 恒等入锁，#29/#31/#35 子集内不可表达或两轨同拒）→ X2 → W4。T2-b 开工前探针另核出模式 0 多基五缺陷（归 (a)，未修；根因 = 基子对象调整建成单个直接基下标而非基路径）：经指针值上转到位 i>0 基不调偏移、上转到间接基不调偏移、派生方法访问位 i>0 基成员不调偏移、指针型接收者上的基跳转用了点号编不出、隐式 this 调位 i>0 基方法误拒——盘点 docs/arch/x1-t2b-recon.md，X1 镜像前先修模式 0。开放缺陷：DEF-CPP-INT-LIT-01（两轨同错，XFAIL）；DEF-LOWER-UPBASE-DEREF-01（模式 0）；裸 new 语句模式 0 abort；静态成员无定义直出未源头拒；DEF-DCAST-DOUBLE-EVAL-01 / DEF-VROOT-01（T2-b）。"
   },
-  "heap_peak_tryte": 23188977,
-  "heap_note": "本批 gate_fast 堆探针实测 23,188,977 = 46.1%（较账本 226 的 23,193,045 −4,068；行数不变 20,409，发射器重写净零行、无新分配路径——差异在 brk 布局时序量级）。T2-b 落地前仍须实测闸（预估 47.3–48.0% ⚠️）。",
-  "census": [
-   "docs"
-  ],
-  "full_gate": {
-   "when": "pre-push",
-   "suites": 245,
-   "pass": 245,
-   "fail": 0,
-   "xfail": 0,
-   "xpass": 0,
-   "timeout": 0,
-   "miss": 0,
-   "seconds": 619.0,
-   "log": "tmp/push-full-20261220-092820.log",
-   "verdict": "两次全量均通过：0992224 推送 245 套 619.0s；f336c7a（矩阵 ❓ 格子探针回填）推送 245 套 591.0s（tmp/push-full-20261220-094440.log）；pre-commit fast 两笔 225 套 303.3s / 280.8s",
-   "status": "pass"
-  },
-  "push": {
-   "remote_sha": "f336c7a",
-   "time": "2026-12-20",
-   "scope": "2 笔（0992224 / f336c7a）+ 段 35 回填笔（docs-only）"
-  },
-  "decision": "承接用户 2026-12-20 裁决（三种不一致归类、五个发现机制）：消费端缺陷归 (a) 家族，cc.c 独立小批根修后撤从严条款 + 补 SYNTH 正例 + 销登记。方法教训：hir_dual 只比字节、不跑 VM——修发射器前先用「手算 exit + 两轨字节 + VM 运行」探针铺形态矩阵；按形态手写的发射器会漂移，修法是镜像旧路径决策树并把算术交给既有表达式发射器；两个生产者共用的节点类型注记契约（hir.h）改消费端读法前要先对两个生产者各验一遍。队列：T2-b（多基 / thunk / 虚根；矩阵 ❓ 格子已探——#12/#27/#28/#33 恒等入锁，#29/#31/#35 子集内不可表达或两轨同拒）→ X2 → W4。T2-b 开工前探针另核出模式 0 多基五缺陷（归 (a)，未修；根因 = 基子对象调整建成单个直接基下标而非基路径）：经指针值上转到位 i>0 基不调偏移、上转到间接基不调偏移、派生方法访问位 i>0 基成员不调偏移、指针型接收者上的基跳转用了点号编不出、隐式 this 调位 i>0 基方法误拒——盘点 docs/arch/x1-t2b-recon.md，X1 镜像前先修模式 0。开放缺陷：DEF-CPP-INT-LIT-01（两轨同错，XFAIL）；DEF-LOWER-UPBASE-DEREF-01（模式 0）；裸 new 语句模式 0 abort；静态成员无定义直出未源头拒；DEF-DCAST-DOUBLE-EVAL-01 / DEF-VROOT-01（T2-b）。"
- },
   {
    "batch": "H1（2026-12-20）：DEF-HIR-LOOPIDX-SUM-01（矩阵 #103）——hr_emit_ptrarith 在元素大小为 1（char 系指针）时跳过乘法块，而索引寄存器 t 只在乘法块里赋值、块外停在目标临时寄存器 d，`s + i` 发成 `ADD d, base, d`（TRV_HIR_EXPR=1 才可达的静默错编）。修法：t 取 idx（镜像 eval_bin 的通用尾 ADD d,a,b）。实害 5 份文件 12 处（cc/guest_mem.c、cc/musl.c、cc/bchar_libc.c 的 strchr 一族，cc/cc.c 的 pp_lexnorm×2 / pp_tail_funclike / typeof_align_ok，cpp/c/cpp_lexer.c 的 substr_dup）全部 VM 实跑确认错值；cc.c 的 decl_container_init 24 行差异另判为等价指令选择（sizeof(char*)*64：倍增链对 MUL，值同）。锁：新增 tests/hir_ptrarith.py（34 例形态矩阵 + 五份实害文件；宿主 / 模式 0 / IR 路径三列 VM 退出码 + 两轨 .trvo 逐字节 + HIRFN 防真空；--red 回退修复必红），HEAD 上 209 PASS / 64 FAIL（矩阵 26/34 错值）→ 修复后 273/0；共用小件 tests/_hir_probe.py；登记全量车道。定向链：hir_dual 1141/0、x1_preflight 77 文件 513/513 两轨不等 0、cpp_ir_dual 2006/0、diffid 53 例 52/0 + 4/0 + ASan 0、selfhost_build PASS、L3 固定点（29/0 ×2，stage2 ≡ stage1）",
    "commit": "ef2e857",
@@ -5782,10 +5782,18 @@
   {
    "batch": "W2.1（2026-12-21）：回退函数阻塞分布盘点（只读；未改代码 / 测试）——探针编译器（tmp/x1gateneg/w21/，不入库；行号锚绑 sha16 145cb6617fa73b16）在 G-HIR-DUALTRACK 同一张扫掠表（114 份 / 2,270 函数）上统计：IR 路径 690、回退 1,580 = 闸门拒绝 162（返回类型属 long / unsigned 系 157 + 变参定义 5）+ 准入拒绝 1,418，降低失败 0；56 个拒绝点。Top 形态（含该类的函数 / 只卡它）：LONG（字标量口径不含 long / unsigned / short 系）800 / 480、STR 492 / 136、VARARG 390 / 84、MEMBER 241 / 56、BITOP 208 / 1、ARRMEMBER 117 / 22、UNKNOWN 96 / 9。what-if 实测：S1 字标量口径放宽 → IR 路径 1,076（+386，47.4%）；S2 再放开条件位无符号比较 → 1,152（+76，50.7%）；反向丢失 0，新翻转函数两轨逐字节差异 0，探针判定对参考编译器不一致 0。两片之后仍回退 1,118；贪心边际（上限）STR +177、VARARG +152、MEMBER +102、BITOP +80、ARRMEMBER +78。自举路径 cc/cc.c（948 函数）253 → 445。切片清单 S1–S10（估净增 +120 到 +170 行）。附测三变体自举堆峰值：旧路径 23,346,657、IR 默认开 23,434,848、S1+S2+默认开 23,385,276（不随覆盖率单调上升），自编译耗时 284 / 361 / 412 秒。报告 docs/arch/m3-hir-fallback-survey.md。",
    "commit": "f2f4f14",
-   "census": ["docs"],
+   "census": [
+    "docs"
+   ],
    "src_sha256_16": "145cb6617fa73b16",
    "lines": 20508,
-   "ratchet": {"ty_decl": 15, "bridge": 0, "ty_helper": 8, "ty_strcmp": 0, "ty_strchr": 15},
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
    "heap_peak_tryte": 23346936,
    "heap_note": "cc.c 未动（sha16 145cb6617fa73b16、20,508 行，与上一条相同），堆不重测、沿用 H2 实测 23,346,936 = 46.4%；距 48% 触发线（24,127,733）余 780,797 tryte（1.55 点），距 48.5% 暂停带（24,379,064）余 1,032,128 tryte（2.05 点）。本笔只动文档。附测（插桩副本在 tmp/x1gateneg/w21/heap_*/，不进仓库源码；每变体单次运行）：旧路径 23,346,657（对账本 −279，brk 布局时序差）；IR 路径默认开 23,434,848 = 46.62%（253 / 948 个函数走 IR，+88,191）；S1+S2 且默认开 23,385,276 = 46.52%（445 / 948，+38,619）——走 IR 的函数变多对堆峰值的影响在 0.1 点量级且不单调（台阶），每片落地仍须实测。",
    "full_gate": {
@@ -5812,10 +5820,18 @@
   {
    "batch": "W2.2 前置（2026-12-21）：回退阻塞探针入库 + 新鲜度锁（未改代码 / cc.c）——tools/hir_fallback_survey.py：从 cc/cc.c 生成「拒绝点打点」的 scratch 副本（准入判据族 16 个函数 + 降低族 4 个的每条 return 包一层记录，只记第一层；hir_tree_ok 的 7 处语句级短路放开成逐条记录；TRV_HIR_WHY=1 时每函数一行 HIRWHY），锚 = (函数名, 函数体内 return 序号) + 该 return 所在语句的原文；--check 自检三项（探针判定 = 参考编译器；拒绝点全部登记且锚原文相符；降低族拒绝 0），--src 做 what-if 变体（变体目录只需放改过的 cc/cc.c），--list-sites 重对锚。tests/hir_survey_tool.py = 常态锁（扫掠面 = G-HIR-DUALTRACK 全表去掉 cc/cc.c：127 份 / 1,322 函数；默认 6/0、--red 五注入 12/0，各约 4 秒；登记在 tests/run_all_tests.py）。入库版在 W2.1 的指纹上复现盘点读数：全表 2,270 / 690 / 1,580、模式 0 编不了 14 份、裁决不一致 0；形态类分布表与贪心排序同 analyze.log 逐行相同（diff 为空）；S1+S2 只改判据副本的 what-if = IR 690 → 1,152、反向丢失 0、新翻转字节差异 0。自检多报出 6 个盘点时归在 OTHER 的未逐条登记拒绝点，已按原类属登记（读数不变）。实测：cc/cc.c 单次编译约 28 秒，全表扫掠 90 秒里它占 85 秒。",
    "commit": "0cf9b34",
-   "census": ["docs"],
+   "census": [
+    "docs"
+   ],
    "src_sha256_16": "145cb6617fa73b16",
    "lines": 20508,
-   "ratchet": {"ty_decl": 15, "bridge": 0, "ty_helper": 8, "ty_strcmp": 0, "ty_strchr": 15},
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
    "heap_peak_tryte": 23346936,
    "heap_note": "cc.c 未动（sha16 145cb6617fa73b16、20,508 行，与上一条相同），堆不重测、沿用 H2 实测 23,346,936 = 46.4%；距 48% 触发线（24,127,733）余 780,797 tryte（1.55 点），距 48.5% 暂停带（24,379,064）余 1,032,128 tryte（2.05 点）。本笔只加工具、测试与文档，不触自举链接单元。",
    "full_gate": {
@@ -5839,12 +5855,18 @@
    },
    "decision": "排在 W2.2 第一片之前入库，是为了让 W2.1 的读数能在 cc.c 未动的提交上从仓库复现；锚用函数内 return 序号 + 语句原文，S1 / S2 删改 return 后锁会红，届时每片提交里用 --list-sites 重对锚并更新 SITE 表。常态锁不扫 cc/cc.c（28 秒一份），每片开工前手动跑全表 --check。"
   },
-{
+  {
    "batch": "W2.2-S1（2026-12-21）：字标量口径——C 前端 IR 路径的准入判据放宽到 int 之外的 9-tryte 整型。新增 hir_lint_t（short / unsigned short / unsigned / long / unsigned long / long long / unsigned long long；枚举的类型在本编译器里本来就是 int，不受影响），hir_scalar_word 先问它；hir_incdec_lv_ok 与 hir_compound_lv_ok 里局部 / 全局 / 成员的五处显式 TY_INT 名单一并放宽（_Bool 的 ++/-- 仍拒）。红锁先行（835112d，独立提交）：tests/hir_word_scalar.py = 7 种被放宽的类型 + int / 枚举两个对照 × 17 形态 = 135 格，宿主 clang / 模式 0 / IR 三列退出码实跑 + HIRFN 防真空；改前 699 PASS / 107 FAIL（红全在准入钉），落地后 806 / 0、--red 五变异 7/0（首版 --red 6/1：无符号操作数按有符号做除法时商是负的小数，回到 unsigned 仍是巨数，「a / b > 1000」抓不住——改成 (long)(a / b) < 0 与 a % b < b 两项）。实测（仓库探针工具 --src 对 W2.1 基线）：IR 路径函数 690 → 1,077、翻转 386（目标 386，偏离 0）、反向丢失 0、新翻转里两轨字节差异 0；分组 tests/corpus 113 → 206、tests/matrix 33 → 46、cc/*.c 364 → 638、cpp/c/*.c 180 → 186；回退 1,580 → 1,194。全表函数 2,270 → 2,271：hir_lint_t 是 cc/cc.c 里的新函数（自举文件视图 949 个：IR 426 / 回退 523）。同笔：探针工具重对锚（hir_incdec_lv_ok #3 / #5 / #6 三条语句原文；SITE 63 条不变）；G-HIR-DUALTRACK 的 FLOOR 0.303 → 0.473（实测 1,077 / 2,271 = 47.4%，--red 6/0）；hir_survey_tool 防真空下限 700 / 40 → 550 / 35（实测回退 671、踩到的不同拒绝点 44；默认 6/0、--red 12/0）；新锁登记进 tests/run_all_tests.py。",
    "commit": "35fc66f（红锁在 835112d）",
    "src_sha256_16": "7e44dcd0d3990bc7",
    "lines": 20528,
-   "ratchet": {"ty_decl": 15, "bridge": 0, "ty_helper": 8, "ty_strcmp": 0, "ty_strchr": 15},
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
    "heap_peak_tryte": 23354883,
    "heap_note": "本笔实测 23,354,883 = 46.5%（较账本末条 23,346,936 +7,947 tryte：净增 20 行里 12 行是注释、代码 8 行，没有跨过堆台阶；远低于单批 100k 停报线）。距 48% 触发线（24,127,733）余 772,850 tryte（1.54 点）；距 48.5% 暂停带（24,379,064）余 1,024,181 tryte（2.04 点）。解析完成点 17,689,833（35.2%）。这是模式 0（旧路径默认）的自编译峰值；IR 路径默认开的堆账见 W2.1 的三变体实测（不随覆盖单调），W2.3 开闸前再按片测。",
    "full_gate": {
@@ -5868,12 +5890,18 @@
    },
    "decision": "W2.2 第一片，按硬原则拆两笔：红锁先行（835112d，--no-verify——锁在 HEAD 上按设计必红、钩子过不了；不登记 runner）→ 实现笔（本笔：cc.c + 重对探针锚 + 抬 FLOOR + 登记新锁 + 账本）。写锁时实测更正两处口径：枚举的类型在本编译器里就是 int，放宽前已在 IR 路径上，被放宽的是 7 种而不是 8 种；clang 把没有负枚举量的枚举取成 unsigned int，枚举负值两格宿主列不判、只判模式 0 = 手算期望与 IR = 模式 0。条件位的无符号比较（UCMP：S1 后含它的回退函数 126 个、只卡它的 71 个）仍是 S2 的片。下一片 S2（条件位无符号比较，W2.1 实测目标 +76）。"
   },
-{
+  {
    "batch": "W2.2-S2（2026-12-21）：条件位的无符号比较——C 前端 IR 路径删掉两处「任一操作数无符号即回退」的过期判据（hir_cond_tree_ok 一处、hir_expr_tree 的三目条件一处，各 3 行）；条件发射器 hr_brfalse / hr_brtrue 早已按操作数类型选 SLTU / SLT（镜像 gen_brfalse / gen_brtrue 的 uns 规则）。红锁先行（c121fbd，独立提交）：tests/hir_cond_unsigned.py = 4 种无符号类型（unsigned / unsigned long / unsigned long long / unsigned short）+ int、long 两个对照 × 17 形态 = 102 格（if / if-else / while / for / do-while / 值位置三目 / 嵌套三目 / && 与 || 的操作数 / 取反与括号 / 表达式与常量操作数 / 混合符号性 / 负 raw 的相等 / 循环体内嵌条件 / 无符号倒数 / 三目条件带表达式 / 裸真值 / for 步进），宿主 clang / 模式 0 / IR 三列退出码 + HIRFN 防真空；改前 548 PASS / 60 FAIL（红全在准入钉：条件位是裸比较的 15 个形态 × 4 种无符号类型），落地后 608 / 0、--red 四变异 6/0。开工前用仓库探针把本片做成变体实测目标值（变体 = tmp 下删掉两处拒绝的 cc.c 副本）：IR 路径 1,077 → 1,153、翻转 76 = W2.1 的预估、反向丢失 0、新翻转里两轨字节差异 0；落地后全表复核同值（分组 tests/corpus 206 → 232、tests/matrix 46 → 46、cc/*.c 639 → 688、cpp/c/*.c 186 → 187；回退 1,194 → 1,118，与 W2.1「两片之后」的预估表逐类相同；自举文件 cc/cc.c 949 个函数：IR 446 / 回退 503）。同笔：探针工具重对锚（删两条已不存在的登记 hir_cond_tree_ok#2 / hir_expr_tree#60，其后序号前移 1——SITE 63 → 61、EXTRA 32、ANCHOR 61，平移后的锚原文与从源码重新生成的逐条相同）；G-HIR-DUALTRACK 的 FLOOR 0.473 → 0.507（实测 1,153 / 2,271 = 50.8%，--red 6/0）；hir_survey_tool 防真空下限 550 → 510（小扫掠面实测回退 615、踩到的不同拒绝点 42；默认 6/0、--red 12/0）；新锁登记进 tests/run_all_tests.py。这次提交前先把整组驱动 IR 路径的套件跑了一遍（S1 的教训）：hir_dual 1141/0、hir_ptrarith 273/0、hir_fallback 257/0、hir_word_scalar 806/0、cpp_ir_dual 2006/0、cpp_byte_identity_wl 2/0、cpp_mode0_golden、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock 22/0、x1_preflight 77 份 513/513——没有任何旧期望钉着条件位回退。附记：C++ 前端的准入门禁 cpp/c/cpp_ir_gate.c 的 ir_gate_cond 从来没有镜像这条拒绝，S2 之后两侧条件判据一致。",
    "commit": "a744a32（红锁在 c121fbd）",
    "src_sha256_16": "6fddd48d0aa6cbf5",
    "lines": 20526,
-   "ratchet": {"ty_decl": 15, "bridge": 0, "ty_helper": 8, "ty_strcmp": 0, "ty_strchr": 15},
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
    "heap_peak_tryte": 23351058,
    "heap_note": "本笔实测 23,351,058 = 46.5%（较 S1 的 23,354,883 −3,825 tryte：净减 2 行，其中代码 −6 行、注释 +4 行）。距 48% 触发线（24,127,733）余 776,675 tryte（1.55 点）；距 48.5% 暂停带（24,379,064）余 1,028,006 tryte（2.05 点）。解析完成点 17,683,497（35.2%）。旧路径（默认构建）的自编译峰值；IR 路径默认开的堆读数 W2.3 开闸前再按片测。",
    "full_gate": {
@@ -5897,12 +5925,18 @@
    },
    "decision": "W2.2 第二片，同样拆两笔：红锁先行（c121fbd，--no-verify）→ 实现笔（本笔：cc.c −6 行代码 + 重对探针锚（这次有两条登记随 return 一起删除、其后序号前移）+ 抬 FLOOR + 登记新锁 + 账本）。提交前整组跑驱动 IR 路径的套件，吸取 S1 被快车道拦下的教训；结果是没有任何旧期望钉着这条判据。S1 + S2 之后回退 1,118 = W2.1 预估的「两片之后」读数，下一个最大的类是字符串字面量（STR 509 / 177），其后变参调用（VARARG 397 / 100）——S3、S4 行数少、收益大，直接攻自举路径。下一片 S3 字符串字面量（W2.1 估净增 +12 到 +16 行；边际 +177 是上限，开工前先用探针变体实测）。"
   },
-{
+  {
    "batch": "W2.2-S3（2026-12-21）：字符串字面量——C 前端 IR 路径的降低器 hr_lower 加 N_STR 分支（降到 H_SYM，符号名 __strocc_<o> 与旧路径叶子同形，o = 解析期 strings_collect 登记的出现下标，名字复制进 HIR 池），hir_expr_tree 开头放行字符串字面量；代码 +9 行、注释 +5 行。红锁先行（632c61b，独立提交）：tests/hir_str_literal.py = 字符串在表达式里的 22 种出现位置（非变参函数的实参 / 实参且带下标 / 赋给指针局部 / 声明初始化 / 被调函数返回字面量再取下标 / 字面量直接下标 / 解引用 / 三目两臂 / 嵌套调用 / 求和 / 转义序列 / 空串 / 经指针变量 / 同文两处 / __func__ / 多实参 / 经一层转调 / 条件里比长度 / 循环逐字符 / 强转 / 赋给结构体成员），宿主 clang / 模式 0 / IR 三列退出码 + HIRFN 防真空；改前 110 PASS / 22 FAIL（红全在准入钉），落地后 132 / 0、--red 三变异 5/0。开工前用仓库探针把本片做成变体实测目标值：IR 路径 1,153 → 1,349、翻转 196、反向丢失 0、新翻转里两轨字节差异 0；落地后全表复核同值（分组 tests/corpus 232 → 243、tests/matrix 46 → 46、cc/*.c 688 → 785、cpp/c/*.c 187 → 275；回退 1,118 → 922；自举文件 cc/cc.c 949 个函数：IR 540 / 回退 409）。W2.1 给这一片的边际 +177 标的是上限，实测 196：把 S2、S3 两份采集按函数对齐后，173 个只卡字符串，另 23 个同时记成 BITOP + STR（hir_self_update_ok 第 10条 return 把「a = a + 不支持的运算符」与「a = a + 含字符串的表达式」记成同一类）——贪心模型的上限在同一个拒绝点兼报两类形态时不成立。同笔：探针工具重对锚（hir_expr_tree 开头多一条 return，该函数序号 ≥ 3 的 53 个键后移 1，平移后的锚原文与从源码重新生成的逐条相同；原 62 号拒绝点改标签 NONBIN——此后落到那里的只剩复合字面量 18 处 + 初始化列表 1 处）；G-HIR-DUALTRACK 的 FLOOR 0.507 → 0.593（实测 1,349 / 2,271 = 59.4%）；hir_survey_tool 防真空下限 510 → 410（小扫掠面实测 IR 809 / 回退 513 / 42 个不同拒绝点）；新锁登记进 tests/run_all_tests.py。连带改动：tests/hir_fallback.py（#105 / #106 的回归锁）的 17 种失败形态全靠字符串字面量降不下去，S3 之后全部改走 IR、46 条钉翻红——17 种原文保留挪到对照段，A 段失败源换成值位置的普通赋值 (kind2 = \"x\")（准入拒收、洞开着时 lowering 返回空、不在 W2.2 任何一片的放行面上），C 段实参形态 5 → 8 种；257 / 0 → 439 / 0、--red 12/0。这次提交前整组跑驱动 IR 路径的套件：hir_dual 1141/0、hir_ptrarith 273/0、hir_fallback 439/0、hir_word_scalar 806/0、hir_cond_unsigned 608/0、cpp_ir_dual 2006/0、cpp_byte_identity_wl 2/0、cpp_mode0_golden、cpp_ir_gate_negative 114/0（XFAIL 1）、cc_ownership_lock 22/0、x1_preflight 77 份 513/513——钉着旧行为的期望只有 hir_fallback.py 那 46 条。写锁与挑失败源时实测到、登记未修的两件事：#107 词法层转义序列缺口（\\a \\b \\f \\v \\xHH \\ooo，与 IR 路径无关）；#108 隐患——hr_lower 二元分支把 + - * / && || 之外的运算符映射成 H_OP_MOD，准入有洞时位运算静默降成取模（重开 #106 洞的变异体上五种位运算值错、无 HIRFB），S7 开工前先让降低器对不认的运算符返回空。",
    "commit": "79142dd（红锁在 632c61b）",
    "src_sha256_16": "26dc47fcb752dc98",
    "lines": 20540,
-   "ratchet": {"ty_decl": 15, "bridge": 0, "ty_helper": 8, "ty_strcmp": 0, "ty_strchr": 15},
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
    "heap_peak_tryte": 23354289,
    "heap_note": "本笔实测 23,354,289 = 46.5%（较 S2 的 23,351,058 +3,231 tryte：净增 14 行，其中代码 9 行、注释 5 行；没有跨台阶）。距 48% 触发线（24,127,733）余 773,444 tryte（1.54 点）；距 48.5% 暂停带（24,379,064）余 1,024,775 tryte（2.04 点）。解析完成点 17,690,589（35.2%）。旧路径（默认构建）的自编译峰值；IR 路径默认开的堆读数 W2.3 开闸前再按片测。",
    "full_gate": {
@@ -5960,7 +5994,7 @@
     "scope": "第四十二段 22 笔（W1.6 78f0a71、W2.1 f2f4f14、探针入库 0cf9b34、W2.2-S1 三笔、S2 三笔、S3 三笔、#109 三笔、S4 四笔、#110 三笔）+ 段 42 记录笔（docs-only）"
    },
    "decision": "#109 单独成笔，同样拆：红锁先行（60f8d1f，--no-verify）→ 实现笔（本笔：cc.c +14 行 + 槽自检补两例 + 登记新锁 + 账本），文档另起一笔。修在类型上、不修在发射器上：节点类型是 C 表达式类型，消费点（缩放、指针差、存储宽度）自然全对；T11 只多认一种可判定的形态（数组槽 + 被指向类型恰为元素类型），不是放宽。S4 变参调用的实现在本笔之后：先在 #109 修后的源码上重做变体 B 的 what-if（期望新翻转函数里两轨字节差异 0），再落 cc.c。"
-    },
+  },
   {
    "batch": "W2.2-S4（2026-12-21）：变参调用——C 前端 IR 路径放行「调用变参函数」。准入 hir_call_fast_ok 去掉变参拒绝；变参位置没有形参类型（call_param_adt 对定参之外返回空——W2.1 切片清单没写到的一层：只去掉拒绝的变体实测只翻 14 个函数，对贪心 +152 差 138），新增两个查表：fn_fixed_nparams（定参个数：FNS 优先、其次 PROTOS）与 hir_call_arg_adt（落位类型：定参位置沿用 call_param_adt，变参位置取实参自身类型经缺省实参提升，数组名退化成指针；准入与降低同口径；无原型调用仍返回空）；降低 hr_lower 的 N_CALL 给函数类型只带定参加变参标志；发射器 hr_emit_expr 的 H_CALL 对变参被调方强制慢路径并布置参数块基址 t6（镜像 eval_call 的 fast / need_block——被调方从参数块读定参、va_start 读 t6）。落位类型不进发射器：慢路径把每个实参按自身求值结果整字暂存，char / short → int 的提升已体现在取值的扩展里（红锁第一稿给它配的变异体实测抓不到，如实拿掉）。代码 +20 行、注释 +11 行；新增两个函数（全表 2,271 → 2,273）。红锁先行（22c2577，独立提交；实现前修正一笔 062c0d4：拿掉抓不到的变异体、补负值 signed char / short 与 char / short 算术表达式两格）：tests/hir_variadic_call.py = 变参调用在调用方函数里的 26 种出现位置，宿主 / 模式 0 / IR 三列 + HIRFN 防真空；改前 131 PASS / 26 FAIL（A 130 / 0，B 0 / 26——每格都红在准入钉上），落地后 157 / 0（5 秒）、--red 三变异 5/0（40 秒：装回变参拒绝 → B 段红；不布置 t6 → A 段红；不强制慢路径 → A 段红）。开工口径：先在 #109 修后的源码上重做变体 B 的 what-if（基线 = #109 落地后的采集）：IR 路径 1,349 → 1,526、翻转 177、反向丢失 0、新翻转里两轨字节差异 0；落地后全表复核：2,273 函数、IR 1,528 = 67.2%（多出的 2 个是本笔新增的两个函数）、回退 745；分组 tests/corpus 243 → 253、tests/matrix 46 → 55、cc/*.c 785 → 862、cpp/c/*.c 275 → 356；自举文件 cc/cc.c 951 个函数 IR 619 / 回退 332（原 949 个：540 → 617）。翻转的 177 个在旧采集里：144 个只卡 VARARG、30 个 BITOP + VARARG、3 个 OTHER + VARARG；只卡 VARARG 的 157 个里 13 个仍回退（5 个是变参定义本身——函数级闸门；其余往深处走到 2-D 下标成员、实参 > 8 等）。§七 的估计：净增 +3 到 +5 行、堆 +0.6 万到 0.9 万 tryte；实测 +31 行、+10,737 tryte——差的就是漏掉的那一层（两个查表 18 行加注释）。残留 745（准入拒绝 740 + 变参定义闸门 5）：MEMBER 262 / 98、BITOP 159 / 1、ARRMEMBER 147 / 60、UNKNOWN 98 / 32、OTHER 101 / 28、CALL 66 / 33、ADDRINDEX 69 / 19、AGGINIT 68 / 25、COMPOUND 68 / 20、ARRDECL 66 / 24、CAST 49 / 21、STATIC 42 / 9、INCDEC 30 / 8、FLOAT 22 / 20、STMT 9 / 1、COMPLIT 8 / 3、VARARG 5 / 5、VOLATILE 4 / 0（「合计 / 只卡它」）；贪心边际按片序 MEMBER +98、ARRMEMBER +70、OTHER +49、BITOP +46、UNKNOWN +64、CALL +51、ADDRINDEX +50、COMPOUND +55。连带：tests/hir_dual.py 的 call_variadic_fallback（变参调用应回退）钉着旧行为，改判启用（1140 / 1 → 1141 / 0——整组里钉旧行为的期望只此一条）；探针工具重对锚（hir_call_fast_ok 第 8 号 return 的语句原文变了，return 本身还在、序号不动；callflags 标注 S4 之后只取 0 / 1）；G-HIR-DUALTRACK 的 FLOOR 0.593 → 0.671；hir_survey_tool 防真空下限 410 → 360（小扫掠面实测 IR 909 / 回退 413 / 42 个不同拒绝点）；新锁登记进 tests/run_all_tests.py。本笔提交前整组跑驱动 IR 路径的套件（见 full_gate）。写负值格时宿主列抓到一条目标模型事实（不是缺陷）：普通 char 在本目标上无符号（1 tryte、mod 243，`char c = -5` 读回 238），负值格改用 signed char，两条路同值。",
    "commit": "4b0dbc4（红锁在 22c2577、修正 062c0d4）",
@@ -5995,7 +6029,7 @@
     "scope": "第四十二段 22 笔（W1.6 78f0a71、W2.1 f2f4f14、探针入库 0cf9b34、W2.2-S1 三笔、S2 三笔、S3 三笔、#109 三笔、S4 四笔、#110 三笔）+ 段 42 记录笔（docs-only）"
    },
    "decision": "W2.2 第四片，拆四笔：红锁先行（22c2577，--no-verify）→ 红锁修正（062c0d4，--no-verify：拿掉抓不到的变异体、补两格）→ 实现笔（本笔：cc.c +31 行 + 重对探针锚（只换一条语句原文）+ 抬 FLOOR + 防真空下限调低 + hir_dual 一条回退钉改判 + 登记新锁 + 账本），文档另起一笔。S4 之后回退 745；下一片按 §七的顺序是 S5 `&arr[i]`（残留里最大的类是成员访问 MEMBER 262 / 98，贪心边际 +98；其后 ARRMEMBER 147 / 60，+70）。每片同样先做变体实测目标值；S7 位运算开工前先修 #108。"
-    },
+  },
   {
    "batch": "插队缺陷 #110 DEF-HIR-ICMP-PTRGT-01（2026-12-21）：C 前端 IR 路径上两个指针的 `p > q` 作值时被按指针差发射。hr_emit_ptrarith（指针 ± 整数缩放、指针差除元素大小）由 hr_emit_expr 对每个 BIN / ICMP 节点调用，只看 n->sub、不看 n->op；sub 在 BIN 节点上是 HirBinOp、在 ICMP 节点上是 HirCmpOp，H_CMP_GT = 4 = H_OP_SUB、H_CMP_LE = 3 = H_OP_ADD。写 W2.2-S5 的形态探针时翻出（变体上 `&a[5] > &a[2]` 得 5），减到不带 & 的形态后在 HEAD 的选开路径上复现：`int a[8]; int *p = a + 5, *q = a + 2; return p > q;` 宿主 / 模式 0 = 1、IR 路径 = 3；`q > p` 0 对 −3——假比较成真（`if(q > p && q == q) return 1;` IR 路径返回 1）。只在比较结果当值用时发生（return / 算术操作数 / 赋值与数组元素的右值 / `!` 的操作数 / `&&` `||` 的操作数 / 包了一层比较的条件）；比较节点本身就是条件时走 hr_brfalse / hr_brtrue 的比较快路径，是对的；其余五个比较运算符的 HirCmpOp 值不与 ADD / SUB 相撞，也是对的；指针与整数比较在严格 C 里不合法，钉不到。定界探针 33 格：13 格真不一致（全是值位置的 >），1 格是期望写错（三列一致）。扫掠面里没有值位置的指针 >（条件位置的有——tests/corpus/libc_whitebox.c 的 `cur + *cur > top`），所以 G-HIR-DUALTRACK 两轨逐字节相同、门禁没报；改判据前检索了 hir / cpp_ir / cc_hir / x1 套件与扫掠面，没有钉旧行为的期望。推送前排雷（用户 2026-12-21 裁决）：同款碰撞——cc/cc.c 与 cc/hir.c 里 ->sub 读取 89 处逐处核过，未守卫的只有 hr_emit_ptrarith 一处，hir.c 的孪生判据 hv_ptr_arith_pair 只在 op == H_BIN 下调用；守卫不误伤——指针的复合赋值 / ++ / -- 18 格三列一致且走 IR；分母 2,271 → 2,273 = S4 新增的两个查表函数，#110 +0 / −0。修法：hr_emit_ptrarith 开头一行 `if(n->op!=H_BIN) return -1;`（到得了这里的只有 BIN 与 ICMP 两种节点；H_ADD / H_SUB 没有生产者）+ 两行注释，+3 行；准入不变，IR 路径函数数不动。红锁先行（212905f，独立提交，--no-verify）：tests/hir_ptr_cmp.py 提交时 68 格（5 种被指向类型 × 10 种值位置 + int 专属 1 + 18 对照；改前 308 PASS / 100 FAIL，红的正好是 50 个值位置格）；实现笔里补 16 个对照格（四个比较运算符的假方向、指针的复合赋值 / ++ / -- 含全局左值）→ 84 格，变异集 3 → 5：同一份修前编译器上 404 / 100（A 320 / 100，B 84 / 0），落地后 504 / 0（12 秒含编译器构建）、--red 五变异 6 / 0（94 秒：守卫删除 → A 320 / 100；守卫连带排除指针差 → A 394 / 26；比较表 GT 发成 < → A 318 / 102；比较表 EQ 发成 != → A 414 / 6；复合赋值合成读节点丢对象类型 → A 416 / 4）。两个试过抓不到的变异体如实拿掉：「值位置复合赋值的裸加减不分加减」（指针对象从不走那条捷径）与「只改 ld.op 那一行的 ty」（局部左值分支 ld=*lv 会覆盖它）。写锁时纠正一格：条件包成 `(p > q) + 0` 钉不住（只看真值，3 与 9 都是真），改成 `(p > q) == 1`。落地前在变体上验证过，落地源码与变体逐字节相同。同笔：新锁登记进 tests/run_all_tests.py；探针表不动（hr_emit_ptrarith 不在被插桩函数里）；FLOOR 不动（准入未变）。排雷顺带定性 #107（词法层转义序列：字符串里的 \\xHH / 八进制 / \\a \\b \\f \\v 两条路同错、无诊断 = 静默错编）→ 按「任一静默错编先修」排在 S5 前，另行成笔。",
    "commit": "b1170af（红锁在 212905f）",
@@ -6030,7 +6064,7 @@
     "scope": "第四十二段 22 笔（W1.6 78f0a71、W2.1 f2f4f14、探针入库 0cf9b34、W2.2-S1 三笔、S2 三笔、S3 三笔、#109 三笔、S4 四笔、#110 三笔）+ 段 42 记录笔（docs-only）"
    },
    "decision": "插队缺陷（不是分片）：S5 的变体会把 `&a[i] > &a[j]` 一类放进来，按「任一静默错编先修」的停规则先于 S5 成笔；三笔：红锁（212905f）→ 实现（本笔）→ 文档。下一项仍是 S5 `&arr[i]`（实测目标：单独只翻 2 个函数——69 个 ADDRINDEX 函数里 67 个在更深处还有 S6 / S8 / S9 的阻塞；§七的贪心 +52 / +34 是语句级判据「第一条被拒语句」造成的过高估计）。"
-    },
+  },
   {
    "batch": "插队缺陷 #107 DEF-LEX-ESCAPE-01（2026-12-21）：trirv_cc 词法层解字符串 / 字符字面量里的转义序列只认 \\n \\t \\r \\0（字符字面量多认 \\\\ \\'），其余一律取反斜杠后那个字符本身、不给诊断——\"\\x41\"[0] 目标 120 对宿主 65、\"\\101\"[0] 49 对 65、\"\\a\" 97 对 7，sizeof 跟着错；字符字面量的 '\\x41' '\\101' 因为多出字符撞上「expect ';'」才是响亮拒收。词法层在模式 0 / IR 路径的上游，两条路同错；C++ 前端（cpp/c/cpp_lexer.c）自己的字符字面量处理完整、字符串原文透传，降级 C 同样中招。写 W2.2-S3 红锁时宿主列抓到，推送前排雷定性为静默错编（用户 2026-12-21 裁决：按「任一静默错编先修」插在 S5 前，先出只读盘点 040648c）。为什么门禁没报：仓库自带 C 源里用到这些转义的字符串只有 3 个文件 5 处（粗筛 cc、cpp/c、tests/corpus、tests/matrix、tests/golden——cc/declit.c:392 的 '\\v' '\\f'、cc/guest_math.c:127、cpp/c/tricpp.c:106，都是只跳前导空白的分类器），自举语义不受影响；L3 固定点比较的两代共用同一个词法层。**但其中 cc/declit.c（在编译器 unity 构建内）与 cpp/c/tricpp.c 都在 diffid 的输入集里，加上助手自身的 7 个字符字面量——修复会改 self 与 tricpp.c 两份产物的字节；盘点 040648c 第 30、61 行写「输入集里没有这类转义、必须原样成立」是错的，文档笔更正。**改规则前检索了 hir / cpp_ir / cc_hir / x1 套件与扫掠面，没有钉旧行为的期望。修法：lex() 之前加解码助手 lex_escape(const char **pp)——简单转义、八进制至多 3 位、\\x 取其后全部十六进制位、反斜杠 / 单引号 / 未知转义取该字符本身（与宿主告警后的取值一致）——字符串与字符字面量两个分支各改成一行调用，值按无符号字节交给原有的落字节路径（≥ 243 的原始字节本来就按 mod 243 落，越界形态不与宿主对拍）；+43 / −8 行（净 +35）。**按字节截断用取模（%256u），不能用 &0xff**：修复的第一版（sha16 2702dcdecdc5357f）写成 &0xff——本征方言里 & 逐 trit 取 min，guest 上的编译器把 「\\x41」 解成 9、「\\101」 「\\x1f」 「\\7」 同错（VM 实测：同一份测试退出码 27 对 121）；而红锁的三列里编译器都在宿主上原生跑、只有被编的小程序在 VM 上，cc.c 自己的源码里又只有简单转义（L3 的两代也不走截断），所以三列 240 / 0 全绿、L3 固定点也过——是 tests/selfhost_std_lock.py 的位运算锁（E.位运算 &）在写本条账本时先报出来的。红锁（独立提交，--no-verify）：831c0f1 是三列版（48 格 = 字符串 21 + 字符字面量 13 + 对照 14；改前 172 PASS / 68 FAIL：34 个形态格里 31 个红——25 个静默错值、6 个响亮拒收；修后 240 / 0、--red 五变异 6 / 0）；随后的锁修正笔补成四列——第四列「自举列」= 当前 cc/cc.c 被宿主编译器编成 guest 产物，由它在 VM 里编每一格再跑、= 模式 0（guest 编译器按内容哈希缓存，构建约 9 秒、每格约 1.8 秒）；--red 增两个变异「按字节截断改回 &0xff」，要求宿主三列仍全绿、自举列必红。四列共 336 条判据：修前 256 / 80（A 段 68 条 = 上面那些；B 段 12 条 = 那 6 个响亮拒收的格在 guest 上同样编不出），第一版修复 315 / 21（A 段全绿，B 段 21 个十六进制 / 八进制格全红），修后 336 / 0（34 秒），--red 七变异 11 / 0（179 秒）。写锁时两处形态错误由宿主列抓出并在提交前改正：全转义串是 15 字节；「ab\\x7fc」 被宿主拒绝。同笔：新锁登记进 tests/run_all_tests.py；探针表不动（词法层不在被插桩函数里）；FLOOR 不动（修正后 lex_escape 自己也走 IR 路径：1,529 / 2,274 = 67.2%）",
    "commit": "92937f5（红锁在 831c0f1，锁修正在 f1619a3，盘点在 040648c）",
@@ -6065,7 +6099,7 @@
     "scope": "第四十三段 a 四笔（#107：红锁 831c0f1 / 盘点 040648c / 锁修正 f1619a3 / 实现 92937f5）；段 43b = diffid 基线前移 85de545 + 文档三笔，同日推（pre-push 快车道 237 套 380.3s 237/0）"
    },
    "decision": "插队缺陷（不是分片）：静默错编先修；六笔：只读盘点 040648c → 红锁 831c0f1（三列版）→ 锁修正（四列，补自举列）→ 实现（本笔）→ tools 笔前移 diffid 基线 → 文档。**用户 2026-12-21 裁决（五条处置 + 两条补充约束）**：① #107 按现写法落地（47.1%），账本记台阶与二分证据，并明确「47.1% 是落地后的起点，距 48% 触发线 0.9 点、距 48.5% 暂停带 1.4 点——后续所有片都在悬崖边」；② 实现笔的钩子：原以为 ③ diffid 对旧基线必红、须按先例（a96d2db → be87132）--no-verify——核实后 pre-commit（run_all_tests --fast）与 pre-push 全量都不跑 diffid，diffid 只在手跑的 tools/gate_fast.sh 第 ③ 类里，所以实现笔带钩子正常提交、不 bypass（手跑快车道留证：修正后源码 541 秒，只有 ③ 红）；「先例已用，再次出现应重新设计流程」记在这里，不进 hard-gates.md 作通用条款；③ 盘点 040648c 的错句在文档笔明文更正，不改原文；④ S5 并进 S6，顺序 S6 → S8 → S9 → S10，位运算并入 S9，#108 先修；W4.1 细化为 RFC 立即起草（docs-only）、评审由用户拍板、实现先于 S6（不并行）；⑤ S5 只读诊断稿入库，探针三小修另成 tools 笔。补充约束一：探针模型缺陷（hir_self_update_ok#10 / #5 不挡路却被算进位运算类，S7 的 212 / +80 里真卡位运算只有 4 个函数）优先修，并复核 S1–S4 的实际翻转与估计是否一致，修好前 S6–S10 的收益估计不作数。补充约束二：测试脚本路径（unity_deps 的转发头往仓库外写、selfhost_heap.py 变体树深一层逃出仓库、相位探针 scratch 带 .. 被沙箱拒）必须修，建 tests/test_script_paths.py；纪律入档——测试脚本不能往仓库外写文件（不进一票否决点）。落实中的更正：修复第一版在 guest 上解错 \\x 与八进制（见 batch），由 std_lock 的位运算锁抓出，修法改成 %256u 并给红锁补自举列——教训：编译器的红锁里「编译器列」在宿主原生跑就看不见 guest 专属的缺陷（本征方言的位运算 / 移位），凡改到编译器自身代码的锁都要带一列让 guest 里的编译器自己编。**W2.2 余量（按当前估计 = 修正前的探针口径，探针修好后重算）**：IR 路径 1,529 / 2,274 = 67.2% → S6 → S8 → S9 → S10 之后约 1,875 = 82.5%；到 95%（2,160）还差 285，要连落 UNKNOWN、OTHER、AGGINIT、MEMBER 链、CAST 五片半（正好 94.98%）再加一片——不是 5 片，是 10 片以上。一票否决点：第 3 条已触发并了结；第 4 条（到 95% 撞带，估 48.1%–49.0%）与第 5 条（堆 > 47.5%，现 47.1%）临近；第 7 条本轮通过（编译器自身 HIRFN 对探针逐函数相同、差 0；准入层准确，「准入通过 + 降低成功」的联合准确率另测）。"
-    },
+  },
   {
    "batch": "W4.1 细块视图（峰值期大表改固定块长 3^6 = 729，逐块分配；用户 2026-12-21 评审拍板）：prog 指令槽表（pg_alloc 逐块 calloc、PGW(i) 取槽；2,399,364 的整块 calloc 没了）+ 标签表 LABS / PLABS（lt_at(表号,i) 逐块 malloc；CAPLAB / CAPPLAB 退役；lh_build / lh_get / lh_put 改收表号）。红锁 d881811（std_lock L15 + tests/w41_streaming_memory.py；HEAD 上 L15 215/2、行为锁 13/3：降低后增长 4,168,926 > 3^13 = 1,594,323、峰值 23,676,183 = 47.10% > 45%）；实现本笔（cc/cc.c +39 行 → 20,663）。范围按 RFC：不做 atom 哈希 / 标签哈希槽表 / 标签序表（留 W4.1b）、不做真流式与 main 缓冲、合流墙留 W5.1。",
    "commit": "本笔（实现笔，本地提交，哈希在文档笔回填；红锁在 d881811）",
@@ -6102,7 +6136,7 @@
     "remote_sha": "（待回填）"
    },
    "decision": "用户 2026-12-21 评审拍板：① 范围只做 prog + LABS / PLABS（新判据自锁范围；atom 哈希 / 标签哈希槽表 / 标签序表留 W4.1b）；② 堆预算验收 ≤ 45% / 目标 40.7% ± 0.5；新判据（降低后增长 ≤ 3^13）入 std_lock；合流墙（约 377K token 基线 58% → 细块后 52%）留 W5.1；③ 三条修订接受（main 1.35M 不做、assemble_all 用细块、add_label 倍增 = 标签表细块）+ 四道门（diffid 52/0 + 4/4 + ASan 0、L3 固定点、hir_dual、std_lock 含新锁）+ hir_general_c 241/0 + --red 6/0 + 补充验收（x1_preflight、selfhost_build、selfhost_l2_tcc 77/53/0）；④ 12 原型里 4 个未 VM 验的是整块预留子变体（已否决设计）；⑤ RFC 名称澄清（细块不是真流式）amend 后推 976e325 + 段记录 46 e9f6324；⑥ 维护项并行：tmp/sys_tmp 自动清理、cc/cc_backend.py 钉仓库、悬空符号链接验证后清、复跑材料清理。"
-    },
+  },
   {
    "batch": "W2.2-S6（2026-12-21 用户裁决：S5 并进 S6）：成员基址是下标元素（arr[i].f 读写）+ S5 &arr[i]——C 前端 IR 路径放行这两类。准入+降低（cc/cc.c +52/−3 行 → 20,712 行；sha16 27351a7af9c08866）：hir_index_addr_ok（取址语境判据：元素字标量或 struct/union；局部数组须落栈非 VLA/static）；hir_expr_tree N_ADDR 末条 return → n->e->k==N_INDEX&&hir_index_addr_ok(n->e)、点号成员基址加 N_INDEX 分支、hir_assign_stmt_ok 成员赋值基址加 N_INDEX 分支（返回序号守恒，探针站点不漂移）；hr_index_addr 收聚合体元素；hr_lower（N_ADDR / N_MEMBER 值读）与 hir_lvalue_addr（N_MEMBER）接 N_INDEX 基址（H_INDEX / H_MEMBER，发射器不动）。红锁 a21d062（tests/hir_arr_member.py：16 格 × 宿主 clang / 模式 0 / IR 三列 + HIRFN 防真空；HEAD 上 80 PASS / 16 FAIL，B 段 0/16）。真变体实测 +108（IR 1,538 → 1,646；cc/*.c +79、cpp/c/*.c +22、corpus +7；两轨按函数逐字节相同 1,645 / 不同 1 为既有白名单差 decl_container_init、新翻转 0 不同；准入层上限 +134）。同笔：tools/hir_fallback_survey.py ANCHOR hir_expr_tree#31 文本更新；tests/hir_dual.py 旧回退钉 index_agg_elem_fallback 改判启用 index_agg_elem；tests/hir_survey_tool.py 防真空下限按实测调低（MIN_FALLBACK 360→340、MIN_RELAX_FLIP 120→90；小扫掠面 1,322 / 946 / 376 / 42、全片软放行一轮 115）；tests/run_all_tests.py 登记 hir_arr_member.py。",
    "commit": "本笔（实现笔，本地提交）；红锁在 a21d062",
@@ -6124,669 +6158,669 @@
     "remote_sha": "（待回填）"
    },
    "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；同日第二次门禁裁决：开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
-    },
- {
- "batch": "W2.2-S8（2026-12-21 用户裁决：S8 = 数组型成员 / 二维下标；局部数组初始化 ARRDECL 与聚合体花括号初始化后置、不属本片）：C 前端 IR 路径放行值语境的数组型表达式与二维下标。准入+降低（cc/cc.c +43/−14 行 → 20,741 行；sha16 ad3e3590621dcc22）：新助手 hir_arr_val_ok（字标量，或元素本身是数组且 type_base 非空）；hir_call_fast_ok 的局部/全局数组实参元素与 hir_expr_tree 的 N_VAR 局部数组退化 / N_DEREF / N_INDEX 元素 / N_INDEX 局部·全局数组基址 / N_MEMBER 字段类型都改用它（站点 call#14 与 expr_tree #14/#33/#35/#39/#42/#51；返回序号守恒、探针站点不漂移）；取址判据 hir_index_addr_ok 与 hr_index_addr 收 TY_ARRAY 元素（&a[i] 行地址 / 二维缩放）；降低侧 N_DEREF 指向数组 → H_BIN sub=-2（rwcopy 包装，镜像 addr_of 的 N_DEREF）、N_INDEX 行数组 → H_INDEX 地址 + H_CONV NONE 退化类型 ptr(元素)、N_MEMBER 数组字段 → H_MEMBER 地址 + H_CONV NONE 退化类型（发射器不动）。红锁 40a448c（tests/hir_arr_2d.py：20 格 × 宿主 clang / 模式 0 / IR 三列 + HIRFN 防真空；HEAD 上 100 PASS / 20 FAIL，B 段 0/20）。真变体实测 +93（IR 1,647 → 1,740；cc/*.c +55、cpp/c/*.c +37、tests/matrix +1；两轨按函数逐字节相同 1,739 / 不同 1 为既有白名单差 decl_container_init、新翻转 0 不同；与 5 站点软放行上限 +93 一致；含 #39/#42/全局实参分支——relax 表未列站点真变体一并实测）。同笔：tools/hir_fallback_survey.py ANCHOR 六条文本更新（hir_call_fast_ok#14、hir_expr_tree#33/#35/#42/#51）+ RELAX_SLICES 拆分（S8 = 5 站点；hir_decl_stmt_ok#9.17 移入后置的 ARRINIT 规格）；tests/hir_survey_tool.py 防真空下限按实测调低（MIN_FALLBACK 340→300、MIN_RELAX_FLIP 90→60；小扫掠面 1,322 / 985 / 337 / 40、全片软放行一轮 76）；tests/hir_fallback.py CALL_FAST 锚与 tests/hir_general_c.py HOLE 锚随文本更新；tests/run_all_tests.py 登记 hir_arr_2d.py。",
- "commit": "本笔（实现笔，本地提交）；红锁在 40a448c",
- "src_sha256_16": "ad3e3590621dcc22",
- "lines": 20741,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 20597787,
- "heap_note": "本笔实测 20,597,787 = 41.0%（自举 20,741 行 / 1,137,811 字节；较 S6 的 20,550,960 +46,827 tryte：净增 29 行，没有跨台阶）。解析完成点 17,773,569（35.4%）。验真：tests/hir_arr_2d.py 落地后 120 / 0、--red 三组九变异 11 / 0；探针 --check 2,280 函数 / IR 1,741（76.4%）/ 回退 539 / 不一致 0（+1 函数 = 新助手 hir_arr_val_ok，自己走 IR 路径）；hir_dual 1,141 / 0；hir_general_c 241 / 0 + --red 6 / 0（474 秒）；hir_fallback 439 / 0；hir_arrdecay_arith 1,032 / 0；hir_survey_tool 20 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（173 秒）；L3 固定点 PASS（350 秒，电池 29 / 0 ×2）。",
- "full_gate": {
-  "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
- },
- "push": {
-  "remote_sha": "（待回填）"
- },
- "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；局部数组初始化 / 聚合体花括号初始化后置（不进 S8）；同日第二次门禁裁决：开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
-},
- {
- "batch": "W2.2-S9（2026-12-21；S7 位运算并入）：值位置复合赋值 / 赋值 + 位运算——C 前端 IR 路径放行，X1 生产者 / 门禁 / 装载器同步镜像。C 前端（cc/cc.c 21,080 行 / 1,152,437 字节；sha16 ba291b5a5f3dd0f3；+339 行）：hir_expr_tree N_BIN 白名单收 & | ^ << >>（站点 NONBIN#64）；H_BIN 表达式私有码 -5（TAND）/ -6（TOR）与既有 XOR/SHL/SHR，发射器镜像 eval_bin 的三条本征指令与常量移位 emit_shl_k / emit_shr_k；hir_assign_stmt_ok 三处复合判据改为「复合形态须有 __cmpd 槽」（&&!as->strsym；站点 COMPOUND#8/#18/#23）+ hr_compound_node / hr_compound_sub（H_BIN sub=-3/-4/-105..-112、u.slot=strsym），语句位置非变量左值复合 → H_S_EVAL(复合节点) 镜像 eval_store 地址一次通道；hir_assign_val_ok（新助手）+ hir_compound_val_ok#2 改判 → 值位置普通赋值（含链式 / 成员 / 下标 / 解引用 / 全局）→ H_BIN sub=-7，hr_emit_assign_val 镜像 eval_store 的 N_ASSIGN 目标驱动捷径（常量 / x=x±c / x=x*c / x=x±y / x=另一常驻 var）与通用存储（整浮转换 / bitint / bool 归一）；hr_emit_compound_raw 泛化到全复合算符并补 bitint 归一。X1 跟面：cpp/c/cpp_ir_expr.c 新增 ir_compound_sub、var_lv 判据（引用变量与成员不再误判为普通变量）、语句位置非变量左值复合 → EVAL(BIN 复合节点)、值位置普通赋值 → BIN -7；cpp/c/cpp_ir_gate.c g_assign_form 成员/解引用复合放行、NK_ASSIGN 普通赋值分支镜像 hir_assign_val_ok；装载器 cc.c hirl_cbin_sub、hirl_node_sub 新增 TAND/TOR/ASSIGN/XOR/SHL/SHR 与数值 -5/-6/-7/-105..-112、shape / slot / mark_frames；cc/hir.c 校验复合子码范围扩到 -105..-112；cc/hir.h 契约注释（私有码表 + H_OP_AND/OR 是逻辑短路、按位用 -5/-6）。真变体实测 +40（IR 1,741 → 1,781；cc/*.c +28、tests/corpus +6、cpp/c/*.c +6；两轨按函数逐字节相同、新翻转 0 不同，1 处既有白名单差 decl_container_init；与软放行上限 S9 +39 + S7 +1 一致）。红锁 930bdff（tests/hir_cmpnd_bitop.py：34 格 = 位运算 15 + 语句位置复合赋值 8 + 值位置赋值 11，18 个三值本征格不对宿主比对只比模式 0/IR/三值期望；HEAD A 152 PASS / 0 FAIL、B 0/34 FAIL → 落地 186 / 0；--red 三组九变异 9 / 0）。同笔测试：tests/hir_dual.py 七条复合赋值回退钉改判启用（1,141 / 0）；tests/hir_fallback.py 失败源换班到数组复合字面量 (char[]){\"x\"}（439 / 0）；tests/cpp_ir_dual.py 八条 GATE_FALLBACK 迁入正例表（2,046 / 0）；tests/cpp_ir_gate_negative.py 销「成员 / 解引用左值上的复合赋值」登记、值位置赋值例迁正例、四条旧触发源换 9 实参调用基址（110 / 0，XFAIL 1 既有 H2）；tools/hir_fallback_survey.py ANCHOR 五条更新（expr_tree#64、assign_stmt_ok#8/#18/#23、compound_val_ok#2）；tests/hir_survey_tool.py 下限 MIN_RELAX_FLIP 60→45（小扫掠面 1,322 / 1,002 / 320 / 37、全片软放行一轮 59）；tests/run_all_tests.py 登记 hir_cmpnd_bitop.py。",
- "commit": "本笔（实现笔，本地提交）；红锁在 930bdff",
- "src_sha256_16": "ba291b5a5f3dd0f3",
- "lines": 21080,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 20663784,
- "heap_note": "本笔实测 20,663,784 = 41.1%（自举 21,080 行 / 1,152,437 字节；较 S8 的 20,597,787 +65,997 tryte：净增 339 行，没有跨台阶）。解析完成点 17,910,252（35.6%）。验真：tests/hir_cmpnd_bitop.py 186 / 0、--red 9 / 0；探针 --check 2,292 函数 / IR 1,790（78.1%）/ 回退 502 / 不一致 0（+12 函数 = 本片新助手，其中 9 个走 IR）；hir_dual 1,141 / 0；hir_fallback 439 / 0；cpp_ir_dual 2,046 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；hir_survey_tool 20 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock PASS；hir_selftest 4 / 0；legacy 模式 0 自编译 cc.c rc=0（30 秒）；diffid 52 / 0 + 4 / 4 + ASan 0（183 秒）；L3 固定点 PASS（351 秒，电池 29 / 0 ×2）。",
- "full_gate": {
-  "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
- },
- "push": {
-  "remote_sha": "（待回填）"
- },
- "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
-},
- {
- "batch": "W2.2-S10（2026-12-21）：调用杂项——C 前端 IR 路径放行三类调用形态，X1 生产者 / 门禁 / 装载器同步镜像 64 上限。C 前端（cc/cc.c 21,130 行 / 1,155,066 字节；sha16 582ed55d3b5b5ada；+63/−13 = 净增 50 行）：新助手 hir_fn_defined（SYM.FNS 定义名查表）+ hir_via_var_ok（已定义函数名，或局部/全局指针变量；局部非 VLA/非 static 或 static 带 g）；hir_call_fast_ok#7 同名局部/全局从一律拒改为仅在 !hir_via_var_ok 时拒；syscall_no<0 分支的 !is_known_fn 同步放行 via_var；#9 实参上限 8→64（超限回退）；#16.2 实参 N_VAR 落空后加 is_known_fn(a->s) 分支（函数名作实参函数指针退化）；hr_lower N_CALL 动态实参/形参表（nargs>8 在 HIR arena 分配，局部笔影数组 8）+ via_var 被调值节点（局部 H_LOCAL / 静态局部与全局 H_LOAD(H_SYM)）标 sub=1 走间接通道；H_CALL 发射器补 nreg=8-(sret_buf?1:0)（镜像 eval_call 的 abase）、fast 加 nargs<=nreg、慢路径 need_block 条件加 c->nargs>nreg（含 sn<0）、参数装载循环只装前 nreg 个（其余留参数块由被调方 t6+i*9 取）；顺带修掉既有 sret+8 实参 IR 窗口错编（探针 mode0=27、HEAD IR=19 → 修后 27）。X1 镜像：cpp/c/cpp_ir.h IR_MAXARGS 16→64；cpp/c/cpp_ir_gate.c 两处上限 8→64（理由「实参多于 64 个（本批实参表上限）」）；cc/cc.c 装载器 hirl_node_line H_CALL avids/args 16→64、边表 to[19]→to[67]、na 上限 16→64。真变体实测：IR 路径 1,790 → 1,841（80.3%；函数 2,292 → 2,294，+2 为两新助手且都走 IR）；既有函数翻转 +49（corpus +3、matrix +10、cc/*.c +10、cpp/c/*.c +26），反向丢失 0；两轨按函数逐字节相同 1,840 / 不同 1 为既有白名单差、新翻转 0 不同；与软放行上限 S10 +49 一致（首版原型漏了 syscall_no<0 分支的 is_known_fn 再拒，只翻 39；补同判据后到 49）。红锁 74ab0aa（tests/hir_call_misc.py：16 格 = >8 实参 9 格（9 常量/9 局部/9 含嵌套调用/12/33/9+sret/9 char/9 指针/函数指针变量 9 实参）+ 函数指针变量/函数名实参 7 格（局部初始化/局部赋值/表达式两次调用/全局变量/形参经 apply/apply2/函数名作实参且被调不调它）；HEAD A 80 PASS / 0 FAIL、B 0/16 → 落地 96 / 0；--red 三组五变异 9 / 0：准入收回 3 / 降低返回空 2 / 值变异 2（need_block 门、间接 JALR 目标））。同笔测试：tests/hir_dual.py 两条 via_var 回退钉（call_fptr_fallback、indirect_via_var_fallback）改判启用（1,141 / 0）；tests/cpp_ir_dual.py 9 实参从 GATE_FALLBACK 迁入 SYNTH 并新增 32 实参正例（2,057 / 0；实测 9 实参 45/2/30、32 实参 16/2/99）；tests/cpp_ir_gate_negative.py 新拒收理由「实参多于 64 个（本批实参表上限）」配 65 实参 extern \"C\" 原型与 64 实参构造（+this）负例、四条旧 9 实参基址触发源第 9 实参改 6 ^ 3（110 / 0，XFAIL 1 既有 H2；--red-reason 实参多于 两条款变异通过）；tests/cpp_mode0_golden.py tmpl_params_exact16 与 S9 遗留 mb_this_member_compound 从 X1_REJECT 撤出转 X1 放行钉（793 / 0）；tools/hir_fallback_survey.py ANCHOR 四条更新（call_fast_ok#7/#8/#9/#16）；tests/hir_survey_tool.py 下限按实测调低（MIN_FALLBACK 300→250、MIN_SITES 35→30、MIN_RELAX_FLIP 45→15；小扫掠面 1,323 / 279 / 34、全片软放行一轮 18）；tests/run_all_tests.py 登记 hir_call_misc.py。",
- "commit": "本笔（实现笔，本地提交）；红锁在 74ab0aa",
- "src_sha256_16": "582ed55d3b5b5ada",
- "lines": 21130,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 20780991,
- "heap_note": "本笔实测 20,780,991 = 41.3%（自举 21,130 行 / 1,155,066 字节；较 S9 的 20,663,784 +117,207 tryte：净增 50 行，没有跨台阶）。解析完成点 17,899,983（35.6%）。验真：tests/hir_call_misc.py 96 / 0、--red 9 / 0；探针 --check 2,294 函数 / IR 1,841（80.3%）/ 回退 453 / 不一致 0（+2 函数 = 两新助手且都走 IR；既有函数翻转 +49）；hir_dual 1,141 / 0；hir_fallback 439 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（33 秒）；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（185 秒）；L3 固定点 PASS（350 秒，电池 29 / 0 ×2）。",
- "full_gate": {
-  "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
- },
- "push": {
-  "remote_sha": "（待回填）"
- },
- "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
-},
- {
- "batch": "W2.2-S10.5（2026-12-22；五片半开工前诊断的卫生 + 隐藏缺陷根修）：UNKNOWN 无原型调用卫生 + (char) 窄化三列修复，X1 镜像。诊断：cpp/c/port/string.h 缺 strdup 原型（cpp/c/port_tcc/string.h 与 cpp/rt 都有）——cc/*.c / cpp/c/*.c 的 UNKNOWN 类 108 个函数里 98 个体内直接调 strdup，被 hir_call_fast_ok#8 的 is_known_fn 拒收（无原型调用是源码卫生，不放宽 IR 判据）；补 char *strdup(const char *) 原型后探针实测 +79（IR 1,841 → 1,920 = 83.7%，UNKNOWN 108 → 4）；新翻转的 cpp/c/cpp_lexer.c::cpp_lex 暴露既有 IR 隐藏缺陷：legacy eval_cast 对目标 TY_CHAR 无条件 mod 243（即使源已是 char 系等宽窄类型或指针），HIR 对 char→char / unsigned char→char / _Bool→char 分类为 H_CONV_NONE、对指针源为 H_CONV_PTRINT，发射器透传而少 REMU 243（值在 0..242 时退出码碰巧相同、两轨字节不同）。实现：cpp/c/port/string.h 补 strdup 原型；cc/cc.c hr_lower N_CAST 取 nt=expr_type_adt(n)，目标 TY_CHAR 且 kind 为 H_CONV_NONE / H_CONV_PTRINT 时改落 H_CONV_TRUNC（发射器已有目标 char 的 mod_floor_imm(243) 分支；分类器只判表示宽、不变量；T5 只在 sub=NONE 时要求 ck=NONE 故 TRUNC 合法）；X1 镜像 cpp/c/cpp_ir_expr.c ir_conv_kind：目标 TY_CHAR 且源为整型或指针时返回 TRUNC；新增 tests/hir_char_cast.py（红锁 ba73e58：4 窄源类型 char/unsigned char/signed char/_Bool × return/局部初始化/算术 3 形态 + short/int 对照 + strdup 原型格共 15 格；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN；HEAD 上 93 PASS / 13 FAIL（12 格字节差 + strdup 格 HIRFN f=0）→ 落地 106 / 0；--red 撤 N_CAST 改判行 12 格字节红）；tests/hir_survey_tool.py MIN_FALLBACK 250→200（小扫掠面 1,323 / 227 / 34，IR 1,096；全片软放行一轮 20）；tests/run_all_tests.py 登记 hir_char_cast.py（随红锁笔）。",
- "commit": "本笔（实现笔，本地提交）；红锁在 ba73e58",
- "src_sha256_16": "0c96e34218d7f073",
- "lines": 21134,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 18530955,
- "heap_note": "本笔实测 18,530,955 = 36.9%（自举 21,134 行 / 1,155,412 字节；较 S10 的 20,780,991 降 2,250,036 tryte；本笔改动里唯一进入自举输入的改动是 cpp/c/port/string.h 的 strdup 原型，实测值如实入账）。解析完成点 16,166,034（32.2%）。验真：tests/hir_char_cast.py 106 / 0、--red 2 / 0；探针 --check 2,294 函数 / IR 1,920（83.7%）/ 回退 374 / 不一致 0（+79 翻转、新翻转 0 字节不同，既有白名单 1 处；UNKNOWN 108 → 4）；hir_dual 1,141 / 0；hir_fallback 439 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（33 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（185 秒）；L3 固定点 PASS（344 秒，电池 29 / 0 ×2）。",
- "full_gate": {
-  "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
- },
- "push": {
-  "remote_sha": "（待回填）"
- },
- "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
-},
- {
- "batch": "W2.2-S11（2026-12-22）：MEMBER 链——点号成员基址是箭头成员 / 调用结果、union 基址与聚合体成员值；C 前端 IR 路径放行。真变体实测 +49（IR 1,920 → 1,969 = 85.8%；tests/corpus +4、tests/matrix +0、cc/*.c +36、cpp/c/*.c +9；新翻转 0 字节不同，既有白名单 1；MEMBER 类 56 → 0）。实现（cc/cc.c 21,157 行 / 1,156,795 字节；sha16 94f221b7342d61f5；+47/−24 = 净增 23 行）：hir_dot_chain_ok 泛化为箭头成员基址（指针指向 struct/union、hir_expr_tree(base)、字段存在）、返回聚合体的 N_CALL 基址（call_fast_ok）、点号基址 local/global struct/union 与 N_MEMBER 递归；hir_expr_tree N_MEMBER 点号基址收 N_MEMBER 任意箭头或 N_CALL（经 hir_dot_chain_ok）、基址类型收 TY_STRUCT/TY_UNION、字段值收 hir_arr_val_ok 或 hirl_is_rec（聚合体成员值）；hir_assign_stmt_ok / hir_assign_val_ok 点号成员基址收任意 N_MEMBER、local/global struct/union；hir_lvalue_addr 成员分支箭头基址收 struct/union、点号链收任意 N_MEMBER 与 local/global struct/union；hr_lower N_MEMBER 点号基址收任意 N_MEMBER 与 N_CALL，聚合体成员值不走 hir_load 而返回 H_MEMBER 地址节点（ty=成员聚合体类型，镜像 legacy eval_r 的 pa）；hr_emit_sret_ret 源形态加 H_MEMBER（隐藏缺陷：sret 返回聚合体成员时 legacy addr_of 拷成员字到返回缓冲，HIR 此前落标量返回路径、两轨字节不同；由 tests/hir_dual.py 的 sret_member / sret_member_dot 重新翻正后暴露，修后逐字节相同）；tests/hir_dual.py 两条旧回退钉（sret_member、sret_member_dot）改判启用（1,141 / 0）。红锁 e863259（tests/hir_member_chain.py：12 格 = arrow_dot_read/write/compound/nested、union_member、union_ptr_arrow、record_member_arg、union_record_member、call_result_member/chain + 2 对照；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN；HEAD 74 PASS / 10 FAIL（B 段 2/10）→ 落地 84 / 0；--red 三组四变异 6 / 0：准入收回 ×3 / 值变异 ×1（成员偏移 +9））。tools/hir_fallback_survey.py ANCHOR 三条更新（assign_stmt_ok#6、expr_tree#48/#51）；tests/hir_survey_tool.py 下限 MIN_FALLBACK 200→180、MIN_SITES 30→25（小扫掠面 1,323 / 209 / 30，IR 1,114；全片软放行一轮 20）；run_all_tests 登记 hir_member_chain.py（随红锁笔）。",
- "commit": "本笔（实现笔，本地提交）；红锁在 e863259",
- "src_sha256_16": "94f221b7342d61f5",
- "lines": 21157,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 18594180,
- "heap_note": "本笔实测 18,594,180 = 37.0%（自举 21,157 行 / 1,156,795 字节；较 S10.5 的 18,530,955 +63,225 tryte：净增 23 行，没有跨台阶）。解析完成点 16,353,135（32.5%）。验真：tests/hir_member_chain.py 84 / 0、--red 6 / 0；探针 --check 2,294 函数 / IR 1,969（85.8%）/ 回退 325 / 不一致 0（+49 翻转、反向丢失 0、新翻转 0 字节不同、既有白名单 1 处；MEMBER 类 56 → 0）；hir_dual 1,141 / 0；hir_fallback 439 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；hir_call_misc 96 / 0；hir_char_cast 106 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（33 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（187 秒）；L3 固定点 PASS（346 秒，电池 29 / 0 ×2）。",
- "full_gate": {
-  "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
- },
- "push": {
-  "remote_sha": "（待回填）"
- },
- "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
-},
- {
- "batch": "W2.2-S12（2026-12-22）：(void) 丢弃强转——C 前端 IR 路径放行 `(void)expr` 强转。真变体实测 +39（IR 1,969 → 2,008 = 87.5%；tests/corpus +0、tests/matrix +0、cc/*.c +20、cpp/c/*.c +19；新翻转 0 字节不同，既有白名单 1；CAST 类 50 → 11，余 11 个均卡在其他类）。诊断：CAST 类 50 个回退函数里 39 个主卡 hir_expr_tree#8 的 ck=ILLEGAL——源码大量 `(void)expr;` 丢弃返回值/压告警（cc/cc.c 的 `(void)0;`、`(void)fsem(...);`、`(void)parse_type();` 等，cpp/c 同类）；legacy eval_cast 对目标 TY_VOID 走默认分支`int v=eval(n->e); return v;`（只求值不转换）；HIR 的 hir_conv_classify 对 void 目标判 ILLEGAL 回退。实现（cc/cc.c 21,157 行 / 1,156,858 字节；sha16 0754e5fae958413e；+3/−3 = 净增 0 行）：hir_expr_tree N_CAST 第一个 return 条件并入 `(to&&type_kind(to)==TY_VOID)`（返回 hir_expr_tree(n->e)，保持 return 条数守恒）；hr_lower N_CAST 末 return 改 `(nt&&type_kind(nt)==TY_VOID)?a:hir_conv(...)`（目标 void 直接返回 child 节点、不建 H_CONV，保持 return 条数守恒）。红锁 d40309c（tests/hir_void_cast.py：15 格 = `(void)0`/局部变量/调用 int 与 void/二元/赋值/解引用/下标/三目/sizeof/成员/嵌套强转/指针/循环体 14 形态 + 无强转对照；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN；HEAD 91 PASS / 14 FAIL（B 段 1/15）→ 落地 105 / 0；--red 两组两变异 4 / 0：准入收回 ×1 / 降低仍建 ILLEGAL H_CONV ×1）。tests/hir_survey_tool.py MIN_FALLBACK 180→170（小扫掠面 1,323 / 189 / 30，IR 1,134；全片软放行一轮 21）；run_all_tests 登记 hir_void_cast.py（随红锁笔）；探针 ANCHOR 无变化（--check 通过）。",
- "commit": "本笔（实现笔，本地提交）；红锁在 d40309c",
- "src_sha256_16": "0754e5fae958413e",
- "lines": 21157,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 18614043,
- "heap_note": "本笔实测 18,614,043 = 37.0%（自举 21,157 行 / 1,156,858 字节；较 S11 的 18,594,180 +19,863 tryte：净增 0 行）。解析完成点 16,353,261（32.5%）。验真：tests/hir_void_cast.py 105 / 0、--red 4 / 0；探针 --check 2,294 函数 / IR 2,008（87.5%）/ 回退 286 / 不一致 0（+39 翻转、反向丢失 0、新翻转 0 字节不同、既有白名单 1 处；CAST 类 50 → 11）；hir_dual 1,141 / 0；hir_fallback 439 / 0；hir_member_chain 84 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；hir_call_misc 96 / 0；hir_char_cast 106 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（32 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（185 秒）；L3 固定点 PASS（368 秒，电池 29 / 0 ×2）。",
- "full_gate": {
-  "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
- },
- "push": {
-  "remote_sha": "（待回填）"
- },
- "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
-},
- {
- "batch": "W2.2-S13（2026-12-22）：非变量左值 ++/--（解引用 / 下标）——C 前端 IR 路径放行。真变体实测 +21 既有函数（另新助手 hir_incdec_mem_ok 自身走 IR 1 个）：函数 2,294 → 2,295，IR 2,008 → 2,030（88.5%），回退 286 → 265；cc/*.c +14、cpp/c/*.c +7、corpus/matrix +0；新翻转 0 字节不同，既有白名单 1；INCDEC 类 32 → 11（余 11 卡在 STMT/AGGINIT/STATIC 等类）。诊断：INCDEC 类主卡 hir_incdec_lv_ok 末条只收 N_VAR/N_MEMBER——`(*p)++`/`(*n)++`/`p[i]++`/`++a[i]`/`(*pp)++` 等全回退；legacy eval_store 的 N_POSTINC/N_PREINC 非变量分支：ty=expr_type_adt(lv)（对象类型）、指针对象按 pointee 大小缩放、pa=addr_of(lv)（N_DEREF→rwcopy(eval(ptr))，N_INDEX→下标地址）、load_mem/ADDI/store_mem（前置再 bitint_canon_t/bool_canon_value，后置返旧值）。实现（cc/cc.c 21,204 行 / 1,158,697 字节；sha16 928bf2839151c7e9；+49/−2 净增 47 行）：新助手 hir_incdec_mem_ok 判 N_DEREF（对象 int/char/ptr/hir_lint_t、非 volatile，源指针 hir_expr_tree）与 N_INDEX（同类型 + hir_index_addr_ok），hir_incdec_lv_ok 末条 return 改调它（返回序号守恒）；降低侧语句位置（hir_tree_lower 的 N_PREINC/N_POSTINC）与值位置（hr_lower）的 N_DEREF 左值包 H_BIN sub=-2 rwcopy（ty=ptr(对象类型)，镜像 addr_of(N_DEREF)）；hr_emit_incdec_val 补 H_INDEX 与 rwcopy 地址分支（load_mem/ADDI/store_mem，前置再 bitint/bool 归一，后置返旧值）；H_S_EVAL 分支条件收 H_INDEX 与 H_BIN sub=-2。红锁 14769ca（tests/hir_incdec_mem.py：13 格 = 解引用后置/前置语句与值位置、-- 两次、下标语句/值位置、char 解引用、指针-指针对象缩放 (*pp)++、指针下标 char、变量下标、普通变量对照；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN；HEAD 79 PASS / 12 FAIL（B 段 1/13）→ 落地 91 / 0；--red 三组六变异 9 / 0：准入收回 ×3 / H_INDEX 地址分支删除 ×1 / H_S_EVAL 退化与指针对象步长 ×2）。tools/hir_fallback_survey.py ANCHOR 一条更新（hir_incdec_lv_ok#12）；tests/hir_survey_tool.py MIN_FALLBACK 170→160（小扫掠面 1,323 / 181 / 29，IR 1,142；全片软放行一轮 21）；run_all_tests 登记 hir_incdec_mem.py（随红锁笔）。",
- "commit": "本笔（实现笔，本地提交）；红锁在 14769ca",
- "src_sha256_16": "928bf2839151c7e9",
- "lines": 21204,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 18649494,
- "heap_note": "本笔实测 18,649,494 = 37.1%（自举 21,204 行 / 1,158,697 字节；较 S12 的 18,614,043 +35,451 tryte：净增 47 行）。解析完成点 16,356,942（32.5%）。验真：tests/hir_incdec_mem.py 91 / 0、--red 9 / 0；探针 --check 2,295 函数 / IR 2,030（88.5%）/ 回退 265 / 不一致 0（既有函数 +21、+1 新助手自己走 IR；反向丢失 0、新翻转 0 字节不同、既有白名单 1 处）；hir_dual 1,141 / 0；hir_fallback 439 / 0；hir_member_chain 84 / 0；hir_void_cast 105 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；hir_call_misc 96 / 0；hir_char_cast 106 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（34 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（184 秒）；L3 固定点 PASS（344 秒，电池 29 / 0 ×2）。",
- "full_gate": {
-  "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
- },
- "push": {
-  "remote_sha": "（待回填）"
- },
- "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
-},
- {
- "batch": "W2.2-S14（2026-12-22）：无原型（隐式声明）调用与未知返回类型缺省 int——C 前端 IR 路径放行。诊断（S13 后剩余 265 个回退函数里 OTHER 类最大两块之一）：`call_ret_adt(n)` 在无原型/无定义的隐式声明调用或直接 syscall 名上返回 NULL，旧路径 `eval_call` 对返回类型不做限制（按字标量/缺省 int 发射：sret=0、无 FCVT）；HIR 的 `hir_call_fast_ok` 第 10 个 return（现 #9）`if(!rt||...) return 0` 把整类调用拒掉，第 11 个 return（现 #10）又要求 `pa` 非空（隐式声明没有形参表）；非 syscall 未知被调方在 #8 被 `!is_known_fn` 拒收（旧路径 C89 隐式声明落原型登记名/隐式声明分支直发 JAL 符号，跨单元由链接期解析）；`hr_lower N_CALL` 把 NULL 返回交给 `type_func` 会造出 fty=NULL 的调用节点。真变体实测 +22（IR 2,030 → 2,052 = 89.4%；回退 265 → 243；cc/*.c +17、tests/corpus +4、cpp/c/*.c +1，matrix +0；新翻转 0 字节不同，既有白名单 1；OTHER 93 → 73、UNKNOWN 4 → 0）。实现（cc/cc.c 21,207 行 / 1,159,114 字节；sha16 f14f5b0dfe7c3c2b；+10/−7 = 净增 3 行）：hir_call_fast_ok 未知返回类型允许 NULL（只对非空类型做字标量/void/聚合校验），无形参类型（pa=NULL）不再在准入拒收（实参形态由后续数值/变量/表达式分支逐条判定），未知非 syscall 被调方不再在 #8 拒收（旧路径 C89 符号直发 JAL 同口径）；hr_lower N_CALL 在 call_ret_adt 为空时补 type_basic(CX.types,TY_INT)（缺省 int 返回类型，节点类型良型）。红锁 daf427b（tests/hir_implicit_call.py：16 格 = 跨 TU 隐式声明 11（常量/局部变量/表达式/char 二元/除法/4 实参/char 实参/指针实参/9 实参/条件/嵌套调用）+ syscall 无原型 4（write 字面量/局部字符数组/语句丢弃/与隐式调用混算）+ 已知原型对照 1；宿主 clang（-Wno-error=implicit-function-declaration）/ 模式 0 / IR 三列退出码 + 两轨 .trvo 逐字节 + HIRFN；HEAD 97 PASS / 15 FAIL（B 段 1/16）→ 落地 112 / 0；--red 两组四变异 6 / 0：准入收回 ×3（B）/ 降低缺省类型改 unsigned 致 DIVU 字节差 ×1（A））。tools/hir_fallback_survey.py 登记表序号顺移（hir_call_fast_ok 返回序号 #9..#16 → #8..#15；EXTRA/SITE/TARRAY/ANCHOR/RELAX_SLICES S8/S10 同步）；tests/hir_survey_tool.py MIN_FALLBACK 160→140、MIN_SITES 25→23（小扫掠面 1,323 / 161 / 27，IR 1,162；全片软放行一轮 21）；run_all_tests 登记 hir_implicit_call.py（随红锁笔）。",
- "commit": "本笔（实现笔，本地提交）；红锁在 daf427b",
- "src_sha256_16": "f14f5b0dfe7c3c2b",
- "lines": 21207,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 18650322,
- "heap_note": "本笔实测 18,650,322 = 37.1%（自举 21,207 行 / 1,159,114 字节；较 S13 的 18,649,494 +828 tryte：净增 3 行）。解析完成点 16,357,770（32.5%）。验真：tests/hir_implicit_call.py 112 / 0、--red 6 / 0；探针 --check 2,295 函数 / IR 2,052（89.4%）/ 回退 243 / 不一致 0（既有函数 +22、反向丢失 0、新翻转 0 字节不同、既有白名单 1 处；OTHER 93 → 73、UNKNOWN 4 → 0）；hir_dual 1,141 / 0；hir_fallback 439 / 0；hir_member_chain 84 / 0；hir_void_cast 105 / 0；hir_incdec_mem 91 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；hir_call_misc 96 / 0；hir_char_cast 106 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（31 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（170 秒）；L3 固定点 PASS（345 秒，电池 29 / 0 ×2）。",
- "full_gate": {
-  "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
- },
- "push": {
-  "remote_sha": "（待回填）"
- },
- "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
- },
- {
- "batch": "W2.2-S15（2026-12-22）：静态局部变量（hoist 全局区存储）——C 前端 IR 路径放行。诊断（S14 后剩余 243 个回退函数，STATIC 类 42 个主卡 hir_decl_stmt_ok#2）：旧路径解析后即 hoist_static_walk 把函数内 static 局部提升为唯一 __static_<fn>_<seq> 全局（初值归 Global，dinit 置空；读写 load_glob/store_glob、取址 addr_of 的 ADDI symbol）；HIR 的 hir_decl_stmt_ok#2 因 v->is_static 拒收，hir_expr_tree N_VAR/N_INDEX/N_ADDR、hir_assign_stmt_ok、hr_index_addr、hr_lower 也按局部槽 H_LOCAL/H_FRAME 处理。真变体实测 +23（IR 2,052 → 2,075 = 90.4%；回退 243 → 220；cc/*.c +18（cc/cc.c 17 + cc/bin.c 1）、tests/matrix +5，corpus/cpp +0；新翻转 0 字节不同、既有白名单 1；STATIC 类 42 → 14、OTHER 73 → 61）；初版把 static struct/union 局部也放行（24 翻转），tests/hir_fallback.py 立即抓出静态 struct helper 走 IR 后经 H_FRAME 错编——改为拒绝 static 聚合体（struct_of(v->adt)），并加 tests/hir_dual.py local_static_struct_fallback 回退钉；最终 +23（sh_uchar_member 留回退）。实现（cc/cc.c 21,254 行 / 1,161,454 字节；sha16 23b34a79645ed8f4；+68/−21 净增 47 行）：hir_decl_stmt_ok 的 static 声明检查（须 v->g、hoist 后 ini 为空、非 struct/union）并跳过；hir_expr_tree N_VAR 静态标量/数组退化按全局区放行、N_ADDR/N_INDEX 静态局部放行；hir_assign_stmt_ok 静态左值并入全局 store_glob 分支；hir_index_addr_ok 静态数组基址放行；hr_index_addr / hir_lvalue_addr / hr_lower N_VAR·N_ADDR 把 static 局部降到 H_SYM（标量 H_LOAD(H_SYM)、数组退化 H_SYM ptr(元素)）。红锁 caef970（tests/hir_static_local.py：14 格 = static 标量 6（初值/零初值/写入/负初值写入/取址/指针静态）+ 静态数组 7（int/char/unsigned char/字符串指针表/字符串指针/循环累加/两个声明）+ 普通局部对照 1；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN；HEAD 85 PASS / 13 FAIL（B 段 1/14）→ 落地 98 / 0；--red 两组五变异 7 / 0：准入收回 ×3（B）/ 静态标量返址与数组基址用局部名 ×2（A））。同笔：tests/hir_dual.py array_decay_static_fallback 改判启用 array_decay_static + 新增 local_static_struct_fallback（1,144 / 0）；tools/hir_fallback_survey.py ANCHOR 六条更新（assign_stmt_ok#34、decl_stmt_ok#2、expr_tree#14/#15/#21/#39）；tests/hir_survey_tool.py MIN_FALLBACK 140→135、MIN_SITES 23→21（小扫掠面 1,323 / 155 / 25，IR 1,168；全片软放行一轮 21）；run_all_tests 登记 hir_static_local.py（随红锁笔）。",
- "commit": "本笔（实现笔，本地提交）；红锁在 caef970",
- "src_sha256_16": "23b34a79645ed8f4",
- "lines": 21254,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 18654984,
- "heap_note": "本笔实测 18,654,984 = 37.1%（自举 21,254 行 / 1,161,454 字节；较 S14 的 18,650,322 +4,662 tryte：净增 47 行）。解析完成点 16,362,432（32.6%）。验真：tests/hir_static_local.py 98 / 0、--red 7 / 0；探针 --check 2,295 函数 / IR 2,075（90.4%）/ 回退 220 / 不一致 0（既有函数 +23、反向丢失 0、新翻转 0 字节不同、既有白名单 1 处；STATIC 42 → 14、OTHER 73 → 61）；hir_implicit_call 112 / 0；hir_dual 1,144 / 0；hir_fallback 439 / 0；hir_member_chain 84 / 0；hir_void_cast 105 / 0；hir_incdec_mem 91 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；hir_call_misc 96 / 0；hir_char_cast 106 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（32 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（170 秒）；L3 固定点 PASS（346 秒，电池 29 / 0 ×2）。",
- "full_gate": {
-  "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
- },
- "push": {
-  "remote_sha": "（待回填）"
- },
- "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
- },
- {
- "batch": "W2.2-S16（2026-12-22）：聚合体数组元素与聚合体左值赋值——C 前端 IR 路径放行。诊断（S15 后剩余 220 个回退，OTHER 61 里聚合体数组/赋值两块 23+22）：局部/全局数组实参基类型检查（hir_call_fast_ok#13）与 hir_expr_tree N_VAR 数组退化只收 hir_arr_val_ok（字标量/数组），元素为 struct/union 的数组名退化（get(a)，形参 struct S *）被拒；hir_assign_stmt_ok#22 下标左值与 #2 成员左值只收 hir_scalar_word，a[i]=s / o.in=s 被拒；降低侧 hir_expr_chain_lower 聚合体整块拷贝目标只接 N_VAR/N_DEREF（H_S_COPY），N_INDEX/N_MEMBER 聚合体目标无地址节点。真变体实测 +25（IR 2,075 → 2,100 = 91.5%；回退 220 → 195；cc/*.c +10、tests/corpus +8、tests/matrix +1、cpp/c/*.c +6；新翻转 0 字节不同、既有白名单 1；OTHER 61 → 9、AGGINIT 68 → 82（后续初始化阻塞上浮））。实现（cc/cc.c 21,261 行 / 1,162,313 字节；sha16 459c8c80847bee6a；+20/−13 净增 7 行）：数组退化基类型收 struct/union（hir_call_fast_ok 局部/全局数组实参分支、hir_expr_tree N_VAR 静态/非静态数组表达式）；hir_assign_stmt_ok 的 N_MEMBER/N_INDEX 左值类型收聚合体并转 hir_agg_copy_rhs_ok（局部聚合右值/返回聚合调用）；hir_expr_chain_lower 聚合体赋值目标补 N_INDEX/N_MEMBER（hir_lvalue_addr 得到 H_INDEX/H_MEMBER 地址，沿用 H_S_COPY/copy_words）。红锁 b02c6ab（tests/hir_agg_array.py：11 格 = 聚合体数组实参 4（局部/全局 struct 数组、union 数组、数组退化赋给指针）+ 下标赋值 3（局部 struct 右值/聚合调用右值/指针下标）+ 成员赋值 3（dot/arrow/聚合调用右值）+ 普通标量数组对照 1；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN；HEAD 67 PASS / 10 FAIL（B 段 1/11）→ 落地 77 / 0；--red 两组七变异 9 / 0：准入收回 ×5（B）/ 拷贝尺寸减半、成员偏移丢基址错取 ×2（A））。tools/hir_fallback_survey.py ANCHOR 四条更新（assign_stmt_ok#2/#22、call_fast_ok#13、expr_tree#14）；tests/hir_survey_tool.py MIN_FALLBACK 135→115、MIN_SITES 21→19（小扫掠面 1,323 / 137 / 22，IR 1,186；全片软放行一轮 27）；run_all_tests 登记 hir_agg_array.py（随红锁笔）。",
- "commit": "本笔（实现笔，本地提交）；红锁在 b02c6ab",
- "src_sha256_16": "459c8c80847bee6a",
- "lines": 21261,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 18638091,
- "heap_note": "本笔实测 18,638,091 = 37.1%（自举 21,261 行 / 1,162,313 字节；较 S15 的 18,654,984 −16,893 tryte：净增 7 行，堆形状台阶噪声）。解析完成点 16,364,151（32.6%）。验真：tests/hir_agg_array.py 77 / 0、--red 9 / 0；探针 --check 2,295 函数 / IR 2,100（91.5%）/ 回退 195 / 不一致 0（既有函数 +25、反向丢失 0、新翻转 0 字节不同、既有白名单 1 处；OTHER 61 → 9、AGGINIT 68 → 82）；hir_implicit_call 112 / 0；hir_static_local 98 / 0；hir_dual 1,144 / 0；hir_fallback 439 / 0；hir_member_chain 84 / 0；hir_void_cast 105 / 0；hir_incdec_mem 91 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；hir_call_misc 96 / 0；hir_char_cast 106 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（33 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（171 秒）；L3 固定点 PASS（346 秒，电池 29 / 0 ×2）。",
- "full_gate": {
-  "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
- },
- "push": {
-  "remote_sha": "（待回填）"
- },
- "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
- },
- {
- "batch": "W2.2-S17（2026-12-22）：本地数组/聚合体初始化引擎（AGGINIT/ARRDECL 主块）——C 前端 IR 路径放行。诊断（S16 后剩余 195：AGGINIT 82 + ARRDECL 66 同源初始化块）：`hir_decl_stmt_ok` 对带初值本地数组/聚合体花括号声明拒收（`hir_decl_stmt_ok#9` 数组初值 / `#8` INITLIST）；legacy `gen_stmt N_DECL` 的 N_INITLIST 先按 byte 逐 byte 清零整对象，再由 `init_list_expand`/`gen_init_at` 逐步写叶子；char 数组字符串逐字符 LB/SB + 尾零；HIR 无对应 lowering/emission 序列。真变体 + 实测终值：既有函数 +92（tests/matrix +41、cc/*.c +34、cpp/c/*.c +10、tests/corpus +7）；新增 4 个助手函数（hr_init_add/hr_init_dummy0 走 IR，hir_init_list_ok/hr_init_build 回退）→ 函数 2,295 → 2,299，IR 2,100 → 2,194 = 95.4%，回退 195 → 105；2,194 个 IR 函数两轨按函数逐字节全同（既有白名单 decl_container_init 差也随 `H_CONST sub=-1` sizeof 折叠乘法补 legacy mul_const_into 削减而清除，白名单清空）；裁决不一致 0。实现（cc/cc.c 21,444 行 / 1,170,036 字节 / sha16 a8ba759f5e8f1bcf；cc/hir.h +4 行注释；+185/−2 净增 183 行）：hir_init_list_ok 准入校验（展开逐步拒浮点/复数与受限聚合整值）；hir_decl_stmt_ok 放行非 volatile spilled N_INITLIST 与 char 数组 N_STR；hir_tree_lower N_DECL 用 hr_init_build 镜像 gen_stmt N_DECL / gen_init_at；私有 H_S_STORE sub=2 标量帧偏移存 / sub=3 整对象逐 byte 零填 / sub=4 char 数组字符串逐字符拷入 / sub=5 聚合体整块拷贝；hr_emit_store_stmt 按 legacy TDN/寄存器序发射（sub=2/5 用 INIT_TDN_BASE，sub=4 逐字符 tacq）；H_CONST sub=-1 作乘数时允许对 sizeof 折叠常量走 mul_const_into；cc/hir.h 私有编码表补 sub=2..5。红锁 cded05d（tests/hir_local_init.py：14 格 = char 数组字符串 / char 数组列表 / int 列表 / 指定器零填 / 表达式元素 / 结构体位置 / 嵌套结构体 / union / 结构体内 char 数组 / 字符串指针数组 / 二维数组 / 循环累加 / 结构体整体源 + 普通标量对照 1；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN；HEAD 85 PASS / 13 FAIL（B 段 1/14）→ 落地 98 / 0；--red 两组五变异 7 / 0：准入收回 ×2（B）/ sub2 丢值、sub4 串长置 0、sub5 拷贝长置 0 ×3（A））。同笔：hir_dual agg_array_decl / agg_init_decl 改判启用（1,144 / 0）；tests/golden/hir-dualtrack-whitelist.yaml 清空（HIR-DUAL-01 decl_container_init XPASS 撤销）；hir_general_c 231 / 0；tools/hir_fallback_survey.py ANCHOR 重生成（decl_stmt_ok#9 等）；hir_survey_tool MIN_FALLBACK 115→65、MIN_SITES 19→18、MIN_RELAX_FLIP 15→0（旧片全落地，余类未列 RELAX_SLICES；小面 1,323 / 77 / 23，IR 1,246，软放行 0；F/⑦ 空集逻辑放宽）；run_all_tests 登记 hir_local_init.py（随红锁笔）。",
- "commit": "c283d0a（实现）；红锁 cded05d；W4.1 堆修 3789331；推送 3789331",
- "src_sha256_16": "a8ba759f5e8f1bcf",
- "lines": 21444,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 18777834,
- "heap_note": "本笔实测 18,777,834 = 37.4%（自举 21,444 行 / 1,170,036 字节；较 S16 的 18,638,091 +139,743 tryte；净增 183 行，低于 42% 预期）。解析完成点 16,380,018（32.6%）。验真：tests/hir_local_init.py 98 / 0、--red 7 / 0；探针 --check 2,299 函数 / IR 2,194（95.4%）/ 回退 105 / 不一致 0（既有函数 +92、+4 新助手 2 IR/2 回退、反向丢失 0、2,194 个 IR 函数两轨全同）；hir_survey_tool 20 / 0、--red 32 / 0；hir_dual 1,144 / 0；hir_fallback 439 / 0；hir_general_c 231 / 0；hir_implicit_call 112 / 0；hir_static_local 98 / 0；hir_agg_array 77 / 0；hir_member_chain 84 / 0；hir_void_cast 105 / 0；hir_incdec_mem 91 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1）；cpp_mode0_golden 793 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；hir_call_misc 96 / 0；hir_char_cast 106 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（31 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（173 秒）；L3 固定点 PASS（375 秒，电池 29 / 0 ×2）。",
- "full_gate": {
-  "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
- },
-  "push": {
-  "remote_sha": "3789331",
-  "time": "2026-12-22 07:46:48 +0800",
-  "scope": "S17（cded05d..c283d0a）+ W4.1 堆修（3789331）；dde03ac..3789331 origin/cpp-frontend"
- },
- "decision": "用户 2026-12-22 裁决：先完成 S17 并更新审核页口径，然后 W2.3 默认开闸（保留 TRV_HIR_EXPR=0 逃生舱）；W4.1 已破墙；W2.3 后 W2.4；并行 W4.2/W4.3/W3 卡点材料；W2.3 后继续 W2.2 剩余 105（FLOAT 22 走 RFC-M4-0x / STATIC 14 / STMT 9 / COMPLIT 8 / VOLATILE 4 / VARARG 5 / INCDEC 1 / mul-lit-chain 9 重新评估）。"
- },
- {
- "batch": "W2.2-S17 堆修 / W4.1 判据 E 复位（2026-12-22）：S17 后全量门禁暴露 w41_streaming_memory 15/1（降低后增长 2,397,816 > 3^13 = 1,594,323；峰值 37.36% 仍 ≤ 45%）。heap_phase_probe 定位：装配期 lh_build 两次 294,912 分配未进洞合计 +589,860、prog/标签细块遇到 6,534 小洞、标签名每轮 strdup 双份存活；根因是 S10.5 给 cpp/c/port/string.h 加 strdup 原型触发的堆台阶使降低点空闲洞由 8.96M 变为 5.48M，不是 S17 IR 变更。修复（cc/cc.c 21,462 行 / 1,170,963 字节 / sha16 9d8049256bf97dfb；+18 行）：① add_label 借用 atom_name(atom_intern(n))，不再每轮 strdup/free 标签名（atom 字符串活到 cg_out_release）；② LHash 改 3^5=243 槽细块（int **blk/nblk/cap；LHP 访问宏），lh_build 逐块分配清零，lh_get/lh_put 走 LHP；③ 布局定点后、pg_alloc 前归还 PL_H 分块与 CG.ATOM_H（编码轮不再 atom_intern；PLABS 位置与 LABS 逐项相等）。实测 brk：base=16,777,216 lowered=33,159,223 compiled=34,368,490；降低后增长 1,209,267 ≤ 1,594,323（2.41 点），峰值 17,591,274 / 50,266,112 = 35.00% ≤ 45%；W4.1 行为锁 16/0（原 15/1）；cc_relax_fixpoint 80/0、cc_trampo 15/0、trvo_e2e 36/0。",
- "commit": "3789331",
- "src_sha256_16": "9d8049256bf97dfb",
- "lines": 21462,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 17591274,
- "heap_note": "本笔实测 17,591,274 = 35.00%（自举 21,462 行 / 1,170,963 字节；较 S17 的 18,777,834 −1,186,569 tryte；W4.1 行为锁三探针插桩自编译：base=16,777,216 lowered=33,159,223 compiled=34,368,490，降低后增长 1,209,267 ≤ 3^13=1,594,323；峰值 35.00% ≤ 45%）。W4.1 行为锁 16 / 0；cc_relax_fixpoint 80 / 0；cc_trampo 15 / 0；trvo_e2e 36 / 0。",
- "full_gate": {
-  "when": "pre-push（隔离 worktree）",
-  "suites": 271,
-  "pass": 271,
-  "fail": 0,
-  "xfail": 0,
-  "xpass": 0,
-  "timeout": 0,
-  "miss": 0,
-  "seconds": 789.0,
-  "log": "tmp/push-full-s17fix-20261222-073323.log",
-  "note": "隔离 worktree push_s17fix 全量 pre-push 门禁通过；worktree 内日志 tmp/push-full-20261222-073326.log；远端 dde03ac..3789331"
- },
-  "push": {
-  "remote_sha": "3789331",
-  "time": "2026-12-22 07:46:48 +0800",
-  "scope": "W4.1 判据 E 堆修 + S17 推送（dde03ac..3789331；origin/cpp-frontend）"
- },
- "decision": "用户 2026-12-22 裁决：先完成 S17 并更新审核页口径，然后推进 W2.3 默认开闸（保留 TRV_HIR_EXPR=0 逃生舱）；W4.1 已破墙；W2.3 后 W2.4；并行 W4.2/W4.3/W3 卡点材料；W2.3 后继续 W2.2 剩余 105。本笔为 S17 推送前全量门禁的 W4.1 判据 E 复位（不改判据阈值，修堆）。"
- },
- {
- "batch": "W2.3 默认开闸（2026-12-22）：C 前端 IR 路径从 opt-in 改为默认 on，TRV_HIR_EXPR=0 保留显式逃生舱（旧 eval 路径）。改动（cc/cc.c 21,501 行 / 1,173,094 字节 / sha16 b984d2260397f650）：① gen_func 的 hbase 从 hx&&hx[0]=='1' 改为 !(hx && !strcmp(hx,\"0\"))——未设/空串/1 走 IR，仅显式 \"0\" 走旧路（DEF-HIR-SWITCH-01 的真 mode 0 保持）；② 修默认开闸暴露的长块 H_S_SEQ 左深链栈溢出：hir_tree_lower 的 N_BLOCK 与 N_DECL 改为 24 槽二进制合并平衡 H_S_SEQ（发射/校验递归深度 O(log n)，200k 语句 far 源不再崩，发射顺序不变）；③ tests/_build_cache.py 新增 compile_env_key（默认/显式 1 同键、0 另键）并纳入 ensure_trvo 内容键（跨 TRV_HIR_EXPR 模式不复用 .trvo 缓存）；④ tools/hir_fallback_survey.py HBASE_OLD/NEW 锚随默认开闸更新。红锁 tests/hir_default_gate.py（2bc5377）：13 格 = 默认模式 HIRSTATS ir>0/HIRFN f=1/无 HIRFB、=0 逃生舱 ir=0、=1 与默认逐字节相同、回退形态双轨一致且无 HIRFB、坏输入拒绝一致、VM exit=8、compile_env_key 三态区分；HEAD 上 10/3（默认未走 IR、VM 预期、缓存 key 缺失）→ 落地 13/0。首版默认开闸全量门禁暴露 7 套红（VMT/VLA 2 套、varargs 实参个数诊断、__tint2 cast 截断、串叶子诊断、声明符/形状预言机）：VMT 函数整函数回退旧路径（SYM.VMT fn==f）；call_arity_bad_fast 镜像 call_arity_check 拒绝并回退诊断；hir_expr_tree 对 __tint2 目标强转回退；hir_decl_stmt_ok/hir_init_list_ok 对非法串叶子回退；tools 锚同步。修后 7 套全绿：vla_dual 18/0、cc_vmt_param 36/0、cc_varargs 16/0、cc_e2e 通过、cc_trvo_param 26/0、cc_declarator 208/0、cc_shape_oracle 24/0；hir_general_c 231/0（2,300 函数 / IR 2,195 = 95.4% / HIRFB 0）；hir_dual 1,144/0；hir_fallback 439/0；hir_survey_tool 20/0；hir_default_gate 13/0；cc_trampo 15/0；trvo_e2e 36/0；selfhost_heap 17/0 峰值 17,654,850 = 35.1%（解析点 16,570,584 = 33.0%）；首版（6163443）另测 L3 固定点 PASS（stage2≡stage1，电池 29/0 ×2）与 w41_streaming_memory 16/0（growth 998,739）；最终源码（e4fa42c）全量门禁 272/272 PASS（821.6s；外日志 tmp/push-full-w23b-20261222-083957.log，worktree 内日志 tmp/push-full-20261222-084003.log）：含 selfhost_heap 17/0（峰值 17,654,850）、w41_streaming_memory 16/0、L3 stage2 固定点 PASS。",
- "commit": "e4fa42c（实现）；红锁 2bc5377；推送 e4fa42c",
- "src_sha256_16": "b984d2260397f650",
- "lines": 21501,
- "ratchet": {
-  "ty_decl": 15,
-  "bridge": 0,
-  "ty_helper": 8,
-  "ty_strcmp": 0,
-  "ty_strchr": 15
- },
- "heap_peak_tryte": 17654850,
- "heap_note": "本笔实测 17,654,850 = 35.1%（自举 21,501 行 / 1,173,094 字节；解析完成点 16,570,584 = 33.0%）。默认开闸口径 selfhost_heap 17/0（base=16,777,216 parsed=33,347,800 compiled=34,432,066）。修复默认开闸 7 类兼容缺口后重测；首版 6163443 时另测 w41_streaming_memory 16/0（growth 998,739 ≤ 3^13，峰值 34.95%）与 L3 固定点 PASS（stage1==stage2，电池 29/0 ×2）；最终源码全量门禁 272/272 PASS（821.6s）：selfhost_heap 17/0 峰值 17,654,850；w41_streaming_memory 16/0；L3 stage2 固定点 PASS。",
- "full_gate": {
-  "when": "pre-push（隔离 worktree）",
-  "suites": 272,
-  "pass": 272,
-  "fail": 0,
-  "xfail": 0,
-  "xpass": 0,
-  "timeout": 0,
-  "miss": 0,
-  "seconds": 821.6,
-  "log": "tmp/push-full-w23b-20261222-083957.log",
-  "note": "隔离 worktree push_w23b 全量 pre-push 门禁通过；worktree 内日志 tmp/push-full-20261222-084003.log；远端 3865748..e4fa42c"
- },
- "push": {
-  "remote_sha": "e4fa42c",
-  "time": "2026-12-22 08:53:53 +0800",
-  "scope": "W2.3 默认开闸 + 7 类兼容回退；3865748..e4fa42c origin/cpp-frontend"
- },
- "decision": "用户 2026-12-22 裁决：S17 完成后推进 W2.3 默认开闸（默认 on，保留 TRV_HIR_EXPR=0 逃生舱）；全量 C 246+ 套 0 FAIL + cc.c S0→S3 固定点 + 堆实测 + 账本/文档/推送；W2.3 后 W2.4；并行 W4.2/W4.3/W3 卡点材料；W2.3 后继续 W2.2 剩余 105。"
- },
+  },
   {
-  "batch": "W2.4 M3 尾账批（2026-12-22）：F4/F5 + G-M3-1 + ③a/③b/③c + TRVO 局部标签（转发 _X/用户 goto 标签）修复",
-  "commit": "162477f（当前修复）；前序 4c7e45b / 7748a06 / b82b308 / d9050cd / a919c89 / b9e4c92",
-  "src_sha256_16": "c0ab6df37d14e97e",
-  "lines": 21625,
-  "ratchet": {
-   "ty_decl": 15,
-   "bridge": 0,
-   "ty_helper": 8,
-   "ty_strcmp": 0,
-   "ty_strchr": 15
+   "batch": "W2.2-S8（2026-12-21 用户裁决：S8 = 数组型成员 / 二维下标；局部数组初始化 ARRDECL 与聚合体花括号初始化后置、不属本片）：C 前端 IR 路径放行值语境的数组型表达式与二维下标。准入+降低（cc/cc.c +43/−14 行 → 20,741 行；sha16 ad3e3590621dcc22）：新助手 hir_arr_val_ok（字标量，或元素本身是数组且 type_base 非空）；hir_call_fast_ok 的局部/全局数组实参元素与 hir_expr_tree 的 N_VAR 局部数组退化 / N_DEREF / N_INDEX 元素 / N_INDEX 局部·全局数组基址 / N_MEMBER 字段类型都改用它（站点 call#14 与 expr_tree #14/#33/#35/#39/#42/#51；返回序号守恒、探针站点不漂移）；取址判据 hir_index_addr_ok 与 hr_index_addr 收 TY_ARRAY 元素（&a[i] 行地址 / 二维缩放）；降低侧 N_DEREF 指向数组 → H_BIN sub=-2（rwcopy 包装，镜像 addr_of 的 N_DEREF）、N_INDEX 行数组 → H_INDEX 地址 + H_CONV NONE 退化类型 ptr(元素)、N_MEMBER 数组字段 → H_MEMBER 地址 + H_CONV NONE 退化类型（发射器不动）。红锁 40a448c（tests/hir_arr_2d.py：20 格 × 宿主 clang / 模式 0 / IR 三列 + HIRFN 防真空；HEAD 上 100 PASS / 20 FAIL，B 段 0/20）。真变体实测 +93（IR 1,647 → 1,740；cc/*.c +55、cpp/c/*.c +37、tests/matrix +1；两轨按函数逐字节相同 1,739 / 不同 1 为既有白名单差 decl_container_init、新翻转 0 不同；与 5 站点软放行上限 +93 一致；含 #39/#42/全局实参分支——relax 表未列站点真变体一并实测）。同笔：tools/hir_fallback_survey.py ANCHOR 六条文本更新（hir_call_fast_ok#14、hir_expr_tree#33/#35/#42/#51）+ RELAX_SLICES 拆分（S8 = 5 站点；hir_decl_stmt_ok#9.17 移入后置的 ARRINIT 规格）；tests/hir_survey_tool.py 防真空下限按实测调低（MIN_FALLBACK 340→300、MIN_RELAX_FLIP 90→60；小扫掠面 1,322 / 985 / 337 / 40、全片软放行一轮 76）；tests/hir_fallback.py CALL_FAST 锚与 tests/hir_general_c.py HOLE 锚随文本更新；tests/run_all_tests.py 登记 hir_arr_2d.py。",
+   "commit": "本笔（实现笔，本地提交）；红锁在 40a448c",
+   "src_sha256_16": "ad3e3590621dcc22",
+   "lines": 20741,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20597787,
+   "heap_note": "本笔实测 20,597,787 = 41.0%（自举 20,741 行 / 1,137,811 字节；较 S6 的 20,550,960 +46,827 tryte：净增 29 行，没有跨台阶）。解析完成点 17,773,569（35.4%）。验真：tests/hir_arr_2d.py 落地后 120 / 0、--red 三组九变异 11 / 0；探针 --check 2,280 函数 / IR 1,741（76.4%）/ 回退 539 / 不一致 0（+1 函数 = 新助手 hir_arr_val_ok，自己走 IR 路径）；hir_dual 1,141 / 0；hir_general_c 241 / 0 + --red 6 / 0（474 秒）；hir_fallback 439 / 0；hir_arrdecay_arith 1,032 / 0；hir_survey_tool 20 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（173 秒）；L3 固定点 PASS（350 秒，电池 29 / 0 ×2）。",
+   "full_gate": {
+    "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
+   },
+   "push": {
+    "remote_sha": "（待回填）"
+   },
+   "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；局部数组初始化 / 聚合体花括号初始化后置（不进 S8）；同日第二次门禁裁决：开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
   },
-  "heap_peak_tryte": 19520730,
-  "heap_note": "全量门禁（7fdd65e，隔离 worktree push_w24b，277/277 PASS，865.9s）selfhost_heap 17/0 实测峰值 19,520,730 = 38.84%（容量 50,266,112；<60% 红线）；W4.1 16/0；L3 固定点 PASS（hermetic 默认关）。",
-  "full_gate": {
-   "when": "2026-12-22 隔离 worktree push_w24b（@7fdd65e）",
-   "suites": 277,
-   "pass": 277,
-   "fail": 0,
-   "xfail": 0,
-   "xpass": 0,
-   "timeout": 0,
-   "miss": 0,
-   "seconds": 865.9,
-   "log": "tmp/push-full-20261222-w24b.log",
-   "note": "首拍 push_w24 @7748a06 272/277（5 FAIL：TRVO 局部标签重名 4 + 账本 1）；162477f 根修 + 账本补条后复跑全绿"
-  },
-  "push": {
-   "remote_sha": "a6aeeae",
-   "time": "2026-12-22 10:49:22 +0800",
-   "scope": "2fe0435..a6aeeae origin/cpp-frontend：W2.4 尾账批（F4/F5、G-M3-1、③a/③b/③c、①a/①b/①c 锁与审计、TRVO 标签修复、KC/TSP 文档）"
-  },
-  "decision": "用户 2026-12-22 裁决：W2.4 尾账清零（F4 类型关口、F5 ABI 记账、G-M3-1 Pass 前置/后置校验、③a/③b 槽 walker 合遍、③c emitf 收口、①b/①c 发射器纯度锁）；全量失败必须根因修复，不以 ignored-return 掩盖。"
- },
   {
-  "batch": "W2.4-①b（2026-12-22）：HIR 准入/降低族 expr_type_adt 迁移到 AST 预标注",
-  "commit": "3b3d0c1 + efd6dfa + e09a60e（单写点/逗号链修正）；4c4ce7d（审计/BASE-A1 文档）",
-  "src_sha256_16": "205a00902862e206",
-  "lines": 21714,
-  "ratchet": {
-   "ty_decl": 15,
-   "bridge": 0,
-   "ty_helper": 8,
-   "ty_strcmp": 0,
-   "ty_strchr": 15
+   "batch": "W2.2-S9（2026-12-21；S7 位运算并入）：值位置复合赋值 / 赋值 + 位运算——C 前端 IR 路径放行，X1 生产者 / 门禁 / 装载器同步镜像。C 前端（cc/cc.c 21,080 行 / 1,152,437 字节；sha16 ba291b5a5f3dd0f3；+339 行）：hir_expr_tree N_BIN 白名单收 & | ^ << >>（站点 NONBIN#64）；H_BIN 表达式私有码 -5（TAND）/ -6（TOR）与既有 XOR/SHL/SHR，发射器镜像 eval_bin 的三条本征指令与常量移位 emit_shl_k / emit_shr_k；hir_assign_stmt_ok 三处复合判据改为「复合形态须有 __cmpd 槽」（&&!as->strsym；站点 COMPOUND#8/#18/#23）+ hr_compound_node / hr_compound_sub（H_BIN sub=-3/-4/-105..-112、u.slot=strsym），语句位置非变量左值复合 → H_S_EVAL(复合节点) 镜像 eval_store 地址一次通道；hir_assign_val_ok（新助手）+ hir_compound_val_ok#2 改判 → 值位置普通赋值（含链式 / 成员 / 下标 / 解引用 / 全局）→ H_BIN sub=-7，hr_emit_assign_val 镜像 eval_store 的 N_ASSIGN 目标驱动捷径（常量 / x=x±c / x=x*c / x=x±y / x=另一常驻 var）与通用存储（整浮转换 / bitint / bool 归一）；hr_emit_compound_raw 泛化到全复合算符并补 bitint 归一。X1 跟面：cpp/c/cpp_ir_expr.c 新增 ir_compound_sub、var_lv 判据（引用变量与成员不再误判为普通变量）、语句位置非变量左值复合 → EVAL(BIN 复合节点)、值位置普通赋值 → BIN -7；cpp/c/cpp_ir_gate.c g_assign_form 成员/解引用复合放行、NK_ASSIGN 普通赋值分支镜像 hir_assign_val_ok；装载器 cc.c hirl_cbin_sub、hirl_node_sub 新增 TAND/TOR/ASSIGN/XOR/SHL/SHR 与数值 -5/-6/-7/-105..-112、shape / slot / mark_frames；cc/hir.c 校验复合子码范围扩到 -105..-112；cc/hir.h 契约注释（私有码表 + H_OP_AND/OR 是逻辑短路、按位用 -5/-6）。真变体实测 +40（IR 1,741 → 1,781；cc/*.c +28、tests/corpus +6、cpp/c/*.c +6；两轨按函数逐字节相同、新翻转 0 不同，1 处既有白名单差 decl_container_init；与软放行上限 S9 +39 + S7 +1 一致）。红锁 930bdff（tests/hir_cmpnd_bitop.py：34 格 = 位运算 15 + 语句位置复合赋值 8 + 值位置赋值 11，18 个三值本征格不对宿主比对只比模式 0/IR/三值期望；HEAD A 152 PASS / 0 FAIL、B 0/34 FAIL → 落地 186 / 0；--red 三组九变异 9 / 0）。同笔测试：tests/hir_dual.py 七条复合赋值回退钉改判启用（1,141 / 0）；tests/hir_fallback.py 失败源换班到数组复合字面量 (char[]){\"x\"}（439 / 0）；tests/cpp_ir_dual.py 八条 GATE_FALLBACK 迁入正例表（2,046 / 0）；tests/cpp_ir_gate_negative.py 销「成员 / 解引用左值上的复合赋值」登记、值位置赋值例迁正例、四条旧触发源换 9 实参调用基址（110 / 0，XFAIL 1 既有 H2）；tools/hir_fallback_survey.py ANCHOR 五条更新（expr_tree#64、assign_stmt_ok#8/#18/#23、compound_val_ok#2）；tests/hir_survey_tool.py 下限 MIN_RELAX_FLIP 60→45（小扫掠面 1,322 / 1,002 / 320 / 37、全片软放行一轮 59）；tests/run_all_tests.py 登记 hir_cmpnd_bitop.py。",
+   "commit": "本笔（实现笔，本地提交）；红锁在 930bdff",
+   "src_sha256_16": "ba291b5a5f3dd0f3",
+   "lines": 21080,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20663784,
+   "heap_note": "本笔实测 20,663,784 = 41.1%（自举 21,080 行 / 1,152,437 字节；较 S8 的 20,597,787 +65,997 tryte：净增 339 行，没有跨台阶）。解析完成点 17,910,252（35.6%）。验真：tests/hir_cmpnd_bitop.py 186 / 0、--red 9 / 0；探针 --check 2,292 函数 / IR 1,790（78.1%）/ 回退 502 / 不一致 0（+12 函数 = 本片新助手，其中 9 个走 IR）；hir_dual 1,141 / 0；hir_fallback 439 / 0；cpp_ir_dual 2,046 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；hir_survey_tool 20 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock PASS；hir_selftest 4 / 0；legacy 模式 0 自编译 cc.c rc=0（30 秒）；diffid 52 / 0 + 4 / 4 + ASan 0（183 秒）；L3 固定点 PASS（351 秒，电池 29 / 0 ×2）。",
+   "full_gate": {
+    "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
+   },
+   "push": {
+    "remote_sha": "（待回填）"
+   },
+   "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
   },
-  "heap_peak_tryte": 19458837,
-  "heap_note": "全量门禁（2026-12-22 隔离 worktree push_w24c @ce3325e，278/278 PASS，917.6s）selfhost_heap 17/0 实测峰值 19,458,837 = 38.71%（容量 50,266,112；<60% 红线）；W4.1 16/0；L3 stage2 固定点 PASS（hermetic 默认关）；diffid（e09a60e）自编译输入 1,232,755 B sha256 ea7f5d4c…：解析 53 / 基线接受 52（拒绝 1）、目标对象相同 52 / 不同 0、最终链接 4/4、ASan/UBSan 0；定向 hir_type_annot_lock 4/0（--red 6/0）、hir_dual 1144/0、hir_general_c 231/0（IR 2,210/2,326=95.0%）、cpp_ir_dual 2057/0、x1_preflight 513/513、trvo_e2e 36/0、hir_survey_tool 20/0。",
-  "full_gate": {
-   "when": "2026-12-22 隔离 worktree push_w24c（@ce3325e）",
-   "suites": 278,
-   "pass": 278,
-   "fail": 0,
-   "xfail": 0,
-   "xpass": 0,
-   "timeout": 0,
-   "miss": 0,
-   "seconds": 917.6,
-   "log": "tmp/push-full-20261222-w24c.log",
-   "note": "278 套（新增 tests/hir_type_annot_lock.py）；selfhost_heap 17/0 峰值 19,458,837=38.71%、W4.1 16/0、L3 固定点 PASS；diffid e09a60e 52/52+4/4 ASan 0"
-  },
-  "push": {
-   "remote_sha": "da97449",
-   "time": "2026-12-22 11:35:51 +0800",
-   "scope": "e4f30c5..da97449 origin/cpp-frontend：W2.4-①b AST 预标注迁移 + BASE-A1 清单 + 审计/账本/RFC-M4-04 草案"
-  },
-  "decision": "用户 2026-12-22 目标：W2.4-①b 迁移剩余 AST 准入/降低族 expr_type_adt（16 函数/61 次；触碰 HIR ABI 先立 RFC）；同时并行启动 W4.2-BASE-A1 文档盘点。本批不改 HIR ABI（Node.ty 既有字段 + 预标注阶段），无需 RFC-M4-04；A1 文档已落 docs/arch/silent-miscompile-catalog.md。"
- },
   {
-  "batch": "W5-1 合并规模堆只读实测（2026-12-22）：377K token 撞 50% 硬红线",
-  "commit": "c0e7561（被测固定提交）；4396584（报告）；只读不改 cc.c",
-  "src_sha256_16": "205a00902862e206",
-  "lines": 21714,
-  "ratchet": {
-   "ty_decl": 15,
-   "bridge": 0,
-   "ty_helper": 8,
-   "ty_strcmp": 0,
-   "ty_strchr": 15
+   "batch": "W2.2-S10（2026-12-21）：调用杂项——C 前端 IR 路径放行三类调用形态，X1 生产者 / 门禁 / 装载器同步镜像 64 上限。C 前端（cc/cc.c 21,130 行 / 1,155,066 字节；sha16 582ed55d3b5b5ada；+63/−13 = 净增 50 行）：新助手 hir_fn_defined（SYM.FNS 定义名查表）+ hir_via_var_ok（已定义函数名，或局部/全局指针变量；局部非 VLA/非 static 或 static 带 g）；hir_call_fast_ok#7 同名局部/全局从一律拒改为仅在 !hir_via_var_ok 时拒；syscall_no<0 分支的 !is_known_fn 同步放行 via_var；#9 实参上限 8→64（超限回退）；#16.2 实参 N_VAR 落空后加 is_known_fn(a->s) 分支（函数名作实参函数指针退化）；hr_lower N_CALL 动态实参/形参表（nargs>8 在 HIR arena 分配，局部笔影数组 8）+ via_var 被调值节点（局部 H_LOCAL / 静态局部与全局 H_LOAD(H_SYM)）标 sub=1 走间接通道；H_CALL 发射器补 nreg=8-(sret_buf?1:0)（镜像 eval_call 的 abase）、fast 加 nargs<=nreg、慢路径 need_block 条件加 c->nargs>nreg（含 sn<0）、参数装载循环只装前 nreg 个（其余留参数块由被调方 t6+i*9 取）；顺带修掉既有 sret+8 实参 IR 窗口错编（探针 mode0=27、HEAD IR=19 → 修后 27）。X1 镜像：cpp/c/cpp_ir.h IR_MAXARGS 16→64；cpp/c/cpp_ir_gate.c 两处上限 8→64（理由「实参多于 64 个（本批实参表上限）」）；cc/cc.c 装载器 hirl_node_line H_CALL avids/args 16→64、边表 to[19]→to[67]、na 上限 16→64。真变体实测：IR 路径 1,790 → 1,841（80.3%；函数 2,292 → 2,294，+2 为两新助手且都走 IR）；既有函数翻转 +49（corpus +3、matrix +10、cc/*.c +10、cpp/c/*.c +26），反向丢失 0；两轨按函数逐字节相同 1,840 / 不同 1 为既有白名单差、新翻转 0 不同；与软放行上限 S10 +49 一致（首版原型漏了 syscall_no<0 分支的 is_known_fn 再拒，只翻 39；补同判据后到 49）。红锁 74ab0aa（tests/hir_call_misc.py：16 格 = >8 实参 9 格（9 常量/9 局部/9 含嵌套调用/12/33/9+sret/9 char/9 指针/函数指针变量 9 实参）+ 函数指针变量/函数名实参 7 格（局部初始化/局部赋值/表达式两次调用/全局变量/形参经 apply/apply2/函数名作实参且被调不调它）；HEAD A 80 PASS / 0 FAIL、B 0/16 → 落地 96 / 0；--red 三组五变异 9 / 0：准入收回 3 / 降低返回空 2 / 值变异 2（need_block 门、间接 JALR 目标））。同笔测试：tests/hir_dual.py 两条 via_var 回退钉（call_fptr_fallback、indirect_via_var_fallback）改判启用（1,141 / 0）；tests/cpp_ir_dual.py 9 实参从 GATE_FALLBACK 迁入 SYNTH 并新增 32 实参正例（2,057 / 0；实测 9 实参 45/2/30、32 实参 16/2/99）；tests/cpp_ir_gate_negative.py 新拒收理由「实参多于 64 个（本批实参表上限）」配 65 实参 extern \"C\" 原型与 64 实参构造（+this）负例、四条旧 9 实参基址触发源第 9 实参改 6 ^ 3（110 / 0，XFAIL 1 既有 H2；--red-reason 实参多于 两条款变异通过）；tests/cpp_mode0_golden.py tmpl_params_exact16 与 S9 遗留 mb_this_member_compound 从 X1_REJECT 撤出转 X1 放行钉（793 / 0）；tools/hir_fallback_survey.py ANCHOR 四条更新（call_fast_ok#7/#8/#9/#16）；tests/hir_survey_tool.py 下限按实测调低（MIN_FALLBACK 300→250、MIN_SITES 35→30、MIN_RELAX_FLIP 45→15；小扫掠面 1,323 / 279 / 34、全片软放行一轮 18）；tests/run_all_tests.py 登记 hir_call_misc.py。",
+   "commit": "本笔（实现笔，本地提交）；红锁在 74ab0aa",
+   "src_sha256_16": "582ed55d3b5b5ada",
+   "lines": 21130,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 20780991,
+   "heap_note": "本笔实测 20,780,991 = 41.3%（自举 21,130 行 / 1,155,066 字节；较 S9 的 20,663,784 +117,207 tryte：净增 50 行，没有跨台阶）。解析完成点 17,899,983（35.6%）。验真：tests/hir_call_misc.py 96 / 0、--red 9 / 0；探针 --check 2,294 函数 / IR 1,841（80.3%）/ 回退 453 / 不一致 0（+2 函数 = 两新助手且都走 IR；既有函数翻转 +49）；hir_dual 1,141 / 0；hir_fallback 439 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（33 秒）；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（185 秒）；L3 固定点 PASS（350 秒，电池 29 / 0 ×2）。",
+   "full_gate": {
+    "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
+   },
+   "push": {
+    "remote_sha": "（待回填）"
+   },
+   "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
   },
-  "heap_peak_tryte": 25564788,
-  "heap_note": "W5-1 合成合并规模输入（c0e7561 cc.c + 1,667 个整数 filler；376,983 token / 1,528,169 B）：selfhost_heap 17/0（150B steps，613s）峰值 25,564,788 = 50.86%，撞 50% 硬红线（此前 ~46% 估算作废）；正常 cc.c 基线 19,458,837 = 38.71%；root cause tok_push 4,096-token 段 93×184,320、85 次增长、15.67M。W5.1 范围收缩为 token 段内存治理；硬门 token 15.67M→≤5M、峰值≤40%。报告 docs/arch/w5-merge-wall-measurement.md；W5.1 盘点 docs/arch/w5.1-token-segment-recon.md。",
-  "census": [
-   "W5-1 只读实测（合成合并规模输入，非 cc.c 自编译常规口径；常态自编译峰值仍为 19,458,837=38.71%，不改变上一批实现结论）"
-  ],
-  "decision": "2026-12-22 用户裁决：W5-1 结果入档；W5.1 提前启动并收缩为 token 段内存治理（377K 输入 token≤5M、总峰值≤40%；过不了不启动 W5.2/W5.3）；RFC-M4-04 批准；W3.1 选 A、W3.4 选路径 B；BASE-A2/A3 暂行口径批准；G2 tokenizer 代码+tokenizer.json 入库（license 确认后），zip 不入库。"
- },
   {
-  "batch": "W2.4-①c（2026-12-22）：RFC-M4-04 符号表 SymFn + 去装载器假 AST",
-  "commit": "a943feb（RFC-M4-04 实现）；c5c2693 + 本笔（文档/裁决收口）",
-  "src_sha256_16": "5918232343d44572",
-  "lines": 21864,
-  "ratchet": {
-   "ty_decl": 15,
-   "bridge": 0,
-   "ty_helper": 8,
-   "ty_strcmp": 0,
-   "ty_strchr": 15
+   "batch": "W2.2-S10.5（2026-12-22；五片半开工前诊断的卫生 + 隐藏缺陷根修）：UNKNOWN 无原型调用卫生 + (char) 窄化三列修复，X1 镜像。诊断：cpp/c/port/string.h 缺 strdup 原型（cpp/c/port_tcc/string.h 与 cpp/rt 都有）——cc/*.c / cpp/c/*.c 的 UNKNOWN 类 108 个函数里 98 个体内直接调 strdup，被 hir_call_fast_ok#8 的 is_known_fn 拒收（无原型调用是源码卫生，不放宽 IR 判据）；补 char *strdup(const char *) 原型后探针实测 +79（IR 1,841 → 1,920 = 83.7%，UNKNOWN 108 → 4）；新翻转的 cpp/c/cpp_lexer.c::cpp_lex 暴露既有 IR 隐藏缺陷：legacy eval_cast 对目标 TY_CHAR 无条件 mod 243（即使源已是 char 系等宽窄类型或指针），HIR 对 char→char / unsigned char→char / _Bool→char 分类为 H_CONV_NONE、对指针源为 H_CONV_PTRINT，发射器透传而少 REMU 243（值在 0..242 时退出码碰巧相同、两轨字节不同）。实现：cpp/c/port/string.h 补 strdup 原型；cc/cc.c hr_lower N_CAST 取 nt=expr_type_adt(n)，目标 TY_CHAR 且 kind 为 H_CONV_NONE / H_CONV_PTRINT 时改落 H_CONV_TRUNC（发射器已有目标 char 的 mod_floor_imm(243) 分支；分类器只判表示宽、不变量；T5 只在 sub=NONE 时要求 ck=NONE 故 TRUNC 合法）；X1 镜像 cpp/c/cpp_ir_expr.c ir_conv_kind：目标 TY_CHAR 且源为整型或指针时返回 TRUNC；新增 tests/hir_char_cast.py（红锁 ba73e58：4 窄源类型 char/unsigned char/signed char/_Bool × return/局部初始化/算术 3 形态 + short/int 对照 + strdup 原型格共 15 格；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN；HEAD 上 93 PASS / 13 FAIL（12 格字节差 + strdup 格 HIRFN f=0）→ 落地 106 / 0；--red 撤 N_CAST 改判行 12 格字节红）；tests/hir_survey_tool.py MIN_FALLBACK 250→200（小扫掠面 1,323 / 227 / 34，IR 1,096；全片软放行一轮 20）；tests/run_all_tests.py 登记 hir_char_cast.py（随红锁笔）。",
+   "commit": "本笔（实现笔，本地提交）；红锁在 ba73e58",
+   "src_sha256_16": "0c96e34218d7f073",
+   "lines": 21134,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 18530955,
+   "heap_note": "本笔实测 18,530,955 = 36.9%（自举 21,134 行 / 1,155,412 字节；较 S10 的 20,780,991 降 2,250,036 tryte；本笔改动里唯一进入自举输入的改动是 cpp/c/port/string.h 的 strdup 原型，实测值如实入账）。解析完成点 16,166,034（32.2%）。验真：tests/hir_char_cast.py 106 / 0、--red 2 / 0；探针 --check 2,294 函数 / IR 1,920（83.7%）/ 回退 374 / 不一致 0（+79 翻转、新翻转 0 字节不同，既有白名单 1 处；UNKNOWN 108 → 4）；hir_dual 1,141 / 0；hir_fallback 439 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（33 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（185 秒）；L3 固定点 PASS（344 秒，电池 29 / 0 ×2）。",
+   "full_gate": {
+    "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
+   },
+   "push": {
+    "remote_sha": "（待回填）"
+   },
+   "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
   },
-  "heap_peak_tryte": 19745505,
-  "heap_note": "全量门禁（2026-12-22 隔离 worktree push_w24d @a943feb，280/280 PASS，903.0s，日志 tmp/push-full-20261222-w24d.log）；selfhost_heap 17/0 实测峰值 19,745,505 = 39.28%（容量 50,266,112；<60% 红线）；W4.1 16/0；L3 stage2 固定点 PASS（hermetic 默认关）；diffid a943feb：自编译输入 1,235,247 B sha256 b1bd3703cf9315fb…，输入 53 / 基线接受 52（拒绝 1）/ 目标对象相同 52 不同 0 / 最终链接 4/4 / ASan/UBSan 0；定向锁：hir_ast_boundary_lock 3/0（--red 6/0）、hir_backend_purity_lock、hir_type_annot_lock 4/0、hir_dual 1144/0、hir_general_c 231/0、cpp_ir_dual 2057/0、x1_preflight 513/513、cpp_ir_gate_negative 110/0 XFAIL1、selfhost_build PASS；不改 HIR ABI/HIR 1 文本/cc/hir.h。",
-  "full_gate": {
-   "when": "2026-12-22 隔离 worktree push_w24d（@a943feb）",
-   "suites": 280,
-   "pass": 280,
-   "fail": 0,
-   "xfail": 0,
-   "xpass": 0,
-   "timeout": 0,
-   "miss": 0,
-   "seconds": 903.0,
-   "log": "tmp/push-full-20261222-w24d.log",
-   "note": "280 套（新增 tests/unsafe_block_lock.py 与 tests/hir_ast_boundary_lock.py）；selfhost_heap 17/0 峰值 19,745,505=39.28%、W4.1 16/0、L3 固定点 PASS；diffid a943feb 52/52+4/4 ASan 0"
+  {
+   "batch": "W2.2-S11（2026-12-22）：MEMBER 链——点号成员基址是箭头成员 / 调用结果、union 基址与聚合体成员值；C 前端 IR 路径放行。真变体实测 +49（IR 1,920 → 1,969 = 85.8%；tests/corpus +4、tests/matrix +0、cc/*.c +36、cpp/c/*.c +9；新翻转 0 字节不同，既有白名单 1；MEMBER 类 56 → 0）。实现（cc/cc.c 21,157 行 / 1,156,795 字节；sha16 94f221b7342d61f5；+47/−24 = 净增 23 行）：hir_dot_chain_ok 泛化为箭头成员基址（指针指向 struct/union、hir_expr_tree(base)、字段存在）、返回聚合体的 N_CALL 基址（call_fast_ok）、点号基址 local/global struct/union 与 N_MEMBER 递归；hir_expr_tree N_MEMBER 点号基址收 N_MEMBER 任意箭头或 N_CALL（经 hir_dot_chain_ok）、基址类型收 TY_STRUCT/TY_UNION、字段值收 hir_arr_val_ok 或 hirl_is_rec（聚合体成员值）；hir_assign_stmt_ok / hir_assign_val_ok 点号成员基址收任意 N_MEMBER、local/global struct/union；hir_lvalue_addr 成员分支箭头基址收 struct/union、点号链收任意 N_MEMBER 与 local/global struct/union；hr_lower N_MEMBER 点号基址收任意 N_MEMBER 与 N_CALL，聚合体成员值不走 hir_load 而返回 H_MEMBER 地址节点（ty=成员聚合体类型，镜像 legacy eval_r 的 pa）；hr_emit_sret_ret 源形态加 H_MEMBER（隐藏缺陷：sret 返回聚合体成员时 legacy addr_of 拷成员字到返回缓冲，HIR 此前落标量返回路径、两轨字节不同；由 tests/hir_dual.py 的 sret_member / sret_member_dot 重新翻正后暴露，修后逐字节相同）；tests/hir_dual.py 两条旧回退钉（sret_member、sret_member_dot）改判启用（1,141 / 0）。红锁 e863259（tests/hir_member_chain.py：12 格 = arrow_dot_read/write/compound/nested、union_member、union_ptr_arrow、record_member_arg、union_record_member、call_result_member/chain + 2 对照；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN；HEAD 74 PASS / 10 FAIL（B 段 2/10）→ 落地 84 / 0；--red 三组四变异 6 / 0：准入收回 ×3 / 值变异 ×1（成员偏移 +9））。tools/hir_fallback_survey.py ANCHOR 三条更新（assign_stmt_ok#6、expr_tree#48/#51）；tests/hir_survey_tool.py 下限 MIN_FALLBACK 200→180、MIN_SITES 30→25（小扫掠面 1,323 / 209 / 30，IR 1,114；全片软放行一轮 20）；run_all_tests 登记 hir_member_chain.py（随红锁笔）。",
+   "commit": "本笔（实现笔，本地提交）；红锁在 e863259",
+   "src_sha256_16": "94f221b7342d61f5",
+   "lines": 21157,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 18594180,
+   "heap_note": "本笔实测 18,594,180 = 37.0%（自举 21,157 行 / 1,156,795 字节；较 S10.5 的 18,530,955 +63,225 tryte：净增 23 行，没有跨台阶）。解析完成点 16,353,135（32.5%）。验真：tests/hir_member_chain.py 84 / 0、--red 6 / 0；探针 --check 2,294 函数 / IR 1,969（85.8%）/ 回退 325 / 不一致 0（+49 翻转、反向丢失 0、新翻转 0 字节不同、既有白名单 1 处；MEMBER 类 56 → 0）；hir_dual 1,141 / 0；hir_fallback 439 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；hir_call_misc 96 / 0；hir_char_cast 106 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（33 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（187 秒）；L3 固定点 PASS（346 秒，电池 29 / 0 ×2）。",
+   "full_gate": {
+    "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
+   },
+   "push": {
+    "remote_sha": "（待回填）"
+   },
+   "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
   },
-  "push": {
-   "remote_sha": "39389af",
-   "time": "2026-12-22 13:15:52 +0800",
-   "scope": "7d44d45..39389af origin/cpp-frontend：W2.4-①c 实现/边界锁 + W5-1/W3/BASE 裁决文档 + 终验数据与段 50"
+  {
+   "batch": "W2.2-S12（2026-12-22）：(void) 丢弃强转——C 前端 IR 路径放行 `(void)expr` 强转。真变体实测 +39（IR 1,969 → 2,008 = 87.5%；tests/corpus +0、tests/matrix +0、cc/*.c +20、cpp/c/*.c +19；新翻转 0 字节不同，既有白名单 1；CAST 类 50 → 11，余 11 个均卡在其他类）。诊断：CAST 类 50 个回退函数里 39 个主卡 hir_expr_tree#8 的 ck=ILLEGAL——源码大量 `(void)expr;` 丢弃返回值/压告警（cc/cc.c 的 `(void)0;`、`(void)fsem(...);`、`(void)parse_type();` 等，cpp/c 同类）；legacy eval_cast 对目标 TY_VOID 走默认分支`int v=eval(n->e); return v;`（只求值不转换）；HIR 的 hir_conv_classify 对 void 目标判 ILLEGAL 回退。实现（cc/cc.c 21,157 行 / 1,156,858 字节；sha16 0754e5fae958413e；+3/−3 = 净增 0 行）：hir_expr_tree N_CAST 第一个 return 条件并入 `(to&&type_kind(to)==TY_VOID)`（返回 hir_expr_tree(n->e)，保持 return 条数守恒）；hr_lower N_CAST 末 return 改 `(nt&&type_kind(nt)==TY_VOID)?a:hir_conv(...)`（目标 void 直接返回 child 节点、不建 H_CONV，保持 return 条数守恒）。红锁 d40309c（tests/hir_void_cast.py：15 格 = `(void)0`/局部变量/调用 int 与 void/二元/赋值/解引用/下标/三目/sizeof/成员/嵌套强转/指针/循环体 14 形态 + 无强转对照；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN；HEAD 91 PASS / 14 FAIL（B 段 1/15）→ 落地 105 / 0；--red 两组两变异 4 / 0：准入收回 ×1 / 降低仍建 ILLEGAL H_CONV ×1）。tests/hir_survey_tool.py MIN_FALLBACK 180→170（小扫掠面 1,323 / 189 / 30，IR 1,134；全片软放行一轮 21）；run_all_tests 登记 hir_void_cast.py（随红锁笔）；探针 ANCHOR 无变化（--check 通过）。",
+   "commit": "本笔（实现笔，本地提交）；红锁在 d40309c",
+   "src_sha256_16": "0754e5fae958413e",
+   "lines": 21157,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 18614043,
+   "heap_note": "本笔实测 18,614,043 = 37.0%（自举 21,157 行 / 1,156,858 字节；较 S11 的 18,594,180 +19,863 tryte：净增 0 行）。解析完成点 16,353,261（32.5%）。验真：tests/hir_void_cast.py 105 / 0、--red 4 / 0；探针 --check 2,294 函数 / IR 2,008（87.5%）/ 回退 286 / 不一致 0（+39 翻转、反向丢失 0、新翻转 0 字节不同、既有白名单 1 处；CAST 类 50 → 11）；hir_dual 1,141 / 0；hir_fallback 439 / 0；hir_member_chain 84 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；hir_call_misc 96 / 0；hir_char_cast 106 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（32 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（185 秒）；L3 固定点 PASS（368 秒，电池 29 / 0 ×2）。",
+   "full_gate": {
+    "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
+   },
+   "push": {
+    "remote_sha": "（待回填）"
+   },
+   "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
   },
-  "decision": "2026-12-22 用户批准 RFC-M4-04：仅 cc/cc.c 内部统一 SYM.FNS 为 SymFn 表+访问器；hirl_endfunc 不再伪造 N_FUNC/N_BLOCK；gen_func_hir 直接吃 HirlRec；HirlRec.fnode 删除；准入/降低 30 函数/42 次+6 原型保留并逐条注释理由，hir_ast_boundary_lock 只减不增；不改 ABI 是承诺，发现需要改须另立 RFC。"
- },
- {
-  "batch": "W5.1a（2026-12-22）：token 段内存治理——按需/流式 lex（lazy lex_more + tok_at）；W5.1b 待做",
-  "commit": "fd9325a（W5.1 实现）；363556e（W4.1 探针 eager 锚定）；本笔（终验/文档收口）",
-  "src_sha256_16": "9aaa59760007124b",
-  "lines": 21880,
-  "ratchet": {
-   "ty_decl": 15,
-   "bridge": 0,
-   "ty_helper": 8,
-   "ty_strcmp": 0,
-   "ty_strchr": 15
+  {
+   "batch": "W2.2-S13（2026-12-22）：非变量左值 ++/--（解引用 / 下标）——C 前端 IR 路径放行。真变体实测 +21 既有函数（另新助手 hir_incdec_mem_ok 自身走 IR 1 个）：函数 2,294 → 2,295，IR 2,008 → 2,030（88.5%），回退 286 → 265；cc/*.c +14、cpp/c/*.c +7、corpus/matrix +0；新翻转 0 字节不同，既有白名单 1；INCDEC 类 32 → 11（余 11 卡在 STMT/AGGINIT/STATIC 等类）。诊断：INCDEC 类主卡 hir_incdec_lv_ok 末条只收 N_VAR/N_MEMBER——`(*p)++`/`(*n)++`/`p[i]++`/`++a[i]`/`(*pp)++` 等全回退；legacy eval_store 的 N_POSTINC/N_PREINC 非变量分支：ty=expr_type_adt(lv)（对象类型）、指针对象按 pointee 大小缩放、pa=addr_of(lv)（N_DEREF→rwcopy(eval(ptr))，N_INDEX→下标地址）、load_mem/ADDI/store_mem（前置再 bitint_canon_t/bool_canon_value，后置返旧值）。实现（cc/cc.c 21,204 行 / 1,158,697 字节；sha16 928bf2839151c7e9；+49/−2 净增 47 行）：新助手 hir_incdec_mem_ok 判 N_DEREF（对象 int/char/ptr/hir_lint_t、非 volatile，源指针 hir_expr_tree）与 N_INDEX（同类型 + hir_index_addr_ok），hir_incdec_lv_ok 末条 return 改调它（返回序号守恒）；降低侧语句位置（hir_tree_lower 的 N_PREINC/N_POSTINC）与值位置（hr_lower）的 N_DEREF 左值包 H_BIN sub=-2 rwcopy（ty=ptr(对象类型)，镜像 addr_of(N_DEREF)）；hr_emit_incdec_val 补 H_INDEX 与 rwcopy 地址分支（load_mem/ADDI/store_mem，前置再 bitint/bool 归一，后置返旧值）；H_S_EVAL 分支条件收 H_INDEX 与 H_BIN sub=-2。红锁 14769ca（tests/hir_incdec_mem.py：13 格 = 解引用后置/前置语句与值位置、-- 两次、下标语句/值位置、char 解引用、指针-指针对象缩放 (*pp)++、指针下标 char、变量下标、普通变量对照；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN；HEAD 79 PASS / 12 FAIL（B 段 1/13）→ 落地 91 / 0；--red 三组六变异 9 / 0：准入收回 ×3 / H_INDEX 地址分支删除 ×1 / H_S_EVAL 退化与指针对象步长 ×2）。tools/hir_fallback_survey.py ANCHOR 一条更新（hir_incdec_lv_ok#12）；tests/hir_survey_tool.py MIN_FALLBACK 170→160（小扫掠面 1,323 / 181 / 29，IR 1,142；全片软放行一轮 21）；run_all_tests 登记 hir_incdec_mem.py（随红锁笔）。",
+   "commit": "本笔（实现笔，本地提交）；红锁在 14769ca",
+   "src_sha256_16": "928bf2839151c7e9",
+   "lines": 21204,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 18649494,
+   "heap_note": "本笔实测 18,649,494 = 37.1%（自举 21,204 行 / 1,158,697 字节；较 S12 的 18,614,043 +35,451 tryte：净增 47 行）。解析完成点 16,356,942（32.5%）。验真：tests/hir_incdec_mem.py 91 / 0、--red 9 / 0；探针 --check 2,295 函数 / IR 2,030（88.5%）/ 回退 265 / 不一致 0（既有函数 +21、+1 新助手自己走 IR；反向丢失 0、新翻转 0 字节不同、既有白名单 1 处）；hir_dual 1,141 / 0；hir_fallback 439 / 0；hir_member_chain 84 / 0；hir_void_cast 105 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；hir_call_misc 96 / 0；hir_char_cast 106 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（34 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（184 秒）；L3 固定点 PASS（344 秒，电池 29 / 0 ×2）。",
+   "full_gate": {
+    "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
+   },
+   "push": {
+    "remote_sha": "（待回填）"
+   },
+   "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
   },
-  "heap_peak_tryte": 19110384,
-  "heap_note": "终验（2026-12-22 隔离 worktree push_w51b @363556e；源码 fd9325a 同 hash 9aaa59760007124b）：正常自编译 selfhost_heap 17/0 峰值 **19,110,384 = 38.02%**（容量 50,266,112；旧 39.28%）；W4.1 16/0（探针 scratch eager 锚定，首跑 fd9325a 因 lazy 降低点下移仅 E 红，适配后 16/0）、L3 stage2 固定点 PASS（hermetic 默认关）、selfhost_std_lock 217/0、w51_token_stream 8/0（--red 11/0）、全量 281/281 PASS（933.9s；首跑 fd9325a 280/281 仅 W4.1 E）；diffid fd9325a 输入 53 / 基线接受 52（拒 1）/ 目标文件相同 52 不同 0 / 链接 4/4 / ASan+UBSan 0。377K 同输入（variant377 376,983 token / 93 段，heap_phase_probe 当前编译器 fd9325a）：token 段存活峰值 **2 段 = 368,640 tryte ≤5M（PASS）**；总峰值 **23,269,869 = 46.29%（FAIL ≤40%）**（parse 19,655,262=39.10%、concat 21,201,327=42.18%、postasm 40,047,085−base 16,777,216=23,269,869=46.29%；旧 W5-1 25,564,788=50.86%，−2,294,919 tryte / −4.57 点）；postasm 相位 seg=0，余量转至记录/prog/assembly；不宣称 W5.1 完成、不启动 W5.2/W5.3，待裁决。定向：cc_multi_error 38/0、cc_float_parse 29/0、lex_escape 336/0、cc_deep 12/0、cc_ownership_lock 22/0、cc_pp 89/0、cc_topdecl 16/0、cc_honest_reject 17/0、cc_constexpr_layer 145/0、cc_static_init 53/0。",
-  "full_gate": {
-   "when": "2026-12-22 隔离 worktree push_w51b（@363556e；源码 fd9325a）",
-   "suites": 281,
-   "pass": 281,
-   "fail": 0,
-   "xfail": 0,
-   "xpass": 0,
-   "timeout": 0,
-   "miss": 0,
-   "seconds": 933.9,
-   "log": "tmp/push-full-20261222-w51b.log",
-   "note": "281 套（含新 tests/w51_token_stream.py）；selfhost_heap 17/0 峰值 19,110,384=38.02%、W4.1 16/0、L3 固定点 PASS；首跑 fd9325a 280/281（仅 W4.1 E 因 lazy 降低点下移），w41 探针适配 363556e 后全绿"
+  {
+   "batch": "W2.2-S14（2026-12-22）：无原型（隐式声明）调用与未知返回类型缺省 int——C 前端 IR 路径放行。诊断（S13 后剩余 265 个回退函数里 OTHER 类最大两块之一）：`call_ret_adt(n)` 在无原型/无定义的隐式声明调用或直接 syscall 名上返回 NULL，旧路径 `eval_call` 对返回类型不做限制（按字标量/缺省 int 发射：sret=0、无 FCVT）；HIR 的 `hir_call_fast_ok` 第 10 个 return（现 #9）`if(!rt||...) return 0` 把整类调用拒掉，第 11 个 return（现 #10）又要求 `pa` 非空（隐式声明没有形参表）；非 syscall 未知被调方在 #8 被 `!is_known_fn` 拒收（旧路径 C89 隐式声明落原型登记名/隐式声明分支直发 JAL 符号，跨单元由链接期解析）；`hr_lower N_CALL` 把 NULL 返回交给 `type_func` 会造出 fty=NULL 的调用节点。真变体实测 +22（IR 2,030 → 2,052 = 89.4%；回退 265 → 243；cc/*.c +17、tests/corpus +4、cpp/c/*.c +1，matrix +0；新翻转 0 字节不同，既有白名单 1；OTHER 93 → 73、UNKNOWN 4 → 0）。实现（cc/cc.c 21,207 行 / 1,159,114 字节；sha16 f14f5b0dfe7c3c2b；+10/−7 = 净增 3 行）：hir_call_fast_ok 未知返回类型允许 NULL（只对非空类型做字标量/void/聚合校验），无形参类型（pa=NULL）不再在准入拒收（实参形态由后续数值/变量/表达式分支逐条判定），未知非 syscall 被调方不再在 #8 拒收（旧路径 C89 符号直发 JAL 同口径）；hr_lower N_CALL 在 call_ret_adt 为空时补 type_basic(CX.types,TY_INT)（缺省 int 返回类型，节点类型良型）。红锁 daf427b（tests/hir_implicit_call.py：16 格 = 跨 TU 隐式声明 11（常量/局部变量/表达式/char 二元/除法/4 实参/char 实参/指针实参/9 实参/条件/嵌套调用）+ syscall 无原型 4（write 字面量/局部字符数组/语句丢弃/与隐式调用混算）+ 已知原型对照 1；宿主 clang（-Wno-error=implicit-function-declaration）/ 模式 0 / IR 三列退出码 + 两轨 .trvo 逐字节 + HIRFN；HEAD 97 PASS / 15 FAIL（B 段 1/16）→ 落地 112 / 0；--red 两组四变异 6 / 0：准入收回 ×3（B）/ 降低缺省类型改 unsigned 致 DIVU 字节差 ×1（A））。tools/hir_fallback_survey.py 登记表序号顺移（hir_call_fast_ok 返回序号 #9..#16 → #8..#15；EXTRA/SITE/TARRAY/ANCHOR/RELAX_SLICES S8/S10 同步）；tests/hir_survey_tool.py MIN_FALLBACK 160→140、MIN_SITES 25→23（小扫掠面 1,323 / 161 / 27，IR 1,162；全片软放行一轮 21）；run_all_tests 登记 hir_implicit_call.py（随红锁笔）。",
+   "commit": "本笔（实现笔，本地提交）；红锁在 daf427b",
+   "src_sha256_16": "f14f5b0dfe7c3c2b",
+   "lines": 21207,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 18650322,
+   "heap_note": "本笔实测 18,650,322 = 37.1%（自举 21,207 行 / 1,159,114 字节；较 S13 的 18,649,494 +828 tryte：净增 3 行）。解析完成点 16,357,770（32.5%）。验真：tests/hir_implicit_call.py 112 / 0、--red 6 / 0；探针 --check 2,295 函数 / IR 2,052（89.4%）/ 回退 243 / 不一致 0（既有函数 +22、反向丢失 0、新翻转 0 字节不同、既有白名单 1 处；OTHER 93 → 73、UNKNOWN 4 → 0）；hir_dual 1,141 / 0；hir_fallback 439 / 0；hir_member_chain 84 / 0；hir_void_cast 105 / 0；hir_incdec_mem 91 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；hir_call_misc 96 / 0；hir_char_cast 106 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（31 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（170 秒）；L3 固定点 PASS（345 秒，电池 29 / 0 ×2）。",
+   "full_gate": {
+    "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
+   },
+   "push": {
+    "remote_sha": "（待回填）"
+   },
+   "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
   },
-  "push": {
-   "remote_sha": "c832519",
-   "time": "2026-12-22 14:41:36 +0800",
-   "scope": "7617e8b..c832519 origin/cpp-frontend：W5.1 lazy lex 实现 + W4.1 探针适配 + token/总峰值实测与段 51"
+  {
+   "batch": "W2.2-S15（2026-12-22）：静态局部变量（hoist 全局区存储）——C 前端 IR 路径放行。诊断（S14 后剩余 243 个回退函数，STATIC 类 42 个主卡 hir_decl_stmt_ok#2）：旧路径解析后即 hoist_static_walk 把函数内 static 局部提升为唯一 __static_<fn>_<seq> 全局（初值归 Global，dinit 置空；读写 load_glob/store_glob、取址 addr_of 的 ADDI symbol）；HIR 的 hir_decl_stmt_ok#2 因 v->is_static 拒收，hir_expr_tree N_VAR/N_INDEX/N_ADDR、hir_assign_stmt_ok、hr_index_addr、hr_lower 也按局部槽 H_LOCAL/H_FRAME 处理。真变体实测 +23（IR 2,052 → 2,075 = 90.4%；回退 243 → 220；cc/*.c +18（cc/cc.c 17 + cc/bin.c 1）、tests/matrix +5，corpus/cpp +0；新翻转 0 字节不同、既有白名单 1；STATIC 类 42 → 14、OTHER 73 → 61）；初版把 static struct/union 局部也放行（24 翻转），tests/hir_fallback.py 立即抓出静态 struct helper 走 IR 后经 H_FRAME 错编——改为拒绝 static 聚合体（struct_of(v->adt)），并加 tests/hir_dual.py local_static_struct_fallback 回退钉；最终 +23（sh_uchar_member 留回退）。实现（cc/cc.c 21,254 行 / 1,161,454 字节；sha16 23b34a79645ed8f4；+68/−21 净增 47 行）：hir_decl_stmt_ok 的 static 声明检查（须 v->g、hoist 后 ini 为空、非 struct/union）并跳过；hir_expr_tree N_VAR 静态标量/数组退化按全局区放行、N_ADDR/N_INDEX 静态局部放行；hir_assign_stmt_ok 静态左值并入全局 store_glob 分支；hir_index_addr_ok 静态数组基址放行；hr_index_addr / hir_lvalue_addr / hr_lower N_VAR·N_ADDR 把 static 局部降到 H_SYM（标量 H_LOAD(H_SYM)、数组退化 H_SYM ptr(元素)）。红锁 caef970（tests/hir_static_local.py：14 格 = static 标量 6（初值/零初值/写入/负初值写入/取址/指针静态）+ 静态数组 7（int/char/unsigned char/字符串指针表/字符串指针/循环累加/两个声明）+ 普通局部对照 1；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN；HEAD 85 PASS / 13 FAIL（B 段 1/14）→ 落地 98 / 0；--red 两组五变异 7 / 0：准入收回 ×3（B）/ 静态标量返址与数组基址用局部名 ×2（A））。同笔：tests/hir_dual.py array_decay_static_fallback 改判启用 array_decay_static + 新增 local_static_struct_fallback（1,144 / 0）；tools/hir_fallback_survey.py ANCHOR 六条更新（assign_stmt_ok#34、decl_stmt_ok#2、expr_tree#14/#15/#21/#39）；tests/hir_survey_tool.py MIN_FALLBACK 140→135、MIN_SITES 23→21（小扫掠面 1,323 / 155 / 25，IR 1,168；全片软放行一轮 21）；run_all_tests 登记 hir_static_local.py（随红锁笔）。",
+   "commit": "本笔（实现笔，本地提交）；红锁在 caef970",
+   "src_sha256_16": "23b34a79645ed8f4",
+   "lines": 21254,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 18654984,
+   "heap_note": "本笔实测 18,654,984 = 37.1%（自举 21,254 行 / 1,161,454 字节；较 S14 的 18,650,322 +4,662 tryte：净增 47 行）。解析完成点 16,362,432（32.6%）。验真：tests/hir_static_local.py 98 / 0、--red 7 / 0；探针 --check 2,295 函数 / IR 2,075（90.4%）/ 回退 220 / 不一致 0（既有函数 +23、反向丢失 0、新翻转 0 字节不同、既有白名单 1 处；STATIC 42 → 14、OTHER 73 → 61）；hir_implicit_call 112 / 0；hir_dual 1,144 / 0；hir_fallback 439 / 0；hir_member_chain 84 / 0；hir_void_cast 105 / 0；hir_incdec_mem 91 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；hir_call_misc 96 / 0；hir_char_cast 106 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（32 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（170 秒）；L3 固定点 PASS（346 秒，电池 29 / 0 ×2）。",
+   "full_gate": {
+    "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
+   },
+   "push": {
+    "remote_sha": "（待回填）"
+   },
+   "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
   },
-  "decision": "2026-12-22 用户分期裁决：W5.1 原硬门拆两层——token 段 ≤5M 是 W5.1a 判据（已达成：2 段=368,640 tryte，全量 281/281、diffid 52/52+4/4 ASan0）；W5.1 整体不宣称完成（原「流式/池化底座」目标未实现）；W5.1b 新批待做 = postasm 相位内存治理（CG.RECF_SLABS 334,134 条 / assemble_all prog / 标签表；当前 377K 总峰值 23,269,869=46.29%，距 48% 触发线 1.71 点、48.5% 暂停带 2.21 点、50% 红线 3.71 点）；W5.2/W5.3 阻塞于 W5.1b，先后置顺序 W5.1b→W5.2→W5.3。",
-  "stage_status": {
-   "W5.1a": "完成（token 段 2 段=368,640 tryte ≤5M；全量 281/281 PASS；diffid 52/52+4/4 ASan0）",
-   "W5.1b": "待做（postasm 相位内存治理；当前总峰值 46.29% 距 48% 触发线 1.71 点）",
-   "W5.2": "阻塞于 W5.1b",
-   "W5.3": "阻塞于 W5.2"
-  }
- },
- {
-  "batch": "W5.1b（2026-12-22）：postasm 相位内存治理——T1 PP 早释放 + T2 标签/undef/FBLOCKS/TVO 容器释放 + T3 记录 slab 回收/prog 增量",
-  "commit": "00f6c34（W5.1b-3 实现）；本笔（结果/账本收口）",
-  "src_sha256_16": "817661d9974ab45a",
-  "lines": 21913,
-  "ratchet": {
-   "ty_decl": 15,
-   "bridge": 0,
-   "ty_helper": 8,
-   "ty_strcmp": 0,
-   "ty_strchr": 15
+  {
+   "batch": "W2.2-S16（2026-12-22）：聚合体数组元素与聚合体左值赋值——C 前端 IR 路径放行。诊断（S15 后剩余 220 个回退，OTHER 61 里聚合体数组/赋值两块 23+22）：局部/全局数组实参基类型检查（hir_call_fast_ok#13）与 hir_expr_tree N_VAR 数组退化只收 hir_arr_val_ok（字标量/数组），元素为 struct/union 的数组名退化（get(a)，形参 struct S *）被拒；hir_assign_stmt_ok#22 下标左值与 #2 成员左值只收 hir_scalar_word，a[i]=s / o.in=s 被拒；降低侧 hir_expr_chain_lower 聚合体整块拷贝目标只接 N_VAR/N_DEREF（H_S_COPY），N_INDEX/N_MEMBER 聚合体目标无地址节点。真变体实测 +25（IR 2,075 → 2,100 = 91.5%；回退 220 → 195；cc/*.c +10、tests/corpus +8、tests/matrix +1、cpp/c/*.c +6；新翻转 0 字节不同、既有白名单 1；OTHER 61 → 9、AGGINIT 68 → 82（后续初始化阻塞上浮））。实现（cc/cc.c 21,261 行 / 1,162,313 字节；sha16 459c8c80847bee6a；+20/−13 净增 7 行）：数组退化基类型收 struct/union（hir_call_fast_ok 局部/全局数组实参分支、hir_expr_tree N_VAR 静态/非静态数组表达式）；hir_assign_stmt_ok 的 N_MEMBER/N_INDEX 左值类型收聚合体并转 hir_agg_copy_rhs_ok（局部聚合右值/返回聚合调用）；hir_expr_chain_lower 聚合体赋值目标补 N_INDEX/N_MEMBER（hir_lvalue_addr 得到 H_INDEX/H_MEMBER 地址，沿用 H_S_COPY/copy_words）。红锁 b02c6ab（tests/hir_agg_array.py：11 格 = 聚合体数组实参 4（局部/全局 struct 数组、union 数组、数组退化赋给指针）+ 下标赋值 3（局部 struct 右值/聚合调用右值/指针下标）+ 成员赋值 3（dot/arrow/聚合调用右值）+ 普通标量数组对照 1；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN；HEAD 67 PASS / 10 FAIL（B 段 1/11）→ 落地 77 / 0；--red 两组七变异 9 / 0：准入收回 ×5（B）/ 拷贝尺寸减半、成员偏移丢基址错取 ×2（A））。tools/hir_fallback_survey.py ANCHOR 四条更新（assign_stmt_ok#2/#22、call_fast_ok#13、expr_tree#14）；tests/hir_survey_tool.py MIN_FALLBACK 135→115、MIN_SITES 21→19（小扫掠面 1,323 / 137 / 22，IR 1,186；全片软放行一轮 27）；run_all_tests 登记 hir_agg_array.py（随红锁笔）。",
+   "commit": "本笔（实现笔，本地提交）；红锁在 b02c6ab",
+   "src_sha256_16": "459c8c80847bee6a",
+   "lines": 21261,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 18638091,
+   "heap_note": "本笔实测 18,638,091 = 37.1%（自举 21,261 行 / 1,162,313 字节；较 S15 的 18,654,984 −16,893 tryte：净增 7 行，堆形状台阶噪声）。解析完成点 16,364,151（32.6%）。验真：tests/hir_agg_array.py 77 / 0、--red 9 / 0；探针 --check 2,295 函数 / IR 2,100（91.5%）/ 回退 195 / 不一致 0（既有函数 +25、反向丢失 0、新翻转 0 字节不同、既有白名单 1 处；OTHER 61 → 9、AGGINIT 68 → 82）；hir_implicit_call 112 / 0；hir_static_local 98 / 0；hir_dual 1,144 / 0；hir_fallback 439 / 0；hir_member_chain 84 / 0；hir_void_cast 105 / 0；hir_incdec_mem 91 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1 = 既有 H2 DEF-CPP-INT-LIT-01）；cpp_mode0_golden 793 / 0；hir_survey_tool 20 / 0；hir_general_c 241 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；hir_call_misc 96 / 0；hir_char_cast 106 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（33 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（171 秒）；L3 固定点 PASS（346 秒，电池 29 / 0 ×2）。",
+   "full_gate": {
+    "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
+   },
+   "push": {
+    "remote_sha": "（待回填）"
+   },
+   "decision": "用户 2026-12-21 裁决：S5 不单独成片、标量 &arr[i] 并进 S6；每片开工先真变体实测目标值（±5）；顺序 S6 → S8 → S9 → S10；S7 位运算并入 S9；局部数组初始化 / 聚合体花括号初始化后置；开发期极简/定向、提交 --no-verify、累计攒批推送、推送不跑全量门禁（全量留里程碑）、docs 不用门禁。"
   },
-  "heap_peak_tryte": 15945453,
-  "heap_note": "W5.1b-3 实现（2026-12-22，cc/cc.c 21,913 行 / 1,194,058 B / sha16 817661d9974ab45a）：variant377 同输入（376,983 token / 1,528,169 B / 93 段，heap_phase_probe --tag w51b_final2）parse/lower 35,504,335−16,777,216=18,727,119=37.26%，concat/postasm 36,181,972−16,777,216=19,404,756=**38.60%**（旧 W5.1a 23,269,860=46.29%，−3,865,104 / −7.69 点；同口径旧值 23,269,869，差 9）≤40% PASS，余量 701,688 / 1.40 点；postasm 增量 0；输出 .trv 逐字节一致 sha256 cb57862eaa761bc0fc8eee7e4e44f8a788a55e5bc8be8f1108401d0403c9d2be，VM 73,826,926,871 步 exit=0。T1 pp_free_state 在 parse 前释放 PP 宏状态（parse −928,134）；T2 释放 LBL_SEQ/PEND_UNDEF/FBLOCKS/TVO_OUT 容器（concat 增量 1.55M→677,637；TVO 行串逐行 free 因 guest 分配器 O(n²) 回退为保留行串）；T3 rec_view_drop_step 逐片回收 RECF slab + pg_alloc 增量/编码按需（postasm 增量 0），编码轮新增 RELAX_HIT 硬报错 exit(3)；T4 未启用。正常自编译 selfhost_heap 17/0 峰值 **15,945,453 = 31.72%**（旧 W5.1a 19,110,384=38.02%，−3,164,931 / −6.30 点；parsed 15,115,554=30.07%；483s）；W4.1 17/0（eager 锚定，peak 19,704,798=39.20%）；新增 w51b_postasm_reclaim 6/0（--red 12/0）；diffid 输入 53 / 基线接受 52 / 目标相同 52 不同 0 / 链接 4/4 / ASan+UBSan 0，自编译输入 1,237,910 B sha256 9c54643f0914321a…；hir_dual 1144/0、cpp_ir_dual 2057/0、cc_pp 89/0、trvo 36/0、hir_general 231/0、trampo 15/0、token_stream 8/0、pass_gate 7/0、selfhost_build PASS、selfhost_std_lock 217/0、L3 固定点 PASS（stage1/2 电池各 29/0，stage2 与 stage1 逐字节一致）。不改 HIR/ABI/产物格式/W4.1 常量；无新 RFC；开发期按极简门禁未重跑全量。",
-  "decision": "2026-12-22 用户 W5.1b 分期裁决：W5.1b-1 只读分解其他 14.7M→W5.1b-2 选靶设计→W5.1b-3 实现目标 ≤40%（分解证明不可达时记录理由采用 ≤44%）；T1–T3 实测 38.60% 达标，未用退路；不启动 W5.2/W5.3 直到 W5.1b 完成（现已解除阻塞）。",
-  "stage_status": {
-   "W5.1a": "完成（token 段 2 段=368,640 tryte ≤5M；全量 281/281 PASS）",
-   "W5.1b": "完成（T1/T2/T3；377K 峰值 19,404,756=38.60% ≤40%，余量 1.40 点；正常自编译 selfhost_heap 15,945,453=31.72%；产物逐字节一致）",
-   "W5.2": "解除阻塞待启动（W5.1b 已完成；顺序 W5.2→W5.3）",
-   "W5.3": "待 W5.2 后启动"
-  }
- },
- {
-  "batch": "W3.3（2026-12-22）：非异常最后 3 份语料收口（test23/29/77）+ --hir rwcopy 单子节点",
-  "commit": "50151cf（W3.3 实现/测试）；本笔（结果/账本收口）",
-  "src_sha256_16": "b28453f47c9c14ab",
-  "lines": 21915,
-  "ratchet": {
-   "ty_decl": 15,
-   "bridge": 0,
-   "ty_helper": 8,
-   "ty_strcmp": 0,
-   "ty_strchr": 15
+  {
+   "batch": "W2.2-S17（2026-12-22）：本地数组/聚合体初始化引擎（AGGINIT/ARRDECL 主块）——C 前端 IR 路径放行。诊断（S16 后剩余 195：AGGINIT 82 + ARRDECL 66 同源初始化块）：`hir_decl_stmt_ok` 对带初值本地数组/聚合体花括号声明拒收（`hir_decl_stmt_ok#9` 数组初值 / `#8` INITLIST）；legacy `gen_stmt N_DECL` 的 N_INITLIST 先按 byte 逐 byte 清零整对象，再由 `init_list_expand`/`gen_init_at` 逐步写叶子；char 数组字符串逐字符 LB/SB + 尾零；HIR 无对应 lowering/emission 序列。真变体 + 实测终值：既有函数 +92（tests/matrix +41、cc/*.c +34、cpp/c/*.c +10、tests/corpus +7）；新增 4 个助手函数（hr_init_add/hr_init_dummy0 走 IR，hir_init_list_ok/hr_init_build 回退）→ 函数 2,295 → 2,299，IR 2,100 → 2,194 = 95.4%，回退 195 → 105；2,194 个 IR 函数两轨按函数逐字节全同（既有白名单 decl_container_init 差也随 `H_CONST sub=-1` sizeof 折叠乘法补 legacy mul_const_into 削减而清除，白名单清空）；裁决不一致 0。实现（cc/cc.c 21,444 行 / 1,170,036 字节 / sha16 a8ba759f5e8f1bcf；cc/hir.h +4 行注释；+185/−2 净增 183 行）：hir_init_list_ok 准入校验（展开逐步拒浮点/复数与受限聚合整值）；hir_decl_stmt_ok 放行非 volatile spilled N_INITLIST 与 char 数组 N_STR；hir_tree_lower N_DECL 用 hr_init_build 镜像 gen_stmt N_DECL / gen_init_at；私有 H_S_STORE sub=2 标量帧偏移存 / sub=3 整对象逐 byte 零填 / sub=4 char 数组字符串逐字符拷入 / sub=5 聚合体整块拷贝；hr_emit_store_stmt 按 legacy TDN/寄存器序发射（sub=2/5 用 INIT_TDN_BASE，sub=4 逐字符 tacq）；H_CONST sub=-1 作乘数时允许对 sizeof 折叠常量走 mul_const_into；cc/hir.h 私有编码表补 sub=2..5。红锁 cded05d（tests/hir_local_init.py：14 格 = char 数组字符串 / char 数组列表 / int 列表 / 指定器零填 / 表达式元素 / 结构体位置 / 嵌套结构体 / union / 结构体内 char 数组 / 字符串指针数组 / 二维数组 / 循环累加 / 结构体整体源 + 普通标量对照 1；宿主 clang / 模式 0 / IR 三列退出码 + 两轨 .trv 逐字节 + HIRFN；HEAD 85 PASS / 13 FAIL（B 段 1/14）→ 落地 98 / 0；--red 两组五变异 7 / 0：准入收回 ×2（B）/ sub2 丢值、sub4 串长置 0、sub5 拷贝长置 0 ×3（A））。同笔：hir_dual agg_array_decl / agg_init_decl 改判启用（1,144 / 0）；tests/golden/hir-dualtrack-whitelist.yaml 清空（HIR-DUAL-01 decl_container_init XPASS 撤销）；hir_general_c 231 / 0；tools/hir_fallback_survey.py ANCHOR 重生成（decl_stmt_ok#9 等）；hir_survey_tool MIN_FALLBACK 115→65、MIN_SITES 19→18、MIN_RELAX_FLIP 15→0（旧片全落地，余类未列 RELAX_SLICES；小面 1,323 / 77 / 23，IR 1,246，软放行 0；F/⑦ 空集逻辑放宽）；run_all_tests 登记 hir_local_init.py（随红锁笔）。",
+   "commit": "c283d0a（实现）；红锁 cded05d；W4.1 堆修 3789331；推送 3789331",
+   "src_sha256_16": "a8ba759f5e8f1bcf",
+   "lines": 21444,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 18777834,
+   "heap_note": "本笔实测 18,777,834 = 37.4%（自举 21,444 行 / 1,170,036 字节；较 S16 的 18,638,091 +139,743 tryte；净增 183 行，低于 42% 预期）。解析完成点 16,380,018（32.6%）。验真：tests/hir_local_init.py 98 / 0、--red 7 / 0；探针 --check 2,299 函数 / IR 2,194（95.4%）/ 回退 105 / 不一致 0（既有函数 +92、+4 新助手 2 IR/2 回退、反向丢失 0、2,194 个 IR 函数两轨全同）；hir_survey_tool 20 / 0、--red 32 / 0；hir_dual 1,144 / 0；hir_fallback 439 / 0；hir_general_c 231 / 0；hir_implicit_call 112 / 0；hir_static_local 98 / 0；hir_agg_array 77 / 0；hir_member_chain 84 / 0；hir_void_cast 105 / 0；hir_incdec_mem 91 / 0；cpp_ir_dual 2,057 / 0；cpp_ir_gate_negative 110 / 0（XFAIL 1）；cpp_mode0_golden 793 / 0；hir_arr_2d 120 / 0；hir_arrdecay_arith 1,032 / 0；hir_cmpnd_bitop 186 / 0；hir_call_misc 96 / 0；hir_char_cast 106 / 0；cc_hir_spec_lock 14 / 0；cc_hir_verify_lock 34 / 0；hir_selftest 4 / 0；prod_handwritten_scan 通过；legacy 模式 0 自编译 cc.c rc=0（31 秒）；selfhost_build PASS；selfhost_std_lock 217 / 0；diffid 52 / 0 + 4 / 4 + ASan 0（173 秒）；L3 固定点 PASS（375 秒，电池 29 / 0 ×2）。",
+   "full_gate": {
+    "when": "未跑（用户 2026-12-21 晚裁决：开发期极简门禁 + 推送不跑全量，全量留里程碑）"
+   },
+   "push": {
+    "remote_sha": "3789331",
+    "time": "2026-12-22 07:46:48 +0800",
+    "scope": "S17（cded05d..c283d0a）+ W4.1 堆修（3789331）；dde03ac..3789331 origin/cpp-frontend"
+   },
+   "decision": "用户 2026-12-22 裁决：先完成 S17 并更新审核页口径，然后 W2.3 默认开闸（保留 TRV_HIR_EXPR=0 逃生舱）；W4.1 已破墙；W2.3 后 W2.4；并行 W4.2/W4.3/W3 卡点材料；W2.3 后继续 W2.2 剩余 105（FLOAT 22 走 RFC-M4-0x / STATIC 14 / STMT 9 / COMPLIT 8 / VOLATILE 4 / VARARG 5 / INCDEC 1 / mul-lit-chain 9 重新评估）。"
   },
-  "heap_peak_tryte": 15959997,
-  "heap_note": "W3.3（2026-12-22，cc/cc.c 21,915 行 / sha16 b28453f47c9c14ab）：非异常最后 3 份语料收口——test23_ops_ptr（聚合赋值 *p = tmp，H_S_COPY，exit 118 / 7 函数 / 120 节点）、test29_copy（隐式拷贝 q=p + 用户拷贝构造，exit 161 / 8 / 130）、test77_member_init（类类型成员构造序 + 逆序析构，exit 73 / 7 / 119）；三文件并入 cpp_ir_dual 模块集（PIN 48 文件 / 267 函数 / 4674 节点），两轨 .trv 逐字节 + HIRFN 全 1；整文件直出 **60 / 77 = 77.9%**、非异常 **60 / 60**；cpp_ir_dual 2095/0、cpp_ir_gate_negative 110/0（XFAIL 1；--red 142/0）、cpp_mode0_golden 793/0、x1_preflight 513/513（77 文件）、cpp_cport_lower 77/0+53、cpp_cport_e2e 76/0+54、hir_dual 1144/0、hir_general_c 231/0、hir_incdec_mem 91/0、hir_agg_array 77/0、cc_hir_verify_lock 34/0、cc_hir_f4_lock PASS、cc_hir_spec_lock 14/0、prod_handwritten_scan 全部审核、selfhost_build PASS、selfhost_l2 77/53、t2b3_vroot 45/0。改 cc/cc.c/cc/hir.c：--hir H_BIN sub=-2 单子节点装载（b 缺省、hirl_shape_ok 只带 a）+ hir_verify T1 规则（a 在、b/c 空、源/结果指针）；cpp_ir_stmt 聚合 COPY/拷贝 init/SP_MEMBER/成员 dtor、cpp_ir_gate 聚合局部右值放行、cpp_ir_expr 嵌套对象成员基址修；不改 HIR 节点/枚举/ABI 字段；新测试/门禁异步重跑 L3 固定点 PASS（stage1/2 电池 29/0，stage2≡stage1）；selfhost_heap 17/0 峰值 **15,959,997 / 50,266,112 = 31.75%**（parsed 15,136,425=30.11%，461s；上一 W5.1b 15,945,453=31.72%，+14,544）；开发期按极简门禁未重跑全量。",
-  "decision": "W3.3 按 W3.2→W3.3→W3.6 顺序完成 T2-b-3 后剩余非异常语料；17 份 EH TU 仍按 2026-12-22 路径 B 豁免到 M5（RFC-M4-01 未实现）；T2-b-4 右值源仍开放；下一步 W3.6。",
-  "stage_status": {
-   "W3.2": "完成（T2-b-3 虚根；45/0）",
-   "W3.3": "完成（60/77；非异常 60/60；test23/29/77 并入模块集）",
-   "W3.6": "待启动",
-   "W3.7": "待启动",
-   "W3.8": "待启动"
-  }
- },
- {
-  "batch": "W3.7a（2026-12-22）：X2 默认直出 + TRV_CPP_IR=0/--text 逃生舱 + 模式键进内容缓存键（保留 cpp/src）",
-  "commit": "5abf9dc（实现/测试/工具适配）；本笔（W3.7a 结果/文档/账本收口）",
-  "src_sha256_16": "b28453f47c9c14ab",
-  "lines": 21915,
-  "ratchet": {
-   "ty_decl": 15,
-   "bridge": 0,
-   "ty_helper": 8,
-   "ty_strcmp": 0,
-   "ty_strchr": 15
+  {
+   "batch": "W2.2-S17 堆修 / W4.1 判据 E 复位（2026-12-22）：S17 后全量门禁暴露 w41_streaming_memory 15/1（降低后增长 2,397,816 > 3^13 = 1,594,323；峰值 37.36% 仍 ≤ 45%）。heap_phase_probe 定位：装配期 lh_build 两次 294,912 分配未进洞合计 +589,860、prog/标签细块遇到 6,534 小洞、标签名每轮 strdup 双份存活；根因是 S10.5 给 cpp/c/port/string.h 加 strdup 原型触发的堆台阶使降低点空闲洞由 8.96M 变为 5.48M，不是 S17 IR 变更。修复（cc/cc.c 21,462 行 / 1,170,963 字节 / sha16 9d8049256bf97dfb；+18 行）：① add_label 借用 atom_name(atom_intern(n))，不再每轮 strdup/free 标签名（atom 字符串活到 cg_out_release）；② LHash 改 3^5=243 槽细块（int **blk/nblk/cap；LHP 访问宏），lh_build 逐块分配清零，lh_get/lh_put 走 LHP；③ 布局定点后、pg_alloc 前归还 PL_H 分块与 CG.ATOM_H（编码轮不再 atom_intern；PLABS 位置与 LABS 逐项相等）。实测 brk：base=16,777,216 lowered=33,159,223 compiled=34,368,490；降低后增长 1,209,267 ≤ 1,594,323（2.41 点），峰值 17,591,274 / 50,266,112 = 35.00% ≤ 45%；W4.1 行为锁 16/0（原 15/1）；cc_relax_fixpoint 80/0、cc_trampo 15/0、trvo_e2e 36/0。",
+   "commit": "3789331",
+   "src_sha256_16": "9d8049256bf97dfb",
+   "lines": 21462,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 17591274,
+   "heap_note": "本笔实测 17,591,274 = 35.00%（自举 21,462 行 / 1,170,963 字节；较 S17 的 18,777,834 −1,186,569 tryte；W4.1 行为锁三探针插桩自编译：base=16,777,216 lowered=33,159,223 compiled=34,368,490，降低后增长 1,209,267 ≤ 3^13=1,594,323；峰值 35.00% ≤ 45%）。W4.1 行为锁 16 / 0；cc_relax_fixpoint 80 / 0；cc_trampo 15 / 0；trvo_e2e 36 / 0。",
+   "full_gate": {
+    "when": "pre-push（隔离 worktree）",
+    "suites": 271,
+    "pass": 271,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 789.0,
+    "log": "tmp/push-full-s17fix-20261222-073323.log",
+    "note": "隔离 worktree push_s17fix 全量 pre-push 门禁通过；worktree 内日志 tmp/push-full-20261222-073326.log；远端 dde03ac..3789331"
+   },
+   "push": {
+    "remote_sha": "3789331",
+    "time": "2026-12-22 07:46:48 +0800",
+    "scope": "W4.1 判据 E 堆修 + S17 推送（dde03ac..3789331；origin/cpp-frontend）"
+   },
+   "decision": "用户 2026-12-22 裁决：先完成 S17 并更新审核页口径，然后推进 W2.3 默认开闸（保留 TRV_HIR_EXPR=0 逃生舱）；W4.1 已破墙；W2.3 后 W2.4；并行 W4.2/W4.3/W3 卡点材料；W2.3 后继续 W2.2 剩余 105。本笔为 S17 推送前全量门禁的 W4.1 判据 E 复位（不改判据阈值，修堆）。"
   },
-  "heap_peak_tryte": 15959997,
-  "heap_note": "W3.7a（2026-12-22，cc/cc.c 未改：21,915 行 / sha16 b28453f47c9c14ab；仅 cpp/c + tests/tools）：tricpp 默认 X2 直出 Typed-HIR；TRV_CPP_IR=0（host）/ --text（guest/CLI）C 文本逃生舱；compile_env_key 纳入归一化 TRV_CPP_IR（default/1 同键、=0 另键）且 ensure_trvo 脏缓存负例（默认 rebuilt→hit；=0 rebuilt）通过。新红锁 tests/x2_default_direct.py 改前 10 PASS/15 FAIL → 改后 31 PASS/0 FAIL（T1 test03/test41/T2 test44 默认 .hir + --hir 消费 + VM exit Golden + 与 =0 .trv 逐字节；EH 默认拒/=0 可降级；显式=1 与默认 .hir 相同）。cpp_ir_dual 2095/0（模式1改走默认）、cpp_ir_gate_negative 110/0+XFAIL1、cpp_mode0_golden 793/0、t2b3_vroot 45/0、cpp_byte_identity_wl 2/0、cpp_frontend_e2e 263/0、cpp_cport_lower 77/0+53、cpp_cport_e2e 76/0+54、cpp_cport_capacity 12/0、cpp_cport_scale 0.04s、cpp_byvalue_guard 5/5、cpp_cross_backend 77/53/0、routeb_golden 20/0、cpp_semantics_fuzz 64（0 REAL_DIFF）、selfhost_l2 77/53、selfhost_l2_tcc 77/53+ABI、tcc_hermetic PASS、tcc_cpp_fuzz 40/0、audit_cport_fuzz 500/0、x1_preflight 513/513、hir_dual 1144/0、selfhost_std_lock 217/0、BASE-A2 351/353、diffid 输入53/基线接受52/目标52同0异/链接4/4/ASan0；隔离 worktree tmp/routeb/step9/w37a @5abf9dc 全量 **284/284 PASS (925.9s, 0 FAIL/TIMEOUT/MISS)**，selfhost_heap 17/0 peak 15,959,997=31.75%（无 +1 点异常）、W4.1 17/0、L3 固定点 PASS。",
-  "census": [
-   "docs"
-  ],
-  "decision": "W3.7 拆两刀：W3.7a 仅切 X2 默认直出并保留 cpp/src/transpiler.py；本轮完成并推送（origin/cpp-frontend 5abf9dc，含前置 cf41db2/cc441f3）；W3.7b 在 W3.7a 全绿推送后单独做零引用扫描+删目录+冻结套件含 --red+全量推送；W3.7b 收口后停点再开 W3.8。",
-  "full_gate": {
-   "when": "2026-12-22 隔离 worktree tmp/routeb/step9/w37a @ 5abf9dc",
-   "suites": 284,
-   "pass": 284,
-   "fail": 0,
-   "xfail": 0,
-   "xpass": 0,
-   "timeout": 0,
-   "miss": 0,
-   "seconds": 925.9,
-   "log": "tmp/w37a-full.log",
-   "note": "PASS 284/284；selfhost_heap 17/0 15,959,997=31.75%；W4.1 17/0；L3 固定点 PASS；新 x2_default_direct 31/0"
-  }
- },
- {
-  "batch": "W3.7b（2026-12-22）：删除 Python 前端（cpp/src 7 模块 6,292 行 + cpp/transpiler.py 58 行）；零活跃引用 + 冻结套件--red + 全量",
-  "commit": "7ab0e54（W3.7b 删除/清理实现）；本笔（结果/文档/账本收口）",
-  "src_sha256_16": "b28453f47c9c14ab",
-  "lines": 21915,
-  "ratchet": {
-   "ty_decl": 15,
-   "bridge": 0,
-   "ty_helper": 8,
-   "ty_strcmp": 0,
-   "ty_strchr": 15
+  {
+   "batch": "W2.3 默认开闸（2026-12-22）：C 前端 IR 路径从 opt-in 改为默认 on，TRV_HIR_EXPR=0 保留显式逃生舱（旧 eval 路径）。改动（cc/cc.c 21,501 行 / 1,173,094 字节 / sha16 b984d2260397f650）：① gen_func 的 hbase 从 hx&&hx[0]=='1' 改为 !(hx && !strcmp(hx,\"0\"))——未设/空串/1 走 IR，仅显式 \"0\" 走旧路（DEF-HIR-SWITCH-01 的真 mode 0 保持）；② 修默认开闸暴露的长块 H_S_SEQ 左深链栈溢出：hir_tree_lower 的 N_BLOCK 与 N_DECL 改为 24 槽二进制合并平衡 H_S_SEQ（发射/校验递归深度 O(log n)，200k 语句 far 源不再崩，发射顺序不变）；③ tests/_build_cache.py 新增 compile_env_key（默认/显式 1 同键、0 另键）并纳入 ensure_trvo 内容键（跨 TRV_HIR_EXPR 模式不复用 .trvo 缓存）；④ tools/hir_fallback_survey.py HBASE_OLD/NEW 锚随默认开闸更新。红锁 tests/hir_default_gate.py（2bc5377）：13 格 = 默认模式 HIRSTATS ir>0/HIRFN f=1/无 HIRFB、=0 逃生舱 ir=0、=1 与默认逐字节相同、回退形态双轨一致且无 HIRFB、坏输入拒绝一致、VM exit=8、compile_env_key 三态区分；HEAD 上 10/3（默认未走 IR、VM 预期、缓存 key 缺失）→ 落地 13/0。首版默认开闸全量门禁暴露 7 套红（VMT/VLA 2 套、varargs 实参个数诊断、__tint2 cast 截断、串叶子诊断、声明符/形状预言机）：VMT 函数整函数回退旧路径（SYM.VMT fn==f）；call_arity_bad_fast 镜像 call_arity_check 拒绝并回退诊断；hir_expr_tree 对 __tint2 目标强转回退；hir_decl_stmt_ok/hir_init_list_ok 对非法串叶子回退；tools 锚同步。修后 7 套全绿：vla_dual 18/0、cc_vmt_param 36/0、cc_varargs 16/0、cc_e2e 通过、cc_trvo_param 26/0、cc_declarator 208/0、cc_shape_oracle 24/0；hir_general_c 231/0（2,300 函数 / IR 2,195 = 95.4% / HIRFB 0）；hir_dual 1,144/0；hir_fallback 439/0；hir_survey_tool 20/0；hir_default_gate 13/0；cc_trampo 15/0；trvo_e2e 36/0；selfhost_heap 17/0 峰值 17,654,850 = 35.1%（解析点 16,570,584 = 33.0%）；首版（6163443）另测 L3 固定点 PASS（stage2≡stage1，电池 29/0 ×2）与 w41_streaming_memory 16/0（growth 998,739）；最终源码（e4fa42c）全量门禁 272/272 PASS（821.6s；外日志 tmp/push-full-w23b-20261222-083957.log，worktree 内日志 tmp/push-full-20261222-084003.log）：含 selfhost_heap 17/0（峰值 17,654,850）、w41_streaming_memory 16/0、L3 stage2 固定点 PASS。",
+   "commit": "e4fa42c（实现）；红锁 2bc5377；推送 e4fa42c",
+   "src_sha256_16": "b984d2260397f650",
+   "lines": 21501,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 17654850,
+   "heap_note": "本笔实测 17,654,850 = 35.1%（自举 21,501 行 / 1,173,094 字节；解析完成点 16,570,584 = 33.0%）。默认开闸口径 selfhost_heap 17/0（base=16,777,216 parsed=33,347,800 compiled=34,432,066）。修复默认开闸 7 类兼容缺口后重测；首版 6163443 时另测 w41_streaming_memory 16/0（growth 998,739 ≤ 3^13，峰值 34.95%）与 L3 固定点 PASS（stage1==stage2，电池 29/0 ×2）；最终源码全量门禁 272/272 PASS（821.6s）：selfhost_heap 17/0 峰值 17,654,850；w41_streaming_memory 16/0；L3 stage2 固定点 PASS。",
+   "full_gate": {
+    "when": "pre-push（隔离 worktree）",
+    "suites": 272,
+    "pass": 272,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 821.6,
+    "log": "tmp/push-full-w23b-20261222-083957.log",
+    "note": "隔离 worktree push_w23b 全量 pre-push 门禁通过；worktree 内日志 tmp/push-full-20261222-084003.log；远端 3865748..e4fa42c"
+   },
+   "push": {
+    "remote_sha": "e4fa42c",
+    "time": "2026-12-22 08:53:53 +0800",
+    "scope": "W2.3 默认开闸 + 7 类兼容回退；3865748..e4fa42c origin/cpp-frontend"
+   },
+   "decision": "用户 2026-12-22 裁决：S17 完成后推进 W2.3 默认开闸（默认 on，保留 TRV_HIR_EXPR=0 逃生舱）；全量 C 246+ 套 0 FAIL + cc.c S0→S3 固定点 + 堆实测 + 账本/文档/推送；W2.3 后 W2.4；并行 W4.2/W4.3/W3 卡点材料；W2.3 后继续 W2.2 剩余 105。"
   },
-  "heap_peak_tryte": 15959997,
-  "heap_note": "W3.7b（2026-12-22，cc/cc.c 未改：21,915 行 / sha16 b28453f47c9c14ab；删除 cpp/src 7 模块 6,292 行 + cpp/transpiler.py 58 行；仅 cpp/c 注释/tests/tools/frozen metadata 清理）：零活跃引用扫描（cpp/src/transpiler/import cpp_/from cpp_/Makefile/CI/shell/活跃命令）0 命中（仅历史文档文字、test08a 语料注释词与本地工具 import 假阳性）；删后冻结套件全绿：cpp_cport_lexer 144/0、parse 130/0、sema 77/0/53、reject 130/0、diagcodes 6/0、capacity 12/0、scale 0.04s、lower 77/0+53、e2e 76/0+54、byvalue 5/5、cross_backend 77/53/0、vcall 14/0、frontend_e2e 263/0、tcc_hermetic PASS、tcc_cpp_fuzz 40/0、selfhost_l2 77/53、selfhost_l2_tcc 77/53+ABI、cpp_audit 41/0、x2_default_direct 31/0、routeb_golden 20/0、audit_cport_fuzz 500/0（122 双接受/378 双拒绝/0 差异/0 崩/0 字节差/0 挂死）；cpp_byte_identity_wl --red 6 PASS/1 XPASS（假条目预期红自证）；cpp_ir_gate_negative --red 142/0+XFAIL1；隔离 worktree tmp/routeb/step9/w37b @7ab0e54 全量 **284/284 PASS (924.2s, 0 FAIL/TIMEOUT/MISS)**，selfhost_heap 17/0 peak 15,959,997=31.75%、W4.1 17/0、L3 固定点 PASS。归档标签 archive/pre-w4-python-oracle @ b3723f7 保留。",
-  "census": [
-   "docs"
-  ],
-  "decision": "W3.7b 仅在 W3.7a 全绿推送（origin 2218859）后执行；物理删除 Python 前端并完成冻结套件含 --red 与隔离全量；W3.7b 推送后按停点等待确认，再开 W3.8（M4-pending 14 项 + EH 17 豁免记录 + M4 终验）。",
-  "full_gate": {
-   "when": "2026-12-22 隔离 worktree tmp/routeb/step9/w37b @ 7ab0e54",
-   "suites": 284,
-   "pass": 284,
-   "fail": 0,
-   "xfail": 0,
-   "xpass": 0,
-   "timeout": 0,
-   "miss": 0,
-   "seconds": 924.2,
-   "log": "tmp/w37b-full.log",
-   "note": "PASS 284/284；selfhost_heap 17/0 15,959,997=31.75%；W4.1 17/0；L3 固定点 PASS；删后冻结套件全绿"
-  }
- },
- {
-  "batch": "W3.8（2026-12-23）：M4-pending 14 项清零（C23/浮点/musl/ABI/调试图 + 3 矩阵模块 + 2 新锁）+ 17 份 EH TU 路径 B 登记 + M4 终验",
-  "commit": "c62bfc6（W3.8 实现：图/不变量/矩阵/新锁/survey 登记）；本笔（结果/文档/账本收口）",
-  "src_sha256_16": "b28453f47c9c14ab",
-  "lines": 21915,
-  "ratchet": {
-   "ty_decl": 15,
-   "bridge": 0,
-   "ty_helper": 8,
-   "ty_strcmp": 0,
-   "ty_strchr": 15
+  {
+   "batch": "W2.4 M3 尾账批（2026-12-22）：F4/F5 + G-M3-1 + ③a/③b/③c + TRVO 局部标签（转发 _X/用户 goto 标签）修复",
+   "commit": "162477f（当前修复）；前序 4c7e45b / 7748a06 / b82b308 / d9050cd / a919c89 / b9e4c92",
+   "src_sha256_16": "c0ab6df37d14e97e",
+   "lines": 21625,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 19520730,
+   "heap_note": "全量门禁（7fdd65e，隔离 worktree push_w24b，277/277 PASS，865.9s）selfhost_heap 17/0 实测峰值 19,520,730 = 38.84%（容量 50,266,112；<60% 红线）；W4.1 16/0；L3 固定点 PASS（hermetic 默认关）。",
+   "full_gate": {
+    "when": "2026-12-22 隔离 worktree push_w24b（@7fdd65e）",
+    "suites": 277,
+    "pass": 277,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 865.9,
+    "log": "tmp/push-full-20261222-w24b.log",
+    "note": "首拍 push_w24 @7748a06 272/277（5 FAIL：TRVO 局部标签重名 4 + 账本 1）；162477f 根修 + 账本补条后复跑全绿"
+   },
+   "push": {
+    "remote_sha": "a6aeeae",
+    "time": "2026-12-22 10:49:22 +0800",
+    "scope": "2fe0435..a6aeeae origin/cpp-frontend：W2.4 尾账批（F4/F5、G-M3-1、③a/③b/③c、①a/①b/①c 锁与审计、TRVO 标签修复、KC/TSP 文档）"
+   },
+   "decision": "用户 2026-12-22 裁决：W2.4 尾账清零（F4 类型关口、F5 ABI 记账、G-M3-1 Pass 前置/后置校验、③a/③b 槽 walker 合遍、③c emitf 收口、①b/①c 发射器纯度锁）；全量失败必须根因修复，不以 ignored-return 掩盖。"
   },
-  "heap_peak_tryte": 15959997,
-  "heap_note": "W3.8（2026-12-23，cc/cc.c 未改：21,915 行 / sha16 b28453f47c9c14ab；仅测试/工具/文档）：M4-pending 仍归 14/14 三对应齐（图 m4-c23.md/m4-float-dataflow.md/m4-musl-boundary.md/abi-boundary.md/m4-debug-pass.md；不变量 INVARIANTS.md §四 N-M4-5/6/7；矩阵 c23.c 12/float.c 10/abi_callconv.c 10 + cc_matrix.py 167/0）；新锁 musl_boundary_lock.py 8/0（--red 5/0）、debug_info_boundary_lock.py 6/0（--red 4/0）；tests/run_all_tests.py 284→286；tools/hir_fallback_survey.py 登记 hir_expr_tree#67（首轮全量 285/286 唯一失败；hir_survey_tool 20/0、--red 32/0）；17 份 EH TU 按 RFC-M4-01 路径 B 登记 M4-pending.md §待做（M5），不算 M4 销项；隔离 worktree tmp/routeb/step9/w38 @ c62bfc6 全量 **286/286 PASS (826.5s, 0 FAIL/TIMEOUT/MISS)**，selfhost_heap 17/0 peak 15,959,997=31.75%、W4.1 17/0、L3 固定点 PASS；diffid 输入53/基线接受52/目标52同0异/链接4/4/ASan0；首轮临时笔 d928653 唯一失败为 hir_survey_tool 新拒绝点未登记，补登后 amend c62bfc6 复跑全绿。",
-  "census": [
-   "docs"
-  ],
-  "decision": "W3.8 清零 M4-pending 仍归 M4 的 14 项（2026-12-14 转 M3 的 11 行与 RFC-M4-01 路径 B 的 17 份 EH TU 不计入），完成 M4 当前子集终验：隔离全量 286/286、L3 固定点、diffid、四账/audit §十二/账本；推送收口后不自行启动 W5.2/W5.3 或后续批次，待用户指示。",
-  "full_gate": {
-   "when": "2026-12-23 隔离 worktree tmp/routeb/step9/w38 @ c62bfc6",
-   "suites": 286,
-   "pass": 286,
-   "fail": 0,
-   "xfail": 0,
-   "xpass": 0,
-   "timeout": 0,
-   "miss": 0,
-   "seconds": 826.5,
-   "log": "tmp/w38-full.log",
-   "note": "PASS 286/286；selfhost_heap 17/0 15,959,997=31.75%；W4.1 17/0；L3 固定点 PASS；新矩阵 167/0 + 两新锁 8/0、6/0；hir_survey_tool 20/0"
-  }
- },
- {
-  "batch": "W2.2-S18（2026-12-23）：FLOAT 28 接入既有 Typed-HIR（H_CONST TF45 raw / H_FBIN / H_FUN / H_FCMP / H_CONV；0 新节点；6 个 _Complex 保持回退）",
-  "commit": "6c4ff1d（实现、tests/hir_float.py 红锁、dual/survey 工具与测试步数预算）；本笔（结果/文档/账本收口）",
-  "src_sha256_16": "d620d3aaec65c2ca",
-  "lines": 22122,
-  "ratchet": {
-   "ty_decl": 15,
-   "bridge": 0,
-   "ty_helper": 8,
-   "ty_strcmp": 0,
-   "ty_strchr": 15
+  {
+   "batch": "W2.4-①b（2026-12-22）：HIR 准入/降低族 expr_type_adt 迁移到 AST 预标注",
+   "commit": "3b3d0c1 + efd6dfa + e09a60e（单写点/逗号链修正）；4c4ce7d（审计/BASE-A1 文档）",
+   "src_sha256_16": "205a00902862e206",
+   "lines": 21714,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 19458837,
+   "heap_note": "全量门禁（2026-12-22 隔离 worktree push_w24c @ce3325e，278/278 PASS，917.6s）selfhost_heap 17/0 实测峰值 19,458,837 = 38.71%（容量 50,266,112；<60% 红线）；W4.1 16/0；L3 stage2 固定点 PASS（hermetic 默认关）；diffid（e09a60e）自编译输入 1,232,755 B sha256 ea7f5d4c…：解析 53 / 基线接受 52（拒绝 1）、目标对象相同 52 / 不同 0、最终链接 4/4、ASan/UBSan 0；定向 hir_type_annot_lock 4/0（--red 6/0）、hir_dual 1144/0、hir_general_c 231/0（IR 2,210/2,326=95.0%）、cpp_ir_dual 2057/0、x1_preflight 513/513、trvo_e2e 36/0、hir_survey_tool 20/0。",
+   "full_gate": {
+    "when": "2026-12-22 隔离 worktree push_w24c（@ce3325e）",
+    "suites": 278,
+    "pass": 278,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 917.6,
+    "log": "tmp/push-full-20261222-w24c.log",
+    "note": "278 套（新增 tests/hir_type_annot_lock.py）；selfhost_heap 17/0 峰值 19,458,837=38.71%、W4.1 16/0、L3 固定点 PASS；diffid e09a60e 52/52+4/4 ASan 0"
+   },
+   "push": {
+    "remote_sha": "da97449",
+    "time": "2026-12-22 11:35:51 +0800",
+    "scope": "e4f30c5..da97449 origin/cpp-frontend：W2.4-①b AST 预标注迁移 + BASE-A1 清单 + 审计/账本/RFC-M4-04 草案"
+   },
+   "decision": "用户 2026-12-22 目标：W2.4-①b 迁移剩余 AST 准入/降低族 expr_type_adt（16 函数/61 次；触碰 HIR ABI 先立 RFC）；同时并行启动 W4.2-BASE-A1 文档盘点。本批不改 HIR ABI（Node.ty 既有字段 + 预标注阶段），无需 RFC-M4-04；A1 文档已落 docs/arch/silent-miscompile-catalog.md。"
   },
-  "heap_peak_tryte": 15969069,
-  "heap_note": "W2.2-S18（2026-12-23，cc/cc.c 21,915→22,122 行 / sha16 d620d3aaec65c2ca；RFC-M4-05 条件绑定批复后）：28 个 FLOAT 目标（34−6 complex）全走既有 HIR 节点（0 新节点；H_CONST/H_FBIN/H_FUN/H_FCMP/H_CONV；6 complex 保持回退）；tests/hir_float.py 改前 32 PASS / 28 FAIL → 60/0，--red 4/0；B0 回退 119→91（旧 2401 函数内 28 翻转；全表含 5 个新助手 2406 函数 / IR 2315 = 96.2% / 回退 91）；hir_dual 1144/0、hir_general_c 237/0、cc_matrix 167/0、x1_preflight 513/513、routeb_golden 20/0、cpp_ir_dual 2095/0；diffid 输入53/基线接受52/目标52同0异/链接4/4/ASan·UBSan 0；L3 固定点 PASS（stage2≡stage1、电池 29/0×2；源码增长后旧默认 60e9 步在 stage2 耗尽 rc=124，实测 75e9 通过，tests/selfhost_l3.py、tests/selfhost_heap.py、tools/heap_phase_probe.py 默认步数调 75e9）；selfhost_heap 17/0 峰值 15,969,069 / 50,266,112 = 31.77%（+9,072 tryte；≤33% 硬约束通过）；unsafe_block_lock BASE-A2 PASS；selfhost_std_lock 217/0。",
-  "s18_reclassified_float_fallbacks": "hir_dual 8 个旧浮点回退对照改判启用的判据（非设计性回退，S18 后由既有 HIR 支持）：cast_double_fallback=显式 (int)(double)5（H_CONV I2F/F2I）；ternary_double_fallback=三目结果仍为 int、仅臂内有显式 (int)(double)1（非浮点结果三目）；ternary_float_arm_cast_fallback=仅臂内显式 (int)0.0、结果 int；float_literal_zero_fallback=int 函数 return 0.0（return 路径 F2I）；global_double_fallback=全局 double 读 + 显式 (int)；member_double_fallback=指针成员 double 读 + 显式 (int)；ptrint_double_fallback=double 形参显式 (int)；member_dot_double_fallback=局部结构体点号 double 成员读 + 显式 (int)。共同判据：均为 S18 目标面（FLOAT 28）内的合法 C 浮点字面量/对象/显式整浮转换；S18 前回退是准入/发射未接浮点缺口，不是设计上禁止；6 个 _Complex 与裸浮点条件、浮点结果三目、浮点赋值等仍保持回退。改判证据：tests/hir_dual.py 8 例两轨 .trvo 逐字节相同且 VM/host 语义对拍通过（全组 1144/0）、tests/hir_float.py 60/0、--red 4/0。",
-  "decision": "S18 按 RFC-M4-05 收口：28 目标全 IR 且两轨逐字节相同、6 complex 未误收；L3/hermetic 默认关未跑（按既有口径），未启动 W5.2/W5.3 或 S19；下一步 S19 AGGINIT 43。"
- },
- {
-  "batch": "W2.2-S19（2026-12-23）：AGGINIT 36 solo 接入既有 Typed-HIR（0 新节点/0 新辅助；声明拷贝 N_DEREF/N_INDEX、拷贝赋值 RHS N_DEREF/N_INDEX、初始化列表浮点→_Bool、聚合体三目声明；排除 5 个复合字面量 + cc/cc.c:main + 90_reject_complex）",
-  "commit": "765fdf0（红锁 tests/hir_agginit.py）；4e0910f（实现、tests/hir_dual.py 改判、tests/hir_survey_tool.py 阈值、tools/hir_fallback_survey.py 锚点）；e2a1b6f（结果/文档/账本收口）；eecd282（隔离全量首跑唯一失败 hir_default_gate 旧回退探针换 S22 复合字面量）",
-  "src_sha256_16": "ff2b7096ce4e3ad0",
-  "lines": 22199,
-  "ratchet": {
-   "ty_decl": 15,
-   "bridge": 0,
-   "ty_helper": 8,
-   "ty_strcmp": 0,
-   "ty_strchr": 15
+  {
+   "batch": "W5-1 合并规模堆只读实测（2026-12-22）：377K token 撞 50% 硬红线",
+   "commit": "c0e7561（被测固定提交）；4396584（报告）；只读不改 cc.c",
+   "src_sha256_16": "205a00902862e206",
+   "lines": 21714,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 25564788,
+   "heap_note": "W5-1 合成合并规模输入（c0e7561 cc.c + 1,667 个整数 filler；376,983 token / 1,528,169 B）：selfhost_heap 17/0（150B steps，613s）峰值 25,564,788 = 50.86%，撞 50% 硬红线（此前 ~46% 估算作废）；正常 cc.c 基线 19,458,837 = 38.71%；root cause tok_push 4,096-token 段 93×184,320、85 次增长、15.67M。W5.1 范围收缩为 token 段内存治理；硬门 token 15.67M→≤5M、峰值≤40%。报告 docs/arch/w5-merge-wall-measurement.md；W5.1 盘点 docs/arch/w5.1-token-segment-recon.md。",
+   "census": [
+    "W5-1 只读实测（合成合并规模输入，非 cc.c 自编译常规口径；常态自编译峰值仍为 19,458,837=38.71%，不改变上一批实现结论）"
+   ],
+   "decision": "2026-12-22 用户裁决：W5-1 结果入档；W5.1 提前启动并收缩为 token 段内存治理（377K 输入 token≤5M、总峰值≤40%；过不了不启动 W5.2/W5.3）；RFC-M4-04 批准；W3.1 选 A、W3.4 选路径 B；BASE-A2/A3 暂行口径批准；G2 tokenizer 代码+tokenizer.json 入库（license 确认后），zip 不入库。"
   },
-  "heap_peak_tryte": 16007094,
-  "heap_note": "W2.2-S19（2026-12-23，cc/cc.c 22,122→22,199 行（+77）、sha16 ff2b7096ce4e3ad0）：36 个 solo 真 AGGINIT 全翻转（HIRFN=1；0 新节点、0 新辅助函数；不改 cc/hir.h、cc/hir.c、HIR 文本/ABI、legacy 语义）；tests/hir_agginit.py 改前 28 PASS / 45 FAIL → 落地 73/0，--red 4/0（准入退回 B 红 + H_S_COPY 整块长度置 0 A 红）；全表 probe 2,406 函数 / IR 2,351 = 97.7% / 回退 55（S18 91 − 36）；排除钉 7/7 保持 HIRFN=0（5 复合字面量、cc/cc.c:main、90_reject_complex）；hir_dual 1144/0（agg_assign_deref_rhs_fallback 1 例由回退改判启用，两轨 .trvo 逐字节相同）、hir_general_c 237/0（文件 131 / 模式0可编 117 / 两轨逐字节相同 117 / HIRFB 0；cc/cc.c 两轨字节同）、hir_survey_tool 20/0（小扫掠 1,389 函数 / IR 1,348 / 回退 41 / 21 拒绝点；锚点已更新）、hir_float 60/0、hir_local_init 98/0、hir_agg_array 77/0、hir_fallback 439/0、cc_matrix 167/0、cc_type_unit 16/0（495 项）、cc_vmt_param 36/0、hir_member_chain 84/0、hir_arr_member 96/0、hir_arr_2d 120/0、hir_static_local 98/0、hir_incdec_mem 91/0、hir_cmpnd_bitop 186/0、hir_str_literal 132/0、hir_word_scalar 806/0、hir_variadic_call 157/0；diffid 输入 53 / 基线接受 52（拒 declit_whitebox.c）/ 目标文件相同 52 不同 0 / 最终链接 4/4 / ASan·UBSan 0（自编译输入 1,260,137 B sha256 7fb5bdd11f604ab8…）；L3 固定点 PASS（stage2≡stage1 + 电池 29/0×2；默认 75e9，hermetic 未跑）；selfhost_heap --tag s19 17/0 峰值 16,007,094 / 50,266,112 = 31.84%（较 S18 +38,025 tryte / +0.08 点；≤33% 硬约束、距 48% 停线余 16.16 点；解析完成 15,298,308 = 30.43%）；heap_phase_probe --steps 75000000000 --tag s19：60,319,834,098 步 / 547.14 s / 110.25 MIPS（并行三 VM 时测）/ halted=1，75e9 余量 14,680,165,902 步（19.57%），未触 100e9 评审线；阶段 brk 峰值 32,784,310 − base 16,777,216 = 16,007,094 = 31.84%，大请求站点 15 / 事件 96 / grew 47 / 合计 12,784,527 tryte / maxhole 710,694，无新增悬崖站点；selfhost_std_lock 217/0、unsafe_block_lock BASE-A2 31/0。",
-  "s19_step_count_reverse_drop": "S19 heap_phase_probe 实测 60,319,834,098 步，较 S18 62,341,878,128 步反向减少 2,022,044,030 步（−3.24%），尽管 cc/cc.c +77 行；说明 36 个函数改走 IR 路径减少了自编译执行步数（HIR 发射/路径比 legacy 更省步），75e9 余量 14.68e9（19.57%）；详见 docs/arch/l3-step-budget.md §五。",
-  "s19_reclassified_agginit_fallbacks": "hir_dual 1 个聚合体回退对照改判启用的判据（非设计性回退，S19 支持面内）：agg_assign_deref_rhs_fallback = `struct S q; q = *p;`（解引用聚合体右值，不是局部结构体变量）。S19 前回退属准入限制；S19 后 hir_agg_copy_rhs_ok 收 N_DEREF/N_INDEX，H_S_COPY 源地址镜像 addr_of(N_DEREF)（rwcopy(指针值)），两轨 .trvo 逐字节相同且 VM/host 语义通过（hir_dual 全组 1144/0，tests/hir_agginit.py 73/0）。5 个复合字面量函数仍归 COMPLIT/S22，不在此改判。",
-  "decision": "S19 按用户批准 36 solo 收口：36/36 无设计性回退；0 新节点/0 新辅助函数、不改 cc/hir.h/cc/hir.c；5 复合字面量归 S22（COMPLIT 13）、cc/cc.c:main 归 S20（STATIC 15）、90_reject_complex 留 _Complex 边界；不启动 W5.2/W5.3 或 S20；下一步 S20 STATIC 15、S21 STMT 9、S22 COMPLIT 13、S23 VOLATILE 4、S24 VARARG 4、S25 INCDEC 1、S26 OTHER 13、S27 gate 6。",
-  "full_gate": {
-   "when": "2026-12-23 隔离 worktree tmp/routeb/step10/s19 @ eecd282",
-   "suites": 288,
-   "pass": 288,
-   "fail": 0,
-   "xfail": 0,
-   "xpass": 0,
-   "timeout": 0,
-   "miss": 0,
-   "seconds": 818.5,
-   "log": "tmp/w24/s19_full2.log",
-   "note": "PASS 288/288；首跑 287/288 唯一 FAIL=hir_default_gate 旧回退探针仍用 S18 已改判 member_dot_double 形态（e2a1b6f）；换 S22 复合字面量回首探针后 eecd282 重跑 818.5s 全绿。selfhost_heap 17/0 峰值 16,007,067（worktree 默认路径；主树 --tag s19 实测 16,007,094 = 31.84%）、W4.1 17/0、L3 固定点 PASS、hir_agginit 73/0；工作树依赖 third_party 子模块与 tinycc 本地拷入副本，vm/bin 目录创建后重跑；无源码变化。"
-  }
- },
+  {
+   "batch": "W2.4-①c（2026-12-22）：RFC-M4-04 符号表 SymFn + 去装载器假 AST",
+   "commit": "a943feb（RFC-M4-04 实现）；c5c2693 + 本笔（文档/裁决收口）",
+   "src_sha256_16": "5918232343d44572",
+   "lines": 21864,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 19745505,
+   "heap_note": "全量门禁（2026-12-22 隔离 worktree push_w24d @a943feb，280/280 PASS，903.0s，日志 tmp/push-full-20261222-w24d.log）；selfhost_heap 17/0 实测峰值 19,745,505 = 39.28%（容量 50,266,112；<60% 红线）；W4.1 16/0；L3 stage2 固定点 PASS（hermetic 默认关）；diffid a943feb：自编译输入 1,235,247 B sha256 b1bd3703cf9315fb…，输入 53 / 基线接受 52（拒绝 1）/ 目标对象相同 52 不同 0 / 最终链接 4/4 / ASan/UBSan 0；定向锁：hir_ast_boundary_lock 3/0（--red 6/0）、hir_backend_purity_lock、hir_type_annot_lock 4/0、hir_dual 1144/0、hir_general_c 231/0、cpp_ir_dual 2057/0、x1_preflight 513/513、cpp_ir_gate_negative 110/0 XFAIL1、selfhost_build PASS；不改 HIR ABI/HIR 1 文本/cc/hir.h。",
+   "full_gate": {
+    "when": "2026-12-22 隔离 worktree push_w24d（@a943feb）",
+    "suites": 280,
+    "pass": 280,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 903.0,
+    "log": "tmp/push-full-20261222-w24d.log",
+    "note": "280 套（新增 tests/unsafe_block_lock.py 与 tests/hir_ast_boundary_lock.py）；selfhost_heap 17/0 峰值 19,745,505=39.28%、W4.1 16/0、L3 固定点 PASS；diffid a943feb 52/52+4/4 ASan 0"
+   },
+   "push": {
+    "remote_sha": "39389af",
+    "time": "2026-12-22 13:15:52 +0800",
+    "scope": "7d44d45..39389af origin/cpp-frontend：W2.4-①c 实现/边界锁 + W5-1/W3/BASE 裁决文档 + 终验数据与段 50"
+   },
+   "decision": "2026-12-22 用户批准 RFC-M4-04：仅 cc/cc.c 内部统一 SYM.FNS 为 SymFn 表+访问器；hirl_endfunc 不再伪造 N_FUNC/N_BLOCK；gen_func_hir 直接吃 HirlRec；HirlRec.fnode 删除；准入/降低 30 函数/42 次+6 原型保留并逐条注释理由，hir_ast_boundary_lock 只减不增；不改 ABI 是承诺，发现需要改须另立 RFC。"
+  },
+  {
+   "batch": "W5.1a（2026-12-22）：token 段内存治理——按需/流式 lex（lazy lex_more + tok_at）；W5.1b 待做",
+   "commit": "fd9325a（W5.1 实现）；363556e（W4.1 探针 eager 锚定）；本笔（终验/文档收口）",
+   "src_sha256_16": "9aaa59760007124b",
+   "lines": 21880,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 19110384,
+   "heap_note": "终验（2026-12-22 隔离 worktree push_w51b @363556e；源码 fd9325a 同 hash 9aaa59760007124b）：正常自编译 selfhost_heap 17/0 峰值 **19,110,384 = 38.02%**（容量 50,266,112；旧 39.28%）；W4.1 16/0（探针 scratch eager 锚定，首跑 fd9325a 因 lazy 降低点下移仅 E 红，适配后 16/0）、L3 stage2 固定点 PASS（hermetic 默认关）、selfhost_std_lock 217/0、w51_token_stream 8/0（--red 11/0）、全量 281/281 PASS（933.9s；首跑 fd9325a 280/281 仅 W4.1 E）；diffid fd9325a 输入 53 / 基线接受 52（拒 1）/ 目标文件相同 52 不同 0 / 链接 4/4 / ASan+UBSan 0。377K 同输入（variant377 376,983 token / 93 段，heap_phase_probe 当前编译器 fd9325a）：token 段存活峰值 **2 段 = 368,640 tryte ≤5M（PASS）**；总峰值 **23,269,869 = 46.29%（FAIL ≤40%）**（parse 19,655,262=39.10%、concat 21,201,327=42.18%、postasm 40,047,085−base 16,777,216=23,269,869=46.29%；旧 W5-1 25,564,788=50.86%，−2,294,919 tryte / −4.57 点）；postasm 相位 seg=0，余量转至记录/prog/assembly；不宣称 W5.1 完成、不启动 W5.2/W5.3，待裁决。定向：cc_multi_error 38/0、cc_float_parse 29/0、lex_escape 336/0、cc_deep 12/0、cc_ownership_lock 22/0、cc_pp 89/0、cc_topdecl 16/0、cc_honest_reject 17/0、cc_constexpr_layer 145/0、cc_static_init 53/0。",
+   "full_gate": {
+    "when": "2026-12-22 隔离 worktree push_w51b（@363556e；源码 fd9325a）",
+    "suites": 281,
+    "pass": 281,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 933.9,
+    "log": "tmp/push-full-20261222-w51b.log",
+    "note": "281 套（含新 tests/w51_token_stream.py）；selfhost_heap 17/0 峰值 19,110,384=38.02%、W4.1 16/0、L3 固定点 PASS；首跑 fd9325a 280/281（仅 W4.1 E 因 lazy 降低点下移），w41 探针适配 363556e 后全绿"
+   },
+   "push": {
+    "remote_sha": "c832519",
+    "time": "2026-12-22 14:41:36 +0800",
+    "scope": "7617e8b..c832519 origin/cpp-frontend：W5.1 lazy lex 实现 + W4.1 探针适配 + token/总峰值实测与段 51"
+   },
+   "decision": "2026-12-22 用户分期裁决：W5.1 原硬门拆两层——token 段 ≤5M 是 W5.1a 判据（已达成：2 段=368,640 tryte，全量 281/281、diffid 52/52+4/4 ASan0）；W5.1 整体不宣称完成（原「流式/池化底座」目标未实现）；W5.1b 新批待做 = postasm 相位内存治理（CG.RECF_SLABS 334,134 条 / assemble_all prog / 标签表；当前 377K 总峰值 23,269,869=46.29%，距 48% 触发线 1.71 点、48.5% 暂停带 2.21 点、50% 红线 3.71 点）；W5.2/W5.3 阻塞于 W5.1b，先后置顺序 W5.1b→W5.2→W5.3。",
+   "stage_status": {
+    "W5.1a": "完成（token 段 2 段=368,640 tryte ≤5M；全量 281/281 PASS；diffid 52/52+4/4 ASan0）",
+    "W5.1b": "待做（postasm 相位内存治理；当前总峰值 46.29% 距 48% 触发线 1.71 点）",
+    "W5.2": "阻塞于 W5.1b",
+    "W5.3": "阻塞于 W5.2"
+   }
+  },
+  {
+   "batch": "W5.1b（2026-12-22）：postasm 相位内存治理——T1 PP 早释放 + T2 标签/undef/FBLOCKS/TVO 容器释放 + T3 记录 slab 回收/prog 增量",
+   "commit": "00f6c34（W5.1b-3 实现）；本笔（结果/账本收口）",
+   "src_sha256_16": "817661d9974ab45a",
+   "lines": 21913,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 15945453,
+   "heap_note": "W5.1b-3 实现（2026-12-22，cc/cc.c 21,913 行 / 1,194,058 B / sha16 817661d9974ab45a）：variant377 同输入（376,983 token / 1,528,169 B / 93 段，heap_phase_probe --tag w51b_final2）parse/lower 35,504,335−16,777,216=18,727,119=37.26%，concat/postasm 36,181,972−16,777,216=19,404,756=**38.60%**（旧 W5.1a 23,269,860=46.29%，−3,865,104 / −7.69 点；同口径旧值 23,269,869，差 9）≤40% PASS，余量 701,688 / 1.40 点；postasm 增量 0；输出 .trv 逐字节一致 sha256 cb57862eaa761bc0fc8eee7e4e44f8a788a55e5bc8be8f1108401d0403c9d2be，VM 73,826,926,871 步 exit=0。T1 pp_free_state 在 parse 前释放 PP 宏状态（parse −928,134）；T2 释放 LBL_SEQ/PEND_UNDEF/FBLOCKS/TVO_OUT 容器（concat 增量 1.55M→677,637；TVO 行串逐行 free 因 guest 分配器 O(n²) 回退为保留行串）；T3 rec_view_drop_step 逐片回收 RECF slab + pg_alloc 增量/编码按需（postasm 增量 0），编码轮新增 RELAX_HIT 硬报错 exit(3)；T4 未启用。正常自编译 selfhost_heap 17/0 峰值 **15,945,453 = 31.72%**（旧 W5.1a 19,110,384=38.02%，−3,164,931 / −6.30 点；parsed 15,115,554=30.07%；483s）；W4.1 17/0（eager 锚定，peak 19,704,798=39.20%）；新增 w51b_postasm_reclaim 6/0（--red 12/0）；diffid 输入 53 / 基线接受 52 / 目标相同 52 不同 0 / 链接 4/4 / ASan+UBSan 0，自编译输入 1,237,910 B sha256 9c54643f0914321a…；hir_dual 1144/0、cpp_ir_dual 2057/0、cc_pp 89/0、trvo 36/0、hir_general 231/0、trampo 15/0、token_stream 8/0、pass_gate 7/0、selfhost_build PASS、selfhost_std_lock 217/0、L3 固定点 PASS（stage1/2 电池各 29/0，stage2 与 stage1 逐字节一致）。不改 HIR/ABI/产物格式/W4.1 常量；无新 RFC；开发期按极简门禁未重跑全量。",
+   "decision": "2026-12-22 用户 W5.1b 分期裁决：W5.1b-1 只读分解其他 14.7M→W5.1b-2 选靶设计→W5.1b-3 实现目标 ≤40%（分解证明不可达时记录理由采用 ≤44%）；T1–T3 实测 38.60% 达标，未用退路；不启动 W5.2/W5.3 直到 W5.1b 完成（现已解除阻塞）。",
+   "stage_status": {
+    "W5.1a": "完成（token 段 2 段=368,640 tryte ≤5M；全量 281/281 PASS）",
+    "W5.1b": "完成（T1/T2/T3；377K 峰值 19,404,756=38.60% ≤40%，余量 1.40 点；正常自编译 selfhost_heap 15,945,453=31.72%；产物逐字节一致）",
+    "W5.2": "解除阻塞待启动（W5.1b 已完成；顺序 W5.2→W5.3）",
+    "W5.3": "待 W5.2 后启动"
+   }
+  },
+  {
+   "batch": "W3.3（2026-12-22）：非异常最后 3 份语料收口（test23/29/77）+ --hir rwcopy 单子节点",
+   "commit": "50151cf（W3.3 实现/测试）；本笔（结果/账本收口）",
+   "src_sha256_16": "b28453f47c9c14ab",
+   "lines": 21915,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 15959997,
+   "heap_note": "W3.3（2026-12-22，cc/cc.c 21,915 行 / sha16 b28453f47c9c14ab）：非异常最后 3 份语料收口——test23_ops_ptr（聚合赋值 *p = tmp，H_S_COPY，exit 118 / 7 函数 / 120 节点）、test29_copy（隐式拷贝 q=p + 用户拷贝构造，exit 161 / 8 / 130）、test77_member_init（类类型成员构造序 + 逆序析构，exit 73 / 7 / 119）；三文件并入 cpp_ir_dual 模块集（PIN 48 文件 / 267 函数 / 4674 节点），两轨 .trv 逐字节 + HIRFN 全 1；整文件直出 **60 / 77 = 77.9%**、非异常 **60 / 60**；cpp_ir_dual 2095/0、cpp_ir_gate_negative 110/0（XFAIL 1；--red 142/0）、cpp_mode0_golden 793/0、x1_preflight 513/513（77 文件）、cpp_cport_lower 77/0+53、cpp_cport_e2e 76/0+54、hir_dual 1144/0、hir_general_c 231/0、hir_incdec_mem 91/0、hir_agg_array 77/0、cc_hir_verify_lock 34/0、cc_hir_f4_lock PASS、cc_hir_spec_lock 14/0、prod_handwritten_scan 全部审核、selfhost_build PASS、selfhost_l2 77/53、t2b3_vroot 45/0。改 cc/cc.c/cc/hir.c：--hir H_BIN sub=-2 单子节点装载（b 缺省、hirl_shape_ok 只带 a）+ hir_verify T1 规则（a 在、b/c 空、源/结果指针）；cpp_ir_stmt 聚合 COPY/拷贝 init/SP_MEMBER/成员 dtor、cpp_ir_gate 聚合局部右值放行、cpp_ir_expr 嵌套对象成员基址修；不改 HIR 节点/枚举/ABI 字段；新测试/门禁异步重跑 L3 固定点 PASS（stage1/2 电池 29/0，stage2≡stage1）；selfhost_heap 17/0 峰值 **15,959,997 / 50,266,112 = 31.75%**（parsed 15,136,425=30.11%，461s；上一 W5.1b 15,945,453=31.72%，+14,544）；开发期按极简门禁未重跑全量。",
+   "decision": "W3.3 按 W3.2→W3.3→W3.6 顺序完成 T2-b-3 后剩余非异常语料；17 份 EH TU 仍按 2026-12-22 路径 B 豁免到 M5（RFC-M4-01 未实现）；T2-b-4 右值源仍开放；下一步 W3.6。",
+   "stage_status": {
+    "W3.2": "完成（T2-b-3 虚根；45/0）",
+    "W3.3": "完成（60/77；非异常 60/60；test23/29/77 并入模块集）",
+    "W3.6": "待启动",
+    "W3.7": "待启动",
+    "W3.8": "待启动"
+   }
+  },
+  {
+   "batch": "W3.7a（2026-12-22）：X2 默认直出 + TRV_CPP_IR=0/--text 逃生舱 + 模式键进内容缓存键（保留 cpp/src）",
+   "commit": "5abf9dc（实现/测试/工具适配）；本笔（W3.7a 结果/文档/账本收口）",
+   "src_sha256_16": "b28453f47c9c14ab",
+   "lines": 21915,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 15959997,
+   "heap_note": "W3.7a（2026-12-22，cc/cc.c 未改：21,915 行 / sha16 b28453f47c9c14ab；仅 cpp/c + tests/tools）：tricpp 默认 X2 直出 Typed-HIR；TRV_CPP_IR=0（host）/ --text（guest/CLI）C 文本逃生舱；compile_env_key 纳入归一化 TRV_CPP_IR（default/1 同键、=0 另键）且 ensure_trvo 脏缓存负例（默认 rebuilt→hit；=0 rebuilt）通过。新红锁 tests/x2_default_direct.py 改前 10 PASS/15 FAIL → 改后 31 PASS/0 FAIL（T1 test03/test41/T2 test44 默认 .hir + --hir 消费 + VM exit Golden + 与 =0 .trv 逐字节；EH 默认拒/=0 可降级；显式=1 与默认 .hir 相同）。cpp_ir_dual 2095/0（模式1改走默认）、cpp_ir_gate_negative 110/0+XFAIL1、cpp_mode0_golden 793/0、t2b3_vroot 45/0、cpp_byte_identity_wl 2/0、cpp_frontend_e2e 263/0、cpp_cport_lower 77/0+53、cpp_cport_e2e 76/0+54、cpp_cport_capacity 12/0、cpp_cport_scale 0.04s、cpp_byvalue_guard 5/5、cpp_cross_backend 77/53/0、routeb_golden 20/0、cpp_semantics_fuzz 64（0 REAL_DIFF）、selfhost_l2 77/53、selfhost_l2_tcc 77/53+ABI、tcc_hermetic PASS、tcc_cpp_fuzz 40/0、audit_cport_fuzz 500/0、x1_preflight 513/513、hir_dual 1144/0、selfhost_std_lock 217/0、BASE-A2 351/353、diffid 输入53/基线接受52/目标52同0异/链接4/4/ASan0；隔离 worktree tmp/routeb/step9/w37a @5abf9dc 全量 **284/284 PASS (925.9s, 0 FAIL/TIMEOUT/MISS)**，selfhost_heap 17/0 peak 15,959,997=31.75%（无 +1 点异常）、W4.1 17/0、L3 固定点 PASS。",
+   "census": [
+    "docs"
+   ],
+   "decision": "W3.7 拆两刀：W3.7a 仅切 X2 默认直出并保留 cpp/src/transpiler.py；本轮完成并推送（origin/cpp-frontend 5abf9dc，含前置 cf41db2/cc441f3）；W3.7b 在 W3.7a 全绿推送后单独做零引用扫描+删目录+冻结套件含 --red+全量推送；W3.7b 收口后停点再开 W3.8。",
+   "full_gate": {
+    "when": "2026-12-22 隔离 worktree tmp/routeb/step9/w37a @ 5abf9dc",
+    "suites": 284,
+    "pass": 284,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 925.9,
+    "log": "tmp/w37a-full.log",
+    "note": "PASS 284/284；selfhost_heap 17/0 15,959,997=31.75%；W4.1 17/0；L3 固定点 PASS；新 x2_default_direct 31/0"
+   }
+  },
+  {
+   "batch": "W3.7b（2026-12-22）：删除 Python 前端（cpp/src 7 模块 6,292 行 + cpp/transpiler.py 58 行）；零活跃引用 + 冻结套件--red + 全量",
+   "commit": "7ab0e54（W3.7b 删除/清理实现）；本笔（结果/文档/账本收口）",
+   "src_sha256_16": "b28453f47c9c14ab",
+   "lines": 21915,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 15959997,
+   "heap_note": "W3.7b（2026-12-22，cc/cc.c 未改：21,915 行 / sha16 b28453f47c9c14ab；删除 cpp/src 7 模块 6,292 行 + cpp/transpiler.py 58 行；仅 cpp/c 注释/tests/tools/frozen metadata 清理）：零活跃引用扫描（cpp/src/transpiler/import cpp_/from cpp_/Makefile/CI/shell/活跃命令）0 命中（仅历史文档文字、test08a 语料注释词与本地工具 import 假阳性）；删后冻结套件全绿：cpp_cport_lexer 144/0、parse 130/0、sema 77/0/53、reject 130/0、diagcodes 6/0、capacity 12/0、scale 0.04s、lower 77/0+53、e2e 76/0+54、byvalue 5/5、cross_backend 77/53/0、vcall 14/0、frontend_e2e 263/0、tcc_hermetic PASS、tcc_cpp_fuzz 40/0、selfhost_l2 77/53、selfhost_l2_tcc 77/53+ABI、cpp_audit 41/0、x2_default_direct 31/0、routeb_golden 20/0、audit_cport_fuzz 500/0（122 双接受/378 双拒绝/0 差异/0 崩/0 字节差/0 挂死）；cpp_byte_identity_wl --red 6 PASS/1 XPASS（假条目预期红自证）；cpp_ir_gate_negative --red 142/0+XFAIL1；隔离 worktree tmp/routeb/step9/w37b @7ab0e54 全量 **284/284 PASS (924.2s, 0 FAIL/TIMEOUT/MISS)**，selfhost_heap 17/0 peak 15,959,997=31.75%、W4.1 17/0、L3 固定点 PASS。归档标签 archive/pre-w4-python-oracle @ b3723f7 保留。",
+   "census": [
+    "docs"
+   ],
+   "decision": "W3.7b 仅在 W3.7a 全绿推送（origin 2218859）后执行；物理删除 Python 前端并完成冻结套件含 --red 与隔离全量；W3.7b 推送后按停点等待确认，再开 W3.8（M4-pending 14 项 + EH 17 豁免记录 + M4 终验）。",
+   "full_gate": {
+    "when": "2026-12-22 隔离 worktree tmp/routeb/step9/w37b @ 7ab0e54",
+    "suites": 284,
+    "pass": 284,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 924.2,
+    "log": "tmp/w37b-full.log",
+    "note": "PASS 284/284；selfhost_heap 17/0 15,959,997=31.75%；W4.1 17/0；L3 固定点 PASS；删后冻结套件全绿"
+   }
+  },
+  {
+   "batch": "W3.8（2026-12-23）：M4-pending 14 项清零（C23/浮点/musl/ABI/调试图 + 3 矩阵模块 + 2 新锁）+ 17 份 EH TU 路径 B 登记 + M4 终验",
+   "commit": "c62bfc6（W3.8 实现：图/不变量/矩阵/新锁/survey 登记）；本笔（结果/文档/账本收口）",
+   "src_sha256_16": "b28453f47c9c14ab",
+   "lines": 21915,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 15959997,
+   "heap_note": "W3.8（2026-12-23，cc/cc.c 未改：21,915 行 / sha16 b28453f47c9c14ab；仅测试/工具/文档）：M4-pending 仍归 14/14 三对应齐（图 m4-c23.md/m4-float-dataflow.md/m4-musl-boundary.md/abi-boundary.md/m4-debug-pass.md；不变量 INVARIANTS.md §四 N-M4-5/6/7；矩阵 c23.c 12/float.c 10/abi_callconv.c 10 + cc_matrix.py 167/0）；新锁 musl_boundary_lock.py 8/0（--red 5/0）、debug_info_boundary_lock.py 6/0（--red 4/0）；tests/run_all_tests.py 284→286；tools/hir_fallback_survey.py 登记 hir_expr_tree#67（首轮全量 285/286 唯一失败；hir_survey_tool 20/0、--red 32/0）；17 份 EH TU 按 RFC-M4-01 路径 B 登记 M4-pending.md §待做（M5），不算 M4 销项；隔离 worktree tmp/routeb/step9/w38 @ c62bfc6 全量 **286/286 PASS (826.5s, 0 FAIL/TIMEOUT/MISS)**，selfhost_heap 17/0 peak 15,959,997=31.75%、W4.1 17/0、L3 固定点 PASS；diffid 输入53/基线接受52/目标52同0异/链接4/4/ASan0；首轮临时笔 d928653 唯一失败为 hir_survey_tool 新拒绝点未登记，补登后 amend c62bfc6 复跑全绿。",
+   "census": [
+    "docs"
+   ],
+   "decision": "W3.8 清零 M4-pending 仍归 M4 的 14 项（2026-12-14 转 M3 的 11 行与 RFC-M4-01 路径 B 的 17 份 EH TU 不计入），完成 M4 当前子集终验：隔离全量 286/286、L3 固定点、diffid、四账/audit §十二/账本；推送收口后不自行启动 W5.2/W5.3 或后续批次，待用户指示。",
+   "full_gate": {
+    "when": "2026-12-23 隔离 worktree tmp/routeb/step9/w38 @ c62bfc6",
+    "suites": 286,
+    "pass": 286,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 826.5,
+    "log": "tmp/w38-full.log",
+    "note": "PASS 286/286；selfhost_heap 17/0 15,959,997=31.75%；W4.1 17/0；L3 固定点 PASS；新矩阵 167/0 + 两新锁 8/0、6/0；hir_survey_tool 20/0"
+   }
+  },
+  {
+   "batch": "W2.2-S18（2026-12-23）：FLOAT 28 接入既有 Typed-HIR（H_CONST TF45 raw / H_FBIN / H_FUN / H_FCMP / H_CONV；0 新节点；6 个 _Complex 保持回退）",
+   "commit": "6c4ff1d（实现、tests/hir_float.py 红锁、dual/survey 工具与测试步数预算）；本笔（结果/文档/账本收口）",
+   "src_sha256_16": "d620d3aaec65c2ca",
+   "lines": 22122,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 15969069,
+   "heap_note": "W2.2-S18（2026-12-23，cc/cc.c 21,915→22,122 行 / sha16 d620d3aaec65c2ca；RFC-M4-05 条件绑定批复后）：28 个 FLOAT 目标（34−6 complex）全走既有 HIR 节点（0 新节点；H_CONST/H_FBIN/H_FUN/H_FCMP/H_CONV；6 complex 保持回退）；tests/hir_float.py 改前 32 PASS / 28 FAIL → 60/0，--red 4/0；B0 回退 119→91（旧 2401 函数内 28 翻转；全表含 5 个新助手 2406 函数 / IR 2315 = 96.2% / 回退 91）；hir_dual 1144/0、hir_general_c 237/0、cc_matrix 167/0、x1_preflight 513/513、routeb_golden 20/0、cpp_ir_dual 2095/0；diffid 输入53/基线接受52/目标52同0异/链接4/4/ASan·UBSan 0；L3 固定点 PASS（stage2≡stage1、电池 29/0×2；源码增长后旧默认 60e9 步在 stage2 耗尽 rc=124，实测 75e9 通过，tests/selfhost_l3.py、tests/selfhost_heap.py、tools/heap_phase_probe.py 默认步数调 75e9）；selfhost_heap 17/0 峰值 15,969,069 / 50,266,112 = 31.77%（+9,072 tryte；≤33% 硬约束通过）；unsafe_block_lock BASE-A2 PASS；selfhost_std_lock 217/0。",
+   "s18_reclassified_float_fallbacks": "hir_dual 8 个旧浮点回退对照改判启用的判据（非设计性回退，S18 后由既有 HIR 支持）：cast_double_fallback=显式 (int)(double)5（H_CONV I2F/F2I）；ternary_double_fallback=三目结果仍为 int、仅臂内有显式 (int)(double)1（非浮点结果三目）；ternary_float_arm_cast_fallback=仅臂内显式 (int)0.0、结果 int；float_literal_zero_fallback=int 函数 return 0.0（return 路径 F2I）；global_double_fallback=全局 double 读 + 显式 (int)；member_double_fallback=指针成员 double 读 + 显式 (int)；ptrint_double_fallback=double 形参显式 (int)；member_dot_double_fallback=局部结构体点号 double 成员读 + 显式 (int)。共同判据：均为 S18 目标面（FLOAT 28）内的合法 C 浮点字面量/对象/显式整浮转换；S18 前回退是准入/发射未接浮点缺口，不是设计上禁止；6 个 _Complex 与裸浮点条件、浮点结果三目、浮点赋值等仍保持回退。改判证据：tests/hir_dual.py 8 例两轨 .trvo 逐字节相同且 VM/host 语义对拍通过（全组 1144/0）、tests/hir_float.py 60/0、--red 4/0。",
+   "decision": "S18 按 RFC-M4-05 收口：28 目标全 IR 且两轨逐字节相同、6 complex 未误收；L3/hermetic 默认关未跑（按既有口径），未启动 W5.2/W5.3 或 S19；下一步 S19 AGGINIT 43。"
+  },
+  {
+   "batch": "W2.2-S19（2026-12-23）：AGGINIT 36 solo 接入既有 Typed-HIR（0 新节点/0 新辅助；声明拷贝 N_DEREF/N_INDEX、拷贝赋值 RHS N_DEREF/N_INDEX、初始化列表浮点→_Bool、聚合体三目声明；排除 5 个复合字面量 + cc/cc.c:main + 90_reject_complex）",
+   "commit": "765fdf0（红锁 tests/hir_agginit.py）；4e0910f（实现、tests/hir_dual.py 改判、tests/hir_survey_tool.py 阈值、tools/hir_fallback_survey.py 锚点）；e2a1b6f（结果/文档/账本收口）；eecd282（隔离全量首跑唯一失败 hir_default_gate 旧回退探针换 S22 复合字面量）",
+   "src_sha256_16": "ff2b7096ce4e3ad0",
+   "lines": 22199,
+   "ratchet": {
+    "ty_decl": 15,
+    "bridge": 0,
+    "ty_helper": 8,
+    "ty_strcmp": 0,
+    "ty_strchr": 15
+   },
+   "heap_peak_tryte": 16007094,
+   "heap_note": "W2.2-S19（2026-12-23，cc/cc.c 22,122→22,199 行（+77）、sha16 ff2b7096ce4e3ad0）：36 个 solo 真 AGGINIT 全翻转（HIRFN=1；0 新节点、0 新辅助函数；不改 cc/hir.h、cc/hir.c、HIR 文本/ABI、legacy 语义）；tests/hir_agginit.py 改前 28 PASS / 45 FAIL → 落地 73/0，--red 4/0（准入退回 B 红 + H_S_COPY 整块长度置 0 A 红）；全表 probe 2,406 函数 / IR 2,351 = 97.7% / 回退 55（S18 91 − 36）；排除钉 7/7 保持 HIRFN=0（5 复合字面量、cc/cc.c:main、90_reject_complex）；hir_dual 1144/0（agg_assign_deref_rhs_fallback 1 例由回退改判启用，两轨 .trvo 逐字节相同）、hir_general_c 237/0（文件 131 / 模式0可编 117 / 两轨逐字节相同 117 / HIRFB 0；cc/cc.c 两轨字节同）、hir_survey_tool 20/0（小扫掠 1,389 函数 / IR 1,348 / 回退 41 / 21 拒绝点；锚点已更新）、hir_float 60/0、hir_local_init 98/0、hir_agg_array 77/0、hir_fallback 439/0、cc_matrix 167/0、cc_type_unit 16/0（495 项）、cc_vmt_param 36/0、hir_member_chain 84/0、hir_arr_member 96/0、hir_arr_2d 120/0、hir_static_local 98/0、hir_incdec_mem 91/0、hir_cmpnd_bitop 186/0、hir_str_literal 132/0、hir_word_scalar 806/0、hir_variadic_call 157/0；diffid 输入 53 / 基线接受 52（拒 declit_whitebox.c）/ 目标文件相同 52 不同 0 / 最终链接 4/4 / ASan·UBSan 0（自编译输入 1,260,137 B sha256 7fb5bdd11f604ab8…）；L3 固定点 PASS（stage2≡stage1 + 电池 29/0×2；默认 75e9，hermetic 未跑）；selfhost_heap --tag s19 17/0 峰值 16,007,094 / 50,266,112 = 31.84%（较 S18 +38,025 tryte / +0.08 点；≤33% 硬约束、距 48% 停线余 16.16 点；解析完成 15,298,308 = 30.43%）；heap_phase_probe --steps 75000000000 --tag s19：60,319,834,098 步 / 547.14 s / 110.25 MIPS（并行三 VM 时测）/ halted=1，75e9 余量 14,680,165,902 步（19.57%），未触 100e9 评审线；阶段 brk 峰值 32,784,310 − base 16,777,216 = 16,007,094 = 31.84%，大请求站点 15 / 事件 96 / grew 47 / 合计 12,784,527 tryte / maxhole 710,694，无新增悬崖站点；selfhost_std_lock 217/0、unsafe_block_lock BASE-A2 31/0。",
+   "s19_step_count_reverse_drop": "S19 heap_phase_probe 实测 60,319,834,098 步，较 S18 62,341,878,128 步反向减少 2,022,044,030 步（−3.24%），尽管 cc/cc.c +77 行；说明 36 个函数改走 IR 路径减少了自编译执行步数（HIR 发射/路径比 legacy 更省步），75e9 余量 14.68e9（19.57%）；详见 docs/arch/l3-step-budget.md §五。",
+   "s19_reclassified_agginit_fallbacks": "hir_dual 1 个聚合体回退对照改判启用的判据（非设计性回退，S19 支持面内）：agg_assign_deref_rhs_fallback = `struct S q; q = *p;`（解引用聚合体右值，不是局部结构体变量）。S19 前回退属准入限制；S19 后 hir_agg_copy_rhs_ok 收 N_DEREF/N_INDEX，H_S_COPY 源地址镜像 addr_of(N_DEREF)（rwcopy(指针值)），两轨 .trvo 逐字节相同且 VM/host 语义通过（hir_dual 全组 1144/0，tests/hir_agginit.py 73/0）。5 个复合字面量函数仍归 COMPLIT/S22，不在此改判。",
+   "decision": "S19 按用户批准 36 solo 收口：36/36 无设计性回退；0 新节点/0 新辅助函数、不改 cc/hir.h/cc/hir.c；5 复合字面量归 S22（COMPLIT 13）、cc/cc.c:main 归 S20（STATIC 15）、90_reject_complex 留 _Complex 边界；不启动 W5.2/W5.3 或 S20；下一步 S20 STATIC 15、S21 STMT 9、S22 COMPLIT 13、S23 VOLATILE 4、S24 VARARG 4、S25 INCDEC 1、S26 OTHER 13、S27 gate 6。",
+   "full_gate": {
+    "when": "2026-12-23 隔离 worktree tmp/routeb/step10/s19 @ eecd282",
+    "suites": 288,
+    "pass": 288,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 818.5,
+    "log": "tmp/w24/s19_full2.log",
+    "note": "PASS 288/288；首跑 287/288 唯一 FAIL=hir_default_gate 旧回退探针仍用 S18 已改判 member_dot_double 形态（e2a1b6f）；换 S22 复合字面量回首探针后 eecd282 重跑 818.5s 全绿。selfhost_heap 17/0 峰值 16,007,067（worktree 默认路径；主树 --tag s19 实测 16,007,094 = 31.84%）、W4.1 17/0、L3 固定点 PASS、hir_agginit 73/0；工作树依赖 third_party 子模块与 tinycc 本地拷入副本，vm/bin 目录创建后重跑；无源码变化。"
+   }
+  },
   {
    "batch": "W2.2-S20（2026-12-23）：STATIC 7 个真 static（含 cc/cc.c:main）接入既有 Typed-HIR（0 新节点/0 新私有 sub/0 cc/hir.c；静态实参、静态标量/指针自增、静态聚合体声明与结构体成员基址复用既有节点）",
    "commit": "36c8db8（S20-1 无设计性回退确认）；50a343a（S20-2 红锁 tests/hir_static.py）；b440153（S20-3 实现、survey 锚点、S19 main 排除钉移交）；本笔（S20-4 文档/账本收口）",
@@ -7081,7 +7115,9 @@
    "heap_peak_tryte": 14240493,
    "heap_note": "W4.1c-2/3（2026-12-24，cc/cc.c 22,558 行（+51；bytes 1,225,745）、sha16 dc706e54ffc2dacb）：0 新 HIR 节点/私编码/不改 cc/hir.c；合并因依赖（3-tryte 偏移索引须先有名字池）。改动：ATOM_TXT_BLK=8192 字符块池 + ATOM_REF_MAX=14,348,906（3-tryte 上限硬拒）；atom_name_add/atom_ref_get/atom_ref_put/atom_name_of；ATOM_NAME 从 9-tryte 指针块表改 unsigned char ** 3-tryte base-243 索引块表；atom_intern 不再 strdup；atom_table_free 逐块释放 ATOM_TXT。净函数 +3（删 atom_name_cell，增 4 helper）：分母 2,420→2,423；hir_general_c 237/0 = 2,410/2,423=99.5% / 回退 13（旧 2,399/2,412=99.5% 同增口径）。红锁 tests/w41c_atom_names.py 5/0（--red 4 变异；改前 0/5 红）；w41b 锁更新后 10/0；登记全量清单 297→298。heap：selfhost_heap --tag w41c23 17/0 峰值 14,240,493 / 50,266,112 = 28.33%（parsed 14,151,033；较 W4.1c-1 14,803,911 释放 563,418 tryte/1.121 点；距≤28% 还差 165,982/0.33 点）。门禁：diffid 53/52/0+链接4/4+ASan0（自编译 1,282,419 B sha 5456ec25748e396b…；tmp/w24/s31_w41c23_diffid.log）；L3 固定点 PASS（tmp/w24/s31_w41c23_l3.log）；hir_dual 1144/0；hir_general_c 237/0；selfhost_build PASS；unsafe_block_lock --red 33/0（351/353）；w41red 5/0、w51b 6/0、cc_relax 80/0、std_lock 217/0；隔离全量 @ddb1548 298/298 PASS（2782.6s，tmp/w24/s31_w41c23_full.log；并发压测下 W4.1 首跑 TIMEOUT，harness 串行重试 548.98s PASS，末表 TIMEOUT 0；已推 origin/cpp-frontend）。",
    "decision": "W4.1c-2/3 达 28.33%（距 ≤28% 仅 0.33 点/165,982 tryte）；W4.1c-4 试验按统一视图决策撤回不落盘，W4.1c 后续暂停待 Day1–2 裁决；W5.2 暂不启动。",
-   "census": ["docs"],
+   "census": [
+    "docs"
+   ],
    "full_gate": {
     "when": "2026-12-24 隔离 worktree @ddb1548（--jobs 4）",
     "suites": 298,
@@ -7108,7 +7144,9 @@
     "ty_strcmp": 0,
     "ty_strchr": 15
    },
-   "census": ["docs"],
+   "census": [
+    "docs"
+   ],
    "heap_peak_tryte": 14240493,
    "heap_note": "Day1–2 只读盘点（cc/cc.c 无改动，同 ddb1548 sha16 dc706e54ffc2dacb/22,558 行/1,225,745 B；heap 沿用 14,240,493=28.33%，全量沿用 298/298 PASS）：① docs/arch/memory-table-registry.md（103 行）——基线钉死 W4.1b 代码哈希 ffc3be3（初版 4774957；f4f62d7 为文档收口非代码），逐表生命周期/分配释放/增长/T_peak 同时 live/空洞窗口；T_peak postasm 占用 14,213,043、freesum 5,235,390、估算 live 8,977,653、maxhole 125,001、frag_gap≈5.24M；第 6 行 legacy 同台比较 484,236 tryte/0.963 点（不标不做，留 W5.3/Phase2 后）；token 0.18 非充分（T_peak=0）；② docs/arch/heap-phase-probe-trace-design.md（67 行）——Phase Arena 按生命周期（非统一物理 arena）、(live_bytes,high_water_bytes,frag_gap) 三元组+轻量 trace（默认关）+离线 Python 重放器设计（实现在 W4.1c 后/W4.1d，本轮不改工具）；③ docs/arch/hir-private-conventions.md 原地升级为唯一权威表（52 行，生产者/消费者/语义边界/断言列；冻结 H_S_COPY.u.slot=1、H_BIN.sub=-1/-2/-9、H_S_STORE.sub=6），cc/hir.h 单行指向，tests/_hir_private_lock.py 约束锁挂 hir_dual/cpp_ir_dual（1144/0、2100/0 保持；std_lock 217/0）；④ S28 enum-VLA 归属澄清=parser×sema 符号表视图不一致，归 W5.3/Phase2 后，不塞 W5.2；⑤ 标签哈希 0.75 isolated 实测：对照 0.7 变体（tmp/s29_label07_probe，--tag w41c_lh07）峰值 14,232,303=28.3%，当前 0.75 为 14,240,493 → 0.75 单独 +8,190 tryte / +0.016 点（收益为负 −8,190 / −0.016 点，已回填 registry §4）；W4.1c-1 合计 −180,225 主要来自 OFF_CHK32（约 −188,415）。",
    "decision": "三个必答：① 五表强耦合/碎片主导（T_peak live≈8.98M vs 高水位14.21M，frag_gap≈5.24M，释放时机敏感）；② W4.1c 不含 token 0.18 不能达 ≤28%（已落主项 1.48 点→28.33%，差 0.33 点，token T_peak=0；标签0.75 isolated 为 −8,190 负收益）；③ 预置硬卡 28.00%；若不能则优先 W4.1d Phase Arena/离线重放找不触语义的 0.33 点，legacy 0.963 保留 W5.3 清理批保险、不作 W5.2 前置（13 边界/双轨 oracle/parser 重写与 diffid 冻结）。"
@@ -7136,10 +7174,27 @@
     "l3_fixedpoint_seconds": 575,
     "heap_seconds": 509,
     "lock_seconds": 92,
-    "diffid": "输入 53；接受 52（拒 1）；对象 52 同 / 0 异；链接 4 同 / 0 异；ASan/UBSan 0"
-   ,
-   "full_gate": {"when": "2026-12-24 12:23-12:49", "suites": 299, "pass": 299, "fail": 0, "xfail": 0, "xpass": 0, "timeout": 0, "miss": 0, "seconds": 1601.3, "log": "tmp/push-full-20261224-122356.log", "note": "pre-push 独占串行全量（B-1 EXCLUSIVE 通道）；合入前未另跑"},
-   "push": {"remote": "origin/cpp-frontend", "from": "a470dd1", "to": "9789b19", "note": "pre-push 钩子唯一一次全量；W4.1d B 轨 + 门禁口径落文"}}
+    "diffid": "输入 53；接受 52（拒 1）；对象 52 同 / 0 异；链接 4 同 / 0 异；ASan/UBSan 0",
+    "full_gate": {
+     "when": "2026-12-24 12:23-12:49",
+     "suites": 299,
+     "pass": 299,
+     "fail": 0,
+     "xfail": 0,
+     "xpass": 0,
+     "timeout": 0,
+     "miss": 0,
+     "seconds": 1601.3,
+     "log": "tmp/push-full-20261224-122356.log",
+     "note": "pre-push 独占串行全量（B-1 EXCLUSIVE 通道）；合入前未另跑"
+    },
+    "push": {
+     "remote": "origin/cpp-frontend",
+     "from": "a470dd1",
+     "to": "9789b19",
+     "note": "pre-push 钩子唯一一次全量；W4.1d B 轨 + 门禁口径落文"
+    }
+   }
   },
   {
    "batch": "W4.1d A 轨 DEF-ENUM-SHADOW-01（2026-12-24）：枚举常量被内层同名变量/形参遮蔽时静默错编 → is_enum_const_visible 过滤 parse_primary/named_const 两处查找（A-2 enum-VLA 的公共前置；diffid 中性）",
@@ -7342,7 +7397,7 @@
      "A-7 full 301/301 was before this batch; not rerun"
     ],
     "w52_start": "待用户裁决",
-   "pre_commit_fast": "通过：279 套 498.0s（PASS 279 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），提交 a5156f1（非 --no-verify）"
+    "pre_commit_fast": "通过：279 套 498.0s（PASS 279 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），提交 a5156f1（非 --no-verify）"
    }
   },
   {
@@ -7374,7 +7429,7 @@
     "new_lock": "tests/w52_srcloc.py 6/0（--red 9/0）；fast 套件第 280 套",
     "l3_fixed_point": "PASS：stage1 冒烟+电池 29/0、stage2 电池 29/0、stage2≡stage1 逐字节；75e9 帽、毒化默认开；hermetic 默认关未跑",
     "pre_commit_fast": "通过：280 套 501.1s（PASS 280 / FAIL 0 / XFAIL 0 / XPASS 0 / TIMEOUT 0 / MISS 0），代码提交 701cb39（非 --no-verify）；日志 tmp/w52_probe/commit.log",
-        "commit_hash": "701cb39"
+    "commit_hash": "701cb39"
    }
   },
   {
@@ -7421,7 +7476,9 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 14094153,
-   "census": ["cpp/c"],
+   "census": [
+    "cpp/c"
+   ],
    "heap_note": "实测 selfhost_heap 17/0：峰值 14,094,153 / 50,266,112 = 28.039%（与 B1 完全相同；cc/cc.c 未变，VM 插桩自编译 480s；距 33% 硬停 4.9609 点）。diffid 成立（基线 72c1bc1 未前移；53 输入/接受 52/对象 52 同 0 异/链接 4/4/ASan 0；自编译 1,271,344 B sha f1f1f7416f29d6f5…）。hir_general_c 重冻 237/0（116 条；S:cpp/c/cpp_lexer.c 源/产物变，另 10 个 S:cpp/c/*.c 因包含改布局的 cpp_lexer.h/cpp_parser.h 产物变，其余 105 不变；IR 2,423/2,423=100%，HIRFB 0）。定向：w52_cpp_loc 7/0（--red 10/0）；cpp_cport_lexer 144/0（冻结 TSV SHA 全等）；cpp_cport_reject 130/0；cpp_cport_cli 12/0；cpp_cport_diagcodes 6/0；hir_ptrarith 273/0；hir_char_cast 106/0；unsafe_block_lock 31/0（BASE-A2 350/353，fixed_char_buf 182）。",
    "decision": "① W5.2-2b 落地：cpp_lexer.h Tok 增 int col；cpp_parser.h 的 PTok 改 typedef Tok PTok（消除两份布局漂移）；cpp_lexer.c 维护 line_start（主循环换行/块注释换行复位）与 tcol，6 类 token 写 col、EOF 写 ecol；lex_error(int line,int col,const char*) 默认仍 [LexError] L%d: %s，TRV_DIAG_COL=1 输出 L%d:%d: %s（guest getenv 恒 NULL → 默认）；tricpp selftest-lex dump 保持 kind/val/line 不改冻结快照口径。② 未改 cc/cc.c（sha b3ccfc65 同 B1）、Token 45-tryte 布局、HIR/Arena；parse_err/sema_error 仍旧行/码口径（留 W5.2-5）；cpp 前端无预处理，宏展开位置留 W5.2-3/4。③ 锁：新 w52_cpp_loc.py 7/0（--red 10/0）；cpp_cport_lexer 144/0 冻结快照未变；diffid 成立；heap 28.039%；golden 重冻仅源/头包含面变化。④ 不宣称 W5.2 完成；不推送。",
    "w52_cpp_loc_slice3": {
@@ -7540,18 +7597,41 @@
     "ty_strchr": 15
    },
    "heap_peak_tryte": 14277951,
-   "census": ["docs"],
+   "census": [
+    "docs"
+   ],
    "heap_note": "未改 cc.c（沿用 B5 17/0：14,277,951 / 50,266,112 = 28.405%）。B6 定向读数：selfhost_l3 固定点 PASS（stage1/stage2 电池 29/0×2、stage2≡stage1 逐字节、probe oracle 23/0；hermetic 默认关未跑）；C2（TRV_PA_SELF_COMPILE=1）毒化关 60,242,296,038 步 / 毒化开 60,661,127,924 步，两遍逐字节相同，W4.1d Phase Arena 锁：26 PASS / 0 FAIL；hir_dual 765/0（golden 386 条全匹配）；cpp_ir_dual 2438/0（golden 348 条全匹配）；hir_general_c 237/0（golden 116 条匹配）；diffid 成立（53 输入/接受52/对象52同0异/链接4/4/ASan0；self 1,283,319 B f9706c12…）；selfhost_std_lock 219/0（B4/B5 两新头各 +1 文件 lint：217→218→219）；unsafe_block_lock 31/0（350/353）；fast 285/0 463.2s；S0 全量门禁 308/308 PASS（1562.5 s，日志 tmp/push-full-20261225-053036.log；cc_deep_heavy 254.29 s；selfhost_heap 538.39 s；selfhost_l3 560.51 s；w41_streaming_memory 476.65 s；w41d_phase_arena 79.24 s；cpp_strict_oracle 116.71 s；hir_general_c 109.36 s）。",
    "decision": "B6.1：B4/B5 已删除重复关键字/运算符表、内联转义链、lex_isxdigit 与 cpp_lexer getenv/diag_col_on；其余均为有意适配层，无可安全删除旧路径，本批无源码改动（不凑数）。B6.2：C++ `LEX_PUNCT_CPP[]` 保持原 `<<` 先于 `<<=` 顺序的冻结快照 quirk（实测 `<<=`→`<<`+`=`、`>>=`→`>>`+`=`；cpp_lexer.c 顶部旧注释不一致）已登记执行计划 W5.3 待迁移项，修正须单独裁决并迁移 144 例快照，不得静默重冻。B6.3：堆 B3 14,106,636→B4 +129,690（有效源码 +278 行，~466 tryte/行）→B5 +41,625（+73 行，~570 tryte/行）；新头仅静态表/无状态函数，diff 无新 malloc/calloc/realloc/free 调用点；B4 parsed 14,218,812→compiled 14,236,326，B5 parsed 14,229,747→compiled 14,277,951；属源体量/AST/记录正常增量非泄漏，不做 28% 微调。B6.4：std_lock +2 = CORE_SOURCES 新增 lex_kernel.h/diag_kernel.h 各 1 条逐文件 lint PASS，断言未减；matrix 已无 getenv 行（cpp_lexer 首个未解析 strcmp，cpp_parser/sema_build vfprintf，tricpp fopen）。B6.5：L3/C2/dual/golden/diffid/heap/std_lock/unsafe/fast 全部定向读数入账；全量 308 套与推送按 docs/hard-gates.md 与 .githooks/pre-push 仅在用户批准后跑一次；不宣称 W5.2 完成，等批准推送。 S0（2026-12-25）：TRV_GATE_FULL=1 git push origin cpp-frontend 触发唯一一次全量，308/308 PASS（1562.5）；已推送 05c0d91..c063bf0 至 origin/cpp-frontend（c063bf0），本笔为 docs-only S0 回填提交（plain push，不触发第二轮全量）；不宣称 W5.3 完成，W5.3 待用户批准 S1。",
    "full_gate": {
     "when": "2026-12-25 05:30–05:58",
-    "suites": 308, "pass": 308, "fail": 0, "xfail": 0, "xpass": 0, "timeout": 0, "miss": 0,
-    "seconds": 1562.5, "log": "tmp/push-full-20261225-053036.log",
+    "suites": 308,
+    "pass": 308,
+    "fail": 0,
+    "xfail": 0,
+    "xpass": 0,
+    "timeout": 0,
+    "miss": 0,
+    "seconds": 1562.5,
+    "log": "tmp/push-full-20261225-053036.log",
     "summary": "合计 308 套，用时 1562.5s：PASS 308，FAIL 0，XFAIL 0，XPASS 0，TIMEOUT 0，MISS 0",
-    "heavy": {"cc_deep_heavy": "254.29", "selfhost_heap": "538.39", "selfhost_l3": "560.51", "w41_streaming_memory": "476.65", "w41d_phase_arena": "79.24", "cpp_strict_oracle": "116.71", "hir_general_c": "109.36"},
+    "heavy": {
+     "cc_deep_heavy": "254.29",
+     "selfhost_heap": "538.39",
+     "selfhost_l3": "560.51",
+     "w41_streaming_memory": "476.65",
+     "w41d_phase_arena": "79.24",
+     "cpp_strict_oracle": "116.71",
+     "hir_general_c": "109.36"
+    },
     "note": "S0 唯一一次里程碑全量（pre-push 独占串行；TRV_GATE_FULL=1 git push origin cpp-frontend）；C2 为 B6 单独实测，不在默认全量"
    },
-   "push": {"remote": "origin/cpp-frontend", "from": "05c0d91", "to": "c063bf0", "commits": 24, "note": "S0 全量通过后由同一 git push 推送；随后本 S0 docs 回填 plain push（pre-push 日常口径放行）"}
+   "push": {
+    "remote": "origin/cpp-frontend",
+    "from": "05c0d91",
+    "to": "c063bf0",
+    "commits": 24,
+    "note": "S0 全量通过后由同一 git push 推送；随后本 S0 docs 回填 plain push（pre-push 日常口径放行）"
+   }
   },
   {
    "batch": "W5.3 / S1.1：fixed_char_buf 17 项复用/删除（实际 182→165；硬上限 182/353 不变）",
@@ -7567,14 +7647,16 @@
    },
    "heap_peak_tryte": 14296383,
    "heap_note": "S1.1 实测 selfhost_heap 17/0：峰值 14296383 / 50,266,112 = 28.441%（S1.0 14,271,363；无跳变）。unsafe_block_lock 31/0：fixed_char_buf 165/182、unbounded 30/31、raw_cast 138/140，合计 333/353（硬上限未改；实际水位降至 165 供 W5.3 使用，S1.7 再评估 BASELINE）。定向：cpp_cport_lexer 144/0、cpp_cport_reject 130/0、cpp_cport_lower 77/0、cpp_cport_sema 77/0、cpp_cport_parse 130/0、cc_pp 89/0、cc_multi_error 38/0、cpp_ir_dual 2438/0、hir_general_c 重冻 237/0、selfhost_std_lock 219/0。",
-   "decision": "17 项+1 项替代：cpp_mangle 删未使用 M_BUF / 两处 piece 直写 out（−3）；cpp_sema_tmpl2 want 合并（−1）；cpp_sema_special sema_build_init_plan msg 合并 + plan_bind 去 msg2 保持文案逐字相同（−2）；cpp_parser_tmpl tmp/cls_short 合并 + eb 复用 flat_tvars（−2）；cpp_sema_dump ty_s in 合并（−1）；cc.c pp_process name 合并（−3）、parse_program anbuf/pbuf 合并（−3）、parse_decl buf 合并（−1）、asm_line rr 合并（−1）、main b 合并（−1）。实际 182→165；硬上限 182/353 与 unsafe_block_lock.py/unsafe-surface.md 不改；无行为/诊断文本变化。" 
+   "decision": "17 项+1 项替代：cpp_mangle 删未使用 M_BUF / 两处 piece 直写 out（−3）；cpp_sema_tmpl2 want 合并（−1）；cpp_sema_special sema_build_init_plan msg 合并 + plan_bind 去 msg2 保持文案逐字相同（−2）；cpp_parser_tmpl tmp/cls_short 合并 + eb 复用 flat_tvars（−2）；cpp_sema_dump ty_s in 合并（−1）；cc.c pp_process name 合并（−3）、parse_program anbuf/pbuf 合并（−3）、parse_decl buf 合并（−1）、asm_line rr 合并（−1）、main b 合并（−1）。实际 182→165；硬上限 182/353 与 unsafe_block_lock.py/unsafe-surface.md 不改；无行为/诊断文本变化。"
   },
   {
    "batch": "W5.3 / S1.7：W5.3 收口与里程碑定向核验（docs 回填；S1.0–S1.6 本地七笔未推送）",
    "commit": "本笔（S1.7 docs 回填）；S1.0–S1.6 由 pre-commit --fast 把关",
    "src_sha256_16": "f13b9a921aa335e6",
    "lines": 22551,
-   "census": ["docs"],
+   "census": [
+    "docs"
+   ],
    "ratchet": {
     "ty_decl": 15,
     "bridge": 0,
@@ -7584,8 +7666,7 @@
    },
    "heap_peak_tryte": 14296383,
    "heap_note": "S1.7 实测 selfhost_heap 17/0：峰值 14,296,383 / 50,266,112 = 28.441%（rc=0；解析完成 14,236,497 → 编译峰值 14,296,383；余量 35,969,729 tryte；33% 硬停未触发）。定向：fast 289/0 413.5s；unsafe_block_lock 31/0、--red 33/0（fixed_char_buf 165/182、unbounded 30/31、raw_ptr_cast 138/140、合计 333/353）；selfhost_std_lock 219/0；hir_dual 765/0；cpp_ir_dual 2438/0（golden 348 条全匹配）；w53_hir_oracle 8/0（HIR-only 348 条）；w53_shift_assign 11/0；w53_driver_p0 15/0、w53_driver_p1 12/0；diffid 成立 rc=0（输入 54、基线接受 53 拒 declit_whitebox.c、对象相同 53/不同 0、链接 4/4 相同 0 不同、ASan/UBSan 0；自编译输入 1,285,803 B sha256 944c5840dc4d2f30…）；selfhost_l3 固定点 PASS rc=0（stage1/stage2 电池 29/0×2、stage2≡stage1、probe oracle 23/0；hermetic 默认关未跑）；C2 毒化关 63,415,154,160 步 / 开 63,834,174,470 步（delta +419,020,310 / +0.661% / 1.00661× ≤1.25；70e9 帽内余 6,165,825,530；两遍产物逐字节相同；W4.1d Phase Arena 26/0）。",
-   "decision": "S1.7 W5.3 收口（本地未推送）：S1.0–S1.6 七笔 ee02d7b..d06d8f3 + 本 docs 回填；origin/cpp-frontend 仍 e5723b4。A3 唯一快照变更 shift-assign 已迁移；B1 实际 fixed_char_buf 165/182 → 评估后保持 BASELINE 182/353 不下调（实际 333/353，是否最终收紧留用户专项裁决）；B2 抽出 32+3 助手至 cpp_frontend_core.c（921 行）、HIR-only oracle 348 条改绑锁、宿主 tricpp 退为 unified 薄别名；cfront 12 文件（2,514 行）因 mode0/--text/selftest 门禁与工具依赖按允许条款保留，删除挂起并在 docs/arch/w53-closeout.md 列明；B3 宿主 P0/P1 in-process 合流保持、guest 双镜像按 ≤33% 决策延后；6 条硬熔断线均未触发；未改 cc/hir.h、cc/hir.c、未增 HIR 节点；推送后已通过唯一一次全量（312/0、1576.1s，日志 tmp/push-full-20261225-093158.log）并推 origin/cpp-frontend=5233721；本回填 docs-only plain push；D2 补记见 docs/arch/w53-closeout.md §七。"
-  ,
+   "decision": "S1.7 W5.3 收口（本地未推送）：S1.0–S1.6 七笔 ee02d7b..d06d8f3 + 本 docs 回填；origin/cpp-frontend 仍 e5723b4。A3 唯一快照变更 shift-assign 已迁移；B1 实际 fixed_char_buf 165/182 → 评估后保持 BASELINE 182/353 不下调（实际 333/353，是否最终收紧留用户专项裁决）；B2 抽出 32+3 助手至 cpp_frontend_core.c（921 行）、HIR-only oracle 348 条改绑锁、宿主 tricpp 退为 unified 薄别名；cfront 12 文件（2,514 行）因 mode0/--text/selftest 门禁与工具依赖按允许条款保留，删除挂起并在 docs/arch/w53-closeout.md 列明；B3 宿主 P0/P1 in-process 合流保持、guest 双镜像按 ≤33% 决策延后；6 条硬熔断线均未触发；未改 cc/hir.h、cc/hir.c、未增 HIR 节点；推送后已通过唯一一次全量（312/0、1576.1s，日志 tmp/push-full-20261225-093158.log）并推 origin/cpp-frontend=5233721；本回填 docs-only plain push；D2 补记见 docs/arch/w53-closeout.md §七。",
    "full_gate": {
     "when": "2026-12-25 09:31:58+08:00",
     "suites": 312,
@@ -7633,7 +7714,8 @@
    "heap_note": "S2.1 共享 master lazy 复测（当前官方口径）：峰值 14,248,737 / 50,266,112 = 28.3466%（base 16,777,216；parsed 31,008,439→lowered 31,008,439→compiled/peak 31,025,953；较 S1.7 14,296,383 −47,646/−0.0948 点；较 S2.0c 旧插桩 14,307,777 −59,040；漂移由路径形状解释——同路径旧/新探针 heap 逐字节相同、见 docs/arch/w53-s2-closeout.md §4；lazy/eager 固定点 sha 064dc0ce…）。S2.0c 验收（旧插桩口径）：selfhost_heap --tag s2c 17/0 峰值 14,307,777 / 50,266,112 = 28.464%（S1.7 14,296,383，+11,394 / +0.023 点，+0.08% < +0.5% 线；33% 硬停未触发）。C2（TRV_PA_SELF_COMPILE=1）26/0：毒化关 59,824,995,006 步 / 毒化开 60,244,002,746 步（delta +419,007,740 / +0.700% / 1.00700× ≤1.25；70e9 余 9,755,997,254；两遍产物逐字节相同；较 S1.7 毒化开 63,834,174,470 降 3,590,171,724 / −5.625%）。diffid rc=0：输入 54 / 基线接受 53（拒 declit_whitebox.c）/ 对象 53 同 0 异 / 链接 4/4 / ASan 0。unsafe_block_lock 31/0：fixed_char_buf 164/182、unbounded 30/31、raw_ptr_cast 138/140、合计 332/353。定向：cc_relax_fixpoint 80/0、cc_trampo 15/0、cc_host_matrix 15/0、hir_general_c 重冻 239/0（仅 S:cc/cc.c src/out 变）。",
    "decision": "S2.0a/b：5 单 hunk 回退对照锁定 1D asm_line rr hoist 独占 3,565,065,016/3,583,274,416（99.49%）；机制诊断确认是汇编弛豫定点轮数悬崖：rr 提升使 asm_line 输出 +145 槽 → 新增 4 个 RELAX 标记 → 计数轮 6→8；profile 热点集中在 strcmp/sym_parse_lbl/lt_at/lh_get/rlx_pos/assemble_all（约 2.6b+），非堆/哈希/HIR 回退。S2.0c 改形：删除 asm_line char rr[32] 并改为原地解析 imm(rs1)（临时截断 par/rp，恢复原串），无新 char[]/raw_cast，fixed 165→164、合计 332/353；主机诊断 cand1 恢复 rounds=6；ty_strchr EXCL 行锚随源码形状同步更新（类型串计数仍 15/35）。验收：C2 60.244b/59.825b（1.00700×，较 S1.7 降 3.59e9）、heap 28.464%、diffid 0、unsafe 31/0、cc_host_matrix 15/0。",
    "s21_note": "S2.1（0934606）共享 master + 宿侧 telemetry：lazy 固定点/峰值 14,248,737=28.3466%，eager 19,042,848=37.8841%，growth lazy 17,514/eager 0；同路径旧/新探针 heap/产物相同（路径形状解释漂移）；L3 固定点+电池 29/0×2+oracle 23/0；heap 17/0；streaming lazy/eager 18/0；--red 12/0；w53_master_lock 16/0；std_lock 219/0；unsafe 31/0（164/182、合计 332/353）；diffid 54/53/53/0/4-4/ASan0；fast 290/0 525.1s；D2 全量 313/0 664.5s（warm cache；master 触发 0 次；冷缓存估 830–910s；日志 tmp/push-full-20261225-124010.log）；已推 origin/cpp-frontend 8420037..53bb3f3（4 笔）；D4 eager 37.8841% 仅 TRV_W41_EAGER=1 opt-in 观测/非生产（非违约）；D3 缓存键覆盖 VM/cc 源/旗标/TRV_W41_EAGER、brk(-1/-2/-3) 仅 guest VM 路径见 closeout §4.4；后续验收记录 DIAG_ASM rounds。",
-   "t4_note": "T4（2026-12-25）：本地 7 笔 0c2a05b..3196924 经 TRV_GATE_FULL=1 git push origin cpp-frontend 全量 314/0、658.9s（并行批约 578.0s + EXCLUSIVE streaming 0.18s + w41d 80.74s；热缓存 master 触发 0 次、等待 0，result.json mtime 未变；重套件 cc_deep 247.70s、cpp strict oracle 148.50s、hir_general_c 106.18s、L3 21.68s、heap 0.15s、w53_master_lock 0.19s、w53_g3_entry_lock 0.18s）；推送范围 0c91f74..3196924（推送时 HEAD==origin=3196924）；T1.3 hir_general_c 215/0（105 golden，实际 239−12×2）、diffid 42/41/41同0异/4-4/ASan0；T2 G4-0b z 31,083,949=28.4620%（scratch 等长路径条件，与主树 28.3466% 不可直接比较；百分比=(peak−16,777,216)/50,266,112）、a/b 合并非可加（线性 −0.1959 点 vs 实测 +0.010 点），G4 deferred；T1.4 只读分类矩阵 docs/arch/w53-g3-t14-prematrix.md，删除待批；本 docs 回填 plain push。"
+   "t4_note": "T4（2026-12-25）：本地 7 笔 0c2a05b..3196924 经 TRV_GATE_FULL=1 git push origin cpp-frontend 全量 314/0、658.9s（并行批约 578.0s + EXCLUSIVE streaming 0.18s + w41d 80.74s；热缓存 master 触发 0 次、等待 0，result.json mtime 未变；重套件 cc_deep 247.70s、cpp strict oracle 148.50s、hir_general_c 106.18s、L3 21.68s、heap 0.15s、w53_master_lock 0.19s、w53_g3_entry_lock 0.18s）；推送范围 0c91f74..3196924（推送时 HEAD==origin=3196924）；T1.3 hir_general_c 215/0（105 golden，实际 239−12×2）、diffid 42/41/41同0异/4-4/ASan0；T2 G4-0b z 31,083,949=28.4620%（scratch 等长路径条件，与主树 28.3466% 不可直接比较；百分比=(peak−16,777,216)/50,266,112）、a/b 合并非可加（线性 −0.1959 点 vs 实测 +0.010 点），G4 deferred；T1.4 只读分类矩阵 docs/arch/w53-g3-t14-prematrix.md，删除待批；本 docs 回填 plain push。",
+   "t1_4_note": "T1.4（2026-12-25）：单轨 HIR + -fno-exceptions。删除 12 个 cpp_lower_*.c（2,519 物理行=2,514 历史 legacy+5 行 T1.1 包装）+ cpp_lower_legacy.h（70 行）；17 EH 语料+6 EH 合成+2 EH 硬报错+params_65 归档并改确定性拒收；2 个回退形状 mb_ref_addr_upcast/mb_virt_call_recv 纯 cpp/c 门禁修复（HIR 5/50 exit2、10/131 exit20）；18 项 (a) 全部单轨 HIR（cpp_mode0_golden 409/0、cpp_ir_dual 1061/0、cpp_ir_gate_negative 105/0、cpp_frontend_e2e 367/0、cpp_cport_e2e 60/53/17、selfhost_l2*/60/53/17、cpp_cport_capacity 12/0、cpp_cport_cli 15/0 等）；(b) 14 项+依赖归档 tests/archive/legacy/；tricpp --text/TRV_CPP_IR=0 明确报错 exit2 无产物；w53_g3_entry_lock 永久防回流 10/0、--red 5/0；hir_general_c 重冻 105 条(215/0)；w53_hir_oracle 348 条 8/0；diffid rc0：42 输入/接受41/对象41同0异/链接4-4/ASan0；selfhost_std_lock 219/0；unsafe_block_lock 31/0（fixed 164≤182、合计330/353、扫描面41）；fast 删除前 287/0 452.2s（临时含 selfhost_l2）→ 删除后 286/0 445.6s；套件全量 314→308、fast 291→286（移除 routeb_golden/cpp_cport_lower/audit_cport_fuzz/cpp_byte_identity_wl/cpp_cross_backend/oracle_strict）；未改 cc/cc.c、cc/hir.h、cc/hir.c、HIR 私有编码（不重跑 C2）；停在 git push 前待批准唯一一次全量门禁；文档 docs/arch/adr-no-exceptions-single-hir.md、w53-t14-result.md、w53-t14-trirv-cxx-splitcc.md。"
   }
  ]
 }

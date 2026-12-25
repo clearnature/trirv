@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""cpp C 移植容量边界套件（0.1.8 D1 动态容器验收）。
+"""cpp C 移植容量边界套件（单轨 HIR）。
+
 合成语料：64/65 成员、64/65 局部、65 形参、256/257 类、64/65 静态、
-64/65 虚槽、300 自由函数。期望：tricpp 接受且产物 SHA-256 命中冻结快照
-（W3.6；容量不得静默截断/越界/崩溃）。"""
+64/65 虚槽、300 自由函数。单轨 HIR 后：11 组接受并与 HIR golden 逐字节匹配；
+params_65 因 HIR 形参上限 32（生产者 IR_MAXPARAMS 与 cc/cc.c 装载器）按 ADR
+归档到 tests/archive/capacity/ 并明确拒绝（形参数超限或无名形参、无产物）。"""
+import hashlib
+import json
 import os
 import subprocess
 import sys
-import tempfile
 
+import _bootstrap
 from _build_cache import build_cport
-from _frozen_frontend import sha256_file, snapshot
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CSRC = os.path.join(ROOT, "cpp", "c")
-
-
-def build():
-    return build_cport()
+GOLDEN = os.path.join(ROOT, "tests", "golden", "cpp_capacity_hir_sha.json")
+PARAMS65 = os.path.join(ROOT, "tests", "archive", "capacity", "params_65.cpp")
 
 
 def cases():
@@ -54,34 +54,52 @@ def cases():
     ]
 
 
+def sha256_file(path):
+    with open(path, "rb") as fp:
+        return hashlib.sha256(fp.read()).hexdigest()
+
+
 def main():
-    binp = build()
-    tmp = tempfile.mkdtemp(prefix="cap_")
+    binp = build_cport()
+    tmp = _bootstrap.run_dir()
+    os.makedirs(tmp, exist_ok=True)
+    frozen = json.load(open(GOLDEN, encoding="utf-8"))
+    env = {k: v for k, v in os.environ.items() if k != "TRV_CPP_IR"}
     ok = fail = 0
-    frozen = snapshot().get("capacity_sha256", {})
     for tag, src in cases():
         cf = os.path.join(tmp, tag + ".cpp")
-        cc_c = os.path.join(tmp, tag + "_c.c")
-        open(cf, "w").write(src)
-        c = subprocess.run([binp, cf, cc_c], capture_output=True, text=True,
-                           timeout=120, errors="replace",
-                           env=dict(os.environ, TRV_CPP_IR="0"))
+        hf = os.path.join(tmp, tag + ".hir")
+        if os.path.exists(hf):
+            os.remove(hf)
+        if tag == "params_65":
+            src = open(PARAMS65, encoding="utf-8").read()
+        open(cf, "w", encoding="utf-8").write(src)
+        c = subprocess.run([binp, cf, hf], capture_output=True, text=True,
+                           timeout=120, errors="replace", env=env)
+        if tag == "params_65":
+            if (c.returncode != 0 and not os.path.exists(hf)
+                    and "形参数超限或无名形参" in (c.stderr or "")):
+                ok += 1
+                print(f"  PASS [{tag}] 归档后按 ADR 明确拒收（形参数超限或无名形参）")
+            else:
+                print(f"  FAIL [{tag}] 应明确拒收 rc={c.returncode} {(c.stderr or '').strip()[:100]}")
+                fail += 1
+            continue
         want = frozen.get(tag)
-        if want is None:
-            print(f"  FAIL [{tag}] 冻结快照缺条目")
+        if c.returncode != 0 or not os.path.exists(hf):
+            print(f"  FAIL [{tag}] tricpp rc={c.returncode}: {c.stderr.strip()[:100]}")
             fail += 1
-        elif c.returncode != 0:
-            print(f"  FAIL [{tag}] tricpp rc={c.returncode}: "
-                  f"{c.stderr.strip()[:80]}")
+        elif want is None:
+            print(f"  FAIL [{tag}] HIR golden 缺条目")
             fail += 1
-        elif sha256_file(cc_c) != want:
-            print(f"  FAIL [{tag}] 产物与冻结快照不同")
+        elif sha256_file(hf) != want:
+            print(f"  FAIL [{tag}] HIR 产物与 golden 不同")
             fail += 1
         else:
             ok += 1
-    print(f"cpp cport 容量契约：{ok} PASS / {fail} FAIL")
-    sys.exit(1 if fail else 0)
+    print(f"cpp cport 容量契约（单轨 HIR）：{ok} PASS / {fail} FAIL")
+    return 1 if fail else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

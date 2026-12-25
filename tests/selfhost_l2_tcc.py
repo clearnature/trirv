@@ -9,9 +9,10 @@
      units 15 PASS / 0 FAIL。
   4. ABI 探针：sizeof(int/long/long long/short/char/ptr) = 9/9/9/9/1/9；
      short ≡ int（short s=70000 不窄化）——方言 ABI §4 char=1，其余=9。
-  5. L2：77 正例产物 SHA-256 == Golden `lowered_sha256`；53 反例 [类]+码一致
-     （W3.6：Python 原型不再参与门禁）。
+  5. L2（单轨 HIR）：60 活跃正例 .hir SHA-256 == `cpp_corpus_hir_sha.json`；53 反例 [类]+码一致；
+     17 EH 正例归档 tests/archive/eh/ 并断言 guest 确定性拒收（ADR adr-no-exceptions-single-hir.md）。
 """
+import json
 import os
 import re
 import subprocess
@@ -146,9 +147,11 @@ def main(verbose=True):
     tests = sorted(f for f in os.listdir(os.path.join(ROOT, "cpp", "tests"))
                    if f.endswith(".cpp"))
     entries = golden_entries()
-    gc = os.path.join(out, "guest.c")
+    hir_golden = json.load(open(os.path.join(ROOT, "tests", "golden",
+                                             "cpp_corpus_hir_sha.json"), encoding="utf-8"))
+    gc = os.path.join(out, "guest.hir")
     gc_rel = os.path.relpath(gc, ROOT)
-    pos = neg = 0
+    pos = neg = eh = 0
     bad = []
     for fn in tests:
         src = os.path.join("cpp", "tests", fn)
@@ -158,13 +161,13 @@ def main(verbose=True):
         if e is None:
             bad.append((fn, "Golden 缺条目"))
             continue
-        g = guest(trv, ["--text", src, gc_rel])
+        g = guest(trv, [src, gc_rel])
         if e.get("kind") == "positive":
             if g.returncode != 0 or not os.path.exists(gc):
-                bad.append((fn, f"guest reject rc={g.returncode}"))
+                bad.append((fn, f"guest reject rc={g.returncode} tail={(g.stdout + g.stderr)[-120:]}"))
                 continue
-            if sha256_file(gc) != e.get("lowered_sha256"):
-                bad.append((fn, "byte diff"))
+            if sha256_file(gc) != hir_golden.get(fn):
+                bad.append((fn, "HIR byte diff"))
                 continue
             pos += 1
         else:
@@ -177,10 +180,23 @@ def main(verbose=True):
             else:
                 neg += 1
 
+    eh_dir = os.path.join(ROOT, "tests", "archive", "eh")
+    for fn in sorted(f for f in os.listdir(eh_dir) if f.endswith(".cpp")):
+        src = os.path.join("tests", "archive", "eh", fn)
+        gc2 = os.path.join(out, "guest_eh.hir")
+        gc2_rel = os.path.relpath(gc2, ROOT)
+        if os.path.exists(gc2):
+            os.remove(gc2)
+        g = guest(trv, [src, gc2_rel])
+        if g.returncode != 0 and not os.path.exists(gc2):
+            eh += 1
+        else:
+            bad.append((fn, f"EH archive not rejected rc={g.returncode} out={os.path.exists(gc2)}"))
+
     for fn, why in bad[:10]:
         print(f"  FAIL [{fn}] {why}")
-    print(f"L1′ 第二列 tri-tcc：{pos} 正例字节恒等 / {neg} 反例类码一致 / "
-          f"{len(bad)} FAIL / {len(tests)} 总计；ABI {ABI_WANT}")
+    print(f"L1′ 第二列 tri-tcc（单轨 HIR）：{pos} 正例 HIR 恒等 / {neg} 反例类码一致 / "
+          f"{eh} EH 归档拒收 / {len(bad)} FAIL / {len(tests)} 活跃 + 17 归档；ABI {ABI_WANT}")
     return 0 if not bad else 1
 
 

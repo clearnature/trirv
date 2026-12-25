@@ -7,9 +7,9 @@
  *   cpp_ir_expr.c   表达式与调用
  *   cpp_ir_gate.c   准入门禁：C 前端 HIR 路径准入选件（hir_tree_ok 一族）的镜像，只判定不建节点；
  *                   每条会产出 C 语句的位置先过门禁——C 前端会回退旧路径的形状在这里拒收
- * 与 cpp_lower_* 共用同一套 Node/Sema 注记和作用域机制，逐条镜像 l_expr / l_call / l_stmt1
- * 的决策与求值序，只是把 C 文本换成 HIR 节点；文本契约见 cc/hir.h「X1 HIR 1 模块文本契约」。
- * 两轨的最终 .trv 必须逐字节相同（tests/cpp_ir_dual.py）。越界形态一律 ir_fail
+ * 与共享 Node/Sema 注记/作用域机制相连，按单轨 Typed-HIR 生产模块文本；
+ * 文本契约见 cc/hir.h「X1 HIR 1 模块文本契约」。legacy C 文本路径已退役
+ * （ADR adr-no-exceptions-single-hir.md）。越界形态一律 ir_fail
  * （非零退出、不写任何产物），不静默回退（G-NOT-VACUOUS）。
  * 节点号 = 树的后序（子节点先于父节点建立）：每个节点都在它的子树之后建。 */
 #ifndef CPP_IR_H
@@ -121,7 +121,7 @@ int ir_use(IrFn *f, IrVal *v); /* 这个出现处的节点号（惰性 LOCAL 此
 int ir_value(IrFn *f, IrVal *v); /* 取右值：ADDR / DEREF 包 LOAD，其余原样 */
 int ir_is_const(IrFn *f, int id); /* 节点是 CONST */
 CType *ir_decl_ty(CType *ty); /* 引用在降级 C 里是指针槽 */
-/* 函数序与 lower_tu_run 的输出序一致 */
+/* 函数序与前端输出序一致（单轨 HIR） */
 void ir_emit_methods(Sema *S, Node *cd, Scope *root);
 void ir_emit_ctors(Sema *S, Node *cd, Scope *root);
 void ir_emit_free_funcs(Sema *S, Scope *root);
@@ -153,6 +153,7 @@ int ir_gate_decl(IrFn *f, CType *dty, Node *init); /* 声明语句；init = NULL
 int ir_gate_refdecl(IrFn *f, CType *dty, Node *init); /* 引用声明 T *r = … */
 int ir_gate_newdecl(IrFn *f, Node *nw); /* 指针 + new 的声明 */
 int ir_gate_return(IrFn *f, Node *e, int by_addr); /* return；by_addr = return &(表达式) */
+int ir_gate_ref_value(IrFn *f, Node *e); /* 引用返回的源：引用变量本体按指针值放行（g_value=LVK_DEREF） */
 int ir_gate_cond(IrFn *f, Node *e); /* if / while / for / switch 的条件（含装载器 T9） */
 int ir_gate_expr_stmt(IrFn *f, Node *e); /* 表达式语句 / for 的步骤 */
 int ir_gate_case(IrFn *f, long long cv); /* case 标签常量 */

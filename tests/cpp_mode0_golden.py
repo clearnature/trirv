@@ -1,58 +1,15 @@
-"""模式 0 多基红锁（X1-T2-b-0，2026-12-20）。
+"""HIR 多基/虚根与语义红锁（文件名保留历史 trace：原 cpp_mode0_golden.py）。
 
-背景：模式 0（降级 C 文本路径）把「基子对象调整」建成单个直接基下标 + 不调偏移的 this_ 强转，而不是
-基路径。语料的 test43 / 44 / 53 恰好只用能工作的形状，下面这些形态此前全是静默算错或编不出 / 误拒
-（docs/arch/x1-t2b-recon.md §四）：
-  DEF-MB-UPCAST-PTR-01       经指针值上转到位 i>0 基（初始化 / 赋值 / 实参 / return / static_cast /
-                             dynamic_cast 上行 / new 结果 / 调用结果）不调偏移
-  DEF-MB-INDIRECT-UPCAST-01  上转到间接基（D : C，C : A, B）不调偏移
-  DEF-MB-MEMBER-OFFSET-01    派生类方法里读 / 写位 i>0 基的数据成员，落到首基同偏移处
-  DEF-MB-THIS-CALL-01        派生类方法里经隐式 this 调位 i>0 基的方法：sema 误拒（查找只沿位 0 链）
-  DEF-MB-PTR-PATH-01         基跳转落在指针型接收者上，发成点号 &(pd.__base1)，trirv_cc 编不出
-  DEF-MB-DCAST-OWNER-01      位 i>0 基指针 dynamic_cast 下行，helper 原样返回源指针
-  DEF-MB-ABSTRACT-01         位 i>0 基的非纯虚函数未被覆写，派生类被误判成抽象类；表结构发射硬崩
-  DEF-MB-DERIVED-VTBL-01     派生自多基类的类不刷新嵌套位 i>0 子对象的虚表（typeid / dynamic_cast /
-                             派生类覆写经 VB* 不可达）
-  DEF-MB-SLICE-01            类值切片到位 i>0 基子对象：未实现，E0 止血（此前静默算错）
-  DEF-MB-ISANCESTOR-01       l_is_ancestor 只沿位 0 链：dynamic_cast<T*> 的可接受集、catch (T&) 的匹配集
-                             漏掉经位 i>0 基继承的派生类（合法转换判成失败 / 异常落到后面的臂）
-  DEF-LOWER-STORE-SHADOW-01  降级的存储表只登记 RAII 对象：内层同名普通声明 / catch 形参被解析到外层 RAII 存储
-                             （T k(5); { int k = 7; return k; } → return __raii_1_k；单继承、无异常，静默算错）
-  DEF-EH-CM-DROP-01          catch 匹配 helper 的定长表超限静默丢条（定长表纪律；单继承即有）：匹配集 16 条满了再进
-                             第 17 条被丢、该派生类的异常落到后面的臂；单个 try 的类引用臂 32 个满了第 33 个 helper
-                             名不登记（降级 C 照写，链接期才报未定义）。两处都改前端硬报错，HARD_ERRORS 钉
-  DEF-MB-STATIC-OWNER-01     sema 静态成员查找只沿位 0 链：非位 0 基的静态成员从派生类访问被误拒（单继承即正常的
-                             无限定名 / 对象成员两种写法）；改按名字查找语义的全基递归，基类里多处同名 = E0 二义
-  DEF-SEMA-QUALSTATIC-METHOD-01 成员函数里用限定名访问静态数据成员 VB::sb 一律 E0（本类自己的、单继承、无继承即有，与基的
-                             位置无关）：成员语境那一支走不到限定静态分支；抽成函数两处共用
-  DEF-MB-PROTECTED-BASE1-01  sema_guard_access 的 protected 可见性只沿位 0 链：派生类访问非位 0 基的 protected 成员
-                             （数据 / 方法）被误拒；改全基遍历，无关类访问 protected / 派生类访问基的 private 仍拒
-  DEF-SEMA-BASES-OVF-01      一个类的直接基 > 64：phase_b 的基类键表 bkeys[64] 无上界写入（第 65 个基越界写栈与
-                             ClassInfo.bases[]，tricpp 崩溃、无诊断）；改前端硬报错，HARD_ERRORS 钉；恰满 64 正常
-  DEF-SEMA-METHODSEEN-OVF-01  方法查找的已访问表 seen[64] 无上界自增：起点可达的类 ≥ 65 且遍历走满时越界写栈（ASan 坐实；
-                             普通构建崩溃）；栈与已访问表改动态扩容，访问序不变
-  DEF-SEMA-DERIVEDSTACK-01    sema_is_derived_from 的显式栈满时静默丢基：直接基第 60 位起 protected 可见性与 cast 类相关性
-                             被误判「无关」；栈与已访问表改动态扩容
-  DEF-PARSE-TMPLVARS-OVF-01   解析器的模板类型参数表 tvars[16] / dfls[16]：存入有守卫、计数照加，读者按计数读——第 17 个
-                             类型参数起越界读栈、段错误；改入口硬报错，HARD_ERRORS 钉；恰满 16 正常
-
-契约：每一例降级 C 必须被 trirv_cc 接受，且三面同值——
-  ① VM exit == 手算期望（行尾注释是算式；入库前经宿主 clang++ 复核，手算错过的地方以宿主为准更正）；
-  ② 外部 oracle：原始 C++ 交宿主 clang++ 编译运行 == 手算期望；
-  ③ 降级 C 自身是对的 C：交宿主 clang（带 __tri_new / __tri_delete 桩）编译运行 == 手算期望。
-外加 X1 去向钉（X1-T2-b-1 起分两集，见 X1_REJECT）：非虚多基、非嵌套与嵌套的带虚多基都已镜像——X1 必须放行；
-放行的用例另有两项（T2-b-2b 起，用户 2026-12-20 裁决「不能只靠双轨字节恒等」）：X1′ = X1 的 .hir 用 --hir 编出来在 VM 上
-跑、退出码 == 手算；X1″ = X1 的 .trv 与模式 0 的逐字节相同
-（两轨逐字节相同由 tests/cpp_ir_dual.py 的 SYNTH 钉）；嵌套虚根（T2-b-2b）与 C 前端 HIR 路径自己回退的
-形态——X1 必须仍拒收。止血例必须以指定理由 E0 拒收。
-
-为什么另起一套而不加进 cpp/tests：cpp/tests 是 Python 冻结 oracle 对 tricpp 的差分语料
-（tests/cpp_cport_e2e.py），Python oracle 带着同样的多基缺陷；tests/cpp_frontend_e2e.py 的 BEHAVIOR
-表跑的也是 Python。这里的用例只测 tricpp 的模式 0。
-
-管线：tricpp（TRV_CPP_IR=0 逃生舱）→ 宿主构建的 trirv_cc → C VM。TRV_CPP_IR_TRICPP / TRV_CPP_IR_CC 可换
-二进制（对基线二进制跑红用）。
+单轨 Typed-HIR 后（ADR adr-no-exceptions-single-hir.md）：
+  - 原 134 条手算 exit 用例中 6 条 EH 正例归档到 tests/archive/eh/mode0_golden_eh.json，
+    活跃测试逐条断言其确定性拒收（带异常处理的 TU、无产物）；
+  - 两个既有 HIR 回退形状（mb_ref_addr_upcast / mb_virt_call_recv）已在纯 cpp/c 门禁修复，保留为活跃正例；
+  - 每例：tricpp 默认写 .hir → trirv_cc --hir → VM exit == 手算期望，宿主 clang++ oracle 同值；
+  - 另钉 REJECTS（5 条止血 E0）与 HARD_ERRORS（非 EH 三条定长表硬报错）；
+  - 增补 2 条非 EH RAII/隐式析构最小正例，归档 EH 后仍保住普通作用域析构覆盖。
 """
+
+import json
 import os
 import re
 import subprocess
@@ -891,32 +848,29 @@ CASES = [
 
 ]
 
-# X1 去向（X1-T2-b-1）：名字 → 必须仍拒收的原因。不在此表的用例 X1 必须放行。
-X1_REJECT = {}
-# X1-T2-b-2a：非嵌套的带虚多基已镜像（附加虚表 / thunk / ctor 附加表块 / __dc_N owner 形 / 虚调用
-# 接收者调到虚根子对象）。嵌套虚根（附加表挂点两跳，E : D、D : VA, VB）仍拒：模式 0 的附加表接收者
-# T2-b-2b 换形态后放行。DEF-MB-ISANCESTOR-01 的两例 dynamic_cast：对象类 E / G 带嵌套附加虚表，且修复后
-# helper 的 owner 形多出「完整对象 → 目标子对象」的两跳以上路径（同为 2b 形态）。
-# X1-T2-b-2b：嵌套虚根（附加表挂点两跳，E : D、D : VA, VB）已镜像——原先拒收的 12 例（6 个 mb_* 嵌套 + 4 个 mv_* 嵌套 +
-# ISANCESTOR 的两例 dynamic_cast）翻为放行：模式 0 的两处混合链生成器（ctor 附加表接收者、__dc_N owner 形的目标路径）
-# 换成单箭头形态，C 前端 HIR 路径对降级 C 不再回退。
-# 抛对象的例子：X1 不含异常处理——带 try 的 TU 整体拒收（DEF-MB-ISANCESTOR-01 的 catch 面、
-# DEF-LOWER-STORE-SHADOW-01 的 catch 形参面、DEF-EH-CM-DROP-01 只钉模式 0）；③ 面不可运行（见下）。
+# 单轨 HIR 后新增：非 EH 普通作用域 RAII / 隐式析构最小回归（归档 test37_raii / test81_implicit_dtor 后防空白）。
+CASES += [
+    ("non_eh_raii_block_order",
+     "int log = 0;\n"
+     "class R { int id; public: R(int x) : id(x) { log = log * 10 + id; } "
+     "~R() { log = log * 10 + id; } };\n"
+     "int main() { { R a(1); R b(2); } return log % 251; }\n",
+     217),                                     # 构造 1,2 → 12；析构 2,1 → 1221；1221 % 251 = 217
+    ("non_eh_implicit_dtor_member",
+     "int log = 0;\n"
+     "class M { public: int id; M(int x) : id(x) { log = log * 10 + id; } "
+     "~M() { log = log * 10 + id; } };\n"
+     "class H { public: M m; H(int x) : m(x) {} };\n"
+     "int main() { { H h(7); } return log % 251; }\n",
+     77),                                      # H 无显式 dtor，隐式调用 ~M：7 → 77
+]
+
+# ADR adr-no-exceptions-single-hir.md：EH 正例不再在单轨 HIR 中运行；源码/旧手算归档。
 EH_CASES = ("mv_catch_base1_ref", "mv_catch_pos0_ref_control", "mv_catch_exact_ref_control", "sh_catch_ref",
             "mv_catch_chain_exact16", "mv_catch_arms_exact32")
-for _n in EH_CASES:
-    X1_REJECT[_n] = "X1 不含异常处理（带异常处理的 TU）"
-
-# ③ 面（降级 C 交宿主 clang 编译运行）不可运行的例子 → 原因；显式 SKIP，不计 PASS。
-HOST_C_SKIP = {
-    _n: "抛对象：异常运行库把异常对象地址存在 int 里（__ex_obj / __ex_h1_obj），目标是 45-trit 字装得下指针；"
-        "64 位宿主上 (int)指针 截断，解引用 SIGSEGV（退出 245）——降级 C 的目标口径，不是语义缺陷"
-    for _n in EH_CASES}
-X1_REJECT["mb_virt_call_recv"] = "C 前端 HIR 路径回退（调用结果作虚调用接收者，位 0 同样回退）——X1 门禁镜像一致"
-# W2.2-S9 后成员 / 解引用 / 引用左值复合赋值已放行（X1 门禁 / 生产者同批镜像）；S10 复核时该条拒收钉已过期，撤出 → X1 放行支路钉字节恒等。
-X1_REJECT["mb_ref_addr_upcast"] = "C 前端 HIR 路径回退（&引用变量 &*p 的 rwcopy 形态）——X1 门禁镜像一致"
-# 模板类型参数恰满 16 的函数模板（实例化函数 16 个形参 / 16 实参）：W2.2-S10 实际参上限 8→64、X1 门禁 /
-# IR_MAXARGS / 装载器同步 64，C 前端与 X1 都放行 → 移交「X1 放行」支路（该例已由 cpp_mode0_golden 的 X1′/X1″ 复核）。
+EH_HARD_ERRORS = {"cm_chain_17", "cm_arms_33"}
+EH_ARCHIVE_JSON = os.path.join(ROOT, "tests", "archive", "eh", "mode0_golden_eh.json")
+REMOVED_FLAG = "--text / TRV_CPP_IR=0 removed; use default HIR path"
 
 # 硬报错例（定长表纪律）：(名字, 源码, stderr 必含片段)。tricpp 必须非零退出、不留降级 C。
 # DEF-EH-CM-DROP-01：catch (T&) 的匹配集 17 条（T ∪ K0..K15），超 helper 定长表 16 条——此前静默丢第 17 条，
@@ -967,27 +921,9 @@ REJECTS = [
      "私有成员"),
 ]
 
-# 降级 C 在宿主上运行所需的分配器桩（降级 C 里只有 __tri_new / __tri_delete 两个外部符号）
-HOST_STUB = "#include <stdlib.h>\n" \
-           "void *__tri_new(int sz) { return calloc(1, (size_t)sz); }\n" \
-           "void __tri_delete(void *p) { free(p); }\n"
-
-
 def run(cmd, env=None, timeout=180):
     return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
                           errors="replace", timeout=timeout, env=env)
-
-
-def vm_exit(trv):
-    v = run([VM, os.path.relpath(trv, ROOT)])
-    m = re.search(r"exit=(\d+)", v.stderr)
-    return int(m.group(1)) & 0xFF if m else None
-
-
-def rm(*ps):
-    for p in ps:
-        if os.path.exists(p):
-            os.remove(p)
 
 
 def which(*names):
@@ -999,17 +935,20 @@ def which(*names):
     return None
 
 
-def host_run(exe, *args):
-    """宿主编译 + 运行；返回 (exit & 0xFF | None, 诊断)。"""
-    exe = exe
-    r = run(list(args[:-1]) + ["-o", os.path.relpath(exe, ROOT), os.path.relpath(args[-1], ROOT)])
-    if r.returncode != 0:
-        return None, r.stderr.strip()[-200:]
-    return subprocess.run([exe], cwd=ROOT, capture_output=True, timeout=60).returncode & 0xFF, ""
+def rm(*ps):
+    for p in ps:
+        if os.path.exists(p):
+            os.remove(p)
+
+
+def host_exit(exe):
+    try:
+        return subprocess.run([exe], cwd=ROOT, capture_output=True, timeout=60).returncode & 0xFF
+    except subprocess.TimeoutExpired:
+        return None
 
 
 def build_libs(cc, d):
-    """运行库 .trvo（cc/libc.c、cc/musl.c、cpp/c/port/port_rt.c），与 tests/cpp_ir_dual.py 同一组命令。"""
     args = []
     for name, src, extra in (("libc", ["cc/libc.c"], []), ("musl", ["cc/musl.c"], []),
                              ("rt", ["cpp/c/port/port_rt.c"], ["-I", "cpp/c/port"])):
@@ -1027,132 +966,115 @@ def main():
     cc = os.environ.get("TRV_CPP_IR_CC") or build_host_cc()
     d = _bootstrap.run_dir()
     os.makedirs(d, exist_ok=True)
-    env0 = dict(os.environ)
-    env0["TRV_CPP_IR"] = "0"
-    env1 = dict(os.environ, TRV_CPP_IR="1")
+    env = {k: v for k, v in os.environ.items() if k != "TRV_CPP_IR"}
     cxx = which("clang++", "c++")
-    chost = which("clang", "gcc")
-    stub = os.path.join(d, "host_stub.c")
-    with open(stub, "w") as fp:
-        fp.write(HOST_STUB)
     libs = build_libs(cc, d)
     rows = []
-    x1_admitted = []
 
     def check(tag, cond, detail=""):
         rows.append(bool(cond))
         print(("PASS " if cond else "FAIL ") + tag + (("  " + str(detail)[:300]) if not cond else ""))
 
+    active = [c for c in CASES if c[0] not in EH_CASES]
+
     def one(case):
         name, src, want = case
         sp = os.path.join(d, name + ".cpp")
-        c0 = os.path.join(d, name + ".c")
-        t0 = os.path.join(d, name + ".trv")
-        h1 = os.path.join(d, name + ".hir")
-        t1 = os.path.join(d, name + ".x1.trv")
-        rm(c0, t0, h1, t1)
-        with open(sp, "w") as fp:
+        hp = os.path.join(d, name + ".hir")
+        tp = os.path.join(d, name + ".trv")
+        cp = os.path.join(d, name + ".c")
+        rm(hp, tp, cp)
+        with open(sp, "w", encoding="utf-8") as fp:
             fp.write(src)
-        r0 = run([tricpp, os.path.relpath(sp, ROOT), os.path.relpath(c0, ROOT)], env=env0)
-        k = run([cc, "-I", "cpp/c/port", os.path.relpath(c0, ROOT), os.path.relpath(t0, ROOT)] + libs) \
-            if r0.returncode == 0 else r0
-        e_vm = vm_exit(t0) if (k.returncode == 0 and os.path.exists(t0)) else None
-        diag = ((r0.stderr or "") + (k.stderr or "")).strip()[-200:]
-        e_hpp = e_lc = None
-        dh = ""
+        r = run([tricpp, os.path.relpath(sp, ROOT), os.path.relpath(hp, ROOT)], env=env)
+        cppir = re.search(r"^CPPIR fns=(\d+) nodes=(\d+)$", r.stderr or "", re.M)
+        e_hpp = None
         if cxx:
-            r = run([cxx, "-std=c++17", "-w", "-include", "typeinfo", "-o",
-                     os.path.relpath(os.path.join(d, name + ".hostpp"), ROOT), os.path.relpath(sp, ROOT)])
-            e_hpp = subprocess.run([os.path.join(d, name + ".hostpp")], cwd=ROOT, capture_output=True,
-                                   timeout=60).returncode & 0xFF if r.returncode == 0 else None
-            if r.returncode != 0:
-                dh = r.stderr.strip()[-200:]
-        if chost and r0.returncode == 0 and name not in HOST_C_SKIP:
-            # 降级 C 依赖「位 0 基零调整」的不兼容结构指针（struct C * pc = &(d)）和
-            # int (*f)(void *slf) 槽型——新版 clang 把这两类升级成默认 error。③ 判的是语义
-            # （跑出来的 exit），不是诊断洁净度：这两类降回警告（-w 其余照旧）。
-            r = run([chost, "-w", "-std=c11", "-Wno-error=incompatible-pointer-types",
-                     "-Wno-error=incompatible-function-pointer-types",
-                     os.path.relpath(stub, ROOT), "-o",
-                     os.path.relpath(os.path.join(d, name + ".hostc"), ROOT), os.path.relpath(c0, ROOT)])
-            e_lc = subprocess.run([os.path.join(d, name + ".hostc")], cwd=ROOT, capture_output=True,
-                                  timeout=60).returncode & 0xFF if r.returncode == 0 else None
-            if r.returncode != 0:
-                dh = r.stderr.strip()[-300:]
-        r1 = run([tricpp, os.path.relpath(sp, ROOT), os.path.relpath(h1, ROOT)], env=env1)
-        x1_rejected = r1.returncode != 0 and not os.path.exists(h1)
-        x1_diag = (r1.stderr or "").strip()[-120:]
-        # X1 放行的用例：产物 .hir 用 --hir 编出来、在 VM 上跑（退出码 == 手算才算 X1 这一面对），并与模式 0 的
-        # .trv 逐字节比对。此前 X1 面只验放行，字节恒等靠 cpp_ir_dual 的 SYNTH（只钉了部分用例）——T2-b-2b 起
-        # （用户 2026-12-20 裁决「2b 的红锁必须比之前更严：三面 + 宿主对拍，不能只靠双轨字节恒等」）对所有放行例生效。
-        e_x1 = None
-        x1_same = None
-        if not x1_rejected:
-            k1 = run([cc, "--hir", os.path.relpath(h1, ROOT), os.path.relpath(t1, ROOT)] + libs)
-            if k1.returncode != 0:
-                x1_diag = (x1_diag + " | cc: " + (k1.stderr or "").strip()[-160:])[-300:]
-            elif os.path.exists(t1) and os.path.exists(t0):
-                with open(t0, "rb") as fa, open(t1, "rb") as fb:
-                    x1_same = fa.read() == fb.read()
-            e_x1 = vm_exit(t1) if (k1.returncode == 0 and os.path.exists(t1)) else None
-        return name, want, e_vm, e_hpp, e_lc, x1_rejected, x1_diag, dh or diag, e_x1, x1_same
+            exe = os.path.join(d, name + ".hostpp")
+            rcxx = run([cxx, "-std=c++17", "-w", "-include", "typeinfo", "-o",
+                        os.path.relpath(exe, ROOT), os.path.relpath(sp, ROOT)])
+            if rcxx.returncode == 0:
+                e_hpp = host_exit(exe)
+        e_vm = None
+        hc = None
+        if r.returncode == 0 and os.path.exists(hp):
+            r2 = run([cc, "--hir", os.path.relpath(hp, ROOT), os.path.relpath(tp, ROOT)] + libs)
+            hc = re.search(r"^HIRCONS fns=(\d+) nodes=(\d+)$", r2.stderr or "", re.M)
+            if r2.returncode == 0 and os.path.exists(tp):
+                v = run([VM, os.path.relpath(tp, ROOT)])
+                m = re.search(r"exit=(\d+)", v.stderr or "")
+                e_vm = int(m.group(1)) & 0xFF if m else None
+        return name, want, r, cppir, e_vm, hc, e_hpp, os.path.exists(cp)
 
     with ThreadPoolExecutor(max_workers=_bootstrap.inner_jobs()) as ex:
-        results = list(ex.map(one, CASES))
+        results = list(ex.map(one, active))
 
-    x1_admitted = []
-    for name, want, e_vm, e_hpp, e_lc, x1_ok, x1_diag, diag, e_x1, x1_same in results:
-        tri = "vm=%s 宿主C++=%s 宿主降级C=%s" % (e_vm, e_hpp, e_lc)
-        check("① %s：VM exit == 手算 %d" % (name, want), e_vm == want, tri + "  " + diag)
+    for name, want, r, cppir, e_vm, hc, e_hpp, made_c in results:
+        check("%s HIR 直出（CPPIR 正数、无 .c）" % name,
+              r.returncode == 0 and cppir is not None and int(cppir.group(1)) > 0
+              and int(cppir.group(2)) > 0 and not made_c,
+              "rc=%r stderr=%s c=%r" % (r.returncode, (r.stderr or "")[-140:], made_c))
+        check("%s --hir 消费与 VM exit == 手算 %d" % (name, want),
+              hc is not None and e_vm == want,
+              "HIRCONS=%r vm=%r want=%d" % (hc is not None, e_vm, want))
         if cxx:
-            check("② %s：宿主 clang++ == 手算" % name, e_hpp == want, tri + "  " + diag)
+            check("%s 宿主 clang++ exit == 手算 %d" % (name, want), e_hpp == want, "host=%r" % (e_hpp,))
         else:
-            print("SKIP ② %s：宿主无 C++ 编译器" % name)
-        if name in HOST_C_SKIP:
-            print("SKIP ③ %s：%s" % (name, HOST_C_SKIP[name]))
-        elif chost:
-            check("③ %s：降级 C 在宿主 clang == 手算" % name, e_lc == want, tri + "  " + diag)
-        else:
-            print("SKIP ③ %s：宿主无 C 编译器" % name)
-        # X1 去向钉（X1-T2-b-1 / 2a）：非虚多基与非嵌套带虚多基已镜像——必须放行（字节恒等由
-        # cpp_ir_dual SYNTH 钉）；嵌套虚根与 C 前端自己回退的形态——必须仍拒收。
-        if name in X1_REJECT:
-            check("X1 %s：仍拒收（%s）" % (name, X1_REJECT[name]), x1_ok, x1_diag)
-        else:
-            check("X1 %s：放行（非虚 / 带虚多基，含嵌套虚根）" % name, not x1_ok, x1_diag)
-            if not x1_ok:
-                x1_admitted.append(name)
-                check("X1′ %s：X1 产物在 VM 上 == 手算 %d" % (name, want), e_x1 == want,
-                      tri + "  x1vm=%s  %s" % (e_x1, x1_diag))
-                check("X1″ %s：X1 的 .trv 与模式 0 逐字节相同" % name, x1_same is True,
-                      tri + "  x1vm=%s same=%s" % (e_x1, x1_same))
-    check("X1 拒收集里的名字都在用例集里（%d 例拒收 / %d 例放行）" % (len(X1_REJECT), len(x1_admitted)),
-          set(X1_REJECT) <= {c[0] for c in CASES}, sorted(set(X1_REJECT) - {c[0] for c in CASES}))
+            print("SKIP %s 宿主 clang++（无 C++ 编译器）" % name)
+
+    # 归档 EH 正例/硬报错：源码与旧手算从归档 JSON 取，活跃断言为确定性拒收
+    arch = json.load(open(EH_ARCHIVE_JSON, encoding="utf-8"))
+    cases = arch.get("cases") or []
+    check("归档 EH JSON 含 8 条（6 EH CASES + 2 EH 硬报错）", len(cases) == 8, len(cases))
+    for item in cases:
+        nm = item["name"]
+        sp = os.path.join(d, "eh_" + nm + ".cpp")
+        hp = os.path.join(d, "eh_" + nm + ".hir")
+        rm(hp)
+        open(sp, "w", encoding="utf-8").write(item["source"])
+        r = run([tricpp, os.path.relpath(sp, ROOT), os.path.relpath(hp, ROOT)], env=env)
+        check("EH 归档 %s 确定性拒收（带异常处理的 TU、无产物）" % nm,
+              r.returncode != 0 and not os.path.exists(hp)
+              and "带异常处理的 TU" in (r.stderr or ""),
+              (r.returncode, (r.stderr or "")[-160:]))
+
+    # 旧 flag/env 显式报错（单轨断言）
+    sp = os.path.join(d, "legacy_probe.cpp")
+    open(sp, "w", encoding="utf-8").write("int main() { return 0; }\n")
+    for tag, args, e2 in (
+            ("legacy env=0", [sp, os.path.join(d, "legacy_env.hir")], dict(env, TRV_CPP_IR="0")),
+            ("legacy --text", ["--text", sp, os.path.join(d, "legacy_text.hir")], env)):
+        out = args[-1]
+        rm(out)
+        r = run([tricpp] + args, env=e2)
+        check("%s 明确报错、无产物" % tag,
+              r.returncode != 0 and REMOVED_FLAG in (r.stderr or "") and not os.path.exists(out),
+              (r.returncode, (r.stderr or "")[-120:]))
 
     for name, src, needle in REJECTS:
         sp = os.path.join(d, name + ".cpp")
-        c0 = os.path.join(d, name + ".c")
-        rm(c0)
-        with open(sp, "w") as fp:
-            fp.write(src)
-        r = run([tricpp, os.path.relpath(sp, ROOT), os.path.relpath(c0, ROOT)], env=env0)
-        check("止血 %s：E0「%s」拒收且不留降级 C" % (name, needle),
-              r.returncode != 0 and needle in (r.stderr or "") and not os.path.exists(c0),
+        hp = os.path.join(d, name + ".hir")
+        rm(hp)
+        open(sp, "w", encoding="utf-8").write(src)
+        r = run([tricpp, os.path.relpath(sp, ROOT), os.path.relpath(hp, ROOT)], env=env)
+        check("止血 %s：E0「%s」拒收且不留产物" % (name, needle),
+              r.returncode != 0 and needle in (r.stderr or "") and not os.path.exists(hp),
               (r.stderr or "").strip()[-200:])
 
     for name, src, needle in HARD_ERRORS:
+        if name in EH_HARD_ERRORS:
+            continue
         sp = os.path.join(d, name + ".cpp")
-        c0 = os.path.join(d, name + ".c")
-        rm(c0)
-        with open(sp, "w") as fp:
-            fp.write(src)
-        r = run([tricpp, os.path.relpath(sp, ROOT), os.path.relpath(c0, ROOT)], env=env0)
-        check("硬报错 %s：「%s」且不留降级 C" % (name, needle),
-              r.returncode != 0 and needle in (r.stderr or "") and not os.path.exists(c0),
+        hp = os.path.join(d, name + ".hir")
+        rm(hp)
+        open(sp, "w", encoding="utf-8").write(src)
+        r = run([tricpp, os.path.relpath(sp, ROOT), os.path.relpath(hp, ROOT)], env=env)
+        check("硬报错 %s：「%s」且不留产物" % (name, needle),
+              r.returncode != 0 and needle in (r.stderr or "") and not os.path.exists(hp),
               (r.stderr or "").strip()[-200:])
 
-    n_case = len(CASES)
-    print("模式 0 多基红锁（X1-T2-b-0 / 0b / 2a + DEF-MB-ISANCESTOR-01 + DEF-LOWER-STORE-SHADOW-01 + DEF-EH-CM-DROP-01 + DEF-MB-STATIC-OWNER-01 + DEF-SEMA-QUALSTATIC-METHOD-01 + DEF-MB-PROTECTED-BASE1-01 + DEF-SEMA-BASES-OVF-01 + DEF-SEMA-METHODSEEN-OVF-01 + DEF-SEMA-DERIVEDSTACK-01 + DEF-PARSE-TMPLVARS-OVF-01 + X1-T2-b-2b 嵌套虚根）：%d 例，共 %d PASS / %d FAIL" % (n_case, sum(rows), len(rows) - sum(rows)))
+    print("HIR 多基/语义红锁（单轨；原 cpp_mode0_golden.py）：%d 活跃例 + 8 归档 EH 拒收，共 %d PASS / %d FAIL" % (
+        len(active), sum(rows), len(rows) - sum(rows)))
     return 0 if all(rows) else 1
 
 

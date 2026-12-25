@@ -103,7 +103,8 @@ def main():
               totals[k] <= BASELINE[k], totals)
     check("A 模式类合计 <= 基线 %d（实测 %d）" % (TOTAL_BASELINE, sum(totals.values())),
           sum(totals.values()) <= TOTAL_BASELINE, totals)
-    check("A 扫描面覆盖 cc 五单元 + cpp/c/*.c（%d 文件）" % nfiles, nfiles >= 52, nfiles)
+    # T1.4 删除 12 个 legacy cpp_lower_*.c 后扫描面 = cc 五单元 + 36 个 cpp/c/*.c = 41 文件
+    check("A 扫描面覆盖 cc 五单元 + cpp/c/*.c（%d 文件）" % nfiles, nfiles >= 41, nfiles)
 
     doc = open(DOC, encoding="utf-8").read()
     rows = parse_blocks(doc)

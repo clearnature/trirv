@@ -1,0 +1,54 @@
+{
+ "schema": 1,
+ "note": "Archived EH regression pack (single-track HIR / -fno-exceptions). Active gates assert default tricpp rejects these TUs with 带异常处理的 TU; sources retained for future EH-in-HIR RFC.",
+ "cases": [
+  {
+   "name": "mv_catch_base1_ref",
+   "origin": "tests/cpp_mode0_golden.py CASES (HIR-rejected EH-archived)",
+   "old_mode0_exit": 7,
+   "source": "class T { public: int c; T(int v) : c(v) {} };\nclass VA { public: int a; };\nclass K : public VA, public T { public: K() : T(5) {} };\nint main() { K k; try { throw k; } catch (T& t) { return 7; } catch (...) { return 99; } return 0; }\n"
+  },
+  {
+   "name": "mv_catch_pos0_ref_control",
+   "origin": "tests/cpp_mode0_golden.py CASES (HIR-rejected EH-archived)",
+   "old_mode0_exit": 6,
+   "source": "class T { public: int c; T(int v) : c(v) {} };\nclass K : public T { public: K() : T(6) {} };\nint main() { K k; try { throw k; } catch (T& t) { return t.c; } catch (...) { return 99; } return 0; }\n"
+  },
+  {
+   "name": "mv_catch_exact_ref_control",
+   "origin": "tests/cpp_mode0_golden.py CASES (HIR-rejected EH-archived)",
+   "old_mode0_exit": 5,
+   "source": "class T { public: int c; T(int v) : c(v) {} };\nclass VA { public: int a; };\nclass K : public VA, public T { public: K() : T(5) {} };\nint main() { K k; try { throw k; } catch (K& r) { return r.c; } catch (...) { return 99; } return 0; }\n"
+  },
+  {
+   "name": "sh_catch_ref",
+   "origin": "tests/cpp_mode0_golden.py CASES (HIR-rejected EH-archived)",
+   "old_mode0_exit": 9,
+   "source": "class T { public: int c; T(int v) : c(v) {} };\nint main() { T k(5); try { throw T(9); } catch (T& k) { return k.c; } catch (...) { return 99; } return 0; }\n"
+  },
+  {
+   "name": "mv_catch_chain_exact16",
+   "origin": "tests/cpp_mode0_golden.py CASES (HIR-rejected EH-archived)",
+   "old_mode0_exit": 5,
+   "source": "class T { public: int c; T(int v) : c(v) {} };\nclass K0 : public T { public: K0() : T(5) {} };\nclass K1 : public K0 {};\nclass K2 : public K1 {};\nclass K3 : public K2 {};\nclass K4 : public K3 {};\nclass K5 : public K4 {};\nclass K6 : public K5 {};\nclass K7 : public K6 {};\nclass K8 : public K7 {};\nclass K9 : public K8 {};\nclass K10 : public K9 {};\nclass K11 : public K10 {};\nclass K12 : public K11 {};\nclass K13 : public K12 {};\nclass K14 : public K13 {};\nint main() { K14 k; try { throw k; } catch (T& t) { return t.c; } catch (...) { return 99; } return 0; }\n"
+  },
+  {
+   "name": "mv_catch_arms_exact32",
+   "origin": "tests/cpp_mode0_golden.py CASES (HIR-rejected EH-archived)",
+   "old_mode0_exit": 31,
+   "source": "class C0 { public: int c; C0(int v) : c(v) {} };\nclass C1 { public: int c; C1(int v) : c(v) {} };\nclass C2 { public: int c; C2(int v) : c(v) {} };\nclass C3 { public: int c; C3(int v) : c(v) {} };\nclass C4 { public: int c; C4(int v) : c(v) {} };\nclass C5 { public: int c; C5(int v) : c(v) {} };\nclass C6 { public: int c; C6(int v) : c(v) {} };\nclass C7 { public: int c; C7(int v) : c(v) {} };\nclass C8 { public: int c; C8(int v) : c(v) {} };\nclass C9 { public: int c; C9(int v) : c(v) {} };\nclass C10 { public: int c; C10(int v) : c(v) {} };\nclass C11 { public: int c; C11(int v) : c(v) {} };\nclass C12 { public: int c; C12(int v) : c(v) {} };\nclass C13 { public: int c; C13(int v) : c(v) {} };\nclass C14 { public: int c; C14(int v) : c(v) {} };\nclass C15 { public: int c; C15(int v) : c(v) {} };\nclass C16 { public: int c; C16(int v) : c(v) {} };\nclass C17 { public: int c; C17(int v) : c(v) {} };\nclass C18 { public: int c; C18(int v) : c(v) {} };\nclass C19 { public: int c; C19(int v) : c(v) {} };\nclass C20 { public: int c; C20(int v) : c(v) {} };\nclass C21 { public: int c; C21(int v) : c(v) {} };\nclass C22 { public: int c; C22(int v) : c(v) {} };\nclass C23 { public: int c; C23(int v) : c(v) {} };\nclass C24 { public: int c; C24(int v) : c(v) {} };\nclass C25 { public: int c; C25(int v) : c(v) {} };\nclass C26 { public: int c; C26(int v) : c(v) {} };\nclass C27 { public: int c; C27(int v) : c(v) {} };\nclass C28 { public: int c; C28(int v) : c(v) {} };\nclass C29 { public: int c; C29(int v) : c(v) {} };\nclass C30 { public: int c; C30(int v) : c(v) {} };\nclass C31 { public: int c; C31(int v) : c(v) {} };\nint main() { C31 o(1); try { throw o; } catch (C0& a) { return 0; } catch (C1& a) { return 1; } catch (C2& a) { return 2; } catch (C3& a) { return 3; } catch (C4& a) { return 4; } catch (C5& a) { return 5; } catch (C6& a) { return 6; } catch (C7& a) { return 7; } catch (C8& a) { return 8; } catch (C9& a) { return 9; } catch (C10& a) { return 10; } catch (C11& a) { return 11; } catch (C12& a) { return 12; } catch (C13& a) { return 13; } catch (C14& a) { return 14; } catch (C15& a) { return 15; } catch (C16& a) { return 16; } catch (C17& a) { return 17; } catch (C18& a) { return 18; } catch (C19& a) { return 19; } catch (C20& a) { return 20; } catch (C21& a) { return 21; } catch (C22& a) { return 22; } catch (C23& a) { return 23; } catch (C24& a) { return 24; } catch (C25& a) { return 25; } catch (C26& a) { return 26; } catch (C27& a) { return 27; } catch (C28& a) { return 28; } catch (C29& a) { return 29; } catch (C30& a) { return 30; } catch (C31& a) { return 31; } catch (...) { return 99; } return 0; }\n"
+  },
+  {
+   "name": "cm_chain_17",
+   "origin": "tests/cpp_mode0_golden.py HARD_ERRORS (EH catch-table limit; -fno-exceptions archives)",
+   "old_mode0_error_needle": "CM helper 的 ti 链超限",
+   "source": "class T { public: int c; T(int v) : c(v) {} };\nclass K0 : public T { public: K0() : T(5) {} };\nclass K1 : public K0 {};\nclass K2 : public K1 {};\nclass K3 : public K2 {};\nclass K4 : public K3 {};\nclass K5 : public K4 {};\nclass K6 : public K5 {};\nclass K7 : public K6 {};\nclass K8 : public K7 {};\nclass K9 : public K8 {};\nclass K10 : public K9 {};\nclass K11 : public K10 {};\nclass K12 : public K11 {};\nclass K13 : public K12 {};\nclass K14 : public K13 {};\nclass K15 : public K14 {};\nint main() { K15 k; try { throw k; } catch (T& t) { return t.c; } catch (...) { return 99; } return 0; }\n"
+  },
+  {
+   "name": "cm_arms_33",
+   "origin": "tests/cpp_mode0_golden.py HARD_ERRORS (EH catch-table limit; -fno-exceptions archives)",
+   "old_mode0_error_needle": "类引用 catch 臂超限",
+   "source": "class C0 { public: int c; C0(int v) : c(v) {} };\nclass C1 { public: int c; C1(int v) : c(v) {} };\nclass C2 { public: int c; C2(int v) : c(v) {} };\nclass C3 { public: int c; C3(int v) : c(v) {} };\nclass C4 { public: int c; C4(int v) : c(v) {} };\nclass C5 { public: int c; C5(int v) : c(v) {} };\nclass C6 { public: int c; C6(int v) : c(v) {} };\nclass C7 { public: int c; C7(int v) : c(v) {} };\nclass C8 { public: int c; C8(int v) : c(v) {} };\nclass C9 { public: int c; C9(int v) : c(v) {} };\nclass C10 { public: int c; C10(int v) : c(v) {} };\nclass C11 { public: int c; C11(int v) : c(v) {} };\nclass C12 { public: int c; C12(int v) : c(v) {} };\nclass C13 { public: int c; C13(int v) : c(v) {} };\nclass C14 { public: int c; C14(int v) : c(v) {} };\nclass C15 { public: int c; C15(int v) : c(v) {} };\nclass C16 { public: int c; C16(int v) : c(v) {} };\nclass C17 { public: int c; C17(int v) : c(v) {} };\nclass C18 { public: int c; C18(int v) : c(v) {} };\nclass C19 { public: int c; C19(int v) : c(v) {} };\nclass C20 { public: int c; C20(int v) : c(v) {} };\nclass C21 { public: int c; C21(int v) : c(v) {} };\nclass C22 { public: int c; C22(int v) : c(v) {} };\nclass C23 { public: int c; C23(int v) : c(v) {} };\nclass C24 { public: int c; C24(int v) : c(v) {} };\nclass C25 { public: int c; C25(int v) : c(v) {} };\nclass C26 { public: int c; C26(int v) : c(v) {} };\nclass C27 { public: int c; C27(int v) : c(v) {} };\nclass C28 { public: int c; C28(int v) : c(v) {} };\nclass C29 { public: int c; C29(int v) : c(v) {} };\nclass C30 { public: int c; C30(int v) : c(v) {} };\nclass C31 { public: int c; C31(int v) : c(v) {} };\nclass C32 { public: int c; C32(int v) : c(v) {} };\nint main() { C32 o(1); try { throw o; } catch (C0& a) { return 0; } catch (C1& a) { return 1; } catch (C2& a) { return 2; } catch (C3& a) { return 3; } catch (C4& a) { return 4; } catch (C5& a) { return 5; } catch (C6& a) { return 6; } catch (C7& a) { return 7; } catch (C8& a) { return 8; } catch (C9& a) { return 9; } catch (C10& a) { return 10; } catch (C11& a) { return 11; } catch (C12& a) { return 12; } catch (C13& a) { return 13; } catch (C14& a) { return 14; } catch (C15& a) { return 15; } catch (C16& a) { return 16; } catch (C17& a) { return 17; } catch (C18& a) { return 18; } catch (C19& a) { return 19; } catch (C20& a) { return 20; } catch (C21& a) { return 21; } catch (C22& a) { return 22; } catch (C23& a) { return 23; } catch (C24& a) { return 24; } catch (C25& a) { return 25; } catch (C26& a) { return 26; } catch (C27& a) { return 27; } catch (C28& a) { return 28; } catch (C29& a) { return 29; } catch (C30& a) { return 30; } catch (C31& a) { return 31; } catch (C32& a) { return 32; } catch (...) { return 99; } return 0; }\n"
+  }
+ ]
+}

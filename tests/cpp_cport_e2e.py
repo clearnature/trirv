@@ -1,109 +1,126 @@
 #!/usr/bin/env python3
-"""cpp cport 端到端套件（0.1.6 L1 硬闸；W3.6 冻结 Golden 版）。
+"""cpp cport 端到端套件（单轨 Typed-HIR；原 W3.6 模式 0 冻结内联 C 文本退役）。
 
-语料经 C 前端 tricpp → trirv_cc → VM：正例 exit == Golden `exit`；反例须拒绝。
-不再运行 Python 原型；行为闸判据来自 Golden 冻结件。"""
+活跃语料 cpp/tests/*.cpp（60 正 + 53 反 = 113）：
+  - 正例 tricpp 默认直出 .hir → trirv_cc --hir → VM，exit == Golden `exit`；
+  - 反例 tricpp 默认拒绝且无产物，诊断类/码 == Golden。
+17 条 EH 正例源码归档 tests/archive/eh/，逐条断言确定性拒收（带异常处理的 TU、无产物）。
+不再有静默 skip 分支；不再运行 Python 原型。
+"""
 import glob
 import os
 import subprocess
 import sys
-import tempfile
 
-from _build_cache import build_cport
+import _bootstrap
+import _trvio
+import vm as vm
+from _build_cache import build_cport, build_host_cc, ensure_trvo
 from _frozen_frontend import golden_entries
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)                # trirv_isa（tests/_trvio 依赖）
-sys.path.insert(0, os.path.join(ROOT, "tests"))
+sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "vm"))
 
 
-LIBC_NEEDS = {"test15_new", "test19_dtor", "test23_ops_ptr", "test24_virtual",
-              "test27_purevirtual", "test30_newdel", "test31_casts",
-              "test32_typeid", "test31c_dynamic", "test33_dyncast",
-              "test37_raii"}
+def rel(p):
+    return os.path.relpath(p, ROOT)
 
 
-def libc_args(tag, tmpdir):
-    base = tag[:-3] if tag.endswith("_py") else tag
-    if base not in LIBC_NEEDS:
-        return []
-    trvo = os.path.join(tmpdir, "trirv_libc.trvo")
-    from _build_cache import ensure_trvo
-    _act, r = ensure_trvo(trvo, os.path.join(ROOT, "cc", "libc.c"))
-    if r is not None and r.returncode != 0:
-        return []
-    return ["-l", trvo]
-
-
-def run_c_pipeline(tricpp_bin, cfile, tag, tmpdir):
-    """tricpp 通路 → exit code"""
-    c_out = os.path.join(tmpdir, f"{tag}_c.c")
-    t_out = os.path.join(tmpdir, f"{tag}_c.trv")
-    r1 = subprocess.run([tricpp_bin, cfile, c_out],
-                        capture_output=True, text=True, timeout=60,
-                        errors="replace", cwd=ROOT, env=dict(os.environ, TRV_CPP_IR="0"))
-    if r1.returncode != 0:
-        return ("skip", None)
-    cc = os.path.join(ROOT, "cc", "bin", "trirv_cc")
-    r2 = subprocess.run([cc, c_out, t_out] + libc_args(tag, tmpdir),
-                        capture_output=True,
-                        text=True, timeout=30, errors="replace")
-    if r2.returncode != 0:
-        return ("skip", None)
-    sys.path.insert(0, os.path.join(ROOT, "tests"))
-    sys.path.insert(0, os.path.join(ROOT, "vm"))
-    import _trvio
-    import vm as vm
-    prog, mem, _ = _trvio.load_bytes(open(t_out, "rb").read())
-    c = vm.VM(prog, mem_init=mem).run(max_steps=100000)
-    return ("ok", c.exit_code)
-
-
-def build_tricpp(tmpdir):
-    return build_cport()
+def run(cmd, timeout=120):
+    return subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True,
+                          timeout=timeout, errors="replace",
+                          env={k: v for k, v in os.environ.items() if k != "TRV_CPP_IR"})
 
 
 def main():
     corpus = sorted(glob.glob(os.path.join(ROOT, "cpp", "tests", "*.cpp")))
-    tmpdir = tempfile.mkdtemp(prefix="gate_diff_")
-    tricpp = build_tricpp(tmpdir)
-
+    tmpdir = _bootstrap.run_dir()
+    os.makedirs(tmpdir, exist_ok=True)
+    tricpp = build_cport()
+    cc = build_host_cc()
     entries = golden_entries()
-    pass_n = fail_n = skip_n = 0
+
+    libc_tvo = os.path.join(tmpdir, "trirv_libc.trvo")
+    act, lr = ensure_trvo(libc_tvo, os.path.join(ROOT, "cc", "libc.c"), cc=cc)
+    if lr is not None and lr.returncode != 0:
+        print(f"FAIL [libc] {(lr.stderr or '')[:160]}")
+        return 1
+    libc_link = ["-l", libc_tvo]
+
+    pass_n = fail_n = rej_n = 0
     fails = []
     for cf in corpus:
         fn = os.path.basename(cf)
-        tag = fn.replace(".cpp", "")
-        cf_path = os.path.join(tmpdir, tag + ".cpp")
-        with open(cf_path, "w") as f:
-            f.write(open(cf).read())
+        tag = fn[:-4]
         e = entries.get(fn)
         if e is None:
             fail_n += 1
             fails.append((tag, "Golden 缺条目"))
             continue
-        c_status, c_exit = run_c_pipeline(tricpp, cf_path, tag, tmpdir)
+        hir = os.path.join(tmpdir, tag + ".hir")
+        trv = os.path.join(tmpdir, tag + ".trv")
+        for p in (hir, trv):
+            if os.path.exists(p):
+                os.remove(p)
+        r1 = run([tricpp, rel(cf), rel(hir)])
         if e.get("kind") == "positive":
-            if c_status == "ok" and c_exit == e.get("exit"):
+            if r1.returncode != 0 or not os.path.exists(hir):
+                fail_n += 1
+                fails.append((tag, f"tricpp rc={r1.returncode} {(r1.stderr or '')[-120:]}"))
+                continue
+            r2 = run([cc, "--hir", rel(hir), rel(trv)] + (libc_link if e.get("libc") else []))
+            if r2.returncode != 0 or not os.path.exists(trv):
+                fail_n += 1
+                fails.append((tag, f"trirv_cc --hir rc={r2.returncode} {(r2.stderr or '')[-120:]}"))
+                continue
+            prog, mem, _ = _trvio.load_bytes(open(trv, "rb").read())
+            c = vm.VM(prog, mem_init=mem).run(max_steps=100000)
+            if c.exit_code == e.get("exit"):
                 pass_n += 1
-            elif c_status == "skip":
-                skip_n += 1   # C 前端尚未覆盖（正常）
             else:
                 fail_n += 1
-                fails.append((tag, f"exit 分歧: Golden={e.get('exit')} c={c_exit}"))
+                fails.append((tag, f"exit 分歧: Golden={e.get('exit')} got={c.exit_code}"))
         else:
-            if c_status == "skip":
-                skip_n += 1   # 反例按 Golden 预期拒绝
+            if r1.returncode != 0 and not os.path.exists(hir):
+                diag = (r1.stdout or "") + (r1.stderr or "")
+                want_err = e.get("error") or ""
+                want_code = e.get("code") or ""
+                ok = (not want_err or f"[{want_err}]" in diag) and (not want_code or want_code in diag)
+                if ok:
+                    rej_n += 1
+                else:
+                    fail_n += 1
+                    fails.append((tag, f"反例诊断类/码不符 want={want_err}:{want_code} diag={diag[-120:]}"))
             else:
                 fail_n += 1
-                fails.append((tag, f"反例被接受 exit={c_exit}"))
+                fails.append((tag, f"反例被接受 rc={r1.returncode} hir={os.path.exists(hir)}"))
 
-    print(f"cpp cport 端到端（Golden 冻结）：{pass_n} PASS / {fail_n} FAIL / {skip_n} SKIP")
-    for (tag, msg) in fails[:8]:
+    # 归档 EH 正例：显式拒收，不再 skip
+    eh_files = sorted(glob.glob(os.path.join(ROOT, "tests", "archive", "eh", "*.cpp")))
+    eh_n = 0
+    for cf in eh_files:
+        tag = "eh_" + os.path.basename(cf)[:-4]
+        hir = os.path.join(tmpdir, tag + ".hir")
+        if os.path.exists(hir):
+            os.remove(hir)
+        r = run([tricpp, rel(cf), rel(hir)])
+        if (r.returncode != 0 and not os.path.exists(hir)
+                and "带异常处理的 TU" in (r.stderr or "")):
+            eh_n += 1
+        else:
+            fail_n += 1
+            fails.append((tag, f"EH 未按 ADR 拒收 rc={r.returncode} {(r.stderr or '')[-120:]}"))
+
+    if len(corpus) != 113 or len(eh_files) != 17:
+        fail_n += 1
+        fails.append(("corpus-count", f"active={len(corpus)} expected 113, eh={len(eh_files)} expected 17"))
+    print(f"cpp cport 端到端（单轨 HIR）：{pass_n} 正例 PASS / {rej_n} 反例 PASS / "
+          f"{eh_n} EH 归档拒收 / {fail_n} FAIL / {len(corpus)} 活跃语料")
+    for tag, msg in fails[:10]:
         print(f"  FAIL [{tag}] {msg}")
-    sys.exit(1 if fail_n > 0 else 0)
+    return 1 if fail_n else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

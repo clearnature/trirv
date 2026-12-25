@@ -2,7 +2,7 @@
 """W1.6「一般 C」双轨常态门禁（六波次计划 Wave 1 的收口项，2026-12-20）。
 
 编译器自身源码与语料在 TRV_HIR_EXPR=0（旧路径）/ =1（IR 路径）两轨上的扫掠，按对象文件编译（自举包含路径）：
-tests/corpus/**/*.c、tests/matrix/*.c、cc/*.c、cpp/c/*.c（原 128 份；G3 T1.3 起 cpp/c/*.c 排除 12 个 legacy cpp_lower_*.c，当前 120 份、模式 0 可编 105 份、2,373 函数；金标重冻 105 条）。
+tests/corpus/**/*.c、tests/matrix/*.c、cc/*.c、cpp/c/*.c（G3 T1.4 起 12 个 legacy cpp_lower_*.c 已删除；当前 120 份、模式 0 可编 105 份、2,374 函数；金标重冻 105 条）。
 审核查出的 #103–#106 都只在 IR 路径上出问题，而此前的双轨扫掠只到 tests/corpus（hir_dual）与 77 份降级 C
 （x1_preflight），不含编译器自身源码——本门禁补上这个盲区。
 
@@ -35,7 +35,6 @@ from _build_cache import HOST_STDCKDINT_INC, build_host_cc
 from _hir_probe import (CC_SRC, collector, gcompile, hcompile, one_line, rd, red_with_mutations, rel,
                         runtime_objects, run_suite, stats, vm_exit)
 from _golden_dual import Golden
-from _g3_legacy import is_legacy_lower
 
 ROOT = _bootstrap._R
 WL = os.path.join(ROOT, "tests", "golden", "hir-dualtrack-whitelist.yaml")
@@ -121,7 +120,7 @@ def sweep_sets():
         ("tests/corpus", sorted(glob.glob(os.path.join(ROOT, "tests/corpus/**/*.c"), recursive=True)), PINC),
         ("tests/matrix", sorted(glob.glob(os.path.join(ROOT, "tests/matrix/*.c"))), ["-I", "cpp/c/port"]),
         ("cc/*.c", sorted(glob.glob(os.path.join(ROOT, "cc/*.c"))), PINC),
-        ("cpp/c/*.c", sorted(f for f in glob.glob(os.path.join(ROOT, "cpp/c/*.c")) if not is_legacy_lower(f)), PINC + ["-I", "cpp/c"]),
+        ("cpp/c/*.c", sorted(glob.glob(os.path.join(ROOT, "cpp/c/*.c"))), PINC + ["-I", "cpp/c"]),
     ]
 
 

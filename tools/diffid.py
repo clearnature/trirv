@@ -89,7 +89,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 import _bootstrap  # noqa: E402
 from _build_cache import HOSTCC  # noqa: E402
-from _g3_legacy import is_legacy_lower  # noqa: E402
 
 _PATH_BOOTSTRAP_ = 1
 import os as _os, sys as _sys
@@ -233,8 +232,6 @@ def main():
     inputs = [("self", self_src, ["-I", "cpp/c/port"])]
     for pat in ("tests/corpus/*.c", "cpp/c/*.c"):
         for f in sorted(glob.glob(os.path.join(ROOT, pat))):
-            if pat == "cpp/c/*.c" and is_legacy_lower(f):
-                continue                   # G3 T1.3：legacy cpp_lower_*.c 移出输入面
             # tests/corpus 的白盒语料 `#include "arena.c"` 这类要仓库根与 cc/ 在搜索路径上
             extra = ["-I", "cpp/c/port"] + (["-I", ".", "-I", "cc"] if "/tests/corpus/" in f else
                                             (["-I", "cpp/c", "-I", "cc"] if "/cpp/c/" in f else []))

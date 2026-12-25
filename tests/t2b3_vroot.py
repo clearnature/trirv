@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""W3.2-1 T2-b-3 虚根红锁（DEF-VROOT-01；方案 A：cfront 式前缀虚根）。
-
-状态（2026-12-22）：红锁先行。当前树应红（模式 0 虚根无 __vtbl/__owner 头、X1 拒收），
-实现 W3.2-2（模式 0 布局）→ W3.2-3（X1 镜像）后转绿；不改 cc/cc.c。
+"""W3.2-1 T2-b-3 虚根锁（DEF-VROOT-01；方案 A：cfront 式前缀虚根）——单轨 HIR。
 
 契约（docs/arch/t2b3-vroot-layout.md）：
   A 非多态位 0 基 + B 首次引入虚函数 =
@@ -12,13 +9,11 @@
                B 自身成员... };
   - A 单独对象不变；B 的派生类 C 不再加头（B 已是虚根）。
   - B 对象尺寸按 9 tryte 对齐：A=9 → B=18+9+9=36（本锁用降级 C 逐字段偏移/尺寸核）。
-  - X1 镜像：STRUCT B 的字段偏移 0/9/18/27，两轨 .trv 逐字节相同。
-  - test28_access.cpp / test31_casts.cpp 既有单继承降级 C 必须逐字节兼容
-    （基线 SHA-256 钉死；现有根类/单继承布局不动）。
+  - STRUCT 行布局断言（HIR）：B 字段偏移 0/9/18/27，C 只含 __base/c；无 C 文本路径。
+  - test28_access.cpp / test31_casts.cpp 既有单继承经 HIR 保持原 VM exit。
 
-每例三面同值：VM / 宿主 clang++ / 宿主降级 C（W3.2-1 红锁先行；不靠双轨恒等代替）。
+每例两面同值：VM / 宿主 clang++（旧 C 文本第三面与 X1 双轨随 ADR 退役）。
 """
-import hashlib
 import os
 import re
 import shutil
@@ -31,15 +26,6 @@ from _build_cache import build_cport, build_host_cc
 ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 CPP_DIR = os.path.join(ROOT, "cpp", "tests")
-
-HOST_STUB = "#include <stdlib.h>\n" \
-            "void *__tri_new(int sz) { return calloc(1, (size_t)sz); }\n" \
-            "void __tri_delete(void *p) { free(p); }\n"
-
-# test28_access / test31_casts 既有单继承模式的降级 C 基线（HEAD 62620eb 实测；
-# 虚根只给「非多态位 0 基 + 派生类新增虚函数」加头，这两份的非多态单继承必须不变）。
-TEST28_C_SHA = "290c06e3b30a294a5a285e7a7473536ddb222c3266dddda9ec6dba3439ebec65"
-TEST31_C_SHA = "5ca6016fe47ddf66bb61a4bd21d5f5de661b749ac6fdc04473e9e206999b5db9"
 
 VROOT_HEAD = (
     "class A { public: int a; };\n"
@@ -69,10 +55,10 @@ CASES = [
      "int main() { C c; B* pb = &c; return (typeid(*pb) == typeid(C)) ? 1 : 0; }\n", 1, False),
 ]
 
-# test28/31：既有单继承兼容锁（mode 0 降级 C 字节 + VM 三面；X1 两轨字节）。
+# test28/31：既有单继承兼容锁（单轨 HIR VM exit；原 C 文本 SHA 与 X1 双轨随 ADR 退役）。
 LEGACY = [
-    ("test28_access", 36, TEST28_C_SHA),
-    ("test31_casts", 177, TEST31_C_SHA),
+    ("test28_access", 36),
+    ("test31_casts", 177),
 ]
 
 
@@ -125,139 +111,89 @@ def build_libs(cc, d):
     return args
 
 
-def c_struct_fields(text, cname):
-    """从降级 C 里取 `struct <cname> { ... };` 的字段声明列表。"""
-    m = re.search(r"(?m)^struct\s+%s\s*\{([^{}]*)\};" % re.escape(cname), text)
-    if not m:
-        return None
-    return [x.strip() for x in m.group(1).split(";") if x.strip()]
+def parse_structs(text):
+    rows = {}
+    for line in text.splitlines():
+        if not line.startswith("STRUCT "):
+            continue
+        p = line.split()
+        if len(p) < 4:
+            continue
+        fs = []
+        for tok in p[4:]:
+            parts = tok.rsplit(":", 2)
+            if len(parts) == 3:
+                try:
+                    fs.append((parts[0], parts[1], int(parts[2])))
+                except ValueError:
+                    pass
+        rows[p[1]] = fs
+    return rows
 
 
-def field_name(decl):
-    return decl.split()[-1].lstrip("*")
+def type_size(ty, sizes):
+    if ty in ("int",):
+        return 9
+    if ty in ("char", "bool", "schar", "uchar"):
+        return 1
+    if ty == "ptr" or ty.startswith("ptr("):
+        return 9
+    m = re.match(r"^(?:struct|union)\((.+)\)$", ty)
+    if m:
+        return sizes.get(m.group(1))
+    return None
 
 
-def struct_layout(text, cname, sizes):
-    """按目标 9-tryte 对齐规则算降级 C 结构的字段偏移/尺寸（只支持本锁用到的 int/指针/struct）。"""
-    fs = c_struct_fields(text, cname)
-    if fs is None:
-        return None, None, None
-    fields, off = [], 0
-    for d in fs:
-        name = field_name(d)
-        ty = d[:d.rfind(name)].rstrip().rstrip("*").strip().rstrip("*").strip() if name in d else d
-        if "*" in d:
-            sz = 9
-        else:
-            mt = re.search(r"^struct\s+(\w+)", d)
-            if mt:
-                sz = sizes.get(mt.group(1))
-                if sz is None:
-                    return None, None, None
-            elif re.match(r"^int\b", d):
-                sz = 9
-            elif re.match(r"^(char|_Bool|bool)\b", d):
-                sz = 1
-            else:
-                return None, None, None
-        off = (off + 8) // 9 * 9
-        fields.append((name, off, sz))
-        off += sz
-    if off:
-        off = (off + 8) // 9 * 9
-    return fields, off, fs
+def struct_size(fields, sizes):
+    end = 0
+    for _n, ty, off in fields:
+        sz = type_size(ty, sizes)
+        if sz is None:
+            return None
+        end = max(end, off + sz)
+    return (end + 8) // 9 * 9 if end else 0
 
 
-def layout_problems(c_text, hir_text):
+def layout_problems(hir_text):
     bad = []
-    # A 单独对象不变
-    a_f, a_sz, _ = struct_layout(c_text, "A", {})
-    if not a_f or [x[0] for x in a_f] != ["a"] or a_sz != 9:
-        bad.append("struct A 应只有 a 且尺寸 9（实际 %r / %r）" % (a_f, a_sz))
-    sizes = {"A": a_sz if a_sz is not None else 9}
-    b_f, b_sz, _ = struct_layout(c_text, "B", sizes)
-    if not b_f:
-        bad.append("找不到 struct B 或字段无法解析")
+    rows = parse_structs(hir_text)
+    for tag in ("A", "B", "C"):
+        if tag not in rows:
+            bad.append("缺少 STRUCT %s 行" % tag)
+    if bad:
+        return bad
+    sizes = {}
+    a = rows["A"]
+    if [x[0] for x in a] != ["a"] or a[0][2] != 0:
+        bad.append("A 应只有 a@0，实际 %r" % (a,))
+    sizes["A"] = struct_size(a, {}) or 9
+    if sizes["A"] != 9:
+        bad.append("A 尺寸应为 9，实际 %r" % (sizes["A"],))
+    b = rows["B"]
+    names = [x[0] for x in b]
+    offs = {x[0]: x[2] for x in b}
+    if names[:3] != ["__vtbl", "__owner", "__base"]:
+        bad.append("B 头三字段应为 __vtbl/__owner/__base，实际 %r" % (names,))
+    if offs.get("__vtbl") != 0 or offs.get("__owner") != 9 or offs.get("__base") != 18:
+        bad.append("B 偏移应为 __vtbl=0 __owner=9 __base=18，实际 %r" % (offs,))
+    if offs.get("b") != 27:
+        bad.append("B.b 偏移应为 27，实际 %r" % (offs.get("b"),))
+    sb = struct_size(b, sizes)
+    sizes["B"] = sb if sb is not None else 36
+    if sb != 36:
+        bad.append("B 尺寸应为 36 且 9 对齐，实际 %r" % (sb,))
+    c = rows["C"]
+    cnames = [x[0] for x in c]
+    coffs = {x[0]: x[2] for x in c}
+    if not cnames or cnames[0] != "__base" or "__vtbl" in cnames or "__owner" in cnames:
+        bad.append("C 只应含 __base 等自身字段（不再加头），实际 %r" % (cnames,))
     else:
-        names = [x[0] for x in b_f]
-        offs = {x[0]: x[1] for x in b_f}
-        if names[:3] != ["__vtbl", "__owner", "__base"]:
-            bad.append("struct B 头三字段应为 __vtbl/__owner/__base，实际 %r" % (names,))
-        if offs.get("__vtbl") != 0 or offs.get("__owner") != 9 or offs.get("__base") != 18:
-            bad.append("struct B 偏移应为 __vtbl=0 __owner=9 __base=18，实际 %r" % (offs,))
-        if b_sz != 36 or b_sz % 9:
-            bad.append("struct B 尺寸应为 36 且 9 对齐，实际 %r" % (b_sz,))
-        if offs.get("b") != 27:
-            bad.append("struct B.b 偏移应为 27，实际 %r" % (offs.get("b"),))
-    sizes["B"] = b_sz if b_sz is not None else 36
-    c_f, c_sz, _ = struct_layout(c_text, "C", sizes)
-    if not c_f:
-        bad.append("找不到 struct C 或字段无法解析")
-    else:
-        names = [x[0] for x in c_f]
-        if not names or names[0] != "__base" or "__vtbl" in names or "__owner" in names:
-            bad.append("struct C 只应含 __base 等自身字段（不再加头），实际 %r" % (names,))
-        else:
-            offs = {x[0]: x[1] for x in c_f}
-            if offs.get("__base") != 0 or offs.get("c") != 36:
-                bad.append("struct C 偏移应为 __base=0 c=36，实际 %r" % (offs,))
-            if c_sz != 45:
-                bad.append("struct C 尺寸应为 45，实际 %r" % (c_sz,))
-    # X1 镜像的 STRUCT 行（若提供）：字段偏移同一口径
-    if hir_text is not None:
-        lines = [l for l in hir_text.splitlines() if l.startswith("STRUCT B ")]
-        if not lines:
-            bad.append("X1 STRUCT B 行缺失（虚根镜像未产出）")
-        else:
-            parts = lines[0].split()[3:]
-            hm = {}
-            for tok in parts:
-                if ":" in tok:
-                    rest, offs_s = tok.rsplit(":", 1)
-                    nm = rest.split(":", 1)[0]
-                    try:
-                        hm[nm] = int(offs_s)
-                    except ValueError:
-                        pass
-            want = {"__vtbl": 0, "__owner": 9, "__base": 18, "b": 27}
-            for nm, off in want.items():
-                if hm.get(nm) != off:
-                    bad.append("X1 STRUCT B %s 偏移应为 %d，实际 %r（%s）" % (nm, off, hm.get(nm), lines[0][:160]))
+        if coffs.get("__base") != 0 or coffs.get("c") != 36:
+            bad.append("C 偏移应为 __base=0 c=36，实际 %r" % (coffs,))
+    sc = struct_size(c, sizes)
+    if sc != 45:
+        bad.append("C 尺寸应为 45，实际 %r" % (sc,))
     return bad
-
-
-def compile_modes(tricpp, cc, d, name, src):
-    """返回 (c_text, c_path, trv0, trv1, hir_text, err)。"""
-    sp = os.path.join(d, name + ".cpp")
-    c0 = os.path.join(d, name + ".c")
-    h1 = os.path.join(d, name + ".hir")
-    t0 = os.path.join(d, name + ".m0.trv")
-    t1 = os.path.join(d, name + ".m1.trv")
-    rm(c0, h1, t0, t1, os.path.join(d, name + ".m0.c"))
-    with open(sp, "w", encoding="utf-8") as fp:
-        fp.write(src)
-    env0 = dict(os.environ)
-    env0["TRV_CPP_IR"] = "0"
-    env1 = dict(os.environ, TRV_CPP_IR="1")
-    r0 = run([tricpp, rel(sp), rel(c0)], env=env0)
-    if r0.returncode != 0 or not os.path.exists(c0):
-        return None, None, None, None, None, "mode0 tricpp rc=%r %s" % (r0.returncode, (r0.stderr or "")[-160:])
-    c_text = open(c0, encoding="utf-8", errors="replace").read()
-    r0c = run([cc, "-I", "cpp/c/port", rel(c0), rel(t0)])
-    if r0c.returncode != 0 or not os.path.exists(t0):
-        return c_text, sp, None, None, None, "mode0 trirv_cc rc=%r %s" % (r0c.returncode, (r0c.stderr or "")[-160:])
-    r1 = run([tricpp, rel(sp), rel(h1)], env=env1)
-    if r1.returncode != 0 or not os.path.exists(h1):
-        return c_text, sp, t0, None, None, "X1 tricpp rc=%r %s" % (r1.returncode, (r1.stderr or "")[-160:])
-    hir_text = open(h1, encoding="utf-8", errors="replace").read()
-    # mode 1 的 tricpp 不得写 .c（只写 .hir）
-    cp = re.search(r"^CPPIR fns=(\d+) nodes=(\d+)$", r1.stderr or "", re.M)
-    if not cp or int(cp.group(1)) <= 0 or int(cp.group(2)) <= 0:
-        return c_text, sp, t0, None, hir_text, "X1 生产者未打出正数 CPPIR：%r" % ((r1.stderr or "")[-120:],)
-    r1c = run([cc, "--hir", rel(h1), rel(t1)])
-    if r1c.returncode != 0 or not os.path.exists(t1):
-        return c_text, sp, t0, None, hir_text, "X1 trirv_cc --hir rc=%r %s" % (r1c.returncode, (r1c.stderr or "")[-160:])
-    return c_text, sp, t0, t1, hir_text, None
 
 
 def main():
@@ -271,103 +207,68 @@ def main():
     cc = os.environ.get("TRV_CPP_IR_CC") or build_host_cc()
     d = _bootstrap.run_dir()
     os.makedirs(d, exist_ok=True)
-    stub = os.path.join(d, "host_stub.c")
-    with open(stub, "w") as fp:
-        fp.write(HOST_STUB)
+    env = {k: v for k, v in os.environ.items() if k != "TRV_CPP_IR"}
     try:
         libs = build_libs(cc, d)
     except RuntimeError as ex:
         check("运行库 .trvo 构建（工作树编译器）", False, str(ex))
         libs = []
     cxx = which("clang++", "g++", "c++")
-    chost = which("clang", "gcc")
 
-    def with_libs(args):
-        return args + libs
-
-    # ---- 一、test28/test31 既有单继承兼容锁（必须始终绿） ----
-    for name, want, sha in LEGACY:
+    # 一、test28/test31 既有单继承兼容锁（单轨 HIR）
+    for name, want in LEGACY:
         src = os.path.join(CPP_DIR, name + ".cpp")
         sp = os.path.join(d, name + ".cpp")
         shutil.copyfile(src, sp)
-        c0 = os.path.join(d, name + ".c")
         h1 = os.path.join(d, name + ".hir")
-        t0 = os.path.join(d, name + ".m0.trv")
-        t1 = os.path.join(d, name + ".m1.trv")
-        rm(c0, h1, t0, t1)
-        env0 = dict(os.environ)
-        env0["TRV_CPP_IR"] = "0"
-        env1 = dict(os.environ, TRV_CPP_IR="1")
-        r0 = run([tricpp, rel(sp), rel(c0)], env=env0)
-        ok0 = r0.returncode == 0 and os.path.exists(c0)
-        got_sha = hashlib.sha256(open(c0, "rb").read()).hexdigest() if ok0 else None
-        check("%s 既有单继承降级 C 逐字节兼容（SHA-256）" % name,
-              ok0 and got_sha == sha, "rc=%r sha=%r" % (r0.returncode, got_sha))
-        r0c = run(with_libs([cc, "-I", "cpp/c/port", rel(c0), rel(t0)])) if ok0 else None
-        e0 = vm_exit(t0) if r0c and r0c.returncode == 0 and os.path.exists(t0) else None
-        check("%s mode 0 VM exit == %d" % (name, want), e0 == want,
-              "rc=%r exit=%r %s" % (r0c.returncode if r0c else None, e0,
-                                     ((r0c.stderr or "")[-120:] if r0c else "")))
-        # 兼容锁只钉字节与 VM（test31 的 reinterpret_cast<int>(ptr) 在 64 位宿主上会截断，
-        # 不是本锁的宿主 oracle 面；既有黄金/双轨面只管 VM 与逐字节）。
-        r1 = run([tricpp, rel(sp), rel(h1)], env=env1)
-        hok = r1.returncode == 0 and os.path.exists(h1) and "CPPIR fns=" in (r1.stderr or "")
-        r1c = run(with_libs([cc, "--hir", rel(h1), rel(t1)])) if hok and os.path.exists(h1) else None
-        same = (r1c and r1c.returncode == 0 and os.path.exists(t0) and os.path.exists(t1)
-                and open(t0, "rb").read() == open(t1, "rb").read())
-        check("%s X1 镜像放行且两轨 .trv 逐字节相同" % name, hok and same,
-              "tricpp rc=%r cc rc=%r same=%r" % (r1.returncode, r1c.returncode if r1c else None, same))
-        e1 = vm_exit(t1) if r1c and r1c.returncode == 0 and os.path.exists(t1) else None
-        check("%s X1 mode 1 VM exit == %d" % (name, want), e1 == want, "exit=%r" % (e1,))
+        t1 = os.path.join(d, name + ".trv")
+        rm(h1, t1)
+        r1 = run([tricpp, rel(sp), rel(h1)], env=env)
+        ok_h = r1.returncode == 0 and os.path.exists(h1) and "CPPIR fns=" in (r1.stderr or "")
+        check("%s HIR 直出 rc=0 且有 .hir" % name, ok_h, (r1.stderr or "")[-160:])
+        r1c = run([cc, "--hir", rel(h1), rel(t1)] + libs) if os.path.exists(h1) else None
+        check("%s --hir 编译 rc=0 且有 .trv" % name,
+              r1c is not None and r1c.returncode == 0 and os.path.exists(t1),
+              (r1c.stderr or "")[-160:] if r1c else "")
+        e1 = vm_exit(t1) if os.path.exists(t1) else None
+        check("%s HIR VM exit == %d" % (name, want), e1 == want, "exit=%r" % (e1,))
 
-    # ---- 二、虚根红锁：新布局 + 三面同值 + X1″ ----
+    # 二、虚根：HIR 布局 + VM/宿主 C++ 两面同值
     for name, src, want, do_layout in CASES:
         cwd = os.path.join(d, name)
         os.makedirs(cwd, exist_ok=True)
-        c_text, sp, t0, t1, hir_text, err = compile_modes(tricpp, cc, cwd, name, src)
-        check("%s mode 0 / X1 管线可编" % name, err is None and t0 is not None and t1 is not None,
-              err or "t0=%r t1=%r" % (t0 is not None, t1 is not None))
-        # 三面同值（即使管线失败也逐项报，便于红锁读数）
-        e0 = vm_exit(t0) if t0 is not None and os.path.exists(t0) else None
-        check("%s ① VM mode 0 exit == %d" % (name, want), e0 == want, "got=%r" % (e0,))
-        e1 = vm_exit(t1) if t1 is not None and os.path.exists(t1) else None
-        check("%s ① VM X1 exit == %d" % (name, want), e1 == want, "got=%r" % (e1,))
+        sp = os.path.join(cwd, name + ".cpp")
+        hp = os.path.join(cwd, name + ".hir")
+        tp = os.path.join(cwd, name + ".trv")
+        open(sp, "w", encoding="utf-8").write(src)
+        rm(hp, tp)
+        r = run([tricpp, rel(sp), rel(hp)], env=env)
+        cp = re.search(r"^CPPIR fns=(\d+) nodes=(\d+)$", r.stderr or "", re.M)
+        check("%s HIR 直出可编（CPPIR 正数）" % name,
+              r.returncode == 0 and os.path.exists(hp) and cp is not None
+              and int(cp.group(1)) > 0 and int(cp.group(2)) > 0,
+              (r.returncode, (r.stderr or "")[-160:]))
+        if not os.path.exists(hp):
+            continue
+        r2 = run([cc, "--hir", rel(hp), rel(tp)] + libs)
+        check("%s --hir 消费 rc=0" % name,
+              r2.returncode == 0 and os.path.exists(tp), (r2.stderr or "")[-160:])
+        e = vm_exit(tp) if os.path.exists(tp) else None
+        check("%s VM exit == %d" % (name, want), e == want, "got=%r" % (e,))
         if cxx:
-            s_src = os.path.join(cwd, name + ".cpp")
-            if not os.path.exists(s_src):
-                with open(s_src, "w", encoding="utf-8") as fp:
-                    fp.write(src)
             hpp = os.path.join(cwd, name + ".hostpp")
-            rcxx = run([cxx, "-std=c++17", "-w", "-include", "typeinfo", "-o", rel(hpp), rel(s_src)])
+            rcxx = run([cxx, "-std=c++17", "-w", "-include", "typeinfo", "-o", rel(hpp), rel(sp)])
             eh = host_exit(hpp) if rcxx.returncode == 0 else None
-            check("%s ② 宿主 clang++ exit == %d" % (name, want), eh == want,
+            check("%s 宿主 clang++ exit == %d" % (name, want), eh == want,
                   "rc=%r exit=%r %s" % (rcxx.returncode, eh, (rcxx.stderr or "")[-160:]))
-        if chost and c_text is not None:
-            c0 = os.path.join(cwd, name + ".c")
-            chc = os.path.join(cwd, name + ".hostc")
-            rch = run([chost, "-w", "-std=c11", "-Wno-error=incompatible-pointer-types",
-                       "-Wno-error=incompatible-function-pointer-types",
-                       rel(stub), "-o", rel(chc), rel(c0)])
-            ec = host_exit(chc) if rch.returncode == 0 else None
-            check("%s ③ 宿主降级 C exit == %d" % (name, want), ec == want,
-                  "rc=%r exit=%r %s" % (rch.returncode, ec, (rch.stderr or "")[-160:]))
-        if t0 is not None and t1 is not None and os.path.exists(t0) and os.path.exists(t1):
-            same = open(t0, "rb").read() == open(t1, "rb").read()
-            check("%s X1″ 两轨 .trv 逐字节相同" % name, same, "两轨不同")
-        else:
-            check("%s X1″ 两轨 .trv 逐字节相同" % name, False, "缺产物")
         if do_layout:
-            if c_text is None:
-                check("%s 偏移 18 布局断言" % name, False, "无降级 C")
-            else:
-                probs = layout_problems(c_text, hir_text)
-                check("%s 偏移 18 布局断言（C 字段序/偏移/尺寸 + X1 STRUCT 行）" % name,
-                      not probs, "; ".join(probs))
+            htext = open(hp, encoding="utf-8", errors="replace").read()
+            probs = layout_problems(htext)
+            check("%s STRUCT 布局断言（B 0/9/18/27、C 0/36、尺寸 36/45）" % name,
+                  not probs, "; ".join(probs))
 
-    # X1 产物必须不写 .c（mode 1 只写 .hir）：用最后一个用例的目录核对
-    # （compile_modes 输出前缀独立；若生产者回退 C 文本则这里钉住）
     n_case = len(CASES)
-    print("W3.2-1 虚根红锁（DEF-VROOT-01 / 方案 A：前缀头 0/9/18）：%d 例 + test28/31 兼容，共 %d PASS / %d FAIL" % (
+    print("W3.2-1 虚根锁（DEF-VROOT-01 / 方案 A：前缀头 0/9/18；单轨 HIR）：%d 例 + test28/31 兼容，共 %d PASS / %d FAIL" % (
         n_case, sum(rows), len(rows) - sum(rows)))
     return 0 if all(rows) else 1
 

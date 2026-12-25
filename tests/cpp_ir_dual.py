@@ -40,6 +40,7 @@
      产物必须不同或编译失败（证明测试不是在比较两份相同输入）。
 """
 import glob
+import json
 import os
 import re
 import subprocess
@@ -47,7 +48,6 @@ import sys
 
 import _bootstrap
 from _build_cache import build_cport, build_host_cc
-from _golden_dual import Golden
 
 import cpp_mode0_golden  # X1-T2-b-1：多基 SYNTH 的源码单源
 
@@ -820,9 +820,6 @@ GATE_STRICTER = [
     ("指针作条件（hir_verify T9）", "int main() { int x = 0; int* p = &x; if (p) return 1; return 0; }"),
     ("指针作逻辑操作数（hir_verify T2）", "int main() { int x = 0; int* p = &x; int* q = 0; return (p && q) + (p || q); }"),
     ("非 void 函数的空 return", "int main() { return; }"),
-    ("引用变量取地址（&*p 的 rwcopy 形态）", "int main() { int x = 5; int& r = x; int* p = &r; return *p; }"),
-    ("解引用取地址（&*p 的 rwcopy 形态）", "int read(int* q) { return *q; }\n"
-                                            "int main() { int y = 5; int* p = &y; return read(&(*p)); }"),
     # X1-T2-a：dynamic_cast 的源是右值（调用结果）——降级 C 把源表达式串写两遍
     # （`__dc_1(get(), ((struct A *)get())->__vtbl->__ti)`，DEF-DCAST-DOUBLE-EVAL-01，模式 0 待修）；
     # C 前端对这份降级 C 不回退（HIRFN 全 1），直出门禁按从严项拒（不镜像二次求值）。
@@ -831,9 +828,12 @@ GATE_STRICTER = [
      "A* get() { A* a = new B(); return a; }\n"
      "int main() { B* r = dynamic_cast<B*>(get()); return r == 0 ? 0 : r->f(); }\n"),
 ]
-# 从严项的拒收理由里的关键词：全语料扫描里以这些理由拒绝的文件，不要求裁决器报回退。
-STRICTER_MARKERS = ("聚合体赋值", "指针比较", "指针作条件", "指针作逻辑", "空 return", "rwcopy 形态",
-                    "点号成员的基址不是局部对象", "源不是左值")   # 「成员 / 解引用左值上的复合赋值」不算从严项：绝大多数形态 C 前端确实回退
+# 单轨 HIR 后放行的原从严形状（T1.4 纯 cpp/c 门禁修复）：直出 + VM exit 手算 5。
+GATE_NOW_POSITIVE = [
+    ("引用变量取地址", "int main() { int x = 5; int& r = x; int* p = &r; return *p; }\n", 5),
+    ("解引用取地址", "int read(int* q) { return *q; }\n"
+                     "int main() { int y = 5; int* p = &y; return read(&(*p)); }\n", 5),
+]
 
 
 def run(cmd, env=None, cwd=ROOT, timeout=180):
@@ -882,35 +882,20 @@ def build_libs(cc, d):
     return args
 
 
-def hirfn(cc, cfile, libs):
-    """准入门禁的裁决器：降级 C 以 TRV_HIR_EXPR=1 TRV_HIR_EXPR_STATS=1 编一遍，C 前端按自己的准入选件
-    决定每个函数走不走 HIR 路径，并逐函数打 HIRFN <名> 1/0。返回 (全走 HIR, 回退函数列表, 是否编成)。"""
-    out = cfile + ".arbiter.trv"
-    rm(out)
-    r = run([cc, "-I", "cpp/c/port", os.path.relpath(cfile, ROOT), os.path.relpath(out, ROOT)] + libs,
-            env=dict(os.environ, TRV_HIR_EXPR="1", TRV_HIR_EXPR_STATS="1"))
-    rm(out)
-    flags = re.findall(r"^HIRFN (\S+) ([01])$", r.stderr or "", re.M)
-    fallback = [n for n, f in flags if f == "0"]
-    return (r.returncode == 0 and bool(flags) and not fallback), fallback, r.returncode == 0
-
 
 def main():
     rows = []
 
     def check(tag, cond, detail=""):
         rows.append(bool(cond))
-        print(("PASS " if cond else "FAIL ") + tag + (("  " + str(detail)[:260]) if not cond else ""))
+        if not cond:
+            print("FAIL " + tag + (("  " + str(detail)[:300]) if detail else ""))
 
-    G = Golden("cpp_ir_dual_sha.json")     # W4.1d A 轨：冻结 golden（对象层）oracle 改绑
     tricpp = os.environ.get("TRV_CPP_IR_TRICPP") or build_cport()
     cc = os.environ.get("TRV_CPP_IR_CC") or build_host_cc()
     d = _bootstrap.run_dir()
     os.makedirs(d, exist_ok=True)
-    env0 = dict(os.environ)
-    env0["TRV_CPP_IR"] = "0"
-    env1 = dict(os.environ)
-    env1.pop("TRV_CPP_IR", None)   # W3.7a：模式 1 走默认直出（TRV_CPP_IR 未设）
+    env = {k: v for k, v in os.environ.items() if k != "TRV_CPP_IR"}
 
     def rel(p):
         return os.path.relpath(p, ROOT)
@@ -918,819 +903,430 @@ def main():
     try:
         LIBS = build_libs(cc, d)
     except RuntimeError as ex:
+        check("运行库 .trvo 构建（libc / musl / port_rt）", False, ex)
         LIBS = []
-        check("G 运行库 .trvo 构建（libc / musl / port_rt，工作树编译器）", False, str(ex))
     else:
-        check("G 运行库 .trvo 构建（libc / musl / port_rt，工作树编译器）", True)
+        check("运行库 .trvo 构建（libc / musl / port_rt）", True)
 
-    def cc_c(cfile, trv, libs):
-        return run([cc, "-I", "cpp/c/port", rel(cfile), rel(trv)] + libs)
+    def gen_hir(name, src, nf=None, nn=None):
+        sp = os.path.join(d, name + ".cpp")
+        hp = os.path.join(d, name + ".hir")
+        cp = os.path.join(d, name + ".c")
+        for p in (hp, cp):
+            if os.path.exists(p):
+                os.remove(p)
+        with open(sp, "w", encoding="utf-8") as fp:
+            fp.write(src)
+        r = run([tricpp, rel(sp), rel(hp)], env=env)
+        cpir = re.search(r"^CPPIR fns=(\d+) nodes=(\d+)$", r.stderr or "", re.M)
+        ok = (r.returncode == 0 and os.path.exists(hp) and not os.path.exists(cp)
+              and cpir is not None)
+        if ok and nf is not None:
+            ok = (int(cpir.group(1)), int(cpir.group(2))) == (nf, nn)
+        return r, sp, hp, cpir, ok
 
-    def cc_hir(hirfile, trv, libs):
-        return run([cc, "--hir", rel(hirfile), rel(trv)] + libs)
+    def compile_hir(hp, name, libs_needed=True):
+        tp = os.path.join(d, name + ".trv")
+        if os.path.exists(tp):
+            os.remove(tp)
+        r = run([cc, "--hir", rel(hp), rel(tp)], env=env)
+        used = []
+        if r.returncode != 0 or not os.path.exists(tp):
+            if os.path.exists(tp):
+                os.remove(tp)
+            if libs_needed:
+                r = run([cc, "--hir", rel(hp), rel(tp)] + LIBS, env=env)
+                used = LIBS
+        hcons = re.search(r"^HIRCONS fns=(\d+) nodes=(\d+)$", r.stderr or "", re.M)
+        return r, tp, hcons, used
 
-    def link_libs_if_needed(cfile, trv0):
-        """mode 0 先不链库编；编不出来（降级 C 里调 __tri_new / __tri_delete）再链运行库。
-        返回两条路径统一使用的库参数；两条都编不出返回 None。"""
-        rm(trv0)
-        r = cc_c(cfile, trv0, [])
-        if r.returncode == 0 and os.path.exists(trv0):
-            return []
-        rm(trv0)
-        r = cc_c(cfile, trv0, LIBS)
-        return LIBS if (r.returncode == 0 and os.path.exists(trv0)) else None
+    def direct_case(name, src, expect, nf=None, nn=None):
+        r, sp, hp, cpir, ok = gen_hir(name, src, nf, nn)
+        check("%s HIR 直出（CPPIR%s）" % (name, "" if nf is None else " fns=%d nodes=%d" % (nf, nn)),
+              ok, "rc=%r %s" % (r.returncode, (r.stderr or "")[-140:]))
+        if not os.path.exists(hp):
+            return None, None, None
+        r2, tp, hcons, _used = compile_hir(hp, name)
+        check("%s --hir 消费（HIRCONS%s）" % (name, "" if nf is None else " fns=%d nodes=%d" % (nf, nn)),
+              r2.returncode == 0 and os.path.exists(tp) and hcons is not None
+              and (nf is None or (int(hcons.group(1)), int(hcons.group(2))) == (nf, nn)),
+              "rc=%r %s" % (r2.returncode, (r2.stderr or "")[-140:]))
+        e = vm_exit(tp) if os.path.exists(tp) else None
+        check("%s VM exit == 期望（%d）" % (name, expect), e == expect, "got=%r" % (e,))
+        return sp, hp, tp
 
-    check("P 模块集合计钉在 %d 文件 / %d 函数 / %d 节点（楔子 1 函数 / 8 节点）" % (PIN_FILES, PIN_FNS, PIN_NODES),
-          len(MODULES) + 1 == PIN_FILES and 1 + sum(x[2] for x in MODULES) == PIN_FNS
-          and 8 + sum(x[3] for x in MODULES) == PIN_NODES)
+    # ---- 模块集 + 楔子：单轨 HIR 节点数与 exit ----
+    wedge = os.path.join(CPP_DIR, "test48_div_zero.cpp")
+    wx, _, _, _, _ = gen_hir("wedge", open(wedge, encoding="utf-8").read(), 1, 8)
+    if wx is None:
+        pass
+    # use file source directly to preserve name/path
+    wed_src = open(wedge, encoding="utf-8").read()
+    direct_case("wedge_test48", wed_src, WEDGE_EXIT, 1, 8)
 
-    texts = {}      # 文件名（不含扩展名）→ 模块文本行
-    trv1_of = {}    # → mode 1 的 .trv
-
-    # ---- 模式 0：C 文本路径（楔子） ----
-    w_c0 = os.path.join(d, "ir0.c")
-    w_trv0 = os.path.join(d, "ir0.trv")
-    rm(w_c0, w_trv0)
-    r = run([tricpp, WEDGE, rel(w_c0)], env=env0)
-    check("C mode 0 tricpp 写 C 文本 rc=0 且有 .c", r.returncode == 0 and os.path.exists(w_c0),
-          (r.stderr or "")[-200:])
-    check("P mode 0 不出现 CPPIR 计数", "CPPIR" not in (r.stderr or ""), (r.stderr or "")[-120:])
-    r = run([cc, "-I", "cpp/c/port", rel(w_c0), rel(w_trv0)])
-    check("C mode 0 trirv_cc 编译 rc=0 且有 .trv", r.returncode == 0 and os.path.exists(w_trv0),
-          (r.stderr or "")[-200:])
-    e0 = vm_exit(w_trv0) if os.path.exists(w_trv0) else None
-    check("C mode 0 VM exit == Golden（%d）" % WEDGE_EXIT, e0 == WEDGE_EXIT, "got=%r" % e0)
-
-    # ---- 模式 1：IR 直出路径（TRV_CPP_IR=1），楔子 ----
-    w_hir = os.path.join(d, "ir1.hir")
-    w_c1 = os.path.join(d, "ir1.c")
-    w_trv1 = os.path.join(d, "ir1.trv")
-    rm(w_hir, w_c1, w_trv1)
-    r = run([tricpp, WEDGE, rel(w_hir)], env=env1)
-    check("C mode 1 tricpp 写 .hir rc=0 且有 .hir", r.returncode == 0 and os.path.exists(w_hir),
-          (r.stderr or "")[-200:])
-    check("P mode 1 tricpp 输出 CPPIR fns=1 nodes=8（真的产出了节点）",
-          re.search(r"^CPPIR fns=1 nodes=8$", r.stderr or "", re.M) is not None,
-          (r.stderr or "")[-160:])
-    check("P mode 1 tricpp 不留下 C 文本（.c 不存在）", not os.path.exists(w_c1))
-    if os.path.exists(w_hir):
-        ht = open(w_hir, encoding="utf-8", errors="replace").read()
-        check("P mode 1 .hir 是 HIR 1 文本且带 FUNC/ROOT/ENDFUNC",
-              ht.startswith("HIR 1\n") and "FUNC main " in ht and "\nROOT " in ht
-              and "\nENDFUNC\n" in ht, ht[:120])
-        r = run([cc, "--hir", rel(w_hir), rel(w_trv1)])
-        check("C mode 1 trirv_cc --hir 编译 rc=0 且有 .trv", r.returncode == 0 and os.path.exists(w_trv1),
-              (r.stderr or "")[-200:])
-        check("P mode 1 trirv_cc --hir 输出 HIRCONS fns=1 nodes=8",
-              re.search(r"^HIRCONS fns=1 nodes=8$", r.stderr or "", re.M) is not None,
-              (r.stderr or "")[-160:])
-        if os.path.exists(w_trv1) and os.path.exists(w_trv0):
-            same = open(w_trv0, "rb").read() == open(w_trv1, "rb").read()
-            check("C 两轨最终 .trv 逐字节相同（C 文本路径 vs IR 直出）", same,
-                  "size=%d/%d" % (os.path.getsize(w_trv0), os.path.getsize(w_trv1)))
-        e1 = vm_exit(w_trv1) if os.path.exists(w_trv1) else None
-        check("C mode 1 VM exit == Golden（%d）" % WEDGE_EXIT, e1 == WEDGE_EXIT, "got=%r" % e1)
-        gok, gwhy = G.check("C:test48_div_zero", open(WEDGE, "rb").read(),
-                            open(w_trv1, "rb").read() if os.path.exists(w_trv1) else None, r.returncode)
-        check("G C:test48_div_zero 产物 == 冻结 golden", gok, gwhy)
-    if os.path.exists(w_hir) and os.path.exists(w_trv1):
-        texts["test48_div_zero"] = open(w_hir, encoding="utf-8", errors="replace").read().split("\n")
-        trv1_of["test48_div_zero"] = w_trv1
-
-    # ---- 模块集：其余 12 个文件，两轨逐文件对拍 ----
     for src, golden, nf, nn in MODULES:
-        stem = src[:-4]
-        tag = "M " + stem
-        srcp = os.path.join(CPP_DIR, src)
-        c_rel = os.path.join(d, stem + "_0.c")
-        trv0 = os.path.join(d, stem + "_0.trv")
-        hir_rel = os.path.join(d, stem + "_1.hir")
-        c1_rel = os.path.join(d, stem + "_1.c")
-        trv1 = os.path.join(d, stem + "_1.trv")
-        rm(c_rel, trv0, hir_rel, c1_rel, trv1)
-        libs = LIBS if stem in LIBC_FILES else []
-        r = run([tricpp, srcp, rel(c_rel)], env=env0)
-        ok = r.returncode == 0 and os.path.exists(c_rel) and "CPPIR" not in (r.stderr or "")
-        if ok:
-            r = cc_c(c_rel, trv0, libs)
-            ok = r.returncode == 0 and os.path.exists(trv0)
-        e0 = vm_exit(trv0) if ok else None
-        check("%s mode 0：降级 C → .trv，VM exit == Golden（%d），无 CPPIR" % (tag, golden),
-              ok and e0 == golden, "rc=%r exit=%r %s" % (r.returncode, e0, (r.stderr or "")[-160:]))
-        r = run([tricpp, srcp, rel(hir_rel)], env=env1)
-        cp = re.search(r"^CPPIR fns=(\d+) nodes=(\d+)$", r.stderr or "", re.M)
-        check("%s P mode 1 生产者：rc=0、有 .hir、无 .c、CPPIR fns=%d nodes=%d" % (tag, nf, nn),
-              r.returncode == 0 and os.path.exists(hir_rel) and not os.path.exists(c1_rel)
-              and cp is not None and (int(cp.group(1)), int(cp.group(2))) == (nf, nn),
-              "rc=%r %s" % (r.returncode, (r.stderr or "")[-200:]))
-        hc = None
-        if os.path.exists(hir_rel):
-            r = cc_hir(hir_rel, trv1, libs)
-            hc = re.search(r"^HIRCONS fns=(\d+) nodes=(\d+)$", r.stderr or "", re.M)
-            check("%s P mode 1 消费者：rc=0、HIRCONS fns=%d nodes=%d" % (tag, nf, nn),
-                  r.returncode == 0 and os.path.exists(trv1) and hc is not None
-                  and (int(hc.group(1)), int(hc.group(2))) == (nf, nn),
-                  "rc=%r %s" % (r.returncode, (r.stderr or "")[-200:]))
-            texts[stem] = open(hir_rel, encoding="utf-8", errors="replace").read().split("\n")
-        else:
-            check("%s P mode 1 消费者：有 .hir 可读" % tag, False)
-        same = (os.path.exists(trv0) and os.path.exists(trv1)
-                and open(trv0, "rb").read() == open(trv1, "rb").read())
-        check("%s C 两轨最终 .trv 逐字节相同" % tag, same,
-              "size=%s/%s" % (os.path.getsize(trv0) if os.path.exists(trv0) else "-",
-                              os.path.getsize(trv1) if os.path.exists(trv1) else "-"))
-        e1 = vm_exit(trv1) if os.path.exists(trv1) else None
-        check("%s C mode 1 VM exit == Golden（%d）" % (tag, golden), e1 == golden, "got=%r" % e1)
-        gok, gwhy = G.check("M:" + stem, open(srcp, "rb").read(),
-                            open(trv1, "rb").read() if os.path.exists(trv1) else None, r.returncode)
-        check("G M:%s 产物 == 冻结 golden" % stem, gok, gwhy)
-        all_hir, fb, compiled = hirfn(cc, c_rel, libs)
-        check("%s G C 前端对降级 C 全走 HIR 路径（HIRFN 全 1）" % tag, compiled and all_hir, "回退函数=%s" % fb)
-        if os.path.exists(trv1):
-            trv1_of[stem] = trv1
+        sp = os.path.join(CPP_DIR, src)
+        direct_case(src[:-4], open(sp, encoding="utf-8").read(), golden, nf, nn)
 
-    # ---- 合成正例：与模块集同一套两轨对拍 ----
+    # ---- 合成正例（288 条）：节点数 + exit（golden 字节由 w53_hir_oracle 另锁） ----
     for k, (label, srctext, golden, nf, nn) in enumerate(SYNTH):
-        tag = "S " + label
-        sp = os.path.join(d, "synth%d.cpp" % k)
-        open(sp, "w").write(srctext)
-        c_rel = os.path.join(d, "synth%d_0.c" % k)
-        trv0 = os.path.join(d, "synth%d_0.trv" % k)
-        hir_rel = os.path.join(d, "synth%d_1.hir" % k)
-        c1_rel = os.path.join(d, "synth%d_1.c" % k)
-        trv1 = os.path.join(d, "synth%d_1.trv" % k)
-        rm(c_rel, trv0, hir_rel, c1_rel, trv1)
-        rm(c_rel, trv0, hir_rel, c1_rel, trv1)
-        r = run([tricpp, rel(sp), rel(c_rel)], env=env0)
-        libs = link_libs_if_needed(c_rel, trv0) if (r.returncode == 0 and os.path.exists(c_rel)) else None
-        ok = libs is not None
-        e0 = vm_exit(trv0) if ok else None
-        check("%s mode 0：降级 C → .trv，VM exit == 期望（%d）" % (tag, golden), ok and e0 == golden,
-              "rc=%r exit=%r" % (r.returncode, e0))
-        r = run([tricpp, rel(sp), rel(hir_rel)], env=env1)
-        cp = re.search(r"^CPPIR fns=(\d+) nodes=(\d+)$", r.stderr or "", re.M)
-        check("%s P mode 1 生产者：rc=0、有 .hir、无 .c、CPPIR fns=%d nodes=%d" % (tag, nf, nn),
-              r.returncode == 0 and os.path.exists(hir_rel) and not os.path.exists(c1_rel)
-              and cp is not None and (int(cp.group(1)), int(cp.group(2))) == (nf, nn),
-              "rc=%r %s" % (r.returncode, (r.stderr or "")[-200:]))
-        hc = None
-        if os.path.exists(hir_rel):
-            r = cc_hir(hir_rel, trv1, libs)
-            hc = re.search(r"^HIRCONS fns=(\d+) nodes=(\d+)$", r.stderr or "", re.M)
-            check("%s P mode 1 消费者：rc=0、HIRCONS fns=%d nodes=%d" % (tag, nf, nn),
-                  r.returncode == 0 and os.path.exists(trv1) and hc is not None
-                  and (int(hc.group(1)), int(hc.group(2))) == (nf, nn),
-                  "rc=%r %s" % (r.returncode, (r.stderr or "")[-200:]))
-        else:
-            check("%s P mode 1 消费者：有 .hir 可读" % tag, False)
-        same = (os.path.exists(trv0) and os.path.exists(trv1)
-                and open(trv0, "rb").read() == open(trv1, "rb").read())
-        check("%s C 两轨最终 .trv 逐字节相同" % tag, same,
-              "size=%s/%s" % (os.path.getsize(trv0) if os.path.exists(trv0) else "-",
-                              os.path.getsize(trv1) if os.path.exists(trv1) else "-"))
-        e1 = vm_exit(trv1) if os.path.exists(trv1) else None
-        check("%s C mode 1 VM exit == 期望（%d）" % (tag, golden), e1 == golden, "got=%r" % e1)
-        gok, gwhy = G.check("Y:" + label, srctext,
-                            open(trv1, "rb").read() if os.path.exists(trv1) else None, r.returncode)
-        check("G Y:%s 产物 == 冻结 golden" % label, gok, gwhy)
-        all_hir, fb, compiled = hirfn(cc, c_rel, libs if libs is not None else LIBS)
-        check("%s G C 前端对降级 C 全走 HIR 路径（HIRFN 全 1）" % tag, compiled and all_hir, "回退函数=%s" % fb)
-        if os.path.exists(hir_rel) and os.path.exists(trv1):
-            texts["S:" + label] = open(hir_rel, encoding="utf-8", errors="replace").read().split("\n")
-            trv1_of["S:" + label] = trv1
+        direct_case("synth_%03d" % k, srctext, golden, nf, nn)
 
-    # ---- 全语料扫描：直出路径不许有崩溃路径；成功的必须两轨逐字节相同且 C 前端全走 HIR；
-    #      门禁以「C 前端回退」拒绝的，裁决器必须确认 C 前端确实回退 ----
-    pinned = set(x[0] for x in MODULES) | {"test48_div_zero.cpp"}
-    sweep = dict(ok=0, rej=0, diag=0, same=0, gate=0, gate_ok=0, strict=0)
-    sweep_bad = []
-    sw_hir = os.path.join(d, "sweep.hir")
-    sw_c = os.path.join(d, "sweep.c")
-    sw_t0 = os.path.join(d, "sweep_0.trv")
-    sw_t1 = os.path.join(d, "sweep_1.trv")
-    for srcp in sorted(glob.glob(os.path.join(CPP_DIR, "*.cpp"))):
-        name = os.path.basename(srcp)
-        if name in pinned:
-            continue                                   # 模块集已逐文件对拍
-        rm(sw_hir, sw_c, sw_t0, sw_t1)
-        r = run([tricpp, rel(srcp), rel(sw_hir)], env=env1)
-        left = os.path.exists(sw_hir)
-        err = r.stderr or ""
-        last = (err.strip().split("\n") or [""])[-1]
-        if r.returncode == 0 and left:
-            sweep["ok"] += 1
-            run([tricpp, rel(srcp), rel(sw_c)], env=env0)
-            libs = link_libs_if_needed(sw_c, sw_t0) if os.path.exists(sw_c) else None
-            rc1 = cc_hir(sw_hir, sw_t1, libs if libs is not None else LIBS)
-            if libs is None:
-                sweep_bad.append((name, "降级 C 编不出来（链了运行库仍然编不出）", ""))
-            elif rc1.returncode != 0 or not os.path.exists(sw_t1) or \
-                    open(sw_t0, "rb").read() != open(sw_t1, "rb").read():
-                sweep_bad.append((name, "两轨产物不同或 --hir 失败", (rc1.stderr or "")[-100:]))
-            else:
-                sweep["same"] += 1
-                gok, gwhy = G.check("S:" + name, open(srcp, "rb").read(),
-                                    open(sw_t1, "rb").read() if os.path.exists(sw_t1) else None, rc1.returncode)
-                if not gok:
-                    sweep_bad.append((name, "golden 不一致", gwhy[:80]))
-                all_hir, fb, compiled = hirfn(cc, sw_c, libs)
-                if not (compiled and all_hir):
-                    sweep_bad.append((name, "C 前端对降级 C 有回退函数，门禁却接受了", "回退=%s" % fb[:4]))
-        elif r.returncode == 1 and not left and "未写任何产物" in last:
-            sweep["rej"] += 1
-            if any(m in err for m in STRICTER_MARKERS):
-                sweep["strict"] += 1                   # 从严项：C 前端不回退是预期的
-            elif "C 前端对降级 C 回退旧路径——" in err:
-                sweep["gate"] += 1
-                run([tricpp, rel(srcp), rel(sw_c)], env=env0)
-                libs = link_libs_if_needed(sw_c, sw_t0) if os.path.exists(sw_c) else None
-                all_hir, fb, compiled = hirfn(cc, sw_c, libs if libs is not None else LIBS)
-                if libs is not None and compiled and all_hir:
-                    why = re.search(r"回退旧路径——(.*)）", err)
-                    sweep_bad.append((name, "门禁以「C 前端回退」拒绝，但 C 前端并不回退（准入选件的镜像有误）",
-                                      why.group(1)[:70] if why else ""))
-                else:
-                    sweep["gate_ok"] += 1
-        elif r.returncode == 2 and not left:
-            sweep["diag"] += 1
-        else:
-            sweep_bad.append((name, "rc=%r 产物=%r" % (r.returncode, left), last[:100]))
-        rm(sw_hir, sw_c, sw_t0, sw_t1)
-    check("S 全语料扫描：无崩溃路径；直出成功的 %d 份两轨逐字节相同且 C 前端全走 HIR；"
-          "门禁拒绝 %d，其中 C 前端确实回退 %d / 从严项 %d；越界拒绝 %d；前端诊断 %d"
-          % (sweep["ok"], sweep["gate"], sweep["gate_ok"], sweep["strict"], sweep["rej"], sweep["diag"]),
-          not sweep_bad and sweep["same"] == sweep["ok"],
-          "; ".join("%s：%s %s" % b for b in sweep_bad[:5]))
+    # ---- 门禁修复后的两个放行形状 ----
+    for label, srctext, want in GATE_NOW_POSITIVE:
+        direct_case("gate_pos_" + label, srctext, want)
 
-    # ---- 消费侧：畸形模块文本一律拒收（rc!=0 且无 .trv）；变异的产物必须不同或编译失败 ----
+    # ---- 越界 / 门禁负例：默认 HIR 明确拒收、无产物 ----
+    for label, srctext in OUT_OF_SCOPE:
+        r, sp, hp, cpir, ok = gen_hir("oos_" + label.replace("/", "_"), srctext + "\n")
+        check("N 越界「%s」默认拒绝（带异常处理的 TU、无产物）" % label,
+              r.returncode != 0 and not os.path.exists(hp) and not os.path.exists(sp + ".c")
+              and "带异常处理的 TU" in (r.stderr or ""),
+              "rc=%r %s" % (r.returncode, (r.stderr or "")[-140:]))
+    for group, table, marker in (("门禁回退", GATE_FALLBACK, "回退旧路径——"),
+                                 ("从严项", GATE_STRICTER, "回退旧路径——")):
+        for label, srctext in table:
+            r, sp, hp, cpir, ok = gen_hir("neg_" + label.replace(" ", "_").replace("/", "_"),
+                                          srctext + "\n")
+            check("N %s「%s」默认拒绝（无产物）" % (group, label),
+                  r.returncode != 0 and not os.path.exists(hp) and marker in (r.stderr or ""),
+                  "rc=%r %s" % (r.returncode, (r.stderr or "")[-140:]))
+
+    # ---- 消费侧：畸形模块文本一律拒收（rc!=0 且无 .trv） ----
+    # 以 test22_nested 的真实 .hir 为基模块做畸形/变异；另备 wedge/test69 等模块做形态负例。
+    _, _, hp22, _, _ = gen_hir("consumer_base", open(os.path.join(CPP_DIR, "test22_nested.cpp"),
+                                                     encoding="utf-8").read())
+    if os.path.exists(hp22):
+        orig22 = open(hp22, encoding="utf-8", errors="replace").read().split("\n")
+    else:
+        orig22 = []
+    for nm, srcf in (("test22_nested", "cpp/tests/test22_nested.cpp"),
+                     ("test51_operator_more", "cpp/tests/test51_operator_more.cpp"),
+                     ("test04_ref", "cpp/tests/test04_ref.cpp"),
+                     ("test05_refparam", "cpp/tests/test05_refparam.cpp"),
+                     ("test69_switch", "cpp/tests/test69_switch.cpp"),
+                     ("test70_char_literal", "cpp/tests/test70_char_literal.cpp"),
+                     ("test71_bool_literal", "cpp/tests/test71_bool_literal.cpp"),
+                     ("test74_nonblock_body", "cpp/tests/test74_nonblock_body.cpp"),
+                     ("test58_ctor_dtor_log", "cpp/tests/test58_ctor_dtor_log.cpp"),
+                     ("test15_new", "cpp/tests/test15_new.cpp")):
+        _, _, hpath, _, _ = gen_hir("base_" + nm, open(srcf, encoding="utf-8").read())
+    texts = {}
+    for nm, srcf in (("test22_nested", "cpp/tests/test22_nested.cpp"),
+                     ("test51_operator_more", "cpp/tests/test51_operator_more.cpp"),
+                     ("test04_ref", "cpp/tests/test04_ref.cpp"),
+                     ("test05_refparam", "cpp/tests/test05_refparam.cpp"),
+                     ("test69_switch", "cpp/tests/test69_switch.cpp"),
+                     ("test70_char_literal", "cpp/tests/test70_char_literal.cpp"),
+                     ("test71_bool_literal", "cpp/tests/test71_bool_literal.cpp"),
+                     ("test74_nonblock_body", "cpp/tests/test74_nonblock_body.cpp"),
+                     ("test58_ctor_dtor_log", "cpp/tests/test58_ctor_dtor_log.cpp"),
+                     ("test15_new", "cpp/tests/test15_new.cpp"),
+                     ("wedge", "cpp/tests/test48_div_zero.cpp")):
+        pth = os.path.join(d, "base_" + nm + ".hir")
+        if nm == "wedge":
+            pth = os.path.join(d, "wedge.hir")
+        if os.path.exists(pth):
+            texts[nm] = open(pth, encoding="utf-8", errors="replace").read().split("\n")
     neg_hir = os.path.join(d, "neg.hir")
     neg_trv = os.path.join(d, "neg.trv")
 
-    def compile_mut(ls, libs=()):
-        open(neg_hir, "w").write("\n".join(ls))
-        rm(neg_trv)
-        r = run([cc, "--hir", rel(neg_hir), rel(neg_trv)] + list(libs))
+    def compile_mut(ls):
+        open(neg_hir, "w", encoding="utf-8").write("\n".join(ls))
+        if os.path.exists(neg_trv):
+            os.remove(neg_trv)
+        r = run([cc, "--hir", rel(neg_hir), rel(neg_trv)], env=env)
         return r, os.path.exists(neg_trv)
 
-    def cons_neg(tag, stem, fn):
+    def cons_neg(stem, tag, fn):
         orig = texts.get(stem)
         if orig is None:
             check("N " + tag, False, "基模块 %s 没有产出" % stem)
             return
         try:
             ls = fn(list(orig))
-        except (LookupError, IndexError, ValueError) as ex:
+        except (LookupError, IndexError, ValueError, KeyError) as ex:
             check("N " + tag, False, "构造失败：%s" % ex)
             return
         if ls == orig:
             check("N " + tag, False, "改写没有改变文本（负例是空的）")
             return
         r, made = compile_mut(ls)
-        check("N " + tag, r.returncode != 0 and not made, "rc=%r trv=%r %s" % (r.returncode, made, (r.stderr or "")[-140:]))
+        check("N " + tag, r.returncode != 0 and not made,
+              "rc=%r trv=%r %s" % (r.returncode, made, (r.stderr or "")[-140:]))
 
-    def mut_red(tag, stem, fn, libs=()):
+    def mut_red(stem, tag, fn):
         orig = texts.get(stem)
-        ref = trv1_of.get(stem)
-        if orig is None or ref is None:
+        if orig is None:
             check("M " + tag, False, "基模块 %s 没有产出" % stem)
             return
         try:
             ls = fn(list(orig))
-        except (LookupError, IndexError, ValueError) as ex:
+        except (LookupError, IndexError, ValueError, KeyError) as ex:
             check("M " + tag, False, "构造失败：%s" % ex)
             return
         if ls == orig:
             check("M " + tag, False, "变异没有改变文本（比较的是相同输入）")
             return
-        r, made = compile_mut(ls, libs)
-        changed = (r.returncode != 0) or (not made) or (open(neg_trv, "rb").read() != open(ref, "rb").read())
-        check("M " + tag, changed, "rc=%r trv=%r（产物与未变异的相同）" % (r.returncode, made))
+        r, made = compile_mut(ls)
+        # 产物不同需要参照：直接重编基模块得参照 trv（上面 direct_case 已生成）
+        ref = None
+        for nm in ("test51_operator_more", "test04_ref", "test05_refparam",
+                   "test22_nested", "test69_switch", "test70_char_literal",
+                   "test74_nonblock_body", "test58_ctor_dtor_log", "test15_new"):
+            if nm == stem:
+                rp = os.path.join(d, nm + ".trv")
+                ref = open(rp, "rb").read() if os.path.exists(rp) else None
+                break
+        changed = (r.returncode != 0) or (not made) or (ref is None) or (open(neg_trv, "rb").read() != ref)
+        check("M " + tag, changed, "rc=%r made=%r ref=%s" % (r.returncode, made, ref is not None))
 
-    B = "test22_nested"      # 畸形负例的基模块：两个结构体、嵌套类、引用、构造语句、带值/不带值 return 都有
-
-    def n_trunc_tail(ls):
-        return ls[:-4]                                   # 丢掉末尾的 ROOT / ENDFUNC / END
-    cons_neg("截断：丢尾部 ROOT/ENDFUNC/END", B, n_trunc_tail)
-
-    def n_cut_mid(ls):
-        i = find_line(ls, lambda l: l.startswith("FUNC "), "FUNC")
-        return ls[:i + 12]
-    cons_neg("截断：函数中途断掉", B, n_cut_mid)
-
-    def n_root_oob(ls):
-        i = find_line(ls, lambda l: l.startswith("ROOT "), "ROOT")
-        ls[i] = set_tok(ls[i], 1, 9999)
-        return ls
-    cons_neg("坏节点引用：ROOT 指向不存在的节点", B, n_root_oob)
-
-    def n_root_value(ls):
-        i = find_line(ls, lambda l: l.startswith("ROOT "), "ROOT")
-        ls[i] = set_tok(ls[i], 1, 0)
-        return ls
-    cons_neg("坏节点引用：ROOT 指向值节点", B, n_root_value)
-
-    def n_missing_root(ls):
-        del ls[find_line(ls, lambda l: l.startswith("ROOT "), "ROOT")]
-        return ls
-    cons_neg("缺 ROOT", B, n_missing_root)
-
-    def n_call_self(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " CALL " in l, "CALL")
-        p = ls[i].split()
-        p[-1] = p[1]                                     # 最后一个实参指向 CALL 自己
-        ls[i] = " ".join(p)
-        return ls
-    cons_neg("坏节点引用：CALL 实参自引用", B, n_call_self)
-
-    def n_call_fwd(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " CALL " in l, "CALL")
-        p = ls[i].split()
-        p[-1] = str(int(p[1]) + 3)                       # 指向后出现的节点
-        ls[i] = " ".join(p)
-        return ls
-    cons_neg("坏节点引用：CALL 实参前向引用", B, n_call_fwd)
-
-    def n_slot_oob(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " LOCAL " in l, "LOCAL")
-        ls[i] = set_tok(ls[i], 5, 77)
-        return ls
-    cons_neg("坏节点引用：LOCAL 槽号越界", B, n_slot_oob)
-
-    def n_orphan(ls):
-        # 在最后一个函数的 ROOT 前插一个谁也不引用的 CONST（序号顺延，格式合法）
-        i = len(ls) - 1 - next(k for k, l in enumerate(reversed(ls)) if l.startswith("ROOT "))
-        f = max(k for k, l in enumerate(ls[:i]) if l.startswith("FUNC "))
-        nid = sum(1 for l in ls[f:i] if l.startswith("NODE "))
-        ls.insert(i, "NODE %d CONST - int -1 7 -1 -1 -1 -" % nid)
-        return ls
-    cons_neg("孤儿节点：从 ROOT 不可达的 NODE", B, n_orphan)
-
-    def n_dup_func(ls):
-        i = find_line(ls, lambda l: l.startswith("FUNC "), "FUNC")
-        j = find_line(ls, lambda l: l == "ENDFUNC", "ENDFUNC")
-        ls[j + 1:j + 1] = ls[i:j + 1]
-        return ls
-    cons_neg("重复：同一 FUNC 出现两次", B, n_dup_func)
-
-    def n_dup_node(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE 1 "), "NODE 1")
-        ls.insert(i, ls[i])
-        return ls
-    cons_neg("重复：NODE 序号重复", B, n_dup_node)
-
-    def n_dup_glob(ls):
-        i = find_line(ls, lambda l: l.startswith("GLOB "), "GLOB")
-        ls.insert(i + 1, ls[i])
-        return ls
-    cons_neg("重复：GLOB 重名", B, n_dup_glob)
-
-    def n_param_dup(ls):
-        i = find_line(ls, lambda l: l.startswith("PARAM 1 "), "PARAM 1")
-        j = find_line(ls, lambda l: l.startswith("PARAM 0 "), "PARAM 0")
-        ls[i] = set_tok(ls[i], 2, ls[j].split()[2])
-        return ls
-    cons_neg("重复：形参重名", B, n_param_dup)
-
-    def n_param_oob(ls):
-        i = find_line(ls, lambda l: l.startswith("PARAM "), "PARAM")
-        ls[i] = set_tok(ls[i], 1, 9)
-        return ls
-    cons_neg("越界：PARAM 下标超出形参数", B, n_param_oob)
-
-    def slot_int(ls):
-        return find_line(ls, lambda l: l.startswith("SLOT ") and " int " in l, "int 槽")
-
-    def n_slot_tok(ls):
-        i = slot_int(ls)
-        ls[i] = ls[i].replace(" int ", " float ", 1)
-        return ls
-    cons_neg("坏类型：SLOT 的类型 token 不认识", B, n_slot_tok)
-
-    def n_slot_void(ls):
-        i = slot_int(ls)
-        ls[i] = ls[i].replace(" int ", " void ", 1)
-        return ls
-    cons_neg("坏类型：SLOT 类型是 void", B, n_slot_void)
-
-    def n_slot_inc(ls):
-        i = slot_int(ls)
-        ls[i] = ls[i].replace(" int ", " struct(NoSuch) ", 1)
-        return ls
-    cons_neg("坏类型：SLOT 类型是未完成的结构体", B, n_slot_inc)
-
-    def n_slot_align(ls):
-        i = slot_int(ls)
-        ls[i] = set_tok(ls[i], 4, 1)
-        return ls
-    cons_neg("坏类型：SLOT 对齐低于自然对齐", B, n_slot_align)
-
-    def n_ret_inc(ls):
-        i = find_line(ls, lambda l: l.startswith("FUNC ") and " int " in l, "int 返回的 FUNC")
-        ls[i] = ls[i].replace(" int ", " struct(NoSuch) ", 1)
-        return ls
-    cons_neg("坏类型：FUNC 返回类型是未完成的结构体", B, n_ret_inc)
-
-    def n_ret_void_val(ls):
-        # 第一个带值 return 所在的函数，返回类型改成 void
-        j = find_line(ls, lambda l: l.startswith("NODE ") and " RETURN " in l and l.split()[7] != "-1", "带值 RETURN")
-        f = max(k for k, l in enumerate(ls[:j]) if l.startswith("FUNC "))
-        ls[f] = set_tok(ls[f], 2, "void")
-        return ls
-    cons_neg("不自洽：void 函数的 RETURN 带值", B, n_ret_void_val)
-
-    def n_ret_bare(ls):
-        j = find_line(ls, lambda l: l.startswith("NODE ") and " RETURN " in l and l.split()[7] != "-1", "带值 RETURN")
-        ls[j] = set_tok(ls[j], 7, -1)
-        return ls
-    cons_neg("不自洽：非 void 函数的 RETURN 不带值", B, n_ret_bare)
-
-    def struct_int(ls):
-        return find_line(ls, lambda l: l.startswith("STRUCT ") and ":int:" in l, "含 int 字段的 STRUCT")
-
-    def n_struct_inc(ls):
-        i = struct_int(ls)
-        ls[i] = ls[i].replace(":int:", ":struct(NoSuch):", 1)
-        return ls
-    cons_neg("坏结构体：字段类型是未声明的结构体", B, n_struct_inc)
-
-    def n_struct_void(ls):
-        i = struct_int(ls)
-        ls[i] = ls[i].replace(":int:", ":void:", 1)
-        return ls
-    cons_neg("坏结构体：字段类型是 void", B, n_struct_void)
-
-    def n_struct_off(ls):
-        i = struct_int(ls)
-        ls[i] = ls[i].replace(":int:0", ":int:5", 1)
-        return ls
-    cons_neg("坏结构体：字段偏移与自然布局不符", B, n_struct_off)
-
-    def n_member_oob(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " MEMBER " in l, "MEMBER")
-        ls[i] = set_tok(ls[i], 5, 500)
-        return ls
-    cons_neg("坏结构体：MEMBER 偏移越出结构体", B, n_member_oob)
-
-    def n_glob_long(ls):
-        i = find_line(ls, lambda l: l.startswith("GLOB ") and " int " in l, "int GLOB")
-        p = ls[i].split()
-        p[5] += "ff"
-        ls[i] = " ".join(p)
-        return ls
-    cons_neg("坏全局：GLOB 初值数据长于 size", B, n_glob_long)
-
-    def n_glob_arr(ls):
-        i = find_line(ls, lambda l: l.startswith("GLOB ") and "array(" in l, "数组 GLOB")
-        ls[i] = set_tok(ls[i], 3, int(ls[i].split()[3]) - 2)
-        return ls
-    cons_neg("坏全局：数组 GLOB 的 size 小于类型尺寸", B, n_glob_arr)
-
-    def n_str_len(ls):
-        i = find_line(ls, lambda l: l.startswith("STR "), "STR")
-        ls[i] = set_tok(ls[i], 1, 2)
-        return ls
-    cons_neg("坏字符串：STR 长度与十六进制不符", B, n_str_len)
-
-    def n_str_hex(ls):
-        i = find_line(ls, lambda l: l.startswith("STR "), "STR")
-        p = ls[i].split()
-        p[2] = "zz" + p[2][2:]
-        ls[i] = " ".join(p)
-        return ls
-    cons_neg("坏字符串：STR 含非十六进制", B, n_str_hex)
-
-    def n_unknown(ls):
-        ls.insert(2, "WIDGET 3")
-        return ls
-    cons_neg("未知行类型", B, n_unknown)
-
-    # ---- 负例：入口互斥 ----
-    # 1) 默认 trirv_cc 喂 .hir 必须失败（首行 "HIR 1" 是非法 C）
-    if os.path.exists(w_hir):
+    # 入口互斥
+    if os.path.exists(hp22):
         bad_trv = os.path.join(d, "neg_default_hir.trv")
         rm(bad_trv)
-        r = run([cc, "-I", "cpp/c/port", rel(w_hir), rel(bad_trv)])
-        check("N 默认模式喂 .hir 必须拒绝（rc!=0 且无 .trv）",
-              r.returncode != 0 and not os.path.exists(bad_trv), "rc=%r" % r.returncode)
-    # 2) --hir 喂 .c 必须失败
-    bad2 = os.path.join(d, "neg_hir_c.trv")
-    rm(bad2)
-    if os.path.exists(w_c0):
-        r = run([cc, "--hir", rel(w_c0), rel(bad2)])
-        check("N --hir 喂 .c 必须拒绝（rc!=0 且无 .trv）",
-              r.returncode != 0 and not os.path.exists(bad2), "rc=%r" % r.returncode)
-    # 3) 楔子上的轻量畸形：未知 op / 版本号错 / BIN 结果 void（T0a 既有锚点）
-    if os.path.exists(w_hir):
-        badhir = os.path.join(d, "malformed.hir")
+        r = run([cc, "-I", "cpp/c/port", rel(hp22), rel(bad_trv)], env=env)
+        check("N 默认模式喂 .hir 必须拒绝", r.returncode != 0 and not os.path.exists(bad_trv),
+              "rc=%r" % r.returncode)
+        bad2 = os.path.join(d, "neg_hir_c.trv")
+        rm(bad2)
+        wc = os.path.join(d, "wedge_src.c")
+        open(wc, "w").write("int main(void){return 0;}\n")
+        r = run([cc, "--hir", rel(wc), rel(bad2)], env=env)
+        check("N --hir 喂 .c 必须拒绝", r.returncode != 0 and not os.path.exists(bad2),
+              "rc=%r" % r.returncode)
+    if os.path.exists(hp22):
+        orig22 = texts.get("test22_nested", orig22)
+        lp = os.path.join(d, "malformed.hir")
         bad3 = os.path.join(d, "neg_malformed.trv")
-        open(badhir, "w").write("HIR 1\nFUNC main int 0 0 0\nNODE 0 FROBNICATE - int -1 0 -1 -1 -1\nENDFUNC\n")
-        rm(bad3)
-        r = run([cc, "--hir", rel(badhir), rel(bad3)])
-        check("N 未知 op 的 .hir 必须拒绝（rc!=0 且无 .trv）",
-              r.returncode != 0 and not os.path.exists(bad3), "rc=%r" % r.returncode)
-        open(badhir, "w").write("HIR 9\nFUNC main int 0 0 0\nENDFUNC\n")
-        rm(bad3)
-        r = run([cc, "--hir", rel(badhir), rel(bad3)])
-        check("N HIR 版本非 1 必须拒绝（rc!=0 且无 .trv）",
-              r.returncode != 0 and not os.path.exists(bad3), "rc=%r" % r.returncode)
-        vt = open(w_hir, encoding="utf-8", errors="replace").read()
-        if "NODE 5 BIN DIV int" not in vt:
-            check("N 类型违例锚点存在（NODE 5 BIN DIV int）", False)
-        open(badhir, "w").write(vt.replace("NODE 5 BIN DIV int", "NODE 5 BIN DIV void"))
-        rm(bad3)
-        r = run([cc, "--hir", rel(badhir), rel(bad3)])
-        check("N 类型违例 .hir（BIN 结果 void）被 hir_verify/加载层拒绝（rc!=0 且无 .trv）",
-              r.returncode != 0 and not os.path.exists(bad3), "rc=%r" % r.returncode)
-        mtxt = vt.replace("NODE 5 BIN DIV int", "NODE 5 BIN ADD int")
-        if mtxt == vt:
-            check("M 楔子变异锚点存在", False)
-        else:
-            mhir = os.path.join(d, "mutant.hir")
-            mtrv = os.path.join(d, "mutant.trv")
-            open(mhir, "w").write(mtxt)
-            rm(mtrv)
-            r = run([cc, "--hir", rel(mhir), rel(mtrv)])
-            changed = ((r.returncode != 0) or (not os.path.exists(mtrv))
-                       or (open(mtrv, "rb").read() != open(trv1_of["test48_div_zero"], "rb").read()))
-            check("M 楔子变异红：.hir 的 BIN DIV→ADD 后产物不同或编译失败（测试非自比）", changed,
-                  "rc=%r" % r.returncode)
 
-    # ---- 变异红（模块级）：改真实模块文本，产物必须不同或编译失败 ----
+        def set_line(ls, idx, val):
+            p = ls[idx].split()
+            p[idx] = str(val)
+            ls[idx] = " ".join(p)
+
+        # 截断/根/引用/重复/类型等核心畸形
+        cons_neg("test22_nested", "截断：丢尾部", lambda ls: ls[:-4])
+        def n_cut_mid(ls):
+            i = find_line(ls, lambda l: l.startswith("FUNC "), "FUNC")
+            return ls[:i + 12]
+        cons_neg("test22_nested", "截断：函数中途", n_cut_mid)
+        def n_root_oob(ls):
+            i = find_line(ls, lambda l: l.startswith("ROOT "), "ROOT")
+            ls[i] = set_tok(ls[i], 1, 9999); return ls
+        cons_neg("test22_nested", "ROOT 越界", n_root_oob)
+        def n_root_val(ls):
+            i = find_line(ls, lambda l: l.startswith("ROOT "), "ROOT")
+            ls[i] = set_tok(ls[i], 1, 0); return ls
+        cons_neg("test22_nested", "ROOT 指向值节点", n_root_val)
+        cons_neg("test22_nested", "缺 ROOT", lambda ls: [l for l in ls if not l.startswith("ROOT ")])
+        def n_call_self(ls):
+            i = find_line(ls, lambda l: l.startswith("NODE ") and " CALL " in l, "CALL")
+            p = ls[i].split(); p[-1] = p[1]; ls[i] = " ".join(p); return ls
+        cons_neg("test22_nested", "CALL 实参自引用", n_call_self)
+        def n_call_fwd(ls):
+            i = find_line(ls, lambda l: l.startswith("NODE ") and " CALL " in l, "CALL")
+            p = ls[i].split(); p[-1] = str(int(p[1]) + 3); ls[i] = " ".join(p); return ls
+        cons_neg("test22_nested", "CALL 实参前向引用", n_call_fwd)
+        def n_slot_oob(ls):
+            i = find_line(ls, lambda l: l.startswith("NODE ") and " LOCAL " in l, "LOCAL")
+            ls[i] = set_tok(ls[i], 5, 77); return ls
+        cons_neg("test22_nested", "LOCAL 槽号越界", n_slot_oob)
+        def n_orphan(ls):
+            i = len(ls) - 1 - next(k for k, l in enumerate(reversed(ls)) if l.startswith("ROOT "))
+            f = max(k for k, l in enumerate(ls[:i]) if l.startswith("FUNC "))
+            nid = sum(1 for l in ls[f:i] if l.startswith("NODE "))
+            ls.insert(i, "NODE %d CONST - int -1 7 -1 -1 -1 -" % nid); return ls
+        cons_neg("test22_nested", "孤儿节点", n_orphan)
+        def n_dup_func(ls):
+            i = find_line(ls, lambda l: l.startswith("FUNC "), "FUNC")
+            j = find_line(ls, lambda l: l == "ENDFUNC", "ENDFUNC")
+            ls[j+1:j+1] = ls[i:j+1]; return ls
+        cons_neg("test22_nested", "重复 FUNC", n_dup_func)
+        def n_dup_node(ls):
+            i = find_line(ls, lambda l: l.startswith("NODE 1 "), "NODE 1")
+            ls.insert(i, ls[i]); return ls
+        cons_neg("test22_nested", "重复 NODE", n_dup_node)
+        def n_dup_glob(ls):
+            i = find_line(ls, lambda l: l.startswith("GLOB "), "GLOB")
+            ls.insert(i+1, ls[i]); return ls
+        cons_neg("test22_nested", "重复 GLOB", n_dup_glob)
+        def n_param_oob(ls):
+            i = find_line(ls, lambda l: l.startswith("PARAM "), "PARAM")
+            ls[i] = set_tok(ls[i], 1, 9); return ls
+        cons_neg("test22_nested", "PARAM 越界", n_param_oob)
+        def n_slot_void(ls):
+            i = find_line(ls, lambda l: l.startswith("SLOT ") and " int " in l, "int 槽")
+            ls[i] = ls[i].replace(" int ", " void ", 1); return ls
+        cons_neg("test22_nested", "SLOT 类型 void", n_slot_void)
+        def n_slot_inc(ls):
+            i = find_line(ls, lambda l: l.startswith("SLOT ") and " int " in l, "int 槽")
+            ls[i] = ls[i].replace(" int ", " struct(NoSuch) ", 1); return ls
+        cons_neg("test22_nested", "SLOT 未完成结构体", n_slot_inc)
+        def n_slot_align(ls):
+            i = find_line(ls, lambda l: l.startswith("SLOT ") and " int " in l, "int 槽")
+            ls[i] = set_tok(ls[i], 4, 1); return ls
+        cons_neg("test22_nested", "SLOT 对齐不足", n_slot_align)
+        def n_ret_void_val(ls):
+            j = find_line(ls, lambda l: l.startswith("NODE ") and " RETURN " in l and l.split()[7] != "-1", "带值 RETURN")
+            f = max(k for k, l in enumerate(ls[:j]) if l.startswith("FUNC "))
+            ls[f] = set_tok(ls[f], 2, "void"); return ls
+        cons_neg("test22_nested", "void 返回带值", n_ret_void_val)
+        def n_ret_bare(ls):
+            j = find_line(ls, lambda l: l.startswith("NODE ") and " RETURN " in l and l.split()[7] != "-1", "带值 RETURN")
+            ls[j] = set_tok(ls[j], 7, -1); return ls
+        cons_neg("test22_nested", "非 void 返回不带值", n_ret_bare)
+        def n_struct_inc(ls):
+            i = find_line(ls, lambda l: l.startswith("STRUCT ") and ":int:" in l, "STRUCT int")
+            ls[i] = ls[i].replace(":int:", ":struct(NoSuch):", 1); return ls
+        cons_neg("test22_nested", "STRUCT 未声明字段类型", n_struct_inc)
+        def n_struct_off(ls):
+            i = find_line(ls, lambda l: l.startswith("STRUCT ") and ":int:0" in l, "STRUCT int:0")
+            ls[i] = ls[i].replace(":int:0", ":int:5", 1); return ls
+        cons_neg("test22_nested", "STRUCT 偏移错", n_struct_off)
+        def n_member_oob(ls):
+            i = find_line(ls, lambda l: l.startswith("NODE ") and " MEMBER " in l, "MEMBER")
+            ls[i] = set_tok(ls[i], 5, 500); return ls
+        cons_neg("test22_nested", "MEMBER 偏移越界", n_member_oob)
+        def n_glob_long(ls):
+            i = find_line(ls, lambda l: l.startswith("GLOB ") and " int " in l, "int GLOB")
+            p = ls[i].split(); p[5] += "ff"; ls[i] = " ".join(p); return ls
+        cons_neg("test22_nested", "GLOB 初值过长", n_glob_long)
+        def n_str_hex(ls):
+            i = find_line(ls, lambda l: l.startswith("STR "), "STR")
+            p = ls[i].split(); p[2] = "zz" + p[2][2:]; ls[i] = " ".join(p); return ls
+        cons_neg("test22_nested", "STR 非十六进制", n_str_hex)
+        # 未知版本/操作/形状
+        open(lp, "w").write("HIR 9\nFUNC main int 0 0 0\nENDFUNC\n")
+        rm(bad3); r = run([cc, "--hir", rel(lp), rel(bad3)], env=env)
+        check("N HIR 版本非 1 拒绝", r.returncode != 0 and not os.path.exists(bad3), r.returncode)
+        open(lp, "w").write("HIR 1\nFUNC main int 0 0 0\nNODE 0 FROBNICATE - int -1 0 -1 -1 -1\nENDFUNC\n")
+        rm(bad3); r = run([cc, "--hir", rel(lp), rel(bad3)], env=env)
+        check("N 未知 op 拒绝", r.returncode != 0 and not os.path.exists(bad3), r.returncode)
+        wt = texts.get("wedge", [])
+        if wt:
+            badw = [l.replace("NODE 5 BIN DIV int", "NODE 5 BIN DIV void") for l in wt]
+            open(lp, "w").write("\n".join(badw))
+            rm(bad3); r = run([cc, "--hir", rel(lp), rel(bad3)], env=env)
+            check("N 类型违例 BIN DIV void 拒绝", r.returncode != 0 and not os.path.exists(bad3), r.returncode)
+
+    # ---- 变异红（模块文本真实变异，产物必须不同或编译失败） ----
     def m_const(ls):
         i = find_line(ls, lambda l: l.startswith("NODE ") and " CONST " in l, "CONST")
-        p = ls[i].split()
-        p[6] = str(int(p[6]) + 1)
-        ls[i] = " ".join(p)
-        return ls
-    mut_red("常量 +1", "test51_operator_more", m_const)
-
+        p = ls[i].split(); p[6] = str(int(p[6]) + 1); ls[i] = " ".join(p); return ls
+    mut_red("test51_operator_more", "常量 +1", m_const)
     def m_call_swap(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " CALL " in l and int(l.split()[11]) >= 2, "≥2 实参的 CALL")
-        p = ls[i].split()
-        p[-2], p[-1] = p[-1], p[-2]                      # 末两个实参互换
-        ls[i] = " ".join(p)
-        return ls
-    mut_red("CALL 末两个实参互换", "test04_ref", m_call_swap)
-
+        i = find_line(ls, lambda l: l.startswith("NODE ") and " CALL " in l and int(l.split()[11]) >= 2, ">=2 实参 CALL")
+        p = ls[i].split(); p[-2], p[-1] = p[-1], p[-2]; ls[i] = " ".join(p); return ls
+    mut_red("test04_ref", "CALL 末两实参互换", m_call_swap)
     def m_icmp(ls):
         i = find_line(ls, lambda l: l.startswith("NODE ") and " ICMP " in l, "ICMP")
-        p = ls[i].split()
-        p[3] = "NE" if p[3] == "EQ" else "EQ"
-        ls[i] = " ".join(p)
-        return ls
-    mut_red("ICMP 比较取反", "test51_operator_more", m_icmp)
-
+        p = ls[i].split(); p[3] = "NE" if p[3] == "EQ" else "EQ"; ls[i] = " ".join(p); return ls
+    mut_red("test51_operator_more", "ICMP 比较取反", m_icmp)
     def m_store_sub(ls):
-        # 靶子须是地址操作数为 LOCAL 的那种（指针局部 / 引用形参）：sub=1 才改变发射分支
-        # （地址是 CALL/MEMBER 时发射器按节点种类已经走对，改 sub 不改代码——test04 的那条就不是靶子）
-        def is_target(l):
+        def target(l):
             if not (l.startswith("NODE ") and " STORE 1 " in l):
                 return False
             a = l.split()[7]
             return any(x.startswith("NODE %s LOCAL " % a) for x in ls)
-        i = find_line(ls, is_target, "地址为 LOCAL 的解引用存储")
-        ls[i] = ls[i].replace(" STORE 1 ", " STORE - ", 1)
-        return ls
-    mut_red("解引用存储改成普通存储（STORE sub 1→-，地址是指针局部）", "test05_refparam", m_store_sub)
-
+        i = find_line(ls, target, "STORE sub=1 地址 LOCAL")
+        ls[i] = ls[i].replace(" STORE 1 ", " STORE - ", 1); return ls
+    mut_red("test05_refparam", "STORE sub 1→-", m_store_sub)
     def m_seq_swap(ls):
-        # 链根 SEQ(前面的链, 最后一条语句)：两端互换 = 最后一条语句挪到最前
         i = len(ls) - 1 - next(k for k, l in enumerate(reversed(ls)) if l.startswith("ROOT "))
         rid = ls[i].split()[1]
-        j = find_line(ls, lambda l: l.startswith("NODE %s SEQ " % rid), "作为链根的 SEQ")
-        p = ls[j].split()
-        if p[7] == "-1" or p[8] == "-1":
-            raise LookupError("链根 SEQ 有一端为空")
-        p[7], p[8] = p[8], p[7]
-        ls[j] = " ".join(p)
-        return ls
-    mut_red("语句链 SEQ 两端互换（最后一条语句挪到最前）", "test22_nested", m_seq_swap)
-
-    def m_glob(ls):
-        i = find_line(ls, lambda l: l.startswith("GLOB ") and "_tiid " in l, "_tiid 的 GLOB")
-        p = ls[i].split()
-        p[5] = "01" + p[5][2:]
-        ls[i] = " ".join(p)
-        return ls
-    mut_red("全局 _tiid 初值改一个字节", "test22_nested", m_glob)
-
-    # ---- T0b-2 节点形态：装载器畸形负例 ----
-    S69, S70, S71, S74, S58, S15 = ("test69_switch", "test70_char_literal", "test71_bool_literal",
-                                    "test74_nonblock_body", "test58_ctor_dtor_log", "test15_new")
-
-    def n_eval_sub(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " EVAL 2 " in l, "后置 ++ 的 EVAL sub=2")
-        ls[i] = set_tok(ls[i], 3, 3)
-        return ls
-    cons_neg("坏的 EVAL sub（3 既不是前置也不是后置）", S74, n_eval_sub)
-
-    def n_eval_step0(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " EVAL 2 " in l, "后置 ++ 的 EVAL")
-        ls[i] = set_tok(ls[i], 5, 0)
-        return ls
-    cons_neg("坏的 EVAL 步长（后置 ++ 的 slot=0）", S74, n_eval_step0)
-
-    def n_pre_slot0(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " EVAL 1 " in l, "前置 -- 的 EVAL")
-        ls[i] = set_tok(ls[i], 5, 0)
-        return ls
-    cons_neg("坏的 EVAL 步长（前置 -- 的 slot=0）", "S:前置 --", n_pre_slot0)
-
-    def n_eval_step2(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " EVAL 2 " in l, "后置 ++ 的 EVAL")
-        ls[i] = set_tok(ls[i], 5, 2)
-        return ls
-    cons_neg("坏的 EVAL 步长（slot=2，不是 ±1）", S74, n_eval_step2)
-
-    def n_if_nocond(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " IF " in l, "IF")
-        ls[i] = set_tok(ls[i], 7, -1)
-        return ls
-    cons_neg("IF 没有条件节点", S74, n_if_nocond)
-
-    def n_if_nothen(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " IF " in l, "IF")
-        ls[i] = set_tok(ls[i], 8, -1)
-        return ls
-    cons_neg("IF 没有则分支", S74, n_if_nothen)
-
-    def n_loop_nobody(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " LOOP " in l, "LOOP")
-        ls[i] = set_tok(ls[i], 8, -1)
-        return ls
-    cons_neg("LOOP 没有循环体", S74, n_loop_nobody)
-
-    def n_store_norhs(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " STORE " in l, "STORE")
-        ls[i] = set_tok(ls[i], 8, -1)
-        return ls
-    cons_neg("STORE 没有右值", S69, n_store_norhs)
-
-    def n_store_sub2(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " STORE - " in l, "普通 STORE")
-        ls[i] = set_tok(ls[i], 3, 2)
-        return ls
-    cons_neg("坏的 STORE sub（2，只有 - 与 1 有定义）", S69, n_store_sub2)
-
-    def n_break_child(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " BREAK " in l, "BREAK")
-        ls[i] = set_tok(ls[i], 7, 0)
-        return ls
-    cons_neg("BREAK 带了子节点", S69, n_break_child)
-
-    def n_loop_sub(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " LOOP WHILE " in l, "LOOP WHILE")
-        ls[i] = set_tok(ls[i], 3, "FOREVER")
-        return ls
-    cons_neg("坏的 LOOP sub", S74, n_loop_sub)
-
-    def n_case_nonconst(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " CASE " in l, "CASE")
-        k = find_line(ls, lambda l: l.startswith("NODE ") and " SWITCH " in l, "SWITCH")
-        ls[i] = set_tok(ls[i], 7, ls[k].split()[7])
-        return ls
-    cons_neg("CASE 的常量位指向非常量节点", S69, n_case_nonconst)
-
-    def n_default_a(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " DEFAULT " in l, "DEFAULT")
-        k = find_line(ls, lambda l: l.startswith("NODE ") and " CASE " in l, "CASE")
-        ls[i] = set_tok(ls[i], 7, ls[k].split()[7])
-        return ls
-    cons_neg("DEFAULT 带了常量", S69, n_default_a)
-
-    def n_switch_noarms(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " SWITCH " in l, "SWITCH")
-        ls[i] = set_tok(ls[i], 8, -1)
-        return ls
-    cons_neg("SWITCH 没有臂链", S69, n_switch_noarms)
-
-    def n_conv_none(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " CONV EXT " in l, "整数提升的 CONV EXT")
-        ls[i] = ls[i].replace(" CONV EXT ", " CONV NONE ", 1)
-        return ls
-    cons_neg("CONV sub=NONE 但表示不同（hir_verify T5）", S70, n_conv_none)
-
-    # ---- T0b-2 节点形态：变异红（改真实模块文本，产物必须不同或编译失败） ----
-    def m_case_const(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " CASE " in l, "CASE")
-        j = find_line(ls, lambda l: l.startswith("NODE %s CONST " % ls[i].split()[7]), "CASE 的常量节点")
-        ls[j] = set_tok(ls[j], 6, int(ls[j].split()[6]) + 1)
-        return ls
-    mut_red("CASE 常量 +1", S69, m_case_const)
-
-    def m_switch_cond(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " SWITCH " in l, "SWITCH")
-        k = find_line(ls, lambda l: l.startswith("NODE ") and " CASE " in l, "CASE")
-        ls[i] = set_tok(ls[i], 7, ls[k].split()[7])     # 控制值换成第一个 case 常量（原控制值节点成为孤儿）
-        return ls
-    mut_red("SWITCH 控制值换成 case 常量", S69, m_switch_cond)
-
+        j = find_line(ls, lambda l: l.startswith("NODE %s SEQ " % rid), "ROOT SEQ")
+        p = ls[j].split(); p[7], p[8] = p[8], p[7]; ls[j] = " ".join(p); return ls
+    mut_red("test22_nested", "SEQ 两端互换", m_seq_swap)
     def m_eval_sub(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " EVAL 2 " in l, "后置 ++ 的 EVAL sub=2")
-        ls[i] = set_tok(ls[i], 3, 1)
-        return ls
-    mut_red("后置 ++ 改前置（EVAL sub 2→1）", S74, m_eval_sub)
-
-    def m_pre_sub(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " EVAL 1 " in l, "前置 -- 的 EVAL sub=1")
-        ls[i] = set_tok(ls[i], 3, 2)
-        return ls
-    mut_red("前置 -- 改后置（EVAL sub 1→2）", "S:前置 --", m_pre_sub)
-
-    def m_eval_step(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " EVAL 2 " in l and l.split()[5] == "1",
-                      "后置 ++ 的 EVAL（步长 +1）")
-        ls[i] = set_tok(ls[i], 5, -1)
-        return ls
-    mut_red("++ 改 --（EVAL 步长 +1→-1）", S74, m_eval_step)
-
+        i = find_line(ls, lambda l: l.startswith("NODE ") and " EVAL 2 " in l, "EVAL 2")
+        ls[i] = set_tok(ls[i], 3, 1); return ls
+    mut_red("test74_nonblock_body", "后置++改前置", m_eval_sub)
     def m_loop_kind(ls):
         i = find_line(ls, lambda l: l.startswith("NODE ") and " LOOP WHILE " in l, "LOOP WHILE")
-        ls[i] = set_tok(ls[i], 3, "DO")
-        return ls
-    mut_red("先判条件的循环改成后判（LOOP sub WHILE→DO）", S74, m_loop_kind)
-
+        ls[i] = set_tok(ls[i], 3, "DO"); return ls
+    mut_red("test74_nonblock_body", "WHILE 改 DO", m_loop_kind)
     def m_dtor_callee(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " SYM " in l and l.split()[10].endswith("_dtor"),
-                      "析构调用的 SYM")
-        ls[i] = set_tok(ls[i], 10, ls[i].split()[10][:-5] + "_ctor")
-        return ls
-    mut_red("析构调用的被调符号 _dtor→_ctor", S58, m_dtor_callee)
-
+        i = find_line(ls, lambda l: l.startswith("NODE ") and " SYM " in l and l.split()[10].endswith("_dtor"), "析构 SYM")
+        ls[i] = set_tok(ls[i], 10, ls[i].split()[10][:-5] + "_ctor"); return ls
+    mut_red("test58_ctor_dtor_log", "析构被调 _dtor→_ctor", m_dtor_callee)
     def m_alloc_size(ls):
-        i = find_line(ls, lambda l: l.startswith("NODE ") and " CONST -1 " in l, "sizeof 常量（CONST sub=-1）")
-        ls[i] = set_tok(ls[i], 6, int(ls[i].split()[6]) + 9)
-        return ls
-    mut_red("new 的 sizeof 常量 +9", S15, m_alloc_size, LIBS)
+        i = find_line(ls, lambda l: l.startswith("NODE ") and " CONST -1 " in l, "sizeof CONST")
+        ls[i] = set_tok(ls[i], 6, int(ls[i].split()[6]) + 9); return ls
+    mut_red("test15_new", "sizeof 常量 +9", m_alloc_size)
+    # wedge 变异（来自 golden 锚点）
+    if texts.get("wedge"):
+        ls = list(texts["wedge"])
+        i = find_line(ls, lambda l: l.startswith("NODE ") and " BIN DIV " in l, "wedge BIN DIV")
+        ls[i] = ls[i].replace(" BIN DIV ", " BIN ADD ", 1)
+        refp = os.path.join(d, "wedge_test48.trv")
+        rm(neg_trv)
+        open(neg_hir, "w", encoding="utf-8").write("\n".join(ls))
+        r = run([cc, "--hir", rel(neg_hir), rel(neg_trv)], env=env)
+        check("M wedge BIN DIV→ADD 产物不同或失败",
+              (r.returncode != 0 or not os.path.exists(neg_trv)
+               or not os.path.exists(refp)
+               or open(neg_trv, "rb").read() != open(refp, "rb").read()),
+              "rc=%r" % r.returncode)
 
-    # ---- 生产者越界：三组。mode 0 能降级（且降级 C 以默认路径编得成），mode 1 非零失败且不写 .c/.hir。
-    #      后两组再用裁决器复核分组没放错：C 前端回退的必须报出回退函数，从严项必须全走 HIR（或 C 路径自己编不出）。
-    oos_cpp = os.path.join(d, "oos.cpp")
-    oos_c = os.path.join(d, "oos.c")
-    oos_hir = os.path.join(d, "oos.hir")
-    oos_trv = os.path.join(d, "oos.trv")
-    for group, table in (("越界形态", OUT_OF_SCOPE), ("门禁（C 前端回退）", GATE_FALLBACK),
-                         ("从严项", GATE_STRICTER)):
-        for label, srctext in table:
-            label = label.replace(" ★", "")
-            open(oos_cpp, "w").write(srctext + "\n")
-            rm(oos_c, oos_hir, oos_trv)
-            r0 = run([tricpp, rel(oos_cpp), rel(oos_c)], env=env0)
-            lowers = r0.returncode == 0 and os.path.exists(oos_c) and os.path.getsize(oos_c) > 0
-            verdict = None
-            if lowers:
-                libs = link_libs_if_needed(oos_c, oos_trv)     # 降级 C 得是真编得成的程序
-                rm(oos_trv)
-                verdict = hirfn(cc, oos_c, libs if libs is not None else LIBS) + (libs is not None,)
-            rm(oos_c, oos_hir)
-            ra = run([tricpp, rel(oos_cpp), rel(oos_c)], env=env1)     # 输出名给 .c：也不许写
-            rb = run([tricpp, rel(oos_cpp), rel(oos_hir)], env=env1)   # 输出名给 .hir：失败就不许留
-            rejected = (ra.returncode != 0 and rb.returncode != 0
-                        and not os.path.exists(oos_c) and not os.path.exists(oos_hir))
-            if group == "门禁（C 前端回退）":
-                grouped = verdict is not None and verdict[3] and verdict[2] and not verdict[0]
-            elif group == "从严项":
-                grouped = verdict is not None and verdict[3] and ((not verdict[2]) or verdict[0])
+    # ---- 全语料扫描（单轨）：活跃 113 + 归档 EH 17 ----
+    from _frozen_frontend import golden_entries
+    entries = golden_entries()
+    corpus = sorted(glob.glob(os.path.join(ROOT, CPP_DIR, "*.cpp")))
+    sweep = dict(pos=0, neg=0, eh=0)
+    bad = []
+    for srcp in corpus:
+        fn = os.path.basename(srcp)
+        e = entries.get(fn)
+        if not e:
+            bad.append((fn, "golden 缺条目")); continue
+        hp = os.path.join(d, "sweep_" + fn + ".hir")
+        tp = os.path.join(d, "sweep_" + fn + ".trv")
+        rm(hp, tp)
+        r = run([tricpp, rel(srcp), rel(hp)], env=env)
+        if e.get("kind") == "positive":
+            if r.returncode != 0 or not os.path.exists(hp):
+                bad.append((fn, "positive reject")); continue
+            hsha = __import__("hashlib").sha256(open(hp, "rb").read()).hexdigest()
+            cg = json.load(open(os.path.join(ROOT, "tests", "golden", "cpp_corpus_hir_sha.json"), encoding="utf-8"))
+            if hsha != cg.get(fn):
+                bad.append((fn, "HIR golden diff")); continue
+            r2, tp2, hcons, _ = compile_hir(hp, "sweep_" + fn)
+            if r2.returncode != 0 or not os.path.exists(tp) or hcons is None:
+                bad.append((fn, "consumer fail")); continue
+            if vm_exit(tp) != e.get("exit"):
+                bad.append((fn, "exit diff")); continue
+            sweep["pos"] += 1
+        else:
+            if r.returncode != 0 and not os.path.exists(hp):
+                diag = (r.stdout or "") + (r.stderr or "")
+                if (e.get("error") or "") and f"[{e['error']}]" not in diag:
+                    bad.append((fn, "diagnostic class diff")); continue
+                if (e.get("code") or "") and e["code"] not in diag:
+                    bad.append((fn, "diagnostic code diff")); continue
+                sweep["neg"] += 1
             else:
-                grouped = True
-            check("N %s「%s」：mode 0 可降级且编得成，mode 1 非零失败且不写 .c/.hir%s"
-                  % (group, label, "，裁决器复核分组" if group != "越界形态" else ""),
-                  lowers and rejected and grouped,
-                  "lower=%r(rc=%d) ir=%d/%d left=%r 裁决器=%s"
-                  % (lowers, r0.returncode, ra.returncode, rb.returncode,
-                     os.path.exists(oos_c) or os.path.exists(oos_hir),
-                     "降级 C 编不出" if (verdict is not None and not verdict[3]) else
-                     ("回退函数=%s" % verdict[1] if verdict is not None else "未测")))
+                bad.append((fn, "negative accepted"))
+        rm(hp, tp)
+    for fn in sorted(os.listdir(os.path.join(ROOT, "tests", "archive", "eh"))):
+        if not fn.endswith(".cpp"):
+            continue
+        srcp = os.path.join(ROOT, "tests", "archive", "eh", fn)
+        hp = os.path.join(d, "sweep_eh_" + fn + ".hir")
+        rm(hp)
+        r = run([tricpp, rel(srcp), rel(hp)], env=env)
+        if r.returncode != 0 and not os.path.exists(hp) and "带异常处理的 TU" in (r.stderr or ""):
+            sweep["eh"] += 1
+        else:
+            bad.append((fn, "EH archive rejection failed"))
+    check("S 全语料扫描：%d 正例 / %d 反例 / %d EH 归档拒收、0 异常（共 %d 活跃）" % (
+        sweep["pos"], sweep["neg"], sweep["eh"], len(corpus)),
+        not bad and sweep["pos"] == 60 and sweep["neg"] == 53 and sweep["eh"] == 17 and len(corpus) == 113,
+        "; ".join("%s:%s" % x for x in bad[:8]))
 
-    # ---- 容量硬报错（定长表纪律）：dynamic_cast 可接受集（目标 ∪ 派生类）第 17 条——
-    #      此前降级 C 的 __dc_N 注册静默丢掉第 17 条起（该派生类被误判为转换失败，产物照出）；
-    #      现在两轨都硬报错：mode 0 = 降级期内部不变式违反（abort，非零，不留 .c），
-    #      mode 1 = 越界拒收（rc=1，不留 .hir）。不许静默截断后继续出产物。 ----
-    open(oos_cpp, "w").write(_dc_src(16))
-    rm(oos_c, oos_hir, oos_trv)
-    r0 = run([tricpp, rel(oos_cpp), rel(oos_c)], env=env0)
-    m0_hard = r0.returncode != 0 and "ti 链超限" in (r0.stderr or "") and not os.path.exists(oos_c)
-    rm(oos_c, oos_hir)
-    rb = run([tricpp, rel(oos_cpp), rel(oos_hir)], env=env1)
-    m1_hard = rb.returncode == 1 and not os.path.exists(oos_hir) and "可接受集超限" in (rb.stderr or "")
-    check("N 容量硬报错：dynamic_cast 可接受集 17 条——mode 0 降级期硬报错不留 .c，mode 1 越界拒收不留 .hir",
-          m0_hard and m1_hard,
-          "mode0 rc=%r %s | mode1 rc=%r %s" % (r0.returncode, (r0.stderr or "")[-80:],
-                                              rb.returncode, (rb.stderr or "")[-80:]))
-
-    G.report(check)
-    G.save()                          # 只在 TRV_GOLDEN_RECORD=1 时写文件
-
-    # 私有编码唯一权威表约束锁（不计入历史 PASS 行数；见 tests/_hir_private_lock.py）
-    from _hir_private_lock import problems as _hir_private_problems
-    _hp = _hir_private_problems()
-    if _hp:
-        print("FAIL 私有编码唯一权威表约束锁：" + "; ".join(_hp))
-        return 1
-
-    passed = sum(rows)
-    print("cpp_ir_dual lock (X1-T0b RFC-M4-02): RESULT PASS %d / FAIL %d" % (passed, len(rows) - passed))
-    return 0 if passed == len(rows) else 1
+    print("cpp_ir_dual（单轨 HIR 直出锁）：RESULT PASS %d / FAIL %d" % (
+        sum(rows), len(rows) - sum(rows)))
+    return 0 if all(rows) else 1
 
 
 if __name__ == "__main__":

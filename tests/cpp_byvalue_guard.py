@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""0.1.42 类值形参语义守卫（W3.6：C 前端单列）。
+"""0.1.42 类值形参语义守卫（单轨 Typed-HIR；W3.6 冻结语料）。
 背景：C 签名 struct T p 的按值复制不会调用用户 copy ctor，也没有参数
 作用域 dtor（探针 5 vs clang 50）。在 ABI 级 pointer-arg + 局部
 copy ctor + 参数 dtor 实现前，前端必须明确拒绝，而不是静默错值。
@@ -66,13 +66,15 @@ def main():
     passed = 0
     for name, src, want in CASES:
         cpp = os.path.join(out, name + ".cpp")
-        cfile = os.path.join(out, name + ".c")
+        cfile = os.path.join(out, name + ".hir")
         trv = os.path.join(out, name + ".trv")
         with open(cpp, "w") as fp:
             fp.write(src)
+        env = dict(os.environ)
+        env.pop("TRV_CPP_IR", None)
         pc = subprocess.run([cport, cpp, cfile],
                             capture_output=True, text=True, cwd=ROOT,
-                            timeout=60, env=dict(os.environ, TRV_CPP_IR="0"))
+                            timeout=60, env=env)
         if want == "REJECT":
             ok = (pc.returncode != 0 and "E0" in (pc.stderr or "")
                   and "按值" in (pc.stderr or ""))
@@ -83,7 +85,7 @@ def main():
         if pc.returncode != 0:
             print(f"  [FAIL] {name}: {(pc.stderr or '').strip()[:120]}")
             continue
-        c = subprocess.run([CC, cfile, trv], capture_output=True, text=True,
+        c = subprocess.run([CC, "--hir", cfile, trv], capture_output=True, text=True,
                            cwd=ROOT, timeout=60)
         if c.returncode != 0:
             print(f"  [FAIL] {name}: cc {(c.stdout + c.stderr)[:120]}")

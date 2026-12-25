@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""X1 准入门禁：判据枚举 + 负例（字节恒等契约纪律 · 机制②，2026-12-20）。
+"""HIR 准入门禁：判据枚举 + 负例（原 X1 双轨门禁；T1.4 起单轨 Typed-HIR，ADR
+adr-no-exceptions-single-hir.md）。
 
 cpp/c/cpp_ir_gate.c 的每一条拒收理由都必须在这里登记，且登记成四类之一：
-  NEG       有源码能触发：直出以该理由拒收（rc=1、不留产物），并配一条「最小改动就放行」的正例
-            （两轨逐字节相同 + VM exit == 手算期望值 + 裁决器全走 HIR）。变异自证：把这一条从门禁
+  NEG       有源码能触发：默认直出以该理由拒收（rc=1、不留产物），并配一条「最小改动就放行」
+            的正例（单轨 .hir → --hir → VM exit == 手算期望值）。变异自证：把这一条从门禁
             源码里摘掉重编，负例必须不再以该理由拒收——证明它确实钉在这一条上，摘掉即漏放。
   SHADOW    形状存在，但更早的一道拒收先开口（parser / sema E0 / 生产者自己的越界拒收 / 另一条门禁
             理由）。运行时验证：同一份源码直出以「被谁遮蔽」里写的那条诊断拒收。
@@ -48,7 +49,6 @@ CN = "class C { public: int n; };\n"
 # ---------------------------------------------------------------- 正例池：name → (源码, 手算期望 exit)
 # 每条至少被一条负例引用（孤儿正例即红）。期望值全部是手算；VM exit 是 8 位视图。
 POS = {
-    "addr_local": ("int main() { int x = 5; int* p = &x; return *p; }\n", 5),
     "arrow_member": (CN + "int main() { C c; C* p = &c; c.n = 5; return p->n; }\n", 5),
     "assign_deref": ("int main() { int x = 1; int* p = &x; (*p) = 5; return x; }\n", 5),
     "self_div": ("int main() { int x = 6; x /= 2; return x; }\n", 3),
@@ -112,15 +112,6 @@ def _many_ctor(n):
 
 # ---------------------------------------------------------------- NEG：reason → (备注, [用例])
 NEG = {
-    "&引用变量（&*p 的 rwcopy 形态，装载器不收）": ("ir_gate_addr", [
-        ("引用变量取地址 &r", "int main() { int x = 5; int& r = x; int* p = &r; return *p; }\n", "addr_local")]),
-    "&*p（rwcopy 形态，装载器不收）": ("ir_gate_addr；经实参传入时外层报「调用实参」", [
-        ("声明初值 &(*p)", "int main() { int y = 5; int* p = &y; int* q = &(*p); return *q; }\n", "addr_local"),
-        ("赋值右值 &(*p)", "int main() { int y = 5; int* p = &y; int* q = 0; q = &(*p); return *q; }\n",
-         "addr_local")]),
-    # W2.2-S9：原触发源 (p = p) 已随值位置普通赋值放行；改用「9 实参调用结果作箭头成员基址」
-    # （内层 ir_gate_expr 先拒，外层成员基址条款给最终理由）。
-    # W2.2-S10：9 实参本身已放行；保留「外层覆盖成成员基址表达式」的负例——第 9 个实参用门禁仍拒的 6 ^ 3。
     "成员基址表达式": ("ir_gate_addr / ir_gate_expr 的箭头成员基址 / g_assign_form", [
         ("取地址 &(getp(9 实参)->n)",
          "class C { public: int n; };\n"
@@ -182,9 +173,10 @@ NEG = {
          "abort")]),
     "调用实参": ("ir_gate_args", [
         ("f(6 ^ 3)", "int f(int v) { return v; }\nint main() { return f(6 ^ 3); }\n", "bin_add")]),
-    "取地址实参": ("ir_gate_args 的 BIND_ADDR", [
-        ("inc(*p)（引用形参）", "void inc(int& r) { r = r + 1; }\n"
-         "int main() { int x = 1; int* p = &x; inc(*p); return x; }\n", "ref_param")]),
+    "取地址实参": ("ir_gate_args 的 BIND_ADDR（外层覆盖成员基址判据）", [
+        ("f((*p).n)（引用形参，点号基址非局部对象）",
+         "class C { public: int n; };\nvoid f(int& r) { r = 5; }\n"
+         "int main() { C c; C* p = &c; f((*p).n); return 0; }\n", "ref_param")]),
     "实参多于 64 个（本批实参表上限）": ("ir_gate_call（函数 + this）/ ir_gate_call_shape（构造）两处；"
         "W2.2-S10 沿 IR_MAXARGS / 装载器把上限从 8 放宽到 64", [
         ("65 实参自由函数", _many_free(65), "args8_free"),
@@ -442,10 +434,7 @@ class Tools:
                 if r.returncode != 0 or not os.path.exists(out):
                     raise RuntimeError("运行库 %s 编不出来：%s" % (name, (r.stderr or "")[-200:]))
             self.libs += ["-l", os.path.relpath(out, ROOT)]
-        env0 = dict(os.environ)
-        env0["TRV_CPP_IR"] = "0"
-        self.env0 = env0
-        self.env1 = dict(os.environ, TRV_CPP_IR="1")
+        self.env = {k: v for k, v in os.environ.items() if k != "TRV_CPP_IR"}
         self._mut = {}
 
     def rel(self, p):
@@ -467,23 +456,12 @@ class Tools:
             return m.group(1), "GATE"
         return last, "REJ" if r.returncode == 1 else "DIAG"
 
-    def lower(self, name, src):
-        """mode 0：降级 C → .trv → VM exit。返回 (tricpp rc, stderr, exit)。两轨统一链同一组库。"""
-        c0, t0 = os.path.join(self.d, name + "_0.c"), os.path.join(self.d, name + "_0.trv")
-        rm(c0, t0)
-        r = run([self.tricpp, self.rel(self._src(name, src)), self.rel(c0)], env=self.env0)
-        if r.returncode != 0 or not os.path.exists(c0):
-            return r.returncode, r.stderr or "", None
-        k = run([self.cc, "-I", "cpp/c/port", self.rel(c0), self.rel(t0)] + self.libs)
-        e = self.vm_exit(t0) if (k.returncode == 0 and os.path.exists(t0)) else None
-        return 0, (r.stderr or "") + (k.stderr or ""), e
-
     def direct(self, name, src, tricpp=None, suffix=""):
         """mode 1：直出 .hir → --hir → .trv。返回 (tricpp rc, stderr, reason, 结局, .trv 路径或 None)。"""
         hir, t1 = os.path.join(self.d, name + suffix + "_1.hir"), os.path.join(self.d, name + suffix + "_1.trv")
         c1 = os.path.join(self.d, name + suffix + "_1.c")
         rm(hir, t1, c1)
-        r = run([(tricpp or self.tricpp), self.rel(self._src(name, src)), self.rel(hir)], env=self.env1)
+        r = run([(tricpp or self.tricpp), self.rel(self._src(name, src)), self.rel(hir)], env=self.env)
         reason, kind = self.verdict(r, hir)
         if os.path.exists(c1):
             kind = "WROTE_C"
@@ -583,48 +561,31 @@ def main():
     check("P 正例池没有孤儿（%d 条，每条至少被一条负例引用）" % len(POS), used == set(POS),
           "孤儿：%s 未定义：%s" % (sorted(set(POS) - used), sorted(used - set(POS))))
 
-    # ---- P 正例池 ----
-    def two_track(name, src, expect):
-        rc0, err0, e0 = T.lower(name, src)
-        rc1, err1, reason, kind, t1 = T.direct(name, src)
-        t0 = os.path.join(T.d, name + "_0.trv")
-        same = (os.path.exists(t0) and t1 is not None
-                and open(t0, "rb").read() == open(t1, "rb").read())
-        return dict(rc0=rc0, e0=e0, rc1=rc1, e1=(T.vm_exit(t1) if t1 else None), same=same,
-                    fb=T.arbiter(name) if kind == "ADMITTED" else None, reason=reason, kind=kind)
-
+    # ---- P 正例池（单轨 HIR：直出 → --hir → VM exit == 手算期望） ----
     for name, (src, expect) in POS.items():
-        r = two_track("pos_" + name, src, expect)
-        check("P 正例「%s」：两轨逐字节相同、VM exit == 手算期望（%d）、裁决器全走 HIR" % (name, expect),
-              r["same"] and r["e0"] == expect and r["e1"] == expect and r["fb"] == [],
-              "mode0 rc=%r exit=%r | mode1 rc=%r exit=%r 结局=%s 理由=%s 回退=%s"
-              % (r["rc0"], r["e0"], r["rc1"], r["e1"], r["kind"], r["reason"], r["fb"]))
+        rc1, err1, reason, kind, t1 = T.direct("pos_" + name, src)
+        e1 = T.vm_exit(t1) if t1 else None
+        check("P 正例「%s」：HIR 直出放行、VM exit == 手算期望（%d）" % (name, expect),
+              kind == "ADMITTED" and rc1 == 0 and e1 == expect,
+              "rc=%r exit=%r 结局=%s 理由=%s" % (rc1, e1, kind, reason))
 
     # ---- N 负例：每条触发源码必须以**这一条**理由拒收 ----
     for why, (note, cases) in NEG.items():
         for label, src, pos, *rest in cases:
-            m0 = rest[0] if rest else "lower"
             tag = "neg_%d" % len(rows)
-            rc0, err0, e0 = T.lower(tag, src)
-            if m0 == "lower":
-                m0_ok = rc0 == 0
-            else:                                   # abort：降级期内部不变式违反（信号退出）
-                m0_ok = rc0 < 0 and "内部不变式违反" in err0
             rc1, err1, reason, kind, t1 = T.direct(tag, src)
-            check("N「%s」— %s：mode 0 %s；直出 rc=1、不留产物、理由恰为该条" % (why, label, m0),
-                  m0_ok and kind == "GATE" and rc1 == 1 and reason == why and t1 is None,
-                  "mode0 rc=%r | 直出 rc=%r 结局=%s 理由=%r" % (rc0, rc1, kind, reason))
+            check("N「%s」— %s：直出 rc=1、不留产物、理由恰为该条" % (why, label),
+                  kind == "GATE" and rc1 == 1 and reason == why and t1 is None,
+                  "直出 rc=%r 结局=%s 理由=%r" % (rc1, kind, reason))
 
     # ---- S 遮蔽：形状存在，但更早的一道先开口 ----
     for why, (by, m0, note, srcs) in SHADOW.items():
         for i, src in enumerate(srcs):
             tag = "shd_%d" % len(rows)
-            rc0, err0, e0 = T.lower(tag, src)
-            m0_ok = (rc0 == 0) if m0 == "lower" else (rc0 != 0)
             rc1, err1, reason, kind, t1 = T.direct(tag, src)
-            check("S「%s」被「%s」遮蔽（mode 0 %s）" % (why, by, m0),
-                  m0_ok and rc1 != 0 and t1 is None and by in err1,
-                  "mode0 rc=%r | 直出 rc=%r 结局=%s 末行=%r" % (rc0, rc1, kind, (err1.strip().split("\n") or [""])[-1:]))
+            check("S「%s」被「%s」遮蔽" % (why, by),
+                  rc1 != 0 and t1 is None and by in err1,
+                  "直出 rc=%r 结局=%s 末行=%r" % (rc1, kind, (err1.strip().split("\n") or [""])[-1:]))
 
     # ---- D 死条款 / I 结构守卫：证据与守卫文本钉住 ----
     expr_src = open(EXPR_SRC, encoding="utf-8").read() if os.path.exists(EXPR_SRC) else ""
@@ -637,38 +598,26 @@ def main():
     for why, (guard, note) in INTERNAL.items():
         check("I 结构守卫「%s」：守卫文本仍在（%s）" % (why, note), any(guard in w for _ln, w in sites[why]))
 
-    # ---- H 已知缺陷登记（XFAIL）：H1 漏放（两轨字节不同）/ H2 两轨同错 ----
-    groups = (
-        ("H1", [(d, l, sr, e, False) for d, l, sr, e in
-                KNOWN_HOLES + ([FAKE_HOLE] if args.holes_red else [])]),
-        ("H2", [(d, l, sr, e, True) for d, l, sr, e in
-                KNOWN_BOTH_WRONG + ([FAKE_BOTH_WRONG] if args.holes_red else [])]),
-    )
-    for grp, entries in groups:
-        for defect, label, src, expect, both_wrong in entries:
-            name = "hole_%d" % len(rows)
-            r = two_track(name, src, expect)
-            fixed = r["kind"] == "ADMITTED" and r["same"] and r["e1"] == expect
-            if both_wrong:
-                open_sig = (r["kind"] == "ADMITTED" and r["same"] and r["e0"] == r["e1"] != expect)
-                sig = "直出放行、两轨逐字节相同、exit %d ≠ 手算 %d" % (r["e0"], expect)
-                fake = defect.startswith("FAKE-BOTH-WRONG")
-            else:
-                open_sig = (r["kind"] == "ADMITTED" and r["same"] is False
-                            and r["e0"] == expect and r["e1"] != expect)
-                sig = "直出放行、两轨字节不同、降级 C 轨 %d（== 手算）/ 直出轨 %d" % (r["e0"], r["e1"])
-                fake = defect.startswith("FAKE-HOLE")
-            if args.holes_red and fake:
-                check("%s 自证：假条目被 XPASS 抓出" % grp, fixed)
-                continue
-            if open_sig:
-                xfail += 1
-                print("XFAIL %s %s「%s」：%s" % (grp, defect, label, sig))
-            else:
-                check("%s %s「%s」状态变了——%s" % (grp, defect, label,
-                      "已修好（XPASS）：转成 cpp_ir_dual 正式正例后删除登记" if fixed else
-                      "不再是登记时的签名（直出结局=%s 理由=%r e0=%r e1=%r same=%r），更新登记"
-                      % (r["kind"], r["reason"], r["e0"], r["e1"], r["same"])), False)
+    # ---- 已知缺陷登记（单轨 HIR：放行且 exit != 手算；修好 = XPASS） ----
+    for defect, label, src, expect in (KNOWN_BOTH_WRONG
+                                       + ([FAKE_BOTH_WRONG] if args.holes_red else [])):
+        name = "hole_%d" % len(rows)
+        rc1, err1, reason, kind, t1 = T.direct(name, src)
+        e1 = T.vm_exit(t1) if t1 else None
+        fixed = kind == "ADMITTED" and e1 == expect
+        open_sig = kind == "ADMITTED" and e1 != expect
+        fake = defect.startswith("FAKE-BOTH-WRONG")
+        if args.holes_red and fake:
+            check("H 自证：假条目被 XPASS 抓出", fixed)
+            continue
+        if open_sig:
+            xfail += 1
+            print("XFAIL H %s「%s」：直出放行、exit %r ≠ 手算 %d" % (defect, label, e1, expect))
+        else:
+            check("H %s「%s」状态变了——%s" % (
+                defect, label,
+                "已修好（XPASS）：转成正式正例后删除登记" if fixed else
+                "不再是登记时的签名（结局=%s 理由=%r exit=%r）" % (kind, reason, e1)), False)
 
     # ---- R 变异自证：摘掉一条条款，钉在它上面的负例必须不再以该理由拒收 ----
     order = [w for w in NEG if w in sites]

@@ -210,11 +210,10 @@ def cc_build_key(extra=None):
 
 
 def compile_env_key():
-    """编译期输出相关环境开关的规范键（W4.1d A 轨撤 TRV_HIR_EXPR=0 逃生舱后只余 W3.7a TRV_CPP_IR：
-    默认/1 同键，=0 另键；TRV_HIR_EXPR 不再影响编译输出，已移出键）。"""
-    h = hashlib.sha256()
-    h.update(b"TRV_CPP_IR=" + (b"0" if os.environ.get("TRV_CPP_IR") == "0" else b"1") + b"\n")
-    return h.hexdigest()[:16]
+    """编译期输出相关环境开关的规范键：单轨 Typed-HIR 下无模式分支
+    （W3.7a TRV_CPP_IR 逃生舱已按 ADR adr-no-exceptions-single-hir.md 退役；
+    旧环境值不再改变缓存键，也不再影响编译输出）。"""
+    return hashlib.sha256(b"TRV_CPP_IR=removed\n").hexdigest()[:16]
 
 
 def unified_build_key(extra=None):

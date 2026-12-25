@@ -179,3 +179,21 @@ S1.1 悬崖（`asm_line` `rr[32]` hoist 使 RELAX 标记 +4 → `assemble_all` �
 - 重套件：`cc_deep` 重子例 **247.70s**、`cpp strict oracle` **148.50s**、W1.6 `hir_general_c` **106.18s**、w41d **80.74s**、`selfhost_l3` **21.68s**、`w53_hir_oracle` 4.15s、`selfhost_heap` **0.15s**、`w53_master_lock` **0.19s**、`w53_g3_entry_lock` **0.18s**。
 - 同批验收：T1.3 `hir_general_c` **215/0**（105 条 golden，实际 239−12×2=215，非 237）；`diffid` 输入 42/接受 41/相同 41/不同 0/链接 4/4/ASan 0；fast 291/0 438.5s；T2 G4-0b 判定 deferred（a/b 均未达门槛）；T3 三处口径修正已随 `3196924` 推入并在 G4-0b 页补 D4 脚注；T1.4 仅输出分类矩阵 `w53-g3-t14-prematrix.md`，删除待批准。
 - 本页与 `docs/progress-ledger.json` 后续由推送后的 docs-only 回填提交 plain push（不触发第二轮全量）。
+
+## 九、T1.4 单轨 HIR 与 legacy 退役（2026-12-25，本地未完推送）
+
+- 决策：用户批准全范围 T1.4 并显式豁免边界 #4；C++ v1 收口为单轨 Typed-HIR + `-fno-exceptions`，
+  ADR 见 [`adr-no-exceptions-single-hir.md`](adr-no-exceptions-single-hir.md)，完整结果见
+  [`w53-t14-result.md`](w53-t14-result.md)。
+- 删除 12 个 `cpp/c/cpp_lower_*.c`（2,519 物理行 = 2,514 历史 legacy + 5 行 T1.1 包装）与
+  `cpp_lower_legacy.h`（70 行）；`tricpp` 旧 `--text` / `TRV_CPP_IR=0` 改为明确报错退出 2，
+  `_build_cache.compile_env_key` 单值化；`w53_g3_entry_lock` 翻转永久防回流锁（10/0，`--red` 5/0）。
+- EH：17 个语料源码归档 `tests/archive/eh/`，6 个内联合成 EH + 2 个 EH 硬报错归档 JSON，活跃门禁
+  改确定性拒收 `带异常处理的 TU`；`params_65` 归档 `tests/archive/capacity/` 并拒收。两个回退形状
+  `mb_ref_addr_upcast`/`mb_virt_call_recv` 纯 `cpp/c` 门禁修复（exit 2/20）。
+- 归档 (b) 类 14 项及依赖工具、`_g3_legacy.py` 到 `tests/archive/legacy/`；活跃套件 314→308
+  （fast 291→286，−6 full/−5 fast）。
+- 验证：删除前 fast 287/0 452.2s（含临时纳入的 selfhost_l2）；删除后定向
+  `selfhost_build`/`selfhost_l2`/`selfhost_l2_tcc`/`w53_hir_oracle`/`hir_survey_tool`/`std_lock`
+  /`unsafe_block_lock`（31/0）/`diffid`（rc0：42/41/41同0异/4-4/ASan0）通过；删除后 fast **286/0，445.6s**（日志
+  `tmp/t14_postdelete_fast.log`；完整结果见 `w53-t14-result.md`）。停在 `git push` 前等待唯一一次全量门禁批准。
