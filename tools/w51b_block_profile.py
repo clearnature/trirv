@@ -57,6 +57,7 @@ static int ph_file_id(const char*fl){
     if(b[0]=='b'&&b[1]=='e'&&b[2]=='_'&&b[3]=='a') return 7;  /* cg/be_asm.c */
     if(b[0]=='c'&&b[1]=='t') return 8;    /* ctx.c */
     if(b[0]=='t'&&b[1]=='r'&&b[2]=='i'&&b[3]=='r') return 9;  /* cg/trirv_isa.h */
+    if(b[0]=='b'&&b[1]=='e'&&b[2]=='_'&&b[3]=='c'&&b[4]=='g'&&b[5]=='_'&&b[6]=='s') return 12; /* cg/be_cg_state.c */
     if(b[0]=='b'&&b[1]=='e'&&b[2]=='_'&&b[3]=='o'&&b[6]=='_') return 11; /* cg/be_obj_write.c */
     if(b[0]=='b'&&b[1]=='e'&&b[2]=='_'&&b[3]=='o') return 10; /* cg/be_obj.c */
     return 15;
@@ -250,7 +251,7 @@ def main():
         base_file = "cc.c" if fid == 0 else {
             1: "type.c", 2: "arena.c", 3: "hir.c", 4: "declit.c", 5: "wide.h",
             6: "lex/lex_pp.c", 7: "cg/be_asm.c", 8: "ctx.c", 9: "cg/trirv_isa.h",
-            10: "cg/be_obj.c", 11: "cg/be_obj_write.c"}.get(fid)
+            10: "cg/be_obj.c", 11: "cg/be_obj_write.c", 12: "cg/be_cg_state.c"}.get(fid)
         if fid == 0:
             orig = ln - shift
             path = entry

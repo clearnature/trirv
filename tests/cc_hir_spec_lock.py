@@ -148,7 +148,7 @@ def main():
             with open(sp, "w") as fp:
                 fp.write(mutated)
             binp = os.path.join(d, "cc_spec_red")
-            rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
+            rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", d, "-I",
                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-o", binp, sp],
                                 capture_output=True, text=True)
             if rb.returncode != 0:

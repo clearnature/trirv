@@ -57,7 +57,8 @@ CC_SRC = os.environ.get("TRV_RELAX_CC_SRC") or os.path.join(R, "cc/cc.c")
 CC_MODS = [os.path.join(R, "cc/cg/trirv_isa.h"),
            os.path.join(R, "cc/cg/be_asm.c"),
            os.path.join(R, "cc/cg/be_obj.c"),
-           os.path.join(R, "cc/cg/be_obj_write.c")]
+           os.path.join(R, "cc/cg/be_obj_write.c"),
+           os.path.join(R, "cc/cg/be_cg_state.c")]
 CC_LEX = os.path.join(R, "cc/lex/lex_pp.c")
 
 

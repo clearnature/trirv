@@ -26,7 +26,12 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # 随工具所在树走（worktree 先探后落）
 SRC = [ROOT + "/cc/cc.c", ROOT + "/cc/arena.c",
-       ROOT + "/cc/arena.h", ROOT + "/cc/type.c", ROOT + "/cc/type.h"]
+       ROOT + "/cc/arena.h", ROOT + "/cc/type.c", ROOT + "/cc/type.h",
+       ROOT + "/cc/lex/lex_pp.c", ROOT + "/cc/cg/trirv_isa.h",
+       ROOT + "/cc/cg/be_asm.c", ROOT + "/cc/cg/be_obj.c",
+       ROOT + "/cc/cg/be_obj_write.c", ROOT + "/cc/cg/be_shared.h",
+       ROOT + "/cc/cg/be_cg_types.h", ROOT + "/cc/cg/be_link_types.h",
+       ROOT + "/cc/cg/be_cg_state.c"]
 
 TARGETS = {          # 结构体名 -> 字段清单（手工从定义抄录；结构体演进时同步）
     "Token": ["kind", "numw", "s", "slen", "straddr", "line"],

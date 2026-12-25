@@ -1,6 +1,6 @@
 # SPLIT-CC SPLIT-2c 只读设计：`be_codegen` 分片与共享声明头（2026-12-25）
 
-状态：**只读设计；未改 `cc/cc.c`、未开始 SPLIT-2c 代码迁移、未改 HIR/.trvo 语义**。
+状态：**SPLIT-2c 实施中：2c-0 共享声明头、2c-1 `be_cg_state` 已落地（本地提交，未推送）；2c-2..4 待做；未改 HIR/.trvo 语义**。
 基线：`HEAD == origin/cpp-frontend == fc98343`（SPLIT-2b 方案 A 已推送）；`cc/cc.c`
 **19,313 行**，sha256_16 `ff2d811214bba6e1`；`cc/cg/` 已有 `trirv_isa.h`、`be_asm.c`、
 `be_obj.c`、`be_obj_write.c` 与仅独立 lint 的 `be_asm_obj_view.h`。前置：
@@ -52,6 +52,11 @@
 2c-1 `5592–5733`（6 函数；`be_cg_types.h` 在 5591 原位）、2c-2 `5735–7968`（148）、
 2c-3 `7970–10798`（83）、2c-4 `10800–15026`（87）；HIR loader 从 15029 起。
 后续每片实施前仍需按 marker 重跑 grep，勿沿用旧号。
+
+**2c-1 后当前行号重锚（`cc/cc.c` 18,580 行，src `dc49ddda27385703`）**：
+2c-2 `5596–7830`（148 函数，起 `M3-02` 注释）、2c-3 `7831–10660`（83 函数，起
+`类型推导与左值寻址`）、2c-4 `10661–14889`（87 函数，起 `M3-06c` 形状组，止 `gen_func` 闭括号；
+`X1-T0b` 模块消费者从 14890 起）。
 
 ### 2.1 每片范围与 marker（实现时重跑 grep，防止 2c-0 行号再漂移）
 
@@ -270,3 +275,36 @@ sys.exit(1 if bad else 0)
   steps 60,340,931,195；`DIAG_ASM` rounds=6/NRLX=1517；`selfhost_std_lock` 237/0；
   tier0 14/0；三新 `.c` clang/gcc c23 + clang-format 通过；其余锚点门禁已复跑。
 - 未跑：C2 / 308 全量 / hermetic（仍后置）；未推送 2c-0 本地提交。
+
+## 八、2c-1 实施记录（2026-12-26）
+
+- `cc/cg/be_cg_state.c`（163 行）从 `cc/cc.c` 原位迁出 `static CgState CG` 与 6 个函数：
+  `vmt_var_of`、`gcl_lower_walk`、`gcl_lower_globals`、`assign_glob_addrs`、`gen_glob_data`、
+  `reloc_resolve`；`cc/cc.c` 18,719→18,580 行，src `dc49ddda27385703`；五项棘轮不变
+  （15/0/8/0/15）。
+- **第二次匿名 typedef 悬崖**：`be_cg_state.c` 只能含 `be_shared.h` + `be_cg_types.h`，
+  不能含 `be_link_types.h`——否则 `Label/LHash/LinkState` 的匿名 typedef 被提前到 5592 行，
+  `S:cc/cc.c` out 从 `a77de651…` 变为 `f8cec720…`；去掉该 include 后恢复 `a77de651…`。
+  `cc.c` 在 include 点用 `#define TRV_BE_ASM_OBJ_UNITY 1` 包裹以跳过 standalone；
+  `be_cg_state.c` 独立编译用 `TRV_BE_VIEW_NO_CG`/`TRV_BE_VIEW_NO_LINK` +
+  `TRV_BE_VIEW_PROTOS_STATE`（13 个 extern + `GBASE`/`AMP_SHARED_SZ` fallback）。
+- 清单/门禁同步：`unsafe_block_lock` 扫描面 52 文件；`selfhost_std_lock` D fixture/L 拼接加
+  `be_cg_state.c`；`cc_gcl.py` 源拼接 + 变异按 owning 文件（`cc.c`/`be_cg_state.c`），flat-copy
+  构建补 `-I d2`；`field_audit.py` 扫描面补 unity 模块（修 L7 误报 `Global.strinit` 僵尸）；
+  `w51b_block_profile.py` 新文件 id 12；`cc_hir_verify_lock`/`cc_hir_spec_lock --red` 的 flat-copy
+  构建补 `-I d`/`-I d2`；`golden` 仅更新 `S:cc/cc.c` src。
+- 迁移对账：`unsafe_block_lock` 362 行清单 diff=0，模式 35/198/175=408；正 31/0、`--red` 46/0。
+- 门禁：golden 217/0（record+normal；仅 `S:cc/cc.c` src `9d690c62…→dc49ddda…`，out
+  `a77de651…` 逐字节不变）；diffid rc0（42 输入/41 接受/41 同 0 异；链接 4/4/0；ASan 0；
+  自编译 1,284,919 B/`064dc0ce…`）；L3 固定点 PASS + stage1/stage2 29/0 + oracle 23/0；
+  heap 17/0 峰值 14,280,480=28.4098%（+3,519，growth 0）；master key
+  `4af51d00d3a8d5d059015784`，steps 60,346,030,936（+5,099,741/+0.00845%），walls 505.76s；
+  相位 probe：parse brk 31,057,291、ext 134,658→141,678（+7,020）、postasm maxhole 92,106、
+  大请求 11 站点/87 事件/grew 41/10,881,612、行号对账全过；`DIAG_ASM` rounds=6/idx=296,942/
+  NRLX=1517/NLAB=23,039/NREC=307,203；`selfhost_std_lock` 239/0；tier0 14/0；clang/gcc c23
+  独立编译与 clang-format 通过；w41d 23/0+red7/0、w41_streaming 18/0+red12/0、cc_gcl 48/0+
+  red56/0、safety 4/0+red7/0、cc_itab 84/0、cc_relax 80/0+red3/3、cc_trampo 15/0+red3/3、
+  HIR 锁正/红（verify 34/51、spec 14/18、pass_gate 7/8、l3 23/0）、w41b/w41c_off/w51b/w41c_atom、
+  emitf/musl/test_script_paths/cc_host_matrix/c11_c23/w53_driver/fparse/float_guard/hir_ast/
+  hir_purity/hir_type_annot/slot_walk/ownership/selfhost_build 均通过。
+- 未跑：C2 / 308 全量 / hermetic（仍后置）；未推送 2c-1 本地提交。

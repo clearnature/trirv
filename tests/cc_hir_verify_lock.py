@@ -432,7 +432,7 @@ def main():
             with open(sp, "w") as fp:
                 fp.write(mutated)
             bin3 = os.path.join(d3, "cc_stage_red")
-            rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
+            rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", d3, "-I",
                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-o", bin3, sp],
                                 capture_output=True, text=True)
             if rb.returncode != 0:
@@ -479,7 +479,7 @@ def main():
         with open(src2, "w") as fp:
             fp.write(l1_mut)
         bin2 = os.path.join(d2, "cc_l1red")
-        rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
+        rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", d2, "-I",
                              os.path.join(ROOT, "cpp", "c", "port_host"), "-o", bin2, src2],
                             capture_output=True, text=True)
         if rb.returncode == 0:
@@ -496,7 +496,7 @@ def main():
             check("D 红自证：帧下界变异体真生效（与工作树不同）", l2_mut != base)
             with open(src2, "w") as fp:
                 fp.write(l2_mut)
-            rb2 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
+            rb2 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", d2, "-I",
                                   os.path.join(ROOT, "cpp", "c", "port_host"), "-o", bin2, src2],
                                  capture_output=True, text=True)
             if rb2.returncode == 0:

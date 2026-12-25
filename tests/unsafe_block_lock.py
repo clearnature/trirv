@@ -20,7 +20,7 @@ DOC = os.path.join(ROOT, "docs", "arch", "unsafe-surface.md")
 SCAN_CC = ["cc/cc.c", "cc/type.c", "cc/hir.c", "cc/arena.c", "cc/declit.c", "cc/ctx.c",
             "cc/lex/lex_pp.c", "cc/cg/trirv_isa.h", "cc/cg/be_asm.c", "cc/cg/be_obj.c",
             "cc/cg/be_obj_write.c", "cc/cg/be_shared.h", "cc/cg/be_cg_types.h",
-            "cc/cg/be_link_types.h", "cc/cg/be_standalone.h"]
+            "cc/cg/be_link_types.h", "cc/cg/be_standalone.h", "cc/cg/be_cg_state.c"]
 SCAN_CPP_GLOB = "cpp/c"
 
 # v2 基线（零余量，实测 35/198/175=408；旧 353=31/182/140 是 legacy_strip_source 误匹配遮蔽前的历史基线，
@@ -243,8 +243,9 @@ def main():
     # T1.4 删除 12 个 legacy cpp_lower_*.c 后扫描面 = cc 五单元 + 36 个 cpp/c/*.c = 41 文件；
     # SPLIT-CC Spl-1 把 cc/ctx.c 纳入 = 42 文件；SPLIT-1b 把 cc/lex/lex_pp.c 纳入 = 43 文件；
     # SPLIT-2b 把 cc/cg/trirv_isa.h + be_asm.c + be_obj.c + be_obj_write.c 纳入 = 47 文件；
-    # SPLIT-2c 2c-0 把 be_shared.h + be_cg_types.h + be_link_types.h + be_standalone.h 纳入 = 51 文件。
-    check("A 扫描面覆盖 cc 十五单元 + cpp/c/*.c（%d 文件）" % nfiles, nfiles >= 51, nfiles)
+    # SPLIT-2c 2c-0 把 be_shared.h + be_cg_types.h + be_link_types.h + be_standalone.h 纳入 = 51 文件；
+    # SPLIT-2c 2c-1 把 be_cg_state.c 纳入 = 52 文件。
+    check("A 扫描面覆盖 cc 十六单元 + cpp/c/*.c（%d 文件）" % nfiles, nfiles >= 52, nfiles)
 
     doc = open(DOC, encoding="utf-8").read()
     rows = parse_blocks(doc)

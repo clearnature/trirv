@@ -19,3 +19,4 @@ cc/cg/be_shared.h
 cc/cg/be_cg_types.h
 cc/cg/be_link_types.h
 cc/cg/be_standalone.h
+cc/cg/be_cg_state.c

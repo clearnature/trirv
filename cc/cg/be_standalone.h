@@ -8,7 +8,9 @@
 
 extern int HIR_STR_BASE;
 extern SymState SYM;
+#ifndef TRV_BE_VIEW_NO_CG
 extern CgState CG;
+#endif
 #ifndef TRV_BE_VIEW_NO_LINK
 extern LinkState LINK;
 #endif
@@ -76,6 +78,28 @@ extern int rec_label_slot(int atomid,int allow_prev);
 extern Global *global_find(const char*s);
 extern const char* atom_name(int id);
 extern void rec_view_drop_step(int*s,int*n);
+#endif
+
+#ifdef TRV_BE_VIEW_PROTOS_STATE
+extern int gcl_lowered, gcl_anon_seq;
+extern Type *expr_type_adt(Node*n);
+extern Node *nnew(NodeKind k);
+extern Global *global_find(const char*s);
+extern Global *global_add(const char*name,char*ty,int size,Node*init,Type *adt);
+extern char *ty_print(Type *t);
+extern int align_effective(const char*name,int align,int natural,int line);
+extern int amp_reserved(const char*n);
+extern int ty_align_of(Type *adt);
+extern void global_init_data(Type*adt,Node*init,unsigned char**out_data,int size,int*strinit);
+extern void enc_word(tri_wide v,unsigned char*d,int nbytes);
+extern int is_known_fn(const char*name);
+extern int find_label(const char*n);
+#ifndef GBASE
+#define GBASE 200
+#endif
+#ifndef AMP_SHARED_SZ
+#define AMP_SHARED_SZ 64
+#endif
 #endif
 
 #endif /* TRV_BE_STANDALONE_H */

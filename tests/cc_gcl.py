@@ -26,6 +26,7 @@ from _build_cache import build_host_cc, HOST_STDCKDINT_INC
 
 ROOT = _bootstrap._R
 CC_SRC = os.path.join(ROOT, "cc", "cc.c")
+CC_STATE = os.path.join(ROOT, "cc", "cg", "be_cg_state.c")
 
 ok = 0
 bad = 0
@@ -126,7 +127,9 @@ def report_of(cc, sp, tp):
 
 def main():
     cc = build_host_cc()
-    src_text = open(CC_SRC, encoding="utf-8").read()
+    cc_text = open(CC_SRC, encoding="utf-8").read()
+    state_text = open(CC_STATE, encoding="utf-8").read()
+    src_text = cc_text + "\n" + state_text
     rd = os.path.join(ROOT, "tmp", "gcl")
     shutil.rmtree(rd, ignore_errors=True)
     os.makedirs(rd, exist_ok=True)
@@ -242,21 +245,24 @@ def main():
         return 0 if bad == 0 else 1
 
     # ---------------- E 组：红自证（每例先验「变异真生效」） ----------------
-    def build_mut(tag, mutated):
+    def build_mut(tag, mutated, target):
         d2 = os.path.join(rd, "red_" + re.sub(r"\W+", "_", tag))
         shutil.rmtree(d2, ignore_errors=True)
         shutil.copytree(os.path.join(ROOT, "cc"), d2)     # unity 构建：整个 cc/ 一起复制
-        sp2 = os.path.join(d2, "cc.c")
+        relp = "cc.c" if target == "cc" else os.path.join("cg", "be_cg_state.c")
+        sp2 = os.path.join(d2, relp)
         with open(sp2, "w") as fp:
             fp.write(mutated)
+        entry = os.path.join(d2, "cc.c")
         b2 = os.path.join(d2, "cc")
         rb = subprocess.run(["gcc", "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC
-                            + ["-o", b2, sp2], capture_output=True, text=True, timeout=300)
+                            + ["-I", d2, "-o", b2, entry],
+                            capture_output=True, text=True, timeout=300)
         return (b2 if rb.returncode == 0 else None), rb
 
-    def red_case(tag, mutated, src_name, want_bad, expect_reject=True):
-        check("E 变异生效：%s" % tag, mutated != src_text)
-        b2, rb = build_mut(tag, mutated)
+    def red_case(tag, mutated, target, src_name, want_bad, expect_reject=True):
+        check("E 变异生效：%s" % tag, mutated != (cc_text if target == "cc" else state_text))
+        b2, rb = build_mut(tag, mutated, target)
         if not b2:
             check("E 变异体构建：%s" % tag, False, rb.stderr[-220:])
             return
@@ -281,25 +287,25 @@ def main():
 
     # 1) 不调用下降：取址形态退回旧明拒
     red_case("删掉 gcl_lower_globals 调用",
-             src_text.replace("    gcl_lower_globals();\n", "", 1),
-             "addr_cl", "UNSUPPORTED")
+             cc_text.replace("    gcl_lower_globals();\n", "", 1),
+             "cc", "addr_cl", "UNSUPPORTED")
 
     # 2) 删掉按值剥开：struct_cl 退回旧明拒
     red_case("删掉 init_encode 的 N_COMPOUND 分支",
-             re.sub(r"    if\(init->k==N_COMPOUND\)\{.*?\n    \}\n", "", src_text,
+             re.sub(r"    if\(init->k==N_COMPOUND\)\{.*?\n    \}\n", "", cc_text,
                     count=1, flags=re.S),
-             "struct_cl", "UNSUPPORTED")
+             "cc", "struct_cl", "UNSUPPORTED")
 
     # 3) 匿名对象不接初值：编译仍成功但值全零——旧「去掉报错就写零」的错误形态
     red_case("匿名对象丢掉初始化列表",
-             src_text.replace("global_add(nm,ts?ts:\"int\",sz,n->e->e,ct)",
-                              "global_add(nm,ts?ts:\"int\",sz,NULL,ct)", 1),
-             "addr_cl", 7, expect_reject=False)
+             state_text.replace("global_add(nm,ts?ts:\"int\",sz,n->e->e,ct)",
+                                "global_add(nm,ts?ts:\"int\",sz,NULL,ct)", 1),
+             "state", "addr_cl", 7, expect_reject=False)
 
     # 4) 重定位指向不存在的名字：静默留下 0，VM 退出码必然不等于期望
     red_case("重定位指向不存在的匿名全局",
-             src_text.replace("v->s=strdup(nm);", "v->s=strdup(\"__gcl_missing\");", 1),
-             "addr_cl", 7, expect_reject=None)   # 明拒或静默写零，任一都算旧行为被抓出
+             state_text.replace("v->s=strdup(nm);", "v->s=strdup(\"__gcl_missing\");", 1),
+             "state", "addr_cl", 7, expect_reject=None)   # 明拒或静默写零，任一都算旧行为被抓出
 
     print("GCL_LOCK%s OK  %d PASS / %d FAIL" % (" --red" if "--red" in sys.argv else "", ok, bad))
     return 0 if bad == 0 else 1
