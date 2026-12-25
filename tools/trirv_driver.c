@@ -16,6 +16,11 @@
 #include <unistd.h>
 #endif
 
+#ifdef TRV_UNIFIED_INPROCESS
+extern int trirv_cc_main(int argc, char **argv);
+extern int trirv_cpp_main(int argc, char **argv);
+#endif
+
 enum { LANG_AUTO = 0, LANG_C = 1, LANG_CPP = 2 };
 
 static const char *base_name(const char *path) {
@@ -170,5 +175,12 @@ int main(int argc, char **argv) {
         fprintf(stderr, "trirv driver: no arguments\n");
         return 2;
     }
+#ifdef TRV_UNIFIED_INPROCESS
+    if (lang == LANG_CPP) {
+        return trirv_cpp_main(na, child);
+    }
+    return trirv_cc_main(na, child);
+#else
     return run_child(child);
+#endif
 }

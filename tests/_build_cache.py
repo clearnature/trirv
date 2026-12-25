@@ -226,6 +226,87 @@ def compile_env_key():
     return h.hexdigest()[:16]
 
 
+def unified_build_key(extra=None):
+    """宿主 in-process 单入口驱动（W5.3/S1.5）的内容寻址键：cc.c 闭包 + cpp/c 全量 + driver + 宿主 cc。"""
+    h = hashlib.sha256()
+    files = list(unity_deps(CCSRC)) + sorted(
+        glob.glob(os.path.join(CSRC, "**", "*.c"), recursive=True)
+        + glob.glob(os.path.join(CSRC, "**", "*.h"), recursive=True))
+    files.append(os.path.join(ROOT, "tools", "trirv_driver.c"))
+    for f in files:
+        h.update(os.path.relpath(f, ROOT).encode())
+        with open(f, "rb") as fp:
+            h.update(fp.read())
+    h.update(HOSTCC.encode())
+    h.update(_toolline([HOSTCC, "--version"]).encode())
+    h.update("\0".join(extra or []).encode())
+    return h.hexdigest()[:20]
+
+
+def build_unified_driver(extra=None, timeout=600):
+    """宿主 in-process 单入口驱动（TRV_UNIFIED_INPROCESS）：cc.c(main 改名) + cpp/c 全量(tricpp main 改名) + driver。
+    仅宿主单入口使用；guest 自举仍走独立 trirv_cc / tricpp.trv 双镜像（B3 决策）。"""
+    extra = list(extra or [])
+    key = unified_build_key(extra)
+    os.makedirs(CACHE, exist_ok=True)
+    target = os.path.join(CACHE, "trirv-unified-" + key) + EXE
+    if os.path.exists(target):
+        return target
+    lock = target + ".lock"
+    with open(lock, "w") as lf:
+        _lock(lf)
+        if os.path.exists(target):
+            return target
+        d = target + ".objdir"
+        shutil.rmtree(d, ignore_errors=True)
+        os.makedirs(d)
+        cc_obj = os.path.join(d, "cc.o")
+        cmd = ([HOSTCC, "-std=gnu11", "-O2", "-Dmain=trirv_cc_main"]
+               + HOST_STDCKDINT_INC + ["-I", os.path.join(ROOT, "cc"), "-I", CSRC,
+                                       "-I", os.path.join(CSRC, "port_host"),
+                                       "-c", CCSRC, "-o", cc_obj])
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        if r.returncode != 0:
+            print("unified cc 构建失败: " + (r.stderr or "")[-500:])
+            sys.exit(1)
+        objs = [cc_obj]
+        for src in sorted(glob.glob(os.path.join(CSRC, "*.c"))):
+            name = os.path.basename(src)
+            obj = os.path.join(d, name + ".o")
+            cmd = [HOSTCC, "-std=gnu11", "-O2"]
+            if name == "tricpp.c":
+                cmd += ["-Dmain=trirv_cpp_main"]
+            cmd += ["-I", CSRC, "-I", os.path.join(ROOT, "cc"),
+                    "-I", os.path.join(CSRC, "port_host"),
+                    "-c", src, "-o", obj]
+            rr = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            if rr.returncode != 0:
+                print("unified %s 构建失败: %s" % (name, (rr.stderr or "")[-400:]))
+                sys.exit(1)
+            objs.append(obj)
+        drv_obj = os.path.join(d, "trirv_driver.o")
+        cmd = ([HOSTCC, "-std=gnu11", "-O2", "-DTRV_UNIFIED_INPROCESS",
+                "-c", os.path.join(ROOT, "tools", "trirv_driver.c"), "-o", drv_obj])
+        rr = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        if rr.returncode != 0:
+            print("unified driver 构建失败: " + (rr.stderr or "")[-400:])
+            sys.exit(1)
+        objs.append(drv_obj)
+        tmp = target + ".tmp.%d" % os.getpid()
+        rr = subprocess.run([HOSTCC, "-o", tmp] + objs + extra,
+                            capture_output=True, text=True, timeout=timeout)
+        if rr.returncode != 0:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            print("unified link 失败: " + (rr.stderr or "")[-500:])
+            sys.exit(1)
+        os.replace(tmp, target)
+        shutil.rmtree(d, ignore_errors=True)
+    return target
+
+
 def build_host_cc(extra=None, timeout=300):
     """返回内容寻址的宿主 gcc trirv_cc 二进制（不存在则构建）。
 
