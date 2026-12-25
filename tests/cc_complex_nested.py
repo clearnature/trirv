@@ -16,6 +16,7 @@ import tempfile
 import time
 
 import _bootstrap  # noqa: F401
+import _ccsrc
 
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
@@ -192,11 +193,10 @@ def tcc_reject_probe(d):
 
 def build_mutant(d, text, tag):
     """从当前 cc/cc.c 构造变异体二进制（锚必须实际改变了文本；编译失败返回 None）。"""
-    mf = os.path.join(d, "mut_%s.c" % tag)
+    root = os.path.join(d, "mut_%s_src" % tag)
+    mf = _ccsrc.build_mutated_tree(root, text, original=_ccsrc.read_unity(CCSRC), entry=CCSRC)
     exe = os.path.join(d, "mut_%s" % tag)
-    with open(mf, "w", encoding="utf-8") as fp:
-        fp.write(text)
-    r = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", "cc"] + HOST_STDCKDINT_INC
+    r = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", root] + HOST_STDCKDINT_INC
                        + ["-o", exe, mf], cwd=R, capture_output=True, text=True, timeout=300)
     return exe if r.returncode == 0 and os.path.exists(exe) else None
 
@@ -204,7 +204,7 @@ def build_mutant(d, text, tag):
 def main():
     cc = build_host_cc()
     d = tempfile.mkdtemp(dir=os.path.join(R, "tmp"))
-    text = open(CCSRC, encoding="utf-8", errors="replace").read()
+    text = _ccsrc.read_unity(CCSRC)
 
     if "--red" not in sys.argv:
         # 1) 21 个嵌套/深层 `_Complex` 形态：解析期显式拒绝（非零、诊断、不产物）

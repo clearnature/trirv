@@ -37,6 +37,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 import float as tf
 from _build_cache import build_host_cc
 
@@ -155,14 +156,11 @@ def red_selfcheck(base):
         check("红 %s：变异真生效" % tag, mutated != base)
         if mutated == base:
             continue
-        shutil.rmtree(work, ignore_errors=True)
-        shutil.copytree(os.path.join(ROOT, "cc"), work)
-        with open(os.path.join(work, "cc.c"), "w", encoding="utf-8") as f:
-            f.write(mutated)
+        entry = _ccsrc.build_mutated_tree(work, mutated, original=base, entry=CC_SRC)
         outbin = os.path.join(work, "cc_red")
-        rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
+        rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", work, "-I",
                              os.path.join(ROOT, "cpp", "c", "port_host"),
-                             "-o", outbin, os.path.join(work, "cc.c")],
+                             "-o", outbin, entry],
                             capture_output=True, text=True)
         if rb.returncode != 0:
             check("红 %s：变异体编译失败亦为红" % tag, True, rb.stderr[-200:])
@@ -178,7 +176,7 @@ def red_selfcheck(base):
 
 
 def main():
-    cc = open(CC_SRC, encoding="utf-8").read()
+    cc = _ccsrc.read_unity(CC_SRC)
     sb = audit(cc)
     check_expected(sb)
     ccbin = build_host_cc()

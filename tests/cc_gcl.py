@@ -130,7 +130,7 @@ def report_of(cc, sp, tp):
 
 def main():
     cc = build_host_cc()
-    cc_text = open(CC_SRC, encoding="utf-8").read()
+    cc_text = _ccsrc.read_unity(CC_SRC)
     fe_text = open(CC_FE, encoding="utf-8").read()
     state_text = open(CC_STATE, encoding="utf-8").read()
     src_text = _ccsrc.read_unity(CC_SRC)
@@ -253,11 +253,15 @@ def main():
         d2 = os.path.join(rd, "red_" + re.sub(r"\W+", "_", tag))
         shutil.rmtree(d2, ignore_errors=True)
         shutil.copytree(os.path.join(ROOT, "cc"), d2)     # unity 构建：整个 cc/ 一起复制
-        relp = {"cc": "cc.c", "state": os.path.join("cg", "be_cg_state.c"),
-                "fe": os.path.join("fe_c", "fe_c.c")}[target]
-        sp2 = os.path.join(d2, relp)
-        with open(sp2, "w") as fp:
-            fp.write(mutated)
+        if target == "cc":
+            _ccsrc.write_mutation(d2, mutated, entry=CC_SRC, original=cc_text)
+            sp2 = os.path.join(d2, "cc.c")
+        else:
+            relp = {"state": os.path.join("cg", "be_cg_state.c"),
+                    "fe": os.path.join("fe_c", "fe_c.c")}[target]
+            sp2 = os.path.join(d2, relp)
+            with open(sp2, "w") as fp:
+                fp.write(mutated)
         entry = os.path.join(d2, "cc.c")
         b2 = os.path.join(d2, "cc")
         rb = subprocess.run(["gcc", "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC

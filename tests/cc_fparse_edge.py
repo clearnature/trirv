@@ -30,6 +30,7 @@ import subprocess
 import sys
 
 import _bootstrap  # noqa: F401（模块路径引导）
+import _ccsrc
 import _tf45_dec as D
 from _build_cache import HOSTCC, build_host_cc, unity_deps
 
@@ -920,9 +921,7 @@ def main():
     only = set(next((a[7:] for a in argv if a.startswith("--only=")), "S,W,E,L").split(","))
     d = os.path.dirname(_bootstrap.scratch("fparse_edge", "placeholder"))     # 进程专属草稿目录
     T = dict(cc_path=CC_SRC, kernel_path=KERNEL, libc_path=LIBC_SRC)
-    cc_text = rd(CC_SRC)
-    if os.path.isfile(CC_LEX_SRC):
-        cc_text += "\n" + rd(CC_LEX_SRC)
+    cc_text = _ccsrc.read_unity(CC_SRC)
     T.update(cc=cc_text, kernel=rd(KERNEL), libc=rd(LIBC_SRC))
     rows = []
 

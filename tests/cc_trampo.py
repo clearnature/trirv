@@ -54,6 +54,7 @@ import subprocess
 import sys
 
 import _bootstrap  # noqa: F401
+import _ccsrc
 
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
@@ -337,11 +338,7 @@ def audit_e2e(cc, d):
 
 
 def read_source():
-    parts = [open(CCSRC, encoding="utf-8", errors="replace").read()]
-    for p in [CC_LEX] + CC_MODS:
-        if os.path.isfile(p):
-            parts.append(open(p, encoding="utf-8", errors="replace").read())
-    return "\n".join(parts)
+    return _ccsrc.read_unity(CCSRC)
 
 
 def mutations(cc, d):

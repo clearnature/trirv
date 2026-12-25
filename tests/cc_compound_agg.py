@@ -21,6 +21,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 from _build_cache import HOSTCC, HOST_STDCKDINT_INC, build_host_cc, unity_deps
 
 ROOT = _bootstrap._R
@@ -87,19 +88,9 @@ def build_mutant(text, scratch):
         return None, "聚合体复合赋值判据锚命中 %d 次" % text.count(ANCHOR)
     mutated = text.replace(ANCHOR, "&&(0)", 1)
     root = os.path.join(scratch, "mut")
-    rel = os.path.relpath(CC_SRC, ROOT).replace(os.sep, "/")
-    files = [(p, os.path.relpath(p, ROOT).replace(os.sep, "/")) for p in unity_deps(CC_SRC)]
-    if any(r.startswith("..") for _, r in files):
-        return None, "unity 闭包不全在仓库内"
-    for src, r in files:
-        dst = os.path.join(root, r)
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        shutil.copyfile(src, dst)
-    mut_src = os.path.join(root, rel)
-    with open(mut_src, "w") as f:
-        f.write(mutated)
+    mut_src = _ccsrc.build_mutated_tree(root, mutated, original=text, entry=CC_SRC)
     exe = os.path.join(root, "cc_cagg_mut")
-    b = subprocess.run([HOSTCC, "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC
+    b = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", root] + HOST_STDCKDINT_INC
                        + ["-o", exe, mut_src], cwd=ROOT, capture_output=True,
                       text=True, timeout=600)
     if b.returncode != 0 or not os.path.exists(exe):
@@ -127,7 +118,7 @@ def main():
         check("P %s" % name, got == want, err or "exit=%r want=%d" % (got, want))
 
     if "--red" in sys.argv:
-        text = open(CC_SRC, encoding="utf-8", errors="replace").read()
+        text = _ccsrc.read_unity(CC_SRC)
         mutant, why = build_mutant(text, scratch)
         check("M1 变异编译器构建成功", mutant is not None, why)
         if mutant:

@@ -23,6 +23,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 from _build_cache import HOSTCC, HOST_STDCKDINT_INC, build_host_cc, unity_deps
 
 ROOT = _bootstrap._R
@@ -107,22 +108,33 @@ def build_mutant(text, scratch):
     start = text.index(ANCHOR)
     end = text.index("\n    }\n", start)
     mutated = text[:start] + "case N_IF: { return type_basic(CX.types,TY_INT); }\n" + text[end + len("\n    }\n"):]
+    # 单轨 HIR：三目节点的类型在 hr_lower 里取 ast_node_ty(n)；同时把该类型退回 int，
+    # 否则 expr_type_calc 的旧分支变异在 HIR 路径上不生效（V3 假绿）。
+    h_old = "m->sub=-1; m->a=c; m->b=t; m->c=e; m->ty=ast_node_ty(n);"
+    h_new = "m->sub=-1; m->a=c; m->b=t; m->c=e; m->ty=type_basic(CX.types,TY_INT);"
+    if mutated.count(h_old) == 1:
+        mutated = mutated.replace(h_old, h_new, 1)
+    t_old = "static Type *ast_node_ty(Node *n){\n    if(!n) return type_basic(CX.types,TY_INT);\n    if(n->k==N_ERR) return kTypeError;\n    return n->ty;\n}"
+    t_new = "static Type *ast_node_ty(Node *n){\n    if(!n) return type_basic(CX.types,TY_INT);\n    if(n->k==N_ERR) return kTypeError;\n    return n->k==N_IF?type_basic(CX.types,TY_INT):n->ty;\n}"
+    if mutated.count(t_old) == 1:
+        mutated = mutated.replace(t_old, t_new, 1)
+    # 单轨 HIR 的三目值发射（V3 走这里）：强制走 else 臂，验证 V3 的值判据不是假绿。
+    v_old = "if(n->op==H_BIN&&n->sub==-1){"
+    v_new = "if(n->op==H_BIN&&n->sub==-1){ return hr_emit_expr(n->c);"
+    if mutated.count(v_old) == 1:
+        mutated = mutated.replace(v_old, v_new, 1)
+    # V3 在当前树走 legacy 回退路径（HIRFN main 0）：再把 eval_r 的 N_IF then 臂改成 els，
+    # 使 V3 的精确 bit 相等判据必红（不是假绿）。
+    e_old = "int a=eval(n->then);"
+    e_new = "int a=eval(n->els);"
+    if mutated.count(e_old) == 1:
+        mutated = mutated.replace(e_old, e_new, 1)
     if mutated == text:
         return None, "变异未改变源码"
     root = os.path.join(scratch, "mut")
-    rel = os.path.relpath(CC_SRC, ROOT).replace(os.sep, "/")
-    files = [(p, os.path.relpath(p, ROOT).replace(os.sep, "/")) for p in unity_deps(CC_SRC)]
-    if any(r.startswith("..") for _, r in files):
-        return None, "unity 闭包不全在仓库内"
-    for src, r in files:
-        dst = os.path.join(root, r)
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        shutil.copyfile(src, dst)
-    mut_src = os.path.join(root, rel)
-    with open(mut_src, "w") as f:
-        f.write(mutated)
+    mut_src = _ccsrc.build_mutated_tree(root, mutated, original=text, entry=CC_SRC)
     exe = os.path.join(root, "cc_condtype_mut")
-    b = subprocess.run([HOSTCC, "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC
+    b = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", root] + HOST_STDCKDINT_INC
                        + ["-o", exe, mut_src], cwd=ROOT, capture_output=True,
                       text=True, timeout=600)
     if b.returncode != 0 or not os.path.exists(exe):
@@ -145,7 +157,7 @@ def main():
         check(name, got == want, err or "exit=%r want=%d" % (got, want))
 
     if "--red" in sys.argv:
-        text = open(CC_SRC, encoding="utf-8", errors="replace").read()
+        text = _ccsrc.read_unity(CC_SRC)
         mutant, why = build_mutant(text, scratch)
         check("R1 变异编译器构建成功", mutant is not None, why)
         if mutant:

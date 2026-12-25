@@ -17,6 +17,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 from _build_cache import build_host_cc
 
 ROOT = _bootstrap._R
@@ -149,7 +150,7 @@ def main():
             bad += 1
             print("FAIL " + tag + (("  " + str(detail)[-320:]) if detail else ""))
 
-    text = open(CCSRC, encoding="utf-8").read() + "\n" + "\n".join(open(x, encoding="utf-8").read() for x in CC_MODS if os.path.isfile(x))
+    text = _ccsrc.read_unity(CCSRC)
     sp = source_problems(text)
     check("S W5.1b-3 结构锚：T1/T2/T3 均在位", not sp, "; ".join(sp))
 
