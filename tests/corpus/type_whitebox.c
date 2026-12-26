@@ -724,9 +724,7 @@ static void t_m1_class(void)
     CK(type_super_count(i) == 0 && type_super_type(NULL, 0) == NULL && type_super_offset(NULL, 0) == 0);
     /* 基类身份按 tag 比：两方都无 tag 视为同一个；一方有一方没有则不同 */
     {
-        TypeField g1[1];
         Type *n1, *n2, *ca, *cb, *cd;
-        g1[0] = fld[0];
         n1 = type_struct(c, NULL, 0, fld, 1, 1);            /* 无 tag 的结构 */
         n2 = type_struct(c, NULL, 0, fld, 1, 1);
         ca = type_struct(c, "CA", 0, fld, 1, 1);
@@ -868,7 +866,9 @@ static void t_arena_ctx(void)
     i = type_basic(c, TY_INT);
     p = type_ptr(c, i, 0);
     s = type_struct_incomplete(c, "S", 0);
-    CK(type_ctx_new(NULL) != c);                      /* 各自独立的上下文 */
+    { TypeCtx *tmp = type_ctx_new(NULL);
+      CK(tmp != c);                                   /* 各自独立的上下文 */
+      type_ctx_free(tmp); }
     type_ctx_free(c);
     /* ---- 绑定模式：节点从调用方的池里取；上下文释放后类型随池存活 ---- */
     arena_init(&pool, 0);

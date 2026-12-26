@@ -1620,7 +1620,7 @@ int main(int argc, char **argv){
     while (n > 0) { n--; } if (n) { n = 0; } else { n = 1; }
     switch (n) { case 0: break; default: break; }
     g(vla, 1); h(vf, argv); r += inline_fn(n);
-    return m[1][0] + p.x + p.y + inner.q + vla[0] + (names[0] != 0) + (ok ? 0 : 1) + (np != 0) + sel - 1;
+    return m[1][0] + p.x + p.y + inner.q + vla[0] + (names[0] != 0) + (ok ? 0 : 1) + (np != 0) + sel + u.i - 1;
 }
 '''
     for src in ("static int g[4];\nint *f(void){ return &g[2]; }\n",
@@ -1870,7 +1870,9 @@ int main(int argc, char **argv){
         exit_code = v.stderr.split("exit=")[-1].split()[0] if "exit=" in v.stderr else None
         check("K trirv_cc：样本在 VM 上运行 exit=0（45-trit 上同样四种判定全对）", exit_code == "0", (v.stdout + v.stderr)[-200:])
     good, diag, _ = strict_compile(ckd_b)
-    check("K 宿主：plain char 作结果类型编不过（红）", not good and "generic association" in diag.lower(), diag.strip()[-300:])
+    check("K 宿主：plain char 作结果类型编不过（红）",
+          not good and ("generic association" in diag.lower() or "any association" in diag.lower()),
+          diag.strip()[-300:])
     okc, both = cc_compile(ckd_b, "cc")
     check("K trirv_cc：plain char 作结果类型编不过（红）", not okc and "no matching association" in both, both[-300:])
     if not os.path.exists(tcc):
@@ -2174,7 +2176,10 @@ int main(int argc, char **argv){
         with open(path, "w") as fp:
             fp.write(src)
         exe = os.path.join(tmp, "ty_anchor%d_host" % i)
-        r = subprocess.run([HOSTCC, "-std=c23", "-w", path, "-o", exe], cwd=ROOT,
+        hflags = ["-std=c23", "-w"]
+        if name == "多维抽象数组类型名（C1）":
+            hflags.append("-Wno-error=incompatible-pointer-types")   # 旧 Clang 宽容的指针转换 fixture
+        r = subprocess.run([HOSTCC] + hflags + [path, "-o", exe], cwd=ROOT,
                            capture_output=True, text=True, timeout=120)
         h = subprocess.run([exe], capture_output=True, text=True, timeout=60) if r.returncode == 0 else None
         want = h.returncode & 0xff if h is not None else None
@@ -2458,4 +2463,3 @@ int main(int argc, char **argv){
 
 if __name__ == "__main__":
     sys.exit(main())
-

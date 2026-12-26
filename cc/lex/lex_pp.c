@@ -773,7 +773,8 @@ static long long pp_eval(const char *expr){
             int paren=0; if(*q=='('){ paren=1; q++; while(*q==' ')q++; }
             const char*s2=q; while(pp_isidc((unsigned char)*q))q++;
             char nm[256]; int len=(int)(q-s2); if(len>255)len=255; memcpy(nm,s2,len); nm[len]=0;
-            while(*q==' ')q++; if(paren&&*q==')')q++;
+            while(*q==' ')q++;
+            if(paren&&*q==')')q++;
             pp_puts(&buf,&n,&cap, pp_find(nm)?"1":"0");
             p=q; continue;
         }
@@ -966,13 +967,15 @@ static void pp_process(char *src, const char *dir, int depth){
                 memcpy(m->vaname,vaname,sizeof(vaname));
                 for(int i=0;i<np;i++) m->params[i]=params[i];
             } else if(!strcmp(d,"undef")&&active){
-                while(*q==' ')q++; int nn=0;
+                while(*q==' ')q++;
+                int nn=0;
                 while(*q&&pp_isidc((unsigned char)*q)&&nn<255) name[nn++]=*q++;
                 name[nn]=0; pp_undef(name);
             } else if(!strcmp(d,"include")&&active){
                 pp_do_include(q,dir,depth);
             } else if(!strcmp(d,"ifdef")||!strcmp(d,"ifndef")){
-                while(*q==' ')q++; int nn=0;
+                while(*q==' ')q++;
+                int nn=0;
                 while(*q&&pp_isidc((unsigned char)*q)&&nn<255) name[nn++]=*q++;
                 name[nn]=0;
                 int cond=pp_find(name)!=NULL;

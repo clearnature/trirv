@@ -891,7 +891,7 @@ static int addr_of(Node*n){
         if(off<0){
             char *sty=bt?type_to_string(bt):NULL; /* TRV-TY-EXEMPT: member-diag 未知成员诊断打印 C4 */
             fprintf(stderr,"UNSUPPORTED: unknown member '%s' (base '%s', base-expr kind=%d name=%s, arrow=%d, fn=%s)\n",
-                    lv->s,sty?sty:"(null)",lv->l?lv->l->k:-1,(lv->l&&lv->l->s)?lv->l->s:"?",lv->arrow,CG.CURFN?CG.CURFN:"?");
+                    lv->s,sty?sty:"(null)",lv->l?(int)lv->l->k:-1,(lv->l&&lv->l->s)?lv->l->s:"?",lv->arrow,CG.CURFN?CG.CURFN:"?");
             free(sty); exit(2);
         }
         if(off) addr_add_off(base,base,off);
@@ -1093,7 +1093,7 @@ static int eval_cast(Node*n,int d0){
     int ck_kind=-1;                           /* N_CAST 的目标语义种类（M3-3b B4-a：收窄判定按它） */
     switch(n->k){
     case N_CAST:
-        { Type*ckt=expr_type_adt(n); ck_kind=ckt?type_kind(ckt):-1; }
+        { Type*ckt=expr_type_adt(n); ck_kind=ckt?(int)type_kind(ckt):-1; }
         /* (type)cast：TriRV 标量全部 45-trit 等宽，cast 是类型标注。
          * 例外是窄化目标 —— musl 常用形态是
          * 指针 cast 与 (unsigned) 取模，指针 cast 无操作；
@@ -1665,7 +1665,7 @@ static int eval_store(Node*n){
             Type*rt=expr_type_adt(n->r);
             int rf=rt?type_is_float_t(rt):0;
             int lf=lvty?type_is_float_t(lvty):0;
-            int rk=n->r?n->r->k:-1;
+            int rk=n->r?(int)n->r->k:-1;
             int rsafe=(rk==N_VAR||rk==N_BIN||rk==N_NUM||rk==N_CALL
                        ||rk==N_DEREF||rk==N_INDEX||rk==N_MEMBER||rk==N_UN||rk==N_CAST);
             if(rf!=lf && lvty && rsafe

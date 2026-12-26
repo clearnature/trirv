@@ -191,7 +191,10 @@ def vm_exit(trv):
 def host_oracle(cc, src, *rest):
     """宿主编译器编译并运行同一份源码（跨单元时 main 源文件在前一个参数里，见调用处），返回进程退出码。"""
     srcs = [src] + list(rest[:-1]); exe = rest[-1]
-    rc, msg = run([cc, "-std=c23", "-w", "-o", exe] + srcs, 120)
+    # 部分正例故意使用旧 Clang 宽容的 数组名 -> 指向数组的指针 初始化（TriRV 同样接受）；
+    # Clang 23 默认 error，这里仅对 fixture oracle 降级（负例仍由宿主拒绝检查保证）。
+    rc, msg = run([cc, "-std=c23", "-w", "-Wno-error=incompatible-pointer-types",
+                   "-o", exe] + srcs, 120)
     if rc != 0:
         return None, msg.strip()[-160:]
     r = subprocess.run([exe], cwd=ROOT, capture_output=True, text=True, timeout=60)

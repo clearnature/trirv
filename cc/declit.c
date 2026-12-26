@@ -177,7 +177,8 @@ static int trv_dl_errbig(TrvDlBig *dst,const TrvDlBig *a){
         }
     }
     if(carry&&a->n>=TRV_DL_RELBITS/32){       /* 末位进位是乘积的第 a->n 个 limb，够到商才留 */
-        if(j>=dst->cap) return -1; dst->w[j++]=(trv_dl_limb)carry;
+        if(j>=dst->cap) return -1;
+        dst->w[j++]=(trv_dl_limb)carry;
     }
     dst->n=j;
     for(i=0;i<dst->n;i++){                      /* +1：上界严格大于 err×M/2^96 */
@@ -555,7 +556,8 @@ static int trv_dl_compute(const TrvDlScan *st,const char *s,int len,TrvDlWork *w
         c=trv_dl_wcmp(num,r);
         if(c==2) return TRV_DL_ERR_UNC;
         if(c<0) break;
-        if(trv_dl_mul_pow3(den,1)) return TRV_DL_ERR_CAP; x--;
+        if(trv_dl_mul_pow3(den,1)) return TRV_DL_ERR_CAP;
+        x--;
     }
     for(guard=0;;guard++){                                                  /* num < den×3^33 → num×3 */
         if(guard>=TRV_DL_LOOPMAX) return TRV_DL_ERR_LOOP;
@@ -563,7 +565,8 @@ static int trv_dl_compute(const TrvDlScan *st,const char *s,int len,TrvDlWork *w
         c=trv_dl_wcmp(num,r);
         if(c==2) return TRV_DL_ERR_UNC;
         if(c>=0) break;
-        if(trv_dl_mul_pow3(num,1)) return TRV_DL_ERR_CAP; x++;
+        if(trv_dl_mul_pow3(num,1)) return TRV_DL_ERR_CAP;
+        x++;
     }
     /* 窗口路径的尺度对齐：Δ = sh(num) − sh(den)。num 丢掉的 limb 多，尺度粗；给它低位补 Δ 个零 limb
      * 换到 den 的尺度（只搬下界，误差界各按自己的尺度用）。真值之比 ∈ [3^33, 3^34) 给出位数差

@@ -37,7 +37,8 @@ static int parse_mov(const char*line,int*rd,int*rs){
         const char*q=line; while(*q&&*q!=',')q++;
         int L=q-line; if(L>=32)L=31; memcpy(dst[k],line,L); dst[k][L]=0; k++;
         char*t=dst[k-1]; while(*t==' '||*t=='\t')t++; memmove(dst[k-1],t,strlen(t)+1);
-        if(!*q)break; line=q+1;
+        if(!*q)break;
+        line=q+1;
     }
     if(k<3) return 0;
     if(strcmp(c,"0")&&strcmp(c,"zero")) return 0;
@@ -67,7 +68,9 @@ static void peephole(void){
         char op[32]; sscanf(s,"%31s",op);
         if(!strcmp(op,"JAL")||!strcmp(op,"JALR")||!strcmp(op,"BEQ")||!strcmp(op,"BNE")||
            !strcmp(op,"ECALL")||!strcmp(op,"BLT")||!strcmp(op,"BGE")){
-            for(int k=0;k<32;k++)canon[k]=-1; NEW[NNEW++]=strdup(line); continue;
+            for(int k=0;k<32;k++)canon[k]=-1;
+            NEW[NNEW++]=strdup(line);
+            continue;
         }
         int rd,rs;
         if(parse_mov(line,&rd,&rs)){

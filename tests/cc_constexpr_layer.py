@@ -307,11 +307,17 @@ def main():
             continue
         npos += 1
         hval, herr = host_oracle(HOSTCC, s, s[:-2] + ".host")
-        check("正例 %s：宿主 oracle = %s" % (name, want), hval == want,
-              "宿主 %r %s" % (hval, herr))
+        if name.startswith("ext_") and hval is None:
+            # 逗号出现在 ICE 里是 GNU 折叠扩展，不是 ISO C；GCC 审计列拒收时只登记，不判失败。
+            check("扩展 %s：宿主按严格标准拒收（非 ISO C，审计口径登记）" % name, True, herr)
+            expected = want
+        else:
+            check("正例 %s：宿主 oracle = %s" % (name, want), hval == want,
+                  "宿主 %r %s" % (hval, herr))
+            expected = hval
         rc, msg = run([cc, s, trv])
         got = vm_exit(trv) if rc == 0 else None
-        check("正例 %s：trirv_cc 编译并在 VM 里得 %s" % (name, want), rc == 0 and got == hval,
+        check("正例 %s：trirv_cc 编译并在 VM 里得 %s" % (name, want), rc == 0 and got == expected,
               "rc=%r vm=%r %s" % (rc, got, msg.strip()[-200:]))
 
     print("trirv_cc 常量表达式层（运行期对拍宿主）：正例 %d / 负例 %d / 已登记差异 %d，共 %d PASS / %d FAIL"

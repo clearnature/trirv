@@ -189,7 +189,8 @@ static uint32_t asm_line(const char*line,int idx){
             { size_t rl=strlen(repl); if(w+rl>cap) rl=cap-w;
               memcpy(fixed+w,repl,rl); w+=rl; }
             { const char*tail=amp+1+strlen(sym); size_t tl=strlen(tail);
-              if(w+tl>cap) tl=cap-w; memcpy(fixed+w,tail,tl); w+=tl; }
+              if(w+tl>cap) tl=cap-w;
+              memcpy(fixed+w,tail,tl); w+=tl; }
             fixed[w]=0;
             line=fixed;                          /* 后续切分用替换后的行 */
         }
@@ -346,7 +347,10 @@ static uint32_t asm_line(const char*line,int idx){
             /* imm(rs1) */
             char*par=strchr(ops[1],'('); long imm=0; int rs1=0; int rpar=0;
             if(par){ char*rp=strchr(par+1,')'); *par=0; imm=atol(ops[1]);
-                     if(rp)*rp=0; rs1=reg_ck(par+1,op); if(rp)*rp=')'; *par='('; rpar=1; }
+                     if(rp)*rp=0;
+                     rs1=reg_ck(par+1,op);
+                     if(rp)*rp=')';
+                     *par='('; rpar=1; }
             if(rd<0 || (rpar && rs1<0)) return 0;
             /* T10d/TC v2：LW r, off(s0)（帧相对）→ C-LWs。偏移门 ±1093 与
                全宽 imm7ok 一致：两宽度 imm 语义同为 7-trit 3 补码（VM
@@ -373,7 +377,10 @@ static uint32_t asm_line(const char*line,int idx){
             int rs2=reg_ck(ops[0],op);
             char*par=strchr(ops[1],'('); long imm=0; int rs1=0; int rpar=0;
             if(par){ char*rp=strchr(par+1,')'); *par=0; imm=atol(ops[1]);
-                     if(rp)*rp=0; rs1=reg_ck(par+1,op); if(rp)*rp=')'; *par='('; rpar=1; }
+                     if(rp)*rp=0;
+                     rs1=reg_ck(par+1,op);
+                     if(rp)*rp=')';
+                     *par='('; rpar=1; }
             if(rs2<0 || (rpar && rs1<0)) return 0;
             /* TC v2：SW r, off(s0)（帧相对）→ C-SWs */
             if(tc_compact() && !strcmp(op,"SW") && rs1==TC_FP && tc_reg(rs2)>=0

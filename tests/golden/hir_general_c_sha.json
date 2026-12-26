@@ -37,7 +37,7 @@
 "S:cc/declit.c": {
 "out": "c3d6dbfd778c1f5ed792c4248a6114c954a253db731dd9d892747ebb1402b0e0",
 "rc": 0,
-"src": "b83210cad8a01949"
+"src": "4db612e17d083d91"
 },
 "S:cc/guest_mem.c": {
 "out": "ab6595b8ce07dd02d37320c60102a6bcd96970bc315039782d26af8ed5fbe3f4",
@@ -105,9 +105,9 @@
 "src": "789e5ce6b21600c1"
 },
 "S:cpp/c/cpp_lexer.c": {
-"out": "436c756abba1e02a259f3a09b4505947def2b88897d980ddf0105dd3026e0f00",
+"out": "a617bec91b934c964dcd2c474c43156963107e010dae3a0506f882dbb9f5c139",
 "rc": 0,
-"src": "ad850e4f9aff0ebb"
+"src": "b18da283bc6fc9e8"
 },
 "S:cpp/c/cpp_mangle.c": {
 "out": "4809b0814b4e6be1300c2a8f7aba72a1a62fd26b0a913f970919fccb382726ca",
@@ -470,9 +470,9 @@
 "src": "cd5c814a4f1ba84c"
 },
 "S:tests/corpus/type_whitebox.c": {
-"out": "b2d551189cb66f2ff26deb8a39e523e4bd01d2116ffd95db50b38c6060b8a62f",
+"out": "d87690310ca69e3f14cf820ac0f3bc4685c257fda72680ffb4d80fbdf4e7c987",
 "rc": 0,
-"src": "278b4cac2548fa7e"
+"src": "56704cfc923fcf0f"
 },
 "S:tests/matrix/abi_callconv.c": {
 "out": "bd3e3b7c181977192720d79aa4a3754db6c0d4156fee46e35691d39f0ef82009",

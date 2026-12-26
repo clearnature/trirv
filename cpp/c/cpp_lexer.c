@@ -120,7 +120,7 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
             }
             if (n == cap) { cap *= 2; toks = realloc(toks, sizeof(Tok) * (size_t)cap); }
             snprintf(msg, sizeof msg, "%d", val);
-            toks[n].kind = "CHAR"; toks[n].val = strdup(msg);
+            toks[n].kind = "CHAR"; toks[n].val = substr_dup(msg, 0, (int)strlen(msg));
             toks[n].line = line; toks[n].col = tcol; n++;
             i = j + 1;
             continue;
@@ -150,7 +150,7 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
             if (pm != NULL) {
                 int pl = (int)strlen(pm);
                 if (n == cap) { cap *= 2; toks = realloc(toks, sizeof(Tok) * (size_t)cap); }
-                toks[n].kind = "PUNCT"; toks[n].val = strdup(pm);
+                toks[n].kind = "PUNCT"; toks[n].val = substr_dup(pm, 0, (int)strlen(pm));
                 toks[n].line = line; toks[n].col = tcol; n++;
                 i += pl;
                 continue;
@@ -168,7 +168,7 @@ Tok *cpp_lex(const char *src, int srclen, int *n_out) {
     }
     if (n == cap) { cap++; toks = realloc(toks, sizeof(Tok) * (size_t)cap); }
     int ecol = i - line_start + 1;
-    toks[n].kind = "EOF"; toks[n].val = strdup(""); toks[n].line = line; toks[n].col = ecol; n++;
+    toks[n].kind = "EOF"; toks[n].val = substr_dup("", 0, 0); toks[n].line = line; toks[n].col = ecol; n++;
     *n_out = n;
     return toks;
 }

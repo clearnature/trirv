@@ -58,7 +58,8 @@ static int sym_emit_seg(uint32_t*prog,int idx,int rd,long long n){
     long long h=n/2187, lo=n%2187; const long long HALF7=(2187-1)/2;
     if(lo>HALF7){ lo-=2187; h++; }
     if(h==0){ if(prog) prog[idx]=encI(O_OPIMM,(int)lo,0,0,rd); return idx+1; }
-    if(prog) prog[idx]=encU(O_LUI,(int)h,rd); idx++;              /* LUI rd, h */
+    if(prog) prog[idx]=encU(O_LUI,(int)h,rd);                      /* LUI rd, h */
+    idx++;
     if(lo){ if(prog) prog[idx]=encI(O_OPIMM,(int)lo,rd,0,rd); idx++; }  /* ADDI rd, rd, lo */
     return idx;
 }
@@ -69,9 +70,11 @@ static int sym_emit(uint32_t*prog,int idx,int rd,long long v){
     while(m){ long long seg=m%B; m/=B; if(seg>HALFB){seg-=B;m++;} segs[ns++]=seg; }
     idx=sym_emit_seg(prog,idx,rd,segs[ns-1]);
     for(int i=ns-2;i>=0;i--){
-        if(prog) prog[idx]=encI(O_OPIMM,20,rd,4,rd); idx++;       /* SLLI rd, rd, 20 */
+        if(prog) prog[idx]=encI(O_OPIMM,20,rd,4,rd);              /* SLLI rd, rd, 20 */
+        idx++;
         idx=sym_emit_seg(prog,idx,SCRATCH,segs[i]);
-        if(prog) prog[idx]=encR(O_OP,0,SCRATCH,rd,0,rd); idx++;   /* ADD rd, rd, tp */
+        if(prog) prog[idx]=encR(O_OP,0,SCRATCH,rd,0,rd);          /* ADD rd, rd, tp */
+        idx++;
     }
     return idx;
 }
@@ -128,7 +131,7 @@ static int sym_parse_lbl(const char*line,char*sym,int symcap,long long*val,int*r
  *   带标签的行  → 先记标签（add=1 时；判定轮的标签已由计数轮登记，不重复），冒号后的指令占 1 槽
  *   &符号 行    → 解析得展开条数；未命中（首轮前向引用）按保守上界 7 槽
  *   普通指令行  → -1，由调用方编码并按弛豫标记占槽 */
-static int asm_txt_count(const char*s,int idx,int add){
+static int asm_txt_count(char*s,int idx,int add){
     if(*s&&strchr(s,':')){ char*colon=strchr(s,':'); *colon=0; if(add) add_label(s,idx); *colon=':';
         char*t=colon+1; while(*t==' ')t++; return *t?1:0; }
     else if(*s&&strchr(s,'&')){

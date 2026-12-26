@@ -120,7 +120,8 @@ static int trv_bn_bitlen(const TriBn *a){
     top=a->w[a->n-1]; while(top){b++;top/=2;} return (a->n-1)*32+b;
 }
 static int trv_bn_bit(const TriBn *a,int i){
-    if(i<0||i/32>=a->n) return 0; return (int)((a->w[i/32]/trv_pow2u(i%32))%2);
+    if(i<0||i/32>=a->n) return 0;
+    return (int)((a->w[i/32]/trv_pow2u(i%32))%2);
 }
 /* 正 N/D 四舍五入（半上），商预期 ≤ 3^34，返回 uint64。 */
 static uint64_t trv_bn_div_round(const TriBn *N,const TriBn *D){
@@ -217,7 +218,7 @@ static int tf45_selftest(void){
         if(got!=want){
             fprintf(stderr,"TF45ENC %s: got 0x%llx%016llx want 0x%llx%016llx\n",C[k].nm,
                     (unsigned long long)(got/trv_pow2w(64)),(unsigned long long)got,
-                    C[k].hi,(unsigned long long)C[k].lo);
+                    (unsigned long long)C[k].hi,(unsigned long long)C[k].lo);
             bad++;
         }
     }
@@ -815,4 +816,3 @@ static int fval_selftest(void){
     fprintf(stderr,"FVAL_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
     return bad;
 }
-

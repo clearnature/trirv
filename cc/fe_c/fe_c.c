@@ -302,7 +302,8 @@ static void skip_attr(void){
                     cx_errorf("L%d: fatal error: __attribute__((packed)) is not supported"
                             " on TriRV (struct members are 9-tryte slots)\n",cur_line());
                 }
-                if(atk(TK_EOF)) break; take(); }while(d>0); }
+                if(atk(TK_EOF)) break;
+                take(); }while(d>0); }
     }
 }
 /* 限定符：const 解析后丢弃（无写保护检查）；volatile 记入 LAST_TYPE_VOLATILE，
@@ -2467,7 +2468,8 @@ next_declarator:                    /* DEF-DECL-MIX-01：混写的函数声明�
         if(at("(")){                       /* 块内函数原型：extern T f(...); */
             int dp=0;
             do{ if(at("("))dp++; else if(at(")"))dp--;
-                else if(atk(TK_EOF)) break; take(); }while(dp>0);
+                else if(atk(TK_EOF)) break;
+                take(); }while(dp>0);
             /* DEF-DECL-MIX-01：同一声明里混写的函数声明符（int *p, f(void);）。
                块内原型不登记（与既有单条块内原型同口径——调用按名字直发），**不降级成错误**；
                已解析的对象声明符必须保留：此前这里无条 return，把它们静默丢掉了
@@ -3988,6 +3990,7 @@ static int fn_link_static(const char *name,int fn_static){
 static Global* global_find(const char*name);
 
 static const int GBASE = 200;            /* 全局区起始 tryte 地址（避开零页与低地址暂存） */
+_Static_assert(sizeof(GBASE) == sizeof(int), "GBASE");
 static int typeof_align_ok(const char*name){
     if(!name) return 1;
     for(int i=0;i<SYM.NALGN;i++) if(!strcmp(SYM.ALGN+(size_t)i*64,name)) return 0;
@@ -4231,6 +4234,7 @@ static int s_static(Node*n,SVal*out){
         }
         s_fail(n,"读取了非常量对象的值");
     }
+    /* fall through */
     case N_ADDR: return s_addrn(n->e,out);
     case N_INDEX: case N_MEMBER: case N_DEREF: {
         Type *t=expr_type_adt(n);

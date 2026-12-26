@@ -77,7 +77,8 @@ static void win_chain(char *args){
 static void wcmp_cmd(char *args){
     static const char *sep=" \t\n";
     char *t=strtok(args,sep); TrvDlBig a,b,ma,mb; trv_dl_limb wm[2][TRV_DL_WIN+3];
-    if(!t) return; a=num(t,0);
+    if(!t) return;
+    a=num(t,0);
     t=strtok(NULL,sep); if(!t) return; a.sh=atoi(t);
     t=strtok(NULL,sep); if(!t) return; a.err=strtoull(t,NULL,10);
     t=strtok(NULL,sep); if(!t) return; b=num(t,1);

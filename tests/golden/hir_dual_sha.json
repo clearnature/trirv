@@ -1912,7 +1912,7 @@
 "S:tests/corpus/declit_whitebox.c": {
 "out": "",
 "rc": 2,
-"src": "25d805327667f084"
+"src": "18a4f57246014eaa"
 },
 "S:tests/corpus/guest_float_consts.c": {
 "out": "2251dae0809b7aaa967286a895967d39695bbc79af51b510bb430c4fa558c3bb",
@@ -1925,8 +1925,8 @@
 "src": "cfba364f72089ae9"
 },
 "S:tests/corpus/type_whitebox.c": {
-"out": "b2d551189cb66f2ff26deb8a39e523e4bd01d2116ffd95db50b38c6060b8a62f",
+"out": "d87690310ca69e3f14cf820ac0f3bc4685c257fda72680ffb4d80fbdf4e7c987",
 "rc": 0,
-"src": "278b4cac2548fa7e"
+"src": "56704cfc923fcf0f"
 }
 }

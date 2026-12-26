@@ -231,8 +231,10 @@ static char*tvo_static_rename(char *line){
     if(!LINK.NTVO_ST) return line;
     size_t cap=strlen(line); int hit=0; size_t i,j;
     for(i=0;line[i];){
-        if(isalnum((unsigned char)line[i])||line[i]=='_'){ j=i; while(isalnum((unsigned char)line[j])||line[j]=='_') j++;
-            if(tvo_static_idx(line+i,j-i)>=0) hit++; i=j; } else i++;
+        if(isalnum((unsigned char)line[i])||line[i]=='_'){ j=i;
+            while(isalnum((unsigned char)line[j])||line[j]=='_') j++;
+            if(tvo_static_idx(line+i,j-i)>=0) hit++;
+            i=j; } else i++;
     }
     if(!hit) return line;
     cap+=32*(size_t)hit+1;
