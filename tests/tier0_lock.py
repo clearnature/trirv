@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Tier 0 成员表契约锁（L1a-2）。
+
+锁定 `run_all_tests.py` 的 `TIER0_SCRIPTS` 与 `SUITES` 的关系：
+  - 每个成员已注册、`slow=False`、脚本存在、无重复；
+  - `--tier 0` 的实际过滤结果覆盖全部成员。
+
+`--red` 对成员表做变异，验证上述契约能抓回退（未注册、slow、漏注册、重复）。
+本锁不运行 14 个 Tier 0 成员；成员本身的回归由 `--tier 0` 运行器负责。
+"""
+import sys
+
+import run_all_tests as rt
+
+
+def main():
+    if "--red" in sys.argv:
+        base_suites = list(rt.SUITES)
+        base_tier0 = list(rt.TIER0_SCRIPTS)
+        first = base_tier0[0]
+        cases = [
+            ("未注册成员", base_tier0 + ["__tier0_missing__.py"], base_suites,
+             "未注册成员 __tier0_missing__.py"),
+            ("slow 成员", base_tier0,
+             [tuple([s[0], s[1], True if s[0] == first else s[2], s[3]]) for s in base_suites],
+             "slow 成员 %s" % first),
+            ("漏注册成员", base_tier0,
+             [s for s in base_suites if s[0] != first],
+             "未注册成员 %s" % first),
+            ("重复成员", base_tier0 + [first], base_suites,
+             "重复成员 %s" % first),
+        ]
+        good = not rt.tier0_problems(base_tier0, base_suites)
+        ok = good
+        print("%-4s %-24s %s" % ("PASS" if good else "FAIL", "基线契约", "当前成员表" if good else "基线本身已坏"))
+        for tag, t0, suites, needle in cases:
+            probs = rt.tier0_problems(t0, suites)
+            caught = any(needle in p for p in probs)
+            ok = ok and caught
+            print("%-4s %-24s %s" % ("PASS" if caught else "FAIL", tag,
+                                      probs[0] if probs else "未命中 %s" % needle))
+        print("TIER0_LOCK --red %s: 基线=%s，变异 %d/%d" %
+              ("OK" if ok else "FAIL", "全绿" if good else "红",
+               sum(1 for _ in cases), len(cases)))
+        return 0 if ok else 1
+
+    probs = rt.tier0_problems()
+    selected = {s[0] for s in rt.SUITES if s[1] is not None and s[0] in set(rt.TIER0_SCRIPTS)}
+    checks = [
+        ("成员表契约", not probs, "; ".join(probs) if probs else "成员已注册/slow=False/脚本存在/无重复"),
+        ("--tier 0 覆盖", selected == set(rt.TIER0_SCRIPTS),
+         "选中 %d / 表 %d" % (len(selected), len(set(rt.TIER0_SCRIPTS)))),
+        ("成员数 14", len(rt.TIER0_SCRIPTS) == 14, "当前 %d" % len(rt.TIER0_SCRIPTS)),
+    ]
+    ok = all(c for _, c, _ in checks)
+    for name, good, detail in checks:
+        print("%-4s %-24s %s" % ("PASS" if good else "FAIL", name, detail))
+    print("TIER0_LOCK %s: %d PASS / %d FAIL" %
+          ("OK" if ok else "FAIL", sum(1 for _, c, _ in checks if c),
+           sum(1 for _, c, _ in checks if not c)))
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

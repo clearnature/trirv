@@ -240,6 +240,7 @@ SUITES = [
     ("cc_float_arith.py", "B3-4/U2 同类型浮点算术发射笔（eval_bin按expr_type分派FADD/FSUB/FMUL/FDIV、facq取freg虚拟号64..95、FSW/FLW搬运raw↔freg、freg号>=64不进整数TPOOL、比较/真值/整浮转换仍拒属U3/U4、TF45精确raw逐位对拍；--red 变异真生效）", False, None),
     ("safety_rails.py", "ADR-57 防御性编码物理约束门禁（把MISRA C:2025/CERT C/NASA JPL规则焊成机检：R-1禁setjmp/longjmp零容忍、R-2 goto目标标签棘轮≤5、R-3 CERT MEM01-C free后同一语句不得再用指针零容忍、R-4构建告警棘轮≤2；R-6/R-7因纯文本正则假红列为待工具标定不造假门禁；--red 变异真生效）", False, None),
     ("gate_impact.py", "ADR-58 门禁改动面精准映射判据（只认『变更=tests/下单个非共享脚本』→--only 单套件；源码/type.c 因 unity 单 TU 一律回退不细分、共享 _*.py/run_all_tests.py/多脚本/子目录均回退；--red 变异真生效）", False, None),
+    ("tier0_lock.py", "Tier 0 成员表契约锁（成员已注册/slow=False/脚本存在/--tier 0 选择覆盖；--red 变异未注册、slow、漏注册、重复）", False, None),
     ("cc_float_convert.py", "B3-4/U3 混合类型与 FCVT 转换笔（f2i走FCVT.W.T funct8向零截断、i2f走FCVT.F funct7整数位精确、混合 a+0.5 整数侧FCVT.F后FADD、fsem放行转换但比较/真值仍拦属U4、帧槽walker专判据float_conv_slot_seen、freg不进TPOOL；Fraction TF45精确oracle；--red 变异真生效）", False, None),
     ("cc_f2i_contract.py", "B4-0 赋值语句整浮转换契约笔（bug A fsem N_ASSIGN 目标节点 f?n->r:n->l 修正——原 f?n->l:n->r 在 f=0 误报 double->double；bug B eval_store 变量快路径类型不匹配跳过+通用路径与 N_NUM 快路径接 emit_fcvt_raw(i=a f2i / a=i / a='c' i2f)+farith_slot_walk N_ASSIGN 预留搬运槽；验真修正 f2i 本身正确、208 是一元负污染属B4-c；printf stdout 逐值对拍10例含减法构造负值；float_guard 负例9条据实证转出；--red 三变异真生效）", False, None),
     ("cc_fcmp_emit.py", "B4-a F 比较发射笔（emit_fcmp_v 值域包装：op白名单 FEQ/FLT/FLE op21 f2=1、rd整数0..31、fs经trv_fidx；eval_bin 值上下文比较接生产——订正前置方案 <=/>= 交换方向、<和<=不交换 >和>=交换、!= FEQ+SLTIU；fsem 比较放行落整数 return0、walker 预留搬运槽；验真订正 emit_frr 硬编码op19不可复用；printf stdout 26例对抗值对拍含负值减法/异指数1e-10/不对称方向/mixed，oracle 用 float.f_cmp 非double；float_convert/float_guard 比较负例据实证转出、fval_domain 固化表11→14条 selftest43→55；--red 六变异真生效）", False, None),
@@ -506,9 +507,43 @@ TIER0_SCRIPTS = (
     "emitf_text_lock.py",
     "hir_pass_gate_lock.py",
 )
-_missing_t0 = set(TIER0_SCRIPTS) - {s[0] for s in SUITES if s[1] is not None}
-if _missing_t0:
-    raise RuntimeError("TIER0_SCRIPTS 含未注册套件: %s" % sorted(_missing_t0))
+
+
+def tier0_problems(tier0=None, suites=None):
+    """Tier 0 成员表契约：已注册、slow=False、脚本存在、--tier 0 选择覆盖且不重复。"""
+    tier0 = TIER0_SCRIPTS if tier0 is None else tier0
+    suites = SUITES if suites is None else suites
+    probs = []
+    seen = set()
+    by_script = {}
+    for script, name, slow, gap in suites:
+        if name is None:
+            continue
+        by_script.setdefault(script, []).append((name, slow, gap))
+    for s in tier0:
+        if s in seen:
+            probs.append("重复成员 %s" % s)
+        seen.add(s)
+        rows = by_script.get(s)
+        if not rows:
+            probs.append("未注册成员 %s" % s)
+            continue
+        if len(rows) > 1:
+            probs.append("成员重复注册 %s" % s)
+        if rows[0][1]:
+            probs.append("slow 成员 %s" % s)
+        if not os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), s)):
+            probs.append("脚本不存在 %s" % s)
+    selected = {script for script, name, slow, gap in suites
+                if name is not None and script in seen}
+    for s in sorted(seen - selected):
+        probs.append("--tier 0 未选中成员 %s" % s)
+    return probs
+
+
+_tier0_probs = tier0_problems(TIER0_SCRIPTS, SUITES)
+if _tier0_probs:
+    raise RuntimeError("TIER0_SCRIPTS 契约失败: %s" % "; ".join(_tier0_probs))
 
 FAIL_PAT = re.compile(r"(\[FAIL\]|^\s*FAIL\b|Traceback)"
                       r"|AddressSanitizer|UndefinedBehaviorSanitizer|LeakSanitizer"
