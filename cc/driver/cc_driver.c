@@ -111,6 +111,126 @@ extern Arena PA_WRITE;
 #define TRI_STACK_BASE 262144
 #endif
 #endif
+/* TRVO 导出模式：输出文件以 .trvo 结尾时写中间格式（可再链接）。
+ * 文本行式：FUNC/PARAM/LINE/GLOB/STR/LBLBASE/END。
+ * 2026-12-27 从 main 抽出：TRVO 导出含边界索引预扫（ASan 提速批），
+ * 独立成函数使 main 回到 500 行硬上限内；行为不变。 */
+static int trvo_export(const char*path){
+        FILE*out=fopen(path,"wb"); if(!out){perror("out");return 1;}
+        fprintf(out,"TRVO 1\n");
+        fprintf(out,"LBLBASE %d\n",CG.LBL);          /* 标签计数续接用 */
+        for(int i=0;i<SYM.NGLOB;i++){
+            /* 类型字段带长度前缀：类型名可含空白（long long[8] / struct P），按空白分词会把
+               "long long[8]" 截成 "long"——导入端把后半截当 hex 解码、尺寸按 9 算，与后续
+               全局重叠（2026-12-05 实测）。格式：GLOB <name> <tylen> <ty> <size> <align> <hex>：
+               尺寸与 _Alignas 原始值随记录走，导入端不再按类型串重推（struct 在导入单元
+               未必可见）。 */
+            fprintf(out,"%s %s %d %s %d %d ",SYM.GLOBS[i].weak?"GLOBW":"GLOB",SYM.GLOBS[i].name,
+                    (int)strlen(SYM.GLOBS[i].ty),SYM.GLOBS[i].ty,SYM.GLOBS[i].size,SYM.GLOBS[i].align);
+            /* 初值字节 hex（gen_glob_data 后 data 有效；坑实录：曾不导初值——
+               导入端 global_add(init=NULL) 全零，strtod_tri 的 SD_P34=3^34
+               等常量全丢 → raw=0。真实管线此前全走源码拼接未触发。） */
+            if(SYM.GLOBS[i].data)
+                for(int b=0;b<SYM.GLOBS[i].size;b++)
+                    fprintf(out,"%02x",SYM.GLOBS[i].data[b]);
+            fprintf(out,"\n");
+            /* 地址初值重定位：RELOC <off> <sym> <addend>。字符串目标写成本文件的 STR 序号
+               （= STRSEG 下标：下面的 STR 记录就是整份 STRSEG）。 */
+            for(int r=0;r<SYM.NRELOC;r++) if(SYM.RELOC[r].gname&&!strcmp(SYM.RELOC[r].gname,SYM.GLOBS[i].name)){
+                char rsym[160];
+                if(SYM.RELOC[r].stridx>=0) snprintf(rsym,sizeof rsym,"__str_%d",SYM.RELOC[r].stridx);
+                else snprintf(rsym,sizeof rsym,"%s",SYM.RELOC[r].gsym?SYM.RELOC[r].gsym:"?");
+                fprintf(out,"RELOC %d %s %d\n",SYM.RELOC[r].off,rsym,(int)SYM.RELOC[r].addend);
+            }
+        }
+        for(int i=0;i<CG.NSTR;i++){
+            fprintf(out,"STR %d ",CG.STRLEN[i]);
+            for(int k=0;k<CG.STRLEN[i];k++) fprintf(out,"%02x",(unsigned char)CG.STRSEG[i][k]);
+            fprintf(out,"\n");
+        }
+        for(int i=0;i<LINK.NALIAS;i++)
+            fprintf(out,"ALIAS %s %s\n",LINK.ALIAS_NAMES[i],LINK.ALIAS_REAL[i]);
+        /* TRVO 导出边界索引（2026-12-27，ASan 提速批）：原实现每个函数都从 k=0
+         * 重扫全部记录，且每条标签记录都对 SYM.NFN 线性查名——O(F*R + F*L*F)，
+         * self 实测 1.17 亿次 rec_text / 98 亿次 strcmp（host 78.6s，ASan/UBSan
+         * 编译器下放大到 ~258s，是 gate_fast 默认 304s 的主下界）。这里单遍预扫
+         * 记录流，只对【函数名】标签建 [start,end) 边界表（函数名哈希查重），
+         * 再按 FNS 序输出各自函数体；FUNC/PARAM/LINE/ENDFUNC 输出与原实现
+         * 逐字节等价（scratch 实测 self .trvo sha256 a77de651… 不变）。
+         * 仅 .trvo 路径执行；.trv/L3/自举堆路径不进本块，堆峰值不受影响。 */
+        int *bpos=0,*bhit=0,*fstart=0,*fend=0,*htab=0;
+        int nb=0,hcap=SYM.NFN*2+1;
+        char lbuf[2048];                 /* 记录原文缓冲（预扫与函数体输出共用） */
+        char tmp[128];                   /* 顶层标签名提取缓冲（预扫专用） */
+        if(CG.NREC>0&&SYM.NFN>0){
+            bpos=malloc(sizeof(int)*(size_t)CG.NREC);
+            bhit=malloc(sizeof(int)*(size_t)CG.NREC);
+            fstart=malloc(sizeof(int)*(size_t)SYM.NFN);
+            fend=malloc(sizeof(int)*(size_t)SYM.NFN);
+            htab=malloc(sizeof(int)*(size_t)hcap);
+            if(!bpos||!bhit||!fstart||!fend||!htab){
+                fprintf(stderr,"trirv_cc: out of memory（TRVO 导出边界索引）\n");
+                return 125;
+            }
+            for(int i=0;i<SYM.NFN;i++){ fstart[i]=-1; fend[i]=-1; htab[i]=0; }
+            for(int i=SYM.NFN;i<hcap;i++) htab[i]=0;
+            for(int q=SYM.NFN-1;q>=0;q--){
+                const char*s=symfn_name(q);
+                unsigned h=5381u;
+                for(;*s;s++) h=h*33u+(unsigned char)*s;
+                unsigned k=h%(unsigned)hcap;
+                while(htab[k]) k=(k+1u)%(unsigned)hcap;
+                htab[k]=q+1;
+            }
+            for(int k=0;k<CG.NREC;k++){
+                rec_text(rec_getv(k),lbuf,sizeof lbuf);
+                size_t len=strlen(lbuf);
+                if(!(len>0&&lbuf[len-1]==':')) continue;
+                snprintf(tmp,sizeof tmp,"%.*s",(int)(len-1),lbuf);
+                unsigned h=5381u;
+                for(const char*p=tmp;*p;p++) h=h*33u+(unsigned char)*p;
+                unsigned slot=h%(unsigned)hcap;
+                int hit=-1;
+                while(htab[slot]){
+                    int q=htab[slot]-1;
+                    if(!strcmp(symfn_name(q),tmp)){ hit=q; break; }
+                    slot=(slot+1u)%(unsigned)hcap;
+                }
+                if(hit>=0){ bpos[nb]=k; bhit[nb]=hit; nb++; }
+            }
+            for(int b=0;b<nb;b++){
+                int q=bhit[b];
+                if(fstart[q]<0) fstart[q]=bpos[b];
+                fend[q]=(b+1<nb)?bpos[b+1]:CG.NREC;
+            }
+        }
+        for(int i=0;i<SYM.NFN;i++){
+            /* A5a 闭包转发导出（2026-11-22）：导入函数（fbody==NULL）连同
+             * 本单元函数一并导出——.trvo 链可传递，下游一次 -l 拿到完整闭包。
+             * 若下游同时 -l 上游原件 → duplicate function 诚实报错（安全网）。
+             * TRV_NO_FORWARD=1 恢复旧行为（平铺半闭包）。 */
+            if(!symfn_has_fbody(i) && getenv("TRV_NO_FORWARD")) continue;
+            fprintf(out,"FUNC %s %d%s%s\n",symfn_name(i),symfn_nparams(i),symfn_variadic(i)?" v":"",
+                    symfn_is_static(i)?" static":"");   /* static 函数：导入端改名，不进全局命名空间 */
+            for(int p=0;p<symfn_nparams(i);p++)
+                fprintf(out,"PARAM %d %s %d %s\n",p,symfn_params(i)[p],
+                        (int)strlen(symfn_ptypes(i)[p]),symfn_ptypes(i)[p]);   /* 同 GLOB：类型带长度前缀 */
+            /* 该函数的汇编行：OUT 里从 "name:" 之后到下一个顶层标签之前 */
+            char ebuf[2048];                 /* LINE 记录归一缓冲（见 tvo_export_line） */
+            if(fstart) for(int k=fstart[i]+1;k<fend[i];k++){
+                rec_text(rec_getv(k),lbuf,sizeof lbuf);
+                tvo_export_line(lbuf,ebuf,sizeof ebuf); fprintf(out,"LINE %s\n",ebuf);
+            }
+            fprintf(out,"ENDFUNC\n");
+        }
+        free(bpos); free(bhit); free(fstart); free(fend); free(htab);
+        fprintf(out,"END\n");
+        fclose(out);
+        if(getenv("TRV_HIR_EXPR_STATS")) fprintf(stderr,"HIRSTATS ir=%ld total=%ld\n",TRV_HIR_FN_IR,TRV_HIR_FN_TOTAL);
+        fprintf(stderr,"[cc.c] exported TRVO %s (fns=%d globs=%d strs=%d)\n",path,SYM.NFN,SYM.NGLOB,CG.NSTR);
+        return 0;
+}
+
 int main(int argc,char**argv){
     char b[2048]; cx_init();
     { int hm0 = hirl_flag_strip(&argc, argv, "--hir"); if(hm0) HIR_INPUT_MODE = 2; }
@@ -488,82 +608,8 @@ int main(int argc,char**argv){
         if(prog) cg_out_release();   /* 映像已生成：行池与 OUT 让位给 write_trv2 的 w/off/stream */
     }
 
-    /* TRVO 导出模式：输出文件以 .trvo 结尾时写中间格式（可再链接）。
-     * 文本行式：FUNC/PARAM/LINE/GLOB/STR/LBLBASE/END。 */
-    if(is_trvo){
-        FILE*out=fopen(argv[2],"wb"); if(!out){perror("out");return 1;}
-        fprintf(out,"TRVO 1\n");
-        fprintf(out,"LBLBASE %d\n",CG.LBL);          /* 标签计数续接用 */
-        for(int i=0;i<SYM.NGLOB;i++){
-            /* 类型字段带长度前缀：类型名可含空白（long long[8] / struct P），按空白分词会把
-               "long long[8]" 截成 "long"——导入端把后半截当 hex 解码、尺寸按 9 算，与后续
-               全局重叠（2026-12-05 实测）。格式：GLOB <name> <tylen> <ty> <size> <align> <hex>：
-               尺寸与 _Alignas 原始值随记录走，导入端不再按类型串重推（struct 在导入单元
-               未必可见）。 */
-            fprintf(out,"%s %s %d %s %d %d ",SYM.GLOBS[i].weak?"GLOBW":"GLOB",SYM.GLOBS[i].name,
-                    (int)strlen(SYM.GLOBS[i].ty),SYM.GLOBS[i].ty,SYM.GLOBS[i].size,SYM.GLOBS[i].align);
-            /* 初值字节 hex（gen_glob_data 后 data 有效；坑实录：曾不导初值——
-               导入端 global_add(init=NULL) 全零，strtod_tri 的 SD_P34=3^34
-               等常量全丢 → raw=0。真实管线此前全走源码拼接未触发。） */
-            if(SYM.GLOBS[i].data)
-                for(int b=0;b<SYM.GLOBS[i].size;b++)
-                    fprintf(out,"%02x",SYM.GLOBS[i].data[b]);
-            fprintf(out,"\n");
-            /* 地址初值重定位：RELOC <off> <sym> <addend>。字符串目标写成本文件的 STR 序号
-               （= STRSEG 下标：下面的 STR 记录就是整份 STRSEG）。 */
-            for(int r=0;r<SYM.NRELOC;r++) if(SYM.RELOC[r].gname&&!strcmp(SYM.RELOC[r].gname,SYM.GLOBS[i].name)){
-                char rsym[160];
-                if(SYM.RELOC[r].stridx>=0) snprintf(rsym,sizeof rsym,"__str_%d",SYM.RELOC[r].stridx);
-                else snprintf(rsym,sizeof rsym,"%s",SYM.RELOC[r].gsym?SYM.RELOC[r].gsym:"?");
-                fprintf(out,"RELOC %d %s %d\n",SYM.RELOC[r].off,rsym,(int)SYM.RELOC[r].addend);
-            }
-        }
-        for(int i=0;i<CG.NSTR;i++){
-            fprintf(out,"STR %d ",CG.STRLEN[i]);
-            for(int k=0;k<CG.STRLEN[i];k++) fprintf(out,"%02x",(unsigned char)CG.STRSEG[i][k]);
-            fprintf(out,"\n");
-        }
-        for(int i=0;i<LINK.NALIAS;i++)
-            fprintf(out,"ALIAS %s %s\n",LINK.ALIAS_NAMES[i],LINK.ALIAS_REAL[i]);
-        for(int i=0;i<SYM.NFN;i++){
-            /* A5a 闭包转发导出（2026-11-22）：导入函数（fbody==NULL）连同
-             * 本单元函数一并导出——.trvo 链可传递，下游一次 -l 拿到完整闭包。
-             * 若下游同时 -l 上游原件 → duplicate function 诚实报错（安全网）。
-             * TRV_NO_FORWARD=1 恢复旧行为（平铺半闭包）。 */
-            if(!symfn_has_fbody(i) && getenv("TRV_NO_FORWARD")) continue;
-            fprintf(out,"FUNC %s %d%s%s\n",symfn_name(i),symfn_nparams(i),symfn_variadic(i)?" v":"",
-                    symfn_is_static(i)?" static":"");   /* static 函数：导入端改名，不进全局命名空间 */
-            for(int p=0;p<symfn_nparams(i);p++)
-                fprintf(out,"PARAM %d %s %d %s\n",p,symfn_params(i)[p],
-                        (int)strlen(symfn_ptypes(i)[p]),symfn_ptypes(i)[p]);   /* 同 GLOB：类型带长度前缀 */
-            /* 该函数的汇编行：OUT 里从 "name:" 之后到下一个顶层标签之前 */
-            int in_fn=0;
-            char ebuf[2048];                 /* LINE 记录归一缓冲（见 tvo_export_line） */
-            for(int k=0;k<CG.NREC;k++){
-                char lbuf[2048];
-                rec_text(rec_getv(k),lbuf,sizeof lbuf);
-                const char*L=lbuf;
-                size_t len=strlen(L);
-                if(len>0&&L[len-1]==':'){
-                    char tmp[128]; snprintf(tmp,sizeof(tmp),"%.*s",(int)(len-1),L);
-                    /* 边界只认【函数名】标签；局部标签 _L* 照抄为 LINE */
-                    int is_fn_boundary=0;
-                    for(int q=0;q<SYM.NFN;q++) if(!strcmp(symfn_name(q),tmp)){is_fn_boundary=1;break;}
-                    if(in_fn && is_fn_boundary) break;      /* 下一个函数开始 */
-                    if(!in_fn && !strcmp(tmp,symfn_name(i))){ in_fn=1; continue; }
-                    if(!in_fn) continue;
-                    /* 函数体内局部标签：原样 LINE */
-                }
-                if(in_fn){ tvo_export_line(L,ebuf,sizeof ebuf); fprintf(out,"LINE %s\n",ebuf); }
-            }
-            fprintf(out,"ENDFUNC\n");
-        }
-        fprintf(out,"END\n");
-        fclose(out);
-        if(getenv("TRV_HIR_EXPR_STATS")) fprintf(stderr,"HIRSTATS ir=%ld total=%ld\n",TRV_HIR_FN_IR,TRV_HIR_FN_TOTAL);
-        fprintf(stderr,"[cc.c] exported TRVO %s (fns=%d globs=%d strs=%d)\n",argv[2],SYM.NFN,SYM.NGLOB,CG.NSTR);
-        return 0;
-    }
+    /* TRVO 导出模式：独立函数 trvo_export（.trvo 中间格式，含边界索引预扫）。 */
+    if(is_trvo) return trvo_export(argv[2]);
     /* TRV2 默认输出（ADR-17 切默认，3b.2，2026-11-24）；TRV_FORMAT=1 显式回退
      * TRV1（ADR-17：TRV1 容器只读，不再加功能——编译器侧保留出口供差分对照）。 */
     if(ASM.OUT_FMT_TRV2){

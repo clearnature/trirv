@@ -130,7 +130,7 @@
 | `gate_fast --full` | 302s | 同量级；heap warm |
 | `gate_fast --quick` | 16s | 不跑 diffid；保持 ≤30s |
 
-self 输入关键路径（实测）：
+self 输入关键路径（预优化实测；**2026-12-27 ASan 优化批已消除该下界，见 §8**）：
 
 - host base object 69s；host new object 69s；**ASan object 241s（-O1）**；ASan link 10s。
 - 试 `-O2` 构建 ASan 编译器：self ASan object **229s**，仍 >180s；`--jobs 16` 对单进程 ASan object 无效。
@@ -144,3 +144,15 @@ self 输入关键路径（实测）：
 - 2–3 分钟目标另立独立优化：需改 ASan 编译器构建/运行时或重新评估 self 输入口径；不得缩 diffid
   输入集、不得关 ASan/UBSan、不得全局 `detect_leaks=0`。
 - `--jobs 8` 为默认；`--jobs 16` 无收益，不建议默认提高。
+
+## 8. ASan 优化批后实测（2026-12-27）
+
+`cc/driver/cc_driver.c` TRVO 导出单遍索引落地（见 [asan-optimization-plan.md](asan-optimization-plan.md) §8）后：
+
+| 项 | 优化前 | 优化后 |
+|---|---:|---:|
+| self ASan `.trvo` 对象 | 241–258s | **~9s**（host 77s → 4s） |
+| `gate_fast` 默认 | 304s | **148s**（①–⑥ 全绿；2–3 分钟目标达成） |
+| `gate_fast --quick` | 16s | 16s |
+
+§7 的「241s 下界」已被消除；`--jobs` 默认维持 8。

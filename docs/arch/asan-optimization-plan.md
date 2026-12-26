@@ -1,6 +1,8 @@
-# ASan 编译器/运行时优化预研：TRVO 导出瓶颈与 gate_fast 提速方案
+# ASan 编译器/运行时优化：TRVO 导出瓶颈与 gate_fast 提速（已实现）
 
-状态：**只读预研 + scratch 原型实测（未改仓库代码，未 commit/push）**。  
+状态：**已实现并实测（2026-12-27）**：单遍边界索引 + 函数名哈希已落 `cc/driver/cc_driver.c`
+（TRVO 导出抽为独立 `trvo_export`），gate_fast 默认 **304s → 148s**，2–3 分钟目标达成。
+以下为预研记录；实施读数见文末 §8。预研阶段未改仓库代码；实验产物在 `tmp/asan_trvo_recon/`。
 范围：`cc/`、`cpp/c/`、`tools/`、`tests/` 代码均未修改；所有实验产物只落在 `tmp/asan_trvo_recon/`（临时 scratch，不入库）。  
 Timeline：`tree=tree-c5b7f343e2b21d2a`；`tasks=A3`；共享任务 `task-6`。
 
@@ -423,3 +425,33 @@ self .trv : 064dc0cece6390940a2f07b6e2777e609440600e810e0800075fe07573cfa136
 - [diffid-parallel-plan.md](diffid-parallel-plan.md)：diffid v2 `--jobs 8` 248s、gate_fast 默认 304s、self 关键路径前测。
 - [hard-gates.md](../hard-gates.md)：G-DIFFID、九项故障注入、基线史。
 - [docs/tech-debt/lsan-leaks-ubuntu.md](../tech-debt/lsan-leaks-ubuntu.md)：`detect_leaks=1` 的泄漏台账口径。
+
+## 8. 实施记录（2026-12-27，已落地）
+
+改动：`cc/driver/cc_driver.c` 的 TRVO 导出块整体抽出为 `static int trvo_export(const char*path)`
+（main 回到 500 行硬上限内），块内以单遍预扫 + 函数名哈希建 `[start,end)` 边界表后按 FNS 序输出；
+`char lbuf[2048]`/`char tmp[128]` 提升到函数级共用（unsafe 零余量棘轮计数持平 35/198/175=408）；
+哈希用 `%` 与乘法，无新增位运算；`calloc` 改 `malloc`+显式清零（guest libc 子集无 calloc）。
+
+实测：
+
+| 项 | 前 | 后 |
+|---|---:|---:|
+| host self `.trvo` 导出（同输入） | 77s（旧编译器） | **4s** |
+| gate_fast 默认 | 304s | **148s**（①–⑥ 全绿；master 冷时 heap 自动跳过） |
+| `gate_fast --quick` | 16s | 16s（不变） |
+| self `.trvo` 产物 | — | 新旧编译器同输入**逐字节相同**（语义等价） |
+| self `.trv` 产物 | — | 新旧编译器同输入逐字节相同（自举固定点随源码前移） |
+| diffid | 42/41/41-0/4-4-0/ASan 0 | 同左（rc=0） |
+
+连带维护（同批）：
+
+- `tests/cc_param_count.py` `known_cc_driver_leak()`：已知泄漏栈帧 `:215/216` → `:335/336`
+  （main 下移 120 行；泄漏本体 12B+24B=36B/2 不变）——精确签名维护，非放宽；双编译器 23/0。
+- `tests/golden/hir_general_c_sha.json`：`S:cc/cc.c` / `S:cc/main.c` 的 out 重冻
+  （unity 输入文本随 driver 变化，自举产物前移；`TRV_GOLDEN_RECORD=1` 重冻 219/0，
+  校验模式 219/0）；其余 129 条 golden 不变。
+- `unsafe_block_lock` 408/408、`--red` 46/0；`selfhost_std_lock` 266/0（main 行数回到上限内）。
+
+红线核对：diffid 输入集 42 例不缩；ASan/UBSan 全开（sweep/`--red` 仍判红）；`detect_leaks=0`
+仍只在 diffid 单条命令 scope；`lsan_audit` 口径不变。

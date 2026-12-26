@@ -17,7 +17,7 @@
 | 里程碑收口 | 里程碑验收时手跑 | **全量跑 1 次（当前 309 套，以运行输出为准；默认 `JOBS=16`；`w41_streaming_memory.py`、`w41d_phase_arena.py` 为 EXCLUSIVE 串行尾）** | `TRV_GATE_FULL=1 sh tools/ci_local.sh`（或 `TRV_GATE_FULL=1 git push` 让钩子代跑） |
 
 - **二次修订（2026-12-24，用户裁决）**：原「推 `origin/cpp-frontend` 含 `cc/` 变更 → pre-push 全量」取消。历史实测（2026-12-24）热缓存全量 **299 套 1601.3s**——热缓存只省构建（`_build_cache` 内容哈希），省不了 VM 执行：L3 自编译 573s + 自举堆 551s + W4.1 插桩自编译 499s（各 63.6e9 VM 步 @ ~115 MIPS）；每次推送都付 27 分钟严重拖慢进度。
-- **当前实测（2026-12-27）**：全量 **309/0、898.9s**（`JOBS=16`，含 `lsan_audit` 587.4s）；`gate_fast` 三档：`--quick` 16s、默认 304s、`--full` 302s（`tmp/t1_gate_*.log`、`tmp/full-gate-after-t1.log`）。套数随提交变化，以运行输出为准。
+- **当前实测（2026-12-27，ASan 优化批后）**：`gate_fast` 三档：`--quick` 16s、默认 **148s**、`--full` 同量级；全量套数随提交变化（Tier 0 契约锁入库后为 310 套），以运行输出为准。
 - `ADR-58` 的 impact 分流（`tests/gate_impact.py`：纯测试脚本单文件变更 → `--only` 该脚本）保留，属于 pre-commit 档的下沉。
 - **Tier 状态如实标注（2026-12-27）**：`Tier 0（宿主原生 ≤30s）` 的最小实现已落 `e4b76df`（`TIER0_SCRIPTS` 14 套 + `run_all_tests.py --tier 0`，报告 6.4s / 14 PASS）；**未接 pre-commit、无漏成员/`slow=False` 自证**。`Tier 1（2–5 分钟）` / `Tier 2（独占串行，里程碑 / 夜间）` 的成员表与 `--tier` 运行器**待建**；`cc_host` 已是现状（`build_host_cc` + M4-1a 14 输入矩阵），不是待建前置。`tools/gate_fast.sh` 的 `--quick/默认/--full`（实测 16s/304s/302s）是独立快车道，与 Tier 0/1/2 的映射待定；在此之前以本表三档为准。
 - 全量可审计：全输出落 `tmp/push-full-<时间>.log`，套数 / 秒数可回查（2026-12-19 用户裁决）。

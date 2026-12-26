@@ -13,13 +13,17 @@
   macOS Apple Clang 默认 LSan 不开，所以此前未见。**不是回归**。
 - 直接以 ASan 编译器编译 `cc/cc.c`：base `d32af10` 与当前 `d2a6c2e` 同为
   **351,267 B / 16,265 allocation**。本审计工具用 `build_host_cc(SAN_FLAGS)` 的 ASan
-  编译器（与 `gate_fast` 同口径）观测为 **354,581 B / 16,819 allocation**；base/current 同值。
-- `probe_min` 的 **36 B / 2 allocation** 即 `cc/driver/cc_driver.c:215/216` 的
+  编译器（与 `gate_fast` 同口径）观测为 **355,109 B / 16,904 allocation**
+  （2026-12-27 ASan 提速批重录；批前 354,581 / 16,819——unity 输入随 `trvo_export`
+  抽函数变化，泄漏构成不变）。
+- `probe_min` 的 **36 B / 2 allocation** 即 `cc/driver/cc_driver.c:335/336`（2026-12-27
+  ASan 提速批前为 :215/216）的
   `sizes`/`bufs` 退出期泄漏，已在
   [base-a2-v2-exposure.md](base-a2-v2-exposure.md) §7 登记；本台账复现同一签名。
 - **新泄漏（不在台账里）、签名变化、台账陈旧（已知泄漏消失）均翻红**。后续 P0 批次清
   `cc_driver.c` 的 `free()` 时同步更新本台账与 §7，并删除 `known_cc_driver_leak()`。
 - 机器可读块由 `python3 tests/lsan_audit.py --record` 生成；不要手改数字。
+  2026-12-27 ASan 提速批后整表重录（42s，优化前 606s）；46 条签名全部对齐。
 
 ## 2. 机器可读台账
 
@@ -62,8 +66,8 @@ cpp/c/cpp_sema_vec.c object 38931 290
 cpp/c/cpp_types.c object 30777 232
 cpp/c/tricpp.c object 74524 546
 probe_min object 36 2
-self link 755151 27618
-self object 354581 16819
+self link 755679 27703
+self object 355109 16904
 tests/corpus/arena_unit.c link 453518 12046
 tests/corpus/arena_unit.c object 52948 1247
 tests/corpus/guest_float_consts.c link 400803 10824
