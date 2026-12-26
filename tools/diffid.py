@@ -3,6 +3,9 @@
 
 产物字节恒等是 M2-3b 起点以来每一批的回归护栏（docs/hard-gates.md G-DIFFID）。
 两层：① 目标文件（.trvo）；② 最终链接（.trv，链 guest 运行库单元）。第三列 = 候选的 ASan/UBSan 构建。
+ASan 阶段只关注行为安全（UAF/越界/UB）；LeakSanitizer 泄漏另立台账
+docs/tech-debt/lsan-leaks-ubuntu.md，由 tests/lsan_audit.py 审计。
+gate_fast.sh 仅在调用本工具时局部设 ASAN_OPTIONS=detect_leaks=0；不得全局关闭。
 
 用法：tools/diffid.py <候选宿主二进制> <候选 ASan/UBSan 二进制> [--base <基线二进制>] [--expect N] [--expect-link N]
 输入 = 主树 cc/cc.c（自编译）+ tests/corpus/*.c + cpp/c/*.c，基线接受多少就比多少。
