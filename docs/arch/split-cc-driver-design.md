@@ -1,6 +1,9 @@
 # SPLIT-CC SPLIT-5 设计：剩余 `cc/cc.c` 收口（hir_gen / tvo-defer / float / driver）
 
-状态：**只读设计（2026-12-26），待实施**。本片是 SPLIT-CC 的收口片：把 `cc/cc.c` 中剩余
+状态：**已实现并收口（2026-12-26）**：SPLIT-5 四个子片全部落地，`cc/cc.c` 2,791→**235 行**
+（`e8379b12cd3f0030`）；golden out `a77de651…` / 自编译 `064dc0ce…` 不变；`diffid` rc=0、
+L3 固定点 PASS、`selfhost_heap` 14,338,953=28.5261%、`std_lock` 266/0、`unsafe` 408/408、
+全量 308/0（992.1s，含新 master 缓存构建）、C2 26/0（最终读数见 §六）。本片是 SPLIT-CC 的收口片：把 `cc/cc.c` 中剩余
 四段（HIR 生成、TVO/defer、浮点/declit 薄封装、runtime+driver）按物理连续区间迁出，使
 `cc/cc.c` 成为薄 unity 入口；不改任何语义、产物与 HIR 契约。
 
@@ -171,3 +174,26 @@ diff=0、合计仍 35/198/175=408（仅文件归属变化）；`golden out a77de
 - 不拆 `main` 函数、不改函数/全局顺序、不把匿名 typedef 提前到公共头（见
   [`split-cc-pitfalls.md`](split-cc-pitfalls.md)）。
 - 不把 `fe_cpp` 代码搬入 `cc/`，不新增 C 文本逃生舱，不新增 HIR 节点/pass。
+
+## 六、实施与门禁实测（2026-12-26）
+
+四个子片均独立 commit、原位 unity include、逐片零新增对账（`unsafe_block_lock` v2
+35/198/175=408 不变、362 行清单 diff=0）：
+
+| 子片 | 提交 | 目标文件（源行/函数） | 逐片读数 |
+|---|---|---|---|
+| 5-1 `hir_gen` | `8450b66` | `cc/hir/hir_gen.c`（419 行/12 函数，文件 445 行） | `hir_general_c` 217/0（out `a77de651…`）；heap 14,364,657=28.5772%；L3 master `acfb096b…` steps 60,376,845,381；diffid rc0；std_lock 256/0；结构锁全绿 |
+| 5-2 `tvo_defer` | `6f69dad` | `cc/cg/be_tvo.c`（645 行/21 函数，文件 706 行） | `hir_general_c` 217/0；heap 14,322,006=28.4924%；L3 master `8336a0e8…` steps 60,376,503,571；diffid rc0；std_lock 258/0；UB-03 锚点随迁 |
+| 5-3 `float` | `ce2d83a` | `cc/cg/be_float.c`（763 行/45 函数，文件 818 行；含 `../declit.c`） | `hir_general_c` 217/0；heap 14,353,524=28.5551%；L3 master `e4746e8a…` steps 60,371,459,793；diffid rc0；std_lock 260/0；`cc_fparse_edge` 默认 69/0（R12 弱变异既有、非本片引入） |
+| 5-4 `driver` | `53957a0` + `7a316b3` | `cc/driver/be_runtime.c`（241 行/10 函数，文件 283 行）、`cc/driver/cc_driver.c`（499 行/1 函数，文件 612 行）、`cc/main.c`（5 行薄壳） | `hir_general_c` 219/0（新增 `S:cc/main.c`，out 同 `a77de651…`）；heap 14,338,953=28.5261%；L3 master `76c7df65…` steps 60,387,407,271；diffid rc0；std_lock 266/0；`unsafe` 66 文件 408/408；`cc/main.c` 独立编译产物同 `a77de651…` |
+
+**最终不变量**：`cc/cc.c` 235 行 `e8379b12cd3f0030`；golden `hir_general_c` 219/0（107 条，
+out `a77de651e8e4805ed7d2c5dfe4ee4376876c5d5bd8aea9e91dc3771f28ca9c24`）；自编译
+1,284,919 B / `064dc0cece6390940a2f07b6e2777e609440600e810e0800075fe07573cfa136`；
+`unsafe_block_lock` 66 文件 35/198/175=408（31/0 + `--red` 46/0）；`diffid` rc=0（输入 42 /
+接受 41 / 目标 41 同 0 异 / 链接 4/4/0 / ASan 0）；`selfhost_l3` 固定点 PASS；
+`selfhost_heap` 14,338,953=28.5261%；`selfhost_std_lock` 266/0；`selfhost_std_lock` D
+发现含 `driver/` 与 `main.c`；`cc/main.c` 纳入 `CORE_SOURCES` 与 `clang_format_files.txt`。
+
+**收口门**：全量 308/0（992.1s，`tmp/full_gate_split5_r2.log`；修复提交 `7a316b3` 后重跑，含新 master 缓存 `2f5f3e9134bee66bdc7b53a6`，steps 60,387,407,751、peak 14,338,953）与 C2 26/0（毒化关 59,979,303,321 步 / 开 60,398,512,466 步、比 1.006989230、两次自编译 `.trv` 逐字节相同，`tmp/split5_c2.log`）已实测；未改 `cc/hir.h`、
+`cc/hir.c`、HIR 文本格式/校验语义/节点集/私有编码/ABI；未夹带 P0；不 force push。
