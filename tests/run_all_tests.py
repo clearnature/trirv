@@ -74,6 +74,7 @@ SUITE_TIMEOUTS = {
     "selfhost_l3.py": 1800,
     "selfhost_heap.py": 1800,
     "w41_streaming_memory.py": 1800,
+    "lsan_audit.py": 1800,
 }
 
 
