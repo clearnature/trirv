@@ -87,6 +87,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
@@ -199,8 +200,63 @@ def same(a, b):
     return os.path.exists(a) and os.path.exists(b) and open(a, "rb").read() == open(b, "rb").read()
 
 
+def run_wave(calls, workers):
+    with ThreadPoolExecutor(max_workers=max(1, min(workers, len(calls)))) as ex:
+        return list(ex.map(lambda c: run(*c), calls))
+
+
+def run_input(idx, name, src, extra, base, new, asan, libs, inner):
+    """单个输入：对象层 base/new/asan + base 链接并发，随后 new/asan 链接并发；按输入隔离输出。"""
+    d = os.path.join(OUT, "in_%03d" % idx)
+    os.makedirs(d, exist_ok=True)
+    ob, on, oa = (os.path.join(d, x + ".trvo") for x in "bna")
+    eb, en, ea = (os.path.join(d, x + ".trv") for x in "bna")
+    res = dict(name=name, rej_obj=False, acc=0, obj_same=0, obj_diff=0,
+               rej_link=False, link_acc=0, link_same=0, link_diff=0,
+               asan_bad=0, msgs=[])
+    rb, rn, ra, rb_link = run_wave([
+        (base, src, ob, extra),
+        (new, src, on, extra),
+        (asan, src, oa, extra),
+        (base, src, eb, extra + libs),
+    ], inner)
+    if rb.returncode != 0:
+        res["rej_obj"] = True
+        return res
+    res["acc"] = 1
+    if rn.returncode != 0 or not same(ob, on):
+        res["obj_diff"] = 1
+        res["msgs"].append("**DIFF 目标文件不同 %s %s" % (name, sha(on) if os.path.exists(on) else rn.stderr.strip()[-120:]))
+    else:
+        res["obj_same"] = 1
+    if ra.returncode != 0 or SAN_MARK.search(ra.stderr):
+        res["asan_bad"] += 1
+        res["msgs"].append("**ASAN %s rc=%d %s" % (name, ra.returncode, ra.stderr.strip().split("\n")[-1][:160]))
+    if rb_link.returncode != 0:
+        res["rej_link"] = True
+        return res
+    res["link_acc"] = 1
+    rn_link, ra_link = run_wave([
+        (new, src, en, extra + libs),
+        (asan, src, ea, extra + libs),
+    ], inner)
+    if rn_link.returncode != 0 or not same(eb, en):
+        res["link_diff"] = 1
+        res["msgs"].append("**DIFF 可执行产物不同 %s %s" % (name, sha(en) if os.path.exists(en) else rn_link.stderr.strip()[-120:]))
+    else:
+        res["link_same"] = 1
+        if name == "self":
+            res["msgs"].append("自编译输入（最终链接）：%d B sha256 %s…（基线 = 候选）"
+                               % (os.path.getsize(eb), hashlib.sha256(open(eb, "rb").read()).hexdigest()[:16]))
+    if ra_link.returncode != 0 or SAN_MARK.search(ra_link.stderr):
+        res["asan_bad"] += 1
+        res["msgs"].append("**ASAN(link) %s rc=%d %s" % (name, ra_link.returncode, ra_link.stderr.strip().split("\n")[-1][:160]))
+    return res
+
+
 def main():
     base_opt = None
+    jobs = None
     expect, expect_link = 41, 4                 # G3 T1.3 重冻：输入 42 例（self + 5 语料 + 36 非 legacy cpp/c），基线接受 41（拒 declit_whitebox.c）；原登记 52→41（legacy 12 文件移出，预期 T1.4 删除后仍成立）
     #                                           # 历史：2026-12-13 基线 4347419 实测 48：self + 4 个语料 + 43 个 cpp/c；
     #                                           # 2026-12-18 X1-T0b-1 抬到 51：cpp/c 新增 cpp_ir_expr.c / cpp_ir_stmt.c，且三个
@@ -220,12 +276,29 @@ def main():
         if a == "--expect-link":
             expect_link, i = int(sys.argv[i + 1]), i + 2
             continue
+        if a == "--jobs":
+            try:
+                jobs = int(sys.argv[i + 1])
+            except (IndexError, ValueError):
+                print("差分恒等：没跑成——--jobs 需要 1..32 的整数", file=sys.stderr)
+                return 2
+            i += 2
+            continue
         if i:
             rest.append(a)
         i += 1
+    if jobs is None:
+        try:
+            jobs = int(os.environ.get("TRV_DIFFID_JOBS", "8"))
+        except ValueError:
+            print("差分恒等：没跑成——TRV_DIFFID_JOBS 不是整数", file=sys.stderr)
+            return 2
+    if jobs < 1 or jobs > 32:
+        print("差分恒等：没跑成——--jobs 必须在 1..32（当前 %d）" % jobs, file=sys.stderr)
+        return 2
     if len(rest) < 2:
         print("差分恒等：没跑成——用法 diffid.py <候选宿主二进制> <候选 ASan/UBSan 二进制> [--base B] [--expect N] "
-              "[--expect-link N]；ASan/UBSan 二进制必传，不传这一段就没实跑，不得记 0", file=sys.stderr)
+              "[--expect-link N] [--jobs N]；ASan/UBSan 二进制必传，不传这一段就没实跑，不得记 0", file=sys.stderr)
         return 2
     new, asan, base = rest[0], rest[1], (base_opt or build_base())
     for p in (base, new, asan):
@@ -244,42 +317,25 @@ def main():
     rej_obj, rej_link = [], []
     try:
         libs = runtime_units(new)
-        for name, src, extra in inputs:
-            ob, on, oa = (os.path.join(OUT, x + ".trvo") for x in "bna")
-            eb, en, ea = (os.path.join(OUT, x + ".trv") for x in "bna")
-            rb = run(base, src, ob, extra)
-            if rb.returncode != 0:
-                rej_obj.append(name)
-                continue
-            st["acc"] += 1
-            rn = run(new, src, on, extra)
-            if rn.returncode != 0 or not same(ob, on):
-                st["obj_diff"] += 1
-                print("**DIFF 目标文件不同 %s %s" % (name, sha(on) if os.path.exists(on) else rn.stderr.strip()[-120:]))
-            else:
-                st["obj_same"] += 1
-            ra = run(asan, src, oa, extra)
-            if ra.returncode != 0 or SAN_MARK.search(ra.stderr):
-                st["asan_bad"] += 1
-                print("**ASAN %s rc=%d %s" % (name, ra.returncode, ra.stderr.strip().split("\n")[-1][:160]))
-            rb = run(base, src, eb, extra + libs)
-            if rb.returncode != 0:
-                rej_link.append(name)
-                continue
-            st["link_acc"] += 1
-            rn = run(new, src, en, extra + libs)
-            if rn.returncode != 0 or not same(eb, en):
-                st["link_diff"] += 1
-                print("**DIFF 可执行产物不同 %s %s" % (name, sha(en) if os.path.exists(en) else rn.stderr.strip()[-120:]))
-            else:
-                st["link_same"] += 1
-                if name == "self":
-                    print("自编译输入（最终链接）：%d B sha256 %s…（基线 = 候选）"
-                          % (os.path.getsize(eb), hashlib.sha256(open(eb, "rb").read()).hexdigest()[:16]))
-            ra = run(asan, src, ea, extra + libs)
-            if ra.returncode != 0 or SAN_MARK.search(ra.stderr):
-                st["asan_bad"] += 1
-                print("**ASAN(link) %s rc=%d %s" % (name, ra.returncode, ra.stderr.strip().split("\n")[-1][:160]))
+        with ThreadPoolExecutor(max_workers=jobs) as ex:
+            inner = 4 if jobs > 1 else 1
+            results = list(ex.map(
+                lambda item: run_input(item[0], item[1][0], item[1][1], item[1][2], base, new, asan, libs, inner),
+                enumerate(inputs)))
+        for res in results:
+            if res["rej_obj"]:
+                rej_obj.append(res["name"])
+            if res["rej_link"]:
+                rej_link.append(res["name"])
+            st["acc"] += res["acc"]
+            st["obj_same"] += res["obj_same"]
+            st["obj_diff"] += res["obj_diff"]
+            st["link_acc"] += res["link_acc"]
+            st["link_same"] += res["link_same"]
+            st["link_diff"] += res["link_diff"]
+            st["asan_bad"] += res["asan_bad"]
+            for m in res["msgs"]:
+                print(m)
     except Exception as e:                       # 超时、运行库单元缺失、任何内部异常：没跑成
         print("差分恒等：没跑成——%s: %s" % (type(e).__name__, str(e)[:300]), file=sys.stderr)
         return 2

@@ -2,7 +2,7 @@
 # 固定快车道（用户 2026-12-07 晚批准的验证矩阵：worktree/主树调试层）。
 # 三层：
 #   --quick  L0：①②⑤⑥（跳过 diffid/heap；目标 ≤30s）
-#   默认     L1：①②③⑤⑥ + ④ heap（仅 master warm；目标 ≤2-3min）
+#   默认     L1：①②③⑤⑥ + ④ heap（仅 master warm；实测约 5min；2-3min 目标受 self ASan 对象 ~4min 下界限制）
 #   --full   完整快车道：①②③④⑤⑥（heap 即使 master 冷也跑）
 # 六类：类型探针、VMT、差分恒等、堆探针、契约锁、格式门。
 # 用法：tools/gate_fast.sh [--quick|--full] [标签]
@@ -24,8 +24,9 @@ for arg in "$@"; do
       cat <<'EOF'
 用法: tools/gate_fast.sh [--quick|--full] [标签]
   --quick  L0：①②⑤⑥（跳过 diffid/heap；目标 ≤30s）
-  默认     L1：①②③⑤⑥ + ④ heap（仅 master warm；目标 ≤2-3min）
+  默认     L1：①②③⑤⑥ + ④ heap（仅 master warm；实测约 5min；2-3min 目标受 self ASan 对象 ~4min 下界限制）
   --full   完整快车道：①②③④⑤⑥（heap 即使 master 冷也跑）
+  diffid 并行度：TRV_DIFFID_JOBS（默认 8）
   --help   本说明
 EOF
       exit 0 ;;
@@ -77,7 +78,8 @@ if [ "$MODE" != "quick" ]; then
   echo "== ③ 差分恒等（tools/diffid.py：目标文件层 + 最终链接层 + ASan/UBSan 列；基线从提交源码重建）"
   # ASan 阶段只测行为安全（UAF/越界/UB）；泄漏另立台账由 tests/lsan_audit.py 审计。
   # 仅这一条命令局部关闭 LSan，不能全局设 detect_leaks=0。
-  ASAN_OPTIONS=detect_leaks=0 python3 tools/diffid.py $D/cc_$T $D/cc_${T}_asan > $D/${T}_diffid.txt 2>&1
+  ASAN_OPTIONS=detect_leaks=0 python3 tools/diffid.py $D/cc_$T $D/cc_${T}_asan \
+    --jobs "${TRV_DIFFID_JOBS:-8}" > $D/${T}_diffid.txt 2>&1
   rc=$?; echo "diffid rc=$rc"; tail -n 2 $D/${T}_diffid.txt | cut -c1-230
   if [ $rc -ne 0 ]; then grep '^\*\*' $D/${T}_diffid.txt | head -n 6 | cut -c1-200; bad=1; fi
   # 退出码由 tools/diffid.py 自己设：0 成立 / 1 产物不同或 ASan 报错 / 2 没跑成（含任一层接受数低于登记——
