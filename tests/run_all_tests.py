@@ -24,6 +24,7 @@ import argparse
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -66,6 +67,14 @@ def sweep_sys_tmp(base=None, max_age_s=SYS_TMP_SWEEP_S, now=None):
     return removed, freed, len(os.listdir(base))
 
 from _build_cache import sync_cc_bin  # noqa: E402（脚本目录 = tests/）
+
+# 这三个套件共享一份 VM 自编译 master（tmp/selfhost_master/<key>，flock 串行）；
+# 在 E5 这类单核较慢的机器上 master 冷构建需要 ~20 分钟，不能套用 600s 通用上限。
+SUITE_TIMEOUTS = {
+    "selfhost_l3.py": 1800,
+    "selfhost_heap.py": 1800,
+    "w41_streaming_memory.py": 1800,
+}
 
 
 def _build_binaries():
@@ -550,16 +559,33 @@ def run_one(script, name, known_gap, strict, timeout, fuzz_seed="0"):
     cmd = [PY, path]
     if fuzz_seed and script in ("fuzz.py", "fuzz_mem.py", "fuzz_csr.py"):
         cmd.append(str(fuzz_seed))
+    timeout = max(timeout, SUITE_TIMEOUTS.get(script, 0))
     t0 = time.time()
+    popen_kw = {"cwd": os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                "stdout": subprocess.PIPE, "stderr": subprocess.PIPE,
+                "text": True, "env": env}
+    if os.name != "nt":
+        # 超时不能只杀 Python 套件：自编译类套件会留下 VM 子进程继续跑并占住 master 锁。
+        popen_kw["start_new_session"] = True
+    proc = subprocess.Popen(cmd, **popen_kw)
     try:
-        r = subprocess.run(cmd, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                           capture_output=True,
-                           text=True, timeout=timeout, env=env)
+        out_s, err_s = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
+        if os.name != "nt":
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        else:
+            proc.kill()
+        try:
+            out_s, err_s = proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            out_s, err_s = "", ""
         return "TIMEOUT", time.time() - t0, f">{timeout}s"
     dt = time.time() - t0
-    out = (r.stdout or "") + (r.stderr or "")
-    bad = r.returncode != 0 or bool(FAIL_PAT.search(out))
+    out = (out_s or "") + (err_s or "")
+    bad = proc.returncode != 0 or bool(FAIL_PAT.search(out))
     if bad:
         return ("XFAIL" if known_gap else "FAIL"), dt, summarize(out)
     return ("XPASS" if known_gap else "PASS"), dt, summarize(out)
