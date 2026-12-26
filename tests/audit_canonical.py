@@ -9,6 +9,7 @@
 """
 import os
 import random
+import re
 import struct
 import subprocess
 import sys
@@ -32,7 +33,8 @@ def build_vm():
         return False
     nm = subprocess.run(["nm", CVM], capture_output=True, text=True).stdout
     ss = subprocess.run(["strings", CVM], capture_output=True, text=True).stdout
-    if "_audit_fail" not in nm or "noncanonical" not in ss:
+    # Mach-O 的 C 符号带前导下划线（_audit_fail），ELF 不带（audit_fail）。
+    if not re.search(r"\b_?audit_fail\b", nm) or "noncanonical" not in ss:
         print("FAIL audit instrumentation missing (nm/strings)")
         return False
     return True
