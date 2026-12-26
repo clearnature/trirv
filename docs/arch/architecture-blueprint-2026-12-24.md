@@ -103,9 +103,11 @@ A-5 rebase → A-6 分批删 → A-7 全量 → 推送
 | **W5.2 首片**（Week 3–4） | 统一词法/预处理/诊断层；首片 ≤50 行 `cc/cc.c`；`SourceLoc` 行列表示 | **条件绑定：W4.1d 堆实测 ≤28.00% 才启**；每片 `diffid` 0 + 堆实测；撞 33% 停 |
 | **SPLIT-CC**（Week 5–10） | `lex/pp` → `be_trirv` → `hir` → `fe_c/fe_cpp` → `opt` → `driver`；`cc/main.c` <100 行（6 模块估算合计 21,500 行，比 22,558 少约 1,058 行 ≈ legacy 退役规模，估算） | 每模块 `diffid` 0 + `L3` + dual 锁 + `std_lock` + `BASE-A2` + 堆不升 + 全量 |
 | **逐函数真流式 + IR 句柄化**（Week 9–12） | 解析一个函数→降低→发射→reset；`P_LONG` 只留全局声明/类型/字符串/导出符号；裸指针→整数 ID；`-emit-hir` 无损往返 | 50 万行 TU（**合成/常规头文件级**）峰值 ≤35%；`--arena-poison` 0 崩溃；`diffid` 0。真实 GCC/LLVM 宏展开级 TU 的「可编」是 **Week 52** 口径（见 §6） |
-| **三态工具链 + Tier 门禁**（Week 5–12 并行） | 宿主 `cc_host`（M4-1：难点是 64 位宿主 `sizeof(long)` / 字节序 / 有符号移位与 VM 三进制算术的逐字节对齐，不是把 C 源编过）、Tier 0 ≤30s、Tier 1 2–5min、Tier 2 独占串行、内容寻址 `.o` 缓存/PCH | `cc_host` 与 VM **输出字节一致（含跨位宽/符号边界用例）**；Tier 0 内容可机检（**待建，前置 M4-1 `cc_host`**）；Tier 2 298+ 套 0 FAIL/TIMEOUT（里程碑） |
+| **三态工具链 + Tier 门禁**（Week 5–12 并行） | 宿主 `cc_host`（M4-1：难点是 64 位宿主 `sizeof(long)` / 字节序 / 有符号移位与 VM 三进制算术的逐字节对齐，不是把 C 源编过）、Tier 0 ≤30s、Tier 1 2–5min、Tier 2 独占串行、内容寻址 `.o` 缓存/PCH | `cc_host` 与 VM **输出字节一致（含跨位宽/符号边界用例）**；Tier 0 最小实现已落 `e4b76df`（14 套 + `--tier 0`；未接 pre-commit、无漏成员自证）；`cc_host` 已是现状（`build_host_cc` + M4-1a 矩阵）；Tier 1/2 待建；Tier 2 298+ 套 0 FAIL/TIMEOUT（里程碑） |
 
 > **执行口径（2026-12-24 用户裁决）**：W5.2/W5.3 的历史「堆 ≤48% / ≤48.5%」验收线已撤销；统一按本页 §5/§7「每片 `diffid` 0 + 堆实测、撞 33% 硬停」执行；W5.2 出口仍以双语全量回归为准。执行片序与阶段 A–D 见 [`w52-execution-plan.md`](w52-execution-plan.md)。
+
+> **2026-12-27 状态更新**：Tier 0 最小实现 `e4b76df`（14 套 / 6.4s，未接 pre-commit、无漏成员自证）；`gate_fast --quick/默认/--full` 实测 16s/304s/302s；全量 309/0、898.9s（`JOBS=16`）。Tier 1/2 与内容寻址 `.o` 缓存/PCH 仍未建，见 [`three-state-toolchain-recon.md`](three-state-toolchain-recon.md)。
 
 **Week 12 目标（目标，不是事实）**：`cc/cc.c` 6 模块 / 22.5K 行堆 ≤24% / 50 万行合成 TU ≤35% /
 日常门禁 ≤30 秒 / 崩溃复现单函数 / IR 无损双向 / legacy 单一真值。
