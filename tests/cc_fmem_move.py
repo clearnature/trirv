@@ -34,7 +34,7 @@ import sys
 import _bootstrap
 import _ccsrc
 import isa as isa
-from _build_cache import build_host_cc
+from _build_cache import HOSTCC, build_host_cc
 
 ROOT = _bootstrap._R
 CC_SRC = os.path.join(ROOT, "cc", "cc.c")
@@ -166,7 +166,7 @@ def red_selfcheck(base):
         shutil.copytree(os.path.join(ROOT, "cc"), work)
         _ccsrc.write_mutation(work, mutated, CC_SRC, original=base)
         outbin = os.path.join(work, "cc_red")
-        rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", work, "-I",
+        rb = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", work, "-I",
                              os.path.join(ROOT, "cpp", "c", "port_host"),
                              "-o", outbin, os.path.join(work, "cc.c")],
                             capture_output=True, text=True)

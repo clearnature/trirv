@@ -11,12 +11,12 @@ import subprocess
 import sys
 
 import _bootstrap  # noqa: F401
-from _build_cache import HOST_STDCKDINT_INC, build_host_cc, unity_deps
+from _build_cache import HOSTCC, HOST_STDCKDINT_INC, build_host_cc, unity_deps
 
 ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm/bin/trirv_vm")
 CC_SRC = os.path.join(ROOT, "cc/cc.c")
-HOST_FLAGS = ["clang", "-w", "-std=c11"]
+HOST_FLAGS = [HOSTCC, "-w", "-std=c11"]
 RED_DETAIL = 300                      # FAIL 行里细节的截断长度
 
 
@@ -79,7 +79,7 @@ def runtime_objects(cc, d):
 
 def build_from(src, out, inc):
     """用固定的宿主 gcc 命令把一份 cc.c 编成编译器 → (退出码, 一行诊断)。"""
-    r = subprocess.run(["gcc", "-std=gnu11", "-O2"] + list(HOST_STDCKDINT_INC) + list(inc)
+    r = subprocess.run([HOSTCC, "-std=gnu11", "-O2"] + list(HOST_STDCKDINT_INC) + list(inc)
                        + ["-o", out, src], cwd=ROOT, capture_output=True, text=True)
     return r.returncode, one_line(r.stderr, 300)
 

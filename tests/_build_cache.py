@@ -114,11 +114,20 @@ EXE = ".exe" if os.name == "nt" else ""
 
 
 def _host_cc():
-    """优先 gcc（Linux/macOS 约定），没有则 clang（Windows msys2 常见）。"""
-    for c in ("gcc", "clang"):
+    """宿主编译器口径：TRV_HOSTCC > CC > clang（默认）；clang 缺失时退回 gcc。
+
+    macOS 的 gcc 是 Apple clang 别名，Linux 的 gcc 是真实 GCC；旧口径按
+    ``gcc`` 优先会让同一份规则在两个平台跑出不同结果。默认统一到 clang，
+    需要 GCC 审计时显式设 TRV_HOSTCC=gcc。
+    """
+    for var in ("TRV_HOSTCC", "CC"):
+        value = os.environ.get(var, "").strip()
+        if value:
+            return value
+    for c in ("clang", "gcc"):
         if shutil.which(c):
             return c
-    return "gcc"
+    return "clang"
 
 
 HOSTCC = _host_cc()

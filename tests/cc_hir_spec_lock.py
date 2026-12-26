@@ -36,7 +36,7 @@ import sys
 
 import _bootstrap
 import _ccsrc
-from _build_cache import build_host_cc
+from _build_cache import HOSTCC, build_host_cc
 
 ROOT = _bootstrap._R
 CC_SRC = os.path.join(ROOT, "cc", "cc.c")
@@ -148,7 +148,7 @@ def main():
             _ccsrc.write_mutation(d, mutated, CC_SRC, original=text)
             sp = os.path.join(d, "cc.c")
             binp = os.path.join(d, "cc_spec_red")
-            rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", d, "-I",
+            rb = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", d, "-I",
                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-o", binp, sp],
                                 capture_output=True, text=True)
             if rb.returncode != 0:

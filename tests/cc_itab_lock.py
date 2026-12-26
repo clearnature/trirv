@@ -32,7 +32,7 @@ import sys
 import _bootstrap
 import _trvio
 import isa as isa
-from _build_cache import build_host_cc
+from _build_cache import HOSTCC, build_host_cc
 
 ROOT = _bootstrap._R
 CC_ISA = os.path.join(ROOT, "cc", "cg", "trirv_isa.h")
@@ -630,7 +630,7 @@ def main():
             with open(sp4, "w") as fp:
                 fp.write(mutated)
             b4 = os.path.join(d4, "cc_isa_red")
-            rb4 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
+            rb4 = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I",
                                   os.path.join(ROOT, "cpp", "c", "port_host"), "-I", d4,
                                   "-o", b4, os.path.join(d4, "cc.c")],
                                  capture_output=True, text=True)
@@ -653,7 +653,7 @@ def main():
             with open(sp6, "w") as fp:
                 fp.write(mutated)
             b6 = os.path.join(d6, "cc_f_red")
-            rb6 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
+            rb6 = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I",
                                   os.path.join(ROOT, "cpp", "c", "port_host"), "-I", d6,
                                   "-o", b6, os.path.join(d6, "cc.c")],
                                  capture_output=True, text=True)
@@ -681,7 +681,7 @@ def main():
             with open(sp7, "w") as fp:
                 fp.write(mutated)
             b7 = os.path.join(d7, "cc_m_red")
-            rb7 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
+            rb7 = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I",
                                   os.path.join(ROOT, "cpp", "c", "port_host"), "-I", d7,
                                   "-o", b7, os.path.join(d7, "cc.c")],
                                  capture_output=True, text=True)
@@ -731,7 +731,7 @@ def main():
             with open(sp5, "w") as fp:
                 fp.write(mutated)
             b5 = os.path.join(d5, "cc_freg_red")
-            rb5 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I",
+            rb5 = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I",
                                   os.path.join(ROOT, "cpp", "c", "port_host"), "-I", d5,
                                   "-o", b5, os.path.join(d5, "cc.c")],
                                  capture_output=True, text=True)

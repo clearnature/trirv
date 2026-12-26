@@ -25,7 +25,7 @@ import subprocess
 import sys
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-from _build_cache import HOST_STDCKDINT_INC    # <stdckdint.h>（cc/arena.c 自用）：仓库自带，经 port_host 转发头与 guest 两列同源
+from _build_cache import HOSTCC, HOST_STDCKDINT_INC    # <stdckdint.h>（cc/arena.c 自用）：仓库自带，经 port_host 转发头与 guest 两列同源
 
 ROOT = _bootstrap._R
 UNIT = "tests/corpus/arena_unit.c"
@@ -94,7 +94,7 @@ def main():
     outp = {}     # 毒化开（默认，W4.1d B-3 / 2026-12-24 用户裁决默认开）
 
     # ---------- 列 1：宿主标准（关/开两种环境各跑一遍） ----------
-    for name, cc, extra in (("gcc", "gcc", ["-O2"]), ("clang", "clang", ["-O2"]),
+    for name, cc, extra in (("host", HOSTCC, ["-O2"]), ("clang", "clang", ["-O2"]),
                             ("clang+ASan/UBSan", "clang", ASAN)):
         exe = os.path.join(d, "arena_" + str(len(out)))
         r = run([cc] + STRICT + extra + ["-I", "cc"] + HOST_STDCKDINT_INC + [UNIT, "-o", exe])
@@ -109,24 +109,24 @@ def main():
                      and not any(ln.startswith("FAIL ") for ln in v.stdout.splitlines()))
             check("列 1 %s 运行（毒化%s）：0 FAIL、stderr 为空" % (name, MODE[poison]), clean,
                   (v.stderr + "\n" + v.stdout)[-400:])
-    ref = out.get("gcc", "")
-    refp = outp.get("gcc", "")
+    ref = out.get("host", "")
+    refp = outp.get("host", "")
     for name, text in out.items():
-        if name != "gcc":
-            check("输出与列 1 gcc 逐字节相同：%s（毒化关）" % name, text == ref, first_diff(ref, text))
+        if name != "host":
+            check("输出与列 1 host 逐字节相同：%s（毒化关）" % name, text == ref, first_diff(ref, text))
     for name, text in outp.items():
-        if name != "gcc":
-            check("输出与列 1 gcc 逐字节相同：%s（毒化开）" % name, text == refp, first_diff(refp, text))
-    check("毒化开关不改变任何断言：列 1 gcc 关/开两遍输出逐字节相同", ref == refp and ref != "",
+        if name != "host":
+            check("输出与列 1 host 逐字节相同：%s（毒化开）" % name, text == refp, first_diff(refp, text))
+    check("毒化开关不改变任何断言：列 1 host 关/开两遍输出逐字节相同", ref == refp and ref != "",
           first_diff(ref, refp))
     n_pass = sum(1 for ln in ref.splitlines() if ln.startswith("PASS "))
-    check("列 1 gcc 输出以汇总行收尾（%d PASS）" % n_pass,
+    check("列 1 host 输出以汇总行收尾（%d PASS）" % n_pass,
           ref.endswith("Arena unit: %d PASS / 0 FAIL\n" % n_pass), ref[-200:])
 
     # ---------- --red 自证：毒化断言必须能红（字节改成 0x00，五条毒化断言恰好转红） ----------
     if "--red" in sys.argv:
         red = os.path.join(d, "arena_red")
-        r = run(["gcc"] + STRICT + ["-O2", "-DARENA_POISON_BYTE=0x00", "-I", "cc"]
+        r = run([HOSTCC] + STRICT + ["-O2", "-DARENA_POISON_BYTE=0x00", "-I", "cc"]
                 + HOST_STDCKDINT_INC + [UNIT, "-o", red])
         fails = []
         if r.returncode == 0:

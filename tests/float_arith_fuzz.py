@@ -12,6 +12,7 @@ import sys
 
 import _bootstrap
 import float as tf
+from _build_cache import HOSTCC
 
 ROOT = _bootstrap._R
 OUT = _bootstrap.run_dir()
@@ -78,7 +79,7 @@ def main():
     exe = os.path.join(d, "harness")
     open(csrc, "w").write(HARNESS)
     cc = None
-    for c in ("clang", "gcc", "cc"):
+    for c in dict.fromkeys((HOSTCC, "clang", "gcc", "cc")):
         r = subprocess.run([c, "-O2", "-I", ROOT, "-o", exe, csrc, "-lm"],
                            capture_output=True, text=True)
         if r.returncode == 0:

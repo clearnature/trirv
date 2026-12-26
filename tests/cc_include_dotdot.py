@@ -29,7 +29,7 @@ import sys
 
 import _bootstrap  # noqa: F401
 import _ccsrc
-from _build_cache import HOST_STDCKDINT_INC, unity_deps
+from _build_cache import HOSTCC, HOST_STDCKDINT_INC, unity_deps
 
 ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm/bin/trirv_vm")
@@ -199,7 +199,7 @@ def lexnorm_unit(d, src_text, emit):
                 "static void T(const char *s){ char o[2048]; pp_lexnorm(o,(int)sizeof o,s); "
                 'printf("%s -> %s\\n",s,o); }\n'
                 "int main(void){\n" + cases + "\n  return 0; }\n")
-    r = run(["gcc", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror", "-o", exe, os.path.join(d, "lexnorm.c")])
+    r = run([HOSTCC, "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror", "-o", exe, os.path.join(d, "lexnorm.c")])
     if r.returncode:
         emit("4 pp_lexnorm 直调 %d 例（词法规范化的规则表）" % len(LEYNORM_CASES), False, one_line(r.stderr, 200))
         return
@@ -231,7 +231,7 @@ def audit(src):
 def build_stage0(src, out, inc=()):
     if not inc:
         inc = ("-I", os.path.join(ROOT, "cc"))
-    r = run(["gcc", "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC + list(inc) + ["-o", out, src])
+    r = run([HOSTCC, "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC + list(inc) + ["-o", out, src])
     return (None, one_line(r.stderr, 200)) if r.returncode else (sha(out), "")
 
 

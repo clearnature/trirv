@@ -268,7 +268,7 @@ def audit_structure(text):
 
 def host_oracle(path):
     exe = path + ".host"
-    subprocess.run(["gcc", "-o", exe, path], check=True, capture_output=True, timeout=300)
+    subprocess.run([HOSTCC, "-o", exe, path], check=True, capture_output=True, timeout=300)
     r = subprocess.run([exe], capture_output=True, text=True, timeout=300)
     return r.stdout.strip().splitlines()[-1]
 

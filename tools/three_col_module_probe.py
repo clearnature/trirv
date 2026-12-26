@@ -17,12 +17,13 @@ import sys
 _PATH_BOOTSTRAP_ = 1
 import os as _os, sys as _sys
 _R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
-for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger", "tests"):
     _p = _os.path.join(_R, _d)
     if _p not in _sys.path:
         _sys.path.insert(0, _p)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from _build_cache import HOSTCC  # noqa: E402
 OUT = os.path.join(ROOT, "tmp", "three_col_module_probe")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 CC = os.path.join(ROOT, "cc", "bin", "trirv_cc")
@@ -55,7 +56,7 @@ def selftest(trv, tag, runner=None):
 def host_column():
     exe = os.path.join(OUT, "tricpp_host3")
     srcs = collect(["cpp/c/*.c"]) + [os.path.join(ROOT, m) for m in MODS]
-    r = run(["gcc", "-std=gnu11", "-O2", "-I", "cpp/c", "-I", "cc", "-I", "cpp/c/port_host",
+    r = run([HOSTCC, "-std=gnu11", "-O2", "-I", "cpp/c", "-I", "cc", "-I", "cpp/c/port_host",
              "-o", exe] + srcs)
     if r.returncode != 0:
         print("  host: BUILD FAIL\n", (r.stderr or r.stdout)[-1200:])

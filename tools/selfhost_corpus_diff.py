@@ -17,12 +17,13 @@ import sys
 _PATH_BOOTSTRAP_ = 1
 import os as _os, sys as _sys
 _R = _os.path.abspath(_os.path.join(_os.path.dirname(__file__), ".."))
-for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
+for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger", "tests"):
     _p = _os.path.join(_R, _d)
     if _p not in _sys.path:
         _sys.path.insert(0, _p)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from _build_cache import HOSTCC  # noqa: E402
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 SRC = os.path.join(ROOT, "cc", "cc.c")
 OUT = os.path.join(ROOT, "tmp", "corpus_diff")
@@ -62,7 +63,7 @@ def collect():
 def main():
     os.makedirs(OUT, exist_ok=True)
     stage0 = os.path.join(OUT, "stage0")
-    r = run(["gcc", "-std=gnu11", "-O2", "-o", stage0, SRC], timeout=120)
+    r = run([HOSTCC, "-std=gnu11", "-O2", "-o", stage0, SRC], timeout=120)
     if r.returncode != 0:
         print(f"stage0 构建失败: {r.stderr[:300]}")
         return 1

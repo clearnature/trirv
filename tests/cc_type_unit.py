@@ -26,6 +26,7 @@ import subprocess
 import sys
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
+from _build_cache import HOSTCC
 
 ROOT = _bootstrap._R
 UNIT = "tests/corpus/type_whitebox.c"
@@ -91,7 +92,7 @@ def main():
     out = {}
 
     # ---------- 列 1：宿主标准 ----------
-    for name, cc, extra in (("gcc", "gcc", ["-O2"]), ("clang", "clang", ["-O2"]),
+    for name, cc, extra in (("host", HOSTCC, ["-O2"]), ("clang", "clang", ["-O2"]),
                             ("clang+ASan/UBSan", "clang", ASAN)):
         exe = os.path.join(d, "typeunit_" + str(len(out)))
         r = run([cc] + STRICT + extra + ["-I", "cc", UNIT, "-o", exe])
@@ -105,15 +106,15 @@ def main():
                  and not any(ln.startswith("FAIL ") for ln in v.stdout.splitlines()))
         check("列 1 %s 运行：0 FAIL、stderr 为空" % name, clean,
               (v.stderr + "\n" + v.stdout)[-400:])
-    ref = out.get("gcc", "")
+    ref = out.get("host", "")
     for name, text in out.items():
-        if name != "gcc":
-            check("输出与列 1 gcc 逐字节相同：%s" % name, text == ref, first_diff(ref, text))
+        if name != "host":
+            check("输出与列 1 host 逐字节相同：%s" % name, text == ref, first_diff(ref, text))
     n_ck = 0
     for ln in ref.splitlines():
         if ln.startswith("checks: "):
             n_ck = int(ln.split()[1])
-    check("列 1 gcc 输出以汇总行收尾（%d 项检查）" % n_ck, n_ck >= 270 and ref.endswith("type unit: PASS\n"), ref[-200:])
+    check("列 1 host 输出以汇总行收尾（%d 项检查）" % n_ck, n_ck >= 270 and ref.endswith("type unit: PASS\n"), ref[-200:])
 
     # ---------- 列 2：trirv_cc ----------
     from _build_cache import build_host_cc

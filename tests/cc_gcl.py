@@ -23,7 +23,7 @@ import sys
 import _bootstrap
 import _ccsrc
 import _trvio
-from _build_cache import build_host_cc, HOST_STDCKDINT_INC
+from _build_cache import HOSTCC, build_host_cc, HOST_STDCKDINT_INC
 
 ROOT = _bootstrap._R
 CC_SRC = os.path.join(ROOT, "cc", "cc.c")
@@ -264,7 +264,7 @@ def main():
                 fp.write(mutated)
         entry = os.path.join(d2, "cc.c")
         b2 = os.path.join(d2, "cc")
-        rb = subprocess.run(["gcc", "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC
+        rb = subprocess.run([HOSTCC, "-std=gnu11", "-O2"] + HOST_STDCKDINT_INC
                             + ["-I", d2, "-o", b2, entry],
                             capture_output=True, text=True, timeout=300)
         return (b2 if rb.returncode == 0 else None), rb

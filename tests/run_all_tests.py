@@ -66,7 +66,7 @@ def sweep_sys_tmp(base=None, max_age_s=SYS_TMP_SWEEP_S, now=None):
             continue
     return removed, freed, len(os.listdir(base))
 
-from _build_cache import sync_cc_bin  # noqa: E402（脚本目录 = tests/）
+from _build_cache import HOSTCC, sync_cc_bin  # noqa: E402（脚本目录 = tests/）
 
 # 这三个套件共享一份 VM 自编译 master（tmp/selfhost_master/<key>，flock 串行）；
 # 在 E5 这类单核较慢的机器上 master 冷构建需要 ~20 分钟，不能套用 600s 通用上限。
@@ -644,6 +644,7 @@ def main():
         return 0
 
     print("TriRV 全量测试")
+    print(f"  · HOSTCC={HOSTCC}   JOBS={max(1, args.jobs)}")
     for note in _build_binaries():
         print(f"  · {note}")
     if args.san:

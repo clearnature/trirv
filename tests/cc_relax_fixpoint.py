@@ -159,7 +159,7 @@ def longjump_prog(n):
 def host_oracle(path):
     """宿主编译运行同一份源码，取退出码。"""
     exe = path + ".host"
-    subprocess.run(["gcc", "-w", "-o", exe, path], check=True, capture_output=True, timeout=300)
+    subprocess.run([HOSTCC, "-w", "-o", exe, path], check=True, capture_output=True, timeout=300)
     r = subprocess.run([exe], capture_output=True, text=True, timeout=300)
     return r.returncode
 

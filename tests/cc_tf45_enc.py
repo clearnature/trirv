@@ -39,7 +39,7 @@ import sys
 import _bootstrap
 import _ccsrc
 import float as tf
-from _build_cache import build_host_cc
+from _build_cache import HOSTCC, build_host_cc
 
 ROOT = _bootstrap._R
 CC_SRC = os.path.join(ROOT, "cc", "cc.c")
@@ -158,7 +158,7 @@ def red_selfcheck(base):
             continue
         entry = _ccsrc.build_mutated_tree(work, mutated, original=base, entry=CC_SRC)
         outbin = os.path.join(work, "cc_red")
-        rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", work, "-I",
+        rb = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", work, "-I",
                              os.path.join(ROOT, "cpp", "c", "port_host"),
                              "-o", outbin, entry],
                             capture_output=True, text=True)

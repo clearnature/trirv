@@ -30,6 +30,7 @@ import sys
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
 import _tf45_dec as D
+from _build_cache import HOSTCC
 
 ROOT = _bootstrap._R
 UNIT = "tests/corpus/declit_whitebox.c"
@@ -310,7 +311,7 @@ def red_selfcheck(cmds, big, d):
             f.write(text)
         if os.path.exists(exe):
             os.remove(exe)
-        r = subprocess.run(["gcc"] + STRICT + ["-O2", UNIT, "-o", exe], cwd=root, capture_output=True, text=True)
+        r = subprocess.run([HOSTCC] + STRICT + ["-O2", UNIT, "-o", exe], cwd=root, capture_output=True, text=True)
         if r.returncode or r.stdout or r.stderr:
             return None, (r.stderr or r.stdout).strip()[-300:]
         with open(exe, "rb") as f:
@@ -375,7 +376,7 @@ def main():
         return 0 if n == len(res) else 1
     n_win_steps = sum(len(c[1]) for c in cmds if c[2] and c[2][0] == "inv")
     out = {}
-    for name, cc, extra in (("gcc", "gcc", ["-O2"]), ("clang+ASan/UBSan", "clang", ASAN)):
+    for name, cc, extra in (("host", HOSTCC, ["-O2"]), ("clang+ASan/UBSan", "clang", ASAN)):
         exe = os.path.join(d, "declitunit_" + str(len(out)))
         r = run([cc] + STRICT + extra + [UNIT, "-o", exe])
         check("严格 -std=c23 零诊断编译：%s（内核 %s + 探针 %s）" % (name, KERNEL, UNIT),
@@ -384,18 +385,18 @@ def main():
             continue
         v = run([exe], stdin="\n".join(c[0] for c in cmds) + "\n")
         out[name] = v
-    if "gcc" not in out:
+    if "host" not in out:
         print("declit unit: FAIL\nDeclit 内核单元：%d PASS / %d FAIL" % (ok, bad))
         return 1
-    ref = out["gcc"].stdout
+    ref = out["host"].stdout
     for name, v in out.items():
         check("%s 运行：exit 0、stderr 为空（ASan/UBSan 零报告）" % name,
               v.returncode == 0 and v.stderr == "", (v.stderr or v.stdout)[-400:])
-        if name != "gcc":
+        if name != "host":
             rl, vl = ref.split("\n"), v.stdout.split("\n")
             first = next((i for i in range(max(len(rl), len(vl)))
                           if (rl[i] if i < len(rl) else "<eof>") != (vl[i] if i < len(vl) else "<eof>")), None)
-            check("输出与 gcc 列逐字节相同：%s" % name, first is None,
+            check("输出与 host 列逐字节相同：%s" % name, first is None,
                   "" if first is None else "第 %d 行：%r vs %r" % (first + 1, rl[first] if first < len(rl) else "", vl[first] if first < len(vl) else ""))
     rows = [ln for ln in ref.split("\n")][:-1] if ref.endswith("\n") else ref.split("\n")
 

@@ -38,7 +38,7 @@ import sys
 
 import _bootstrap
 import _ccsrc
-from _build_cache import build_host_cc
+from _build_cache import HOSTCC, build_host_cc
 
 ROOT = _bootstrap._R
 CC_SRC = os.path.join(ROOT, "cc", "cc.c")
@@ -374,7 +374,7 @@ def main():
     with open(gprobe, "w") as fp:
         fp.write(probe_src)
     gbin = os.path.join(gdir, "probe")
-    rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", os.path.join(ROOT, "cc"),
+    rb = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", os.path.join(ROOT, "cc"),
                          "-I", os.path.join(ROOT, "cpp", "c", "port_host"),
                          "-o", gbin, gprobe, hir_src_path,
                          os.path.join(ROOT, "cc", "type.c"), os.path.join(ROOT, "cc", "arena.c")],
@@ -432,7 +432,7 @@ def main():
             _ccsrc.write_mutation(d3, mutated, CC_SRC, original=text)
             sp = os.path.join(d3, "cc.c")
             bin3 = os.path.join(d3, "cc_stage_red")
-            rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", d3, "-I",
+            rb = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", d3, "-I",
                                  os.path.join(ROOT, "cpp", "c", "port_host"), "-o", bin3, sp],
                                 capture_output=True, text=True)
             if rb.returncode != 0:
@@ -478,7 +478,7 @@ def main():
         check("D 红自证：NONE 漏标变异体真生效（与工作树不同，两道守卫都关）", l1_mut != base)
         _ccsrc.write_mutation(d2, l1_mut, CC_SRC, original=text)
         bin2 = os.path.join(d2, "cc_l1red")
-        rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", d2, "-I",
+        rb = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", d2, "-I",
                              os.path.join(ROOT, "cpp", "c", "port_host"), "-o", bin2, src2],
                             capture_output=True, text=True)
         if rb.returncode == 0:
@@ -494,7 +494,7 @@ def main():
             l2_mut = base.replace("if(imm < -18)", "if(0 && imm < -18)")
             check("D 红自证：帧下界变异体真生效（与工作树不同）", l2_mut != base)
             _ccsrc.write_mutation(d2, l2_mut, CC_SRC, original=text)
-            rb2 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", d2, "-I",
+            rb2 = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", d2, "-I",
                                   os.path.join(ROOT, "cpp", "c", "port_host"), "-o", bin2, src2],
                                  capture_output=True, text=True)
             if rb2.returncode == 0:
@@ -520,7 +520,7 @@ def main():
         with open(gp, "w", encoding="utf-8") as fp:
             fp.write(hmut)
         gbin2 = os.path.join(dg, "probe")
-        rb2 = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", dg,
+        rb2 = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", dg,
                               "-I", os.path.join(ROOT, "cpp", "c", "port_host"),
                               "-o", gbin2, gprobe, gp,
                               os.path.join(dg, "type.c"), os.path.join(dg, "arena.c")],

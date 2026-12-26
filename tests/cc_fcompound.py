@@ -57,7 +57,7 @@ import _ccsrc
 
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
-from _build_cache import build_host_cc, ensure_trvo  # noqa: E402
+from _build_cache import HOSTCC, build_host_cc, ensure_trvo  # noqa: E402
 
 CCSRC = os.environ.get("TRV_CC_SRC") or os.path.join(R, "cc/cc.c")   # TRV_CC_SRC：红自证时指向旧源码
 GUARD = os.path.join(R, "tests/cc_float_guard.py")
@@ -132,7 +132,7 @@ def host_expect(case):
     with open(cf, "w") as f:
         f.write("int printf(const char*, ...);\n" + src)
     exe = cf + ".bin"
-    r0 = subprocess.run(["gcc", "-O0", "-w", "-o", exe, cf], capture_output=True, text=True, timeout=120)
+    r0 = subprocess.run([HOSTCC, "-O0", "-w", "-o", exe, cf], capture_output=True, text=True, timeout=120)
     if r0.returncode:
         raise SystemExit("host compile failed: %s\n%s" % (case[2][:60], r0.stderr[-300:]))
     r = subprocess.run([exe], capture_output=True, text=True, timeout=120)
@@ -417,7 +417,7 @@ def mutation_selfcheck(cc, d, want):
         exe = os.path.join(dd, safe)
         entry = _ccsrc.build_mutated_tree(exe + "_src", mutated, original=src, entry=CCSRC)
         # unity 里 include 的 arena.c / type.c 经 -I 副本目录解析；变异体编译失败记未命中，不算红
-        rb = subprocess.run(["gcc", "-std=gnu11", "-O2", "-I", exe + "_src",
+        rb = subprocess.run([HOSTCC, "-std=gnu11", "-O2", "-I", exe + "_src",
                              "-I", os.path.join(R, "cpp/c/port_host"),
                              "-o", exe, entry], cwd=R, capture_output=True, text=True, timeout=300)
         if rb.returncode:

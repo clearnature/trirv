@@ -36,7 +36,7 @@ import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
 import cc_backend as cc
 import isa as isa
 import vm as vm
-from _build_cache import build_host_cc
+from _build_cache import HOSTCC, build_host_cc
 
 ROOT = _bootstrap._R
 UNIT = "tests/corpus/libc_whitebox.c"
@@ -238,7 +238,7 @@ def main():
     if host_tu:
         with open(tu, "w", encoding="utf-8") as fp:
             fp.write(host_tu)
-        for name, hcc, extra in (("gcc", "gcc", ["-O2"]), ("clang", "clang", ["-O2"]),
+        for name, hcc, extra in (("host", HOSTCC, ["-O2"]), ("clang", "clang", ["-O2"]),
                                  ("clang+ASan/UBSan", "clang", ASAN)):
             exe = os.path.join(d, "libc_wb_" + name.replace("/", "_").replace("+", "_"))
             r = run([hcc] + STRICT + extra + [tu, "-o", exe])
