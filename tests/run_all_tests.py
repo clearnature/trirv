@@ -484,6 +484,7 @@ SUITES = [
     ("fuzz.py",             "随机指令 fuzz 1500",       True,  None),
     ("fuzz_mem.py",         "随机访存 fuzz 1000",       True,  None),
     ("fuzz_csr.py",         "随机 CSR fuzz 800",        True,  None),
+    ("lsan_audit.py",       "Linux LSan 泄漏台账审计（已知台账放行、新泄漏翻红；--red 变异自证）", True, None),
 ]
 
 # M4-1b Tier 0 成员表（2026-12-25 预审，宿主可判定的静态/契约锁；不调用 guest VM）。

@@ -10,6 +10,7 @@ echo "HOSTCC=$HOSTCC"
 "$HOSTCC" --version 2>/dev/null | head -n 1
 echo "TARGET=$(uname -s)/$(uname -m) CC_TARGET=$("$HOSTCC" -dumpmachine 2>/dev/null || echo unknown) JOBS=$JOBS"
 if [ "${TRV_GATE_FULL:-0}" = "1" ]; then
+    # 全量由 run_all_tests.py 运行；其中 lsan_audit.py 为 slow 套件（--fast 跳过，gate_fast 不跑）。
     exec python3 tests/run_all_tests.py --jobs "$JOBS" "$@"
 fi
 exec python3 tests/run_all_tests.py --fast --jobs "$JOBS" "$@"

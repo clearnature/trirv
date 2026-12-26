@@ -154,3 +154,5 @@ v2 单遍 C 词法扫描器；基线快照 `5fe9dfe`（未迁 SPLIT-1b，42 个�
   会把 `main` 下所有泄漏一起静音（实测），故不使用 suppression 文件。
 - 后续：下一笔允许改 codegen 的 PR 与 P0 +5 unbounded 一起补 `free()`（正常路径 + `-l needs file`
   提前返回路径），并移除测试放行。
+- 完整 Linux LSan 泄漏台账（含本 36B 与既有退出期泄漏）见
+  [lsan-leaks-ubuntu.md](lsan-leaks-ubuntu.md)。
