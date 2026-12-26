@@ -17,6 +17,7 @@ import subprocess
 import sys
 
 import _bootstrap
+import _ccsrc
 from _build_cache import HOSTCC, build_cport
 
 ROOT = _bootstrap._R
@@ -124,10 +125,9 @@ def main():
             print("FAIL " + tag + (("  " + str(detail)[-400:]) if detail else ""))
 
     hdr = open(HDR, encoding="utf-8").read()
-    # SPLIT-CC ctx 前置片：CompileCtx/cx_errorf 在 cc/ctx.{h,c}；cc 锚点按模块清单拼接
-    cc = "\n".join(open(p, encoding="utf-8").read() for p in (CC, CTX_H, CTX_C,
-                                                             os.path.join(ROOT, "cc", "driver", "be_runtime.c"),
-                                                             os.path.join(ROOT, "cc", "driver", "cc_driver.c")) if os.path.isfile(p))
+    # SPLIT-CC：cc 锚点按 unity 视图扫描；CompileCtx/cx_errorf 在独立前置片 cc/ctx.{h,c}（不在 unity 展开面内）
+    cc = "\n".join([_ccsrc.read_unity(CC), open(CTX_H, encoding="utf-8").read(),
+                    open(CTX_C, encoding="utf-8").read()])
     lex = open(LEX, encoding="utf-8").read()
     lexh = open(LEXH, encoding="utf-8").read()
     par = open(PAR, encoding="utf-8").read()

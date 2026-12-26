@@ -13,31 +13,10 @@ import re
 import sys
 
 import _bootstrap
+import _ccsrc
 
 ROOT = _bootstrap._R
 CC = os.path.join(ROOT, "cc", "cc.c")
-CC_MODS = [os.path.join(ROOT, "cc", "lex", "lex_pp.c"),
-           os.path.join(ROOT, "cc", "cg", "trirv_isa.h"),
-           os.path.join(ROOT, "cc", "cg", "be_asm.c"),
-           os.path.join(ROOT, "cc", "cg", "be_tvo.c"),
-           os.path.join(ROOT, "cc", "cg", "be_obj.c"),
-           os.path.join(ROOT, "cc", "cg", "be_float.c"),
-           os.path.join(ROOT, "cc", "cg", "be_obj_write.c"),
-           os.path.join(ROOT, "cc", "driver", "be_runtime.c"),
-           os.path.join(ROOT, "cc", "driver", "cc_driver.c"),
-           os.path.join(ROOT, "cc", "cg", "be_shared.h"),
-           os.path.join(ROOT, "cc", "cg", "be_cg_types.h"),
-           os.path.join(ROOT, "cc", "cg", "be_link_types.h"),
-           os.path.join(ROOT, "cc", "cg", "be_cg_state.c"),
-           os.path.join(ROOT, "cc", "cg", "be_cg_record_emit.c"),
-           os.path.join(ROOT, "cc", "cg", "be_cg_eval.c"),
-           os.path.join(ROOT, "cc", "cg", "be_cg_hir.c"),
-           os.path.join(ROOT, "cc", "hir", "hir_loader.h"),
-           os.path.join(ROOT, "cc", "hir", "hir_loader.c"),
-           os.path.join(ROOT, "cc", "hir", "hir_gen.c"),
-           os.path.join(ROOT, "cc", "opt", "opt_pass.c"),
-           os.path.join(ROOT, "cc", "opt", "peephole.c"),
-           os.path.join(ROOT, "cc", "fe_c", "fe_c.c")]
 
 
 def problems(text):
@@ -57,7 +36,7 @@ def problems(text):
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    text = open(CC, encoding="utf-8").read() + "\n" + "\n".join(open(x, encoding="utf-8").read() for x in CC_MODS if os.path.isfile(x))
+    text = _ccsrc.read_unity(CC)                 # SPLIT-CC：按 unity 展开顺序读源码视图
     bad = problems(text)
     ok = fail = 0
     if bad:

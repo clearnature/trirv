@@ -25,7 +25,6 @@ import sys
 import _bootstrap
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "cc", "cc.c")
 VM = os.path.join(ROOT, "vm", "bin", "trirv_vm")
 MAX_OBJ = 4782969  # 3^14
 

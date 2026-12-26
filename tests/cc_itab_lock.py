@@ -31,36 +31,20 @@ import sys
 
 import _bootstrap
 import _trvio
+import _ccsrc
 import isa as isa
 from _build_cache import HOSTCC, build_host_cc
 
 ROOT = _bootstrap._R
 CC_ISA = os.path.join(ROOT, "cc", "cg", "trirv_isa.h")
 CC_ASM = os.path.join(ROOT, "cc", "cg", "be_asm.c")
-CC_MODS = [os.path.join(ROOT, "cc", "cg", "trirv_isa.h"),
-           os.path.join(ROOT, "cc", "cg", "be_asm.c"),
-           os.path.join(ROOT, "cc", "cg", "be_tvo.c"),
-           os.path.join(ROOT, "cc", "cg", "be_obj.c"),
-           os.path.join(ROOT, "cc", "cg", "be_float.c"),
-           os.path.join(ROOT, "cc", "cg", "be_obj_write.c"),
-           os.path.join(ROOT, "cc", "driver", "be_runtime.c"),
-           os.path.join(ROOT, "cc", "driver", "cc_driver.c"),
-           os.path.join(ROOT, "cc", "cg", "be_cg_state.c"),
-           os.path.join(ROOT, "cc", "cg", "be_cg_record_emit.c"),
-           os.path.join(ROOT, "cc", "cg", "be_cg_eval.c"),
-           os.path.join(ROOT, "cc", "cg", "be_cg_hir.c"),
-           os.path.join(ROOT, "cc", "hir", "hir_loader.h"),
-           os.path.join(ROOT, "cc", "hir", "hir_loader.c"),
-           os.path.join(ROOT, "cc", "hir", "hir_gen.c"),
-           os.path.join(ROOT, "cc", "opt", "opt_pass.c"),
-           os.path.join(ROOT, "cc", "opt", "peephole.c"),
-           os.path.join(ROOT, "cc", "fe_c", "fe_c.c")]
 CC_MAIN = os.path.join(ROOT, "cc", "cc.c")
 VM_SRC = os.path.join(ROOT, "vm", "vm.c")
 
 
 def read_cc_all():
-    return "\n".join(open(p).read() for p in [CC_MAIN] + CC_MODS if os.path.isfile(p))
+    """SPLIT-CC：asm/表锚点按 unity 视图（cc.c + 展开模块）读取。"""
+    return _ccsrc.read_unity(CC_MAIN)
 
 # ---- asm_line 特判集（不在 ITAB，由编码入口的 if 分支直接出编码；审计 §0 已计入覆盖）----
 # EBREAK `(9,1,0)` 与 FENCE `(10,0,0)`：ITAB 里只有 ECALL / FENCE.I，这两条走特判。

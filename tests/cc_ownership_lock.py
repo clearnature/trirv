@@ -36,6 +36,7 @@ import re
 import sys
 
 import _bootstrap
+import _ccsrc
 
 ROOT = _bootstrap._R
 CC_SRC = os.path.join(ROOT, "cc", "cc.c")
@@ -330,16 +331,8 @@ def o1b_report(cc, docs_texts, gate_text, runner_text):
 
 
 def main():
-    # SPLIT-CC：词法段已迁到 cc/lex/lex_pp.c，所有权形态按模块清单拼接核对。
-    srcs = [CC_SRC, os.path.join(ROOT, "cc", "lex", "lex_pp.c"),
-            os.path.join(ROOT, "cc", "fe_c", "fe_c.c")]
-    cgdir = os.path.join(ROOT, "cc", "cg")
-    if os.path.isdir(cgdir):
-        srcs += [os.path.join(cgdir, n) for n in sorted(os.listdir(cgdir)) if n.endswith(".c")]
-    drvdir = os.path.join(ROOT, "cc", "driver")
-    if os.path.isdir(drvdir):
-        srcs += [os.path.join(drvdir, n) for n in sorted(os.listdir(drvdir)) if n.endswith(".c")]
-    cc = "\n".join(open(p, encoding="utf-8").read() for p in srcs if os.path.isfile(p))
+    # SPLIT-CC：所有权形态按 unity 视图核对（cc.c 连同其 include 的模块/类型头）。
+    cc = _ccsrc.read_unity(CC_SRC)
     doc = open(DOC_SRC, encoding="utf-8").read()
     hdr_texts = [open(p, encoding="utf-8").read() for p in HDRS if os.path.exists(p)]
     gate = open(os.path.join(ROOT, "tools", "gate_fast.sh"), encoding="utf-8").read()
