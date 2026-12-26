@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env sh
 # 固定快车道（用户 2026-12-07 晚批准的验证矩阵：worktree/主树调试层）。
 # 六类缺一不可：类型探针（Type ADT 三列 + 覆盖率）、VMT 探针、差分恒等（两层 + ASan/UBSan 列）、
 # 堆探针、契约锁（hir 规格 / hir 校验 / 只读入参）、格式门。
@@ -9,15 +9,23 @@
 # 都只是打印——diffid.py 有差异时退出码仍是 0，B4-d 实测 5 个目标文件不同而快车道 rc=0。
 # 同日再加固 ③：改用入库的 tools/diffid.py，基线从提交源码重建，不再依赖 tmp/ 里的旧脚本与旧二进制；
 # 不再按汇总行 grep（那条兜底只看「不同 0」，看不到接受数缩水）。
-R=/Users/zesheng/ai-lab/trirv
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 T=${1:-fast}
-D=$R/tmp/routeb/fastlane
-mkdir -p $D
-cd $R || exit 9
-echo "== 源码 sha256 $(shasum -a 256 cc/cc.c | cut -c1-16)，$(wc -l < cc/cc.c | tr -d ' ') 行"
+D=$ROOT/tmp/routeb/fastlane
+mkdir -p "$D"
+cd "$ROOT" || exit 9
+# 宿主标准与门禁统一：TRV_HOSTCC > CC > clang（缺失时退回 gcc）。
+HOSTCC=${TRV_HOSTCC:-${CC:-clang}}
+command -v "$HOSTCC" >/dev/null 2>&1 || HOSTCC=gcc
+if command -v sha256sum >/dev/null 2>&1; then
+  SHA256="sha256sum"
+else
+  SHA256="shasum -a 256"
+fi
+echo "== 源码 sha256 $($SHA256 cc/cc.c | cut -c1-16)，$(wc -l < cc/cc.c | tr -d ' ') 行"
 t0=$(date +%s)
 bad=0
-gcc -std=gnu11 -O2 -I cpp/c/port_host -I cc -o $D/cc_$T cc/cc.c || { echo "构建失败"; exit 6; }
+"$HOSTCC" -std=gnu11 -O2 -I cpp/c/port_host -I cc -o "$D/cc_$T" cc/cc.c || { echo "构建失败"; exit 6; }
 clang -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wno-deprecated-declarations \
       -I cpp/c/port_host -I cc -o $D/cc_${T}_asan cc/cc.c 2> $D/build_${T}_asan.txt || { tail -n 12 $D/build_${T}_asan.txt; exit 5; }
 echo "== ① 类型探针"
