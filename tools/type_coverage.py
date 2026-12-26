@@ -80,7 +80,8 @@ def measure(src=SRC, mod=MOD, extra_srcs=()):
     d = os.path.dirname(_bootstrap.scratch(os.path.join("type_cov", "x")))
     exe = os.path.join(d, "unit")
     profraw = os.path.join(d, "unit.profraw")
-    r = run([clang, "-std=c11", "-O0", "-g", "-fprofile-instr-generate", "-fcoverage-mapping",
+    r = run([clang, "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-O0", "-g",
+             "-fprofile-instr-generate", "-fcoverage-mapping",
              "-I", "cc", src] + list(extra_srcs) + ["-o", exe])
     if r.returncode != 0:
         raise SystemExit("插桩构建失败：\n" + (r.stdout + r.stderr)[-1500:])

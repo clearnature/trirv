@@ -44,7 +44,7 @@ GUEST_LIBS = (("libc", "cc/libc.c", []), ("musl", "cc/musl.c", []),
               ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"]))
 # -Wno-deprecated-declarations：macOS SDK 把 sprintf 标成 deprecated（告警出自系统头的声明，不是自有文件）。
 STRICT = ["-std=c23", "-pedantic", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
-          "-Wno-deprecated-declarations"]
+          "-Wno-deprecated-declarations", "-D_POSIX_C_SOURCE=200809L"]
 ASAN = ["-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
 
 

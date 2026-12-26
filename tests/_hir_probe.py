@@ -16,7 +16,7 @@ from _build_cache import HOSTCC, HOST_STDCKDINT_INC, build_host_cc, unity_deps
 ROOT = _bootstrap._R
 VM = os.path.join(ROOT, "vm/bin/trirv_vm")
 CC_SRC = os.path.join(ROOT, "cc/cc.c")
-HOST_FLAGS = [HOSTCC, "-w", "-std=c11"]
+HOST_FLAGS = [HOSTCC, "-w", "-std=c11", "-D_POSIX_C_SOURCE=200809L"]
 RED_DETAIL = 300                      # FAIL 行里细节的截断长度
 
 
