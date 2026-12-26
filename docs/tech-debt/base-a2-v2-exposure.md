@@ -141,3 +141,16 @@ v2 单遍 C 词法扫描器；基线快照 `5fe9dfe`（未迁 SPLIT-1b，42 个�
 - 行号/函数以 `5fe9dfe`/`4b13371` 的 `cc/cc.c` 未迁快照为准；SPLIT-1b 后 lex/pp 段已迁至
   `cc/lex/lex_pp.c`，SPLIT-2b 后 ISA/编码与 asm/obj/writer 段已迁至 `cc/cg/`（4 个 unity 片段文件，扫描面 47）；
   总数与清单仍 408（对账 0 diff），迁移条目的新路径在下一次清理时同步。
+
+## 7. C 阶段登记：cc_driver 36B 退出期泄漏（待与 P0 +5 unbounded 同批）
+
+- 位置：`cc/driver/cc_driver.c:215-216` 的 `sizes` / `bufs` 两个 malloc 数组；正常路径未释放，
+  `-l needs file` 提前返回路径也漏。ASan 实测 **36B / 2 allocations**。
+- 分类：**纯 LSan 泄漏**（无 UAF/越界；`cc_param_count` 的 ASan+UBSan 列已确认）。
+- 本批处置：为保持 `S:cc/cc.c` / `S:cc/main.c` 的 out `a77de651…` 与自举 `064dc0ce…`，C 阶段
+  不补 `free()`；`tests/cc_param_count.py` 的 ASan 列保留泄漏检测，只放行这一精确签名
+  （36B/2 allocations + `cc_driver.c:215/216`），其他泄漏、UAF/越界、UBSan 仍红。
+  LSan suppression 只匹配函数/文件/模块名；本泄漏分配栈唯一用户帧是 `main`，`leak:main`
+  会把 `main` 下所有泄漏一起静音（实测），故不使用 suppression 文件。
+- 后续：下一笔允许改 codegen 的 PR 与 P0 +5 unbounded 一起补 `free()`（正常路径 + `-l needs file`
+  提前返回路径），并移除测试放行。

@@ -143,6 +143,23 @@ def cases():
     return out
 
 
+def known_cc_driver_leak(err):
+    """B2 已分类的纯 LSan 泄漏精确签名：cc_driver.c:215/216 的 sizes/bufs，36B/2 allocations。
+
+    注：LSan suppression 只匹配函数/文件/模块名；本泄漏分配栈唯一用户帧是 main，
+    `leak:main` 会把 main 下所有泄漏一起静音（实测），因此这里保留泄漏检测，
+    只按完整 stderr 签名放行这一处；其他泄漏、UAF/越界、UBSan 仍红。
+    """
+    return (
+        "ERROR: LeakSanitizer: detected memory leaks" in err
+        and "SUMMARY: AddressSanitizer: 36 byte(s) leaked in 2 allocation(s)." in err
+        and "cc/driver/cc_driver.c:215" in err
+        and "cc/driver/cc_driver.c:216" in err
+        and "ERROR: AddressSanitizer" not in err
+        and "runtime error" not in err
+    )
+
+
 def asan_sweep(binp):
     """ASan 版编译器编 33 / 100 / 129 / 200 个形参：退出码 0、无 ASan / UBSan 报告。返回 (是否全过, 说明)。"""
     bad = []
@@ -155,16 +172,16 @@ def asan_sweep(binp):
             f.write(src)
         if os.path.exists(tf):
             os.remove(tf)
-        # B2 分类：36B 为 cc_driver.c sizes/bufs 的纯 LSan 泄漏（无 UAF/越界）。
-        # 源头补 free 会改变 cc/cc.c unity 产物指纹 a77de651…，与本阶段硬边界冲突；
-        # 按批准口径「纯 LSan 泄漏才考虑局部抑制」仅在本 ASan 列关闭泄漏检测，
-        # UAF / 越界 / UBSan 仍由同一 ASan+UBSan 二进制捕获。
-        e = dict(os.environ)
-        opts = e.get("ASAN_OPTIONS", "")
-        e["ASAN_OPTIONS"] = (opts + ":" if opts else "") + "detect_leaks=0"
-        c = subprocess.run([binp, cf, tf], capture_output=True, text=True, timeout=600, env=e)
+        c = subprocess.run([binp, cf, tf], capture_output=True, text=True, timeout=600)
         err = c.stderr
-        if c.returncode != 0 or "AddressSanitizer" in err or "runtime error" in err or not os.path.exists(tf):
+        # B2：cc_driver.c:215/216 的 sizes/bufs 退出期泄漏（36B / 2 allocations）是已分类的纯 LSan 泄漏。
+        # 本批为保持 S:cc/cc.c out a77de651… 不补 free()，这里只放行这一精确签名；
+        # 其他泄漏、UAF/越界（AddressSanitizer）或 UBSan runtime error 仍判失败。
+        known_leak = known_cc_driver_leak(err)
+        if ((c.returncode != 0 and not known_leak)
+                or "runtime error" in err
+                or ("AddressSanitizer" in err and not known_leak)
+                or not os.path.exists(tf)):
             bad.append("%d 形参 rc=%d %s" % (n, c.returncode, err.strip().splitlines()[-1][:80] if err.strip() else ""))
     return (not bad), "; ".join(bad)
 
