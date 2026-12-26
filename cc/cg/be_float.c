@@ -27,9 +27,9 @@
 #include "be_standalone.h"
 typedef struct { int line; int col; } SourceLoc;
 static int trv_fparse_err;
-static int emit_frr(const char*op,int fd,int fs1,int fs2);
-static int emit_flw(const char*op,int fd,int base,int imm);
-static int emit_fsw(const char*op,int fs,int base,int imm);
+static int (emit_frr)(const char*op,int fd,int fs1,int fs2);
+static int (emit_flw)(const char*op,int fd,int base,int imm);
+static int (emit_fsw)(const char*op,int fs,int base,int imm);
 static int loc_has_col(SourceLoc loc);
 static uint32_t rec_encode(long long r,int idx);
 static void emit_branch(const char *op,int rs1,int rs2,const char *label);

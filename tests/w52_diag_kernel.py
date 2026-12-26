@@ -125,7 +125,9 @@ def main():
 
     hdr = open(HDR, encoding="utf-8").read()
     # SPLIT-CC ctx 前置片：CompileCtx/cx_errorf 在 cc/ctx.{h,c}；cc 锚点按模块清单拼接
-    cc = "\n".join(open(p, encoding="utf-8").read() for p in (CC, CTX_H, CTX_C) if os.path.isfile(p))
+    cc = "\n".join(open(p, encoding="utf-8").read() for p in (CC, CTX_H, CTX_C,
+                                                             os.path.join(ROOT, "cc", "driver", "be_runtime.c"),
+                                                             os.path.join(ROOT, "cc", "driver", "cc_driver.c")) if os.path.isfile(p))
     lex = open(LEX, encoding="utf-8").read()
     lexh = open(LEXH, encoding="utf-8").read()
     par = open(PAR, encoding="utf-8").read()
