@@ -34,7 +34,6 @@ typedef struct LowerCtx {
     int is_const;           /* __const__ */
     int ret_void;           /* __ret_void__ */
     int terminate;          /* __terminate__（main） */
-    int eh_suppress;        /* catch 体内停用检查点（P7） */
     int tryd;               /* TRYD（P7） */
     int eh_flag;            /* EH 门控（Sema.eh_flag 快照） */
     const char *recv_owner; /* __recv_owner__ */
