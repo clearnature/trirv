@@ -33,8 +33,8 @@
 | `[[…]]` 属性语法（接受跳过） | `[已实现+实测]` | `fe_c.c:267` |
 | `constexpr` 常量表达式维度 | `[已实现+实测]` | `array_dim_text`（enum/constexpr 名查表） |
 | `stdckdint.h`（`ckd_add/sub/mul`） | `[已实现+实测]` | 三份 port 均入库（`port`/`port_tcc`/`port_host`） |
-| `constexpr` 对象面（全局/类）与 constexpr 函数 | `[未实现/排期]` | cpp/c sema/parser **零 constexpr 实现**（本轮 grep 实证） |
-| 位域（二进制） | `[明确出界→排期]` | SELFHOST-PLAN T4 架构判定：trirv_cc 不支持二进制位域（0.1.33 位域拒绝）；`be_cg_eval` 的 `bitint_*` 是 `_BitInt` 语义版，非位域 |
+| `constexpr` 对象面（全局/类）与 constexpr 函数 | `[未实现/排期]` | grep 实证：`grep -rn "constexpr" cpp/c/*.c cpp/c/*.h` = **0 行**（HEAD `5607f1d`） |
+| 位域（二进制） | `[未实现/排期]` | SELFHOST-PLAN T4 架构判定：trirv_cc 不支持二进制位域（0.1.33 位域拒绝）；`be_cg_eval` 的 `bitint_*` 是 `_BitInt` 语义版，非位域。**标签判例**：架构判定≠用户裁决，不得标 `[明确出界]`（AGENTS.md §2 首个判例，2026-12-28） |
 | `_BitInt(N)` >64 | `[明确出界→待核]` | `91_reject_bitint65.c` 拒收；是否放开 N>64 待 M6 裁决 |
 | `_Atomic` 全语义 | `[未实现/排期]` | 见 §1 |
 | `typeof_unqual` / `auto`(C23) / 单参 `static_assert` / `enum : T` / `{}` 空初始化 / `#embed` / `unreachable()` / `'` 数字分隔符 / `0b` 二进制字面量 / `<stdbit.h>` / `thread_local`+`<threads.h>` | `[未实现/排期]` | 待 M6 逐条开工（grep cpp/c 零命中的项） |
