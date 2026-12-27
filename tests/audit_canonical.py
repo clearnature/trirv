@@ -64,7 +64,12 @@ def patch_first_data_byte(path, value):
             d[seg] = value
             break
         off = seg + ln
-    open(path, "wb").write(d)
+    # G1-2 实践（L1a-9）：原子写——并发读不再见截断空洞（ADR-40 macOS 首跑
+    # FAIL→串行重试 PASS 的空洞读症状根因）。
+    tmp = path + ".tmp.%d" % os.getpid()
+    with open(tmp, "wb") as fp:
+        fp.write(d)
+    os.replace(tmp, path)
 
 
 def run(path, audit):
@@ -91,7 +96,10 @@ def main():
     bad = 0
     for i, v in enumerate(vals):
         p = os.path.join(TMP, "case%d.trv" % i)
-        open(p, "wb").write(open(base, "rb").read())
+        tmp = p + ".tmp.%d" % os.getpid()
+        with open(tmp, "wb") as fp:
+            fp.write(open(base, "rb").read())
+        os.replace(tmp, p)                    # 原子写：同 G1-2 实践
         patch_first_data_byte(p, v)
         rn, _ = run(p, False)
         ra, err = run(p, True)
