@@ -28,7 +28,7 @@ SCAN_CPP_GLOB = "cpp/c"
 # v2 基线（零余量，实测 35/198/175=408；旧 353=31/182/140 是 legacy_strip_source 误匹配遮蔽前的历史基线，
 # 双口径留痕见 docs/tech-debt/base-a2-v2-exposure.md 与 docs/arch/unsafe-surface.md）。
 BASELINE = {
-    "unbounded_strfmt": 35,
+    "unbounded_strfmt": 30,
     "fixed_char_buf": 198,
     "raw_ptr_cast": 175,
 }

@@ -216,11 +216,11 @@ static void array_dim_text(char*out,size_t cap){
         int dln=tok_line(t);
         Node*de=parse_expr(); tri_wide dv=0;
         if(!const_eval(de,&dv)){
-            cx_errorf("L%d: array size must be a constant expression\n",dln); strcpy(out,"1"); return;
+            cx_errorf("L%d: array size must be a constant expression\n",dln); out[0]='1'; out[1]=0; return;
         }
         if(dv<=0||dv>TRI_MAX_OBJ_BYTES){
             char vs[64]; tri_wide_dec(dv,vs,sizeof(vs));
-            cx_errorf("L%d: array size %s outside [1, %d]\n",dln,vs,TRI_MAX_OBJ_BYTES); strcpy(out,"1"); return;
+            cx_errorf("L%d: array size %s outside [1, %d]\n",dln,vs,TRI_MAX_OBJ_BYTES); out[0]='1'; out[1]=0; return;
         }
         tri_wide_dec(dv,out,cap);
         return;
@@ -230,7 +230,7 @@ static void array_dim_text(char*out,size_t cap){
     if(v<=0 || v>TRI_MAX_OBJ_BYTES){
         char vs[64]; tri_wide_dec(v,vs,sizeof(vs));
         cx_errorf("L%d: array size %s outside [1, %d]\n",
-                tok_line(t),vs,TRI_MAX_OBJ_BYTES); strcpy(out,"1"); return;
+                tok_line(t),vs,TRI_MAX_OBJ_BYTES); out[0]='1'; out[1]=0; return;
     }
     tri_wide_dec(v,out,cap);
 }
@@ -4147,7 +4147,9 @@ static tri_wide s_tritop(int mode,tri_wide a,tri_wide b){
     }
     return s_pack(dr);
 }
-static void s_fail(Node*n,const char*why){
+static void s_fail(Node*n,const char*why){   /* exit(2) 收尾；_Noreturn 被
+    selfhost C23 子集词法锁禁用（B 类 C11 关键字）——base-a2 该项按
+    「std_lock 阻断」结项，显式 -Wimplicit-fallthrough 实测 0 */
     fprintf(stderr,"UNSUPPORTED: 全局初始化 '%s' 不是常量表达式：%s（kind=%d sym=%s）\n",
             SYM.current_glob_name?SYM.current_glob_name:"?",why,n->k,n->s?n->s:"?");
     exit(2);

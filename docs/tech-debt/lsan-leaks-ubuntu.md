@@ -67,8 +67,8 @@ cpp/c/cpp_sema_tmpl2.c object 46284 356
 cpp/c/cpp_sema_vec.c object 38823 288
 cpp/c/cpp_types.c object 30669 230
 cpp/c/tricpp.c object 74416 544
-self link 755535 27705
-self object 355037 16906
+self link 755575 27711
+self object 355077 16912
 tests/corpus/arena_unit.c link 453338 12044
 tests/corpus/arena_unit.c object 52840 1245
 tests/corpus/guest_float_consts.c link 400623 10822

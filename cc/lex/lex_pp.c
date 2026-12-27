@@ -566,7 +566,15 @@ static void pp_expand(const char *s, int depth, char **out, int *n, int *cap){
                 int len=0; for(int i=m->nparams;i<na;i++) len+=(int)strlen(args[i])+2;
                 vatext=malloc((size_t)len+1); if(!vatext){ fprintf(stderr,"oom\n"); exit(1); }
                 vatext[0]=0;
-                for(int i=m->nparams;i<na;i++){ if(i>m->nparams) strcat(vatext,", "); strcat(vatext,args[i]); }
+                {   /* P0 清债（2026-12-27）：手动拼接替代 strcat——vatext 是精确尺寸缓冲，
+                       行为逐字节等价（off 计入分隔符与实参）；消除 unbounded_strfmt ×2。 */
+                    size_t voff=0;
+                    for(int i=m->nparams;i<na;i++){
+                        if(i>m->nparams){ memcpy(vatext+voff,", ",2); voff+=2; }
+                        size_t al=strlen(args[i]); memcpy(vatext+voff,args[i],al); voff+=al;
+                    }
+                    vatext[voff]=0;
+                }
                 params2[np2]=m->vaname; args2[np2]=vatext; np2++;
             }
             /* __VA_OPT__(…)（C23 6.10.5.2）：变参实参为空 → 整体消失；否则换成括号内内容。
