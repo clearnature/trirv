@@ -142,7 +142,7 @@ v2 单遍 C 词法扫描器；基线快照 `5fe9dfe`（未迁 SPLIT-1b，42 个�
   `cc/lex/lex_pp.c`，SPLIT-2b 后 ISA/编码与 asm/obj/writer 段已迁至 `cc/cg/`（4 个 unity 片段文件，扫描面 47）；
   总数与清单仍 408（对账 0 diff），迁移条目的新路径在下一次清理时同步。
 
-## 7. C 阶段登记：cc_driver 36B 退出期泄漏（待与 P0 +5 unbounded 同批）
+## 7. C 阶段登记：cc_driver 36B 退出期泄漏（**已清，2026-12-27 P0 清债批**）
 
 - 位置：`cc/driver/cc_driver.c:335-336`（2026-12-27 ASan 提速批前为 :215-216）的
   `sizes` / `bufs` 两个 malloc 数组；正常路径未释放，
@@ -153,7 +153,8 @@ v2 单遍 C 词法扫描器；基线快照 `5fe9dfe`（未迁 SPLIT-1b，42 个�
   （36B/2 allocations + `cc_driver.c:335/336`），其他泄漏、UAF/越界、UBSan 仍红。
   LSan suppression 只匹配函数/文件/模块名；本泄漏分配栈唯一用户帧是 `main`，`leak:main`
   会把 `main` 下所有泄漏一起静音（实测），故不使用 suppression 文件。
-- 后续：下一笔允许改 codegen 的 PR 与 P0 +5 unbounded 一起补 `free()`（正常路径 + `-l needs file`
-  提前返回路径），并移除测试放行。
+- **已清**：正常路径（`bufs[i]` 释放块尾补 `free(sizes); free(bufs);`）与 `-l needs file`
+  提前返回路径均已补 `free()`；`known_cc_driver_leak()` 白名单已拆除（`cc_param_count`
+  ASan sweep 恢复最严口径 23/0）；台账 `probe_min` 条目移除（45 条重录）。
 - 完整 Linux LSan 泄漏台账（含本 36B 与既有退出期泄漏）见
   [lsan-leaks-ubuntu.md](lsan-leaks-ubuntu.md)。

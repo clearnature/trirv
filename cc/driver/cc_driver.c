@@ -337,7 +337,12 @@ int main(int argc,char**argv){
         int nf=0;
         for(int ai=1;ai<argc;ai++){
             if(!strcmp(argv[ai],"-l")){ ai++;
-                if(ai>=argc){ fprintf(stderr,"-l needs file\n"); return 1; }
+                if(ai>=argc){
+                    /* P0 清债：提前返回路径同样释放拼接缓冲与参数表（此前漏）。 */
+                    for(int i=0;i<nf;i++) free(bufs[i]);
+                    free(sizes); free(bufs);
+                    fprintf(stderr,"-l needs file\n"); return 1;
+                }
             } else if(!strcmp(argv[ai],"-I")){ ai++; continue;
             } else if(argv[ai][0]=='-'&&argv[ai][1]=='I'){
                 continue;
@@ -364,6 +369,7 @@ int main(int argc,char**argv){
         if(getenv("TRV_LEX_EAGER")) lex_more(-1);   /* 测试/兜底：强制一次性 lex（默认关） */
         if(getenv("TRV_TOK_SELFTEST")){ lex_more(-1); tok_selftest(); }
         { for(int i=0;i<nf;i++) free(bufs[i]); }
+        free(sizes); free(bufs);   /* P0 清债：参数表本体退出期不再需要（36B/2 根除） */
         pp_free_state();               /* W5.1b-3 T1：parse 前释放宏状态 */
         CG.IS_TRVO = strlen(argv[2])>5 && !strcmp(argv[2]+strlen(argv[2])-5,".trvo");
         parse_program();
@@ -423,6 +429,11 @@ int main(int argc,char**argv){
     /* TRVO 目标文件导入：FNS/GLOBS/STRSEG 追加（在地址分配之前，
      * 让导入的全局/字符串参与统一布局；函数汇编体在 assemble 前 append）。 */
     for(int ti=0;ti<NTVOP;ti++) tvo_import(TRVO_PATHS[ti]);
+    {   /* P0 清债（2026-12-27）：导入完成即释放路径串（宿主侧无后续读者）——
+           此前每次含 .trvo/-l 输入的链接编译泄漏 N+1 个 strdup。 */
+        for(int ti=0;ti<NTVOP;ti++) free(TRVO_PATHS[ti]);
+        free(TRVO_PATHS); TRVO_PATHS=NULL; NTVOP=0; CAPTVOP=0;
+    }
 
     /* 0.1.20：局部 static 必须在全局地址分配之前提升为 BSS 全局 */
     /* M3-04-β：hoisted static 在 tvo_import 之后按 FNS 顺序合并——保持

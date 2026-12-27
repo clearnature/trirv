@@ -143,28 +143,13 @@ def cases():
     return out
 
 
-def known_cc_driver_leak(err):
-    """B2 已分类的纯 LSan 泄漏精确签名：cc_driver.c:335/336 的 sizes/bufs，36B/2 allocations。
-
-    （2026-12-27 ASan 提速批：trvo_export 从 main 抽出，main 下移 120 行，
-    同一分配点栈帧由 :215/216 移到 :335/336；泄漏本体 12B+24B=36B/2 不变。）
-
-    注：LSan suppression 只匹配函数/文件/模块名；本泄漏分配栈唯一用户帧是 main，
-    `leak:main` 会把 main 下所有泄漏一起静音（实测），因此这里保留泄漏检测，
-    只按完整 stderr 签名放行这一处；其他泄漏、UAF/越界、UBSan 仍红。
-    """
-    return (
-        "ERROR: LeakSanitizer: detected memory leaks" in err
-        and "SUMMARY: AddressSanitizer: 36 byte(s) leaked in 2 allocation(s)." in err
-        and "cc/driver/cc_driver.c:335" in err
-        and "cc/driver/cc_driver.c:336" in err
-        and "ERROR: AddressSanitizer" not in err
-        and "runtime error" not in err
-    )
-
-
 def asan_sweep(binp):
-    """ASan 版编译器编 33 / 100 / 129 / 200 个形参：退出码 0、无 ASan / UBSan 报告。返回 (是否全过, 说明)。"""
+    """ASan 版编译器编 33 / 100 / 129 / 200 个形参：退出码 0、无 ASan / UBSan / LSan 报告。返回 (是否全过, 说明)。
+
+    （P0 清债后已知白名单 known_cc_driver_leak 已拆除：cc_driver.c sizes/bufs 的
+    36B/2 退出期泄漏已在 cc/driver 补 free()（正常路径 + `-l needs file` 提前返回），
+    本 sweep 恢复最严口径——任何 sanitizer 输出即红。）
+    """
     bad = []
     for n in (33, 100, 129, 200):
         src, _ = sum_prog(n)
@@ -177,13 +162,9 @@ def asan_sweep(binp):
             os.remove(tf)
         c = subprocess.run([binp, cf, tf], capture_output=True, text=True, timeout=600)
         err = c.stderr
-        # B2：cc_driver.c:335/336 的 sizes/bufs 退出期泄漏（36B / 2 allocations）是已分类的纯 LSan 泄漏。
-        # 本批为保持 S:cc/cc.c out a77de651… 不补 free()，这里只放行这一精确签名；
-        # 其他泄漏、UAF/越界（AddressSanitizer）或 UBSan runtime error 仍判失败。
-        known_leak = known_cc_driver_leak(err)
-        if ((c.returncode != 0 and not known_leak)
+        if (c.returncode != 0
                 or "runtime error" in err
-                or ("AddressSanitizer" in err and not known_leak)
+                or "AddressSanitizer" in err
                 or not os.path.exists(tf)):
             bad.append("%d 形参 rc=%d %s" % (n, c.returncode, err.strip().splitlines()[-1][:80] if err.strip() else ""))
     return (not bad), "; ".join(bad)
