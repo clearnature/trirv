@@ -139,12 +139,23 @@ def _lock(lf):
 
 
 def _toolline(cmd):
+    """进程内 memoize（L1a-8 复核补丁）：HOSTCC --version 在单次进程内不变，
+    cc_build_key/unified_build_key/vm_content_key 合计会查询 3–5 次；
+    缓存后零重复子进程开销。跨进程仍每次实查（工具链升级即时生效）。"""
+    ck = tuple(cmd)
+    if ck in _TOOLLINE_MEMO:
+        return _TOOLLINE_MEMO[ck]
     try:
-        return subprocess.check_output(cmd, text=True,
-                                       stderr=subprocess.DEVNULL,
-                                       timeout=30).splitlines()[0]
+        out = subprocess.check_output(cmd, text=True,
+                                      stderr=subprocess.DEVNULL,
+                                      timeout=30).splitlines()[0]
     except Exception:
-        return "?"
+        out = "?"
+    _TOOLLINE_MEMO[ck] = out
+    return out
+
+
+_TOOLLINE_MEMO = {}
 
 
 SHARED_SRCS = ["cc/type.c", "cc/type.h", "cc/arena.c",
