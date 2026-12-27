@@ -242,10 +242,94 @@ def cc_build_key(extra=None):
 
 
 def compile_env_key():
-    """编译期输出相关环境开关的规范键：单轨 Typed-HIR 下无模式分支
-    （W3.7a TRV_CPP_IR 逃生舱已按 ADR adr-no-exceptions-single-hir.md 退役；
-    旧环境值不再改变缓存键，也不再影响编译输出）。"""
-    return hashlib.sha256(b"TRV_CPP_IR=removed\n").hexdigest()[:16]
+    """编译期输出相关环境开关的规范键（G1-1 硬化，L1a-8，2026-12-27）。
+
+    对账口径 = cc/ 与 cpp/c/ 内全部 getenv() 扫描，三列分类：
+      ① 改变产物字节或退出码 → 入键（下表 4 项；默认值归一化：未设置 ≡ 显式关闭，
+         同一键，避免无谓失效）；
+      ② 已退役逃生舱 → 不入键（TRV_CPP_IR：W3.7a 退役；TRV_HIR_EXPR：W4.1d A 轨撤，
+         cc/cg/be_cg_hir.c:4214「IR 路径是唯一代码生成路径」）——环境值不再改变输出；
+      ③ 纯诊断面（stderr / dump 文件，不改产物不改 rc）→ 不入键：TRV_*_DEBUG、
+         TRV_DUMP_*、TRV_ASM_DEBUG、TRV_HIR_EXPR_STATS、TRV_VERIFY_REPORT、
+         TRV_TSRC_STAT、TRV_DIAG_COL、TRV_TOP/TRV_MEMB/TRV_CTX/TRV_TABLE_DEBUG/
+         TRV_LABEL_DEBUG/TRV_DEFER_DEBUG/TRV_UNRESOLVED/TRV_TOK_SELFTEST/
+         TRV_TYPE_ASSERT/TRV_VERIFY_L3/TRV_TRV2_DEBUG。
+    此前本函数退化为常量：TRV_PEEP（driver:584 先于 trvo 导出改写 CG 记录，直接改
+    .trvo 字节）等开关不进 <out>.key，切开关后命中旧产物 = 假绿通道（G1-1）。
+    改键会使既有 <out>.key 失效一次，ensure_trvo 首用即重编——预期行为，非回归。"""
+    h = hashlib.sha256()
+    for name, eff in _ENV_EFFECTIVE:
+        h.update(name.encode())
+        h.update(b"=")
+        h.update(eff(os.environ.get(name)).encode())
+        h.update(b"\n")
+    return h.hexdigest()[:16]
+
+
+# ① 白名单：(名字, 生效值判据)。判据把「未设置」与「显式关闭/非触发值」归一到同一键。
+_ENV_EFFECTIVE = (
+    # driver:584 —— 任何非空值启用 peephole()；调用点先于 trvo 导出，直接改 .trvo 字节。
+    ("TRV_PEEP", lambda v: "1" if v else ""),
+    # trirv_isa.h:197 —— 任何非空值置 COMPACT_MODE=1（编码字节层）。
+    ("TRV_COMPACT", lambda v: "1" if v else ""),
+    # driver:596 —— 仅 "1" 切 TRV1 容器；.trvo 不读它，保守入键对账。
+    ("TRV_FORMAT", lambda v: "1" if v == "1" else ""),
+    # be_cg_record_emit.c:1094 —— 仅 "strict" 收紧记录期校验（可改退出码）。
+    ("TRV_VERIFY", lambda v: "strict" if v == "strict" else ""),
+)
+
+
+# ---------------------------------------------------------------------------
+# G1-2（L1a-9，2026-12-27）：VM 重建判据从 mtime 改为内容键。
+# mtime 通道是双向坑：头文件改后不触发、拷来的旧产物 mtime 可更新（假绿）；
+# 反过来 touch 源码也会无谓重编。内容键覆盖：VM 源码 + float.h + 宿主编译器
+# （名字与版本行）+ 构建 flags；mtime 完全不参与判定。哈希为纯进程内计算
+# （vm.c + float.h 数百 KB，<10ms），无子进程开销；stamp 写入走 tmp + os.replace
+# 原子替换，--jobs 16 并发下不存在半成品 stamp（同键内容幂等）。
+VM_FLAGS = ["-O2", "-I", ROOT]
+VM_FAST_FLAGS = ["-O2", "-I", ROOT, "-DTRIRV_NOPRUN", "-DTRIRV_LOADFAST", "-DTRIRV_ARITHFAST"]
+
+
+def vm_content_key(src, hdr, fast=False):
+    """VM 二进制的内容键：参与构建的源/头内容 + 宿主编译器 + flags（fast 变体带 3 个宏）。
+    src/hdr 可传任意路径（测试用临时树）；缺失文件以路径+占位符参与（保持键稳定）。"""
+    h = hashlib.sha256()
+    for p in (src, hdr):
+        h.update(os.path.relpath(p, ROOT).encode() if os.path.isabs(p) else p.encode())
+        h.update(b"\0")
+        try:
+            with open(p, "rb") as fp:
+                h.update(fp.read())
+        except OSError:
+            h.update(b"<missing>")
+    h.update(HOSTCC.encode())
+    h.update(_toolline([HOSTCC, "--version"]).encode())
+    h.update("\0".join(VM_FAST_FLAGS if fast else VM_FLAGS).encode())
+    return h.hexdigest()[:20]
+
+
+def stamp_read(stamp_path):
+    """读 stamp 内容（缺失/不可读 → None）。"""
+    try:
+        with open(stamp_path, encoding="utf-8") as fp:
+            return fp.read().strip()
+    except OSError:
+        return None
+
+
+def stamp_write(stamp_path, key):
+    """原子写 stamp：tmp 文件 + os.replace，同键内容幂等；并发者互不看见半成品。"""
+    d = os.path.dirname(os.path.abspath(stamp_path))
+    os.makedirs(d, exist_ok=True)
+    tmp = stamp_path + ".tmp.%d" % os.getpid()
+    with open(tmp, "w", encoding="utf-8") as fp:
+        fp.write(key)
+    os.replace(tmp, stamp_path)
+
+
+def vm_rebuild_needed(binp, stamp_path, key):
+    """G1-2 判据：产物缺失或 stamp 缺失/不匹配 → 重建；mtime 完全不参与。"""
+    return (not os.path.exists(binp)) or stamp_read(stamp_path) != key
 
 
 def unified_build_key(extra=None):

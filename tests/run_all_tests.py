@@ -66,7 +66,8 @@ def sweep_sys_tmp(base=None, max_age_s=SYS_TMP_SWEEP_S, now=None):
             continue
     return removed, freed, len(os.listdir(base))
 
-from _build_cache import HOSTCC, sync_cc_bin  # noqa: E402（脚本目录 = tests/）
+from _build_cache import (HOSTCC, sync_cc_bin, vm_content_key, vm_rebuild_needed,
+                          stamp_write, VM_FAST_FLAGS)  # noqa: E402（脚本目录 = tests/）
 
 # 这三个套件共享一份 VM 自编译 master（tmp/selfhost_master/<key>，flock 串行）；
 # 在 E5 这类单核较慢的机器上 master 冷构建需要 ~20 分钟，不能套用 600s 通用上限。
@@ -79,7 +80,9 @@ SUITE_TIMEOUTS = {
 
 
 def _build_binaries():
-    """确保 C 编译器与 C VM 是最新的（编译器=内容绑定；VM=源码比产物新就重建）。"""
+    """确保 C 编译器与 C VM 是最新的（编译器与 VM 均内容绑定；G1-2/L1a-9 起 VM
+    重建判据 = 内容键（源+头+宿主编译器+flags），mtime 完全不参与——双向坑：
+    头文件改后不触发/拷来旧产物 mtime 可更新（假绿）与 touch 无谓重编都堵死）。"""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     vm_src = os.path.join(root, "vm", "vm.c")
     vm_bin = os.path.join(root, "vm", "bin", "trirv_vm")
@@ -90,16 +93,16 @@ def _build_binaries():
     act, mode = sync_cc_bin()
     if act == "synced":
         notes.append(f"cc/bin/trirv_cc 已绑定当前源码（{mode}；原产物与规范构建不一致，已替换）")
-    # float.h 也是 vm 依赖（审计实证：头文件改后不触发重建→旧二进制假绿）
     vm_hdr = os.path.join(root, "float", "float.h")
-    vm_stale = (not os.path.exists(vm_bin)
-                or os.path.getmtime(vm_bin) < os.path.getmtime(vm_src)
-                or (os.path.exists(vm_hdr) and os.path.getmtime(vm_bin) < os.path.getmtime(vm_hdr)))
-    if os.path.exists(vm_src) and vm_stale:
+    vm_key = vm_content_key(vm_src, vm_hdr)
+    if os.path.exists(vm_src) and vm_rebuild_needed(vm_bin, vm_bin + ".stamp", vm_key):
         for c in ("clang", "gcc", "cc"):
-            r = subprocess.run([c, "-O2", "-I", root, "-o", vm_bin, vm_src, "-lm"],
+            tmpo = f"{vm_bin}.tmp.{os.getpid()}"
+            r = subprocess.run([c, "-O2", "-I", root, "-o", tmpo, vm_src, "-lm"],
                                capture_output=True, text=True)
             if r.returncode == 0:
+                os.replace(tmpo, vm_bin)          # 原子落位：并发读者不见半成品
+                stamp_write(vm_bin + ".stamp", vm_key)
                 notes.append(f"重建 trirv_vm（{c}）")
                 break
         else:
@@ -109,17 +112,16 @@ def _build_binaries():
     # 它不在构建依赖里，源更新后必须同样重建，否则会拿旧 VM 跑新 guest
     # 编译器（2026-12-03 实证：旧 fast VM 无 5100/5101 → 假失败）。
     fast_bin = os.path.join(root, "tmp", "probe", "trirv_vm_fast")
-    fast_stale = (not os.path.exists(fast_bin)
-                  or os.path.getmtime(fast_bin) < os.path.getmtime(vm_src)
-                  or (os.path.exists(vm_hdr) and os.path.getmtime(fast_bin) < os.path.getmtime(vm_hdr)))
-    if os.path.exists(vm_src) and fast_stale:
+    fast_key = vm_content_key(vm_src, vm_hdr, fast=True)
+    if os.path.exists(vm_src) and vm_rebuild_needed(fast_bin, fast_bin + ".stamp", fast_key):
         os.makedirs(os.path.dirname(fast_bin), exist_ok=True)
-        fast_flags = ["-O2", "-I", root, "-DTRIRV_NOPRUN", "-DTRIRV_LOADFAST",
-                      "-DTRIRV_ARITHFAST"]
         for c in ("clang", "gcc", "cc"):
-            r = subprocess.run([c] + fast_flags + ["-o", fast_bin, vm_src, "-lm"],
+            tmpo = f"{fast_bin}.tmp.{os.getpid()}"
+            r = subprocess.run([c] + VM_FAST_FLAGS + ["-o", tmpo, vm_src, "-lm"],
                                capture_output=True, text=True)
             if r.returncode == 0:
+                os.replace(tmpo, fast_bin)
+                stamp_write(fast_bin + ".stamp", fast_key)
                 notes.append(f"重建 trirv_vm_fast（{c}）")
                 break
         else:
@@ -241,6 +243,7 @@ SUITES = [
     ("safety_rails.py", "ADR-57 防御性编码物理约束门禁（把MISRA C:2025/CERT C/NASA JPL规则焊成机检：R-1禁setjmp/longjmp零容忍、R-2 goto目标标签棘轮≤5、R-3 CERT MEM01-C free后同一语句不得再用指针零容忍、R-4构建告警棘轮≤2；R-6/R-7因纯文本正则假红列为待工具标定不造假门禁；--red 变异真生效）", False, None),
     ("gate_impact.py", "ADR-58 门禁改动面精准映射判据（只认『变更=tests/下单个非共享脚本』→--only 单套件；源码/type.c 因 unity 单 TU 一律回退不细分、共享 _*.py/run_all_tests.py/多脚本/子目录均回退；--red 变异真生效）", False, None),
     ("tier0_lock.py", "Tier 0 成员表契约锁（成员已注册/slow=False/脚本存在/--tier 0 选择覆盖；--red 变异未注册、slow、漏注册、重复）", False, None),
+    ("g1_cache_lock.py", "G1 缓存正确性锁（L1a-8/L1a-9）：E 编译输出开关白名单入键+默认归一+退役开关同键；F VM 重建=内容键（同 mtime 改内容必重建、同内容改 mtime 必保留、stamp/产物缺失必重建）；--red 注入旧实现（常量键/mtime 判据）必被抓", False, None),
     ("cc_float_convert.py", "B3-4/U3 混合类型与 FCVT 转换笔（f2i走FCVT.W.T funct8向零截断、i2f走FCVT.F funct7整数位精确、混合 a+0.5 整数侧FCVT.F后FADD、fsem放行转换但比较/真值仍拦属U4、帧槽walker专判据float_conv_slot_seen、freg不进TPOOL；Fraction TF45精确oracle；--red 变异真生效）", False, None),
     ("cc_f2i_contract.py", "B4-0 赋值语句整浮转换契约笔（bug A fsem N_ASSIGN 目标节点 f?n->r:n->l 修正——原 f?n->l:n->r 在 f=0 误报 double->double；bug B eval_store 变量快路径类型不匹配跳过+通用路径与 N_NUM 快路径接 emit_fcvt_raw(i=a f2i / a=i / a='c' i2f)+farith_slot_walk N_ASSIGN 预留搬运槽；验真修正 f2i 本身正确、208 是一元负污染属B4-c；printf stdout 逐值对拍10例含减法构造负值；float_guard 负例9条据实证转出；--red 三变异真生效）", False, None),
     ("cc_fcmp_emit.py", "B4-a F 比较发射笔（emit_fcmp_v 值域包装：op白名单 FEQ/FLT/FLE op21 f2=1、rd整数0..31、fs经trv_fidx；eval_bin 值上下文比较接生产——订正前置方案 <=/>= 交换方向、<和<=不交换 >和>=交换、!= FEQ+SLTIU；fsem 比较放行落整数 return0、walker 预留搬运槽；验真订正 emit_frr 硬编码op19不可复用；printf stdout 26例对抗值对拍含负值减法/异指数1e-10/不对称方向/mixed，oracle 用 float.f_cmp 非double；float_convert/float_guard 比较负例据实证转出、fval_domain 固化表11→14条 selftest43→55；--red 六变异真生效）", False, None),
