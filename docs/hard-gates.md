@@ -14,12 +14,18 @@
 |---|---|---|---|
 | 日常提交 | 每笔 commit | `cc/` 或工具面变动 → `--fast`（定向 + 锁）；纯文档 → 跳过；赶进度 `git commit --no-verify`，代码放本地 / 暂存区 | `.githooks/pre-commit`（可 `--no-verify`） |
 | 推送（含 `origin/cpp-frontend`） | 日常推送 / 中间合入 | **不跑全量**（钩子只打提示后放行；编译检查即可） | `.githooks/pre-push` |
-| 里程碑收口 | 里程碑验收时手跑 | **全量跑 1 次（当前 309 套，以运行输出为准；默认 `JOBS=16`；`w41_streaming_memory.py`、`w41d_phase_arena.py` 为 EXCLUSIVE 串行尾）** | `TRV_GATE_FULL=1 sh tools/ci_local.sh`（或 `TRV_GATE_FULL=1 git push` 让钩子代跑） |
+| 里程碑收口 | 里程碑验收时手跑 | **全量跑 1 次（当前 311 套，以运行输出为准；默认 `JOBS=16`；`w41_streaming_memory.py`、`w41d_phase_arena.py` 为 EXCLUSIVE 串行尾——是「并行全量 + 串行尾」，不是整体独占串行）** | `TRV_GATE_FULL=1 sh tools/ci_local.sh`（或 `TRV_GATE_FULL=1 git push` 让钩子代跑） |
 
 - **二次修订（2026-12-24，用户裁决）**：原「推 `origin/cpp-frontend` 含 `cc/` 变更 → pre-push 全量」取消。历史实测（2026-12-24）热缓存全量 **299 套 1601.3s**——热缓存只省构建（`_build_cache` 内容哈希），省不了 VM 执行：L3 自编译 573s + 自举堆 551s + W4.1 插桩自编译 499s（各 63.6e9 VM 步 @ ~115 MIPS）；每次推送都付 27 分钟严重拖慢进度。
 - **当前实测（2026-12-27，ASan 优化批后）**：`gate_fast` 三档：`--quick` 16s、默认 **148s**、`--full` 同量级；全量套数随提交变化（Tier 0 契约锁入库后为 310 套），以运行输出为准。
 - `ADR-58` 的 impact 分流（`tests/gate_impact.py`：纯测试脚本单文件变更 → `--only` 该脚本）保留，属于 pre-commit 档的下沉。
-- **Tier 状态如实标注（2026-12-27）**：`Tier 0（宿主原生 ≤30s）` 的最小实现已落 `e4b76df`（`TIER0_SCRIPTS` 14 套 + `run_all_tests.py --tier 0`，报告 6.4s / 14 PASS）；**未接 pre-commit、无漏成员/`slow=False` 自证**。`Tier 1（2–5 分钟）` / `Tier 2（独占串行，里程碑 / 夜间）` 的成员表与 `--tier` 运行器**待建**；`cc_host` 已是现状（`build_host_cc` + M4-1a 14 输入矩阵），不是待建前置。`tools/gate_fast.sh` 的 `--quick/默认/--full`（实测 16s/304s/302s）是独立快车道，与 Tier 0/1/2 的映射待定；在此之前以本表三档为准。
+- **Tier 状态如实标注（2026-12-27，L1a-4/5 落地后）**：`--tier 0/1/2` 三层运行器**已建**（`tests/run_all_tests.py`，契约由 `tests/tier0_lock.py` 机检）：
+  `Tier 0` = 14 套宿主静态/契约锁（实测 14/0、19.6s）；
+  `Tier 1` = **全集 − 9 项显式排除集**（302 套；warm 实测 302/0、109.7s，冷缓存含 `hir_general_c`/`hir_survey_tool` 波动落在 2–5min 带；排除集每项带理由：selfhost_l3/selfhost_heap/w41_streaming/w41d_phase_arena/lsan_audit/cc_deep/cc_deep_heavy/tools/adiff.py/mdiff.py）；
+  `Tier 2` = 全集（单真源：与 `TRV_GATE_FULL=1 ci_local.sh` 同一清单 + EXCLUSIVE 串行尾，无第二份枚举）。
+  未接 pre-commit（L1a-3 按 D7 暂缓）。`cc_host` 已是现状（`build_host_cc` + M4-1a 矩阵）。
+  `tools/gate_fast.sh` 的 `--quick/默认/--full`（实测 16s/148s/146s+）是独立快车道，与 Tier 0/1/2 的映射待定。
+- **套数对账（308→310→311）**：`m4-1b-tier0-recon.md` 的 308 口径后新增 `lsan_audit.py`（`faff1bd`，LSan 台账审计）与 `tier0_lock.py`（`169ccf5`，Tier 契约锁）；本批再增 `g1_cache_lock.py`（缓存正确性锁）→ **311**。套数随提交变化，以运行输出为准。
 - 全量可审计：全输出落 `tmp/push-full-<时间>.log`，套数 / 秒数可回查（2026-12-19 用户裁决）。
 
 ## 状态一览

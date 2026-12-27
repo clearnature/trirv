@@ -18,7 +18,7 @@ HEAD `8706470`（`perf(diffid): --jobs 并行化`，`git status` 干净）。依
 | M2 VM 自举 | 已存在共享自举 master（L3/heap/`w41_streaming_memory` 复用），冷缓存并发实测通过；`TRV_L3_HERMETIC` 默认关 | `tests/_selfhost_master.py`；`docs/arch/w53-t5-cold-cache-result.md` |
 | M3 增量缓存 | 已有**内容寻址二进制缓存**（`build_host_cc`/`build_unified_driver`）与 **`.trvo` 内容键缓存**（`ensure_trvo`）；**无内容寻址 `.o` 缓存**；**无 PCH**；无通用套件结果缓存 | `tests/_build_cache.py:231-458`；`tests/run_all_tests.py`；本页 §2.4 |
 | Tier 0 | **最小实现已落盘**（`e4b76df`，`TIER0_SCRIPTS` 14 套 + `--tier 0`），报告读数 14/0 PASS、6.4s（wall 6.58s）；未接入 pre-commit，无“漏成员必红”自证 | `tests/run_all_tests.py:493-512,600-601,640-641`；`docs/arch/m4-1b-tier0-recon.md` §4 |
-| Tier 1 / Tier 2 | **未建**：`--tier` 仅接受 `0`；Tier 1 无成员表/运行器；Tier 2 目前只是手跑全量 `TRV_GATE_FULL=1 sh tools/ci_local.sh`（并行 16 路 + 2 套 EXCLUSIVE 串行尾） | `tests/run_all_tests.py:600-601,670-692`；`tools/ci_local.sh:7-16` |
+| Tier 1 / Tier 2 | **已建（2026-12-27，L1a-4/5）**：`--tier 1` = 全集 − 9 项显式排除集（302 套，warm 实测 302/0、109.7s，冷缓存落 2–5min 带）；`--tier 2` = 全集（单真源，等价 `TRV_GATE_FULL=1 ci_local.sh` + EXCLUSIVE 串行尾）；排除集每项带理由 | `tests/run_all_tests.py`（`TIER1_SCRIPTS`/`TIER1_EXCLUDED`/`--tier` choices）；`tests/tier0_lock.py`（三层契约 + `--red`） |
 | `gate_fast` 快车道 | `--quick` 16s / 默认 304s / `--full` 302s；与 `--tier 0` 是**两套不同入口**，且未写入 hard-gates 三档表 | `tmp/t1_gate_quick.log`、`tmp/t1_gate_default.log`、`tmp/t1_gate_full.log`；`tools/gate_fast.sh` |
 | 全量回归 | 当前日志 **309 套 / 898.9s / 309 PASS / 0 FAIL**（另 `tmp/full-gate-lsan.log` 309/935.7s）；hard-gates 正文仍写 299 套 | `tmp/full-gate-after-t1.log:321`；`docs/hard-gates.md:17` |
 
@@ -200,6 +200,17 @@ HEAD `8706470`（`perf(diffid): --jobs 并行化`，`git status` 干净）。依
 设计与运行器）→ L1a-8/L1a-9（缓存正确性）→ L1a-6/7（先测收益再决定 `.o` 缓存/PCH）。
 
 ## 6. 本次未核实 / 边界
+
+## 7. 落地补记（2026-12-27，本报告建议的执行情况）
+
+- **L1a-1 文档口径同步**：已落（`b7d9ab1`）。
+- **L1a-2 Tier 0 契约自证**：已落（`169ccf5`，`tests/tier0_lock.py`；本批扩展为三层契约）。
+- **L1a-8 环境键硬化（G1-1）**：已落——`compile_env_key()` 白名单化（TRV_PEEP/TRV_COMPACT/TRV_FORMAT/TRV_VERIFY 入键，默认归一；退役开关与诊断面不入键并对账留痕），`tests/g1_cache_lock.py` E 组 + `--red`。
+- **L1a-9 VM 内容绑定（G1-2）**：已落——`trirv_vm`/`trirv_vm_fast` 重建判据改内容键（源+头+宿主编译器+flags），stamp 原子写、二进制原子落位；`tests/g1_cache_lock.py` F 组 + `--red`。
+  `audit_canonical` 空洞读疑点同源确认：其 `patch_first_data_byte` 为非原子 `open("wb")` 截断写——并发读空洞症状相符，原子写实践已就位，暂不单独立项。
+- **L1a-4/L1a-5 Tier 1/2**：已落（见 §0 表更新）；`--tier 2` 与 ci_local 全量单真源，清单逐行一致。
+- **L1a-6/7**：先剖面后决策（未实施，维持原建议）。
+- **L1a-3**：按 D7 暂缓，待三层映射统一设计。
 
 - 未重跑任何测试或门禁；`--tier 0` 6.4s、`gate_fast` 各档耗时、全量 309/898.9s、M4-1a 2.63s/7.44s
   均引用仓内已有报告/日志。

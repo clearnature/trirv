@@ -242,7 +242,7 @@ SUITES = [
     ("cc_float_arith.py", "B3-4/U2 同类型浮点算术发射笔（eval_bin按expr_type分派FADD/FSUB/FMUL/FDIV、facq取freg虚拟号64..95、FSW/FLW搬运raw↔freg、freg号>=64不进整数TPOOL、比较/真值/整浮转换仍拒属U3/U4、TF45精确raw逐位对拍；--red 变异真生效）", False, None),
     ("safety_rails.py", "ADR-57 防御性编码物理约束门禁（把MISRA C:2025/CERT C/NASA JPL规则焊成机检：R-1禁setjmp/longjmp零容忍、R-2 goto目标标签棘轮≤5、R-3 CERT MEM01-C free后同一语句不得再用指针零容忍、R-4构建告警棘轮≤2；R-6/R-7因纯文本正则假红列为待工具标定不造假门禁；--red 变异真生效）", False, None),
     ("gate_impact.py", "ADR-58 门禁改动面精准映射判据（只认『变更=tests/下单个非共享脚本』→--only 单套件；源码/type.c 因 unity 单 TU 一律回退不细分、共享 _*.py/run_all_tests.py/多脚本/子目录均回退；--red 变异真生效）", False, None),
-    ("tier0_lock.py", "Tier 0 成员表契约锁（成员已注册/slow=False/脚本存在/--tier 0 选择覆盖；--red 变异未注册、slow、漏注册、重复）", False, None),
+    ("tier0_lock.py", "Tier 成员表契约锁（TIER0 契约 + TIER0⊆TIER1⊆全集、T1∩排除集=∅、无孤儿；--red 变异未注册/slow/漏注册/重复/T1 丢成员/T1 吞排除集成员）", False, None),
     ("g1_cache_lock.py", "G1 缓存正确性锁（L1a-8/L1a-9）：E 编译输出开关白名单入键+默认归一+退役开关同键；F VM 重建=内容键（同 mtime 改内容必重建、同内容改 mtime 必保留、stamp/产物缺失必重建）；--red 注入旧实现（常量键/mtime 判据）必被抓", False, None),
     ("cc_float_convert.py", "B3-4/U3 混合类型与 FCVT 转换笔（f2i走FCVT.W.T funct8向零截断、i2f走FCVT.F funct7整数位精确、混合 a+0.5 整数侧FCVT.F后FADD、fsem放行转换但比较/真值仍拦属U4、帧槽walker专判据float_conv_slot_seen、freg不进TPOOL；Fraction TF45精确oracle；--red 变异真生效）", False, None),
     ("cc_f2i_contract.py", "B4-0 赋值语句整浮转换契约笔（bug A fsem N_ASSIGN 目标节点 f?n->r:n->l 修正——原 f?n->l:n->r 在 f=0 误报 double->double；bug B eval_store 变量快路径类型不匹配跳过+通用路径与 N_NUM 快路径接 emit_fcvt_raw(i=a f2i / a=i / a='c' i2f)+farith_slot_walk N_ASSIGN 预留搬运槽；验真修正 f2i 本身正确、208 是一元负污染属B4-c；printf stdout 逐值对拍10例含减法构造负值；float_guard 负例9条据实证转出；--red 三变异真生效）", False, None),
@@ -548,6 +548,60 @@ _tier0_probs = tier0_problems(TIER0_SCRIPTS, SUITES)
 if _tier0_probs:
     raise RuntimeError("TIER0_SCRIPTS 契约失败: %s" % "; ".join(_tier0_probs))
 
+
+# ---------------------------------------------------------------------------
+# L1a-4/L1a-5（2026-12-27）：三层门禁 Tier 1 / Tier 2。
+#   Tier 2 = 全集（与 TRV_GATE_FULL=1 sh tools/ci_local.sh 同一清单、同一 EXCLUSIVE
+#            串行尾——单真源，不复制第二份枚举）；
+#   Tier 1 = 全集 − TIER1_EXCLUDED（排除集显式列出，每项带理由；其余全入）。
+# 结构约束（tests/tier0_lock.py 机检）：TIER0 ⊆ TIER1 ⊆ 全集；TIER1 ∩ 排除集 = ∅；
+# 排除集 ∪ TIER1 = 全集（无孤儿）。hir_general_c/hir_survey_tool 保留在 Tier 1——
+# 它们的冷/热耗时波动（21.55s 热 ↔ ~330s 冷）正是 Tier 1「2–5 分钟」带宽的来源。
+TIER1_EXCLUDED = (
+    ("selfhost_l3.py", "VM 自编译长跑（冷缓存 ~20min；共享 master 依赖）"),
+    ("selfhost_heap.py", "共享 master 依赖（warm 读数 0.3s 有欺骗性，冷缓存暴涨）"),
+    ("w41_streaming_memory.py", "EXCLUSIVE 串行尾 + 共享 master 依赖"),
+    ("w41d_phase_arena.py", "EXCLUSIVE 串行尾（毒化开/关自编译 2×~150s）"),
+    ("lsan_audit.py", "ASan/UBSan 编译器构建 + 47 次编译（41s）；留给 Tier 2/全量"),
+    ("cc_deep.py", "重差分长尾（fast 17.8s / 慢变体见 cc_deep_heavy）"),
+    ("cc_deep_heavy.py", "slow/full 专用（505.95s：chain-1500 guest 自编译）"),
+    ("tools/adiff.py", "A 扩展原子差分长尾（77.33s）"),
+    ("mdiff.py", "M 扩展差分长尾（75.20s）"),
+)
+_TIER1_EXCL = {s for s, _why in TIER1_EXCLUDED}
+_REG = {s for s, n, slow, gap in SUITES if n is not None}
+_seen_t1 = set()
+TIER1_SCRIPTS = tuple(s for s, n, slow, gap in SUITES
+                      if n is not None and s not in _TIER1_EXCL
+                      and not (s in _seen_t1 or _seen_t1.add(s)))
+
+
+def tier_problems(tier0=None, tier1=None, excl=None, suites=None):
+    """三层门禁契约（L1a-2/L1a-4/L1a-5）：Tier 0 成员表 + TIER0 ⊆ TIER1 ⊆ 全集 +
+    TIER1 ∩ 排除集 = ∅ + 排除集 ∪ TIER1 = 全集（无孤儿）。供 import 期校验与
+    tests/tier0_lock.py（--red 变异）共用。"""
+    tier0 = TIER0_SCRIPTS if tier0 is None else tier0
+    tier1 = TIER1_SCRIPTS if tier1 is None else tier1
+    excl = set(_TIER1_EXCL if excl is None else excl)
+    suites = SUITES if suites is None else suites
+    probs = list(tier0_problems(tier0, suites))
+    reg = {s for s, n, slow, gap in suites if n is not None}
+    t0, t1 = set(tier0), set(tier1)
+    if not t0 <= t1:
+        probs.append("TIER0 ⊄ TIER1: %s" % sorted(t0 - t1))
+    if t1 & excl:
+        probs.append("TIER1 与排除集相交: %s" % sorted(t1 & excl))
+    if excl - reg:
+        probs.append("排除集含未注册套件: %s" % sorted(excl - reg))
+    if t1 | excl != reg:
+        probs.append("TIER1 ∪ 排除集 ≠ 全集（孤儿: %s）" % sorted(reg - t1 - excl))
+    return probs
+
+
+_tier_probs = tier_problems()
+if _tier_probs:
+    raise RuntimeError("Tier 成员表契约失败: %s" % "; ".join(_tier_probs))
+
 FAIL_PAT = re.compile(r"(\[FAIL\]|^\s*FAIL\b|Traceback)"
                       r"|AddressSanitizer|UndefinedBehaviorSanitizer|LeakSanitizer"
                       r"|runtime error:", re.M)   # 末三段=sanitizer 门禁（--san）
@@ -635,8 +689,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--fast", action="store_true", help="跳过慢套件")
     ap.add_argument("--only", default=None, help="只跑名字/脚本名含该子串的套件")
-    ap.add_argument("--tier", type=int, choices=(0,), default=None,
-                    help="只跑 Tier 0 宿主可判定静态/契约锁成员表（≤30s；Tier 1/2 尚未建表）")
+    ap.add_argument("--tier", type=int, choices=(0, 1, 2), default=None,
+                    help="按层跑：0=宿主静态/契约锁（≤30s）；1=全集−长尾排除集（2–5min，冷缓存口径）；"
+                         "2=全量（等价 TRV_GATE_FULL=1 ci_local.sh，含 EXCLUSIVE 串行尾）")
     ap.add_argument("--list", action="store_true", help="只列套件")
     ap.add_argument("--no-strict", action="store_true", help="不设 TRV_CC_STRICT")
     ap.add_argument("--timeout", type=int, default=600)
@@ -677,6 +732,10 @@ def main():
         suites = [s for s in suites if k in s[0].lower() or k in s[1].lower()]
     if args.tier == 0:
         suites = [s for s in suites if s[0] in TIER0_SCRIPTS]
+    elif args.tier == 1:
+        suites = [s for s in suites if s[0] in set(TIER1_SCRIPTS)]
+    elif args.tier == 2:
+        print("  · --tier 2 = 全集（与 ci_local.sh 全量同一清单与 EXCLUSIVE 串行尾；单真源）")
     if args.list:
         for script, name, slow, gap in suites:
             print(f"{'慢' if slow else '  '}  {script:26s} {name}"
