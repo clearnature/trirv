@@ -129,7 +129,8 @@ A-5 rebase → A-6 分批删 → A-7 全量 → 推送
 
 | 阶段 | 内容 |
 |---|---|
-| Month 4–6 · **C 接力关键路径** | 最小 GNU 子集 + sysroot 骨架 + 自举阶梯 **GCC 4.7.4 → 过渡 C++11/14 GCC（8/10/11）→ GCC 16（需 C++14）/ LLVM 23（需 C++17）**；4.7.4 不能直接编后两者；此轨不等 17 EH TU |
+| Month 4–6 · **C 接力关键路径** | 最小 GNU 子集 + sysroot 骨架 + 自举阶梯 **GCC 4.7.4 → 过渡 C++11/14 GCC（8/10/11）→ GCC 16（需 C++14）/ LLVM 23（需 C++17）**；4.7.4 不能直接编后两者；此轨不等 17 EH TU **【2026-12-27 用户裁决：不实施、不排期——编译器尚未开发完成/稳定；本行保留原文仅作历史路线记录】** |
+| **TriRV-Binary ABI 规范 + LLVM 23 `lib/Target/TriRV` 骨架**（2026-12-27 战略备选） | **未立项远期备选——勿自动排入当前主线**（先回 trirv_cc C23/C++ 实用子集特性主线；立项时 ABI 规范 docs-only 可先行） |
 | Month 4–6 · **tricpp 完备轨**（与上并行，允许顺延到 Month 7） | `_Complex` 真语义（A1 后 7 例转真支持，约 1 月）、17 份 EH TU（RFC-M4-01 路径 B，约 1.5 月）、模板深度/内存（约 3 周）、GNU 扩展（约 1 月）、调试信息（约 1 月）——串行合计约 5.25 月，装不进 3 个月窗口，故分轨 |
 | Month 6–8 | sysroot/链接契约、multilib、libc/POSIX 工具交叉（14 周 ≈ 3.2 月） |
 | Month 8–12 | LLVM Support/ADT 移植（4 周）；`llc` TriRV Target：**最小冒烟 Target 2 周，完整 ABI + ISel + FrameLowering 另计 2–3 个月**；过渡编译器拉现代 GCC 16 / LLVM 23。**`llc` 陷阱：LLVM IR `shl x, 1` 按 LangRef 是 ×2，必须 lower 成乘 2/加法，严禁映射到 TriRV trit 移位（×3）；三进制移位只能走自定义 intrinsic** |
@@ -145,7 +146,7 @@ A-5 rebase → A-6 分批删 → A-7 全量 → 推送
 W4.1d → W5.2 → SPLIT-CC → 逐函数流式 → 三态工具链 → C/C++ 硬边界 → 自举阶梯
 ```
 
-**段序状态（2026-12-27）**：W4.1d ✓ → W5.2 ✓ → SPLIT-CC ✓ → **逐函数流式 = deferred**（G4 两轮实测
+**段序状态（2026-12-28）**：W4.1d ✓ → W5.2 ✓ → SPLIT-CC ✓ → **逐函数流式 = deferred**（G4 两轮实测
 NO-GO，重启条件与前置见 §5 状态更新；工具与报告已留存）→ 三态工具链 = Tier 0 已落、Tier 1/2 待建
 （当前活跃工作面，见 [`three-state-toolchain-recon.md`](three-state-toolchain-recon.md) §5 的 L1a-2..9）。
 
