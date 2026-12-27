@@ -24,7 +24,12 @@
   `Tier 1` = **全集 − 9 项显式排除集**（302 套；warm 实测 302/0、109.7s，冷缓存含 `hir_general_c`/`hir_survey_tool` 波动落在 2–5min 带；排除集每项带理由：selfhost_l3/selfhost_heap/w41_streaming/w41d_phase_arena/lsan_audit/cc_deep/cc_deep_heavy/tools/adiff.py/mdiff.py）；
   `Tier 2` = 全集（单真源：与 `TRV_GATE_FULL=1 ci_local.sh` 同一清单 + EXCLUSIVE 串行尾，无第二份枚举）。
   未接 pre-commit（L1a-3 按 D7 暂缓）。`cc_host` 已是现状（`build_host_cc` + M4-1a 矩阵）。
-  `tools/gate_fast.sh` 的 `--quick/默认/--full`（实测 16s/148s/146s+）是独立快车道，与 Tier 0/1/2 的映射待定。
+  `tools/gate_fast.sh` 的 `--quick/默认/--full`（实测 16s/148s/146s+）是独立快车道（映射已裁决，见下一条 L1a-3 与 [`arch/gate-tier-mapping.md`](arch/gate-tier-mapping.md)）。
+- **L1a-3 三层映射裁决（2026-12-27，详见 [`arch/gate-tier-mapping.md`](arch/gate-tier-mapping.md)）**：
+  ① pre-commit **不下沉**为 `--tier 0`——`--fast`（288 套）⊇ Tier 0（14 套）已机检成立，下沉 = 削弱；gate_impact 分流保留。
+  ② gate_fast 与 Tier **双入口保留不合并**：gate_fast = 编译器行为快车道（构建 + diffid + heap + 格式门），Tier 0 = 纯静态锁机检层（无构建），判据正交。
+  ③ pre-push **维持不挂门禁**（2026-12-24 裁决不变）；可选建议（未实施）：挂 `--tier 1` 作推送前安全网（warm ~110s / 冷 ≤5min）待单独批准。
+  ④ CI 不变（ci.yml `--fast` ⊇ Tier 0 天然覆盖）。
 - **套数对账（308→310→311）**：`m4-1b-tier0-recon.md` 的 308 口径后新增 `lsan_audit.py`（`faff1bd`，LSan 台账审计）与 `tier0_lock.py`（`169ccf5`，Tier 契约锁）；本批再增 `g1_cache_lock.py`（缓存正确性锁）→ **311**。套数随提交变化，以运行输出为准。
 - 全量可审计：全输出落 `tmp/push-full-<时间>.log`，套数 / 秒数可回查（2026-12-19 用户裁决）。
 
