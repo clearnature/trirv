@@ -102,12 +102,25 @@ A-5 rebase → A-6 分批删 → A-7 全量 → 推送
 |---|---|---|
 | **W5.2 首片**（Week 3–4） | 统一词法/预处理/诊断层；首片 ≤50 行 `cc/cc.c`；`SourceLoc` 行列表示 | **条件绑定：W4.1d 堆实测 ≤28.00% 才启**；每片 `diffid` 0 + 堆实测；撞 33% 停 |
 | **SPLIT-CC**（Week 5–10） | `lex/pp` → `be_trirv` → `hir` → `fe_c/fe_cpp` → `opt` → `driver`；`cc/main.c` <100 行（6 模块估算合计 21,500 行，比 22,558 少约 1,058 行 ≈ legacy 退役规模，估算） | 每模块 `diffid` 0 + `L3` + dual 锁 + `std_lock` + `BASE-A2` + 堆不升 + 全量 |
-| **逐函数真流式 + IR 句柄化**（Week 9–12） | 解析一个函数→降低→发射→reset；`P_LONG` 只留全局声明/类型/字符串/导出符号；裸指针→整数 ID；`-emit-hir` 无损往返 | 50 万行 TU（**合成/常规头文件级**）峰值 ≤35%；`--arena-poison` 0 崩溃；`diffid` 0。真实 GCC/LLVM 宏展开级 TU 的「可编」是 **Week 52** 口径（见 §6） |
+| **逐函数真流式 + IR 句柄化**（Week 9–12）**【deferred，见下方 2026-12-27 状态更新】** | 解析一个函数→降低→发射→reset；`P_LONG` 只留全局声明/类型/字符串/导出符号；裸指针→整数 ID；`-emit-hir` 无损往返 | 50 万行 TU（**合成/常规头文件级**）峰值 ≤35%；`--arena-poison` 0 崩溃；`diffid` 0。真实 GCC/LLVM 宏展开级 TU 的「可编」是 **Week 52** 口径（见 §6） |
 | **三态工具链 + Tier 门禁**（Week 5–12 并行） | 宿主 `cc_host`（M4-1：难点是 64 位宿主 `sizeof(long)` / 字节序 / 有符号移位与 VM 三进制算术的逐字节对齐，不是把 C 源编过）、Tier 0 ≤30s、Tier 1 2–5min、Tier 2 独占串行、内容寻址 `.o` 缓存/PCH | `cc_host` 与 VM **输出字节一致（含跨位宽/符号边界用例）**；Tier 0 最小实现已落 `e4b76df`（14 套 + `--tier 0`；未接 pre-commit、无漏成员自证）；`cc_host` 已是现状（`build_host_cc` + M4-1a 矩阵）；Tier 1/2 待建；Tier 2 298+ 套 0 FAIL/TIMEOUT（里程碑） |
 
 > **执行口径（2026-12-24 用户裁决）**：W5.2/W5.3 的历史「堆 ≤48% / ≤48.5%」验收线已撤销；统一按本页 §5/§7「每片 `diffid` 0 + 堆实测、撞 33% 硬停」执行；W5.2 出口仍以双语全量回归为准。执行片序与阶段 A–D 见 [`w52-execution-plan.md`](w52-execution-plan.md)。
 
 > **2026-12-27 状态更新**：Tier 0 最小实现 `e4b76df`（14 套 / 6.4s，未接 pre-commit、无漏成员自证）；`gate_fast --quick/默认/--full` 实测 16s/304s/302s；全量 309/0、898.9s（`JOBS=16`）。Tier 1/2 与内容寻址 `.o` 缓存/PCH 仍未建，见 [`three-state-toolchain-recon.md`](three-state-toolchain-recon.md)。
+> **同日二次更新（ASan 提速批）**：`cc_driver.c` TRVO 导出单遍索引落地（`eaccf0e`），`gate_fast` 默认 **304s → 148s**，本表「Tier 1 2–5min」目标以 `--quick` + 默认档双轨达成；全量 310/0、672.3s（`lsan_audit` 606→41s）。见 [`asan-optimization-plan.md`](asan-optimization-plan.md) §8。
+
+> **逐函数流式 + IR 句柄化（G4）：deferred，勿遗忘**（2026-12-27 两轮实测裁决）。SPLIT-CC 后按
+> [`w53-g4-arena-rfc-draft.md`](w53-g4-arena-rfc-draft.md) 做了两轮只读原型与配对测量
+> （[`g4-0-prototype-report.md`](g4-0-prototype-report.md)，scratch 工具与补丁保留在 `tmp/g4-0/`，未入主线）：
+> **G4-0b**（历史判定）与 **G4-0**（token slab + PP sink 阶段 1）均 NO-GO——堆峰值仅 −0.0862 点（官方配对）、
+> `frag_gap` −2.47%（<10% 门槛）、C2 +0.7276e9（>0.3e9 门槛），T2.3 三项全不达标；A1 剖面确认
+> ≥64KB 大请求 −62.34% 里大部分是阈值迁移，不是真实收益，洞结构未变（98.99% 洞 <6,561）。
+> **重启条件**：堆 ≥31%（当前 28.2%，距 33% 硬停 4.8 点）或多模式库态。**重启前置**（按序）：
+> ① C2 斜率归因做实（主线 ~60.4e9 / 70e9 帽）；② PP sink 阶段 2（`PpSink` pull 模式，消除双份 1.5M 拷贝）；
+> ③ 收益主力评估转向 G4-4 freearenas/相邻合并；④ RFC §7 四个未决问题需用户拍板；
+> ⑤ 同步 `tok_selftest`/`std_lock` 账本/毒化开关比/全量。A1 配对测量工具已可用
+> （`tmp/g4-0/a1_profile_split.py`），重启时直接复核，无需重新摸索。
 
 **Week 12 目标（目标，不是事实）**：`cc/cc.c` 6 模块 / 22.5K 行堆 ≤24% / 50 万行合成 TU ≤35% /
 日常门禁 ≤30 秒 / 崩溃复现单函数 / IR 无损双向 / legacy 单一真值。
@@ -131,6 +144,10 @@ A-5 rebase → A-6 分批删 → A-7 全量 → 推送
 ```text
 W4.1d → W5.2 → SPLIT-CC → 逐函数流式 → 三态工具链 → C/C++ 硬边界 → 自举阶梯
 ```
+
+**段序状态（2026-12-27）**：W4.1d ✓ → W5.2 ✓ → SPLIT-CC ✓ → **逐函数流式 = deferred**（G4 两轮实测
+NO-GO，重启条件与前置见 §5 状态更新；工具与报告已留存）→ 三态工具链 = Tier 0 已落、Tier 1/2 待建
+（当前活跃工作面，见 [`three-state-toolchain-recon.md`](three-state-toolchain-recon.md) §5 的 L1a-2..9）。
 
 **硬红线**：`diffid` 任一差异 / `--arena-poison` 毒化崩溃 / `BASE-A2` >140 或 >353 /
 堆 >33% 或反升 / `L3` 失败或 ≥100e9 / 新 HIR 节点 / 放宽 `cc/hir.c` / `cc/cc.c` 净增 >300 行/步 /

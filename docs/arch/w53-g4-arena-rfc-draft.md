@@ -1,6 +1,8 @@
 # RFC 草案：lcc 式生命周期 Arena + 细粒度 slab/freearenas（G4 只读设计）
 
-状态：**草案（只读设计，独立 RFC，不混入 W5.3 收口批）**｜日期：2026-12-25｜来源线：W4.1d/W5.3 后内存治本立项材料
+状态：**deferred（独立 RFC 草案；2026-12-27 G4-0 两轮实测 NO-GO——堆 −0.0862 点 / frag_gap −2.47% /
+C2 +0.7276e9，T2.3 三项全不达标；实测与 A1 剖面见 [`g4-0-prototype-report.md`](g4-0-prototype-report.md)，
+重启条件与前置清单见蓝图 §5「2026-12-27 状态更新」）**｜日期：2026-12-25（实测更新 12-27）｜来源线：W4.1d/W5.3 后内存治本立项材料
 依据：A1 实测（`tmp/w52_probe/`：`frag_gap=5,284,602`、洞 4,489、≥99% 洞 <6,561 tryte；`tok_push` 占 brk 增长 52.0% / 31 次 grew 5,714,478 tryte；`pp_putc` 22.1% / 6 次 2,424,897 tryte）；`docs/arch/w41d-object-lifecycle.md`；`docs/arch/w41d-phase-arena-result.md`；`cc/arena.c/.h`；`cc/cc.c` 相关站点。
 
 ## 1. 输入特征与根因
