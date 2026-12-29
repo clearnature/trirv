@@ -17,10 +17,10 @@
 #define TF40_MAX_EXP 59048              /* 3^10 - 1 */
 #define TF40_P_MANT 68630377364883ULL /* 3^29 */
 #define TF40_P_NORM 22876792454961ULL  /* 3^28 */
-#define TF40_P_SIGN 0                    /* 3^44 > 2^64，运行时用 POW3[44] */
+#define TF40_P_SIGN 0                    /* 3^39≈4.05e18，运行时用 POW3[39] */
 
-/* 说明：3^34=16677181699666569 < 2^64(1.8e19)，可用 uint64。
- * 3^44≈2.8e20 > 2^64，符号权重用 __uint128_t POW3[44]（由 vm.c 传入）。
+/* 说明：3^29=68630377364883 < 2^64(1.8e19)，可用 uint64。
+ * 各档位权重统一用 __uint128_t POW3[]（由 vm.c 传入，按需查表）。
  * 为避免重复定义，本头文件的函数接收 POW3 表指针。 */
 
 typedef struct {
@@ -31,9 +31,9 @@ typedef struct {
 } TFFmt;
 
 static inline void tf45_init(TFFmt *f, const __uint128_t *POW3) {
-    f->P_MANT = POW3[34];
-    f->P_NORM = POW3[33];
-    f->P_SIGN = POW3[44];
+    f->P_MANT = POW3[TF40_MANT_TRITS];
+    f->P_NORM = POW3[TF40_MANT_TRITS - 1];
+    f->P_SIGN = POW3[TF40_EXP_TRITS + TF40_MANT_TRITS];
     f->bias = TF40_BIAS;
     f->max_exp = TF40_MAX_EXP;
     f->mant_trits = TF40_MANT_TRITS;
@@ -164,8 +164,8 @@ static inline void tf_double_pow2(double a, uint64_t *mi, int *e2) {
     *e2 = p - 53;
 }
 
-/* round(mant_int × 2^exp2 × 3^k)，整数精确。k = mant_trits-1 = 33。
- * 返回 __uint128_t（3^34 装得进，但再乘可能到 3^35≈5e16 也装得进）。 */
+/* round(mant_int × 2^exp2 × 3^k)，整数精确。k = mant_trits-1（TF40 为 28）。
+ * 返回 __uint128_t（结果 < 3^mant_trits，任何档位都装得下）。 */
 static inline __uint128_t tf_round_mant(uint64_t mi, int e2, int k) {
     __uint128_t num = mi, den = 1;
     __uint128_t p3 = 1;
@@ -196,8 +196,8 @@ static inline __uint128_t tf_compose(const TFFmt *f, int sign, double mant, long
     return raw;
 }
 
-/* 整数（45-trit 有符号值）→ TF40 raw，全程整数精确，不经 double 往返。
- * 与 tri_tf45_raw 的十进制口径一致；用于 FCVT.F。 */
+/* 整数（__int128 有符号值）→ TF40 raw，全程整数精确，不经 double 往返。
+ * 与 vm 侧整数转 raw 指令的十进制口径一致；用于 FCVT.F。 */
 static inline __uint128_t tf_from_i128(const TFFmt *f, __int128 a) {
     int sign = a < 0;
     __uint128_t x = sign ? -(__uint128_t)a : (__uint128_t)a;
@@ -304,7 +304,8 @@ static inline __uint128_t tf_add(const TFFmt *f, __uint128_t a, __uint128_t b,
                  + (__uint128_t)E * f->P_MANT + q;
         }
     }
-    /* 指数差 >44：小项 < 3^(34-45)=3^-11 个 ulp，远小于 0.5 ulp，
+    /* 指数差 >44：小项 < 3^(mant_trits-45) 个 ulp（TF40 为 3^-16），
+       远小于 0.5 ulp，
        对最近舍入不可能改变结果 → 精确结果就是较大操作数。旧 double
        fallback 反而可能引入额外舍入误差。 */
     {
@@ -334,7 +335,7 @@ static inline __uint128_t tf_mul(const TFFmt *f, __uint128_t a, __uint128_t b,
         return sign ? f->INF_NEG : f->INF_POS;
     if (a_zero || b_zero)
         return sign ? f->ZERO_NEG : f->ZERO_POS;
-    M = pa.M * pb.M;                      /* < 3^68，__uint128_t 精确装下 */
+    M = pa.M * pb.M;                      /* < 3^(2·mant)，__uint128_t 精确装下 */
     /* 把 M 归一到 [3^(mant-1), 3^mant)；先确定要丢弃的 3 的幂 k。 */
     q = M;
     k = 0;
@@ -389,7 +390,7 @@ static inline __uint128_t tf_divf(const TFFmt *f, __uint128_t a, __uint128_t b,
     if (b_inf) return sign ? f->ZERO_NEG : f->ZERO_POS;
     if (b_zero) return sign ? f->INF_NEG : f->INF_POS;
     if (a_zero) return sign ? f->ZERO_NEG : f->ZERO_POS;
-    /* 商尾数：Ma*3^40/Mb，40 个 guard trit；Q 约 3^39..3^41，
+    /* 商尾数：Ma*3^40/Mb，40 个 guard trit（≥ 任何档位尾数宽）；Q 约 3^39..3^41，
        R/Mb 保留完整余数用于正确舍入。 */
     num = pa.M;
     for (i = 0; i < 40; i++) num *= 3;
@@ -425,9 +426,9 @@ static inline __uint128_t tf_sqrt(const TFFmt *f, __uint128_t a, long max_exp) {
     if (a_zero) return a;
     if (pa.s) return f->QNAN;
     /* 值 = M×3^ee，ee=E-bias-(m-1)。取 k 使 ee-k 为偶数且
-       M×3^k 的平方根约 3^34（34 个 guard trit），再整数舍入。 */
+       M×3^k 的平方根约 3^mant_trits（mant_trits 个 guard trit），再整数舍入。 */
     ee = (long)pa.E - f->bias - (f->mant_trits - 1);
-    k = (ee & 1) ? 35 : 34;
+    k = f->mant_trits + ((ee - f->mant_trits) & 1);  /* 保证 ee-k 为偶（尾数奇偶随档位变化） */
     A = pa.M;
     for (i = 0; i < k; i++) A *= 3;
     s = tf_isqrt(A);                 /* floor(sqrt(A)) */

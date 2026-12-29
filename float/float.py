@@ -21,7 +21,7 @@ raw 布局（trit 位从高到低）：
 穿透模型（立项书 §3，2026-11-20 更正）：
   - binary64 的"64 位"是 IEEE 软件规范，不是 CPU 物理事实；不拿 double 值域当格式天花板
   - 格式的规范表示是 (sign, M 整数, E 整数)；算术全部走整数尾数，
-    不把 34-trit 尾数交给宿主 FPU（对齐/乘除/开方均整数化）。值 = ±M × 3^(E-bias-(k-1))
+    不把格式尾数交给宿主 FPU（对齐/乘除/开方均整数化）。值 = ±M × 3^(E-bias-(k-1))
   - decompose()/compose() 是该表示的可执行定义：任何 raw（哪怕 exp3=29523）都能
     无损拆成有限 mant + 整数 exp3，没有一步需要把 3^exp3 装进 double —— 无穿透缺口
   - encode()/decode() 是 double↔raw 的便利桥：double 值域外的 decode 返回 ±Inf/0，
@@ -361,7 +361,7 @@ def f_add(raw_a, raw_b, fmt, subtract=False):
 
 
 def f_mul(raw_a, raw_b, fmt):
-    """乘法：34-trit 尾数整数相乘后按格式舍入，指数整数相加。
+    """乘法：29-trit 尾数整数相乘后按格式舍入，指数整数相加。
 
     旧实现把两个尾数转成 host double 再乘：尾数乘积超过 53-bit 时先被
     FPU 舍入一次，compose 又舍入一次；1.5×2.25、2.0×8.0 等会得到比精确
@@ -470,7 +470,7 @@ def f_sqrt(raw, fmt):
     if sgn:
         return fmt.NAN
     ee = E - fmt.bias - (fmt.mant_trits - 1)
-    k = 35 if (ee & 1) else 34
+    k = fmt.mant_trits + ((ee - fmt.mant_trits) & 1)  # 保证 ee-k 为偶（尾数奇偶随档位变化）
     A = M * (3 ** k)
     s = math.isqrt(A)
     j = 0
