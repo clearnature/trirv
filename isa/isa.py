@@ -409,11 +409,15 @@ def pack_stream(words):
     return out
 
 def stream_to_words(trytes):
-    """tryte 流 → words（TC 高段零填充）。往返校验/调试用。"""
+    """tryte 流 → words（TC 高段零填充）。往返校验/调试用。
+    截断流（尾部不足一个完整字）→ ValueError 响亮报错（不静默读错位）。"""
     words = []
     i = 0
     while i < len(trytes):
         n = 3 if trytes[i] % 27 == 23 else 4
+        if i + n > len(trytes):
+            raise ValueError(
+                f"tryte 流截断：偏移 {i} 处需要 {n} tryte，只剩 {len(trytes)-i}")
         v = 0
         for j in range(n):
             v += trytes[i + j] * (3 ** (5 * j))

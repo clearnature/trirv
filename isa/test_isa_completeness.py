@@ -450,5 +450,70 @@ check("E15 &sym 仅 ADDI 已文档化（B7）", "只支持 ADDI" in _src)
 # B8：parse_int 位模式直写语义 + 文档已载（正数全幅）
 check("E16 parse_int 正数全幅直写", asm.parse_int("1500", 7) == 1500)
 
+# ---------------------------------------------------------------------------
+# F. ISA 加固属性测试（T1–T5，2026-12-29 安全审计 P1）
+# ---------------------------------------------------------------------------
+import random as _rand
+_f_rng = _rand.Random(20261229)   # 固定种子：确定性可复现
+
+# F1：保留 opcode 25/26 decode → inst None（24 已在 E11 覆盖）
+for _rop in (25, 26):
+    _d = isa.decode(_rop)
+    check(f"F1 保留 opcode {_rop} → inst None", _d["inst"] is None and _d["opcode"] == _rop)
+# F1b：三值 C 判宽一致性（首 tryte 24-26 → 全宽 4-tryte）
+for _rop in (24, 25, 26):
+    _ws = isa.stream_to_words([_rop, 0, 0, 0])
+    check(f"F1b opcode {_rop} → 全宽 4-tryte", len(_ws) == 1 and _ws[0] == _rop)
+
+# F2：非法输入确定性 fuzz（固定种子 200 例）
+_fuzz_bad = 0
+_fuzz_none = 0
+for _ in range(200):
+    _w = _f_rng.randrange(3**20)
+    try:
+        _d = isa.decode(_w)
+        if _d["inst"] is None:
+            _fuzz_none += 1   # 未匹配 → inst None（VM 层 illegal trap 契约）✓
+        # 有 name → 合法解码，静默成功也可接受（合法指令空间内）
+    except Exception:
+        _fuzz_bad += 1
+check("F2 decode 200 随机字零 crash", _fuzz_bad == 0, f"crash={_fuzz_bad}")
+# stream_to_words 截断 → ValueError（B2 修复配套）
+for _trunc in ([1,2], [1,2,3,4,5], [23]):
+    try:
+        isa.stream_to_words(_trunc)
+        _tr_ok = False
+    except ValueError:
+        _tr_ok = True
+    check(f"F2b 截断流 {len(_trunc)} tryte → ValueError", _tr_ok)
+
+# F3：立即数四格式边界值（对齐 parse_int 语义：负回绕 / 正全幅 / 越界 raise）
+# I 型 7-trit：范围 [-1093, 1093]（平衡），全幅 [0, 2186]
+for _imm, _want_raise in [(0,0),(1093,0),(1094,0),(-1093,0),(-1094,1),(2186,0),(2187,1)]:
+    try:
+        _w = isa.encode("ADDI", rd=1, rs1=0, imm=_imm)
+        _raised = 0
+        _d = isa.decode(_w)
+        _got = _d["imm"]
+    except ValueError:
+        _raised = 1; _got = -1; _w = 0
+    if _want_raise:
+        _ok = _raised == 1
+    else:
+        _ok = _raised == 0 and _d["imm"] == (_imm % 2187)
+    check(f"F3 I 型 imm={_imm} {'raise' if _want_raise else '编码'}", _ok, f"got {_got}")
+# U 型 13-trit：全幅 [0, 3^13-1]，无负数（U 型无符号）
+for _imm in (0, 3**13-1, 3**13):
+    try:
+        _w = isa.encode("LUI", rd=1, imm=_imm)
+        _raised = 0
+    except ValueError:
+        _raised = 1; _w = 0
+    if _imm == 3**13:
+        _ok = _raised == 1
+    else:
+        _ok = _raised == 0 and _w != 0
+    check(f"F3b U 型 imm={_imm} {'raise' if _imm==3**13 else '编码'}", _ok)
+
 print(f"\n=== 总结: {PASS} passed, {FAIL} failed ===")
 sys.exit(1 if FAIL else 0)
