@@ -10,19 +10,19 @@ int g_ec_tmp[6];
 int g_ec_w3[6];
 
 int SD_E_BASE = 10000000000000000;     /* 10^16 */
-/* 3^44 级常量运行时化（同 strtod_tri 坑：字面量 > uint64 前端截断）。
+/* 3^39 级常量运行时化（ADR-01 v2 TF40：符号权重 3^39；同 strtod_tri 坑：字面量 > uint64 前端截断）。
    契约：消费前必调 ec_big_init()。 */
-int SD_E_P10 = 59049;                  /* 3^10（P44 合成因子） */
-int SD_E_P34 = 16677181699666569;      /* 3^34 */
-int SD_E_P44 = 0;                      /* 3^44 = SD_E_P34*SD_E_P10（运行时合成） */
-int SD_E_P2M44 = 0;                    /* 2×3^44 = 3^45-3^44（运行时合成，负 raw 归一） */
+int SD_E_P10 = 59049;                  /* 3^10（P39 合成因子） */
+int SD_E_P29 = 68630377364883;         /* 3^29（TF40 尾数字段容量） */
+int SD_E_P39 = 0;                      /* 3^39 = SD_E_P29*SD_E_P10（运行时合成，符号权重） */
+int SD_E_P2M39 = 0;                    /* 2×3^39 = 3^40-3^39（运行时合成，负 raw 归一） */
 int SD_E_BIG_INIT = 0;
 
 void ec_big_init(void)
 {
     if (SD_E_BIG_INIT) return;
-    SD_E_P44 = SD_E_P34 * SD_E_P10;
-    SD_E_P2M44 = SD_E_P44 + SD_E_P44;
+    SD_E_P39 = SD_E_P29 * SD_E_P10;
+    SD_E_P2M39 = SD_E_P39 + SD_E_P39;
     SD_E_BIG_INIT = 1;
 }
 
@@ -97,12 +97,12 @@ int *ec_core(int raw, int n, int *decpt, int *sign)
     int tail_ge_half;
     int d;
 
-    /* s=1 的 raw（mod 3^45 ≥ 3^44）在平衡解读下可能为负：
-       raw < 0 ⟺ mod ≥ 1.477e21（负半轴），先 +2×3^44 归一回 [3^44, 3^45) 再拆符号 */
-    if (raw < 0) { s = 1; raw = raw + SD_E_P2M44; }
-    else if (raw >= SD_E_P44) { s = 1; raw = raw - SD_E_P44; }
-    E = raw / SD_E_P34;
-    M = raw - E * SD_E_P34;
+    /* s=1 的 raw（mod 3^40 ≥ 3^39，TF40 符号权重）在平衡解读下可能为负：
+       raw < 0 ⟺ mod 过半（负半轴），先 +2×3^39 归一回 [3^39, 3^40) 再拆符号 */
+    if (raw < 0) { s = 1; raw = raw + SD_E_P2M39; }
+    else if (raw >= SD_E_P39) { s = 1; raw = raw - SD_E_P39; }
+    E = raw / SD_E_P29;
+    M = raw - E * SD_E_P29;
     *sign = s;
 
     if (n < 1 || n > 16) n = 15;
@@ -122,14 +122,14 @@ int *ec_core(int raw, int n, int *decpt, int *sign)
         return g_ec_buf;
     }
 
-    /* A = M（6 字分解；M ∈ [3^33, 3^34) 可跨 w[1]） */
+    /* A = M（6 字分解；M ∈ [3^28, 3^29)，TF40 归一化窗） */
     ec_setw(g_ec_w, 0, 0);
     g_ec_w[0] = M - M / SD_E_BASE * SD_E_BASE;
     g_ec_w[1] = M / SD_E_BASE;
 
-    /* 吸收 f = (E-bias) - 33 到 A——格式值 = (M/3^33)×3^(E-bias)，
-       M 是整数字段，3^33 分母必须一并走位 */
-    f = E - 29524 - 33;
+    /* 吸收 f = (E-bias) - 28 到 A——格式值 = (M/3^28)×3^(E-bias)，
+       M 是整数字段，3^28 分母必须一并走位 */
+    f = E - 29524 - 28;
     while (f != 0) {
         if (f > 0) {
             if (ec_isroom(g_ec_w)) { ec_mul(g_ec_w, 3); f = f - 1; }

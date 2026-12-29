@@ -1,10 +1,10 @@
+/* TRV-TEMP-FLOAT-GUARD: lift when TF40 lands post-M3
+ * 浮点接口单元：double 形参在本 ABI 是 TF40 raw 载体。本单元只搬运——经指针别名取位型，
+ * 不做浮点算术 / 比较 / 整浮转换；trirv_cc 的临时浮点拦截（语义层）放行这种同类型搬运。 */
 /* ec_core_tri —— ecvt/fcvt/gcvt 共享核心（T9 拆分：三个薄单元经 TRVO
  * 导入本单元，同链可组合——同名强符号去重约束解除）。
  * 原单体文件头注释（上游差异/走位不变式/窗口纪律）全文移此，见 git 历史
  * 与 ecvt.c 引用。 */
-/* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3
- * 浮点接口单元：double 形参在本 ABI 是 TF45 raw 载体（9 tryte）。本单元只搬运——经指针别名取位型，
- * 不做浮点算术 / 比较 / 整浮转换；trirv_cc 的临时浮点拦截（语义层）放行这种同类型搬运。 */
 
 int g_ec_w[6];        /* 主累加器 A */
 int g_ec_buf[17];     /* ecvt 数字串（'0'..'9'）；musl n=16 规则下 g_ec_buf[16]=0 需第 17 格 */
@@ -13,19 +13,19 @@ int g_ec_tmp[6];
 int g_ec_w3[6];
 
 int SD_E_BASE = 10000000000000000;     /* 10^16 */
-/* 3^44 级常量运行时化（同 strtod_tri 坑：字面量 > uint64 前端截断）。
+/* 3^39 级常量运行时化（ADR-01 v2 TF40：符号权重 3^39；同 strtod_tri 坑：字面量 > uint64 前端截断）。
    契约：消费前必调 ec_big_init()。 */
-int SD_E_P10 = 59049;                  /* 3^10（P44 合成因子） */
-int SD_E_P34 = 16677181699666569;      /* 3^34 */
-int SD_E_P44 = 0;                      /* 3^44 = SD_E_P34*SD_E_P10（运行时合成） */
-int SD_E_P2M44 = 0;                    /* 2×3^44 = 3^45-3^44（运行时合成，负 raw 归一） */
+int SD_E_P10 = 59049;                  /* 3^10（P39 合成因子） */
+int SD_E_P29 = 68630377364883;         /* 3^29（TF40 尾数字段容量） */
+int SD_E_P39 = 0;                      /* 3^39 = SD_E_P29*SD_E_P10（运行时合成，符号权重） */
+int SD_E_P2M39 = 0;                    /* 2×3^39 = 3^40-3^39（运行时合成，负 raw 归一） */
 int SD_E_BIG_INIT = 0;
 
 void ec_big_init(void)
 {
     if (SD_E_BIG_INIT) return;
-    SD_E_P44 = SD_E_P34 * SD_E_P10;
-    SD_E_P2M44 = SD_E_P44 + SD_E_P44;
+    SD_E_P39 = SD_E_P29 * SD_E_P10;
+    SD_E_P2M39 = SD_E_P39 + SD_E_P39;
     SD_E_BIG_INIT = 1;
 }
 
@@ -100,12 +100,12 @@ int *ec_core(int raw, int n, int *decpt, int *sign)
     int tail_ge_half;
     int d;
 
-    /* s=1 的 raw（mod 3^45 ≥ 3^44）在平衡解读下可能为负：
-       raw < 0 ⟺ mod ≥ 1.477e21（负半轴），先 +2×3^44 归一回 [3^44, 3^45) 再拆符号 */
-    if (raw < 0) { s = 1; raw = raw + SD_E_P2M44; }
-    else if (raw >= SD_E_P44) { s = 1; raw = raw - SD_E_P44; }
-    E = raw / SD_E_P34;
-    M = raw - E * SD_E_P34;
+    /* s=1 的 raw（mod 3^40 ≥ 3^39，TF40 符号权重）在平衡解读下可能为负：
+       raw < 0 ⟺ mod 过半（负半轴），先 +2×3^39 归一回 [3^39, 3^40) 再拆符号 */
+    if (raw < 0) { s = 1; raw = raw + SD_E_P2M39; }
+    else if (raw >= SD_E_P39) { s = 1; raw = raw - SD_E_P39; }
+    E = raw / SD_E_P29;
+    M = raw - E * SD_E_P29;
     *sign = s;
 
     if (n < 1 || n > 16) n = 15;
@@ -125,14 +125,14 @@ int *ec_core(int raw, int n, int *decpt, int *sign)
         return g_ec_buf;
     }
 
-    /* A = M（6 字分解；M ∈ [3^33, 3^34) 可跨 w[1]） */
+    /* A = M（6 字分解；M ∈ [3^28, 3^29)，TF40 归一化窗） */
     ec_setw(g_ec_w, 0, 0);
     g_ec_w[0] = M - M / SD_E_BASE * SD_E_BASE;
     g_ec_w[1] = M / SD_E_BASE;
 
-    /* 吸收 f = (E-bias) - 33 到 A——格式值 = (M/3^33)×3^(E-bias)，
-       M 是整数字段，3^33 分母必须一并走位 */
-    f = E - 29524 - 33;
+    /* 吸收 f = (E-bias) - 28 到 A——格式值 = (M/3^28)×3^(E-bias)，
+       M 是整数字段，3^28 分母必须一并走位 */
+    f = E - 29524 - 28;
     while (f != 0) {
         if (f > 0) {
             if (ec_isroom(g_ec_w)) { ec_mul(g_ec_w, 3); f = f - 1; }
@@ -236,9 +236,9 @@ extern void ec_big_init(void);
 extern int *ec_core(int raw, int n, int *decpt, int *sign);
 extern int ec_peek_decpt(int raw, int *sign);
 extern int g_ec_buf[17];
-extern int SD_E_P34;
-extern int SD_E_P44;
-extern int SD_E_P2M44;
+extern int SD_E_P29;
+extern int SD_E_P39;
+extern int SD_E_P2M39;
 
 char *fcvt(double value, int n, int *decpt, int *sign)
 {
@@ -258,10 +258,10 @@ char *fcvt(double value, int n, int *decpt, int *sign)
         int E;
         int rest = raw;
         int sg1 = 0;
-        if (rest < 0) { rest = rest + SD_E_P2M44; sg1 = 1; }
-        else if (rest >= SD_E_P44) { rest = rest - SD_E_P44; sg1 = 1; }
+        if (rest < 0) { rest = rest + SD_E_P2M39; sg1 = 1; }
+        else if (rest >= SD_E_P39) { rest = rest - SD_E_P39; sg1 = 1; }
         *sign = sg1;
-        E = rest / SD_E_P34;
+        E = rest / SD_E_P29;
         if (E >= 59048) {
             return (char *)ec_core(raw, n, decpt, sign);
         }
@@ -299,9 +299,9 @@ char *fcvt(double value, int n, int *decpt, int *sign)
  * ec_core.c。 */
 extern void ec_big_init(void);
 extern int *ec_core(int raw, int n, int *decpt, int *sign);
-extern int SD_E_P34;
-extern int SD_E_P44;
-extern int SD_E_P2M44;
+extern int SD_E_P29;
+extern int SD_E_P39;
+extern int SD_E_P2M39;
 
 char *gcvt(double value, int n, char *buf)
 {
@@ -324,11 +324,11 @@ char *gcvt(double value, int n, char *buf)
     {
         int rest = raw;
         int sg1 = 0;
-        if (rest < 0) { rest = rest + SD_E_P2M44; sg1 = 1; }
-        else if (rest >= SD_E_P44) { rest = rest - SD_E_P44; sg1 = 1; }
-        i = rest / SD_E_P34;
+        if (rest < 0) { rest = rest + SD_E_P2M39; sg1 = 1; }
+        else if (rest >= SD_E_P39) { rest = rest - SD_E_P39; sg1 = 1; }
+        i = rest / SD_E_P29;
         if (i >= 59048) {
-            int isnan = (rest - i * SD_E_P34) != 0;
+            int isnan = (rest - i * SD_E_P29) != 0;
             j = 0;
             if (sg1) { buf[j] = 45; j = j + 1; }   /* '-' */
             if (isnan) { buf[j] = 110; buf[j+1] = 97; buf[j+2] = 110; j = j + 3; }

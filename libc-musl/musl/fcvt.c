@@ -1,15 +1,15 @@
 /* fcvt_tri —— fcvt 薄单元（T9 拆分）：共享核心 ec_core_tri（TRVO 导入）。
  * musl src/stdlib/fcvt.c 的三进制原生改编；契约见 ec_core.c。 */
-/* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3
- * 浮点接口单元：double 形参在本 ABI 是 TF45 raw 载体（9 tryte）。本单元只搬运——经指针别名取位型，
+/* TRV-TEMP-FLOAT-GUARD: lift when TF40 lands post-M3
+ * 浮点接口单元：double 形参在本 ABI 是 TF40 raw 载体。本单元只搬运——经指针别名取位型，
  * 不做浮点算术 / 比较 / 整浮转换；trirv_cc 的临时浮点拦截（语义层）放行这种同类型搬运。 */
 extern void ec_big_init(void);
 extern int *ec_core(int raw, int n, int *decpt, int *sign);
 extern int ec_peek_decpt(int raw, int *sign);
 extern int g_ec_buf[17];
-extern int SD_E_P34;
-extern int SD_E_P44;
-extern int SD_E_P2M44;
+extern int SD_E_P29;
+extern int SD_E_P39;
+extern int SD_E_P2M39;
 
 char *fcvt(double value, int n, int *decpt, int *sign)
 {
@@ -29,10 +29,10 @@ char *fcvt(double value, int n, int *decpt, int *sign)
         int E;
         int rest = raw;
         int sg1 = 0;
-        if (rest < 0) { rest = rest + SD_E_P2M44; sg1 = 1; }
-        else if (rest >= SD_E_P44) { rest = rest - SD_E_P44; sg1 = 1; }
+        if (rest < 0) { rest = rest + SD_E_P2M39; sg1 = 1; }
+        else if (rest >= SD_E_P39) { rest = rest - SD_E_P39; sg1 = 1; }
         *sign = sg1;
-        E = rest / SD_E_P34;
+        E = rest / SD_E_P29;
         if (E >= 59048) {
             return (char *)ec_core(raw, n, decpt, sign);
         }
