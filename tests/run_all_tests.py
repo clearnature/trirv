@@ -183,6 +183,7 @@ SUITES = [
     ("tdd_contract.py",     "契约测试（TDD 89 项）",    False, None),
     ("tritlogic_e2e.py",    "AND/OR/XOR 逐 trit 锁定",  False, None),
     ("atomic_e2e.py",       "C11 _Atomic 全语义差分（M6 第一刀）", False, None),
+    ("packed_e2e.py",       "[[packed]]/[[aligned]] 布局属性差分（M6 第二刀）", False, None),
     ("bitview_e2e.py",      "C 位运算/移位 三值本征",  False, None),
     ("cc_py_bitop_e2e.py",  "py 后端位运算差分 15 项",  False, None),
     ("hir_dual.py",         "M3-06b 双轨恒等锁（W4.1d A 轨：TRV_HIR_EXPR=0 逃生舱已撤 → 单轨 IR 唯一路径；产物 == 冻结 golden 386 条 + HIRFN 准入/回退钉）", False, None),

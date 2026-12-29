@@ -2,7 +2,7 @@
 """trirv_cc 诚实拒绝契约：pack / packed / volatile（第一批 1.2a+1.2b）。
 
 TriRV 结构体成员一律占 9-tryte 槽，做不了紧排。`#pragma pack` 与
-`__attribute__((packed))` 必须显式报错并以非零码退出——静默忽略会把偏移
+`__attribute__((packed))` 非定义位必须显式报错并以非零码退出——静默忽略会把偏移（M6 第二刀起定义位已实现，见 tests/packed_e2e.py）；
 错位带到运行期（2026-12-04 前 `#pragma pack(1)` 被静默忽略：sizeof 仍是
 18 而不是源码期望的 5）。
 
@@ -85,22 +85,32 @@ def main():
           "rc=%r exit=%r %s" % (rc, ex, msg[:160]))
 
     # ---- __attribute__((packed))：各语法位置 ----
-    forms = [
+    # 契约演进（M6 第二刀，2026-12-29）：packed 已实现——定义位（struct 关键字后/
+    # typedef 形态/下划线拼写）正向断言紧排布局（S{char c;int x} → sizeof=10）；
+    # 非定义位（闭括号后/成员后/多属性列表中/顶层变量）保持诚实拒绝。
+    forms_ok = [
         ("struct 后", "struct __attribute__((packed)) S{char c;int x;};\n"
-                      "int main(void){return sizeof(struct S);}\n"),
+                      "int main(void){return sizeof(struct S);}\n", 10),
+        ("typedef 形态", "typedef struct __attribute__((packed)) S{char c;int x;} S;\n"
+                         "int main(void){ S s; return sizeof(S); }\n", 10),
+        ("带下划线拼写", "struct __attribute__((__packed__)) S{char c;int x;};\n"
+                         "int main(void){return sizeof(struct S);}\n", 10),
+    ]
+    for i, (tag, text, want) in enumerate(forms_ok):
+        s = put("aok%d.c" % i, text)
+        rc, msg, ex, _ = compile_run(cc, s)
+        check("__attribute__((packed)) %s 紧排生效" % tag,
+              rc == 0 and ex == want, "rc=%r exit=%r %s" % (rc, ex, msg[:120]))
+    forms_rej = [
         ("闭括号后", "struct S{char c;int x;} __attribute__((packed));\n"
                      "int main(void){return sizeof(struct S);}\n"),
-        ("typedef 形态", "typedef struct __attribute__((packed)) S{char c;int x;} S;\n"
-                         "int main(void){ S s; return sizeof(S); }\n"),
         ("成员后", "struct S{ int a __attribute__((packed)); int b; };\n"
                    "int main(void){ return 0; }\n"),
-        ("带下划线拼写", "struct __attribute__((__packed__)) S{char c;int x;};\n"
-                         "int main(void){return sizeof(struct S);}\n"),
         ("多属性列表中", "struct S{char c;int x;} __attribute__((unused,packed));\n"
                          "int main(void){return sizeof(struct S);}\n"),
         ("顶层变量声明", "__attribute__((packed)) int w;\nint main(void){return 0;}\n"),
     ]
-    for i, (tag, text) in enumerate(forms):
+    for i, (tag, text) in enumerate(forms_rej):
         reject("__attribute__((packed)) %s 拒绝" % tag, "a%d.c" % i, text, "packed")
 
     # ---- 对照：非 packed 属性照旧接受（不误伤）----

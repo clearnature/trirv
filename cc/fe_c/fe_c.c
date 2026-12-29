@@ -264,11 +264,13 @@ static Type *typedef_find_ladt(const char*name){
 }
 static void struct_def_semi(const char*name);
 static void skip_attr(void){
-    /* C23 标准属性 [[…]]（2026-12-05）：语法上接受并跳过——这些属性只影响诊断/优化提示
-       （maybe_unused / nodiscard / deprecated / fallthrough / noreturn / likely / unlikely /
-       unsequenced / reproducible），本编译器不做相应优化与告警，忽略不改变语义。
-       影响布局的属性诚实拒绝：packed（TriRV 成员是 9-tryte 槽，做不了紧排）、
-       aligned（请用 _Alignas——它有完整的 lcm 对齐语义）、vector_size。 */
+    /* M6 第二刀（2026-12-29）：布局属性从「诚实拒收」升级为「捕获-消费」。
+     * [[packed]] / [[aligned(N)]]（及 GNU 拼写，含 [[gnu::…]]）→ 挂起旗标，
+     * 由 struct/union 定义位消费（struct_def_semi 读 SYM.DEF_*）；未消费的旗标
+     * 在下一个属性扫描点诚实拒绝（泄漏守卫——静默忽略会把偏移错位带到运行期）。
+     * 其余属性（maybe_unused 等）照旧忽略；vector_size 照旧拒绝。 */
+    /* 泄漏守卫在 spec_out 终点（未消费到 struct/union 定义位 = 诚实拒绝）；
+     * skip_attr 自身可多次连续扫描（struct 后 / tag 后 / 成员后均为合法捕获位），合并旗标。 */
     while(at("[")&&tok_at(LEX.IPOS+1)->s&&!strcmp(tok_at(LEX.IPOS+1)->s,"[")){
         int aln=cur_line();
         take(); take();
@@ -278,14 +280,26 @@ static void skip_attr(void){
             else if(at("]")) depth--;
             else if(cur()->s){
                 const char*w=cur()->s;
-                if(!strcmp(w,"packed")){
-                    cx_errorf("L%d: fatal error: [[packed]] is not supported on TriRV"
-                            " (struct members are 9-tryte slots)\n",aln);
+                if(!strcmp(w,"packed")||!strcmp(w,"__packed__")||!strcmp(w,"gnu::packed")){
+                    SYM.ATTR_PACKED=1;
                 }
-                if(!strcmp(w,"aligned")){
-                    cx_errorf("L%d: error: [[aligned]] is not supported; use _Alignas(N)\n",aln);
+                else if(!strcmp(w,"aligned")||!strcmp(w,"__aligned__")||!strcmp(w,"gnu::aligned")){
+                    /* [[aligned(N)]]：peek "(N)" 捕获 N（cur 仍是 aligned 本 token）；
+                     * 缺 N = 无实参形式（语义=抬到最大适度对齐——无对应目标值，诚实拒绝） */
+                    Token*n1=tok_at(LEX.IPOS+1);
+                    if(n1&&n1->s&&!strcmp(n1->s,"(")){
+                        take(); take();                 /* aligned ( */
+                        if(atk(TK_NUM)){ SYM.ATTR_ALIGN=(int)cur()->numw; take(); }
+                        else { cx_errorf("L%d: fatal error: [[aligned]] 需要整数实参"
+                                "（[[aligned(N)]]；无实参形式未支持）\n",aln); }
+                        if(at(")")) take();
+                    } else {
+                        cx_errorf("L%d: fatal error: [[aligned]] 需要整数实参"
+                                "（[[aligned(N)]]；无实参形式未支持）\n",aln);
+                    }
+                    continue;   /* 已消费 aligned(N)：cur=首个 ']'，交回深度计数（勿再走循环尾 take） */
                 }
-                if(!strcmp(w,"vector_size")){
+                else if(!strcmp(w,"vector_size")){
                     cx_errorf("L%d: error: [[gnu::vector_size]] is not supported on TriRV\n",aln);
                 }
             }
@@ -294,16 +308,31 @@ static void skip_attr(void){
     }
     while(at("__attribute__")){
         take();
-        if(at("(")){ int d=0; do{ if(at("("))d++; else if(at(")"))d--;
-                else if(cur()->s&&(!strcmp(cur()->s,"packed")
-                                   ||!strcmp(cur()->s,"__packed__"))){
-                    /* TriRV 结构体成员一律占 9-tryte 槽，做不了紧排；静默忽略会把
-                     * 偏移错位带到运行期——诚实拒绝（2026-12-04）。 */
-                    cx_errorf("L%d: fatal error: __attribute__((packed)) is not supported"
-                            " on TriRV (struct members are 9-tryte slots)\n",cur_line());
+        if(!at("(")) continue;
+        take();                       /* 外层 ( */
+        if(at("(")) take();           /* GCC 惯用双括号：内层 ( 可选拼写 */
+        for(;;){                      /* 实参逐个：packed / aligned(N) / 其他（跳过） */
+            if(atk(TK_EOF)) break;
+            if(at(")")){ take(); break; }                /* 关闭（内层或单层） */
+            if(cur()->s){
+                const char*w=cur()->s;
+                if(!strcmp(w,"packed")||!strcmp(w,"__packed__")){
+                    SYM.ATTR_PACKED=1; take(); continue;
                 }
-                if(atk(TK_EOF)) break;
-                take(); }while(d>0); }
+                if(!strcmp(w,"aligned")||!strcmp(w,"__aligned__")){
+                    take();
+                    if(at("(")){ take();
+                        if(atk(TK_NUM)){ SYM.ATTR_ALIGN=(int)cur()->numw; take(); }
+                        else { cx_errorf("L%d: fatal error: aligned 需要整数实参"
+                                "（aligned(N)）\n",cur_line()); }
+                        if(at(")")) take();
+                    }
+                    continue;
+                }
+            }
+            take();
+        }
+        if(at(")")) take();           /* GCC 双括号外层闭合（可选拼写） */
     }
 }
 /* 限定符：const 解析后丢弃（无写保护检查）；volatile 记入 LAST_TYPE_VOLATILE，
@@ -509,6 +538,13 @@ static char *spec_out(Type **padt, Type **pldt, Type *t, Type *lt, int nst, int 
         } else {
             t=type_apply_atomic(t);
         }
+    }
+    /* M6 第二刀：布局属性泄漏守卫——旗标只能被 struct/union 定义位消费；
+     * 活到说明符收口 = 消费位不存在（[[packed]] int x 等），诚实拒绝不静默。 */
+    if(SYM.ATTR_PACKED||SYM.ATTR_ALIGN){
+        cx_errorf("L%d: fatal error: packed/aligned 仅支持 struct/union 定义位"
+                "（置于 struct 关键字之前；对象对齐请用 _Alignas）\n",cur_line());
+        SYM.ATTR_PACKED=0; SYM.ATTR_ALIGN=0;
     }
     if(pnstars) *pnstars=nst;
     if(padt) *padt=t;
@@ -845,7 +881,10 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
             /* 匿名 struct 定义（typedef struct {...} NAME; 用）：
             生成内部名并解析成员体 */
             char anm[32]; snprintf(anm,sizeof(anm),"__anon%d",LEX.ANON_SEQ++);
-            { int sv=SYM.LAST_TYPE_VOLATILE; SYM.DEF_IS_UNION=isu; struct_def_semi(anm); SYM.DEF_IS_UNION=0; SYM.LAST_TYPE_VOLATILE=sv; }
+            { int sv=SYM.LAST_TYPE_VOLATILE;
+            SYM.DEF_IS_UNION=isu; SYM.DEF_PACKED=SYM.ATTR_PACKED; SYM.DEF_ALIGN=SYM.ATTR_ALIGN;
+            SYM.ATTR_PACKED=0; SYM.ATTR_ALIGN=0;            /* 定义位消费（M6 第二刀） */
+            struct_def_semi(anm); SYM.DEF_IS_UNION=0; SYM.LAST_TYPE_VOLATILE=sv; }
             snprintf(aname,sizeof(aname),"%s %s",isu?"union":"struct",anm);
             SYM.LAST_TYPE_TAGGED=1;           /* 成员解析会复位标志：定义体之后再置位 */
         } else {
@@ -856,7 +895,10 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
             int ti=-1;
             skip_attr();                 /* struct T __attribute__((…)) {…} */
             if(nm&&*nm&&!at("{")) ti=at(";")?tag_declare(nm,isu?1:0,sln,0):tag_ref(nm,isu?1:0,sln);
-            if(at("{")){ int sv=SYM.LAST_TYPE_VOLATILE; SYM.DEF_IS_UNION=isu; struct_def_semi(nm); SYM.DEF_IS_UNION=0; SYM.LAST_TYPE_VOLATILE=sv; }   /* typedef struct T {…} T; */
+            if(at("{")){ int sv=SYM.LAST_TYPE_VOLATILE;
+            SYM.DEF_IS_UNION=isu; SYM.DEF_PACKED=SYM.ATTR_PACKED; SYM.DEF_ALIGN=SYM.ATTR_ALIGN;
+            SYM.ATTR_PACKED=0; SYM.ATTR_ALIGN=0;
+            struct_def_semi(nm); SYM.DEF_IS_UNION=0; SYM.LAST_TYPE_VOLATILE=sv; }   /* typedef struct T {…} T; */   /* typedef struct T {…} T; */
             if(ti<0&&nm&&*nm) ti=tag_same_scope(nm);      /* 刚定义的标签：类型名用它在当前作用域的 uname */
             if(ti>=0) snprintf(aname,sizeof(aname),"%s %s",isu?"union":"struct",tag_uname(ti));
             else snprintf(aname,sizeof(aname),"%s %s",isu?"union":"struct",nm?nm:"?");
@@ -3718,6 +3760,11 @@ static int is_flex_array(Type *t){
 }
 static void struct_def_semi(const char*name){
     int isu=SYM.DEF_IS_UNION;                 /* union 布局：成员一律偏移 0，尺寸=最大成员 */
+    /* M6 第二刀：[[packed]]/[[aligned(N)]]（GNU 同义）——packed 成员紧排（槽对齐 1、
+     * 无 9 槽尾垫）；aligned(N) 抬聚合体对齐与尺寸圆整（与成员 _Alignas 的 lcm 机制合取）。
+     * packed 即 layout_fix=1：StructDef 偏移/尺寸/对齐权威覆写 ADT（既有机制）。 */
+    int dpacked=SYM.DEF_PACKED; int dalnovr=SYM.DEF_ALIGN;
+    SYM.DEF_PACKED=0; SYM.DEF_ALIGN=0;
     int tg=-1;
     StructDef sd={0};
     sd.is_union=isu;
@@ -3751,7 +3798,7 @@ static void struct_def_semi(const char*name){
                         " (anonymous member must have struct or union type)\n",mln); take(); continue;
             }
             take();
-            { int aaln=an->aln>0?an->aln:9;
+            { int aaln=(dpacked&&!(an->packed))?1:(an->aln>0?an->aln:9);   /* packed 外层：匿名聚合紧排落位 */
               if(malign){
                   (void)align_effective(an->name,malign,ty_align_of(an->adt),mln);   /* 降对齐 → 拒绝；C3：语义对齐 */
                   aaln=natural_lcm(aaln,malign);
@@ -3879,8 +3926,8 @@ member_reg:
                 char *ib=ty_print(ibad);
                 cx_errorf("L%d: error: field '%s' has incomplete type '%s'\n",mln,mn?mn:"?",ib?ib:"?"); free(ib);
               } }
-            int aln = (gadt&&type_kind(gadt)==TY_TINT2) ? 4 : 9;      /* __tint2 4-对齐档（C2 方案 A），
-                                                               其余成员仍 9-对齐（ABI §6） */
+            int aln = dpacked ? 1 : ((gadt&&type_kind(gadt)==TY_TINT2) ? 4 : 9);      /* packed：紧排（M6 第二刀）；
+                                                               其余 9-对齐（ABI §6）、__tint2 4-档 */
             if(malign){
                 /* _Alignas(N)：N < 成员类型自然对齐 = 约束违例；否则槽对齐 = lcm(基础槽, N)
                  * （char _Alignas(8) → 72，与 tri-tcc 同规则） */
@@ -3909,9 +3956,19 @@ member_reg:
     }
     expect("}"); skip_attr();                          /* } __attribute__((…)) */
 
-    sd.size=((pos+maxaln-1)/maxaln)*maxaln;   /* 尺寸按 maxalign 圆整（含 __tint2
-                                                 成员的结构体 4-圆整，其余 9-圆整） */
-    sd.aln=maxaln;                             /* 聚合体对齐要求（_Alignas 成员可抬高） */
+    /* M6 第二刀：packed 尺寸=紧排累计（无尾垫）、对齐=1；aligned(N) 抬对齐并圆整尺寸。
+       两者合取：成员紧排 + 聚合体按 N 圆整（GNU 同语义）。 */
+    if(dalnovr>0&&dalnovr>maxaln) maxaln=dalnovr;
+    sd.packed=dpacked; sd.aln_ovr=dalnovr;
+    if(dpacked){
+        sd.aln=dalnovr>0?dalnovr:1;
+        sd.size=dalnovr>0?((pos+dalnovr-1)/dalnovr)*dalnovr:pos;
+    } else {
+        sd.size=((pos+maxaln-1)/maxaln)*maxaln;   /* 尺寸按 maxalign 圆整（含 __tint2
+                                                     成员的结构体 4-圆整，其余 9-圆整） */
+        sd.aln=maxaln;                             /* 聚合体对齐要求（_Alignas 成员可抬高） */
+    }
+    if(dpacked||dalnovr>0) sd.layout_fix=1;    /* StructDef 布局权威覆写 ADT（既有机制） */
     sd.ikey=struct_key(sd.is_union,sd.name);   /* M3-3b B1：布局表整数键（匿名 __anonN 同样登记，与旧串键同判） */
     if(getenv("TRV_MEMB")) fprintf(stderr,"[sdef] %s size=%d nm=%d pos=%d\n",sd.name,sd.size,sd.nm,pos);
     GROW(SYM.STRUCTS,SYM.CAPSTRUCT,SYM.NSTRUCT,StructDef);

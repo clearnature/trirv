@@ -396,7 +396,7 @@
   "cat": "扩展",
   "code": "struct __attribute__((packed)) S { char c; int i; }; int main(void){ struct S s; s.c = 1; s.i = 2; return (int)sizeof(s) + s.i; }",
   "cls": "extension",
-  "cc": false,
+  "cc": true,
   "tcc": true
  },
  {
