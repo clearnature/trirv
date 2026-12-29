@@ -1,7 +1,7 @@
 # 硬门禁总索引（hard-gates）
 
 
-> **ADR-01 v2 字长修订注记（2026-12-29）**：XLEN 已由 45 trit 冻结为 **40 trit**（tryte/word 9→8、MOD 3^45→3^40、TF45→TF40 重推），冻结参数表与影响面盘点见 `docs/ADR-01-v2-trit40.md`、`docs/trit40-inventory.md`。本文中 45-trit / 9 tryte / 3^45 等表述属 trit-45 时期历史叙述，暂不改写；凡涉及现行参数处一律以 ADR-01 v2 为准。
+> **ADR-01 v2 字长修订注记（2026-12-29）**：XLEN 已由 45 trit 冻结为 **40 trit**（tryte/word 9→8、MOD 3^45→3^40、TF40→TF40 重推），冻结参数表与影响面盘点见 `docs/ADR-01-v2-trit40.md`、`docs/trit40-inventory.md`。本文中 45-trit / 9 tryte / 3^45 等表述属 trit-45 时期历史叙述，暂不改写；凡涉及现行参数处一律以 ADR-01 v2 为准。
 
 每个硬门禁归位到它所在的里程碑，这里是总索引。格式统一：**编号、名称、触发条件、验收标准、负责批次**，外加状态和
 双向链接（本页 ↔ 所在阶段的文档）。图在 [`docs/arch/`](arch/README.md)，逐条不变量在 [`INVARIANTS.md`](INVARIANTS.md)；
@@ -191,7 +191,7 @@ M4 的图与不变量是骨架（[`arch/m4-skeleton.md`](arch/m4-skeleton.md)、
 
 ### G-M4-1 浮点折叠一致
 
-- **触发条件**：TF45 浮点接入后，任何编译期浮点求值（常量折叠、字面量转换）。
+- **触发条件**：TF40 浮点接入后，任何编译期浮点求值（常量折叠、字面量转换）。
 - **验收标准**：编译期折叠出的浮点结果与 guest 运行期算出的逐位相同；多列差分（宿主 clang / tri-tcc / trirv_cc）一致；
   期望值按本目标编码现算，不拿宿主值当期望。
 - **负责批次**：2026-12-14 裁决转 M3 F1/F4（与 N-M4-1…4 同批；M4 14 项之外，见 `M3-M4-PARALLEL.md`）。
@@ -479,11 +479,11 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 
 ## 持续：浮点字面量同构锁（G-FLOAT-PARSE）
 
-**编号** G-FLOAT-PARSE · **名称** 浮点字面量：host/guest 同一份精确换算内核 · **里程碑** TF45 解封批次 4 / B4.5-0′
+**编号** G-FLOAT-PARSE · **名称** 浮点字面量：host/guest 同一份精确换算内核 · **里程碑** TF40 解封批次 4 / B4.5-0′
 （DEF-FPARSE-01）· **状态** **已落地**（2026-12-13；验收记录见下）。
 
 - **触发条件**：任何改动 `cc/declit.c`、两处接入点（`cc/cc.c` 的字面量解封与
-  `libc-musl/musl/strtod.c`）、舍入或归一化规则、窗口路径的批次；以及任何新增「十进制文本 → TF45」的路径。
+  `libc-musl/musl/strtod.c`）、舍入或归一化规则、窗口路径的批次；以及任何新增「十进制文本 → TF40」的路径。
 - **验收标准**（每条都要有实测记录）：
   1. **一份源码两处包含**：编译器与 libc `#include` 的是同一个 `cc/declit.c`，中间没有第二份实现，
      没有任何分支绕开它。
@@ -494,7 +494,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
      丢误差界、缩小窗口都必须被变异抓住；开窗与关窗两版产物逐字节相同。
   5. **变异四前置**：锚恰好一次 → 变异体编译成功 → 产物与原样逐字节不同 → 指定判据红。
      「变异体编译失败」不算红。
-  6. **判据独立**：期望值取自只做数学的 `tests/_tf45_dec.py`，不取自任何被测实现；测试期望先过判据再入锁。
+  6. **判据独立**：期望值取自只做数学的 `tests/_tf40_dec.py`，不取自任何被测实现；测试期望先过判据再入锁。
   7. **自举**：自举编译器在 VM 上编浮点字面量、重建 libc 的 strtod 单元，产物与宿主编译器逐字节相同。
 - **违反检测方式**：`tests/cc_fparse_edge.py`（同构锁 + `--red`）、`tests/declit_unit.py`（内核白盒 +
   `--red`）、`tests/cc_include_dotdot.py`（第 7 条 + `--red`）；三套已注册进全量。
@@ -528,10 +528,10 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 
 ## 持续：静态浮点初值（G-FLOAT-STATIC-INIT）
 
-- **触发**：改 `init_encode`、静态叶子目标类型分派、整数↔TF45 常量换算、char/tbool/tint2 窄化，或文件作用域 / 提升 static 初值编码。
-- **不变量**：每个叶子以目标 `Type*` 解释；纯整数仍走原 `s_static` 路径；float 目标编码 TF45 raw，含浮点字面量的整数目标经 `s_ival` 换算。若根对象 `type_has_complex` 命中 P5 `_Complex`，整个静态初始化树（含同级叶子）保留整数载荷，与运行期 `gen_init_at` / `IN_CX_INIT` 一致；`__real__` / `__imag__` 虽有 double 类型视图但不是 TF45 raw。编译期整数↔TF45 与 `tf_from_i128` / `tf_to_i128_trunc` 同算法。不可折叠浮点运算、比较、调用、浮点 constexpr 初值及越界转换必须响亮拒绝，不能静默落回整数折叠。浮点算术折叠归 N-M4-1。
-- **验收**：`tests/cc_fstatic_init.py` 142/0、`--red` 8/8；期望由 `tests/_tf45_dec.py` 精确判据生成。基线 `4795732` 为 15 通过 / 123 失败；锁外 396 形态无判据不符。`cc_float_guard.py` 71/71、`cc_compound_lvalue.py` 27/0、GCL 48/0（`--red` 56/0）；`tests/matrix/aggregate_init.c` 静态浮点 4 正例 + 3 边界，另有 P5 `_Complex` 3 正例 + 3 边界；全模块矩阵 109/0。主树与提交钩子 fast 均 213/213；冷缓存全量 233/233 PASS，strict oracle 首次超时后串行重试通过；静态数据按模块级编译成败核验。
-- **数据边界**：声明初始化、局部 / 文件 static 与聚合体叶子均测；普通浮点形态静态=运行期=判据三方对拍。不把宿主 binary64 作为目标 TF45 预言机。P5 含复数聚合体另锁静态 / 自动逐 tryte 相同；其中同级 double 的既有 raw 载荷语义不以 Clang 数值结果作 oracle。
+- **触发**：改 `init_encode`、静态叶子目标类型分派、整数↔TF40 常量换算、char/tbool/tint2 窄化，或文件作用域 / 提升 static 初值编码。
+- **不变量**：每个叶子以目标 `Type*` 解释；纯整数仍走原 `s_static` 路径；float 目标编码 TF40 raw，含浮点字面量的整数目标经 `s_ival` 换算。若根对象 `type_has_complex` 命中 P5 `_Complex`，整个静态初始化树（含同级叶子）保留整数载荷，与运行期 `gen_init_at` / `IN_CX_INIT` 一致；`__real__` / `__imag__` 虽有 double 类型视图但不是 TF40 raw。编译期整数↔TF40 与 `tf_from_i128` / `tf_to_i128_trunc` 同算法。不可折叠浮点运算、比较、调用、浮点 constexpr 初值及越界转换必须响亮拒绝，不能静默落回整数折叠。浮点算术折叠归 N-M4-1。
+- **验收**：`tests/cc_fstatic_init.py` 142/0、`--red` 8/8；期望由 `tests/_tf40_dec.py` 精确判据生成。基线 `4795732` 为 15 通过 / 123 失败；锁外 396 形态无判据不符。`cc_float_guard.py` 71/71、`cc_compound_lvalue.py` 27/0、GCL 48/0（`--red` 56/0）；`tests/matrix/aggregate_init.c` 静态浮点 4 正例 + 3 边界，另有 P5 `_Complex` 3 正例 + 3 边界；全模块矩阵 109/0。主树与提交钩子 fast 均 213/213；冷缓存全量 233/233 PASS，strict oracle 首次超时后串行重试通过；静态数据按模块级编译成败核验。
+- **数据边界**：声明初始化、局部 / 文件 static 与聚合体叶子均测；普通浮点形态静态=运行期=判据三方对拍。不把宿主 binary64 作为目标 TF40 预言机。P5 含复数聚合体另锁静态 / 自动逐 tryte 相同；其中同级 double 的既有 raw 载荷语义不以 Clang 数值结果作 oracle。
 - **定位**：I-31 与 [`arch/aggregate-init-engine.md`](arch/aggregate-init-engine.md)「静态浮点初值」；M4 缺陷 `DEF-FLOAT-STATIC-INIT-01` 已销。
 
 ## 持续：整数字面量范围（G-INT-LIT-RANGE）
@@ -547,7 +547,7 @@ A 扩展这类指令的字段语义（`rs1`=地址、`rs2`=源值、`rd`=旧值�
 - **触发**：改 `expr_type_calc` 的 `N_IF` 分支、整数提升、指针/数组退化或常用算术转换。
 - **不变量**：两臂先整数提升（bool / char 系 / short / enum → int），数组退化为指针，任一侧指针取指针，P5 复数保留载体，其余按 `type_usual_arith`；不得恒为 int。该类型被 `_Generic`、混合算术的整浮换算与转换判据读取。
 - **验收**：`tests/cc_cond_type.py` 12/0、`--red` 16/0；基线 6/12（五类 `_Generic` 关联 + 算术上下文 V3 真红；声明初始化 / 赋值 / return 由 rsafe 既有闭环，作回归）。`tests/matrix/cond_expr.c` 3 正例 + 3 边界，模块矩阵 117/0；自举 L3 见账本 120。
-- **数据边界**：`_Generic` 期望按 C 语义（通常算术转换）给定；值恒等用逐 tryte 比对，不拿宿主 double 当 TF45 判据；结构体两臂按值拷贝单独回归。
+- **数据边界**：`_Generic` 期望按 C 语义（通常算术转换）给定；值恒等用逐 tryte 比对，不拿宿主 double 当 TF40 判据；结构体两臂按值拷贝单独回归。
 - **定位**：I-33；`tests/matrix/cond_expr.c`；账本 120。
 
 ## 持续：比较与逻辑结果类型（G-CMP-TYPE）

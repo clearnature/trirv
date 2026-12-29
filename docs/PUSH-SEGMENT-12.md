@@ -27,7 +27,7 @@
   绿 **637/0**；X1 390/513=76.0% → **394/513=76.8%**（+4：test68 `pick`/`sign`、test71 `countb`、
   test72 `pick__int`）；回退 123→119、UNKNOWN 0。
 - **顺带根修 HEAD 既有谓词闭合漏洞**（经三目两臂暴露，均两轨不等实证）：`hir_leaf_ok` 排除
-  浮点字面量（`0.0` 的 TF45 raw 落 long long 范围，`return 0.0;` / `0.0 == -0.0` 在 HEAD 上就分叉）；
+  浮点字面量（`0.0` 的 TF40 raw 落 long long 范围，`return 0.0;` / `0.0 == -0.0` 在 HEAD 上就分叉）；
   `N_VAR` 全局分支按字标量收紧；`N_DEREF`/`N_INDEX`/`N_MEMBER` 按字标量校验；`N_CAST` 只放行
   发射器实现的 NONE/EXT/TRUNC/TRUTH（`(int)p`、`(int)double_global` 改回退，不再到 emit 才
   `internal` 退出）；`H_BIN`/`H_ICMP` 按操作数符号性发 `DIVU`/`REMU`/`SLTU`，`hr_lower` 的

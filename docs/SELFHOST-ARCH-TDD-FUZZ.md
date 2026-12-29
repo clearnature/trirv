@@ -13,7 +13,7 @@
 1. 写内存 tryte 恒在 0..242；读路径逐 tryte `%243`（ADR-40）。
 2. 每个 TU 的 binary-int 方言独立判定，不跨 TU 泄漏
    （`tri_lang_mode_reset`）。
-3. 浮点常量编码只取决于解析值：`tri_tf45_raw` 不依赖
+3. 浮点常量编码只取决于解析值：`tri_tf40_raw` 不依赖
    logl/powl/ln3/2^63 浮点字面量。
 4. 同一编译器、同一输入、同一命令 → 字节一致输出。
 5. 规范构建命令不包含临时 workaround；产物 SHA 入库。
@@ -56,12 +56,12 @@ guest 编译器（TRV1，45-trit）
 ```
 host clang/gcc
    → host tri-tcc
-      → nc_v11 (guest compiler，身份 TF45 编码)
+      → nc_v11 (guest compiler，身份 TF40 编码)
          → stage1p
             → stage2p   ← 已锁：stage1p ≡ stage2p
                → stage3p   ← 已锁：stage2p ≡ stage3p（双跑确定性）
 判据：stage1p ≡ stage2p ≡ stage3p（字节级，SHA `7e2803e3…`）。
-W 链（TF45 raw 修复 + 新 VM）：nc_v15 → stage1w → stage2w → stage3w，
+W 链（TF40 raw 修复 + 新 VM）：nc_v15 → stage1w → stage2w → stage3w，
 三代 SHA `2c32ac40…` / 712,832 B；stage1w 363,600,812,766 步，
 stage2w/3w 363,600,812,765 步（差 1 是 VM 引擎收尾计数，产物逐字节相同）。
 历史 O 链 stage1o→stage2o 因 rodata 203 B + farith exit 1 已撤销。
@@ -96,7 +96,7 @@ P2（2026-12-03）：`tri-tcc -c -o X.trvo` 现在输出 TRVOBJ 可重定位目�
 
 ```
 bin.c ──所有 _BinInt 运算──→ tcc.c / 运行时库
-tri-gen.c  ──TF45 编码/常量池──→ 所有 TU
+tri-gen.c  ──TF40 编码/常量池──→ 所有 TU
 tri-link.c ──TRV 镜像/补丁──→ stage 产物
 VM         ──执行──→ 每个阶段
 ```
@@ -140,7 +140,7 @@ VM         ──执行──→ 每个阶段
 | 目标 | 输入 | Oracle |
 |---|---|---|
 | `_BinInt` helpers | 随机 a,b,n∈{8,16,32,64} | Python 大整数模 2^n |
-| TF45 编码/解码 | 随机 double/十进制串 | `float.py` |
+| TF40 编码/解码 | 随机 double/十进制串 | `float.py` |
 | VM 指令 | 随机合法编码/寄存器 | PyVM 双 VM 差分 |
 | 编译器前端 | 随机 C 语料/变异 | clang 诊断类别/退出码 |
 | 多 TU/方言 | 混合 `__TRIRV_NO_BINARY_INT__` 序列 | 单 TU 等价行为 |
@@ -148,7 +148,7 @@ VM         ──执行──→ 每个阶段
 
 ### 6.2 分层
 
-- **快速 fuzz（≤5s）**：binint 2000 例、TF45 500 例，进 pre-push。
+- **快速 fuzz（≤5s）**：binint 2000 例、TF40 500 例，进 pre-push。
 - **夜间 fuzz（分钟级）**：VM 指令 10^5、C 变异 10^3、多 TU 组合。
 - **里程碑 fuzz**：stage 链双跑 + 分段哈希。
 
@@ -398,14 +398,14 @@ parallel2 与 parallel3 各自用 parallel1 并行编译（jobs4 并发）均为
 815,900 B / `10cae833…`，三代逐字节相同。新镜像比旧链大 752 B，
 来自 setjmp 调用点宏/运行库与 struct 变参代码；语义门禁 142/142。
 
-**TF45 精确 add/mul 后（2026-12-03）**：seed `nc_v26` 重新并行编译，
+**TF40 精确 add/mul 后（2026-12-03）**：seed `nc_v26` 重新并行编译，
 `parallel1_fpfix ≡ parallel2_fpfix ≡ parallel3_fpfix` = 815,900 B /
 `dd592cd7…`。与 Phase S/V 链 `10cae833…` 不同，因 guest 编译器常量
 路径（100+0.5 等）现按整数精确舍入；新链三代仍逐字节固定。
 
 **R2–R4 后（2026-12-04）**：seed `nc_v28`（743,749 B / `fcd5dfc8…`）→
 `parallel1_r2r4 ≡ parallel2_r2r4 ≡ parallel3_r2r4` = **818,532 B /
-`4ca3221d…`**。包含 TF45 div/sqrt/wide-gap、`_Alignas` 原始对齐、
+`4ca3221d…`**。包含 TF40 div/sqrt/wide-gap、`_Alignas` 原始对齐、
 TRVOBJ v2、`trirv_native` 函数级方言；三代固定点。
 
 **R5–R6 后（2026-12-04）**：seed `nc_v29`（753,441 B / `89c7b374…`）→
@@ -452,19 +452,19 @@ p1 `a33b5093…`（首代桥接，与 p2 仅差 3 字节 error-path 行号常量
 - 目标限制：`_Alignas` 已按 TriRV 原始字节 + lcm 实现；`_BitInt(N≤64)`
   由 `_BinInt` 运行库承载，`N>64` 明确拒绝。
 
-### 7.13 TF45 精确尾数算术（2026-12-03）
+### 7.13 TF40 精确尾数算术（2026-12-03）
 
 旧 `tf_mul`/`tf_add` 经宿主 double 处理 34-trit 尾数，2.0×8.0 的 raw
 低 1 ulp，`(int)` 得 15 而比较器仍判等；guest 常量 `100.5` 也因
 `100+0.5` 低 1 ulp。现 C `float.h` 与 Python oracle 同步改为
 整数尾数精确乘/加 + round-to-nearest；小指数差整数对阶，>44 保留
-double fallback。详见 `docs/TF45-EXACT-ARITH.md`。
+double fallback。详见 `docs/TF40-EXACT-ARITH.md`。
 
 
 ### 7.14 R2/R3/R4：精确算术、alignas、trirv_native（2026-12-03）
 
-- **TF45**：add 宽 gap/div/sqrt/cmp 全部整数化；`float_arith_fuzz`
-  3000 组 add/sub/mul/div/sqrt/cmp 全对；详见 `docs/TF45-EXACT-ARITH.md`。
+- **TF40**：add 宽 gap/div/sqrt/cmp 全部整数化；`float_arith_fuzz`
+  3000 组 add/sub/mul/div/sqrt/cmp 全对；详见 `docs/TF40-EXACT-ARITH.md`。
 - **`_Alignas`**：`SymAttr.aligned_bytes` + lcm 布局；`section_add` 支持
   非 2^k；section base/TRVOBJ v2 段对齐；`03_alignas` + multi-TU 套件。
 - **`trirv_native`**：函数体级 dialect 属性（token/FuncAttr/gen_function

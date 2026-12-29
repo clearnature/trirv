@@ -1,7 +1,7 @@
 # 不变量清单（INVARIANTS）
 
 
-> **ADR-01 v2 字长修订注记（2026-12-29）**：XLEN 已由 45 trit 冻结为 **40 trit**（tryte/word 9→8、MOD 3^45→3^40、TF45→TF40 重推），冻结参数表与影响面盘点见 `docs/ADR-01-v2-trit40.md`、`docs/trit40-inventory.md`。本文中 45-trit / 9 tryte / 3^45 等表述属 trit-45 时期历史叙述，暂不改写；凡涉及现行参数处一律以 ADR-01 v2 为准。
+> **ADR-01 v2 字长修订注记（2026-12-29）**：XLEN 已由 45 trit 冻结为 **40 trit**（tryte/word 9→8、MOD 3^45→3^40、TF40→TF40 重推），冻结参数表与影响面盘点见 `docs/ADR-01-v2-trit40.md`、`docs/trit40-inventory.md`。本文中 45-trit / 9 tryte / 3^45 等表述属 trit-45 时期历史叙述，暂不改写；凡涉及现行参数处一律以 ADR-01 v2 为准。
 
 **这份文档回答什么**：什么必须永远成立——输入 / 输出的坐标系、清零契约、越界行为、所有权归属。
 架构图（`docs/arch/` 与蓝图 §二）回答「谁负责什么、阶段怎么流转、生命周期归谁」。两者是两种文档，不能互相替代：
@@ -62,20 +62,20 @@
 | I-15 | 文件作用域复合字面量：静态存储期 + 匿名静态对象 + 重定位 | `tests/cc_gcl.py`：七个形态 + c-testsuite 00149/00150 VM 实跑 + 反面形态 + 跨单元 + 变异红自证 | **已落地（批 4，2026-12-11）**：**真落地**（不是 PARTIAL）；非常量成员继续诚实明拒；宿主参考列用 c23 不用 c11 |
 | I-16 | F 发射原语封闭边界 = **原语 + v 包装层两层**（整数物理号 0..31 / freg 虚拟号 64..95 隔离，包装层可进原语但两层都禁进 `eval`/`load_mem` 生产面） | `tests/cc_freg_emit.py` 22、 `cc_fmem_move.py` 35、`cc_fval_domain.py` 50（含 `--red` 各 30/45/60）；机器码由 `isa.encode` 独立复算 | **已落地（B3-1/2/3b，2026-12-12）**：**架构契约演进**（封闭链路 1 层→2 层，非「为过锁改锁」）；包装层是封闭链路合法一层，但新增断言要求包装本身不进生产面 |
 | I-17 | 浮点操作数不得走整数常量折叠：强度削减前按 `expr_type_adt` 判 `nm`/`vr` 浮点即切断，落通用数值路径 | `tests/cc_float_literal.py` 13（`--red` 21）：双判据存在且先于 `mul_chain_cost`、整数路径保留、5 自检+整数行为不回归 | **已落地（B3-4/U1-0，2026-12-12）**：`nm->numw` 是 45-trit 位模式，浮点当整数展开加法链即静默错编；判据走唯一类型视图 `expr_type_adt` |
-| I-18 | 浮点字面量走三进制原生走位直接产 TF45 raw（无 binary64/IEEE 中间层），且字面量必须置 `LEX.FLOAT_SEEN` 让 `fsem` 语义走查覆盖「只有字面量、无类型名」的程序 | `tests/cc_float_parse.py` 14（`--red` 12）：无 binary64/浮点关键字、×3 归一化+base-10^N+3^34、16 组 Fraction oracle + 15 组端到端 VM 逐位对拍、两处 `FLOAT_SEEN=1` | **已落地（B3-4/U1-1，2026-12-12）**：binary64 路径经用户判定为架构错误已撤销；`FLOAT_SEEN` 漏置会让 `int x=1.5` 静默错编（修复前 VM exit=57/59） |
-| I-19 | 同类型浮点四则经 F 后端生产面（facq→FLW→emit_farith_v→FSW→LW），freg 虚拟号 64..95 不进整数 TPOOL；复数分量子树排除 | `tests/cc_float_arith.py` 13（`--red` 13）：双操作数分派、四类发射原语、in_tpool 词边界隔离、fsem 算术放行但比较/真值仍拦、TF45 raw 独立复算+4 组逐 tryte 对拍、整数不回归 | **已落地（B3-4/U2，2026-12-12）**：裁判为 TF45 raw 精确算术（非十进制再编码）；复数分量整数载荷按类型误收曾致 exit 0，已修 |
-| I-20 | 整浮转换走 FCVT 且按 ITAB funct 严格判向（f2i=FCVT.W.T funct8 向零截断=C cast；i2f=FCVT.F funct7 整数位精确）；放行全宽整数↔浮点标量（U4-a 起含窄化组合，见 I-21），指针↔浮点/比较/真值仍拒 | `tests/cc_float_convert.py` 60（`--red` 6）：fsem 转换/混合放行判据、eval_cast 与三条初始化路径接入包装层、funct 方向硬校验、帧槽专判据 float_conv_slot_seen、freg 隔离；端到端 VM 对拍（复用 U2 TF45 raw helper） | **已落地（B3-4/U3，2026-12-12）**：float_guard 负例表 XPASS 转 PASS（100/100），复数分量经 is_cx_member_node 排除、复数载体经展开入口 type_has_complex 整体跳过 FCVT（回退 U2 整数载荷，ABI 对齐留后续笔）；窄化组合见 I-21 |
+| I-18 | 浮点字面量走三进制原生走位直接产 TF40 raw（无 binary64/IEEE 中间层），且字面量必须置 `LEX.FLOAT_SEEN` 让 `fsem` 语义走查覆盖「只有字面量、无类型名」的程序 | `tests/cc_float_parse.py` 14（`--red` 12）：无 binary64/浮点关键字、×3 归一化+base-10^N+3^34、16 组 Fraction oracle + 15 组端到端 VM 逐位对拍、两处 `FLOAT_SEEN=1` | **已落地（B3-4/U1-1，2026-12-12）**：binary64 路径经用户判定为架构错误已撤销；`FLOAT_SEEN` 漏置会让 `int x=1.5` 静默错编（修复前 VM exit=57/59） |
+| I-19 | 同类型浮点四则经 F 后端生产面（facq→FLW→emit_farith_v→FSW→LW），freg 虚拟号 64..95 不进整数 TPOOL；复数分量子树排除 | `tests/cc_float_arith.py` 13（`--red` 13）：双操作数分派、四类发射原语、in_tpool 词边界隔离、fsem 算术放行但比较/真值仍拦、TF40 raw 独立复算+4 组逐 tryte 对拍、整数不回归 | **已落地（B3-4/U2，2026-12-12）**：裁判为 TF40 raw 精确算术（非十进制再编码）；复数分量整数载荷按类型误收曾致 exit 0，已修 |
+| I-20 | 整浮转换走 FCVT 且按 ITAB funct 严格判向（f2i=FCVT.W.T funct8 向零截断=C cast；i2f=FCVT.F funct7 整数位精确）；放行全宽整数↔浮点标量（U4-a 起含窄化组合，见 I-21），指针↔浮点/比较/真值仍拒 | `tests/cc_float_convert.py` 60（`--red` 6）：fsem 转换/混合放行判据、eval_cast 与三条初始化路径接入包装层、funct 方向硬校验、帧槽专判据 float_conv_slot_seen、freg 隔离；端到端 VM 对拍（复用 U2 TF40 raw helper） | **已落地（B3-4/U3，2026-12-12）**：float_guard 负例表 XPASS 转 PASS（100/100），复数分量经 is_cx_member_node 排除、复数载体经展开入口 type_has_complex 整体跳过 FCVT（回退 U2 整数载荷，ABI 对齐留后续笔）；窄化组合见 I-21 |
 | I-21 | 窄化整浮转换先 f2i 向零截断再按目标窄化（char/tbool mod 243、bool 归一、bitint 位宽符号还原、tint2 mod 3^20+sx20），复数整数载荷分量排除 | `tests/cc_float_narrow_threeway.py` 23（`--red` 2）：trirv_cc/tri-tcc/VM 三列 20 例退出码逐值一致、_BitInt 两条按 ADR-17 登记 tcc __bin_from_native 缺失豁免不藏 XFAIL、结构判据 eval_narrow_src 接 f2i；`cc_float_convert.py` U4A 组 18 例 | **已落地（B3-4/U4-a，2026-12-12）**：eval_cast 五支经 eval_narrow_src 插 f2i、float_conv_ok 删窄化无条件拒、farith_slot_walk 补 N_DECL 初值差异判据；float_guard `(char)a`/`(_Bool)a` XPASS 转 PASS；开工前置 `docs/U4-PREFLIGHT.md` §1 |
 | I-22 | 嵌套 struct / 匿名 struct 内复数载体经 type_has_complex 递归识别（visited 指针集判环 + depth=16 实证兜底 + 栈上 seen[32]），整体跳过 FCVT 回退 U2 整数载荷；mx455（40 层匿名 struct）编译 < 5s 真计时 | `tests/cc_complex_nested.py` 31（`--red` 4）：21 形态 trirv_cc+VM 两列对拍、tri-tcc `_Complex is not yet supported` 按 ADR-17 豁免不藏 XFAIL、7 结构判据、mx455 真计时锁（非只看 returncode）；删 depth → TIMEOUT 真红 | **已落地（B3-4/U4-b，2026-12-12）**：一层查漏报嵌套复数 rc=2 → 递归闭合；depth 原拟 32 实测 167s 指数爆炸、订正 16（0.5s）；M4-pending DEEP-CX-ABI 销项；开工前置 `docs/U4-PREFLIGHT.md` §2+§2.5 |
 | I-23 | 赋值语句整浮转换经 eval_store 接 emit_fcvt_raw（i=a f2i / a=i / a='c' i2f），fsem N_ASSIGN 判据目标节点按 g 反选（f?n->r:n->l）；只处理右值类型 adt 可靠的裸标量/算术形态，复数分量与三目/复合字面量各自语义闭环不误转；printf stdout 逐值对拍不用 return code | `tests/cc_f2i_contract.py` 16（`--red` 3）：6 结构判据（判据/三处发射/a='c'/FCVT.W.T/walker 槽）+ 10 端到端 printf 对拍（减法负值 -3/-2/0、i2f a=i/a='c'/a=65）；float_guard 9 条隐式赋值负例据实证转出 91/91 | **已落地（B4-0，2026-12-12）**：验真修正 f2i 本身正确（208 是一元负污染属 B4-c）；bug A 判据反转误报 double->double + bug B eval_store 无发射静默存 raw（vm=65/95）同笔修，缺一即拒绝或 XPASS；adt 不可靠节点（三目/复合字面量）误转回归已对比 HEAD 基线修复；账本 109、堆 41.4% |
 | I-24 | 浮点关系比较（`< > <= >= == !=`）由 emit_fcmp_v 发 FEQ/FLT/FLE 到 VM tf_cmp 真语义，rd 整数 0..31 / fs fval 64..95 值域严格，`<=`→FLE(a,b) 不交换、`>=`→FLE(b,a) 交换（订正前置方案写反的方向）；比较结果落整数 return 0、walker 预留搬运槽 | `tests/cc_fcmp_emit.py` 39（`--red` 6）：13 结构判据 + 26 对抗值 printf 逐位对拍（负负序/异指数/a-b 不对称/mixed，oracle=trirv_float.f_cmp 非 double）；float_convert/float_guard 比较负例据实证转出、fval_domain 固化表 11→14 selftest 43→55 | **已落地（B4-a，2026-12-12）**：VM tf_cmp 本就正确纯发射缺口；emit_frr 硬编码 op19 不可复用；防御性判据靠 selftest 逆例转红非端到端；账本 110、堆 41.7% |
-| I-25 | 浮点真值上下文（if/while/for/do/`!`/`&&`/`||`/三目）放行；条件 rel 必须复用 B4-a 的 F 比较结果（不得走整数 SLT/SUB 假绿）；裸真值当前用 `SLTU(raw!=0)`（TF45 raw=0 唯一对应 +0.0，`-0.0` 不可构造时与 `a!=0.0` 同值），FEQ 升级与搬运槽留 B4-c；switch/浮点下标永久拒绝 | `tests/cc_ftruth.py` 34（`--red` 6）：8 结构判据 + 26 对抗值 printf 对拍（负值/异指数/六比较算子条件假绿、0.0/非0/负值裸真值、`!`/`&&`/`||`/循环；oracle=trirv_float.f_cmp）；裸真值变异 e2e 不红按结构判据判红 | **已落地（B4-b，2026-12-12）**：FEQ+双 FLW 版 JAL 超 imm13（798912/798384 > 797161），实证收缩为整数 SLTU；float_guard 6 条裸真值负例据实证转出；账本 111、堆 41.7% |
+| I-25 | 浮点真值上下文（if/while/for/do/`!`/`&&`/`||`/三目）放行；条件 rel 必须复用 B4-a 的 F 比较结果（不得走整数 SLT/SUB 假绿）；裸真值当前用 `SLTU(raw!=0)`（TF40 raw=0 唯一对应 +0.0，`-0.0` 不可构造时与 `a!=0.0` 同值），FEQ 升级与搬运槽留 B4-c；switch/浮点下标永久拒绝 | `tests/cc_ftruth.py` 34（`--red` 6）：8 结构判据 + 26 对抗值 printf 对拍（负值/异指数/六比较算子条件假绿、0.0/非0/负值裸真值、`!`/`&&`/`||`/循环；oracle=trirv_float.f_cmp）；裸真值变异 e2e 不红按结构判据判红 | **已落地（B4-b，2026-12-12）**：FEQ+双 FLW 版 JAL 超 imm13（798912/798384 > 797161），实证收缩为整数 SLTU；float_guard 6 条裸真值负例据实证转出；账本 111、堆 41.7% |
 | I-26 | TRV2 JAL 越窗必须有跳板（veneer-in-place）：槽距 >`TRV_TRAMPO_SLOTWIN 199290`（=imm13 797161÷4，密度保守）原位展开 `LUI t3,hi/ADDI t3,lo/JALR rd` 5 槽；LUI 槽 SYMRAW 随流重写；压缩 TRV2 即使编码期 lo==0 也预留 ADDI 槽，非压缩只有 lo!=0 时需要；JALR rd 沿用原 rd（链接=下一条）；无越界零额外代码；write_trv2 零决策（只重写不生成）；TC ±2460 近调用先行不受影响 | `tests/cc_trampo.py` 15/0（`--red` 3/3）：V1–V7 结构判据 + T1–T8 端到端（far 800096 tryte 越窗 VM=宿主 oracle、near 44851 槽零膨胀 VM=宿主）；变异（窗常量改大/TRV2 条件摘除）far 真红 `TRV2: JAL 超 imm13` near 仍编译 | **已落地（ARCH-TRAMPO，2026-12-12）**：AUIPC exec=PC+immraw*3^7 无符号不可负向故弃用；实现坑四项实录见 ARCH-TRAMPO-PREFLIGHT §2；账本 112、堆 41.7% |
-| I-27 | 浮点一元负 `-a` 必须 emit_fneg_raw 翻转 TF45 符号 trit（raw±P_SIGN），禁整数 `-raw`/FSUB(0,a)；裸真值 emit_ftruth 必须 FEQ(a,+0.0)（-0.0 正确为假），搬运槽必须预留；N_UN 一元负的表达式类型必须传播操作数类型（恒 int 曾令 (int)(-a) raw 未 f2i）；fsem_init 类型判据用 expr_type_adt 非 fsem 协议值 | `tests/cc_fneg.py` 24（`--red` 3）：P1/P2 前置对拍 + S1–S6 结构 + E00–E15 端到端 16 例（-0.0 真值/比较/短路全覆盖）；变异取负恒等/fsem 摘负/真值退 SLTU 全红 | **已落地（B4-c，2026-12-12）**：imm13 由 ARCH-TRAMPO 兜底后恢复完整 FEQ；实现坑四项（双临时槽/N_UN 类型传播/fsem_init 类型判据/复数排除）账本 113 |
-| I-28 | 浮点复合赋值与 `++/--`：`+= -= *= /=` 展开成 `a = a op b` 后必须走 `eval_bin` 的 F 算术与赋值通用路径；放行要求两操作数都是算术标量（C 6.5.16.2）——指针 / 数组 / 聚合体 / 函数指针作某一侧配浮点必须拒绝；`eval_store` 变量快路径的三条整数捷径在左值或右操作数是浮点标量时必须让路；浮点 `++/--` 的步长是 TF45 raw(1.0)，必须走 FADD/FSUB（禁 ADDI 1），后缀返回旧值、前缀返回新值，经地址访问的左值地址只求一次；`++/--` 的表达式类型仍是浮点；搬运槽判据必须带浮点类型条件（整数 `+=` 不得占 F 槽——会改帧布局、破坏差分恒等）；赋值通用路径整浮转换的目标是 `_Bool` 时必须取真值（禁向零截断）；`%`、`%=`、`~` 对浮点永久拒绝 | `tests/cc_fcompound.py` 116/0（`--red` 9/9）：11 结构判据 + 91 端到端 printf 对拍（四则 / 展开一致 / 非平凡左值 / 副作用只一次 / 前后置 / `-0.0` 符号 / 整型左值 × 浮点右值 / 浮点 → `_Bool`）+ 永久拒绝 14；旧编译器基线 21 绿 / 95 红 | **已落地（B4-d，2026-12-13）**：XPASS——只按运算符放行时 10 个指针 / 聚合体形态静默算错，收紧判据后入永久拒绝；不可达的字面量快路径 `_Bool` 分支删除；实现坑六项与变异自证两次订正见账本 114、堆 42.1% |
+| I-27 | 浮点一元负 `-a` 必须 emit_fneg_raw 翻转 TF40 符号 trit（raw±P_SIGN），禁整数 `-raw`/FSUB(0,a)；裸真值 emit_ftruth 必须 FEQ(a,+0.0)（-0.0 正确为假），搬运槽必须预留；N_UN 一元负的表达式类型必须传播操作数类型（恒 int 曾令 (int)(-a) raw 未 f2i）；fsem_init 类型判据用 expr_type_adt 非 fsem 协议值 | `tests/cc_fneg.py` 24（`--red` 3）：P1/P2 前置对拍 + S1–S6 结构 + E00–E15 端到端 16 例（-0.0 真值/比较/短路全覆盖）；变异取负恒等/fsem 摘负/真值退 SLTU 全红 | **已落地（B4-c，2026-12-12）**：imm13 由 ARCH-TRAMPO 兜底后恢复完整 FEQ；实现坑四项（双临时槽/N_UN 类型传播/fsem_init 类型判据/复数排除）账本 113 |
+| I-28 | 浮点复合赋值与 `++/--`：`+= -= *= /=` 展开成 `a = a op b` 后必须走 `eval_bin` 的 F 算术与赋值通用路径；放行要求两操作数都是算术标量（C 6.5.16.2）——指针 / 数组 / 聚合体 / 函数指针作某一侧配浮点必须拒绝；`eval_store` 变量快路径的三条整数捷径在左值或右操作数是浮点标量时必须让路；浮点 `++/--` 的步长是 TF40 raw(1.0)，必须走 FADD/FSUB（禁 ADDI 1），后缀返回旧值、前缀返回新值，经地址访问的左值地址只求一次；`++/--` 的表达式类型仍是浮点；搬运槽判据必须带浮点类型条件（整数 `+=` 不得占 F 槽——会改帧布局、破坏差分恒等）；赋值通用路径整浮转换的目标是 `_Bool` 时必须取真值（禁向零截断）；`%`、`%=`、`~` 对浮点永久拒绝 | `tests/cc_fcompound.py` 116/0（`--red` 9/9）：11 结构判据 + 91 端到端 printf 对拍（四则 / 展开一致 / 非平凡左值 / 副作用只一次 / 前后置 / `-0.0` 符号 / 整型左值 × 浮点右值 / 浮点 → `_Bool`）+ 永久拒绝 14；旧编译器基线 21 绿 / 95 红 | **已落地（B4-d，2026-12-13）**：XPASS——只按运算符放行时 10 个指针 / 聚合体形态静默算错，收紧判据后入永久拒绝；不可达的字面量快路径 `_Bool` 分支删除；实现坑六项与变异自证两次订正见账本 114、堆 42.1% |
 | I-29 | 先固定标签布局，再按同一坐标判距；新标记次轮占槽，编码刷新目标 | `cc_relax_fixpoint.py`、`tests/matrix/asm_layout.c`、G-ASM-FIXPOINT | DEF-RELAX-01，账本 116 |
 | I-30 | 压缩 TRV2 的 veneer 即使 slot*4 低段为零，也必须保留可由实际 packed tryte 偏移重写的 ADDI 槽 | `cc_trampo.py` T6/T7/T8、M3、G-TRAMPO-LO | DEF-TRAMPO-LO-01，账本 117 |
-| I-31 | 静态存储期初值按叶子目标类型求值：目标是浮点类型、或初值子树含浮点字面量时，值必须由浮点感知的常量求值得出（`s_fval` → TF45 raw；`s_ival` → 整数）；两条换算与运行期 FCVT 同算法（`tf_from_i128` 最近舍入半升 / `tf_to_i128_trunc` 向零截断、Inf→0），静态初值 = 运行期同值 = 十进制判据；一元负翻符号 trit；折叠不了与越界的必须 `cx_errorf`，不得落回整数折叠 | `tests/cc_fstatic_init.py` 138（`--red` 参考重编 + 7 变异，各过四前置）：A 浮点目标 53（逐 tryte）/ B 整数目标←浮点常量 27 / C 静态=运行期=判据 32 / D 响亮拒绝 16 / E 结构 10；基线 `4795732` 15 绿 / 123 红 | **已落地（B4.5-a，2026-12-13）**：此前 `double g=-3.0;` 得 0、`double g=3;` 得 0、`int g=(int)3.9;` 得 raw 当整数——运行期路径自 B4-0 起是对的，只有静态路径错 |
+| I-31 | 静态存储期初值按叶子目标类型求值：目标是浮点类型、或初值子树含浮点字面量时，值必须由浮点感知的常量求值得出（`s_fval` → TF40 raw；`s_ival` → 整数）；两条换算与运行期 FCVT 同算法（`tf_from_i128` 最近舍入半升 / `tf_to_i128_trunc` 向零截断、Inf→0），静态初值 = 运行期同值 = 十进制判据；一元负翻符号 trit；折叠不了与越界的必须 `cx_errorf`，不得落回整数折叠 | `tests/cc_fstatic_init.py` 138（`--red` 参考重编 + 7 变异，各过四前置）：A 浮点目标 53（逐 tryte）/ B 整数目标←浮点常量 27 / C 静态=运行期=判据 32 / D 响亮拒绝 16 / E 结构 10；基线 `4795732` 15 绿 / 123 红 | **已落地（B4.5-a，2026-12-13）**：此前 `double g=-3.0;` 得 0、`double g=3;` 得 0、`int g=(int)3.9;` 得 raw 当整数——运行期路径自 B4-0 起是对的，只有静态路径错 |
 | I-32 | 整数字面量在乘加前按 45-trit 字域拒绝 | `tests/cc_int_lit.py` 28（`--red` 32）；`tests/matrix/boundary.c` | 已落地（DEF-INT-LIT-01，账本 119） |
 | I-33 | 条件表达式结果类型 = 两臂整数提升后的常用算术转换 | `tests/cc_cond_type.py` 12（`--red` 16）；`tests/matrix/cond_expr.c` | 已落地（DEF-COND-TYPE-01，账本 120） |
 | I-34 | 比较与逻辑运算结果类型恒为 int | `tests/cc_cmp_type.py` 14（`--red` 18）；`tests/matrix/cmp_expr.c` | 已落地（DEF-FCMP-TYPE-01，账本 121） |
@@ -205,7 +205,7 @@ FCVT 本身是混合编号（`FCVT.W`: rd 整数 / rs1 freg；`FCVT.F`: rd freg 
 `expr_type_adt` 判定操作数 `nm`/`vr`，只要任一为浮点（`TY_FLOAT/DOUBLE/LDOUBLE`）就切断优化、落到
 下方通用数值路径；判据必须位于 `mul_chain_cost` 之前。
 
-**理由**：`nm->numw` 是 45-trit **位模式**。浮点常量被当整数常量展开成加法链，等于把 TF45 raw
+**理由**：`nm->numw` 是 45-trit **位模式**。浮点常量被当整数常量展开成加法链，等于把 TF40 raw
 当整数做加法——静默错编。这是「格式相同 ≠ 字段语义相同」在常量折叠面的具体化；U2 接 `emit_farith_v`
 后，被切断的浮点路径才做真正的 F 算术发射。
 
@@ -219,7 +219,7 @@ FCVT 本身是混合编号（`FCVT.W`: rd 整数 / rs1 freg；`FCVT.F`: rd freg 
 ### I-18 浮点字面量：host/guest 同一份精确换算内核 + 舍入半升 + FLOAT_SEEN 语义走查总开关（B3-4/U1-1 起；B4.5-0′ 重写，2026-12-13）
 
 **陈述**：C 源码的浮点字面量文本与 `strtod` 的十进制主体序列，只能经 `cc/declit.c` 这**同一份源码**
-换成 TF45 raw——编译器（`cc/cc.c`）与 libc（`libc-musl/musl/strtod.c`）各自 `#include` 它，
+换成 TF40 raw——编译器（`cc/cc.c`）与 libc（`libc-musl/musl/strtod.c`）各自 `#include` 它，
 中间不许有第二份实现，也不许任何分支绕开它（DEF-FPARSE-01，G-FLOAT-PARSE）。换算是**精确有理数**的：
 
 - 十进制幂只以精确整数参与：limb 底 2^32 只是运算用的进制，不是二进制宿主的依赖——中间值恒 < 2^64 < 3^45，
@@ -249,7 +249,7 @@ ADR-50 零浮点锁）。同时，每处字面量解封点必须置 `LEX.FLOAT_S
   带误差界的比较 5400 条、入口 722 条；gcc 严格档与 clang ASan/UBSan 两列输出逐字节相同。
 - `tests/cc_include_dotdot.py`（13 项 / `--red` 1 个变异命中）：自举编译器在 VM 沙箱里重建
   strtod 单元，与宿主产物逐字节相同（DEF-INCDOT-01）。
-- 判据 `tests/_tf45_dec.py` 只做数学（Fraction 精确有理数），四套测试共用，不看任何被测实现。
+- 判据 `tests/_tf40_dec.py` 只做数学（Fraction 精确有理数），四套测试共用，不看任何被测实现。
 - 变异一律过四前置：锚恰好一次、变异体编译成功、产物与原样逐字节不同、指定判据红。
 
 **变更条件**：U3 实现 hex-float（C23 `0x1p3`）语义时，hex 字面量纳入内核并同步本条（2 的幂路径，
@@ -259,26 +259,26 @@ ADR-50 零浮点锁）。同时，每处字面量解封点必须置 `LEX.FLOAT_S
 ### I-19 同类型浮点四则走 F 后端生产面 + freg 虚拟号不进整数 TPOOL（B3-4/U2；2026-12-12）
 
 **陈述**：`eval_bin` 在左右操作数都是浮点（`type_is_float_t(lt/rt)`）、op ∈ `+ - * /` 且表达式不含
-复数分量子树时，必须经 `facq()` 取 freg 虚拟号（64..95）、`FLW` 把 TF45 raw 载入 freg、
+复数分量子树时，必须经 `facq()` 取 freg 虚拟号（64..95）、`FLW` 把 TF40 raw 载入 freg、
 `emit_farith_v(FADD/FSUB/FMUL/FDIV)` 精确算术、`FSW` 搬回栈槽、`LW` 回 `TPOOL[d0]`。
 freg 虚拟号在 `in_tpool` 入口显式排除，绝不当整数临时；比较 / 真值 / 整浮转换 / 复数分量仍拦（U3/U4）。
 
 **理由**：U1-1 后浮点字面量以 raw 落整数栈槽，同类型四则若落整数 `emit_rr` 就是把 45-trit 位模式
 当整数算。`__real__`/`__imag__` 分量是「类型视图 double、存储为整数载荷」的既有 ABI，按类型误收
 致复数正例 `(int)(__real__ c*10+__imag__ c)` 从 46 塌成 0（实测真回归）；`expr_has_cx_part`
-整棵子树排除后恢复。裁判必须是 **TF45 raw 精确算术**，不是「精确十进制结果再编码」——
+整棵子树排除后恢复。裁判必须是 **TF40 raw 精确算术**，不是「精确十进制结果再编码」——
 1.5=3/2 在三进制无限，字面量已舍入，二者差 1 ulp（与 U1-2 ADR-17 同类表示层差异）。
 
 **违反检测**：`tests/cc_float_arith.py`（13 项 / `--red` 13）：eval_bin 双操作数分派、
 `emit_farith_v`/`facq`/FLW/FSW、`in_tpool` 词边界隔离、fsem 算术放行但比较/真值仍拦、
-独立 Fraction→TF45 raw 复算、4 组端到端逐 tryte 对拍、整数侧不回归；F 地基四锁契约演进后
+独立 Fraction→TF40 raw 复算、4 组端到端逐 tryte 对拍、整数侧不回归；F 地基四锁契约演进后
 仍钉死「裸原语不进 eval_bin」。
 
 ### I-20 整浮转换走 FCVT 严格判向 + 窄化/比较留 U4（B3-4/U3；2026-12-12）
 
 **陈述**：整浮标量转换必须经 `emit_fcvt_raw` 包装层按 ITAB funct 严格判向——f2i 走
 `FCVT.W.T`（funct 8，`tf_to_i128_trunc` 向零截断 = C cast 语义，不是 funct 5 `llround`），
-i2f 走 `FCVT.F`（funct 7，整数位精确）；两个方向的结果都落整数寄存器（浮点值 = TF45 raw），
+i2f 走 `FCVT.F`（funct 7，整数位精确）；两个方向的结果都落整数寄存器（浮点值 = TF40 raw），
 维持 U2 的 TPOOL 不变量。放行面只到**全宽整数 ↔ 浮点标量**：`N_CAST` 显式强转、标量初始化
 （`int a=1.0` / `double d=i`）、聚合/数组初始化、复合字面量、一侧 float 一侧 int 的四则混合。
 窄化整数目标（char/_Bool/__tbool/__tint2/_BitInt）是「转换+窄化」组合——U4-a 起经
@@ -286,7 +286,7 @@ i2f 走 `FCVT.F`（funct 7，整数位精确）；两个方向的结果都落整
 比较、真值、一元负、复合赋值、实参、返回、函数指针实参仍留 U4-b/c。
 
 **理由**：U3 之前 `float_conv` 一律拒，放行后在三处曾踩真回归：① 声明初始化 `int a=1.0`
-走 N_NUM 快路径把 TF45 raw 当整数装变量（VM exit 119）；② 变量初始化 `double d=i` 走通用
+走 N_NUM 快路径把 TF40 raw 当整数装变量（VM exit 119）；② 变量初始化 `double d=i` 走通用
 路径未接 i2f（exit 0）；③ 复数 `__real__ z` 初始化标量时类型视图丢失，被当普通 i2f 触发
 FCVT（`internal: F conversion without raw-move slot`）——分量经 `is_cx_member_node` 纯结构判据
 排除；载体在展开入口经 `type_has_complex()` 一次性识别，整体跳过 U3 转换、回退 U2 整数载荷
@@ -296,13 +296,13 @@ FCVT（`internal: F conversion without raw-move slot`）——分量经 `is_cx_m
 
 **违反检测**：`tests/cc_float_convert.py`（60 项 / `--red` 6）：fsem 放行判据、
 eval_cast 与三条初始化路径接入包装层、funct 方向硬校验、帧槽专判据 `float_conv_slot_seen`、
-freg 隔离，加端到端 VM 对拍（复用 U2 的 TF45 raw helper，D3 精确有理数口径）。
+freg 隔离，加端到端 VM 对拍（复用 U2 的 TF40 raw helper，D3 精确有理数口径）。
 `float_guard` 负例表 XPASS 转 PASS 后 100/100；复数 10/0、U2 13/0 不回归。
 
 ### I-21 窄化整浮转换先 f2i 再按目标窄化（B3-4/U4-a；2026-12-12）
 
 **陈述**：浮点标量 → 窄化整数目标（char/_Bool/__tbool/__tint2/_BitInt）的转换，
-必须先把 TF45 raw 经 `FCVT.W.T` 向零截断成全宽整数（I-20 同方向判据），再按目标类型窄化：
+必须先把 TF40 raw 经 `FCVT.W.T` 向零截断成全宽整数（I-20 同方向判据），再按目标类型窄化：
 char/__tbool `mod 243`（signed REM ≡ mod+sx5）、_Bool 归一 0/1、`_BitInt(n)` 按位宽符号还原、
 `__tint2` `mod 3^20 + sx20`。窄化整数源 → 浮点走 i2f。eval_cast 五支窄化分支原先在 U3
 FCVT 判据之前就 return（把 raw 当整数直接取模），U4-a 起统一经 `eval_narrow_src` helper
@@ -345,7 +345,7 @@ M4-pending DEEP-CX-ABI 销项；复数 10/0、type_matrix 57/0 不回归。
 ### I-23 赋值语句整浮转换：判据 + 发射同笔修（B4-0；2026-12-12）
 
 **陈述**：赋值语句 `i = a`（浮点源 → 整数目标）、`a = i` / `a = 'c'`（整数源 → 浮点目标）必须经
-`emit_fcvt_raw` 真实转换后存值，不得静默把 TF45 raw 当整数存，也不得被误判为 `double -> double`
+`emit_fcvt_raw` 真实转换后存值，不得静默把 TF40 raw 当整数存，也不得被误判为 `double -> double`
 拒绝。两个 bug 必须同笔修：只修判据则放行后静默错编（XPASS 死罪），只修发射则仍编译拒绝。
 
 **验真修正**（`docs/B4-FCMP-PREFLIGHT.md` §0.2b，推翻裁决书末行归因）：VM 的
@@ -371,7 +371,7 @@ float_guard 9 条隐式赋值负例据实证转出（91/91），端到端对拍�
 
 ### I-24 浮点关系比较发射：值域严格 + 方向订正（B4-a；2026-12-12）
 
-**陈述**：浮点关系比较 `< > <= >= == !=` 必须由 `emit_fcmp_v` 发射 FEQ/FLT/FLE 到 VM `tf_cmp` 真语义比较，不得对 TF45 raw 做整数 `SLT/SUB`——后者在负值/跨指数下序颠倒，小正数「通过」是假绿。比较结果 0/1 落整数寄存器（`fsem` 返回 0 而非 1），`<=`/`>=` 方向以 VM「第一操作数 op 第二操作数」为准。
+**陈述**：浮点关系比较 `< > <= >= == !=` 必须由 `emit_fcmp_v` 发射 FEQ/FLT/FLE 到 VM `tf_cmp` 真语义比较，不得对 TF40 raw 做整数 `SLT/SUB`——后者在负值/跨指数下序颠倒，小正数「通过」是假绿。比较结果 0/1 落整数寄存器（`fsem` 返回 0 而非 1），`<=`/`>=` 方向以 VM「第一操作数 op 第二操作数」为准。
 
 **验真订正**（`docs/B4-FCMP-PREFLIGHT.md` §2.1）：前置方案原稿把 `<=` 写成「FLE 交换」、`>=` 写成「FLE 不交换」，方向反了；不对称值 `-3<=-2`（真）/`-2<=-3`（假）可证伪。正确映射：`<`→FLT(a,b)、`>`→FLT(b,a) 交换、`<=`→FLE(a,b) 不交换、`>=`→FLE(b,a) 交换、`==`→FEQ、`!=`→FEQ+SLTIU 取反。另验真 `emit_frr` 硬编码 `d->op==19` 不可复用，新包装器按 ITAB 直接 `rec_pack`（与 `emit_fcvt_v` 同构）。
 
@@ -382,7 +382,7 @@ float_guard 9 条隐式赋值负例据实证转出（91/91），端到端对拍�
 
 **陈述**：浮点真值上下文（`if(a)`/`while(a)`/`for`/`do`/`!a`/`a&&b`/`a||b`/`a?x:y`）必须真实放行；条件比较若仍走整数 `SLT/SUB`，负值 raw 序颠倒会把假写成真、把真写成假——这是比拦截更危险的编译期假绿。本笔条件 rel 复用 `eval(c)` 的 `emit_fcmp_v` 结果（0/1）后按极性分支，裸真值用 `SLTU(raw!=0)`。
 
-**实证订正**（`docs/B4-FCMP-PREFLIGHT.md` §2.2/§2.4）：开工测得 `if(1.0-4.0 < 1.0-3.0)`（-3<-2 应为真）vm=0，根因是 `gen_brfalse`/`gen_brtrue` 的 rel 分支未接 B4-a 比较。原拟 FEQ+双 FLW 的 `emit_ftruth` 令 `arena_strdup→strlen` 的 JAL 距离达 798912（插桩）/798384（生产）tryte，超 imm13 上限 797161；HEAD 编译器+HEAD 源码 200875 指令可编、HEAD 编译器+B4-b 源码即超窗，排除编译器版本因素。TF45 raw=0 唯一对应 +0.0 且 `-0.0` 当前不可构造，故 `SLTU(raw!=0)` 与 `(a!=0.0)` 同值；FEQ 与搬运槽留 B4-c 与 `-0.0` 同笔升级，不能靠改数字过锁。
+**实证订正**（`docs/B4-FCMP-PREFLIGHT.md` §2.2/§2.4）：开工测得 `if(1.0-4.0 < 1.0-3.0)`（-3<-2 应为真）vm=0，根因是 `gen_brfalse`/`gen_brtrue` 的 rel 分支未接 B4-a 比较。原拟 FEQ+双 FLW 的 `emit_ftruth` 令 `arena_strdup→strlen` 的 JAL 距离达 798912（插桩）/798384（生产）tryte，超 imm13 上限 797161；HEAD 编译器+HEAD 源码 200875 指令可编、HEAD 编译器+B4-b 源码即超窗，排除编译器版本因素。TF40 raw=0 唯一对应 +0.0 且 `-0.0` 当前不可构造，故 `SLTU(raw!=0)` 与 `(a!=0.0)` 同值；FEQ 与搬运槽留 B4-c 与 `-0.0` 同笔升级，不能靠改数字过锁。
 
 **机检**：`tests/cc_ftruth.py` 34/0（`--red` 6/6）：8 结构判据（两组条件 rel 复用 eval 比较、fsem 三处放行、裸真值 BEQ/BNE、`emit_ftruth` 整数 SLTU 不占 freg、switch/下标永久拒）+ 26 对抗值 **printf stdout 逐值对拍**（负值/异指数/六比较算子条件假绿、0.0/非0/负值裸真值、`!`/`&&`/`||`/三目/while/for/do；oracle=`trirv_float.f_cmp`，负字面量属 B4-c 故用减法构造）。变异 6/6 命中：rel 两组与 fsem 放行 e2e 真红，裸真值两组 e2e_red=0 是语义等价实证，按结构判据判红。契约演进有实证：`float_guard` 6 条裸真值负例、`float_convert` truth reject 据实测转出。账本 111、堆 41.7%。
 
@@ -398,9 +398,9 @@ float_guard 9 条隐式赋值负例据实证转出（91/91），端到端对拍�
 
 ### I-27 浮点一元负与 FEQ 真值：符号 trit 翻转口径（B4-c；2026-12-12）
 
-**陈述**：TF45 的取负是翻转符号 trit（raw±P_SIGN），不是整数取负；裸真值是 FEQ(a,+0.0) 取反而不是整数 SLTU（-0.0 必须为假）；一元负的表达式类型必须传播操作数类型，否则下游 (int) cast 的 f2i 判据失效。
+**陈述**：TF40 的取负是翻转符号 trit（raw±P_SIGN），不是整数取负；裸真值是 FEQ(a,+0.0) 取反而不是整数 SLTU（-0.0 必须为假）；一元负的表达式类型必须传播操作数类型，否则下游 (int) cast 的 f2i 判据失效。
 
-**实证**（`docs/B4-FCMP-PREFLIGHT.md` §2.3/§2.4）：FSUB(0,a) 把 +0 变 +0 得不到 -0——TF45 raw=s·3^44+rest，精确取负只有符号 trit 翻转一条路。-0.0 唯一 raw=P_SIGN=984770902183611232881（float.py 实证）。
+**实证**（`docs/B4-FCMP-PREFLIGHT.md` §2.3/§2.4）：FSUB(0,a) 把 +0 变 +0 得不到 -0——TF40 raw=s·3^44+rest，精确取负只有符号 trit 翻转一条路。-0.0 唯一 raw=P_SIGN=984770902183611232881（float.py 实证）。
 
 **实现坑四项**（全部实证修复）：① emit_fneg_raw 单临时槽被 load_imm128 多段装载自覆写（BGEU 读空槽）→ P_SIGN 与结果分槽；② expr_type_calc 的 N_UN 恒返 int → (int)(-a) 的 eval_cast 判 ef=0 走整→整直通、raw 未 f2i（t04 输出 raw 实证）→ 一元负传播操作数浮点类型；③ fsem_init 的 ef 用 fsem 放行协议值（浮点放行恒 0）→ double b=-a 被误判 i2f（L2 double->double 实证）→ 类型判据改 expr_type_adt；④ gen_brfalse/brtrue 裸真值未排复数分量 → 复数正例 F truth without raw-move slot 帧外写 → expr_has_cx_part 排除与 fsem 同口径。
 
@@ -425,16 +425,16 @@ float_guard 9 条隐式赋值负例据实证转出（91/91），端到端对拍�
 ### I-31 静态浮点初值：按叶子目标类型求值，与运行期 FCVT 同算法（B4.5-a；2026-12-13）
 
 **陈述**：
-1. `init_encode` 对每个标量叶子按目标类型分派。若根对象含 P5 `_Complex`（含嵌套、数组、union），整个初始化树沿用 U4-b 整数载荷路径，和运行期 `gen_init_at` 的 `type_has_complex` / `IN_CX_INIT` 同源；复数的 `__real__` / `__imag__` 类型视图是 double、载荷仍是整数。此例外优先于浮点分派，包含同级浮点叶子。其他对象中，目标是浮点类型或初值子树里有浮点字面量时，值必须由浮点感知常量求值得出：`s_fval`（值 = TF45 raw）或 `s_ival`（值 = 整数）。其余初值走原路径，产物不变。
-2. 编译期的两条换算与 `float/float.h` 的运行期实现逐位同算法：整数 → TF45 同 `tf_from_i128`
-   （e ≤ 33 精确，否则除法取尾数、`2r ≥ 除数` 进位），TF45 → 整数同 `tf_to_i128_trunc`（向零截断，Inf / NaN → 0）。
+1. `init_encode` 对每个标量叶子按目标类型分派。若根对象含 P5 `_Complex`（含嵌套、数组、union），整个初始化树沿用 U4-b 整数载荷路径，和运行期 `gen_init_at` 的 `type_has_complex` / `IN_CX_INIT` 同源；复数的 `__real__` / `__imag__` 类型视图是 double、载荷仍是整数。此例外优先于浮点分派，包含同级浮点叶子。其他对象中，目标是浮点类型或初值子树里有浮点字面量时，值必须由浮点感知常量求值得出：`s_fval`（值 = TF40 raw）或 `s_ival`（值 = 整数）。其余初值走原路径，产物不变。
+2. 编译期的两条换算与 `float/float.h` 的运行期实现逐位同算法：整数 → TF40 同 `tf_from_i128`
+   （e ≤ 33 精确，否则除法取尾数、`2r ≥ 除数` 进位），TF40 → 整数同 `tf_to_i128_trunc`（向零截断，Inf / NaN → 0）。
    同一个常量写进静态对象和在运行期转换，结果逐位相同。
 3. 一元负是翻转符号 trit（同 I-27），`-0.0` 与下溢的负零保号。
 4. `_Bool` ← 浮点常量按 C 6.3.1.2：值 ≠ 0 即 1。
 5. 折叠不了的——浮点算术 / 比较 / 调用、含浮点字面量的整数算术组合（`3*(int)2.0`）、浮点 constexpr 对象作初值——
    和有限值越出 45-trit 有符号范围的浮点 → 整数，必须经 `cx_errorf` 响亮拒绝，不得落回 `s_static` 的整数折叠。
 
-**理由**：TF45 raw 是「符号 trit + 阶码 + 尾数」的 45-trit 字，不是数值。运行期路径（`gen_init_at` →
+**理由**：TF40 raw 是「符号 trit + 阶码 + 尾数」的 45-trit 字，不是数值。运行期路径（`gen_init_at` →
 `emit_fcvt_raw` → VM 的 FCVT）自 B4-0 起是对的；静态路径没有浮点概念，把 raw 当整数：`double g=-3.0;` 得 0、
 `double g=3;` 得 0、`double g=-1e-14131;` 丢负号、`double g=1.0-4.0;` 得垃圾、`int g=(int)3.9;` 得
 492401016461391971905。只有正的浮点字面量碰巧对。编译期换算不复现越界的回绕值：那是 C 的未定义行为，
@@ -444,8 +444,8 @@ float_guard 9 条隐式赋值负例据实证转出（91/91），端到端对拍�
 - 条件表达式的类型恒报 `int`（`expr_type_calc` 没有 `N_IF` 分支，DEF-COND-TYPE-01）。求值器按节点类型分派时，
   `1 ? 2.5 : 9.0` 走了整数分支，2.5 被截成 2——三目必须按结构取选中的一臂再换算。
 - 锁的读数模板用 `k`、`rp` 做循环变量，被测对象里恰有 `k=5`：读到的是循环变量。模板变量加前缀。
-- `1e14086` 在 TF45 里是有限值（数量级 14087 < 14100），上溢要 `1e14100`——期望值取自判据的锁，在值域顶上也要自证。
-- P5 `_Complex` 的静态初值不能只看展开后的 `double` 叶子：`complex_bin_into` 仍对整数载荷做 ADD/SUB，运行期初始化入口用 `type_has_complex` / `IN_CX_INIT` 保持此 ABI。静态入口也必须把该上下文传过整个递归，否则文件作用域 `_Complex double a={1,2}` 被写成 TF45，与复数运算不匹配。
+- `1e14086` 在 TF40 里是有限值（数量级 14087 < 14100），上溢要 `1e14100`——期望值取自判据的锁，在值域顶上也要自证。
+- P5 `_Complex` 的静态初值不能只看展开后的 `double` 叶子：`complex_bin_into` 仍对整数载荷做 ADD/SUB，运行期初始化入口用 `type_has_complex` / `IN_CX_INIT` 保持此 ABI。静态入口也必须把该上下文传过整个递归，否则文件作用域 `_Complex double a={1,2}` 被写成 TF40，与复数运算不匹配。
 
 **边界（登记，不在本条）**：
 - DEF-COND-TYPE-01：两臂同为浮点的静态初值已按结构处理；混合类型三目（`1 ? 2.5 : 3`、`int g=1 ? 2.5 : 9;`）
@@ -457,7 +457,7 @@ float_guard 9 条隐式赋值负例据实证转出（91/91），端到端对拍�
 - 诊断没有行号（AST 节点不带行号，静态初值的既有诊断同样如此），带对象名与数据偏移。
 
 **违反检测**：`tests/cc_fstatic_init.py` 142 项（`--red` 参考重编 + 7 个变异全命中）。期望值不取自任何被测实现：
-浮点字面量用 `tests/_tf45_dec.py` 的 `judge()`，整数 → TF45 用 `exact_round(n, 1)`，TF45 → 整数用 `value_of` 截断。
+浮点字面量用 `tests/_tf40_dec.py` 的 `judge()`，整数 → TF40 用 `exact_round(n, 1)`，TF40 → 整数用 `value_of` 截断。
 C 段把静态初值、运行期同值、判据三者两两对拍；A52–A55 另锁 P5 复数直接 / 嵌套 / 提升 static，以及含复数聚合体的同级 double 静态与自动载荷一致。
 锁外扫掠 396 个形态（6 种目标 × 66 种初值，基线与修后逐形态对拍）：两边都接受的 310 个全部等于判据，修后新拒的 68 个全属「折叠不了 / 越界」，新收 0。
 相关门禁：`cc_float_guard.py` 71/71，`cc_compound_lvalue.py` 27/0，`cc_matrix.py` 109/0；模块矩阵的 P5 读数选择与 Clang 数值语义相等的整值组件，含复数聚合体同级 double 的既有 raw 载荷边界由专锁覆盖。
@@ -478,7 +478,7 @@ C 段把静态初值、运行期同值、判据三者两两对拍；A52–A55 �
 
 **陈述**：
 1. `expr_type_calc` 的 `N_IF` 结果类型由两臂决定，不得恒为 int：两臂先按 C23 6.3.1.1 做整数提升（bool / char 系 / short / enum → int），数组先退化为指向首元素的指针；任一侧指针则取该指针类型；任一侧是 P5 复数载体则保留复数类型；其余按常用算术转换（`type_usual_arith`）。两臂同为结构体时取该结构体类型。
-2. 该类型会被 `_Generic` 关联、混合算术的整浮换算与调用方转换判据读取；错误类型会让 `_Generic(c?x:y, double:…)` 读错支，并让 `(c?a:b)+1.0` 对 TF45 raw 做 i2f。
+2. 该类型会被 `_Generic` 关联、混合算术的整浮换算与调用方转换判据读取；错误类型会让 `_Generic(c?x:y, double:…)` 读错支，并让 `(c?a:b)+1.0` 对 TF40 raw 做 i2f。
 3. 运行期声明初始化 / 赋值 / return 三处对 `N_IF` 右值本就在 `rsafe` 白名单外、不做整浮换算（既有闭环，不由本条改变）；本条修复的是类型视图与算术上下文。
 
 **违反检测**：`tests/cc_cond_type.py` 12/0；`--red` 16/0（变异把 N_IF 分支退回恒 int：G1 读 2、V3 值被改坏）。基线红锁 6/12：G1–G5 五类关联读 int、V3 算术上下文错值；G6 与 V1/V2/V4/V5/V6 作回归。`tests/matrix/cond_expr.c` 3 正例 + 3 边界，模块矩阵 117/0。自举 L3 见账本 120。
@@ -489,7 +489,7 @@ C 段把静态初值、运行期同值、判据三者两两对拍；A52–A55 �
 
 **陈述**：`expr_type_calc` 的 `N_BIN` 对 `<` `>` `<=` `>=` `==` `!=` `&&` `||` 一律返回 int（C23 6.5.8 / 6.5.9 / 6.5.13 / 6.5.14），与操作数是否浮点、是否 long long 无关。该结果作为整型值参与存储、算术与转换；`if` / `while` 条件上下文不依赖结果类型，保持不变。
 
-**理由**：此前落到 `type_usual_arith`，`double a,b` 上的 `a==b` 被标成 double，`int r=(a==b)` 把 0/1 再经 FCVT.W.T 当 TF45 raw 截断成 0；`(a==b)+7` 把 7 转 TF45 再加 raw，得巨大错值。
+**理由**：此前落到 `type_usual_arith`，`double a,b` 上的 `a==b` 被标成 double，`int r=(a==b)` 把 0/1 再经 FCVT.W.T 当 TF40 raw 截断成 0；`(a==b)+7` 把 7 转 TF40 再加 raw，得巨大错值。
 
 **违反检测**：`tests/cc_cmp_type.py` 14/0；`--red` 18/0（撤掉比较/逻辑 int 分支：C1 读 2、C6 错值）。基线红锁 4/14：C1–C9、C11 十项红；C10 与 R1–R3 作回归。`tests/matrix/cmp_expr.c` 3 正例 + 3 边界，模块矩阵 123/0。L3 见账本 121。
 
@@ -497,7 +497,7 @@ C 段把静态初值、运行期同值、判据三者两两对拍；A52–A55 �
 
 ### I-35 浮点值转 _Bool：非零即真（DEF-F2BOOL-CAST-01；2026-12-13）
 
-**陈述**：浮点值转 `_Bool` 在所有路径（强转、局部声明初始化、聚合体成员 / 数组元素初始化、实参、返回、赋值）都按 C23 6.3.1.2 取真值：值为 ±0.0 得 0，其余（含 0.5、1e-10、-0.5）得 1。实现必须走 `emit_ftruth`（FEQ 与 +0.0 比较）——不得先 FCVT.W.T 向零截断（0.5 → 0），也不得用 `raw != 0`（-0.0 的 TF45 raw 非零，会被判真）。静态存储期初值同判据，由 I-31 的 `s_ival` 分支承担。
+**陈述**：浮点值转 `_Bool` 在所有路径（强转、局部声明初始化、聚合体成员 / 数组元素初始化、实参、返回、赋值）都按 C23 6.3.1.2 取真值：值为 ±0.0 得 0，其余（含 0.5、1e-10、-0.5）得 1。实现必须走 `emit_ftruth`（FEQ 与 +0.0 比较）——不得先 FCVT.W.T 向零截断（0.5 → 0），也不得用 `raw != 0`（-0.0 的 TF40 raw 非零，会被判真）。静态存储期初值同判据，由 I-31 的 `s_ival` 分支承担。
 
 **理由**：此前强转与初始化先 f2i 再归一，`(_Bool)0.5` 与 `_Bool b=0.5` 得 0；实参 / 返回的浮点→`_Bool` 还被 float_guard 当作数值整浮转换整体拒绝。赋值语句已在 B4-d 改为 `emit_ftruth`，本条补齐其余路径并放行该真值转换。
 

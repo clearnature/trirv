@@ -55,7 +55,7 @@ eval_cast(Node *n, int d0)                              cc/cc.c:10822
 
 | # | 目标类型 | 分支行 | 发射内容 | return 行 | 相对 FCVT 判据 | U4-a 处置 |
 |---|---|---|---|---|---|---|
-| 1 | `TY_CHAR` | 10832–10840 | `REM 243`（signed mod+sx5） | 10839 | **提前 return** | 源浮点时 v 是 TF45 raw，`REM` 拿 raw 取模 → 错；需先 f2i |
+| 1 | `TY_CHAR` | 10832–10840 | `REM 243`（signed mod+sx5） | 10839 | **提前 return** | 源浮点时 v 是 TF40 raw，`REM` 拿 raw 取模 → 错；需先 f2i |
 | 2 | `TY_BOOL` | 10841–10845 | `bool_canon_value` → `SLTU` | 10844 | **提前 return** | raw 非 0 判定语义错；需先 f2i |
 | 3 | `TY_TBOOL` | 10846–10852 | `REM 243` | 10851 | **提前 return** | 同 CHAR；需先 f2i |
 | 4 | `TY_BITINT` | 10853–10862 | `ADDI` + `bitint_canon` | 10861 | **提前 return** | 用 `cat` 判据（与其他支不同）；raw 被位型还原 → 错；需先 f2i |

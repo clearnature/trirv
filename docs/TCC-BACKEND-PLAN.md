@@ -28,7 +28,7 @@ TriRV VM（45-trit 字 = 9 tryte；Little-endian tryte 地址）
 | 调用约定 | `gfunc_prolog/epilog` | 参数向下 9-tryte；ra@s0-9、s0@s0-18；大帧物化 | struct 按值、>8 栈实参 |
 | varargs | `gfunc_prolog`、`gen_va_start/gen_va_arg` | 参数块槽；标量槽存值、struct 槽存地址；ap +9；struct va_arg 解引用槽内地址 | 无（Phase V 已修） |
 | 链接 | `tri-link.c` | 静态函数前向声明按名回退 | — |
-| 浮点 | `tri-gen.c` TF45 | FLW/FSW、rodata 常量池 | 未在第二列语料覆盖 |
+| 浮点 | `tri-gen.c` TF40 | FLW/FSW、rodata 常量池 | 未在第二列语料覆盖 |
 
 ## 2. 语义不变量（第二列验收基线）
 
@@ -573,31 +573,31 @@ stage2 复编同一命令/源集产出 stage3：
 
 根因（已定位到常量层）：
 
-1. 浮点常量由 `gv` → `init_putv` 写 rodata（`tri_tf45_rodata` 是死
-   路径），编码函数 `tri_tf45_raw` 的输入来自 **strtold 解析结果**。
+1. 浮点常量由 `gv` → `init_putv` 写 rodata（`tri_tf40_rodata` 是死
+   路径），编码函数 `tri_tf40_raw` 的输入来自 **strtold 解析结果**。
 2. guest `strtold` 对大字面量（2^63/2^64/2^32/2^96 等）用逐位
-   `v*10+d` + 十次幂缩放，TF45 下累计误差达 1–16 ulp；宿主 tri-tcc
+   `v*10+d` + 十次幂缩放，TF40 下累计误差达 1–16 ulp；宿主 tri-tcc
    （glibc strtold + binary128）是正确舍入。同一个字面量在
-   nc_v6/stage1/stage2/stage3 中得到不同 TF45 raw。
-3. 编译器自身的 `2^63`/`ln3` 等常量参与 `tri_tf45_raw` 的整数
+   nc_v6/stage1/stage2/stage3 中得到不同 TF40 raw。
+3. 编译器自身的 `2^63`/`ln3` 等常量参与 `tri_tf40_raw` 的整数
    快路径/对数估计；这些常量逐代漂移后，stage2 的 rodata 中
    `2^64/2^32` 等常量变成 inf/0，进而 miscompile farith。
-4. 因此当前不是“代码生成不确定”，而是 **十进制→TF45 转换未正确
+4. 因此当前不是“代码生成不确定”，而是 **十进制→TF40 转换未正确
    舍入**导致的常量池反馈不稳定。字节固定点需要：guest strtold
    对相关十进制正确舍入（大整数/大指数，建议 big-int 实现），以及
-   `tri_tf45_raw` 用整数/大整数算法消除 logl/powl 依赖。
+   `tri_tf40_raw` 用整数/大整数算法消除 logl/powl 依赖。
 
 status：guest 自编译（stage1）已达成；**stage1≡stage2/
 stage2≡stage3 均未达成，T6b 未完成**。
 
-### 9.4 断环修复：无 libm 依赖的 TF45 编码 + 每 TU 方言重置
+### 9.4 断环修复：无 libm 依赖的 TF40 编码 + 每 TU 方言重置
 
 针对 9.3 的常量漂移，两处根修：
 
-1. **`tri_tf45_raw` 去掉 logl/powl/floorl/ln3/2^63 浮点字面量依赖**：
+1. **`tri_tf40_raw` 去掉 logl/powl/floorl/ln3/2^63 浮点字面量依赖**：
    - 2^63 边界改为整数常量转 float（`(long double)(-9223372036854775807LL-1)`，
      精确），不再嵌入 `9223372036854775808.0`；
-   - 归一化改为 while 除/乘 3（guest TF45 是精确指数移位），
+   - 归一化改为 while 除/乘 3（guest TF40 是精确指数移位），
      `mx = la × 3^33` 一次乘精确整数常量 5559060566555523ULL
      （<2^53；曾写 33 次乘 3，宿主 binary64 累积舍入致
      全局 `double g=2.5` 编码偏下、`(int)(g*2)=4`，门禁实证）；
@@ -627,24 +627,24 @@ stage1n/stage2n 产物生成后再做，保证分段哈希与固定点比较可�
   - 加功能冒烟：`--version`、farith、边界常量（`2.5`、`2^63`、
     `2^64`、`2^96`、`1e300`）、跨 TU 方言切换。
 - **诊断量，不是判据**：`nc_v9` vs `stage1n` 的 `.text/.rodata/.data`
-  分段哈希。宿主 binary64/128 与 guest TF45 的十进制解析/折叠存在
+  分段哈希。宿主 binary64/128 与 guest TF40 的十进制解析/折叠存在
   1 ULP 边界差；`nc_v9 == stage1n` 只说明种子代稳定，不单独宣告闭合。
 - 判据口径：TRV1 槽制产物（本轮自举链默认 TRV1）；TRV2 松弛化由独立
   套件覆盖，不在本判据内。
 
 ### 10.2 宿主可移植性守卫（固定点后落地）
 
-`tri_tf45_raw` 的 `mx = la × 3^33` 需要 `long double` 至少 106 bit
+`tri_tf40_raw` 的 `mx = la × 3^33` 需要 `long double` 至少 106 bit
 尾数（53 + 52.3）。macOS ARM64 是 binary128（113 bit）安全；
 x86_64 SysV 80-bit（64 bit）与 Windows 64-bit（53 bit）会截断。
 落地方式（host-only，不影响 guest）：
 
 ```c
 /* host 路径已改为 binary64 位拆解 + bignum 精确编码，不再要求 106-bit */
-return tri_tf45_bin64_exact(v);
+return tri_tf40_bin64_exact(v);
 ```
 
-guest TF45 路径仍为 raw 恒等（÷3/×3 为精确指数移位，3^33 为精确整数）。
+guest TF40 路径仍为 raw 恒等（÷3/×3 为精确指数移位，3^33 为精确整数）。
 
 **2026-12-02 实测更正**：本机 Apple clang 与 Homebrew clang 的
 `LDBL_MANT_DIG` 都是 **53**、`sizeof(long double)=8`，不是文档原先
@@ -653,7 +653,7 @@ guest TF45 路径仍为 raw 恒等（÷3/×3 为精确指数移位，3^33 为精
 
 **2026-12-03 落地**：`__LDBL_MANT_DIG__ < 53` 硬拒绝；host 路径统一
 改用 **binary64 位拆解 + 32-bit limb bignum** 精确编码
-（`tri_tf45_bin64_exact`），不再依赖 long double 宽度。样本
+（`tri_tf40_bin64_exact`），不再依赖 long double 宽度。样本
 2.5/100.0/100.5/1e8/1e300/-1e-300 与 140 个随机 binary64 对
 `float.py` oracle 100% 一致；host seed 由旧路径 `1edc…` 变为
 `842d0707…`。**精确 seed 的并行 p1 仍为 `dedc20b6…`**，说明 host
@@ -760,15 +760,15 @@ stage1o（nc_v10 自编译）完成：
 | 3 运行时语义矩阵 | ✅ setjmp（16 层+canary+64 轮浮点局部 fuzz）、va_list（int/long long/double/struct/指针 + 12 组随机布局 fuzz）、malloc（32×2000 + 1×100000）、qsort 回调和 24 层 include 已入 `tests/guest_abi_subset.py`；双编译 SHA 一致 + 双执行 |
 | 4 Multi-TU/链接 | ✅ TRVOBJ v2 + 多对象链接/并行链；ELF64 ET_REL writer + reader/linker 闭环 |
 | 5 ABI/ADR-40 | ✅ ADR-40 审计已实现；trirv_native 4 项；跨 TU native 矩阵待扩 |
-| 6 workaround/宿主守卫 | ✅ host binary64 精确 TF45 + `<53-bit` 硬拒绝；40+140 随机 oracle |
+| 6 workaround/宿主守卫 | ✅ host binary64 精确 TF40 + `<53-bit` 硬拒绝；40+140 随机 oracle |
 | 7 分层门禁 | ⚠️ full gate 绿；固定点仍非每次门禁执行项 |
 
 stage1o 是**候选固定点**，不是已验收产物；stage2o 后判定无效。
 
 ### 9.6 P 链固定点已锁（2026-12-02 15:19）
 
-stage1o/stage2o 的 rodata 漂移与 farith exit 1 来自 TF45 编码器的宿主
-常量路径。改为 guest 身份编码（`tri_tf45_raw` 的 `__TRIRV__` 分支：
+stage1o/stage2o 的 rodata 漂移与 farith exit 1 来自 TF40 编码器的宿主
+常量路径。改为 guest 身份编码（`tri_tf40_raw` 的 `__TRIRV__` 分支：
 `bits.u / 2^64`、`bits.u % 2^64`，不做 libm/3 的幂归一化）后重建 nc_v11，
 再跑 P 链：
 
@@ -882,7 +882,7 @@ main/util/bin 三对象并行编译→链接 exit 42。P2 功能/固定点闭环
 | parallel1_v26 | nc_v26，17 TU/jobs8 | 815,900 B | `10cae833…` | ~36min |
 | parallel2_v26 | parallel1_v26，jobs4 | 815,900 B | `10cae833…` | ~48min（与 p3 并发） |
 | parallel3_v26 | parallel1_v26，jobs4 | 815,900 B | `10cae833…` | 同上 |
-| parallel1_fpfix | nc_v26，jobs8，TF45 精确 add/mul | 815,900 B | `dd592cd7…` | ~30min |
+| parallel1_fpfix | nc_v26，jobs8，TF40 精确 add/mul | 815,900 B | `dd592cd7…` | ~30min |
 | parallel2_fpfix | parallel1_fpfix，jobs4 | 815,900 B | `dd592cd7…` | 与 p3 并发 |
 | parallel3_fpfix | parallel1_fpfix，jobs4 | 815,900 B | `dd592cd7…` | 与 p2 并发 |
 | parallel1_r2r4 | nc_v28，jobs8，R2–R4 | 818,532 B | `4ca3221d…` | ~30min |

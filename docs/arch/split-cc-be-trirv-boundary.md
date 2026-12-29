@@ -13,7 +13,7 @@ sha256_16 `e98fbe4ab03b0bcc`；`cc/lex/lex_pp.c` 1,589 行（SPLIT-1b，`868a26f
 - **不采用单文件 `be_trirv.c` 迁出**。候选后端带若按当前分段连续取 `cc/cc.c:6418–20274`
   为 **13,857 行 / 484 函数**；再算上早置的 ISA/编码前缀 `35–482` 为 **14,305 行 / 512 函数**
   （占现文件 68.3% 行、762 个顶层函数中的 67.2%）。该带不是纯后端：内含 HIR 模块装载器
-  （1,458 行/60 函数）、TF45/declit 与浮点共享块（764 行/45 函数）、TVO/前端 lowering/peephole/
+  （1,458 行/60 函数）、TF40/declit 与浮点共享块（764 行/45 函数）、TVO/前端 lowering/peephole/
   字符串布局等混合块；整带仍 import 67 个区段外函数、跨 12 组状态。一次性搬走会把这些
   跨界耦合与全部锚点变更压在一笔里，风险高于 SPLIT-1b（1,558 行）。
 - **建议拆成 2 个子片**，先做低耦合、形状悬崖集中的汇编/目标/写出片：
@@ -43,7 +43,7 @@ sha256_16 `e98fbe4ab03b0bcc`；`cc/lex/lex_pp.c` 1,589 行（SPLIT-1b，`868a26f
 | 类型/eval/gen/HIR lowering | 9010–16068 | 7,059 | 170 | `expr_type_calc/adt`、`eval*`、`gen_stmt*`、`collect_decls`、`gen_func`（15782–16066）；`hir_*`/`hr_*`（11847–15751）与发射器重叠 |
 | HIR 模块消费/装载 + `gen_func_hir` | 16069–17526 | 1,458 | 60 | `HIR_INPUT_MODE`、`hirl_*` 文本装载/形状检查、`hirl_main`、`gen_func_hir`（17292–17525） |
 | 汇编/链接/混合 | 17527–19009 | 1,483 | 49 | `LinkState LINK`（17537–17598）、`lt_at`/`find_label`/`alias_*`、`asm_line`（17735–18019）、`tvo_*`（18030–18446）、`defer_*`/`lower_function_now`/`relabel_fns_order`、`peephole`、`pg_*`/`sym_*`/`rec_encode`/`rlx_decide_pass` |
-| TF45/declit/浮点共享 | 19010–19773 | 764 | 45 | TriBn/TF45 编码、`#include "declit.c"`（19191）、`trv_dec_to_tf45`/`fparse_diag`、`s_fval`/`s_ival`、`emit_f*`、selftests |
+| TF40/declit/浮点共享 | 19010–19773 | 764 | 45 | TriBn/TF40 编码、`#include "declit.c"`（19191）、`trv_dec_to_tf40`/`fparse_diag`、`s_fval`/`s_ival`、`emit_f*`、selftests |
 | assemble_all/writer/字符串 | 19774–20274 | 501 | 6 | `assemble_all`（19774–20011）、`tc_getf`、`PA_WRITE`（20035）、`write_trv2`（20036–20212）、`strings_walk/collect/layout`（20212–20274） |
 | 驱动/闸门/`main` | 20275–20955 | 681 | 8 | `put_u32`、AST release/深度、`cx_init`（20415–20453）、`main`（20455–20953） |
 
@@ -85,7 +85,7 @@ sha256_16 `e98fbe4ab03b0bcc`；`cc/lex/lex_pp.c` 1,589 行（SPLIT-1b，`868a26f
   - `18450–18670` `defer_*`/`lower_function_now`/`relabel_fns_order`（前端流式下降；`lower_function_now`
     调用 `gen_func` 并做 AST 回收；应留到 2c/SPLIT-4 接口）；
   - `18671–18735` `peephole`（优化原型，归 SPLIT-3 `opt`）；
-  - `19010–19773` 浮点/declit 共享块（`trv_dec_to_tf45` 是 lexer 依赖、`s_fval/s_ival`
+  - `19010–19773` 浮点/declit 共享块（`trv_dec_to_tf40` 是 lexer 依赖、`s_fval/s_ival`
     是静态初值依赖、`emit_f*` 是 codegen 依赖）；
   - `20212–20274` `strings_walk/collect/layout`（前端字符串布局，涉及 `Node`/`SYM.GLOBS`）；
   - `20275–20955` 驱动/`main`（SPLIT-5）。
@@ -200,7 +200,7 @@ sha256_16 `e98fbe4ab03b0bcc`；`cc/lex/lex_pp.c` 1,589 行（SPLIT-1b，`868a26f
   - `6754–8611` `rec_*`/`atom_*`/`emit_*` 必须在 `asm_link` 使用前可用（当前在 17527 前）；
   - `find_label`/`alias_follow` 在 17726/17711 定义、488/4969 有前向声明，且有 `rlx_*`
     在 147–174 的早置定义，形成跨段回引；
-  - `19010–19773` 的 `trv_dec_to_tf45`（19192）依赖 `#include "declit.c"`（19191），其声明
+  - `19010–19773` 的 `trv_dec_to_tf40`（19192）依赖 `#include "declit.c"`（19191），其声明
     又被 `lex_pp.c` 早前向使用（`1327/1333`）；`s_fval/s_ival`（19554/19575）被 5501 的
     `init_encode` 前向调用；`emit_*_v` 被 9002 起的 codegen 使用；
   - `write_trv2`（20036）依赖 `CG`/`SYM`/`PA_WRITE`；`assemble_all`（19774）依赖
@@ -255,7 +255,7 @@ sha256_16 `e98fbe4ab03b0bcc`；`cc/lex/lex_pp.c` 1,589 行（SPLIT-1b，`868a26f
   `cc_float_narrow_threeway.py`, `cc_float_parse.py`, `cc_float_threeway.py`,
   `cc_float_type_sep.py`, `cc_fmem_move.py`, `cc_fneg.py`, `cc_fparse_edge.py`,
   `cc_freg_emit.py`, `cc_fstatic_init.py`, `cc_ftruth.py`, `cc_fval_domain.py`, `cc_gcl.py`,
-  `cc_tf45_enc.py`, `w52_srcloc.py`。这些文件用 `CCSRC`/`CC_SRC` 读 `cc/cc.c` 做锚点断言、
+  `cc_tf40_enc.py`, `w52_srcloc.py`。这些文件用 `CCSRC`/`CC_SRC` 读 `cc/cc.c` 做锚点断言、
   源变异编译或审计；搬到 `cc/cg/*.c` 后必须改成「模块清单拼接/按文件路径」视图，且变异体
   构建要带新 include 闭包（不能只 `open(cc/cc.c)`）。`tests/cc_fparse_edge.py` /
   `tests/cc_float_guard.py` 还各自维护 `CC_LEX_SRC`/`cc_source_paths()`，float 块若动需同步。

@@ -32,7 +32,7 @@ double d = 1e300; if (!(d > 0.0)) return 4; if ((int)(100.5 * 2.0) != 201) retur
 `sh_static_complex_scalar`、`sh_static_complex_nested`、`sh_static_complex_array`、
 `sh_bnd_static_complex_sibling`、`sh_bnd_static_complex_union`、`sh_bnd_local_static_complex`）。
 它们的 `__real__`/`__imag__` 类型视图是 double、载荷实为整数（`expr_has_cx_part`），
-**不属 S18 的 TF45 放宽面**，保持旧路径；不能按 raw 当 TF45 转换（否则重演 P5 静默错编）。
+**不属 S18 的 TF40 放宽面**，保持旧路径；不能按 raw 当 TF40 转换（否则重演 P5 静默错编）。
 
 - **S18 目标 = 28 个函数（34 − 6）：26 个准入核心 + 2 个 `double` 返回闸门**，不叫「FLOAT 全覆盖」：
   `14_c23_keywords.c:main`、`guest_float_consts.c:main`；`aggregate_init.c` 的 4 个非 complex 形状
@@ -48,18 +48,18 @@ double d = 1e300; if (!(d > 0.0)) return 4; if ((int)(100.5 * 2.0) != 201) retur
 ## 二、现有契约与缺口：已有 / 需补（澄清 1）
 
 **现有 HIR 已经预留浮点节点，不新增 `H_FLOAT_*`、不改枚举/文本/ABI**：`cc/hir.h` 的
-`H_CONST`（TF45 raw）、`H_FBIN`、`H_FUN`、`H_FCMP`、`H_CONV`（I2F/F2I/TRUTH）、`H_SLOT_SPILL`；
+`H_CONST`（TF40 raw）、`H_FBIN`、`H_FUN`、`H_FCMP`、`H_CONV`（I2F/F2I/TRUTH）、`H_SLOT_SPILL`；
 `cc/hir.c` 已有 `hir_fbin`/`hir_cmp(...,1,...)`/`hir_conv_classify` 和 T3/T5/T12 检查。
 
 | 节点 / 契约 | 已有（契约 / 校验 / 语义） | S18 必须补（仅 C 前端与发射器；不改节点枚举） | 精度 / 边界 |
 |---|---|---|---|
-| `H_CONST`（浮点 raw） | `HirWord` 可存 45-trit 值；T12 `hv_const_ok` 对 float/double/ldouble 走 `hv_word_u45_ok`；`hir_const` 已可建 | `hr_lower` 的 `N_NUM` 识别 `TRV_FLT_MARK`，直接把词法层 `numw` 的 TF45 raw 转入 `H_CONST`（不经过整数符号拆解）；负字面量/`-0.0` 由一元 `H_FUN` 翻转符号 trit，绝不把 raw 当整数取负 | TF45 原始编码逐位保留；不经过宿主 double；`+0.0`/`-0.0` raw 不同，`H_CONST` 不丢符号位 |
-| `H_FBIN`（浮点二元） | `HirOp` 枚举与 `hir_fbin` 已有；T3 只检查两操作数同为浮点 | 发射器接入 `H_FBIN`（`+ - * /`），镜像 `eval_bin` 的 float 分支：raw→`FLW`→`emit_farith_v`→`FSW`→`LW` 回 `TPOOL[d0]`；保留 `d0`/`FSPILL_OFF` 水位。混合 int/float 由降低插入显式 `H_CONV I2F`，另一侧求值后统一在 `d0+2` 转换 | 运算仅限 legacy 已有 `FADD/FSUB/FMUL/FDIV`（TF45 舍入与越界行为与 legacy 同源，不新增算法）；`sub` 只允许 `ADD/SUB/MUL/DIV`；`%`、位运算、逻辑短路不接 |
+| `H_CONST`（浮点 raw） | `HirWord` 可存 45-trit 值；T12 `hv_const_ok` 对 float/double/ldouble 走 `hv_word_u45_ok`；`hir_const` 已可建 | `hr_lower` 的 `N_NUM` 识别 `TRV_FLT_MARK`，直接把词法层 `numw` 的 TF40 raw 转入 `H_CONST`（不经过整数符号拆解）；负字面量/`-0.0` 由一元 `H_FUN` 翻转符号 trit，绝不把 raw 当整数取负 | TF40 原始编码逐位保留；不经过宿主 double；`+0.0`/`-0.0` raw 不同，`H_CONST` 不丢符号位 |
+| `H_FBIN`（浮点二元） | `HirOp` 枚举与 `hir_fbin` 已有；T3 只检查两操作数同为浮点 | 发射器接入 `H_FBIN`（`+ - * /`），镜像 `eval_bin` 的 float 分支：raw→`FLW`→`emit_farith_v`→`FSW`→`LW` 回 `TPOOL[d0]`；保留 `d0`/`FSPILL_OFF` 水位。混合 int/float 由降低插入显式 `H_CONV I2F`，另一侧求值后统一在 `d0+2` 转换 | 运算仅限 legacy 已有 `FADD/FSUB/FMUL/FDIV`（TF40 舍入与越界行为与 legacy 同源，不新增算法）；`sub` 只允许 `ADD/SUB/MUL/DIV`；`%`、位运算、逻辑短路不接 |
 | `H_FUN`（浮点一元） | `HirOp` 与 `H_OP_NEG` 已有；无构造器助手、无具体校验 | `hr_lower` 把浮点一元 `-` 落 `H_FUN`；发射器镜像 `emit_fneg_raw` 的符号 trit 翻转（`BGEU/ADD/SUB`），不得用整数 `SUB 0` | 仅 `H_OP_NEG` 浮点语义（保 `-0.0`）；`!`/`~` 不作浮点 `H_FUN` 扩义 |
 | `H_FCMP`（浮点比较） | `hir_cmp(...,is_float=1,...)` 与 T3 已有；结果恒 int 是契约 | 发射器接入 `H_FCMP`，六比较逐项镜像 `eval_bin`：`<`→`FLT`、`>`→`FLT` 交换、`<=`→`FLE` 不交换、`>=`→`FLE` 交换、`==`→`FEQ`、`!=`→`FEQ`+`SLTIU`；结果落整数 `TPOOL[d0]` | 六种 `H_CMP_*` 全覆盖；只接浮点或混合 int/float（混合经显式 I2F）；`is_float` 读取不得把 uint/char 当浮点；结果 int 不在发射器再转 bool |
 | `H_CONV`（I2F/F2I/TRUTH/NONE） | `hir_conv_classify` 与 `H_CONV_*` 枚举已有；T5 调分类器 | 发射器补 `I2F`/`F2I`（镜像 `emit_fcvt_raw(...,1/0,d0)`，保留临时槽）、浮点 `TRUTH`（镜像 `emit_ftruth`：`FEQ(a,+0.0)` 取反，`-0.0` 为假）；C 前端在混合算术/比较、赋值/声明/实参/返回/`_Bool` 转换、`if` 条件处显式插节点 | 分类器仍为唯一合法性入口；`F2I` 向零截断（镜像 `FCVT.W.T`）；`I2F` 与 legacy 同一 `FCVT.F`；`TRUTH` 只对浮点源走 `emit_ftruth`，整数/指针走既有零比较；`NONE` 宽 float/double 同表示不改值 |
 | `H_SLOT_SPILL` / `FSPILL_OFF` | 帧公式与 `facq/frel`、`TRV_FVAL_CAP` 已有；`FSPILL_OFF` 由 `gen_func` 按 `float_slot_node_need` 预留 | 复用现有 `FSPILL_OFF` 与 9-byte 搬运槽，不新增槽类型/第二节；发射器不重复分配 freg 槽，保持 `facq/frel` 配对 | 每函数 `TRV_FVAL_CAP*9`；临时转换最多占用 `d0+2`/两 freg，超池按既有 `freg pool exhausted` 响亮退出，不静默 |
-| `H_LOAD`/`H_S_STORE`/`H_S_RETURN`/`H_CALL` | `load_mem/store_mem` 对 float/double/ldouble 按 9-byte `LW/SW`；`quals` 保 volatile；ABI 为 9-tryte raw 字；T6/T7/T9 已有 | 准入/降低放开目标子集内浮点标量的读/写/参数/返回；实参/返回值转换用显式 `H_CONV`（或返回路径 `emit_fcvt_raw/emit_ftruth`）；`hbase` 允许浮点返回；不改变 `abi/abi.json` 与调用约定 | 9 tryte（TF45 raw）一字宽，`LOAD/STORE` 不窄化；`volatile` 逐 `quals`；`ret` 不额外窄化；`sret`/聚合体返回不因 float 改变 |
+| `H_LOAD`/`H_S_STORE`/`H_S_RETURN`/`H_CALL` | `load_mem/store_mem` 对 float/double/ldouble 按 9-byte `LW/SW`；`quals` 保 volatile；ABI 为 9-tryte raw 字；T6/T7/T9 已有 | 准入/降低放开目标子集内浮点标量的读/写/参数/返回；实参/返回值转换用显式 `H_CONV`（或返回路径 `emit_fcvt_raw/emit_ftruth`）；`hbase` 允许浮点返回；不改变 `abi/abi.json` 与调用约定 | 9 tryte（TF40 raw）一字宽，`LOAD/STORE` 不窄化；`volatile` 逐 `quals`；`ret` 不额外窄化；`sret`/聚合体返回不因 float 改变 |
 
 **真正缺的是 `cc/cc.c` 的 C 前端准入 / 降低 / 发射镜像**（不是契约缺节点）：
 
@@ -76,7 +76,7 @@ double d = 1e300; if (!(d > 0.0)) return 4; if ((int)(100.5 * 2.0) != 201) retur
 ## 三、建议的变更（复用现有节点；不改 `cc/hir.h` / `cc/hir.c` / HIR 文本 / ABI）
 
 1. **节点映射**（新增节点 0 个）：
-   - 浮点字面量 → `H_CONST`，`ty=TY_FLOAT/TY_DOUBLE/TY_LDOUBLE`，`HirWord` 取词法 `numw` 的 TF45 raw
+   - 浮点字面量 → `H_CONST`，`ty=TY_FLOAT/TY_DOUBLE/TY_LDOUBLE`，`HirWord` 取词法 `numw` 的 TF40 raw
      （正 raw；负号由 `H_FUN` 翻转符号 trit，不把 raw 当整数取负）。
    - 算术 `+ - * /` → `H_FBIN`（同类型或混合 int/float）；`%` 仍不接；比较 → `H_FCMP`（六种）；一元 `-`
      → `H_FUN`；混合 int/float 的隐式提升 → 显式 `H_CONV I2F`（整数侧）；`_Bool`/真值 → `H_CONV TRUTH`。
@@ -142,7 +142,7 @@ double d = 1e300; if (!(d > 0.0)) return 4; if ((int)(100.5 * 2.0) != 201) retur
 - **只做纯浮点、不碰混合/真值/调用**：可缩成小片，但 FLOAT 目标（`sh_mixed_conv`、`sh_mix_call_args`、
   `bool_conv`、`sh_neg_zero_cmp`）仍回退，无法证明 S18 收口；不采用。
 - **保持 legacy 回退**：零风险但 S18 不存在；不接受。
-- **把 `_Complex` 分量也当 TF45 走 FCVT**：重演 P5 静默错编（载荷是整数）；明确排除，留旧路径。
+- **把 `_Complex` 分量也当 TF40 走 FCVT**：重演 P5 静默错编（载荷是整数）；明确排除，留旧路径。
 
 ## 六、裁决记录
 
@@ -152,8 +152,8 @@ double d = 1e300; if (!(d > 0.0)) return 4; if ((int)(100.5 * 2.0) != 201) retur
 
 ## 七、用户批复条件与三处澄清（2026-12-23）
 
-1. **逐节点「已有 / 需补」表**：§二 已逐项列出 `H_CONST`（TF45 raw 编码路径）、`H_FBIN`（sub 范围与
-   TF45 精度/边界）、`H_FUN`（仅 `H_OP_NEG`）、`H_FCMP`（六种比较）、`H_CONV`（`I2F/F2I/TRUTH/NONE`）、
+1. **逐节点「已有 / 需补」表**：§二 已逐项列出 `H_CONST`（TF40 raw 编码路径）、`H_FBIN`（sub 范围与
+   TF40 精度/边界）、`H_FUN`（仅 `H_OP_NEG`）、`H_FCMP`（六种比较）、`H_CONV`（`I2F/F2I/TRUTH/NONE`）、
    `H_SLOT_SPILL`（既有 9-byte 搬运槽与 `TRV_FVAL_CAP`）、`H_LOAD/H_S_STORE/H_S_RETURN/H_CALL`（9-tryte
    ABI/volatile）各自已有契约与 S18 只补 C 前端/发射器镜像的界限；不新增 `H_FLOAT_*` 节点。
 2. **`_Complex` 排除与 28 口径**：§一 已逐个列出 6 个排除函数（`sh_static_complex_scalar`、

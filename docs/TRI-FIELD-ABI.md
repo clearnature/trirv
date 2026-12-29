@@ -1,7 +1,7 @@
 # TriRV 字段/布局 ABI 表（P3，2026-12-01）
 
 
-> **ADR-01 v2 字长修订注记（2026-12-29）**：XLEN 已由 45 trit 冻结为 **40 trit**（tryte/word 9→8、MOD 3^45→3^40、TF45→TF40 重推），冻结参数表与影响面盘点见 `docs/ADR-01-v2-trit40.md`、`docs/trit40-inventory.md`。本文中 45-trit / 9 tryte / 3^45 等表述属 trit-45 时期历史叙述，暂不改写；凡涉及现行参数处一律以 ADR-01 v2 为准。
+> **ADR-01 v2 字长修订注记（2026-12-29）**：XLEN 已由 45 trit 冻结为 **40 trit**（tryte/word 9→8、MOD 3^45→3^40、TF40→TF40 重推），冻结参数表与影响面盘点见 `docs/ADR-01-v2-trit40.md`、`docs/trit40-inventory.md`。本文中 45-trit / 9 tryte / 3^45 等表述属 trit-45 时期历史叙述，暂不改写；凡涉及现行参数处一律以 ADR-01 v2 为准。
 
 状态：设计定稿；二进制 C 位域继续**拒绝**，三进制字段类型待 P5 落地。
 关联：`docs/TCC-RADIX-AUDIT.md` §5 P3、`docs/trirv-octet-read-abi.md`、
@@ -29,7 +29,7 @@
 | `long` | 9 | 45 trit |
 | `long long` | 9 | 45 trit |
 | 指针 | 9 | 45-trit 地址 |
-| `long double` | 9 | TF45 raw |
+| `long double` | 9 | TF40 raw |
 | `__tint2` | 4 | 20-trit 窄档（C2 方言特例） |
 | octet 视图 | 2 tryte | 8-bit 兼容视图，显式 API |
 

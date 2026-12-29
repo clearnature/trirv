@@ -183,8 +183,8 @@
       TernixOS 用户态 libc（静态 musl 链接进 liteOS 用户程序）**
 - [x] 批次 9 wasm 补全，官方 spec testsuite 计数（ADR-21）
 - [x] 批次 10 LLVM P-0 spike，GO/NO-GO（ADR-18）
-- [x] M1 math 226 SKIP 规则解除（TF45 路径直通，ADR-38 M1 快赢）
-- [x] M5 TF45 libm（ADR-26，musl math 算法移植）
+- [x] M1 math 226 SKIP 规则解除（TF40 路径直通，ADR-38 M1 快赢）
+- [x] M5 TF40 libm（ADR-26，musl math 算法移植）
 - [x] TernixOS T-arch（HAL 接口定义/VM 后端/port 重接线，插在 T1 前；
       依赖 trirv 3b）→ T1 内核编译过链（依赖 3b+T-arch）→ T2 单任务
       （依赖批次 5 mtimer）→ T3 双任务 Tick（依赖批次 4+5）→ T4 多任务
@@ -608,7 +608,7 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
   i64 变体 §九 同语义）= f_trunc_s 整数面：payload ≥ (bias+44)·PM +
   ceil(HALF/3^(44−k1)) 灰带 e=44 精确阈值（e ≤ 43 恒界内 / e ≥ 45 恒越界 /
   NaN·Inf 同捕）→ __wasm_trap exit 134；e ≥ k1 整乘 ×3 ≤10 次、e < k1
-  den 循环除 ≤33 次——不发 FCVT（VM FCVT 钉 TF45 且 NaN/Inf int() 崩）。
+  den 循环除 ≤33 次——不发 FCVT（VM FCVT 钉 TF40 且 NaN/Inf int() 崩）。
   convert_i32_s（0xB4/0xB9，i64 同）= f_convert 整数域归一化（÷3 rem=2
   进位 round-half-up，三进制无平票 ⇒ 与 half-even 等价；×3 降指数）——
   encode() 的 double 往返 |v| > 2^53 不可信，参考同构对拍。u 变体 = §九
@@ -633,11 +633,11 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
     copysign/min/max × f64/f32 全绿（e2e 117/0，含 ±0 字节级、NaN 传染、
     copysign(NaN,−5) 号保持），py VM + CVM 双侧 parity。**判号原语 =
     SLTU t2, raw, ps**（raw < ps ⟺ 正；raw = ps 即 −0 归负侧，无边界
-    假阳）——带符号视图探针作废：本 TF45 布局负数 s=1（raw = ps +
+    假阳）——带符号视图探针作废：本 TF40 布局负数 s=1（raw = ps +
     payload），payload 小于半点时带符号视图为正（−1.0/−0.0 带符号视图
     为正），SLT 判号有结构性假阳。教训：早期 min/max 用 SLT 幅探针
     +ADD MOD45「归一化」（mod 下恒等操作）= 双重无效但恰被单向用例
-    掩盖；f32 裸发 FEQ/FLT 缺 .S 后缀 = TF20 raw 按 TF45 解码比较错。
+    掩盖；f32 裸发 FEQ/FLT 缺 .S 后缀 = TF20 raw 按 TF40 解码比较错。
     剩余：ceil/floor/trunc/nearest（基 3 阶码）。
 - [x] 9.10′ **结构面基线更新** ✓（2026-11-25 全量复验零漂移入 WASM_ROUTE_A §七：pass=620/fail=536=定义性 NS 总量/tskip=408/vskip=58915；spec 刻度 = 结构子集：
   block/loop/br/br_table/if/call/call_indirect/table/局部变量/select；
@@ -741,12 +741,12 @@ imm7）；参考解释器 byte()/st32/ld32 对偶同步。
   s²≤4.6e18<3^45/2 安全）：M_31 素（s29=0）/ M_11 合（s9≠0）双向
   确认 + 全肢校验和 CVM 退出通道一致；③**浮点精度验证**：FDIV(1,3)
   = 精确 1/3（e=−1, mant=1.0——三进制原生优势：0.1₃ 有限精确 vs
-  二进制循环不可精确）；TF45 尾数 34 trit ≈ 53.9 bit > double 53 bit；
+  二进制循环不可精确）；TF40 尾数 34 trit ≈ 53.9 bit > double 53 bit；
   delta=6e12 @3^60 f_add 分辨 ✓。
 - **新发现（用户精度 mandate 的直接产出）**：f_add 对阶的「唯一进
   FPU 加法」（float.py:317）被 double ulp(1.0)=2.2e-16 吞小
   ——delta 相对 9.4e-17 未分辨（精确舍入应向上）= FADD 高阶码处
-  达不到 TF45 名义精度的边界限制。**新待办（M5 精度升级）**：FADD/
+  达不到 TF40 名义精度的边界限制。**新待办（M5 精度升级）**：FADD/
   FSUB 对阶整数化（Python tf + CVM 双侧同修，保 parity）——bignum
   整数面（本批已实证）= 升级路径参照。
 - 坑：①word 读肢权重 = 243^k（tryte=5 trit），3^k 全错——「读空」
@@ -796,7 +796,7 @@ ADR-18 维持「现在不启动」；D-L2/D-L4/D-L5 维持；新增浮点 loweri
 
 #### 之后（按需）
 
-- TF45 libm（ADR-26）：清单与精度目标 → 基础工具（frexp、scalbn、copysign）→ exp 与 log →
+- TF40 libm（ADR-26）：清单与精度目标 → 基础工具（frexp、scalbn、copysign）→ exp 与 log →
   sin 与 cos → pow → 契约。每个箭头一个提交。
 - RTL 立项时按 ADR-07 处理对齐与移位量。
 

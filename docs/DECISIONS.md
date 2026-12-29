@@ -299,7 +299,7 @@
 - **参照**：musl 各目录的依赖顺序；picolibc 与 newlib 的最小 profile 划分。
 - **落点**：批次 6–8。
 
-### ADR-26 新立项「TF45 libm」 ✅
+### ADR-26 新立项「TF40 libm」 ✅
 - **决策**：按 musl math 的函数清单，把算法改写到三值浮点（exp、log、sin、cos、pow 等；
   sqrt 已有 FSQRT）。排在 musl stdio、multibyte、time 之后。
 - **理由**：musl 的 math 源自 FreeBSD msun，针对 IEEE 二进制格式，直接移植会算错。
@@ -369,7 +369,7 @@ LLVM 放最后并设 GO/NO-GO。每个批次仍按 TDD → 全量回归 → 提�
 | 6–8 | musl：stdio → multibyte → time | ADR-25 |
 | 9 | wasm 补全，官方 spec testsuite 计数 | ADR-21 |
 | 10 | LLVM P-0 spike，GO/NO-GO | ADR-18 |
-| 之后 | TF45 libm、RTL（按 ADR-07）按需推进 | ADR-26 |
+| 之后 | TF40 libm、RTL（按 ADR-07）按需推进 | ADR-26 |
 
 ## F. 评审处置追加（2026-11-24，ARCH_PLAN_REVIEW 25 条）
 
@@ -424,7 +424,7 @@ hint 缓存强化为对应任务）。
 
 ### ADR-43 纯三进制路线：二进制兼容层出主线（2026-12-04）
 - **产品路线**：TriRV 原生能力以三进制为唯一核心：45-trit `int`/
-  指针、`_TritInt(N)`（3^N）、TF45、`bignum_tri`（base 3^13）。
+  指针、`_TritInt(N)`（3^N）、TF40、`bignum_tri`（base 3^13）。
 - **二进制兼容层**：`_BitInt(N)`、二进制位域、二进制 C ABI 互操作
   属于**可选兼容分支**，不是纯三进制主线的发布阻塞项。
   - 不实现 `_BinBig` 作为主线；`_BitInt(65..4096)` 不进入 P0–P8 核心。
@@ -434,10 +434,10 @@ hint 缓存强化为对应任务）。
 - **已存在的第二列能力**：tri-tcc `_BitInt≤64`、ELF64 ET_REL
   writer/reader 保留为可选兼容/验证能力，不要求 trirv_cc 跟随。
 - **仍属 C 语言但非二进制语义**：VLA（三进制长度/栈）、`_Complex`
-  （TF45 实虚 pair）可保留为 C99 子集特性，按 P3/P5 可选推进，
+  （TF40 实虚 pair）可保留为 C99 子集特性，按 P3/P5 可选推进，
   不阻塞核心。
 - **核心顺序**：P1.4b/P1.5 Type ADT 生产迁移 → P2 trirv_cc 主路线
-  → 原生 `_TritInt`/TF45/bignum_tri 加固 → 可选 C 特性/格式。
+  → 原生 `_TritInt`/TF40/bignum_tri 加固 → 可选 C 特性/格式。
 - **硬红线**：不得把 `_TritInt` 与 `_BitInt` 混同；不得让二进制
   兼容层改变普通 `int`/`& | ^ << >>` 的三值本征语义；不得把十进制
   带回原生表示层。
@@ -550,7 +550,7 @@ hint 缓存强化为对应任务）。
   72-bit 容器寄存器描述 XML），行号与帧变量段发射排在 M2-1 释放堆余量之后。
 - **遗留议题终局定案（销项）**：TRV1 保持现状，Route B 期间不改动 `tri-tcc`，保护
   `nc_v30 → 2867bd60…` 固定点零扰动，M6 之后再独立评估；C23 维持「已声明目标集
-  全覆盖」契约（31/32，缺口 TF45 排在 M3 之后，M5 前不扩充 `_Atomic` 全内存序等
+  全覆盖」契约（31/32，缺口 TF40 排在 M3 之后，M5 前不扩充 `_Atomic` 全内存序等
   新特性）；`__int128` 宿主例外保留在册两行（只减不增），仅在适配无 `__int128` 的
   Stage0 宿主时替换为可移植多肢 helper。
 
@@ -572,21 +572,21 @@ hint 缓存强化为对应任务）。
   的断言除 `0` 与 `[0]` 外不得有数字字面量）；③ **先验证后自用 + 禁区**：`auto` 类型推导、扩增
   `__int128`，以及 **H. 过渡期浮点锁**；`constexpr` / `_BitInt` / `#embed` / `[[属性]]` / GNU 扩展等
   仍由词法/语法锁封锁。
-- **H. 过渡期浮点锁（编译器源码 `cc/`，TF45 接通前）**：**编译器自身源码的过渡期自举约束，与目标语言
+- **H. 过渡期浮点锁（编译器源码 `cc/`，TF40 接通前）**：**编译器自身源码的过渡期自举约束，与目标语言
   能力（`STD-TRV-LANG-02`）无关**——目标语言的浮点是既定核心能力，从未禁用：VM 已有硬件 F 扩展指令
   （`FADD`/`FSUB`/`FMUL`/`FDIV`/`FLW`/`FSW`，`tri-tcc` 已在用），排期 M3（Typed-HIR）之后、M5 之前
-  由 trirv_cc 接入 `TF45`。依据（2026-12-06 实测）：浮点字面量在 trirv_cc 解析期已响亮报错；但不带
+  由 trirv_cc 接入 `TF40`。依据（2026-12-06 实测）：浮点字面量在 trirv_cc 解析期已响亮报错；但不带
   字面量的 `float` / `double` 变量与强制转换（`double a = 1, b = 2; a / b`、`(double)1 / 2`）在宿主
   `-std=c23` 与 guest 自举下都编得过，在 VM 里静默按 9-tryte 整数算术执行（`a / b * 10`：宿主 5、
-  guest 0）——同一份源码宿主全绿、自举后静默全错，它是 TF45 接通前拦截这类静默错编进入编译器源码的
-  唯一机械屏障。**解除条件**：M3 之后 `TF45` 硬件 F 扩展指令接入 trirv_cc、并通过 tri-tcc / VM 浮点
+  guest 0）——同一份源码宿主全绿、自举后静默全错，它是 TF40 接通前拦截这类静默错编进入编译器源码的
+  唯一机械屏障。**解除条件**：M3 之后 `TF40` 硬件 F 扩展指令接入 trirv_cc、并通过 tri-tcc / VM 浮点
   对拍后，走 ADR 修订删除 H 锁。
 - **配套（2026-12-06 用户拍板；同日修订见下「步骤 3 修订」）**：trirv_cc **目标语言侧**的临时浮点拦截——
   初版是「独立的 `float` / `double` / `long double` 声明与强制转换」解析期报错；用户随后拍板**改为语义层**：
   触发条件是「出现浮点值计算或跨类型数值转换」，不是「出现浮点类型名」——同类型 9-tryte 载体搬运（声明、
   原型、指针、`sizeof`、`va_arg`、同类型赋值/传参/返回）放行，浮点字面量 / 算术 / 比较 / 真值 / 整浮转换
   编译期硬拒；保留 P5 `_Complex` 豁免（`_Complex float` / `_Complex double` / `__real__` / `__imag__`）；所有
-  拦截点与放行分支标 `TRV-TEMP-FLOAT-GUARD`，TF45 落地后一次性拆除。排在 `<stdckdint.h>` 之后、M2-2 之前。
+  拦截点与放行分支标 `TRV-TEMP-FLOAT-GUARD`，TF40 落地后一次性拆除。排在 `<stdckdint.h>` 之后、M2-2 之前。
 - **tri-tcc 双轨**：编译器本体不改（ADR-17 冻结）。共享头（`cc/arena.h`、`cc/type.h`、
   `tests/corpus/type_whitebox.c`）带垫片：`#if !defined(__STDC_VERSION__) || __STDC_VERSION__ <
   202311L` 时补 `bool _Bool` / `true 1` / `false 0` / `nullptr ((void *)0)`（全套 `#ifndef`，命令行
@@ -658,7 +658,7 @@ hint 缓存强化为对应任务）。
 
 > 本节是初版（解析期拦截）的落地记录，保留作对照。现行口径以「步骤 3 修订」为准：类型名不再触发，
 > 触发的是浮点值计算与跨类型数值转换。
-- **性质**：目标语言的**临时缺口**拦截，不是能力口径——TF45 排在 M3 之后接入 trirv_cc，接通后走 ADR 修订
+- **性质**：目标语言的**临时缺口**拦截，不是能力口径——TF40 排在 M3 之后接入 trirv_cc，接通后走 ADR 修订
   一次性拆除（`grep -n TRV-TEMP-FLOAT-GUARD cc/cc.c` 即得定义与全部调用点；门禁
   `tests/cc_float_guard.py` 随之删除）。与 H 锁是两回事：H 锁管编译器自己的源码（`cc/`），本条管
   被编译的程序。H 锁保留——它跑在快集里、报真实文件与行号，不必等到 L3。
@@ -670,7 +670,7 @@ hint 缓存强化为对应任务）。
   `expect ';' got 'f'`、`1.` 报 `expect ';' got 'return'`。
 - **实现**（`cc/cc.c`，净增 21 行）：唯一出口 `float_guard`，诊断统一为
   `L%d: error: floating-point {type|literal} '…' is not supported yet: trirv_cc has no floating-point backend
-  (TRV-TEMP-FLOAT-GUARD; the TF45 backend is scheduled after milestone M3 - see docs/DECISIONS.md ADR-45)`。
+  (TRV-TEMP-FLOAT-GUARD; the TF40 backend is scheduled after milestone M3 - see docs/DECISIONS.md ADR-45)`。
   卡点四处：词法层两处（浮点字面量；补齐 `1.` / `1f`——`1L` 是长整型不拦，十六进制的 `f` 是数字位走不到
   这里）+ `parse_type` 两处（`long double`；`double` / `float`）。**选在 `parse_type` 的理由**：它是独立
   浮点类型的唯一入口，声明、形参、返回类型、强转、成员、typedef、`sizeof(类型)`、`_Generic` 关联全经此地，
@@ -691,7 +691,7 @@ hint 缓存强化为对应任务）。
     ① 自举链接单元（`cc/cc.c`、`type.c`、Arena、libc、musl、rt）与 guest 头 `cpp/c/port/*.h`
     无任何独立浮点声明，自举不受影响；② `cc/guest_math.c` 含浮点字面量，trirv_cc 本来就编不了
     （tri-tcc 列专用）；③ **guest libc 的浮点接口单元** `libc-musl/musl/{ecvt,fcvt,gcvt}_tri.c` 与
-    `ecvt_mono.c` 按设计由 trirv_cc 编译——musl 原型的 `double value` 形参在本目标上就是 TF45 raw
+    `ecvt_mono.c` 按设计由 trirv_cc 编译——musl 原型的 `double value` 形参在本目标上就是 TF40 raw
     载体，库体是纯整数代码（`strtod.c` 头注释）。拦截后它们被拒，全量门禁照出两处：
     `float_libc_e2e.py`（浮点 libc 五函数契约，2512 项 FAIL）与 `libc-musl/batch_musl_compile.py`
     （musl 单元批量管线，66 个里 3 个 FAIL）；④ `tests/trvo_e2e.py` 的 T9b（同样链 `ecvt.c`）。
@@ -709,11 +709,11 @@ hint 缓存强化为对应任务）。
   T9b 的四次编译 rc 入检（此前任一编译失败都只是**静默少跑**检查）。TRVO e2e 30 → 35（入册标签原写
   「25 项」已更正）。
 - **取舍（已报用户；同日由用户拍板，见下一节「步骤 3 修订」）**：按「独立的 `double` 形参一律拒绝」的口径，
-  trirv_cc 在 TF45 接入前不能再原样编译 guest libc 的浮点接口单元，只能靠载体副本绕行。
+  trirv_cc 在 TF40 接入前不能再原样编译 guest libc 的浮点接口单元，只能靠载体副本绕行。
 - 顺带更正 `libc-musl/preprocess_musl.py` 里过时的 SKIP 理由（原文「DECISIONED: no FP on TriRV」，
-  ADR-38 已判为过时规则）：守卫保留，理由改为「trirv_cc 在 TF45 接入前无浮点后端」。
+  ADR-38 已判为过时规则）：守卫保留，理由改为「trirv_cc 在 TF40 接入前无浮点后端」。
 - **残留（如实登记）**：P5 豁免内，`_Complex` 的成员参与运算仍是整数语义（`__real__ z / 2`：宿主 0.5、
-  guest 0；带字面量的写法已被拦），随 TF45 接入一并解决。
+  guest 0；带字面量的写法已被拦），随 TF40 接入一并解决。
 - **门禁落地**：新增 `cc_float_guard.py`（套件 175 → 176）；锁套件 H 节的依据文字改写（142 项不变）；
   musl wide 7 → 8（载体单元登记）；浮点 libc 契约 4928 项不变；`docs/FEATURE-WIDTH-SUPPORT.md` 里
   「`(double)1/2` 得 0」的旧行为已改写。
@@ -768,12 +768,12 @@ hint 缓存强化为对应任务）。
   `tests/trvo_e2e.py` T9b、`tests/float_libc_e2e.py` 改链原文件。**调用程序按真接口重写**：此前它们声明
   `int raw` 形参、把整数直接传给库里的 `double` 形参——那是跨单元看不见的 int→double 隐式转换，正是语义层要拒的
   写法；现在写 `double v; *(int *)&v = raw; f(v);`（与库内 `raw = *(int *)&value;` 同一惯用法；`int` 是 45 trit）。
-  四个 musl 单元文件头加逐字标记 `/* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */`。
+  四个 musl 单元文件头加逐字标记 `/* TRV-TEMP-FLOAT-GUARD: lift when TF40 lands post-M3 */`。
 - **已知边界（如实登记）**：形参类型未知的调用照常放行——`()` 原型、变参尾部（`printf("%d", d)` 编得过）、隐式声明、
   没原型而定义在后面的函数；跨单元的整浮错配编译器看不见。经函数指针的调用，浮点结果按 int 处理。聚合初始化的
   花括号省略写法只走查表达式、不做整浮对照。**真值判断是从比较规则延伸的**（用户表里没有单列 `if (d)`、`!d`），
   理由是浮点真值即与 0.0 比较；如不需要可单独收回。K&R 形参声明本就不支持（`int` 版同样报错），与浮点无关。
-  P5 豁免内 `__real__ z / 2` 仍是整数语义，随 TF45 接入解决。
+  P5 豁免内 `__real__ z / 2` 仍是整数语义，随 TF40 接入解决。
 - **验证**（编译器 = trirv_cc）：
   - 门禁 `tests/cc_float_guard.py` 重写为 135 项（约 31 秒）：A 正例 33——纯整数程序 5、同类型载体搬运 13
     （函数传递与返回、`va_arg` 第 1 / 第 2 个、数组 / 成员 / 全局、三种浮点类型互赋、typedef + 只给原型的调用、
@@ -915,7 +915,7 @@ hint 缓存强化为对应任务）。
     `libc.c`，第 4 列是 `trirv_cc → PyVM`。
   - **堆红线**：65% 是人工治理线（ADR-46；65.0–66.5% 为暂停带），自动门禁是 80%。
   - **`STD-TRV-LANG-02` 的两项永久偏离**：「完整 C23 支持」此后一律明示——① 整数表示是平衡三进制，不是二进制
-    补码；② 浮点是 45-trit 三进制 `TF45`，不是 IEC 60559 / IEEE 754。`trirv_cc` 接入 `TF45` 之前的目标侧浮点
+    补码；② 浮点是 45-trit 三进制 `TF40`，不是 IEC 60559 / IEEE 754。`trirv_cc` 接入 `TF40` 之前的目标侧浮点
     拦截（`TRV-TEMP-FLOAT-GUARD`）是过渡期限制，不属于永久偏离。
 - **二、静默错编**：`struct V (*f)(int) = mk; struct V v = f(2);`——直接调用结果正确；经函数指针（局部变量 / 形参 /
   结构体成员三种形态）返回错值且没有任何诊断（`mk(2)` 应得 9，实得 3）。机制：间接调用的返回类型在调用点不可知，

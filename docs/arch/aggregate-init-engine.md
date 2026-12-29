@@ -1,6 +1,6 @@
 # 初始化落位引擎与匿名组叶子视图
 
-状态：2026-12-10 建，对应六项缺陷批 1（`6df1b58`，源码指纹 `ac935f5d0c44bd`）；2026-12-13 补静态 TF45 叶子求值及 P5 `_Complex` 整数载荷一致性（B4.5-a，账本 118；源码指纹 `dffed99ab1f5b667`，16,226 行）。这是架构治理硬规则 1 的第一次执行；
+状态：2026-12-10 建，对应六项缺陷批 1（`6df1b58`，源码指纹 `ac935f5d0c44bd`）；2026-12-13 补静态 TF40 叶子求值及 P5 `_Complex` 整数载荷一致性（B4.5-a，账本 118；源码指纹 `dffed99ab1f5b667`，16,226 行）。这是架构治理硬规则 1 的第一次执行；
 逐条不变量在 [`INVARIANTS.md`](../INVARIANTS.md) §二（I-1…I-11），设计与验收在
 [`ADR-52`](../ADR-52-INIT-LEAF-VIEW.md)。硬门禁：[`G-M3-4`](../hard-gates.md)。
 
@@ -161,8 +161,8 @@ init_encode(叶子 Type* adt, 初值 Node*, cxinit)
    │          与运行期 gen_init_at 的 IN_CX_INIT 一致，不走 s_fval / s_ival
    │
    ├─ !cxinit 且目标为 float，或 fnum_in(init) 命中浮点字面量
-   │       ├─ float 目标 → s_fval：产生 TF45 raw → enc_word
-   │       └─ 整数目标 → s_ival：TF45 raw → 按目标类型转换/窄化 → enc_scalar
+   │       ├─ float 目标 → s_fval：产生 TF40 raw → enc_word
+   │       └─ 整数目标 → s_ival：TF40 raw → 按目标类型转换/窄化 → enc_scalar
    │
    └─ 其余纯整数初值 → 原有 s_static 路径（产物保持不变）
 
@@ -173,11 +173,11 @@ init_encode(叶子 Type* adt, 初值 Node*, cxinit)
 `s_fval` 接受字面量、整数表达式转换、一元符号、浮点 cast 和结构性三目；三目只求被选一臂。
 `s_ival` 对含浮点字面量的整数目标逐步处理 cast、真值与窄化。`s_cast_narrow` 按目标 `Type*` 处理 char/tbool/tint2。
 浮点算术、比较、调用、浮点 constexpr 对象及越出有限整数目标范围的值经 `cx_errorf` 拒绝，不回退到 `s_static`；
-TF45 常量算术折叠仍归 N-M4-1。函数内 static 提升之后共享同一静态编码入口。
+TF40 常量算术折叠仍归 N-M4-1。函数内 static 提升之后共享同一静态编码入口。
 
 P5 `_Complex` 是明确例外：`__real__` / `__imag__` 的类型视图是 double，但既有载荷是整数，`complex_bin_into` 以整数 ADD/SUB 运算。
 静态入口从根对象算 `type_has_complex`，并把 `cxinit` 传到每个子对象（含复合字面量），与运行期 `gen_init_at` 的 `IN_CX_INIT` 一致；
-整个含复数的聚合体因此不对分量或同级叶子插 TF45 换算。直接、嵌套、数组、union、提升 static 与同级 double 的静态/自动逐 tryte 对照由专锁覆盖；
+整个含复数的聚合体因此不对分量或同级叶子插 TF40 换算。直接、嵌套、数组、union、提升 static 与同级 double 的静态/自动逐 tryte 对照由专锁覆盖；
 可与 Clang 数值语义对齐的整值组件同时进入 `aggregate_init.c` 模块矩阵，非同语义边界留在专锁，不拿宿主值作目标判据。
 
 验收锁 `tests/cc_fstatic_init.py` 142/0（`--red` 8/8）；A52–A55 锁住 P5 复数静态载荷与运行期一致。对照 `4795732` 为 15/138，锁外 396 形态无判据不符；

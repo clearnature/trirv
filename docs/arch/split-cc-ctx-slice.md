@@ -52,5 +52,5 @@
 
 - ctx 前置片完成：`lex/pp` 所需 `CompileCtx`/`CX`/`cx_errorf` 已可跨独立编译单元使用；基线指纹已入账。
 - 下一步 SPLIT-1b：按 [`split-cc-lex-pp-boundary.md`](split-cc-lex-pp-boundary.md) 整体迁 `lex/pp`
-  （1,559 行；先处理 `alias_add`/`weakg_add`/`trv_dec_to_tf45`/`fparse_diag` 可见性与复制源
+  （1,559 行；先处理 `alias_add`/`weakg_add`/`trv_dec_to_tf40`/`fparse_diag` 可见性与复制源
   `-I` 口径），再按片验收；不把本页读成 SPLIT-CC 完成。

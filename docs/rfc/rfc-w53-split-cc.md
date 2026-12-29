@@ -84,7 +84,7 @@ T1.4 后 C++ 前端已是单轨 HIR；T5 冷缓存并发全量在 `81d7c11` 实�
 |---|---|---|---|
 | 2026-12-25 | 草案提交，待用户批准 | 需触碰 `cc/cc.c` 的 SPLIT-CC 实现前先冻结边界与验收门 | 本页（docs-only） |
 | 2026-12-25 | 用户批准继续；SPLIT-1a 盘点与 ctx 前置片落地 | 盘点发现 lex/pp 依赖 `CX`/`cx_errorf`，先抽 ctx 作为独立 lint 地基 | `split-cc-lex-pp-boundary.md`、`split-cc-ctx-slice.md` |
-| 2026-12-25 | SPLIT-2a 只读盘点完成；推荐 `be_trirv` 拆 2 子片（先 asm/obj 后 codegen），暂不动 `cc/cc.c` | 后端带 14.3k 行含 HIR/TF45/驱动混合块、52–89 跨段符号与状态耦合；单文件风险过高 | 本页、`split-cc-be-trirv-boundary.md`（docs-only） |
+| 2026-12-25 | SPLIT-2a 只读盘点完成；推荐 `be_trirv` 拆 2 子片（先 asm/obj 后 codegen），暂不动 `cc/cc.c` | 后端带 14.3k 行含 HIR/TF40/驱动混合块、52–89 跨段符号与状态耦合；单文件风险过高 | 本页、`split-cc-be-trirv-boundary.md`（docs-only） |
 | 2026-12-26 | SPLIT-2c 最终收口并推送 | C2 26/0、hermetic PASS、full 308/0（537.6s）；补齐 SPLIT-1b/2c 暴露的构建/测试路径漂移（`beab850`、`d4b9b5b`） | `1fca332` 等 2c-0..2c-4 + `beab850` + `d4b9b5b` + 收口 docs |
 | 2026-12-26 | SPLIT-3 `hir`/`opt` 边界实现并收口 | HIR 装载器与 opt 空链/peephole 原位迁出，token diff=0、golden out 不变；全量 308/0（531.3s）、C2 26/0、diffid rc0、L3 固定点 PASS、std_lock 252/0、unsafe 408/408 | 本笔（`split-cc-hir-opt-design.md` + `cc/hir/` + `cc/opt/`） |
 | 2026-12-26 | SPLIT-5 `hir_gen`/`tvo_defer`/`float`/`driver` 四子片实现并收口，SPLIT-CC 六模块关闭 | `cc/cc.c` 2,791→235 行；四子片逐片 diffid rc0/L3/heap/std_lock/unsafe 408；全量 308/0、C2 26/0；`cc/main.c` 5 行薄壳；不改 HIR/ABI、不夹带 P0 | 本笔（`8450b66`/`6f69dad`/`ce2d83a`/`53957a0`/`7a316b3` + 收口 docs） |

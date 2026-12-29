@@ -19,7 +19,7 @@
 - 三面锁：`tests/abi_lock.py`（2026-12-22 实测 **40/0**，带 `--red` 三面各一变异）核对
   ① 文本面 = 蓝图 `### STD-TRV-ABI-01` 一节的度量与黄金表；② 实测面 = 被测编译器编探针、VM 退出码；
   ③ 自洽面 = 数值关系（如 `char.max = 3^5 - 1`）。表是本规范机读形态，不是第二份规范。
-- 相关目标事实：45-trit 字、9 tryte/字、3^5 = 243 tryte 状态；TF45 raw 浮点模型；本征 `& | ^ << >>` 三值语义
+- 相关目标事实：45-trit 字、9 tryte/字、3^5 = 243 tryte 状态；TF40 raw 浮点模型；本征 `& | ^ << >>` 三值语义
   （如 `1<<1=3`）；不得拿宿主二进制 C 结果反推 ABI 语义。
 
 ## 三、扩展/修订程序（必须走）
@@ -29,7 +29,7 @@
 2. **同批三面 + 锁**：更新 `abi/abi.json`、`docs/ARCH-ROUTE-B-BLUEPRINT.md` 的 `STD-TRV-ABI-01` 文本、
    `tests/abi_lock.py` 期望/变异；三面任何一面不同即必须红。若只改 JSON 不改文本/实测 = 假绿。
 3. **影响面核对**：C/C++ 前端/HIR 类型与布局（`cc/type.c` / `cc/hir.c`）、HIR 文本 `HIR 1`（`RFC-M4-02`）、
-   TRVO/TRV2 编码与链接器、`cc/libc.c` 运行库、TF45/浮点搬运与 `abi_lock` 探针；记录在 RFC 判据 1/2/5/6 下。
+   TRVO/TRV2 编码与链接器、`cc/libc.c` 运行库、TF40/浮点搬运与 `abi_lock` 探针；记录在 RFC 判据 1/2/5/6 下。
 4. **验证**：`tests/abi_lock.py`（含 `--red`）、HIR 双轨 `hir_dual` / `cpp_ir_dual`、`diffid` 52/52+4/4+ASan 0、
    `selfhost_heap` 实测、L3 固定点与全量门禁；不得只靠宿主 clang 对拍。
 5. **RF-2 冻结 ≠ 实现**：以下候选契约只在 RF-2（M6）文档表里冻结，**不能**因此写入 `abi/abi.json` 或加代码：

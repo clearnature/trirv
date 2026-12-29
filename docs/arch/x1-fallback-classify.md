@@ -391,7 +391,7 @@ UNKNOWN 0**；`incdec` 标签 23 → 8 节点（余下的是值位置 `int y = x
 的 `deref-of`/`index-of`/`member:kind` 标签；`xw_call` 间接目标按解引用跳过规则。
 
 **闭包根修（HEAD 既有）**：TERNARY 谓词经两臂触达四个既有漏洞，均在 HEAD 上可复现两轨不等：
-① `hir_leaf_ok` 未排除浮点字面量——`0.0` 的 TF45 raw=0 落 `long long` 范围，`return 0.0;` /
+① `hir_leaf_ok` 未排除浮点字面量——`0.0` 的 TF40 raw=0 落 `long long` 范围，`return 0.0;` /
 `(0.0 == -0.0)` 被放进 IR 当整数算；② 全局 `N_VAR` 分支未按字标量收紧——`double g; return g;`、
 `unsigned ga; return ga / 3;`、`unsigned ga < gb` 走错整数语义；③ `N_DEREF`/`N_INDEX`/`N_MEMBER`
 未校验元素/成员类型——`struct S { double d; } *p; return p->d;`、`double a[2]; a[0]` 误入 IR；

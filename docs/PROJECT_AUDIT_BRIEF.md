@@ -77,7 +77,7 @@ D1-D5 拍板（isa/isa.py ISA_DECISIONS，有完整 rejected/reason）：
 
 **指令面**（ISA 一致性守卫 103 项，tests/tri_isa_guard.py）：
 102 条全宽指令 = RISC-V 基本集（算术/访存/分支/跳转）+ M 扩展 + A 扩展
-（LR/SC/AMO）+ Zicsr/PRIV（M 态 trap/mret/mtimer）+ F 扩展（TF45/TF20
+（LR/SC/AMO）+ Zicsr/PRIV（M 态 trap/mret/mtimer）+ F 扩展（TF40/TF20
 三进制浮点，三进制编码 (sign,mant,exp3)）+ T-LOGIC/T-PACK（三值本征
 TAND/TOR/TNOT/TMIN/TMAX/TSEXT/TPACK）+ T-LIT（Post 文字运算 x^a）+
 LW4/SW4（4-tryte 数据档）。
@@ -112,7 +112,7 @@ TRV1 二进制**不做自动迁移**（无符号表，烘焙槽制地址常量�
 **C 方言限制**（诚实清单，CC_寄存器式编译器说明.md）：
 无 static/inline 链接语义、形参单 token 类型、无 sizeof、无 ULL 后缀、
 trirv_cc 无 (type) 强转与 ?: 三元（py 后端有）、变参单层、switch 已有
-（T6）。double 形参/返回 = TF45 raw（45-trit 字，guest 视角即 int）；
+（T6）。double 形参/返回 = TF40 raw（45-trit 字，guest 视角即 int）；
 浮点字面量调用路径 trirv_cc 不支持（float libc 管线用 raw int 传参绕行）。
 
 ### 4.2 链接器
@@ -128,7 +128,7 @@ TRVO 文本目标格式（FUNC/PARAM/LINE/GLOB/STR/ALIAS/END）：
 - musl 上游 66 文件 65 编译通过（explicit_bzero 因内联汇编跳过——
   诚实 SKIP）+ 20 个三进制原生重写单元（musl/：位图系、qsort、
   strtol、strtod、ecvt 系、arch 层 read8/write8+原子纯 C）。
-- float libc 五函数（ecvt/fcvt/gcvt/strtod/atof）TF45 口径
+- float libc 五函数（ecvt/fcvt/gcvt/strtod/atof）TF40 口径
   4928 项契约。
 - syscall：Linux 编号照抄（musl 依赖）+ 5000 扩展区（read8/write8
   8-bit 视图；5010-5012 AMP）。musl 的 CHAR_BIT==8 由边界编解码满足，

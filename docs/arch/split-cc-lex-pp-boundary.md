@@ -11,7 +11,7 @@
 | 词法类型/状态 | 483–609 | 127 | `wide.h` include；`TokKind`/`Token`/`SourceLoc`/`TokSeg`/`LexState`/`LEX`；`TOK_SEG_*`、`TOK_SAVE*`、`tok_at/tok_release/tok_push`；`alias_add/weakg_add/alias_follow` 前置声明 |
 | 预处理器 | 610–1648 | 1,039 | `PMacro`/`PpState`/`PP`、`pp_*`（宏表/展开/求值/#include/`pp_process`/`pp_file`/`pp_reset`/`pp_free_state`）；`SrcMap` 的 `PpState` 侧 helper（`pp_process` 内调用） |
 | 字符串驻留 + SourceMap | 1649–1768 | 120 | `str_hash/stab_grow/str_intern/str_pool_find`；`SMAP/SMF/SM_*`、`sm_wanted/sm_file_id/sm_mark/sm_lookup/sm_file_name/sm_show/sm_free` |
-| 浮点守卫/位置诊断辅助 | 1769–1817 | 49 | `diag_col_on/loc_has_col/lex_loc/float_guard`；`trv_dec_to_tf45`/`trv_fparse_err`/`fparse_diag` 前置声明与标记 |
+| 浮点守卫/位置诊断辅助 | 1769–1817 | 49 | `diag_col_on/loc_has_col/lex_loc/float_guard`；`trv_dec_to_tf40`/`trv_fparse_err`/`fparse_diag` 前置声明与标记 |
 | 词法扫描 | 1818–2041 | 224 | `lex_escape`（`lex_kernel.h` 适配）、`lex`、`lex_more`（按需流式） |
 
 合计 **1,559 行 / 约 78 个函数定义头（14 个前置声明）**；行数与原 RFC 的 526–2084 口径一致
@@ -36,7 +36,7 @@
 |---|---|---|---|
 | `CX` / `cx_errorf` | 原 `cc/cc.c` 顶部；**已抽入 `cc/ctx.c`（本次前置片）** | `lex_more` 的 `CX.diag.bad`、`cx_errorf` 多处（当前 11 处） | 已解：`ctx.h` 提供 `CompileCtx`/`CX`/`cx_errorf` |
 | `alias_add` / `weakg_add` | `cc/cc.c` 后段（Link/弱别名区，约 19250 行） | `lex_more` 的 `#pragma weak` 解析（2 处） | 提到 extern（去 static）或在 lex/pp 内前置 extern；定义留原位 |
-| `trv_dec_to_tf45` / `fparse_diag` | `cc/cc.c` 后段（`declit.c` include 后，约 20744 行） | `lex_more` 浮点字面量路径（各 2 处） | 定义去 static（或前置 extern 声明）；`trv_fparse_err` 保持段内 static，同一 TU 可见 |
+| `trv_dec_to_tf40` / `fparse_diag` | `cc/cc.c` 后段（`declit.c` include 后，约 20744 行） | `lex_more` 浮点字面量路径（各 2 处） | 定义去 static（或前置 extern 声明）；`trv_fparse_err` 保持段内 static，同一 TU 可见 |
 | `str_*`/`sm_*` | 本段内 | 段内 | 随段移动；`str_pool_find` 区外唯一调用点在 `cc/cc.c:5766`，需保留可见性 |
 
 > 上文行号为本盘点时工作树（ctx 前置片抽出后的 `cc/cc.c`）；代码移动前按最新行号复核。
@@ -72,7 +72,7 @@
   ctx 由 `cc.c` unity include；`ctx.c` 独立 lint 通过；`CX`/`cx_errorf` 改 extern 是 lex/pp 前置条件。
 - **SPLIT-1b（下一片，改 `cc/cc.c`）**：按本表整体迁 `lex/pp`（1,559 行）到独立模块；先改
   `_selfhost_master`/直接编译点的 `-I` 口径或采用顶层文件；同步 `alias_add`/`weakg_add`/
-  `trv_dec_to_tf45`/`fparse_diag` 可见性；再跑定向门禁（`diffid`、`std_lock`、`unsafe_block_lock`、
+  `trv_dec_to_tf40`/`fparse_diag` 可见性；再跑定向门禁（`diffid`、`std_lock`、`unsafe_block_lock`、
   `hir_general_c` 重冻、`selfhost_heap`/L3、`w53_driver_*`/`w53_hir_oracle`）。未完成前不合并、不推送。
 
 ## 五、不做的

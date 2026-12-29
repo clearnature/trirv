@@ -146,7 +146,7 @@
   （ADR-44 路线 B：废除 `tricpp` 与 `trirv_cc` 之间的 cfront 边界）。历史（提交史）：2026-12-03 `b628eb6` A3 C11/C23 门禁
   （tri-tcc 列）→ 2026-12-04 `1e72b05` P8 复核（tri-tcc 32/32；trirv_cc 1/15）→ 2026-12-05 07:28 `558e926` ADR-44 → 同日
   10:17 `c410127`「C11/C23 目标集落地主线」31 PASS / 0 FAIL / 1 XFAIL（唯一 XFAIL = `auto x = 1.5`，浮点后端缺口）→ 该缺口
-  随 TF45 补上（`tests/corpus/c11_c23/expectations.json` 的 U1-1 注记：原 xfail 覆盖移除）。**当前实测（树 `1af7c7c`）：
+  随 TF40 补上（`tests/corpus/c11_c23/expectations.json` 的 U1-1 注记：原 xfail 覆盖移除）。**当前实测（树 `1af7c7c`）：
   `tests/c11_c23_cc.py` 40 PASS / 0 FAIL / 0 XFAIL。** `c410127` 在远端分支上；`PUSH-SEGMENT-*.md` 从 2026-12-14（第一段）
   起记，晚于这次落地，所以推送记录里查不到——这段历史在提交史里。蓝图 M6 行里的「C23 目标集」字样是「已提前做到」的备注
   与「`c11_c23_cc.py` XFAIL 归零」闸门（已满足），不是待办。

@@ -29,7 +29,7 @@
 | `5c83ef0` | B4-a: F 比较发射地基 + eval_bin 值上下文浮点比较接生产 |
 | `5793928` | B4-b: 浮点真值上下文放行 + 条件比较假绿修复——账本111 |
 | `4a29d7c` | ARCH-TRAMPO: TRV2 JAL 长跳转跳板（veneer-in-place）——imm13 架构瓶颈独立批 |
-| `5da4258` | B4-c: 一元负 `-a`（TF45 符号 trit 翻转）+ emit_ftruth 升级 FEQ(a,+0.0) + -0.0 精确语义——账本113 |
+| `5da4258` | B4-c: 一元负 `-a`（TF40 符号 trit 翻转）+ emit_ftruth 升级 FEQ(a,+0.0) + -0.0 精确语义——账本113 |
 | `789253c` | B4-d: 浮点复合赋值 += -= *= /= 与 ++/--（展开 a=a op b）+ 放行判据收紧（两操作数都是算术标量）——账本114 |
 | `1a4089e` | B4.5-0′: 浮点字面量内核的架构级重写（DEF-FPARSE-01）——cc/declit.c 一份源码两处包含、精确有理数、舍入半升、窗口快速路径；… |
 | `87905c6` | gate: 门禁静默绿堵死——tools/diffid.py 入库（两层接受数下限 + 基线由 2e3241b 前移到 789253c + 九项故障注入）、gate_f… |
@@ -39,7 +39,7 @@
 | `1b2186d` | fix: stabilize assembler layout before relaxation decisions |
 | `4347419` | fix: preserve compact trampoline low-part relocation |
 | `f7fa8d7` | gate: advance diffid baseline past assembler self-miscompile |
-| `b5877bc` | fix: encode static TF45 initializers by target type |
+| `b5877bc` | fix: encode static TF40 initializers by target type |
 | `c8c1d33` | docs: record B4.5-a cold-cache validation |
 | `8e318df` | fix: reject integer literals beyond the 45-trit word |
 | `a96d2db` | fix: type conditional expressions by both arms |

@@ -20,7 +20,7 @@
 | char 符号 | `char-signedness` | `char`(无符号)/`signed char`/`unsigned char`/`_Bool` 转换；恒等 539 B |
 | 移位/位运算 | `trit-shifts-bitops` | `<<`、`>>`、`& | ^ ~` 与无符号/有符号混合；恒等 779 B |
 | 常量折叠 | `const-fold-enum` | enum、`_Static_assert`、静态数组初值、switch/case；恒等 497 B |
-| TF45 浮点字面量 | `tf45-float-lits` | 全局/局部 `double`/`float` 十进制字面量（含长尾数）；恒等 2,424 B |
+| TF40 浮点字面量 | `tf40-float-lits` | 全局/局部 `double`/`float` 十进制字面量（含长尾数）；恒等 2,424 B |
 | 结构布局 | `struct-layout` | 混合宽度/嵌套/数组/指针成员、全局聚合初值与局部拷贝；恒等 1,160 B |
 | 布局 | `union-enum-layout` | union 重叠布局、enum 值、局部 union 拷贝；恒等 555 B |
 | `.trvo` 重定位/编码 | `globals-strings-reloc` | 字符串/二维数组/指针表/结构体指针/函数指针全局重定位；恒等 1,729 B |

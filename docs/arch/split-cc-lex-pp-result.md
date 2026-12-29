@@ -10,11 +10,11 @@
   1,575→3,081 行膨胀；已入 `tools/clang_format_files.txt` 且 `--dry-run --Werror` 通过）。
 - **入口**：`cc/cc.c:483-2040` 的 1,558 行 lex/pp 块以 verbatim 迁出；`cc/cc.c` 改为
   `#define TRV_LEX_PP_UNITY 1` → `#include "lex/lex_pp.c"` → `#undef`（unity 保持自举单 TU）。
-  - `TRV_LEX_PP_UNITY` 下保持原 `static` 可见性（`alias_add`/`weakg_add`/`trv_dec_to_tf45`/
+  - `TRV_LEX_PP_UNITY` 下保持原 `static` 可见性（`alias_add`/`weakg_add`/`trv_dec_to_tf40`/
     `fparse_diag` 声明走 `#ifdef`；独立编译时 extern 以支持 standalone lint）。
   - 独立编译用局部 pragma 抑制未用 static 告警；唯一 `TOK_SEG_FREED` 保持链接以避开
     clang `-Wunused-but-set-global`（无行为影响）。
-- **跨段符号**：`trv_dec_to_tf45`/`fparse_diag` 定义仍在 `cc/cc.c`（`declit.c` include 之后）；
+- **跨段符号**：`trv_dec_to_tf40`/`fparse_diag` 定义仍在 `cc/cc.c`（`declit.c` include 之后）；
   `alias_add`/`weakg_add` 定义仍在原弱别名区；`cc/cc.c` 保留 `alias_follow` 前置声明。
 - **构建/扫描口径**（`-I cc` 应对子目录 include）：
   `_build_cache.build_host_cc`、`_selfhost_master` `stage_instr`（并加 `-I rel(srcdir)`）、

@@ -23,7 +23,7 @@
   `selfhost_l3` 508.05s、`selfhost_heap` 485.26s、`cc_deep_heavy` 244.37s、
   `hir_general_c` 95.44s、`selfhost_std_lock` 91.19s、`w41d_phase_arena` 80.30s（默认非 C2）、
   `Mini-Selfhost` 62.50s、`B4-d` 50.96s、W2.2-S19–S26 各 ~50s、声明符文法 49.62s、
-  TF45 大常量 46.25s、`cc_fparse_edge` 45.49s、大常量乘法 40.86s、`DEF-HIR-LOOPIDX` 37.88s、
+  TF40 大常量 46.25s、`cc_fparse_edge` 45.49s、大常量乘法 40.86s、`DEF-HIR-LOOPIDX` 37.88s、
   `DEF-HIR-ARRDECAY` 35.96s。
 
 ## 2. 只读抽样：静态/宿主机契约锁的时间量级

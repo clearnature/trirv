@@ -16,12 +16,12 @@
 ### 1.1 目标集（纯三进制主线）
 
 - C89/C99 主体：声明符、typedef、函数类型/指针、数组、结构体/联合、
-  枚举、VLA、`_Complex`、`long double`（TF45）。
+  枚举、VLA、`_Complex`、`long double`（TF40）。
 - C11 实用子集：`_Generic`、`_Static_assert`、`_Alignas`、匿名
   struct/union。
 - C23 目标集（不含二进制值语义）：`nullptr`、`typeof/typeof_unqual`、
   `constexpr`、标准属性、数字分隔符。
-- 运行时：guest libc 子集、TF45、`_TritInt`、`bignum_tri`。
+- 运行时：guest libc 子集、TF40、`_TritInt`、`bignum_tri`。
 - 格式：TRVOBJ 内部可重定位格式；自有 ELF 对象/loader 为可选部署项。
 
 ### 1.1a 可选二进制兼容分支（不阻塞主线）
@@ -56,7 +56,7 @@
 - VLA：栈向上生长；基址=旧 SP，栈顶=新 SP，作用域恢复用栈顶槽。
 - `_TritInt(N)`：三进制字段，值域 `3^N`，按 trit 打包/截断；
   与 `_BitInt` 的 `2^N` 语义严格分离。
-- `_Complex float/double`：两个 TF45 字（实部、虚部），9 对齐。
+- `_Complex float/double`：两个 TF40 字（实部、虚部），9 对齐。
 - `_BitInt`/位域/`_BinBig` 的 ABI 只在可选兼容分支定义，不进入主线 ABI。
 
 ## 4. 阶段与验收
@@ -68,7 +68,7 @@
 | P2 | `trirv_cc` 主路线切换 | 默认 strict；strict 子集 100%；Python 仅显式 `TRV_CC=py`/`TRV_CC_STRICT=0` 并记录 |
 | P3 | VLA（trirv_cc 对齐 tri-tcc；三进制长度/栈） | 已完成：VLA/VMT 双前端 15 项（N 维，内层 ≤8；155/155） |
 | P4（可选） | 位域：二进制布局，仅兼容分支 | 若启用：8/16/32/64 单元一致 |
-| P5 | `_Complex`（TF45 pair，非二进制语义） | 已完成加减轻量：pair ABI/add/sub 10 项；乘除后续 |
+| P5 | `_Complex`（TF40 pair，非二进制语义） | 已完成加减轻量：pair ABI/add/sub 10 项；乘除后续 |
 | P6（可选） | `_BitInt≤64` trirv_cc 对齐 tri-tcc | 若启用：1..64 双前端一致 |
 | P7（可选/暂缓） | `_BitInt 65..4096` + `_BinBig` | 非纯三进制主线；单列兼容分支 |
 | P8 | C23/libc/自有 ELF psABI；外部 GNU 单列 | 已完成复核：ET_REL/linker 闭环；tri-tcc C23 18/18；trirv_cc C23/libc 缺口清单入档；GNU 互操作非目标 |

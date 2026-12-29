@@ -24,7 +24,7 @@ SPLIT-5 只做四件事（四个可独立验收子片）：
 |---|---|---|---:|---:|---|
 | 5-1 `hir_gen` | `cc/hir/hir_gen.c` | 206–624 | 12 | 419 | `hirl_*` HIR 树分析 + `gen_func_hir` |
 | 5-2 `tvo_defer` | `cc/cg/be_tvo.c` | 630–1274 | 21 | 645 | `tvo_*` 导入/导出/重定位 + `defer_*` + `lower_function_now` + `relabel_fns_order` |
-| 5-3 `float` | `cc/cg/be_float.c` | 1282–2044 | 45 | 763 | TF45/TriBn、`#include` declit 薄封装、`emit_f*`、`s_fval/s_ival`、selftests |
+| 5-3 `float` | `cc/cg/be_float.c` | 1282–2044 | 45 | 763 | TF40/TriBn、`#include` declit 薄封装、`emit_f*`、`s_fval/s_ival`、selftests |
 | 5-4 `driver` | `cc/driver/be_runtime.c` + `cc/driver/cc_driver.c` + `cc/main.c` | 2049–2289 / 2291–2789 / 新 | 10 + 1 | 241 + 499 + <100 | 字符串/全局布局、AST 栈、`cx_init`、`main`；`cc/main.c` 薄入口 |
 
 **不动**：`cc/hir.h`、`cc/hir.c`（HIR 类型/校验/节点集/私有编码/ABI）；HIR 文本格式与
@@ -102,11 +102,11 @@ diff=0、合计仍 35/198/175=408（仅文件归属变化）；`golden out a77de
 ### 5-3 `cc/cg/be_float.c`
 
 - 源区间：`cc/cc.c:1282–2044`（注释 + 45 函数：`trv_pow2u` … `fval_selftest`，含
-  `#include "declit.c"` 及 `trv_dec_to_tf45`/`fparse_diag`/`tfparse_selftest`/
+  `#include "declit.c"` 及 `trv_dec_to_tf40`/`fparse_diag`/`tfparse_selftest`/
   `fcode_selftest`/`fmem_selftest`/`emit_f*`/`s_fval`/`s_ival`/`emit_ftruth` 等）。
 - 导出/接缝：`emit_farith_v`/`emit_flw_v`/`emit_fsw_v`/`emit_fcmp_v`/`emit_fcvt_v`/
   `emit_fcvt_raw`/`emit_fneg_raw`/`emit_fincdec`/`emit_ftruth`/`facq`/`frel`/`fin_fp`/`s_fval`/
-  `s_ival`（`be_cg_eval.c`/`be_cg_hir.c`/`fe_c.c` 调用）；`trv_dec_to_tf45`（词法/解析调用）；
+  `s_ival`（`be_cg_eval.c`/`be_cg_hir.c`/`fe_c.c` 调用）；`trv_dec_to_tf40`（词法/解析调用）；
   selftest 函数保留原名供环境变量探针调用。`declit.c` 本体不改。
 - 原位 include：在 `cg/be_obj.c` 之后
   `#define TRV_BE_FLOAT_UNITY 1` / `#include "cg/be_float.c"` / `#undef`；文件内
@@ -154,7 +154,7 @@ diff=0、合计仍 35/198/175=408（仅文件归属变化）；`golden out a77de
 3. `diffid` rc=0；`selfhost_l3` 固定点 PASS；`selfhost_heap` <33% 且漂移有解释；
    `heap_phase_probe` 行号对账通过；`DIAG_ASM` rounds=6。
 4. 相关定向套件：`cc_fparse_edge`、`cc_ftruth`、`cc_fcmp_emit`、`cc_f2bool`、`cc_float_guard`、
-   `cc_float_parse`、`cc_float_threeway`、`cc_tf45_enc`、`cc_trampo`、`cc_relax_fixpoint`、
+   `cc_float_parse`、`cc_float_threeway`、`cc_tf40_enc`、`cc_trampo`、`cc_relax_fixpoint`、
    `cc_gcl`、`cc_hir_verify_lock`、`w41d_phase_arena` 等按模块清单同步并通过。
 5. 边界：不改 `cc/hir.h`/`cc/hir.c`/HIR 私有编码/ABI；不夹带 P0；不 force push。
 

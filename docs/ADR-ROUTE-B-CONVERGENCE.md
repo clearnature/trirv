@@ -21,7 +21,7 @@
 |---|---|
 | TriRV ISA（45-trit 字、tryte 寻址、TC 压缩、LR/SC/AMO） | 已固定 |
 | VM 执行语义（`vm/vm.c`；读路径 tryte `%243` 归一） | 已固定 |
-| 纯三进制数据模型（ADR-43）：`char` = 1 tryte、标量/指针 = 9 tryte、TF45 | 已固定 |
+| 纯三进制数据模型（ADR-43）：`char` = 1 tryte、标量/指针 = 9 tryte、TF40 | 已固定 |
 | 容器格式：`trirv_cc` → **TRV2**（4 tryte/指令流）；`tri-tcc` → **TRV1**（32-bit 指令字，加载期 `decode_one` 解码） | 见 §六 现状说明；TRV1 的处置**待单独决策** |
 
 **术语纪律**：本 ADR 及后续文档中「二进制」一词**仅**指 2^n 值域语义（`_BitInt`、

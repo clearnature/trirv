@@ -41,7 +41,7 @@ OTHER 13/12；多类可重叠，故合计大于 119。）闸门拒绝细分：`V
 `hir_expr_tree#8` 14、`hir_expr_tree#15` 13、`hir_call_fast_ok#12` 11、`hir_tree_ok#13` 9、
 `hir_decl_stmt_ok#2` 9、`hir_expr_tree#63` 8、`hir_leaf_ok#2` 6、`hir_expr_tree#39` 6。
 FLOAT 34 = 旧 22 + 新 `float.c` 12（含 2 gate）；旧 22 里 6 个是 `tests/matrix/aggregate_init.c`
-的 `_Complex` 分量转 int（`expr_has_cx_part` 排除，不能在 S18 当作 TF45 直接放行）。
+的 `_Complex` 分量转 int（`expr_has_cx_part` 排除，不能在 S18 当作 TF40 直接放行）。
 **W3.8 13 回退归属**：`tests/matrix/float.c` 的 12 个全部在 FLOAT 34 内（10 形状 + `half`/`mix_args`
 两个 gate，其中 28 目标含这 12 个）；`tests/matrix/c23.c:sh_bitint_small` 1 个归 **OTHER**，不归 FLOAT。
 因此 S18 的 **FLOAT 目标 = 34 − 6 complex = 28**（不是 34）；S18 全翻转后的理论回退余数是
@@ -135,7 +135,7 @@ S19 后预期回退 **91→55**，覆盖 **2351/2406 = 97.7%**（以实测为准
 
 ## 5. S18 落地记录（2026-12-23；红锁与实现 `6c4ff1d`）
 
-- **范围与结果**：RFC-M4-05 三处澄清落盘后按 28 目标实现（0 新节点；复用 `H_CONST` TF45 raw /
+- **范围与结果**：RFC-M4-05 三处澄清落盘后按 28 目标实现（0 新节点；复用 `H_CONST` TF40 raw /
   `H_FBIN` / `H_FUN` / `H_FCMP` / `H_CONV`；6 个 `_Complex` 分量函数继续 HIRFN=0 留回退）。
   `tests/hir_float.py` 改前基线 **32 PASS / 28 FAIL**（B 段 28 个目标全 HIRFN=0、complex 6 个排除钉已绿），
   实现后 **60 PASS / 0 FAIL**；`--red` 两组变异 4/0（准入退回 → B 红；`H_FBIN` FMUL→FADD 值变异 → A 红）。

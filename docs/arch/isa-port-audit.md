@@ -67,15 +67,15 @@ ITAB 里 VM 解不出的算「死条目」。按四元组比对，不看名字�
 | F 比较 | `FEQ` `FLT` `FLE` | 双档（funct2 = 0 / 1） | 6 |
 | F 转换 | `FCVT.W` `FCVT.F` `FCVT.W.T` | **单档**（`funct` 5/7/8，funct2 恒 0） | 3 |
 
-**关键事实（推翻「某一档未解封」的前提）**：`vm/vm.c:263-272` 里 **TF20 与 TF45 两档都在 `IDEFS[]`**
+**关键事实（推翻「某一档未解封」的前提）**：`vm/vm.c:263-272` 里 **TF20 与 TF40 两档都在 `IDEFS[]`**
 （`{19,0,1}` 与 `{19,0,0}` 成对，`{21,0,1}` 与 `{21,0,0}` 成对，`{20,1,0}`/`{20,0,0}` 亦然）。
 `funct2` 在运行时经 `Inst.funct2` 传入（`vm/vm.c:280` 注释：「档位由运行期 `in->funct2` 已定」）。
-**所以不存在「TF20 已解封、TF45 未解封」这种分裂**：VM 两档都能解码执行。
+**所以不存在「TF20 已解封、TF40 未解封」这种分裂**：VM 两档都能解码执行。
 
 真正的分界在**后端**，不在解码表：`trirv_cc` 至今**没有任何浮点 codegen**
 （`AUIPC/MRET/WFI/LRW/AMO*/F*` 作为发射助记符的出现次数均为 0，见 §3）。
-libc 侧的 `double` 在本 ABI 是 **TF45 raw 载体**（9 tryte 整数字，`libc-musl/musl/ecvt.c:4`
-的 `TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3`），走整数搬运，**不经过 F 指令**。
+libc 侧的 `double` 在本 ABI 是 **TF40 raw 载体**（9 tryte 整数字，`libc-musl/musl/ecvt.c:4`
+的 `TRV-TEMP-FLOAT-GUARD: lift when TF40 lands post-M3`），走整数搬运，**不经过 F 指令**。
 
 ## 2. 豁免清单（逐条写依据；`LOCK-ITAB-01` 的判据表）
 

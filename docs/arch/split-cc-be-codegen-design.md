@@ -28,7 +28,7 @@
 | 17085–17510 | TVO 对象导入/导出（未迁，留 `cc.c`） | 426 / 14 | `tvo_str_rename` 17094 … `tvo_import` 17338；与 2c 后段有跨段调用 |
 | 17512–17799 | defer/lower/relabel/peephole（未迁，留/opt 后移） | 288 / 9 | `lower_function_now` 17618、`relabel_fns_order` 17693、`peephole` 17753 |
 | 17801–17803 | `be_obj.c` 原位 include | 3 | SPLIT-2b |
-| 17804–18567 | TF45/declit/浮点共享块（未迁，留/opt） | 764 / 45 | `#include "declit.c"` 17985；`emit_*_v/facq/frel` 定义 18186–18440 |
+| 17804–18567 | TF40/declit/浮点共享块（未迁，留/opt） | 764 / 45 | `#include "declit.c"` 17985；`emit_*_v/facq/frel` 定义 18186–18440 |
 | 18568–18570 | `be_obj_write.c` 原位 include | 3 | SPLIT-2b |
 | 18571–18632 | `strings_walk/collect/layout`（未迁，SPLIT-3/4） | 62 / 3 | |
 | 18633–19313 | 能力闸门/工具/`cx_init`/`main`（driver，SPLIT-5） | 681 / 8 | `put_u32` 18644、`main` 18813 |

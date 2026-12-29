@@ -24,7 +24,7 @@
 
 | 目录 | 直通 | SKIP | SKIP 主因 | 解法 |
 |---|---|---|---|---|
-| math | 6 | **226** | "no FP on TriRV" **过时规则**（TF45/F 扩展/FCVT 已全链落地） | 解除规则，改 TF45 路径（ADR-26 TF45 libm） |
+| math | 6 | **226** | "no FP on TriRV" **过时规则**（TF40/F 扩展/FCVT 已全链落地） | 解除规则，改 TF40 路径（ADR-26 TF40 libm） |
 | stdio | 30 | **86** | 依赖 __stdio_read/write 内部结构层 | musl 桩层（批次 6：锁桩+底层 I/O） |
 | multibyte/time/legacy/locale/env/search/fenv/prng/malloc | 86+20 | 10 | 散点 | 批次 7–8 顺带 |
 | ctype | 35 | 2 | **编译过但 16 个算错**（\|32 位掩码惯用法） | musl 查表化重写（三值 \| 语义下 \|32 不成立） |
@@ -48,18 +48,18 @@
 | 里程碑 | 内容 | 对应批次 |
 |---|---|---|
 | M0（已达） | string+stdlib 49 文件 0 命中、65/66 编译 | 已完成 |
-| M1 | math SKIP 规则解除（TF45 路径直通 226）+ 差分抽检 | 批次 6 前置快赢 |
+| M1 | math SKIP 规则解除（TF40 路径直通 226）+ 差分抽检 | 批次 6 前置快赢 |
 | M2 | stdio 桩层+写读回环（musl 桩 ≥ 90% 编译率） | 批次 6 |
 | M3 | ctype/wctype 查表重写（正确率 100%——零静默错） | 批次 7 |
 | M4 | multibyte/time 覆盖 | 批次 7–8 |
-| M5 | TF45 libm（musl math 算法移植） | 批次 8 后（ADR-26） |
+| M5 | TF40 libm（musl math 算法移植） | 批次 8 后（ADR-26） |
 | M6 | 进程/线程 syscall 扩展（clone/spawn/mmap/信号 shim） | ADR-23 延伸 |
 | M7 | 动态加载 ldso | 远期（微内核初期全静态） |
 
 ## 5. 与现有决策的关系
 
 - ADR-09（syscall 冻结）：M6 的新号走 5000 族扩展登记。
-- ADR-26（TF45 libm）：M5 展开为独立批次。
+- ADR-26（TF40 libm）：M5 展开为独立批次。
 - ADR-25（musl 目录序）：本记录的里程碑取代其"开放式扩展"表述；
   linux/network/process 目录**维持不支持**（微内核无 POSIX 进程模型——
   musl 该部分源码不编译，不是移植失败）。

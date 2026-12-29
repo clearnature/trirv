@@ -36,7 +36,7 @@ HEAD `8706470`（`perf(diffid): --jobs 并行化`，`git status` 干净）。依
 | # | 项目 | 现状 | 完成度 | 证据 |
 |---|---|---|---|---|
 | 1 | 宿主 `cc_host` | 宿主交叉为现状能力；无独立 `cc_host` 产物名，规范构建 = `build_host_cc()` 返回 `tmp/build_cache/trirv_cc-<key>` | 能力已有；**不是独立新编译器** | `tests/_build_cache.py:333-368`；`m4-1-cc-host-eval.md` §1 |
-| 2 | `cc_host` 与 VM 输出字节一致 | 固定 14 输入矩阵（11 正例 `.trvo` 逐字节 + 3 负例 rc/诊断一致，诊断剥离 VM 脚注）；覆盖 sizeof/45-trit 边界/char 符号/移位/常量折叠/TF45/布局/重定位/控制流 | **有限矩阵已绿**；非全语义证明 | `tests/cc_host_matrix.py`；`m4-1a-matrix.md`；`tmp/full-gate-after-t1.log`（7.44s PASS） |
+| 2 | `cc_host` 与 VM 输出字节一致 | 固定 14 输入矩阵（11 正例 `.trvo` 逐字节 + 3 负例 rc/诊断一致，诊断剥离 VM 脚注）；覆盖 sizeof/45-trit 边界/char 符号/移位/常量折叠/TF40/布局/重定位/控制流 | **有限矩阵已绿**；非全语义证明 | `tests/cc_host_matrix.py`；`m4-1a-matrix.md`；`tmp/full-gate-after-t1.log`（7.44s PASS） |
 | 3 | Tier 0 ≤30s | 14 套静态/契约锁，`--tier 0`；报告 6.4s / 14 PASS；成员全部 `slow=False`（只读核对） | **最小入口已落**；未接线、无漏成员自证 | `tests/run_all_tests.py:493-512`；`m4-1b-tier0-recon.md` §4 |
 | 4 | Tier 1 2–5min | 无成员表、无 `--tier 1` | **未建** | `tests/run_all_tests.py:600` `choices=(0,)` |
 | 5 | Tier 2 独占串行 | 仅 `TRV_GATE_FULL=1 sh tools/ci_local.sh` 全量；默认 `JOBS=16`，仅 `w41_streaming_memory.py`/`w41d_phase_arena.py` 为 EXCLUSIVE 串行尾 | **未建 `--tier 2`；“独占串行”仅指串行尾** | `tools/ci_local.sh:7-16`；`tests/run_all_tests.py:670-692`；`tmp/full-gate-after-t1.log`（JOBS=16，309/0 898.9s） |

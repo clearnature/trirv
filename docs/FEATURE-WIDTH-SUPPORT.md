@@ -1,7 +1,7 @@
 # TriRV 位宽/语言特性支持矩阵（2026-12-04 实测）
 
 
-> **ADR-01 v2 字长修订注记（2026-12-29）**：XLEN 已由 45 trit 冻结为 **40 trit**（tryte/word 9→8、MOD 3^45→3^40、TF45→TF40 重推），冻结参数表与影响面盘点见 `docs/ADR-01-v2-trit40.md`、`docs/trit40-inventory.md`。本文中 45-trit / 9 tryte / 3^45 等表述属 trit-45 时期历史叙述，暂不改写；凡涉及现行参数处一律以 ADR-01 v2 为准。
+> **ADR-01 v2 字长修订注记（2026-12-29）**：XLEN 已由 45 trit 冻结为 **40 trit**（tryte/word 9→8、MOD 3^45→3^40、TF40→TF40 重推），冻结参数表与影响面盘点见 `docs/ADR-01-v2-trit40.md`、`docs/trit40-inventory.md`。本文中 45-trit / 9 tryte / 3^45 等表述属 trit-45 时期历史叙述，暂不改写；凡涉及现行参数处一律以 ADR-01 v2 为准。
 
 本文回答“TriRV 到底支持多少位、`_BitInt`/VLA/位域/`_Complex`/ELF
 现在到哪一步”。所有“支持/拒绝”均以当前仓库实测为准，不按路线图
@@ -31,14 +31,14 @@
 | 通用标量寄存器 | 45 trit | 没有 128/256/512 位标量寄存器 |
 | 栈 | 向上增长，9 tryte 对齐帧 | 与 RISC-V 向下栈相反 |
 
-### 2.2 TF45 浮点
+### 2.2 TF40 浮点
 
 | 项 | 实测值 |
 |---|---|
 | 总宽 | 45 trit = 1 符号 + 10 指数 + 34 尾数 |
 | 尾数精度 | 34 trit ≈ **53.9 bit**（略高于 binary64 的 53 bit） |
 | 指数范围 | 10 trit 有符号域（约 3^±29524） |
-| 实现 | `float/float.h` 整数精确 add/mul/div/sqrt/cmp；host 端 binary64→TF45 精确编码 |
+| 实现 | `float/float.h` 整数精确 add/mul/div/sqrt/cmp；host 端 binary64→TF40 精确编码 |
 
 ### 2.3 C 语言容器（不是二进制 8/16/32/64）
 
@@ -50,7 +50,7 @@
 | `long` | **9** | 9 | 同上 |
 | `long long` | **9** | 9 | 同上 |
 | 指针 | **9** | 9 | 45-trit 地址 |
-| `float`/`double` | **9** | 9（**无浮点后端**；TF45 排期 M3 之后接入。2026-12-06 用户拍板的边界：**同类型载体搬运放行**——声明、原型、指针、`sizeof`、`va_arg`、同类型赋值/传参/返回（`double a = b;`、`double f(double)`），float 与 double 同为 9-tryte 载体、互赋是原样拷贝；**编译期响亮报错**（`TRV-TEMP-FLOAT-GUARD`）的是浮点字面量、浮点算术 / 一元负号 / `++` / 复合赋值、关系与相等比较、真值判断、整数↔浮点转换（`(double)1`、`(int)d`、`double a = 1;`）） | tri-tcc = TF45 |
+| `float`/`double` | **9** | 9（**无浮点后端**；TF40 排期 M3 之后接入。2026-12-06 用户拍板的边界：**同类型载体搬运放行**——声明、原型、指针、`sizeof`、`va_arg`、同类型赋值/传参/返回（`double a = b;`、`double f(double)`），float 与 double 同为 9-tryte 载体、互赋是原样拷贝；**编译期响亮报错**（`TRV-TEMP-FLOAT-GUARD`）的是浮点字面量、浮点算术 / 一元负号 / `++` / 复合赋值、关系与相等比较、真值判断、整数↔浮点转换（`(double)1`、`(int)d`、`double a = 1;`）） | tri-tcc = TF40 |
 | `long double` | **9** | 9（≡ `double`，同一套载体搬运边界；`long double _Complex` 拼写已与 `_Complex long double` 等价） | |
 | `_BitInt(N)` | N≤64：**9**；N>64 拒绝 | N≤64：**9**；N>64 拒绝 | 二进制语义：tri-tcc 存 `_BinInt` 运行库；trirv_cc 对象存原始位型（0..2^N−1），载入还原符号 |
 | `__int128` | 拒绝（`__int128` undeclared） | 非 guest 类型 | 编译器实现内部仅 host 使用 |
@@ -89,7 +89,7 @@
 | `volatile` | 支持 | **支持**（Type ADT quals，访存不合并） | `cc_honest_reject.py` |
 | `#pragma pack` / `packed` | `packed` 属性待补拒绝 | **拒绝** | 二进制布局语义；tri-tcc 侧改动需重跑固定点链 |
 | 浮点字面量 `0.5`/`1e-3` | 支持 | **未支持**（词法期诚实拒绝；2026-12-05 起消息指明「无浮点后端」；2026-12-06 起补齐 `1.` / `1f` 两个形态，并与语义层拦截共用统一诊断 `TRV-TEMP-FLOAT-GUARD`；门禁 `cc_float_guard.py` 135 项） | C++ 前端浮点透传的前置条件 |
-| 浮点值的算术 / 比较 / 整浮转换（不带字面量） | 支持 | **未支持**（2026-12-06 起语义层响亮拒绝：此前 `double a = 1, b = 2; a / b` 静默按整数算、宿主 0.5 guest 0；同类型载体搬运放行，见 2.3 的 `float`/`double` 行） | 随 TF45 接入解除 |
+| 浮点值的算术 / 比较 / 整浮转换（不带字面量） | 支持 | **未支持**（2026-12-06 起语义层响亮拒绝：此前 `double a = 1, b = 2; a / b` 静默按整数算、宿主 0.5 guest 0；同类型载体搬运放行，见 2.3 的 `float`/`double` 行） | 随 TF40 接入解除 |
 | C11 `_Generic`/`_Alignas`/`_Alignof`/`union`/匿名成员/柔性数组/指定初始化/复合字面量/`typeof` | 支持 | **支持**（2026-12-05；`tests/c11_c23_cc.py`） | `_Alignas` 非 static 局部拒绝 |
 | C23 `auto`/`constexpr`/`[[attribute]]`/`thread_local`/`nullptr`/`bool`/`0b`/`'`/`#elifdef`/`__VA_OPT__`/`__has_include` 族 | 支持 | **支持**（2026-12-05） | 浮点字面量是主线唯一 XFAIL |
 | pp `#error` / 未知指令 / `#include_next` | 报错 | **报错**（2026-12-05；此前**静默忽略**） | `#error` 生效、`#elifdef` 不再落到 `#else` |

@@ -120,7 +120,7 @@ python3 tests/c11_c23_cc.py
 
 | 缺口 | 现状 |
 |---|---|
-| 浮点后端 | **无**：`float`/`double` 的运算是 45-trit **整数**运算（`(double)1/2` 得 0），`sizeof` 为 9。浮点字面量 `1.5`/`1e5`/`.5` 解析期报错并指明原因；语料 `14_c23_keywords.c`（`auto x = 1.5`）即 XFAIL。TF45 浮点在 tri-tcc；trirv_cc 的 P5 `_Complex` 建立在该整数模型上，接浮点后端时须重做 |
+| 浮点后端 | **无**：`float`/`double` 的运算是 45-trit **整数**运算（`(double)1/2` 得 0），`sizeof` 为 9。浮点字面量 `1.5`/`1e5`/`.5` 解析期报错并指明原因；语料 `14_c23_keywords.c`（`auto x = 1.5`）即 XFAIL。TF40 浮点在 tri-tcc；trirv_cc 的 P5 `_Complex` 建立在该整数模型上，接浮点后端时须重做 |
 | `_Atomic` | 拒绝（单线程 VM，无内存序模型；路线 B 非目标） |
 | 位域 | 拒绝（成员是 9-tryte 槽；ADR-43），消息指向 `_BitInt(N)`/int 成员 |
 | 宽/UTF 字符串 `L"…"`/`u"…"`/`U"…"`/`u8"…"`、标识符里的通用字符名 | 拒绝并说明原因（无宽字符运行时） |

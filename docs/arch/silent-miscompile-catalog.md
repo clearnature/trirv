@@ -14,7 +14,7 @@
 | **静默丢条 / 静默清零** | 定长表满、越界或未初始化路径导致某条记录/某语义被悄悄丢弃或归零 | **是** |
 | **响亮拒绝** | 非零退出 + 诊断（`UNSUPPORTED:` / 语法错误）+ 不写产物 | 否（是安全侧；目录见 §4） |
 | **显式回退 / 降级** | 目标子集不支持时整函数回退旧路径，或模式 0 文本降级；有计数/门禁/诊断，不伪装成完成 | 记录边界；单列为「降级」 |
-| **目标模型差异** | 45-trit 整数/本征位运算/TF45/TriRV ABI 与宿主 C 不同，按目标模型正确则不是缺陷 | 否（用目标 oracle 判） |
+| **目标模型差异** | 45-trit 整数/本征位运算/TF40/TriRV ABI 与宿主 C 不同，按目标模型正确则不是缺陷 | 否（用目标 oracle 判） |
 
 判据必须有**可复现证据**：红锁（改前 FAIL / 改后 PASS）、宿主/VM 手算期望、双轨逐字节对拍、ASan/UBSan、
 diffid/L3 或源码审计锚。只看「测试全绿」不等于无静默错编——见 §5 的覆盖边界。
@@ -48,7 +48,7 @@ diffid/L3 或源码审计锚。只看「测试全绿」不等于无静默错编�
 | `DEF-HIR-NEGCASE-01` | HIR 路径负常量字面量丢符号位（17 站点 `HirWord` 转换） | 修 `d7ad8f2`；`hir_dual` 844/0 |
 | `DEF-RELAX-01` / `DEF-TRAMPO-LO-01` | 汇编弛豫定点/压缩跳板低段 ADDI 槽不可重写 | 修 `a96d2db`/`4347419`；`cc_relax_fixpoint.py`、`cc_trampo.py` |
 | `DEF-LEX-ESCAPE-01`（#107） | 词法/字符字面量转义 `\v\f` 等按字母静默解码 | 修 `92937f5`；`cc_declit*` 四列锁 336/0 |
-| `DEF-FPARSE-01` | 浮点十进制→TF45 经宿主 binary64 的舍入/架构错误 | 架构重写（三进制纯整数解析）；`cc_float_parse.py`、`cc_float_guard.py` 等 |
+| `DEF-FPARSE-01` | 浮点十进制→TF40 经宿主 binary64 的舍入/架构错误 | 架构重写（三进制纯整数解析）；`cc_float_parse.py`、`cc_float_guard.py` 等 |
 | `DEF-COND-TYPE-01` / `DEF-FCMP-TYPE-01` / `DEF-F2BOOL-CAST-01` | 条件/比较/真值表达式结果误标 double / 截断转 bool | 各条件/比较/浮点转 bool 锁（`cc_cond_type.py`、`cc_cmp_type.py`、`cc_f2bool.py`） |
 | `DEF-COMPOUND-AGG-01` / `DEF-FNEG-CONTEXT-01` | 聚合体复合赋值误接受；一元负在赋值/二元/return 误拒或错判 | 各契约锁（`cc_compound_agg.py` 19/0、`cc_b4e_contract.py` 43/0） |
 | 窄化族 `DEF-CAST-NARROW-*` | `(char)` 运行期/常量/静态/return 三路给出不同答案 | `cc_float_narrow_threeway.py` 23 项、`cc_float_convert.py`、threeway 对拍 |
@@ -76,7 +76,7 @@ W4.1 探针适配与 W2.4-①c/BASE-A2 锁）与 `diffid` 52/52 + 4/4（ASan/UBS
   研究开关、`TRV_UNRESOLVED=ignore-all`（部分链接）都必须保持显式门禁/计数；正常默认编译不得靠关校验或
   忽略返回码通过。默认 HIR 路径当前有 `hir_default_gate` 13/0 与 `hir_pass_gate_lock` 7/0 钉住。
 - **不被本清单当作 C 语义的差异**：45-trit 字宽（`sizeof(int)` 9 tryte）、本征 `& | ^ << >>` 逐 trit 语义
-  （如 `1<<1=3`、`6^3=0`、`13&7=4`）、TF45 raw、`_Bool`/char 模型、TRVO 链接 ABI、VLA 维度/内存上限；
+  （如 `1<<1=3`、`6^3=0`、`13&7=4`）、TF40 raw、`_Bool`/char 模型、TRVO 链接 ABI、VLA 维度/内存上限；
   对拍必须用目标模型/相应 oracle，不拿宿主二进制结果反推缺陷。
 - **OS/运行时边界**：guest 无 fork/exec/pipe/getdents 等；不在清单的「可执行程序」范围内，属于目标平台约束。
 - **未完成 BASE 子项**：原 A2（unsafe 面 + 只减不增统计锁）、A3（「语料内已测」措辞修正）已于 2026-12-22 落档

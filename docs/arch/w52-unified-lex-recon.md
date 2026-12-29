@@ -13,7 +13,7 @@
 | 预处理器 | 内嵌完整 PP（宏对象/函数/变参/`#`/`##`、`#include`、`#if/#ifdef`、`#line`、`#pragma weak`、`__LINE__`/`__FILE__`；`PP_FILE/PP_LINE/PP_DIR`；输出 `# N` 行标记） | **无预处理器**：`cpp_lex` 无 `#` 分支（`#` 非法字符）；`tricpp` 直接读源→`cpp_lex`；无 include/macro/`#line`（源须是预展开/无指令的 C++ 子集） |
 | 关键字 | 59 个（C11/C23 + GNU 拼写，含 `_Complex` 拒绝关键字、`_BitInt`、`typeof`、`va_list` 等） | 44 个（C++ 子集：class/template/namespace/operator/new/delete/…） |
 | 运算符 | 多字符表 23 项 + 单字符回退，含 `...`/`->`/`<<=` 等；无 `::` | PUNCTS 23 项（含 `::`、`->`、复合赋值/移位）；单字符回退含 `~` 等 |
-| 数/字符/字符串 | 完整整数（0x/0b/八进制、C23 `'` 分隔、U/L 后缀、45-trit 溢出检查）、浮点字面量（十进制→TF45 raw、hex float 守卫拒绝）、字符/字符串解码（`lex_escape`）、宽前缀拒绝、UCN 拒绝 | `NUM` 贪婪吞 `is_id_cont || '.'`（`0x1F`/`1.5` 都成一个 NUM，浮点在 parser 拒绝）；字符字面量算值并检查 0..242；字符串保留引号原文；`bytes>=0x80` 作标识符字符 |
+| 数/字符/字符串 | 完整整数（0x/0b/八进制、C23 `'` 分隔、U/L 后缀、45-trit 溢出检查）、浮点字面量（十进制→TF40 raw、hex float 守卫拒绝）、字符/字符串解码（`lex_escape`）、宽前缀拒绝、UCN 拒绝 | `NUM` 贪婪吞 `is_id_cont || '.'`（`0x1F`/`1.5` 都成一个 NUM，浮点在 parser 拒绝）；字符字面量算值并检查 0..242；字符串保留引号原文；`bytes>=0x80` 作标识符字符 |
 | 转义 | `lex_escape`：`a b f n r t v ? "`、`\x` 全部十六进制位、八进制 ≤3 位、未知转义取自身；字符串/字符共用 | 字符字面量：同集合 + 八进制/`\x`，未知转义/多字符/超 242 报错；字符串仅跳过反斜杠下一字符，保留原文（后续降级由 C 侧解码——双路径需保持 golden） |
 | 诊断入口 | `cx_errorf`（`CX.err_cap=20` 计数上限 + `err_bad` 每行首错抑制/错误恢复）；`float_guard` / `fparse_diag` / `expect` / `parse_primary` 各自打印；preprocessor `PP_FILE:PP_LINE` | `lex_error(line,msg)` → `[LexError] L%d: %s` 后 `exit(2)`；`parse_err(line,msg)`/`P_expect` → `[ParseError] L%d: %s` 后 `exit(2)`；`sema_error(code,msg)` → `[SemaError] %s: %s` 后 `exit(2)`（**无行号**） |
 | 错误恢复 | 多错误恢复（`cc_multi_error` 38 项）；`TRV_CTX` 仅错误上下文调试 | 遇首个 lex/parse/sema 错即硬退出；无错误计数/级联/恢复 |

@@ -19,7 +19,7 @@
   没有独立 Rust 前端、没有进程内 `HirModule` 调用方（`RFC-M4-02` 已把文本消费者接入，见
   [`hir-frontend-interface.md`](hir-frontend-interface.md)）。
 - 校验/发射消费者：`hir_verify`（T1–T12、阶段方言）、`hir_conv_classify`（唯一转换判据）、`hr_emit_*`
-  （0 AST/0 `expr_type_adt`）；运行期目标为 45-trit VM、TF45 浮点、无 GC、`fork/exec` 等 OS 服务不在 guest。
+  （0 AST/0 `expr_type_adt`）；运行期目标为 45-trit VM、TF40 浮点、无 GC、`fork/exec` 等 OS 服务不在 guest。
 - 版图事实：当前主线是 C/C++（`trirv_cc` + `cpp/c`），M4 收尾与 M5 前端合流优先；Rust 只在 M7+ 探索，
   RF-2（M6）只冻结契约，不等于实现。
 

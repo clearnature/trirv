@@ -1,4 +1,4 @@
-# TF45 尾数精确算术修复（2026-12-03）
+# TF40 尾数精确算术修复（2026-12-03）
 
 ## 1. 症状
 
@@ -9,12 +9,12 @@ double d = 2.0;
 (int)(d * 8.0)   /* 旧 VM: 15；正确: 16 */
 ```
 
-同时 `d * 8.0 == 16.0` 为真。矛盾点：比较器用 TF45→double 近似判等，
+同时 `d * 8.0 == 16.0` 为真。矛盾点：比较器用 TF40→double 近似判等，
 而 C 的 `(int)` cast 走 `tf_to_i128_trunc`，按真实 raw 截断。
 
 ## 2. 根因
 
-TF45 的规范表示是：
+TF40 的规范表示是：
 
 ```text
 value = ± M × 3^(E - bias - (mant_trits-1)),  M ∈ [3^(mant-1), 3^mant)
@@ -92,5 +92,5 @@ C cast 向零截断。
 - `float_arith_fuzz.py` 扩到 add/sub/mul/div/sqrt×2/cmp×6，
   3000 组随机 raw 0 mismatch。
 
-至此 TF45 **有限数** add/mul/div/sqrt/cmp 均走整数尾数；仅 `tf_sqrt`
+至此 TF40 **有限数** add/mul/div/sqrt/cmp 均走整数尾数；仅 `tf_sqrt`
 保留一个理论不可达的 `j<0` 防御分支（正规化 M 下 j≥0）。

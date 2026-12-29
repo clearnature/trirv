@@ -22,7 +22,7 @@ C2-b，见 `docs/progress-ledger.json`），堆红线余量以账本现值为准
 - **算术内核层（F1–F7 核心）**：以 T5 的 Python 精确有理数预言机为唯一黄金参考，与
   `float/float.h` 纯整数实现及 `trirv_vm` 执行结果做 100% 逐 trit 对拍；
 - **编译器端到端层（M3.5 解封期）**：公共子集走 `clang` vs `trirv_cc` vs `tri-tcc`
-  三列差分；超出 `tri-tcc` 冻结能力范围的 TF45 扩展用例（127 例实测已确认其拒收
+  三列差分；超出 `tri-tcc` 冻结能力范围的 TF40 扩展用例（127 例实测已确认其拒收
   `float_literal`、`double_carrier_only` 等浮点形态）走**双列对拍**
   （`trirv_cc` vs Python 有理数预言机），并在差异分类规则中单列
   **「ADR-17 tri-tcc 冻结边界」**白名单（附最小复现与根因）。
