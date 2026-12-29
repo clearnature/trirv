@@ -6,9 +6,9 @@
 W = 20                      # 指令字长
 MOD_W = 3 ** 20            # 指令模
 NREG = 32                  # 物理寄存器数（D3 已撤销：4-trit 字段 0..31，对齐 RISC-V x0-x31）
-XLEN = 45                  # 寄存器字长（45 trit = 9 tryte）
-MOD_X = 3 ** XLEN
-HALF_X = (MOD_X - 1) // 2  # 3 补码正数上限
+XLEN = 40                  # 寄存器字长（ADR-01 v2：40 trit = 8 tryte = 64-bit base-243；2026-12-29）
+MOD_X = 3 ** XLEN          # = 12157665459056928801 = 0xa8b8b452291fe821
+HALF_X = (MOD_X - 1) // 2  # 3 补码正数上限 = 6078832729528464400
 
 # ---------------------------------------------------------------------------
 # ISA 设计决策（ternary-isa-design.md §9 D1–D5）——2026-11-18 正式拍板并固化。
@@ -29,7 +29,7 @@ ISA_DECISIONS = {
         "topic": "符号扩展",
         "scheme": "3's-complement + explicit s(u(v))",
         "rejected": "ALU 内部平衡三进制 (-1,0,1)",
-        "reason": "模 3^45 为奇数、3 补码范围对称，无 INT_MIN/-1 溢出；"
+        "reason": "模 3^40 为奇数、3 补码范围对称，无 INT_MIN/-1 溢出（ADR-01 v2：40=8 tryte=64-bit）；"
                   "s(u(v))/sign_extend_imm() 已被 ALU/访存/原子/CSR 四类差分 fuzz 验证，"
                   "改平衡三进制需重写两套 VM 算术核心且无正确性收益。",
     },
@@ -49,17 +49,16 @@ ISA_DECISIONS = {
         "i_imm_trits": 7,
         "u_imm_trits": 13,
         "rejected": "加宽立即数字段",
-        "reason": "大常数已由 LUI+ADDI（编译器 load_imm 用 3×15-trit 分段）覆盖全 45-trit 幅值，"
+        "reason": "大常数已由 LUI+ADDI（编译器 load_imm 分段）覆盖全 40-trit 幅值，"
                   "并经全幅差分 fuzz 验证；加宽字段会重排全部编码格式。",
     },
     "D5": {
         "topic": "数据字长",
-        "xlen": 45,
+        "xlen": 40,
         "applied": "2026-11-18: 维持 45 trit（9 tryte）；曾试改 40 trit 后撤回",
         "rejected": "40 trit（为迎合 LP64 而改；三进制硬件无 64 位概念，该约束不成立）",
         "reason": "LP64 是宿主二进制 ABI 惯例，TriRV 是 3 补码三进制 ISA，硬件位宽本就不是 2 的幂；"
-                  "long=pointer=45 trit 已同宽，无需追求 2 的幂字节宽度。"
-                  "45 trit 方案已由 ALU/访存/原子/CSR 四类全幅差分 fuzz 与全部 e2e 验证。",
+                  "long=pointer=40 trit 已同宽 = 8 tryte = 64-bit base-243（ADR-01 v2，2026-12-29 工艺对齐修订）。",
     },
 }
 
@@ -97,7 +96,7 @@ CSR = {
     "mtime":0xB01, "mtimecmp":0xB02,
     "mepc":0x341, "mcause":0x342, "mtval":0x343, "mip":0x344,
 }
-# mstatus 位布局（二进制控制位，存于 45-trit 字中）
+# mstatus 位布局（二进制控制位，存于 40-trit 字中）
 MSTATUS_MIE  = 1 << 3      # 机器中断使能
 MSTATUS_MPIE = 1 << 4      # 中断前的 MIE
 MSTATUS_MPP_SHIFT = 11     # 中断前特权级 (bits 11-12)
@@ -125,7 +124,7 @@ INST = {
     # I-type: LOAD
     "LB":(2,0,0,"I"), "LH":(2,1,0,"I"), "LW":(2,2,0,"I"),
     "LBU":(2,3,0,"I"), "LHU":(2,4,0,"I"),
-    "LW4":(2,5,0,"I"),   # 4-tryte = 20-trit 装载（__tint2 档）：半阈值 (3^20-1)/2 符号扩展到 45-trit
+    "LW4":(2,5,0,"I"),   # 4-tryte = 20-trit 装载（__tint2 档）：半阈值 (3^20-1)/2 符号扩展到 40-trit
     # S-type: STORE
     "SB":(3,0,0,"S"), "SH":(3,1,0,"S"), "SW":(3,2,0,"S"),
     "SW4":(3,3,0,"S"),   # 4-tryte 存储（__tint2 档）：低 20-trit 截断（mod 3^20）
@@ -141,7 +140,7 @@ INST = {
     # T-LOGIC (R-type)
     "TMIN":(11,0,0,"R"), "TMAX":(11,0,1,"R"), "TNOT":(11,0,2,"R"),
     "TAND":(11,1,0,"R"), "TOR":(11,1,1,"R"), "TNEG":(11,1,2,"R"),
-    # TSEXT: 单操作数（rs1），funct=2；把 rs1 低 5 trit(1 tryte) 按 3 补码符号扩展到 45 trit
+    # TSEXT: 单操作数（rs1），funct=2；把 rs1 低 5 trit(1 tryte) 按 3 补码符号扩展到 40 trit
     "TSEXT":(11,2,0,"R"),
     "TPACK":(12,0,0,"R"), "TUNPACK":(12,0,1,"R"),
     # T-LIT（opcode 22，§6.1）：Post 文字运算 literal x^a，逐 trit 循环
@@ -206,7 +205,7 @@ def from_signed_word(sv):
     return sv % MOD_X
 
 def sign_extend_imm(imm, ntrits=7):
-    """n-trit 立即数符号扩展到 45-trit 字（3 补码）。"""
+    """n-trit 立即数符号扩展到 40-trit 字（3 补码）。"""
     mod = 3 ** ntrits
     half = (mod - 1) // 2
     sv = imm if imm <= half else imm - mod

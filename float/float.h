@@ -1,6 +1,6 @@
 /* float.h —— TF 三进制浮点的 C 实现（P2）。
  * 与 float.py 逐位对齐；Python 版作差分 oracle。
- * freg 存 TF45 的 45-trit raw（分离表示 (sign,mant,exp3) 的无损打包）。
+ * freg 存 TF40 的 40-trit raw（分离表示 (sign,mant,exp3) 的无损打包）。
  * 穿透模型：mant 走宿主 FPU（恒在 [1,3)），exp3 走整数 ALU。
  *
  * 作为头文件被 vm.c #include（单翻译单元，无链接烦恼）。
@@ -10,14 +10,14 @@
 #include <math.h>
 #include <stdint.h>
 
-/* ---- TF45 常量：1 符号 + 10 阶码 + 34 尾数 = 45 trit ---- */
-#define TF45_EXP_TRITS 10
-#define TF45_MANT_TRITS 34
-#define TF45_BIAS 29524                 /* (3^10-1)/2 */
-#define TF45_MAX_EXP 59048              /* 3^10 - 1 */
-#define TF45_P_MANT 16677181699666569ULL /* 3^34 */
-#define TF45_P_NORM 5559060566555523ULL  /* 3^33 */
-#define TF45_P_SIGN 0                    /* 3^44 > 2^64，运行时用 POW3[44] */
+/* ---- TF40 常量：1 符号 + 10 阶码 + 29 尾数 = 40 trit（ADR-01 v2） ---- */
+#define TF40_EXP_TRITS 10
+#define TF40_MANT_TRITS 29
+#define TF40_BIAS 29524                 /* (3^10-1)/2 */
+#define TF40_MAX_EXP 59048              /* 3^10 - 1 */
+#define TF40_P_MANT 68630377364883ULL /* 3^29 */
+#define TF40_P_NORM 22876792454961ULL  /* 3^28 */
+#define TF40_P_SIGN 0                    /* 3^44 > 2^64，运行时用 POW3[44] */
 
 /* 说明：3^34=16677181699666569 < 2^64(1.8e19)，可用 uint64。
  * 3^44≈2.8e20 > 2^64，符号权重用 __uint128_t POW3[44]（由 vm.c 传入）。
@@ -26,7 +26,7 @@
 typedef struct {
     __uint128_t P_MANT, P_NORM, P_SIGN;  /* 3^mant, 3^(mant-1), 3^(exp+mant) */
     __uint128_t ZERO_POS, ZERO_NEG, INF_POS, INF_NEG, QNAN;
-    long bias, max_exp;                   /* P3：档位参数化，替代硬编码 TF45_* 宏 */
+    long bias, max_exp;                   /* P3：档位参数化，替代硬编码 TF40_* 宏 */
     int mant_trits;
 } TFFmt;
 
@@ -34,18 +34,18 @@ static inline void tf45_init(TFFmt *f, const __uint128_t *POW3) {
     f->P_MANT = POW3[34];
     f->P_NORM = POW3[33];
     f->P_SIGN = POW3[44];
-    f->bias = TF45_BIAS;
-    f->max_exp = TF45_MAX_EXP;
-    f->mant_trits = TF45_MANT_TRITS;
+    f->bias = TF40_BIAS;
+    f->max_exp = TF40_MAX_EXP;
+    f->mant_trits = TF40_MANT_TRITS;
     f->ZERO_POS = 0;
     f->ZERO_NEG = f->P_SIGN;
-    f->INF_POS = (__uint128_t)TF45_MAX_EXP * f->P_MANT;
+    f->INF_POS = (__uint128_t)TF40_MAX_EXP * f->P_MANT;
     f->INF_NEG = f->P_SIGN + f->INF_POS;
     f->QNAN = f->INF_POS + 1;
 }
 
 /* P3：TF20 档位 = 1 符号 + 5 阶码 + 14 尾数 = 20 trit（wasm f32 对应）。
- * 与 TF45 共用同一套 tf_* 函数，仅格式常量不同——这是档位参数化的意义。 */
+ * 与 TF40 共用同一套 tf_* 函数，仅格式常量不同——这是档位参数化的意义。 */
 #define TF20_EXP_TRITS 5
 #define TF20_MANT_TRITS 14
 #define TF20_BIAS 121                    /* (3^5-1)/2 */
@@ -196,7 +196,7 @@ static inline __uint128_t tf_compose(const TFFmt *f, int sign, double mant, long
     return raw;
 }
 
-/* 整数（45-trit 有符号值）→ TF45 raw，全程整数精确，不经 double 往返。
+/* 整数（45-trit 有符号值）→ TF40 raw，全程整数精确，不经 double 往返。
  * 与 tri_tf45_raw 的十进制口径一致；用于 FCVT.F。 */
 static inline __uint128_t tf_from_i128(const TFFmt *f, __int128 a) {
     int sign = a < 0;
@@ -466,7 +466,7 @@ static inline int tf_cmp(const TFFmt *f, __uint128_t a, __uint128_t b, int op,
     if (va.kind != vb.kind || va.kind != TF_NUM) {
         /* 全序键（对齐 float.py f_cmp）：zero=0、num=±2、inf=±3。
            坑实录：曾把 TF_NUM 也映射成 0——与 TF_ZERO 撞键 → 1e300 == 0
-           判等（TF45 扩域探针 d>0 暴露；PyVM 参考实现一直正确）。 */
+           判等（TF40 扩域探针 d>0 暴露；PyVM 参考实现一直正确）。 */
         int ka = va.kind == TF_ZERO ? 0
                : (va.kind == TF_INF ? (va.sign > 0 ? 3 : -3)
                                     : (va.sign > 0 ? 2 : -2));

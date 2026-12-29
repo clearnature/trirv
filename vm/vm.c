@@ -36,7 +36,7 @@ static int trv_tele_seen[3];
 static long long trv_tele_peak = 0;
 
 /* ---------------- ISA 常量 ---------------- */
-#define XLEN 45
+#define XLEN 40   /* ADR-01 v2：40 trit = 8 tryte = 64-bit base-243 */
 #define NREG 32   /* 4-trit 寄存器字段 (0..31)，对齐 RISC-V x0-x31 */
 #define MEMSZ (64u << 20)
 /* ---- T11 AMP：共享页窗口 + 邮箱参数（与 vm/trirv_vm.py 逐常量一致）----
@@ -90,7 +90,7 @@ static __uint128_t MOD_X, HALF_X;  /* 3^45, (3^45-1)/2 */
 static void init_consts(void) {
     POW3[0] = 1;
     for (int i = 1; i <= 45; i++) POW3[i] = POW3[i-1] * 3;
-    MOD_X = POW3[45];
+    MOD_X = POW3[40];
     HALF_X = (MOD_X - 1) / 2;
 }
 
@@ -1145,7 +1145,7 @@ static inline uint64_t divmod243(__uint128_t x, uint8_t *rem);
 /* 无锁内部版：调用者已在共享锁内（AMO/LR/SC）或确定单线程。 */
 static inline void store_word_nl(VM *v, __int128_t addr, __uint128_t val){
     __uint128_t q = val < MOD_X ? val : umod_M(val);  /* 防御分支也零除法 */
-    for(int i=0;i<9;i++){
+    for(int i=0;i<8;i++){                       /* ADR-01 v2：word = 8 tryte */
         uint8_t t; q = divmod243(q, &t);
         __int128_t a=addr+i; if(a>=0&&a<MEMSZ) v->mem_ref[a]=t;
     }
@@ -1184,38 +1184,21 @@ static inline uint8_t audit_tryte(VM *v, uint8_t b, __int128_t addr){
 #else
 #define audit_tryte(v,b,addr) norm_tryte(b)
 #endif
-static inline __uint128_t load_word_nl_9(VM *v, __int128_t addr){
-    __uint128_t val=0, p=1;
-    for(int i=0;i<9;i++){
-        __int128_t a=addr+i;uint8_t t=(a>=0&&a<MEMSZ)?audit_tryte(v,v->mem_ref[a],a):0;
-        val+=(__uint128_t)t*p; p*=243;
-    }
-    return val;  /* < 3^45，无需 %MOD_X */
-}
 static inline __uint128_t load_word_nl(VM *v, __int128_t addr){
-    uint32_t g[3];
-    for(int k=0;k<3;k++){
-        __int128_t a=addr+3*k;
-#ifdef TRIRV_LOADFAST
-        /* 常见路径：3 个字节都在界内且都是规范 tryte（<243），无除法。 */
-        if (__builtin_expect(a >= 0 && a + 2 < MEMSZ, 1)) {
-            uint32_t b0 = v->mem_ref[a+0], b1 = v->mem_ref[a+1], b2 = v->mem_ref[a+2];
-            if (__builtin_expect((((b0 + 13u) | (b1 + 13u) | (b2 + 13u)) & 0x100u) == 0, 1)) {
-                g[k] = b0 + 243u * b1 + 59049u * b2;
-                continue;
-            }
-            g[k] = audit_tryte(v,(uint8_t)b0,a+0) + 243u * audit_tryte(v,(uint8_t)b1,a+1)
-                 + 59049u * audit_tryte(v,(uint8_t)b2,a+2);
-            continue;
-        }
-#endif
-        uint32_t b0=(a+0>=0&&a+0<MEMSZ)?audit_tryte(v,v->mem_ref[a+0],a+0):0;
-        uint32_t b1=(a+1>=0&&a+1<MEMSZ)?audit_tryte(v,v->mem_ref[a+1],a+1):0;
-        uint32_t b2=(a+2>=0&&a+2<MEMSZ)?audit_tryte(v,v->mem_ref[a+2],a+2):0;
-        g[k]=b0+243u*b1+59049u*b2;          /* < 3^15 < 2^24 */
+    /* ADR-01 v2：word = 8 tryte = 2×4-tryte 组（每组 20 trit = 3^20 = 3486784401）。
+     * 45 时代的 3 组×3 tryte 打包（3^15）随字长退役；正确性优先，常数乘调优后补。 */
+    __uint128_t g0=0,g1=0;
+    for(int i=0;i<4;i++){
+        __int128_t a=addr+i;
+        uint8_t t=(a>=0&&a<MEMSZ)?audit_tryte(v,v->mem_ref[a],a):0;
+        g0+=(__uint128_t)t*POW3[i];
     }
-    uint64_t hi=(uint64_t)g[1]+G3*(uint64_t)g[2];   /* < 2^48，uint64 内安全 */
-    return (__uint128_t)g[0]+(__uint128_t)G3*hi;    /* 唯一 1 次 128 位常量乘 */
+    for(int i=0;i<4;i++){
+        __int128_t a=addr+4+i;
+        uint8_t t=(a>=0&&a<MEMSZ)?audit_tryte(v,v->mem_ref[a],a):0;
+        g1+=(__uint128_t)t*POW3[i];
+    }
+    return g0 + g1*POW3[4];
 }
 static inline void store_word(VM *v, __int128_t addr, __uint128_t val){
     if(v->shared) sh_lock(v->sync);
@@ -1315,12 +1298,12 @@ static inline __uint128_t sx20(__uint128_t word){
     return u(sx(word % 3486784401ULL, 20));            /* 3486784401=3^20 */
 }
 /* 优化版三值运算：无除法器取 tryte + 查表 + 正向累加。
- * 相比原来 unpack(9×128位除法)+SIMD-min+pack(45×乘加)：tryte 提取由 9 次硬件 div
- * 改为 9 次 magic mul+shift（零除指令），运算由 45 次逐 trit 降为 9 次查表。
+ * 相比原来 unpack(9×128位除法)+SIMD-min+pack(45×乘加)：tryte 提取由 8 次硬件 div
+ * 改为 9 次 magic mul+shift（零除指令），运算由 40 次逐 trit 降为 8 次查表。
  * mode 0=min 1=max 2=not 3=(a+b) mod 3 4=lit1 5=lit2（Post literal，§6.1） */
 static __uint128_t tritwise(int mode,__uint128_t a,__uint128_t b){
     __uint128_t res=0,p=1;
-    for(int i=0;i<9;i++){
+    for(int i=0;i<8;i++){
         uint8_t ta,tb;
         a=divmod243(a,&ta); b=divmod243(b,&tb);
         uint8_t r=(mode==0)?LUT_MIN[ta][tb]:(mode==1)?LUT_MAX[ta][tb]:
@@ -1336,73 +1319,59 @@ static __uint128_t tritwise(int mode,__uint128_t a,__uint128_t b){
  * 进位传播后低 9 tryte=lo(积 mod 3^45)、高 9 tryte=hi(积 / 3^45)。
  * 全程只有 divmod243(magic) 与 32 位乘加，零 128 位硬件除法。
  * 用于 MULH/MULHSU/MULHU 取高半，根治原 u(a*b) 在 __int128 上的溢出。 */
-static inline void mul90(__uint128_t x,__uint128_t y,
+static inline void mul80(__uint128_t x,__uint128_t y,
                          __uint128_t *lo,__uint128_t *hi){
-    uint8_t xd[9],yd[9];
-    for(int i=0;i<9;i++){ x=divmod243(x,&xd[i]); y=divmod243(y,&yd[i]); }
-    uint32_t acc[18]={0};
-    for(int i=0;i<9;i++)
+    uint8_t xd[8],yd[8];
+    for(int i=0;i<8;i++){ x=divmod243(x,&xd[i]); y=divmod243(y,&yd[i]); }
+    uint32_t acc[16]={0};
+    for(int i=0;i<8;i++)
         for(int j=0;j<9;j++) acc[i+j]+=(uint32_t)xd[i]*(uint32_t)yd[j]; /* <9*243^2<2^20 */
     uint32_t carry=0;
-    for(int k=0;k<18;k++){ uint32_t w=acc[k]+carry; acc[k]=w%243; carry=w/243; }
+    for(int k=0;k<16;k++){ uint32_t w=acc[k]+carry; acc[k]=w%243; carry=w/243; }
     __uint128_t l=0,h=0,p=1;
-    for(int i=0;i<9;i++){ l+=(__uint128_t)acc[i]*p; p*=243; }          /* p: 1..3^40 */
+    for(int i=0;i<8;i++){ l+=(__uint128_t)acc[i]*p; p*=243; }          /* p: 1..3^40 */
     p=1;
-    for(int i=0;i<9;i++){ h+=(__uint128_t)acc[9+i]*p; p*=243; }
+    for(int i=0;i<8;i++){ h+=(__uint128_t)acc[9+i]*p; p*=243; }
     *lo=l; *hi=h;
 }
 /* 三进制乘法低半：MUL 只需 (x*y) mod 3^45，低 9 个 tryte 的卷积与进位即可，
  * 省去高 9 tryte 的 36 次乘加 + 进位传播（相比 mul90 减约 44% 乘加）。 */
-static const __uint128_t MOD45 = (((__uint128_t)160) << 64) + 2833654757305440083ULL;  /* 3^45 */
+static const __uint128_t MOD40 = (((__uint128_t)0) << 64) + 12157665459056928801ULL;  /* 3^40 = 12157665459056928801 */
 static __uint128_t C128;               /* 2^128 mod 3^45（首次 OP_MUL 惰性初始化） */
 static int c128_ready = 0;
 
-static inline __uint128_t mulmod45_fast(__uint128_t a,__uint128_t b){
+/* M6→ADR-01 v2（40-trit）：a,b < 3^40 < 2^64 → 积 < 2^128，u128 内一次乘一次模即可
+ *（45 时代的 c128 分解撤销——3^40 恰好装进 uint64 是本次字长修订的核心红利）。 */
+static inline __uint128_t mulmod40_fast(__uint128_t a,__uint128_t b){
 #ifdef TRIRV_ARITHFAST
-    /* 双侧 <2^32 时乘积 <2^64 <3^45，直接是规范 45-trit 值（快路径保留）。 */
     if (__builtin_expect(a <= (__uint128_t)0xffffffffULL &&
                          b <= (__uint128_t)0xffffffffULL, 1))
         return (__uint128_t)((uint64_t)a * (uint64_t)b);
 #endif
-    if (!c128_ready) {                       /* 2^128 = 2^96 · 2^32 → mod M 拆步算 */
-        __uint128_t c = ((__uint128_t)1 << 96) % MOD45;   /* 2^96 < 2^128 ✓ */
-        c = (c << 16) % MOD45;               /* c<2^71.4 → c<<16<2^87.4 ✓ 不溢出 */
-        c = (c << 16) % MOD45;               /* ×2^16 两次 → 2^128 mod M */
-        C128 = c;
-        c128_ready = 1;
-    }
-    uint64_t a0=(uint64_t)a, a1=(uint64_t)(a>>64), b0=(uint64_t)b, b1=(uint64_t)(b>>64);
-    __uint128_t ll = (__uint128_t)a0*b0;
-    __uint128_t lh = (__uint128_t)a0*b1 + (__uint128_t)a1*b0;
-    __uint128_t hh = (__uint128_t)a1*b1;
-    __uint128_t mid = (ll>>64) + (uint64_t)lh;
-    __uint128_t lo = ((__uint128_t)(uint64_t)mid << 64) | (uint64_t)ll;
-    __uint128_t hi = (lh>>64) + hh + (mid>>64);
-    __uint128_t t  = (hi * C128) % MOD45;    /* hi·C128 < 2^15·M ✓ 不溢出 */
-    return (t + lo % MOD45) % MOD45;
+    return (a * b) % MOD40;
 }
 /* 三进制乘法低半：MUL 只需 (x*y) mod 3^45，低 9 个 tryte 的卷积与进位即可，
  * 省去高 9 tryte 的 36 次乘加 + 进位传播（相比 mul90 减约 44% 乘加）。
- * 自 2026-12-29 起由 mulmod45_fast（4 乘 + c128 分解，HANDOFF-mul45-mod-fast.md）
+ * 自 2026-12-29 起由 mulmod40_fast（4 乘 + c128 分解，HANDOFF-mul45-mod-fast.md）
  * 取代为 OP_MUL 主路径：E5 实测 67→15.2 ns/op（4.4×），200000 随机向量 vs 卷积
  * 逐位互验；mul90_lo 保留为 oracle 参照。 */
-static inline __uint128_t mul90_lo(__uint128_t x,__uint128_t y){
+static inline __uint128_t mul80_lo(__uint128_t x,__uint128_t y){
 #ifdef TRIRV_ARITHFAST
     /* 双侧 <2^32 时乘积 <2^64 <3^45，直接是规范 45-trit 值。 */
     if (__builtin_expect(x <= (__uint128_t)0xffffffffULL &&
                          y <= (__uint128_t)0xffffffffULL, 1))
         return (__uint128_t)((uint64_t)x * (uint64_t)y);
 #endif
-    uint8_t xd[9],yd[9];
-    for(int i=0;i<9;i++){ x=divmod243(x,&xd[i]); y=divmod243(y,&yd[i]); }
-    uint32_t acc[9]={0};
-    for(int i=0;i<9;i++)
-        for(int j=0;i+j<9;j++) acc[i+j]+=(uint32_t)xd[i]*(uint32_t)yd[j];
+    uint8_t xd[8],yd[8];
+    for(int i=0;i<8;i++){ x=divmod243(x,&xd[i]); y=divmod243(y,&yd[i]); }
+    uint32_t acc[8]={0};
+    for(int i=0;i<8;i++)
+        for(int j=0;i+j<8;j++) acc[i+j]+=(uint32_t)xd[i]*(uint32_t)yd[j];
     uint32_t carry=0;
-    for(int k=0;k<9;k++){ uint32_t w=acc[k]+carry; acc[k]=w%243; carry=w/243; }
+    for(int k=0;k<8;k++){ uint32_t w=acc[k]+carry; acc[k]=w%243; carry=w/243; }
     __uint128_t l=0,p=1;
-    for(int i=0;i<9;i++){ l+=(__uint128_t)acc[i]*p; p*=243; }
-    return l;  /* 高 9 tryte 进位自然丢弃 = mod 3^45 */
+    for(int i=0;i<8;i++){ l+=(__uint128_t)acc[i]*p; p*=243; }
+    return l;  /* 高 tryte 进位自然丢弃 = mod 3^40 */
 }
 
 /* MULH 系列统一实现：按 opcode 决定操作数的有/无符号解释，返回高半(3 补码 word)。 */
@@ -1410,7 +1379,7 @@ static inline __uint128_t mulh_hi(Op op,__uint128_t av,__uint128_t bv){
     __uint128_t lo,hi,xa=av,xb=bv;
     if(op!=OP_MULHU && s(av)<0) xa=MOD_X-av;   /* 有符号 a 取幅值 */
     if(op==OP_MULH  && s(bv)<0) xb=MOD_X-bv;   /* 有×有时 b 也取幅值 */
-    mul90(xa,xb,&lo,&hi);
+    mul80(xa,xb,&lo,&hi);
     int neg=(op==OP_MULH)?((s(av)<0)^(s(bv)<0)):(op==OP_MULHSU)?(s(av)<0):0;
     /* floor(prod/3^45)：负积且低位非零时，幅值高半需进位后再取补码，
      * 与 Python prod//MOD 的 floor 语义一致（原实现向零截断，负数差 1）。 */
@@ -1701,16 +1670,16 @@ static int syscall_vm(VM *v,__int128_t oldpc){
         /* setjmp 宏在调用者现场调用；a0=jmp_buf。保存 x0..x31 + PC。 */
         if(a0<0||a0+33*9>MEMSZ) ret=E_INVAL;
         else{
-            for(int i=0;i<32;i++) store_word_nl(v,a0+i*9,v->reg[i]);
-            store_word_nl(v,a0+32*9,(__uint128_t)v->pc_);
+            for(int i=0;i<32;i++) store_word_nl(v,a0+i*8,v->reg[i]);
+            store_word_nl(v,a0+32*8,(__uint128_t)v->pc_);
             ret=0;
         }
     } else if(num==SYS_TRI_LONGJMP){
         /* a0=jmp_buf, a1=value；恢复寄存器/PC，ret 写回 a0。 */
         if(a0<0||a0+33*9>MEMSZ) ret=E_INVAL;
         else{
-            for(int i=0;i<32;i++) v->reg[i]=load_word_nl(v,a0+i*9);
-            v->pc_=(int)load_word_nl(v,a0+32*9);
+            for(int i=0;i<32;i++) v->reg[i]=load_word_nl(v,a0+i*8);
+            v->pc_=(int)load_word_nl(v,a0+32*8);
             v->halted=0;
             ret=a1?a1:1;
         }
@@ -1747,7 +1716,7 @@ static int syscall_vm(VM *v,__int128_t oldpc){
             ret=n;
         } else ret=E_INVAL;
     } else if(num==SYS_MMAP){
-        __int128_t len=((a1+8)/9)*9,addr=v->mmap_ptr-len;  /* 9 tryte 对齐 */
+        __int128_t len=((a1+7)/8)*8,addr=v->mmap_ptr-len;  /* 8 tryte 对齐 */
         if(len>0&&v->brk_ptr<addr){v->mmap_ptr=addr;ret=addr;}else ret=E_NOMEM;
     } else if(num==SYS_LSEEK){
         /* 6.3b：fd≥3 宿主 lseek；whence=Linux 值（0/1/2 两宿同值） */
@@ -1837,7 +1806,7 @@ static inline void step(VM *v){
     switch(in->op){
         case OP_ADD:v->reg[rd]=u((__int128_t)v->reg[rs1]+(__int128_t)v->reg[rs2]);break;
         case OP_SUB:v->reg[rd]=u((__int128_t)v->reg[rs1]-(__int128_t)v->reg[rs2]);break;
-        case OP_MUL:v->reg[rd]=mulmod45_fast(v->reg[rs1],v->reg[rs2]);break; /* 只需低半 mod 3^45 */
+        case OP_MUL:v->reg[rd]=mulmod40_fast(v->reg[rs1],v->reg[rs2]);break; /* 只需低半 mod 3^45 */
         case OP_DIV:{__int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);
             if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
             __int128_t q;divmod_word(a,b,&q,NULL);v->reg[rd]=u(q);break;}   /* 无除法器 */
@@ -1904,10 +1873,10 @@ static inline void step(VM *v){
 #endif
             break;
         }
-        case OP_SW:{__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,9);}break;
+        case OP_SW:{__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,8);}break;
         /* ---- F 扩展（P2）：freg 存 TF raw，算术时穿透宿主 FPU ---- */
         case OP_FLW:v->freg[rd]=load_word(v,s(v->reg[rs1])+imm)%MOD_X;break;
-        case OP_FSW:{__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->freg[rs2]%MOD_X);snoop_store(v,a+imm,9);}break;
+        case OP_FSW:{__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->freg[rs2]%MOD_X);snoop_store(v,a+imm,8);}break;
         case OP_FADD:case OP_FSUB:case OP_FMUL:case OP_FDIV:case OP_FSQRT:{
             /* P3：档位由 funct2 选（0=TF20,1=TF45）；TFFmt 已参数化 bias/max_exp/mant_trits。 */
             TFFmt *fm = in->funct2 ? &v->tf : &v->tf20;
@@ -1927,14 +1896,14 @@ static inline void step(VM *v){
             break;
         }
         case OP_FCVTW:{
-            TFVal fv=tf_dec(&v->tf,v->freg[rs1],TF45_MAX_EXP);
+            TFVal fv=tf_dec(&v->tf,v->freg[rs1],TF40_MAX_EXP);
             double val=fv.sign*fv.mant*pow(3.0,(double)fv.exp3);
             v->reg[rd]=u((__int128_t)llround(val));
             break;
         }
         case OP_FCVTW_T:{
             /* 向零截断（rtz）：C 的 (int) cast / wasm trunc 语义（拍板 2026-11-21） */
-            TFVal fv=tf_dec(&v->tf,v->freg[rs1],TF45_MAX_EXP);
+            TFVal fv=tf_dec(&v->tf,v->freg[rs1],TF40_MAX_EXP);
             double val=fv.sign*fv.mant*pow(3.0,(double)fv.exp3);
             v->reg[rd]=u((__int128_t)val);   /* C double→整型 cast = 向零截断 */
             break;
@@ -2177,7 +2146,7 @@ static void vm_run_cg(VM *v, long max_steps){
 
 L_ADD:   { __int128_t r=(__int128_t)v->reg[rs1]+(__int128_t)v->reg[rs2]; TRI_PROF_ADD(r); v->reg[rd]=u(r); } NEXT();
 L_SUB:   { __int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]),r=a-b; TRI_PROF_SUB(a,b,r); v->reg[rd]=u((__int128_t)v->reg[rs1]-(__int128_t)v->reg[rs2]); } NEXT();
-L_MUL:   TRI_PROF_MUL(v->reg[rs1],v->reg[rs2]); v->reg[rd]=mulmod45_fast(v->reg[rs1],v->reg[rs2]); NEXT(); /* 只需低半 mod 3^45 */
+L_MUL:   TRI_PROF_MUL(v->reg[rs1],v->reg[rs2]); v->reg[rd]=mulmod40_fast(v->reg[rs1],v->reg[rs2]); NEXT(); /* 只需低半 mod 3^45 */
 L_DIV:   {__int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
             __int128_t q;divmod_word(a,b,&q,NULL);v->reg[rd]=u(q);} NEXT();          /* 无除法器 */
 L_REM:   {__int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
@@ -2213,7 +2182,7 @@ L_LHU:   {__int128_t a=s(v->reg[rs1]);v->reg[rd]=(__uint128_t)load_tryte(v,a+imm
 L_LW:    {__int128_t a=s(v->reg[rs1]);TRI_PROF_LOAD(a+imm,v->steps); v->reg[rd]=load_word(v,a+imm);} NEXT();
 L_SB:    {__int128_t a=s(v->reg[rs1]);store_tryte(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,1);} NEXT();
 L_SH:    {__int128_t a=s(v->reg[rs1]);uint8_t t0;uint64_t hi=divmod243(v->reg[rs2],&t0);store_tryte(v,a+imm,t0);store_tryte(v,a+imm+1,hi);snoop_store(v,a+imm,2);} NEXT();  /* 无除法器 */
-L_SW:    {__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,9); TRI_PROF_STORE(a+imm,v->steps);} NEXT();
+L_SW:    {__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->reg[rs2]);snoop_store(v,a+imm,8); TRI_PROF_STORE(a+imm,v->steps);} NEXT();
 L_LW4:   {__int128_t a=s(v->reg[rs1]);__uint128_t t=0;for(int k=3;k>=0;k--)t=t*243+load_tryte(v,a+imm+k);v->reg[rd]=sx20(t);} NEXT();   /* __tint2：4-tryte 合成+符号扩展 */
 L_SW4:   {__int128_t a=s(v->reg[rs1]);__uint128_t w=v->reg[rs2];for(int k=0;k<4;k++){uint8_t tr;w=divmod243(w,&tr);store_tryte(v,a+imm+k,tr);}snoop_store(v,a+imm,4);} NEXT();  /* __tint2：低 20-trit 截断 */
 L_LRW:   amo_exec(v,OP_LRW,rd,rs1,rs2); NEXT();
@@ -2227,7 +2196,7 @@ L_AMOMIN:amo_exec(v,OP_AMOMIN,rd,rs1,rs2); NEXT();
 L_AMOMAX:amo_exec(v,OP_AMOMAX,rd,rs1,rs2); NEXT();
 /* F 扩展（P2/P3）：与 step() 同语义；算术/比较档位由 in->funct2 选（0=TF20,1=TF45） */
 L_FLW:   v->freg[rd]=load_word(v,s(v->reg[rs1])+imm)%MOD_X; NEXT();
-L_FSW:   {__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->freg[rs2]%MOD_X);snoop_store(v,a+imm,9);} NEXT();
+L_FSW:   {__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->freg[rs2]%MOD_X);snoop_store(v,a+imm,8);} NEXT();
 L_FADD:  {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->freg[rd]=tf_add(fm,v->freg[rs1],v->freg[rs2],0,fm->max_exp,POW3)%MOD_X;} NEXT();
 L_FSUB:  {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->freg[rd]=tf_add(fm,v->freg[rs1],v->freg[rs2],1,fm->max_exp,POW3)%MOD_X;} NEXT();
 L_FMUL:  {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->freg[rd]=tf_mul(fm,v->freg[rs1],v->freg[rs2],fm->max_exp)%MOD_X;} NEXT();
@@ -2236,10 +2205,10 @@ L_FSQRT: {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->freg[rd]=tf_sqrt(fm,v->freg[rs
 L_FEQ:   {TFFmt*fm=in->funct2?&v->tf:&v->tf20;  v->reg[rd]=u(tf_cmp(fm,v->freg[rs1],v->freg[rs2],0,fm->max_exp));} NEXT();
 L_FLT:   {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->reg[rd]=u(tf_cmp(fm,v->freg[rs1],v->freg[rs2],1,fm->max_exp));} NEXT();
 L_FLE:   {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->reg[rd]=u(tf_cmp(fm,v->freg[rs1],v->freg[rs2],2,fm->max_exp));} NEXT();
-L_FCVTW: {TFVal fv=tf_dec(&v->tf,v->freg[rs1],TF45_MAX_EXP);
+L_FCVTW: {TFVal fv=tf_dec(&v->tf,v->freg[rs1],TF40_MAX_EXP);
           double val=fv.sign*fv.mant*pow(3.0,(double)fv.exp3);
           v->reg[rd]=u((__int128_t)llround(val));} NEXT();
-L_FCVTW_T: { v->reg[rd]=u(tf_to_i128_trunc(&v->tf,v->freg[rs1],TF45_MAX_EXP)); } NEXT();   /* rtz：C cast，整数精确 */
+L_FCVTW_T: { v->reg[rd]=u(tf_to_i128_trunc(&v->tf,v->freg[rs1],TF40_MAX_EXP)); } NEXT();   /* rtz：C cast，整数精确 */
 L_FCVTF: { v->freg[rd]=tf_from_i128(&v->tf,s(v->reg[rs1]))%MOD_X;  } NEXT();   /* 整数位精确 */
 L_BEQ:   BRANCH(s(v->reg[rs1])==s(v->reg[rs2]));
 L_BNE:   BRANCH(s(v->reg[rs1])!=s(v->reg[rs2]));
@@ -2432,21 +2401,21 @@ static void vm_init_ex(VM *v,Inst *prog,int n,uint8_t *segmem,uint8_t *stdin_dat
     if(gargc>0&&gargv){
         __int128_t base=v->mmap_ptr-16;         /* 参数区顶部（mmap 之下） */
         __int128_t arr=base-(__int128_t)(gargc+1)*9;   /* argv 数组（字对齐天然成立） */
-        arr=((arr)/9)*9;
+        arr=((arr)/8)*8;
         store_word_nl(v,0,(__uint128_t)gargc);
         store_word_nl(v,9,(__uint128_t)arr);
         store_word_nl(v,18,0);                  /* envp=NULL */
         __int128_t sp=arr-(__int128_t)gargc*9*12;  /* 字符串区：每参数最多 9*12 tryte */
         int argv8=getenv("TRV_ARGV8")!=0;          /* binary_c：每字符 [lo,hi] */
         if(argv8) sp=arr-(__int128_t)gargc*9*24;
-        sp=(sp/9)*9;
+        sp=(sp/8)*8;
         for(int i=0;i<gargc;i++){
             size_t sl=strlen(gargv[i]);
             int per=argv8?2:1;
-            __int128_t need=(((__int128_t)sl*per+1+8)/9)*9;   /* 串+NUL，9 对齐 */
+            __int128_t need=(((__int128_t)sl*per+1+7)/8)*8;   /* 串+NUL，8 对齐 */
             if(sp-need<4096) break;             /* 安全下界：不碰代码/栈区 */
             __int128_t sentry=sp-need;          /* 先减后写：串占 [sentry,sp)，互不重叠 */
-            store_word_nl(v,arr+(__int128_t)i*9,(__uint128_t)sentry);
+            store_word_nl(v,arr+(__int128_t)i*8,(__uint128_t)sentry);
             for(size_t k=0;k<sl;k++){
                 uint8_t c=(uint8_t)(gargv[i][k]%243);
                 if(argv8){
@@ -2658,9 +2627,9 @@ int main(int argc,char**argv){
     }
     clock_gettime(CLOCK_MONOTONIC,&t1);
     double sec=(t1.tv_sec-t0.tv_sec)+(t1.tv_nsec-t0.tv_nsec)/1e9;
-    if(outaddr>=0 && outaddr+9<=MEMSZ){
+    if(outaddr>=0 && outaddr+8<=MEMSZ){
         uint8_t *base=shared_mem?shared_mem:vms[0].mem_ref;
-        for(int i=0;i<9;i++) fwrite(&base[outaddr+i],1,1,stdout);  /* 9 tryte */
+        for(int i=0;i<8;i++) fwrite(&base[outaddr+i],1,1,stdout);  /* 9 tryte */
     } else fwrite(vms[0].output,1,vms[0].out_len,stdout);
     long total_steps=0;for(int r=0;r<repeat;r++)total_steps+=vms[r].steps;
     fprintf(stderr,"\n[TriRV C VM] 实例=%d 指令=%d 步数=%ld 时间=%.4fs 吞吐=%.2f MIPS exit=%lld halted=%d shared=%d\n",

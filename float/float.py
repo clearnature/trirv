@@ -6,11 +6,11 @@
 
 档位：
   TF20: 1 符号 + 5 阶码 + 14 尾数 = 20 trit, bias=121,  max_exp=3^5-1=242
-  TF45: 1 符号 + 10 阶码 + 34 尾数 = 45 trit, bias=29524, max_exp=3^10-1=59048
+  TF40: 1 符号 + 10 阶码 + 29 尾数 = 40 trit, bias=29524, max_exp=3^10-1=59048（ADR-01 v2）
 
 raw 布局（trit 位从高到低）：
   TF20: [s:1][E:5][M:14]   → raw = s·3^19 + E·3^14 + M
-  TF45: [s:1][E:10][M:34]  → raw = s·3^44 + E·3^34 + M
+  TF40: [s:1][E:10][M:29]  → raw = s·3^39 + E·3^29 + M
 
 特殊值：
   E=0,            M=0     → ±0      （符号由 s 决定）
@@ -250,9 +250,9 @@ def _round_mantissa(mant_int, exp2, e, k):
 
 
 TF20 = FloatFormat("TF20", exp_trits=5, mant_trits=14, bias=121)
-TF45 = FloatFormat("TF45", exp_trits=10, mant_trits=34, bias=29524)
+TF40 = FloatFormat("TF40", exp_trits=10, mant_trits=29, bias=29524)  # ADR-01 v2：40-trit（阶码 10 不变、尾数 34→29）
 
-FORMATS = {"TF20": TF20, "TF45": TF45}
+FORMATS = {"TF20": TF20, "TF40": TF40}
 
 
 def _dec(raw, fmt):

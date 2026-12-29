@@ -1,6 +1,6 @@
 """TriRV VM —— 取指/译码/执行骨架。
 
-- 32 个 45-trit 寄存器（4-trit 字段，对齐 RISC-V x0-x31）
+- 32 个 40-trit 寄存器（4-trit 字段，对齐 RISC-V x0-x31）
 - 指令内存按"指令槽"编址（简化：每条 20-trit 指令占 1 槽）
 - 数据内存：byte(tryte) 编址，dict 存储
 """
@@ -98,7 +98,7 @@ class StreamProg(list):
 
 
 class VM:
-    WORD_TRYTES = 9                    # int = 45 trit = 9 tryte（每 tryte 5 trit）
+    WORD_TRYTES = 8                    # int = 40 trit = 8 tryte（ADR-01 v2；每 tryte 5 trit）
 
     def __init__(self, program, mem_init=None, stdin=b"", argv=None, core_id=0, amp=None,
                  mem_size=None):
@@ -169,7 +169,7 @@ class VM:
         self._setup_argv(argv or [])
 
     def _store_word(self, addr, val):
-        """写 1 个 45-trit 字 = 9 tryte，小端（低 tryte 在低地址）。"""
+        """写 1 个 40-trit 字 = 8 tryte，小端（低 tryte 在低地址）。"""
         val %= MOD
         for i in range(self.WORD_TRYTES):
             t = (val // (3 ** (5 * i))) % 243   # 每 tryte = 5 trit, 0..242
@@ -290,9 +290,9 @@ class VM:
             imm4 = (imm // 27) % 81
             if imm4 > 40: imm4 -= 81             # 4-trit 3 补码 ±40
             self.regs[rd] = u(s(self.regs[r1]) + imm4)
-        # 坑实录（1.1）：sign_extend_imm 返回 45-trit 非负模值（负数 = 3^45−|x|），
+        # 坑实录（1.1）：sign_extend_imm 返回 40-trit 非负模值（负数 = 3^40−|x|），
         # 必须再过 s() 转回带符号才能参与地址/跳转算术。全宽分支带 s()，
-        # 本函数三处曾漏——负跳距把 pc 变成 3^45 量级（do-while 压缩档
+        # 本函数三处曾漏——负跳距把 pc 变成 3^40 量级（do-while 压缩档
         # PyVM 停机实证，CVM 的 sx() 返回带符号故无恙）；帧偏移现为恒正
         # 未暴露，一并修。
         elif sf == 1:    # C-LWs r_s, off7（基址隐含 s0=帧指针，帧相对装载）
@@ -798,7 +798,7 @@ class VM:
                 prod = s(av) * bv                   # 有 × 无
             else:
                 prod = s(av) * s(bv)                # 有 × 有
-            hi = prod // MOD                        # 向 3^45 取整的高半
+            hi = prod // MOD                        # 向 3^40 取整的高半
             self.regs[rd] = u(hi)                   # 以 3 补码存回 word
         elif name == "DIV":
             if b == 0:                        # 0.1.1b 除零 trap（拍板）：
@@ -1083,7 +1083,7 @@ class VM:
         elif name in ("FADD", "FSUB", "FMUL", "FDIV", "FSQRT",
                       "FADD.S", "FSUB.S", "FMUL.S", "FDIV.S", "FSQRT.S"):
             # 档位：带 .S 后缀或 funct2==0 → TF20，否则 TF45。
-            fmt = tf.TF20 if (name.endswith(".S") or d.get("funct2", 1) == 0) else tf.TF45
+            fmt = tf.TF20 if (name.endswith(".S") or d.get("funct2", 1) == 0) else tf.TF40
             base = name.split(".")[0]
             av, bv = self.freg[rs1] % MOD, self.freg[rs2] % MOD
             if base == "FADD":
@@ -1098,7 +1098,7 @@ class VM:
                 r = tf.f_sqrt(av, fmt)
             self.freg[rd] = r % MOD
         elif name in ("FEQ", "FLT", "FLE", "FEQ.S", "FLT.S", "FLE.S"):
-            fmt = tf.TF45 if d.get("funct2", 1) == 1 else tf.TF20
+            fmt = tf.TF40 if d.get("funct2", 1) == 1 else tf.TF20
             opn = {"FEQ": "eq", "FLT": "lt", "FLE": "le"}[name.split(".")[0]]
             self.regs[rd] = tf.f_cmp(self.freg[rs1] % MOD, self.freg[rs2] % MOD,
                                      fmt, opn)
@@ -1107,11 +1107,11 @@ class VM:
             # FCVT.W.T 向零截断（rtz，C 的 (int) cast / wasm trunc 语义）；
             # FCVT.F 整数 rs1→freg[rd]
             if name == "FCVT.W":
-                self.regs[rd] = u(round(tf.TF45.decode(self.freg[rs1] % MOD)))
+                self.regs[rd] = u(round(tf.TF40.decode(self.freg[rs1] % MOD)))
             elif name == "FCVT.W.T":
-                self.regs[rd] = u(int(tf.TF45.decode(self.freg[rs1] % MOD)))  # int() = 向零截断
+                self.regs[rd] = u(int(tf.TF40.decode(self.freg[rs1] % MOD)))  # int() = 向零截断
             else:
-                self.freg[rd] = tf.TF45.encode(float(s(self.regs[rs1]))) % MOD
+                self.freg[rd] = tf.TF40.encode(float(s(self.regs[rs1]))) % MOD
         else:
             raise RuntimeError(f"未实现指令: {name}")
 
@@ -1162,7 +1162,7 @@ class VM:
     def run(self, max_steps=10000, trace=False):
         # 栈守卫只在 sp 从合法栈区起步时武装：编译产物 sp 恒为 262144，
         # 而裸 ISA 测试会把 x2 当普通数据寄存器预装任意值（如 MULH(-1,2)
-        # 的 -1 → 3^45-1），不能误判为栈溢出。
+        # 的 -1 → 3^40-1），不能误判为栈溢出。
         sp_armed = 262144 <= self.regs[2] < self.stack_limit
         while not self.halted and self.steps < max_steps:
             if sp_armed and self.regs[2] >= self.stack_limit:
@@ -1206,7 +1206,7 @@ if __name__ == "__main__":
     vm = VM(prog()).run(trace=True)
     print("=== 结果 ===")
     print(f"  累加和 x10 = {s(vm.regs[10])}  (期望 5)")
-    print(f"  TMAX x11  = {vm.tritwise_str(vm.regs[11]) if hasattr(vm,'tritwise_str') else isa.trit_str(vm.regs[11],45)}")
+    print(f"  TMAX x11  = {vm.tritwise_str(vm.regs[11]) if hasattr(vm,'tritwise_str') else isa.trit_str(vm.regs[11],40)}")
     print(f"  执行步数 = {vm.steps}")
     assert s(vm.regs[10]) == 5, "累加结果错误"
     print("  ✓ 断言通过")
