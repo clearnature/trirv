@@ -69,6 +69,9 @@ def pow3(x):
 
 _P34 = 3 ** 34
 _P33 = 3 ** 33
+_P29 = 3 ** 29          # TF40：P_MANT（ADR-01 v2）
+_P28 = 3 ** 28          # TF40：P_NORM
+_PSIGN = 3 ** 39        # TF40：符号位权重（1 符号 + 10 阶码 + 29 尾数）
 
 
 def exact_round(num, den):
@@ -113,19 +116,19 @@ def oracle_digits(v, n):
 
 def oracle_ecvt_parts(raw):
     """raw → (sign 0/1, is_special, Fraction |None)"""
-    s = 1 if raw >= 3 ** 44 else 0
-    rest = raw - s * 3 ** 44
-    E = rest // 3 ** 34
-    M = rest - E * 3 ** 34
+    s = 1 if raw >= _PSIGN else 0
+    rest = raw - s * _PSIGN
+    E = rest // _P29
+    M = rest - E * _P29
     if E >= 59048:
         return s, True, None
     if E == 0 and M == 0:
         return s, True, Fraction(0)
     e3 = E - 29524
     if e3 >= 0:
-        v = Fraction(M * 3 ** e3, 3 ** 33)
+        v = Fraction(M * 3 ** e3, _P28)
     else:
-        v = Fraction(M, 3 ** 33 * 3 ** (-e3))
+        v = Fraction(M, _P28 * 3 ** (-e3))
     return s, False, v
 
 
@@ -153,7 +156,7 @@ def oracle_fcvt(raw, n):
         # 零串切片 "000..."+14-n：可见字符 = n+1（musl +1 quirk）
         if n > 14:
             n = 14
-        return '0' * (n + 1), 1, (1 if raw >= 3 ** 44 else 0), 'zeros'
+        return '0' * (n + 1), 1, (1 if raw >= _PSIGN else 0), 'zeros'
     D = oracle_ecvt(raw, 1)[1]
     lz = -D
     if n <= lz:
@@ -174,11 +177,11 @@ def oracle_gcvt(raw, nd):
         nd = 16
     s, special, v = oracle_ecvt_parts(raw)
     # NaN 判定：E==max && M!=0（必须在 Inf 早退前分清）
-    rest = raw - (1 if raw >= 3 ** 44 else 0) * 3 ** 44
-    E = rest // 3 ** 34
+    rest = raw - (1 if raw >= _PSIGN else 0) * _PSIGN
+    E = rest // _P29
     if E >= 59048:
-        M = rest - E * 3 ** 34
-        head = '-' if raw >= 3 ** 44 else ''
+        M = rest - E * _P29
+        head = '-' if raw >= _PSIGN else ''
         return head + ('nan' if M != 0 else 'inf')
     if v == 0:
         return ('-0' if s else '0')
@@ -260,7 +263,7 @@ def _cache_key(src_path, link_paths):
 
 
 def raw_to_trytes(raw):
-    return bytes((raw // 243 ** i) % 243 for i in range(9))
+    return bytes((raw // 243 ** i) % 243 for i in range(8))   # TF40：XLEN 40 trit = 8 tryte
 
 
 def run_guest(src_path, link_paths, pyvm=None):
@@ -382,7 +385,7 @@ def suite_strtod():
     for c0 in range(0, N, CHUNK):
         cs = cases[c0:c0 + CHUNK]
         nc = len(cs)
-        G_OUT_BYTES = 27 * nc
+        G_OUT_BYTES = 24 * nc                                   # 3 字 × 8 tryte
         lines = []
         for i, (s, acc, P) in enumerate(cs):
             lines.append('    { char *e = 0; const char *q = %s;'
@@ -392,7 +395,7 @@ def suite_strtod():
                 "int out[%d];\n"
                 "int main(void) {\n" % (3 * nc)
                 + "\n".join(lines) +
-                "\n    write(1, out, %d);\n    return 0;\n}\n" % (27 * nc))
+                "\n    write(1, out, %d);\n    return 0;\n}\n" % (24 * nc))
         sp = _bootstrap.scratch("sd_e2e", "sd_main.c")       # 仓库草稿目录（项目文件不放系统 /tmp）
         with open(sp, 'w') as f:
             f.write(srcg)
@@ -403,10 +406,14 @@ def suite_strtod():
         if py_out is not None:
             check("strtod PyVM/CVM 输出一致 chunk@%d" % c0, py_out == c_out, True)
         gbuf = py_out if py_out is not None else c_out
+        if len(gbuf) < 24 * nc:
+            # VM 崩溃/输出截断：不逐 case 比对（读窗会 IndexError），整 chunk 记红
+            check("strtod 输出长度 chunk@%d" % c0, len(gbuf), 24 * nc)
+            continue
         for i, (s, acc, P) in enumerate(cs):
-            base = 9 * 3 * i
+            base = 8 * 3 * i
             def rd(k, gbuf=gbuf, base=base):
-                return sum(gbuf[base + 9 * k + j] * 243 ** j for j in range(9))
+                return sum(gbuf[base + 8 * k + j] * 243 ** j for j in range(8))
             gr = rd(0)
             ge = rd(1)
             oraw, oend, kind = oracle_strtod(s)
@@ -434,11 +441,11 @@ def suite_ecvt_fcvt_gcvt():
     raws = []
     for i in range(150):
         e3 = random.randint(-200, 200)
-        M = random.randint(3 ** 33, 3 ** 34 - 1)
-        raws.append(M + (e3 + 29524) * 3 ** 34)
-    raws += [0, 3 ** 44, tf.TF40.INF_POS, tf.TF40.INF_NEG, tf.TF40.NAN,
-             3 ** 33 + 29524 * 3 ** 34,          # 1.0
-             2 * 3 ** 33 + 29524 * 3 ** 34]      # 2.0
+        M = random.randint(_P28, _P29 - 1)
+        raws.append(M + (e3 + 29524) * _P29)
+    raws += [0, tf.TF40.ZERO_NEG, tf.TF40.INF_POS, tf.TF40.INF_NEG, tf.TF40.NAN,
+             _P28 + 29524 * _P29,               # 1.0
+             2 * _P28 + 29524 * _P29]           # 2.0
     N = len(raws)
 
     # ---- ecvt/fcvt/gcvt：每 call 一个独立 guest 程序 ----
@@ -448,7 +455,7 @@ def suite_ecvt_fcvt_gcvt():
     import vm as tvm
 
     def rd_word(buf, word_off):
-        return sum(buf[word_off * 9 + k] * 243 ** k for k in range(9))
+        return sum(buf[word_off * 8 + k] * 243 ** k for k in range(8))   # TF40：8 tryte/字
 
     def suite_one(fn_name, decl_head, call_specs, check_fn):
         MT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "libc-musl", "musl")
@@ -488,7 +495,7 @@ def suite_ecvt_fcvt_gcvt():
         eff = nn if 1 <= nn <= 16 else 15
         dp = tvm.s(rd_word(buf, 0))
         sg = tvm.s(rd_word(buf, 1))
-        digs = bytes(buf[18 + 9 * i] for i in range(eff)).decode(errors="replace")
+        digs = bytes(buf[16 + 8 * i] for i in range(eff)).decode(errors="replace")
         ods, odp, osg = oracle_ecvt(raw, nn)
         check("ecvt raw#%d n=%d digits" % (k, nn), digs, ods)
         check("ecvt raw#%d n=%d dp/sig" % (k, nn), (dp, sg), (odp, osg))
@@ -499,8 +506,8 @@ def suite_ecvt_fcvt_gcvt():
         for raw in raws:
             call_src = ('    { int rv = %d; double v; *(int *)&v = rv; int dp = -9, sg = -9;'
                         ' int *b = ecvt(v, %d, &dp, &sg);'
-                        ' write(1, &dp, 9); write(1, &sg, 9);'
-                        ' write(1, b, 9 * %d); }' % (raw, eff, eff + 1))
+                        ' write(1, &dp, 8); write(1, &sg, 8);'
+                        ' write(1, b, 8 * %d); }' % (raw, eff, eff + 1))
             call_specs.append((call_src, (raw, nn)))
     suite_one("ecvt", "char *ecvt(double value, int n, int *decpt, int *sign);\n",
               call_specs, ecvt_check)
@@ -523,15 +530,12 @@ def suite_ecvt_fcvt_gcvt():
         sg = tvm.s(rd_word(buf, 1))
         chars = []
         wi = 0
-        maxw = len(buf) // 9
-        while 2 + wi < maxw:
-            w = rd_word(buf, 2 + wi)
-            if w == 0:
+        while 16 + 8 * wi < len(buf) and wi < 17:
+            c = buf[16 + 8 * wi]
+            if c == 0:
                 break
-            chars.append(chr(w % 243))
+            chars.append(chr(c))
             wi += 1
-            if wi > 17:
-                break
         ds = ''.join(chars)
         ods, odp, osg, _ = oracle_fcvt(raw, nn)
         check("fcvt raw#%d n=%d digits" % (k, nn), ds, ods)
@@ -542,8 +546,8 @@ def suite_ecvt_fcvt_gcvt():
         for raw in raws:
             call_src = ('    { int rv = %d; double v; *(int *)&v = rv; int dp = -9, sg = -9;'
                         ' char *b = fcvt(v, %d, &dp, &sg);'
-                        ' write(1, &dp, 9); write(1, &sg, 9);'
-                        ' write(1, b, 144); }' % (raw, nn))
+                        ' write(1, &dp, 8); write(1, &sg, 8);'
+                        ' write(1, b, 128); }' % (raw, nn))
             call_specs.append((call_src, (raw, nn)))
     suite_one("fcvt", "char *fcvt(double value, int n, int *decpt, int *sign);\n",
               call_specs, fcvt_check)

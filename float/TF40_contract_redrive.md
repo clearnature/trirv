@@ -136,3 +136,24 @@ A00 自检项同步改口径：`J("1e14100")==D.INF_POS and J("1e-14131")==0` �
 - 残余 grep：修补后 2 处（均为历史注记，见 §一）。命令：`grep -nE 'TF45|3\^34|3\^33|45 trit|16677181699666569|5559060566555523' float/float.py float/float.h`。
 - 复核脚本：inline python3（本会话），非编译器实跑；`compose_roundtrip_bad=0/1000`、`f_mul/f_div 0/1000`、`f_sqrt(修复后) 0/2000`、encode/decode 往返逐值见 §二。
 - 未 commit/push（按任务纪律）。
+
+## 八、追加工作：tests/float_libc_e2e.py 判据 TF40 化（2026-12-29，写域扩展获批）
+
+改动（仅判据/读窗，不动 oracle 数学——`_tf40_dec` 本就是 TF40，实测 want 已是 2e18 尺度）：
+
+1. **ecvt/fcvt/gcvt oracle 布局 3^44/3^34/3^33 → 3^39/3^29/3^28**：`oracle_ecvt_parts`、`oracle_fcvt` 零串符号判定、`oracle_gcvt` 的 NaN/Inf 判定（其中 `M = rest - E * 3**34` 一处漏改导致 Inf 判成 NaN，已修）。
+2. **raws 生成 TF40 化**：`M∈[3^28,3^29)`、`raw = M + (e3+29524)·3^29`；特殊值直接用 `tf.TF40.ZERO_NEG/INF_POS/INF_NEG/NAN`。此前 raws≈5e20 超出 40-trit 字宽，编译期全数拒绝（`literal overflow: exceeds 40-trit word`）——这就是修复前 ecvt/fcvt/gcvt 全红的直接原因。
+3. **读窗 9→8 tryte（TF45 最大残余）**：vm/vm.c `#define XLEN 40 /* 40 trit = 8 tryte */`。全套件字距/读窗 9→8：strtod 的 `G_OUT_BYTES 27·nc → 24·nc`、`rd` 窗 9→8；`rd_word` 窗 9→8；ecvt 数字 `buf[18+9i] → buf[16+8i]`；ecvt/fcvt 调用程序 `write(1,&dp,9) → 8`、`write(1,b,9·(eff+1)) → 8·(eff+1)`、fcvt `write(1,b,144) → 128`；`_fc_inner` 改为字节读 `buf[16+8i]`（TF45 的逐字 `w%243` 读法在 8-tryte 字距下读出夹 NUL 的串）。`raw_to_trytes` 同步 9→8。修复前 stride=9 读出的字符位错位正是"9-tryte 读窗"这一 TF45 残余的实锤。
+4. **strtod 段越界防护**：VM 输出 < 24·nc 字节时整 chunk 记红，不再逐 case `rd()`（修复了原报的 IndexError）。
+
+### 实测口径（本轮实跑）
+
+- 命令：`python3 tests/float_libc_e2e.py`（全量）→ **4564 PASS / 303 FAIL**（修复前 quick 段即崩）。
+- `--quick` → **4248 PASS / 8 FAIL**。
+- FAIL 303 例**全部**是 `strtod ... raw`（+1 例 chunk@300 空输出），**0 例** ecvt/fcvt/gcvt、**0 例** end 指针检查——判据侧重写完成，剩余红全在 guest。
+- 残红归因（已实测排除判据嫌疑）：
+  - oracle 自校验（vs encode）PASS；
+  - 编译期字面量探针：`double v = 556.275;` 与 `0.8298600334063738` 的 raw 与判据逐位一致（SAME）；
+  - 但 guest `strtod("556.275")` 运行期 raw 错 → 错在 **musl/strtod.c 的运行期十进制→TF40 转换**（strtod 与 declit 共用的大数 limb 算术，疑 2^32 limb 回绕，lead 已立案 ccgen-40 修复中；musl-40 提交 0e72123 只迁了格式常量）。chunk@300 空输出同为 guest 侧（`1e`/空串错误路径附近 VM 崩溃）。
+  - 结论：**判据侧无待办；303 例红 = guest strtod 运行期内核 bug，修复归 ccgen-40/musl-40，修后本套件应全绿**（期望值已就位）。
+- 未 commit/push。
