@@ -559,6 +559,9 @@ static void scan_undef_node(Node*n,int *nundef,char (*names)[64]){
                本遍历与 gen 各走各的 AST（双点白名单教训，同 tinycc
                tri_patch_symbol/tri_sym_final），漏一点即 undefined reference。 */
             if(!strcmp(n->s,"__builtin_tri_lit")) known=1;
+            /* M6 第一刀 a4（2026-12-29）：__atomic_* 内置族同判例——eval_call 拦截
+               直发 AMO/LRW-SC 序列，非外部符号（tri_lit 双点白名单同源）。 */
+            if(!strncmp(n->s,"__atomic_",9)) known=1;
             const char*real=alias_follow(n->s);
             for(int i=0;i<SYM.NFN;i++) if(!strcmp(symfn_name(i),n->s)){known=1;break;}
             if(!known && real){

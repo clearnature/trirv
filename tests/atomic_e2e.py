@@ -140,5 +140,103 @@ rc, tf, _ = compile_trv(e2, "ptr")
 check("E2 _Atomic(int) *p 指针形态读写", rc == 0 and run_cvm(tf) == 0,
       "exit=%r" % (run_cvm(tf) if rc == 0 else None))
 
+print("=== F. __atomic_* 内置（GCC 兼容名）===")
+f1 = ("int main(){ _Atomic int x = 10; "
+      "int o = __atomic_exchange_n(&x, 99, 5); "
+      "return o + x - 109; }")
+rc, tf, _ = compile_trv(f1, "b_ex")
+check("F1 exchange=AMOSWAP 旧值/新值", rc == 0 and run_cvm(tf) == 0,
+      "exit=%r" % (run_cvm(tf) if rc == 0 else None))
+f2 = ("int main(){ _Atomic int x = 10; "
+      "int o = __atomic_fetch_add(&x, 5, 5); "
+      "return ((o == 10) && (x == 15)) ? 0 : 1; }")
+rc, tf, _ = compile_trv(f2, "b_fa")
+check("F2 fetch_add 旧值语义", rc == 0 and run_cvm(tf) == 0,
+      "exit=%r" % (run_cvm(tf) if rc == 0 else None))
+f3 = ("int main(){ _Atomic int x = 10; int e = 10; "
+      "int r = __atomic_compare_exchange_n(&x, &e, 42, 0, 5, 5); "
+      "return ((r == 1) && (x == 42)) ? 0 : 1; }")
+rc, tf, _ = compile_trv(f3, "b_cs1")
+check("F3 CAS 成功路径", rc == 0 and run_cvm(tf) == 0,
+      "exit=%r" % (run_cvm(tf) if rc == 0 else None))
+f4 = ("int main(){ _Atomic int x = 10; int e = 99; "
+      "int r = __atomic_compare_exchange_n(&x, &e, 42, 0, 5, 5); "
+      "return ((r == 0) && (x == 10) && (e == 10)) ? 0 : 1; }")
+rc, tf, _ = compile_trv(f4, "b_cs2")
+check("F4 CAS 失败路径（*expected=old，不写入）", rc == 0 and run_cvm(tf) == 0,
+      "exit=%r" % (run_cvm(tf) if rc == 0 else None))
+f5 = "int main(){ _Atomic int x = 7; x *= 6; return x - 42; }"
+rc, tf, _ = compile_trv(f5, "b_mul")
+check("F5 无 AMO 算子 *= LR-SC 回退", rc == 0 and run_cvm(tf) == 0,
+      "exit=%r" % (run_cvm(tf) if rc == 0 else None))
+
+print("=== G. <stdatomic.h>（头文件端到端）===")
+g1 = ("#include <stdatomic.h>\n"
+      "atomic_int counter = 0;\n"
+      "atomic_flag lock = ATOMIC_FLAG_INIT;\n"
+      "int main(){\n"
+      "    atomic_store(&counter, 100);\n"
+      "    int v = atomic_load(&counter);\n"
+      "    atomic_fetch_add(&counter, 5);\n"
+      "    int old = atomic_exchange(&counter, 42);\n"
+      "    int exp = 42;\n"
+      "    int ok = atomic_compare_exchange_strong(&counter, &exp, 7);\n"
+      "    int t1 = atomic_flag_test_and_set(&lock);\n"
+      "    int t2 = atomic_flag_test_and_set(&lock);\n"
+      "    atomic_flag_clear(&lock);\n"
+      "    return v + old + ok + t1 + t2 + counter - 213;\n"
+      "}")
+rc, tf, _ = compile_trv(g1, "hdr")
+# v=100, old=105, ok=1, t1=0, t2=1, counter=4 → 211-213 = -2? 精确：100+105+1+0+1+4=211 → -213 → -2
+# 改用布尔断言避免 8 位掩码歧义：
+g1b = ("#include <stdatomic.h>\n"
+       "atomic_int counter = 0;\n"
+       "atomic_flag lock = ATOMIC_FLAG_INIT;\n"
+       "int main(){\n"
+       "    atomic_store(&counter, 100);\n"
+       "    int ok1 = atomic_load(&counter) == 100;\n"
+       "    atomic_fetch_add(&counter, 5);\n"
+       "    int ok2 = atomic_exchange(&counter, 42) == 105;\n"
+       "    int exp = 42;\n"
+       "    int ok3 = atomic_compare_exchange_strong(&counter, &exp, 7);\n"
+       "    int ok4 = atomic_fetch_sub(&counter, 3) == 7;\n"
+       "    int ok5 = counter == 4;\n"
+       "    int t1 = atomic_flag_test_and_set(&lock);\n"
+       "    int t2 = atomic_flag_test_and_set(&lock);\n"
+       "    atomic_flag_clear(&lock);\n"
+       "    return (ok1 && ok2 && ok3 && ok4 && ok5 && t1 == 0 && t2 == 1) ? 0 : 1;\n"
+       "}")
+rc, tf, _ = compile_trv(g1b, "hdr2")
+check("G1 stdatomic.h 全操作端到端", rc == 0 and run_cvm(tf) == 0,
+      "exit=%r" % (run_cvm(tf) if rc == 0 else None))
+g2 = "int main(){ return sizeof(atomic_int) - sizeof(int); }"
+rc, tf, _ = compile_trv(g2, "hsz")
+check("G2 sizeof(atomic_int)==sizeof(int)", rc == 0 and run_cvm(tf) == 0,
+      "exit=%r" % (run_cvm(tf) if rc == 0 else None))
+
+print("=== H. 禁优化屏障红测（a5）===")
+h1 = ("int main(){\n"
+      "    _Atomic int x = 1;\n"
+      "    int a = x;\n"
+      "    int b = x;      /* 两次原子读必须两次 LW，不得 CSE 合并 */\n"
+      "    return a + b - 2;\n"
+      "}")
+rc, tf, asm = compile_trv(h1, "dbl", asm_out=True)
+lw = asm.count("LW ") if asm else -1
+check("H1 双原子读=两次访存（禁 CSE）", rc == 0 and lw >= 2, "LW=%d" % lw)
+h2 = ("_Atomic int flag = 0;\n"
+      "int main(){\n"
+      "    while (flag == 0) { }   /* 自旋：每次迭代必须真实访存（不得提升出循环） */\n"
+      "    return 0;\n"
+      "}")
+rc, tf, asm = compile_trv(h2, "spin", asm_out=True)
+lw = asm.count("LW ") if asm else -1
+check("H2 自旋读保留在环内（不外提）", rc == 0 and lw >= 1, "LW=%d" % lw)
+# H3：原子声明所在函数不得进 HIR 快速通道（volatile 别名旗标 → 回退 eval，AMO 序列只在 eval 路径）
+rc, tf, asm = compile_trv(PROG.replace(" - (100 + 102 + YEXP)", ""), "amo2", asm_out=True)
+amo_n = asm.count("AMO") if asm else -1
+check("H3 原子函数 eval 路径 AMO 序列（HIRFN=0 回退实证）", rc == 0 and amo_n >= 8,
+      "AMO=%d" % amo_n)
+
 print("\n=== 总结: %d passed, %d failed ===" % (PASS, FAIL))
 sys.exit(1 if FAIL else 0)

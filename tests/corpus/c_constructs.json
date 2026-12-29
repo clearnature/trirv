@@ -292,7 +292,7 @@
   "cat": "语义",
   "code": "#include <stdatomic.h>\nint main(void){ atomic_int x = 0; return x; }",
   "cls": "by_design",
-  "cc": false,
+  "cc": true,
   "tcc": false
  },
  {

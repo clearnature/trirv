@@ -174,7 +174,11 @@ static int call_arity_bad_fast(const char*name,int nargs){
 static int hir_call_fast_ok(Node *n){
     int i, indirect;
     if(!n||n->k!=N_CALL||!n->s||!n->cx) return 0;
-    if(!strcmp(n->s,"__builtin_tri_lit")) return 0;
+    /* M6 第一刀 a4：__atomic_* 内置与 tri_lit 同判例——只在 eval_call 拦截直发
+     * AMO/LRW-SC 序列；走 HIR 快速通道会降成普通 JAL 落链接错。
+     * 合并进同一 return（不加新 return——探针注入按 return 序号对模板，加行会
+     * 使 hir_call_fast_ok 后续 ord 整体位移、探针构建错位）。 */
+    if(!strcmp(n->s,"__builtin_tri_lit")||!strncmp(n->s,"__atomic_",9)) return 0;
     indirect = (n->s[0]=='(');
     if(indirect){
         /* F3-a-19 SMALL-4：间接调用 (*target)(...)。本片只收签名已知、目标表达式可降级且

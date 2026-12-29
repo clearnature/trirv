@@ -1558,18 +1558,41 @@ static int eval_store(Node*n){
          * 五算子映射：+=/-= → AMOADD（- 取负）、&= → AMOAND、|= → AMOOR、^= → AMOXOR。
          * 其余算子（* / % 移位）无 ISA AMO 对应 → 诚实拒绝（LRW/SCW 循环后续刀）。
          * 普通赋值 `=` 不在此分支：原子 store = 强制访存的普通 SW（单核 seq_cst ✓）。 */
-        if(n->r&&n->r->k==N_BIN&&n->r->l==lv&&n->r->s&&!n->r->s[1]
-           &&n->r->s[0]&&strchr("+-&|^",n->r->s[0])){
+        if(n->r&&n->r->k==N_BIN&&n->r->l==lv&&n->r->s&&n->r->s[0]){
             Type*at=atomic_scalar_ty(lv);
             if(at){
                 if(lv->k!=N_VAR) atomic_shape_reject((int)n->numw,"复合赋值");
-                const char*amo = n->r->s[0]=='&' ? "AMOAND"
-                               : n->r->s[0]=='|' ? "AMOOR"
-                               : n->r->s[0]=='^' ? "AMOXOR" : "AMOADD";
+                const char*ops=n->r->s;
                 int a=addr_of(lv);
-                int rhs=eval(n->r->r);
+                int rhs=eval(n->r->r);          /* C 法：rhs 只求值一次 */
+                if(ops[1]||strchr("*/%",ops[0])){
+                    /* a4c：无 ISA AMO 对应的算子（* / % << >>）→ LRW/SCW 保留集循环，
+                     * 算术指令与非原子 N_BIN 同口径（SLL/SRL/SRA、uns?DIVU/REMU）。 */
+                    int uns=type_is_uint_t(at);
+                    const char*bin = ops[0]=='*' ? "MUL" : ops[0]=='/' ? (uns?"DIVU":"DIV")
+                                   : ops[0]=='%' ? (uns?"REMU":"REM")
+                                   : ops[0]=='<' ? "SLL"
+                                   : (uns?"SRL":"SRA");      /* '>>' */
+                    char*rl=newlbl("armw");
+                    lbl(rl);
+                    int old=tacq();
+                    emit_amo("LRW",old,0,a);
+                    int t=tacq();
+                    emit_rr(bin,t,old,rhs);
+                    int ok=tacq();
+                    emit_amo("SCW",ok,t,a);
+                    emit_branch("BNE",ok,ZERO,rl);
+                    {   int nv=tacq();
+                        load_mem(nv,a,0,at);
+                        return nv;                 /* 表达式值 = 新值（重读） */
+                    }
+                }
+                /* AMO 单指令算子：+ - & | ^ */
+                const char*amo = ops[0]=='&' ? "AMOAND"
+                               : ops[0]=='|' ? "AMOOR"
+                               : ops[0]=='^' ? "AMOXOR" : "AMOADD";
                 int src=tacq();
-                if(n->r->s[0]=='-') emit_rr("SUB",src,ZERO,rhs);   /* x -= e ⇔ AMOADD(x, 0-e) */
+                if(ops[0]=='-') emit_rr("SUB",src,ZERO,rhs);   /* x -= e ⇔ AMOADD(x, 0-e) */
                 else emit_ri("ADDI",src,rhs,0);
                 int old=tacq();
                 emit_amo(amo,old,src,a);
@@ -1914,6 +1937,97 @@ static int eval_call(Node*n,int d0){
         /* __builtin_tri_lit(x, a)：Post 文字运算直发（2026-11-23 内建，与
            tri-tcc 同名同语义；ternary-isa-design.md §6.1）。a 编译期常量
            0..2；超界/非常量诚实报错（exit 2 口径）。结果类型同 x（词级 int）。 */
+        /* M6 第一刀 a4（2026-12-29）：__atomic_* 内置拦截（GCC 兼容名，<stdatomic.h> 的落地基座）。
+         * 单核语义锚：memory_order 全归一 seq_cst（order 实参收下即弃——签名兼容是头文件
+         * 契约；consume→acquire 降级照抄 GCC/LLVM）。
+         * exchange/test_and_set/clear = AMOSWAP 单指令；fetch_add/sub/and/or/xor = AMO 系列；
+         * compare_exchange 与其余形态走 LRW/SCW 保留集循环（SC 0=成功、1=保留失效 →
+         * BNE 重试；vm.c amo_exec 语义）。未实现名诚实拒绝，绝不静默落链接错。 */
+        if(n->s&&!strncmp(n->s,"__atomic_",9)){
+            int na=n->cx->nargs;
+            Node*p0=na?n->cx->args[0]:NULL;
+            Type*pt=p0?expr_type_adt(p0):NULL;
+            Type*et=(pt&&type_kind(pt)==TY_PTR)?type_base(pt):slot_int_t();
+            if(!p0||(pt&&type_kind(pt)!=TY_PTR)){
+                fprintf(stderr,"UNSUPPORTED: %s 第 1 实参须为指向原子对象的指针\n",n->s); exit(2);
+            }
+            int a=eval(p0);                     /* 指针值 = 对象地址 */
+            if(!strcmp(n->s,"__atomic_load_n")&&na==2){
+                int r=tacq(); load_mem(r,a,0,et); return r;
+            }
+            if(!strcmp(n->s,"__atomic_store_n")&&na==3){
+                int v=eval(n->cx->args[1]);
+                store_mem(v,a,0,et);
+                return v;                        /* GCC 语义：返回写入值 */
+            }
+            if(!strcmp(n->s,"__atomic_exchange_n")&&na==3){
+                int v=eval(n->cx->args[1]);
+                int old=tacq();
+                emit_amo("AMOSWAP",old,v,a);
+                return old;
+            }
+            if(!strncmp(n->s,"__atomic_fetch_",15)&&na==3){
+                const char*o=n->s+15;
+                const char*amo=NULL;
+                if(!strcmp(o,"add")) amo="AMOADD";
+                else if(!strcmp(o,"and")) amo="AMOAND";
+                else if(!strcmp(o,"or")) amo="AMOOR";
+                else if(!strcmp(o,"xor")) amo="AMOXOR";
+                if(amo){
+                    int v=eval(n->cx->args[1]);
+                    int old=tacq();
+                    emit_amo(amo,old,v,a);
+                    return old;
+                }
+                if(!strcmp(o,"sub")){
+                    /* 无 AMOSUB：0−v 后 AMOADD（45-trit 加法群取逆） */
+                    int v=eval(n->cx->args[1]);
+                    int nv=tacq();
+                    emit_rr("SUB",nv,ZERO,v);
+                    int old=tacq();
+                    emit_amo("AMOADD",old,nv,a);
+                    return old;
+                }
+            }
+            if(!strcmp(n->s,"__atomic_compare_exchange_n")&&na>=4){
+                /* LR-SC 循环：比较失败 *expected=old 且返 0（C11 7.17.7.4）；成功返 1 */
+                int des=eval(n->cx->args[2]);
+                int exp=eval(n->cx->args[1]);    /* 指针：指向期望旧值槽 */
+                char*rl=newlbl("acas_r"),*fx=newlbl("acas_f"),*nd=newlbl("acas_d");
+                lbl(rl);
+                int old=tacq();
+                emit_amo("LRW",old,0,a);
+                int ev=tacq();
+                load_mem(ev,exp,0,slot_int_t());
+                emit_branch("BNE",old,ev,fx);    /* old != *expected → 失败路径 */
+                int ok=tacq();
+                emit_amo("SCW",ok,des,a);
+                emit_branch("BNE",ok,ZERO,rl);   /* SC 失败(≠0) → 重试 */
+                int d=tacq();
+                emit_ri("ADDI",d,ZERO,1);
+                emit_jal(ZERO,nd);
+                lbl(fx);
+                store_off(old,exp,0,slot_int_t());   /* *expected = old */
+                emit_ri("ADDI",d,ZERO,0);
+                lbl(nd);
+                return d;
+            }
+            if(!strcmp(n->s,"__atomic_test_and_set")&&na==2){
+                int one=tacq(); load_imm(one,1);
+                int old=tacq();
+                emit_amo("AMOSWAP",old,one,a);
+                emit_rr("SLTU",old,ZERO,old);    /* bool(旧值) */
+                return old;
+            }
+            if(!strcmp(n->s,"__atomic_clear")&&na==2){
+                int zero=tacq(); emit_ri("ADDI",zero,ZERO,0);
+                int old=tacq();
+                emit_amo("AMOSWAP",old,zero,a);
+                return zero;
+            }
+            fprintf(stderr,"UNSUPPORTED: __atomic builtin '%s' 未实现（M6 第一刀面外——诚实拒绝）\n",n->s);
+            exit(2);
+        }
         if(!strcmp(n->s,"__builtin_tri_lit")){
             Node *xa;
             if(nargs!=2){ fprintf(stderr,"UNSUPPORTED: __builtin_tri_lit expects 2 args\n"); exit(2); }
