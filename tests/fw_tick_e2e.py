@@ -85,12 +85,16 @@ check("mtime·PyVM 读出=已执行步数（确定性等值 4）", (c.exit_code,
 check("mtime·CVM 等值一致", run_cvm(prog), 4)
 
 # ================ §2 mtime 写忽略 ================
-# slot0 写 mtime←12345（必须被忽略），slot1 读回 → =1（不是 12345）
-prog = [E("CSRRW.H", rd=0, rs1=0, imm=12345 - 2187),
+# slot0 对 mtime **真地址**（2817=2187+630）发 CSRRW.H（写值=x0=0，只读必须忽略），
+# slot1 读回 → =1（步进钟未受扰）。
+# 勘误（2026-12-29 B3 加固暴露）：旧用例写 imm=12345-2187=10158——既超 7-trit
+# 位模式也不是任何 CSR 地址，靠 encode 静默截断成 1410（= 不存在的 CSR 3597）
+# 空转通过，「写忽略」从未真正打到 mtime 上；B3 raise 后现出原形，改真地址。
+prog = [E("CSRRW.H", rd=0, rs1=0, imm=MTIME_H),
         E("CSRRS.H", rd=10, rs1=0, imm=MTIME_H),
         E("ADDI", rd=17, rs1=0, imm=93), E("ECALL")]
 c = run_py(prog)
-check("mtime·PyVM 写忽略（读回=1 非 12345）", (c.exit_code, c.regs[10]), (1, 1))
+check("mtime·PyVM 写忽略（读回=1 非 0）", (c.exit_code, c.regs[10]), (1, 1))
 check("mtime·CVM 写忽略一致", run_cvm(prog), 1)
 
 # ================ §3 deadline 触发 → handler 直接 exit ================

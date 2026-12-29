@@ -1364,9 +1364,11 @@ static inline __uint128_t mulmod45_fast(__uint128_t a,__uint128_t b){
                          b <= (__uint128_t)0xffffffffULL, 1))
         return (__uint128_t)((uint64_t)a * (uint64_t)b);
 #endif
-    if (!c128_ready) {                       /* 2^128 = (2^64)^2 → 2^128 mod M */
-        __uint128_t h64 = ((__uint128_t)1 << 64) % MOD45;
-        C128 = (h64 * h64) % MOD45;
+    if (!c128_ready) {                       /* 2^128 = 2^96 · 2^32 → mod M 拆步算 */
+        __uint128_t c = ((__uint128_t)1 << 96) % MOD45;   /* 2^96 < 2^128 ✓ */
+        c = (c << 16) % MOD45;               /* c<2^71.4 → c<<16<2^87.4 ✓ 不溢出 */
+        c = (c << 16) % MOD45;               /* ×2^16 两次 → 2^128 mod M */
+        C128 = c;
         c128_ready = 1;
     }
     uint64_t a0=(uint64_t)a, a1=(uint64_t)(a>>64), b0=(uint64_t)b, b1=(uint64_t)(b>>64);
