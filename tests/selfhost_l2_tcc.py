@@ -29,7 +29,7 @@ CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
           "-I", "cpp/c/port_tcc", "-I", "cpp/c", "-I", "cc", "-I", "tinycc/include"]
 LIBS = ["cpp/c/port/port_rt.c", "cc/libc.c", "cc/musl.c",
         "cpp/c/port_tcc/syscall_shim.c"]
-ABI_WANT = "int=9 long=9 ll=9 short=9 char=1 ptr=9; short-int=1"
+ABI_WANT = "int=8 long=8 ll=8 short=8 char=1 ptr=8; short-int=1"   # 40-trit：字=8 tryte（tri-gen PTR_SIZE=8）
 
 
 def run(cmd, timeout=300, cwd=ROOT, env=None):
