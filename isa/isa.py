@@ -184,15 +184,18 @@ def get_field(v, lo, hi):
 def put_field(v, lo, hi, x):
     """把字段 x 放入 [lo,hi]；该区间须为 0。按 3^lo 加法叠加。"""
     w = hi - lo + 1
-    assert 0 <= x < 3 ** w, f"字段 x={x} 超出 {w} trit (max {3**w-1})"
-    assert get_field(v, lo, hi) == 0, f"目标字段 [{hi}:{lo}] 区间非零"
+    if not 0 <= x < 3 ** w:
+        raise ValueError(f"字段 x={x} 超出 {w} trit (max {3**w-1})")   # B4：显式 raise，-O 下 assert 会失效
+    if get_field(v, lo, hi) != 0:
+        raise ValueError(f"目标字段 [{hi}:{lo}] 区间非零")
     return v + x * (3 ** lo)
 
 def trit_str(v, width=W):
     ds = []
     for _ in range(width):
         ds.append(str(v % 3)); v //= 3
-    assert v == 0, "值溢出 width trit"
+    if v != 0:
+        raise ValueError(f"值溢出 width trit")   # B4：显式 raise（-O 下 assert 失效）
     return "".join(reversed(ds))
 
 def to_signed_word(v):
@@ -217,12 +220,23 @@ def enc_R(op, funct2, rs2, rs1, funct, rd):
         lo, hi = F[key]; v = put_field(v, lo, hi, val)
     return v
 
+
+def _imm_bits(imm, width):
+    """立即数 → width-trit 3-补码位模式（B3 修复，L1a ISA 加固）。
+    语义与 parse_int 对齐：负数 -lim..-1 回绕为位模式；正数 0..mod-1 直写；
+    越出 [-lim, mod-1] 即 raise——杜绝 `imm % (3**w)` 静默截断（B3）。"""
+    mod = 3 ** width
+    lim = (mod - 1) // 2
+    if not -lim <= imm <= mod - 1:
+        raise ValueError(f"立即数 {imm} 超出 {width}-trit 范围 [-{lim}, {mod-1}]")
+    return imm % mod
+
 def enc_I(op, imm7, rs1, funct, rd):
     v = 0
     for key, val in [("opcode",op),("rd",rd),("funct",funct),("rs1",rs1)]:
         lo, hi = F[key]; v = put_field(v, lo, hi, val)
     # I-type imm[6:0] 占 t13..t19 (7 trit)
-    v = put_field(v, 13, 19, imm7 % (3**7))
+    v = put_field(v, 13, 19, _imm_bits(imm7, 7))
     return v
 
 def enc_S(op, imm7, rs2, rs1, funct):
@@ -239,7 +253,7 @@ def enc_U(op, imm13, rd):
     v = 0
     for key, val in [("opcode",op),("rd",rd)]:
         lo, hi = F[key]; v = put_field(v, lo, hi, val)
-    v = put_field(v, 7, 19, imm13 % (3**13))
+    v = put_field(v, 7, 19, _imm_bits(imm13, 13))
     return v
 
 def encode(name, rd=0, rs1=0, rs2=0, imm=0):
@@ -247,11 +261,11 @@ def encode(name, rd=0, rs1=0, rs2=0, imm=0):
     if fmt == "R":
         return enc_R(op, funct2, rs2, rs1, funct, rd)
     if fmt == "I":
-        return enc_I(op, imm % (3**7), rs1, funct, rd)
+        return enc_I(op, _imm_bits(imm, 7), rs1, funct, rd)
     if fmt in ("S", "B"):
-        return enc_S(op, imm % (3**7), rs2, rs1, funct)
+        return enc_S(op, _imm_bits(imm, 7), rs2, rs1, funct)
     if fmt in ("U", "J"):
-        return enc_U(op, imm % (3**13), rd)
+        return enc_U(op, _imm_bits(imm, 13), rd)
     raise ValueError(fmt)
 
 def decode(inst):
@@ -383,7 +397,7 @@ def decode_c(trytes):
 
 def c_word_width(w):
     """指令词 → 流内宽度（TC=3 tryte，全宽=4）。判别式含预留组 23..26。"""
-    return 3 if (w % 243) % 27 >= 23 else 4
+    return 3 if (w % 243) % 27 == 23 else 4
 
 def pack_stream(words):
     """slot words → tryte 流（TC 取低 3 tryte，全宽取 4）。"""
@@ -399,7 +413,7 @@ def stream_to_words(trytes):
     words = []
     i = 0
     while i < len(trytes):
-        n = 3 if trytes[i] % 27 >= 23 else 4
+        n = 3 if trytes[i] % 27 == 23 else 4
         v = 0
         for j in range(n):
             v += trytes[i + j] * (3 ** (5 * j))
@@ -428,7 +442,7 @@ def migrate_trv1_stream(words):
     for k in range(n):
         w = out[k]
         first = w % 243
-        if first % 27 >= 23:                       # TC：sf3/sf4/sf5 重编
+        if first % 27 == 23:                       # TC：sf3/sf4/sf5 重编
             sf = (w // 27) % 9
             if sf == 5:                            # C-J/C-JAL：imm9 槽距→tryte 距
                 reg_s = get_field(w, 5, 7)
@@ -495,6 +509,6 @@ def stream_offsets(trytes):
     i = 0
     while i < len(trytes):
         offs.append(i)
-        i += 3 if trytes[i] % 27 >= 23 else 4
+        i += 3 if trytes[i] % 27 == 23 else 4
     return offs
 

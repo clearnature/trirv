@@ -381,5 +381,74 @@ check("D5 字长决策 = 实现 XLEN = 45", D.get("D5", {}).get("xlen") == isa.X
 import cc_backend as _cc
 check("D5 字长 = 9 tryte (long=pointer 同宽)", _cc.WORD_TRYTES == 9 == isa.XLEN // 5)
 
+# ---------------------------------------------------------------------------
+# E. 安全加固回归（B1–B6 修复，2026-12-28 ISA 安全审计）
+# ---------------------------------------------------------------------------
+# B4：assert → 显式 raise（-O 下 assert 失效）
+try:
+    isa.put_field(0, 13, 19, 3**7)
+    pf_ok = False
+except ValueError:
+    pf_ok = True
+check("E1 put_field 越界 → ValueError（非 assert）", pf_ok)
+try:
+    isa.put_field(5, 0, 2, 0)   # v=5 的 [2:0] 区非零（=2），重叠写入必报
+    pfz_ok = False
+except ValueError:
+    pfz_ok = True
+check("E2 put_field 目标区非零 → ValueError", pfz_ok)
+try:
+    isa.trit_str(3**7, 7)
+    ts_ok = False
+except ValueError:
+    ts_ok = True
+check("E3 trit_str 溢出 → ValueError", ts_ok)
+# B3：encode 静默截断 → raise；负数回绕语义保留
+try:
+    isa.encode("ADDI", rd=1, rs1=0, imm=3**21)
+    b3a = False
+except ValueError:
+    b3a = True
+check("E4 ADDI imm=3^21 → ValueError（B3 静默截断根除）", b3a)
+try:
+    isa.encode("LUI", rd=1, imm=3**13)
+    b3b = False
+except ValueError:
+    b3b = True
+check("E5 LUI imm=3^13 → ValueError", b3b)
+_d = isa.decode(isa.encode("ADDI", rd=1, rs1=0, imm=-5))
+check("E6 负数 -5 回绕位模式 = 2182（语义保留）", _d["imm"] == 2182, f"got {_d['imm']}")
+# B1：.H 高区 CSR imm = 地址-2187（此前漏减 2187）
+_h1, _ = asm.assemble("CSRRW.H x1, x2, 3000")
+_h2, _ = asm.assemble("CSRRW x1, x2, 3000")
+_h3, _ = asm.assemble("CSRRW.H x1, x2, 813")
+check("E7 CSRRW.H 高区地址减 2187（B1 修复）", isa.decode(_h1[0])["imm"] == 813, f"got {isa.decode(_h1[0])['imm']}")
+check("E8 无后缀高区自动映射一致", isa.decode(_h2[0])["imm"] == 813)
+check("E9 CSRRW.H 低区地址 813 → imm=813（offset 语义）", isa.decode(_h3[0])["imm"] == 813)
+try:
+    asm.assemble("CSRRW.H x1, x2, 3000, extra")
+    b1x = False
+except Exception:
+    b1x = True
+check("E10 .H 多余操作数仍报错", b1x)
+# B2/B6：保留首 tryte 24-26 → 全宽 4-tryte + decode inst=None（双 VM illegal trap 契约）
+_w = 24
+_words = isa.stream_to_words([_w, 0, 0, 0])   # 补满 4 tryte（截断流是 stream_to_words 另一健壮性问题）
+check("E11 保留首 tryte=24 → 全宽 4-tryte（B2 修复）", len(_words) == 1 and _words[0] == _w)
+check("E12 decode(24) → inst None（双 VM illegal trap 契约）", isa.decode(_w)["inst"] is None)
+_vm_r = VM([_w, isa.encode("EBREAK")])
+try:
+    _vm_r.run(max_steps=10); _vm_trap = False
+except RuntimeError:
+    _vm_trap = False
+_vm_trap = _vm_r.csr[isa.CSR["mcause"]] == isa.CAUSE_ILLEGAL
+check("E13 Python VM 保留指令 → CAUSE_ILLEGAL 陷阱", _vm_trap,
+      f"mcause={_vm_r.csr.get(isa.CSR['mcause']) if hasattr(_vm_r,'csr') else '?'}")
+# B7：&sym 仅 ADDI —— 文档断言（docstring 含警告）
+_src = open(os.path.join(_HERE, "asm.py"), encoding="utf-8").read()
+check("E15 &sym 仅 ADDI 已文档化（B7）", "只支持 ADDI" in _src)
+# B8：parse_int 位模式直写语义 + 文档已载（正数全幅）
+check("E16 parse_int 正数全幅直写", asm.parse_int("1500", 7) == 1500)
+
 print(f"\n=== 总结: {PASS} passed, {FAIL} failed ===")
 sys.exit(1 if FAIL else 0)

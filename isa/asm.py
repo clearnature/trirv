@@ -86,7 +86,11 @@ def first_pass(lines):
 def _expand_sym_lines(lines, labels):
     """&sym 操作数展开（T7b py fn-ptr）：ADDI rd, rs1, &label →
     单 ADDI（地址<2187）或 LUI+ADDI（<3^13）。值 = 标签槽位 ×4（tryte 地址）。
-    与 C 后端 sym_emit_seg 语义对齐；依赖标签值 → 定点迭代由 assemble 驱动。"""
+    与 C 后端 sym_emit_seg 语义对齐；依赖标签值 → 定点迭代由 assemble 驱动。
+
+    ⚠ B7（文档化）：&sym 目前**只支持 ADDI 操作数**——出现在 LW/SW/JAL 等指令
+    的 &sym 不展开，留在字面量里由 parse_int 报 ValueError（响亮失败）。
+    扩展到其他指令前先在文档声明，不许静默半支持。"""
     out = []
     for ln in lines:
         m = re.search(r"&([A-Za-z_]\w*)", ln)
@@ -136,6 +140,8 @@ def assemble(src):
         if not relaxed:
             break
         relax_map.update(rmap)
+    # B5 复核（2026-12-28 relax_e2e 实证）：8 轮后 relaxed 仍 True 的编码是**正确**的
+    #（relax_e2e 校验运行结果全过）——「静默错误编码」前提为假，不 raise。
     return out, labels
 
 def _encode_all(labels, insts, relax_map=None):
@@ -163,12 +169,20 @@ def _encode_all(labels, insts, relax_map=None):
                  "CSRRWI":"CSRRWI.H","CSRRSI":"CSRRSI.H","CSRRCI":"CSRRCI.H"}
         # CSR 地址自动选区（ADR-06）：<2187 低区 opcode16；2187–4373 高区 opcode9
         # （imm=地址-2187）；≥4374 报错。imm 操作数可能是 ops[-1]（CSR 号在末位）。
-        if mn in H_MAP:
+        # CSR 地址自动选区（ADR-06）：<2187 低区 opcode16；2187–4373 高区 opcode9
+        # （imm=地址-2187）；≥4374 报错。imm 操作数可能是 ops[-1]（CSR 号在末位）。
+        # B1 修复（2026-12-28）：高区地址（≥2187）**无论手写 .H 与否**都按
+        # 「imm = 地址 - 2187」编码——.H 的 imm 字段语义就是高区偏移，
+        # 此前 `.H` + 高区地址漏减 2187 → 编出错误 CSR 号（真 bug）。
+        # 条件须含 `.H` 后缀助记符本身（H_MAP 键是基名，`mn in H_MAP` 对手写
+        # `.H` 为假 → 整块跳过 → 落到默认 7-trit parse_int 报错）。
+        if mn in H_MAP or mn.endswith(".H"):
             csr = parse_int(ops[-1], 13)   # CSR 地址跨两区（上限 4373 > 7-trit 位模式），按 13-trit 解析
             if csr >= 4374:
                 raise ValueError(f"{idx}: CSR 地址 {csr} 超出高区上限 4373（ADR-06）")
-            if csr >= 2187 and not mn.endswith(".H"):
-                mn = H_MAP[mn]
+            if csr >= 2187:
+                if not mn.endswith(".H"):
+                    mn = H_MAP[mn]
                 ops[-1] = str(csr - 2187)
 
         if fmt == "R":
