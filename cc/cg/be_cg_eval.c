@@ -1232,7 +1232,7 @@ static int eval_cast(Node*n,int d0){
         {
             int v=eval(n->e);
             int kind=conv_classify(expr_type_adt(n->e),expr_type_adt(n));
-            if(kind==CONV_C2R) return cx_c2r_fixup(n->e,expr_type_adt(n),v);   /* complex→实数=取实部 */
+            if(kind==4) return cx_c2r_fixup(n->e,expr_type_adt(n),v);   /* CONV_C2R（fe_c:3131 定义；unity 序 be_cg_eval 在 fe_c 前用数字避免声明链） */   /* complex→实数=取实部 */
             if(kind==CONV_I2F) return emit_fcvt_raw(v,1,d0);   /* i2f：目标浮点 ← 源整数 */
             if(kind==CONV_F2I) return emit_fcvt_raw(v,0,d0); /* f2i */
             return v;
@@ -1435,7 +1435,7 @@ static int eval_bin(Node*n,int d0){
         }
         /* M6 第三刀：复数相等比较（C11 6.5.9）——合成树
          * (ra==rb) && (ia==ib)（!= 取反），分量走既有 double FEQ 路径。 */
-        if(op[0]=='='&&op[1]=='='||!strcmp(op,"!=")){
+        if((op[0]=='='&&op[1]=='=')||!strcmp(op,"!=")){
             Type*clt=expr_type_adt(n->l), *crt=expr_type_adt(n->r);
             if(getenv("TRV_MEMB")) fprintf(stderr,"[cxcmp] op=%s lk=%d rk=%d ck=%d\n",op,
                 clt?type_kind(clt):-1,crt?type_kind(crt):-1,clt?type_contains_complex(clt):-1);
