@@ -61,14 +61,14 @@ TYPES = ["signed char", "unsigned char", "short", "unsigned short", "int", "unsi
          "long", "unsigned long", "long long", "unsigned long long"]
 TNAME = {t: t.replace(" ", "_") for t in TYPES}
 U64 = (1 << 64) - 1
-S45 = (3 ** 45 - 1) // 2
-P45 = 3 ** 45
+S40 = (3 ** 40 - 1) // 2
+P40 = 3 ** 40
 GUEST = {  # 类型 → (下界, 上界, 模数)
     "signed char": (-121, 121, 243), "unsigned char": (0, 242, 243),
-    "short": (-S45, S45, P45), "unsigned short": (0, P45 - 1, P45),
-    "int": (-S45, S45, P45), "unsigned": (0, P45 - 1, P45),
-    "long": (-S45, S45, P45), "unsigned long": (0, P45 - 1, P45),
-    "long long": (-S45, S45, P45), "unsigned long long": (0, P45 - 1, P45),
+    "short": (-S40, S40, P40), "unsigned short": (0, P40 - 1, P40),
+    "int": (-S40, S40, P40), "unsigned": (0, P40 - 1, P40),
+    "long": (-S40, S40, P40), "unsigned long": (0, P40 - 1, P40),
+    "long long": (-S40, S40, P40), "unsigned long long": (0, P40 - 1, P40),
 }
 HOST = {  # 宿主 LP64
     "signed char": (-128, 127, 256), "unsigned char": (0, 255, 256),
@@ -85,22 +85,22 @@ NRANDOM = 2
 
 # 四类命名边界（按各列模型截到值域）：① 正向溢出 / 负向下溢 ② 负数 → 无符号 ③ 越界数乘零 ④ 超宽乘积
 NAMED = [
-    ("①", 0, "long long", "long long", "long long", S45, 1),
-    ("①", 0, "long long", "long long", "long long", -S45, -1),
-    ("①", 1, "long long", "long long", "long long", -S45, 1),
-    ("①", 0, "long long", "long long", "int", S45 // 3, S45 // 3 * 2 + 2),
-    ("①", 1, "long long", "long long", "int", -S45 // 3, S45 // 3 * 2 + 3),
-    ("①", 2, "long long", "long long", "int", S45 // 3, 4),
+    ("①", 0, "long long", "long long", "long long", S40, 1),
+    ("①", 0, "long long", "long long", "long long", -S40, -1),
+    ("①", 1, "long long", "long long", "long long", -S40, 1),
+    ("①", 0, "long long", "long long", "int", S40 // 3, S40 // 3 * 2 + 2),
+    ("①", 1, "long long", "long long", "int", -S40 // 3, S40 // 3 * 2 + 3),
+    ("①", 2, "long long", "long long", "int", S40 // 3, 4),
     ("②", 0, "unsigned long long", "long long", "unsigned", -1, 0),
     ("②", 0, "unsigned long long", "long long", "unsigned", -40, 0),
     ("②", 1, "unsigned", "long long", "unsigned", 0, 1),
     ("③", 2, "unsigned long long", "long long", "int", -5, 0),
-    ("③", 2, "unsigned", "long long", "long long", S45 + 1, 0),
-    ("④", 2, "unsigned long long", "unsigned long long", "unsigned long long", P45 - 1, 3),
-    ("④", 2, "unsigned long long", "unsigned long long", "unsigned long long", P45 - 1, P45 - 1),
-    ("④", 2, "long long", "unsigned long long", "unsigned long long", P45 - 1, 2),
+    ("③", 2, "unsigned", "long long", "long long", S40 + 1, 0),
+    ("④", 2, "unsigned long long", "unsigned long long", "unsigned long long", P40 - 1, 3),
+    ("④", 2, "unsigned long long", "unsigned long long", "unsigned long long", P40 - 1, P40 - 1),
+    ("④", 2, "long long", "unsigned long long", "unsigned long long", P40 - 1, 2),
     ("④", 2, "long long", "long long", "long long", 4611686018427387904, 4611686018427387904),  # 2^62·2^62
-    ("④", 2, "int", "long long", "unsigned long long", -S45, P45 - 1),
+    ("④", 2, "int", "long long", "unsigned long long", -S40, P40 - 1),
     ("char", 0, "signed char", "signed char", "signed char", 121, 1),
     ("char", 0, "unsigned char", "signed char", "signed char", -1, 0),
     ("char", 2, "unsigned char", "signed char", "signed char", -11, 11),
@@ -485,9 +485,9 @@ def main():
     host_rows = build_rows(HOST, 20261206)
     guest_rows = build_rows(GUEST, 20261206)
     cols = [("宿主 clang + UBSan（二进制补码模型）", "host", host_rows, clang_col),
-            ("trirv_cc（45-trit 模型，VM）", "cc", guest_rows, cc_col)]
+            ("trirv_cc（40-trit 模型，VM）", "cc", guest_rows, cc_col)]
     if have_tcc:
-        cols.append(("tri-tcc（45-trit 模型，VM，经 port_tcc 转发头）", "tcc", guest_rows, tcc_col))
+        cols.append(("tri-tcc（40-trit 模型，VM，经 port_tcc 转发头）", "tcc", guest_rows, tcc_col))
     jobs = []                                        # 三列的程序一起排进同一个池
     for label, ptag, rows, runner in cols:
         for i, part in enumerate(chunks(rows, LEAVES_PER_PROG)):
@@ -566,11 +566,11 @@ def main():
     SLL, ULL = "long long", "unsigned long long"
     for R in TYPES:
         lo, hi, M = GUEST[R]
-        slo = max(lo, -S45)                             # 有符号操作数能表达的该类型边界
-        shi = min(hi, S45)
+        slo = max(lo, -S40)                             # 有符号操作数能表达的该类型边界
+        shi = min(hi, S40)
         for op in range(3):
             for (a, b) in ((shi, 1), (slo, -1), (shi, shi), (slo, 0), (-1, 0), (1, -1), (0, -1),
-                           (-S45, -1), (S45, S45)):
+                           (-S40, -1), (S40, S40)):
                 add_row(sent, GUEST, op, R, SLL, SLL, a, b)
             for (a, b) in ((hi, 1), (hi, hi), (0, 1), (1, 2), (hi, 2), (M - 2, 3)):
                 add_row(sent, GUEST, op, R, ULL, ULL, a, b)
@@ -622,7 +622,7 @@ def main():
               caught and hdr.count(old) == 1, detail if hdr.count(old) == 1 else "锚点出现 %d 次" % hdr.count(old))
     lap("D 变异自检（%d 个变异体）" % len(allm))
 
-    print("<stdckdint.h> 三列差分（宿主对 __builtin_*_overflow + 45-trit 模型：clang / trirv_cc / tri-tcc）：",
+    print("<stdckdint.h> 三列差分（宿主对 __builtin_*_overflow + 40-trit 模型：clang / trirv_cc / tri-tcc）：",
           "%d PASS / %d FAIL" % (ok, bad))
     return 0 if bad == 0 else 1
 

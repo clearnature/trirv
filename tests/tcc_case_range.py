@@ -37,8 +37,8 @@ CASES = [
      "return 6; } return 1; }", 6),
     ("dup_big",
      "int main(void){ long x=1;"
-     "switch(x){ case 18446744073709551616: return 1;"
-     "case 18446744073709551616: return 2; } return 3; }", "REJECT"),
+     "switch(x){ case 12157665459056928798: return 1;"
+     "case 12157665459056928798: return 2; } return 3; }", "REJECT"),
 ]
 
 

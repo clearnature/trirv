@@ -25,10 +25,10 @@ def compile_run(src, steps=300000, stdin=b""):
 
 
 def _tlit(v, a):
-    """python oracle：逐 trit Post literal（ISA §6.1 同口径；返回 45-trit 词）"""
+    """python oracle：逐 trit Post literal（ISA §6.1 同口径；返回 40-trit 词）"""
     r = 0
     p = 1
-    for _ in range(45):
+    for _ in range(40):
         v, t = divmod(v, 3)
         r += ((2 - t) if a == 0 else (t + a) % 3) * p
         p *= 3
@@ -36,10 +36,10 @@ def _tlit(v, a):
 
 
 def _tlit_signed(v, a):
-    """45-trit 词 -> 带符号值（compile_run 返回带符号口径）"""
+    """40-trit 词 -> 带符号值（compile_run 返回带符号口径）"""
     w = _tlit(v, a)
-    if w > (3 ** 45 - 1) // 2:
-        w -= 3 ** 45
+    if w > (3 ** 40 - 1) // 2:
+        w -= 3 ** 40
     return w
 
 

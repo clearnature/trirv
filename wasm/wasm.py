@@ -642,7 +642,7 @@ class Gen:
             mn = "FLW.S"
         else:
             v = struct.unpack("<d", ieee_bytes)[0]
-            fmt = tf.TF45
+            fmt = tf.TF40
             mn = "FLW"
         raw = fmt.encode(v)
         addr = self.fconst_raw(raw)

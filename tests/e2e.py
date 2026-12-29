@@ -40,7 +40,7 @@ def main():
     def s(v): return isa.to_signed_word(v)
     print("=== 结果校验 ===")
     print(f"  x10 累加和      = {s(cpu.regs[10])}   (期望 15)")
-    print(f"  x11 TMAX        = {isa.trit_str(cpu.regs[11],45)}")
+    print(f"  x11 TMAX        = {isa.trit_str(cpu.regs[11],40)}")
     print(f"  x12 TNEG        = {s(cpu.regs[12])}   (期望 -15)")
     print(f"  x13 TPACK byte  = {cpu.regs[13]}  (0..255)")
     print(f"  x14 TUNPACK     = {cpu.regs[14]}  (应等于 x10 低5trit={cpu.regs[10] % 243})")

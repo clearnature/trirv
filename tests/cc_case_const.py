@@ -60,17 +60,17 @@ int main(void) { long x = 2147483648; switch (x) { case 2147483648: return 7; } 
 int main(void) { long x = 9223372036854775808; switch (x) {
     case 9223372036854775808: return 7; } return 3; }
 """, 7),
-    ("case_2_64_m1", """
-int main(void) { long x = 18446744073709551615; switch (x) {
-    case 18446744073709551615: return 7; } return 3; }
+    ("case_2_63_m1", """
+int main(void) { long x = 9223372036854775807; switch (x) {
+    case 9223372036854775807: return 7; } return 3; }
 """, 7),
-    ("case_2_64", """
-int main(void) { long x = 18446744073709551616; switch (x) {
-    case 18446744073709551616: return 7; } return 3; }
+    ("case_2_63", """
+int main(void) { long x = 9223372036854775808; switch (x) {
+    case 9223372036854775808: return 7; } return 3; }
 """, 7),
-    ("case_3_45_m1", """
-int main(void) { long x = 2954312706550833698642; switch (x) {
-    case 2954312706550833698642: return 7; } return 3; }
+    ("case_3_40_m1", """
+int main(void) { long x = 12157665459056928800; switch (x) {
+    case 12157665459056928800: return 7; } return 3; }
 """, 7),
     ("case_neg1", """
 int main(void) { long x = -1; switch (x) { case -1: return 7; } return 3; }
@@ -79,8 +79,8 @@ int main(void) { long x = -1; switch (x) { case -1: return 7; } return 3; }
 int main(void) { long x = 9223372036854775808; switch (x) {
     case 2147483648: return 5;
     case 9223372036854775808: return 7;
-    case 18446744073709551615: return 9;
-    case 18446744073709551616: return 11;
+    case 9223372036854775807: return 9;
+    case 9223372036854775809: return 11;
     } return 3; }
 """, 7),
     ("case_no_match", """
@@ -89,9 +89,9 @@ int main(void) { long x = 42; switch (x) {
     case 9223372036854775808: return 7;
     } return 3; }
 """, 3),
-    ("enum_3_45_m1", """
-enum E { A = 2954312706550833698642 }; int main(void) { return (int)A; }
-""", 255),  # P2：enum 走 45-trit 全精度；3^45-1 signed = -1 → exit 255
+    ("enum_3_40_m1", """
+enum E { A = 12157665459056928800 }; int main(void) { return (int)A; }
+""", 255),  # P2：enum 走 40-trit 全精度；3^40-1 signed = -1 → exit 255
     ("case_const_ident", """
 const int K = 5;
 int main(void) { long x = 5; switch (x) { case K: return 7; } return 3; }

@@ -51,7 +51,7 @@ def build():
         lines.append(f"    ADDI x1, zero, {a}")
         lines.append(f"    ADDI x2, zero, {b}")
         for op in OPS:
-            v = trit(a % 3**45, b % 3**45, FN[op])
+            v = trit(a % 3**40, b % 3**40, FN[op])
             lines.append(f"    {op} x3, x1, x2")
             lines.append(f"    SB x3, {len(out)}(x0)")
             out.append(v % 243)
@@ -60,7 +60,7 @@ def build():
     for a, im in IMMS:
         lines.append(f"    ADDI x1, zero, {a}")
         for op in OPS:
-            v = trit(a % 3**45, im % 3**45, FN[op])
+            v = trit(a % 3**40, im % 3**40, FN[op])
             lines.append(f"    {op}I x3, x1, {im}")
             lines.append(f"    SB x3, {len(out)}(x0)")
             out.append(v % 243)

@@ -78,8 +78,8 @@ int main(void) { char a[9223372036854775808]; a[0] = 1; return a[0]; }
     ("local_2_64", """
 int main(void) { char a[18446744073709551616]; a[0] = 1; return a[0]; }
 """, "REJECT"),
-    ("local_3_45_m1", """
-int main(void) { char a[2954312706550833698642]; a[0] = 1; return a[0]; }
+    ("local_3_40_m1", """
+int main(void) { char a[12157665459056928800]; a[0] = 1; return a[0]; }
 """, "REJECT"),
     ("local_negative", """
 int main(void) { char a[-1]; a[0] = 1; return a[0]; }

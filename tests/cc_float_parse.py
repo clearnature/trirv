@@ -3,7 +3,7 @@
 
 路线修正（2026-12-12，用户裁决）：本项目三进制/十二进制原生，无二进制/十进制执行层。
 字面量解析**不得**引入 binary64 位模式作中间件（旧错误路线：文本→binary64→trv_tf40_enc_bits），
-改用纯整数走位：字符累加 → ×10^k / ÷10^k → ×3 归一化 → 取 3^34 尾数舍入 → 直接 TF40 raw。
+改用纯整数走位：字符累加 → ×10^k / ÷10^k → ×3 归一化 → 取 3^29 尾数舍入 → 直接 TF40 raw。
 全程整数，无浮点关键字、无 binary64、无 struct.pack。
 
 B4.5-0′（2026-12-13，用户裁决升级为架构级重写，DEF-FPARSE-01）：实现只剩 cc/declit.c 一份
@@ -37,22 +37,22 @@ C_SRC = os.path.join(ROOT, CCSRC)
 K_SRC = L.KERNEL                         # cc/declit.c——唯一实现
 
 # 固化期望（2026-12-12 生成；B4.5-0′ 起由共享判据 tests/_tf40_dec.py 独立复算，见 §2）
-# raw = sign*3^44 + E*3^34 + M（TF40 布局），由精确有理数正确舍入得到，非 struct.pack
+# raw = sign*3^39 + E*3^29 + q（TF40 布局，q ∈ [3^28, 3^29)），由精确有理数正确舍入得到，非 struct.pack
 ORACLE = [
-    ("1.5", 492385451091805616441),
-    ("0.5", 492368773910105949872),
-    ("1.0", 492382671561522338679),
-    ("1.", 492382671561522338679),
-    ("2.5", 492391010152372171964),
-    ("0.1", 492342090419386483361),
-    ("1e5", 492553298635835148846),
-    ("1.5e-3", 492283128243487312206),
-    ("3.141592653589793", 492399611117267700240),
-    ("100.0", 492450684265490937732),
-    ("0.75", 492372943205530866514),
-    ("1e-5", 492203511211281287009),
-    ("1e10", 492726599364949114536),
-    ("123.456", 492452294059622408428),
+    ("1.5", 2026277576509488134),
+    ("0.5", 2026208946132123251),
+    ("1.0", 2026266138113260653),
+    ("1.", 2026266138113260653),
+    ("2.5", 2026300453301943095),
+    ("0.1", 2026099137528339438),
+    ("1e5", 2026968307143354522),
+    ("1.5e-3", 2025856494829165894),
+    ("3.141592653589793", 2026335848219208643),
+    ("100.0", 2026546025783913324),
+    ("0.75", 2026226103726464471),
+    ("1e-5", 2025528852721322169),
+    ("1e10", 2027681478868103352),
+    ("123.456", 2026552650451121022),
     ("0.0", 0),
 ]
 
@@ -124,8 +124,8 @@ def audit_text(src, kernel=None, sink=None):
          bool(body) and not re.search(r'\b(double|float|long\s+double)\b|\d+\.\d+[fFlL]?', whole))
     emit("1 走位算法含 ×3 归一化（trv_dl_mul_pow3）", "trv_dl_mul_pow3(" in nk)
     emit("1 走位算法含 10^k 分块（trv_dl_mul_pow10）", "trv_dl_mul_pow10(" in nk)
-    emit("1 走位算法含 3^34 尾数归一化与半升舍入（TRV_DL_P34 / TRV_DL_TIE_UP）",
-         "TRV_DL_P34" in nk and "TRV_DL_TIE_UP" in nk)
+    emit("1 走位算法含 3^28 / 3^29 尾数归一化与半升舍入（TRV_DL_P28 / TRV_DL_P29 / TRV_DL_TIE_UP）",
+         "TRV_DL_P28" in nk and "TRV_DL_P29" in nk and "TRV_DL_TIE_UP" in nk)
     for sid, name, ok, detail in L.audit(dict(cc=src, kernel=kernel, libc=L.rd(L.LIBC_SRC),
                                               cc_path=C_SRC, kernel_path=K_SRC, libc_path=L.LIBC_SRC)):
         emit(name, ok)
@@ -216,10 +216,10 @@ def main():
     # §2 共享判据独立复算固化期望（防期望表自身写错）+ 两条 U1-1 时期算不对的事实
     bad = [s for s, want in ORACLE if D.judge(s) != want]
     check("2 共享判据 tests/_tf40_dec.py 复算 15 组期望值全一致（禁 struct.pack）", not bad)
-    check("2 零字面量 0.0 的判据为 +0、-0.0 为 PSN", D.judge("0.0") == 0 and D.judge("-0.0") == 3 ** 44)
-    p33, p34 = 3 ** 33, 3 ** 34
-    check("2 判据事实：3^34 − 0.4 舍入到 3^34 本身（U1-1 时期进位方向写反，oracle 同错）",
-          D.judge("16677181699666568.6") == p33 + (29524 + 34) * p34)
+    check("2 零字面量 0.0 的判据为 +0、-0.0 为 PSN", D.judge("0.0") == 0 and D.judge("-0.0") == D.PSN)
+    p28, p29 = D.P33, D.P34
+    check("2 判据事实：3^34 − 0.4 舍入到 3^34 本身（TF40 下方格距 3^6=729，0.4 远小于半格；U1-1 时期进位方向写反，oracle 同错）",
+          D.judge("16677181699666568.6") == p28 + (29524 + 34) * p29)
     check("2 判据事实：20 位有效数字不回绕（2^64 本身有限）",
           D.judge("18446744073709551616.0") not in (0, 3 ** 44))
 
@@ -228,7 +228,7 @@ def main():
     r = subprocess.run([exe], capture_output=True, text=True,
                        env={**os.environ, 'TRV_FPARSE_SELFTEST': '1'}, timeout=120)
     out = r.stdout + r.stderr
-    mm = re.search(r'FPARSE_SELFTEST\s+(\d+)/(\d+)', out)
+    mm = re.search(r'F40PARSE_SELFTEST\s+(\d+)/(\d+)', out)
     check("3 C 侧 tfparse_selftest 存在且全绿", mm is not None and mm.group(1) == mm.group(2))
     if mm:
         check("3 C 侧 tfparse_selftest 覆盖 ≥ 15 组（B4.5-0′ 起含进位 / 20 位 / 分隔符 / 值域 / 百位 / 尾部）",

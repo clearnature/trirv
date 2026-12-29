@@ -121,25 +121,25 @@ PROBES = [
      "bool f(int v){ return v; }\n"
      "int main(void){ bool b = 5; bool c = 0; c = 7; _Bool a[3] = {0,5,1};\n"
      "  return b*100 + c*10 + f(5) + (a[1] != 1); }", 111),
-    ("int_lit_3_44",
-     # 44 trit 的 3 的幂（字域内）；C 源是十进制拼写，判据是三进制值
-     "int main(void){ long long n=984770902183611232881; return (int)(n%251); }",
-     (3 ** 44) % 251),
-    ("int_lit_12_19",
-     # 十二进制幂 12^19（字域内，12^20 已越过 3^45）
-     "int main(void){ long long n=319479999370622926848; return (int)(n%251); }",
-     (12 ** 19) % 251),
+    ("int_lit_3_39",
+     # 39 trit 的 3 的幂（40-trit 字域内）；C 源是十进制拼写，判据是三进制值
+     "int main(void){ long long n=4052555153018976267; return (int)(n%251); }",
+     (3 ** 39) % 251),
+    ("int_lit_12_17",
+     # 十二进制幂 12^17（40-trit 字域内，12^18 已越过 3^40）
+     "int main(void){ long long n=2218611106740436992; return (int)(n%251); }",
+     (12 ** 17) % 251),
 ]
 
 PINC = ["-I", "cpp/c/port"]        # 电池用例的 #include <stdarg.h>
 # 期望值含三值方言值的探针（1<<3=27 等），宿主二进制上不同值——不进期望值 oracle
 HOST_DIVERGENT = {"static_fold"}
 HOST_C23 = {"bool_norm"}           # 宿主 oracle 用 -std=gnu23
-# 标准宿主 long long 装不下字域上段的 3^44 / 12^19；它们的独立判据由
-# cc_int_lit.py 的 Python 任意精度整数提供，宿主 gcc 不作数值 oracle。
-HOST_ORACLE_SKIP = HOST_DIVERGENT | {"int_lit_3_44", "int_lit_12_19"}
+# 标准宿主 long long 装不下 12^17（2.2e15 可装，但与三值方言无涉——保守保留跳过）；
+# 字域上段大字面量的独立判据由 cc_int_lit.py 的 Python 任意精度整数提供。
+HOST_ORACLE_SKIP = HOST_DIVERGENT | {"int_lit_12_17"}
 LEX_REJECTS = [
-    ("int_lit_3_45_overflow", "int main(void){ return 2954312706550833698643ULL; }"),
+    ("int_lit_3_40_overflow", "int main(void){ return 12157665459056928801ULL; }"),
     ("int_lit_12_20_overflow", "int main(void){ return 3833759992447475122176ULL; }"),
 ]
 

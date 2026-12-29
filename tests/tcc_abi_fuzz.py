@@ -17,7 +17,7 @@ import _bootstrap  # noqa: F401
 
 import tcc_abi_e2e as abi
 
-P45 = 3 ** 45
+P40 = 3 ** 40
 
 
 def gen_params(rng):
@@ -81,13 +81,13 @@ def gen_invalid(rng):
     if k == 1:
         return ("int main(){ _BitInt(%d) x=1; return (int)x; }" %
                 65, "reject")
-    bad = P45 + rng.randint(0, 10 ** 12)
+    bad = P40 + rng.randint(0, 10 ** 12)
     return ("int main(){ long x=%d; return (int)x; }" % bad, "reject")
 
 
 def gen_literal(rng):
-    a = rng.randrange(P45)
-    b = rng.randrange(P45)
+    a = rng.randrange(P40)
+    b = rng.randrange(P40)
     small = rng.randint(1, 1000)
     kinds = ["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>"]
     op = rng.choice(kinds)
@@ -96,9 +96,9 @@ def gen_literal(rng):
     if op == "%":
         b = b or 1
     if op == "<<":
-        expr = "x << %d" % rng.randint(0, 44)
+        expr = "x << %d" % rng.randint(0, 39)
     elif op == ">>":
-        expr = "x >> %d" % rng.randint(0, 44)
+        expr = "x >> %d" % rng.randint(0, 39)
     else:
         expr = "x %s y" % op
     if rng.random() < 0.35:
@@ -107,9 +107,9 @@ def gen_literal(rng):
     else:
         core = "return (int)((%s) %% 251);" % expr
     src = ("int main(){ long x=%d; long y=%d; %s }" % (a, b, core))
-    # 10% 超域拒绝样本（3^45 + k）
+    # 10% 超域拒绝样本（3^40 + k）
     if rng.random() < 0.10:
-        bad = P45 + rng.randint(0, 10 ** 12)
+        bad = P40 + rng.randint(0, 10 ** 12)
         src = "int main(){ long x=%d; return (int)x; }" % bad
         return src, "reject"
     return src, "run"

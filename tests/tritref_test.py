@@ -21,7 +21,7 @@ L, MOD, BASE = R.L, R.MOD, R.BASE
 #   ref_* 一律用 Python 整数 + 3 的幂直接算
 # --------------------------------------------------------------------------
 def ref_div(a, b):
-    """有符号除法，向零截断，b==0 得 0（ISA 语义）。a/b 为无符号 45-trit。"""
+    """有符号除法，向零截断，b==0 得 0（ISA 语义）。a/b 为无符号 40-trit。"""
     x, y = R.sgn(R.from_int(a)), R.sgn(R.from_int(b))
     if y == 0:
         return 0
@@ -46,7 +46,7 @@ def ref_sra(a, k):
 
 def ref_tritwise(a, b, mode):
     v = 0
-    for i in range(45):
+    for i in range(40):
         x, y = (a // 3 ** i) % 3, (b // 3 ** i) % 3
         d = min(x, y) if mode == 0 else max(x, y) if mode == 1 else (x + y) % 3
         v += d * 3 ** i
@@ -169,22 +169,22 @@ def main():
         f = R.mul_lo(f, R.from_int(k))
         want *= k
     got = R.to_int(f)
-    print(f"  20! mod 3^45 = {got}   {'OK' if got == want % MOD else 'FAIL'}")
+    print(f"  20! mod 3^40 = {got}   {'OK' if got == want % MOD else 'FAIL'}")
 
     # ---------------- 成本表 ----------------
-    # 一律用**全宽**操作数（45 trit），这才是硬件的关键路径。
+    # 一律用**全宽**操作数（40 trit），这才是硬件的关键路径。
     # 之前用 12345678 这种窄操作数统计，MUL 只算到 30 —— 那是 3~4 tryte 的开销，
     # 被当成了全宽成本，属于口径错误。
-    FULL = R.from_int(MOD - 1)                # 45 trit，全 2（负，符号一眼可判）
-    RAND = R.from_int(MOD * 7 // 11)          # 45 trit，随机分布
-    NEARHALF = R.from_int(MOD // 2 + 1)       # 45 trit，= 111..12，符号扫描最坏
+    FULL = R.from_int(MOD - 1)                # 40 trit，全 2（负，符号一眼可判）
+    RAND = R.from_int(MOD * 7 // 11)          # 40 trit，随机分布
+    NEARHALF = R.from_int(MOD // 2 + 1)       # 40 trit，= 111..12，符号扫描最坏
     def dense(w):
         """w 个 tryte 全 242 —— 该宽度下最密的数，用于宽度标度（避免稀疏值失真）。"""
         return R.from_int(R.BASE ** w - 1)
 
     FOUR = dense(4)
 
-    print(f"\n成本表（trit 级原语次数，与宿主无关；主列 45-trit 全宽）")
+    print(f"\n成本表（trit 级原语次数，与宿主无关；主列 40-trit 全宽）")
     print(f"{'ISA 操作':<28}{'全宽':>7}{'4tryte':>8}  主要构成")
     rows = []
 

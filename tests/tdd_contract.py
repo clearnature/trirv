@@ -329,19 +329,19 @@ def section_big_frame():
 
 
 # ---------------------------------------------------------------- §7 位运算代数律
-P45 = 3 ** 40
-HALF45 = (P45 - 1) // 2
+P40 = 3 ** 40
+HALF40 = (P40 - 1) // 2
 
 
-def _raw(x): return x % P45
+def _raw(x): return x % P40
 def _val(v):
-    v %= P45
-    return v if v <= HALF45 else v - P45
+    v %= P40
+    return v if v <= HALF40 else v - P40
 
 
 def _trits(x):
     x = _raw(x); ts = []
-    for _ in range(45):
+    for _ in range(40):
         ts.append(x % 3); x //= 3
     return ts
 
@@ -363,9 +363,9 @@ def b_or(a, b):
 def b_xor(a, b):
     ta, tb = _trits(a), _trits(b)
     return _val(_from_trits([(x + y) % 3 for x, y in zip(ta, tb)]))
-def b_not(a):    return _val(P45 - 1 - _raw(a))          # TNOT ≡ -1-a
+def b_not(a):    return _val(P40 - 1 - _raw(a))          # TNOT ≡ -1-a
 # 移位：<< = ×3^k 回绕；>> 无符号 raw ÷3^k、有符号 ÷3^k 向零截断（≡ 除法）
-def b_shl(a, k):  return _val(_raw(a) * 3 ** k % P45)
+def b_shl(a, k):  return _val(_raw(a) * 3 ** k % P40)
 def b_shru(a, k): return _val(_raw(a) // 3 ** k)
 def b_shrs(a, k):
     q = abs(a) // 3 ** k
@@ -374,7 +374,7 @@ def b_shrs(a, k):
 
 def section_bitlaws():
     section("§7 位运算代数律（三值本征：min/max/mod-3/TNOT，2026-11-22 方言拍板）")
-    a, b, c = 123456789, -987654321, HALF45
+    a, b, c = 123456789, -987654321, HALF40
 
     # --- 7.1 成立的律（每条都是单个运算或对合，不跨运算组合）---
     holds = [
@@ -429,7 +429,7 @@ def section_bitlaws():
     rng = random.Random(20261119)
     pairs = []
     for _ in range(8):
-        pairs.append((rng.randrange(-HALF45, HALF45), rng.randrange(-HALF45, HALF45)))
+        pairs.append((rng.randrange(-HALF40, HALF40), rng.randrange(-HALF40, HALF40)))
     bad = 0
     for x, y in pairs:
         for sym, fn in (("&", b_and), ("|", b_or), ("^", b_xor)):
@@ -504,9 +504,9 @@ def section_nested_calls():
 def section_shifts():
     section("§10 三值移位契约（x<<k = ×3^k 回绕；x>>k = ÷3^k 向零截断 ≡ 除法）")
     import re as _re
-    a_vals = [0, 1, -1, -8, 242, 123456789, -987654321, HALF45]
+    a_vals = [0, 1, -1, -8, 242, 123456789, -987654321, HALF40]
 
-    # --- 10.1 左移就是乘 3^k（按 3^45 回绕），不是乘 2^k ---
+    # --- 10.1 左移就是乘 3^k（按 3^40 回绕），不是乘 2^k ---
     bad = 0
     for a in a_vals:
         for k in (0, 1, 3, 11, 45, 71):
@@ -517,7 +517,7 @@ def section_shifts():
                 bad += 1
                 print(f"  [FAIL] {a}<<{k}: 得 {got}，期望 {want}"
                       f"{'（×2 而不是 ×3？）' if got == a * (2 ** k) else ''}")
-    check("左移 = ×3^k 并按 3^45 回绕（48 例）", bad == 0, f"{bad} 例错")
+    check("左移 = ×3^k 并按 3^40 回绕（48 例）", bad == 0, f"{bad} 例错")
 
     # --- 10.2 右移：无符号 raw ÷3^k，有符号 ÷3^k 向零截断（≡ 除法口径）---
     bad = 0
@@ -538,7 +538,7 @@ def section_shifts():
 
     # --- 10.3 常量路径与变量路径必须逐值一致（两条独立代码路径）---
     bad = 0
-    for a in (1, -8, 123456789, HALF45):
+    for a in (1, -8, 123456789, HALF40):
         for k in (0, 1, 5, 40, 71):
             for op, ty in (("<<", "int"), (">>", "unsigned"), (">>", "int")):
                 c1, _p, _s = compile_run_py(f"int main(){{ {ty} a={a}; return a {op} {k}; }}", 800000)
