@@ -55,10 +55,12 @@ ISA_DECISIONS = {
     "D5": {
         "topic": "数据字长",
         "xlen": 40,
-        "applied": "2026-11-18: 维持 45 trit（9 tryte）；曾试改 40 trit 后撤回",
-        "rejected": "40 trit（为迎合 LP64 而改；三进制硬件无 64 位概念，该约束不成立）",
-        "reason": "LP64 是宿主二进制 ABI 惯例，TriRV 是 3 补码三进制 ISA，硬件位宽本就不是 2 的幂；"
-                  "long=pointer=40 trit 已同宽 = 8 tryte = 64-bit base-243（ADR-01 v2，2026-12-29 工艺对齐修订）。",
+        "applied": "2026-12-29（ADR-01 v2）：45→40 trit（9→8 tryte），推翻 11-18 的 45-trit 拍板"
+                   "（历史：11-18 曾试改 40 trit 后撤回）",
+        "rejected": "45 trit（9 tryte）：3^45 超 uint64，宿主打包/互操作需双字搬运；"
+                    "40 trit 时 MOD_X=3^40 恰好无损装 uint64",
+        "reason": "long=pointer=40 trit 同宽 = 8 tryte = 64-bit base-243（ADR-01 v2）；"
+                  "8-tryte 数据字与 4-tryte 全宽指令 2:1 对齐，流制密度友好。",
     },
 }
 
@@ -159,7 +161,7 @@ INST = {
     "AMOOR":(18,1,3,"R"), "AMOXOR":(18,1,4,"R"), "AMOMIN":(18,1,5,"R"), "AMOMAX":(18,1,6,"R"),
     # F 扩展（P2）：rd/rs1/rs2 字段对 F-ARITH/F-CMP 是 freg 编号；
     # F-MEM 的 rs1 是整数地址寄存器、rd 是 freg（FLW）或 rs2 是 freg（FSW）。
-    # funct2 低 1 trit 表示档位：0=TF20(.S) 1=TF45(.D)，本阶段先实现 TF45。
+    # funct2 低 1 trit 表示档位：0=TF20(.S) 1=TF40(.D)，本阶段先实现 TF40。
     "FADD":(19,0,1,"R"), "FSUB":(19,1,1,"R"), "FMUL":(19,2,1,"R"),
     "FDIV":(19,3,1,"R"), "FSQRT":(19,4,1,"R"),
     "FADD.S":(19,0,0,"R"), "FSUB.S":(19,1,0,"R"), "FMUL.S":(19,2,0,"R"),
@@ -173,7 +175,7 @@ INST = {
     # （对齐 RISC-V FCVT 强制 rtz 的先例；funct 2-trit 恰余 8 槽）。拍板 2026-11-21。
     "FCVT.W.T":(20,8,0,"R"),
     "FEQ":(21,0,1,"R"), "FLT":(21,1,1,"R"), "FLE":(21,2,1,"R"),
-    # P3：TF20 档比较（funct2=0，与上面的 TF45 funct2=1 不撞码）
+    # P3：TF20 档比较（funct2=0，与上面的 TF40 funct2=1 不撞码）
     "FEQ.S":(21,0,0,"R"), "FLT.S":(21,1,0,"R"), "FLE.S":(21,2,0,"R"),
 }
 
@@ -514,4 +516,3 @@ def stream_offsets(trytes):
         offs.append(i)
         i += 3 if trytes[i] % 27 == 23 else 4
     return offs
-

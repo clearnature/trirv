@@ -117,7 +117,7 @@ class VM:
         self.packed = isinstance(program, StreamProg)   # 3b.2：容器标记自动选引擎
         self.imem_offs = None
         self._dcache = {}                # slot → decoded dict（decode 占 profile 53%）
-        # F 扩展浮点寄存器堆：f0..f31，存 TF45 的 45-trit raw（= (sign,mant,exp3)
+        # F 扩展浮点寄存器堆：f0..f31，存 TF40 的 40-trit raw（= (sign,mant,exp3)
         # 分离表示的无损打包）。裸 double 会把指数卡在 3^646，违背全阶码模型；
         # raw 打包天然无损，算术时才 decompose → mant 进 FPU、exp3 走整数 → compose。
         self.freg = [0] * 32
@@ -177,7 +177,7 @@ class VM:
                 self.mem[addr + i] = t
 
     def _setup_argv(self, args):
-        """零页：argc@0 argv数组地址@9 envp@18；参数串在 mmap 区之下高地址带。
+        """零页：argc@0 argv数组地址@W envp@2W（W=WORD_TRYTES）；参数串在 mmap 区之下高地址带。
         与 vm.c 的 vm_init_ex 保持字节级一致（差分测试依赖）。
         注意：args 为空时【完全不写内存】—— 零页可能被数据段占用
         （wasm hello 的 data 段从 0 开始），写了会把段数据清掉。"""
@@ -185,23 +185,24 @@ class VM:
         if gargc == 0:
             return
         base = self.mmap_ptr - 16
-        arr = ((base - (gargc + 1) * 9) // 9) * 9
+        W = self.WORD_TRYTES
+        arr = ((base - (gargc + 1) * W) // W) * W
         self._store_word(0, gargc)
-        self._store_word(9, arr)
-        self._store_word(18, 0)
-        sp = ((arr - gargc * 9 * 12) // 9) * 9
+        self._store_word(W, arr)
+        self._store_word(2 * W, 0)
+        sp = ((arr - gargc * W * 12) // W) * W
         for i, s in enumerate(args):
             data = s.encode("latin1") if isinstance(s, str) else bytes(s)
-            need = ((len(data) + 1 + 8) // 9) * 9     # 串+NUL，9 对齐
+            need = ((len(data) + 1 + W - 1) // W) * W  # 串+NUL，字对齐
             if sp - need < 262144:
                 break
             sentry = sp - need                        # 先减后写：串占 [sentry,sp)
-            self._store_word(arr + i * 9, sentry)
+            self._store_word(arr + i * W, sentry)
             for k, ch in enumerate(data):
                 self.mem[sentry + k] = ch % 243
             self.mem[sentry + len(data)] = 0
             sp = sentry
-        self._store_word(arr + gargc * 9, 0)     # argv[argc] = NULL
+        self._store_word(arr + gargc * W, 0)     # argv[argc] = NULL
 
     # ---- 统一内存：按宽度读写（tryte 为单位）----
     def _load_word(self, addr):
@@ -219,8 +220,9 @@ class VM:
         return self.mem[addr] % 243 if 0 <= addr < len(self.mem) else 0
 
     def _overlap(self, addr, size, reserved):
-        """写入 [addr,addr+size) 是否与保留字 [reserved,reserved+9) 重叠。"""
-        return reserved >= 0 and addr < reserved + 9 and reserved < addr + size
+        """写入 [addr,addr+size) 是否与保留字 [reserved,reserved+W) 重叠（W=WORD_TRYTES）。"""
+        return (reserved >= 0 and addr < reserved + self.WORD_TRYTES
+                and reserved < addr + size)
 
     # ---- Zicsr + 特权态辅助 ----
     def _csr_read(self, addr):
@@ -584,7 +586,7 @@ class VM:
             self.clear_tid_addr = a0
             ret = self.tid
         elif num == SYS_CLOCK_GETTIME:
-            # clock_gettime(clk_id, timespec*)：写 sec(低字)+nsec(高字)，各 9 tryte
+            # clock_gettime(clk_id, timespec*)：写 sec(低字)+nsec(高字)，各 W=WORD_TRYTES(8) tryte
             # clk_id=0(CLOCK_REALTIME)→宿主 epoch；其余 clk_id 走 +1ms 单调钟(确定性)
             if a0 == 0 and 0 <= a1 < len(self.mem) - 2 * self.WORD_TRYTES:
                 self._store_word(a1, int(_time_mod.time()))
@@ -614,7 +616,7 @@ class VM:
             else:
                 ret = EINVAL
         elif num == SYS_MMAP:
-            # mmap(addr, len, prot, flags, fd, offset)：匿名映射，高位向下分配，9 对齐
+            # mmap(addr, len, prot, flags, fd, offset)：匿名映射，高位向下分配，字对齐
             length = ((a1 + self.WORD_TRYTES - 1) // self.WORD_TRYTES) * self.WORD_TRYTES
             addr = self.mmap_ptr - length
             if length > 0 and self.brk_ptr < addr:
@@ -789,7 +791,7 @@ class VM:
         elif name == "MUL":
             self.regs[rd] = u(a * b)
         elif name in ("MULH", "MULHSU", "MULHU"):
-            # 90-trit 全乘积的高半（Python 大整数天然无溢出）。
+            # 80-trit 全乘积的高半（Python 大整数天然无溢出）。
             # 有符号操作数用 s() 解释；无符号操作数直接用 word (0..MOD-1)。
             av, bv = self.regs[rs1], self.regs[rs2]
             if name == "MULHU":
@@ -906,10 +908,10 @@ class VM:
             if self.regs[rs1] >= self.regs[rs2]:
                 self.pc = old_pc + sc * s(isa.sign_extend_imm(imm))
         elif name == "SW":
-            # 字存储：9 tryte（局部变量/栈/指针目标）
+            # 字存储：8 tryte（局部变量/栈/指针目标）
             addr = s(self.regs[rs1]) + s(isa.sign_extend_imm(imm))
             self._store_word(addr, self.regs[rs2])
-            if self.lr_valid and self._overlap(addr, 9, self.lr_addr): self.lr_valid = False
+            if self.lr_valid and self._overlap(addr, self.WORD_TRYTES, self.lr_addr): self.lr_valid = False
         elif name == "SB":
             # tryte 存储：1 tryte（char/字符串缓冲区）
             addr = s(self.regs[rs1]) + s(isa.sign_extend_imm(imm))
@@ -979,7 +981,7 @@ class VM:
         elif name == "TNEG":
             self.regs[rd] = u(-s(self.regs[rs1]))       # 3 补码取负
         elif name == "TSEXT":
-            # 取 rs1 低 5 trit（1 tryte）按 3 补码符号扩展到 45 trit。
+            # 取 rs1 低 5 trit（1 tryte）按 3 补码符号扩展到 40 trit。
             # 低 5 trit 无符号值 t∈[0,242]，半阈值 (3^5-1)//2=121；t>121 视为负 (t-243)。
             t5 = self.regs[rs1] % (3 ** 5)
             sv = t5 if t5 <= 121 else t5 - 243
@@ -1070,7 +1072,7 @@ class VM:
         elif name in ("FENCE", "FENCE.I"):
             pass                               # 内存屏障（ADR-05：FENCE.I 同为 NOP）
         elif name in ("FLW", "FSW", "FLW.S", "FSW.S"):
-            # F 边界转换：内存 45-trit raw ↔ freg。offset 是 tryte 地址偏移。
+            # F 边界转换：内存 40-trit raw ↔ freg。offset 是 tryte 地址偏移。
             # FLW/FSW 只原样搬运 raw（不解释格式），两档共用；档位由后续算术指令的
             # funct2 决定。.S 变体（funct 0/2）与 .D（funct 1/3）在此无语义差别。
             addr = s(self.regs[rs1]) + s(isa.sign_extend_imm(imm))
@@ -1078,11 +1080,11 @@ class VM:
                 self.freg[rd] = self._load_word(addr) % MOD
             else:
                 self._store_word(addr, self.freg[rs2] % MOD)
-                if self.lr_valid and self._overlap(addr, 9, self.lr_addr):
+                if self.lr_valid and self._overlap(addr, self.WORD_TRYTES, self.lr_addr):
                     self.lr_valid = False
         elif name in ("FADD", "FSUB", "FMUL", "FDIV", "FSQRT",
                       "FADD.S", "FSUB.S", "FMUL.S", "FDIV.S", "FSQRT.S"):
-            # 档位：带 .S 后缀或 funct2==0 → TF20，否则 TF45。
+            # 档位：带 .S 后缀或 funct2==0 → TF20，否则 TF40。
             fmt = tf.TF20 if (name.endswith(".S") or d.get("funct2", 1) == 0) else tf.TF40
             base = name.split(".")[0]
             av, bv = self.freg[rs1] % MOD, self.freg[rs2] % MOD
@@ -1103,7 +1105,7 @@ class VM:
             self.regs[rd] = tf.f_cmp(self.freg[rs1] % MOD, self.freg[rs2] % MOD,
                                      fmt, opn)
         elif name in ("FCVT.W", "FCVT.W.T", "FCVT.F"):
-            # 整数 ↔ 浮点（TF45）：FCVT.W rd=freg→整数写 rd（round-to-nearest）；
+            # 整数 ↔ 浮点（TF40）：FCVT.W rd=freg→整数写 rd（round-to-nearest）；
             # FCVT.W.T 向零截断（rtz，C 的 (int) cast / wasm trunc 语义）；
             # FCVT.F 整数 rs1→freg[rd]
             if name == "FCVT.W":

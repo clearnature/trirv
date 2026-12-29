@@ -188,7 +188,7 @@ if ensure_cvm():
             data += struct.pack("<I", r & 0xFFFFFFFF)
         return data
 
-    # 结果写内存地址 1000（9 tryte/字，可用单条 ADDI 装载）。构造：算出 x1，SW x1,0(x2),ECALL
+    # 结果写内存地址 1000（8 tryte/字，可用单条 ADDI 装载）。构造：算出 x1，SW x1,0(x2),ECALL
     RESULT = 1000
     def cvm_case(name, setup, op_insts, expected):
         # setup: (regs dict) ; op 计算到 x1
@@ -242,7 +242,7 @@ BIG = ("void g(){ int b[200]; int i=0; while(i<200){ b[i]=99; i=i+1; } }\n"
 got, _ = run_c(BIG)
 check("大栈帧：跨调用后 a[150] 仍为 11", got == 11, f"got {got}")
 
-# E2. 大常量 >= 3^20：分段装载，覆盖到 3^45-1
+# E2. 大常量 >= 3^20：分段装载，覆盖到 3^40 及 40-trit 回绕（3^44 mod 3^40）
 for n in (3**20, 3**20-1, 3**21, 10**12, 3**40, 3**44):
     got, _ = run_c(f"int main(){{ return {n}; }}")
     check(f"大常量 {n} 装载正确", got == s(n % isa.MOD_X), f"got {got}, exp {s(n % isa.MOD_X)}")
@@ -376,10 +376,10 @@ check("D4 I 型立即数决策 = 实现 7 trit",
       D.get("D4", {}).get("i_imm_trits") == 7 and isa.decode(e("ADDI", imm=3**7-1))["imm"] == 3**7-1)
 check("D4 U 型立即数决策 = 实现 13 trit",
       D.get("D4", {}).get("u_imm_trits") == 13 and isa.decode(e("LUI", imm=3**13-1))["imm"] == 3**13-1)
-# D5：45-trit 数据字长（LP64 不适用于三进制硬件，见 §9）
-check("D5 字长决策 = 实现 XLEN = 45", D.get("D5", {}).get("xlen") == isa.XLEN == 45)
+# D5：40-trit 数据字长（ADR-01 v2，2026-12-29；见 §9）
+check("D5 字长决策 = 实现 XLEN = 40", D.get("D5", {}).get("xlen") == isa.XLEN == 40)
 import cc_backend as _cc
-check("D5 字长 = 9 tryte (long=pointer 同宽)", _cc.WORD_TRYTES == 9 == isa.XLEN // 5)
+check("D5 字长 = 8 tryte (long=pointer 同宽)", _cc.WORD_TRYTES == 8 == isa.XLEN // 5)
 
 # ---------------------------------------------------------------------------
 # E. 安全加固回归（B1–B6 修复，2026-12-28 ISA 安全审计）
