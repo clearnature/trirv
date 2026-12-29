@@ -2,11 +2,11 @@
  *
  * 自包含的可移植实现：不依赖 <limits.h>，不依赖 __builtin_*，除无符号模运算之外不依赖任何
  * 由实现定义的行为。同一份源码编进三列——宿主（二进制补码）、trirv_cc 与 tri-tcc
- * （45-trit 平衡三进制，在 VM 上运行）——给出同一套语义。
+ * （40-trit 平衡三进制，在 VM 上运行（ADR-01 v2））——给出同一套语义。
  * 三列差分门禁：tests/stdckdint_diff.py（宿主对 __builtin_*_overflow + Python 精确模型）。
  * 各列经自己的入口找到同一份头（三列同源）：trirv_cc 自举 -I cpp/c/port；tri-tcc 经
  * cpp/c/port_tcc/stdckdint.h 转发（它自带的 tinycc/include/stdckdint.h 走 __tcc_*_overflow，是 64 位
- * 二进制模型，在 45-trit 目标上不对）；宿主构建经 cpp/c/port_host/stdckdint.h 转发（不用工具链恰好
+ * 二进制模型，在 40-trit 目标上不对）；宿主构建经 cpp/c/port_host/stdckdint.h 转发（不用工具链恰好
  * 自带的那个——Apple clang 21 自带一个走 __builtin_*_overflow 的）。编译器源码 cc/arena.c 自用
  * ckd_add 做两处尺寸计算（ADR-45 v2 步骤 2）。
  *
@@ -22,7 +22,7 @@
  *
  * 写法受以下实测事实约束（2026-12-06，VM 运行期）：
  *  · guest 的 char 是 1 tryte = 5 trit（有符号 ±121、无符号 0..242），short/int/long/long long
- *    都是 45 trit；有符号值域对称（没有补码那种多出来的一个负数）。结果类型的值域一律在运行期
+ *    都是 40 trit；有符号值域对称（没有补码那种多出来的一个负数）。结果类型的值域一律在运行期
  *    从类型自己求（0 赋给该类型的变量再取反），不走 <limits.h>，也不走常量折叠。
  *  · tri-tcc 的常量折叠按 64 位二进制模型——常量表达式里的 ~0ULL 会折成 2^64-1。界值只从
  *    「已赋值 0 的变量」求。

@@ -50,10 +50,10 @@ def check(name, got, want):
 # (name, c_source, expected_exit&0xFF)
 
 def _tlit(v, a):
-    """python oracle：逐 trit Post literal（ISA §6.1 同口径；返回 45-trit 词）"""
+    """python oracle：逐 trit Post literal（ISA §6.1 同口径；返回 40-trit 词）"""
     r = 0
     p = 1
-    for _ in range(45):
+    for _ in range(40):
         v, t = divmod(v, 3)
         r += ((2 - t) if a == 0 else (t + a) % 3) * p
         p *= 3
@@ -63,8 +63,8 @@ def _tlit(v, a):
 def _tlit_exit(v, a):
     """exit 口径：带符号值 &0xFF（坑实录 3b：词 > 半阈值即为负）"""
     w = _tlit(v, a)
-    if w > (3 ** 45 - 1) // 2:
-        w -= 3 ** 45
+    if w > (3 ** 40 - 1) // 2:
+        w -= 3 ** 40
     return w & 0xFF
 
 CASES = [
@@ -279,14 +279,14 @@ CASES = [
     ("char 算术提升", "int main(void){ char a=250; char b=10; return a+b; }", 17),
     ("short≡int 不窄化", "int main(void){ int v=60000; return (short)v; }", 60000&0xFF),
 
-    # ---- struct 9-对齐（拍板 2026-11-21：成员起始一律 9-对齐、尺寸 9-圆整，
+    # ---- struct word 对齐（ADR-01 v2：成员起始一律 8-对齐、尺寸 8-圆整，
     #      对齐 ABI §6 与 trirv_cc；char 数组成员元素连续、起始 9-对齐） ----
-    ("struct 成员9对齐", "struct S{char c; int *p;}; struct S s; int main(void){ return (int)((char*)&s.p - (char*)&s); }", 9),
-    ("struct 尺寸", "struct S{char c; int *p;}; int main(void){ return sizeof(struct S); }", 18),
-    ("struct 纯标量间距", "struct P{int a; int b;}; struct P p; int main(void){ return (int)((char*)&p.b - (char*)&p.a); }", 9),
-    ("struct 数组元素步长", "struct S{char c; int *p;}; struct S arr[2]; int main(void){ return (int)((char*)&arr[1] - (char*)&arr[0]); }", 18),
-    ("struct char数组成员", "struct S{char buf[4]; int i;}; struct S s; int main(void){ return (int)((char*)&s.i - (char*)&s); }", 9),
-    ("struct 嵌套", "struct I{int x;}; struct O{char c; struct I in;}; struct O o; int main(void){ return (int)((char*)&o.in - (char*)&o); }", 9),
+    ("struct 成员word对齐", "struct S{char c; int *p;}; struct S s; int main(void){ return (int)((char*)&s.p - (char*)&s); }", 8),
+    ("struct 尺寸", "struct S{char c; int *p;}; int main(void){ return sizeof(struct S); }", 16),
+    ("struct 纯标量间距", "struct P{int a; int b;}; struct P p; int main(void){ return (int)((char*)&p.b - (char*)&p.a); }", 8),
+    ("struct 数组元素步长", "struct S{char c; int *p;}; struct S arr[2]; int main(void){ return (int)((char*)&arr[1] - (char*)&arr[0]); }", 16),
+    ("struct char数组成员", "struct S{char buf[4]; int i;}; struct S s; int main(void){ return (int)((char*)&s.i - (char*)&s); }", 8),
+    ("struct 嵌套", "struct I{int x;}; struct O{char c; struct I in;}; struct O o; int main(void){ return (int)((char*)&o.in - (char*)&o); }", 8),
 
     # ---- __tint2 4-tryte/20-trit 档（批次 C2 方案 A：LW4/SW4 存取 + mod 3^20
     #      窄化，2026-11-23 拍板；sizeof=4，寄存器内 int 语义）----

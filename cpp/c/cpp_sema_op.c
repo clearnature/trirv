@@ -149,7 +149,7 @@ void sema_const_obj_guard(Sema *S, Node *lhs) {
 }
 
 /* 基路径求值 + 注记落点（T2-b-0）：from ≠ to 时求路径；二义 / 过深 = E0；
- * 含非零跳或跨虚根头（W3.2 方案 A，基位 0 偏移 18）→ 节点记 up_path / up_n
+ * 含非零跳或跨虚根头（W3.2 方案 A，基位 0 偏移 16）→ 节点记 up_path / up_n
  * （up_base = 首跳，旧读者与 dump 兼容）。 */
 static int note_path(Sema *S, Node *rhs, const char *from, const char *to,
                      int *path) {

@@ -30,7 +30,7 @@ typedef struct {
     int mant_trits;
 } TFFmt;
 
-static inline void tf45_init(TFFmt *f, const __uint128_t *POW3) {
+static inline void tf40_init(TFFmt *f, const __uint128_t *POW3) {
     f->P_MANT = POW3[TF40_MANT_TRITS];
     f->P_NORM = POW3[TF40_MANT_TRITS - 1];
     f->P_SIGN = POW3[TF40_EXP_TRITS + TF40_MANT_TRITS];

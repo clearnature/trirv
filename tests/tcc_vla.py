@@ -76,11 +76,11 @@ int main(void){
     ("sizeof 与 9 对齐", r'''
 int main(void){
   int n=5; int a[n];
-  if (sizeof(a) != 45) return 1;
-  if (((long)a) % 9 != 0) return 2;
+  if (sizeof(a) != 40) return 1;
+  if (((long)a) % 8 != 0) return 2;
   char c[n+3];
   if (sizeof(c) != 8) return 3;
-  if (((long)c) % 9 != 0) return 4;
+  if (((long)c) % 8 != 0) return 4;
   a[4]=7; c[7]=3;
   return a[4]+c[7];
 }

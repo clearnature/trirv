@@ -68,11 +68,11 @@ static int tri_align8_ovf(unsigned n, unsigned *out) {
     return 0;
 }
 
-/* out = 请求 n tryte 需要的整块字数（2 字头 + ceil(n/9) 数据字）；放不下返回 1 */
+/* out = 请求 n tryte 需要的整块字数（2 字头 + n 向上取整后的数据字数）；放不下返回 1 */
 static int tri_need(int n, int *out) {
     unsigned bytes; unsigned words;
     if (tri_align8_ovf(n, &bytes)) return 1;
-    if (tri_add_ovf(bytes / 9, 2, &words)) return 1;
+    if (tri_add_ovf(bytes / 8, 2, &words)) return 1;
     *out = words;
     return 0;
 }
@@ -82,7 +82,7 @@ static int tri_need(int n, int *out) {
 static int tri_grow_top(int words) {
     int base; int newtop; unsigned add; unsigned total;
     base = brk(0);
-    if (tri_mul_ovf(words, 9, &add)) return 0;
+    if (tri_mul_ovf(words, 8, &add)) return 0;
     if (tri_add_ovf(base, add, &total)) return 0;
     newtop = total;
     if (newtop < 0) return 0;
@@ -255,4 +255,3 @@ int* realloc(int *p, int n) {
     free(p);
     return np;
 }
-

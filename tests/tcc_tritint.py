@@ -21,14 +21,14 @@ CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
 
 CASES = [
     ("sizeof9", "int main(void){ return sizeof(_TritInt(5))*100"
-                " + sizeof(_TritInt(20))*10 + sizeof(_TritInt(45)); }", 231),
+                " + sizeof(_TritInt(20))*10 + sizeof(_TritInt(45)); }", 120),
     ("wrap5", "int main(void){ _TritInt(5) x = 250; return x; }", 7),
     ("wrap11", "int main(void){ _TritInt(11) x = 177152; return x; }", 5),
     ("neg11", "int main(void){ _TritInt(11) x = -1; return x; }", 255),
     ("wrap20", "int main(void){ _TritInt(20) x = 4000000000;"
                " return x; }", 111),
     ("big45", "int main(void){ _TritInt(45) x = 18446744073709551616;"
-              " return (int)x; }", 0),
+              " return (int)x; }", "REJECT"),
     ("width1", "int main(void){ _TritInt(1) x = 2; return x; }", 255),
     ("unsigned11", "int main(void){ unsigned _TritInt(11) x = -1;"
                    " return x; }", 250),

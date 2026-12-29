@@ -63,16 +63,50 @@
 #ifndef TRV_DL_WINDOW
 #define TRV_DL_WINDOW 1                            /* 窗口路径的默认开关；0 = 关闭（同构对拍用）*/
 #endif
-
-typedef unsigned int trv_dl_limb;                 /* host：32 位；guest：40-trit，值恒 < 2^32 */
-typedef unsigned long long trv_dl_u64;            /* host：64 位；guest：40-trit，积恒 < 2^64 */
-
+/* 双宽度条件编译（2026-12-29，guest 40-trit 字回绕修复）：
+ *   host：limb 基 2^32，limb×f+carry ≈ 2^64，trv_dl_u64（真 64 位）精确；
+ *   guest：trv_dl_u64 是 40-trit 字（值域 < 3^40 ≈ 1.216e19 < 2^64），基 2^32 的 limb×f
+ *   直乘全部回绕 → limb 基改 2^16：limb×f+carry ≤ 2^16×2^16+2^16 < 3^40，guest 字装得下。
+ * 所有依赖基宽的常数（容量 / 窗口 / 误差界单位 / 3^k 与 10^k 分块因子）按 TRV_DL_LB 派生；
+ * 出口 trv_dl_pack 做「二进制重建」：内核内部是 2^16 权重的 limb 序，出口按二进制
+ * 2^16 权重拼出真值再拆成 hi/lo 两个 32 位二进制半部（消费方 raw = hi×2^64 + lo，
+ * cc/cg/be_float.c 与 libc-musl/musl/strtod.c 语义不变）。 */
+#ifdef __TRIRV__
+#define TRV_DL_LB 16                               /* guest：limb 位宽（基 = 2^16）*/
+#else
+#define TRV_DL_LB 32                               /* host：limb 位宽（基 = 2^32，口径不动）*/
+#endif
+#if TRV_DL_LB == 16
+#define TRV_DL_BASE 65536ULL
+#define TRV_DL_P3BLK 59049ULL                      /* 3^10 < 2^16：×3^k 的分块因子 */
+#define TRV_DL_P3EXP 10
+#define TRV_DL_P10BLK 10000ULL                     /* 10^4 < 2^16（10^5 > 2^16 不行）*/
+#define TRV_DL_P10EXP 4
+#define TRV_DL_P10SKIP 15                          /* 尾部细化：dc ≥ 2^15·nc 才敢整块 ×10^4（10^4 < 2^14）*/
+#define TRV_DL_SLIMBS 256                          /* 4096 位 = 256 × 16 */
+#define TRV_DL_LIMBS 3584                          /* 57344 位 = 3584 × 16 */
+#define TRV_DL_KLIMBS 212                          /* 1000 位十进制 < 2^3322 → 208 limb + 余量 */
+#define TRV_DL_WIN 8                               /* 窗口 128 位 = 8 × 16：54 位商 + 余量 */
+#define TRV_DL_RELBITS 112                         /* 每丢一个 limb 至多 2^−16；WIN−1 次丢位 */
+#else
 #define TRV_DL_BASE 4294967296ULL                  /* 2^32：limb 进制，只用乘除取模，不用移位 */
+#define TRV_DL_P3BLK 3486784401ULL                 /* 3^20 < 2^32 */
+#define TRV_DL_P3EXP 20
+#define TRV_DL_P10BLK 1000000000ULL                /* 10^9 < 2^32 */
+#define TRV_DL_P10EXP 9
+#define TRV_DL_P10SKIP 31                          /* 尾部细化：dc ≥ 2^31·nc 才敢整块 ×10^9（10^9 < 2^30）*/
 #define TRV_DL_SLIMBS 128                          /* 常用档 limb 数（4096 位）*/
 #define TRV_DL_LIMBS 1792                          /* 大数档（57344 位）*/
+#define TRV_DL_KLIMBS 108                          /* 1000 位十进制 < 2^3322 → 104 limb */
+#define TRV_DL_WIN 4                               /* 窗口 limb 数：128 位 = 54 位商 + 余量 */
+#define TRV_DL_RELBITS 96                          /* 相对误差界的单位：2^−96 = 2^(−32·(TRV_DL_WIN − 1)) */
+#endif
+
+typedef unsigned int trv_dl_limb;                 /* host：32 位；guest：40-trit，值恒 < 2^LB */
+typedef unsigned long long trv_dl_u64;            /* host：64 位；guest：40-trit，小基积恒 < 3^40 */
+
 #define TRV_DL_KMAX 1000                           /* 进大数的有效数字上限；其余走尾部精确细化 */
 #define TRV_DL_KMIN 18                              /* 尾部细化精确的下限：M > 2×3^29 */
-#define TRV_DL_KLIMBS 108                          /* 1000 位十进制 < 2^3322 → 104 limb */
 #define TRV_DL_LOOPMAX 64                          /* 归一化循环上限：粗估后至多几步 */
 #define TRV_DL_TRV_BIAS 29524
 #define TRV_DL_TRV_MAXE 59048
@@ -86,8 +120,6 @@ typedef unsigned long long trv_dl_u64;            /* host：64 位；guest：40-
 #define TRV_DL_ERR_LOOP 2                          /* 内部：归一化循环超上限 */
 #define TRV_DL_ERR_DIV 3                           /* 内部：除法不变量被破坏 */
 #define TRV_DL_ERR_UNC 4                           /* 内部：窗口路径判定不了，落回精确路径 */
-#define TRV_DL_WIN 4                               /* 窗口 limb 数：128 位 = 54 位商 + 余量 */
-#define TRV_DL_RELBITS 96                          /* 相对误差界的单位：2^−96 = 2^(−32·(TRV_DL_WIN − 1)) */
 #define TRV_DL_ERRBIG 65536                         /* 相对误差界计数到这个量级即落回（正常输入远到不了）*/
 #define TRV_DL_PATH_EXACT 0                        /* 精确路径直接出结果 */
 #define TRV_DL_PATH_WIN 1                          /* 窗口路径出结果 */
@@ -137,8 +169,8 @@ static int trv_dl_topbits(const TrvDlBig *a){
     t=a->w[a->n-1]; while(t){ b++; t/=2; }
     return b;
 }
-/* 下界的位数：窗口模式下含被丢掉的 32·sh 位。 */
-static int trv_dl_bitlen(const TrvDlBig *a){ return a->n==0?0:32*a->sh+(a->n-1)*32+trv_dl_topbits(a); }
+/* 下界的位数：窗口模式下含被丢掉的 LB·sh 位。 */
+static int trv_dl_bitlen(const TrvDlBig *a){ return a->n==0?0:TRV_DL_LB*a->sh+(a->n-1)*TRV_DL_LB+trv_dl_topbits(a); }
 static void trv_dl_set_u(TrvDlBig *a,trv_dl_u64 v){
     a->w[0]=(trv_dl_limb)(v%TRV_DL_BASE); a->w[1]=(trv_dl_limb)(v/TRV_DL_BASE); a->n=2; a->sh=0; a->err=0; trv_dl_trim(a);
 }
@@ -162,7 +194,7 @@ static void trv_dl_sub(TrvDlBig *a,const TrvDlBig *b){
     trv_dl_trim(a);
 }
 /* 相对误差界折成绝对界（大整数）：ε < err×M×2^−96，取上界 ⌊err×M/2^96⌋ + 1；err = 0 即 0。
- * 自低向高一遍乘加，只留商（第 TRV_DL_RELBITS/32 个 limb 起）的 limb。容量不足返回 -1。 */
+ * 自低向高一遍乘加，只留商（第 TRV_DL_RELBITS/TRV_DL_LB 个 limb 起）的 limb。容量不足返回 -1。 */
 static int trv_dl_errbig(TrvDlBig *dst,const TrvDlBig *a){
     trv_dl_u64 carry=0; int i,j=0;
     trv_dl_zero(dst);
@@ -171,12 +203,12 @@ static int trv_dl_errbig(TrvDlBig *dst,const TrvDlBig *a){
     for(i=0;i<a->n;i++){
         trv_dl_u64 t=(trv_dl_u64)a->w[i]*a->err+carry;
         carry=t/TRV_DL_BASE;
-        if(i>=TRV_DL_RELBITS/32){
+        if(i>=TRV_DL_RELBITS/TRV_DL_LB){
             if(j>=dst->cap) return -1;
             dst->w[j++]=(trv_dl_limb)(t%TRV_DL_BASE);
         }
     }
-    if(carry&&a->n>=TRV_DL_RELBITS/32){       /* 末位进位是乘积的第 a->n 个 limb，够到商才留 */
+    if(carry&&a->n>=TRV_DL_RELBITS/TRV_DL_LB){       /* 末位进位是乘积的第 a->n 个 limb，够到商才留 */
         if(j>=dst->cap) return -1;
         dst->w[j++]=(trv_dl_limb)carry;
     }
@@ -270,16 +302,16 @@ static int trv_dl_add_small(TrvDlBig *a,trv_dl_u64 v){
     }
     return 0;
 }
-/* a ×= 3^k：按 3^20 = 3486784401 < 2^32 分块，零头 3^(k mod 20) 合成一个因子（< 3^19 < 2^32）。
+/* a ×= 3^k：按 TRV_DL_P3BLK = 3^TRV_DL_P3EXP < 2^LB 分块，零头 3^(k mod TRV_DL_P3EXP) 合成一个因子（< 2^LB）。
  * 零头不拆成逐个 ×3：窗口模式下逐个 ×3 不丢 limb 时误差界按绝对单位连乘放大。 */
 static int trv_dl_mul_pow3(TrvDlBig *a,int k){
-    while(k>=20){ if(trv_dl_mul_small(a,3486784401ULL)) return -1; k-=20; }
+    while(k>=TRV_DL_P3EXP){ if(trv_dl_mul_small(a,TRV_DL_P3BLK)) return -1; k-=TRV_DL_P3EXP; }
     if(k>0){ if(trv_dl_mul_small(a,trv_dl_powi(3,k))) return -1; }
     return 0;
 }
-/* a ×= 10^k：按 10^9 分块，零头 10^(k mod 9) 合成一个因子。 */
+/* a ×= 10^k：按 TRV_DL_P10BLK = 10^TRV_DL_P10EXP 分块，零头合成一个因子。 */
 static int trv_dl_mul_pow10(TrvDlBig *a,int k){
-    while(k>=9){ if(trv_dl_mul_small(a,1000000000ULL)) return -1; k-=9; }
+    while(k>=TRV_DL_P10EXP){ if(trv_dl_mul_small(a,TRV_DL_P10BLK)) return -1; k-=TRV_DL_P10EXP; }
     if(k>0){ if(trv_dl_mul_small(a,trv_dl_powi(10,k))) return -1; }
     return 0;
 }
@@ -357,8 +389,8 @@ static int trv_dl_divmod(const TrvDlBig *u,const TrvDlBig *v,TrvDlBig *vn,TrvDlB
     int n2=v->n,n1p,i,s; trv_dl_u64 pow_lo=1,pow_hi,q1=0,q0;
     if(n2==0||u->n>v->n+2) return -1;
     if(u->n==0){ *qout=0; trv_dl_zero(rem); return 0; }
-    s=32-trv_dl_topbits(v);
-    pow_hi=trv_dl_pow2(32-s);
+    s=TRV_DL_LB-trv_dl_topbits(v);
+    pow_hi=trv_dl_pow2(TRV_DL_LB-s);
     trv_dl_copy(vn,v);
     if(s){ pow_lo=trv_dl_pow2(s); if(trv_dl_mul_small(vn,pow_lo)) return -1; }
     n1p=u->n;
@@ -459,7 +491,7 @@ static int trv_dl_e10(const TrvDlScan *st){ return st->exp10-st->lzfrac-st->sfra
 static int trv_dl_need(const TrvDlScan *st){
     int e=trv_dl_e10(st), base=(e>=0?e+st->k:-e), bits=base*3322/1000+192;
     if(st->n>st->k) bits+=st->k*3322/1000+16;
-    return bits/32+2;
+    return bits/TRV_DL_LB+2;
 }
 
 /* ---------------------------------------------------------------- 层 6′：尾部与门槛的精确比较 */
@@ -478,9 +510,9 @@ static int trv_dl_tail_cmp(const TrvDlScan *st,const char *s,int len,int c2,TrvD
     if(trv_dl_mul_small(dc,2)) return -TRV_DL_ERR_CAP;
     while(done<z){                                /* 跳过尾部的前导零；门槛在这些位上非零则 c > F */
         if(trv_dl_cmp(nc,dc)>=0) return -1;       /* c ≥ 1 > F：尾部不可能越过门槛 */
-        if(z-done>=9&&trv_dl_bitlen(dc)-trv_dl_bitlen(nc)>=31){
-            if(trv_dl_mul_small(nc,1000000000ULL)) return -TRV_DL_ERR_CAP;   /* nc×10^9 < dc：这 9 位门槛恒为 0 */
-            done+=9; continue;
+        if(z-done>=TRV_DL_P10EXP&&trv_dl_bitlen(dc)-trv_dl_bitlen(nc)>=TRV_DL_P10SKIP){
+            if(trv_dl_mul_small(nc,TRV_DL_P10BLK)) return -TRV_DL_ERR_CAP;   /* nc×10^P10EXP < dc：这些位门槛恒为 0 */
+            done+=TRV_DL_P10EXP; continue;
         }
         if(trv_dl_mul_small(nc,10)) return -TRV_DL_ERR_CAP;
         done++;
@@ -509,21 +541,30 @@ static int trv_dl_tail_cmp(const TrvDlScan *st,const char *s,int len,int c2,TrvD
 }
 
 /* ---------------------------------------------------------------- 层 7：打包 */
-/* raw = q + e×3^29（取负再 + 3^39 = 243×3^29）。3^29 拆成两个 limb 逐位乘加，不出现 2^64 以上的中间量。 */
+/* raw = q + e×3^29（取负再 + 3^39 = 59049×3^29），出口二进制重建（guest 修复 2026-12-29）：
+ * 内部以 2^LB 权重的 limb 序累加三项（每项都是单个 u64 乘积 < 3^40，guest 字装得下），
+ * 出口按二进制 2^LB 权重 Horner 重建真值——消费方（be_float / strtod）按
+ * raw = hi×2^64 + lo 解释，lo 就是完整的二进制 64 位 raw，hi 恒 0，语义不变。 */
 static void trv_dl_pack(trv_dl_u64 q,int e,int neg,TrvDlOut *out){
-    trv_dl_u64 pmlo=TRV_DL_P29%TRV_DL_BASE,pmhi=TRV_DL_P29/TRV_DL_BASE,t,c=0;
-    trv_dl_limb w0,w1,w2;
-    t=(trv_dl_u64)e*pmlo; w0=(trv_dl_limb)(t%TRV_DL_BASE); c=t/TRV_DL_BASE;
-    t=(trv_dl_u64)e*pmhi+c; w1=(trv_dl_limb)(t%TRV_DL_BASE); w2=(trv_dl_limb)(t/TRV_DL_BASE);
-    t=(trv_dl_u64)w0+(q%TRV_DL_BASE); w0=(trv_dl_limb)(t%TRV_DL_BASE); c=t/TRV_DL_BASE;
-    t=(trv_dl_u64)w1+(q/TRV_DL_BASE)+c; w1=(trv_dl_limb)(t%TRV_DL_BASE); c=t/TRV_DL_BASE;
-    w2=(trv_dl_limb)((trv_dl_u64)w2+c);
-    if(neg){                                      /* + 3^39 = 59049 × 3^29（TF40 符号位权重：3^10×3^29） */
-        t=59049ULL*pmlo+w0; w0=(trv_dl_limb)(t%TRV_DL_BASE); c=t/TRV_DL_BASE;
-        t=59049ULL*pmhi+w1+c; w1=(trv_dl_limb)(t%TRV_DL_BASE); c=t/TRV_DL_BASE;
-        w2=(trv_dl_limb)((trv_dl_u64)w2+c);
+    trv_dl_limb w[6]; int i;
+    trv_dl_u64 t,c; int n2=(neg?3:2);             /* 项：q、e×3^29（、59049×3^29）*/
+    trv_dl_u64 term[3];
+    term[0]=q; term[1]=(trv_dl_u64)e*TRV_DL_P29; if(neg) term[2]=59049ULL*TRV_DL_P29;
+    for(i=0;i<6;i++) w[i]=0;
+    for(i=0;i<n2;i++){
+        c=term[i]; int j=0;
+        while(c&&j<6){                            /* 值域保证 raw < 3^40 < 2^64 → ≤ 6 个 16 位 limb（host 用不满）*/
+            t=(trv_dl_u64)w[j]+c%TRV_DL_BASE;
+            w[j]=(trv_dl_limb)(t%TRV_DL_BASE); c=c/TRV_DL_BASE+t/TRV_DL_BASE; j++;
+        }
     }
-    out->lo=(trv_dl_u64)w0+(trv_dl_u64)w1*TRV_DL_BASE; out->hi=(trv_dl_u64)w2;
+#if TRV_DL_LB == 16
+    out->lo=(((trv_dl_u64)w[3]*TRV_DL_BASE+w[2])*TRV_DL_BASE+w[1])*TRV_DL_BASE+w[0];
+    out->hi=(trv_dl_u64)w[4]+(trv_dl_u64)w[5]*TRV_DL_BASE;
+#else
+    out->lo=(trv_dl_u64)w[1]*TRV_DL_BASE+w[0];
+    out->hi=(trv_dl_u64)w[3]*TRV_DL_BASE+w[2];
+#endif
 }
 
 /* ---------------------------------------------------------------- 层 5–6：换算、归一化、舍入 */
@@ -603,10 +644,13 @@ static int trv_dl_compute(const TrvDlScan *st,const char *s,int len,TrvDlWork *w
         if(trv_dl_mul_small(r,2)) return TRV_DL_ERR_CAP;
         cdn=(trv_dl_cmp(r,v)<=0);
         trv_dl_zero(r);                                                     /* 必升：p = edb×q */
-        for(i=0;i<edb.n;i++){
-            one[0]=edb.w[i];
-            if(trv_dl_mac(r,&x,(trv_dl_limb)(q%TRV_DL_BASE),i)) return TRV_DL_ERR_CAP;
-            if(trv_dl_mac(r,&x,(trv_dl_limb)(q/TRV_DL_BASE),i+1)) return TRV_DL_ERR_CAP;
+        {   trv_dl_limb ql[4]; int nq=0,j; trv_dl_u64 t=q;
+            while(t){ ql[nq++]=(trv_dl_limb)(t%TRV_DL_BASE); t/=TRV_DL_BASE; }   /* q < 3^29：host ≤ 2 limb，guest ≤ 3 limb */
+            for(i=0;i<edb.n;i++){
+                one[0]=edb.w[i];
+                for(j=0;j<nq;j++)
+                    if(trv_dl_mac(r,&x,ql[j],i+j)) return TRV_DL_ERR_CAP;
+            }
         }
         cup=0;
         if(trv_dl_cmp(rem,r)>=0){

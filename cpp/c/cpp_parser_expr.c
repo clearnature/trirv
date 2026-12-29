@@ -137,14 +137,14 @@ static Node *p_primary_body(void) {
         const char *sv = t->val;
         if (strchr(sv, '.') || strchr(sv, 'e') || strchr(sv, 'E'))
             parse_err(t->line, "浮点字面量暂不支持");
-        /* base-0 语义（0x/0b/前导 0）+ 45-trit 值域（0.1.1 G3） */
+        /* base-0 语义（0x/0b/前导 0）+ 40-trit 值域（0.1.1 G3；ADR-01 v2） */
         const char *q = sv;
         int base = 10;
         if (q[0] == '0' && (q[1] == 'x' || q[1] == 'X')) { base = 16; q += 2; }
         else if (q[0] == '0' && (q[1] == 'b' || q[1] == 'B')) { base = 2; q += 2; }
         else if (q[0] == '0' && q[1] != 0) { base = 8; q++; }
         /* 0.1.16：去 __int128——十进制字符串大数累加 + 上限字面比较
-         * （3^45 = 2954312706550833698643；值域判定与 Python 原型同口径） */
+         * （3^40 = 12157665459056928801；值域判定与 Python 原型同口径） */
         char big[64]; int blen = 1;
         big[0] = '0'; big[1] = 0;
         unsigned long v = 0;   /* 无符号累加：超域值在范围检查前回绕（有定义），
@@ -165,7 +165,7 @@ static Node *p_primary_body(void) {
             }
             while (carry) {
                 if (blen >= 40)
-                    parse_err(t->line, "字面量超 45-trit 字值域（<3^45）");
+                    parse_err(t->line, "字面量超 40-trit 字值域（<3^40）");
                 memmove(big + 1, big, (size_t)blen + 1);
                 big[0] = (char)('0' + carry % 10);
                 carry /= 10;
@@ -173,8 +173,8 @@ static Node *p_primary_body(void) {
             }
             v = v * base + d;
         }
-        if (blen > 22 || (blen == 22 && strcmp(big, "2954312706550833698643") >= 0))
-            parse_err(t->line, "字面量超 45-trit 字值域（<3^45）");
+        if (blen > 20 || (blen == 20 && strcmp(big, "12157665459056928801") >= 0))
+            parse_err(t->line, "字面量超 40-trit 字值域（<3^40）");
         Node *n = ast_new(NK_NUM, t->line); n->num = (long)v;
         return n;
     }

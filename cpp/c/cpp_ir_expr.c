@@ -763,7 +763,7 @@ IrVal ir_expr(IrFn *f, Node *e, int want_ref) {
             /* DEF-X1-CADD-TY-01（2026-12-20）：节点 ty 与值类型都是左值对象类型（hir.h 契约）——
              * 此前把槽类型 ptr(对象) 写在节点上：`(*p += 2)` 的 CADD 成了 ptr(int)，`(*cp += 2)`
              * （char 对象）按整字装载存储而不走 char 的 LB/SB，`(*p += 2) + y` 把结果当指针算；
-             * 消费者改按 ty 判指针算术后直接错编（int 对象被按 9 缩放）。 */
+             * 消费者改按 ty 判指针算术后直接错编（int 对象被按 8 缩放）。 */
             return ir_make(ir_node(f, strcmp(e->s, "+") == 0 ? "CADD" : "CSUB",
                                strcmp(e->s, "+") == 0 ? "-3" : "-4",
                                ir_type_tok(o.ty), slot_id + 1, 0, a2, b, -1),
@@ -1249,7 +1249,7 @@ IrVal ir_call(IrFn *f, Node *e, int want_ref) {
             if (IR_FAILED) {
                 return ir_make(-1, IRV_RVAL, ctype_void());
             }
-            sv = ir_member_raw(f, vptr, ctype_ptr(ctype_void()), 9 * (k + 1));
+            sv = ir_member_raw(f, vptr, ctype_ptr(ctype_void()), 8 * (k + 1));
             slot = ir_value(f, &sv);
         }
         if (IR_FAILED) {

@@ -163,8 +163,8 @@ void sema_check_stmt(Sema *S, Node *s, Scope *sc, int is_const) {
                                                  S->cur_ns);
             if (!tck) tck = ctype_name(s->a->sty);
             int sz = sema_class_size(S, tck);
-            if (sz > 72)                             /* 0.1.1 G2：__ex_buf 容量 */
-                sema_error("E0", "throw 对象尺寸超 __ex_buf 容量 72（≤8 int 槽）");
+            if (sz > 64)                             /* 0.1.1 G2：__ex_buf 容量（40-trit：8 槽 × 8 tryte，旧 45 口径 72） */
+                sema_error("E0", "throw 对象尺寸超 __ex_buf 容量 64（≤8 int 槽 × 8 tryte）");
         } else if (type_kind(s->a->sty) != TY_INT && type_kind(s->a->sty) != TY_CHAR)
             sema_error("E0", "throw 操作数限 int/char/类左值/类右值调用");
         break;

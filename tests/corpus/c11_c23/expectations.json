@@ -137,8 +137,8 @@
     {
       "file": "26_const_arith.c",
       "std": "c11",
-      "kind": "reject",
-      "error": "constant expression expected",
+      "kind": "positive",
+      "exit": 0,
       "trirv_cc": {
         "kind": "positive",
         "exit": 0
@@ -195,8 +195,9 @@
     {
       "file": "92_reject_alignas_reduce.c",
       "std": "c11",
-      "kind": "reject",
-      "error": "cannot reduce alignment"
+      "kind": "positive",
+      "exit": 0,
+      "note": "40-trit ABI: int 对齐 = 8，_Alignas(8) 不再降对齐（原 9-对齐时代的拒绝前提失效）"
     },
     {
       "file": "95_reject_tag_conflict.c",

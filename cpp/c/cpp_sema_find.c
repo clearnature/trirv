@@ -322,7 +322,7 @@ int sema_path_shifted(Sema *S, const char *from, const int *path, int n) {
     return 0;
 }
 
-/* 类尺寸（tryte）：每成员一槽 9；嵌套类/基子对象递归；虚根头 +18。
+/* 类尺寸（tryte）：每成员一槽 8；嵌套类/基子对象递归；虚根头 +16。
  * 与 trirv_cc sizeof 逐项对齐（0.1.1 G2）——throw 容量检查用。 */
 static int class_size_r(Sema *S, const char *ckey, char **seen, int nseen) {
     for (int i = 0; i < nseen; i++)
@@ -331,13 +331,13 @@ static int class_size_r(Sema *S, const char *ckey, char **seen, int nseen) {
     ClassInfo *ci = sema_find_class(S, ckey);
     if (!ci) return 0;
     int sz = 0;
-    if (sema_vroot_head(S, ci)) sz += 18;
+    if (sema_vroot_head(S, ci)) sz += 16;
     for (int b = 0; b < ci->nbases; b++)
         sz += class_size_r(S, ci->bases[b], seen, nseen);
     for (int m = 0; m < ci->nmems; m++) {
         CType *mt = ci->mems[m].ty;
         if (type_kind(mt) == TY_STRUCT) sz += class_size_r(S, ctype_name(mt), seen, nseen);
-        else sz += 9;
+        else sz += 8;
     }
     return sz;
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""P2a tri-tcc 45-trit case range / ordering 契约（GNU 扩展）。
+"""P2a tri-tcc 40-trit case range / ordering 契约（GNU 扩展）。
 
 tri-tcc 支持 `case a ... b`；trirv_cc 不支持 GNU range，因此本套件只锁
 tri-tcc 一侧：
@@ -22,8 +22,8 @@ CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
 
 CASES = [
     ("range_big",
-     "int main(void){ long x=18446744073709551617;"
-     "switch(x){ case 18446744073709551616 ... 18446744073709551618:"
+     "int main(void){ long x=12157665459056928798;"
+     "switch(x){ case 12157665459056928796 ... 12157665459056928798:"
      "return 5; } return 1; }", 5),
     ("range_neg",
      "int main(void){ long x=-1;"
@@ -32,8 +32,8 @@ CASES = [
      "int main(void){ long x=0;"
      "switch(x){ case -1 ... 1: return 9; } return 1; }", 9),
     ("merge_big_adjacent",
-     "int main(void){ long x=18446744073709551616;"
-     "switch(x){ case 18446744073709551616: case 18446744073709551617:"
+     "int main(void){ long x=12157665459056928798;"
+     "switch(x){ case 12157665459056928797: case 12157665459056928798:"
      "return 6; } return 1; }", 6),
     ("dup_big",
      "int main(void){ long x=1;"
@@ -63,7 +63,7 @@ def main():
               f"compile_rc={c.returncode} exit={got} want={want}")
         if not ok and c.returncode != 0:
             print("    " + c.stderr.strip()[:160])
-    print(f"tri-tcc 45-trit case range：{len(CASES)-bad}/{len(CASES)}")
+    print(f"tri-tcc 40-trit case range：{len(CASES)-bad}/{len(CASES)}")
     return 0 if bad == 0 else 1
 
 

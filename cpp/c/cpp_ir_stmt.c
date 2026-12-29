@@ -1245,7 +1245,7 @@ void ir_emit_thunks(Sema *S, Node *cd, Scope *root) {
                 fs.dtors_so_far = NULL;
                 rt = ir_prelude(&f, NULL);
                 {
-                    IrVal own = ir_member_raw(&f, ir_this(&f), ctype_ptr(ctype_void()), 9);
+                    IrVal own = ir_member_raw(&f, ir_this(&f), ctype_ptr(ctype_void()), 8);
 
                     args[nargs++] = ir_value(&f, &own);
                 }
@@ -1437,7 +1437,7 @@ int ir_ctor_vset(IrFn *f, Sema *S, Node *cd, ClassInfo *ci, int rt) {
         /* 根自身块 */
         mv = ir_member_raw(f, thisn, vpfty, 0);
         rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, lo_printf("%s_vt", cname), lo_printf("ptr(struct(%s_v))", cname))));
-        mv = ir_member_raw(f, thisn, ownty, 9);
+        mv = ir_member_raw(f, thisn, ownty, 8);
         rt = ir_chain(f, rt, ir_store(f, &mv, thisn));
         mv = ir_member_raw(f, ir_sym(f, lo_printf("%s_vt", cname), lo_printf("ptr(struct(%s_v))", cname)), timty, 0);
         rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, lo_printf("%s_ti", cname), "ptr(char)")));
@@ -1446,7 +1446,7 @@ int ir_ctor_vset(IrFn *f, Sema *S, Node *cd, ClassInfo *ci, int rt) {
             if (!impl) {
                 continue;
             }
-            mv = ir_member_raw(f, ir_sym(f, lo_printf("%s_vt", cname), lo_printf("ptr(struct(%s_v))", cname)), slotmty, 9 * (k + 1));
+            mv = ir_member_raw(f, ir_sym(f, lo_printf("%s_vt", cname), lo_printf("ptr(struct(%s_v))", cname)), slotmty, 8 * (k + 1));
             rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, impl->mname ? impl->mname : impl->s, "ptr(void)")));
         }
         /* 本类新槽块（无基类时与上面同一批槽 = 降级 C 的双写，逐序保留） */
@@ -1455,7 +1455,7 @@ int ir_ctor_vset(IrFn *f, Sema *S, Node *cd, ClassInfo *ci, int rt) {
             if (!impl) {
                 continue;
             }
-            mv = ir_member_raw(f, ir_sym(f, lo_printf("%s_vt", cname), lo_printf("ptr(struct(%s_v))", cname)), slotmty, 9 * (k + 1));
+            mv = ir_member_raw(f, ir_sym(f, lo_printf("%s_vt", cname), lo_printf("ptr(struct(%s_v))", cname)), slotmty, 8 * (k + 1));
             rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, impl->mname ? impl->mname : impl->s, "ptr(void)")));
         }
         return rt;
@@ -1491,7 +1491,7 @@ int ir_ctor_vset(IrFn *f, Sema *S, Node *cd, ClassInfo *ci, int rt) {
             mv = ir_member_raw(f, rthis,
                 ctype_ptr(ctype_class(lo_printf("%s_v", l_flat(r)), 0)), 0);
             rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, lo_printf("%s_vt", cname), lo_printf("ptr(struct(%s_v))", cname))));
-            mv = ir_member_raw(f, rthis, ownty, 9);
+            mv = ir_member_raw(f, rthis, ownty, 8);
             rt = ir_chain(f, rt, ir_store(f, &mv, thisn));
             mv = ir_member_raw(f, ir_sym(f, lo_printf("%s_vt", cname), lo_printf("ptr(struct(%s_v))", cname)), timty, 0);
             rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, lo_printf("%s_ti", cname), "ptr(char)")));
@@ -1506,7 +1506,7 @@ int ir_ctor_vset(IrFn *f, Sema *S, Node *cd, ClassInfo *ci, int rt) {
                 if (!impl) {
                     continue;
                 }
-                mv = ir_member_raw(f, ir_sym(f, lo_printf("%s_vt", cname), lo_printf("ptr(struct(%s_v))", cname)), slotmty, 9 * (k + 1));
+                mv = ir_member_raw(f, ir_sym(f, lo_printf("%s_vt", cname), lo_printf("ptr(struct(%s_v))", cname)), slotmty, 8 * (k + 1));
                 rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, impl->mname ? impl->mname : impl->s, "ptr(void)")));
             }
         }
@@ -1533,7 +1533,7 @@ int ir_ctor_vset(IrFn *f, Sema *S, Node *cd, ClassInfo *ci, int rt) {
                     ir_bug("附加虚表的虚根未登记");
                 }
                 rt = ir_xvt_store(f, rt, thisn, ci, &vts[v], rvt, 0, ir_sym(f, tname, tvty));
-                rt = ir_xvt_store(f, rt, thisn, ci, &vts[v], ownty, 9, thisn);
+                rt = ir_xvt_store(f, rt, thisn, ci, &vts[v], ownty, 8, thisn);
                 mv = ir_member_raw(f, ir_sym(f, tname, tvty), timty, 0);
                 rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, lo_printf("%s_ti", cname), "ptr(char)")));
                 for (int k = 0; k < ri->nvslots; k++) {
@@ -1544,7 +1544,7 @@ int ir_ctor_vset(IrFn *f, Sema *S, Node *cd, ClassInfo *ci, int rt) {
                     if (!m) {
                         continue;
                     }
-                    mv = ir_member_raw(f, ir_sym(f, tname, tvty), slotmty, 9 * (k + 1));
+                    mv = ir_member_raw(f, ir_sym(f, tname, tvty), slotmty, 8 * (k + 1));
                     rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, (owner && !strcmp(owner, r)) ? (m->mname ? m->mname : m->s) : lo_printf("%s_th%d_%s", cname, vts[v].seq, slot), "ptr(void)")));
                 }
             }
@@ -1577,7 +1577,7 @@ int ir_ctor_vset(IrFn *f, Sema *S, Node *cd, ClassInfo *ci, int rt) {
             if (!impl) {
                 continue;
             }
-            mv = ir_member_raw(f, ir_sym(f, lo_printf("%s_vt", cname), lo_printf("ptr(struct(%s_v))", cname)), slotmty, 9 * (k + 1));
+            mv = ir_member_raw(f, ir_sym(f, lo_printf("%s_vt", cname), lo_printf("ptr(struct(%s_v))", cname)), slotmty, 8 * (k + 1));
             rt = ir_chain(f, rt, ir_store(f, &mv, ir_sym(f, impl->mname ? impl->mname : impl->s, "ptr(void)")));
         }
     }
@@ -1663,7 +1663,7 @@ static int ir_dc_owner(IrFn *f, Sema *S, int obj, const char *src, const char *k
     }
     rcast = ir_node(f, "CONV", "NONE", lo_printf("ptr(%s)", ir_type_tok(ctype_class(sr, 0))),
         -1, 0, obj, -1, -1);
-    own = ir_member_raw(f, rcast, ctype_ptr(ctype_void()), 9);
+    own = ir_member_raw(f, rcast, ctype_ptr(ctype_void()), 8);
     full = ir_node(f, "CONV", "NONE", lo_printf("ptr(%s)", ir_type_tok(ctype_class(kc, 0))),
         -1, 0, ir_value(f, &own), -1, -1);
     if (nt == 0) {

@@ -46,7 +46,7 @@ void ir_bug(const char *what) {
 }
 
 /* 同 lo_printf：量长、写两趟各起一次 va_start。不用 va_copy——guest libc 没有它，
- * 前端在 VM 上自举会断在链接（selfhost_build；2026-12-18 X1-T0b-1 终轮门禁实测）。 */
+ * 前端在 VM 上自举会断在链接（selfhost_build；2026-12-16 X1-T0b-1 终轮门禁实测）。 */
 void ir_emit_line(const char *fmt, ...) {
     va_list ap;
     int need;
@@ -149,28 +149,28 @@ static ClassInfo *ir_class(const char *ckey) {
     return ci;
 }
 
-static int ir_al9(int x) {
-    return (x + 8) / 9 * 9;
+static int ir_al8(int x) {
+    return (x + 7) / 8 * 8;
 }
 
 static int ir_struct_size(ClassInfo *ci);
 
-/* 基类（按类键）作 `struct X __base<i>` 成员的占位：完整尺寸；零尺寸（空类）成员按 9 计
- * （cc/type.c layout_struct：`sz = ft->size ? ft->size : 9`）。
+/* 基类（按类键）作 `struct X __base<i>` 成员的占位：完整尺寸；零尺寸（空类）成员按 8 计
+ * （cc/type.c layout_struct：`sz = ft->size ? ft->size : 8`）。
  * DEF-X1-EMPTYBASE-LAYOUT-01（2026-12-20 机制② 核出）：空类（零字段的非多态类）
- * 自身 sizeof = 0，但作为成员 `struct A __base;` 仍占 9 tryte；此前平铺把它抹成零字段，
- * 派生类成员落在偏移 0、对象尺寸少 9——降级 C 轨 b 在偏移 9。与 STRUCT 行的
+ * 自身 sizeof = 0，但作为成员 `struct A __base;` 仍占 8 tryte；此前平铺把它抹成零字段，
+ * 派生类成员落在偏移 0、对象尺寸少 8——降级 C 轨 b 在偏移 8。与 STRUCT 行的
  * `__base:struct(A):0` 占位字段同账。
  * X1-T2-b-1：从「位 0 一个基」泛化到逐基（多基）；空基的占位随嵌套传递
- * （`class A{}; class B:A{int b;}; class C:B{int c;}` 的 C 结构体 = 9 + 9 + 9 = 27）。 */
+ * （`class A{}; class B:A{int b;}; class C:B{int c;}` 的 C 结构体 = 8 + 8 + 8 = 24）。 */
 static int ir_key_span(const char *bkey) {
     int sz = ir_struct_size(ir_class(bkey));
-    return sz > 0 ? sz : 9;
+    return sz > 0 ? sz : 8;
 }
 
-/* 类 ci 的 C 结构体里「自身成员的起点」：虚根头（18）+ 全部基子对象占位。 */
+/* 类 ci 的 C 结构体里「自身成员的起点」：虚根头（16）+ 全部基子对象占位。 */
 static int ir_own_start(ClassInfo *ci) {
-    int off = sema_vroot_head(GS, ci) ? 18 : 0;
+    int off = sema_vroot_head(GS, ci) ? 16 : 0;
 
     for (int i = 0; i < ci->nbases; i++) {
         off += ir_key_span(ci->bases[i]);
@@ -178,10 +178,10 @@ static int ir_own_start(ClassInfo *ci) {
     return off;
 }
 
-/* 基 i 子对象在类 ci 的 C 结构体里的偏移：虚根头（18）+ 前序基完整尺寸累计
+/* 基 i 子对象在类 ci 的 C 结构体里的偏移：虚根头（16）+ 前序基完整尺寸累计
  * （`struct D { struct A __base; struct B __base1; … }`）。 */
 int ir_base_off(ClassInfo *ci, int i) {
-    int off = sema_vroot_head(GS, ci) ? 18 : 0;
+    int off = sema_vroot_head(GS, ci) ? 16 : 0;
 
     for (int j = 0; j < i; j++) {
         off += ir_key_span(ci->bases[j]);
@@ -190,21 +190,21 @@ int ir_base_off(ClassInfo *ci, int i) {
 }
 
 /* 类在降级 C 里 `struct X` 的 sizeof：cc/type.c layout_struct 施加在降级 C 结构体上的结果，
- * 逐条镜像——每个成员（含基子对象成员）放到 9 的倍数、按自身尺寸推进（零尺寸按 9）、
- * 有字段时至少 9、末尾取整到 9。此前 = sema_class_size（每成员一槽的近似值）+ 直接空基
- * 各 9：嵌套空基（B:A 空基 → C:B）漏计、char 成员后的成员偏移不同。
+ * 逐条镜像——每个成员（含基子对象成员）放到 8 的倍数、按自身尺寸推进（零尺寸按 8）、
+ * 有字段时至少 8、末尾取整到 8。此前 = sema_class_size（每成员一槽的近似值）+ 直接空基
+ * 各 8：嵌套空基（B:A 空基 → C:B）漏计、char 成员后的成员偏移不同。
  * 与 ir_struct_fields / ir_member_offset 同一套规则（三处共用 ir_own_start / ir_key_span）。 */
 static int ir_struct_size(ClassInfo *ci) {
     int off = ir_own_start(ci);
 
     for (int i = 0; i < ci->nmems; i++) {
-        off = ir_al9(off);
+        off = ir_al8(off);
         off += ir_type_size(ci->mems[i].ty);
     }
-    if (off < 9 && (ci->nmems > 0 || ci->nbases > 0 || sema_vroot_head(GS, ci))) {
-        off = 9;
+    if (off < 8 && (ci->nmems > 0 || ci->nbases > 0 || sema_vroot_head(GS, ci))) {
+        off = 8;
     }
-    return ir_al9(off);
+    return ir_al8(off);
 }
 
 int ir_c_size(ClassInfo *ci) {
@@ -213,10 +213,10 @@ int ir_c_size(ClassInfo *ci) {
 
 int ir_type_size(CType *ty) {
     if (ctype_is_ref(ty) || type_kind(ty) == TY_PTR) {
-        return 9;
+        return 8;
     }
     switch (type_kind(ty)) {
-    case TY_INT: return 9;
+    case TY_INT: return 8;
     case TY_CHAR: return 1;
     case TY_BOOL: return 1;
     case TY_STRUCT: return ir_c_size(ir_class(ctype_name(ty)));
@@ -227,7 +227,7 @@ int ir_type_size(CType *ty) {
 
 int ir_type_align(CType *ty) {
     int k = type_kind(ty);
-    return (k == TY_CHAR || k == TY_BOOL) ? 1 : 9;
+    return (k == TY_CHAR || k == TY_BOOL) ? 1 : 8;
 }
 
 CType *ir_member_type(const char *ckey, const char *mem) {
@@ -256,17 +256,17 @@ static int ir_class_has(const char *ckey, const char *mem) {
     return 0;
 }
 
-/* 成员在 C 结构体布局里的偏移：降级 C 的声明序，每个成员放到 9 的倍数（layout_struct）。
+/* 成员在 C 结构体布局里的偏移：降级 C 的声明序，每个成员放到 8 的倍数（layout_struct）。
  * X1-T1：单继承链——基类子对象在前（C 文本 `struct D { struct B __base; … }`），
  * 自身成员偏移先累计基类完整尺寸；成员不在自身（继承成员）时递归基类查询。
  * X1-T2-b-1：多基——基类按声明序逐个在前（`__base` / `__base<i>`），继承成员递归到
  * 声明它的那个基子树，偏移 = 该基子对象偏移 + 基类系偏移。 */
 int ir_member_offset(const char *ckey, const char *mem) {
     ClassInfo *ci = ir_class(ckey);
-    int off = ir_own_start(ci); /* 虚根类含 X1-T2-a 的 18 头，与降级 C、sema class_size_r 同账 */
+    int off = ir_own_start(ci); /* 虚根类含 X1-T2-a 的 16 头，与降级 C、sema class_size_r 同账 */
 
     for (int i = 0; i < ci->nmems; i++) {
-        off = ir_al9(off);
+        off = ir_al8(off);
         if (!strcmp(ci->mems[i].name, mem)) {
             return off;
         }
@@ -281,10 +281,10 @@ int ir_member_offset(const char *ckey, const char *mem) {
     return 0;
 }
 
-/* 45-trit 字 → 9 个 5-trit 组、每组一字节（TRV2 数据段的字内布局）；负数按平衡三进制逐组取余。 */
+/* 40-trit 字 → 8 个 5-trit 组、每组一字节（TRV2 数据段的字内布局）；负数按平衡三进制逐组取余。 */
 static char *ir_word_hex(long long v) {
-    char *out = lo_alloc(19);
-    for (int i = 0; i < 9; i++) {
+    char *out = lo_alloc(17);
+    for (int i = 0; i < 8; i++) {
         long long r = v % 243;
         if (r < 0) {
             r += 243;
@@ -292,7 +292,7 @@ static char *ir_word_hex(long long v) {
         snprintf(out + i * 2, 3, "%02llx", (unsigned long long)r);
         v = (v - r) / 243;
     }
-    out[18] = 0;
+    out[16] = 0;
     return out;
 }
 
@@ -312,25 +312,25 @@ static const char *ir_ckey(Node *cd) {
 
 /* X1-T2-b-1：STRUCT 行 = 降级 C 结构体的逐字段镜像——虚根头两字段（X1-T2-a）、每个基一条
  * `__base` / `__base<i>:struct(<基类>):<偏移>`（嵌套子对象，与 C 文本同名同序）、自身成员
- * （每个成员放到 9 的倍数，cc/type.c layout_struct）。返回累计偏移终点。
+ * （每个成员放到 8 的倍数，cc/type.c layout_struct）。返回累计偏移终点。
  * X1-T1 曾把位 0 基类的成员平铺进派生类：装载器 hirl_member_ok 只认「基指针所指结构体在该
  * 偏移上有类型兼容的字段」——位 i>0 基的子对象 MEMBER（`&(p->__base1)`、`this_->__base1.b`）
  * 与含零偏移中间跳的路径（`&(p->__base.__base1)`）都要求派生类里真有 `struct(B)` 字段，
  * 平铺给不出。改为嵌套后，全零路径的继承成员访问由 ir_member_base 包 CONV NONE 到声明类。
- * 空基照发（零尺寸成员装载端按 9 计，DEF-X1-EMPTYBASE-LAYOUT-01）。 */
+ * 空基照发（零尺寸成员装载端按 8 计，DEF-X1-EMPTYBASE-LAYOUT-01）。 */
 static int ir_struct_fields(ClassInfo *ci, char **fields, int *nf) {
     int off = 0;
 
     if (sema_vroot_head(GS, ci)) {
         /* X1-T2-a：虚根类 C 结构体首两字段（与降级 C `struct X { X_v* __vtbl;
          * void* __owner; … }` 一致）——__vtbl 表指针位 0（单继承零 this 调整）、
-         * __owner 完整对象回指位 9；成员从 18 起（sema class_size_r 同账）。 */
+         * __owner 完整对象回指位 8；成员从 16 起（sema class_size_r 同账）。 */
         *fields = lo_printf("%s __vtbl:ptr(struct(%s_v)):%d", *fields, l_flat(ci->key), off);
         (*nf)++;
-        off += 9;
+        off += 8;
         *fields = lo_printf("%s __owner:ptr(void):%d", *fields, off);
         (*nf)++;
-        off += 9;
+        off += 8;
     }
     for (int b = 0; b < ci->nbases; b++) {
         ClassInfo *bi = ir_class(ci->bases[b]);
@@ -343,8 +343,8 @@ static int ir_struct_fields(ClassInfo *ci, char **fields, int *nf) {
     for (int i = 0; i < ci->nmems; i++) {
         /* X1-T1p（2026-12-19）：char/bool 成员放行——STRUCT 行 tytok=char/bool；
          * 消费端 load_mem/store_mem 按类型 LB/SB 窄化既有（F3-a 第十片 CHAR-BOOL 面）。
-         * 成员槽位仍是 9 对齐（layout_struct：char 的自然 1 对齐不用于成员放置）。 */
-        off = ir_al9(off);
+         * 成员槽位仍是 8 对齐（layout_struct：char 的自然 1 对齐不用于成员放置）。 */
+        off = ir_al8(off);
         *fields = lo_printf("%s %s:%s:%d", *fields, ci->mems[i].name,
             ir_type_tok(ci->mems[i].ty), off);
         (*nf)++;
@@ -359,11 +359,11 @@ static void ir_emit_struct(ClassInfo *ci) {
 
     if (ci->nvslots > 0) {
         /* X1-T2-a：X_v 表结构行（降级 C `struct X_v { const char *__ti; 槽 fn 指针… }`；
-         * __ti 串指针位 0、各虚槽 fn 指针按 9 步进；槽名 = 方法名，与降级 C 同名）。 */
+         * __ti 串指针位 0、各虚槽 fn 指针按 8 步进；槽名 = 方法名，与降级 C 同名）。 */
         char *vfs = lo_strdup("");
         for (int k = 0; k < ci->nvslots; k++) {
             vfs = lo_printf("%s %s:ptr(void):%d", vfs, ci->vslots[k],
-                9 * (k + 1));
+                8 * (k + 1));
         }
         ir_emit_line("STRUCT %s_v 0 %d __ti:ptr(char):0%s",
             l_flat(ci->key), ci->nvslots + 1, vfs);
@@ -386,7 +386,7 @@ static void ir_emit_user_global(const char *name, CType *ty, Node *init) {
             ir_fail("非常量的全局初值");
         }
     }
-    ir_emit_line("GLOB %s int 9 0 %s", name, ir_word_hex(v));
+    ir_emit_line("GLOB %s int 8 0 %s", name, ir_word_hex(v));
 }
 
 int cpp_ir_emit(Sema *S, Node *tu, const char *out_path) {
@@ -480,7 +480,7 @@ int cpp_ir_emit(Sema *S, Node *tu, const char *out_path) {
 
         if (virt) {
             ir_emit_line("GLOB %s_vt struct(%s_v) %d 0 %s", l_flat(key),
-                l_flat(key), 9 * (vci->nvslots + 1), ir_bytes_hex("", 9 * (vci->nvslots + 1)));
+                l_flat(key), 8 * (vci->nvslots + 1), ir_bytes_hex("", 8 * (vci->nvslots + 1)));
             /* X1-T2-b-2a：附加虚表（降级 C `struct <根>_v X_vt<seq>;`，在 X_vt 之后、X_ti 之前）。
              * l_extra_vts 序 = 直接基 i>0 的链根在前、基子树里的嵌套虚根在后；全零初值
              * （ctor 运行时赋槽），类型 / 尺寸 = 挂点虚根的表结构（只含根槽 + __ti）。 */
@@ -495,7 +495,7 @@ int cpp_ir_emit(Sema *S, Node *tu, const char *out_path) {
                         ir_bug("附加虚表的虚根未登记");
                     }
                     ir_emit_line("GLOB %s_vt%d struct(%s_v) %d 0 %s", l_flat(key), vts[v].seq,
-                        l_flat(vts[v].root), 9 * (ri->nvslots + 1), ir_bytes_hex("", 9 * (ri->nvslots + 1)));
+                        l_flat(vts[v].root), 8 * (ri->nvslots + 1), ir_bytes_hex("", 8 * (ri->nvslots + 1)));
                 }
             }
         }
@@ -503,7 +503,7 @@ int cpp_ir_emit(Sema *S, Node *tu, const char *out_path) {
             (int)strlen(key) + 1, (int)strlen(key) + 1,
             ir_bytes_hex(key, 1));
         if (!virt) {
-            ir_emit_line("GLOB %s_tiid int 9 0 %s", l_flat(key), ir_word_hex((seq[i] + 1) * 11));
+            ir_emit_line("GLOB %s_tiid int 8 0 %s", l_flat(key), ir_word_hex((seq[i] + 1) * 11));
         }
     }
     free(seq);

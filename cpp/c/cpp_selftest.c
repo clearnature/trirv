@@ -85,21 +85,21 @@ static void test_size(void) {
     sema_mem_push(a, "x", ctype_int(0), 0);
     sema_mem_push(a, "y", ctype_int(0), 0);
     add_class(&S, a);
-    if (sema_class_size(&S, "A") == 18) PASS++; else { FAIL++; puts("  FAIL size A"); }
+    if (sema_class_size(&S, "A") == 16) PASS++; else { FAIL++; puts("  FAIL size A"); }
 
     ClassInfo *v = calloc(1, sizeof(ClassInfo));
     v->key = strdup("V"); v->name = strdup("V");
     sema_vslot_push(v, "f");
     sema_mem_push(v, "x", ctype_int(0), 0);
     add_class(&S, v);
-    if (sema_class_size(&S, "V") == 27) PASS++; else { FAIL++; puts("  FAIL size V"); }
+    if (sema_class_size(&S, "V") == 24) PASS++; else { FAIL++; puts("  FAIL size V"); }
 
     ClassInfo *w = calloc(1, sizeof(ClassInfo));
     w->key = strdup("W"); w->name = strdup("W");
     sema_mem_push(w, "a", ctype_class("A", 0), 0);
     sema_mem_push(w, "p", ctype_ptr(ctype_int(0)), 0);
     add_class(&S, w);
-    if (sema_class_size(&S, "W") == 27) PASS++; else { FAIL++; puts("  FAIL size W"); }
+    if (sema_class_size(&S, "W") == 24) PASS++; else { FAIL++; puts("  FAIL size W"); }
 }
 
 static void test_render(void) {

@@ -20,20 +20,20 @@ CFLAGS = ["-nostdlib", "-DNULL=0", "-Dsize_t=unsigned", "-Dbool=int",
 
 WANT = {
     "radix": 3,
-    "word_trits": 45,
+    "word_trits": 40,
     "unit_trits": 5,
-    "units_per_word": 9,
+    "units_per_word": 8,
     "addr_unit_trits": 5,
     "char_trits": 5,
     "char_bits_view": 8,
-    "ptr_size": 9,
-    "short_size": 9,
-    "int_size": 9,
-    "long_size": 9,
-    "llong_size": 9,
-    "long_double_size": 9,
-    "long_double_align": 9,
-    "max_align": 9,
+    "ptr_size": 8,
+    "short_size": 8,
+    "int_size": 8,
+    "long_size": 8,
+    "llong_size": 8,
+    "long_double_size": 8,
+    "long_double_align": 8,
+    "max_align": 8,
     "char_is_unsigned": 1,
     "stack_grows_up": 1,
     "stack_base": 262144,
@@ -44,19 +44,19 @@ int main(void) {
 #if __trirv_radix != 3
 #error bad radix
 #endif
-#if __trirv_word_trits != 45 || __trirv_unit_trits != 5
+#if __trirv_word_trits != 40 || __trirv_unit_trits != 5
 #error bad word/unit
 #endif
-#if __trirv_units_per_word != 9 || __trirv_addr_unit_trits != 5
+#if __trirv_units_per_word != 8 || __trirv_addr_unit_trits != 5
 #error bad units
 #endif
 #if __trirv_char_trits != 5
 #error bad char
 #endif
-    if (sizeof(void *) != 9) return 1;
-    if (sizeof(int) != 9) return 2;
-    if (sizeof(long) != 9 || sizeof(long long) != 9) return 3;
-    if (sizeof(short) != 9) return 4;
+    if (sizeof(void *) != 8) return 1;
+    if (sizeof(int) != 8) return 2;
+    if (sizeof(long) != 8 || sizeof(long long) != 8) return 3;
+    if (sizeof(short) != 8) return 4;
     if (sizeof(char) != 1) return 5;
     return 0;
 }
@@ -93,9 +93,9 @@ def main():
         p = line.split()
         if len(p) == 3 and p[0] == "#define" and p[1].startswith("__trirv_"):
             defs[p[1]] = p[2]
-    for k, v in (("__trirv_radix", "3"), ("__trirv_word_trits", "45"),
+    for k, v in (("__trirv_radix", "3"), ("__trirv_word_trits", "40"),
                  ("__trirv_unit_trits", "5"),
-                 ("__trirv_units_per_word", "9"),
+                 ("__trirv_units_per_word", "8"),
                  ("__trirv_addr_unit_trits", "5"),
                  ("__trirv_char_trits", "5")):
         ok &= check("macro " + k, defs.get(k), v)

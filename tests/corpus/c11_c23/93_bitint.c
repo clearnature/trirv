@@ -9,6 +9,6 @@ int main(void) {
     if ((int)b != -7) return 2;
     if ((int)c != 1) return 3;
     if ((int)s.v != 7) return 4;
-    if (sizeof(_BitInt(5)) != 9) return 5;
+    if (sizeof(_BitInt(5)) != 8) return 5;
     return 0;
 }

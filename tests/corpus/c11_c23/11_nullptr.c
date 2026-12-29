@@ -4,7 +4,7 @@ int main(void) {
     void *p = nullptr;
     if (n) return 1;
     if (p) return 2;
-    if (sizeof(nullptr) != 9) return 3;
+    if (sizeof(nullptr) != 8) return 3;
     if (p != nullptr) return 4;
     return 0;
 }

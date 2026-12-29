@@ -4,7 +4,7 @@ int main(void) {
     constexpr int c = 3;
     static_assert(1);
     if (!b) return 1;
-    if (sizeof(x) != 9) return 2;
+    if (sizeof(x) != 8) return 2;
     if (c != 3) return 3;
     return 0;
 }
