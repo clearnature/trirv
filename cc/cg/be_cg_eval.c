@@ -36,6 +36,7 @@ static Type *expr_type_adt(Node*n);
 static int has_any_call(Node*n);
 /* ===================== 类型推导与左值寻址 ===================== */
 static int eval(Node*n);          /* forward */
+static int cx_c2r_fixup(Node*src, Type*target, int r);   /* M6 第三刀：complex→实数取实部（定义在 eval_store 区） */
 static void gen_brfalse(Node*c,const char*lbl);   /* forward：定义在 gen_stmt 之前 */
 static void gen_brtrue(Node*c,const char*lbl);    /* forward */
 
@@ -143,7 +144,11 @@ static int type_is_tint_t(Type*t){
 }
 /* M6 第三刀：_Complex 载体判定（struct __trv_complex，按 tag 查——
  * qualified/指针剥层后的 TypeStruct 唯一标识） */
-static void complex_eval_into(int dst,Node*a,Node*b,const char*op);   /* 定义在 eval_store 前（M6 第三刀） */
+static void complex_eval_into(int dst,Node*a,Node*b,const char*op);
+/* M6 第三刀尾单：complex→实数隐式转换落地（C11 6.3.1.7：值=实部）。
+ * r=eval(src)（复数左值=载体地址）→ 原地加载 re 字。目标非浮点或源非复数不动作。 */
+static Node *cx_part(Node*z,int im);   /* 复数分量合成助手（定义在 eval_store 前） */
+static Node *cx_bin(const char*op,Node*l,Node*r);
 int type_is_complex_t(Type*t){
     TypeStruct *sd=type_struct_info(t);
     return sd&&sd->tag&&!strcmp(sd->tag,"__trv_complex");
@@ -1227,6 +1232,7 @@ static int eval_cast(Node*n,int d0){
         {
             int v=eval(n->e);
             int kind=conv_classify(expr_type_adt(n->e),expr_type_adt(n));
+            if(kind==CONV_C2R) return cx_c2r_fixup(n->e,expr_type_adt(n),v);   /* complex→实数=取实部 */
             if(kind==CONV_I2F) return emit_fcvt_raw(v,1,d0);   /* i2f：目标浮点 ← 源整数 */
             if(kind==CONV_F2I) return emit_fcvt_raw(v,0,d0); /* f2i */
             return v;
@@ -1383,7 +1389,11 @@ static int eval_bin(Node*n,int d0){
         /* M6 第三刀：复数四则（值上下文）→ __cx_scratch 静态草稿槽（P5 __compl 判例）。
          * 结果=槽地址；赋值/初始化/返回/实参的聚合拷贝路径按地址统一覆盖。
          * 局限（照抄 P5）：嵌套复数表达式共享槽——赋值/初始化位走 direct 钩子不受影响。 */
-        if(lt&&rt&&type_is_complex_t(lt)&&type_is_complex_t(rt)
+        /* M6 尾单：操作数「含载体」即入钩子（嵌套 (a+b)*(c+d) 的内层 N_BIN 类型
+         * 视图不是载体——按 type_contains_complex 判）。单槽时序自洽：re 合成树
+         * 先整读 scratch，store re@0 后 im 树只读 +9（未被我方覆写）。 */
+        if(lt&&rt&&(type_contains_complex(lt)||type_contains_complex(rt))
+           && type_is_complex_t(lt)==type_is_complex_t(rt)
            && op[0]&&strchr("+-*/",op[0])&&!op[1]){
             Global*g=global_find("__cx_scratch");
             if(!g){ fprintf(stderr,"internal: __cx_scratch 缺失\n"); exit(3); }
@@ -1420,6 +1430,21 @@ static int eval_bin(Node*n,int d0){
                 frel(); frel();
                 CG.TDN=d0+1;
                 return d;
+            }
+        }
+        /* M6 第三刀：复数相等比较（C11 6.5.9）——合成树
+         * (ra==rb) && (ia==ib)（!= 取反），分量走既有 double FEQ 路径。 */
+        if(op[0]=='='&&op[1]=='='||!strcmp(op,"!=")){
+            Type*clt=expr_type_adt(n->l), *crt=expr_type_adt(n->r);
+            if(getenv("TRV_MEMB")) fprintf(stderr,"[cxcmp] op=%s lk=%d rk=%d ck=%d\n",op,
+                clt?type_kind(clt):-1,crt?type_kind(crt):-1,clt?type_contains_complex(clt):-1);
+            if(clt&&crt&&type_is_complex_t(clt)&&type_is_complex_t(crt)){
+                if(getenv("TRV_MEMB")) fprintf(stderr,"[cxcmp] 命中 op=%s\n",op);
+                Node*eq=cx_bin("&&",
+                    cx_bin("==",cx_part(n->l,0),cx_part(n->r,0)),
+                    cx_bin("==",cx_part(n->l,1),cx_part(n->r,1)));
+                if(!strcmp(op,"!=")){ Node*u=nnew(N_UN); u->s=strdup("!"); u->e=eq; eq=u; }
+                return eval(eq);
             }
         }
         /* B4-a: 浮点关系比较接 F 发射（值上下文）。两侧 raw 经 FLW 借入 freg，
@@ -1639,12 +1664,38 @@ static void complex_eval_into(int dst,Node*a,Node*b,const char*op){
     int vim=eval(cx_im_expr(a,b,op));
     store_mem(vim,dst,9,slot_int_t());
 }
+/* M6 第三刀尾单：complex→实数隐式转换落地（C11 6.3.1.7：值=实部，虚部丢弃）。
+ * r=eval(src)（复数左值=载体地址）→ 原地加载 re 字。目标非浮点或源非复数不动作。 */
+static int cx_c2r_fixup(Node*src, Type*target, int r){
+    Type*st=expr_type_adt(src);
+    if(st&&type_is_complex_t(st)&&target&&type_is_float_t(target))
+        load_mem(r,r,0,slot_int_t());
+    return r;
+}
 
 static int eval_store(Node*n){
     switch(n->k){
     case N_ASSIGN: {
         Node*lv=n->l;
         require_lvalue(lv,(int)n->numw);
+        /* M6 第三刀尾单：复数↔实数互转赋值（C11 6.3.1.7）——C2R 取实部；R2C re=值/im=0。
+         * 置于一切快路径之前（fast 路径按节点形态分流，互转形态哪条都不匹配会静默错编）。 */
+        {   Type*lt0=expr_type_adt(n->l), *rt0=expr_type_adt(n->r);
+            if(lt0&&rt0&&(type_is_complex_t(lt0)!=type_is_complex_t(rt0))
+               &&(type_is_float_t(lt0)||type_is_float_t(rt0))
+               && type_kind(lt0)!=TY_PTR && type_kind(rt0)!=TY_PTR
+               && type_kind(lt0)!=TY_ARRAY && type_kind(rt0)!=TY_ARRAY){
+                int dst=addr_of(n->l);
+                int v=eval(n->r);
+                if(type_is_complex_t(lt0)){
+                    store_mem(v,dst,0,slot_int_t());          /* R2C：re=值 */
+                    { int z=tacq(); load_imm(z,0); store_mem(z,dst,9,slot_int_t()); }  /* im=0 */
+                } else {
+                    load_mem(v,dst,0,slot_int_t());           /* C2R：值=re 字 */
+                }
+                int res=tacq(); emit_ri("ADDI",res,dst,0);
+                return res;
+            } }
         /* M6 a3：原子复合赋值 x op= e → AMO（表达式值 = 新值 = 重读）。
          * 五算子映射：+=/-= → AMOADD（- 取负）、&= → AMOAND、|= → AMOOR、^= → AMOXOR。
          * 其余算子（* / % 移位）无 ISA AMO 对应 → 诚实拒绝（LRW/SCW 循环后续刀）。
@@ -1764,6 +1815,19 @@ static int eval_store(Node*n){
                     Type*rt=expr_type_adt(rhs);
                     int rf=rt?type_is_float_t(rt):0;
                     int lf=type_is_float_t(lvty);
+                    /* M6 第三刀尾单：复数↔实数互转（C2R 取实部 / R2C 虚部置零） */
+                    if(rt&&type_is_complex_t(expr_type_adt(rhs))&&lf){
+                        int cxaddr=eval(rhs);
+                        load_mem(tg->reg,cxaddr,0,slot_int_t());
+                        return tg->reg;
+                    }
+                    if(rt&&lf&&type_is_complex_t(expr_type_adt(lv))&&type_is_float_t(expr_type_adt(rhs))){
+                        int v2=eval(rhs);
+                        store_mem(v2,tg->reg,0,slot_int_t());
+                        { int z0=tacq(); load_imm(z0,0);
+                        store_mem(z0,tg->reg,9,slot_int_t()); }
+                        return tg->reg;
+                    }
                     if(rt&&rf!=lf){
                         int d0=CG.TDN;
                         int tmp=tacq();
@@ -2421,6 +2485,7 @@ static void gen_init_list_node(Type*adt,int off,Node*init){
 }
 
 static void gen_init_at(Type*adt,int off,Node*init,int*slot){
+    if(getenv("TRV_MEMB")) fprintf(stderr,"[init] gen_init_at adt=%d init_k=%d off=%d\n",type_kind(adt),init?init->k:-1,off);
     if(init&&init->k==N_INITLIST){
         gen_init_list_node(adt,off,init);
         return;
@@ -2448,6 +2513,24 @@ static void gen_init_at(Type*adt,int off,Node*init,int*slot){
             for(int b=ncopy;b<cap;b++) store_off(0,8,dst+b,slot_char_t());
             return;
         } }
+        {   /* M6 第三刀尾单：复数↔实数互转初始化（C11 6.3.1.7） */
+            Type*sadt2=expr_type_adt(init); Type*elt2=el_t;
+            if(sadt2&&elt2&&(type_is_complex_t(sadt2)!=type_is_complex_t(elt2))
+               &&(type_is_float_t(sadt2)||type_is_float_t(elt2))
+               && type_kind(sadt2)!=TY_PTR && type_kind(elt2)!=TY_ARRAY){
+                int va=eval(init);
+                if(type_is_complex_t(sadt2)){
+                    int v2=tacq(); load_mem(v2,va,0,elt2);           /* C2R：取实部 */
+                    store_off(v2, 8, off + (*slot)*es, el_t);
+                } else {
+                    store_off(va, 8, off + (*slot)*es, el_t);        /* R2C：re=值 */
+                    { int z=tacq(); load_imm(z,0); store_off(z, 8, off + (*slot)*es + 9, slot_int_t()); }  /* im=0 */
+                }
+                CG.TDN=CG.INIT_TDN_BASE;
+                return;
+            }
+        }
+        if(getenv("TRV_MEMB")) fprintf(stderr,"[init] 数组元素位 adt=%d\n",type_kind(adt));
         store_off(eval(init), 8, off + (*slot)*es, el_t);   /* M3-3b B2：原此处的 ty_print(el_t) 结果从未被使用，删 */
         (*slot)++;
         return;
@@ -2487,6 +2570,18 @@ static void gen_init_at(Type*adt,int off,Node*init,int*slot){
  *   i <= n  =>  SLT t, n, i ; BNE t, zero, end   （n<i 则退出）
  * 比 "SLT t,i,n ; SLTIU t,t,1 ; BEQ t,zero,end" 少一条，循环每轮都省。 */
 static void gen_brfalse(Node*c,const char*lbl){
+    /* M6 第三刀：复数相等比较（条件上下文）——合成 (ra==rb)&&(ia==ib) 递归；
+     * != 取反。分量走既有 double FEQ 路径。 */
+    if(c&&c->k==N_BIN&&(!strcmp(c->s,"==")||!strcmp(c->s,"!="))){
+        Type*clt=expr_type_adt(c->l), *crt=expr_type_adt(c->r);
+        if(clt&&crt&&type_is_complex_t(clt)&&type_is_complex_t(crt)){
+            Node*eq=cx_bin("&&",
+                cx_bin("==",cx_part(c->l,0),cx_part(c->r,0)),
+                cx_bin("==",cx_part(c->l,1),cx_part(c->r,1)));
+            if(!strcmp(c->s,"!=")){ Node*u=nnew(N_UN); u->s=strdup("!"); u->e=eq; eq=u; }
+            gen_brfalse(eq, lbl); return;
+        }
+    }
     int base=CG.TDN;                 /* 表达式内三目：保留外层活跃临时 */
     CG.TDN=base;
     if(c&&c->k==N_BIN){
@@ -2537,6 +2632,18 @@ static void gen_brfalse(Node*c,const char*lbl){
 /* gen_brtrue：条件为真跳 lbl（do-while 尾部判断用）。
  * 与 gen_brfalse 同构：关系运算直接取反分支，其余 SLTIU+BEQ 翻转。 */
 static void gen_brtrue(Node*c,const char*lbl){
+    /* M6 第三刀：复数相等比较（条件上下文）——合成 (ra==rb)&&(ia==ib) 递归；
+     * != 取反。分量走既有 double FEQ 路径。 */
+    if(c&&c->k==N_BIN&&(!strcmp(c->s,"==")||!strcmp(c->s,"!="))){
+        Type*clt=expr_type_adt(c->l), *crt=expr_type_adt(c->r);
+        if(clt&&crt&&type_is_complex_t(clt)&&type_is_complex_t(crt)){
+            Node*eq=cx_bin("&&",
+                cx_bin("==",cx_part(c->l,0),cx_part(c->r,0)),
+                cx_bin("==",cx_part(c->l,1),cx_part(c->r,1)));
+            if(!strcmp(c->s,"!=")){ Node*u=nnew(N_UN); u->s=strdup("!"); u->e=eq; eq=u; }
+            gen_brtrue(eq, lbl); return;
+        }
+    }
     int base=CG.TDN;                 /* 同 gen_brfalse：三目在表达式内不重置水位 */
     CG.TDN=base;
     if(c&&c->k==N_BIN){

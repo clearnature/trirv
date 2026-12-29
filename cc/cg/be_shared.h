@@ -285,6 +285,7 @@ typedef struct SymState {
     int ATTR_ALIGN;     /* 已捕获未消费的 aligned(N)（0=无） */
     int DEF_PACKED;     /* struct_def_semi 的 packed（调用方置位后复位，同 DEF_IS_UNION） */
     int DEF_ALIGN;      /* struct_def_semi 的 aligned(N)（0=无） */
+    int CX_SCRATCH_DEPTH;   /* M6 尾单：复数值上下文嵌套深度（单槽草稿——嵌套即拒） */
     int LAST_TYPE_TAGGED;   /* parse_type 的说明符是带标签的 struct/union/enum（纯类型声明合法） */
     int PT_NO_ARRAY;   /* 调用 parse_type 前置 1：不吸收紧跟说明符的抽象数组维度 [N]（由调用方自己解析）*/
     /* typeof(_Alignas 对象) 拒绝用：名字是否指向带 _Alignas 的全局/局部 static。

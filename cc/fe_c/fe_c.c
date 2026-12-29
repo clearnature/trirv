@@ -642,7 +642,7 @@ static Type *complex_type(void){
     Type *t=struct_type_cb("struct __trv_complex");
     return t?t:type_struct_incomplete(CX.types,"__trv_complex",0);
 }
-static int type_is_complex_t(Type *t);   /* 载体判定（定义在求值段） */
+static int fsem_is_cx(Type *t);   /* 载体判定（定义在 fsem 区；同 be_cg_eval 口径） */
 /* 载体登记：__trv_complex { double re @0; double im @9 }（size 18 / align 9）。
  * 手工 StructDef（哨兵不进标签表；type.c layout_struct 的自然布局与之一致：
  * 两成员各 9-槽、聚合 18）——成员访问 / 初始化 / 拷贝走普通聚合体机器。 */
@@ -1918,7 +1918,7 @@ static Node* parse_assign(void){
           /* P5 `_Complex` 在载体层是 struct __trv_complex，但语义上是算术类型
            * （C23 6.2.5p11），复合赋值合法；不排除会把 `z1 += z2` 误拒。 */
           if(clt
-             &&!type_is_complex_t(clt)   /* M6 第三刀：载体语义上是算术类型（C23 6.2.5p11，
+             &&!fsem_is_cx(clt)   /* M6 第三刀：载体语义上是算术类型（C23 6.2.5p11，
                                           * P5 注释预言的 z1 += z2 误拒在此落地豁免） */
              &&(type_kind(clt)==TY_STRUCT||type_kind(clt)==TY_UNION))
               cx_errorf("L%d: error: compound assignment '%s=' to aggregate type is not allowed"
@@ -3083,9 +3083,20 @@ static const char *fsem_tyname(Node *n, Type *tt, char *buf, int bsz){
     return "int";
 }
 /* 整浮转换：from（表达式节点 fn 或语义类型 fty）→ to（节点 tn / 语义类型 tty）。 */
+/* M6 第三刀：载体判定（fe_c 侧；与 be_cg_eval 的 type_is_complex_t 同口径按 tag；
+ * 命名独立——unity 中两 static 同名会重定义） */
+static int fsem_is_cx(Type*t){
+    TypeStruct*sd=type_struct_info(t);
+    return sd&&sd->tag&&!strcmp(sd->tag,"__trv_complex");
+}
 static void float_conv(int line, Node *fn, Type *fty, Node *tn, Type *tty){
     char a[40], b[40], msg[96];
     snprintf(msg,sizeof(msg),"%s -> %s",fsem_tyname(fn,fty,a,sizeof a),fsem_tyname(tn,tty,b,sizeof b));
+    { Type *cxfn=expr_type_adt(fn), *cxtn=expr_type_adt(tn);
+    if(fsem_is_cx(cxfn)||fsem_is_cx(cxtn))
+        snprintf(msg+strlen(msg),sizeof(msg)-strlen(msg),
+                 "（复数↔实数隐式转换未支持：取实部用 __real__ c 或 (double)c；实数入复数直接赋值）");
+    }
     float_guard(loc_line(line),"conversion",msg,-1,NULL);                   /* TRV-TEMP-FLOAT-GUARD */
 }
 /* U3：窄化整数类型——eval_cast 对这些目标先做 mod 取模再返回，无法直接承载 FCVT，
@@ -3112,10 +3123,16 @@ static int is_narrow_int_type(Type*t){
 #define CONV_I2F     1
 #define CONV_F2I     2
 #define CONV_TRUTH   3
+#define CONV_C2R     4
+#define CONV_R2C     5   /* M6 第三刀尾单：complex → 实数（C11 6.3.1.7：值=实部，虚部丢弃） */
 static int conv_classify(Type *from, Type *to){
     if(!from||!to) return CONV_ILLEGAL;
     int fk=type_kind(from), tk=type_kind(to);
     if(fk==TY_PTR||fk==TY_ARRAY||tk==TY_PTR||tk==TY_ARRAY) return CONV_ILLEGAL;
+    /* M6 第三刀尾单：complex → 实数标量（值=实部；emission=cx_c2r_fixup 原地载 re） */
+    if(fsem_is_cx(from)&&type_is_float_t(to)) return CONV_C2R;
+    /* M6 第三刀尾单：实数 → complex（C11 6.3.1.7：re=值，im=0；emission=store re/zero im） */
+    if(type_is_float_t(from)&&fsem_is_cx(to)) return CONV_R2C;
     if(fk==TY_STRUCT||fk==TY_UNION||tk==TY_STRUCT||tk==TY_UNION) return CONV_ILLEGAL;
     if(tk==TY_BOOL||tk==TY_TBOOL) return CONV_TRUTH;
     int f=type_is_float_t(from), t=type_is_float_t(to);
@@ -3126,6 +3143,10 @@ static int float_conv_ok(Node *fn, Type *fty, Node *tn, Type *tty){
     Type *fs = fty ? fty : (fn?expr_type_adt(fn):NULL);
     Type *tt = tty ? tty : (tn?expr_type_adt(tn):NULL);
     int k=conv_classify(fs,tt);
+        /* M6 第三刀尾单裁决：C2R/R2C 仅在显式强转位支持（eval_cast）；隐式转换位
+     * （init/assign/实参/返回/三目）保持诚实拒绝——emission 未全接线，放行=静默垃圾。
+     * 用户口径：取实部用 __real__ c 或 (double)c；实数入复数直接赋。 */
+    if(k==CONV_C2R||k==CONV_R2C) return 0;
     if(k!=CONV_I2F&&k!=CONV_F2I&&k!=CONV_TRUTH) return 0;   /* 同浮点性/非法一律不是整浮转换 */
     /* 旧口径：整数 → _Bool 不在这里放行（由 Bool 的专门判据管），只放行浮点 → _Bool */
     if(k==CONV_TRUTH && !type_is_float_t(fs)) return 0;

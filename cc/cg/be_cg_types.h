@@ -180,6 +180,7 @@ typedef struct CgState {
      * 返回结构体多大；以及本帧里 sret 调用点缓冲区的基址。 */
     int FUNC_SRET;
     int FUNC_SRET_LOC;
+    int CX_SCRATCH_DEPTH;   /* M6 尾单：复数值上下文嵌套深度（单槽草稿——嵌套即拒） */
     int TY_ANNOT;       /* B6：代码生成期记忆化窗口（gen_stmt 期间置位） */
     int FUNC_RET_BYTES;
     Type *FUNC_RET_ADT;  /* B4-e：当前函数返回语义类型（return 整浮转换判据） */
