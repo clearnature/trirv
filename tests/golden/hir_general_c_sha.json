@@ -20,7 +20,7 @@
 "src": "4bac438ca1ef3eae"
 },
 "S:cc/cc.c": {
-"out": "7879285908be270e9004e8916f5a067061fde798337e8f3a6677c34d4dea721a",
+"out": "d411bda430137246d263fe43ca0017b9ed0ef6e1dc53c6bc7c1f59e2a486ac3d",
 "rc": 0,
 "src": "e8379b12cd3f0030"
 },
@@ -55,7 +55,7 @@
 "src": "9cb28bfbcd3520e8"
 },
 "S:cc/main.c": {
-"out": "7879285908be270e9004e8916f5a067061fde798337e8f3a6677c34d4dea721a",
+"out": "d411bda430137246d263fe43ca0017b9ed0ef6e1dc53c6bc7c1f59e2a486ac3d",
 "rc": 0,
 "src": "b93d30c5b9176299"
 },
@@ -70,9 +70,9 @@
 "src": "3981c7953378e883"
 },
 "S:cc/type.c": {
-"out": "ffdc55c51f6f6aaaff718342ede818afc70602089b009c9fe17e54ac55c3bdd5",
+"out": "1f1d5500688663ff8a72059b65d88727faef7c9cddbb8d0d93f85e0d1c048331",
 "rc": 0,
-"src": "bc95b2023a817ac5"
+"src": "9e334f208db6381b"
 },
 "S:cpp/c/cpp_ast.c": {
 "out": "94b184f19f7f06c1ae2a3a36b63af4b61de0efa6004b8544091de70dc555aba9",
@@ -470,9 +470,9 @@
 "src": "cd5c814a4f1ba84c"
 },
 "S:tests/corpus/type_whitebox.c": {
-"out": "d87690310ca69e3f14cf820ac0f3bc4685c257fda72680ffb4d80fbdf4e7c987",
+"out": "f4e7cb79a699dcd0ef4c2f587a51fbee5d164772649fa36e060c595462803409",
 "rc": 0,
-"src": "56704cfc923fcf0f"
+"src": "26397f4018a3fae9"
 },
 "S:tests/matrix/abi_callconv.c": {
 "out": "bd3e3b7c181977192720d79aa4a3754db6c0d4156fee46e35691d39f0ef82009",

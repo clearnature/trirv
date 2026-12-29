@@ -1925,8 +1925,8 @@
 "src": "cfba364f72089ae9"
 },
 "S:tests/corpus/type_whitebox.c": {
-"out": "d87690310ca69e3f14cf820ac0f3bc4685c257fda72680ffb4d80fbdf4e7c987",
+"out": "f4e7cb79a699dcd0ef4c2f587a51fbee5d164772649fa36e060c595462803409",
 "rc": 0,
-"src": "56704cfc923fcf0f"
+"src": "26397f4018a3fae9"
 }
 }

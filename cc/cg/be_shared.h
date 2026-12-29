@@ -275,6 +275,7 @@ typedef struct SymState {
      * 是否走“提升为唯一 BSS 全局”（文件级 static 由全局路径处理，忽略此标志）。 */
     int LAST_TYPE_STATIC;
     int LAST_TYPE_VOLATILE;   /* parse_type 最近一次是否吃到 volatile */
+    int LAST_TYPE_ATOMIC;   /* parse_type 最近一次是否吃到 _Atomic（C11，M6 第一刀） */
     int LAST_TYPE_ALIGN;   /* parse_type 最近一次吃到的 _Alignas 值（0=无；C11 6.7.5） */
     int LAST_TYPE_CONSTEXPR;   /* parse_type 最近一次是否吃到 constexpr（C23 7.12） */
     int DEF_IS_UNION;   /* struct_def_semi 的种类：1=union（由调用方置位后复位） */

@@ -314,6 +314,9 @@ static int accept_qual(void){
      * 语法上接受即可。2026-12-05 前连语法都不认（libc 常见 `int * restrict d` 被拒）。 */
     if(accept("restrict")||accept("__restrict")||accept("__restrict__")) return 1;
     if(accept("volatile")){ SYM.LAST_TYPE_VOLATILE=1; return 1; }
+    /* C11 限定符位的 _Atomic（int _Atomic x;）：旗标置位同说明符位，spec_out 统一落 TQ_ATOMIC。
+     * volatile 别名置位理由同上（原子 ⊇ volatile 访存纪律）。 */
+    if(accept("_Atomic")){ SYM.LAST_TYPE_ATOMIC=1; SYM.LAST_TYPE_VOLATILE=1; return 1; }
     return 0;
 }
 static Type *expr_type_adt(Node*n);                  /* P1.5：唯一的表达式类型视图 */
@@ -486,9 +489,27 @@ static void decl_array_quals(void);       /* 抽象数组维度里的 static / �
 /* 类型串的唯一打印出口（M2-3b C1）：类型串从 Type* 打印，只给代码生成与 TRVO 用。 */
 static char *ty_print(Type *t){ return t?type_to_string(t):NULL; }   /* TRV-TY-EXEMPT: print 诊断/产出打印唯一出口（ty_print 驻点） C4 */
 static Type *struct_type_cb(const char *agg);
+static Type *type_apply_atomic(Type *t);   /* _Atomic 落 Type ADT（定义在 type_apply_volatile 旁） */
 /* 说明符收尾：带出语义类型与布局类型，类型串由布局类型打印；没有布局类型时按语义类型打印，
  * 两个都没有只得空串（分配失败）。 */
 static char *spec_out(Type **padt, Type **pldt, Type *t, Type *lt, int nst, int *pnstars){
+    /* _Atomic 说明符统一应用点（M6 第一刀）：声明位与类型名位（cast/sizeof）都经 spec_out
+     * 收口——散在 N 处落 TQ 必漏一处即静默丢原子性。
+     * 诊断边界（C11 6.7.2.4 + 本仓锁表回退排期）：
+     *   数组/函数 → 硬错误（C11 禁止）；聚合体 → 第一刀显式拒绝（锁表回退排期，绝不静默降级）；
+     *   原子重嵌套 → 静默跳过（type_qualified 幂等）。指针形态（星已剥，t=基底）→ 原子基底。 */
+    if(SYM.LAST_TYPE_ATOMIC && t && !type_is_atomic(t)){
+        int k=type_kind(t);
+        if(k==TY_ARRAY||k==TY_FUNC){
+            cx_errorf("L%d: error: atomic applied to invalid type (array/function cannot be atomic-qualified)\n",
+                    cur_line());
+        } else if(k==TY_STRUCT||k==TY_UNION){
+            cx_errorf("L%d: UNSUPPORTED: _Atomic 聚合体需要锁表回退（M6 后续刀，暂拒绝——不静默降级）\n",
+                    cur_line());
+        } else {
+            t=type_apply_atomic(t);
+        }
+    }
     if(pnstars) *pnstars=nst;
     if(padt) *padt=t;
     if(pldt) *pldt=lt;
@@ -595,6 +616,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
     if(pnstars) *pnstars=0;
     SYM.LAST_TYPE_STATIC=0;
     SYM.LAST_TYPE_VOLATILE=0;
+    SYM.LAST_TYPE_ATOMIC=0;
     SYM.LAST_TYPE_ALIGN=0;
     SYM.LAST_TYPE_CONSTEXPR=0;
     SYM.LAST_TYPE_TAGGED=0;
@@ -605,10 +627,40 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
         if(accept("inline")||accept("register")) continue;
         if(accept("_Noreturn")||accept("__noreturn__")) continue;     /* C11：调用约定提示，不生成代码 */
         if(at("_Atomic")){
-            /* C11 原子类型：VM 单线程、无内存序模型——全语义是路线 B 的非目标（蓝图「C23 完整口径」）。
-             * 此前落到表达式路径报 "expect ';' got …"，位置错、不说原因。 */
-            cx_errorf("L%d: error: '_Atomic' is not supported by trirv_cc (single-threaded VM; no memory model)\n",
-                    cur_line()); take(); continue;
+            /* C11 原子类型（M6 第一刀，2026-12-29）：此前整块拒收。两种说明符形态：
+             *   _Atomic T    —— 记 LAST_TYPE_ATOMIC，由 spec_out 统一落 TQ_ATOMIC
+             *   _Atomic(T)   —— 括号形态：T 必须是原子兼容类型，就地吸收为当前说明符类型
+             * 类型名位置（cast/sizeof）与说明符位同走 parse_type_adt → 本支，一处实现两处覆盖。
+             * 语义锚：单核 VM 上 seq_cst load/store = 强制访存的普通 LW/SW（禁优化合并）；
+             * RMW/CAS 由 codegen 映射 ISA AMO/LR-SC（opcode 18）。consume→acquire 降级（照抄 GCC/LLVM）。
+             * volatile 旗标别名置位：原子 ⊇ volatile 的强制访存/禁合并纪律，复用既有
+             * TOP_VOLATILE/PARAM_VOL/volatile 禁优化面；TQ_ATOMIC 另记供 AMO codegen 判别。 */
+            take();
+            SYM.LAST_TYPE_ATOMIC=1;
+            SYM.LAST_TYPE_VOLATILE=1;
+            if(at("(")){                       /* _Atomic(T)：括号形态 */
+                Type*sadt=NULL,*sltt=NULL;
+                take();
+                (void)parse_type_adt(&sadt,&sltt,NULL,NULL);
+                if(!sadt||!strlen(sadt?ty_print(sadt):"")){
+                    cx_errorf("L%d: error: '_Atomic' requires a type name\n",cur_line());
+                } else {
+                    expect(")");
+                    t=sadt; lt=sltt;           /* 内层类型顶替说明符类型；原子性由 spec_out 统一落 */
+                    /* 括号形态是**完整说明符**：此处必须直接收口返回——若 continue 回循环，
+                     * 后随的声明符名（裸 TK_ID）会被循环后的「未知类型名回落支」吃成
+                     * opaque 类型（_Atomic(int) y = 7 曾报 expect ';' got '7'，即此根因）。
+                     * 收口序列照抄 typedef 别名路径（星/限定/对齐/抽象数组维）。 */
+                    if(pbase) spec_pbase(lt,pbase);
+                    while(at("*")){ take(); nst++; if(t) t=type_ptr(CX.types,t,0); if(lt) lt=type_ptr(CX.types,lt,0); }
+                    while(accept_qual()){ }
+                    alignas_trailing();
+                    spec_abstract_arrays(&t,&lt);
+                    skip_attr();
+                    return spec_out(padt,pldt,t,lt,nst,pnstars);
+                }
+            }
+            continue;
         }
         if(accept("constexpr")){ SYM.LAST_TYPE_CONSTEXPR=1; continue; }   /* C23 */
         if(accept("_Alignas")){ SYM.LAST_TYPE_ALIGN=alignas_arg(); continue; }   /* 说明符首位 */
@@ -666,7 +718,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
         }
         else TOK_DROP();               /* 类型形态成功：保存点作废（不回溯） */
         expect(")");
-        SYM.LAST_TYPE_VOLATILE=0;                  /* typeof 取源类型的限定；本实现不追踪 const */
+        SYM.LAST_TYPE_VOLATILE=0; SYM.LAST_TYPE_ATOMIC=0;  /* typeof 取源类型的限定；本实现不追踪 const */
         if(pbase) spec_pbase(lt,pbase);
         while(at("*")){ take(); nst++; if(t) t=type_ptr(CX.types,t,0); if(lt) lt=type_ptr(CX.types,lt,0); }
         while(accept_qual()){ }           /* 指针说明符后的限定符 */
@@ -1686,7 +1738,7 @@ static Node* parse_unary(void){
                                   "struct","union","const","va_list","__tint2","__tint","__tbool",
                                   "long","short","bool","_Bool","enum","_Complex","double","float",
                                   "typeof","typeof_unqual","__typeof","__typeof__",
-                                  "_Alignas","constexpr","_Thread_local","_BitInt",NULL};   /* 2026-12-05：C11/C23 */
+                                  "_Alignas","constexpr","_Thread_local","_BitInt","_Atomic",NULL};   /* 2026-12-05：C11/C23 */
         Node*out=nnew(N_SIZEOF);
         if(at("(")){
             /* 前瞻判定（IPOS+1，"(" 尚未吃掉——at() 只看当前词，曾用
@@ -2263,6 +2315,18 @@ static Type *type_apply_volatile(Type *t){
         return qb==b ? t : type_ptr(CX.types,qb,type_quals(t));
     }
     return type_qualified(CX.types,t,TQ_VOLATILE);
+}
+/* _Atomic 说明符落到 Type ADT（M6 第一刀，2026-12-29）。指针形态限定被指对象
+ * （_Atomic T *p → p: ptr(atomic T)，与 volatile 同判据）；其余限定对象自身。
+ * 驻留语义与 volatile 相同：同一基类型+限定复用同一 Type（type_same 比较 quals）。 */
+static Type *type_apply_atomic(Type *t){
+    if(!t) return t;
+    if(type_kind(t)==TY_PTR){
+        Type *b=type_base(t);
+        Type *qb=type_qualified(CX.types,b,TQ_ATOMIC);
+        return qb==b ? t : type_ptr(CX.types,qb,type_quals(t));
+    }
+    return type_qualified(CX.types,t,TQ_ATOMIC);
 }
 static void vol_param_add(Node*fn,int idx){
     if(SYM.NVOLP>=SYM.CAPVOLP){            /* 定长表超限纪律：超限检测 + 动态扩容，不静默丢条 */
@@ -3570,7 +3634,8 @@ static int parse_decl_simple_adt(Type *base, char **out_ty, char **out_name,
             dt[nd].num=0; dt[nd].type=NULL; nd++; compound=1; take(); continue;
         }
         if(atk(TK_KW) && t->s && (!strcmp(t->s,"const")
-                || !strcmp(t->s,"volatile") || !strcmp(t->s,"restrict"))){
+                || !strcmp(t->s,"volatile") || !strcmp(t->s,"restrict")
+                || !strcmp(t->s,"_Atomic"))){    /* C11：int _Atomic *p 声明符位（qual_from_text → TQ_ATOMIC） */
             if(nd>=16) goto fail;
             dt[nd].kind=DT_QUAL; dt[nd].text=t->s;
             dt[nd].num=0; dt[nd].type=NULL; nd++; take(); continue;

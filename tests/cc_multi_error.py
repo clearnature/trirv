@@ -110,10 +110,13 @@ def main():
           ["#error inside a taken branch", "invalid preprocessing directive '#foo'",
            "#pragma pack is not supported", "parse_primary: bad ';'"],
           forbidden=["not taken"])
-    multi("类型（_Atomic / _BitInt 宽度 / _Alignas 非正 / 位域 / union 柔性数组成员）",
-          "_Atomic int a;\nstruct B { int b : 3; };\nunion U { int u[]; };\n"
+    # 契约演进（M6 第一刀，2026-12-29）：_Atomic 已解封（atomic 全语义落地），
+    # 原第 5 类诊断载体撤销——组内降为 4 类（_Complex 走 exit(2) 立即中止，
+    # 不满足「一次报全」的收集契约，不作 multi 载体；其单发诊断由 W2.3 锁覆盖）。
+    multi("类型（_BitInt 宽度 / _Alignas 非正 / 位域 / union 柔性数组成员）",
+          "struct B { int b : 3; };\nunion U { int u[]; };\n"
           "int main(void){ _BitInt(0) w = 1; _Alignas(-1) int c = 2; return 0; }\n",
-          ["'_Atomic' is not supported", "bit-fields are not supported",
+          ["bit-fields are not supported",
            "flexible array member 'u' in a union", "'_BitInt' argument '0' is not a positive integer",
            "alignment must be positive"])
     # U1-1 契约演进：浮点字面量已解封（三进制原生解析），不再作词法错误载体。
@@ -150,8 +153,9 @@ def main():
     firsts = [
         ("未终止的结构体", "struct S { int a;\n", "L3: parse_type: bad token ''"),
         ("零长数组", "int a[0];\nint main(void){return 0;}\n", "L1: array size 0 outside [1, 4782969]"),
-        ("_Atomic", "int main(void){ _Atomic int a; return 0; }\n",
-         "L1: error: '_Atomic' is not supported by trirv_cc (single-threaded VM; no memory model)"),
+        # M6 第一刀（2026-12-29）：_Atomic 已解封，原 _Atomic 首条条目撤销
+        # （候选载体 _Complex rc=2、_BitInt(0) rc=0，均不合本组 rc==1 契约；类型类
+        # 首条由既有「零长数组」条目继续覆盖，诊断类别无净损失）。
         # U1-1：浮点字面量已解封，改用宽串前缀作确定性首条诊断载体（测试意图：首条逐字节不变）
         ("宽串前缀", "L\"x\";\nint main(void){return 0;}\n",
          "L1: error: L string literals are not supported by trirv_cc (no wide/char16_t/char32_t/char8_t runtime)"),

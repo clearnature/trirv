@@ -104,6 +104,9 @@ static void t_guards(void)
     CK(type_base(NULL) == NULL && type_array_len(NULL) == -1 && type_array_len(i) == -1);
     CK(type_bit_pos(NULL) == 0 && type_bit_size(NULL) == 0 && type_bit_width(NULL) == 0);
     CK(type_is_volatile(NULL) == 0 && type_quals(NULL) == 0);
+    /* M6 第一刀 _Atomic：type_is_atomic 空/非空两支 + TQ_ATOMIC 旗标（覆盖率门禁 85/85 全执行） */
+    CK(type_is_atomic(NULL) == 0);
+    { Type *qa = type_qualified(c, i, TQ_ATOMIC); CK(qa != i && type_is_atomic(qa) == 1 && type_is_volatile(qa) == 0); }
     CK(type_to_string(NULL) == NULL);
     CK(type_from_string(NULL, "int", NULL) == NULL && type_from_string(c, NULL, NULL) == NULL);
     /* 释放非空上下文：free_type / free_payload，含借载荷的限定类型 */

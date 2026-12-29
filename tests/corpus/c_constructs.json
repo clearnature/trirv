@@ -268,7 +268,7 @@
   "cat": "语义",
   "code": "int main(void){ _Atomic int x = 0; x = x + 1; return x; }",
   "cls": "by_design",
-  "cc": false,
+  "cc": true,
   "tcc": true
  },
  {

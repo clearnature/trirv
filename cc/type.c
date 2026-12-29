@@ -915,6 +915,8 @@ static unsigned qual_from_text(const char *s)
         return TQ_VOLATILE;
     if (!strcmp(s, "restrict"))
         return TQ_RESTRICT;
+    if (!strcmp(s, "_Atomic"))
+        return TQ_ATOMIC;
     return 0;
 }
 
@@ -1377,6 +1379,8 @@ static unsigned quals_union(unsigned a, unsigned b)
         a += TQ_VOLATILE;
     if (quals_has(b, TQ_RESTRICT) && !quals_has(a, TQ_RESTRICT))
         a += TQ_RESTRICT;
+    if (quals_has(b, TQ_ATOMIC) && !quals_has(a, TQ_ATOMIC))
+        a += TQ_ATOMIC;
     return a;
 }
 
@@ -1388,6 +1392,8 @@ static int quals_includes(unsigned a, unsigned b)
     if (quals_has(b, TQ_VOLATILE) && !quals_has(a, TQ_VOLATILE))
         return 0;
     if (quals_has(b, TQ_RESTRICT) && !quals_has(a, TQ_RESTRICT))
+        return 0;
+    if (quals_has(b, TQ_ATOMIC) && !quals_has(a, TQ_ATOMIC))
         return 0;
     return 1;
 }
@@ -1413,4 +1419,9 @@ Type *type_qualified(TypeCtx *ctx, Type *t, unsigned quals)
 int type_is_volatile(Type *t)
 {
     return t && quals_has(t->quals, TQ_VOLATILE);
+}
+
+int type_is_atomic(Type *t)
+{
+    return t && quals_has(t->quals, TQ_ATOMIC);
 }
