@@ -1869,7 +1869,7 @@ static void load_seg(int reg, long long n){
     if(h==0) emit_ri("ADDI", reg, ZERO, lo);
     else { emit_lui(reg, h); if(lo) emit_ri("ADDI", reg, reg, lo); }
 }
-/* load_imm：把 40-trit 立即数装入 reg，按 3^20 平衡分段（对齐 cc.py） */
+/* load_imm：把 40-trit 立即数装入 reg，按 3^20 高低位分段（对齐 cc.py） */
 static void load_imm128(int reg, tri_wide n);
 static void load_imm(int reg, long long n){ load_imm128(reg,(tri_wide)n); }
 static void load_imm128(int reg, tri_wide n){

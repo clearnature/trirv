@@ -816,7 +816,7 @@ MUTATIONS = [
          subs=[("            a->n--; a->sh++; a->err++;", "            a->n--; a->sh++;")]),
     dict(tag="R11 窗口 limb 数改掉（TRV_DL_WIN 4 → 3，相对界的 2^−96 单位不再对应）", file="kernel", s="S8", w=True,
          subs=[("#define TRV_DL_WIN 4 ", "#define TRV_DL_WIN 3 ")]),
-    dict(tag="R12 小商除法不做规格化（最高 limb 不顶到 limb 基：host 2^31 / guest 2^15）", file="kernel", s=None, e=("E1", "E5", "E13"),
+    dict(tag="R12 小商除法不做规格化（最高 limb 不顶到 limb 基：host 2^31 / guest 2^15）", file="kernel", s=None, e=("E26",),
          subs=[("    s=TRV_DL_LB-trv_dl_topbits(v);", "    s=0;")]),
 ]
 
