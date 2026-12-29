@@ -18,9 +18,9 @@
 
 | 项 | 旧（错误）口径 | 修正 |
 |---|---|---|
-| `_Atomic` 全语义 | 「契约内永久不做」 | **`[未实现/排期]`**——M6/硬件主线必做。必做清单：`_Atomic(T)`/`_Atomic T` 语法、Typed-HIR `HIR_ATOMIC_*`、禁优化屏障、`<stdatomic.h>`、锁表回退、`atomic_flag`/`atomic_int` typedef；唯一允许降级 = `memory_order_consume → acquire`（照抄 GCC/LLVM） |
+| `_Atomic` 全语义 | 「契约内永久不做」 | **`[已实现+实测]`**——M6 第一刀落地（a4+a5：`d186f3a`+`351f332`，`_Atomic(T)`/`_Atomic T` 语法、`__atomic_*` 内置映射 ISA AMO、LRW-SC 循环、`<stdatomic.h>`、禁优化屏障红测；`memory_order_consume → acquire` 降级照抄 GCC/LLVM）。证据：`tests/atomic_e2e.py` **28 PASS / 0 FAIL**（2026-12-29 本轮实跑，trit-40 移植中途工作树仍复现） |
 | C++ 异常 | 「不做（出界）」 | **`[默认开关]`**——当前默认拒收 `throw`/`try`/`catch`（诊断实测 17 用例一致）；**不锁死 ABI**，未来 `-fexceptions` 对齐 GCC/LLVM Itanium 两层 `.eh_frame` 旁路表；17 用例归档保留 `tests/archive/eh/` |
-| `[[packed]]` / `[[aligned]]` / `[[gnu::vector_size]]` | 「小缺口」 | **`[未实现/排期]` 升为 OS/驱动/MMIO 布局高优**（`fe_c.c:267-289` 当前显式拒） |
+| `[[packed]]` / `[[aligned]]` / `[[gnu::vector_size]]` | 「小缺口」 | **`[已实现+实测]`**（`packed`/`aligned` 两项）——M6 第二刀落地（`0134312`，捕获-消费模型 + 差分套件）。证据：`tests/packed_e2e.py` **12 PASS / 0 FAIL**（据落地 SHA `0134312` 的历史验证；2026-12-29 本轮 worktree 复跑读数不稳定 5/7~8/4——工作树处于 trit-40 移植中途，`cc/bin/trirv_cc` 正被 cc-core40 并发重建，待移植批次落地后复跑终验）。`[[gnu::vector_size]]` 仍 `[未实现/排期]` |
 | STL 容器库 | 混在编译器特性表 | **移出 → 独立库层**（移植 musl 级 STL 子集或自研，待定；非编译器特性） |
 
 ## 2. C23 缺口清单（对账后；契约 = 已声明目标集全覆盖，非所有 ISO C）
@@ -36,9 +36,24 @@
 | `constexpr` 对象面（全局/类）与 constexpr 函数 | `[未实现/排期]` | grep 实证：`grep -rn "constexpr" cpp/c/*.c cpp/c/*.h` = **0 行**（HEAD `5607f1d`） |
 | 位域（二进制） | `[未实现/排期]` | SELFHOST-PLAN T4 架构判定：trirv_cc 不支持二进制位域（0.1.33 位域拒绝）；`be_cg_eval` 的 `bitint_*` 是 `_BitInt` 语义版，非位域。**标签判例**：架构判定≠用户裁决，不得标 `[明确出界]`（AGENTS.md §2 首个判例，2026-12-28） |
 | `_BitInt(N)` >64 | `[明确出界→待核]` | `91_reject_bitint65.c` 拒收；是否放开 N>64 待 M6 裁决 |
-| `_Atomic` 全语义 | `[未实现/排期]` | 见 §1 |
+| `_Atomic` 全语义 | `[已实现+实测]` | M6 第一刀（`d186f3a`+`351f332`）；`tests/atomic_e2e.py` 28/0 本轮实跑（2026-12-29） |
+| `_Complex` 真语义 | `[已实现+实测]` | M6 第三刀（`059fc0b`）：P5 载体（re/im 两字）+ 复数四则分量合成树 + 全形态契约；证据：`tests/cc_complex.py` 16/0、`tests/cc_complex_nested.py` 23/0 等 6 套件（据落地 SHA `059fc0b`/`a1cd1c5` 的历史验证；本轮 worktree 复跑受 trit-40 移植中途影响，读数见 §5 尾单注） |
 | `typeof_unqual` / `auto`(C23) / 单参 `static_assert` / `enum : T` / `{}` 空初始化 / `#embed` / `unreachable()` / `'` 数字分隔符 / `0b` 二进制字面量 / `<stdbit.h>` / `thread_local`+`<threads.h>` | `[未实现/排期]` | 待 M6 逐条开工（grep cpp/c 零命中的项） |
 | `#elifdef`/`#elifndef`/`__VA_OPT__` | `[已实现+实测]` | `24_pp_directives.c` |
+
+## 2b. M6 尾单（`a1cd1c5` WIP + 工作树增量，2026-12-29 落账）
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| 复数 `==`/`!=` | `[已实现+实测]` | 实部/虚部分量比较合成；隐式转换边界（C2R/R2C）已实现，隐式转换位**保持诚实拒绝**（诊断锁） |
+| C2R/R2C 隐式转换边界 | `[已实现+实测]` | 同上；显式 `creal`/`cimag`/构造路径放行，隐式标量↔复数混算仍响亮拒绝 |
+| 嵌套含载体钩子 | `[已实现+实测]` | struct/union 含 `_Complex` 成员的嵌套形态钩子（`cc_complex_nested` 套件覆盖） |
+| F 槽 `type_contains_complex` 预留 | `[已实现+实测]` | Type ADT 预留位（`a1cd1c5` WIP 快照内） |
+| 成员级 `[[packed]]`（逐成员布局属性） | `[未实现/排期]` | trit-40 后续批（当前仅 struct 级 packed；负例 E2 诚实拒收录在 `packed_e2e.py`） |
+| 草稿槽池化（复数合成树临时槽复用） | `[未实现/排期]` | trit-40 后续批 |
+
+> 注：尾单前四项的本轮终验随 trit-40 移植批落地后统一复跑（当前 worktree 处于
+> trit-40 中途，`cc_complex` 系读数以落地 SHA 为准）。
 
 ## 3. C++ 实用子集勾选表（现状源码实证）
 

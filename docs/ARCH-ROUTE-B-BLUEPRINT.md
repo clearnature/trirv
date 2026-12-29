@@ -1,5 +1,8 @@
 # TriRV 统一编译器架构设计总纲（Route B：`trirv_cc` + `tricpp` 合流）
 
+
+> **ADR-01 v2 字长修订注记（2026-12-29）**：XLEN 已由 45 trit 冻结为 **40 trit**（tryte/word 9→8、MOD 3^45→3^40、TF45→TF40 重推），冻结参数表与影响面盘点见 `docs/ADR-01-v2-trit40.md`、`docs/trit40-inventory.md`。本文中 45-trit / 9 tryte / 3^45 等表述属 trit-45 时期历史叙述，暂不改写；凡涉及现行参数处一律以 ADR-01 v2 为准。
+
 > **决策入口（2026-12-13）**：先查[平台宪章](TRIRV-PLATFORM-AND-BOOTSTRAP.md)，近期排期按[M3.5 原子任务表](M3.5-EXECUTION.md)执行；2026-12-14 起 M3 Typed 地基回补与 M4 并行，排期与纪律以[M3 / M4 并行策略](M3-M4-PARALLEL.md)为准。下文“寄存器分配”指轻量局部映射与栈式临时管理，不要求全局分配器。
 
 > 状态：**总纲（2026-12-05）**。本文件立于 ADR-44 之上：ADR-44 是决策记录

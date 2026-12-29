@@ -1,4 +1,7 @@
 # trirv-unified-memory-abi
+
+> **ADR-01 v2 字长修订注记（2026-12-29）**：XLEN 已由 45 trit 冻结为 **40 trit**（tryte/word 9→8、MOD 3^45→3^40、TF45→TF40 重推），冻结参数表与影响面盘点见 `docs/ADR-01-v2-trit40.md`、`docs/trit40-inventory.md`。本文中 45-trit / 9 tryte / 3^45 等表述属 trit-45 时期历史叙述，暂不改写；凡涉及现行参数处一律以 ADR-01 v2 为准。
+
 状态：进行中（ADR-32 批次 2.15 统一补标——该文档未逐份定稿，收官时更新）
 
 # TriRV 统一内存与指针 ABI（已实现规格）

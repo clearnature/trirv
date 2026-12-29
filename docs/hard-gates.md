@@ -1,5 +1,8 @@
 # 硬门禁总索引（hard-gates）
 
+
+> **ADR-01 v2 字长修订注记（2026-12-29）**：XLEN 已由 45 trit 冻结为 **40 trit**（tryte/word 9→8、MOD 3^45→3^40、TF45→TF40 重推），冻结参数表与影响面盘点见 `docs/ADR-01-v2-trit40.md`、`docs/trit40-inventory.md`。本文中 45-trit / 9 tryte / 3^45 等表述属 trit-45 时期历史叙述，暂不改写；凡涉及现行参数处一律以 ADR-01 v2 为准。
+
 每个硬门禁归位到它所在的里程碑，这里是总索引。格式统一：**编号、名称、触发条件、验收标准、负责批次**，外加状态和
 双向链接（本页 ↔ 所在阶段的文档）。图在 [`docs/arch/`](arch/README.md)，逐条不变量在 [`INVARIANTS.md`](INVARIANTS.md)；
 改一处，三处同步（三对应）。
