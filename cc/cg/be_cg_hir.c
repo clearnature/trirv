@@ -40,7 +40,7 @@
 /* RFC-M4-04 boundary: C AST 字面量准入：读 NodeKind/TK 字面量形状；准入层判据，不进 HIR 发射。 */
 static int hir_leaf_ok(Node *n){
     if(!n||n->k!=N_NUM) return 0;
-    /* S18：浮点字面量（词法层挂 TRV_FLT_MARK，numw 是 TF45 raw）目标类型为浮点时准入；
+    /* S18：浮点字面量（词法层挂 TRV_FLT_MARK，numw 是 TF40 raw）目标类型为浮点时准入；
      * 不经过宿主 double/host 转换，raw 由 hr_lower 原样进 H_CONST。 */
     if(n->s&&!strcmp(n->s,TRV_FLT_MARK))
         return ast_node_ty(n)&&type_is_float_t(ast_node_ty(n));
@@ -76,7 +76,7 @@ static int hir_lint_t(Type *t){               /* int 之外的 8-tryte 整型 */
 static int hir_scalar_word(Type *t){          /* 字标量：int、其余 8-tryte 整型、指针、char 系、_Bool、浮点 */
     if(!t) return 0;
     if(hir_lint_t(t)) return 1;
-    if(type_is_float_t(t)) return 1;          /* S18：float/double/ldouble 同一 8-tryte TF45 raw 载体 */
+    if(type_is_float_t(t)) return 1;          /* S18：float/double/ldouble 同一 8-tryte TF40 raw 载体 */
     switch(type_kind(t)){
     case TY_INT: case TY_PTR:
     case TY_CHAR: case TY_SCHAR: case TY_UCHAR:
@@ -2288,7 +2288,7 @@ static int hr_emit_fun(HirNode *n){
     int a=hr_emit_expr(n->a);
     int d=dstof(a);                       /* 同 eval_leaf N_UN：先取得可写目标槽 */
     if(n->sub==H_OP_NEG){
-        d=emit_fneg_raw(a,CG.TDN);        /* TF45 符号 trit 翻转，保 -0.0 */
+        d=emit_fneg_raw(a,CG.TDN);        /* TF40 符号 trit 翻转，保 -0.0 */
         return d;
     }
     fprintf(stderr,"trirv_cc: internal: HIR 未知浮点一元 op=%d\n",n->sub);

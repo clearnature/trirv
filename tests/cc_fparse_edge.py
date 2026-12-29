@@ -4,7 +4,7 @@
 被测：cc/declit.c——「十进制文本 → TF40 raw」的唯一实现，两处 #include（host/guest 同一份源码）：
     cc/cg/be_float.c           编译器的浮点字面量（trv_dec_to_tf40 薄封装）
     libc-musl/musl/strtod.c  guest 的 strtod / atof
-判据：tests/_tf45_dec.py——精确有理数正确舍入（半升），只做数学、不看任何被测实现。
+判据：tests/_tf40_dec.py——精确有理数正确舍入（半升），只做数学、不看任何被测实现。
     此前三份 Fraction「oracle」是被测实现的转写，与实现同错（进位方向 x += 1、只取前 20 位有效数字）。
 
   S1–S8  源码结构判据（剥掉注释 / 字符串 / 字符字面量之后判；#include 行保留文件名）
@@ -31,7 +31,7 @@ import sys
 
 import _bootstrap  # noqa: F401（模块路径引导）
 import _ccsrc
-import _tf45_dec as D
+import _tf40_dec as D
 from _build_cache import HOSTCC, build_host_cc, unity_deps
 
 R = _bootstrap._R
@@ -333,7 +333,7 @@ def audit(T):
         "#defineTRV_DL_" not in lcc and not old.search(lcc) and lcc.count("trv_declit(s,-1,0,&out)") == 1,
         "策略覆盖 %s、旧算术 %s、调用 %d 处" % ("有" if "#defineTRV_DL_" in lcc else "无", hit(old, lcc),
                                         lcc.count("trv_declit(s,-1,0,&out)")))
-    thin = ("XPLACEHOLDER"
+    thin = ("statictri_uwtrv_dec_to_tf40(constchar*s,intlen){TrvDlOutout;trv_fparse_err=trv_declit(s,len,1,&out);"
             "return(tri_uw)out.hi*trv_pow2w(64)+(tri_uw)out.lo;}")
     body = block(cck, "statictri_uwtrv_dec_to_tf40(constchar*s,intlen){")
     add("S5", "S5c 编译器侧只剩薄封装：trv_dec_to_tf40 = trv_declit(s,len,1,&out) + 拼 hi/lo，raw 不做任何后加工",
@@ -375,10 +375,10 @@ def audit(T):
     got = dict((n, mac(n)) for n in consts)
     add("S8", "S8b 内核常数与判据同值：偏置 29524、最大指数 59048、3^28 / 3^29（TF40）、平局即升、窗口 limb 数、进大数的位数上限",
         all(got[n] == v for n, v in consts.items()), " ".join("%s=%s" % (n, g) for n, g in got.items() if g != consts[n]) or "")
-    carry, tie = "if(q>=TRV_DL_P29){ q=TRV_DL_P28; x--; }", "up=(up!=0)||(cf>0)||(cf==0&&TRV_DL_TIE_UP);"
+    carry, tie = "if(q>=TRV_DL_P29){q=TRV_DL_P28;x--;}", "up=(up!=0)||(cf>0)||(cf==0&&TRV_DL_TIE_UP);"
     add("S8", "S8c 进位方向与舍入规则：尾数顶到 3^29 时 x--（指数升一档）；精确平局即升（与 float/float.py 的 2r ≥ den 同一条规则）",
         kc.count(carry) == 1 and kc.count(tie) == 1, "进位锚 %d 处、平局锚 %d 处" % (kc.count(carry), kc.count(tie)))
-    calls = [m.start() for m in re.finditer(r"t\.numw=trv_dec_to_tf45\(", cc)]
+    calls = [m.start() for m in re.finditer(r"t\.numw=trv_dec_to_tf40\(", cc)]
     guarded = 0
     for p in calls:
         q = cc.find("t.s=TRV_FLT_MARK", p)
@@ -704,7 +704,7 @@ def e_check(cc, base, strtod, d, spec, tag=None):
         raws = [raw_of_trytes(list(map(int, ln.split()))) for ln in lines]
         want = [D.judge(t) for t in texts]
         bad = ["第 %d 例 %s：得 %d 应 %d" % (i, t[:22], g, w) for i, (t, g, w) in enumerate(zip(texts, raws, want)) if g != w]
-        # kind=="host" 的宿主等价自检随 TF45 退役：TF40 尾数 29 trit，
+        # kind=="host" 的宿主等价自检随 TF40 退役：TF40 尾数 29 trit，
         # TF40→binary64 双重舍入普遍化，host_equal 不再是判据性质（ADR-01 v2）。
         if kind == "host":
             pass

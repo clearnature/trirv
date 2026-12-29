@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Guest TF40 大常量回归（nc_v15 修复）。
 
-背景：guest `tri_tf45_raw` 曾用 union/2^64 只保留 64 位，100.5/1e8/1e300
+背景：guest `tri_tf40_raw` 曾用 union/2^64 只保留 64 位，100.5/1e8/1e300
 等 raw >= 2^64 的常量被截成 0；宿主路径正确，只有 guest 自举编译器错。
 本套件用宿主 tri-tcc 构建 guest seed（manifest 口径），再用该 seed 编译
 `tests/corpus/guest_float_consts.c` 并执行，退出 0 为通过。

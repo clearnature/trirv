@@ -29,7 +29,7 @@ int main(void) {
     TFFmt f;
     P3[0] = 1;
     for (int i = 1; i < 45; i++) P3[i] = P3[i-1] * 3;
-    tf45_init(&f, P3);
+    tf40_init(&f, P3);
     while (fgets(line, sizeof line, stdin)) {
         unsigned long long ah, al, bh, bl;
         if (sscanf(line, "%llx %llx %llx %llx", &ah, &al, &bh, &bl) != 4)

@@ -374,7 +374,7 @@ static Type *expr_type_calc(Node*n){
         if(!strcmp(n->s,",")) return expr_type_adt(n->r);     /* 逗号表达式：类型取右操作数 */
         /* DEF-FCMP-TYPE-01：关系/相等/逻辑与/逻辑或的结果类型恒为 int（C23 6.5.8 / 6.5.9 /
          * 6.5.13 / 6.5.14），与操作数是否浮点无关。此前落到下面的 type_usual_arith：
-         * double 上的 a==b 被标成 double，`int r=(a==b)` 再把 0/1 当 TF45 raw 截断成 0。 */
+         * double 上的 a==b 被标成 double，`int r=(a==b)` 再把 0/1 当 TF40 raw 截断成 0。 */
         if(!strcmp(n->s,"<")||!strcmp(n->s,">")||!strcmp(n->s,"<=")||
            !strcmp(n->s,">=")||!strcmp(n->s,"==")||!strcmp(n->s,"!=")||
            !strcmp(n->s,"&&")||!strcmp(n->s,"||"))
@@ -398,7 +398,7 @@ static Type *expr_type_calc(Node*n){
     }
     case N_IF: {  /* DEF-COND-TYPE-01：结果类型 = 两臂的常用算术转换 */
         /* 恒 int 曾让 _Generic(c?x:y, double:…) 读错支，并让 (c?a:b)+1.0 把
-         * TF45 raw 当整数做 i2f 换算（B4.5-a 探针）。指针两臂取该指针；数组先行退化；
+         * TF40 raw 当整数做 i2f 换算（B4.5-a 探针）。指针两臂取该指针；数组先行退化；
          * 复数两臂保留复数载体；其余按整数提升后的常用算术转换。 */
         Type *lt=cond_arm_type(expr_type_adt(n->then));
         Type *rt=cond_arm_type(expr_type_adt(n->els));
@@ -561,7 +561,7 @@ static int float_slot_node_need(Node*n){
         int lf=type_is_float_t(expr_type_adt(n->l)), rf=type_is_float_t(expr_type_adt(n->r));
         if(lf!=rf) float_conv_slot_seen=1;
     }
-    /* B4-a：浮点关系比较需 FLW 把两个 TF45 raw 搬进 freg（同算术），漏判则
+    /* B4-a：浮点关系比较需 FLW 把两个 TF40 raw 搬进 freg（同算术），漏判则
      * FSPILL_OFF=-1 帧外写。混合类型（一侧整数）还要 FCVT.F 的搬运槽。 */
     /* M6 第三刀：复数分量四则（__real__/__imag__ 成员 + __cx_scratch 值上下文）
      * 全部经 F 搬运槽——合成节点 eval 期生成、源 AST 看不见，按 complex 类型
@@ -1099,7 +1099,7 @@ static int eval_leaf(Node*n){
                 exit(2);
             }
             if(float_truth_ok(NULL,expr_type_adt(n->e),NULL)){
-                d=emit_fneg_raw(a,CG.TDN);              /* B4-c: TF45 符号 trit 翻转 */
+                d=emit_fneg_raw(a,CG.TDN);              /* B4-c: TF40 符号 trit 翻转 */
             } else {
                 emit_rr("SUB", d, ZERO, a);
                 bitint_canon_t(expr_type_adt(n->e),d);  /* C23：-x 的结果类型仍是 x 的位精度类型 */
@@ -1342,7 +1342,7 @@ static int eval_bin(Node*n,int d0){
         }
         /* 常量乘法强度削减：小常量展开成加法链，避开 70ns 的硬件乘法。
          * U1-0：浮点操作数不得走整数加法链——nm->numw 是 40-trit 位模式，
-         * 把 TF45 raw 当整数常量展开即静默错编；先按 expr_type_adt 判类型，
+         * 把 TF40 raw 当整数常量展开即静默错编；先按 expr_type_adt 判类型，
          * 浮点一律落到下方通用数值路径（U2 才在该路径接 F 算术发射）。 */
         if(!strcmp(op,"*")&&(n->l->k==N_NUM||n->r->k==N_NUM)){
             Node*nm=n->r->k==N_NUM?n->r:n->l;
@@ -1380,11 +1380,11 @@ static int eval_bin(Node*n,int d0){
         }
         int a=eval(n->l);
         int b=eval(n->r);
-        /* U2/U3：浮点四则接 B3 F 后端。a/b 是 TF45 raw 所在的整数寄存器；
+        /* U2/U3：浮点四则接 B3 F 后端。a/b 是 TF40 raw 所在的整数寄存器；
          * 经 gen_func 预留的专用槽 FLW 进 freg（虚拟号 64..95），由
          * FADD/FSUB/FMUL/FDIV 精确算术，再 FSW 回槽、LW 回 TPOOL[d0]——
          * 维持"结果落在窗口基址"的求值不变量。freg 虚拟号绝不进 TPOOL。
-         * U3：混合类型（一侧 int）时整数侧先 FCVT.F 成 TF45 raw 再入 F 算术；
+         * U3：混合类型（一侧 int）时整数侧先 FCVT.F 成 TF40 raw 再入 F 算术；
          * 比较 / 真值仍由 fsem 拦住（U4）。 */
         /* M6 第三刀：复数四则（值上下文）→ __cx_scratch 静态草稿槽（P5 __compl 判例）。
          * 结果=槽地址；赋值/初始化/返回/实参的聚合拷贝路径按地址统一覆盖。
@@ -1410,7 +1410,7 @@ static int eval_bin(Node*n,int d0){
             if((same_f||mixed) && is_float_arith_op(op)){
                 if(CG.FSPILL_OFF<0){ fprintf(stderr,"internal: F arithmetic without raw-move slot\n"); exit(2); }
                 int ra=a, rb=b;
-                /* 整数侧 → TF45 raw，落到独立槽（避免覆盖另一操作数） */
+                /* 整数侧 → TF40 raw，落到独立槽（避免覆盖另一操作数） */
                 if(mixed && !lf) ra=emit_fcvt_raw(a,1,d0+2);
                 else if(mixed && !rf) rb=emit_fcvt_raw(b,1,d0+2);
                 int fa=facq(), fb=facq();
@@ -1592,7 +1592,7 @@ static int eval_bin(Node*n,int d0){
     }
     return -1;
 }
-/* B4-d：浮点标量 ++/-- 的公共体。整数路径 inc_step_add 的步长是 ADDI 1，对 TF45 raw 是错编
+/* B4-d：浮点标量 ++/-- 的公共体。整数路径 inc_step_add 的步长是 ADDI 1，对 TF40 raw 是错编
  * （raw(1.0)=492382671561522338679，不是 1）——改走 emit_fincdec（FADD/FSUB ±1.0，借 freg 搬 raw）。
  * 按存储方式各读一次、写一次：局部变量（常驻寄存器 / 帧槽）、全局与函数内 static、经地址访问的
  * 左值（*p / v[i] / s.m——地址只求一次，与复合赋值同一个 C 法：E1 只求值一次）。
@@ -1810,9 +1810,9 @@ static int eval_store(Node*n){
                         &&type_is_float_t(expr_type_adt(rhs->r)));
                 if(rhs->k==N_NUM){
                     /* U3：浮点字面量（FLT_MARK）赋给整数变量须经 FCVT.W.T，不能
-                     * 把 TF45 raw 当普通整数装进变量（否则 int a=1.0 得到 raw 低位）。
+                     * 把 TF40 raw 当普通整数装进变量（否则 int a=1.0 得到 raw 低位）。
                      * B4-0：反向——整数字面量/字符常量（a='c'）赋给浮点变量须经 FCVT.F
-                     * 转 TF45 raw，否则把整数当 raw 存，VM 解读出错（实测 a='c' 得 0）。 */
+                     * 转 TF40 raw，否则把整数当 raw 存，VM 解读出错（实测 a='c' 得 0）。 */
                     Type*rt=expr_type_adt(rhs);
                     int rf=rt?type_is_float_t(rt):0;
                     int lf=type_is_float_t(lvty);
@@ -1895,7 +1895,7 @@ static int eval_store(Node*n){
         int v=eval(n->r);                                /* 值（也可能是左值地址的来源） */
         int d1=CG.TDN;
         /* B4-0 bug B：赋值通用路径整浮转换（i=a 的 f2i / a=i 的 i2f）。
-         * 声明初始化在 gen_init_at 已接；赋值语句此前缺此步，静默把 TF45 raw 当整数存。
+         * 声明初始化在 gen_init_at 已接；赋值语句此前缺此步，静默把 TF40 raw 当整数存。
          * 变量快路径已在上方对类型不匹配跳过，落到这里统一转换。
          * 只处理右值类型 adt 可靠的裸标量/算术形态——N_IF 三目、N_INITLIST 复合字面量的
          * expr_type_adt 不可靠（实测 cond?a:b / (double){a} 误报 int，误转 i2f 错编），
@@ -2538,7 +2538,7 @@ static void gen_init_at(Type*adt,int off,Node*init,int*slot){
     }
     CG.TDN=CG.INIT_TDN_BASE; int r=eval(init);
     /* U3：标量初始化的整浮转换（int a=1.0 / double d=i）。eval(init) 得到的是
-     * init 自身类型的载体（浮点=TF45 raw、整数=普通整数），与目标 adt 浮点性不同
+     * init 自身类型的载体（浮点=TF40 raw、整数=普通整数），与目标 adt 浮点性不同
      * 时经 FCVT 转换；聚合体拷贝路径（下方 struct_of 分支）不在此列。 */
     {
         Type*ivt=expr_type_adt(init);
@@ -2743,7 +2743,7 @@ static void goto_check(void){
 
 /* B4-e：return 表达式与当前函数返回类型之间是否需要整浮转换（_Bool 目标按真值，
  * 不算）。A0_DIRECT 只在不需要转换时启用——否则被调结果直接留在 a0，浮点函数会
- * 把整数 raw 当 TF45 返回（T20 的红锁形态）。 */
+ * 把整数 raw 当 TF40 返回（T20 的红锁形态）。 */
 /* DEF-CAST-NARROW-RET-01：返回类型是窄类型（char / __tbool / __tint2）时，
  * 结果必须先归一才能交给调用方；直返调用结果的 a0 快路径要为此让路。 */
 static int ret_narrow_needed(void){

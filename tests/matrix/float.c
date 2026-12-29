@@ -1,4 +1,4 @@
-/* tests/matrix/float.c —— 模块形态矩阵：TF45 浮点数据流（Lower 段 / 发射 / 调用约定）。
+/* tests/matrix/float.c —— 模块形态矩阵：TF40 浮点数据流（Lower 段 / 发射 / 调用约定）。
 
 格式与规则见 tests/matrix/README.md。逐形态穷举在 tests/cc_float_*.py、tests/float_*.py；
 本模块只放宿主 clang 与 trirv_cc→VM 读数一致的跨目标代表形状（读数避开二元/三进制尾数差异，

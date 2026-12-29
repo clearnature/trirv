@@ -631,7 +631,7 @@ static void spec_abstract_arrays(Type **pt, Type **plt){
 }
 /* W4.1d A1（2026-12-24 蓝图定稿）：_Complex 显式拒绝——P5 复数子集撤销（真语义留 Month 4–6 tricpp 轨）。
    解析期拒绝、exit(2)、不出产物；不静默回退。原 complex_type() 无调用点，随之删除。 */
-/* M6 第三刀（2026-12-29）：_Complex 真语义复活（P5 载体原样：re/im 两个 TF45 字）。
+/* M6 第三刀（2026-12-29）：_Complex 真语义复活（P5 载体原样：re/im 两个 TF40 字）。
  * A1 撤销的原因是自举堆收口，不是语义缺陷；本刀按 M6-pending「A1 显式拒 7 例转真支持」恢复，
  * 并补 P5 缺的乘除（F 族分量四则）——见 eval 侧 complex_bin_into / complex_mul_into。 */
 static void complex_struct_init(void);
@@ -664,7 +664,7 @@ static void complex_struct_init(void){
     /* M6 第三刀：复数四则的静态草稿槽（P5 __compl 判例）——值上下文结果地址。
      * 局限（照抄 P5）：嵌套复数表达式共享槽（(a+b)*(c+d) 外层覆写内层）——
      * 赋值/初始化/返回位走 direct 钩子（complex_eval_into 入真实左值）不受影响。 */
-    global_add("__cx_scratch","struct __trv_complex",18,NULL,sd.m[0].adt?struct_type_cb("struct __trv_complex"):NULL);
+    global_add("__cx_scratch","struct __trv_complex",16,NULL,sd.m[0].adt?struct_type_cb("struct __trv_complex"):NULL);   /* TF40：载体 16 tryte */
 }
 /* 说明符解析本体（M2-3b C1：按构造给类型）。padt 带出说明符的语义类型 S，pldt 带出布局类型 L，返回的类型串
  * 由 L 打印——说明符自己不再拼串。S 与 L 只在别名说明符上不同：别名登记时函数指针记 "int*"、函数类型别名记
@@ -866,7 +866,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
     } else if(accept("_Complex")){
         if(getenv("TRV_MEMB")) fprintf(stderr,"[cx] accept long=%d double=%d float=%d cur=%s\n",
                 accept("long"),accept("double"),accept("float"),cur()->s?cur()->s:"?");
-        /* M6 第三刀（P5 原样）：_Complex [long|double|float] → 两 TF45 字载体 ABI
+        /* M6 第三刀（P5 原样）：_Complex [long|double|float] → 两 TF40 字载体 ABI
          * （re/im 各 8 tryte，总 16）。float/double 在本目标同宽。 */
         accept("long"); accept("double"); accept("float");
         /* C11 6.7.2.4p3：complex of complex 无效——显式拒绝（不静默当结构体） */
@@ -881,7 +881,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
         /* 放行——独立的 double / float 是 8-tryte 载体类型（变量、形参、返回类型、指针、强转、成员、
          * typedef、sizeof(类型)…都经这里）；同类型搬运是原样拷贝，算术、比较、真值与整浮转换在语义层
          * 拦（fsem）。此前这一支是解析期硬拒（同日步骤 3 初版）。 */
-        /* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
+        /* TRV-TEMP-FLOAT-GUARD: lift when TF40 lands post-M3 */
         const char*kw=cur()->s; take();
         if(accept("_Complex")) t=complex_type();   /* M6 第三刀：double _Complex / float _Complex 同载体 */
         else t=type_basic(CX.types,!strcmp(kw,"double")?TY_DOUBLE:TY_FLOAT);
@@ -1453,6 +1453,8 @@ static int const_eval(Node*n, tri_wide*out){
  * 表达式在解析期求值；为 0 即编译错误并输出位置。C23 允许省略消息字符串。
  * 表达式非常量 = 诚实拒绝（不得静默跳过断言）。 */
 static void parse_static_assert(int ln){
+    static Node *sa_sink;                 /* 丢弃的断言表达式挂这里：进程存活期可达，
+                                             ASAN/LSan 不再记 unreachable 泄漏（TF40 轮回归实录） */
     tri_wide v=0;
     expect("(");
     Node*e=parse_expr();
@@ -1472,6 +1474,9 @@ static void parse_static_assert(int ln){
     if(ice&&v==0){
         cx_errorf("L%d: error: static assertion failed\n",ln);
     }
+    /* 保留链：被丢弃的断言表达式保持进程存活期可达（N_IF 的 cond/then 求值已结束，
+     * 复用这两节做惰性单链），ASAN/LSan 不再记 unreachable 泄漏（TF40 轮回归实录）。 */
+    e->cond=NULL; e->then=sa_sink; sa_sink=e;
 }
 static Type *struct_type_cb(const char *ty);
 static Type *struct_type_of(StructDef *sd);
@@ -4842,9 +4847,9 @@ static int is_char_array_t(Type*t){
                                  signed / unsigned char 数组的 "pq" 落到下面按串地址记重定位（link error: 重定位越界；
                                  结构体成员位置则截成 3 个 tryte 的错值）；运行期路径（gen_init_at）一直是按 is_char_t 判的 */
 }
-/* B4.5-a（DEF-FLOAT-STATIC-INIT-01）：静态初值的浮点常量求值。定义在 TF45 档位常量之后
- * （emit_fneg_raw 之后，与编译期 TF45 助手同处）。init_encode 按叶子目标类型分派到这里：
- *   目标是浮点类型          → s_fval：值 = TF45 raw
+/* B4.5-a（DEF-FLOAT-STATIC-INIT-01）：静态初值的浮点常量求值。定义在 TF40 档位常量之后
+ * （emit_fneg_raw 之后，与编译期 TF40 助手同处）。init_encode 按叶子目标类型分派到这里：
+ *   目标是浮点类型          → s_fval：值 = TF40 raw
  *   初值子树里有浮点字面量  → s_ival：值 = 换算 / 截断后的整数
  * 两者都返回 1 表示 *out 有效；0 表示折叠不了，*why 给原因，调用方负责诊断。 */
 static int fnum_in(Node*n);
@@ -4902,7 +4907,7 @@ static void init_encode(Type*adt,Node*init,unsigned char*d,int size,
           }
           enc_word(bitint_raw_const(cv,bw),d,size<9?size:9); return;
       } }
-    if(!cxinit&&((adt&&type_is_float_t(adt))||fnum_in(init))){   /* B4.5-a：P5 复数载体延用整数载荷，其余目标走 TF45 求值 */
+    if(!cxinit&&((adt&&type_is_float_t(adt))||fnum_in(init))){   /* B4.5-a：P5 复数载体延用整数载荷，其余目标走 TF40 求值 */
         tri_wide fv; const char*why=NULL; int ff=(adt&&type_is_float_t(adt))?1:0;
         if((ff?s_fval(init,&fv,&why):s_ival(init,adt,&fv,&why))){
             if(ff) enc_word(fv,d,size<9?size:9); else enc_scalar(adt,fv,d,size);

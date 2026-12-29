@@ -267,7 +267,7 @@ static uint32_t asm_line(const char*line,int idx){
     /* F 算术与比较（FIX-ISA-PORT-02b）：**操作数类别由指令决定，不由位置猜**——
      *   算术 FADD/FSUB/FMUL/FDIV：fd, fs1, fs2 全 freg；FSQRT 只有 fd, fs1（rs2 写 0）
      *   比较 FEQ/FLT/FLE：rd 是**整数**（结果是 0/1），fs1/fs2 是 freg
-     * 档位（TF20/TF45）编在 funct2 里、由表给；同一条指令换个档位就是另一个格式常量，
+     * 档位（TF20/TF40）编在 funct2 里、由表给；同一条指令换个档位就是另一个格式常量，
      * VM 不报错、按错格式解释同一串 trit——所以 G 组按解码字段核对 funct2，不看名字。 */
     if(d->op==19){
         int two = (!strcmp(op,"FSQRT")||!strcmp(op,"FSQRT.S"));

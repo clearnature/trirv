@@ -8,7 +8,7 @@
   只有「文件作用域对象 + 函数内 static」这一条静态路径错。
 
 判据（期望值不取自任何被测实现）：
-  浮点字面量      tests/_tf45_dec.py 的 judge()（精确有理数、半升）
+  浮点字面量      tests/_tf40_dec.py 的 judge()（精确有理数、半升）
   整数 → TF40     exact_round(n, 1)：e ≤ 33 精确、否则除法取尾数且 2r ≥ den 进位
                   ——与 float/float.h 的 tf_from_i128 同算法
   TF40 → 整数     value_of(raw) 向零截断；Inf → 0（运行期 FCVT.W.T 的既定行为）；
@@ -47,7 +47,7 @@ import _ccsrc
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
 from _build_cache import HOSTCC, HOST_STDCKDINT_INC, build_host_cc, ensure_trvo, unity_deps  # noqa: E402
-import _tf45_dec as D  # noqa: E402
+import _tf40_dec as D  # noqa: E402
 
 VM = os.path.join(R, "vm/bin/trirv_vm")
 CC_SRC = os.environ.get("TRV_FSTATIC_CC_SRC") or os.path.join(R, "cc/cc.c")

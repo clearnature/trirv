@@ -581,7 +581,7 @@ Type *type_bitint(TypeCtx *ctx, int width, int is_signed)
     t->kind = TY_BITINT;
     t->bit_width = width;
     t->bit_signed = is_signed != 0;
-    t->size = width <= 64 ? 9u : 9u * (unsigned)((width + 63) / 64);
+    t->size = width <= 64 ? 8u : 8u * (unsigned)((width + 63) / 64);   /* TF40：字=8 tryte */
     t->align = 8;
     return intern(ctx, t, m);
 }

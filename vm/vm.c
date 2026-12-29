@@ -2388,7 +2388,7 @@ static void vm_init_ex(VM *v,Inst *prog,int n,uint8_t *segmem,uint8_t *stdin_dat
     v->clock_sec=0;v->clock_nsec=0;v->rng_state=0x12345678;v->next_fd=3;
     v->priv=3;v->irq_timer=0;memset(v->csr,0,sizeof(v->csr));   /* Zicsr: 复位 M 态, CSR 清零 */
     v->lr_addr=-1;v->lr_valid=0;v->lr_version=0;                /* A 扩展保留集复位 */
-    tf45_init(&v->tf,POW3);                                     /* F 扩展：TF40 格式常量（float.h tf45_init 已按 TF40 填参） */
+    tf40_init(&v->tf,POW3);                                     /* F 扩展：TF40 格式常量（float.h tf40_init 已按 TF40 填参） */
     tf20_init(&v->tf20,POW3);                                   /* P3：TF20 格式常量（wasm f32 档位） */
     v->stdin_data=stdin_data;v->stdin_len=stdin_len;v->stdin_pos=0;
     /* ---- crt0 进程信息（零页固定地址）----

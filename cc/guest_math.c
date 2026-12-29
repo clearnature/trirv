@@ -4,7 +4,7 @@
 #include <semaphore.h>
 /* guest_math.c —— binary_c profile 的 guest libm 子集。
  * 覆盖 TCC 自编译实际使用的 ldexpl/floorl/powl/logl/fabsl/isnan/isinf/signbit。
- * 浮点存储是 TriRV TF45；整数转换走 FCVT（整数位精确）。 */
+ * 浮点存储是 TriRV TF40；整数转换走 FCVT（整数位精确）。 */
 long double fabsl(long double x)
 {
     return x < 0.0L ? -x : x;

@@ -32,7 +32,7 @@
  * 符号单列。只做无符号的乘、除、取模，不做移位与按位运算。
  * 目标上一个字（40 trit）总是落在 lo 里，hi 为 0。 */
 typedef struct {
-    int neg; /* 1 = 负数；非负与 TF45 raw 恒为 0 */
+    int neg; /* 1 = 负数；非负与 TF40 raw 恒为 0 */
     unsigned long long hi; /* 绝对值的高半：宿主 64 位；目标 2 个字 */
     unsigned long long lo; /* 绝对值的低半 */
 } HirWord;
@@ -40,7 +40,7 @@ typedef struct {
 /* ---- 值节点种类（15 种） ---- */
 typedef enum {
     H_NONE = 0,
-    H_CONST, /* 常量：整数、TF45 raw、空指针。w 存值 */
+    H_CONST, /* 常量：整数、TF40 raw、空指针。w 存值 */
     H_SYM, /* 符号地址：全局对象、函数、字符串字面量。symref 存名字与非负加数 */
     H_FRAME, /* 帧槽地址：形参、局部对象、编译器缓冲。slot 存槽号 */
     H_LOCAL, /* 局部对象的值：slot 是编译器局部表下标（寄存器常驻或帧槽，由发射器决定） */
@@ -221,7 +221,7 @@ typedef struct {
 typedef struct {
     long offset; /* 对象内偏移（tryte） */
     Type *ty; /* 叶子的目标类型 */
-    HirWord w; /* 常量值：整数或 TF45 raw */
+    HirWord w; /* 常量值：整数或 TF40 raw */
     const char *sym; /* 地址初值的符号名，w 作加数；常量叶子为 NULL */
 } HirInit;
 

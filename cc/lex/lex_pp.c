@@ -1318,16 +1318,16 @@ static char*str_pool_find(const char*s,int len){
     return NULL;
 }
 
-/* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
+/* TRV-TEMP-FLOAT-GUARD: lift when TF40 lands post-M3 */
 /* 目标语言侧的临时浮点拦截——全部拦截点的唯一出口（grep 本标记即得全部调用点）：
  *   词法层：浮点字面量两处；
  *   语义层（2026-12-06 用户拍板，取代同日初版「parse_type 见类型名就拒」）：浮点算术 / 比较 / 真值 /
  *   整浮转换，见下文 fsem 一族。放行的是「同类型 8-tryte 载体搬运」——声明、原型、指针、sizeof、
- *   va_arg、同类型赋值/传参/返回；guest libc 的浮点接口单元（ecvt/fcvt/gcvt 的 double 形参 = TF45
+ *   va_arg、同类型赋值/传参/返回；guest libc 的浮点接口单元（ecvt/fcvt/gcvt 的 double 形参 = TF40
  *   raw 载体）靠它原生编译，不再经 long long 载体副本。
  * trirv_cc 还没有浮点后端：double / float 目前退化成 8-tryte 整数。带字面量或做运算的程序一旦编过
  * 就是静默算错——`double a = 1, b = 2; a / b` 宿主 0.5、guest 0，`(double)1 / 2` 同理。这是**目标语言
- * 的临时缺口**，不是能力口径：TF45（VM 硬件 F 扩展，独立浮点寄存器堆）排在里程碑 M3 之后接入
+ * 的临时缺口**，不是能力口径：TF40（VM 硬件 F 扩展，独立浮点寄存器堆）排在里程碑 M3 之后接入
  * trirv_cc；接通并通过 tri-tcc / VM 浮点对拍后，走 ADR-45 修订一次性拆除本函数与全部调用点。
  * 豁免：P5 `_Complex float` / `_Complex double`（含 long double 拼写）落 pair 结构体，不经过这里。 */
 /* U1-1：十进制文本→TF40 raw 三进制原生解析（定义在 TriBn 设施后；词法层在此前向声明）。 */
@@ -1355,17 +1355,17 @@ static SourceLoc lex_loc(void){ SourceLoc l; l.line=LEX.LEXLINE; l.col=LEX.LEXCO
  * 用 "F" 单字符；整型后缀 L/LL/U 不与此冲突（大小写敏感，只有字面量为浮点时写此标记）。 */
 #define TRV_FLT_MARK "F"
 
-/* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3（函数定义；U1-1 后仅 hex 字面量与语义层调用） */
+/* TRV-TEMP-FLOAT-GUARD: lift when TF40 lands post-M3（函数定义；U1-1 后仅 hex 字面量与语义层调用） */
 static void float_guard(SourceLoc loc, const char *kind, const char *name, int namelen, const char *extra){
     if(namelen<0) namelen=(int)strlen(name);
     if(!extra) extra="";
     if(loc_has_col(loc))
         cx_errorf("L%d:%d: error: floating-point %s '%.*s'%s is not supported yet: trirv_cc has no"
-                " floating-point backend (TRV-TEMP-FLOAT-GUARD; the TF45 backend is scheduled after"
+                " floating-point backend (TRV-TEMP-FLOAT-GUARD; the TF40 backend is scheduled after"
                 " milestone M3 - see docs/DECISIONS.md ADR-45)\n",loc.line,loc.col,kind,namelen,name,extra);
     else
         cx_errorf("L%d: error: floating-point %s '%.*s'%s is not supported yet: trirv_cc has no"
-                " floating-point backend (TRV-TEMP-FLOAT-GUARD; the TF45 backend is scheduled after"
+                " floating-point backend (TRV-TEMP-FLOAT-GUARD; the TF40 backend is scheduled after"
                 " milestone M3 - see docs/DECISIONS.md ADR-45)\n",loc.line,kind,namelen,name,extra);
     if(loc_has_col(loc)) sm_show(loc.line);
 }
@@ -1489,7 +1489,7 @@ static void lex_more(int need){
                     if(*g=='e'||*g=='E'||*g=='p'||*g=='P'){ g++; if(*g=='+'||*g=='-')g++;
                         while((*g>='0'&&*g<='9')||(*g=='\''&&g[1]>='0'&&g[1]<='9'))g++; }
                     if(*g=='f'||*g=='F'||*g=='l'||*g=='L') g++;
-                    /* U1-1 解封十进制形态：三进制原生解析，文本→TF45 raw 入 numw，s 挂浮点标记。
+                    /* U1-1 解封十进制形态：三进制原生解析，文本→TF40 raw 入 numw，s 挂浮点标记。
                      * 十六进制浮点（0x1p3）语义不同（p 是 2 的幂，非 10 的幂），本解析器按十进制字符
                      * 走位会静默错编（格式相同≠字段语义相同）——保持 float_guard 拒绝，留给 U3 按
                      * C23 hex-float 语义单独实现。 */

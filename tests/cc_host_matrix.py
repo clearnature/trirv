@@ -25,7 +25,7 @@ INC = D.INC
 STEPS = D.STEPS
 
 REQUIRED_CATS = {
-    "sizeof", "boundary", "char", "shift", "const-fold", "tf45",
+    "sizeof", "boundary", "char", "shift", "const-fold", "tf40",
     "layout", "trvo-reloc", "control", "diag-reject",
 }
 
@@ -86,7 +86,7 @@ int main(void){
     return r;
 }
 """),
-    ("tf45-float-lits", "tf45", True, r"""
+    ("tf40-float-lits", "tf40", True, r"""
 double gd = 1.5;
 float gf = -0.25;
 int main(void){
@@ -247,7 +247,7 @@ def main():
             print("FAIL " + tag + (("  " + str(detail)[-400:]) if detail else ""))
 
     sp = coverage_problems(CASES)
-    check("S 矩阵类别完整（sizeof/boundary/char/shift/const-fold/tf45/layout/trvo-reloc/control/diag-reject）",
+    check("S 矩阵类别完整（sizeof/boundary/char/shift/const-fold/tf40/layout/trvo-reloc/control/diag-reject）",
           not sp, "; ".join(sp))
 
     if "--red" in sys.argv:
@@ -261,8 +261,8 @@ def main():
         check("R 负例诊断差异必被报出", bool(m3) and "诊断" in m3, m3)
         m4 = compare_case(False, 0, 0, None, None, "", "")
         check("R 负例被接受必被报出", bool(m4) and "接受" in m4, m4)
-        m5 = coverage_problems([c for c in CASES if c[1] != "tf45"])
-        check("R 矩阵缺类别必被报出", any("tf45" in x for x in m5), m5)
+        m5 = coverage_problems([c for c in CASES if c[1] != "tf40"])
+        check("R 矩阵缺类别必被报出", any("tf40" in x for x in m5), m5)
         m6 = compare_case(False, 1, 1, None, None, "bad\n",
                           "bad\n\n[TriRV C VM] 实例=1 步数=9 exit=1\n")
         check("R VM 脚注被归一化（同诊断不误报）", m6 is None, m6)

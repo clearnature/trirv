@@ -29,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import _tf45_dec as D               # 共享判据（十进制文本 → TF40 raw 的精确有理数舍入）
+import _tf40_dec as D               # 共享判据（十进制文本 → TF40 raw 的精确有理数舍入）
 import _trvio
 import float as tf
 import vm as vm
@@ -72,13 +72,13 @@ _P33 = 3 ** 33
 
 
 def exact_round(num, den):
-    """正确舍入 num/den → TF40 raw（半升，对齐 trirv_float）。转调共享判据 tests/_tf45_dec.py。
+    """正确舍入 num/den → TF40 raw（半升，对齐 trirv_float）。转调共享判据 tests/_tf40_dec.py。
     B4.5-0′ 前这里是一份转写：进位行写成 x += 1（与 libc 实现同错）。num/den > 0"""
     return D.exact_round(num, den)
 
 
 def oracle_strtod(s):
-    """strtod 主体序列 → (raw, consumed, kind)。转调共享判据 tests/_tf45_dec.py（只做数学，不看实现）。
+    """strtod 主体序列 → (raw, consumed, kind)。转调共享判据 tests/_tf40_dec.py（只做数学，不看实现）。
     kind: 'num'/'inf'/'nan'/'zero'（zero = 无转换，或合法的零串——保号）。
     B4.5-0′ 前这里是 libc 实现的转写：只取前 20 位有效数字、小数指数却照数全部小数位、
     '-0' 的期望写成 +0——实现错了它跟着错。"""

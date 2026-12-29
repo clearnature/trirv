@@ -16,7 +16,7 @@ tests/corpus/declit_whitebox.c（单 TU，自己 #include 被测内核；stdin �
      （2026-12-13 实证：丢 limb 时误用乘之前的旧误差界，界被低估 11 倍，贴平局字面量算错 1）。
   3. 带误差界的比较 trv_dl_wcmp：按区间语义算出必然的大 / 小 / 相等 / 判定不了，
      含「一侧精确、另一侧不精确、两个下界恰好相等或只差一个绝对界」这类严格性边界。
-  4. 字面量入口 trv_declit：窗口路径开 / 关两版的输出逐字节相同，且等于共享判据 tests/_tf45_dec.py；
+  4. 字面量入口 trv_declit：窗口路径开 / 关两版的输出逐字节相同，且等于共享判据 tests/_tf40_dec.py；
      值域顶部的大指数字面量必须由窗口路径判定（guest 上精确路径会吃光 VM 的默认步数预算 5000 万）。
   5. strtod 口径的入口（len < 0、不允许数字分隔符）：消费长度 / 是否有数字 / 符号。
 
@@ -29,7 +29,7 @@ import subprocess
 import sys
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import _tf45_dec as D
+import _tf40_dec as D
 from _build_cache import HOSTCC
 
 ROOT = _bootstrap._R

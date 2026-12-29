@@ -3,7 +3,7 @@
 
 三列语义分工（按 docs/B3-4-D4-UNBLOCK-PLAN.md §7）：
   * trirv_cc 列：三进制原生走位（U1-1），字面量 → TF40 raw 落整数栈槽，与 Fraction oracle 逐位一致；
-  * tri-tcc 列：ADR-17 冻结口径，字面量走 host strtod → binary64 → tri_tf45_raw（真实 F 后端）；
+  * tri-tcc 列：ADR-17 冻结口径，字面量走 host strtod → binary64 → tri_tf40_raw（真实 F 后端）；
   * VM 列：两列产物各自在 C VM 实跑，退出码/逐 tryte 载体一致。
 
 对拍分组：
@@ -12,7 +12,7 @@
   - 差异组（十进制非精确值 0.1/1e-5）：tri-tcc = Fraction+1（最低 tryte +1，即 0x…2A1→0x…2A2），
     按 ADR-17 双列豁免登记为「表示层差异」，**不藏 XFAIL**；硬断言差异恰为 +1，任一列漂移即红。
 
-裁判：tests/_tf45_dec.py——精确有理数正确舍入的共享判据（B4.5-0′ 起四套浮点文本锁共用这一份；
+裁判：tests/_tf40_dec.py——精确有理数正确舍入的共享判据（B4.5-0′ 起四套浮点文本锁共用这一份；
 此前这里是一份转写：只取前 20 位有效数字、进位行 x += 1，与实现同错）。
 严禁 struct.pack('<d') / binary64 位模式进 trirv_cc 前端判定。
 
@@ -27,7 +27,7 @@ import tempfile
 
 import _bootstrap  # noqa: F401（模块路径引导）
 import _ccsrc
-import _tf45_dec as D               # 共享判据（十进制文本 → TF40 raw 的精确有理数舍入）
+import _tf40_dec as D               # 共享判据（十进制文本 → TF40 raw 的精确有理数舍入）
 import cc_fparse_edge as L    # G-FLOAT-PARSE 同构锁：内核路径与剥注释工具复用
 
 R = _bootstrap._R
@@ -78,7 +78,7 @@ POW3 = [3 ** i for i in range(300)]
 
 
 def frac_oracle(s):
-    """十进制文本 → TF40 raw。转调共享判据 tests/_tf45_dec.py（半升，全部有效数字参与）。"""
+    """十进制文本 → TF40 raw。转调共享判据 tests/_tf40_dec.py（半升，全部有效数字参与）。"""
     return D.judge(s)
 
 
@@ -130,7 +130,7 @@ def audit_text(src):
     """源码文本判据（可被 --red 变异注入；emit 走 _EMIT_SINK 收集）。"""
     nc = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
     # 1. trirv_cc 字面量走位链无 binary64/IEEE/struct.pack（U1-1 I-18）；实现在内核 cc/declit.c
-    m = re.search(r"static\s+tri_uw\s+trv_dec_to_tf45\s*\([^)]*\)\s*\{", nc)
+    m = re.search(r"static\s+tri_uw\s+trv_dec_to_tf40\s*\([^)]*\)\s*\{", nc)
     body = ""
     if m:
         i = m.end()
@@ -167,8 +167,8 @@ def red_selfcheck(base):
         ("删 ×3 归一化", "trv_dl_mul_pow3(", "TRV_MUL3_GONE(", "走位链含 ×3 归一化", "kernel"),
         ("删 10^k 分块", "trv_dl_mul_pow10(", "TRV_MUL10_GONE(", "走位链含 ×3 归一化 + 10^k 分块", "kernel"),
         ("删一处 FLOAT_SEEN", "LEX.FLOAT_SEEN=1;", "LEX.FLOAT_SEEN=0;", "两处解封点均置 LEX.FLOAT_SEEN", "cc"),
-        ("引入 binary64 标识符", "static tri_uw trv_dec_to_tf45(const char *s,int len){",
-         "static tri_uw trv_dec_to_tf45(const char *s,int len){ int binary64_bridge=0;", "无 binary64", "cc"),
+        ("引入 binary64 标识符", "static tri_uw trv_dec_to_tf40(const char *s,int len){",
+         "static tri_uw trv_dec_to_tf40(const char *s,int len){ int binary64_bridge=0;", "无 binary64", "cc"),
         ("恢复 hex 字面量放行", 'if(base==16){ float_guard(lex_loc(),"literal",num_start,(int)(g-num_start),NULL);',
          'if(0){', "hex 字面量仍走词法拒绝", "cc"),
     ]
@@ -215,7 +215,7 @@ def main():
     # 2. 共享判据自检（独立复算，禁 struct.pack）：非零、在值域内、符号 trit 正确
     all_lits = SAME + DIFF
     oracle = {lit: frac_oracle(lit) for lit in all_lits}
-    emit("2 共享判据 tests/_tf45_dec.py：8 组非零、在 45-trit 值域内、负数符号 trit 正确",
+    emit("2 共享判据 tests/_tf40_dec.py：8 组非零、在 45-trit 值域内、负数符号 trit 正确",
          all(0 < v < POW3[45] for v in oracle.values()) and frac_oracle("-1.5") == oracle["1.5"] + POW3[44])
 
     # 3. 三列逐位对拍

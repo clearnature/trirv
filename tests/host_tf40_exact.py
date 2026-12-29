@@ -16,7 +16,7 @@ import float as tf
 
 ROOT = _bootstrap._R
 TCC = os.path.join(ROOT, "tinycc/trirv-tcc")
-OUT = os.path.join(ROOT, "tmp", "host_tf45")
+OUT = os.path.join(ROOT, "tmp", "host_tf40")
 FIXED = [2.5, 100.0, 100.5, 1e8, 1e300, -1e-300, -0.0, 1e-300]
 
 

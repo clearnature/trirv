@@ -108,8 +108,8 @@ int main(void){
 int main(void){
   double d; float f; long double ld; long long raw = 424242424242424242LL;
   double arr[2]; struct P { float x; long double y; } p;
-  if (sizeof(float) != 9 || sizeof(double) != 9 || sizeof(long double) != 9) return 1;
-  if (sizeof arr != 18 || sizeof(struct P) != 18) return 2;
+  if (sizeof(float) != 8 || sizeof(double) != 8 || sizeof(long double) != 8) return 1;
+  if (sizeof arr != 16 || sizeof(struct P) != 16) return 2;
   *(long long *)&f = raw; d = f; ld = d;
   if (*(long long *)&ld != raw) return 3;
   p.x = f; p.y = ld; d = p.y;

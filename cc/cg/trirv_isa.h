@@ -269,7 +269,7 @@ static const InstDef ITAB[] = {
     {"AMOADD",O_ATOMIC,1,0,0},{"AMOSWAP",O_ATOMIC,1,1,0},{"AMOAND",O_ATOMIC,1,2,0},
     {"AMOOR",O_ATOMIC,1,3,0},{"AMOXOR",O_ATOMIC,1,4,0},
     {"AMOMIN",O_ATOMIC,1,5,0},{"AMOMAX",O_ATOMIC,1,6,0},
-    /* F 算术 + 比较（FIX-ISA-PORT-02b）：**16 个汇编名**。基名 = TF45（funct2=1），`.S` = TF20（funct2=0）。
+    /* F 算术 + 比较（FIX-ISA-PORT-02b）：**16 个汇编名**。基名 = TF40（funct2=1），`.S` = TF20（funct2=0）。
        口径 = isa/isa.py:163-172 与 vm/vm.c:263-272，逐条对齐；
        访存/转换（FLW/FSW/FCVT）属 02c，不在本批。
        freg 是独立寄存器文件（vm/vm.c:365），操作数名由 freg_ck 校验。 */
@@ -279,7 +279,7 @@ static const InstDef ITAB[] = {
     {"FEQ",21,0,1,0},{"FLT",21,1,1,0},{"FLE",21,2,1,0},
     {"FEQ.S",21,0,0,0},{"FLT.S",21,1,0,0},{"FLE.S",21,2,0,0},
     /* F 访存与转换（FIX-ISA-PORT-02c）：4 + 3。**档位编进 funct**（I/S 型的 funct2 是立即数
-       的一部分，塞不进档位）：FLW 1/0（TF45/TF20）、FSW 3/2，FCVT.W 5、FCVT.F 7、FCVT.W.T 8。
+       的一部分，塞不进档位）：FLW 1/0（TF40/TF20）、FSW 3/2，FCVT.W 5、FCVT.F 7、FCVT.W.T 8。
        口径 = isa/isa.py:169-178 与 vm/vm.c:267-272。 */
     {"FLW",20,1,0,1},{"FLW.S",20,0,0,1},{"FSW",20,3,0,2},{"FSW.S",20,2,0,2},
     {"FCVT.W",20,5,0,0},{"FCVT.F",20,7,0,0},{"FCVT.W.T",20,8,0,0},

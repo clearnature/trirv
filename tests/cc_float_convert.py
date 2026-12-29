@@ -6,7 +6,7 @@ U4-a 追加放行（转换+窄化组合）：
       后再按目标窄化（char/tbool mod 243、bool 归一 0/1、bitint 按位宽符号还原、
       tint2 mod 3^20+sx20）；eval_cast 窄化分支的 REM/SLTU/bitint_canon/REMU 前插 f2i。
   (F) 窄化整数源 → 浮点（char c; double d=c）：i2f 走 FCVT.F。
-  期望值由 U2._tf45_decode 精确有理数 + 向零截断 + 目标窄化口径复算，禁用 struct.pack。
+  期望值由 U2._tf40_decode 精确有理数 + 向零截断 + 目标窄化口径复算，禁用 struct.pack。
 
 U2 已放行同类型浮点四则；U3 放行：
   (A) f2i 显式/隐式转换：(int)1.5、int a = 1.0 —— 必须走 FCVT.W.T（funct 8，
@@ -172,7 +172,7 @@ def audit_u4a(text):
 
 
 # 端到端场景：(标签, 源码, 期望 VM exit)
-# 期望由 U2._tf45_decode(raw) 精确有理数 + C cast 向零截断复算（见文件头诊断）。
+# 期望由 U2._tf40_decode(raw) 精确有理数 + C cast 向零截断复算（见文件头诊断）。
 CASES = [
     ("f2i init: int a=1.0", "int main(void){ int a = 1.0; return a; }", 1),
     ("f2i cast: (int)1.5 向零截断", "int main(void){ return (int)1.5; }", 1),
@@ -201,7 +201,7 @@ CASES = [
 ]
 
 # U4-a 窄化组合端到端（源浮点→窄化整数：f2i 向零截断后再窄化；窄化源→浮点：i2f）。
-# 期望值由 U2._tf45_decode(raw) 精确有理数向零截断后按目标窄化口径复算（见下方注释）：
+# 期望值由 U2._tf40_decode(raw) 精确有理数向零截断后按目标窄化口径复算（见下方注释）：
 #   char / __tbool → trunc % 243（signed REM ≡ mod+sx5）；_Bool → trunc!=0；
 #   _BitInt(n) → 2^n 取模后按符号位还原；__tint2 → mod 3^20 + sx20。
 U4A_CASES = [

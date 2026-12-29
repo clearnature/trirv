@@ -320,10 +320,10 @@ typedef struct SymState {
     int NALND;
     int CAPALND;
     int ALND_PEAK;         /* 占用高水位——只给 TRV_TABLE_DEBUG 看（ALND 每个函数 hoist 后清尾，NALND 恒为 0） */
-    /* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
+    /* TRV-TEMP-FLOAT-GUARD: lift when TF40 lands post-M3 */
     /* ===================== 临时浮点拦截·语义层（2026-12-06 用户拍板）=====================
      * 触发条件是「出现浮点值计算或跨类型数值转换」，不是「出现浮点类型名」。放行的是同类型载体搬运：
-     * float / double / long double 在本目标是同一种 8-tryte 表示（TF45 raw），声明、原型、指针、sizeof、
+     * float / double / long double 在本目标是同一种 8-tryte 表示（TF40 raw），声明、原型、指针、sizeof、
      * va_arg、同类型赋值/传参/返回都是原样拷贝，不存在语义失真；一刀切会让 #include <stdlib.h> /
      * <math.h> 的程序死在头文件里，并切断 guest libc 与 tri-tcc 编出的浮点单元之间的 .trvo ABI 衔接。
      * 一律响亮拒绝——编得过就是静默的整数语义错编：

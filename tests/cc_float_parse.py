@@ -2,12 +2,12 @@
 """门禁 B3-4/U1-1：浮点字面量的三进制原生解析（十进制输入文本 → TF40 raw）。
 
 路线修正（2026-12-12，用户裁决）：本项目三进制/十二进制原生，无二进制/十进制执行层。
-字面量解析**不得**引入 binary64 位模式作中间件（旧错误路线：文本→binary64→trv_tf45_enc_bits），
+字面量解析**不得**引入 binary64 位模式作中间件（旧错误路线：文本→binary64→trv_tf40_enc_bits），
 改用纯整数走位：字符累加 → ×10^k / ÷10^k → ×3 归一化 → 取 3^34 尾数舍入 → 直接 TF40 raw。
 全程整数，无浮点关键字、无 binary64、无 struct.pack。
 
 B4.5-0′（2026-12-13，用户裁决升级为架构级重写，DEF-FPARSE-01）：实现只剩 cc/declit.c 一份
-（本文件与 libc 各 #include 一次）；判据只剩 tests/_tf45_dec.py 一份。此前的两样都是转写：
+（本文件与 libc 各 #include 一次）；判据只剩 tests/_tf40_dec.py 一份。此前的两样都是转写：
 U1-1 的解析器是 uint64 累加器 + 80 limb 的 TriBn，本套件的 Fraction oracle 只取 20 位、进位行 x += 1
 ——实现错了它跟着错，于是这套锁全绿而实现带病。
 
@@ -27,7 +27,7 @@ from fractions import Fraction
 
 import _bootstrap
 import _ccsrc
-import _tf45_dec as D                    # 共享判据：十进制文本 → TF40 raw 的精确有理数舍入，只做数学
+import _tf40_dec as D                    # 共享判据：十进制文本 → TF40 raw 的精确有理数舍入，只做数学
 import cc_fparse_edge as L         # G-FLOAT-PARSE 同构锁：S1–S8 的源码结构判据在这里复用
 from _build_cache import HOSTCC, CCSRC, build_host_cc
 
@@ -36,7 +36,7 @@ VM = os.path.join(ROOT, "vm/bin/trirv_vm")
 C_SRC = os.path.join(ROOT, CCSRC)
 K_SRC = L.KERNEL                         # cc/declit.c——唯一实现
 
-# 固化期望（2026-12-12 生成；B4.5-0′ 起由共享判据 tests/_tf45_dec.py 独立复算，见 §2）
+# 固化期望（2026-12-12 生成；B4.5-0′ 起由共享判据 tests/_tf40_dec.py 独立复算，见 §2）
 # raw = sign*3^44 + E*3^34 + M（TF40 布局），由精确有理数正确舍入得到，非 struct.pack
 ORACLE = [
     ("1.5", 492385451091805616441),
@@ -114,9 +114,9 @@ def audit_text(src, kernel=None, sink=None):
     kernel = L.rd(K_SRC) if kernel is None else kernel              # 基线上内核文件不存在 → 空串，判据照常判红
     nc = strip_c(src)
     nk = L.strip_c(kernel)                                   # 注释 / 字符串 / 字符字面量一并剥掉
-    emit("1 存在 trv_dec_to_tf45 解析函数（十进制文本→TF40 raw）",
-         re.search(r'static\s+tri_uw\s+trv_dec_to_tf45\s*\(', nc) is not None)
-    body = fn_block(nc, "static tri_uw trv_dec_to_tf45(")
+    emit("1 存在 trv_dec_to_tf40 解析函数（十进制文本→TF40 raw）",
+         re.search(r'static\s+tri_uw\s+trv_dec_to_tf40\s*\(', nc) is not None)
+    body = fn_block(nc, "static tri_uw trv_dec_to_tf40(")
     whole = body + nk
     emit("1 解析函数体与内核无 binary64/IEEE754/struct 痕迹",
          bool(body) and not re.search(r'binary64|IEEE|struct\.pack|0x3[fF][fF]8|0x1p', whole, re.I))
@@ -166,8 +166,8 @@ def red_selfcheck(base):
         ("删 10^k 分块", "trv_dl_mul_pow10(", "TRV_MUL10_GONE(", "kernel", ["走位算法含 10^k 分块"]),
         ("有效数字进大数改回定宽累加器（同构锁 R1）", None, None, "kernel", ["S1 有效数字逐位进大数"]),
         ("重引 binary64 标识符（违规中间件，代码级非注释）",
-         "static tri_uw trv_dec_to_tf45(const char *s,int len){",
-         "static tri_uw trv_dec_to_tf45(const char *s,int len){ int binary64_bridge=0;", "cc",
+         "static tri_uw trv_dec_to_tf40(const char *s,int len){",
+         "static tri_uw trv_dec_to_tf40(const char *s,int len){ int binary64_bridge=0;", "cc",
          ["无 binary64/IEEE754"]),
         ("词法十进制主路径重新拒绝字面量",
          "t.s=TRV_FLT_MARK; t.kind=TK_NUM; tok_push(t); p=g; continue;",
@@ -215,7 +215,7 @@ def main():
 
     # §2 共享判据独立复算固化期望（防期望表自身写错）+ 两条 U1-1 时期算不对的事实
     bad = [s for s, want in ORACLE if D.judge(s) != want]
-    check("2 共享判据 tests/_tf45_dec.py 复算 15 组期望值全一致（禁 struct.pack）", not bad)
+    check("2 共享判据 tests/_tf40_dec.py 复算 15 组期望值全一致（禁 struct.pack）", not bad)
     check("2 零字面量 0.0 的判据为 +0、-0.0 为 PSN", D.judge("0.0") == 0 and D.judge("-0.0") == 3 ** 44)
     p33, p34 = 3 ** 33, 3 ** 34
     check("2 判据事实：3^34 − 0.4 舍入到 3^34 本身（U1-1 时期进位方向写反，oracle 同错）",

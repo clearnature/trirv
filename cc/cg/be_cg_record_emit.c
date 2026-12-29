@@ -753,8 +753,8 @@ static int hir_l2_frame(long long r,int idx,const RecBlock *blk,RecDiag *dg){
     else if(!strcmp(n,"LH")||!strcmp(n,"LHU")||!strcmp(n,"SH")) w=2;
     else if(!strcmp(n,"LW4")||!strcmp(n,"SW4")) w=4;
     else if(strcmp(n,"LW")&&strcmp(n,"SW")) return 0;  /* JALR 等非访存：不按宽度查 */
-    if(imm < -18){ hir_l2_report(dg,idx,"s0 相对偏移低于帧底（局部槽越界）",r); return 1; }
-    if(imm + w > blk->frame - 18){ hir_l2_report(dg,idx,"s0 相对访问越过帧顶（宽度端点越界）",r); return 1; }
+    if(imm < -16){ hir_l2_report(dg,idx,"s0 相对偏移低于帧底（局部槽越界）",r); return 1; }
+    if(imm + w > blk->frame - 16){ hir_l2_report(dg,idx,"s0 相对访问越过帧顶（宽度端点越界）",r); return 1; }
     return 0;
 }
 /* ---- 层 3（O-1c / G-MEM-4 / H-8）：冲突访问检测的窄口径**报告器** ----
@@ -1017,12 +1017,13 @@ static int hir_l2_selftest(void){
         int lb=-1;
         for(int i=0;i<nitab;i++) if(!strcmp(ITAB[i].n,"LB")) lb=i;
         struct { int op; int imm; int want; const char *tag; } t[]={
-            { lw, -18, 0, "LW -18(s0) 恰在保存区底 合法" },
-            { lw, -19, 1, "LW -19(s0) 越过帧底 非法" },
-            { lw,  37, 0, "LW +37(s0) 末端 46 恰在帧顶 合法" },
-            { lw,  38, 1, "LW +38(s0) 末端 47 越过帧顶 非法" },
-            { lb,  45, 0, "LB +45(s0) 末端 46 恰在帧顶 合法" },
-            { lb,  46, 1, "LB +46(s0) 末端 47 越过帧顶 非法" },
+            /* ADR-01 v2：帧保存区/字宽 9→8-tryte 重推（ra@−16、字宽 8、帧顶 41=40+1） */
+            { lw, -16, 0, "LW -16(s0) 恰在保存区底 合法" },
+            { lw, -17, 1, "LW -17(s0) 越过帧底 非法" },
+            { lw,  40, 0, "LW +40(s0) 末端 48 恰在帧顶 合法" },
+            { lw,  41, 1, "LW +41(s0) 末端 49 越过帧顶 非法" },
+            { lb,  47, 0, "LB +47(s0) 末端 48 恰在帧顶 合法" },
+            { lb,  48, 1, "LB +48(s0) 末端 49 越过帧顶 非法" },
             { lw,   8, 0, "LW +8(s0) 帧内 合法" },
         };
         for(int i=0;i<7;i++){
@@ -2286,8 +2287,8 @@ static int emit_flw_v(const char*op,int fd,int base,int imm);
 static int emit_fsw_v(const char*op,int fs,int base,int imm);
 static int emit_fcvt_v(const char*op,int rd,int rs1);   /* U3：定义在下值域层，funct 方向硬校验 */
 static int emit_fcmp_v(const char*op,int rd,int fs1,int fs2);  /* B4-a：F 比较，rd 整数/fs fval */
-static int emit_fcvt_raw(int v,int to_float,int d0);   /* U3：整数寄存器↔TF45 raw 转换，结果落 TPOOL[d0] */
-static int emit_fneg_raw(int v,int d0);              /* B4-c：TF45 符号 trit 翻转取负，结果落 TPOOL[d0] */
+static int emit_fcvt_raw(int v,int to_float,int d0);   /* U3：整数寄存器↔TF40 raw 转换，结果落 TPOOL[d0] */
+static int emit_fneg_raw(int v,int d0);              /* B4-c：TF40 符号 trit 翻转取负，结果落 TPOOL[d0] */
 static int emit_ftruth(int v,int d0);   /* B4-c：浮点真值 a!=+0.0（FEQ），结果落 TPOOL[d0] 整数域 */
 static int emit_fincdec(int oldv,int d0,int dec);  /* B4-d：浮点 ++/-- ±1.0，返回新值 */
 

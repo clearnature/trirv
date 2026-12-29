@@ -6,7 +6,7 @@
 B3-1/B3-2 建了 F 算术/访存发射原语（调用面封闭）。B3-3 要让浮点字面量能
 进入生产调用面，第一步是**把 binary64 位模式精确编码成 TF40 40-trit raw**：
 `trv_tf40_enc_bits`（cc/cc.c），与 tinycc/tri-gen.c 的
-`tri_tf45_bin64_exact` 同构、与 float/float.py 的 `FloatFormat.encode`
+`tri_tf40_bin64_exact` 同构、与 float/float.py 的 `FloatFormat.encode`
 逐位对拍。
 
 三个真缺口被销：
@@ -156,7 +156,7 @@ def red_selfcheck(base):
         # 固化期望值改错 1（1.0 的 lo 末位）
         ("固化期望值改错 1", "0xb12ea707ae5edb77ULL", "0xb12ea707ae5edb78ULL"),
     ]
-    work = os.path.join(ROOT, "tmp", "tf45_enc_red")
+    work = os.path.join(ROOT, "tmp", "tf40_enc_red")
     for tag, old, new in variants:
         mutated = base.replace(old, new, 1)
         check("红 %s：变异真生效" % tag, mutated != base)

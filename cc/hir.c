@@ -217,7 +217,7 @@ int hir_conv_classify(Type *from, Type *to, int ctx) {
  *   T8 H_CALL 聚合返回的 sret_buf 非空时须为 H_FRAME 且槽类型等于返回类型（装载器在 verify 后填缓冲）；
  *   T9 H_S_IF/H_S_LOOP/H_S_BRANCH 条件为整数标量；H_S_RETURN 与返回类型兼容；
  *   T10 标签定义唯一、引用可解析；
- *   T12 H_CONST 在 ty 值域内（整数 40-trit/char/tint2 边界，浮点为合法 TF45 raw）。 */
+ *   T12 H_CONST 在 ty 值域内（整数 40-trit/char/tint2 边界，浮点为合法 TF40 raw）。 */
 typedef struct HvCtx {
     const HirFunction *fn;
     HirDiag *dg;
@@ -322,7 +322,7 @@ static int hv_const_ok(const HirNode *n) {
                 || type_kind(t) == TY_ULONG || type_kind(t) == TY_ULLONG)
             ? hv_word_u40_ok(w) : hv_word_s40_ok(w);
     case TY_FLOAT: case TY_DOUBLE: case TY_LDOUBLE:
-        return hv_word_u40_ok(w);   /* 浮点常量存 TF45 raw（非负 40-trit 位型） */
+        return hv_word_u40_ok(w);   /* 浮点常量存 TF40 raw（非负 40-trit 位型） */
     case TY_PTR:
         return !w->neg && w->hi == 0 && w->lo == 0;   /* HIR 指针常量只允许空指针 0 */
     case TY_BITINT:

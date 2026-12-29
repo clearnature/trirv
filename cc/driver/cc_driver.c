@@ -61,7 +61,7 @@ static int trv_dl_window = 1;
 extern int trv_declit(const char *s,int len,int allow_sep,TrvDlOut *out);
 static void cx_init(void);
 static int hirl_flag_strip(int *argc, char **argv, const char *flag);
-static int tf45_selftest(void);
+static int tf40_selftest(void);   /* TF40 改名随 be_float.c（ADR-01 v2） */
 static int tfparse_selftest(void);
 static int fcode_selftest(void);
 static int fmem_selftest(void);
@@ -253,9 +253,10 @@ int main(int argc,char**argv){
       if(st&&*st) return fcode_selftest()?94:0; }
     { const char*st=getenv("TRV_FMEM_SELFTEST");     /* B3-2：F 访存机器码与混合编号空间自检 */
       if(st&&*st) return fmem_selftest()?95:0; }
-    { const char*st=getenv("TRV_TF45ENC_SELFTEST");  /* B3-3a：binary64→TF45 编码与权威 oracle 逐位一致 */
-      if(st&&*st) return tf45_selftest()?96:0; }
-    { const char*st=getenv("TRV_FPARSE_SELFTEST");   /* B3-4/U1-1：十进制文本→TF45 raw 三进制原生解析 */
+    { const char*st=getenv("TRV_TF40ENC_SELFTEST");  /* B3-3a：binary64→TF40 编码与权威 oracle 逐位一致（ADR-01 v2 改名） */
+      if(st&&*st) return tf40_selftest()?96:0; }
+    { const char*st=getenv("TRV_FPARSE_SELFTEST");   /* B3-4/U1-1：十进制文本→TF40 raw 三进制原生解析 */
+      if(!st) st=getenv("TRV_F40PARSE_SELFTEST");    /* TF40 改名别名 */
       if(st&&*st) return tfparse_selftest()?98:0; }
     { const char*in=getenv("TRV_FPARSE_IN");         /* B4.5-0′：逐字面量白盒（tests/cc_fparse_edge.py）。
                                                      * 以 '|' 分隔；每个字面量一行 "FP <hi> <lo> <rc> <kind> <consumed> <path> <werr>"。

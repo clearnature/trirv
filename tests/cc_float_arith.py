@@ -139,7 +139,7 @@ def _exact_round(num, den):
     return q + (_BIAS - x) * _P34
 
 
-def _tf45_from_text(s):
+def _tf40_from_text(s):
     neg = s.startswith('-')
     s = s.lstrip('+-')
     if 'e' in s.lower():
@@ -159,7 +159,7 @@ def _tf45_from_text(s):
     return raw + _P44 if neg else raw
 
 
-def _tf45_decode(raw):
+def _tf40_decode(raw):
     neg = raw >= _P44
     if neg:
         raw -= _P44
@@ -169,9 +169,9 @@ def _tf45_decode(raw):
     return (-num if neg else num), den
 
 
-def _tf45_eval(sa, sb, op):
-    n1, d1 = _tf45_decode(_tf45_from_text(sa))
-    n2, d2 = _tf45_decode(_tf45_from_text(sb))
+def _tf40_eval(sa, sb, op):
+    n1, d1 = _tf40_decode(_tf40_from_text(sa))
+    n2, d2 = _tf40_decode(_tf40_from_text(sb))
     if op == '+':
         num, den = n1 * d2 + n2 * d1, d1 * d2
     elif op == '-':
@@ -253,7 +253,7 @@ def main():
 
     # 固化期望自证：4 组均由独立精确有理数 → TF40 raw 算术复算得出（禁 struct.pack）
     emit("2 期望表由独立 TF40 raw 精确算术复算确认（非十进制再编码）",
-         all(_tf45_eval(a, b, op) == want for a, b, op, want in ORACLE_SRC))
+         all(_tf40_eval(a, b, op) == want for a, b, op, want in ORACLE_SRC))
 
     cc = build_host_cc()
     d = tempfile.mkdtemp(prefix="u2_", dir=os.path.join(R, "tmp"))

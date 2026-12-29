@@ -59,7 +59,7 @@ static int type_is_float_t(Type *t);
  * 宿主 uint64_t 仍可编码，但 3^40 装不下高位模式），待浮点负责人按 ADR-01 v2
  * 重推导（截断/双字/换基）。以下编码地基宿主侧保持原样，不做过半改。
  * binary64 位模式 → TF40 40-trit raw 的精确编码（round-to-nearest）。
- * 与 tinycc/tri-gen.c 的 tri_tf45_bin64_exact 同构、与 float/float.py 的
+ * 与 tinycc/tri-gen.c 的 tri_tf40_bin64_exact 同构、与 float/float.py 的
  * FloatFormat.encode 逐位对拍。全程整数运算（32-bit limb bignum），无 double/frexp/
  * log/pow——这是**自举硬约束**：cc.c 会被 trirv_cc 自身编译（std_lock），
  * 源码里一旦出现浮点字面量或浮点算术就触发 float_guard，自举即红。
@@ -255,7 +255,7 @@ static void fparse_diag(SourceLoc loc,const char *lit,int len){
                   " (trirv_declit internal error %d)\n",loc.line,len,lit,trv_fparse_err);
 }
 
-/* TRV_F40PARSE_SELFTEST=1：十进制文本经 trv_dec_to_tf40 与精确判据 tests/_tf45_dec.py 的固化期望
+/* TRV_F40PARSE_SELFTEST=1：十进制文本经 trv_dec_to_tf40 与精确判据 tests/_tf40_dec.py 的固化期望
  * 逐位对拍，拆 hi×2^64+lo。前 15 组是 U1-1 的常规形态；B4.5-0′ 追加进位 / 20 位 / 分隔符 / 大指数 /
  * 值域两端 / 百位数字，以及尾部精确细化（超过 1000 位有效数字）与符号的现场构造用例。 */
 static int tfparse_selftest(void){

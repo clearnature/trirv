@@ -36,7 +36,7 @@ def scan(text):
         bad.append("collect_fn_consts 未调 float_slot_node_need")
     if "int fslot=collect_fn_consts(f->fx->fbody,1);" not in t:
         bad.append("gen_func 未从 collect_fn_consts 取 fslot")
-    if "int fspill = fslot ? TRV_FVAL_CAP*9 : 0;" not in t:
+    if "int fspill = fslot ? TRV_FVAL_CAP*8 : 0;" not in t:
         bad.append("gen_func fspill 未由 fslot 决定")
     if "static void untyped_agg_walk(Node *n, Type *fnret, int line, int *sret_cur, int validate)" not in t:
         bad.append("untyped_agg_walk 缺 sret_cur 合并签名")

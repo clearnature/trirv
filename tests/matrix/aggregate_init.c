@@ -18,7 +18,7 @@ struct O { IN in; int z; };
 struct C { int t; struct { int p; int q; }; int z; };       /* 匿名 struct */
 struct D { int t; union { int u; int v; }; int z; };         /* 匿名 union */
 struct F { int a[2]; struct { int m; int n; } s; int z; };   /* 匿名 struct 作多叶子槽 */
-struct SF { double x; int mark; };                         /* 静态 TF45 叶子与聚合体成员 */
+struct SF { double x; int mark; };                         /* 静态 TF40 叶子与聚合体成员 */
 union U { int u; char c[4]; };
 union V { char c[4]; int v; };
 /* 花括号省略 / 下一个子对象（C11 6.7.9p17–20）用的类型 */
