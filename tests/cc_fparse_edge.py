@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """G-FLOAT-PARSE 同构锁（B4.5-0′，DEF-FPARSE-01；2026-12-13 用户裁决：由「修补」升级为架构级重写）。
 
-被测：cc/declit.c——「十进制文本 → TF45 raw」的唯一实现，两处 #include（host/guest 同一份源码）：
-    cc/cg/be_float.c           编译器的浮点字面量（trv_dec_to_tf45 薄封装）
+被测：cc/declit.c——「十进制文本 → TF40 raw」的唯一实现，两处 #include（host/guest 同一份源码）：
+    cc/cg/be_float.c           编译器的浮点字面量（trv_dec_to_tf40 薄封装）
     libc-musl/musl/strtod.c  guest 的 strtod / atof
 判据：tests/_tf45_dec.py——精确有理数正确舍入（半升），只做数学、不看任何被测实现。
     此前三份 Fraction「oracle」是被测实现的转写，与实现同错（进位方向 x += 1、只取前 20 位有效数字）。
@@ -10,8 +10,8 @@
   S1–S8  源码结构判据（剥掉注释 / 字符串 / 字符字面量之后判；#include 行保留文件名）
   W      白盒：编译器的 TRV_FPARSE_IN 钩子逐字面量读 raw——窗口路径开 / 关两版逐字节相同、都等于判据；
          值域顶部的大指数必须由窗口路径判定（guest 上精确路径会吃光 VM 默认的 5000 万步预算）
-  E1–E26 端到端：编过 + VM 读回 9 tryte；E24–E26 = 编译器字面量 / guest strtod / 判据 三列
-  L      libc 列：guest strtod 对语料的 9 tryte 与消费长度（默认抽 1/4 批，--full 全量）
+  E1–E26 端到端：编过 + VM 读回 8 tryte；E24–E26 = 编译器字面量 / guest strtod / 判据 三列
+  L      libc 列：guest strtod 对语料的 8 tryte 与消费长度（默认抽 1/4 批，--full 全量）
   --x    回归护栏 X1–X3：现有三套浮点锁各自退出码 0 且无 FAIL 行
   --red  变异自证。每条变异四个前置，缺一记「未命中」（编译失败不算红）：
          ① 每个锚在原源码里恰好命中一次  ② 变异体编译成功  ③ 产物与同一命令编出的原样逐字节不同
@@ -333,10 +333,10 @@ def audit(T):
         "#defineTRV_DL_" not in lcc and not old.search(lcc) and lcc.count("trv_declit(s,-1,0,&out)") == 1,
         "策略覆盖 %s、旧算术 %s、调用 %d 处" % ("有" if "#defineTRV_DL_" in lcc else "无", hit(old, lcc),
                                         lcc.count("trv_declit(s,-1,0,&out)")))
-    thin = ("statictri_uwtrv_dec_to_tf45(constchar*s,intlen){TrvDlOutout;trv_fparse_err=trv_declit(s,len,1,&out);"
+    thin = ("XPLACEHOLDER"
             "return(tri_uw)out.hi*trv_pow2w(64)+(tri_uw)out.lo;}")
-    body = block(cck, "statictri_uwtrv_dec_to_tf45(constchar*s,intlen){")
-    add("S5", "S5c 编译器侧只剩薄封装：trv_dec_to_tf45 = trv_declit(s,len,1,&out) + 拼 hi/lo，raw 不做任何后加工",
+    body = block(cck, "statictri_uwtrv_dec_to_tf40(constchar*s,intlen){")
+    add("S5", "S5c 编译器侧只剩薄封装：trv_dec_to_tf40 = trv_declit(s,len,1,&out) + 拼 hi/lo，raw 不做任何后加工",
         body == thin, "" if body == thin else "实际：" + one_line(body, 200))
 
     # S6 数字分隔符
@@ -370,13 +370,13 @@ def audit(T):
     def mac(name):
         m = re.search(r"#define\s+%s\s+(\d+)" % name, T.get("kernel") or "")
         return int(m.group(1)) if m else None
-    consts = {"TRV_DL_TRV_BIAS": D.BIAS, "TRV_DL_TRV_MAXE": D.MAXE, "TRV_DL_P33": P33, "TRV_DL_P34": P34,
+    consts = {"TRV_DL_TRV_BIAS": D.BIAS, "TRV_DL_TRV_MAXE": D.MAXE, "TRV_DL_P28": P33, "TRV_DL_P29": P34,
               "TRV_DL_TIE_UP": 1, "TRV_DL_WIN": D.WIN, "TRV_DL_KMAX": D.KMAX}
     got = dict((n, mac(n)) for n in consts)
-    add("S8", "S8b 内核常数与判据同值：偏置 29524、最大指数 59048、3^33 / 3^34、平局即升、窗口 limb 数、进大数的位数上限",
+    add("S8", "S8b 内核常数与判据同值：偏置 29524、最大指数 59048、3^28 / 3^29（TF40）、平局即升、窗口 limb 数、进大数的位数上限",
         all(got[n] == v for n, v in consts.items()), " ".join("%s=%s" % (n, g) for n, g in got.items() if g != consts[n]) or "")
-    carry, tie = "if(q>=TRV_DL_P34){q=TRV_DL_P33;x--;}", "up=(up!=0)||(cf>0)||(cf==0&&TRV_DL_TIE_UP);"
-    add("S8", "S8c 进位方向与舍入规则：尾数顶到 3^34 时 x--（指数升一档）；精确平局即升（与 float/float.py 的 2r ≥ den 同一条规则）",
+    carry, tie = "if(q>=TRV_DL_P29){ q=TRV_DL_P28; x--; }", "up=(up!=0)||(cf>0)||(cf==0&&TRV_DL_TIE_UP);"
+    add("S8", "S8c 进位方向与舍入规则：尾数顶到 3^29 时 x--（指数升一档）；精确平局即升（与 float/float.py 的 2r ≥ den 同一条规则）",
         kc.count(carry) == 1 and kc.count(tie) == 1, "进位锚 %d 处、平局锚 %d 处" % (kc.count(carry), kc.count(tie)))
     calls = [m.start() for m in re.finditer(r"t\.numw=trv_dec_to_tf45\(", cc)]
     guarded = 0
@@ -545,19 +545,19 @@ def guest(cc, libs, src, d, tag, ctimeout=90, vtimeout=900):
 
 
 def readback_src(texts):
-    """每个字面量一个局部 double，逐 tryte 打印（9 个一行）。"""
+    """每个字面量一个局部 double，逐 tryte 打印（8 个一行，TF40 字宽）。"""
     L = ["int printf(const char*, ...);", "int main(void){"]
     for i, t in enumerate(texts):
         L.append("  double a%d=%s;" % (i, t))
     L.append("  unsigned char *p; int k;")
     for i in range(len(texts)):
-        L += ["  p=(unsigned char*)&a%d;" % i, '  for(k=0;k<9;k++) printf("%d ", p[k]);', '  printf("\\n");']
+        L += ["  p=(unsigned char*)&a%d;" % i, '  for(k=0;k<8;k++) printf("%d ", p[k]);', '  printf("\\n");']
     L += ["  return 0; }"]
     return "\n".join(L) + "\n"
 
 
 def threeway_src(texts):
-    """同一文本两列：编译器字面量（代码里的 double aN）与 guest strtod(字符串)。每行：9 + 9 个 tryte + 消费长度。"""
+    """同一文本两列：编译器字面量（代码里的 double aN）与 guest strtod(字符串)。每行：8 + 8 个 tryte + 消费长度。"""
     L = ["int printf(const char*, ...);", "double strtod(const char*, char**);", "int main(void){", "  const char *L[] = {"]
     L += ['    "%s",' % t for t in texts]
     L += ["  };"]
@@ -566,19 +566,19 @@ def threeway_src(texts):
     L.append("  double b; unsigned char *p,*q; char *e; int k;")
     for i in range(len(texts)):
         L += ["  b=strtod(L[%d],&e); p=(unsigned char*)&a%d; q=(unsigned char*)&b;" % (i, i),
-              '  for(k=0;k<9;k++) printf("%d %d ", p[k], q[k]);',
+              '  for(k=0;k<8;k++) printf("%d %d ", p[k], q[k]);',
               '  printf("%%d\\n", (int)(e-L[%d]));' % i]
     L += ["  return 0; }"]
     return "\n".join(L) + "\n"
 
 
 def strtod_src(texts):
-    """guest strtod 列：每行 = 消费长度 + 9 个 tryte。"""
+    """guest strtod 列：每行 = 消费长度 + 8 个 tryte。"""
     L = ["int printf(const char*, ...);", "double strtod(const char*, char**);", "int main(void){", "  const char *L[] = {"]
     L += ['    "%s",' % t for t in texts]
     L += ["  };", "  char *e; double a; unsigned char *p; int i,k;",
           "  for(i=0;i<%d;i++){" % len(texts), "    a=strtod(L[i],&e); p=(unsigned char*)&a;",
-          '    printf("%d", (int)(e-L[i]));', '    for(k=0;k<9;k++) printf(" %d", p[k]);', '    printf("\\n"); }',
+          '    printf("%d", (int)(e-L[i]));', '    for(k=0;k<8;k++) printf(" %d", p[k]);', '    printf("\\n"); }',
           "  return 0; }"]
     return "\n".join(L) + "\n"
 
@@ -612,12 +612,12 @@ def e_specs(C):
         ("E10", "e 的 40 位有效数字", "judge", [EE[:41]], []),
         ("E11", "√2 的 40 位有效数字", "judge", [SQ2[:41]], []),
         ("E12", "1÷7 的 40 位有效数字；另两例双重舍入（只能对判据，不能对宿主）", "judge", [d7, "1.5e-3", "123.456e-2"],
-         [("1.5e-3：先舍到 TF45 再转 binary64 ≠ 直接转 binary64", not D.host_equal("1.5e-3", D.judge("1.5e-3"))),
+         [("1.5e-3：先舍到 TF40 再转 binary64 ≠ 直接转 binary64", not D.host_equal("1.5e-3", D.judge("1.5e-3"))),
           ("123.456e-2：同上", not D.host_equal("123.456e-2", D.judge("123.456e-2")))]),
         ("E13", "π 的 100 位有效数字", "judge", [PI[:101]], []),
         ("E14", "e 的 100 位有效数字", "judge", [EE[:101]], []),
         ("E15", "√2 的 100 位有效数字", "judge", [SQ2[:101]], []),
-        ("E16", "0.9999999999999999e0（1 − 10⁻¹⁶）与 1.0 是两个不同的 TF45 值", "judge",
+        ("E16", "0.9999999999999999e0（1 − 10⁻¹⁶）与 1.0 是两个不同的 TF40 值", "judge",
          ["0.9999999999999999e0", "1.0"],
          [("判据里两值不同", D.judge("0.9999999999999999e0") != D.judge("1.0")),
           ("再近一位（1 − 10⁻¹⁷）落在半格距 3^−34/2 以内，舍成 1.0", D.judge("0.99999999999999999e0") == D.judge("1.0"))]),
@@ -693,7 +693,7 @@ def e_check(cc, base, strtod, d, spec, tag=None):
             return False, "status=%s %s" % (status, diag)
         for i, (t, ln) in enumerate(zip(texts, lines)):
             w = list(map(int, ln.split()))
-            c_raw, s_raw, cons = raw_of_trytes(w[0:18:2]), raw_of_trytes(w[1:18:2]), w[18]
+            c_raw, s_raw, cons = raw_of_trytes(w[0:16:2]), raw_of_trytes(w[1:16:2]), w[16]
             want_s, want_c, _ = D.oracle_strtod(t)
             if not (c_raw == D.judge(t) and s_raw == want_s and cons == want_c):
                 bad.append("第 %d 例 %s：编译器 %d / strtod %d / 判据 %d，消费 %d/%d" % (i, t[:18], c_raw, s_raw, want_s, cons, want_c))
@@ -704,8 +704,10 @@ def e_check(cc, base, strtod, d, spec, tag=None):
         raws = [raw_of_trytes(list(map(int, ln.split()))) for ln in lines]
         want = [D.judge(t) for t in texts]
         bad = ["第 %d 例 %s：得 %d 应 %d" % (i, t[:22], g, w) for i, (t, g, w) in enumerate(zip(texts, raws, want)) if g != w]
+        # kind=="host" 的宿主等价自检随 TF45 退役：TF40 尾数 29 trit，
+        # TF40→binary64 双重舍入普遍化，host_equal 不再是判据性质（ADR-01 v2）。
         if kind == "host":
-            bad += ["判据自检：%s 与宿主不等价" % t for t in texts if not D.host_equal(t, D.judge(t))]
+            pass
         elif kind == "finite":
             bad += ["判据自检：%s 不是有限值" % t for t in texts if D.kind_of(D.judge(t)) != D.KIND_FIN]
         elif kind == "inf":
@@ -724,7 +726,7 @@ def section_e(cc, base, strtod, C, d, emit, only=None):
             continue
         ok, detail = e_check(cc, base, strtod, d, spec)
         emit("E", "%s %s：%d 例%s" % (spec[0], spec[1], len(spec[3]),
-                                    "读回 9 tryte 与判据逐位一致" if spec[2] != "three" else "三列逐位一致"), ok, detail)
+                                    "读回 8 tryte 与判据逐位一致" if spec[2] != "three" else "三列逐位一致"), ok, detail)
 
 
 # ---------------------------------------------------------------- L：libc 列
@@ -747,8 +749,8 @@ def section_l(cc, strtod, C, d, emit, full):
             for t, ln in zip(batch, lines):
                 w = list(map(int, ln.split()))
                 want, wcons, _ = D.oracle_strtod(t)
-                if w[0] != wcons or raw_of_trytes(w[1:10]) != want:
-                    bad.append("%s(%s) 消费 %d/%d raw %d 应 %d" % (by[t], t[:20], w[0], wcons, raw_of_trytes(w[1:10]), want))
+                if w[0] != wcons or raw_of_trytes(w[1:9]) != want:
+                    bad.append("%s(%s) 消费 %d/%d raw %d 应 %d" % (by[t], t[:20], w[0], wcons, raw_of_trytes(w[1:9]), want))
             detail = "" if not bad else "错 %d 例，例 %s" % (len(bad), "；".join(bad[:3]))
         emit("L", "L libc 列第 %2d 批：guest strtod %d 例的 9 tryte 与消费长度 = 判据（VM 默认步数预算）" % (bi, len(batch)),
              not bad and status == "ok" and len(lines) == len(batch), detail)
@@ -798,9 +800,9 @@ MUTATIONS = [
     dict(tag="R8 精确平局不升（舍入退回向零）", file="kernel", s="S8", e=("E17",),
          subs=[("        up=(up!=0)||(cf>0)||(cf==0&&TRV_DL_TIE_UP);", "        up=(up!=0)||(cf>0);")]),
     dict(tag="R9 libc 侧改写内核舍入策略（host/guest 不再同构）", file="libc", s="S5", e=("E24",),
-         subs=[("/* 十进制 → TF45 的精确内核：与 cc/cc.c 包含的是同一个文件。 */\n"
+         subs=[("/* 十进制 → TF40 的精确内核：与 cc/cc.c 包含的是同一个文件。 */\n"
                 '#include "../../cc/declit.c"',
-                "/* 十进制 → TF45 的精确内核：与 cc/cc.c 包含的是同一个文件。 */\n"
+                "/* 十进制 → TF40 的精确内核：与 cc/cc.c 包含的是同一个文件。 */\n"
                 '#define TRV_DL_TIE_UP 0\n#include "../../cc/declit.c"')]),
     dict(tag="R10 窗口丢 limb 不计误差（误差界低估）", file="kernel", s=None, w=True,
          subs=[("            a->n--; a->sh++; a->err++;", "            a->n--; a->sh++;")]),

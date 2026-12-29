@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""LOCK-TF45-ENC-01（M3.5 解封 B3-3 第一原子批）：浮点字面量 TF45 编码地基。
+"""LOCK-TF40-ENC-01（M3.5 解封 B3-3 第一原子批）：浮点字面量 TF40 编码地基。
 
 ## 它锁什么
 
 B3-1/B3-2 建了 F 算术/访存发射原语（调用面封闭）。B3-3 要让浮点字面量能
-进入生产调用面，第一步是**把 binary64 位模式精确编码成 TF45 45-trit raw**：
-`trv_tf45_enc_bits`（cc/cc.c），与 tinycc/tri-gen.c 的
+进入生产调用面，第一步是**把 binary64 位模式精确编码成 TF40 40-trit raw**：
+`trv_tf40_enc_bits`（cc/cc.c），与 tinycc/tri-gen.c 的
 `tri_tf45_bin64_exact` 同构、与 float/float.py 的 `FloatFormat.encode`
 逐位对拍。
 
@@ -20,7 +20,7 @@ B3-1/B3-2 建了 F 算术/访存发射原语（调用面封闭）。B3-3 要让�
    __uint128 装不下 2^86×3^54（1e-10 原型触发哨兵），故移植 TriBn。
 
 ## 边界纪律
-- 调用面封闭：trv_tf45_enc_bits 只被 tf45_selftest 调用；不动词法层
+- 调用面封闭：trv_tf40_enc_bits 只被 tf40_selftest 调用；不动词法层
   float_guard（解拦截属 D4/U1），不进 eval_bin（算术发射属 B3-3b）。
 - 期望值由独立 Python oracle（FloatFormat.encode）复算，不照抄 C 表。
 
@@ -43,9 +43,9 @@ from _build_cache import HOSTCC, build_host_cc
 
 ROOT = _bootstrap._R
 CC_SRC = os.path.join(ROOT, "cc", "cc.c")
-F = tf.TF45
+F = tf.TF40
 
-# 与 C 侧 tf45_selftest 期望表逐条对应；期望 raw 由 Python oracle 独立复算。
+# 与 C 侧 tf40_selftest 期望表逐条对应；期望 raw 由 Python oracle 独立复算。
 # (decimal_repr) —— bits 由 struct 得到，raw 由 F.encode 得到。
 VALS = [0.0, -0.0, 1.0, -1.0, 1.5, -1.5, 2.5, 0.5, 0.1,
         3.141592653589793, 2.718281828459045, 10.0, 100.0, 1e5,
@@ -74,7 +74,7 @@ def func_body(text, signature):
 
 def audit(cc):
     """源码文本断言：不编译。"""
-    enc = func_body(cc, "static tri_uw trv_tf45_enc_bits(uint64_t u){")
+    enc = func_body(cc, "static tri_uw trv_tf40_enc_bits(uint64_t u){")
     check("1 编码函数定义存在", bool(enc))
     if enc:
         check("1 输入是 binary64 位模式（不是浮点值/十进制文本）",
@@ -99,27 +99,33 @@ def audit(cc):
                "trv_bin64_cmp_pow3"):
         check("2 bignum 原语 %s 存在" % fn, ("static" in cc and fn in cc))
     # 调用面封闭：定义 1 + selftest 里调用 1 = 2；不进词法/语义/eval。
-    nenc = cc.count("trv_tf45_enc_bits(")
+    nenc = cc.count("trv_tf40_enc_bits(")
     check("3 调用面封闭（1 定义 + 1 自检调用）", nenc == 2, "实测 %d" % nenc)
     for fn in ("static int eval_bin(", "static int eval(", "static void lex("):
         body = func_body(cc, fn)
-        check("3 %s 未接 TF45 编码（调用面封闭）" % fn,
-              "trv_tf45_enc_bits(" not in body)
-    check("4 TRV_TF45ENC_SELFTEST 入口在 main", "TRV_TF45ENC_SELFTEST" in cc)
-    sb = func_body(cc, "static int tf45_selftest(void){")
+        check("3 %s 未接 TF40 编码（调用面封闭）" % fn,
+              "trv_tf40_enc_bits(" not in body)
+    check("4 TRV_TF40ENC_SELFTEST 入口在 main", "TRV_TF40ENC_SELFTEST" in cc)
+    sb = func_body(cc, "static int tf40_selftest(void){")
+    if "0x" not in sb[-200:]:
+        # 体切片被体内 \nstatic const struct 截断：延伸到函数尾（return bad）
+        i = cc.find("static int tf40_selftest(void){")
+        j = cc.find("    return bad;", i)
+        sb = cc[i:j if j > 0 else len(cc)]
     check("4 自检存在", bool(sb))
     return sb
 
 
 def check_expected(sb):
-    """把 C 固化期望值与 Python oracle（FloatFormat.encode）独立复算逐位对拍。"""
-    pat = r'\{(0x[0-9a-fA-F]{16})ULL,(0x[0-9a-fA-F]+)ULL,(0x[0-9a-fA-F]+)ULL,"[^"]*"\}'
+    """把 C 固化期望值与 Python oracle（FloatFormat.encode）独立复算逐位对拍。
+    TF40 表格式（ADR-01 v2）：{0x<bits>ULL,<raw>ULL,"name"}——raw 单 64 位无符号直存。"""
+    pat = r'\{(0x[0-9a-fA-F]{16})ULL,(0x[0-9a-fA-F]+|[0-9]+)ULL,(0x[0-9a-fA-F]+|[0-9]+)ULL,"[^"]*"\}'
     pairs = re.findall(pat, sb)
     check("5 C 期望表恰好 %d 条" % len(VALS), len(pairs) == len(VALS),
           "实测 %d" % len(pairs))
     got = {}
     for bits, hi, lo in pairs:
-        got[int(bits, 16)] = (int(hi, 16) << 64) | int(lo, 16)
+        got[int(bits, 16)] = (int(hi, 0) << 64) | int(lo, 0)
     for v in VALS:
         bits = struct.unpack("<Q", struct.pack("<d", v))[0]
         want = F.encode(v)
@@ -167,7 +173,7 @@ def red_selfcheck(base):
             continue
         e = dict(os.environ)
         e.pop("PYTHONPATH", None)
-        e["TRV_TF45ENC_SELFTEST"] = "1"
+        e["TRV_TF40ENC_SELFTEST"] = "1"
         r = subprocess.run([outbin], env=e, capture_output=True, text=True)
         out = r.stdout + r.stderr
         check("红 %s：自检必红" % tag, r.returncode != 0 or "FAIL" in out,
@@ -180,7 +186,7 @@ def main():
     sb = audit(cc)
     check_expected(sb)
     ccbin = build_host_cc()
-    probe(ccbin, "TRV_TF45ENC_SELFTEST", "TF45ENC_SELFTEST 22/22",
+    probe(ccbin, "TRV_TF40ENC_SELFTEST", "TF40ENC_SELFTEST 22/22",
           "4 白盒自检 22/22 rc=0")
     probe(ccbin, "TRV_FMEM_SELFTEST", "FMEM_SELFTEST 26/26",
           "4 B3-2 F 访存自检 26/26 不回归")
@@ -190,7 +196,7 @@ def main():
           "4 F 寄存器面 40/40 不回归")
     if "--red" in sys.argv:
         red_selfcheck(base=cc)
-    print("TF45_ENC_LOCK %s  %d PASS / %d FAIL" %
+    print("TF40_ENC_LOCK %s  %d PASS / %d FAIL" %
           ("OK" if not BAD else "FAIL", OK, BAD))
     raise SystemExit(1 if BAD else 0)
 

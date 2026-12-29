@@ -11,12 +11,12 @@
     `<=`→FLE(a,b) **不交换**、`>=`→FLE(b,a) 交换、`==`→FEQ(a,b)、
     `!=`→FEQ(a,b)+SLTIU 取反。锁里用 a/b 不对称的对抗值钉死方向。
   - emit_frr 硬编码 d->op==19，不能复用；emit_fcmp_v 直接 rec_pack（与
-    emit_fcvt_v 同构），op 白名单 FEQ/FLT/FLE（op=21 且 f2=1 TF45 档，
+    emit_fcvt_v 同构），op 白名单 FEQ/FLT/FLE（op=21 且 f2=1 TF40 档，
     排除 .S 档 f2=0），rd 整数 0..31、fs1/fs2 经 trv_fidx（fval 64..95）。
 
 裁判口径（用户死命令）：
   - printf("%d\\n", expr) 捕获 VM stdout 逐值对拍，不用 return code（a0&0xFF 截断）。
-  - 期望值由 float.f_cmp（精确 TF45 语义 oracle）生成，不用 double 比较、
+  - 期望值由 float.f_cmp（精确 TF40 语义 oracle）生成，不用 double 比较、
     不用 struct.pack('<d')。
   - 对抗值必含负值（减法 1.0-4.0 构造，避开 B4-c 一元负）、异指数（1e-10）、
     a/b 不对称（钉死交换方向）；`-0.0` 字面量属 B4-c 本笔不测。
@@ -50,7 +50,7 @@ int close(int fd);
 int brk(void *addr);
 int write(int fd, char *buf, int n);
 """
-F = tf.TF45
+F = tf.TF40
 
 PASS = FAIL = 0
 _EMIT_SINK = None
@@ -141,7 +141,7 @@ def audit_text(text):
     wrapper = fn_block(text, FCMP_SIG)
     emit("S1 emit_fcmp_v 定义存在", bool(wrapper), "wrapper=%d" % len(wrapper))
     if wrapper:
-        emit("S2 op 白名单 FEQ/FLT/FLE 且限 op=21 TF45 档（f2=1）",
+        emit("S2 op 白名单 FEQ/FLT/FLE 且限 op=21 TF40 档（f2=1）",
              'd->op!=21' in wrapper and 'd->f2!=1' in wrapper
              and re.search(r'strcmp\(op,"FEQ"\).*strcmp\(op,"FLT"\).*strcmp\(op,"FLE"', wrapper, re.S) is not None,
              "look for op=21 f2=1 + FEQ/FLT/FLE whitelist")

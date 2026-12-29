@@ -184,7 +184,7 @@ CASES = [
     ("表达式嵌套", "int main(void){ return (1+2)*(3+4)-(5-3); }", 19),
     ("混合宽度", "int main(void){ char c = 10; short s = 1000; int i = 100000; return c + s + (i/1000); }", (10+1000+100)&0xFF),
 
-    # ---- T-1.6 浮点（F 扩展 TF45；避开 .5 边界——VM FCVT.W 是 round 不是 trunc） ----
+    # ---- T-1.6 浮点（F 扩展 TF40；避开 .5 边界——VM FCVT.W 是 round 不是 trunc） ----
     ("浮点加", "int main(void){ double a=1.5; double b=2.5; return (int)(a+b); }", 4),
     ("浮点乘", "int main(void){ double a=1.5; double b=2.0; return (int)(a*b); }", 3),
     ("浮点除", "int main(void){ double a=6.0; double b=2.0; return (int)(a/b); }", 3),
@@ -198,7 +198,7 @@ CASES = [
     ("浮点全局", "double g=2.5; int main(void){ return (int)(g*2); }", 5),
     ("浮点组合", "int main(void){ return (int)(1.5*2.0+1.0); }", 4),
     ("FCVT.W.T截断", "int main(void){ double d=3.7; return (int)d; }", 3),   # 拍板：rtz 变体，双轨合一
-    ("浮点大常量", "int main(void){ double d=1e8; return (int)(d/1e6); }", 100),   # TF45 扩域：精确整数常量
+    ("浮点大常量", "int main(void){ double d=1e8; return (int)(d/1e6); }", 100),   # TF40 扩域：精确整数常量
     ("浮点小常量", "int main(void){ double d=1e-9; return (int)(d*1e9+0.5); }", 1),  # 扩域：1e-9 装载+乘法+round
     ("浮点超域正", "int main(void){ double d=1e300; return d>0; }", 1),   # 扩域：exp3≈628
     ("浮点超域负", "int main(void){ double d=-1e-300; return d<0; }", 1),  # 扩域：exp3≈-628

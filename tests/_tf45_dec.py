@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TF45 的十进制文本 → raw 精确判据（B4.5-0′，2026-12-13）。四套测试共用这一份：
+"""TF40 的十进制文本 → raw 精确判据（B4.5-0′，2026-12-13；ADR-01 v2 迁 TF40）。四套测试共用这一份：
 
   tests/cc_fparse_edge.py    编译器字面量 + guest strtod 的同构锁（S/E 系列 + 变异自证）
   tests/cc_float_parse.py    U1-1 常规形态锁
@@ -10,7 +10,7 @@
 与 libc 侧同错（只取前 20 位有效数字、小数指数却照数全部小数位），实现错了它们跟着错。
 本模块只做数学，不看任何被测实现：
 
-  格式：raw = sign·3^44 + E·3^34 + q，q ∈ [3^33, 3^34)，E ∈ [1, 59047]，值 = q·3^(E − 29524 − 33)
+  格式：raw = sign·3^39 + E·3^29 + q，q ∈ [3^28, 3^29)，E ∈ [1, 59047]，值 = q·3^(E − 29524 − 28)
   舍入：round-to-nearest 半升（float/float.py:239 的 2r ≥ den；提案 §6.3「不照搬 IEEE」）
   值域：|值| 的十进制数量级 mag ≥ 14100 → ±Inf；≤ −14130 → ±0；
         舍入后 E ≥ 59048 → ±Inf；E ≤ 0 → ±0（无次正规，下溢冲零）
@@ -18,15 +18,15 @@
 """
 from fractions import Fraction
 
-P33 = 3 ** 33
-P34 = 3 ** 34
-PSN = 3 ** 44
+P33 = 3 ** 28
+P34 = 3 ** 29
+PSN = 3 ** 39
 INF_POS = 59048 * P34
 INF_NEG = PSN + INF_POS
 NAN = INF_POS + 1
 BIAS = 29524
 MAXE = 59048
-MAG_INF, MAG_ZERO = 14100, -14130      # |值| 的十进制数量级 mag：≥ → ±Inf；≤ → ±0（值 = q×3^(E−BIAS−33)，q ∈ [3^33, 3^34)）
+MAG_INF, MAG_ZERO = 14100, -14130      # |值| 的十进制数量级 mag：≥ → ±Inf；≤ → ±0（TF40 真界 ≈10^±14101，取保守余量；精确路径兜底）
 WIN = 4                                # 内核 cc/declit.c 的窗口 limb 数（TRV_DL_WIN）
 KMAX = 1000                            # 进大数的有效数字上限（TRV_DL_KMAX）；其余走尾部精确细化
 PATH_EXACT, PATH_WIN, PATH_FALLBACK = 0, 1, 2   # 内核的路径码：精确 / 窗口 / 窗口判定不了后精确
@@ -51,7 +51,7 @@ def _norm_x(num, den):
 
 
 def exact_round(num, den):
-    """正有理数 num/den → TF45 raw（正确舍入，半升；越界 → +Inf / +0）。num/den > 0。"""
+    """正有理数 num/den → TF40 raw（正确舍入，半升；越界 → +Inf / +0）。num/den > 0。"""
     if num == 0:
         return 0
     x = _norm_x(num, den)
@@ -59,10 +59,10 @@ def exact_round(num, den):
     q, r = divmod(n, d)
     if 2 * r >= d:
         q += 1
-    if q >= P34:                      # 进位：3^34 = 3^33×3，值 = q×3^(E−BIAS−33) → 指数升一档
+    if q >= P34:                      # 进位：3^29 = 3^28×3，值 = q×3^(E−BIAS−28) → 指数升一档
         q = P33
         x -= 1
-    e = BIAS + 33 - x
+    e = BIAS + 28 - x
     if e >= MAXE:
         return INF_POS
     if e <= 0:
@@ -148,20 +148,20 @@ def kind_of(raw):
 
 def value_of(raw):
     """raw → 精确有理数值（Fraction）。只做解码，不涉及舍入；±Inf / NaN 返回 None。"""
-    neg = raw >= PSN                    # 符号 trit：负数 = 3^44 + 绝对值的 raw
+    neg = raw >= PSN                    # 符号 trit：负数 = 3^39 + 绝对值的 raw
     if neg:
         raw -= PSN
     q, e = raw % P34, raw // P34
     if e >= MAXE:
         return None
-    v = Fraction(q) * Fraction(3) ** (e - BIAS - 33)
+    v = Fraction(q) * Fraction(3) ** (e - BIAS - 28)
     return -v if neg else v
 
 
 def host_equal(text, raw):
-    """「与宿主等价值一致」的可操作定义：TF45 值取最近的 binary64 == 文本的 binary64 值。
-    不能拿十进制字符串比（1000.5 在 TF45 里不精确而 binary64 精确）。
-    不是普遍性质：十进制恰在某个 binary64 中点附近时，先舍到 TF45 再转 binary64 会落到另一侧
+    """「与宿主等价值一致」的可操作定义：TF40 值取最近的 binary64 == 文本的 binary64 值。
+    不能拿十进制字符串比（1000.5 在 TF40 里不精确而 binary64 精确）。
+    不是普遍性质：十进制恰在某个 binary64 中点附近时，先舍到 TF40 再转 binary64 会落到另一侧
     （双重舍入，如 1.5e-3、123.456e-2）——这类字面量只能对判据，不能对宿主。"""
     v = value_of(raw)
     return v is not None and float(v) == float(text)
@@ -182,13 +182,13 @@ def boundary_gap(lit):
     num, den = (st["A"] * 10 ** e, 1) if e >= 0 else (st["A"], 10 ** (-e))
     x = _norm_x(num, den)
     n, d = (num * 3 ** x, den) if x >= 0 else (num, den * 3 ** (-x))
-    q, rem = divmod(n, d)                      # r = n/d ∈ [3^33, 3^34)
+    q, rem = divmod(n, d)                      # r = n/d ∈ [3^28, 3^29)
     return float(min(abs(Fraction(2 * rem - d)), 2 * (n - P33 * d), 2 * (P34 * d - n)) / (2 * n))
 
 
 
 def judge(lit):
-    """十进制浮点字面量（源码形态，可含数字分隔符 '）→ TF45 raw。"""
+    """十进制浮点字面量（源码形态，可含数字分隔符 '）→ TF40 raw。"""
     return raw_of(scan(lit, allow_sep=True))
 
 
@@ -226,8 +226,8 @@ def oracle_strtod(s):
 
 
 def trytes_of(raw):
-    """raw 的 9 个 tryte（小端），guest 程序里 (unsigned char*)&x 的读回序。"""
-    return [(raw // 243 ** i) % 243 for i in range(9)]
+    """raw 的 8 个 tryte（小端，TF40 字宽），guest 程序里 (unsigned char*)&x 的读回序。"""
+    return [(raw // 243 ** i) % 243 for i in range(8)]
 
 
 def sci(M, P):

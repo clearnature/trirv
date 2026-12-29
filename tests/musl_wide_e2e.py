@@ -58,7 +58,7 @@ check("批量/统计行存在", len(m_ok), 1)
 ok_n = int(m_ok[0].split(":")[1].split("SKIP")[0].strip())
 check("批量/编译成功数>=40", ok_n >= 40, True)
 check("批量/编译失败数=0", "FAIL: 0" in r.stdout, True)
-# TRV-TEMP-FLOAT-GUARD：浮点接口单元（ecvt/fcvt/gcvt 的 double 形参 = TF45 raw 载体）在 trirv_cc 列
+# TRV-TEMP-FLOAT-GUARD：浮点接口单元（ecvt/fcvt/gcvt 的 double 形参 = TF40 raw 载体）在 trirv_cc 列
 # 原生编译——2026-12-06 用户拍板：临时浮点拦截改在语义层（只拒算术 / 比较 / 真值 / 整浮转换），同类型
 # 载体搬运放行，不再经 long long 载体副本。登记行必须显式在册、且恰好是这三个单元：多一个（新的浮点
 # 接口单元悄悄出现）或少一个（有人动了登记表）都要人来看；同时按源码实测——批处理脚本不再做任何

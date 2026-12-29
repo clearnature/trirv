@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""代数边界 anchors：45-trit 满字 / 梅森 / 费马 / 普罗斯 + TF45 有理锚点。
+"""代数边界 anchors：45-trit 满字 / 梅森 / 费马 / 普罗斯 + TF40 有理锚点。
 
-C 侧用宿主 tri-tcc 编译到 TRV1，C VM 跑 exit；TF45 侧用 trirv_float
+C 侧用宿主 tri-tcc 编译到 TRV1，C VM 跑 exit；TF40 侧用 trirv_float
 精确 oracle 验证 1/3、1/243 的有限三进制表示。
 """
 import os
@@ -50,16 +50,16 @@ def main():
         if rr.returncode != want:
             print("FAIL %s: exit=%d want=%d" % (name, rr.returncode, want))
             bad += 1
-    # TF45 有限三进制有理锚点：1/3、1/9、1/243 精确
-    F = tf.TF45
+    # TF40 有限三进制有理锚点：1/3、1/9、1/243 精确
+    F = tf.TF40
     for k in (1, 2, 5):
         raw = tf.f_div(F.encode(1.0), F.encode(3.0 ** k), F)
         s, E, M = F.parts(raw)
         ok = s == 0 and E == F.bias - k and M == F.P_NORM
         if not ok:
-            print("FAIL TF45 1/3^%d: parts=%r" % (k, (s, E, M)))
+            print("FAIL TF40 1/3^%d: parts=%r" % (k, (s, E, M)))
             bad += 1
-    print("algebraic anchors: %d C cases + 3 TF45 rationals / %d bad" %
+    print("algebraic anchors: %d C cases + 3 TF40 rationals / %d bad" %
           (len(CASES), bad))
     return 1 if bad else 0
 

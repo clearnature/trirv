@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""门禁 B3-4/U1-1：浮点字面量的三进制原生解析（十进制输入文本 → TF45 raw）。
+"""门禁 B3-4/U1-1：浮点字面量的三进制原生解析（十进制输入文本 → TF40 raw）。
 
 路线修正（2026-12-12，用户裁决）：本项目三进制/十二进制原生，无二进制/十进制执行层。
 字面量解析**不得**引入 binary64 位模式作中间件（旧错误路线：文本→binary64→trv_tf45_enc_bits），
-改用纯整数走位：字符累加 → ×10^k / ÷10^k → ×3 归一化 → 取 3^34 尾数舍入 → 直接 TF45 raw。
+改用纯整数走位：字符累加 → ×10^k / ÷10^k → ×3 归一化 → 取 3^34 尾数舍入 → 直接 TF40 raw。
 全程整数，无浮点关键字、无 binary64、无 struct.pack。
 
 B4.5-0′（2026-12-13，用户裁决升级为架构级重写，DEF-FPARSE-01）：实现只剩 cc/declit.c 一份
@@ -27,7 +27,7 @@ from fractions import Fraction
 
 import _bootstrap
 import _ccsrc
-import _tf45_dec as D                    # 共享判据：十进制文本 → TF45 raw 的精确有理数舍入，只做数学
+import _tf45_dec as D                    # 共享判据：十进制文本 → TF40 raw 的精确有理数舍入，只做数学
 import cc_fparse_edge as L         # G-FLOAT-PARSE 同构锁：S1–S8 的源码结构判据在这里复用
 from _build_cache import HOSTCC, CCSRC, build_host_cc
 
@@ -37,7 +37,7 @@ C_SRC = os.path.join(ROOT, CCSRC)
 K_SRC = L.KERNEL                         # cc/declit.c——唯一实现
 
 # 固化期望（2026-12-12 生成；B4.5-0′ 起由共享判据 tests/_tf45_dec.py 独立复算，见 §2）
-# raw = sign*3^44 + E*3^34 + M（TF45 布局），由精确有理数正确舍入得到，非 struct.pack
+# raw = sign*3^44 + E*3^34 + M（TF40 布局），由精确有理数正确舍入得到，非 struct.pack
 ORACLE = [
     ("1.5", 492385451091805616441),
     ("0.5", 492368773910105949872),
@@ -114,7 +114,7 @@ def audit_text(src, kernel=None, sink=None):
     kernel = L.rd(K_SRC) if kernel is None else kernel              # 基线上内核文件不存在 → 空串，判据照常判红
     nc = strip_c(src)
     nk = L.strip_c(kernel)                                   # 注释 / 字符串 / 字符字面量一并剥掉
-    emit("1 存在 trv_dec_to_tf45 解析函数（十进制文本→TF45 raw）",
+    emit("1 存在 trv_dec_to_tf45 解析函数（十进制文本→TF40 raw）",
          re.search(r'static\s+tri_uw\s+trv_dec_to_tf45\s*\(', nc) is not None)
     body = fn_block(nc, "static tri_uw trv_dec_to_tf45(")
     whole = body + nk

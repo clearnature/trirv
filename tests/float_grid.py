@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TF45 全域网格矩阵对拍（T5 / F5，ADR-56 P3）。
+"""TF40 全域网格矩阵对拍（T5 / F5，ADR-56 P3）。
 
 与 float_arith_fuzz.py 的区别：后者是 3000 对随机正规数；本套件是
 **结构化网格**，覆盖 ROADMAP T5 要求的五类边界：极小/极大指数差、边界舍入、
@@ -25,7 +25,7 @@ from _build_cache import HOSTCC
 
 ROOT = _bootstrap._R
 OUT = _bootstrap.run_dir()
-F = tf.TF45
+F = tf.TF40
 
 HARNESS = r'''
 #include <stdio.h>
@@ -47,14 +47,14 @@ int main(void) {
             continue;
         __uint128_t a = ((__uint128_t)ah << 64) | al;
         __uint128_t b = ((__uint128_t)bh << 64) | bl;
-        pr(tf_add(&f, a, b, 0, TF45_MAX_EXP, P3)); printf(" ");
-        pr(tf_add(&f, a, b, 1, TF45_MAX_EXP, P3)); printf(" ");
-        pr(tf_mul(&f, a, b, TF45_MAX_EXP)); printf(" ");
-        pr(tf_divf(&f, a, b, TF45_MAX_EXP)); printf(" ");
-        pr(tf_sqrt(&f, a, TF45_MAX_EXP)); printf(" ");
+        pr(tf_add(&f, a, b, 0, TF40_MAX_EXP, P3)); printf(" ");
+        pr(tf_add(&f, a, b, 1, TF40_MAX_EXP, P3)); printf(" ");
+        pr(tf_mul(&f, a, b, TF40_MAX_EXP)); printf(" ");
+        pr(tf_divf(&f, a, b, TF40_MAX_EXP)); printf(" ");
+        pr(tf_sqrt(&f, a, TF40_MAX_EXP)); printf(" ");
         printf("%d %d %d\n",
-               tf_cmp(&f,a,b,0,TF45_MAX_EXP), tf_cmp(&f,a,b,1,TF45_MAX_EXP),
-               tf_cmp(&f,a,b,2,TF45_MAX_EXP));
+               tf_cmp(&f,a,b,0,TF40_MAX_EXP), tf_cmp(&f,a,b,1,TF40_MAX_EXP),
+               tf_cmp(&f,a,b,2,TF40_MAX_EXP));
     }
     return 0;
 }
@@ -179,12 +179,12 @@ def main():
     total = len(cases)
     if red:
         ok = bad == 1
-        print(f"TF45 grid --red: {total} cases / {bad} bad "
+        print(f"TF40 grid --red: {total} cases / {bad} bad "
               f"(expect exactly 1 at mutant {mutant_idx}) "
               f"categories hit: {sorted(cats_bad)}")
         return 0 if ok else 1
 
-    print(f"TF45 grid: {total} cases / {bad} bad "
+    print(f"TF40 grid: {total} cases / {bad} bad "
           f"(add/sub/mul/div/sqrt/cmp; categories: "
           + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())) + ")")
     return 0 if bad == 0 else 1

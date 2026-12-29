@@ -353,28 +353,28 @@ class Ref:
             elif op == 0x43:                       # f32.const：IEEE → TF20 raw
                 v = struct.unpack("<f", body[pc:pc + 4])[0]; pc += 4
                 st.append(tf.TF20.encode(v))
-            elif op == 0x44:                       # f64.const：IEEE → TF45 raw
+            elif op == 0x44:                       # f64.const：IEEE → TF40 raw
                 v = struct.unpack("<d", body[pc:pc + 8])[0]; pc += 8
-                st.append(tf.TF45.encode(v))
+                st.append(tf.TF40.encode(v))
             elif op in (0x92, 0x93, 0x94, 0x95):   # f32.add/sub/mul/div
                 b2 = st.pop(); a2 = st.pop(); F = tf.TF20
                 st.append({0x92: lambda x,y,f: tf.f_add(x,y,f),
                            0x93: lambda x,y,f: tf.f_add(x,y,f,subtract=True),
                            0x94: tf.f_mul, 0x95: tf.f_div}[op](a2, b2, F))
             elif op in (0xA0, 0xA1, 0xA2, 0xA3):   # f64.add/sub/mul/div
-                b2 = st.pop(); a2 = st.pop(); F = tf.TF45
+                b2 = st.pop(); a2 = st.pop(); F = tf.TF40
                 st.append({0xA0: lambda x,y,f: tf.f_add(x,y,f),
                            0xA1: lambda x,y,f: tf.f_add(x,y,f,subtract=True),
                            0xA2: tf.f_mul, 0xA3: tf.f_div}[op](a2, b2, F))
             elif op in (0x91, 0x9F):               # f32.sqrt / f64.sqrt
-                F = tf.TF20 if op == 0x91 else tf.TF45
+                F = tf.TF20 if op == 0x91 else tf.TF40
                 st.append(tf.f_sqrt(st.pop(), F))
             elif op in (0x8D, 0x8E, 0x8F, 0x90, 0x9B, 0x9C, 0x9D, 0x9E):
                 # ceil/floor/trunc/nearest（9.4″）：M/den 精确有理舍入——
                 # v = sign·M·3^(e−k1)；e ≥ k1 已整数恒等；den = 3^(k1−e) 奇
                 # ⇒ 三进制不存在精确半点，nearest 无平票。NaN 传染 canon。
                 # M 取自 parts() 整数域（host double 重建 mant×P_NORM 有 ±1 误差）
-                F = tf.TF20 if op <= 0x90 else tf.TF45
+                F = tf.TF20 if op <= 0x90 else tf.TF40
                 raw = st.pop()
                 s_, E_, M_ = F.parts(raw)
                 sgn = -1 if s_ else 1
@@ -404,7 +404,7 @@ class Ref:
                 # i32/i64.trunc_f32/f64_s（9.5，§九 i64=word 同语义）：向零截断
                 # → 原生 word；NaN/Inf/|v| ≥ 3^45/2 → trap。灰带 e=44 精确：
                 # trap ⟺ M ≥ ceil(HALF / 3^(44−k1))。
-                F = tf.TF20 if op in (0xA8, 0xB0) else tf.TF45
+                F = tf.TF20 if op in (0xA8, 0xB0) else tf.TF40
                 raw = st.pop()
                 s_, E_, M_ = F.parts(raw)
                 if E_ == F.max_exp:
@@ -424,7 +424,7 @@ class Ref:
             elif op in (0xB4, 0xB6, 0xB9, 0xBB):
                 # f32/f64.convert_i32/i64_s（9.5）：word → TF，整数域归一化
                 # （÷3 rem=2 进位 round-half-up；无平票 ⇒ 与 half-even 等价）
-                F = tf.TF20 if op in (0xB4, 0xB6) else tf.TF45
+                F = tf.TF20 if op in (0xB4, 0xB6) else tf.TF40
                 sv = s45(st.pop())
                 sgn = -1 if sv < 0 else 1
                 mag = abs(sv)
@@ -446,21 +446,21 @@ class Ref:
             elif op in (0xB5, 0xB7, 0xBA, 0xBC):
                 raise RuntimeError("convert_i32/i64_u：§九 无符号视图已删")
             elif op == 0xB8:                       # f32.demote_f64（9.6′）
-                # TF45→TF20 整数域重归一：e45 ≥ 122 → ±Inf（min-v=3^122 >
+                # TF40→TF20 整数域重归一：e45 ≥ 122 → ±Inf（min-v=3^122 >
                 # TF20max）；e45 ≤ −121 → ±0（v ≤ 3^−121 < 半最小正规）；
                 # 其余 e20 = e45，M20 = round(M45/3^20)（rem·2 ≥ P20 进位，
                 # 3^20 奇无平票）——q 进位到 3^14 → e20+1（3^14/3=3^13 精确），
                 # E20 ≥ 242 → ±Inf。
                 raw = st.pop()
-                s_, E_, M_ = tf.TF45.parts(raw)
+                s_, E_, M_ = tf.TF40.parts(raw)
                 F = tf.TF20
-                if E_ == tf.TF45.max_exp:
+                if E_ == tf.TF40.max_exp:
                     st.append(F.NAN if M_ else
                               (F.INF_NEG if s_ else F.INF_POS))
                 elif E_ == 0 and M_ == 0:
                     st.append(F.ZERO_NEG if s_ else F.ZERO_POS)
                 else:
-                    e45 = E_ - tf.TF45.bias
+                    e45 = E_ - tf.TF40.bias
                     p20 = 3 ** 20
                     sgn = -1 if s_ else 1
                     if e45 >= 122:
@@ -481,11 +481,11 @@ class Ref:
                             st.append((1 if s_ else 0) * F.P_SIGN +
                                       (e20 + F.bias) * F.P_MANT + q)
             elif op == 0xBD:                       # f64.promote_f32（9.6′）
-                # TF20→TF45 精确加宽：M45 = M20·3^20，E45 = E20 + 29403；
+                # TF20→TF40 精确加宽：M45 = M20·3^20，E45 = E20 + 29403；
                 # NaN/Inf/±0 → 宽档等价（NaN canon）。
                 raw = st.pop()
                 s_, E_, M_ = tf.TF20.parts(raw)
-                F45 = tf.TF45
+                F45 = tf.TF40
                 if E_ == tf.TF20.max_exp:
                     st.append(F45.NAN if M_ else
                               (F45.INF_NEG if s_ else F45.INF_POS))
@@ -497,7 +497,7 @@ class Ref:
                               M_ * 3 ** 20)
             elif 0x5B <= op <= 0x66:              # f32/f64 比较
                 b2 = st.pop(); a2 = st.pop()
-                F = tf.TF20 if op <= 0x60 else tf.TF45
+                F = tf.TF20 if op <= 0x60 else tf.TF40
                 base = 0x5B if op <= 0x60 else 0x61
                 k = op - base
                 opn = ("eq", "eq", "lt", "lt", "le", "le")[k]
@@ -524,17 +524,17 @@ class Ref:
                 raise RuntimeError("div_u/rem_u：§九 无符号视图已删")
             elif op in (0x8B, 0x8C, 0x99, 0x9A):   # abs / neg（TF raw 符号 trit）
                 v = st.pop()
-                F = tf.TF45 if op in (0x99, 0x9A) else tf.TF20
+                F = tf.TF40 if op in (0x99, 0x9A) else tf.TF20
                 ps = F.P_SIGN
                 st.append(v % ps if op in (0x8B, 0x99) else (v + ps if v < ps else v - ps))
             elif op in (0x98, 0xA6):               # copysign：幅 a、号 b
                 b = st.pop(); a = st.pop()
-                F = tf.TF45 if op == 0xA6 else tf.TF20
+                F = tf.TF40 if op == 0xA6 else tf.TF20
                 ps = F.P_SIGN
                 st.append((a % ps) + (b // ps) * ps)
             elif op in (0x96, 0x97, 0xA4, 0xA5):   # min / max（NaN 传染 + ±0 号合并）
                 b = st.pop(); a = st.pop()
-                F = tf.TF45 if op in (0xA4, 0xA5) else tf.TF20
+                F = tf.TF40 if op in (0xA4, 0xA5) else tf.TF20
                 is_min = op in (0x96, 0xA4)
                 na = _tf_is_nan(F, a); nb = _tf_is_nan(F, b)
                 if na or nb:
@@ -703,7 +703,7 @@ def float_suite():
         return w
 
     def near(v, tol=1e-4):
-        return lambda raw: abs(tf.TF45.decode(raw) - v) <= tol
+        return lambda raw: abs(tf.TF40.decode(raw) - v) <= tol
 
     def near32(v, tol=1e-2):
         return lambda raw: abs(tf.TF20.decode(raw) - v) <= tol
@@ -715,7 +715,7 @@ def float_suite():
     def is_nanf(fmt):
         return lambda raw: _tf_is_nan(fmt, raw)
 
-    F45, F20 = tf.TF45, tf.TF20
+    F45, F20 = tf.TF40, tf.TF20
     F64NAN, F32NAN = F64C(float("nan")), F32C(float("nan"))
 
     cases64 = [
@@ -897,7 +897,7 @@ def float_suite():
         ("wasm i32→f64 convert(-7)=-7.0", I32C(-7) + F64CONVERT, near(-7.0)),
         ("wasm i32→f64 convert(0)=+0", I32C(0) + F64CONVERT, is_raw(0)),
         ("wasm i32→f64 convert(1e18)≈", I32C(10 ** 18) + F64CONVERT,
-         lambda raw: abs(tf.TF45.decode(raw) - 1e18) <= 1e5),
+         lambda raw: abs(tf.TF40.decode(raw) - 1e18) <= 1e5),
         ("wasm i32→f32 convert(5)=5.0", I32C(5) + F32CONVERT, near32(5.0)),
         ("wasm i32→f32 convert(-7)=-7.0", I32C(-7) + F32CONVERT, near32(-7.0)),
         ("wasm i32→f32 convert(123456789)≈", I32C(123456789) + F32CONVERT,

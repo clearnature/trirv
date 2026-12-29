@@ -19,7 +19,7 @@ U2 已放行同类型浮点四则；U3 放行：
 硬约束：emit_fcvt_v 按 ITAB funct 严格判向（5/8=f2i rd整数/rs1 freg；7=i2f rd freg/rs1整数），
 逆方向即拒；freg 虚拟号 >=64 仍不进整数 TPOOL。
 
-裁判：复用 U2 的 TF45 raw 精确编解码 helper（D3 精确有理数口径），
+裁判：复用 U2 的 TF40 raw 精确编解码 helper（D3 精确有理数口径），
 C cast = 向零截断；禁 struct.pack('<d')。
 
 --red：源码文本变异自证（删 FCVT 生产接入 / 用错 funct 方向 / 误放行比较 / 删帧槽覆盖）。
@@ -36,7 +36,7 @@ import _ccsrc  # noqa: F401
 R = _bootstrap._R
 sys.path.insert(0, os.path.join(R, "tests"))
 from _build_cache import build_host_cc  # noqa: E402
-import cc_float_arith as U2  # noqa: E402  复用 TF45 raw helper，裁判同源
+import cc_float_arith as U2  # noqa: E402  复用 TF40 raw helper，裁判同源
 
 CCSRC = os.path.join(R, "cc/cc.c")
 VM = os.path.join(R, "vm/bin/trirv_vm")

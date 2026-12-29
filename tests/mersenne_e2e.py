@@ -7,8 +7,8 @@
    肢序列经哨兵自定位导出，host 对 Python 无限精度 oracle 逐肢对拍。
 2. Lucas-Lehmer 双向：M_31（素，s29≡0）/ M_11（合，s9≠0）——原生单字
    DIV/REM mod（s² ≤ 4.6e18 < 3^45/2 单字安全）。
-3. 浮点精度：TF45 = 45 trit ≈ 71.3 bit ≈ 21.4 位十进制（double = 53 bit
-   ≈ 15.9 位）——实证 TF45 能分辨 double 不能分辨的增量；1/3 在 TF45
+3. 浮点精度：TF40 = 45 trit ≈ 71.3 bit ≈ 21.4 位十进制（double = 53 bit
+   ≈ 15.9 位）——实证 TF40 能分辨 double 不能分辨的增量；1/3 在 TF40
    精确表示（三进制原生优势，二进制 0.010101…循环不可精确）。"""
 import os
 import struct
@@ -117,29 +117,29 @@ if os.path.exists(CVM):
     check("CVM 同校验和", ex, chk & 0xFF)
 
 # ---- 浮点精度验证 ----
-# 1) TF45 原生除法给精确 1/3（FDIV 1/3 → mant=1.0, e=-1；三进制原生优势：
+# 1) TF40 原生除法给精确 1/3（FDIV 1/3 → mant=1.0, e=-1；三进制原生优势：
 #    1/3 = 0.1₃ 精确有限，二进制 0.010101…循环不可精确）
-F = tf.TF45
+F = tf.TF40
 raw13 = tf.f_div(F.encode(1.0), F.encode(3.0), F)
 s_, E_, M_ = F.parts(raw13)
-check("TF45 FDIV(1,3) 精确（e=-1, mant=1.0）", (E_ - F.bias, M_),
+check("TF40 FDIV(1,3) 精确（e=-1, mant=1.0）", (E_ - F.bias, M_),
       (-1, F.P_NORM))
-# 2) 分辨率对照 @3^60（步长：TF45 = 3^27 ≈ 7.6e12；double = 2^43 ≈ 8.8e12）
-#    可分辨区 delta = 6e12：TF45 半步 3.8e12 < 6e12 → f_add 分辨 ✓；
+# 2) 分辨率对照 @3^60（步长：TF40 = 3^27 ≈ 7.6e12；double = 2^43 ≈ 8.8e12）
+#    可分辨区 delta = 6e12：TF40 半步 3.8e12 < 6e12 → f_add 分辨 ✓；
 #    boundary 区 delta = 4e12：精确舍入应向上（4e12 > 半步 3.8e12）。
 #    2026-12-03：f_add 小指数差已改整数对阶，旧 double 吞掉 4e12 的
 #    已知边界已修复（M5 精度升级落地），此处钉住修复后的行为。
 v60 = 3.0 ** 60
 w60 = F.encode(v60)
 w6 = tf.f_add(w60, F.encode(6.0e12), F)
-check("TF45 f_add 分辨 delta=6e12 @3^60", w6 != w60, True)
+check("TF40 f_add 分辨 delta=6e12 @3^60", w6 != w60, True)
 w4 = tf.f_add(w60, F.encode(4.0e12), F)
 check("f_add 对阶边界 4e12 已整数分辨", w4 != w60, True)
 d60 = struct.unpack("<d", struct.pack("<d", v60))[0]
 dsum = struct.unpack("<d", struct.pack("<d", v60 + 4.0e12))[0]
 check("double 同 delta 亦不可分辨（对照）", dsum == d60, True)
-# 3) TF45 尾数 34 trit ≈ 53.9 bit > double 53 bit
-check("TF45 尾数精度位当量 > double",
+# 3) TF40 尾数 34 trit ≈ 53.9 bit > double 53 bit
+check("TF40 尾数精度位当量 > double",
       round(34 * 1.584962500721156, 1), 53.9)
 
 for p in (trv,):

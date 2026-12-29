@@ -3,7 +3,7 @@
 
 ## 它锁什么
 
-B3-1/B3-2/B3-3a 分别落地了 F 算术/F 访存发射原语与 TF45 编码地基。
+B3-1/B3-2/B3-3a 分别落地了 F 算术/F 访存发射原语与 TF40 编码地基。
 本笔锁住"值域设施"这一真缺口（ADR-56 :113 的 freg 分配 + 值搬运）：
 
 1. **混合编号空间**：整数寄存器物理号 0..31（REGTAB/TPOOL 零改动），
@@ -245,8 +245,8 @@ def main():
     # B4-a 契约演进：fval_selftest 43→55（+12 = C 组 3 例×2 断言发射/编码 + 6 逆例），
     # 每例固化值由 check_expected 的 C 组独立 isa.encode 复算，非改数字过锁。
     probe(ccbin, "TRV_FVAL_SELFTEST", "FVAL_SELFTEST 55/55", "5 白盒自检 55/55 rc=0")
-    probe(ccbin, "TRV_TF45ENC_SELFTEST", "TF45ENC_SELFTEST 22/22",
-          "5 B3-3a TF45 编码自检 22/22 不回归")
+    probe(ccbin, "TRV_TF40ENC_SELFTEST", "TF40ENC_SELFTEST 22/22",
+          "5 B3-3a TF40 编码自检 22/22 不回归")
     probe(ccbin, "TRV_FMEM_SELFTEST", "FMEM_SELFTEST 26/26",
           "5 B3-2 F 访存自检 26/26 不回归")
     probe(ccbin, "TRV_FCODE_SELFTEST", "FCODE_SELFTEST 18/18",

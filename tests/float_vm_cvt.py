@@ -7,7 +7,7 @@
   2) tf_add 单侧为零时按 mant=1.0 重编码：4.394+0.0 → 3^exp3 = 3.0，
      导致 guest logl 级数从 sum=0 起步全错、常量编码 e-underflow。
 
-另外新增 TF45 乘法/加法整数精确舍入回归（2.0*8.0 cast、100+0.5）。
+另外新增 TF40 乘法/加法整数精确舍入回归（2.0*8.0 cast、100+0.5）。
 测试程序用 host tri-tcc 的 binary-int profile + guest libm 编译，C VM 执行；
 退出码即断言编号（7=全过）。
 """

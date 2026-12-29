@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """浮点字面量内核 cc/declit.c 的白盒单元测试（B4.5-0′，DEF-FPARSE-01）。
 
-被测：cc/declit.c——编译器字面量与 guest strtod 共用的那一份「十进制文本 → TF45 raw」精确内核
+被测：cc/declit.c——编译器字面量与 guest strtod 共用的那一份「十进制文本 → TF40 raw」精确内核
 （host/guest 同构，docs/hard-gates.md G-FLOAT-PARSE 第 7 条）。探针：
 tests/corpus/declit_whitebox.c（单 TU，自己 #include 被测内核；stdin 命令、stdout 十进制）。
 

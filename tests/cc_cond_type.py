@@ -4,7 +4,7 @@
 C23 6.5.15：条件表达式的结果类型由两臂做常用算术转换（或同为兼容指针类型）。
 trirv_cc 的 expr_type_calc 没有 N_IF 分支，三目恒报 int：双浮点臂
 `_Generic(c ? x : y, double:1, int:2)` 读到 2；运行期 `double g = c ? a : b;`
-的初始化路径把 TF45 raw 当整数做 f2i，值被改坏（`if` 条件与直接打印不走该转换，故不暴露）。
+的初始化路径把 TF40 raw 当整数做 f2i，值被改坏（`if` 条件与直接打印不走该转换，故不暴露）。
 
 段：
   G  _Generic 关联类型：双浮点 / 混合整浮 / long long / unsigned / 指针 / char 提升

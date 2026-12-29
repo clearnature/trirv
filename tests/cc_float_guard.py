@@ -2,9 +2,9 @@
 """门禁：trirv_cc 目标语言侧的临时浮点拦截（TRV-TEMP-FLOAT-GUARD，语义层）。
 
 ADR-45 配套。2026-12-06 用户拍板（取代同日步骤 3 初版「解析期见浮点类型名就拒」）：trirv_cc 还没有
-浮点后端——TF45（VM 硬件 F 扩展）排在里程碑 M3 之后接入。在此之前：
+浮点后端——TF40（VM 硬件 F 扩展）排在里程碑 M3 之后接入。在此之前：
 
-  放行——同类型 9-tryte 载体搬运与声明：float / double / long double 在本目标同一表示（TF45，9 tryte），
+  放行——同类型 9-tryte 载体搬运与声明：float / double / long double 在本目标同一表示（TF40，9 tryte），
         仅做参数传递、返回值转发、va_arg 提取、同类型赋值时是原样拷贝，不存在语义失真；一刀切封杀会
         让 guest libc 的浮点接口单元（ecvt/fcvt/gcvt 的 `double value` 形参）与跨单元 .trvo 互操作断掉。
   拒绝——浮点字面量（词法层）；浮点算术、一元负号、关系/相等比较；整数↔浮点数值转换（显式强转与隐式，
@@ -13,7 +13,7 @@ ADR-45 配套。2026-12-06 用户拍板（取代同日步骤 3 初版「解析�
   `_Complex`——W4.1d A1 显式拒绝（不再有 P5 复数豁免；`_Complex` 在解析期非零退出、诊断含
   `UNSUPPORTED: _Complex`、不产物）。原 P5 放行正例全部转成 NEG_CX 拒绝用例。
 
-这是**目标语言的临时缺口**，不是能力口径；TF45 落地后 grep 标记一次性拆除（本套件随之删除）。
+这是**目标语言的临时缺口**，不是能力口径；TF40 落地后 grep 标记一次性拆除（本套件随之删除）。
 
 五段：
   A 正例：整型程序不受影响；载体搬运与声明（位型逐 trit 自检：原样进、原样出）；guest libc 浮点接口
@@ -270,11 +270,11 @@ int main(void){ long double _Complex c = addc(a, b); if (__real__ c != 11 || __i
      " if (__real__ *p != 1 || __imag__ *p != 2) return 1; return 4; }", 4),
 ]
 
-# guest libc 浮点接口单元：`double value` 形参 = TF45 raw 载体，必须原生编出 .trvo（不走载体副本）
+# guest libc 浮点接口单元：`double value` 形参 = TF40 raw 载体，必须原生编出 .trvo（不走载体副本）
 LIBC_UNITS = ["ecvt.c", "fcvt.c", "gcvt.c", "ecvt_mono.c"]
 
 LITS = ["1.5", ".5", "1e5", "1.0", "0x1p3", "1f", "1.5e-3L", "1.", "1.f", "2F", ".5e3"]
-# U1-1 契约演进：十进制浮点字面量已解封（三进制原生解析→TF45 raw），本用例 `int x = <lit>`
+# U1-1 契约演进：十进制浮点字面量已解封（三进制原生解析→TF40 raw），本用例 `int x = <lit>`
 # 的拦截点从「词法字面量拒绝」移到「语义整浮转换拒绝」（转换属 U3，本笔不解）——诊断文本改为
 # `floating-point conversion 'double -> int'`。hex 浮点（0x1p3）仍由词法拒绝，保留原 needle。
 # 位型逐位对拍由 cc_float_parse.py 的端到端 VM 探针覆盖，此处只钉死"仍被响亮拒绝"。
@@ -341,7 +341,7 @@ NEG_SEM = [
 # FADD/FSUB ±1.0 借 freg，四类存储统一走 float_incdec）已真实实现，8 条负例据实证转出；
 # 端到端逐值对拍（负值/负字面量/异指数/-0.0 符号/前后置序列/副作用只一次/整型左值×浮点右值 90 例）
 # 由 tests/cc_fcompound.py 承担，非改数字过锁。% 与 %= 对浮点是 C 约束违规，永久拒。
-# B4-c 契约演进：一元负 `-a` / `i=-a` 已由 emit_fneg_raw（TF45 符号 trit 翻转
+# B4-c 契约演进：一元负 `-a` / `i=-a` 已由 emit_fneg_raw（TF40 符号 trit 翻转
 # raw±P_SIGN，禁整数 -raw）真实实现，负例转出；端到端逐值对拍（-3.9/取负链/
 # -0.0 真值/双重负 16 例）由 tests/cc_fneg.py 承担，非改数字过锁。
 # 一元 ~ 对浮点是 C 约束违规，仍拒。

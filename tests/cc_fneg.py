@@ -2,13 +2,13 @@
 """B4-c 契约锁：一元负 `-a`（含 -0.0 / 字面量 -3.9）+ 裸真值 FEQ 升级。
 
 前置 docs/B4-FCMP-PREFLIGHT.md §2.3/§2.4 + ADR-56 B4-b 段。开工验真：
-  - TF45 raw = s*3^44 + rest（rest < 3^44），s∈{0,1}；精确取负是翻转符号 trit：
+  - TF40 raw = s*3^44 + rest（rest < 3^44），s∈{0,1}；精确取负是翻转符号 trit：
     raw < P_SIGN 时 +P_SIGN，否则 -P_SIGN。绝不能用整数 SUB(0,raw) 或 -raw。
   - -0.0 唯一 raw = P_SIGN = 984770902183611232881；B4-b 的 SLTU(raw!=0)
     会把 -0.0 误判为真，本笔升级为 FEQ(a,+0.0)+取反，并恢复搬运槽判据。
   - FEQ 双 FLW 版曾越 imm13；B4-c 通过 node_truth_ok/fsem_truth/gen_float_branch
     无语义收缩回收余量，emit_ftruth 的 +0.0 改由 FCVT.F(ZERO) 直接产生（少一条 FLW）。
-裁判：printf("%d\\n", expr) 捕获 VM stdout；oracle 用 trirv_float 精确 TF45，
+裁判：printf("%d\\n", expr) 捕获 VM stdout；oracle 用 trirv_float 精确 TF40，
 负字面量在本笔已开放，正值仍用减法构造以交叉验证。--red 变异真红。
 """
 import os
@@ -34,7 +34,7 @@ int close(int fd);
 int brk(void *addr);
 int write(int fd, char *buf, int n);
 """
-F = tf.TF45
+F = tf.TF40
 P_SIGN = F.P_SIGN
 
 PASS = FAIL = 0
@@ -77,7 +77,7 @@ def fn_block(text, signature):
 
 
 def toggle_sign(raw):
-    """验真口径：翻转 TF45 符号 trit，不是整数取负。"""
+    """验真口径：翻转 TF40 符号 trit，不是整数取负。"""
     return raw + P_SIGN if raw < P_SIGN else raw - P_SIGN
 
 
@@ -100,7 +100,7 @@ def audit_preflight():
 def audit_text(text):
     neg = fn_block(text, "static int emit_fneg_raw(")
     emit("S1 emit_fneg_raw 定义（P_SIGN 常量 + BGEU/ADD/SUB 翻转符号 trit）",
-         bool(neg) and ("load_imm128" in neg or "TF45_PSIGN" in neg)
+         bool(neg) and ("load_imm128" in neg or "TF40_PSIGN" in neg)
          and 'emit_branch("BGEU"' in neg and 'emit_rr("ADD"' in neg
          and 'emit_rr("SUB"' in neg, "neg=%d" % len(neg))
     fs = fn_block(text, "static int fsem(")

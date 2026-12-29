@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Host TF45 精确编码回归：binary64 -> raw 对 trirv_float oracle。
+"""Host TF40 精确编码回归：binary64 -> raw 对 trirv_float oracle。
 
 逐字面量单独编译（避免 rodata 其他数据干扰），读取 TRV1 首段前 9 tryte，
-与 float/float.py 的 TF45.encode 比较。覆盖 2.5/100.5/1e300 等
+与 float/float.py 的 TF40.encode 比较。覆盖 2.5/100.5/1e300 等
 边界 + 固定 seed 的 32 个随机 binary64。
 """
 import os
@@ -20,7 +20,7 @@ OUT = os.path.join(ROOT, "tmp", "host_tf45")
 FIXED = [2.5, 100.0, 100.5, 1e8, 1e300, -1e-300, -0.0, 1e-300]
 
 
-def raw9(path):
+def raw9(path):   # noqa: 名称保留（历史）；现读 8 tryte = 40-trit word（ADR-01 v2）
     d = open(path, "rb").read()
     n = struct.unpack_from("<I", d, 8)[0]
     off = 16 + 4 * n
@@ -29,9 +29,9 @@ def raw9(path):
         return None
     addr, ln = struct.unpack_from("<II", d, off)
     b = d[off + 8:off + 8 + ln]
-    if len(b) < 9:
+    if len(b) < 8:
         return None
-    return sum(b[k] * 243 ** k for k in range(9))
+    return sum(b[k] * 243 ** k for k in range(8))   # ADR-01 v2：word = 8 tryte
 
 
 def main():
@@ -58,11 +58,11 @@ def main():
             bad += 1
             continue
         got = raw9(trv)
-        want = tf.TF45.encode(x)
+        want = tf.TF40.encode(x)
         if got != want:
             print("FAIL %r: got=%s want=%s" % (x, got and hex(got), hex(want)))
             bad += 1
-    print("host TF45 exact: %d cases / %d bad" % (len(vals), bad))
+    print("host TF40 exact: %d cases / %d bad" % (len(vals), bad))
     return 1 if bad else 0
 
 

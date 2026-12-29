@@ -794,7 +794,7 @@
  {
   "name": "static_assert_c11",
   "cat": "C11",
-  "code": "struct S { int a; char b; }; _Static_assert(sizeof(int) == 9, \"int is 9 tryte\"); int main(void){ return 0; }",
+  "code": "struct S { int a; char b; }; _Static_assert(sizeof(int) == 8, \"int is 8 tryte\"); int main(void){ return 0; }",
   "cls": "ok",
   "cc": true,
   "tcc": true

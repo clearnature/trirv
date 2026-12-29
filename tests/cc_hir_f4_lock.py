@@ -5,7 +5,7 @@
   T6 H_LOAD / H_S_STORE 的地址须为指针、取值类型与指针基类型相容、宽度有效；
   T7 H_CALL 签名已知（fty 非空）时实参个数与类型匹配、变参额外实参须已做默认提升；
   T8 H_CALL 返回聚合体且 sret_buf 非空时须为 H_FRAME 且槽类型等于返回类型（装载器在 verify 后填缓冲，空值放行）；
-  T12 H_CONST 的值须落在 ty 的值域内；浮点常量须为合法 TF45 raw（非负且 < 3^45）。
+  T12 H_CONST 的值须落在 ty 的值域内；浮点常量须为合法 TF40 raw（非负且 < 3^45）。
 """
 import os
 import subprocess

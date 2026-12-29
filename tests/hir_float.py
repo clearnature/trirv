@@ -2,7 +2,7 @@
 """W2.2-S18 FLOAT 双轨锁（28 个目标函数，2026-12-23；W4.1d A1 后 6 个 _Complex 排除钉随矩阵清理移除）。
 
 RFC-M4-05 受理（条件绑定）后的 S18 红锁：把 C 前端 IR 路径的浮点数据面钉在现行
-Typed-HIR 既有节点上（H_CONST 的 TF45 raw / H_FBIN / H_FUN / H_FCMP / H_CONV，0 新节点）。
+Typed-HIR 既有节点上（H_CONST 的 TF40 raw / H_FBIN / H_FUN / H_FCMP / H_CONV，0 新节点）。
 
 目标面（实测 B0 2401 函数 / 回退 119 中的 FLOAT 34 − 6 _Complex = 28）：
   · tests/matrix/float.c 12：half / mix_args（double 返回 gate）+ 10 个 MATRIX_SHAPES 函数

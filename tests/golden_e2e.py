@@ -152,9 +152,9 @@ c = run_py(prog)
 check("FENCE+WFI·NOP 前后不变（exit=a0=5）", (c.exit_code, c.regs[10], c.regs[5]), (5, 5, 42))
 check("FENCE+WFI CVM", run_cvm(prog), 5)
 
-# ================ §6 FCVT.F（整数→TF45 freg，黄金=独立编码器）================
-# x5=7 → FCVT.F f3,x5 → freg[3] = TF45.encode(7.0)；再 FCVT.W x10,f3 回整数=7
-golden7 = tf.TF45.encode(7.0)
+# ================ §6 FCVT.F（整数→TF40 freg，黄金=独立编码器）================
+# x5=7 → FCVT.F f3,x5 → freg[3] = TF40.encode(7.0)；再 FCVT.W x10,f3 回整数=7
+golden7 = tf.TF40.encode(7.0)
 prog = [E("ADDI", rd=5, rs1=0, imm=7), E("FCVT.F", rd=3, rs1=5),
         E("FCVT.W", rd=10, rs1=3), E("ADDI", rd=17, rs1=0, imm=93), EC]
 c = run_py(prog)
@@ -167,7 +167,7 @@ g10 = tf.TF20.encode(1.0)
 g15 = tf.TF20.encode(1.5)
 prog = [E("ADDI", rd=5, rs1=0, imm=10),
         E("FCVT.F.S", rd=1, rs1=5)] if False else None
-# TF20 装载：用 FLW 从内存？简化——用 FCVT.F 产 TF45 再…TF20 需 FLW.S 内存路。
+# TF20 装载：用 FLW 从内存？简化——用 FCVT.F 产 TF40 再…TF20 需 FLW.S 内存路。
 # 直接构造：FLW.S 需要内存镜像。改用 VM freg 初始为 0 的路径不可行——
 # 用 mem_init 装入 TF20 raw，FLW.S 读入：
 raw10 = [ (g10 // 243**i) % 243 for i in range(9) ]

@@ -355,7 +355,7 @@ def main():
     #   ① 算术三个操作数全是 freg，写成整数名必须拒（否则编出别的寄存器组）
     #   ② FSQRT 只有两个操作数，rs2 必须写 0（多写一个不许静默吞）
     #   ③ 比较的 rd 是**整数**（0/1 结果），fs1/fs2 才是 freg；反过来必须拒
-    #   ④ 档位编在 funct2（基名=1/TF45，.S=0/TF20），错了 VM 按错格式解释同一串 trit
+    #   ④ 档位编在 funct2（基名=1/TF40，.S=0/TF20），错了 VM 按错格式解释同一串 trit
     F_CASES = [  # (助记符, (op, funct, funct2), rd, rs1, rs2)
         ("FADD",    (19, 0, 1), 1, 2, 3), ("FSUB",    (19, 1, 1), 4, 5, 6),
         ("FMUL",    (19, 2, 1), 7, 8, 9), ("FDIV",    (19, 3, 1), 10, 11, 12),
@@ -511,9 +511,9 @@ def main():
           whitelist_line[:1])
 
     # ---------- K. 运行时端到端：这 23 条在 VM 上真跑一遍（不只解码对） ----------
-    # 覆盖 TF45 档 + 访存 + 转换 + 比较：FCVT.F 整数→freg、FADD/FSUB/FMUL/FDIV/FSQRT、
+    # 覆盖 TF40 档 + 访存 + 转换 + 比较：FCVT.F 整数→freg、FADD/FSUB/FMUL/FDIV/FSQRT、
     # FSW/FLW 经指针往返、FCVT.W/W.T 回整数、FEQ/FLT/FLE 结果参与求和。
-    # **不覆盖**：`.S`（TF20）档的执行——TF45 的 raw 喂给 TF20 算术是格式误读，
+    # **不覆盖**：`.S`（TF20）档的执行——TF40 的 raw 喂给 TF20 算术是格式误读，
     # 会得到无意义结果（可能拖慢/触发 NaN 路径）。TF20 的语义由 VM 自身 fuzz 覆盖，
     # 本组只保证「我们编出的 TF20 编码与 Python 汇编器逐字段一致」（I 组）。
     rtdo = os.path.join(_bootstrap.run_dir(), "f23_rt")

@@ -8,14 +8,14 @@
     分支还是 raw 整数比较。必须改成复用 B4-a 的 emit_fcmp_v 比较结果（0/1）
     再按极性分支。
   - **裸真值拦截**：if(a)/while(a)/!/&&/||/?:/for/do 仍 float_on truth 拒绝，
-    需放行。TF45 raw=0 唯一对应 +0.0，当前 -0.0 不可构造（一元负被 guard 拦），
+    需放行。TF40 raw=0 唯一对应 +0.0，当前 -0.0 不可构造（一元负被 guard 拦），
     bool(a) = (raw != 0) 与 (a != 0.0) 同值；emit_ftruth 用整数 SLTU 实现。
     FEQ(a,+0.0) 版本会令 arena_strdup→strlen 的 JAL 越过 imm13（实测
     799336/798384 > 797161），故升级与 -0.0 一并在 B4-c 做（需补搬运槽）。
 
 裁判口径：
   - printf("%d\\n", expr) 捕获 VM stdout，不用 return code。
-  - oracle 用 float.f_cmp（精确 TF45 语义），负值用减法构造避开 B4-c
+  - oracle 用 float.f_cmp（精确 TF40 语义），负值用减法构造避开 B4-c
     一元负；`-0.0` 字面量属 B4-c 不在本笔。
   - switch(浮点)/x[浮点] 是 C 约束违规（控制表达式/下标必须整型），保持拒绝，
     属永久豁免，不在本笔放行。
@@ -24,7 +24,7 @@
     S1 gen_brfalse 浮点 rel 是 legacy 路径，默认 IR 唯一路径下不执行（2026-12-24
     W5.2 A4b 登记，端到端不红不是漏检而是路径不可达，结构判据保留实现锚点）；
     S3 端到端不敏感（减法构造负值，一元负拒绝红在 cc_fneg --red）；
-  - **语义等价实证**：TF45 raw=0 唯一对应 +0.0，故整数 SLTU 对非零 raw 与
+  - **语义等价实证**：TF40 raw=0 唯一对应 +0.0，故整数 SLTU 对非零 raw 与
     `(a!=0.0)` 同值——裸真值分支/if(a)/while(a)/!/&&/||/?:/for/do 的
     emit_ftruth 删除后端到端不红是正确现象，只有 `-0.0`（属 B4-c）区分。
     这些变异靠结构判据转红命中（判据检查具体实现串，改掉即红），与 B4-a
@@ -57,7 +57,7 @@ int close(int fd);
 int brk(void *addr);
 int write(int fd, char *buf, int n);
 """
-F = tf.TF45
+F = tf.TF40
 
 PASS = FAIL = 0
 _EMIT_SINK = None
@@ -291,7 +291,7 @@ def mutation_selfcheck():
             status, val = compile_run_printf(exe, body, d, "red_%s_%d" % (safe[:8], idx))
             if not (status == "ok" and val == want):
                 e2e_red += 1
-        # S4/S5 裸真值变异后端到端不红是**语义等价**实证：TF45 raw=0 唯一
+        # S4/S5 裸真值变异后端到端不红是**语义等价**实证：TF40 raw=0 唯一
         # 对应 +0.0，整数 SLTU 对非零 raw 与 (a!=0.0) 同值；只有 -0.0
         # （属 B4-c 范围）才区分。这两笔靠结构判据转红即算命中，与 B4-a
         # 防御性判据同口径——判据检查具体实现串，变异改掉它必红。

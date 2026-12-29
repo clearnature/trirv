@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TF45 精确算术 fuzz：C VM tf_add/tf_sub/tf_mul vs Python oracle。
+"""TF40 精确算术 fuzz：C VM tf_add/tf_sub/tf_mul vs Python oracle。
 
 随机合法 raw（含 ±0/Inf/NaN、近指数与宽指数），3000 组；C harness
 直接 include float.h，不经过 TRV 指令层，专门锁定整数尾数
@@ -36,16 +36,16 @@ int main(void) {
             continue;
         __uint128_t a = ((__uint128_t)ah << 64) | al;
         __uint128_t b = ((__uint128_t)bh << 64) | bl;
-        pr(tf_add(&f, a, b, 0, TF45_MAX_EXP, P3)); printf(" ");
-        pr(tf_add(&f, a, b, 1, TF45_MAX_EXP, P3)); printf(" ");
-        pr(tf_mul(&f, a, b, TF45_MAX_EXP)); printf(" ");
-        pr(tf_divf(&f, a, b, TF45_MAX_EXP)); printf(" ");
-        pr(tf_sqrt(&f, a, TF45_MAX_EXP)); printf(" ");
-        pr(tf_sqrt(&f, b, TF45_MAX_EXP));
+        pr(tf_add(&f, a, b, 0, TF40_MAX_EXP, P3)); printf(" ");
+        pr(tf_add(&f, a, b, 1, TF40_MAX_EXP, P3)); printf(" ");
+        pr(tf_mul(&f, a, b, TF40_MAX_EXP)); printf(" ");
+        pr(tf_divf(&f, a, b, TF40_MAX_EXP)); printf(" ");
+        pr(tf_sqrt(&f, a, TF40_MAX_EXP)); printf(" ");
+        pr(tf_sqrt(&f, b, TF40_MAX_EXP));
         printf(" %d %d %d %d %d %d\n",
-               tf_cmp(&f,a,b,0,TF45_MAX_EXP), tf_cmp(&f,a,b,1,TF45_MAX_EXP),
-               tf_cmp(&f,a,b,2,TF45_MAX_EXP), tf_cmp(&f,b,a,0,TF45_MAX_EXP),
-               tf_cmp(&f,b,a,1,TF45_MAX_EXP), tf_cmp(&f,b,a,2,TF45_MAX_EXP));
+               tf_cmp(&f,a,b,0,TF40_MAX_EXP), tf_cmp(&f,a,b,1,TF40_MAX_EXP),
+               tf_cmp(&f,a,b,2,TF40_MAX_EXP), tf_cmp(&f,b,a,0,TF40_MAX_EXP),
+               tf_cmp(&f,b,a,1,TF40_MAX_EXP), tf_cmp(&f,b,a,2,TF40_MAX_EXP));
     }
     return 0;
 }
@@ -53,7 +53,7 @@ int main(void) {
 
 
 def rand_raw(rnd, special=False):
-    f = tf.TF45
+    f = tf.TF40
     if special:
         k = rnd.randrange(6)
         if k == 0:
@@ -95,7 +95,7 @@ def main():
         a = rand_raw(rnd, special=(i % 11 == 0))
         b = rand_raw(rnd, special=(i % 13 == 0))
         if i % 5 and a and b:
-            f = tf.TF45
+            f = tf.TF40
             sa, Ea, Ma = f.parts(a)
             sb, Eb, Mb = f.parts(b)
             if (Ea < f.max_exp and Eb < f.max_exp
@@ -114,7 +114,7 @@ def main():
         print("FAIL harness:", r.stderr[-300:])
         return 1
     lines = r.stdout.strip().splitlines()
-    f = tf.TF45
+    f = tf.TF40
     bad = 0
     for idx, ((a, b), line) in enumerate(zip(pairs, lines)):
         got = [int(x, 16) for x in line.split()]
@@ -128,7 +128,7 @@ def main():
             bad += 1
             if bad <= 5:
                 print(f"FAIL pair {idx}: raw {a} {b} got {got} want {want}")
-    print(f"TF45 exact arith fuzz: {len(pairs)} pairs / {bad} bad "
+    print(f"TF40 exact arith fuzz: {len(pairs)} pairs / {bad} bad "
           f"(add/sub/mul/div/sqrt×2/cmp×6)")
     return 0 if bad == 0 else 1
 

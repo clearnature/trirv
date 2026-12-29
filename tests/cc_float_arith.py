@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """B3-4/U2 对拍笔：同类型浮点基础算术发射（FADD/FSUB/FMUL/FDIV）。
 
-U1-1 已让浮点字面量以 TF45 raw 落整数栈槽；本笔把**同类型**浮点二元算术
+U1-1 已让浮点字面量以 TF40 raw 落整数栈槽；本笔把**同类型**浮点二元算术
 （`double + double` 等，无整浮转换、无比较/真值）接到 B3-1/2/3b 已验证的
 F 发射设施：eval_bin 按 expr_type 分派 → facq 取 freg 虚拟号(64..95) →
 FSW 存 raw / FLW 载入 freg → emit_farith_v 发 FADD/FSUB/FMUL/FDIV → 结果搬回
@@ -10,7 +10,7 @@ FSW 存 raw / FLW 载入 freg → emit_farith_v 发 FADD/FSUB/FMUL/FDIV → 结�
 硬约束：freg 虚拟号 >=64 绝不进整数 TPOOL；eval 返回寄存器号 >=64 时
 in_tpool 必须判否。比较/真值/一元负/整浮转换属 U3/U4，本笔仍须诚实拒绝。
 
-裁判：Fraction 精确有理数 oracle（TF45 精确算术），禁 struct.pack('<d')。
+裁判：Fraction 精确有理数 oracle（TF40 精确算术），禁 struct.pack('<d')。
 
 --red：源码文本变异自证（删浮点分派 / 删 freg 隔离 / 算术拦截恢复 / 删搬运）。
 """
@@ -106,10 +106,10 @@ def audit_text(src):
          bool(nbin) and "comparison" in nbin and "truth" in nbin)
 
 
-# TF45 raw 裁判：raw = sign*3^44 + E*3^34 + M，值 = ±M*3^(E-29557)。
+# TF40 raw 裁判：raw = sign*3^44 + E*3^34 + M，值 = ±M*3^(E-29557)。
 # 注意：不能拿「精确十进制结果再编码」当期望——1.5=3/2 在三进制是无限小数，
 # 字面量已舍入成 raw，F 算术是 raw 上的精确运算，与十进制精确结果再编码差 1 ulp。
-# 这正是 U1-2 登记的表示层差异；本笔裁判必须是 TF45 raw 精确算术（D3 口径）。
+# 这正是 U1-2 登记的表示层差异；本笔裁判必须是 TF40 raw 精确算术（D3 口径）。
 _P34 = 3 ** 34
 _P33 = 3 ** 33
 _P44 = 3 ** 44
@@ -184,7 +184,7 @@ def _tf45_eval(sa, sb, op):
     return raw + _P44 if num < 0 else raw
 
 
-# (字面量 a, 字面量 b, op, TF45 raw 精确算术期望)
+# (字面量 a, 字面量 b, op, TF40 raw 精确算术期望)
 ORACLE_SRC = [
     ("1.5", "2.25", "+", 492400738508363644129),
     ("1.5", "2.25", "-", 1477143845389142099394),
@@ -251,15 +251,15 @@ def main():
 
     audit_text(_ccsrc.read_unity(CCSRC))
 
-    # 固化期望自证：4 组均由独立精确有理数 → TF45 raw 算术复算得出（禁 struct.pack）
-    emit("2 期望表由独立 TF45 raw 精确算术复算确认（非十进制再编码）",
+    # 固化期望自证：4 组均由独立精确有理数 → TF40 raw 算术复算得出（禁 struct.pack）
+    emit("2 期望表由独立 TF40 raw 精确算术复算确认（非十进制再编码）",
          all(_tf45_eval(a, b, op) == want for a, b, op, want in ORACLE_SRC))
 
     cc = build_host_cc()
     d = tempfile.mkdtemp(prefix="u2_", dir=os.path.join(R, "tmp"))
     for label, expr, want in ORACLE:
         why = read_c_raw(cc, d, expr, want, re.sub(r"\W", "_", label))
-        emit("2 端到端 %s → TF45 raw 逐位一致" % label, why is None, why or "")
+        emit("2 端到端 %s → TF40 raw 逐位一致" % label, why is None, why or "")
 
     # 整数侧不回归：1+2*3 仍按整数语义 = 7
     s = os.path.join(d, "int.c")

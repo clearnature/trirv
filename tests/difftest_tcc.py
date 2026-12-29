@@ -8,7 +8,7 @@ C 语义期望值。
 控制流、递归、多实参（非交换序敏感）、位运算三值本征（2026-11-22 方言拍板）、移位（×3^k / ÷3^k 截断）。
 
 明确不在本套件（各自契约覆盖）：
-  - 浮点：trirv_cc 无 F 代码生成（P4 走整数编码 TF45）——tri-tcc 侧由
+  - 浮点：trirv_cc 无 F 代码生成（P4 走整数编码 TF40）——tri-tcc 侧由
     tri_tcc_e2e.py 浮点 13 例覆盖
   - struct 按值传参：tri-tcc 诚实报错（gap，见 batch 编译率对比）
   - 多 TU：trirv_cc 单 TU 设计——musl 组合由 tri_musl_e2e.py 覆盖

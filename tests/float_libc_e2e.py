@@ -10,7 +10,7 @@ float.encode 逐位一致（见 §0）。
 踩进字符串/初始化全局区——本套件按 ≤40 case 分块规避（记入立项书 §5.6）。
 
 语义要点（契约锁定，详见 TERNARY_FLOAT_PROPOSAL.md §5.6）：
-  - double 形参/返回值 = TF45 raw（45-trit 字，guest 视角就是 int）
+  - double 形参/返回值 = TF40 raw（45-trit 字，guest 视角就是 int）
   - strtod：任意长度十进制输入正确舍入——全部有效数字参与，没有位数上限（B4.5-0′ 起与编译器
     字面量共用内核 cc/declit.c；此前自述「≤20 位正确」，实测恰 20 位小 10 倍）；
     inf/infinity/nan 接受（不区分大小写）；十六进制浮点不接受
@@ -29,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 
 import _bootstrap  # noqa: F401（模块路径引导——统一 sys.path）
-import _tf45_dec as D               # 共享判据（十进制文本 → TF45 raw 的精确有理数舍入）
+import _tf45_dec as D               # 共享判据（十进制文本 → TF40 raw 的精确有理数舍入）
 import _trvio
 import float as tf
 import vm as vm
@@ -72,7 +72,7 @@ _P33 = 3 ** 33
 
 
 def exact_round(num, den):
-    """正确舍入 num/den → TF45 raw（半升，对齐 trirv_float）。转调共享判据 tests/_tf45_dec.py。
+    """正确舍入 num/den → TF40 raw（半升，对齐 trirv_float）。转调共享判据 tests/_tf45_dec.py。
     B4.5-0′ 前这里是一份转写：进位行写成 x += 1（与 libc 实现同错）。num/den > 0"""
     return D.exact_round(num, den)
 
@@ -223,7 +223,7 @@ def self_check():
             continue
         n += 1
         oraw = exact_round(*d.as_integer_ratio())
-        if oraw != tf.TF45.encode(d):
+        if oraw != tf.TF40.encode(d):
             bad += 1
     check("oracle 自校验 vs encode", bad, 0)
 
@@ -436,7 +436,7 @@ def suite_ecvt_fcvt_gcvt():
         e3 = random.randint(-200, 200)
         M = random.randint(3 ** 33, 3 ** 34 - 1)
         raws.append(M + (e3 + 29524) * 3 ** 34)
-    raws += [0, 3 ** 44, tf.TF45.INF_POS, tf.TF45.INF_NEG, tf.TF45.NAN,
+    raws += [0, 3 ** 44, tf.TF40.INF_POS, tf.TF40.INF_NEG, tf.TF40.NAN,
              3 ** 33 + 29524 * 3 ** 34,          # 1.0
              2 * 3 ** 33 + 29524 * 3 ** 34]      # 2.0
     N = len(raws)
@@ -452,7 +452,7 @@ def suite_ecvt_fcvt_gcvt():
 
     def suite_one(fn_name, decl_head, call_specs, check_fn):
         MT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "libc-musl", "musl")
-        # TRV-TEMP-FLOAT-GUARD：ecvt/fcvt/gcvt 的 musl 原型是 double 形参——在本目标上就是 TF45 raw 载体，
+        # TRV-TEMP-FLOAT-GUARD：ecvt/fcvt/gcvt 的 musl 原型是 double 形参——在本目标上就是 TF40 raw 载体，
         # 库体是纯整数代码（strtod.c 头注释）。2026-12-06 用户拍板：trirv_cc 的临时浮点拦截改在语义层
         # （只拒浮点算术 / 比较 / 真值 / 整浮转换），同类型载体搬运放行——库单元原生编译，不再经 long long
         # 载体副本。调用程序按真接口写：`double v;` 经指针别名写入 raw 位型再传参（与库内

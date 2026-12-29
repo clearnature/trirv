@@ -112,8 +112,8 @@ def main():
           "1 tryte（243 态，值域 `0..242`）" in sec)
     check("T2 文本含机器字度量「1 机器字（9 tryte = 45 trit）」",
           "1 机器字（9 tryte = 45 trit）" in sec)
-    check("T3 文本含 TF45 度量与「聚合体成员对齐 默认 9」",
-          "TF45（9 tryte）" in sec and "聚合体成员对齐" in sec and "默认 9" in sec)
+    check("T3 文本含 TF40 度量与「聚合体成员对齐 默认 9」",
+          "TF40（9 tryte）" in sec and "聚合体成员对齐" in sec and "默认 9" in sec)
     for name in ("short", "int", "long", "long long", "指针"):
         if name not in sec:
             check("T4 文本列出类型 %r" % name, False)

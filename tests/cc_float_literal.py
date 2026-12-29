@@ -12,7 +12,7 @@ U1-0 是解封链的第一笔"防御笔"：浮点字面量此时仍被词法层 
   落到下方通用数值路径（U2 才在该路径接 emit_farith_v 做真正的 F 算术发射）。
 
 理由：nm->numw 是 45-trit **位模式**，浮点常量若被当整数常量展开成加法链，
-等于把 TF45 raw 当整数做加法 —— 静默错编。判据必须在 mul_chain_cost 之前。
+等于把 TF40 raw 当整数做加法 —— 静默错编。判据必须在 mul_chain_cost 之前。
 
 ## 为什么是文本锁
 
@@ -154,7 +154,7 @@ def main():
     # B4-a 契约演进：fval_selftest 43→55（+12 = F 比较 C 组 3 例×2 断言 + 6 逆例），
     # 固化值由 cc_fval_domain.py 的 C 组 isa.encode 独立复算，非改数字过锁。
     probe(ccbin, "TRV_FVAL_SELFTEST", "FVAL_SELFTEST 55/55", "白盒 FVAL 55/55 不回归")
-    probe(ccbin, "TRV_TF45ENC_SELFTEST", "TF45ENC_SELFTEST 22/22", "白盒 TF45 22/22 不回归")
+    probe(ccbin, "TRV_TF40ENC_SELFTEST", "TF40ENC_SELFTEST 22/22", "白盒 TF40 22/22 不回归")
     probe(ccbin, "TRV_FMEM_SELFTEST", "FMEM_SELFTEST 26/26", "白盒 FMEM 26/26 不回归")
     probe(ccbin, "TRV_FCODE_SELFTEST", "FCODE_SELFTEST 18/18", "白盒 FCODE 18/18 不回归")
     probe(ccbin, "TRV_FREG_SELFTEST", "FREG_SELFTEST 40/40", "白盒 FREG 40/40 不回归")

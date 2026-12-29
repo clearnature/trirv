@@ -2,13 +2,13 @@
 """B3-4/U1-2 对拍笔：浮点字面量三列（trirv_cc / tri-tcc / VM）逐位对拍 + XFAIL/XPASS 归零复核。
 
 三列语义分工（按 docs/B3-4-D4-UNBLOCK-PLAN.md §7）：
-  * trirv_cc 列：三进制原生走位（U1-1），字面量 → TF45 raw 落整数栈槽，与 Fraction oracle 逐位一致；
+  * trirv_cc 列：三进制原生走位（U1-1），字面量 → TF40 raw 落整数栈槽，与 Fraction oracle 逐位一致；
   * tri-tcc 列：ADR-17 冻结口径，字面量走 host strtod → binary64 → tri_tf45_raw（真实 F 后端）；
   * VM 列：两列产物各自在 C VM 实跑，退出码/逐 tryte 载体一致。
 
 对拍分组：
   - 一致组（二进制精确值 1.5/.5/2.5/.75/1.0 + π）：三列逐位一致（tri-tcc 的 binary64 舍入
-    与 Fraction 精确舍入在 TF45 34-trit 尾数下同值）——硬断言三列全等。
+    与 Fraction 精确舍入在 TF40 34-trit 尾数下同值）——硬断言三列全等。
   - 差异组（十进制非精确值 0.1/1e-5）：tri-tcc = Fraction+1（最低 tryte +1，即 0x…2A1→0x…2A2），
     按 ADR-17 双列豁免登记为「表示层差异」，**不藏 XFAIL**；硬断言差异恰为 +1，任一列漂移即红。
 
@@ -27,7 +27,7 @@ import tempfile
 
 import _bootstrap  # noqa: F401（模块路径引导）
 import _ccsrc
-import _tf45_dec as D               # 共享判据（十进制文本 → TF45 raw 的精确有理数舍入）
+import _tf45_dec as D               # 共享判据（十进制文本 → TF40 raw 的精确有理数舍入）
 import cc_fparse_edge as L    # G-FLOAT-PARSE 同构锁：内核路径与剥注释工具复用
 
 R = _bootstrap._R
@@ -78,7 +78,7 @@ POW3 = [3 ** i for i in range(300)]
 
 
 def frac_oracle(s):
-    """十进制文本 → TF45 raw。转调共享判据 tests/_tf45_dec.py（半升，全部有效数字参与）。"""
+    """十进制文本 → TF40 raw。转调共享判据 tests/_tf45_dec.py（半升，全部有效数字参与）。"""
     return D.judge(s)
 
 
@@ -93,7 +93,7 @@ DIFF = ["0.1", "1e-5"]
 
 
 def read_raw(cc, tcc, d, lit, is_tcc):
-    """编译 `double x = lit` 并把 9 tryte 载体逐位读回，重构 TF45 raw。"""
+    """编译 `double x = lit` 并把 9 tryte 载体逐位读回，重构 TF40 raw。"""
     want = frac_oracle(lit)
     trytes = trytes_of(want)
     if is_tcc:

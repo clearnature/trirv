@@ -4,8 +4,8 @@
 C23 6.5.8 / 6.5.9 / 6.5.13 / 6.5.14：关系、相等、逻辑与、逻辑或的结果类型都是 int，
 与浮点操作数无关。trirv_cc 的 expr_type_calc 的 N_BIN 没有比较/逻辑分支，直接走
 type_usual_arith：`double a,b` 上的 `a==b` 被标成 double，于是
-  `int r=(a==b)` 把 0/1 结果再经 FCVT.W.T 当 TF45 raw 截断 → 0；
-  `(a==b)+7` 走混合算术把 7 转 TF45 再加 raw → 巨大错值。
+  `int r=(a==b)` 把 0/1 结果再经 FCVT.W.T 当 TF40 raw 截断 → 0；
+  `(a==b)+7` 走混合算术把 7 转 TF40 再加 raw → 巨大错值。
 if/while 条件与直接打印不走这条转换，所以此前看起来是对的。
 
 段：

@@ -163,7 +163,7 @@ int main(void) {
 }
 '''
 
-# double 用相等比较验证“传输”；不把 TF45 double→int 的数值舍入问题
+# double 用相等比较验证“传输”；不把 TF40 double→int 的数值舍入问题
 # 混进 ABI 断言（该问题已单独记录）。
 VARARG_DOUBLE = r'''
 #include <stdarg.h>

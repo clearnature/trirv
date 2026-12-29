@@ -22,7 +22,7 @@ from export_trv import export as _unused_export  # 仅确认模块存在；本�
 
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 仓库根（重组后上跳一层）
 CVM = os.environ.get("TRIRV_VM_BIN", os.path.join(R, "vm", "bin", "trirv_vm"))
-F = tf.TF45
+F = tf.TF40
 PASS = FAIL = 0
 
 

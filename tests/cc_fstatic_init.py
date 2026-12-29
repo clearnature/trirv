@@ -4,14 +4,14 @@
 缺陷（2026-12-13 实测，基线 4795732）：静态初值的编码器 init_encode 没有浮点概念——
   `double g=-3.0;` 得 0（一元负按整数取负 −raw 再编码）、`double g=3;` 得 0（整数当 raw 写）、
   `double g=1.0-4.0;` 得垃圾（raw 相减）、`double g=-1e-14131;` 丢负号、`int g=(int)3.9;`
-  得 492401016461391971905（TF45 raw 当整数）。运行期路径（gen_init_at，B4-0）是对的，
+  得 492401016461391971905（TF40 raw 当整数）。运行期路径（gen_init_at，B4-0）是对的，
   只有「文件作用域对象 + 函数内 static」这一条静态路径错。
 
 判据（期望值不取自任何被测实现）：
   浮点字面量      tests/_tf45_dec.py 的 judge()（精确有理数、半升）
-  整数 → TF45     exact_round(n, 1)：e ≤ 33 精确、否则除法取尾数且 2r ≥ den 进位
+  整数 → TF40     exact_round(n, 1)：e ≤ 33 精确、否则除法取尾数且 2r ≥ den 进位
                   ——与 float/float.h 的 tf_from_i128 同算法
-  TF45 → 整数     value_of(raw) 向零截断；Inf → 0（运行期 FCVT.W.T 的既定行为）；
+  TF40 → 整数     value_of(raw) 向零截断；Inf → 0（运行期 FCVT.W.T 的既定行为）；
                   有限值越出 45-trit 有符号范围 → 编译期必须响亮拒绝（C 未定义行为；
                   运行期给的是回绕值，编译期不复现垃圾）
   收窄            同整数静态初值的既有口径：char 模 243（读回零扩展，`(char)-3` 得 240）
@@ -53,10 +53,10 @@ VM = os.path.join(R, "vm/bin/trirv_vm")
 CC_SRC = os.environ.get("TRV_FSTATIC_CC_SRC") or os.path.join(R, "cc/cc.c")
 UNITS = (("libc", "cc/libc.c", None), ("musl", "cc/musl.c", None),
          ("rt", "cpp/c/port/port_rt.c", ["-I", "cpp/c/port"]))
-P33, P34, P35 = 3 ** 33, 3 ** 34, 3 ** 35
-HALF = (3 ** 45 - 1) // 2
+P33, P34, P35 = 3 ** 28, 3 ** 29, 3 ** 30   # TF40：尾数 29 trit，尺度哨兵随档位走
+HALF = (3 ** 40 - 1) // 2                    # TF40 字半域
 MARK_FOLD = "N-M4-1"          # 折叠不了的浮点常量表达式：诊断里的票据号
-MARK_RANGE = "超出 45-trit"    # 浮点常量转整数越界
+MARK_RANGE = "超出 40-trit"    # 浮点常量转整数越界（TF40，ADR-01 v2）
 _LIBS = None
 
 
@@ -79,12 +79,12 @@ def runtime_libs():
 
 # ---------------------------------------------------------------- 判据
 def J(lit):
-    """浮点字面量（源码形态，可带符号）→ TF45 raw。"""
+    """浮点字面量（源码形态，可带符号）→ TF40 raw。"""
     return D.judge(lit)
 
 
 def I(n):
-    """整数 → TF45 raw：与运行期 FCVT.F（tf_from_i128）同算法。"""
+    """整数 → TF40 raw：与运行期 FCVT.F（tf_from_i128）同算法。"""
     if n == 0:
         return 0
     raw = D.exact_round(abs(n), 1)
@@ -92,7 +92,7 @@ def I(n):
 
 
 def T(lit):
-    """浮点字面量的 TF45 值向零截断。Inf → 0；有限值越出 45-trit → None（编译期须拒绝）。"""
+    """浮点字面量的 TF40 值向零截断。Inf → 0；有限值越出 40-trit → None（编译期须拒绝）。"""
     v = D.value_of(J(lit))
     if v is None:
         return 0
@@ -159,7 +159,7 @@ A_CASES = [
     A("A11 double g=3", "double g=3;\n", [("g", 1)], [I(3)]),
     A("A12 double g=3+4", "double g=3+4;\n", [("g", 1)], [I(7)]),
     A("A13 double g=2147483647", "double g=2147483647;\n", [("g", 1)], [I(2147483647)]),
-    A("A14 double g=12345678901234567890", "double g=12345678901234567890;\n", [("g", 1)], [I(12345678901234567890)]),
+    A("A14 double g=1234567890123456789（TF40 域内大整数）", "double g=1234567890123456789;\n", [("g", 1)], [I(1234567890123456789)]),
     A("A15 double g=-2147483647-1", "double g=-2147483647-1;\n", [("g", 1)], [I(-2147483648)]),
     A("A16 double g=+3.0", "double g=+3.0;\n", [("g", 1)], [J("3.0")]),
     A("A17 double g=- -3.0", "double g=- -3.0;\n", [("g", 1)], [J("3.0")]),
@@ -178,7 +178,7 @@ A_CASES = [
     A("A29 double g=-1e14100（上溢 −Inf）", "double g=-1e14100;\n", [("g", 1)], [J("-1e14100")]),
     A("A30 double g=1e14100（上溢 +Inf）", "double g=1e14100;\n", [("g", 1)], [J("1e14100")]),
     A("A31 enum{E=5}; double g=-E", "enum{E=5}; double g=-E;\n", [("g", 1)], [I(-5)]),
-    A("A32 double g=sizeof(double)", "double g=sizeof(double);\n", [("g", 1)], [I(9)]),
+    A("A32 double g=sizeof(double)", "double g=sizeof(double);\n", [("g", 1)], [I(8)]),
     A("A33 double a[3]={-1.0,-2.0,-3.0}", "double a[3]={-1.0,-2.0,-3.0};\n", [("a", 3)], [J("-1.0"), J("-2.0"), J("-3.0")]),
     A("A34 double a[4]={-1.5,2.5}（余下补零）", "double a[4]={-1.5,2.5};\n", [("a", 4)], [J("-1.5"), J("2.5"), 0, 0]),
     A("A35 double a[4]={[2]=-2.5}", "double a[4]={[2]=-2.5};\n", [("a", 4)], [0, 0, J("-2.5"), 0]),
@@ -193,11 +193,11 @@ A_CASES = [
     A("A42 double g=-0.5", "double g=-0.5;\n", [("g", 1)], [J("-0.5")]),
     A("A43 double g=-0.1", "double g=-0.1;\n", [("g", 1)], [J("-0.1")]),
     A("A44 double g=0.1", "double g=0.1;\n", [("g", 1)], [J("0.1")]),
-    A("A45 double g=3^34+1（e=34，r=1 不进位）", "double g=%d;\n" % (P34 + 1), [("g", 1)], [I(P34 + 1)]),
-    A("A46 double g=-(3^34+2)（r=2，2r ≥ div 进位）", "double g=-%d;\n" % (P34 + 2), [("g", 1)], [I(-(P34 + 2))]),
-    A("A47 double g=2·3^35+14（div=9，r=5 进位）", "double g=%d;\n" % (2 * P35 + 14), [("g", 1)], [I(2 * P35 + 14)]),
-    A("A48 double g=2·3^35+13（div=9，r=4 不进位）", "double g=%d;\n" % (2 * P35 + 13), [("g", 1)], [I(2 * P35 + 13)]),
-    A("A49 double g=3^33（e=33 精确）", "double g=%d;\n" % P33, [("g", 1)], [I(P33)]),
+    A("A45 double g=3^29+1（e=29，r=1 不进位）", "double g=%d;\n" % (P34 + 1), [("g", 1)], [I(P34 + 1)]),
+    A("A46 double g=-(3^29+2)（r=2，2r ≥ div 进位）", "double g=-%d;\n" % (P34 + 2), [("g", 1)], [I(-(P34 + 2))]),
+    A("A47 double g=2·3^30+14（div=9，r=5 进位）", "double g=%d;\n" % (2 * P35 + 14), [("g", 1)], [I(2 * P35 + 14)]),
+    A("A48 double g=2·3^30+13（div=9，r=4 不进位）", "double g=%d;\n" % (2 * P35 + 13), [("g", 1)], [I(2 * P35 + 13)]),
+    A("A49 double g=3^28（e=28 精确）", "double g=%d;\n" % P33, [("g", 1)], [I(P33)]),
     A("A50 函数内 static double s=-3.5", "", [("s", 1)], [J("-3.5")], local="    static double s=-3.5;\n"),
     A("A51 函数内 static double t[2]={-1.0,-2.0}", "", [("t", 2)], [J("-1.0"), J("-2.0")],
       local="    static double t[2]={-1.0,-2.0};\n"),
@@ -205,14 +205,14 @@ A_CASES = [
 
 
 def section_a(cc, d, emit, only=None):
-    emit("A", "A00 判据自检：1e14100 / -1e14100 是 ±Inf，±1e-14131 是 ±0，3^34 / 3^35 的值对",
+    emit("A", "A00 判据自检：1e14100 / -1e14100 是 ±Inf，±1e-14131 是 ±0，3^29 / 3^30 的值对",
          J("1e14100") == D.INF_POS and J("-1e14100") == D.INF_NEG and J("1e-14131") == 0 and J("-1e-14131") == D.PSN
          and D.value_of(I(P34)) == P34 and D.value_of(I(2 * P35 + 13)) is not None,
          "1e14100 → %d（INF_POS %d）" % (J("1e14100"), D.INF_POS))
     for cid, pre, local, reads, want in A_CASES:
         if only and cid.split()[0] not in only:
             continue
-        body = "".join(READ % (obj, 9 * n) for obj, n in reads)          # 每字 9 tryte
+        body = "".join(READ % (obj, 8 * n) for obj, n in reads)          # 每字 8 tryte（TF40）
         st, lines, err = prog(cc, d, cid.split()[0], pre, local, body)
         emit("A", cid, st == "ok" and len(lines) == len(reads) and sum(lines, []) == want,
              err if st != "ok" else "得 %s" % " ".join("/".join(str(x) for x in ln) for ln in lines))
@@ -232,8 +232,8 @@ B_CASES = [
     B("B06 int g=(int)-0.9", "int g=(int)-0.9;\n", "g", T("-0.9")),
     B("B07 int g=(int)1e10", "int g=(int)1e10;\n", "g", T("1e10")),
     B("B08 int g=(int)-1e10", "int g=(int)-1e10;\n", "g", T("-1e10")),
-    B("B09 int g=(int)1e21（TF45 舍入后的值再截断）", "int g=(int)1e21;\n", "g", T("1e21")),
-    B("B10 int g=(int)-1e21", "int g=(int)-1e21;\n", "g", T("-1e21")),
+    B("B09 int g=(int)1e18（TF40 舍入后的值再截断）", "int g=(int)1e18;\n", "g", T("1e18")),
+    B("B10 int g=(int)-1e18", "int g=(int)-1e18;\n", "g", T("-1e18")),
     B("B11 long long v=(long long)-1234567890123456789.0",
       "long long v=(long long)-1234567890123456789.0;\n", "v", T("-1234567890123456789.0")),
     B("B12 int g=(int)(int)3.9", "int g=(int)(int)3.9;\n", "g", T("3.9")),
@@ -271,9 +271,9 @@ def section_b(cc, d, emit):
 
 
 # ---------------------------------------------------------------- C：静态 vs 运行期（逐位一致）
-C_INTS = [3, 7, 8, 1000000, 12345678901234567890, -7, 0, 1, P33, P33 + 1, P33 - 1,
-          P34 + 1, P34 + 2, 2 * P35 + 13, 2 * P35 + 14, 2 * P35 + 40, 3 ** 40 + 5, -12345678901234567890]
-C_LITS = ["3.9", "-3.9", "1e10", "-1e10", "1e21", "-1e21", "0.9", "-0.9", "123456.789",
+C_INTS = [3, 7, 8, 1000000, 1234567890123456789, -7, 0, 1, P33, P33 + 1, P33 - 1,
+          P34 + 1, P34 + 2, 2 * P35 + 13, 2 * P35 + 14, 2 * P35 + 40, 3 ** 39 + 5, -1234567890123456789]
+C_LITS = ["3.9", "-3.9", "1e10", "-1e10", "1e18", "-1e18", "0.9", "-0.9", "123456.789",
           "-123456.789", "-1234567890123456789.0", "3.0", "-0.5", "65.9"]
 
 
@@ -282,7 +282,7 @@ def section_c(cc, d, emit):
         cid = "C1 整数 %d → 浮点" % n
         pre = "double g=%d;\n" % n
         local = "    long long rn=%d; double ra=rn;\n" % n
-        st, lines, err = prog(cc, d, "C1", pre, local, READ % ("g", 9) + READ % ("ra", 9))
+        st, lines, err = prog(cc, d, "C1", pre, local, READ % ("g", 8) + READ % ("ra", 8))
         want = D.trytes_of(I(n))
         emit("C", cid, st == "ok" and lines == [want, want],
              err if st != "ok" else "静态 %s / 运行期 %s / 判据 %s" % tuple("/".join(map(str, x)) for x in (lines + [want])[:3]))
@@ -305,24 +305,24 @@ D_CASES = [
     ("D05 double g=(1.0<2.0)（浮点比较）", "double g=(1.0<2.0);\n", MARK_FOLD),
     ("D06 double g=3.0/1（碰巧算对的恒等式也不再放行）", "double g=3.0/1;\n", MARK_FOLD),
     ("D07 double g=6.0/2", "double g=6.0/2;\n", MARK_FOLD),
-    ("D08 int g=(int)1e22（越出 45-trit）", "int g=(int)1e22;\n", MARK_RANGE),
+    ("D08 int g=(int)1e22（越出 40-trit）", "int g=(int)1e22;\n", MARK_RANGE),
     ("D09 int g=(int)1e30", "int g=(int)1e30;\n", MARK_RANGE),
     ("D10 int g=(int)-1e22", "int g=(int)-1e22;\n", MARK_RANGE),
     ("D11 int g=3*(int)2.0（含浮点字面量的整数算术组合）", "int g=3*(int)2.0;\n", MARK_FOLD),
     ("D12 double g=(int)(1.0/0.0)", "double g=(int)(1.0/0.0);\n", MARK_FOLD),
     ("D13 constexpr double x=-3.0; double g=x;", "constexpr double x=-3.0; double g=x;\n", MARK_FOLD),
-    ("D14 double a[2]={1.0,3.0/1.5}（聚合体里的元素，诊断须报出数据偏移 9）", "double a[2]={1.0,3.0/1.5};\n", MARK_FOLD),
+    ("D14 double a[2]={1.0,3.0/1.5}（聚合体里的元素，诊断须报出数据偏移 8）", "double a[2]={1.0,3.0/1.5};\n", MARK_FOLD),
     ("D15 double g=-(1.0-4.0)", "double g=-(1.0-4.0);\n", MARK_FOLD),
     ("D16 struct S{double x;} s={1.0+2.0};", "struct S{double x;} s={1.0+2.0};\n", MARK_FOLD),
 ]
 
 
-D_EXTRA = {"D14": "数据偏移 9 tryte"}     # 诊断里还必须出现的文本（元素位置）
+D_EXTRA = {"D14": "数据偏移 8 tryte"}     # 诊断里还必须出现的文本（元素位置；TF40 double=8 tryte）
 
 
 def section_d(cc, d, emit, only=None):
     # M6 第三刀（2026-12-29）：原 A52-A55/P5 _Complex 静态初始化翻正——值验证
-    # （载体=两 TF45 字聚合体；静态/全局初值走 B4.5-a 同款逐常量数据通道）
+    # （载体=两 TF40 字聚合体；静态/全局初值走 B4.5-a 同款逐常量数据通道）
     cx_pos = [
         ("CX1 _Complex double g={1,2}",
          '_Complex double g={1,2};\nint main(void){ return (int)__real__ g*10+(int)__imag__ g-12; }', 0),
@@ -378,13 +378,13 @@ DISPATCH = "if(!cxinit&&((adt&&type_is_float_t(adt))||fnum_in(init))){"
 E_ANCHORS = [  # (名, 源码锚, 期望出现次数)
     ("E1 浮点常量求值器 s_fval 定义", "static int s_fval(Node*n,tri_wide*out,const char**why){", 1),
     ("E2 含浮点字面量的整数常量求值器 s_ival 定义", "static int s_ival(Node*n,Type*tgt,tri_wide*out,const char**why){", 1),
-    ("E3 整数 → TF45 编译期换算 tf_raw_from_int", "static tri_wide tf_raw_from_int(tri_wide a){", 1),
-    ("E4 TF45 → 整数编译期换算 tf_int_from_raw", "static tri_wide tf_int_from_raw(tri_wide raw,int*ok){", 1),
+    ("E3 整数 → TF40 编译期换算 tf_raw_from_int", "static tri_wide tf_raw_from_int(tri_wide a){", 1),
+    ("E4 TF40 → 整数编译期换算 tf_int_from_raw", "static tri_wide tf_int_from_raw(tri_wide raw,int*ok){", 1),
     ("E5 init_encode 按目标类型分派（浮点目标走 s_fval，否则 s_ival）",
      "(ff?s_fval(init,&fv,&why):s_ival(init,adt,&fv,&why))", 1),
     ("E6 分派判据：非 P5 复数载荷上下文才走浮点感知求值", DISPATCH, 1),
     ("E7 运行期换算算法被点名同源（两条换算各引一处运行期实现）", "同 tf_from_i128", 1),
-    ("E8 TF45 → 整数换算点名运行期实现", "同 tf_to_i128_trunc", 1),
+    ("E8 TF40 → 整数换算点名运行期实现", "同 tf_to_i128_trunc", 1),
 ]
 
 
@@ -432,7 +432,7 @@ PROBES = {   # 探针源：tag → (源码, 表达式)。原样下 p2 / p3 被�
     "p4": ("double a=1.0, b=7, c=-(3.0), f=16677181699666571;\nint d=(int)3.9;\n_Bool e=(_Bool)0.5;\n",
            "(int)a+(int)b+(int)c+d+(int)e+(f>0.0)+(1 ? 2.5 : 9.0 > 1.0)"),
 }
-FLIP = "*out=(*out<TF45_PSIGN)?*out+TF45_PSIGN:*out-TF45_PSIGN;"
+FLIP = "*out=(*out<TF40_PSIGN)?*out+TF40_PSIGN:*out-TF40_PSIGN;"
 MUTATIONS = [
     dict(tag="M1 一元负不翻符号 trit（退回整数取负）", probe="p1", s=("A01", "A04"), e=(),
          subs=[(FLIP, "*out=*out;")]),
@@ -443,7 +443,7 @@ MUTATIONS = [
     dict(tag="M4 浮点 → 整数不截断（raw 直接当整数）", probe="p1", s=("B01",), e=(),
          subs=[("*out=tf_int_from_raw(rv,&inr);", "*out=rv;")]),
     dict(tag="M5 _Bool ← 浮点退回「截断后非零」", probe="p1", s=("B17",), e=(),
-         subs=[("*out=!(rv==0||rv==TF45_PSIGN); return 1;", "*out=(tf_int_from_raw(rv,&inr)!=0); return 1;")]),
+         subs=[("*out=!(rv==0||rv==TF40_PSIGN); return 1;", "*out=(tf_int_from_raw(rv,&inr)!=0); return 1;")]),
     dict(tag="M6 越界不拒绝（照运行期的回绕值出数）", probe="p2", s=(), e=("D08", "D09", "D10"),
          subs=[("if(!inr){ *why=FSI_WHY_RANGE; return 0; }", "if(!inr){ inr=1; }")]),
     dict(tag="M7 折叠失败不诊断（静默写 0）", probe="p3", s=(), e=("D01", "D03", "D14", "D15"),
@@ -469,7 +469,7 @@ def run_ids(exe, d, ids):
         if cid[0] == "A":
             for c in A_CASES:
                 if c[0].split()[0] == cid.split()[0]:
-                    body = "".join(READ % (o, 9 * n) for o, n in c[3])
+                    body = "".join(READ % (o, 8 * n) for o, n in c[3])
                     st, lines, err = prog(exe, d, "m_" + cid, c[1], c[2], body)
                     emit("A", c[0], st == "ok" and lines == [c[4]], err)
         elif cid[0] == "B":
