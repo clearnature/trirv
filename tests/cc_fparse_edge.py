@@ -309,13 +309,13 @@ def audit(T):
     # S4 无 pow、无超大十进制幂整数
     libm = re.compile(r"\b(?:pow|exp|log|log10|log2|sqrt|floor|ceil|round|lround|llround|fabs|frexp|ldexp)\s*\(")
     bigpow = re.compile(r"\b1(?:0){10,}\b|\b9{11,}\b")      # ≥ 10^10 的「整十 / 整九」字面量
-    add("S4", "S4 十进制幂只以精确整数参与：无 pow / log / floor 一类库函数，无 ≥ 10^10 的十进制幂字面量；10^k 按 10^9、3^k 按 3^20 分块",
+    add("S4", "S4 十进制幂只以精确整数参与：无 pow / log / floor 一类库函数，无 ≥ 10^10 的十进制幂字面量；10^k / 3^k 按 TRV_DL_P10BLK / TRV_DL_P3BLK 分块（因子由 limb 位宽派生：host 10^9 / 3^20，guest 10^4 / 3^10）",
         not libm.search(kc) and "__builtin_" not in kc and not bigpow.search(kc)
-        and "while(k>=9){if(trv_dl_mul_small(a,1000000000ULL))return-1;k-=9;}" in kc
-        and "while(k>=20){if(trv_dl_mul_small(a,3486784401ULL))return-1;k-=20;}" in kc,
+        and "while(k>=TRV_DL_P10EXP){if(trv_dl_mul_small(a,TRV_DL_P10BLK))return-1;k-=TRV_DL_P10EXP;}" in kc
+        and "while(k>=TRV_DL_P3EXP){if(trv_dl_mul_small(a,TRV_DL_P3BLK))return-1;k-=TRV_DL_P3EXP;}" in kc,
         "库函数 %s、大幂字面量 %s、分块语句 %d/2" % (hit(libm, kc), hit(bigpow, kc),
-        int("while(k>=9){if(trv_dl_mul_small(a,1000000000ULL))return-1;k-=9;}" in kc)
-        + int("while(k>=20){if(trv_dl_mul_small(a,3486784401ULL))return-1;k-=20;}" in kc)))
+        int("while(k>=TRV_DL_P10EXP){if(trv_dl_mul_small(a,TRV_DL_P10BLK))return-1;k-=TRV_DL_P10EXP;}" in kc)
+        + int("while(k>=TRV_DL_P3EXP){if(trv_dl_mul_small(a,TRV_DL_P3BLK))return-1;k-=TRV_DL_P3EXP;}" in kc)))
 
     # S5 host/guest 同一份源码
     inc_cc, inc_lc = cc.count('#include "%s"' % INC_CC), lc.count('#include "%s"' % INC_LIBC)
@@ -371,10 +371,15 @@ def audit(T):
         m = re.search(r"#define\s+%s\s+(\d+)" % name, T.get("kernel") or "")
         return int(m.group(1)) if m else None
     consts = {"TRV_DL_TRV_BIAS": D.BIAS, "TRV_DL_TRV_MAXE": D.MAXE, "TRV_DL_P28": P33, "TRV_DL_P29": P34,
-              "TRV_DL_TIE_UP": 1, "TRV_DL_WIN": D.WIN, "TRV_DL_KMAX": D.KMAX}
+              "TRV_DL_TIE_UP": 1, "TRV_DL_KMAX": D.KMAX}
     got = dict((n, mac(n)) for n in consts)
-    add("S8", "S8b 内核常数与判据同值：偏置 29524、最大指数 59048、3^28 / 3^29（TF40）、平局即升、窗口 limb 数、进大数的位数上限",
-        all(got[n] == v for n, v in consts.items()), " ".join("%s=%s" % (n, g) for n, g in got.items() if g != consts[n]) or "")
+    wins = re.findall(r"#define\s+TRV_DL_WIN\s+(\d+)", T.get("kernel") or "")
+    # 双宽度（2026-12-29）：guest limb 2^16 → WIN=8、host 2^32 → WIN=4，窗口总宽恒 128 位
+    win_ok = sorted(set(wins)) == ["4", "8"] and len(wins) == 2
+    add("S8", "S8b 内核常数与判据同值：偏置 29524、最大指数 59048、3^28 / 3^29（TF40）、平局即升、窗口 limb 数（host 4 / guest 8，恒 128 位）、进大数的位数上限",
+        all(got[n] == v for n, v in consts.items()) and win_ok,
+        " ".join("%s=%s" % (n, g) for n, g in got.items() if g != consts[n])
+        + ("" if win_ok else " TRV_DL_WIN=%s" % wins))
     carry, tie = "if(q>=TRV_DL_P29){q=TRV_DL_P28;x--;}", "up=(up!=0)||(cf>0)||(cf==0&&TRV_DL_TIE_UP);"
     add("S8", "S8c 进位方向与舍入规则：尾数顶到 3^29 时 x--（指数升一档）；精确平局即升（与 float/float.py 的 2r ≥ den 同一条规则）",
         kc.count(carry) == 1 and kc.count(tie) == 1, "进位锚 %d 处、平局锚 %d 处" % (kc.count(carry), kc.count(tie)))
@@ -604,7 +609,10 @@ def e_specs(C):
          ["-3.9", "-0.5", "-2.5e-3", "-3.1415926535897932384626", "-1e300", "-1e-300", "-98765432109876543210.0"], []),
         ("E5", "20 位有效数字不回绕（第 20 位使值 ≥ 2^64）", "judge",
          ["12345678901234567890.0", "98765432109876543210.0", "18446744073709551616.0",
-          "99999999999999999999.0", "10000000000000000000.0"], [("2^64 本身与宿主等价", host("18446744073709551616.0"))]),
+          "99999999999999999999.0", "10000000000000000000.0"],
+         [("2^64 落在 TF40 半格内：TF40 值的相对误差 ≤ 3^−29/2 ≈ 7.3×10⁻¹⁵（TF40 尾数 29 trit 装不下 binary64 的 53 bit，宿主等价判据对 20 位整数不再适用）",
+           abs(D.value_of(D.judge("18446744073709551616.0")) - Fraction(2) ** 64) / Fraction(2) ** 64
+           <= Fraction(1, 2 * 3 ** 29))]),
         ("E6", "π 的 20 位有效数字", "judge", [PI[:21]], []),
         ("E7", "e 的 20 位有效数字", "judge", [EE[:21]], []),
         ("E8", "√2 的 20 位有效数字", "judge", [SQ2[:21]], []),
@@ -617,20 +625,20 @@ def e_specs(C):
         ("E13", "π 的 100 位有效数字", "judge", [PI[:101]], []),
         ("E14", "e 的 100 位有效数字", "judge", [EE[:101]], []),
         ("E15", "√2 的 100 位有效数字", "judge", [SQ2[:101]], []),
-        ("E16", "0.9999999999999999e0（1 − 10⁻¹⁶）与 1.0 是两个不同的 TF40 值", "judge",
-         ["0.9999999999999999e0", "1.0"],
-         [("判据里两值不同", D.judge("0.9999999999999999e0") != D.judge("1.0")),
-          ("再近一位（1 − 10⁻¹⁷）落在半格距 3^−34/2 以内，舍成 1.0", D.judge("0.99999999999999999e0") == D.judge("1.0"))]),
+        ("E16", "TF40 格距 3^−28 下，1 − 10⁻¹⁶ 舍成 1.0；1 − 10⁻¹³ 才是两个不同的 TF40 值", "judge",
+         ["0.9999999999999999e0", "1.0", "0.99999999999999e0"],
+          [("1 − 10⁻¹⁶ 落在半格距 3^−29/2 ≈ 7×10⁻¹⁵ 以内，舍成 1.0", D.judge("0.9999999999999999e0") == D.judge("1.0")),
+           ("1 − 10⁻¹³ 与 1.0 是两个不同的 TF40 值", D.judge("0.99999999999999e0") != D.judge("1.0"))]),
         ("E17", "进位：舍入顶到 3^34 时指数升一档（值不是 1/9）；精确平局半升", "judge",
          ["16677181699666568.6", "-16677181699666568.6", "50031545098999705.8", "6000000000000000.5",
           "98765432109876543210.0", "18446744073709551616.0", "5559060566555522.9", "5559060566555522.6",
           "16677181699666569.0",
           "16677181699666568.5", "12345678901234567.5", "5559060566555523.5", "16677181699666567.5", "0.5"],
-         [("3^34 − 0.4 舍入到 3^34 本身", D.judge("16677181699666568.6") == at(34)),
+          [("3^34 − 0.4 舍入到 3^34 本身（TF40 下方格距 3^6=729）", D.judge("16677181699666568.6") == at(34)),
           ("3^35 − 1.2 舍入到 3^35 本身", D.judge("50031545098999705.8") == at(35)),
           ("3^33 − 0.1 舍入到 3^33 本身", D.judge("5559060566555522.9") == at(33)),
-          ("3^33 − 0.4 不进位：3^33 下一档的格距是 1/3，舍到 3^33 − 1/3",
-           D.value_of(D.judge("5559060566555522.6")) == Fraction(3 * P33 - 1, 3)),
+          ("3^33 − 0.4 不进位：3^33 下一档的格距是 3^5=243，0.4 远小于半格，舍到 3^33 本身",
+           D.judge("5559060566555522.6") == at(33)),
           ("16677181699666569.0 恰为 3^34", D.judge("16677181699666569.0") == at(34)),
           ("平局 16677181699666568.5 升到 3^34", D.judge("16677181699666568.5") == at(34)),
           ("平局 12345678901234567.5 升到 .8", tie("12345678901234567.5", "12345678901234568.0")),

@@ -367,7 +367,7 @@ else:
 # TF40 raw 载体。同日初版曾在解析期拒绝独立的浮点类型，本段靠 long long 载体副本过桥；用户随后拍板改为
 # 「只拒浮点算术 / 比较 / 真值 / 整浮转换，同类型载体搬运放行」——库单元原生编成 TRVO。main 用与库内
 # `raw = *(int *)&value;` 相同的惯用法：raw 位型经指针别名写进 double 对象再传参。B4-e 起
-# `ecvt(492400275253316431169, …)` 的 int→double 隐式转换由语义层放行并发射 FCVT（不再拦截），
+# `ecvt(2026338581289368030, …)` 的 int→double 隐式转换由语义层放行并发射 FCVT（不再拦截），
 # 本段同时入检该形态可编译且留产物。本段被测的仍是 TRVO 跨单元链接、不是浮点语义。每次编译的 rc 都入检
 # ——编译失败不再静默跳过整段（此前 rc_u1 / rc_u2 / rc_d / rc_c 任一非零都只是少跑几条检查，汇总行里看不出来）。
 EC_CORE = os.path.join(ROOT, "libc-musl", "musl", "ec_core.c")
@@ -383,7 +383,7 @@ if os.path.exists(EC_CORE) and os.path.exists(ECVT):
         main_src = (
             "extern char *ecvt(double value, int n, int *decpt, int *sign);\n"
             "int main(){\n"
-            "  char buf[64]; int decpt; int sign; char *s; double v; int raw = 492400275253316431169;\n"
+            "  char buf[64]; int decpt; int sign; char *s; double v; int raw = 2026338581289368030;\n"
             "  *(int *)&v = raw;\n"
             "  s = ecvt(v, 4, &decpt, &sign);\n"
             "  return decpt;\n"

@@ -47,12 +47,12 @@ for (u, vv) in EDGES:
     blob += bytes([u, vv])
 blob += bytes(COL)
 
-# ---- 哈希见证（host 独立计算：三值 FNV mod 3^45）----
-MOD = 3 ** 45
+# ---- 哈希见证（host 独立计算：三值 FNV mod 3^40）----
+MOD = 3 ** 40
 def t3xor(a, b):
     out = 0
     pw = 1
-    for _ in range(45):
+    for _ in range(40):
         out += ((a % 3) + (b % 3)) % 3 * pw
         a //= 3
         b //= 3
@@ -64,7 +64,7 @@ h = 2166136261
 for byte in edge_bytes:
     h = t3xor(h, byte)
     h = (h * 16777619) % MOD
-claim_bytes = [(h // 243 ** k) % 243 for k in range(9)]
+claim_bytes = [(h // 243 ** k) % 243 for k in range(8)]   # 40-trit 字 = 8 tryte
 
 # ---- 编译 + 链接 ----
 trvo = tempfile.mktemp(suffix=".trvo")
@@ -96,19 +96,19 @@ for a in range(200, 40000):
         break
 check("哨兵定位 WBLOB", base is not None, True)
 v.mem[base:base + len(blob)] = blob
-# CLAIMH 哨兵定位（int 字 77777/88888/99999，9-tryte 步距）
+# CLAIMH 哨兵定位（int 字 77777/88888/99999，8-tryte 步距）
 def word(a):
     x = 0
-    for k in range(9):
+    for k in range(8):
         x += v.mem[a + k] * 243 ** k
     return x
 cb = None
 for a in range(200, 40000):
-    if word(a) == 77777 and word(a + 9) == 88888 and word(a + 18) == 99999:
-        cb = a + 27
+    if word(a) == 77777 and word(a + 8) == 88888 and word(a + 16) == 99999:
+        cb = a + 24
         break
 check("哨兵定位 CLAIMH", cb is not None, True)
-for k in range(9):
+for k in range(8):
     v.mem[cb + k] = claim_bytes[k]
 
 v.run(max_steps=3000000)
@@ -117,19 +117,19 @@ persist = all(v.mem[base + k] == blob[k] for k in range(len(blob)))
 check("poke 持久化（blob 注入存活）", int(persist), 1)
 
 # ---- 结果断言（RES[3..8] = r0 r0b r1 r2 r3 r4）----
-# RES 哨兵自定位（int 数组 = 9-tryte word 步距）
+# RES 哨兵自定位（int 数组 = 8-tryte word 步距）
 def word2(a):
     x = 0
-    for k in range(9):
+    for k in range(8):
         x += v.mem[a + k] * 243 ** k
     return x
 rbase = None
 for a in range(200, 40000):
-    if word2(a) == 91 and word2(a + 9) == 92 and word2(a + 18) == 93:
+    if word2(a) == 91 and word2(a + 8) == 92 and word2(a + 16) == 93:
         rbase = a
         break
 check("哨兵定位 RES", rbase is not None, True)
-res = [word2(rbase + (3 + i) * 9) for i in range(6)]
+res = [word2(rbase + (3 + i) * 8) for i in range(6)]
 check("W1 有效着色见证 → 0", res[0], 0)
 check("W1 篡改一色 → 1（独立拒绝）", res[1], 1)
 check("W2 LL M_31 素证书（claim=0）→ 0", res[2], 0)

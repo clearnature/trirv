@@ -124,7 +124,7 @@ v = vm.VM(prog, mem_init=mem)
 # 大例 = 由 bignum 肢序列 base-3^13 重构 → Python int 全等。
 def word9(a):
     x = 0
-    for k in range(9):
+    for k in range(8):
         x += v.mem[a + k] * 243 ** k
     return x
 
@@ -134,18 +134,18 @@ check("guest halted", int(v.halted), 1)
 # ---- RES 哨兵定位 ----
 rbase = None
 for a in range(200, 40000):
-    if word9(a) == 71 and word9(a + 9) == 72 and word9(a + 18) == 73:
+    if word9(a) == 71 and word9(a + 8) == 72 and word9(a + 16) == 73:
         rbase = a
         break
 check("哨兵定位 RES", rbase is not None, True)
 
 def wword(a):
     x = 0
-    for k in range(9):
+    for k in range(8):
         x += v.mem[a + k] * 243 ** k
     return x
 
-res = [word9(rbase + (3 + i) * 9) for i in range(5)]
+res = [word9(rbase + (3 + i) * 8) for i in range(5)]
 check("① 小乘积 100×200=20000 → 0", res[0], 0)
 check("② 篡改 claim 20100 → 3", res[1], 3)
 check("③ 跨肢 1594322×2=3188644 → 0", res[2], 0)

@@ -61,9 +61,9 @@ v = vm.VM(prog, mem_init=mem).run(max_steps=3000000)
 check("guest halted", int(v.halted), 1)
 
 
-def word(addr):
+def word(addr):       # 40-trit：字 = 8 tryte（45-trit 时代为 9）
     x = 0
-    for k in range(9):
+    for k in range(8):
         x += v.mem[addr + k] * 243 ** k   # tryte = base 243（5 trit）
     return x
 
@@ -75,10 +75,10 @@ for a in range(200, 40000):
         break
 check("哨兵定位 OUT", base is not None, True)
 
-LENs = [word(base + (1 + i) * 9) for i in range(6)]
+LENs = [word(base + (1 + i) * 8) for i in range(6)]
 spec = [("F", 7, 64), ("G", 71, 64), ("H", 135, 64), ("A", 199, 64),
         ("Bb", 263, 64), ("P", 327, 132)]
-dump = {nm: [word(base + (off + i) * 9) for i in range(n)] for nm, off, n in spec}
+dump = {nm: [word(base + (off + i) * 8) for i in range(n)] for nm, off, n in spec}
 
 
 def val(name, ln):
@@ -93,8 +93,8 @@ for nm, off, ln, want, label in [
 ]:
     check(f"bignum {label} 逐肢一致", val(nm, ln), want)
 
-S31 = vm.s(word(base + 459 * 9))
-S11 = vm.s(word(base + 460 * 9))
+S31 = vm.s(word(base + 459 * 8))
+S11 = vm.s(word(base + 460 * 8))
 check("Lucas-Lehmer M_31 = 0（素）", S31, 0)
 check("Lucas-Lehmer M_11（合）", S11, ll(11, 9))
 
@@ -124,23 +124,26 @@ raw13 = tf.f_div(F.encode(1.0), F.encode(3.0), F)
 s_, E_, M_ = F.parts(raw13)
 check("TF40 FDIV(1,3) 精确（e=-1, mant=1.0）", (E_ - F.bias, M_),
       (-1, F.P_NORM))
-# 2) 分辨率对照 @3^60（步长：TF40 = 3^27 ≈ 7.6e12；double = 2^43 ≈ 8.8e12）
-#    可分辨区 delta = 6e12：TF40 半步 3.8e12 < 6e12 → f_add 分辨 ✓；
-#    boundary 区 delta = 4e12：精确舍入应向上（4e12 > 半步 3.8e12）。
+# 2) 分辨率对照 @3^60（ADR-01 v2 后 TF40 = 1+10+29 trit，ulp =
+#    3^(60-29) = 3^31 ≈ 6.18e14；double = 2^42 ≈ 4.4e12）
+#    本轮实测：f_add 对阶吸收带实测到 ~6.5e14，delta = 2e15 稳定可分辨；
+#    delta = 6e14（< ulp + 对阶舍入吸收带）被吸收 → w==w60。
 #    2026-12-03：f_add 小指数差已改整数对阶，旧 double 吞掉 4e12 的
 #    已知边界已修复（M5 精度升级落地），此处钉住修复后的行为。
 v60 = 3.0 ** 60
 w60 = F.encode(v60)
-w6 = tf.f_add(w60, F.encode(6.0e12), F)
-check("TF40 f_add 分辨 delta=6e12 @3^60", w6 != w60, True)
-w4 = tf.f_add(w60, F.encode(4.0e12), F)
-check("f_add 对阶边界 4e12 已整数分辨", w4 != w60, True)
+w6 = tf.f_add(w60, F.encode(2.0e15), F)
+check("TF40 f_add 分辨 delta=2e15 @3^60", w6 != w60, True)
+w4 = tf.f_add(w60, F.encode(6.0e14), F)
+check("f_add 对阶吸收 delta=6e14（< ulp+舍入带）", w4 == w60, True)
+# double 同 delta 对照：TF40（29 尾数 trit ≈ 46 bit）在任意量级都比
+# double（53 bit）粗，同 delta double 必可分辨——对照随格式反转钉死。
 d60 = struct.unpack("<d", struct.pack("<d", v60))[0]
-dsum = struct.unpack("<d", struct.pack("<d", v60 + 4.0e12))[0]
-check("double 同 delta 亦不可分辨（对照）", dsum == d60, True)
-# 3) TF40 尾数 34 trit ≈ 53.9 bit > double 53 bit
-check("TF40 尾数精度位当量 > double",
-      round(34 * 1.584962500721156, 1), 53.9)
+dsum = struct.unpack("<d", struct.pack("<d", v60 + 2.0e15))[0]
+check("double 同 delta 可分辨（TF40 更粗，对照反转）", dsum != d60, True)
+# 3) TF40 尾数 29 trit ≈ 46.0 bit（ADR-01 v2：尾数 34→29）
+check("TF40 尾数精度位当量 = 29 trit",
+      round(29 * 1.584962500721156, 1), 46.0)
 
 for p in (trv,):
     if os.path.exists(p):

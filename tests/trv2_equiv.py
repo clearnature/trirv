@@ -55,7 +55,8 @@ PROGS = [
     # 编译器已修（逐字节拷入+NUL 补齐），期望回归 C 语义 65+66=131。
     ("字符串数组", "int main(){ char m[3]=\"AB\"; return m[0]+m[1]; }", 131),
     ("char 窄化", "int main(){ char c=300; return c; }", 57),
-    ("struct 偏移", "struct S{char c; int *p;}; struct S s; int main(){ return (int)((char*)&s.p-(char*)&s); }", 9),
+    # 40-trit：指针 = 8 tryte（char 后对齐步长 8，非 45-trit 时代的 9）
+    ("struct 偏移", "struct S{char c; int *p;}; struct S s; int main(){ return (int)((char*)&s.p-(char*)&s); }", 8),
     ("struct 按值", "struct P{int a; int b;}; struct P mk(int v){ struct P r; r.a=v; r.b=v*2; return r; } int main(){ struct P p=mk(5); return p.a+p.b; }", 15),
     ("fn-ptr 直调", "int inc(int x){ return x+1; } int main(){ int (*fp)(int)=inc; return (*fp)(9); }", 10),
     ("fn-ptr 裸括号", "int inc(int x){ return x+1; } int main(){ int (*fp)(int); fp=inc; return (fp)(41); }", 42),

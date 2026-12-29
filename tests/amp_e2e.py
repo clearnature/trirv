@@ -347,8 +347,10 @@ def main():
     #   若中断未发生则直落 exit 路径 = 10——退路对照内建）
     mipi_prog = mipi_prog_build(defer_mie=False)
     c6, h6 = run_py_words(mipi_prog, 1)
+    # 40-trit 字：CAUSE_MSI=(1<<63)|3 存入字后经 s() 符号解释
+    #（2^63+3 > 3^40/2 → s() 回负值），对拍须走同一 40-trit 编码。
     check("mipi·PyVM 自发自收陷入（exit=计数+10）", (c6[0].exit_code, c6[0].trap_log[-1][0] if c6[0].trap_log else None),
-          (11, isa.CAUSE_MSI))
+          (11, vm.s(isa.CAUSE_MSI)))
     check("mipi·CVM 一致", run_cvm_words(mipi_prog, amp=1), 11)
 
     # 用例 6b：MIE=0 时挂起保持——mipi 先发、后开 MIE 才兑现（挂起待使能）
