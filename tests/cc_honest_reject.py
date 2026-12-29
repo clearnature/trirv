@@ -81,20 +81,20 @@ def main():
     s = put("p4.c", "#if 0\n#pragma pack(1)\n#endif\nstruct S{char c;int x;};\n"
              "int main(void){return sizeof(struct S);}\n")
     rc, msg, ex, _ = compile_run(cc, s)
-    check("非活动 #if 分支的 pragma pack 不触发", rc == 0 and ex == 18,
+    check("非活动 #if 分支的 pragma pack 不触发", rc == 0 and ex == 16,  # 40-trit: 1+8=16
           "rc=%r exit=%r %s" % (rc, ex, msg[:160]))
 
     # ---- __attribute__((packed))：各语法位置 ----
     # 契约演进（M6 第二刀，2026-12-29）：packed 已实现——定义位（struct 关键字后/
-    # typedef 形态/下划线拼写）正向断言紧排布局（S{char c;int x} → sizeof=10）；
+    # typedef 形态/下划线拼写）正向断言紧排布局（S{char c;int x} → 40-trit 紧排 sizeof=1+8=9）；
     # 非定义位（闭括号后/成员后/多属性列表中/顶层变量）保持诚实拒绝。
     forms_ok = [
         ("struct 后", "struct __attribute__((packed)) S{char c;int x;};\n"
-                      "int main(void){return sizeof(struct S);}\n", 10),
+                      "int main(void){return sizeof(struct S);}\n", 9),
         ("typedef 形态", "typedef struct __attribute__((packed)) S{char c;int x;} S;\n"
-                         "int main(void){ S s; return sizeof(S); }\n", 10),
+                         "int main(void){ S s; return sizeof(S); }\n", 9),
         ("带下划线拼写", "struct __attribute__((__packed__)) S{char c;int x;};\n"
-                         "int main(void){return sizeof(struct S);}\n", 10),
+                         "int main(void){return sizeof(struct S);}\n", 9),
     ]
     for i, (tag, text, want) in enumerate(forms_ok):
         s = put("aok%d.c" % i, text)
@@ -118,7 +118,8 @@ def main():
              "__attribute__((unused)) static int g;\n"
              "int main(void){ struct S s; s.c=1; s.x=2; return sizeof(struct S)+s.x; }\n")
     rc, msg, ex, _ = compile_run(cc, s)
-    check("非 packed 属性仍接受", rc == 0 and ex == 20, "rc=%r exit=%r %s" % (rc, ex, msg[:160]))
+    check("非 packed 属性仍接受", rc == 0 and ex == 18,  # 40-trit: sizeof=16+2
+          "rc=%r exit=%r %s" % (rc, ex, msg[:160]))
 
     # ---- volatile：解析 + 语义 ----
     s = put("v1.c", "int main(void){ volatile int x=0; int *p=(int*)&x; x=1; *p=2; return x; }\n")

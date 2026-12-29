@@ -61,9 +61,9 @@ def run_cvm(path):
 print("=== A. 布局 ===")
 a1 = ("struct [[packed]] S { char a; int b; };\n"
       "int main(){ struct S s; int off=(int)((char*)&s.b-(char*)&s); "
-      "return off*100 + sizeof(struct S) - 110; }")
+      "return off*100 + sizeof(struct S) - 109; }")
 rc, tf = compile_trv(a1, "lay1")
-check("A1 packed: b 偏移=1、sizeof=10", rc == 0 and run_cvm(tf) == 0,
+check("A1 packed: b 偏移=1、sizeof=9（40-trit: int=8）", rc == 0 and run_cvm(tf) == 0,
       "exit=%r" % (run_cvm(tf) if rc == 0 else None))
 a2 = ("struct [[aligned(18)]] A { char c; };\n"
       "int main(){ return sizeof(struct A) - 18; }")
@@ -73,24 +73,24 @@ check("A2 aligned(18): sizeof 圆整=18", rc == 0 and run_cvm(tf) == 0,
 a3 = ("struct [[packed, aligned(9)]] C { char a; int b; };\n"
       "int main(){ struct C c; c.a=3; c.b=9; "
       "int sz=sizeof(struct C); int off=(int)((char*)&c.b-(char*)&c); "
-      "/* GNU 语义：成员紧排 off=1；尺寸按对齐 9 圆整 align_up(10,9)=18 */ "
-      "return (sz==18 && off==1 && c.a==3 && c.b==9) ? 0 : 1; }")
+      "/* GNU 语义：成员紧排 off=1；40-trit 紧排累计 1+8=9，按对齐 9 圆整 align_up(9,9)=9 */ "
+      "return (sz==9 && off==1 && c.a==3 && c.b==9) ? 0 : 1; }")
 rc, tf = compile_trv(a3, "lay3")
-check("A3 packed+aligned(9) 组合（off=1 紧排、size=18 圆整）", rc == 0 and run_cvm(tf) == 0,
+check("A3 packed+aligned(9) 组合（off=1 紧排、size=9 圆整）", rc == 0 and run_cvm(tf) == 0,
       "exit=%r" % (run_cvm(tf) if rc == 0 else None))
 
 print("=== B. GNU 拼写 ===")
 b1 = ("struct __attribute__((packed)) G { char a; int b; };\n"
       "int main(){ struct G g; g.a=1; g.b=2; "
-      "int off=(int)((char*)&g.b-(char*)&g); return off*10 + sizeof(struct G) - 20; }")
+      "int off=(int)((char*)&g.b-(char*)&g); return off*10 + sizeof(struct G) - 19; }")
 rc, tf = compile_trv(b1, "gnu1")
-check("B1 __attribute__((packed)) 双括号", rc == 0 and run_cvm(tf) == 0,
+check("B1 __attribute__((packed)) 双括号（off=1、size=9）", rc == 0 and run_cvm(tf) == 0,
       "exit=%r" % (run_cvm(tf) if rc == 0 else None))
 b2 = ("struct T __attribute__((packed)) { char a; int b; };\n"
       "int main(){ struct T t; int off=(int)((char*)&t.b-(char*)&t); "
-      "return off*10 + sizeof(struct T) - 20; }")
+      "return off*10 + sizeof(struct T) - 19; }")
 rc, tf = compile_trv(b2, "gnu2")
-check("B2 tag 后 GNU 位", rc == 0 and run_cvm(tf) == 0,
+check("B2 tag 后 GNU 位（off=1、size=9）", rc == 0 and run_cvm(tf) == 0,
       "exit=%r" % (run_cvm(tf) if rc == 0 else None))
 b3 = ("struct [[gnu::packed]] U { char a; int b; };\n"
       "int main(){ int off=(int)((char*)&((struct U*)0)->b); return off - 1; }")
@@ -114,17 +114,17 @@ check("C1 三成员紧排偏移(1,2)与读写", rc == 0 and run_cvm(tf) == 0,
 c2 = ("struct [[packed]] MM { volatile int ctrl; volatile int stat; char data[4]; };\n"
       "int main(){ struct MM m; m.ctrl=5; m.stat=7; m.data[0]=1; m.data[3]=2; "
       "int o1=(int)((char*)&m.stat-(char*)&m); int o2=(int)((char*)&m.data-(char*)&m); "
-      "return (o1==9 && o2==18 && m.ctrl==5 && m.stat==7 && m.data[3]==2) ? 0 : 1; }")
+      "return (o1==8 && o2==16 && m.ctrl==5 && m.stat==7 && m.data[3]==2) ? 0 : 1; }")
 rc, tf = compile_trv(c2, "acc2")
-check("C2 MMIO 型：volatile int 成员紧排 + char 数组尾随", rc == 0 and run_cvm(tf) == 0,
+check("C2 MMIO 型：volatile int 成员紧排 off=(8,16) + char 数组尾随", rc == 0 and run_cvm(tf) == 0,
       "exit=%r" % (run_cvm(tf) if rc == 0 else None))
 
-print("=== D. 非 packed 对照（默认 9 槽 ABI 不变）===")
+print("=== D. 非 packed 对照（默认 8 槽 ABI 不变）===")
 d1 = ("struct S { char a; int b; };\n"
       "int main(){ struct S s; int off=(int)((char*)&s.b-(char*)&s); "
-      "return off*100 + sizeof(struct S) - 918; }")
+      "return off*100 + sizeof(struct S) - 816; }")
 rc, tf = compile_trv(d1, "ctl")
-check("D1 对照：b 偏移=9、sizeof=18", rc == 0 and run_cvm(tf) == 0,
+check("D1 对照：b 偏移=8、sizeof=16（40-trit 默认 8 槽 ABI）", rc == 0 and run_cvm(tf) == 0,
       "exit=%r" % (run_cvm(tf) if rc == 0 else None))
 
 print("=== E. 诊断负例（零产物）===")
