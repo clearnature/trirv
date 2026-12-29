@@ -208,8 +208,8 @@ if ensure_cvm():
             f.write(trv); path = f.name
         try:
             r = subprocess.run([CVM, "-o", str(RESULT), path], capture_output=True, timeout=10)
-            c_bytes = r.stdout[:9]
-            c_word = sum(c_bytes[i] * 3**(5*i) for i in range(9)) % isa.MOD_X if len(c_bytes) == 9 else None
+            c_bytes = r.stdout[:8]
+            c_word = sum(c_bytes[i] * 3**(5*i) for i in range(8)) % isa.MOD_X if len(c_bytes) == 8 else None
         finally:
             os.unlink(path)
         check(f"C/Python 一致: {name}", c_word == py_word == expected % isa.MOD_X,
@@ -282,8 +282,8 @@ if os.path.exists(CVM2):
             f.write(_dump_trv(prog)); path = f.name
         try:
             r = subprocess.run([CVM2, "-o", "1000", path], capture_output=True, timeout=5)
-            cb = r.stdout[:9]
-            cw = sum(cb[i]*3**(5*i) for i in range(9)) % isa.MOD_X if len(cb) == 9 else None
+            cb = r.stdout[:8]
+            cw = sum(cb[i]*3**(5*i) for i in range(8)) % isa.MOD_X if len(cb) == 8 else None
         finally:
             os.unlink(path)
         check(f"C/Python 一致: {op} 负移位 -> 0", cw == pyw == 0,
@@ -329,8 +329,8 @@ if os.path.exists(CVM3):
             f.write(data); path = f.name
         try:
             r = subprocess.run([CVM3, "-o", "1000", path], capture_output=True, timeout=5)
-            cb = r.stdout[:9]
-            cw = sum(cb[i]*3**(5*i) for i in range(9)) % isa.MOD_X if len(cb) == 9 else None
+            cb = r.stdout[:8]
+            cw = sum(cb[i]*3**(5*i) for i in range(8)) % isa.MOD_X if len(cb) == 8 else None
         finally:
             os.unlink(path)
         return pyw, cw
