@@ -1464,6 +1464,22 @@ static void rec_from_line(const char*line){
  * 逐字段同构，直接按字段打包 rec_push（不再 format 成文本再 sscanf/atoi）；
  * fmt/操作数/寄存器或立即数范围不符时回退到同形规整文本走 rec_from_line
  * ——回退只在异常/非规范输入发生，不进入热点。 */
+/* M6 第一刀 a3（2026-12-29）：原子标量 RMW 的 AMO 发射（typed record 主路径）。
+ * ISA op=18：rs1=地址、rs2=源值、rd=旧值（isa/isa.py:156-160 与 vm/vm.c 对齐）。
+ * 记录层按指令语义打包：rec_bpack(rd, rs1=地址)、rec_cpack(rs2=源值)——与 emit_rr
+ * 的 fmt==0 打包同构，但收 O_ATOMIC 守卫（非 AMO 名一律拒绝，绝不错位打包；
+ * be_asm.c:237 判例：编得出来但读写错地址比编不出危险）。
+ * emitf_text_lock：主路径禁 rec_from_line 文本发射——本原语只走 typed record。
+ * 位置纪律：放 record_emit 而非 eval——std_lock A 列模块独立编译要求各 .c 自洽
+ * （eval 里不可见 unity 序在后的 rec_* 符号）。 */
+int emit_amo(const char*op,int rd,int rsrc,int raddr){
+    const InstDef*d=find_inst(op);
+    if(!d||d->op!=O_ATOMIC) return -1;
+    if(rd<0||rd>31||rsrc<0||rsrc>31||raddr<0||raddr>31) return -1;
+    rec_push(rec_pack_ts((int)(d-ITAB)+REC_KIND_INS,0,
+                         rec_bpack(rd,raddr),rec_cpack(rsrc,0,0),TY_SRC_NA));
+    return 0;
+}
 static void emit_rr(const char*op,int rd,int rs1,int rs2){
     const InstDef*d=find_inst(op);
     if(d&&d->fmt==0&&strcmp(d->n,"TNOT")!=0

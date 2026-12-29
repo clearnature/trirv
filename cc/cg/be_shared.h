@@ -400,3 +400,6 @@ typedef struct SymState {
 } SymState;
 #endif /* TRV_BE_SHARED_H */
 // clang-format on
+
+/* M6 第一刀 a3（2026-12-29）：原子 RMW 的 AMO typed record 发射原语（定义在 be_cg_record_emit.c） */
+int emit_amo(const char*op,int rd,int rsrc,int raddr);

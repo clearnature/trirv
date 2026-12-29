@@ -2328,6 +2328,15 @@ static Type *type_apply_atomic(Type *t){
     }
     return type_qualified(CX.types,t,TQ_ATOMIC);
 }
+/* C11 6.7.2.4p4：原子数组无效——数组维在 spec_out（说明符收口）之后由声明符挂上，
+ * 收口处的数组检查看不到；本检查在对象类型就绪处（局部 cadt / 全局 top_obj_commit）调用。 */
+static void atomic_array_check(Type*t,int line,const char*name){
+    if(!t||type_kind(t)!=TY_ARRAY) return;
+    Type*b=type_base(t);
+    if(b&&type_is_atomic(b))
+        cx_errorf("L%d: error: atomic cannot be applied to arrays ('%s' is an array of atomic elements)\n",
+                line,name?name:"?");
+}
 static void vol_param_add(Node*fn,int idx){
     if(SYM.NVOLP>=SYM.CAPVOLP){            /* 定长表超限纪律：超限检测 + 动态扩容，不静默丢条 */
         int nc=SYM.CAPVOLP?SYM.CAPVOLP*2:128;
@@ -2653,6 +2662,7 @@ next_declarator:                    /* DEF-DECL-MIX-01：混写的函数声明�
          * 在自举 stage1 上曾出现实参读到 NULL（ADT 丢失）；显式分步稳定。 */
         {
             Type *cadt=dadt;                /* 声明处按构造给出的语义类型（函数指针带签名）；空 = 给不出 */
+            atomic_array_check(cadt,(int)n->numw,name);   /* M6：C11 原子数组禁 */
             if(is_volatile&&cadt) cadt=type_apply_volatile(cadt);
             n->dx->dtypes_adt[n->dx->ndecls]=cadt;
         }
@@ -5046,6 +5056,7 @@ static void top_obj_commit(Node *decl,int decl_ln,int galign,int gconstexpr,int 
     for(int i=0;i<decl->dx->ndecls;i++){
         char*gty=decl->dx->dtypes[i];
         Type*gadt=decl->dx->dtypes_adt?decl->dx->dtypes_adt[i]:NULL;   /* C2-b：语义 kind 与 gty 同源 */
+        atomic_array_check(gadt,decl_ln,decl->dx->dnames[i]);   /* M6：C11 原子数组禁 */
         { Type *ibad=incomplete_agg(gadt);          /* 对象类型必须完整（C11 6.7p7）；按语义类型判 */
           if(ibad){
             char *ib=ty_print(ibad);

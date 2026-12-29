@@ -14,6 +14,8 @@
 #include <stdarg.h>
 #include "be_shared.h"
 #include "be_cg_types.h"
+
+int emit_amo(const char*op,int rd,int rsrc,int raddr);   /* 定义在 be_cg_record_emit.c；原型在 be_shared.h（std_lock A 列独立编译口径） */
 #include "trirv_isa.h"
 #include "ctx.h"
 #ifdef TRV_BE_ASM_OBJ_UNITY
@@ -935,6 +937,29 @@ static void inc_step_add(int dst,int src,LocVar *l,Global *g,int d){
         else es=1; }
     emit_ri("ADDI", dst, src, d*es);
 }
+/* 原子标量判定：adt 顶层带 TQ_ATOMIC 且是 AMO 可及标量（int/char/lint/指针）。
+ * 聚合体在声明处已拒绝（spec_out 诊断边界），这里只剩标量形态。 */
+static Type *atomic_scalar_ty(Node*lv){
+    Type*t=lv?expr_type_adt(lv):NULL;
+    if(!t||!type_is_atomic(t)) return NULL;
+    /* 9-tryte 整型判据本地展开（hir_lint_t 是 be_cg_hir.c static，unity 序不可前引） */
+    switch(type_kind(t)){
+    case TY_SHORT: case TY_USHORT: case TY_UINT: case TY_LONG: case TY_ULONG:
+    case TY_LLONG: case TY_ULLONG: case TY_ENUM:
+        return t;
+    default: break;
+    }
+    if(type_is_ptr_t(t)||type_kind(t)==TY_INT||type_kind(t)==TY_CHAR) return t;
+    return NULL;
+    return NULL;
+}
+/* 原子 RMW 形态护栏：AMO 需要稳定地址与 ISA 对应算子；不满足 → 诚实拒绝。
+ * 静默落到通用 load/改/store 在 ISR 窗口会丢更新（真语义禁令，不降级）。 */
+static void atomic_shape_reject(int line,const char*what){
+    fprintf(stderr,"L%d: UNSUPPORTED: 原子%s 仅支持对象名形态（成员/下标/解引用地址求值中"
+            "或无 ISA 对应 AMO 算子——LRW/SCW 循环后续刀排期，不静默降级）\n",line,what);
+    exit(2);
+}
 /* 间接调用的被调地址所在寄存器。解引用形态 (*fp)(…)：fp 指向函数时，函数指称的地址就是 fp 的值——
  * 那一层解引用不发射 load（类型未知也按这个旧口径）；fp 指向「函数指针」时（int (**pp)(int); (*pp)(…)，
  * 或 *(tab + i)）*fp 仍是指针，要多读一次——此前解析期把解引用丢掉，这类调用跳进数据。
@@ -1529,6 +1554,31 @@ static int eval_store(Node*n){
     case N_ASSIGN: {
         Node*lv=n->l;
         require_lvalue(lv,(int)n->numw);
+        /* M6 a3：原子复合赋值 x op= e → AMO（表达式值 = 新值 = 重读）。
+         * 五算子映射：+=/-= → AMOADD（- 取负）、&= → AMOAND、|= → AMOOR、^= → AMOXOR。
+         * 其余算子（* / % 移位）无 ISA AMO 对应 → 诚实拒绝（LRW/SCW 循环后续刀）。
+         * 普通赋值 `=` 不在此分支：原子 store = 强制访存的普通 SW（单核 seq_cst ✓）。 */
+        if(n->r&&n->r->k==N_BIN&&n->r->l==lv&&n->r->s&&!n->r->s[1]
+           &&n->r->s[0]&&strchr("+-&|^",n->r->s[0])){
+            Type*at=atomic_scalar_ty(lv);
+            if(at){
+                if(lv->k!=N_VAR) atomic_shape_reject((int)n->numw,"复合赋值");
+                const char*amo = n->r->s[0]=='&' ? "AMOAND"
+                               : n->r->s[0]=='|' ? "AMOOR"
+                               : n->r->s[0]=='^' ? "AMOXOR" : "AMOADD";
+                int a=addr_of(lv);
+                int rhs=eval(n->r->r);
+                int src=tacq();
+                if(n->r->s[0]=='-') emit_rr("SUB",src,ZERO,rhs);   /* x -= e ⇔ AMOADD(x, 0-e) */
+                else emit_ri("ADDI",src,rhs,0);
+                int old=tacq();
+                emit_amo(amo,old,src,a);
+                {   int nv=tacq();
+                    load_mem(nv,a,0,at);       /* 表达式值 = 新值（重读） */
+                    return nv;
+                }
+            }
+        }
         Type *lvty=expr_type_adt(lv);
         /* 复合赋值 × 非平凡左值：地址只求一次（C 法：E1 仅求值一次）。
          * 复合赋值在解析期展开成 N_ASSIGN{l=lv, s=op, r=Bin(op, lv, r)}——r 与 l
@@ -1719,6 +1769,25 @@ static int eval_store(Node*n){
          * 指针到 typedef struct 的表遍历每次只走 1 tryte → find_inst 全 miss）。 */
         Node*lv=n->e; int d=(int)n->numw;
         require_lvalue(lv,n->slen);
+        /* M6 a3：原子标量 ++/-- → AMOADD（后缀值 = AMO 返回的旧值）。
+         * 指针按 pointee 大小缩放（与 inc_step_add 同口径）。 */
+        {   Type*at=atomic_scalar_ty(lv);
+            if(at){
+                if(lv->k!=N_VAR) atomic_shape_reject(n->slen,"++/--");
+                int a=addr_of(lv);
+                Type*et=type_is_ptr_t(at)?type_base(at):NULL;
+                int es=(et&&(int)type_size(et)>0)?(int)type_size(et):1;
+                int delta=tacq();
+                load_imm(delta,(long long)d*es);
+                int old=tacq();
+                emit_amo("AMOADD",old,delta,a);
+                if(n->k==N_POSTINC) return old;
+                /* 前缀：新值 = 重读（原子访问纪律：必须落内存） */
+                {   int nv=tacq();
+                    load_mem(nv,a,0,at);
+                    return nv;
+                }
+            } }
         /* B4-d: 浮点标量 ++/-- 走 float_incdec（结果 = 旧值） */
         {   int rv; if(float_incdec(lv,d<0,1,&rv)) return rv; }
         int oldv;
@@ -1773,6 +1842,22 @@ static int eval_store(Node*n){
     case N_PREINC: {
         Node*lv=n->e; int d=(int)n->numw;
         require_lvalue(lv,n->slen);
+        /* M6 a3：原子标量 ++/--（前缀）——AMOADD 后重读新值 */
+        {   Type*at=atomic_scalar_ty(lv);
+            if(at){
+                if(lv->k!=N_VAR) atomic_shape_reject(n->slen,"++/--");
+                int a=addr_of(lv);
+                Type*et=type_is_ptr_t(at)?type_base(at):NULL;
+                int es=(et&&(int)type_size(et)>0)?(int)type_size(et):1;
+                int delta=tacq();
+                load_imm(delta,(long long)d*es);
+                int old=tacq();
+                emit_amo("AMOADD",old,delta,a);
+                {   int nv=tacq();
+                    load_mem(nv,a,0,at);
+                    return nv;
+                }
+            } }
         /* B4-d: 浮点标量 ++/-- 走 float_incdec（结果 = 新值） */
         {   int rv; if(float_incdec(lv,d<0,0,&rv)) return rv; }
         if(lv->k==N_VAR){
@@ -2728,7 +2813,8 @@ static void collect_decls(Node*n,int scope){
             v->spilled = v->is_vla || isarr || struct_of(v->adt)!=NULL
                        || (v->adt&&type_kind(v->adt)==TY_BITINT)          /* _BitInt：存取即回绕，必须经类型化存取 */
                        || is_va_list_t(v->adt) || is_char_t(v->adt) || (v->adt&&type_kind(v->adt)==TY_BOOL)   /* C2-d */
-                       || type_is_volatile(v->adt);   /* volatile 对象每次访问都落内存槽 */
+                       || type_is_volatile(v->adt)   /* volatile 对象每次访问都落内存槽 */
+                       || type_is_atomic(v->adt);    /* M6 a3：原子对象必须落内存——AMO 需要稳定地址 */
         }
         /* 初始化式里可能取址/调用，需要继续扫描（&x 必须把 x 赶到栈上） */
         for(int i=0;i<n->dx->ndecls;i++) collect_decls(n->dx->dinit[i],scope);
