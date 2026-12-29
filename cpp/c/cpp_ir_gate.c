@@ -463,8 +463,9 @@ static int g_self_update(IrFn *f, Node *rhs, const char *store, const char *op) 
     if (g_is_num(r)) {
         /* DEF-HIR-BIGADD-01（③，2026-12-18）镜像同步：C 前端判据已去 |c|≤1093 界（发射器
          * 对越界常量走常量池装载 + 就地 ADD/SUB，两轨逐字节相同）；镜像只保留 HirWord 文本
-         * val 的表示域上界（带符号 64 位），负常量仍由 NK_NUM ≥ 0 规则拒。 */
-        G_REQ(r->num <= 9223372036854775807LL, "常量超出带符号 64 位表示域（HirWord 文本 val）");
+         * val 的表示域上界（40-trit 平衡域 ±(3^40−1)/2，trit-40 收口换 2^63−1——guest 字上
+         * 旧字面量回绕成负值会拒收一切字面量乘法），负常量仍由 NK_NUM ≥ 0 规则拒。 */
+        G_REQ(r->num <= 6078832729528464400LL, "常量超出 40-trit 字平衡表示域（±(3^40−1)/2）");
         return 1;
     }
     G_REQ(!g_mentions(f, r, store), "x ± 的右操作数提到了 x");
@@ -479,7 +480,7 @@ static int g_mul_literal_ok(Node *num) {
      * 乘法链的削减在两侧发射器按同一 cost 判据选路，其余两列都走通用 MUL（hir_dual
      * mul_lit_* 锁与 mul_zero_left/mul_both_literal 锁实证）。带符号 64 位上界与
      * hir_leaf_ok 对齐。 */
-    G_REQ(c <= 9223372036854775807LL, "常量超出带符号 64 位表示域（HirWord 文本 val）");
+    G_REQ(c <= 6078832729528464400LL, "常量超出 40-trit 字平衡表示域（±(3^40−1)/2）");
     return 1;
 }
 

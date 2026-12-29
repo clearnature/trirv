@@ -804,7 +804,7 @@ MUTATIONS = [
          subs=[("    if(E>=TRV_DL_TRV_MAXE){", "    if(E>=TRV_DL_TRV_MAXE&&trv_dl_window<0){"),
                ("    if(E<=0){", "    if(E<=0&&trv_dl_window<0){")]),
     dict(tag="R7 进位方向写反（x++）", file="kernel", s="S8", e=("E17",),
-         subs=[("    if(q>=TRV_DL_P34){ q=TRV_DL_P33; x--; }", "    if(q>=TRV_DL_P34){ q=TRV_DL_P33; x++; }")]),
+         subs=[("    if(q>=TRV_DL_P29){ q=TRV_DL_P28; x--; }", "    if(q>=TRV_DL_P29){ q=TRV_DL_P28; x++; }")]),
     dict(tag="R8 精确平局不升（舍入退回向零）", file="kernel", s="S8", e=("E17",),
          subs=[("        up=(up!=0)||(cf>0)||(cf==0&&TRV_DL_TIE_UP);", "        up=(up!=0)||(cf>0);")]),
     dict(tag="R9 libc 侧改写内核舍入策略（host/guest 不再同构）", file="libc", s="S5", e=("E24",),
@@ -816,8 +816,8 @@ MUTATIONS = [
          subs=[("            a->n--; a->sh++; a->err++;", "            a->n--; a->sh++;")]),
     dict(tag="R11 窗口 limb 数改掉（TRV_DL_WIN 4 → 3，相对界的 2^−96 单位不再对应）", file="kernel", s="S8", w=True,
          subs=[("#define TRV_DL_WIN 4 ", "#define TRV_DL_WIN 3 ")]),
-    dict(tag="R12 小商除法不做规格化（最高 limb 不顶到 2^31）", file="kernel", s=None, e=("E1", "E5", "E13"),
-         subs=[("    s=32-trv_dl_topbits(v);", "    s=0;")]),
+    dict(tag="R12 小商除法不做规格化（最高 limb 不顶到 limb 基：host 2^31 / guest 2^15）", file="kernel", s=None, e=("E1", "E5", "E13"),
+         subs=[("    s=TRV_DL_LB-trv_dl_topbits(v);", "    s=0;")]),
 ]
 
 
