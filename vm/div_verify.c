@@ -10,7 +10,7 @@
 
 static __uint128_t POW3[46], MOD_X;
 static void init(void){
-    POW3[0]=1; for(int i=1;i<=45;i++)POW3[i]=POW3[i-1]*3; MOD_X=POW3[45];
+    POW3[0]=1; for(int i=1;i<=45;i++)POW3[i]=POW3[i-1]*3; MOD_X=POW3[40];  /* ADR-01 v2：3^40 */
 }
 /* ---- 以下函数逐字复制自 vm.c ---- */
 static inline __uint128_t umod_M(__uint128_t x) {
@@ -98,7 +98,7 @@ int main(void){
     printf("divmod_word: 边界12 + 20万随机 %s\n", fail==f0?"PASS":"FAIL");
 
     f0=fail;
-    /* shr3: v/3^sh vs 参考。sh 限定小范围避免 3^sh 溢出（VM 中 sh<=2186 但 v<3^45，sh>45 必为0） */
+    /* shr3: v/3^sh vs 参考。sh 限定小范围避免 3^sh 溢出（VM 中 sh<=2186 但 v<3^40，sh>40 必为0） */
     for(long i=0;i<100000;i++){
         __uint128_t v=rnd_mod();
         long sh=(long)(rnd()%50);

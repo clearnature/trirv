@@ -2,10 +2,11 @@
 /*
  * TriRV VM —— C 高性能实现（语义对齐 trirv_vm.py / isa.py）
  *
- * 数据模型：20-trit 指令字，45-trit 寄存器字（平衡三补码），tryte 编址内存。
+ * 数据模型：20-trit 指令字，40-trit 寄存器字（平衡三补码），tryte 编址内存。
  * 优化：
  *   1) 预译码：加载时把 3^k 加权指令字解码成结构化 Op，执行期零译码。
- *   2) __int128 承载 45 trit（3^45 ≈ 2.95e21，介于 2^64 与 2^128 之间，余量充足）。
+ *   2) __int128 承载 40 trit（3^40 = 12157665459056928801 恰好装进 uint64，
+ *      ADR-01 v2 的核心红利）。
  *   3) 查表 trit 展开 + AVX2 向量化逐 trit min/max（TMAX/TMIN/TAND/TOR/TNOT）。
  *   4) OpenMP 多程序批量并行。
  *
@@ -85,8 +86,8 @@ typedef struct {
 #define MIP_MTIP         (1<<7)     /* mip 中的机器定时器中断挂起位 */
 #define NCSR 900                    /* CSR 索引上限（最大地址 836） */
 
-static __uint128_t POW3[46];       /* 3^i, i=0..45 */
-static __uint128_t MOD_X, HALF_X;  /* 3^45, (3^45-1)/2 */
+static __uint128_t POW3[46];       /* 3^i, i=0..45（表容量 46 ≥ XLEN+1） */
+static __uint128_t MOD_X, HALF_X;  /* 3^40, (3^40-1)/2 */
 static void init_consts(void) {
     POW3[0] = 1;
     for (int i = 1; i <= 45; i++) POW3[i] = POW3[i-1] * 3;
@@ -99,11 +100,11 @@ static inline __int128_t s(__uint128_t v) {
 }
 
 /* ===== 无除法器原语（本轮）：全程移位/比较/减法，零硬件除法指令 =====
- * MOD_X = 3^45 < 2^72。以下三点保证幅值不溢出 uint128：
- *   - umod_M: r < MOD_X < 2^72 → r<<1 < 2^73；
- *   - divmod_word: 幅值 |a|,|b| < MOD_X < 2^72，余数 r < ub < 2^72 → r<<1 < 2^73。 */
+ * MOD_X = 3^40 < 2^64。以下各处幅值均不溢出 uint128：
+ *   - umod_M: r < MOD_X < 2^64 → r<<1 < 2^65；
+ *   - divmod_word: 幅值 |a|,|b| < MOD_X < 2^64，余数 r < ub → r<<1 < 2^65。 */
 
-/* 任意 uint128 对 3^45 取模：逐位折叠（127 步，零除法）。
+/* 任意 uint128 对 3^40 取模：逐位折叠（127 步，零除法）。
  * 只在 u()/store_word 的防御性慢路径调用（正常值已在 [0,MOD_X) 内直接返回）。 */
 static inline __uint128_t umod_M(__uint128_t x) {
     __uint128_t r = 0;
@@ -122,7 +123,7 @@ static inline uint64_t umod2187(__uint128_t x) {
     return (r + lo % 2187) % 2187;
 }
 
-/* 45-trit 有符号字除法：商与余数，向零取整（对齐 Python // 与 C / 的截断语义）。
+/* 40-trit 有符号字除法：商与余数，向零取整（对齐 Python // 与 C / 的截断语义）。
  * 快路径：宿主 128 位整数除法（macOS/arm64 clang 展开为内联指令序列而非
  * __udivti3 库调用，实测 ~0.7ns/div，对比旧 72 轮恢复除法 198ns）。
  * 宿主只有二进制容器 —— 除法取的是【二进制幅值】的商，这与三进制语义
@@ -137,7 +138,7 @@ static inline void divmod_word_nodiv(__int128_t a, __int128_t b,
     __uint128_t ua = a < 0 ? (__uint128_t)(-(a + 1)) + 1 : (__uint128_t)a;
     __uint128_t ub = b < 0 ? (__uint128_t)(-(b + 1)) + 1 : (__uint128_t)b;
     __uint128_t q = 0, r = 0;
-    for (int i = 71; i >= 0; i--) {       /* 幅值 < 2^72，从 bit71 到 bit0 */
+    for (int i = 71; i >= 0; i--) {       /* 幅值 < 3^40 < 2^64，72 轮保守覆盖 */
         r = (r << 1) | ((ua >> i) & 1);
         if (r >= ub) { r -= ub; q |= (__uint128_t)1 << i; }
     }
@@ -155,7 +156,7 @@ static inline void divmod_word(__int128_t a, __int128_t b,
     __uint128_t ua = a < 0 ? (__uint128_t)(-(a + 1)) + 1 : (__uint128_t)a;
     __uint128_t ub = b < 0 ? (__uint128_t)(-(b + 1)) + 1 : (__uint128_t)b;
 #ifdef TRIRV_ARITHFAST
-    /* 双侧 <2^64 时商余均 <2^64 <3^45，原生 64-bit 除法足够。 */
+    /* 双侧 <2^64 时商余均 <2^64，且 3^40 < 2^64，原生 64-bit 除法足够。 */
     if (__builtin_expect(ua <= (__uint128_t)UINT64_MAX &&
                          ub <= (__uint128_t)UINT64_MAX, 1)) {
         uint64_t q = (uint64_t)ua / (uint64_t)ub;
@@ -266,13 +267,13 @@ static const InstDef IDEFS[] = {
     {18,1,0,'R',OP_AMOADD},{18,1,1,'R',OP_AMOSWAP},{18,1,2,'R',OP_AMOAND},
     {18,1,3,'R',OP_AMOOR},{18,1,4,'R',OP_AMOXOR},{18,1,5,'R',OP_AMOMIN},{18,1,6,'R',OP_AMOMAX},
     /* F 扩展（P2）：opcode 19 算术(R)、20 边界(I/S)、21 比较(R)。
-     * funct2 对 R 型是档位(0=TF20,1=TF45)；对 I/S 型 t17..t19 是立即数一部分，
+     * funct2 对 R 型是档位(0=TF20,1=TF40)；对 I/S 型 t17..t19 是立即数一部分，
      * 档位编码进 funct（FLW/FSW 用 0/1/2/3，FCVT 用 5/7）。 */
     {19,0,1,'R',OP_FADD},{19,1,1,'R',OP_FSUB},{19,2,1,'R',OP_FMUL},
     {19,3,1,'R',OP_FDIV},{19,4,1,'R',OP_FSQRT},
     {19,0,0,'R',OP_FADD},{19,1,0,'R',OP_FSUB},{19,2,0,'R',OP_FMUL},
     {19,3,0,'R',OP_FDIV},{19,4,0,'R',OP_FSQRT},   /* TF20 同 opcode，档位由运行期 in->funct2 已定 */
-    {20,1,0,'I',OP_FLW},{20,3,0,'S',OP_FSW},      /* TF45 */
+    {20,1,0,'I',OP_FLW},{20,3,0,'S',OP_FSW},      /* TF40 */
     {20,0,0,'I',OP_FLW},{20,2,0,'S',OP_FSW},      /* TF20 */
     {20,5,0,'R',OP_FCVTW},{20,8,0,'R',OP_FCVTW_T},{20,7,0,'R',OP_FCVTF},
     {21,0,1,'R',OP_FEQ},{21,1,1,'R',OP_FLT},{21,2,1,'R',OP_FLE},
@@ -286,7 +287,7 @@ static const InstDef IDEFS[] = {
 typedef struct {
     Op op;
     uint8_t rd, rs1, rs2;
-    uint8_t funct2;                    /* R 型档位/子码（F 扩展用 0=TF20,1=TF45） */
+    uint8_t funct2;                    /* R 型档位/子码（F 扩展用 0=TF20,1=TF40） */
     __int128_t imm_s;
     __uint128_t imm_u;
     __uint128_t imm_raw;
@@ -368,10 +369,10 @@ static inline void sh_unlock(SharedSync *s){
 
 typedef struct {
     __uint128_t reg[NREG];
-    /* F 扩展（P2）：f0..f31 存 TF45 的 45-trit raw（分离表示无损打包）。
+    /* F 扩展（P2）：f0..f31 存 TF40 的 40-trit raw（分离表示无损打包）。
      * 裸 double 会把指数卡在 3^646；raw 打包全阶码无损，算术时 decompose 出 mant/exp3。 */
     __uint128_t freg[32];
-    TFFmt tf;                          /* TF45 格式常量（init 时填） */
+    TFFmt tf;                          /* TF40 格式常量（init 时填） */
     TFFmt tf20;                        /* P3: TF20 格式常量（档位由 funct2 选） */
     uint8_t mem[MEMSZ];
     Inst *prog; int nprog;
@@ -1138,8 +1139,8 @@ static inline uint64_t divmod243(__uint128_t x, uint8_t *rem);
 /* store_word/load_word 本轮去除法化：
  * 原实现对每个 tryte 用 val/POW3[5*i]%243（POW3 是变量除数 → __udivmodti4），
  * 且末尾 val%MOD_X 又是一次 128 位取模。改为：
- *   - store：反复 divmod243（magic mul+shift，零除法）取 9 个 tryte；
- *   - load ：正向乘 243 累加（p*=243 为常数乘），且 9×(<243)×243^i < 3^45=MOD_X，
+ *   - store：反复 divmod243（magic mul+shift，零除法）取 8 个 tryte；
+ *   - load ：正向乘 243 累加（p*=243 为常数乘），且 8×(<243)×243^i < 3^40=MOD_X，
  *            天然落在值域内，省去 val%MOD_X。
  * 二者彻底消除 SW/LW 中的软件 128 位除法调用。 */
 /* 无锁内部版：调用者已在共享锁内（AMO/LR/SC）或确定单线程。 */
@@ -1150,13 +1151,11 @@ static inline void store_word_nl(VM *v, __int128_t addr, __uint128_t val){
         __int128_t a=addr+i; if(a>=0&&a<MEMSZ) v->mem_ref[a]=t;
     }
 }
-/* ---- 45 trit word 装入：两种等价实现，可编译期切换 ----
- * 旧实现（保留存档）：9 次 tryte 累加，每次 p*=243 —— 8 次递增的 128 位常量乘。
- * 新实现：按 3 组 × 3 tryte 打包。每组 3 tryte = 3^15 = 14348907 < 2^24，
- *   可直接放进 uint32；两次组间合并只需 1 次 128 位常量乘（G3）。
- *   实测 LW 8.67 ns → 2.95 ns（−66%），因为消除了 7 次 128 位乘法。
- * 注：store 方向未采用同法 —— __uint128 % 14348907 无法强度削减，
- *   会退化为 __umodti4 库调用，实测反而慢 4×，故 store 维持 9 次 divmod243。 */
+/* ---- 40 trit word 装入 ----
+ * 45 时代存档（2 组×4 tryte 与 3 组×3 tryte 打包两条路线的实测对比：
+ * G3=3^15 打包实测 LW 8.67 ns → 2.95 ns；store 方向因 __uint128 % 无法强度削减
+ * 退化为 __umodti4，实测慢 4×，故 store 维持逐 tryte divmod243）。
+ * ADR-01 v2 现实现：2 组 × 4 tryte（3^20 < 2^64），见 load_word_nl。 */
 #define G3 (14348907ULL)            /* 243^3 = 3^15 < 2^24 */
 #ifdef TRIRV_LOADFAST
 /* 写路径已保证 0..242；读路径的洞字节 243..255 归一化可直接减 243。 */
@@ -1238,7 +1237,8 @@ static void init_trit_tab(void){
 }
 /* 无除法器 divmod 243：用 magic 乘法 + 位移 + 无分支修正替代硬件 div。
  * 恒等式 2^64 = 75912527052302681*243 + 133；MULT=ceil(2^64/243) 的 mulhi 商误差至多+1。
- * word < 3^45 < 2^72，拆 hi(<2^8)+lo，mid=hi*133+lo<2^64+2^16。全程零 div 指令。 */
+ * word < 3^40 < 2^64（此时 hi=0 走快路径；拆解式对任意 uint128 仍通用）。
+ * 全程零 div 指令。 */
 #define DV_MAGIC 75912527052302682ULL   /* floor(2^64/243)+1 */
 #define DV_Q64   75912527052302681ULL   /* 2^64 // 243 */
 #define DV_R64   133                    /* 2^64 % 243 */
@@ -1259,7 +1259,7 @@ static inline uint64_t divmod243(__uint128_t x,uint8_t *rem){
 /* 无除法器三进制右移：v / 3^sh（sh = 移位量 % 3^7 ∈ [0,2186]）。
  * 每 5 个 trit 对应一次 divmod243（除以 243=3^5，magic 无除法），余下 <5 trit 用
  * 逐 trit 除以 3（常数 3 的除法由编译器优化为乘法逆元）。全程零 128 位硬件除法。
- * 正确性：v < 3^45，除 3^sh 商必 < 3^45，天然落在值域内。 */
+ * 正确性：v < 3^40，除 3^sh 商必 < 3^40，天然落在值域内。 */
 static inline __uint128_t shr3(__uint128_t v, long sh){
     uint8_t t;
     while(sh>=5){ v=divmod243(v,&t); sh-=5; }         /* 每步 ÷3^5 */
@@ -1267,7 +1267,7 @@ static inline __uint128_t shr3(__uint128_t v, long sh){
     return v;
 }
 /* 三进制算术右移：有符号值 ÷3^sh，向零取整（对齐 divmod_word / Python SRA）。
- * sh>=45 时商为 0；否则用无除法器 divmod_word 取商后按 3 补码存回。 */
+ * sh>=40 时商为 0；否则用无除法器 divmod_word 取商后按 3 补码存回。 */
 static inline __uint128_t sar3(__uint128_t word, long sh){
     if(sh<=0) return word;
     if(sh>=XLEN) return 0;
@@ -1275,31 +1275,31 @@ static inline __uint128_t sar3(__uint128_t word, long sh){
     divmod_word(s(word), (__int128_t)POW3[sh], &q, NULL);
     return u(q);
 }
-/* 三进制左移：word * 3^sh mod 3^45。sh>=45 时结果为 0，sh<=0 时不变。
- * 恒等式 (word·3^sh) mod 3^45 = (word mod 3^(45-sh))·3^sh 保证两个因子乘积 < 3^45，
+/* 三进制左移：word * 3^sh mod 3^40。sh>=40 时结果为 0，sh<=0 时不变。
+ * 恒等式 (word·3^sh) mod 3^40 = (word mod 3^(40-sh))·3^sh 保证两个因子乘积 < 3^40，
  * 规避原 for 循环在 sh 可达 2186 时的 __uint128 溢出。 */
 static inline __uint128_t shl3(__uint128_t word, long sh){
     if(sh<=0) return word;
     if(sh>=XLEN) return 0;
     return (word % POW3[XLEN-sh]) * POW3[sh];
 }
-/* TSEXT：取 word 低 5 trit（1 tryte）按 3 补码符号扩展到 45-trit 字。 */
+/* TSEXT：取 word 低 5 trit（1 tryte）按 3 补码符号扩展到 40-trit 字。 */
 static inline __uint128_t tsext(__uint128_t word){
     return u(sx(word % 243, 5));                       /* 243=3^5 */
 }
-/* LH 的符号扩展：取 word 低 10 trit（2 tryte）按 3 补码扩展到 45 trit。
+/* LH 的符号扩展：取 word 低 10 trit（2 tryte）按 3 补码扩展到 40 trit。
  * 半阈值 (3^10-1)//2 = 29524；RISC-V 的 LH 就是符号扩展，本 ISA 与之对齐。 */
 static inline __uint128_t sx10(__uint128_t word){
     return u(sx(word % 59049, 10));                    /* 59049=3^10 */
 }
-/* LW4 的符号扩展：取 word 低 20 trit（4 tryte，__tint2 档）按 3 补码扩展到 45 trit。
+/* LW4 的符号扩展：取 word 低 20 trit（4 tryte，__tint2 档）按 3 补码扩展到 40 trit。
  * 半阈值 (3^20-1)//2 = 1743392200；与 LB/LH 同款半阈值口径。 */
 static inline __uint128_t sx20(__uint128_t word){
     return u(sx(word % 3486784401ULL, 20));            /* 3486784401=3^20 */
 }
 /* 优化版三值运算：无除法器取 tryte + 查表 + 正向累加。
- * 相比原来 unpack(9×128位除法)+SIMD-min+pack(45×乘加)：tryte 提取由 8 次硬件 div
- * 改为 9 次 magic mul+shift（零除指令），运算由 40 次逐 trit 降为 8 次查表。
+ * 相比 45 时代的 unpack(9×128位除法)+SIMD-min+pack(45×乘加)：tryte 提取改为
+ * 8 次 magic mul+shift（零除指令），运算由 40 次逐 trit 降为 8 次查表。
  * mode 0=min 1=max 2=not 3=(a+b) mod 3 4=lit1 5=lit2（Post literal，§6.1） */
 static __uint128_t tritwise(int mode,__uint128_t a,__uint128_t b){
     __uint128_t res=0,p=1;
@@ -1314,9 +1314,9 @@ static __uint128_t tritwise(int mode,__uint128_t a,__uint128_t b){
     return res;
 }
 
-/* 无除法器 90-trit 乘法：x,y < 3^45，全积 < 3^90。
- * tryte schoolbook：把两数各拆 9 个 tryte(base 243)，卷积得 18 tryte，
- * 进位传播后低 9 tryte=lo(积 mod 3^45)、高 9 tryte=hi(积 / 3^45)。
+/* 无除法器 80-trit 乘法：x,y < 3^40，全积 < 3^80。
+ * tryte schoolbook：把两数各拆 8 个 tryte(base 243)，卷积得至多 15 tryte，
+ * 进位传播后低 8 tryte=lo(积 mod 3^40)、高 8 tryte=hi(积 / 3^40)。
  * 全程只有 divmod243(magic) 与 32 位乘加，零 128 位硬件除法。
  * 用于 MULH/MULHSU/MULHU 取高半，根治原 u(a*b) 在 __int128 上的溢出。 */
 static inline void mul80(__uint128_t x,__uint128_t y,
@@ -1325,41 +1325,39 @@ static inline void mul80(__uint128_t x,__uint128_t y,
     for(int i=0;i<8;i++){ x=divmod243(x,&xd[i]); y=divmod243(y,&yd[i]); }
     uint32_t acc[16]={0};
     for(int i=0;i<8;i++)
-        for(int j=0;j<9;j++) acc[i+j]+=(uint32_t)xd[i]*(uint32_t)yd[j]; /* <9*243^2<2^20 */
+        for(int j=0;j<8;j++) acc[i+j]+=(uint32_t)xd[i]*(uint32_t)yd[j]; /* <8*243^2<2^20 */
     uint32_t carry=0;
     for(int k=0;k<16;k++){ uint32_t w=acc[k]+carry; acc[k]=w%243; carry=w/243; }
     __uint128_t l=0,h=0,p=1;
     for(int i=0;i<8;i++){ l+=(__uint128_t)acc[i]*p; p*=243; }          /* p: 1..3^40 */
     p=1;
-    for(int i=0;i<8;i++){ h+=(__uint128_t)acc[9+i]*p; p*=243; }
+    for(int i=0;i<8;i++){ h+=(__uint128_t)acc[8+i]*p; p*=243; }
     *lo=l; *hi=h;
 }
-/* 三进制乘法低半：MUL 只需 (x*y) mod 3^45，低 9 个 tryte 的卷积与进位即可，
- * 省去高 9 tryte 的 36 次乘加 + 进位传播（相比 mul90 减约 44% 乘加）。 */
+/* 三进制乘法低半：MUL 只需 (x*y) mod 3^40，低 8 个 tryte 的卷积与进位即可，
+ * 省去高 8 tryte 的 28 次乘加 + 进位传播（相比 mul80 减约 44% 乘加）。 */
 static const __uint128_t MOD40 = (((__uint128_t)0) << 64) + 12157665459056928801ULL;  /* 3^40 = 12157665459056928801 */
-static __uint128_t C128;               /* 2^128 mod 3^45（首次 OP_MUL 惰性初始化） */
-static int c128_ready = 0;
 
 /* M6→ADR-01 v2（40-trit）：a,b < 3^40 < 2^64 → 积 < 2^128，u128 内一次乘一次模即可
  *（45 时代的 c128 分解撤销——3^40 恰好装进 uint64 是本次字长修订的核心红利）。 */
 static inline __uint128_t mulmod40_fast(__uint128_t a,__uint128_t b){
 #ifdef TRIRV_ARITHFAST
-    if (__builtin_expect(a <= (__uint128_t)0xffffffffULL &&
-                         b <= (__uint128_t)0xffffffffULL, 1))
+    /* 双侧 <3^20 时乘积 <3^40 免取模（阈值 3^20-1=3486784400；
+     * 2^32 档在 3^40 下不闭合：积可落在 [3^40,2^64) 逃过取模） */
+    if (__builtin_expect(a <= (__uint128_t)3486784400ULL &&
+                         b <= (__uint128_t)3486784400ULL, 1))
         return (__uint128_t)((uint64_t)a * (uint64_t)b);
 #endif
     return (a * b) % MOD40;
 }
-/* 三进制乘法低半：MUL 只需 (x*y) mod 3^45，低 9 个 tryte 的卷积与进位即可，
- * 省去高 9 tryte 的 36 次乘加 + 进位传播（相比 mul90 减约 44% 乘加）。
- * 自 2026-12-29 起由 mulmod40_fast（4 乘 + c128 分解，HANDOFF-mul45-mod-fast.md）
- * 取代为 OP_MUL 主路径：E5 实测 67→15.2 ns/op（4.4×），200000 随机向量 vs 卷积
- * 逐位互验；mul90_lo 保留为 oracle 参照。 */
+/* 三进制乘法低半：MUL 的卷积 oracle（mul80_lo），主路径已由 mulmod40_fast
+ * （u128 一次乘模）取代。历史读数：45 时代 HANDOFF-mul45-mod-fast.md 实测
+ * 67→15.2 ns/op，200000 随机向量逐位互验。 */
 static inline __uint128_t mul80_lo(__uint128_t x,__uint128_t y){
 #ifdef TRIRV_ARITHFAST
-    /* 双侧 <2^32 时乘积 <2^64 <3^45，直接是规范 45-trit 值。 */
-    if (__builtin_expect(x <= (__uint128_t)0xffffffffULL &&
-                         y <= (__uint128_t)0xffffffffULL, 1))
+    /* 双侧 <3^20 时乘积 <3^40，直接是规范 40-trit 值（3^20-1=3486784400）。 */
+    if (__builtin_expect(x <= (__uint128_t)3486784400ULL &&
+                         y <= (__uint128_t)3486784400ULL, 1))
         return (__uint128_t)((uint64_t)x * (uint64_t)y);
 #endif
     uint8_t xd[8],yd[8];
@@ -1381,7 +1379,7 @@ static inline __uint128_t mulh_hi(Op op,__uint128_t av,__uint128_t bv){
     if(op==OP_MULH  && s(bv)<0) xb=MOD_X-bv;   /* 有×有时 b 也取幅值 */
     mul80(xa,xb,&lo,&hi);
     int neg=(op==OP_MULH)?((s(av)<0)^(s(bv)<0)):(op==OP_MULHSU)?(s(av)<0):0;
-    /* floor(prod/3^45)：负积且低位非零时，幅值高半需进位后再取补码，
+    /* floor(prod/3^40)：负积且低位非零时，幅值高半需进位后再取补码，
      * 与 Python prod//MOD 的 floor 语义一致（原实现向零截断，负数差 1）。 */
     if(!neg) return hi;
     __uint128_t r=hi+((neg&&lo)?1:0);
@@ -1428,7 +1426,7 @@ static inline void amo_exec(VM *v,Op op,int rd,int rs1,int rs2){
 }
 /* 普通 store 破坏本核 LR 保留（区间重叠判断，与 Python _overlap 对齐）。 */
 static inline void snoop_store(VM *v,__int128_t addr,int size){
-    if(v->lr_valid && v->lr_addr>=0 && addr<v->lr_addr+9 && v->lr_addr<addr+size)
+    if(v->lr_valid && v->lr_addr>=0 && addr<v->lr_addr+XLEN/5 && v->lr_addr<addr+size)
         v->lr_valid=0;
 }
 
@@ -1668,7 +1666,7 @@ static int syscall_vm(VM *v,__int128_t oldpc){
         else{ ((VM*)h->cores[a0])->irq_mipi=1; ret=0; }
     } else if(num==SYS_TRI_SETJMP){
         /* setjmp 宏在调用者现场调用；a0=jmp_buf。保存 x0..x31 + PC。 */
-        if(a0<0||a0+33*9>MEMSZ) ret=E_INVAL;
+        if(a0<0||a0+33*8>MEMSZ) ret=E_INVAL;
         else{
             for(int i=0;i<32;i++) store_word_nl(v,a0+i*8,v->reg[i]);
             store_word_nl(v,a0+32*8,(__uint128_t)v->pc_);
@@ -1676,7 +1674,7 @@ static int syscall_vm(VM *v,__int128_t oldpc){
         }
     } else if(num==SYS_TRI_LONGJMP){
         /* a0=jmp_buf, a1=value；恢复寄存器/PC，ret 写回 a0。 */
-        if(a0<0||a0+33*9>MEMSZ) ret=E_INVAL;
+        if(a0<0||a0+33*8>MEMSZ) ret=E_INVAL;
         else{
             for(int i=0;i<32;i++) v->reg[i]=load_word_nl(v,a0+i*8);
             v->pc_=(int)load_word_nl(v,a0+32*8);
@@ -1701,12 +1699,12 @@ static int syscall_vm(VM *v,__int128_t oldpc){
     else if(num==SYS_GETTID||num==SYS_SET_TID)ret=1;
     else if(num==SYS_CLOCK){
         /* clk_id=0(CLOCK_REALTIME)→宿主 epoch；其余 clk_id 走 +1ms 单调钟(确定性) */
-        if(a0==0&&a1>=0&&a1<MEMSZ-18){
-            store_word(v,a1,(__uint128_t)(uint32_t)time(0));store_word(v,a1+9,0);ret=0;
+        if(a0==0&&a1>=0&&a1<MEMSZ-16){
+            store_word(v,a1,(__uint128_t)(uint32_t)time(0));store_word(v,a1+8,0);ret=0;
         } else {
             v->clock_nsec+=1000000;
             if(v->clock_nsec>=1000000000){v->clock_nsec-=1000000000;v->clock_sec++;}
-            if(a1>=0&&a1<MEMSZ-18){store_word(v,a1,(__uint128_t)v->clock_sec);store_word(v,a1+9,(__uint128_t)v->clock_nsec);ret=0;}
+            if(a1>=0&&a1<MEMSZ-16){store_word(v,a1,(__uint128_t)v->clock_sec);store_word(v,a1+8,(__uint128_t)v->clock_nsec);ret=0;}
             else ret=E_INVAL;
         }
     } else if(num==SYS_GETRANDOM){
@@ -1806,7 +1804,7 @@ static inline void step(VM *v){
     switch(in->op){
         case OP_ADD:v->reg[rd]=u((__int128_t)v->reg[rs1]+(__int128_t)v->reg[rs2]);break;
         case OP_SUB:v->reg[rd]=u((__int128_t)v->reg[rs1]-(__int128_t)v->reg[rs2]);break;
-        case OP_MUL:v->reg[rd]=mulmod40_fast(v->reg[rs1],v->reg[rs2]);break; /* 只需低半 mod 3^45 */
+        case OP_MUL:v->reg[rd]=mulmod40_fast(v->reg[rs1],v->reg[rs2]);break; /* 只需低半 mod 3^40 */
         case OP_DIV:{__int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);
             if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
             __int128_t q;divmod_word(a,b,&q,NULL);v->reg[rd]=u(q);break;}   /* 无除法器 */
@@ -1878,7 +1876,7 @@ static inline void step(VM *v){
         case OP_FLW:v->freg[rd]=load_word(v,s(v->reg[rs1])+imm)%MOD_X;break;
         case OP_FSW:{__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->freg[rs2]%MOD_X);snoop_store(v,a+imm,8);}break;
         case OP_FADD:case OP_FSUB:case OP_FMUL:case OP_FDIV:case OP_FSQRT:{
-            /* P3：档位由 funct2 选（0=TF20,1=TF45）；TFFmt 已参数化 bias/max_exp/mant_trits。 */
+            /* P3：档位由 funct2 选（0=TF20,1=TF40）；TFFmt 已参数化 bias/max_exp/mant_trits。 */
             TFFmt *fm = in->funct2 ? &v->tf : &v->tf20;
             long me = fm->max_exp;
             __uint128_t x=v->freg[rs1],y=v->freg[rs2];
@@ -1909,7 +1907,7 @@ static inline void step(VM *v){
             break;
         }
         case OP_FCVTF:{
-            /* 整数→TF45：整数位精确（旧 double 往返在 3^34 附近丢 1ulp）。 */
+            /* 整数→TF40：整数位精确（旧 double 往返在 3^34 附近丢 1ulp）。 */
             v->freg[rd]=tf_from_i128(&v->tf,s(v->reg[rs1]))%MOD_X;
             break;
         }
@@ -2146,7 +2144,7 @@ static void vm_run_cg(VM *v, long max_steps){
 
 L_ADD:   { __int128_t r=(__int128_t)v->reg[rs1]+(__int128_t)v->reg[rs2]; TRI_PROF_ADD(r); v->reg[rd]=u(r); } NEXT();
 L_SUB:   { __int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]),r=a-b; TRI_PROF_SUB(a,b,r); v->reg[rd]=u((__int128_t)v->reg[rs1]-(__int128_t)v->reg[rs2]); } NEXT();
-L_MUL:   TRI_PROF_MUL(v->reg[rs1],v->reg[rs2]); v->reg[rd]=mulmod40_fast(v->reg[rs1],v->reg[rs2]); NEXT(); /* 只需低半 mod 3^45 */
+L_MUL:   TRI_PROF_MUL(v->reg[rs1],v->reg[rs2]); v->reg[rd]=mulmod40_fast(v->reg[rs1],v->reg[rs2]); NEXT(); /* 只需低半 mod 3^40 */
 L_DIV:   {__int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
             __int128_t q;divmod_word(a,b,&q,NULL);v->reg[rd]=u(q);} NEXT();          /* 无除法器 */
 L_REM:   {__int128_t a=s(v->reg[rs1]),b=s(v->reg[rs2]);if(b==0){v->exit_code=136;v->halted=1;return;}   /* 0.1.1b 除零 trap */
@@ -2194,7 +2192,7 @@ L_AMOOR: amo_exec(v,OP_AMOOR,rd,rs1,rs2); NEXT();
 L_AMOXOR:amo_exec(v,OP_AMOXOR,rd,rs1,rs2); NEXT();
 L_AMOMIN:amo_exec(v,OP_AMOMIN,rd,rs1,rs2); NEXT();
 L_AMOMAX:amo_exec(v,OP_AMOMAX,rd,rs1,rs2); NEXT();
-/* F 扩展（P2/P3）：与 step() 同语义；算术/比较档位由 in->funct2 选（0=TF20,1=TF45） */
+/* F 扩展（P2/P3）：与 step() 同语义；算术/比较档位由 in->funct2 选（0=TF20,1=TF40） */
 L_FLW:   v->freg[rd]=load_word(v,s(v->reg[rs1])+imm)%MOD_X; NEXT();
 L_FSW:   {__int128_t a=s(v->reg[rs1]);store_word(v,a+imm,v->freg[rs2]%MOD_X);snoop_store(v,a+imm,8);} NEXT();
 L_FADD:  {TFFmt*fm=in->funct2?&v->tf:&v->tf20; v->freg[rd]=tf_add(fm,v->freg[rs1],v->freg[rs2],0,fm->max_exp,POW3)%MOD_X;} NEXT();
@@ -2387,27 +2385,27 @@ static void vm_init_ex(VM *v,Inst *prog,int n,uint8_t *segmem,uint8_t *stdin_dat
     v->clock_sec=0;v->clock_nsec=0;v->rng_state=0x12345678;v->next_fd=3;
     v->priv=3;v->irq_timer=0;memset(v->csr,0,sizeof(v->csr));   /* Zicsr: 复位 M 态, CSR 清零 */
     v->lr_addr=-1;v->lr_valid=0;v->lr_version=0;                /* A 扩展保留集复位 */
-    tf45_init(&v->tf,POW3);                                     /* F 扩展：TF45 格式常量 */
+    tf45_init(&v->tf,POW3);                                     /* F 扩展：TF40 格式常量（float.h tf45_init 已按 TF40 填参） */
     tf20_init(&v->tf20,POW3);                                   /* P3：TF20 格式常量（wasm f32 档位） */
     v->stdin_data=stdin_data;v->stdin_len=stdin_len;v->stdin_pos=0;
     /* ---- crt0 进程信息（零页固定地址）----
      * 本 VM 栈向上生长（ADDI sp,sp,+frame），RISC-V Linux 的"sp 指向 argc"
      * 惯例会立刻被第一帧覆盖，故放零页固定地址。这是栈方向决定的必要偏差：
-     *   [0..8]   argc（1 字 = 9 tryte）
-     *   [9..17]  argv 数组首地址（数组放 mmap 区之上的高地址带）
-     *   [18..26] envp（NULL：本 VM 无环境变量）
+     *   [0..7]   argc（1 字 = 8 tryte）
+     *   [8..15]  argv 数组首地址（数组放 mmap 区之上的高地址带）
+     *   [16..23] envp（NULL：本 VM 无环境变量）
      * argv 数组：argc+1 个字（argv[argc]=NULL 结尾），每个元素指向
-     * 对应参数字符串（同样在高地址带，按 9 tryte 对齐，NUL 结尾）。 */
+     * 对应参数字符串（同样在高地址带，按 8 tryte 对齐，NUL 结尾）。 */
     if(gargc>0&&gargv){
         __int128_t base=v->mmap_ptr-16;         /* 参数区顶部（mmap 之下） */
-        __int128_t arr=base-(__int128_t)(gargc+1)*9;   /* argv 数组（字对齐天然成立） */
+        __int128_t arr=base-(__int128_t)(gargc+1)*8;   /* argv 数组（字对齐天然成立） */
         arr=((arr)/8)*8;
         store_word_nl(v,0,(__uint128_t)gargc);
-        store_word_nl(v,9,(__uint128_t)arr);
-        store_word_nl(v,18,0);                  /* envp=NULL */
-        __int128_t sp=arr-(__int128_t)gargc*9*12;  /* 字符串区：每参数最多 9*12 tryte */
+        store_word_nl(v,8,(__uint128_t)arr);
+        store_word_nl(v,16,0);                  /* envp=NULL */
+        __int128_t sp=arr-(__int128_t)gargc*8*12;  /* 字符串区：每参数最多 8*12 tryte */
         int argv8=getenv("TRV_ARGV8")!=0;          /* binary_c：每字符 [lo,hi] */
-        if(argv8) sp=arr-(__int128_t)gargc*9*24;
+        if(argv8) sp=arr-(__int128_t)gargc*8*24;
         sp=(sp/8)*8;
         for(int i=0;i<gargc;i++){
             size_t sl=strlen(gargv[i]);
@@ -2428,7 +2426,7 @@ static void vm_init_ex(VM *v,Inst *prog,int n,uint8_t *segmem,uint8_t *stdin_dat
             if(argv8) v->mem_ref[sentry+sl*per+1]=0;
             sp=sentry;
         }
-        store_word_nl(v,arr+(__int128_t)gargc*9,0);    /* argv[argc]=NULL */
+        store_word_nl(v,arr+(__int128_t)gargc*8,0);    /* argv[argc]=NULL */
     } else {
         /* 无 guest 参数：完全不动内存（零页可能被数据段占用，
          * wasm hello 的 data 段从 0 起，写零会把段数据清掉）。 */
@@ -2443,7 +2441,7 @@ static void usage(const char *p){fprintf(stderr,"用法: %s [-n 次数] [-t 线�
     "  -s  共享内存 SMP 模式：所有实例共享同一内存与原子锁\n"
     "  -a  AMP 模式：N 实例各持私有内存 + mailbox/共享窗，单步轮转调度\n"
     "  -m  最大执行步数（默认 50000000）\n"
-    "  -o  运行后把该 tryte 地址的 8-tryte word 以 9 字节写到 stdout\n"
+    "  -o  运行后把该 tryte 地址的 8-tryte word 以 8 字节写到 stdout\n"
     "  --  之后的参数作为 guest 程序的 argv（argv[0]=.trv 路径）\n",p);}
 static void trv_tele_dump(VM *v, long total_steps)
 {
@@ -2629,7 +2627,7 @@ int main(int argc,char**argv){
     double sec=(t1.tv_sec-t0.tv_sec)+(t1.tv_nsec-t0.tv_nsec)/1e9;
     if(outaddr>=0 && outaddr+8<=MEMSZ){
         uint8_t *base=shared_mem?shared_mem:vms[0].mem_ref;
-        for(int i=0;i<8;i++) fwrite(&base[outaddr+i],1,1,stdout);  /* 9 tryte */
+        for(int i=0;i<8;i++) fwrite(&base[outaddr+i],1,1,stdout);  /* 8 tryte */
     } else fwrite(vms[0].output,1,vms[0].out_len,stdout);
     long total_steps=0;for(int r=0;r<repeat;r++)total_steps+=vms[r].steps;
     fprintf(stderr,"\n[TriRV C VM] 实例=%d 指令=%d 步数=%ld 时间=%.4fs 吞吐=%.2f MIPS exit=%lld halted=%d shared=%d\n",

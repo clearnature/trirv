@@ -19,12 +19,12 @@ static void unpack5(uint8_t byte, int t[5]) {
     }
 }
 
-/* 45-trit word = 9 trytes = 9 bytes */
-static void pack45(const int t[45], uint8_t out[9]) {
-    for (int g = 0; g < 9; g++) out[g] = pack5(t + 5 * g);
+/* 40-trit word = 8 trytes = 8 bytes（ADR-01 v2） */
+static void pack40(const int t[40], uint8_t out[8]) {
+    for (int g = 0; g < 8; g++) out[g] = pack5(t + 5 * g);
 }
-static void unpack45(const uint8_t in[9], int t[45]) {
-    for (int g = 0; g < 9; g++) unpack5(in[g], t + 5 * g);
+static void unpack40(const uint8_t in[8], int t[40]) {
+    for (int g = 0; g < 8; g++) unpack5(in[g], t + 5 * g);
 }
 
 /* trit-level adder for unbalanced ternary (0,1,2) */
@@ -70,16 +70,16 @@ int main(void) {
                memcmp(samples[i],u,sizeof u)==0 ? "OK":"FAIL");
     }
 
-    printf("\n=== Test 3: 45-trit word (9 trytes) roundtrip ===\n");
-    int t45[45], u45[45];
-    uint8_t b9[9];
-    for (int i = 0; i < 45; i++) t45[i] = (i * i + 1) % 3;
-    pack45(t45, b9);
-    unpack45(b9, u45);
-    int e45 = memcmp(t45, u45, sizeof t45) != 0;
-    printf("  45 trits -> 9 bytes -> 45 trits: %s\n", e45 ? "FAIL" : "PASS");
-    printf("  packed bytes:"); for (int i = 0; i < 9; i++) printf(" %3u", b9[i]); printf("\n");
-    fail += e45;
+    printf("\n=== Test 3: 40-trit word (8 trytes) roundtrip ===\n");
+    int t40[40], u40[40];
+    uint8_t b8[8];
+    for (int i = 0; i < 40; i++) t40[i] = (i * i + 1) % 3;
+    pack40(t40, b8);
+    unpack40(b8, u40);
+    int e40 = memcmp(t40, u40, sizeof t40) != 0;
+    printf("  40 trits -> 8 bytes -> 40 trits: %s\n", e40 ? "FAIL" : "PASS");
+    printf("  packed bytes:"); for (int i = 0; i < 8; i++) printf(" %3u", b8[i]); printf("\n");
+    fail += e40;
 
     printf("\n=== Test 4: trit adder with carry (unbalanced 0,1,2) ===\n");
     int carry = 0;

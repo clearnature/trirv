@@ -7,7 +7,7 @@
 static __uint128_t POW3[46],MOD_X;
 static uint8_t TRIT_TAB[243][5],LUT_MIN[243][243],LUT_MAX[243][243],LUT_NOT[243];
 static void init(void){
-  POW3[0]=1;for(int i=1;i<=45;i++)POW3[i]=POW3[i-1]*3;MOD_X=POW3[45];
+  POW3[0]=1;for(int i=1;i<=45;i++)POW3[i]=POW3[i-1]*3;MOD_X=POW3[40];  /* ADR-01 v2：3^40 */
   for(int v=0;v<243;v++){int x=v;for(int i=0;i<5;i++){TRIT_TAB[v][i]=x%3;x/=3;}}
   for(int a=0;a<243;a++){
     int x=a;uint8_t nt=0,p=1;for(int i=0;i<5;i++){nt+=(2-x%3)*p;x/=3;p*=3;}LUT_NOT[a]=nt;
@@ -18,21 +18,21 @@ static void init(void){
     }
   }
 }
-static void unpack45(__uint128_t val,uint8_t out[48]){
-  for(int i=0;i<9;i++){uint8_t t=(uint8_t)(val/POW3[5*i]%243);memcpy(out+5*i,TRIT_TAB[t],5);}out[45]=out[46]=out[47]=0;
+static void unpack40(__uint128_t val,uint8_t out[48]){
+  for(int i=0;i<8;i++){uint8_t t=(uint8_t)(val/POW3[5*i]%243);memcpy(out+5*i,TRIT_TAB[t],5);}out[40]=out[41]=out[42]=out[43]=out[44]=out[45]=out[46]=out[47]=0;
 }
-static __uint128_t pack45(const uint8_t in[48]){
-  __uint128_t val=0,p=1;for(int i=0;i<45;i++){val+=(__uint128_t)in[i]*p;p*=3;}return val%MOD_X;
+static __uint128_t pack40(const uint8_t in[48]){
+  __uint128_t val=0,p=1;for(int i=0;i<40;i++){val+=(__uint128_t)in[i]*p;p*=3;}return val%MOD_X;
 }
 /* 原版 */
 static __uint128_t old(int mode,__uint128_t a,__uint128_t b){
-  uint8_t ta[48],tb[48];unpack45(a,ta);unpack45(b,tb);
-  for(int i=0;i<45;i++){
+  uint8_t ta[48],tb[48];unpack40(a,ta);unpack40(b,tb);
+  for(int i=0;i<40;i++){
     if(mode==0)ta[i]=ta[i]<tb[i]?ta[i]:tb[i];
     else if(mode==1)ta[i]=ta[i]>tb[i]?ta[i]:tb[i];
     else ta[i]=2-ta[i];
   }
-  return pack45(ta);
+  return pack40(ta);
 }
 /* 无除法器版：magic mul+shift */
 #define DV_MAGIC 75912527052302682ULL
@@ -48,7 +48,7 @@ static inline uint64_t dvmod(__uint128_t x,uint8_t *rem){
 }
 static __uint128_t nodev(int mode,__uint128_t a,__uint128_t b){
   const __uint128_t B=243;__uint128_t res=0,p=1;
-  for(int i=0;i<9;i++){uint8_t ta,tb;a=dvmod(a,&ta);b=dvmod(b,&tb);
+  for(int i=0;i<8;i++){uint8_t ta,tb;a=dvmod(a,&ta);b=dvmod(b,&tb);
     uint8_t r=mode==0?LUT_MIN[ta][tb]:(mode==1?LUT_MAX[ta][tb]:LUT_NOT[ta]);
     res+=(__uint128_t)r*p;p*=B;}
   return res;
@@ -56,7 +56,7 @@ static __uint128_t nodev(int mode,__uint128_t a,__uint128_t b){
 /* 优化版：常数243 Horner + 查表 */
 static __uint128_t opt(int mode,__uint128_t a,__uint128_t b){
   const __uint128_t B=243;__uint128_t res=0,p=1;
-  for(int i=0;i<9;i++){
+  for(int i=0;i<8;i++){
     uint8_t ta=(uint8_t)(a%B),tb=(uint8_t)(b%B);a/=B;b/=B;
     uint8_t r=mode==0?LUT_MIN[ta][tb]:(mode==1?LUT_MAX[ta][tb]:LUT_NOT[ta]);
     res+=(__uint128_t)r*p;p*=B;

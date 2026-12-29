@@ -13,11 +13,11 @@
 #include <immintrin.h>
 #endif
 
-#define XLEN 45
+#define XLEN 40   /* ADR-01 v2：40 trit = 8 tryte */
 static __uint128_t POW3[46], MOD_X;
 static uint8_t TRIT_TAB[243][5];
 static void init(void){
-    POW3[0]=1; for(int i=1;i<=45;i++) POW3[i]=POW3[i-1]*3; MOD_X=POW3[45];
+    POW3[0]=1; for(int i=1;i<=45;i++) POW3[i]=POW3[i-1]*3; MOD_X=POW3[40];
     for(int v=0;v<243;v++){int x=v;for(int i=0;i<5;i++){TRIT_TAB[v][i]=x%3;x/=3;}}
 }
 /* 跨平台 cycle 计时：x86 用 rdtsc，Apple Silicon/ARM 用虚拟计数器 cntvct，
@@ -35,12 +35,12 @@ static inline uint64_t rdtsc(void){
 
 /* ---- 各阶段，用 volatile 汇点防优化掉 ---- */
 static volatile uint64_t sink;
-static inline void unpack45(__uint128_t val,uint8_t out[48]){
-    for(int i=0;i<9;i++){uint8_t t=(uint8_t)(val/POW3[5*i]%243);memcpy(out+5*i,TRIT_TAB[t],5);}
-    out[45]=out[46]=out[47]=0;
+static inline void unpack40(__uint128_t val,uint8_t out[48]){
+    for(int i=0;i<8;i++){uint8_t t=(uint8_t)(val/POW3[5*i]%243);memcpy(out+5*i,TRIT_TAB[t],5);}
+    out[40]=out[41]=out[42]=out[43]=out[44]=out[45]=out[46]=out[47]=0;
 }
-static inline __uint128_t pack45(const uint8_t in[48]){
-    __uint128_t val=0,p=1;for(int i=0;i<45;i++){val+=(__uint128_t)in[i]*p;p*=3;}return val%MOD_X;
+static inline __uint128_t pack40(const uint8_t in[48]){
+    __uint128_t val=0,p=1;for(int i=0;i<40;i++){val+=(__uint128_t)in[i]*p;p*=3;}return val%MOD_X;
 }
 /* tryte 查表：直接对 8 个 tryte 做 min/max，避免逐 trit 除法 */
 static uint8_t LUT_MIN[243][243],LUT_MAX[243][243];
@@ -55,7 +55,7 @@ static void init_lut(void){
 }
 static inline __uint128_t tritwise_lut(int mode,__uint128_t a,__uint128_t b){
     __uint128_t res=0,p=1;
-    for(int i=0;i<9;i++){
+    for(int i=0;i<8;i++){
         uint8_t ta=(uint8_t)(a/POW3[5*i]%243),tb=(uint8_t)(b/POW3[5*i]%243);
         uint8_t r = mode==0?LUT_MIN[ta][tb]:(mode==1?LUT_MAX[ta][tb]:0);
         if(mode==2){/* not: 2 - trit，逐 tryte 需重算 */}
@@ -68,7 +68,7 @@ static inline __uint128_t tritwise_lut(int mode,__uint128_t a,__uint128_t b){
 static inline __uint128_t tritwise_opt(int mode,__uint128_t a,__uint128_t b){
     const __uint128_t B243=243;
     __uint128_t res=0,p=1;
-    for(int i=0;i<9;i++){          /* 从低 tryte 累加，p 累乘 243 */
+    for(int i=0;i<8;i++){          /* 从低 tryte 累加，p 累乘 243 */
         uint8_t ta=(uint8_t)(a%B243), tb=(uint8_t)(b%B243);
         a/=B243; b/=B243;
         uint8_t r = mode==0?LUT_MIN[ta][tb]:LUT_MAX[ta][tb];
@@ -77,9 +77,9 @@ static inline __uint128_t tritwise_opt(int mode,__uint128_t a,__uint128_t b){
     return res;
 }
 /* 优化版 unpack：反复除常数 243 */
-static inline void unpack_opt(__uint128_t val,uint8_t out[45]){
+static inline void unpack_opt(__uint128_t val,uint8_t out[40]){
     const __uint128_t B243=243;
-    for(int i=0;i<45;i+=5){uint8_t t=(uint8_t)(val%B243);val/=B243;memcpy(out+i,TRIT_TAB[t],5);}
+    for(int i=0;i<40;i+=5){uint8_t t=(uint8_t)(val%B243);val/=B243;memcpy(out+i,TRIT_TAB[t],5);}
 }
 
 /* 无除法器版本：magic mul+shift 替代 /243 */
@@ -96,7 +96,7 @@ static inline __uint128_t dvmod(__uint128_t x,uint8_t *rem){
 }
 static inline __uint128_t tritwise_nodev(int mode,__uint128_t a,__uint128_t b){
   __uint128_t res=0,p=1;
-  for(int i=0;i<9;i++){uint8_t ta,tb;a=dvmod(a,&ta);b=dvmod(b,&tb);
+  for(int i=0;i<8;i++){uint8_t ta,tb;a=dvmod(a,&ta);b=dvmod(b,&tb);
     uint8_t r=mode==0?LUT_MIN[ta][tb]:(mode==1?LUT_MAX[ta][tb]:0);
     res+=(__uint128_t)r*p;p*=243;}
   return res;
@@ -105,15 +105,15 @@ int main(int argc,char**argv){
     init();init_lut();
     long N=argc>1?atol(argv[1]):2000000;
     __uint128_t A=0x123456789abcdefULL,B=0xfedcba987654321ULL;
-    uint8_t ta[48],tb[48];unpack45(A,ta);unpack45(B,tb);
+    uint8_t ta[48],tb[48];unpack40(A,ta);unpack40(B,tb);
     uint64_t t0,t1;
     double cyc_stage,cyc_full;
 
     /* 1) unpack only */
     t0=rdtsc();
-    for(long i=0;i<N;i++){unpack45(A+i,ta);sink+=ta[i%45];}
+    for(long i=0;i<N;i++){unpack40(A+i,ta);sink+=ta[i%40];}
     t1=rdtsc(); double cy_unpack=(double)(t1-t0)/N;
-    printf("unpack45 (9×128位除法)      : %6.2f cyc/次\n",cy_unpack);
+    printf("unpack40 (8×128位除法)      : %6.2f cyc/次\n",cy_unpack);
 
     /* 2) min/max only (SIMD vs scalar) */
     t0=rdtsc();
@@ -122,9 +122,9 @@ int main(int argc,char**argv){
         __m256i va=_mm256_loadu_si256((const __m256i*)ta),vb=_mm256_loadu_si256((const __m256i*)tb);
         __m256i vr=_mm256_max_epu8(va,vb);_mm256_storeu_si256((__m256i*)ta,vr);
 #else
-        for(int j=0;j<45;j++) if(ta[j]<tb[j]) ta[j]=tb[j];
+        for(int j=0;j<40;j++) if(ta[j]<tb[j]) ta[j]=tb[j];
 #endif
-        sink+=ta[i%45];
+        sink+=ta[i%40];
     }
     t1=rdtsc(); double cy_max=(double)(t1-t0)/N;
 #ifdef __AVX2__
@@ -132,26 +132,26 @@ int main(int argc,char**argv){
 #else
 #define MAX_LABEL "scalar"
 #endif
-    printf("max45    (%s)       : %6.2f cyc/次\n",MAX_LABEL,cy_max);
+    printf("max40    (%s)       : %6.2f cyc/次\n",MAX_LABEL,cy_max);
 
     /* 3) pack only */
     t0=rdtsc();
-    for(long i=0;i<N;i++){sink+=(uint64_t)(pack45(ta)>>64);}
+    for(long i=0;i<N;i++){sink+=(uint64_t)(pack40(ta)>>64);}
     t1=rdtsc(); double cy_pack=(double)(t1-t0)/N;
-    printf("pack45   (45×乘加+取模)     : %6.2f cyc/次\n",cy_pack);
+    printf("pack40   (40×乘加+取模)     : %6.2f cyc/次\n",cy_pack);
 
     /* 4) 完整 tritwise (基线) */
-    unpack45(A,ta);unpack45(B,tb);
+    unpack40(A,ta);unpack40(B,tb);
     t0=rdtsc();
     for(long i=0;i<N;i++){
-        unpack45(A+i,ta);unpack45(B+i,tb);
+        unpack40(A+i,ta);unpack40(B+i,tb);
 #ifdef __AVX2__
         __m256i va=_mm256_loadu_si256((const __m256i*)ta),vb=_mm256_loadu_si256((const __m256i*)tb);
         __m256i vr=_mm256_max_epu8(va,vb);_mm256_storeu_si256((__m256i*)ta,vr);
 #else
-        for(int j=0;j<45;j++) if(ta[j]<tb[j]) ta[j]=tb[j];
+        for(int j=0;j<40;j++) if(ta[j]<tb[j]) ta[j]=tb[j];
 #endif
-        sink+=(uint64_t)(pack45(ta)>>64);
+        sink+=(uint64_t)(pack40(ta)>>64);
     }
     t1=rdtsc(); cyc_full=(double)(t1-t0)/N;
     printf("完整 tritwise 基线          : %6.2f cyc/次\n",cyc_full);
@@ -170,7 +170,7 @@ int main(int argc,char**argv){
 
     /* 7) 优化版 unpack */
     t0=rdtsc();
-    for(long i=0;i<N;i++){unpack_opt(A+i,ta);sink+=ta[i%45];}
+    for(long i=0;i<N;i++){unpack_opt(A+i,ta);sink+=ta[i%40];}
     t1=rdtsc(); double cy_unpack_opt=(double)(t1-t0)/N;
     printf("unpack OPT   (常数243)       : %6.2f cyc/次  加速 %5.2fx\n",cy_unpack_opt,cy_unpack/cy_unpack_opt);
     /* 8) 无除法器版 */
