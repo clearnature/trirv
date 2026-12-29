@@ -91,10 +91,10 @@ static void assign_glob_addrs(void){
             }
             continue;
         }
-        /* C11 _Alignas（2026-12-05）：生效对齐 = align_effective(自然, align)；不弱于 9
-         * 的请求取 lcm（_Alignas(16) int → 144 = lcm(9,16)），char _Alignas(8) → 8。
-         * 无 _Alignas 的对象保持原 9 对齐——既有全局布局逐字节不变。 */
-        int galn=9;
+        /* C11 _Alignas（2026-12-05）：生效对齐 = align_effective(自然, align)；不弱于 8
+         * 的请求取 lcm（_Alignas(16) int → 16 = lcm(8,16)），char _Alignas(8) → 8。
+         * 无 _Alignas 的对象保持原 8 对齐——既有全局布局逐字节不变。 */
+        int galn=8;
         if(g->align) galn=align_effective(g->name,g->align,ty_align_of(g->adt),0);   /* C3 */
         g->addr=((pos+galn-1)/galn)*galn;
         g->size=g->ext_size>0?g->ext_size:(int)type_size(g->adt);   /* C2-c */
@@ -111,7 +111,7 @@ static void gen_glob_data(void){
         global_init_data(g->adt,g->init,&g->data,g->size,&g->strinit);   /* C2-e1 */
         if(g->strinit){                   /* 指针初始化为字符串字面量 */
             Node*strnode=g->init;
-            enc_word(strnode->straddr,g->data,9);
+            enc_word(strnode->straddr,g->data,8);
         }
     }
     /* TRVO 导入的 GLOB 初值回填（hex → data；tvo_import 收集） */
@@ -155,8 +155,8 @@ static void reloc_resolve(int after_asm){
             if(ta<0){ fprintf(stderr,"link error: undefined reference to '%s'（%s 的地址初值）\n",r->gsym?r->gsym:"?",r->gname); exit(1); }
             a+=ta;
         }
-        if(r->off<0||r->off+9>g->size){ fprintf(stderr,"link error: 重定位越界（%s+%d）\n",r->gname,r->off); exit(1); }
-        enc_word(a,g->data+r->off,9);
+        if(r->off<0||r->off+8>g->size){ fprintf(stderr,"link error: 重定位越界（%s+%d）\n",r->gname,r->off); exit(1); }
+        enc_word(a,g->data+r->off,8);   /* TF40：字=8 tryte（旧 45-trit 是 9，越界根因） */
     }
 }
 #pragma GCC diagnostic pop

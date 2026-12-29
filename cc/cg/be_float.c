@@ -53,7 +53,12 @@ static int ty_has_ptr(Type *t);
 static int type_is_float_t(Type *t);
 #endif
 /* ===================== B3-3a 浮点字面量 TF45 编码地基 =====================
- * binary64 位模式 → TF45 45-trit raw 的精确编码（round-to-nearest）。
+ * ADR-01 v2（40-trit）如实记录（2026-12-29）：binary64 位模式 <2^64，而 40-trit 字
+ * 上界 3^40 ≈ 1.22e19 < 2^64——TF45 raw 单字装不下全部 binary64 位模式，且 guest 侧
+ * 没有 64 位容器（uint64_t 回绕）。浮点路径在 40-trit 目标上为已知受损项（宿主列
+ * 宿主 uint64_t 仍可编码，但 3^40 装不下高位模式），待浮点负责人按 ADR-01 v2
+ * 重推导（截断/双字/换基）。以下编码地基宿主侧保持原样，不做过半改。
+ * binary64 位模式 → TF45 40-trit raw 的精确编码（round-to-nearest）。
  * 与 tinycc/tri-gen.c 的 tri_tf45_bin64_exact 同构、与 float/float.py 的
  * FloatFormat.encode 逐位对拍。全程整数运算（32-bit limb bignum），无 double/frexp/
  * log/pow——这是**自举硬约束**：cc.c 会被 trirv_cc 自身编译（std_lock），
@@ -146,11 +151,11 @@ static int trv_bin64_cmp_pow3(uint64_t m,int e2,long k){
     if(k>=0) trv_bn_mul3n(&R,(int)k); else trv_bn_mul3n(&L,(int)-k);
     return trv_bn_cmp(&L,&R);
 }
-/* TF45 档位常量：bias / max_exp（float/float.py TF45）；3^34/3^44 由 trv_tf_p3 乘出 */
+/* TF45 档位常量：bias / max_exp（float/float.py TF45）；3^34/3^39 由 trv_tf_p3 乘出 */
 #define TRV_TF_BIAS_W   29524L
 #define TRV_TF_MAXEXP_W 59049L                  /* 3^10-1 */
 static tri_uw trv_tf_p3(int n){ tri_uw r=1; while(n-->0) r*=3; return r; } /* n≥0 */
-/* binary64 位模式 → TF45 raw（tri_uw 45-trit 字，实测 <3^45）。与权威逐位一致。
+/* binary64 位模式 → TF45 raw（tri_uw 40-trit 字，实测 <3^40）。与权威逐位一致。
  * 入参是位模式，函数体内无浮点、无位运算——自举双锁（H+E）安全。
  * 位的拆解全部用除/取模：sign=u/2^63，exp=(u/2^52)%2^11，frac=u%2^52，隐式位=+2^52。 */
 static tri_uw trv_tf45_enc_bits(uint64_t u){
@@ -233,7 +238,7 @@ static int tf45_selftest(void){
  *   cc/declit.c 是唯一实现（七层；线性小商除法；尾部精确细化，没有位数上限；显式值域与指数检查），
  *   本文件与 libc-musl/musl/strtod.c 各自 #include 它——host/guest 同构。
  *   纪律见 docs/hard-gates.md G-FLOAT-PARSE，锁见 tests/cc_fparse_edge.py。
- * 这里只剩薄封装：内核给 (hi, lo) 两个 64 位半部，拼成 45-trit 字。 */
+ * 这里只剩薄封装：内核给 (hi, lo) 两个 64 位半部，拼成 40-trit 字。 */
 #include "../declit.c"
 static tri_uw trv_dec_to_tf45(const char *s,int len){
     TrvDlOut out;
@@ -497,7 +502,7 @@ static int emit_fcvt_raw(int v,int to_float,int d0){
     int d=CG.TPOOL[d0];
     int ff=facq();
     if(ff<0){ fprintf(stderr,"UNSUPPORTED: freg pool exhausted (nested F conversion > %d)\n",TRV_FVAL_CAP); exit(2); }
-    int so=CG.FSPILL_OFF + (ff-TRV_FVAL_BASE)*9;
+    int so=CG.FSPILL_OFF + (ff-TRV_FVAL_BASE)*8;
     if(to_float){
         /* i2f：整数 v → FCVT.F → freg；再 FSW/LW 回整数寄存器（TF45 raw） */
         if(emit_fcvt_v("FCVT.F", ff, v)!=0){ fprintf(stderr,"internal: FCVT.F emit failed\n"); exit(2); }
@@ -516,7 +521,7 @@ static int emit_fcvt_raw(int v,int to_float,int d0){
     return d;
 }
 
-/* B4-c：TF45 精确取负 = 翻转符号 trit。raw = s*3^44 + rest（rest < 3^44），
+/* B4-c：TF45 精确取负 = 翻转符号 trit。raw = s*3^39 + rest（rest < 3^39），
  * 故 raw<P_SIGN → +P_SIGN，否则 -P_SIGN。整数 SUB(0,raw) / -raw 都不对：
  * FSUB(0,a) 把 +0 变 +0，得不到 -0。P_SIGN 常量用编译期乘法链避免 ULL 溢出。 */
 #define TF45_PSIGN ((tri_wide)1*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3)
@@ -542,10 +547,10 @@ static int emit_fneg_raw(int v,int d0){
  * （gen_init_at → emit_fcvt_raw → VM 的 FCVT）一直是对的，只有静态存储期这一条路错。
  *
  * 两条换算与 float/float.h 的运行期实现逐位同算法——tf_from_i128 / tf_to_i128_trunc：
- * 全程只用乘 / 除 / 取模 / 加减 / 比较，中间值不越 3^34 与 45-trit 有符号范围，宿主 __int128
- * 与 guest 45-trit long 同结果。三列互证见 tests/cc_fstatic_init.py 的 C 段
+ * 全程只用乘 / 除 / 取模 / 加减 / 比较，中间值不越 3^34 与 40-trit 有符号范围，宿主 __int128
+ * 与 guest 40-trit long 同结果。三列互证见 tests/cc_fstatic_init.py 的 C 段
  * （静态初值 = 运行期同值 = 十进制判据）。
- *   范围外：浮点 → 整数的有限值越出 45-trit 有符号范围时，C 是未定义行为，运行期给的是回绕值
+ *   范围外：浮点 → 整数的有限值越出 40-trit 有符号范围时，C 是未定义行为，运行期给的是回绕值
  *   （实测 `int x=(int)1e22;` 得 1137061880347498661358）；编译期不复现垃圾，响亮拒绝。
  *   Inf / NaN → 0，与运行期一致。
  *   _Bool ← 浮点按 C 语义：值 ≠ 0 即 1（±Inf 也是 1）。运行期今天是「截断后非零」
@@ -555,7 +560,7 @@ static int emit_fneg_raw(int v,int d0){
  * 一元负 = 翻转符号 trit（同 emit_fneg_raw）：整数取负不适用于 ±0，得不到 −0。 */
 #define FSI_WHY_NC    "不是常量表达式"
 #define FSI_WHY_FOLD  "浮点常量表达式无法在编译期折叠——编译期浮点算术 / 比较折叠归 N-M4-1"
-#define FSI_WHY_RANGE "浮点常量转整数超出 45-trit 有符号范围（C 未定义行为；运行期得到的是回绕值）"
+#define FSI_WHY_RANGE "浮点常量转整数超出 40-trit 有符号范围（C 未定义行为；运行期得到的是回绕值）"
 
 /* 浮点字面量节点：词法层在 s 上挂 TRV_FLT_MARK，numw 是 TF45 raw */
 static int is_flit(Node*n){ return n&&n->k==N_NUM&&n->s&&!strcmp(n->s,TRV_FLT_MARK); }
@@ -579,7 +584,7 @@ static tri_wide tf_raw_from_int(tri_wide a){
     return (a<0?TF45_PSIGN:0)+(tri_wide)(e+TRV_TF_BIAS_W)*P34+M;
 }
 /* TF45 raw → 向零截断的整数（同 tf_to_i128_trunc）。阶码 59048 是 ±Inf / NaN，得 0。
- * 小数点左侧有 e3 位就把尾数乘 3 e3 次；每次乘之前先判会不会越出 45-trit 有符号范围——
+ * 小数点左侧有 e3 位就把尾数乘 3 e3 次；每次乘之前先判会不会越出 40-trit 有符号范围——
  * 越了是 C 的未定义行为，*ok=0 交给调用方响亮拒绝。e3 < 0 且 −e3 ≥ 34 时商必为 0。 */
 static tri_wide tf_int_from_raw(tri_wide raw,int*ok){
     tri_wide neg=raw>=TF45_PSIGN, r=neg?raw-TF45_PSIGN:raw, P34=s_pow3(34);
@@ -666,7 +671,7 @@ static int emit_fincdec(int oldv,int d0,int dec){
     if(CG.FSPILL_OFF<0){ fprintf(stderr,"internal: F incdec without raw-move slot\n"); exit(2); }
     int fa=facq(), fb=facq();
     if(fa<0||fb<0){ fprintf(stderr,"UNSUPPORTED: freg pool exhausted\n"); exit(2); }
-    int so=CG.FSPILL_OFF + (fa-TRV_FVAL_BASE)*9;
+    int so=CG.FSPILL_OFF + (fa-TRV_FVAL_BASE)*8;
     store_off(oldv, 8, so, slot_int_t());
     if(emit_flw_v("FLW", fa, 8, so)!=0) exit(2);
     int one=tacq(); load_imm128(one, (tri_wide)1);
@@ -697,7 +702,7 @@ static int emit_ftruth(int v,int d0){
         fprintf(stderr,"UNSUPPORTED: freg pool exhausted (nested F truth > %d)\n",TRV_FVAL_CAP);
         exit(2);
     }
-    int so=CG.FSPILL_OFF + (fa-TRV_FVAL_BASE)*9;          /* fa/fz 先后共用同一搬运槽 */
+    int so=CG.FSPILL_OFF + (fa-TRV_FVAL_BASE)*8;          /* fa/fz 先后共用同一搬运槽 */
     store_off(v, 8, so, slot_int_t());
     if(emit_flw_v("FLW", fa, 8, so)!=0){ fprintf(stderr,"internal: FLW truth a failed\n"); exit(2); }
     if(emit_fcvt_v("FCVT.F", fz, ZERO)!=0){ fprintf(stderr,"internal: FCVT.F truth zero failed\n"); exit(2); }

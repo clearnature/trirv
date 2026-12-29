@@ -4,7 +4,7 @@
    依赖编译器的变参机制：
      - 变参函数形参表末尾 `...`
      - va_list / va_start(ap) / va_arg(ap, type) / va_end(ap)
-     - 本 ABI 所有参数等宽 9 tryte，char 实参按整数提升，故 va_arg 按字读取
+     - 本 ABI 所有参数等宽 8 tryte，char 实参按整数提升，故 va_arg 按字读取
 
    对外 API：
      int strlen(char *s)

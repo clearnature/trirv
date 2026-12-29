@@ -180,8 +180,8 @@ static char* take_name(int line){
     if(atk(TK_NUM)||atk(TK_STR)){ cx_errorf("L%d: error: expected identifier, got '%s'\n",line,tok_desc()); return ""; }
     return take()->s;
 }
-/* 数组维度：子集只接受正整数字面量（45-trit 全精度）。
- * 上限 3^14=4782969 trytes：16MiB 栈的约 29%，给多对象留余量；
+/* 数组维度：子集只接受正整数字面量（40-trit 全精度）。
+ * 上限 3^14=4782968 trytes：16MiB 栈的约 29%，给多对象留余量；
  * 禁止 atoi/int 截断造成静默小帧。 */
 #define TRI_MAX_OBJ_BYTES 4782969
 static void tri_wide_dec(tri_wide v,char*out,size_t cap){
@@ -655,10 +655,10 @@ static void complex_struct_init(void){
     sd.m=calloc(2,sizeof(Member));   /* M6 第三刀：calloc——Member.anon（2026-12-05 新增字段）
                                       * 在 P5 时代不存在，malloc 残留垃圾会让 slot_off 野指针解引用 */
     sd.m[0].name=strdup("re"); sd.m[0].ty=strdup("double"); sd.m[0].off=0;
-    sd.m[1].name=strdup("im"); sd.m[1].ty=strdup("double"); sd.m[1].off=9;
+    sd.m[1].name=strdup("im"); sd.m[1].ty=strdup("double"); sd.m[1].off=8;
     sd.m[0].adt=type_basic(CX.types,TY_DOUBLE);
     sd.m[1].adt=type_basic(CX.types,TY_DOUBLE);
-    sd.nm=2; sd.cap=2; sd.size=18; sd.aln=9;
+    sd.nm=2; sd.cap=2; sd.size=16; sd.aln=8;
     GROW(SYM.STRUCTS,SYM.CAPSTRUCT,SYM.NSTRUCT,StructDef);
     SYM.STRUCTS[SYM.NSTRUCT++]=sd;
     /* M6 第三刀：复数四则的静态草稿槽（P5 __compl 判例）——值上下文结果地址。
@@ -796,7 +796,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
     }
     /* typedef 别名（0.1.16 勘误：必须放在 const/extern 之后——
      * `extern PTok *P_toks;` 曾因 extern 先行而退化成裸 "PTok*"，
-     * 结构体数组下标按 9 缩放 → 词法器 token 表全错）。类型串从别名登记的布局类型打印。 */
+     * 结构体数组下标按 8 缩放 → 词法器 token 表全错）。类型串从别名登记的布局类型打印。 */
     if(atk(TK_ID)&&typedef_find(cur()->s)){
         t=typedef_find_adt(cur()->s); lt=typedef_find_ladt(cur()->s);
         take();
@@ -813,7 +813,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
      * 只有显式 signed char 走 LB 符号扩展取 -121..121。 */
     /* 整型变体是**不同的类型**（2026-12-05，C11 _Generic / C23 typeof 的正确性前提）：
      * 此前 long/short 一律归一成 "int"、unsigned long 归一成 "unsigned"，
-     * `_Generic(1L, int: 1)` 会静默命中 int 支。本 ABI 各整型同宽（9 tryte）——
+     * `_Generic(1L, int: 1)` 会静默命中 int 支。本 ABI 各整型同宽（8 tryte）——
      * 区别只在类型标识（与 ILP32 下 int≡long 同宽同理）。类型串就是 Type ADT 的
      * basic_name（short / unsigned short / long / unsigned long / long long / unsigned long long）。
      * 无符号性判定见 type_is_uint_t()——按种类判，勿按 "unsigned" 全等判。 */
@@ -856,7 +856,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
            （SW4 mod 3^20 截断 / LW4 sx20 符号扩展），寄存器内 int 语义 */
         t=type_basic(CX.types,TY_TINT2);
     } else if(accept("__tint")){
-        /* __tint（批B）：Kleene 逻辑词（9 tryte，与 int 同宽）——& | ~ ==
+        /* __tint（批B）：Kleene 逻辑词（8 tryte，与 int 同宽）——& | ~ ==
            != 真值判断直发，^/序比较/算术/混 int 门控拒绝 */
         t=type_basic(CX.types,TY_TINT);
     } else if(accept("__tbool")){
@@ -867,7 +867,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
         if(getenv("TRV_MEMB")) fprintf(stderr,"[cx] accept long=%d double=%d float=%d cur=%s\n",
                 accept("long"),accept("double"),accept("float"),cur()->s?cur()->s:"?");
         /* M6 第三刀（P5 原样）：_Complex [long|double|float] → 两 TF45 字载体 ABI
-         * （re/im 各 9 tryte，总 18）。float/double 在本目标同宽。 */
+         * （re/im 各 8 tryte，总 16）。float/double 在本目标同宽。 */
         accept("long"); accept("double"); accept("float");
         /* C11 6.7.2.4p3：complex of complex 无效——显式拒绝（不静默当结构体） */
         if(at("_Complex")){
@@ -878,7 +878,7 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
         LEX.FLOAT_SEEN=1;                 /* 分量豁免（is_cx_part）依赖此旗标 */
         while(accept_qual()){ }
     } else if(at("double")||at("float")){
-        /* 放行——独立的 double / float 是 9-tryte 载体类型（变量、形参、返回类型、指针、强转、成员、
+        /* 放行——独立的 double / float 是 8-tryte 载体类型（变量、形参、返回类型、指针、强转、成员、
          * typedef、sizeof(类型)…都经这里）；同类型搬运是原样拷贝，算术、比较、真值与整浮转换在语义层
          * 拦（fsem）。此前这一支是解析期硬拒（同日步骤 3 初版）。 */
         /* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
@@ -1043,7 +1043,7 @@ static Node* parse_primary(void){
     /* C11 _Generic(ctrl, T1: e1, T2: e2, …, default: ed)（2026-12-05）：
      * 控制表达式**不求值**（仅取类型）；按其类型在关联列表里选一支，结果即该支
      * 表达式；未匹配且无 default = 编译错误。类型比较用规范类型串（与 typeof 同源）。
-     * 本目标类型模型下各整型同宽（9 tryte）但**类型身份不同**（parse_type 自
+     * 本目标类型模型下各整型同宽（8 tryte）但**类型身份不同**（parse_type 自
      * 2026-12-05 起保留 short/long/long long 及无符号变体的独立类型串），
      * 故 `_Generic(1L, long: 2)` 命中 long 支、`_Generic(1, long: 2)` 不命中。 */
     if(at("_Generic")){
@@ -1124,7 +1124,7 @@ static Node* parse_primary(void){
     }
     if(accept("(")){
         /* cast 探测： "(" 后是类型关键字/typedef别名 则按 cast 解析。
-         * TriRV 所有标量等宽（45-trit 字），指针 cast 是类型标注；
+         * TriRV 所有标量等宽（40-trit 字），指针 cast 是类型标注；
          * (char)/(unsigned char) 整数 cast 有 mod 243 截断语义。 */
         /* 以"能开头表达式的关键字"起始的括号不是 cast：sizeof / _Alignof / _Generic
            （它们不可能是类型名）。此前 `(sizeof(x) == 9)` 被当 cast 解析——
@@ -1291,7 +1291,7 @@ static Type *expr_type_adt(Node*n);                  /* P1.5：唯一的表达�
 
 /* ===================== 编译期常量表达式求值（2026-12-05，C11/C23）=====================
  * 服务于 _Static_assert / constexpr / _Alignas / 枚举 / _Generic 的整型常量表达式。
- * 口径：与运行期**逐条对齐**——算术按 45-trit 有符号字回绕；位运算按**三值本征**
+ * 口径：与运行期**逐条对齐**——算术按 40-trit 有符号字回绕；位运算按**三值本征**
  * （AND=min、OR=max、XOR=(a+b) mod 3，逐 trit；移位=乘/除 3 的幂；~ = -x-1）。
  * 黄金例见 docs/ARCH-ROUTE-B-BLUEPRINT.md STD-TRV-ABI-01（1<<1=3、6^3=0、13&7=4 …）。
  * 每条规则都以 VM 运行期为准，门禁 tests/cc_const_eval.py 让宿主与 guest 两列的
@@ -1299,17 +1299,17 @@ static Type *expr_type_adt(Node*n);                  /* P1.5：唯一的表达�
  * 返回 0 = 非常量（含变量/调用/浮点），调用方决定拒绝还是回退。 */
 static int const_eval(Node*n, tri_wide*out);
 
-/* 45-trit 字的模 3^45。宿主 tri_wide 是 __int128，装得下；guest 上 tri_wide 就是 45-trit 字，
- * 3^45 在字内回绕成 0——此后硬件乘加自己按 3^45 回绕，**不能再取模**（除零：自举编译器
+/* 40-trit 字的模 3^40。宿主 tri_wide 是 __int128，装得下；guest 上 tri_wide 就是 40-trit 字，
+ * 3^40 在字内回绕成 0——此后硬件乘加自己按 3^40 回绕，**不能再取模**（除零：自举编译器
  * 求值带 + - * 的 _Static_assert 即 exit 136，2026-12-05 L3 实证）。下面每个助手都先判 M 是否为 0：
  * 为 0 就让硬件回绕，不为 0 才在更宽的宿主整数上模拟同一种回绕。 */
 static tri_wide tri_word_mod(void){
     static tri_wide m=0; static int inited=0;
-    if(!inited){ inited=1; m=1; for(int i=0;i<45;i++) m*=3; }
+    if(!inited){ inited=1; m=1; for(int i=0;i<40;i++) m*=3; }
     return m;
 }
-/* 折回 45-trit 有符号字：范围 ±(3^45-1)/2，越过就减/加 3^45（VM 实测：3^44+3^44 = -3^44、
-   (3^45-1)/2+1 = -(3^45-1)/2、-(3^45-1)/2-1 = +(3^45-1)/2）。 */
+/* 折回 40-trit 有符号字：范围 ±(3^40-1)/2，越过就减/加 3^40（VM 实测：3^39+3^39 = -3^39、
+   (3^40-1)/2+1 = -(3^40-1)/2、-(3^40-1)/2-1 = +(3^40-1)/2）。 */
 static tri_wide tri_wrap(tri_wide v){
     tri_wide M=tri_word_mod();
     if(!M) return v;
@@ -1317,21 +1317,21 @@ static tri_wide tri_wrap(tri_wide v){
     { tri_wide half=M/2; if(v>half) v-=M; else if(v<-half) v+=M; }
     return v;
 }
-/* 有符号字 → 无符号规范形 0..3^45-1（VM 实测：(unsigned)(-1) = 3^45-1） */
+/* 有符号字 → 无符号规范形 0..3^40-1（VM 实测：(unsigned)(-1) = 3^40-1） */
 static tri_uw tri_to_uword(tri_wide a){
     tri_wide M=tri_word_mod();
     if(!M) return (tri_uw)a;
     { tri_uw ua=(tri_uw)(a%M); if(a<0) ua=(tri_uw)(ua+(tri_uw)M); return ua; }
 }
-/* 无符号规范形 → 有符号字：位运算得到的字超过 (3^45-1)/2 时按有符号读为负数
-   （VM 实测：2<<44 = -3^44、5*3^44 = -3^44） */
+/* 无符号规范形 → 有符号字：位运算得到的字超过 (3^40-1)/2 时按有符号读为负数
+   （VM 实测：2<<44 = -3^39、5*3^39 = -3^39） */
 static tri_wide tri_from_uword(tri_uw q){
     tri_wide M=tri_word_mod();
     if(!M) return (tri_wide)q;
     return tri_wrap((tri_wide)q);
 }
-/* 45-trit 字相乘：guest 硬件回绕；宿主 |a|,|b| ≤ 3^45，乘积到 3^90 超 __int128——
-   对无符号规范形做「倍加」取模（每步中间量 < 2·3^45），不用位运算 */
+/* 40-trit 字相乘：guest 硬件回绕；宿主 |a|,|b| ≤ 3^40，乘积到 3^90 超 __int128——
+   对无符号规范形做「倍加」取模（每步中间量 < 2·3^40），不用位运算 */
 static tri_wide tri_mul_wrap(tri_wide a, tri_wide b){
     tri_wide M=tri_word_mod();
     if(!M) return a*b;
@@ -1349,7 +1349,7 @@ static tri_wide tri_bitop(const char*op, tri_wide a, tri_wide b){
     tri_uw r=0, p=1;
     if(!strcmp(op,"<<")||!strcmp(op,">>")){
         tri_wide k=(tri_wide)ub;
-        if(k<0||k>45){ return 0; }
+        if(k<0||k>=40){ return 0; }   /* TF40：3^40 档，≥40 恒 0 */
         tri_uw q=ua;
         if(op[0]=='<'){
             /* 每步取模：宿主上不取模会累计到 3^90 溢出；guest 上 M 为 0，硬件自己回绕 */
@@ -1359,7 +1359,7 @@ static tri_wide tri_bitop(const char*op, tri_wide a, tri_wide b){
         for(tri_wide i=0;i<k;i++) q=(tri_uw)(q/3);
         return tri_from_uword(q);
     }
-    for(int i=0;i<45;i++){
+    for(int i=0;i<40;i++){                     /* TF40 */
         int x=(int)(ua%3), y=(int)(ub%3), z;
         ua/=3; ub/=3;
         if(op[0]=='&') z = x<y?x:y;
@@ -1547,7 +1547,7 @@ static void decl_array_quals(void){
     while(accept_qual()){ }
 }
 /* 数组维度：空 [] 记 len=-1（不完整数组类型，由初始化式回填）；其余走统一通道
- * （45-trit 字面量 / 常量表达式 + 上限校验，array_dim_text）。 */
+ * （40-trit 字面量 / 常量表达式 + 上限校验，array_dim_text）。 */
 static void decl_array_dim(DOp *op){
     memset(op,0,sizeof *op);
     op->kind=DOP_ARR; op->len=-1;
@@ -3011,7 +3011,7 @@ static Node* parse_stmt_r(void){  /* F8f 包装式：体在此，帽在包装 */
                     cx_errorf("L%d: error: case label is not an integer constant expression\n",cln);
                 expect(":");
                 Node*c=nnew(N_CASE);
-                c->numw=cv;      /* 45-trit 全精度，勿经 int 截断 */
+                c->numw=cv;      /* 40-trit 全精度，勿经 int 截断 */
                 n->lx->items=grow(n->lx->items,&scap,n->lx->nitems,sizeof(Node*));
                 n->lx->items[n->lx->nitems++]=c;
             } else if(accept("default")){
@@ -3236,7 +3236,7 @@ static int fsem_call(Node *n, int line){
                 /* 签名缺失：保留 ABI 守卫（C 要求原型一致，无法判定形参载体）。 */
                 float_guard(loc_line(line),"argument","indirect call",-1," (function-pointer signatures are not modelled)");   /* TRV-TEMP-FLOAT-GUARD */
             }
-            /* ft 已知但 pa=NULL：变参多出的实参，按 9-tryte 载体传递（与直接调用同口径） */
+            /* ft 已知但 pa=NULL：变参多出的实参，按 8-tryte 载体传递（与直接调用同口径） */
         }
         return ft?type_is_float_t(type_ret(ft)):0;
     }
@@ -3634,7 +3634,7 @@ static Type *struct_type_of(StructDef *sd){
     if(ok) type_struct_complete(CX.types,t,fs,sd->nm);
     free(fs);
     if(ok && sd->layout_fix){
-        /* 布局真值 = StructDef。两份布局此前恒一致（成员都落在 9 的倍数、互不重叠），
+        /* 布局真值 = StructDef。两份布局此前恒一致（成员都落在 8 的倍数、互不重叠），
            两种新形态首次让它们分叉：① _Alignas 成员的槽对齐 lcm(9,N) 不是 ADT
            layout_struct 的默认 9 规则能推出的（addr_of 取 ADT 偏移，`&s.x - &s`
            曾算出 9 而非 72）；② 匿名 struct/union 成员被注入外层后彼此重叠，
@@ -3644,7 +3644,7 @@ static Type *struct_type_of(StructDef *sd){
         if(ts){
             for(i=0;i<sd->nm;i++)
                 if(i<ts->nfields) ts->fields[i].offset=(unsigned)sd->m[i].off;
-            t->align=(unsigned)(sd->aln>0?sd->aln:9);
+            t->align=(unsigned)(sd->aln>0?sd->aln:8);   /* TF40：槽宽 8 tryte */
             t->size=(unsigned)sd->size;
         }
     }
@@ -3656,7 +3656,7 @@ static Type *struct_type_of(StructDef *sd){
 static int natural_gcd(int a,int b){ int g=a>0?a:1, h=b; while(h){ int r=g%h; g=h; h=r; } return g; }
 static int natural_lcm(int a,int b){ return a/natural_gcd(a,b)*b; }
 /* _Alignas 的生效对齐：align < 自然对齐 → 诚实拒绝（C11/C23 6.7.5 约束）；
- * 否则 lcm(自然, align)——TriRV 的 9-tryte 槽不是 2 的幂，只能取最小公倍数
+ * 否则 lcm(自然, align)——TriRV 的 8-tryte 槽不是 2 的幂，只能取最小公倍数
  * 同时满足两者（与 tri-tcc 的 tri_lcm(base,a) 同规则，两列布局一致）。 */
 static int align_effective(const char*name,int align,int natural,int line){
     if(align&&align<natural){
@@ -3698,12 +3698,12 @@ static int bitint_spec(int uns){
  * （layout_struct 默认 9）；其余标量与指针 9。
  * 在解析期折叠为 N_NUM——类型此时已完整登记（C 作用域规则），不新增节点种类。 */
 static int ty_align_of(Type *adt){
-    if(!adt) return 9;   /* 毒化兜底；原串回退分支（is_char_ty/is_bool_ty/__tint2/__tbool 的 strcmp）随语义化退役 */
+    if(!adt) return 8;   /* 毒化兜底（TF40 槽宽）；原串回退分支（is_char_ty/is_bool_ty/__tint2/__tbool 的 strcmp）随语义化退役 */
     {   /* 已登记的聚合体以布局真值为准（_Alignas 成员抬高了 aln 时 ADT 不知道）；
          * 数组对齐 = 元素对齐 */
         StructDef*sd=struct_of(adt);   /* C2-a：语义类型反查（adt 空只可能是毒化语句，到不了这） */
         if(sd&&sd->aln>0) return sd->aln;
-        if(type_kind(adt)==TY_ARRAY){ int a=ty_align_of(type_base(adt)); return a>0?a:9; }   /* C2-f：语义递归 */
+        if(type_kind(adt)==TY_ARRAY){ int a=ty_align_of(type_base(adt)); return a>0?a:8; }   /* C2-f：语义递归 */
     }
     if(type_align(adt)>0) return (int)type_align(adt);
     return 9;
@@ -3724,13 +3724,13 @@ static int alignas_arg(void){
         Node*e=parse_expr();
         tri_wide v=0;
         if(!const_eval(e,&v)){
-            cx_errorf("L%d: error: _Alignas argument must be an integer constant expression\n",ln); v=9;
+            cx_errorf("L%d: error: _Alignas argument must be an integer constant expression\n",ln); v=8;
         }
         a=(int)v;
     }
     expect(")");
     if(a<=0){
-        cx_errorf("L%d: error: alignment must be positive\n",ln); a=9;
+        cx_errorf("L%d: error: alignment must be positive\n",ln); a=8;
     }
     return a;
 }
@@ -3809,8 +3809,8 @@ fail:
  * 2026-12-05 起整型变体各有独立类型串，四个无符号串全部登记。 */
 /* C23 位精度整数 _BitInt(N) / unsigned _BitInt(N)（2026-12-05，N=1..64）。
  * 表示与 tri-tcc 第二列一致：**对象里存 n 位二补码原始位型**（非负 0..2^N−1）；
- * 读出即按符号性还原成数学值——寄存器里就是普通 45-trit 整数，此后运算/比较
- * 无需特殊处理（N≤64 的值域 −2^63..2^64−1 完全落在 45-trit 字内）。
+ * 读出即按符号性还原成数学值——寄存器里就是普通 40-trit 整数，此后运算/比较
+ * 无需特殊处理（N≤64 的值域 −2^63..2^64−1 完全落在 40-trit 字内）。
  * 回绕点 = 存入 _BitInt 对象（store_mem*）、cast 到 _BitInt（eval N_CAST）、
  * 函数返回 _BitInt（N_RETURN）、静态初值（init_encode）。
  * 只认"恰为 _BitInt(N)"的串：带星号或方括号后缀的是指针/数组，不是位精度整数本身。 */
@@ -3847,7 +3847,7 @@ static void struct_def_semi(const char*name){
         tg=tag_declare(name,isu?1:0,cur_line(),1); sd.name=strdup(tag_uname(tg)); }
     else sd.name=strdup(name);              /* 匿名：__anonN 本身已唯一，不进标签表 */
     expect("{");
-    int pos=0, maxaln=9;                                /* 成员对齐最大值（__tint2=4 档时 4） */
+    int pos=0, maxaln=8;                                /* 成员对齐最大值（__tint2=4 档时 4） */
     while(!at("}")){
         int mln=cur_line(), m0=LEX.IPOS;   /* S4：整轮没吃记号（文件尾/失步）即停 */
         Type *mty_adt=NULL, *mty_ldt=NULL;   /* 成员说明符的语义类型 / 布局类型（M2-3a B1 / M2-3b C1） */
@@ -3861,7 +3861,7 @@ static void struct_def_semi(const char*name){
          * 外层 struct：匿名聚合体按其对齐落位，成员偏移 = 基址 + 内部偏移；
          * 外层 union：一律偏移 0。 */
         if(at(":")){
-            cx_errorf("L%d: error: bit-fields are not supported on TriRV (struct members are 9-tryte slots;"
+            cx_errorf("L%d: error: bit-fields are not supported on TriRV (struct members are 8-tryte slots;"
                     " ADR-43) — use an int or _BitInt(N) member\n",mln); take(); (void)parse_assign();
         }
         if(at(";")){
@@ -3871,7 +3871,7 @@ static void struct_def_semi(const char*name){
                         " (anonymous member must have struct or union type)\n",mln); take(); continue;
             }
             take();
-            { int aaln=(dpacked&&!(an->packed))?1:(an->aln>0?an->aln:9);   /* packed 外层：匿名聚合紧排落位 */
+            { int aaln=(dpacked&&!(an->packed))?1:(an->aln>0?an->aln:8);   /* packed 外层：匿名聚合紧排落位 */
               if(malign){
                   (void)align_effective(an->name,malign,ty_align_of(an->adt),mln);   /* 降对齐 → 拒绝；C3：语义对齐 */
                   aaln=natural_lcm(aaln,malign);
@@ -3955,7 +3955,7 @@ static void struct_def_semi(const char*name){
             }
             mn=take_name(cur_line());
             if(at(":")){                    /* 位域：命名成员形态 */
-                cx_errorf("L%d: error: bit-fields are not supported on TriRV (struct members are 9-tryte slots;"
+                cx_errorf("L%d: error: bit-fields are not supported on TriRV (struct members are 8-tryte slots;"
                         " ADR-43) — use an int or _BitInt(N) member\n",mln); take(); (void)parse_assign();
             }
             /* 成员数组维度必须走 dim_text（TK_NUM 的 s 字段为 NULL——
@@ -3999,8 +3999,8 @@ member_reg:
                 char *ib=ty_print(ibad);
                 cx_errorf("L%d: error: field '%s' has incomplete type '%s'\n",mln,mn?mn:"?",ib?ib:"?"); free(ib);
               } }
-            int aln = dpacked ? 1 : ((gadt&&type_kind(gadt)==TY_TINT2) ? 4 : 9);      /* packed：紧排（M6 第二刀）；
-                                                               其余 9-对齐（ABI §6）、__tint2 4-档 */
+            int aln = dpacked ? 1 : ((gadt&&type_kind(gadt)==TY_TINT2) ? 4 : 8);      /* packed：紧排（M6 第二刀）；
+                                                               其余 8-对齐（TF40 槽）、__tint2 4-档 */
             if(malign){
                 /* _Alignas(N)：N < 成员类型自然对齐 = 约束违例；否则槽对齐 = lcm(基础槽, N)
                  * （char _Alignas(8) → 72，与 tri-tcc 同规则） */
@@ -4133,7 +4133,7 @@ static int ty_bytes(const char*ty){
     int ok=1; return size_checked(ty_bytes_w(ty,&ok),ok);
 }
 /* 对象尺寸（语义版，M3-3b B3-b）：ty_bytes_w 的同口径回退——ADT 正尺寸 → 数组按元素递归 → 布局表
- * 尺寸（空结构 size=0）→ 9；语义缺席按 9。给没有类型串的调用点用（成员布局）。尺寸解码入口
+ * 尺寸（空结构 size=0）→ 8；语义缺席按 8。给没有类型串的调用点用（成员布局）。尺寸解码入口
  * ty_bytes 的输入本身就是类型串（TRVO 导入 / 指针步长哨兵 / VMT 参数块），仍在。 */
 static tri_wide obj_size_w(Type *t,int *ok){
     StructDef *sd;
@@ -4277,10 +4277,10 @@ static Global* global_add(const char*name,char*ty,int size,Node*init,Type *adt){
     if(amp_reserved(name)) g->addr=AMP_SHARED_BASE;   /* 保留符号：地址固定，见 assign_glob_addrs */
     return g;
 }
-/* 45-trit 字 -> 9 tryte 数据。不能用 v % 3^45 归一：guest 的 tri_wide=long
- * 是 45-trit 有符号容器，3^45 本身会回绕成 0（stage2 在第一个数值全局
+/* 40-trit 字 -> 8 tryte 数据。不能用 v % 3^40 归一：guest 的 tri_wide=long
+ * 是 40-trit 有符号容器，3^40 本身会回绕成 0（stage2 在第一个数值全局
  * PW 的 enc_word 处 SIGFPE 的根因）。逐位除 243 取余，负值按 C 截断
- * 余数归一，等价于 45-trit 补码的低 9 位。 */
+ * 余数归一，等价于 40-trit 补码的低 8 位。 */
 static void enc_word(tri_wide v,unsigned char*d,int nbytes){
     tri_wide vv=v;
     for(int b=0;b<nbytes&&b<9;b++){
@@ -4299,16 +4299,16 @@ static void enc_word(tri_wide v,unsigned char*d,int nbytes){
  * （40 例基本形态探针仅 13 例可编译，tri-tcc 40/40）。这里按运行期指令
  * 同一口径折叠（见 emit_shl_k / N_BIN / N_CAST 处的注释）：
  *   + - * / %   值运算；DIV/REM 向零截断，除零报错
- *   & | ^       逐 trit min / max / (a+b) mod 3（TAND/TOR/XOR；操作数是 3^45
+ *   & | ^       逐 trit min / max / (a+b) mod 3（TAND/TOR/XOR；操作数是 3^40
  *               补码的普通 3 进制数字串，不是平衡三进制数字）
  *   ~           逐 trit (2-t)（TNOT）
  *   << >>       ×3^k / ÷3^k 向零截断，k≥45 得 0
  *   比较 ! && ||  结果 0/1；三目按常量条件取支；cast 窄化同运行期
  * 地址常量：&全局 / 数组名 / &a[i] / &s.m / 成员数组 / 字符串字面量，可 ± 整数
  * （按被指对象尺寸缩放）。gen_glob_data 运行时全局与字符串地址已分配，直接写值。
- * 自举约束（L3）：折叠结果在宿主（__int128）与 guest（45-trit long）上必须
+ * 自举约束（L3）：折叠结果在宿主（__int128）与 guest（40-trit long）上必须
  * 逐值一致——这里不用 << & | ^ ~ 这些两端语义不同的运算符，只用 + - * / %
- * 与比较；中间值超出 45-trit 在宿主上诚实报错（guest 上本就回绕）。
+ * 与比较；中间值超出 40-trit 在宿主上诚实报错（guest 上本就回绕）。
  * 函数地址作初值（f / &f / (T)f，M2-3a B4）：记一条指向函数名的重定位，汇编结束、标签地址最终确定之后按
  * 标签地址回填（reloc_resolve）；TRVO 线上与对象地址同一条 RELOC 记录。仍不支持：函数地址参与算术或
  * 复合表达式、static 局部对象之间互相取址（gen_glob_data 时 LocVar 尚未建立）。 */
@@ -4317,36 +4317,36 @@ static int type_is_uint_t(Type*t);
 static int is_known_fn(const char*name);
 static int find_label(const char*n);
 static tri_wide s_pow3(int k){ tri_wide p=1; while(k-->0) p*=3; return p; }
-static tri_wide s_half(void){                     /* (3^45-1)/2 = 3^44 + Σ3^i(i<44) */
-    tri_wide h=0; for(int i=0;i<44;i++) h=h*3+1;
-    return s_pow3(44)+h;
+static tri_wide s_half(void){                     /* (3^40-1)/2 = 3^39 + Σ3^i(i<44) */
+    tri_wide h=0; for(int i=0;i<39;i++) h=h*3+1;
+    return s_pow3(39)+h;
 }
-/* 45-trit 补码的低 45 位 → 普通 3 进制数字（0..2）。负数靠"补 3 再取模"落到
+/* 40-trit 补码的低 40 位 → 普通 3 进制数字（0..2）。负数靠"补 3 再取模"落到
  * 0..2：-1 → 全 2。与 enc_word 同一手法（宿主/guest 逐值一致）。 */
 static void s_digits(tri_wide v,unsigned char*d){
-    for(int i=0;i<45;i++){
+    for(int i=0;i<40;i++){
         tri_wide r=v%3; if(r<0) r+=3;
         d[i]=(unsigned char)r;
         v=(v-r)/3;
     }
 }
 /* 数字串 → 有符号值。首位 0 即非负，Horner 累加不超上限；首位 1/2 为负数
- * （值 = 数字串 - 3^45），幅值 = Σ(2-d_i)3^i + 1，同样 Horner 累加——
- * 两端都不需要装下 3^45。 */
+ * （值 = 数字串 - 3^40），幅值 = Σ(2-d_i)3^i + 1，同样 Horner 累加——
+ * 两端都不需要装下 3^40。 */
 static tri_wide s_pack(const unsigned char*d){
     tri_wide acc=0;
-    if(d[44]==0){
-        for(int i=43;i>=0;i--) acc=acc*3+d[i];
+    if(d[39]==0){
+        for(int i=39;i>=0;i--) acc=acc*3+d[i];
         return acc;
     }
-    for(int i=43;i>=0;i--) acc=acc*3+(2-d[i]);
+    for(int i=39;i>=0;i--) acc=acc*3+(2-d[i]);
     return -(acc+1);
 }
 /* mode 0=min(TAND) 1=max(TOR) 2=(a+b) mod 3(XOR) */
 static tri_wide s_tritop(int mode,tri_wide a,tri_wide b){
-    unsigned char da[45],db[45],dr[45];
+    unsigned char da[40],db[40],dr[40];   /* TF40 */
     s_digits(a,da); s_digits(b,db);
-    for(int i=0;i<45;i++){
+    for(int i=0;i<40;i++){                     /* TF40 */
         int x=da[i],y=db[i];
         dr[i]=(unsigned char)(mode==0?(x<y?x:y):mode==1?(x>y?x:y):(x+y)%3);
     }
@@ -4361,7 +4361,7 @@ static void s_fail(Node*n,const char*why){   /* exit(2) 收尾；_Noreturn 被
 }
 static void s_range(Node*n,tri_wide v){
     tri_wide h=s_half();
-    if(v>h||v<-h) s_fail(n,"中间值超出 45-trit");
+    if(v>h||v<-h) s_fail(n,"中间值超出 40-trit");
 }
 /* 整数常量经 cast 到 ctt 之后的收窄：静态折叠的 N_CAST（s_static）与含浮点字面量的整数常量
  * 求值（s_ival，B4.5-a）共用这一份口径——此前这段内联在 s_static 的 N_CAST 分支里。 */
@@ -4373,8 +4373,8 @@ static tri_wide s_cast_narrow(Type*ctt,int from_float,tri_wide v){
 static int s_elemsize(Node*pn){
     Type *t=expr_type_adt(pn);
     Type *et=t?type_base(t):NULL;
-    int es=et?(int)type_size(et):9;
-    return es>0?es:9;
+    int es=et?(int)type_size(et):8;   /* TF40 兜底 */
+    return es>0?es:8;
 }
 static int s_static(Node*n,SVal*out);
 /* 取左值表达式的地址（常量）：out = 对象地址 + 偏移 */
@@ -4452,7 +4452,7 @@ static int s_static(Node*n,SVal*out){
     case N_SIZEOF:
         { Type *sof=n->cx?n->cx->fty:NULL;   /* C2-c */
           if(sof) out->v=(tri_wide)type_size(sof);
-          else { Type *st=expr_type_adt(n->e); out->v=st?(tri_wide)type_size(st):9; } }
+          else { Type *st=expr_type_adt(n->e); out->v=st?(tri_wide)type_size(st):8; } }
         return 1;
     case N_CAST: {
         SVal in; if(!s_static(n->e,&in)) return 0;
@@ -4471,8 +4471,8 @@ static int s_static(Node*n,SVal*out){
         if(!strcmp(n->s,"-")) v=-v;
         else if(!strcmp(n->s,"!")) v=(v==0);
         else if(!strcmp(n->s,"~")){             /* TNOT：逐 trit (2-t) */
-            unsigned char d[45]; s_digits(v,d);
-            for(int i=0;i<45;i++) d[i]=(unsigned char)(2-d[i]);
+            unsigned char d[40]; s_digits(v,d);
+            for(int i=0;i<40;i++) d[i]=(unsigned char)(2-d[i]);
             v=s_pack(d);
         }
         else if(strcmp(n->s,"+")) return 0;
@@ -4513,11 +4513,11 @@ static int s_static(Node*n,SVal*out){
             {   tri_wide p=s_pow3((int)bv);
                 if(op[0]=='<'){
                     tri_wide lim=s_half()/p;
-                    if(av>lim||av<-lim) s_fail(n,"左移结果超出 45-trit");
+                    if(av>lim||av<-lim) s_fail(n,"左移结果超出 40-trit");
                     out->v=av*p;
                 } else {
                     if(type_is_uint_t(expr_type_adt(n->l))&&av<0)
-                        s_fail(n,"无符号负常量右移（需 3^45 补码原值，自举两端无法一致表达）");
+                        s_fail(n,"无符号负常量右移（需 3^40 补码原值，自举两端无法一致表达）");
                     out->v=av/p;                 /* SRA：÷3^k 向零截断 */
                 }
             }
@@ -4527,7 +4527,7 @@ static int s_static(Node*n,SVal*out){
             out->v=s_tritop(op[0]=='&'?0:op[0]=='|'?1:2,av,bv); return 1;
         }
         if((type_is_uint_t(expr_type_adt(n->l))||type_is_uint_t(expr_type_adt(n->r)))
-           &&(av<0||bv<0)) s_fail(n,"无符号与负常量混合运算（需 3^45 补码原值）");
+           &&(av<0||bv<0)) s_fail(n,"无符号与负常量混合运算（需 3^40 补码原值）");
         if(!strcmp(op,"+")) out->v=av+bv;
         else if(!strcmp(op,"-")) out->v=av-bv;
         else if(!strcmp(op,"*")) out->v=av*bv;
@@ -4542,11 +4542,11 @@ static int s_static(Node*n,SVal*out){
         else if(!strcmp(op,"==")) out->v=av==bv;
         else if(!strcmp(op,"!=")) out->v=av!=bv;
         else return 0;
-        /* 宿主 __int128 不回绕：值域检查即足够；guest 45-trit 回绕后值域仍
+        /* 宿主 __int128 不回绕：值域检查即足够；guest 40-trit 回绕后值域仍
            "合法"，再用符号矛盾/整除关系兜住（两端同一判定，结论一致）。 */
-        if(!strcmp(op,"+")&&((av>0&&bv>0&&out->v<0)||(av<0&&bv<0&&out->v>0))) s_fail(n,"加法结果超出 45-trit");
-        if(!strcmp(op,"-")&&((av>=0&&bv<0&&out->v<0)||(av<0&&bv>0&&out->v>0))) s_fail(n,"减法结果超出 45-trit");
-        if(!strcmp(op,"*")&&av!=0&&out->v/av!=bv) s_fail(n,"乘法结果超出 45-trit");
+        if(!strcmp(op,"+")&&((av>0&&bv>0&&out->v<0)||(av<0&&bv<0&&out->v>0))) s_fail(n,"加法结果超出 40-trit");
+        if(!strcmp(op,"-")&&((av>=0&&bv<0&&out->v<0)||(av<0&&bv>0&&out->v>0))) s_fail(n,"减法结果超出 40-trit");
+        if(!strcmp(op,"*")&&av!=0&&out->v/av!=bv) s_fail(n,"乘法结果超出 40-trit");
         s_range(n,out->v);
         return 1;
     }
@@ -5019,8 +5019,8 @@ static char *param_array_decay(Node *f, char *pt, Type *padt, Type *pldt, Type *
     int vrt=0, nsl=0;
     int srt[VMT_MAXD];                  /* 声明符维度是运行期的 */
     Node *vd[VMT_MAXD]; long long vs[VMT_MAXD]; long long sl[VMT_MAXD]; int vn=0;
-    int pelem=padt?(int)type_size(padt):9;   /* 说明符类型的大小：VMT 最内层元素 */
-    if(pelem<=0) pelem=9;
+    int pelem=padt?(int)type_size(padt):8;   /* 说明符类型的大小：VMT 最内层元素 */
+    if(pelem<=0) pelem=8;
     if(!padt||type_kind(padt)==TY_ARRAY){ char*br0=strchr(pbase,'[');
         if(br0){ snprintf(dims,sizeof(dims),"%s",br0); *br0=0; } }
     while(accept("[")){                   /* [static N] / [const N]：限定词与 static 对退化后的指针无语义 */

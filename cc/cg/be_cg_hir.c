@@ -56,14 +56,14 @@ static int hir_leaf_ok(Node *n){
  * 指针算术不在本片：旧路径按元素大小缩放（eval_bin 的 lptr/rptr 分支发射 MUL/DIV），
  * IR 的 H_BIN 只做 ADD/SUB——谓词显式拒绝指针/数组操作数，避免静默错编
  * （全局指针参与 `+` 在本片之前就会走 IR 并静默少乘元素大小）。
- * W2.2-S1（2026-12-21）：int 之外的 9-tryte 整型同样按字标量放行——本目标上 short / unsigned short /
+ * W2.2-S1（2026-12-21）：int 之外的 8-tryte 整型同样按字标量放行——本目标上 short / unsigned short /
  * unsigned / long / unsigned long / long long / unsigned long long 与 int 同宽同值域（type_basic：
- * 除 char 系 / _Bool 外一律 size 9），旧路径按字搬运局部与形参，排除它们是判据口径而不是数据模型
+ * 除 char 系 / _Bool 外一律 size 8），旧路径按字搬运局部与形参，排除它们是判据口径而不是数据模型
  * （W2.1 盘点：含这一类拒绝点的回退函数 800 个、只卡它的 480 个）。符号性不归这里管：发射器按
  * 操作数类型选 DIVU / REMU / SLTU（镜像 eval_bin 的 uns 规则）；条件位的无符号比较仍由
  * hir_cond_tree_ok 拒（S2 的片）。char 系（1 tryte，LB/SB 窄化）与 _Bool 不在此列。
  * 红锁 tests/hir_word_scalar.py（9 种类型 × 17 形态，宿主 / 模式 0 / IR 三列）。 */
-static int hir_lint_t(Type *t){               /* int 之外的 9-tryte 整型 */
+static int hir_lint_t(Type *t){               /* int 之外的 8-tryte 整型 */
     if(!t) return 0;
     switch(type_kind(t)){
     case TY_SHORT: case TY_USHORT: case TY_UINT: case TY_LONG: case TY_ULONG:
@@ -73,10 +73,10 @@ static int hir_lint_t(Type *t){               /* int 之外的 9-tryte 整型 */
         return 0;
     }
 }
-static int hir_scalar_word(Type *t){          /* 字标量：int、其余 9-tryte 整型、指针、char 系、_Bool、浮点 */
+static int hir_scalar_word(Type *t){          /* 字标量：int、其余 8-tryte 整型、指针、char 系、_Bool、浮点 */
     if(!t) return 0;
     if(hir_lint_t(t)) return 1;
-    if(type_is_float_t(t)) return 1;          /* S18：float/double/ldouble 同一 9-tryte TF45 raw 载体 */
+    if(type_is_float_t(t)) return 1;          /* S18：float/double/ldouble 同一 8-tryte TF45 raw 载体 */
     switch(type_kind(t)){
     case TY_INT: case TY_PTR:
     case TY_CHAR: case TY_SCHAR: case TY_UCHAR:
@@ -948,7 +948,7 @@ static int hir_incdec_lv_ok(Node *lv){
              * 含回绕实测同形）；_Bool 自增是真依赖（++b; b++ 字节不同）仍拒。
              * T0c-2 片 2a：指针局部放行——H_S_EVAL 发射器的 inc 镜像 inc_step_add
              * （pointee 缩放 ×元素大小），红锁 ptr_inc_stmt* 实测裁决。
-             * W2.2-S1：其余 9-tryte 整型放行（局部 / 全局 / 成员；_Bool 仍拒）。 */
+             * W2.2-S1：其余 8-tryte 整型放行（局部 / 全局 / 成员；_Bool 仍拒）。 */
             return (type_kind(v->adt)==TY_INT||type_kind(v->adt)==TY_CHAR
                     ||type_kind(v->adt)==TY_PTR||type_kind(v->adt)==TY_BOOL||hir_lint_t(v->adt)) && !type_is_volatile(v->adt);
         }
@@ -986,7 +986,7 @@ static int hir_incdec_stmt_ok(Node *e){
 /* test66 小批（值位置复合赋值）的左值面：局部/全局 int·char·指针、解引用
  * （指针表达式可降级，cv3 的地址只求一次通道）；volatile 拒。成员/落栈之外的
  * 形态不在本批（honest scope，x1-m4-03-recon.md §九）。
- * W2.2-S1：局部 / 全局的其余 9-tryte 整型放行（hir_lint_t）。 */
+ * W2.2-S1：局部 / 全局的其余 8-tryte 整型放行（hir_lint_t）。 */
 /* RFC-M4-04 boundary: C AST 复合赋值左值准入：读 N_ASSIGN 形态；边界。 */
 static int hir_compound_lv_ok(Node *lv){
     if(!lv) return 0;
@@ -1181,7 +1181,7 @@ static int hir_tree_ok(Node *st, int depth){
  * case -1 被当成 +2^64-1 落 default）、|v|≥2^63 的高位被截断。负号进 neg、绝对值
  * 按 2^64 乘除拆 hi/lo（E 锁禁移位：宿主是二进制位移、目标是 ×3^k/÷3^k，两列
  * 语义不同——乘除同义，load_imm128 的 3^20 分段同族）；消费侧一律经 hr_wide_of
- * 还原。guest 列 tri_uw 是 45-trit 无符号字、容得下 2^64，hi 上界 ~80，两列同源。 */
+ * 还原。guest 列 tri_uw 是 40-trit 无符号字、容得下 2^64，hi 上界 ~80，两列同源。 */
 #define TRI_HW ((tri_uw)18446744073709551615ULL + (tri_uw)1)   /* 2^64：hi/lo 拆分基 */
 static HirWord hr_word_of(tri_wide v){
     HirWord w;
@@ -2169,15 +2169,15 @@ static int hr_emit_compound_val(HirNode *n){
 static int hr_emit_incdec_val(HirNode *lv, int post, int d){
     /* T0c-2 片 2a：指针 ++/-- 步长按 pointee 缩放（镜像 inc_step_add 的规则——
      * p++ 曾被 X1 生产者错编成 +1 的同一根因面，HIR 发射器侧补齐）；
-     * lv->ty 就是左值对象类型（int* 的 type_base = int，es=9）。 */
+     * lv->ty 就是左值对象类型（int* 的 type_base = int，es=8）。 */
     if(lv->ty){
         /* 对象类型：H_LOCAL 的 ty 就是对象类型；H_SYM/H_MEMBER 的 ty 是「指向对象的
          * 指针」（hir.h 契约），先剥一层。对象本身是指针才缩放（int 全局 g++ 步长 1、
-         * int* 全局 gp++ 步长 9、p->n++ 步长 1、p->p++ 步长 9）。 */
+         * int* 全局 gp++ 步长 8、p->n++ 步长 1、p->p++ 步长 8）。 */
         Type *obj=(lv->op==H_LOCAL)?lv->ty:type_base(lv->ty);
         if(obj&&type_is_ptr_t(obj)){
             Type *et=type_base(obj);
-            int es=et?(int)type_size(et):9; if(es<=0) es=9;
+            int es=et?(int)type_size(et):8; if(es<=0) es=8;
             d*=es;
         }
     }
@@ -2309,7 +2309,7 @@ static int hr_emit_fbin(HirNode *n){
         fprintf(stderr,"UNSUPPORTED: freg pool exhausted (nested F arithmetic > %d)\n",TRV_FVAL_CAP);
         exit(2);
     }
-    so=CG.FSPILL_OFF+(fa-TRV_FVAL_BASE)*9;
+    so=CG.FSPILL_OFF+(fa-TRV_FVAL_BASE)*8;
     store_off(ra,8,so,slot_int_t());
     if(emit_flw_v("FLW",fa,8,so)!=0){ fprintf(stderr,"internal: FLW lhs failed\n"); exit(2); }
     store_off(rb,8,so,slot_int_t());
@@ -2340,7 +2340,7 @@ static int hr_emit_fcmp(HirNode *n){
         fprintf(stderr,"UNSUPPORTED: freg pool exhausted (nested F comparison > %d)\n",TRV_FVAL_CAP);
         exit(2);
     }
-    so=CG.FSPILL_OFF+(fa-TRV_FVAL_BASE)*9;
+    so=CG.FSPILL_OFF+(fa-TRV_FVAL_BASE)*8;
     store_off(ra,8,so,slot_int_t());
     if(emit_flw_v("FLW",fa,8,so)!=0){ fprintf(stderr,"internal: FLW cmp lhs failed\n"); exit(2); }
     store_off(rb,8,so,slot_int_t());
@@ -2419,7 +2419,7 @@ static int hr_emit_ptrarith(HirNode *n, int a, int b, int d0){
         int base=lptr?a:b, idx=lptr?b:a;
         Type *pt=lptr?lt:rt;
         Type *et=type_base(pt);
-        int es=et?(int)type_size(et):9; if(es<=0) es=9;
+        int es=et?(int)type_size(et):8; if(es<=0) es=8;
         int d=in_tpool(a)?a:(in_tpool(b)?b:tacq());
         int t=idx;      /* DEF-HIR-LOOPIDX-SUM-01（2026-12-20）：元素大小为 1 时没有乘法块，t 就是下标寄存器
                            （此前停在 d——镜像 eval_bin 的通用尾 ADD d,a,b；单条指令读 base 与 idx、写 d，
@@ -2439,7 +2439,7 @@ static int hr_emit_ptrarith(HirNode *n, int a, int b, int d0){
     {
         int d=in_tpool(a)?a:(in_tpool(b)?b:tacq());
         emit_rr("SUB", d, a, b);
-        { Type *et=type_base(lt); int es=et?(int)type_size(et):9; if(es<=0) es=9;
+        { Type *et=type_base(lt); int es=et?(int)type_size(et):8; if(es<=0) es=8;
           if(es!=1){ load_imm(SCRATCH,es); emit_rr("DIV", d, d, SCRATCH); } }
         if(d!=CG.TPOOL[d0]){ emit_ri("ADDI",CG.TPOOL[d0],d,0); d=CG.TPOOL[d0]; }
         CG.TDN=d0+1;
@@ -2610,7 +2610,7 @@ static int hr_emit_vastmt(HirNode *n){
         pa=hr_emit_expr(n->a);
         r=tacq();
         load_off(r, 8, ab->off, slot_int_t());
-        if(CG.NFIXED) emit_ri("ADDI", r, r, CG.NFIXED*9);
+        if(CG.NFIXED) emit_ri("ADDI", r, r, CG.NFIXED*8);
         emit_ldst("SW", r, 0, pa);
         emit_ri("ADDI", r, ZERO, 0);
         CG.TDN=0;
@@ -2684,7 +2684,7 @@ static int hr_emit_expr(HirNode *n){
                        if(av->adt&&hirl_is_rec(av->adt)) fast=0; }
             }
         CG.A0_DIRECT=0;
-        for(i=0;i<d0;i++) store_off(CG.TPOOL[i],8,CG.CSAVE_OFF+i*9,slot_int_t());
+        for(i=0;i<d0;i++) store_off(CG.TPOOL[i],8,CG.CSAVE_OFF+i*8,slot_int_t());
         if(fast){
             for(i=0;i<c->nargs;i++){
                 HirNode *a=c->args[i];
@@ -2710,12 +2710,12 @@ static int hr_emit_expr(HirNode *n){
                 int r;
                 CG.TDN=d0;
                 r=hr_emit_expr(c->args[i]);
-                store_off(r,8,arg_stage+i*9,slot_int_t());
+                store_off(r,8,arg_stage+i*8,slot_int_t());
                 CG.TDN=d0;
             }
             CG.HIR_CALL_DEPTH--;
             if((sn<0)&&(indirect||(name&&fn_is_variadic(name))||c->nargs>nreg)) addr_add_off(T6,8,arg_stage);      /* 镜像 eval_call 的 need_block（间接/变参/>窗口） */
-            for(i=0;i<c->nargs&&i<nreg;i++) load_off(10+(c->sret_buf?1:0)+i,8,arg_stage+i*9,slot_int_t());
+            for(i=0;i<c->nargs&&i<nreg;i++) load_off(10+(c->sret_buf?1:0)+i,8,arg_stage+i*8,slot_int_t());
             /* 聚合体 ABI 批 B：sret 缓冲单条直达 a0——次序镜像 legacy 12209：实参装载
                之后才发 a0（此前放在装载前，type_whitebox 的 arena_mark 双轨差一序）。 */
             if(c->sret_buf) addr_add_off(10, 8, CG.LOC[c->sret_buf->u.slot].off);
@@ -2730,10 +2730,10 @@ static int hr_emit_expr(HirNode *n){
         }
         CG.A0_DIRECT=direct_here;
         for(i=0;i<d0;i++) if(CG.TPOOL[i]==10){ a0ix=i; break; }
-        for(i=0;i<d0;i++) if(i!=a0ix) load_off(CG.TPOOL[i],8,CG.CSAVE_OFF+i*9,slot_int_t());
+        for(i=0;i<d0;i++) if(i!=a0ix) load_off(CG.TPOOL[i],8,CG.CSAVE_OFF+i*8,slot_int_t());
         r=tacq();
         if(!CG.A0_DIRECT) emit_ri("ADDI",r,10,0);
-        if(a0ix>=0&&!CG.A0_DIRECT) load_off(10,8,CG.CSAVE_OFF+a0ix*9,slot_int_t());
+        if(a0ix>=0&&!CG.A0_DIRECT) load_off(10,8,CG.CSAVE_OFF+a0ix*8,slot_int_t());
         return r;
     }
     if(n->op==H_S_SEQ){
@@ -2967,7 +2967,7 @@ static int hr_emit_expr(HirNode *n){
               return d; }
         }
         if(n->sub==H_CONV_TRUNC||n->sub==H_CONV_PTRINT){
-            /* 旧路径 eval_cast 的默认分支：标量都是 45-trit 字，除 char/__tbool 外不做窄化
+            /* 旧路径 eval_cast 的默认分支：标量都是 40-trit 字，除 char/__tbool 外不做窄化
              * （schar/uchar/short… 恒等）；F3-a-28：指针↔整数转换同宽搬运（仅换类型）。 */
             return a;
         }
@@ -3380,7 +3380,7 @@ static HirNode *hr_lower(Node *n, HirCtx *hc){
         Type *sof=n->cx?n->cx->fty:NULL;
         int sz = sof ? (int)type_size(sof)
              : (n->e&&n->e->k==N_STR) ? n->e->slen
-             : (n->e ? (int)type_size(ast_node_ty(n->e)) : 9);
+             : (n->e ? (int)type_size(ast_node_ty(n->e)) : 8);
         HirWord w=hr_word_of(sz); HirNode *m;
         m=hir_const(hc,ast_node_ty(n),w);
         if(m) m->sub=-1;
@@ -4070,7 +4070,7 @@ static void gen_func(Node*f){
             exit(1);
         }
         CG.LOC[i].off=spill;
-        spill += CG.LOC[i].is_vla ? 18 + 9*(CG.LOC[i].vla_ndims+1) : (int)type_size(CG.LOC[i].adt);
+        spill += CG.LOC[i].is_vla ? 16 + 8*(CG.LOC[i].vla_ndims+1) : (int)type_size(CG.LOC[i].adt);
     }
     /* 位运算/移位不再占任何 callee-saved 工作寄存器（2026-11-22 本征直发，
        方案 A 的 s7-s11 + s2-s6/s1 抢占机制退役）——工作寄存器需求归零。 */
@@ -4092,24 +4092,24 @@ static void gen_func(Node*f){
         for(int k=0;k<CG.CC_N;k++) sregs[ns++]=CG.CC_R[k];   /* 常量缓存用的 s 寄存器同样要存 */
     }
     /* U2：只有本函数确有同类型浮点四则时才预留 F raw 搬运槽——整数函数帧布局
-     * 逐字节不变（沿用 U1-0 的零漂移纪律）。每槽 9 tryte，TRV_FVAL_CAP 槽对应
+     * 逐字节不变（沿用 U1-0 的零漂移纪律）。每槽 8 tryte，TRV_FVAL_CAP 槽对应
      * facq 的 8 个 freg 虚拟号；槽号按分配深度递增，嵌套算术互不覆盖。
      * fspill>0 也算 need_frame：叶子函数原本无帧，但 F 搬运必须有 s0 相对槽。 */
-    int fspill = fslot ? TRV_FVAL_CAP*9 : 0;
+    int fspill = fslot ? TRV_FVAL_CAP*8 : 0;
     int need_frame = hascall || spill>0 || ns>0 || fspill>0;
     if(getenv("TRV_DUMP_CC")) fprintf(stderr,"[cc] %s: CC_N=%d ns=%d spill=%d hascall=%d need_frame=%d\n",f->s,CG.CC_N,ns,spill,hascall,need_frame);
-    /* 帧布局: s0 = 原sp+18; 原sp[0]=old fp, [9]=ra; saved s 寄存器从 s0+0 起;
+    /* 帧布局: s0 = 原sp+16; 原sp[0]=old fp, [8]=ra; saved s 寄存器从 s0+0 起;
      * spill 在 saved 之后，F 搬运槽在 spill 之后，跨调用区再在其后。
      * sp 抬升量须覆盖到 CSAVE/SRET/ARG 全顶部。 */
     int savbase=0;
-    int spillbase=ns*9;
+    int spillbase=ns*8;
     CG.FSPILL_OFF = fspill ? spillbase + spill : -1;   /* spill 之后、跨调用区之前 */
     /* 跨调用区：TPOOL_CAP 个临时保存槽（按深度索引）+ 8 个实参暂存槽 */
     CG.CSAVE_OFF = spillbase + spill + fspill;
-    CG.ARG_OFF   = CG.CSAVE_OFF + TPOOL_CAP*9;
+    CG.ARG_OFF   = CG.CSAVE_OFF + TPOOL_CAP*8;
     int narg_slots = 8; { int ma=max_args(f->fx->fbody); if(ma>narg_slots) narg_slots=ma+2; }
     int arg_maxd=0; call_argblk_walk(f->fx->fbody,0,&arg_maxd);
-    int argsz=narg_slots*9; CG.ARG_SZ=argsz;
+    int argsz=narg_slots*8; CG.ARG_SZ=argsz;
     /* sret 缓冲跟在实参暂存区之后：每个返回 struct 的调用点各占一块。 */
     /* 无签名的函数指针调用检查与 sret 缓冲编号共用一遍 AST（W2.4-③b，替代独立 sret_slot_walk）；
      * 除调用返回缓冲外，复合字面量 (TYPE){...} 的匿名临时缓冲也在此分配。 */
@@ -4118,16 +4118,16 @@ static void gen_func(Node*f){
     /* 无调用的叶子函数：实参暂存区/跨调用区不存在，sret/compound
      * 缓冲直接从 CSAVE_OFF 起（不必留 ARG 区） */
     CG.SRET_BASE = hascall ? (CG.ARG_OFF + (arg_maxd+1)*argsz) : CG.CSAVE_OFF;
-    int call_bytes = (hascall ? (TPOOL_CAP*9 + (arg_maxd+1)*argsz) : 0) + sret_bytes;
-    int framesize=18+ns*9+spill+fspill+call_bytes;   /* sp 抬到帧顶（含 F 搬运槽） */
+    int call_bytes = (hascall ? (TPOOL_CAP*8 + (arg_maxd+1)*argsz) : 0) + sret_bytes;
+    int framesize=16+ns*8+spill+fspill+call_bytes;   /* sp 抬到帧顶（含 F 搬运槽） */
     /* M3-3c 三态：-1 = 本函数无栈帧（need_frame 假，s0 相对访问不存在）；>0 = 帧大小。
        未封块时 RecBlock.frame 保持 0（层 2 报 PARTIAL）。 */
     CG.CUR_FRAME = need_frame ? framesize : -1;
     if(need_frame){
         emit_ldst("SW", 8, 0, 2);
-        if(hascall) emit_ldst("SW", 1, 9, 2);    /* 叶子函数不调别人，ra 不会被覆盖 */
-        emit_ri("ADDI", FP, SP, 18);
-        for(int k=0;k<ns;k++) emit_ldst("SW", sregs[k], savbase+k*9, 8);
+        if(hascall) emit_ldst("SW", 1, 8, 2);    /* 叶子函数不调别人，ra 不会被覆盖 */
+        emit_ri("ADDI", FP, SP, 16);
+        for(int k=0;k<ns;k++) emit_ldst("SW", sregs[k], savbase+k*8, 8);
         if(framesize>0){
             if(framesize<=1093) emit_ri("ADDI", SP, SP, framesize);   /* 小帧一步到位 */
             else { load_imm(SCRATCH,framesize); emit_rr("ADD", SP, SP, SCRATCH); }
@@ -4255,9 +4255,9 @@ static void gen_func(Node*f){
     if(!ends_with_return(f->fx->fbody)) emit_ri("ADDI", 10, ZERO, 0);   /* 仅兜底路径需要 */
     lbl(CG.FUNC_EPILOGUE);
     if(need_frame){
-        for(int k=0;k<ns;k++) emit_ldst("LW", sregs[k], savbase+k*9, 8);
-        if(hascall) emit_ldst("LW", 1, -9, 8);
-        emit_ri("ADDI", SP, FP, -18);
+        for(int k=0;k<ns;k++) emit_ldst("LW", sregs[k], savbase+k*8, 8);
+        if(hascall) emit_ldst("LW", 1, -8, 8);
+        emit_ri("ADDI", SP, FP, -16);
         emit_ldst("LW", 8, 0, 2);
     }
     emit_jalr0(ZERO,RA);

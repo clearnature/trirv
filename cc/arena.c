@@ -9,7 +9,7 @@
  * 恰好自带的那个头）。
  * 不能写引号相对路径 ../cpp/c/port/stdckdint.h：VM 的文件沙箱拒绝带 .. 的路径，自举列会 file not found
  * （2026-12-06 实测）。依赖闭包由 _build_cache.unity_deps 跟进，头文件一改缓存即失效。
- * 三列差分门禁：tests/stdckdint_diff.py（宿主对 __builtin_*_overflow + 45-trit 模型）。 */
+ * 三列差分门禁：tests/stdckdint_diff.py（宿主对 __builtin_*_overflow + 40-trit 模型）。 */
 #include <stdckdint.h>
 
 /* 块的 data 区起点自己对齐，不依赖 malloc 的对齐类：guest 的 malloc 返回的指针实测

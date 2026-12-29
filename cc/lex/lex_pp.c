@@ -19,8 +19,8 @@
 #include "ctx.h"
 
 /* ===================== 词法分析 ===================== */
-/* 45-trit 全精度整型：宿主 gcc 用 tri_wide；自举（trirv_cc 编自身）用
- * 原生 45-trit long（9 tryte）。0.1.20 去 tri_wide 依赖的抽象层。 */
+/* 40-trit 全精度整型：宿主 gcc 用 tri_wide；自举（trirv_cc 编自身）用
+ * 原生 40-trit long（8 tryte）。0.1.20 去 tri_wide 依赖的抽象层。 */
 
 typedef enum { TK_EOF,TK_ID,TK_NUM,TK_STR,TK_KW,TK_OP,TK_ERR } TokKind;   /* TK_ERR：词法层已报错的字面量（S4） */
 /* W5.2 首片：诊断/词法统一用 SourceLoc（1 起始行、物理行内字节列）。Token 仍锁
@@ -32,7 +32,7 @@ typedef struct { int line; int col; } SourceLoc;
  * 内层遮蔽外层）。原 LEX.ENUMC 平表（256 定容硬上限）退役。 */
 typedef struct {
     TokKind kind;
-    tri_wide numw;      /* TK_NUM 全 45-trit 精度；TK_STR 时存列号（SourceLoc 紧凑槽） */
+    tri_wide numw;      /* TK_NUM 全 40-trit 精度；TK_STR 时存列号（SourceLoc 紧凑槽） */
     char *s;            /* TK_ID/TK_KW/TK_OP 文本, TK_STR 解码字节 */
     int slen;           /* TK_STR 长度；其余 kind 存列号（SourceLoc 紧凑槽） */
     int line;           /* 源行号（0=未记，tok_push 用 LEXLINE 补） */
@@ -62,7 +62,7 @@ typedef struct LexState {
     int LEX_BAD;      /* W5.1：词法当前逻辑行已报错（与 parser 的 CX.diag.bad 隔离） */
     int SEG_LIVE;     /* W5.1：当前存活 token 段数 */
     int SEG_LIVE_PEAK;/* W5.1：存活 token 段数峰值（×184,320 = token 段内存峰值） */
-    tri_uw LITLIM;    /* 字面量上界（host 3^45-1 / guest TRI_UMAX） */
+    tri_uw LITLIM;    /* 字面量上界（host 3^40-1 / guest TRI_UMAX） */
 } LexState;
 static LexState LEX;          /* 零初始化；非零默认值见 cx_init() */
 static Token TOK_NIL;         /* 越界读哨兵：零初始化即 kind=TK_EOF、s=NULL、slen=0、line=0 */
@@ -1004,12 +1004,12 @@ static void pp_process(char *src, const char *dir, int depth){
             } else if(!strcmp(d,"endif")){
                 if(sp>0) sp--;
             } else if(!strcmp(d,"pragma")){
-                /* #pragma pack：TriRV 结构体成员一律占 9-tryte 槽，做不了紧排。
+                /* #pragma pack：TriRV 结构体成员一律占 8-tryte 槽，做不了紧排。
                  * 静默忽略会把偏移错位带到运行期——诚实拒绝（仅活动分支）。 */
                 if(active){ const char*q2=q;
                     while(*q2==' '||*q2=='\t')q2++;
                     if(!strncmp(q2,"pack",4)&&!pp_isidc((unsigned char)q2[4])){
-                        cx_errorf("%s:%d: fatal error: #pragma pack is not supported on TriRV (struct members are 9-tryte slots)\n",
+                        cx_errorf("%s:%d: fatal error: #pragma pack is not supported on TriRV (struct members are 8-tryte slots)\n",
                                 PP.PP_FILE?PP.PP_FILE:"<input>",PP.PP_LINE); goto skip;
                     }
                 }
@@ -1202,7 +1202,7 @@ static void pp_free_state(void){
    一份，读侧（strcmp/strlen）不变，也不依赖指针序。表在堆上（不占静态数据区），
    开放寻址，装填过 7 成即翻倍；下标取模，不假设表长是 2 的幂。 */
 /* 乘加散列（不用 FNV-1a 的 ^：实现标准锁禁用二元位运算，见 tests/selfhost_std_lock.py
- * E 条）。乘子与 2^32、3^45 都互素，逐字符可逆；散列值只在本次进程内使用。 */
+ * E 条）。乘子与 2^32、3^40 都互素，逐字符可逆；散列值只在本次进程内使用。 */
 static unsigned str_hash(const char*s,int len){
     unsigned h=2166136261u;
     for(int i=0;i<len;i++) h=h*16777619u+(unsigned char)s[i];
@@ -1322,10 +1322,10 @@ static char*str_pool_find(const char*s,int len){
 /* 目标语言侧的临时浮点拦截——全部拦截点的唯一出口（grep 本标记即得全部调用点）：
  *   词法层：浮点字面量两处；
  *   语义层（2026-12-06 用户拍板，取代同日初版「parse_type 见类型名就拒」）：浮点算术 / 比较 / 真值 /
- *   整浮转换，见下文 fsem 一族。放行的是「同类型 9-tryte 载体搬运」——声明、原型、指针、sizeof、
+ *   整浮转换，见下文 fsem 一族。放行的是「同类型 8-tryte 载体搬运」——声明、原型、指针、sizeof、
  *   va_arg、同类型赋值/传参/返回；guest libc 的浮点接口单元（ecvt/fcvt/gcvt 的 double 形参 = TF45
  *   raw 载体）靠它原生编译，不再经 long long 载体副本。
- * trirv_cc 还没有浮点后端：double / float 目前退化成 9-tryte 整数。带字面量或做运算的程序一旦编过
+ * trirv_cc 还没有浮点后端：double / float 目前退化成 8-tryte 整数。带字面量或做运算的程序一旦编过
  * 就是静默算错——`double a = 1, b = 2; a / b` 宿主 0.5、guest 0，`(double)1 / 2` 同理。这是**目标语言
  * 的临时缺口**，不是能力口径：TF45（VM 硬件 F 扩展，独立浮点寄存器堆）排在里程碑 M3 之后接入
  * trirv_cc；接通并通过 tri-tcc / VM 浮点对拍后，走 ADR-45 修订一次性拆除本函数与全部调用点。
@@ -1386,9 +1386,9 @@ static int lex_escape(const char **pp){
 static void lex(const char*src){
     LEX.P=src; LEX.LINESTART=src; LEX.LEXCOL=1; LEX.LEX_DONE=0; LEX.LEXLINE=1; LEX.LEX_BAD=0; CX.diag.bad=0;   /* 词法层按行记账：预处理层的错误不带到词法 */
 #ifdef __TRIRV__
-    LEX.LITLIM=TRI_UMAX;                     /* guest 的 3^45 会回绕，直接取全 trit 2 */
+    LEX.LITLIM=TRI_UMAX;                     /* guest 的 3^40 会回绕，直接取全 trit 2 */
 #else
-    { tri_uw litlim=1; for(int i=0;i<45;i++) litlim*=3; LEX.LITLIM=litlim-1; }   /* 宿主精确容纳 3^45 */
+    { tri_uw litlim=1; for(int i=0;i<40;i++) litlim*=3; LEX.LITLIM=litlim-1; }   /* 宿主精确容纳 3^40 */
 #endif
 }
 static void lex_more(int need){
@@ -1442,14 +1442,14 @@ static void lex_more(int need){
         LEX.LEXCOL=(int)(p-LEX.LINESTART)+1;
         Token t={0};
         if(lex_is_digit((unsigned char)*p)){
-            /* 45-trit 字面量用 tri_wide 暂存，但每次乘加先按目标字值域做预检。
-             * host 的 __int128 在 39 位十进制数处也会回绕；guest 的 3^45 在 long 里回绕成 0，
-             * 两边都不能先累加再比较。litlim 在 lex 入口精确算为 3^45-1。 */
+            /* 40-trit 字面量用 tri_wide 暂存，但每次乘加先按目标字值域做预检。
+             * host 的 __int128 在 39 位十进制数处也会回绕；guest 的 3^40 在 long 里回绕成 0，
+             * 两边都不能先累加再比较。litlim 在 lex 入口精确算为 3^40-1。 */
             tri_wide v=0; int ovf=0; int base=10;
             const char*num_start=p;                  /* 字面量首字符（诊断文本锚） */
             if(p[0]=='0'&&(p[1]=='x'||p[1]=='X')){ base=16; p+=2; }
             /* C23 二进制字面量 0b/0B（2026-12-05）：值是二进制位型，但在三值目标
-             * 里按普通整数值（3^45 域内）落位——与 0x 十六进制同一处理口径。 */
+             * 里按普通整数值（3^40 域内）落位——与 0x 十六进制同一处理口径。 */
             else if(p[0]=='0'&&(p[1]=='b'||p[1]=='B')
                     && (p[2]=='0'||p[2]=='1'||p[2]=='\'')){ base=2; p+=2; }
             /* C89 八进制字面量：前导 0 后紧跟 0-7 才切八进制（单独的 `0` 不切）。
@@ -1514,12 +1514,12 @@ static void lex_more(int need){
                  * host 分支保留这条最终比较作防御；溢出标记必须一起检查，不能让累加回绕逃过它。 */
 #ifdef __TRIRV__
                 if(ovf){ cx_errorf(
-                    "literal overflow: %.*s exceeds 45-trit word (3^45)\n",
+                    "literal overflow: %.*s exceeds 40-trit word (3^40)\n",
                     (int)(end-lit_start), lit_start); }
 #else
-                tri_wide lim=1; for(int i=0;i<45;i++) lim*=3;
+                tri_wide lim=1; for(int i=0;i<40;i++) lim*=3;
                 if(ovf||v>=lim){ cx_errorf(
-                    "literal overflow: %.*s exceeds 45-trit word (3^45)\n",
+                    "literal overflow: %.*s exceeds 40-trit word (3^40)\n",
                     (int)(end-lit_start), lit_start); }
 #endif
             }

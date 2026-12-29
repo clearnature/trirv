@@ -42,7 +42,7 @@ typedef struct { long long *recs; int nrec; int frame; int isfn; } RecBlock;   /
     所以额外记一个 bit：0 = 普通块（`rec_block_end`：_start / TRVO 导入体 / 全局数据块），1 = 函数块。 */
 
 typedef struct CgState {
-    /* M3-02：定长指令记录缓冲（一字 9 tryte）取代汇编文本行池 + 指针数组。
+    /* M3-02：定长指令记录缓冲（一字 8 tryte）取代汇编文本行池 + 指针数组。
      * 记录只存进程内 atom/raw 编号，不写入 .trv/.trvo；见 rec_* 层。 */
     long long **REC_SLABS;
     int NREC_SLABS;
@@ -190,7 +190,7 @@ typedef struct CgState {
     int FUNC_RET_BOOL;   /* 当前函数返回类型是 _Bool：return 的值归一到 0/1 */
     tri_wide CC_V[CC_MAX];
     int CC_R[CC_MAX];
-    int CC_N;   /* 45-trit 常量超 long long */
+    int CC_N;   /* 40-trit 常量超 long long */
     /* 0.1.1a C2：goto/label 编译期校验（回审——未定义标签 JAL zero
      * 曾跳进未知指令区挂死 halted=False；tri-tcc 一直拒绝） */
     char GOTOL[64][64];

@@ -50,7 +50,7 @@
 #endif
 
 /* 对齐按目标模型判定，不看厂商宏（trirv_cc 定义 __TRIRV__、tri-tcc 定义 __trirv，
- * 两列口径不一致）：指针宽 9 tryte 即 TriRV 目标——字 = 9 tryte，所有非 char 对象
+ * 两列口径不一致）：指针宽 8 tryte 即 TriRV 目标——字 = 8 tryte，所有非 char 对象
  * 对齐 9，guest malloc 返回字指针；否则按宿主，64 位取 16（覆盖 __int128 /
  * long double），32 位取 8。 */
 #define ARENA_ALIGN ((sizeof(void *) == (size_t)9) ? (size_t)9 \

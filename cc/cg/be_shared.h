@@ -323,7 +323,7 @@ typedef struct SymState {
     /* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
     /* ===================== 临时浮点拦截·语义层（2026-12-06 用户拍板）=====================
      * 触发条件是「出现浮点值计算或跨类型数值转换」，不是「出现浮点类型名」。放行的是同类型载体搬运：
-     * float / double / long double 在本目标是同一种 9-tryte 表示（TF45 raw），声明、原型、指针、sizeof、
+     * float / double / long double 在本目标是同一种 8-tryte 表示（TF45 raw），声明、原型、指针、sizeof、
      * va_arg、同类型赋值/传参/返回都是原样拷贝，不存在语义失真；一刀切会让 #include <stdlib.h> /
      * <math.h> 的程序死在头文件里，并切断 guest libc 与 tri-tcc 编出的浮点单元之间的 .trvo ABI 衔接。
      * 一律响亮拒绝——编得过就是静默的整数语义错编：
@@ -346,7 +346,7 @@ typedef struct SymState {
     /* ===================== 类型系统 =====================
      * 类型用字符串表示：int / char / unsigned / void / va_list /
      * "struct S" / 后缀 * / 后缀 [n]（可多维）。与 cc.py 约定一致：
-     *   int 与指针 = 9 tryte（WORD_TRYTES），char = 1 tryte，结构体成员按 9 对齐。
+     *   int 与指针 = 8 tryte（WORD_TRYTES），char = 1 tryte，结构体成员按 8 对齐。
      */
     StructDef *STRUCTS;
     int NSTRUCT;

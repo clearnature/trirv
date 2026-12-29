@@ -28,7 +28,7 @@
 #endif
 /* ===================== M3-02：定长指令记录缓冲 =====================
  * 汇编文本行池 + OUT 指针数组（M3-0 实测 4,859,296 tryte）退役，改为一字
- * 记录（guest long long = 9 tryte；host 64-bit 足以容纳 3^37）：
+ * 记录（guest long long = 8 tryte；host 64-bit 足以容纳 3^37）：
  *   trits 0..4 kind | 5..19 A | 20..29 B | 30..36 C
  * kind: 0 EMPTY、1 LABEL、2 RAW、3 RAW_SYM、4 SYM、5 DELETED、8+ITAB 指令。
  * A：atom id / 立即数+BIAS / RAW 文本 id；B：B0=b0、B1=b1（寄存器各 5 trit）；
@@ -745,10 +745,10 @@ static int hir_l2_frame(long long r,int idx,const RecBlock *blk,RecDiag *dg){
      * 判据（只对 s0 相对 load/store，宽度按指令名取）：
      *   imm < -18                    → 越过帧底（局部槽越界）
      *   imm + w > frame - 18         → 访问末端越过帧顶（宽度端点越界）
-     * 宽度：LB/LBU/SB=1、LH/LHU/SH=2、LW4/SW4=4、LW/SW=9；JALR 不是访存，跳过。
+     * 宽度：LB/LBU/SB=1、LH/LHU/SH=2、LW4/SW4=4、LW/SW=8；JALR 不是访存，跳过。
      * 实测（F1/F2：自举 90,318 条 + 77 文件语料 6,150 条 s0 相对访存）：零越界，全部通过。 */
     int imm=rec_a(r)-REC_BIAS;
-    int w=9;
+    int w=8;
     if(!strcmp(n,"LB")||!strcmp(n,"LBU")||!strcmp(n,"SB")) w=1;
     else if(!strcmp(n,"LH")||!strcmp(n,"LHU")||!strcmp(n,"SH")) w=2;
     else if(!strcmp(n,"LW4")||!strcmp(n,"SW4")) w=4;
@@ -1010,7 +1010,7 @@ static int hir_l2_selftest(void){
         if(!strcmp(ITAB[i].n,"BEQ")) beq=i;
     }
     /* ① 帧区间（F3-b 第一片：双边 [s0-18, s0+frame-18) + 访问宽度端点）。
-     * 函数块 frame=64 → s0 相对合法范围 [-18, 46)；w=9 的 LW 要求 imm∈[-18, 37]，
+     * 函数块 frame=64 → s0 相对合法范围 [-18, 46)；w=8 的 LW 要求 imm∈[-18, 37]，
      * 1 字节 LB 要求 imm∈[-18, 45]。负偏移 -18..-1 是 prologue 保存区（old fp / ra）。 */
     {
         RecBlock blk; blk.recs=NULL; blk.nrec=0; blk.frame=64; blk.isfn=1;
@@ -1240,11 +1240,17 @@ static int hir_stage_selftest(void){
 
 /* ---- 记录 -> 原文（往返校验的基准；必须逐字节匹配 emitf 输出） ---- */
 static int rec_is_load(const char*n){
+    /* FSW/FLW 在场（M6 复数修复轮实证）：导出走「记录→rec_text→asm_line 重编码」，
+     * 名单缺名时 FSW 渲染成 "%s %s, %s"（imm 槽被当 atom 名打空）、FLW 渲染成
+     * 3 操作数形态——asm_line 的 op==20 分支两种都不认，imm 归 0/指令降 RAW，
+     * 全部 F 算术结果落错槽（实测 a+b==7.0 得 0、(int)3.0 得 0）。 */
     return !strcmp(n,"LW")||!strcmp(n,"LH")||!strcmp(n,"LB")||!strcmp(n,"LBU")
-        || !strcmp(n,"LHU")||!strcmp(n,"LW4")||!strcmp(n,"JALR");
+        || !strcmp(n,"LHU")||!strcmp(n,"LW4")||!strcmp(n,"JALR")
+        || !strcmp(n,"FLW");
 }
 static int rec_is_store(const char*n){
-    return !strcmp(n,"SW")||!strcmp(n,"SH")||!strcmp(n,"SB")||!strcmp(n,"SW4");
+    return !strcmp(n,"SW")||!strcmp(n,"SH")||!strcmp(n,"SB")||!strcmp(n,"SW4")
+        || !strcmp(n,"FSW");
 }
 static void rec_text(long long r,char*buf,int cap){
     int kind=rec_kind(r);
@@ -1267,6 +1273,18 @@ static void rec_text(long long r,char*buf,int cap){
             return;
         }
         if(d->fmt==0){
+            /* AMO 专用渲染（与 asm_line 的 O_ATOMIC 分支语法逐字对齐：
+             * rd, rs2, (rs1)；LRW 只有 rd, (rs1)）。此前落进通用 fmt0 渲染
+             * 打成 "rd, rs1, rs2"，asm_line 重编码时按 AMO 分支把 rs1/rs2
+             * 换位、括号缺失——机器字 rd 槽落 0，旧值恒读 0（rmw_mix got 12 根因）。 */
+            if(d->op==O_ATOMIC){
+                if(!strcmp(d->n,"LRW"))
+                    snprintf(buf,(size_t)cap,"LRW %s, (%s)",regname(rec_b0(r)),regname(rec_b1(r)));
+                else
+                    snprintf(buf,(size_t)cap,"%s %s, %s, (%s)",d->n,regname(rec_b0(r)),
+                             regname(rec_c0(r)),regname(rec_b1(r)));
+                return;
+            }
             if(!strcmp(d->n,"TNOT"))
                 snprintf(buf,(size_t)cap,"TNOT %s, %s",regname(rec_b0(r)),regname(rec_b1(r)));
             else
@@ -1353,6 +1371,24 @@ static long long rec_try(const char*line,int*ok){
     }
     if(d->fmt==0){
         int rd,rs1;
+        /* AMO 专用解析（与 asm_line O_ATOMIC 分支语法对齐：rd, rs2, (rs1)；
+         * LRW 只有 rd, (rs1)）。见 rec_text 同名分支注释。 */
+        if(d->op==O_ATOMIC){
+            int is_lrw=!strcmp(op,"LRW"),rs2,imm=0;
+            if(is_lrw){
+                if(no!=2) return 0;
+                rd=find_reg(ops[0]);
+                if(rd<0||!rec_parse_immbase(ops[1],&imm,&rs1)) return 0;
+            } else {
+                if(no!=3) return 0;
+                rd=find_reg(ops[0]); rs2=find_reg(ops[1]);
+                if(rd<0||rs2<0||!rec_parse_immbase(ops[2],&imm,&rs1)) return 0;
+            }
+            if(rs1<0) return 0;
+            *ok=1;
+            return rec_pack((int)(d-ITAB)+REC_KIND_INS,0,
+                            rec_bpack(rd,rs1),rec_cpack(is_lrw?0:rs2,0,0));
+        }
         if(!strcmp(op,"TNOT")){
             if(no!=2) return 0;
             rd=find_reg(ops[0]); rs1=find_reg(ops[1]);
@@ -1516,7 +1552,7 @@ static int emit_frr(const char*op,int fd,int fs1,int fs2){
  * 字段打包与整数 LW/SW 同形（A=imm+Bias，B=rec_bpack(rd_or_fs2,rs1)），
  * 但 fd/fs 收的是 freg 编号、base 收整数编号，语义由 opcode=20 的 funct 决定。
  * 非法编号一律 return -1 且不产出记录。调用面当前只有 fmem_selftest——
- * load_mem/store_mem 的类型分派不动（float_guard 的同类型 9-tryte 载体豁免面），
+ * load_mem/store_mem 的类型分派不动（float_guard 的同类型 8-tryte 载体豁免面），
  * 接进 eval 的值域切换留给 B3-3。 */
 static int emit_flw(const char*op,int fd,int base,int imm){
     const InstDef*d=find_inst(op);
@@ -1832,7 +1868,7 @@ static void load_seg(int reg, long long n){
     if(h==0) emit_ri("ADDI", reg, ZERO, lo);
     else { emit_lui(reg, h); if(lo) emit_ri("ADDI", reg, reg, lo); }
 }
-/* load_imm：把 45-trit 立即数装入 reg，按 3^20 平衡分段（对齐 cc.py） */
+/* load_imm：把 40-trit 立即数装入 reg，按 3^20 平衡分段（对齐 cc.py） */
 static void load_imm128(int reg, tri_wide n);
 static void load_imm(int reg, long long n){ load_imm128(reg,(tri_wide)n); }
 static void load_imm128(int reg, tri_wide n){
@@ -1862,7 +1898,7 @@ static void load_imm128(int reg, tri_wide n){
  * C 方言的 & | ^ ~ << >> 就是 ISA 本征指令，逐 trit 直发，各 1 条、零工作寄存器：
  *   & = TAND(min)   | = TOR(max)   ^ = XOR((ta+tb) mod 3)   ~ = TNOT(2-t，~0 = -1)
  *   << = SLL/SLLI ×3^k；>> 无符号 = SRL raw ÷3^k、有符号 = SRA ÷3^k 向零截断
- *   （≡ 除法口径：a>>k ≡ a/3^k；k≥45 商恒 0——×3^45 ≡ 0 且 |x|<3^45=除数）
+ *   （≡ 除法口径：a>>k ≡ a/3^k；k≥45 商恒 0——×3^40 ≡ 0 且 |x|<3^40=除数）
  * 勿混口径：a^-1 是逐 trit 数字递减 (t+2)%3，≠ TNOT（2-t）；
  * 本征 XOR 不自反：a^a = 逐 trit 2a mod 3 ≠ 0（三进制固有，勿按二进制直觉用）。
  * 历史（方案 A，2026-11-19~11-22）：C 二进制语义靠 72 位位游标软件模拟，
@@ -1870,15 +1906,15 @@ static void load_imm128(int reg, tri_wide n){
  * （不够硬报错）——语义层退役后这些成本整体消失。 */
 static void emit_shl_k(int dst,int aR,long long k){
     if(k<=0){ if(dst!=aR) emit_ri("ADDI", dst, aR, 0); return; }
-    if(k>=45){ emit_ri("ADDI", dst, ZERO, 0); return; }   /* ×3^k ≡ 0 mod 3^45 */
+    if(k>=40){ emit_ri("ADDI", dst, ZERO, 0); return; }   /* ×3^k ≡ 0 mod 3^40 */
     if(dst!=aR) emit_ri("ADDI", dst, aR, 0);
     emit_ri("SLLI", dst, aR, k);
 }
 
 static void emit_shr_k(int dst,int aR,long long k,int uns){
     if(k<=0){ if(dst!=aR) emit_ri("ADDI", dst, aR, 0); return; }
-    if(k>=45){
-        /* |x| < 3^45 = 除数 → 向零截断商恒 0（无符号/有符号同） */
+    if(k>=40){
+        /* |x| < 3^40 = 除数 → 向零截断商恒 0（无符号/有符号同） */
         emit_ri("ADDI", dst, ZERO, 0);
         return;
     }
@@ -1890,7 +1926,7 @@ static void emit_shr_k(int dst,int aR,long long k,int uns){
 /* ADR-45 后第一条进编译器源码的 _Static_assert：两张平行表必须等长。只写宿主与 guest 恒成立的关系，
  * 不写死平台字节数（实现标准锁的规则 F 会拦后者）。trirv_cc 的常量求值不认带 sizeof 的条件表达式
  * （`ARENA_ALIGN % sizeof(void *) == 0` 被拒，2026-12-05 实测）——断言写法以三列都编得过为准。 */
-_Static_assert(sizeof CG.CC_V / sizeof CG.CC_V[0] == sizeof CG.CC_R / sizeof CG.CC_R[0], "45-trit 常量值表与残数表等长");
+_Static_assert(sizeof CG.CC_V / sizeof CG.CC_V[0] == sizeof CG.CC_R / sizeof CG.CC_R[0], "40-trit 常量值表与残数表等长");
 static int float_slot_node_need(Node*n);
 /* 常量收集与显式槽需求共用一遍 AST（W2.4-③a：替代独立 farith_slot_walk）。
  * collect_consts=0 仅用于 VLA 维度表达式（旧实现不收集其中的常量，但槽需求要扫到）。
@@ -1972,12 +2008,12 @@ static int rwcopy(int src){
     return t;
 }
 
-/* 整块拷贝：dst/src 都是地址寄存器，struct 尺寸已按 9 tryte 对齐（见 struct_def）。
+/* 整块拷贝：dst/src 都是地址寄存器，struct 尺寸已按 8 tryte 对齐（见 struct_def）。
  * 用一个固定 scratch 走字，不占临时池 —— 与 N_ASSIGN 的结构体赋值同一套做法。 */
 static Type *call_fn_type(Node *n);               /* 调用点的被调函数类型（定义在 expr_type_adt 之前） */
 static Type *call_ret_adt(Node *n);
 static void copy_words(int dstReg,int srcReg,int bytes){
-    for(int o=0;o<bytes;o+=9){
+    for(int o=0;o<bytes;o+=8){
         emit_ldst("LW", SCRATCH, o, srcReg);
         emit_ldst("SW", SCRATCH, o, dstReg);
     }

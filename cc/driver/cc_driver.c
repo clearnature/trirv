@@ -121,7 +121,7 @@ static int trvo_export(const char*path){
         fprintf(out,"LBLBASE %d\n",CG.LBL);          /* 标签计数续接用 */
         for(int i=0;i<SYM.NGLOB;i++){
             /* 类型字段带长度前缀：类型名可含空白（long long[8] / struct P），按空白分词会把
-               "long long[8]" 截成 "long"——导入端把后半截当 hex 解码、尺寸按 9 算，与后续
+               "long long[8]" 截成 "long"——导入端把后半截当 hex 解码、尺寸按 8 算，与后续
                全局重叠（2026-12-05 实测）。格式：GLOB <name> <tylen> <ty> <size> <align> <hex>：
                尺寸与 _Alignas 原始值随记录走，导入端不再按类型串重推（struct 在导入单元
                未必可见）。 */
@@ -471,7 +471,7 @@ int main(int argc,char**argv){
     for(int i=0;i<SYM.NFN;i++) if(!strcmp(symfn_name(i),"__libc_start_main")) have_lsm=1;
     /* 第一遍的 _start（占位）；第二遍在上面循环里重新 emit。
      * 进程信息在零页固定地址（本 VM 栈向上生长，sp 惯例会立刻被第一帧覆盖，
-     * 这是栈方向决定的必要偏差）：argc@0 argv@9（argv 数组首地址，元素是
+     * 这是栈方向决定的必要偏差）：argc@0 argv@8（argv 数组首地址，元素是
      * 指针，数组本身在 VM 构造的镜像里） */
     emit_label("_start");
     if(have_lsm){
@@ -480,14 +480,14 @@ int main(int argc,char**argv){
          * lsm 直接 JAL main，不需要 main 指针参数（避免了
          * "main 地址"这个编译期前向引用问题）。 */
         emit_ldst("LW", 10, 0, 0);            /* argc */
-        emit_ldst("LW", 11, 9, 0);            /* argv 数组地址 */
+        emit_ldst("LW", 11, 8, 0);            /* argv 数组地址 */
         emit_jal(RA, "__libc_start_main");
         emit_ri("ADDI", A7, ZERO, 93);
         emit0("ECALL");
     } else {
         /* 直连链：也按 RISC-V main 约定传 argc/argv（envp 不传，兼容旧程序） */
         emit_ldst("LW", 10, 0, 0);            /* argc */
-        emit_ldst("LW", 11, 9, 0);            /* argv */
+        emit_ldst("LW", 11, 8, 0);            /* argv */
         emit_jal(RA, "main");
         emit_ri("ADDI", A7, ZERO, 93);
         emit0("ECALL");
@@ -538,13 +538,13 @@ int main(int argc,char**argv){
     emit_label("_start");
     if(have_lsm){
         emit_ldst("LW", 10, 0, 0);
-        emit_ldst("LW", 11, 9, 0);
+        emit_ldst("LW", 11, 8, 0);
         emit_jal(RA, "__libc_start_main");
         emit_ri("ADDI", A7, ZERO, 93);
         emit0("ECALL");
     } else {
         emit_ldst("LW", 10, 0, 0);
-        emit_ldst("LW", 11, 9, 0);
+        emit_ldst("LW", 11, 8, 0);
         emit_jal(RA, "main");
         emit_ri("ADDI", A7, ZERO, 93);
         emit0("ECALL");

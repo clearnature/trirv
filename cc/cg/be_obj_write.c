@@ -188,7 +188,7 @@ static uint32_t* assemble_all(int*pn){
             /* 容量按计数轮精确分配，一行 &sym 最多展开十几个槽：写前先验，越界诚实停机 */
             if(idx+32>progcap){ fprintf(stderr,"[asm] prog overflow sym idx=%d cap=%d\n",idx,progcap); exit(3); }
             if(is_lbl){
-                int e0=idx; uint32_t sb[40]; int su=sym_emit(sb,0,rd,v);     /* sym_emit 最坏 16 槽（long long 45 trit → ≤3 段） */
+                int e0=idx; uint32_t sb[40]; int su=sym_emit(sb,0,rd,v);     /* sym_emit 最坏 16 槽（long long 40 trit → ≤3 段） */
                 if(idx+su>progcap){ fprintf(stderr,"[asm] prog overflow sym idx=%d cap=%d\n",idx+su,progcap); exit(3); }
                 pg_putn(idx,sb,su); idx+=su;
                 if(LINK.NSYM>=LINK.CAPSYM){LINK.CAPSYM=LINK.CAPSYM?LINK.CAPSYM*2:16;LINK.SYM_S=realloc(LINK.SYM_S,sizeof(int)*LINK.CAPSYM);LINK.SYM_E=realloc(LINK.SYM_E,sizeof(int)*LINK.CAPSYM);LINK.SYM_LBL=realloc(LINK.SYM_LBL,sizeof(int)*LINK.CAPSYM);}
@@ -290,7 +290,7 @@ static int write_trv2(const char*path,uint32_t*prog,int n){
     (void)prog;                         /* W4.1 起槽数据在块表（PGW）：形参保留，调用点与锚不变 */
     /* M3-02 B1-0（allocator 前置）：w 宽度表退役——它只用于累计 off（此后从未再读），
      * 循环内局部 ww 即可，省 1.44M。
-     * 2026-12-15 DEF-OFF-CLIFF-01：off[] 原是 n+1 个 long long（每槽 9 tryte），
+     * 2026-12-15 DEF-OFF-CLIFF-01：off[] 原是 n+1 个 long long（每槽 8 tryte），
      * 自举时一次请求 2,069,271；cg_out_release 之后最大空闲块只剩约 913k 余量，
      * 源码再涨几十行就会首次适配失败 → brk 一次性 +2.07M（穿 50% 红线）。
      * 改成**检查点表**：每 OFF_CHK 槽存一个累计偏移，槽内偏移按当前槽宽就地重算。

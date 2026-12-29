@@ -40,7 +40,7 @@ for _d in ("isa", "vm", "float", "cc", "tools", "wasm", "debugger"):
         _sys.path.insert(0, _p)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-WORD_TRYTES = 9          # 与 ISA 一致：一个字 = 9 tryte（int/指针同宽）
+WORD_TRYTES = 8          # ADR-01 v2：一个字 = 8 tryte = 64-bit base-243（int/指针同宽）
 SRC = os.path.join(HERE, "cc.c")
 _PORT_HOST = os.path.normpath(os.path.join(HERE, "..", "cpp", "c", "port_host"))
 

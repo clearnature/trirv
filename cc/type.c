@@ -169,8 +169,8 @@ Type *type_basic(TypeCtx *ctx, TypeKind kind)
         t->size = 1;
         t->align = 1;
     } else {
-        t->size = 9;
-        t->align = 9;
+        t->size = 8;
+        t->align = 8;
     }
     return intern(ctx, t, m);
 }
@@ -190,8 +190,8 @@ Type *type_ptr(TypeCtx *ctx, Type *base, unsigned quals)
     t->kind = TY_PTR;
     t->quals = quals;
     t->base = base;
-    t->size = 9;
-    t->align = 9;
+    t->size = 8;
+    t->align = 8;
     return intern(ctx, t, m);
 }
 
@@ -276,11 +276,11 @@ static int struct_fields_same(TypeStruct *a, TypeStruct *b)
 static void layout_struct(Type *t)
 {
     TypeStruct *sd = t->sdef;
-    unsigned off = 0, maxsz = 0, align = 9;
+    unsigned off = 0, maxsz = 0, align = 8;   /* ADR-01 v2：成员槽 9→8 */
     int i;
     if (!sd || !sd->complete) {
         t->size = 0;
-        t->align = 9;
+        t->align = 8;
         return;
     }
     for (i = 0; i < sd->nfields; i++) {
@@ -295,8 +295,8 @@ static void layout_struct(Type *t)
             continue;
         /* TriRV 结构体 ABI：默认成员 9 对齐；__tint2 是 4 对齐档。
            char 的自然 1 对齐不直接用于成员放置。 */
-        a = ft->kind == TY_TINT2 ? 4 : 9;
-        sz = ft->size ? ft->size : 9;
+        a = ft->kind == TY_TINT2 ? 4 : 8;   /* ADR-01 v2：成员槽 9→8 */
+        sz = ft->size ? ft->size : 8;
         if (t->kind == TY_UNION) {
             sd->fields[i].offset = 0;
             if (sz > maxsz)
@@ -313,8 +313,8 @@ static void layout_struct(Type *t)
     }
     if (t->kind == TY_UNION)
         off = maxsz;
-    if (sd->nfields && off < 9)
-        off = 9;
+    if (sd->nfields && off < 8)
+        off = 8;
     t->align = align;
     t->size = align_up(off, align);
 }
@@ -582,7 +582,7 @@ Type *type_bitint(TypeCtx *ctx, int width, int is_signed)
     t->bit_width = width;
     t->bit_signed = is_signed != 0;
     t->size = width <= 64 ? 9u : 9u * (unsigned)((width + 63) / 64);
-    t->align = 9;
+    t->align = 8;
     return intern(ctx, t, m);
 }
 
@@ -612,8 +612,8 @@ Type *type_opaque(TypeCtx *ctx, const char *name)
     }
     t->kind = TY_OPAQUE;
     t->sdef = ts;
-    t->size = 9;
-    t->align = 9;
+    t->size = 8;
+    t->align = 8;
     ts->tag = copy;
     ts->complete = 1;
     return intern(ctx, t, m);
@@ -646,8 +646,8 @@ Type *type_ref(TypeCtx *ctx, Type *base, int rvalue)
         return NULL;
     t->kind = rvalue ? TY_RVAL_REF : TY_LVAL_REF;
     t->base = base;
-    t->size = 9;                                  /* 引用自身的存储 = 指针 */
-    t->align = 9;
+    t->size = 8;                                  /* 引用自身的存储 = 指针 */
+    t->align = 8;
     return intern(ctx, t, m);
 }
 
@@ -679,8 +679,8 @@ Type *type_memptr(TypeCtx *ctx, Type *clazz, Type *member)
     t->kind = TY_MEMPTR;
     t->base = member;
     t->clazz = clazz;
-    t->size = 9;
-    t->align = 9;
+    t->size = 8;
+    t->align = 8;
     return intern(ctx, t, m);
 }
 

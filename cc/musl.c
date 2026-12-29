@@ -131,6 +131,6 @@ int atoi(const char *s) {
 
 /* ==================== [unistd] ==================== */
 /* read/write/exit/brk 由编译器 syscall 名表直连 ECALL，无须包装。
- * getpagesize 与 TriRV 的"页"对齐（mmap 区按 9 tryte 对齐分配）——
+ * getpagesize 与 TriRV 的"页"对齐（mmap 区按 8 tryte 对齐分配）——
  * TriRV 无硬件页概念，返回 9（字宽）只作占位语义。 */
-int getpagesize(void) { return 9; }
+int getpagesize(void) { return 8; }

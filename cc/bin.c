@@ -1,7 +1,7 @@
 #define __TRIRV_NO_BINARY_INT__ 1
 /* bin.c —— B1.0 二进制值语义运行时（TriRV C 方言）。
  *
- * 表示：unsigned long（45 trit）承载 0..2^n-1 的二进制 raw。
+ * 表示：unsigned long（40 trit）承载 0..2^n-1 的二进制 raw。
  * 所有函数显式取 n（8/16/32/64），内部只用整数 + - * / % 与比较，
  * 不依赖 TriRV 的三值 & | ^ ~ << >>（那些是逐 trit 语义）。
  *
@@ -11,14 +11,20 @@
  * 2026-12-02 性能根修：
  *   - bin_mod 由每次 32/64 次乘 2 改为 2^0..2^64 查表（每个 helper
  *     调用都用到，自举时是最热路径之一）；
- *   - 无符号除法/取余改用原生 / %（操作数 <2^64 < 3^45，精确）；
+ *   - 无符号除法/取余改用原生 / %（操作数 <2^64 < 3^40，精确）；
  *   - n<=32 乘法用原生乘后取模；n=64 拆 32-bit 高低半计算低 64 位；
  *   - 左移用乘法、右移用除法、算术右移用带符号 floor 除法；
  *   - 语义与旧逐位实现逐项一致（bin_runtime 816 项差分验收）。
+ *
+ * ADR-01 v2（40-trit）悬点（2026-12-29 如实记录）：guest 字 = 3^40 ≈ 1.22e19 < 2^64，
+ * 上面「操作数 <2^64 < 3^45 单字精确」的恒等式在 guest 自举侧不再成立——
+ * n=64 路径（2^64 查表项、原生 / % 精确除）在 40-trit unsigned long 上会回绕。
+ * 宿主列（gcc 编译，bin_uw=64 位）不受影响；guest 自举的 _BinInt(64) /
+ * long long 位型语义为已知受损项，待立项重推导（分段或跨字承载）。
  */
 typedef unsigned long bin_uw;
 
-/* 2^0..2^64。n=64 时 2^64 < 3^45，单字精确。 */
+/* 2^0..2^64。n=64 时 2^64 < 3^40，单字精确。 */
 static bin_uw bin_mod(int n)
 {
     static bin_uw p2[65];
@@ -52,7 +58,7 @@ bin_uw __bin_canon(bin_uw a, int n, int uns)
 
 /* 非 _BinInt 的原生整数（可能是三值负数）转规范 raw。
  * 坑实录：曾写 `bin_uw u = a % m; if (u < 0) u += m;`——u 无符号，
- * 负判断恒假，-1 原样返回 3^45-1，后续 __bin_canon 全错：
+ * 负判断恒假，-1 原样返回 3^40-1，后续 __bin_canon 全错：
  * 负浮点→整数（61.0L→61 修好后 -61.0L 仍坏）、负指数 e→float 的
  * powl 溢出（0.5/0.1/1e-300 常量 e-underflow）都由此而来。
  * 必须用有符号 long 暂存余数再归一。 */
@@ -78,7 +84,7 @@ bin_uw __bin_sub(bin_uw a, bin_uw b, int n)
 }
 
 /* 低 n 位乘法。
- * n<=32：两个 <2^32 的 raw 乘积 <2^64 < 3^45，原生乘一次再取模；
+ * n<=32：两个 <2^32 的 raw 乘积 <2^64 < 3^40，原生乘一次再取模；
  * n=64：拆 32-bit 高低半，mod 2^64 只需 al*bl 与 (al*bh+ah*bl) 的低 32 位。 */
 bin_uw __bin_mul(bin_uw a, bin_uw b, int n)
 {
@@ -139,7 +145,7 @@ bin_uw __bin_shl(bin_uw a, int k, int n)
     return __bin_mul(a, bin_mod(k), n);
 }
 
-/* 无符号右移 = 除 2^k（a<2^64<3^45，原生除法精确）。 */
+/* 无符号右移 = 除 2^k（a<2^64<3^40，原生除法精确）。 */
 bin_uw __bin_shr(bin_uw a, int k, int n)
 {
     if (k >= n)
@@ -170,7 +176,7 @@ bin_uw __bin_sar(bin_uw a, int k, int n)
     return m - f;
 }
 
-/* 无符号除法/取余：canonical raw <2^64 <3^45，原生 / % 即精确二进制
+/* 无符号除法/取余：canonical raw <2^64 <3^40，原生 / % 即精确二进制
  * 商余（操作数非负）。旧实现逐位 64 次试商，是自举热点之一。 */
 static bin_uw bin_udivmod(bin_uw a, bin_uw b, int n, bin_uw *rem)
 {
@@ -254,7 +260,7 @@ int __bin_cmps(bin_uw a, bin_uw b, int n)
     return sa < sb ? 1 : 0;
 }
 
-/* _BinInt 规范 raw → 原生 45-trit 有符号值（指针索引/长度用）。 */
+/* _BinInt 规范 raw → 原生 40-trit 有符号值（指针索引/长度用）。 */
 long __bin_to_native(bin_uw a, int n)
 {
     bin_uw m = bin_mod(n), half = m / 2;

@@ -337,10 +337,10 @@ static void gen_func_hir(HirlRec *rec){
     }
     need_frame = hascall || spill > 0 || ns > 0 || fspill > 0;
     savbase = 0;
-    spillbase = ns * 9;
+    spillbase = ns * 8;
     CG.FSPILL_OFF = fspill ? spillbase + spill : -1;
     CG.CSAVE_OFF = spillbase + spill + fspill;
-    CG.ARG_OFF = CG.CSAVE_OFF + TPOOL_CAP * 9;
+    CG.ARG_OFF = CG.CSAVE_OFF + TPOOL_CAP * 8;
     narg_slots = 8;
     { int ma = hirl_max_args(hf->body); if(ma > narg_slots) narg_slots = ma + 2; }
     hirl_argblk_walk(hf->body, 0, &arg_maxd);
@@ -350,7 +350,7 @@ static void gen_func_hir(HirlRec *rec){
     { int sc = 0;
       if(hirl_sret_walk(hf->body, rec->hc, &sret_bytes, &sc)){ fprintf(stderr, "trirv_cc: out of memory\n"); exit(125); }
     }
-    argsz = narg_slots * 9;
+    argsz = narg_slots * 8;
     CG.ARG_SZ = argsz;
     CG.SRET_BASE = hascall ? (CG.ARG_OFF + (arg_maxd + 1) * argsz) : CG.CSAVE_OFF;
     /* 聚合体 ABI 批 A：合成 sret 槽的 off = SRET_BASE + k*size（不占 spill 区，遍历
@@ -363,17 +363,17 @@ static void gen_func_hir(HirlRec *rec){
               soff += (int)type_size(CG.LOC[i].adt);
           }
     }
-    call_bytes = (hascall ? (TPOOL_CAP * 9 + (arg_maxd + 1) * argsz) : 0) + sret_bytes;
-    framesize = 18 + ns * 9 + spill + fspill + call_bytes;
+    call_bytes = (hascall ? (TPOOL_CAP * 8 + (arg_maxd + 1) * argsz) : 0) + sret_bytes;
+    framesize = 16 + ns * 8 + spill + fspill + call_bytes;
     CG.CUR_FRAME = need_frame ? framesize : -1;
     if(getenv("TRV_DUMP_CC"))
         fprintf(stderr, "[cc] %s: CC_N=%d ns=%d spill=%d hascall=%d need_frame=%d\n",
                 rec->name, CG.CC_N, ns, spill, hascall, need_frame);
     if(need_frame){
         emit_ldst("SW", 8, 0, 2);
-        if(hascall) emit_ldst("SW", 1, 9, 2);
-        emit_ri("ADDI", FP, SP, 18);
-        for(k = 0; k < ns; k++) emit_ldst("SW", sregs[k], savbase + k * 9, 8);
+        if(hascall) emit_ldst("SW", 1, 8, 2);
+        emit_ri("ADDI", FP, SP, 16);
+        for(k = 0; k < ns; k++) emit_ldst("SW", sregs[k], savbase + k * 8, 8);
         if(framesize > 0){
             if(framesize <= 1093) emit_ri("ADDI", SP, SP, framesize);
             else { load_imm(SCRATCH, framesize); emit_rr("ADD", SP, SP, SCRATCH); }
@@ -433,9 +433,9 @@ static void gen_func_hir(HirlRec *rec){
     if(!hirl_ends_return(hf->body)) emit_ri("ADDI", 10, ZERO, 0);
     lbl(CG.FUNC_EPILOGUE);
     if(need_frame){
-        for(k = 0; k < ns; k++) emit_ldst("LW", sregs[k], savbase + k * 9, 8);
-        if(hascall) emit_ldst("LW", 1, -9, 8);
-        emit_ri("ADDI", SP, FP, -18);
+        for(k = 0; k < ns; k++) emit_ldst("LW", sregs[k], savbase + k * 8, 8);
+        if(hascall) emit_ldst("LW", 1, -8, 8);
+        emit_ri("ADDI", SP, FP, -16);
         emit_ldst("LW", 8, 0, 2);
     }
     emit_jalr0(ZERO,RA);

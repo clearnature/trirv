@@ -88,7 +88,7 @@ class Node:
     def __repr__(self): return f"Node({self.kind})"
 
 # ---------------- 类型布局工具（模块级，Parser / CodeGen 共用）----------------
-WORD_TRYTES = 9
+WORD_TRYTES = 8
 def align9(n):
     """向上对齐到 WORD_TRYTES（int/指针宽度）边界。"""
     return ((n + WORD_TRYTES - 1) // WORD_TRYTES) * WORD_TRYTES
@@ -600,7 +600,7 @@ class CodeGen:
         "uname": 160, "getpid": 172, "gettid": 178,
         "munmap": 215, "mmap": 222, "mprotect": 226, "getrandom": 278,
     }
-    WORD = 9                   # int/指针 = 9 tryte；char = 1 tryte
+    WORD = 8                   # int/指针 = 8 tryte；char = 1 tryte
 
     def __init__(self, structs=None):
         self.out = []          # 汇编文本行
@@ -649,7 +649,7 @@ class CodeGen:
 
     def emit(self, s): self.out.append("    " + s)
 
-    # ---- 求值栈（每项 1 个 45-trit 字 = 9 tryte）----
+    # ---- 求值栈（每项 1 个 40-trit 字 = 8 tryte）----
     def push(self, reg):
         self.emit(f"SW   {reg}, 0(sp)")
         self.emit(f"ADDI sp, sp, {self.WORD}")
@@ -724,7 +724,7 @@ class CodeGen:
               "SW4" if ty == "__tint2" else "SW")   # __tint2 mod 3^20 截断
         self.emit(f"{op}   {src}, {o}({b})")
 
-    # ---- 结构体整块拷贝（按字，struct 大小恒为 9 的倍数）----
+    # ---- 结构体整块拷贝（按字，struct 大小恒为 8 的倍数）----
     def copy_struct(self, ty, dst_base, dst_off, src_base, src_off):
         """把 src_base+src_off 处 struct ty 逐字拷到 dst_base+dst_off。"""
         n = self.ty_size(ty)
@@ -736,7 +736,7 @@ class CodeGen:
             self.emit(f"SW   t2, {do}({db})")
 
     def load_imm(self, reg, n):
-        """把 45-trit 有符号常量装入寄存器（覆盖全 45-trit 范围）。
+        """把 40-trit 有符号常量装入寄存器（覆盖全 40-trit 范围）。
         按 20-trit 分段，每段用对称有符号表示 seg ∈ [-(3^20-1)/2, (3^20-1)/2]，
         避免普通取模在段上界附近产生 hi 借位溢出 13-trit LUI 字段。"""
         if n == 0:
@@ -940,10 +940,10 @@ class CodeGen:
             self.store_ty(lty, "t0", 0, "t1")
             self.push("t1"); return lty
         elif k == "cast":
-            # T5：(type)x——同宽 int 类（int/unsigned/__tint/ptr，9 tryte）
+            # T5：(type)x——同宽 int 类（int/unsigned/__tint/ptr，8 tryte）
             # 无操作；__tint2 → mod 3^20 + sx20；字节档（char/schar/uchar/
             # __tbool）→ mod 243 + sx5（uchar 零扩展）。ptr↔int 同宽口径
-            # 与 cc.c gen_cast ss==9 守卫一致。
+            # 字宽口径与 C 后端 gen_cast 的字槽守卫一致（word = 8 tryte）。
             ty = self.gen_expr(n.e); self.pop("t0")
             sz = self.ty_size(n.ty)
             if sz == 4:
@@ -1217,13 +1217,13 @@ class CodeGen:
         else:
             raise SyntaxError(f"不可作为左值: {k}")
 
-    # ---- 方案 A 位运算/移位（与 cc.c 同一套 72-bit 视图 ABI）----
-    # 规范 §5.1.1/§11.2：bits(x)=x>=0?x:x+3^45（45-trit raw 即位模式）、
-    # 视图宽 W=72、回绕在 3^45。逐位走查：ta/vb 落 {0,1}，三值 min/max
+    # ---- 方案 A 位运算/移位（与 cc.c 同一套位域口径（历史方案 A 视图宽 W=64，现已退役））----
+    # 规范 §5.1.1/§11.2：bits(x)=x>=0?x:x+3^40（40-trit raw 即位模式）、
+    # 历史方案 A 视图宽 W=64、回绕在 3^40（方案 A 已退役，注释存档）。逐位走查：ta/vb 落 {0,1}，三值 min/max
     # 恰好是二进制 AND/OR。py 后端栈式生成：工作区放 sp 下推的 5 字临时，
     # 语义正确优先，不优化指令数。
 
-    P345 = 3 ** 45
+    P345 = 3 ** 40
 
     def _gen_bitop(self, op):
         """& | ^：操作数已在 t0(左)/t1(右)。三值本征直发（2026-11-22 方言拍板，

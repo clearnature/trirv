@@ -2,7 +2,7 @@
    libc.c —— TriRV 最小动态内存分配器（C 子集实现）
 
    设计约束：
-     - tryte 编址；int/指针 = 9 tryte（1 字）；char = 1 tryte
+     - tryte 编址；int/指针 = 8 tryte（1 字）；char = 1 tryte
      - 空闲链表头存本文件全局 TRI_FREE_HEAD（块字地址，0=空链表）。
        旧实现固定 META=65536；0.1.16 栈基升到 65536 后该地址落入栈帧，
        链表头被栈数据踩踏 → malloc 返回数据段地址（自举运行面根因）。
@@ -11,7 +11,7 @@
      - 空闲链表按地址升序；free 时主动与前后相邻空闲块合并
      - 尺寸算术（2026-12-06）：n → 需求字数、堆顶推进量都经本文件自包含的溢出检查函数。
        本文件不能 #include 任何头、也不定义宏（它被若干套件整份嵌进源码直接编译）；
-       guest 上 n 是有符号 45-trit 且已拒负值，其实到不了溢出——纯防御。
+       guest 上 n 是有符号 40-trit 且已拒负值，其实到不了溢出——纯防御。
      - realloc 能原地就原地（2026-12-06，M2-3 第 0 步）：收缩原地切尾；扩张先吞并物理
        后继空闲块，不够且贴顶就推进 brk，都不行才搬家。
      - int 与指针同宽（都是 1 个字），但两者之间一律写显式强转（2026-12-07）：brk 的
@@ -32,7 +32,7 @@ int write(int fd, const void *buf, int count);
 void exit(int code);
 
 /* 无符号最大值在运行期求，不写成 (unsigned)-1 这类常量表达式：tri-tcc 的常量折叠是
-   64 位二进制模型，常量表达式折出来的值落到 45-trit 目标上并不是最大值。 */
+   64 位二进制模型，常量表达式折出来的值落到 40-trit 目标上并不是最大值。 */
 static unsigned tri_umax(void) {
     unsigned z;
     z = 0;
@@ -57,27 +57,27 @@ static int tri_mul_ovf(unsigned a, unsigned b, unsigned *out) {
     return 0;
 }
 
-/* out = n 向上取整到 9 的倍数（n tryte 占多少 tryte）；放不下返回 1（out 不动） */
-static int tri_align9_ovf(unsigned n, unsigned *out) {
+/* out = n 向上取整到 8 的倍数（一个 40-trit 字 = 8 tryte）；放不下返回 1（out 不动） */
+static int tri_align8_ovf(unsigned n, unsigned *out) {
     unsigned mx; unsigned words;
     mx = tri_umax();
-    if (n > mx - 8) return 1;
-    words = (n + 8) / 9;
-    if (words > mx / 9) return 1;
-    *out = words * 9;
+    if (n > mx - 7) return 1;
+    words = (n + 7) / 8;
+    if (words > mx / 8) return 1;
+    *out = words * 8;
     return 0;
 }
 
 /* out = 请求 n tryte 需要的整块字数（2 字头 + ceil(n/9) 数据字）；放不下返回 1 */
 static int tri_need(int n, int *out) {
     unsigned bytes; unsigned words;
-    if (tri_align9_ovf(n, &bytes)) return 1;
+    if (tri_align8_ovf(n, &bytes)) return 1;
     if (tri_add_ovf(bytes / 9, 2, &words)) return 1;
     *out = words;
     return 0;
 }
 
-/* 把堆顶再推进 words 个字（每字 9 tryte），成功返回 1。
+/* 把堆顶再推进 words 个字（每字 8 tryte），成功返回 1。
    推进之后用 brk(0) 复查，不依赖 brk() 的返回值约定。 */
 static int tri_grow_top(int words) {
     int base; int newtop; unsigned add; unsigned total;
@@ -117,7 +117,7 @@ int* malloc(int n) {
     if (n < 0) {
         /* 2026-12-05：负长度诚实失败。尺寸算术出错（负的元素个数/字节数）传到这里，旧行为
            是 need 变负 → 首个空闲块「够大」→ 切分点落在块头之前、再向空闲链插入一个假块：
-           静默破坏堆（实测 malloc(-40) 在空闲链非空时无诊断返回）。45-trit 字上乘法溢出
+           静默破坏堆（实测 malloc(-40) 在空闲链非空时无诊断返回）。40-trit 字上乘法溢出
            不可达（对象上限 3^14、堆 5e7），这类风险的咽喉点就是这一个入口；calloc/realloc
            的负长度同样汇到此处。134 = 128+SIGABRT，与堆耗尽同一约定。 */
         write(2, "[trirv libc] malloc: negative size\n", 35);
@@ -204,7 +204,7 @@ int* calloc(int n, int sz) {
     total = n * sz;
     p = malloc(total);
     if (p == 0) return 0;
-    words = (total + 8) / 9;
+    words = (total + 7) / 8;
     i = 0;
     while (i < words) { *(p + i) = 0; i = i + 1; }
     return p;

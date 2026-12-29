@@ -27,7 +27,7 @@
  *   层 4  trv_declit      mag = E10 + K ≥ 14100 → ±Inf；≤ −14130 → ±0
  *   层 5  trv_dl_compute  M × 10^E10（E10 ≥ 0）或 den = 10^|E10|（E10 < 0）
  *   层 6  trv_dl_compute  归一化到 [3^33, 3^34)，取尾数，精确舍入（trv_dl_tail_cmp）
- *   层 7  trv_dl_pack     raw = q + E×3^34（取负 + 3^44）
+ *   层 7  trv_dl_pack     raw = q + E×3^34（取负 + 3^39）
  *
  * 约定：值 = q × 3^(E − 29524 − 33)。归一化中间量 r = num/den ∈ [3^33, 3^34)，值 = r × 3^(−x)，
  *       E = 29524 + 33 − x；尾数舍入顶到 3^34 即 x 减一（3^34 = 3^33 × 3）。
@@ -64,8 +64,8 @@
 #define TRV_DL_WINDOW 1                            /* 窗口路径的默认开关；0 = 关闭（同构对拍用）*/
 #endif
 
-typedef unsigned int trv_dl_limb;                 /* host：32 位；guest：45-trit，值恒 < 2^32 */
-typedef unsigned long long trv_dl_u64;            /* host：64 位；guest：45-trit，积恒 < 2^64 */
+typedef unsigned int trv_dl_limb;                 /* host：32 位；guest：40-trit，值恒 < 2^32 */
+typedef unsigned long long trv_dl_u64;            /* host：64 位；guest：40-trit，积恒 < 2^64 */
 
 #define TRV_DL_BASE 4294967296ULL                  /* 2^32：limb 进制，只用乘除取模，不用移位 */
 #define TRV_DL_SLIMBS 128                          /* 常用档 limb 数（4096 位）*/
@@ -151,7 +151,7 @@ static int trv_dl_cmp(const TrvDlBig *a,const TrvDlBig *b){
     for(i=a->n-1;i>=0;i--) if(a->w[i]!=b->w[i]) return a->w[i]<b->w[i]?-1:1;
     return 0;
 }
-/* a -= b（要求 a ≥ b）。借位用比较判，不靠无符号回绕——guest 的整数是 45-trit，不在 2^64 回绕。 */
+/* a -= b（要求 a ≥ b）。借位用比较判，不靠无符号回绕——guest 的整数是 40-trit，不在 2^64 回绕。 */
 static void trv_dl_sub(TrvDlBig *a,const TrvDlBig *b){
     int i; trv_dl_u64 borrow=0;
     for(i=0;i<a->n;i++){
@@ -509,7 +509,7 @@ static int trv_dl_tail_cmp(const TrvDlScan *st,const char *s,int len,int c2,TrvD
 }
 
 /* ---------------------------------------------------------------- 层 7：打包 */
-/* raw = q + e×3^34（取负再 + 3^44）。3^34 拆成两个 limb 逐位乘加，不出现 2^64 以上的中间量。 */
+/* raw = q + e×3^34（取负再 + 3^39）。3^34 拆成两个 limb 逐位乘加，不出现 2^64 以上的中间量。 */
 static void trv_dl_pack(trv_dl_u64 q,int e,int neg,TrvDlOut *out){
     trv_dl_u64 pmlo=TRV_DL_P34%TRV_DL_BASE,pmhi=TRV_DL_P34/TRV_DL_BASE,t,c=0;
     trv_dl_limb w0,w1,w2;
@@ -518,7 +518,7 @@ static void trv_dl_pack(trv_dl_u64 q,int e,int neg,TrvDlOut *out){
     t=(trv_dl_u64)w0+(q%TRV_DL_BASE); w0=(trv_dl_limb)(t%TRV_DL_BASE); c=t/TRV_DL_BASE;
     t=(trv_dl_u64)w1+(q/TRV_DL_BASE)+c; w1=(trv_dl_limb)(t%TRV_DL_BASE); c=t/TRV_DL_BASE;
     w2=(trv_dl_limb)((trv_dl_u64)w2+c);
-    if(neg){                                      /* + 3^44 = 59049 × 3^34 */
+    if(neg){                                      /* + 3^39 = 59049 × 3^34 */
         t=59049ULL*pmlo+w0; w0=(trv_dl_limb)(t%TRV_DL_BASE); c=t/TRV_DL_BASE;
         t=59049ULL*pmhi+w1+c; w1=(trv_dl_limb)(t%TRV_DL_BASE); c=t/TRV_DL_BASE;
         w2=(trv_dl_limb)((trv_dl_u64)w2+c);

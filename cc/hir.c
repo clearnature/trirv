@@ -217,7 +217,7 @@ int hir_conv_classify(Type *from, Type *to, int ctx) {
  *   T8 H_CALL 聚合返回的 sret_buf 非空时须为 H_FRAME 且槽类型等于返回类型（装载器在 verify 后填缓冲）；
  *   T9 H_S_IF/H_S_LOOP/H_S_BRANCH 条件为整数标量；H_S_RETURN 与返回类型兼容；
  *   T10 标签定义唯一、引用可解析；
- *   T12 H_CONST 在 ty 值域内（整数 45-trit/char/tint2 边界，浮点为合法 TF45 raw）。 */
+ *   T12 H_CONST 在 ty 值域内（整数 40-trit/char/tint2 边界，浮点为合法 TF45 raw）。 */
 typedef struct HvCtx {
     const HirFunction *fn;
     HirDiag *dg;
@@ -288,17 +288,17 @@ static int hv_same_any_pair(Type *a, Type *b) {
 }
 
 /* F4（W2.4）：T6/T7/T8/T12 判据助手。常量值以 HirWord 的 hi/lo（2^64 拆分）表示；
- * 目标字域：无符号 45-trit = 3^45-1，有符号 ±(3^45-1)/2；char 1 tryte = 243，__tint2 = 3^20。 */
+ * 目标字域：无符号 40-trit = 3^40-1，有符号 ±(3^40-1)/2；char 1 tryte = 243，__tint2 = 3^20。 */
 static int hv_word_abs_le(const HirWord *w, unsigned long long hi, unsigned long long lo) {
     if (!w) return 0;
     if (w->hi < hi) return 1;
     return w->hi == hi && w->lo <= lo;
 }
-static int hv_word_u45_ok(const HirWord *w) {
-    return w && !w->neg && hv_word_abs_le(w, 160ULL, 2833654757305440082ULL);
+static int hv_word_u40_ok(const HirWord *w) {
+    return w && !w->neg && hv_word_abs_le(w, 0ULL, 12157665459056928800ULL);
 }
-static int hv_word_s45_ok(const HirWord *w) {
-    return w && hv_word_abs_le(w, 80ULL, 1416827378652720041ULL);
+static int hv_word_s40_ok(const HirWord *w) {
+    return w && hv_word_abs_le(w, 0ULL, 6078832729528464400ULL);
 }
 static int hv_const_ok(const HirNode *n) {
     Type *t = n->ty;
@@ -320,13 +320,13 @@ static int hv_const_ok(const HirNode *n) {
     case TY_ENUM:
         return (type_kind(t) == TY_USHORT || type_kind(t) == TY_UINT
                 || type_kind(t) == TY_ULONG || type_kind(t) == TY_ULLONG)
-            ? hv_word_u45_ok(w) : hv_word_s45_ok(w);
+            ? hv_word_u40_ok(w) : hv_word_s40_ok(w);
     case TY_FLOAT: case TY_DOUBLE: case TY_LDOUBLE:
-        return hv_word_u45_ok(w);   /* 浮点常量存 TF45 raw（非负 45-trit 位型） */
+        return hv_word_u40_ok(w);   /* 浮点常量存 TF45 raw（非负 40-trit 位型） */
     case TY_PTR:
         return !w->neg && w->hi == 0 && w->lo == 0;   /* HIR 指针常量只允许空指针 0 */
     case TY_BITINT:
-        return hv_word_u45_ok(w) || hv_word_s45_ok(w);
+        return hv_word_u40_ok(w) || hv_word_s40_ok(w);
     default:
         return 0;
     }

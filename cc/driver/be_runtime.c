@@ -110,7 +110,7 @@ static void strings_layout(void){
  * 本征直发零工作寄存器，无需按函数预扫 AST 抢占 callee-saved。 */
 
 /* 0.1.20：TRV 容器是 octet 口径；本征三进制方言里 & 是 TAND、>> 是 ÷3^k，
- * 不能拿来做字节拆分。改为纯整数除法（宿主 32-bit / guest 45-trit 同结果）。
+ * 不能拿来做字节拆分。改为纯整数除法（宿主 32-bit / guest 40-trit 同结果）。
  * 243..255 的 octet 由 binary stdio 的 fputc 编码成 2 tryte 写文件。 */
 static void put_u32(FILE*f,uint32_t v){
     fputc((int)(v % 256u),f);

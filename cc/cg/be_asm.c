@@ -60,7 +60,7 @@ static unsigned lbl_hash(const char*s){
 }
 static void lh_build(LHash*h,int t,int n){
     /* 2026-12-15 降堆：标签哈希负载因子从 ≤0.5 放宽到 ≤0.7。自编译 17,865 个标签 → 表从
-     * 65,536 槽降到 32,768 槽（每槽 1 个 int＝9 tryte）：LBL_H + PL_H 两份合计省约 590k
+     * 65,536 槽降到 32,768 槽（每槽 1 个 int＝8 tryte）：LBL_H + PL_H 两份合计省约 590k
      * tryte（48.66% → 约 47.5%）。开放寻址线性探测在 0.7 负载下探测长度仍可接受
      * （查表只在汇编期，且结果与表大小无关）。
      * 2026-12-24 W4.1c-1：负载阈值放宽到 0.75（3/4）——自举 NLAB=23,150 刚过
@@ -430,7 +430,7 @@ static uint32_t asm_line(const char*line,int idx){
               fprintf(stderr,"[asm-debug] idx=%d JAL %s 未命中（imm 落 atoi=%d）；LABS=%d 项\n",idx,ops[1],imm,LINK.NLAB);
             /* T-1.5 C-J/C-JAL（ADR-03）：rd∈{zero,ra}、标签已解析、
                槽距 ≤±2460（=imm9 ±9841 tryte ÷4）。超窗/数字操作数回退全宽。 */
-            int cjlim = ASM.OUT_FMT_TRV2 ? 2460 : 2460;   /* imm9 tryte/槽同界 */
+            int cjlim = ASM.OUT_FMT_TRV2 ? 2460 : 2460;   /* imm8 tryte/槽同界 */
             (void)cjlim;
             if(tc_compact() && lt>=0 && (rd==ZERO || rd==RA)
                && imm>=-2460 && imm<=2460)
