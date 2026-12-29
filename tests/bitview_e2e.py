@@ -9,7 +9,7 @@ ternary-isa-design.md §5.1.1 废案条款），本套件整体重铺为本征�
     a & b = TAND = min(ta, tb)       a | b = TOR = max(ta, tb)
     a ^ b = XOR  = (ta + tb) mod 3   —— 不自反：a^a ≠ 0（mod-3 固有）
     ~a    = TNOT = 2 - ta（≡ -1 - a；~0 = -1）
-    a << k = SLL  = raw(a)·3^k mod 3^45
+    a << k = SLL  = raw(a)·3^k mod 3^40
     a >> k = SRA  = a / 3^k 向零截断（≡ 除法口径；|x| < 3^45 ⇒ k≥45 恒 0）
              无符号 = SRL = raw(a) ÷ 3^k
 
@@ -35,7 +35,7 @@ S = isa.to_signed_word
 CVM = os.environ.get("TRIRV_VM_BIN",
                      os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vm", "bin", "trirv_vm"))
 
-P = 3 ** 45
+P = 3 ** 40   # ADR-01 v2
 H = (P - 1) // 2
 
 
@@ -51,7 +51,7 @@ def val(v):
 def _trits(x):
     x = raw(x)
     ts = []
-    for _ in range(45):
+    for _ in range(40):   # ADR-01 v2
         ts.append(x % 3)
         x //= 3
     return ts
