@@ -2390,7 +2390,7 @@ static int eval_call(Node*n,int d0){
         for(int i=0;i<d0;i++) if(i!=a0ix) load_off(CG.TPOOL[i], 8, CG.CSAVE_OFF+i*8, slot_int_t());
         int r=tacq();
         if(!CG.A0_DIRECT) emit_ri("ADDI", r, 10, 0);   /* return f() 时 a0 已是结果 */
-        if(a0ix>=0&&!CG.A0_DIRECT) load_off(10, 8, CG.CSAVE_OFF+a0ix*9, slot_int_t());
+        if(a0ix>=0&&!CG.A0_DIRECT) load_off(10, 8, CG.CSAVE_OFF+a0ix*8, slot_int_t());   /* TF40：步长 8 */
         return r;
     }
     case N_VASTART: {

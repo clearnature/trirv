@@ -2595,7 +2595,7 @@ static int hr_emit_vaarg(HirNode *n){
     c=tacq(); v=tacq();
     emit_ldst("LW", c, 0, pa);
     load_mem(v, c, 0, n->ty);
-    emit_ri("ADDI", c, c, 9);
+    emit_ri("ADDI", c, c, 8);   /* TF40：字=8 tryte（旧 45-trit 是 9——va_arg 第二变参起全错，串修复主根因） */
     emit_ldst("SW", c, 0, pa);
     emit_ri("ADDI", CG.TPOOL[d0], v, 0);
     CG.TDN=d0+1;
@@ -4151,11 +4151,11 @@ static void gen_func(Node*f){
     /* sret：a0 是调用方给的返回缓冲地址。后面的参数拷贝只用临时寄存器，不碰 a0。 */
     if(CG.FUNC_SRET){ store_off(10, 8, CG.LOC[CG.FUNC_SRET_LOC].off, slot_int_t()); }
     CG.TDN=0;
-    /* 参数寄存器窗口：sret 占掉 a0，只剩 a1..a7。多出来的从参数块 t6 + i*9 取
-     * （块内索引不随 sret 平移，与调用方的存放位置一一对应）。 */
+    /* 参数寄存器窗口：sret 占掉 a0，只剩 a1..a7。多出来的从参数块 t6 + i*8 取
+     * （块内索引不随 sret 平移，与调用方的存放位置一一对应；TF40 字=8 tryte）。 */
     for(int i=8-abase;i<f->fx->nparams;i++){
         LocVar*v=&CG.LOC[i];
-        int r=tacq(); load_off(r, 31, i*9, slot_int_t());
+        int r=tacq(); load_off(r, 31, i*8, slot_int_t());
         if(struct_of(v->adt)){                   /* 块里放的是源地址：拷进本地副本 */
             int dst=tacq();
             addr_add_off(dst, 8, v->off);
