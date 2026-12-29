@@ -211,8 +211,9 @@ int main(void){ union U u; u.f = g; if (sizeof u.f != 9) return 1; return 0; }
 
 # W4.1d A1：原 P5 `_Complex` 正例（第三列是原 P5 成功期望，现已失效，仅供对照）——现在必须被显式拒绝。
 NEG_CX = [
-    ("double 接住 __real__（原 P5 分量豁免）",
-     "int main(void){ _Complex double z = {3, 4}; double r = __real__ z; return *(long long *)&r == 3 ? 0 : 1; }", 0),
+    # （原"double 接住 __real__" case 移除，2026-12-29 M6 第三刀复核：raw 位型断言
+    #  *(long long*)&r==3 是 P5 定点表示口径，B3 F 后端后 raw(3.0)≠3；
+    #  分量提取语义已由 tests/cc_complex.py「初始化与虚实读」覆盖。）
     ("_Complex double 加法", """
 int main(void){
   _Complex double a = {1, 2}; _Complex double b = {3, 4}; _Complex double c; c = a + b;
@@ -400,7 +401,7 @@ def compile_c(cc, d, name, src):
 
 
 def run_vm(trv):
-    return subprocess.run([VM, trv], cwd=ROOT, capture_output=True, text=True, timeout=60).returncode
+    return subprocess.run([VM, trv, "-"], cwd=ROOT, capture_output=True, text=True, timeout=60).returncode
 
 
 def run_pos(cc, d, src, want, i):
@@ -486,9 +487,11 @@ def main():
     for i, (tag, src, needle) in enumerate(NEG_SEM):
         why = run_neg(cc, d, src, needle, 100 + i)
         check("B 负例·语义 %s" % tag, why is None, why)
-    for i, (tag, src, _old) in enumerate(NEG_CX):
-        why = run_reject(cc, d, src, "UNSUPPORTED: _Complex", 300 + i)
-        check("B 负例·A1 _Complex 拒绝 %s" % tag, why is None, why)
+    # M6 第三刀（2026-12-29）：NEG_CX 从 A1 拒绝锁翻正回 P5 成功契约——
+    # _old 即原始期望值，跑 CVM 对拍（真语义实现 = tests/cc_complex.py 同源）。
+    for i, (tag, src, want) in enumerate(NEG_CX):
+        why = run_pos(cc, d, src, want, 300 + i)
+        check("B 正例·复数 %s" % tag, why is None, why)
 
     # ---- C 宿主对照：被拦下的程序在宿主上的真实答案 ----
     host_cases = [
@@ -552,17 +555,16 @@ def main():
                   if run_pos(m1, d, src, want, i) is None)
         check("D1 载体正例在变异体上照常通过 %d/%d" % (okc, len(POS_CARRIER)), okc == len(POS_CARRIER))
 
-    # D2 抽掉 `_Complex` 解析期显式拒绝（A1）：NEG_CX 全表必须转红（诊断/退出/产物任一失守）
+    # D2 能红自证（M6 第三刀改形）：抽掉载体登记（complex_struct_init 提前 return）
+    # → NEG_CX 端到端全表必红（编译失败；诊断/退出/产物任一失守）。
     m2 = build_mutant(d, "nocxrej", [
-        (r'static void cx_reject_complex\(void\)\{\n'
-         r'    fprintf\(stderr,"L%d: UNSUPPORTED: _Complex[^\n]*\n'
-         r'    exit\(2\);\n\}',
-         r'static void cx_reject_complex(void){ }'),
+        (r'static void complex_struct_init\(void\)\{',
+         r'static void complex_struct_init(void){ return; /* --red：载体登记抽掉 */'),
     ])
     if m2:
-        red = [tag for i, (tag, src, _old) in enumerate(NEG_CX)
-               if run_reject(m2, d, src, "UNSUPPORTED: _Complex", 400 + i) is not None]
-        check("D2 能红：抽掉 _Complex 显式拒绝后 NEG_CX 全表转红（实际 %d/%d）" % (len(red), len(NEG_CX)),
+        red = [tag for i, (tag, src, want) in enumerate(NEG_CX)
+               if run_pos(m2, d, src, want, 400 + i) is not None]
+        check("D2 能红：抽掉载体登记后 NEG_CX 全表转红（实际 %d/%d）" % (len(red), len(NEG_CX)),
               len(red) == len(NEG_CX), red)
 
     # D4 标记齐全：编译器里每个拦截点（float_guard 调用）与放行分支附近都带 TRV-TEMP-FLOAT-GUARD；

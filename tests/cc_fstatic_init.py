@@ -314,14 +314,6 @@ D_CASES = [
     ("D14 double a[2]={1.0,3.0/1.5}（聚合体里的元素，诊断须报出数据偏移 9）", "double a[2]={1.0,3.0/1.5};\n", MARK_FOLD),
     ("D15 double g=-(1.0-4.0)", "double g=-(1.0-4.0);\n", MARK_FOLD),
     ("D16 struct S{double x;} s={1.0+2.0};", "struct S{double x;} s={1.0+2.0};\n", MARK_FOLD),
-    # W4.1d A1：原 A52–A55 的 P5 `_Complex` 静态初始化形态改为显式拒绝（解析期、不产物）
-    ("D17 _Complex double g={1,2}（A1 显式拒绝）", "_Complex double g={1,2};\n", "_Complex"),
-    ("D18 struct H{_Complex double z;} g=(struct H){{3,4}}（A1 显式拒绝）",
-     "struct H{_Complex double z;}; struct H g=(struct H){{3,4}};\n", "_Complex"),
-    ("D19 函数内 static _Complex double z={5,6}（A1 显式拒绝）",
-     "int f(void){ static _Complex double z={5,6}; return (int)z; }\n", "_Complex"),
-    ("D20 含 _Complex 聚合体与同级 double（A1 显式拒绝）",
-     "struct H{_Complex double z; double tail;}; struct H g={{1,2},3};\n", "_Complex"),
 ]
 
 
@@ -329,6 +321,43 @@ D_EXTRA = {"D14": "数据偏移 9 tryte"}     # 诊断里还必须出现的文�
 
 
 def section_d(cc, d, emit, only=None):
+    # M6 第三刀（2026-12-29）：原 A52-A55/P5 _Complex 静态初始化翻正——值验证
+    # （载体=两 TF45 字聚合体；静态/全局初值走 B4.5-a 同款逐常量数据通道）
+    cx_pos = [
+        ("CX1 _Complex double g={1,2}",
+         '_Complex double g={1,2};\nint main(void){ return (int)__real__ g*10+(int)__imag__ g-12; }', 0),
+        ("CX2 (struct H){{3,4}} 强转初始化",
+         'struct H{_Complex double z;}; struct H g=(struct H){{3,4}};\n'
+         'int main(void){ return (int)__real__ g.z*10+(int)__imag__ g.z-34; }', 0),
+        ("CX3 函数内 static z={5,6}",
+         'int f(void){ static _Complex double z={5,6}; return ((int)__real__ z==5 && (int)__imag__ z==6) ? 0 : 1; }\n'
+         'int main(void){ return f(); }', 0),
+        ("CX4 聚合体含复数与同级 double",
+         'struct H{_Complex double z; double tail;}; struct H g={{1,2},3};\n'
+         'int main(void){ return ((int)__real__ g.z==1 && (int)__imag__ g.z==2 && (int)g.tail==3) ? 0 : 1; }', 0),
+    ]
+    import subprocess as _sp
+    for cid, pre, want_rc in cx_pos:
+        if only and cid.split()[0] not in only:
+            continue
+        src, trv = os.path.join(d, "cxpos.c"), os.path.join(d, "cxpos.trv")
+        with open(src, "w") as f:
+            f.write("int printf(const char*,...);\n" + pre)
+        if os.path.exists(trv):
+            os.remove(trv)
+        c = _sp.run([cc, src, trv, "-I", "cpp/c/port"] + runtime_libs(), cwd=R,
+                    capture_output=True, text=True, timeout=180)
+        if c.returncode != 0:
+            emit("D+", cid, False, "编译 rc=%d %s" % (c.returncode, (c.stderr or "")[-160:]))
+            continue
+        v = _sp.run([os.path.join(R, "vm", "bin", "trirv_vm"), trv, "-"],
+                    cwd=R, capture_output=True, text=True, timeout=120)
+        got = None
+        for l in (v.stderr or "").split():
+            if l.startswith("exit="):
+                got = int(l.split("=")[1])
+        emit("D+", cid, got == want_rc, "exit=%r want=%d" % (got, want_rc))
+
     for cid, pre, mark in D_CASES:
         if only and cid.split()[0] not in only:
             continue

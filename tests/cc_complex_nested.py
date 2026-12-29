@@ -204,52 +204,61 @@ def build_mutant(d, text, tag):
 def main():
     cc = build_host_cc()
     d = tempfile.mkdtemp(dir=os.path.join(R, "tmp"))
-    text = _ccsrc.read_unity(CCSRC)
+    ok = bad = 0
+
+    def emit(name, cond, detail=""):
+        nonlocal ok, bad
+        ok += bool(cond)
+        bad += not bool(cond)
+        print(("PASS %s" % name) if cond else "FAIL %s  %s" % (name, str(detail)[:220]))
 
     if "--red" not in sys.argv:
-        # 1) 21 个嵌套/深层 `_Complex` 形态：解析期显式拒绝（非零、诊断、不产物）
-        for i, (tag, src, _old) in enumerate(cases()):
-            ok, detail = compile_reject(cc, src, d, "cx_%d" % i)
-            emit("E %s → 显式拒绝（UNSUPPORTED: _Complex）" % tag, ok, detail)
+        # M6 第三刀（2026-12-29）：本套件从 A1 拒绝锁翻正回 P5 端到端成功契约——
+        # 21 个形态（直接成员/嵌套 1~4 层/数组/算术/全局 static 等）以 _old 期望值
+        # 跑 CVM 对拍。_old 即 P5 原始契约值（A1 撤销时保留未删，正好完整还原）。
+        for i, (tag, src, want) in enumerate(cases()):
+            r, o, _ = compile_cc(cc, src, d, "cx_%d" % i)
+            if r.returncode != 0:
+                emit("%s 编译" % tag, False, "rc=%d %s" % (r.returncode, ""))
+                continue
+            rr = subprocess.run([os.path.join(R, "vm", "bin", "trirv_vm"), o, "-"],
+                                capture_output=True, text=True, timeout=120)
+            got = None
+            for l in rr.stderr.split():
+                if l.startswith("exit="):
+                    got = int(l.split("=")[1])
+            emit("%s → exit=%d（want %d）" % (tag, got if got is not None else -999, want),
+                 got == want, "got=%r" % got)
 
-        # 2) tri-tcc 第二列：同样拒绝
-        ok, detail = tcc_reject_probe(d)
-        emit("W tri-tcc _Complex 同样拒绝（两编译器一致）", ok, detail)
-
-        # 3) mx455 性能回归锁（真计时）
+        # mx455 性能回归锁（真计时）
         try:
             r, o, secs = compile_cc(cc, make_mx455(), d, "mx455", timeout=12)
-            ok = r.returncode == 0 and secs < 5.0
-            emit("P mx455（40 层匿名 struct）编译 < 5s", ok,
+            cond = r.returncode == 0 and secs < 5.0
+            emit("P mx455（40 层匿名 struct）编译 < 5s", cond,
                  "rc=%d %.3fs %s" % (r.returncode, secs, (r.stderr or "")[-120:]))
         except subprocess.TimeoutExpired:
-            emit("P mx455（40 层匿名 struct）编译 < 5s", False,
-                 "TIMEOUT>12s（嵌套 struct 查找退化）")
+            emit("P mx455（40 层匿名 struct）编译 < 5s", False, "TIMEOUT>12s")
 
-    # --red 变异自证：抽掉解析期显式拒绝 → 21 个形态必须全部转红
-    if "--red" in sys.argv:
-        diag_line = r'fprintf(stderr,"L%d: UNSUPPORTED: _Complex 不支持（W4.1d A1 显式拒绝；P5 复数子集已撤）\n",cur_line());'
-        mutants = [
-            ("M1 删掉拒绝诊断（只剩 exit(2)、无标记）", text.replace(diag_line, "(void)cur;")),
-            ("M2 抽掉三处 cx_reject_complex() 调用点", text.replace("cx_reject_complex();", "")),
-        ]
-        for tag, mutated in mutants:
-            if mutated == text:
-                emit("R %s" % tag, False, "变异锚未命中（源码里找不到锚）")
-                continue
-            exe = build_mutant(d, mutated, tag.split()[0])
-            if not exe:
-                emit("R %s" % tag, False, "变异体构建失败")
-                continue
-            red = 0
-            for i, (ctag, src, _old) in enumerate(cases()):
-                ok, _ = compile_reject(exe, src, d, "m_%d_%d" % (len(tag), i))
-                if not ok:
-                    red += 1
-            emit("R %s：21 形态须全红（实际 %d/21）" % (tag, red), red == len(cases()), "red=%d" % red)
+        print("cc_complex_nested（M6 第三刀端到端）：%d PASS / %d FAIL" % (ok, bad))
+        return 0 if bad == 0 else 1
 
-    print("cc_complex_nested: %d PASS / %d FAIL" % (PASS, FAIL))
-    return 0 if FAIL == 0 else 1
+    # --red 自证：抽掉 complex_struct_init 的载体登记 → 端到端全红
+    marker = "static void complex_struct_init(void){"
+    i2 = text.find(marker)
+    if i2 < 0:
+        print("--red 锚丢失：complex_struct_init 不在 unity（红锁自证失败）")
+        return 1
+    bad_body = marker + "\n    return; /* --red：载体登记被抽掉 */\n"
+    mut = text[:i2] + bad_body + text[i2 + len(marker):]
+    exe = build_mutant(d, mut, "nocarrier")
+    if exe is None:
+        print("--red 变异体构建失败")
+        return 1
+    r, o, _ = compile_cc(exe, cases()[0][1], d, "red_cx0")
+    emit("--red：载体登记抽掉后端到端必红", r.returncode != 0,
+         "rc=%d" % r.returncode)
+    print("cc_complex_nested --red：%d PASS / %d FAIL" % (ok, bad))
+    return 0 if bad == 0 else 1
 
 
 if __name__ == "__main__":

@@ -631,9 +631,40 @@ static void spec_abstract_arrays(Type **pt, Type **plt){
 }
 /* W4.1d A1（2026-12-24 蓝图定稿）：_Complex 显式拒绝——P5 复数子集撤销（真语义留 Month 4–6 tricpp 轨）。
    解析期拒绝、exit(2)、不出产物；不静默回退。原 complex_type() 无调用点，随之删除。 */
-static void cx_reject_complex(void){
-    fprintf(stderr,"L%d: UNSUPPORTED: _Complex 不支持（W4.1d A1 显式拒绝；P5 复数子集已撤）\n",cur_line());
-    exit(2);
+/* M6 第三刀（2026-12-29）：_Complex 真语义复活（P5 载体原样：re/im 两个 TF45 字）。
+ * A1 撤销的原因是自举堆收口，不是语义缺陷；本刀按 M6-pending「A1 显式拒 7 例转真支持」恢复，
+ * 并补 P5 缺的乘除（F 族分量四则）——见 eval 侧 complex_bin_into / complex_mul_into。 */
+static void complex_struct_init(void);
+static const char *struct_key(int is_union,const char*name);   /* 定义在布局表区（前置引用） */
+static Global* global_add(const char*name,char*ty,int size,Node*init,Type *adt);   /* 全局登记（前置引用） */
+static Type *complex_type(void){
+    complex_struct_init();
+    Type *t=struct_type_cb("struct __trv_complex");
+    return t?t:type_struct_incomplete(CX.types,"__trv_complex",0);
+}
+static int type_is_complex_t(Type *t);   /* 载体判定（定义在求值段） */
+/* 载体登记：__trv_complex { double re @0; double im @9 }（size 18 / align 9）。
+ * 手工 StructDef（哨兵不进标签表；type.c layout_struct 的自然布局与之一致：
+ * 两成员各 9-槽、聚合 18）——成员访问 / 初始化 / 拷贝走普通聚合体机器。 */
+static void complex_struct_init(void){
+    { int ci; for(ci=0;ci<SYM.NSTRUCT;ci++)
+        if(!strcmp(SYM.STRUCTS[ci].name,"__trv_complex")) return; }
+    StructDef sd={0};
+    sd.name=strdup("__trv_complex");
+    sd.ikey=struct_key(0,"__trv_complex");
+    sd.m=calloc(2,sizeof(Member));   /* M6 第三刀：calloc——Member.anon（2026-12-05 新增字段）
+                                      * 在 P5 时代不存在，malloc 残留垃圾会让 slot_off 野指针解引用 */
+    sd.m[0].name=strdup("re"); sd.m[0].ty=strdup("double"); sd.m[0].off=0;
+    sd.m[1].name=strdup("im"); sd.m[1].ty=strdup("double"); sd.m[1].off=9;
+    sd.m[0].adt=type_basic(CX.types,TY_DOUBLE);
+    sd.m[1].adt=type_basic(CX.types,TY_DOUBLE);
+    sd.nm=2; sd.cap=2; sd.size=18; sd.aln=9;
+    GROW(SYM.STRUCTS,SYM.CAPSTRUCT,SYM.NSTRUCT,StructDef);
+    SYM.STRUCTS[SYM.NSTRUCT++]=sd;
+    /* M6 第三刀：复数四则的静态草稿槽（P5 __compl 判例）——值上下文结果地址。
+     * 局限（照抄 P5）：嵌套复数表达式共享槽（(a+b)*(c+d) 外层覆写内层）——
+     * 赋值/初始化/返回位走 direct 钩子（complex_eval_into 入真实左值）不受影响。 */
+    global_add("__cx_scratch","struct __trv_complex",18,NULL,sd.m[0].adt?struct_type_cb("struct __trv_complex"):NULL);
 }
 /* 说明符解析本体（M2-3b C1：按构造给类型）。padt 带出说明符的语义类型 S，pldt 带出布局类型 L，返回的类型串
  * 由 L 打印——说明符自己不再拼串。S 与 L 只在别名说明符上不同：别名登记时函数指针记 "int*"、函数类型别名记
@@ -808,11 +839,10 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
             take();
             /* P5 豁免：long double _Complex 与 _Complex long double 是同一类型（本目标浮点同宽）。
              * 此前这个拼写落到下面的 else、把 `_Complex` 留在原地，报的是 expect ';' got …。 */
-            if(at("_Complex")) cx_reject_complex();   /* W4.1d A1：long double _Complex 同拒绝 */
-            /* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
-            /* TRV-TEMP-FLOAT-GUARD: 放行——long double 是与 double 同宽的载体类型（9 tryte；声明、原型、
+            if(accept("_Complex")) t=complex_type();   /* M6 第三刀：long double _Complex 同载体（浮点同宽） */
+            else t=type_basic(CX.types,TY_LDOUBLE);   /* 否则（无 _Complex 后缀）才是 long double 本身 */
+            /* TRV-TEMP-FLOAT-GUARD: 放行——long double 是与 double 同宽的载体类型（声明、原型、
              * 指针、同类型搬运）；算术、比较、整浮转换在语义层拦（fsem）。此前这一支是解析期硬拒。 */
-            t=type_basic(CX.types,TY_LDOUBLE);
             LEX.FLOAT_SEEN=1;
         }
         else { int nl=0; while(accept("long")) nl++; accept("int");
@@ -833,16 +863,28 @@ static char* parse_type_adt(Type **padt, Type **pldt, int *pnstars, char *pbase)
         /* __tbool（批B）：1-tryte Kleene 布尔（值域 0/1/2，与 __tint 同编码）——
            有符号 LB 容器（与 tri-tcc VT_DEFSIGN 口径一致，精确往返） */
         t=type_basic(CX.types,TY_TBOOL);
-    } else if(at("_Complex")){
-        cx_reject_complex();              /* W4.1d A1：_Complex float/double/long double 一律显式拒绝 */
+    } else if(accept("_Complex")){
+        if(getenv("TRV_MEMB")) fprintf(stderr,"[cx] accept long=%d double=%d float=%d cur=%s\n",
+                accept("long"),accept("double"),accept("float"),cur()->s?cur()->s:"?");
+        /* M6 第三刀（P5 原样）：_Complex [long|double|float] → 两 TF45 字载体 ABI
+         * （re/im 各 9 tryte，总 18）。float/double 在本目标同宽。 */
+        accept("long"); accept("double"); accept("float");
+        /* C11 6.7.2.4p3：complex of complex 无效——显式拒绝（不静默当结构体） */
+        if(at("_Complex")){
+            cx_errorf("L%d: fatal error: complex of complex (nested _Complex) is not valid C\n",
+                    cur_line());
+        }
+        t=complex_type();
+        LEX.FLOAT_SEEN=1;                 /* 分量豁免（is_cx_part）依赖此旗标 */
+        while(accept_qual()){ }
     } else if(at("double")||at("float")){
         /* 放行——独立的 double / float 是 9-tryte 载体类型（变量、形参、返回类型、指针、强转、成员、
          * typedef、sizeof(类型)…都经这里）；同类型搬运是原样拷贝，算术、比较、真值与整浮转换在语义层
          * 拦（fsem）。此前这一支是解析期硬拒（同日步骤 3 初版）。 */
         /* TRV-TEMP-FLOAT-GUARD: lift when TF45 lands post-M3 */
         const char*kw=cur()->s; take();
-        if(at("_Complex")) cx_reject_complex();   /* W4.1d A1：double _Complex / float _Complex 同拒绝 */
-        t=type_basic(CX.types,!strcmp(kw,"double")?TY_DOUBLE:TY_FLOAT);
+        if(accept("_Complex")) t=complex_type();   /* M6 第三刀：double _Complex / float _Complex 同载体 */
+        else t=type_basic(CX.types,!strcmp(kw,"double")?TY_DOUBLE:TY_FLOAT);
         LEX.FLOAT_SEEN=1;
     } else if(accept("bool")||accept("_Bool")){
         /* _Bool / bool（C99/C23）：1-tryte 对象（与 tri-tcc 同 ABI：sizeof 1、数组步长 1），
@@ -1089,6 +1131,7 @@ static Node* parse_primary(void){
            `(int)(sizeof …)` 一类写法因此编不过（2026-12-05）。 */
         if((atk(TK_KW) && !at("(")
             && !at("sizeof") && !at("_Alignof") && !at("_Generic")
+            && !at("__real__") && !at("__imag__")   /* M6 第三刀：分量关键字起头的是表达式（P5 判例 3361 同源） */
             && !is_cast_ambiguous()) ||
            (atk(TK_ID) && typedef_find(cur()->s))){
             /* 统一回溯探测：parse_type 后若紧跟 '{' → 复合字面量
@@ -1811,6 +1854,13 @@ static Node* parse_unary(void){
         out->e=parse_unary();                        /* sizeof *f / sizeof x */
         return out;
     }
+    /* M6 第三刀：__real__ / __imag__ → re/im 成员访问（P5 ABI：表达式层脱糖成 N_MEMBER，
+     * 类型视图 double、载荷整数——求值/语义各挂点按 is_cx_part 系判据豁免）。 */
+    if(atk(TK_KW)&&(!strcmp(cur()->s,"__real__")||!strcmp(cur()->s,"__imag__"))){
+        int im=!strcmp(cur()->s,"__imag__"); take();
+        Node*x=nnew(N_MEMBER); x->s=im?"im":"re"; x->l=parse_unary();
+        return x;
+    }
     if(accept("++")){ int ln=cur_line(); Node*x=nnew(N_PREINC); x->numw=1; x->e=parse_unary(); x->slen=ln; return x; }
     if(accept("--")){ int ln=cur_line(); Node*x=nnew(N_PREINC); x->numw=-1; x->e=parse_unary(); x->slen=ln; return x; }
     if(accept("-")){ Node*x=nnew(N_UN); x->s="-"; x->e=parse_unary(); return x; }
@@ -1868,6 +1918,8 @@ static Node* parse_assign(void){
           /* P5 `_Complex` 在载体层是 struct __trv_complex，但语义上是算术类型
            * （C23 6.2.5p11），复合赋值合法；不排除会把 `z1 += z2` 误拒。 */
           if(clt
+             &&!type_is_complex_t(clt)   /* M6 第三刀：载体语义上是算术类型（C23 6.2.5p11，
+                                          * P5 注释预言的 z1 += z2 误拒在此落地豁免） */
              &&(type_kind(clt)==TY_STRUCT||type_kind(clt)==TY_UNION))
               cx_errorf("L%d: error: compound assignment '%s=' to aggregate type is not allowed"
                         " (C23 6.5.16.2 requires an arithmetic type)\n",(int)x->numw,op); }

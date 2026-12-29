@@ -61,8 +61,7 @@ TARGET_FNS = {
     "tests/matrix/cond_expr.c": ["sh_struct_value"],
 }
 
-# `_Complex` 边界：W4.1d A1 显式拒绝（两轨都拒、无产物）。
-REJECT_FILES = ["tests/corpus/c11_c23/90_reject_complex.c"]
+# `_Complex` 边界：M6 第三刀起为真语义支持（原 A1 拒绝钉撤销；契约 = tests/cc_complex.py 16 项）。
 
 # cc/cc.c 单次 host 编译约 35s：red lock 只测 mode1 的 HIRFN 钉；其余文件两轨都编，逐字节对比。
 CC_BIG = "cc/cc.c"
@@ -227,18 +226,7 @@ def run_all(cc, d, emit):
             emit("B %s:%s HIRFN=1（S19 目标）" % (path, fn), st.get(fn) == 1,
                  "实际 HIRFN=%r%s" % (st.get(fn), (" " + err) if err else ""))
 
-    # A1 拒绝钉：`_Complex` 边界两轨显式拒绝、不产物
-    for path in REJECT_FILES:
-        src = rel(os.path.join(ROOT, path))
-        for mode in (0, 1):
-            trv = os.path.join(d, "rej_%s_%d.trvo" % (os.path.basename(path).replace(".", "_"), mode))
-            if os.path.exists(trv):
-                os.remove(trv)
-            r = gcompile(cc, PINC + [src, rel(trv)], mode)
-            err = (r.stderr or "") + (r.stdout or "")
-            ok = r.returncode != 0 and "UNSUPPORTED: _Complex" in err and not os.path.exists(trv)
-            emit("B %s A1 _Complex 显式拒绝（mode%d）" % (path, mode), ok,
-                 "rc=%d 产物=%s %s" % (r.returncode, os.path.exists(trv), one_line(err, 200)))
+    # A1 拒绝钉段撤销（M6 第三刀：_Complex 真语义支持——契约迁移至 tests/cc_complex.py）
 
     # 4 类形态矩阵：A 两轨值/字节；B 目标函数 f 真走 IR。
     for tag, host, herr, exits, st, same, err, expect in shape_res:

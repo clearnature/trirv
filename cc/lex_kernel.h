@@ -62,7 +62,9 @@ static const LexKeyword LEX_KEYWORDS[] = {
     {"_Static_assert", 1, 0},
     {"_Thread_local", 1, 0},
     {"__attribute__", 1, 0},
+    {"__imag__", 1, 0},     /* M6 第三刀：_Complex 分量（P5 ABI；strcmp 序插表） */
     {"__noreturn__", 1, 0},
+    {"__real__", 1, 0},
     {"__restrict", 1, 0},
     {"__restrict__", 1, 0},
     {"__tbool", 1, 0},
@@ -200,25 +202,25 @@ static int lex_is_keyword(const char *s, int dialect) {
     /* A2 快赢：82 词按 strcmp 排序，首字符分 19 桶（桶内连续），
      * 只对首字符命中的桶做 strcmp；语义与全表线性查相同。 */
     switch (s[0]) {
-    case '_': i = 0; end = 19; break;
-    case 'a': i = 19; end = 20; break;
-    case 'b': i = 20; end = 22; break;
-    case 'c': i = 22; end = 30; break;
-    case 'd': i = 30; end = 35; break;
-    case 'e': i = 35; end = 39; break;
-    case 'f': i = 39; end = 43; break;
-    case 'g': i = 43; end = 44; break;
-    case 'i': i = 44; end = 47; break;
-    case 'l': i = 47; end = 48; break;
-    case 'n': i = 48; end = 51; break;
-    case 'o': i = 51; end = 52; break;
-    case 'p': i = 52; end = 55; break;
-    case 'r': i = 55; end = 59; break;
-    case 's': i = 59; end = 66; break;
-    case 't': i = 66; end = 75; break;
-    case 'u': i = 75; end = 77; break;
-    case 'v': i = 77; end = 81; break;
-    case 'w': i = 81; end = 82; break;
+    case '_': i = 0; end = 21; break;
+    case 'a': i = 21; end = 22; break;
+    case 'b': i = 22; end = 24; break;
+    case 'c': i = 24; end = 32; break;
+    case 'd': i = 32; end = 37; break;
+    case 'e': i = 37; end = 41; break;
+    case 'f': i = 41; end = 45; break;
+    case 'g': i = 45; end = 46; break;
+    case 'i': i = 46; end = 49; break;
+    case 'l': i = 49; end = 50; break;
+    case 'n': i = 50; end = 53; break;
+    case 'o': i = 53; end = 54; break;
+    case 'p': i = 54; end = 57; break;
+    case 'r': i = 57; end = 61; break;
+    case 's': i = 61; end = 68; break;
+    case 't': i = 68; end = 77; break;
+    case 'u': i = 77; end = 79; break;
+    case 'v': i = 79; end = 83; break;
+    case 'w': i = 83; end = 84; break;
     default: return 0;
     }
     for (; i < end; i++) {

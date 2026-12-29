@@ -20,7 +20,7 @@
 "src": "4bac438ca1ef3eae"
 },
 "S:cc/cc.c": {
-"out": "be44927b7c39637553770e7c620fde99970f1020d955d61014f9b5468a52567b",
+"out": "38c2cc687ad6fe214c39771754d31c9f67f8574343bde9a3c94ff8c54ea3cd1a",
 "rc": 0,
 "src": "e8379b12cd3f0030"
 },
@@ -55,7 +55,7 @@
 "src": "9cb28bfbcd3520e8"
 },
 "S:cc/main.c": {
-"out": "be44927b7c39637553770e7c620fde99970f1020d955d61014f9b5468a52567b",
+"out": "38c2cc687ad6fe214c39771754d31c9f67f8574343bde9a3c94ff8c54ea3cd1a",
 "rc": 0,
 "src": "b93d30c5b9176299"
 },
@@ -105,7 +105,7 @@
 "src": "789e5ce6b21600c1"
 },
 "S:cpp/c/cpp_lexer.c": {
-"out": "a617bec91b934c964dcd2c474c43156963107e010dae3a0506f882dbb9f5c139",
+"out": "1c2e54d84cfb20a9a9b63f7501ec3b258d071c77b6108c527e6903a02d644947",
 "rc": 0,
 "src": "b18da283bc6fc9e8"
 },

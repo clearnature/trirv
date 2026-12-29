@@ -138,9 +138,9 @@ CASES_R = [
      "conversion", False),
     ("R08 聚合体复合赋值", "double g; int main(void){ struct S{double v;} s; s /= 2.0; return 0; }",
      "compound assignment", False),
-    ("R09 复数→实数转换（W4.1d A1：解析期显式拒绝）",
+    ("R09 复数→实数转换（M6 第三刀：隐式转换保持诚实拒绝——显式取分量用 __real__）",
      "_Complex double c = {1,2}; int main(void){ double x = c; return (int)x; }",
-     "UNSUPPORTED: _Complex", True),
+     "floating-point conversion 'struct __trv_complex -> double' is not supported", True),
     ("R10 十六进制浮点字面量", "int main(void){ double a = 0x1p3; return (int)a; }",
      "0x1p3", True),
 ]

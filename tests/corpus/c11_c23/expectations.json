@@ -187,17 +187,6 @@
       "exit": 0
     },
     {
-      "file": "90_reject_complex.c",
-      "std": "c11",
-      "kind": "reject",
-      "error": "_Complex is not yet supported",
-      "trirv_cc": {
-        "kind": "reject",
-        "error": "UNSUPPORTED: _Complex",
-        "note": "W4.1d A1（2026-12-24）：P5 复数子集撤销，trirv_cc 与 tri-tcc 同样显式拒绝"
-      }
-    },
-    {
       "file": "91_reject_bitint65.c",
       "std": "c11",
       "kind": "reject",

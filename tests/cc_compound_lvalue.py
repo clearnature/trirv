@@ -303,53 +303,9 @@ def many_sites(nsite):
             "    wt(s); wt(n); w(\"\\n\");\n    return 0;\n}\n")
 
 
+    # M6 第三刀：_Complex 复合赋值/受支持形态从 NEG 翻正回 OUT_CASES（宿主 oracle 对拍）
 OUT_CASES.append(("单函数 48 站点 + 8 层嵌套 + 混算符嵌套", many_sites(48)))
-
-# 三值移位模型：`1 << 2` = 1·3² = 9（宿主二进制为 4，不可对拍）；cc 期望值由目标模型给出，
-# tri-tcc 第二列同值（2026-12-05 实测）。
-TERNARY_ONLY = [
-    ("`*getp() <<= 2`（三值移位模型，期望 91）",
-     "int n = 0; int x = 1;\nint* getp(void) { n++; return &x; }\n"
-     "int main(void){ int r = *getp() <<= 2; return r * 10 + n; }\n", 91),
-]
-
-# (标签, 源码, stderr 必含)——C 组：诚实拒绝
-NEG = [
-    ("复合赋值给右值 `(x + 1) += 2`",
-     "int main(void){ int x = 1; int y = (x + 1) += 2; return y; }\n", "lvalue required"),
-    ("复合赋值给函数调用结果 `getp() += 1`",
-     "int x = 1; int* getp(void) { return &x; }\n"
-     "int main(void){ int y = getp() += 1; return y; }\n", "lvalue required"),
-    ("复合赋值给数组名 `arr += 1`",
-     "int main(void){ int arr[3]; int y = arr += 1; return y; }\n", "lvalue required"),
-    ("_Complex 声明初始化式 `s = a + b`（通用数值路径静默错编 → 拒绝）",
-     "int main(void){ _Complex double a = {1, 2}; _Complex double b = {3, 4};\n"
-     " _Complex double s = a + b; return (int)__real__ s; }\n", "UNSUPPORTED: _Complex"),
-    ("_Complex 实参 `id(a + b)`",
-     "int id(_Complex double z) { return (int)__real__ z; }\n"
-     "int main(void){ _Complex double a = {1, 2}; _Complex double b = {3, 4}; return id(a + b); }\n",
-     "UNSUPPORTED: _Complex"),
-    # W4.1d A1：原 OUT_CASES 的 _Complex 复合赋值成功形态改判显式拒绝
-    ("_Complex 复合赋值 `*getpc() += z1` / `-= mkc()` / `ca[f()] += mkc()`（W4.1d A1 显式拒绝）", r'''
-_Complex double gz = {10, 20};
-_Complex double ca[3] = {{1,1},{2,2},{3,3}};
-int n = 0; int k = 0;
-_Complex double *getpc(void) { n++; return &gz; }
-int f(void) { n++; return k; }
-_Complex double mkc(int re, int im) { _Complex double z; __real__ z = re; __imag__ z = im; return z; }
-int main(void) {
-    _Complex double z1 = {1, 2};
-    _Complex double r = *getpc() += z1;
-    wt((int)__real__ r); wt((int)__imag__ r); wt(n); w("\n");
-    _Complex double q = *getpc() -= mkc(3, 4);
-    wt((int)__real__ q); wt((int)__imag__ q); wt((int)__real__ gz); wt((int)__imag__ gz); wt(n); w("\n");
-    k = 1;
-    _Complex double wv = ca[f()] += mkc(10, 10);
-    wt((int)__real__ wv); wt((int)__imag__ wv); wt((int)__real__ ca[1]); wt((int)__imag__ ca[1]); wt(n); w("\n");
-    return 0;
-}
-''', "UNSUPPORTED: _Complex"),
-    ("_Complex 受支持形态不回归：`c = a ± b` / `c = mkc() + mkc()` / `c = f(a, b)` / `d[0] = a + b`（W4.1d A1 显式拒绝）", r'''
+OUT_CASES.append(("_Complex 受支持形态不回归：`c = a ± b` / `c = mkc() + mkc()` / `c = f(a, b)` / `d[0] = a + b`（W4.1d A1 显式拒绝）", r'''
 _Complex double mkc(int re, int im) { _Complex double z; __real__ z = re; __imag__ z = im; return z; }
 _Complex double cadd(_Complex double a, _Complex double b) { return a + b; }
 int main(void) {
@@ -368,7 +324,45 @@ int main(void) {
     wt((int)__real__ d[1]); wt((int)__imag__ d[1]); w("\n");
     return 0;
 }
-''', "UNSUPPORTED: _Complex"),
+'''))
+OUT_CASES.append(("_Complex 复合赋值 `*getpc() += z1` / `-= mkc()` / `ca[f()] += mkc()`（W4.1d A1 显式拒绝）", r'''
+_Complex double gz = {10, 20};
+_Complex double ca[3] = {{1,1},{2,2},{3,3}};
+int n = 0; int k = 0;
+_Complex double *getpc(void) { n++; return &gz; }
+int f(void) { n++; return k; }
+_Complex double mkc(int re, int im) { _Complex double z; __real__ z = re; __imag__ z = im; return z; }
+int main(void) {
+    _Complex double z1 = {1, 2};
+    _Complex double r = *getpc() += z1;
+    wt((int)__real__ r); wt((int)__imag__ r); wt(n); w("\n");
+    _Complex double q = *getpc() -= mkc(3, 4);
+    wt((int)__real__ q); wt((int)__imag__ q); wt((int)__real__ gz); wt((int)__imag__ gz); wt(n); w("\n");
+    k = 1;
+    _Complex double wv = ca[f()] += mkc(10, 10);
+    wt((int)__real__ wv); wt((int)__imag__ wv); wt((int)__real__ ca[1]); wt((int)__imag__ ca[1]); wt(n); w("\n");
+    return 0;
+}
+'''))
+
+# 三值移位模型：`1 << 2` = 1·3² = 9（宿主二进制为 4，不可对拍）；cc 期望值由目标模型给出，
+# tri-tcc 第二列同值（2026-12-05 实测）。
+TERNARY_ONLY = [
+    ("`*getp() <<= 2`（三值移位模型，期望 91）",
+     "int n = 0; int x = 1;\nint* getp(void) { n++; return &x; }\n"
+     "int main(void){ int r = *getp() <<= 2; return r * 10 + n; }\n", 91),
+]
+
+# (标签, 源码, stderr 必含)——C 组：诚实拒绝
+NEG = [
+    ("复合赋值给右值 `(x + 1) += 2`",
+     "int main(void){ int x = 1; int y = (x + 1) += 2; return y; }\n", "lvalue required"),
+    ("复合赋值给函数调用结果 `getp() += 1`",
+     "int x = 1; int* getp(void) { return &x; }\n"
+     "int main(void){ int y = getp() += 1; return y; }\n", "lvalue required"),
+    ("复合赋值给数组名 `arr += 1`",
+     "int main(void){ int arr[3]; int y = arr += 1; return y; }\n", "lvalue required"),
+    # W4.1d A1：原 OUT_CASES 的 _Complex 复合赋值成功形态改判显式拒绝
 ]
 
 

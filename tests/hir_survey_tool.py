@@ -37,7 +37,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import hir_fallback_survey as T  # noqa: E402
 
 HEAVY = "cc.c"                                         # cc/cc.c：单次编译约 28 秒，不进常态锁
-KNOWN_SKIP = 15                                        # 模式 0 就编不了的文件数（c11_c23 的 @reject 负例 9 份等 + W4.1d A1 后的 90_reject_complex.c；门禁同样单列）
+KNOWN_SKIP = 14                                        # 模式 0 就编不了的文件数（c11_c23 的 @reject 负例 9 份等；M6 第三刀起 90_reject_complex.c 为正例已移除）
 MIN_FNS, MIN_FALLBACK, MIN_SITES = 1050, 0, 0        # 防真空下限（W4.1d A1 后 1,392 / 0 / 0——回退清零；入库时实测 1,322 / 885 / 50；W2.2-S1 后 1,322 / 671 / 44；W2.2-S2 后 1,322 / 615 / 42；
                                                     # W2.2-S3 后 1,322 / 513 / 42；W2.2-S4 后 1,322 / 413 / 42；W2.2-S6 后 1,322 / 376 / 42（IR 946）；
                                                     # W2.2-S8 后 1,322 / 337 / 40（IR 985）；W2.2-S9 后 1,322 / 320 / 37（IR 1,002）；

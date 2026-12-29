@@ -6,8 +6,9 @@ A 默认闸门：未设 TRV_HIR_EXPR 时，可走 IR 的函数必须 HIRFN=1、H
   =1 与默认逐字节相同；无 HIRFB。
 B 逃生舱已撤（W4.1d A 轨）：TRV_HIR_EXPR=0 不再切旧路径——仍走 IR（ir>0、f HIRFN=1），
   产物与默认逐字节相同；=1 与未设一致。
-C `_Complex` 边界：W4.1d A1 起 `_Complex` 显式拒绝——默认与 TRV_HIR_EXPR=0 两档都必须非零退出、
-  不产出产物、诊断含 `UNSUPPORTED: _Complex`（同 tests/corpus/c11_c23/90_reject_complex.c 的形态）。
+C `_Complex` 边界：M6 第三刀起 `_Complex` 为真语义支持——默认与 TRV_HIR_EXPR=0 两档都
+  编译成功、产物存在、含 complex 的函数整函数回落 eval（HIRFN f 0，两轨字节恒等）。
+  （W4.1d A1 时代的显式拒绝契约撤销；真语义契约 = tests/cc_complex.py 16 项。）
   注：原浮点成员形态已随 S18 FLOAT 改判、复合字面量探针已随 S22 COMPLIT 改判走 IR。
 D 拒绝语义：语法错误输入在默认与 =0 两组均非零退出且不产出文件。
 E 缓存键：TRV_HIR_EXPR 已退出 compile_env_key（三态同键；TRV_CPP_IR 仍区分，见 x2_default_direct）。
@@ -26,7 +27,7 @@ BASIC = """int f(int a){ int x = a + 1; return x * 2; }
 int main(void){ return f(3); }
 """
 FALLBACK = """int f(void){ _Complex double z = 0; return (int)sizeof(z); }
-int main(void){ return 0; }
+int main(void){ return f(); }
 """
 BAD = """int main(void){ int x = ; return x; }
 """
@@ -98,15 +99,19 @@ def main():
           r_run == 0 and b_run is not None and m is not None and int(m.group(1)) == 8,
           (r_run, e_run[-120:], v.stderr[-120:]))
 
-    # C: `_Complex` 边界（W4.1d A1）默认与 =0 都显式拒绝、不产物
+    # C: `_Complex`（M6 第三刀）默认与 =0 都编译成功、产物存在、含 complex 的 f 整函数回落
     r_fd, b_fd, ir_fd, fn_fd, fb_fd, e_fd = compile_mode(cc, d, "fallback", FALLBACK, None)
     r_f0, b_f0, ir_f0, fn_f0, fb_f0, e_f0 = compile_mode(cc, d, "fallback", FALLBACK, "0")
-    check("C `_Complex` 边界默认与 =0 均显式拒绝且不产物",
-          r_fd != 0 and r_f0 != 0 and b_fd is None and b_f0 is None
-          and "UNSUPPORTED: _Complex" in e_fd and "UNSUPPORTED: _Complex" in e_f0,
+    check("C `_Complex` 默认与 =0 均编译成功且产物存在",
+          r_fd == 0 and r_f0 == 0 and b_fd is not None and b_f0 is not None,
           (r_fd, r_f0, b_fd is not None, b_f0 is not None, e_fd[-140:], e_f0[-140:]))
-    check("C `_Complex` 边界两档诊断一致（不因 IR 闸门不同而分叉）",
-          e_fd.strip() == e_f0.strip(), (e_fd[-180:], e_f0[-180:]))
+    check("C `_Complex` 两轨字节恒等（f 回落 eval 不分叉）",
+          b_fd is not None and b_fd == b_f0, (len(b_fd or b""), len(b_f0 or b"")))
+    check("C `_Complex` 所在函数 HIRFN=0（回落单轨）",
+          "HIRFN f 0" in e_fd and "HIRFN f 0" in e_f0,
+          (e_fd or "")[-120:])
+    # （产物运行语义由 tests/cc_complex.py 16 项覆盖——TRVO 导入产物与 TRV2 产物
+    #   运行口径不同，不在本锁重复。）
 
     # D: 语法错误拒绝语义不被默认切换改变
     r_bd, b_bd, ir_bd, fn_bd, fb_bd, e_bd = compile_mode(cc, d, "bad", BAD, None)

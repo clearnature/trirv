@@ -805,7 +805,7 @@ def floor_violations(counts, caps, code, adr_text, floor=None):
 # 改动同批）。余下 15 处的逐点裁决见 docs/ADR-51-TYPE-TERMINAL.md C3。现行期望值见下面两个常量。
 # X1-T0b-1（2026-12-18）：HIR 模块装载器（--hir）切 STRUCT 字段 token name:tytok:offset 用 strchr 两处——
 # 操作对象是模块文本 token，不是类型串；类型串口径 15 不变，入 EXCL → 类型串 15 / 全量 35 / 根名 7。
-TY_STRCHR_TOTAL = 36     # strip_c 口径下全文件 strchr/strstr 调用总数（类型串 15 + token/汇编/模块文本 21；M6 a3 +1：原子复合赋值 AMO 算子归类，EXCL 已登记）
+TY_STRCHR_TOTAL = 38     # strip_c 口径下全文件 strchr/strstr 调用总数（类型串 15 + token/汇编/模块文本 23；M6 a3 原子 AMO +1、第三刀复数四则 +2，EXCL 已登记）
 TY_STRCHR_ROOT_N = 7     # 首参是类型串根名（TY_STRCHR_ROOT）的调用数
 TY_STRCHR_ROOT = re.compile(r"^\s*(ty|lty|pbase|mty2|ret|ct|sv)\b|^\s*n->s\b")
 # 余下 11 行锚 / 15 处的分族（ADR-51 第八节 8.3，2026-12-09 逐点裁决）：声明类型串构造 12 处——复合字面量空首维
@@ -844,6 +844,8 @@ TY_STRCHR_EXCL = [
     # M6 第一刀 a3（2026-12-29）：原子复合赋值算子归类——首参是**算子字符集**"+-&|^"
     #（N_BIN 的 s 域，非类型串）；类型串口径 15 不变，全量 35→36。
     ('strchr("*/%",ops[0])', 1, 1, "原子复合赋值无 AMO 算子归类（N_BIN 算子串，非类型串；a4c 改形）"),
+    ('strchr("+-*/",op[0])', 1, 1, "复数值上下文四则归类（N_BIN 算子串，非类型串；M6 第三刀）"),
+    ('strchr("+-*/",n->r->s[0])', 1, 1, "复数赋值四则归类（N_BIN 算子串，非类型串；M6 第三刀）"),
 ]
 
 

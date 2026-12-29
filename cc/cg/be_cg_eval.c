@@ -141,6 +141,32 @@ static int type_is_tint_t(Type*t){
     if(!t) return 0;
     { TypeKind k=type_kind(t); return k==TY_TINT||k==TY_TBOOL; }
 }
+/* M6 第三刀：_Complex 载体判定（struct __trv_complex，按 tag 查——
+ * qualified/指针剥层后的 TypeStruct 唯一标识） */
+static void complex_eval_into(int dst,Node*a,Node*b,const char*op);   /* 定义在 eval_store 前（M6 第三刀） */
+int type_is_complex_t(Type*t){
+    TypeStruct *sd=type_struct_info(t);
+    return sd&&sd->tag&&!strcmp(sd->tag,"__trv_complex");
+}
+
+/* 深度包含：载体本身 / 指针·数组元素 / 聚合体字段含载体（深度限 8 防自引用环）。
+ * F 槽预留判据用（合成节点 eval 期生成，源 AST 看不见——按类型存在性预留）。 */
+static int type_contains_complex_w(Type*t,int d){
+    if(!t||d>8) return 0;
+    if(type_is_complex_t(t)) return 1;
+    int k=type_kind(t);
+    if(k==TY_PTR||k==TY_ARRAY) return type_contains_complex_w(type_base(t),d+1);
+    if(k==TY_STRUCT||k==TY_UNION){
+        TypeStruct*sd=type_struct_info(t);
+        if(sd) for(int i=0;i<sd->nfields;i++)
+            if(type_contains_complex_w(sd->fields[i].type,d+1)) return 1;
+    }
+    return 0;
+}
+static int type_contains_complex(Type*t){
+    return t&&type_contains_complex_w(t,0);
+}
+
 static int type_is_uint_t(Type*t){
     /* 四种无符号整型（char 系不计——旧口径 uchar 不是无符号运算上下文） */
     if(!t) return 0;
@@ -532,6 +558,23 @@ static int float_slot_node_need(Node*n){
     }
     /* B4-a：浮点关系比较需 FLW 把两个 TF45 raw 搬进 freg（同算术），漏判则
      * FSPILL_OFF=-1 帧外写。混合类型（一侧整数）还要 FCVT.F 的搬运槽。 */
+    /* M6 第三刀：复数分量四则（__real__/__imag__ 成员 + __cx_scratch 值上下文）
+     * 全部经 F 搬运槽——合成节点 eval 期生成、源 AST 看不见，按 complex 类型
+     * 存在性置位（漏判 = F 算术写出帧外，误判只多占帧不改语义）。 */
+    if(n->k==N_DECL && n->dx && n->dx->dtypes_adt){
+        for(int ci=0;ci<n->dx->ndecls;ci++)
+            if(n->dx->dtypes_adt[ci]&&type_contains_complex(n->dx->dtypes_adt[ci])){ float_conv_slot_seen=1; break; }
+    }
+    { Type *cxt=n->k==N_VAR?expr_type_adt(n):(n->k==N_MEMBER?expr_type_adt(n->l):NULL);
+      if(cxt&&type_contains_complex(cxt)) float_conv_slot_seen=1; }
+    if(n->k==N_BIN && n->l && n->r){
+        Type *clt=expr_type_adt(n->l), *crt=expr_type_adt(n->r);
+        if((clt&&type_contains_complex(clt))||(crt&&type_contains_complex(crt))) float_conv_slot_seen=1;
+    }
+    if(n->k==N_RETURN && n->expr){
+        Type *crt=expr_type_adt(n->expr);
+        if(crt&&type_contains_complex(crt)) float_conv_slot_seen=1;
+    }
     if(n->k==N_BIN && is_float_cmp_op(n->s)){
         int lf=type_is_float_t(expr_type_adt(n->l)), rf=type_is_float_t(expr_type_adt(n->r));
         if(lf||rf) float_conv_slot_seen=1;
@@ -1337,6 +1380,19 @@ static int eval_bin(Node*n,int d0){
          * 维持"结果落在窗口基址"的求值不变量。freg 虚拟号绝不进 TPOOL。
          * U3：混合类型（一侧 int）时整数侧先 FCVT.F 成 TF45 raw 再入 F 算术；
          * 比较 / 真值仍由 fsem 拦住（U4）。 */
+        /* M6 第三刀：复数四则（值上下文）→ __cx_scratch 静态草稿槽（P5 __compl 判例）。
+         * 结果=槽地址；赋值/初始化/返回/实参的聚合拷贝路径按地址统一覆盖。
+         * 局限（照抄 P5）：嵌套复数表达式共享槽——赋值/初始化位走 direct 钩子不受影响。 */
+        if(lt&&rt&&type_is_complex_t(lt)&&type_is_complex_t(rt)
+           && op[0]&&strchr("+-*/",op[0])&&!op[1]){
+            Global*g=global_find("__cx_scratch");
+            if(!g){ fprintf(stderr,"internal: __cx_scratch 缺失\n"); exit(3); }
+            int dst=tacq();
+            emit_ri_sym("ADDI",dst,ZERO,g->name);
+            complex_eval_into(dst,n->l,n->r,op);
+            int res=tacq(); emit_ri("ADDI",res,dst,0);
+            return res;
+        }
         {
             int lf=type_is_float_t(lt), rf=type_is_float_t(rt);
             int same_f=lf&&rf, mixed=(lf!=rf);
@@ -1549,6 +1605,41 @@ static int float_incdec(Node*lv,int dec,int postfix,int*res){
     *res=r0;
     return 1;
 }
+/* M6 第三刀：复数分量合成树 —— __real__/__imag__ 生成 re/im 成员访问（N_MEMBER，
+ * 类型视图 double），分量四则走既有 double F 路径（FADD/FSUB/FMUL/FDIV 精确算术）。
+ * synth=1 标记合成节点（语义走查豁免，与复合赋值站点同口径）。 */
+static Node *cx_part(Node*z,int im){
+    Node*m=nnew(N_MEMBER); m->s=im?"im":"re"; m->l=z; m->synth=1; return m;
+}
+static Node *cx_bin(const char*op,Node*l,Node*r){
+    Node*b=nnew(N_BIN); b->s=strdup(op); b->l=l; b->r=r; b->synth=1; return b;
+}
+/* (a op b) 的 re/im 分量表达式（C99 复数四则逐分量展开）：
+ *   +/-: re=a.re∘b.re, im=a.im∘b.im
+ *   *  : re=a.re*b.re - a.im*b.im, im=a.re*b.im + a.im*b.re
+ *   /  : den=b.re*b.re + b.im*b.im; re=(a.re*b.re + a.im*b.im)/den, im=(a.im*b.re - a.re*b.im)/den */
+static Node *cx_re_expr(Node*a,Node*b,const char*op){
+    if(!strcmp(op,"+")||!strcmp(op,"-")) return cx_bin(op,cx_part(a,0),cx_part(b,0));
+    if(!strcmp(op,"*")) return cx_bin("-",cx_bin("*",cx_part(a,0),cx_part(b,0)),
+                                       cx_bin("*",cx_part(a,1),cx_part(b,1)));
+    Node*den=cx_bin("+",cx_bin("*",cx_part(b,0),cx_part(b,0)),cx_bin("*",cx_part(b,1),cx_part(b,1)));
+    return cx_bin("/",cx_bin("+",cx_bin("*",cx_part(a,0),cx_part(b,0)),cx_bin("*",cx_part(a,1),cx_part(b,1))),den);
+}
+static Node *cx_im_expr(Node*a,Node*b,const char*op){
+    if(!strcmp(op,"+")||!strcmp(op,"-")) return cx_bin(op,cx_part(a,1),cx_part(b,1));
+    if(!strcmp(op,"*")) return cx_bin("+",cx_bin("*",cx_part(a,0),cx_part(b,1)),
+                                       cx_bin("*",cx_part(a,1),cx_part(b,0)));
+    return cx_bin("/",cx_bin("-",cx_bin("*",cx_part(a,1),cx_part(b,0)),cx_bin("*",cx_part(a,0),cx_part(b,1))),
+                  cx_bin("+",cx_bin("*",cx_part(b,0),cx_part(b,0)),cx_bin("*",cx_part(b,1),cx_part(b,1))));
+}
+/* 复数二元结果写入 dst 地址（re@0 / im@9）：分量树各走一次 double F 求值 */
+static void complex_eval_into(int dst,Node*a,Node*b,const char*op){
+    int vre=eval(cx_re_expr(a,b,op));
+    store_mem(vre,dst,0,slot_int_t());
+    int vim=eval(cx_im_expr(a,b,op));
+    store_mem(vim,dst,9,slot_int_t());
+}
+
 static int eval_store(Node*n){
     switch(n->k){
     case N_ASSIGN: {
@@ -1627,6 +1718,16 @@ static int eval_store(Node*n){
             Node*dr=nnew(N_DEREF); dr->e=un; dr->synth=1;
             Node*b2=nnew(N_BIN); b2->s=n->r->s; b2->l=dr; b2->r=n->r->r; b2->synth=1;
             n->r=b2; n->l=dr; lv=dr;
+        }
+        /* M6 第三刀：复数四则赋值 —— 分量合成树走 double F 路径（精确），结果写入左值。 */
+        if(lvty && type_is_complex_t(lvty) && n->r && n->r->k==N_BIN
+           && (strchr("+-*/",n->r->s[0])&&!n->r->s[1])
+           && type_is_complex_t(expr_type_adt(n->r->l))
+           && type_is_complex_t(expr_type_adt(n->r->r))){
+            int dst=addr_of(lv);
+            complex_eval_into(dst,n->r->l,n->r->r,n->r->s);
+            int res=tacq(); emit_ri("ADDI", res, dst, 0);
+            return res;
         }
         if(type_is_rec_t(lvty)){                         /* 结构体/联合体整块拷贝 */
             int dst=addr_of(lv);

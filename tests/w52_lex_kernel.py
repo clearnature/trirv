@@ -140,13 +140,13 @@ def source_problems(hdr, cc, lex):
             and cpp_tbl.find('">>="') >= 0 and cpp_tbl.find('">>="') < cpp_tbl.find('">>"')):
         bad.append("C++ 运算符表不是最长前缀（<<=/>>= 须先于 <</>>）")
     rows = re.findall(r'\{"([^"]+)", ([01]), ([01])\}', hdr)
-    if len(rows) != 82:
-        bad.append("关键字表条目数 != 82（实测 %d）" % len(rows))
+    if len(rows) != 84:
+        bad.append("关键字表条目数 != 84（实测 %d；M6 第三刀 +2 __real__/__imag__）" % len(rows))
     words = [r[0] for r in rows]
     if words != sorted(words, key=lambda w: w.encode("utf-8")):
         bad.append("关键字表未按 strcmp 序排序")
     for needle in ("switch (s[0]) {",
-                   "case '_': i = 0; end = 19; break;",
+                   "case '_': i = 0; end = 21; break;",
                    "for (; i < end; i++) {",
                    "return lex_keyword_hit(i, dialect);"):
         if needle not in hdr:
