@@ -386,7 +386,7 @@ static void gen_func_hir(HirlRec *rec){
     for(i = 8 - abase; i < rec->nparams; i++){
         LocVar *v = &CG.LOC[i];
         int rr = tacq();
-        load_off(rr, 31, i * 9, slot_int_t());
+        load_off(rr, 31, i * 8, slot_int_t());   /* TF40：字=8 tryte（旧 45-trit 残 9——>8 参函数第 9 参起全错） */
         if(hirl_is_rec(v->adt)){
             int dst = tacq();
             addr_add_off(dst, 8, v->off);
