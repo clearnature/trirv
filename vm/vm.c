@@ -1184,20 +1184,23 @@ static inline uint8_t audit_tryte(VM *v, uint8_t b, __int128_t addr){
 #define audit_tryte(v,b,addr) norm_tryte(b)
 #endif
 static inline __uint128_t load_word_nl(VM *v, __int128_t addr){
-    /* ADR-01 v2：word = 8 tryte = 2×4-tryte 组（每组 20 trit = 3^20 = 3486784401）。
-     * 45 时代的 3 组×3 tryte 打包（3^15）随字长退役；正确性优先，常数乘调优后补。 */
+    /* ADR-01 v2：word = 8 tryte（base-243），2×4-tryte 组加权求和。
+     * 关键：tryte 权重是 243^i（tryte = 5 trit），不是 3^i（trit 权重）——
+     * 3^i 版会让凡含 tryte ≥3 的字全错（只对第 1 个 tryte）。
+     * 每组 4 tryte < 243^4 = 3^20 < 2^35，uint64/u128 内安全。 */
+    static const __uint128_t P243[5]={1,243,59049,14348907,3486784401};
     __uint128_t g0=0,g1=0;
     for(int i=0;i<4;i++){
         __int128_t a=addr+i;
         uint8_t t=(a>=0&&a<MEMSZ)?audit_tryte(v,v->mem_ref[a],a):0;
-        g0+=(__uint128_t)t*POW3[i];
+        g0+=(__uint128_t)t*P243[i];
     }
     for(int i=0;i<4;i++){
         __int128_t a=addr+4+i;
         uint8_t t=(a>=0&&a<MEMSZ)?audit_tryte(v,v->mem_ref[a],a):0;
-        g1+=(__uint128_t)t*POW3[i];
+        g1+=(__uint128_t)t*P243[i];
     }
-    return g0 + g1*POW3[4];
+    return g0 + g1*P243[4];
 }
 static inline void store_word(VM *v, __int128_t addr, __uint128_t val){
     if(v->shared) sh_lock(v->sync);

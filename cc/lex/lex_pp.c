@@ -1330,16 +1330,16 @@ static char*str_pool_find(const char*s,int len){
  * 的临时缺口**，不是能力口径：TF45（VM 硬件 F 扩展，独立浮点寄存器堆）排在里程碑 M3 之后接入
  * trirv_cc；接通并通过 tri-tcc / VM 浮点对拍后，走 ADR-45 修订一次性拆除本函数与全部调用点。
  * 豁免：P5 `_Complex float` / `_Complex double`（含 long double 拼写）落 pair 结构体，不经过这里。 */
-/* U1-1：十进制文本→TF45 raw 三进制原生解析（定义在 TriBn 设施后；词法层在此前向声明）。 */
-/* B4.5-0′（DEF-FPARSE-01）：解析失败必须响亮。trv_dec_to_tf45 置 trv_fparse_err 后返回 0，
+/* U1-1：十进制文本→TF40 raw 三进制原生解析（定义在 TriBn 设施后；词法层在此前向声明）。 */
+/* B4.5-0′（DEF-FPARSE-01）：解析失败必须响亮。trv_dec_to_tf40 置 trv_fparse_err 后返回 0，
  * 词法层两处调用点据此报错并压 TK_ERR。内核 trv_declit.c 只有内部错（容量 / 循环上限 /
  * 除法不变量——按定容推导正常输入到不了），没有位数上限，不再有任何静默形态。 */
 #ifdef TRV_LEX_PP_UNITY
-static tri_uw trv_dec_to_tf45(const char *s,int len);
+static tri_uw trv_dec_to_tf40(const char *s,int len);
 static int trv_fparse_err;
 static void fparse_diag(SourceLoc loc,const char *lit,int len);
 #else
-tri_uw trv_dec_to_tf45(const char *s,int len);
+tri_uw trv_dec_to_tf40(const char *s,int len);
 static int trv_fparse_err;
 void fparse_diag(SourceLoc loc,const char *lit,int len);
 #endif
@@ -1500,7 +1500,7 @@ static void lex_more(int need){
                      * 「只有浮点字面量、无浮点类型名」的程序（如 int x = 1.5 的整浮转换拦截）。 */
                     LEX.FLOAT_SEEN=1;
                     { char*ff=malloc((size_t)(g-num_start)+1); memcpy(ff,num_start,(size_t)(g-num_start)); ff[g-num_start]=0;
-                      t.numw=trv_dec_to_tf45(ff,(int)(g-num_start)); free(ff); }
+                      t.numw=trv_dec_to_tf40(ff,(int)(g-num_start)); free(ff); }
                     if(trv_fparse_err){ fparse_diag(lex_loc(),num_start,(int)(g-num_start));
                         t.kind=TK_ERR; t.s="<error>"; tok_push(t); p=g; continue; }
                     t.s=TRV_FLT_MARK; t.kind=TK_NUM; tok_push(t); p=g; continue;
@@ -1579,7 +1579,7 @@ static void lex_more(int need){
             if(*g=='f'||*g=='F'||*g=='l'||*g=='L') g++;
             LEX.FLOAT_SEEN=1;   /* U1-1：同上，字面量浮点类型触发 fsem 语义走查 */
             { char*ff=malloc((size_t)(g-p)+1); memcpy(ff,p,(size_t)(g-p)); ff[g-p]=0;
-              t.numw=trv_dec_to_tf45(ff,(int)(g-p)); free(ff); }
+              t.numw=trv_dec_to_tf40(ff,(int)(g-p)); free(ff); }
             if(trv_fparse_err){ fparse_diag(lex_loc(),p,(int)(g-p));
                 t.kind=TK_ERR; t.s="<error>"; tok_push(t); p=g; continue; }
             t.s=TRV_FLT_MARK; t.kind=TK_NUM; tok_push(t); p=g; continue;

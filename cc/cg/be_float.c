@@ -52,13 +52,13 @@ static int s_ival(Node*n,Type*tgt,tri_wide*out,const char**why);
 static int ty_has_ptr(Type *t);
 static int type_is_float_t(Type *t);
 #endif
-/* ===================== B3-3a 浮点字面量 TF45 编码地基 =====================
+/* ===================== B3-3a 浮点字面量 TF40 编码地基 =====================
  * ADR-01 v2（40-trit）如实记录（2026-12-29）：binary64 位模式 <2^64，而 40-trit 字
- * 上界 3^40 ≈ 1.22e19 < 2^64——TF45 raw 单字装不下全部 binary64 位模式，且 guest 侧
+ * 上界 3^40 ≈ 1.22e19 < 2^64——TF40 raw 单字装不下全部 binary64 位模式，且 guest 侧
  * 没有 64 位容器（uint64_t 回绕）。浮点路径在 40-trit 目标上为已知受损项（宿主列
  * 宿主 uint64_t 仍可编码，但 3^40 装不下高位模式），待浮点负责人按 ADR-01 v2
  * 重推导（截断/双字/换基）。以下编码地基宿主侧保持原样，不做过半改。
- * binary64 位模式 → TF45 40-trit raw 的精确编码（round-to-nearest）。
+ * binary64 位模式 → TF40 40-trit raw 的精确编码（round-to-nearest）。
  * 与 tinycc/tri-gen.c 的 tri_tf45_bin64_exact 同构、与 float/float.py 的
  * FloatFormat.encode 逐位对拍。全程整数运算（32-bit limb bignum），无 double/frexp/
  * log/pow——这是**自举硬约束**：cc.c 会被 trirv_cc 自身编译（std_lock），
@@ -69,7 +69,7 @@ static int type_is_float_t(Type *t);
  * （原型实测 0x…2A1 vs 权威 0x…2A2）。字面量文本先经宿主 strtod 得 binary64 位模式，
  * 再喂本函数——这一步在调用方（B3-3b 接词法层时）完成，本批只锁编码算法本身。
  *
- * 当前调用面只有 tf45_selftest 白盒探针（TRV_TF45ENC_SELFTEST）；不碰词法层
+ * 当前调用面只有 tf40_selftest 白盒探针（TRV_TF40ENC_SELFTEST）；不碰词法层
  * float_guard（解拦截属 D4/U1），不进 eval_bin（算术发射属 B3-3b）。调用面封闭。 */
 #define TRV_BN_LIMBS 80
 /* 二进制幂用乘法构造——位运算锁（E）禁止 << >> | & ^：三值 guest 上语义不同。
@@ -128,7 +128,7 @@ static int trv_bn_bit(const TriBn *a,int i){
     if(i<0||i/32>=a->n) return 0;
     return (int)((a->w[i/32]/trv_pow2u(i%32))%2);
 }
-/* 正 N/D 四舍五入（半上），商预期 ≤ 3^34，返回 uint64。 */
+/* 正 N/D 四舍五入（半上），商预期 ≤ 3^29，返回 uint64。 */
 static uint64_t trv_bn_div_round(const TriBn *N,const TriBn *D){
     TriBn rem,tmp; uint64_t q=0; int i,bl=trv_bn_bitlen(N);
     trv_bn_zero(&rem);
@@ -151,19 +151,19 @@ static int trv_bin64_cmp_pow3(uint64_t m,int e2,long k){
     if(k>=0) trv_bn_mul3n(&R,(int)k); else trv_bn_mul3n(&L,(int)-k);
     return trv_bn_cmp(&L,&R);
 }
-/* TF45 档位常量：bias / max_exp（float/float.py TF45）；3^34/3^39 由 trv_tf_p3 乘出 */
+/* TF40 档位常量：bias / max_exp（float/float.py TF40：1+10+29，ADR-01 v2）；3^29/3^39 由 trv_tf_p3 乘出 */
 #define TRV_TF_BIAS_W   29524L
-#define TRV_TF_MAXEXP_W 59049L                  /* 3^10-1 */
+#define TRV_TF_MAXEXP_W 59048L                  /* 3^10-1（TF40，ADR-01 v2） */
 static tri_uw trv_tf_p3(int n){ tri_uw r=1; while(n-->0) r*=3; return r; } /* n≥0 */
-/* binary64 位模式 → TF45 raw（tri_uw 40-trit 字，实测 <3^40）。与权威逐位一致。
+/* binary64 位模式 → TF40 raw（tri_uw 40-trit 字）。与权威逐位一致。
  * 入参是位模式，函数体内无浮点、无位运算——自举双锁（H+E）安全。
  * 位的拆解全部用除/取模：sign=u/2^63，exp=(u/2^52)%2^11，frac=u%2^52，隐式位=+2^52。 */
-static tri_uw trv_tf45_enc_bits(uint64_t u){
+static tri_uw trv_tf40_enc_bits(uint64_t u){
     uint64_t frac,m; int sign,exp,e2; long e3,k,E; tri_uw M,PM,PS,INF;
     sign=(int)(u/9223372036854775808ULL);                  /* 2^63 */
     exp=(int)((u/4503599627370496ULL)%2048);               /* (u/2^52) mod 2^11 */
     frac=u%4503599627370496ULL;                            /* u mod 2^52 */
-    PM=trv_tf_p3(34); PS=trv_tf_p3(44); INF=(tri_uw)TRV_TF_MAXEXP_W*PM;
+    PM=trv_tf_p3(29); PS=trv_tf_p3(39); INF=(tri_uw)TRV_TF_MAXEXP_W*PM;  /* TF40：1+10+29 */
     if(exp==2047) return frac?(PS+INF+1):(sign?PS+INF:INF);       /* NaN / ±Inf */
     if(exp==0){m=frac;e2=-1074;} else {m=frac+4503599627370496ULL;e2=exp-1075;} /* 隐式位 2^52 */
     if(!m) return sign?PS:0;                                       /* ±0 */
@@ -172,7 +172,7 @@ static tri_uw trv_tf45_enc_bits(uint64_t u){
         while(trv_bin64_cmp_pow3(m,e2,e3)<0) e3--;                   /* 精确修正下界 */
         while(trv_bin64_cmp_pow3(m,e2,e3+1)>=0) e3++;
     }
-    k=33-e3;
+    k=28-e3;
     {   TriBn N,D; uint64_t mm;
         trv_bn_from_u64(&N,m); trv_bn_from_u64(&D,1);
         if(e2>=0) trv_bn_shl(&N,e2); else trv_bn_shl(&D,-e2);
@@ -187,51 +187,51 @@ static tri_uw trv_tf45_enc_bits(uint64_t u){
     return (sign?PS:0)+(tri_uw)E*PM+M;
 }
 
-/* B3-3a 编码自检（TRV_TF45ENC_SELFTEST=1，只报不写产物、main 早期返回）：
- * 期望 raw 由 float/float.py 的 TF45.encode 离线逐位生成并固化（高低 64 位），
- * 覆盖 ±0/±1/常见十进制小数/大整数/π/e 等。证明 trv_tf45_enc_bits 与权威 oracle
+/* B3-3a 编码自检（TRV_TF40ENC_SELFTEST=1，只报不写产物、main 早期返回）：
+ * 期望 raw 由 float/float.py 的 TF40.encode 离线逐位生成并固化（高低 64 位），
+ * 覆盖 ±0/±1/常见十进制小数/大整数/π/e 等。证明 trv_tf40_enc_bits 与权威 oracle
  * 逐位一致；不依赖本函数自证（期望值来自独立 Python 模块）。 */
-static int tf45_selftest(void){
+static int tf40_selftest(void){
     static const struct { uint64_t bits; uint64_t hi,lo; const char*nm; } C[]={
-        {0x0000000000000000ULL,0x00ULL,0x0000000000000000ULL,"0.0"},
-        {0x8000000000000000ULL,0x35ULL,0x62710dff03187271ULL,"-0.0"},
-        {0x3ff0000000000000ULL,0x1aULL,0xb12ea707ae5edb77ULL,"1.0"},
-        {0xbff0000000000000ULL,0x50ULL,0x139fb506b1774de8ULL,"-1.0"},
-        {0x3ff8000000000000ULL,0x1aULL,0xb13886ff818c3939ULL,"1.5"},
-        {0xbff8000000000000ULL,0x50ULL,0x13a994fe84a4abaaULL,"-1.5"},
-        {0x4004000000000000ULL,0x1aULL,0xb14c46ef27e6f4bcULL,"2.5"},
-        {0x3fe0000000000000ULL,0x1aULL,0xb0fd47308e7c06b0ULL,"0.5"},
-        {0x3fb999999999999aULL,0x1aULL,0xb09e7ab23cc882a2ULL,"0.1"},
-        {0x400921fb54442d18ULL,0x1aULL,0xb16ad5775939ca10ULL,"pi"},
-        {0x4005bf0a8b145769ULL,0x1aULL,0xb150968d9d9aade6ULL,"e"},
-        {0x4024000000000000ULL,0x1aULL,0xb1a7586adfdeaab4ULL,"10"},
-        {0x4059000000000000ULL,0x1aULL,0xb220483952a1f784ULL,"100"},
-        {0x40f86a0000000000ULL,0x1aULL,0xb38cd77337d98a2eULL,"1e5"},
-        {0x3ee4f8b588e368f1ULL,0x1aULL,0xaeb225a4046b0762ULL,"1e-5"},
-        {0x405edd2f1a9fbe77ULL,0x1aULL,0xb2260052ba0020ecULL,"123.456"},
-        {0x401c000000000000ULL,0x1aULL,0xb1843c1629e80804ULL,"7"},
-        {0x4022000000000000ULL,0x1aULL,0xb1a526a5947f4089ULL,"9"},
-        {0x403b000000000000ULL,0x1aULL,0xb1e06674878f7312ULL,"27"},
-        {0x3fe8000000000000ULL,0x1aULL,0xb10c17244b401352ULL,"0.75"},
-        {0x4202a05f20000000ULL,0x1aULL,0xb5f4878b8600fea8ULL,"1e10"},
-        {0x3ddb7cdfd9d7bdbbULL,0x1aULL,0xac5353ce2978e73dULL,"1e-10"}
+        {0x0000000000000000ULL,0ULL,0ULL,"0.0"},
+        {0x8000000000000000ULL,0ULL,4052555153018976267ULL,"-0.0"},
+        {0x3ff0000000000000ULL,0ULL,2026266138113260653ULL,"1.0"},
+        {0xbff0000000000000ULL,0ULL,6078821291132236920ULL,"-1.0"},
+        {0x3ff8000000000000ULL,0ULL,2026277576509488134ULL,"1.5"},
+        {0xbff8000000000000ULL,0ULL,6078832729528464401ULL,"-1.5"},
+        {0x4004000000000000ULL,0ULL,2026300453301943095ULL,"2.5"},
+        {0x3fe0000000000000ULL,0ULL,2026208946132123251ULL,"0.5"},
+        {0x3fb999999999999aULL,0ULL,2026099137528339438ULL,"0.1"},
+        {0x400921fb54442d18ULL,0ULL,2026335848219208643ULL,"pi"},
+        {0x4005bf0a8b145769ULL,0ULL,2026305446890029441ULL,"e"},
+        {0x4024000000000000ULL,0ULL,2026405940733818748ULL,"10"},
+        {0x4059000000000000ULL,0ULL,2026546025783913324ULL,"100"},
+        {0x40f86a0000000000ULL,0ULL,2026968307143354522ULL,"1e5"},
+        {0x3ee4f8b588e368f1ULL,0ULL,2025528852721322169ULL,"1e-5"},
+        {0x405edd2f1a9fbe77ULL,0ULL,2026552650451121022ULL,"123.456"},
+        {0x401c000000000000ULL,0ULL,2026365270880565484ULL,"7"},
+        {0x4022000000000000ULL,0ULL,2026403398867990419ULL,"9"},
+        {0x403b000000000000ULL,0ULL,2026472029245355302ULL,"27"},
+        {0x3fe8000000000000ULL,0ULL,2026226103726464471ULL,"0.75"},
+        {0x4202a05f20000000ULL,0ULL,2027681478868103352ULL,"1e10"},
+        {0x3ddb7cdfd9d7bdbbULL,0ULL,2024825953329066211ULL,"1e-10"}
     };
     int bad=0,k,n=(int)(sizeof C/sizeof C[0]);
     for(k=0;k<n;k++){
-        tri_uw got=trv_tf45_enc_bits(C[k].bits);
+        tri_uw got=trv_tf40_enc_bits(C[k].bits);
         tri_uw want=(tri_uw)C[k].hi*trv_pow2w(64)+(tri_uw)C[k].lo;   /* hi×2^64 + lo */
         if(got!=want){
-            fprintf(stderr,"TF45ENC %s: got 0x%llx%016llx want 0x%llx%016llx\n",C[k].nm,
+            fprintf(stderr,"TF40ENC %s: got 0x%llx%016llx want 0x%llx%016llx\n",C[k].nm,
                     (unsigned long long)(got/trv_pow2w(64)),(unsigned long long)got,
                     (unsigned long long)C[k].hi,(unsigned long long)C[k].lo);
             bad++;
         }
     }
-    fprintf(stderr,"TF45ENC_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
+    fprintf(stderr,"TF40ENC_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
     return bad;
 }
 
-/* ===== B4.5-0′（DEF-FPARSE-01）：浮点字面量 = 精确十进制→TF45 内核（与 guest strtod 同一份源码）=====
+/* ===== B4.5-0′（DEF-FPARSE-01）：浮点字面量 = 精确十进制→TF40 内核（与 guest strtod 同一份源码）=====
  * U1-1 的解析器是一份手写走位：uint64 累加器 + 80 limb 的 TriBn——第 20 位有效数字回绕、10^772 起装不下
  * （1e800 静默错编、1e20000 让编译器挂死）、尾数进位方向写反（值成 1/9）、没有值域检查、遇 C23 数字
  * 分隔符即停（1'000.5 编成 1.0）。2026-12-13 用户裁决升级为架构级重写：
@@ -240,7 +240,7 @@ static int tf45_selftest(void){
  *   纪律见 docs/hard-gates.md G-FLOAT-PARSE，锁见 tests/cc_fparse_edge.py。
  * 这里只剩薄封装：内核给 (hi, lo) 两个 64 位半部，拼成 40-trit 字。 */
 #include "../declit.c"
-static tri_uw trv_dec_to_tf45(const char *s,int len){
+static tri_uw trv_dec_to_tf40(const char *s,int len){
     TrvDlOut out;
     trv_fparse_err=trv_declit(s,len,1,&out);       /* 字面量文本允许数字分隔符 ' */
     return (tri_uw)out.hi*trv_pow2w(64)+(tri_uw)out.lo;
@@ -248,49 +248,49 @@ static tri_uw trv_dec_to_tf45(const char *s,int len){
 /* B4.5-0′：字面量转换出内部错——响亮失败。正常输入到不了；到了就是内核缺陷，不得静默。 */
 static void fparse_diag(SourceLoc loc,const char *lit,int len){
     if(loc_has_col(loc))
-        cx_errorf("L%d:%d: error: floating constant '%.*s' cannot be converted to TF45"
+        cx_errorf("L%d:%d: error: floating constant '%.*s' cannot be converted to TF40"
                   " (trirv_declit internal error %d)\n",loc.line,loc.col,len,lit,trv_fparse_err);
     else
-        cx_errorf("L%d: error: floating constant '%.*s' cannot be converted to TF45"
+        cx_errorf("L%d: error: floating constant '%.*s' cannot be converted to TF40"
                   " (trirv_declit internal error %d)\n",loc.line,len,lit,trv_fparse_err);
 }
 
-/* TRV_FPARSE_SELFTEST=1：十进制文本经 trv_dec_to_tf45 与精确判据 tests/_tf45_dec.py 的固化期望
+/* TRV_F40PARSE_SELFTEST=1：十进制文本经 trv_dec_to_tf40 与精确判据 tests/_tf45_dec.py 的固化期望
  * 逐位对拍，拆 hi×2^64+lo。前 15 组是 U1-1 的常规形态；B4.5-0′ 追加进位 / 20 位 / 分隔符 / 大指数 /
  * 值域两端 / 百位数字，以及尾部精确细化（超过 1000 位有效数字）与符号的现场构造用例。 */
 static int tfparse_selftest(void){
     static const struct { const char*s; uint64_t hi,lo; } C[]={
-        {"1.5",26ULL,12770105175357274425ULL},
-        {"0.5",26ULL,12753427993657607856ULL},
-        {"1.0",26ULL,12767325645073996663ULL},
-        {"1.",26ULL,12767325645073996663ULL},
-        {"2.5",26ULL,12775664235923829948ULL},
-        {"0.1",26ULL,12726744502938141345ULL},
-        {"1e5",26ULL,12937952719386806830ULL},
-        {"1.5e-3",26ULL,12667782327038970190ULL},
-        {"3.141592653589793",26ULL,12784265200819358224ULL},
-        {"100.0",26ULL,12835338349042595716ULL},
-        {"0.75",26ULL,12757597289082524498ULL},
-        {"1e-5",26ULL,12588165294832944993ULL},
-        {"1e10",26ULL,13111253448500772520ULL},
-        {"123.456",26ULL,12836948143174066412ULL},
+        {"1.5",0ULL,2026277576509488134ULL},
+        {"0.5",0ULL,2026208946132123251ULL},
+        {"1.0",0ULL,2026266138113260653ULL},
+        {"1.",0ULL,2026266138113260653ULL},
+        {"2.5",0ULL,2026300453301943095ULL},
+        {"0.1",0ULL,2026099137528339438ULL},
+        {"1e5",0ULL,2026968307143354522ULL},
+        {"1.5e-3",0ULL,2025856494829165894ULL},
+        {"3.141592653589793",0ULL,2026335848219208643ULL},
+        {"100.0",0ULL,2026546025783913324ULL},
+        {"0.75",0ULL,2026226103726464471ULL},
+        {"1e-5",0ULL,2025528852721322169ULL},
+        {"1e10",0ULL,2027681478868103352ULL},
+        {"123.456",0ULL,2026552650451121022ULL},
         {"0.0",0ULL,0ULL},
-        {"16677181699666568.6",26ULL,13334349822862660009ULL},     /* 3^34-0.4：进位到 3^34 */
-        {"98765432109876543210.0",26ULL,13460584445580735344ULL},  /* 20 位有效数字 */
-        {"1'000.5",26ULL,12869459084989170048ULL},                 /* 数字分隔符 */
-        {"1e800",28ULL,3831531380263985179ULL},                    /* 旧容量装不下 */
-        {"1e14087",53ULL,7076789095305330664ULL},                  /* 上溢 → +Inf */
+        {"68630377364882.6",0ULL,2028256419056842260ULL},          /* 3^29-0.4：进位到 3^29 */
+        {"98765432109876543210.0",0ULL,2029119054987773981ULL},    /* 20 位有效数字 */
+        {"1'000.5",0ULL,2026686440335133795ULL},                   /* 数字分隔符 */
+        {"1e800",0ULL,2141318376313298068ULL},                     /* 大指数（TF40 阶码域内，有限） */
+        {"1e14087",0ULL,4052486522641611384ULL},                   /* 上溢 → +Inf */
         {"1e-14087",0ULL,0ULL},                                    /* 下溢 → +0 */
-        {"-0.0",53ULL,7093466277004997233ULL},                     /* 负零：符号 trit */
+        {"-0.0",0ULL,4052555153018976267ULL},                      /* 负零：符号 trit */
         {"3.1415926535897932384626433832795028841971693993751058209749445923078164062862089986280348253421170679",
-         26ULL,12784265200819358224ULL}                            /* π 的 100 位 = π 的 16 位 */
+         0ULL,2026335848219208643ULL}                              /* π 的 100 位 = π 的 16 位 */
     };
     int bad=0,k,n=(int)(sizeof C/sizeof C[0]);
     for(k=0;k<n;k++){
         tri_uw want=(tri_uw)C[k].hi*trv_pow2w(64)+(tri_uw)C[k].lo;
-        tri_uw got=trv_dec_to_tf45(C[k].s,(int)strlen(C[k].s));
+        tri_uw got=trv_dec_to_tf40(C[k].s,(int)strlen(C[k].s));
         if(got!=want){
-            bad++; fprintf(stderr,"FPARSE %s: got %llu:%llu want %llu:%llu\n",C[k].s,
+            bad++; fprintf(stderr,"F40PARSE %s: got %llu:%llu want %llu:%llu\n",C[k].s,
                 (unsigned long long)(got/trv_pow2w(64)),(unsigned long long)got,
                 (unsigned long long)(want/trv_pow2w(64)),(unsigned long long)want);
         }
@@ -298,21 +298,21 @@ static int tfparse_selftest(void){
     {   /* B4.5-0′：尾部精确细化——前 1000 位进大数，其余逐位比对（期望 = 同值的短写法） */
         static char big[1600];
         tri_uw one,want_up,want_dn; int i;
-        one=trv_dec_to_tf45("1.0",3); want_up=trv_dec_to_tf45("16677181699666568.6",19); want_dn=trv_dec_to_tf45("16677181699666568.4",19);
+        one=trv_dec_to_tf40("1.0",3); want_up=trv_dec_to_tf40("68630377364882.6",16); want_dn=trv_dec_to_tf40("68630377364882.4",16);
         for(i=0;i<1520;i++) big[i]='0';
         big[0]='1'; big[1]='.'; big[1502]='1'; big[1503]=0;      /* 1.000…0001（1502 位有效数字）→ 舍到 1.0 */
-        if(trv_dec_to_tf45(big,1503)!=one||trv_fparse_err){ bad++; fprintf(stderr,"FPARSE 尾部 1.000…0001\n"); }
+        if(trv_dec_to_tf40(big,1503)!=one||trv_fparse_err){ bad++; fprintf(stderr,"F40PARSE 尾部 1.000…0001\n"); }
         for(i=0;i<1520;i++) big[i]='0';
-        memcpy(big,"16677181699666568.5",19); big[1519]=0;          /* 平局 + 1500 个 0：平局即升 */
-        if(trv_dec_to_tf45(big,1519)!=want_up||trv_fparse_err){ bad++; fprintf(stderr,"FPARSE 尾部 平局+零\n"); }
+        memcpy(big,"68630377364882.5",16); big[1519]=0;             /* 平局 + 1500 个 0：平局即升 */
+        if(trv_dec_to_tf40(big,1519)!=want_up||trv_fparse_err){ bad++; fprintf(stderr,"F40PARSE 尾部 平局+零\n"); }
         big[1518]='1';                                             /* 平局 + ε：升 */
-        if(trv_dec_to_tf45(big,1519)!=want_up||trv_fparse_err){ bad++; fprintf(stderr,"FPARSE 尾部 平局+ε\n"); }
-        memcpy(big,"16677181699666568.4",19);                       /* 中点 − ε：不升 */
-        for(i=19;i<1519;i++) big[i]='9';
-        if(trv_dec_to_tf45(big,1519)!=want_dn||trv_fparse_err){ bad++; fprintf(stderr,"FPARSE 尾部 中点−ε\n"); }
+        if(trv_dec_to_tf40(big,1519)!=want_up||trv_fparse_err){ bad++; fprintf(stderr,"F40PARSE 尾部 平局+ε\n"); }
+        memcpy(big,"68630377364882.4",16);                          /* 中点 − ε：不升 */
+        for(i=16;i<1519;i++) big[i]='9';
+        if(trv_dec_to_tf40(big,1519)!=want_dn||trv_fparse_err){ bad++; fprintf(stderr,"F40PARSE 尾部 中点−ε\n"); }
         n+=4;
     }
-    fprintf(stderr,"FPARSE_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
+    fprintf(stderr,"F40PARSE_SELFTEST %d/%d%s\n",n-bad,n,bad?" FAIL":"");
     return bad;
 }
 
@@ -466,7 +466,7 @@ static int emit_fsw_v(const char*op,int fs,int base,int imm){
  * 语义相同」同型陷阱）：算术 fd/fs1/fs2 全是 freg；比较的 **rd 是整数寄存器**
  * （结果 0/1 落整数域），fs1/fs2 才是 freg。emit_frr 硬编码 op==19 不能复用，
  * 此处按 ITAB 条目直接 rec_pack（与 emit_fcvt_v 同构）。op 白名单 FEQ/FLT/FLE
- * （op=21 且 f2=1 的 TF45 档，排除 .S 档 f2=0）；rd 整数 0..31、fs 必须 fval
+ * （op=21 且 f2=1 的 TF40 档，排除 .S 档 f2=0）；rd 整数 0..31、fs 必须 fval
  * 虚拟号（trv_fidx 换算），混入整数号一律 return -1 且不产记录。 */
 static int emit_fcmp_v(const char*op,int rd,int fs1,int fs2){
     const InstDef*d=find_inst(op);
@@ -492,10 +492,10 @@ static int emit_fcvt_v(const char*op,int rd,int rs1){
     return 0;
 }
 
-/* U3：整数寄存器 v 与 TF45 raw 的双向转换，结果落 TPOOL[d0]（维持求值不变量）。
- * 浮点值的运行时载体始终是整数寄存器里的 TF45 raw，freg 只在指令瞬间借用：
+/* U3：整数寄存器 v 与 TF40 raw 的双向转换，结果落 TPOOL[d0]（维持求值不变量）。
+ * 浮点值的运行时载体始终是整数寄存器里的 TF40 raw，freg 只在指令瞬间借用：
  *   to_float=1 (i2f)：v 是普通整数 → FCVT.F(rd=freg, rs1=v) → FSW → LW 回 TPOOL[d0]（raw）
- *   to_float=0 (f2i)：v 是 TF45 raw → FLW 进 freg → FCVT.W.T(rd=整数, rs1=freg) → TPOOL[d0]（整数，向零截断）
+ *   to_float=0 (f2i)：v 是 TF40 raw → FLW 进 freg → FCVT.W.T(rd=整数, rs1=freg) → TPOOL[d0]（整数，向零截断）
  * 方向由 emit_fcvt_v 按 ITAB funct 硬校验；逆方向传入即 return -1。 */
 static int emit_fcvt_raw(int v,int to_float,int d0){
     if(CG.FSPILL_OFF<0){ fprintf(stderr,"internal: F conversion without raw-move slot\n"); exit(2); }
@@ -504,7 +504,7 @@ static int emit_fcvt_raw(int v,int to_float,int d0){
     if(ff<0){ fprintf(stderr,"UNSUPPORTED: freg pool exhausted (nested F conversion > %d)\n",TRV_FVAL_CAP); exit(2); }
     int so=CG.FSPILL_OFF + (ff-TRV_FVAL_BASE)*8;
     if(to_float){
-        /* i2f：整数 v → FCVT.F → freg；再 FSW/LW 回整数寄存器（TF45 raw） */
+        /* i2f：整数 v → FCVT.F → freg；再 FSW/LW 回整数寄存器（TF40 raw） */
         if(emit_fcvt_v("FCVT.F", ff, v)!=0){ fprintf(stderr,"internal: FCVT.F emit failed\n"); exit(2); }
         if(emit_fsw_v("FSW", ff, 8, so)!=0){ fprintf(stderr,"internal: FSW i2f failed\n"); exit(2); }
         if(d!=v) emit_ri("ADDI", d, v, 0);   /* 先让 d 有 v 值兜底（下面覆盖） */
@@ -521,14 +521,14 @@ static int emit_fcvt_raw(int v,int to_float,int d0){
     return d;
 }
 
-/* B4-c：TF45 精确取负 = 翻转符号 trit。raw = s*3^39 + rest（rest < 3^39），
+/* B4-c：TF40 精确取负 = 翻转符号 trit。raw = s*3^39 + rest（rest < 3^39），
  * 故 raw<P_SIGN → +P_SIGN，否则 -P_SIGN。整数 SUB(0,raw) / -raw 都不对：
  * FSUB(0,a) 把 +0 变 +0，得不到 -0。P_SIGN 常量用编译期乘法链避免 ULL 溢出。 */
-#define TF45_PSIGN ((tri_wide)1*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3)
+#define TF40_PSIGN ((tri_wide)1*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3*3)
 static int emit_fneg_raw(int v,int d0){
     if(CG.FSPILL_OFF<0){ fprintf(stderr,"internal: F neg without raw-move slot\n"); exit(2); }
     int t=tacq();                         /* TPOOL[d0]：P_SIGN 常量槽 */
-    load_imm128(t, TF45_PSIGN);
+    load_imm128(t, TF40_PSIGN);
     int d=tacq();                         /* TPOOL[d0+1]：结果槽（不得与 t 同槽——
                                            * load_imm128 多段装载会覆写 t 自身，实测） */
     char*neg=newlbl("fnegn"),*end=newlbl("fnege");
@@ -540,14 +540,14 @@ static int emit_fneg_raw(int v,int d0){
 }
 
 /* ---- B4.5-a（DEF-FLOAT-STATIC-INIT-01）：静态初值的浮点常量求值 ----
- * 此前 init_encode 没有浮点概念：纯 N_NUM 把 TF45 raw 当整数原样写（正字面量碰巧对）；
+ * 此前 init_encode 没有浮点概念：纯 N_NUM 把 TF40 raw 当整数原样写（正字面量碰巧对）；
  * 一元负按整数取负再编码（`double g=-3.0;` 得 0、`double g=-1e-14131;` 丢负号）；
  * 整数字面量给浮点目标不换算（`double g=3;` 得 0）；其余经 s_static 的整数算术把 raw 当整数
  * 运算（`double g=1.0-4.0;` 得垃圾、`int g=(int)3.9;` 得 raw 当整数）。运行期路径
  * （gen_init_at → emit_fcvt_raw → VM 的 FCVT）一直是对的，只有静态存储期这一条路错。
  *
  * 两条换算与 float/float.h 的运行期实现逐位同算法——tf_from_i128 / tf_to_i128_trunc：
- * 全程只用乘 / 除 / 取模 / 加减 / 比较，中间值不越 3^34 与 40-trit 有符号范围，宿主 __int128
+ * 全程只用乘 / 除 / 取模 / 加减 / 比较，中间值不越 3^29 与 40-trit 有符号范围，宿主 __int128
  * 与 guest 40-trit long 同结果。三列互证见 tests/cc_fstatic_init.py 的 C 段
  * （静态初值 = 运行期同值 = 十进制判据）。
  *   范围外：浮点 → 整数的有限值越出 40-trit 有符号范围时，C 是未定义行为，运行期给的是回绕值
@@ -562,7 +562,7 @@ static int emit_fneg_raw(int v,int d0){
 #define FSI_WHY_FOLD  "浮点常量表达式无法在编译期折叠——编译期浮点算术 / 比较折叠归 N-M4-1"
 #define FSI_WHY_RANGE "浮点常量转整数超出 40-trit 有符号范围（C 未定义行为；运行期得到的是回绕值）"
 
-/* 浮点字面量节点：词法层在 s 上挂 TRV_FLT_MARK，numw 是 TF45 raw */
+/* 浮点字面量节点：词法层在 s 上挂 TRV_FLT_MARK，numw 是 TF40 raw */
 static int is_flit(Node*n){ return n&&n->k==N_NUM&&n->s&&!strcmp(n->s,TRV_FLT_MARK); }
 /* 子树里有没有浮点字面量：整数目标的初值据此决定走不走换算 */
 static int fnum_in(Node*n){
@@ -570,42 +570,42 @@ static int fnum_in(Node*n){
     if(is_flit(n)) return 1;
     return fnum_in(n->e)||fnum_in(n->l)||fnum_in(n->r)||fnum_in(n->cond)||fnum_in(n->then)||fnum_in(n->els);
 }
-/* 整数 → TF45 raw（同 tf_from_i128）。e = 使 x ≥ 3^e 的最大值；e ≤ 33 时尾数 M = x·3^(33−e)
- * 精确，否则 M = x / 3^(e−33)，2r ≥ 除数进位（最近舍入、半升）；M 到 3^34 则 M/3、e 加一
+/* 整数 → TF40 raw（同 tf_from_i128）。e = 使 x ≥ 3^e 的最大值；e ≤ 28 时尾数 M = x·3^(28−e)
+ * 精确，否则 M = x / 3^(e−28)，2r ≥ 除数进位（最近舍入、半升）；M 到 3^29 则 M/3、e 加一
  * （x = 3^(e+1)−1 会进上来）。零带符号。 */
 static tri_wide tf_raw_from_int(tri_wide a){
-    tri_wide x=a<0?-a:a, p=1, m3=1, d3=1, M, r, P34=s_pow3(34);
+    tri_wide x=a<0?-a:a, p=1, m3=1, d3=1, M, r, P29=s_pow3(29);
     int e=0, i;
-    if(!x) return a<0?TF45_PSIGN:0;
+    if(!x) return a<0?TF40_PSIGN:0;
     while(x>=p*3){ p*=3; e++; }
-    if(e<=33){ for(i=e;i<33;i++) m3*=3; M=x*m3; }
-    else { for(i=33;i<e;i++) d3*=3; M=x/d3; r=x%d3; if(2*r>=d3) M+=1; }
-    if(M>=P34){ M/=3; e+=1; }
-    return (a<0?TF45_PSIGN:0)+(tri_wide)(e+TRV_TF_BIAS_W)*P34+M;
+    if(e<=28){ for(i=e;i<28;i++) m3*=3; M=x*m3; }
+    else { for(i=28;i<e;i++) d3*=3; M=x/d3; r=x%d3; if(2*r>=d3) M+=1; }
+    if(M>=P29){ M/=3; e+=1; }
+    return (a<0?TF40_PSIGN:0)+(tri_wide)(e+TRV_TF_BIAS_W)*P29+M;
 }
-/* TF45 raw → 向零截断的整数（同 tf_to_i128_trunc）。阶码 59048 是 ±Inf / NaN，得 0。
+/* TF40 raw → 向零截断的整数（同 tf_to_i128_trunc）。阶码 59048 是 ±Inf / NaN，得 0。
  * 小数点左侧有 e3 位就把尾数乘 3 e3 次；每次乘之前先判会不会越出 40-trit 有符号范围——
- * 越了是 C 的未定义行为，*ok=0 交给调用方响亮拒绝。e3 < 0 且 −e3 ≥ 34 时商必为 0。 */
+ * 越了是 C 的未定义行为，*ok=0 交给调用方响亮拒绝。e3 < 0 且 −e3 ≥ 29 时商必为 0。 */
 static tri_wide tf_int_from_raw(tri_wide raw,int*ok){
-    tri_wide neg=raw>=TF45_PSIGN, r=neg?raw-TF45_PSIGN:raw, P34=s_pow3(34);
-    tri_wide E=r/P34, M=r-E*P34, x, d3, lim=s_half()/3;
+    tri_wide neg=raw>=TF40_PSIGN, r=neg?raw-TF40_PSIGN:raw, P29=s_pow3(29);
+    tri_wide E=r/P29, M=r-E*P29, x, d3, lim=s_half()/3;
     long e3; int i;
     *ok=1;
-    if(E>=TRV_TF_MAXEXP_W-1) return 0;
+    if(E>=TRV_TF_MAXEXP_W) return 0;   /* 59048 = ±Inf/NaN */
     if(E==0&&M==0) return 0;
-    e3=(long)E-TRV_TF_BIAS_W-33;
+    e3=(long)E-TRV_TF_BIAS_W-28;
     if(e3>=0){ x=M; for(i=0;i<e3;i++){ if(x>lim){ *ok=0; return 0; } x*=3; } }
-    else { if(-e3>=34) return 0; d3=1; for(i=0;i<-e3;i++) d3*=3; x=M/d3; }
+    else { if(-e3>=29) return 0; d3=1; for(i=0;i<-e3;i++) d3*=3; x=M/d3; }
     return neg?-x:x;
 }
-/* 值 = TF45 raw。接受：浮点字面量、一元 ±、浮点类型之间的 cast、三目（条件是整数常量）、
+/* 值 = TF40 raw。接受：浮点字面量、一元 ±、浮点类型之间的 cast、三目（条件是整数常量）、
  * 任意整数常量表达式（先折成整数再换算）。
  * 三目按结构取选中的一臂再换算，不看这个节点自己的类型：expr_type_calc 没有 N_IF 分支，
  * 条件表达式现在一律落默认的 int（两臂都是浮点也是；DEF-COND-TYPE-01，另批修）。 */
 static int s_fval(Node*n,tri_wide*out,const char**why){
     Type*et=expr_type_adt(n);
     if(n->k==N_IF){ tri_wide c; if(!s_ival(n->cond,NULL,&c,why)) return 0; return s_fval(c?n->then:n->els,out,why); }
-    if(!(et&&type_is_float_t(et))){              /* 整数类型的表达式 → 整数 → TF45 */
+    if(!(et&&type_is_float_t(et))){              /* 整数类型的表达式 → 整数 → TF40 */
         if(!s_ival(n,NULL,out,why)) return 0;
         *out=tf_raw_from_int(*out); return 1;
     }
@@ -614,7 +614,7 @@ static int s_fval(Node*n,tri_wide*out,const char**why){
         if(!strcmp(n->s,"+")) return s_fval(n->e,out,why);
         if(!strcmp(n->s,"-")){
             if(!s_fval(n->e,out,why)) return 0;
-            *out=(*out<TF45_PSIGN)?*out+TF45_PSIGN:*out-TF45_PSIGN; return 1;
+            *out=(*out<TF40_PSIGN)?*out+TF40_PSIGN:*out-TF40_PSIGN; return 1;
         }
     }
     if(n->k==N_CAST&&n->e) return s_fval(n->e,out,why);
@@ -634,7 +634,7 @@ static int s_ival(Node*n,Type*tgt,tri_wide*out,const char**why){
         tri_wide rv; int inr=1;
         if(!s_fval(n,&rv,why)) return 0;
         if(tgt&&(type_kind(tgt)==TY_BOOL||type_kind(tgt)==TY_TBOOL)){
-            *out=!(rv==0||rv==TF45_PSIGN); return 1;
+            *out=!(rv==0||rv==TF40_PSIGN); return 1;
         }
         *out=tf_int_from_raw(rv,&inr);
         if(!inr){ *why=FSI_WHY_RANGE; return 0; }
@@ -663,7 +663,7 @@ static int s_ival(Node*n,Type*tgt,tri_wide*out,const char**why){
     *why=FSI_WHY_FOLD; return 0;
 }
 
-/* B4-d：浮点 ++/-- 的 ±1.0 步长。整数路径 inc_step_add 的 ADDI 1 对 TF45 raw
+/* B4-d：浮点 ++/-- 的 ±1.0 步长。整数路径 inc_step_add 的 ADDI 1 对 TF40 raw
  * 是错编（raw(1.0)=492382671561522338679 ≠ 1）——旧值经 FLW 进 freg，FADD/FSUB
  * 步长后 FSW 写回，旧值/新值都落整数寄存器。dec=1 时步长取负（FSUB 用正步长
  * 等价）。返回新值所在寄存器（CG.TPOOL[d0]）。 */
@@ -691,8 +691,8 @@ static int emit_fincdec(int oldv,int d0,int dec){
 
 /* B4-c：裸浮点真值 bool(a) = (a != +0.0)。+0.0 由 FCVT.F(ZERO) 直接产出
  *（比 B4-b 原拟双 FLW 少一次搬运），FEQ 结果取反得真值——-0.0 正确为假
- *（TF45 raw=0 唯一对应 +0.0、raw=P_SIGN 唯一对应 -0.0，FEQ 走 VM tf_cmp
- * 真 TF45 语义）。ARCH-TRAMPO 跳板已兜底 imm13，不再做整数 SLTU 收缩。
+ *（TF40 raw=0 唯一对应 +0.0、raw=P_SIGN 唯一对应 -0.0，FEQ 走 VM tf_cmp
+ * 真 TF40 语义）。ARCH-TRAMPO 跳板已兜底 imm13，不再做整数 SLTU 收缩。
  * 关系比较不走这里，仍走 B4-a 的 emit_fcmp_v。 */
 static int emit_ftruth(int v,int d0){
     /* B4-c: 浮点真值转换（FEQ(a,+0.0) 取反） */
