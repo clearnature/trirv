@@ -19,9 +19,10 @@ r'''
 int main(void){
   _Complex double z;
   _Complex double a[2];
-  if (sizeof(z) != 18) return 1;
-  if (sizeof(a) != 36) return 2;
-  if ((char*)&a[1] - (char*)&a[0] != 18) return 3;
+  /* trit-40：double=8 tryte → 载体 16 tryte（re@0/im@8） */
+  if (sizeof(z) != 16) return 1;
+  if (sizeof(a) != 32) return 2;
+  if ((char*)&a[1] - (char*)&a[0] != 16) return 3;
   return 0;
 }
 ''', 0),
@@ -90,7 +91,7 @@ int main(void){
 r'''
 int main(void){
   double _Complex z = {2, 3};
-  if (sizeof(z) != 18) return 1;
+  if (sizeof(z) != 16) return 1;
   return (int)(__real__ z + __imag__ z);
 }
 ''', 5),

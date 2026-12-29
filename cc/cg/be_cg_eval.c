@@ -3029,6 +3029,8 @@ static void gen_stmt_r(Node*n){
             CG.TDN=0;
         } else if(n->expr&&n->expr->k==N_CALL
                   && strcmp(n->expr->s,"__builtin_tri_lit")!=0
+                  && strncmp(n->expr->s,"__atomic_",9)!=0   /* __atomic_* 钩子结果在 tacq 临时寄存器（M6 a4），
+                                                             * 非 a0 ABI——直留 a0 会静默丢返回值（rmw_mix 实证） */
                   && !ret_conv_needed(n->expr)
                   && !ret_narrow_needed()){    /* return f(...)：结果直接留在 a0。
                        __builtin_tri_lit 结果在临时寄存器（gen 期直发，非 a0 ABI），
