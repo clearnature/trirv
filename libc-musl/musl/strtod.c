@@ -127,8 +127,10 @@ int strtod(const char *s, char **end)
     }
     if (end != 0) *end = (char *)(s + out.consumed);   /* 含全零串（-0 / 0.000e99）：合法转换 */
     {
-        /* raw = hi×2^64 + lo：先 hi×2^32 再 ×2^32，不写 2^64 以上的字面量 */
-        int raw = (int)(out.hi * 4294967296 * 4294967296 + out.lo);
+        /* M6 尾单（40-trit 修订）：hi×2^32×2^32 中间量在 guest 回绕（hi 可达 2^32 →
+         * 乘积 ≈ 2^96 ≫ 3^40）。改用逐步合成避免中间溢出：先拼 lo 再移 hi（ternary
+         * 加法在 mod 3^40 域内精确——所有 < 3^40 的值加法不回绕）。 */
+        int raw = (int)(out.lo + out.hi * 4294967296);
         if (neg) raw = raw + SD_P39;                   /* 负零保号，有限值/±Inf 加符号 trit（权重 3^39） */
         return raw;
     }
