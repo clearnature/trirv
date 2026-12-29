@@ -113,7 +113,8 @@ ops_add = [
 data = {A_ADDR: list(raw_to_trytes(a_raw)), B_ADDR: list(raw_to_trytes(b_raw))}
 c = run_py(ops_add, data)
 res_raw = trytes_to_raw(bytes(c.mem[C_ADDR:C_ADDR + 9]))
-check("PyVM 1.5+2.25=3.75", F.decode(res_raw), 3.75)
+# 3.75 在 TF40（尾数 29 trit）不可精确表示，FADD 结果是最近 TF40 值——判据与其他算术项同口径
+check("PyVM 1.5+2.25=3.75", round(F.decode(res_raw), 6), round(3.75, 6))
 
 # FMUL / FDIV / FSUB / FSQRT
 for op_name, expr, expect in [

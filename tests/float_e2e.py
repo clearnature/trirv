@@ -6,7 +6,7 @@
 
 档位：
   TF20: 1 符号 + 5 阶码 + 14 尾数 = 20 trit, bias=121
-  TF40: 1 符号 + 10 阶码 + 34 尾数 = 45 trit, bias=29524
+  TF40: 1 符号 + 10 阶码 + 29 尾数 = 40 trit, bias=29524
 
 期望值由数学定义独立计算（不调用被测 encode/decode 的内部），
 避免"用实现验证实现"。参考实现：float.py。
@@ -77,10 +77,10 @@ for fmt, name, tol in ((tf.TF20, "TF20", 1e-6), (tf.TF40, "TF40", 1e-14)):
         v = 3.0 ** e
         check_close(f"{name} 3^{e} 往返", fmt.decode(fmt.encode(v)), v, tol)
 
-# ---- 3. 代表值往返（double 精度内的近似） ----
-# 容差 = 宿主 double 的 1 ULP（TF40 尾数 34 trit≈53.9bit，与 double 同量级，
+# ---- 3. 代表值往返（格式自身精度内的近似） ----
+# 容差 = 该格式尾数 1 ULP（TF40 尾数 29 trit≈45.97bit，低于 double 的 53bit，
 # 往返必然有 ~1 ULP 误差，这是物理下限不是 bug）；TF20 用其尾数 1 ULP
-for fmt, name, tol in ((tf.TF20, "TF20", 1 / 3 ** 13), (tf.TF40, "TF40", 2 ** -52)):
+for fmt, name, tol in ((tf.TF20, "TF20", 1 / 3 ** 13), (tf.TF40, "TF40", 1 / 3 ** 28)):
     for v in (1.0, -1.0, 0.5, 1.5, 2.0, 3.75, 1.0 / 3.0, 123.456, -0.001):
         check_close(f"{name} {v} 往返", fmt.decode(fmt.encode(v)), v, tol)
 
@@ -100,13 +100,13 @@ check("TF20 下溢 0", tf.TF20.decode(tf.TF20.encode(1e-100)), 0.0)
 # TF40 装得下 double 全域：最大/最小有限 double 往返不失真、不抛异常
 check_close("TF40 max double 往返",
             tf.TF40.decode(tf.TF40.encode(sys.float_info.max)),
-            sys.float_info.max, 2 ** -52)
+            sys.float_info.max, 1 / 3 ** 28)
 check_close("TF40 min double 往返",
             tf.TF40.decode(tf.TF40.encode(sys.float_info.min)),
-            sys.float_info.min, 2 ** -52)
+            sys.float_info.min, 1 / 3 ** 28)
 
 # ---- 6. 舍入：round-to-nearest，误差 ≤ 半个尾数 ULP ----
-for fmt, name, tol in ((tf.TF20, "TF20", 1 / 3 ** 13), (tf.TF40, "TF40", 2 ** -52)):
+for fmt, name, tol in ((tf.TF20, "TF20", 1 / 3 ** 13), (tf.TF40, "TF40", 1 / 3 ** 28)):
     worst = 0.0
     for i in range(1, 200):
         v = 1.0 + i / 200.0
@@ -117,7 +117,7 @@ for fmt, name, tol in ((tf.TF20, "TF20", 1 / 3 ** 13), (tf.TF40, "TF40", 2 ** -5
 
 # ---- 7. 档位不变量 ----
 check("TF20 trit 总数", tf.TF20.total_trits, 20)
-check("TF40 trit 总数", tf.TF40.total_trits, 45)
+check("TF40 trit 总数", tf.TF40.total_trits, 40)
 check("TF20 bias", tf.TF20.bias, 121)
 check("TF40 bias", tf.TF40.bias, 29524)
 
@@ -127,7 +127,7 @@ check("TF40 bias", tf.TF40.bias, 29524)
 # 构造极端阶码 raw（直接按字段拼，绕开 encode 的 double 输入），验证：
 #   (a) decompose 给出有限 mant 与整数 exp3，哪怕 3^exp3 远超 double（无缺口）
 #   (b) exp3 精确保住 —— 这是穿透模型成立的关键（范围由整数指数承载）
-#   (c) compose 回去：TF20 逐位相等；TF40 尾数 34trit>double 53bit 有 ~1ulp 误差，
+#   (c) compose 回去：TF20 逐位相等；TF40 尾数 29trit<double 53bit 有 ~1ulp 误差，
 #       但等价值与阶码仍精确（穿透代价，属实现层账）
 for fmt, name, exact in ((tf.TF20, "TF20", True), (tf.TF40, "TF40", False)):
     for E in (1, 2, fmt.bias - 1, fmt.bias, fmt.bias + 1,
