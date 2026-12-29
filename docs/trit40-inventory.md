@@ -136,3 +136,19 @@ vm/vm.py
 
 ## C 档（忽略）
 行号、无关常量、注释里的历史叙述（docs/ 下 P5/设计史不计入改动面）
+
+## 修复轮实测补记（2026-12-30 07:05，std-40 锁定/自举轮，worktree dsh-e3caf187-6479）
+
+命令口径 + PASS/FAIL（本轮实跑，timeout 900/600/300 python3 tests/<套件>）：
+
+| 套件 | 前 | 后 | 备注 |
+|---|---|---|---|
+| selfhost_std_lock.py | 262/4 | 262/4 | 剩 4 FAIL 全在 cc/ 源码（be_cg_eval.c CONV_C2R 未声明 + &&/|| 括号、cc/main.c include 链、宿主 -H stdckdint），归 ccgen-40 |
+| cc_multi_error.py | 37/0 | 37/0 | 已绿，无需改 |
+| trvo_e2e.py | 28/3 | 36/0 | T9b raw 常量重锚：3.5 的 TF45 raw 492400275253316431169 → TF40 raw 2026338581289368030（_tf40_dec.exact_round(7,2)） |
+| cc_param_count.py | 23/0 | 23/0 | 已绿 |
+| cc_honest_reject.py | 17/0 | 17/0 | 已绿，无 _Complex 边界钉残留 |
+| tcc_hermetic.py | FAIL(--version rc=2) | PASS H1 | 根因：tinycc/tri-link.c _start 读零页 argv@9（45-trit 字=9 tryte 旧约定），VM 现写 argv@8（40-trit 字=8 tryte）；LW 偏移 9→8（SHA 592e82c6d7d63937） |
+| selfhost_l2_tcc.py | 52 FAIL | 0 FAIL（113 活跃+17 归档） | ABI_WANT int/ptr=9→8 重锚（SHA 76d3a34d895c9a38） |
+
+改动文件：tests/trvo_e2e.py（72711762edde38d6）、tests/selfhost_l2_tcc.py、tinycc/tri-link.c（超出 tests/ 范围的 1 处工具链残余，已单独向 lead 报备）；cc/declit.c 未动（他人落盘）。未 git commit。
