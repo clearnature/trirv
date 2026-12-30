@@ -180,3 +180,8 @@ d) **not/and 63 位边界**：__bin_not(a,64)=2^63−1−a 域内精确（数学
 1. **__bin_not 边界（host gcc 实测 bin.c）**：not(0,64)=9223372036854775807 ✓、not(7,64)=...800 ✓、`flags&=~64`=16 ✓、`(15+7)&~7`=16 ✓、`__bin_and(16,__bin_not(16,64),64)&0x7f`=0 ✓——不越 3^40−1、无符号/平衡一致。
 2. **复合赋值同源**：tccgen.c:9115-9123 `TOK_ASSIGN(t) → gen_op(TOK_ASSIGN_OP(t))` 全量汇聚 gen_op → tri-gen 分流覆盖（&= |= ^= <<= >>= 与直接运算同路径）✓；常量折叠 host 端二进制 ✓。
 3. **bin.c 防自递归明文**：bin.c 运行路径**零位算子**（bin_bitop 用 %/ 逐位回环；唯一 `~a` 在 bin_mod(64)≠0 后为死代码）；helper 发射条件 `!tri_binary_int`，而 bin.c TU=opt-out（tri_binary_int=0）→ **bin.c 的位运算会走 helper，但其实现（bin_bitop）不含位算子** → 无自递归 ✓。
+
+## B1 死循环定案（2026-12-31，memcmp 超长循环实锤）
+**32 步轨迹（当前布局）**：507364-507424 窗口=LOAD 栈槽(-48/-56(x8))→ADD→SD 回写→BGE 判定跳回——`for(i=0;i<n;i++)` 结构。**归属=memcmp [507324,507604)**（musl.c，opt-out native）。
+**机制**：memcmp 的 n 传入**巨大值**——某 CString size（BinInt 63 位 word）出现**下溢相位**（`size−1` 当 size=0 → 2^63−1≈9.2e18；或三值负数 word=3^40−k）→ 逐字节比较跑亿万次（i++ 每次前进，BGE 有符号对 0..2^62 等效——**非死循环是超长循环**）。
+**下轮首查**：memcmp 入口（507324）断点抓 (a=x10, b=x11, n=x12) + caller_ra——n 原始值直接指认下溢点调用者（候选：tokc.str.size−1 类/ cstr 管理）。**历史归属修正**：pstrncpy/build_got_entries/tri_ld_read 均为旧布局误配（本次 2227 符号表为准）。
