@@ -146,3 +146,11 @@ seed 编译任意输入（含空文件）在 bin.c 运行时簇无限打转（__
 
 ## B1 移交补记（2026-12-30 深夜）
 unrecognized=libtcc.c:1174（对象加载 switch default）。AFF 位表核实：BIN=0x40、PRINT=0x10、MASK=(7|0x40)。矛盾遗留：entry 探针 s->filetype=0 与 1243 前 BIN 位真的断言并存——下轮第一步 `git -C tinycc diff libtcc.c` 核对唯一探针 diff 后单探针跑（避免多 seed/多探针态混淆），grep tcc_add_file_internal 三个调用点（1267/1278/tccelf.c:4138）逐个排除。
+
+## B1 突破+死循环单点（2026-12-30 深夜二批）
+
+### B1 ext 防护落地（行为修复）
+`.c/.h/.i` 源文件强制 compile（tcc_add_file_internal 的 add_binary 分支前扩展名防护）——BIN 位污染的**语义兜底**（污染源仍待查：探针 A=s->filetype=0、C/D=add_binary 被调、B=guess 未调，物理矛盾留单探针复核）。unrecognized 消失，g1.c 正确进入编译。
+
+### 死循环单点锁定（60M/100M 步采样同一指令）
+**pc=431688 ∈ build_got_entries [429720, 431916)**——TriRV 链接器 GOT 构建函数原地打转（重定位循环计数不前进嫌疑）。属 A1 链接器审计组邻居域。修复点明确：tri-link/tccelf 的 GOT entries 循环（63 位承载下 GOT 偏移算术或 for 边界）。
