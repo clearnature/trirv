@@ -195,3 +195,6 @@ memcmp 入口现场（pc=506940 JAL → memcmp，steps=160630）：**a=x10=0（s
 **死循环真身修正**：tcc_strdup 的 strcpy 逐字节路径（ra=445384 ∈ tcc_strdup [445280,445416)，非 memcmp）。**BGE 操作数实测**：x10=40、x11=167、x12=167（167 字节长符号串）；x10=0x1000B80（转录笔误前值 0xFFCC00 作废）。轨迹 8 点=LB/SD/ADD/BGE 逐字节拷贝循环。
 **画像**：**同一 167 字节长符号被海量 tcc_strdup**——符号解析/strtab 循环不命中 → 反复 strdup+strcpy（每次 32 步周期）→ 亿万步。关联 put_elf_str 现场strcmp（a=0 现象=stttab 早期状态）。
 **下轮首查**：① tcc_strdup 的调用者循环（符号解析 tcc_add_symbol/put_elf_str 链）为何不命中——探针打印被 strdup 的字符串内容与调用计数；② 167 字节符号名的来源（哪个符号这么长）。修复单点=该循环的终止/命中条件。
+
+## B1 三批观测（2026-12-31）：无长串 strdup → 海量短串查重画像
+tcc_strdup_debug 的 `sl>120` 探针**零输出**——死循环**非长串 strdup**。结合 BGE x11=x12=167（计数）、32 步周期、x10=0x1000B80 恒定（短串缓冲）：**画像=海量短串逐字节操作**——**符号表查重 O(n²) 退化**（hash 失效→线性链遍历：每新符号 × 167 既有符号逐字节比较）或 cstr 查重。**下轮首查**：① tcc 的 symbol hash 计算（tccgen/tccelf 的 hash 函数——BinInt 63 位下的 hash 值语义）是否失效退化；② strcmp 调用计数探针（定位查重热点 file:line）。另有 tccpp.c 编译期常量折叠同源确认（一行档案，非阻塞）。
