@@ -39,21 +39,43 @@ def run(cmd, timeout=300, cwd=ROOT, env=None):
 
 
 def tcc_fresh():
-    """tri-tcc 必须新于所有后端/链接/预定义源。返回 (ok, 说明)。"""
+    """tri-tcc 新鲜度按**内容哈希**判定（mtime 判据已实证漏检：make 只重链旧 .o
+    会抬高二进制 mtime 而对象仍是旧源编译——T-0 实录）。deps 内容哈希与上次重建
+    时记录不一致即强制 make 重建并更新指纹。返回 (ok, 说明)。"""
+    import hashlib
     deps = ["tri-gen.c", "tri-link.c", "tccgen.c", "tccpp.c", "tcc.h",
             "tcctok.h", "include/tccdefs.h"]
     if not os.path.exists(TCC):
         return False, "tinycc/trirv-tcc 不存在"
-    tver = os.path.getmtime(TCC)
-    stale = [d for d in deps
-             if os.path.exists(os.path.join(ROOT, "tinycc", d))
-             and os.path.getmtime(os.path.join(ROOT, "tinycc", d)) > tver]
-    if not stale:
+    h = hashlib.sha256()
+    for d in deps:
+        p = os.path.join(ROOT, "tinycc", d)
+        if os.path.exists(p):
+            h.update(d.encode())
+            h.update(open(p, "rb").read())
+    h.update(open(TCC, "rb").read())
+    digest = h.hexdigest()
+    fp = os.path.join(ROOT, "tinycc", ".trirv-tcc.fresh.sha")
+    if os.path.exists(fp) and open(fp).read().strip() == digest:
         return True, "fresh"
     r = run(["make", "-C", "tinycc", "trirv-tcc", "-j4"], timeout=300)
     if r.returncode != 0:
         return False, f"重建失败：{(r.stdout + r.stderr).strip()[-200:]}"
-    return True, "rebuilt (" + ",".join(stale) + ")"
+    # 重建后再算一次（二进制内容变了）；把新指纹落盘供下次比对
+    h2 = hashlib.sha256()
+    for d in deps:
+        pp = os.path.join(ROOT, "tinycc", d)
+        if os.path.exists(pp):
+            h2.update(d.encode())
+            h2.update(open(pp, "rb").read())
+    h2.update(open(TCC, "rb").read())
+    with open(fp, "w") as f:
+        f.write(h2.hexdigest())
+    return True, "rebuilt (hash changed)"
+
+# P0（support_tiers 拍板）：tri-tcc 新鲜度在 import 期强制（内容哈希判据），
+# 所有经本模块取 TCC 的套件自动获得「上游源改动必重编」保障，杜绝旧 .o 假绿。
+TCC_FRESH_NOTE = tcc_fresh()[1]
 
 
 def build_tricpp(out):

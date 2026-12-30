@@ -478,7 +478,6 @@ SUITES = [
     ("binary_int_mode.py", "B2.2a binary-int 模式契约 8 项", False, None),
     ("binary_char_mode.py", "B2.2b binary-char 模式契约 9 项", False, None),
     ("bchar_libc.py", "B3.0 binary-char 字符串库 13 项", False, None),
-    ("bchar_libc.py", "B3.0 binary-char 字符串库 13 项", False, None),
     ("cpp_byvalue_guard.py", "类值形参语义守卫 5 项", False, None),
     ("cc_static.py", "trirv_cc 局部 static 契约 8 项", False, None),
     ("cc_binout.py", "trirv_cc octet 输出契约 4 项", False, None),
